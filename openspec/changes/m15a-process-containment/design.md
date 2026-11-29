@@ -10,7 +10,19 @@
 - **终止阶梯**：`terminate()` 是唯一终止动词——`SIGTERM` → `graceMs` 定时器 → `SIGKILL`，全部作用于整组；定时器保持 ref，父进程不能先于 escalation 退出（`spawn.ts:439-453`）。`graceMs` 在 bash 执行器默认 **3000ms**（`packages/shell/bash-local/src/index.ts:34-35`、`:105-112`）。
 - **整棵树静默**：`waitForExit()` 轮询 `process.kill(-pid, 0)`，不是只等直接子进程；Linux 上再查 `/proc` 排除「整组只剩僵尸」（`spawn.ts:380-410`、`process-inspector.ts:98-117`）。
 - **优雅退出**：服务在 `process.prependListener('exit')` 里对所有活句柄同步 `terminateForHostExit()`（= `SIGKILL` 整组 / `taskkill`），dispose 则先 `terminate()` 再 `await waitForExit()`（`subprocess-local/src/index.ts:47-102`）。测试覆盖 `process.exit()`、未捕获异常、未处理拒绝三种触发（`tests/process-exit.spec.ts:141-173`）。
-- **硬杀**：DSH **没有** `PR_SET_PDEATHSIG`、**没有** job object。`'exit'` 钩子在 `SIGKILL` 下跑不到，所以 DSH 不保证硬杀后无残留——这是本 change 的边界基线。
+- **版本差（重要）**：本仓库引用纪律钉的是 `47f943859bef60e4160492346772ded9b24f765a`（2026-08-13）。该提交上 POSIX 用 detached 进程组、Windows 用 `taskkill /T /F`，**没有** job object、**没有** pdeathsig；host 退出靠 `process.prependListener('exit')` 同步强杀。
+- **master 后来补了原生收容**：`packages/subprocess/win32-process`（目录历史最早 2026-08-20）与归档 note `2026-08-28-subprocess-native-containment`（Archived 2026-09-30）——Linux 普通命令进临时 **user-systemd scope**（`setsid`/reparent 的后代仍在 cgroup 内），Windows 由**私有 runner 拥有 unnamed kill-on-close Job**、target 以 suspended 创建、assign 后 resume，再经 IPC 交回结果；**macOS 明确不在该决策内，保留 PGID fallback**（note「Consequences」节）。
+- **由此修正的口径**：Windows job 不是「DSH 没有、我们多加」，而是「DSH master 有、本 change 取简化形态」；POSIX 的硬杀边界在 **macOS 上与 DSH 一致**，在 **Linux 上比 master 弱**（我们没有 scope）。
+
+| 机制 | DSH master | 本 change | 结论 |
+|---|---|---|---|
+| Windows 硬杀 | runner-owned job + suspended assign + IPC | 宿主自入 job（`KILL_ON_JOB_CLOSE`） | simplified |
+| Linux 逃逸后代 | user-systemd scope | 进程组 | simplified |
+| macOS 硬杀 | PGID fallback，不保证 | 同 | aligned |
+| TERM → grace → KILL | `graceMs` 默认 3000 | 固定 3 秒 | aligned（去可配置性） |
+| 整树静默 | `waitForExit` 轮询 + Linux `/proc` | 轮询 + 2 秒上界 | aligned（加上界） |
+| 宿主可观察退出 | `'exit'` 同步强杀 | `atexit` + `run` 的 SIGTERM | aligned + added（SIGTERM） |
+| 子进程环境 | `scrubbedParentEnv`（KEY/PASSWORD/SECRET/TOKEN/`DSH_*`） | 无（继承全部环境） | **未对齐，另议** |
 
 ## D1 登记表与退出收尾
 

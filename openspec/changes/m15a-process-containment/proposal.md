@@ -11,8 +11,8 @@ roadmap 把 M15a 定为无人值守壳的硬前置（`docs/roadmap.md`「M15 围
 - **活动树登记**：每次 `bash` 启动的进程树进一张宿主级登记表（POSIX 记 `pgid`，Windows 记根 `pid`），正常结束即注销。
 - **退出收尾**：Python 能观察到的退出路径（正常返回、未捕获异常、`sys.exit`、`run` 收到 SIGTERM）在进程结束前，对登记表里所有树同步发 `SIGKILL`。`serve` / `host` 已有的优雅关闭继续走取消路径，登记表只做兜底。
 - **超时/取消的收尾阶梯**（对齐 DSH）：`SIGTERM` → 最多 3 秒等整棵树 → `SIGKILL` → 等到树静默才返回。Windows 没有 TERM 语义，立即 `taskkill /T /F`（DSH 同款）。
-- **Windows 硬杀收容**：第一次跑 `bash` 时把宿主自己放进 `KILL_ON_JOB_CLOSE` 的 job object；宿主被硬杀时由内核收掉整棵后代。ctypes 封装失败只告警一次，不阻断 `bash`。
-- **边界写清楚**：POSIX 上宿主被 `SIGKILL` 的情况**不保证**（没有 `PR_SET_PDEATHSIG`，也不引入旁观进程）；这与 DSH 的边界一致，写进设计并同步威胁模型。
+- **Windows 硬杀收容**：第一次跑 `bash` 时把宿主自己放进 `KILL_ON_JOB_CLOSE` 的 job object；宿主被硬杀时由内核收掉整棵后代。DSH master 的机制是「私有 runner + target 以 suspended 创建、assign 后再 resume」，本 change 取**简化形态**（自入 job，无 runner/IPC）。ctypes 封装失败只告警一次，不阻断 `bash`。
+- **边界写清楚**：POSIX 上宿主被 `SIGKILL` 的情况**不保证**——macOS 与 DSH 一致（DSH 的 native containment note 明说 macOS 保留 PGID fallback）；**Linux 上弱于 DSH master**（它用 user-systemd scope 收 `setsid` 逃逸的后代，本 change 不做）。两条都写进设计并同步威胁模型。
 
 ## 不做什么
 

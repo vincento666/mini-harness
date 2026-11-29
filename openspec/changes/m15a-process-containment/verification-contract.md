@@ -34,9 +34,11 @@
 ## 不验什么
 
 - Windows 真机上的 job 行为（本机 macOS，只能证明调用序列与降级路径；真机留 UAT）。
-- POSIX 宿主被 `SIGKILL` 后的残留（设计边界，与 DSH 一致；UAT 只做记录，不作通过判据）。
+- POSIX 宿主被 `SIGKILL` 后的残留（macOS 与 DSH 一致，设计边界；UAT 只做记录，不作通过判据）。
+- Linux 上 DSH master 的 user-systemd scope（本 change 不做，setsid 逃逸的后代弱于 DSH）。
+- 子进程环境清理（DSH 有 `scrubbedParentEnv`，mini 没有；不属于本 change，另议）。
 - `cmd &` 的后代握着 stdout 管道导致的「命令已退出、工具仍报超时」（design D6 的 deferred）。
-- 命令自己 `setsid` 逃出进程组的情况（DSH 同样不覆盖）。
+- 命令自己 `setsid` 逃出进程组的情况（与进程组实现同源的限制；Linux 上 DSH 用 scope 覆盖，本 change 不覆盖）。
 
 ## 待裁决
 
