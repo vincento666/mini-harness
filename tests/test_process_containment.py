@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -107,8 +109,6 @@ def test_atexit_kills_a_leftover_when_the_host_exits(tmp_path: Path) -> None:
         f"{run_line}"
         "asyncio.run(main())\n"
     )
-    import subprocess
-
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
     subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env=env, check=True, timeout=30)
     pid = int(pidfile.read_text(encoding="utf-8"))
@@ -170,6 +170,68 @@ def test_run_exits_143_and_reaps_the_tree_on_sigterm(tmp_path: Path) -> None:
             proc.kill()
     assert proc.returncode in (-signal.SIGTERM, 128 + signal.SIGTERM)
     assert _gone(pid), "宿主被 SIGTERM 之后后代仍在运行"
+
+
+@posix_only
+async def test_a_surviving_descendant_forces_the_kill_even_if_the_root_dies(
+    tmp_path: Path,
+) -> None:
+    """根进程被 TERM 打死、后代忽略 TERM 时，仍要等满宽限期再 SIGKILL 整组。"""
+    pidfile = tmp_path / "survivor.pid"
+    started = time.monotonic()
+    with pytest.raises(TimeoutError):
+        await PosixCommandRunner().run(
+            f"(trap '' TERM; exec sleep 30) & echo $! > {pidfile}; sleep 30",
+            cwd=tmp_path,
+            timeout_seconds=1,
+        )
+    elapsed = time.monotonic() - started
+    pid = int(pidfile.read_text(encoding="utf-8"))
+    assert elapsed >= GRACE_SECONDS, f"根进程一死就返回了：{elapsed:.2f}s"
+    assert await _wait_gone(pid), "忽略 TERM 的后代仍在运行"
+
+
+@posix_only
+def test_sigint_during_cleanup_does_not_interrupt_it(tmp_path: Path) -> None:
+    """收尾窗口内的 Ctrl-C 被忽略，清理继续跑完。
+
+    用子进程跑：若 SIGINT 打断收尾，子进程会以 KeyboardInterrupt 退出（非零），
+    断言失败；在主进程里注入信号则会把整个 pytest 会话打断，那不是判据在说话。
+    """
+    pidfile = tmp_path / "sigint.pid"
+    command = f"trap '' TERM; sleep 30 & echo $! > {pidfile}; wait"
+    script = (
+        "import asyncio, os, pathlib, signal, sys\n"
+        "from mini_harness.tools.command_runner import PosixCommandRunner\n"
+        "async def main():\n"
+        "    loop = asyncio.get_running_loop()\n"
+        "    loop.call_later(1.5, os.kill, os.getpid(), signal.SIGINT)\n"
+        "    try:\n"
+        f"        await PosixCommandRunner().run({command!r}, "
+        f"cwd=pathlib.Path({str(tmp_path)!r}), timeout_seconds=1)\n"
+        "    except TimeoutError:\n"
+        "        return\n"
+        "    sys.exit(3)\n"
+        "asyncio.run(main())\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env=env,
+        timeout=30,
+        capture_output=True,
+        text=True,
+    )
+    pid = int(pidfile.read_text(encoding="utf-8"))
+    try:
+        assert proc.returncode == 0, (
+            f"收尾被 SIGINT 打断：rc={proc.returncode}\n{proc.stderr[-400:]}"
+        )
+        assert _gone(pid), "收尾被 SIGINT 打断，后代仍在运行"
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pid, signal.SIGKILL)
 
 
 class _FakeJobApi:
