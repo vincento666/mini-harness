@@ -1,7 +1,8 @@
 # 记忆：DSH 对照与 MEM1 / MEM2 的设计与现状
 
 **定位**：MEM1 已实现（2026-11-29），这份文档记录「为什么这样」与「代码落在哪」；对外行为以
-`openspec/specs/memory/spec.md` 为准。MEM2（定时巩固）仍是规划，未实现。
+`openspec/specs/memory/spec.md` 为准。MEM1b（卫生加固）已提案（2026-11-30）；MEM2（离线巩固）
+与 MEM3（渐进披露）仍是规划。架构对照见 `docs/analysis-memory-architecture-2026-11-30.md`。
 
 ## 1. DSH 是什么形状
 
@@ -110,19 +111,55 @@ DSH 的扩展轴（`e06`）有 skills / commands / schedule / terminal，但**�
 | 工具 | `tools/memory.py`；`config/assembly.py` 注册；`tools/dispatch.py` 的按调用 mutates |
 | 构造点 | `turn_loop.run_session`、`cli/main.py::_chat_session`、`session/host.py`、`tools/subagent.py` |
 
-## 4. MEM2 定时巩固（壳后，未实现）
+### 3.7 MEM1b 卫生加固（提案中，未实现）
 
-**手动命令先跑稳**：`memory consolidate`（host 命令或 CLI 子命令）读「上次巩固以来」的会话日志，
-调模型生成摘要（`model/request` 带 `purpose: memory`），写 `memory/summary` 并把结论并进
-`MEMORY.md`；一次巩固是普通会话，可重放。
+change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只补「记忆长大之后还能用」的四个缺口：
+
+| 项 | 形状 | 为什么 |
+|---|---|---|
+| `search` | `memory(action="search", query=…)`；大小写不敏感子串、行号、40 条 / 4096 字节上限；只读 | 8 KiB 截断后模型没有下一步；`search` 给按行定位，但不替代 `read`（不写 `last_read`，不能绕过 CAS） |
+| 重复拒绝 | 完整行/块精确匹配 → `MEMORY_DUPLICATE`，不写盘 | `append` 堆积会挤占预算；语义去重留给 MEM2 |
+| 预算反馈 | 写结果 `N/8192（P%）`；`P ≥ 80` 提示合并/删除；`read` 超 8192 字节提示注入只含头部 | 让压力在 `MEMORY_FULL` 之前可见 |
+| marker 可执行 | 截断 marker 指向 `search` / `read` | 「截断」不是终点，下一步要能走 |
+| 描述给方向 | 只记隐性规则/决策/坑；一行一条；不记临时状态、可推导事实、密钥 | 文章 §2 的输入端筛选；不写死规则（CL-Bench） |
+
+规格增量见 `openspec/changes/mem1b-memory-hygiene/specs/memory/spec.md`；复核见
+`docs/verification/mem1b-memory-hygiene-dsh-review.md`。
+
+## 4. MEM2 离线巩固（Dreaming，壳后，未实现）
+
+**手动命令先跑稳**：`memory consolidate [--since <seq|time>] [--dry-run]`（host 命令或 CLI 子命令）
+读「上次巩固以来」的会话日志（L1 底账），先让审判模型挑候选事实，再逐条对照流水：
+
+- 每条候选 MUST 引用 `session_id#seq`；引用不到、或与流水矛盾的不写；
+- 产出操作集 `ADD` / `UPDATE` / `DELETE` / `MERGE`，而不是「生成一段摘要再 append」；
+- 操作经与 `memory` 工具同一套 CAS / 预算 / 原子写落进 `MEMORY.md`；
+- 写 `memory/consolidated`（来源 session、seq 范围、操作集、理由），可重放；同一批日志重跑得到同一条记录，无新日志时 no-op。
+
+**剪枝**：被流水否定、或连续 N 次巩固都未被引用且无来源的条目，降级/删除并记理由；不按时间无条件过期。
 
 **定时器住在 host**：一个 interval 触发器，不是内核 cron；默认关闭，显式开启；关掉时零副作用。
 DSH 的 `schedule` 扩展轴有 6 个方法，mini 只做「按 interval 触发一次巩固」，不做完整调度器。
 
-**完成判据**：手动跑一次把两个会话的结论并进长期记忆；同一份日志重放得到同一条 `memory/summary`；
-关掉时零副作用。
+**完成判据**：手动跑一次把两个会话的结论并进长期记忆，每条可追到 seq；矛盾笔记被改写/删除并记理由；
+同一份日志重放得到同一条 `memory/consolidated`；关掉时零副作用。
 
-## 5. 与斜杠命令的关系（未实现）
+**明确不做**：每轮自动总结、无来源的「凭印象」改写、跨用户、向量检索、内核内置 cron。
+
+## 5. MEM3 渐进披露（MEM2 之后，未实现）
+
+当 `MEMORY.md` 经常超过 8 KiB 时，单文件全文注入不再够用，照 Claude Code 的两层：
+
+- `MEMORY.md` 收缩为**索引**（≤ 2 KiB / 40 行，一行一条指针：`- [标题](topic.md) — 一句话`）；
+- 正文下沉到 topic 文件：项目 `<root>/.minihns/memory/*.md`，用户 `$MINIHNS_HOME/memory/*.md`；
+- 每轮只注入索引 + topic 清单（名字、字节数），不注入正文；
+- `memory` 增加 `list` / `read(topic)` / `write(topic)`；单 topic 8 KiB、总量 64 KiB；
+- MEM2 的巩固负责把超限的单文件无损拆分成 topic 并重写索引；迁移前后 `memory/loaded` 的 digest 与 replay 都要对齐；
+- 触发条件：`MEMORY.md` 连续 N 个会话超 8 KiB，或人显式要求。
+
+**明确不做**：向量库、图记忆、自动抽取、跨用户/组织 scope。
+
+## 6. 与斜杠命令的关系（未实现）
 
 壳面命令（另开 change）：
 
@@ -132,10 +169,27 @@ DSH 的 `schedule` 扩展轴有 6 个方法，mini 只做「按 interval 触发�
 
 这些命令**不绕过内核**：它们调用同一个 `memory` 工具，CLI 与 host 走同一份命令面。
 
-## 6. 已定的开放问题（2026-11-29）
+## 7. 已定的开放问题（2026-11-29）
 
 - `memory/loaded` 的 `content` **完整落盘**（受 8192 字节预算约束）；`replay` 用同一条记录，
   不再读文件。
 - 项目 memory 与用户 memory 同名冲突：先按「项目 > 用户」，两层都注入，不做合并。
 - `memory` 写默认审批：`approval=ask` 要审批；`auto` 直接写；`read-only` 拒绝。
 - 记忆不进压缩的遮蔽范围；被遮蔽后靠 `_catalog_shadowed` 重发，投影三态留给 M11 的后续。
+
+## 8. 与 Anthropic 四层 / Letta / Mem0 的对照（2026-11-30）
+
+| 文章/框架 | mini 现状 | 差距 | 处置 |
+|---|---|---|---|
+| L1 Transcripts | 事件日志 JSONL，append-only、可重放 | 模型侧无检索入口 | MEM4（待评估）`recall` |
+| L2 Notes | 两份 `MEMORY.md`，扁平 | 无分节、无来源、无时间戳 | MEM1b 卫生（去重/预算）；MEM2 加来源 |
+| L3 Wiki | 无 | 无结构化知识网络 | MEM3 索引 + topic |
+| L4 Injected | 每轮注入全文 ≤ 8 KiB | 截断后无下一步 | MEM1b `search` + marker |
+| Dreaming | 无 | 无对账/纠错/剪枝 | MEM2 离线巩固 |
+| Letta sleep-time | 无 | 无空闲期整理 | MEM2 定时器（默认关闭） |
+| Mem0 混合检索 | 无（`read` 全文件） | 无按行定位 | MEM1b `search`；向量不做 |
+| Mem0 scope | project / user | 无 run/agent/org | 不做（单用户 CLI） |
+| 三条法则 | 底账 ✅ / 索引 ❌ / 给方向 ❌ | 后两条 | 索引 → MEM3；给方向 → MEM1b 描述 |
+
+**顺序**：MEM1b（卫生）→ MEM2（可信）→ MEM3（容量）→ MEM4（待评估）。先让 8 KiB 用得干净，
+再让内容可信，再解决容量，最后才把 L1 直接开放给模型。
