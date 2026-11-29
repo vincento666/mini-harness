@@ -161,7 +161,7 @@ M14a / M14b 各自一个 change；**M14c 合并原 MEM1**，作为基础记忆�
 
 - **change**：`m15a-process-containment` / `m15b-os-write-denial`（可拆成两个 change，M15 编号保留）
 - **层**：围栏增厚
-- **M15a 进程收容（便宜，壳前）**：Windows job object + `KILL_ON_JOB_CLOSE`；POSIX 进程组 / 父死子收；服务退出时整棵进程树收干净；坐在 M10 的 `CommandRunner` 缝上。完成判据：host 被硬杀时子进程不残留；`bash` 超时/取消后进程树为空。
+- **M15a 进程收容（便宜，壳前）**：Windows job object + `KILL_ON_JOB_CLOSE`；POSIX 进程组 / 父死子收；服务退出时整棵进程树收干净；坐在 M10 的 `CommandRunner` 缝上。完成判据：`bash` 超时/取消后进程树为空；**硬杀宿主后不残留只在 Windows 成立**（POSIX 无 pdeathsig / 无旁观进程，macOS 与 DSH 一致；Linux 弱于 DSH master 的 systemd scope，见 ADR-0045）。
 - **M15b 文件写拒绝（贵，可壳后）**：Windows ACL / Linux landlock / bwrap；一条命令试图写工作区外的文件时被 OS 拒；adapter 仍坐在 M10 那条缝上、工具体不改。
 - **依赖**：M10。M15a 是**无人值守壳的硬前置**；M15b 在引入不可信 skills/MCP 或绑非 loopback 时必须提前。威胁模型在 `docs/reference/host-security-threat-model.md`。
 
