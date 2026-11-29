@@ -349,4 +349,13 @@
 - Context: `m15a` 真端点验收核对残留进程时用了 `ps -p <pid> … || echo "pid 不存在"`。执行环境的沙箱拒绝 `ps`（`Operation not permitted`），`||` 分支照样打印「不存在」，与「进程确实已退出」的结论同形——差一点把假阴性当成通过。改用 `os.kill(pid, 0)` / `os.killpg(pgid, 0)` 的 `ProcessLookupError` 复查，才是真读数。
 - Lesson: 判据里的探测命令本身可能失败（权限、沙箱、命令缺失）。要么让失败以非零退出码浮出来并单独判「无法判定」，要么换一个失败与「不存在」可区分的原语（syscall 的 `ESRCH` vs `EPERM`）。`cmd || echo 符合预期` 这种写法只能证明命令跑过，不能证明被测对象的状态。
 
+### L-107 拦截判定从「名字」改成「调用参数」时，先找依赖旧顺序的判据
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-11-29
+- Context: MEM1 的 `memory` 工具有读/写两个动作，同一个工具名不能静态决定要不要过计划拦截与审批。把 `PLAN_BLOCKED_TOOLS` 的判定从「名字、参数校验前」挪到「校验后、按动作判」之后，`test_plan_mode_blocks_writes_before_side_effects` 立刻红：它故意用**不完整的参数**验证「计划拦截先于校验」，新顺序先报 `TOOL_ARGS_INVALID`。
+- Lesson: 拦截/门禁的**判定顺序**也是可观察契约（先拒谁、报哪个码）。改判定依据（名字 → 参数）前先 grep 依赖旧顺序的判据；需要按调用判时，用类级开关（`per_call_mutates`）保留旧工具的前置拦截，只让新工具走校验后分支，不要整体挪动顺序。
+
+
 

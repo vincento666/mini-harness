@@ -81,14 +81,14 @@ MUST NOT 读取当前 `MEMORY.md`。因此修改或删除记忆文件 MUST NOT �
 
 ### Requirement: 记忆写入受档位、审批与计划模式约束
 
-`memory` 的写操作 SHALL 按会改动的工具处理：`read-only` 档位 MUST 拒绝（`SANDBOX_DENIES_WRITE`）；
+`memory` 的写操作 SHALL 按会改动的工具处理：`read-only` 档位 MUST 拒绝为 `DENIED_BY_FENCE`（围栏码 `SANDBOX_DENIES_WRITE`）；
 `approval=ask` 时 MUST 先问人；计划模式 MUST 拒绝（`DENIED_BY_PLAN`）。读操作 MUST NOT 触发审批。
 加载时超过预算的正文 SHALL 截断并带 marker（`truncated: true`），MUST NOT 省略 marker 静默截断。
 
 #### Scenario: 只读档位拒绝写
 
 - **WHEN** `--sandbox read-only` 下调用 `memory` 的 `append`
-- **THEN** 结果是 `SANDBOX_DENIES_WRITE`，文件不变
+- **THEN** 结果是 `DENIED_BY_FENCE`，`error/fence.code` 是 `SANDBOX_DENIES_WRITE`，文件不变
 
 #### Scenario: ask 档位先问人
 

@@ -138,7 +138,7 @@ class MemoryArgs(ToolArgs):
 - `read` 的文件超过 64 KiB → `MEMORY_FULL`（防止把超大文件灌进上下文）。
 
 **审批与围栏**：`mutates=True`、`target_path()` 为 `None`，所以
-`read-only` 档位 → `SANDBOX_DENIES_WRITE`；`approval=ask` → `NEEDS_APPROVAL`；
+`read-only` 档位 → `DENIED_BY_FENCE`（`SANDBOX_DENIES_WRITE`）；`approval=ask` → `NEEDS_APPROVAL`；
 计划模式 → 把 `memory` 加进 `PLAN_BLOCKED_TOOLS`（与 `write` / `edit` / `bash` / `subagent` 同列）。
 这是 ADR-0008「无路径工具只受档位轴」的同构：边界由 scope→固定路径的映射保证，不由围栏路径判。
 

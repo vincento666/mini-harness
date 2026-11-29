@@ -41,7 +41,7 @@
 
 ## 5. 收尾
 
-- [ ] 5.1 真实端点验收（OpenRouter `qwen/qwen3.8-27b`：会话 A 记一条、会话 B 召回）
-- [ ] 5.2 UAT 验收（人跑；场次手册 `docs/verification/mem1-basic-memory-uat.md`）
-- [ ] 5.3 变异测试一轮（记录 `docs/verification/mem1-basic-memory-mutation.md`）
-- [ ] 5.4 Learning Gate
+- [x] 5.1 真实端点验收（OpenRouter `qwen/qwen3.8-27b`：A `60d8f321…` 写入 68 字节，B `f6123e3a…` 回答 `pnpm。`；`docs/verification/mem1-basic-memory-real-endpoint.md`）
+- [x] 5.2 UAT 验收（2026-11-29 agent 代跑，**非手感**：场 1/2 由真端点覆盖，场 3–6 mock 代跑；见手册「代跑记录」）
+- [x] 5.3 变异测试一轮（8 种子全杀；M2 的注入形态与契约种子不完全等价，边界记进 `docs/verification/mem1-basic-memory-mutation.md`）
+- [x] 5.4 Learning Gate：**部分晋升**——L-107（拦截顺序）已记；M2 的「共享 fold 无法注入 replay-only 变异」写进变异记录的教训节
