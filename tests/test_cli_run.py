@@ -1047,6 +1047,7 @@ def test_session_start_records_sandbox_approval_and_tools(tmp_path: Path) -> Non
         "get_goal",
         "create_goal",
         "update_goal",
+        "memory",
     ]
     assert "schema_version" not in payload
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel
 
@@ -15,12 +15,19 @@ from mini_harness.tools.fences import DispatchContext
 class ToolArgs(BaseModel):
     """工具入参基类。`target_path` 回答「这次要动哪个路径」，没有路径的工具返回 None。"""
 
+    #: 读/写由同一次调用的参数决定时为 True：计划拦截要等参数校验之后才能判。
+    per_call_mutates: ClassVar[bool] = False
+
     def target_path(self) -> str | None:
         return None
 
     def approval_detail(self) -> str:
         """问人时展示的关键参数。有目标路径的工具默认就是它，没有路径的自己说清要干什么。"""
         return self.target_path() or ""
+
+    def mutates(self) -> bool:
+        """这次调用会不会改动。没有「同一次调用里只读」的工具用默认值；有读/写两个动作的覆写它。"""
+        return True
 
 
 ToolOutcome = Literal[
@@ -36,6 +43,7 @@ ToolOutcome = Literal[
     "EDIT_TARGET_NOT_FOUND",
     "EDIT_TARGET_AMBIGUOUS",
     "TOOL_IO_FAILED",
+    "MEMORY_FULL",
     "TOOL_TIMEOUT",
     "TOOL_CANCELLED",
     "ABORTED_BEFORE_DISPATCH",

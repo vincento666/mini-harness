@@ -26,6 +26,7 @@
 3. **进程收容**（M15a）：每条命令独立进程组；超时/取消按 TERM → 3 秒 → KILL 收尾并等整组静默；宿主可观察退出（正常返回、未捕获异常、SIGTERM）前同步强杀所有登记树。**Windows** 上宿主加入 `KILL_ON_JOB_CLOSE` job，硬杀时由内核收后代；**POSIX（含 macOS）硬杀后不保证**——macOS 与 DSH 的 fallback 一致，Linux 没有 DSH master 的 systemd scope（ADR-0045）。不防文件写入。
 4. **OS 文件写拒绝**（M15b，贵）：ACL / landlock / bwrap，把「写工作区外」变成 OS 拒绝；这是唯一能挡住恶意 `bash` 的一层。
 5. **网络隔离**（不在 MVP）：host 只绑 loopback 是它的替身。
+6. **记忆写入的边界例外**（MEM1）：`memory` 工具不接受任意路径，`scope` 只映射两个固定文件（项目 `MEMORY.md` 锚发现根，用户锚 `$MINIHNS_HOME`）。因此 `workspace-write` 下允许写用户级文件——这是围栏的**显式例外**（与 ADR-0008 的「无路径工具只受档位轴」同构）；`read-only` 与计划模式拒绝写、`ask` 问人。它不防同用户进程直接改文件。
 
 ## 结论与触发条件
 

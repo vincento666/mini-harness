@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import uuid
 from collections import deque
 from collections.abc import Mapping, Sequence
@@ -37,6 +38,7 @@ from mini_harness.loop import (
     settle_turn,
     start_session,
 )
+from mini_harness.memory import default_memory_store
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
@@ -336,6 +338,11 @@ def create_session(
         registry=prepared.registry,
         settings=prepared.settings,
         skills_registry=prepared.skills_registry,
+        memory=default_memory_store(
+            workspace=prepared.settings.workspace,
+            discovery_workspace=prepared.settings.discovery_workspace,
+            environ=os.environ,
+        ),
     )
     started = start_session(prompt="", entry=ENTRY_HOST, env=env)
     if started is not None:

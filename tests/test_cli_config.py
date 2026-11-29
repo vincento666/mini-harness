@@ -96,6 +96,7 @@ def test_no_config_file_means_builtin_defaults(tmp_path: Path) -> None:
         "get_goal",
         "create_goal",
         "update_goal",
+        "memory",
     ]
 
 
@@ -510,6 +511,7 @@ def test_the_same_cli_under_two_config_files_yields_different_payloads(tmp_path:
         "get_goal",
         "create_goal",
         "update_goal",
+        "memory",
     ]
 
 

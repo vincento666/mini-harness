@@ -115,7 +115,7 @@ def test_the_parameter_schema_a_model_sees_comes_from_the_dispatch_side_model() 
 def test_the_outcome_vocabulary_has_thirty_values_and_no_not_implemented() -> None:
     outcomes = set(get_args(ToolOutcome))
 
-    assert len(outcomes) == 30
+    assert len(outcomes) == 31
     assert "NOT_IMPLEMENTED" not in outcomes
     required = {
         "DENIED_BY_FENCE",
@@ -258,6 +258,7 @@ _BUILTIN_TOOLS = [
     "get_goal",
     "create_goal",
     "update_goal",
+    "memory",
 ]
 
 

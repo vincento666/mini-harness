@@ -37,7 +37,7 @@ class DispatchOutcome:
     plan_exit: bool = False
 
 
-PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset({"write", "edit", "bash", "subagent"})
+PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset({"write", "edit", "bash", "subagent", "memory"})
 
 # 「要问人」的落盘钩子：提问之前先写 `approval/request`，写不进去就不问人（ADR-0002 第 9 条）。
 ApprovalAsked = Callable[[ToolCall], bool]
@@ -59,20 +59,24 @@ async def dispatch_tool_call(
         return outcome
 
     stages("pre-execute")
-    if context.plan_active and call.name in PLAN_BLOCKED_TOOLS:
+    definition = registry.lookup(call.name)
+    if definition is None:
+        return finished(
+            DispatchOutcome(
+                ToolResult(outcome="UNKNOWN_TOOL", content=f"未注册的工具：{call.name}")
+            )
+        )
+    if (
+        context.plan_active
+        and definition.name in PLAN_BLOCKED_TOOLS
+        and not definition.args_model.per_call_mutates
+    ):
         return finished(
             DispatchOutcome(
                 ToolResult(
                     outcome="DENIED_BY_PLAN",
                     content="计划模式：先提交计划并获批准，再执行写操作。",
                 )
-            )
-        )
-    definition = registry.lookup(call.name)
-    if definition is None:
-        return finished(
-            DispatchOutcome(
-                ToolResult(outcome="UNKNOWN_TOOL", content=f"未注册的工具：{call.name}")
             )
         )
 
@@ -83,6 +87,22 @@ async def dispatch_tool_call(
             DispatchOutcome(
                 ToolResult(
                     outcome="TOOL_ARGS_INVALID", content=f"工具 {call.name} 的入参不合法：{exc}"
+                )
+            )
+        )
+
+    mutates = definition.mutates and args.mutates()
+    if (
+        context.plan_active
+        and definition.name in PLAN_BLOCKED_TOOLS
+        and definition.args_model.per_call_mutates
+        and mutates
+    ):
+        return finished(
+            DispatchOutcome(
+                ToolResult(
+                    outcome="DENIED_BY_PLAN",
+                    content="计划模式：先提交计划并获批准，再执行写操作。",
                 )
             )
         )
@@ -114,7 +134,7 @@ async def dispatch_tool_call(
         return finished(DispatchOutcome(result, approval=plan_approval, plan_exit=True))
 
     stages("guard")
-    decision = judge_fence(context, raw_path=args.target_path(), mutates=definition.mutates)
+    decision = judge_fence(context, raw_path=args.target_path(), mutates=mutates)
     if decision.outcome == "DENIED":
         return finished(
             DispatchOutcome(

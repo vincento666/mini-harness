@@ -26,6 +26,7 @@ from mini_harness.loop.turn_loop import (
     SessionEnv,
     run_session_env,
 )
+from mini_harness.memory import MemoryState
 from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH, DelegationState
 from mini_harness.skill_providers import FilesystemProvider
 from mini_harness.skills import Skill, merge_skill_layer
@@ -298,6 +299,8 @@ async def _run_subagent(
         settings=child_settings,
         approval_gate=UNAVAILABLE_APPROVAL_GATE,
         skills_registry=child_skill_registry,
+        memory=session.memory,
+        memory_state=MemoryState(),
     )
     child_cancel = asyncio.Event()
     delegation.active += 1

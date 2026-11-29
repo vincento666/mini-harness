@@ -68,6 +68,7 @@ from mini_harness.loop.settings import (
     DEFAULT_SANDBOX,
     DEFAULT_WINDOW,
 )
+from mini_harness.memory import default_memory_store
 from mini_harness.metering import collect_usage, pricing_from
 from mini_harness.provider.contract import Provider
 from mini_harness.session.assembly import (
@@ -808,6 +809,11 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         registry=prepared.registry,
         settings=prepared.settings,
         skills_registry=prepared.skills_registry,
+        memory=default_memory_store(
+            workspace=prepared.settings.workspace,
+            discovery_workspace=prepared.settings.discovery_workspace,
+            environ=os.environ,
+        ),
         question_gate=STDIN_QUESTION_GATE,
         on_delta=renderer.text if renderer is not None else None,
         on_reasoning=renderer.reasoning if renderer is not None else None,

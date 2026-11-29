@@ -45,6 +45,16 @@ from mini_harness.goals import (
 )
 from mini_harness.loop.goal_driver import NO_CONTINUE_REASONS, RoundDecision, next_round
 from mini_harness.loop.settings import SessionSettings
+from mini_harness.memory import (
+    SCOPES,
+    MemoryState,
+    MemoryStore,
+    default_memory_store,
+    render_memory,
+)
+from mini_harness.memory import (
+    render_removed as render_memory_removed,
+)
 from mini_harness.provider.contract import (
     AssistantTurn,
     Block,
@@ -175,6 +185,9 @@ class SessionEnv:
     # 工作区契约：每 turn 观察两份 AGENTS.md，指纹变了才重发；首页目录取自环境。
     contracts_home: Path = field(default_factory=lambda: contract_home(os.environ))
     contracts: ContractState = field(default_factory=ContractState)
+    # 基础记忆（MEM1）：两个 scope 的 MEMORY.md；store 由装配层注入，状态随会话。
+    memory: MemoryStore | None = None
+    memory_state: MemoryState = field(default_factory=MemoryState)
     # 目标武装位（M13）：进程内，不落盘（design D5）。
     goal_runtime: GoalRuntime = field(default_factory=GoalRuntime)
     # 本轮里最后一个没有答案的问题（`ask_user` 的 `QUESTION_UNAVAILABLE`）。
@@ -1300,6 +1313,83 @@ def _maybe_emit_contracts(env: SessionEnv, turn_id: str) -> LogWriteFailure | No
     return None
 
 
+def _adopt_memory(env: SessionEnv, events: Sequence[EventRecord]) -> None:
+    """resume 时从上一次 `memory/loaded` 回填观察状态，避免重复注入。"""
+    state = env.memory_state
+    for event in events:
+        if event.type != "memory/loaded":
+            continue
+        scope = str(event.payload.get("scope", ""))
+        if scope not in SCOPES:
+            continue
+        state.last_seq[scope] = event.seq
+        if event.payload.get("removed"):
+            state.last_digest.pop(scope, None)
+            state.removed.add(scope)
+        else:
+            digest = str(event.payload.get("digest", ""))
+            if digest:
+                state.last_digest[scope] = digest
+                state.removed.discard(scope)
+
+
+def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
+    """装配前观察两个 scope 的 MEMORY.md：首次 / 变了 / 遮蔽后重发，删除则退休。"""
+    store = env.memory
+    if store is None:
+        return None
+    events = read_events(env.log.path)
+    if isinstance(events, LogReadFailure):
+        return None
+    state = env.memory_state
+    if not state.last_seq and not state.last_digest:
+        _adopt_memory(env, events)
+    for scope in SCOPES:
+        document = store.load(scope)
+        if document is None:
+            if scope in state.removed:
+                continue
+            if scope not in state.last_seq and scope not in state.last_digest:
+                continue
+            payload = {
+                "turn_id": turn_id,
+                "scope": scope,
+                "path": store.display(scope),
+                "digest": "",
+                "bytes": 0,
+                "truncated": False,
+                "removed": True,
+                "content": render_memory_removed(store.display(scope)),
+            }
+            record = env.log.append("memory/loaded", payload)
+            if isinstance(record, LogWriteFailure):
+                return record
+            state.last_digest.pop(scope, None)
+            state.removed.add(scope)
+            state.last_seq[scope] = record.seq
+            continue
+        state.removed.discard(scope)
+        last_seq = state.last_seq.get(scope)
+        shadowed = last_seq is not None and _catalog_shadowed(events, last_seq)
+        if state.last_digest.get(scope) == document.digest and not shadowed:
+            continue
+        payload = {
+            "turn_id": turn_id,
+            "scope": scope,
+            "path": document.path,
+            "digest": document.digest,
+            "bytes": document.bytes,
+            "truncated": document.truncated,
+            "content": render_memory(document),
+        }
+        record = env.log.append("memory/loaded", payload)
+        if isinstance(record, LogWriteFailure):
+            return record
+        state.last_digest[scope] = document.digest
+        state.last_seq[scope] = record.seq
+    return None
+
+
 def _maybe_emit_catalog(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
     """装配前观察技能目录：首轮注入、指纹变了替换、清空退休、压缩后重建。"""
     registry = env.skills_registry
@@ -1377,6 +1467,10 @@ async def _run_steps(
             return _turn_failure(failure, steps)
 
         failure = _maybe_emit_contracts(env, turn_id)
+        if failure is not None:
+            return _turn_failure(failure, steps)
+
+        failure = _maybe_emit_memory(env, turn_id)
         if failure is not None:
             return _turn_failure(failure, steps)
 
@@ -1614,6 +1708,11 @@ async def run_session(
         on_reasoning=on_reasoning,
         on_step_end=on_step_end,
         skills_registry=skills_registry,
+        memory=default_memory_store(
+            workspace=settings.workspace,
+            discovery_workspace=settings.discovery_workspace,
+            environ=os.environ,
+        ),
     )
     return await run_session_env(prompt=prompt, entry=entry, env=env, cancel=cancel)
 

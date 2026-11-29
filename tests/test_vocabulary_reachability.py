@@ -17,6 +17,7 @@ from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.events.fold import Message, fold
 from mini_harness.goals import GoalPolicy
 from mini_harness.loop import STOP_REASONS
+from mini_harness.memory import MEMORY_BUDGET, FileMemoryStore, MemoryState
 from mini_harness.provider import (
     AssistantTurn,
     FixtureProvider,
@@ -41,6 +42,7 @@ from mini_harness.tools.fences import (
 )
 from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.goal import goal_tool_definitions
+from mini_harness.tools.memory import memory_tool_definitions
 from mini_harness.tools.registry import (
     ToolArgs,
     ToolDefinition,
@@ -314,6 +316,27 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
         message.content
         for message in fold(half).messages
         if message.role == "tool" and message.content in vocabulary
+    )
+
+    # seam ②：memory 的预算拒绝——MEMORY_FULL 只在写超预算时产出。
+    memory_registry = ToolRegistry(memory_tool_definitions())
+    _, memory_env = build_session_env(tmp_path, "s-reach-memory", FixtureProvider(entries=[]))
+    memory_store = FileMemoryStore(
+        project=workspace / "MEMORY.md", user=tmp_path / "home" / "MEMORY.md"
+    )
+    (workspace / "MEMORY.md").write_text("x" * (MEMORY_BUDGET - 2) + "\n", encoding="utf-8")
+    memory_env = replace(memory_env, memory=memory_store, memory_state=MemoryState())
+    await run(
+        "memory",
+        {"action": "read", "scope": "project"},
+        registry=memory_registry,
+        session=memory_env,
+    )
+    await run(
+        "memory",
+        {"action": "append", "scope": "project", "content": "- 长记忆\n"},
+        registry=memory_registry,
+        session=memory_env,
     )
 
     # seam ⑦：委派的两个额度结果词——深度超限与容量耗尽。
