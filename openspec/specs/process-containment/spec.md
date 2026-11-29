@@ -1,7 +1,7 @@
 # process-containment Specification
 
 ## Purpose
-TBD - created by archiving change m15a-process-containment. Update Purpose after archive.
+规定宿主对自己启动的进程树负什么责任：怎么登记、超时或取消时按什么阶梯收、宿主可观察退出前收到什么程度、Windows 上靠什么兜住硬杀。它管的是「收自己启动的进程」，不是围栏（`fences` 管「不让模型越界」），两者不能互相替代。边界：POSIX 上宿主被硬杀后不保证无残留（无 `PR_SET_PDEATHSIG`、无旁观进程），macOS 与 DSH 一致，Linux 弱于 DSH master 的 user-systemd scope（ADR-0045）。
 ## Requirements
 ### Requirement: bash 的进程树是可寻址的一组
 
