@@ -30,7 +30,7 @@
 
 ## 5. 收尾
 
-- [ ] 5.1 真实端点验收
+- [x] 5.1 真实端点验收（`docs/verification/m15a-process-containment-real-endpoint.md`：超时阶梯 11.045 秒、`TERM` 标记、`killpg` ESRCH；pgid == pid ≠ 宿主组）
 - [ ] 5.2 UAT 验收（人跑；场次手册 `docs/verification/m15a-process-containment-uat.md`）
 - [ ] 5.3 变异测试一轮（记录 `docs/verification/m15a-process-containment-mutation.md`）
 - [ ] 5.4 Learning Gate

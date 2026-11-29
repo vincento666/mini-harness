@@ -341,3 +341,12 @@
 - Context: `merge-reasoning-stream` 真端点验收时发现：非流式解析 `reasoning_content` **或** `reasoning`（两种 wire 名都收），流式只收 `reasoning_content`。DeepSeek 发前者、OpenRouter 归一发后者，于是「换成验收端点，流式思考全丢、非流式正常」。测试全绿，因为 mock 与单测都按 `reasoning_content` 造的帧。
 - Lesson: 同一份数据既有流式入口又有非流式入口（或既有 M 又有 N 个兼容字段名）时，先看两边是不是同一口径；一个动作在不同传输路径上理解不一致，只有真端点能照出来。补测试时把「换一种 wire 名」当成独立场景，别拿一种名字跑遍两条路径。
 
+### L-106 判据命令的失败不能与「条件不成立」同形
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-11-29
+- Context: `m15a` 真端点验收核对残留进程时用了 `ps -p <pid> … || echo "pid 不存在"`。执行环境的沙箱拒绝 `ps`（`Operation not permitted`），`||` 分支照样打印「不存在」，与「进程确实已退出」的结论同形——差一点把假阴性当成通过。改用 `os.kill(pid, 0)` / `os.killpg(pgid, 0)` 的 `ProcessLookupError` 复查，才是真读数。
+- Lesson: 判据里的探测命令本身可能失败（权限、沙箱、命令缺失）。要么让失败以非零退出码浮出来并单独判「无法判定」，要么换一个失败与「不存在」可区分的原语（syscall 的 `ESRCH` vs `EPERM`）。`cmd || echo 符合预期` 这种写法只能证明命令跑过，不能证明被测对象的状态。
+
+

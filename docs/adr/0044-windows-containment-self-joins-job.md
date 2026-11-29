@@ -8,4 +8,6 @@ Windows 上的硬杀收容由「宿主自己加入一个 `KILL_ON_JOB_CLOSE` 的
 
 Considered options：照 DSH 写 runner + IPC——否，等于在 Python 里重建一套 Node 式 runner 与句柄协议，超出 M15a 的「便宜」定位；完全不做 job——否，roadmap 的「host 被硬杀时子进程不残留」在 Windows 上就不成立。
 
+**人裁（2026-11-29）**：本轮写 job，接受「假 API 单测 + 真机留 UAT」的验证边界。
+
 Consequences：安装依赖外层 job 允许嵌套，失败只能 fail-open（stderr 告警一次，`bash` 继续可用）；整个宿主共用一个 job，无法按命令单独终止，正常退出时由最后一个句柄关闭兜底收后代；没有 suspended 创建那一步，但成员身份在 spawn 前已由继承决定，不存在 DSH 要防的 assign 窗口。

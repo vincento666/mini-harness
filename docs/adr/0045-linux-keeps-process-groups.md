@@ -8,4 +8,6 @@ Linux 上的收尾继续以独立进程组为单位，不引入 DSH master 的 u
 
 Considered options：现在补 scope——否，收益与成本不匹配，且会把 M15a 从「收尾语义」扩成「进程宿主」；永远不做——否，触发条件写在这里，不是遗忘。
 
+**人裁（2026-11-29）**：接受「Linux 无 systemd scope」的简化，代价与触发条件按本 ADR 记账。
+
 Consequences：Linux 上逃出进程组的后代不被收；macOS 与 DSH 一致（它的 native containment note 明确把 macOS 留在 PGID fallback）。触发条件：要在 Linux 上跑无人值守或不可信任务时，按 DSH 的 `systemd-run` 方案补 scope。
