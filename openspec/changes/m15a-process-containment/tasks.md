@@ -23,7 +23,7 @@
 ## 4. 规格、文档与边界
 
 - [x] 4.1 `docs/reference/host-security-threat-model.md` 第 3 条按设计 D4 的矩阵改写（区分可观察退出与硬杀）
-- [ ] 4.2 `docs/CURRENT.md` 活动 change 条目更新；`openspec validate --all --strict` 绿
+- [x] 4.2 `docs/CURRENT.md` 活动 change 条目更新；`openspec validate --all --strict` 绿
 - [x] 4.3 设计 D6 的 deferred（inherited-pipe drain、POSIX 硬杀）在威胁模型或 CURRENT 留触发条件
 - [x] 4.4 新增 ADR，记账两处 simplified 的代价：Windows 自入 job（DSH 是 runner + suspended assign）、Linux 无 systemd scope（DSH master 有）
 - [x] 4.5 DSH 有而 mini 没有的「子进程环境清理」（`scrubbedParentEnv`）记进 CURRENT 开放缺口，触发条件写清（不塞进本 change）

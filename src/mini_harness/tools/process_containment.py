@@ -132,8 +132,9 @@ async def terminate_tree(process: asyncio.subprocess.Process, platform: str) -> 
             return
         _signal_group(pid, signal.SIGKILL)
         if not await _wait_group(process, pid, KILL_WAIT_SECONDS):
-            with contextlib.suppress(Exception):
-                await process.wait()
+            # 有界地收一下直接子进程的传输层；不能无界等——它可能还活着。
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(process.wait(), 0.1)
             sys.stderr.write(f"进程树 {pid} 在 SIGKILL 后仍可见\n")
 
 
