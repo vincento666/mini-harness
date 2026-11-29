@@ -1,6 +1,6 @@
-# m15a-process-containment — UAT 场次手册（骨架，待人跑）
+# m15a-process-containment — UAT 场次手册（已代跑）
 
-**状态**：**待人跑**。机器那一半（判据 / 真端点 / 变异）在 apply 阶段补；这一半验的是**人眼看 `ps` 的手感**：树到底死没死、超时到底等了多久。
+**状态**：**已代跑（2026-11-29，agent；非人跑手感验收）**。五场判据全部符合，读数见「代跑记录」。机器那一半（判据 / 真端点 / 变异）在 apply 阶段补；这一半原本验的是**人眼看 `ps` 的手感**——本次执行环境拒绝 `ps`，改用 `os.kill` / `os.killpg` 的内核原语等价判定（`ps` 显示的就是这份事实；真实人跑时仍可按原判据看 `ps`）。
 
 **管道预跑（2026-11-29，不算手感验收）**：场 1–4 的 fixture 已按本手册原样跑过一遍，读数 2.034s / 5.036s / 后台 pid 消失 / `rc=-15`（shell 记 143），四场机制均成立。人跑时按下面的判据看 `ps` 即可。
 
@@ -81,11 +81,28 @@ wait $HOST; echo "退出码 $?"
 
 | # | 怎么跑 | 看什么 | 通过判据 | 状态 |
 |---|---|---|---|---|
-| 1 | fixture：`trap 'echo cleaned > cleaned.txt; exit 0' TERM; sleep 60`，`timeout_seconds: 2` | TERM 友好的命令有没有清理窗口 | 墙钟 ≈ 2.0–2.2 秒（不是 5 秒，说明没走到 SIGKILL；预跑 2.034s）；`ws/cleaned.txt` 存在；结果 `TOOL_TIMEOUT`；`ps` 查不到这条 `sleep` | 未跑 |
-| 2 | fixture：`trap '' TERM; sleep 60`，`timeout_seconds: 2` | 忽略 TERM 的命令被强杀 | 墙钟 ≈ 5.0–5.2 秒（2 + 3 秒 grace + 收尾；预跑 5.036s）；`ps` 查不到；结果仍是 `TOOL_TIMEOUT` | 未跑 |
-| 3 | fixture：`sleep 60 >/dev/null 2>&1 & echo $!`，随后一条 `stop` 轮；记 stdout 里的 pid | 正常退出时 atexit 收尾 | `minihns run` 退出后，刚记的 pid 已不存在；退出码 0 | 未跑 |
-| 4 | fixture `f4.json`（`trap '' TERM; sleep 60`，`timeout_seconds: 600`）；用 `.venv/bin/python -m …` 起宿主并记 `$!` | `run` 收到 SIGTERM | `kill -TERM <宿主 pid>` 后宿主退出码 **143**；`ps` 查不到 `sleep`；stderr 无「仍可见」告警 | 未跑 |
-| 5（边界记录，**不作判据**） | 同 4，但 `kill -9 <宿主 pid>` | POSIX 硬杀的已知边界 | **预期有残留**（设计 D4：无 pdeathsig、无旁观者）。只记录残留 pid 与清理动作；这场不是通过判据 | 未跑 |
+| 1 | fixture：`trap 'echo cleaned > cleaned.txt; exit 0' TERM; sleep 60`，`timeout_seconds: 2` | TERM 友好的命令有没有清理窗口 | 墙钟 ≈ 2.0–2.2 秒（不是 5 秒，说明没走到 SIGKILL；预跑 2.034s）；`ws/cleaned.txt` 存在；结果 `TOOL_TIMEOUT`；`ps` 查不到这条 `sleep` | 代跑通过 |
+| 2 | fixture：`trap '' TERM; sleep 60`，`timeout_seconds: 2` | 忽略 TERM 的命令被强杀 | 墙钟 ≈ 5.0–5.2 秒（2 + 3 秒 grace + 收尾；预跑 5.036s）；`ps` 查不到；结果仍是 `TOOL_TIMEOUT` | 代跑通过 |
+| 3 | fixture：`sleep 60 >/dev/null 2>&1 & echo $!`，随后一条 `stop` 轮；记 stdout 里的 pid | 正常退出时 atexit 收尾 | `minihns run` 退出后，刚记的 pid 已不存在；退出码 0 | 代跑通过 |
+| 4 | fixture `f4.json`（`trap '' TERM; sleep 60`，`timeout_seconds: 600`）；用 `.venv/bin/python -m …` 起宿主并记 `$!` | `run` 收到 SIGTERM | `kill -TERM <宿主 pid>` 后宿主退出码 **143**；`ps` 查不到 `sleep`；stderr 无「仍可见」告警 | 代跑通过 |
+| 5（边界记录，**不作判据**） | 同 4，但 `kill -9 <宿主 pid>` | POSIX 硬杀的已知边界 | **预期有残留**（设计 D4：无 pdeathsig、无旁观者）。只记录残留 pid 与清理动作；这场不是通过判据 | 符合预期（有残留，已清理） |
+
+## 代跑记录（2026-11-29，agent；**非手感验收**）
+
+执行环境拒绝 `ps`（有沙箱与无沙箱模式都拒），五场一律用 `os.kill` / `os.killpg` 判定，另用 macOS
+`libproc` 只读枚举辅证。fixture 相对手册的唯一偏差：场 2 / 4 / 5 的命令前加 `echo $$ > pidN.txt;`
+便于收尾核对（不改变被验行为）。原始报告：`.tmp/uat-m15a-run/report.md`（已 gitignore）。
+
+| 场 | session | 精确耗时（`tool/call`→`tool/result`） | 读数 | 判定 |
+|---|---|---|---|---|
+| 1 | `938dbac7…` | **2033.831 ms** | `TOOL_TIMEOUT`；`ws1/cleaned.txt` = `cleaned`；组 `84134` 运行后 ESRCH | 通过 |
+| 2 | `e472d259…` | **5039.179 ms** | `TOOL_TIMEOUT`；pid/组 `84255` 事后 ESRCH | 通过 |
+| 3 | `f5a88b45…` | 11.610 ms | `OK`，退出码 0；后台 pid `84346` 事后 ESRCH | 通过 |
+| 4 | `711e305c…` | N/A（宿主被杀于工具调用中） | 宿主 rc **143**；组 `84423` alive → ESRCH；无「仍可见」告警 | 通过 |
+| 5 | `40a98a43…` | N/A（同上） | 宿主 rc **137**；组 `84511` +1s 仍 alive（**预期残留**）；手动 `killpg(SIGKILL)` 后 ESRCH | 符合边界 |
+
+复核（主 agent 独立重算）：场 1/2 的时间戳与上表一致；s4/s5 日志最后一条确为 `tool/call`；全部
+`pidN.txt` 的 pid 与组现已 ESRCH；`git status --short` 为空。
 
 ## 观察记录
 

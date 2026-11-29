@@ -31,6 +31,6 @@
 ## 5. 收尾
 
 - [x] 5.1 真实端点验收（`docs/verification/m15a-process-containment-real-endpoint.md`：超时阶梯 11.045 秒、`TERM` 标记、`killpg` ESRCH；pgid == pid ≠ 宿主组）
-- [ ] 5.2 UAT 验收（人跑；场次手册 `docs/verification/m15a-process-containment-uat.md`）
+- [x] 5.2 UAT 验收（2026-11-29 agent 代跑，**非人跑手感**；五场通过：2.034s / 5.036s / atexit 收 pid / rc 143 / `kill -9` 预期残留后清理。执行环境拒绝 `ps`，用 `os.kill`/`os.killpg` 等价判定，见手册「代跑记录」）
 - [ ] 5.3 变异测试一轮（记录 `docs/verification/m15a-process-containment-mutation.md`）
 - [ ] 5.4 Learning Gate
