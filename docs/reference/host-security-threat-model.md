@@ -23,7 +23,7 @@
 
 1. **路径边界 + CAS + 审批**（已有）：防「模型不小心」，不防恶意进程（ADR-0003）。
 2. **token + Origin + loopback**（H1）：防「别的网页/别的机器随手调用」，不防同用户进程。
-3. **进程收容**（M15a，便宜）：job object / kill-on-close / 进程组，防孤儿进程与残留子进程；不防文件写入。
+3. **进程收容**（M15a）：每条命令独立进程组；超时/取消按 TERM → 3 秒 → KILL 收尾并等整组静默；宿主可观察退出（正常返回、未捕获异常、SIGTERM）前同步强杀所有登记树。**Windows** 上宿主加入 `KILL_ON_JOB_CLOSE` job，硬杀时由内核收后代；**POSIX（含 macOS）硬杀后不保证**——macOS 与 DSH 的 fallback 一致，Linux 没有 DSH master 的 systemd scope（ADR-0045）。不防文件写入。
 4. **OS 文件写拒绝**（M15b，贵）：ACL / landlock / bwrap，把「写工作区外」变成 OS 拒绝；这是唯一能挡住恶意 `bash` 的一层。
 5. **网络隔离**（不在 MVP）：host 只绑 loopback 是它的替身。
 

@@ -83,6 +83,7 @@ from mini_harness.skill_providers import SkillRegistry, skills_view
 from mini_harness.skills import skill_content
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.fences import STDIN_QUESTION_GATE
+from mini_harness.tools.process_containment import sigterm_cleanup
 
 EXIT_OK = 0
 EXIT_FENCE_DENIED = 3
@@ -351,17 +352,18 @@ def _run(args: argparse.Namespace) -> int:
         return _report_failure(prepared.code, prepared.detail, prepared.exit_code)
 
     print(f"工作区 {prepared.settings.workspace}", file=sys.stderr)
-    outcome = asyncio.run(
-        _await_session(
-            prompt=prompt,
-            entry=ENTRY_RUN,
-            provider=prepared.provider,
-            settings=prepared.settings,
-            log=prepared.log,
-            registry=prepared.registry,
-            skills_registry=prepared.skills_registry,
+    with sigterm_cleanup():
+        outcome = asyncio.run(
+            _await_session(
+                prompt=prompt,
+                entry=ENTRY_RUN,
+                provider=prepared.provider,
+                settings=prepared.settings,
+                log=prepared.log,
+                registry=prepared.registry,
+                skills_registry=prepared.skills_registry,
+            )
         )
-    )
 
     exit_code = exit_code_for(outcome)
     if outcome.stop_reason not in STOP_REASONS:
@@ -404,7 +406,8 @@ def _serve(args: argparse.Namespace) -> int:
             f"--host 只接受 {' / '.join(SERVE_HOSTS)}，收到 {host}",
             EXIT_INVALID_ARGUMENT,
         )
-    return asyncio.run(_serve_session(args=args, prompt=prompt))
+    with sigterm_cleanup():
+        return asyncio.run(_serve_session(args=args, prompt=prompt))
 
 
 async def _serve_session(*, args: argparse.Namespace, prompt: str) -> int:
@@ -1023,7 +1026,8 @@ def _chat(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGINT, _chat_sigint_handler(signals))
     # 不换回旧处理器（design D7）：会话收尾之后进程正在退出，换回去等于在退出前的缝隙里
     # 重新开一个没人接的洞——那里落进一次 Ctrl-C 就是一段 traceback 加一个非 0 退出码。
-    return asyncio.run(_chat_session(prepared, signals, stream=bool(args.stream)))
+    with sigterm_cleanup():
+        return asyncio.run(_chat_session(prepared, signals, stream=bool(args.stream)))
 
 
 def _replay(args: argparse.Namespace) -> int:

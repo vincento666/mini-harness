@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import os
-import signal
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+
+from mini_harness.tools.process_containment import (
+    REGISTRY,
+    install_kill_on_close_job,
+    terminate_tree,
+)
 
 
 class SandboxUnavailable(RuntimeError):
@@ -36,6 +39,8 @@ class _SubprocessRunner:
     platform: str
 
     async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult:
+        if self.platform == "win32":
+            install_kill_on_close_job()
         shell_kwargs: dict[str, Any] = {}
         if self.platform != "win32":
             shell_kwargs["start_new_session"] = True
@@ -46,38 +51,19 @@ class _SubprocessRunner:
             stderr=asyncio.subprocess.PIPE,
             **shell_kwargs,
         )
+        REGISTRY.track(process.pid, self.platform)
         try:
             stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
         except TimeoutError:
-            await self._terminate_tree(process)
+            await terminate_tree(process, self.platform)
             raise
         except asyncio.CancelledError:
-            await self._terminate_tree(process)
+            await terminate_tree(process, self.platform)
             raise
+        finally:
+            REGISTRY.release_if_tree_gone(process.pid, self.platform)
         output = stdout.decode("utf-8", errors="replace") + stderr.decode("utf-8", errors="replace")
         return CommandResult(exit_code=process.returncode or 0, output=output)
-
-    async def _terminate_tree(self, process: asyncio.subprocess.Process) -> None:
-        if self.platform == "win32":
-            killer = await asyncio.create_subprocess_exec(
-                "taskkill",
-                "/T",
-                "/F",
-                "/PID",
-                str(process.pid),
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            await killer.wait()
-        else:
-            # POSIX 专属的名字用 `getattr` 取：Windows 上类型检查不会报缺失，
-            # POSIX 上也不会留下「无用的 ignore」——两端的门禁都要能跑。
-            killpg = getattr(os, "killpg")  # noqa: B009 — 跨平台的类型检查要它
-            getpgid = getattr(os, "getpgid")  # noqa: B009
-            sigkill = getattr(signal, "SIGKILL")  # noqa: B009
-            with contextlib.suppress(ProcessLookupError):
-                killpg(getpgid(process.pid), sigkill)
-        await process.wait()
 
 
 class Win32CommandRunner(_SubprocessRunner):
