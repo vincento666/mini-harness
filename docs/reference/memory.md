@@ -2,8 +2,8 @@
 
 **定位**：MEM1 已实现（2026-11-29），这份文档记录「为什么这样」与「代码落在哪」；对外行为以
 `openspec/specs/memory/spec.md` 为准。MEM1b（卫生加固）已实现并归档（2026-11-30）；MEM2（Wiki 化与
-渐进披露）已 propose；MEM3（离线巩固 / Dreaming）与 MEM4（会话流水检索）仍是规划。架构对照见
-`docs/analysis-memory-architecture-2026-11-30.md`，序列与进入条件见 `docs/roadmap.md` 的 MEM 段。
+渐进披露）已实现（2026-11-30，apply 中）；MEM3（离线巩固 / Dreaming）与 MEM4（会话流水检索）仍是规划。
+架构对照见 `docs/analysis-memory-architecture-2026-11-30.md`，序列与进入条件见 `docs/roadmap.md` 的 MEM 段。
 
 ## 1. DSH 是什么形状
 
@@ -129,7 +129,7 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 规格增量见 `openspec/changes/archive/2026-11-30-mem1b-memory-hygiene/specs/memory/spec.md`；复核见
 `docs/verification/mem1b-memory-hygiene-dsh-review.md`。
 
-## 4. MEM2 Wiki 化与渐进披露（L3，已 propose，未实现）
+## 4. MEM2 Wiki 化与渐进披露（L3，已实现，2026-11-30）
 
 当 `MEMORY.md` 经常超过 8 KiB 时，单文件全文注入不再够用。照 Claude Code 的两层与 Karpathy LLM Wiki 的
 「Markdown + 索引 + grep」，把「每轮注入什么」与「按需读什么」分开。
@@ -195,7 +195,7 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 |---|---|
 | `read(scope)` | 索引模式返回索引正文；扁平模式返回全文（MEM1 行为） |
 | `read(scope, topic=…)` | 返回该 topic 正文；记 `last_read["<scope>:<topic>"] = digest`，作为 topic 写入的 CAS 前置 |
-| `search(scope, query)` | 搜索引 + 该 scope 的全部 topic；结果 `topic:行号: 原文`（索引命中为 `index:行号: …`）；4096 字节上限；大小写不敏感子串 |
+| `search(scope, query)` | 搜索引 + 该 scope 的全部 topic；索引命中带 `index:行号:`，topic 命中带 `topic:<slug>:行号:`；4096 字节上限；大小写不敏感子串 |
 
 - `search` 扩展成跨 topic 是 MEM2 的硬要求：否则模型只能靠猜 slug 逐个 `read`。
 - 不做语义检索、不做中文分词、不建向量索引；几百个 topic 内子串 + 索引够用（Karpathy 的经验值）。
@@ -208,8 +208,8 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 | `write(scope, topic, title, summary, content)` | 新建或整体替换 topic | 新建不要求先读；替换已存在 topic 需先 `read(topic)`。先写 topic，再 upsert 索引行；索引失败返回 `TOOL_IO_FAILED` + 「topic 已写，索引未更新」，lint 会报孤儿 |
 | `delete(scope, topic=…)` | 删 topic 与索引行 | 需先 `read(topic)`；先删索引行再删文件——失败留孤儿、可重试 |
 
-- 索引 upsert 是 store 内部读改写：并发变化 → 索引 `STALE_EDIT`，不覆盖别人的修改；这不要求
-  模型先读索引。
+- 索引 upsert 是 store 内部的读改写：不要求模型先读索引；并发外部改写时以最后写入者为准，
+  漂移由 lint 事后发现（不做索引级 CAS，见 design D5）。
 - `replace(scope)` 仍用于修索引行；`append(scope)` 在扁平模式保留，索引模式拒绝（返回
   `MEMORY_NOT_INDEXED`，提示用 `write(topic)`）。
 - 审批与档位：读 / 检索只读；写 / 删按 `mutates()` 走 `read-only` 拒绝、`ask` 问人、计划模式拒绝。
@@ -223,7 +223,7 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 - 孤儿：topic 文件没有被索引；
 - 重复标题（大小写不敏感）；
 - 索引 > 4096 字节或 > 32 条；单 topic > 16384 字节；
-- 有 topics 但 `MEMORY.md` 缺 marker；slug 不合规。
+- 有 topics 但 `MEMORY.md` 缺 marker；非法索引行（缩进条目、手写行）。
 
 每次发出 `memory/loaded` 时把摘要塞进注入块（一行），完整报告走 CLI。`--fix` 不做：修索引是写操作，先让模型/人看见。
 
@@ -235,8 +235,8 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
   列 0 的顶层 bullet → 每条 bullet 一个 topic（正文从该 bullet 到下一条顶层 bullet，含缩进续行、
   空行与中间散文），第一条之前的内容进 `general`；两者都没有 → 整份进 `topics/general.md`。
   `## ` 与顶层 bullet 的识别忽略 fenced code block 内部的行。
-- 条目数超过 32、索引预估超过 4096 字节、标题 casefold 重复、slug 重复或目标 topic 已存在 → 拒绝，
-  提示先合并条目、加 `##` 分节或清掉同名 topic。
+- 条目数超过 32、索引预估超过 4096 字节、单 topic 超过 16384 字节、标题 casefold 重复、slug 重复或
+  目标 topic 已存在 → 拒绝，提示先合并条目、加 `##` 分节或清掉同名 topic。
 - 标题取 `##` 文本或 bullet 首行（无标题取「General」），summary 取该条第一行（截 60 字符）。
 - 先写 topic，再校验拼接，最后写索引并加 marker；中途失败索引仍是旧的扁平文件，已写 topic 作为
   孤儿由 lint 报出。

@@ -39,10 +39,10 @@
 
 ## 4. 文档
 
-- [ ] 4.1 `docs/reference/memory.md` §4 与最终实现对齐（预算、marker、读写顺序、lint、split）
-- [ ] 4.2 `docs/roadmap.md` 的 MEM 表把 MEM2 状态改成「apply 中 / 已归档」并补证据；`docs/CURRENT.md` 同步活动 change 与门禁读数
-- [ ] 4.3 若实现偏离 `docs/analysis-memory-architecture-2026-11-30.md`，同步修订并注明原因
-- [ ] 4.4 工具描述更新：索引/ topic 工作流、`Memory dir`、裸 `append` 拒绝、文件工具读不满足先读
+- [x] 4.1 `docs/reference/memory.md` §4 与最终实现对齐（预算、marker、读写顺序、lint、split）
+- [x] 4.2 `docs/roadmap.md` 的 MEM 表把 MEM2 状态改成「apply 中 / 已归档」并补证据；`docs/CURRENT.md` 同步活动 change 与门禁读数
+- [x] 4.3 若实现偏离 `docs/analysis-memory-architecture-2026-11-30.md`，同步修订并注明原因（复核：未偏离）
+- [x] 4.4 工具描述更新：索引/ topic 工作流、`Memory dir`、裸 `append` 拒绝、文件工具读不满足先读
 
 ## 5. 收尾四项
 
