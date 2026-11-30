@@ -173,7 +173,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 |---|---|---|---|---|---|
 | MEM1 | `mem1-basic-memory` | 跨会话有没有记忆 | ✅ 2026-11-29 归档 | — | 两 scope 注入、CAS、`replay` 相等 |
 | MEM1b | `mem1b-memory-hygiene` | 8 KiB 内干不干净 | ✅ 2026-11-30 归档 | — | `search` / 去重 / 预算反馈 / 可执行 marker |
-| MEM2 | `mem2-memory-wiki` | 单文件装不下 | **UAT 通过（代跑+独立复核），待归档** | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
+| MEM2 | `mem2-memory-wiki` | 单文件装不下 | ✅ 2026-11-30 归档（待合入 main） | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
 | MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划 | MEM2 归档且真实 topic ≥ 10，或发现一条与流水矛盾的笔记 | 一次巩固能纠错并记来源；同批日志重放同一条记录；lint 转绿 |
 | MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
@@ -186,7 +186,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - **lint**：确定性检查死链、孤儿、重复标题、索引超限、topic 超限、缺 marker；每次发出 `memory/loaded` 时注入一行摘要，完整报告走 CLI `minihns memory lint`。
 - **迁移**：CLI `minihns memory split --scope … [--dry-run] [--write]`：有 `##` 按节拆、前言进 `general`；无分节按顶层 bullet 一条一个 topic（前言进 `general`，条目间散文跟随前一条）；散文整份进 `topics/general.md`；重复标题 / slug 冲突 / 已有同名 topic / 超容量拒绝；已有 marker 拒绝重复拆。
 - **切片**：2A 读路径（布局 / marker / 索引注入 / `read(topic)` / 跨 topic `search` / lint 只读）；2B 写路径（`write` / `append(topic)` / `delete` / 索引 upsert）；2C 迁移（`split` 两段式、无损判据）。
-- **进度（2026-11-30）**：2A / 2B / 2C 与 2.7 已落（`tests/test_memory_tool.py` + `tests/test_memory_wiki.py`），四道门禁全绿（1145 passed、覆盖率 95.80%）；4.x 文档、5.1 真实端点、5.2 UAT（独立子代理代跑 + 独立复核五场全 PASS）、5.3 变异（10/10 杀死）、5.4 Learning Gate 已完成；待 sync delta 与归档。
+- **进度（2026-11-30）**：2A / 2B / 2C 与 2.7 已落（`tests/test_memory_tool.py` + `tests/test_memory_wiki.py`），四道门禁全绿（1145 passed、覆盖率 95.80%）；4.x 文档、5.1 真实端点、5.2 UAT（独立子代理代跑 + 独立复核五场全 PASS）、5.3 变异（10/10 杀死）、5.4 Learning Gate 已完成；**2026-11-30 已在分支上归档（memory 主规格 +7 新增 / ~3 修改，现 14 条），待合入 `main`**。
 - **明确不做**：向量 / 图、每轮自动抽取、语义去重、git 自动初始化、跨用户 / 组织 scope、模型判断式蒸馏（留给 MEM3）。
 
 #### MEM3 离线巩固（Dreaming，`mem3-memory-consolidation`）
