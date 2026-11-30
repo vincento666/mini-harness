@@ -23,6 +23,7 @@ from mini_harness.memory import (
     MemoryState,
     MemoryStore,
     MemoryTooLarge,
+    MemoryTopicDeleteFailed,
 )
 from mini_harness.tools.fences import DispatchContext
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolResult
@@ -41,7 +42,7 @@ DESCRIPTION = (
     "文件被外部改过会返回 STALE_EDIT、需要重新 read。"
     "每个文件上限 8192 字节，接近上限时先合并或删除旧条目。"
     "索引模式下用 write(topic, title, summary, content) 新建或整体替换 topic，索引行会自动维护；"
-    "替换已存在的 topic 前必须先 read(topic)。"
+    "替换已存在的 topic 前必须先 read(topic)。delete(topic) 删除 topic，同样要先 read(topic)。"
 )
 
 _SEARCH_HINT = "\n（结果已截断，缩小 query）"
@@ -50,14 +51,14 @@ _SEARCH_HINT = "\n（结果已截断，缩小 query）"
 class MemoryArgs(ToolArgs):
     per_call_mutates: ClassVar[bool] = True
 
-    action: Literal["read", "search", "append", "replace", "write"] = Field(
-        description="read / search / append / replace / write"
+    action: Literal["read", "search", "append", "replace", "write", "delete"] = Field(
+        description="read / search / append / replace / write / delete"
     )
     scope: Literal["project", "user"] = Field(description="project 或 user")
     topic: str | None = Field(
         default=None,
         pattern=_TOPIC_PATTERN,
-        description="read / write 的目标 topic 名（索引模式）；只接受小写 slug",
+        description="read / write / delete 的目标 topic 名（索引模式）；只接受小写 slug",
     )
     query: str | None = Field(default=None, description="search 的查询子串")
     content: str | None = Field(default=None, description="append 追加或 write 的 topic 正文")
@@ -74,8 +75,10 @@ class MemoryArgs(ToolArgs):
 
     @model_validator(mode="after")
     def _check_arguments(self) -> MemoryArgs:
-        if self.topic is not None and self.action not in {"read", "write"}:
-            raise ValueError("topic 只用于 read / write")
+        if self.topic is not None and self.action not in {"read", "write", "delete"}:
+            raise ValueError("topic 只用于 read / write / delete")
+        if self.action == "delete" and self.topic is None:
+            raise ValueError("delete 需要 topic")
         if self.action == "search" and not (self.query and self.query.strip()):
             raise ValueError("search 需要非空 query")
         if self.action == "append" and not self.content:
@@ -157,15 +160,19 @@ def _search_index(store: MemoryStore, scope: str, index: IndexDocument, query: s
     return _render_hits(hits, query)
 
 
+def _not_indexed(display: str, scope: str) -> ToolResult:
+    return ToolResult(
+        "MEMORY_NOT_INDEXED",
+        f"{display} 还不是索引模式（缺 marker）；先运行 "
+        f"minihns memory split --scope {scope} --dry-run 查看拆分计划",
+    )
+
+
 def _read_topic(store: MemoryStore, state: MemoryState, scope: str, topic: str) -> ToolResult:
     """按 topic 名读正文；键是 `scope:topic`，与索引的 `scope` 键互不干扰。"""
     display = store.display(scope)
     if store.index_document(scope) is None:
-        return ToolResult(
-            "MEMORY_NOT_INDEXED",
-            f"{display} 还不是索引模式（缺 marker）；先运行 "
-            f"minihns memory split --scope {scope} --dry-run 查看拆分计划",
-        )
+        return _not_indexed(display, scope)
     try:
         current = store.read_topic(scope, topic)
     except MemoryTooLarge:
@@ -188,11 +195,7 @@ def _write_topic(
     assert args.topic is not None and args.title is not None and args.content is not None
     display = store.display(scope)
     if store.index_document(scope) is None:
-        return ToolResult(
-            "MEMORY_NOT_INDEXED",
-            f"{display} 还不是索引模式（缺 marker）；先运行 "
-            f"minihns memory split --scope {scope} --dry-run 查看拆分计划",
-        )
+        return _not_indexed(display, scope)
     topic = args.topic
     key = f"{scope}:{topic}"
     try:
@@ -216,10 +219,7 @@ def _write_topic(
             scope, name=topic, title=args.title, summary=args.summary, content=args.content
         )
     except MemoryNotIndexed:
-        return ToolResult(
-            "MEMORY_NOT_INDEXED",
-            f"{display} 还不是索引模式（缺 marker）；先运行 minihns memory split",
-        )
+        return _not_indexed(display, scope)
     except MemoryDuplicate as error:
         return ToolResult(
             "MEMORY_DUPLICATE",
@@ -246,6 +246,49 @@ def _write_topic(
     return ToolResult("OK", message)
 
 
+def _delete_topic(
+    store: MemoryStore, state: MemoryState, scope: str, args: MemoryArgs
+) -> ToolResult:
+    """删除同样按 `<scope>:<topic>` 做 CAS；失败顺序由 store 保证（索引 → 文件）。"""
+    assert args.topic is not None
+    display = store.display(scope)
+    if store.index_document(scope) is None:
+        return _not_indexed(display, scope)
+    topic = args.topic
+    key = f"{scope}:{topic}"
+    try:
+        current = store.read_topic(scope, topic)
+    except MemoryTooLarge:
+        return ToolResult(
+            "MEMORY_FULL", f"{display} 的 topic {topic!r} 超过 64 KiB，先手工清理再删"
+        )
+    if current is None:
+        names = [item.name for item in store.list_topics(scope)]
+        available = "、".join(names) if names else "（无）"
+        return ToolResult("MEMORY_NOT_FOUND", f"{display} 没有 topic {topic!r}；可用：{available}")
+    expected = state.last_read.get(key)
+    if expected is None:
+        return ToolResult(
+            "WRITE_WITHOUT_READ",
+            f'删 topic {topic} 之前先调用 memory(action="read", scope="{scope}", topic="{topic}")',
+        )
+    if current[1] != expected:
+        return ToolResult("STALE_EDIT", f"topic {topic} 已被外部改动，请重新 read 再删")
+    try:
+        store.delete_topic(scope, topic)
+    except MemoryNotIndexed:
+        return _not_indexed(display, scope)
+    except MemoryTopicDeleteFailed as error:
+        return ToolResult(
+            "TOOL_IO_FAILED",
+            f"索引已删，topic {topic} 未删（孤儿，可重试）：{error}",
+        )
+    except OSError as error:
+        return ToolResult("TOOL_IO_FAILED", f"删索引行失败，topic {topic} 未动：{error}")
+    state.last_read.pop(key, None)
+    return ToolResult("OK", f"已删除 topic {topic}：索引行与文件都已移除")
+
+
 async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     session = context.session
     if session is None or session.memory is None:
@@ -265,6 +308,9 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
 
     if args.action == "write":
         return _write_topic(store, state, scope, args)
+
+    if args.action == "delete":
+        return _delete_topic(store, state, scope, args)
 
     if args.action in {"read", "search"}:
         try:

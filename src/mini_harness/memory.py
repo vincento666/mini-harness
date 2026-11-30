@@ -64,6 +64,10 @@ class MemoryIndexWriteFailed(Exception):
     """topic 已写但索引没跟上；调用方映射成 `TOOL_IO_FAILED` 并提示孤儿。"""
 
 
+class MemoryTopicDeleteFailed(Exception):
+    """索引行已删但 topic 文件没删掉；调用方映射成 `TOOL_IO_FAILED` 并提示孤儿可重试。"""
+
+
 @dataclass(frozen=True)
 class TopicInfo:
     """索引模式下单个 topic 的元数据；`mtime_ns` 参与复合 digest，不注入。"""
@@ -157,6 +161,8 @@ class MemoryStore(Protocol):
         summary: str | None,
         content: str,
     ) -> TopicWrite: ...
+
+    def delete_topic(self, scope: str, name: str) -> None: ...
 
 
 @dataclass
@@ -376,6 +382,31 @@ class FileMemoryStore:
             index_bytes=len(updated_index.encode("utf-8")),
             digest=_digest(encoded),
         )
+
+    def delete_topic(self, scope: str, name: str) -> None:
+        """先删索引行、再删文件：文件删失败留下孤儿可重试，死链会把模型送到空处。"""
+        if not is_valid_slug(name):
+            raise ValueError(f"非法 topic 名：{name}")
+        index = self.index_document(scope)
+        if index is None:
+            raise MemoryNotIndexed(f"{self._display[scope]} 还不是索引模式")
+        kept: list[str] = []
+        removed = False
+        for line in index.body.splitlines():
+            match = _INDEX_ENTRY.fullmatch(line)
+            if match is not None and match.group(2) == name:
+                removed = True
+                continue
+            kept.append(line)
+        if removed:
+            self._write_index_text(scope, "\n".join(kept) + "\n")
+        try:
+            (self.topics_dir(scope) / f"{name}.md").unlink()
+        except FileNotFoundError:
+            # 索引行已删、文件本来就不在：删除已经生效。
+            pass
+        except OSError as error:
+            raise MemoryTopicDeleteFailed(str(error)) from error
 
 
 FindingKind = Literal[

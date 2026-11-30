@@ -676,6 +676,135 @@ async def test_write_index_failure_leaves_an_orphan_topic(
 
 
 @pytest.mark.asyncio
+async def test_delete_requires_read(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 正文\n"}
+    )
+    env = _env(tmp_path, store)
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path, env, {"action": "delete", "scope": "project", "topic": "testing"}
+    )
+
+    assert outcome.result.outcome == "WRITE_WITHOUT_READ"
+    assert (store.topics_dir("project") / "testing.md").exists()
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
+@pytest.mark.asyncio
+async def test_delete_after_read_removes_index_line_and_file(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 正文\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+
+    outcome = await _call(
+        tmp_path, env, {"action": "delete", "scope": "project", "topic": "testing"}
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert not (store.topics_dir("project") / "testing.md").exists()
+    index = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+    assert INDEX_MARKER in index
+    assert "topics/testing.md" not in index
+    assert "project:testing" not in env.memory_state.last_read
+
+
+@pytest.mark.asyncio
+async def test_delete_after_external_change_is_stale(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 正文\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+    (store.topics_dir("project") / "testing.md").write_text("- 外部改\n", encoding="utf-8")
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path, env, {"action": "delete", "scope": "project", "topic": "testing"}
+    )
+
+    assert outcome.result.outcome == "STALE_EDIT"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == "- 外部改\n"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
+@pytest.mark.asyncio
+async def test_delete_missing_topic_is_not_found(tmp_path: Path) -> None:
+    env = _env(tmp_path, _indexed_store(tmp_path))
+
+    outcome = await _call(tmp_path, env, {"action": "delete", "scope": "project", "topic": "gone"})
+
+    assert outcome.result.outcome == "MEMORY_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_delete_in_flat_mode_is_not_indexed(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- 一条\n", encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path, env, {"action": "delete", "scope": "project", "topic": "testing"}
+    )
+
+    assert outcome.result.outcome == "MEMORY_NOT_INDEXED"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "- 一条\n"
+
+
+@pytest.mark.asyncio
+async def test_delete_index_failure_has_no_side_effects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 正文\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    def boom(scope: str, text: str) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "_write_index_text", boom)
+    outcome = await _call(
+        tmp_path, env, {"action": "delete", "scope": "project", "topic": "testing"}
+    )
+
+    assert outcome.result.outcome == "TOOL_IO_FAILED"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == "- 正文\n"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
+@pytest.mark.asyncio
+async def test_delete_file_failure_leaves_an_orphan_and_can_retry(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 正文\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+    topics = store.topics_dir("project")
+    topics.chmod(0o555)
+    try:
+        outcome = await _call(
+            tmp_path, env, {"action": "delete", "scope": "project", "topic": "testing"}
+        )
+    finally:
+        topics.chmod(0o755)
+
+    assert outcome.result.outcome == "TOOL_IO_FAILED"
+    assert "索引已删" in outcome.result.content
+    assert (topics / "testing.md").exists()
+    assert "topics/testing.md" not in (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    retry = await _call(tmp_path, env, {"action": "delete", "scope": "project", "topic": "testing"})
+
+    assert retry.result.outcome == "OK"
+    assert not (topics / "testing.md").exists()
+
+
+@pytest.mark.asyncio
 async def test_duplicate_append_is_rejected(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
     (tmp_path / "MEMORY.md").write_text("- 项目用 pnpm\n", encoding="utf-8")
