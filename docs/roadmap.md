@@ -9,7 +9,7 @@
 - **支撑轨**：**E1 评测与观测**（并行，不阻塞里程碑）；**E2 组件接缝**（M 核心完成后、R3/G 之前；**不是壳前置**）。
 - **服务化分支（G 轨）**：`personal-baseline-v1` 之后；G0 → G6；不属于 M 轨，也不是加壳。
 - **第三阶段（加壳）**：在 H1 / H2 / M11 / M14 / MEM1 / M15a 完成、宿主协议冻结之后规划；无人值守入口条件见下。
-- **壳后（可按需提前）**：**M15b 文件写拒绝**、**MEM2 Wiki 化与渐进披露**（apply 中，已提前）、**MEM3 离线巩固（Dreaming）**、**MEM4 会话流水检索**（待评估）。M13 目标轮次排在 M14c（plan）之后，不再算壳后。
+- **壳后（可按需提前）**：**M15b 文件写拒绝**、**MEM2 Wiki 化与渐进披露**（apply 完成，待 UAT）、**MEM3 离线巩固（Dreaming）**、**MEM4 会话流水检索**（待评估）。M13 目标轮次排在 M14c（plan）之后，不再算壳后。
 
 H1 / H2 是新增的宿主轨，不占用 M10–M15 的决策编号；M 编号仍是决策编号、不是执行顺序。**H2 固定优先于 M10**，不再互换：流式是壳的第一体验，先做。
 
@@ -173,7 +173,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 |---|---|---|---|---|---|
 | MEM1 | `mem1-basic-memory` | 跨会话有没有记忆 | ✅ 2026-11-29 归档 | — | 两 scope 注入、CAS、`replay` 相等 |
 | MEM1b | `mem1b-memory-hygiene` | 8 KiB 内干不干净 | ✅ 2026-11-30 归档 | — | `search` / 去重 / 预算反馈 / 可执行 marker |
-| MEM2 | `mem2-memory-wiki` | 单文件装不下 | **apply 中（2A/2B/2C 已落，剩文档与收尾）** | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
+| MEM2 | `mem2-memory-wiki` | 单文件装不下 | **apply 完成，待 UAT（未归档）** | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
 | MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划 | MEM2 归档且真实 topic ≥ 10，或发现一条与流水矛盾的笔记 | 一次巩固能纠错并记来源；同批日志重放同一条记录；lint 转绿 |
 | MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
