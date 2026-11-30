@@ -13,8 +13,8 @@
 - [ ] 1.4 实现 `turn_loop` 的索引注入与摘要，跑到 1.3 绿；确认 `fold` / `replay` 不变
 - [x] 1.5 读与检索判据：`read(topic)` 命中并记 `<scope>:<topic>`、不存在 `MEMORY_NOT_FOUND` 列可用 topic、扁平 `MEMORY_NOT_INDEXED`、孤儿可读、非法 slug `TOOL_ARGS_INVALID`；`search` 跨索引 + topics（含孤儿 topic）、`index:` / `topic:<slug>:` 前缀、4096 字节上限、大小写不敏感、不更新 `last_read`
 - [x] 1.6 实现 `read(topic)` 与跨 topic `search`，跑到 1.5 绿
-- [ ] 1.7 lint 判据：死链 / 孤儿 / 重复标题 / 索引超限 / topic 超限 / 缺 marker / 非法行；CLI 退出码 0/1/2；`--json`
-- [ ] 1.8 实现 `lint_memory` 与 `minihns memory lint`，跑到 1.7 绿
+- [x] 1.7 lint 判据：死链 / 孤儿 / 重复标题 / 索引超限 / topic 超限 / 缺 marker / 非法行；CLI 退出码 0/1/2；`--json`
+- [x] 1.8 实现 `lint_memory` 与 `minihns memory lint`，跑到 1.7 绿
 - [ ] 1.9 注入 lint 摘要判据（干净不显示 / 有 finding 一行）与实现
 - [ ] 1.10 标准文件工具判据：`Memory dir` 下的 topic 能被 `read` 与 `bash cat` 读到（默认模式、文件在工作区外），且读不触发围栏；索引链接 `topics/…` 相对 `Memory dir` 解析；注入块不出现其他绝对路径
 

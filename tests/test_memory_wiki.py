@@ -14,9 +14,11 @@ from mini_harness.memory import (
     INDEX_MARKER,
     MEMORY_BUDGET,
     MEMORY_READ_LIMIT,
+    TOPIC_BUDGET,
     FileMemoryStore,
     MemoryTooLarge,
     is_valid_slug,
+    lint_memory,
     parse_index,
     render_memory,
 )
@@ -275,6 +277,148 @@ def test_index_render_stays_within_the_injection_budget(tmp_path: Path) -> None:
     assert "清单已截断" in rendered
     assert "topic-000.md" in rendered
     assert "topic-399.md" not in rendered
+
+
+# --- lint：确定性检查（seam ② / ⑥） ----------------------------------------
+
+
+def _write_index(root: Path, *entries: str) -> None:
+    (root / "MEMORY.md").write_text("\n".join((INDEX_MARKER, *entries)) + "\n", encoding="utf-8")
+
+
+def _topics(root: Path) -> Path:
+    path = root / ".minihns" / "memory" / "topics"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def test_lint_reports_dead_links_and_orphans(tmp_path: Path) -> None:
+    _write_index(tmp_path, "- [缺失](topics/missing.md) — x")
+    (_topics(tmp_path) / "orphan.md").write_text("x\n", encoding="utf-8")
+
+    findings = lint_memory(_store(tmp_path), "project")
+
+    assert {finding.kind for finding in findings} == {"dead_link", "orphan"}
+    messages = " ".join(finding.message for finding in findings)
+    assert "missing.md" in messages
+    assert "orphan.md" in messages
+
+
+def test_lint_reports_duplicate_titles_and_invalid_lines(tmp_path: Path) -> None:
+    _write_index(
+        tmp_path,
+        "- [测试](topics/testing.md) — x",
+        "- [测试](topics/testing-2.md) — y",
+        "- 手写的行",
+    )
+    topics = _topics(tmp_path)
+    (topics / "testing.md").write_text("x\n", encoding="utf-8")
+    (topics / "testing-2.md").write_text("y\n", encoding="utf-8")
+
+    findings = lint_memory(_store(tmp_path), "project")
+
+    assert [finding.kind for finding in findings] == ["duplicate_title", "invalid_line"]
+    assert "手写的行" in findings[1].message
+
+
+def test_lint_reports_index_and_topic_oversize(tmp_path: Path) -> None:
+    entries = [f"- [条目{i}](topics/topic-{i:02d}.md) — " + "x" * 140 for i in range(33)]
+    _write_index(tmp_path, *entries)
+    topics = _topics(tmp_path)
+    for number in range(33):
+        (topics / f"topic-{number:02d}.md").write_text("x\n", encoding="utf-8")
+    (topics / "huge.md").write_text("x" * (TOPIC_BUDGET + 1), encoding="utf-8")
+
+    findings = lint_memory(_store(tmp_path), "project")
+
+    kinds = [finding.kind for finding in findings]
+    assert kinds.count("index_oversize") == 2
+    assert "topic_oversize" in kinds
+    assert "超过上限 16384 字节" in " ".join(
+        finding.message for finding in findings if finding.kind == "topic_oversize"
+    )
+
+
+def test_lint_reports_topics_without_a_marker(tmp_path: Path) -> None:
+    (_topics(tmp_path) / "orphan.md").write_text("x\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 扁平一条\n", encoding="utf-8")
+
+    findings = lint_memory(_store(tmp_path), "project")
+
+    assert [finding.kind for finding in findings] == ["missing_marker"]
+    assert INDEX_MARKER in findings[0].message
+
+
+def test_lint_is_clean_for_a_flat_file_without_topics(tmp_path: Path) -> None:
+    (tmp_path / "MEMORY.md").write_text("- 一条\n", encoding="utf-8")
+
+    assert lint_memory(_store(tmp_path), "project") == ()
+
+
+def _lint(tmp_path: Path, *args: str, home: Path | None = None):
+    return _cli(
+        "memory",
+        "lint",
+        *args,
+        cwd=tmp_path,
+        env={"MINIHNS_HOME": str(home or tmp_path / "home")},
+    )
+
+
+def test_lint_cli_reports_findings_and_json(tmp_path: Path) -> None:
+    _write_index(tmp_path, "- [缺失](topics/missing.md) — x")
+
+    plain = _lint(tmp_path)
+    assert plain.returncode == 1
+    assert "missing.md" in plain.stdout
+
+    payload = json.loads(_lint(tmp_path, "--json").stdout)
+    assert [(item["scope"], item["kind"]) for item in payload["findings"]] == [
+        ("project", "dead_link")
+    ]
+
+
+def test_lint_cli_is_clean_and_exits_zero(tmp_path: Path) -> None:
+    _write_index(tmp_path, "- [测试](topics/testing.md) — x")
+    (_topics(tmp_path) / "testing.md").write_text("x\n", encoding="utf-8")
+
+    proc = _lint(tmp_path)
+
+    assert proc.returncode == 0
+    assert proc.stdout == ""
+
+
+def test_lint_cli_checks_both_scopes_by_default(tmp_path: Path) -> None:
+    _write_index(tmp_path, "- [测试](topics/testing.md) — x")
+    (_topics(tmp_path) / "testing.md").write_text("x\n", encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "MEMORY.md").write_text(
+        f"{INDEX_MARKER}\n- [缺失](topics/missing.md) — x\n", encoding="utf-8"
+    )
+
+    proc = _lint(tmp_path, home=home)
+
+    assert proc.returncode == 1
+    assert "user:" in proc.stdout
+    assert "project:" not in proc.stdout
+
+
+def test_lint_cli_rejects_a_bad_scope_with_usage_error(tmp_path: Path) -> None:
+    proc = _lint(tmp_path, "--scope", "bogus")
+
+    assert proc.returncode == 2
+
+
+def test_lint_does_not_modify_files(tmp_path: Path) -> None:
+    _write_index(tmp_path, "- [缺失](topics/missing.md) — x")
+    topic = _topics(tmp_path) / "orphan.md"
+    topic.write_text("x\n", encoding="utf-8")
+    before = {path: path.read_bytes() for path in (tmp_path / "MEMORY.md", topic)}
+
+    assert _lint(tmp_path).returncode == 1
+
+    assert {path: path.read_bytes() for path in before} == before
 
 
 # --- 集成：走真 CLI，看 memory/loaded 与上下文 ------------------------------

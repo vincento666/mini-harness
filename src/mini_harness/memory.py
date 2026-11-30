@@ -292,6 +292,103 @@ class FileMemoryStore:
         return _digest(encoded)
 
 
+FindingKind = Literal[
+    "dead_link",
+    "orphan",
+    "duplicate_title",
+    "index_oversize",
+    "topic_oversize",
+    "missing_marker",
+    "invalid_line",
+]
+
+
+@dataclass(frozen=True)
+class MemoryFinding:
+    """一条 lint finding：`kind` 是固定词，CLI 的 `--json` 原样暴露。"""
+
+    scope: str
+    kind: FindingKind
+    message: str
+
+
+def _oversize_topics(scope: str, topics: Sequence[TopicInfo]) -> list[MemoryFinding]:
+    return [
+        MemoryFinding(
+            scope,
+            "topic_oversize",
+            f"topic 超过上限 {TOPIC_BUDGET} 字节：{topic.name}.md（{topic.bytes} 字节）",
+        )
+        for topic in topics
+        if topic.bytes > TOPIC_BUDGET
+    ]
+
+
+def _is_allowed_index_line(line: str) -> bool:
+    """空行、marker、标题与合法条目之外的行都算非法；缩进条目不合法，parse_index 也读不到它。"""
+    stripped = line.strip()
+    if not stripped or stripped == INDEX_MARKER or stripped.startswith("#"):
+        return True
+    return _INDEX_ENTRY.fullmatch(line) is not None
+
+
+def lint_memory(store: MemoryStore, scope: str) -> tuple[MemoryFinding, ...]:
+    """只读检查一个 scope；检查顺序固定，输出因此可复现。"""
+    findings: list[MemoryFinding] = []
+    topics = store.list_topics(scope)
+    index = store.index_document(scope)
+    if index is None:
+        if topics:
+            findings.append(
+                MemoryFinding(
+                    scope,
+                    "missing_marker",
+                    f"有 {len(topics)} 个 topic 但 {store.display(scope)} 缺 marker {INDEX_MARKER}",
+                )
+            )
+        findings.extend(_oversize_topics(scope, topics))
+        return tuple(findings)
+
+    by_slug = {topic.name for topic in topics}
+    for entry in index.entries:
+        if entry.slug not in by_slug:
+            findings.append(
+                MemoryFinding(scope, "dead_link", f"索引指向不存在的 topic：topics/{entry.slug}.md")
+            )
+    indexed = {entry.slug for entry in index.entries}
+    for topic in topics:
+        if topic.name not in indexed:
+            findings.append(MemoryFinding(scope, "orphan", f"未进索引的 topic：{topic.name}.md"))
+    seen: set[str] = set()
+    for entry in index.entries:
+        key = entry.title.casefold()
+        if key in seen:
+            findings.append(MemoryFinding(scope, "duplicate_title", f"索引标题重复：{entry.title}"))
+        seen.add(key)
+    size = len(index.body.encode("utf-8"))
+    if size > INDEX_BUDGET:
+        findings.append(
+            MemoryFinding(
+                scope,
+                "index_oversize",
+                f"索引 {size} 字节超过上限 {INDEX_BUDGET} 字节",
+            )
+        )
+    if len(index.entries) > INDEX_MAX_ENTRIES:
+        findings.append(
+            MemoryFinding(
+                scope,
+                "index_oversize",
+                f"索引 {len(index.entries)} 条超过上限 {INDEX_MAX_ENTRIES} 条",
+            )
+        )
+    findings.extend(_oversize_topics(scope, topics))
+    for number, line in enumerate(index.body.splitlines(), 1):
+        if not _is_allowed_index_line(line):
+            findings.append(MemoryFinding(scope, "invalid_line", f"非法索引行 {number}：{line}"))
+    return tuple(findings)
+
+
 _SCOPE_TITLES = {"project": "项目", "user": "用户"}
 
 
