@@ -964,6 +964,99 @@ async def test_a_file_tool_read_does_not_satisfy_the_topic_cas(tmp_path: Path) -
     assert topic_path.read_text(encoding="utf-8") == "- 旧\n"
 
 
+# --- 索引模式：档位 / 审批 / 预算（MEM2 2.7） -------------------------------
+
+
+@pytest.mark.asyncio
+async def test_write_and_delete_are_denied_in_read_only(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 旧\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+
+    write = await _call(tmp_path, env, _write_call("new-topic"), sandbox="read-only")
+    delete = await _call(
+        tmp_path,
+        env,
+        {"action": "delete", "scope": "project", "topic": "testing"},
+        sandbox="read-only",
+    )
+
+    assert write.result.outcome == "DENIED_BY_FENCE"
+    assert delete.result.outcome == "DENIED_BY_FENCE"
+    assert not (store.topics_dir("project") / "new-topic.md").exists()
+    assert (store.topics_dir("project") / "testing.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_write_asks_in_ask_mode_and_plan_blocks_it(tmp_path: Path) -> None:
+    store = _indexed_store(tmp_path)
+    env = _env(tmp_path, store)
+
+    asked = await _call(
+        tmp_path, env, _write_call("testing"), approval="ask", approval_gate=_DenyGate()
+    )
+    planned = await _call(tmp_path, env, _write_call("testing"), plan_active=True)
+
+    assert asked.result.outcome == "DENIED_BY_APPROVAL"
+    assert planned.result.outcome == "DENIED_BY_PLAN"
+    assert not (store.topics_dir("project") / "testing.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_read_topic_is_allowed_in_read_only(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 正文\n"}
+    )
+    env = _env(tmp_path, store)
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "read", "scope": "project", "topic": "testing"},
+        sandbox="read-only",
+    )
+
+    assert outcome.result.outcome == "OK"
+
+
+@pytest.mark.asyncio
+async def test_write_over_the_topic_budget_is_memory_full(tmp_path: Path) -> None:
+    store = _indexed_store(tmp_path)
+    env = _env(tmp_path, store)
+
+    outcome = await _call(tmp_path, env, _write_call("testing", content="x" * (TOPIC_BUDGET + 1)))
+
+    assert outcome.result.outcome == "MEMORY_FULL"
+    assert not (store.topics_dir("project") / "testing.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_topic_write_reports_budget_and_warns_at_eighty_percent(tmp_path: Path) -> None:
+    env = _env(tmp_path, _indexed_store(tmp_path))
+
+    outcome = await _call(tmp_path, env, _write_call("testing", content="x" * 14000))
+
+    assert outcome.result.outcome == "OK"
+    assert "14000/16384 字节（85%）" in outcome.result.content
+    assert "接近上限" in outcome.result.content
+
+
+@pytest.mark.asyncio
+async def test_write_refuses_a_33rd_index_entry(tmp_path: Path) -> None:
+    entries = "".join(f"- [t{i}](topics/t{i}.md) — x\n" for i in range(32))
+    store = _indexed_store(tmp_path, entries, {f"t{i}": "x\n" for i in range(32)})
+    env = _env(tmp_path, store)
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, _write_call("new-topic"))
+
+    assert outcome.result.outcome == "MEMORY_FULL"
+    assert not (store.topics_dir("project") / "new-topic.md").exists()
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
 @pytest.mark.asyncio
 async def test_duplicate_append_is_rejected(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))

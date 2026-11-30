@@ -26,7 +26,7 @@
 - [x] 2.4 实现 `delete_topic`，跑到 2.3 绿
 - [x] 2.5 `append` / `replace` 带 `topic` 判据：目标为 topic 时键是 `scope:topic`，与索引写互不干扰；标准文件工具读过 topic 仍不满足先读
 - [x] 2.6 实现带 `topic` 的 `append` / `replace`，跑到 2.5 绿
-- [ ] 2.7 档位 / 审批 / 预算判据：`read` / `search` 只读；`write` / `delete` 在 read-only 拒绝、ask 问人、计划模式拒绝；索引 4096 / topic 16384 的 `MEMORY_FULL`
+- [x] 2.7 档位 / 审批 / 预算判据：`read` / `search` 只读；`write` / `delete` 在 read-only 拒绝、ask 问人、计划模式拒绝；索引 4096 / topic 16384 的 `MEMORY_FULL`
 - [x] 2.8 `TOOL_OUTCOMES` 加 `MEMORY_NOT_FOUND` 与 `MEMORY_NOT_INDEXED`；词表计数与可达性判据同步
 
 ## 3. 2C 迁移（split）
