@@ -47,6 +47,6 @@
 ## 5. 收尾四项
 
 - [x] 5.1 真实端点验收（OpenRouter `qwen/qwen3.8-27b`）：预置索引 + 两个 topic，模型按索引 `read(topic)` 找到事实并答对；记录会话 id 与关键行
-- [ ] 5.2 UAT 场次手册（`docs/verification/mem2-memory-wiki-uat.md`）五场：索引注入 / 按索引读 topic / 跨 topic 搜索 / lint 报孤儿与死链 / split 两段式；骨架已在 propose 时立好，apply 后填表；关键场次人跑，非手感场次人裁代跑
+- [x] 5.2 UAT 场次手册（`docs/verification/mem2-memory-wiki-uat.md`）五场：索引注入 / 按索引读 topic / 跨 topic 搜索 / lint 报孤儿与死链 / split 两段式；骨架已在 propose 时立好，apply 后填表；关键场次人跑，非手感场次人裁代跑
 - [x] 5.3 变异测试一轮（10 种子）：marker 检测去掉 / digest 不含 topic 元数据 / 跨 topic 搜索漏 topic / 删除先删文件 / split 不校验拼接 / 索引预算放水 / 注入块不给 `Memory dir` / split 丢前言 / 裸 append 放行 / 文件工具读算先读
 - [x] 5.4 Learning Gate：至少一条可复用教训（候选：派生元数据要自动维护但 lint 兜底；多文件写用「宁可孤儿不死链」的顺序——写 topic→索引、删索引→文件）
