@@ -148,7 +148,9 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 - **不把 `.minihns/memory/` 放进工作区**：项目记忆锚**发现根**，默认模式下发现根是启动目录、
   工作区是 `$MINIHNS_HOME/workspaces/<id>/`，两者不重合。但**读不受围栏限制**（`judge_fence` 只判
   `mutates=True`）：注入块给一行 `Memory dir: <绝对路径>`，标准文件工具就能按需读 topic；`memory`
-  工具是免路径的等价入口。写仍只走 `memory` 工具（工作区外的写被围栏拦）。
+  工具是免路径读入口。写工具（`write` / `edit`）工作区外的写被围栏拦；但 `bash` 的
+  `raw_path=None`，边界轴对它恒真（ADR-0008），所以「写只走 `memory` 工具」是约定与审批，不是
+  围栏强制——`bash` 可绕过 CAS，记在 ADR-0047。
 
 ### 4.2 索引与预算
 
@@ -185,7 +187,7 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 
 ### 4.4 读与检索
 
-两条等价入口：**标准文件工具**（`read` / `bash` 的 `rg`、`ls`、`cat`，按注入的 `Memory dir`）与
+两条读入口（对写 CAS 不等价）：**标准文件工具**（`read` / `bash` 的 `rg`、`ls`、`cat`，按注入的 `Memory dir`）与
 **`memory` 工具**（免路径）。前者对齐 Claude Code 的「topic 按需用标准文件工具读」，后者是稳定、
 可测、CAS 感知的入口。
 
@@ -203,17 +205,19 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 | 动作 | 语义 | 失败与顺序 |
 |---|---|---|
 | `append(scope, topic=…)` | 追加到 topic 末尾 | 需先 `read(topic)`；digest 不符 → `STALE_EDIT` |
-| `write(scope, topic, title, summary, content)` | 新建或整体替换 topic | 先写 topic，再 upsert 索引行；索引失败返回 `TOOL_IO_FAILED` + 「topic 已写，索引未更新」，lint 会报孤儿 |
-| `delete(scope, topic=…)` | 删 topic 与索引行 | 需先 `read(topic)`；先删文件再删索引行——宁可孤儿，不留死链 |
+| `write(scope, topic, title, summary, content)` | 新建或整体替换 topic | 新建不要求先读；替换已存在 topic 需先 `read(topic)`。先写 topic，再 upsert 索引行；索引失败返回 `TOOL_IO_FAILED` + 「topic 已写，索引未更新」，lint 会报孤儿 |
+| `delete(scope, topic=…)` | 删 topic 与索引行 | 需先 `read(topic)`；先删索引行再删文件——失败留孤儿、可重试 |
 
-- 索引 upsert 是读改写：索引 digest 变了 → `STALE_EDIT`，不覆盖别人的修改。
-- `append(scope)` / `replace(scope)` 仍作用于索引文件本身（兼容 MEM1b 的用法）。
+- 索引 upsert 是 store 内部读改写：并发变化 → 索引 `STALE_EDIT`，不覆盖别人的修改；这不要求
+  模型先读索引。
+- `replace(scope)` 仍用于修索引行；`append(scope)` 在扁平模式保留，索引模式拒绝（返回
+  `MEMORY_NOT_INDEXED`，提示用 `write(topic)`）。
 - 审批与档位：读 / 检索只读；写 / 删按 `mutates()` 走 `read-only` 拒绝、`ask` 问人、计划模式拒绝。
 - 预算：索引 4096 字节；单 topic 16384 字节；`read` 单次仍受 64 KiB 上限。
 
 ### 4.6 lint（确定性，不用模型）
 
-`minihns memory lint [--scope project|user] [--json]`，默认只读：
+`minihns memory lint [--scope project|user] [--json]`，默认只读；省略 `--scope` 时检查两个 scope：
 
 - 死链：索引行指向的 topic 不存在；
 - 孤儿：topic 文件没有被索引；
@@ -221,23 +225,27 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 - 索引 > 4096 字节或 > 32 条；单 topic > 16384 字节；
 - 有 topics 但 `MEMORY.md` 缺 marker；slug 不合规。
 
-每轮加载把摘要塞进注入块（一行），完整报告走 CLI。`--fix` 不做：修索引是写操作，先让模型/人看见。
+每次发出 `memory/loaded` 时把摘要塞进注入块（一行），完整报告走 CLI。`--fix` 不做：修索引是写操作，先让模型/人看见。
 
 ### 4.7 迁移
 
-`minihns memory split [--scope …] [--dry-run] [--write]`：
+`minihns memory split --scope project|user [--dry-run] [--write]`（`--scope` 必填）：
 
-- 切分优先级：有 `## ` → 每节一个 topic；无 `##` 但有列 0 的顶层 bullet → 每条 bullet 一个 topic
-  （缩进续行跟随该条，对齐 Claude Code「一条记忆一个文件」）；两者都没有 → 整份进 `topics/general.md`。
-- 条目数超过 32 或索引预估超过 4096 字节 → 拒绝，提示先合并条目或给文件加 `##` 分节。
+- 切分优先级：有 `## ` → 每节一个 topic，第一个 `## ` 之前的非空内容进 `general`；无 `##` 但有
+  列 0 的顶层 bullet → 每条 bullet 一个 topic（正文从该 bullet 到下一条顶层 bullet，含缩进续行、
+  空行与中间散文），第一条之前的内容进 `general`；两者都没有 → 整份进 `topics/general.md`。
+  `## ` 与顶层 bullet 的识别忽略 fenced code block 内部的行。
+- 条目数超过 32、索引预估超过 4096 字节、标题 casefold 重复、slug 重复或目标 topic 已存在 → 拒绝，
+  提示先合并条目、加 `##` 分节或清掉同名 topic。
 - 标题取 `##` 文本或 bullet 首行（无标题取「General」），summary 取该条第一行（截 60 字符）。
-- 先写 topic，再写索引并加 marker；中途失败索引仍是旧的扁平文件，不会丢内容。
+- 先写 topic，再校验拼接，最后写索引并加 marker；中途失败索引仍是旧的扁平文件，已写 topic 作为
+  孤儿由 lint 报出。
 - `--dry-run` 打印「哪一条 → 哪个 slug / 多少字节」；已有 marker 时拒绝并返回非零。
 - 无损判据：拆分前后把 topic 正文按索引顺序拼回去，与原文逐字节相等（末尾换行归一除外）。
 
 ### 4.8 规模上限与明确不做
 
-- 上限：32 条索引 / 单 topic 16 KiB / 64 KiB 读取；topic 数量软上限 100（lint 警告）。
+- 上限：32 条索引 / 单 topic 16 KiB / 64 KiB 读取；每条注入正文（索引 + 清单 + 模板）≤ 8 KiB。
   上千个 topic 后再谈专门检索层，不提前建向量库。
 - 不做：向量 / 图记忆、每轮自动抽取、语义去重（MEM3 的 `MERGE`）、git 自动初始化、
   跨用户 / 组织 scope、模型判断式蒸馏。
@@ -287,7 +295,7 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 
 - **不建索引**：线性 grep；几百份会话内够用。到上千份再谈专门检索层。
 - **项目过滤**：按 `session/start` 记录的项目锚过滤，不能把别的项目日志倒给模型。
-  MEM2 落地时在 `session/start` 补 `project_root` 字段（发现根），MEM4 直接复用。
+  `project_root`（发现根）在 MEM4 自己的提案里补，不依赖 MEM2。
 - **脱敏**：命中片段先过密钥 / 令牌正则；大块工具输出只回摘要与 seq；`recall` 自身结果进日志，可审计。
 - **默认关闭**：`recall` 是工具还是 CLI 子命令（`minihns recall`）待裁；若做成工具，要单独过审批档位。
 - **进入条件**：MEM3 稳定 + ≥ 2 次真实「想不起上次」；隐私评审先过。

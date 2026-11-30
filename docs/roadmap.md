@@ -173,7 +173,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 |---|---|---|---|---|---|
 | MEM1 | `mem1-basic-memory` | 跨会话有没有记忆 | ✅ 2026-11-29 归档 | — | 两 scope 注入、CAS、`replay` 相等 |
 | MEM1b | `mem1b-memory-hygiene` | 8 KiB 内干不干净 | ✅ 2026-11-30 归档 | — | `search` / 去重 / 预算反馈 / 可执行 marker |
-| MEM2 | `mem2-memory-wiki` | 单文件装不下 | **propose** | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
+| MEM2 | `mem2-memory-wiki` | 单文件装不下 | **propose（dsh-review PASS，待人审）** | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
 | MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划 | MEM2 归档且真实 topic ≥ 10，或发现一条与流水矛盾的笔记 | 一次巩固能纠错并记来源；同批日志重放同一条记录；lint 转绿 |
 | MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
@@ -182,10 +182,10 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - **结构**：`MEMORY.md` 仍是唯一入口，首行标记 `<!-- mini-memory-index v1 -->`；无标记 = 旧扁平模式（全文注入，行为不变）。正文下沉为 topic：项目 `<发现根>/.minihns/memory/topics/<slug>.md`，用户 `$MINIHNS_HOME/memory/topics/<slug>.md`。
 - **索引**：一行 `- [标题](topics/<slug>.md) — 一句话`；预算 **4096 字节 / 32 条**（原「2 KiB / 40 行」在中文下算不过来：40 × ~120 B ≈ 4.8 KiB）。
 - **读取**：双入口——标准文件工具（`read` / `bash` 的 `rg` / `ls`）按注入的 `Memory dir` 读；或 `memory(action="read", topic=…)` 免路径读。`search` 跨索引 + topics（结果带 `topic:` 前缀）。对齐 Claude Code「索引启动注入、topic 按需用标准文件工具读」；**读不触发围栏**（围栏只判写），此前「bash 会被围栏拒绝」的说法已更正。
-- **写入**：`write(topic, title, summary, content)` / `append(topic)` / `delete(topic)`，全部保留 CAS、审批与预算（索引 4 KiB、单 topic 16 KiB）；topic 落盘后 upsert 索引行；删除先删文件再删索引行（宁可孤儿，不留死链）。
-- **lint**：确定性检查死链、孤儿、重复标题、索引超限、topic 超限、缺 marker；每轮加载时注入一行摘要，完整报告走 CLI `minihns memory lint`。
-- **迁移**：CLI `minihns memory split [--dry-run] [--write]`：有 `##` 按节拆；无分节按顶层 bullet 一条一个 topic（对齐 Claude Code 一条记忆一个文件）；散文整份进 `topics/general.md`；条目超容量时拒绝；已有 marker 拒绝重复拆。
-- **切片**：2A 读路径（布局 / marker / 索引注入 / `read(topic)` / 跨 topic `search` / lint 只读）；2B 写路径（`write` / `append(topic)` / `delete` / 索引 upsert）；2C 迁移（`split` 两段式、备份、无损判据）。
+- **写入**：`write(topic, title, summary, content)` / `append(topic)` / `delete(topic)`，全部保留 CAS、审批与预算（索引 4 KiB、单 topic 16 KiB）；新建 topic 不要求先读，替换已存在 topic 与删除必须先读；topic 落盘后 upsert 索引行；删除先删索引行再删文件（失败留孤儿、可重试）；索引模式裸 `append` 拒绝。
+- **lint**：确定性检查死链、孤儿、重复标题、索引超限、topic 超限、缺 marker；每次发出 `memory/loaded` 时注入一行摘要，完整报告走 CLI `minihns memory lint`。
+- **迁移**：CLI `minihns memory split --scope … [--dry-run] [--write]`：有 `##` 按节拆、前言进 `general`；无分节按顶层 bullet 一条一个 topic（前言进 `general`，条目间散文跟随前一条）；散文整份进 `topics/general.md`；重复标题 / slug 冲突 / 已有同名 topic / 超容量拒绝；已有 marker 拒绝重复拆。
+- **切片**：2A 读路径（布局 / marker / 索引注入 / `read(topic)` / 跨 topic `search` / lint 只读）；2B 写路径（`write` / `append(topic)` / `delete` / 索引 upsert）；2C 迁移（`split` 两段式、无损判据）。
 - **明确不做**：向量 / 图、每轮自动抽取、语义去重、git 自动初始化、跨用户 / 组织 scope、模型判断式蒸馏（留给 MEM3）。
 
 #### MEM3 离线巩固（Dreaming，`mem3-memory-consolidation`）
@@ -200,7 +200,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 #### MEM4 会话流水检索（`mem4-transcript-recall`，待评估）
 
 - `recall(query, scope=project, limit)`：扫 `sessions/*.jsonl`，返回 `session_id#seq + 片段`；不建向量，线性 grep（几百份内够用）。
-- **项目过滤**：按 `session/start` 记录的项目锚过滤（MEM2 落地时在 `session/start` 补 `project_root`），不能把别的项目日志倒给模型。
+- **项目过滤**：按 `session/start` 记录的项目锚过滤；`project_root`（发现根）在 MEM4 自己的提案里补，不依赖 MEM2，不能把别的项目日志倒给模型。
 - **脱敏**：命中片段先过密钥 / 令牌正则；大块工具输出只回摘要与 seq；`recall` 自身结果进日志，可审计。
 - **触发**：MEM3 稳定 + ≥ 2 次真实「想不起上次」；隐私评审先过。
 - **明确不做**：embedding、跨用户、把整段流水当上下文注入。
@@ -357,7 +357,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - M11 新增：`minihns run --resume <id>` / `chat --resume <id>`。
 - M14 新增：`chat` 里的 `/skills` / `/skill <name>` / `/help`；host 的 `GET /commands` 与 `POST /sessions/{id}/commands`。
 - MEM1b 新增：`memory(action="search")`（工具面，不是 CLI）。
-- MEM2 新增：`memory` 的 `list` / `read(topic)` / `write(topic)` 与 `memory lint` / `memory split`（工具面）。
+- MEM2 新增：`memory` 的 `read(topic)` / `write(topic)` / `delete(topic)` 与 `memory lint` / `memory split`（工具面 / CLI）。
 - MEM3 新增：`memory consolidate`（默认关闭）。
 - E1：`scripts/eval/run.py`（不是 `minihns` 子命令，避免把评测塞进产品命令面）。
 

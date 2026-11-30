@@ -176,7 +176,7 @@ Dreaming 是离线运行的自我对账与演化引擎，三个工程特性：
 - 正文下沉到 topic 文件：项目 `<发现根>/.minihns/memory/topics/*.md`，用户 `$MINIHNS_HOME/memory/topics/*.md`；
 - 每轮只注入索引 + topic 清单（名字、字节数、mtime）+ 一行 `Memory dir`，不注入正文；
 - **读**：双入口——标准文件工具（`read` / `bash` 的 `rg` / `ls`）按 `Memory dir` 读，或 `memory(action="read", topic=…)` / `search` 免路径读。**读不触发围栏**（围栏只判写）；默认模式下发现根 ≠ 工作区，所以 `Memory dir` 必须注入，模型才知道去哪读；
-- **写**：统一走 `memory` 工具（`append` / `replace` / `write(topic)` / `delete(topic)`），保留 CAS、审批与预算；`bash` 只读，不作为记忆写入口；
+- **写**：统一走 `memory` 工具（`append` / `replace` / `write(topic)` / `delete(topic)`），保留 CAS、审批与预算；`bash` 不作为记忆写入口（约定；ADR-0008 下边界轴不约束 bash，残余绕过记在 ADR-0047）；
 - **确定性 lint**：死链、孤儿、单 topic 超预算、索引超 4 KiB、重复标题；`memory lint` 默认只读；
 - **迁移**：`memory split` 先 dry-run；有 `##` 按节拆，无分节按顶层 bullet 一条一个 topic（对齐 Claude Code 一条记忆一个文件），散文整份 `general`；
 - `memory/loaded` 增加 `kind: index` 与 topic 清单；topic 正文只经工具结果 / 标准文件工具进上下文，`replay` 逐点相等；

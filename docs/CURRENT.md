@@ -1,10 +1,10 @@
 # 当前状态
 
-**更新：2026-11-25**。以 `git status --short` 与 `git log --oneline -3` 为准；本文件只写「现在」，历史在 `docs/CURRENT-history.md`、`docs/verification/` 与 `openspec/changes/archive/`。
+**更新：2026-11-30**。以 `git status --short` 与 `git log --oneline -3` 为准；本文件只写「现在」，历史在 `docs/CURRENT-history.md`、`docs/verification/` 与 `openspec/changes/archive/`。
 
 ## 现在
 
-- `main` 以 `git log -1` 为准；最近一次里程碑合并是 `m14c`（`09caa26`，2026-11-17 07:55）。
+- `main` 以 `git log -1` 为准；最近一次里程碑合并是 `mem1b-memory-hygiene`（`9811c76`，2026-11-30）。
 - **门禁实测（2026-11-25，`change/align-turn-step-naming`，stacked on m13 + goal-round-pacing）**：ruff `format --diff` / `check` 绿、`mypy --strict` 绿；**920 passed / 7 skipped / 0 failed**；`openspec validate --all --strict` 绿（25 项）。覆盖率未重跑，口径见下一条——**96.66% 是累积口径，不是单次读数**。
 - **覆盖率读数机制（源码事实）**：所有 reporting 命令在出报告前都会调一次 `combine`（`coverage/cmdline.py:884-887`），默认 `keep=False` 会删掉全部 partial。所以「为看单文件再跑一次 `report`」会吃掉下一批输入（L-079 的复发形态）——只看 `scripts/coverage-report.sh` 的那一次输出，别为了换视角再跑一遍。
 - **清理 partial 的办法（避开批量删除守卫）**：`mkdir -p .tmp/cov-archive && mv .coverage.* .coverage .tmp/cov-archive/`——移动不算删除。攒多了在**单独一条命令**里删归档目录，或由人批一次批量确认。
@@ -15,7 +15,7 @@
 - **验证与调优端点统一走 OpenRouter（2026-11-24 人裁）**：功能验证、真实端点验收、调优一律用 `qwen/qwen3.8-27b`（`https://openrouter.ai/api/v1`，密钥变量 `OPENROUTER_API_KEY`），不再用 `deepseek-chat`。mini 侧的命令形状是 `--provider openai --base-url https://openrouter.ai/api/v1 --model qwen/qwen3.8-27b --api-key-env OPENROUTER_API_KEY`（`openai` 预设不给默认模型，缺 `--model` 当场失败）。规则与裸 curl 冒烟在 `docs/reference/verification-endpoint.md`。密钥放 `~/.config/minihns/openrouter.env`（目录 700、文件 600，仓库外），跑前 `set -a && . ~/.config/minihns/openrouter.env && set +a`——它不在交互式 zsh、`launchctl` 与任何 `.env` 里，不 source 就只会拿到 401。
 - **`openrouter` 预设与本地默认（2026-11-24，`add-openrouter-preset`）**：`PROVIDER_PRESETS` 增加第四项——`https://openrouter.ai/api/v1` / `qwen/qwen3.8-27b` / `OPENROUTER_API_KEY`，所以 `--provider openrouter` 一个 flag 就够（显式 `--model` 不被覆盖）。仓库根另有 `mini.config.toml`，内容只有 `provider = "openrouter"`，被 `.gitignore` 忽略——它让「在仓库根不传任何端点 flag」也走 qwen，但只在 workspace 是仓库根时生效（`discover_config` 的既有规则）。**默认 provider 没变**：不写 config、不传 flag 时仍是 `MINIHNS_API_KEY` → `openai`，否则 `mock`。
 - **m13 已归档（2026-11-25）**：`openspec archive m13-goal-rounds` 通过，goal 主规格新建（8 条 Requirement），8 个既有主规格同步。归档时修了 delta 里两条错标 `MODIFIED` 的 Requirement（「段后收尾只有一份实现」「`get_todos` 读回本段待办表」——它们在主规格里不存在，应为 `ADDED`），否则 sync 报 header not found。
-- **活动 change（0 条）**：`mem1b` 已归档；MEM2 尚未 propose。
+- **活动 change（1 条）**：`mem2-memory-wiki` 在 `change/mem2-memory-wiki` 分支上 propose；契约已按复核修订，`dsh-review` PASS，待人审后 apply。MEM1b 已归档。
 - **已归档（2026-11-30）：`mem1b-memory-hygiene`**——记忆卫生加固：`search` 按行定位（大小写不敏感、4096 字节上限、只读且不替代 `read`）、完全相同的 `append` 返回 `MEMORY_DUPLICATE`、写入/读取暴露 8192 字节预算压力、截断 marker 指向 `search` / `read`、工具描述给记录方向。1.1–3.4 全落：`tools/memory.py`、`memory.py` 的 `MEMORY_SEARCH_LIMIT` 与 marker、`registry.py` 的 `MEMORY_DUPLICATE`；`tests/test_memory_tool.py` 新增 12 条。验收：**变异 5/5 全杀**、真端点 `de722e7a…`（search 三行 → 答 `pnpm`）、UAT 代跑五场 → **人裁（2026-11-30）接受代跑作为验收**（口径非手感）。门禁：**1041 passed / 6 skipped**、累积覆盖率 **97.75%**、`validate --all --strict` 绿。分析见 `docs/analysis-memory-architecture-2026-11-30.md`；复核见 `docs/verification/mem1b-memory-hygiene-{dsh-review,real-endpoint,mutation,uat}.md`。
 - **已归档（2026-11-29）：`mem1-basic-memory`**——基础记忆：项目 `MEMORY.md` 锚发现根、用户 `$MINIHNS_HOME/MEMORY.md`；每轮按 digest 观测，`memory/loaded` 是唯一注入点（`fold` 还原成 user 消息，`replay` 不读文件）；`memory` 工具 `read`/`append`/`replace`（先读后写 + digest CAS、`MEMORY_FULL`、专用 boundary、按调用判 mutates）；每 scope 8 KiB。1.1–4.3 已落：`memory.py`、`tools/memory.py`、`turn_loop` 的 `_maybe_emit_memory`/`_adopt_memory`、`fold`/词表、四个构造点；判据 `tests/test_memory.py` 20 条 + `tests/test_memory_tool.py` 13 条。验收：真端点 A `60d8f321…` 写入 68 字节 → B `f6123e3a…` 回答 `pnpm。`；UAT 代跑（非手感）场 3–6 通过；变异 8 种子全杀；L-107。门禁：**1029 passed / 6 skipped**、覆盖率 **97.72%**、`validate --strict` 绿。见 `openspec/changes/mem1-basic-memory/`。
 - **已归档（2026-11-29）：`m15a-process-containment`**：进程收容——活动树登记 + 退出收尾（`atexit` / run·serve·chat 的 SIGTERM）、超时/取消改成 SIGTERM → 3 秒 → SIGKILL 并等到整组静默（对齐 DSH）、Windows 宿主加入 `KILL_ON_JOB_CLOSE` job（假 API 单测）。验收：**真端点**（`5615a375…` 11.045s 阶梯 + `TERM` 标记 + `killpg` ESRCH；`84815d3a…` 子进程 `pgid == pid ≠ 宿主组`）、**UAT 代跑五场**（2026-11-29，非手感：2.034s / 5.036s / atexit / rc143 / `kill -9` 预期残留后清理；执行环境拒绝 `ps`，用 `os.kill`/`os.killpg` 等价判定）、**变异 6 种子全杀**（M2/M5 首轮存活，补「根死后代活」「子进程注入 SIGINT」两条后被杀；判据 10 条）。门禁：**996 passed / 6 skipped**、累积覆盖率 **97.74%**、`validate --all --strict` 绿。记账：ADR-0044（Windows 自入 job）、ADR-0045（Linux 无 systemd scope，人裁接受）、ADR-0046 + 本文件开放缺口（子进程继承全部环境）。边界：POSIX 硬杀不保证（macOS 与 DSH 一致）；`cmd &` 握管道会让 `communicate()` 等到超时（design D6 deferred）。见 `openspec/changes/archive/2026-11-29-m15a-process-containment/` 与 `docs/verification/m15a-process-containment-{dsh-review,real-endpoint,mutation,uat}.md`。
@@ -47,6 +47,7 @@
 
 ## 开放缺口
 
+- **记忆写的 CAS 只覆盖 `memory` 工具（ADR-0047，2026-11-30）**：`bash` 的 `raw_path=None`，边界轴对它恒真（ADR-0008），模型可绕过 `memory` 直接改 topic/索引；lint 只能事后发现漂移。触发条件：要强制 CAS 时，先给 bash 路径解析或等 M15b 文件写拒绝。
 - **子进程环境未清理（M15a 记账，2026-11-29）**：`bash` 子进程继承宿主的全部环境变量，`OPENROUTER_API_KEY` 这类名字对模型能跑的命令直接可见；DSH 有 `scrubbedParentEnv`（丢 `KEY|PASSWORD|SECRET|TOKEN` 与 `DSH_*`），mini 没有。记账在 ADR-0046，**不塞进 M15a**；触发条件：引入不可信 skills/MCP、跑无人值守、或多人共用同一宿主。
 - **Linux 逃逸后代（M15a 边界，2026-11-29）**：收尾以进程组为单位，`setsid`/reparent 出去的后代不收；DSH master 用 user-systemd scope 覆盖这一层，mini 不做（ADR-0045）。macOS 与 DSH 一致（它的 native containment note 明确保留 PGID fallback）。触发条件：在 Linux 上跑无人值守或不可信任务。
 
