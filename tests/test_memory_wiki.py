@@ -647,3 +647,193 @@ def test_a_hand_edited_oversize_index_is_marked_truncated(tmp_path: Path) -> Non
     assert loaded[0]["truncated"] is True
     assert len(str(loaded[0]["content"]).encode("utf-8")) <= MEMORY_BUDGET
     assert "截断" in str(loaded[0]["content"])
+
+
+# --- 迁移：minihns memory split（2C） --------------------------------------
+
+
+def _split(tmp_path: Path, *args: str):
+    return _cli(
+        "memory",
+        "split",
+        *args,
+        cwd=tmp_path,
+        env={"MINIHNS_HOME": str(tmp_path / "home")},
+    )
+
+
+def test_split_dry_run_prints_slugs_and_writes_nothing(tmp_path: Path) -> None:
+    text = "## 测试\n- pytest\n\n## 构建\n- uv\n"
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project")
+
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.count(" 字节)") == 2
+    assert "dry-run" in proc.stdout
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == text
+    assert not (tmp_path / ".minihns" / "memory" / "topics").exists()
+
+
+def test_split_requires_an_explicit_scope(tmp_path: Path) -> None:
+    (tmp_path / "MEMORY.md").write_text("一段散文。\n", encoding="utf-8")
+
+    proc = _split(tmp_path)
+
+    assert proc.returncode == 2
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "一段散文。\n"
+
+
+def test_split_refuses_an_already_indexed_file(tmp_path: Path) -> None:
+    _write_index(tmp_path, "- [测试](topics/testing.md) — x")
+    before = (tmp_path / "MEMORY.md").read_bytes()
+
+    proc = _split(tmp_path, "--scope", "project", "--write")
+
+    assert proc.returncode == 1
+    assert "MEMORY_ALREADY_INDEXED" in proc.stdout + proc.stderr
+    assert (tmp_path / "MEMORY.md").read_bytes() == before
+
+
+def test_split_refuses_duplicate_titles(tmp_path: Path) -> None:
+    text = "## Notes\nA\n## Notes\nB\n"
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project", "--write")
+
+    assert proc.returncode == 1
+    assert "重复标题" in proc.stdout + proc.stderr
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == text
+    assert not (tmp_path / ".minihns" / "memory" / "topics").exists()
+
+
+def test_split_refuses_duplicate_slugs(tmp_path: Path) -> None:
+    text = "## Foo Bar\nA\n## Foo-Bar\nB\n"
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project", "--write")
+
+    assert proc.returncode == 1
+    assert "slug 重复" in proc.stdout + proc.stderr
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == text
+
+
+def test_split_refuses_more_than_32_entries(tmp_path: Path) -> None:
+    text = "".join(f"- 条目 {i}\n" for i in range(33))
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project", "--write")
+
+    assert proc.returncode == 1
+    output = proc.stdout + proc.stderr
+    assert "32" in output
+    assert "##" in output
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == text
+
+
+def test_split_refuses_an_oversized_index_estimate(tmp_path: Path) -> None:
+    text = "".join(f"- 条目{i} " + "x" * 220 + "\n" for i in range(20))
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project", "--write")
+
+    assert proc.returncode == 1
+    assert "4096" in proc.stdout + proc.stderr
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == text
+
+
+def test_split_refuses_an_existing_topic_file(tmp_path: Path) -> None:
+    text = "一段散文。\n"
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+    (_topics(tmp_path) / "general.md").write_text("- 已有\n", encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project", "--write")
+
+    assert proc.returncode == 1
+    assert "已存在" in proc.stdout + proc.stderr
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == text
+    assert (_topics(tmp_path) / "general.md").read_text(encoding="utf-8") == "- 已有\n"
+
+
+def test_split_ignores_headings_inside_fenced_code(tmp_path: Path) -> None:
+    text = "## 甲\n```\n## 乙\n```\n## 丙\n内容\n"
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project")
+
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.count("→") == 2
+
+
+def test_split_write_rebuilds_the_original_bytes(tmp_path: Path) -> None:
+    text = "前言一句。\n\n## 测试\n- pytest\n\n## 构建\n- uv\n"
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project", "--write")
+
+    assert proc.returncode == 0, proc.stderr
+    index_text = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+    assert index_text.startswith(INDEX_MARKER)
+    entries = parse_index(index_text).entries
+    assert [entry.title for entry in entries] == ["General", "测试", "构建"]
+    rebuilt = "".join(
+        (_topics(tmp_path) / f"{entry.slug}.md").read_text(encoding="utf-8") for entry in entries
+    )
+    assert rebuilt == text
+
+
+def test_split_bullets_rebuilds_the_original_bytes(tmp_path: Path) -> None:
+    text = "前言一句\n\n- 第一条\n  续行\n\n- 第二条\n尾注\n"
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project", "--write")
+
+    assert proc.returncode == 0, proc.stderr
+    entries = parse_index((tmp_path / "MEMORY.md").read_text(encoding="utf-8")).entries
+    assert [entry.title for entry in entries] == ["General", "第一条", "第二条"]
+    rebuilt = "".join(
+        (_topics(tmp_path) / f"{entry.slug}.md").read_text(encoding="utf-8") for entry in entries
+    )
+    assert rebuilt == text
+
+
+def test_split_plain_prose_becomes_a_general_topic(tmp_path: Path) -> None:
+    text = "一段散文。\n"
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project", "--write")
+
+    assert proc.returncode == 0, proc.stderr
+    assert (_topics(tmp_path) / "general.md").read_text(encoding="utf-8") == text
+    entries = parse_index((tmp_path / "MEMORY.md").read_text(encoding="utf-8")).entries
+    assert [(entry.title, entry.slug) for entry in entries] == [("General", "general")]
+
+
+def test_split_topic_write_failure_does_not_touch_memory(tmp_path: Path) -> None:
+    text = "一段散文。\n"
+    (tmp_path / "MEMORY.md").write_text(text, encoding="utf-8")
+    topics = _topics(tmp_path)
+    topics.chmod(0o555)
+    try:
+        proc = _split(tmp_path, "--scope", "project", "--write")
+    finally:
+        topics.chmod(0o755)
+
+    assert proc.returncode == 1
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == text
+
+
+def test_memory_help_lists_lint_and_split(tmp_path: Path) -> None:
+    proc = _cli("memory", "--help", cwd=tmp_path, env={"MINIHNS_HOME": str(tmp_path / "home")})
+
+    assert proc.returncode == 0
+    assert "lint" in proc.stdout
+    assert "split" in proc.stdout
+
+
+def test_split_rejects_conflicting_flags(tmp_path: Path) -> None:
+    (tmp_path / "MEMORY.md").write_text("一段散文。\n", encoding="utf-8")
+
+    proc = _split(tmp_path, "--scope", "project", "--dry-run", "--write")
+
+    assert proc.returncode == 2

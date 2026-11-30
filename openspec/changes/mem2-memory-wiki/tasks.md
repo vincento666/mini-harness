@@ -31,11 +31,11 @@
 
 ## 3. 2C 迁移（split）
 
-- [ ] 3.1 `split --dry-run` 判据：按 `##` 分节（前言进 `general`）/ 无分节按顶层 bullet（前言进 `general`，条目间散文跟随前一条）/ 散文整份 `general` / fenced code 内不切 / 条目超 32 或索引超 4096 时拒绝 / 重复标题、重复 slug、已有同名 topic 拒绝 / 缺 `--scope` 退出 2 / 打印 slug 与字节 / 不写盘 / 已有 marker 拒绝
-- [ ] 3.2 实现 `split_memory(..., dry_run=True)` 与 CLI，跑到 3.1 绿
-- [ ] 3.3 `split --write` 无损判据：按索引顺序把 topic 正文拼回与原文逐字节相等（末尾换行归一）；`##`、bullet、前言 + bullet 三种形态各一例；失败不动 `MEMORY.md`
-- [ ] 3.4 实现 `--write` 与「topic → 校验 → 索引」顺序，跑到 3.3 绿
-- [ ] 3.5 CLI 收口：`minihns memory lint` / `minihns memory split` 的帮助、退出码与项目发现根（当前目录）一致；`split` 的 `--scope` 必填
+- [x] 3.1 `split --dry-run` 判据：按 `##` 分节（前言进 `general`）/ 无分节按顶层 bullet（前言进 `general`，条目间散文跟随前一条）/ 散文整份 `general` / fenced code 内不切 / 条目超 32 或索引超 4096 时拒绝 / 重复标题、重复 slug、已有同名 topic 拒绝 / 缺 `--scope` 退出 2 / 打印 slug 与字节 / 不写盘 / 已有 marker 拒绝
+- [x] 3.2 实现 `split_memory(..., dry_run=True)` 与 CLI，跑到 3.1 绿
+- [x] 3.3 `split --write` 无损判据：按索引顺序把 topic 正文拼回与原文逐字节相等（末尾换行归一）；`##`、bullet、前言 + bullet 三种形态各一例；失败不动 `MEMORY.md`
+- [x] 3.4 实现 `--write` 与「topic → 校验 → 索引」顺序，跑到 3.3 绿
+- [x] 3.5 CLI 收口：`minihns memory lint` / `minihns memory split` 的帮助、退出码与项目发现根（当前目录）一致；`split` 的 `--scope` 必填
 
 ## 4. 文档
 

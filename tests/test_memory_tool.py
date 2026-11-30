@@ -669,7 +669,7 @@ async def test_write_index_failure_leaves_an_orphan_topic(
     def boom(scope: str, text: str) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(store, "_write_index_text", boom)
+    monkeypatch.setattr(store, "write_index", boom)
     outcome = await _call(tmp_path, env, _write_call("testing"))
 
     assert outcome.result.outcome == "TOOL_IO_FAILED"
@@ -771,7 +771,7 @@ async def test_delete_index_failure_has_no_side_effects(
     def boom(scope: str, text: str) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(store, "_write_index_text", boom)
+    monkeypatch.setattr(store, "write_index", boom)
     outcome = await _call(
         tmp_path, env, {"action": "delete", "scope": "project", "topic": "testing"}
     )

@@ -68,6 +68,14 @@ class MemoryTopicDeleteFailed(Exception):
     """索引行已删但 topic 文件没删掉；调用方映射成 `TOOL_IO_FAILED` 并提示孤儿可重试。"""
 
 
+class MemoryAlreadyIndexed(Exception):
+    """已有索引 marker；split 不重复拆。"""
+
+
+class MemorySplitRejected(Exception):
+    """容量、冲突或拼接校验失败；消息直接给 CLI 打印。"""
+
+
 @dataclass(frozen=True)
 class TopicInfo:
     """索引模式下单个 topic 的元数据；`mtime_ns` 参与复合 digest，不注入。"""
@@ -102,6 +110,35 @@ class TopicWrite:
     topic_bytes: int
     index_bytes: int
     digest: str
+
+
+@dataclass(frozen=True)
+class SplitEntry:
+    """split 计划里的一条 topic：`body` 是原文的连续切片，拼回去必须逐字节相等。"""
+
+    label: str
+    title: str
+    slug: str
+    summary: str
+    body: str
+
+
+@dataclass(frozen=True)
+class SplitPlan:
+    """一次拆分计划；索引行由条目顺序决定，`joined` 用于无损校验。"""
+
+    scope: str
+    entries: tuple[SplitEntry, ...]
+
+    def index_text(self) -> str:
+        lines = [INDEX_MARKER]
+        for entry in self.entries:
+            suffix = f" — {entry.summary}" if entry.summary else ""
+            lines.append(f"- [{entry.title}](topics/{entry.slug}.md){suffix}")
+        return "\n".join(lines) + "\n"
+
+    def joined(self) -> str:
+        return "".join(entry.body for entry in self.entries)
 
 
 def parse_index(text: str) -> IndexDocument:
@@ -165,6 +202,8 @@ class MemoryStore(Protocol):
     def delete_topic(self, scope: str, name: str) -> None: ...
 
     def write_topic_body(self, scope: str, name: str, content: str) -> str: ...
+
+    def write_index(self, scope: str, text: str) -> None: ...
 
 
 @dataclass
@@ -334,7 +373,7 @@ class FileMemoryStore:
         _atomic_write(self._paths[scope], encoded)
         return _digest(encoded)
 
-    def _write_index_text(self, scope: str, text: str) -> None:
+    def write_index(self, scope: str, text: str) -> None:
         _atomic_write(self._paths[scope], text.encode("utf-8"))
 
     def write_topic(
@@ -376,7 +415,7 @@ class FileMemoryStore:
             raise MemoryTooLarge(f"索引将超过 {INDEX_BUDGET} 字节上限；先合并或删除条目")
         _atomic_write(self.topics_dir(scope) / f"{name}.md", encoded)
         try:
-            self._write_index_text(scope, updated_index)
+            self.write_index(scope, updated_index)
         except OSError as error:
             raise MemoryIndexWriteFailed(str(error)) from error
         return TopicWrite(
@@ -401,7 +440,7 @@ class FileMemoryStore:
                 continue
             kept.append(line)
         if removed:
-            self._write_index_text(scope, "\n".join(kept) + "\n")
+            self.write_index(scope, "\n".join(kept) + "\n")
         try:
             (self.topics_dir(scope) / f"{name}.md").unlink()
         except FileNotFoundError:
@@ -609,6 +648,135 @@ def render_removed(path: str) -> str:
         "The previously loaded memory from this file no longer applies.\n"
         "</system-reminder>"
     )
+
+
+def _slug_from(title: str) -> str:
+    """标题派生 slug：ASCII 小写；全中文等无 ASCII 可用的标题退回 `t-<hash6>`。"""
+    ascii_slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:48].strip("-")
+    if ascii_slug:
+        return ascii_slug
+    return f"t-{hashlib.sha256(title.encode('utf-8')).hexdigest()[:6]}"
+
+
+def _split_entry(label: str, title: str, body: str) -> SplitEntry:
+    first = next((line.strip() for line in body.splitlines() if line.strip()), "")
+    return SplitEntry(
+        label=label,
+        title=title,
+        slug=_slug_from(title),
+        summary=first[:60],
+        body=body,
+    )
+
+
+def _fence_mask(lines: Sequence[str]) -> list[bool]:
+    """fenced code block 内的行不参与分节/分条；开闭两行本身也算在内。"""
+    mask: list[bool] = []
+    fence: str | None = None
+    for line in lines:
+        stripped = line.lstrip()
+        opening = stripped[:3]
+        if fence is None:
+            if opening in {"```", "~~~"}:
+                fence = opening
+                mask.append(True)
+            else:
+                mask.append(False)
+            continue
+        mask.append(True)
+        if stripped.startswith(fence):
+            fence = None
+    return mask
+
+
+def _split_sections(lines: Sequence[str], mask: Sequence[bool]) -> list[SplitEntry]:
+    starts = [
+        index for index, line in enumerate(lines) if not mask[index] and line.startswith("## ")
+    ]
+    entries: list[SplitEntry] = []
+    preamble = "".join(lines[: starts[0] if starts else len(lines)])
+    if preamble.strip():
+        entries.append(_split_entry("general", "General", preamble))
+    for position, start in enumerate(starts):
+        end = starts[position + 1] if position + 1 < len(starts) else len(lines)
+        body = "".join(lines[start:end])
+        title = lines[start][3:].strip() or "General"
+        entries.append(_split_entry(f"## {title}", title, body))
+    return entries
+
+
+def _split_bullets(lines: Sequence[str], mask: Sequence[bool]) -> list[SplitEntry]:
+    starts = [
+        index for index, line in enumerate(lines) if not mask[index] and line.startswith("- ")
+    ]
+    entries: list[SplitEntry] = []
+    preamble = "".join(lines[: starts[0] if starts else len(lines)])
+    if preamble.strip():
+        entries.append(_split_entry("general", "General", preamble))
+    for position, start in enumerate(starts):
+        end = starts[position + 1] if position + 1 < len(starts) else len(lines)
+        body = "".join(lines[start:end])
+        title = lines[start][2:].strip() or "Item"
+        entries.append(_split_entry(lines[start].strip(), title, body))
+    return entries
+
+
+def _check_split(store: MemoryStore, plan: SplitPlan) -> None:
+    if len(plan.entries) > INDEX_MAX_ENTRIES:
+        raise MemorySplitRejected(
+            f"{len(plan.entries)} 条超过索引上限 {INDEX_MAX_ENTRIES} 条；先合并条目或加 ## 分节"
+        )
+    index_bytes = len(plan.index_text().encode("utf-8"))
+    if index_bytes > INDEX_BUDGET:
+        raise MemorySplitRejected(
+            f"索引预估 {index_bytes} 字节超过上限 {INDEX_BUDGET} 字节；先合并条目"
+        )
+    titles: set[str] = set()
+    slugs: set[str] = set()
+    for entry in plan.entries:
+        title_key = entry.title.casefold()
+        if title_key in titles:
+            raise MemorySplitRejected(f"重复标题：{entry.title}；先合并同名条目")
+        titles.add(title_key)
+        if entry.slug in slugs:
+            raise MemorySplitRejected(f"slug 重复：{entry.slug}；先合并同名条目")
+        slugs.add(entry.slug)
+        if len(entry.body.encode("utf-8")) > TOPIC_BUDGET:
+            raise MemorySplitRejected(
+                f"topic {entry.slug}.md 超过 {TOPIC_BUDGET} 字节上限；先拆分该条目"
+            )
+        if (store.topics_dir(plan.scope) / f"{entry.slug}.md").exists():
+            raise MemorySplitRejected(f"目标文件已存在：topics/{entry.slug}.md；先清理或改名")
+
+
+def split_memory(store: MemoryStore, scope: str, *, dry_run: bool) -> SplitPlan:
+    """把扁平 `MEMORY.md` 拆成索引 + topic；`--write` 的顺序与校验见 design D7。"""
+    current = store.read(scope)
+    if current is None:
+        raise MemorySplitRejected(f"{store.display(scope)} 不存在；没有可拆的内容")
+    text, _ = current
+    if _is_index(text):
+        raise MemoryAlreadyIndexed(f"{store.display(scope)} 已有 marker，不重复拆分")
+    if not text.strip():
+        raise MemorySplitRejected(f"{store.display(scope)} 是空的；没有可拆的内容")
+    lines = text.splitlines(keepends=True)
+    mask = _fence_mask(lines)
+    if any(not mask[index] and line.startswith("## ") for index, line in enumerate(lines)):
+        entries = _split_sections(lines, mask)
+    elif any(not mask[index] and line.startswith("- ") for index, line in enumerate(lines)):
+        entries = _split_bullets(lines, mask)
+    else:
+        entries = [_split_entry("general", "General", text)]
+    plan = SplitPlan(scope=scope, entries=tuple(entries))
+    _check_split(store, plan)
+    if dry_run:
+        return plan
+    for entry in plan.entries:
+        store.write_topic_body(scope, entry.slug, entry.body)
+    if plan.joined() != text:
+        raise MemorySplitRejected("拼接校验失败：topic 正文与原文不一致；MEMORY.md 未改写")
+    store.write_index(scope, plan.index_text())
+    return plan
 
 
 def build_memory_store(*, root: Path, home: Path) -> FileMemoryStore:
