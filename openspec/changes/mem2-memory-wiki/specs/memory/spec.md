@@ -33,14 +33,21 @@
 ### Requirement: 索引模式每轮注入索引与 topic 清单
 
 索引模式下，每个 scope 的 `memory/loaded` MUST 携带 `kind: "index"` 与 `topics` 列表
-（每项含 `name`、`bytes`、`updated`）。注入正文 MUST 包含索引正文、一行 topic 清单与一行 lint 摘要
-（无 finding 时省略），MUST NOT 包含任何 topic 的正文。记录的 `digest` MUST 覆盖索引字节与 topic 元数据
+（每项含 `name`、`bytes`、`updated`）。注入正文 MUST 包含索引正文、一行 topic 清单、一行
+`Memory dir: <绝对路径>`（只指向该 scope 的记忆目录）与一行 lint 摘要（无 finding 时省略），
+MUST NOT 包含任何 topic 的正文。记录的 `digest` MUST 覆盖索引字节与 topic 元数据
 （name / bytes / mtime），topic 变化后 MUST 重发一次清单。`replay` MUST 仍只使用记录里的 `content`。
 
 #### Scenario: 不注入 topic 正文
 
 - **WHEN** 项目索引有两个 topic，其中一个正文含 `pnpm-lock.yaml`
 - **THEN** 首轮 `memory/loaded.content` 不含该正文，只含索引、topic 名与字节数
+
+#### Scenario: 标准文件工具能找到目录
+
+- **WHEN** 索引模式加载一个项目 scope
+- **THEN** 注入块含一行 `Memory dir: <绝对路径>`，且该目录下的 topic 可被 `read` 或 `bash cat`
+  读到；注入块不出现其他绝对路径
 
 #### Scenario: topic 变化触发清单重发
 
@@ -55,9 +62,10 @@
 ### Requirement: topic 可按需读取，检索覆盖索引与 topic
 
 系统 SHALL 提供 `memory(action="read", topic=…)` 读取单个 topic；topic 不存在时 MUST 返回
-`MEMORY_NOT_FOUND` 并列出可用 topic。`search` 在索引模式下 MUST 搜索引与**该 scope 的全部 topic**，
-结果 MUST 以 `index:行号:` 或 `topic:行号:` 前缀标注来源；结果 MUST 限制在 4096 字节内，超出 SHALL
-截断并提示缩小 query。`read` 一个 topic MUST 记 `last_read["<scope>:<topic>"] = digest`；
+`MEMORY_NOT_FOUND` 并列出可用 topic。topic 文件 MUST 也可用标准文件工具（`read` / `bash`）按注入的
+`Memory dir` 读取；`memory` 工具是免路径的等价入口。`search` 在索引模式下 MUST 搜索引与**该 scope 的
+全部 topic**，结果 MUST 以 `index:行号:` 或 `topic:行号:` 前缀标注来源；结果 MUST 限制在 4096 字节内，
+超出 SHALL 截断并提示缩小 query。`read` 一个 topic MUST 记 `last_read["<scope>:<topic>"] = digest`；
 `search` MUST NOT 更新 `last_read`。
 
 #### Scenario: 按索引找正文
@@ -130,15 +138,26 @@ MUST NOT 自动改写 `MEMORY.md`。
 ### Requirement: 旧单文件可无损拆分
 
 系统 SHALL 提供 `minihns memory split [--scope project|user] [--dry-run] [--write]`。默认 MUST 是
-dry-run，只打印计划不写盘。拆分 MUST 按 `## ` 分节，每节正文包含该 `## ` 标题行；无 `##` 时整份作为
-`general` topic。`--write` MUST 先写全部 topic，再校验「按索引顺序拼接 topic 正文 == 原文」
-（允许末尾换行归一），最后原子写索引。校验失败 MUST NOT 改写 `MEMORY.md`。已有 marker 时 MUST 拒绝
-并返回非零，MUST NOT 重复拆分。
+dry-run，只打印计划不写盘。拆分 MUST 按以下优先级：有 `## ` 分节时每节一个 topic，正文包含该 `## `
+标题行；无 `##` 但有列 0 的顶层 bullet 时每条 bullet 一个 topic（缩进续行跟随该条）；两者都没有时
+整份作为 `general` topic。条目数超过 32 或索引预估超过 4096 字节时 MUST 拒绝且不写盘。`--write`
+MUST 先写全部 topic，再校验「按索引顺序拼接 topic 正文 == 原文」（允许末尾换行归一），最后原子写索引。
+校验失败 MUST NOT 改写 `MEMORY.md`。已有 marker 时 MUST 拒绝并返回非零，MUST NOT 重复拆分。
 
 #### Scenario: dry-run 不写盘
 
 - **WHEN** 对一个有 `## A` / `## B` 两节的扁平文件跑 `memory split --dry-run`
 - **THEN** 打印两个 slug 与字节数，目录与文件不变
+
+#### Scenario: 无标题按条目拆
+
+- **WHEN** 一个扁平文件只有三条列 0 的 bullet、没有 `##`
+- **THEN** dry-run 计划三个 topic，每条 bullet 一个，缩进续行跟着所属条目
+
+#### Scenario: 条目太多拒绝
+
+- **WHEN** 一个扁平文件有 40 条顶层 bullet
+- **THEN** `memory split` 返回非零并提示先合并条目或加 `##` 分节，不写盘
 
 #### Scenario: 拆分无损
 
@@ -176,7 +195,7 @@ marker（`truncated: true`），MUST NOT 静默丢弃条目。
 `memory/loaded`。每条记录 MUST 携带 `scope`、`path`、`digest`、`bytes`、`truncated`、`kind`
 （`flat` 或 `index`）、`topics`（索引模式下为 name / bytes / updated 的列表，扁平模式为空）与进上下文的
 `content`；文件被删除时 SHALL 写一条 `removed: true` 的退休记录。渲染 MUST 转义正文里的
-`</system-reminder>`，且 MUST NOT 注入绝对路径。
+`</system-reminder>`，且 MUST NOT 注入 `Memory dir` 之外的绝对路径。
 
 #### Scenario: 首轮注入两个 scope
 

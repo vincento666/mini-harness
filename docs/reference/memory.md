@@ -146,8 +146,9 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 - **slug**：`^[a-z0-9][a-z0-9-]{0,47}$`，`_` 与中文不进文件名。标题是中文时由模型给英文 slug；
   给不出时用 `t-<6 位 hex>`（由标题 hash 派生，确定性）。大小写不敏感文件系统上不会撞名。
 - **不把 `.minihns/memory/` 放进工作区**：项目记忆锚**发现根**，默认模式下发现根是启动目录、
-  工作区是 `$MINIHNS_HOME/workspaces/<id>/`，两者不重合。所以 **topic 的主读取路径是 `memory` 工具，
-  不是 bash**；只有显式 `--workspace` 时两者才重合，bash 是额外便利，不进判据。
+  工作区是 `$MINIHNS_HOME/workspaces/<id>/`，两者不重合。但**读不受围栏限制**（`judge_fence` 只判
+  `mutates=True`）：注入块给一行 `Memory dir: <绝对路径>`，标准文件工具就能按需读 topic；`memory`
+  工具是免路径的等价入口。写仍只走 `memory` 工具（工作区外的写被围栏拦）。
 
 ### 4.2 索引与预算
 
@@ -175,13 +176,18 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 }
 ```
 
-- 注入正文 = 索引 + 一行 topic 清单（`package-manager.md 1.4 KiB`）+ 一行 lint 摘要
-  （`Lint: 1 dead link, 1 orphan — run minihns memory lint`）；**不注入任何 topic 正文**。
+- 注入正文 = 索引 + 一行 topic 清单（`package-manager.md 1.4 KiB`）+ 一行 `Memory dir: <绝对路径>`
+  + 一行 lint 摘要（`Lint: 1 dead link, 1 orphan — run minihns memory lint`）；**不注入任何 topic
+  正文**。`Memory dir` 是唯一允许注入的绝对路径，只指向记忆目录。
 - digest 覆盖索引内容 + topic 元数据（name / bytes / mtime_ns）：topic 变了会重发一次清单，
   模型不会拿着过期目录找文件。digest 只用于「要不要再发」，`replay` 不重算。
-- topic 正文只经工具结果进上下文；`fold` 与 `replay` 的规则不变。
+- topic 正文只经工具结果或标准文件工具进上下文；`fold` 与 `replay` 的规则不变。
 
 ### 4.4 读与检索
+
+两条等价入口：**标准文件工具**（`read` / `bash` 的 `rg`、`ls`、`cat`，按注入的 `Memory dir`）与
+**`memory` 工具**（免路径）。前者对齐 Claude Code 的「topic 按需用标准文件工具读」，后者是稳定、
+可测、CAS 感知的入口。
 
 | 动作 | 行为 |
 |---|---|
@@ -221,11 +227,13 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 
 `minihns memory split [--scope …] [--dry-run] [--write]`：
 
-- 有 `## ` 分节 → 每节一个 topic；没有分节 → 整份进 `topics/general.md`（不做启发式聚类）。
-- 标题取 `##` 文本（无分节取「General」），summary 取该节第一条 bullet（截 60 字符）。
+- 切分优先级：有 `## ` → 每节一个 topic；无 `##` 但有列 0 的顶层 bullet → 每条 bullet 一个 topic
+  （缩进续行跟随该条，对齐 Claude Code「一条记忆一个文件」）；两者都没有 → 整份进 `topics/general.md`。
+- 条目数超过 32 或索引预估超过 4096 字节 → 拒绝，提示先合并条目或给文件加 `##` 分节。
+- 标题取 `##` 文本或 bullet 首行（无标题取「General」），summary 取该条第一行（截 60 字符）。
 - 先写 topic，再写索引并加 marker；中途失败索引仍是旧的扁平文件，不会丢内容。
-- `--dry-run` 打印「哪些节 → 哪个 slug / 多少字节」；已有 marker 时拒绝并返回非零。
-- 无损判据：拆分前后把 topic 正文按索引顺序拼回去，与原文逐字节相等（空行归一除外）。
+- `--dry-run` 打印「哪一条 → 哪个 slug / 多少字节」；已有 marker 时拒绝并返回非零。
+- 无损判据：拆分前后把 topic 正文按索引顺序拼回去，与原文逐字节相等（末尾换行归一除外）。
 
 ### 4.8 规模上限与明确不做
 

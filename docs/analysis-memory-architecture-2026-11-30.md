@@ -170,16 +170,16 @@ Dreaming 是离线运行的自我对账与演化引擎，三个工程特性：
 
 ### 6.1 MEM2：Wiki 化与渐进披露（L3，先行）
 
-`MEMORY.md` 超过 8 KiB 后，单文件全文注入不再够用。照 Claude Code 的两层（索引 + topic 按需读）与 Karpathy LLM Wiki 的「Markdown + git + grep」：
+`MEMORY.md` 超过 8 KiB 后，单文件全文注入不再够用。照 Claude Code（`MEMORY.md` 索引 + topic 按需用标准文件工具读）与 Karpathy LLM Wiki（`index.md` + markdown 页 + 文件搜索）：
 
-- `MEMORY.md` 收缩为**索引**（≤ 2 KiB / 40 行，一行一条指针：`- [标题](topics/xxx.md) — 一句话`）；
-- 正文下沉到 topic 文件：项目 `<root>/.minihns/memory/topics/*.md`，用户 `$MINIHNS_HOME/memory/topics/*.md`；
-- 每轮只注入索引 + topic 清单（名字、字节数、mtime），不注入正文；
-- **读**：项目 topic 在 workspace 内，模型用现有 `bash` 的 `rg` / `grep` / `ls` / `read` 按需查；用户 topic 在工作区外，走 `memory(action="read", topic=…)` 或 `memory search`，不放开 bash 越界；
-- **写**：统一走 `memory` 工具（`append` / `replace` / `write(topic)`），保留 CAS、审批与预算；`bash` 只读，不作为记忆写入口；
-- **确定性 lint**：死链、孤儿、单 topic 超预算、索引超 2 KiB、重复标题；`memory lint` 默认只读；
-- **迁移**：`memory split --dry-run` 把现有 `MEMORY.md` 按一级标题/条目拆成 topic 并重写索引，先看再落；
-- `memory/loaded` 增加 `kind: index` 与 topic 清单；topic 正文只经工具结果进上下文，`replay` 逐点相等；
+- `MEMORY.md` 收缩为**索引**（**4096 字节 / 32 条**，一行一条指针：`- [标题](topics/xxx.md) — 一句话`）；
+- 正文下沉到 topic 文件：项目 `<发现根>/.minihns/memory/topics/*.md`，用户 `$MINIHNS_HOME/memory/topics/*.md`；
+- 每轮只注入索引 + topic 清单（名字、字节数、mtime）+ 一行 `Memory dir`，不注入正文；
+- **读**：双入口——标准文件工具（`read` / `bash` 的 `rg` / `ls`）按 `Memory dir` 读，或 `memory(action="read", topic=…)` / `search` 免路径读。**读不触发围栏**（围栏只判写）；默认模式下发现根 ≠ 工作区，所以 `Memory dir` 必须注入，模型才知道去哪读；
+- **写**：统一走 `memory` 工具（`append` / `replace` / `write(topic)` / `delete(topic)`），保留 CAS、审批与预算；`bash` 只读，不作为记忆写入口；
+- **确定性 lint**：死链、孤儿、单 topic 超预算、索引超 4 KiB、重复标题；`memory lint` 默认只读；
+- **迁移**：`memory split` 先 dry-run；有 `##` 按节拆，无分节按顶层 bullet 一条一个 topic（对齐 Claude Code 一条记忆一个文件），散文整份 `general`；
+- `memory/loaded` 增加 `kind: index` 与 topic 清单；topic 正文只经工具结果 / 标准文件工具进上下文，`replay` 逐点相等；
 - 规模上限：Karpathy LLM Wiki 的经验是「几百个页面内 grep + 索引够用，上千个页面后需要专门检索层」；mini 到这个量级再谈向量/全文索引。
 
 **为什么先行**：容量是硬墙（`MEMORY_FULL` 直接拒写，Dreaming 也救不了一个已经写不进去的文件）；结构是 Dreaming 的修复对象（拓扑修补需要 topic 与索引）；索引 + topic + grep 是确定性、可测的，而 Dreaming 的模型对账更难验证。反过来先做 Dreaming，等 L3 落地时它的 `MERGE` / `SPLIT` 与 lint 规则要重写。

@@ -11,7 +11,10 @@
   否则扁平模式，行为与 MEM1b 完全一致。
 - **不猜**：不靠「文件里有没有 Markdown 链接」判断，手写的链接清单不会被误当成索引。
 - **不迁移发现根**：项目 topic 跟着项目记忆走，仍在发现根下；默认模式下发现根是启动目录，
-  工作区是 `$MINIHNS_HOME/workspaces/<id>/`，所以 topic **不在工作区内**，bash 读不到（见 D4）。
+  工作区是 `$MINIHNS_HOME/workspaces/<id>/`，两者不重合。**读不受影响**：`judge_fence` 只在
+  `mutates=True` 时判工作区边界，`read` 与 `bash` 的读取不被拒；缺的只是「模型不知道目录在哪」。
+  所以索引模式在注入块里给一行 `Memory dir: <绝对路径>`，标准文件工具就能按需读（见 D4）。
+  写仍然被围栏拦在工作区外，所以写只走 `memory` 工具。
 - 用户 scope 的 topic 目录与 `$MINIHNS_HOME/MEMORY.md` 同级，不与契约文件混放。
 
 ## D2 索引格式、slug 与预算
@@ -50,10 +53,15 @@
 <!-- mini-memory-index v1 -->
 …索引正文…
 Topics (2): package-manager.md 1.4 KiB (2026-11-30); testing.md 2.1 KiB (2026-11-29)
+Memory dir: /Users/…/mini-harness/.minihns/memory
 Lint: 1 orphan, 1 dead link — run minihns memory lint
-Read a topic with memory(action="read", scope="project", topic="testing").
+Read a topic with memory(action="read", scope="project", topic="testing") or the file tools under Memory dir.
 </system-reminder>
 ```
+
+- `Memory dir` 是**唯一允许注入的绝对路径**，只指向记忆目录（项目 `<发现根>/.minihns/memory`、
+  用户 `$MINIHNS_HOME/memory`）；`MEMORY.md` 本身的路径不注入。这样标准文件工具（`read`、`bash` 的
+  `rg` / `ls`）能按需读 topic，与 Claude Code 的做法一致；`memory` 工具仍是不需要路径的入口。
 
 - 扁平模式 `kind: "flat"`，`topics: []`，正文与 MEM1b 一致。
 - **digest**：`sha256(索引字节 + 排序后的 "name\0bytes\0mtime_ns" 列表)`。topic 内容变化会重发清单；
@@ -62,15 +70,23 @@ Read a topic with memory(action="read", scope="project", topic="testing").
 
 ## D4 读与检索
 
-- `read(scope, topic=…)`：topic 必须存在，否则 `MEMORY_NOT_FOUND`（沿用现有结果词）并列出可用 topic；
+两条等价入口：
+
+1. **标准文件工具**（主流形态）：注入块给出 `Memory dir`，模型用 `read` / `bash` 的 `rg`、`ls`、`cat`
+   按索引读 topic。读操作不触发围栏（`judge_fence` 只判 `mutates=True`），默认模式与显式 `--workspace`
+   行为一致。Karpathy 的 wiki 用法就是这一类。
+2. **`memory` 工具**（免路径）：`read(scope, topic=…)` 与 `search(scope, query)`。模型不知道目录、
+   或需要 CAS 感知的读时用它；结果形状稳定，便于测试。
+
+- `read(scope, topic=…)`：topic 必须存在，否则 `MEMORY_NOT_FOUND` 并列出可用 topic；
   返回正文，记 `last_read["<scope>:<topic>"] = digest`。
 - `read(scope)`：索引模式返回索引（不满足 topic 的先读要求）；扁平模式同 MEM1。
 - `search(scope, query)`：
   - 索引模式：先搜索引（`index:行号:`），再按 slug 排序搜每个 topic（`topic:行号:`）；
   - 4096 字节上限，超出加「结果已截断，缩小 query」；
   - 大小写不敏感子串；不做正则、不做语义。
-- **bash 不是主路径**：默认模式发现根 ≠ 工作区，`read`/`rg` 会被围栏拒绝；判据不依赖 bash。
-  显式 `--workspace` 时两者重合，模型用 bash 读是额外便利，不是契约。
+- 两条入口的判据都要测：`memory` 工具是确定性契约；标准文件工具只验「`Memory dir` 下能读到同一个
+  topic」，不复制 grep 的语义。
 
 ## D5 写、删除与索引维护
 
@@ -113,15 +129,19 @@ Read a topic with memory(action="read", scope="project", topic="testing").
 `minihns memory split [--scope …] [--dry-run] [--write]`：
 
 1. 读 `MEMORY.md`；有 marker → 报 `MEMORY_ALREADY_INDEXED`，退出 1。
-2. 按 `^## ` 切节；**每节正文包含它自己的 `## 标题` 行**。无 `##` → 整份一个 `general` topic。
-3. 每个 topic：slug 由标题派生（ASCII 小写；中文 → `t-<hash>`），summary 取节内第一条非空 bullet，
-   截 60 字符。
-4. `--dry-run`：打印 `section → slug (bytes)` 表后退出，不写盘。
-5. `--write`：① 写全部 topic ② 校验拼接（按顺序把 topic 正文拼起来，与原文逐字节比较，允许末尾换行归一）
+2. 切分优先级（对齐主流：Claude Code 一条记忆一个文件，Karpathy 一节一页）：
+   - 有 `^## `：每节一个 topic，**节正文包含它自己的 `## 标题` 行**；
+   - 无 `##` 但有列 0 的顶层 bullet（`^- `）：每条 bullet 一个 topic，缩进续行跟着该条；
+   - 既无 `##` 也无顶层 bullet：整份一个 `general` topic。
+3. 容量预检：条目数 > 32 或索引预估 > 4096 字节 → 拒绝，提示「先合并条目或给文件加 `##` 分节」，
+   不写盘。理由：索引装不下时拆了也用不了。
+4. 每个 topic：slug 由标题派生（ASCII 小写；中文 → `t-<hash>`），summary 取该条第一行，截 60 字符。
+5. `--dry-run`：打印 `section/entry → slug (bytes)` 表后退出，不写盘。
+6. `--write`：① 写全部 topic ② 校验拼接（按顺序把 topic 正文拼起来，与原文逐字节比较，允许末尾换行归一）
    ③ 最后原子写索引（marker + 条目）。②失败则不动 `MEMORY.md`，原有内容仍在。
-6. 重复执行：有 marker 即拒绝。
+7. 重复执行：有 marker 即拒绝。
 
-- 不做启发式聚类：没有标题就整份进一个 topic，不按 bullet 猜主题。
+- 不做语义聚类：bullet 之间没有主题边界时，不猜「哪几条该合在一起」；要更粗的粒度就加 `##` 标题。
 
 ## D8 结果词
 
@@ -136,7 +156,7 @@ Read a topic with memory(action="read", scope="project", topic="testing").
 - `memory/loaded` 只加字段，不改既有字段；旧日志的 `content` 仍能折叠。
 - 扁平模式完全不变；索引模式改变的是 `content` 的内容，`fold` / `replay` 仍只用记录。
 - `MemoryDocument` 增 `kind` / `topics`；`MemoryState` 的 `last_digest` 语义不变（值是复合 digest）。
-- `me` 的 `display` 不写绝对路径（沿用 MEM1 的脱敏规则）。
+- 绝对路径只允许出现在 `Memory dir` 这一行（记忆目录本身）；其余路径与 `display` 仍不写绝对路径。
 
 ## D10 组件边界
 

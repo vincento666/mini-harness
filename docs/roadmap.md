@@ -181,10 +181,10 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 - **结构**：`MEMORY.md` 仍是唯一入口，首行标记 `<!-- mini-memory-index v1 -->`；无标记 = 旧扁平模式（全文注入，行为不变）。正文下沉为 topic：项目 `<发现根>/.minihns/memory/topics/<slug>.md`，用户 `$MINIHNS_HOME/memory/topics/<slug>.md`。
 - **索引**：一行 `- [标题](topics/<slug>.md) — 一句话`；预算 **4096 字节 / 32 条**（原「2 KiB / 40 行」在中文下算不过来：40 × ~120 B ≈ 4.8 KiB）。
-- **读取**：`memory(action="read", topic=…)`；`search` 扩成跨索引 + topics（结果带 `topic:` 前缀）。**不以 bash 读 topic 为主路径**——项目记忆锚发现根，默认模式下发现根 ≠ 工作区，bash 会被围栏拒绝；两者只在显式 `--workspace` 时重合。
+- **读取**：双入口——标准文件工具（`read` / `bash` 的 `rg` / `ls`）按注入的 `Memory dir` 读；或 `memory(action="read", topic=…)` 免路径读。`search` 跨索引 + topics（结果带 `topic:` 前缀）。对齐 Claude Code「索引启动注入、topic 按需用标准文件工具读」；**读不触发围栏**（围栏只判写），此前「bash 会被围栏拒绝」的说法已更正。
 - **写入**：`write(topic, title, summary, content)` / `append(topic)` / `delete(topic)`，全部保留 CAS、审批与预算（索引 4 KiB、单 topic 16 KiB）；topic 落盘后 upsert 索引行；删除先删文件再删索引行（宁可孤儿，不留死链）。
 - **lint**：确定性检查死链、孤儿、重复标题、索引超限、topic 超限、缺 marker；每轮加载时注入一行摘要，完整报告走 CLI `minihns memory lint`。
-- **迁移**：CLI `minihns memory split [--dry-run] [--write]` 按 `##` 分节；无分节则整份进 `topics/general.md`；已有 marker 拒绝重复拆。
+- **迁移**：CLI `minihns memory split [--dry-run] [--write]`：有 `##` 按节拆；无分节按顶层 bullet 一条一个 topic（对齐 Claude Code 一条记忆一个文件）；散文整份进 `topics/general.md`；条目超容量时拒绝；已有 marker 拒绝重复拆。
 - **切片**：2A 读路径（布局 / marker / 索引注入 / `read(topic)` / 跨 topic `search` / lint 只读）；2B 写路径（`write` / `append(topic)` / `delete` / 索引 upsert）；2C 迁移（`split` 两段式、备份、无损判据）。
 - **明确不做**：向量 / 图、每轮自动抽取、语义去重、git 自动初始化、跨用户 / 组织 scope、模型判断式蒸馏（留给 MEM3）。
 
