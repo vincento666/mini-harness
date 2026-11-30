@@ -20,6 +20,6 @@
 ## 3. 收尾四项
 
 - [x] 3.1 真实端点验收（OpenRouter `qwen/qwen3.8-27b`，session `de722e7a…`：`search` 返回三行，模型答 `pnpm`；`docs/verification/mem1b-memory-hygiene-real-endpoint.md`）
-- [ ] 3.2 UAT 验收（人跑；场次手册 `docs/verification/mem1b-memory-hygiene-uat.md`）——**代跑已过（2026-11-30，非手感：五场，见手册「代跑记录」），待人跑复核**
+- [x] 3.2 UAT 验收——**人裁（2026-11-30）：接受代跑作为验收**。五场读数见手册「代跑记录」（`docs/verification/mem1b-memory-hygiene-uat.md`）；口径为非手感，tty 复核可随时补跑、不改判
 - [x] 3.3 变异测试一轮（5 种子全杀：M1 上限 / M2 last_read / M3 去重 / M4 阈值 / M5 marker；记录 `docs/verification/mem1b-memory-hygiene-mutation.md`）
 - [x] 3.4 Learning Gate：L-108（大结果尾部提示要验证单条剪枝后仍在）；`MEMORY_DUPLICATE` 的语义相似留给 MEM3 的 `MERGE`
