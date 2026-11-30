@@ -186,7 +186,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - **lint**：确定性检查死链、孤儿、重复标题、索引超限、topic 超限、缺 marker；每次发出 `memory/loaded` 时注入一行摘要，完整报告走 CLI `minihns memory lint`。
 - **迁移**：CLI `minihns memory split --scope … [--dry-run] [--write]`：有 `##` 按节拆、前言进 `general`；无分节按顶层 bullet 一条一个 topic（前言进 `general`，条目间散文跟随前一条）；散文整份进 `topics/general.md`；重复标题 / slug 冲突 / 已有同名 topic / 超容量拒绝；已有 marker 拒绝重复拆。
 - **切片**：2A 读路径（布局 / marker / 索引注入 / `read(topic)` / 跨 topic `search` / lint 只读）；2B 写路径（`write` / `append(topic)` / `delete` / 索引 upsert）；2C 迁移（`split` 两段式、无损判据）。
-- **进度（2026-11-30）**：2A / 2B / 2C 与 2.7 已落（`tests/test_memory_tool.py` + `tests/test_memory_wiki.py`），四道门禁全绿（1145 passed、覆盖率 95.65%）；剩 4.x 文档与 5.x 收尾四项。
+- **进度（2026-11-30）**：2A / 2B / 2C 与 2.7 已落（`tests/test_memory_tool.py` + `tests/test_memory_wiki.py`），四道门禁全绿（1145 passed、覆盖率 95.80%）；4.x 文档、5.1 真实端点、5.3 变异（10/10 杀死）、5.4 Learning Gate 已完成；剩 5.2 UAT 待人在终端跑。
 - **明确不做**：向量 / 图、每轮自动抽取、语义去重、git 自动初始化、跨用户 / 组织 scope、模型判断式蒸馏（留给 MEM3）。
 
 #### MEM3 离线巩固（Dreaming，`mem3-memory-consolidation`）

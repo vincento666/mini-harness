@@ -1,6 +1,6 @@
-# mem2-memory-wiki — UAT 场次手册（propose 骨架，未跑）
+# mem2-memory-wiki — UAT 场次手册（apply 完成，待跑）
 
-**状态**：**骨架（2026-11-30，propose 阶段）**，apply 后填观察表。判的是「记忆装不下之后的手感」：
+**状态**：**apply 完成（2026-11-30），观察表待人跑后填写**。判的是「记忆装不下之后的手感」：
 按索引找得到、跨 topic 搜得到、lint 看得见、旧文件拆得回。
 
 **关键场次**：涉及迁移（场 5）与索引/文件结构（场 1–3）的读数必须人跑；其余非手感场次可人裁代跑。
@@ -25,12 +25,22 @@
 | 4 | 制造一个孤儿（`topics/orphan.md` 不进索引）与一个死链（索引指向不存在的文件） | `minihns memory lint` 同时报 orphan 与 dead link，退出码 1；文件字节不变 |
 | 5 | 对扁平 fixture 跑 `memory split --scope project --dry-run`，再跑 `--write` | dry-run 打印 `general` + 两节；`--write` 后按索引拼回与原文逐字节相等；`MEMORY.md` 原有内容不丢 |
 
-逐场命令（apply 后补全 fixture 与 session dir）：
+逐场命令（fixture 落在仓库根的 `.tmp/uat-mem2/`，可随时删掉重建）：
 
 ```bash
-# 场 1–3：启动后观察 memory/loaded 与工具结果
-# 场 4：uv run minihns memory lint --scope project
-# 场 5：uv run minihns memory split --scope project --dry-run / --write
+# 准备索引 fixture 与扁平 fixture
+mkdir -p .tmp/uat-mem2/project/.minihns/memory/topics
+printf '<!-- mini-memory-index v1 -->\n- [包管理器](topics/package-manager.md) — pnpm\n- [测试](topics/testing.md) — pytest\n' > .tmp/uat-mem2/project/MEMORY.md
+printf -- '- 包管理器是 pnpm；锁文件叫 pnpm-lock.yaml\n' > .tmp/uat-mem2/project/.minihns/memory/topics/package-manager.md
+printf -- '- 测试用 pytest\n' > .tmp/uat-mem2/project/.minihns/memory/topics/testing.md
+
+# 场 1–3：cd .tmp/uat-mem2/project 后启动一轮（--provider mock --session-dir ../s1），
+# 从日志看 memory/loaded；再手动调用 read(topic) 与 search(pnpm)
+# 场 4：在 .tmp/uat-mem2/project 下制造孤儿与死链后运行
+#   /Users/vincento/work/develop/mini-harness/.venv/bin/minihns memory lint --scope project
+# 场 5：准备扁平 fixture 后运行
+#   /Users/vincento/work/develop/mini-harness/.venv/bin/minihns memory split --scope project --dry-run
+#   /Users/vincento/work/develop/mini-harness/.venv/bin/minihns memory split --scope project --write
 ```
 
 ## 观察记录
