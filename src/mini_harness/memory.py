@@ -406,7 +406,7 @@ def _topics_line(topics: Sequence[TopicInfo], omitted: int) -> str:
     return body
 
 
-def _render_index(document: MemoryDocument) -> str:
+def _render_index(document: MemoryDocument, lint_findings: int) -> str:
     """索引注入：索引正文 + topic 清单 + Memory dir；不注入任何 topic 正文。"""
     head = [
         "<system-reminder>",
@@ -427,6 +427,8 @@ def _render_index(document: MemoryDocument) -> str:
         "read a topic with the file tools under it.",
         f'Read a topic with memory(action="read", scope="{document.scope}", topic="…").',
     ]
+    if lint_findings:
+        tail.append(f"Lint: {lint_findings} findings — run minihns memory lint")
     if document.truncated:
         tail += [
             "",
@@ -446,10 +448,10 @@ def _render_index(document: MemoryDocument) -> str:
     return "\n".join(parts)
 
 
-def render_memory(document: MemoryDocument) -> str:
-    """把一份加载结果渲染成进上下文的 user 消息正文。"""
+def render_memory(document: MemoryDocument, *, lint_findings: int = 0) -> str:
+    """把一份加载结果渲染成进上下文的 user 消息正文；lint 摘要只进索引模式。"""
     if document.kind == "index":
-        return _render_index(document)
+        return _render_index(document, lint_findings)
     parts = [
         "<system-reminder>",
         "The following memory may be relevant to your work. It is background knowledge, "

@@ -421,6 +421,90 @@ def test_lint_does_not_modify_files(tmp_path: Path) -> None:
     assert {path: path.read_bytes() for path in before} == before
 
 
+def test_an_index_with_findings_carries_a_lint_summary(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "MEMORY.md").write_text(
+        f"{INDEX_MARKER}\n- [缺失](topics/missing.md) — x\n", encoding="utf-8"
+    )
+    home = tmp_path / "home"
+    home.mkdir()
+
+    _run(tmp_path, workspace, home, _fixture(tmp_path, _stop()))
+
+    content = str(_loaded(tmp_path)[0]["content"])
+    assert "Lint: 1 findings" in content
+    assert "minihns memory lint" in content
+
+
+def test_a_clean_index_has_no_lint_line(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "MEMORY.md").write_text(
+        f"{INDEX_MARKER}\n- [测试](topics/testing.md) — x\n", encoding="utf-8"
+    )
+    topics = workspace / ".minihns" / "memory" / "topics"
+    topics.mkdir(parents=True)
+    (topics / "testing.md").write_text("- pytest\n", encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+
+    _run(tmp_path, workspace, home, _fixture(tmp_path, _stop()))
+
+    assert "Lint:" not in str(_loaded(tmp_path)[0]["content"])
+
+
+def _read_call(path: str) -> dict[str, object]:
+    return {
+        "content": "",
+        "finish_reason": "tool_calls",
+        "tool_calls": [{"id": "r1", "name": "read", "arguments": {"file_path": path}}],
+    }
+
+
+def test_a_topic_outside_the_workspace_is_readable_by_the_standard_file_tools(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "MEMORY.md").write_text(
+        f"{INDEX_MARKER}\n- [测试](topics/testing.md) — x\n", encoding="utf-8"
+    )
+    topics = project / ".minihns" / "memory" / "topics"
+    topics.mkdir(parents=True)
+    body = "- 工作区外也读得到\n"
+    (topics / "testing.md").write_text(body, encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+
+    proc = _cli(
+        "run",
+        "-p",
+        "开始",
+        "--provider",
+        "mock",
+        "--fixture",
+        _fixture(
+            tmp_path,
+            _read_call(str(topics / "testing.md")),
+            _bash(f"cat {topics / 'testing.md'}"),
+            _stop(),
+        ),
+        "--session-dir",
+        str(tmp_path / "sessions"),
+        "--yes",
+        cwd=project,
+        env={"MINIHNS_HOME": str(home)},
+        workspace=None,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    results = _payloads(_rows(tmp_path), "tool/result")
+    assert [payload["outcome"] for payload in results] == ["OK", "OK"]
+    assert body.strip() in str(results[0]["content"])
+    assert body.strip() in str(results[1]["content"])
+
+
 # --- 集成：走真 CLI，看 memory/loaded 与上下文 ------------------------------
 
 

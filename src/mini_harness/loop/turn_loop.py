@@ -50,6 +50,7 @@ from mini_harness.memory import (
     MemoryState,
     MemoryStore,
     default_memory_store,
+    lint_memory,
     render_memory,
 )
 from mini_harness.memory import (
@@ -1385,7 +1386,10 @@ def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
                 {"name": topic.name, "bytes": topic.bytes, "updated": topic.updated}
                 for topic in document.topics
             ],
-            "content": render_memory(document),
+            "content": render_memory(
+                document,
+                lint_findings=len(lint_memory(store, scope)) if document.kind == "index" else 0,
+            ),
         }
         record = env.log.append("memory/loaded", payload)
         if isinstance(record, LogWriteFailure):

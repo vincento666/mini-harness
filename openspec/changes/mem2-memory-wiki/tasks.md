@@ -15,8 +15,8 @@
 - [x] 1.6 实现 `read(topic)` 与跨 topic `search`，跑到 1.5 绿
 - [x] 1.7 lint 判据：死链 / 孤儿 / 重复标题 / 索引超限 / topic 超限 / 缺 marker / 非法行；CLI 退出码 0/1/2；`--json`
 - [x] 1.8 实现 `lint_memory` 与 `minihns memory lint`，跑到 1.7 绿
-- [ ] 1.9 注入 lint 摘要判据（干净不显示 / 有 finding 一行）与实现
-- [ ] 1.10 标准文件工具判据：`Memory dir` 下的 topic 能被 `read` 与 `bash cat` 读到（默认模式、文件在工作区外），且读不触发围栏；索引链接 `topics/…` 相对 `Memory dir` 解析；注入块不出现其他绝对路径
+- [x] 1.9 注入 lint 摘要判据（干净不显示 / 有 finding 一行）与实现
+- [x] 1.10 标准文件工具判据：`Memory dir` 下的 topic 能被 `read` 与 `bash cat` 读到（默认模式、文件在工作区外），且读不触发围栏；索引链接 `topics/…` 相对 `Memory dir` 解析；注入块不出现其他绝对路径
 
 ## 2. 2B 写路径（topic CRUD + 索引维护）
 
