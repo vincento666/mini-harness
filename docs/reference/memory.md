@@ -186,14 +186,14 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 | 文章/框架 | mini 现状 | 差距 | 处置 |
 |---|---|---|---|
 | L1 Transcripts | 事件日志 JSONL，append-only、可重放 | 模型侧无检索入口 | MEM4（待评估）`recall` |
-| L2 Notes | 两份 `MEMORY.md`，扁平 | 无分节、无来源、无时间戳 | MEM1b 卫生（去重/预算）；MEM2 加来源 |
-| L3 Wiki | 无 | 无结构化知识网络 | MEM3 索引 + topic |
+| L2 Notes | 两份 `MEMORY.md`，扁平 | 无分节、无来源、无时间戳 | MEM1b 卫生（去重/预算）；MEM3 加来源 |
+| L3 Wiki | 无 | 无结构化知识网络 | MEM2 索引 + topic |
 | L4 Injected | 每轮注入全文 ≤ 8 KiB | 截断后无下一步 | MEM1b `search` + marker |
-| Dreaming | 无 | 无对账/纠错/剪枝 | MEM2 离线巩固 |
-| Letta sleep-time | 无 | 无空闲期整理 | MEM2 定时器（默认关闭） |
+| Dreaming | 无 | 无对账/纠错/剪枝 | MEM3 离线巩固 |
+| Letta sleep-time | 无 | 无空闲期整理 | MEM3 定时器（默认关闭） |
 | Mem0 混合检索 | 无（`read` 全文件） | 无按行定位 | MEM1b `search`；向量不做 |
 | Mem0 scope | project / user | 无 run/agent/org | 不做（单用户 CLI） |
-| 三条法则 | 底账 ✅ / 索引 ❌ / 给方向 ❌ | 后两条 | 索引 → MEM3；给方向 → MEM1b 描述 |
+| 三条法则 | 底账 ✅ / 索引 ❌ / 给方向 ❌ | 后两条 | 索引 → MEM2；给方向 → MEM1b 描述 |
 
-**顺序**：MEM1b（卫生）→ MEM2（可信）→ MEM3（容量）→ MEM4（待评估）。先让 8 KiB 用得干净，
-再让内容可信，再解决容量，最后才把 L1 直接开放给模型。
+**顺序**：MEM1b（卫生）→ MEM2（容量 / 结构）→ MEM3（可信）→ MEM4（待评估）。先让 8 KiB 用得干净，
+再把知识搬到可按需检索的结构里，再用流水对账让它可信，最后才把 L1 直接开放给模型。

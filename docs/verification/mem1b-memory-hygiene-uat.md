@@ -1,6 +1,6 @@
-# mem1b-memory-hygiene — UAT 场次手册（骨架，待人跑）
+# mem1b-memory-hygiene — UAT 场次手册（已代跑，非手感；待人跑复核）
 
-**状态**：**待人跑**。判的是「记忆长大之后的手感」：找得到、不重复、知道快满了、截断后知道下一步。
+**状态**：**已代跑（2026-11-30，agent；非手感验收）**。判的是「记忆长大之后的手感」：找得到、不重复、知道快满了、截断后知道下一步。
 
 **注意**：`search` 是子串匹配，不是语义检索；大小写不敏感；用 `行号: 原文` 返回。
 
@@ -97,6 +97,18 @@ uv run minihns run -p "跑一条命令" --provider mock --fixture .tmp/uat-mem1b
 uv run minihns run -p "跑一条命令" --provider mock --fixture .tmp/uat-mem1b/f4.json --workspace .tmp/uat-mem1b/ws4 --session-dir .tmp/uat-mem1b/s4 --sandbox workspace-write --yes
 uv run minihns run -p "跑一条命令" --provider mock --fixture .tmp/uat-mem1b/f5.json --workspace .tmp/uat-mem1b/ws5 --session-dir .tmp/uat-mem1b/s5 --sandbox workspace-write --yes
 ```
+
+## 代跑记录（2026-11-30，agent；**非手感验收**）
+
+| # | session | 读数 | 判定 |
+|---|---|---|---|
+| 1 | `4208bf3d…` | `read` `OK` 88 字节；`search` `OK` 96 字节，三行含 `2: - PNPM …`（大小写不敏感） | 通过 |
+| 2 | `8c216240…` | 第一次 `append` → `MEMORY_DUPLICATE`；第二次（改述）→ `OK`；文件两行 | 通过 |
+| 3 | `2af35a13…` | `append` → `OK`，`7012/8192（85%）` + 「接近上限」 | 通过 |
+| 4 | `cf99dabe…` | `memory/loaded.truncated=true`，8192 字节；marker 含 `memory(action="search")` / `memory(action="read")`；`read` 结果尾部含注入预算提示（经单条剪枝仍保留，带 spill 指针） | 通过 |
+| 5 | `606a986c…` | `search` 输出 **4047 字节**（≤ 4096），65 条匹配，带「结果已截断」 | 通过 |
+
+**结论**：五场机制全部成立。这不是手感验收；人跑时按上表复核 `wc -c`、结果词与文件内容即可。
 
 ## 观察记录
 
