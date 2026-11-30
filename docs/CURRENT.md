@@ -38,7 +38,7 @@
 
 ## 下一步
 
-0. **当前（2026-11-30）**：MEM1 与 MEM1b 已归档并合入 `main`；下一步是按重排后的 MEM 序列推进——MEM2 Wiki 化与渐进披露（propose 中）→ MEM3 离线巩固（Dreaming）→ MEM4 记忆可信度（来源/冲突/lint，待评估）。序列依赖与切片见 `docs/roadmap.md` 的 MEM 段。
+0. **当前（2026-11-30）**：MEM1 与 MEM1b 已归档并合入 `main`；下一步是按重排后的 MEM 序列推进——MEM2 Wiki 化与渐进披露（propose 中）→ MEM3 离线巩固（Dreaming，可信）→ MEM4 会话流水检索（`recall`，待评估）。序列表（进入条件 / 出口判据）见 `docs/roadmap.md` 的 MEM 段；设计见 `docs/reference/memory.md` §4–§5A。
 
 1. **M14c 个人助理 UX 工具——已完成**（`2026-11-16-m14c-personal-assistant-tools`）：todo/plan/ask_user/present、投影框架与快照/SSE；23 份主规格 validate 绿；全量 728 passed / 6 skipped（macOS 上 1 条大小写折叠用例失败，属平台假设）。
 

@@ -9,7 +9,7 @@
 - **支撑轨**：**E1 评测与观测**（并行，不阻塞里程碑）；**E2 组件接缝**（M 核心完成后、R3/G 之前；**不是壳前置**）。
 - **服务化分支（G 轨）**：`personal-baseline-v1` 之后；G0 → G6；不属于 M 轨，也不是加壳。
 - **第三阶段（加壳）**：在 H1 / H2 / M11 / M14 / MEM1 / M15a 完成、宿主协议冻结之后规划；无人值守入口条件见下。
-- **壳后**：**M15b 文件写拒绝**、**MEM2 Wiki 化与渐进披露**、**MEM3 离线巩固（Dreaming）**。M13 目标轮次排在 M14c（plan）之后，不再算壳后。
+- **壳后（可按需提前）**：**M15b 文件写拒绝**、**MEM2 Wiki 化与渐进披露**（propose 中，已提前）、**MEM3 离线巩固（Dreaming）**、**MEM4 会话流水检索**（待评估）。M13 目标轮次排在 M14c（plan）之后，不再算壳后。
 
 H1 / H2 是新增的宿主轨，不占用 M10–M15 的决策编号；M 编号仍是决策编号、不是执行顺序。**H2 固定优先于 M10**，不再互换：流式是壳的第一体验，先做。
 
@@ -165,31 +165,53 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - **M15b 文件写拒绝（贵，可壳后）**：Windows ACL / Linux landlock / bwrap；一条命令试图写工作区外的文件时被 OS 拒；adapter 仍坐在 M10 那条缝上、工具体不改。
 - **依赖**：M10。M15a 是**无人值守壳的硬前置**；M15b 在引入不可信 skills/MCP 或绑非 loopback 时必须提前。威胁模型在 `docs/reference/host-security-threat-model.md`。
 
-### MEM2 Wiki 化与渐进披露（L3，MEM1b 之后）
+### MEM 序列：记忆（MEM1 → MEM4）
 
-- **change**：`mem2-memory-wiki`
-- **层**：扩展 / 上下文
-- **内容**：
-  - `MEMORY.md` 收缩为索引（≤ 2 KiB / 40 行，一行一条指针：`- [标题](topics/xxx.md) — 一句话`）；
-  - 正文下沉到 topic 文件：项目 `<root>/.minihns/memory/topics/*.md`，用户 `$MINIHNS_HOME/memory/topics/*.md`；
-  - 每轮只注入索引 + topic 清单（名字、字节数），不注入正文；topic 正文只经工具结果进上下文；
-  - 读取：项目 topic 在 workspace 内，模型可用现有 `bash` 的 `rg` / `grep` / `ls` / `read` 按需查；用户 topic 在工作区外，走 `memory(action="read", topic=…)` 或 `memory search`，不放开 bash 越界；
-  - 写入：统一走 `memory` 工具（`append` / `replace` / `write(topic)`），保留 CAS、审批与预算；`bash` 不作为记忆写入口；
-  - **确定性 lint**（不需要模型）：死链（索引指向不存在的 topic）、孤儿（topic 未被索引）、单 topic 超预算、索引超 2 KiB、重复标题；`memory lint` 默认只读，输出报告；
-  - 迁移：`memory split --dry-run` 把现有 `MEMORY.md` 按一级标题/条目拆成 topic 并重写索引，先看再落；
-  - `memory/loaded` 增加 `kind: index` 与 topic 清单；topic 正文只经工具结果进上下文，`replay` 逐点相等。
-- **完成判据**：索引注入 < 2 KiB；模型能按索引用 `rg` / `read` 或 `memory read(topic)` 找到正文；`memory lint` 能报出死链、孤儿、超预算；旧单文件可无损拆分（dry-run 与实跑）；`replay` 逐点相等。
-- **明确不做**：向量库、图记忆、每轮自动抽取、跨用户/组织 scope、模型判断式的知识蒸馏（留给 MEM3）。
+**一句话**：MEM1 / MEM1b 解决「有没有、干不干净」；MEM2 解决「装不下」；MEM3 解决「可不可信」；MEM4 解决「想不想得起」。每步都有可测的进入条件，不按日历推进。
 
-### MEM3 离线巩固（Dreaming，MEM2 之后）
+| ID | change | 解决的问题 | 状态 | 进入条件 | 出口判据 |
+|---|---|---|---|---|---|
+| MEM1 | `mem1-basic-memory` | 跨会话有没有记忆 | ✅ 2026-11-29 归档 | — | 两 scope 注入、CAS、`replay` 相等 |
+| MEM1b | `mem1b-memory-hygiene` | 8 KiB 内干不干净 | ✅ 2026-11-30 归档 | — | `search` / 去重 / 预算反馈 / 可执行 marker |
+| MEM2 | `mem2-memory-wiki` | 单文件装不下 | **propose** | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
+| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划 | MEM2 归档且真实 topic ≥ 10，或发现一条与流水矛盾的笔记 | 一次巩固能纠错并记来源；同批日志重放同一条记录；lint 转绿 |
+| MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
-- **change**：`mem3-memory-consolidation`
-- **层**：宿主 / 扩展
-- **内容**：在 MEM2 的 topic 结构上做模型对账：`memory consolidate [--since <seq|time>] [--dry-run]` 读 L1 日志，候选事实必须引用 `session_id#seq`；对照流水纠错、合并重复 topic、拆分过大 topic、删除无来源或被否定的条目；产出 `ADD` / `UPDATE` / `DELETE` / `MERGE` / `SPLIT` 操作集，写 `memory/consolidated`（来源、seq 范围、理由，可重放）；默认关闭，定时器后置到 host。
-- **完成判据**：手动跑一次能纠一条与流水矛盾的笔记并记理由；同一批日志重放得到同一条 `memory/consolidated`；lint 从红转绿；关掉时零副作用。
+#### MEM2 Wiki 化与渐进披露（`mem2-memory-wiki`）
+
+- **结构**：`MEMORY.md` 仍是唯一入口，首行标记 `<!-- mini-memory-index v1 -->`；无标记 = 旧扁平模式（全文注入，行为不变）。正文下沉为 topic：项目 `<发现根>/.minihns/memory/topics/<slug>.md`，用户 `$MINIHNS_HOME/memory/topics/<slug>.md`。
+- **索引**：一行 `- [标题](topics/<slug>.md) — 一句话`；预算 **4096 字节 / 32 条**（原「2 KiB / 40 行」在中文下算不过来：40 × ~120 B ≈ 4.8 KiB）。
+- **读取**：`memory(action="read", topic=…)`；`search` 扩成跨索引 + topics（结果带 `topic:` 前缀）。**不以 bash 读 topic 为主路径**——项目记忆锚发现根，默认模式下发现根 ≠ 工作区，bash 会被围栏拒绝；两者只在显式 `--workspace` 时重合。
+- **写入**：`write(topic, title, summary, content)` / `append(topic)` / `delete(topic)`，全部保留 CAS、审批与预算（索引 4 KiB、单 topic 16 KiB）；topic 落盘后 upsert 索引行；删除先删文件再删索引行（宁可孤儿，不留死链）。
+- **lint**：确定性检查死链、孤儿、重复标题、索引超限、topic 超限、缺 marker；每轮加载时注入一行摘要，完整报告走 CLI `minihns memory lint`。
+- **迁移**：CLI `minihns memory split [--dry-run] [--write]` 按 `##` 分节；无分节则整份进 `topics/general.md`；已有 marker 拒绝重复拆。
+- **切片**：2A 读路径（布局 / marker / 索引注入 / `read(topic)` / 跨 topic `search` / lint 只读）；2B 写路径（`write` / `append(topic)` / `delete` / 索引 upsert）；2C 迁移（`split` 两段式、备份、无损判据）。
+- **明确不做**：向量 / 图、每轮自动抽取、语义去重、git 自动初始化、跨用户 / 组织 scope、模型判断式蒸馏（留给 MEM3）。
+
+#### MEM3 离线巩固（Dreaming，`mem3-memory-consolidation`）
+
+- **操作集**（坐在 MEM2 的 store API 上）：`ADD`（新 topic 或索引行）/ `UPDATE`（替换正文或索引行，`before_digest` 必须匹配）/ `DELETE`（删 topic，digest 匹配）/ `MERGE`（两 topic 合一，来源取并集）/ `SPLIT`（一拆二）。
+- **来源**：每条 op 必带 `sources: ["<session_id>#<seq>", …]` 与 `reason`；候选引用要读回原文校验，引用不到或与流水矛盾的 op 不写。
+- **落盘与恢复**：一次巩固写一条 `memory/consolidated`（ops、sources、applied、failed、前后 digest）。多文件没有事务，用**幂等重放**代替回滚：崩溃后重跑按 `before_digest` 跳过已应用项，lint 暴露半成品。
+- **入口**：`minihns memory consolidate --since <seq|time> [--dry-run]`；默认关闭；host 定时器后置。
+- **剪枝**：被流水否定，或连续 N 次巩固未被引用且无来源；不按时间无条件过期。
 - **明确不做**：每轮自动总结、无来源的「凭印象」改写、跨用户、向量检索、内核内置 cron。
 
-**记忆的顺序**：**MEM1 基础记忆已完成（2026-11-29）**；**MEM1b 卫生加固**（`search` / 精确去重 / 预算反馈）紧接；**MEM2 Wiki 化（容量/结构）**；**MEM3 离线巩固（可信）**；**MEM4 会话流水检索**待评估。先让 8 KiB 用干净，再把知识搬到可按需检索的结构里，再用流水对账让它可信，最后才开放 L1。L3 先行的理由：容量是硬墙（`MEMORY_FULL` 直接拒写），结构是 Dreaming 的修复对象；索引 + topic + grep 是确定性、可测的，反过来先做 Dreaming，等 L3 落地时它的拓扑修补与操作集要重写。对照 Anthropic 四层、Karpathy LLM Wiki 与 Letta/Mem0 见 `docs/analysis-memory-architecture-2026-11-30.md`。
+#### MEM4 会话流水检索（`mem4-transcript-recall`，待评估）
+
+- `recall(query, scope=project, limit)`：扫 `sessions/*.jsonl`，返回 `session_id#seq + 片段`；不建向量，线性 grep（几百份内够用）。
+- **项目过滤**：按 `session/start` 记录的项目锚过滤（MEM2 落地时在 `session/start` 补 `project_root`），不能把别的项目日志倒给模型。
+- **脱敏**：命中片段先过密钥 / 令牌正则；大块工具输出只回摘要与 seq；`recall` 自身结果进日志，可审计。
+- **触发**：MEM3 稳定 + ≥ 2 次真实「想不起上次」；隐私评审先过。
+- **明确不做**：embedding、跨用户、把整段流水当上下文注入。
+
+#### 记忆健康度（跨 MEM 的观测口径）
+
+- 全部从既有事件与工具结果派生，不加计数器：`memory/loaded` 的字节数 / `truncated` / `kind`；`MEMORY_FULL`、`MEMORY_DUPLICATE`、`STALE_EDIT` 次数；`search` 与 `read(topic)` 的使用；lint 摘要。
+- 每轮注入只带一行 lint 摘要；完整报表进 E1（`docs/roadmap.md` 的 E1 段），不单独做面板。
+- 进入下一阶段的判据优先从这些读数取，而不是凭感觉。
+
+**顺序与理由**：MEM1 → MEM1b → MEM2 → MEM3 → MEM4。先让 8 KiB 用干净，再把知识搬进可按需检索的结构，再用流水对账让它可信，最后才开放 L1。L3 先行的理由：容量是硬墙（`MEMORY_FULL` 直接拒写），结构是 Dreaming 的修复对象；索引 + topic + grep 是确定性、可测的，反过来先做 Dreaming，等 L3 落地时它的拓扑修补与操作集要重写。对照 Anthropic 四层、Karpathy LLM Wiki 与 Letta/Mem0 见 `docs/analysis-memory-architecture-2026-11-30.md`；实现细节见 `docs/reference/memory.md`。
 
 ### Host / Web 壳同步：现在、壳时、更后
 

@@ -1,8 +1,9 @@
 # 记忆：DSH 对照与 MEM1 / MEM2 的设计与现状
 
 **定位**：MEM1 已实现（2026-11-29），这份文档记录「为什么这样」与「代码落在哪」；对外行为以
-`openspec/specs/memory/spec.md` 为准。MEM1b（卫生加固）已实现（2026-11-30）；MEM2（Wiki 化与渐进披露）
-与 MEM3（离线巩固 / Dreaming）仍是规划。架构对照见 `docs/analysis-memory-architecture-2026-11-30.md`。
+`openspec/specs/memory/spec.md` 为准。MEM1b（卫生加固）已实现并归档（2026-11-30）；MEM2（Wiki 化与
+渐进披露）已 propose；MEM3（离线巩固 / Dreaming）与 MEM4（会话流水检索）仍是规划。架构对照见
+`docs/analysis-memory-architecture-2026-11-30.md`，序列与进入条件见 `docs/roadmap.md` 的 MEM 段。
 
 ## 1. DSH 是什么形状
 
@@ -125,43 +126,165 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 | marker 可执行 | 截断 marker 指向 `search` / `read` | 「截断」不是终点，下一步要能走 |
 | 描述给方向 | 只记隐性规则/决策/坑；一行一条；不记临时状态、可推导事实、密钥 | 文章 §2 的输入端筛选；不写死规则（CL-Bench） |
 
-规格增量见 `openspec/changes/mem1b-memory-hygiene/specs/memory/spec.md`；复核见
+规格增量见 `openspec/changes/archive/2026-11-30-mem1b-memory-hygiene/specs/memory/spec.md`；复核见
 `docs/verification/mem1b-memory-hygiene-dsh-review.md`。
 
-## 4. MEM2 Wiki 化与渐进披露（L3，MEM1b 之后，未实现）
+## 4. MEM2 Wiki 化与渐进披露（L3，已 propose，未实现）
 
-当 `MEMORY.md` 经常超过 8 KiB 时，单文件全文注入不再够用，照 Claude Code 的两层与 Karpathy LLM Wiki 的「Markdown + 索引 + grep」：
+当 `MEMORY.md` 经常超过 8 KiB 时，单文件全文注入不再够用。照 Claude Code 的两层与 Karpathy LLM Wiki 的
+「Markdown + 索引 + grep」，把「每轮注入什么」与「按需读什么」分开。
 
-- `MEMORY.md` 收缩为**索引**（≤ 2 KiB / 40 行，一行一条指针：`- [标题](topics/xxx.md) — 一句话`）；
-- 正文下沉到 topic 文件：项目 `<root>/.minihns/memory/topics/*.md`，用户 `$MINIHNS_HOME/memory/topics/*.md`；
-- 每轮只注入索引 + topic 清单（名字、字节数、mtime），不注入正文；
-- **读**：项目 topic 在 workspace 内，模型用现有 `bash` 的 `rg` / `grep` / `ls` / `read` 按需查；用户 topic 在工作区外，走 `memory(action="read", topic=…)` 或 `memory search`，不放开 bash 越界；
-- **写**：统一走 `memory` 工具（`append` / `replace` / `write(topic)`），保留 CAS、审批与预算；`bash` 不作为记忆写入口；
-- **确定性 lint**：死链、孤儿、单 topic 超预算、索引超 2 KiB、重复标题；`memory lint` 默认只读；
-- **迁移**：`memory split --dry-run` 把现有 `MEMORY.md` 按一级标题/条目拆成 topic 并重写索引，先看再落；
-- `memory/loaded` 增加 `kind: index` 与 topic 清单；topic 正文只经工具结果进上下文，`replay` 逐点相等；
-- 规模上限：Karpathy LLM Wiki 的经验是「几百个页面内 grep + 索引够用，上千个页面后需要专门检索层」；mini 到这个量级再谈向量/全文索引。
+### 4.1 布局与检测
 
-**完成判据**：索引注入 < 2 KiB；模型能按索引用 `rg` / `read` 或 `memory read(topic)` 找到正文；`memory lint` 能报出死链、孤儿、超预算；旧单文件无损拆分（dry-run 与实跑）；`replay` 逐点相等。
+| 内容 | 项目 scope | 用户 scope |
+|---|---|---|
+| 索引（每轮注入） | `<发现根>/MEMORY.md` | `$MINIHNS_HOME/MEMORY.md` |
+| topic 正文（按需读） | `<发现根>/.minihns/memory/topics/<slug>.md` | `$MINIHNS_HOME/memory/topics/<slug>.md` |
 
-**明确不做**：向量库、图记忆、每轮自动抽取、跨用户/组织 scope、模型判断式的知识蒸馏（留给 MEM3）。
+- **索引检测靠显式标记**：首行 `<!-- mini-memory-index v1 -->`。没有标记 = 旧扁平模式，全文注入、
+  行为与 MEM1b 完全一致；这保证旧文件与手改坏的文件永远有一条安全退路。
+- **slug**：`^[a-z0-9][a-z0-9-]{0,47}$`，`_` 与中文不进文件名。标题是中文时由模型给英文 slug；
+  给不出时用 `t-<6 位 hex>`（由标题 hash 派生，确定性）。大小写不敏感文件系统上不会撞名。
+- **不把 `.minihns/memory/` 放进工作区**：项目记忆锚**发现根**，默认模式下发现根是启动目录、
+  工作区是 `$MINIHNS_HOME/workspaces/<id>/`，两者不重合。所以 **topic 的主读取路径是 `memory` 工具，
+  不是 bash**；只有显式 `--workspace` 时两者才重合，bash 是额外便利，不进判据。
+
+### 4.2 索引与预算
+
+- 一行一条：`- [标题](topics/<slug>.md) — 一句话`；标题唯一（lint 查重复）。
+- 预算 **4096 字节 / 32 条**。原规划「2 KiB / 40 行」在中文下算不过来：一条约 120 B（标题 30 B +
+  路径 20 B + 一句话 60 B + 语法 10 B），40 条 ≈ 4.8 KiB。索引宁可比正文先满，也不能注入时再截断
+  （截断索引 = 静默丢条目）。
+- 索引写满 → `MEMORY_FULL`，提示合并条目或把条目迁到 topic；加载截断只作手改文件的兜底。
+
+### 4.3 注入什么
+
+每轮每个 scope 一条 `memory/loaded`，`kind: "index" | "flat"`：
+
+```json
+{
+  "turn_id": "s1",
+  "scope": "project",
+  "kind": "index",
+  "path": "MEMORY.md",
+  "digest": "sha256:…",
+  "bytes": 1180,
+  "truncated": false,
+  "topics": [{"name": "package-manager", "bytes": 1420, "updated": "2026-11-30T12:00:00Z"}],
+  "content": "<system-reminder>…索引正文 + topic 清单 + lint 摘要…</system-reminder>"
+}
+```
+
+- 注入正文 = 索引 + 一行 topic 清单（`package-manager.md 1.4 KiB`）+ 一行 lint 摘要
+  （`Lint: 1 dead link, 1 orphan — run minihns memory lint`）；**不注入任何 topic 正文**。
+- digest 覆盖索引内容 + topic 元数据（name / bytes / mtime_ns）：topic 变了会重发一次清单，
+  模型不会拿着过期目录找文件。digest 只用于「要不要再发」，`replay` 不重算。
+- topic 正文只经工具结果进上下文；`fold` 与 `replay` 的规则不变。
+
+### 4.4 读与检索
+
+| 动作 | 行为 |
+|---|---|
+| `read(scope)` | 索引模式返回索引正文；扁平模式返回全文（MEM1 行为） |
+| `read(scope, topic=…)` | 返回该 topic 正文；记 `last_read["<scope>:<topic>"] = digest`，作为 topic 写入的 CAS 前置 |
+| `search(scope, query)` | 搜索引 + 该 scope 的全部 topic；结果 `topic:行号: 原文`（索引命中为 `index:行号: …`）；4096 字节上限；大小写不敏感子串 |
+
+- `search` 扩展成跨 topic 是 MEM2 的硬要求：否则模型只能靠猜 slug 逐个 `read`。
+- 不做语义检索、不做中文分词、不建向量索引；几百个 topic 内子串 + 索引够用（Karpathy 的经验值）。
+
+### 4.5 写与索引维护
+
+| 动作 | 语义 | 失败与顺序 |
+|---|---|---|
+| `append(scope, topic=…)` | 追加到 topic 末尾 | 需先 `read(topic)`；digest 不符 → `STALE_EDIT` |
+| `write(scope, topic, title, summary, content)` | 新建或整体替换 topic | 先写 topic，再 upsert 索引行；索引失败返回 `TOOL_IO_FAILED` + 「topic 已写，索引未更新」，lint 会报孤儿 |
+| `delete(scope, topic=…)` | 删 topic 与索引行 | 需先 `read(topic)`；先删文件再删索引行——宁可孤儿，不留死链 |
+
+- 索引 upsert 是读改写：索引 digest 变了 → `STALE_EDIT`，不覆盖别人的修改。
+- `append(scope)` / `replace(scope)` 仍作用于索引文件本身（兼容 MEM1b 的用法）。
+- 审批与档位：读 / 检索只读；写 / 删按 `mutates()` 走 `read-only` 拒绝、`ask` 问人、计划模式拒绝。
+- 预算：索引 4096 字节；单 topic 16384 字节；`read` 单次仍受 64 KiB 上限。
+
+### 4.6 lint（确定性，不用模型）
+
+`minihns memory lint [--scope project|user] [--json]`，默认只读：
+
+- 死链：索引行指向的 topic 不存在；
+- 孤儿：topic 文件没有被索引；
+- 重复标题（大小写不敏感）；
+- 索引 > 4096 字节或 > 32 条；单 topic > 16384 字节；
+- 有 topics 但 `MEMORY.md` 缺 marker；slug 不合规。
+
+每轮加载把摘要塞进注入块（一行），完整报告走 CLI。`--fix` 不做：修索引是写操作，先让模型/人看见。
+
+### 4.7 迁移
+
+`minihns memory split [--scope …] [--dry-run] [--write]`：
+
+- 有 `## ` 分节 → 每节一个 topic；没有分节 → 整份进 `topics/general.md`（不做启发式聚类）。
+- 标题取 `##` 文本（无分节取「General」），summary 取该节第一条 bullet（截 60 字符）。
+- 先写 topic，再写索引并加 marker；中途失败索引仍是旧的扁平文件，不会丢内容。
+- `--dry-run` 打印「哪些节 → 哪个 slug / 多少字节」；已有 marker 时拒绝并返回非零。
+- 无损判据：拆分前后把 topic 正文按索引顺序拼回去，与原文逐字节相等（空行归一除外）。
+
+### 4.8 规模上限与明确不做
+
+- 上限：32 条索引 / 单 topic 16 KiB / 64 KiB 读取；topic 数量软上限 100（lint 警告）。
+  上千个 topic 后再谈专门检索层，不提前建向量库。
+- 不做：向量 / 图记忆、每轮自动抽取、语义去重（MEM3 的 `MERGE`）、git 自动初始化、
+  跨用户 / 组织 scope、模型判断式蒸馏。
+
+**完成判据**：索引注入 ≤ 4 KiB；模型能按索引 `read(topic)` / `search` 找到正文；`memory lint`
+能报出死链、孤儿、超预算；旧单文件可无损拆分（dry-run 与实跑）；`replay` 逐点相等。
 
 ## 5. MEM3 离线巩固（Dreaming，MEM2 之后，未实现）
 
-在 MEM2 的 topic 结构上做模型对账。`memory consolidate [--since <seq|time>] [--dry-run]` 读「上次巩固以来」的会话日志（L1 底账）：
+在 MEM2 的 topic 结构上做模型对账。`minihns memory consolidate --since <seq|time> [--dry-run]` 读
+「上次巩固以来」的会话日志（L1 底账），产出操作集而不是「一段摘要再 append」。
 
-- 每条候选 MUST 引用 `session_id#seq`；引用不到、或与流水矛盾的不写；
-- 产出操作集 `ADD` / `UPDATE` / `DELETE` / `MERGE` / `SPLIT`，而不是「生成一段摘要再 append」；
-- 操作经与 `memory` 工具同一套 CAS / 预算 / 原子写落进 `MEMORY.md` 与 topic；
-- 写 `memory/consolidated`（来源 session、seq 范围、操作集、理由），可重放；同一批日志重跑得到同一条记录，无新日志时 no-op。
+### 5.1 操作集
 
-**剪枝**：被流水否定、或连续 N 次巩固都未被引用且无来源的条目，降级/删除并记理由；不按时间无条件过期。
+| op | target | 前置 | 语义 |
+|---|---|---|---|
+| `ADD` | `scope/topic` 或索引行 | topic 不存在 | 新建 topic（含 title / summary）或追加索引行 |
+| `UPDATE` | `scope/topic` | `before_digest` 匹配 | 替换正文或索引行 |
+| `DELETE` | `scope/topic` | `before_digest` 匹配 | 删 topic 与索引行 |
+| `MERGE` | 两个 topic → 一个 | 两者 digest 都匹配 | 正文合并、来源取并集、删旧建新 |
+| `SPLIT` | 一个 topic → 两个 | digest 匹配 | 按 `##` 拆分，新 slug 由模型给 |
 
-**定时器住在 host**：一个 interval 触发器，不是内核 cron；默认关闭，显式开启；关掉时零副作用。DSH 的 `schedule` 扩展轴有 6 个方法，mini 只做「按 interval 触发一次巩固」，不做完整调度器。
+### 5.2 来源、落盘与恢复
 
-**完成判据**：手动跑一次能纠一条与流水矛盾的笔记并记理由；同一份日志重放得到同一条 `memory/consolidated`；lint 从红转绿；关掉时零副作用。
+- 每条 op 必带 `sources: ["<session_id>#<seq>", …]` 与 `reason`；候选引用要读回原文校验，
+  引用不到或与流水矛盾的 op 不写。
+- 一次巩固写一条 `memory/consolidated`：`{sources, ops, applied, failed, before_digest, after_digest}`。
+- **多文件没有事务，用幂等重放代替回滚**：崩溃后重跑，`before_digest` 已变的 op 跳过；半成品由 lint 暴露
+  （死链 / 孤儿），不假装原子。
+- 无新日志 → no-op，不写事件。
+
+### 5.3 剪枝与定时器
+
+- 剪枝：被流水否定，或连续 N 次巩固未被引用且无来源；不按时间无条件过期。
+- 定时器住在 host：一个 interval 触发器，不是内核 cron；默认关闭，显式开启；关掉时零副作用。
+  DSH 的 `schedule` 扩展轴有 6 个方法，mini 只做「按 interval 触发一次巩固」。
+
+**完成判据**：手动跑一次能纠一条与流水矛盾的笔记并记理由；同一份日志重放得到同一条
+`memory/consolidated`；lint 从红转绿；关掉时零副作用。
 
 **明确不做**：每轮自动总结、无来源的「凭印象」改写、跨用户、向量检索、内核内置 cron。
+
+## 5A. MEM4 会话流水检索（待评估，未实现）
+
+给模型一个 `recall(query, scope=project, limit)`，扫 `sessions/*.jsonl` 返回 `session_id#seq + 片段`。
+这是文章 L1 的检索面，也是 mini 相对别家最便宜的一层——日志本来就在。
+
+- **不建索引**：线性 grep；几百份会话内够用。到上千份再谈专门检索层。
+- **项目过滤**：按 `session/start` 记录的项目锚过滤，不能把别的项目日志倒给模型。
+  MEM2 落地时在 `session/start` 补 `project_root` 字段（发现根），MEM4 直接复用。
+- **脱敏**：命中片段先过密钥 / 令牌正则；大块工具输出只回摘要与 seq；`recall` 自身结果进日志，可审计。
+- **默认关闭**：`recall` 是工具还是 CLI 子命令（`minihns recall`）待裁；若做成工具，要单独过审批档位。
+- **进入条件**：MEM3 稳定 + ≥ 2 次真实「想不起上次」；隐私评审先过。
+
+**明确不做**：embedding、跨用户、把整段流水当上下文注入。
 
 ## 6. 与斜杠命令的关系（未实现）
 
@@ -186,14 +309,15 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 | 文章/框架 | mini 现状 | 差距 | 处置 |
 |---|---|---|---|
 | L1 Transcripts | 事件日志 JSONL，append-only、可重放 | 模型侧无检索入口 | MEM4（待评估）`recall` |
-| L2 Notes | 两份 `MEMORY.md`，扁平 | 无分节、无来源、无时间戳 | MEM1b 卫生（去重/预算）；MEM3 加来源 |
-| L3 Wiki | 无 | 无结构化知识网络 | MEM2 索引 + topic |
-| L4 Injected | 每轮注入全文 ≤ 8 KiB | 截断后无下一步 | MEM1b `search` + marker |
+| L2 Notes | 两份 `MEMORY.md`，扁平 | 无分节、无来源、无时间戳 | MEM1b 卫生已归档；MEM2 分节；MEM3 加来源 |
+| L3 Wiki | 无 | 无结构化知识网络 | MEM2 索引 + topic（propose） |
+| L4 Injected | 每轮注入全文 ≤ 8 KiB | 截断后无下一步 | MEM1b `search` + marker（已实现） |
 | Dreaming | 无 | 无对账/纠错/剪枝 | MEM3 离线巩固 |
 | Letta sleep-time | 无 | 无空闲期整理 | MEM3 定时器（默认关闭） |
-| Mem0 混合检索 | 无（`read` 全文件） | 无按行定位 | MEM1b `search`；向量不做 |
+| Mem0 混合检索 | 无（`read` 全文件） | 无按行定位 | MEM1b `search` 已实现；向量不做 |
 | Mem0 scope | project / user | 无 run/agent/org | 不做（单用户 CLI） |
-| 三条法则 | 底账 ✅ / 索引 ❌ / 给方向 ❌ | 后两条 | 索引 → MEM2；给方向 → MEM1b 描述 |
+| 三条法则 | 底账 ✅ / 索引 ❌ / 给方向 ✅ | 索引这一条 | 索引 → MEM2；给方向 → MEM1b 描述已落地 |
 
-**顺序**：MEM1b（卫生）→ MEM2（容量 / 结构）→ MEM3（可信）→ MEM4（待评估）。先让 8 KiB 用得干净，
-再把知识搬到可按需检索的结构里，再用流水对账让它可信，最后才把 L1 直接开放给模型。
+**顺序**：MEM1（基础）→ MEM1b（卫生）→ MEM2（容量 / 结构）→ MEM3（可信）→ MEM4（待评估）。
+先让 8 KiB 用得干净，再把知识搬到可按需检索的结构里，再用流水对账让它可信，最后才把 L1 直接开放给模型。
+每一步的进入条件与出口判据见 `docs/roadmap.md` 的 MEM 序列表。
