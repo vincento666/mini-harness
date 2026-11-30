@@ -1380,6 +1380,11 @@ def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
             "digest": document.digest,
             "bytes": document.bytes,
             "truncated": document.truncated,
+            "kind": document.kind,
+            "topics": [
+                {"name": topic.name, "bytes": topic.bytes, "updated": topic.updated}
+                for topic in document.topics
+            ],
             "content": render_memory(document),
         }
         record = env.log.append("memory/loaded", payload)

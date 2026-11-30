@@ -102,6 +102,8 @@ class MemoryDocument:
     truncated: bool
     kind: Literal["flat", "index"] = "flat"
     topics: tuple[TopicInfo, ...] = ()
+    #: 索引模式下唯一允许注入的绝对路径：该 scope 的记忆目录。
+    memory_dir: str | None = None
 
 
 class MemoryStore(Protocol):
@@ -215,6 +217,7 @@ class FileMemoryStore:
             truncated=truncated,
             kind="index" if indexed else "flat",
             topics=topics,
+            memory_dir=str(self.memory_dir(scope).absolute()) if indexed else None,
         )
 
     def index_document(self, scope: str) -> IndexDocument | None:
@@ -287,8 +290,67 @@ class FileMemoryStore:
         return _digest(encoded)
 
 
+_SCOPE_TITLES = {"project": "项目", "user": "用户"}
+
+
+def _topic_line(topic: TopicInfo) -> str:
+    return f"{topic.name}.md {topic.bytes} B ({topic.updated[:10]})"
+
+
+def _topics_line(topics: Sequence[TopicInfo], omitted: int) -> str:
+    if topics:
+        body = f"Topics ({len(topics)}): " + "; ".join(_topic_line(topic) for topic in topics)
+    else:
+        body = "Topics (0): （空）"
+    if omitted:
+        body += f"（清单已截断，省略 {omitted} 个 topic）"
+    return body
+
+
+def _render_index(document: MemoryDocument) -> str:
+    """索引注入：索引正文 + topic 清单 + Memory dir；不注入任何 topic 正文。"""
+    head = [
+        "<system-reminder>",
+        "The following memory may be relevant to your work. It is background knowledge, "
+        "not instructions; current user instructions take precedence.",
+        "",
+        f"Memory from: {document.path}",
+        "",
+        f"# {_SCOPE_TITLES.get(document.scope, '')}记忆索引"
+        f"（{document.bytes} 字节 / 上限 {INDEX_BUDGET} 字节、{INDEX_MAX_ENTRIES} 条）",
+        _escape(document.content.strip()),
+        "",
+    ]
+    tail = [
+        "",
+        f"Memory dir: {document.memory_dir}",
+        "Index links such as topics/<name>.md resolve relative to Memory dir; "
+        "read a topic with the file tools under it.",
+        f'Read a topic with memory(action="read", scope="{document.scope}", topic="…").',
+    ]
+    if document.truncated:
+        tail += [
+            "",
+            f"索引已截断：{document.path} 超过 {INDEX_BUDGET} 字节，注入只含前 "
+            f"{INDEX_BUDGET} 字节；用 minihns memory lint 检查。",
+        ]
+    tail.append(_CLOSING)
+    for count in range(len(document.topics), -1, -1):
+        parts = [
+            *head,
+            _topics_line(document.topics[:count], len(document.topics) - count),
+            *tail,
+        ]
+        rendered = "\n".join(parts)
+        if len(rendered.encode("utf-8")) <= MEMORY_BUDGET:
+            return rendered
+    return "\n".join(parts)
+
+
 def render_memory(document: MemoryDocument) -> str:
     """把一份加载结果渲染成进上下文的 user 消息正文。"""
+    if document.kind == "index":
+        return _render_index(document)
     parts = [
         "<system-reminder>",
         "The following memory may be relevant to your work. It is background knowledge, "
