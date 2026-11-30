@@ -21,6 +21,8 @@ from mini_harness.contracts import contract_home
 MEMORY_BUDGET = 8 * 1024
 #: `read` 允许读回的上限；超过说明文件被手改坏了，按 MEMORY_FULL 拒绝。
 MEMORY_READ_LIMIT = 64 * 1024
+#: `search` 一次返回的字节上限；匹配条数由字节上限自然约束。
+MEMORY_SEARCH_LIMIT = 4096
 
 PROJECT_DISPLAY = "MEMORY.md"
 USER_DISPLAY = "~/.mini-harness/MEMORY.md"
@@ -154,7 +156,12 @@ def render_memory(document: MemoryDocument) -> str:
         _escape(document.content.strip()),
     ]
     if document.truncated:
-        parts += ["", f"Memory budget: truncated {document.path} to {MEMORY_BUDGET} bytes."]
+        parts += [
+            "",
+            f"Memory budget: truncated {document.path} to {MEMORY_BUDGET} bytes. "
+            'Use memory(action="search") to locate a line, or memory(action="read") '
+            "to load the full file.",
+        ]
     parts.append(_CLOSING)
     return "\n".join(parts)
 

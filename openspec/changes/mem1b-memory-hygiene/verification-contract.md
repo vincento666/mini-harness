@@ -18,7 +18,7 @@
 
 | 行为 | 判据 |
 |---|---|
-| 1 | `tests/test_memory_tool.py`：行号、大小写、40 条 / 4096 字节、空 query 校验失败、search 后 append 为 `WRITE_WITHOUT_READ`、read-only 与 plan 放行 |
+| 1 | `tests/test_memory_tool.py`：行号、大小写、4096 字节、空 query 校验失败、search 后 append 为 `WRITE_WITHOUT_READ`、read-only 与 plan 放行 |
 | 2 | 同一行与同一多行块二次 `append` → `MEMORY_DUPLICATE`；改述 → `OK`；文件字节不变 |
 | 3 | `append` 到 80% → 结果含 `（8x%）` 与「接近上限」；`read` 9000 字节 → 含「注入只含前 8192 字节」 |
 | 4 | `tests/test_memory.py`：`render_memory` 的 marker 含 `memory(action="search")` 与 `memory(action="read")` |
@@ -26,7 +26,7 @@
 
 ## 坏法清单（变异种子）
 
-1. `search` 去掉 40 条 / 4096 字节上限
+1. `search` 去掉 4096 字节上限
 2. `search` 更新 `last_read`（于是能绕过先读后写）
 3. 去掉重复检测
 4. 80% 阈值写成 100%（永不提示）
@@ -41,6 +41,6 @@
 
 ## 待裁决
 
-- `search` 上限：40 条 / 4096 字节（推荐）或别的值
+- `search` 上限：4096 字节（已人裁）
 - 重复判定：精确行 / 块（推荐）或加空白折叠
 - 新结果词 `MEMORY_DUPLICATE`（推荐）或静默 `OK`

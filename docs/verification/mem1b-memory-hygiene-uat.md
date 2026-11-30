@@ -23,7 +23,7 @@ python3 -c "open('.tmp/uat-mem1b/ws3/MEMORY.md','w').write('- ' + 'x'*6997 + '\n
 python3 -c "open('.tmp/uat-mem1b/ws4/MEMORY.md','w').write('- ' + 'x'*8997 + '\n')"
 
 # 场 5：100 行都含 pnpm
-python3 -c "open('.tmp/uat-mem1b/ws5/MEMORY.md','w').write(''.join(f'- pnpm 事实 {i}\n' for i in range(100)))"
+python3 -c "open('.tmp/uat-mem1b/ws5/MEMORY.md','w').write(''.join(f'- pnpm 事实 {i} ' + 'x'*40 + '\n' for i in range(100)))"
 
 # fixture：场 1（read + search）
 cat > .tmp/uat-mem1b/f1.json <<'JSON'
@@ -86,7 +86,7 @@ JSON
 | 2 | 场 2 用 `--sandbox workspace-write` | 第一次 `append` 是 `MEMORY_DUPLICATE`；第二次（改述）是 `OK`；文件最终两行 |
 | 3 | 场 3 | `append` 结果是 `OK`，含 `（85%）` 与「接近上限」 |
 | 4 | 场 4 | 会话日志 `memory/loaded.truncated=true`，content 含 `memory(action="search")` 与 `memory(action="read")`；`read` 结果末尾含「注入只含前 8192 字节」 |
-| 5 | 场 5 | `search` 最多 40 条，带「结果已截断，缩小 query」 |
+| 5 | 场 5 | `search` 输出最多 4096 字节，带「结果已截断，缩小 query」 |
 
 逐场命令（每场独立 `--session-dir`）：
 

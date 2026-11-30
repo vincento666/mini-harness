@@ -9,7 +9,7 @@
 - **支撑轨**：**E1 评测与观测**（并行，不阻塞里程碑）；**E2 组件接缝**（M 核心完成后、R3/G 之前；**不是壳前置**）。
 - **服务化分支（G 轨）**：`personal-baseline-v1` 之后；G0 → G6；不属于 M 轨，也不是加壳。
 - **第三阶段（加壳）**：在 H1 / H2 / M11 / M14 / MEM1 / M15a 完成、宿主协议冻结之后规划；无人值守入口条件见下。
-- **壳后**：**M15b 文件写拒绝**、**MEM2 离线巩固（Dreaming）**、**MEM3 渐进披露**。M13 目标轮次排在 M14c（plan）之后，不再算壳后。
+- **壳后**：**M15b 文件写拒绝**、**MEM2 Wiki 化与渐进披露**、**MEM3 离线巩固（Dreaming）**。M13 目标轮次排在 M14c（plan）之后，不再算壳后。
 
 H1 / H2 是新增的宿主轨，不占用 M10–M15 的决策编号；M 编号仍是决策编号、不是执行顺序。**H2 固定优先于 M10**，不再互换：流式是壳的第一体验，先做。
 
@@ -165,23 +165,31 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - **M15b 文件写拒绝（贵，可壳后）**：Windows ACL / Linux landlock / bwrap；一条命令试图写工作区外的文件时被 OS 拒；adapter 仍坐在 M10 那条缝上、工具体不改。
 - **依赖**：M10。M15a 是**无人值守壳的硬前置**；M15b 在引入不可信 skills/MCP 或绑非 loopback 时必须提前。威胁模型在 `docs/reference/host-security-threat-model.md`。
 
-### MEM2 离线巩固（Dreaming，壳后）
+### MEM2 Wiki 化与渐进披露（L3，MEM1b 之后）
 
-- **change**：`mem2-memory-consolidation`
+- **change**：`mem2-memory-wiki`
+- **层**：扩展 / 上下文
+- **内容**：
+  - `MEMORY.md` 收缩为索引（≤ 2 KiB / 40 行，一行一条指针：`- [标题](topics/xxx.md) — 一句话`）；
+  - 正文下沉到 topic 文件：项目 `<root>/.minihns/memory/topics/*.md`，用户 `$MINIHNS_HOME/memory/topics/*.md`；
+  - 每轮只注入索引 + topic 清单（名字、字节数），不注入正文；topic 正文只经工具结果进上下文；
+  - 读取：项目 topic 在 workspace 内，模型可用现有 `bash` 的 `rg` / `grep` / `ls` / `read` 按需查；用户 topic 在工作区外，走 `memory(action="read", topic=…)` 或 `memory search`，不放开 bash 越界；
+  - 写入：统一走 `memory` 工具（`append` / `replace` / `write(topic)`），保留 CAS、审批与预算；`bash` 不作为记忆写入口；
+  - **确定性 lint**（不需要模型）：死链（索引指向不存在的 topic）、孤儿（topic 未被索引）、单 topic 超预算、索引超 2 KiB、重复标题；`memory lint` 默认只读，输出报告；
+  - 迁移：`memory split --dry-run` 把现有 `MEMORY.md` 按一级标题/条目拆成 topic 并重写索引，先看再落；
+  - `memory/loaded` 增加 `kind: index` 与 topic 清单；topic 正文只经工具结果进上下文，`replay` 逐点相等。
+- **完成判据**：索引注入 < 2 KiB；模型能按索引用 `rg` / `read` 或 `memory read(topic)` 找到正文；`memory lint` 能报出死链、孤儿、超预算；旧单文件可无损拆分（dry-run 与实跑）；`replay` 逐点相等。
+- **明确不做**：向量库、图记忆、每轮自动抽取、跨用户/组织 scope、模型判断式的知识蒸馏（留给 MEM3）。
+
+### MEM3 离线巩固（Dreaming，MEM2 之后）
+
+- **change**：`mem3-memory-consolidation`
 - **层**：宿主 / 扩展
-- **内容**：`memory consolidate [--since <seq|time>] [--dry-run]`（手动先行、默认关闭）：读上次巩固以来的会话日志（L1 底账），审判模型挑候选事实并逐条核对——每条候选必须引用 `session_id#seq`，引用不到或与流水矛盾的不写；产出 `ADD` / `UPDATE` / `DELETE` / `MERGE` 操作集，经与 `memory` 工具同一套 CAS / 预算 / 原子写落进 `MEMORY.md`，并写 `memory/consolidated`（来源、seq 范围、操作集、理由，可重放）；同一批日志重跑结果一致，无新日志时 no-op；剪枝按「被流水否定 / 连续 N 次未被引用且无来源」处理，不按时间无条件过期；定时器后置到 host。
-- **完成判据**：手动跑一次把两个会话的结论并进长期记忆，每条可追到 seq；矛盾笔记被改写/删除并记理由；同一份日志重放得到同一条 `memory/consolidated`；关掉时零副作用。
+- **内容**：在 MEM2 的 topic 结构上做模型对账：`memory consolidate [--since <seq|time>] [--dry-run]` 读 L1 日志，候选事实必须引用 `session_id#seq`；对照流水纠错、合并重复 topic、拆分过大 topic、删除无来源或被否定的条目；产出 `ADD` / `UPDATE` / `DELETE` / `MERGE` / `SPLIT` 操作集，写 `memory/consolidated`（来源、seq 范围、理由，可重放）；默认关闭，定时器后置到 host。
+- **完成判据**：手动跑一次能纠一条与流水矛盾的笔记并记理由；同一批日志重放得到同一条 `memory/consolidated`；lint 从红转绿；关掉时零副作用。
 - **明确不做**：每轮自动总结、无来源的「凭印象」改写、跨用户、向量检索、内核内置 cron。
 
-### MEM3 渐进披露（MEM2 之后）
-
-- **change**：`mem3-memory-index`
-- **层**：扩展 / 上下文
-- **内容**：`MEMORY.md` 收缩为索引（≤ 2 KiB / 40 行，一行一条指针）；正文下沉到 topic 文件（项目 `<root>/.minihns/memory/*.md`、用户 `$MINIHNS_HOME/memory/*.md`）；每轮只注入索引 + topic 清单；`memory` 增加 `list` / `read(topic)` / `write(topic)`，单 topic 8 KiB、总量 64 KiB；MEM2 的巩固负责把超限单文件无损拆分成 topic 并重写索引。
-- **完成判据**：索引注入 < 2 KiB；模型能按索引读到 topic；`replay` 逐点相等；旧单文件 `MEMORY.md` 可无损迁移。
-- **明确不做**：向量库、图记忆、自动抽取、跨用户/组织 scope。
-
-**记忆的顺序**：**MEM1 基础记忆已完成（2026-11-29）**；**MEM1b 卫生加固**（`search` / 精确去重 / 预算反馈，proposal 2026-11-30）紧接；**MEM2 离线巩固（Dreaming）** 在壳后；**MEM3 渐进披露** 在 MEM2 之后。先让 8 KiB 用得干净，再让内容可信，再解决容量。「定时总结」不是 DSH 的既有实现，是 mini 的扩展，别把它写成「照抄 DSH」；对照 Anthropic 四层与 Letta/Mem0 见 `docs/analysis-memory-architecture-2026-11-30.md`。
+**记忆的顺序**：**MEM1 基础记忆已完成（2026-11-29）**；**MEM1b 卫生加固**（`search` / 精确去重 / 预算反馈）紧接；**MEM2 Wiki 化（容量/结构）**；**MEM3 离线巩固（可信）**；**MEM4 会话流水检索**待评估。先让 8 KiB 用干净，再把知识搬到可按需检索的结构里，再用流水对账让它可信，最后才开放 L1。L3 先行的理由：容量是硬墙（`MEMORY_FULL` 直接拒写），结构是 Dreaming 的修复对象；索引 + topic + grep 是确定性、可测的，反过来先做 Dreaming，等 L3 落地时它的拓扑修补与操作集要重写。对照 Anthropic 四层、Karpathy LLM Wiki 与 Letta/Mem0 见 `docs/analysis-memory-architecture-2026-11-30.md`。
 
 ### Host / Web 壳同步：现在、壳时、更后
 
@@ -253,7 +261,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 5. **M13 目标轮次**：长任务不靠人反复续跑；
 6. **M14c plan**：研究计划本身要有可执行的形状。
 
-**当前距离**：6 项前置完成 **4 项**（M14c plan、M13 目标轮次、M15a 进程收容、MEM1 记忆）；剩余 E1 runner 与 E2 组件接缝。按 roadmap 顺序，接下来是 MEM1b（卫生加固）→ MEM2（离线巩固）→ MEM3（渐进披露），与 E1 并行；E2/R1 在 E1 有 runner 之后。逐组件缺口与顺序见 `docs/reference/dsh-core-components.md`。粗略估计 4–8 周（按每 change 3–5 天，属估算不是承诺）。
+**当前距离**：6 项前置完成 **4 项**（M14c plan、M13 目标轮次、M15a 进程收容、MEM1 记忆）；剩余 E1 runner 与 E2 组件接缝。按 roadmap 顺序，接下来是 MEM1b（卫生加固）→ MEM2（Wiki 化与渐进披露）→ MEM3（离线巩固），与 E1 并行；E2/R1 在 E1 有 runner 之后。逐组件缺口与顺序见 `docs/reference/dsh-core-components.md`。粗略估计 4–8 周（按每 change 3–5 天，属估算不是承诺）。
 
 **每日论文/项目复现（R0 准备，未启动）**：
 
@@ -313,7 +321,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - **durable / ephemeral 分开**：DSH 的 `session/follow` 是「opening snapshot + gap-free durable 帧 + 可选 cursorless assistant-stream 帧」；mini 的 `GET /events` 照 durable 那一半（`seq` 游标、帧与日志逐字段相等），H2 的 `model/delta` 照 assistant-stream 的 ephemeral 那一半（不落日志、断线不补）。
 - **事件回显**：DSH 的 `$events` 是另一条 27 条 allowlist 的流；mini 不复制 allowlist，UI 的「事件回显」就是日志的逐行镜像——同一条事实不制造第二个真源。
 - **回程**：DSH 的 `$events/result` 是 unary HTTP RPC；mini 的 H1 写端点也是 unary POST，SSE 与 `seq` 游标都不换（ADR-0021、ADR-0031）。
-- **技能与命令**：DSH 的扩展三轴（skills / commands / schedule）与六级技能根（100 项目 → 600 内置）照；mini 先落 4 级根，清单注入、正文按需（`docs/reference/skills-and-commands.md`）。**记忆**：DSH 没有独立 memory 子系统；mini 在「约定文件 + session/resume + 压缩」之外补了 MEM1 两 scope 记忆，MEM1b 卫生、MEM2 离线巩固（Dreaming）、MEM3 渐进披露是 mini 的扩展（`docs/reference/memory.md`、`docs/analysis-memory-architecture-2026-11-30.md`）。
+- **技能与命令**：DSH 的扩展三轴（skills / commands / schedule）与六级技能根（100 项目 → 600 内置）照；mini 先落 4 级根，清单注入、正文按需（`docs/reference/skills-and-commands.md`）。**记忆**：DSH 没有独立 memory 子系统；mini 在「约定文件 + session/resume + 压缩」之外补了 MEM1 两 scope 记忆，MEM1b 卫生、MEM2 Wiki 化与渐进披露、MEM3 离线巩固（Dreaming）是 mini 的扩展（`docs/reference/memory.md`、`docs/analysis-memory-architecture-2026-11-30.md`）。
 - **取舍**：DSH 的 WebSocket multiplex 不做；多模型路由不做；PTC 不做。逐条对照见 `docs/stage-map.md` 与 `docs/dsh-alignment.md`。
 
 ## 完成判据（只写一次）
@@ -327,8 +335,8 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - M11 新增：`minihns run --resume <id>` / `chat --resume <id>`。
 - M14 新增：`chat` 里的 `/skills` / `/skill <name>` / `/help`；host 的 `GET /commands` 与 `POST /sessions/{id}/commands`。
 - MEM1b 新增：`memory(action="search")`（工具面，不是 CLI）。
-- MEM2 新增：`memory consolidate`（默认关闭）。
-- MEM3 新增：`memory` 的 `list` / `read(topic)` / `write(topic)`（工具面）。
+- MEM2 新增：`memory` 的 `list` / `read(topic)` / `write(topic)` 与 `memory lint` / `memory split`（工具面）。
+- MEM3 新增：`memory consolidate`（默认关闭）。
 - E1：`scripts/eval/run.py`（不是 `minihns` 子命令，避免把评测塞进产品命令面）。
 
 ## 跨平台与 CI

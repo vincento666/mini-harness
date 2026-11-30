@@ -13,6 +13,7 @@ from mini_harness.loop.settings import SessionSettings
 from mini_harness.memory import (
     MEMORY_BUDGET,
     MEMORY_READ_LIMIT,
+    MEMORY_SEARCH_LIMIT,
     FileMemoryStore,
     MemoryState,
 )
@@ -263,3 +264,164 @@ async def test_read_does_not_need_approval(tmp_path: Path) -> None:
     )
 
     assert outcome.result.outcome == "OK"
+
+
+@pytest.mark.asyncio
+async def test_search_returns_matching_lines_with_numbers(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text(
+        "- 包管理器：pnpm\n- 构建：pnpm build\n- 其他\n", encoding="utf-8"
+    )
+
+    outcome = await _call(tmp_path, env, {"action": "search", "scope": "project", "query": "pnpm"})
+
+    assert outcome.result.outcome == "OK"
+    assert "1: - 包管理器：pnpm" in outcome.result.content
+    assert "2: - 构建：pnpm build" in outcome.result.content
+    assert "其他" not in outcome.result.content
+
+
+@pytest.mark.asyncio
+async def test_search_is_case_insensitive(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- PNPM 的锁文件\n", encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, {"action": "search", "scope": "project", "query": "pnpm"})
+
+    assert outcome.result.outcome == "OK"
+    assert "PNPM" in outcome.result.content
+
+
+@pytest.mark.asyncio
+async def test_search_is_capped_at_4096_bytes(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    body = "".join(f"- pnpm 事实 {i} " + "x" * 40 + "\n" for i in range(200))
+    (tmp_path / "MEMORY.md").write_text(body, encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, {"action": "search", "scope": "project", "query": "pnpm"})
+
+    assert outcome.result.outcome == "OK"
+    assert len(outcome.result.content.encode("utf-8")) <= MEMORY_SEARCH_LIMIT
+    assert "结果已截断" in outcome.result.content
+
+
+@pytest.mark.asyncio
+async def test_search_does_not_satisfy_read_before_write(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- 旧\n", encoding="utf-8")
+
+    await _call(tmp_path, env, {"action": "search", "scope": "project", "query": "旧"})
+    outcome = await _call(
+        tmp_path, env, {"action": "append", "scope": "project", "content": "- 新\n"}
+    )
+
+    assert outcome.result.outcome == "WRITE_WITHOUT_READ"
+
+
+@pytest.mark.asyncio
+async def test_search_is_allowed_in_read_only_and_plan(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- 一条\n", encoding="utf-8")
+
+    read_only = await _call(
+        tmp_path,
+        env,
+        {"action": "search", "scope": "project", "query": "一条"},
+        sandbox="read-only",
+    )
+    planned = await _call(
+        tmp_path,
+        env,
+        {"action": "search", "scope": "project", "query": "一条"},
+        plan_active=True,
+    )
+
+    assert read_only.result.outcome == "OK"
+    assert planned.result.outcome == "OK"
+
+
+@pytest.mark.asyncio
+async def test_search_requires_a_non_empty_query(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+
+    outcome = await _call(tmp_path, env, {"action": "search", "scope": "project", "query": "  "})
+
+    assert outcome.result.outcome == "TOOL_ARGS_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_append_is_rejected(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- 项目用 pnpm\n", encoding="utf-8")
+    await _call(tmp_path, env, {"action": "read", "scope": "project"})
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "content": "- 项目用 pnpm\n"},
+    )
+
+    assert outcome.result.outcome == "MEMORY_DUPLICATE"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "- 项目用 pnpm\n"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_multiline_block_is_rejected(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("甲\n乙\n", encoding="utf-8")
+    await _call(tmp_path, env, {"action": "read", "scope": "project"})
+
+    outcome = await _call(
+        tmp_path, env, {"action": "append", "scope": "project", "content": "甲\n乙\n"}
+    )
+
+    assert outcome.result.outcome == "MEMORY_DUPLICATE"
+
+
+@pytest.mark.asyncio
+async def test_paraphrase_is_not_a_duplicate(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- 项目用 pnpm\n", encoding="utf-8")
+    await _call(tmp_path, env, {"action": "read", "scope": "project"})
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "content": "- 包管理器是 pnpm\n"},
+    )
+
+    assert outcome.result.outcome == "OK"
+
+
+@pytest.mark.asyncio
+async def test_write_reports_budget_and_warns_at_eighty_percent(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- " + "x" * 6997 + "\n", encoding="utf-8")
+    await _call(tmp_path, env, {"action": "read", "scope": "project"})
+
+    outcome = await _call(
+        tmp_path, env, {"action": "append", "scope": "project", "content": "- 新事实\n"}
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert "（85%）" in outcome.result.content
+    assert "接近上限" in outcome.result.content
+
+
+@pytest.mark.asyncio
+async def test_read_over_budget_adds_an_injection_hint(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- " + "x" * 8997 + "\n", encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, {"action": "read", "scope": "project"})
+
+    assert outcome.result.outcome == "OK"
+    assert "注入只含前 8192 字节" in outcome.result.content
+    assert "search" in outcome.result.content
+
+
+def test_tool_description_teaches_what_to_record() -> None:
+    description = memory_tool_definitions()[0].description
+
+    for phrase in ("隐性规则", "一行一条", "不记临时状态", "replace"):
+        assert phrase in description

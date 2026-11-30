@@ -27,7 +27,7 @@
 | 同上 | resume 不重复注入 | 同上 | aligned |
 | 记忆可按行检索（新增） | 按行定位 | 1.1 行号断言 | aligned with Claude Code「按需读」；simplified：子串替代文件工具 |
 | 同上 | 大小写不敏感 | 1.1 `PNPM` 命中 | aligned |
-| 同上 | 结果有上限 | 1.1 40 条 / 4096 字节 | aligned（上限是 mini 自定） |
+| 同上 | 结果有上限 | 1.1 4096 字节 | aligned（上限是 mini 自定） |
 | 同上 | search 不能替代 read | 1.1 search 后 append → `WRITE_WITHOUT_READ` | aligned（CAS 不被绕过） |
 | 同上 | 空 query 被拒 | 1.1 参数校验失败 | aligned |
 | 完全相同的追加被拒（新增） | 重复追加被拒 | 1.3 `MEMORY_DUPLICATE`、文件不变 | simplified vs Mem0 冲突消解：只做精确匹配 |
@@ -61,5 +61,5 @@
 ## 4. 结论与待人裁
 
 - 六项检查全过；没有「看起来对齐但未验证」的项。
-- 三处人裁：`search` 上限（40/4096）、重复判定（精确行/块）、新结果词 `MEMORY_DUPLICATE`。
+- 三处人裁：`search` 上限（4096 字节）、重复判定（精确行/块）、新结果词 `MEMORY_DUPLICATE`。
 - 若人裁改变其中任一项，先改 design/spec 再进 apply；不进 apply 后再回头改。

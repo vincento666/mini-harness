@@ -339,6 +339,26 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
         session=memory_env,
     )
 
+    # seam ②：memory 的重复拒绝——MEMORY_DUPLICATE 只在完全相同的 append 时产出。
+    duplicate_store = FileMemoryStore(
+        project=tmp_path / "duplicate" / "MEMORY.md",
+        user=tmp_path / "duplicate-home" / "MEMORY.md",
+    )
+    duplicate_store.write("project", "- 重复一条\n")
+    duplicate_env = replace(memory_env, memory=duplicate_store, memory_state=MemoryState())
+    await run(
+        "memory",
+        {"action": "read", "scope": "project"},
+        registry=memory_registry,
+        session=duplicate_env,
+    )
+    await run(
+        "memory",
+        {"action": "append", "scope": "project", "content": "- 重复一条\n"},
+        registry=memory_registry,
+        session=duplicate_env,
+    )
+
     # seam ⑦：委派的两个额度结果词——深度超限与容量耗尽。
     _, delegation_env = build_session_env(
         tmp_path, "s-reach-delegation", FixtureProvider(entries=[])

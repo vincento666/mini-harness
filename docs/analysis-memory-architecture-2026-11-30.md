@@ -78,11 +78,12 @@ Dreaming 是离线运行的自我对账与演化引擎，三个工程特性：
 | **Letta（MemGPT）** | Core（常驻上下文，带 limit/description 的类型化块：human/persona/task/project/safety）/ Recall（历史消息，可检索）/ Archival（外部冷存） | 模型用 `core_memory_append` / `core_memory_replace` 显式自编辑；块修改后系统提示词整体重编译 | Recall 向量/全文/混合；Archival 按需检索 | **sleep-time agent**：独立进程在空闲期整理记忆，不占主路径；可用更强模型；主 Agent 在睡眠模式下不直接改核心块 |
 | **Mem0** | 抽取后的长期事实（语义/情景/程序性/工作记忆） | v3 改为**单遍 ADD-only**：抽取阶段只加不覆盖，时间线保留（「以前住纽约」「现在住旧金山」都留）；论文版是 ADD/UPDATE/DELETE/NOOP | **混合检索**：语义 + BM25 + 实体匹配；图记忆改为内建实体链接 | **scope 五维**（user/run/agent/app/org）；ADD-only 避免错误覆盖，但需要额外治理防膨胀 |
 | **Claude Code** | MEMORY.md 索引 + topic 文件 | 模型自主写；索引超限时提示重写 | 启动只读索引；topic 用标准文件工具按需读 | **索引/仓库两层**、200 行/25 KB 硬上限、刻意不存可推导事实 |
+| **Karpathy LLM Wiki** | 三层：原始资料（只读）/ LLM 维护的 Markdown Wiki（摘要、实体、交叉引用）/ 维护约定（类 CLAUDE.md） | 摄入时对照现有 Wiki 更新 10–15 个页面；lint 查孤儿、死链、过时论断、被提及未建页的概念 | 索引文件本身可读（几千 token）；几百个页面内 `rg` / grep 够用；上千页面后需要专门检索层 | **索引 + grep 的 Wiki 形态**、lint 作为 Dreaming 的确定性前置 |
 | **Codex** | `AGENTS.md` 链（git 根 → cwd） | 人写为主 | 启动加载 | 32 KiB `project_doc_max_bytes` 上限；契约与记忆分开 |
 | **DSH** | 无独立 memory 子系统 | 靠 MCP 第三方服务；文档只给一句使用指令 | 会话日志 + resume + compaction | 「不进内核、按组件接口生出来」的边界 |
 | **WorkBuddy** | 项目 `.workbuddy/memory/MEMORY.md` + 每日日志 | 人/模型写 | 启动加载 + 知识库检索 | 项目锚点 + 每日日志的分离 |
 
-两家记忆框架的共同点：**在线只做廉价捕获，整理放到离线；检索必须多信号或分层，不能指望一个向量库**。两家 harness 的共同点：**启动注入必须有硬上限，细节下沉到可按需读取的文件**。Anthropic 的文章把这两条合并成了「四层 + Dreaming」。
+两家记忆框架的共同点：**在线只做廉价捕获，整理放到离线；检索必须多信号或分层，不能指望一个向量库**。两家 harness 的共同点：**启动注入必须有硬上限，细节下沉到可按需读取的文件**。Anthropic 的文章把这两条合并成了「四层 + Dreaming」。Karpathy 的 LLM Wiki 补了一个规模边界：**几百个页面内索引 + grep 够用，上千页面才需要专门检索层**——这与 mini 当前 8 KiB 的量级匹配，也是把 L3 提前的现实依据。
 
 ---
 
@@ -137,7 +138,7 @@ Dreaming 是离线运行的自我对账与演化引擎，三个工程特性：
 `memory(action="search", scope=..., query=...)`：
 
 - 大小写不敏感的子串匹配，逐行返回 `行号: 原文`；
-- 上限 **40 条匹配 / 4096 字节**，超出加「结果已截断，缩小 query」；
+- 上限 **4096 字节**（匹配条数由字节上限自然约束），超出加「结果已截断，缩小 query」；
 - 空 query 在参数校验阶段拒绝；不支持正则（避免 ReDoS 与转义歧义）；
 - **只读**：`mutates=False`，`read-only` 与计划模式都放行；**不替代 `read`**，不更新 `last_read`，所以不能靠它绕过先读后写。
 
@@ -167,17 +168,33 @@ Dreaming 是离线运行的自我对账与演化引擎，三个工程特性：
 
 ## 6. 后续规划
 
-### 6.1 MEM2：离线巩固（Dreaming，重定义）
+### 6.1 MEM2：Wiki 化与渐进披露（L3，先行）
 
-原 roadmap 的 MEM2 只是「读日志 → 调模型生成摘要 → 并进 MEMORY.md」，缺了文章里最关键的**对账**。重定义为：
+`MEMORY.md` 超过 8 KiB 后，单文件全文注入不再够用。照 Claude Code 的两层（索引 + topic 按需读）与 Karpathy LLM Wiki 的「Markdown + git + grep」：
+
+- `MEMORY.md` 收缩为**索引**（≤ 2 KiB / 40 行，一行一条指针：`- [标题](topics/xxx.md) — 一句话`）；
+- 正文下沉到 topic 文件：项目 `<root>/.minihns/memory/topics/*.md`，用户 `$MINIHNS_HOME/memory/topics/*.md`；
+- 每轮只注入索引 + topic 清单（名字、字节数、mtime），不注入正文；
+- **读**：项目 topic 在 workspace 内，模型用现有 `bash` 的 `rg` / `grep` / `ls` / `read` 按需查；用户 topic 在工作区外，走 `memory(action="read", topic=…)` 或 `memory search`，不放开 bash 越界；
+- **写**：统一走 `memory` 工具（`append` / `replace` / `write(topic)`），保留 CAS、审批与预算；`bash` 只读，不作为记忆写入口；
+- **确定性 lint**：死链、孤儿、单 topic 超预算、索引超 2 KiB、重复标题；`memory lint` 默认只读；
+- **迁移**：`memory split --dry-run` 把现有 `MEMORY.md` 按一级标题/条目拆成 topic 并重写索引，先看再落；
+- `memory/loaded` 增加 `kind: index` 与 topic 清单；topic 正文只经工具结果进上下文，`replay` 逐点相等；
+- 规模上限：Karpathy LLM Wiki 的经验是「几百个页面内 grep + 索引够用，上千个页面后需要专门检索层」；mini 到这个量级再谈向量/全文索引。
+
+**为什么先行**：容量是硬墙（`MEMORY_FULL` 直接拒写，Dreaming 也救不了一个已经写不进去的文件）；结构是 Dreaming 的修复对象（拓扑修补需要 topic 与索引）；索引 + topic + grep 是确定性、可测的，而 Dreaming 的模型对账更难验证。反过来先做 Dreaming，等 L3 落地时它的 `MERGE` / `SPLIT` 与 lint 规则要重写。
+
+### 6.2 MEM3：离线巩固（Dreaming，MEM2 之后）
+
+在 MEM2 的 topic 结构上做模型对账。原 roadmap 的「读日志 → 生成摘要 → 并进 MEMORY.md」缺了文章里最关键的**对照流水纠错**。重定义为：
 
 ```mermaid
 flowchart LR
     A["会话日志（L1 底账）"] --> B["巩固任务<br/>挑候选事实"]
     B --> C["审判模型<br/>逐条引用 session#seq 对账"]
     C -->|"矛盾 / 无来源"| D["丢弃或改写<br/>记录理由"]
-    C -->|"通过"| E["操作集<br/>ADD / UPDATE / DELETE / MERGE"]
-    E --> F["MEMORY.md（L2）<br/>CAS + 预算 + 原子写"]
+    C -->|"通过"| E["操作集<br/>ADD / UPDATE / DELETE / MERGE / SPLIT"]
+    E --> F["MEMORY.md 索引 + topic（L2/L3）<br/>CAS + 预算 + 原子写"]
     F --> G["memory/consolidated<br/>来源 + 操作，可重放"]
     G --> A
 ```
@@ -186,21 +203,10 @@ flowchart LR
 
 - **手动先行**：`memory consolidate [--since <seq|time>] [--dry-run]`，默认关闭；定时器后置到 host。
 - **每条候选事实必须引用 `session_id#seq`**；引用不到、或与流水矛盾的，不写。这是 mini 相对文章的优势：L1 本来就是 append-only 的事件日志，引用可核。
-- **操作集**：`ADD` / `UPDATE` / `DELETE` / `MERGE`，而不是「生成一段摘要再 append」。Mem0 v3 的 ADD-only 是为了避免错误覆盖；mini 有 CAS + git 历史 + 流水引用，可以做受控的 UPDATE/DELETE，但每次都要记理由。
+- **操作集**：`ADD` / `UPDATE` / `DELETE` / `MERGE` / `SPLIT`，而不是「生成一段摘要再 append」。Mem0 v3 的 ADD-only 是为了避免错误覆盖；mini 有 CAS + git 历史 + 流水引用，可以做受控的 UPDATE/DELETE，但每次都要记理由。
 - **可重放**：写 `memory/consolidated`（来源 session 列表、seq 范围、操作集、理由），重放同一批日志得到同一条记录；无新日志时 no-op。
 - **剪枝**：被流水否定、或连续 N 次巩固都未被引用且无来源的条目，降级/删除并记理由；不搞「按时间无条件过期」。
-- **完成判据**：手动跑一次把两个会话的结论并进长期记忆，每条可追到 seq；矛盾笔记被改写/删除并记录理由；同一份日志重放得到同一条 `memory/consolidated`；关掉时零副作用。
-
-### 6.2 MEM3：渐进披露（索引 + topic 文件）
-
-当 `MEMORY.md` 经常超过 8 KiB 时，单文件注入不再够用。照 Claude Code 的两层：
-
-- `MEMORY.md` 收缩为**索引**（≤ 2 KiB / 40 行，一行一条指针：`- [标题](topic.md) — 一句话`）；
-- 正文下沉到 topic 文件：项目 `<root>/.minihns/memory/*.md`，用户 `$MINIHNS_HOME/memory/*.md`；
-- 每轮只注入索引 + topic 清单（名字、字节数），不注入正文；
-- `memory` 增加 `list` / `read(topic)` / `write(topic)`；单 topic 8 KiB、总量 64 KiB；
-- MEM2 的巩固负责把超限的单文件**无损拆分**成 topic 并重写索引；迁移前后 `memory/loaded` 的 digest 与 replay 都要对齐；
-- 触发条件：`MEMORY.md` 连续 N 个会话超 8 KiB，或人显式要求。
+- **完成判据**：手动跑一次能纠一条与流水矛盾的笔记并记理由；同一份日志重放得到同一条 `memory/consolidated`；lint 从红转绿；关掉时零副作用。
 
 ### 6.3 MEM4（待评估）：会话流水检索
 
@@ -211,23 +217,21 @@ flowchart LR
 ```mermaid
 flowchart LR
     M1["MEM1 基础记忆<br/>已归档 2026-11-29"] --> M1b["MEM1b 卫生加固<br/>search / 去重 / 预算反馈"]
-    M1b --> M2["MEM2 离线巩固<br/>Dreaming：对账 + 剪枝"]
-    M2 --> M3["MEM3 渐进披露<br/>索引 + topic 文件"]
+    M1b --> M2["MEM2 Wiki 化<br/>索引 + topic + grep"]
+    M2 --> M3["MEM3 离线巩固<br/>Dreaming：对账 + 剪枝"]
     M3 --> M4["MEM4（待评估）<br/>会话流水检索"]
 ```
 
-**图 3**：记忆演进三阶段。顺序是刻意的：先把 8 KiB 用干净（MEM1b），再让内容可信（MEM2），再解决容量（MEM3），最后才考虑开放 L1（MEM4）。
+**图 3**：记忆演进三阶段。顺序是刻意的：先把 8 KiB 用干净（MEM1b），再把知识搬到可按需检索的结构里（MEM2），再用流水对账让它可信（MEM3），最后才考虑开放 L1（MEM4）。
 
-理由：先让现有 8 KiB 用得干净（MEM1b），再让内容可信（MEM2 对账），再解决容量（MEM3），最后才考虑把 L1 直接开放给模型（MEM4）。顺序反了会先放大噪声。
-
----
+理由：容量是硬墙，结构是 Dreaming 的修复对象；先做 L3 还能让 MEM1b 的 `search` 直接复用为 topic 检索原语。反过来先做 Dreaming，等 L3 落地时它的拓扑修补与操作集要重写。
 
 ## 7. 风险与代价
 
 - **MEM1b 的 `search` 不是万能检索**：只做子串，不做语义；中文分词也不做。这是刻意的——8 KiB 规模下语义检索的收益不抵复杂度。
-- **精确去重会漏掉改述**：同一事实换个说法仍会重复。真正的去重靠 MEM2 的 MERGE，不靠字符串匹配。
-- **MEM2 的 UPDATE/DELETE 有写坏风险**：必须要求流水引用与理由，且每次操作落 `memory/consolidated`；必要时 `--dry-run` 先看操作集。
-- **MEM3 改变注入语义**：从「全文」变成「索引」，模型要知道 topic 怎么读；迁移要保证旧 `MEMORY.md` 无损拆分、replay 逐点相等。
+- **精确去重会漏掉改述**：同一事实换个说法仍会重复。真正的去重靠 MEM3 的 MERGE，不靠字符串匹配。
+- **MEM3 的 UPDATE/DELETE 有写坏风险**：必须要求流水引用与理由，且每次操作落 `memory/consolidated`；必要时 `--dry-run` 先看操作集。
+- **MEM2 改变注入语义**：从「全文」变成「索引」，模型要知道 topic 怎么读；迁移要保证旧 `MEMORY.md` 无损拆分、replay 逐点相等。
 - **隐私**：记忆与日志都可能含密钥/用户原文。工具描述明确「不记密钥」；MEM4 若开放日志检索，必须先做脱敏与 scope 边界。
 
 ---
@@ -249,3 +253,7 @@ Claude Code 文档（经社区整理）：《记忆系统》，luoluo.help/docs/
 OpenAI. “Codex CLI — AGENTS.md / project_doc_max_bytes.”（本仓库 2026-11-29 五家调研记录，`docs/reference/memory.md` §3.1）
 
 DeepSeek AI. “deepseek-harness.” GitHub, commit 47f943859bef60e4160492346772ded9b24f765a / master，2026-11-29 核对无独立 memory 子系统。
+
+Karpathy, Andrej. “LLM Wiki.” 转述于《LLM Wiki：Karpathy 提出的 Agent 知识库方案为什么火了》，itinfotools.com/blog/karpathy-llm-wiki；《读：Karpathy 的 LLM Wiki——让 AI 帮你维护知识库》，lujun9972.win，2026-04-28.
+
+PwC. “Is Grep All You Need? How Agent Harnesses Reshape Agentic Search.” arXiv, May 2026. 转述于《本地优先检索》，menuagentic.com/zh/deep-dives/retrieval-and-rag/local-first-retrieval.

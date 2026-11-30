@@ -2,9 +2,9 @@
 
 ## D1 `search` 的形状
 
-- 参数：`action="search"` + `scope` + `query`（非空、≤ 200 字符）。
+- 参数：`action="search"` + `scope` + `query`（非空）。
 - 行为：`store.read(scope)` 取全文（> 64 KiB → `MEMORY_FULL`）；按行 `casefold()` 子串匹配；返回 `行号: 原文`，行号从 1 开始。
-- 上限：**40 条匹配、输出 4096 字节**；超出加 `（结果已截断，缩小 query）`。
+- 上限：**输出 4096 字节**（匹配条数由字节上限自然约束）；超出加 `（结果已截断，缩小 query）`。
 - 只读：`mutates()` 对 `read` / `search` 都返回 False；`judge_fence` 不看它；计划模式放行。
 - **不替代 `read`**：不写 `last_read`。`search` 只看到匹配行，不能作为 CAS 的读依据；否则模型可以「search 一下 → append」绕过全文读。
 - 无匹配：`未找到匹配：{query}`；文件不存在：`（空记忆）`。

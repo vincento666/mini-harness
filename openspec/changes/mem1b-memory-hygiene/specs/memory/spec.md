@@ -5,8 +5,8 @@
 ### Requirement: 记忆可按行检索
 
 系统 SHALL 提供 `memory(action="search")`：对指定 scope 的正文做大小写不敏感的子串匹配，按行返回
-`行号: 原文`（行号从 1 开始）。结果 MUST 限制在 **40 条匹配、4096 字节**以内，超出 SHALL 截断并提示
-缩小 query。`query` MUST 非空且不超过 200 字符；工具 MUST NOT 支持正则。`search` MUST 是只读操作：
+`行号: 原文`（行号从 1 开始）。结果 MUST 限制在 **4096 字节**以内，超出 SHALL 截断并提示
+缩小 query。`query` MUST 非空；工具 MUST NOT 支持正则。`search` MUST 是只读操作：
 `read-only` 档位与计划模式 MUST 放行；MUST NOT 更新 `last_read`，因此 MUST NOT 满足 `append` /
 `replace` 的先读要求。
 
@@ -23,7 +23,7 @@
 #### Scenario: 结果有上限
 
 - **WHEN** 正文有 100 行都含同一个词
-- **THEN** 最多返回 40 条匹配与 4096 字节，并带「结果已截断」提示
+- **THEN** 最多返回 4096 字节，并带「结果已截断」提示
 
 #### Scenario: search 不能替代 read
 

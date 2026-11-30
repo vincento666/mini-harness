@@ -91,6 +91,8 @@ def test_render_marks_truncation(tmp_path: Path) -> None:
     rendered = render_memory(doc)
 
     assert f"truncated MEMORY.md to {MEMORY_BUDGET} bytes" in rendered
+    assert 'memory(action="search")' in rendered
+    assert 'memory(action="read")' in rendered
 
 
 def test_read_returns_full_text_and_digest(tmp_path: Path) -> None:

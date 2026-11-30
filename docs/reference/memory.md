@@ -1,8 +1,8 @@
 # 记忆：DSH 对照与 MEM1 / MEM2 的设计与现状
 
 **定位**：MEM1 已实现（2026-11-29），这份文档记录「为什么这样」与「代码落在哪」；对外行为以
-`openspec/specs/memory/spec.md` 为准。MEM1b（卫生加固）已提案（2026-11-30）；MEM2（离线巩固）
-与 MEM3（渐进披露）仍是规划。架构对照见 `docs/analysis-memory-architecture-2026-11-30.md`。
+`openspec/specs/memory/spec.md` 为准。MEM1b（卫生加固）已实现（2026-11-30）；MEM2（Wiki 化与渐进披露）
+与 MEM3（离线巩固 / Dreaming）仍是规划。架构对照见 `docs/analysis-memory-architecture-2026-11-30.md`。
 
 ## 1. DSH 是什么形状
 
@@ -44,7 +44,7 @@ DSH 的扩展轴（`e06`）有 skills / commands / schedule / terminal，但**�
 `src/mini_harness/memory.py`：
 
 - `MemoryDocument`：`scope` / `path` / `content`（已截断正文）/ `digest` / `bytes` / `truncated`；
-- `MemoryStore` Protocol：`load` / `read` / `write` / `display`（`search` 留待后续）；
+- `MemoryStore` Protocol：`load` / `read` / `write` / `display`（`search` 工具动作复用 `read`；`MemoryStore.search` 留待后续）；
 - `FileMemoryStore`：两个固定路径，读、预算截断、原子写（临时文件 + `os.replace`）；
 - `MemoryState`：会话内的 `last_digest` / `last_seq` / `removed` / `last_read`；不落盘。
 
@@ -79,24 +79,26 @@ DSH 的扩展轴（`e06`）有 skills / commands / schedule / terminal，但**�
 
 ### 3.4 `memory` 工具
 
-`src/mini_harness/tools/memory.py`，`action` 为 `read` / `append` / `replace`，`scope` 只能是
+`src/mini_harness/tools/memory.py`，`action` 为 `read` / `search` / `append` / `replace`，`scope` 只能是
 `project` / `user`；`target_path()` 返回 `None`（专用边界，scope 映射固定路径）。
 
 | action | 前置 | 行为 | 结果 |
 |---|---|---|---|
 | `read` | — | 读当前文件并记 `last_read[scope] = digest` | 正文；空文件返回「（空记忆）」 |
+| `search` | — | 大小写不敏感子串匹配，按行返回行号；4096 字节上限 | 匹配行；空记忆 / 未找到 |
 | `append` | 本会话读过且 digest 未变 | 末尾追加（保证换行），原子写 | 新字节数 / digest |
 | `replace` | 同上 | `old_string` 必须恰好出现一次 | `EDIT_TARGET_NOT_FOUND` / `EDIT_TARGET_AMBIGUOUS` |
 
 - 未读就写 → `WRITE_WITHOUT_READ`；读后文件被外部改 → `STALE_EDIT`。
 - 结果超过 **8192 字节** → `MEMORY_FULL`，不写盘；`read` 超过 64 KiB 同样 `MEMORY_FULL`。
-- `mutates()` 按 action 判定（`read` 不算写）：`read-only` 只拒写；`ask` 只对写问人；
+- `mutates()` 按 action 判定（`read` / `search` 不算写）：`read-only` 只拒写；`ask` 只对写问人；
   计划模式只拦写。`memory` 仍在 `PLAN_BLOCKED_TOOLS` 里，但判定等参数校验之后。
 
 ### 3.5 预算与失败
 
 - 每 scope 8192 字节；加载超限取头部 8192 字节（UTF-8 边界回退）并在正文后加
-  `Memory budget: truncated … to 8192 bytes.`，`truncated: true`。
+  `Memory budget: truncated … to 8192 bytes. Use memory(action="search") …`，`truncated: true`。
+- `search` 单次输出上限 4096 字节；匹配条数由字节上限自然约束。
 - 正常使用靠写入侧拒绝（`MEMORY_FULL`），加载截断只为手改过的文件兜底。
 - 文件不可读 → 本轮不注入（stderr 一行告警）；非 UTF-8 加载按 `errors="replace"`；
   写失败 → `TOOL_IO_FAILED`，状态不更新。
@@ -111,14 +113,14 @@ DSH 的扩展轴（`e06`）有 skills / commands / schedule / terminal，但**�
 | 工具 | `tools/memory.py`；`config/assembly.py` 注册；`tools/dispatch.py` 的按调用 mutates |
 | 构造点 | `turn_loop.run_session`、`cli/main.py::_chat_session`、`session/host.py`、`tools/subagent.py` |
 
-### 3.7 MEM1b 卫生加固（提案中，未实现）
+### 3.7 MEM1b 卫生加固（已实现，2026-11-30）
 
-change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只补「记忆长大之后还能用」的四个缺口：
+change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只补「记忆长大之后还能用」的五个缺口：
 
 | 项 | 形状 | 为什么 |
 |---|---|---|
-| `search` | `memory(action="search", query=…)`；大小写不敏感子串、行号、40 条 / 4096 字节上限；只读 | 8 KiB 截断后模型没有下一步；`search` 给按行定位，但不替代 `read`（不写 `last_read`，不能绕过 CAS） |
-| 重复拒绝 | 完整行/块精确匹配 → `MEMORY_DUPLICATE`，不写盘 | `append` 堆积会挤占预算；语义去重留给 MEM2 |
+| `search` | `memory(action="search", query=…)`；大小写不敏感子串、行号、4096 字节上限；只读 | 8 KiB 截断后模型没有下一步；`search` 给按行定位，但不替代 `read`（不写 `last_read`，不能绕过 CAS） |
+| 重复拒绝 | 完整行/块精确匹配 → `MEMORY_DUPLICATE`，不写盘 | `append` 堆积会挤占预算；语义去重留给 MEM3 |
 | 预算反馈 | 写结果 `N/8192（P%）`；`P ≥ 80` 提示合并/删除；`read` 超 8192 字节提示注入只含头部 | 让压力在 `MEMORY_FULL` 之前可见 |
 | marker 可执行 | 截断 marker 指向 `search` / `read` | 「截断」不是终点，下一步要能走 |
 | 描述给方向 | 只记隐性规则/决策/坑；一行一条；不记临时状态、可推导事实、密钥 | 文章 §2 的输入端筛选；不写死规则（CL-Bench） |
@@ -126,38 +128,40 @@ change `mem1b-memory-hygiene`。目标是不动内核、不改注入语义，只
 规格增量见 `openspec/changes/mem1b-memory-hygiene/specs/memory/spec.md`；复核见
 `docs/verification/mem1b-memory-hygiene-dsh-review.md`。
 
-## 4. MEM2 离线巩固（Dreaming，壳后，未实现）
+## 4. MEM2 Wiki 化与渐进披露（L3，MEM1b 之后，未实现）
 
-**手动命令先跑稳**：`memory consolidate [--since <seq|time>] [--dry-run]`（host 命令或 CLI 子命令）
-读「上次巩固以来」的会话日志（L1 底账），先让审判模型挑候选事实，再逐条对照流水：
+当 `MEMORY.md` 经常超过 8 KiB 时，单文件全文注入不再够用，照 Claude Code 的两层与 Karpathy LLM Wiki 的「Markdown + 索引 + grep」：
+
+- `MEMORY.md` 收缩为**索引**（≤ 2 KiB / 40 行，一行一条指针：`- [标题](topics/xxx.md) — 一句话`）；
+- 正文下沉到 topic 文件：项目 `<root>/.minihns/memory/topics/*.md`，用户 `$MINIHNS_HOME/memory/topics/*.md`；
+- 每轮只注入索引 + topic 清单（名字、字节数、mtime），不注入正文；
+- **读**：项目 topic 在 workspace 内，模型用现有 `bash` 的 `rg` / `grep` / `ls` / `read` 按需查；用户 topic 在工作区外，走 `memory(action="read", topic=…)` 或 `memory search`，不放开 bash 越界；
+- **写**：统一走 `memory` 工具（`append` / `replace` / `write(topic)`），保留 CAS、审批与预算；`bash` 不作为记忆写入口；
+- **确定性 lint**：死链、孤儿、单 topic 超预算、索引超 2 KiB、重复标题；`memory lint` 默认只读；
+- **迁移**：`memory split --dry-run` 把现有 `MEMORY.md` 按一级标题/条目拆成 topic 并重写索引，先看再落；
+- `memory/loaded` 增加 `kind: index` 与 topic 清单；topic 正文只经工具结果进上下文，`replay` 逐点相等；
+- 规模上限：Karpathy LLM Wiki 的经验是「几百个页面内 grep + 索引够用，上千个页面后需要专门检索层」；mini 到这个量级再谈向量/全文索引。
+
+**完成判据**：索引注入 < 2 KiB；模型能按索引用 `rg` / `read` 或 `memory read(topic)` 找到正文；`memory lint` 能报出死链、孤儿、超预算；旧单文件无损拆分（dry-run 与实跑）；`replay` 逐点相等。
+
+**明确不做**：向量库、图记忆、每轮自动抽取、跨用户/组织 scope、模型判断式的知识蒸馏（留给 MEM3）。
+
+## 5. MEM3 离线巩固（Dreaming，MEM2 之后，未实现）
+
+在 MEM2 的 topic 结构上做模型对账。`memory consolidate [--since <seq|time>] [--dry-run]` 读「上次巩固以来」的会话日志（L1 底账）：
 
 - 每条候选 MUST 引用 `session_id#seq`；引用不到、或与流水矛盾的不写；
-- 产出操作集 `ADD` / `UPDATE` / `DELETE` / `MERGE`，而不是「生成一段摘要再 append」；
-- 操作经与 `memory` 工具同一套 CAS / 预算 / 原子写落进 `MEMORY.md`；
+- 产出操作集 `ADD` / `UPDATE` / `DELETE` / `MERGE` / `SPLIT`，而不是「生成一段摘要再 append」；
+- 操作经与 `memory` 工具同一套 CAS / 预算 / 原子写落进 `MEMORY.md` 与 topic；
 - 写 `memory/consolidated`（来源 session、seq 范围、操作集、理由），可重放；同一批日志重跑得到同一条记录，无新日志时 no-op。
 
 **剪枝**：被流水否定、或连续 N 次巩固都未被引用且无来源的条目，降级/删除并记理由；不按时间无条件过期。
 
-**定时器住在 host**：一个 interval 触发器，不是内核 cron；默认关闭，显式开启；关掉时零副作用。
-DSH 的 `schedule` 扩展轴有 6 个方法，mini 只做「按 interval 触发一次巩固」，不做完整调度器。
+**定时器住在 host**：一个 interval 触发器，不是内核 cron；默认关闭，显式开启；关掉时零副作用。DSH 的 `schedule` 扩展轴有 6 个方法，mini 只做「按 interval 触发一次巩固」，不做完整调度器。
 
-**完成判据**：手动跑一次把两个会话的结论并进长期记忆，每条可追到 seq；矛盾笔记被改写/删除并记理由；
-同一份日志重放得到同一条 `memory/consolidated`；关掉时零副作用。
+**完成判据**：手动跑一次能纠一条与流水矛盾的笔记并记理由；同一份日志重放得到同一条 `memory/consolidated`；lint 从红转绿；关掉时零副作用。
 
 **明确不做**：每轮自动总结、无来源的「凭印象」改写、跨用户、向量检索、内核内置 cron。
-
-## 5. MEM3 渐进披露（MEM2 之后，未实现）
-
-当 `MEMORY.md` 经常超过 8 KiB 时，单文件全文注入不再够用，照 Claude Code 的两层：
-
-- `MEMORY.md` 收缩为**索引**（≤ 2 KiB / 40 行，一行一条指针：`- [标题](topic.md) — 一句话`）；
-- 正文下沉到 topic 文件：项目 `<root>/.minihns/memory/*.md`，用户 `$MINIHNS_HOME/memory/*.md`；
-- 每轮只注入索引 + topic 清单（名字、字节数），不注入正文；
-- `memory` 增加 `list` / `read(topic)` / `write(topic)`；单 topic 8 KiB、总量 64 KiB；
-- MEM2 的巩固负责把超限的单文件无损拆分成 topic 并重写索引；迁移前后 `memory/loaded` 的 digest 与 replay 都要对齐；
-- 触发条件：`MEMORY.md` 连续 N 个会话超 8 KiB，或人显式要求。
-
-**明确不做**：向量库、图记忆、自动抽取、跨用户/组织 scope。
 
 ## 6. 与斜杠命令的关系（未实现）
 
