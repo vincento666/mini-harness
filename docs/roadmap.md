@@ -174,7 +174,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | MEM1 | `mem1-basic-memory` | 跨会话有没有记忆 | ✅ 2026-11-29 归档 | — | 两 scope 注入、CAS、`replay` 相等 |
 | MEM1b | `mem1b-memory-hygiene` | 8 KiB 内干不干净 | ✅ 2026-11-30 归档 | — | `search` / 去重 / 预算反馈 / 可执行 marker |
 | MEM2 | `mem2-memory-wiki` | 单文件装不下 | ✅ 2026-11-30 归档并合入 main | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
-| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划 | MEM2 归档且真实 topic ≥ 10，或发现一条与流水矛盾的笔记 | 一次巩固能纠错并记来源；同批日志重放同一条记录；lint 转绿 |
+| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划（演练库已有 10 topic，进入条件满足；待人裁开工） | MEM2 归档且真实 topic ≥ 10，或发现一条与流水矛盾的笔记 | 一次巩固能纠错并记来源；同批日志重放同一条记录；lint 转绿 |
 | MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
 #### MEM2 Wiki 化与渐进披露（`mem2-memory-wiki`）

@@ -39,7 +39,7 @@
 
 ## 下一步
 
-0. **当前（2026-11-30）**：MEM1 / MEM1b / MEM2 均已归档并合入 `main`（MEM2 `377f0ae`）；下一步按 MEM 序列推进 MEM3 离线巩固（Dreaming，可信）→ MEM4 会话流水检索（`recall`，待评估）。序列表（进入条件 / 出口判据）见 `docs/roadmap.md` 的 MEM 段；设计见 `docs/reference/memory.md` §4–§5A。
+0. **当前（2026-11-30）**：MEM1 / MEM1b / MEM2 均已归档并合入 `main`（MEM2 `377f0ae`）；MEM3 的进入条件已由日常演练攒够——**10 个真实 topic**（索引 1270 B、lint 干净、回读会话答对），证据见 `docs/verification/mem3-topic-drill.md`；**是否开工 MEM3 待人裁**。演练还暴露 `write` 的 `content` 易被漏（L-110），可考虑并入 MEM3 前置小修。设计见 `docs/reference/memory.md` §4–§5A。
 
 1. **M14c 个人助理 UX 工具——已完成**（`2026-11-16-m14c-personal-assistant-tools`）：todo/plan/ask_user/present、投影框架与快照/SSE；23 份主规格 validate 绿；全量 728 passed / 6 skipped（macOS 上 1 条大小写折叠用例失败，属平台假设）。
 

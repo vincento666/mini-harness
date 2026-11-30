@@ -375,3 +375,11 @@
 - Date: 2026-11-30
 - Context: MEM2 的 topic 写路径同时改两个文件（`topics/<slug>.md` 与索引 `MEMORY.md`），没有事务。写选「先 topic 后索引」：索引失败留孤儿，lint 报得出、重试可用 `replace(scope)` 补；删选「先索引后文件」：文件失败留孤儿，重试幂等，反过来会留死链把模型送到空处。`split` 则是「写全部 topic → 拼接校验 → 原子写索引」。每个方向都配了失败注入判据（monkeypatch `write_index`、`chmod` topics 目录），否则「失败留孤儿」只是文档承诺。
 - Lesson: 多文件写没有事务时，用「失败可重试且能被发现」的中间态（孤儿）代替回滚；顺序由「读者会不会被死链误导」决定，且每个中间态都要有注入失败的判据。派生元数据（索引行、topic 清单）能自动维护就自动维护，但 lint 必须能事后发现漏网。
+
+### L-110 多 action 共用一个参数模型时，必填字段要按 action 在描述里点名
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-11-30
+- Context: MEM3 前置演练用真实端点写 10 个 topic，首轮 12 次里 6 次报 `TOOL_ARGS_INVALID … write 需要 content`；日志显示模型改用 `replace` 的 `old_string`/`new_string`，把事实塞进 `summary`。`MemoryArgs` 用一个模型承载 read/search/append/replace/write/delete，`content` 在 schema 上可选（append 也用它），description 只说「append 追加或 write 的 topic 正文」；换更明确的提示仍有 2 次失败，给严格 JSON 示例也没纠正，最后用首轮成功的短提示才补够。
+- Lesson: 一个 action 参数模型里，**必填字段不能只靠 `model_validator` 报错来教模型**——报错发生在调用之后。要在字段 description 与工具 description 里按 action 点名「write 必须给 content，且不是 old_string/new_string」；字段名能按 action 区分就区分。判据除了参数校验单测，还要有一次弱模型真实写入的体检。
