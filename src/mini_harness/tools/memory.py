@@ -11,15 +11,25 @@ from typing import ClassVar, Literal
 
 from pydantic import Field, model_validator
 
-from mini_harness.memory import MEMORY_BUDGET, MEMORY_SEARCH_LIMIT, MemoryTooLarge
+from mini_harness.memory import (
+    MEMORY_BUDGET,
+    MEMORY_SEARCH_LIMIT,
+    IndexDocument,
+    MemoryState,
+    MemoryStore,
+    MemoryTooLarge,
+)
 from mini_harness.tools.fences import DispatchContext
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolResult
 
 EMPTY_DIGEST = hashlib.sha256(b"").hexdigest()
+_TOPIC_PATTERN = r"^[a-z0-9][a-z0-9-]{0,47}$"
 
 DESCRIPTION = (
-    "读写跨会话记忆（两个 MEMORY.md）。action=read 先读；search 按子串定位行（只读，不替代 read）；"
-    "append 追加；replace 把唯一出现的 old_string 换成 new_string。scope=project 写项目根，"
+    "读写跨会话记忆（两个 MEMORY.md；索引模式下另有 topics/）。action=read 先读；索引模式下 "
+    "read(topic) 读单个 topic；search 按子串定位行（索引模式覆盖索引与该 scope 的全部 topic，"
+    "结果带 index: / topic: 前缀；只读，不替代 read）；append 追加；replace 把唯一出现的 "
+    "old_string 换成 new_string。scope=project 写项目根，"
     "scope=user 写 ~/.mini-harness。只记跨会话仍有用的隐性规则、决策与踩过的坑：一行一条，"
     "不记临时状态、能从代码或仓库直接读出的事实、密钥。更新旧事实用 replace，不要重复 append"
     "（完全相同的追加会被 MEMORY_DUPLICATE 拒绝）。写之前必须先 read（否则 WRITE_WITHOUT_READ），"
@@ -37,6 +47,11 @@ class MemoryArgs(ToolArgs):
         description="read / search / append / replace"
     )
     scope: Literal["project", "user"] = Field(description="project 或 user")
+    topic: str | None = Field(
+        default=None,
+        pattern=_TOPIC_PATTERN,
+        description="read 的目标 topic 名（索引模式）；只接受小写 slug",
+    )
     query: str | None = Field(default=None, description="search 的查询子串")
     content: str | None = Field(default=None, description="append 要追加的正文")
     old_string: str | None = Field(default=None, description="replace 的目标片段")
@@ -50,6 +65,8 @@ class MemoryArgs(ToolArgs):
 
     @model_validator(mode="after")
     def _check_arguments(self) -> MemoryArgs:
+        if self.topic is not None and self.action != "read":
+            raise ValueError("topic 只用于 read")
         if self.action == "search" and not (self.query and self.query.strip()):
             raise ValueError("search 需要非空 query")
         if self.action == "append" and not self.content:
@@ -67,13 +84,8 @@ def _clip_utf8(text: str, limit: int) -> str:
     return encoded[:limit].decode("utf-8", errors="ignore")
 
 
-def _search_body(content: str, query: str) -> str:
-    needle = query.strip().casefold()
-    hits = [
-        (number, line)
-        for number, line in enumerate(content.splitlines(), 1)
-        if needle in line.casefold()
-    ]
+def _render_hits(hits: list[str], query: str) -> str:
+    """把命中行拼成不超过 4096 字节的结果；放不下的部分截断并提示。"""
     if not hits:
         return f"未找到匹配：{query.strip()}"
     # 先把提示的字节留出来，保证最终输出不超过 4096 字节。
@@ -81,19 +93,74 @@ def _search_body(content: str, query: str) -> str:
     chunks: list[str] = []
     used = 0
     truncated = False
-    for number, line in hits:
-        piece = f"{number}: {line}"
-        size = len(piece.encode("utf-8")) + 1
+    for hit in hits:
+        size = len(hit.encode("utf-8")) + 1
         if used + size > limit:
             truncated = True
             break
-        chunks.append(piece)
+        chunks.append(hit)
         used += size
     if not chunks:
-        first = f"{hits[0][0]}: {hits[0][1]}"
-        return _clip_utf8(first, limit) + _SEARCH_HINT
+        return _clip_utf8(hits[0], limit) + _SEARCH_HINT
     body = "\n".join(chunks)
     return body + _SEARCH_HINT if truncated else body
+
+
+def _search_body(content: str, query: str) -> str:
+    needle = query.strip().casefold()
+    return _render_hits(
+        [
+            f"{number}: {line}"
+            for number, line in enumerate(content.splitlines(), 1)
+            if needle in line.casefold()
+        ],
+        query,
+    )
+
+
+def _search_index(store: MemoryStore, scope: str, index: IndexDocument, query: str) -> str:
+    """索引模式：先搜索引，再按 slug 顺序搜该 scope 的全部 topic（含未进索引的孤儿）。"""
+    needle = query.strip().casefold()
+    hits = [
+        f"index:{number}: {line}"
+        for number, line in enumerate(index.body.splitlines(), 1)
+        if needle in line.casefold()
+    ]
+    for topic in store.list_topics(scope):
+        current = store.read_topic(scope, topic.name)
+        if current is None:
+            continue
+        content, _ = current
+        hits.extend(
+            f"topic:{topic.name}:{number}: {line}"
+            for number, line in enumerate(content.splitlines(), 1)
+            if needle in line.casefold()
+        )
+    return _render_hits(hits, query)
+
+
+def _read_topic(store: MemoryStore, state: MemoryState, scope: str, topic: str) -> ToolResult:
+    """按 topic 名读正文；键是 `scope:topic`，与索引的 `scope` 键互不干扰。"""
+    display = store.display(scope)
+    if store.index_document(scope) is None:
+        return ToolResult(
+            "MEMORY_NOT_INDEXED",
+            f"{display} 还不是索引模式（缺 marker）；先运行 "
+            f"minihns memory split --scope {scope} --dry-run 查看拆分计划",
+        )
+    try:
+        current = store.read_topic(scope, topic)
+    except MemoryTooLarge:
+        return ToolResult(
+            "MEMORY_FULL", f"{display} 的 topic {topic!r} 超过 64 KiB，先手工清理再读"
+        )
+    if current is None:
+        names = [item.name for item in store.list_topics(scope)]
+        available = "、".join(names) if names else "（无）"
+        return ToolResult("MEMORY_NOT_FOUND", f"{display} 没有 topic {topic!r}；可用：{available}")
+    content, digest = current
+    state.last_read[f"{scope}:{topic}"] = digest
+    return ToolResult("OK", content if content else "（空 topic）")
 
 
 async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
@@ -104,6 +171,14 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     state = session.memory_state
     scope = args.scope
     display = store.display(scope)
+
+    if args.action == "read" and args.topic is not None:
+        return _read_topic(store, state, scope, args.topic)
+
+    if args.action == "search" and args.query is not None:
+        index = store.index_document(scope)
+        if index is not None:
+            return ToolResult("OK", _search_index(store, scope, index, args.query))
 
     if args.action in {"read", "search"}:
         try:

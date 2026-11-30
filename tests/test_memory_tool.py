@@ -1,7 +1,8 @@
-"""`memory` 工具（MEM1）：固定 scope、CAS、预算与档位/计划约束（seam ②）。"""
+"""`memory` 工具（MEM1 / MEM2）：固定 scope、CAS、预算与档位/计划约束（seam ②）。"""
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import cast
 
@@ -11,6 +12,7 @@ from mini_harness.events import EventLog
 from mini_harness.loop import SessionEnv
 from mini_harness.loop.settings import SessionSettings
 from mini_harness.memory import (
+    INDEX_MARKER,
     MEMORY_BUDGET,
     MEMORY_READ_LIMIT,
     MEMORY_SEARCH_LIMIT,
@@ -31,6 +33,19 @@ class _DenyGate:
 
 def _store(tmp_path: Path) -> FileMemoryStore:
     return FileMemoryStore(project=tmp_path / "MEMORY.md", user=tmp_path / "home" / "MEMORY.md")
+
+
+def _indexed_store(
+    tmp_path: Path, entries: str = "", topics: dict[str, str] | None = None
+) -> FileMemoryStore:
+    """索引模式的项目 store：`entries` 是 marker 之后的索引行，topics 按 slug → 正文落盘。"""
+    store = _store(tmp_path)
+    store.write("project", f"{INDEX_MARKER}\n{entries}")
+    topics_dir = store.topics_dir("project")
+    topics_dir.mkdir(parents=True, exist_ok=True)
+    for name, body in (topics or {}).items():
+        (topics_dir / f"{name}.md").write_text(body, encoding="utf-8")
+    return store
 
 
 def _env(tmp_path: Path, store: FileMemoryStore) -> SessionEnv:
@@ -347,6 +362,140 @@ async def test_search_requires_a_non_empty_query(tmp_path: Path) -> None:
     outcome = await _call(tmp_path, env, {"action": "search", "scope": "project", "query": "  "})
 
     assert outcome.result.outcome == "TOOL_ARGS_INVALID"
+
+
+# --- 索引模式：read(topic) 与跨 topic 检索（MEM2 2A） -----------------------
+
+
+@pytest.mark.asyncio
+async def test_read_topic_returns_the_body_and_records_the_digest(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- pytest 细节\n"}
+    )
+    env = _env(tmp_path, store)
+
+    outcome = await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+
+    assert outcome.result.outcome == "OK"
+    assert outcome.result.content == "- pytest 细节\n"
+    assert (
+        env.memory_state.last_read["project:testing"]
+        == hashlib.sha256("- pytest 细节\n".encode()).hexdigest()
+    )
+
+
+@pytest.mark.asyncio
+async def test_read_missing_topic_lists_available_topics(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path,
+        "- [测试](topics/testing.md) — pytest\n",
+        {"testing": "x\n", "orphan": "y\n"},
+    )
+    env = _env(tmp_path, store)
+
+    outcome = await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "missing"})
+
+    assert outcome.result.outcome == "MEMORY_NOT_FOUND"
+    assert "testing" in outcome.result.content
+    assert "orphan" in outcome.result.content
+    assert env.memory_state.last_read == {}
+
+
+@pytest.mark.asyncio
+async def test_read_topic_in_flat_mode_is_not_indexed(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- 一条\n", encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+
+    assert outcome.result.outcome == "MEMORY_NOT_INDEXED"
+    assert "split" in outcome.result.content
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "- 一条\n"
+
+
+@pytest.mark.asyncio
+async def test_read_orphan_topic_is_allowed(tmp_path: Path) -> None:
+    store = _indexed_store(tmp_path, "", {"orphan": "- 孤儿一条\n"})
+    env = _env(tmp_path, store)
+
+    outcome = await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "orphan"})
+
+    assert outcome.result.outcome == "OK"
+    assert outcome.result.content == "- 孤儿一条\n"
+
+
+@pytest.mark.asyncio
+async def test_read_topic_rejects_an_invalid_slug(tmp_path: Path) -> None:
+    env = _env(tmp_path, _indexed_store(tmp_path))
+
+    outcome = await _call(
+        tmp_path, env, {"action": "read", "scope": "project", "topic": "../secrets"}
+    )
+
+    assert outcome.result.outcome == "TOOL_ARGS_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_read_topic_over_the_limit_is_memory_full(tmp_path: Path) -> None:
+    store = _indexed_store(tmp_path, "", {"big": "x" * (MEMORY_READ_LIMIT + 1)})
+    env = _env(tmp_path, store)
+
+    outcome = await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "big"})
+
+    assert outcome.result.outcome == "MEMORY_FULL"
+
+
+@pytest.mark.asyncio
+async def test_search_covers_the_index_and_every_topic(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path,
+        "- [测试](topics/testing.md) — pnpm 四道门禁\n",
+        {"orphan": "- pnpm 版本 9\n", "testing": "- pnpm-lock.yaml\n"},
+    )
+    env = _env(tmp_path, store)
+
+    outcome = await _call(tmp_path, env, {"action": "search", "scope": "project", "query": "PNPM"})
+
+    assert outcome.result.outcome == "OK"
+    content = outcome.result.content
+    assert "index:2: - [测试](topics/testing.md) — pnpm 四道门禁" in content
+    assert "topic:orphan:1: - pnpm 版本 9" in content
+    assert "topic:testing:1: - pnpm-lock.yaml" in content
+    assert content.index("index:2") < content.index("topic:orphan:1")
+    assert content.index("topic:orphan:1") < content.index("topic:testing:1")
+
+
+@pytest.mark.asyncio
+async def test_search_does_not_take_a_topic(tmp_path: Path) -> None:
+    env = _env(tmp_path, _indexed_store(tmp_path, "", {"testing": "- pnpm\n"}))
+
+    outcome = await _call(
+        tmp_path, env, {"action": "search", "scope": "project", "query": "pnpm", "topic": "testing"}
+    )
+
+    assert outcome.result.outcome == "TOOL_ARGS_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_index_search_does_not_update_last_read(tmp_path: Path) -> None:
+    store = _indexed_store(tmp_path, "", {"testing": "- pnpm\n"})
+    env = _env(tmp_path, store)
+
+    await _call(tmp_path, env, {"action": "search", "scope": "project", "query": "pnpm"})
+
+    assert env.memory_state.last_read == {}
+
+
+@pytest.mark.asyncio
+async def test_index_search_is_capped_at_4096_bytes(tmp_path: Path) -> None:
+    body = "".join(f"- pnpm 事实 {i} " + "x" * 40 + "\n" for i in range(200))
+    env = _env(tmp_path, _indexed_store(tmp_path, "", {"testing": body}))
+
+    outcome = await _call(tmp_path, env, {"action": "search", "scope": "project", "query": "pnpm"})
+
+    assert outcome.result.outcome == "OK"
+    assert len(outcome.result.content.encode("utf-8")) <= MEMORY_SEARCH_LIMIT
+    assert "结果已截断" in outcome.result.content
 
 
 @pytest.mark.asyncio

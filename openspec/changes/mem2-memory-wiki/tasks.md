@@ -11,8 +11,8 @@
 - [ ] 1.2 实现 `FileMemoryStore` 的索引模式（`IndexDocument`、`list_topics`、`read_topic`），跑到 1.1 绿
 - [ ] 1.3 注入判据：`memory/loaded.kind` / `topics[]`（name / bytes / updated）/ `Memory dir` 是唯一绝对路径且索引链接相对它解析 / digest 覆盖 topic 元数据（topic 改一次 → 重发一次）/ 正文不含 topic 内容 / 注入正文 ≤ 8192 / 手改索引 5000 字节 → 截断到 4096 且 `truncated: true`
 - [ ] 1.4 实现 `turn_loop` 的索引注入与摘要，跑到 1.3 绿；确认 `fold` / `replay` 不变
-- [ ] 1.5 检索判据：`search` 跨索引 + topics（含孤儿 topic）、`index:` / `topic:` 前缀、4096 字节上限、大小写不敏感、不更新 `last_read`
-- [ ] 1.6 实现跨 topic `search`，跑到 1.5 绿
+- [x] 1.5 读与检索判据：`read(topic)` 命中并记 `<scope>:<topic>`、不存在 `MEMORY_NOT_FOUND` 列可用 topic、扁平 `MEMORY_NOT_INDEXED`、孤儿可读、非法 slug `TOOL_ARGS_INVALID`；`search` 跨索引 + topics（含孤儿 topic）、`index:` / `topic:<slug>:` 前缀、4096 字节上限、大小写不敏感、不更新 `last_read`
+- [x] 1.6 实现 `read(topic)` 与跨 topic `search`，跑到 1.5 绿
 - [ ] 1.7 lint 判据：死链 / 孤儿 / 重复标题 / 索引超限 / topic 超限 / 缺 marker / 非法行；CLI 退出码 0/1/2；`--json`
 - [ ] 1.8 实现 `lint_memory` 与 `minihns memory lint`，跑到 1.7 绿
 - [ ] 1.9 注入 lint 摘要判据（干净不显示 / 有 finding 一行）与实现
@@ -27,7 +27,7 @@
 - [ ] 2.5 `append` / `replace` 带 `topic` 判据：目标为 topic 时键是 `scope:topic`，与索引写互不干扰；标准文件工具读过 topic 仍不满足先读
 - [ ] 2.6 实现带 `topic` 的 `append` / `replace`，跑到 2.5 绿
 - [ ] 2.7 档位 / 审批 / 预算判据：`read` / `search` 只读；`write` / `delete` 在 read-only 拒绝、ask 问人、计划模式拒绝；索引 4096 / topic 16384 的 `MEMORY_FULL`
-- [ ] 2.8 `TOOL_OUTCOMES` 加 `MEMORY_NOT_FOUND` 与 `MEMORY_NOT_INDEXED`；词表计数与可达性判据同步
+- [x] 2.8 `TOOL_OUTCOMES` 加 `MEMORY_NOT_FOUND` 与 `MEMORY_NOT_INDEXED`；词表计数与可达性判据同步
 
 ## 3. 2C 迁移（split）
 

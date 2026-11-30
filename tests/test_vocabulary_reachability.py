@@ -17,7 +17,7 @@ from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.events.fold import Message, fold
 from mini_harness.goals import GoalPolicy
 from mini_harness.loop import STOP_REASONS
-from mini_harness.memory import MEMORY_BUDGET, FileMemoryStore, MemoryState
+from mini_harness.memory import INDEX_MARKER, MEMORY_BUDGET, FileMemoryStore, MemoryState
 from mini_harness.provider import (
     AssistantTurn,
     FixtureProvider,
@@ -357,6 +357,30 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
         {"action": "append", "scope": "project", "content": "- 重复一条\n"},
         registry=memory_registry,
         session=duplicate_env,
+    )
+
+    # seam ②：MEM2 的两个结果词——扁平模式读 topic、索引模式读不存在的 topic。
+    flat_store = FileMemoryStore(
+        project=tmp_path / "flat" / "MEMORY.md", user=tmp_path / "flat-home" / "MEMORY.md"
+    )
+    flat_store.write("project", "- 扁平一条\n")
+    flat_env = replace(memory_env, memory=flat_store, memory_state=MemoryState())
+    await run(
+        "memory",
+        {"action": "read", "scope": "project", "topic": "testing"},
+        registry=memory_registry,
+        session=flat_env,
+    )
+    indexed_store = FileMemoryStore(
+        project=tmp_path / "indexed" / "MEMORY.md", user=tmp_path / "indexed-home" / "MEMORY.md"
+    )
+    indexed_store.write("project", f"{INDEX_MARKER}\n")
+    indexed_env = replace(memory_env, memory=indexed_store, memory_state=MemoryState())
+    await run(
+        "memory",
+        {"action": "read", "scope": "project", "topic": "missing"},
+        registry=memory_registry,
+        session=indexed_env,
     )
 
     # seam ⑦：委派的两个额度结果词——深度超限与容量耗尽。
