@@ -16,12 +16,14 @@ from mini_harness.memory import (
     MEMORY_BUDGET,
     MEMORY_READ_LIMIT,
     MEMORY_SEARCH_LIMIT,
+    TOPIC_BUDGET,
     FileMemoryStore,
     MemoryState,
 )
 from mini_harness.provider import Provider
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.fences import ApprovalDecision
+from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.memory import memory_tool_definitions
 from tool_harness import dispatch_call
 
@@ -48,7 +50,9 @@ def _indexed_store(
     return store
 
 
-def _env(tmp_path: Path, store: FileMemoryStore) -> SessionEnv:
+def _env(
+    tmp_path: Path, store: FileMemoryStore, *, registry: ToolRegistry | None = None
+) -> SessionEnv:
     log = EventLog.create(tmp_path / "logs", session_id="s-mem")
     settings = SessionSettings(
         workspace=tmp_path,
@@ -60,7 +64,7 @@ def _env(tmp_path: Path, store: FileMemoryStore) -> SessionEnv:
     return SessionEnv(
         provider=cast(Provider, None),
         log=log,
-        registry=ToolRegistry(memory_tool_definitions()),
+        registry=registry if registry is not None else ToolRegistry(memory_tool_definitions()),
         settings=settings,
         memory=store,
         memory_state=MemoryState(),
@@ -802,6 +806,162 @@ async def test_delete_file_failure_leaves_an_orphan_and_can_retry(tmp_path: Path
 
     assert retry.result.outcome == "OK"
     assert not (topics / "testing.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_append_to_topic_requires_read_topic(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 旧\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project"})
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "topic": "testing", "content": "- 新\n"},
+    )
+
+    assert outcome.result.outcome == "WRITE_WITHOUT_READ"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == "- 旧\n"
+
+
+@pytest.mark.asyncio
+async def test_append_to_topic_after_read_writes_body_and_keeps_the_index(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 旧\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "topic": "testing", "content": "- 新\n"},
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert (store.topics_dir("project") / "testing.md").read_text(
+        encoding="utf-8"
+    ) == "- 旧\n- 新\n"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+    again = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "topic": "testing", "content": "- 再一条\n"},
+    )
+
+    assert again.result.outcome == "OK"
+    assert (
+        (store.topics_dir("project") / "testing.md")
+        .read_text(encoding="utf-8")
+        .endswith("- 再一条\n")
+    )
+
+
+@pytest.mark.asyncio
+async def test_replace_in_topic_after_read_changes_the_body_only(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 旧\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {
+            "action": "replace",
+            "scope": "project",
+            "topic": "testing",
+            "old_string": "- 旧",
+            "new_string": "- 新",
+        },
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == "- 新\n"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
+@pytest.mark.asyncio
+async def test_topic_edit_after_external_change_is_stale(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 旧\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+    (store.topics_dir("project") / "testing.md").write_text("- 外部改\n", encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "topic": "testing", "content": "- 新\n"},
+    )
+
+    assert outcome.result.outcome == "STALE_EDIT"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == "- 外部改\n"
+
+
+@pytest.mark.asyncio
+async def test_topic_edit_in_flat_mode_is_not_indexed(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- 一条\n", encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "topic": "testing", "content": "- 新\n"},
+    )
+
+    assert outcome.result.outcome == "MEMORY_NOT_INDEXED"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "- 一条\n"
+
+
+@pytest.mark.asyncio
+async def test_append_to_topic_over_the_topic_budget_is_memory_full(tmp_path: Path) -> None:
+    body = "x" * (TOPIC_BUDGET - 2) + "\n"
+    store = _indexed_store(tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": body})
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "topic": "testing", "content": "- 新\n"},
+    )
+
+    assert outcome.result.outcome == "MEMORY_FULL"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == body
+
+
+@pytest.mark.asyncio
+async def test_a_file_tool_read_does_not_satisfy_the_topic_cas(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 旧\n"}
+    )
+    env = _env(
+        tmp_path,
+        store,
+        registry=ToolRegistry([*file_tool_definitions(), *memory_tool_definitions()]),
+    )
+    topic_path = store.topics_dir("project") / "testing.md"
+
+    read = await dispatch_call(
+        tmp_path, "read", {"file_path": str(topic_path)}, registry=env.registry, session=env
+    )
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "topic": "testing", "content": "- 新\n"},
+    )
+
+    assert read.result.outcome == "OK"
+    assert outcome.result.outcome == "WRITE_WITHOUT_READ"
+    assert topic_path.read_text(encoding="utf-8") == "- 旧\n"
 
 
 @pytest.mark.asyncio

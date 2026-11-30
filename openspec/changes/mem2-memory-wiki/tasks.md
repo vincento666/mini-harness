@@ -24,8 +24,8 @@
 - [x] 2.2 实现 `write_topic`（topic → 索引顺序、索引 upsert、CAS），跑到 2.1 绿
 - [x] 2.3 `delete(topic)` 判据：需先 `read(topic)`、digest 不符 `STALE_EDIT`、先删索引行再删文件、索引删失败无副作用、文件删失败留孤儿可重试
 - [x] 2.4 实现 `delete_topic`，跑到 2.3 绿
-- [ ] 2.5 `append` / `replace` 带 `topic` 判据：目标为 topic 时键是 `scope:topic`，与索引写互不干扰；标准文件工具读过 topic 仍不满足先读
-- [ ] 2.6 实现带 `topic` 的 `append` / `replace`，跑到 2.5 绿
+- [x] 2.5 `append` / `replace` 带 `topic` 判据：目标为 topic 时键是 `scope:topic`，与索引写互不干扰；标准文件工具读过 topic 仍不满足先读
+- [x] 2.6 实现带 `topic` 的 `append` / `replace`，跑到 2.5 绿
 - [ ] 2.7 档位 / 审批 / 预算判据：`read` / `search` 只读；`write` / `delete` 在 read-only 拒绝、ask 问人、计划模式拒绝；索引 4096 / topic 16384 的 `MEMORY_FULL`
 - [x] 2.8 `TOOL_OUTCOMES` 加 `MEMORY_NOT_FOUND` 与 `MEMORY_NOT_INDEXED`；词表计数与可达性判据同步
 

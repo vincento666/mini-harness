@@ -164,6 +164,8 @@ class MemoryStore(Protocol):
 
     def delete_topic(self, scope: str, name: str) -> None: ...
 
+    def write_topic_body(self, scope: str, name: str, content: str) -> str: ...
+
 
 @dataclass
 class MemoryState:
@@ -407,6 +409,16 @@ class FileMemoryStore:
             pass
         except OSError as error:
             raise MemoryTopicDeleteFailed(str(error)) from error
+
+    def write_topic_body(self, scope: str, name: str, content: str) -> str:
+        """只写 topic 正文（`append` / `replace` 用）；索引行不变。"""
+        if not is_valid_slug(name):
+            raise ValueError(f"非法 topic 名：{name}")
+        encoded = content.encode("utf-8")
+        if len(encoded) > TOPIC_BUDGET:
+            raise MemoryTooLarge(f"topic {name}.md 将超过 {TOPIC_BUDGET} 字节上限；先拆分或删减")
+        _atomic_write(self.topics_dir(scope) / f"{name}.md", encoded)
+        return _digest(encoded)
 
 
 FindingKind = Literal[

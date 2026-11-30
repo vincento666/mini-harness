@@ -75,8 +75,14 @@ class MemoryArgs(ToolArgs):
 
     @model_validator(mode="after")
     def _check_arguments(self) -> MemoryArgs:
-        if self.topic is not None and self.action not in {"read", "write", "delete"}:
-            raise ValueError("topic 只用于 read / write / delete")
+        if self.topic is not None and self.action not in {
+            "read",
+            "write",
+            "delete",
+            "append",
+            "replace",
+        }:
+            raise ValueError("topic 只用于 read / write / delete / append / replace")
         if self.action == "delete" and self.topic is None:
             raise ValueError("delete 需要 topic")
         if self.action == "search" and not (self.query and self.query.strip()):
@@ -158,6 +164,36 @@ def _search_index(store: MemoryStore, scope: str, index: IndexDocument, query: s
             if needle in line.casefold()
         )
     return _render_hits(hits, query)
+
+
+def _edit_body(
+    content: str, args: MemoryArgs, display: str
+) -> tuple[str | None, ToolResult | None]:
+    """`append` / `replace` 的正文计算；scope 与 topic 共用同一套语义。"""
+    if args.action == "append":
+        assert args.content is not None
+        needle = args.content.strip()
+        if needle and f"\n{needle}\n" in f"\n{content}\n":
+            return None, ToolResult(
+                "MEMORY_DUPLICATE",
+                f"{display} 已有相同内容，未重复写入；如需更新用 replace",
+            )
+        base = content
+        if base and not base.endswith("\n"):
+            base += "\n"
+        updated = base + args.content
+        if not updated.endswith("\n"):
+            updated += "\n"
+        return updated, None
+    assert args.old_string is not None and args.new_string is not None
+    occurrences = content.count(args.old_string)
+    if occurrences == 0:
+        return None, ToolResult("EDIT_TARGET_NOT_FOUND", f"{display} 里找不到 old_string")
+    if occurrences > 1:
+        return None, ToolResult(
+            "EDIT_TARGET_AMBIGUOUS", f"old_string 在 {display} 里出现 {occurrences} 次"
+        )
+    return content.replace(args.old_string, args.new_string, 1), None
 
 
 def _not_indexed(display: str, scope: str) -> ToolResult:
@@ -289,6 +325,52 @@ def _delete_topic(
     return ToolResult("OK", f"已删除 topic {topic}：索引行与文件都已移除")
 
 
+def _edit_topic(store: MemoryStore, state: MemoryState, scope: str, args: MemoryArgs) -> ToolResult:
+    """`append` / `replace` 的目标是 topic：键为 `<scope>:<topic>`，索引行不动。"""
+    assert args.topic is not None
+    display = store.display(scope)
+    if store.index_document(scope) is None:
+        return _not_indexed(display, scope)
+    topic = args.topic
+    key = f"{scope}:{topic}"
+    expected = state.last_read.get(key)
+    if expected is None:
+        return ToolResult(
+            "WRITE_WITHOUT_READ",
+            f'写 topic {topic} 之前先调用 memory(action="read", scope="{scope}", topic="{topic}")',
+        )
+    try:
+        current = store.read_topic(scope, topic)
+    except MemoryTooLarge:
+        return ToolResult(
+            "MEMORY_FULL", f"{display} 的 topic {topic!r} 超过 64 KiB，先手工清理再写"
+        )
+    if current is None:
+        names = [item.name for item in store.list_topics(scope)]
+        available = "、".join(names) if names else "（无）"
+        return ToolResult("MEMORY_NOT_FOUND", f"{display} 没有 topic {topic!r}；可用：{available}")
+    content, digest = current
+    if digest != expected:
+        return ToolResult("STALE_EDIT", f"topic {topic} 已被外部改动，请重新 read 再写")
+    updated, failure = _edit_body(content, args, f"{display} 的 topic {topic}")
+    if failure is not None:
+        return failure
+    assert updated is not None
+    try:
+        new_digest = store.write_topic_body(scope, topic, updated)
+    except MemoryTooLarge as error:
+        return ToolResult("MEMORY_FULL", str(error))
+    except OSError as error:
+        return ToolResult("TOOL_IO_FAILED", f"写 topic {topic} 失败：{error}")
+    state.last_read[key] = new_digest
+    size = len(updated.encode("utf-8"))
+    percent = min(100, size * 100 // TOPIC_BUDGET)
+    message = f"已更新 topic {topic}：{size}/{TOPIC_BUDGET} 字节（{percent}%）"
+    if percent >= 80:
+        message += "。topic 接近上限，先拆分或删减条目"
+    return ToolResult("OK", message)
+
+
 async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     session = context.session
     if session is None or session.memory is None:
@@ -312,6 +394,9 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     if args.action == "delete":
         return _delete_topic(store, state, scope, args)
 
+    if args.action in {"append", "replace"} and args.topic is not None:
+        return _edit_topic(store, state, scope, args)
+
     if args.action in {"read", "search"}:
         try:
             current = store.read(scope)
@@ -334,7 +419,7 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
             )
         return ToolResult("OK", body)
 
-    if args.action == "append" and store.index_document(scope) is not None:
+    if args.action == "append" and args.topic is None and store.index_document(scope) is not None:
         return ToolResult(
             "MEMORY_NOT_INDEXED",
             f"{display} 是索引模式：不带 topic 的 append 会破坏索引；用 write(topic=…) "
@@ -352,31 +437,10 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     if digest != expected:
         return ToolResult("STALE_EDIT", f"{display} 已被外部改动，请重新 read 再写")
 
-    if args.action == "append":
-        assert args.content is not None
-        needle = args.content.strip()
-        if needle and f"\n{needle}\n" in f"\n{content}\n":
-            return ToolResult(
-                "MEMORY_DUPLICATE",
-                f"{display} 已有相同内容，未重复写入；如需更新用 replace",
-            )
-        base = content
-        if base and not base.endswith("\n"):
-            base += "\n"
-        updated = base + args.content
-        if not updated.endswith("\n"):
-            updated += "\n"
-    else:
-        assert args.old_string is not None and args.new_string is not None
-        occurrences = content.count(args.old_string)
-        if occurrences == 0:
-            return ToolResult("EDIT_TARGET_NOT_FOUND", f"{display} 里找不到 old_string")
-        if occurrences > 1:
-            return ToolResult(
-                "EDIT_TARGET_AMBIGUOUS", f"old_string 在 {display} 里出现 {occurrences} 次"
-            )
-        updated = content.replace(args.old_string, args.new_string, 1)
-
+    updated, failure = _edit_body(content, args, display)
+    if failure is not None:
+        return failure
+    assert updated is not None
     try:
         new_digest = store.write(scope, updated)
     except MemoryTooLarge:
