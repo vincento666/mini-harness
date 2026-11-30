@@ -52,6 +52,18 @@ class MemoryTooLarge(Exception):
     """文件超过读写上限；调用方把它映射成 `MEMORY_FULL`。"""
 
 
+class MemoryNotIndexed(Exception):
+    """扁平模式下不能对 topic 写；调用方映射成 `MEMORY_NOT_INDEXED`。"""
+
+
+class MemoryDuplicate(Exception):
+    """索引里已有同标题的条目；参数是已存在的标题，调用方映射成 `MEMORY_DUPLICATE`。"""
+
+
+class MemoryIndexWriteFailed(Exception):
+    """topic 已写但索引没跟上；调用方映射成 `TOOL_IO_FAILED` 并提示孤儿。"""
+
+
 @dataclass(frozen=True)
 class TopicInfo:
     """索引模式下单个 topic 的元数据；`mtime_ns` 参与复合 digest，不注入。"""
@@ -77,6 +89,15 @@ class IndexDocument:
 
     body: str
     entries: tuple[IndexEntry, ...]
+
+
+@dataclass(frozen=True)
+class TopicWrite:
+    """一次 topic 写入的结果：两个预算读数与新正文 digest（调用方据此续做 CAS）。"""
+
+    topic_bytes: int
+    index_bytes: int
+    digest: str
 
 
 def parse_index(text: str) -> IndexDocument:
@@ -127,6 +148,16 @@ class MemoryStore(Protocol):
 
     def read_topic(self, scope: str, name: str) -> tuple[str, str] | None: ...
 
+    def write_topic(
+        self,
+        scope: str,
+        *,
+        name: str,
+        title: str,
+        summary: str | None,
+        content: str,
+    ) -> TopicWrite: ...
+
 
 @dataclass
 class MemoryState:
@@ -143,6 +174,22 @@ class MemoryState:
 
 def _digest(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+def _atomic_write(path: Path, encoded: bytes) -> None:
+    """同目录临时文件 + fsync + replace：读者不会看到半份。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
 
 
 def _is_index(text: str) -> bool:
@@ -276,20 +323,59 @@ class FileMemoryStore:
         encoded = content.encode("utf-8")
         if len(encoded) > MEMORY_BUDGET:
             raise MemoryTooLarge(f"{self._display[scope]} 将超过 {MEMORY_BUDGET} 字节")
-        path = self._paths[scope]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".MEMORY.md.", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(encoded)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temporary, path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(temporary)
-            raise
+        _atomic_write(self._paths[scope], encoded)
         return _digest(encoded)
+
+    def _write_index_text(self, scope: str, text: str) -> None:
+        _atomic_write(self._paths[scope], text.encode("utf-8"))
+
+    def write_topic(
+        self,
+        scope: str,
+        *,
+        name: str,
+        title: str,
+        summary: str | None,
+        content: str,
+    ) -> TopicWrite:
+        """按「预检 → 写 topic → upsert 索引」的顺序写；顺序的理由见 design D5。"""
+        if not is_valid_slug(name):
+            raise ValueError(f"非法 topic 名：{name}")
+        index = self.index_document(scope)
+        if index is None:
+            raise MemoryNotIndexed(f"{self._display[scope]} 还不是索引模式")
+        for entry in index.entries:
+            if entry.slug != name and entry.title.casefold() == title.casefold():
+                raise MemoryDuplicate(entry.title)
+        encoded = content.encode("utf-8")
+        if len(encoded) > TOPIC_BUDGET:
+            raise MemoryTooLarge(f"topic {name}.md 将超过 {TOPIC_BUDGET} 字节上限；先拆分或删减")
+        line = f"- [{title}](topics/{name}.md)" + (f" — {summary}" if summary else "")
+        lines = index.body.splitlines()
+        replaced = False
+        for number, existing in enumerate(lines):
+            match = _INDEX_ENTRY.fullmatch(existing)
+            if match is not None and match.group(2) == name:
+                lines[number] = line
+                replaced = True
+                break
+        if not replaced:
+            lines.append(line)
+        if len(index.entries) + (0 if replaced else 1) > INDEX_MAX_ENTRIES:
+            raise MemoryTooLarge(f"索引将超过 {INDEX_MAX_ENTRIES} 条上限；先合并或删除条目")
+        updated_index = "\n".join(lines) + "\n"
+        if len(updated_index.encode("utf-8")) > INDEX_BUDGET:
+            raise MemoryTooLarge(f"索引将超过 {INDEX_BUDGET} 字节上限；先合并或删除条目")
+        _atomic_write(self.topics_dir(scope) / f"{name}.md", encoded)
+        try:
+            self._write_index_text(scope, updated_index)
+        except OSError as error:
+            raise MemoryIndexWriteFailed(str(error)) from error
+        return TopicWrite(
+            topic_bytes=len(encoded),
+            index_bytes=len(updated_index.encode("utf-8")),
+            digest=_digest(encoded),
+        )
 
 
 FindingKind = Literal[

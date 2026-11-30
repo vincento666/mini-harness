@@ -12,9 +12,14 @@ from typing import ClassVar, Literal
 from pydantic import Field, model_validator
 
 from mini_harness.memory import (
+    INDEX_BUDGET,
     MEMORY_BUDGET,
     MEMORY_SEARCH_LIMIT,
+    TOPIC_BUDGET,
     IndexDocument,
+    MemoryDuplicate,
+    MemoryIndexWriteFailed,
+    MemoryNotIndexed,
     MemoryState,
     MemoryStore,
     MemoryTooLarge,
@@ -35,6 +40,8 @@ DESCRIPTION = (
     "（完全相同的追加会被 MEMORY_DUPLICATE 拒绝）。写之前必须先 read（否则 WRITE_WITHOUT_READ），"
     "文件被外部改过会返回 STALE_EDIT、需要重新 read。"
     "每个文件上限 8192 字节，接近上限时先合并或删除旧条目。"
+    "索引模式下用 write(topic, title, summary, content) 新建或整体替换 topic，索引行会自动维护；"
+    "替换已存在的 topic 前必须先 read(topic)。"
 )
 
 _SEARCH_HINT = "\n（结果已截断，缩小 query）"
@@ -43,17 +50,19 @@ _SEARCH_HINT = "\n（结果已截断，缩小 query）"
 class MemoryArgs(ToolArgs):
     per_call_mutates: ClassVar[bool] = True
 
-    action: Literal["read", "search", "append", "replace"] = Field(
-        description="read / search / append / replace"
+    action: Literal["read", "search", "append", "replace", "write"] = Field(
+        description="read / search / append / replace / write"
     )
     scope: Literal["project", "user"] = Field(description="project 或 user")
     topic: str | None = Field(
         default=None,
         pattern=_TOPIC_PATTERN,
-        description="read 的目标 topic 名（索引模式）；只接受小写 slug",
+        description="read / write 的目标 topic 名（索引模式）；只接受小写 slug",
     )
     query: str | None = Field(default=None, description="search 的查询子串")
-    content: str | None = Field(default=None, description="append 要追加的正文")
+    content: str | None = Field(default=None, description="append 追加或 write 的 topic 正文")
+    title: str | None = Field(default=None, description="write 的索引标题：非空单行")
+    summary: str | None = Field(default=None, description="write 的索引摘要：单行，可省略")
     old_string: str | None = Field(default=None, description="replace 的目标片段")
     new_string: str | None = Field(default=None, description="replace 的替换正文，可为空串")
 
@@ -65,14 +74,23 @@ class MemoryArgs(ToolArgs):
 
     @model_validator(mode="after")
     def _check_arguments(self) -> MemoryArgs:
-        if self.topic is not None and self.action != "read":
-            raise ValueError("topic 只用于 read")
+        if self.topic is not None and self.action not in {"read", "write"}:
+            raise ValueError("topic 只用于 read / write")
         if self.action == "search" and not (self.query and self.query.strip()):
             raise ValueError("search 需要非空 query")
         if self.action == "append" and not self.content:
             raise ValueError("append 需要非空 content")
         if self.action == "replace" and (self.old_string is None or self.new_string is None):
             raise ValueError("replace 需要 old_string 与 new_string")
+        if self.action == "write":
+            if self.title is None or not self.title.strip():
+                raise ValueError("write 需要非空 title")
+            if "\n" in self.title or "\r" in self.title:
+                raise ValueError("title 必须是单行")
+            if self.summary is not None and ("\n" in self.summary or "\r" in self.summary):
+                raise ValueError("summary 必须是单行")
+            if self.content is None:
+                raise ValueError("write 需要 content")
         return self
 
 
@@ -163,6 +181,71 @@ def _read_topic(store: MemoryStore, state: MemoryState, scope: str, topic: str) 
     return ToolResult("OK", content if content else "（空 topic）")
 
 
+def _write_topic(
+    store: MemoryStore, state: MemoryState, scope: str, args: MemoryArgs
+) -> ToolResult:
+    """新建不要求先读；整体替换按 `<scope>:<topic>` 做 CAS。"""
+    assert args.topic is not None and args.title is not None and args.content is not None
+    display = store.display(scope)
+    if store.index_document(scope) is None:
+        return ToolResult(
+            "MEMORY_NOT_INDEXED",
+            f"{display} 还不是索引模式（缺 marker）；先运行 "
+            f"minihns memory split --scope {scope} --dry-run 查看拆分计划",
+        )
+    topic = args.topic
+    key = f"{scope}:{topic}"
+    try:
+        current = store.read_topic(scope, topic)
+    except MemoryTooLarge:
+        return ToolResult(
+            "MEMORY_FULL", f"{display} 的 topic {topic!r} 超过 64 KiB，先手工清理再写"
+        )
+    if current is not None:
+        expected = state.last_read.get(key)
+        if expected is None:
+            return ToolResult(
+                "WRITE_WITHOUT_READ",
+                f'写 topic {topic} 之前先调用 memory(action="read", scope="{scope}", '
+                f'topic="{topic}")',
+            )
+        if current[1] != expected:
+            return ToolResult("STALE_EDIT", f"topic {topic} 已被外部改动，请重新 read 再写")
+    try:
+        written = store.write_topic(
+            scope, name=topic, title=args.title, summary=args.summary, content=args.content
+        )
+    except MemoryNotIndexed:
+        return ToolResult(
+            "MEMORY_NOT_INDEXED",
+            f"{display} 还不是索引模式（缺 marker）；先运行 minihns memory split",
+        )
+    except MemoryDuplicate as error:
+        return ToolResult(
+            "MEMORY_DUPLICATE",
+            f"索引里已有同标题的条目：{error}；换一个标题，或先 read 再替换原 topic",
+        )
+    except MemoryTooLarge as error:
+        return ToolResult("MEMORY_FULL", str(error))
+    except MemoryIndexWriteFailed as error:
+        return ToolResult(
+            "TOOL_IO_FAILED",
+            f"topic {topic} 已写，索引未更新（lint 会报孤儿）：{error}；"
+            "可用 replace(scope) 修补索引行",
+        )
+    except OSError as error:
+        return ToolResult("TOOL_IO_FAILED", f"写 topic {topic} 失败：{error}")
+    state.last_read[key] = written.digest
+    percent = min(100, written.topic_bytes * 100 // TOPIC_BUDGET)
+    message = (
+        f"已写入 topic {topic}：{written.topic_bytes}/{TOPIC_BUDGET} 字节（{percent}%）；"
+        f"索引 {written.index_bytes}/{INDEX_BUDGET} 字节"
+    )
+    if percent >= 80:
+        message += "。topic 接近上限，先拆分或删减条目"
+    return ToolResult("OK", message)
+
+
 async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     session = context.session
     if session is None or session.memory is None:
@@ -179,6 +262,9 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
         index = store.index_document(scope)
         if index is not None:
             return ToolResult("OK", _search_index(store, scope, index, args.query))
+
+    if args.action == "write":
+        return _write_topic(store, state, scope, args)
 
     if args.action in {"read", "search"}:
         try:
@@ -201,6 +287,13 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
                 f"注入只含前 {MEMORY_BUDGET} 字节，可用 search 定位。）"
             )
         return ToolResult("OK", body)
+
+    if args.action == "append" and store.index_document(scope) is not None:
+        return ToolResult(
+            "MEMORY_NOT_INDEXED",
+            f"{display} 是索引模式：不带 topic 的 append 会破坏索引；用 write(topic=…) "
+            "新建 topic，或用 replace(scope=…) 修索引行",
+        )
 
     expected = state.last_read.get(scope)
     if expected is None:

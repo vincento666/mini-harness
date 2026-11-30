@@ -498,6 +498,183 @@ async def test_index_search_is_capped_at_4096_bytes(tmp_path: Path) -> None:
     assert "结果已截断" in outcome.result.content
 
 
+# --- 索引模式：write(topic) 写路径（MEM2 2B） --------------------------------
+
+
+def _write_call(
+    topic: str,
+    *,
+    title: str = "测试",
+    summary: str | None = "pytest",
+    content: str = "- pytest 细节\n",
+) -> dict[str, object]:
+    return {
+        "action": "write",
+        "scope": "project",
+        "topic": topic,
+        "title": title,
+        "summary": summary,
+        "content": content,
+    }
+
+
+@pytest.mark.asyncio
+async def test_write_creates_a_topic_without_prior_read(tmp_path: Path) -> None:
+    store = _indexed_store(tmp_path)
+    env = _env(tmp_path, store)
+
+    outcome = await _call(tmp_path, env, _write_call("testing"))
+
+    assert outcome.result.outcome == "OK"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == (
+        "- pytest 细节\n"
+    )
+    index = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+    assert "- [测试](topics/testing.md) — pytest" in index
+    read = await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+    assert read.result.outcome == "OK"
+    assert read.result.content == "- pytest 细节\n"
+
+
+@pytest.mark.asyncio
+async def test_write_replacing_a_topic_requires_read(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 旧正文\n"}
+    )
+    env = _env(tmp_path, store)
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, _write_call("testing", content="- 新正文\n"))
+
+    assert outcome.result.outcome == "WRITE_WITHOUT_READ"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == "- 旧正文\n"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
+@pytest.mark.asyncio
+async def test_write_replacing_after_read_updates_body_and_index_line(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — 旧摘要\n", {"testing": "- 旧正文\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        _write_call("testing", title="测试策略", summary="新摘要", content="- 新正文\n"),
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == "- 新正文\n"
+    index = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+    assert "- [测试策略](topics/testing.md) — 新摘要" in index
+    assert "旧摘要" not in index
+
+
+@pytest.mark.asyncio
+async def test_write_after_external_topic_change_is_stale(tmp_path: Path) -> None:
+    store = _indexed_store(
+        tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "- 旧正文\n"}
+    )
+    env = _env(tmp_path, store)
+    await _call(tmp_path, env, {"action": "read", "scope": "project", "topic": "testing"})
+    (store.topics_dir("project") / "testing.md").write_text("- 外部改\n", encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, _write_call("testing", content="- 新正文\n"))
+
+    assert outcome.result.outcome == "STALE_EDIT"
+    assert (store.topics_dir("project") / "testing.md").read_text(encoding="utf-8") == "- 外部改\n"
+
+
+@pytest.mark.asyncio
+async def test_write_index_capacity_is_checked_before_topic_write(tmp_path: Path) -> None:
+    entries = f"- [已有](topics/existing.md) — {'x' * 4000}\n"
+    store = _indexed_store(tmp_path, entries, {"existing": "x\n"})
+    env = _env(tmp_path, store)
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, _write_call("testing", summary="s" * 100))
+
+    assert outcome.result.outcome == "MEMORY_FULL"
+    assert not (store.topics_dir("project") / "testing.md").exists()
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
+@pytest.mark.asyncio
+async def test_write_in_flat_mode_is_not_indexed(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- 一条\n", encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, _write_call("testing"))
+
+    assert outcome.result.outcome == "MEMORY_NOT_INDEXED"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "- 一条\n"
+    assert not (tmp_path / ".minihns" / "memory" / "topics").exists()
+
+
+@pytest.mark.asyncio
+async def test_bare_append_in_index_mode_is_rejected(tmp_path: Path) -> None:
+    store = _indexed_store(tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "x\n"})
+    env = _env(tmp_path, store)
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "append", "scope": "project", "content": "- [新](topics/new.md) — y\n"},
+    )
+
+    assert outcome.result.outcome == "MEMORY_NOT_INDEXED"
+    assert "write(topic" in outcome.result.content
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
+@pytest.mark.asyncio
+async def test_write_duplicate_title_is_rejected(tmp_path: Path) -> None:
+    store = _indexed_store(tmp_path, "- [测试](topics/testing.md) — pytest\n", {"testing": "x\n"})
+    env = _env(tmp_path, store)
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    outcome = await _call(tmp_path, env, _write_call("testing-2", title="测试"))
+
+    assert outcome.result.outcome == "MEMORY_DUPLICATE"
+    assert not (store.topics_dir("project") / "testing-2.md").exists()
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
+@pytest.mark.asyncio
+async def test_write_rejects_multiline_title_or_summary(tmp_path: Path) -> None:
+    env = _env(tmp_path, _indexed_store(tmp_path))
+
+    multiline_title = await _call(tmp_path, env, _write_call("testing", title="甲\n乙"))
+    multiline_summary = await _call(tmp_path, env, _write_call("testing", summary="甲\n乙"))
+
+    assert multiline_title.result.outcome == "TOOL_ARGS_INVALID"
+    assert multiline_summary.result.outcome == "TOOL_ARGS_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_write_index_failure_leaves_an_orphan_topic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _indexed_store(tmp_path)
+    env = _env(tmp_path, store)
+    before = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+
+    def boom(scope: str, text: str) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "_write_index_text", boom)
+    outcome = await _call(tmp_path, env, _write_call("testing"))
+
+    assert outcome.result.outcome == "TOOL_IO_FAILED"
+    assert "已写" in outcome.result.content
+    assert "索引未更新" in outcome.result.content
+    assert (store.topics_dir("project") / "testing.md").exists()
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == before
+
+
 @pytest.mark.asyncio
 async def test_duplicate_append_is_rejected(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))

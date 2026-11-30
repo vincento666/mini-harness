@@ -7,10 +7,10 @@
 
 ## 1. 2A 读路径（索引 + topic 只读）
 
-- [ ] 1.1 布局判据：marker 检测（首条非空行 / 去 BOM）/ 无 marker = 扁平 / slug 校验 / 项目与用户两套路径
-- [ ] 1.2 实现 `FileMemoryStore` 的索引模式（`IndexDocument`、`list_topics`、`read_topic`），跑到 1.1 绿
-- [ ] 1.3 注入判据：`memory/loaded.kind` / `topics[]`（name / bytes / updated）/ `Memory dir` 是唯一绝对路径且索引链接相对它解析 / digest 覆盖 topic 元数据（topic 改一次 → 重发一次）/ 正文不含 topic 内容 / 注入正文 ≤ 8192 / 手改索引 5000 字节 → 截断到 4096 且 `truncated: true`
-- [ ] 1.4 实现 `turn_loop` 的索引注入与摘要，跑到 1.3 绿；确认 `fold` / `replay` 不变
+- [x] 1.1 布局判据：marker 检测（首条非空行 / 去 BOM）/ 无 marker = 扁平 / slug 校验 / 项目与用户两套路径
+- [x] 1.2 实现 `FileMemoryStore` 的索引模式（`IndexDocument`、`list_topics`、`read_topic`），跑到 1.1 绿
+- [x] 1.3 注入判据：`memory/loaded.kind` / `topics[]`（name / bytes / updated）/ `Memory dir` 是唯一绝对路径且索引链接相对它解析 / digest 覆盖 topic 元数据（topic 改一次 → 重发一次）/ 正文不含 topic 内容 / 注入正文 ≤ 8192 / 手改索引 5000 字节 → 截断到 4096 且 `truncated: true`
+- [x] 1.4 实现 `turn_loop` 的索引注入与摘要，跑到 1.3 绿；确认 `fold` / `replay` 不变
 - [x] 1.5 读与检索判据：`read(topic)` 命中并记 `<scope>:<topic>`、不存在 `MEMORY_NOT_FOUND` 列可用 topic、扁平 `MEMORY_NOT_INDEXED`、孤儿可读、非法 slug `TOOL_ARGS_INVALID`；`search` 跨索引 + topics（含孤儿 topic）、`index:` / `topic:<slug>:` 前缀、4096 字节上限、大小写不敏感、不更新 `last_read`
 - [x] 1.6 实现 `read(topic)` 与跨 topic `search`，跑到 1.5 绿
 - [x] 1.7 lint 判据：死链 / 孤儿 / 重复标题 / 索引超限 / topic 超限 / 缺 marker / 非法行；CLI 退出码 0/1/2；`--json`
@@ -20,8 +20,8 @@
 
 ## 2. 2B 写路径（topic CRUD + 索引维护）
 
-- [ ] 2.1 `write(topic)` 判据：新建不要求先读 / 替换已存在 topic 没读 → `WRITE_WITHOUT_READ` / 新建与更新索引行 / 容量预检先于 topic 写 / 索引写失败留孤儿并报 `TOOL_IO_FAILED` / 扁平模式 `MEMORY_NOT_INDEXED` / 索引模式裸 `append` → `MEMORY_NOT_INDEXED` / 重复标题 → `MEMORY_DUPLICATE` / title、summary 含换行被参数校验拒绝
-- [ ] 2.2 实现 `write_topic`（topic → 索引顺序、索引 upsert、CAS），跑到 2.1 绿
+- [x] 2.1 `write(topic)` 判据：新建不要求先读 / 替换已存在 topic 没读 → `WRITE_WITHOUT_READ` / 新建与更新索引行 / 容量预检先于 topic 写 / 索引写失败留孤儿并报 `TOOL_IO_FAILED` / 扁平模式 `MEMORY_NOT_INDEXED` / 索引模式裸 `append` → `MEMORY_NOT_INDEXED` / 重复标题 → `MEMORY_DUPLICATE` / title、summary 含换行被参数校验拒绝
+- [x] 2.2 实现 `write_topic`（topic → 索引顺序、索引 upsert、CAS），跑到 2.1 绿
 - [ ] 2.3 `delete(topic)` 判据：需先 `read(topic)`、digest 不符 `STALE_EDIT`、先删索引行再删文件、索引删失败无副作用、文件删失败留孤儿可重试
 - [ ] 2.4 实现 `delete_topic`，跑到 2.3 绿
 - [ ] 2.5 `append` / `replace` 带 `topic` 判据：目标为 topic 时键是 `scope:topic`，与索引写互不干扰；标准文件工具读过 topic 仍不满足先读
