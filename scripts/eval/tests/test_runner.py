@@ -25,6 +25,8 @@ FIELDS = [
     "steps",
     "tool_calls",
     "input_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
     "output_tokens",
     "first_token_ms",
     "model_latency_ms",
@@ -119,6 +121,8 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert report["steps"] == 3
     assert report["tool_calls"] == 2
     assert report["input_tokens"] == 45
+    assert report["cache_read_tokens"] == 0
+    assert report["cache_write_tokens"] == 0
     assert report["output_tokens"] == 15
     assert report["replay"] == 0
     assert report["bytes_saved"] is None

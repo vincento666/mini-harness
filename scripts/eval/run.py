@@ -35,6 +35,8 @@ REPORT_FIELDS = (
     "steps",
     "tool_calls",
     "input_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
     "output_tokens",
     "first_token_ms",
     "model_latency_ms",
@@ -152,6 +154,8 @@ class Metrics:
     steps: int
     tool_calls: int
     input_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
     output_tokens: int
     first_token_ms: float | None
     model_latency_ms: float | None
@@ -167,9 +171,10 @@ class Metrics:
 def read_metrics(session_dir: Path) -> Metrics:
     logs = sorted(session_dir.glob("*.jsonl"), key=lambda path: path.stat().st_mtime)
     if not logs:
-        return Metrics(0, 0, 0, 0, None, None, 0, 0, 0, 0, 0, 0, None)
+        return Metrics(0, 0, 0, 0, 0, 0, None, None, 0, 0, 0, 0, 0, 0, None)
     log = logs[-1]
-    steps = tool_calls = input_tokens = output_tokens = 0
+    steps = tool_calls = input_tokens = cache_read_tokens = cache_write_tokens = 0
+    output_tokens = 0
     peak_context = compaction_count = tokens_saved = approvals = denials = 0
     model_latency = 0.0
     model_latency_seen = False
@@ -202,10 +207,18 @@ def read_metrics(session_dir: Path) -> Metrics:
                 request_ts[step_id] = ts
         elif event_type == "model/response":
             usage = payload.get("usage") or {}
-            input_tokens += int(usage.get("input_tokens", 0))
+            uncached = int(usage.get("input_tokens", 0) or 0)
+            cache_read = int(usage.get("cache_read_tokens", 0) or 0)
+            cache_write = int(usage.get("cache_write_tokens", 0) or 0)
+            input_tokens += uncached
+            cache_read_tokens += cache_read
+            cache_write_tokens += cache_write
             output_tokens += int(usage.get("output_tokens", 0))
             if payload.get("purpose") != "compaction":
-                peak_context = max(peak_context, int(usage.get("input_tokens", 0) or 0))
+                peak_context = max(
+                    peak_context,
+                    uncached + cache_read + cache_write,
+                )
             if ts is not None and isinstance(step_id, str) and step_id in request_ts:
                 model_latency += ts - request_ts.pop(step_id)
                 model_latency_seen = True
@@ -232,6 +245,8 @@ def read_metrics(session_dir: Path) -> Metrics:
         steps=steps,
         tool_calls=tool_calls,
         input_tokens=input_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
         output_tokens=output_tokens,
         first_token_ms=None,
         model_latency_ms=round(model_latency, 1) if model_latency_seen else None,
@@ -302,6 +317,7 @@ def write_report(
         f"- steps: `{report['steps']}`",
         f"- tool_calls: `{report['tool_calls']}`",
         f"- tokens: `{report['input_tokens']}` in / `{report['output_tokens']}` out",
+        f"- cache: `{report['cache_read_tokens']}` read / `{report['cache_write_tokens']}` write",
         f"- model_latency_ms: `{report['model_latency_ms']}`",
         f"- peak_context: `{report['peak_context']}`",
         f"- compaction_count: `{report['compaction_count']}`",
@@ -431,7 +447,8 @@ def run_task(
     if args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
         cost_usd = round(
             (
-                metrics.input_tokens * args.input_price_per_mtok
+                (metrics.input_tokens + metrics.cache_read_tokens + metrics.cache_write_tokens)
+                * args.input_price_per_mtok
                 + metrics.output_tokens * args.output_price_per_mtok
             )
             / 1_000_000,
@@ -450,6 +467,8 @@ def run_task(
         "steps": metrics.steps,
         "tool_calls": metrics.tool_calls,
         "input_tokens": metrics.input_tokens,
+        "cache_read_tokens": metrics.cache_read_tokens,
+        "cache_write_tokens": metrics.cache_write_tokens,
         "output_tokens": metrics.output_tokens,
         "first_token_ms": metrics.first_token_ms,
         "model_latency_ms": metrics.model_latency_ms,
@@ -482,6 +501,7 @@ def run_task(
         f"success: {report['success']} steps: {metrics.steps} "
         f"tool_calls: {metrics.tool_calls} "
         f"tokens: {metrics.input_tokens}/{metrics.output_tokens} "
+        f"cache: {metrics.cache_read_tokens}/{metrics.cache_write_tokens} "
         f"replay: {replay_exit}"
     )
     return 0
