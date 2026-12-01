@@ -6,7 +6,7 @@
 - [x] 0.2 评测集选型：Terminal-Bench 适配面与 Docker 需求，产物 `docs/reference/eval-runner.md` 的「外部集」一节
 - [x] 0.3 人裁五项（2026-12-01：`docs/verification/eval/<date>`；子进程 `minihns run`；runner 检查 + 人复核；三任务全跑；Terminal-Bench 另立 change）
 - [x] 0.4 写验证契约并通过契约复核（六项检查 + DSH 十项；二轮 GAPS 修正后由人裁接受，2026-12-01；记录 `docs/verification/e1-eval-runner-contract-review.md`）
-- [ ] 0.5 UAT 场次骨架：`docs/verification/e1-eval-runner-uat.md`
+- [x] 0.5 UAT 场次骨架：`docs/verification/e1-eval-runner-uat.md`
 
 ## 1. Runner 骨架（`scripts/eval/`，不进七个 seam 的门禁）
 
