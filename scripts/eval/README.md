@@ -54,9 +54,26 @@ uv run python scripts/eval/run.py \
 
 mock 报告即使复核 pass 也保持 `valid=false`；只有 real 报告复核 pass 才 `valid=true`。
 
+## Harbor adapter
+
+容器内的 adapter 入口是 `scripts/eval/harbor_adapter.py`，只转交不判成功：
+
+```bash
+uv run python scripts/eval/harbor_adapter.py \
+  --workspace /app \
+  --instruction-file /app/instruction.md \
+  --logs-dir /logs/agent \
+  --timeout-sec 600 \
+  --provider openrouter --model qwen/qwen3.8-27b \
+  --api-key-env OPENROUTER_API_KEY \
+  --minihns-command minihns
+```
+
+它把会话 JSONL、`agent.stdout.log` / `agent.stderr.log`（已脱敏）与 `agent_result.json` 写到 `--logs-dir`，不碰 `/logs/verifier`；reward 与 success 由 Harbor 的 `tests/test.sh` 决定。超时返回 124 并写 `timed_out=true`。契约与 deferred 项见 `docs/verification/e1-terminal-bench-adapter-contract.md`。
+
 ## 报告字段
 
-`report.json` 固定 29 字段：
+`report.json` 固定 30 字段：
 
 - 运行信息：`commit`、`provider`、`task`、`split`、`mode`
 - 判定：`success`、`human_review`、`valid`

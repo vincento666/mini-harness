@@ -1,6 +1,6 @@
 # E1 评测 runner 参考
 
-**状态**：2026-12-01 选型文档；runner 实现见 `openspec/changes/e1-eval-runner`，外部集实现另立 `e1-terminal-bench-adapter`。
+**状态**：2026-12-01 选型文档；runner 实现见 `openspec/changes/e1-eval-runner`；外部集最小契约见 `scripts/eval/harbor_adapter.py`（`e1-terminal-bench-adapter`），容器 smoke 因本机 Docker 不可用暂 deferred。
 
 ## 三层形状
 
