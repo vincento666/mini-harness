@@ -21,7 +21,30 @@ DEFAULT_OUT_ROOT = REPO_ROOT / "docs" / "verification" / "eval"
 REQUIRED_TASK_FILES = ("prompt.md", "workspace", "check.py", "meta.json")
 CLI_BOOTSTRAP = "from mini_harness.cli.main import main; raise SystemExit(main())"
 SECRET_ENV_VARS = ("OPENROUTER_API_KEY", "MINIHNS_API_KEY", "DEEPSEEK_API_KEY")
-SECRET_PATTERN = re.compile(r"sk-[A-Za-z0-9_-]{8,}")
+SECRET_PATTERN = re.compile(r"(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{8,}")
+REPORT_FIELDS = (
+    "commit",
+    "provider",
+    "task",
+    "split",
+    "mode",
+    "human_review",
+    "valid",
+    "success",
+    "steps",
+    "tool_calls",
+    "input_tokens",
+    "output_tokens",
+    "first_token_ms",
+    "peak_context",
+    "compaction_count",
+    "bytes_saved",
+    "wall_clock",
+    "max_concurrency",
+    "approvals",
+    "denials",
+    "replay",
+)
 
 
 def redact(text: str) -> str:
@@ -172,6 +195,7 @@ def write_report(
         f"# Eval report: {report['task']} ({report['mode']})",
         "",
         f"- commit: `{report['commit']}`",
+        f"- provider: `{report['provider']}`",
         f"- split: `{report['split']}`",
         f"- human_review: `{report['human_review']}`",
         f"- valid: `{report['valid']}`",
@@ -207,6 +231,10 @@ def review_report(path: Path, status: str, note: str) -> int:
         print(f"report not found: {path}", file=sys.stderr)
         return 2
     report = json.loads(path.read_text(encoding="utf-8"))
+    missing = [field for field in REPORT_FIELDS if field not in report]
+    if missing:
+        print(f"report missing fields: {', '.join(missing)}", file=sys.stderr)
+        return 2
     report["human_review"] = {"status": status, "note": note}
     report["valid"] = status == "pass" and report.get("mode") == "real"
     path.write_text(

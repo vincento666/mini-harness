@@ -116,6 +116,7 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert set(report) == set(FIELDS)
     report_md = (out / "report.md").read_text(encoding="utf-8")
     assert "replay exit: `0`" in report_md
+    assert "- provider: `mock`" in report_md
     assert "- split: `held-in`" in report_md
     assert "- human_review: `None`" in report_md
     assert "- valid: `False`" in report_md
@@ -231,12 +232,40 @@ def test_failed_check_is_not_success(tmp_path: Path) -> None:
     assert report["valid"] is False
 
 
+def test_redaction_keeps_paths_and_redacts_keys() -> None:
+    runner = load_runner()
+    path = "/tmp/mini-eval-fail-task-jfopw3do/workspace"
+    assert runner.redact(path) == path
+
+    redacted = runner.redact("key sk-abcdefghij end")
+    assert "sk-abcdefghij" not in redacted
+    assert "[REDACTED]" in redacted
+
+
+def test_review_rejects_incomplete_report(tmp_path: Path) -> None:
+    report_path = tmp_path / "report.json"
+    original = {"mode": "real"}
+    report_path.write_text(json.dumps(original), encoding="utf-8")
+
+    proc = run("--review-report", str(report_path), "--review-status", "pass")
+
+    assert proc.returncode == 2
+    assert json.loads(report_path.read_text(encoding="utf-8")) == original
+
+
 def test_review_marks_real_report_valid(tmp_path: Path) -> None:
     out = tmp_path / "out"
     out.mkdir()
     report_path = out / "report.json"
     report_path.write_text(
-        json.dumps({"mode": "real", "human_review": None, "valid": False}),
+        json.dumps(
+            {
+                **dict.fromkeys(FIELDS),
+                "mode": "real",
+                "human_review": None,
+                "valid": False,
+            }
+        ),
         encoding="utf-8",
     )
     (out / "report.md").write_text(
@@ -263,7 +292,14 @@ def test_review_marks_real_report_valid(tmp_path: Path) -> None:
 def test_review_mock_stays_invalid(tmp_path: Path) -> None:
     report_path = tmp_path / "report.json"
     report_path.write_text(
-        json.dumps({"mode": "mock", "human_review": None, "valid": False}),
+        json.dumps(
+            {
+                **dict.fromkeys(FIELDS),
+                "mode": "mock",
+                "human_review": None,
+                "valid": False,
+            }
+        ),
         encoding="utf-8",
     )
 
