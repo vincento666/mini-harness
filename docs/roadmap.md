@@ -167,17 +167,21 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 ### MEM 序列：记忆（MEM1 → MEM4）
 
-**一句话**：MEM1 / MEM1b 解决「有没有、干不干净」；MEM2 解决「装不下」；MEM3 解决「可不可信」；MEM4 解决「想不想得起」。每步都有可测的进入条件，不按日历推进。
+**一句话**：MEM1 / MEM1b 解决「有没有、干不干净」；MEM2 解决「装不下」，2026-12-01 由 `memory-thin-tool` 收缩为两个固定文件 + 字符上限；MEM3 / MEM4 需按薄工具重新评估。
 
 | ID | change | 解决的问题 | 状态 | 进入条件 | 出口判据 |
 |---|---|---|---|---|---|
 | MEM1 | `mem1-basic-memory` | 跨会话有没有记忆 | ✅ 2026-11-29 归档 | — | 两 scope 注入、CAS、`replay` 相等 |
 | MEM1b | `mem1b-memory-hygiene` | 8 KiB 内干不干净 | ✅ 2026-11-30 归档 | — | `search` / 去重 / 预算反馈 / 可执行 marker |
-| MEM2 | `mem2-memory-wiki` | 单文件装不下 | ✅ 2026-11-30 归档并合入 main | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
-| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划（演练库已有 10 topic，进入条件满足；待人裁开工） | MEM2 归档且真实 topic ≥ 10，或发现一条与流水矛盾的笔记 | 一次巩固能纠错并记来源；同批日志重放同一条记录；lint 转绿 |
+| MEM2 | `mem2-memory-wiki` | 单文件装不下 | ✅ 2026-11-30 归档；2026-12-01 由 `memory-thin-tool` 薄化 | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
+| MEM2t | `memory-thin-tool` | 索引 / lint / split / CAS 太重 | 进行中（apply；UAT 待人跑） | Hermes 同形调研 + 人裁「薄记忆工具」 | 单工具 add/replace/remove、两文件、2200/1375 字符、冻结注入、`replay` 相等 |
+| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划（待重新评估：topic 结构已删除） | 需按薄工具重新提案 | 一次巩固能纠错并记来源；同批日志重放同一条记录 |
 | MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
 #### MEM2 Wiki 化与渐进披露（`mem2-memory-wiki`）
+
+> 历史形状（2026-11-30 归档）。2026-12-01 的 `memory-thin-tool` 已删除索引 / topic / lint / split / CAS；
+> 现状见 `docs/reference/memory.md` 与 `openspec/changes/memory-thin-tool/`。
 
 - **结构**：`MEMORY.md` 仍是唯一入口，首行标记 `<!-- mini-memory-index v1 -->`；无标记 = 旧扁平模式（全文注入，行为不变）。正文下沉为 topic：项目 `<发现根>/.minihns/memory/topics/<slug>.md`，用户 `$MINIHNS_HOME/memory/topics/<slug>.md`。
 - **索引**：一行 `- [标题](topics/<slug>.md) — 一句话`；预算 **4096 字节 / 32 条**（原「2 KiB / 40 行」在中文下算不过来：40 × ~120 B ≈ 4.8 KiB）。

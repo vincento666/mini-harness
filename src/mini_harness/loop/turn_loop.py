@@ -50,11 +50,7 @@ from mini_harness.memory import (
     MemoryState,
     MemoryStore,
     default_memory_store,
-    lint_memory,
     render_memory,
-)
-from mini_harness.memory import (
-    render_removed as render_memory_removed,
 )
 from mini_harness.provider.contract import (
     AssistantTurn,
@@ -1315,7 +1311,7 @@ def _maybe_emit_contracts(env: SessionEnv, turn_id: str) -> LogWriteFailure | No
 
 
 def _adopt_memory(env: SessionEnv, events: Sequence[EventRecord]) -> None:
-    """resume 时从上一次 `memory/loaded` 回填观察状态，避免重复注入。"""
+    """resume 时从可见的 `memory/loaded` 回填观察状态，避免重复注入。"""
     state = env.memory_state
     for event in events:
         if event.type != "memory/loaded":
@@ -1323,19 +1319,16 @@ def _adopt_memory(env: SessionEnv, events: Sequence[EventRecord]) -> None:
         scope = str(event.payload.get("scope", ""))
         if scope not in SCOPES:
             continue
-        state.last_seq[scope] = event.seq
         if event.payload.get("removed"):
-            state.last_digest.pop(scope, None)
-            state.removed.add(scope)
+            state.last_seq.pop(scope, None)
+            state.absent.add(scope)
         else:
-            digest = str(event.payload.get("digest", ""))
-            if digest:
-                state.last_digest[scope] = digest
-                state.removed.discard(scope)
+            state.last_seq[scope] = event.seq
+            state.absent.discard(scope)
 
 
 def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
-    """装配前观察两个 scope 的 MEMORY.md：首次 / 变了 / 遮蔽后重发，删除则退休。"""
+    """装配前观察两个 scope：会话开始冻结注入，遮蔽后重读当前文件重发一次。"""
     store = env.memory
     if store is None:
         return None
@@ -1343,36 +1336,19 @@ def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
     if isinstance(events, LogReadFailure):
         return None
     state = env.memory_state
-    if not state.last_seq and not state.last_digest:
+    if not state.last_seq and not state.absent:
         _adopt_memory(env, events)
     for scope in SCOPES:
+        if scope in state.absent:
+            continue
         document = store.load(scope)
         if document is None:
-            if scope in state.removed:
-                continue
-            if scope not in state.last_seq and scope not in state.last_digest:
-                continue
-            payload = {
-                "turn_id": turn_id,
-                "scope": scope,
-                "path": store.display(scope),
-                "digest": "",
-                "bytes": 0,
-                "truncated": False,
-                "removed": True,
-                "content": render_memory_removed(store.display(scope)),
-            }
-            record = env.log.append("memory/loaded", payload)
-            if isinstance(record, LogWriteFailure):
-                return record
-            state.last_digest.pop(scope, None)
-            state.removed.add(scope)
-            state.last_seq[scope] = record.seq
+            if scope not in state.last_seq:
+                state.absent.add(scope)
             continue
-        state.removed.discard(scope)
         last_seq = state.last_seq.get(scope)
         shadowed = last_seq is not None and _catalog_shadowed(events, last_seq)
-        if state.last_digest.get(scope) == document.digest and not shadowed:
+        if last_seq is not None and not shadowed:
             continue
         payload = {
             "turn_id": turn_id,
@@ -1381,20 +1357,11 @@ def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
             "digest": document.digest,
             "bytes": document.bytes,
             "truncated": document.truncated,
-            "kind": document.kind,
-            "topics": [
-                {"name": topic.name, "bytes": topic.bytes, "updated": topic.updated}
-                for topic in document.topics
-            ],
-            "content": render_memory(
-                document,
-                lint_findings=len(lint_memory(store, scope)) if document.kind == "index" else 0,
-            ),
+            "content": render_memory(document),
         }
         record = env.log.append("memory/loaded", payload)
         if isinstance(record, LogWriteFailure):
             return record
-        state.last_digest[scope] = document.digest
         state.last_seq[scope] = record.seq
     return None
 

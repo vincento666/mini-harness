@@ -68,15 +68,7 @@ from mini_harness.loop.settings import (
     DEFAULT_SANDBOX,
     DEFAULT_WINDOW,
 )
-from mini_harness.memory import (
-    SCOPES,
-    MemoryAlreadyIndexed,
-    MemorySplitRejected,
-    MemoryTooLarge,
-    default_memory_store,
-    lint_memory,
-    split_memory,
-)
+from mini_harness.memory import default_memory_store
 from mini_harness.metering import collect_usage, pricing_from
 from mini_harness.provider.contract import Provider
 from mini_harness.session.assembly import (
@@ -95,7 +87,6 @@ from mini_harness.tools.fences import STDIN_QUESTION_GATE
 from mini_harness.tools.process_containment import sigterm_cleanup
 
 EXIT_OK = 0
-EXIT_MEMORY_FINDINGS = 1
 EXIT_FENCE_DENIED = 3
 EXIT_CONTEXT_WINDOW_EXCEEDED = 4
 EXIT_ABORTED = 5
@@ -288,18 +279,6 @@ def build_parser() -> argparse.ArgumentParser:
     goal.add_argument("action", choices=("show", "edit", "clear"), nargs="?", default="show")
     goal.add_argument("--max-rounds", type=int, default=None)
     goal.add_argument("objective", nargs="*", help="新的目标正文（整段替换）")
-
-    # `memory` 是离线维护入口：项目锚当前目录（与 `run` 的默认发现根一致），用户锚 MINIHNS_HOME。
-    memory = subcommands.add_parser("memory", help="检查或迁移跨会话记忆（离线）")
-    memory_sub = memory.add_subparsers(dest="memory_action", required=True)
-    memory_lint = memory_sub.add_parser("lint", help="只读检查索引、topic 与 marker")
-    memory_lint.add_argument("--scope", choices=SCOPES, default=None)
-    memory_lint.add_argument("--json", action="store_true")
-    memory_split = memory_sub.add_parser("split", help="把扁平 MEMORY.md 拆成索引 + topic")
-    memory_split.add_argument("--scope", choices=SCOPES, required=True)
-    mode = memory_split.add_mutually_exclusive_group()
-    mode.add_argument("--dry-run", action="store_true", help="只打印计划（默认）")
-    mode.add_argument("--write", action="store_true", help="写 topic 与索引")
     return parser
 
 
@@ -1159,53 +1138,6 @@ def _goal(args: argparse.Namespace) -> int:
     return 0
 
 
-def _memory(args: argparse.Namespace) -> int:
-    if args.memory_action == "split":
-        return _memory_split(args)
-    return _memory_lint(args)
-
-
-def _memory_split(args: argparse.Namespace) -> int:
-    """`minihns memory split`：默认 dry-run；拒绝与失败都返回非零且不写 MEMORY.md。"""
-    store = default_memory_store(workspace=Path.cwd(), discovery_workspace=None, environ=os.environ)
-    scope: str = args.scope
-    dry_run = not args.write
-    try:
-        plan = split_memory(store, scope, dry_run=dry_run)
-    except MemoryAlreadyIndexed as error:
-        print(f"MEMORY_ALREADY_INDEXED: {error}", file=sys.stderr)
-        return EXIT_MEMORY_FINDINGS
-    except (MemorySplitRejected, MemoryTooLarge, OSError) as error:
-        print(f"split 拒绝：{error}", file=sys.stderr)
-        return EXIT_MEMORY_FINDINGS
-    for entry in plan.entries:
-        print(f"{entry.label} → {entry.slug} ({len(entry.body.encode('utf-8'))} 字节)")
-    if dry_run:
-        print(f"dry-run：未写盘；加 --write 执行。共 {len(plan.entries)} 个 topic")
-    else:
-        print(f"已写入 {len(plan.entries)} 个 topic 与索引（{store.display(scope)}）")
-    return EXIT_OK
-
-
-def _memory_lint(args: argparse.Namespace) -> int:
-    """`minihns memory lint`：只读检查，任一 finding 退出 1；省略 scope 时两个都查。"""
-    store = default_memory_store(workspace=Path.cwd(), discovery_workspace=None, environ=os.environ)
-    scopes = (args.scope,) if args.scope is not None else SCOPES
-    findings = [finding for scope in scopes for finding in lint_memory(store, scope)]
-    if args.json:
-        payload = {
-            "findings": [
-                {"scope": finding.scope, "kind": finding.kind, "message": finding.message}
-                for finding in findings
-            ]
-        }
-        print(json.dumps(payload, ensure_ascii=False))
-    else:
-        for finding in findings:
-            print(f"{finding.scope}: {finding.message}")
-    return EXIT_MEMORY_FINDINGS if findings else EXIT_OK
-
-
 def _usage(args: argparse.Namespace) -> int:
     session_id: str = args.session_id
     session_dir = _session_dir(args.session_dir)
@@ -1269,8 +1201,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _usage(args)
     if args.command == "goal":
         return _goal(args)
-    if args.command == "memory":
-        return _memory(args)
     return _replay(args)
 
 

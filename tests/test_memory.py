@@ -1,4 +1,4 @@
-"""MEM1 基础记忆：store 的预算、digest 与原子写（seam ②）。"""
+"""记忆 store：字符上限、digest、原子写与冻结注入（seam ③ / ①）。"""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import pytest
 
 from cli_blackbox import _cli
 from mini_harness.memory import (
-    MEMORY_BUDGET,
-    MEMORY_READ_LIMIT,
+    PROJECT_CHAR_LIMIT,
+    USER_CHAR_LIMIT,
     FileMemoryStore,
     MemoryTooLarge,
     render_memory,
@@ -20,6 +20,11 @@ from mini_harness.memory import (
 
 def _store(tmp_path: Path) -> FileMemoryStore:
     return FileMemoryStore(project=tmp_path / "MEMORY.md", user=tmp_path / "home" / "MEMORY.md")
+
+
+def test_budgets_are_pinned_to_the_spec_values() -> None:
+    assert PROJECT_CHAR_LIMIT == 2200
+    assert USER_CHAR_LIMIT == 1375
 
 
 def test_load_returns_content_digest_and_bytes(tmp_path: Path) -> None:
@@ -43,18 +48,29 @@ def test_load_missing_file_is_none(tmp_path: Path) -> None:
     assert _store(tmp_path).load("user") is None
 
 
-def test_load_truncates_oversize_at_a_utf8_boundary(tmp_path: Path) -> None:
+def test_project_load_truncates_at_character_limit(tmp_path: Path) -> None:
     project = tmp_path / "MEMORY.md"
-    # 每个字符 3 字节；9000 字节处落在一个汉字中间，截断必须回退到边界。
-    project.write_text("记" * 4000, encoding="utf-8")
+    project.write_text("记" * (PROJECT_CHAR_LIMIT + 10), encoding="utf-8")
 
     doc = _store(tmp_path).load("project")
 
     assert doc is not None
     assert doc.truncated is True
-    assert doc.bytes <= MEMORY_BUDGET
-    assert doc.content == "记" * (MEMORY_BUDGET // 3)
+    assert doc.content == "记" * PROJECT_CHAR_LIMIT
+    assert doc.bytes == PROJECT_CHAR_LIMIT * 3
     assert doc.digest == hashlib.sha256(project.read_bytes()).hexdigest()
+
+
+def test_user_load_truncates_at_character_limit(tmp_path: Path) -> None:
+    user = tmp_path / "home" / "MEMORY.md"
+    user.parent.mkdir()
+    user.write_text("x" * (USER_CHAR_LIMIT + 1), encoding="utf-8")
+
+    doc = _store(tmp_path).load("user")
+
+    assert doc is not None
+    assert doc.truncated is True
+    assert doc.content == "x" * USER_CHAR_LIMIT
 
 
 def test_load_decodes_invalid_utf8_with_replacement(tmp_path: Path) -> None:
@@ -82,49 +98,37 @@ def test_render_frames_the_body_and_escapes_the_closing_tag(tmp_path: Path) -> N
     assert rendered.count("</system-reminder>") == 1
 
 
-def test_render_marks_truncation(tmp_path: Path) -> None:
+def test_render_marks_truncation_without_read_or_search_hints(tmp_path: Path) -> None:
     project = tmp_path / "MEMORY.md"
-    project.write_text("x" * (MEMORY_BUDGET + 10), encoding="utf-8")
+    project.write_text("x" * (PROJECT_CHAR_LIMIT + 10), encoding="utf-8")
     doc = _store(tmp_path).load("project")
     assert doc is not None and doc.truncated
 
     rendered = render_memory(doc)
 
-    assert f"truncated MEMORY.md to {MEMORY_BUDGET} bytes" in rendered
-    assert 'memory(action="search")' in rendered
-    assert 'memory(action="read")' in rendered
+    assert f"truncated MEMORY.md to {PROJECT_CHAR_LIMIT} characters" in rendered
+    assert 'memory(action="remove")' in rendered
+    assert 'memory(action="search")' not in rendered
+    assert 'memory(action="read")' not in rendered
+    assert "Memory dir" not in rendered
 
 
-def test_read_returns_full_text_and_digest(tmp_path: Path) -> None:
+def test_read_returns_full_text(tmp_path: Path) -> None:
     project = tmp_path / "MEMORY.md"
     project.write_text("- 一条\n", encoding="utf-8")
 
-    content, digest = _store(tmp_path).read("project")  # type: ignore[misc]
-
-    assert content == "- 一条\n"
-    assert digest == hashlib.sha256(project.read_bytes()).hexdigest()
+    assert _store(tmp_path).read("project") == "- 一条\n"
 
 
 def test_read_missing_file_is_none(tmp_path: Path) -> None:
     assert _store(tmp_path).read("user") is None
 
 
-def test_read_rejects_a_file_over_the_read_limit(tmp_path: Path) -> None:
-    project = tmp_path / "MEMORY.md"
-    project.write_text("x" * (MEMORY_READ_LIMIT + 1), encoding="utf-8")
-
-    with pytest.raises(MemoryTooLarge):
-        _store(tmp_path).read("project")
-
-
-def test_write_creates_parent_directories_and_returns_digest(tmp_path: Path) -> None:
-    store = _store(tmp_path)
-
-    digest = store.write("user", "- 新事实\n")
+def test_write_creates_parent_directories(tmp_path: Path) -> None:
+    _store(tmp_path).write("user", "- 新事实\n")
 
     target = tmp_path / "home" / "MEMORY.md"
     assert target.read_text(encoding="utf-8") == "- 新事实\n"
-    assert digest == hashlib.sha256(target.read_bytes()).hexdigest()
 
 
 def test_write_rejects_over_budget_without_touching_the_file(tmp_path: Path) -> None:
@@ -132,7 +136,7 @@ def test_write_rejects_over_budget_without_touching_the_file(tmp_path: Path) -> 
     project.write_text("- 旧\n", encoding="utf-8")
 
     with pytest.raises(MemoryTooLarge):
-        _store(tmp_path).write("project", "x" * (MEMORY_BUDGET + 1))
+        _store(tmp_path).write("project", "x" * (PROJECT_CHAR_LIMIT + 1))
 
     assert project.read_text(encoding="utf-8") == "- 旧\n"
 
@@ -208,6 +212,20 @@ def _stop() -> dict[str, object]:
     return {"content": "好", "finish_reason": "stop"}
 
 
+def _memory_call(action: str, **arguments: object) -> dict[str, object]:
+    return {
+        "content": "",
+        "finish_reason": "tool_calls",
+        "tool_calls": [
+            {
+                "id": "c1",
+                "name": "memory",
+                "arguments": {"action": action, "scope": "project", **arguments},
+            }
+        ],
+    }
+
+
 def test_first_turn_loads_both_scopes_into_context(tmp_path: Path) -> None:
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -221,6 +239,8 @@ def test_first_turn_loads_both_scopes_into_context(tmp_path: Path) -> None:
     rows = _rows(tmp_path)
     loaded = _loaded(_payloads(rows, "memory/loaded"))
     assert [item["scope"] for item in loaded] == ["project", "user"]
+    assert "kind" not in loaded[0]
+    assert "topics" not in loaded[0]
     context = _payloads(rows, "context/assembled")[0]
     messages = context["messages"]  # type: ignore[index]
     joined = "\n".join(str(message["content"]) for message in messages)
@@ -242,7 +262,7 @@ def test_unchanged_memory_is_not_reemitted(tmp_path: Path) -> None:
     assert [item["scope"] for item in loaded] == ["project", "user"]
 
 
-def test_a_change_mid_session_is_reemitted(tmp_path: Path) -> None:
+def test_a_change_mid_session_is_not_reemitted(tmp_path: Path) -> None:
     workspace = tmp_path / "ws"
     workspace.mkdir()
     (workspace / "MEMORY.md").write_text("- 旧事实\n", encoding="utf-8")
@@ -258,12 +278,11 @@ def test_a_change_mid_session_is_reemitted(tmp_path: Path) -> None:
     )
 
     loaded = _loaded(_payloads(_rows(tmp_path), "memory/loaded"))
-    assert [item["scope"] for item in loaded] == ["project", "user", "project"]
-    assert loaded[-1]["digest"] != loaded[0]["digest"]
-    assert "新事实" in str(loaded[-1]["content"])
+    assert [item["scope"] for item in loaded] == ["project", "user"]
+    assert "新事实" not in str(loaded[0]["content"])
 
 
-def test_a_deleted_memory_emits_a_removal(tmp_path: Path) -> None:
+def test_a_deleted_memory_is_not_retired(tmp_path: Path) -> None:
     workspace = tmp_path / "ws"
     workspace.mkdir()
     (workspace / "MEMORY.md").write_text("- 一条\n", encoding="utf-8")
@@ -273,10 +292,26 @@ def test_a_deleted_memory_emits_a_removal(tmp_path: Path) -> None:
     _run(tmp_path, workspace, home, _fixture(tmp_path, _bash("rm MEMORY.md"), _stop()))
 
     loaded = _loaded(_payloads(_rows(tmp_path), "memory/loaded"))
-    removal = [item for item in loaded if item.get("removed")]
-    assert len(removal) == 1
-    assert removal[0]["scope"] == "project"
-    assert "Memory removed" in str(removal[0]["content"])
+    assert [item["scope"] for item in loaded] == ["project"]
+    assert all(not item.get("removed") for item in loaded)
+    assert "Memory removed" not in str(loaded[0]["content"])
+
+
+def test_a_memory_file_created_mid_session_is_not_injected(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+
+    _run(
+        tmp_path,
+        workspace,
+        home,
+        _fixture(tmp_path, _bash("printf -- '- 新事实\\n' > MEMORY.md"), _stop()),
+    )
+
+    loaded = _loaded(_payloads(_rows(tmp_path), "memory/loaded"))
+    assert loaded == []
 
 
 def test_replay_does_not_read_the_current_file(tmp_path: Path) -> None:
@@ -302,20 +337,6 @@ def test_replay_does_not_read_the_current_file(tmp_path: Path) -> None:
     assert "error/replay" not in proc.stderr
 
 
-def _memory_call(action: str, **arguments: object) -> dict[str, object]:
-    return {
-        "content": "",
-        "finish_reason": "tool_calls",
-        "tool_calls": [
-            {
-                "id": "c1",
-                "name": "memory",
-                "arguments": {"action": action, "scope": "project", **arguments},
-            }
-        ],
-    }
-
-
 def test_a_fact_written_by_the_tool_is_recalled_in_a_new_session(tmp_path: Path) -> None:
     workspace = tmp_path / "ws"
     workspace.mkdir()
@@ -327,8 +348,7 @@ def test_a_fact_written_by_the_tool_is_recalled_in_a_new_session(tmp_path: Path)
         home,
         _fixture(
             tmp_path,
-            _memory_call("read"),
-            _memory_call("append", content="- 项目用 pnpm\n"),
+            _memory_call("add", content="- 项目用 pnpm\n"),
             _stop(),
         ),
     )
@@ -377,6 +397,61 @@ def test_project_memory_anchors_the_discovery_root_in_default_mode(tmp_path: Pat
     assert [item["scope"] for item in loaded] == ["project"]
     assert loaded[0]["path"] == "MEMORY.md"
     assert "项目根事实" in str(loaded[0]["content"])
+
+
+def test_project_memory_is_writable_as_a_plain_file_when_workspace_covers_it(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "MEMORY.md").write_text("- 旧事实\n", encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    fixture = _fixture(
+        tmp_path,
+        {
+            "content": "",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+                {
+                    "id": "c1",
+                    "name": "read",
+                    "arguments": {"file_path": "MEMORY.md"},
+                }
+            ],
+        },
+        {
+            "content": "",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+                {
+                    "id": "c2",
+                    "name": "write",
+                    "arguments": {"file_path": "MEMORY.md", "content": "- 文件工具写\n"},
+                }
+            ],
+        },
+        _stop(),
+    )
+
+    _run(tmp_path, workspace, home, fixture)
+
+    assert (workspace / "MEMORY.md").read_text(encoding="utf-8") == "- 文件工具写\n"
+    loaded = _loaded(_payloads(_rows(tmp_path), "memory/loaded"))
+    assert [item["scope"] for item in loaded] == ["project"]
+    assert "旧事实" in str(loaded[0]["content"])
+
+
+def test_the_memory_subcommand_is_gone(tmp_path: Path) -> None:
+    proc = _cli("memory", "lint", cwd=tmp_path, env={"MINIHNS_HOME": str(tmp_path / "home")})
+
+    assert proc.returncode == 2
+    assert "memory" not in proc.stdout.lower()
+
+    help_proc = _cli("--help", cwd=tmp_path, env={"MINIHNS_HOME": str(tmp_path / "home")})
+
+    assert help_proc.returncode == 0
+    assert "memory" not in help_proc.stdout.lower()
 
 
 def test_resume_does_not_reload_unchanged_memory(tmp_path: Path) -> None:
