@@ -18,7 +18,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TASKS_ROOT = Path(__file__).resolve().parent / "tasks"
 DEFAULT_OUT_ROOT = REPO_ROOT / "docs" / "verification" / "eval"
-REQUIRED_TASK_FILES = ("prompt.md", "workspace", "check.py")
+REQUIRED_TASK_FILES = ("prompt.md", "workspace", "check.py", "meta.json")
 CLI_BOOTSTRAP = "from mini_harness.cli.main import main; raise SystemExit(main())"
 SECRET_ENV_VARS = ("OPENROUTER_API_KEY", "MINIHNS_API_KEY", "DEEPSEEK_API_KEY")
 SECRET_PATTERN = re.compile(r"sk-[A-Za-z0-9_-]{8,}")
@@ -40,6 +40,53 @@ def discover_tasks(tasks_root: Path) -> dict[str, Path]:
         if entry.is_dir() and all((entry / name).exists() for name in REQUIRED_TASK_FILES):
             tasks[entry.name] = entry
     return tasks
+
+
+def task_split(task_dir: Path) -> str:
+    meta = json.loads((task_dir / "meta.json").read_text(encoding="utf-8"))
+    split = meta.get("split")
+    if split not in {"held-in", "held-out"}:
+        raise ValueError(f"{task_dir.name}: meta.json split must be held-in or held-out")
+    return split
+
+
+def task_text(task_dir: Path) -> str:
+    parts = [(task_dir / "prompt.md").read_text(encoding="utf-8")]
+    for path in sorted((task_dir / "workspace").rglob("*")):
+        if path.is_file() and path.suffix.lower() in {
+            ".md",
+            ".txt",
+            ".py",
+            ".json",
+            ".toml",
+            ".yaml",
+            ".yml",
+        }:
+            parts.append(path.read_text(encoding="utf-8", errors="replace"))
+    return "\n".join(parts)
+
+
+def check_leaks(tasks: dict[str, Path]) -> int:
+    held_out = {
+        name: task_text(task_dir)
+        for name, task_dir in tasks.items()
+        if task_split(task_dir) == "held-out"
+    }
+    for name, task_dir in tasks.items():
+        if task_split(task_dir) != "held-in":
+            continue
+        text = task_text(task_dir)
+        for other, other_text in held_out.items():
+            for line in other_text.splitlines():
+                line = line.strip()
+                if len(line) < 20 or line not in text:
+                    continue
+                print(
+                    f"leak: {name} contains held-out text from {other}: {line[:80]}",
+                    file=sys.stderr,
+                )
+                return 2
+    return 0
 
 
 def git_commit() -> str:
@@ -115,6 +162,7 @@ def write_report(
     workspace: Path,
     session_log: Path | None,
     replay_exit: int,
+    split: str,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "report.json").write_text(
@@ -125,6 +173,7 @@ def write_report(
         f"# Eval report: {report['task']} ({report['mode']})",
         "",
         f"- commit: `{report['commit']}`",
+        f"- split: `{split}`",
         f"- success: `{report['success']}`",
         f"- steps: `{report['steps']}`",
         f"- tool_calls: `{report['tool_calls']}`",
@@ -229,9 +278,19 @@ def run_task(
         "denials": 0,
         "replay": replay_exit,
     }
-    write_report(out_dir, report, check, agent, workspace, session_log, replay_exit)
+    write_report(
+        out_dir,
+        report,
+        check,
+        agent,
+        workspace,
+        session_log,
+        replay_exit,
+        task_split(task_dir),
+    )
     print(
         f"[{task_id}] report: {out_dir / 'report.json'} "
+        f"split: {task_split(task_dir)} "
         f"success: {report['success']} steps: {steps} "
         f"tool_calls: {tool_calls} tokens: {input_tokens}/{output_tokens} "
         f"replay: {replay_exit}"
@@ -259,6 +318,13 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     tasks = discover_tasks(TASKS_ROOT)
+    try:
+        leak = check_leaks(tasks)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if leak != 0:
+        return leak
     out_root = args.out or DEFAULT_OUT_ROOT / datetime.now().strftime("%Y-%m-%d")
     if args.task == "all":
         if not tasks:

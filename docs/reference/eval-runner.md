@@ -12,6 +12,12 @@
 
 `check.py` 在复制后的 `workspace/` 里运行，cwd 就是它；退出码 0 = `success`。需要看模型行为时读 `EVAL_SESSION_LOG` 指向的 JSONL：`tool/call` 的 `name` / `arguments` 可数 `read`、`write`、`bash` 次数，`model/response` 的 `content` 可判最终答复。这样 check 判的是「做了什么 + 结果如何」，不依赖模型自报。
 
+## 任务目录与划分
+
+任务目录必需 `prompt.md` / `workspace/` / `check.py` / `meta.json`；`meta.json` 只放 `split`，值为 `held-in` 或 `held-out`。`mock.json` 仅 mock 模式需要。
+
+runner 启动前做一次泄漏筛查：把每个 held-out 任务的 `prompt.md` 与 `workspace/` 文本按行拆开，任何长度 ≥20 的行出现在 held-in 的 `prompt.md` 或 `workspace/` 里就报 `leak` 并退出 2。这是对「held-in 请求体不含 held-out 文本」的静态前置检查；真实 provider 的系统提示与工具描述由 runner 统一生成，不会混入任务文本。
+
 ## 输出布局
 
 - 单任务：`<out>/report.json` + `report.md`。

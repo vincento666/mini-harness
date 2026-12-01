@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import subprocess
 import sys
@@ -41,6 +42,53 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
     )
+
+
+def load_runner():
+    spec = importlib.util.spec_from_file_location("eval_run", RUN)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def write_task(
+    root: Path,
+    name: str,
+    split: str,
+    prompt: str,
+    workspace: str = "clean\n",
+) -> None:
+    task = root / name
+    (task / "workspace").mkdir(parents=True)
+    (task / "prompt.md").write_text(prompt, encoding="utf-8")
+    (task / "workspace" / "note.txt").write_text(workspace, encoding="utf-8")
+    (task / "check.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+    (task / "meta.json").write_text(json.dumps({"split": split}), encoding="utf-8")
+
+
+def test_leak_screen_passes_clean_tasks(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "held-in", "held-in", "fix the code\n")
+    write_task(
+        root,
+        "held-out",
+        "held-out",
+        "a unique held-out sentence that is long enough\n",
+    )
+
+    runner = load_runner()
+    assert runner.check_leaks(runner.discover_tasks(root)) == 0
+
+
+def test_leak_screen_rejects_copied_held_out_text(tmp_path: Path) -> None:
+    secret = "held-out-only sentence that must not appear in held-in"
+    root = tmp_path / "tasks"
+    write_task(root, "held-in", "held-in", f"prefix {secret}\n")
+    write_task(root, "held-out", "held-out", secret + "\n")
+
+    runner = load_runner()
+    assert runner.check_leaks(runner.discover_tasks(root)) == 2
 
 
 def test_mock_run_creates_report(tmp_path: Path) -> None:
