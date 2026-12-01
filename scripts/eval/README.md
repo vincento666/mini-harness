@@ -4,11 +4,16 @@
 
 ## 跑什么
 
-三个最小任务，按 `meta.json` 分 held-in / held-out：
+六个最小任务，按 `meta.json` 分 held-in / held-out：
 
 1. **单文件修完并跑测试**：`fix-tests`（held-in）——`calc.py` 两个 TODO，判 pytest 通过、只改 `calc.py`。
 2. **跨文件回答**：`cross-file-answer`（held-in）——三份文档 + 一个综合问题，判读取覆盖、只读、最终答复含关键事实。
 3. **小重构**：`small-refactor`（held-out）——两个文件各改一处 + 一次 bash 跑测试，判 pytest 通过、两个源文件被改、工具调用数。
+4. **办公汇总**：`office-quarterly-report`（held-in）——CSV + 口径说明 → 汇总报告，判计算值、读取覆盖、只新增 `report.md`。
+5. **多跳检索**：`multi-hop-supply-chain`（held-in）——四份文档链式推理出交付结论，判四跳事实、只读。
+6. **客服分诊**：`support-ticket-triage`（held-in）——政策 + 工单 → 升级/退款决策与回复，判政策依据与回复要点。
+
+第 4–6 个任务按 OfficeBench、MuSiQue / FRAMES / GAIA、τ-bench 的公开任务形状自建，不是原始子集；来源与适配差异见 `docs/reference/eval-task-sources.md`。
 
 ## 任务格式
 

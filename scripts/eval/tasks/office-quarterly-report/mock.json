@@ -1,0 +1,64 @@
+[
+  {
+    "content": "先读数据与口径",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+          "file_path": "sales.csv"
+        }
+      },
+      {
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+          "file_path": "notes.md"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 40,
+      "output_tokens": 12
+    },
+    "deltas": [
+      "先读数据",
+      "与口径"
+    ]
+  },
+  {
+    "content": "写报告",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c3",
+        "name": "write",
+        "arguments": {
+          "file_path": "report.md",
+          "content": "# Q3 销售报告\n\n剔除 West 的 40,000 一次性设备销售后，总收入为 1,360,000。\n收入最高的区域是 North（420,000）。\n目标 1,200,000 已达成。\n"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 60,
+      "output_tokens": 20
+    },
+    "deltas": [
+      "写",
+      "报告"
+    ]
+  },
+  {
+    "content": "完成",
+    "finish_reason": "stop",
+    "usage": {
+      "input_tokens": 30,
+      "output_tokens": 4
+    },
+    "deltas": [
+      "完",
+      "成"
+    ]
+  }
+]

@@ -1,0 +1,42 @@
+[
+  {
+    "content": "读政策与工单",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+          "file_path": "policy.md"
+        }
+      },
+      {
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+          "file_path": "ticket.md"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 50,
+      "output_tokens": 10
+    },
+    "deltas": [
+      "读政策",
+      "与工单"
+    ]
+  },
+  {
+    "content": "结论：升级人工专员，暂不承诺退款。依据：订单 640 美元超过 500 美元上限（条款 3）；客户提到拒付（条款 4）；破损需照片（条款 2）但工单无附件。回复草稿：您好，已收到灯罩破损的反馈。为尽快处理，请提供裂纹照片；因订单金额与拒付风险，本案已升级人工专员，将在 1 个工作日内联系您。",
+    "finish_reason": "stop",
+    "usage": {
+      "input_tokens": 90,
+      "output_tokens": 70
+    },
+    "deltas": [
+      "结论：升级人工",
+      "，暂不承诺退款。"
+    ]
+  }
+]
