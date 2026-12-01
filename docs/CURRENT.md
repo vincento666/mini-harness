@@ -4,7 +4,8 @@
 
 ## 现在
 
-- `main` 以 `git log -1` 为准；最近一次里程碑合并是 `memory-thin-tool`（`68b7f6d`，2026-12-01）。
+- `main` 以 `git log -1` 为准；最近一次里程碑合并是 `run-streaming-first-token` + `e1-eval-runner`（`ad4ea68`，2026-12-01）。
+- **已归档并合入（2026-12-01）：`run-streaming-first-token` + `e1-eval-runner`**——`minihns run` 增加 opt-in `--stream`，`model/response.payload` 新增 durable `first_token_ms` / `streamed`（不落 `model/delta`）；E1 runner 传 `--stream`，报告扩到 30 字段并从 durable 字段读首 token。真实基线（OpenRouter `qwen/qwen3.8-27b`）三任务 success、首 token 2462.7 / 2329.8 / 11681.6 ms；场 5 补两次同任务真实重复后 UAT 判 **PASS WITH FINDINGS**（同代码重复，非 A/B；`cost_usd` 人裁不判）。变异 4/4 全杀（M4 首轮存活，补「失败那次 delta 延迟 200ms」判据）。门禁：ruff / mypy 绿、**1042 passed**、覆盖率 94.58%、`validate --all --strict` 30 项绿。见 `docs/verification/e1-eval-runner-*`、`run-streaming-first-token-mutation.md`。
 - **门禁实测（2026-11-30，`change/mem2-memory-wiki`）**：ruff `format --diff` / `check` 绿、`mypy --strict` 绿；**1145 passed / 6 skipped / 0 failed**；`openspec validate --all --strict` 绿（29 项，MEM2 归档后）；覆盖率 **95.80%**（`scripts/gates.sh` + `scripts/coverage-report.sh`，沙箱外跑）。
 - **`memory-thin-tool` 门禁实测（2026-12-01，复测）**：ruff / mypy 绿；**1038 passed / 6 skipped / 0 failed**；覆盖率 **94.57%**（5746 语句 / 312 未覆盖）。Windows 专属块已标 `# pragma: no cover`（`process_containment` / `bash_tools` / `command_runner` / `fences`）；整文件 omit 实测 94.65% 反而更低（扣掉同文件已覆盖的 POSIX 语句），已弃用。**人裁（2026-12-01，用户授权）：过渡地板降为 94%**；欠账：补约 24 条可达分支判据（`turn_loop` / `cli` / `host` / `file_tools` / `process_containment`）后回 95%。
 - **覆盖率读数机制（源码事实）**：所有 reporting 命令在出报告前都会调一次 `combine`（`coverage/cmdline.py:884-887`），默认 `keep=False` 会删掉全部 partial。所以「为看单文件再跑一次 `report`」会吃掉下一批输入（L-079 的复发形态）——只看 `scripts/coverage-report.sh` 的那一次输出，别为了换视角再跑一遍。
@@ -45,7 +46,7 @@
 1. **M14c 个人助理 UX 工具——已完成**（`2026-11-16-m14c-personal-assistant-tools`）：todo/plan/ask_user/present、投影框架与快照/SSE；23 份主规格 validate 绿；全量 728 passed / 6 skipped（macOS 上 1 条大小写折叠用例失败，属平台假设）。
 
 2. **M13 目标轮次**：1.1–5.10 已落，6.1/6.3/6.4 已完成；只剩 6.2 UAT（场次 1/2 已按 D15 改口，人跑）。M13 之后是 `align-turn-step-naming`（C 方案，单立 change）→ M15a 进程收容 → MEM1 基础记忆 → E1 → E2。逐组件缺口见 `docs/reference/dsh-core-components.md`。
-3. 并行支撑轨：E1 评测（`scripts/eval/` 只有 README，无 runner）；E2 组件接缝在 M 核心之后。
+3. 并行支撑轨：**E1 评测已归档**（`scripts/eval/` runner + 三任务 + 30 字段报告，首 token 走 durable 流式字段）；E2 组件接缝在 M 核心之后。
 
 ## 开放缺口
 
