@@ -67,3 +67,9 @@ uv run python scripts/eval/run.py \
 | 4 | 2026-12-01 | 子代理 B | `--review-report` 副本 | real → valid=true；mock → false；缺字段 → exit 2 | PASS WITH FINDINGS |
 | 5 | 2026-12-01 | 子代理 B | 两次 mock + 读真实报告 | 两次 mock 除计时外一致；model_latency/token 可用；缺首 token、成本、真实重复样本 | FAIL |
 | 6 | 2026-12-01 | 子代理 A | 无 key + 死代理 + sandbox 禁网 | 3/3 success，provider=mock，无密钥 | PASS |
+| 1 | 2026-12-01 | 子代理 C（第二轮） | `--task all --mode mock --out /tmp/uat2-mock` | 3/3 success，30 字段，first_token 1.4–1.5ms，streamed=true，replay=0，仓库未变 | PASS |
+| 2 | 2026-12-01 | 子代理 C（第二轮） | 未知任务 + /tmp 临时恒失败 check | 未知任务 exit 2 并列出三任务；失败 check `success=false`、`valid=false` | PASS |
+| 3 | 2026-12-01 | 子代理 C（第二轮） | 只读真实报告（`6a34fea`） | 30 字段、split 正确、success=true、replay=0、streamed=true、first_token < model_latency、无密钥；同日期 mock 目录仍是 29 字段旧产物、真实报告未提交 | PASS WITH FINDINGS |
+| 4 | 2026-12-01 | 子代理 C（第二轮） | `--review-report` 副本（real / mock / 缺字段） | real→valid=true；mock→valid=false；缺字段→exit 2 | PASS WITH FINDINGS |
+| 5 | 2026-12-01 | 子代理 C（第二轮） | 真实单样本 + 两次 mock | first_token 已非 null，mock 两次 11 项非计时指标一致；真实每任务仅 1 样本，无法比更快 / 更省 / 更稳 | FAIL |
+| 6 | 2026-12-01 | 子代理 C（第二轮） | 清空 key + sandbox 禁网跑 mock | 断网对照 curl exit 6；mock 3/3 success，provider=mock，无密钥 | PASS |
