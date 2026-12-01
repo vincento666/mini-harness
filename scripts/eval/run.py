@@ -127,7 +127,15 @@ def git_commit() -> str:
         text=True,
         check=False,
     )
-    return result.stdout.strip() or "unknown"
+    commit = result.stdout.strip() or "unknown"
+    dirty = subprocess.run(
+        ["git", "status", "--porcelain", "--", "src", "scripts/eval"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return f"{commit}-dirty" if dirty.stdout.strip() else commit
 
 
 def _ts_ms(value: object) -> float | None:
