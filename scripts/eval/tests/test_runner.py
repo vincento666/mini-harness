@@ -29,6 +29,7 @@ FIELDS = [
     "cache_write_tokens",
     "output_tokens",
     "first_token_ms",
+    "streamed",
     "model_latency_ms",
     "peak_context",
     "compaction_count",
@@ -127,6 +128,8 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert report["replay"] == 0
     assert report["bytes_saved"] is None
     assert report["cost_usd"] is None
+    assert report["first_token_ms"] is not None
+    assert report["streamed"] is True
     assert report["model_latency_ms"] is not None
     assert report["peak_context"] > 0
     assert report["max_concurrency"] >= 1
@@ -157,6 +160,7 @@ def test_repeated_mock_runs_are_stable(tmp_path: Path) -> None:
             "agent_ms",
             "check_ms",
             "replay_ms",
+            "first_token_ms",
             "model_latency_ms",
         }:
             continue

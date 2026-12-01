@@ -32,12 +32,17 @@
 
 ### Requirement: 一次运行产出结构化报告
 
-runner SHALL 产出 `report.md` 与 `report.json`；报告 MUST 含 commit、provider、task、mode、success、steps、tool_calls、input_tokens、output_tokens、first_token_ms、peak_context、compaction_count、bytes_saved、wall_clock、max_concurrency、approvals、denials、replay。数字 MUST 从会话 JSONL 与任务 check 派生，MUST NOT 由被测模型自报；报告 MUST NOT 含密钥。runner MUST 校验 `report.json` 的字段完整性；缺字段时 MUST 以非 0 退出，MUST NOT 留下半份报告。
+runner SHALL 产出 `report.md` 与 `report.json`；报告 MUST 含 commit、provider、task、mode、success、steps、tool_calls、input_tokens、output_tokens、first_token_ms、streamed、peak_context、compaction_count、bytes_saved、wall_clock、max_concurrency、approvals、denials、replay。`first_token_ms` MUST 取自 `model/response.payload.first_token_ms`（首个非空正文或思考 delta 到本次请求起点的毫秒数），没有 delta 时为 `null`；`streamed` MUST 反映是否收到过非空 delta。数字 MUST 从会话 JSONL 与任务 check 派生，MUST NOT 由被测模型自报；报告 MUST NOT 含密钥。runner MUST 校验 `report.json` 的字段完整性；缺字段时 MUST 以非 0 退出，MUST NOT 留下半份报告。
 
 #### Scenario: 字段齐全
 
 - **WHEN** 一次 mock 运行结束
 - **THEN** `report.json` 含上述字段，`success` 与 `check.py` 的结论一致
+
+#### Scenario: 首 token 来自 durable 流式字段
+
+- **WHEN** runner 以 `--stream` 跑一个返回 delta 的任务
+- **THEN** `report.first_token_ms` 是数值、`report.streamed` 为 `true`；没有 delta 时分别为 `null` / `false`
 
 #### Scenario: 缺字段被拒
 

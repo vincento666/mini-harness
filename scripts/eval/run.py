@@ -39,6 +39,7 @@ REPORT_FIELDS = (
     "cache_write_tokens",
     "output_tokens",
     "first_token_ms",
+    "streamed",
     "model_latency_ms",
     "peak_context",
     "compaction_count",
@@ -158,6 +159,7 @@ class Metrics:
     cache_write_tokens: int
     output_tokens: int
     first_token_ms: float | None
+    streamed: bool
     model_latency_ms: float | None
     peak_context: int
     compaction_count: int
@@ -171,11 +173,30 @@ class Metrics:
 def read_metrics(session_dir: Path) -> Metrics:
     logs = sorted(session_dir.glob("*.jsonl"), key=lambda path: path.stat().st_mtime)
     if not logs:
-        return Metrics(0, 0, 0, 0, 0, 0, None, None, 0, 0, 0, 0, 0, 0, None)
+        return Metrics(
+            steps=0,
+            tool_calls=0,
+            input_tokens=0,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+            output_tokens=0,
+            first_token_ms=None,
+            streamed=False,
+            model_latency_ms=None,
+            peak_context=0,
+            compaction_count=0,
+            tokens_saved=0,
+            max_concurrency=0,
+            approvals=0,
+            denials=0,
+            log=None,
+        )
     log = logs[-1]
     steps = tool_calls = input_tokens = cache_read_tokens = cache_write_tokens = 0
     output_tokens = 0
     peak_context = compaction_count = tokens_saved = approvals = denials = 0
+    first_token_ms: float | None = None
+    streamed = False
     model_latency = 0.0
     model_latency_seen = False
     request_ts: dict[str, float] = {}
@@ -219,6 +240,11 @@ def read_metrics(session_dir: Path) -> Metrics:
                     peak_context,
                     uncached + cache_read + cache_write,
                 )
+                if payload.get("streamed") is True:
+                    streamed = True
+                token_value = payload.get("first_token_ms")
+                if first_token_ms is None and isinstance(token_value, (int, float)):
+                    first_token_ms = round(float(token_value), 1)
             if ts is not None and isinstance(step_id, str) and step_id in request_ts:
                 model_latency += ts - request_ts.pop(step_id)
                 model_latency_seen = True
@@ -248,7 +274,8 @@ def read_metrics(session_dir: Path) -> Metrics:
         cache_read_tokens=cache_read_tokens,
         cache_write_tokens=cache_write_tokens,
         output_tokens=output_tokens,
-        first_token_ms=None,
+        first_token_ms=first_token_ms,
+        streamed=streamed,
         model_latency_ms=round(model_latency, 1) if model_latency_seen else None,
         peak_context=peak_context,
         compaction_count=compaction_count,
@@ -278,6 +305,7 @@ def run_command(
         str(workspace),
         "--session-dir",
         str(session_dir),
+        "--stream",
         "--yes",
     ]
     if args.mode == "mock":
@@ -318,6 +346,7 @@ def write_report(
         f"- tool_calls: `{report['tool_calls']}`",
         f"- tokens: `{report['input_tokens']}` in / `{report['output_tokens']}` out",
         f"- cache: `{report['cache_read_tokens']}` read / `{report['cache_write_tokens']}` write",
+        f"- first_token_ms: `{report['first_token_ms']}` (streamed `{report['streamed']}`)",
         f"- model_latency_ms: `{report['model_latency_ms']}`",
         f"- peak_context: `{report['peak_context']}`",
         f"- compaction_count: `{report['compaction_count']}`",
@@ -471,6 +500,7 @@ def run_task(
         "cache_write_tokens": metrics.cache_write_tokens,
         "output_tokens": metrics.output_tokens,
         "first_token_ms": metrics.first_token_ms,
+        "streamed": metrics.streamed,
         "model_latency_ms": metrics.model_latency_ms,
         "peak_context": metrics.peak_context,
         "compaction_count": metrics.compaction_count,

@@ -15,7 +15,7 @@
 5. mock 在断网 / 无外连下成功；同一任务两次 mock 的 success 与计数一致；CI 默认命令只跑 mock（seam ⑥ + 工作流检查）。
 6. `scripts/gates.sh` 与 CI 不执行 `scripts/eval/`（脚本与工作流检查）。
 7. `report.md` / `report.json` 不含密钥（seam ⑥ + 文件扫描）。
-8. `report.json` 的键集合等于约定的 21 个字段，含 `first_token_ms` / `split` / `human_review` / `valid`（seam ⑥）。
+8. `report.json` 的键集合等于约定的 30 个字段，含 `first_token_ms` / `streamed` / `split` / `human_review` / `valid`；`first_token_ms` / `streamed` 取自 `model/response` 的 durable 流式字段（seam ⑥）。
 
 ## 判据（seam 映射）
 
@@ -28,7 +28,7 @@
 | 5 | seam ⑥：断网或 socket guard 断言无外连时跑 mock 仍成功；同任务连跑两次，`report.json` 的 success 与计数相等；CI 默认命令只跑 mock |
 | 6 | 读 `scripts/gates.sh` 与 `.github/workflows/gates.yml`，断言没有 `scripts/eval` |
 | 7 | 扫描 `report.md` / `report.json`，断言不含 `sk-` 与 `OPENROUTER_API_KEY` / `MINIHNS_API_KEY` 的值 |
-| 8 | `report.json` 的键集合等于 21 个约定字段；缺一个即失败 |
+| 8 | `report.json` 的键集合等于 30 个约定字段；缺一个即失败；mock 与真实运行的 `first_token_ms` 非 null、`streamed=true` |
 
 ## 坏法清单（变异种子）
 
@@ -39,6 +39,7 @@
 5. held-out 的 prompt 被拼进 held-in 的上下文，泄漏筛查仍报通过；或 `human_review` 缺失但 `valid=true`。
 6. 报告缺字段或含密钥，仍被标为成功。
 7. 两个任务目录共用同一 id，后一个静默覆盖前一个。
+8. runner 不传 `--stream` 或从错误位置读首 token → `first_token_ms` 恒 null、`streamed` 恒 false；或把 `purpose=compaction` 摘要的首 token 当成正文首 token。
 
 ## 不验什么
 

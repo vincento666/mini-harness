@@ -26,12 +26,12 @@ runner 启动前做一次泄漏筛查：把每个 held-out 任务的 `prompt.md`
 
 ## report.json 字段
 
-29 个字段：运行/判定/规模/时间/上下文/并发/成本；其中 `input_tokens` 是未缓存输入，`cache_read_tokens` / `cache_write_tokens` 单列，`peak_context` 取三者之和的最大值。
+30 个字段：运行/判定/规模/时间/上下文/并发/成本；其中 `input_tokens` 是未缓存输入，`cache_read_tokens` / `cache_write_tokens` 单列，`peak_context` 取三者之和的最大值。
 
 - `split`：`held-in` 或 `held-out`。
 - `human_review`：默认 `null`；人复核后写成 `{"status": "pass" | "fail", "note": "..."}`。
 - `valid`：默认 `false`；只有真实运行且人复核 `status=pass` 才为 `true`，mock 永远为 `false`。
-- `first_token_ms`：流式首 token 尚未接入，恒 `null`；非流式用 `model_latency_ms`（请求→响应）作代理。
+- `first_token_ms`：runner 以 `--stream` 跑 `minihns run`，从首个非压缩 `model/response.payload.first_token_ms` 取值（请求起点到第一个非空正文或思考 delta 的毫秒数）；没有 delta 时为 `null`。`streamed` 反映同一次运行是否收到过非空 delta。
 - `peak_context`：非压缩 `model/response` 的 `input_tokens + cache_read_tokens + cache_write_tokens` 最大值。
 - `compaction_count` / `tokens_saved`：来自 `compaction/summary` 的 `tokens_before - tokens_after`；`bytes_saved` 未测，恒 `null`。
 - `max_concurrency`：`tool/call` → `tool/result` 区间的最大重叠数。
