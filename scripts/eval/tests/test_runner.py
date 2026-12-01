@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+RUN = REPO / "scripts" / "eval" / "run.py"
+TASKS = REPO / "scripts" / "eval" / "tasks"
+
+FIELDS = [
+    "commit",
+    "provider",
+    "task",
+    "mode",
+    "success",
+    "steps",
+    "tool_calls",
+    "input_tokens",
+    "output_tokens",
+    "first_token_ms",
+    "peak_context",
+    "compaction_count",
+    "bytes_saved",
+    "wall_clock",
+    "max_concurrency",
+    "approvals",
+    "denials",
+    "replay",
+]
+
+
+def run(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(RUN), *args],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_mock_run_creates_report(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "fix-tests", "--mode", "mock", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["task"] == "fix-tests"
+    assert report["mode"] == "mock"
+    assert report["provider"] == "mock"
+    assert report["success"] is False
+    assert set(report) == set(FIELDS)
+    assert not (TASKS / "fix-tests" / "workspace" / ".check-ran").exists()
+
+
+def test_unknown_task_lists_available(tmp_path: Path) -> None:
+    proc = run("--task", "no-such-task", "--mode", "mock", "--out", str(tmp_path))
+
+    assert proc.returncode != 0
+    assert "fix-tests" in (proc.stdout + proc.stderr)
+
+
+def test_repo_worktree_not_polluted(tmp_path: Path) -> None:
+    paths = ["src", "tests", "scripts/eval/tasks"]
+    before = subprocess.run(
+        ["git", "status", "--porcelain", "--", *paths],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    run("--task", "fix-tests", "--mode", "mock", "--out", str(tmp_path / "out"))
+    after = subprocess.run(
+        ["git", "status", "--porcelain", "--", *paths],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert before == after
