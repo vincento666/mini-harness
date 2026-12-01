@@ -500,6 +500,70 @@ async def test_a_provider_reported_overflow_is_compacted_once_and_retried(
     ]
 
 
+class _OverflowAfterDeltaProvider:
+    """第一次带工具表的调用先吐一个 delta 再报超限；其余调用照常转发 sink。"""
+
+    def __init__(self, entries: list[dict[str, object]], *, fail_plain_call: int) -> None:
+        self._fixture = FixtureProvider(entries=entries)
+        self._fail_plain_call = fail_plain_call
+        self._plain_calls = 0
+
+    async def generate(
+        self,
+        messages: object,
+        tools: object,
+        signal: asyncio.Event,
+        on_delta: object = None,
+        on_reasoning: object = None,
+    ) -> object:
+        if tools:
+            self._plain_calls += 1
+            if self._plain_calls == self._fail_plain_call:
+                if callable(on_delta):
+                    # 失败那次也吐 delta，但要晚到：重试若没重置起点，读数会接近这个延迟。
+                    await asyncio.sleep(0.2)
+                    await on_delta("旧")
+                return ProviderFailure(
+                    code="PROVIDER_CONTEXT_OVERFLOW", detail="HTTP 400 上下文超限"
+                )
+        return await self._fixture.generate(messages, tools, signal, on_delta, on_reasoning)
+
+
+async def test_the_retry_first_token_belongs_to_the_retry_request(tmp_path: Path) -> None:
+    """失败那次的 delta 不能污染首 token：重试前重置起点，最终读数为非负。"""
+    seen: list[str] = []
+
+    async def sink(_step_id: str, text: str) -> None:
+        seen.append(text)
+
+    log, _outcome = await run_session_fixture(
+        tmp_path,
+        "s-request-compaction-first-token",
+        _OverflowAfterDeltaProvider(
+            [
+                _big_turn(),
+                _summary_entry(),
+                {"content": "收尾", "finish_reason": "stop", "deltas": ["收", "尾"]},
+            ],
+            fail_plain_call=2,
+        ),
+        max_steps=3,
+        on_delta=sink,
+    )
+    response = next(
+        record
+        for record in read_events(log.path)
+        if record.type == "model/response"
+        and record.payload.get("step_id") == "t2"
+        and "purpose" not in record.payload
+    )
+
+    assert response.payload["streamed"] is True
+    assert isinstance(response.payload["first_token_ms"], (int, float))
+    # 失败那次的 delta 在 200 ms 后才到；首 token 若来自它，读数会接近 200。
+    assert response.payload["first_token_ms"] < 100
+
+
 async def test_the_request_level_retry_records_the_context_it_actually_sent(
     tmp_path: Path,
 ) -> None:
