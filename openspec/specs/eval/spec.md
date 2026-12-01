@@ -1,0 +1,95 @@
+# eval Specification
+
+## Purpose
+TBD - created by archiving change e1-eval-runner. Update Purpose after archive.
+## Requirements
+### Requirement: 评测 runner 在门禁之外
+
+系统 SHALL 把评测 runner 与任务定义放在 `scripts/eval/`，任务 MUST NOT 放进 `tests/`。四道门禁、覆盖率与 CI MUST NOT 运行或要求 E1；E1 的结果 MUST NOT 作为任何 change 的归档或验收判据（ADR-0034）。
+
+#### Scenario: 门禁不跑评测
+
+- **WHEN** 运行 `scripts/gates.sh`
+- **THEN** 不执行 `scripts/eval/` 下的任务，也不读取评测报告
+
+#### Scenario: 任务不混进测试集
+
+- **WHEN** 列出 `tests/` 下的收集结果
+- **THEN** 没有评测任务；`pytest` 不会把它们当用例
+
+### Requirement: 任务定义可复现且不污染仓库
+
+每个评测任务 SHALL 是一个目录，含 `prompt.md`、`workspace/` 与 `check.py`。runner MUST 为每次运行复制一份隔离工作区，MUST NOT 在仓库工作区里执行任务或写入任务产物；报告按约定写到 `docs/verification/eval/<date>/`，不在此限。任务 id MUST 唯一，未知 id MUST 以非 0 退出并给出可读错误。
+
+#### Scenario: 隔离工作区
+
+- **WHEN** 运行一个会写文件的任务
+- **THEN** 写入只落在临时工作区，仓库的 `git status` 不变
+
+#### Scenario: 未知任务
+
+- **WHEN** `--task` 指向不存在的 id
+- **THEN** 退出码非 0，输出列出可用任务
+
+### Requirement: 一次运行产出结构化报告
+
+runner SHALL 产出 `report.md` 与 `report.json`；报告 MUST 含 commit、provider、task、mode、success、steps、tool_calls、input_tokens、output_tokens、first_token_ms、streamed、peak_context、compaction_count、bytes_saved、wall_clock、max_concurrency、approvals、denials、replay。`first_token_ms` MUST 取自 `model/response.payload.first_token_ms`（首个非空正文或思考 delta 到本次请求起点的毫秒数），没有 delta 时为 `null`；`streamed` MUST 反映是否收到过非空 delta。数字 MUST 从会话 JSONL 与任务 check 派生，MUST NOT 由被测模型自报；报告 MUST NOT 含密钥。runner MUST 校验 `report.json` 的字段完整性；缺字段时 MUST 以非 0 退出，MUST NOT 留下半份报告。
+
+#### Scenario: 字段齐全
+
+- **WHEN** 一次 mock 运行结束
+- **THEN** `report.json` 含上述字段，`success` 与 `check.py` 的结论一致
+
+#### Scenario: 首 token 来自 durable 流式字段
+
+- **WHEN** runner 以 `--stream` 跑一个返回 delta 的任务
+- **THEN** `report.first_token_ms` 是数值、`report.streamed` 为 `true`；没有 delta 时分别为 `null` / `false`
+
+#### Scenario: 缺字段被拒
+
+- **WHEN** `report.json` 缺少任一必需字段
+- **THEN** runner 以非 0 退出，不把该次运行标为成功
+
+#### Scenario: 指标来自日志
+
+- **WHEN** 模型在回复里宣称「已通过测试」但 `check.py` 判定失败
+- **THEN** 报告 `success` 为 false，不以模型声明为准
+
+### Requirement: mock 确定性与真实模式按需
+
+runner SHALL 提供 mock 与 real 两种模式：mock MUST 可重复且不访问网络；real MUST 只在人显式运行时发起真实 provider 请求，MUST NOT 进入 CI。真实模式 MUST 记录 provider 名称与模型，但 MUST NOT 记录密钥值。
+
+#### Scenario: mock 可重复
+
+- **WHEN** 同一任务连续跑两次 mock
+- **THEN** 两次 `report.json` 的 success 与计数指标相同
+
+#### Scenario: real 不进 CI
+
+- **WHEN** 在 CI 环境运行默认命令
+- **THEN** 只跑 mock；没有真实 provider 请求
+
+### Requirement: held-out 任务不泄漏给模型
+
+runner SHALL 在任务清单与报告里标记 held-in / held-out；held-out 的 prompt 与 check MUST NOT 进入模型上下文。runner MUST 做机械泄漏检查（held-out 文本是否出现在 prompt、报告是否分划分），最终泄漏判定 MUST 由人复核并记录。真实基线 MUST 把 held-in 与 held-out 分开报告。
+
+#### Scenario: held-out 不进上下文
+
+- **WHEN** 运行 held-in 任务
+- **THEN** 模型上下文里没有 held-out 的 prompt 或 check 内容
+
+#### Scenario: 人复核留痕
+
+- **WHEN** runner 完成一次 held-out 机械检查
+- **THEN** 报告里有人复核字段（通过 / 不通过 / 备注）；未复核不得把该基线标为有效
+
+#### Scenario: 未复核不得标有效
+
+- **WHEN** 报告的 `human_review` 缺失或为 false
+- **THEN** 报告的 `valid` 为 false，该次运行不得当作基线
+
+#### Scenario: 报告区分划分
+
+- **WHEN** 一次真实基线同时含 held-in 与 held-out 结果
+- **THEN** 报告按划分分别给出指标，不合并成一个成功率
+
