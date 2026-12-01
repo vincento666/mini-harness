@@ -16,9 +16,9 @@
 |---|---|---|---|
 | 1 | 三任务 mock 全跑 | 三份 success 与 check 一致；`src/`、`tests/`、`scripts/eval/tasks/` 无变化；报告落 `docs/verification/eval/<date>/` | 命令是否一条就够；报告是否一眼能读 |
 | 2 | 未知任务 + 故意失败的 check | 非 0 且错误可读；失败 report 的 `success=false`；不掩盖模型自报 | 错误信息是否指向修法 |
-| 3 | 真实基线：`qwen/qwen3.8-27b` 三任务 | 21 字段齐全（`first_token_ms` 目前为 `null`，流式接入前不算缺陷）；held-in / held-out 分列；无密钥；`replay` 退出 0 | 耗时 / 费用是否可接受；数字是否可信 |
+| 3 | 真实基线：`qwen/qwen3.8-27b` 三任务 | 29 字段齐全（`first_token_ms` 目前为 `null`，流式接入前不算缺陷）；held-in / held-out 分列；无密钥；`replay` 退出 0 | 耗时是否可接受；数字是否可信 |
 | 4 | held-out 人复核 | 报告有 `human_review`；未填 `valid=false`；填后 `valid=true`；日志里看不到 held-out prompt | 复核字段是否好用；是否知道该看什么 |
-| 5 | 用报告做一次真实判断 | 同一任务两次（两个 commit 或两种配置）的报告能回答「更快 / 更省 / 更稳」 | 是否能在 1 分钟内读懂；缺什么指标 |
+| 5 | 用报告做一次真实判断 | 同一任务两次（两个 commit 或两种配置）的报告能回答「更快 / 更省 / 更稳」；更快看 `model_latency_ms` / 计时段，更省看 input+cache+output token，更稳看重复运行；`cost_usd` 不判（2026-12-01 人裁） | 是否能在 1 分钟内读懂；缺什么指标 |
 | 6 | 断网跑 mock | 仍成功；没有真实 provider 请求；报告无密钥 | 断网 / 无 key 时是否静默失败 |
 
 ## 逐场命令（预期形状；apply 后按实际 CLI 校准）
@@ -48,7 +48,8 @@ uv run python scripts/eval/run.py \
 
 # 场 5
 # 同一任务在两个 commit / 两种配置各跑一次，比较两份 report.json 的 success、
-# steps、tool_calls、tokens、first_token_ms、wall_clock、peak_context
+# steps、tool_calls、input/cache/output tokens、model_latency_ms、wall_clock、peak_context
+# cost_usd 不判（2026-12-01 人裁：更省只看 token 量）
 
 # 场 6
 # 断网（或关 Wi-Fi）后重跑场 1；不应访问 provider
