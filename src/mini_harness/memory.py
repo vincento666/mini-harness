@@ -99,9 +99,6 @@ class FileMemoryStore:
         self._paths = {"project": project, "user": user}
         self._display = {"project": PROJECT_DISPLAY, "user": USER_DISPLAY}
 
-    def path(self, scope: str) -> Path:
-        return self._paths[scope]
-
     def display(self, scope: str) -> str:
         return self._display[scope]
 

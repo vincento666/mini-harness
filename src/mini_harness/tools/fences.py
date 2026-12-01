@@ -146,7 +146,7 @@ def path_key(workspace: Path, raw_path: str) -> str:
         candidate = workspace / candidate
     resolved = os.path.realpath(candidate)
     if os.name == "nt":
-        resolved = os.path.normcase(resolved)
+        resolved = os.path.normcase(resolved)  # pragma: no cover - Windows 专属
     else:
         resolved = str(_folded_existing_prefix(Path(resolved)))
     return resolved

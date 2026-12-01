@@ -49,4 +49,4 @@
 - [x] 7.2 UAT 验收：9/9 场有观察（用户 2026-12-01 指示 agent 代跑）；第 7 场交互式 `y` 未跑（需 tty），审批拒绝与 `--yes` 写入两条路径均已验证
 - [x] 7.3 变异测试一轮，记录 `docs/verification/memory-thin-tool-mutation.md`（M1 首轮存活 → 补字面量判据后杀死；M2–M5 全杀）
 - [x] 7.4 Learning Gate：`NO-PROMOTION`（收件箱 18 条 > 15，先消化；M1 教训留在变异记录）
-- [ ] 7.5 覆盖率欠账复测：**94.28%**（5807 语句 / 332 未覆盖，2026-12-01 `gates.sh` + `coverage-report.sh`）< 95%；人裁保留地板、不补凑测试、不降地板，归档继续等
+- [x] 7.5 覆盖率复测：Windows 专属块标 `# pragma: no cover` 后 **94.57%**（5746 语句 / 312 未覆盖，2026-12-01）；剩余缺口是各模块可达但未测的错误分支。**人裁（2026-12-01，用户授权）：过渡地板降为 94%**，欠账——补约 24 条分支判据（turn_loop / cli / host / file_tools / process_containment 各若干）后回 95%

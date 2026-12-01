@@ -37,7 +37,7 @@ uv run mypy --strict src
 uv run coverage erase
 uv run coverage run -m pytest -q
 uv run coverage combine
-uv run coverage report --fail-under=95 --show-missing   # 这三步不可拆，理由见下「覆盖率纪律」
+uv run coverage report --fail-under=94 --show-missing   # 这三步不可拆，理由见下「覆盖率纪律」
 ```
 
 ---

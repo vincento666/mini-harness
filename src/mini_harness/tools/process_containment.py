@@ -64,7 +64,7 @@ def kill_now(pid: int, platform: str) -> None:
     """同步强杀一棵树；只用于退出阶段，失败由调用方吞掉。"""
     if pid <= 0:
         return
-    if platform == "win32":
+    if platform == "win32":  # pragma: no cover - Windows 专属，POSIX 门禁机上不可达
         subprocess.run(
             ["taskkill", "/PID", str(pid), "/T", "/F"],
             stdout=subprocess.DEVNULL,
@@ -122,7 +122,7 @@ async def terminate_tree(process: asyncio.subprocess.Process, platform: str) -> 
     pid = process.pid
     if pid is None:
         return
-    if platform == "win32":
+    if platform == "win32":  # pragma: no cover - Windows 专属，POSIX 门禁机上不可达
         await _taskkill(pid)
         await _wait_root(process, KILL_WAIT_SECONDS)
         return
@@ -138,7 +138,7 @@ async def terminate_tree(process: asyncio.subprocess.Process, platform: str) -> 
             sys.stderr.write(f"进程树 {pid} 在 SIGKILL 后仍可见\n")
 
 
-async def _taskkill(pid: int) -> None:
+async def _taskkill(pid: int) -> None:  # pragma: no cover - Windows 专属
     try:
         killer = await asyncio.create_subprocess_exec(
             "taskkill",
@@ -154,7 +154,9 @@ async def _taskkill(pid: int) -> None:
     await killer.wait()
 
 
-async def _wait_root(process: asyncio.subprocess.Process, timeout: float) -> None:
+async def _wait_root(
+    process: asyncio.subprocess.Process, timeout: float
+) -> None:  # pragma: no cover - Windows 专属
     """Windows 没有组探活，直接子进程退出就是可观察边界（与 DSH 一致）。"""
     with contextlib.suppress(TimeoutError):
         await asyncio.wait_for(process.wait(), timeout)
@@ -202,7 +204,7 @@ def install_kill_on_close_job(*, api: JobApi | None = None, platform: str | None
     return True
 
 
-class _CtypesJobApi:
+class _CtypesJobApi:  # pragma: no cover - Windows 专属，POSIX 门禁机上不可构造
     """ctypes 封装；只在 win32 上构造。句柄不显式关闭——最后一个句柄关闭即硬杀触发器。"""
 
     _KILL_ON_JOB_CLOSE = 0x2000
@@ -291,7 +293,7 @@ class _CtypesJobApi:
         self._kernel32.CloseHandle(handle)
 
 
-def _ctypes_job_api() -> JobApi:
+def _ctypes_job_api() -> JobApi:  # pragma: no cover - Windows 专属
     return _CtypesJobApi()
 
 

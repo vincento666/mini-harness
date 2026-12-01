@@ -77,5 +77,5 @@ class PosixCommandRunner(_SubprocessRunner):
 def default_command_runner() -> CommandRunner:
     """按运行平台选 adapter；不在运行时把 posix adapter 塞给 win32。"""
     if sys.platform == "win32":
-        return Win32CommandRunner()
+        return Win32CommandRunner()  # pragma: no cover - Windows 专属
     return PosixCommandRunner()

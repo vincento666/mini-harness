@@ -31,7 +31,7 @@ def shell_form() -> str:
     记录值才跟实际执行的那条一致；POSIX 一边 `create_subprocess_shell` 固定落 `/bin/sh`。
     """
     if sys.platform == "win32":
-        return f"{os.path.basename(os.environ.get('COMSPEC', 'cmd.exe'))} /c"
+        return f"{os.path.basename(os.environ.get('COMSPEC', 'cmd.exe'))} /c"  # pragma: no cover
     return SHELL_FORM_POSIX
 
 
