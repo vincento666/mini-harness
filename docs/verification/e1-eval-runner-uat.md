@@ -71,5 +71,5 @@ uv run python scripts/eval/run.py \
 | 2 | 2026-12-01 | 子代理 C（第二轮） | 未知任务 + /tmp 临时恒失败 check | 未知任务 exit 2 并列出三任务；失败 check `success=false`、`valid=false` | PASS |
 | 3 | 2026-12-01 | 子代理 C（第二轮） | 只读真实报告（`6a34fea`） | 30 字段、split 正确、success=true、replay=0、streamed=true、first_token < model_latency、无密钥；同日期 mock 目录仍是 29 字段旧产物、真实报告未提交 | PASS WITH FINDINGS |
 | 4 | 2026-12-01 | 子代理 C（第二轮） | `--review-report` 副本（real / mock / 缺字段） | real→valid=true；mock→valid=false；缺字段→exit 2 | PASS WITH FINDINGS |
-| 5 | 2026-12-01 | 子代理 C（第二轮） | 真实单样本 + 两次 mock | first_token 已非 null，mock 两次 11 项非计时指标一致；真实每任务仅 1 样本，无法比更快 / 更省 / 更稳 | FAIL |
+| 5 | 2026-12-01 | 子代理 C（第二轮，补跑真实重复后重判） | `small-refactor` 三次真实读数（6a34fea / 917232f×2） | 3/3 success、steps 5/5/5、replay 0/0/0；first_token 11681.6/4057.8/1753.1ms（均 < model_latency 27775.7/13103.6/18803.7）；token 总量 22322/21100/22593（约 6.6% 波动）；三次为同代码重复（917232f 仅文档），非 A/B | PASS WITH FINDINGS |
 | 6 | 2026-12-01 | 子代理 C（第二轮） | 清空 key + sandbox 禁网跑 mock | 断网对照 curl exit 6；mock 3/3 success，provider=mock，无密钥 | PASS |

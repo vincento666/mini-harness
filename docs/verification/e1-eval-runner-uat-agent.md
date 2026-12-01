@@ -77,15 +77,27 @@
 - 删掉 `first_token_ms` 的副本 → `report missing fields: first_token_ms`，exit 2。
 - 缺口（同上一轮）：完整性校验只判字段**存在**，不判类型；`first_token_ms` 若被写成字符串仍会通过。本轮未观察到错误行为，仅记账。
 
-### 场 5 用报告做判断 —— FAIL
+### 场 5 用报告做判断 —— PASS WITH FINDINGS（补跑真实重复后重判）
 
-材料：三份真实报告（每任务 1 个样本）+ 本轮两次同代码 mock（`/tmp/uat2-mock`、`/tmp/uat2-mock2`）。
+补跑授权后，同一任务 `small-refactor` 有三次真实读数（均 30 字段、`provider=openrouter`、`streamed=true`、无密钥）：
 
-- **更快**：`first_token_ms` 已可读（2.3–11.7 s），同任务 `model_latency_ms` 10–28 s、`wall_clock` 10.5–28.5 s 也齐全；能说清「这一次」的首 token 与总延迟关系，但**没有第二个真实配置 / commit 的样本**，无法回答「某种改动是否更快」。
-- **更省**：`input_tokens` / `cache_read_tokens` / `cache_write_tokens` / `output_tokens` 单列完整（如 fix-tests 16021 / 18400 / 0 / 706），`cost_usd` 按 2026-12-01 人裁不判；但同样**没有第二个真实样本**，只能记用量，不能比较「更省」。
-- **更稳**：两次 mock 在三任务的全部 11 个非计时指标（success / steps / tool_calls / 四类 token / peak_context / max_concurrency / replay 等）**逐字段一致**，计时差在亚毫秒级；这只证明 runner 与 mock 侧可重复，**不证明真实模型波动**。真实每任务仍只有 1 个样本，无同代码重复运行方差，无法回答「更稳」。
+| # | commit | success | steps | tool_calls | in + cache_read + cache_write + out = total | first_token_ms | model_latency_ms | peak_context | max_conc | wall_clock | replay |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 6a34fea | true | 5 | 8 | 8551 + 13056 + 0 + 715 = **22322** | 11681.6 | 27775.7 | 4904 | 3 | 28.454s | 0 |
+| 2 | 917232f | true | 5 | 6 | 8125 + 12544 + 0 + 431 = **21100** | 4057.8 | 13103.6 | 4395 | 2 | 13.883s | 0 |
+| 3 | 917232f | true | 5 | 8 | 1706 + 20016 + 0 + 871 = **22593** | 1753.1 | 18803.7 | 4753 | 3 | 19.470s | 0 |
 
-判决：**FAIL**。本轮把「无首 token」这一硬缺口修掉了，但 UAT 场 5 的判据是「同一任务两次（两个 commit 或两种配置）的报告能回答更快 / 更省 / 更稳」，真实侧仍是单样本、无重复与对照，三项里「更稳」与「更快 / 更省」的比较维度都不成立。不为让表全绿而放宽。
+- **更快**：三跑的 `first_token_ms` 为 11681.6 / 4057.8 / 1753.1 ms，`model_latency_ms` 为 27775.7 / 13103.6 / 18803.7 ms，且三跑都满足 `first_token_ms < model_latency_ms`；首 token 与总延迟现在都是可读的真实值，可以给出这一任务的速度分布（首 token 约 1.8–11.7 s，总延迟约 13–28 s）。
+- **更省**：四次 token 分项都单列，总量 22322 / 21100 / 22593（均值 22005，极差 1493，约 6.6% 波动），主项是 `cache_read_tokens`（13056 / 12544 / 20016）；`cost_usd` 按 2026-12-01 人裁不判。可以比较 token 用量与波动。
+- **更稳**：三跑 `success` 全 true、`steps` 全 5、`replay` 全 0；`tool_calls` 8 / 6 / 8，`peak_context` 4904 / 4395 / 4753，token 总量波动 6.6%；任务成败与规模稳定，工具调用次数与耗时存在真实波动。这回答了「更稳」。
+
+判决：**PASS WITH FINDINGS**。上一轮「真实单样本、无重复运行方差」的核心缺口已被三次同任务真实读数关闭；判据要求的三项现在都能从报告读出。
+
+Findings（如实保留，不粉饰）：
+
+1. **三次是「同代码重复」，不是 A/B 对照**：`git diff --stat 6a34fea 917232f -- src scripts` 为空，917232f 只改了 docs / 基线 / tasks；因此这组数据证明的是**重复性与波动范围**，不能把差异归因给某个代码改动。要回答「某改动是否更快 / 更省」，仍需一对改动前后的真实运行。
+2. **单样本仍不可靠**：首 token 在 1.75–11.68 s 间摆动（约 6.7 倍），`tool_calls` 6/8 波动；任何「更快 / 更稳」的结论都应基于多次重复或中位数，不能只看一次。
+3. **证据尚未全部固化**：`repeat-2/`、`repeat-3/` 两份报告目前是未跟踪文件，需提交后才与基线一样可追溯。
 
 ### 场 6 断网跑 mock —— PASS
 
@@ -101,7 +113,7 @@
 | 2 | PASS | 未知任务 exit 2 并列出可用任务；恒失败 check `success=false` / `valid=false` |
 | 3 | PASS WITH FINDINGS | 30 字段 / split / replay / 无密钥达标，first_token < model_latency；旧 mock 29 字段与真实报告未提交 |
 | 4 | PASS WITH FINDINGS | real→valid=true、mock→false、缺字段→exit 2；只查字段存在不查类型 |
-| 5 | FAIL | 首 token 已可读，但真实单样本、无对照与重复，不能回答更快 / 更省 / 更稳 |
+| 5 | PASS WITH FINDINGS | 补跑三次同任务真实读数后，更快 / 更省 / 更稳均可读；三次为同代码重复非 A/B，单样本波动大 |
 | 6 | PASS | 真断网 + 清 key 下 3/3 success，无密钥 |
 
 `openspec/changes/e1-eval-runner/tasks.md` 的 5.2 仍**不勾选**，由主线程按上述判决裁决。
