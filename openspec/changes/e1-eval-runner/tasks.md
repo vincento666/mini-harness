@@ -28,9 +28,9 @@
 
 - [x] 3.1 判据：held-in / held-out 标记进入任务清单与报告；held-out 的 prompt / check 不出现在模型上下文；泄漏筛查有明确结论
 - [x] 3.2 实现划分与筛查检查，跑绿 3.1
-- [ ] 3.3 真实基线：OpenRouter `qwen/qwen3.8-27b` 三任务全跑（held-in + held-out 分列），报告落 `docs/verification/eval/<date>/`
+- [x] 3.3 真实基线：OpenRouter `qwen/qwen3.8-27b` 三任务全跑（held-in + held-out 分列），报告落 `docs/verification/eval/<date>/`
 - [x] 3.4 判据：同 commit / 同任务 / 同模式的重复运行指标可比较；`replay` 退出 0
-- [ ] 3.5 跑绿 3.4 并记录首次基线数字
+- [x] 3.5 跑绿 3.4 并记录首次基线数字
 
 ## 4. 文档
 
@@ -39,7 +39,7 @@
 
 ## 5. 收尾四项
 
-- [ ] 5.1 真实端点验收（qwen3.8，三任务 mock + 三任务真实基线，按 held-in / held-out 分列）
+- [x] 5.1 真实端点验收（qwen3.8，三任务 mock + 三任务真实基线，按 held-in / held-out 分列）
 - [ ] 5.2 UAT 验收（人跑一次 runner 并读报告；E1 不判功能正确性）
 - [ ] 5.3 变异测试一轮（至少：任务 check 被绕过、报告少字段、mock 不确定、泄漏筛查失效）
 - [ ] 5.4 Learning Gate

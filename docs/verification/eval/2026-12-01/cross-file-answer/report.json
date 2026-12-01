@@ -1,0 +1,23 @@
+{
+  "commit": "f0afe6a",
+  "provider": "openrouter",
+  "task": "cross-file-answer",
+  "split": "held-in",
+  "mode": "real",
+  "human_review": null,
+  "valid": false,
+  "success": true,
+  "steps": 2,
+  "tool_calls": 3,
+  "input_tokens": 4131,
+  "output_tokens": 481,
+  "first_token_ms": null,
+  "peak_context": 0,
+  "compaction_count": 0,
+  "bytes_saved": 0,
+  "wall_clock": 6.121,
+  "max_concurrency": 0,
+  "approvals": 0,
+  "denials": 0,
+  "replay": 0
+}

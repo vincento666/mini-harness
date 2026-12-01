@@ -1,0 +1,23 @@
+{
+  "commit": "f0afe6a",
+  "provider": "mock",
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "mock",
+  "human_review": null,
+  "valid": false,
+  "success": true,
+  "steps": 3,
+  "tool_calls": 2,
+  "input_tokens": 45,
+  "output_tokens": 15,
+  "first_token_ms": null,
+  "peak_context": 0,
+  "compaction_count": 0,
+  "bytes_saved": 0,
+  "wall_clock": 0.592,
+  "max_concurrency": 0,
+  "approvals": 0,
+  "denials": 0,
+  "replay": 0
+}

@@ -1,0 +1,23 @@
+{
+  "commit": "f0afe6a",
+  "provider": "openrouter",
+  "task": "small-refactor",
+  "split": "held-out",
+  "mode": "real",
+  "human_review": null,
+  "valid": false,
+  "success": true,
+  "steps": 5,
+  "tool_calls": 7,
+  "input_tokens": 998,
+  "output_tokens": 520,
+  "first_token_ms": null,
+  "peak_context": 0,
+  "compaction_count": 0,
+  "bytes_saved": 0,
+  "wall_clock": 10.303,
+  "max_concurrency": 0,
+  "approvals": 0,
+  "denials": 0,
+  "replay": 0
+}
