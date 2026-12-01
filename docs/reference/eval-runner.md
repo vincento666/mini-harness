@@ -12,6 +12,12 @@
 
 `check.py` 在复制后的 `workspace/` 里运行，cwd 就是它；退出码 0 = `success`。需要看模型行为时读 `EVAL_SESSION_LOG` 指向的 JSONL：`tool/call` 的 `name` / `arguments` 可数 `read`、`write`、`bash` 次数，`model/response` 的 `content` 可判最终答复。这样 check 判的是「做了什么 + 结果如何」，不依赖模型自报。
 
+## 输出布局
+
+- 单任务：`<out>/report.json` + `report.md`。
+- `--task all`：`<out>/<task>/report.json` + `report.md`，每个任务一份。
+- 默认 `<out>` 是 `docs/verification/eval/<date>/`；`--out` 可换目录，测试用临时目录。
+
 ## 自建任务与 Harbor 任务对照
 
 | 维度 | E1 自建 | Harbor / Terminal-Bench 2.0 | 适配含义 |

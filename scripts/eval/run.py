@@ -152,37 +152,17 @@ def write_report(
     (out_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Minimal E1 eval runner")
-    parser.add_argument("--task", required=True, help="task id under scripts/eval/tasks")
-    parser.add_argument("--mode", choices=("mock", "real"), default="mock")
-    parser.add_argument("--out", type=Path, default=None, help="report directory")
-    parser.add_argument("--provider", default=None, help="real mode provider preset")
-    parser.add_argument("--model", default=None, help="real mode model")
-    parser.add_argument("--base-url", default=None, help="real mode base URL")
-    parser.add_argument("--api-key-env", default=None, help="real mode API key env name")
-    args = parser.parse_args(argv)
-
-    if args.mode == "real":
-        if args.provider is None or args.provider == "mock":
-            print("real mode requires --provider (not mock)", file=sys.stderr)
-            return 2
-        if args.model is None:
-            print("real mode requires --model", file=sys.stderr)
-            return 2
-
-    tasks = discover_tasks(TASKS_ROOT)
-    task_dir = tasks.get(args.task)
-    if task_dir is None:
-        print(f"unknown task: {args.task}", file=sys.stderr)
-        print("available tasks: " + (", ".join(tasks) or "(none)"), file=sys.stderr)
-        return 2
-
+def run_task(
+    args: argparse.Namespace,
+    task_id: str,
+    task_dir: Path,
+    out_dir: Path,
+) -> int:
     if args.mode == "mock" and not (task_dir / "mock.json").is_file():
-        print(f"task {args.task} missing mock.json", file=sys.stderr)
+        print(f"task {task_id} missing mock.json", file=sys.stderr)
         return 2
 
-    run_dir = Path(tempfile.mkdtemp(prefix=f"mini-eval-{args.task}-"))
+    run_dir = Path(tempfile.mkdtemp(prefix=f"mini-eval-{task_id}-"))
     workspace = run_dir / "workspace"
     shutil.copytree(task_dir / "workspace", workspace)
     session_dir = run_dir / "sessions"
@@ -232,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     report: dict[str, object] = {
         "commit": git_commit(),
         "provider": "mock" if args.mode == "mock" else args.provider,
-        "task": args.task,
+        "task": task_id,
         "mode": args.mode,
         "success": check.returncode == 0,
         "steps": steps,
@@ -249,13 +229,52 @@ def main(argv: list[str] | None = None) -> int:
         "denials": 0,
         "replay": replay_exit,
     }
-    out_dir = args.out or DEFAULT_OUT_ROOT / datetime.now().strftime("%Y-%m-%d")
     write_report(out_dir, report, check, agent, workspace, session_log, replay_exit)
-    print(f"report: {out_dir / 'report.json'}")
-    print(f"success: {report['success']}")
-    print(f"steps: {steps} tool_calls: {tool_calls} tokens: {input_tokens}/{output_tokens}")
-    print(f"replay exit: {replay_exit}")
+    print(
+        f"[{task_id}] report: {out_dir / 'report.json'} "
+        f"success: {report['success']} steps: {steps} "
+        f"tool_calls: {tool_calls} tokens: {input_tokens}/{output_tokens} "
+        f"replay: {replay_exit}"
+    )
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Minimal E1 eval runner")
+    parser.add_argument("--task", required=True, help="task id under scripts/eval/tasks, or all")
+    parser.add_argument("--mode", choices=("mock", "real"), default="mock")
+    parser.add_argument("--out", type=Path, default=None, help="report directory")
+    parser.add_argument("--provider", default=None, help="real mode provider preset")
+    parser.add_argument("--model", default=None, help="real mode model")
+    parser.add_argument("--base-url", default=None, help="real mode base URL")
+    parser.add_argument("--api-key-env", default=None, help="real mode API key env name")
+    args = parser.parse_args(argv)
+
+    if args.mode == "real":
+        if args.provider is None or args.provider == "mock":
+            print("real mode requires --provider (not mock)", file=sys.stderr)
+            return 2
+        if args.model is None:
+            print("real mode requires --model", file=sys.stderr)
+            return 2
+
+    tasks = discover_tasks(TASKS_ROOT)
+    out_root = args.out or DEFAULT_OUT_ROOT / datetime.now().strftime("%Y-%m-%d")
+    if args.task == "all":
+        if not tasks:
+            print("no tasks found", file=sys.stderr)
+            return 2
+        exit_code = 0
+        for task_id, task_dir in tasks.items():
+            exit_code = max(exit_code, run_task(args, task_id, task_dir, out_root / task_id))
+        return exit_code
+
+    task_dir = tasks.get(args.task)
+    if task_dir is None:
+        print(f"unknown task: {args.task}", file=sys.stderr)
+        print("available tasks: " + (", ".join(tasks) or "(none)"), file=sys.stderr)
+        return 2
+    return run_task(args, args.task, task_dir, out_root)
 
 
 if __name__ == "__main__":

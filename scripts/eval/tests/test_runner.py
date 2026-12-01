@@ -118,6 +118,18 @@ def test_small_refactor_task(tmp_path: Path) -> None:
     assert report["replay"] == 0
 
 
+def test_all_tasks_mock(tmp_path: Path) -> None:
+    out = tmp_path / "all"
+    proc = run("--task", "all", "--mode", "mock", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    for task in ("fix-tests", "cross-file-answer", "small-refactor"):
+        report = json.loads((out / task / "report.json").read_text(encoding="utf-8"))
+        assert report["task"] == task
+        assert report["success"] is True
+        assert report["replay"] == 0
+
+
 def test_unknown_task_lists_available(tmp_path: Path) -> None:
     proc = run("--task", "no-such-task", "--mode", "mock", "--out", str(tmp_path))
 
