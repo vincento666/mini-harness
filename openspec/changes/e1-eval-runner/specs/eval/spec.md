@@ -60,12 +60,17 @@ runner SHALL 提供 mock 与 real 两种模式：mock MUST 可重复且不访问
 
 ### Requirement: held-out 任务不泄漏给模型
 
-runner SHALL 在任务清单与报告里标记 held-in / held-out；held-out 的 prompt 与 check MUST NOT 进入模型上下文；泄漏筛查 MUST 有可复核的结论。真实基线 MUST 把 held-in 与 held-out 分开报告。
+runner SHALL 在任务清单与报告里标记 held-in / held-out；held-out 的 prompt 与 check MUST NOT 进入模型上下文。runner MUST 做机械泄漏检查（held-out 文本是否出现在 prompt、报告是否分划分），最终泄漏判定 MUST 由人复核并记录。真实基线 MUST 把 held-in 与 held-out 分开报告。
 
 #### Scenario: held-out 不进上下文
 
 - **WHEN** 运行 held-in 任务
 - **THEN** 模型上下文里没有 held-out 的 prompt 或 check 内容
+
+#### Scenario: 人复核留痕
+
+- **WHEN** runner 完成一次 held-out 机械检查
+- **THEN** 报告里有人复核字段（通过 / 不通过 / 备注）；未复核不得把该基线标为有效
 
 #### Scenario: 报告区分划分
 

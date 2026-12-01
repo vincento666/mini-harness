@@ -4,7 +4,7 @@
 
 - [ ] 0.1 DSH 一手复核：官方仓库与文档是否提供 eval runner / 任务定义 / held-out；结论只用 aligned / simplified / deferred / 无对照，产物 `docs/verification/e1-eval-runner-dsh-review.md`
 - [ ] 0.2 评测集选型：Terminal-Bench 适配面与 Docker 需求，产物 `docs/reference/eval-runner.md` 的「外部集」一节
-- [ ] 0.3 人裁五项（报告落点 / 运行入口 / held-out 归属 / 首基线范围 / Terminal-Bench 排期）
+- [x] 0.3 人裁五项（2026-12-01：`docs/verification/eval/<date>`；子进程 `minihns run`；runner 检查 + 人复核；三任务全跑；Terminal-Bench 另立 change）
 - [ ] 0.4 写验证契约并通过契约复核（六项检查 + DSH 十项）
 - [ ] 0.5 UAT 场次骨架：`docs/verification/e1-eval-runner-uat.md`
 

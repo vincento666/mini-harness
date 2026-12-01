@@ -39,10 +39,10 @@
 - Terminal-Bench / Docker 外部集的实现与接入。
 - 把 E1 结果当任何里程碑的验收判据。
 
-## 待裁决
+## 已裁决（2026-12-01）
 
-- 报告落点：`docs/verification/eval/<date>/`（建议）还是 `scripts/eval/reports/`。
-- 运行入口：子进程 `minihns run`（建议）还是进程内直接调装配。
-- held-out 的划分与泄漏筛查由 runner 执行还是人执行。
-- 首个真实基线的任务范围：三任务全跑还是先跑子集。
-- Terminal-Bench 选型文档是否随本 change 归档，实现另立 change。
+- 报告落点：`docs/verification/eval/<date>/`。
+- 运行入口：子进程 `minihns run`（黑盒）。
+- held-out：runner 机械检查 + 人复核泄漏判定。
+- 首个真实基线：三任务全跑。
+- Terminal-Bench：本 change 只做选型文档，实现另立 `e1-terminal-bench-adapter`。
