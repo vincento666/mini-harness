@@ -18,7 +18,7 @@
 
 ### Requirement: 任务定义可复现且不污染仓库
 
-每个评测任务 SHALL 是一个目录，含 `prompt.md`、`workspace/` 与 `check.py`。runner MUST 为每次运行复制一份隔离工作区，MUST NOT 在仓库工作区里执行任务或写入产物；任务 id MUST 唯一，未知 id MUST 以非 0 退出并给出可读错误。
+每个评测任务 SHALL 是一个目录，含 `prompt.md`、`workspace/` 与 `check.py`。runner MUST 为每次运行复制一份隔离工作区，MUST NOT 在仓库工作区里执行任务或写入任务产物；报告按约定写到 `docs/verification/eval/<date>/`，不在此限。任务 id MUST 唯一，未知 id MUST 以非 0 退出并给出可读错误。
 
 #### Scenario: 隔离工作区
 
@@ -32,12 +32,17 @@
 
 ### Requirement: 一次运行产出结构化报告
 
-runner SHALL 产出 `report.md` 与 `report.json`；报告 MUST 含 commit、provider、task、mode、success、steps、tool_calls、input_tokens、output_tokens、peak_context、compaction_count、bytes_saved、wall_clock、max_concurrency、approvals、denials、replay。数字 MUST 从会话 JSONL 与任务 check 派生，MUST NOT 由被测模型自报；报告 MUST NOT 含密钥。
+runner SHALL 产出 `report.md` 与 `report.json`；报告 MUST 含 commit、provider、task、mode、success、steps、tool_calls、input_tokens、output_tokens、first_token_ms、peak_context、compaction_count、bytes_saved、wall_clock、max_concurrency、approvals、denials、replay。数字 MUST 从会话 JSONL 与任务 check 派生，MUST NOT 由被测模型自报；报告 MUST NOT 含密钥。runner MUST 校验 `report.json` 的字段完整性；缺字段时 MUST 以非 0 退出，MUST NOT 留下半份报告。
 
 #### Scenario: 字段齐全
 
 - **WHEN** 一次 mock 运行结束
 - **THEN** `report.json` 含上述字段，`success` 与 `check.py` 的结论一致
+
+#### Scenario: 缺字段被拒
+
+- **WHEN** `report.json` 缺少任一必需字段
+- **THEN** runner 以非 0 退出，不把该次运行标为成功
 
 #### Scenario: 指标来自日志
 
@@ -71,6 +76,11 @@ runner SHALL 在任务清单与报告里标记 held-in / held-out；held-out 的
 
 - **WHEN** runner 完成一次 held-out 机械检查
 - **THEN** 报告里有人复核字段（通过 / 不通过 / 备注）；未复核不得把该基线标为有效
+
+#### Scenario: 未复核不得标有效
+
+- **WHEN** 报告的 `human_review` 缺失或为 false
+- **THEN** 报告的 `valid` 为 false，该次运行不得当作基线
 
 #### Scenario: 报告区分划分
 

@@ -10,7 +10,7 @@
 
 - **最小 runner**：`scripts/eval/run.py` 按任务目录跑一次评测；任务定义固定为 `tasks/<id>/prompt.md` + `workspace/` + `check.py`，每个任务在隔离的临时工作区里跑，不污染仓库。
 - **adapter**：以子进程调用 `minihns run`（非交互）执行 prompt，等会话结束，读该会话 JSONL；不新增内核「评测模式」，不改 `turn_loop` / provider。
-- **报告**：每次运行产出 `docs/verification/eval/<date>/report.md` + `report.json`；字段含 commit / provider / task / mode / success / steps / tool_calls / input_tokens / output_tokens / peak_context / compaction_count / bytes_saved / wall_clock / max_concurrency / approvals / denials / replay。
+- **报告**：每次运行产出 `docs/verification/eval/<date>/report.md` + `report.json`；字段含 commit / provider / task / mode / success / steps / tool_calls / input_tokens / output_tokens / first_token_ms / peak_context / compaction_count / bytes_saved / wall_clock / max_concurrency / approvals / denials / replay。
 - **三个任务**：单文件修完并跑测试、跨文件回答、小重构；mock 模式确定性日常可跑，真实模式按需人跑。
 - **基线与划分**：任务标记 held-in / held-out；held-out 的 prompt 与 check 不暴露给模型；泄漏筛查写成 runner 的检查项。真实基线用 OpenRouter `qwen/qwen3.8-27b`。
 - **选型文档**：记录 Terminal-Bench 的适配面与 Docker 需求，作为后续 change 的输入（本 change 不实现外部集）。
