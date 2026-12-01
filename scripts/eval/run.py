@@ -202,6 +202,32 @@ def write_report(
     (out_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
+def review_report(path: Path, status: str, note: str) -> int:
+    if not path.is_file():
+        print(f"report not found: {path}", file=sys.stderr)
+        return 2
+    report = json.loads(path.read_text(encoding="utf-8"))
+    report["human_review"] = {"status": status, "note": note}
+    report["valid"] = status == "pass" and report.get("mode") == "real"
+    path.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    markdown = path.with_suffix(".md")
+    if markdown.is_file():
+        lines = markdown.read_text(encoding="utf-8").splitlines()
+        updated = []
+        for line in lines:
+            if line.startswith("- human_review:"):
+                updated.append(f"- human_review: `{report['human_review']}`")
+            elif line.startswith("- valid:"):
+                updated.append(f"- valid: `{report['valid']}`")
+            else:
+                updated.append(line)
+        markdown.write_text("\n".join(updated) + "\n", encoding="utf-8")
+    return 0
+
+
 def run_task(
     args: argparse.Namespace,
     task_id: str,
@@ -303,14 +329,26 @@ def run_task(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Minimal E1 eval runner")
-    parser.add_argument("--task", required=True, help="task id under scripts/eval/tasks, or all")
+    parser.add_argument("--task", default=None, help="task id under scripts/eval/tasks, or all")
     parser.add_argument("--mode", choices=("mock", "real"), default="mock")
     parser.add_argument("--out", type=Path, default=None, help="report directory")
     parser.add_argument("--provider", default=None, help="real mode provider preset")
     parser.add_argument("--model", default=None, help="real mode model")
     parser.add_argument("--base-url", default=None, help="real mode base URL")
     parser.add_argument("--api-key-env", default=None, help="real mode API key env name")
+    parser.add_argument("--review-report", type=Path, default=None, help="report.json to review")
+    parser.add_argument("--review-status", choices=("pass", "fail"), default=None)
+    parser.add_argument("--review-note", default="")
     args = parser.parse_args(argv)
+
+    if args.review_report is not None:
+        if args.review_status is None:
+            print("--review-report requires --review-status", file=sys.stderr)
+            return 2
+        return review_report(args.review_report, args.review_status, args.review_note)
+    if args.task is None:
+        print("--task is required unless --review-report is used", file=sys.stderr)
+        return 2
 
     if args.mode == "real":
         if args.provider is None or args.provider == "mock":

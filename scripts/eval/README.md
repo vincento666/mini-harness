@@ -44,6 +44,16 @@ uv run python scripts/eval/run.py --task all --mode real \
 
 `--task all` 每个任务写 `<out>/<task>/report.json`；单任务写 `<out>/report.json`。
 
+人复核后写回报告：
+
+```bash
+uv run python scripts/eval/run.py \
+  --review-report docs/verification/eval/2026-12-01/small-refactor/report.json \
+  --review-status pass --review-note "复核人：..."
+```
+
+mock 报告即使复核 pass 也保持 `valid=false`；只有 real 报告复核 pass 才 `valid=true`。
+
 ## 报告字段
 
 `report.json` 固定 21 字段：

@@ -231,6 +231,50 @@ def test_failed_check_is_not_success(tmp_path: Path) -> None:
     assert report["valid"] is False
 
 
+def test_review_marks_real_report_valid(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    report_path = out / "report.json"
+    report_path.write_text(
+        json.dumps({"mode": "real", "human_review": None, "valid": False}),
+        encoding="utf-8",
+    )
+    (out / "report.md").write_text(
+        "- human_review: `None`\n- valid: `False`\n",
+        encoding="utf-8",
+    )
+
+    proc = run(
+        "--review-report",
+        str(report_path),
+        "--review-status",
+        "pass",
+        "--review-note",
+        "ok",
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["human_review"] == {"status": "pass", "note": "ok"}
+    assert report["valid"] is True
+    assert "- valid: `True`" in (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_review_mock_stays_invalid(tmp_path: Path) -> None:
+    report_path = tmp_path / "report.json"
+    report_path.write_text(
+        json.dumps({"mode": "mock", "human_review": None, "valid": False}),
+        encoding="utf-8",
+    )
+
+    proc = run("--review-report", str(report_path), "--review-status", "pass")
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["human_review"] == {"status": "pass", "note": ""}
+    assert report["valid"] is False
+
+
 def test_unknown_task_lists_available(tmp_path: Path) -> None:
     proc = run("--task", "no-such-task", "--mode", "mock", "--out", str(tmp_path))
 
