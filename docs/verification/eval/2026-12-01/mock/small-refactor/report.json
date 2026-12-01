@@ -1,5 +1,5 @@
 {
-  "commit": "f0afe6a",
+  "commit": "d2575a9",
   "provider": "mock",
   "task": "small-refactor",
   "split": "held-out",
@@ -12,12 +12,18 @@
   "input_tokens": 80,
   "output_tokens": 31,
   "first_token_ms": null,
-  "peak_context": 0,
+  "model_latency_ms": 10.8,
+  "peak_context": 20,
   "compaction_count": 0,
-  "bytes_saved": 0,
-  "wall_clock": 0.784,
-  "max_concurrency": 0,
+  "tokens_saved": 0,
+  "bytes_saved": null,
+  "wall_clock": 1.2,
+  "agent_ms": 613.2,
+  "check_ms": 188.1,
+  "replay_ms": 398.4,
+  "max_concurrency": 1,
   "approvals": 0,
   "denials": 0,
-  "replay": 0
+  "replay": 0,
+  "cost_usd": null
 }

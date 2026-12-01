@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -36,14 +37,20 @@ REPORT_FIELDS = (
     "input_tokens",
     "output_tokens",
     "first_token_ms",
+    "model_latency_ms",
     "peak_context",
     "compaction_count",
+    "tokens_saved",
     "bytes_saved",
     "wall_clock",
+    "agent_ms",
+    "check_ms",
+    "replay_ms",
     "max_concurrency",
     "approvals",
     "denials",
     "replay",
+    "cost_usd",
 )
 
 
@@ -123,27 +130,111 @@ def git_commit() -> str:
     return result.stdout.strip() or "unknown"
 
 
-def read_metrics(session_dir: Path) -> tuple[int, int, int, int, Path | None]:
+def _ts_ms(value: object) -> float | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1000
+    except ValueError:
+        return None
+
+
+@dataclass(frozen=True)
+class Metrics:
+    steps: int
+    tool_calls: int
+    input_tokens: int
+    output_tokens: int
+    first_token_ms: float | None
+    model_latency_ms: float | None
+    peak_context: int
+    compaction_count: int
+    tokens_saved: int
+    max_concurrency: int
+    approvals: int
+    denials: int
+    log: Path | None
+
+
+def read_metrics(session_dir: Path) -> Metrics:
     logs = sorted(session_dir.glob("*.jsonl"), key=lambda path: path.stat().st_mtime)
     if not logs:
-        return 0, 0, 0, 0, None
+        return Metrics(0, 0, 0, 0, None, None, 0, 0, 0, 0, 0, 0, None)
     log = logs[-1]
     steps = tool_calls = input_tokens = output_tokens = 0
+    peak_context = compaction_count = tokens_saved = approvals = denials = 0
+    model_latency = 0.0
+    model_latency_seen = False
+    request_ts: dict[str, float] = {}
+    open_tools: dict[str, float] = {}
+    intervals: list[tuple[float, float]] = []
     for line in log.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         record = json.loads(line)
         event_type = record.get("type")
         payload = record.get("payload") or {}
+        ts = _ts_ms(record.get("ts"))
+        step_id = payload.get("step_id")
         if event_type == "step/start":
             steps += 1
         elif event_type == "tool/call":
             tool_calls += 1
+            tool_call_id = payload.get("tool_call_id")
+            if ts is not None and isinstance(tool_call_id, str):
+                open_tools[tool_call_id] = ts
+        elif event_type == "tool/result":
+            tool_call_id = payload.get("tool_call_id")
+            if ts is not None and isinstance(tool_call_id, str):
+                started = open_tools.pop(tool_call_id, None)
+                if started is not None:
+                    intervals.append((started, ts))
+        elif event_type == "model/request":
+            if ts is not None and isinstance(step_id, str):
+                request_ts[step_id] = ts
         elif event_type == "model/response":
             usage = payload.get("usage") or {}
             input_tokens += int(usage.get("input_tokens", 0))
             output_tokens += int(usage.get("output_tokens", 0))
-    return steps, tool_calls, input_tokens, output_tokens, log
+            if payload.get("purpose") != "compaction":
+                peak_context = max(peak_context, int(usage.get("input_tokens", 0) or 0))
+            if ts is not None and isinstance(step_id, str) and step_id in request_ts:
+                model_latency += ts - request_ts.pop(step_id)
+                model_latency_seen = True
+        elif event_type == "compaction/summary":
+            compaction_count += 1
+            before = int(payload.get("tokens_before", 0) or 0)
+            after = int(payload.get("tokens_after", 0) or 0)
+            tokens_saved += max(0, before - after)
+        elif event_type == "approval/response":
+            decision = payload.get("decision")
+            if decision == "APPROVED":
+                approvals += 1
+            elif decision == "DENIED":
+                denials += 1
+    points: list[tuple[float, int]] = []
+    for started, ended in intervals:
+        points.append((started, 1))
+        points.append((ended, -1))
+    active = max_concurrency = 0
+    for _, delta in sorted(points, key=lambda point: (point[0], point[1])):
+        active += delta
+        max_concurrency = max(max_concurrency, active)
+    return Metrics(
+        steps=steps,
+        tool_calls=tool_calls,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        first_token_ms=None,
+        model_latency_ms=round(model_latency, 1) if model_latency_seen else None,
+        peak_context=peak_context,
+        compaction_count=compaction_count,
+        tokens_saved=tokens_saved,
+        max_concurrency=max_concurrency,
+        approvals=approvals,
+        denials=denials,
+        log=log,
+    )
 
 
 def run_command(
@@ -203,7 +294,15 @@ def write_report(
         f"- steps: `{report['steps']}`",
         f"- tool_calls: `{report['tool_calls']}`",
         f"- tokens: `{report['input_tokens']}` in / `{report['output_tokens']}` out",
-        f"- wall_clock: `{report['wall_clock']}s`",
+        f"- model_latency_ms: `{report['model_latency_ms']}`",
+        f"- peak_context: `{report['peak_context']}`",
+        f"- compaction_count: `{report['compaction_count']}`",
+        f"- tokens_saved: `{report['tokens_saved']}`",
+        f"- wall_clock: `{report['wall_clock']}s` (agent {report['agent_ms']} ms / "
+        f"check {report['check_ms']} ms / replay {report['replay_ms']} ms)",
+        f"- max_concurrency: `{report['max_concurrency']}`",
+        f"- approvals / denials: `{report['approvals']}` / `{report['denials']}`",
+        f"- cost_usd: `{report['cost_usd']}`",
         f"- workspace: `{workspace}`",
         f"- session log: `{session_log}`",
         f"- agent exit: `{agent.returncode}`",
@@ -274,6 +373,7 @@ def run_task(
     prompt = (task_dir / "prompt.md").read_text(encoding="utf-8")
 
     started = time.monotonic()
+    agent_started = time.monotonic()
     agent = subprocess.run(
         run_command(args, task_dir, workspace, session_dir, prompt),
         cwd=workspace,
@@ -281,10 +381,13 @@ def run_task(
         text=True,
         check=False,
     )
-    steps, tool_calls, input_tokens, output_tokens, session_log = read_metrics(session_dir)
+    agent_ms = round((time.monotonic() - agent_started) * 1000, 1)
+    metrics = read_metrics(session_dir)
+    session_log = metrics.log
     check_env = os.environ.copy()
     if session_log is not None:
         check_env["EVAL_SESSION_LOG"] = str(session_log)
+    check_started = time.monotonic()
     check = subprocess.run(
         [sys.executable, str(task_dir / "check.py")],
         cwd=workspace,
@@ -293,9 +396,11 @@ def run_task(
         check=False,
         env=check_env,
     )
-    wall_clock = round(time.monotonic() - started, 3)
+    check_ms = round((time.monotonic() - check_started) * 1000, 1)
     replay_exit = -1
+    replay_ms = 0.0
     if session_log is not None:
+        replay_started = time.monotonic()
         replay = subprocess.run(
             [
                 sys.executable,
@@ -312,6 +417,18 @@ def run_task(
             check=False,
         )
         replay_exit = replay.returncode
+        replay_ms = round((time.monotonic() - replay_started) * 1000, 1)
+    wall_clock = round(time.monotonic() - started, 3)
+    cost_usd = None
+    if args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
+        cost_usd = round(
+            (
+                metrics.input_tokens * args.input_price_per_mtok
+                + metrics.output_tokens * args.output_price_per_mtok
+            )
+            / 1_000_000,
+            6,
+        )
 
     report: dict[str, object] = {
         "commit": git_commit(),
@@ -322,19 +439,25 @@ def run_task(
         "human_review": None,
         "valid": False,
         "success": check.returncode == 0,
-        "steps": steps,
-        "tool_calls": tool_calls,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "first_token_ms": None,
-        "peak_context": 0,
-        "compaction_count": 0,
-        "bytes_saved": 0,
+        "steps": metrics.steps,
+        "tool_calls": metrics.tool_calls,
+        "input_tokens": metrics.input_tokens,
+        "output_tokens": metrics.output_tokens,
+        "first_token_ms": metrics.first_token_ms,
+        "model_latency_ms": metrics.model_latency_ms,
+        "peak_context": metrics.peak_context,
+        "compaction_count": metrics.compaction_count,
+        "tokens_saved": metrics.tokens_saved,
+        "bytes_saved": None,
         "wall_clock": wall_clock,
-        "max_concurrency": 0,
-        "approvals": 0,
-        "denials": 0,
+        "agent_ms": agent_ms,
+        "check_ms": check_ms,
+        "replay_ms": replay_ms,
+        "max_concurrency": metrics.max_concurrency,
+        "approvals": metrics.approvals,
+        "denials": metrics.denials,
         "replay": replay_exit,
+        "cost_usd": cost_usd,
     }
     write_report(
         out_dir,
@@ -348,8 +471,9 @@ def run_task(
     print(
         f"[{task_id}] report: {out_dir / 'report.json'} "
         f"split: {report['split']} "
-        f"success: {report['success']} steps: {steps} "
-        f"tool_calls: {tool_calls} tokens: {input_tokens}/{output_tokens} "
+        f"success: {report['success']} steps: {metrics.steps} "
+        f"tool_calls: {metrics.tool_calls} "
+        f"tokens: {metrics.input_tokens}/{metrics.output_tokens} "
         f"replay: {replay_exit}"
     )
     return 0
@@ -364,6 +488,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default=None, help="real mode model")
     parser.add_argument("--base-url", default=None, help="real mode base URL")
     parser.add_argument("--api-key-env", default=None, help="real mode API key env name")
+    parser.add_argument("--input-price-per-mtok", type=float, default=None)
+    parser.add_argument("--output-price-per-mtok", type=float, default=None)
     parser.add_argument("--review-report", type=Path, default=None, help="report.json to review")
     parser.add_argument("--review-status", choices=("pass", "fail"), default=None)
     parser.add_argument("--review-note", default="")

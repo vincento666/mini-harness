@@ -27,14 +27,20 @@ FIELDS = [
     "input_tokens",
     "output_tokens",
     "first_token_ms",
+    "model_latency_ms",
     "peak_context",
     "compaction_count",
+    "tokens_saved",
     "bytes_saved",
     "wall_clock",
+    "agent_ms",
+    "check_ms",
+    "replay_ms",
     "max_concurrency",
     "approvals",
     "denials",
     "replay",
+    "cost_usd",
 ]
 
 
@@ -51,6 +57,8 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
 def load_runner():
     spec = importlib.util.spec_from_file_location("eval_run", RUN)
     module = importlib.util.module_from_spec(spec)
+    assert spec.name is not None
+    sys.modules[spec.name] = module
     assert spec.loader is not None
     spec.loader.exec_module(module)
     return module
@@ -113,6 +121,13 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert report["input_tokens"] == 45
     assert report["output_tokens"] == 15
     assert report["replay"] == 0
+    assert report["bytes_saved"] is None
+    assert report["cost_usd"] is None
+    assert report["model_latency_ms"] is not None
+    assert report["peak_context"] > 0
+    assert report["max_concurrency"] >= 1
+    assert report["agent_ms"] > 0
+    assert report["check_ms"] >= 0
     assert set(report) == set(FIELDS)
     report_md = (out / "report.md").read_text(encoding="utf-8")
     assert "replay exit: `0`" in report_md
@@ -133,7 +148,13 @@ def test_repeated_mock_runs_are_stable(tmp_path: Path) -> None:
     one = json.loads((first / "report.json").read_text(encoding="utf-8"))
     two = json.loads((second / "report.json").read_text(encoding="utf-8"))
     for field in FIELDS:
-        if field == "wall_clock":
+        if field in {
+            "wall_clock",
+            "agent_ms",
+            "check_ms",
+            "replay_ms",
+            "model_latency_ms",
+        }:
             continue
         assert one[field] == two[field], field
 
@@ -223,6 +244,8 @@ def test_failed_check_is_not_success(tmp_path: Path) -> None:
         model=None,
         base_url=None,
         api_key_env=None,
+        input_price_per_mtok=None,
+        output_price_per_mtok=None,
     )
     out = tmp_path / "out"
 

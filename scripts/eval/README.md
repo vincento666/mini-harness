@@ -56,17 +56,26 @@ mock 报告即使复核 pass 也保持 `valid=false`；只有 real 报告复核 
 
 ## 报告字段
 
-`report.json` 固定 21 字段：
+`report.json` 固定 27 字段：
 
 - 运行信息：`commit`、`provider`、`task`、`split`、`mode`
 - 判定：`success`、`human_review`、`valid`
 - 规模：`steps`、`tool_calls`、`input_tokens`、`output_tokens`
-- 上下文：`first_token_ms`、`peak_context`、`compaction_count`、`bytes_saved`
-- 时间与并发：`wall_clock`、`max_concurrency`
-- 交互：`approvals`、`denials`
+- 模型时间：`first_token_ms`（流式接入前为 `null`）、`model_latency_ms`（非流式请求→响应）
+- 上下文：`peak_context`（非压缩请求的最大 `input_tokens`）、`compaction_count`、`tokens_saved`、`bytes_saved`（未测，恒 `null`）
+- 时间：`wall_clock`（总秒）、`agent_ms`、`check_ms`、`replay_ms`
+- 并发与交互：`max_concurrency`、`approvals`、`denials`
 - 一致性：`replay`
+- 成本：`cost_usd`（传了单价才有，否则 `null`）
 
 `human_review` 默认 `null`；人复核后写成 `{"status": "pass" | "fail", "note": "..."}`。`valid` 默认 `false`，只有真实运行且人复核通过才为 `true`；mock 永远 `false`。
+
+成本需要显式传单价（每百万 token 美元）：
+
+```bash
+uv run python scripts/eval/run.py --task all --mode real ... \
+  --input-price-per-mtok 0.30 --output-price-per-mtok 1.20
+```
 
 ## 两种模式
 

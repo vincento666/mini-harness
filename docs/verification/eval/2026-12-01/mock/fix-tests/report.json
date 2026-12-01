@@ -1,5 +1,5 @@
 {
-  "commit": "f0afe6a",
+  "commit": "d2575a9",
   "provider": "mock",
   "task": "fix-tests",
   "split": "held-in",
@@ -12,12 +12,18 @@
   "input_tokens": 45,
   "output_tokens": 15,
   "first_token_ms": null,
-  "peak_context": 0,
+  "model_latency_ms": 5.9,
+  "peak_context": 20,
   "compaction_count": 0,
-  "bytes_saved": 0,
-  "wall_clock": 0.592,
-  "max_concurrency": 0,
+  "tokens_saved": 0,
+  "bytes_saved": null,
+  "wall_clock": 0.999,
+  "agent_ms": 416.8,
+  "check_ms": 186.5,
+  "replay_ms": 395.7,
+  "max_concurrency": 1,
   "approvals": 0,
   "denials": 0,
-  "replay": 0
+  "replay": 0,
+  "cost_usd": null
 }
