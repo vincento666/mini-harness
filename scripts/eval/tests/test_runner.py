@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import subprocess
@@ -195,6 +196,39 @@ def test_all_tasks_mock(tmp_path: Path) -> None:
         assert report["valid"] is False
         assert report["success"] is True
         assert report["replay"] == 0
+
+
+def test_failed_check_is_not_success(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "fail", "held-in", "do nothing\n")
+    task = root / "fail"
+    (task / "check.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+    (task / "mock.json").write_text(
+        json.dumps(
+            [
+                {
+                    "content": "done",
+                    "finish_reason": "stop",
+                    "usage": {"input_tokens": 1, "output_tokens": 1},
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    runner = load_runner()
+    args = argparse.Namespace(
+        mode="mock",
+        provider=None,
+        model=None,
+        base_url=None,
+        api_key_env=None,
+    )
+    out = tmp_path / "out"
+
+    assert runner.run_task(args, "fail", task, out) == 0
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["success"] is False
+    assert report["valid"] is False
 
 
 def test_unknown_task_lists_available(tmp_path: Path) -> None:
