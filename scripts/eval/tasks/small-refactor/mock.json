@@ -1,0 +1,61 @@
+[
+  {
+    "content": "读 maths.py",
+    "finish_reason": "tool_calls",
+    "tool_calls": [{ "id": "r1", "name": "read", "arguments": { "file_path": "maths.py" } }],
+    "usage": { "input_tokens": 10, "output_tokens": 4 }
+  },
+  {
+    "content": "读 strings.py",
+    "finish_reason": "tool_calls",
+    "tool_calls": [{ "id": "r2", "name": "read", "arguments": { "file_path": "strings.py" } }],
+    "usage": { "input_tokens": 10, "output_tokens": 4 }
+  },
+  {
+    "content": "修 maths.py",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "w1",
+        "name": "write",
+        "arguments": {
+          "file_path": "maths.py",
+          "content": "def square(x: int) -> int:\n    return x * x\n"
+        }
+      }
+    ],
+    "usage": { "input_tokens": 15, "output_tokens": 6 }
+  },
+  {
+    "content": "修 strings.py",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "w2",
+        "name": "write",
+        "arguments": {
+          "file_path": "strings.py",
+          "content": "def normalize(name: str) -> str:\n    return name.strip().lower()\n"
+        }
+      }
+    ],
+    "usage": { "input_tokens": 15, "output_tokens": 6 }
+  },
+  {
+    "content": "跑测试",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "b1",
+        "name": "bash",
+        "arguments": { "command": "python -m pytest -q" }
+      }
+    ],
+    "usage": { "input_tokens": 20, "output_tokens": 8 }
+  },
+  {
+    "content": "完成",
+    "finish_reason": "stop",
+    "usage": { "input_tokens": 10, "output_tokens": 3 }
+  }
+]

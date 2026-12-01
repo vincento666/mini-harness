@@ -8,6 +8,10 @@
 2. **adapter**：把「workspace + prompt」交给子进程 `minihns run`，等会话结束，从 JSONL 派生指标。
 3. **外部集**：Terminal-Bench 2.0 / Harbor。本节只定适配面与 Docker 需求，不实现。
 
+## 任务 check 的输入
+
+`check.py` 在复制后的 `workspace/` 里运行，cwd 就是它；退出码 0 = `success`。需要看模型行为时读 `EVAL_SESSION_LOG` 指向的 JSONL：`tool/call` 的 `name` / `arguments` 可数 `read`、`write`、`bash` 次数，`model/response` 的 `content` 可判最终答复。这样 check 判的是「做了什么 + 结果如何」，不依赖模型自报。
+
 ## 自建任务与 Harbor 任务对照
 
 | 维度 | E1 自建 | Harbor / Terminal-Bench 2.0 | 适配含义 |

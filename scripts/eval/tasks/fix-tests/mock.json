@@ -6,7 +6,7 @@
     "usage": { "input_tokens": 10, "output_tokens": 4 }
   },
   {
-    "content": "修正 add",
+    "content": "修正 add 与 mul",
     "finish_reason": "tool_calls",
     "tool_calls": [
       {
@@ -14,7 +14,7 @@
         "name": "write",
         "arguments": {
           "file_path": "calc.py",
-          "content": "def add(a: int, b: int) -> int:\n    return a + b\n"
+          "content": "def add(a: int, b: int) -> int:\n    return a + b\n\n\ndef mul(a: int, b: int) -> int:\n    return a * b\n"
         }
       }
     ],

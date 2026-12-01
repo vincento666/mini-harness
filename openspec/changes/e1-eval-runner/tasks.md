@@ -19,9 +19,9 @@
 
 ## 2. 三个任务
 
-- [ ] 2.1 `fix-tests`：单文件两个 TODO + `pytest`；check 判测试通过与被改文件数
-- [ ] 2.2 `cross-file-answer`：三份文档 + 综合问题；check 判关键事实与读取次数
-- [ ] 2.3 `small-refactor`：两文件各改一处 + 一次 `bash` 跑测试；check 判测试通过与工具调用数
+- [x] 2.1 `fix-tests`：单文件两个 TODO + `pytest`；check 判测试通过与被改文件数
+- [x] 2.2 `cross-file-answer`：三份文档 + 综合问题；check 判关键事实与读取次数
+- [x] 2.3 `small-refactor`：两文件各改一处 + 一次 `bash` 跑测试；check 判测试通过与工具调用数
 - [ ] 2.4 mock 模式三任务全跑通，报告落盘
 
 ## 3. 真实基线与 held-out

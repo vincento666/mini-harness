@@ -197,15 +197,19 @@ def main(argv: list[str] | None = None) -> int:
         text=True,
         check=False,
     )
+    steps, tool_calls, input_tokens, output_tokens, session_log = read_metrics(session_dir)
+    check_env = os.environ.copy()
+    if session_log is not None:
+        check_env["EVAL_SESSION_LOG"] = str(session_log)
     check = subprocess.run(
         [sys.executable, str(task_dir / "check.py")],
         cwd=workspace,
         capture_output=True,
         text=True,
         check=False,
+        env=check_env,
     )
     wall_clock = round(time.monotonic() - started, 3)
-    steps, tool_calls, input_tokens, output_tokens, session_log = read_metrics(session_dir)
     replay_exit = -1
     if session_log is not None:
         replay = subprocess.run(

@@ -90,6 +90,34 @@ def test_report_has_no_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         assert "sk-" not in text
 
 
+def test_cross_file_answer_task(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "cross-file-answer", "--mode", "mock", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["success"] is True
+    assert report["steps"] == 4
+    assert report["tool_calls"] == 3
+    assert report["input_tokens"] == 50
+    assert report["output_tokens"] == 22
+    assert report["replay"] == 0
+
+
+def test_small_refactor_task(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "small-refactor", "--mode", "mock", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["success"] is True
+    assert report["steps"] == 6
+    assert report["tool_calls"] == 5
+    assert report["input_tokens"] == 80
+    assert report["output_tokens"] == 31
+    assert report["replay"] == 0
+
+
 def test_unknown_task_lists_available(tmp_path: Path) -> None:
     proc = run("--task", "no-such-task", "--mode", "mock", "--out", str(tmp_path))
 

@@ -1,0 +1,31 @@
+[
+  {
+    "content": "读日志文档",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      { "id": "r1", "name": "read", "arguments": { "file_path": "docs/log.md" } }
+    ],
+    "usage": { "input_tokens": 10, "output_tokens": 4 }
+  },
+  {
+    "content": "读重试文档",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      { "id": "r2", "name": "read", "arguments": { "file_path": "docs/retry.md" } }
+    ],
+    "usage": { "input_tokens": 10, "output_tokens": 4 }
+  },
+  {
+    "content": "读围栏文档",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      { "id": "r3", "name": "read", "arguments": { "file_path": "docs/fences.md" } }
+    ],
+    "usage": { "input_tokens": 10, "output_tokens": 4 }
+  },
+  {
+    "content": "日志是只追加的 event log；重试只在首个 delta 之前，429/5xx 重试一次；写文件前必须先读（read-before-write CAS）。",
+    "finish_reason": "stop",
+    "usage": { "input_tokens": 20, "output_tokens": 10 }
+  }
+]
