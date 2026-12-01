@@ -50,7 +50,11 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert report["task"] == "fix-tests"
     assert report["mode"] == "mock"
     assert report["provider"] == "mock"
-    assert report["success"] is False
+    assert report["success"] is True
+    assert report["steps"] == 3
+    assert report["tool_calls"] == 2
+    assert report["input_tokens"] == 45
+    assert report["output_tokens"] == 15
     assert set(report) == set(FIELDS)
     assert not (TASKS / "fix-tests" / "workspace" / ".check-ran").exists()
 
@@ -60,6 +64,25 @@ def test_unknown_task_lists_available(tmp_path: Path) -> None:
 
     assert proc.returncode != 0
     assert "fix-tests" in (proc.stdout + proc.stderr)
+
+
+def test_real_mode_requires_provider_and_model(tmp_path: Path) -> None:
+    proc = run("--task", "fix-tests", "--mode", "real", "--out", str(tmp_path))
+    assert proc.returncode == 2
+    assert "requires --provider" in proc.stderr
+
+    proc = run(
+        "--task",
+        "fix-tests",
+        "--mode",
+        "real",
+        "--provider",
+        "openrouter",
+        "--out",
+        str(tmp_path),
+    )
+    assert proc.returncode == 2
+    assert "requires --model" in proc.stderr
 
 
 def test_repo_worktree_not_polluted(tmp_path: Path) -> None:

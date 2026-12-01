@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal E1 eval runner: discover a task, copy its workspace, run check.py, write a report."""
+"""Minimal E1 eval runner: run a task in an isolated workspace and report from its JSONL log."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 TASKS_ROOT = Path(__file__).resolve().parent / "tasks"
 DEFAULT_OUT_ROOT = REPO_ROOT / "docs" / "verification" / "eval"
 REQUIRED_TASK_FILES = ("prompt.md", "workspace", "check.py")
+CLI_BOOTSTRAP = "from mini_harness.cli.main import main; raise SystemExit(main())"
 
 
 def discover_tasks(tasks_root: Path) -> dict[str, Path]:
@@ -40,11 +41,67 @@ def git_commit() -> str:
     return result.stdout.strip() or "unknown"
 
 
+def read_metrics(session_dir: Path) -> tuple[int, int, int, int, Path | None]:
+    logs = sorted(session_dir.glob("*.jsonl"), key=lambda path: path.stat().st_mtime)
+    if not logs:
+        return 0, 0, 0, 0, None
+    log = logs[-1]
+    steps = tool_calls = input_tokens = output_tokens = 0
+    for line in log.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        event_type = record.get("type")
+        payload = record.get("payload") or {}
+        if event_type == "step/start":
+            steps += 1
+        elif event_type == "tool/call":
+            tool_calls += 1
+        elif event_type == "model/response":
+            usage = payload.get("usage") or {}
+            input_tokens += int(usage.get("input_tokens", 0))
+            output_tokens += int(usage.get("output_tokens", 0))
+    return steps, tool_calls, input_tokens, output_tokens, log
+
+
+def run_command(
+    args: argparse.Namespace,
+    task_dir: Path,
+    workspace: Path,
+    session_dir: Path,
+    prompt: str,
+) -> list[str]:
+    command = [
+        sys.executable,
+        "-c",
+        CLI_BOOTSTRAP,
+        "run",
+        "-p",
+        prompt,
+        "--workspace",
+        str(workspace),
+        "--session-dir",
+        str(session_dir),
+        "--yes",
+    ]
+    if args.mode == "mock":
+        command += ["--provider", "mock", "--fixture", str(task_dir / "mock.json")]
+    else:
+        command += ["--provider", args.provider, "--model", args.model]
+        if args.base_url is not None:
+            command += ["--base-url", args.base_url]
+        if args.api_key_env is not None:
+            command += ["--api-key-env", args.api_key_env]
+    return command
+
+
 def write_report(
     out_dir: Path,
     report: dict[str, object],
     check: subprocess.CompletedProcess[str],
+    agent: subprocess.CompletedProcess[str],
     workspace: Path,
+    session_log: Path | None,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "report.json").write_text(
@@ -56,9 +113,22 @@ def write_report(
         "",
         f"- commit: `{report['commit']}`",
         f"- success: `{report['success']}`",
+        f"- steps: `{report['steps']}`",
+        f"- tool_calls: `{report['tool_calls']}`",
+        f"- tokens: `{report['input_tokens']}` in / `{report['output_tokens']}` out",
         f"- wall_clock: `{report['wall_clock']}s`",
         f"- workspace: `{workspace}`",
+        f"- session log: `{session_log}`",
+        f"- agent exit: `{agent.returncode}`",
         f"- check exit: `{check.returncode}`",
+        "",
+        "## Agent output",
+        "",
+        "```text",
+        (agent.stdout + agent.stderr).strip() or "(no output)",
+        "```",
+        "",
+        "## Check output",
         "",
         "```text",
         (check.stdout + check.stderr).strip() or "(no output)",
@@ -73,11 +143,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--task", required=True, help="task id under scripts/eval/tasks")
     parser.add_argument("--mode", choices=("mock", "real"), default="mock")
     parser.add_argument("--out", type=Path, default=None, help="report directory")
+    parser.add_argument("--provider", default=None, help="real mode provider preset")
+    parser.add_argument("--model", default=None, help="real mode model")
+    parser.add_argument("--base-url", default=None, help="real mode base URL")
+    parser.add_argument("--api-key-env", default=None, help="real mode API key env name")
     args = parser.parse_args(argv)
 
     if args.mode == "real":
-        print("real mode is not implemented in slice 1.1/1.2", file=sys.stderr)
-        return 2
+        if args.provider is None or args.provider == "mock":
+            print("real mode requires --provider (not mock)", file=sys.stderr)
+            return 2
+        if args.model is None:
+            print("real mode requires --model", file=sys.stderr)
+            return 2
 
     tasks = discover_tasks(TASKS_ROOT)
     task_dir = tasks.get(args.task)
@@ -86,10 +164,25 @@ def main(argv: list[str] | None = None) -> int:
         print("available tasks: " + (", ".join(tasks) or "(none)"), file=sys.stderr)
         return 2
 
-    workspace = Path(tempfile.mkdtemp(prefix=f"mini-eval-{args.task}-"))
-    shutil.copytree(task_dir / "workspace", workspace, dirs_exist_ok=True)
+    if args.mode == "mock" and not (task_dir / "mock.json").is_file():
+        print(f"task {args.task} missing mock.json", file=sys.stderr)
+        return 2
+
+    run_dir = Path(tempfile.mkdtemp(prefix=f"mini-eval-{args.task}-"))
+    workspace = run_dir / "workspace"
+    shutil.copytree(task_dir / "workspace", workspace)
+    session_dir = run_dir / "sessions"
+    session_dir.mkdir()
+    prompt = (task_dir / "prompt.md").read_text(encoding="utf-8")
 
     started = time.monotonic()
+    agent = subprocess.run(
+        run_command(args, task_dir, workspace, session_dir, prompt),
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     check = subprocess.run(
         [sys.executable, str(task_dir / "check.py")],
         cwd=workspace,
@@ -98,17 +191,18 @@ def main(argv: list[str] | None = None) -> int:
         check=False,
     )
     wall_clock = round(time.monotonic() - started, 3)
+    steps, tool_calls, input_tokens, output_tokens, session_log = read_metrics(session_dir)
 
     report: dict[str, object] = {
         "commit": git_commit(),
-        "provider": "mock",
+        "provider": "mock" if args.mode == "mock" else args.provider,
         "task": args.task,
         "mode": args.mode,
         "success": check.returncode == 0,
-        "steps": 0,
-        "tool_calls": 0,
-        "input_tokens": 0,
-        "output_tokens": 0,
+        "steps": steps,
+        "tool_calls": tool_calls,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
         "first_token_ms": None,
         "peak_context": 0,
         "compaction_count": 0,
@@ -120,9 +214,10 @@ def main(argv: list[str] | None = None) -> int:
         "replay": "not_run",
     }
     out_dir = args.out or DEFAULT_OUT_ROOT / datetime.now().strftime("%Y-%m-%d")
-    write_report(out_dir, report, check, workspace)
+    write_report(out_dir, report, check, agent, workspace, session_log)
     print(f"report: {out_dir / 'report.json'}")
     print(f"success: {report['success']}")
+    print(f"steps: {steps} tool_calls: {tool_calls} tokens: {input_tokens}/{output_tokens}")
     return 0
 
 
