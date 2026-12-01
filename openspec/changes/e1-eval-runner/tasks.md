@@ -29,13 +29,13 @@
 - [x] 3.1 判据：held-in / held-out 标记进入任务清单与报告；held-out 的 prompt / check 不出现在模型上下文；泄漏筛查有明确结论
 - [x] 3.2 实现划分与筛查检查，跑绿 3.1
 - [ ] 3.3 真实基线：OpenRouter `qwen/qwen3.8-27b` 三任务全跑（held-in + held-out 分列），报告落 `docs/verification/eval/<date>/`
-- [ ] 3.4 判据：同 commit / 同任务 / 同模式的重复运行指标可比较；`replay` 退出 0
+- [x] 3.4 判据：同 commit / 同任务 / 同模式的重复运行指标可比较；`replay` 退出 0
 - [ ] 3.5 跑绿 3.4 并记录首次基线数字
 
 ## 4. 文档
 
-- [ ] 4.1 更新 `scripts/eval/README.md`：跑法、任务格式、报告字段、mock / real 边界
-- [ ] 4.2 写 `docs/reference/eval-runner.md`：三层形状、held-out、Terminal-Bench 选型与不做什么
+- [x] 4.1 更新 `scripts/eval/README.md`：跑法、任务格式、报告字段、mock / real 边界
+- [x] 4.2 写 `docs/reference/eval-runner.md`：三层形状、held-out、Terminal-Bench 选型与不做什么
 
 ## 5. 收尾四项
 
