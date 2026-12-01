@@ -62,7 +62,7 @@ uv run python scripts/eval/run.py \
 |---|---|---|---|---|---|
 | 1 | 2026-12-01 | 子代理 A | `--task all --mode mock` | 3/3 success，21 字段，split 正确，replay 0，仓库未变 | PASS |
 | 2 | 2026-12-01 | 子代理 A | 未知任务 + 临时失败 check | 未知任务 exit 2；失败 check `success=false`、`valid=false` | PASS |
-| 3 | 2026-12-01 | 子代理 B | 只读真实报告 | 21 字段、split、success、replay=0、无密钥；计数可复算；占位 0/null | PASS WITH FINDINGS |
+| 3 | 2026-12-01 | 子代理 B | 只读真实报告 | 29 字段、split、success、replay=0、无密钥；token/cache/peak 可复算；first_token/bytes/cost 为 null | PASS WITH FINDINGS |
 | 4 | 2026-12-01 | 子代理 B | `--review-report` 副本 | real → valid=true；mock → false；缺字段 → exit 2 | PASS WITH FINDINGS |
-| 5 | 2026-12-01 | 子代理 B | 两次 mock + 读真实报告 | 两次 mock 除 wall_clock 外一致；不能答更快/更省/更稳 | FAIL |
+| 5 | 2026-12-01 | 子代理 B | 两次 mock + 读真实报告 | 两次 mock 除计时外一致；model_latency/token 可用；缺首 token、成本、真实重复样本 | FAIL |
 | 6 | 2026-12-01 | 子代理 A | 无 key + 死代理 + sandbox 禁网 | 3/3 success，provider=mock，无密钥 | PASS |

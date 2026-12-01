@@ -1,6 +1,6 @@
 # Eval report: small-refactor (mock)
 
-- commit: `d2575a9`
+- commit: `a30e618`
 - provider: `mock`
 - split: `held-out`
 - human_review: `None`
@@ -9,16 +9,17 @@
 - steps: `6`
 - tool_calls: `5`
 - tokens: `80` in / `31` out
+- cache: `0` read / `0` write
 - model_latency_ms: `10.8`
 - peak_context: `20`
 - compaction_count: `0`
 - tokens_saved: `0`
-- wall_clock: `1.2s` (agent 613.2 ms / check 188.1 ms / replay 398.4 ms)
+- wall_clock: `1.217s` (agent 617.5 ms / check 190.3 ms / replay 409.0 ms)
 - max_concurrency: `1`
 - approvals / denials: `0` / `0`
 - cost_usd: `None`
-- workspace: `/var/folders/wm/syp38_0539l6pvs1xjf7r9_w0000gn/T/mini-eval-small-refactor-sgp5kxx2/workspace`
-- session log: `/var/folders/wm/syp38_0539l6pvs1xjf7r9_w0000gn/T/mini-eval-small-refactor-sgp5kxx2/sessions/8f2768e221384621a32b98035fe03d7b.jsonl`
+- workspace: `/var/folders/wm/syp38_0539l6pvs1xjf7r9_w0000gn/T/mini-eval-small-refactor-0jskongk/workspace`
+- session log: `/var/folders/wm/syp38_0539l6pvs1xjf7r9_w0000gn/T/mini-eval-small-refactor-0jskongk/sessions/1ea19a65316c4d8aa4f214e45e65dc94.jsonl`
 - agent exit: `0`
 - check exit: `0`
 - replay exit: `0`
@@ -26,8 +27,8 @@
 ## Agent output
 
 ```text
-8f2768e221384621a32b98035fe03d7b
-工作区 /var/folders/wm/syp38_0539l6pvs1xjf7r9_w0000gn/T/mini-eval-small-refactor-sgp5kxx2/workspace
+1ea19a65316c4d8aa4f214e45e65dc94
+工作区 /var/folders/wm/syp38_0539l6pvs1xjf7r9_w0000gn/T/mini-eval-small-refactor-0jskongk/workspace
 ```
 
 ## Check output

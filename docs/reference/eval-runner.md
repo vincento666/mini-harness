@@ -26,13 +26,13 @@ runner 启动前做一次泄漏筛查：把每个 held-out 任务的 `prompt.md`
 
 ## report.json 字段
 
-27 个字段：21 个运行/判定指标，加上 `model_latency_ms` / `tokens_saved` / `agent_ms` / `check_ms` / `replay_ms` / `cost_usd`。
+29 个字段：运行/判定/规模/时间/上下文/并发/成本；其中 `input_tokens` 是未缓存输入，`cache_read_tokens` / `cache_write_tokens` 单列，`peak_context` 取三者之和的最大值。
 
 - `split`：`held-in` 或 `held-out`。
 - `human_review`：默认 `null`；人复核后写成 `{"status": "pass" | "fail", "note": "..."}`。
 - `valid`：默认 `false`；只有真实运行且人复核 `status=pass` 才为 `true`，mock 永远为 `false`。
 - `first_token_ms`：流式首 token 尚未接入，恒 `null`；非流式用 `model_latency_ms`（请求→响应）作代理。
-- `peak_context`：非压缩 `model/response` 的最大 `input_tokens`。
+- `peak_context`：非压缩 `model/response` 的 `input_tokens + cache_read_tokens + cache_write_tokens` 最大值。
 - `compaction_count` / `tokens_saved`：来自 `compaction/summary` 的 `tokens_before - tokens_after`；`bytes_saved` 未测，恒 `null`。
 - `max_concurrency`：`tool/call` → `tool/result` 区间的最大重叠数。
 - `approvals` / `denials`：`approval/response.decision` 计数。

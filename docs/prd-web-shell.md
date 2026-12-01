@@ -1,0 +1,607 @@
+# mini-harness Web 壳 PRD（初稿 v0.2）
+
+> 状态：**初稿，未经人审**。v0.1 按 WorkBuddy / Codex / Trae 范式写就；**v0.2（2026-12-01）吸收 DSH Web UI 一手资料修订**（ui-conversation / ui-tool / ui-workspace 包 README、官方仓库与产品页、本地逆向报告），带 ⟪DSH⟫ 标记的条款有出处（附录 D）。分歧点集中在「范式取舍表」（§3.3）、§3.4 吸收表与「开放问题」（§10）等人裁。
+> 性质：产品需求文档，不是 OpenSpec change。落地时按 §9 的 S0–S3 切分，每个 S 单独立 change 走 propose → apply 流程。
+> 术语纪律：与仓库一致——**轮**（turn）、**步**（step）、**会话**（session）、**围栏**、**审批**、**投影**、**工件**、**装配**、**折叠**。
+
+---
+
+## 1. 背景
+
+### 1.1 mini-harness 现状（能力盘点）
+
+写这份 PRD 时（2026-11-30），以下能力已在 `main` 上：
+
+| 能力 | 现状 |
+|---|---|
+| 宿主会话 API（H1） | `minihns host`：常驻多会话 HTTP 服务，Bearer token 鉴权，13 个端点（§附录 B） |
+| 流式与事件回显（H2） | SSE 事件流（durable 帧 + ephemeral `model/delta` / `reasoning/delta`），游标续读，`stream/end` 终止语义 |
+| 事件词表 | 27 个具体事件类型 + `error/*` 开放命名空间，schema v2，只追加日志为唯一真源 |
+| 投影框架 | `GET /projections/{name}`，现只有 `todos`；壳按已定契约做「客户端过滤 + 客户端投影」 |
+| 工具面 | bash（进程收容 M15a）、文件 read/write/edit（写前必读 CAS + 围栏）、memory（read/append/replace/write/search/delete + topic）、goal 三工具、todo/plan/ask_user/present（M14c）、技能 |
+| 目标轮次（M13） | `goal/updated`、自动续跑、`[轮] n/cap`、stalled / paused / armed |
+| 审批与问答 | `approval/request` → approve/deny 端点；`question/asked` → answer 端点 |
+| 技能与斜杠命令（M14） | `GET /commands` 目录 + `POST /commands` 展开，渐进披露 |
+| 记忆（MEM1/1b/2） | MEMORY.md 锚 + topic Wiki，`memory/loaded` 每轮注入 |
+| 计量 | `usage` CLI（离线 JSON）、`usage.reasoning_tokens`、轮内 tool_calls |
+| Provider | openai / deepseek / openrouter / mock 预设，显式 `--proxy`（ADR-0006） |
+| 会话工作区 | 默认 `$MINIHNS_HOME/workspaces/<session_id>/`，显式指定，resume 从日志恢复 |
+
+一句话：**内核、宿主协议、事件流、投影、审批、技能、记忆、目标轮次全部就绪，缺的只是一个消费者**。
+
+### 1.2 为什么现在提前做壳
+
+roadmap 把「加壳」排在第三阶段（宿主协议冻结之后）。提前的理由：
+
+1. **壳是宿主协议的第二个消费者**（第一个是 `chat` REPL）。契约缺口（snapshot 非全量、会话无标题、工件无法读取）只有真实 UI 才会暴露，越晚暴露越贵。
+2. roadmap 自己已经把「壳时」工作清单列好了（§1.3），等于协议侧的准备工作已做完，壳是把它产品化。
+3. UAT 至今靠 tty 场次，人工成本高、体验天花板低；壳能直接改善日常真实使用（这是最终目的，不是验证手段）。
+
+**提前的代价**：宿主协议 v1 尚未正式冻结，壳实现期间协议可能漂移。缓解：壳所有事件消费集中在一个客户端 reducer（§8.2），`/health` 的 `protocol: 1` + `features: ["delta"]` 做兼容开关；协议每动一次，只动 reducer 一处。
+
+### 1.3 与 roadmap「壳时」清单的关系
+
+roadmap「Host / Web 壳同步」一节划定的壳时工作，全部纳入本 PRD 范围，逐条对应：
+
+| roadmap 壳时条目 | 本 PRD 归属 |
+|---|---|
+| UI projection：消息 / tool / approval / error / interrupted 行 | §5 F3–F7、附录 A |
+| 首屏全量 replay | F3 |
+| snapshot 快速基线 | F3 |
+| gap / 重连状态机 | F14 |
+| Turn 对齐分页 | F3 |
+| 客户端按 seq 去重 | F3、§8.2 |
+| 收到 `stream/end` 不重连 | F14 |
+| 物理断线 wire 验证 | §11 验收 |
+| attempt「先吐部分再失败」fixture | F4、§11 验收 |
+| host↔chat 同 fixture 差分 | §11 验收 |
+| R2 折叠/展开视觉 UAT | §11 验收 |
+
+「更后」清单（active assistant stream baseline、`surfaceOp replace`、投影缓存、fork、日志导出 API、服务端事件 allowlist）**不在本 PRD**，与 ADR-0002 / host-stream-hardening 已定契约一致：snapshot 是消息基线不是 UI 全量、不提供原始日志下载、服务端不做投影。
+
+---
+
+## 2. 产品定位
+
+### 2.1 一句话定位
+
+**单用户、本地 loopback 的个人 agent 工作台：它不是「另一个聊天 app」，而是事件日志的投影**——界面上的每个元素都必须能回答「你来自日志的哪一条事件」。
+
+### 2.2 用户与场景
+
+用户只有一个：开发者本人（单机单用户）。五个核心场景：
+
+- **S1 派活**：一句话任务 → 壳建会话 → 目标自动分轮续跑 → 人在旁看轮次推进，随时插话。
+- **S2 审阅**：审批卡弹出 → 看 diff / 命令 → approve/deny；围栏错误（写前必读、越界路径）可视化呈现。
+- **S3 应答**：`ask_user` 问题卡 → 直接在卡片里回答，答案作为人类轮写回日志。
+- **S4 回看**：历史会话列表 → 打开续聊（resume）或只读回放事件时间线。
+- **S5 管账**：看当前会话 token 消耗、窗口占用、记忆注入了什么 topic。
+
+### 2.3 非目标（明确不做）
+
+继承既有决策，不重新讨论：多租户、公网暴露、TLS 终止、WebSocket mux、多模型路由、fork、插件容器、定时任务、应用市场/发现、生图视频、语音输入、多人协作、原始日志下载、移动端适配（桌面浏览器优先，能用即可）。
+
+---
+
+## 3. 设计范式与原则
+
+### 3.1 参照系的公共范式（2025–2026 主流 AI 助手）
+
+WorkBuddy（截图两份）、Codex、Trae 的大众产品形态提炼出七条共同语言；**DSH 的 Web UI 是「架构照抄对象」的原厂实现**（React 18 + Vite，UI 按域拆包：会话骨架 / 工具行 / 侧栏各一个包），其交互细则在 §3.4 逐条吸收：
+
+1. **三栏布局**：左 = 导航与历史（会话/任务列表、分组、状态点）；中 = 对话画布 + composer；右 = 工件/内容面板（可折叠）。
+2. **中央 composer 是第一公民**：大输入框 + `@` 上下文 + `/` 技能与命令 + 模型选择 + 权限开关 + 发送。
+3. **代理工作透明化**：工具调用渲染为可折叠卡片（名称、参数、结果、失败态、耗时）；思考单独折叠区流式呈现。
+4. **权限前置**：`允许完全访问` 类开关放在输入区，审批请求以打断式卡片弹出。
+5. **产物双栏**：对话归对话，代码/diff/文档归右栏，点击可开。
+6. **进度可感知**：todo / 计划 / 目标进度以侧板或内联卡实时呈现（goal rounds = 任务推进的脉搏）。
+7. **信任徽标**：AI 免责声明常驻底部、会话与状态点（跑着 / 等输入 / 结束）一目了然。
+
+### 3.2 六条运行时不变量 → 六条 UI 原则
+
+产品的骨架直接从仓库的六条不可让步不变量推导，一一映射：
+
+| 不变量 | UI 原则 |
+|---|---|
+| **A** 日志唯一真源，只追加 | 界面**没有自己的状态机**：一切可见内容由事件流（snapshot 基线 + durable 事件）经 reducer 推导；刷新 = 重放；不提供「编辑历史」 |
+| **B** 工具是能力契约，失败也是结果 | 工具卡片三态齐全：成功 / **失败（与成功同权呈现，不隐藏不美化）** / 取消；截断与退出码如实显示 |
+| **C** 回合主循环显式 | 轮与步是**视觉语言**：`[轮 n/cap]` 分隔线、步容器、`已用尽` / `目标已暂停` 终态横幅——与 CLI 的 stderr 行同构 |
+| **D** 窗口预算与 `CONTEXT_WINDOW_EXCEEDED` | 计量条常驻（token / 窗口占用）；`error/context` 渲染为可解释的横幅而非裸错误 |
+| **E** 围栏两条独立轴 + 工作区边界 + 写前必读 CAS | 权限开关 = 审批模式选择；CAS 体现为 diff 视图（先读后写的 before/after）；越界与未读写入渲染为围栏错误卡 |
+| **F** 全程可观测 | 事件抽屉（F13）：任意时刻可展开原始 durable 事件按 seq 查看；界面元素的「来源事件」可追溯 |
+
+### 3.3 范式取舍表（抄什么、改什么、不抄什么）
+
+| WorkBuddy/Codex/Trae 元素 | 处置 | 理由 |
+|---|---|---|
+| 三栏布局、左栏会话/分组/状态点 | **抄**（P0） | 与单用户多会话模型天然吻合 |
+| composer：`/` 命令面板、模型选择、权限开关、建议词、免责 footer | **抄**（P0） | `GET /commands`、会话设置、审批模式全部有对应物 |
+| composer：`@` 上下文 | **改**（P1）：v1 `@` 是路径引用提示（模型用 read 工具自取），不做服务端文件浏览 | 宿主 API 无文件列举端点；浏览 API 是协议扩展（OQ5） |
+| composer：`+` 附件上传 | **不抄**（v1） | 无上传 API；`@` 路径引用替代；用户自己把文件放进 workspace |
+| composer：语音输入 | 不抄 | 无此能力 |
+| 模型选择器在 composer 里随切随用 | **改**：模型组合是**会话级**设置（建会话时选定，会话内不可换） | 与「多模型路由不做」决策一致；换模型 = 开新会话 |
+| 右栏浏览器（打开任意 URL） | **不抄**：右栏只开**工作区内工件**（F10） | 无 web 浏览工具；右栏浏览器是 WorkBuddy 的产品面，不是 mini 的 |
+| Codex 式 diff 审阅 | **抄**（P1） | CAS 天然提供 before/after 语义（OQ6 钉回执形状） |
+| Trae 式 artifact 预览 | **抄**（P1） | `present/artifact` 就是为此设计的（M14c） |
+| 定时任务、发现应用、专家/连接器市场、资料库 | 不抄 | 无对应能力；记忆管理 v1 仍走 CLI（F11） |
+| 会话标题/摘要列表 | **抄**（P0）| 但宿主列表无标题字段（OQ2），见 F2 |
+| 状态点 | **抄**（P0） | `status` 字段现成：跑着 / 等输入 / 空闲 / 结束 |
+
+### 3.4 DSH Web UI 逐域吸收表（⟪DSH⟫ 条款出处见附录 D）
+
+| 域 | DSH 机制（一手实测/包文档） | 壳 v1 处置 |
+|---|---|---|
+| 骨架 | resident shell：会话切换不换 DOM 骨架，同一 scrollport 与 composer 保留 React 身份 | **抄**（P0，§4.3） |
+| 骨架 | 不可发送状态用 block 契约：输入区禁用、原因写进 placeholder，不弹错误窗 | **抄**（P0，F5） |
+| 视图 | 会话体是视图 tab 环（chat / trajectory / 插件视图） | **抄**（P1，F13） |
+| 画布 | Think row：折叠摘要一行滚动跟随流式增量，展开后移除跟随、settle 恢复定稿首行 | **抄**（P0，F4） |
+| 画布 | 重试投影成一条静默状态行：倒计时锚定客户端接收时间、shimmer、`∞`、错误文案不回显凭据片段 | **抄**（P0，F4） |
+| 画布 | 等首个 token **不用骨架条**：只有真实信号——思考行跟随真实 reasoning 增量、重试行文本 shimmer、静默状态行 | **抄**（P0，F4） |
+| 画布 | 过程行视觉：文字与图标同色（tertiary 静置 / hover secondary），图标与 chevron 随字号缩放；运行指示是品牌鲸鱼动图（28×28 图、14×14 CSS 显示） | **抄配色与缩放**（P0，F4）；**鲸鱼不抄**，改用 Trae 式灰阶点阵块图标 + `正在X` 相位文案 |
+| 画布 | 压缩渲染为 checkpoint 位置的单条折叠行：不替换上方 transcript、显示被替换条目数与估算 token | **抄**（P0，F12） |
+| 画布 | 非用户消息默认折叠披露行：头行 = 角色名 + 生产者名；体按生产者声明的形式渲染（catalog 列条目、instructions 列文件），141px 滚动上限 | **抄**（P0，F3） |
+| 输入坞 | TodoDock（order 0）/ Goal / QueueDock 依次挂 composer 上方；空表自隐藏、折叠头带按状态计数（零段省略） | **抄**（P1，F5/F8） |
+| 输入坞 | 队列 ≥2 行折叠为「n 条排队消息」（180px 滚动上限）；每行可编辑/删除/严格转向 | **半抄**（P0 只读展示；队列操作 API 缺，OQ11） |
+| composer | 审批/问答**原位接管 composer**（琥珀条 + 理由标题 + 一次性 allow/refuse），无遗留占位卡 | **抄**（P0，F7） |
+| composer | 权限芯片在底行：安全预设即时提交 `/permission`；Full access 走页内 Modal + 知情勾选 | **抄形态**（P0，F7；mini 会话级不可变，芯片 v1 只读） |
+| composer | Enter/Cmd+Enter 语义可配（Queue/Steer）；Shift+Enter 换行；草稿跨会话保留（InputHub 镜像 store） | **半抄**（P0，F5；Steer 语义 mini 缺，OQ9） |
+| 工具 | 行内卡 + 详情共享同一**纯卡片模型**；渲染意图（terminal/read/diff/search/web）；未注册工具名落通用卡；生命周期四态只来自冻结事件切片 | **抄**（P0，F6） |
+| 工具 | 工具详情五 tab：Summary / Payload / Result / Schema / Timing | **抄**（P1，F6） |
+| 侧栏 | 状态点优先级：待决交互（琥珀）> 运行（蓝）> 后代运行 > 未读完成（绿）；子代理会话不进侧栏、从父会话目录进 | **抄**（P0，§4.2） |
+| 侧栏 | 占位新会话行（首条消息前无菜单无时间）；hover 卡复制完整路径/标题；自动标题 + 手动改名 pin 住 | **抄**（P0/P1，F2；标题见 OQ2） |
+| 轨迹 | 开发者视图：Turn·Step 导航、SYSTEM/CONTEXT/USER/ASSISTANT/TOOL 着色流、指标 chips、内联 JSON 参数 → 结果 | **抄**（P1，F13） |
+| 承载 | 桌面壳令牌只在主进程、渲染层拿不到令牌（自定义协议 + cookie 独占） | **不抄**：纯浏览器壳下 token 进 localStorage 是已知妥协（OQ8 ticket 可改善） |
+| 组合 | UI 组件全 slot 注册、53 个 client-ui 包、视图/节点可插件注入 | **不抄**：mini 不做插件化 UI；reducer 按 key 分发即可 |
+
+---
+
+## 4. 信息架构与布局
+
+### 4.1 三栏总布局
+
+```
+┌────────────┬───────────────────────────────┬───────────────────┐
+│ 左栏 240px │  中栏（自适应，最宽）           │ 右栏 0–480px 可折叠 │
+│            │                               │                   │
+│ [新建任务]  │  会话头（标题·工作区·模型·审批）  │  目标区（相位/轮次） │
+│            │  [视图：对话 | 轨迹]            │  ─────────────    │
+│ 会话分组    │  ┌───────────────────────┐     │  工件 / 工具详情   │
+│  ▸ 项目A   │  │ 对话画布（滚动区）        │     │  （详情五 tab：    │
+│   ● 会话1  │  │  轮分隔线 [轮 2/8]       │     │  Summary/Payload  │
+│   ○ 会话2  │  │  用户气泡 / 上下文披露行   │     │  /Result/Schema   │
+│  ▸ 默认工作区│  │  思考行（跟随摘要，折叠）  │     │  /Timing）        │
+│   ● 会话3  │  │  正文（流式）            │     │                   │
+│            │  │  工具卡 bash…（折叠）    │     │                   │
+│            │  │  压缩行（checkpoint）    │     │                   │
+│            │  └───────────────────────┘     │                   │
+│            │  Todo 计划条（空自隐）· QueueDock │                   │
+│ ─────────  │  composer（多行 + / + @ + 权限） │                   │
+│ token 计量  │   ↑审批/问答原位接管 composer   │                   │
+│ 底部免责    │                               │                   │
+└────────────┴───────────────────────────────┴───────────────────┘
+```
+
+- 响应式底线：窗口 < 1000px 时右栏收起为抽屉；< 720px 时左栏收起——**中栏永远可用**。
+- 深浅色跟随系统，手动切换 P1。
+
+### 4.2 左栏：会话与导航
+
+- 顶部「新建任务」（主按钮，见 F2）。
+- 会话列表数据源 `GET /sessions`（启动扫描的磁盘索引 + 活句柄），按 **workspace 分组**（= WorkBuddy 的「分组」，对应本项目/目录），组内按 `created_at` 倒序。
+- 每项：状态点、标题（OQ2）、时间、`turns` 徽标。⟪DSH⟫ **状态点语义与优先级**：待决交互（琥珀点：等审批 / 等回答）＞运行中（蓝点）＞空闲/已结束（灰点）；hover 显示完整状态文案（无障碍同文案）。
+- ⟪DSH⟫ **子会话收纳**：`depth > 0` 的委派子会话不占主列表，缩进挂在父行下、点击进只读视图（M12 父子字段现成）；父行在子会话运行时继承运行指示。
+- ⟪DSH⟫ **占位新会话**：刚建好还没发首条消息的会话渲染为占位行（无时间戳、无菜单），首条消息落地后才成为正常行。
+- 底部：当前会话 token 计量条（F12）+ 免责文案「内容由 AI 生成，请核实重要信息」。
+
+### 4.3 中栏：对话画布 + composer
+
+- ⟪DSH⟫ **常驻骨架（resident shell）**：新建/切换会话不重建页面骨架，同一滚动区与 composer 保留 DOM 身份，只有会话头与画布出口换内容——切会话不掉输入焦点。
+- 会话头：session_id 短形、标题、工作区路径、模型组合、审批模式、status 徽标；视图 tab（对话 / 轨迹，F13）。
+- 画布：按 §5 F3–F9 的组件渲染事件流；轮/步视觉语言见 §3.2-C。
+- **输入坞**（composer 上方常驻条，⟪DSH⟫ 形态）：Todo 计划条（F8，空自隐）→ QueueDock 排队行（F5）。
+- composer：见 F5。
+
+### 4.4 右栏：工件与详情面板
+
+顶部常驻**目标区**（F8），下方两个互斥 tab：**工件**（F10，多格式 Preview）/ **工具详情**（F6 行内卡点击进入，五 tab）。默认折叠，`present/artifact` 或点击工具卡时展开。审批/问答不再占用右栏——它们接管 composer（F7）。
+
+---
+
+## 5. 功能需求
+
+优先级：**P0** = v1 必须；**P1** = v1 尽量；**P2** = v1 之后。每条给「依赖」（现有 API/事件）与「判据」（可验证）。
+
+### F1 鉴权与启动（P0）
+
+- 依赖：`MINIHNS_HOST_TOKEN`（≥32 字符）、Bearer 鉴权、CORS（同源 / `Origin: null`）。
+- 描述：首屏登录框粘贴 token，存 localStorage，全程 `Authorization: Bearer`；401 一律回登录框并提示。壳不内置 token、不读环境变量。
+- **OQ3**：静态资源由谁承载（host 加只读静态路由 / 独立静态服务 + 反代）。建议 host 加只读路由（小改，单独 change），开发期用 vite proxy 反代到 `127.0.0.1:19410`。
+- 判据：无 token 或错 token 时无任何数据泄漏（全部 401 呈现）；SSE 用 `fetch` 流（`EventSource` 不能带 header，H1 已定）。
+
+### F2 会话管理（P0）
+
+- 依赖：`GET /sessions`、`POST /sessions`、`DELETE /sessions/{id}`、`POST /sessions/{id}/resume`。
+- 列表：见 §4.2。标题 v1 取「该会话首条 user 消息截断 20 字」——**注意磁盘索引不含消息文本**，v1 的兜底是 `session_id 前 8 位 + turns + 时间`；DSH 的先例是「自动标题 + 手动改名 pin 住自动生成」，标题增强见 OQ2。
+- 新建任务面板（点「新建任务」展开）：
+  - 任务输入（即 composer 首条消息，可空 = 只开会话）；
+  - **模型组合**：预设下拉（openai / deepseek / openrouter / mock）+ `model` + `base_url` + `api_key_env` + `proxy`（对应 `POST /sessions` 请求体字段）；
+  - **工作区**：默认（`$MINIHNS_HOME/workspaces/<id>/`）或指定绝对路径；
+  - **审批模式**：`ask`（默认）/ `auto` / `danger-full-access`（= WorkBuddy「允许完全访问」toggle 的严肃版：red button + 二次确认；⟪DSH⟫ 确认弹窗须**勾选知情项才启用确认键**，cancel/Escape/遮罩点击都不提交；服务端 `allow_*` 开关未开时请求被拒，UI 报错呈现）；
+  - 高级：`max_steps` / `window` / `reserve` / `append_system_prompt` / `fixture`。
+- 删除：`DELETE` 前二次确认（会话日志仍留在磁盘，删除只是关句柄——文案如实写「关闭会话」）。
+- 历史打开：点击已结束会话 = `POST /resume` → 直接续聊（WorkBuddy 语义：打开即继续）；只读回放走 F13。
+- 判据：429 `TOO_MANY_SESSIONS`、404、409 `SESSION_BUSY`、INVALID_ARGUMENT（未知字段/类型错）均有明确文案。
+
+### F3 对话画布：基线、投影与分页（P0）
+
+- 依赖：`GET /sessions/{id}/events?snapshot=1&from=N`、27 种 durable 事件、`session/projection` 帧（todos）。
+- **首屏两段式**（roadmap 已定「首屏全量 replay + snapshot 快速基线」）：
+  1. `snapshot=1` 拿折叠消息基线（模型上下文口径），先画出历史消息骨架；
+  2. 同连接或第二连接 `from=0` 全量 durable 事件回放，经客户端 reducer 重建完整 UI（工具卡、审批、目标等），按 seq 去重（`Last-Event-ID` 半开区间语义）。
+- 事件量 > 阈值（暂定 2000 条）时降级：`from=0` 只取最近 N 轮（**Turn 对齐分页**：从 `turn/start` 边界截断），更早的折叠为「历史 N 轮」摘要行。
+- **投影纪律（对应不变量 A）**：UI 组件 = 纯函数 `reduce(event, prevState)` 的输出；禁止组件私下 fetch 补状态。服务端只信 `todos` 投影帧，其余全部客户端投影（ADR-0002：allowlist / 服务端投影暂缓）。
+- ⟪DSH⟫ **非用户消息的折叠披露行**：`memory/loaded`、`context/assembled` 这类「不是用户说的上下文」渲染为默认折叠行——头行 = **角色名（记忆注入 / 装配摘要）+ 生产者名**，不展开也能分辨「注入了什么、来自谁」；展开体按内容形式渲染（topic 清单列条目名 = catalog 形式，其余按原文），141px 滚动上限。
+- 判据：任一界面元素可在事件抽屉（F13）里指认来源 seq；刷新后画面与刷新前一致（幂等重放）。
+
+### F4 流式渲染（P0）
+
+- 依赖：ephemeral `model/delta` / `reasoning/delta`（不带 id、不落日志）、`model/response`（blocks 保序）、`model/attempt`、`model/retry`。
+- 正文与思考分别流入对应容器。⟪DSH⟫ **思考行三段式**：默认折叠、摘要显示定稿首行；流式期间摘要切换为「最新非空行」且一行滚动窗跟随增量到行尾；**展开后移除跟随摘要**（阅读不与内滚打架）；`model/response` 定稿后恢复稳定首行摘要并替换流式文本（日志口径为准）。
+- ⟪DSH⟫ **思考行的文字、图标与动效规格**（一手依据：`ui-chat` 包「Process rows share one text and icon color…tertiary at rest and secondary on hover」「timed running label ends with a space and '···'」「completion shows 'Completed in'」；产品页折叠文案 `Thought for a while`）：
+
+  | 项 | 规格 |
+  |---|---|
+  | 结构 | 整行是一个 disclosure：`[点阵图标 12px] 状态文字  [chevron ▸]`，行高与普通正文一致 |
+  | 运行中文案 | 按**相位**切换、统一 `正在X` 句式（相位表见下条）；带时长 `正在思考 · 12s`，按 DSH 规则以 `···` 收尾；时长锚定该相位起始事件的客户端接收时间、无前导零 |
+  | 完成中文案 | 思考行 `已深度思考（用时 12 秒）`；轮级摘要 `已完成 · 用时 8s · 3 步 · 5 次工具调用` |
+  | 图标 | **点阵木棉（用户指定徽标剪影）**：点网格裁切「冠形」剪影——下为圆盅、上为内外两层各两片卷瓣、中为三根圆头花蕊；颜色随状态文字；12px 退化档去花蕊只留冠形；不随相位换图形，只跟颜色走；chevron 随字号缩放 |
+  | 颜色 | **对齐 Trae：整行只用中性灰，不用品牌色、不做彩色渐变**。浅色主题文字 `#8A8A8A`、次行 `#A8A8A8`；深色主题 `#9A9A9A` / `#6E6E6E`；hover 升 `#5F5F5F`。错误红、审批琥珀是仅有的语义色例外 |
+  | 流光 | 低对比**灰→深灰→灰**扫光（不改色相），周期 ~1.6s 线性；**同一道扫光同时掠过点阵木棉**，点的不透明度从 35% 抬到 85%，形成「花开」错觉；`正在思考` 与 TTFT/重试状态行共用；同屏最多一条；正文思考不做特效 |
+  | 降级动效 | `prefers-reduced-motion`：全部静止，保留静态「···」；不做无限循环的透明度呼吸 |
+  | 交互 | 点击整行或 Enter/Space 展开/收起；展开后停止跟随、正文进普通流（141px 滚动上限），收起恢复首行摘要；`aria-expanded`/`aria-controls` 齐全，`aria-live="polite"` 只挂在状态文字上（不随每个 delta 播报），时长每秒更新不触发读屏 |
+  | 模式 | DSH 的 Work details 四档（Compact/Standard/Detailed/Verbose，Compact 隐藏思考预览、Standard 起显示首行）**不抄**——v1 只有「折叠行 + 展开」；分档是 P2，先看真实使用再定 |
+- **相位状态表（`正在X`，由事件推导，不借品牌词）**：
+
+  | 相位 | 判定（事件） | 文案 | 次行（可选，更淡） |
+  |---|---|---|---|
+  | 等首 token | 见 `model/request`、零 delta | `正在等待模型响应` | 端点名 |
+  | 思考 | `reasoning/delta` 流中 | `正在思考` | 最新思考行（单行跟随视窗） |
+  | 规划 | 模型已给 tool_calls、尚未执行 / `step/end`→`step/start` 之间 | `正在规划下一步` | — |
+  | 搜索 | memory search / grep / glob 执行中 | `正在搜索` | 关键词或路径 |
+  | 读取 | read 执行中 | `正在读取文件` | 路径 |
+  | 写入 | write / edit 执行中 | `正在写入文件` | 路径 + `+n −n` |
+  | 命令 | bash 执行中 | `正在运行命令` | 命令首行（截断） |
+  | 生成 | `model/delta` 流中且无工具调用 | `正在生成回答` | — |
+  | 重试 | `model/retry` | `正在重试（第 n 次）` | 倒计时 |
+  | 审批 | `approval/request` 待决 | `等待你的审批` | 工具名 |
+  | 问答 | `question/asked` 待决 | `等待你的回答` | 问题首行 |
+  | 委派 | subagent 工具执行中 | `子代理执行中` | 目标摘要 |
+
+  相位取**当前最新未完成事件**，事件推进即换词；同一相位持续时只走时长。审批/问答/错误三态压过其他相位（与侧栏状态点优先级一致）。
+- **扫光实现（打在状态文字上，不改色相）**：`linear-gradient(100deg, var(--status-fg) 0 40%, var(--status-hi) 50%, var(--status-fg) 60% 100%)` + `background-size: 220% 100%` + `background-clip: text; color: transparent`，`background-position` `120% 0` → `-20% 0`，1.6s 线性无限循环；`--status-hi` 只是 `--status-fg` 深/浅一档（浅色主题 `#8A8A8A`→`#5F5F5F`，深色 `#9A9A9A`→`#CFCFCF`），**不引入蓝紫渐变**；相位切换或轮结束即停并切定稿文案。文案走 locale 常量。
+  - 性能与可访问性：只动 paint、不逐字拆 DOM（逐字点亮需 4 span + 60ms 级联，v1 不做）；扫光文字就是真实状态文本，不重复朗读，`aria-live="polite"` 挂容器；`prefers-reduced-motion` 静态无渐变；`document.visibilityState !== 'visible'` 时暂停计时器。
+  - 边界：状态行只出现在「过程区」，不侵入回答正文；不做全局文字特效、不用于按钮与标题。
+- **点阵木棉实现**：内联 SVG——`<pattern>` 生成点网格，用**冠形剪影**作 `clipPath` 裁切；剪影由 5 组子路径构成：圆盅（下半身）、左右内卷瓣、左右外卷瓣、三条圆头蕊丝（竖条 + 圆点）；两层叠加：底点 35% 不透明度，亮点 85% 由同一条移动渐变带裁切（与文字扫光同拍 1.6s）。12px 尺寸切「简化档」：去蕊丝、只留圆盅 + 四片卷瓣，否则点糊成灰块。完成态停扫、保持静态 35%，与「已深度思考」文案同色。`prefers-reduced-motion` 只渲染静态层。
+  - 与 Trae 的差别：Trae 是不可辨的点阵方块（纯质感），木棉是**可辨的图形**（品牌符号）——代价是 12px 下辨识度依赖简化档，若实测仍糊，就把图标提到 14px 或退回点阵方块；这是 S0 视觉验收的一项。
+  - 来源与合规：剪影按用户提供的木棉徽标复刻（构图近似广州城市徽标）；**内部界面自用无碍，对外作为产品标识使用前须确认许可**。
+- ⟪DSH⟫ **轮完成折叠**：`turn/end` 到达后，该轮**过程区**（思考行、工具卡、上下文披露行、TTFT/重试行）折叠为一行摘要，**回答正文不折叠**（DSH：completed Turns fold while every Assistant reply stays visible）。摘要行：`已完成 · 用时 8s · 3 步 · 5 次工具调用`——时长取 `turn/start`→`turn/end` 之差、等宽 tabular 数字、无前导零；同一位置在运行中显示 `进行中 · 8s···`；hover 升色、点击展开过程（展开态按轮记忆，纯客户端，不写日志）；运行中的轮不出现摘要行。
+
+- ⟪DSH⟫ **重试状态行**：`model/retry` 连续节点投影成**一条**静默状态行——倒计时锚定客户端收到时间（避免时钟偏差）、向上取整到秒、1 秒下限、shimmer 动画、有限上限显示次数 / 无限显示 `∞`；点开才显示精确延迟与失败详情；**错误文案永不回显凭据片段**。失败步的流式尾部在下一尝试节点到达前移除；更晚的尝试成功后状态行保留为静态「已重试」。
+- ⟪DSH⟫ **等首 token 空窗（TTFT）——不用灰色呼吸骨架条**：判定条件 = 该步已见 `model/request`（或 `step/start`），而尚无任何 `reasoning/delta` / `model/delta` / `tool/call` 落地。此期间画布尾部显示**一行静默状态行**（muted 文本 + 左到右 text shimmer，与重试行同一视觉族），文案按相位切换：思考开启 →「正在思考…」，否则 →「正在生成…」；**首个 delta 到达即移除状态行**，由思考行/正文接管，两者不共存。>10s 追加「仍在等待模型响应…」，>30s 提示可检查端点与连接。`prefers-reduced-motion` 下退化为静态文案、无动画。**禁止在正文区放行状骨架占位**：骨架条合成的是未经日志证实的内容形状（行数、段落都未知），违反不变量 A「每个可见元素可追溯到事件」；DSH 同样不用骨架条，只用真实信号——思考行跟随真实 reasoning 增量、重试行做文本 shimmer。
+- 可选 P1：正文尾部 1 字符宽流式光标（闪烁块），仅装饰、复制时剔除。
+- **interrupted 语义**：`model/attempt`（先吐部分再失败）→ 已流出内容保留并标记「被打断」，不是丢弃（判据用既有 attempt fixture）。
+- 步容器：`step/start` → `step/end` 之间所有内容缩进为一个步块，步号可折叠。
+- 判据：`--no-stream` 会话（无 delta）与流式会话最终画面一致；取消（F14）后正文渲染 interrupted message；TTFT 空窗（`model/request` 已到、零 delta）显示状态行且首 delta 到达后消失；`prefers-reduced-motion` 下无 shimmer。
+
+### F5 Composer（P0 输入与发送；P1 `/` 与 `@`）
+
+- 多行输入。Enter 发送、Shift+Enter 换行；Cmd/Ctrl+Enter 预留为第二手势（v1 与 Enter 等价；Steer 语义见 OQ9）。
+- ⟪DSH⟫ **草稿跨会话保留**：composer 状态机独立于会话（InputHub 模式），切换会话不清空草稿，镜像进前端 store。
+- 发送 = `POST /messages` → 202（`turn_id`）→ 本地立即渲染 user 气泡（durable `user/message` 到达后以日志为准去重）。
+- **排队与 429**：`SESSION_BUSY`（队列满）→ 输入框抖动 + 「上一条还在跑」提示，**不丢草稿**；显示当前会话 status。
+- ⟪DSH⟫ **QueueDock**：`queued: true` 的消息在输入坞列队；≥2 条折叠为「n 条排队消息」（展开后 180px 滚动上限）；v1 **只读**（mini 无队列编辑/删除/转向 API，操作缺口记 OQ11）。消息被 claim 后从 durable `user/message` 无缝交接——不重复、不闪烁（seq 去重）。
+- ⟪DSH⟫ **block 契约**：不可发送的状态不用弹窗报错——输入区禁用、原因写进 placeholder（无会话时：「先新建或选择一个会话」）；审批/问答接管期间复用同一禁用姿态（F7）。
+- **取消**：composer 右侧停止按钮 = `POST /cancel`；已流出的部分内容按 interrupted 呈现。
+- `/` 唤起命令面板（P1）：`GET /commands`（含技能，渐进披露——先列名称与描述，选中后 `POST /commands` 展开为完整提示词，202 返回 `queued`）。句中 `/技能名` inline mention 已在 roadmap 排期（`skill-inline-mention`），壳的 composer 就绪即提前——本 PRD 把它的 UI 位形预留出来。
+- `@`（P1）：输入 `@` 弹出说明「输入工作区内相对路径，模型会用 read 读取」；纯提示 + 高亮，不做文件浏览（OQ5）。
+- 底部常驻：审批模式徽标（会话级，只读展示）+ 模型徽标 + token 计量。
+- 判据：空白消息不发（与 CLI `blank-input-no-reprompt` 同语义）；命令面板只列 `user-invocable` 技能。
+
+### F6 工具卡片（P0）
+
+- 依赖：`tool/call`、`tool/result`、`tool/cancelled`。
+- 统一形状：图标 + 工具名 + 参数摘要行（bash 给命令、write/edit 给路径与字节数、memory 给 topic 与动作、goal 给动作）；默认折叠为单行，点击展开参数全文与结果全文。
+- ⟪DSH⟫ **行内卡与详情共享同一纯卡片模型**：画布行只给摘要；点行打开右栏**工具详情**，五 tab——**Summary（人话摘要）/ Payload（`tool/call` 参数）/ Result（`tool/result`）/ Schema（工具体描述）/ Timing（`step/start`→`step/end` 时长）**，全部从既有 durable 事件投影，零协议改动。行 DOM 带锚点（`call:<tool_call_id>`）供轮分页与跳转。
+- ⟪DSH⟫ **渲染意图分类**：按工具名归入 terminal（bash）/ read / diff（write/edit）/ search（memory·search）/ generic；未注册的工具名落通用卡、结果文本兜底——新增工具不崩版。生命周期四态（运行中/成功/失败/中断）只来自冻结的 `tool/call`+`tool/result` 事件切片。
+- 结果态：成功（退出码 0）/ 失败（非零退出码或错误码，红色但**同等可见**）/ 取消；截断徽标（`bash` 输出超限时与 CLI 同口径提示）。
+- 特殊卡：`memory` 工具卡显示 topic 与 8 KiB/4096 B 预算压力徽标；`subagent` 委派卡见下条。
+- ⟪DSH⟫ **子代理呈现位形——对齐 DSH 固定栏目式，不学 Trae 内嵌流**：① 画布内 `subagent` 工具卡折叠行显示目标摘要 + 耗时 + 子会话 id，展开显示**子会话最终文本**（`tool/result` 的 content 即子会话的 `_final_text`，天然可显示）；② 会话头有**子代理目录**（该父会话的子会话清单，带 status），点击跳只读视图；③ 侧栏不重复列子会话（§4.2）。**不进 v1**：Trae 式父画布内嵌子会话实时流——子会话是独立日志，`/events` 只对活句柄开，看子会话要 resume（会动日志），须先立只读 events 访问（OQ13）。
+- 判据：每一种已注册工具至少有一种渲染样例（fixture 驱动）；失败卡不比成功卡矮。
+
+### F7 审批卡与问答卡（P0）
+
+- 依赖：`approval/request` / `approval/response`、`POST /approvals/{tool_call_id}`、`question/asked` / `question/answered`、`POST /questions/{question_id}`。
+- ⟪DSH⟫ **原位接管 composer，而非画布占位卡**：`approval/request` 到达时，composer 输入区原位替换为审批条（琥珀色、理由标题、被审工具的命令/参数一行、一次性 [批准] [拒绝]）；durable `approval/response` 到达即恢复 composer 与草稿。画布内只在对应工具卡上盖状态戳。审批期间用户不能发消息（mini 本就排队，UI 如实呈现队列态）。
+- 审批条详情：bash 显示完整命令；write/edit 显示 diff 预览（F9）；拒绝 → 工具卡标记被拒、会话继续（B：失败也是结果）。
+- 问答卡（`ask_user`）同款接管：输入框原位变答案框 + 提交；提交后答案定稿为人类轮气泡（durable `question/answered` 为准）。问不到人（会话 `awaiting_input`）时左栏状态点变色 + 卡片呼吸提示。
+- ⟪DSH⟫ **权限芯片**：composer 底行常驻审批模式徽标，点击弹出三级菜单；`danger-full-access` 项**先开页内确认弹窗 + 勾选知情项**（cancel/Escape/遮罩点击都不提交）。mini 会话级不可变（F2），芯片 v1 只读展示 + 「新建时可选」引导，不做会话内切换。
+- **待决串行**：审批/问答的接管条一次只显示一个待决（按 seq 顺序依次接管）；不做批量审批队列——与 DSH 的单 `PendingWait` 同构，保持精简。
+- 判据：审批/问答提交后 UI 乐观更新与 durable 事件到达后不闪烁（以 seq 去重收口）。
+
+### F8 目标与 Todo 面板（P0）
+
+- 依赖：`goal/updated`、`todo/updated`、`session/projection`（todos）、`turn/start`（`[轮] n/cap` 口径：`rounds_started` / `max_rounds`）、`plan/mode`。
+- ⟪DSH⟫ **Todo 进输入坞**：todo 清单以「计划条」常驻 composer 上方（读 `todos` 投影帧，SSE 主、REST 兜底）；**空表自隐藏**；默认折叠为标题行 + 按状态计数（`1 完成 · 2 进行中 · 1 待办`，零段省略）。`todo/updated` 与投影帧同源，不二次拉取。
+- 右栏**目标区**：目标正文 + 相位/武装位徽标（active / armed / paused / stalled / complete）+ 轮次进度条 `n/cap`。
+- 画布内联：轮分隔线 `[轮 2/8]`；终态横幅三类——`已用尽`、`目标已暂停`、`停滞（连续 2 轮零工具调用）`——文案与 CLI stderr 完全一致。
+- 画布操作（P1）：`/goal` 六条命令映射为按钮组（`edit` 弹 textarea、`complete`、`resume` 等，走 `POST /commands`；带 flag 的编辑提示走 CLI——与「flag 属于 CLI」决策一致，按钮只发无 flag 形式）。
+- 判据：七轮自动续跑的真实会话（如贪吃蛇场次）回放时，轮分隔与进度条逐轮递增无跳变。
+
+### F9 文件与 Diff 视图（P1）
+
+- 依赖：`tool/call`/`tool/result`（read/write/edit）、围栏错误（`error/fence`）。
+- write/edit 的工具卡展开 = **diff 视图**：CAS（写前必读）的 UI 化——before（上次 read 到的内容）→ after（本次写入），行级 diff 高亮；在右栏全宽打开。
+- **OQ6**：diff 需要 before/after 文本。若 `tool/result` 回执不含旧文，两个选项（人裁）：① 壳 reducer 缓存同一路径最近的 read 结果拼 diff（纯客户端，零协议改动）；② 工具回执补差量（协议/工具面小改）。默认按 ① 写。
+- `error/fence` 渲染为围栏卡：说明哪条轴（工作区边界 / 写前必读）、涉及的路径、复述规矩（如「先 read 再 write」）。这是**教学元素**，让用户看懂为什么被拒。
+- 判据：围栏错误样例（路径越界、未读直写）各有渲染 fixture；diff 视图不显示工作区外绝对路径的完整内容（只有路径本身）。
+
+### F10 工件面板（P1）
+
+- 依赖：`present/artifact`（`present_path` 工作区相对路径 + `present_title`）。
+- 画布内联工件卡（标题 + 路径），点击右栏打开：v1 支持 Markdown / 纯文本 / 图片（png/jpg/webp/gif）；未知类型显示「在终端打开」指引。⟪DSH⟫ Preview 区多格式 tab 化；diff 类工件在工具行内联统计（`+n −n`），点击进右栏行级 diff。
+- ⟪DSH⟫ **右栏文件浏览窗（与 OQ4 端点同源）**：read / write / edit / `present` 的卡片都带「打开文件」动作，共用同一个只读文件端点在右栏浏览**当前内容**（行级 diff 是 F9 的另一视图）——点开任一被编辑/创建的文件 = 右栏展开该文件内容窗。OQ4 端点不落地则整体降级为「diff-only + 终端打开指引」。
+- **OQ4**：宿主 API 没有「读工作区文件」端点。选项（人裁）：① `GET /sessions/{id}/artifacts/{path}` 只读端点，路径必须在会话工作区内（围栏轴同款校验），MIME 白名单；② `present` 事件直接内嵌内容（大内容会撑爆日志，不推荐）。默认按 ① 写，是本 PRD 唯一**必须的协议新增**。
+- 判据：`present` 产出的工件（UAT 判据既有「可打开的产物」）在壳内可读；工作区外路径 400。
+
+### F11 记忆面板（P2）
+
+- 依赖：`memory/loaded`（每轮注入）、memory 工具卡（已在 F6）。
+- v1 只做**读呈现**：会话头徽标「本轮注入 N 个 topic」，展开列 topic 名清单；memory 工具卡自带读写可见性。
+- 记忆管理（lint / split / 汶览 topic 全文）v1 不进壳，仍走 CLI——没有 host API；是否加端点记入 OQ7。
+- 判据：注入徽标的 topic 数与 `memory/loaded` 事件逐轮一致。
+
+### F12 计量与预算（P0 计量条；P2 汇总视图）
+
+- 依赖：事件流累计（`model/response` 的 usage、`turn/end` 的 tool_calls）、`compaction/summary`。
+- composer 右侧常驻计量：本会话累计 token（输入/输出/reasoning 分列）+ 窗口占用率小条（`window` / `reserve` 设置可见）。
+- ⟪DSH⟫ **压缩行而非横幅**：`compaction/summary` 渲染为**画布流里 checkpoint 位置的单条折叠行**——不替换上方 transcript；头行显示被压缩条目数与估算 token 数，点击展开摘要正文；对应的 `/compact` 命令行（如有）折叠进同一行。摘要事件在已加载窗口之外时，行**可见但不可展开**。
+- `error/context`（`CONTEXT_WINDOW_EXCEEDED`）→ 红色横幅 + 解释文案（不变量 D 的 UI 化）。
+- 汇总报表（按步/按轮账单、导出 CSV）P2；精确账单仍以 `minihns usage` 为准（离线口径），壳只做实时近似并标注。
+- 判据：壳内累计数与 `minihns usage` 对同一日志的汇总误差为 0（同事件源计算）。
+
+### F13 轨迹与事件视图（P0 时间线；P1 轨迹导航）
+
+- 依赖：durable 事件全量（`from=0` 回放已取）。
+- P0「事件时间线」：会话体第二视图 tab（⟪DSH⟫ view ring 形态），按 seq 一条一行（seq / 类型 / 摘要），点击展开 JSON payload；类型筛选器。
+- P1「轨迹导航」（⟪DSH⟫ developer tools 形态）：**Turn·Step 结构化导航**的事件树 + 顶部指标 chips（总时长 / 轮数 / 工具调用数）；工具行内联 `tool/call` 参数 JSON → `tool/result` 摘要，点行进 F6 工具详情。
+- 这是**可观测性（不变量 F）的产品化**，也是壳的开发者视图与 UAT 证据工具；**不做**日志下载与复制全文按钮（契约：不提供原始日志下载；逐条查看 ≠ 批量导出）。
+- 回放模式（P1）：轨迹顶部「重放」按钮——按 seq 间隔动画重演画布（速度可调）；这是 `minihns replay` 的壳内版。
+- 判据：27 种事件类型 + `error/*` 样例各有渲染；任一画布元素可从「来源」跳到对应 seq；轨迹的轮/步分组与 `replay` 的轮校验口径一致。
+
+### F14 会话运维与重连（P0）
+
+- 依赖：SSE 游标（`from` / `Last-Event-ID`）、`stream/end`、`POST /cancel` / `resume`、`DELETE`。
+- **重连状态机**（roadmap 壳时既定）：SSE 断开 → 保留游标 → 指数退避重连（1s/2s/4s…上限 30s）→ `from=cursor` 续读；**收到 `stream/end`（reason: session_ended）不重连**，画布盖「会话已结束」终态章。
+- gap 指示：重连期间画布顶部黄条「连接中断，正在恢复…」；`LOG_UNREADABLE` → 红条 + 「日志不可读」终态（既有契约）。
+- 页面卸载不主动 DELETE（会话留着，回来继续）；显式关闭走左栏菜单。
+- 判据：物理断线 wire 验证（拔网线/杀 host）后恢复，画面无重复无丢失（seq 去重）；`stream/end` 后 UI 不再发起重连。
+
+### F16 设置与偏好（P1）
+
+- 依赖：`POST /sessions` 请求体字段（客户端默认值层面）、`GET /health`、`GET /commands`。
+- 左栏底部「设置」入口弹轻量面板，三层内容：
+  1. **模型组合档案**：预设（openai/deepseek/openrouter/mock）+ `model` + `base_url` + `api_key_env`（**变量名**）+ `proxy` 的具名组合（如「验证端点 qwen」），存客户端 localStorage；新建任务面板从此填充。
+  2. **新建默认值**：审批模式、`max_steps` / `window` / `reserve`、工作区默认策略——同属客户端偏好。
+  3. **宿主状态**：protocol / features / 会话上限余量（从 429 与 `/health` 推断）。
+- **三条边界（写死）**：① **密钥值不进壳**——mini 密钥只走环境变量（既有决策），壳只管理变量名（`api_key_env`），不出现密钥值输入框；② **host 级 defaults 运行中不可变**（来自启动 flags），设置面板只管客户端默认值，改 host 默认须重启；③ **「最大输出长度」无对应参数**——输出预算由 `window`/`reserve` 承担（不变量 D），单独的 max output tokens 不存在（OQ14）。
+- 性能与用量：F12 计量条常驻 composer；本面板另放「历史会话累计」只读视图（P2，数据源 `minihns usage` 离线口径）。
+- 判据：设置面板无任何密钥值输入控件；新建面板默认值与设置档案一致。
+
+---
+
+## 6. 关键交互时序
+
+### 6.1 新会话首条消息
+
+```
+用户点「新建任务」→ 填模型组合/工作区/审批模式 → POST /sessions (201)
+→ 壳开 SSE（snapshot=1 + from=0 全量回放，空日志）→ composer 输入 → POST /messages (202)
+→ SSE: user/message → turn/start [轮 1] → step/start → reasoning/delta… model/delta…
+→ tool/call (bash) → approval/request → 审批卡弹出 → 用户批准
+→ approval/response → tool/result → model/response 定稿 → step/end → turn/end
+→ goal/updated (armed, 2/8) → 下一轮自动 turn/start …
+```
+
+### 6.2 审批打断
+
+审批卡置顶期间：composer 仍可输入但发送会进队列（`queued: true`，202 返回值如实显示「已排队」）；拒绝审批 → 工具卡标记被拒 → 模型继续（B：失败也是结果，会话不因此终止）。
+
+### 6.3 断线重连
+
+见 F14；强调两条契约：snapshot 是**消息基线**（不是 UI 全量，UI 靠 `from=cursor` 的 durable 事件补齐）；`stream/end` 是业务终止（不重连），物理断线才重连。
+
+### 6.4 目标自动续跑
+
+人发起一句话任务（goal-ux-one-line 语义：按任务性质自动建目标）→ 壳不插入任何 UI 干预，只呈现 `[轮 n/cap]` 逐轮推进；`ask_user` 打断 → 问答卡；`stalled` / `paused` → 终态横幅 + resume 操作位。**壳不做「自动确认」类代理操作**——人不在场就是等（无人值守入口条件见 §2.3 与威胁模型，v1 不做无人值守）。
+
+---
+
+## 7. 非功能需求
+
+- **性能**：SSE 端到端（模型 token → DOM）视觉延迟 < 200ms；首屏（snapshot 骨架）< 1s；`from=0` 全量回放 5000 事件 < 2s（虚拟滚动）。
+- **安全**：token 只存 localStorage、只在 header；壳不渲染密钥与 Authorization；错误 detail 原样呈现（宿主已保证不含密钥）；loopback only；不做 XSS 放大——事件 payload 一律按文本渲染，Markdown 渲染禁原始 HTML。
+- **可靠性**：壳崩溃/刷新不损会话（状态全在服务端日志）；重连幂等（seq 去重）。
+- **可维护性**：见 §8。
+
+---
+
+## 8. 技术方案建议（初稿建议，不锁死）
+
+### 8.1 栈
+
+- Vite + React 18 + TypeScript（strict）；状态用 useReducer + 单一 store（Zustand 亦可），**投影 reducer 必须是可单测的纯函数**。
+- 样式 Tailwind；不引重组件库；diff 视图自实现或用轻量库。
+- SSE：`fetch` + ReadableStream 手写解析（H1 决策：EventSource 不能带 header；一次性 ticket 是备选，归壳阶段——若手写解析成本超预期再评估 ticket，默认不做）。
+
+### 8.2 壳代码位置与测试策略
+
+- 建议放**本仓库 `shell/` 目录**（与 `src/` 平级）：fixture 与差分测试要复用 `tests/` 的既有 host fixture，跨仓库成本高。是否独立仓库由人裁。
+- 壳的测试不进四道门禁（那四道管 `src` / `tests`），自成三层：
+  1. **reducer 纯函数单测**（vitest）：27 种事件 → 快照断言；
+  2. **HTTP 契约 fixture 差分**：同一 fixture 喂 `chat`（既有）与壳 reducer，断言消息投影一致（roadmap「host↔chat 同 fixture 差分」）；
+  3. **E2E**：mock provider + 真实 `minihns host` 起进程跑浏览器脚本（Playwright），覆盖 §11 场景。
+- 七缝纪律：壳是「第 ⑥ 缝（CLI 黑盒）」的姊妹形态——**HTTP 黑盒**。若后续把壳相关判据写进 pytest（如契约差分跑在 CI），坐 ⑥ 的 subprocess 模式；壳自身前端测试留在 `shell/` 自辖。
+
+### 8.3 与宿主的关系
+
+- 壳是**纯客户端**：不改轮循环、不改工具、不改日志写入路径。
+- 允许的宿主小改（各立 change）：① 静态资源只读路由（OQ3）；② 工件读取端点（OQ4，F10）；③ 列表带标题/摘要（OQ2，P1）。全部走 propose 流程，不在壳 change 里顺手改协议。
+
+---
+
+## 9. 里程碑切分
+
+每个 S 是 1–2 个 OpenSpec change 的体量；顺序执行，S0 未过真实端点验收不进 S1。
+
+| 阶段 | 范围 | 完成判据（真实端点 + UAT） |
+|---|---|---|
+| **S0 骨架联通** | F1、F2、F3（首屏两段式 + seq 去重 + 轮对齐分页）、F14（重连状态机）、F13 事件抽屉最小版 | mock provider 起会话/发消息/收流/断线重连全链路；`stream/end` 后不重连（wire 验证）；刷新幂等 |
+| **S1 对话体验** | F4（delta 流式 + interrupted）、F5（发送/排队/取消 + `/` 面板）、F6 工具卡片、F7 审批/问答 | 真端点（openrouter/qwen）跑一轮含审批的会话；attempt fixture 差分；429 不丢草稿 |
+| **S2 代理工作台** | F8 目标/Todo、F9 diff、F10 工件（含 OQ4 端点）、`@` 提示 | 真端点多轮目标自动续跑可视化（对齐贪吃蛇类场次）；present 工件壳内可读；围栏错误卡 |
+| **S3 收尾** | F11 记忆徽标、F12 计量、F13 轨迹导航 + 回放模式、F16 设置面板、R2 折叠/展开视觉 UAT、暗色模式 | 计量与 `minihns usage` 零误差；R2 视觉 UAT 人跑三场；全量门禁不受影响 |
+
+---
+
+## 10. 风险与开放问题
+
+**缺口总账（协议侧三层，回答「加壳还缺什么」）**
+
+| 层 | 项 | 处置 |
+|---|---|---|
+| **A 壳前必须补** | 静态资源只读路由（OQ3）、工件/文件只读端点（OQ4）、会话标题摘要（OQ2，v1 可兜底 id 前 8 位） | 各立 change 走 propose，随 S0/S2 落 |
+| **B 记账不阻塞 v1** | Steer（OQ9）、归档（OQ10）、队列操作（OQ11）、`@` 文件浏览（OQ5）、usage API（F12 P2）、server capabilities 暴露（allow flags / 会话上限，现在只能被 429 才知道）、**子会话访问三件套（OQ13：运行中登记 + 事件发布订阅 + 免 resume 只读历史——Trae 内嵌实时流的前置）**、内容搜索、一次性 ticket（OQ8）、max output tokens（OQ14） | 触发条件到了再裁 |
+| **C 内核侧仍不足** | 宿主协议 v1 未冻结（R1）；M15b 文件写拒绝未做（绑非 loopback / 不可信内容前不做）；子进程环境未清理（ADR-0046，密钥对 bash 可见）；bash 绕过记忆 CAS（ADR-0047，靠 lint 兜底）；无人值守入口条件未满足（M15a 已过，M15b 未过） | 壳 v1 定位有人值守个人壳，均不阻塞；壳后逐项补 |
+
+**风险**
+
+- R1 **协议漂移**：壳期宿主协议仍可能动。缓解：事件消费只进 reducer 一处；`/health.protocol` 不符时壳显示「协议不兼容」拒绝渲染（fail loud）。
+- R2 **轮/步视觉模型**：用户（即使是自己）可能看不懂轮/步/目标三层。缓解：默认折叠成「任务推进」一层，轮/步标签在事件抽屉与分隔线处渐进披露；S3 的视觉 UAT 专门验证。
+- R3 **范围蔓延**：WorkBuddy 的产品面（市场/定时/浏览器）诱惑大。缓解：§2.3 与 §3.3 的取舍表是合同，越界须新 PRD。
+- R4 **`danger-full-access` 误开**：red button + 二次确认 + 会话头常驻红徽标；无人值守 v1 不做。
+
+**开放问题（按影响排序，逐个人裁）**
+
+- **OQ1 壳代码放本仓库还是独立仓库**？建议本仓库 `shell/`（§8.2），代价是仓库变重。
+- **OQ2 会话标题来源**：v1 兜底 `id 前 8 位`（§5 F2）；P1 选项：索引扫描时带首条消息摘要（协议小改）/ 壳懒加载逐会话 snapshot（成本高）。DSH 先例：`sessionTitle` 服务做自动标题，手动改名即 pin 住自动生成——「改名 pin」这个语义 v1 无改名 API，不做，记为协议增强方向。
+- **OQ3 静态资源承载**：host 只读路由 vs 独立静态服务（§8.3）。DSH 先例：`npx dsh web` 由 CLI 直接服务 UI（127.0.0.1:3080）——host 加只读路由与其同构，倾向前者。
+- **OQ4 工件读取端点**：本 PRD 唯一必须的协议新增（§5 F10）；不做则 F10 降级为「路径 + 终端打开指引」。
+- **OQ5 `@` 文件浏览**：是否加工作区文件列举端点（composer 的 `@` 补全、右栏文件树共用）；v1 明确不做。DSH 有 fs/workspaceFiles 服务与目录选取流（native OS 对话框 / in-app browse 两个组合），mini 引入时照此分缝。
+- **OQ6 diff 的 before 来源**：客户端 read 缓存（默认）vs 回执补差量（§5 F9）。
+- **OQ7 记忆管理端点**（lint/split/全文浏览进壳否）：P2 再议。
+- **OQ8 一次性 ticket**：SSE 鉴权的替代路径，仅当 fetch 流实现成本超预期时评估（§8.1）。DSH 桌面壳的对照方案是「令牌不进渲染层」（主进程独占 cookie）；纯浏览器壳做不到同强度，这是 mini 已知的安全妥协。
+- **OQ9 Steer（转向）语义**：DSH 的 `session.prompt(mode: 'steer')` 把消息注入正在跑的轮（QueueDock 每行有「严格转向」、空草稿 Cmd+Enter 全队列 FIFO 转向、输给窗口关闭则按普通队列投递不报错）。mini 的 `submit_message` 只有队列语义（人话优先在下一轮生效）。壳 v1 不做；要做须扩宿主协议（prompt 加 mode + 轮内注入点），单独 change。
+- **OQ10 会话归档**：DSH 归档是非破坏收纳（日志保留、行从所有分组消失、无恢复面）。mini 的 `DELETE` 是关闭会话；侧栏 v1 用「隐藏已结束」过滤即可，归档 API 不进 v1。
+- **OQ11 队列操作**：DSH 的队列行可编辑/删除/严格转向。mini 无队列操作 API，QueueDock v1 只读；要操作须扩协议。
+- **OQ13 子会话访问三件套**（Trae 式父画布内嵌实时流的全部前置，缺一不可）：
+  1. **运行中登记**——子会话由内核委派机制在进程内 spawn，不经过 `POST /sessions`，收尾时才登记进索引（`register_child_session` 在结束时调用）：**运行中它在 `GET /sessions` 与 `HostState.sessions` 里都不存在**，宿主层看不见；须把子会话 spawn 时就登记为活句柄（改动坐 `HostState` 与委派缝 ⑦）。
+  2. **事件发布与订阅**——`/events` 只对活句柄开；句柄不存在则订不了，且子会话的 durable 帧与 ephemeral delta 没有任何发布通道（父 SSE 只发父自己的事件）。①落地后②自动解决；父 SSE 多路复用子会话帧接近 WebSocket mux 的路子，倾向不做。
+  3. **免 resume 的只读历史**——resume 会把只读浏览变成活会话（动日志）；选项：只读 events 端点（任意会话日志按游标读，鉴权同现有）vs resume 拆出只读模式。
+  三件全不做进 v1；v1 的子代理呈现走 F6 固定栏目式（工具卡 + 会话头子代理目录 + 只读跳转）。
+- **OQ14 max output tokens**：设置面板的「最大输出长度」在 mini 无对应参数（输出预算由 `window`/`reserve` 承担）；若要单列，是 provider/装配面协议小改。默认不加，设置面板只展示 window/reserve/max_steps。
+
+---
+
+## 11. 验收与完成判据
+
+对照仓库「三半」文化，壳的验收同样有「mock 半」与「真实半」与「UAT 半」：
+
+1. **mock 半（进 CI）**：reducer 单测全绿；host↔chat 同 fixture 差分全绿；Playwright 走 mock provider 的浏览器 E2E（S0–S2 各自判据）。⟪DSH⟫ 吸收项各有 fixture 判据：思考行三段式、重试行、TTFT 空窗状态行（首 delta 即退场）、压缩行、非用户披露行、审批/问答接管与恢复、QueueDock 交接不闪烁。壳测试不占四道门禁的地板口径，自成 `shell/` 门禁。
+2. **真实半（不进 CI）**：openrouter/qwen 真端点跑 S1/S2 判据（含审批打断、多轮目标、present 工件）；物理断线 wire 验证（杀 host 进程 → 重启 → `from=cursor` 续读无重复）。
+3. **UAT 半（人跑，不代跑）**：拿壳办三件真事（场次与观察表另立 `docs/verification/shell-v1-uat.md`）：① 一句话多轮任务全程旁观并中途 `ask_user` 应答；② 一次 write 审批 + diff 审阅 + 拒绝后追问；③ 回看一个历史会话并续聊。R2 折叠/展开视觉 UAT 在 S3 并入。
+
+---
+
+## 附录 A：事件 → UI 映射表（reducer 契约）
+
+| 事件（durable） | UI 组件 | 备注 |
+|---|---|---|
+| `session/start` | 会话头（工作区/模型/模式/entry=host） | |
+| `session/end` | 终态章 | `stream/end` 联动 F14 |
+| `user/message` | 用户气泡 | `.source` 区分 typed/queued/command 注入 |
+| `turn/start` | 轮分隔线 `[轮 n/cap]` | n=`rounds_started` 口径 |
+| `turn/end` | 轮收尾行（tool_calls/token 小结） | |
+| `step/start` / `step/end` | 步容器开/闭 | 步号折叠 |
+| `context/assembled` | 折叠摘要行（装配了什么） | 默认收起 |
+| `memory/loaded` | 记忆注入徽标 | F11 |
+| `model/request` | 思考块容器开 | |
+| `model/retry` / `model/attempt` | 重试徽标 / interrupted 标记 | F4 |
+| `model/response` | 步定稿（blocks 保序） | 替换流式文本 |
+| `tool/call` | 工具卡（参数摘要） | F6 |
+| `tool/result` / `tool/cancelled` | 工具卡结果态 / 取消戳 | 失败同等可见 |
+| `approval/request` / `approval/response` | 审批卡 / 盖戳 | F7 |
+| `question/asked` / `question/answered` | 问答卡 / 答案定稿 | F7 |
+| `todo/updated` | Todo 面板（todos 投影帧同源） | F8 |
+| `plan/mode` | 计划横幅 | |
+| `goal/updated` | 目标卡（相位/轮次） | F8 |
+| `present/artifact` | 工件卡 → 右栏 | F10 |
+| `compaction/summary` | 压缩横幅 | F12 |
+| `command/run` / `command/done` | 斜杠命令戳 | |
+| `error/fence` | 围栏卡（教学文案） | F9 |
+| `error/context` | `CONTEXT_WINDOW_EXCEEDED` 横幅 | F12 |
+| `error/model` / `error/internal` / `error/abort` | 错误横幅 | |
+| ephemeral `model/delta` / `reasoning/delta` | 流式正文 / 流式思考 | 不落日志，重连即弃 |
+| SSE `snapshot` 帧 | 首屏消息基线 | 模型上下文口径，非 UI 全量 |
+| SSE `session/projection` 帧 | todos 面板 | 服务端唯一投影 |
+| SSE `stream/end` | 终止语义（reason 分支） | 不重连 |
+
+## 附录 B：宿主 API → 壳功能映射
+
+| 端点 | 功能 |
+|---|---|
+| `GET /health` | 版本兼容检查（protocol=1, features 含 delta） |
+| `GET /sessions` | 左栏列表（含磁盘索引的已结束会话） |
+| `POST /sessions` | 新建任务面板（模型组合/工作区/审批模式/预算） |
+| `GET /sessions/{id}` | 会话头、子会话只读视图 |
+| `POST /sessions/{id}/messages` | composer 发送（202/429） |
+| `POST /sessions/{id}/commands` | `/` 命令面板、`/goal` 按钮组 |
+| `GET /commands` | `/` 面板目录（渐进披露） |
+| `POST /sessions/{id}/cancel` | composer 停止按钮 |
+| `POST /sessions/{id}/resume` | 历史会话打开续聊 |
+| `DELETE /sessions/{id}` | 显式关闭 |
+| `POST …/approvals/{tool_call_id}` | 审批卡 |
+| `POST …/questions/{question_id}` | 问答卡 |
+| `GET …/projections/todos` | Todo 面板兜底拉取（SSE 帧主、REST 兜底） |
+| `GET …/events?snapshot&from` | 画布数据主干（F3/F4/F13/F14） |
+
+## 附录 C：与 WorkBuddy 截图的逐区对照
+
+| WorkBuddy 区块 | 壳 v1 对应 | 差异说明 |
+|---|---|---|
+| 左栏「新建任务」 | F2 新建任务面板 | 模型组合/审批模式在面板里，不在 composer |
+| 左栏「助理 BETA / 专家·技能·连接器」 | `/` 命令面板（技能渐进披露） | 无市场/连接器；技能即目录 |
+| 左栏「定时任务 / 资料库 / 发现」 | **无** | 无对应能力（§2.3） |
+| 左栏「最近 + 分组（mini-harness）+ 状态点」 | 会话列表按 workspace 分组 + status 点 | 同构，数据源 `GET /sessions` |
+| 中栏大标题 + 快捷 pill | 空状态：问候语 + 快捷 pill（跳到预设模板填充 composer） | 建议词 v1 静态写死 |
+| composer「@ 上下文 / 技能指令」 | `@` 路径引用提示（P1）/ `/` 命令面板（P1） | `@` 不做文件浏览（OQ5） |
+| composer 模型选择器 | 会话级模型组合（新建面板） | 会话内不可换（多模型路由不做） |
+| 「允许完全访问」toggle | 审批模式选择（`danger-full-access` red button） | 语义严肃化：三级模式 + 服务端开关 |
+| 右栏浏览器面板 | 工件面板（工作区内文件） | 不做网页浏览 |
+| 底部 AI 免责 | 底部免责 | 抄 |
+
+## 附录 D：DSH Web UI 出处对照（⟪DSH⟫ 条款的一手来源）
+
+引用纪律：均为官方一手资料（上游仓库 / npm 包文档 / 官方产品页）；`docs/dsh-reference/DSH逆向分析报告.md` 是本机安装版的逆向实测（桌面构建指纹 `dshBuildCommit: 04f392c9ddd144fa426da2045178797da6db6c11`），只作架构佐证。
+
+| 条款 | 出处 |
+|---|---|
+| resident shell / block 契约 / view ring / Think row / 重试行 / 压缩行 / 非用户消息披露 / TodoDock·QueueDock / 审批问答接管 composer / 权限芯片 / 键盘语义 / 草稿保留 | `@deepseek-ai/dsh-client-ui-conversation` README（npm；repo `packages/client/ui-conversation/`） |
+| 纯卡片模型 / 渲染意图（terminal·read·diff·search·web）/ 五 tab 工具详情 / 通用卡兜底 / 生命周期只来自事件切片 | `@deepseek-ai/dsh-client-ui-tool` README（npm；repo `packages/client/ui-tool/`） |
+| 侧栏状态点优先级（pendingInteraction 三分类）/ 子代理收纳 / 占位新会话行 / hover 复制 / 自动标题 pin / 归档 / fork | `@deepseek-ai/dsh-client-ui-workspace` README（npm；repo `packages/client/ui-workspace/`） |
+| 轨迹视图（Turn·Step 导航 / 指标 chips / Summary·Payload·Result·Schema·Timing）/ Preview 多格式 / Review·turn diff / 审批琥珀条视觉 | 官方产品页 `deepseek.com/en/harness/`（2026-12-01 抓取） |
+| Web UI 使用流程（Settings → Models → Choose workspace → composer 解锁） / `npx dsh web` 于 127.0.0.1 服务 | repo README 与 `docs/user/guide/index.md`（2026-11-10 版） |
+| 桌面壳架构（静态 UI 本地服务 + API 反代 127.0.0.1:19387 / 自定义协议 / 令牌不进渲染层 / UI 按 53 个 client-ui 包组合） | 本地逆向报告 §3.3–3.5、§4（`docs/dsh-reference/DSH逆向分析报告.md`） |
+| `danger-full-access` 预设语义（sandbox + approval:never） | 本地逆向报告 §8「沙箱与预设」 + repo `dsh-agent-preset`（standard.patch.yml） |
+
+---
+
+*本稿按 2026-11-30 的 `main`（`377f0ae`）能力写成，2026-12-01 吸收 DSH Web UI 一手资料修订（v0.2，附录 D）；宿主契约以 `src/mini_harness/cli/host.py`、`src/mini_harness/events/vocabulary.py` 与 `docs/roadmap.md`「Host / Web 壳同步」节为准。*
