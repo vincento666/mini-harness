@@ -68,9 +68,10 @@ from mini_harness.loop.settings import (
     DEFAULT_SANDBOX,
     DEFAULT_WINDOW,
 )
+from mini_harness.loop.turn_loop import StepEndSink
 from mini_harness.memory import default_memory_store
 from mini_harness.metering import collect_usage, pricing_from
-from mini_harness.provider.contract import Provider
+from mini_harness.provider.contract import Provider, ReasoningSink, StepDeltaSink
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
@@ -233,6 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
     run = subcommands.add_parser("run", help="跑完一个 session", parents=[shared])
     run.add_argument("-p", "--prompt", default=None)
     run.add_argument("--events", choices=("jsonl",), default=None)
+    run.add_argument("--stream", action="store_true")
 
     # `serve` 的 flag 表是 run 的表减去 `--events`、加上 `--host` 与 `--port`（event-stream 规格）；
     # M7 只有 HTTP 这一种传输，`--http` 是它的装饰：带不带它跑的是同一个会话（人裁决）。
@@ -304,6 +306,14 @@ def sigint_handler(cancel: asyncio.Event) -> Callable[[int, FrameType | None], N
     return handle
 
 
+async def _noop_delta(_step_id: str, _text: str) -> None:
+    return
+
+
+async def _noop_reasoning(_step_id: str, _index: int, _text: str) -> None:
+    return
+
+
 async def _await_session(
     *,
     prompt: str,
@@ -313,6 +323,9 @@ async def _await_session(
     log: EventLog,
     registry: ToolRegistry,
     skills_registry: SkillRegistry | None = None,
+    on_delta: StepDeltaSink | None = None,
+    on_reasoning: ReasoningSink | None = None,
+    on_step_end: StepEndSink | None = None,
 ) -> RunOutcome:
     """装好 Ctrl-C 处理器再跑内核：Ctrl-C 是取消，不是崩溃。"""
     cancel = asyncio.Event()
@@ -328,6 +341,9 @@ async def _await_session(
             settings=settings,
             cancel=cancel,
             skills_registry=skills_registry,
+            on_delta=on_delta,
+            on_reasoning=on_reasoning,
+            on_step_end=on_step_end,
         )
     finally:
         signal.signal(signal.SIGINT, previous)
@@ -353,6 +369,20 @@ def _run(args: argparse.Namespace) -> int:
         return _report_failure(prepared.code, prepared.detail, prepared.exit_code)
 
     print(f"工作区 {prepared.settings.workspace}", file=sys.stderr)
+
+    # `--stream` 是 opt-in：默认不装 sink，日志与 stdout 契约与加它之前逐点一致。
+    # `--events jsonl` 仍只让 stdout 出 durable 日志：装 no-op sink 只为让日志拿到
+    # durable 首 token，不把正文增量写出去。
+    renderer = _ChatStreamRenderer() if args.stream and args.events != "jsonl" else None
+    if renderer is not None:
+        on_delta: StepDeltaSink | None = renderer.text
+        on_reasoning: ReasoningSink | None = renderer.reasoning
+        on_step_end: StepEndSink | None = renderer.on_step_end
+    elif args.stream:
+        on_delta, on_reasoning, on_step_end = _noop_delta, _noop_reasoning, None
+    else:
+        on_delta = on_reasoning = on_step_end = None
+
     with sigterm_cleanup():
         outcome = asyncio.run(
             _await_session(
@@ -363,8 +393,14 @@ def _run(args: argparse.Namespace) -> int:
                 log=prepared.log,
                 registry=prepared.registry,
                 skills_registry=prepared.skills_registry,
+                on_delta=on_delta,
+                on_reasoning=on_reasoning,
+                on_step_end=on_step_end,
             )
         )
+    if renderer is not None:
+        # 轮末收行：正文没换行时补一个，session id 另起一行。
+        renderer.finish_turn()
 
     exit_code = exit_code_for(outcome)
     if outcome.stop_reason not in STOP_REASONS:

@@ -76,10 +76,30 @@ async def test_replay_is_equal_with_and_without_streaming(tmp_path: Path) -> Non
         max_steps=8,
     )
 
+    # 流式只改变观测字段：`model/response` 的 `streamed` / `first_token_ms` 随是否装 sink
+    # 而变，不属于 replay 语义；其余 payload 逐点相等。
+    observation_keys = {"streamed", "first_token_ms"}
+
     def normalized(log_path: Path) -> list[tuple[str, dict[str, object]]]:
-        return [(record.type, record.payload) for record in read_events(log_path)]
+        normalized_records: list[tuple[str, dict[str, object]]] = []
+        for record in read_events(log_path):
+            payload = dict(record.payload)
+            if record.type == "model/response":
+                for key in observation_keys:
+                    payload.pop(key, None)
+            normalized_records.append((record.type, payload))
+        return normalized_records
+
+    def streamed(path: Path) -> object:
+        return next(
+            record.payload["streamed"]
+            for record in read_events(path)
+            if record.type == "model/response"
+        )
 
     assert normalized(stream_log.path) == normalized(plain_log.path)
+    assert streamed(plain_log.path) is False
+    assert streamed(stream_log.path) is True
     assert seen == ["你", "好"]
 
     for session_id, log_path in (("s-plain", plain_log.path), ("s-stream", stream_log.path)):
