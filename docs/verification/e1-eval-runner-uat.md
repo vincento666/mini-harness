@@ -56,13 +56,13 @@ uv run python scripts/eval/run.py \
 
 ## 观察记录
 
-> 人跑后填写；agent 不代填。
+> 2026-12-01 用户授权独立子代理执行；详细记录见 [e1-eval-runner-uat-agent.md](e1-eval-runner-uat-agent.md)。
 
 | # | 日期 | 执行人 | session / 命令 | 读数 | 判定 |
 |---|---|---|---|---|---|
-| 1 | | | | | |
-| 2 | | | | | |
-| 3 | | | | | |
-| 4 | | | | | |
-| 5 | | | | | |
-| 6 | | | | | |
+| 1 | 2026-12-01 | 子代理 A | `--task all --mode mock` | 3/3 success，21 字段，split 正确，replay 0，仓库未变 | PASS |
+| 2 | 2026-12-01 | 子代理 A | 未知任务 + 临时失败 check | 未知任务 exit 2；失败 check `success=false`、`valid=false` | PASS |
+| 3 | 2026-12-01 | 子代理 B | 只读真实报告 | 21 字段、split、success、replay=0、无密钥；计数可复算；占位 0/null | PASS WITH FINDINGS |
+| 4 | 2026-12-01 | 子代理 B | `--review-report` 副本 | real → valid=true；mock → false；缺字段 → exit 2 | PASS WITH FINDINGS |
+| 5 | 2026-12-01 | 子代理 B | 两次 mock + 读真实报告 | 两次 mock 除 wall_clock 外一致；不能答更快/更省/更稳 | FAIL |
+| 6 | 2026-12-01 | 子代理 A | 无 key + 死代理 + sandbox 禁网 | 3/3 success，provider=mock，无密钥 | PASS |
