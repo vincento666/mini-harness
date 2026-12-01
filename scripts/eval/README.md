@@ -71,11 +71,28 @@ uv run python scripts/eval/harbor_adapter.py \
 
 它把会话 JSONL、`agent.stdout.log` / `agent.stderr.log`（已脱敏）与 `agent_result.json` 写到 `--logs-dir`，不碰 `/logs/verifier`；reward 与 success 由 Harbor 的 `tests/test.sh` 决定。超时返回 124 并写 `timed_out=true`。契约与 deferred 项见 `docs/verification/e1-terminal-bench-adapter-contract.md`。
 
+## 同任务 A/B
+
+同一任务、同一模式跑两配置，再对比：
+
+```bash
+uv run python scripts/eval/run.py --task fix-tests --mode mock \
+  --config-label A --out .tmp/ab/a
+uv run python scripts/eval/run.py --task fix-tests --mode mock \
+  --config-label B --run-arg=--max-steps=4 --out .tmp/ab/b
+uv run python scripts/eval/run.py \
+  --compare .tmp/ab/a/report.json .tmp/ab/b/report.json --out .tmp/ab
+```
+
+- `--config-label` 写进报告的 `config.label`；`--run-arg` 原样追加给 `minihns run`，写进 `config.run_args`。带 `--` 的参数用 `--run-arg=--flag=value` 形式。
+- `--compare` 只在 `task` / `split` / `mode` 一致时工作；`commit` 不同只警告。产物是 `compare.json` / `compare.md`，含逐指标 A/B/差值/百分比与三项归因：更快（`model_latency_ms`，缺失回退 `wall_clock`）、更省（四项 token 之和）、更稳（只看 success；相同则 `insufficient`）。
+- 每侧只有 1 次运行，归因是描述性的，不是统计显著结论。
+
 ## 报告字段
 
-`report.json` 固定 30 字段：
+`report.json` 固定 31 字段：
 
-- 运行信息：`commit`、`provider`、`task`、`split`、`mode`
+- 运行信息：`commit`、`provider`、`task`、`split`、`mode`、`config`（`label` + `run_args`）
 - 判定：`success`、`human_review`、`valid`
 - 规模：`steps`、`tool_calls`、`input_tokens`（未缓存输入）、`cache_read_tokens`、`cache_write_tokens`、`output_tokens`
 - 模型时间：`first_token_ms`（流式接入前为 `null`）、`model_latency_ms`（非流式请求→响应）

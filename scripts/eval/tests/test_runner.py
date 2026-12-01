@@ -44,6 +44,7 @@ FIELDS = [
     "denials",
     "replay",
     "cost_usd",
+    "config",
 ]
 
 
@@ -387,3 +388,113 @@ def test_repo_worktree_not_polluted(tmp_path: Path) -> None:
     ).stdout
 
     assert before == after
+
+
+def test_config_label_and_run_args_are_recorded(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run(
+        "--task",
+        "fix-tests",
+        "--mode",
+        "mock",
+        "--config-label",
+        "B",
+        "--run-arg=--max-steps=4",
+        "--out",
+        str(out),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["config"] == {"label": "B", "run_args": ["--max-steps=4"]}
+
+
+def test_compare_reports_attribution(tmp_path: Path) -> None:
+    left = tmp_path / "left"
+    right = tmp_path / "right"
+    run("--task", "fix-tests", "--mode", "mock", "--config-label", "A", "--out", str(left))
+    run(
+        "--task",
+        "fix-tests",
+        "--mode",
+        "mock",
+        "--config-label",
+        "B",
+        "--run-arg=--max-steps=4",
+        "--out",
+        str(right),
+    )
+
+    compare_dir = tmp_path / "compare"
+    proc = run(
+        "--compare",
+        str(left / "report.json"),
+        str(right / "report.json"),
+        "--out",
+        str(compare_dir),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads((compare_dir / "compare.json").read_text(encoding="utf-8"))
+    assert payload["task"] == "fix-tests"
+    assert payload["a"]["config"]["label"] == "A"
+    assert payload["b"]["config"]["label"] == "B"
+    assert payload["samples_per_side"] == 1
+    assert set(payload["attribution"]) >= {"faster", "cheaper", "stabler"}
+    assert "model_latency_ms" in payload["metrics"]
+    assert (compare_dir / "compare.md").is_file()
+
+
+def test_compare_rejects_mismatched_reports(tmp_path: Path) -> None:
+    left = tmp_path / "left"
+    right = tmp_path / "right"
+    run("--task", "fix-tests", "--mode", "mock", "--out", str(left))
+    run("--task", "cross-file-answer", "--mode", "mock", "--out", str(right))
+
+    compare_dir = tmp_path / "compare"
+    proc = run(
+        "--compare",
+        str(left / "report.json"),
+        str(right / "report.json"),
+        "--out",
+        str(compare_dir),
+    )
+
+    assert proc.returncode != 0
+    assert "task" in proc.stderr
+    assert not (compare_dir / "compare.json").exists()
+
+
+def test_compare_attribution_direction(tmp_path: Path) -> None:
+    def report(**overrides: object) -> dict[str, object]:
+        return {
+            **dict.fromkeys(FIELDS),
+            "task": "fix-tests",
+            "split": "held-in",
+            "mode": "mock",
+            "success": True,
+            "input_tokens": 10,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "output_tokens": 5,
+            "model_latency_ms": 100.0,
+            "wall_clock": 2.0,
+            **overrides,
+        }
+
+    left = tmp_path / "a.json"
+    right = tmp_path / "b.json"
+    left.write_text(json.dumps(report()), encoding="utf-8")
+    right.write_text(
+        json.dumps(report(model_latency_ms=50.0, output_tokens=20)),
+        encoding="utf-8",
+    )
+
+    compare_dir = tmp_path / "compare"
+    proc = run("--compare", str(left), str(right), "--out", str(compare_dir))
+
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads((compare_dir / "compare.json").read_text(encoding="utf-8"))
+    assert payload["attribution"]["faster"]["winner"] == "b"
+    assert payload["attribution"]["cheaper"]["winner"] == "a"
+    assert payload["attribution"]["stabler"]["winner"] == "insufficient"

@@ -133,7 +133,7 @@ def test_secret_is_redacted_in_logs(tmp_path: Path) -> None:
         "--logs-dir",
         str(logs),
         "--minihns-command",
-        f'{sys.executable} -c "import os,sys; sys.stderr.write(os.environ.get(\'OPENROUTER_API_KEY\',\'\'))"',
+        f"{sys.executable} -c \"import os,sys; sys.stderr.write(os.environ.get('OPENROUTER_API_KEY',''))\"",
         env={"OPENROUTER_API_KEY": secret},
     )
     assert result.returncode == 0
