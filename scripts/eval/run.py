@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +20,16 @@ TASKS_ROOT = Path(__file__).resolve().parent / "tasks"
 DEFAULT_OUT_ROOT = REPO_ROOT / "docs" / "verification" / "eval"
 REQUIRED_TASK_FILES = ("prompt.md", "workspace", "check.py")
 CLI_BOOTSTRAP = "from mini_harness.cli.main import main; raise SystemExit(main())"
+SECRET_ENV_VARS = ("OPENROUTER_API_KEY", "MINIHNS_API_KEY", "DEEPSEEK_API_KEY")
+SECRET_PATTERN = re.compile(r"sk-[A-Za-z0-9_-]{8,}")
+
+
+def redact(text: str) -> str:
+    for name in SECRET_ENV_VARS:
+        value = os.environ.get(name)
+        if value:
+            text = text.replace(value, "[REDACTED]")
+    return SECRET_PATTERN.sub("[REDACTED]", text)
 
 
 def discover_tasks(tasks_root: Path) -> dict[str, Path]:
@@ -102,6 +114,7 @@ def write_report(
     agent: subprocess.CompletedProcess[str],
     workspace: Path,
     session_log: Path | None,
+    replay_exit: int,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "report.json").write_text(
@@ -121,17 +134,18 @@ def write_report(
         f"- session log: `{session_log}`",
         f"- agent exit: `{agent.returncode}`",
         f"- check exit: `{check.returncode}`",
+        f"- replay exit: `{replay_exit}`",
         "",
         "## Agent output",
         "",
         "```text",
-        (agent.stdout + agent.stderr).strip() or "(no output)",
+        redact((agent.stdout + agent.stderr).strip()) or "(no output)",
         "```",
         "",
         "## Check output",
         "",
         "```text",
-        (check.stdout + check.stderr).strip() or "(no output)",
+        redact((check.stdout + check.stderr).strip()) or "(no output)",
         "```",
         "",
     ]
@@ -192,6 +206,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     wall_clock = round(time.monotonic() - started, 3)
     steps, tool_calls, input_tokens, output_tokens, session_log = read_metrics(session_dir)
+    replay_exit = -1
+    if session_log is not None:
+        replay = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                CLI_BOOTSTRAP,
+                "replay",
+                session_log.stem,
+                "--session-dir",
+                str(session_dir),
+            ],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        replay_exit = replay.returncode
 
     report: dict[str, object] = {
         "commit": git_commit(),
@@ -211,13 +243,14 @@ def main(argv: list[str] | None = None) -> int:
         "max_concurrency": 0,
         "approvals": 0,
         "denials": 0,
-        "replay": "not_run",
+        "replay": replay_exit,
     }
     out_dir = args.out or DEFAULT_OUT_ROOT / datetime.now().strftime("%Y-%m-%d")
-    write_report(out_dir, report, check, agent, workspace, session_log)
+    write_report(out_dir, report, check, agent, workspace, session_log, replay_exit)
     print(f"report: {out_dir / 'report.json'}")
     print(f"success: {report['success']}")
     print(f"steps: {steps} tool_calls: {tool_calls} tokens: {input_tokens}/{output_tokens}")
+    print(f"replay exit: {replay_exit}")
     return 0
 
 

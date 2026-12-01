@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[3]
 RUN = REPO / "scripts" / "eval" / "run.py"
 TASKS = REPO / "scripts" / "eval" / "tasks"
@@ -55,8 +57,37 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert report["tool_calls"] == 2
     assert report["input_tokens"] == 45
     assert report["output_tokens"] == 15
+    assert report["replay"] == 0
     assert set(report) == set(FIELDS)
+    report_md = (out / "report.md").read_text(encoding="utf-8")
+    assert "replay exit: `0`" in report_md
+    assert "sk-" not in report_md
     assert not (TASKS / "fix-tests" / "workspace" / ".check-ran").exists()
+
+
+def test_repeated_mock_runs_are_stable(tmp_path: Path) -> None:
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    run("--task", "fix-tests", "--mode", "mock", "--out", str(first))
+    run("--task", "fix-tests", "--mode", "mock", "--out", str(second))
+
+    one = json.loads((first / "report.json").read_text(encoding="utf-8"))
+    two = json.loads((second / "report.json").read_text(encoding="utf-8"))
+    for field in FIELDS:
+        if field == "wall_clock":
+            continue
+        assert one[field] == two[field], field
+
+
+def test_report_has_no_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test-secret-1234567890")
+    out = tmp_path / "out"
+    run("--task", "fix-tests", "--mode", "mock", "--out", str(out))
+
+    for name in ("report.json", "report.md"):
+        text = (out / name).read_text(encoding="utf-8")
+        assert "sk-test-secret-1234567890" not in text
+        assert "sk-" not in text
 
 
 def test_unknown_task_lists_available(tmp_path: Path) -> None:

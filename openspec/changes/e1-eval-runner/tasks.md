@@ -14,8 +14,8 @@
 - [x] 1.2 实现任务发现、workspace 复制与隔离，跑绿 1.1
 - [x] 1.3 判据：adapter 用 `minihns run` 子进程执行 prompt，会话结束后从 JSONL 读出 steps / tool_calls / tokens；不新增内核事件（`scripts/eval/tests/test_runner.py`；mock 实测 steps=3 / tool_calls=2 / tokens=45/15）
 - [x] 1.4 实现 adapter，跑绿 1.3
-- [ ] 1.5 判据：`report.md` / `report.json` 字段齐全（含 `first_token_ms`）、不含密钥、`replay` 结果被记录；同一输入重复运行的 mock 读数一致
-- [ ] 1.6 实现报告生成，跑绿 1.5
+- [x] 1.5 判据：`report.md` / `report.json` 字段齐全（含 `first_token_ms`）、不含密钥、`replay` 结果被记录；同一输入重复运行的 mock 读数一致（`scripts/eval/tests/test_runner.py`；6 passed）
+- [x] 1.6 实现报告生成，跑绿 1.5
 
 ## 2. 三个任务
 
