@@ -761,10 +761,19 @@ def test_missing_session_and_bad_json_return_http_errors(tmp_path: Path) -> None
 
 def _normalized_log(path: Path) -> list[dict[str, object]]:
     records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    return [
-        {key: value for key, value in record.items() if key not in {"ts", "session_id"}}
-        for record in records
-    ]
+    # `streamed` / `first_token_ms` 是观测字段：是否装了 delta 订阅者会让它们不同，
+    # 但会话本身（消息、工具、停止理由）不该因此改变。
+    observation_keys = {"streamed", "first_token_ms"}
+    normalized: list[dict[str, object]] = []
+    for record in records:
+        item = {key: value for key, value in record.items() if key not in {"ts", "session_id"}}
+        payload = item.get("payload")
+        if record.get("type") == "model/response" and isinstance(payload, dict):
+            item["payload"] = {
+                key: value for key, value in payload.items() if key not in observation_keys
+            }
+        normalized.append(item)
+    return normalized
 
 
 def test_the_event_stream_mixes_durable_and_delta_frames(tmp_path: Path) -> None:

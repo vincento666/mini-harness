@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -619,13 +620,23 @@ def _retry_events(
 
 @dataclass
 class DeltaState:
-    """本步是否流过非空正文 delta。
+    """本步流式事实：是否收到过非空 delta，以及首个 delta 与请求起点的时间。
 
-    取消分叉要用它：流过就说明屏幕上已有半句，不能再把半条回复写成 durable 真相；
+    取消分叉要用 `streamed_any`：流过就说明屏幕上已有半句，不能再把半条回复写成 durable 真相；
     没流过就说明模型已完整返回、只是没流式，取消不该吞掉整段（restore-chat-streaming）。
+    `first_delta_at` / `request_started_at` 只给 durable 的 `first_token_ms` 用。
     """
 
     streamed_any: bool = False
+    first_delta_at: float | None = None
+    request_started_at: float | None = None
+
+
+def _first_token_ms(delta_state: DeltaState) -> float | None:
+    """从请求起点到第一个非空 delta 的毫秒数；没有 delta 或没有起点时为 null。"""
+    if delta_state.first_delta_at is None or delta_state.request_started_at is None:
+        return None
+    return round((delta_state.first_delta_at - delta_state.request_started_at) * 1000, 1)
 
 
 def _notify_step_end(env: SessionEnv, step_id: str, content: str, steps: int) -> TurnOutcome | None:
@@ -688,11 +699,17 @@ def _capture_sinks(
         capture.text.append(text_value)
         if delta_state is not None and text_value:
             delta_state.streamed_any = True
+            if delta_state.first_delta_at is None:
+                delta_state.first_delta_at = time.monotonic()
         if on_delta is not None:
             await on_delta(step_id, text_value)
 
     async def reasoning(_step_id: str, index: int, text_value: str) -> None:
         capture.reasoning.append(text_value)
+        if delta_state is not None and text_value:
+            delta_state.streamed_any = True
+            if delta_state.first_delta_at is None:
+                delta_state.first_delta_at = time.monotonic()
         if on_reasoning is not None:
             await on_reasoning(step_id, index, text_value)
 
@@ -706,6 +723,7 @@ def _abort_turn(
     blocks: Sequence[Block] = (),
     *,
     evidence: bool = False,
+    delta_state: DeltaState | None = None,
 ) -> TurnOutcome:
     """流式取消的收尾：有已交付前缀写 interrupted message，否则只写 attempt + abort。"""
     events: list[tuple[str, dict[str, Any]]] = []
@@ -722,6 +740,10 @@ def _abort_turn(
                     "tool_calls": [],
                     "finish_reason": "interrupted",
                     "interrupted": True,
+                    "streamed": delta_state.streamed_any if delta_state is not None else False,
+                    "first_token_ms": (
+                        _first_token_ms(delta_state) if delta_state is not None else None
+                    ),
                 },
             )
         )
@@ -945,6 +967,8 @@ async def _recover_overflowed_request(
     # 重试是另一次 generate：本步的增量事实从头算（design D6 的「含压缩重试」）。
     if delta_state is not None:
         delta_state.streamed_any = False
+        delta_state.first_delta_at = None
+        delta_state.request_started_at = time.monotonic()
     generated = await provider.generate(
         folded.messages,
         registry.specs(),
@@ -1050,6 +1074,8 @@ async def _compact_if_over_line(
                     "usage": generated.usage.model_dump(mode="json"),
                     "finish_reason": generated.finish_reason,
                     "purpose": PURPOSE_COMPACTION,
+                    "streamed": False,
+                    "first_token_ms": None,
                 },
             ),
             (
@@ -1510,6 +1536,8 @@ async def _run_steps(
         if failure is not None:
             return _turn_failure(failure, steps)
 
+        request_started = time.monotonic()
+        delta_state.request_started_at = request_started
         generated = await provider.generate(
             context.messages,
             registry.specs(),
@@ -1548,7 +1576,14 @@ async def _run_steps(
                     and (env.on_delta is not None or env.on_reasoning is not None)
                     and cancel.is_set()
                 ):
-                    return _abort_turn(log, step_id, steps, capture.blocks(), evidence=True)
+                    return _abort_turn(
+                        log,
+                        step_id,
+                        steps,
+                        capture.blocks(),
+                        evidence=True,
+                        delta_state=delta_state,
+                    )
                 return await _provider_error(
                     log, step_id, generated, steps, retry_events, capture.blocks()
                 )
@@ -1556,7 +1591,9 @@ async def _run_steps(
         if cancel.is_set() and delta_state.streamed_any:
             # 流式读取中途取消：已交付前缀写成 interrupted message，不写半条成功 response。
             # 没流过增量时走下面的正常路径——模型其实已经完整返回，取消不该吞掉整段。
-            return _abort_turn(log, step_id, steps, capture.blocks(), evidence=True)
+            return _abort_turn(
+                log, step_id, steps, capture.blocks(), evidence=True, delta_state=delta_state
+            )
 
         failure = _append_all(
             log,
@@ -1573,6 +1610,8 @@ async def _run_steps(
                         ],
                         "usage": generated.usage.model_dump(mode="json"),
                         "finish_reason": generated.finish_reason,
+                        "streamed": delta_state.streamed_any,
+                        "first_token_ms": _first_token_ms(delta_state),
                     },
                 ),
             ],
