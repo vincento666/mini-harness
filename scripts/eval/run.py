@@ -162,7 +162,6 @@ def write_report(
     workspace: Path,
     session_log: Path | None,
     replay_exit: int,
-    split: str,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "report.json").write_text(
@@ -173,7 +172,9 @@ def write_report(
         f"# Eval report: {report['task']} ({report['mode']})",
         "",
         f"- commit: `{report['commit']}`",
-        f"- split: `{split}`",
+        f"- split: `{report['split']}`",
+        f"- human_review: `{report['human_review']}`",
+        f"- valid: `{report['valid']}`",
         f"- success: `{report['success']}`",
         f"- steps: `{report['steps']}`",
         f"- tool_calls: `{report['tool_calls']}`",
@@ -262,7 +263,10 @@ def run_task(
         "commit": git_commit(),
         "provider": "mock" if args.mode == "mock" else args.provider,
         "task": task_id,
+        "split": task_split(task_dir),
         "mode": args.mode,
+        "human_review": None,
+        "valid": False,
         "success": check.returncode == 0,
         "steps": steps,
         "tool_calls": tool_calls,
@@ -286,11 +290,10 @@ def run_task(
         workspace,
         session_log,
         replay_exit,
-        task_split(task_dir),
     )
     print(
         f"[{task_id}] report: {out_dir / 'report.json'} "
-        f"split: {task_split(task_dir)} "
+        f"split: {report['split']} "
         f"success: {report['success']} steps: {steps} "
         f"tool_calls: {tool_calls} tokens: {input_tokens}/{output_tokens} "
         f"replay: {replay_exit}"

@@ -16,7 +16,10 @@ FIELDS = [
     "commit",
     "provider",
     "task",
+    "split",
     "mode",
+    "human_review",
+    "valid",
     "success",
     "steps",
     "tool_calls",
@@ -98,8 +101,11 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert report["task"] == "fix-tests"
+    assert report["split"] == "held-in"
     assert report["mode"] == "mock"
     assert report["provider"] == "mock"
+    assert report["human_review"] is None
+    assert report["valid"] is False
     assert report["success"] is True
     assert report["steps"] == 3
     assert report["tool_calls"] == 2
@@ -109,6 +115,9 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert set(report) == set(FIELDS)
     report_md = (out / "report.md").read_text(encoding="utf-8")
     assert "replay exit: `0`" in report_md
+    assert "- split: `held-in`" in report_md
+    assert "- human_review: `None`" in report_md
+    assert "- valid: `False`" in report_md
     assert "sk-" not in report_md
     assert not (TASKS / "fix-tests" / "workspace" / ".check-ran").exists()
 
@@ -144,6 +153,7 @@ def test_cross_file_answer_task(tmp_path: Path) -> None:
 
     assert proc.returncode == 0, proc.stderr
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["split"] == "held-in"
     assert report["success"] is True
     assert report["steps"] == 4
     assert report["tool_calls"] == 3
@@ -158,6 +168,7 @@ def test_small_refactor_task(tmp_path: Path) -> None:
 
     assert proc.returncode == 0, proc.stderr
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["split"] == "held-out"
     assert report["success"] is True
     assert report["steps"] == 6
     assert report["tool_calls"] == 5
@@ -171,9 +182,17 @@ def test_all_tasks_mock(tmp_path: Path) -> None:
     proc = run("--task", "all", "--mode", "mock", "--out", str(out))
 
     assert proc.returncode == 0, proc.stderr
-    for task in ("fix-tests", "cross-file-answer", "small-refactor"):
+    splits = {
+        "fix-tests": "held-in",
+        "cross-file-answer": "held-in",
+        "small-refactor": "held-out",
+    }
+    for task, split in splits.items():
         report = json.loads((out / task / "report.json").read_text(encoding="utf-8"))
         assert report["task"] == task
+        assert report["split"] == split
+        assert report["human_review"] is None
+        assert report["valid"] is False
         assert report["success"] is True
         assert report["replay"] == 0
 

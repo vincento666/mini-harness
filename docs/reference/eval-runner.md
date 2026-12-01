@@ -24,6 +24,15 @@ runner 启动前做一次泄漏筛查：把每个 held-out 任务的 `prompt.md`
 - `--task all`：`<out>/<task>/report.json` + `report.md`，每个任务一份。
 - 默认 `<out>` 是 `docs/verification/eval/<date>/`；`--out` 可换目录，测试用临时目录。
 
+## report.json 字段
+
+21 个字段：原有 18 个运行指标，加上 `split` / `human_review` / `valid`。
+
+- `split`：`held-in` 或 `held-out`。
+- `human_review`：默认 `null`；人复核后写成 `{"status": "pass" | "fail", "note": "..."}`。
+- `valid`：默认 `false`；只有真实运行且人复核 `status=pass` 才为 `true`，mock 永远为 `false`。
+- `report.md` 同步展示这三项，不另建 review 文件。
+
 ## 自建任务与 Harbor 任务对照
 
 | 维度 | E1 自建 | Harbor / Terminal-Bench 2.0 | 适配含义 |
