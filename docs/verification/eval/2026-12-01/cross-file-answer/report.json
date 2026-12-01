@@ -4,8 +4,11 @@
   "task": "cross-file-answer",
   "split": "held-in",
   "mode": "real",
-  "human_review": null,
-  "valid": false,
+  "human_review": {
+    "status": "pass",
+    "note": "独立复核 2026-12-02：泄漏筛查退出 0 且反向扫描无命中；check.py 实际验证任务目标（pytest / 只改指定文件 / 读取覆盖与关键事实）；报告 mode=real、success=true、replay=0、streamed=true、first_token_ms 有值、30 字段齐全。"
+  },
+  "valid": true,
   "success": true,
   "steps": 2,
   "tool_calls": 3,

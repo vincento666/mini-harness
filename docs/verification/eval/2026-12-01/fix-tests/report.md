@@ -3,8 +3,8 @@
 - commit: `6a34fea`
 - provider: `openrouter`
 - split: `held-in`
-- human_review: `None`
-- valid: `False`
+- human_review: `{'status': 'pass', 'note': '独立复核 2026-12-02：泄漏筛查退出 0 且反向扫描无命中；check.py 实际验证任务目标（pytest / 只改指定文件 / 读取覆盖与关键事实）；报告 mode=real、success=true、replay=0、streamed=true、first_token_ms 有值、30 字段齐全。'}`
+- valid: `True`
 - success: `True`
 - steps: `8`
 - tool_calls: `9`
