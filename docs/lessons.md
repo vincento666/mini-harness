@@ -383,3 +383,11 @@
 - Date: 2026-11-30
 - Context: MEM3 前置演练用真实端点写 10 个 topic，首轮 12 次里 6 次报 `TOOL_ARGS_INVALID … write 需要 content`；日志显示模型改用 `replace` 的 `old_string`/`new_string`，把事实塞进 `summary`。`MemoryArgs` 用一个模型承载 read/search/append/replace/write/delete，`content` 在 schema 上可选（append 也用它），description 只说「append 追加或 write 的 topic 正文」；换更明确的提示仍有 2 次失败，给严格 JSON 示例也没纠正，最后用首轮成功的短提示才补够。
 - Lesson: 一个 action 参数模型里，**必填字段不能只靠 `model_validator` 报错来教模型**——报错发生在调用之后。要在字段 description 与工具 description 里按 action 点名「write 必须给 content，且不是 old_string/new_string」；字段名能按 action 区分就区分。判据除了参数校验单测，还要有一次弱模型真实写入的体检。
+
+### L-111 机械泄漏筛查只能当前置，评测报告必须保留人复核闸门
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-01
+- Context: E1 用 held-out 文本按行 ≥20 字符扫 held-in 的 prompt / workspace；它能抓到复制粘贴，但抓不到改写或语义泄漏。真实三任务基线 `success=true`，但 `human_review=null`、`valid=false`，报告不能当有效基线。
+- Lesson: 评测 runner 的自动筛查只做机械前置，不能替代人复核；报告 schema 要保留 `human_review` / `valid`，默认 false，人复核通过才 true；held-out 结果只看一次，不回头调参。
