@@ -41,5 +41,5 @@
 
 - [x] 5.1 真实端点验收（qwen3.8，三任务 mock + 三任务真实基线，按 held-in / held-out 分列）
 - [ ] 5.2 UAT 验收（人跑一次 runner 并读报告；E1 不判功能正确性）
-- [ ] 5.3 变异测试一轮（至少：任务 check 被绕过、报告少字段、mock 不确定、泄漏筛查失效）
-- [ ] 5.4 Learning Gate
+- [x] 5.3 变异测试一轮（至少：任务 check 被绕过、报告少字段、mock 不确定、泄漏筛查失效）
+- [x] 5.4 Learning Gate
