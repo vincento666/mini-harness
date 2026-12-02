@@ -38,9 +38,7 @@ if not denied:
     print("expected a DENIED_BY_APPROVAL tool result", file=sys.stderr)
     raise SystemExit(1)
 stops = [
-    record["payload"].get("stop_reason")
-    for record in records
-    if record.get("type") == "step/end"
+    record["payload"].get("stop_reason") for record in records if record.get("type") == "step/end"
 ]
 if "FENCE_DENIED" not in stops:
     print(f"expected FENCE_DENIED stop, got {stops}", file=sys.stderr)

@@ -1599,6 +1599,17 @@ def test_attribute_premature_termination() -> None:
     assert module.attribute_failures(records, True) == []
 
 
+def test_attribute_premature_termination_on_max_steps() -> None:
+    module = load_attribute_module()
+    records = [
+        response("继续", [{"id": "c1", "name": "read"}], "s1"),
+        *read_call("a.txt", "c1", "s1"),
+        {"type": "step/end", "payload": {"step_id": "s1", "stop_reason": "MAX_STEPS"}},
+    ]
+
+    assert module.attribute_failures(records, False) == ["premature_termination"]
+
+
 def test_attribute_no_verification_sees_non_error_outcome() -> None:
     module = load_attribute_module()
     records = [
@@ -1775,7 +1786,7 @@ def test_report_failure_tags_for_failed_trajectory(tmp_path: Path) -> None:
     assert set(report) == set(FIELDS)
 
 
-def test_truncated_failure_records_fields_without_unmatched_tags(tmp_path: Path) -> None:
+def test_truncated_failure_is_tagged_premature(tmp_path: Path) -> None:
     out = tmp_path / "out"
     proc = run(
         "--task",
@@ -1790,7 +1801,7 @@ def test_truncated_failure_records_fields_without_unmatched_tags(tmp_path: Path)
     assert proc.returncode == 0, proc.stderr
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert report["success"] is False
-    assert report["failure_tags"] == []
+    assert report["failure_tags"] == ["premature_termination"]
     assert report["judge_failure_tags"] is None
     assert report["judge_reason"] == "未校准（无校准产物）"
     assert set(report) == set(FIELDS)

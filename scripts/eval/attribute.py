@@ -63,7 +63,12 @@ def _indexed_tool_calls(records: Sequence[object]) -> list[tuple[int, str, objec
 
 def _premature_termination(records: Sequence[object]) -> bool:
     responses = [_payload(record) for record in records if _record_type(record) == "model/response"]
-    return bool(responses) and not _tool_calls(responses[-1])
+    if not responses:
+        return False
+    if not _tool_calls(responses[-1]):
+        return True
+    ends = [_payload(record) for record in records if _record_type(record) == "step/end"]
+    return bool(ends) and ends[-1].get("stop_reason") == "MAX_STEPS"
 
 
 def _no_verification(records: Sequence[object]) -> bool:

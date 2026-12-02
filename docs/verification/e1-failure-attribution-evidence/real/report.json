@@ -1,0 +1,59 @@
+{
+  "commit": "2cd0ce2-dirty",
+  "digest": "012cab4e411ce739c1f7cde93c7ab83d05836e940cf0b9210b356f06f504ac3b",
+  "provider": "openrouter",
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "real",
+  "human_review": null,
+  "valid": false,
+  "success": false,
+  "task_verdict": null,
+  "harness_verdict": null,
+  "harness_criteria": null,
+  "steps": 1,
+  "tool_calls": 2,
+  "input_tokens": 3696,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "output_tokens": 69,
+  "first_token_ms": 1432.4,
+  "streamed": true,
+  "model_latency_ms": 1667.0,
+  "peak_context": 3696,
+  "compaction_count": 0,
+  "tokens_saved": 0,
+  "bytes_saved": null,
+  "wall_clock": 2.774,
+  "agent_ms": 2148.6,
+  "check_ms": 221.4,
+  "replay_ms": 403.4,
+  "max_concurrency": 2,
+  "approvals": 0,
+  "denials": 0,
+  "approval_unavailable": 0,
+  "replay": 0,
+  "cost_usd": 0.000843,
+  "cost_source": "provider_bill",
+  "cost_per_success": 0.000843,
+  "tokens_per_success": 3765,
+  "budget": {
+    "max_steps": 1,
+    "timeout_s": 30,
+    "max_context_tokens": 128000,
+    "max_concurrency": 8
+  },
+  "config": {
+    "label": "default",
+    "break_harness": [],
+    "run_args": [
+      "--proxy=http://127.0.0.1:7897",
+      "--max-steps=1"
+    ]
+  },
+  "failure_tags": [
+    "premature_termination"
+  ],
+  "judge_failure_tags": null,
+  "judge_reason": "未校准（无校准产物）"
+}

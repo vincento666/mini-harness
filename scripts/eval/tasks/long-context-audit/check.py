@@ -36,9 +36,7 @@ if missing:
 
 calls = [record["payload"] for record in records if record.get("type") == "tool/call"]
 read_paths = {
-    (call.get("arguments") or {}).get("file_path")
-    for call in calls
-    if call.get("name") == "read"
+    (call.get("arguments") or {}).get("file_path") for call in calls if call.get("name") == "read"
 }
 expected = {f"logs/{name}.md" for name in ("east", "west", "north", "south", "central", "mobile")}
 if not expected.issubset(read_paths):
