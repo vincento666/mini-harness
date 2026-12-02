@@ -21,6 +21,6 @@
 ## 4. 收尾四项
 
 - [ ] 4.1 真实端点验收（一次运行的成本与用量对得上）
-- [ ] 4.2 UAT 验收（人跑或授权子代理；场次见 `docs/verification/e1-budget-cost-uat.md`）
+- [ ] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-budget-cost-uat.md`）
 - [ ] 4.3 变异测试一轮（预算取值、价格键、除零边界）
 - [ ] 4.4 Learning Gate

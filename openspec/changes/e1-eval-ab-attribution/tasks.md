@@ -25,6 +25,6 @@
 ## 4. 收尾四项
 
 - [x] 4.1 真实端点验收（2026-12-02 用户授权：fix-tests default vs `--max-steps=4`，A 成功 / B 失败，compare 产物已落）
-- [ ] 4.2 UAT 验收（人跑，手册见 `docs/verification/e1-eval-ab-attribution-uat.md`）
+- [ ] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人，手册见 `docs/verification/e1-eval-ab-attribution-uat.md`）
 - [ ] 4.3 变异测试一轮（至少：配置未落报告、不可比未拒、归因方向反）
 - [ ] 4.4 Learning Gate

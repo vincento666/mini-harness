@@ -20,6 +20,6 @@
 ## 4. 收尾四项
 
 - [ ] 4.1 真实端点验收（一次真实会话导出并核对 id）
-- [ ] 4.2 UAT 验收（人跑或授权子代理；场次见 `docs/verification/e1-trace-contract-uat.md`）
+- [ ] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-trace-contract-uat.md`）
 - [ ] 4.3 变异测试一轮（哈希漏算、span 配对错位）
 - [ ] 4.4 Learning Gate

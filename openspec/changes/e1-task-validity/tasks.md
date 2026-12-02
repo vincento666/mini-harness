@@ -15,6 +15,6 @@
 ## 3. 收尾四项
 
 - [ ] 3.1 真实端点验收（至少 1 个任务经 oracle / null / 真实三层一致）
-- [ ] 3.2 UAT 验收（人跑或授权子代理；场次见 `docs/verification/e1-task-validity-uat.md`）
+- [ ] 3.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-task-validity-uat.md`）
 - [ ] 3.3 变异测试一轮（oracle 篡改、null 误判、digest 漏算）
 - [ ] 3.4 Learning Gate

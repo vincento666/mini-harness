@@ -20,7 +20,7 @@
 ## 3. 收尾四项
 
 - [x] 3.1 真实端点验收（三任务真实报告落 `docs/verification/eval/2026-12-02/<task>/`；多跳任务的日期口径歧义已修正后重跑）
-- [ ] 3.2 UAT 验收（人跑或授权子代理；场次见 `docs/verification/e1-eval-task-expansion-uat.md`）
+- [ ] 3.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-eval-task-expansion-uat.md`）
 - [x] 3.3 变异测试一轮（6 个变异全杀；记录在 `docs/verification/e1-eval-task-expansion-mutation.md`）
 - [x] 3.4 Learning Gate（L-112 判据钉语义、L-113 小窗口开销、L-114 verifier 退出码与 argv 判据）
 

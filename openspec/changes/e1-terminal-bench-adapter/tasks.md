@@ -24,6 +24,6 @@
 ## 3. 收尾四项
 
 - [x] 3.1 真实端点验收（Docker 容器内跑 1 个 mock smoke + 1 个真实任务；2026-12-02 OrbStack，均通过）
-- [ ] 3.2 UAT 验收（人跑，手册见 `docs/verification/e1-terminal-bench-adapter-uat.md`）
+- [ ] 3.2 UAT 验收（独立代理跑与判决；关键场次先问人，手册见 `docs/verification/e1-terminal-bench-adapter-uat.md`）
 - [ ] 3.3 变异测试一轮（至少：超时不杀、密钥未脱敏、adapter 自判 success）
 - [ ] 3.4 Learning Gate

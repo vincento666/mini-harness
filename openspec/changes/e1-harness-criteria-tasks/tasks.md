@@ -23,6 +23,6 @@
 ## 4. 收尾四项
 
 - [ ] 4.1 真实端点验收（对照臂各 1 次，记录准则差异）
-- [ ] 4.2 UAT 验收（人跑或授权子代理；场次见 `docs/verification/e1-harness-criteria-tasks-uat.md`）
+- [ ] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-harness-criteria-tasks-uat.md`）
 - [ ] 4.3 变异测试一轮（逐条准则注入违反）
 - [ ] 4.4 Learning Gate
