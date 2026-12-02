@@ -1,0 +1,1 @@
+[fix-tests] report: docs/verification/e1-budget-cost-uat-evidence/scene2/out/report.json split: held-in success: True steps: 7 tool_calls: 8 tokens: 9465/801 cache: 21184/0 replay: 0

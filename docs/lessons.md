@@ -464,3 +464,12 @@
 - Context: `e1-repeat-statistics` 的 UAT 场 1 用 n=3 跑同配置 A/B，`wall_clock` 的差值 CI 不含 0（约 29 ms），表格标「可分辨」，而归因层判 `insufficient`。CI 不含 0 是样本内事实，不等于检验力足够；小样本下把表格的 True 单独摘出来会误读成真实性能差异。
 - Evidence: `docs/verification/e1-repeat-statistics-uat-evidence/scene1/`；判决 F1/F2
 - Next use: 比较产物必须同时输出推荐样本量（power）与 `underpowered`；样本不足时把「可分辨」降级为「描述性」，并把零宽差值 CI 解释成「配对差恒定」而非「零不确定性」。
+
+### L-121 budget 记运行侧上限，不记命令行回显，也不是观测值
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-budget-cost` 的 UAT 场 1 用 `--run-arg=--max-steps=4`，CLI 默认是 8；报告 `budget.max_steps` 必须取 `session/start` 的生效值 4。同时 `timeout_s=30` / `max_concurrency=8` 是运行侧上限，不是「本次实际用了 30 秒 / 并发 8」；价格表重算与 provider 账单可差约 8%，只能当相对比较。
+- Evidence: `docs/verification/e1-budget-cost-uat-evidence/scene1/`、`scene2/cost-recompute.txt`
+- Next use: 报告字段若声称「实际生效」，就从运行日志的 `session/start` 取；上限与观测值分字段或加注释；估算成本永远保留 `cost_source`，不与账单混写。
