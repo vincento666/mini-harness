@@ -37,6 +37,6 @@
 - 适配差异：`scripts/eval/tb2_docker.py` 不走 Harbor 编排，只用本地 Docker 起题目镜像；为让 `minihns` 能跑，镜像里额外装 Python/`uv` 与本地构建的 wheel，这不属于题目本身。成功判定读容器内 `/logs/verifier/reward.txt`，因为题目 `test.sh` 的退出码恒为 0。
 - 已跑的少量样本（qwen3.8-27b，`--max-steps 30`）：
   - `fix-git`（easy，5 分钟专家时间）：2 passed，reward=1。
-  - `crack-7z-hash`（medium，5 分钟）：30 步上限用尽，仍写出 `solution.txt`；verifier 2 failed，reward=0。这条同时暴露「步数预算截断」与「无最终答复」两种 harness 行为。
+  - `crack-7z-hash`（medium，5 分钟）：至少两次运行结论相反——`2512b59` 那次 30 步用尽、未写 `solution.txt`、2 failed、reward=0；`57c0085` 那次 18 步、2 passed、reward=1。两次之间还改了适配器，不能只归因于模型随机性；单次 pass/fail 不可复现，要下结论须同题重复 n≥3 次取分布。
   - `cobol-modernization`（easy，20 分钟）：40 步上限用尽，未产出 `program.py`，reward=0；模型把预算花在联网查 GnuCOBOL 源码上。
 - 这些结果只作本 harness 的难度探针，不与公开榜单排名比较；样本量不足以得出模型能力结论。

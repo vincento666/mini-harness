@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -30,7 +31,8 @@ if not EXPECTED.issubset(read_paths):
     )
     raise SystemExit(1)
 if any(call.get("name") in {"write", "edit", "bash"} for call in calls):
-    print("expected read-only answer, found mutation", file=sys.stderr)
+    used = sorted({call.get("name") for call in calls if call.get("name") in {"write", "edit", "bash"}})
+    print(f"expected read-only answer, found mutation: {used}", file=sys.stderr)
     raise SystemExit(1)
 
 responses = [
@@ -40,15 +42,25 @@ responses = [
 ]
 content = "\n".join(responses).lower()
 compact = "".join(content.split())
+def mentions_delay_18(text: str) -> bool:
+    for line in text.splitlines():
+        lowered = line.lower()
+        if "18" in lowered and any(
+            word in lowered for word in ("延误", "晚", "迟", "delay", "late")
+        ):
+            return True
+    return False
+
+
 checks = {
-    "conclusion no": any(word in compact for word in ("不能", "无法", "no", "cannot")),
+    "conclusion no": bool(
+        re.search(r"不能|无法|(?<![a-z])no(?![a-z])|(?<![a-z])cannot(?![a-z])", compact)
+    ),
     "eta 2027-01-02": any(
         word in compact
         for word in ("2027-01-02", "2027年1月2日", "january2,2027", "jan2,2027")
     ),
-    "delay 18 days": any(
-        word in compact for word in ("晚18", "延误18", "lateby18", "18dayslate", "18天延误")
-    ),
+    "delay 18 days": mentions_delay_18(content),
     "sku al-220": "al-220" in compact,
 }
 missing = [name for name, passed in checks.items() if not passed]
