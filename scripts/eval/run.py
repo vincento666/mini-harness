@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -26,6 +27,7 @@ SECRET_ENV_VARS = ("OPENROUTER_API_KEY", "MINIHNS_API_KEY", "DEEPSEEK_API_KEY")
 SECRET_PATTERN = re.compile(r"(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{8,}")
 REPORT_FIELDS = (
     "commit",
+    "digest",
     "provider",
     "task",
     "split",
@@ -104,6 +106,9 @@ def task_meta(task_dir: Path) -> dict[str, object]:
     auto_approve = meta.get("auto_approve", True)
     if not isinstance(auto_approve, bool):
         raise ValueError(f"{task_dir.name}: meta.json auto_approve must be a boolean")
+    version = meta.get("version")
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise ValueError(f"{task_dir.name}: meta.json version must be a positive integer")
     return meta
 
 
@@ -128,6 +133,23 @@ def task_text(task_dir: Path) -> str:
         }:
             parts.append(path.read_text(encoding="utf-8", errors="replace"))
     return "\n".join(parts)
+
+
+def task_digest(task_dir: Path) -> str:
+    files: list[tuple[str, Path]] = [
+        ("prompt.md", task_dir / "prompt.md"),
+        ("check.py", task_dir / "check.py"),
+    ]
+    for path in (task_dir / "workspace").rglob("*"):
+        if path.is_file():
+            files.append((path.relative_to(task_dir).as_posix(), path))
+    hasher = hashlib.sha256()
+    for name, path in sorted(files):
+        hasher.update(name.encode("utf-8"))
+        hasher.update(b"\0")
+        hasher.update(path.read_bytes())
+        hasher.update(b"\0")
+    return hasher.hexdigest()
 
 
 def check_leaks(tasks: dict[str, Path]) -> int:
@@ -449,6 +471,7 @@ def write_report(
         f"# Eval report: {report['task']} ({report['mode']})",
         "",
         f"- commit: `{report['commit']}`",
+        f"- digest: `{report['digest']}`",
         f"- provider: `{report['provider']}`",
         f"- config: `{report['config']}`",
         f"- split: `{report['split']}`",
@@ -581,6 +604,13 @@ def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
                 file=sys.stderr,
             )
             return 2
+    if left.get("digest") != right.get("digest"):
+        print(
+            f"reports not comparable: digest differs "
+            f"({left.get('digest')} vs {right.get('digest')})",
+            file=sys.stderr,
+        )
+        return 2
     if left.get("commit") != right.get("commit"):
         print(
             f"warning: commit differs ({left.get('commit')} vs {right.get('commit')})",
@@ -692,21 +722,27 @@ def run_task(
     prompt = (task_dir / "prompt.md").read_text(encoding="utf-8")
 
     started = time.monotonic()
-    agent_started = time.monotonic()
-    agent = subprocess.run(
-        run_command(args, task_dir, workspace, session_dir, prompt),
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    agent_ms = round((time.monotonic() - agent_started) * 1000, 1)
+    if args.mode == "null":
+        agent = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+        agent_ms = 0.0
+    else:
+        agent_started = time.monotonic()
+        agent = subprocess.run(
+            run_command(args, task_dir, workspace, session_dir, prompt),
+            cwd=workspace,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        agent_ms = round((time.monotonic() - agent_started) * 1000, 1)
     metrics = read_metrics(session_dir)
     session_log = metrics.log
     transcript = read_transcript(session_log)
     check_env = os.environ.copy()
     if session_log is not None:
         check_env["EVAL_SESSION_LOG"] = str(session_log)
+    else:
+        check_env.pop("EVAL_SESSION_LOG", None)
     check_started = time.monotonic()
     check = subprocess.run(
         [sys.executable, str(task_dir / "check.py")],
@@ -761,7 +797,10 @@ def run_task(
 
     report: dict[str, object] = {
         "commit": git_commit(),
-        "provider": "mock" if args.mode == "mock" else args.provider,
+        "digest": task_digest(task_dir),
+        "provider": (
+            "null" if args.mode == "null" else ("mock" if args.mode == "mock" else args.provider)
+        ),
         "task": task_id,
         "split": task_split(task_dir),
         "mode": args.mode,
@@ -918,10 +957,100 @@ def run_repeats(
     return exit_code
 
 
+def run_check(task_dir: Path, workspace: Path, log_path: Path | None) -> int:
+    env = os.environ.copy()
+    if log_path is not None and log_path.is_file():
+        env["EVAL_SESSION_LOG"] = str(log_path)
+    else:
+        env.pop("EVAL_SESSION_LOG", None)
+    result = subprocess.run(
+        [sys.executable, str(task_dir / "check.py")],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    return result.returncode
+
+
+def validate_task(task_id: str, task_dir: Path) -> dict[str, object]:
+    digest = task_digest(task_dir)
+    run_dir = Path(tempfile.mkdtemp(prefix=f"mini-validate-{task_id}-"))
+    oracle_workspace = run_dir / "oracle"
+    shutil.copytree(task_dir / "workspace", oracle_workspace)
+    oracle_log = run_dir / "oracle.jsonl"
+    oracle_script = task_dir / "oracle" / "solve.py"
+    reason: str | None = None
+    oracle_exit = 1
+    if not oracle_script.is_file():
+        reason = "missing oracle/solve.py"
+    else:
+        env = os.environ.copy()
+        env["EVAL_ORACLE_LOG"] = str(oracle_log)
+        solve = subprocess.run(
+            [sys.executable, str(oracle_script)],
+            cwd=oracle_workspace,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        if task_digest(task_dir) != digest:
+            reason = "oracle mutated task content"
+        elif solve.returncode != 0:
+            oracle_exit = solve.returncode
+            reason = f"oracle/solve.py exit {solve.returncode}"
+        else:
+            oracle_exit = run_check(task_dir, oracle_workspace, oracle_log)
+            if oracle_exit != 0:
+                reason = f"check.py exit {oracle_exit} after oracle"
+
+    null_workspace = run_dir / "null"
+    shutil.copytree(task_dir / "workspace", null_workspace)
+    null_exit = run_check(task_dir, null_workspace, None)
+    if null_exit == 0:
+        reason = "null run passed check" if reason is None else f"{reason}; null run passed check"
+
+    return {
+        "digest": digest,
+        "version": task_meta(task_dir)["version"],
+        "split": task_split(task_dir),
+        "oracle_exit": oracle_exit,
+        "null_exit": null_exit,
+        "verdict": "pass" if reason is None else "fail",
+        "reason": reason,
+    }
+
+
+def validate_tasks(tasks: dict[str, Path], out_dir: Path) -> int:
+    results = {task_id: validate_task(task_id, task_dir) for task_id, task_dir in tasks.items()}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    payload = {"commit": git_commit(), "tasks": results}
+    (out_dir / "validation.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    exit_code = 0
+    for task_id, entry in results.items():
+        print(
+            f"[{task_id}] {entry['verdict']} "
+            f"oracle: {entry['oracle_exit']} null: {entry['null_exit']} "
+            f"digest: {entry['digest']}"
+        )
+        if entry["reason"] is not None:
+            print(f"  reason: {entry['reason']}", file=sys.stderr)
+            exit_code = 1
+        elif entry["verdict"] != "pass":
+            exit_code = 1
+    print(f"validation: {out_dir / 'validation.json'}")
+    return exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Minimal E1 eval runner")
     parser.add_argument("--task", default=None, help="task id under scripts/eval/tasks, or all")
-    parser.add_argument("--mode", choices=("mock", "real"), default="mock")
+    parser.add_argument("--mode", choices=("mock", "real", "null"), default="mock")
     parser.add_argument("--out", type=Path, default=None, help="report directory")
     parser.add_argument("--provider", default=None, help="real mode provider preset")
     parser.add_argument("--model", default=None, help="real mode model")
@@ -959,6 +1088,11 @@ def main(argv: list[str] | None = None) -> int:
         metavar=("A_REPORT", "B_REPORT"),
         help="compare two report.json files",
     )
+    parser.add_argument(
+        "--validate-tasks",
+        action="store_true",
+        help="run oracle and null validation and write validation.json",
+    )
     args = parser.parse_args(argv)
 
     if args.compare is not None:
@@ -969,6 +1103,18 @@ def main(argv: list[str] | None = None) -> int:
             print("--review-report requires --review-status", file=sys.stderr)
             return 2
         return review_report(args.review_report, args.review_status, args.review_note)
+    if args.validate_tasks:
+        tasks = discover_tasks(TASKS_ROOT)
+        if args.task and args.task != "all":
+            if args.task not in tasks:
+                print(f"unknown task: {args.task}", file=sys.stderr)
+                return 2
+            tasks = {args.task: tasks[args.task]}
+        if not tasks:
+            print("no tasks found", file=sys.stderr)
+            return 2
+        out_root = args.out or DEFAULT_OUT_ROOT / datetime.now().strftime("%Y-%m-%d")
+        return validate_tasks(tasks, out_root)
     if args.task is None:
         print("--task is required unless --review-report or --compare is used", file=sys.stderr)
         return 2

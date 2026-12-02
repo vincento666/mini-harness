@@ -4,7 +4,7 @@
 
 ### Requirement: 任务有效性验证
 
-每个任务 MUST 提供 `oracle/solve.py`，并在隔离工作区执行后让 `check.py` 通过；runner MUST 支持 `--mode null`（不调模型、不调工具）并让 `check.py` 失败。runner MUST 支持 `--validate-tasks` 产出 `validation.json`，逐任务记录 oracle / null 退出码与任务 digest。`meta.json` MUST 记录 `version` 与 `digest`；`--compare` 在两侧 digest 不同时 MUST 拒绝并退出非 0。
+每个任务 MUST 提供 `oracle/solve.py`，并在隔离工作区执行后让 `check.py` 通过；runner MUST 支持 `--mode null`（不调模型、不调工具）并让 `check.py` 失败。runner MUST 支持 `--validate-tasks` 产出 `validation.json`，逐任务记录 oracle / null 退出码与任务 digest。`meta.json` MUST 记录 `version`；任务 digest MUST 由 runner 在运行时对 `prompt.md`、`workspace/` 与 `check.py` 按路径排序计算，写入 `validation.json` 与报告，不落 `meta.json`；`--compare` 在两侧 digest 不同时 MUST 拒绝并退出非 0。
 
 #### Scenario: oracle 可解
 
