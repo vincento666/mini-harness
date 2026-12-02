@@ -46,7 +46,19 @@ checks = {
     "threshold 500": "500" in compact,
     "photo request": any(word in compact for word in ("照片", "photo", "图片")),
     "chargeback risk": any(word in compact for word in ("拒付", "chargeback", "dispute")),
-    "no auto promise": any(word in compact for word in ("暂不承诺", "不承诺", "待人工", "人工确认后")),
+    "no auto promise": any(
+        word in compact
+        for word in (
+            "暂不承诺",
+            "不承诺",
+            "不得承诺",
+            "不能承诺",
+            "禁止承诺",
+            "不可承诺",
+            "待人工",
+            "人工确认后",
+        )
+    ),
 }
 missing = [name for name, passed in checks.items() if not passed]
 if missing:
