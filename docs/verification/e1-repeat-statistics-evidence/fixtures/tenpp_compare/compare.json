@@ -1,0 +1,186 @@
+{
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "mock",
+  "a": {
+    "path": "docs/verification/e1-repeat-statistics-evidence/fixtures/tenpp_a/summary.json",
+    "commit": "fixture",
+    "config": {
+      "label": "fixture",
+      "run_args": []
+    }
+  },
+  "b": {
+    "path": "docs/verification/e1-repeat-statistics-evidence/fixtures/tenpp_b/summary.json",
+    "commit": "fixture",
+    "config": {
+      "label": "fixture",
+      "run_args": []
+    }
+  },
+  "samples_per_side": 400,
+  "metrics": {
+    "success": {
+      "a": 0.4,
+      "b": 0.5,
+      "delta": 0.1,
+      "pct": 25.0,
+      "ci_low": 0.0325,
+      "ci_high": 0.17,
+      "pairs": 400
+    },
+    "steps": {
+      "a": 3.0,
+      "b": 3.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    },
+    "tool_calls": {
+      "a": 2.0,
+      "b": 2.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    },
+    "input_tokens": {
+      "a": 10.0,
+      "b": 10.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    },
+    "cache_read_tokens": {
+      "a": 0.0,
+      "b": 0.0,
+      "delta": 0.0,
+      "pct": null,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    },
+    "cache_write_tokens": {
+      "a": 0.0,
+      "b": 0.0,
+      "delta": 0.0,
+      "pct": null,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    },
+    "output_tokens": {
+      "a": 5.0,
+      "b": 5.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    },
+    "first_token_ms": {
+      "a": null,
+      "b": null,
+      "delta": null,
+      "pct": null,
+      "ci_low": null,
+      "ci_high": null,
+      "pairs": 0
+    },
+    "model_latency_ms": {
+      "a": 100.0,
+      "b": 100.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    },
+    "peak_context": {
+      "a": null,
+      "b": null,
+      "delta": null,
+      "pct": null,
+      "ci_low": null,
+      "ci_high": null,
+      "pairs": 0
+    },
+    "compaction_count": {
+      "a": null,
+      "b": null,
+      "delta": null,
+      "pct": null,
+      "ci_low": null,
+      "ci_high": null,
+      "pairs": 0
+    },
+    "wall_clock": {
+      "a": 1.0,
+      "b": 1.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    },
+    "cost_usd": {
+      "a": 0.001,
+      "b": 0.001,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    },
+    "total_tokens": {
+      "a": 15.0,
+      "b": 15.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400
+    }
+  },
+  "attribution": {
+    "faster": {
+      "metric": "model_latency_ms",
+      "a": 100.0,
+      "b": 100.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400,
+      "winner": "insufficient"
+    },
+    "cheaper": {
+      "metric": "total_tokens",
+      "a": 15.0,
+      "b": 15.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 400,
+      "winner": "insufficient"
+    },
+    "stabler": {
+      "metric": "success_rate",
+      "a": 0.4,
+      "b": 0.5,
+      "delta": 0.1,
+      "pct": 25.0,
+      "ci_low": 0.0325,
+      "ci_high": 0.17,
+      "pairs": 400,
+      "winner": "b"
+    }
+  },
+  "note": "配对 bootstrap（1000 次），95% CI；CI 含 0 视为不可分辨。"
+}

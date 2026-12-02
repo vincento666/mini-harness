@@ -1002,3 +1002,151 @@ def test_validate_tasks_rejects_null_pass(tmp_path: Path) -> None:
     assert entry["verdict"] == "fail"
     assert entry["null_exit"] == 0
     assert "null" in entry["reason"]
+
+
+def test_summary_has_ci_pass_and_power(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "fix-tests", "--mode", "mock", "--repeat", "5", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    success_ci = summary["success_ci"]
+    assert success_ci["method"] == "wilson"
+    assert success_ci["low"] <= summary["success_rate"] <= success_ci["high"]
+    assert 0.0 <= success_ci["low"] <= success_ci["high"] <= 1.0
+    assert summary["pass_at_k"]["k"] == 3
+    assert summary["pass_at_k"]["value"] == 1.0
+    assert summary["pass_hat_k"]["groups"] == 1
+    assert summary["pass_hat_k"]["value"] == 1.0
+    assert summary["metrics"]["steps"]["ci_low"] is not None
+    assert summary["metrics"]["steps"]["ci_high"] is not None
+    assert len(summary["samples"]["steps"]) == 5
+    assert len(summary["samples"]["success"]) == 5
+    assert summary["power"]["delta_pp"] == 10
+    assert summary["power"]["runs_per_side"] == 193
+    assert (out / "summary.md").read_text(encoding="utf-8").count("95%") >= 1
+
+
+def test_pass_metrics_counts_full_groups() -> None:
+    runner = load_runner()
+    pass_at_k, pass_hat_k = runner.pass_metrics([1, 1, 0, 1, 1, 1])
+
+    assert pass_at_k["value"] == 1.0
+    assert pass_hat_k["groups"] == 2
+    assert pass_hat_k["value"] == 0.5
+
+
+def summary_report(success: bool) -> dict[str, object]:
+    return {
+        **dict.fromkeys(FIELDS),
+        "task": "fix-tests",
+        "split": "held-in",
+        "mode": "mock",
+        "digest": "d" * 64,
+        "commit": "abc1234",
+        "config": {"label": "default", "run_args": []},
+        "success": success,
+        "steps": 3,
+        "tool_calls": 2,
+        "input_tokens": 10,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "output_tokens": 5,
+        "model_latency_ms": 100.0,
+        "wall_clock": 1.0,
+        "cost_usd": 0.001,
+    }
+
+
+def build_summary(runner, path: Path, outcomes: list[bool]) -> None:
+    reports = [summary_report(success) for success in outcomes]
+    runner.write_summary(path, "fix-tests", reports)
+
+
+def test_compare_summaries_a_equals_b_ci_contains_zero(tmp_path: Path) -> None:
+    import random
+
+    runner = load_runner()
+    rng = random.Random(0)
+    left_outcomes = [rng.random() < 0.5 for _ in range(40)]
+    right_outcomes = [rng.random() < 0.5 for _ in range(40)]
+    left = tmp_path / "a"
+    right = tmp_path / "b"
+    build_summary(runner, left, left_outcomes)
+    build_summary(runner, right, right_outcomes)
+
+    compare_dir = tmp_path / "compare"
+    proc = run(
+        "--compare",
+        str(left / "summary.json"),
+        str(right / "summary.json"),
+        "--out",
+        str(compare_dir),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads((compare_dir / "compare.json").read_text(encoding="utf-8"))
+    stabler = payload["attribution"]["stabler"]
+    assert stabler["ci_low"] <= 0 <= stabler["ci_high"]
+    assert stabler["winner"] == "insufficient"
+    assert payload["samples_per_side"] == 40
+
+
+def test_compare_summaries_detects_ten_point_difference(tmp_path: Path) -> None:
+    import random
+
+    runner = load_runner()
+    rng = random.Random(1)
+    left_outcomes = [False] * 400
+    right_outcomes = [False] * 400
+    for index in rng.sample(range(400), 160):
+        left_outcomes[index] = True
+    for index in rng.sample(range(400), 200):
+        right_outcomes[index] = True
+    left = tmp_path / "a"
+    right = tmp_path / "b"
+    build_summary(runner, left, left_outcomes)
+    build_summary(runner, right, right_outcomes)
+
+    compare_dir = tmp_path / "compare"
+    proc = run(
+        "--compare",
+        str(left / "summary.json"),
+        str(right / "summary.json"),
+        "--out",
+        str(compare_dir),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads((compare_dir / "compare.json").read_text(encoding="utf-8"))
+    stabler = payload["attribution"]["stabler"]
+    assert stabler["ci_low"] > 0
+    assert stabler["winner"] == "b"
+
+
+def test_compare_rejects_summary_without_ci(tmp_path: Path) -> None:
+    import random
+
+    runner = load_runner()
+    rng = random.Random(2)
+    left = tmp_path / "a"
+    right = tmp_path / "b"
+    build_summary(runner, left, [rng.random() < 0.5 for _ in range(12)])
+    build_summary(runner, right, [rng.random() < 0.5 for _ in range(12)])
+    bare = json.loads((left / "summary.json").read_text(encoding="utf-8"))
+    del bare["success_ci"]
+    del bare["samples"]
+    (left / "summary.json").write_text(json.dumps(bare), encoding="utf-8")
+
+    compare_dir = tmp_path / "compare"
+    proc = run(
+        "--compare",
+        str(left / "summary.json"),
+        str(right / "summary.json"),
+        "--out",
+        str(compare_dir),
+    )
+
+    assert proc.returncode != 0
+    assert "success_ci" in proc.stderr
+    assert not (compare_dir / "compare.json").exists()
