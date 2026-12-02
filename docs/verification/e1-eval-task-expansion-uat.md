@@ -35,8 +35,8 @@ uv run python scripts/eval/run.py --task office-quarterly-report --mode real \
 
 | # | 日期 | 执行人 | 命令 | 读数 | 判定 |
 |---|---|---|---|---|---|
-| 1 | | | | | |
+| 1 | 2026-12-02 | agent（用户授权） | 三新任务 mock | 3/3 success，报告落 `docs/verification/eval/2026-12-02/mock/` | PASS |
 | 2 | | | | | |
 | 3 | | | | | |
-| 4 | | | | | deferred（需人授权费用） |
-| 5 | | | | | |
+| 4 | 2026-12-02 | agent（用户授权） | 三新任务真实 qwen3.8 | 3/3 success；`replay=0`、`streamed=true`；首 token 1.9–2.1s | PASS |
+| 5 | 2026-12-02 | agent（用户授权） | 读真实报告 | 多跳任务首次因日期口径歧义被误判，修正口径后重跑通过 | PASS WITH FINDINGS |

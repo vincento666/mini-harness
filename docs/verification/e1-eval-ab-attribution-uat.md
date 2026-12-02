@@ -40,8 +40,8 @@ uv run python scripts/eval/run.py --task fix-tests --mode real \
 
 | # | 日期 | 执行人 | 命令 | 读数 | 判定 |
 |---|---|---|---|---|---|
-| 1 | | | | | |
-| 2 | | | | | |
-| 3 | | | | | |
-| 4 | | | | | deferred（需人授权费用） |
-| 5 | | | | | |
+| 1 | 2026-12-02 | agent（用户授权） | fix-tests mock，A/B 两配置 | 两份 `config` 分别为 A / B，`run_args` 正确 | PASS |
+| 2 | 2026-12-02 | agent（用户授权） | `--compare A B` | `compare.json/md`；三项归因齐全；`samples_per_side=1`；success 相同→`insufficient` | PASS |
+| 3 | 2026-12-02 | agent（用户授权） | 不同任务两份报告 | 退出 2，stderr 指出 `task` 不一致，无产物 | PASS |
+| 4 | 2026-12-02 | agent（用户授权） | 真实 A/B：default vs `--max-steps=4` | A success / 6 steps；B failure / 4 steps；B 快 47.8%、省 35.6% | PASS |
+| 5 | 2026-12-02 | agent（用户授权） | 读 `compare.md` 做判断 | 能回答更快/更省；更稳明确选 A（success 不同）；单侧 1 次样本已标注 | PASS WITH FINDINGS |

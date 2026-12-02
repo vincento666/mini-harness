@@ -44,8 +44,10 @@ uv run python scripts/eval/harbor_adapter.py ... --timeout-sec 1 \
 
 | # | 日期 | 执行人 | 命令 / 任务 | 读数 | 判定 |
 |---|---|---|---|---|---|
-| 1 | | | | | |
-| 2 | | | | | |
-| 3 | | | | | deferred（Docker 不可用） |
-| 4 | | | | | deferred（Docker 不可用） |
-| 5 | | | | | |
+| 1 | 2026-12-02 | agent（用户授权） | 本地等价布局 + mock | 退出 0；`agent_result.json`、JSONL 落位；无 verifier | PASS |
+| 2 | 2026-12-02 | agent（用户授权） | `--timeout-sec 1` + sleep 5 | 退出 124；`timed_out=true`；立即返回 | PASS |
+| 3 | 2026-12-02 | agent（用户授权） | 容器 mock：`python:3.12-slim` + OrbStack | 退出 0；JSONL 与 `agent_result.json` 落 `/tmp/logs`；无密钥 | PASS |
+| 4 | 2026-12-02 | agent（用户授权） | 容器真实任务：qwen3.8 | 退出 0；`calc` 修复；`streamed=true`、首 token 845.2ms | PASS |
+| 5 | 2026-12-02 | agent（用户授权） | instruction 缺失 | 退出 2；错误可读；不启动子进程 | PASS |
+
+**2026-12-02 容器 smoke 发现并修复**：`--fixture` 相对路径在子进程 `cwd=workspace` 下失效（改为 resolve 绝对路径）；adapter 未传 `--stream` 导致日志无 `first_token_ms`（已补）。
