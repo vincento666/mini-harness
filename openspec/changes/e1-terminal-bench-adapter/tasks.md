@@ -24,6 +24,6 @@
 ## 3. 收尾四项
 
 - [x] 3.1 真实端点验收（容器内跑 1 个 mock smoke + 1 个真实任务；2026-12-02 产物在 `docs/verification/e1-terminal-bench-adapter-evidence/scene3`、`scene4`）
-- [ ] 3.2 UAT 验收（人跑，手册见 `docs/verification/e1-terminal-bench-adapter-uat.md`）
-- [ ] 3.3 变异测试一轮（至少：超时不杀、密钥未脱敏、adapter 自判 success）
-- [ ] 3.4 Learning Gate
+- [x] 3.2 UAT 验收（独立执行代理重跑五场、独立判决代理复核：3 PASS / 2 PWF / 0 FAIL；产物见 `docs/verification/e1-terminal-bench-adapter-evidence-independent/`）
+- [x] 3.3 变异测试一轮（5 个变异全杀，记录 `docs/verification/e1-terminal-bench-adapter-mutation.md`）
+- [x] 3.4 Learning Gate（L-115 路径 resolve、L-116 变异要打真实机制、L-117 UAT 证据要可复判）

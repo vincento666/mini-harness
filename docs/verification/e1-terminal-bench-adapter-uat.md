@@ -14,11 +14,19 @@
 
 | # | 跑法 | 判据 | 观察点 | 原始证据 | 判决 |
 |---|---|---|---|---|---|
-| 1 | 本地等价布局：`app/` + `logs/`，mock provider | 退出 0；有 JSONL 与 `agent_result.json`；无密钥 | 一条命令是否够；错误是否可读 | `evidence/scene1/exit.txt`（0）、`scene1/logs/agent_result.json`、`scene1/logs/*.jsonl` | 待独立判决 |
-| 2 | 超时：`--timeout-sec 1` 对 sleep 5 | 非 0（124）；`timed_out=true`；不挂死 | 超时信息是否指明秒数 | `evidence/scene2/exit.txt`（124）、`scene2/logs/agent_result.json` | 待独立判决 |
-| 3 | 容器 mock：`python:3.12-slim` + pip 装 wheel | 退出 0；JSONL 与 `agent_result.json` 落位；无密钥 | 镜像内 `minihns` 是否可直接执行 | `evidence/scene3/exit.txt`（0）、`scene3/logs/agent_result.json`、`scene3/logs/*.jsonl` | 待独立判决 |
-| 4 | 容器真实任务：qwen3.8，写 `answer.txt` | 退出 0；JSONL 含 `first_token_ms` / `streamed`；无密钥 | 代理与超时是否够用 | `evidence/scene4/exit.txt`（0）、`scene4/logs/agent_result.json`、`scene4/logs/*.jsonl`、`scene4/app/answer.txt`（`ok`） | 待独立判决 |
-| 5 | 失败路径：instruction 缺失 | 非 0（2）且错误可读；不产生半份 `agent_result.json` | 失败定位成本 | `evidence/scene5/exit.txt`（2）、`scene5/adapter.stderr.log` | 待独立判决 |
+| 1 | 本地等价布局：`app/` + `logs/`，mock provider | 退出 0；有 JSONL 与 `agent_result.json`；无密钥 | 一条命令是否够；错误是否可读 | `evidence-independent/scene1/exit.txt`（0）、`scene1/logs/agent_result.json`、`scene1/logs/*.jsonl` | PASS |
+| 2 | 超时：`--timeout-sec 1` 对 sleep 5 | 非 0（124）；`timed_out=true`；不挂死 | 超时信息是否指明秒数 | `evidence-independent/scene2/exit.txt`（124）、`scene2/logs/agent_result.json`、`scene2/adapter.stderr.log` | PASS |
+| 3 | 容器 mock：`python:3.12-slim` + pip 装 wheel | 退出 0；JSONL 与 `agent_result.json` 落位；无密钥 | 镜像内 `minihns` 是否可直接执行 | `evidence-independent/scene3/exit.txt`（0）、`scene3/logs/agent_result.json`、`scene3/logs/*.jsonl`、`scene3/pip-install.log` | PASS WITH FINDINGS |
+| 4 | 容器真实任务：qwen3.8，写 `answer.txt` | 退出 0；JSONL 含 `first_token_ms` / `streamed`；无密钥 | 代理与超时是否够用 | `evidence-independent/scene4/exit.txt`（0）、`scene4/logs/agent_result.json`、`scene4/logs/*.jsonl`、`scene4/app/answer.txt`（`ok`） | PASS WITH FINDINGS |
+| 5 | 失败路径：instruction 缺失 | 非 0（2）且错误可读；不产生半份 `agent_result.json` | 失败定位成本 | `evidence-independent/scene5/exit.txt`（2）、`scene5/adapter.stderr.log` | PASS |
+
+**独立判决（2026-12-02）**：3 PASS / 2 PASS WITH FINDINGS / 0 FAIL。判决代理未参与实现与执行，逐场引用上述产物；实现者另跑的 `evidence/` 仅作交叉核对，读数一致。
+
+**Findings（不阻断归档）**：
+
+1. **Harbor E2E 仍 deferred**：`harbor run` 注册、镜像构建与 reward 解析未验证，契约已列为「不验证什么」；adapter 结果文件不含 success/reward，符合「只转交、不判成功」。归档说明不得声称 Harbor E2E 通过。
+2. **执行者身份不可自证**：产物无命令与容器 ID，文件层面只能佐证「容器内经 adapter 调用」；本表按独立执行代理声明记录，不臆测。
+3. **JSONL 不做 redact**：adapter 只脱敏 stdout/stderr，会话 JSONL 原样复制（不变量 A）；本轮全目录无真实密钥，契约已注明该边界。
 
 ## 逐场命令（实际执行）
 

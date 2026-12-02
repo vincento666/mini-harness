@@ -384,6 +384,30 @@
 - Context: MEM3 前置演练用真实端点写 10 个 topic，首轮 12 次里 6 次报 `TOOL_ARGS_INVALID … write 需要 content`；日志显示模型改用 `replace` 的 `old_string`/`new_string`，把事实塞进 `summary`。`MemoryArgs` 用一个模型承载 read/search/append/replace/write/delete，`content` 在 schema 上可选（append 也用它），description 只说「append 追加或 write 的 topic 正文」；换更明确的提示仍有 2 次失败，给严格 JSON 示例也没纠正，最后用首轮成功的短提示才补够。
 - Lesson: 一个 action 参数模型里，**必填字段不能只靠 `model_validator` 报错来教模型**——报错发生在调用之后。要在字段 description 与工具 description 里按 action 点名「write 必须给 content，且不是 old_string/new_string」；字段名能按 action 区分就区分。判据除了参数校验单测，还要有一次弱模型真实写入的体检。
 
+### L-115 子进程的 cwd 不是调用方 cwd 时，路径参数必须先 resolve
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `harbor_adapter.py` 把 `--workspace` / `--logs-dir` / `--fixture` 透传给 `minihns`，但子进程 `cwd=workspace`；相对路径被按子进程 cwd 二次拼接，产物落到 `app/app/...`，会话日志也没复制出来。UAT 第一轮就撞到，改用绝对路径后正常；单测原先只传绝对 fixture，变异「去掉 resolve」存活。
+- Lesson: 任何跨进程传递的路径参数先在边界 `resolve()`；UAT 证据用绝对路径；单测要专门覆盖「相对路径输入 + 子进程换 cwd」这一格。
+
+### L-116 变异要针对真实机制，否则会被另一条同效路径掩盖
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: adapter 的 `redact` 有两条路径：替换 env 里的密钥值、正则匹配 `sk-` 形态。变异删掉正则后测试仍绿，因为测试用的 secret 恰好就是 env 值，被第一条路径脱敏了。补一条「`sk-` 字面量不在 env 里」的测试后才杀死该变异。
+- Lesson: 脱敏类判据要覆盖每条独立路径的**不显眼成员**（不在 env 里的字面量、非 env 变量名）；变异存活先检查是不是测试只打到了另一条同效路径。
+
+### L-117 UAT 只写 PASS 字样不算证据，证据要能独立复判
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-terminal-bench-adapter` 的旧 UAT 表五行都写 PASS，但没有退出码、`agent_result.json`、JSONL；独立判决代理把容器两场判 FAIL。重跑后把 exit/结果文件/JSONL 提交，判决改为 3 PASS / 2 PWF / 0 FAIL。
+- Lesson: UAT 表分「原始证据」与「判决」两栏；证据至少含退出码与产物路径，且由独立执行代理产出、提交进仓库；没有产物的 PASS 视为未验证。
+
 ### L-111 机械泄漏筛查只能当前置，评测报告必须保留人复核闸门
 
 - Seen: 1

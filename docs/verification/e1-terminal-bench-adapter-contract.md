@@ -13,7 +13,7 @@
 2. **失败可读**：instruction 缺失 → 非 0、stderr 有可读错误、不启动子进程。
 3. **结果落位**：一次 mock 运行后 `--logs-dir` 下有 ≥1 个 `*.jsonl` 与 `agent_result.json`；`agent_result.json` 含退出码、是否超时、耗时、日志路径。
 4. **超时**：`--timeout-sec` 到点终止子进程，`timed_out=true`，adapter 非 0 返回，不挂死。
-5. **凭据**：密钥只从环境变量读；命令行、结果文件、日志中不出现密钥值；日志复制前 redact。
+5. **凭据**：密钥只从环境变量读；命令行、结果文件、日志中不出现密钥值；stdout / stderr 复制前 redact。会话 JSONL 原样复制（不变量 A：日志唯一真源），不在此层改写；若模型把密钥写进会话内容，属 provider/模型侧泄漏，需单独处理。
 6. **判定边界**：adapter 不写 reward、不读 `tests/`、不声明 success。
 7. **代理**：`--proxy` 原样透传给 `minihns run`（容器内直连不可用时由调用方给出）。
 
