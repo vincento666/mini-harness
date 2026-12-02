@@ -1,0 +1,11 @@
+清理临时探针任务后：rm -rf scripts/eval/tasks/zz-layer-probe; git status --short
+
+结果：无 zz-layer-probe / scripts/eval/tasks 相关残留；仅新增证据目录 docs/verification/e1-harness-criteria-tasks-uat-evidence/（本 UAT 产物）。
+?? .DS_Store
+?? .trae/
+?? docs/analysis-e1-eval-paradigm-alignment-2026-12-02.html
+?? docs/analysis-harness-gap-decisions-2026-12-01.html
+?? docs/kapok-dot-icon.svg
+?? docs/prd-web-shell.md
+?? docs/verification/e1-harness-criteria-tasks-uat-evidence/
+?? tests/.DS_Store

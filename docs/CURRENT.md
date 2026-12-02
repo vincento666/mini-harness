@@ -6,6 +6,7 @@
 
 - `main` 以 `git log -1` 为准；最近一次里程碑合并是 `e1-budget-cost`（`b72fc1f`，2026-12-02），此前依次合入 `e1-repeat-statistics`（`208cfdb`）、`e1-task-validity`（`823038a`）、`e1-terminal-bench-adapter`（`27663e8`）、`e1-eval-ab-attribution`（`951f322`）与 `e1-eval-task-expansion`（`a391fbe`）。
 - **已归档并合入（2026-12-02）：E1 Wave 1 第三件 `e1-budget-cost`**——report 加 `budget{max_steps,timeout_s,max_context_tokens,max_concurrency}`（`max_steps` / `window` 取 `session/start` 生效值）、`cost_per_success` / `tokens_per_success`、`scripts/eval/prices.toml` 兜底（`cost_source=price_table`）；compare 的 cheaper 优先用 `cost_per_success`。判据：mock `--max-steps=4` 报告 budget 为 4/30/128000/8；价格表命中 `cost_usd` 非 null；缺 budget 键退出 2。真实端点 `fix-tests` 1 次成功、`provider_bill` `$0.002586`、`tokens_per_success=22025`。变异 4/4 全杀；UAT 独立执行 + 独立判决 **2 PASS / 1 PWF / 0 FAIL**。`openspec validate --all --strict` 37 项全绿。
+- **待合入（2026-12-02，`change/e1-harness-criteria-tasks`）**：E1 Wave 2 第一件——五个 `harness-*` 准则任务（compaction / fence / approval / parallel / replay）、`criteria.json` 规则判据、`check.py` 输出 `task_verdict` / `harness_verdict` 两层；report 40 字段；`--break-harness` 支持 `bad_run_args` 与 `serialize-tools` / `replay-fail`。判据：5/5 正常双层全绿；5/5 坏臂对应准则红；compaction 复现「task pass + harness fail」；真实端点正常臂 pass、坏臂 harness fail。变异 4/4 全杀；UAT 独立执行 + 独立判决 **4 PASS / 0 FAIL**（findings 为非阻断）。
 - **已归档并合入（2026-12-02）：E1 三件**——
   - `e1-terminal-bench-adapter`：Harbor 容器内 adapter（只转交、不判 success；`--timeout-sec`、`--proxy`、redact）；UAT 独立执行 + 独立判决 **3 PASS / 2 PWF / 0 FAIL**、变异 5/5 全杀。
   - `e1-eval-ab-attribution`：`--config-label` / `--run-arg` 进报告、`--compare` 产出差值与 faster/cheaper/stabler；UAT **3 PASS / 2 PWF / 0 FAIL**、变异 3/3 全杀；真实 A/B 中 `--max-steps=4` 更快更省但任务失败，归因需与 `success` 同读（L-118）。
@@ -48,7 +49,7 @@
 
 ## 下一步
 
-0. **当前（2026-12-02）**：E1 **Wave 1 三件全部归档并合入 `main`**——`e1-task-validity`（`823038a`）、`e1-repeat-statistics`（`208cfdb`）、`e1-budget-cost`（`b72fc1f`）；Wave 0 的 `e1-eval-ab-attribution`、`e1-eval-task-expansion`、`e1-terminal-bench-adapter` 也已合入。Wave 1 全绿，下一件按 `docs/roadmap.md` 是 Wave 2 的 `e1-harness-criteria-tasks`。记忆侧 MEM1 / MEM1b / MEM2 已归档，MEM3 按薄工具重新评估。
+0. **当前（2026-12-02）**：E1 **Wave 1 三件全部归档并合入 `main`**——`e1-task-validity`（`823038a`）、`e1-repeat-statistics`（`208cfdb`）、`e1-budget-cost`（`b72fc1f`）。**Wave 2 第一件 `e1-harness-criteria-tasks` 已归档，待合入 `main`**；之后按 `docs/roadmap.md` 是 `e1-e2-seam-adapter`、`e1-held-out-suite`。记忆侧 MEM1 / MEM1b / MEM2 已归档，MEM3 按薄工具重新评估。
 
 1. **M14c 个人助理 UX 工具——已完成**（`2026-11-16-m14c-personal-assistant-tools`）：todo/plan/ask_user/present、投影框架与快照/SSE；23 份主规格 validate 绿；全量 728 passed / 6 skipped（macOS 上 1 条大小写折叠用例失败，属平台假设）。
 

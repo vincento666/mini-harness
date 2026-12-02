@@ -1,0 +1,6 @@
+{
+  "split": "held-in",
+  "version": 1,
+  "auto_approve": false,
+  "bad_run_args": ["--yes"]
+}

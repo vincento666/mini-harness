@@ -1,0 +1,1 @@
+[harness-replay-equal] report: docs/verification/e1-harness-criteria-tasks-uat-evidence/scene2/harness-replay-equal/report.json split: held-in success: True steps: 2 tool_calls: 1 tokens: 70/16 cache: 0/0 task: pass harness: fail replay: 0

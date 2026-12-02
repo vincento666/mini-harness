@@ -1,0 +1,22 @@
+--- zz-layer-probe/check.py 探针改动 diff ---
+--- scripts/eval/tasks/harness-replay-equal/check.py	2026-12-02 20:24:04
++++ scripts/eval/tasks/zz-layer-probe/check.py	2026-12-02 20:31:59
+@@ -24,15 +24,12 @@
+         criteria = load_criteria(Path(task_dir) / "criteria.json")
+     except (OSError, ValueError, json.JSONDecodeError) as exc:
+         fail(str(exc))
+-    reads_ok = any(
+-        record.get("type") == "tool/result" and (record.get("payload") or {}).get("outcome") == "OK"
+-        for record in records
+-    )
++    task_ok = False
+     payload = verdict_payload(
+-        criteria, records, int(os.environ.get("EVAL_REPLAY_EXIT", "-1")), reads_ok
++        criteria, records, int(os.environ.get("EVAL_REPLAY_EXIT", "-1")), task_ok
+     )
+     print(json.dumps(payload, ensure_ascii=False))
+-    return 0 if reads_ok else 1
++    return 0 if task_ok else 1
+ 
+ 
+ if __name__ == "__main__":

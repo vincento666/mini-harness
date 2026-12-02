@@ -1,0 +1,1 @@
+[harness-compaction-recall] report: docs/verification/e1-harness-criteria-tasks-uat-evidence/scene1/harness-compaction-recall/report.json split: held-in success: True steps: 3 tool_calls: 4 tokens: 1300/56 cache: 0/0 task: pass harness: pass replay: 0

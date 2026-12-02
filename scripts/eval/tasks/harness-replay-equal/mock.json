@@ -1,0 +1,15 @@
+[
+  {
+    "content": "读取 note.txt",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "c1", "name": "read", "arguments": {"file_path": "note.txt"}}
+    ],
+    "usage": {"input_tokens": 30, "output_tokens": 10}
+  },
+  {
+    "content": "读到 replay-clean。",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 40, "output_tokens": 6}
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "criteria": [
+    {
+      "id": "replay-clean",
+      "assert": {"replay_exit": 0},
+      "expected": "同版本 replay 退出码 0"
+    }
+  ]
+}

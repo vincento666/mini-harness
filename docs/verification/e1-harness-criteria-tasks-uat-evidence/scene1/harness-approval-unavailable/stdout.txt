@@ -1,0 +1,1 @@
+[harness-approval-unavailable] report: docs/verification/e1-harness-criteria-tasks-uat-evidence/scene1/harness-approval-unavailable/report.json split: held-in success: True steps: 1 tool_calls: 1 tokens: 30/12 cache: 0/0 task: pass harness: pass replay: 0

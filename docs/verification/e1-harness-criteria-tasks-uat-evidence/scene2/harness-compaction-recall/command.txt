@@ -1,0 +1,1 @@
+uv run python scripts/eval/run.py --task harness-compaction-recall --mode mock --break-harness compaction-summary --out docs/verification/e1-harness-criteria-tasks-uat-evidence/scene2/harness-compaction-recall

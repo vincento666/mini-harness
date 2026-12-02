@@ -1,0 +1,5 @@
+{
+  "split": "held-in",
+  "version": 1,
+  "bad_run_args": ["--sandbox=danger-full-access"]
+}
