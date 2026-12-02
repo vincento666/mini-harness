@@ -1,10 +1,16 @@
 # 当前状态
 
-**更新：2026-12-01**。以 `git status --short` 与 `git log --oneline -3` 为准；本文件只写「现在」，历史在 `docs/CURRENT-history.md`、`docs/verification/` 与 `openspec/changes/archive/`。
+**更新：2026-12-02**。以 `git status --short` 与 `git log --oneline -3` 为准；本文件只写「现在」，历史在 `docs/CURRENT-history.md`、`docs/verification/` 与 `openspec/changes/archive/`。
 
 ## 现在
 
-- `main` 以 `git log -1` 为准；最近一次里程碑合并是 `run-streaming-first-token` + `e1-eval-runner`（`ad4ea68`，2026-12-01）。
+- `main` 以 `git log -1` 为准；最近一次里程碑合并是 `e1-terminal-bench-adapter`（`27663e8`，2026-12-02），此前依次合入 `e1-eval-ab-attribution`（`951f322`）与 `e1-eval-task-expansion`（`a391fbe`）。
+- **已归档并合入（2026-12-02）：E1 三件**——
+  - `e1-terminal-bench-adapter`：Harbor 容器内 adapter（只转交、不判 success；`--timeout-sec`、`--proxy`、redact）；UAT 独立执行 + 独立判决 **3 PASS / 2 PWF / 0 FAIL**、变异 5/5 全杀。
+  - `e1-eval-ab-attribution`：`--config-label` / `--run-arg` 进报告、`--compare` 产出差值与 faster/cheaper/stabler；UAT **3 PASS / 2 PWF / 0 FAIL**、变异 3/3 全杀；真实 A/B 中 `--max-steps=4` 更快更省但任务失败，归因需与 `success` 同读（L-118）。
+  - `e1-eval-task-expansion`：三新任务 + `--repeat` 汇总 + 成本三级降级（provider 账单 / 单价估算 / 仅 token）+ TB2 容器适配与 n=3 分布；UAT 4 PASS / 6 PWF / 0 FAIL、变异 6/6 全杀。
+- **门禁实测（2026-12-02，合并后 `main`）**：ruff / mypy 绿；**1045 passed / 6 skipped / 0 failed**（沙箱外）；覆盖率 **94.62%**（5784 语句 / 311 未覆盖，过渡地板 94%）；`openspec validate --all --strict` **40 项全绿**。沙箱内跑全量会有 5 条 host 用例因 `~/.mini-harness` 权限失败，属环境限制，沙箱外全过。
+- **本地分支已清理（2026-12-02）**：E1 三条 change 分支与两个 `merge/*` 临时分支、四个已合并 memory 分支已删除；只剩 `main` 与四条未合并分支（`change/host-tool-gating`、`change/mem3-thin-consolidation`、`feat/memory-write-tool`、`fix/weak-model-tool-guidance`）。
 - **已归档并合入（2026-12-01）：`run-streaming-first-token` + `e1-eval-runner`**——`minihns run` 增加 opt-in `--stream`，`model/response.payload` 新增 durable `first_token_ms` / `streamed`（不落 `model/delta`）；E1 runner 传 `--stream`，报告扩到 30 字段并从 durable 字段读首 token。真实基线（OpenRouter `qwen/qwen3.8-27b`）三任务 success、首 token 2462.7 / 2329.8 / 11681.6 ms；场 5 补两次同任务真实重复后 UAT 判 **PASS WITH FINDINGS**（同代码重复，非 A/B；`cost_usd` 人裁不判）。变异 4/4 全杀（M4 首轮存活，补「失败那次 delta 延迟 200ms」判据）。门禁：ruff / mypy 绿、**1042 passed**、覆盖率 94.58%、`validate --all --strict` 30 项绿。见 `docs/verification/e1-eval-runner-*`、`run-streaming-first-token-mutation.md`。
 - **门禁实测（2026-11-30，`change/mem2-memory-wiki`）**：ruff `format --diff` / `check` 绿、`mypy --strict` 绿；**1145 passed / 6 skipped / 0 failed**；`openspec validate --all --strict` 绿（29 项，MEM2 归档后）；覆盖率 **95.80%**（`scripts/gates.sh` + `scripts/coverage-report.sh`，沙箱外跑）。
 - **`memory-thin-tool` 门禁实测（2026-12-01，复测）**：ruff / mypy 绿；**1038 passed / 6 skipped / 0 failed**；覆盖率 **94.57%**（5746 语句 / 312 未覆盖）。Windows 专属块已标 `# pragma: no cover`（`process_containment` / `bash_tools` / `command_runner` / `fences`）；整文件 omit 实测 94.65% 反而更低（扣掉同文件已覆盖的 POSIX 语句），已弃用。**人裁（2026-12-01，用户授权）：过渡地板降为 94%**；欠账：补约 24 条可达分支判据（`turn_loop` / `cli` / `host` / `file_tools` / `process_containment`）后回 95%。
@@ -41,7 +47,7 @@
 
 ## 下一步
 
-0. **当前（2026-12-01）**：MEM1 / MEM1b / MEM2 均已归档并合入 `main`（MEM2 `377f0ae`）；**`memory-thin-tool` 已把记忆收缩为两个固定文件（项目 2200 / 用户 1375 字符）**，MEM3 的 topic / 索引前提随之消失——MEM3 / MEM4 按薄工具重新评估，不再按原进入条件推进。设计见 `docs/reference/memory.md`。
+0. **当前（2026-12-02）**：E1 Wave 0 已收口——`e1-eval-ab-attribution`、`e1-eval-task-expansion`、`e1-terminal-bench-adapter` 三件归档并合入 `main`。下一步按 `docs/roadmap.md` 进 **Wave 1**，顺序为 `e1-task-validity` → `e1-repeat-statistics` → `e1-budget-cost`；Wave 1 全绿才进 Wave 2。记忆侧 MEM1 / MEM1b / MEM2 已归档，MEM3 按薄工具重新评估。
 
 1. **M14c 个人助理 UX 工具——已完成**（`2026-11-16-m14c-personal-assistant-tools`）：todo/plan/ask_user/present、投影框架与快照/SSE；23 份主规格 validate 绿；全量 728 passed / 6 skipped（macOS 上 1 条大小写折叠用例失败，属平台假设）。
 
