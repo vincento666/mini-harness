@@ -47,6 +47,9 @@ FIELDS = [
     "replay",
     "cost_usd",
     "cost_source",
+    "cost_per_success",
+    "tokens_per_success",
+    "budget",
     "config",
 ]
 
@@ -133,6 +136,12 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert report["bytes_saved"] is None
     assert report["cost_usd"] is None
     assert report["cost_source"] == "tokens_only"
+    assert report["cost_per_success"] is None
+    assert report["tokens_per_success"] == 60
+    assert report["budget"]["timeout_s"] == 30
+    assert report["budget"]["max_concurrency"] == 8
+    assert report["budget"]["max_steps"] >= 1
+    assert report["budget"]["max_context_tokens"] > 0
     assert report["first_token_ms"] is not None
     assert report["streamed"] is True
     assert report["model_latency_ms"] is not None
@@ -1154,3 +1163,157 @@ def test_compare_rejects_summary_without_ci(tmp_path: Path) -> None:
     assert proc.returncode != 0
     assert "success_ci" in proc.stderr
     assert not (compare_dir / "compare.json").exists()
+
+
+def test_budget_reflects_effective_run_args(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run(
+        "--task",
+        "fix-tests",
+        "--mode",
+        "mock",
+        "--run-arg=--max-steps=4",
+        "--out",
+        str(out),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["budget"]["max_steps"] == 4
+    assert report["budget"]["timeout_s"] == 30
+    assert report["budget"]["max_concurrency"] == 8
+
+
+def test_price_table_estimates_cost_and_per_success(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run(
+        "--task",
+        "fix-tests",
+        "--mode",
+        "mock",
+        "--model",
+        "qwen/qwen3.8-27b",
+        "--out",
+        str(out),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["cost_source"] == "price_table"
+    assert report["cost_usd"] is not None
+    assert report["cost_per_success"] == report["cost_usd"]
+    assert report["tokens_per_success"] == 60
+
+
+def test_budget_problem_detects_missing_keys() -> None:
+    runner = load_runner()
+
+    assert (
+        runner.budget_problem(
+            {
+                "mode": "mock",
+                "budget": {"max_steps": 3, "timeout_s": 30, "max_context_tokens": 1000},
+            }
+        )
+        == "budget missing keys: max_concurrency"
+    )
+    assert (
+        runner.budget_problem(
+            {
+                "mode": "mock",
+                "budget": {
+                    "max_steps": None,
+                    "timeout_s": 30,
+                    "max_context_tokens": 1000,
+                    "max_concurrency": 8,
+                },
+            }
+        )
+        == "budget has null keys: max_steps"
+    )
+    assert (
+        runner.budget_problem({"mode": "null", "budget": dict.fromkeys(runner.BUDGET_KEYS)}) is None
+    )
+
+
+def test_summary_records_cost_per_success(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run(
+        "--task",
+        "fix-tests",
+        "--mode",
+        "mock",
+        "--model",
+        "qwen/qwen3.8-27b",
+        "--repeat",
+        "3",
+        "--out",
+        str(out),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    reports = [
+        json.loads((out / f"run-{index}" / "report.json").read_text(encoding="utf-8"))
+        for index in (1, 2, 3)
+    ]
+    expected = round(sum(report["cost_usd"] for report in reports) / 3, 6)
+    assert summary["cost_per_success"] == expected
+    assert summary["tokens_per_success"] == 60.0
+    assert len(summary["samples"]["cost_per_success"]) == 3
+
+
+def test_summary_cost_per_success_with_zero_successes(tmp_path: Path) -> None:
+    runner = load_runner()
+    runner.write_summary(tmp_path, "fix-tests", [summary_report(False), summary_report(False)])
+
+    summary = json.loads((tmp_path / "summary.json").read_text(encoding="utf-8"))
+    assert summary["successes"] == 0
+    assert summary["cost_per_success"] == 0.002
+    assert summary["tokens_per_success"] == 30.0
+
+
+def test_compare_cheaper_uses_cost_per_success(tmp_path: Path) -> None:
+    def report(cost: float) -> dict[str, object]:
+        return {
+            **dict.fromkeys(FIELDS),
+            "task": "fix-tests",
+            "split": "held-in",
+            "mode": "mock",
+            "success": True,
+            "input_tokens": 10,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "output_tokens": 5,
+            "model_latency_ms": 100.0,
+            "wall_clock": 1.0,
+            "cost_usd": cost,
+            "cost_per_success": cost,
+            "tokens_per_success": 15,
+            "budget": {
+                "max_steps": 3,
+                "timeout_s": 30,
+                "max_context_tokens": 1000,
+                "max_concurrency": 8,
+            },
+        }
+
+    left = tmp_path / "a.json"
+    right = tmp_path / "b.json"
+    left.write_text(json.dumps(report(0.004)), encoding="utf-8")
+    right.write_text(json.dumps(report(0.002)), encoding="utf-8")
+
+    compare_dir = tmp_path / "compare"
+    proc = run(
+        "--compare",
+        str(left),
+        str(right),
+        "--out",
+        str(compare_dir),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads((compare_dir / "compare.json").read_text(encoding="utf-8"))
+    cheaper = payload["attribution"]["cheaper"]
+    assert cheaper["metric"] == "cost_per_success"
+    assert cheaper["winner"] == "b"

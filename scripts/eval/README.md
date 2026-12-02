@@ -125,7 +125,7 @@ uv run python scripts/eval/run.py \
 
 ## 报告字段
 
-`report.json` 固定 32 字段：
+`report.json` 固定 35 字段：
 
 - 运行信息：`commit`、`provider`、`task`、`split`、`mode`、`config`（`label` + `run_args`）
 - 判定：`success`、`human_review`、`valid`
@@ -135,10 +135,15 @@ uv run python scripts/eval/run.py \
 - 时间：`wall_clock`（总秒）、`agent_ms`、`check_ms`、`replay_ms`
 - 并发与交互：`max_concurrency`、`approvals`、`denials`、`approval_unavailable`（无人值守时问不到人）
 - 一致性：`replay`
-- 成本：`cost_usd` 与 `cost_source`，按下面三档降级
+- 成本：`cost_usd`、`cost_source`、`cost_per_success`、`tokens_per_success`，按下面四档降级
   - `provider_bill`：provider 在响应里回了 `usage.cost`（OpenRouter 需请求体 `usage.include=true`），且每次模型响应都有，等于可对账的 provider 账单；
   - `estimated`：拿不到完整 provider 账单、但传了单价，按 token × 单价估算（未缓存输入与 cache write 按 input 单价，cache read 可单传 `--cache-read-price-per-mtok`，没给就也按 input 单价近似）；
-  - `tokens_only`：provider 账单不完整且没传单价，`cost_usd=null`，只记 token。
+  - `price_table`：没传单价、但模型命中 `scripts/eval/prices.toml`，用表里的近似单价估算；
+  - `tokens_only`：provider 账单不完整、没传单价、模型也不在价格表里，`cost_usd=null`，只记 token。
+- 预算：`budget{max_steps, timeout_s, max_context_tokens, max_concurrency}`。`max_steps` 与 `max_context_tokens` 取自该次运行的 `session/start`（受 `--run-arg` 与任务 `meta.json` 的 `run_args` 影响，不是命令行回显）；`timeout_s=30` 是 bash 工具默认上限，`max_concurrency=8` 是 tool-pipeline 的并行上限。`--mode null` 没有会话日志，四键为 `null` 但键仍存在。
+- 每成功成本：`cost_per_success = cost_usd / max(successes, 1)`，`tokens_per_success` 同理；report 里 successes 取 0/1，summary 里取汇总成功数。
+
+价格表在 `scripts/eval/prices.toml`，按模型名登记 `input_per_mtok` / `cache_read_per_mtok` / `output_per_mtok` / `as_of`。它是**估算快照，不是账单**：provider 返回 `cost_usd` 时一律以账单为准；新增模型必须同时写 `as_of` 与来源注释，不要引入网络查询。
 
 半截账单不算账单：只要有一条模型响应缺 `cost`，就退回 `estimated` / `tokens_only`，避免把不完整数字标成 `provider_bill`。
 

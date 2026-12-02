@@ -1,0 +1,14 @@
+# E1 价格表（估算用，不是账单）
+#
+# 口径：单位是美元 / 百万 token；provider 返回 cost_usd 时一律以账单为准，
+# 本表只在 provider 不返回账单且没有显式 --*-price-per-mtok 时兜底。
+# 新增模型请同时写 as_of 与来源注释；不要为此表引入网络查询。
+#
+# 数值按 2026-12-02 OpenRouter 对 qwen/qwen3.8-27b 的公开报价近似，
+# 只用于相对比较（更快 / 更省），不可与账单对账。
+
+[models."qwen/qwen3.8-27b"]
+input_per_mtok = 0.25
+cache_read_per_mtok = 0.05
+output_per_mtok = 1.00
+as_of = "2026-12-02"

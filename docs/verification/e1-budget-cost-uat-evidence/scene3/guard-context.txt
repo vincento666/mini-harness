@@ -1,0 +1,5 @@
+1160:    problem = budget_problem(report)
+1161-    if problem is not None:
+1162-        print(f"{task_id}: {problem}", file=sys.stderr)
+1163-        return 2
+1164-    write_report(

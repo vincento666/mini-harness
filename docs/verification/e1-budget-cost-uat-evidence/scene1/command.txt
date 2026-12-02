@@ -1,0 +1,1 @@
+uv run python scripts/eval/run.py --task fix-tests --mode mock --run-arg=--max-steps=4 --out docs/verification/e1-budget-cost-uat-evidence/scene1/out
