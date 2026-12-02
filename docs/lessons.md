@@ -482,3 +482,12 @@
 - Context: `e1-harness-criteria-tasks` 的 `--break-harness` 一开始只在进程内生效，配置注入型坏开关（`serialize-tools` / `replay-fail`）不出现在 `report.config.run_args`；UAT 复跑时只能靠命令行历史猜哪一臂被注入。修复是给 `config` 加 `break_harness` 列表。
 - Evidence: `docs/verification/e1-harness-criteria-tasks-uat-evidence/`；判决 findings
 - Next use: 任何影响判定结果的实验开关（坏开关、故障注入、fixture 选型）都要落进报告的自描述字段；只写在命令行里的开关不算可追溯。
+
+### L-123 异常族判据要拿族里不显眼的成员测，不能只测 `ERROR`
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-failure-attribution` 的 `no_verification` 规则本可只检查 `tool/result.outcome == "ERROR"`；UAT/变异特意用 `TOOL_ARGS_INVALID`（同属失败结果族）验证规则仍然命中。若测试只喂 `ERROR`，实现退化成字符串匹配也会全绿。
+- Evidence: `docs/verification/e1-failure-attribution-uat-evidence/scene1/`；`test_attribute_no_verification_sees_non_error_outcome`
+- Next use: 写「捕获一整类异常」的判据时，先列出族成员，挑最不起眼的一个写测试；变异时把判据改回显眼成员，确认测试变红。

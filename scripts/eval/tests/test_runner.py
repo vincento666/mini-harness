@@ -1642,6 +1642,36 @@ def test_attribute_loss_of_context_compares_paths_around_compaction() -> None:
     assert module.attribute_failures(records, False) == ["loss_of_context"]
 
 
+def test_attribute_loss_of_context_ignores_new_paths() -> None:
+    module = load_attribute_module()
+    records = [
+        response("读 a", [{"id": "c1", "name": "read"}], "s1"),
+        *read_call("a.txt", "c1", "s1"),
+        {"type": "compaction/summary", "payload": {"step_id": "s1", "summary": "摘要"}},
+        response("读 b", [{"id": "c2", "name": "read"}], "s2"),
+        *read_call("b.txt", "c2", "s2"),
+        response("跑测试", [{"id": "c3", "name": "bash"}], "s3"),
+        tool_call("bash", {"command": "pytest"}, "c3", "s3"),
+        tool_result("c3", "s3"),
+    ]
+
+    assert module.attribute_failures(records, False) == []
+
+
+def test_attribute_step_repetition_non_consecutive() -> None:
+    module = load_attribute_module()
+    records = []
+    for step, path in enumerate(("a.txt", "b.txt", "a.txt", "b.txt", "a.txt"), start=1):
+        call_id = f"c{step}"
+        records.append(response(f"读 {path}", [{"id": call_id, "name": "read"}], f"s{step}"))
+        records.extend(read_call(path, call_id, f"s{step}"))
+    records.append(response("跑测试", [{"id": "c9", "name": "bash"}], "s9"))
+    records.append(tool_call("bash", {"command": "pytest"}, "c9", "s9"))
+    records.append(tool_result("c9", "s9"))
+
+    assert module.attribute_failures(records, False) == ["step_repetition"]
+
+
 def test_attribute_step_repetition_three_times() -> None:
     module = load_attribute_module()
     records = [

@@ -20,6 +20,6 @@
 ## 4. 收尾四项
 
 - [x] 4.1 真实端点验收（至少 1 例失败轨迹被正确归类）
-- [ ] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-failure-attribution-uat.md`）
-- [ ] 4.3 变异测试一轮（每类规则各注入一次违反）
-- [ ] 4.4 Learning Gate
+- [x] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-failure-attribution-uat.md`）
+- [x] 4.3 变异测试一轮（每类规则各注入一次违反）
+- [x] 4.4 Learning Gate
