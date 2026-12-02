@@ -118,11 +118,16 @@ uv run python scripts/eval/run.py \
 - 时间：`wall_clock`（总秒）、`agent_ms`、`check_ms`、`replay_ms`
 - 并发与交互：`max_concurrency`、`approvals`、`denials`、`approval_unavailable`（无人值守时问不到人）
 - 一致性：`replay`
-- 成本：`cost_usd`（传了单价才有；未缓存输入与 cache write 按 input 单价，cache read 可单传 `--cache-read-price-per-mtok`，没给就也按 input 单价近似；这是按 token × 公开单价算的**估算**，不等于 provider 最终账单）
+- 成本：`cost_usd` 与 `cost_source`，按下面三档降级
+  - `provider_bill`：provider 在响应里回了 `usage.cost`（OpenRouter 需请求体 `usage.include=true`），且每次模型响应都有，等于可对账的 provider 账单；
+  - `estimated`：拿不到完整 provider 账单、但传了单价，按 token × 单价估算（未缓存输入与 cache write 按 input 单价，cache read 可单传 `--cache-read-price-per-mtok`，没给就也按 input 单价近似）；
+  - `tokens_only`：provider 账单不完整且没传单价，`cost_usd=null`，只记 token。
+
+半截账单不算账单：只要有一条模型响应缺 `cost`，就退回 `estimated` / `tokens_only`，避免把不完整数字标成 `provider_bill`。
 
 `human_review` 默认 `null`；人复核后写成 `{"status": "pass" | "fail", "note": "..."}`。`valid` 默认 `false`，只有真实运行且人复核通过才为 `true`；mock 永远 `false`。
 
-成本需要显式传单价（每百万 token 美元）：
+要落到 `estimated` 档就得显式传单价（每百万 token 美元）：
 
 ```bash
 uv run python scripts/eval/run.py --task all --mode real ... \

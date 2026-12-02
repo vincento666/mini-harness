@@ -59,6 +59,7 @@ class Usage(BaseModel):
     cache_write_tokens: int = 0
     output_tokens: int = 0
     reasoning_tokens: int = 0
+    cost_usd: float | None = None
 
 
 class ProviderAttempt(BaseModel):

@@ -132,7 +132,12 @@ def test_summarize_log_counts_usage_and_ignores_compaction_provider_call(
             "payload": {
                 "content": "先读文件",
                 "tool_calls": [{"id": "c1"}],
-                "usage": {"input_tokens": 10, "cache_read_tokens": 100, "output_tokens": 5},
+                "usage": {
+                    "input_tokens": 10,
+                    "cache_read_tokens": 100,
+                    "output_tokens": 5,
+                    "cost_usd": 0.00001,
+                },
             },
         },
         {
@@ -141,7 +146,7 @@ def test_summarize_log_counts_usage_and_ignores_compaction_provider_call(
                 "content": "压缩摘要",
                 "tool_calls": [],
                 "purpose": "compaction",
-                "usage": {"input_tokens": 9999, "output_tokens": 50},
+                "usage": {"input_tokens": 9999, "output_tokens": 50, "cost_usd": 0.1},
             },
         },
         {
@@ -154,7 +159,7 @@ def test_summarize_log_counts_usage_and_ignores_compaction_provider_call(
             "payload": {
                 "content": "最终答复：done",
                 "tool_calls": [],
-                "usage": {"input_tokens": 20, "output_tokens": 8},
+                "usage": {"input_tokens": 20, "output_tokens": 8, "cost_usd": 0.00002},
             },
         },
         {"type": "approval/response", "payload": {"decision": "UNAVAILABLE"}},
@@ -178,3 +183,4 @@ def test_summarize_log_counts_usage_and_ignores_compaction_provider_call(
     assert summary["approval_unavailable"] == 1
     assert summary["stop_reason"] == "MODEL_COMPLETED"
     assert summary["final_answer"] == "最终答复：done"
+    assert summary["provider_cost_usd"] == 0.10003

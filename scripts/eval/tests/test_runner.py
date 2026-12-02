@@ -45,6 +45,7 @@ FIELDS = [
     "approval_unavailable",
     "replay",
     "cost_usd",
+    "cost_source",
     "config",
 ]
 
@@ -130,6 +131,7 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert report["replay"] == 0
     assert report["bytes_saved"] is None
     assert report["cost_usd"] is None
+    assert report["cost_source"] == "tokens_only"
     assert report["first_token_ms"] is not None
     assert report["streamed"] is True
     assert report["model_latency_ms"] is not None
@@ -167,6 +169,68 @@ def test_repeated_mock_runs_are_stable(tmp_path: Path) -> None:
         }:
             continue
         assert one[field] == two[field], field
+
+
+def test_read_metrics_sums_provider_cost(tmp_path: Path) -> None:
+    session = tmp_path / "sessions"
+    session.mkdir()
+    records = [
+        {
+            "type": "model/response",
+            "payload": {"usage": {"input_tokens": 10, "cost_usd": 0.000012}},
+        },
+        {
+            "type": "model/response",
+            "payload": {"usage": {"input_tokens": 20, "cost_usd": 0.000034}},
+        },
+    ]
+    (session / "s1.jsonl").write_text(
+        "\n".join(json.dumps(record) for record in records) + "\n",
+        encoding="utf-8",
+    )
+
+    metrics = load_runner().read_metrics(session)
+
+    assert metrics.provider_cost_usd == 0.000046
+
+
+def test_partial_provider_cost_is_not_a_bill(tmp_path: Path) -> None:
+    session = tmp_path / "sessions"
+    session.mkdir()
+    records = [
+        {
+            "type": "model/response",
+            "payload": {"usage": {"input_tokens": 10, "cost_usd": 0.000012}},
+        },
+        {"type": "model/response", "payload": {"usage": {"input_tokens": 20}}},
+    ]
+    (session / "s1.jsonl").write_text(
+        "\n".join(json.dumps(record) for record in records) + "\n",
+        encoding="utf-8",
+    )
+
+    assert load_runner().read_metrics(session).provider_cost_usd is None
+
+
+def test_price_flags_without_provider_cost_are_estimated(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run(
+        "--task",
+        "fix-tests",
+        "--mode",
+        "mock",
+        "--out",
+        str(out),
+        "--input-price-per-mtok",
+        "1",
+        "--output-price-per-mtok",
+        "2",
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["cost_source"] == "estimated"
+    assert report["cost_usd"] is not None
 
 
 def test_report_has_no_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -90,6 +90,9 @@ def run_args(args: argparse.Namespace) -> list[str]:
 def summarize_log(path: Path) -> dict[str, object]:
     steps = tool_calls = input_tokens = cache_read = cache_write = output_tokens = 0
     peak_context = compaction_count = tokens_saved = approvals = denials = unavailable = 0
+    provider_cost = 0.0
+    provider_cost_responses = 0
+    provider_cost_with_value = 0
     stop_reason: str | None = None
     final_answer: str | None = None
     if path.is_file():
@@ -105,8 +108,15 @@ def summarize_log(path: Path) -> dict[str, object]:
                 tool_calls += 1
             elif event == "step/end":
                 stop_reason = payload.get("stop_reason")
-            elif event == "model/response" and not payload.get("purpose"):
+            elif event == "model/response":
                 usage = payload.get("usage") or {}
+                provider_cost_responses += 1
+                raw_cost = usage.get("cost_usd")
+                if isinstance(raw_cost, (int, float)):
+                    provider_cost += float(raw_cost)
+                    provider_cost_with_value += 1
+                if payload.get("purpose"):
+                    continue
                 uncached = int(usage.get("input_tokens", 0) or 0)
                 cached = int(usage.get("cache_read_tokens", 0) or 0)
                 written = int(usage.get("cache_write_tokens", 0) or 0)
@@ -146,6 +156,12 @@ def summarize_log(path: Path) -> dict[str, object]:
         "approval_unavailable": unavailable,
         "stop_reason": stop_reason,
         "final_answer": final_answer,
+        "provider_cost_usd": (
+            round(provider_cost, 6)
+            if provider_cost_responses
+            and provider_cost_with_value == provider_cost_responses
+            else None
+        ),
     }
 
 
@@ -216,6 +232,7 @@ def write_report(
         f"- approvals / denials / unavailable: `{report['approvals']}` / "
         f"`{report['denials']}` / `{report['approval_unavailable']}`",
         f"- duration: `{report['duration_sec']}s`",
+        f"- cost / source: `{report['cost_usd']}` / `{report['cost_source']}`",
         f"- session log: `{report['session_log']}`",
         "",
         "## Final answer",
@@ -527,7 +544,11 @@ def main(argv: list[str] | None = None) -> int:
                 reward = reward_result.stdout.strip()
 
         cost = None
-        if args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
+        cost_source = "tokens_only"
+        if metrics.get("provider_cost_usd") is not None:
+            cost = float(metrics["provider_cost_usd"])
+            cost_source = "provider_bill"
+        elif args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
             cache_price = (
                 args.cache_read_price_per_mtok
                 if args.cache_read_price_per_mtok is not None
@@ -543,6 +564,7 @@ def main(argv: list[str] | None = None) -> int:
                 / 1_000_000,
                 6,
             )
+            cost_source = "estimated"
 
         report: dict[str, object] = {
             "task": task_id,
@@ -562,6 +584,7 @@ def main(argv: list[str] | None = None) -> int:
             "duration_sec": round(time.monotonic() - started, 1),
             "session_log": str(session_log),
             "cost_usd": cost,
+            "cost_source": cost_source,
         }
         write_report(out_dir, report, agent_output, verify_output)
         print(

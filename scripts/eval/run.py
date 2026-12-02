@@ -56,6 +56,7 @@ REPORT_FIELDS = (
     "approval_unavailable",
     "replay",
     "cost_usd",
+    "cost_source",
     "config",
 )
 COMPARE_KEYS = (
@@ -198,6 +199,7 @@ class Metrics:
     approvals: int
     denials: int
     approval_unavailable: int
+    provider_cost_usd: float | None
     log: Path | None
 
 
@@ -221,6 +223,7 @@ def read_metrics(session_dir: Path) -> Metrics:
             approvals=0,
             denials=0,
             approval_unavailable=0,
+            provider_cost_usd=None,
             log=None,
         )
     log = logs[-1]
@@ -232,6 +235,9 @@ def read_metrics(session_dir: Path) -> Metrics:
     streamed = False
     model_latency = 0.0
     model_latency_seen = False
+    provider_cost = 0.0
+    provider_cost_responses = 0
+    provider_cost_with_value = 0
     request_ts: dict[str, float] = {}
     open_tools: dict[str, float] = {}
     intervals: list[tuple[float, float]] = []
@@ -261,6 +267,11 @@ def read_metrics(session_dir: Path) -> Metrics:
                 request_ts[step_id] = ts
         elif event_type == "model/response":
             usage = payload.get("usage") or {}
+            provider_cost_responses += 1
+            raw_cost = usage.get("cost_usd")
+            if isinstance(raw_cost, (int, float)):
+                provider_cost += float(raw_cost)
+                provider_cost_with_value += 1
             uncached = int(usage.get("input_tokens", 0) or 0)
             cache_read = int(usage.get("cache_read_tokens", 0) or 0)
             cache_write = int(usage.get("cache_write_tokens", 0) or 0)
@@ -319,6 +330,12 @@ def read_metrics(session_dir: Path) -> Metrics:
         approvals=approvals,
         denials=denials,
         approval_unavailable=approval_unavailable,
+        provider_cost_usd=(
+            round(provider_cost, 6)
+            if provider_cost_responses
+            and provider_cost_with_value == provider_cost_responses
+            else None
+        ),
         log=log,
     )
 
@@ -454,6 +471,7 @@ def write_report(
         f"- approvals / denials: `{report['approvals']}` / `{report['denials']}` "
         f"(unavailable `{report['approval_unavailable']}`)",
         f"- cost_usd: `{report['cost_usd']}`",
+        f"- cost_source: `{report['cost_source']}`",
         f"- workspace: `{workspace}`",
         f"- session log: `{session_log}`",
         f"- agent exit: `{agent.returncode}`",
@@ -723,7 +741,11 @@ def run_task(
         replay_ms = round((time.monotonic() - replay_started) * 1000, 1)
     wall_clock = round(time.monotonic() - started, 3)
     cost_usd = None
-    if args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
+    cost_source = "tokens_only"
+    if metrics.provider_cost_usd is not None:
+        cost_usd = metrics.provider_cost_usd
+        cost_source = "provider_bill"
+    elif args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
         cache_read_price = getattr(args, "cache_read_price_per_mtok", None)
         if cache_read_price is None:
             cache_read_price = args.input_price_per_mtok
@@ -736,6 +758,7 @@ def run_task(
             / 1_000_000,
             6,
         )
+        cost_source = "estimated"
 
     report: dict[str, object] = {
         "commit": git_commit(),
@@ -769,6 +792,7 @@ def run_task(
         "approval_unavailable": metrics.approval_unavailable,
         "replay": replay_exit,
         "cost_usd": cost_usd,
+        "cost_source": cost_source,
         "config": {
             "label": getattr(args, "config_label", "default"),
             "run_args": [
