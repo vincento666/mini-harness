@@ -21,9 +21,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+EVAL_DIR = Path(__file__).resolve().parent
+if str(EVAL_DIR) not in sys.path:
+    sys.path.insert(0, str(EVAL_DIR))
+
+import attribute as failure_attribute  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TASKS_ROOT = Path(__file__).resolve().parent / "tasks"
 PRICES_PATH = Path(__file__).resolve().parent / "prices.toml"
+JUDGE_CALIBRATION_PATH = Path(__file__).resolve().parent / "judge-calibration.json"
 DEFAULT_OUT_ROOT = REPO_ROOT / "docs" / "verification" / "eval"
 REQUIRED_TASK_FILES = ("prompt.md", "workspace", "check.py", "meta.json")
 BUDGET_KEYS = ("max_steps", "timeout_s", "max_context_tokens", "max_concurrency")
@@ -73,6 +80,9 @@ REPORT_FIELDS = (
     "tokens_per_success",
     "budget",
     "config",
+    "failure_tags",
+    "judge_failure_tags",
+    "judge_reason",
 )
 COMPARE_KEYS = (
     "success",
@@ -527,6 +537,14 @@ class Transcript:
     last_had_tool_calls: bool
 
 
+def read_records(log: Path | None) -> list[dict[str, object]]:
+    if log is None or not log.is_file():
+        return []
+    return [
+        json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+
+
 def read_transcript(log: Path | None) -> Transcript:
     if log is None or not log.is_file():
         return Transcript(None, "", None, False)
@@ -617,6 +635,9 @@ def write_report(
         f"(unavailable `{report['approval_unavailable']}`)",
         f"- cost_usd: `{report['cost_usd']}`",
         f"- cost_source: `{report['cost_source']}`",
+        f"- failure_tags: `{report['failure_tags']}`",
+        f"- judge_failure_tags: `{report['judge_failure_tags']}`",
+        f"- judge_reason: `{report['judge_reason']}`",
         f"- workspace: `{workspace}`",
         f"- session log: `{session_log}`",
         f"- agent exit: `{agent.returncode}`",
@@ -686,6 +707,45 @@ def total_tokens(report: dict[str, object]) -> int:
         int(report.get(key) or 0)
         for key in ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens")
     )
+
+
+def failure_counts(tags: object) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    if isinstance(tags, list):
+        for tag in tags:
+            if isinstance(tag, str):
+                counts[tag] = counts.get(tag, 0) + 1
+    return counts
+
+
+def failure_counts_from_summary(value: object) -> dict[str, int]:
+    if not isinstance(value, dict):
+        return {}
+    counts: dict[str, int] = {}
+    for tag, count in value.items():
+        if isinstance(tag, str) and isinstance(count, int) and not isinstance(count, bool):
+            counts[tag] = count
+    return counts
+
+
+def failure_delta(left: dict[str, int], right: dict[str, int]) -> dict[str, dict[str, int]]:
+    ordered = [tag for tag in failure_attribute.FAILURE_PRIORITY if tag in left or tag in right]
+    ordered += sorted((set(left) | set(right)) - set(ordered))
+    return {
+        tag: {
+            "a": left.get(tag, 0),
+            "b": right.get(tag, 0),
+            "delta": right.get(tag, 0) - left.get(tag, 0),
+        }
+        for tag in ordered
+    }
+
+
+def primary_failure(delta: dict[str, dict[str, int]]) -> str | None:
+    candidates = [(tag, entry["delta"]) for tag, entry in delta.items() if entry["delta"] != 0]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item[1])[0]
 
 
 def load_prices(path: Path = PRICES_PATH) -> dict[str, dict[str, float]]:
@@ -895,6 +955,10 @@ def compare_summaries(
         "winner": ci_winner(metrics["success"], lower_is_better=False),
     }
     power = power_notes()
+    failure = failure_delta(
+        failure_counts_from_summary(left.get("failure_counts")),
+        failure_counts_from_summary(right.get("failure_counts")),
+    )
     payload: dict[str, object] = {
         "task": left.get("task"),
         "split": left.get("split"),
@@ -914,6 +978,8 @@ def compare_summaries(
         "underpowered": pairs < power["runs_per_side"],
         "metrics": metrics,
         "attribution": {"faster": faster, "cheaper": cheaper, "stabler": stabler},
+        "failure": failure,
+        "primary_failure": primary_failure(failure),
         "note": (
             "配对 bootstrap（1000 次），95% CI；CI 含 0 视为不可分辨。"
             f"每侧少于 {power['runs_per_side']} trial 时只报告描述性差异；"
@@ -962,6 +1028,17 @@ def compare_summaries(
         f"- faster: `{faster}`",
         f"- cheaper: `{cheaper}`",
         f"- stabler: `{stabler}`",
+        "",
+        "## Failure",
+        "",
+        "| tag | A | B | delta |",
+        "|---|---|---|---|",
+    ]
+    for tag, entry in failure.items():
+        lines.append(f"| {tag} | {entry['a']} | {entry['b']} | {entry['delta']} |")
+    lines += [
+        "",
+        f"- primary: `{payload['primary_failure']}`",
         "",
     ]
     (out_dir / "compare.md").write_text("\n".join(lines), encoding="utf-8")
@@ -1044,6 +1121,10 @@ def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
             "reason": "success 相同，单次运行不足以判断稳定性",
         }
 
+    failure = failure_delta(
+        failure_counts(left.get("failure_tags")),
+        failure_counts(right.get("failure_tags")),
+    )
     payload = {
         "task": left.get("task"),
         "split": left.get("split"),
@@ -1073,6 +1154,8 @@ def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
             },
             "stabler": stabler,
         },
+        "failure": failure,
+        "primary_failure": primary_failure(failure),
         "note": "描述性差异，非统计显著；每侧仅 1 次运行。",
     }
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1102,6 +1185,17 @@ def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
         f"- faster: `{payload['attribution']['faster']}`",
         f"- cheaper: `{payload['attribution']['cheaper']}`",
         f"- stabler: `{payload['attribution']['stabler']}`",
+        "",
+        "## Failure",
+        "",
+        "| tag | A | B | delta |",
+        "|---|---|---|---|",
+    ]
+    for tag, entry in failure.items():
+        lines.append(f"| {tag} | {entry['a']} | {entry['b']} | {entry['delta']} |")
+    lines += [
+        "",
+        f"- primary: `{payload['primary_failure']}`",
         "",
     ]
     (out_dir / "compare.md").write_text("\n".join(lines), encoding="utf-8")
@@ -1255,6 +1349,11 @@ def run_task(
             harness_criteria = parsed["criteria"]
             success = task_verdict == "pass"
 
+    failure_tags = failure_attribute.attribute_failures(read_records(session_log), success)
+    judge_failure_tags, judge_reason = failure_attribute.judge_fields(
+        failure_attribute.load_calibration(JUDGE_CALIBRATION_PATH)
+    )
+
     report: dict[str, object] = {
         "commit": git_commit(),
         "digest": task_digest(task_dir),
@@ -1306,6 +1405,9 @@ def run_task(
                 *bad_args,
             ],
         },
+        "failure_tags": failure_tags,
+        "judge_failure_tags": judge_failure_tags,
+        "judge_reason": judge_reason,
     }
     problem = budget_problem(report)
     if problem is not None:
@@ -1503,6 +1605,10 @@ def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]])
     samples["tokens_per_success"] = [total_tokens(report) for report in reports]
     denominator = max(successes, 1)
     known_costs = [cost for cost in run_costs if cost is not None]
+    aggregated_failures: dict[str, int] = {}
+    for report in reports:
+        for tag, count in failure_counts(report.get("failure_tags")).items():
+            aggregated_failures[tag] = aggregated_failures.get(tag, 0) + count
     first = reports[0] if reports else {}
     summary = {
         "task": task_id,
@@ -1527,6 +1633,7 @@ def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]])
         "metrics": {
             key: metric_stats([report.get(key) for report in reports]) for key in SUMMARY_KEYS
         },
+        "failure_counts": aggregated_failures,
         "samples": samples,
     }
     (out_dir / "summary.json").write_text(
@@ -1548,6 +1655,7 @@ def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]])
         f"`{summary['power']['runs_per_side']}` trial",
         f"- cost_per_success: `{summary['cost_per_success']}`",
         f"- tokens_per_success: `{summary['tokens_per_success']}`",
+        f"- failure_counts: `{summary['failure_counts']}`",
         "",
         "## Metrics",
         "",

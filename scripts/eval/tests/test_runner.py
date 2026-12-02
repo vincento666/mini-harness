@@ -54,6 +54,9 @@ FIELDS = [
     "tokens_per_success",
     "budget",
     "config",
+    "failure_tags",
+    "judge_failure_tags",
+    "judge_reason",
 ]
 
 
@@ -1055,9 +1058,10 @@ def test_pass_metrics_counts_full_groups() -> None:
     assert pass_hat_k["value"] == 0.5
 
 
-def summary_report(success: bool) -> dict[str, object]:
+def summary_report(success: bool, failure_tags: list[str] | None = None) -> dict[str, object]:
     return {
         **dict.fromkeys(FIELDS),
+        "failure_tags": failure_tags or [],
         "task": "fix-tests",
         "split": "held-in",
         "mode": "mock",
@@ -1530,3 +1534,351 @@ def test_compare_cheaper_uses_cost_per_success(tmp_path: Path) -> None:
     cheaper = payload["attribution"]["cheaper"]
     assert cheaper["metric"] == "cost_per_success"
     assert cheaper["winner"] == "b"
+
+
+def load_attribute_module():
+    path = REPO / "scripts" / "eval" / "attribute.py"
+    spec = importlib.util.spec_from_file_location("eval_attribute", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.name is not None
+    sys.modules[spec.name] = module
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def response(
+    content: str,
+    calls: list[dict[str, object]] | None,
+    step: str,
+) -> dict[str, object]:
+    return {
+        "type": "model/response",
+        "payload": {"step_id": step, "content": content, "tool_calls": calls or []},
+    }
+
+
+def tool_call(
+    name: str,
+    arguments: dict[str, object],
+    call_id: str,
+    step: str,
+) -> dict[str, object]:
+    return {
+        "type": "tool/call",
+        "payload": {
+            "step_id": step,
+            "tool_call_id": call_id,
+            "name": name,
+            "arguments": arguments,
+        },
+    }
+
+
+def tool_result(call_id: str, step: str, outcome: str = "OK") -> dict[str, object]:
+    return {
+        "type": "tool/result",
+        "payload": {"step_id": step, "tool_call_id": call_id, "outcome": outcome, "content": ""},
+    }
+
+
+def read_call(path: str, call_id: str, step: str) -> list[dict[str, object]]:
+    arguments = {"file_path": path}
+    return [tool_call("read", arguments, call_id, step), tool_result(call_id, step)]
+
+
+def test_attribute_premature_termination() -> None:
+    module = load_attribute_module()
+    records = [
+        response("先读", [{"id": "c1", "name": "read"}], "s1"),
+        *read_call("a.txt", "c1", "s1"),
+        response("完成", [], "s2"),
+    ]
+
+    assert module.attribute_failures(records, False) == ["premature_termination"]
+    assert module.attribute_failures(records, True) == []
+
+
+def test_attribute_no_verification_sees_non_error_outcome() -> None:
+    module = load_attribute_module()
+    records = [
+        response("写", [{"id": "c1", "name": "write"}], "s1"),
+        tool_call("write", {"file_path": "a.txt", "content": "x"}, "c1", "s1"),
+        tool_result("c1", "s1", "TOOL_ARGS_INVALID"),
+        response("跑测试", [{"id": "c2", "name": "bash"}], "s2"),
+        tool_call("bash", {"command": "pytest"}, "c2", "s2"),
+        tool_result("c2", "s2"),
+    ]
+
+    assert module.attribute_failures(records, False) == ["no_verification"]
+
+
+def test_attribute_loss_of_context_compares_paths_around_compaction() -> None:
+    module = load_attribute_module()
+    records = [
+        response("读 a", [{"id": "c1", "name": "read"}], "s1"),
+        *read_call("a.txt", "c1", "s1"),
+        {"type": "compaction/summary", "payload": {"step_id": "s1", "summary": "摘要"}},
+        response("读 b", [{"id": "c2", "name": "read"}], "s2"),
+        *read_call("b.txt", "c2", "s2"),
+        response("再读 a", [{"id": "c3", "name": "read"}], "s3"),
+        *read_call("a.txt", "c3", "s3"),
+        response("跑测试", [{"id": "c4", "name": "bash"}], "s4"),
+        tool_call("bash", {"command": "pytest"}, "c4", "s4"),
+        tool_result("c4", "s4"),
+    ]
+
+    assert module.attribute_failures(records, False) == ["loss_of_context"]
+
+
+def test_attribute_step_repetition_three_times() -> None:
+    module = load_attribute_module()
+    records = [
+        response("读 a", [{"id": "c1", "name": "read"}], "s1"),
+        *read_call("a.txt", "c1", "s1"),
+        response("再读 a", [{"id": "c2", "name": "read"}], "s2"),
+        *read_call("a.txt", "c2", "s2"),
+        response("又读 a", [{"id": "c3", "name": "read"}], "s3"),
+        *read_call("a.txt", "c3", "s3"),
+        response("跑测试", [{"id": "c4", "name": "bash"}], "s4"),
+        tool_call("bash", {"command": "pytest"}, "c4", "s4"),
+        tool_result("c4", "s4"),
+    ]
+
+    assert module.attribute_failures(records, False) == ["step_repetition"]
+
+
+def test_attribute_step_repetition_consecutive_twice() -> None:
+    module = load_attribute_module()
+    records = [
+        response("读 a", [{"id": "c1", "name": "read"}], "s1"),
+        *read_call("a.txt", "c1", "s1"),
+        response("再读 a", [{"id": "c2", "name": "read"}], "s2"),
+        *read_call("a.txt", "c2", "s2"),
+        response("跑测试", [{"id": "c3", "name": "bash"}], "s3"),
+        tool_call("bash", {"command": "pytest"}, "c3", "s3"),
+        tool_result("c3", "s3"),
+    ]
+
+    assert module.attribute_failures(records, False) == ["step_repetition"]
+
+
+def test_attribute_reasoning_action_mismatch_skips_last_response() -> None:
+    module = load_attribute_module()
+    records = [
+        response("我会先读文件", [], "s1"),
+        response("读", [{"id": "c1", "name": "read"}], "s2"),
+        *read_call("a.txt", "c1", "s2"),
+        response("跑测试", [{"id": "c2", "name": "bash"}], "s3"),
+        tool_call("bash", {"command": "pytest"}, "c2", "s3"),
+        tool_result("c2", "s3"),
+    ]
+    last_only = [
+        response("读", [{"id": "c1", "name": "read"}], "s1"),
+        *read_call("a.txt", "c1", "s1"),
+        response("我会跑测试", [], "s2"),
+    ]
+
+    assert module.attribute_failures(records, False) == ["reasoning_action_mismatch"]
+    assert module.attribute_failures(last_only, False) == ["premature_termination"]
+
+
+def test_attribute_does_not_flag_unmatched_or_reorders_priority() -> None:
+    module = load_attribute_module()
+    clean = [
+        response("读", [{"id": "c1", "name": "read"}], "s1"),
+        *read_call("a.txt", "c1", "s1"),
+        response("跑测试", [{"id": "c2", "name": "bash"}], "s2"),
+        tool_call("bash", {"command": "pytest"}, "c2", "s2"),
+        tool_result("c2", "s2"),
+    ]
+    ordered = [
+        response("写", [{"id": "c1", "name": "write"}], "s1"),
+        tool_call("write", {"file_path": "a.txt", "content": "x"}, "c1", "s1"),
+        tool_result("c1", "s1"),
+        response("完成", [], "s2"),
+    ]
+
+    assert module.attribute_failures(clean, False) == []
+    assert module.attribute_failures(ordered, False) == [
+        "premature_termination",
+        "no_verification",
+    ]
+
+
+def test_cohen_kappa_agreement_and_independence() -> None:
+    module = load_attribute_module()
+
+    assert module.cohen_kappa(["a", "b", "c"], ["a", "b", "c"]) == 1.0
+    predictions = ["a"] * 50 + ["b"] * 50
+    labels = ["a", "b"] * 50
+    assert module.cohen_kappa(predictions, labels) == 0.0
+    assert module.cohen_kappa([], []) == 0.0
+
+
+def test_judge_calibration_thresholds(tmp_path: Path) -> None:
+    module = load_attribute_module()
+
+    assert module.judge_fields(None) == (None, "未校准（无校准产物）")
+    assert module.judge_fields((0.9, 49)) == (None, "未校准（人标样本 N<50）")
+    assert module.judge_fields((0.69, 50)) == (None, "未校准（κ=0.69 < 0.7）")
+    assert module.judge_fields((0.7, 50)) == (None, "已校准但 judge 默认关闭")
+
+    calibration = tmp_path / "judge-calibration.json"
+    calibration.write_text(json.dumps({"kappa": 0.8, "samples": 60}), encoding="utf-8")
+    assert module.load_calibration(calibration) == (0.8, 60)
+    assert module.load_calibration(tmp_path / "missing.json") is None
+    calibration.write_text(json.dumps({"kappa": "x", "samples": 60}), encoding="utf-8")
+    assert module.load_calibration(calibration) is None
+
+
+def test_report_failure_tags_for_failed_trajectory(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "write-then-fail", "held-in", "edit the file\n")
+    task = root / "write-then-fail"
+    (task / "check.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+    (task / "mock.json").write_text(
+        json.dumps(
+            [
+                {
+                    "content": "写文件",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {
+                            "id": "c1",
+                            "name": "write",
+                            "arguments": {"file_path": "note.txt", "content": "changed\n"},
+                        }
+                    ],
+                    "usage": {"input_tokens": 5, "output_tokens": 2},
+                },
+                {
+                    "content": "再跑一次",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [{"id": "c2", "name": "bash", "arguments": {"command": "true"}}],
+                    "usage": {"input_tokens": 5, "output_tokens": 2},
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.run_task(unit_args(), "write-then-fail", task, out) == 0
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["success"] is False
+    assert report["failure_tags"] == ["no_verification"]
+    assert report["judge_failure_tags"] is None
+    assert report["judge_reason"] == "未校准（无校准产物）"
+    assert set(report) == set(FIELDS)
+
+
+def test_truncated_failure_records_fields_without_unmatched_tags(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run(
+        "--task",
+        "fix-tests",
+        "--mode",
+        "mock",
+        "--run-arg=--max-steps=1",
+        "--out",
+        str(out),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["success"] is False
+    assert report["failure_tags"] == []
+    assert report["judge_failure_tags"] is None
+    assert report["judge_reason"] == "未校准（无校准产物）"
+    assert set(report) == set(FIELDS)
+
+
+def test_successful_report_has_empty_failure_tags(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "fix-tests", "--mode", "mock", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["success"] is True
+    assert report["failure_tags"] == []
+    assert {"failure_tags", "judge_failure_tags", "judge_reason"} <= set(report)
+
+
+def test_compare_reports_failure_delta(tmp_path: Path) -> None:
+    def report(tags: list[str]) -> dict[str, object]:
+        return {
+            **dict.fromkeys(FIELDS),
+            "task": "fix-tests",
+            "split": "held-in",
+            "mode": "mock",
+            "digest": "d" * 64,
+            "success": False,
+            "failure_tags": tags,
+        }
+
+    left = tmp_path / "a.json"
+    right = tmp_path / "b.json"
+    left.write_text(json.dumps(report(["premature_termination"])), encoding="utf-8")
+    right.write_text(
+        json.dumps(report(["premature_termination", "no_verification"])),
+        encoding="utf-8",
+    )
+
+    compare_dir = tmp_path / "compare"
+    proc = run("--compare", str(left), str(right), "--out", str(compare_dir))
+
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads((compare_dir / "compare.json").read_text(encoding="utf-8"))
+    assert payload["failure"]["premature_termination"] == {"a": 1, "b": 1, "delta": 0}
+    assert payload["failure"]["no_verification"] == {"a": 0, "b": 1, "delta": 1}
+    assert payload["primary_failure"] == "no_verification"
+    assert "## Failure" in (compare_dir / "compare.md").read_text(encoding="utf-8")
+
+
+def test_compare_summaries_failure_delta(tmp_path: Path) -> None:
+    runner = load_runner()
+    left = tmp_path / "a"
+    right = tmp_path / "b"
+    runner.write_summary(
+        left,
+        "fix-tests",
+        [
+            summary_report(False, ["no_verification"]),
+            summary_report(True),
+            summary_report(True),
+        ],
+    )
+    runner.write_summary(
+        right,
+        "fix-tests",
+        [
+            summary_report(False, ["premature_termination"]),
+            summary_report(False, ["premature_termination", "step_repetition"]),
+            summary_report(True),
+        ],
+    )
+
+    summary = json.loads((right / "summary.json").read_text(encoding="utf-8"))
+    assert summary["failure_counts"] == {
+        "premature_termination": 2,
+        "step_repetition": 1,
+    }
+
+    compare_dir = tmp_path / "compare"
+    proc = run(
+        "--compare",
+        str(left / "summary.json"),
+        str(right / "summary.json"),
+        "--out",
+        str(compare_dir),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads((compare_dir / "compare.json").read_text(encoding="utf-8"))
+    assert payload["failure"]["premature_termination"] == {"a": 0, "b": 2, "delta": 2}
+    assert payload["failure"]["no_verification"] == {"a": 1, "b": 0, "delta": -1}
+    assert payload["failure"]["step_repetition"] == {"a": 0, "b": 1, "delta": 1}
+    assert payload["primary_failure"] == "premature_termination"
