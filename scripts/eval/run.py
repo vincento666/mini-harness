@@ -54,6 +54,22 @@ REPORT_FIELDS = (
     "denials",
     "replay",
     "cost_usd",
+    "config",
+)
+COMPARE_KEYS = (
+    "success",
+    "steps",
+    "tool_calls",
+    "input_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "output_tokens",
+    "first_token_ms",
+    "model_latency_ms",
+    "peak_context",
+    "compaction_count",
+    "wall_clock",
+    "cost_usd",
 )
 
 
@@ -316,6 +332,7 @@ def run_command(
             command += ["--base-url", args.base_url]
         if args.api_key_env is not None:
             command += ["--api-key-env", args.api_key_env]
+    command += list(getattr(args, "run_arg", None) or [])
     return command
 
 
@@ -338,6 +355,7 @@ def write_report(
         "",
         f"- commit: `{report['commit']}`",
         f"- provider: `{report['provider']}`",
+        f"- config: `{report['config']}`",
         f"- split: `{report['split']}`",
         f"- human_review: `{report['human_review']}`",
         f"- valid: `{report['valid']}`",
@@ -405,6 +423,145 @@ def review_report(path: Path, status: str, note: str) -> int:
             else:
                 updated.append(line)
         markdown.write_text("\n".join(updated) + "\n", encoding="utf-8")
+    return 0
+
+
+def total_tokens(report: dict[str, object]) -> int:
+    return sum(
+        int(report.get(key) or 0)
+        for key in ("input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens")
+    )
+
+
+def metric_entry(left: object, right: object) -> dict[str, object]:
+    delta: float | None = None
+    pct: float | None = None
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        delta = round(right - left, 3)
+        if left:
+            pct = round(delta / left * 100, 1)
+    return {"a": left, "b": right, "delta": delta, "pct": pct}
+
+
+def pick_winner(left: object, right: object) -> str:
+    if not isinstance(left, (int, float)) or not isinstance(right, (int, float)):
+        return "insufficient"
+    if left == right:
+        return "tie"
+    return "a" if left < right else "b"
+
+
+def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
+    reports: list[dict[str, object]] = []
+    for path in (left_path, right_path):
+        if not path.is_file():
+            print(f"report not found: {path}", file=sys.stderr)
+            return 2
+        report = json.loads(path.read_text(encoding="utf-8"))
+        missing = [field for field in REPORT_FIELDS if field not in report]
+        if missing:
+            print(f"report missing fields: {', '.join(missing)}", file=sys.stderr)
+            return 2
+        reports.append(report)
+    left, right = reports
+    for field in ("task", "split", "mode"):
+        if left.get(field) != right.get(field):
+            print(
+                f"reports not comparable: {field} differs "
+                f"({left.get(field)} vs {right.get(field)})",
+                file=sys.stderr,
+            )
+            return 2
+    if left.get("commit") != right.get("commit"):
+        print(
+            f"warning: commit differs ({left.get('commit')} vs {right.get('commit')})",
+            file=sys.stderr,
+        )
+
+    metrics = {key: metric_entry(left.get(key), right.get(key)) for key in COMPARE_KEYS}
+    metrics["total_tokens"] = metric_entry(total_tokens(left), total_tokens(right))
+
+    latency_metric = "model_latency_ms"
+    if not isinstance(left.get(latency_metric), (int, float)) or not isinstance(
+        right.get(latency_metric), (int, float)
+    ):
+        latency_metric = "wall_clock"
+    latency = metric_entry(left.get(latency_metric), right.get(latency_metric))
+
+    cheaper = metric_entry(total_tokens(left), total_tokens(right))
+    if left.get("success") != right.get("success"):
+        stabler: dict[str, object] = {
+            "winner": "a" if left.get("success") else "b",
+            "reason": "success differs",
+        }
+    else:
+        stabler = {
+            "winner": "insufficient",
+            "reason": "success 相同，单次运行不足以判断稳定性",
+        }
+
+    payload = {
+        "task": left.get("task"),
+        "split": left.get("split"),
+        "mode": left.get("mode"),
+        "a": {
+            "path": str(left_path),
+            "commit": left.get("commit"),
+            "config": left.get("config"),
+        },
+        "b": {
+            "path": str(right_path),
+            "commit": right.get("commit"),
+            "config": right.get("config"),
+        },
+        "samples_per_side": 1,
+        "metrics": metrics,
+        "attribution": {
+            "faster": {
+                "metric": latency_metric,
+                **latency,
+                "winner": pick_winner(left.get(latency_metric), right.get(latency_metric)),
+            },
+            "cheaper": {
+                "metric": "total_tokens",
+                **cheaper,
+                "winner": pick_winner(total_tokens(left), total_tokens(right)),
+            },
+            "stabler": stabler,
+        },
+        "note": "描述性差异，非统计显著；每侧仅 1 次运行。",
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "compare.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    lines = [
+        f"# A/B compare: {payload['task']} ({payload['mode']})",
+        "",
+        f"- A: `{payload['a']['config']}` ({payload['a']['commit']})",
+        f"- B: `{payload['b']['config']}` ({payload['b']['commit']})",
+        f"- samples per side: `1`",
+        f"- note: {payload['note']}",
+        "",
+        "## Metrics",
+        "",
+        "| metric | A | B | delta | pct |",
+        "|---|---|---|---|---|",
+    ]
+    for key, entry in metrics.items():
+        lines.append(f"| {key} | {entry['a']} | {entry['b']} | {entry['delta']} | {entry['pct']} |")
+    lines += [
+        "",
+        "## Attribution",
+        "",
+        f"- faster: `{payload['attribution']['faster']}`",
+        f"- cheaper: `{payload['attribution']['cheaper']}`",
+        f"- stabler: `{payload['attribution']['stabler']}`",
+        "",
+    ]
+    (out_dir / "compare.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"compare: {out_dir / 'compare.json'}")
     return 0
 
 
@@ -515,6 +672,10 @@ def run_task(
         "denials": metrics.denials,
         "replay": replay_exit,
         "cost_usd": cost_usd,
+        "config": {
+            "label": getattr(args, "config_label", "default"),
+            "run_args": list(getattr(args, "run_arg", None) or []),
+        },
     }
     write_report(
         out_dir,
@@ -551,15 +712,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--review-report", type=Path, default=None, help="report.json to review")
     parser.add_argument("--review-status", choices=("pass", "fail"), default=None)
     parser.add_argument("--review-note", default="")
+    parser.add_argument("--config-label", default="default", help="A/B configuration label")
+    parser.add_argument(
+        "--run-arg",
+        action="append",
+        default=[],
+        help="extra argument appended to minihns run; use --run-arg=--flag=value form",
+    )
+    parser.add_argument(
+        "--compare",
+        nargs=2,
+        type=Path,
+        default=None,
+        metavar=("A_REPORT", "B_REPORT"),
+        help="compare two report.json files",
+    )
     args = parser.parse_args(argv)
 
+    if args.compare is not None:
+        left_path, right_path = args.compare
+        return compare_reports(left_path, right_path, args.out or left_path.parent / "compare")
     if args.review_report is not None:
         if args.review_status is None:
             print("--review-report requires --review-status", file=sys.stderr)
             return 2
         return review_report(args.review_report, args.review_status, args.review_note)
     if args.task is None:
-        print("--task is required unless --review-report is used", file=sys.stderr)
+        print("--task is required unless --review-report or --compare is used", file=sys.stderr)
         return 2
 
     if args.mode == "real":

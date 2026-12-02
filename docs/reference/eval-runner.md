@@ -1,6 +1,6 @@
 # E1 评测 runner 参考
 
-**状态**：2026-12-01 选型文档；runner 实现见 `openspec/changes/e1-eval-runner`，外部集实现另立 `e1-terminal-bench-adapter`。
+**状态**：2026-12-01 选型文档；runner 实现见 `openspec/changes/e1-eval-runner`；外部集最小契约见 `scripts/eval/harbor_adapter.py`（`e1-terminal-bench-adapter`），容器 smoke 因本机 Docker 不可用暂 deferred。
 
 ## 三层形状
 
@@ -26,8 +26,9 @@ runner 启动前做一次泄漏筛查：把每个 held-out 任务的 `prompt.md`
 
 ## report.json 字段
 
-30 个字段：运行/判定/规模/时间/上下文/并发/成本；其中 `input_tokens` 是未缓存输入，`cache_read_tokens` / `cache_write_tokens` 单列，`peak_context` 取三者之和的最大值。
+31 个字段：运行/判定/规模/时间/上下文/并发/成本；其中 `input_tokens` 是未缓存输入，`cache_read_tokens` / `cache_write_tokens` 单列，`peak_context` 取三者之和的最大值。
 
+- `config`：`{"label": ..., "run_args": [...]}`，标识 A/B 的配置身份；`run_args` 原样追加给 `minihns run`。
 - `split`：`held-in` 或 `held-out`。
 - `human_review`：默认 `null`；人复核后写成 `{"status": "pass" | "fail", "note": "..."}`。
 - `valid`：默认 `false`；只有真实运行且人复核 `status=pass` 才为 `true`，mock 永远为 `false`。
@@ -41,7 +42,6 @@ runner 启动前做一次泄漏筛查：把每个 held-out 任务的 `prompt.md`
 - `report.md` 同步展示这些字段，不另建 review 文件。
 
 ## 自建任务与 Harbor 任务对照
-
 | 维度 | E1 自建 | Harbor / Terminal-Bench 2.0 | 适配含义 |
 |---|---|---|---|
 | 指令 | `prompt.md` | `instruction.md` | 直接映射为 prompt |
