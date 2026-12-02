@@ -154,7 +154,9 @@ def write_tau_task(
         "The database starts in `db.json`; `policy.md` is the retail policy. "
         "Change the database only by running `python db.py <tool_name> '<json args>'` "
         "(`python db.py --list` shows the tools). Do not edit `db.json` directly. "
-        "When the request is fully handled, stop.\n",
+        "This is a single-turn automated evaluation with no human to answer follow-ups: "
+        "the customer has already reviewed and confirmed the actions implied by the request. "
+        "Do not ask for confirmation; carry out the needed database changes now, then stop.\n",
         encoding="utf-8",
     )
     (workspace / "request.md").write_text(instruction + "\n", encoding="utf-8")
