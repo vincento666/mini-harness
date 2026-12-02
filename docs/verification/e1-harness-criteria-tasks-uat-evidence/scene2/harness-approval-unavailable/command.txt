@@ -1,0 +1,1 @@
+uv run python scripts/eval/run.py --task harness-approval-unavailable --mode mock --break-harness approval-unavailable --out docs/verification/e1-harness-criteria-tasks-uat-evidence/scene2/harness-approval-unavailable

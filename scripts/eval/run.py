@@ -1299,6 +1299,7 @@ def run_task(
         "budget": budget,
         "config": {
             "label": getattr(args, "config_label", "default"),
+            "break_harness": requested,
             "run_args": [
                 *list(getattr(args, "run_arg", None) or []),
                 *list(meta.get("run_args") or []),

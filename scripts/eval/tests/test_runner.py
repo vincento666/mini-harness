@@ -484,7 +484,11 @@ def test_config_label_and_run_args_are_recorded(tmp_path: Path) -> None:
 
     assert proc.returncode == 0, proc.stderr
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
-    assert report["config"] == {"label": "B", "run_args": ["--max-steps=4"]}
+    assert report["config"] == {
+        "label": "B",
+        "break_harness": [],
+        "run_args": ["--max-steps=4"],
+    }
 
 
 def test_compare_reports_attribution(tmp_path: Path) -> None:
@@ -1415,6 +1419,7 @@ def test_break_harness_turns_only_that_criterion_red(tmp_path: Path) -> None:
         assert report["harness_criteria"]["failed"] == [criterion]
         assert report["harness_criteria"]["total"] == 1
         assert report["harness_criteria"]["pass"] == 0
+        assert report["config"]["break_harness"] == [criterion]
         if task == "harness-compaction-recall":
             assert report["task_verdict"] == "pass"
             assert report["success"] is True

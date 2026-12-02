@@ -473,3 +473,12 @@
 - Context: `e1-budget-cost` 的 UAT 场 1 用 `--run-arg=--max-steps=4`，CLI 默认是 8；报告 `budget.max_steps` 必须取 `session/start` 的生效值 4。同时 `timeout_s=30` / `max_concurrency=8` 是运行侧上限，不是「本次实际用了 30 秒 / 并发 8」；价格表重算与 provider 账单可差约 8%，只能当相对比较。
 - Evidence: `docs/verification/e1-budget-cost-uat-evidence/scene1/`、`scene2/cost-recompute.txt`
 - Next use: 报告字段若声称「实际生效」，就从运行日志的 `session/start` 取；上限与观测值分字段或加注释；估算成本永远保留 `cost_source`，不与账单混写。
+
+### L-122 故障注入要写进报告可追溯字段，否则对照臂无法复盘
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-harness-criteria-tasks` 的 `--break-harness` 一开始只在进程内生效，配置注入型坏开关（`serialize-tools` / `replay-fail`）不出现在 `report.config.run_args`；UAT 复跑时只能靠命令行历史猜哪一臂被注入。修复是给 `config` 加 `break_harness` 列表。
+- Evidence: `docs/verification/e1-harness-criteria-tasks-uat-evidence/`；判决 findings
+- Next use: 任何影响判定结果的实验开关（坏开关、故障注入、fixture 选型）都要落进报告的自描述字段；只写在命令行里的开关不算可追溯。

@@ -136,7 +136,7 @@ uv run python scripts/eval/run.py \
   --compare .tmp/ab/a/report.json .tmp/ab/b/report.json --out .tmp/ab
 ```
 
-- `--config-label` 写进报告的 `config.label`；`--run-arg` 原样追加给 `minihns run`，写进 `config.run_args`。带 `--` 的参数用 `--run-arg=--flag=value` 形式。
+- `--config-label` 写进报告的 `config.label`；`--run-arg` 原样追加给 `minihns run`，写进 `config.run_args`；`--break-harness` 写进 `config.break_harness`，保证对照臂可复盘。带 `--` 的参数用 `--run-arg=--flag=value` 形式。
 - `--compare` 接受两份 `report.json` 或两份 `summary.json`。`report.json` 走描述性路径（`samples_per_side=1`，单次差异不算显著）；`summary.json` 按 run 下标配对，对每个指标做 1000 次 bootstrap 差值（B − A）并给 95% CI，`samples_per_side` 写实际配对数。CI 含 0 时归因记 `insufficient`，不含 0 才给方向。summary 缺 `success_ci` / `samples` / `metrics` 任一字段会被拒绝并退出非 0。
 - `--compare` 只在 `task` / `split` / `mode` / `digest` 一致时工作；`commit` 不同只警告。产物是 `compare.json` / `compare.md`，含逐指标 A/B/差值/百分比/CI 与三项归因：更快（`model_latency_ms`，缺失回退 `wall_clock`）、更省（四项 token 之和）、更稳（成功率）。
 
@@ -144,7 +144,7 @@ uv run python scripts/eval/run.py \
 
 `report.json` 固定字段。契约口径是「35 字段 → 新增 3 项」，但既有代码里的 `digest` / `streamed` 未计入那 35，因此实际是 **40 个键**：
 
-- 运行信息：`commit`、`digest`、`provider`、`task`、`split`、`mode`、`config`（`label` + `run_args`）
+- 运行信息：`commit`、`digest`、`provider`、`task`、`split`、`mode`、`config`（`label` + `break_harness` + `run_args`）
 - 判定：`success`、`task_verdict`、`harness_verdict`、`harness_criteria`、`human_review`、`valid`
   - `task_verdict`：`"pass" / "fail" / null`；无 `criteria.json` 的普通任务为 `null`
   - `harness_verdict`：`"pass" / "fail" / null`；普通任务为 `null`
