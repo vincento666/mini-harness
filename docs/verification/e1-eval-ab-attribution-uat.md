@@ -1,6 +1,6 @@
 # e1-eval-ab-attribution — UAT 场次手册
 
-**状态**：2026-12-02 立骨架，mock 场可由人或有授权的子代理执行；真实 A/B 场必须人跑且先授权。
+**状态**：2026-12-02 立骨架；2026-12-02 按 ADR-0050（UAT 由独立执行代理跑、独立判决代理判，非 tty 场次不升级给人）完成五场。原始证据在 `docs/verification/e1-eval-ab-attribution-evidence-independent/`，判决在 `docs/verification/e1-eval-ab-attribution-judgment-independent.md`。真实 A/B 已由用户授权。
 判的是「两份报告放在一起能否在一分钟内回答更快 / 更省 / 更稳」，不判模型质量。
 
 ## 跑之前的准备
@@ -38,10 +38,10 @@ uv run python scripts/eval/run.py --task fix-tests --mode real \
 
 ## 观察记录
 
-| # | 日期 | 执行人 | 命令 | 读数 | 判定 |
+| # | 日期 | 执行人 | 命令 | 原始证据 | 判决 |
 |---|---|---|---|---|---|
-| 1 | | | | | |
-| 2 | | | | | |
-| 3 | | | | | |
-| 4 | | | | | deferred（需人授权费用） |
-| 5 | | | | | |
+| 1 | 2026-12-02 | 独立执行代理 | fix-tests mock，A / B 两配置 | `evidence-independent/scene1/a/report.json`、`scene1/b/report.json`：`config` 分别 A / B+`--max-steps=4`，success 与计数可读（`scene1/a.exit`/`b.exit`=0） | PASS |
+| 2 | 2026-12-02 | 独立执行代理 | `--compare A B` | `evidence-independent/scene2/compare.json`：`samples_per_side=1`，faster/cheaper/stabler 齐全，stabler=`insufficient`；`compare.exit`=0 | PASS |
+| 3 | 2026-12-02 | 独立执行代理 | 不同任务两份报告 compare | `evidence-independent/scene3/compare.exit`=2；`compare.stderr.log` = `reports not comparable: task differs (...)`；`compare-attempt.ls.log` 证明未生成产物 | PASS |
+| 4 | 2026-12-02 | 独立执行代理（用户授权真实端点） | 真实 A/B：default vs `--max-steps=4` | `evidence-independent/scene4/a/report.json`：success=true、5 steps、9013/12480/475 tokens、latency 13804.9ms；`scene4/b/report.json`：success=false（check exit=1，`test_mul`）、4 steps、4587/11904/359 tokens、latency 10087.9ms；无密钥 | PASS WITH FINDINGS（`cost_usd=null` 未核费用；B 更快/更省以任务失败为代价） |
+| 5 | 2026-12-02 | 独立执行代理产出，独立判决代理判 | 读 `scene4/compare/compare.md` 做判断 | `evidence-independent/scene4/compare/compare.md`：更快 B -26.9%、更省 B -23.3%、更稳 A（success 不同）；`samples_per_side=1` 与描述性 note 齐全 | PASS WITH FINDINGS（归因未显式警告 B 的 token/latency 优势伴随任务失败；更省仅 token 口径，费用未核） |

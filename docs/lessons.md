@@ -391,3 +391,11 @@
 - Date: 2026-12-01
 - Context: E1 用 held-out 文本按行 ≥20 字符扫 held-in 的 prompt / workspace；它能抓到复制粘贴，但抓不到改写或语义泄漏。真实三任务基线 `success=true`，但 `human_review=null`、`valid=false`，报告不能当有效基线。
 - Lesson: 评测 runner 的自动筛查只做机械前置，不能替代人复核；报告 schema 要保留 `human_review` / `valid`，默认 false，人复核通过才 true；held-out 结果只看一次，不回头调参。
+
+### L-118 更快/更省必须与 success 同读，截断会制造「更优」假象
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: E1b 真实 A/B 用 `--max-steps=4` 对比 default：B 侧 `model_latency_ms` 低 26.9%、`total_tokens` 低 23.3%，但 `success=false`（修复未完成就被截断，`test_mul` 失败）。`compare.md` 的 faster / cheaper 会判 B 赢，只有指标表的 `success` 行暴露真相；独立判决把它记为 PWF——归因未显式警告「优势以任务失败为代价」。
+- Lesson: 对比产物把「更快/更省」单独判赢之前，先看 `success`；配置若会截断或提前终止，性能差异是失败造成的假象。比较报告应在归因旁显式提示 `success` 不一致，且「更省」只说 token 口径，不当费用结论。
