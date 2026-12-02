@@ -36,13 +36,51 @@ def task_config(task_dir: Path) -> dict[str, object]:
     name = task.get("name")
     task_id = name.rsplit("/", 1)[-1] if isinstance(name, str) else task_dir.name
     timeout = agent.get("timeout_sec", DEFAULT_AGENT_TIMEOUT)
+    cpus = environment.get("cpus", 1)
+    memory_mb = environment.get("memory_mb", 2048)
     return {
         "task": task_id,
         "image": image,
         "agent_timeout": float(timeout)
         if isinstance(timeout, (int, float))
         else DEFAULT_AGENT_TIMEOUT,
+        "base_cpu": float(cpus) if isinstance(cpus, (int, float)) else 1.0,
+        "base_memory_mb": int(memory_mb) if isinstance(memory_mb, (int, float)) else 2048,
     }
+
+
+def resource_limits(config: dict[str, object], resources: str) -> tuple[float, str]:
+    multiplier = 3 if resources == "3x" else 1
+    cpu = float(config["base_cpu"]) * multiplier
+    memory_mb = int(config["base_memory_mb"]) * multiplier
+    return cpu, f"{memory_mb}m"
+
+
+def container_run_args(
+    container: str,
+    task_dir: Path,
+    workspace: str,
+    image: str,
+    cpu: float,
+    mem_limit: str,
+) -> list[str]:
+    return [
+        "run",
+        "-d",
+        "--name",
+        container,
+        "--cpus",
+        str(cpu),
+        "--memory",
+        mem_limit,
+        "-v",
+        f"{(task_dir / 'tests').resolve()}:/tests:ro",
+        "-w",
+        workspace,
+        image,
+        "sleep",
+        "infinity",
+    ]
 
 
 def build_wheel(out_dir: Path) -> Path:
@@ -194,14 +232,24 @@ def proxy_env_args() -> list[str]:
     return args
 
 
-def docker(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+def docker(
+    binary: str, *args: str, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["docker", *args],
+        [binary, *args],
         capture_output=True,
         text=True,
         check=False,
         timeout=timeout,
     )
+
+
+def docker_available(binary: str) -> bool:
+    try:
+        result = docker(binary, "version")
+    except OSError:
+        return False
+    return result.returncode == 0
 
 
 def write_report(
@@ -212,6 +260,7 @@ def write_report(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    env = report["env"]
     lines = [
         f"# Terminal-Bench 2.0 report: {report['task']}",
         "",
@@ -219,6 +268,12 @@ def write_report(
         f"- commit: `{report['commit']}`",
         f"- provider / model: `{report['provider']}` / `{report['model']}`",
         f"- max_steps / window: `{report['max_steps']}` / `{report['window']}`",
+        f"- env: backend=`{env['backend']}` cpu=`{env['cpu']}` "
+        f"mem_limit=`{env['mem_limit']}` timeout_s=`{env['timeout_s']}`",
+        f"- image_digest: `{env['image_digest']}`",
+        f"- resources: `{report['resources']}`",
+        f"- infra_error / infra_reason / infra_red: `{report['infra_error']}` / "
+        f"`{report['infra_reason']}` / `{report['infra_red']}`",
         f"- success: `{report['success']}`",
         f"- agent exit: `{report['agent_exit']}` (timed out `{report['agent_timed_out']}`)",
         f"- verifier exit: `{report['verifier_exit']}` (reward `{report['reward']}`)",
@@ -280,6 +335,7 @@ def aggregate_reports(reports: list[dict[str, object]]) -> dict[str, object]:
     for report in reports:
         reason = str(report.get("stop_reason"))
         stop_reasons[reason] = stop_reasons.get(reason, 0) + 1
+    infra_errors = sum(1 for report in reports if int(report.get("infra_error") or 0) > 0)
     return {
         "task": reports[0].get("task") if reports else None,
         "commit": reports[0].get("commit") if reports else None,
@@ -289,6 +345,9 @@ def aggregate_reports(reports: list[dict[str, object]]) -> dict[str, object]:
         "success_rate": round(successes / len(reports), 3) if reports else 0.0,
         "pass_all": bool(reports) and successes == len(reports),
         "trial_success": [report.get("success") is True for report in reports],
+        "resources": reports[0].get("resources") if reports else None,
+        "infra_errors": infra_errors,
+        "infra_red": infra_errors > 0,
         "steps": _stats(steps),
         "cost_usd": {
             **_stats(costs),
@@ -315,6 +374,8 @@ def write_summary(out_dir: Path, summary: dict[str, object]) -> None:
         f"- success: `{summary['successes']}/{summary['trials']}` "
         f"(`{summary['success_rate']}`, pass^k `{summary['pass_all']}`)",
         f"- trial_success: `{summary['trial_success']}`",
+        f"- resources: `{summary['resources']}`",
+        f"- infra_errors / infra_red: `{summary['infra_errors']}` / `{summary['infra_red']}`",
         f"- steps mean/std/min/max: `{step_stats['mean']}` / `{step_stats['std']}` / "
         f"`{step_stats['min']}` / `{step_stats['max']}`",
         f"- cost_usd mean/std/min/max/sum: `{cost_stats['mean']}` / `{cost_stats['std']}` / "
@@ -323,6 +384,48 @@ def write_summary(out_dir: Path, summary: dict[str, object]) -> None:
         "",
     ]
     (out_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def write_infra_report(
+    out_dir: Path,
+    args: argparse.Namespace,
+    *,
+    image: str,
+    task_id: str,
+    env: dict[str, object],
+    reason: str,
+    started: float,
+    session_log: Path,
+) -> int:
+    metrics = summarize_log(out_dir / "infra-no-session.jsonl")
+    report: dict[str, object] = {
+        "task": task_id,
+        "image": image,
+        "commit": git_commit(),
+        "provider": args.provider,
+        "model": args.model,
+        "max_steps": args.max_steps,
+        "window": args.window,
+        "resources": args.resources,
+        "env": env,
+        "agent_exit": -1,
+        "agent_timed_out": False,
+        "agent_sec": 0.0,
+        "verifier_exit": -1,
+        "reward": None,
+        "success": False,
+        **metrics,
+        "duration_sec": round(time.monotonic() - started, 1),
+        "session_log": str(session_log),
+        "cost_usd": None,
+        "cost_source": "tokens_only",
+        "infra_error": 1,
+        "infra_reason": reason,
+        "infra_red": True,
+    }
+    write_report(out_dir, report, "", "")
+    print(f"[{task_id}] infra error ({reason}): {out_dir / 'report.json'}", file=sys.stderr)
+    return 3
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -349,6 +452,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cache-read-price-per-mtok", type=float, default=None)
     parser.add_argument("--output-price-per-mtok", type=float, default=None)
     parser.add_argument("--repeat", type=int, default=1, help="同题重复 trial 数")
+    parser.add_argument(
+        "--resources",
+        choices=["1x", "3x"],
+        default="1x",
+        help="资源倍率，按 task.toml 的 cpus / memory_mb 相乘",
+    )
+    parser.add_argument("--docker-binary", default="docker", help="docker 可执行文件")
     args = parser.parse_args(argv)
     if args.proxy:
         args.proxy = args.proxy.replace("127.0.0.1", "host.docker.internal").replace(
@@ -390,6 +500,10 @@ def main(argv: list[str] | None = None) -> int:
                 str(args.max_steps),
                 "--window",
                 str(args.window),
+                "--resources",
+                args.resources,
+                "--docker-binary",
+                args.docker_binary,
             ]
             if image != config["image"]:
                 command += ["--image", image]
@@ -423,7 +537,6 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    wheel = args.wheel or build_wheel(out_dir / "dist")
     container = f"tb2-{task_id}-{uuid.uuid4().hex[:8]}"
     started = time.monotonic()
     agent_exit = -1
@@ -432,36 +545,81 @@ def main(argv: list[str] | None = None) -> int:
     agent_output = ""
     verify_output = ""
     session_log = out_dir / "session.jsonl"
+    cpu, mem_limit = resource_limits(config, args.resources)
+    env: dict[str, object] = {
+        "backend": "docker",
+        "cpu": cpu,
+        "mem_limit": mem_limit,
+        "timeout_s": float(config["agent_timeout"]),
+        "image_digest": None,
+    }
 
+    if not docker_available(args.docker_binary):
+        return write_infra_report(
+            out_dir,
+            args,
+            image=image,
+            task_id=task_id,
+            env=env,
+            reason="docker_unavailable",
+            started=started,
+            session_log=session_log,
+        )
+
+    wheel = args.wheel or build_wheel(out_dir / "dist")
     try:
         created = docker(
-            "run",
-            "-d",
-            "--name",
-            container,
-            "-v",
-            f"{(args.task_dir / 'tests').resolve()}:/tests:ro",
-            "-w",
-            args.workspace,
-            image,
-            "sleep",
-            "infinity",
+            args.docker_binary,
+            *container_run_args(container, args.task_dir, args.workspace, image, cpu, mem_limit),
         )
         if created.returncode != 0:
-            print(created.stderr.strip(), file=sys.stderr)
-            return 1
+            print(created.stdout + created.stderr, file=sys.stderr)
+            return write_infra_report(
+                out_dir,
+                args,
+                image=image,
+                task_id=task_id,
+                env=env,
+                reason="image_unavailable",
+                started=started,
+                session_log=session_log,
+            )
+        digest_result = docker(
+            args.docker_binary,
+            "image",
+            "inspect",
+            "--format",
+            "{{.Id}}",
+            image,
+        )
+        digest = digest_result.stdout.strip() if digest_result.returncode == 0 else ""
+        if not digest:
+            return write_infra_report(
+                out_dir,
+                args,
+                image=image,
+                task_id=task_id,
+                env=env,
+                reason="digest_unavailable",
+                started=started,
+                session_log=session_log,
+            )
+        env["image_digest"] = digest
         remote_wheel = f"/tmp/{wheel.name}"
         for source, target in (
             (wheel, remote_wheel),
             (args.task_dir / "instruction.md", "/tmp/instruction.md"),
         ):
-            copied = docker("cp", str(source), f"{container}:{target}")
+            copied = docker(args.docker_binary, "cp", str(source), f"{container}:{target}")
             if copied.returncode != 0:
                 print(copied.stderr.strip(), file=sys.stderr)
                 return 1
-        probe = docker("exec", container, "sh", "-c", "python3 -m pip --version")
+        probe = docker(
+            args.docker_binary, "exec", container, "sh", "-c", "python3 -m pip --version"
+        )
         if probe.returncode != 0:
             apt = docker(
+                args.docker_binary,
                 "exec",
                 *proxy_env_args(),
                 container,
@@ -474,6 +632,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(apt.stdout + apt.stderr, file=sys.stderr)
                 return 1
         installed = docker(
+            args.docker_binary,
             "exec",
             container,
             "python3",
@@ -490,28 +649,23 @@ def main(argv: list[str] | None = None) -> int:
         if installed.returncode != 0:
             print(installed.stderr.strip(), file=sys.stderr)
             return 1
-        docker("exec", container, "mkdir", "-p", "/logs/agent")
+        docker(args.docker_binary, "exec", container, "mkdir", "-p", "/logs/agent")
         instruction = (args.task_dir / "instruction.md").read_text(encoding="utf-8")
         agent_started = time.monotonic()
         try:
-            agent = subprocess.run(
-                [
-                    "docker",
-                    "exec",
-                    "-e",
-                    f"{args.api_key_env}={api_key}",
-                    "-w",
-                    args.workspace,
-                    container,
-                    "minihns",
-                    "run",
-                    "-p",
-                    instruction,
-                    *run_args(args),
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
+            agent = docker(
+                args.docker_binary,
+                "exec",
+                "-e",
+                f"{args.api_key_env}={api_key}",
+                "-w",
+                args.workspace,
+                container,
+                "minihns",
+                "run",
+                "-p",
+                instruction,
+                *run_args(args),
                 timeout=float(config["agent_timeout"]),
             )
             agent_exit = agent.returncode
@@ -523,7 +677,14 @@ def main(argv: list[str] | None = None) -> int:
                 agent_output = agent_output.decode("utf-8", errors="replace")
         agent_sec = round(time.monotonic() - agent_started, 1)
 
-        copied = docker("exec", container, "sh", "-c", "cat /logs/agent/*.jsonl")
+        copied = docker(
+            args.docker_binary,
+            "exec",
+            container,
+            "sh",
+            "-c",
+            "cat /logs/agent/*.jsonl",
+        )
         if copied.returncode == 0 and copied.stdout.strip():
             session_log.write_text(copied.stdout, encoding="utf-8")
         else:
@@ -533,11 +694,14 @@ def main(argv: list[str] | None = None) -> int:
         reward: str | None = None
         if not args.skip_verify:
             try:
-                verify = subprocess.run(
-                    ["docker", "exec", "-w", args.workspace, container, "bash", "/tests/test.sh"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
+                verify = docker(
+                    args.docker_binary,
+                    "exec",
+                    "-w",
+                    args.workspace,
+                    container,
+                    "bash",
+                    "/tests/test.sh",
                     timeout=float(config["agent_timeout"]),
                 )
                 verifier_exit = verify.returncode
@@ -545,7 +709,9 @@ def main(argv: list[str] | None = None) -> int:
             except subprocess.TimeoutExpired as exc:
                 verifier_exit = 124
                 verify_output = str(exc)
-            reward_result = docker("exec", container, "cat", "/logs/verifier/reward.txt")
+            reward_result = docker(
+                args.docker_binary, "exec", container, "cat", "/logs/verifier/reward.txt"
+            )
             if reward_result.returncode == 0:
                 reward = reward_result.stdout.strip()
 
@@ -580,6 +746,8 @@ def main(argv: list[str] | None = None) -> int:
             "model": args.model,
             "max_steps": args.max_steps,
             "window": args.window,
+            "resources": args.resources,
+            "env": env,
             "agent_exit": agent_exit,
             "agent_timed_out": agent_timed_out,
             "agent_sec": agent_sec,
@@ -591,6 +759,9 @@ def main(argv: list[str] | None = None) -> int:
             "session_log": str(session_log),
             "cost_usd": cost,
             "cost_source": cost_source,
+            "infra_error": 0,
+            "infra_reason": None,
+            "infra_red": False,
         }
         write_report(out_dir, report, agent_output, verify_output)
         print(
@@ -601,7 +772,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     finally:
         if not args.keep_container:
-            docker("rm", "-f", container)
+            docker(args.docker_binary, "rm", "-f", container)
 
 
 if __name__ == "__main__":

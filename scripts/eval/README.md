@@ -229,6 +229,14 @@ uv run python scripts/eval/tb2_docker.py \
 - 镜像缺 Python 时脚本会 `apt-get install python3 python3-pip`；这是评测容器，不碰宿主环境。
 - 题目来自 Terminal-Bench 2.0（<https://github.com/laude-institute/terminal-bench>），结果只作本 harness 的难度探针，不与公开榜单排名比较。
 
+### 资源档位与基础设施错误
+
+- `--resources 1x|3x`（默认 `1x`）：1x 取题目 `task.toml` 的 `environment.cpus` / `memory_mb`（缺省 1 / 2048），3x 各乘 3；`docker run` 必带 `--cpus` / `--memory`。同一任务用两档各跑一次（或 `--repeat 3`），两份报告的 `env` 与 `success` 可并排比较，资源差异不并入模型失败。
+- `--docker-binary`（默认 `docker`）：换成 `/bin/false` 可复现「docker 不可用」，不需要停 daemon。
+- 报告新增 `env{backend,cpu,mem_limit,timeout_s,image_digest}` 与 `resources`；`image_digest` 由 `docker image inspect --format '{{.Id}}' <image>` 在容器创建后采集。
+- `infra_error` / `infra_reason` / `infra_red`：infra 错误不计入模型失败。触发点为 docker 可执行缺失或 daemon 不可用（`docker_unavailable`）、`docker run` 非 0（`image_unavailable`）、digest 取不到（`digest_unavailable`）。此时仍写 `report.json`：`success=false`、`infra_error=1`、`agent_exit=-1`、`verifier_exit=-1`、metrics 全 0，进程退出码 **3**。`agent_timed_out` 与 verifier 非 0 不算 infra。
+- `summary.json` / `summary.md` 增加 `infra_errors` 计数与 `infra_red`（任一 trial 为 infra 错误即 true）。
+
 ## 不做什么
 
 公开榜单、CI 门禁、按模型排名、自动调参、把评测结果当验收判据。
