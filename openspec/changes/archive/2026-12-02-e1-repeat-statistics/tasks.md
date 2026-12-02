@@ -20,7 +20,7 @@
 
 ## 4. 收尾四项
 
-- [ ] 4.1 真实端点验收（同一任务两配置各 ≥3 trial）
-- [ ] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-repeat-statistics-uat.md`）
-- [ ] 4.3 变异测试一轮（CI 公式、pass^k 计数、样本数）
-- [ ] 4.4 Learning Gate
+- [x] 4.1 真实端点验收（同一任务两配置各 ≥3 trial）
+- [x] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-repeat-statistics-uat.md`）
+- [x] 4.3 变异测试一轮（CI 公式、pass^k 计数、样本数）
+- [x] 4.4 Learning Gate

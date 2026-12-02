@@ -1,0 +1,5 @@
+# 复验（提交 b3616a3）：场景 3 逻辑路径未变，仅确认退出码；原始 47b47a4 证据保留在 scene3/ 上层
+uv run python scripts/eval/run.py --compare \
+   docs/verification/e1-repeat-statistics-uat-evidence/scene3/broken/summary.json \
+   docs/verification/e1-repeat-statistics-uat-evidence/scene1/b/summary.json \
+   --out docs/verification/e1-repeat-statistics-uat-evidence/scene3/recheck-b3616a3/compare

@@ -1,0 +1,71 @@
+# F1 标签路径补充探针（提交 b3616a3；n=3 且 model_latency 恒定差 0.5ms）
+# 一次性脚本放在 /tmp/uat_f1_probe.py（不入库），内容如下：
+```python
+"""One-off UAT F1 label probe (not part of the repo)."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+REPO = Path("/Users/vincento/work/develop/mini-harness")
+RUN = REPO / "scripts" / "eval" / "run.py"
+OUT = REPO / "docs" / "verification" / "e1-repeat-statistics-uat-evidence" / "scene1" / "f1-label-probe"
+
+FIELDS = [
+    "commit", "digest", "provider", "task", "split", "mode", "human_review", "valid",
+    "success", "steps", "tool_calls", "input_tokens", "cache_read_tokens",
+    "cache_write_tokens", "output_tokens", "first_token_ms", "streamed",
+    "model_latency_ms", "peak_context", "compaction_count", "tokens_saved",
+    "bytes_saved", "wall_clock", "agent_ms", "check_ms", "replay_ms",
+    "max_concurrency", "approvals", "denials", "approval_unavailable", "replay",
+    "cost_usd", "cost_source", "config",
+]
+
+
+def report(latency: float) -> dict[str, object]:
+    return {
+        **dict.fromkeys(FIELDS),
+        "task": "fix-tests",
+        "split": "held-in",
+        "mode": "mock",
+        "digest": "d" * 64,
+        "commit": "abc1234",
+        "config": {"label": "default", "run_args": []},
+        "success": True,
+        "steps": 3,
+        "tool_calls": 2,
+        "input_tokens": 10,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "output_tokens": 5,
+        "model_latency_ms": latency,
+        "wall_clock": 1.0,
+        "cost_usd": 0.001,
+    }
+
+
+def load_runner():
+    spec = importlib.util.spec_from_file_location("eval_run", RUN)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.name is not None
+    sys.modules[spec.name] = module
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def main() -> int:
+    runner = load_runner()
+    runner.write_summary(OUT / "a", "fix-tests", [report(100.0) for _ in range(3)])
+    runner.write_summary(OUT / "b", "fix-tests", [report(100.5) for _ in range(3)])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
+uv run python /tmp/uat_f1_probe.py
+uv run python scripts/eval/run.py --compare docs/verification/e1-repeat-statistics-uat-evidence/scene1/f1-label-probe/a/summary.json docs/verification/e1-repeat-statistics-uat-evidence/scene1/f1-label-probe/b/summary.json --out docs/verification/e1-repeat-statistics-uat-evidence/scene1/f1-label-probe/compare
