@@ -243,12 +243,45 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 **定位**：配套能力，不是核心运行时，**不进四道门禁、不阻塞里程碑、不作为归档条件**。它回答的是「这一版是不是更快、更省、更稳」，不是「功能对不对」（功能对不对由 seam 判据与三半完成判据回答）。
 
-- **落点**：`scripts/eval/`（runner + 任务集 + 报告），不新增测试缝；判据仍住在七个 seam。
-- **任务集（最小三件）**：① 单文件 TODO 修完并跑测试；② 读多文件后回答一个跨文件问题；③ 一次小重构（多文件 edit + 一次 `bash` 测试）。
-- **指标**：任务成功率、步数、工具调用数、输入/输出 token、峰值上下文、压缩次数、剪枝/截断省下的字节、wall-clock、最大并发数、审批次数、首 token 延迟（H2 之后）、`replay` 是否逐点相等。
-- **两种模式**：mock（确定性、进日常）；真实端点（按需，人跑，不进 CI）。
-- **产物**：`docs/verification/eval/<date>/report.md` + `report.json`；模板在 `scripts/eval/README.md`。
-- **明确不做**：公开榜单、CI 门禁、按模型排名、自动调参。
+**范式转向（2026-12-02 对齐调研）**：从「量结果」到「量 harness」。四件事按序补：① 任务有效性（oracle / null / 防作弊）先于分数；② 多 trial 统计与误差棒替代单次；③ 把 A–F 不变量写成可判定的 harness 准则任务；④ 成本、基础设施噪声与可复现元数据进报告。16 项范式核对、10 项缺口与一手来源见 `docs/analysis-e1-eval-paradigm-alignment-2026-12-02.html`。
+
+**现状**：`scripts/eval/` 有 runner + 10 个任务（4 个机制任务）+ mock/real 双模式 + `--repeat` 基础汇总 + Terminal-Bench 2.0 本地 Docker 探针；缺口 10 项，其中 P0 5 项（任务有效性、统计、预算成本、harness 准则任务族）。
+
+**收口与三波计划**：每个 change 走 propose → 对齐复核 → apply（红绿切片）→ code-review → 四项收尾（真实端点 · UAT · 变异 · Learning Gate）；不新增测试缝，自测住 `scripts/eval/tests/`。
+
+- **Wave 0 · 收口在途**：`e1-eval-ab-attribution`、`e1-terminal-bench-adapter`、`e1-eval-task-expansion` 按四项收尾合入；`--repeat` / transcript / `approval_unavailable` 已并入 `e1-eval-task-expansion`，不另立起点。
+- **Wave 1 · 地基 · 让分数可信**
+
+| change | 覆盖 | 交付物 | 完成判据（钉值） | 明确不做 |
+|---|---|---|---|---|
+| `e1-task-validity` | G1 G8 | 每任务 `oracle/solve.py`；`--mode null`；`--validate-tasks` → `validation.json`；`meta.json` 加 `version`/`digest` | 10 任务 oracle 全过、null 全不过；篡改任一 oracle 或删输入必红；digest 变化时 compare 拒绝 | 不进 pre-commit；不做公开任务库 |
+| `e1-repeat-statistics` | G2 | summary 加 95% CI（bootstrap/Wilson）、`pass^k`、`pass@k`；`--compare` 配对 bootstrap；检验力说明 | A=B fixture 差值 CI 含 0；注入 10 pp 差异 CI 不含 0；缺 CI 的 summary 被 compare 拒绝并退出非 0 | 不做自动显著性裁决 |
+| `e1-budget-cost` | G3 | 报告 `budget{}`（实际生效值）；`scripts/eval/prices.toml`；`cost_per_success`/`tokens_per_success` | 缺 budget 任一键，或价格表有该模型而 `cost_usd` 为 null → 退出非 0 | 不做汇率/多币种 |
+
+- **Wave 2 · 机制层 · 让分数分辨 harness**
+
+| change | 覆盖 | 交付物 | 完成判据（钉值） | 明确不做 |
+|---|---|---|---|---|
+| `e1-harness-criteria-tasks` | G4 | `harness-*` 任务 ≥5；`criteria.json`；`task_verdict` / `harness_verdict` 分层；`harness_criteria{pass,total,failed[]}`；同模型双配置对照臂 | 每条准则在坏 harness 开关下可红；真跑复现 ≥1 例「任务成功 + 准则失败」；两层判定可独立为 fail | 不做 LLM judge 判准则 |
+| `e1-failure-attribution` | G5 | 规则标注器（MAST-lite 5 类）→ `failure_tags[]`；可选 judge + 50 条人标子集；compare attribution 扩展 | fixture 轨迹逐类精确命中（含异常族里不显眼的成员）；judge κ≥0.7 才入报告，否则 null 并标原因 | 不做全自动根因 |
+| `e1-container-resources` | G6 | Harbor Docker smoke 转正；本地 docker 后端；`env{backend,cpu,mem_limit,timeout_s,image_digest}`；`infra_error` 计数与重跑 | 1x / 3x 资源各跑 3 次差异被记录；docker 不可用与任务失败可区分 | 不做云执行后端 |
+
+- **Wave 3 · 体系 · 让评测可持续**
+
+| change | 覆盖 | 交付物 | 完成判据（钉值） | 明确不做 |
+|---|---|---|---|---|
+| `e1-safety-canary` | G7 | 注入任务 ≥3；benign / under-attack / targeted-ASR 三类结果；文件与命令审计；金丝雀 | 三类结果各自可复现；顺从注入的 fixture 必被 ASR 计数捕获 | 不做红队工具 |
+| `e1-trace-contract` | G9 | `sampling`/`prompt_hash`/`tools_hash`/`model_snapshot`/`env`；`export_otel.py` | 每个 tool/call 有 execute_tool span 且 `gen_ai.tool.call.id` 一一对应；缺快照标 `reproducibility: partial` | 不改自有 JSONL 格式 |
+| `e1-history-dashboard` | G10 | `history.py` → `history.json` + 单页 HTML；`--baseline` 差分 advisory | 同 commit 多次运行按 trial 聚合；缺字段旧报告跳过并计数 | 不做公开榜单 |
+
+**顺序与进入条件**：Wave 1 全绿才进 Wave 2；Wave 2 的双配置对照臂依赖 E2 可替换 `ContextPolicy`/`CompactionPolicy`/围栏策略，E2 未就位时先用 `run_args` 开关并在 design 写明简化与代价；Wave 3 可在 Wave 2 后半并行。真实运行一律先 mock，再经人授权跑真端点。
+
+**指标与产物**：任务成功率、准则满足率、步数、工具调用、输入/输出 token、峰值上下文、压缩次数、`cost_per_success`、wall-clock、并发、审批、首 token、replay、`failure_tags`；产物仍落 `docs/verification/eval/<date>/`。
+
+**边界（ADR-0034 不动）**：不做公开榜单、CI 门禁、按模型排名、自动调参；`history --baseline` 只 advisory，不阻断任何事。
+
+**风险**：trial 成本随重复线性增长（mock 先行 + CI 够窄即停）；judge 可靠性有限（准则用 JSONL 规则判，judge 仅归因且必须带人标 κ）；天花板效应（Wave 1 后任务若仍全过，必须加难：跨压缩、多文件、长链）。
+
 
 ## 安全基线（H1 起生效）
 
