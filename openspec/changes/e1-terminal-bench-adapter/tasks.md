@@ -5,7 +5,7 @@
 - [x] 0.1 DSH 一手复核：官方无 eval adapter / Harbor 集成，结论 `无对照`，记 `docs/verification/e1-terminal-bench-adapter-dsh-review.md`
 - [x] 0.2 写验证契约 `docs/verification/e1-terminal-bench-adapter-contract.md`（入口、路径、超时、凭据、判定边界）
 - [x] 0.3 UAT 场次骨架 `docs/verification/e1-terminal-bench-adapter-uat.md`
-- [ ] 0.4 人裁：Docker smoke 在本机 deferred，是否接受先合契约与本地 smoke
+- [x] 0.4 人裁：Docker smoke 在本机 deferred，是否接受先合契约与本地 smoke（2026-12-02 改为容器内直接调用 adapter 执行，产物在 `docs/verification/e1-terminal-bench-adapter-evidence/`）
 
 ## 1. 实现（seam ⑥ 之外，不进四道门禁）
 
@@ -23,7 +23,7 @@
 
 ## 3. 收尾四项
 
-- [ ] 3.1 真实端点验收（Docker 容器内跑 1 个 mock smoke + 1 个真实任务；本机无 daemon，挂起待人跑）
+- [x] 3.1 真实端点验收（容器内跑 1 个 mock smoke + 1 个真实任务；2026-12-02 产物在 `docs/verification/e1-terminal-bench-adapter-evidence/scene3`、`scene4`）
 - [ ] 3.2 UAT 验收（人跑，手册见 `docs/verification/e1-terminal-bench-adapter-uat.md`）
 - [ ] 3.3 变异测试一轮（至少：超时不杀、密钥未脱敏、adapter 自判 success）
 - [ ] 3.4 Learning Gate

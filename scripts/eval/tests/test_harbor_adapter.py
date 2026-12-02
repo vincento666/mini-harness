@@ -140,3 +140,25 @@ def test_secret_is_redacted_in_logs(tmp_path: Path) -> None:
     combined = (logs / "agent.stderr.log").read_text(encoding="utf-8")
     assert secret not in combined
     assert "[REDACTED]" in combined
+
+
+def test_proxy_is_forwarded_to_minihns(tmp_path: Path) -> None:
+    workspace, instruction, logs = make_layout(tmp_path)
+    echo_args = tmp_path / "echo_args.py"
+    echo_args.write_text("import sys; print(sys.argv[1:])\n", encoding="utf-8")
+    result = run_adapter(
+        "--workspace",
+        str(workspace),
+        "--instruction-file",
+        str(instruction),
+        "--logs-dir",
+        str(logs),
+        "--proxy",
+        "http://host.docker.internal:7890",
+        "--minihns-command",
+        f"{sys.executable} {echo_args}",
+    )
+    assert result.returncode == 0
+    logged = (logs / "agent.stdout.log").read_text(encoding="utf-8")
+    assert "--proxy" in logged
+    assert "http://host.docker.internal:7890" in logged

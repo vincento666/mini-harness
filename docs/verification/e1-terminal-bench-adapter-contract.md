@@ -1,7 +1,7 @@
 # e1-terminal-bench-adapter 验证契约
 
-**状态**：2026-12-02 propose 时立；Docker daemon 不可用，容器场次 deferred。
-**判据分层**：本 change 不进四道门禁（ADR-0034），验收按「mock 契约测试 + 本地等价布局 smoke + 人跑容器 UAT」三半。
+**状态**：2026-12-02 propose 时立；2026-12-02 在容器内直接调用 adapter 重跑 mock 与真实任务，产物在 `docs/verification/e1-terminal-bench-adapter-evidence/`（Harbor 未安装）。
+**判据分层**：本 change 不进四道门禁（ADR-0034），验收按「mock 契约测试 + 容器 smoke + 独立代理 UAT」三半。
 
 ## 被测对象
 
@@ -15,6 +15,7 @@
 4. **超时**：`--timeout-sec` 到点终止子进程，`timed_out=true`，adapter 非 0 返回，不挂死。
 5. **凭据**：密钥只从环境变量读；命令行、结果文件、日志中不出现密钥值；日志复制前 redact。
 6. **判定边界**：adapter 不写 reward、不读 `tests/`、不声明 success。
+7. **代理**：`--proxy` 原样透传给 `minihns run`（容器内直连不可用时由调用方给出）。
 
 ## 测试策略
 

@@ -37,6 +37,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--model", default=None)
     parser.add_argument("--api-key-env", default=None)
     parser.add_argument("--fixture", type=Path, default=None)
+    parser.add_argument("--proxy", default=None, help="显式代理，容器内需可访问")
     parser.add_argument("--minihns-command", default="minihns")
     return parser.parse_args(argv)
 
@@ -52,13 +53,16 @@ def build_command(args: argparse.Namespace, instruction: str, session_dir: Path)
         "--session-dir",
         str(session_dir),
         "--yes",
+        "--stream",
         "--provider",
         args.provider,
     ]
     if args.fixture is not None:
-        command += ["--fixture", str(args.fixture)]
+        command += ["--fixture", str(args.fixture.resolve())]
     if args.model:
         command += ["--model", args.model]
+    if args.proxy:
+        command += ["--proxy", args.proxy]
     if args.api_key_env:
         command += ["--api-key-env", args.api_key_env]
     return command

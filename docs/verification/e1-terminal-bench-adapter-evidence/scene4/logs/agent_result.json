@@ -1,0 +1,10 @@
+{
+  "exit_code": 0,
+  "timed_out": false,
+  "duration_ms": 3919.1,
+  "provider": "openrouter",
+  "model": "qwen/qwen3.8-27b",
+  "session_logs": [
+    "4e00492c524a43c1a3bf098275459805.jsonl"
+  ]
+}
