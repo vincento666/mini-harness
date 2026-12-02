@@ -74,6 +74,50 @@ def test_run_args_include_budget_and_session_dir(tmp_path: Path) -> None:
     assert flags[flags.index("--api-key-env") + 1] == "OPENROUTER_API_KEY"
 
 
+def test_aggregate_reports_counts_pass_k_and_spread() -> None:
+    module = load_module()
+    reports = [
+        {
+            "task": "demo",
+            "commit": "abc1234",
+            "model": "m",
+            "success": True,
+            "steps": 10,
+            "cost_usd": 0.001,
+            "stop_reason": "MODEL_COMPLETED",
+        },
+        {
+            "task": "demo",
+            "commit": "abc1234",
+            "model": "m",
+            "success": False,
+            "steps": 20,
+            "cost_usd": 0.003,
+            "stop_reason": "MAX_STEPS",
+        },
+        {
+            "task": "demo",
+            "commit": "abc1234",
+            "model": "m",
+            "success": True,
+            "steps": 30,
+            "cost_usd": 0.002,
+            "stop_reason": "MODEL_COMPLETED",
+        },
+    ]
+
+    summary = module.aggregate_reports(reports)
+
+    assert summary["trials"] == 3
+    assert summary["successes"] == 2
+    assert summary["success_rate"] == 0.667
+    assert summary["pass_all"] is False
+    assert summary["trial_success"] == [True, False, True]
+    assert summary["steps"] == {"mean": 20.0, "std": 8.165, "min": 10.0, "max": 30.0}
+    assert summary["cost_usd"]["sum"] == 0.006
+    assert summary["stop_reasons"] == {"MODEL_COMPLETED": 2, "MAX_STEPS": 1}
+
+
 def test_summarize_log_counts_usage_and_ignores_compaction_provider_call(
     tmp_path: Path,
 ) -> None:

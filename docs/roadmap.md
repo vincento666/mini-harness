@@ -265,6 +265,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | `e1-harness-criteria-tasks` | G4 | `harness-*` 任务 ≥5；`criteria.json`；`task_verdict` / `harness_verdict` 分层；`harness_criteria{pass,total,failed[]}`；同模型双配置对照臂 | 每条准则在坏 harness 开关下可红；真跑复现 ≥1 例「任务成功 + 准则失败」；两层判定可独立为 fail | 不做 LLM judge 判准则 |
 | `e1-failure-attribution` | G5 | 规则标注器（MAST-lite 5 类）→ `failure_tags[]`；可选 judge + 50 条人标子集；compare attribution 扩展 | fixture 轨迹逐类精确命中（含异常族里不显眼的成员）；judge κ≥0.7 才入报告，否则 null 并标原因 | 不做全自动根因 |
 | `e1-container-resources` | G6 | Harbor Docker smoke 转正；本地 docker 后端；`env{backend,cpu,mem_limit,timeout_s,image_digest}`；`infra_error` 计数与重跑 | 1x / 3x 资源各跑 3 次差异被记录；docker 不可用与任务失败可区分 | 不做云执行后端 |
+| `e1-real-benchmark-subsets` | G1/G8 扩展 | GAIA validation 6 题（L1–L3 各 2，本地附件可解）+ τ-bench retail 6 场景真实子集；原始数据外置缓存、manifest 哈希；n≥3 | 空缓存可按 manifest 复现；断网 fixture 不触网；τ 以最终 DB 终态判定；结果不可与榜单直接比较 | 不做 τ 多轮用户模拟器、GAIA 联网题、CI 下载数据 |
 
 - **Wave 3 · 体系 · 让评测可持续**
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import statistics
 import subprocess
 import sys
 import time
@@ -218,6 +219,75 @@ def write_report(
     (out_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
+def _stats(values: list[float]) -> dict[str, float | None]:
+    if not values:
+        return {"mean": None, "std": None, "min": None, "max": None}
+    mean = sum(values) / len(values)
+    return {
+        "mean": round(mean, 3),
+        "std": round(statistics.pstdev(values), 3),
+        "min": min(values),
+        "max": max(values),
+    }
+
+
+def aggregate_reports(reports: list[dict[str, object]]) -> dict[str, object]:
+    successes = sum(1 for report in reports if report.get("success") is True)
+    steps = [float(report.get("steps", 0)) for report in reports]
+    costs = [
+        float(report["cost_usd"])
+        for report in reports
+        if isinstance(report.get("cost_usd"), (int, float))
+    ]
+    stop_reasons: dict[str, int] = {}
+    for report in reports:
+        reason = str(report.get("stop_reason"))
+        stop_reasons[reason] = stop_reasons.get(reason, 0) + 1
+    return {
+        "task": reports[0].get("task") if reports else None,
+        "commit": reports[0].get("commit") if reports else None,
+        "model": reports[0].get("model") if reports else None,
+        "trials": len(reports),
+        "successes": successes,
+        "success_rate": round(successes / len(reports), 3) if reports else 0.0,
+        "pass_all": bool(reports) and successes == len(reports),
+        "trial_success": [report.get("success") is True for report in reports],
+        "steps": _stats(steps),
+        "cost_usd": {
+            **_stats(costs),
+            "sum": round(sum(costs), 6) if costs else None,
+        },
+        "stop_reasons": stop_reasons,
+    }
+
+
+def write_summary(out_dir: Path, summary: dict[str, object]) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "summary.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    step_stats = summary["steps"]
+    cost_stats = summary["cost_usd"]
+    lines = [
+        f"# Terminal-Bench 2.0 summary: {summary['task']}",
+        "",
+        f"- commit: `{summary['commit']}`",
+        f"- model: `{summary['model']}`",
+        f"- trials: `{summary['trials']}`",
+        f"- success: `{summary['successes']}/{summary['trials']}` "
+        f"(`{summary['success_rate']}`, pass^k `{summary['pass_all']}`)",
+        f"- trial_success: `{summary['trial_success']}`",
+        f"- steps mean/std/min/max: `{step_stats['mean']}` / `{step_stats['std']}` / "
+        f"`{step_stats['min']}` / `{step_stats['max']}`",
+        f"- cost_usd mean/std/min/max/sum: `{cost_stats['mean']}` / `{cost_stats['std']}` / "
+        f"`{cost_stats['min']}` / `{cost_stats['max']}` / `{cost_stats['sum']}`",
+        f"- stop_reasons: `{summary['stop_reasons']}`",
+        "",
+    ]
+    (out_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run mini-harness on a local TB2 task in Docker")
     parser.add_argument("--task-dir", type=Path, required=True)
@@ -233,7 +303,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-container", action="store_true")
     parser.add_argument("--skip-verify", action="store_true")
     parser.add_argument("--input-price-per-mtok", type=float, default=None)
+    parser.add_argument("--cache-read-price-per-mtok", type=float, default=None)
     parser.add_argument("--output-price-per-mtok", type=float, default=None)
+    parser.add_argument("--repeat", type=int, default=1, help="同题重复 trial 数")
     args = parser.parse_args(argv)
 
     config = task_config(args.task_dir)
@@ -245,6 +317,60 @@ def main(argv: list[str] | None = None) -> int:
     if not api_key:
         print(f"missing {args.api_key_env}", file=sys.stderr)
         return 2
+
+    if args.repeat > 1:
+        wheel = args.wheel or build_wheel(out_dir / "dist")
+        reports: list[dict[str, object]] = []
+        for index in range(1, args.repeat + 1):
+            command = [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--task-dir",
+                str(args.task_dir),
+                "--out",
+                str(out_dir / f"trial-{index}"),
+                "--wheel",
+                str(wheel),
+                "--provider",
+                args.provider,
+                "--model",
+                args.model,
+                "--api-key-env",
+                args.api_key_env,
+                "--max-steps",
+                str(args.max_steps),
+                "--window",
+                str(args.window),
+            ]
+            if image != config["image"]:
+                command += ["--image", image]
+            if args.base_url:
+                command += ["--base-url", args.base_url]
+            if args.keep_container:
+                command.append("--keep-container")
+            if args.skip_verify:
+                command.append("--skip-verify")
+            if args.input_price_per_mtok is not None:
+                command += ["--input-price-per-mtok", str(args.input_price_per_mtok)]
+            if args.cache_read_price_per_mtok is not None:
+                command += ["--cache-read-price-per-mtok", str(args.cache_read_price_per_mtok)]
+            if args.output_price_per_mtok is not None:
+                command += ["--output-price-per-mtok", str(args.output_price_per_mtok)]
+            result = subprocess.run(command, capture_output=True, text=True, check=False)
+            if result.returncode != 0:
+                print(result.stdout + result.stderr, file=sys.stderr)
+                return result.returncode
+            reports.append(
+                json.loads((out_dir / f"trial-{index}" / "report.json").read_text(encoding="utf-8"))
+            )
+        summary = aggregate_reports(reports)
+        write_summary(out_dir, summary)
+        print(
+            f"[{task_id}] trials: {summary['trials']} success: "
+            f"{summary['successes']}/{summary['trials']} "
+            f"pass^k: {summary['pass_all']} summary: {out_dir / 'summary.json'}"
+        )
+        return 0
 
     wheel = args.wheel or build_wheel(out_dir / "dist")
     container = f"tb2-{task_id}-{uuid.uuid4().hex[:8]}"
@@ -372,14 +498,16 @@ def main(argv: list[str] | None = None) -> int:
 
         cost = None
         if args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
-            billed = (
-                int(metrics["input_tokens"])
-                + int(metrics["cache_read_tokens"])
-                + int(metrics["cache_write_tokens"])
+            cache_price = (
+                args.cache_read_price_per_mtok
+                if args.cache_read_price_per_mtok is not None
+                else args.input_price_per_mtok
             )
             cost = round(
                 (
-                    billed * args.input_price_per_mtok
+                    (int(metrics["input_tokens"]) + int(metrics["cache_write_tokens"]))
+                    * args.input_price_per_mtok
+                    + int(metrics["cache_read_tokens"]) * cache_price
                     + int(metrics["output_tokens"]) * args.output_price_per_mtok
                 )
                 / 1_000_000,
