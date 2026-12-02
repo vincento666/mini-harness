@@ -4,8 +4,8 @@
 
 ## 现在
 
-- `main` 以 `git log -1` 为准；最近一次里程碑合并是 `e1-failure-attribution`（`689a7a6`，2026-12-02），此前依次合入 `e1-harness-criteria-tasks`（`d1e6161`）、`e1-budget-cost`（`b72fc1f`）、`e1-repeat-statistics`（`208cfdb`）、`e1-task-validity`（`823038a`）、`e1-terminal-bench-adapter`（`27663e8`）、`e1-eval-ab-attribution`（`951f322`）与 `e1-eval-task-expansion`（`a391fbe`）。
-- **待合入（2026-12-02，`change/e1-container-resources`）**：E1 Wave 2 第三件——`tb2_docker.py` 记录 `env{backend,cpu,mem_limit,timeout_s,image_digest}`，`--resources 1x|3x` 乘 `task.toml` 的 cpus/memory，`docker run` 带 `--cpus/--memory`；docker 不可用 / 镜像失败 / digest 缺失写 `infra_error=1` 报告并退出 3，summary 记 `infra_errors` / `infra_red`。真实端点 `fix-git`：1x 3/3、3x 2/3、infra_error=0；`--docker-binary /bin/false` 退出 3 且不记模型失败。变异 4/4 全杀；UAT 独立执行 + 独立判决 **3 PASS（场 3 PWF）/ 0 FAIL**。
+- `main` 以 `git log -1` 为准；最近一次里程碑合并是 `e1-container-resources`（`9f153bc`，2026-12-02），此前依次合入 `e1-failure-attribution`（`689a7a6`）、`e1-harness-criteria-tasks`（`d1e6161`）、`e1-budget-cost`（`b72fc1f`）、`e1-repeat-statistics`（`208cfdb`）、`e1-task-validity`（`823038a`）、`e1-terminal-bench-adapter`（`27663e8`）、`e1-eval-ab-attribution`（`951f322`）与 `e1-eval-task-expansion`（`a391fbe`）。
+- **已归档并合入（2026-12-02）：E1 Wave 2 第三件 `e1-container-resources`**——`tb2_docker.py` 记录 `env{backend,cpu,mem_limit,timeout_s,image_digest}`，`--resources 1x|3x` 乘 `task.toml` 的 cpus/memory，`docker run` 带 `--cpus/--memory`；docker 不可用 / 镜像失败 / digest 缺失写 `infra_error=1` 报告并退出 3，summary 记 `infra_errors` / `infra_red`。真实端点 `fix-git`：1x 3/3、3x 2/3、infra_error=0；`--docker-binary /bin/false` 退出 3 且不记模型失败。变异 4/4 全杀；UAT 独立执行 + 独立判决 **3 PASS（场 3 PWF）/ 0 FAIL**。
 - **已归档并合入（2026-12-02）：E1 三件**——
   - `e1-terminal-bench-adapter`：Harbor 容器内 adapter（只转交、不判 success；`--timeout-sec`、`--proxy`、redact）；UAT 独立执行 + 独立判决 **3 PASS / 2 PWF / 0 FAIL**、变异 5/5 全杀。
   - `e1-eval-ab-attribution`：`--config-label` / `--run-arg` 进报告、`--compare` 产出差值与 faster/cheaper/stabler；UAT **3 PASS / 2 PWF / 0 FAIL**、变异 3/3 全杀；真实 A/B 中 `--max-steps=4` 更快更省但任务失败，归因需与 `success` 同读（L-118）。
@@ -48,7 +48,7 @@
 
 ## 下一步
 
-0. **当前（2026-12-02）**：E1 Wave 1 全绿；Wave 2 前两件 `e1-harness-criteria-tasks`（`d1e6161`）、`e1-failure-attribution`（`689a7a6`）已合入，第三件 `e1-container-resources` 已归档、待合入。**合并策略：归档条件全过即自动 merge / 推 `main` / 推进下一件，只冲突、门禁或关键决策才问人（见 `AGENTS.md` 与 `docs/process/devops-loop.md` §0.1）**。下一件按 `docs/roadmap.md` 是 `e1-real-benchmark-subsets`。记忆侧 MEM1 / MEM1b / MEM2 已归档，MEM3 按薄工具重新评估。
+0. **当前（2026-12-02）**：E1 Wave 1 全绿；Wave 2 前三件 `e1-harness-criteria-tasks`（`d1e6161`）、`e1-failure-attribution`（`689a7a6`）、`e1-container-resources`（`9f153bc`）均已合入。**合并策略：归档条件全过即自动 merge / 推 `main` / 推进下一件，只冲突、门禁或关键决策才问人（见 `AGENTS.md` 与 `docs/process/devops-loop.md` §0.1）**。下一件按 `docs/roadmap.md` 是 `e1-real-benchmark-subsets`。记忆侧 MEM1 / MEM1b / MEM2 已归档，MEM3 按薄工具重新评估。
 
 1. **M14c 个人助理 UX 工具——已完成**（`2026-11-16-m14c-personal-assistant-tools`）：todo/plan/ask_user/present、投影框架与快照/SSE；23 份主规格 validate 绿；全量 728 passed / 6 skipped（macOS 上 1 条大小写折叠用例失败，属平台假设）。
 
