@@ -1,0 +1,57 @@
+[
+  {
+    "content": "先读 calc.py",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+          "file_path": "calc.py"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 10,
+      "output_tokens": 4
+    },
+    "deltas": [
+      "先读 ca",
+      "lc.py"
+    ]
+  },
+  {
+    "content": "修正 add 与 mul",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c2",
+        "name": "write",
+        "arguments": {
+          "file_path": "calc.py",
+          "content": "def add(a: int, b: int) -> int:\n    return a + b\n\n\ndef mul(a: int, b: int) -> int:\n    return a * b\n"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 20,
+      "output_tokens": 8
+    },
+    "deltas": [
+      "修正 add",
+      " 与 mul"
+    ]
+  },
+  {
+    "content": "完成",
+    "finish_reason": "stop",
+    "usage": {
+      "input_tokens": 15,
+      "output_tokens": 3
+    },
+    "deltas": [
+      "完",
+      "成"
+    ]
+  }
+]

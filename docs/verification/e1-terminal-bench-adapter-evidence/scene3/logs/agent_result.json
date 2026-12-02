@@ -1,0 +1,10 @@
+{
+  "exit_code": 0,
+  "timed_out": false,
+  "duration_ms": 207.4,
+  "provider": "mock",
+  "model": null,
+  "session_logs": [
+    "f87e564b909740b6852080e0ca67508b.jsonl"
+  ]
+}

@@ -15,7 +15,11 @@ check_file() {
   fi
 }
 
-check_file "$dir/verification-contract.md"
+if [ -s "$dir/verification-contract.md" ]; then
+  :
+else
+  check_file "docs/verification/$id-contract.md"
+fi
 uat="docs/verification/$id-uat.md"
 check_file "$uat"
 check_file "docs/verification/$id-mutation.md"

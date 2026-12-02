@@ -1,0 +1,8 @@
+{
+  "exit_code": null,
+  "timed_out": true,
+  "duration_ms": 1005.5,
+  "provider": "mock",
+  "model": null,
+  "session_logs": []
+}

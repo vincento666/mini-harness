@@ -100,6 +100,11 @@ def test_mock_run_writes_logs_and_result(tmp_path: Path) -> None:
     assert payload["session_logs"]
     assert list(logs.glob("*.jsonl"))
     assert not (logs / "verifier").exists()
+    assert not (logs / "reward.txt").exists()
+    assert "success" not in payload
+    assert "reward" not in payload
+    session_text = next(logs.glob("*.jsonl")).read_text(encoding="utf-8")
+    assert '"streamed": true' in session_text
 
 
 def test_timeout_terminates_and_marks_result(tmp_path: Path) -> None:
@@ -140,3 +145,72 @@ def test_secret_is_redacted_in_logs(tmp_path: Path) -> None:
     combined = (logs / "agent.stderr.log").read_text(encoding="utf-8")
     assert secret not in combined
     assert "[REDACTED]" in combined
+
+
+def test_secret_pattern_is_redacted_even_when_not_in_env(tmp_path: Path) -> None:
+    """env 值之外的 `sk-` 形态也要按模式脱敏，不能只靠替换环境变量值。"""
+
+    workspace, instruction, logs = make_layout(tmp_path)
+    literal = "sk-not-in-env-123456"
+    printer = tmp_path / "print_secret.py"
+    printer.write_text(f"import sys; sys.stderr.write({literal!r})\n", encoding="utf-8")
+    result = run_adapter(
+        "--workspace",
+        str(workspace),
+        "--instruction-file",
+        str(instruction),
+        "--logs-dir",
+        str(logs),
+        "--minihns-command",
+        f"{sys.executable} {printer}",
+    )
+    assert result.returncode == 0
+    combined = (logs / "agent.stderr.log").read_text(encoding="utf-8")
+    assert literal not in combined
+    assert "[REDACTED]" in combined
+
+
+def test_proxy_is_forwarded_to_minihns(tmp_path: Path) -> None:
+    workspace, instruction, logs = make_layout(tmp_path)
+    echo_args = tmp_path / "echo_args.py"
+    echo_args.write_text("import sys; print(sys.argv[1:])\n", encoding="utf-8")
+    result = run_adapter(
+        "--workspace",
+        str(workspace),
+        "--instruction-file",
+        str(instruction),
+        "--logs-dir",
+        str(logs),
+        "--proxy",
+        "http://host.docker.internal:7890",
+        "--minihns-command",
+        f"{sys.executable} {echo_args}",
+    )
+    assert result.returncode == 0
+    logged = (logs / "agent.stdout.log").read_text(encoding="utf-8")
+    assert "--proxy" in logged
+    assert "http://host.docker.internal:7890" in logged
+
+
+def test_relative_fixture_path_is_resolved_for_the_child(tmp_path: Path) -> None:
+    """adapter 的子进程 cwd 是 workspace，相对 fixture 必须先 resolve 成绝对路径。"""
+
+    workspace, instruction, logs = make_layout(tmp_path)
+    fixture = write_fixture(tmp_path)
+    relative = os.path.relpath(fixture, REPO)
+    result = run_adapter(
+        "--workspace",
+        str(workspace),
+        "--instruction-file",
+        str(instruction),
+        "--logs-dir",
+        str(logs),
+        "--provider",
+        "mock",
+        "--fixture",
+        relative,
+        "--minihns-command",
+        minihns_command(),
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads((logs / "agent_result.json").read_text(encoding="utf-8"))["exit_code"] == 0
