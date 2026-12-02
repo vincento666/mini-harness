@@ -1,0 +1,133 @@
+{
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "real",
+  "a": {
+    "path": "docs/verification/e1-eval-ab-attribution-evidence-independent/scene4/a/report.json",
+    "commit": "d3285a9",
+    "config": {
+      "label": "default",
+      "run_args": []
+    }
+  },
+  "b": {
+    "path": "docs/verification/e1-eval-ab-attribution-evidence-independent/scene4/b/report.json",
+    "commit": "d3285a9",
+    "config": {
+      "label": "max-steps-4",
+      "run_args": [
+        "--max-steps=4"
+      ]
+    }
+  },
+  "samples_per_side": 1,
+  "metrics": {
+    "success": {
+      "a": true,
+      "b": false,
+      "delta": -1,
+      "pct": -100.0
+    },
+    "steps": {
+      "a": 5,
+      "b": 4,
+      "delta": -1,
+      "pct": -20.0
+    },
+    "tool_calls": {
+      "a": 5,
+      "b": 6,
+      "delta": 1,
+      "pct": 20.0
+    },
+    "input_tokens": {
+      "a": 9013,
+      "b": 4587,
+      "delta": -4426,
+      "pct": -49.1
+    },
+    "cache_read_tokens": {
+      "a": 12480,
+      "b": 11904,
+      "delta": -576,
+      "pct": -4.6
+    },
+    "cache_write_tokens": {
+      "a": 0,
+      "b": 0,
+      "delta": 0,
+      "pct": null
+    },
+    "output_tokens": {
+      "a": 475,
+      "b": 359,
+      "delta": -116,
+      "pct": -24.4
+    },
+    "first_token_ms": {
+      "a": 2287.7,
+      "b": 2127.6,
+      "delta": -160.1,
+      "pct": -7.0
+    },
+    "model_latency_ms": {
+      "a": 13804.9,
+      "b": 10087.9,
+      "delta": -3717.0,
+      "pct": -26.9
+    },
+    "peak_context": {
+      "a": 4686,
+      "b": 4443,
+      "delta": -243,
+      "pct": -5.2
+    },
+    "compaction_count": {
+      "a": 0,
+      "b": 0,
+      "delta": 0,
+      "pct": null
+    },
+    "wall_clock": {
+      "a": 15.092,
+      "b": 11.201,
+      "delta": -3.891,
+      "pct": -25.8
+    },
+    "cost_usd": {
+      "a": null,
+      "b": null,
+      "delta": null,
+      "pct": null
+    },
+    "total_tokens": {
+      "a": 21968,
+      "b": 16850,
+      "delta": -5118,
+      "pct": -23.3
+    }
+  },
+  "attribution": {
+    "faster": {
+      "metric": "model_latency_ms",
+      "a": 13804.9,
+      "b": 10087.9,
+      "delta": -3717.0,
+      "pct": -26.9,
+      "winner": "b"
+    },
+    "cheaper": {
+      "metric": "total_tokens",
+      "a": 21968,
+      "b": 16850,
+      "delta": -5118,
+      "pct": -23.3,
+      "winner": "b"
+    },
+    "stabler": {
+      "winner": "a",
+      "reason": "success differs"
+    }
+  },
+  "note": "描述性差异，非统计显著；每侧仅 1 次运行。"
+}
