@@ -63,11 +63,12 @@ def test_run_args_include_budget_and_session_dir(tmp_path: Path) -> None:
         proxy="http://host.docker.internal:7890",
         max_steps=40,
         window=128000,
+        workspace="/workspace",
     )
 
     flags = module.run_args(args)
 
-    assert flags[:2] == ["--workspace", "/app"]
+    assert flags[:2] == ["--workspace", "/workspace"]
     assert flags[flags.index("--session-dir") + 1] == "/logs/agent"
     assert "--yes" in flags
     assert flags[flags.index("--max-steps") + 1] == "40"

@@ -65,7 +65,7 @@ def build_wheel(out_dir: Path) -> Path:
 def run_args(args: argparse.Namespace) -> list[str]:
     flags = [
         "--workspace",
-        "/app",
+        args.workspace,
         "--session-dir",
         "/logs/agent",
         "--stream",
@@ -158,8 +158,7 @@ def summarize_log(path: Path) -> dict[str, object]:
         "final_answer": final_answer,
         "provider_cost_usd": (
             round(provider_cost, 6)
-            if provider_cost_responses
-            and provider_cost_with_value == provider_cost_responses
+            if provider_cost_responses and provider_cost_with_value == provider_cost_responses
             else None
         ),
     }
@@ -329,6 +328,11 @@ def write_summary(out_dir: Path, summary: dict[str, object]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run mini-harness on a local TB2 task in Docker")
     parser.add_argument("--task-dir", type=Path, required=True)
+    parser.add_argument(
+        "--workspace",
+        default="/app",
+        help="任务文件所在目录（TB2 有的镜像用 /workspace，不是 /app）",
+    )
     parser.add_argument("--image", default=None, help="override task.toml docker_image")
     parser.add_argument("--provider", default="openrouter")
     parser.add_argument("--model", default="qwen/qwen3.8-27b")
@@ -374,6 +378,8 @@ def main(argv: list[str] | None = None) -> int:
                 str(out_dir / f"trial-{index}"),
                 "--wheel",
                 str(wheel),
+                "--workspace",
+                args.workspace,
                 "--provider",
                 args.provider,
                 "--model",
@@ -436,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
             "-v",
             f"{(args.task_dir / 'tests').resolve()}:/tests:ro",
             "-w",
-            "/app",
+            args.workspace,
             image,
             "sleep",
             "infinity",
@@ -495,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
                     "-e",
                     f"{args.api_key_env}={api_key}",
                     "-w",
-                    "/app",
+                    args.workspace,
                     container,
                     "minihns",
                     "run",
@@ -528,7 +534,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.skip_verify:
             try:
                 verify = subprocess.run(
-                    ["docker", "exec", "-w", "/app", container, "bash", "/tests/test.sh"],
+                    ["docker", "exec", "-w", args.workspace, container, "bash", "/tests/test.sh"],
                     capture_output=True,
                     text=True,
                     check=False,

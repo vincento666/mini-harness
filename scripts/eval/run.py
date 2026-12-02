@@ -332,8 +332,7 @@ def read_metrics(session_dir: Path) -> Metrics:
         approval_unavailable=approval_unavailable,
         provider_cost_usd=(
             round(provider_cost, 6)
-            if provider_cost_responses
-            and provider_cost_with_value == provider_cost_responses
+            if provider_cost_responses and provider_cost_with_value == provider_cost_responses
             else None
         ),
         log=log,

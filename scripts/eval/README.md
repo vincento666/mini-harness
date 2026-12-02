@@ -158,6 +158,7 @@ uv run python scripts/eval/tb2_docker.py \
   --task-dir /tmp/tb2/terminal-bench-2/fix-git --max-steps 30
 ```
 
+- 题目文件默认在 `/app`；有的镜像用 `/workspace`（如 `prove-plus-comm`），加 `--workspace /workspace`，agent 与 verifier 都会在该目录下执行。
 - 脚本会构建 wheel、拉起题目镜像、装 `minihns` 与 `uv`、跑 `minihns run`、再把容器里的会话 JSONL 与 verifier 输出落到 `docs/verification/eval/<date>/tb2/<task>/`。
 - 成功判定读 `/logs/verifier/reward.txt`（TB2 的 `test.sh` 自身退出码恒为 0，不能拿它当 reward）。
 - 镜像缺 Python 时脚本会 `apt-get install python3 python3-pip`；这是评测容器，不碰宿主环境。
