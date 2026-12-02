@@ -60,6 +60,7 @@ def test_run_args_include_budget_and_session_dir(tmp_path: Path) -> None:
         model="qwen/qwen3.8-27b",
         api_key_env="OPENROUTER_API_KEY",
         base_url=None,
+        proxy="http://host.docker.internal:7890",
         max_steps=40,
         window=128000,
     )
@@ -72,6 +73,7 @@ def test_run_args_include_budget_and_session_dir(tmp_path: Path) -> None:
     assert flags[flags.index("--max-steps") + 1] == "40"
     assert flags[flags.index("--window") + 1] == "128000"
     assert flags[flags.index("--api-key-env") + 1] == "OPENROUTER_API_KEY"
+    assert flags[flags.index("--proxy") + 1] == "http://host.docker.internal:7890"
 
 
 def test_aggregate_reports_counts_pass_k_and_spread() -> None:

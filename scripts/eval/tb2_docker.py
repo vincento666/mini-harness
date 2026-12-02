@@ -81,6 +81,8 @@ def run_args(args: argparse.Namespace) -> list[str]:
     ]
     if args.base_url:
         flags += ["--base-url", args.base_url]
+    if args.proxy:
+        flags += ["--proxy", args.proxy]
     flags += ["--api-key-env", args.api_key_env]
     return flags
 
@@ -156,6 +158,25 @@ def git_commit() -> str:
         check=False,
     )
     return result.stdout.strip() or "unknown"
+
+
+def proxy_env_args() -> list[str]:
+    args: list[str] = []
+    for name in (
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "no_proxy",
+    ):
+        value = os.environ.get(name)
+        if value:
+            value = value.replace("127.0.0.1", "host.docker.internal").replace(
+                "localhost", "host.docker.internal"
+            )
+            args += ["-e", f"{name}={value}"]
+    return args
 
 
 def docker(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
@@ -296,6 +317,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="qwen/qwen3.8-27b")
     parser.add_argument("--api-key-env", default="OPENROUTER_API_KEY")
     parser.add_argument("--base-url", default=None)
+    parser.add_argument("--proxy", default=None, help="显式 HTTP 代理，容器内需可访问")
     parser.add_argument("--max-steps", type=int, default=40)
     parser.add_argument("--window", type=int, default=128000)
     parser.add_argument("--out", type=Path, default=None)
@@ -307,6 +329,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-price-per-mtok", type=float, default=None)
     parser.add_argument("--repeat", type=int, default=1, help="同题重复 trial 数")
     args = parser.parse_args(argv)
+    if args.proxy:
+        args.proxy = args.proxy.replace("127.0.0.1", "host.docker.internal").replace(
+            "localhost", "host.docker.internal"
+        )
 
     config = task_config(args.task_dir)
     image = args.image or str(config["image"])
@@ -346,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
                 command += ["--image", image]
             if args.base_url:
                 command += ["--base-url", args.base_url]
+            if args.proxy:
+                command += ["--proxy", args.proxy]
             if args.keep_container:
                 command.append("--keep-container")
             if args.skip_verify:
@@ -412,6 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         if probe.returncode != 0:
             apt = docker(
                 "exec",
+                *proxy_env_args(),
                 container,
                 "sh",
                 "-c",
@@ -430,9 +459,10 @@ def main(argv: list[str] | None = None) -> int:
             "install",
             "--quiet",
             "--break-system-packages",
+            "-i",
+            "https://pypi.tuna.tsinghua.edu.cn/simple",
             remote_wheel,
-            "uv",
-            timeout=300,
+            timeout=600,
         )
         if installed.returncode != 0:
             print(installed.stderr.strip(), file=sys.stderr)
