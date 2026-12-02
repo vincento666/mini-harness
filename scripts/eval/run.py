@@ -16,14 +16,19 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TASKS_ROOT = Path(__file__).resolve().parent / "tasks"
+PRICES_PATH = Path(__file__).resolve().parent / "prices.toml"
 DEFAULT_OUT_ROOT = REPO_ROOT / "docs" / "verification" / "eval"
 REQUIRED_TASK_FILES = ("prompt.md", "workspace", "check.py", "meta.json")
+BUDGET_KEYS = ("max_steps", "timeout_s", "max_context_tokens", "max_concurrency")
+BASH_TIMEOUT_S = 30
+MAX_PARALLEL_TOOLS = 8
 CLI_BOOTSTRAP = "from mini_harness.cli.main import main; raise SystemExit(main())"
 SECRET_ENV_VARS = ("OPENROUTER_API_KEY", "MINIHNS_API_KEY", "DEEPSEEK_API_KEY")
 SECRET_PATTERN = re.compile(r"(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{8,}")
@@ -61,6 +66,9 @@ REPORT_FIELDS = (
     "replay",
     "cost_usd",
     "cost_source",
+    "cost_per_success",
+    "tokens_per_success",
+    "budget",
     "config",
 )
 COMPARE_KEYS = (
@@ -567,6 +575,88 @@ def total_tokens(report: dict[str, object]) -> int:
     )
 
 
+def load_prices(path: Path = PRICES_PATH) -> dict[str, dict[str, float]]:
+    if not path.is_file():
+        return {}
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    models = data.get("models")
+    if not isinstance(models, dict):
+        return {}
+    prices: dict[str, dict[str, float]] = {}
+    for model, entry in models.items():
+        if not isinstance(entry, dict):
+            continue
+        values: dict[str, float] = {}
+        for key in ("input_per_mtok", "cache_read_per_mtok", "output_per_mtok"):
+            value = entry.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                values = {}
+                break
+            values[key] = float(value)
+        if values:
+            prices[str(model)] = values
+    return prices
+
+
+def estimate_cost(
+    price: dict[str, float],
+    *,
+    input_tokens: int,
+    cache_read_tokens: int,
+    cache_write_tokens: int,
+    output_tokens: int,
+) -> float:
+    cache_read_price = price.get("cache_read_per_mtok", price["input_per_mtok"])
+    return round(
+        (
+            (input_tokens + cache_write_tokens) * price["input_per_mtok"]
+            + cache_read_tokens * cache_read_price
+            + output_tokens * price["output_per_mtok"]
+        )
+        / 1_000_000,
+        6,
+    )
+
+
+def read_session_start(log: Path | None) -> dict[str, object]:
+    if log is None or not log.is_file():
+        return {}
+    for line in log.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        if record.get("type") == "session/start":
+            payload = record.get("payload")
+            return payload if isinstance(payload, dict) else {}
+    return {}
+
+
+def budget_for(log: Path | None, mode: str) -> dict[str, object]:
+    if mode == "null":
+        return dict.fromkeys(BUDGET_KEYS)
+    start = read_session_start(log)
+    return {
+        "max_steps": start.get("max_steps"),
+        "timeout_s": BASH_TIMEOUT_S,
+        "max_context_tokens": start.get("window"),
+        "max_concurrency": MAX_PARALLEL_TOOLS,
+    }
+
+
+def budget_problem(report: dict[str, object]) -> str | None:
+    budget = report.get("budget")
+    if not isinstance(budget, dict):
+        return "report missing budget"
+    missing = [key for key in BUDGET_KEYS if key not in budget]
+    if missing:
+        return f"budget missing keys: {', '.join(missing)}"
+    if report.get("mode") != "null":
+        missing = [key for key in BUDGET_KEYS if budget[key] is None]
+        if missing:
+            return f"budget has null keys: {', '.join(missing)}"
+    return None
+
+
 def metric_entry(left: object, right: object) -> dict[str, object]:
     delta: float | None = None
     pct: float | None = None
@@ -646,7 +736,7 @@ def compare_summaries(
 
     pairs = min(len(summary_series(left, "success")), len(summary_series(right, "success")))
     metrics: dict[str, dict[str, object]] = {}
-    for key in (*COMPARE_KEYS, "total_tokens"):
+    for key in (*COMPARE_KEYS, "total_tokens", "cost_per_success", "tokens_per_success"):
         left_values = summary_series(left, key)[:pairs]
         right_values = summary_series(right, key)[:pairs]
         interval, used = paired_bootstrap_delta(left_values, right_values)
@@ -678,10 +768,13 @@ def compare_summaries(
         **metrics[latency_metric],
         "winner": ci_winner(metrics[latency_metric], lower_is_better=True),
     }
+    cheaper_metric = "cost_per_success"
+    if metrics[cheaper_metric]["pairs"] < 2:
+        cheaper_metric = "total_tokens"
     cheaper = {
-        "metric": "total_tokens",
-        **metrics["total_tokens"],
-        "winner": ci_winner(metrics["total_tokens"], lower_is_better=True),
+        "metric": cheaper_metric,
+        **metrics[cheaper_metric],
+        "winner": ci_winner(metrics[cheaper_metric], lower_is_better=True),
     }
     stabler = {
         "metric": "success_rate",
@@ -818,7 +911,15 @@ def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
         latency_metric = "wall_clock"
     latency = metric_entry(left.get(latency_metric), right.get(latency_metric))
 
-    cheaper = metric_entry(total_tokens(left), total_tokens(right))
+    if left.get("cost_per_success") is not None and right.get("cost_per_success") is not None:
+        cheaper_metric = "cost_per_success"
+        cheaper_left = left.get("cost_per_success")
+        cheaper_right = right.get("cost_per_success")
+    else:
+        cheaper_metric = "total_tokens"
+        cheaper_left = total_tokens(left)
+        cheaper_right = total_tokens(right)
+    cheaper = metric_entry(cheaper_left, cheaper_right)
     if left.get("success") != right.get("success"):
         stabler: dict[str, object] = {
             "winner": "a" if left.get("success") else "b",
@@ -853,9 +954,9 @@ def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
                 "winner": pick_winner(left.get(latency_metric), right.get(latency_metric)),
             },
             "cheaper": {
-                "metric": "total_tokens",
+                "metric": cheaper_metric,
                 **cheaper,
-                "winner": pick_winner(total_tokens(left), total_tokens(right)),
+                "winner": pick_winner(cheaper_left, cheaper_right),
             },
             "stabler": stabler,
         },
@@ -985,6 +1086,29 @@ def run_task(
             6,
         )
         cost_source = "estimated"
+    else:
+        model = getattr(args, "model", None)
+        price = load_prices().get(model) if isinstance(model, str) else None
+        if price is not None:
+            cost_usd = estimate_cost(
+                price,
+                input_tokens=metrics.input_tokens,
+                cache_read_tokens=metrics.cache_read_tokens,
+                cache_write_tokens=metrics.cache_write_tokens,
+                output_tokens=metrics.output_tokens,
+            )
+            cost_source = "price_table"
+        if price is not None and cost_usd is None:
+            print(f"{task_id}: price table hit but cost_usd is null", file=sys.stderr)
+            return 2
+
+    budget = budget_for(session_log, args.mode)
+    run_tokens = (
+        metrics.input_tokens
+        + metrics.cache_read_tokens
+        + metrics.cache_write_tokens
+        + metrics.output_tokens
+    )
 
     report: dict[str, object] = {
         "commit": git_commit(),
@@ -1022,6 +1146,9 @@ def run_task(
         "replay": replay_exit,
         "cost_usd": cost_usd,
         "cost_source": cost_source,
+        "cost_per_success": cost_usd,
+        "tokens_per_success": run_tokens,
+        "budget": budget,
         "config": {
             "label": getattr(args, "config_label", "default"),
             "run_args": [
@@ -1030,6 +1157,10 @@ def run_task(
             ],
         },
     }
+    problem = budget_problem(report)
+    if problem is not None:
+        print(f"{task_id}: {problem}", file=sys.stderr)
+        return 2
     write_report(
         out_dir,
         report,
@@ -1207,6 +1338,17 @@ def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]])
             for value in (report.get(key) for report in reports)
         ]
     samples["total_tokens"] = [total_tokens(report) for report in reports]
+    run_costs = [
+        float(report["cost_usd"])
+        if isinstance(report.get("cost_usd"), (int, float))
+        and not isinstance(report.get("cost_usd"), bool)
+        else None
+        for report in reports
+    ]
+    samples["cost_per_success"] = run_costs
+    samples["tokens_per_success"] = [total_tokens(report) for report in reports]
+    denominator = max(successes, 1)
+    known_costs = [cost for cost in run_costs if cost is not None]
     first = reports[0] if reports else {}
     summary = {
         "task": task_id,
@@ -1222,6 +1364,12 @@ def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]])
         "pass_at_k": pass_at_k,
         "pass_hat_k": pass_hat_k,
         "power": power_notes(),
+        "cost_per_success": (round(sum(known_costs) / denominator, 6) if known_costs else None),
+        "tokens_per_success": (
+            round(sum(total_tokens(report) for report in reports) / denominator, 1)
+            if runs
+            else None
+        ),
         "metrics": {
             key: metric_stats([report.get(key) for report in reports]) for key in SUMMARY_KEYS
         },
@@ -1244,6 +1392,8 @@ def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]])
         f"`pass^{PASS_K}` 是连续 {PASS_K} 次全过的组占比",
         f"- power: 分辨 {POWER_DELTA_PP} pp 差异约需每侧 "
         f"`{summary['power']['runs_per_side']}` trial",
+        f"- cost_per_success: `{summary['cost_per_success']}`",
+        f"- tokens_per_success: `{summary['tokens_per_success']}`",
         "",
         "## Metrics",
         "",
