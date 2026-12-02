@@ -1,7 +1,7 @@
 # e1-terminal-bench-adapter 验证契约
 
-**状态**：2026-12-02 propose 时立；Docker daemon 不可用，容器场次 deferred。
-**判据分层**：本 change 不进四道门禁（ADR-0034），验收按「mock 契约测试 + 本地等价布局 smoke + 人跑容器 UAT」三半。
+**状态**：2026-12-02 propose 时立；2026-12-02 已在 OrbStack + `python:3.12-slim` 容器内跑通 mock 与真实任务。
+**判据分层**：本 change 不进四道门禁（ADR-0034），验收按「mock 契约测试 + 容器 smoke + 人跑 UAT」三半。
 
 ## 被测对象
 
@@ -31,5 +31,5 @@
 
 ## 外部依赖与风险
 
-- **Docker**：本机 OrbStack 未运行（`docker info` 连接失败），容器场次无法执行；deferred 到人裁，补跑记录写进 UAT 观察表。
+- **Docker**：2026-12-02 已启动本机 OrbStack（29.8.2），容器 mock 与真实任务均通过；Harbor 仍未安装，真实 Harbor 注册方式未验证。
 - **Harbor CLI 接口**：未安装 Harbor，入口参数按选型文档的最小契约定义；真实 Harbor 注册方式可能不同，属 deferred 风险。

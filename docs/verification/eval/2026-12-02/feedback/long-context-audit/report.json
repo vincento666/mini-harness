@@ -1,0 +1,41 @@
+{
+  "commit": "2512b59-dirty",
+  "provider": "openrouter",
+  "task": "long-context-audit",
+  "split": "held-in",
+  "mode": "real",
+  "human_review": null,
+  "valid": false,
+  "success": true,
+  "steps": 15,
+  "tool_calls": 74,
+  "input_tokens": 99273,
+  "cache_read_tokens": 57920,
+  "cache_write_tokens": 0,
+  "output_tokens": 18000,
+  "first_token_ms": 2098.9,
+  "streamed": true,
+  "model_latency_ms": 105755.2,
+  "peak_context": 10032,
+  "compaction_count": 12,
+  "tokens_saved": 32383,
+  "bytes_saved": null,
+  "wall_clock": 106.614,
+  "agent_ms": 106401.1,
+  "check_ms": 21.9,
+  "replay_ms": 187.1,
+  "max_concurrency": 6,
+  "approvals": 0,
+  "denials": 0,
+  "approval_unavailable": 0,
+  "replay": 0,
+  "cost_usd": 0.044654,
+  "config": {
+    "label": "default",
+    "run_args": [
+      "--window=8000",
+      "--reserve=1000",
+      "--max-steps=16"
+    ]
+  }
+}

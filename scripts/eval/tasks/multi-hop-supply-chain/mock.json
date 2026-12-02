@@ -1,0 +1,56 @@
+[
+  {
+    "content": "读四份文档",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+          "file_path": "orders.md"
+        }
+      },
+      {
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+          "file_path": "catalog.md"
+        }
+      },
+      {
+        "id": "c3",
+        "name": "read",
+        "arguments": {
+          "file_path": "vendors.md"
+        }
+      },
+      {
+        "id": "c4",
+        "name": "read",
+        "arguments": {
+          "file_path": "shipping.md"
+        }
+      }
+    ],
+    "usage": {
+      "input_tokens": 80,
+      "output_tokens": 16
+    },
+    "deltas": [
+      "读四份",
+      "文档"
+    ]
+  },
+  {
+    "content": "不能。#4471 使用 Aurora Lamp（SKU AL-220），生产 18 天后于 2026-12-08 备好；深圳到鹿特丹海运 21 天加清关 4 天，预计 2027-01-02 到达，晚 18 天，超过 2026-12-15 的 SLA。",
+    "finish_reason": "stop",
+    "usage": {
+      "input_tokens": 120,
+      "output_tokens": 60
+    },
+    "deltas": [
+      "不能。",
+      "预计 2027-01-02 到达，晚 18 天。"
+    ]
+  }
+]

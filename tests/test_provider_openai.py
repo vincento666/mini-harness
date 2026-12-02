@@ -49,6 +49,7 @@ def _provider(
     *,
     handler: Callable[[httpx.Request], httpx.Response],
     api_key: str | None = None,
+    base_url: str = _BASE_URL,
 ) -> tuple[OpenAICompatProvider, list[httpx.Request]]:
     seen: list[httpx.Request] = []
 
@@ -57,7 +58,7 @@ def _provider(
         return handler(request)
 
     provider = OpenAICompatProvider(
-        base_url=_BASE_URL,
+        base_url=base_url,
         model="test-model",
         api_key=api_key,
         transport=httpx.MockTransport(record),
@@ -958,6 +959,55 @@ async def test_stream_usage_reads_openai_cached_tokens_details() -> None:
     assert isinstance(turn, AssistantTurn)
     assert turn.usage.input_tokens == 70
     assert turn.usage.cache_read_tokens == 30
+
+
+async def test_openrouter_requests_the_provider_bill_and_reads_it_back() -> None:
+    """OpenRouter 只在 body 里要 `usage.include` 时才回 `usage.cost`；那是可对账的账单口径。"""
+
+    body: dict[str, Any] = {
+        "id": "gen-1",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": "done", "tool_calls": []},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {
+            "prompt_tokens": 11,
+            "completion_tokens": 5,
+            "cost": 1.31e-05,
+        },
+    }
+    provider, seen = _provider(
+        handler=lambda request: httpx.Response(200, json=body),
+        base_url="https://openrouter.ai/api/v1",
+    )
+
+    turn = await _generate(provider)
+
+    assert _body(seen[0])["usage"] == {"include": True}
+    assert isinstance(turn, AssistantTurn)
+    assert turn.usage.cost_usd == 1.31e-05
+
+
+async def test_non_openrouter_requests_do_not_ask_for_usage_cost() -> None:
+    provider, seen = _provider(handler=lambda request: httpx.Response(200, json=_OK_BODY))
+
+    await _generate(provider)
+
+    assert "usage" not in _body(seen[0])
+
+
+async def test_a_response_without_cost_leaves_cost_usd_empty() -> None:
+    """老端点不回 cost：降级由上层判断，这里不得编造一个 0。"""
+
+    provider, _ = _provider(handler=lambda request: httpx.Response(200, json=_OK_BODY))
+
+    turn = await _generate(provider)
+
+    assert isinstance(turn, AssistantTurn)
+    assert turn.usage.cost_usd is None
 
 
 async def test_the_proxy_url_becomes_the_transport(monkeypatch: Any) -> None:

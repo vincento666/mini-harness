@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -52,8 +53,10 @@ REPORT_FIELDS = (
     "max_concurrency",
     "approvals",
     "denials",
+    "approval_unavailable",
     "replay",
     "cost_usd",
+    "cost_source",
     "config",
 )
 COMPARE_KEYS = (
@@ -91,9 +94,21 @@ def discover_tasks(tasks_root: Path) -> dict[str, Path]:
     return tasks
 
 
-def task_split(task_dir: Path) -> str:
+def task_meta(task_dir: Path) -> dict[str, object]:
     meta = json.loads((task_dir / "meta.json").read_text(encoding="utf-8"))
-    split = meta.get("split")
+    if not isinstance(meta, dict):
+        raise ValueError(f"{task_dir.name}: meta.json must be an object")
+    run_args = meta.get("run_args", [])
+    if not isinstance(run_args, list) or not all(isinstance(arg, str) for arg in run_args):
+        raise ValueError(f"{task_dir.name}: meta.json run_args must be a string array")
+    auto_approve = meta.get("auto_approve", True)
+    if not isinstance(auto_approve, bool):
+        raise ValueError(f"{task_dir.name}: meta.json auto_approve must be a boolean")
+    return meta
+
+
+def task_split(task_dir: Path) -> str:
+    split = task_meta(task_dir).get("split")
     if split not in {"held-in", "held-out"}:
         raise ValueError(f"{task_dir.name}: meta.json split must be held-in or held-out")
     return split
@@ -183,6 +198,8 @@ class Metrics:
     max_concurrency: int
     approvals: int
     denials: int
+    approval_unavailable: int
+    provider_cost_usd: float | None
     log: Path | None
 
 
@@ -205,16 +222,22 @@ def read_metrics(session_dir: Path) -> Metrics:
             max_concurrency=0,
             approvals=0,
             denials=0,
+            approval_unavailable=0,
+            provider_cost_usd=None,
             log=None,
         )
     log = logs[-1]
     steps = tool_calls = input_tokens = cache_read_tokens = cache_write_tokens = 0
     output_tokens = 0
     peak_context = compaction_count = tokens_saved = approvals = denials = 0
+    approval_unavailable = 0
     first_token_ms: float | None = None
     streamed = False
     model_latency = 0.0
     model_latency_seen = False
+    provider_cost = 0.0
+    provider_cost_responses = 0
+    provider_cost_with_value = 0
     request_ts: dict[str, float] = {}
     open_tools: dict[str, float] = {}
     intervals: list[tuple[float, float]] = []
@@ -244,6 +267,11 @@ def read_metrics(session_dir: Path) -> Metrics:
                 request_ts[step_id] = ts
         elif event_type == "model/response":
             usage = payload.get("usage") or {}
+            provider_cost_responses += 1
+            raw_cost = usage.get("cost_usd")
+            if isinstance(raw_cost, (int, float)):
+                provider_cost += float(raw_cost)
+                provider_cost_with_value += 1
             uncached = int(usage.get("input_tokens", 0) or 0)
             cache_read = int(usage.get("cache_read_tokens", 0) or 0)
             cache_write = int(usage.get("cache_write_tokens", 0) or 0)
@@ -275,6 +303,8 @@ def read_metrics(session_dir: Path) -> Metrics:
                 approvals += 1
             elif decision == "DENIED":
                 denials += 1
+            elif decision == "UNAVAILABLE":
+                approval_unavailable += 1
     points: list[tuple[float, int]] = []
     for started, ended in intervals:
         points.append((started, 1))
@@ -299,6 +329,12 @@ def read_metrics(session_dir: Path) -> Metrics:
         max_concurrency=max_concurrency,
         approvals=approvals,
         denials=denials,
+        approval_unavailable=approval_unavailable,
+        provider_cost_usd=(
+            round(provider_cost, 6)
+            if provider_cost_responses and provider_cost_with_value == provider_cost_responses
+            else None
+        ),
         log=log,
     )
 
@@ -322,8 +358,10 @@ def run_command(
         "--session-dir",
         str(session_dir),
         "--stream",
-        "--yes",
     ]
+    meta = task_meta(task_dir)
+    if meta.get("auto_approve", True) is True:
+        command.append("--yes")
     if args.mode == "mock":
         command += ["--provider", "mock", "--fixture", str(task_dir / "mock.json")]
     else:
@@ -333,7 +371,62 @@ def run_command(
         if args.api_key_env is not None:
             command += ["--api-key-env", args.api_key_env]
     command += list(getattr(args, "run_arg", None) or [])
+    command += list(meta.get("run_args") or [])
     return command
+
+
+@dataclass(frozen=True)
+class Transcript:
+    """模型每一step的落地文本：最终回答与思考分开，别把流式 stderr 当回答。"""
+
+    final_answer: str | None
+    reasoning: str
+    last_finish_reason: str | None
+    last_had_tool_calls: bool
+
+
+def read_transcript(log: Path | None) -> Transcript:
+    if log is None or not log.is_file():
+        return Transcript(None, "", None, False)
+    final_answer: str | None = None
+    reasoning_parts: list[str] = []
+    last_finish_reason: str | None = None
+    last_had_tool_calls = False
+    for line in log.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        if record.get("type") != "model/response":
+            continue
+        payload = record.get("payload") or {}
+        if payload.get("purpose"):
+            continue
+        for block in payload.get("blocks") or []:
+            if not isinstance(block, dict) or block.get("type") != "reasoning":
+                continue
+            text = block.get("text")
+            if isinstance(text, str) and text.strip():
+                reasoning_parts.append(text.strip())
+        last_finish_reason = payload.get("finish_reason")
+        tool_calls = payload.get("tool_calls") or []
+        last_had_tool_calls = bool(tool_calls)
+        content = payload.get("content")
+        if isinstance(content, str) and content.strip() and not tool_calls:
+            final_answer = content.strip()
+    return Transcript(
+        final_answer,
+        "\n".join(reasoning_parts),
+        last_finish_reason,
+        last_had_tool_calls,
+    )
+
+
+def final_answer_note(transcript: Transcript) -> str:
+    if transcript.final_answer is not None:
+        return transcript.final_answer
+    if transcript.last_had_tool_calls:
+        return "(no final answer; last step ended with tool calls)"
+    return "(no final answer)"
 
 
 def write_report(
@@ -344,12 +437,14 @@ def write_report(
     workspace: Path,
     session_log: Path | None,
     replay_exit: int,
+    transcript: Transcript | None = None,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    transcript = transcript or read_transcript(session_log)
     lines = [
         f"# Eval report: {report['task']} ({report['mode']})",
         "",
@@ -372,13 +467,27 @@ def write_report(
         f"- wall_clock: `{report['wall_clock']}s` (agent {report['agent_ms']} ms / "
         f"check {report['check_ms']} ms / replay {report['replay_ms']} ms)",
         f"- max_concurrency: `{report['max_concurrency']}`",
-        f"- approvals / denials: `{report['approvals']}` / `{report['denials']}`",
+        f"- approvals / denials: `{report['approvals']}` / `{report['denials']}` "
+        f"(unavailable `{report['approval_unavailable']}`)",
         f"- cost_usd: `{report['cost_usd']}`",
+        f"- cost_source: `{report['cost_source']}`",
         f"- workspace: `{workspace}`",
         f"- session log: `{session_log}`",
         f"- agent exit: `{agent.returncode}`",
         f"- check exit: `{check.returncode}`",
         f"- replay exit: `{replay_exit}`",
+        "",
+        "## Final answer",
+        "",
+        "```text",
+        redact(final_answer_note(transcript)),
+        "```",
+        "",
+        "## Reasoning",
+        "",
+        "```text",
+        redact(transcript.reasoning) or "(none)",
+        "```",
         "",
         "## Agent output",
         "",
@@ -541,7 +650,7 @@ def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
         "",
         f"- A: `{payload['a']['config']}` ({payload['a']['commit']})",
         f"- B: `{payload['b']['config']}` ({payload['b']['commit']})",
-        f"- samples per side: `1`",
+        "- samples per side: `1`",
         f"- note: {payload['note']}",
         "",
         "## Metrics",
@@ -594,6 +703,7 @@ def run_task(
     agent_ms = round((time.monotonic() - agent_started) * 1000, 1)
     metrics = read_metrics(session_dir)
     session_log = metrics.log
+    transcript = read_transcript(session_log)
     check_env = os.environ.copy()
     if session_log is not None:
         check_env["EVAL_SESSION_LOG"] = str(session_log)
@@ -630,16 +740,24 @@ def run_task(
         replay_ms = round((time.monotonic() - replay_started) * 1000, 1)
     wall_clock = round(time.monotonic() - started, 3)
     cost_usd = None
-    if args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
+    cost_source = "tokens_only"
+    if metrics.provider_cost_usd is not None:
+        cost_usd = metrics.provider_cost_usd
+        cost_source = "provider_bill"
+    elif args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
+        cache_read_price = getattr(args, "cache_read_price_per_mtok", None)
+        if cache_read_price is None:
+            cache_read_price = args.input_price_per_mtok
         cost_usd = round(
             (
-                (metrics.input_tokens + metrics.cache_read_tokens + metrics.cache_write_tokens)
-                * args.input_price_per_mtok
+                (metrics.input_tokens + metrics.cache_write_tokens) * args.input_price_per_mtok
+                + metrics.cache_read_tokens * cache_read_price
                 + metrics.output_tokens * args.output_price_per_mtok
             )
             / 1_000_000,
             6,
         )
+        cost_source = "estimated"
 
     report: dict[str, object] = {
         "commit": git_commit(),
@@ -670,11 +788,16 @@ def run_task(
         "max_concurrency": metrics.max_concurrency,
         "approvals": metrics.approvals,
         "denials": metrics.denials,
+        "approval_unavailable": metrics.approval_unavailable,
         "replay": replay_exit,
         "cost_usd": cost_usd,
+        "cost_source": cost_source,
         "config": {
             "label": getattr(args, "config_label", "default"),
-            "run_args": list(getattr(args, "run_arg", None) or []),
+            "run_args": [
+                *list(getattr(args, "run_arg", None) or []),
+                *list(task_meta(task_dir).get("run_args") or []),
+            ],
         },
     }
     write_report(
@@ -685,6 +808,7 @@ def run_task(
         workspace,
         session_log,
         replay_exit,
+        transcript,
     )
     print(
         f"[{task_id}] report: {out_dir / 'report.json'} "
@@ -698,6 +822,102 @@ def run_task(
     return 0
 
 
+SUMMARY_KEYS = (
+    "steps",
+    "tool_calls",
+    "input_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "output_tokens",
+    "first_token_ms",
+    "model_latency_ms",
+    "peak_context",
+    "compaction_count",
+    "tokens_saved",
+    "wall_clock",
+    "agent_ms",
+    "cost_usd",
+    "approvals",
+    "denials",
+    "approval_unavailable",
+)
+
+
+def metric_stats(values: list[object]) -> dict[str, object] | None:
+    clean = [float(value) for value in values if isinstance(value, (int, float))]
+    if not clean:
+        return None
+    spread = statistics.stdev(clean) if len(clean) > 1 else 0.0
+    return {
+        "count": len(clean),
+        "mean": round(statistics.fmean(clean), 3),
+        "std": round(spread, 3),
+        "min": round(min(clean), 3),
+        "max": round(max(clean), 3),
+    }
+
+
+def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]]) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    successes = sum(1 for report in reports if report.get("success") is True)
+    summary = {
+        "task": task_id,
+        "runs": len(reports),
+        "successes": successes,
+        "success_rate": round(successes / len(reports), 3) if reports else 0.0,
+        "metrics": {
+            key: metric_stats([report.get(key) for report in reports]) for key in SUMMARY_KEYS
+        },
+    }
+    (out_dir / "summary.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    lines = [
+        f"# Eval summary: {task_id}",
+        "",
+        f"- runs: `{summary['runs']}`",
+        f"- successes: `{summary['successes']}`",
+        f"- success_rate: `{summary['success_rate']}`",
+        "",
+        "## Metrics",
+        "",
+        "| metric | count | mean | std | min | max |",
+        "|---|---|---|---|---|---|",
+    ]
+    for key, entry in summary["metrics"].items():
+        if entry is None:
+            lines.append(f"| {key} | 0 | - | - | - | - |")
+        else:
+            lines.append(
+                f"| {key} | {entry['count']} | {entry['mean']} | {entry['std']} | "
+                f"{entry['min']} | {entry['max']} |"
+            )
+    lines.append("")
+    (out_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def run_repeats(
+    args: argparse.Namespace,
+    task_id: str,
+    task_dir: Path,
+    out_dir: Path,
+) -> int:
+    repeat = max(1, args.repeat)
+    if repeat == 1:
+        return run_task(args, task_id, task_dir, out_dir)
+    exit_code = 0
+    reports: list[dict[str, object]] = []
+    for index in range(1, repeat + 1):
+        run_dir = out_dir / f"run-{index}"
+        exit_code = max(exit_code, run_task(args, task_id, task_dir, run_dir))
+        report_path = run_dir / "report.json"
+        if report_path.is_file():
+            reports.append(json.loads(report_path.read_text(encoding="utf-8")))
+    write_summary(out_dir, task_id, reports)
+    return exit_code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Minimal E1 eval runner")
     parser.add_argument("--task", default=None, help="task id under scripts/eval/tasks, or all")
@@ -708,11 +928,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-url", default=None, help="real mode base URL")
     parser.add_argument("--api-key-env", default=None, help="real mode API key env name")
     parser.add_argument("--input-price-per-mtok", type=float, default=None)
+    parser.add_argument(
+        "--cache-read-price-per-mtok",
+        type=float,
+        default=None,
+        help="cache read 单价；没给就按 input 单价近似",
+    )
     parser.add_argument("--output-price-per-mtok", type=float, default=None)
     parser.add_argument("--review-report", type=Path, default=None, help="report.json to review")
     parser.add_argument("--review-status", choices=("pass", "fail"), default=None)
     parser.add_argument("--review-note", default="")
     parser.add_argument("--config-label", default="default", help="A/B configuration label")
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="repeat each task N times into run-1..N and write summary.json (default 1)",
+    )
     parser.add_argument(
         "--run-arg",
         action="append",
@@ -764,7 +996,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         exit_code = 0
         for task_id, task_dir in tasks.items():
-            exit_code = max(exit_code, run_task(args, task_id, task_dir, out_root / task_id))
+            exit_code = max(exit_code, run_repeats(args, task_id, task_dir, out_root / task_id))
         return exit_code
 
     task_dir = tasks.get(args.task)
@@ -772,7 +1004,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"unknown task: {args.task}", file=sys.stderr)
         print("available tasks: " + (", ".join(tasks) or "(none)"), file=sys.stderr)
         return 2
-    return run_task(args, args.task, task_dir, out_root)
+    return run_repeats(args, args.task, task_dir, out_root)
 
 
 if __name__ == "__main__":

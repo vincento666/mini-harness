@@ -329,11 +329,14 @@ def _usage_from(raw: object) -> Usage:
     out_details = usage.get("completion_tokens_details")
     out_details = out_details if isinstance(out_details, dict) else {}
     reasoning = usage.get("reasoning_tokens", out_details.get("reasoning_tokens", 0))
+    raw_cost = usage.get("cost")
+    cost_usd = float(raw_cost) if isinstance(raw_cost, (int, float)) else None
     return Usage(
         input_tokens=input_tokens,
         cache_read_tokens=cache_read,
         output_tokens=output,
         reasoning_tokens=int(reasoning or 0),
+        cost_usd=cost_usd,
     )
 
 
@@ -423,6 +426,9 @@ class OpenAICompatProvider:
         }
         if self._reasoning_effort != "off":
             body["reasoning_effort"] = self._reasoning_effort
+        if "openrouter.ai" in self._base_url:
+            # OpenRouter 只在显式请求时回 `usage.cost`；这是可对账的 provider 账单口径。
+            body["usage"] = {"include": True}
         attempts: list[ProviderAttempt] = []
 
         # trust_env=False：不继承 HTTP_PROXY / NO_PROXY / netrc。

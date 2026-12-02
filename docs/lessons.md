@@ -392,6 +392,30 @@
 - Context: E1 用 held-out 文本按行 ≥20 字符扫 held-in 的 prompt / workspace；它能抓到复制粘贴，但抓不到改写或语义泄漏。真实三任务基线 `success=true`，但 `human_review=null`、`valid=false`，报告不能当有效基线。
 - Lesson: 评测 runner 的自动筛查只做机械前置，不能替代人复核；报告 schema 要保留 `human_review` / `valid`，默认 false，人复核通过才 true；held-out 结果只看一次，不回头调参。
 
+### L-112 判据钉「失败语义」，不要钉工具包装器的退出码文本
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `tool-failure-recovery` 的 check 原先只认 bash 结果里的「退出码 1」。真实 qwen 常把命令写成 `python3 validate.py; echo "exit=$?"`，包装器自身退出 0，真实失败码出现在输出里（`exit=1` / `EXIT_CODE=1`），三次重复全被误判。改成匹配非零退出码的多种写法后 3/3 通过。
+- Lesson: 评测判据要钉「发生过失败」这个语义，而不是某一种工具输出形状；对模型可改写的命令，检查输出里的非零退出码（大小写与 `exit` / `EXIT_CODE` 等变体）或直接用可审计的副作用，别只认包装器字段。
+
+### L-113 压窗口触发压缩前，先量系统提示与工具 schema 的固定开销
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `long-context-audit` 最初把 `--window` 压到 4000，想用 6 份日志触发压缩；真实运行在第一步读文件后就 `CONTEXT_WINDOW_EXCEEDED`（估算 4262 > 3200），压缩范围为空。固定开销（系统提示 + 16 个工具 schema）约 3.7k token，4000 的窗口没有留给消息的空间。改到 8000/1000 后才稳定触发（12 次压缩）。
+- Lesson: 小窗口压缩任务的窗口必须大于「固定开销 + 至少一条可压缩消息」；先跑一次空任务量出 overhead，再定窗口与 reserve，否则测到的是溢出而不是压缩。
+
+### L-114 外部 verifier 的退出码不可信时读 reward 文件；参数类判据要验证实际 argv
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: Terminal-Bench 2.0 的 `tests/test.sh` 结尾是 `if ...; then echo 1 > reward; else echo 0 > reward; fi`，退出码恒为 0；第一版 `tb2_docker.py` 拿退出码判成功，把 2 failed 的 `crack-7z-hash` 记成 success。另：meta `run_args` 的测试只核报告回显，M6 变异从该测试下存活，靠长上下文压缩判据才杀死。
+- Lesson: 接外部 verifier 时先确认它的结果载体（reward / JSON / 报告文件），不要默认退出码代表判定；自己报告的参数块要有一条判据验证「实际传给子进程的 argv 或实际生效值」，回显测试不算。
+
 ### L-118 更快/更省必须与 success 同读，截断会制造「更优」假象
 
 - Seen: 1

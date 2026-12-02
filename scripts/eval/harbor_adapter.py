@@ -52,11 +52,12 @@ def build_command(args: argparse.Namespace, instruction: str, session_dir: Path)
         "--session-dir",
         str(session_dir),
         "--yes",
+        "--stream",
         "--provider",
         args.provider,
     ]
     if args.fixture is not None:
-        command += ["--fixture", str(args.fixture)]
+        command += ["--fixture", str(args.fixture.resolve())]
     if args.model:
         command += ["--model", args.model]
     if args.api_key_env:

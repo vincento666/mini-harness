@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0050
 ---
 
 # UAT 验收是第五道门禁，tty 那一半不能由 agent 代跑
