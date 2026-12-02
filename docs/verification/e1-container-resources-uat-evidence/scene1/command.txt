@@ -1,0 +1,9 @@
+set -a && . ~/.config/minihns/openrouter.env && set +a && uv run python scripts/eval/tb2_docker.py \
+  --task-dir /tmp/tb2/terminal-bench-2/fix-git \
+  --provider openrouter \
+  --model qwen/qwen3.8-27b \
+  --api-key-env OPENROUTER_API_KEY \
+  --proxy http://127.0.0.1:7897 \
+  --resources 1x \
+  --max-steps 30 \
+  --out docs/verification/e1-container-resources-uat-evidence/scene1/fresh-1x

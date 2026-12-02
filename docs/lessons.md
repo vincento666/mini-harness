@@ -491,3 +491,12 @@
 - Context: `e1-failure-attribution` 的 `no_verification` 规则本可只检查 `tool/result.outcome == "ERROR"`；UAT/变异特意用 `TOOL_ARGS_INVALID`（同属失败结果族）验证规则仍然命中。若测试只喂 `ERROR`，实现退化成字符串匹配也会全绿。
 - Evidence: `docs/verification/e1-failure-attribution-uat-evidence/scene1/`；`test_attribute_no_verification_sees_non_error_outcome`
 - Next use: 写「捕获一整类异常」的判据时，先列出族成员，挑最不起眼的一个写测试；变异时把判据改回显眼成员，确认测试变红。
+
+### L-124 资源倍率不是性能旋钮，必须配对多次再下结论
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-container-resources` 真实跑 `fix-git`：1x 3/3、3x 2/3，3x 反而少过一次；单次 1x/3x 都是 success，只有各 3 次才暴露波动。资源字段（cpu/mem/digest）能解释「给了多少」，不能解释「为什么这次失败」。
+- Evidence: `docs/verification/e1-container-resources-evidence/{1x-repeat3,3x-repeat3}/summary.json`
+- Next use: 资源/配置对照至少 3 trial，并同时看 success 与 infra_error；不要把「加资源」写成默认优化，也不要用一次结果否定倍率。
