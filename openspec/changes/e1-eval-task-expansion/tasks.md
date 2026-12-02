@@ -15,11 +15,11 @@
 
 - [x] 2.1 三任务 mock 全绿并落 `docs/verification/eval/2026-12-02/mock/`
 - [x] 2.2 现有 `scripts/eval/tests` 全绿（`--task all` 覆盖 6 任务）
-- [ ] 2.3 真实端点跑三任务（需人授权；未授权则挂起并记录）
+- [x] 2.3 真实端点跑三任务（2026-12-02 用户授权，qwen3.8；3/3 success，replay 0）
 
 ## 3. 收尾四项
 
-- [ ] 3.1 真实端点验收（依赖授权）
+- [x] 3.1 真实端点验收（三任务真实报告落 `docs/verification/eval/2026-12-02/<task>/`；多跳任务的日期口径歧义已修正后重跑）
 - [ ] 3.2 UAT 验收（人跑或授权子代理；场次见 `docs/verification/e1-eval-task-expansion-uat.md`）
 - [ ] 3.3 变异测试一轮（至少：check 忽略计算值、只读任务允许写、mock 不确定）
 - [ ] 3.4 Learning Gate

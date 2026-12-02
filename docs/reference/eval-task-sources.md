@@ -28,5 +28,5 @@
 ## 取用范围
 
 - 每类 1 个任务，共 3 个；`split` 均为 `held-in`，不冒充 held-out 泛化结论。
-- mock 报告在 `docs/verification/eval/2026-12-02/mock/`；真实端点运行需人明确授权后另出报告。
+- mock 报告在 `docs/verification/eval/2026-12-02/mock/`；真实端点报告在 `docs/verification/eval/2026-12-02/<task>/`（2026-12-02 经用户授权，qwen3.8，3/3 success）。
 - 新任务不改变 E1 的定位：不进门禁、不进 CI、不作模型排名（ADR-0034）。
