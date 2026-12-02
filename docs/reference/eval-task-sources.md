@@ -50,3 +50,9 @@
 - 成本口径：以上所有完成 trial 的 `cost_source` 均为 `provider_bill`（OpenRouter `usage.cost`），不是单价估算。
 - `cobol-modernization`（easy，20 分钟专家时间）：单次 40 步上限用尽，未产出 `program.py`，reward=0；模型把预算花在联网查 GnuCOBOL 源码上。
 - 这些结果只作本 harness 的难度探针，不与公开榜单排名比较；n=3 仍不足以得出模型能力结论。
+
+## 任务内容指纹与有效性
+
+- **digest 口径**：sha256 覆盖 `prompt.md`、`workspace/` 下全部文件、`check.py`，按 POSIX 相对路径排序后串接；不覆盖 `meta.json`、`mock.json`、`oracle/`。改措辞 / fixture / check 必变；改 oracle 不变。
+- **存放位置**：`meta.json` 只放 `version`（任务语义/格式版本）；digest 由 runner 现算，写 `validation.json` 与每次运行的 `report.json`，`--compare` 在两侧不一致时拒绝。
+- **有效性两条基线**：`oracle/solve.py` 证明任务可解（隔离 workspace 执行后 check 退出 0），`--mode null` 证明不做不会过（不调模型与工具，check 必须非 0）。两者都不进四道门禁。

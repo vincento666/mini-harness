@@ -447,3 +447,11 @@
 - Date: 2026-12-02
 - Context: E1b 真实 A/B 用 `--max-steps=4` 对比 default：B 侧 `model_latency_ms` 低 26.9%、`total_tokens` 低 23.3%，但 `success=false`（修复未完成就被截断，`test_mul` 失败）。`compare.md` 的 faster / cheaper 会判 B 赢，只有指标表的 `success` 行暴露真相；独立判决把它记为 PWF——归因未显式警告「优势以任务失败为代价」。
 - Lesson: 对比产物把「更快/更省」单独判赢之前，先看 `success`；配置若会截断或提前终止，性能差异是失败造成的假象。比较报告应在归因旁显式提示 `success` 不一致，且「更省」只说 token 口径，不当费用结论。
+
+### L-119 派生值（digest）不进配置，放运行侧报告；配置只留人声明的 version
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-task-validity` 最初把任务 digest 和 `version` 一起写进 `meta.json`。问题是 digest 是内容派生值：改措辞 / fixture / check 都该变，但 `meta.json` 是作者手写、不常改的配置；两者一旦不同步，缓存下来的指纹会安静地撒谎，直到 compare 才炸，而炸的原因恰好是「指纹不一致」本身。
+- Lesson: 配置只放人声明、变化有语义的值（如 `version`）；机械派生值（哈希 / 指纹 / 统计）在运行侧现算并写进报告与验证产物，让报告自洽、改算法只需重跑，不用回写配置。

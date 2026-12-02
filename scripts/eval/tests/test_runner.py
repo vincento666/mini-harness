@@ -15,6 +15,7 @@ TASKS = REPO / "scripts" / "eval" / "tasks"
 
 FIELDS = [
     "commit",
+    "digest",
     "provider",
     "task",
     "split",
@@ -82,7 +83,7 @@ def write_task(
     (task / "prompt.md").write_text(prompt, encoding="utf-8")
     (task / "workspace" / "note.txt").write_text(workspace, encoding="utf-8")
     (task / "check.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
-    (task / "meta.json").write_text(json.dumps({"split": split}), encoding="utf-8")
+    (task / "meta.json").write_text(json.dumps({"split": split, "version": 1}), encoding="utf-8")
 
 
 def test_leak_screen_passes_clean_tasks(tmp_path: Path) -> None:
@@ -688,7 +689,7 @@ def test_task_meta_auto_approve_false_records_unavailable(tmp_path: Path) -> Non
     write_task(root, "denied", "held-in", "write the file\n")
     task = root / "denied"
     (task / "meta.json").write_text(
-        json.dumps({"split": "held-in", "auto_approve": False}),
+        json.dumps({"split": "held-in", "version": 1, "auto_approve": False}),
         encoding="utf-8",
     )
     (task / "mock.json").write_text(
@@ -750,7 +751,7 @@ def test_task_meta_run_args_are_appended(tmp_path: Path) -> None:
     write_task(root, "meta-args", "held-in", "do nothing\n")
     task = root / "meta-args"
     (task / "meta.json").write_text(
-        json.dumps({"split": "held-in", "run_args": ["--max-steps=2"]}),
+        json.dumps({"split": "held-in", "version": 1, "run_args": ["--max-steps=2"]}),
         encoding="utf-8",
     )
     (task / "mock.json").write_text(
@@ -802,3 +803,202 @@ def test_new_feedback_tasks_mock(tmp_path: Path) -> None:
         assert report["split"] == "held-in"
         for field, floor in checks.items():
             assert report[field] >= floor, (task, field, report[field])
+
+
+def test_digest_tracks_content_but_not_oracle(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "digest", "held-in", "solve the task\n")
+    task = root / "digest"
+    runner = load_runner()
+
+    base = runner.task_digest(task)
+    assert base == runner.task_digest(task)
+
+    (task / "oracle").mkdir()
+    (task / "oracle" / "solve.py").write_text("pass\n", encoding="utf-8")
+    assert runner.task_digest(task) == base
+
+    (task / "workspace" / "note.txt").write_text("changed\n", encoding="utf-8")
+    workspace_digest = runner.task_digest(task)
+    assert workspace_digest != base
+
+    (task / "prompt.md").write_text("solve the task carefully\n", encoding="utf-8")
+    prompt_digest = runner.task_digest(task)
+    assert prompt_digest != workspace_digest
+
+    (task / "check.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+    assert runner.task_digest(task) != prompt_digest
+
+
+def test_report_records_task_digest(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "fix-tests", "--mode", "mock", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["digest"] == load_runner().task_digest(TASKS / "fix-tests")
+
+
+def test_compare_rejects_digest_mismatch(tmp_path: Path) -> None:
+    def report(digest: str) -> dict[str, object]:
+        return {
+            **dict.fromkeys(FIELDS),
+            "task": "fix-tests",
+            "split": "held-in",
+            "mode": "mock",
+            "digest": digest,
+        }
+
+    left = tmp_path / "a.json"
+    right = tmp_path / "b.json"
+    left.write_text(json.dumps(report("a" * 64)), encoding="utf-8")
+    right.write_text(json.dumps(report("b" * 64)), encoding="utf-8")
+    compare_dir = tmp_path / "compare"
+
+    proc = run("--compare", str(left), str(right), "--out", str(compare_dir))
+
+    assert proc.returncode == 2
+    assert "digest" in proc.stderr
+    assert not (compare_dir / "compare.json").exists()
+
+
+def test_null_mode_skips_model_and_fails_check(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "fix-tests", "--mode", "null", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["mode"] == "null"
+    assert report["provider"] == "null"
+    assert report["success"] is False
+    assert report["steps"] == 0
+    assert report["tool_calls"] == 0
+    assert report["input_tokens"] == 0
+    assert report["replay"] == -1
+
+
+def write_oracle_task(
+    root: Path,
+    name: str,
+    oracle: str,
+    check: str,
+) -> Path:
+    write_task(root, name, "held-in", "solve the task\n")
+    task = root / name
+    (task / "oracle").mkdir()
+    (task / "oracle" / "solve.py").write_text(oracle, encoding="utf-8")
+    (task / "check.py").write_text(check, encoding="utf-8")
+    return task
+
+
+def test_validate_tasks_accepts_oracle_and_rejects_null(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    check = "\n".join(
+        [
+            "from pathlib import Path",
+            "solution = Path('solution.txt')",
+            "raise SystemExit(0 if solution.is_file() and solution.read_text() == 'ok' else 1)",
+        ]
+    )
+    write_oracle_task(
+        root,
+        "good",
+        "from pathlib import Path\nPath('solution.txt').write_text('ok')\n",
+        check,
+    )
+    write_oracle_task(
+        root,
+        "bad",
+        "from pathlib import Path\nPath('solution.txt').write_text('no')\n",
+        check,
+    )
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.validate_tasks(runner.discover_tasks(root), out) == 1
+
+    data = json.loads((out / "validation.json").read_text(encoding="utf-8"))
+    good = data["tasks"]["good"]
+    assert good["verdict"] == "pass"
+    assert good["oracle_exit"] == 0
+    assert good["null_exit"] != 0
+    assert good["digest"] == runner.task_digest(root / "good")
+    bad = data["tasks"]["bad"]
+    assert bad["verdict"] == "fail"
+    assert bad["oracle_exit"] != 0
+    assert "oracle" in bad["reason"]
+
+
+def test_validate_tasks_uses_oracle_log_protocol(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    check = "\n".join(
+        [
+            "import json, os",
+            "from pathlib import Path",
+            "path = os.environ.get('EVAL_SESSION_LOG')",
+            "assert path and Path(path).is_file()",
+            "records = [json.loads(line) for line in Path(path).read_text().splitlines()]",
+            "assert any(record.get('type') == 'tool/call' for record in records)",
+        ]
+    )
+    write_oracle_task(
+        root,
+        "trajectory",
+        "\n".join(
+            [
+                "import json, os",
+                "from pathlib import Path",
+                "Path(os.environ['EVAL_ORACLE_LOG']).write_text(",
+                "    json.dumps({'type': 'tool/call', 'payload': {'name': 'read'}}) + '\\n'",
+                ")",
+            ]
+        ),
+        check,
+    )
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.validate_tasks(runner.discover_tasks(root), out) == 0
+    data = json.loads((out / "validation.json").read_text(encoding="utf-8"))
+    assert data["tasks"]["trajectory"]["verdict"] == "pass"
+
+
+def test_validate_tasks_rejects_oracle_mutating_task_files(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    task = write_oracle_task(
+        root,
+        "tamper",
+        "\n".join(
+            [
+                "from pathlib import Path",
+                "task = Path(__file__).resolve().parents[1]",
+                "(task / 'check.py').write_text('raise SystemExit(0)\\n')",
+            ]
+        ),
+        "raise SystemExit(1)\n",
+    )
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.validate_tasks(runner.discover_tasks(root), out) == 1
+
+    data = json.loads((out / "validation.json").read_text(encoding="utf-8"))
+    entry = data["tasks"]["tamper"]
+    assert entry["verdict"] == "fail"
+    assert "mutated" in entry["reason"]
+    assert runner.task_digest(task) != entry["digest"]
+
+
+def test_validate_tasks_rejects_null_pass(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_oracle_task(root, "leaky", "pass\n", "raise SystemExit(0)\n")
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.validate_tasks(runner.discover_tasks(root), out) == 1
+
+    data = json.loads((out / "validation.json").read_text(encoding="utf-8"))
+    entry = data["tasks"]["leaky"]
+    assert entry["verdict"] == "fail"
+    assert entry["null_exit"] == 0
+    assert "null" in entry["reason"]

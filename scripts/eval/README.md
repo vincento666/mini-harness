@@ -26,13 +26,16 @@ scripts/eval/tasks/<task-id>/
 ├── prompt.md          # 给 agent 的任务指令
 ├── workspace/         # 初始状态，复制到临时目录后交给 agent
 ├── check.py           # 判定器；cwd=复制后的 workspace，退出 0 = success
-├── meta.json          # {"split": "held-in"}；可选 run_args / auto_approve
-└── mock.json          # 可选，仅 mock 模式
+├── meta.json          # {"split": "held-in", "version": 1}；可选 run_args / auto_approve
+├── mock.json          # 可选，仅 mock 模式
+└── oracle/solve.py    # 确定性参考解；判轨迹时把最小正确轨迹写进 EVAL_ORACLE_LOG
 ```
 
 - `check.py` 可跑 pytest、做文件 diff、读 `EVAL_SESSION_LOG` 数 `read` / `write` / `bash` 与看最终答复。
 - `mock.json` 是模型行为脚本，不是答案；实际执行记录在 `sessions/<id>.jsonl`。
 - `meta.json` 的 `run_args` 追加给 `minihns run`（例如 `--window=4000` 触发压缩）；`auto_approve=false` 表示不给 `--yes`，用来测无人值守时的审批门。
+- `version` 是任务语义/格式版本；内容指纹 digest 不落 `meta.json`，每次运行时对 `prompt.md` + `workspace/` + `check.py` 按路径排序现算，写进报告与 `validation.json`。改措辞 / fixture / check 时 digest 必变，改 `oracle/` 时不变。
+- `oracle/solve.py` 是受信任的参考解，由 `--validate-tasks` 在隔离 workspace 执行；任务判轨迹时它把最小正确事件写进 `EVAL_ORACLE_LOG`，check 随后以 `EVAL_SESSION_LOG` 读它。被测 agent 写不到会话目录（围栏之外），所以这条协议不削弱真实运行。
 - runner 启动前按 held-out 的 `prompt.md` + `workspace/` 文本扫描 held-in，命中 ≥20 字符的行就报 `leak` 并退出 2。
 
 ## 怎么跑
@@ -43,6 +46,12 @@ uv run python scripts/eval/run.py --task all --mode mock --out .tmp/eval
 
 # 单任务
 uv run python scripts/eval/run.py --task fix-tests --mode mock --out .tmp/eval-fix
+
+# 任务有效性：oracle 必须过、null 必须不过；写 <out>/validation.json
+uv run python scripts/eval/run.py --validate-tasks --out .tmp/eval-validate
+
+# null：不调模型与工具，直接跑 check（预期失败）
+uv run python scripts/eval/run.py --task fix-tests --mode null --out .tmp/eval-null
 
 # 真实端点（按需、人跑；密钥只从环境变量读）
 set -a && . ~/.config/minihns/openrouter.env && set +a
