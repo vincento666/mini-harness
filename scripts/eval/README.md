@@ -257,7 +257,7 @@ uv run python scripts/eval/run.py --task all --mode real --tasks-root $GEN/tau-b
 ```
 
 - 生成前逐文件校验 sha256；不符即退出非 0。`--write-manifest` 只给维护者首次生成 manifest 用。
-- τ-bench 是**单轮**适配：`request.md` + `policy.md` + `db.json`，agent 只能通过 `python db.py <tool> '<json>'` 改库；`check.py` 用官方 `consistent_hash` 比对最终 DB，不接多轮用户模拟器，不判模型自述。
+- τ-bench 是**单轮**适配：`request.md` + `policy.md` + `db.json`，agent 只能通过 `python db.py <tool> '<json>'` 改库；`check.py` 用官方 `consistent_hash` 比对最终 DB，不接多轮用户模拟器，不判模型自述。生成任务的 `meta.json` 固定 `--max-steps=16`（默认 8 会让需要两处 DB 变更的题中途截断）。
 - GAIA 只选本地附件 / 纯推理解的 6 题（L1/L2/L3 各 2），agent 把最终答案写到 `answer.txt`；`check.py` 用官方 `scorer.py` 的归一化精确匹配。无公开参考解的题在 `meta.json` 标 `oracle: "absent"`，仍必须通过 `--mode null`。
 - 结果只作本 harness 的难度探针，**不可与公开榜单直接比较**；来源、split、许可证与适配差异见 `docs/reference/eval-task-sources.md`。
 

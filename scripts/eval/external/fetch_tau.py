@@ -182,6 +182,7 @@ def write_tau_task(
             {
                 "split": "held-in",
                 "version": 1,
+                "run_args": ["--max-steps=16"],
                 "source": {
                     "benchmark": BENCHMARK,
                     "url": SOURCE,

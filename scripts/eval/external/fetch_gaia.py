@@ -114,6 +114,7 @@ def write_gaia_task(
             {
                 "split": "held-in",
                 "version": 1,
+                "run_args": ["--max-steps=16"],
                 "oracle": "absent",
                 "oracle_reason": ORACLE_REASON,
                 "source": {
