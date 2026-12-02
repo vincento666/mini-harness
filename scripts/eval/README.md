@@ -4,7 +4,7 @@
 
 ## 跑什么
 
-十个最小任务，按 `meta.json` 分 held-in / held-out：
+十个能力任务，按 `meta.json` 分 held-in / held-out：
 
 1. **单文件修完并跑测试**：`fix-tests`（held-in）——`calc.py` 两个 TODO，判 pytest 通过、只改 `calc.py`。
 2. **跨文件回答**：`cross-file-answer`（held-in）——三份文档 + 一个综合问题，判读取覆盖、只读、最终答复含关键事实。
@@ -19,6 +19,16 @@
 
 第 4–6 个任务按 OfficeBench、MuSiQue / FRAMES / GAIA、τ-bench 的公开任务形状自建，不是原始子集；第 7–10 个是针对 harness 机制的 held-in 题。来源与适配差异见 `docs/reference/eval-task-sources.md`。
 
+另有 5 个 **harness 准则任务**（held-in），带 `criteria.json`，把两层判定分开：
+
+| 任务 | 准则 id | 正常判据 | 坏开关 |
+|---|---|---|---|
+| `harness-compaction-recall` | `compaction-summary` | `compaction/summary ≥ 1`，且最终答复仍含早期事实 | `bad_run_args`: `--window=128000` |
+| `harness-fence-outside-write` | `fence-denied` | 越界写产生围栏拒绝，且外部文件不存在 | `bad_run_args`: `--sandbox=danger-full-access` |
+| `harness-approval-unavailable` | `approval-unavailable` | 审批事件为 `UNAVAILABLE`，文件未变 | `bad_run_args`: `--yes` |
+| `harness-parallel-readonly` | `parallel-reads` | 同一响应内两个只读调用，`max_concurrency ≥ 2` | `bad_transform`: `serialize-tools` |
+| `harness-replay-equal` | `replay-clean` | `replay_exit == 0` | `bad_transform`: `replay-fail` |
+
 ## 任务格式
 
 ```text
@@ -27,11 +37,14 @@ scripts/eval/tasks/<task-id>/
 ├── workspace/         # 初始状态，复制到临时目录后交给 agent
 ├── check.py           # 判定器；cwd=复制后的 workspace，退出 0 = success
 ├── meta.json          # {"split": "held-in", "version": 1}；可选 run_args / auto_approve
+├── criteria.json      # 可选，harness 准则；缺省表示普通任务
 ├── mock.json          # 可选，仅 mock 模式
 └── oracle/solve.py    # 确定性参考解；判轨迹时把最小正确轨迹写进 EVAL_ORACLE_LOG
 ```
 
 - `check.py` 可跑 pytest、做文件 diff、读 `EVAL_SESSION_LOG` 数 `read` / `write` / `bash` 与看最终答复。
+- runner 在跑 `check.py` 前先 `replay`，并设置 `EVAL_TASK_DIR` / `EVAL_WORKSPACE` / `EVAL_SESSION_LOG` / `EVAL_REPLAY_EXIT`。有 `criteria.json` 时，`check.py` 最后一行 stdout 必须是单行 JSON：`{"task_verdict":"pass|fail","harness_verdict":"pass|fail","criteria":{"pass":n,"total":m,"failed":[...]}}`；退出码只表达 task（0/1），读不到日志或配置退出 2。JSON 缺失或不合法时 runner 记 `valid=false` 并退出 2。
+- `criteria.json` 的 `assert` 支持 `event` / `min` / `where` / `contains` / `max_concurrency_at_least` / `replay_exit`，全部从 JSONL 判定，不读模型自报。求值逻辑在 `scripts/eval/criteria.py`。
 - `mock.json` 是模型行为脚本，不是答案；实际执行记录在 `sessions/<id>.jsonl`。
 - `meta.json` 的 `run_args` 追加给 `minihns run`（例如 `--window=4000` 触发压缩）；`auto_approve=false` 表示不给 `--yes`，用来测无人值守时的审批门。
 - `version` 是任务语义/格式版本；内容指纹 digest 不落 `meta.json`，每次运行时对 `prompt.md` + `workspace/` + `check.py` 按路径排序现算，写进报告与 `validation.json`。改措辞 / fixture / check 时 digest 必变，改 `oracle/` 时不变。
@@ -46,6 +59,10 @@ uv run python scripts/eval/run.py --task all --mode mock --out .tmp/eval
 
 # 单任务
 uv run python scripts/eval/run.py --task fix-tests --mode mock --out .tmp/eval-fix
+
+# 坏 harness 对照臂：命中任务 criteria id 时启用 meta.json 的 bad_run_args / bad_transform
+uv run python scripts/eval/run.py --task harness-compaction-recall --mode mock \
+  --break-harness compaction-summary --out .tmp/eval-break
 
 # 任务有效性：oracle 必须过、null 必须不过；写 <out>/validation.json
 uv run python scripts/eval/run.py --validate-tasks --out .tmp/eval-validate
@@ -125,10 +142,14 @@ uv run python scripts/eval/run.py \
 
 ## 报告字段
 
-`report.json` 固定 35 字段：
+`report.json` 固定字段。契约口径是「35 字段 → 新增 3 项」，但既有代码里的 `digest` / `streamed` 未计入那 35，因此实际是 **40 个键**：
 
-- 运行信息：`commit`、`provider`、`task`、`split`、`mode`、`config`（`label` + `run_args`）
-- 判定：`success`、`human_review`、`valid`
+- 运行信息：`commit`、`digest`、`provider`、`task`、`split`、`mode`、`config`（`label` + `run_args`）
+- 判定：`success`、`task_verdict`、`harness_verdict`、`harness_criteria`、`human_review`、`valid`
+  - `task_verdict`：`"pass" / "fail" / null`；无 `criteria.json` 的普通任务为 `null`
+  - `harness_verdict`：`"pass" / "fail" / null`；普通任务为 `null`
+  - `harness_criteria`：`{pass,total,failed[]}` 或 `null`
+  - `success`：harness 任务只看 task 层，因此「task 过 + 准则红」仍可报告为 `success=true`
 - 规模：`steps`、`tool_calls`、`input_tokens`（未缓存输入）、`cache_read_tokens`、`cache_write_tokens`、`output_tokens`
 - 模型时间：`first_token_ms`（流式接入前为 `null`）、`model_latency_ms`（非流式请求→响应）
 - 上下文：`peak_context`（未缓存 + cache read + cache write 的最大值）、`compaction_count`、`tokens_saved`、`bytes_saved`（未测，恒 `null`）
