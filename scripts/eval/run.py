@@ -688,6 +688,7 @@ def compare_summaries(
         **metrics["success"],
         "winner": ci_winner(metrics["success"], lower_is_better=False),
     }
+    power = power_notes()
     payload: dict[str, object] = {
         "task": left.get("task"),
         "split": left.get("split"),
@@ -703,9 +704,15 @@ def compare_summaries(
             "config": right.get("config"),
         },
         "samples_per_side": pairs,
+        "power": power,
+        "underpowered": pairs < power["runs_per_side"],
         "metrics": metrics,
         "attribution": {"faster": faster, "cheaper": cheaper, "stabler": stabler},
-        "note": "配对 bootstrap（1000 次），95% CI；CI 含 0 视为不可分辨。",
+        "note": (
+            "配对 bootstrap（1000 次），95% CI；CI 含 0 视为不可分辨。"
+            f"每侧少于 {power['runs_per_side']} trial 时只报告描述性差异；"
+            "差值 CI 为 0.0..0.0 表示配对差恒定，不代表个体无不确定性。"
+        ),
     }
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "compare.json").write_text(
@@ -718,6 +725,7 @@ def compare_summaries(
         f"- A: `{payload['a']['config']}` ({payload['a']['commit']})",
         f"- B: `{payload['b']['config']}` ({payload['b']['commit']})",
         f"- samples per side: `{pairs}`",
+        f"- power: 分辨 {power['delta_pp']} pp 差异约需每侧 `{power['runs_per_side']}` trial",
         f"- note: {payload['note']}",
         "",
         "## Metrics",
@@ -731,9 +739,15 @@ def compare_summaries(
             or entry["ci_high"] is None
             or entry["ci_low"] <= 0 <= entry["ci_high"]
         )
+        if not distinguishable:
+            label = "否"
+        elif payload["underpowered"]:
+            label = "描述性（样本不足）"
+        else:
+            label = "是"
         lines.append(
             f"| {key} | {entry['a']} | {entry['b']} | {entry['delta']} | "
-            f"{entry['ci_low']} .. {entry['ci_high']} | {distinguishable} |"
+            f"{entry['ci_low']} .. {entry['ci_high']} | {label} |"
         )
     lines += [
         "",
@@ -1226,6 +1240,8 @@ def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]])
         f"- success 95% CI: `{success_ci['low']} .. {success_ci['high']}` ({success_ci['method']})",
         f"- pass@{PASS_K}: `{pass_at_k['value']}`",
         f"- pass^{PASS_K}: `{pass_hat_k['value']}` ({pass_hat_k['groups']} 组)",
+        f"- 口径: `pass@{PASS_K}` 是 {PASS_K} 次里至少 1 次通过的无偏估计；"
+        f"`pass^{PASS_K}` 是连续 {PASS_K} 次全过的组占比",
         f"- power: 分辨 {POWER_DELTA_PP} pp 差异约需每侧 "
         f"`{summary['power']['runs_per_side']}` trial",
         "",

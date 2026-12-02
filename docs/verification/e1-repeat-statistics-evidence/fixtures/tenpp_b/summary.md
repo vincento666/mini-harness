@@ -6,6 +6,7 @@
 - success 95% CI: `0.455 .. 0.55` (bootstrap)
 - pass@3: `0.8759`
 - pass^3: `0.1429` (133 组)
+- 口径: `pass@3` 是 3 次里至少 1 次通过的无偏估计；`pass^3` 是连续 3 次全过的组占比
 - power: 分辨 10 pp 差异约需每侧 `193` trial
 
 ## Metrics

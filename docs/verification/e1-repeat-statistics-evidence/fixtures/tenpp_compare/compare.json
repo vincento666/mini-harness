@@ -19,6 +19,13 @@
     }
   },
   "samples_per_side": 400,
+  "power": {
+    "delta_pp": 10,
+    "runs_per_side": 193,
+    "level": 0.95,
+    "note": "p=0.5 最坏情形、95% CI 半宽 < 5 pp；低于此样本量只报告描述性差异。"
+  },
+  "underpowered": false,
   "metrics": {
     "success": {
       "a": 0.4,
@@ -182,5 +189,5 @@
       "winner": "b"
     }
   },
-  "note": "配对 bootstrap（1000 次），95% CI；CI 含 0 视为不可分辨。"
+  "note": "配对 bootstrap（1000 次），95% CI；CI 含 0 视为不可分辨。每侧少于 193 trial 时只报告描述性差异；差值 CI 为 0.0..0.0 表示配对差恒定，不代表个体无不确定性。"
 }

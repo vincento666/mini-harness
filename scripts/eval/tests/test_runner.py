@@ -1024,7 +1024,9 @@ def test_summary_has_ci_pass_and_power(tmp_path: Path) -> None:
     assert len(summary["samples"]["success"]) == 5
     assert summary["power"]["delta_pp"] == 10
     assert summary["power"]["runs_per_side"] == 193
-    assert (out / "summary.md").read_text(encoding="utf-8").count("95%") >= 1
+    summary_md = (out / "summary.md").read_text(encoding="utf-8")
+    assert summary_md.count("95%") >= 1
+    assert "至少 1 次通过" in summary_md
 
 
 def test_pass_metrics_counts_full_groups() -> None:
@@ -1090,6 +1092,8 @@ def test_compare_summaries_a_equals_b_ci_contains_zero(tmp_path: Path) -> None:
     assert stabler["ci_low"] <= 0 <= stabler["ci_high"]
     assert stabler["winner"] == "insufficient"
     assert payload["samples_per_side"] == 40
+    assert payload["power"]["runs_per_side"] == 193
+    assert payload["underpowered"] is True
 
 
 def test_compare_summaries_detects_ten_point_difference(tmp_path: Path) -> None:
