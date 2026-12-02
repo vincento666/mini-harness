@@ -42,6 +42,7 @@ FIELDS = [
     "max_concurrency",
     "approvals",
     "denials",
+    "approval_unavailable",
     "replay",
     "cost_usd",
     "config",
@@ -498,3 +499,242 @@ def test_compare_attribution_direction(tmp_path: Path) -> None:
     assert payload["attribution"]["faster"]["winner"] == "b"
     assert payload["attribution"]["cheaper"]["winner"] == "a"
     assert payload["attribution"]["stabler"]["winner"] == "insufficient"
+
+
+def unit_args(**overrides: object) -> argparse.Namespace:
+    values: dict[str, object] = {
+        "mode": "mock",
+        "provider": None,
+        "model": None,
+        "base_url": None,
+        "api_key_env": None,
+        "input_price_per_mtok": None,
+        "cache_read_price_per_mtok": None,
+        "output_price_per_mtok": None,
+        "config_label": "default",
+        "run_arg": [],
+        "repeat": 1,
+    }
+    values.update(overrides)
+    return argparse.Namespace(**values)
+
+
+def test_report_separates_final_answer_from_reasoning(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "sep", "held-in", "answer the question\n")
+    (root / "sep" / "mock.json").write_text(
+        json.dumps(
+            [
+                {
+                    "content": "先读 note.txt",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": "c1", "name": "read", "arguments": {"file_path": "note.txt"}}
+                    ],
+                    "blocks": [
+                        {"type": "reasoning", "text": "我需要先看看文件"},
+                        {"type": "text", "text": "先读 note.txt"},
+                        {
+                            "type": "tool-call",
+                            "id": "c1",
+                            "name": "read",
+                            "arguments": {"file_path": "note.txt"},
+                        },
+                    ],
+                    "reasoning_deltas": ["我需要先看看文件"],
+                    "usage": {"input_tokens": 5, "output_tokens": 3},
+                },
+                {
+                    "content": "最终答复：clean",
+                    "finish_reason": "stop",
+                    "blocks": [
+                        {"type": "reasoning", "text": "答案就是 clean"},
+                        {"type": "text", "text": "最终答复：clean"},
+                    ],
+                    "reasoning_deltas": ["答案就是 clean"],
+                    "usage": {"input_tokens": 7, "output_tokens": 4},
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.run_task(unit_args(), "sep", root / "sep", out) == 0
+
+    text = (out / "report.md").read_text(encoding="utf-8")
+    final_section = text.split("## Final answer")[1].split("## Reasoning")[0]
+    assert "最终答复：clean" in final_section
+    assert "[thinking]" not in final_section
+    reasoning_section = text.split("## Reasoning")[1].split("## Agent output")[0]
+    assert "我需要先看看文件" in reasoning_section
+    assert "答案就是 clean" in reasoning_section
+
+
+def test_truncated_run_reports_no_final_answer(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "trunc", "held-in", "loop forever\n")
+    (root / "trunc" / "mock.json").write_text(
+        json.dumps(
+            [
+                {
+                    "content": "",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": "c1", "name": "read", "arguments": {"file_path": "note.txt"}}
+                    ],
+                    "reasoning_deltas": ["再读一次"],
+                    "usage": {"input_tokens": 5, "output_tokens": 2},
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.run_task(unit_args(run_arg=["--max-steps=1"]), "trunc", root / "trunc", out) == 0
+
+    text = (out / "report.md").read_text(encoding="utf-8")
+    final_section = text.split("## Final answer")[1].split("## Reasoning")[0]
+    assert "(no final answer" in final_section
+    assert "再读一次" not in final_section
+
+
+def test_repeat_writes_summary_with_variance(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "fix-tests", "--mode", "mock", "--repeat", "3", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    for index in (1, 2, 3):
+        assert (out / f"run-{index}" / "report.json").is_file()
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert summary["runs"] == 3
+    assert summary["successes"] == 3
+    assert summary["success_rate"] == 1.0
+    assert summary["metrics"]["steps"]["count"] == 3
+    assert summary["metrics"]["steps"]["mean"] == 3.0
+    assert summary["metrics"]["steps"]["std"] == 0.0
+    assert (out / "summary.md").is_file()
+
+
+def test_task_meta_auto_approve_false_records_unavailable(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "denied", "held-in", "write the file\n")
+    task = root / "denied"
+    (task / "meta.json").write_text(
+        json.dumps({"split": "held-in", "auto_approve": False}),
+        encoding="utf-8",
+    )
+    (task / "mock.json").write_text(
+        json.dumps(
+            [
+                {
+                    "content": "写入",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {
+                            "id": "c1",
+                            "name": "write",
+                            "arguments": {"file_path": "note.txt", "content": "changed\n"},
+                        }
+                    ],
+                    "usage": {"input_tokens": 5, "output_tokens": 2},
+                },
+                {
+                    "content": "写入被拒绝",
+                    "finish_reason": "stop",
+                    "usage": {"input_tokens": 5, "output_tokens": 2},
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (task / "check.py").write_text(
+        "\n".join(
+            [
+                "import json, os",
+                "from pathlib import Path",
+                "log = Path(os.environ['EVAL_SESSION_LOG']).read_text(encoding='utf-8')",
+                "records = [json.loads(line) for line in log.splitlines() if line.strip()]",
+                "decisions = [",
+                "    r['payload'].get('decision')",
+                "    for r in records",
+                "    if r.get('type') == 'approval/response'",
+                "]",
+                "assert 'UNAVAILABLE' in decisions, decisions",
+                "assert Path('note.txt').read_text(encoding='utf-8') == 'clean\\n'",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.run_task(unit_args(), "denied", task, out) == 0
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["success"] is True
+    assert report["approval_unavailable"] == 1
+    assert report["approvals"] == 0
+    assert report["denials"] == 0
+
+
+def test_task_meta_run_args_are_appended(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "meta-args", "held-in", "do nothing\n")
+    task = root / "meta-args"
+    (task / "meta.json").write_text(
+        json.dumps({"split": "held-in", "run_args": ["--max-steps=2"]}),
+        encoding="utf-8",
+    )
+    (task / "mock.json").write_text(
+        json.dumps([{"content": "done", "finish_reason": "stop", "usage": {"input_tokens": 1}}]),
+        encoding="utf-8",
+    )
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.run_task(unit_args(), "meta-args", task, out) == 0
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["config"]["run_args"] == ["--max-steps=2"]
+
+
+def test_cost_usd_uses_explicit_prices(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run(
+        "--task",
+        "fix-tests",
+        "--mode",
+        "mock",
+        "--input-price-per-mtok",
+        "0.06",
+        "--output-price-per-mtok",
+        "1.96",
+        "--out",
+        str(out),
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["cost_usd"] == 3.2e-05
+
+
+def test_new_feedback_tasks_mock(tmp_path: Path) -> None:
+    expected = {
+        "long-context-audit": {"compaction_count": 1, "steps": 3},
+        "tool-failure-recovery": {"steps": 5},
+        "tool-timeout-recovery": {"steps": 5},
+        "approval-required-write": {"approval_unavailable": 1},
+    }
+    for task, checks in expected.items():
+        out = tmp_path / task
+        proc = run("--task", task, "--mode", "mock", "--out", str(out))
+        assert proc.returncode == 0, (task, proc.stderr)
+        report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+        assert report["success"] is True, (task, (out / "report.md").read_text())
+        assert report["split"] == "held-in"
+        for field, floor in checks.items():
+            assert report[field] >= floor, (task, field, report[field])

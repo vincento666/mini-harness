@@ -30,3 +30,13 @@
 - 每类 1 个任务，共 3 个；`split` 均为 `held-in`，不冒充 held-out 泛化结论。
 - mock 报告在 `docs/verification/eval/2026-12-02/mock/`；真实端点报告在 `docs/verification/eval/2026-12-02/<task>/`（2026-12-02 经用户授权，qwen3.8，3/3 success）。
 - 新任务不改变 E1 的定位：不进门禁、不进 CI、不作模型排名（ADR-0034）。
+
+## Terminal-Bench 2.0（真实题目，非自建）
+
+- 来源：Terminal-Bench 2.0 数据集 `terminal-bench/terminal-bench-2`（89 题，<https://github.com/laude-institute/terminal-bench>），2026-12-02 用 `harbor download` 拉到本地 `/tmp/tb2/terminal-bench-2/`。任务文本、镜像、`tests/` 都是原始内容，未改写。
+- 适配差异：`scripts/eval/tb2_docker.py` 不走 Harbor 编排，只用本地 Docker 起题目镜像；为让 `minihns` 能跑，镜像里额外装 Python/`uv` 与本地构建的 wheel，这不属于题目本身。成功判定读容器内 `/logs/verifier/reward.txt`，因为题目 `test.sh` 的退出码恒为 0。
+- 已跑的少量样本（qwen3.8-27b，`--max-steps 30`）：
+  - `fix-git`（easy，5 分钟专家时间）：2 passed，reward=1。
+  - `crack-7z-hash`（medium，5 分钟）：30 步上限用尽，仍写出 `solution.txt`；verifier 2 failed，reward=0。这条同时暴露「步数预算截断」与「无最终答复」两种 harness 行为。
+  - `cobol-modernization`（easy，20 分钟）：40 步上限用尽，未产出 `program.py`，reward=0；模型把预算花在联网查 GnuCOBOL 源码上。
+- 这些结果只作本 harness 的难度探针，不与公开榜单排名比较；样本量不足以得出模型能力结论。

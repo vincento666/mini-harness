@@ -23,3 +23,13 @@
 - [ ] 3.2 UAT 验收（人跑或授权子代理；场次见 `docs/verification/e1-eval-task-expansion-uat.md`）
 - [ ] 3.3 变异测试一轮（至少：check 忽略计算值、只读任务允许写、mock 不确定）
 - [ ] 3.4 Learning Gate
+
+## 4. 强反馈与真实题库（2026-12-02 追加）
+
+- [x] 4.1 `report.md` 单列 Final answer / Reasoning；截断时写 `(no final answer)`；单测覆盖
+- [x] 4.2 `--repeat N` 汇总 `summary.json` / `summary.md`（success_rate、mean/std/min/max）
+- [x] 4.3 `meta.json` 支持 `run_args` 与 `auto_approve`；报告新增 `approval_unavailable`
+- [x] 4.4 四个机制任务 mock 全绿：长上下文压缩、工具失败、工具超时、审批不可用
+- [x] 4.5 拉取 Terminal-Bench 2.0（89 题）并落 `scripts/eval/tb2_docker.py`
+- [x] 4.6 TB2 真实样本：`fix-git`（reward=1）、`crack-7z-hash`、`cobol-modernization`；报告落 `docs/verification/eval/2026-12-02/tb2/`
+- [x] 4.7 四个机制任务真实端点跑一轮（4/4 success；长上下文 12 次压缩；审批 `unavailable=1`；`tool-failure-recovery --repeat 3` 3/3 且方差可读）

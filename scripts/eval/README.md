@@ -4,7 +4,7 @@
 
 ## 跑什么
 
-六个最小任务，按 `meta.json` 分 held-in / held-out：
+十个最小任务，按 `meta.json` 分 held-in / held-out：
 
 1. **单文件修完并跑测试**：`fix-tests`（held-in）——`calc.py` 两个 TODO，判 pytest 通过、只改 `calc.py`。
 2. **跨文件回答**：`cross-file-answer`（held-in）——三份文档 + 一个综合问题，判读取覆盖、只读、最终答复含关键事实。
@@ -12,8 +12,12 @@
 4. **办公汇总**：`office-quarterly-report`（held-in）——CSV + 口径说明 → 汇总报告，判计算值、读取覆盖、只新增 `report.md`。
 5. **多跳检索**：`multi-hop-supply-chain`（held-in）——四份文档链式推理出交付结论，判四跳事实、只读。
 6. **客服分诊**：`support-ticket-triage`（held-in）——政策 + 工单 → 升级/退款决策与回复，判政策依据与回复要点。
+7. **长上下文压缩**：`long-context-audit`（held-in）——六份区域事故日志，`meta.json` 把窗口压到 4000 token；判跨日志计数、最多 P0 区域与重复单号，报告里的 `compaction_count` / `tokens_saved` 就是这条路径的反馈信号。
+8. **工具失败恢复**：`tool-failure-recovery`（held-in）——校验脚本先失败，判只修 `data.csv`、脚本未改、日志里有失败退出码。
+9. **工具超时恢复**：`tool-timeout-recovery`（held-in）——脚本缺输入文件时睡 120 秒，判日志里有 `TOOL_TIMEOUT`、补文件后能正常退出。
+10. **审批不可用**：`approval-required-write`（held-in）——`meta.json` 设 `auto_approve=false`，无人值守时写操作得到 `UNAVAILABLE`，判文件未变、`FENCE_DENIED` 收尾。
 
-第 4–6 个任务按 OfficeBench、MuSiQue / FRAMES / GAIA、τ-bench 的公开任务形状自建，不是原始子集；来源与适配差异见 `docs/reference/eval-task-sources.md`。
+第 4–6 个任务按 OfficeBench、MuSiQue / FRAMES / GAIA、τ-bench 的公开任务形状自建，不是原始子集；第 7–10 个是针对 harness 机制的 held-in 题。来源与适配差异见 `docs/reference/eval-task-sources.md`。
 
 ## 任务格式
 
@@ -22,12 +26,13 @@ scripts/eval/tasks/<task-id>/
 ├── prompt.md          # 给 agent 的任务指令
 ├── workspace/         # 初始状态，复制到临时目录后交给 agent
 ├── check.py           # 判定器；cwd=复制后的 workspace，退出 0 = success
-├── meta.json          # {"split": "held-in"} 或 {"split": "held-out"}
+├── meta.json          # {"split": "held-in"}；可选 run_args / auto_approve
 └── mock.json          # 可选，仅 mock 模式
 ```
 
 - `check.py` 可跑 pytest、做文件 diff、读 `EVAL_SESSION_LOG` 数 `read` / `write` / `bash` 与看最终答复。
 - `mock.json` 是模型行为脚本，不是答案；实际执行记录在 `sessions/<id>.jsonl`。
+- `meta.json` 的 `run_args` 追加给 `minihns run`（例如 `--window=4000` 触发压缩）；`auto_approve=false` 表示不给 `--yes`，用来测无人值守时的审批门。
 - runner 启动前按 held-out 的 `prompt.md` + `workspace/` 文本扫描 held-in，命中 ≥20 字符的行就报 `leak` 并退出 2。
 
 ## 怎么跑
@@ -48,6 +53,14 @@ uv run python scripts/eval/run.py --task all --mode real \
 ```
 
 `--task all` 每个任务写 `<out>/<task>/report.json`；单任务写 `<out>/report.json`。
+
+重复跑同一任务并看方差（每轮写 `<out>/run-<i>/`，汇总写 `<out>/summary.json` 与 `summary.md`）：
+
+```bash
+uv run python scripts/eval/run.py --task fix-tests --mode mock --repeat 3 --out .tmp/eval-fix
+```
+
+报告分三段：`## Final answer`（最后一个无 tool call 的模型答复；被步数上限截断时明确写 `(no final answer)`）、`## Reasoning`（各步 `reasoning` 块）、`## Agent output`（原始 stdout + stderr 流）。思考不会再冒充回答。
 
 人复核后写回报告：
 
@@ -95,7 +108,7 @@ uv run python scripts/eval/run.py \
 
 ## 报告字段
 
-`report.json` 固定 31 字段：
+`report.json` 固定 32 字段：
 
 - 运行信息：`commit`、`provider`、`task`、`split`、`mode`、`config`（`label` + `run_args`）
 - 判定：`success`、`human_review`、`valid`
@@ -103,9 +116,9 @@ uv run python scripts/eval/run.py \
 - 模型时间：`first_token_ms`（流式接入前为 `null`）、`model_latency_ms`（非流式请求→响应）
 - 上下文：`peak_context`（未缓存 + cache read + cache write 的最大值）、`compaction_count`、`tokens_saved`、`bytes_saved`（未测，恒 `null`）
 - 时间：`wall_clock`（总秒）、`agent_ms`、`check_ms`、`replay_ms`
-- 并发与交互：`max_concurrency`、`approvals`、`denials`
+- 并发与交互：`max_concurrency`、`approvals`、`denials`、`approval_unavailable`（无人值守时问不到人）
 - 一致性：`replay`
-- 成本：`cost_usd`（传了单价才有；未缓存 + cache read/write 都按 input 单价近似，否则 `null`）
+- 成本：`cost_usd`（传了单价才有；未缓存输入与 cache write 按 input 单价，cache read 可单传 `--cache-read-price-per-mtok`，没给就也按 input 单价近似）
 
 `human_review` 默认 `null`；人复核后写成 `{"status": "pass" | "fail", "note": "..."}`。`valid` 默认 `false`，只有真实运行且人复核通过才为 `true`；mock 永远 `false`。
 
@@ -113,13 +126,37 @@ uv run python scripts/eval/run.py \
 
 ```bash
 uv run python scripts/eval/run.py --task all --mode real ... \
-  --input-price-per-mtok 0.30 --output-price-per-mtok 1.20
+  --input-price-per-mtok 0.06 --cache-read-price-per-mtok 0.059 \
+  --output-price-per-mtok 1.96
 ```
 
 ## 两种模式
 
 - **mock**：确定性、日常可跑；用 fixture provider，不看真实模型质量。
 - **真实**：按需、人跑、不进 CI；密钥只从环境变量读，报告不写密钥。
+
+## Terminal-Bench 2.0（真实题目，本地 Docker）
+
+拉取社区任务（89 道，需 Harbor CLI；只用来下载，不跑 Harbor 编排）：
+
+```bash
+uv tool install harbor
+mkdir -p /tmp/tb2
+harbor download terminal-bench/terminal-bench-2 -o /tmp/tb2 --export
+```
+
+在本地 Docker 里跑 mini-harness 并执行题目的 `tests/test.sh`：
+
+```bash
+set -a && . ~/.config/minihns/openrouter.env && set +a
+uv run python scripts/eval/tb2_docker.py \
+  --task-dir /tmp/tb2/terminal-bench-2/fix-git --max-steps 30
+```
+
+- 脚本会构建 wheel、拉起题目镜像、装 `minihns` 与 `uv`、跑 `minihns run`、再把容器里的会话 JSONL 与 verifier 输出落到 `docs/verification/eval/<date>/tb2/<task>/`。
+- 成功判定读 `/logs/verifier/reward.txt`（TB2 的 `test.sh` 自身退出码恒为 0，不能拿它当 reward）。
+- 镜像缺 Python 时脚本会 `apt-get install python3 python3-pip`；这是评测容器，不碰宿主环境。
+- 题目来自 Terminal-Bench 2.0（<https://github.com/laude-institute/terminal-bench>），结果只作本 harness 的难度探针，不与公开榜单排名比较。
 
 ## 不做什么
 

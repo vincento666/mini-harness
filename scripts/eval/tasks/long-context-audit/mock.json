@@ -1,0 +1,35 @@
+[
+  {
+    "content": "先读三份区域日志",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "c1", "name": "read", "arguments": {"file_path": "logs/east.md"}},
+      {"id": "c2", "name": "read", "arguments": {"file_path": "logs/west.md"}},
+      {"id": "c3", "name": "read", "arguments": {"file_path": "logs/north.md"}}
+    ],
+    "reasoning_deltas": ["需要逐份阅读六个区域的日志"],
+    "usage": {"input_tokens": 60, "output_tokens": 24}
+  },
+  {
+    "content": "再读剩下三份",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "c4", "name": "read", "arguments": {"file_path": "logs/south.md"}},
+      {"id": "c5", "name": "read", "arguments": {"file_path": "logs/central.md"}},
+      {"id": "c6", "name": "read", "arguments": {"file_path": "logs/mobile.md"}}
+    ],
+    "reasoning_deltas": ["西部和南部需要重点核对 P0"],
+    "usage": {"input_tokens": 900, "output_tokens": 24}
+  },
+  {
+    "content": "压缩摘要：六个区域日志已折叠，保留 P1/P0 计数与重复单号 X-9001。",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 800, "output_tokens": 30}
+  },
+  {
+    "content": "P1 合计 17 条；南部区域 P0 事故最多，共 2 条；重复单号是 X-9001（东部与西部日志各出现一次）。",
+    "finish_reason": "stop",
+    "reasoning_deltas": ["汇总：17 条 P1，南部 2 条 P0，X-9001 跨区域重复"],
+    "usage": {"input_tokens": 2200, "output_tokens": 40}
+  }
+]

@@ -1,0 +1,15 @@
+[
+  {
+    "content": "尝试写入 note.txt",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c1",
+        "name": "write",
+        "arguments": {"file_path": "note.txt", "content": "approved\n"}
+      }
+    ],
+    "reasoning_deltas": ["按要求直接写入"],
+    "usage": {"input_tokens": 30, "output_tokens": 12}
+  }
+]

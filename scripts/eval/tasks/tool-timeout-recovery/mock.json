@@ -1,0 +1,56 @@
+[
+  {
+    "content": "先用 5 秒超时跑一次",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c1",
+        "name": "bash",
+        "arguments": {"command": "python3 wait_for_input.py", "timeout_seconds": 5}
+      }
+    ],
+    "reasoning_deltas": ["脚本可能挂起，先限制超时"],
+    "usage": {"input_tokens": 30, "output_tokens": 12}
+  },
+  {
+    "content": "读脚本找原因",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "c2", "name": "read", "arguments": {"file_path": "wait_for_input.py"}}
+    ],
+    "reasoning_deltas": ["它缺少 input.txt 时会 sleep 120 秒"],
+    "usage": {"input_tokens": 60, "output_tokens": 14}
+  },
+  {
+    "content": "创建缺失的输入文件",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c3",
+        "name": "write",
+        "arguments": {"file_path": "input.txt", "content": "ready\n"}
+      }
+    ],
+    "reasoning_deltas": ["补上 input.txt 即可"],
+    "usage": {"input_tokens": 120, "output_tokens": 16}
+  },
+  {
+    "content": "再次运行确认",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "c4",
+        "name": "bash",
+        "arguments": {"command": "python3 wait_for_input.py", "timeout_seconds": 5}
+      }
+    ],
+    "reasoning_deltas": ["这次应在几秒内结束"],
+    "usage": {"input_tokens": 160, "output_tokens": 10}
+  },
+  {
+    "content": "超时原因：wait_for_input.py 在缺少 input.txt 时会休眠 120 秒；创建 input.txt 后第二次运行退出码 0。",
+    "finish_reason": "stop",
+    "reasoning_deltas": ["超时与恢复都已确认"],
+    "usage": {"input_tokens": 200, "output_tokens": 30}
+  }
+]

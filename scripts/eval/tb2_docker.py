@@ -1,0 +1,421 @@
+#!/usr/bin/env python3
+"""Run mini-harness on a local Terminal-Bench 2.0 task inside Docker.
+
+The task directory must contain ``task.toml``, ``instruction.md`` and ``tests/``
+(the layout produced by ``harbor download terminal-bench/terminal-bench-2``).
+This runner only drives Docker locally; it does not use the Harbor orchestrator.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import tomllib
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_OUT_ROOT = REPO_ROOT / "docs" / "verification" / "eval"
+DEFAULT_AGENT_TIMEOUT = 900.0
+
+
+def task_config(task_dir: Path) -> dict[str, object]:
+    data = tomllib.loads((task_dir / "task.toml").read_text(encoding="utf-8"))
+    task = data.get("task") or {}
+    environment = data.get("environment") or {}
+    agent = data.get("agent") or {}
+    image = environment.get("docker_image")
+    if not isinstance(image, str) or not image:
+        raise ValueError(f"{task_dir}: task.toml missing environment.docker_image")
+    name = task.get("name")
+    task_id = name.rsplit("/", 1)[-1] if isinstance(name, str) else task_dir.name
+    timeout = agent.get("timeout_sec", DEFAULT_AGENT_TIMEOUT)
+    return {
+        "task": task_id,
+        "image": image,
+        "agent_timeout": float(timeout)
+        if isinstance(timeout, (int, float))
+        else DEFAULT_AGENT_TIMEOUT,
+    }
+
+
+def build_wheel(out_dir: Path) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["uv", "build", "--wheel", "--out-dir", str(out_dir)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "uv build failed")
+    wheels = sorted(out_dir.glob("mini_harness-*.whl"), key=lambda path: path.stat().st_mtime)
+    if not wheels:
+        raise RuntimeError(f"no mini_harness wheel under {out_dir}")
+    return wheels[-1]
+
+
+def run_args(args: argparse.Namespace) -> list[str]:
+    flags = [
+        "--workspace",
+        "/app",
+        "--session-dir",
+        "/logs/agent",
+        "--stream",
+        "--yes",
+        "--provider",
+        args.provider,
+        "--model",
+        args.model,
+        "--max-steps",
+        str(args.max_steps),
+        "--window",
+        str(args.window),
+    ]
+    if args.base_url:
+        flags += ["--base-url", args.base_url]
+    flags += ["--api-key-env", args.api_key_env]
+    return flags
+
+
+def summarize_log(path: Path) -> dict[str, object]:
+    steps = tool_calls = input_tokens = cache_read = cache_write = output_tokens = 0
+    peak_context = compaction_count = tokens_saved = approvals = denials = unavailable = 0
+    stop_reason: str | None = None
+    final_answer: str | None = None
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            event = record.get("type")
+            payload = record.get("payload") or {}
+            if event == "step/start":
+                steps += 1
+            elif event == "tool/call":
+                tool_calls += 1
+            elif event == "step/end":
+                stop_reason = payload.get("stop_reason")
+            elif event == "model/response" and not payload.get("purpose"):
+                usage = payload.get("usage") or {}
+                uncached = int(usage.get("input_tokens", 0) or 0)
+                cached = int(usage.get("cache_read_tokens", 0) or 0)
+                written = int(usage.get("cache_write_tokens", 0) or 0)
+                input_tokens += uncached
+                cache_read += cached
+                cache_write += written
+                output_tokens += int(usage.get("output_tokens", 0) or 0)
+                peak_context = max(peak_context, uncached + cached + written)
+                content = payload.get("content")
+                if isinstance(content, str) and content.strip() and not payload.get("tool_calls"):
+                    final_answer = content.strip()
+            elif event == "compaction/summary":
+                compaction_count += 1
+                before = int(payload.get("tokens_before", 0) or 0)
+                after = int(payload.get("tokens_after", 0) or 0)
+                tokens_saved += max(0, before - after)
+            elif event == "approval/response":
+                decision = payload.get("decision")
+                if decision == "APPROVED":
+                    approvals += 1
+                elif decision == "DENIED":
+                    denials += 1
+                elif decision == "UNAVAILABLE":
+                    unavailable += 1
+    return {
+        "steps": steps,
+        "tool_calls": tool_calls,
+        "input_tokens": input_tokens,
+        "cache_read_tokens": cache_read,
+        "cache_write_tokens": cache_write,
+        "output_tokens": output_tokens,
+        "peak_context": peak_context,
+        "compaction_count": compaction_count,
+        "tokens_saved": tokens_saved,
+        "approvals": approvals,
+        "denials": denials,
+        "approval_unavailable": unavailable,
+        "stop_reason": stop_reason,
+        "final_answer": final_answer,
+    }
+
+
+def git_commit() -> str:
+    result = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.stdout.strip() or "unknown"
+
+
+def docker(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["docker", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout,
+    )
+
+
+def write_report(
+    out_dir: Path, report: dict[str, object], agent_output: str, verify_output: str
+) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    lines = [
+        f"# Terminal-Bench 2.0 report: {report['task']}",
+        "",
+        f"- image: `{report['image']}`",
+        f"- commit: `{report['commit']}`",
+        f"- provider / model: `{report['provider']}` / `{report['model']}`",
+        f"- max_steps / window: `{report['max_steps']}` / `{report['window']}`",
+        f"- success: `{report['success']}`",
+        f"- agent exit: `{report['agent_exit']}` (timed out `{report['agent_timed_out']}`)",
+        f"- verifier exit: `{report['verifier_exit']}` (reward `{report['reward']}`)",
+        f"- stop_reason: `{report['stop_reason']}`",
+        f"- steps / tool_calls: `{report['steps']}` / `{report['tool_calls']}`",
+        f"- tokens: `{report['input_tokens']}` in / `{report['cache_read_tokens']}` cache read / "
+        f"`{report['output_tokens']}` out",
+        f"- peak_context: `{report['peak_context']}`",
+        f"- compaction: `{report['compaction_count']}` (saved `{report['tokens_saved']}`)",
+        f"- approvals / denials / unavailable: `{report['approvals']}` / "
+        f"`{report['denials']}` / `{report['approval_unavailable']}`",
+        f"- duration: `{report['duration_sec']}s`",
+        f"- session log: `{report['session_log']}`",
+        "",
+        "## Final answer",
+        "",
+        "```text",
+        str(report["final_answer"] or "(no final answer)"),
+        "```",
+        "",
+        "## Agent output",
+        "",
+        "```text",
+        agent_output.strip() or "(no output)",
+        "```",
+        "",
+        "## Verifier output",
+        "",
+        "```text",
+        verify_output.strip() or "(no output)",
+        "```",
+        "",
+    ]
+    (out_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run mini-harness on a local TB2 task in Docker")
+    parser.add_argument("--task-dir", type=Path, required=True)
+    parser.add_argument("--image", default=None, help="override task.toml docker_image")
+    parser.add_argument("--provider", default="openrouter")
+    parser.add_argument("--model", default="qwen/qwen3.8-27b")
+    parser.add_argument("--api-key-env", default="OPENROUTER_API_KEY")
+    parser.add_argument("--base-url", default=None)
+    parser.add_argument("--max-steps", type=int, default=40)
+    parser.add_argument("--window", type=int, default=128000)
+    parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--wheel", type=Path, default=None)
+    parser.add_argument("--keep-container", action="store_true")
+    parser.add_argument("--skip-verify", action="store_true")
+    parser.add_argument("--input-price-per-mtok", type=float, default=None)
+    parser.add_argument("--output-price-per-mtok", type=float, default=None)
+    args = parser.parse_args(argv)
+
+    config = task_config(args.task_dir)
+    image = args.image or str(config["image"])
+    task_id = str(config["task"])
+    out_dir = args.out or DEFAULT_OUT_ROOT / datetime.now().strftime("%Y-%m-%d") / "tb2" / task_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    api_key = os.environ.get(args.api_key_env)
+    if not api_key:
+        print(f"missing {args.api_key_env}", file=sys.stderr)
+        return 2
+
+    wheel = args.wheel or build_wheel(out_dir / "dist")
+    container = f"tb2-{task_id}-{uuid.uuid4().hex[:8]}"
+    started = time.monotonic()
+    agent_exit = -1
+    verifier_exit = -1
+    agent_timed_out = False
+    agent_output = ""
+    verify_output = ""
+    session_log = out_dir / "session.jsonl"
+
+    try:
+        created = docker(
+            "run",
+            "-d",
+            "--name",
+            container,
+            "-v",
+            f"{(args.task_dir / 'tests').resolve()}:/tests:ro",
+            "-w",
+            "/app",
+            image,
+            "sleep",
+            "infinity",
+        )
+        if created.returncode != 0:
+            print(created.stderr.strip(), file=sys.stderr)
+            return 1
+        remote_wheel = f"/tmp/{wheel.name}"
+        for source, target in (
+            (wheel, remote_wheel),
+            (args.task_dir / "instruction.md", "/tmp/instruction.md"),
+        ):
+            copied = docker("cp", str(source), f"{container}:{target}")
+            if copied.returncode != 0:
+                print(copied.stderr.strip(), file=sys.stderr)
+                return 1
+        probe = docker("exec", container, "sh", "-c", "python3 -m pip --version")
+        if probe.returncode != 0:
+            apt = docker(
+                "exec",
+                container,
+                "sh",
+                "-c",
+                "apt-get update -qq && apt-get install -y -qq python3 python3-pip",
+                timeout=600,
+            )
+            if apt.returncode != 0:
+                print(apt.stdout + apt.stderr, file=sys.stderr)
+                return 1
+        installed = docker(
+            "exec",
+            container,
+            "python3",
+            "-m",
+            "pip",
+            "install",
+            "--quiet",
+            "--break-system-packages",
+            remote_wheel,
+            "uv",
+            timeout=300,
+        )
+        if installed.returncode != 0:
+            print(installed.stderr.strip(), file=sys.stderr)
+            return 1
+        docker("exec", container, "mkdir", "-p", "/logs/agent")
+        instruction = (args.task_dir / "instruction.md").read_text(encoding="utf-8")
+        agent_started = time.monotonic()
+        try:
+            agent = subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    "-e",
+                    f"{args.api_key_env}={api_key}",
+                    "-w",
+                    "/app",
+                    container,
+                    "minihns",
+                    "run",
+                    "-p",
+                    instruction,
+                    *run_args(args),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=float(config["agent_timeout"]),
+            )
+            agent_exit = agent.returncode
+            agent_output = agent.stdout + agent.stderr
+        except subprocess.TimeoutExpired as exc:
+            agent_timed_out = True
+            agent_output = (exc.stdout or "") + (exc.stderr or "")
+            if isinstance(agent_output, bytes):
+                agent_output = agent_output.decode("utf-8", errors="replace")
+        agent_sec = round(time.monotonic() - agent_started, 1)
+
+        copied = docker("exec", container, "sh", "-c", "cat /logs/agent/*.jsonl")
+        if copied.returncode == 0 and copied.stdout.strip():
+            session_log.write_text(copied.stdout, encoding="utf-8")
+        else:
+            print("warning: session log not found in container", file=sys.stderr)
+        metrics = summarize_log(session_log)
+
+        reward: str | None = None
+        if not args.skip_verify:
+            try:
+                verify = subprocess.run(
+                    ["docker", "exec", "-w", "/app", container, "bash", "/tests/test.sh"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=float(config["agent_timeout"]),
+                )
+                verifier_exit = verify.returncode
+                verify_output = verify.stdout + verify.stderr
+            except subprocess.TimeoutExpired as exc:
+                verifier_exit = 124
+                verify_output = str(exc)
+            reward_result = docker("exec", container, "cat", "/logs/verifier/reward.txt")
+            if reward_result.returncode == 0:
+                reward = reward_result.stdout.strip()
+
+        cost = None
+        if args.input_price_per_mtok is not None and args.output_price_per_mtok is not None:
+            billed = (
+                int(metrics["input_tokens"])
+                + int(metrics["cache_read_tokens"])
+                + int(metrics["cache_write_tokens"])
+            )
+            cost = round(
+                (
+                    billed * args.input_price_per_mtok
+                    + int(metrics["output_tokens"]) * args.output_price_per_mtok
+                )
+                / 1_000_000,
+                6,
+            )
+
+        report: dict[str, object] = {
+            "task": task_id,
+            "image": image,
+            "commit": git_commit(),
+            "provider": args.provider,
+            "model": args.model,
+            "max_steps": args.max_steps,
+            "window": args.window,
+            "agent_exit": agent_exit,
+            "agent_timed_out": agent_timed_out,
+            "agent_sec": agent_sec,
+            "verifier_exit": verifier_exit,
+            "reward": reward,
+            "success": (reward == "1") if reward is not None else verifier_exit == 0,
+            **metrics,
+            "duration_sec": round(time.monotonic() - started, 1),
+            "session_log": str(session_log),
+            "cost_usd": cost,
+        }
+        write_report(out_dir, report, agent_output, verify_output)
+        print(
+            f"[{task_id}] report: {out_dir / 'report.json'} success: {report['success']} "
+            f"steps: {metrics['steps']} tool_calls: {metrics['tool_calls']} "
+            f"stop: {metrics['stop_reason']}"
+        )
+        return 0
+    finally:
+        if not args.keep_container:
+            docker("rm", "-f", container)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

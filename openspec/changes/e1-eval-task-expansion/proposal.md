@@ -21,6 +21,13 @@ E1 现有三个任务只覆盖「修测试 / 跨文件回答 / 小重构」，�
 - 测试：新增任务不写进 `tests/`；现有 runner 测试的 `--task all` 会覆盖到 6 个任务。
 - 文档：`scripts/eval/README.md` 任务清单与来源文档。
 
+## 强反馈与真实题库（2026-12-02 追加）
+
+- **报告可读性**：`report.md` 单列 `Final answer` 与 `Reasoning`，不再把流式 `[thinking]` 当回答；步数截断时明确 `(no final answer)`。
+- **强反馈信号**：`--repeat N` 产出 `summary.json`（success_rate 与各指标 mean/std/min/max）；`meta.json` 支持 `run_args`（压窗口触发 compaction）与 `auto_approve=false`（无人值守审批门）；报告新增 `approval_unavailable`。
+- **机制任务**：新增 `long-context-audit`、`tool-failure-recovery`、`tool-timeout-recovery`、`approval-required-write` 四个 held-in 任务，分别把压缩、工具失败、工具超时、审批不可用变成可判定的产物。
+- **真实题库**：拉取 Terminal-Bench 2.0（89 题原始内容），新增 `scripts/eval/tb2_docker.py` 在本地 Docker 跑 `minihns` 并读 `/logs/verifier/reward.txt`；不再只靠自建 mock 任务。
+
 ## Non-goals
 
 - 不下载或复制公开数据集的原始题目；不复现榜单分数。
