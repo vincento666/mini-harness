@@ -5,6 +5,7 @@
 ## 现在
 
 - `main` 以 `git log -1` 为准；最近一次里程碑合并是 `e1-terminal-bench-adapter`（`27663e8`，2026-12-02），此前依次合入 `e1-eval-ab-attribution`（`951f322`）与 `e1-eval-task-expansion`（`a391fbe`）。
+- **待合入（2026-12-02，`change/e1-task-validity`）**：E1 Wave 1 第一件——每任务 `oracle/solve.py`、`--mode null`、`--validate-tasks` → `validation.json`、`meta.json` 只加 `version`（digest 现算进报告与验证产物）、`--compare` 拒绝 digest 漂移。10 任务 oracle 全过 / null 全不过；变异 4/4 全杀；UAT 独立执行 + 独立判决 **2 PASS / 2 PWF / 0 FAIL**（findings：场 3 用手改 report digest 而非真改 check、场 4 真实层仅抽样 1 任务）；真实端点 `fix-tests` 三层一致。`openspec validate --all --strict` 39 项全绿。
 - **已归档并合入（2026-12-02）：E1 三件**——
   - `e1-terminal-bench-adapter`：Harbor 容器内 adapter（只转交、不判 success；`--timeout-sec`、`--proxy`、redact）；UAT 独立执行 + 独立判决 **3 PASS / 2 PWF / 0 FAIL**、变异 5/5 全杀。
   - `e1-eval-ab-attribution`：`--config-label` / `--run-arg` 进报告、`--compare` 产出差值与 faster/cheaper/stabler；UAT **3 PASS / 2 PWF / 0 FAIL**、变异 3/3 全杀；真实 A/B 中 `--max-steps=4` 更快更省但任务失败，归因需与 `success` 同读（L-118）。
@@ -47,7 +48,7 @@
 
 ## 下一步
 
-0. **当前（2026-12-02）**：E1 Wave 0 已收口——`e1-eval-ab-attribution`、`e1-eval-task-expansion`、`e1-terminal-bench-adapter` 三件归档并合入 `main`。下一步按 `docs/roadmap.md` 进 **Wave 1**，顺序为 `e1-task-validity` → `e1-repeat-statistics` → `e1-budget-cost`；Wave 1 全绿才进 Wave 2。记忆侧 MEM1 / MEM1b / MEM2 已归档，MEM3 按薄工具重新评估。
+0. **当前（2026-12-02）**：E1 Wave 0 已收口——`e1-eval-ab-attribution`、`e1-eval-task-expansion`、`e1-terminal-bench-adapter` 三件归档并合入 `main`。**Wave 1 第一件 `e1-task-validity` 已在 `change/e1-task-validity` 归档，待合入 `main`**；合入后下一件按 `docs/roadmap.md` 是 `e1-repeat-statistics`，再 `e1-budget-cost`；Wave 1 全绿才进 Wave 2。记忆侧 MEM1 / MEM1b / MEM2 已归档，MEM3 按薄工具重新评估。
 
 1. **M14c 个人助理 UX 工具——已完成**（`2026-11-16-m14c-personal-assistant-tools`）：todo/plan/ask_user/present、投影框架与快照/SSE；23 份主规格 validate 绿；全量 728 passed / 6 skipped（macOS 上 1 条大小写折叠用例失败，属平台假设）。
 
