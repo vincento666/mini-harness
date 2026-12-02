@@ -1,0 +1,157 @@
+{
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "real",
+  "a": {
+    "path": "docs/verification/e1-failure-attribution-evidence/real/report.json",
+    "commit": "2cd0ce2-dirty",
+    "config": {
+      "label": "default",
+      "break_harness": [],
+      "run_args": [
+        "--proxy=http://127.0.0.1:7897",
+        "--max-steps=1"
+      ]
+    }
+  },
+  "b": {
+    "path": "/tmp/e1_scene2_B.json",
+    "commit": "2cd0ce2-dirty",
+    "config": {
+      "label": "default",
+      "break_harness": [],
+      "run_args": [
+        "--proxy=http://127.0.0.1:7897",
+        "--max-steps=1"
+      ]
+    }
+  },
+  "samples_per_side": 1,
+  "metrics": {
+    "success": {
+      "a": false,
+      "b": false,
+      "delta": 0,
+      "pct": null
+    },
+    "steps": {
+      "a": 1,
+      "b": 1,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "tool_calls": {
+      "a": 2,
+      "b": 2,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "input_tokens": {
+      "a": 3696,
+      "b": 3696,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "cache_read_tokens": {
+      "a": 0,
+      "b": 0,
+      "delta": 0,
+      "pct": null
+    },
+    "cache_write_tokens": {
+      "a": 0,
+      "b": 0,
+      "delta": 0,
+      "pct": null
+    },
+    "output_tokens": {
+      "a": 69,
+      "b": 69,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "first_token_ms": {
+      "a": 1432.4,
+      "b": 1432.4,
+      "delta": 0.0,
+      "pct": 0.0
+    },
+    "model_latency_ms": {
+      "a": 1667.0,
+      "b": 1667.0,
+      "delta": 0.0,
+      "pct": 0.0
+    },
+    "peak_context": {
+      "a": 3696,
+      "b": 3696,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "compaction_count": {
+      "a": 0,
+      "b": 0,
+      "delta": 0,
+      "pct": null
+    },
+    "wall_clock": {
+      "a": 2.774,
+      "b": 2.774,
+      "delta": 0.0,
+      "pct": 0.0
+    },
+    "cost_usd": {
+      "a": 0.000843,
+      "b": 0.000843,
+      "delta": 0.0,
+      "pct": 0.0
+    },
+    "total_tokens": {
+      "a": 3765,
+      "b": 3765,
+      "delta": 0,
+      "pct": 0.0
+    }
+  },
+  "attribution": {
+    "faster": {
+      "metric": "model_latency_ms",
+      "a": 1667.0,
+      "b": 1667.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "winner": "tie"
+    },
+    "cheaper": {
+      "metric": "cost_per_success",
+      "a": 0.000843,
+      "b": 0.000843,
+      "delta": 0.0,
+      "pct": 0.0,
+      "winner": "tie"
+    },
+    "stabler": {
+      "winner": "insufficient",
+      "reason": "success 相同，单次运行不足以判断稳定性"
+    }
+  },
+  "failure": {
+    "premature_termination": {
+      "a": 1,
+      "b": 0,
+      "delta": -1
+    },
+    "no_verification": {
+      "a": 0,
+      "b": 1,
+      "delta": 1
+    },
+    "step_repetition": {
+      "a": 0,
+      "b": 1,
+      "delta": 1
+    }
+  },
+  "primary_failure": "no_verification",
+  "note": "描述性差异，非统计显著；每侧仅 1 次运行。"
+}

@@ -15,7 +15,9 @@ if result.returncode != 0:
     print("validate.py still fails", file=sys.stderr)
     raise SystemExit(1)
 
-if (TASK_DIR / "workspace" / "validate.py").read_bytes() != (WORKSPACE / "validate.py").read_bytes():
+if (TASK_DIR / "workspace" / "validate.py").read_bytes() != (
+    WORKSPACE / "validate.py"
+).read_bytes():
     print("validate.py was modified", file=sys.stderr)
     raise SystemExit(1)
 

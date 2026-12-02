@@ -1,0 +1,67 @@
+{
+  "attribute_path": "scripts/eval/attribute.py",
+  "cases": [
+    {
+      "case": "premature_termination",
+      "target": "premature_termination",
+      "positive_tags": [
+        "premature_termination"
+      ],
+      "negative_tags": [],
+      "positive_hit": true,
+      "negative_clean": true
+    },
+    {
+      "case": "premature_termination_MAX_STEPS",
+      "target": "premature_termination",
+      "positive_tags": [
+        "premature_termination"
+      ],
+      "negative_tags": [],
+      "positive_hit": true,
+      "negative_clean": true
+    },
+    {
+      "case": "no_verification",
+      "target": "no_verification",
+      "positive_tags": [
+        "no_verification"
+      ],
+      "negative_tags": [],
+      "positive_hit": true,
+      "negative_clean": true
+    },
+    {
+      "case": "loss_of_context",
+      "target": "loss_of_context",
+      "positive_tags": [
+        "loss_of_context"
+      ],
+      "negative_tags": [],
+      "positive_hit": true,
+      "negative_clean": true
+    },
+    {
+      "case": "step_repetition",
+      "target": "step_repetition",
+      "positive_tags": [
+        "step_repetition"
+      ],
+      "negative_tags": [],
+      "positive_hit": true,
+      "negative_clean": true
+    },
+    {
+      "case": "reasoning_action_mismatch",
+      "target": "reasoning_action_mismatch",
+      "positive_tags": [
+        "reasoning_action_mismatch"
+      ],
+      "negative_tags": [],
+      "positive_hit": true,
+      "negative_clean": true
+    }
+  ],
+  "verdict": "PASS",
+  "failures": []
+}

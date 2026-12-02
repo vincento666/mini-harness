@@ -92,6 +92,7 @@ uv run python scripts/eval/run.py --task fix-tests --mode mock --repeat 3 --out 
 - `metrics.<key>`：保留 `count/mean/std/min/max`，并加 `ci_low`/`ci_high`（`runs < 2` 时为 `null`）。
 - `pass_at_k` / `pass_hat_k`：`k = 3`；`pass_at_k` 用无偏估计 `1 − C(n−c,k)/C(n,k)`，`pass_hat_k` 是「连续 3 次全过」的组占比。
 - `power`：钉 `delta_pp = 10`、每侧约 `193` trial（p=0.5 最坏情形、95% CI 半宽 < 5 pp）。
+- `failure_counts`：跨 run 汇总的 `failure_tags` 计数，compare 的 summary 路径从这里取数。
 - `samples`：逐轮原始值，供 compare 做配对 bootstrap。
 
 报告分三段：`## Final answer`（最后一个无 tool call 的模型答复；被步数上限截断时明确写 `(no final answer)`）、`## Reasoning`（各步 `reasoning` 块）、`## Agent output`（原始 stdout + stderr 流）。思考不会再冒充回答。
@@ -139,10 +140,11 @@ uv run python scripts/eval/run.py \
 - `--config-label` 写进报告的 `config.label`；`--run-arg` 原样追加给 `minihns run`，写进 `config.run_args`；`--break-harness` 写进 `config.break_harness`，保证对照臂可复盘。带 `--` 的参数用 `--run-arg=--flag=value` 形式。
 - `--compare` 接受两份 `report.json` 或两份 `summary.json`。`report.json` 走描述性路径（`samples_per_side=1`，单次差异不算显著）；`summary.json` 按 run 下标配对，对每个指标做 1000 次 bootstrap 差值（B − A）并给 95% CI，`samples_per_side` 写实际配对数。CI 含 0 时归因记 `insufficient`，不含 0 才给方向。summary 缺 `success_ci` / `samples` / `metrics` 任一字段会被拒绝并退出非 0。
 - `--compare` 只在 `task` / `split` / `mode` / `digest` 一致时工作；`commit` 不同只警告。产物是 `compare.json` / `compare.md`，含逐指标 A/B/差值/百分比/CI 与三项归因：更快（`model_latency_ms`，缺失回退 `wall_clock`）、更省（四项 token 之和）、更稳（成功率）。
+- `compare.json` 另含 `failure`：联合标签集上每类的 `{a, b, delta}` 计数（`delta = B − A`），以及 `primary_failure`（`delta` 最大且非 0 的标签，回答「差异来自哪类失败」）；`compare.md` 附带 `## Failure` 表。report 路径从两份 `failure_tags` 计数，summary 路径从 `failure_counts` 汇总。
 
 ## 报告字段
 
-`report.json` 固定字段。契约口径是「35 字段 → 新增 3 项」，但既有代码里的 `digest` / `streamed` 未计入那 35，因此实际是 **40 个键**：
+`report.json` 固定字段。契约口径是「35 字段 → 新增 3 项」，但既有代码里的 `digest` / `streamed` 未计入那 35；e1-failure-attribution 再加 3 项后实际是 **43 个键**：
 
 - 运行信息：`commit`、`digest`、`provider`、`task`、`split`、`mode`、`config`（`label` + `break_harness` + `run_args`）
 - 判定：`success`、`task_verdict`、`harness_verdict`、`harness_criteria`、`human_review`、`valid`
@@ -163,6 +165,26 @@ uv run python scripts/eval/run.py \
   - `tokens_only`：provider 账单不完整、没传单价、模型也不在价格表里，`cost_usd=null`，只记 token。
 - 预算：`budget{max_steps, timeout_s, max_context_tokens, max_concurrency}`。`max_steps` 与 `max_context_tokens` 取自该次运行的 `session/start`（受 `--run-arg` 与任务 `meta.json` 的 `run_args` 影响，不是命令行回显）；`timeout_s=30` 是 bash 工具默认上限，`max_concurrency=8` 是 tool-pipeline 的并行上限。`--mode null` 没有会话日志，四键为 `null` 但键仍存在。
 - 每成功成本：`cost_per_success = cost_usd / max(successes, 1)`，`tokens_per_success` 同理；report 里 successes 取 0/1，summary 里取汇总成功数。
+- 失败归因：`failure_tags`（五类规则命中的标签数组，按固定优先级；成功运行恒为 `[]`）、`judge_failure_tags`（judge 未启用时恒 `null`）、`judge_reason`（未校准 / 默认关闭的可读原因）。
+
+## 失败归因
+
+`scripts/eval/attribute.py` 只从 JSONL 派生可观测标签，只对失败运行打标签，成功运行返回 `[]`。固定优先级：`premature_termination` → `no_verification` → `loss_of_context` → `step_repetition` → `reasoning_action_mismatch`；`failure_tags[0]` 是主因。
+
+| 标签 | 判据 |
+|---|---|
+| `premature_termination` | 最后一条 `model/response` 的 `tool_calls` 为空（模型提前收尾） |
+| `no_verification` | 至少一次 `write` / `edit`，最后一次写之后没有 `read` / `grep` / `glob`；写的结果词不影响判据（含 `TOOL_ARGS_INVALID` 这类非 `ERROR` 成员） |
+| `loss_of_context` | 存在 `compaction/summary`，且压缩后有 `read` 的 `arguments.file_path` 在压缩前也被读过 |
+| `step_repetition` | 同一 `(工具名, 规范化 arguments)` 出现 ≥3 次，或连续出现 2 次 |
+| `reasoning_action_mismatch` | 存在非最后一条 `model/response`：`content` 命中行动声明正则（`我会|我将|I will|I'll|going to|let me|准备`）但 `tool_calls` 为空 |
+
+judge 是可选的并列辅助，默认关闭，不调用任何模型。校准产物默认 `scripts/eval/judge-calibration.json`，形状 `{"kappa": float, "samples": int}`；`judge_failure_tags` 永远写 `null`，`judge_reason` 按门槛给原因：
+
+- 产物缺失 → `未校准（无校准产物）`
+- `samples < 50` → `未校准（人标样本 N<50）`
+- `kappa < 0.7` → `未校准（κ=… < 0.7）`
+- 达标 → `已校准但 judge 默认关闭`
 
 价格表在 `scripts/eval/prices.toml`，按模型名登记 `input_per_mtok` / `cache_read_per_mtok` / `output_per_mtok` / `as_of`。它是**估算快照，不是账单**：provider 返回 `cost_usd` 时一律以账单为准；新增模型必须同时写 `as_of` 与来源注释，不要引入网络查询。
 

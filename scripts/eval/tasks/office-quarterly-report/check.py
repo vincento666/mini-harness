@@ -59,9 +59,7 @@ records = [
 ]
 calls = [record["payload"] for record in records if record.get("type") == "tool/call"]
 read_paths = {
-    (call.get("arguments") or {}).get("file_path")
-    for call in calls
-    if call.get("name") == "read"
+    (call.get("arguments") or {}).get("file_path") for call in calls if call.get("name") == "read"
 }
 if not ORIGINALS.issubset(read_paths):
     print(

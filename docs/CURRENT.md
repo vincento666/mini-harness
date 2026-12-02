@@ -5,7 +5,7 @@
 ## 现在
 
 - `main` 以 `git log -1` 为准；最近一次里程碑合并是 `e1-harness-criteria-tasks`（`d1e6161`，2026-12-02），此前依次合入 `e1-budget-cost`（`b72fc1f`）、`e1-repeat-statistics`（`208cfdb`）、`e1-task-validity`（`823038a`）、`e1-terminal-bench-adapter`（`27663e8`）、`e1-eval-ab-attribution`（`951f322`）与 `e1-eval-task-expansion`（`a391fbe`）。
-- **已归档并合入（2026-12-02）：E1 Wave 2 第一件 `e1-harness-criteria-tasks`**——五个 `harness-*` 准则任务（compaction / fence / approval / parallel / replay）、`criteria.json` 规则判据、`check.py` 输出 `task_verdict` / `harness_verdict` 两层；report 40 字段；`--break-harness` 支持 `bad_run_args` 与 `serialize-tools` / `replay-fail`，并写进 `config.break_harness`。判据：5/5 正常双层全绿；5/5 坏臂对应准则红；compaction 复现「task pass + harness fail」；真实端点正常臂 pass、坏臂 harness fail。变异 4/4 全杀；UAT 独立执行 + 独立判决 **4 PASS / 0 FAIL**（findings 为非阻断）。
+- **待合入（2026-12-02，`change/e1-failure-attribution`）**：E1 Wave 2 第二件——`attribute.py` 五类规则（premature / no_verification / loss_of_context / step_repetition / mismatch），`MAX_STEPS` 截断归入 premature；report 43 字段（`failure_tags` / `judge_failure_tags` / `judge_reason`），judge 默认关闭且 κ≥0.7、样本≥50 才可能启用；compare 增加 `failure` 计数差与 `primary_failure`。判据：五类 fixture 全中、`TOOL_ARGS_INVALID` 也能触发；真实端点 `--max-steps=1` 失败轨迹归为 `premature_termination`；变异 4/4 全杀；UAT 独立执行 + 独立判决 **3 PASS / 0 FAIL**。
 - **已归档并合入（2026-12-02）：E1 三件**——
   - `e1-terminal-bench-adapter`：Harbor 容器内 adapter（只转交、不判 success；`--timeout-sec`、`--proxy`、redact）；UAT 独立执行 + 独立判决 **3 PASS / 2 PWF / 0 FAIL**、变异 5/5 全杀。
   - `e1-eval-ab-attribution`：`--config-label` / `--run-arg` 进报告、`--compare` 产出差值与 faster/cheaper/stabler；UAT **3 PASS / 2 PWF / 0 FAIL**、变异 3/3 全杀；真实 A/B 中 `--max-steps=4` 更快更省但任务失败，归因需与 `success` 同读（L-118）。
@@ -48,7 +48,7 @@
 
 ## 下一步
 
-0. **当前（2026-12-02）**：E1 **Wave 1 三件全部合入 `main`**——`e1-task-validity`（`823038a`）、`e1-repeat-statistics`（`208cfdb`）、`e1-budget-cost`（`b72fc1f`）；**Wave 2 第一件 `e1-harness-criteria-tasks` 已合入（`d1e6161`）**。下一件按 `docs/roadmap.md` 是 `e1-e2-seam-adapter`，再 `e1-held-out-suite`。记忆侧 MEM1 / MEM1b / MEM2 已归档，MEM3 按薄工具重新评估。
+0. **当前（2026-12-02）**：E1 Wave 1 全绿并合入 `main`；Wave 2 第一件 `e1-harness-criteria-tasks` 已合入（`d1e6161`），第二件 `e1-failure-attribution` 已归档、待合入。下一件按 `docs/roadmap.md` 是 `e1-container-resources`，再 `e1-real-benchmark-subsets`。记忆侧 MEM1 / MEM1b / MEM2 已归档，MEM3 按薄工具重新评估。
 
 1. **M14c 个人助理 UX 工具——已完成**（`2026-11-16-m14c-personal-assistant-tools`）：todo/plan/ask_user/present、投影框架与快照/SSE；23 份主规格 validate 绿；全量 728 passed / 6 skipped（macOS 上 1 条大小写折叠用例失败，属平台假设）。
 

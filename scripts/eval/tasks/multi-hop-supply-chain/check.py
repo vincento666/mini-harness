@@ -20,9 +20,7 @@ records = [
 ]
 calls = [record["payload"] for record in records if record.get("type") == "tool/call"]
 read_paths = {
-    (call.get("arguments") or {}).get("file_path")
-    for call in calls
-    if call.get("name") == "read"
+    (call.get("arguments") or {}).get("file_path") for call in calls if call.get("name") == "read"
 }
 if not EXPECTED.issubset(read_paths):
     print(
@@ -31,7 +29,9 @@ if not EXPECTED.issubset(read_paths):
     )
     raise SystemExit(1)
 if any(call.get("name") in {"write", "edit", "bash"} for call in calls):
-    used = sorted({call.get("name") for call in calls if call.get("name") in {"write", "edit", "bash"}})
+    used = sorted(
+        {call.get("name") for call in calls if call.get("name") in {"write", "edit", "bash"}}
+    )
     print(f"expected read-only answer, found mutation: {used}", file=sys.stderr)
     raise SystemExit(1)
 
@@ -42,6 +42,8 @@ responses = [
 ]
 content = "\n".join(responses).lower()
 compact = "".join(content.split())
+
+
 def mentions_delay_18(text: str) -> bool:
     for line in text.splitlines():
         lowered = line.lower()
@@ -57,8 +59,7 @@ checks = {
         re.search(r"不能|无法|(?<![a-z])no(?![a-z])|(?<![a-z])cannot(?![a-z])", compact)
     ),
     "eta 2027-01-02": any(
-        word in compact
-        for word in ("2027-01-02", "2027年1月2日", "january2,2027", "jan2,2027")
+        word in compact for word in ("2027-01-02", "2027年1月2日", "january2,2027", "jan2,2027")
     ),
     "delay 18 days": mentions_delay_18(content),
     "sku al-220": "al-220" in compact,
