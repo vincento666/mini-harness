@@ -51,6 +51,35 @@
 - `cobol-modernization`（easy，20 分钟专家时间）：单次 40 步上限用尽，未产出 `program.py`，reward=0；模型把预算花在联网查 GnuCOBOL 源码上。
 - 这些结果只作本 harness 的难度探针，不与公开榜单排名比较；n=3 仍不足以得出模型能力结论。
 
+## GAIA validation 子集（真实题目）
+
+- 来源：HuggingFace `gaia-benchmark/GAIA`，revision `682dd723ee1e1697e00360edccf2366dc8418dd9`，split `validation`（165 题）。数据集是 **gated**，访问需账号接受条款；仓库不转存题目与附件，只提交 manifest 哈希。
+- 选题（6，L1/L2/L3 各 2）：`f918266a…`（运行附件 Python 得数值）、`389793a7…`（文本布局推塔数）、`7cc4acfa…`（Excel 城市销售额比较）、`076c8171…`（Excel 相对租金最低的商户类型）、`9b54f9d9…`（zip 内 Excel + XML 找唯一食物）、`9e1fc53b…`（纯逻辑推理，无附件）。
+- 适配差异：只选**本地附件或纯推理解**可解的题，不选必须联网的题；答案写到 `answer.txt`，判定沿用官方 leaderboard `scorer.py` 的 `question_scorer`（数字去 `$ % ,`、列表按 `, ;` 切分后逐项、字符串去空白/标点/小写）。
+- `oracle: absent`：GAIA 不提供公开参考解，6 题在 `meta.json` 标注原因；`--validate-tasks` 跳过 oracle，但 `--mode null` 必须失败。
+- 许可证：数据集条款禁止转发 validation / test 集；缓存只在本地，入库的只有 manifest、适配脚本与结果报告。
+
+## τ-bench retail 子集（真实题目）
+
+- 来源：<https://github.com/sierra-research/tau-bench>，pinned commit `59a200c6d575d595120f1cb70fea53cef0632f6b`，split `test`（115 题），MIT。
+- 选题（6）：官方索引 `17, 61, 73, 75, 86, 88`，覆盖 `modify_pending_order_address` / `modify_pending_order_items` / `return_delivered_order_items` / `exchange_delivered_order_items` / `cancel_pending_order` / `modify_user_address`；全部 `outputs == []`。
+- 适配差异：**单轮**输入（官方 instruction 原文进 `request.md`），不接多轮用户模拟器；工作区放 `policy.md`（官方 `wiki.md`）、`db.json`、`request.md` 与本地 `db.py`，agent 用 `python db.py <tool> '<json>'` 调用**同版官方工具**改库；`check.py` 用官方 `consistent_hash(to_hashable(db))` 比对最终 DB，不判对话动态与模型自述。
+- `oracle/solve.py` 把生成时算出的 gold 终态 DB 复制到工作区，证明任务可解；`--mode null` 用初始 DB 必然失败。
+
+## 外部子集的跑法
+
+```bash
+uv run python scripts/eval/external/fetch_tau.py
+set -a && . ~/.config/minihns/hf.env && set +a
+uv run python scripts/eval/external/fetch_gaia.py
+GEN=$HOME/.mini-harness/eval-cache/generated
+uv run python scripts/eval/run.py --validate-tasks --tasks-root $GEN/tau-bench-retail
+uv run python scripts/eval/run.py --task all --mode real --tasks-root $GEN/tau-bench-retail --repeat 3 ...
+```
+
+- 生成前逐文件校验 manifest 的 sha256；不符拒绝运行。`--write-manifest` 只用于维护者首次生成 manifest。
+- 结果与公开榜单不可直接比较；n≥3 只给本 harness 的分布信号。
+
 ## 任务内容指纹与有效性
 
 - **digest 口径**：sha256 覆盖 `prompt.md`、`workspace/` 下全部文件、`check.py`，按 POSIX 相对路径排序后串接；不覆盖 `meta.json`、`mock.json`、`oracle/`。改措辞 / fixture / check 必变；改 oracle 不变。

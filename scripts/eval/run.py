@@ -1717,35 +1717,39 @@ def run_check(task_dir: Path, workspace: Path, log_path: Path | None) -> int:
 
 def validate_task(task_id: str, task_dir: Path) -> dict[str, object]:
     digest = task_digest(task_dir)
+    meta = task_meta(task_dir)
     run_dir = Path(tempfile.mkdtemp(prefix=f"mini-validate-{task_id}-"))
-    oracle_workspace = run_dir / "oracle"
-    shutil.copytree(task_dir / "workspace", oracle_workspace)
-    oracle_log = run_dir / "oracle.jsonl"
-    oracle_script = task_dir / "oracle" / "solve.py"
     reason: str | None = None
-    oracle_exit = 1
-    if not oracle_script.is_file():
-        reason = "missing oracle/solve.py"
+    oracle_exit: object = 1
+    if meta.get("oracle") == "absent":
+        oracle_exit = None
     else:
-        env = os.environ.copy()
-        env["EVAL_ORACLE_LOG"] = str(oracle_log)
-        solve = subprocess.run(
-            [sys.executable, str(oracle_script)],
-            cwd=oracle_workspace,
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-        )
-        if task_digest(task_dir) != digest:
-            reason = "oracle mutated task content"
-        elif solve.returncode != 0:
-            oracle_exit = solve.returncode
-            reason = f"oracle/solve.py exit {solve.returncode}"
+        oracle_workspace = run_dir / "oracle"
+        shutil.copytree(task_dir / "workspace", oracle_workspace)
+        oracle_log = run_dir / "oracle.jsonl"
+        oracle_script = task_dir / "oracle" / "solve.py"
+        if not oracle_script.is_file():
+            reason = "missing oracle/solve.py"
         else:
-            oracle_exit = run_check(task_dir, oracle_workspace, oracle_log)
-            if oracle_exit != 0:
-                reason = f"check.py exit {oracle_exit} after oracle"
+            env = os.environ.copy()
+            env["EVAL_ORACLE_LOG"] = str(oracle_log)
+            solve = subprocess.run(
+                [sys.executable, str(oracle_script)],
+                cwd=oracle_workspace,
+                capture_output=True,
+                text=True,
+                check=False,
+                env=env,
+            )
+            if task_digest(task_dir) != digest:
+                reason = "oracle mutated task content"
+            elif solve.returncode != 0:
+                oracle_exit = solve.returncode
+                reason = f"oracle/solve.py exit {solve.returncode}"
+            else:
+                oracle_exit = run_check(task_dir, oracle_workspace, oracle_log)
+                if oracle_exit != 0:
+                    reason = f"check.py exit {oracle_exit} after oracle"
 
     null_workspace = run_dir / "null"
     shutil.copytree(task_dir / "workspace", null_workspace)
@@ -1755,10 +1759,11 @@ def validate_task(task_id: str, task_dir: Path) -> dict[str, object]:
 
     return {
         "digest": digest,
-        "version": task_meta(task_dir)["version"],
+        "version": meta["version"],
         "split": task_split(task_dir),
         "oracle_exit": oracle_exit,
         "null_exit": null_exit,
+        "oracle_reason": meta.get("oracle_reason"),
         "verdict": "pass" if reason is None else "fail",
         "reason": reason,
     }
@@ -1790,7 +1795,13 @@ def validate_tasks(tasks: dict[str, Path], out_dir: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Minimal E1 eval runner")
-    parser.add_argument("--task", default=None, help="task id under scripts/eval/tasks, or all")
+    parser.add_argument("--task", default=None, help="task id under --tasks-root, or all")
+    parser.add_argument(
+        "--tasks-root",
+        type=Path,
+        default=TASKS_ROOT,
+        help="task directory (default: scripts/eval/tasks; use a generated external cache here)",
+    )
     parser.add_argument("--mode", choices=("mock", "real", "null"), default="mock")
     parser.add_argument("--out", type=Path, default=None, help="report directory")
     parser.add_argument("--provider", default=None, help="real mode provider preset")
@@ -1852,7 +1863,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return review_report(args.review_report, args.review_status, args.review_note)
     if args.validate_tasks:
-        tasks = discover_tasks(TASKS_ROOT)
+        tasks = discover_tasks(args.tasks_root)
         if args.task and args.task != "all":
             if args.task not in tasks:
                 print(f"unknown task: {args.task}", file=sys.stderr)
@@ -1875,7 +1886,7 @@ def main(argv: list[str] | None = None) -> int:
             print("real mode requires --model", file=sys.stderr)
             return 2
 
-    tasks = discover_tasks(TASKS_ROOT)
+    tasks = discover_tasks(args.tasks_root)
     try:
         leak = check_leaks(tasks)
     except ValueError as exc:
