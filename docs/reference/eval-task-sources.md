@@ -35,8 +35,18 @@
 
 - 来源：Terminal-Bench 2.0 数据集 `terminal-bench/terminal-bench-2`（89 题，<https://github.com/laude-institute/terminal-bench>），2026-12-02 用 `harbor download` 拉到本地 `/tmp/tb2/terminal-bench-2/`。任务文本、镜像、`tests/` 都是原始内容，未改写。
 - 适配差异：`scripts/eval/tb2_docker.py` 不走 Harbor 编排，只用本地 Docker 起题目镜像；为让 `minihns` 能跑，镜像里额外装 Python/`uv` 与本地构建的 wheel，这不属于题目本身。成功判定读容器内 `/logs/verifier/reward.txt`，因为题目 `test.sh` 的退出码恒为 0。
-- 已跑的少量样本（qwen3.8-27b，`--max-steps 30`）：
-  - `fix-git`（easy，5 分钟专家时间）：2 passed，reward=1。
-  - `crack-7z-hash`（medium，5 分钟）：至少两次运行结论相反——`2512b59` 那次 30 步用尽、未写 `solution.txt`、2 failed、reward=0；`57c0085` 那次 18 步、2 passed、reward=1。两次之间还改了适配器，不能只归因于模型随机性；单次 pass/fail 不可复现，要下结论须同题重复 n≥3 次取分布。
-  - `cobol-modernization`（easy，20 分钟）：40 步上限用尽，未产出 `program.py`，reward=0；模型把预算花在联网查 GnuCOBOL 源码上。
-- 这些结果只作本 harness 的难度探针，不与公开榜单排名比较；样本量不足以得出模型能力结论。
+- 已跑的样本（qwen3.8-27b）。2026-12-02 起同题重复 n=3，报告落 `docs/verification/eval/2026-12-02/tb2-n3/`：
+
+| 任务 | 成功 | pass^3 | steps（mean，min–max） | cost_usd（mean / sum） |
+|---|---|---|---|---|
+| `fix-git`（easy） | 2/3 | 否 | 14（12–15） | 0.012 / 0.036 |
+| `crack-7z-hash`（medium） | 1/3 | 否 | 33（31–37） | 0.084 / 0.252 |
+| `prove-plus-comm`（easy） | 3/3 | 是 | 7（4–9） | 0.006 / 0.019 |
+
+- 失败归因（不能都算模型能力）：
+  - `fix-git` 失败那次是 verifier 的 Debian 源返回 502，`reward` 缺失，agent 本身正常完成；
+  - `crack-7z-hash` 两次是 `PROVIDER_ERROR`（OpenRouter 侧），一次成功；单次 pass/fail 不可复现，必须看分布；
+  - `prove-plus-comm` 首轮全部 `OUTSIDE_WORKSPACE`：该镜像把题目放在 `/workspace`，runner 原先写死 `/app`；加 `--workspace /workspace` 后 3/3，失败证据留在 `tb2-n3/prove-plus-comm-pre-fix/`。
+- 成本口径：以上所有完成 trial 的 `cost_source` 均为 `provider_bill`（OpenRouter `usage.cost`），不是单价估算。
+- `cobol-modernization`（easy，20 分钟专家时间）：单次 40 步上限用尽，未产出 `program.py`，reward=0；模型把预算花在联网查 GnuCOBOL 源码上。
+- 这些结果只作本 harness 的难度探针，不与公开榜单排名比较；n=3 仍不足以得出模型能力结论。

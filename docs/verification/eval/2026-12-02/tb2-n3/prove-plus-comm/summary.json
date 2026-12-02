@@ -1,0 +1,30 @@
+{
+  "task": "prove-plus-comm",
+  "commit": "6a81b84",
+  "model": "qwen/qwen3.8-27b",
+  "trials": 3,
+  "successes": 3,
+  "success_rate": 1.0,
+  "pass_all": true,
+  "trial_success": [
+    true,
+    true,
+    true
+  ],
+  "steps": {
+    "mean": 7.0,
+    "std": 2.16,
+    "min": 4.0,
+    "max": 9.0
+  },
+  "cost_usd": {
+    "mean": 0.006,
+    "std": 0.001,
+    "min": 0.005446,
+    "max": 0.008149,
+    "sum": 0.01943
+  },
+  "stop_reasons": {
+    "MODEL_COMPLETED": 3
+  }
+}
