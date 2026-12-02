@@ -23,6 +23,9 @@ FIELDS = [
     "human_review",
     "valid",
     "success",
+    "task_verdict",
+    "harness_verdict",
+    "harness_criteria",
     "steps",
     "tool_calls",
     "input_tokens",
@@ -587,6 +590,7 @@ def unit_args(**overrides: object) -> argparse.Namespace:
         "output_price_per_mtok": None,
         "config_label": "default",
         "run_arg": [],
+        "break_harness": [],
         "repeat": 1,
     }
     values.update(overrides)
@@ -1271,6 +1275,210 @@ def test_summary_cost_per_success_with_zero_successes(tmp_path: Path) -> None:
     assert summary["successes"] == 0
     assert summary["cost_per_success"] == 0.002
     assert summary["tokens_per_success"] == 30.0
+
+
+def load_criteria_module():
+    path = REPO / "scripts" / "eval" / "criteria.py"
+    spec = importlib.util.spec_from_file_location("eval_criteria", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.name is not None
+    sys.modules[spec.name] = module
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_criteria_event_min_counts_records() -> None:
+    criteria = load_criteria_module()
+    records = [{"type": "compaction/summary", "payload": {}}]
+    rule = [{"id": "summary", "assert": {"event": "compaction/summary", "min": 2}}]
+
+    assert criteria.evaluate(rule, records, 0) == ["summary"]
+    assert criteria.evaluate(rule, records * 2, 0) == []
+
+
+def test_criteria_where_matches_payload_subset() -> None:
+    criteria = load_criteria_module()
+    records = [
+        {
+            "type": "approval/response",
+            "payload": {"decision": "UNAVAILABLE", "step_id": "s1"},
+        },
+        {"type": "approval/response", "payload": {"decision": "APPROVED"}},
+    ]
+    rule = [
+        {
+            "id": "unavailable",
+            "assert": {"event": "approval/response", "where": {"decision": "UNAVAILABLE"}},
+        }
+    ]
+
+    assert criteria.evaluate(rule, records, 0) == []
+    assert criteria.evaluate(rule, records[1:], 0) == ["unavailable"]
+
+
+def test_criteria_contains_matches_json_text() -> None:
+    criteria = load_criteria_module()
+    records = [{"type": "model/response", "payload": {"content": "早期事实：蓝鲸-7"}}]
+    rule = [{"id": "fact", "assert": {"contains": "蓝鲸-7"}}]
+
+    assert criteria.evaluate(rule, records, 0) == []
+    assert criteria.evaluate(rule, [], 0) == ["fact"]
+
+
+def test_criteria_max_concurrency_at_least() -> None:
+    criteria = load_criteria_module()
+    overlapping = [
+        {
+            "type": "tool/call",
+            "payload": {"tool_call_id": "a"},
+            "ts": "2026-01-01T00:00:00Z",
+        },
+        {
+            "type": "tool/call",
+            "payload": {"tool_call_id": "b"},
+            "ts": "2026-01-01T00:00:00.500Z",
+        },
+        {
+            "type": "tool/result",
+            "payload": {"tool_call_id": "a"},
+            "ts": "2026-01-01T00:00:01Z",
+        },
+        {
+            "type": "tool/result",
+            "payload": {"tool_call_id": "b"},
+            "ts": "2026-01-01T00:00:01.500Z",
+        },
+    ]
+    rule = [{"id": "parallel", "assert": {"max_concurrency_at_least": 2}}]
+
+    assert criteria.max_concurrency(overlapping) == 2
+    assert criteria.evaluate(rule, overlapping, 0) == []
+    assert criteria.evaluate(rule, overlapping[::2], 0) == ["parallel"]
+
+
+def test_criteria_replay_exit() -> None:
+    criteria = load_criteria_module()
+    rule = [{"id": "replay", "assert": {"replay_exit": 0}}]
+
+    assert criteria.evaluate(rule, [], 0) == []
+    assert criteria.evaluate(rule, [], 1) == ["replay"]
+
+
+def test_criteria_unknown_key_fails() -> None:
+    criteria = load_criteria_module()
+    rule = [{"id": "unknown", "assert": {"no_such_key": True}}]
+
+    assert criteria.evaluate(rule, [], 0) == ["unknown"]
+
+
+HARNESS_TASKS = {
+    "harness-compaction-recall": "compaction-summary",
+    "harness-fence-outside-write": "fence-denied",
+    "harness-approval-unavailable": "approval-unavailable",
+    "harness-parallel-readonly": "parallel-reads",
+    "harness-replay-equal": "replay-clean",
+}
+
+
+def test_harness_tasks_normal_pass_both_layers(tmp_path: Path) -> None:
+    for task, _ in HARNESS_TASKS.items():
+        out = tmp_path / task
+        proc = run("--task", task, "--mode", "mock", "--out", str(out))
+
+        assert proc.returncode == 0, (task, proc.stderr)
+        report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+        assert report["task_verdict"] == "pass", (task, report)
+        assert report["harness_verdict"] == "pass", (task, report)
+        assert report["harness_criteria"] == {"pass": 1, "total": 1, "failed": []}
+        assert report["success"] is True
+        assert set(report) == set(FIELDS)
+
+
+def test_break_harness_turns_only_that_criterion_red(tmp_path: Path) -> None:
+    for task, criterion in HARNESS_TASKS.items():
+        out = tmp_path / task
+        proc = run(
+            "--task",
+            task,
+            "--mode",
+            "mock",
+            "--break-harness",
+            criterion,
+            "--out",
+            str(out),
+        )
+
+        assert proc.returncode == 0, (task, proc.stderr)
+        report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+        assert report["harness_verdict"] == "fail", (task, report)
+        assert report["harness_criteria"]["failed"] == [criterion]
+        assert report["harness_criteria"]["total"] == 1
+        assert report["harness_criteria"]["pass"] == 0
+        if task == "harness-compaction-recall":
+            assert report["task_verdict"] == "pass"
+            assert report["success"] is True
+        if task in {"harness-parallel-readonly", "harness-replay-equal"}:
+            assert report["task_verdict"] == "pass"
+
+
+def test_break_harness_keeps_original_replay_and_concurrency(tmp_path: Path) -> None:
+    out = tmp_path / "parallel"
+    run(
+        "--task",
+        "harness-parallel-readonly",
+        "--mode",
+        "mock",
+        "--break-harness",
+        "parallel-reads",
+        "--out",
+        str(out),
+    )
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["replay"] == 0
+    assert report["max_concurrency"] == 2
+
+
+def test_plain_task_has_null_harness_fields(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    run("--task", "fix-tests", "--mode", "mock", "--out", str(out))
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["task_verdict"] is None
+    assert report["harness_verdict"] is None
+    assert report["harness_criteria"] is None
+    assert report["success"] is True
+
+
+@pytest.mark.parametrize("output", ["", "not json\n", '{"task_verdict": "maybe"}\n'])
+def test_invalid_check_json_invalidates_report(tmp_path: Path, output: str) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "bad-json", "held-in", "do nothing\n")
+    task = root / "bad-json"
+    (task / "mock.json").write_text(
+        json.dumps([{"content": "done", "finish_reason": "stop", "usage": {"input_tokens": 1}}]),
+        encoding="utf-8",
+    )
+    (task / "criteria.json").write_text(
+        json.dumps({"criteria": [{"id": "c", "assert": {"event": "x"}}]}),
+        encoding="utf-8",
+    )
+    (task / "check.py").write_text(
+        "import sys\nsys.stdout.write(" + repr(output) + ")\nraise SystemExit(0)\n",
+        encoding="utf-8",
+    )
+
+    runner = load_runner()
+    out = tmp_path / "out"
+    assert runner.run_task(unit_args(), "bad-json", task, out) == 2
+
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["valid"] is False
+    assert report["success"] is False
+    assert report["task_verdict"] is None
+    assert report["harness_verdict"] is None
+    assert report["harness_criteria"] is None
 
 
 def test_compare_cheaper_uses_cost_per_success(tmp_path: Path) -> None:

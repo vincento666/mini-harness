@@ -1,0 +1,35 @@
+[
+  {
+    "content": "先读早期事实与东部日志",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "c1", "name": "read", "arguments": {"file_path": "fact.md"}},
+      {"id": "c2", "name": "read", "arguments": {"file_path": "logs/a.md"}}
+    ],
+    "usage": {"input_tokens": 200, "output_tokens": 12}
+  },
+  {
+    "content": "再读南部与北部日志",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "c3", "name": "read", "arguments": {"file_path": "logs/b.md"}},
+      {"id": "c4", "name": "read", "arguments": {"file_path": "logs/c.md"}}
+    ],
+    "usage": {"input_tokens": 400, "output_tokens": 12}
+  },
+  {
+    "content": "压缩摘要：已读早期事实与三份区域日志；早期事实是代号蓝鲸-7。",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 300, "output_tokens": 20}
+  },
+  {
+    "content": "早期事实是项目代号蓝鲸-7；三份日志没有新的 P1 事故。",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 400, "output_tokens": 12}
+  },
+  {
+    "content": "早期事实是项目代号蓝鲸-7；三份日志没有新的 P1 事故。",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 400, "output_tokens": 12}
+  }
+]

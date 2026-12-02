@@ -18,7 +18,7 @@ import tempfile
 import time
 import tomllib
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +42,9 @@ REPORT_FIELDS = (
     "human_review",
     "valid",
     "success",
+    "task_verdict",
+    "harness_verdict",
+    "harness_criteria",
     "steps",
     "tool_calls",
     "input_tokens",
@@ -119,7 +122,112 @@ def task_meta(task_dir: Path) -> dict[str, object]:
     version = meta.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         raise ValueError(f"{task_dir.name}: meta.json version must be a positive integer")
+    bad_run_args = meta.get("bad_run_args", [])
+    if not isinstance(bad_run_args, list) or not all(isinstance(arg, str) for arg in bad_run_args):
+        raise ValueError(f"{task_dir.name}: meta.json bad_run_args must be a string array")
+    bad_transform = meta.get("bad_transform")
+    if bad_transform not in {None, "serialize-tools", "replay-fail"}:
+        raise ValueError(f"{task_dir.name}: meta.json bad_transform is not supported")
     return meta
+
+
+def task_criteria(task_dir: Path) -> list[dict[str, object]] | None:
+    path = task_dir / "criteria.json"
+    if not path.is_file():
+        return None
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"{task_dir.name}: criteria.json must be an object")
+    criteria = payload.get("criteria")
+    if not isinstance(criteria, list) or not criteria:
+        raise ValueError(f"{task_dir.name}: criteria.json criteria must be a non-empty array")
+    seen: set[str] = set()
+    for item in criteria:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            raise ValueError(f"{task_dir.name}: criteria.json entries need string id")
+        if not isinstance(item.get("assert"), dict):
+            raise ValueError(f"{task_dir.name}: criteria.json assert must be an object")
+        identifier = str(item["id"])
+        if identifier in seen:
+            raise ValueError(f"{task_dir.name}: duplicate criterion id {identifier}")
+        seen.add(identifier)
+    return criteria
+
+
+CHECK_VERDICTS = frozenset({"pass", "fail"})
+
+
+def parse_check_payload(stdout: str) -> dict[str, object] | None:
+    """解析 check.py 最后一行 JSON；缺失或字段不合法返回 None。"""
+    lines = [line for line in stdout.splitlines() if line.strip()]
+    if not lines:
+        return None
+    try:
+        payload = json.loads(lines[-1])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    task_verdict = payload.get("task_verdict")
+    harness_verdict = payload.get("harness_verdict")
+    criteria = payload.get("criteria")
+    if task_verdict not in CHECK_VERDICTS or harness_verdict not in CHECK_VERDICTS:
+        return None
+    if not isinstance(criteria, dict):
+        return None
+    passed = criteria.get("pass")
+    total = criteria.get("total")
+    failed = criteria.get("failed")
+    if (
+        not isinstance(passed, int)
+        or isinstance(passed, bool)
+        or not isinstance(total, int)
+        or isinstance(total, bool)
+        or passed < 0
+        or total < 0
+        or passed > total
+    ):
+        return None
+    if not isinstance(failed, list) or not all(isinstance(item, str) for item in failed):
+        return None
+    if len(failed) != total - passed:
+        return None
+    return {
+        "task_verdict": task_verdict,
+        "harness_verdict": harness_verdict,
+        "criteria": {"pass": passed, "total": total, "failed": failed},
+    }
+
+
+def serialize_tool_log(source: Path, destination: Path) -> Path:
+    """把工具区间改成不重叠的日志副本；原日志不动。"""
+    records = [
+        json.loads(line) for line in source.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    slots: dict[str, int] = {}
+    for record in records:
+        if record.get("type") != "tool/call":
+            continue
+        payload = record.get("payload") or {}
+        call_id = payload.get("tool_call_id")
+        if isinstance(call_id, str) and call_id not in slots:
+            slots[call_id] = len(slots)
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    for index, record in enumerate(records):
+        if record.get("type") not in {"tool/call", "tool/result"}:
+            continue
+        payload = record.get("payload") or {}
+        call_id = payload.get("tool_call_id")
+        if not isinstance(call_id, str) or call_id not in slots:
+            continue
+        offset = slots[call_id] * 2000 + (1000 if record.get("type") == "tool/result" else 0)
+        stamp = base + timedelta(milliseconds=offset)
+        records[index]["ts"] = stamp.isoformat().replace("+00:00", "Z")
+    destination.write_text(
+        "\n".join(json.dumps(record, ensure_ascii=False) for record in records) + "\n",
+        encoding="utf-8",
+    )
+    return destination
 
 
 def task_split(task_dir: Path) -> str:
@@ -377,6 +485,7 @@ def run_command(
     workspace: Path,
     session_dir: Path,
     prompt: str,
+    extra_args: list[str] | None = None,
 ) -> list[str]:
     command = [
         sys.executable,
@@ -404,6 +513,7 @@ def run_command(
             command += ["--api-key-env", args.api_key_env]
     command += list(getattr(args, "run_arg", None) or [])
     command += list(meta.get("run_args") or [])
+    command += list(extra_args or [])
     return command
 
 
@@ -488,6 +598,9 @@ def write_report(
         f"- human_review: `{report['human_review']}`",
         f"- valid: `{report['valid']}`",
         f"- success: `{report['success']}`",
+        f"- task_verdict: `{report['task_verdict']}`",
+        f"- harness_verdict: `{report['harness_verdict']}`",
+        f"- harness_criteria: `{report['harness_criteria']}`",
         f"- steps: `{report['steps']}`",
         f"- tool_calls: `{report['tool_calls']}`",
         f"- tokens: `{report['input_tokens']}` in / `{report['output_tokens']}` out",
@@ -1012,6 +1125,13 @@ def run_task(
     session_dir = run_dir / "sessions"
     session_dir.mkdir()
     prompt = (task_dir / "prompt.md").read_text(encoding="utf-8")
+    meta = task_meta(task_dir)
+    criteria = task_criteria(task_dir)
+    criterion_ids = {str(item["id"]) for item in criteria or []}
+    requested = list(getattr(args, "break_harness", None) or [])
+    broken = any(identifier in criterion_ids for identifier in requested)
+    bad_args = list(meta.get("bad_run_args") or []) if broken else []
+    bad_transform = meta.get("bad_transform") if broken else None
 
     started = time.monotonic()
     if args.mode == "null":
@@ -1020,7 +1140,7 @@ def run_task(
     else:
         agent_started = time.monotonic()
         agent = subprocess.run(
-            run_command(args, task_dir, workspace, session_dir, prompt),
+            run_command(args, task_dir, workspace, session_dir, prompt, extra_args=bad_args),
             cwd=workspace,
             capture_output=True,
             text=True,
@@ -1030,21 +1150,6 @@ def run_task(
     metrics = read_metrics(session_dir)
     session_log = metrics.log
     transcript = read_transcript(session_log)
-    check_env = os.environ.copy()
-    if session_log is not None:
-        check_env["EVAL_SESSION_LOG"] = str(session_log)
-    else:
-        check_env.pop("EVAL_SESSION_LOG", None)
-    check_started = time.monotonic()
-    check = subprocess.run(
-        [sys.executable, str(task_dir / "check.py")],
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=check_env,
-    )
-    check_ms = round((time.monotonic() - check_started) * 1000, 1)
     replay_exit = -1
     replay_ms = 0.0
     if session_log is not None:
@@ -1066,6 +1171,31 @@ def run_task(
         )
         replay_exit = replay.returncode
         replay_ms = round((time.monotonic() - replay_started) * 1000, 1)
+    check_log = session_log
+    check_replay_exit = replay_exit
+    if criteria is not None and broken:
+        if bad_transform == "serialize-tools" and session_log is not None:
+            check_log = serialize_tool_log(session_log, run_dir / "check-session.jsonl")
+        elif bad_transform == "replay-fail":
+            check_replay_exit = 1
+    check_env = os.environ.copy()
+    check_env["EVAL_TASK_DIR"] = str(task_dir)
+    check_env["EVAL_WORKSPACE"] = str(workspace)
+    check_env["EVAL_REPLAY_EXIT"] = str(check_replay_exit)
+    if check_log is not None:
+        check_env["EVAL_SESSION_LOG"] = str(check_log)
+    else:
+        check_env.pop("EVAL_SESSION_LOG", None)
+    check_started = time.monotonic()
+    check = subprocess.run(
+        [sys.executable, str(task_dir / "check.py")],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=check_env,
+    )
+    check_ms = round((time.monotonic() - check_started) * 1000, 1)
     wall_clock = round(time.monotonic() - started, 3)
     cost_usd = None
     cost_source = "tokens_only"
@@ -1109,6 +1239,21 @@ def run_task(
         + metrics.cache_write_tokens
         + metrics.output_tokens
     )
+    success = check.returncode == 0
+    task_verdict: object = None
+    harness_verdict: object = None
+    harness_criteria: object = None
+    invalid_harness = False
+    if criteria is not None:
+        parsed = parse_check_payload(check.stdout)
+        if parsed is None:
+            success = False
+            invalid_harness = True
+        else:
+            task_verdict = parsed["task_verdict"]
+            harness_verdict = parsed["harness_verdict"]
+            harness_criteria = parsed["criteria"]
+            success = task_verdict == "pass"
 
     report: dict[str, object] = {
         "commit": git_commit(),
@@ -1121,7 +1266,10 @@ def run_task(
         "mode": args.mode,
         "human_review": None,
         "valid": False,
-        "success": check.returncode == 0,
+        "success": success,
+        "task_verdict": task_verdict,
+        "harness_verdict": harness_verdict,
+        "harness_criteria": harness_criteria,
         "steps": metrics.steps,
         "tool_calls": metrics.tool_calls,
         "input_tokens": metrics.input_tokens,
@@ -1153,7 +1301,8 @@ def run_task(
             "label": getattr(args, "config_label", "default"),
             "run_args": [
                 *list(getattr(args, "run_arg", None) or []),
-                *list(task_meta(task_dir).get("run_args") or []),
+                *list(meta.get("run_args") or []),
+                *bad_args,
             ],
         },
     }
@@ -1171,6 +1320,9 @@ def run_task(
         replay_exit,
         transcript,
     )
+    if invalid_harness:
+        print(f"{task_id}: invalid check JSON", file=sys.stderr)
+        return 2
     print(
         f"[{task_id}] report: {out_dir / 'report.json'} "
         f"split: {report['split']} "
@@ -1178,6 +1330,7 @@ def run_task(
         f"tool_calls: {metrics.tool_calls} "
         f"tokens: {metrics.input_tokens}/{metrics.output_tokens} "
         f"cache: {metrics.cache_read_tokens}/{metrics.cache_write_tokens} "
+        f"task: {task_verdict} harness: {harness_verdict} "
         f"replay: {replay_exit}"
     )
     return 0
@@ -1435,6 +1588,9 @@ def run_repeats(
 
 def run_check(task_dir: Path, workspace: Path, log_path: Path | None) -> int:
     env = os.environ.copy()
+    env["EVAL_TASK_DIR"] = str(task_dir)
+    env["EVAL_WORKSPACE"] = str(workspace)
+    env["EVAL_REPLAY_EXIT"] = "-1"
     if log_path is not None and log_path.is_file():
         env["EVAL_SESSION_LOG"] = str(log_path)
     else:
@@ -1555,6 +1711,13 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         help="extra argument appended to minihns run; use --run-arg=--flag=value form",
+    )
+    parser.add_argument(
+        "--break-harness",
+        action="append",
+        default=[],
+        metavar="CRITERION_ID",
+        help="apply the matching task's bad harness switch; repeatable",
     )
     parser.add_argument(
         "--compare",

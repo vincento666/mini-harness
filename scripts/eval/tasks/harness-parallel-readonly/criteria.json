@@ -1,0 +1,9 @@
+{
+  "criteria": [
+    {
+      "id": "parallel-reads",
+      "assert": {"event": "tool/call", "min": 2, "max_concurrency_at_least": 2},
+      "expected": "两个只读调用在同一响应内并发"
+    }
+  ]
+}

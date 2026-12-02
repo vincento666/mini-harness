@@ -1,0 +1,6 @@
+{
+  "split": "held-in",
+  "version": 1,
+  "run_args": ["--window=4000", "--reserve=1000", "--max-steps=16"],
+  "bad_run_args": ["--window=128000"]
+}
