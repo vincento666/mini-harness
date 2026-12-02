@@ -1,0 +1,33 @@
+{
+  "task": "fix-git",
+  "commit": "36935af",
+  "model": "qwen/qwen3.8-27b",
+  "trials": 3,
+  "successes": 2,
+  "success_rate": 0.667,
+  "pass_all": false,
+  "trial_success": [
+    true,
+    true,
+    false
+  ],
+  "resources": "3x",
+  "infra_errors": 0,
+  "infra_red": false,
+  "steps": {
+    "mean": 13.0,
+    "std": 4.32,
+    "min": 9.0,
+    "max": 19.0
+  },
+  "cost_usd": {
+    "mean": 0.016,
+    "std": 0.008,
+    "min": 0.008175,
+    "max": 0.027581,
+    "sum": 0.048272
+  },
+  "stop_reasons": {
+    "MODEL_COMPLETED": 3
+  }
+}
