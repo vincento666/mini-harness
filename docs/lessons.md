@@ -455,3 +455,12 @@
 - Date: 2026-12-02
 - Context: `e1-task-validity` 最初把任务 digest 和 `version` 一起写进 `meta.json`。问题是 digest 是内容派生值：改措辞 / fixture / check 都该变，但 `meta.json` 是作者手写、不常改的配置；两者一旦不同步，缓存下来的指纹会安静地撒谎，直到 compare 才炸，而炸的原因恰好是「指纹不一致」本身。
 - Lesson: 配置只放人声明、变化有语义的值（如 `version`）；机械派生值（哈希 / 指纹 / 统计）在运行侧现算并写进报告与验证产物，让报告自洽、改算法只需重跑，不用回写配置。
+
+### L-120 CI 不含 0 只在样本量够时才等于「可分辨」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-repeat-statistics` 的 UAT 场 1 用 n=3 跑同配置 A/B，`wall_clock` 的差值 CI 不含 0（约 29 ms），表格标「可分辨」，而归因层判 `insufficient`。CI 不含 0 是样本内事实，不等于检验力足够；小样本下把表格的 True 单独摘出来会误读成真实性能差异。
+- Evidence: `docs/verification/e1-repeat-statistics-uat-evidence/scene1/`；判决 F1/F2
+- Next use: 比较产物必须同时输出推荐样本量（power）与 `underpowered`；样本不足时把「可分辨」降级为「描述性」，并把零宽差值 CI 解释成「配对差恒定」而非「零不确定性」。

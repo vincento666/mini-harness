@@ -1,0 +1,193 @@
+{
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "mock",
+  "a": {
+    "path": "docs/verification/e1-repeat-statistics-evidence/fixtures/equal_a/summary.json",
+    "commit": "fixture",
+    "config": {
+      "label": "fixture",
+      "run_args": []
+    }
+  },
+  "b": {
+    "path": "docs/verification/e1-repeat-statistics-evidence/fixtures/equal_b/summary.json",
+    "commit": "fixture",
+    "config": {
+      "label": "fixture",
+      "run_args": []
+    }
+  },
+  "samples_per_side": 40,
+  "power": {
+    "delta_pp": 10,
+    "runs_per_side": 193,
+    "level": 0.95,
+    "note": "p=0.5 最坏情形、95% CI 半宽 < 5 pp；低于此样本量只报告描述性差异。"
+  },
+  "underpowered": true,
+  "metrics": {
+    "success": {
+      "a": 0.375,
+      "b": 0.425,
+      "delta": 0.05,
+      "pct": 13.3,
+      "ci_low": -0.175,
+      "ci_high": 0.3,
+      "pairs": 40
+    },
+    "steps": {
+      "a": 3.0,
+      "b": 3.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    },
+    "tool_calls": {
+      "a": 2.0,
+      "b": 2.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    },
+    "input_tokens": {
+      "a": 10.0,
+      "b": 10.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    },
+    "cache_read_tokens": {
+      "a": 0.0,
+      "b": 0.0,
+      "delta": 0.0,
+      "pct": null,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    },
+    "cache_write_tokens": {
+      "a": 0.0,
+      "b": 0.0,
+      "delta": 0.0,
+      "pct": null,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    },
+    "output_tokens": {
+      "a": 5.0,
+      "b": 5.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    },
+    "first_token_ms": {
+      "a": null,
+      "b": null,
+      "delta": null,
+      "pct": null,
+      "ci_low": null,
+      "ci_high": null,
+      "pairs": 0
+    },
+    "model_latency_ms": {
+      "a": 100.0,
+      "b": 100.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    },
+    "peak_context": {
+      "a": null,
+      "b": null,
+      "delta": null,
+      "pct": null,
+      "ci_low": null,
+      "ci_high": null,
+      "pairs": 0
+    },
+    "compaction_count": {
+      "a": null,
+      "b": null,
+      "delta": null,
+      "pct": null,
+      "ci_low": null,
+      "ci_high": null,
+      "pairs": 0
+    },
+    "wall_clock": {
+      "a": 1.0,
+      "b": 1.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    },
+    "cost_usd": {
+      "a": 0.001,
+      "b": 0.001,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    },
+    "total_tokens": {
+      "a": 15.0,
+      "b": 15.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40
+    }
+  },
+  "attribution": {
+    "faster": {
+      "metric": "model_latency_ms",
+      "a": 100.0,
+      "b": 100.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40,
+      "winner": "insufficient"
+    },
+    "cheaper": {
+      "metric": "total_tokens",
+      "a": 15.0,
+      "b": 15.0,
+      "delta": 0.0,
+      "pct": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 40,
+      "winner": "insufficient"
+    },
+    "stabler": {
+      "metric": "success_rate",
+      "a": 0.375,
+      "b": 0.425,
+      "delta": 0.05,
+      "pct": 13.3,
+      "ci_low": -0.175,
+      "ci_high": 0.3,
+      "pairs": 40,
+      "winner": "insufficient"
+    }
+  },
+  "note": "配对 bootstrap（1000 次），95% CI；CI 含 0 视为不可分辨。每侧少于 193 trial 时只报告描述性差异；差值 CI 为 0.0..0.0 表示配对差恒定，不代表个体无不确定性。"
+}

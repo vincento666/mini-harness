@@ -69,6 +69,14 @@ uv run python scripts/eval/run.py --task all --mode real \
 uv run python scripts/eval/run.py --task fix-tests --mode mock --repeat 3 --out .tmp/eval-fix
 ```
 
+`summary.json` 的统计口径：
+
+- `success_ci`：成功率的 95% CI；`runs < 10` 用 Wilson，否则用固定种子（`20261202`）的 bootstrap（1000 次）。
+- `metrics.<key>`：保留 `count/mean/std/min/max`，并加 `ci_low`/`ci_high`（`runs < 2` 时为 `null`）。
+- `pass_at_k` / `pass_hat_k`：`k = 3`；`pass_at_k` 用无偏估计 `1 − C(n−c,k)/C(n,k)`，`pass_hat_k` 是「连续 3 次全过」的组占比。
+- `power`：钉 `delta_pp = 10`、每侧约 `193` trial（p=0.5 最坏情形、95% CI 半宽 < 5 pp）。
+- `samples`：逐轮原始值，供 compare 做配对 bootstrap。
+
 报告分三段：`## Final answer`（最后一个无 tool call 的模型答复；被步数上限截断时明确写 `(no final answer)`）、`## Reasoning`（各步 `reasoning` 块）、`## Agent output`（原始 stdout + stderr 流）。思考不会再冒充回答。
 
 人复核后写回报告：
@@ -112,8 +120,8 @@ uv run python scripts/eval/run.py \
 ```
 
 - `--config-label` 写进报告的 `config.label`；`--run-arg` 原样追加给 `minihns run`，写进 `config.run_args`。带 `--` 的参数用 `--run-arg=--flag=value` 形式。
-- `--compare` 只在 `task` / `split` / `mode` 一致时工作；`commit` 不同只警告。产物是 `compare.json` / `compare.md`，含逐指标 A/B/差值/百分比与三项归因：更快（`model_latency_ms`，缺失回退 `wall_clock`）、更省（四项 token 之和）、更稳（只看 success；相同则 `insufficient`）。
-- 每侧只有 1 次运行，归因是描述性的，不是统计显著结论。
+- `--compare` 接受两份 `report.json` 或两份 `summary.json`。`report.json` 走描述性路径（`samples_per_side=1`，单次差异不算显著）；`summary.json` 按 run 下标配对，对每个指标做 1000 次 bootstrap 差值（B − A）并给 95% CI，`samples_per_side` 写实际配对数。CI 含 0 时归因记 `insufficient`，不含 0 才给方向。summary 缺 `success_ci` / `samples` / `metrics` 任一字段会被拒绝并退出非 0。
+- `--compare` 只在 `task` / `split` / `mode` / `digest` 一致时工作；`commit` 不同只警告。产物是 `compare.json` / `compare.md`，含逐指标 A/B/差值/百分比/CI 与三项归因：更快（`model_latency_ms`，缺失回退 `wall_clock`）、更省（四项 token 之和）、更稳（成功率）。
 
 ## 报告字段
 

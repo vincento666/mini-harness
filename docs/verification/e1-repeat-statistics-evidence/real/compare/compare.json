@@ -1,0 +1,198 @@
+{
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "real",
+  "a": {
+    "path": "docs/verification/e1-repeat-statistics-evidence/real/a/summary.json",
+    "commit": "823038a-dirty",
+    "config": {
+      "label": "A",
+      "run_args": [
+        "--proxy=http://127.0.0.1:7897"
+      ]
+    }
+  },
+  "b": {
+    "path": "docs/verification/e1-repeat-statistics-evidence/real/b/summary.json",
+    "commit": "823038a-dirty",
+    "config": {
+      "label": "B",
+      "run_args": [
+        "--proxy=http://127.0.0.1:7897",
+        "--max-steps=4"
+      ]
+    }
+  },
+  "samples_per_side": 3,
+  "power": {
+    "delta_pp": 10,
+    "runs_per_side": 193,
+    "level": 0.95,
+    "note": "p=0.5 最坏情形、95% CI 半宽 < 5 pp；低于此样本量只报告描述性差异。"
+  },
+  "underpowered": true,
+  "metrics": {
+    "success": {
+      "a": 1.0,
+      "b": 0.0,
+      "delta": -1.0,
+      "pct": -100.0,
+      "ci_low": -1.0,
+      "ci_high": -1.0,
+      "pairs": 3
+    },
+    "steps": {
+      "a": 6.667,
+      "b": 4.0,
+      "delta": -2.667,
+      "pct": -40.0,
+      "ci_low": -3.0,
+      "ci_high": -2.0,
+      "pairs": 3
+    },
+    "tool_calls": {
+      "a": 7.667,
+      "b": 5.667,
+      "delta": -2.0,
+      "pct": -26.1,
+      "ci_low": -3.0,
+      "ci_high": -1.0,
+      "pairs": 3
+    },
+    "input_tokens": {
+      "a": 6305.667,
+      "b": 3649.667,
+      "delta": -2656.0,
+      "pct": -42.1,
+      "ci_low": -4704.0,
+      "ci_high": 1122.0,
+      "pairs": 3
+    },
+    "cache_read_tokens": {
+      "a": 22912.0,
+      "b": 13930.667,
+      "delta": -8981.333,
+      "pct": -39.2,
+      "ci_low": -10432.0,
+      "ci_high": -7168.0,
+      "pairs": 3
+    },
+    "cache_write_tokens": {
+      "a": 0.0,
+      "b": 0.0,
+      "delta": 0.0,
+      "pct": null,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 3
+    },
+    "output_tokens": {
+      "a": 687.0,
+      "b": 810.333,
+      "delta": 123.333,
+      "pct": 18.0,
+      "ci_low": -533.0,
+      "ci_high": 1146.0,
+      "pairs": 3
+    },
+    "first_token_ms": {
+      "a": 1415.533,
+      "b": 1393.833,
+      "delta": -21.7,
+      "pct": -1.5,
+      "ci_low": -552.1,
+      "ci_high": 711.2,
+      "pairs": 3
+    },
+    "model_latency_ms": {
+      "a": 9690.333,
+      "b": 9072.5,
+      "delta": -617.833,
+      "pct": -6.4,
+      "ci_low": -4008.2,
+      "ci_high": 4815.2,
+      "pairs": 3
+    },
+    "peak_context": {
+      "a": 4901.667,
+      "b": 4823.667,
+      "delta": -78.0,
+      "pct": -1.6,
+      "ci_low": -884.0,
+      "ci_high": 969.0,
+      "pairs": 3
+    },
+    "compaction_count": {
+      "a": 0.0,
+      "b": 0.0,
+      "delta": 0.0,
+      "pct": null,
+      "ci_low": 0.0,
+      "ci_high": 0.0,
+      "pairs": 3
+    },
+    "wall_clock": {
+      "a": 11.051,
+      "b": 10.212,
+      "delta": -0.839,
+      "pct": -7.6,
+      "ci_low": -4.219,
+      "ci_high": 4.578,
+      "pairs": 3
+    },
+    "cost_usd": {
+      "a": 0.003,
+      "b": 0.002,
+      "delta": -0.001,
+      "pct": -33.3,
+      "ci_low": -0.0021,
+      "ci_high": 0.0021,
+      "pairs": 3
+    },
+    "total_tokens": {
+      "a": 29904.667,
+      "b": 18390.667,
+      "delta": -11514.0,
+      "pct": -38.5,
+      "ci_low": -15669.0,
+      "ci_high": -4900.0,
+      "pairs": 3
+    }
+  },
+  "attribution": {
+    "faster": {
+      "metric": "model_latency_ms",
+      "a": 9690.333,
+      "b": 9072.5,
+      "delta": -617.833,
+      "pct": -6.4,
+      "ci_low": -4008.2,
+      "ci_high": 4815.2,
+      "pairs": 3,
+      "winner": "insufficient"
+    },
+    "cheaper": {
+      "metric": "total_tokens",
+      "a": 29904.667,
+      "b": 18390.667,
+      "delta": -11514.0,
+      "pct": -38.5,
+      "ci_low": -15669.0,
+      "ci_high": -4900.0,
+      "pairs": 3,
+      "winner": "b"
+    },
+    "stabler": {
+      "metric": "success_rate",
+      "a": 1.0,
+      "b": 0.0,
+      "delta": -1.0,
+      "pct": -100.0,
+      "ci_low": -1.0,
+      "ci_high": -1.0,
+      "pairs": 3,
+      "winner": "a"
+    }
+  },
+  "note": "配对 bootstrap（1000 次），95% CI；CI 含 0 视为不可分辨。每侧少于 193 trial 时只报告描述性差异；差值 CI 为 0.0..0.0 表示配对差恒定，不代表个体无不确定性。"
+}

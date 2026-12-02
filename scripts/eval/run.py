@@ -6,7 +6,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
+import random
 import re
 import shutil
 import statistics
@@ -583,18 +585,207 @@ def pick_winner(left: object, right: object) -> str:
     return "a" if left < right else "b"
 
 
+def summary_series(summary: dict[str, object], key: str) -> list[object]:
+    samples = summary.get("samples")
+    if not isinstance(samples, dict):
+        return []
+    values = samples.get(key)
+    return values if isinstance(values, list) else []
+
+
+def ci_winner(entry: dict[str, object], lower_is_better: bool) -> str:
+    low = entry.get("ci_low")
+    high = entry.get("ci_high")
+    delta = entry.get("delta")
+    if not isinstance(low, (int, float)) or not isinstance(high, (int, float)):
+        return "insufficient"
+    if low <= 0 <= high:
+        return "insufficient"
+    if delta == 0:
+        return "tie"
+    if lower_is_better:
+        return "a" if isinstance(delta, (int, float)) and delta > 0 else "b"
+    return "b" if isinstance(delta, (int, float)) and delta > 0 else "a"
+
+
+def compare_summaries(
+    left_path: Path,
+    right_path: Path,
+    left: dict[str, object],
+    right: dict[str, object],
+    out_dir: Path,
+) -> int:
+    for label, summary in (("A", left), ("B", right)):
+        missing = [field for field in ("success_ci", "samples", "metrics") if field not in summary]
+        if missing:
+            print(
+                f"summary {label} missing CI fields: {', '.join(missing)}",
+                file=sys.stderr,
+            )
+            return 2
+    for field in ("task", "split", "mode"):
+        if left.get(field) != right.get(field):
+            print(
+                f"summaries not comparable: {field} differs "
+                f"({left.get(field)} vs {right.get(field)})",
+                file=sys.stderr,
+            )
+            return 2
+    if left.get("digest") != right.get("digest"):
+        print(
+            f"summaries not comparable: digest differs "
+            f"({left.get('digest')} vs {right.get('digest')})",
+            file=sys.stderr,
+        )
+        return 2
+    if left.get("commit") != right.get("commit"):
+        print(
+            f"warning: commit differs ({left.get('commit')} vs {right.get('commit')})",
+            file=sys.stderr,
+        )
+
+    pairs = min(len(summary_series(left, "success")), len(summary_series(right, "success")))
+    metrics: dict[str, dict[str, object]] = {}
+    for key in (*COMPARE_KEYS, "total_tokens"):
+        left_values = summary_series(left, key)[:pairs]
+        right_values = summary_series(right, key)[:pairs]
+        interval, used = paired_bootstrap_delta(left_values, right_values)
+        left_clean = [float(value) for value in left_values if isinstance(value, (int, float))]
+        right_clean = [float(value) for value in right_values if isinstance(value, (int, float))]
+        left_mean = round(statistics.fmean(left_clean), 3) if left_clean else None
+        right_mean = round(statistics.fmean(right_clean), 3) if right_clean else None
+        delta: float | None = None
+        pct: float | None = None
+        if left_mean is not None and right_mean is not None:
+            delta = round(right_mean - left_mean, 3)
+            if left_mean:
+                pct = round(delta / left_mean * 100, 1)
+        metrics[key] = {
+            "a": left_mean,
+            "b": right_mean,
+            "delta": delta,
+            "pct": pct,
+            "ci_low": interval["low"] if interval else None,
+            "ci_high": interval["high"] if interval else None,
+            "pairs": used,
+        }
+
+    latency_metric = "model_latency_ms"
+    if metrics[latency_metric]["pairs"] < 2 and metrics["wall_clock"]["pairs"] >= 2:
+        latency_metric = "wall_clock"
+    faster = {
+        "metric": latency_metric,
+        **metrics[latency_metric],
+        "winner": ci_winner(metrics[latency_metric], lower_is_better=True),
+    }
+    cheaper = {
+        "metric": "total_tokens",
+        **metrics["total_tokens"],
+        "winner": ci_winner(metrics["total_tokens"], lower_is_better=True),
+    }
+    stabler = {
+        "metric": "success_rate",
+        **metrics["success"],
+        "winner": ci_winner(metrics["success"], lower_is_better=False),
+    }
+    power = power_notes()
+    payload: dict[str, object] = {
+        "task": left.get("task"),
+        "split": left.get("split"),
+        "mode": left.get("mode"),
+        "a": {
+            "path": str(left_path),
+            "commit": left.get("commit"),
+            "config": left.get("config"),
+        },
+        "b": {
+            "path": str(right_path),
+            "commit": right.get("commit"),
+            "config": right.get("config"),
+        },
+        "samples_per_side": pairs,
+        "power": power,
+        "underpowered": pairs < power["runs_per_side"],
+        "metrics": metrics,
+        "attribution": {"faster": faster, "cheaper": cheaper, "stabler": stabler},
+        "note": (
+            "配对 bootstrap（1000 次），95% CI；CI 含 0 视为不可分辨。"
+            f"每侧少于 {power['runs_per_side']} trial 时只报告描述性差异；"
+            "差值 CI 为 0.0..0.0 表示配对差恒定，不代表个体无不确定性。"
+        ),
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "compare.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    lines = [
+        f"# A/B compare: {payload['task']} ({payload['mode']})",
+        "",
+        f"- A: `{payload['a']['config']}` ({payload['a']['commit']})",
+        f"- B: `{payload['b']['config']}` ({payload['b']['commit']})",
+        f"- samples per side: `{pairs}`",
+        f"- power: 分辨 {power['delta_pp']} pp 差异约需每侧 `{power['runs_per_side']}` trial",
+        f"- note: {payload['note']}",
+        "",
+        "## Metrics",
+        "",
+        "| metric | A mean | B mean | delta | 95% CI | 可分辨 |",
+        "|---|---|---|---|---|---|",
+    ]
+    for key, entry in metrics.items():
+        distinguishable = not (
+            entry["ci_low"] is None
+            or entry["ci_high"] is None
+            or entry["ci_low"] <= 0 <= entry["ci_high"]
+        )
+        if not distinguishable:
+            label = "否"
+        elif payload["underpowered"]:
+            label = "描述性（样本不足）"
+        else:
+            label = "是"
+        lines.append(
+            f"| {key} | {entry['a']} | {entry['b']} | {entry['delta']} | "
+            f"{entry['ci_low']} .. {entry['ci_high']} | {label} |"
+        )
+    lines += [
+        "",
+        "## Attribution",
+        "",
+        f"- faster: `{faster}`",
+        f"- cheaper: `{cheaper}`",
+        f"- stabler: `{stabler}`",
+        "",
+    ]
+    (out_dir / "compare.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"compare: {out_dir / 'compare.json'}")
+    return 0
+
+
 def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
-    reports: list[dict[str, object]] = []
+    documents: list[dict[str, object]] = []
     for path in (left_path, right_path):
         if not path.is_file():
             print(f"report not found: {path}", file=sys.stderr)
             return 2
-        report = json.loads(path.read_text(encoding="utf-8"))
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(document, dict):
+            print(f"not an object: {path}", file=sys.stderr)
+            return 2
+        documents.append(document)
+    left_doc, right_doc = documents
+    if "runs" in left_doc or "runs" in right_doc:
+        if "runs" not in left_doc or "runs" not in right_doc:
+            print("cannot compare a summary with a single report", file=sys.stderr)
+            return 2
+        return compare_summaries(left_path, right_path, left_doc, right_doc, out_dir)
+    reports = documents
+    for report in reports:
         missing = [field for field in REPORT_FIELDS if field not in report]
         if missing:
             print(f"report missing fields: {', '.join(missing)}", file=sys.stderr)
             return 2
-        reports.append(report)
     left, right = reports
     for field in ("task", "split", "mode"):
         if left.get(field) != right.get(field):
@@ -881,32 +1072,160 @@ SUMMARY_KEYS = (
     "approval_unavailable",
 )
 
+Z_95 = 1.96
+BOOTSTRAP_ITERATIONS = 1000
+BOOTSTRAP_SEED = 20261202
+WILSON_MIN_RUNS = 10
+PASS_K = 3
+POWER_DELTA_PP = 10
+
+
+def percentile(sorted_values: list[float], q: float) -> float:
+    index = min(len(sorted_values) - 1, max(0, int(q * len(sorted_values))))
+    return sorted_values[index]
+
+
+def wilson_interval(successes: int, runs: int, z: float = Z_95) -> dict[str, float] | None:
+    if runs <= 0:
+        return None
+    p = successes / runs
+    denominator = 1 + z * z / runs
+    centre = (p + z * z / (2 * runs)) / denominator
+    margin = z * math.sqrt(p * (1 - p) / runs + z * z / (4 * runs * runs)) / denominator
+    return {
+        "low": round(max(0.0, centre - margin), 4),
+        "high": round(min(1.0, centre + margin), 4),
+    }
+
+
+def bootstrap_mean_ci(
+    values: list[object],
+    iterations: int = BOOTSTRAP_ITERATIONS,
+    seed: int = BOOTSTRAP_SEED,
+) -> dict[str, float] | None:
+    clean = [float(value) for value in values if isinstance(value, (int, float))]
+    if len(clean) < 2:
+        return None
+    rng = random.Random(seed)
+    means = sorted(statistics.fmean(rng.choices(clean, k=len(clean))) for _ in range(iterations))
+    return {"low": round(percentile(means, 0.025), 4), "high": round(percentile(means, 0.975), 4)}
+
+
+def paired_bootstrap_delta(
+    left: list[object],
+    right: list[object],
+    iterations: int = BOOTSTRAP_ITERATIONS,
+    seed: int = BOOTSTRAP_SEED,
+) -> tuple[dict[str, float] | None, int]:
+    pairs = [
+        (float(a), float(b))
+        for a, b in zip(left, right, strict=False)
+        if isinstance(a, (int, float)) and isinstance(b, (int, float))
+    ]
+    if len(pairs) < 2:
+        return None, len(pairs)
+    rng = random.Random(seed)
+    deltas = sorted(
+        statistics.fmean(
+            b - a for a, b in (pairs[rng.randrange(len(pairs))] for _ in range(len(pairs)))
+        )
+        for _ in range(iterations)
+    )
+    return {
+        "low": round(percentile(deltas, 0.025), 4),
+        "high": round(percentile(deltas, 0.975), 4),
+    }, len(pairs)
+
+
+def pass_metrics(success_samples: list[int]) -> tuple[dict[str, object], dict[str, object]]:
+    runs = len(success_samples)
+    if runs < PASS_K:
+        return (
+            {"k": PASS_K, "value": None},
+            {"k": PASS_K, "value": None, "groups": 0},
+        )
+    successes = sum(1 for value in success_samples if value)
+    if runs - successes < PASS_K:
+        at_k: float | None = 1.0
+    else:
+        at_k = 1.0 - math.comb(runs - successes, PASS_K) / math.comb(runs, PASS_K)
+    groups = runs // PASS_K
+    full_groups = sum(
+        1 for group in range(groups) if all(success_samples[group * PASS_K : (group + 1) * PASS_K])
+    )
+    return (
+        {"k": PASS_K, "value": round(at_k, 4)},
+        {"k": PASS_K, "value": round(full_groups / groups, 4), "groups": groups},
+    )
+
+
+def power_notes() -> dict[str, object]:
+    runs_per_side = math.ceil(Z_95**2 * 2 * 0.25 / (POWER_DELTA_PP / 100) ** 2)
+    return {
+        "delta_pp": POWER_DELTA_PP,
+        "runs_per_side": runs_per_side,
+        "level": 0.95,
+        "note": "p=0.5 最坏情形、95% CI 半宽 < 5 pp；低于此样本量只报告描述性差异。",
+    }
+
 
 def metric_stats(values: list[object]) -> dict[str, object] | None:
     clean = [float(value) for value in values if isinstance(value, (int, float))]
     if not clean:
         return None
     spread = statistics.stdev(clean) if len(clean) > 1 else 0.0
+    ci = bootstrap_mean_ci(clean)
     return {
         "count": len(clean),
         "mean": round(statistics.fmean(clean), 3),
         "std": round(spread, 3),
         "min": round(min(clean), 3),
         "max": round(max(clean), 3),
+        "ci_low": ci["low"] if ci else None,
+        "ci_high": ci["high"] if ci else None,
     }
 
 
 def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     successes = sum(1 for report in reports if report.get("success") is True)
+    runs = len(reports)
+    success_samples = [1 if report.get("success") is True else 0 for report in reports]
+    if runs == 0:
+        success_ci: dict[str, object] = {"low": None, "high": None, "method": None, "level": 0.95}
+    elif runs < WILSON_MIN_RUNS:
+        interval = wilson_interval(successes, runs) or {"low": None, "high": None}
+        success_ci = {**interval, "method": "wilson", "level": 0.95}
+    else:
+        interval = bootstrap_mean_ci(success_samples) or {"low": None, "high": None}
+        success_ci = {**interval, "method": "bootstrap", "level": 0.95}
+    pass_at_k, pass_hat_k = pass_metrics(success_samples)
+    samples: dict[str, list[object]] = {"success": success_samples}
+    for key in SUMMARY_KEYS:
+        samples[key] = [
+            value if isinstance(value, (int, float)) else None
+            for value in (report.get(key) for report in reports)
+        ]
+    samples["total_tokens"] = [total_tokens(report) for report in reports]
+    first = reports[0] if reports else {}
     summary = {
         "task": task_id,
-        "runs": len(reports),
+        "split": first.get("split"),
+        "mode": first.get("mode"),
+        "digest": first.get("digest"),
+        "commit": first.get("commit"),
+        "config": first.get("config"),
+        "runs": runs,
         "successes": successes,
-        "success_rate": round(successes / len(reports), 3) if reports else 0.0,
+        "success_rate": round(successes / runs, 3) if runs else 0.0,
+        "success_ci": success_ci,
+        "pass_at_k": pass_at_k,
+        "pass_hat_k": pass_hat_k,
+        "power": power_notes(),
         "metrics": {
             key: metric_stats([report.get(key) for report in reports]) for key in SUMMARY_KEYS
         },
+        "samples": samples,
     }
     (out_dir / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
@@ -918,19 +1237,26 @@ def write_summary(out_dir: Path, task_id: str, reports: list[dict[str, object]])
         f"- runs: `{summary['runs']}`",
         f"- successes: `{summary['successes']}`",
         f"- success_rate: `{summary['success_rate']}`",
+        f"- success 95% CI: `{success_ci['low']} .. {success_ci['high']}` ({success_ci['method']})",
+        f"- pass@{PASS_K}: `{pass_at_k['value']}`",
+        f"- pass^{PASS_K}: `{pass_hat_k['value']}` ({pass_hat_k['groups']} 组)",
+        f"- 口径: `pass@{PASS_K}` 是 {PASS_K} 次里至少 1 次通过的无偏估计；"
+        f"`pass^{PASS_K}` 是连续 {PASS_K} 次全过的组占比",
+        f"- power: 分辨 {POWER_DELTA_PP} pp 差异约需每侧 "
+        f"`{summary['power']['runs_per_side']}` trial",
         "",
         "## Metrics",
         "",
-        "| metric | count | mean | std | min | max |",
-        "|---|---|---|---|---|---|",
+        "| metric | count | mean | std | min | max | 95% CI |",
+        "|---|---|---|---|---|---|---|",
     ]
     for key, entry in summary["metrics"].items():
         if entry is None:
-            lines.append(f"| {key} | 0 | - | - | - | - |")
+            lines.append(f"| {key} | 0 | - | - | - | - | - |")
         else:
             lines.append(
                 f"| {key} | {entry['count']} | {entry['mean']} | {entry['std']} | "
-                f"{entry['min']} | {entry['max']} |"
+                f"{entry['min']} | {entry['max']} | {entry['ci_low']} .. {entry['ci_high']} |"
             )
     lines.append("")
     (out_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
