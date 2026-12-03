@@ -1,0 +1,303 @@
+{
+  "task": "tau-retail-086",
+  "split": "held-in",
+  "mode": "real",
+  "digest": "776738f7b1c5d3efe6bab9533e40d9c70fb7d7ae828889e555d2bd488022c861",
+  "commit": "363e2ab",
+  "config": {
+    "label": "default",
+    "break_harness": [],
+    "run_args": [
+      "--max-steps=16"
+    ]
+  },
+  "runs": 3,
+  "successes": 3,
+  "success_rate": 1.0,
+  "success_ci": {
+    "low": 0.4385,
+    "high": 1.0,
+    "method": "wilson",
+    "level": 0.95
+  },
+  "pass_at_k": {
+    "k": 3,
+    "value": 1.0
+  },
+  "pass_hat_k": {
+    "k": 3,
+    "value": 1.0,
+    "groups": 1
+  },
+  "power": {
+    "delta_pp": 10,
+    "runs_per_side": 193,
+    "level": 0.95,
+    "note": "p=0.5 最坏情形、95% CI 半宽 < 5 pp；低于此样本量只报告描述性差异。"
+  },
+  "cost_per_success": 0.013931,
+  "tokens_per_success": 124806.0,
+  "metrics": {
+    "steps": {
+      "count": 3,
+      "mean": 10.333,
+      "std": 2.309,
+      "min": 9.0,
+      "max": 13.0,
+      "ci_low": 9.0,
+      "ci_high": 13.0
+    },
+    "tool_calls": {
+      "count": 3,
+      "mean": 13.0,
+      "std": 4.583,
+      "min": 9.0,
+      "max": 18.0,
+      "ci_low": 9.0,
+      "ci_high": 18.0
+    },
+    "input_tokens": {
+      "count": 3,
+      "mean": 28341.667,
+      "std": 8016.676,
+      "min": 20838.0,
+      "max": 36788.0,
+      "ci_low": 20838.0,
+      "ci_high": 36788.0
+    },
+    "cache_read_tokens": {
+      "count": 3,
+      "mean": 93248.0,
+      "std": 37539.314,
+      "min": 65984.0,
+      "max": 136064.0,
+      "ci_low": 65984.0,
+      "ci_high": 136064.0
+    },
+    "cache_write_tokens": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0
+    },
+    "output_tokens": {
+      "count": 3,
+      "mean": 3216.333,
+      "std": 2256.936,
+      "min": 1415.0,
+      "max": 5748.0,
+      "ci_low": 1415.0,
+      "ci_high": 5748.0
+    },
+    "first_token_ms": {
+      "count": 3,
+      "mean": 2185.733,
+      "std": 663.925,
+      "min": 1623.5,
+      "max": 2918.2,
+      "ci_low": 1623.5,
+      "ci_high": 2918.2
+    },
+    "model_latency_ms": {
+      "count": 3,
+      "mean": 52702.4,
+      "std": 1996.9,
+      "min": 50706.3,
+      "max": 54700.1,
+      "ci_low": 50706.3,
+      "ci_high": 54700.1
+    },
+    "peak_context": {
+      "count": 3,
+      "mean": 15854.333,
+      "std": 2719.311,
+      "min": 13344.0,
+      "max": 18743.0,
+      "ci_low": 13344.0,
+      "ci_high": 18743.0
+    },
+    "compaction_count": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0
+    },
+    "tokens_saved": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0
+    },
+    "wall_clock": {
+      "count": 3,
+      "mean": 53.849,
+      "std": 2.082,
+      "min": 51.81,
+      "max": 55.971,
+      "ci_low": 51.81,
+      "ci_high": 55.971
+    },
+    "agent_ms": {
+      "count": 3,
+      "mean": 53588.567,
+      "std": 2071.069,
+      "min": 51543.4,
+      "max": 55684.6,
+      "ci_low": 51543.4,
+      "ci_high": 55684.6
+    },
+    "cost_usd": {
+      "count": 3,
+      "mean": 0.014,
+      "std": 0.007,
+      "min": 0.01,
+      "max": 0.022,
+      "ci_low": 0.0096,
+      "ci_high": 0.0222
+    },
+    "approvals": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0
+    },
+    "denials": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0
+    },
+    "approval_unavailable": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0,
+      "ci_low": 0.0,
+      "ci_high": 0.0
+    }
+  },
+  "failure_counts": {},
+  "samples": {
+    "success": [
+      1,
+      1,
+      1
+    ],
+    "steps": [
+      13,
+      9,
+      9
+    ],
+    "tool_calls": [
+      18,
+      12,
+      9
+    ],
+    "input_tokens": [
+      36788,
+      20838,
+      27399
+    ],
+    "cache_read_tokens": [
+      136064,
+      77696,
+      65984
+    ],
+    "cache_write_tokens": [
+      0,
+      0,
+      0
+    ],
+    "output_tokens": [
+      5748,
+      2486,
+      1415
+    ],
+    "first_token_ms": [
+      2015.5,
+      1623.5,
+      2918.2
+    ],
+    "model_latency_ms": [
+      54700.1,
+      52700.8,
+      50706.3
+    ],
+    "peak_context": [
+      18743,
+      15476,
+      13344
+    ],
+    "compaction_count": [
+      0,
+      0,
+      0
+    ],
+    "tokens_saved": [
+      0,
+      0,
+      0
+    ],
+    "wall_clock": [
+      55.971,
+      53.765,
+      51.81
+    ],
+    "agent_ms": [
+      55684.6,
+      53537.7,
+      51543.4
+    ],
+    "cost_usd": [
+      0.022219,
+      0.009608,
+      0.009965
+    ],
+    "approvals": [
+      0,
+      0,
+      0
+    ],
+    "denials": [
+      0,
+      0,
+      0
+    ],
+    "approval_unavailable": [
+      0,
+      0,
+      0
+    ],
+    "total_tokens": [
+      178600,
+      101020,
+      94798
+    ],
+    "cost_per_success": [
+      0.022219,
+      0.009608,
+      0.009965
+    ],
+    "tokens_per_success": [
+      178600,
+      101020,
+      94798
+    ]
+  }
+}
