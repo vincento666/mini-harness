@@ -4,7 +4,7 @@
 
 ### Requirement: 评测历史与回归视图
 
-`history.py` MUST 聚合 `docs/verification/eval/` 下的 `report.json` 为 `history.json` 与单页 HTML；同一 commit 的多次运行 MUST 按 trial 聚合而不是重复计数；缺字段的旧报告 MUST 跳过并计数。`--baseline <report>` MUST 输出成功率与成本差分，且 MUST 只作 advisory，不阻断任何流程。
+`history.py` MUST 聚合 `docs/verification/eval/` 下的 `report.json` 为 `history.json` 与单页 HTML；同一 commit 的多次运行 MUST 按 trial 聚合而不是重复计数；缺必需字段（`task` / `commit` / `success` / `config`）的报告 MUST 跳过并计数；`task` / `commit` 为非空字符串，`success` 为布尔，`config` 为对象（`config.label` 缺省 `default`）。该集合独立于 `run.py` 的 `REPORT_FIELDS`（后者只约束复核写入），history 只读聚合、不回写报告。`--baseline <report>` MUST 输出成功率与成本差分，且 MUST 只作 advisory，不阻断任何流程。
 
 #### Scenario: 同 commit 按 trial 聚合
 
