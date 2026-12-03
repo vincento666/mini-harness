@@ -23,6 +23,6 @@
 ## 4. 收尾
 
 - [x] 4.1 真实端点验收
-- [ ] 4.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/e2-memory-store-uat.md`）
+- [x] 4.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/e2-memory-store-uat.md`）
 - [ ] 4.3 变异测试一轮（记录 `docs/verification/e2-memory-store-mutation.md`）
 - [ ] 4.4 Learning Gate
