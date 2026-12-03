@@ -237,6 +237,30 @@ uv run python scripts/eval/tb2_docker.py \
 - `infra_error` / `infra_reason` / `infra_red`：infra 错误不计入模型失败。触发点为 docker 可执行缺失或 daemon 不可用（`docker_unavailable`）、`docker run` 非 0（`image_unavailable`）、digest 取不到（`digest_unavailable`）。此时仍写 `report.json`：`success=false`、`infra_error=1`、`agent_exit=-1`、`verifier_exit=-1`、metrics 全 0，进程退出码 **3**。`agent_timed_out` 与 verifier 非 0 不算 infra。
 - `summary.json` / `summary.md` 增加 `infra_errors` 计数与 `infra_red`（任一 trial 为 infra 错误即 true）。
 
+## 外部真实子集（GAIA / τ-bench）
+
+原始数据不进仓库：下载到 `$MINIHNS_HOME/eval-cache/`（未设时 `~/.mini-harness/eval-cache/`），仓库只提交 `scripts/eval/external/manifests/*.json` 的 revision、逐文件 sha256 与选题哈希。生成的任务在 `eval-cache/generated/`，用 `--tasks-root` 指给 runner。
+
+```bash
+# τ-bench retail：pinned commit，MIT
+uv run python scripts/eval/external/fetch_tau.py
+
+# GAIA validation：gated，需 HF_TOKEN（仓库外 ~/.config/minihns/hf.env）
+set -a && . ~/.config/minihns/hf.env && set +a
+uv run python scripts/eval/external/fetch_gaia.py
+
+GEN=$HOME/.mini-harness/eval-cache/generated
+uv run python scripts/eval/run.py --validate-tasks --tasks-root $GEN/tau-bench-retail
+uv run python scripts/eval/run.py --validate-tasks --tasks-root $GEN/gaia-validation
+uv run python scripts/eval/run.py --task all --mode real --tasks-root $GEN/tau-bench-retail \
+  --provider openrouter --model qwen/qwen3.8-27b --api-key-env OPENROUTER_API_KEY --repeat 3
+```
+
+- 生成前逐文件校验 sha256；不符即退出非 0。`--write-manifest` 只给维护者首次生成 manifest 用。
+- τ-bench 是**单轮**适配：`request.md` + `policy.md` + `db.json`，agent 只能通过 `python db.py <tool> '<json>'` 改库；`check.py` 用官方 `consistent_hash` 比对最终 DB，不接多轮用户模拟器，不判模型自述。τ-bench 生成任务固定 `--max-steps=16`，GAIA 固定 `--max-steps=24`（文件解析题在 16 步会中途截断）。
+- GAIA 只选本地附件 / 纯推理解的 6 题（L1/L2/L3 各 2），agent 把最终答案写到 `answer.txt`；`check.py` 用官方 `scorer.py` 的归一化精确匹配。无公开参考解的题在 `meta.json` 标 `oracle: "absent"`，仍必须通过 `--mode null`。
+- 结果只作本 harness 的难度探针，**不可与公开榜单直接比较**；来源、split、许可证与适配差异见 `docs/reference/eval-task-sources.md`。
+
 ## 不做什么
 
 公开榜单、CI 门禁、按模型排名、自动调参、把评测结果当验收判据。

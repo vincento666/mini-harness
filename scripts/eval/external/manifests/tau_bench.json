@@ -1,0 +1,187 @@
+{
+  "benchmark": "tau-bench-retail",
+  "source": "https://github.com/sierra-research/tau-bench",
+  "revision": "59a200c6d575d595120f1cb70fea53cef0632f6b",
+  "split": "test",
+  "license": "MIT",
+  "files": [
+    {
+      "path": "tau_bench/__init__.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/__init__.py",
+      "sha256": "be00bb8ea6d5a3bf99b20ae7cc35dd9839acf837e8577f1a8c8cbfd67e45edf9"
+    },
+    {
+      "path": "tau_bench/types.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/types.py",
+      "sha256": "38c2e79f48f9ac87fbdd7bb763c3ef7e8a825cd3de3998f51b12ecf55733b9db"
+    },
+    {
+      "path": "tau_bench/envs/__init__.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/__init__.py",
+      "sha256": "a11d9a4de44b931c111ca32042278bdbbda0902364b2a85386f20e30499d6ffe"
+    },
+    {
+      "path": "tau_bench/envs/tool.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/tool.py",
+      "sha256": "0a158be298092fc64862ae8843f35f57cfba139aa02c2ee8fbe87b1e4a1de0fc"
+    },
+    {
+      "path": "tau_bench/envs/retail/__init__.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/__init__.py",
+      "sha256": "39a98c9311d0713c4464a0c17630c373fb74b4a24379f24dfd9f7cec5f130c0f"
+    },
+    {
+      "path": "tau_bench/envs/retail/tasks_test.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tasks_test.py",
+      "sha256": "6f09468923c6cfb6162e94fe659264d6aee70816c18d51278fb4a581db7765a4"
+    },
+    {
+      "path": "tau_bench/envs/retail/wiki.md",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/wiki.md",
+      "sha256": "d539fd2a46a8b8dd2e934ff9ed92f43e9f6b56bc7a718db8d2803ba8ad8f6bf7"
+    },
+    {
+      "path": "tau_bench/envs/retail/data/__init__.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/data/__init__.py",
+      "sha256": "aaa0bc456497d79438c5c7602194444d2774f6d225ece1e9d3ad91e03bc1d288"
+    },
+    {
+      "path": "tau_bench/envs/retail/data/orders.json",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/data/orders.json",
+      "sha256": "2598a12586d28f2d6bd16bc86f4c800029b6af18e0abb5c475ef5c869c11ced1"
+    },
+    {
+      "path": "tau_bench/envs/retail/data/products.json",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/data/products.json",
+      "sha256": "a9eabcc1a9742c5f5288c2779acce52b9308423383ed24706bbaf0889f762a0f"
+    },
+    {
+      "path": "tau_bench/envs/retail/data/users.json",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/data/users.json",
+      "sha256": "6f4fd104cc5e80b92166c4035315c31532c6cea52a90dcdf18425ee7f87c2b82"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/__init__.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/__init__.py",
+      "sha256": "db8f1252a01eaa333ee409d78858d5dcf5cdc2f27c24bc6d941615ccd2ac54df"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/calculate.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/calculate.py",
+      "sha256": "2c3380802673493843ef6d7f3e569e2aed52265ca0b9f7ac248346828d0c75f7"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/cancel_pending_order.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/cancel_pending_order.py",
+      "sha256": "c33151a896b62ac87ed1bcbcbd62dabcd47c8c1eaf47bbb5e2f15f8b6283b19d"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/exchange_delivered_order_items.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/exchange_delivered_order_items.py",
+      "sha256": "d547d44b28e97513d4a15714d4bd2bbca13f76827bfe06b71e1b51a742f44489"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/find_user_id_by_email.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/find_user_id_by_email.py",
+      "sha256": "a289f00eb689146f102d97951d6e7b29c9c639314c203efbfcd888f893d91560"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/find_user_id_by_name_zip.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/find_user_id_by_name_zip.py",
+      "sha256": "22c176ffc285b25db573e0e38d82d678e2641298c6d1318f69d2582d52eb7433"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/get_order_details.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/get_order_details.py",
+      "sha256": "ca6c23cc89c1e981251b9adb1e6d705e364ff942aee986b12335b36e94281056"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/get_product_details.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/get_product_details.py",
+      "sha256": "9578fb31b5e092361a5d0e5d4a8e2afe4b8fb4a96d279d031b01266d9b5c768d"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/get_user_details.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/get_user_details.py",
+      "sha256": "f22b59126c2a2aaa102f39dea778653a9298d1902477dd5246509d019318e8d3"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/list_all_product_types.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/list_all_product_types.py",
+      "sha256": "63b9f562f893bab36fc6fb91da92978ba9c106f2d6fad88aee3ca20801e4a2e3"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/modify_pending_order_address.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/modify_pending_order_address.py",
+      "sha256": "8f23d24511078ca10818fac8501db358ad699584952233d696a695e78993d001"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/modify_pending_order_items.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/modify_pending_order_items.py",
+      "sha256": "f1a39d42e42c162dc961afa7f1b4d29c73c5a3710a3b9dff318a076213b6c858"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/modify_pending_order_payment.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/modify_pending_order_payment.py",
+      "sha256": "6c2d4c329fae0d66d50bd48cb6ae9520167137f8b20d3385fa407aa5b03d2fe5"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/modify_user_address.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/modify_user_address.py",
+      "sha256": "b1f8ac2141056ccee668824d6ab124ce659ea3574e7b186b39af3f558c07ac61"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/return_delivered_order_items.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/return_delivered_order_items.py",
+      "sha256": "7d92e8962c17e5fa9c8e3240d21e31fc1adf5e68100c92bb0f67e0a67ea5b7bf"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/think.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/think.py",
+      "sha256": "9d9423922fcdc98578c1d6544f35d28ff155e9a5a172355b662db326ef7eb1fc"
+    },
+    {
+      "path": "tau_bench/envs/retail/tools/transfer_to_human_agents.py",
+      "url": "https://raw.githubusercontent.com/sierra-research/tau-bench/59a200c6d575d595120f1cb70fea53cef0632f6b/tau_bench/envs/retail/tools/transfer_to_human_agents.py",
+      "sha256": "2b6d4685da53f72709b28b60e14e1897947ac366bc7ecee6d2b7c7169a3d95a6"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tau-retail-017",
+      "source_index": 17,
+      "instruction_sha256": "903e6ea273590d639b0765ef1b433bf209953d666d8f1eb4f4dedaa37d2ac3da",
+      "expected_db_sha256": "7e156ff0396da8aa1b2bc983c68f884cfc8cfc35ac7902c91a2045de3a63578f"
+    },
+    {
+      "id": "tau-retail-061",
+      "source_index": 61,
+      "instruction_sha256": "273253eb230ba9368ad8d3c03d4a4b168508f85afb1b3fb242b59e1ce4683556",
+      "expected_db_sha256": "f2c00012ec51fdff23685a0f526dd08e59898d0b2a4bf0cab8081911d23b9fde"
+    },
+    {
+      "id": "tau-retail-073",
+      "source_index": 73,
+      "instruction_sha256": "ff1dcba172a0942e35db9eb34410104cb5c43740db0a94934c7d3d626f88b350",
+      "expected_db_sha256": "93a1a42a830a1314badded04a32d69115ba49e992f3b82357a14da1f62d9875c"
+    },
+    {
+      "id": "tau-retail-075",
+      "source_index": 75,
+      "instruction_sha256": "8d0865bd15c18c5543825e30c579a3df51ee1175a4b8759f48a632e3762206ab",
+      "expected_db_sha256": "62e8190460b58f7784145e3d37838f2535d22eae7b52afaaa291ba45924c318f"
+    },
+    {
+      "id": "tau-retail-086",
+      "source_index": 86,
+      "instruction_sha256": "c84f4f54283bdda1b756469dc26b6768748f599e904a135463a9246fb4befefb",
+      "expected_db_sha256": "8d3f08fa0e18a7e5408bc3635bb84992a7ff907dd77309cf769b7798bf841fe8"
+    },
+    {
+      "id": "tau-retail-088",
+      "source_index": 88,
+      "instruction_sha256": "b8b1b74fc9d84b61f89692f5a2c6522993c45bf9b3faea0f3211d45d1a2c38f3",
+      "expected_db_sha256": "52c92379af66b5e67e96dc6f1263e1ce0680d40901d0c94cf635758d3609f18f"
+    }
+  ]
+}

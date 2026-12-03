@@ -24,6 +24,9 @@ sessions/
 .tmp/
 *.jsonl.tmp
 
+# E1 外部评测集缓存（原始数据与生成任务，仓库外默认位置；防误入库）
+eval-cache/
+
 # 文档构建产物与派生站点：本机生成、可重建，不入库
 docs/milestones/
 repowiki/

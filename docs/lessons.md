@@ -500,3 +500,39 @@
 - Context: `e1-container-resources` 真实跑 `fix-git`：1x 3/3、3x 2/3，3x 反而少过一次；单次 1x/3x 都是 success，只有各 3 次才暴露波动。资源字段（cpu/mem/digest）能解释「给了多少」，不能解释「为什么这次失败」。
 - Evidence: `docs/verification/e1-container-resources-evidence/{1x-repeat3,3x-repeat3}/summary.json`
 - Next use: 资源/配置对照至少 3 trial，并同时看 success 与 infra_error；不要把「加资源」写成默认优化，也不要用一次结果否定倍率。
+
+### L-125 多轮任务单轮化时，政策里的「先确认」会让模型合法停住
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-real-benchmark-subsets` 的 τ-bench 单轮适配：官方 policy 要求变更前向用户确认，模型照做后停住（`premature_termination`），DB 未变。任务输入里显式写「无人可答、客户已确认、请直接执行」后，同一题 3/3 通过。
+- Evidence: `.tmp/smoke-tau/report.md`（改前要 yes/no）与 `docs/verification/eval/2026-12-02/tau-bench-retail-n3/tau-retail-073/`（改后全过）
+- Next use: 把需要交互确认的任务压成单轮时，在 prompt 里显式给出「确认已完成」与「不要追问」，并把这个假设写进适配差异；不要把合法停住记成模型能力失败。
+
+### L-126 外部任务的步数预算要按最长 gold 轨迹先测，预算不足会伪装成 premature_termination
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: τ-bench `tau-retail-086` 在默认 8 步下 0/3，`failure_tags` 是 `premature_termination`；同一题 16 步预算下 3/3，实际用 9–13 步。预算不足与模型提前收尾在报告里同形。
+- Evidence: `docs/verification/eval/2026-12-02/tau-bench-retail-n3-budget8/tau-retail-086/` 对比 `.../tau-bench-retail-n3/tau-retail-086/`
+- Next use: 外部任务接入先跑一次 oracle/最长题量步数，统一预算写进生成任务的 `meta.json`；看到 `premature_termination` 先核对 `budget.max_steps` 与实际步数。
+
+### L-127 gated HF 数据集：token 有效不等于有权限，读行可用 datasets-server 免 parquet 依赖
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: GAIA 数据文件无 token 是 401；token 有效后仍是 403「not in the authorized list」，需账号在数据集页接受条款；批准后 parquet 200。用 `datasets-server/rows` 带 Bearer 读行，避免为一次适配引入 pyarrow/pandas。
+- Evidence: `docs/verification/e1-real-benchmark-subsets-dsh-review.md` 的一手资料与 `scripts/eval/external/fetch_gaia.py`
+- Next use: gated 数据先区分 401（无凭据）与 403（未授权/未接受条款）；优先用 rows API 或原始附件 URL，数据只落仓库外缓存。
+
+### L-128 批量真跑要盯累计额度，provider 403 会伪装成「模型 1 步空输出」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: GAIA 批次跑到一半，OpenRouter key 触发 `403 Key limit exceeded ($3/$3)`；受影响 run 的 `steps=1`、token 0、`failure_tags=[]`，只有 `agent_output` 里能看到 `PROVIDER_HTTP_STATUS: HTTP 403`，很容易被当成模型失败计入 success_rate。
+- Evidence: `docs/verification/eval/2026-12-02/gaia-validation-n3-budget16/f918266a-*/`、`docs/verification/e1-real-benchmark-subsets-real-endpoint.md` 的发现 4
+- Next use: 批量外部跑前确认额度；出现「1 步 + 0 token + 空输出」先看 `agent_output` 的 provider 状态，整批作废重跑，不混入分布。
