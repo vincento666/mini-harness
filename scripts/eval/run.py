@@ -1853,6 +1853,7 @@ def main(argv: list[str] | None = None) -> int:
         help="run oracle and null validation and write validation.json",
     )
     args = parser.parse_args(argv)
+    args.tasks_root = args.tasks_root.expanduser().resolve()
 
     if args.compare is not None:
         left_path, right_path = args.compare

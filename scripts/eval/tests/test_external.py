@@ -209,6 +209,15 @@ def test_runner_tasks_root(tmp_path: Path) -> None:
         check=False,
     )
     assert missing.returncode == 2
+    relative = subprocess.run(
+        [sys.executable, str(RUN), "--task", "t1", "--mode", "null",
+         "--tasks-root", os.path.relpath(root, REPO), "--out", str(out)],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert relative.returncode == 0, relative.stderr
 
 
 def test_validate_task_oracle_absent(tmp_path: Path) -> None:
