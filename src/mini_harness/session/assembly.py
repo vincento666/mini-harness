@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from mini_harness.components import SessionComponents, compose_components
 from mini_harness.config import (
     ConfigFailure,
     build_goal_policy,
@@ -111,6 +112,7 @@ class Prepared:
     settings: SessionSettings
     log: EventLog
     registry: ToolRegistry
+    components: SessionComponents
     resumed: bool = False
     # 技能注册表（skill-providers）：目录与命令面都读它的快照；None 表示用 settings 快照。
     skills_registry: SkillRegistry | None = None
@@ -419,6 +421,7 @@ def assemble(
         settings=settings,
         log=log,
         registry=registry,
+        components=compose_components(settings),
         skills_registry=skills_registry,
         resumed=request.resume is not None,
     )

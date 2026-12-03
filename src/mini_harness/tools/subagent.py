@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, create_model, field_validator
 
+from mini_harness.components import with_approval
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
 from mini_harness.loop.settings import SandboxLevel, SessionSettings
 from mini_harness.loop.turn_loop import (
@@ -297,6 +298,7 @@ async def _run_subagent(
         log=child_log,
         registry=child_registry,
         settings=child_settings,
+        components=with_approval(session.components, "unavailable"),
         approval_gate=UNAVAILABLE_APPROVAL_GATE,
         skills_registry=child_skill_registry,
         memory=session.memory,

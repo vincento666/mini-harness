@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from mini_harness.components import DEFAULT_COMPONENTS, SessionComponents
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.goals import GoalPolicy, fold_goal
 from mini_harness.loop import (
@@ -260,6 +261,7 @@ def build_session_env(
     on_reasoning: ReasoningSink | None = None,
     on_step_end: StepEndSink | None = None,
     goal: GoalPolicy | None = None,
+    components: SessionComponents = DEFAULT_COMPONENTS,
 ) -> tuple[EventLog, SessionEnv]:
     """seam ① 的「一个会话的冻结环境」形状：建日志、建设置、冻成 `SessionEnv`。
 
@@ -282,6 +284,7 @@ def build_session_env(
         log=log,
         registry=file_registry() if registry is None else registry,
         settings=settings,
+        components=components,
         approval_gate=STDIN_APPROVAL_GATE if approval_gate is None else approval_gate,
         on_step_end=on_step_end,
         on_delta=on_delta,
@@ -312,6 +315,7 @@ async def run_session_fixture(
     on_step_end: StepEndSink | None = None,
     cancel: asyncio.Event | None = None,
     entry: SessionEntry = ENTRY_RUN,
+    components: SessionComponents = DEFAULT_COMPONENTS,
 ) -> tuple[EventLog, RunOutcome]:
     """seam ① 唯一的「跑完一整段 session」形状：建环境、调 `run_session`。
 
@@ -335,6 +339,7 @@ async def run_session_fixture(
         on_delta=on_delta,
         on_reasoning=on_reasoning,
         on_step_end=on_step_end,
+        components=components,
     )
     outcome = await run_session(
         prompt=prompt,
@@ -343,6 +348,7 @@ async def run_session_fixture(
         log=log,
         registry=env.registry,
         settings=env.settings,
+        components=env.components,
         cancel=asyncio.Event() if cancel is None else cancel,
         approval_gate=env.approval_gate,
         on_delta=env.on_delta,

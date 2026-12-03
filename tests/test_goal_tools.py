@@ -11,6 +11,7 @@ import stat
 from pathlib import Path
 from typing import Any, cast
 
+from mini_harness.components import DEFAULT_COMPONENTS
 from mini_harness.config import build_registry
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.loop import SessionEnv
@@ -32,7 +33,11 @@ def _env(tmp_path: Path) -> SessionEnv:
         approval="auto",
     )
     return SessionEnv(
-        provider=cast(Provider, None), log=log, registry=ToolRegistry([]), settings=settings
+        provider=cast(Provider, None),
+        log=log,
+        registry=ToolRegistry([]),
+        settings=settings,
+        components=DEFAULT_COMPONENTS,
     )
 
 
