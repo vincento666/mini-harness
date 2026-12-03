@@ -24,7 +24,7 @@
 - 来源：HF `gaia-benchmark/GAIA` revision `682dd723…`，split `validation`，经 datasets-server 读取行；附件从同一 revision 下载。
 - 选题（6）：L1 `f918266a-b3e0-4914-865d-4faa564f1aef`、`389793a7-ca17-4e82-81cb-2b3a2391b4b9`；L2 `7cc4acfa-63fd-4acc-a1a1-e8e529e0a97f`、`076c8171-9b3b-49b9-a477-244d2a532826`；L3 `9b54f9d9-35ee-4a14-b62f-d130ea00317f`、`9e1fc53b-46ff-49a1-9d05-9e6faac34cc5`。
 - 生成任务目录含：`prompt.md`（官方 `Question` 原文 + 「把最终答案写到 `answer.txt`」）、`workspace/`（本题附件）、`check.py`、`meta.json`（`oracle: "absent"` 与原因）、`expected.json`（`{"answer": 官方 Final answer}`，位于任务目录、不在 workspace）。
-- 统一预算：生成的 `meta.json` 固定 `run_args: ["--max-steps=16"]`。
+- 统一预算：生成的 `meta.json` 固定 `run_args: ["--max-steps=24"]`（zip/Excel/XML 题在 16 步会中途被截断；τ-bench 用 16 步已足够，两套任务的实际预算各自记录在 `report.budget.max_steps`）。
 - `check.py`：读 `workspace/answer.txt`，按官方 `scorer.py` 的 `question_scorer` 语义判定（数字用 `normalize_number_str`；含 `,`/`;` 视为列表逐项比较；否则 `normalize_str` 去空白、去标点、小写）；缺失或不等即退出 1。
 - `oracle: absent` 的题跳过 `oracle/solve.py`，但 `--mode null` 必须失败（无 `answer.txt`）。
 
