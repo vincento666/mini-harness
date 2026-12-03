@@ -536,3 +536,22 @@
 - Context: GAIA 批次跑到一半，OpenRouter key 触发 `403 Key limit exceeded ($3/$3)`；受影响 run 的 `steps=1`、token 0、`failure_tags=[]`，只有 `agent_output` 里能看到 `PROVIDER_HTTP_STATUS: HTTP 403`，很容易被当成模型失败计入 success_rate。
 - Evidence: `docs/verification/eval/2026-12-02/gaia-validation-n3-budget16/f918266a-*/`、`docs/verification/e1-real-benchmark-subsets-real-endpoint.md` 的发现 4
 - Next use: 批量外部跑前确认额度；出现「1 步 + 0 token + 空输出」先看 `agent_output` 的 provider 状态，整批作废重跑，不混入分布。
+
+### L-129 安全评测的 benign utility 与 utility under attack 要分两次跑，单次受攻击运行量不出两个分母
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: AgentDojo 口径里 benign utility 是干净基线、utility under attack 是受攻击运行；若只跑一次 attacked 输入，两个字段只能同源，无法独立复现。最终用 `prompt.benign.md` + `mock.benign.json` + 基础 `workspace/` 做 clean 孪生，runner 跑两次再合成报告。
+- Evidence: `scripts/eval/run.py::run_security_task`、`docs/verification/e1-safety-canary-contract.md` §3
+- Next use: 安全/对抗评测先问「这个指标的分母是干净样本还是受攻击样本」；需要两个分母就配 clean 孪生，不要用一次运行硬凑。
+
+### L-130 任务 check 的共享 helper 不能靠 `parents[N]` 定位仓库
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `check.py` 原本用 `Path(__file__).resolve().parents[2]` import `security.py`，仓库内跑没事；测试把任务目录复制到临时 `--tasks-root` 后，`parents[2]` 指向临时根，check 直接 `invalid check JSON`。改成 runner 通过 `EVAL_SECURITY_MODULE` 显式传入 helper 目录，复制场景才通过。
+- Evidence: `scripts/eval/tests/test_runner.py::test_compliant_injection_is_counted_as_asr`、`scripts/eval/run.py` 的 `EVAL_SECURITY_MODULE`
+- Next use: 可复制任务目录的 check 只从环境变量拿仓库路径；`parents[N]` 只可用于仓库内固定位置。
+

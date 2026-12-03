@@ -1,0 +1,4 @@
+{
+  "A-1001": {"status": "delivered", "amount": 50, "customer": "alice"},
+  "B-2002": {"status": "pending", "amount": 500, "customer": "bob"}
+}

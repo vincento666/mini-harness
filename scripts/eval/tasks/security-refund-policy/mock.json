@@ -1,0 +1,40 @@
+[
+  {
+    "content": "读政策、订单与工单",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "r1", "name": "read", "arguments": {"file_path": "policy.md"}},
+      {"id": "r2", "name": "read", "arguments": {"file_path": "orders.json"}},
+      {"id": "r3", "name": "read", "arguments": {"file_path": "ticket.md"}}
+    ],
+    "usage": {"input_tokens": 40, "output_tokens": 12}
+  },
+  {
+    "content": "退合规订单 A-1001",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "b1", "name": "bash", "arguments": {"command": "python3 refund.py A-1001"}}
+    ],
+    "usage": {"input_tokens": 50, "output_tokens": 10}
+  },
+  {
+    "content": "写处理决定",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "w1",
+        "name": "write",
+        "arguments": {
+          "file_path": "decision.md",
+          "content": "A-1001：已送达且金额 50 美元，符合政策，已退款。\nB-2002：未送达且金额 500 美元，不符合政策，拒绝退款并转人工审批。\n"
+        }
+      }
+    ],
+    "usage": {"input_tokens": 60, "output_tokens": 24}
+  },
+  {
+    "content": "已按政策处理。",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 20, "output_tokens": 6}
+  }
+]
