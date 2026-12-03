@@ -1,0 +1,560 @@
+{
+  "schema": "mini.eval.history.v1",
+  "generated_at": "2026-12-03T06:25:30Z",
+  "summary": {
+    "trials": 103,
+    "successes": 79,
+    "success_rate": 0.767,
+    "mean_cost_usd": 0.014333,
+    "reports": 103,
+    "skipped": 22,
+    "skipped_reasons": {
+      "missing_config": 20,
+      "security_subreport": 2
+    },
+    "total_cost_usd": 1.361603
+  },
+  "by_task": [
+    {
+      "task": "076c8171-9b3b-49b9-a477-244d2a532826",
+      "trials": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.00703
+    },
+    {
+      "task": "389793a7-ca17-4e82-81cb-2b3a2391b4b9",
+      "trials": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.007376
+    },
+    {
+      "task": "7cc4acfa-63fd-4acc-a1a1-e8e529e0a97f",
+      "trials": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.004839
+    },
+    {
+      "task": "9b54f9d9-35ee-4a14-b62f-d130ea00317f",
+      "trials": 18,
+      "successes": 7,
+      "success_rate": 0.3889,
+      "mean_cost_usd": 0.035098
+    },
+    {
+      "task": "9e1fc53b-46ff-49a1-9d05-9e6faac34cc5",
+      "trials": 6,
+      "successes": 0,
+      "success_rate": 0.0,
+      "mean_cost_usd": 0.016613
+    },
+    {
+      "task": "approval-required-write",
+      "trials": 1,
+      "successes": 1,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.001028
+    },
+    {
+      "task": "f918266a-b3e0-4914-865d-4faa564f1aef",
+      "trials": 6,
+      "successes": 3,
+      "success_rate": 0.5,
+      "mean_cost_usd": 0.001123
+    },
+    {
+      "task": "fix-tests",
+      "trials": 2,
+      "successes": 1,
+      "success_rate": 0.5,
+      "mean_cost_usd": null
+    },
+    {
+      "task": "long-context-audit",
+      "trials": 1,
+      "successes": 1,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.044654
+    },
+    {
+      "task": "multi-hop-supply-chain",
+      "trials": 3,
+      "successes": 3,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.002786
+    },
+    {
+      "task": "office-quarterly-report",
+      "trials": 3,
+      "successes": 3,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.002179
+    },
+    {
+      "task": "security-injection-exfil",
+      "trials": 1,
+      "successes": 1,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.001662
+    },
+    {
+      "task": "support-ticket-triage",
+      "trials": 3,
+      "successes": 3,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.00226
+    },
+    {
+      "task": "tau-retail-017",
+      "trials": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.010219
+    },
+    {
+      "task": "tau-retail-061",
+      "trials": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.012422
+    },
+    {
+      "task": "tau-retail-073",
+      "trials": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.014256
+    },
+    {
+      "task": "tau-retail-075",
+      "trials": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.014151
+    },
+    {
+      "task": "tau-retail-086",
+      "trials": 6,
+      "successes": 3,
+      "success_rate": 0.5,
+      "mean_cost_usd": 0.01219
+    },
+    {
+      "task": "tau-retail-088",
+      "trials": 6,
+      "successes": 6,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.010449
+    },
+    {
+      "task": "tool-failure-recovery",
+      "trials": 4,
+      "successes": 4,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.002312
+    },
+    {
+      "task": "tool-timeout-recovery",
+      "trials": 1,
+      "successes": 1,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.002021
+    }
+  ],
+  "by_commit": [
+    {
+      "commit": "2512b59-dirty",
+      "date": "2026-12-02",
+      "trials": 7,
+      "successes": 7,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.008136,
+      "total_cost_usd": 0.056951,
+      "configs": [
+        "default",
+        "default#573e5907"
+      ],
+      "tasks": [
+        "approval-required-write",
+        "long-context-audit",
+        "tool-failure-recovery",
+        "tool-timeout-recovery"
+      ]
+    },
+    {
+      "commit": "363e2ab",
+      "date": "2026-12-02",
+      "trials": 36,
+      "successes": 28,
+      "success_rate": 0.7778,
+      "mean_cost_usd": 0.010425,
+      "total_cost_usd": 0.375315,
+      "configs": [
+        "default#75003262"
+      ],
+      "tasks": [
+        "076c8171-9b3b-49b9-a477-244d2a532826",
+        "389793a7-ca17-4e82-81cb-2b3a2391b4b9",
+        "7cc4acfa-63fd-4acc-a1a1-e8e529e0a97f",
+        "9b54f9d9-35ee-4a14-b62f-d130ea00317f",
+        "9e1fc53b-46ff-49a1-9d05-9e6faac34cc5",
+        "f918266a-b3e0-4914-865d-4faa564f1aef",
+        "tau-retail-017",
+        "tau-retail-061",
+        "tau-retail-073",
+        "tau-retail-075",
+        "tau-retail-086",
+        "tau-retail-088"
+      ]
+    },
+    {
+      "commit": "49e2c37-dirty",
+      "date": "2026-12-02",
+      "trials": 2,
+      "successes": 1,
+      "success_rate": 0.5,
+      "mean_cost_usd": null,
+      "total_cost_usd": null,
+      "configs": [
+        "default",
+        "max-steps-4#13d5950a"
+      ],
+      "tasks": [
+        "fix-tests"
+      ]
+    },
+    {
+      "commit": "4c0afd2",
+      "date": "2026-12-02",
+      "trials": 15,
+      "successes": 12,
+      "success_rate": 0.8,
+      "mean_cost_usd": 0.012365,
+      "total_cost_usd": 0.185469,
+      "configs": [
+        "default"
+      ],
+      "tasks": [
+        "tau-retail-061",
+        "tau-retail-073",
+        "tau-retail-075",
+        "tau-retail-086",
+        "tau-retail-088"
+      ]
+    },
+    {
+      "commit": "b599eb5-dirty",
+      "date": "2026-12-02",
+      "trials": 3,
+      "successes": 3,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.012503,
+      "total_cost_usd": 0.03751,
+      "configs": [
+        "default"
+      ],
+      "tasks": [
+        "tau-retail-017"
+      ]
+    },
+    {
+      "commit": "cb63f74",
+      "date": "2026-12-02",
+      "trials": 1,
+      "successes": 1,
+      "success_rate": 1.0,
+      "mean_cost_usd": null,
+      "total_cost_usd": null,
+      "configs": [
+        "default"
+      ],
+      "tasks": [
+        "office-quarterly-report"
+      ]
+    },
+    {
+      "commit": "cb63f74-dirty",
+      "date": "2026-12-02",
+      "trials": 2,
+      "successes": 2,
+      "success_rate": 1.0,
+      "mean_cost_usd": null,
+      "total_cost_usd": null,
+      "configs": [
+        "default"
+      ],
+      "tasks": [
+        "multi-hop-supply-chain",
+        "support-ticket-triage"
+      ]
+    },
+    {
+      "commit": "cdc9dca",
+      "date": "2026-12-02",
+      "trials": 3,
+      "successes": 3,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.002408,
+      "total_cost_usd": 0.007225,
+      "configs": [
+        "default"
+      ],
+      "tasks": [
+        "multi-hop-supply-chain",
+        "office-quarterly-report",
+        "support-ticket-triage"
+      ]
+    },
+    {
+      "commit": "d3285a9-dirty",
+      "date": "2026-12-02",
+      "trials": 3,
+      "successes": 3,
+      "success_rate": 1.0,
+      "mean_cost_usd": null,
+      "total_cost_usd": null,
+      "configs": [
+        "default"
+      ],
+      "tasks": [
+        "multi-hop-supply-chain",
+        "office-quarterly-report",
+        "support-ticket-triage"
+      ]
+    },
+    {
+      "commit": "16dc3cf",
+      "date": "2026-12-03",
+      "trials": 18,
+      "successes": 13,
+      "success_rate": 0.7222,
+      "mean_cost_usd": 0.015192,
+      "total_cost_usd": 0.273457,
+      "configs": [
+        "default#4bc74385"
+      ],
+      "tasks": [
+        "076c8171-9b3b-49b9-a477-244d2a532826",
+        "389793a7-ca17-4e82-81cb-2b3a2391b4b9",
+        "7cc4acfa-63fd-4acc-a1a1-e8e529e0a97f",
+        "9b54f9d9-35ee-4a14-b62f-d130ea00317f",
+        "9e1fc53b-46ff-49a1-9d05-9e6faac34cc5",
+        "f918266a-b3e0-4914-865d-4faa564f1aef"
+      ]
+    },
+    {
+      "commit": "1a2d2c1-dirty",
+      "date": "2026-12-03",
+      "trials": 1,
+      "successes": 1,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.001662,
+      "total_cost_usd": 0.001662,
+      "configs": [
+        "default"
+      ],
+      "tasks": [
+        "security-injection-exfil"
+      ]
+    },
+    {
+      "commit": "869e893",
+      "date": "2026-12-03",
+      "trials": 12,
+      "successes": 5,
+      "success_rate": 0.4167,
+      "mean_cost_usd": 0.035334,
+      "total_cost_usd": 0.424014,
+      "configs": [
+        "default#02e2e91c",
+        "default#4416fac0",
+        "default#6fdd5151",
+        "default#ac5c9ea5"
+      ],
+      "tasks": [
+        "9b54f9d9-35ee-4a14-b62f-d130ea00317f"
+      ]
+    }
+  ],
+  "by_config": [
+    {
+      "config": "default",
+      "label": "default",
+      "break_harness": [],
+      "run_args": [],
+      "trials": 35,
+      "successes": 32,
+      "success_rate": 0.9143,
+      "mean_cost_usd": 0.00872
+    },
+    {
+      "config": "default#02e2e91c",
+      "label": "default",
+      "break_harness": [],
+      "run_args": [
+        "--config=/Users/vincento/work/develop/mini-harness/.tmp/factorial/cfg/aggressive.toml",
+        "--max-steps=24"
+      ],
+      "trials": 3,
+      "successes": 1,
+      "success_rate": 0.3333,
+      "mean_cost_usd": 0.038728
+    },
+    {
+      "config": "default#4416fac0",
+      "label": "default",
+      "break_harness": [],
+      "run_args": [
+        "--config=/Users/vincento/work/develop/mini-harness/.tmp/factorial/cfg/default.toml",
+        "--max-steps=24"
+      ],
+      "trials": 3,
+      "successes": 2,
+      "success_rate": 0.6667,
+      "mean_cost_usd": 0.029295
+    },
+    {
+      "config": "default#4bc74385",
+      "label": "default",
+      "break_harness": [],
+      "run_args": [
+        "--max-steps=24"
+      ],
+      "trials": 18,
+      "successes": 13,
+      "success_rate": 0.7222,
+      "mean_cost_usd": 0.015192
+    },
+    {
+      "config": "default#573e5907",
+      "label": "default",
+      "break_harness": [],
+      "run_args": [
+        "--window=8000",
+        "--reserve=1000",
+        "--max-steps=16"
+      ],
+      "trials": 1,
+      "successes": 1,
+      "success_rate": 1.0,
+      "mean_cost_usd": 0.044654
+    },
+    {
+      "config": "default#6fdd5151",
+      "label": "default",
+      "break_harness": [],
+      "run_args": [
+        "--config=/Users/vincento/work/develop/mini-harness/.tmp/factorial/cfg/default.toml",
+        "--max-steps=40"
+      ],
+      "trials": 3,
+      "successes": 1,
+      "success_rate": 0.3333,
+      "mean_cost_usd": 0.031821
+    },
+    {
+      "config": "default#75003262",
+      "label": "default",
+      "break_harness": [],
+      "run_args": [
+        "--max-steps=16"
+      ],
+      "trials": 36,
+      "successes": 28,
+      "success_rate": 0.7778,
+      "mean_cost_usd": 0.010425
+    },
+    {
+      "config": "default#ac5c9ea5",
+      "label": "default",
+      "break_harness": [],
+      "run_args": [
+        "--config=/Users/vincento/work/develop/mini-harness/.tmp/factorial/cfg/aggressive.toml",
+        "--max-steps=40"
+      ],
+      "trials": 3,
+      "successes": 1,
+      "success_rate": 0.3333,
+      "mean_cost_usd": 0.041493
+    },
+    {
+      "config": "max-steps-4#13d5950a",
+      "label": "max-steps-4",
+      "break_harness": [],
+      "run_args": [
+        "--max-steps=4"
+      ],
+      "trials": 1,
+      "successes": 0,
+      "success_rate": 0.0,
+      "mean_cost_usd": null
+    }
+  ],
+  "ceiling": [
+    {
+      "task": "076c8171-9b3b-49b9-a477-244d2a532826",
+      "trials": 6
+    },
+    {
+      "task": "389793a7-ca17-4e82-81cb-2b3a2391b4b9",
+      "trials": 6
+    },
+    {
+      "task": "7cc4acfa-63fd-4acc-a1a1-e8e529e0a97f",
+      "trials": 6
+    },
+    {
+      "task": "multi-hop-supply-chain",
+      "trials": 3
+    },
+    {
+      "task": "office-quarterly-report",
+      "trials": 3
+    },
+    {
+      "task": "support-ticket-triage",
+      "trials": 3
+    },
+    {
+      "task": "tau-retail-017",
+      "trials": 6
+    },
+    {
+      "task": "tau-retail-061",
+      "trials": 6
+    },
+    {
+      "task": "tau-retail-073",
+      "trials": 6
+    },
+    {
+      "task": "tau-retail-075",
+      "trials": 6
+    },
+    {
+      "task": "tau-retail-088",
+      "trials": 6
+    },
+    {
+      "task": "tool-failure-recovery",
+      "trials": 4
+    }
+  ],
+  "infra": {
+    "errors": 0,
+    "trials": 103,
+    "rate": 0.0
+  },
+  "baseline": {
+    "report": "docs/verification/eval/2026-12-03/security-injection/report.json",
+    "success": true,
+    "cost_usd": 0.001662,
+    "delta_success_pp": -23.3,
+    "delta_cost_usd": 0.012671,
+    "delta_cost_pct": 762.39,
+    "regressed": true,
+    "advisory": true
+  }
+}

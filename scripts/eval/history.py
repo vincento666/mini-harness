@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import re
@@ -23,6 +24,7 @@ DEFAULT_OUT = DEFAULT_ROOT / "history"
 
 REQUIRED_FIELDS = ("task", "commit", "success", "config")
 DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SECURITY_SUBREPORT_DIRS = ("clean", "attack")
 SCHEMA = "mini.eval.history.v1"
 
 
@@ -33,6 +35,9 @@ class Trial:
     task: str
     commit: str
     config: str
+    label: str
+    break_harness: tuple[str, ...]
+    run_args: tuple[str, ...]
     success: bool
     cost_usd: float | None
     infra: bool
@@ -62,6 +67,30 @@ def _skip_reason(report: object) -> str | None:
     return None
 
 
+def _str_tuple(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        return ()
+    return tuple(str(item) for item in value)
+
+
+def _config_identity(
+    config: dict[str, object],
+) -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:
+    raw_label = config.get("label")
+    label = raw_label if isinstance(raw_label, str) and raw_label else "default"
+    break_harness = _str_tuple(config.get("break_harness"))
+    run_args = _str_tuple(config.get("run_args"))
+    if not break_harness and not run_args:
+        return label, label, break_harness, run_args
+    payload = json.dumps(
+        {"break_harness": list(break_harness), "run_args": list(run_args)},
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    digest = hashlib.sha256(payload.encode()).hexdigest()[:8]
+    return f"{label}#{digest}", label, break_harness, run_args
+
+
 def load_trial(path: Path) -> tuple[Trial | None, str | None]:
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
@@ -70,7 +99,7 @@ def load_trial(path: Path) -> tuple[Trial | None, str | None]:
     reason = _skip_reason(report)
     if reason is not None or not isinstance(report, dict):
         return None, reason or "not_object"
-    label = report["config"].get("label", "default")
+    config = _config_identity(report["config"])
     cost = report.get("cost_usd")
     return (
         Trial(
@@ -78,7 +107,10 @@ def load_trial(path: Path) -> tuple[Trial | None, str | None]:
             date=_date_of(path),
             task=report["task"],
             commit=report["commit"],
-            config=label if isinstance(label, str) and label else "default",
+            config=config[0],
+            label=config[1],
+            break_harness=config[2],
+            run_args=config[3],
             success=report["success"],
             cost_usd=cost if isinstance(cost, (int, float)) else None,
             infra=bool(report.get("infra_error")),
@@ -129,10 +161,18 @@ def aggregate(trials: list[Trial], skipped: dict[str, int]) -> dict[str, object]
         {"task": name, **_bucket(group)}
         for name, group in sorted(_group(trials, "task").items())
     ]
-    by_config = [
-        {"config": name, **_bucket(group)}
-        for name, group in sorted(_group(trials, "config").items())
-    ]
+    by_config = []
+    for name, group in sorted(_group(trials, "config").items()):
+        head = group[0]
+        by_config.append(
+            {
+                "config": name,
+                "label": head.label,
+                "break_harness": list(head.break_harness),
+                "run_args": list(head.run_args),
+                **_bucket(group),
+            }
+        )
     by_commit = []
     for commit, group in _group(trials, "commit").items():
         by_commit.append(
@@ -293,7 +333,7 @@ th{{background:#f6f8fa;font-weight:600}}
 <h2>Baseline 差分（advisory）</h2>{baseline_html}
 <h2>按任务</h2>{_table(["任务", "trial", "成功", "成功率", "平均成本 USD"], [[i["task"], i["trials"], i["successes"], _rate(i["success_rate"]), _fmt(i["mean_cost_usd"])] for i in by_task])}
 <h2>按 commit</h2>{_table(["日期", "commit", "trial", "成功率", "总成本 USD", "任务数"], [[i["date"], i["commit"], i["trials"], _rate(i["success_rate"]), _fmt(i["total_cost_usd"]), len(i["tasks"])] for i in by_commit])}
-<h2>按 harness 配置</h2>{_table(["配置", "trial", "成功率", "平均成本 USD"], [[i["config"], i["trials"], _rate(i["success_rate"]), _fmt(i["mean_cost_usd"])] for i in by_config])}
+<h2>按 harness 配置</h2>{_table(["配置", "label", "run_args", "break_harness", "trial", "成功率", "平均成本 USD"], [[i["config"], i["label"], " ".join(i["run_args"]) or "—", " ".join(i["break_harness"]) or "—", i["trials"], _rate(i["success_rate"]), _fmt(i["mean_cost_usd"])] for i in by_config])}
 </html>
 """
 
@@ -302,6 +342,12 @@ def collect(root: Path) -> tuple[list[Trial], dict[str, int]]:
     trials: list[Trial] = []
     skipped: dict[str, int] = {}
     for path in sorted(root.rglob("report.json")):
+        if (
+            path.parent.name in SECURITY_SUBREPORT_DIRS
+            and (path.parent.parent / "report.json").is_file()
+        ):
+            skipped["security_subreport"] = skipped.get("security_subreport", 0) + 1
+            continue
         trial, reason = load_trial(path)
         if trial is None:
             skipped[reason or "unknown"] = skipped.get(reason or "unknown", 0) + 1
