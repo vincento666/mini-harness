@@ -7,6 +7,7 @@ from typing import cast
 
 import pytest
 
+from mini_harness.components import DEFAULT_COMPONENTS
 from mini_harness.events import EventLog
 from mini_harness.events.reader import read_events
 from mini_harness.loop import SessionEnv
@@ -48,6 +49,7 @@ def _env(tmp_path: Path, store: FileMemoryStore) -> SessionEnv:
         log=log,
         registry=ToolRegistry(memory_tool_definitions()),
         settings=settings,
+        components=DEFAULT_COMPONENTS,
         memory=store,
         memory_state=MemoryState(),
     )

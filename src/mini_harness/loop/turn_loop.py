@@ -10,11 +10,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+from mini_harness.components import SessionComponents
 from mini_harness.context.budget import (
     budget_reading,
-    estimate_tokens,
     pressure_budget,
-    shadowed_range,
     trigger_line,
 )
 from mini_harness.contracts import contract_home, load_contracts, render_removed
@@ -24,9 +23,7 @@ from mini_harness.events.fold import (
     AssembledContext,
     Message,
     assembled_payload,
-    fold,
     fold_plan_mode,
-    fold_range,
 )
 from mini_harness.events.projection import project
 from mini_harness.events.reader import LogReadFailure, read_events
@@ -168,6 +165,7 @@ class SessionEnv:
     log: EventLog
     registry: ToolRegistry
     settings: SessionSettings
+    components: SessionComponents
     approval_gate: ApprovalGate = STDIN_APPROVAL_GATE
     question_gate: QuestionGate = UNAVAILABLE_QUESTION_GATE
     on_delta: StepDeltaSink | None = None
@@ -603,9 +601,7 @@ async def _dispatch_batch(
 
 
 # 摘要那次调用的指令文本：它进摘要调用的上下文，不进任何步的上下文。
-SUMMARY_INSTRUCTION = (
-    "把上面的对话压缩成一段摘要：任务是什么、已经做了什么、下一步是什么；保留文件路径与关键结论。"
-)
+# 文本本身在 components.py，轮循环从这里导入以保持旧导入路径可用。
 
 
 def _retry_events(
@@ -860,18 +856,6 @@ def _trigger_line(settings: SessionSettings) -> int:
     )
 
 
-def _shadowed_range(
-    events: Sequence[EventRecord], settings: SessionSettings
-) -> dict[str, int] | None:
-    """从冻结设置算遮蔽范围；`retain_tokens > 0` 时覆盖 ratio。"""
-    return shadowed_range(
-        events,
-        settings.window,
-        retain_ratio=settings.compaction_retain_ratio,
-        retain_tokens=settings.compaction_retain_tokens,
-    )
-
-
 def _budget_triple(
     settings: SessionSettings, events: Sequence[EventRecord], messages: Sequence[Message]
 ) -> str:
@@ -907,6 +891,7 @@ async def _recover_overflowed_request(
     context: AssembledContext,
     failure: ProviderFailure,
     retry_events: Sequence[tuple[str, dict[str, Any]]],
+    components: SessionComponents,
     on_delta: DeltaSink | None = None,
     delta_state: DeltaState | None = None,
     on_reasoning: ReasoningSink | None = None,
@@ -925,6 +910,7 @@ async def _recover_overflowed_request(
         cancel=cancel,
         events=events,
         context=context,
+        components=components,
     )
     if isinstance(compacted, (LogWriteFailure, LogReadFailure)):
         return _turn_failure(compacted, steps)
@@ -951,7 +937,7 @@ async def _recover_overflowed_request(
             retry_events,
         )
 
-    folded = fold(reread)
+    folded = components.context.assemble(reread)
     tool_names = [spec.name for spec in registry.specs()]
     # 重试发出去的是遮蔽之后那份表层：快照先落，日志说的就是实际发出去的（ADR-0019）。
     written = _append_all(
@@ -978,7 +964,7 @@ async def _recover_overflowed_request(
     )
     attempts = _retry_events(step_id, generated)
     if isinstance(generated, ProviderFailure):
-        if generated.code == PROVIDER_CONTEXT_OVERFLOW:
+        if components.failure.is_overflow(generated):
             return await _context_overflow(
                 log,
                 step_id,
@@ -993,22 +979,6 @@ async def _recover_overflowed_request(
     return _RetriedRequest(generated=generated, retry_events=attempts)
 
 
-def _drop_leading_unit(body: list[Message]) -> list[Message]:
-    """从头部丢一个完整单位：带调用的那条 assistant 与回答它的那些 tool 消息一起丢。
-
-    逐条丢会把一组工具往返拆散——留下的 tool 消息带着没人请求它的 `tool_call_id`（ADR-0023）。
-    """
-    first = body[0]
-    if not first.tool_calls:
-        return body[1:]
-    called = {call["id"] for call in first.tool_calls if isinstance(call.get("id"), str)}
-    rest = body[1:]
-    cut = 0
-    while cut < len(rest) and rest[cut].role == "tool" and rest[cut].tool_call_id in called:
-        cut += 1
-    return rest[cut:]
-
-
 async def _compact_if_over_line(
     *,
     log: EventLog,
@@ -1018,25 +988,20 @@ async def _compact_if_over_line(
     cancel: asyncio.Event,
     events: Sequence[EventRecord],
     context: AssembledContext,
+    components: SessionComponents,
 ) -> ProviderFailure | LogWriteFailure | LogReadFailure | None:
     """越线时压缩一次：调模型生成摘要、写一条 `compaction/summary`（design D1 与 D2）。
 
     没有可遮蔽的内容、或那段裁到最小仍装不进窗口时什么都不写、返回 `None`：调用方重新读数，
     那条路通向溢出。
     """
-    rng = _shadowed_range(events, settings)
+    rng = components.compaction.shadowed_range(events, settings)
     if rng is None:
         return None
     tokens_before = budget_reading(events, context.messages)
 
-    # 摘要请求自己也要装得进窗口：装不下就从该段头部按往返整对丢，一条都不剩时不发请求（ADR-0023）。
-    header = context.messages[:1]
-    instruction = Message(role="user", content=SUMMARY_INSTRUCTION)
-    summary_budget = pressure_budget(settings.window, settings.reserve)
-    body = fold_range(events, start=rng["start"], end=rng["end"])
-    while body and estimate_tokens([*header, *body, instruction]) > summary_budget:
-        body = _drop_leading_unit(body)
-    if not body:
+    summary = components.compaction.summary_messages(events, context, rng, settings)
+    if summary is None:
         return None
 
     written = _append_all(
@@ -1049,18 +1014,14 @@ async def _compact_if_over_line(
     generated = await provider.generate(
         # 摘要请求只装本次要遮蔽的那一段（ADR-0023）：受保护头部加区间折出的对话，
         # 不是整份表层——整份表层正是它要缩小的那个东西。
-        [*header, *body, instruction],
+        summary,
         [],
         cancel,
     )
     if isinstance(generated, ProviderFailure):
         return generated
 
-    # `tokens_after` 量的是遮蔽之后那份表层：把被遮蔽的记录滤掉，再补上摘要本身。
-    surviving = [event for event in events if event.seq < rng["start"] or event.seq > rng["end"]]
-    tokens_after = budget_reading(surviving, fold(surviving).messages) + estimate_tokens(
-        [Message(role="system", content=generated.content)]
-    )
+    tokens_after = components.compaction.tokens_after(events, rng, generated.content)
     written = _append_all(
         log,
         [
@@ -1108,6 +1069,7 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "prompt": prompt,
         "sandbox": settings.sandbox,
         "approval": settings.approval,
+        "components": env.components.payload(),
         "reasoning_effort": settings.reasoning_effort,
         "window": settings.window,
         "reserve": settings.reserve,
@@ -1483,10 +1445,12 @@ async def _run_steps(
         events = read_events(log.path)
         if isinstance(events, LogReadFailure):
             return _turn_failure(events, steps)
-        context = fold(events)
+        context = env.components.context.assemble(events)
         # 装配之内的一次压缩（design D5）：越线才压缩，一次装配最多一次，取消在场时不压缩。
-        line = _trigger_line(settings)
-        if budget_reading(events, context.messages) > line and not cancel.is_set():
+        if (
+            env.components.context.should_compact(events, context.messages, settings)
+            and not cancel.is_set()
+        ):
             compacted = await _compact_if_over_line(
                 log=log,
                 step_id=step_id,
@@ -1495,6 +1459,7 @@ async def _run_steps(
                 cancel=cancel,
                 events=events,
                 context=context,
+                components=env.components,
             )
             if isinstance(compacted, (LogWriteFailure, LogReadFailure)):
                 return _turn_failure(compacted, steps)
@@ -1503,7 +1468,7 @@ async def _run_steps(
             events = read_events(log.path)
             if isinstance(events, LogReadFailure):
                 return _turn_failure(events, steps)
-            context = fold(events)
+            context = env.components.context.assemble(events)
             reading = budget_reading(events, context.messages)
             # 溢出判据是压力预算 `W - O`：触发线只决定这次装配要不要尝试压缩。
             # 小窗口下触发线可以比保留预算还小，拿它判溢出会在真墙之前自己撞墙。
@@ -1517,11 +1482,13 @@ async def _run_steps(
                 )
                 if compacted_here:
                     head = f"压缩之后预算读数 {reading} 仍超过压力预算 {pressure}"
-                elif _shadowed_range(events, settings) is None:
+                elif env.components.compaction.shadowed_range(events, settings) is None:
                     head = f"无可遮蔽的内容，预算读数 {reading} 已超过压力预算 {pressure}"
                 else:
                     head = f"可遮蔽的那一段本身就装不下，预算读数 {reading} 超过压力预算 {pressure}"
-                return await _context_overflow(log, step_id, steps, f"{head}（触发线 {line}）")
+                return await _context_overflow(
+                    log, step_id, steps, f"{head}（触发线 {_trigger_line(settings)}）"
+                )
 
         opening: list[tuple[str, dict[str, Any]]] = [
             ("context/assembled", assembled_payload(step_id, context))
@@ -1548,7 +1515,7 @@ async def _run_steps(
         # 重试事实由 provider 带回、由循环写进日志：provider 不碰日志（不变量 A）。
         retry_events = _retry_events(step_id, generated)
         if isinstance(generated, ProviderFailure):
-            if generated.code == PROVIDER_CONTEXT_OVERFLOW:
+            if env.components.failure.is_overflow(generated):
                 # provider 报出的超限先压一次再重试一次；救不动时与估算兜底同一个结果
                 # （不变量 D）：不写 `error/model`。
                 recovered = await _recover_overflowed_request(
@@ -1563,6 +1530,7 @@ async def _run_steps(
                     context=context,
                     failure=generated,
                     retry_events=retry_events,
+                    components=env.components,
                     on_delta=text_sink,
                     delta_state=delta_state,
                     on_reasoning=reasoning_sink,
@@ -1702,6 +1670,7 @@ async def run_session(
     log: EventLog,
     registry: ToolRegistry,
     settings: SessionSettings,
+    components: SessionComponents,
     cancel: asyncio.Event,
     approval_gate: ApprovalGate = STDIN_APPROVAL_GATE,
     on_delta: StepDeltaSink | None = None,
@@ -1718,6 +1687,7 @@ async def run_session(
         log=log,
         registry=registry,
         settings=settings,
+        components=components,
         approval_gate=approval_gate,
         on_delta=on_delta,
         on_reasoning=on_reasoning,

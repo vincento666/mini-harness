@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
+from mini_harness.components import SUMMARY_INSTRUCTION
 from mini_harness.events import EventRecord, read_events
 from mini_harness.events.fold import (
     SYSTEM_PROMPT,
@@ -17,7 +18,6 @@ from mini_harness.events.fold import (
     fold,
 )
 from mini_harness.loop import ENTRY_RUN, run_turn, start_session
-from mini_harness.loop.turn_loop import SUMMARY_INSTRUCTION
 from mini_harness.provider import FixtureProvider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, ToolSpec
 from mini_harness.tools import ToolRegistry

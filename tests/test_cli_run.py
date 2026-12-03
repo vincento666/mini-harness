@@ -19,6 +19,7 @@ import pytest
 from cli_blackbox import _cli, _cli_process
 from mini_harness.cli import main as cli_main
 from mini_harness.cli.main import STOP_REASONS_TO_EXIT_CODES, exit_code_for, sigint_handler
+from mini_harness.components import DEFAULT_COMPONENTS
 from mini_harness.config import build_registry
 from mini_harness.events import EventLog
 from mini_harness.events.fold import GOAL_POLICY_VERSION, SYSTEM_PROMPT
@@ -563,6 +564,7 @@ async def test_the_cli_installs_and_restores_the_sigint_handler(tmp_path: Path) 
         settings=SessionSettings(workspace=tmp_path, provider_name="mock", max_steps=8),
         log=log,
         registry=build_registry(None),
+        components=DEFAULT_COMPONENTS,
     )
 
     assert len(spy.seen_handlers) == 1
@@ -1073,6 +1075,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "compaction_retain_tokens",
         "tools",
         "platform",
+        "components",
     }
 
 

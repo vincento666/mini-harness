@@ -19,6 +19,7 @@ from typing import NoReturn
 from mini_harness.cli.host import DEFAULT_HOST_PORT, host_main
 from mini_harness.cli.serve import DEFAULT_HOST, DEFAULT_PORT, SERVE_HOSTS, BindFailure, ServeServer
 from mini_harness.commands import RESERVED, command_catalog, direct_skill, execute_command
+from mini_harness.components import SessionComponents
 from mini_harness.config.load import ConfigFailure, discover_config, load_config
 from mini_harness.events import (
     EventLog,
@@ -322,6 +323,7 @@ async def _await_session(
     settings: SessionSettings,
     log: EventLog,
     registry: ToolRegistry,
+    components: SessionComponents,
     skills_registry: SkillRegistry | None = None,
     on_delta: StepDeltaSink | None = None,
     on_reasoning: ReasoningSink | None = None,
@@ -339,6 +341,7 @@ async def _await_session(
             log=log,
             registry=registry,
             settings=settings,
+            components=components,
             cancel=cancel,
             skills_registry=skills_registry,
             on_delta=on_delta,
@@ -392,6 +395,7 @@ def _run(args: argparse.Namespace) -> int:
                 settings=prepared.settings,
                 log=prepared.log,
                 registry=prepared.registry,
+                components=prepared.components,
                 skills_registry=prepared.skills_registry,
                 on_delta=on_delta,
                 on_reasoning=on_reasoning,
@@ -476,6 +480,7 @@ async def _serve_session(*, args: argparse.Namespace, prompt: str) -> int:
             settings=prepared.settings,
             log=prepared.log,
             registry=prepared.registry,
+            components=prepared.components,
         )
     finally:
         # 先让事件流跟到收尾，再结束监听：`cleanup()` 等在跑的处理器返回。
@@ -844,6 +849,7 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         log=prepared.log,
         registry=prepared.registry,
         settings=prepared.settings,
+        components=prepared.components,
         skills_registry=prepared.skills_registry,
         memory=default_memory_store(
             workspace=prepared.settings.workspace,

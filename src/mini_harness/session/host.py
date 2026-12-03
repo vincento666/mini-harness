@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 from mini_harness.commands import RESERVED, execute_command
+from mini_harness.components import with_approval
 from mini_harness.events import (
     EventLog,
     EventRecord,
@@ -337,6 +338,7 @@ def create_session(
         log=prepared.log,
         registry=prepared.registry,
         settings=prepared.settings,
+        components=with_approval(prepared.components, "host"),
         skills_registry=prepared.skills_registry,
         memory=default_memory_store(
             workspace=prepared.settings.workspace,

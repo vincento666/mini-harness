@@ -582,3 +582,12 @@
 - Context: `history.py` 初版按 `config.label` 分组，真实数据里 9 组 `run_args` 不同的臂都叫 `default`，被并成一组；安全 canary 的合成报告与 `clean/`、`attack/` 子报告同 `task`/`commit`/`config`，同一次运行被计 3 个 trial。两轴复核都指到这两处。
 - Evidence: `scripts/eval/history.py::_config_identity`、`SECURITY_SUBREPORT_DIRS`、`docs/verification/e1-history-dashboard-real-endpoint.md`（105 → 103 trial、2 → 9 config）
 - Next use: 跨目录聚合前先列出真实数据的身份键取值；派生产物要显式排除；判据钉 trial 数与 success_rate 的值，而不是只断言「有分组」。
+
+### L-134 接缝判据要钉注入点，先列全调用点再动手
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: E2 抽三个策略时，`fold` 在轮循环有 4 个装配点（首装配、压缩后重折、溢出重试重折、摘要 tokens_after）。只改首装配也能让单步 fake 测试变绿；两轴复核与变异都指出「伪替换/漏改一处」是最易假过的判据。
+- Evidence: `docs/verification/e2-component-seams-mutation.md`（变异 2/3）、`tests/test_components.py` 的 post-compaction 与 overflow-retry 判据
+- Next use: 抽接口前先 grep 全部调用点并列清单；判据必须断言注入点本身（provider 实际收到的 messages、具体事件），不能只看默认路径；变异要逐个调用点打一遍。
