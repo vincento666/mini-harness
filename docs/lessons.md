@@ -573,3 +573,12 @@
 - Context: `steps.json` 与 OTel 导出都从 append-only JSONL 派生；只写 `session_id` 时，续跑或重放会生成同名不同内容的日志，报告之间不可比。加 `source_sha256` 后，UAT 能把派生文件、报告与源日志三方对齐。
 - Evidence: `scripts/eval/steps.py::write_steps`、`docs/verification/e1-trace-contract-uat.md` 场次 4
 - Next use: 任何从日志派生的持久产物都记录源文件哈希；判据里比较哈希而不是只看路径。
+
+### L-133 聚合键少一维，就会把不同实验并成一组、或把同一次运行算多次
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `history.py` 初版按 `config.label` 分组，真实数据里 9 组 `run_args` 不同的臂都叫 `default`，被并成一组；安全 canary 的合成报告与 `clean/`、`attack/` 子报告同 `task`/`commit`/`config`，同一次运行被计 3 个 trial。两轴复核都指到这两处。
+- Evidence: `scripts/eval/history.py::_config_identity`、`SECURITY_SUBREPORT_DIRS`、`docs/verification/e1-history-dashboard-real-endpoint.md`（105 → 103 trial、2 → 9 config）
+- Next use: 跨目录聚合前先列出真实数据的身份键取值；派生产物要显式排除；判据钉 trial 数与 success_rate 的值，而不是只断言「有分组」。

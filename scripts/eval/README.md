@@ -121,6 +121,18 @@ uv run python scripts/eval/export_otel.py \
 
 产物 `{"schema":"mini.eval.otel.v1","resource":{...},"spans":[...]}`：一个 `invoke_agent` 根 span、每个 `model/response` 一个 `chat`、每个 `tool/call` 一个 `execute_tool`；`execute_tool` 的 `gen_ai.tool.call.id` 与日志里的 `tool_call_id` 一一对应。`resource.deployment.environment` 固定 `development`，表示语义约定尚未稳定。
 
+历史聚合是第三个只读转换（跨日期目录，不回写报告）：
+
+```bash
+uv run python scripts/eval/history.py \
+  --root docs/verification/eval --out .tmp/eval-history
+```
+
+- 扫描 `--root` 下所有 `report.json`；缺必需字段（`task` / `commit` / `success` / `config`）的报告跳过并在 `summary.skipped_reasons` 计数，不静默丢弃。安全 canary 的 `clean/` / `attack/` 子报告在存在同级合成报告时也计入 skipped（`security_subreport`），避免同一次运行被计 3 次。
+- 同一 `(commit, task, config)` 的多次运行按 trial 聚合，成功率是 `成功 trial 数 / trial 数`，不按报告份数重复放大。`config` 由 `label` + `break_harness` + `run_args` 共同决定：label 相同但参数不同的臂分开计组。
+- 输出 `history.json` 与 `index.html`：概览、按任务 / 按 commit / 按配置三张表、天花板效应（trial ≥ 2 且全部通过）、infra 错误占比。
+- `--baseline <report.json>` 追加成功率（pp）与平均成本差分，只作 advisory；回退时退出码仍为 0。
+
 `summary.json` 的统计口径：
 
 - `success_ci`：成功率的 95% CI；`runs < 10` 用 Wilson，否则用固定种子（`20261202`）的 bootstrap（1000 次）。
