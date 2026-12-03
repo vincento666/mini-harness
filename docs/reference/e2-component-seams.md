@@ -183,3 +183,12 @@ ComponentRegistry.compose(settings, overrides, component_dirs)
 2. 新 ADR（编号从 0036 起）：**组件组合是会话级的，不是 HMR**。
 3. 先落 `ContextPolicy` / `CompactionPolicy` / `FailurePolicy` 三个最痛的单体；`ToolPolicy` 跟 M10、`MemoryStore` 跟 MEM1（**greenfield，直接按组件接口生出来，不做二次抽取**）、`SkillCatalog` 跟 M14、`Verifier` 跟 E1。
 4. 开放问题：组件目录布局、跨版本 replay 的兼容策略、组件失败的具体结果词、`SessionEnv` 是否改名 `SessionComponents`——都在 spec 阶段定。
+
+---
+
+## 10. 本轮范围（2026-12-03 人裁）
+
+- 首批只抽 `ContextPolicy` / `CompactionPolicy` / `FailurePolicy`，并为 `Provider` / `ApprovalGate` 记清单；`SessionComponents` 在会话开始时组合一次（ADR-0051）。
+- `session/start.payload.components` 记 `{id, version, config_hash}`；默认策略纯委托现有行为，默认路径零变化。
+- deferred：组件目录发现、CLI `--component` / overrides、跨版本 replay 重跑比较、运行中替换。
+- 剩余组件（`ToolPolicy` / `MemoryStore` / `SkillCatalog` / `Verifier` / `SubagentPolicy`）按原顺序跟进，不在本轮。

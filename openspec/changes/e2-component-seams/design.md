@@ -23,7 +23,11 @@ class CompactionPolicy(Protocol):
         self, events: Sequence[EventRecord], settings: SessionSettings
     ) -> dict[str, int] | None: ...
     def summary_messages(
-        self, context: AssembledContext, rng: dict[str, int], settings: SessionSettings
+        self,
+        events: Sequence[EventRecord],
+        context: AssembledContext,
+        rng: dict[str, int],
+        settings: SessionSettings,
     ) -> list[Message] | None: ...
     def tokens_after(
         self, events: Sequence[EventRecord], rng: dict[str, int], summary: str
