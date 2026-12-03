@@ -20,7 +20,7 @@
 
 ## 4. 收尾四项
 
-- [ ] 4.1 真实端点验收（用现有真实报告生成一次 history）
-- [ ] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-history-dashboard-uat.md`）
-- [ ] 4.3 变异测试一轮（重复计数、skipped 漏计、baseline 阻断）
-- [ ] 4.4 Learning Gate
+- [x] 4.1 真实端点验收（用现有真实报告生成一次 history）
+- [x] 4.2 UAT 验收（独立代理跑与判决；关键场次先问人；场次见 `docs/verification/e1-history-dashboard-uat.md`）
+- [x] 4.3 变异测试一轮（重复计数、skipped 漏计、baseline 阻断）
+- [x] 4.4 Learning Gate

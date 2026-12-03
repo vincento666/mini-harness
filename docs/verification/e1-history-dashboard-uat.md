@@ -1,6 +1,6 @@
 # e1-history-dashboard — UAT 场次手册
 
-**状态**：2026-12-02 立骨架；未开始实现。
+**状态**：已完成（2026-12-02 立骨架，2026-12-03 独立 UAT 代理跑与判决）。
 
 | # | 跑法 | 判据 | 观察点 |
 |---|---|---|---|
@@ -12,3 +12,6 @@
 
 | # | 日期 | 执行人 | 命令 | 读数 | 判定 |
 |---|---|---|---|---|---|
+| 1 | 2026-12-03 | 独立 UAT 代理 | `uv run python scripts/eval/history.py --root docs/verification/eval --out /tmp/uat-history` | trials=103；by_task=21 / by_commit=12 / by_config=9 且 HTML 三张维度表齐全；commit 日期按 2026-12-02 → 2026-12-03 递增 | PASS |
+| 2 | 2026-12-03 | 独立 UAT 代理 | `uv run python scripts/eval/history.py --root /tmp/uat-fixture --out /tmp/uat-history-fixture` | trials=3；success_rate=0.6667；by_commit 仅 1 行（同 commit 3 份按 trial 聚合，未重复计数） | PASS |
+| 3 | 2026-12-03 | 独立 UAT 代理 | `uv run python scripts/eval/history.py --root docs/verification/eval --out /tmp/uat-history-baseline --baseline docs/verification/eval/2026-12-03/security-injection/report.json` | 退出码 0；基线 success=true，delta_success=-23.3pp、delta_cost=+0.01267 USD；regressed=true 且标注「回退，仅提示，不阻断」 | PASS |
