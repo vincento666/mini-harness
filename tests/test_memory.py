@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from cli_blackbox import _cli
+from mini_harness.components import config_hash
 from mini_harness.memory import (
     PROJECT_CHAR_LIMIT,
     USER_CHAR_LIMIT,
@@ -25,6 +26,15 @@ def _store(tmp_path: Path) -> FileMemoryStore:
 def test_budgets_are_pinned_to_the_spec_values() -> None:
     assert PROJECT_CHAR_LIMIT == 2200
     assert USER_CHAR_LIMIT == 1375
+
+
+def test_file_store_info_hash_covers_both_budgets(tmp_path: Path) -> None:
+    info = _store(tmp_path).info
+
+    assert info.id == "memory/file"
+    assert info.config_hash == config_hash(
+        {"project_limit": PROJECT_CHAR_LIMIT, "user_limit": USER_CHAR_LIMIT}
+    )
 
 
 def test_load_returns_content_digest_and_bytes(tmp_path: Path) -> None:

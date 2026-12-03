@@ -600,3 +600,12 @@
 - Context: `e2-tool-policy` 的并发判据最初让 fake 策略同时把 `concurrency` 判为 `exclusive`、把 `max_parallel` 设为 1；变异删掉内核读 `concurrency` 的分支后测试仍绿——是 `max_parallel=1` 把调用串行化了，被测分支根本没被守住。把 `max_parallel` 固定回默认 8、只让 `concurrency` 变化后，同一个变异才被杀。
 - Evidence: `docs/verification/e2-tool-policy-mutation.md` 变异 1；`tests/test_components.py::test_fake_tool_policy_serializes_parallel_calls`
 - Next use: 一条判据只动一个旋钮，其余旋钮显式钉成默认值；否则「测试绿」可能来自另一个旋钮，变异打到的不是你声称的那条分支。
+
+### L-136 钉「哈希字段存在」不等于钉「哈希覆盖了什么」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `e2-memory-store` 的清单判据只断言 `components` 每项有 `id/version/config_hash` 三个字段，变异把 `FileMemoryStore.info` 的配置哈希改成 `config_hash({})` 后全量测试仍绿——规格要求哈希覆盖两个字符上限，但没有任何判据看哈希的输入。
+- Evidence: `docs/verification/e2-memory-store-mutation.md` 变异 M4；补测 `tests/test_memory.py::test_file_store_info_hash_covers_both_budgets`
+- Next use: 凡是规格说「哈希/指纹覆盖 X」的，判据要按同样的输入重算并相等，或断言改一个输入哈希就变；只断言字段存在不足以守住覆盖范围。
