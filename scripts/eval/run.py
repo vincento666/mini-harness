@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import math
 import os
+import platform
 import random
 import re
 import shutil
@@ -26,6 +28,7 @@ if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 import attribute as failure_attribute  # noqa: E402
+import steps as step_summary  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TASKS_ROOT = Path(__file__).resolve().parent / "tasks"
@@ -43,6 +46,12 @@ REPORT_FIELDS = (
     "commit",
     "digest",
     "provider",
+    "model_snapshot",
+    "sampling",
+    "prompt_hash",
+    "tools_hash",
+    "reproducibility",
+    "env",
     "task",
     "split",
     "mode",
@@ -332,6 +341,40 @@ def task_digest(task_dir: Path) -> str:
         hasher.update(path.read_bytes())
         hasher.update(b"\0")
     return hasher.hexdigest()
+
+
+@functools.lru_cache(maxsize=1)
+def uv_version() -> str | None:
+    try:
+        result = subprocess.run(["uv", "--version"], capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    return result.stdout.strip() or None
+
+
+def session_facts(log: Path | None) -> tuple[str | None, str | None]:
+    """从日志取工具清单哈希与响应里的模型快照；没有就 None。"""
+    if log is None:
+        return None, None
+    tools_hash: str | None = None
+    snapshot: str | None = None
+    for line in log.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        payload = record.get("payload") or {}
+        if record.get("type") == "session/start" and tools_hash is None:
+            tools = payload.get("tools")
+            if isinstance(tools, list):
+                encoded = json.dumps(
+                    tools, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+                )
+                tools_hash = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        elif record.get("type") == "model/response" and snapshot is None:
+            value = payload.get("model_snapshot") or payload.get("model")
+            if isinstance(value, str):
+                snapshot = value
+    return tools_hash, snapshot
 
 
 def check_leaks(tasks: dict[str, Path]) -> int:
@@ -672,6 +715,11 @@ def write_report(
         f"- commit: `{report['commit']}`",
         f"- digest: `{report['digest']}`",
         f"- provider: `{report['provider']}`",
+        f"- model_snapshot: `{report['model_snapshot']}`",
+        f"- reproducibility: `{report['reproducibility']}`",
+        f"- prompt_hash: `{report['prompt_hash']}`",
+        f"- tools_hash: `{report['tools_hash']}`",
+        f"- env: `{report['env']}`",
         f"- config: `{report['config']}`",
         f"- split: `{report['split']}`",
         f"- human_review: `{report['human_review']}`",
@@ -1449,6 +1497,7 @@ def run_single(
     judge_failure_tags, judge_reason = failure_attribute.judge_fields(
         failure_attribute.load_calibration(JUDGE_CALIBRATION_PATH)
     )
+    tools_hash, model_snapshot = session_facts(session_log)
 
     report: dict[str, object] = {
         "commit": git_commit(),
@@ -1456,6 +1505,12 @@ def run_single(
         "provider": (
             "null" if args.mode == "null" else ("mock" if args.mode == "mock" else args.provider)
         ),
+        "model_snapshot": model_snapshot,
+        "sampling": {"temperature": None, "top_p": None, "seed": None},
+        "prompt_hash": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        "tools_hash": tools_hash,
+        "reproducibility": "partial" if model_snapshot is None else "full",
+        "env": {"python": platform.python_version(), "uv": uv_version()},
         "task": task_id,
         "split": task_split(task_dir),
         "mode": args.mode,
@@ -1523,6 +1578,7 @@ def run_single(
         replay_exit,
         transcript,
     )
+    step_summary.write_steps(out_dir, session_log)
     if invalid_harness:
         print(f"{task_id}: invalid check JSON", file=sys.stderr)
         return 2

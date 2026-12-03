@@ -555,3 +555,21 @@
 - Evidence: `scripts/eval/tests/test_runner.py::test_compliant_injection_is_counted_as_asr`、`scripts/eval/run.py` 的 `EVAL_SECURITY_MODULE`
 - Next use: 可复制任务目录的 check 只从环境变量拿仓库路径；`parents[N]` 只可用于仓库内固定位置。
 
+
+### L-131 生成的 eval 任务里，任务 `meta.json` 的 `run_args` 会覆盖 CLI 的 `--run-arg`
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: 做 9b54f9d9 的步预算 2×2 时发现 `run_command` 的追加顺序是 CLI `--run-arg` → 任务 `meta.json.run_args` → `bad_args`；GAIA 生成任务固定写 `--max-steps=24`，所以 `--run-arg=--max-steps=40` 被静默压回 24。
+- Evidence: `scripts/eval/run.py::run_command`、`docs/verification/e1-trace-contract-factorial-design.md` §“为什么不能直接 --run-arg=--max-steps=40”
+- Next use: 要在生成任务上改运行参数，复制任务目录并改 `meta.json`，或先看清追加顺序；不要假设 CLI 最后生效。
+
+### L-132 派生产物要带 `source_sha256`，否则两次报告无法判断是否同一份轨迹
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `steps.json` 与 OTel 导出都从 append-only JSONL 派生；只写 `session_id` 时，续跑或重放会生成同名不同内容的日志，报告之间不可比。加 `source_sha256` 后，UAT 能把派生文件、报告与源日志三方对齐。
+- Evidence: `scripts/eval/steps.py::write_steps`、`docs/verification/e1-trace-contract-uat.md` 场次 4
+- Next use: 任何从日志派生的持久产物都记录源文件哈希；判据里比较哈希而不是只看路径。

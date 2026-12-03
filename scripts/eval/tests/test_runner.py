@@ -18,6 +18,12 @@ FIELDS = [
     "commit",
     "digest",
     "provider",
+    "model_snapshot",
+    "sampling",
+    "prompt_hash",
+    "tools_hash",
+    "reproducibility",
+    "env",
     "task",
     "split",
     "mode",
@@ -169,6 +175,41 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert "- valid: `False`" in report_md
     assert "sk-" not in report_md
     assert not (TASKS / "fix-tests" / "workspace" / ".check-ran").exists()
+
+
+def test_mock_run_writes_steps_json(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "fix-tests", "--mode", "mock", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    steps = json.loads((out / "steps.json").read_text(encoding="utf-8"))
+    assert steps["schema_version"] == 1
+    assert steps["session_id"]
+    assert steps["source"].endswith(".jsonl")
+    assert len(steps["source_sha256"]) == 64
+    assert steps["step_count"] == 3
+    first = steps["steps"][0]
+    assert first["step_id"]
+    assert first["model"]["responses"][0]["finish_reason"] == "tool_calls"
+    assert first["tools"][0]["tool_call_id"] == "c1"
+    assert first["tools"][0]["outcome"] == "OK"
+
+
+def test_report_records_reproducibility_metadata(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    proc = run("--task", "fix-tests", "--mode", "mock", "--out", str(out))
+
+    assert proc.returncode == 0, proc.stderr
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["model_snapshot"] is None
+    assert report["reproducibility"] == "partial"
+    assert report["sampling"] == {"temperature": None, "top_p": None, "seed": None}
+    assert len(report["prompt_hash"]) == 64
+    assert report["tools_hash"] is not None
+    assert len(report["tools_hash"]) == 64
+    assert report["env"]["python"]
+    report_md = (out / "report.md").read_text(encoding="utf-8")
+    assert "- reproducibility: `partial`" in report_md
 
 
 def test_repeated_mock_runs_are_stable(tmp_path: Path) -> None:
