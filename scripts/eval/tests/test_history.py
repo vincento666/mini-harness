@@ -55,6 +55,7 @@ def test_old_reports_without_required_fields_are_skipped_and_counted(tmp_path: P
     history = load_history()
     write_report(tmp_path, "2026-12-03/fix-tests")
     write_report(tmp_path, "2026-12-01/old", config="legacy")
+    write_report(tmp_path, "2026-12-01/old-2", config="legacy")
     write_report(tmp_path, "2026-12-01/typo", success="true")
     write_report(tmp_path, "2026-12-01/missing-task", task="")
 
@@ -62,11 +63,11 @@ def test_old_reports_without_required_fields_are_skipped_and_counted(tmp_path: P
 
     summary = result["summary"]
     assert summary["reports"] == 1
-    assert summary["skipped"] == 3
+    assert summary["skipped"] == 4
     assert summary["skipped_reasons"] == {
         "invalid_success": 1,
         "invalid_task": 1,
-        "invalid_config": 1,
+        "invalid_config": 2,
     }
 
 
