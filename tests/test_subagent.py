@@ -14,6 +14,7 @@ from mini_harness.config import build_registry
 from mini_harness.events import read_events
 from mini_harness.events.fold import Message
 from mini_harness.loop import RunOutcome
+from mini_harness.memory import MemoryDocument
 from mini_harness.provider import FixtureProvider
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
 from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS
@@ -57,6 +58,36 @@ class _HideBashPolicy:
     @property
     def max_parallel(self) -> int:
         return 8
+
+
+@dataclass(frozen=True)
+class _SentinelMemoryStore:
+    """fake store：子会话若真的继承父组件，就会看到这条哨兵正文。"""
+
+    info: ComponentInfo = field(
+        default_factory=lambda: ComponentInfo("memory/sentinel", "test", "deadbeef0000")
+    )
+
+    def load(self, scope: str) -> MemoryDocument | None:
+        if scope != "project":
+            return None
+        return MemoryDocument(
+            scope=scope,
+            path="MEMORY.md",
+            content="子会话记忆",
+            digest="sha256:0",
+            bytes=15,
+            truncated=False,
+        )
+
+    def read(self, scope: str) -> str | None:
+        return "子会话记忆" if scope == "project" else None
+
+    def write(self, scope: str, content: str, *, enforce_budget: bool = True) -> None:
+        raise AssertionError("本用例不写记忆")
+
+    def display(self, scope: str) -> str:
+        return scope
 
 
 def delegation_registry() -> ToolRegistry:
@@ -556,6 +587,29 @@ async def test_a_child_inherits_the_parent_tool_policy(tmp_path: Path) -> None:
     child = read_events(_child_paths(tmp_path)[0])
     assert child[0].payload["tools"] == ["read", "write", "edit", "glob", "grep", "subagent"]
     assert [r.payload["outcome"] for r in child if r.type == "tool/result"] == ["UNKNOWN_TOOL"]
+
+
+async def test_a_child_inherits_the_parent_memory_store(tmp_path: Path) -> None:
+    entries: list[dict[str, object]] = [
+        tool_call_entry("subagent", "c1", task="记一下"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    _, outcome = await run_fixture_session(
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=delegation_registry(),
+        prompt="父任务",
+        components=replace(DEFAULT_COMPONENTS, memory=_SentinelMemoryStore()),
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    child = read_events(_child_paths(tmp_path)[0])
+    loaded = [event for event in child if event.type == "memory/loaded"]
+    assert len(loaded) == 1
+    assert "子会话记忆" in loaded[0].payload["content"]
 
 
 async def test_a_preset_decides_the_child_tools(tmp_path: Path) -> None:

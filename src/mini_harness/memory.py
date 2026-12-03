@@ -13,8 +13,8 @@ import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
 
+from mini_harness.components import COMPONENT_VERSION, ComponentInfo, config_hash
 from mini_harness.contracts import contract_home
 
 #: 每个 scope 的字符上限（Unicode 码点）；Hermes 同形。
@@ -43,18 +43,6 @@ class MemoryDocument:
     digest: str
     bytes: int
     truncated: bool
-
-
-class MemoryStore(Protocol):
-    """E2 的组件接口：换 in-memory fake 时只换注入对象。"""
-
-    def load(self, scope: str) -> MemoryDocument | None: ...
-
-    def read(self, scope: str) -> str | None: ...
-
-    def write(self, scope: str, content: str, *, enforce_budget: bool = True) -> None: ...
-
-    def display(self, scope: str) -> str: ...
 
 
 @dataclass
@@ -98,6 +86,11 @@ class FileMemoryStore:
     def __init__(self, *, project: Path, user: Path) -> None:
         self._paths = {"project": project, "user": user}
         self._display = {"project": PROJECT_DISPLAY, "user": USER_DISPLAY}
+        self.info = ComponentInfo(
+            "memory/file",
+            COMPONENT_VERSION,
+            config_hash({"project_limit": PROJECT_CHAR_LIMIT, "user_limit": USER_CHAR_LIMIT}),
+        )
 
     def display(self, scope: str) -> str:
         return self._display[scope]

@@ -35,6 +35,7 @@ from mini_harness.loop import (
     SessionSettings,
 )
 from mini_harness.loop.settings import ApprovalMode
+from mini_harness.memory import default_memory_store
 from mini_harness.provider import FixtureLoadFailure, load_fixture_provider
 from mini_harness.provider.contract import Provider
 from mini_harness.provider.openai_compat import (
@@ -418,7 +419,15 @@ def assemble(
         provider=provider,
         settings=settings,
         log=log,
-        components=compose_components(settings, registry=registry),
+        components=compose_components(
+            settings,
+            registry=registry,
+            memory=default_memory_store(
+                workspace=settings.workspace,
+                discovery_workspace=settings.discovery_workspace,
+                environ=environ,
+            ),
+        ),
         skills_registry=skills_registry,
         resumed=request.resume is not None,
     )

@@ -325,7 +325,11 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
         project=workspace / "MEMORY.md", user=tmp_path / "home" / "MEMORY.md"
     )
     (workspace / "MEMORY.md").write_text("x" * PROJECT_CHAR_LIMIT, encoding="utf-8")
-    memory_env = replace(memory_env, memory=memory_store, memory_state=MemoryState())
+    memory_env = replace(
+        memory_env,
+        components=replace(memory_env.components, memory=memory_store),
+        memory_state=MemoryState(),
+    )
     await run(
         "memory",
         {"action": "add", "scope": "project", "content": "- 长记忆\n"},
@@ -339,7 +343,11 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
         user=tmp_path / "duplicate-home" / "MEMORY.md",
     )
     duplicate_store.write("project", "- 重复一条\n")
-    duplicate_env = replace(memory_env, memory=duplicate_store, memory_state=MemoryState())
+    duplicate_env = replace(
+        memory_env,
+        components=replace(memory_env.components, memory=duplicate_store),
+        memory_state=MemoryState(),
+    )
     await run(
         "memory",
         {"action": "add", "scope": "project", "content": "- 重复一条\n"},

@@ -24,6 +24,7 @@ from mini_harness.provider.contract import ProviderFailure, ToolSpec
 
 if TYPE_CHECKING:
     from mini_harness.loop.settings import SessionSettings
+    from mini_harness.memory import MemoryDocument
     from mini_harness.tools.registry import ConcurrencyClass, ToolDefinition, ToolRegistry
 
 SUMMARY_INSTRUCTION = (
@@ -34,7 +35,7 @@ COMPONENT_VERSION = "1.0.0"
 DEFAULT_MAX_PARALLEL_TOOLS = 8
 
 
-def _config_hash(config: dict[str, Any]) -> str:
+def config_hash(config: dict[str, Any]) -> str:
     payload = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode()).hexdigest()[:12]
 
@@ -114,6 +115,47 @@ class ToolPolicy(Protocol):
     def max_parallel(self) -> int: ...
 
 
+class MemoryStore(Protocol):
+    """会话内的记忆事实源：两个 scope 的加载、读取、写入与展示名。
+
+    `memory` 工具与子会话都只经 `SessionComponents.memory` 使用它；
+    `load` 返回渲染前文档（不存在为 `None`），`read` 返回原文，`write` 原子写。
+    """
+
+    @property
+    def info(self) -> ComponentInfo: ...
+
+    def load(self, scope: str) -> MemoryDocument | None: ...
+
+    def read(self, scope: str) -> str | None: ...
+
+    def write(self, scope: str, content: str, *, enforce_budget: bool = True) -> None: ...
+
+    def display(self, scope: str) -> str: ...
+
+
+@dataclass(frozen=True)
+class NullMemoryStore:
+    """空记忆：没有任何 scope 可读；写入按缺失后端失败，映射成 `TOOL_IO_FAILED`。
+
+    只用于 `DEFAULT_COMPONENTS` 与未配置记忆的测试组合；生产装配注入 `FileMemoryStore`。
+    """
+
+    info: ComponentInfo = ComponentInfo("memory/none", COMPONENT_VERSION, config_hash({}))
+
+    def load(self, scope: str) -> MemoryDocument | None:
+        return None
+
+    def read(self, scope: str) -> str | None:
+        return None
+
+    def write(self, scope: str, content: str, *, enforce_budget: bool = True) -> None:
+        raise OSError("没有可写的记忆后端")
+
+    def display(self, scope: str) -> str:
+        return scope
+
+
 def _drop_leading_unit(body: list[Message]) -> list[Message]:
     """从头部丢一个完整单位：带调用的 assistant 与回答它的 tool 消息一起丢（ADR-0023）。"""
     first = body[0]
@@ -129,7 +171,7 @@ def _drop_leading_unit(body: list[Message]) -> list[Message]:
 
 @dataclass(frozen=True)
 class DefaultContextPolicy:
-    info: ComponentInfo = ComponentInfo("context/default", COMPONENT_VERSION, _config_hash({}))
+    info: ComponentInfo = ComponentInfo("context/default", COMPONENT_VERSION, config_hash({}))
 
     def assemble(self, events: Sequence[EventRecord]) -> AssembledContext:
         return fold(events)
@@ -150,7 +192,7 @@ class DefaultContextPolicy:
 
 @dataclass(frozen=True)
 class DefaultCompactionPolicy:
-    info: ComponentInfo = ComponentInfo("compaction/default", COMPONENT_VERSION, _config_hash({}))
+    info: ComponentInfo = ComponentInfo("compaction/default", COMPONENT_VERSION, config_hash({}))
 
     def shadowed_range(
         self, events: Sequence[EventRecord], settings: SessionSettings
@@ -190,7 +232,7 @@ class DefaultCompactionPolicy:
 
 @dataclass(frozen=True)
 class DefaultFailurePolicy:
-    info: ComponentInfo = ComponentInfo("failure/default", COMPONENT_VERSION, _config_hash({}))
+    info: ComponentInfo = ComponentInfo("failure/default", COMPONENT_VERSION, config_hash({}))
 
     def is_overflow(self, failure: ProviderFailure) -> bool:
         return failure.code == "PROVIDER_CONTEXT_OVERFLOW"
@@ -201,7 +243,7 @@ class DefaultToolPolicy:
     """默认工具策略：持有会话 registry，工具面与派发解析同源。"""
 
     registry: ToolRegistry | None = None
-    info: ComponentInfo = ComponentInfo("tool/default", COMPONENT_VERSION, _config_hash({}))
+    info: ComponentInfo = ComponentInfo("tool/default", COMPONENT_VERSION, config_hash({}))
 
     def bind(self, registry: ToolRegistry) -> DefaultToolPolicy:
         return replace(self, registry=registry)
@@ -235,6 +277,7 @@ class SessionComponents:
     context: ContextPolicy
     compaction: CompactionPolicy
     failure: FailurePolicy
+    memory: MemoryStore
 
     def payload(self) -> list[dict[str, str]]:
         return [
@@ -246,6 +289,7 @@ class SessionComponents:
                 self.context.info,
                 self.compaction.info,
                 self.failure.info,
+                self.memory.info,
             )
         ]
 
@@ -256,12 +300,13 @@ def bind_tool(components: SessionComponents, registry: ToolRegistry) -> SessionC
 
 
 DEFAULT_COMPONENTS = SessionComponents(
-    provider=ComponentInfo("provider/default", COMPONENT_VERSION, _config_hash({})),
-    approval=ComponentInfo("approval/default", COMPONENT_VERSION, _config_hash({})),
+    provider=ComponentInfo("provider/default", COMPONENT_VERSION, config_hash({})),
+    approval=ComponentInfo("approval/default", COMPONENT_VERSION, config_hash({})),
     tool=DefaultToolPolicy(),
     context=DefaultContextPolicy(),
     compaction=DefaultCompactionPolicy(),
     failure=DefaultFailurePolicy(),
+    memory=NullMemoryStore(),
 )
 
 
@@ -270,22 +315,24 @@ def compose_components(
     *,
     registry: ToolRegistry,
     approval_id: str | None = None,
+    memory: MemoryStore | None = None,
 ) -> SessionComponents:
     mode = approval_id if approval_id is not None else settings.approval
     return SessionComponents(
         provider=ComponentInfo(
-            f"provider/{settings.provider_name}", COMPONENT_VERSION, _config_hash({})
+            f"provider/{settings.provider_name}", COMPONENT_VERSION, config_hash({})
         ),
-        approval=ComponentInfo(f"approval/{mode}", COMPONENT_VERSION, _config_hash({})),
+        approval=ComponentInfo(f"approval/{mode}", COMPONENT_VERSION, config_hash({})),
         tool=DefaultToolPolicy(registry),
         context=DefaultContextPolicy(),
         compaction=DefaultCompactionPolicy(),
         failure=DefaultFailurePolicy(),
+        memory=memory if memory is not None else NullMemoryStore(),
     )
 
 
 def with_approval(components: SessionComponents, approval_id: str) -> SessionComponents:
     return replace(
         components,
-        approval=ComponentInfo(f"approval/{approval_id}", COMPONENT_VERSION, _config_hash({})),
+        approval=ComponentInfo(f"approval/{approval_id}", COMPONENT_VERSION, config_hash({})),
     )

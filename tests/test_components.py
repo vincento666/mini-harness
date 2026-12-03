@@ -16,6 +16,7 @@ from mini_harness.components import (
     ComponentInfo,
     DefaultContextPolicy,
     DefaultToolPolicy,
+    NullMemoryStore,
     SessionComponents,
     bind_tool,
     compose_components,
@@ -25,6 +26,7 @@ from mini_harness.events import EventRecord, read_events
 from mini_harness.events.fold import AssembledContext, Message, fold
 from mini_harness.loop import ENTRY_RUN, run_turn, start_session
 from mini_harness.loop.settings import SessionSettings
+from mini_harness.memory import FileMemoryStore, MemoryDocument, render_memory
 from mini_harness.provider import FixtureProvider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ReasoningSink, ToolSpec
 from mini_harness.tools import ToolRegistry
@@ -38,6 +40,7 @@ from tool_harness import (
 )
 
 SENTINEL = "SENTINEL-组件接缝"
+SENTINEL_MEMORY = "SENTINEL-记忆正文"
 BIG_TEXT = "x" * 100000
 
 
@@ -59,6 +62,37 @@ class SentinelContextPolicy:
         self, events: Sequence[EventRecord], messages: Sequence[Message], settings: Any
     ) -> bool:
         return DefaultContextPolicy().should_compact(events, messages, settings)
+
+
+@dataclass(frozen=True)
+class SentinelMemoryStore:
+    info: ComponentInfo = field(
+        default_factory=lambda: ComponentInfo("memory/sentinel", "test", "deadbeef0000")
+    )
+
+    def _document(self, scope: str) -> MemoryDocument | None:
+        if scope != "project":
+            return None
+        return MemoryDocument(
+            scope=scope,
+            path="MEMORY.md",
+            content=SENTINEL_MEMORY,
+            digest="sha256:0",
+            bytes=len(SENTINEL_MEMORY.encode()),
+            truncated=False,
+        )
+
+    def load(self, scope: str) -> MemoryDocument | None:
+        return self._document(scope)
+
+    def read(self, scope: str) -> str | None:
+        return SENTINEL_MEMORY if scope == "project" else None
+
+    def write(self, scope: str, content: str, *, enforce_budget: bool = True) -> None:
+        raise AssertionError("本用例不写记忆")
+
+    def display(self, scope: str) -> str:
+        return scope
 
 
 @dataclass(frozen=True)
@@ -179,6 +213,7 @@ def test_session_start_records_component_manifest(tmp_path: Path) -> None:
     components = compose_components(
         SessionSettings(workspace=tmp_path, provider_name="mock", max_steps=2, approval="auto"),
         registry=ToolRegistry(),
+        memory=FileMemoryStore(project=tmp_path / "MEMORY.md", user=tmp_path / "home/MEMORY.md"),
     )
     log, _ = asyncio.run(
         run_session_fixture(
@@ -197,9 +232,40 @@ def test_session_start_records_component_manifest(tmp_path: Path) -> None:
         "context/default",
         "compaction/default",
         "failure/default",
+        "memory/file",
     ]
     assert all(set(item) == {"id", "version", "config_hash"} for item in components)
     assert all(not item["id"].startswith("/") for item in components)
+
+
+def test_fake_memory_store_changes_injection(tmp_path: Path) -> None:
+    provider = RecordingProvider(
+        FixtureProvider(entries=[{"content": "done", "finish_reason": "stop"}])
+    )
+    components = replace(DEFAULT_COMPONENTS, memory=SentinelMemoryStore())
+    log, _ = asyncio.run(
+        run_session_fixture(tmp_path, "s-memory-fake", provider, components=components)
+    )
+
+    events = _events(log)
+    loaded = [event for event in events if event.type == "memory/loaded"]
+    assert [event.payload["scope"] for event in loaded] == ["project"]
+    document = SentinelMemoryStore()._document("project")
+    assert document is not None
+    expected = render_memory(document)
+    assert loaded[0].payload["content"] == expected
+    assert _ids(_start_payload(events))[-1] == "memory/sentinel"
+    assert any(SENTINEL_MEMORY in message.content for message in provider.calls[0])
+
+
+def test_default_components_use_unavailable_memory_store() -> None:
+    store = DEFAULT_COMPONENTS.memory
+    assert isinstance(store, NullMemoryStore)
+    assert store.info.id == "memory/none"
+    assert store.load("project") is None
+    assert store.read("user") is None
+    with pytest.raises(OSError):
+        store.write("project", "- x\n")
 
 
 def test_fake_context_policy_changes_assembly_without_turn_loop_branch(tmp_path: Path) -> None:

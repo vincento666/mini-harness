@@ -300,7 +300,6 @@ async def _run_subagent(
         components=child_components,
         approval_gate=UNAVAILABLE_APPROVAL_GATE,
         skills_registry=child_skill_registry,
-        memory=session.memory,
         memory_state=MemoryState(),
     )
     child_cancel = asyncio.Event()

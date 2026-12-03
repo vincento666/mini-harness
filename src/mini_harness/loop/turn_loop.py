@@ -47,13 +47,7 @@ from mini_harness.goals import (
 )
 from mini_harness.loop.goal_driver import NO_CONTINUE_REASONS, RoundDecision, next_round
 from mini_harness.loop.settings import SessionSettings
-from mini_harness.memory import (
-    SCOPES,
-    MemoryState,
-    MemoryStore,
-    default_memory_store,
-    render_memory,
-)
+from mini_harness.memory import SCOPES, MemoryState, render_memory
 from mini_harness.provider.contract import (
     AssistantTurn,
     Block,
@@ -184,8 +178,7 @@ class SessionEnv:
     # 工作区契约：每 turn 观察两份 AGENTS.md，指纹变了才重发；首页目录取自环境。
     contracts_home: Path = field(default_factory=lambda: contract_home(os.environ))
     contracts: ContractState = field(default_factory=ContractState)
-    # 基础记忆（MEM1）：两个 scope 的 MEMORY.md；store 由装配层注入，状态随会话。
-    memory: MemoryStore | None = None
+    # 基础记忆（MEM1）：store 在会话组合里，随 `components.memory`；观察状态随会话。
     memory_state: MemoryState = field(default_factory=MemoryState)
     # 目标武装位（M13）：进程内，不落盘（design D5）。
     goal_runtime: GoalRuntime = field(default_factory=GoalRuntime)
@@ -1325,9 +1318,7 @@ def _adopt_memory(env: SessionEnv, events: Sequence[EventRecord]) -> None:
 
 def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
     """装配前观察两个 scope：会话开始冻结注入，遮蔽后重读当前文件重发一次。"""
-    store = env.memory
-    if store is None:
-        return None
+    store = env.components.memory
     events = read_events(env.log.path)
     if isinstance(events, LogReadFailure):
         return None
@@ -1698,11 +1689,6 @@ async def run_session(
         on_reasoning=on_reasoning,
         on_step_end=on_step_end,
         skills_registry=skills_registry,
-        memory=default_memory_store(
-            workspace=settings.workspace,
-            discovery_workspace=settings.discovery_workspace,
-            environ=os.environ,
-        ),
     )
     return await run_session_env(prompt=prompt, entry=entry, env=env, cancel=cancel)
 

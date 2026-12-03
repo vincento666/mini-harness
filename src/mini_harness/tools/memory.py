@@ -10,7 +10,8 @@ from typing import ClassVar, Literal
 
 from pydantic import Field, model_validator
 
-from mini_harness.memory import CHAR_LIMITS, MemoryStore, MemoryTooLarge
+from mini_harness.components import MemoryStore
+from mini_harness.memory import CHAR_LIMITS, MemoryTooLarge
 from mini_harness.tools.fences import DispatchContext
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolResult
 
@@ -91,9 +92,9 @@ def _write(
 
 async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     session = context.session
-    if session is None or session.memory is None:
+    if session is None:
         return ToolResult("TOOL_IO_FAILED", "记忆存储不可用")
-    store = session.memory
+    store = session.components.memory
     scope = args.scope
     display = store.display(scope)
     content = store.read(scope) or ""

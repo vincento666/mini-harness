@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import pytest
 
-from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
+from mini_harness.components import DEFAULT_COMPONENTS, ComponentInfo, MemoryStore, bind_tool
 from mini_harness.events import EventLog
 from mini_harness.events.reader import read_events
 from mini_harness.loop import SessionEnv
@@ -17,6 +18,7 @@ from mini_harness.memory import (
     PROJECT_CHAR_LIMIT,
     USER_CHAR_LIMIT,
     FileMemoryStore,
+    MemoryDocument,
     MemoryState,
 )
 from mini_harness.provider import Provider
@@ -35,7 +37,27 @@ def _store(tmp_path: Path) -> FileMemoryStore:
     return FileMemoryStore(project=tmp_path / "MEMORY.md", user=tmp_path / "home" / "MEMORY.md")
 
 
-def _env(tmp_path: Path, store: FileMemoryStore) -> SessionEnv:
+class _DictMemoryStore:
+    """只记在进程内的 fake store：证明写入走组件而不是默认文件。"""
+
+    def __init__(self) -> None:
+        self.data: dict[str, str] = {}
+        self.info = ComponentInfo("memory/dict", "test", "deadbeef0000")
+
+    def load(self, scope: str) -> MemoryDocument | None:
+        return None
+
+    def read(self, scope: str) -> str | None:
+        return self.data.get(scope)
+
+    def write(self, scope: str, content: str, *, enforce_budget: bool = True) -> None:
+        self.data[scope] = content
+
+    def display(self, scope: str) -> str:
+        return scope
+
+
+def _env(tmp_path: Path, store: MemoryStore) -> SessionEnv:
     log = EventLog.create(tmp_path / "logs", session_id="s-mem")
     settings = SessionSettings(
         workspace=tmp_path,
@@ -48,8 +70,10 @@ def _env(tmp_path: Path, store: FileMemoryStore) -> SessionEnv:
         provider=cast(Provider, None),
         log=log,
         settings=settings,
-        components=bind_tool(DEFAULT_COMPONENTS, ToolRegistry(memory_tool_definitions())),
-        memory=store,
+        components=replace(
+            bind_tool(DEFAULT_COMPONENTS, ToolRegistry(memory_tool_definitions())),
+            memory=store,
+        ),
         memory_state=MemoryState(),
     )
 
@@ -75,6 +99,20 @@ async def _call(
         plan_active=plan_active,
         approval_gate=approval_gate,  # type: ignore[arg-type]
     )
+
+
+@pytest.mark.asyncio
+async def test_memory_tool_writes_through_component_store(tmp_path: Path) -> None:
+    store = _DictMemoryStore()
+    env = _env(tmp_path, store)
+
+    outcome = await _call(
+        tmp_path, env, {"action": "add", "scope": "project", "content": "- 组件存储\n"}
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert store.data["project"] == "- 组件存储\n"
+    assert not (tmp_path / "MEMORY.md").exists()
 
 
 @pytest.mark.asyncio
