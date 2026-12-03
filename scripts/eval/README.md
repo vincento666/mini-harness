@@ -100,6 +100,27 @@ uv run python scripts/eval/run.py --task all --mode real \
 uv run python scripts/eval/run.py --task fix-tests --mode mock --repeat 3 --out .tmp/eval-fix
 ```
 
+每次 run 除 `report.json` 外还写一份 `steps.json`（同一目录；`--mode null` 没有会话日志时不写）。它是从 session JSONL **只读派生**的每步决策摘要，不改源日志：
+
+- `steps[]` 按 `payload.step_id` 分组，带 `stop_reason`、`complete`、步时长；
+- `model.responses[]` 记录每次响应的 `finish_reason`、`purpose`、`tool_call_count`、用量与内容哈希，`usage_total` 是步内合计；
+- `tools[]` 按 `tool_call_id` 配对 `tool/call` ↔ `tool/result`/`tool/cancelled`/`approval/response`/`error/fence`，带 `outcome`、`arguments_hash`、`result_hash`、`approval`、`fence_code`；
+- `compactions[]` 记录 `tokens_before`/`tokens_after`/`tokens_saved`/`shadowed_range`；
+- `errors[]` 收 `error/model|context|abort|fence|internal`，并有 `compacted`/`fenced`/`aborted`/`provider_error` 四个布尔；
+- 顶层 `source_sha256` 钉住输入日志版本，方便判别两次报告是否基于同一份轨迹。
+
+只存哈希不存正文；要回到原文仍读 session JSONL。字段契约见 `docs/verification/e1-trace-contract-contract.md`。
+
+OTel 导出是另一个只读转换（不引入 OTel SDK）：
+
+```bash
+uv run python scripts/eval/export_otel.py \
+  --session-log docs/verification/eval/.../sessions/<id>.jsonl \
+  --out .tmp/spans.json
+```
+
+产物 `{"schema":"mini.eval.otel.v1","resource":{...},"spans":[...]}`：一个 `invoke_agent` 根 span、每个 `model/response` 一个 `chat`、每个 `tool/call` 一个 `execute_tool`；`execute_tool` 的 `gen_ai.tool.call.id` 与日志里的 `tool_call_id` 一一对应。`resource.deployment.environment` 固定 `development`，表示语义约定尚未稳定。
+
 `summary.json` 的统计口径：
 
 - `success_ci`：成功率的 95% CI；`runs < 10` 用 Wilson，否则用固定种子（`20261202`）的 bootstrap（1000 次）。
@@ -158,9 +179,10 @@ uv run python scripts/eval/run.py \
 
 ## 报告字段
 
-`report.json` 固定字段。契约口径是「35 字段 → 新增 3 项」，但既有代码里的 `digest` / `streamed` 未计入那 35；e1-failure-attribution 再加 3 项后实际是 **43 个键**：
+`report.json` 固定字段。契约口径是「35 字段 → 新增 3 项」，但既有代码里的 `digest` / `streamed` 未计入那 35；e1-failure-attribution 再加 3 项、e1-trace-contract 加 6 项后实际是 **49 个键**：
 
 - 运行信息：`commit`、`digest`、`provider`、`task`、`split`、`mode`、`config`（`label` + `break_harness` + `run_args`）
+- 可复现：`sampling{temperature,top_p,seed}`（provider 未暴露则为 `null`）、`prompt_hash`、`tools_hash`（`session/start.tools` 清单哈希）、`model_snapshot`（响应里的模型快照，没有则 `null`）、`reproducibility`（缺快照时 `partial`，否则 `full`）、`env{python,uv}`
 - 判定：`success`、`task_verdict`、`harness_verdict`、`harness_criteria`、`human_review`、`valid`
   - `task_verdict`：`"pass" / "fail" / null`；无 `criteria.json` 的普通任务为 `null`
   - `harness_verdict`：`"pass" / "fail" / null`；普通任务为 `null`

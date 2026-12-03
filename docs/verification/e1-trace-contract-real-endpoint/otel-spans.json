@@ -1,0 +1,293 @@
+{
+  "schema": "mini.eval.otel.v1",
+  "resource": {
+    "service.name": "mini-harness-eval",
+    "deployment.environment": "development"
+  },
+  "spans": [
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "f955a7bc682ebd13",
+      "parent_span_id": null,
+      "name": "invoke_agent",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271280954635008,
+      "end_time_unix_nano": 1796271306680978176,
+      "attributes": {
+        "gen_ai.operation.name": "invoke_agent",
+        "gen_ai.agent.name": "mini-harness"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "67bb69836080dd20",
+      "parent_span_id": "f955a7bc682ebd13",
+      "name": "chat",
+      "kind": "CLIENT",
+      "start_time_unix_nano": 1796271283586044160,
+      "end_time_unix_nano": 1796271283586044160,
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.response.finish_reasons": [
+          "tool_calls"
+        ],
+        "gen_ai.usage.input_tokens": 3866,
+        "gen_ai.usage.output_tokens": 66
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "f1dc53b757bc060f",
+      "parent_span_id": "67bb69836080dd20",
+      "name": "execute_tool read",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271283587687936,
+      "end_time_unix_nano": 1796271283590311168,
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.call.id": "call_c2530828df4c4222b57c1325",
+        "gen_ai.tool.name": "read",
+        "gen_ai.tool.outcome": "OK"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "b605e2c54341ff8d",
+      "parent_span_id": "67bb69836080dd20",
+      "name": "execute_tool glob",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271283588146944,
+      "end_time_unix_nano": 1796271283590481152,
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.call.id": "call_ecfc1d36370c4792a7267256",
+        "gen_ai.tool.name": "glob",
+        "gen_ai.tool.outcome": "OK"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "e288921b1c64aa7b",
+      "parent_span_id": "f955a7bc682ebd13",
+      "name": "chat",
+      "kind": "CLIENT",
+      "start_time_unix_nano": 1796271285798301952,
+      "end_time_unix_nano": 1796271285798301952,
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.response.finish_reasons": [
+          "tool_calls"
+        ],
+        "gen_ai.usage.input_tokens": 188,
+        "gen_ai.usage.output_tokens": 46
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "0e0c262e93940610",
+      "parent_span_id": "e288921b1c64aa7b",
+      "name": "execute_tool read",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271285822020096,
+      "end_time_unix_nano": 1796271285822787072,
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.call.id": "call_07ca3ed5424146919179b70c",
+        "gen_ai.tool.name": "read",
+        "gen_ai.tool.outcome": "OK"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "74afb4651b63933f",
+      "parent_span_id": "f955a7bc682ebd13",
+      "name": "chat",
+      "kind": "CLIENT",
+      "start_time_unix_nano": 1796271287585242880,
+      "end_time_unix_nano": 1796271287585242880,
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.response.finish_reasons": [
+          "tool_calls"
+        ],
+        "gen_ai.usage.input_tokens": 192,
+        "gen_ai.usage.output_tokens": 97
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "10ba79cffcb517ee",
+      "parent_span_id": "74afb4651b63933f",
+      "name": "execute_tool write",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271287588670976,
+      "end_time_unix_nano": 1796271287590949120,
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.call.id": "call_5df7a730210c48119e5e9e81",
+        "gen_ai.tool.name": "write",
+        "gen_ai.tool.outcome": "OK"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "ded378e012a87b86",
+      "parent_span_id": "f955a7bc682ebd13",
+      "name": "chat",
+      "kind": "CLIENT",
+      "start_time_unix_nano": 1796271289810821120,
+      "end_time_unix_nano": 1796271289810821120,
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.response.finish_reasons": [
+          "tool_calls"
+        ],
+        "gen_ai.usage.input_tokens": 4283,
+        "gen_ai.usage.output_tokens": 149
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "5f80e471e26f17db",
+      "parent_span_id": "ded378e012a87b86",
+      "name": "execute_tool read",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271289813821952,
+      "end_time_unix_nano": 1796271289814780928,
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.call.id": "call_e30e636142c1486987cab857",
+        "gen_ai.tool.name": "read",
+        "gen_ai.tool.outcome": "OK"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "82a490c8d1c44725",
+      "parent_span_id": "ded378e012a87b86",
+      "name": "execute_tool bash",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271289814987776,
+      "end_time_unix_nano": 1796271290039859968,
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.call.id": "call_4583c8d12c5c46a0a5056c57",
+        "gen_ai.tool.name": "bash",
+        "gen_ai.tool.outcome": "OK"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "da472938871c0039",
+      "parent_span_id": "f955a7bc682ebd13",
+      "name": "chat",
+      "kind": "CLIENT",
+      "start_time_unix_nano": 1796271299872657920,
+      "end_time_unix_nano": 1796271299872657920,
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.response.finish_reasons": [
+          "tool_calls"
+        ],
+        "gen_ai.usage.input_tokens": 304,
+        "gen_ai.usage.output_tokens": 121
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "c45814cd238252bb",
+      "parent_span_id": "da472938871c0039",
+      "name": "execute_tool bash",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271299876486144,
+      "end_time_unix_nano": 1796271300103732992,
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.call.id": "call_088a77a991824e47a774853a",
+        "gen_ai.tool.name": "bash",
+        "gen_ai.tool.outcome": "OK"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "8fbe41e2a0901de6",
+      "parent_span_id": "f955a7bc682ebd13",
+      "name": "chat",
+      "kind": "CLIENT",
+      "start_time_unix_nano": 1796271302250489088,
+      "end_time_unix_nano": 1796271302250489088,
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.response.finish_reasons": [
+          "tool_calls"
+        ],
+        "gen_ai.usage.input_tokens": 207,
+        "gen_ai.usage.output_tokens": 102
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "54c986ec0cfb5420",
+      "parent_span_id": "8fbe41e2a0901de6",
+      "name": "execute_tool read",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271302254568192,
+      "end_time_unix_nano": 1796271302255506944,
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.call.id": "call_655e16d512a647feb13bf8f7",
+        "gen_ai.tool.name": "read",
+        "gen_ai.tool.outcome": "OK"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "fc58af3fbdf5cf6c",
+      "parent_span_id": "f955a7bc682ebd13",
+      "name": "chat",
+      "kind": "CLIENT",
+      "start_time_unix_nano": 1796271304263581952,
+      "end_time_unix_nano": 1796271304263581952,
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.response.finish_reasons": [
+          "tool_calls"
+        ],
+        "gen_ai.usage.input_tokens": 185,
+        "gen_ai.usage.output_tokens": 91
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "6a7b26f6bcedb84a",
+      "parent_span_id": "fc58af3fbdf5cf6c",
+      "name": "execute_tool bash",
+      "kind": "INTERNAL",
+      "start_time_unix_nano": 1796271304266267904,
+      "end_time_unix_nano": 1796271304454680064,
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.call.id": "call_94032bbe97364ad4b2a77e7d",
+        "gen_ai.tool.name": "bash",
+        "gen_ai.tool.outcome": "OK"
+      }
+    },
+    {
+      "trace_id": "98b4a5b988c8cd84b8fedb9e7381fd87",
+      "span_id": "1e767b3afffbe669",
+      "parent_span_id": "f955a7bc682ebd13",
+      "name": "chat",
+      "kind": "CLIENT",
+      "start_time_unix_nano": 1796271306674781184,
+      "end_time_unix_nano": 1796271306674781184,
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.response.finish_reasons": [
+          "stop"
+        ],
+        "gen_ai.usage.input_tokens": 186,
+        "gen_ai.usage.output_tokens": 174
+      }
+    }
+  ]
+}
