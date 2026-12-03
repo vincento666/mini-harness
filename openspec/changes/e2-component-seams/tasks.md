@@ -21,7 +21,7 @@
 
 ## 5. 收尾
 
-- [ ] 5.1 真实端点验收（mock 全绿后，用真实端点开一次会话，确认默认组合清单与行为不变）
-- [ ] 5.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/e2-component-seams-uat.md`）
-- [ ] 5.3 变异测试一轮（攻击伪替换、漏改一处装配点、清单漏项、默认路径漂移；记录 `docs/verification/e2-component-seams-mutation.md`）
-- [ ] 5.4 Learning Gate
+- [x] 5.1 真实端点验收（mock 全绿后，用真实端点开一次会话，确认默认组合清单与行为不变）
+- [x] 5.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/e2-component-seams-uat.md`）
+- [x] 5.3 变异测试一轮（攻击伪替换、漏改一处装配点、清单漏项、默认路径漂移；记录 `docs/verification/e2-component-seams-mutation.md`）
+- [x] 5.4 Learning Gate

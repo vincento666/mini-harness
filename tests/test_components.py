@@ -12,8 +12,10 @@ from mini_harness.components import (
     DEFAULT_COMPONENTS,
     ComponentInfo,
     DefaultContextPolicy,
+    SessionComponents,
     compose_components,
 )
+from mini_harness.context.budget import shadowed_range
 from mini_harness.events import EventRecord, read_events
 from mini_harness.events.fold import AssembledContext, Message, fold
 from mini_harness.loop import ENTRY_RUN, run_turn, start_session
@@ -63,6 +65,33 @@ class NoCompactionPolicy:
         settings: Any,
     ) -> list[Message] | None:
         return None
+
+    def tokens_after(self, events: Sequence[EventRecord], rng: dict[str, int], summary: str) -> int:
+        return 0
+
+
+@dataclass(frozen=True)
+class FakeSummaryPolicy:
+    info: ComponentInfo = field(
+        default_factory=lambda: ComponentInfo("compaction/fake-summary", "test", "deadbeef0000")
+    )
+
+    def shadowed_range(self, events: Sequence[EventRecord], settings: Any) -> dict[str, int] | None:
+        return shadowed_range(
+            events,
+            settings.window,
+            retain_ratio=settings.compaction_retain_ratio,
+            retain_tokens=settings.compaction_retain_tokens,
+        )
+
+    def summary_messages(
+        self,
+        events: Sequence[EventRecord],
+        context: AssembledContext,
+        rng: dict[str, int],
+        settings: Any,
+    ) -> list[Message] | None:
+        return [Message(role="user", content="FAKE-SUMMARY")]
 
     def tokens_after(self, events: Sequence[EventRecord], rng: dict[str, int], summary: str) -> int:
         return 0
@@ -245,6 +274,115 @@ def test_fake_context_policy_applies_after_compaction(tmp_path: Path) -> None:
     assert len(provider.calls) == 3
     assert SENTINEL in [message.content for message in provider.calls[0]]
     assert SENTINEL in [message.content for message in provider.calls[2]]
+
+
+class ScriptedProvider:
+    def __init__(self, entries: list[Any]) -> None:
+        self._entries = list(entries)
+        self.calls: list[list[Message]] = []
+
+    async def generate(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+        signal: asyncio.Event,
+        on_delta: DeltaSink | None = None,
+        on_reasoning: ReasoningSink | None = None,
+    ) -> AssistantTurn | ProviderFailure:
+        self.calls.append(list(messages))
+        entry = self._entries.pop(0)
+        if isinstance(entry, ProviderFailure):
+            return entry
+        return AssistantTurn(
+            content=entry["content"], tool_calls=(), finish_reason=entry["finish_reason"]
+        )
+
+
+def _two_turn_env(
+    tmp_path: Path,
+    entries: list[Any],
+    components: SessionComponents,
+) -> tuple[Any, Any, ScriptedProvider]:
+    provider = ScriptedProvider(entries)
+    log, env = build_session_env(
+        tmp_path, "s-retry", provider, window=100000, components=components
+    )
+    return log, env, provider
+
+
+async def _run_two_turns(env: Any) -> None:
+    start_session(prompt="第一轮", entry=ENTRY_RUN, env=env)
+    await run_turn(env=env, turn_id="t-1", first_step_index=1, cancel=asyncio.Event())
+    await run_turn(env=env, turn_id="t-2", first_step_index=1, cancel=asyncio.Event())
+
+
+def test_fake_context_policy_applies_on_overflow_retry(tmp_path: Path) -> None:
+    components = replace(DEFAULT_COMPONENTS, context=SentinelContextPolicy())
+    _log, env, provider = _two_turn_env(
+        tmp_path,
+        [
+            {"content": BIG_TEXT, "finish_reason": "stop"},
+            ProviderFailure("PROVIDER_CONTEXT_OVERFLOW", "太大"),
+            {"content": "summary", "finish_reason": "stop"},
+            {"content": "done", "finish_reason": "stop"},
+        ],
+        components,
+    )
+
+    asyncio.run(_run_two_turns(env))
+
+    assert SENTINEL in [message.content for message in provider.calls[3]]
+
+
+def test_fake_failure_policy_skips_retry_with_history(tmp_path: Path) -> None:
+    components = replace(DEFAULT_COMPONENTS, failure=NotOverflowPolicy())
+    log, env, provider = _two_turn_env(
+        tmp_path,
+        [
+            {"content": BIG_TEXT, "finish_reason": "stop"},
+            ProviderFailure("PROVIDER_CONTEXT_OVERFLOW", "太大"),
+            {"content": "summary", "finish_reason": "stop"},
+            {"content": "done", "finish_reason": "stop"},
+        ],
+        components,
+    )
+
+    asyncio.run(_run_two_turns(env))
+
+    assert len(provider.calls) == 2
+    assert not [e for e in _events(log) if e.type == "compaction/summary"]
+
+
+def test_fake_compaction_policy_controls_summary_request(tmp_path: Path) -> None:
+    provider = RecordingProvider(
+        FixtureProvider(
+            entries=[
+                {
+                    "content": BIG_TEXT,
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": "c1", "name": "read", "arguments": {"file_path": "a.md"}}
+                    ],
+                },
+                {"content": "real-summary", "finish_reason": "stop"},
+                {"content": "done", "finish_reason": "stop"},
+            ]
+        )
+    )
+    components = replace(DEFAULT_COMPONENTS, compaction=FakeSummaryPolicy())
+    _, outcome = asyncio.run(
+        run_session_fixture(
+            tmp_path,
+            "s-fake-summary",
+            provider,
+            window=30000,
+            reserve=100,
+            components=components,
+        )
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert "FAKE-SUMMARY" in [message.content for message in provider.calls[1]]
 
 
 def test_two_sessions_keep_their_own_components(tmp_path: Path) -> None:
