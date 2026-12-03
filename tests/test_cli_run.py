@@ -19,12 +19,12 @@ import pytest
 from cli_blackbox import _cli, _cli_process
 from mini_harness.cli import main as cli_main
 from mini_harness.cli.main import STOP_REASONS_TO_EXIT_CODES, exit_code_for, sigint_handler
-from mini_harness.components import DEFAULT_COMPONENTS
-from mini_harness.config import build_registry
+from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
 from mini_harness.events import EventLog
 from mini_harness.events.fold import GOAL_POLICY_VERSION, SYSTEM_PROMPT
 from mini_harness.loop import ENTRY_RUN, STOP_REASONS, RunOutcome, SessionSettings
 from mini_harness.provider import AssistantTurn
+from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import shell_form
 from paths import HELLO_SCENARIO
 
@@ -563,8 +563,7 @@ async def test_the_cli_installs_and_restores_the_sigint_handler(tmp_path: Path) 
         provider=spy,
         settings=SessionSettings(workspace=tmp_path, provider_name="mock", max_steps=8),
         log=log,
-        registry=build_registry(None),
-        components=DEFAULT_COMPONENTS,
+        components=bind_tool(DEFAULT_COMPONENTS, ToolRegistry()),
     )
 
     assert len(spy.seen_handlers) == 1

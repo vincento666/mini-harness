@@ -43,7 +43,6 @@ from mini_harness.provider.openai_compat import (
     validate_proxy,
 )
 from mini_harness.skill_providers import FilesystemProvider, SkillRegistry
-from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import platform_facts
 
 EXIT_INTERNAL_ERROR = 1
@@ -111,7 +110,6 @@ class Prepared:
     provider: Provider
     settings: SessionSettings
     log: EventLog
-    registry: ToolRegistry
     components: SessionComponents
     resumed: bool = False
     # 技能注册表（skill-providers）：目录与命令面都读它的快照；None 表示用 settings 快照。
@@ -420,8 +418,7 @@ def assemble(
         provider=provider,
         settings=settings,
         log=log,
-        registry=registry,
-        components=compose_components(settings),
+        components=compose_components(settings, registry=registry),
         skills_registry=skills_registry,
         resumed=request.resume is not None,
     )

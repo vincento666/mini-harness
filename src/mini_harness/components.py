@@ -20,15 +20,18 @@ from mini_harness.context.budget import (
 )
 from mini_harness.events.fold import AssembledContext, Message, fold, fold_range
 from mini_harness.events.record import EventRecord
-from mini_harness.provider.contract import ProviderFailure
+from mini_harness.provider.contract import ProviderFailure, ToolSpec
 
 if TYPE_CHECKING:
     from mini_harness.loop.settings import SessionSettings
+    from mini_harness.tools.registry import ConcurrencyClass, ToolDefinition, ToolRegistry
 
 SUMMARY_INSTRUCTION = (
     "把上面的对话压缩成一段摘要：任务是什么、已经做了什么、下一步是什么；保留文件路径与关键结论。"
 )
 COMPONENT_VERSION = "1.0.0"
+# 并行只读调用的默认上限；内核调度会把它夹在 [1, 8]。
+DEFAULT_MAX_PARALLEL_TOOLS = 8
 
 
 def _config_hash(config: dict[str, Any]) -> str:
@@ -88,6 +91,27 @@ class FailurePolicy(Protocol):
     def info(self) -> ComponentInfo: ...
 
     def is_overflow(self, failure: ProviderFailure) -> bool: ...
+
+
+class ToolPolicy(Protocol):
+    """会话内的工具事实源：模型可见工具面、派发解析与调度类别。
+
+    `specs` 与 `lookup` 必须同源；被遮蔽的工具在派发时得到 `UNKNOWN_TOOL`。
+    """
+
+    @property
+    def info(self) -> ComponentInfo: ...
+
+    def bind(self, registry: ToolRegistry) -> ToolPolicy: ...
+
+    def specs(self) -> list[ToolSpec]: ...
+
+    def lookup(self, name: str) -> ToolDefinition | None: ...
+
+    def concurrency(self, definition: ToolDefinition) -> ConcurrencyClass: ...
+
+    @property
+    def max_parallel(self) -> int: ...
 
 
 def _drop_leading_unit(body: list[Message]) -> list[Message]:
@@ -173,9 +197,41 @@ class DefaultFailurePolicy:
 
 
 @dataclass(frozen=True)
+class DefaultToolPolicy:
+    """默认工具策略：持有会话 registry，工具面与派发解析同源。"""
+
+    registry: ToolRegistry | None = None
+    info: ComponentInfo = ComponentInfo("tool/default", COMPONENT_VERSION, _config_hash({}))
+
+    def bind(self, registry: ToolRegistry) -> DefaultToolPolicy:
+        return replace(self, registry=registry)
+
+    def _require_registry(self) -> ToolRegistry:
+        if self.registry is None:
+            raise RuntimeError("ToolPolicy 未绑定 registry：请经 bind_tool 在组合期绑定")
+        return self.registry
+
+    def specs(self) -> list[ToolSpec]:
+        return self._require_registry().specs()
+
+    def lookup(self, name: str) -> ToolDefinition | None:
+        return self._require_registry().lookup(name)
+
+    def concurrency(self, definition: ToolDefinition) -> ConcurrencyClass:
+        if definition.concurrency is not None:
+            return definition.concurrency
+        return "exclusive" if definition.mutates else "parallel"
+
+    @property
+    def max_parallel(self) -> int:
+        return DEFAULT_MAX_PARALLEL_TOOLS
+
+
+@dataclass(frozen=True)
 class SessionComponents:
     provider: ComponentInfo
     approval: ComponentInfo
+    tool: ToolPolicy
     context: ContextPolicy
     compaction: CompactionPolicy
     failure: FailurePolicy
@@ -186,6 +242,7 @@ class SessionComponents:
             for item in (
                 self.provider,
                 self.approval,
+                self.tool.info,
                 self.context.info,
                 self.compaction.info,
                 self.failure.info,
@@ -193,9 +250,15 @@ class SessionComponents:
         ]
 
 
+def bind_tool(components: SessionComponents, registry: ToolRegistry) -> SessionComponents:
+    """组合期把工具策略绑定到会话 registry；运行期不再重绑。"""
+    return replace(components, tool=components.tool.bind(registry))
+
+
 DEFAULT_COMPONENTS = SessionComponents(
     provider=ComponentInfo("provider/default", COMPONENT_VERSION, _config_hash({})),
     approval=ComponentInfo("approval/default", COMPONENT_VERSION, _config_hash({})),
+    tool=DefaultToolPolicy(),
     context=DefaultContextPolicy(),
     compaction=DefaultCompactionPolicy(),
     failure=DefaultFailurePolicy(),
@@ -203,7 +266,10 @@ DEFAULT_COMPONENTS = SessionComponents(
 
 
 def compose_components(
-    settings: SessionSettings, *, approval_id: str | None = None
+    settings: SessionSettings,
+    *,
+    registry: ToolRegistry,
+    approval_id: str | None = None,
 ) -> SessionComponents:
     mode = approval_id if approval_id is not None else settings.approval
     return SessionComponents(
@@ -211,6 +277,7 @@ def compose_components(
             f"provider/{settings.provider_name}", COMPONENT_VERSION, _config_hash({})
         ),
         approval=ComponentInfo(f"approval/{mode}", COMPONENT_VERSION, _config_hash({})),
+        tool=DefaultToolPolicy(registry),
         context=DefaultContextPolicy(),
         compaction=DefaultCompactionPolicy(),
         failure=DefaultFailurePolicy(),

@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, Field, create_model, field_validator
 
-from mini_harness.components import with_approval
+from mini_harness.components import bind_tool, with_approval
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
 from mini_harness.loop.settings import SandboxLevel, SessionSettings
 from mini_harness.loop.turn_loop import (
@@ -269,13 +269,13 @@ async def _run_subagent(
             parent.skills, directories, f"preset:{preset}"
         )
         child_complete = child_complete and layer_complete
-    child_registry = session.registry
+    child_components = with_approval(session.components, "unavailable")
     if preset is not None:
         # preset 决定工具面：从部署 preset 编译好的表里取，不导入父的局部工具限制。
         registry = None if presets is None else presets.registry_for(preset)
         if registry is None:
             return ToolResult("TOOL_ARGS_INVALID", f"未知的 preset：{preset}")
-        child_registry = registry
+        child_components = bind_tool(child_components, registry)
     child_settings = _child_settings(
         parent,
         args,
@@ -296,9 +296,8 @@ async def _run_subagent(
     child_env = SessionEnv(
         provider=session.provider,
         log=child_log,
-        registry=child_registry,
         settings=child_settings,
-        components=with_approval(session.components, "unavailable"),
+        components=child_components,
         approval_gate=UNAVAILABLE_APPROVAL_GATE,
         skills_registry=child_skill_registry,
         memory=session.memory,

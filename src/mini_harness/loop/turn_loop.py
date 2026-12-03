@@ -10,7 +10,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-from mini_harness.components import SessionComponents
+from mini_harness.components import (
+    DEFAULT_MAX_PARALLEL_TOOLS,
+    SessionComponents,
+    ToolPolicy,
+)
 from mini_harness.context.budget import (
     budget_reading,
     pressure_budget,
@@ -74,7 +78,7 @@ from mini_harness.tools.fences import (
     QuestionGate,
     reads_from_records,
 )
-from mini_harness.tools.registry import ToolRegistry, ToolResult
+from mini_harness.tools.registry import ToolCatalog, ToolResult
 
 # `turn/end.stop_reason` 的词表：常量与 `Literal` 同源，加一个值只改这一处。
 StopReason = Literal[
@@ -108,7 +112,7 @@ ENTRY_SUBAGENT: SessionEntry = "subagent"
 PROVIDER_CONTEXT_OVERFLOW = "PROVIDER_CONTEXT_OVERFLOW"
 
 # 同一步里同时在跑的只读调用上限；会改动文件的调用不吃这个额度，它们串行。
-MAX_PARALLEL_TOOLS = 8
+MAX_PARALLEL_TOOLS = DEFAULT_MAX_PARALLEL_TOOLS
 
 # 被超时或取消打断的结果词，各配一条 `tool/cancelled`。
 CANCELLED_OUTCOMES: frozenset[str] = frozenset({"TOOL_TIMEOUT", "TOOL_CANCELLED"})
@@ -163,7 +167,6 @@ class SessionEnv:
 
     provider: Provider
     log: EventLog
-    registry: ToolRegistry
     settings: SessionSettings
     components: SessionComponents
     approval_gate: ApprovalGate = STDIN_APPROVAL_GATE
@@ -266,7 +269,7 @@ class _BatchOutcome:
 
 async def _race_with_cancel(
     call: ToolCall,
-    registry: ToolRegistry,
+    registry: ToolCatalog,
     context: DispatchContext,
     approval_gate: ApprovalGate,
     cancel: asyncio.Event,
@@ -346,7 +349,7 @@ async def _dispatch_batch(
     log: EventLog,
     step_id: str,
     calls: Sequence[ToolCall],
-    registry: ToolRegistry,
+    tool: ToolPolicy,
     settings: SessionSettings,
     approval_gate: ApprovalGate,
     cancel: asyncio.Event,
@@ -380,10 +383,17 @@ async def _dispatch_batch(
     finished: list[asyncio.Event] = [asyncio.Event() for _ in calls]
     exclusive: list[bool] = []
     for call in calls:
-        definition = registry.lookup(call.name)
-        exclusive.append(definition is not None and definition.concurrency == "exclusive")
+        definition = tool.lookup(call.name)
+        # 策略只能追加独占，不能把内核判定的 exclusive 改回 parallel（E 不变量）。
+        exclusive.append(
+            definition is not None
+            and (
+                definition.concurrency == "exclusive" or tool.concurrency(definition) == "exclusive"
+            )
+        )
     stop = asyncio.Event()
-    read_slots = asyncio.Semaphore(MAX_PARALLEL_TOOLS)
+    # 策略只能收窄并行上限；下限 1 防止 0/负数把批次卡死。
+    read_slots = asyncio.Semaphore(max(1, min(tool.max_parallel, MAX_PARALLEL_TOOLS)))
     exclusive_slot = asyncio.Lock()
     outcome = _BatchOutcome()
 
@@ -569,9 +579,7 @@ async def _dispatch_batch(
                     return
                 settle(
                     call,
-                    await _race_with_cancel(
-                        call, registry, context, approval_gate, cancel, ask_logged
-                    ),
+                    await _race_with_cancel(call, tool, context, approval_gate, cancel, ask_logged),
                 )
             return
         if cancel.is_set():
@@ -588,7 +596,7 @@ async def _dispatch_batch(
                 return
             settle(
                 call,
-                await _race_with_cancel(call, registry, context, approval_gate, cancel, ask_logged),
+                await _race_with_cancel(call, tool, context, approval_gate, cancel, ask_logged),
             )
 
     await asyncio.gather(*(one(index, call) for index, call in enumerate(calls)))
@@ -885,7 +893,6 @@ async def _recover_overflowed_request(
     steps: int,
     settings: SessionSettings,
     provider: Provider,
-    registry: ToolRegistry,
     cancel: asyncio.Event,
     events: Sequence[EventRecord],
     context: AssembledContext,
@@ -938,7 +945,8 @@ async def _recover_overflowed_request(
         )
 
     folded = components.context.assemble(reread)
-    tool_names = [spec.name for spec in registry.specs()]
+    tool_specs = components.tool.specs()
+    tool_names = [spec.name for spec in tool_specs]
     # 重试发出去的是遮蔽之后那份表层：快照先落，日志说的就是实际发出去的（ADR-0019）。
     written = _append_all(
         log,
@@ -957,7 +965,7 @@ async def _recover_overflowed_request(
         delta_state.request_started_at = time.monotonic()
     generated = await provider.generate(
         folded.messages,
-        registry.specs(),
+        tool_specs,
         cancel,
         on_delta=on_delta,
         on_reasoning=on_reasoning,
@@ -1077,7 +1085,7 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "compaction_headroom_tokens": settings.compaction_headroom_tokens,
         "compaction_retain_ratio": settings.compaction_retain_ratio,
         "compaction_retain_tokens": settings.compaction_retain_tokens,
-        "tools": [spec.name for spec in env.registry.specs()],
+        "tools": [spec.name for spec in env.components.tool.specs()],
     }
     if settings.platform is not None:
         # 平台事实由入口填（ADR-0029）：`session/start` 原样写下去，折叠头部据此出运行环境块。
@@ -1403,7 +1411,7 @@ async def _run_steps(
     """轮内的显式步循环：记账 → 装配上下文 → 调模型 → 派发工具 → 判定停止。"""
     log = env.log
     provider = env.provider
-    registry = env.registry
+    tool = env.components.tool
     settings = env.settings
     approval_gate = env.approval_gate
     stop_reason = STOP_MODEL_COMPLETED
@@ -1415,7 +1423,7 @@ async def _run_steps(
         turn_index = first_step_index + offset
         steps = offset + 1
         step_id = f"t{turn_index}"
-        tool_names = [spec.name for spec in registry.specs()]
+        tool_names = [spec.name for spec in tool.specs()]
         delta_state = DeltaState()
         capture = _StepCapture()
         if env.on_delta is None and env.on_reasoning is None:
@@ -1507,7 +1515,7 @@ async def _run_steps(
         delta_state.request_started_at = request_started
         generated = await provider.generate(
             context.messages,
-            registry.specs(),
+            tool.specs(),
             cancel,
             on_delta=text_sink,
             on_reasoning=reasoning_sink,
@@ -1524,7 +1532,6 @@ async def _run_steps(
                     steps=steps,
                     settings=settings,
                     provider=provider,
-                    registry=registry,
                     cancel=cancel,
                     events=events,
                     context=context,
@@ -1592,7 +1599,7 @@ async def _run_steps(
             log=log,
             step_id=step_id,
             calls=generated.tool_calls,
-            registry=registry,
+            tool=tool,
             settings=settings,
             approval_gate=approval_gate,
             cancel=cancel,
@@ -1668,7 +1675,6 @@ async def run_session(
     entry: SessionEntry,
     provider: Provider,
     log: EventLog,
-    registry: ToolRegistry,
     settings: SessionSettings,
     components: SessionComponents,
     cancel: asyncio.Event,
@@ -1685,7 +1691,6 @@ async def run_session(
     env = SessionEnv(
         provider=provider,
         log=log,
-        registry=registry,
         settings=settings,
         components=components,
         approval_gate=approval_gate,

@@ -7,7 +7,7 @@ from typing import cast
 
 import pytest
 
-from mini_harness.components import DEFAULT_COMPONENTS
+from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
 from mini_harness.events import EventLog
 from mini_harness.events.reader import read_events
 from mini_harness.loop import SessionEnv
@@ -47,9 +47,8 @@ def _env(tmp_path: Path, store: FileMemoryStore) -> SessionEnv:
     return SessionEnv(
         provider=cast(Provider, None),
         log=log,
-        registry=ToolRegistry(memory_tool_definitions()),
         settings=settings,
-        components=DEFAULT_COMPONENTS,
+        components=bind_tool(DEFAULT_COMPONENTS, ToolRegistry(memory_tool_definitions())),
         memory=store,
         memory_state=MemoryState(),
     )
@@ -71,7 +70,7 @@ async def _call(
         arguments,
         sandbox=sandbox,  # type: ignore[arg-type]
         approval=approval,  # type: ignore[arg-type]
-        registry=env.registry,
+        registry=env.components.tool,
         session=env,
         plan_active=plan_active,
         approval_gate=approval_gate,  # type: ignore[arg-type]

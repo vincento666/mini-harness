@@ -591,3 +591,12 @@
 - Context: E2 抽三个策略时，`fold` 在轮循环有 4 个装配点（首装配、压缩后重折、溢出重试重折、摘要 tokens_after）。只改首装配也能让单步 fake 测试变绿；两轴复核与变异都指出「伪替换/漏改一处」是最易假过的判据。
 - Evidence: `docs/verification/e2-component-seams-mutation.md`（变异 2/3）、`tests/test_components.py` 的 post-compaction 与 overflow-retry 判据
 - Next use: 抽接口前先 grep 全部调用点并列清单；判据必须断言注入点本身（provider 实际收到的 messages、具体事件），不能只看默认路径；变异要逐个调用点打一遍。
+
+### L-135 一个判据只动一个旋钮
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `e2-tool-policy` 的并发判据最初让 fake 策略同时把 `concurrency` 判为 `exclusive`、把 `max_parallel` 设为 1；变异删掉内核读 `concurrency` 的分支后测试仍绿——是 `max_parallel=1` 把调用串行化了，被测分支根本没被守住。把 `max_parallel` 固定回默认 8、只让 `concurrency` 变化后，同一个变异才被杀。
+- Evidence: `docs/verification/e2-tool-policy-mutation.md` 变异 1；`tests/test_components.py::test_fake_tool_policy_serializes_parallel_calls`
+- Next use: 一条判据只动一个旋钮，其余旋钮显式钉成默认值；否则「测试绿」可能来自另一个旋钮，变异打到的不是你声称的那条分支。

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Protocol
 
 from pydantic import BaseModel
 
@@ -97,6 +97,12 @@ class ToolDefinition:
         """没显式声明时按 `mutates` 推导；显式声明优先。"""
         if self.concurrency is None:
             object.__setattr__(self, "concurrency", "exclusive" if self.mutates else "parallel")
+
+
+class ToolCatalog(Protocol):
+    """派发所需的只读工具面：把一个名字解析成定义。"""
+
+    def lookup(self, name: str) -> ToolDefinition | None: ...
 
 
 class ToolRegistry:

@@ -18,7 +18,7 @@ from mini_harness.tools.fences import (
     FenceCode,
     judge_fence,
 )
-from mini_harness.tools.registry import ToolRegistry, ToolResult
+from mini_harness.tools.registry import ToolCatalog, ToolResult
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,7 @@ ApprovalAsked = Callable[[ToolCall], bool]
 
 async def dispatch_tool_call(
     call: ToolCall,
-    registry: ToolRegistry,
+    registry: ToolCatalog,
     context: DispatchContext,
     approval_gate: ApprovalGate,
     on_approval_request: ApprovalAsked | None = None,

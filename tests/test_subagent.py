@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
+from mini_harness.components import DEFAULT_COMPONENTS, ComponentInfo
 from mini_harness.config import build_registry
 from mini_harness.events import read_events
 from mini_harness.events.fold import Message
@@ -28,6 +31,32 @@ from tool_harness import (
     run_session_fixture,
     tool_call_entry,
 )
+
+
+@dataclass(frozen=True)
+class _HideBashPolicy:
+    registry: ToolRegistry | None = None
+    info: ComponentInfo = field(
+        default_factory=lambda: ComponentInfo("tool/hide-bash", "test", "deadbeef0000")
+    )
+
+    def bind(self, registry: ToolRegistry) -> _HideBashPolicy:
+        return replace(self, registry=registry)
+
+    def specs(self) -> list[ToolSpec]:
+        assert self.registry is not None
+        return [spec for spec in self.registry.specs() if spec.name != "bash"]
+
+    def lookup(self, name: str) -> Any:
+        assert self.registry is not None
+        return None if name == "bash" else self.registry.lookup(name)
+
+    def concurrency(self, definition: Any) -> Any:
+        return definition.concurrency or ("exclusive" if definition.mutates else "parallel")
+
+    @property
+    def max_parallel(self) -> int:
+        return 8
 
 
 def delegation_registry() -> ToolRegistry:
@@ -503,6 +532,30 @@ async def test_no_preset_inherits_the_parent_tools(tmp_path: Path) -> None:
     child = read_events(_child_paths(tmp_path)[0])[0]
     assert child.payload["tools"] == parent.payload["tools"]
     assert "preset" not in child.payload
+
+
+async def test_a_child_inherits_the_parent_tool_policy(tmp_path: Path) -> None:
+    """fake 策略遮蔽 `bash`：子会话继承同一策略，子里的 `bash` 调用也是 `UNKNOWN_TOOL`。"""
+    entries: list[dict[str, object]] = [
+        tool_call_entry("subagent", "c1", task="试一下 bash"),
+        tool_call_entry("bash", "c2", command="echo hi"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    _, outcome = await run_fixture_session(
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=delegation_registry(),
+        prompt="父任务",
+        components=replace(DEFAULT_COMPONENTS, tool=_HideBashPolicy()),
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    child = read_events(_child_paths(tmp_path)[0])
+    assert child[0].payload["tools"] == ["read", "write", "edit", "glob", "grep", "subagent"]
+    assert [r.payload["outcome"] for r in child if r.type == "tool/result"] == ["UNKNOWN_TOOL"]
 
 
 async def test_a_preset_decides_the_child_tools(tmp_path: Path) -> None:

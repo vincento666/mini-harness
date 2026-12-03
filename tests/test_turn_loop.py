@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 
-from mini_harness.components import DEFAULT_COMPONENTS
+from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
 from mini_harness.config import build_registry
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.events.fold import fold
@@ -173,9 +173,8 @@ async def test_a_log_that_becomes_unwritable_ends_the_run_as_a_failure_result(
             entry=ENTRY_RUN,
             provider=FixtureProvider(entries=[{"content": "done", "finish_reason": "stop"}]),
             log=log,
-            registry=ToolRegistry(),
             settings=SessionSettings(workspace=tmp_path, provider_name="mock", max_steps=8),
-            components=DEFAULT_COMPONENTS,
+            components=bind_tool(DEFAULT_COMPONENTS, ToolRegistry()),
             cancel=asyncio.Event(),
         )
     finally:

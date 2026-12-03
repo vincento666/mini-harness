@@ -192,3 +192,4 @@ ComponentRegistry.compose(settings, overrides, component_dirs)
 - `session/start.payload.components` 记 `{id, version, config_hash}`；默认策略纯委托现有行为，默认路径零变化。
 - deferred：组件目录发现、CLI `--component` / overrides、跨版本 replay 重跑比较、运行中替换。
 - 剩余组件（`ToolPolicy` / `MemoryStore` / `SkillCatalog` / `Verifier` / `SubagentPolicy`）按原顺序跟进，不在本轮。
+- 2026-12-03 后续：`ToolPolicy` 已跟进（`e2-tool-policy`）——策略持有 registry，`specs`/`lookup` 同源，并发只收窄；六段管线与结果收尾仍固定。

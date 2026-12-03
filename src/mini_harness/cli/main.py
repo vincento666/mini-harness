@@ -84,7 +84,6 @@ from mini_harness.session.assembly import (
 )
 from mini_harness.skill_providers import SkillRegistry, skills_view
 from mini_harness.skills import skill_content
-from mini_harness.tools import ToolRegistry
 from mini_harness.tools.fences import STDIN_QUESTION_GATE
 from mini_harness.tools.process_containment import sigterm_cleanup
 
@@ -322,7 +321,6 @@ async def _await_session(
     provider: Provider,
     settings: SessionSettings,
     log: EventLog,
-    registry: ToolRegistry,
     components: SessionComponents,
     skills_registry: SkillRegistry | None = None,
     on_delta: StepDeltaSink | None = None,
@@ -339,7 +337,6 @@ async def _await_session(
             entry=entry,
             provider=provider,
             log=log,
-            registry=registry,
             settings=settings,
             components=components,
             cancel=cancel,
@@ -394,7 +391,6 @@ def _run(args: argparse.Namespace) -> int:
                 provider=prepared.provider,
                 settings=prepared.settings,
                 log=prepared.log,
-                registry=prepared.registry,
                 components=prepared.components,
                 skills_registry=prepared.skills_registry,
                 on_delta=on_delta,
@@ -479,7 +475,6 @@ async def _serve_session(*, args: argparse.Namespace, prompt: str) -> int:
             provider=prepared.provider,
             settings=prepared.settings,
             log=prepared.log,
-            registry=prepared.registry,
             components=prepared.components,
         )
     finally:
@@ -847,7 +842,6 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     env = SessionEnv(
         provider=prepared.provider,
         log=prepared.log,
-        registry=prepared.registry,
         settings=prepared.settings,
         components=prepared.components,
         skills_registry=prepared.skills_registry,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from mini_harness.commands import execute_command
+from mini_harness.components import DefaultToolPolicy
 from mini_harness.events.fold import fold_plan_mode, fold_questions
 from mini_harness.events.record import EventRecord
 
@@ -495,7 +496,7 @@ async def test_dispatch_batch_reads_plan_state_from_log(tmp_path) -> None:
         log=log,
         step_id="t1",
         calls=[call],
-        registry=build_registry(None),
+        tool=DefaultToolPolicy(build_registry(None)),
         settings=settings,
         approval_gate=gate,
         cancel=asyncio.Event(),
@@ -510,7 +511,7 @@ async def test_dispatch_batch_reads_plan_state_from_log(tmp_path) -> None:
         log=log,
         step_id="t2",
         calls=[ToolCall(id="c2", name="write", arguments={"file_path": "a.txt", "content": "x"})],
-        registry=build_registry(None),
+        tool=DefaultToolPolicy(build_registry(None)),
         settings=settings,
         approval_gate=gate,
         cancel=asyncio.Event(),

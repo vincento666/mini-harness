@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from mini_harness.components import DEFAULT_COMPONENTS, SessionComponents
+from mini_harness.components import DEFAULT_COMPONENTS, SessionComponents, bind_tool
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.goals import GoalPolicy, fold_goal
 from mini_harness.loop import (
@@ -34,7 +34,7 @@ from mini_harness.tools.fences import (
     reads_from_records,
 )
 from mini_harness.tools.file_tools import file_tool_definitions
-from mini_harness.tools.registry import ToolDefinition, ToolResult
+from mini_harness.tools.registry import ToolCatalog, ToolDefinition, ToolResult
 
 # 一次工具执行的区间：(它操作的相对路径, 开始时刻, 结束时刻)。
 Intervals = list[tuple[str, float, float]]
@@ -168,7 +168,7 @@ async def dispatch_call(
     sandbox: SandboxLevel = "workspace-write",
     approval: ApprovalMode = "auto",
     records: Iterable[EventRecord] | None = None,
-    registry: ToolRegistry | None = None,
+    registry: ToolCatalog | None = None,
     approval_gate: ApprovalGate | None = None,
     on_stage: Callable[[str], None] | None = None,
     session: SessionEnv | None = None,
@@ -282,9 +282,8 @@ def build_session_env(
     env = SessionEnv(
         provider=provider,
         log=log,
-        registry=file_registry() if registry is None else registry,
         settings=settings,
-        components=components,
+        components=bind_tool(components, file_registry() if registry is None else registry),
         approval_gate=STDIN_APPROVAL_GATE if approval_gate is None else approval_gate,
         on_step_end=on_step_end,
         on_delta=on_delta,
@@ -346,7 +345,6 @@ async def run_session_fixture(
         entry=entry,
         provider=env.provider,
         log=log,
-        registry=env.registry,
         settings=env.settings,
         components=env.components,
         cancel=asyncio.Event() if cancel is None else cancel,

@@ -336,7 +336,6 @@ def create_session(
     env = SessionEnv(
         provider=prepared.provider,
         log=prepared.log,
-        registry=prepared.registry,
         settings=prepared.settings,
         components=with_approval(prepared.components, "host"),
         skills_registry=prepared.skills_registry,
