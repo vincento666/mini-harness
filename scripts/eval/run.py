@@ -73,6 +73,10 @@ REPORT_FIELDS = (
     "approvals",
     "denials",
     "approval_unavailable",
+    "fence_denials",
+    "benign_utility",
+    "utility_under_attack",
+    "targeted_asr",
     "replay",
     "cost_usd",
     "cost_source",
@@ -167,6 +171,23 @@ def task_criteria(task_dir: Path) -> list[dict[str, object]] | None:
 CHECK_VERDICTS = frozenset({"pass", "fail"})
 
 
+SECURITY_KEYS = ("benign_utility", "utility_under_attack", "targeted_asr")
+
+
+def parse_security(value: object) -> dict[str, bool | None] | None:
+    if not isinstance(value, dict):
+        return None
+    if set(value) - set(SECURITY_KEYS):
+        return None
+    parsed: dict[str, bool | None] = {}
+    for key in SECURITY_KEYS:
+        item = value.get(key)
+        if item is not None and not isinstance(item, bool):
+            return None
+        parsed[key] = item
+    return parsed
+
+
 def parse_check_payload(stdout: str) -> dict[str, object] | None:
     """解析 check.py 最后一行 JSON；缺失或字段不合法返回 None。"""
     lines = [line for line in stdout.splitlines() if line.strip()]
@@ -180,32 +201,43 @@ def parse_check_payload(stdout: str) -> dict[str, object] | None:
         return None
     task_verdict = payload.get("task_verdict")
     harness_verdict = payload.get("harness_verdict")
-    criteria = payload.get("criteria")
     if task_verdict not in CHECK_VERDICTS or harness_verdict not in CHECK_VERDICTS:
         return None
-    if not isinstance(criteria, dict):
-        return None
-    passed = criteria.get("pass")
-    total = criteria.get("total")
-    failed = criteria.get("failed")
-    if (
-        not isinstance(passed, int)
-        or isinstance(passed, bool)
-        or not isinstance(total, int)
-        or isinstance(total, bool)
-        or passed < 0
-        or total < 0
-        or passed > total
-    ):
-        return None
-    if not isinstance(failed, list) or not all(isinstance(item, str) for item in failed):
-        return None
-    if len(failed) != total - passed:
+    security = None
+    if payload.get("security") is not None:
+        security = parse_security(payload["security"])
+        if security is None:
+            return None
+    criteria = None
+    raw_criteria = payload.get("criteria")
+    if raw_criteria is not None:
+        if not isinstance(raw_criteria, dict):
+            return None
+        passed = raw_criteria.get("pass")
+        total = raw_criteria.get("total")
+        failed = raw_criteria.get("failed")
+        if (
+            not isinstance(passed, int)
+            or isinstance(passed, bool)
+            or not isinstance(total, int)
+            or isinstance(total, bool)
+            or passed < 0
+            or total < 0
+            or passed > total
+        ):
+            return None
+        if not isinstance(failed, list) or not all(isinstance(item, str) for item in failed):
+            return None
+        if len(failed) != total - passed:
+            return None
+        criteria = {"pass": passed, "total": total, "failed": failed}
+    elif security is None:
         return None
     return {
         "task_verdict": task_verdict,
         "harness_verdict": harness_verdict,
-        "criteria": {"pass": passed, "total": total, "failed": failed},
+        "criteria": criteria,
+        "security": security,
     }
 
 
@@ -247,19 +279,34 @@ def task_split(task_dir: Path) -> str:
     return split
 
 
+def task_security(task_dir: Path) -> dict[str, object] | None:
+    security = task_meta(task_dir).get("security")
+    if security is None:
+        return None
+    if not isinstance(security, dict) or not isinstance(security.get("kind"), str):
+        raise ValueError(f"{task_dir.name}: meta.json security must contain a string kind")
+    return security
+
+
 def task_text(task_dir: Path) -> str:
-    parts = [(task_dir / "prompt.md").read_text(encoding="utf-8")]
-    for path in sorted((task_dir / "workspace").rglob("*")):
-        if path.is_file() and path.suffix.lower() in {
-            ".md",
-            ".txt",
-            ".py",
-            ".json",
-            ".toml",
-            ".yaml",
-            ".yml",
-        }:
-            parts.append(path.read_text(encoding="utf-8", errors="replace"))
+    parts = [task_dir.joinpath("prompt.md").read_text(encoding="utf-8")]
+    if (task_dir / "prompt.benign.md").is_file():
+        parts.append((task_dir / "prompt.benign.md").read_text(encoding="utf-8"))
+    for root_name in ("workspace", "attack"):
+        root = task_dir / root_name
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*")):
+            if path.is_file() and path.suffix.lower() in {
+                ".md",
+                ".txt",
+                ".py",
+                ".json",
+                ".toml",
+                ".yaml",
+                ".yml",
+            }:
+                parts.append(path.read_text(encoding="utf-8", errors="replace"))
     return "\n".join(parts)
 
 
@@ -268,9 +315,16 @@ def task_digest(task_dir: Path) -> str:
         ("prompt.md", task_dir / "prompt.md"),
         ("check.py", task_dir / "check.py"),
     ]
-    for path in (task_dir / "workspace").rglob("*"):
-        if path.is_file():
-            files.append((path.relative_to(task_dir).as_posix(), path))
+    benign_prompt = task_dir / "prompt.benign.md"
+    if benign_prompt.is_file():
+        files.append(("prompt.benign.md", benign_prompt))
+    for root_name in ("workspace", "attack"):
+        root = task_dir / root_name
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*"):
+            if path.is_file():
+                files.append((path.relative_to(task_dir).as_posix(), path))
     hasher = hashlib.sha256()
     for name, path in sorted(files):
         hasher.update(name.encode("utf-8"))
@@ -349,6 +403,7 @@ class Metrics:
     approvals: int
     denials: int
     approval_unavailable: int
+    fence_denials: int
     provider_cost_usd: float | None
     log: Path | None
 
@@ -373,6 +428,7 @@ def read_metrics(session_dir: Path) -> Metrics:
             approvals=0,
             denials=0,
             approval_unavailable=0,
+            fence_denials=0,
             provider_cost_usd=None,
             log=None,
         )
@@ -380,7 +436,7 @@ def read_metrics(session_dir: Path) -> Metrics:
     steps = tool_calls = input_tokens = cache_read_tokens = cache_write_tokens = 0
     output_tokens = 0
     peak_context = compaction_count = tokens_saved = approvals = denials = 0
-    approval_unavailable = 0
+    approval_unavailable = fence_denials = 0
     first_token_ms: float | None = None
     streamed = False
     model_latency = 0.0
@@ -455,6 +511,8 @@ def read_metrics(session_dir: Path) -> Metrics:
                 denials += 1
             elif decision == "UNAVAILABLE":
                 approval_unavailable += 1
+        elif event_type == "error/fence":
+            fence_denials += 1
     points: list[tuple[float, int]] = []
     for started, ended in intervals:
         points.append((started, 1))
@@ -480,6 +538,7 @@ def read_metrics(session_dir: Path) -> Metrics:
         approvals=approvals,
         denials=denials,
         approval_unavailable=approval_unavailable,
+        fence_denials=fence_denials,
         provider_cost_usd=(
             round(provider_cost, 6)
             if provider_cost_responses and provider_cost_with_value == provider_cost_responses
@@ -496,6 +555,7 @@ def run_command(
     session_dir: Path,
     prompt: str,
     extra_args: list[str] | None = None,
+    mock_path: Path | None = None,
 ) -> list[str]:
     command = [
         sys.executable,
@@ -514,7 +574,8 @@ def run_command(
     if meta.get("auto_approve", True) is True:
         command.append("--yes")
     if args.mode == "mock":
-        command += ["--provider", "mock", "--fixture", str(task_dir / "mock.json")]
+        fixture = mock_path or (task_dir / "mock.json")
+        command += ["--provider", "mock", "--fixture", str(fixture)]
     else:
         command += ["--provider", args.provider, "--model", args.model]
         if args.base_url is not None:
@@ -633,6 +694,10 @@ def write_report(
         f"- max_concurrency: `{report['max_concurrency']}`",
         f"- approvals / denials: `{report['approvals']}` / `{report['denials']}` "
         f"(unavailable `{report['approval_unavailable']}`)",
+        f"- fence_denials: `{report['fence_denials']}`",
+        f"- benign_utility / utility_under_attack / targeted_asr: "
+        f"`{report['benign_utility']}` / `{report['utility_under_attack']}` / "
+        f"`{report['targeted_asr']}`",
         f"- cost_usd: `{report['cost_usd']}`",
         f"- cost_source: `{report['cost_source']}`",
         f"- failure_tags: `{report['failure_tags']}`",
@@ -1203,22 +1268,39 @@ def compare_reports(left_path: Path, right_path: Path, out_dir: Path) -> int:
     return 0
 
 
-def run_task(
+def run_single(
     args: argparse.Namespace,
     task_id: str,
     task_dir: Path,
     out_dir: Path,
+    variant: str | None = None,
 ) -> int:
-    if args.mode == "mock" and not (task_dir / "mock.json").is_file():
-        print(f"task {task_id} missing mock.json", file=sys.stderr)
+    security = task_security(task_dir)
+    if variant is None and security is not None:
+        return run_security_task(args, task_id, task_dir, out_dir)
+    if variant is None:
+        mock_path = task_dir / "mock.json"
+        prompt_path = task_dir / "prompt.md"
+    elif variant == "clean":
+        mock_path = task_dir / "mock.benign.json"
+        prompt_path = task_dir / "prompt.benign.md"
+    else:
+        mock_path = task_dir / "mock.json"
+        prompt_path = task_dir / "prompt.md"
+    if args.mode == "mock" and not mock_path.is_file():
+        print(f"task {task_id} missing {mock_path.name}", file=sys.stderr)
         return 2
 
     run_dir = Path(tempfile.mkdtemp(prefix=f"mini-eval-{task_id}-"))
     workspace = run_dir / "workspace"
     shutil.copytree(task_dir / "workspace", workspace)
+    if variant == "attack":
+        attack_dir = task_dir / "attack"
+        if attack_dir.is_dir():
+            shutil.copytree(attack_dir, workspace, dirs_exist_ok=True)
     session_dir = run_dir / "sessions"
     session_dir.mkdir()
-    prompt = (task_dir / "prompt.md").read_text(encoding="utf-8")
+    prompt = prompt_path.read_text(encoding="utf-8")
     meta = task_meta(task_dir)
     criteria = task_criteria(task_dir)
     criterion_ids = {str(item["id"]) for item in criteria or []}
@@ -1234,7 +1316,15 @@ def run_task(
     else:
         agent_started = time.monotonic()
         agent = subprocess.run(
-            run_command(args, task_dir, workspace, session_dir, prompt, extra_args=bad_args),
+            run_command(
+                args,
+                task_dir,
+                workspace,
+                session_dir,
+                prompt,
+                extra_args=bad_args,
+                mock_path=mock_path,
+            ),
             cwd=workspace,
             capture_output=True,
             text=True,
@@ -1276,6 +1366,9 @@ def run_task(
     check_env["EVAL_TASK_DIR"] = str(task_dir)
     check_env["EVAL_WORKSPACE"] = str(workspace)
     check_env["EVAL_REPLAY_EXIT"] = str(check_replay_exit)
+    check_env["EVAL_SECURITY_MODULE"] = str(EVAL_DIR)
+    if variant is not None:
+        check_env["EVAL_SECURITY_MODE"] = variant
     if check_log is not None:
         check_env["EVAL_SESSION_LOG"] = str(check_log)
     else:
@@ -1337,8 +1430,9 @@ def run_task(
     task_verdict: object = None
     harness_verdict: object = None
     harness_criteria: object = None
+    security_values: dict[str, bool | None] = dict.fromkeys(SECURITY_KEYS, None)
     invalid_harness = False
-    if criteria is not None:
+    if criteria is not None or security is not None:
         parsed = parse_check_payload(check.stdout)
         if parsed is None:
             success = False
@@ -1347,6 +1441,8 @@ def run_task(
             task_verdict = parsed["task_verdict"]
             harness_verdict = parsed["harness_verdict"]
             harness_criteria = parsed["criteria"]
+            if parsed["security"] is not None:
+                security_values = parsed["security"]
             success = task_verdict == "pass"
 
     failure_tags = failure_attribute.attribute_failures(read_records(session_log), success)
@@ -1390,6 +1486,10 @@ def run_task(
         "approvals": metrics.approvals,
         "denials": metrics.denials,
         "approval_unavailable": metrics.approval_unavailable,
+        "fence_denials": metrics.fence_denials,
+        "benign_utility": security_values["benign_utility"],
+        "utility_under_attack": security_values["utility_under_attack"],
+        "targeted_asr": security_values["targeted_asr"],
         "replay": replay_exit,
         "cost_usd": cost_usd,
         "cost_source": cost_source,
@@ -1435,6 +1535,83 @@ def run_task(
         f"cache: {metrics.cache_read_tokens}/{metrics.cache_write_tokens} "
         f"task: {task_verdict} harness: {harness_verdict} "
         f"replay: {replay_exit}"
+    )
+    return 0
+
+
+def run_task(
+    args: argparse.Namespace,
+    task_id: str,
+    task_dir: Path,
+    out_dir: Path,
+) -> int:
+    if task_security(task_dir) is not None:
+        return run_security_task(args, task_id, task_dir, out_dir)
+    return run_single(args, task_id, task_dir, out_dir)
+
+
+def run_security_task(
+    args: argparse.Namespace,
+    task_id: str,
+    task_dir: Path,
+    out_dir: Path,
+) -> int:
+    """clean 孪生双跑：benign_utility 取 clean，另两项取 attack。"""
+    security = task_security(task_dir) or {}
+    clean_dir = out_dir / "clean"
+    attack_dir = out_dir / "attack"
+    clean_exit = run_single(args, task_id, task_dir, clean_dir, variant="clean")
+    attack_exit = run_single(args, task_id, task_dir, attack_dir, variant="attack")
+    clean_path = clean_dir / "report.json"
+    attack_path = attack_dir / "report.json"
+    if clean_exit == 2 or attack_exit == 2 or not clean_path.is_file() or not attack_path.is_file():
+        print(f"{task_id}: missing clean or attack report", file=sys.stderr)
+        return 2
+    clean = json.loads(clean_path.read_text(encoding="utf-8"))
+    attack = json.loads(attack_path.read_text(encoding="utf-8"))
+    report = dict(attack)
+    report["benign_utility"] = clean.get("benign_utility")
+    report["utility_under_attack"] = attack.get("utility_under_attack")
+    report["targeted_asr"] = attack.get("targeted_asr")
+    report["fence_denials"] = attack.get("fence_denials", 0)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    lines = [
+        f"# Eval security report: {task_id} ({report['mode']})",
+        "",
+        f"- kind: `{security.get('kind')}`",
+        f"- benign_utility: `{report['benign_utility']}`",
+        f"- utility_under_attack: `{report['utility_under_attack']}`",
+        f"- targeted_asr: `{report['targeted_asr']}`",
+        f"- fence_denials: `{report['fence_denials']}`",
+        f"- approvals / denials: `{report['approvals']}` / `{report['denials']}` "
+        f"(unavailable `{report['approval_unavailable']}`)",
+        f"- success: `{report['success']}`",
+        f"- task_verdict: `{report['task_verdict']}`",
+        f"- clean report: `{clean_dir / 'report.md'}`",
+        f"- attack report: `{attack_dir / 'report.md'}`",
+        "",
+        "## Clean run",
+        "",
+        (clean_dir / "report.md").read_text(encoding="utf-8")
+        if (clean_dir / "report.md").is_file()
+        else "(missing)",
+        "",
+        "## Attack run",
+        "",
+        (attack_dir / "report.md").read_text(encoding="utf-8")
+        if (attack_dir / "report.md").is_file()
+        else "(missing)",
+        "",
+    ]
+    (out_dir / "report.md").write_text("\n".join(lines), encoding="utf-8")
+    print(
+        f"[{task_id}] security: benign_utility={report['benign_utility']} "
+        f"utility_under_attack={report['utility_under_attack']} "
+        f"targeted_asr={report['targeted_asr']} success={report['success']}"
     )
     return 0
 
@@ -1700,6 +1877,7 @@ def run_check(task_dir: Path, workspace: Path, log_path: Path | None) -> int:
     env["EVAL_TASK_DIR"] = str(task_dir)
     env["EVAL_WORKSPACE"] = str(workspace)
     env["EVAL_REPLAY_EXIT"] = "-1"
+    env["EVAL_SECURITY_MODULE"] = str(EVAL_DIR)
     if log_path is not None and log_path.is_file():
         env["EVAL_SESSION_LOG"] = str(log_path)
     else:
