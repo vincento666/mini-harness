@@ -1,6 +1,6 @@
 # 9b54f9d9 × compaction：2×2 factorial 实验方案
 
-**日期**：2026-12-03　**状态**：设计冻结，未跑
+**日期**：2026-12-03　**状态**：已跑完，结果见 `docs/verification/e1-trace-contract-factorial-results.md`
 **定位**：探索性实验，不进四道门禁、不进完成判据；目的是验证 `steps.json` 能否把“预算 / 压缩”两个模块的边际效应分开，而不是给单题下统计定论。
 
 ## 问题
