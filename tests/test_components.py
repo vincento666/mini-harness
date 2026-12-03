@@ -11,6 +11,7 @@ from typing import Any
 from mini_harness.components import (
     DEFAULT_COMPONENTS,
     ComponentInfo,
+    DefaultContextPolicy,
     compose_components,
 )
 from mini_harness.events import EventRecord, read_events
@@ -42,7 +43,7 @@ class SentinelContextPolicy:
     def should_compact(
         self, events: Sequence[EventRecord], messages: Sequence[Message], settings: Any
     ) -> bool:
-        return False
+        return DefaultContextPolicy().should_compact(events, messages, settings)
 
 
 @dataclass(frozen=True)
@@ -208,6 +209,42 @@ def test_fake_failure_policy_disables_overflow_retry(tmp_path: Path) -> None:
 
     assert outcome.stop_reason == "PROVIDER_ERROR"
     assert len([e for e in _events(log) if e.type == "model/request"]) == 1
+
+
+def test_fake_context_policy_applies_after_compaction(tmp_path: Path) -> None:
+    provider = RecordingProvider(
+        FixtureProvider(
+            entries=[
+                {
+                    "content": BIG_TEXT,
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": "c1", "name": "read", "arguments": {"file_path": "a.md"}}
+                    ],
+                },
+                {"content": "summary", "finish_reason": "stop"},
+                {"content": "done", "finish_reason": "stop"},
+            ]
+        )
+    )
+    components = replace(DEFAULT_COMPONENTS, context=SentinelContextPolicy())
+    log, outcome = asyncio.run(
+        run_session_fixture(
+            tmp_path,
+            "s-sentinel-compaction",
+            provider,
+            window=30000,
+            reserve=100,
+            components=components,
+        )
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    events = _events(log)
+    assert [e for e in events if e.type == "compaction/summary"]
+    assert len(provider.calls) == 3
+    assert SENTINEL in [message.content for message in provider.calls[0]]
+    assert SENTINEL in [message.content for message in provider.calls[2]]
 
 
 def test_two_sessions_keep_their_own_components(tmp_path: Path) -> None:
