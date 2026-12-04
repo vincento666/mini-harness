@@ -82,6 +82,18 @@ def test_configured_presets_have_a_stable_manifest_item() -> None:
     assert first.allowed_presets() == ("reader",)
 
 
+def test_preset_tools_change_the_manifest_hash() -> None:
+    """清单 hash 覆盖每档的工具名：只改工具表也必须换 hash。"""
+    reader = build_subagent_policy({"preset": "reader", "presets": {"reader": {"tools": ["read"]}}})
+    wider = build_subagent_policy(
+        {"preset": "reader", "presets": {"reader": {"tools": ["read", "glob"]}}}
+    )
+
+    assert isinstance(reader, DefaultSubagentPolicy)
+    assert isinstance(wider, DefaultSubagentPolicy)
+    assert reader.info.config_hash != wider.info.config_hash
+
+
 def test_a_preset_persona_is_accepted() -> None:
     registry = build_registry(
         None,

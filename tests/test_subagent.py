@@ -651,6 +651,41 @@ async def test_a_preset_decides_the_child_tools(tmp_path: Path) -> None:
     assert [r.payload["outcome"] for r in child_log if r.type == "tool/result"] == ["UNKNOWN_TOOL"]
 
 
+async def test_an_explicit_agent_preset_selects_the_child_tools(tmp_path: Path) -> None:
+    """白名单里的显式 agent_preset 决定子工具表：默认 reader，显式 writer 就用 writer。"""
+    raw = {
+        "preset": "reader",
+        "allowed_presets": ["reader", "writer"],
+        "presets": {
+            "reader": {"tools": ["read"]},
+            "writer": {"tools": ["write"]},
+        },
+    }
+    policy = build_subagent_policy(raw)
+    assert isinstance(policy, DefaultSubagentPolicy)
+    registry = build_registry(None, skills=(), subagent_policy=policy)
+    assert isinstance(registry, ToolRegistry)
+    entries = [
+        tool_call_entry("subagent", "c1", task="写个文件", agent_preset="writer"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    _, outcome = await run_fixture_session(
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=registry,
+        prompt="父任务",
+        components=replace(DEFAULT_TEST_COMPONENTS, subagent=policy),
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    child = read_events(_child_paths(tmp_path)[0])
+    assert child[0].payload["preset"] == "writer"
+    assert child[0].payload["tools"] == ["write"]
+
+
 async def test_a_preset_can_give_a_tool_the_parent_lacks(tmp_path: Path) -> None:
     """preset 从内置目录组合，不导入父的局部工具表：父只有 read/glob，子仍可有 bash。"""
     raw = {"preset": "runner", "presets": {"runner": {"tools": ["bash"]}}}

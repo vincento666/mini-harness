@@ -618,3 +618,21 @@
 - Context: `e2-skill-catalog` 删掉 `skills_view(registry, fallback)` 与 `SessionEnv.skills_registry` 的回落分支时，既有 `test_without_a_registry_the_command_face_uses_the_assembly_snapshot` 与多处 `replace(env, skills_registry=...)` 直接把回落当成了行为契约；它们不红，是因为测的就是要删的那条分支。迁移必须先改这些夹具，否则「实现删了、测试还绿」会掩盖生产路径是否真的全走组件。
 - Evidence: `tests/test_skill_providers.py` 的 `skills_view` 用例、`tests/test_skill_catalog.py` 与 `tests/test_skills.py` 的 `skills_registry` 注入点
 - Next use: 删回落/兼容分支前先 grep 测试里对该分支的注入点，把夹具改到新接缝并确认旧断言会红；回退分支只在规格写明「测试例外」处保留，且判据要单独钉住这个例外。
+
+### L-138 新增可选入参，判据要证明「显式给值会改变行为」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-04
+- Context: `e2-subagent-policy` 把 preset 从必填改成白名单驱动的可选 `agent_preset`。`test_the_whitelist_becomes_an_enum` 只断言 schema 里出现枚举值，变异把 `_to_request` 里的 `preset` 固定成 `None`（显式值被忽略）后 46 条测试仍全绿；只有 UAT 的 S4a 才碰到它。补一条「默认档 reader、显式传 writer 后子工具表变成 writer」的用例才杀死。
+- Evidence: `docs/verification/e2-subagent-policy-mutation.md` 变异 10；补测 `tests/test_subagent.py::test_an_explicit_agent_preset_selects_the_child_tools`
+- Next use: 可选入参的判据分两层——schema/枚举层（模型能选到）与行为层（选了之后结果真的变）；只有第一层时，把它当成「入参接线」的覆盖缺口，补一条显式值与默认值结果不同的用例。
+
+### L-139 临时验收必须显式 `--session-dir`，否则日志落到启动目录
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-04
+- Context: `e2-subagent-policy` 真实端点验收把 workspace 与 `MINIHNS_HOME` 都指到 `/tmp`，但没传 `--session-dir`，两份会话日志仍写进了仓库根 `sessions/`（被忽略、不报错，容易误以为证据在临时目录）。`mini.config.toml` 的发现根也锚启动目录而非 workspace。
+- Evidence: `/tmp/e2sp-real` 下无日志，实际在 `sessions/6ed3763f….jsonl` 与 `sessions/81467e50….jsonl`
+- Next use: 验收命令同时钉 `--workspace`、`--session-dir`，配置用 `--config` 显式传；跑完先 `find <tmp> -name '*.jsonl'` 确认证据位置，再读日志。
