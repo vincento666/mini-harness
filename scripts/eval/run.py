@@ -23,12 +23,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from mini_harness.verifier import DefaultVerifier, VerificationOutcome
+
 EVAL_DIR = Path(__file__).resolve().parent
 if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 import attribute as failure_attribute  # noqa: E402
 import steps as step_summary  # noqa: E402
+
+VERIFIER = DefaultVerifier(EVAL_DIR)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TASKS_ROOT = Path(__file__).resolve().parent / "tasks"
@@ -177,77 +181,7 @@ def task_criteria(task_dir: Path) -> list[dict[str, object]] | None:
     return criteria
 
 
-CHECK_VERDICTS = frozenset({"pass", "fail"})
-
-
 SECURITY_KEYS = ("benign_utility", "utility_under_attack", "targeted_asr")
-
-
-def parse_security(value: object) -> dict[str, bool | None] | None:
-    if not isinstance(value, dict):
-        return None
-    if set(value) - set(SECURITY_KEYS):
-        return None
-    parsed: dict[str, bool | None] = {}
-    for key in SECURITY_KEYS:
-        item = value.get(key)
-        if item is not None and not isinstance(item, bool):
-            return None
-        parsed[key] = item
-    return parsed
-
-
-def parse_check_payload(stdout: str) -> dict[str, object] | None:
-    """解析 check.py 最后一行 JSON；缺失或字段不合法返回 None。"""
-    lines = [line for line in stdout.splitlines() if line.strip()]
-    if not lines:
-        return None
-    try:
-        payload = json.loads(lines[-1])
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    task_verdict = payload.get("task_verdict")
-    harness_verdict = payload.get("harness_verdict")
-    if task_verdict not in CHECK_VERDICTS or harness_verdict not in CHECK_VERDICTS:
-        return None
-    security = None
-    if payload.get("security") is not None:
-        security = parse_security(payload["security"])
-        if security is None:
-            return None
-    criteria = None
-    raw_criteria = payload.get("criteria")
-    if raw_criteria is not None:
-        if not isinstance(raw_criteria, dict):
-            return None
-        passed = raw_criteria.get("pass")
-        total = raw_criteria.get("total")
-        failed = raw_criteria.get("failed")
-        if (
-            not isinstance(passed, int)
-            or isinstance(passed, bool)
-            or not isinstance(total, int)
-            or isinstance(total, bool)
-            or passed < 0
-            or total < 0
-            or passed > total
-        ):
-            return None
-        if not isinstance(failed, list) or not all(isinstance(item, str) for item in failed):
-            return None
-        if len(failed) != total - passed:
-            return None
-        criteria = {"pass": passed, "total": total, "failed": failed}
-    elif security is None:
-        return None
-    return {
-        "task_verdict": task_verdict,
-        "harness_verdict": harness_verdict,
-        "criteria": criteria,
-        "security": security,
-    }
 
 
 def serialize_tool_log(source: Path, destination: Path) -> Path:
@@ -281,13 +215,6 @@ def serialize_tool_log(source: Path, destination: Path) -> Path:
     return destination
 
 
-def task_split(task_dir: Path) -> str:
-    split = task_meta(task_dir).get("split")
-    if split not in {"held-in", "held-out"}:
-        raise ValueError(f"{task_dir.name}: meta.json split must be held-in or held-out")
-    return split
-
-
 def task_security(task_dir: Path) -> dict[str, object] | None:
     security = task_meta(task_dir).get("security")
     if security is None:
@@ -295,28 +222,6 @@ def task_security(task_dir: Path) -> dict[str, object] | None:
     if not isinstance(security, dict) or not isinstance(security.get("kind"), str):
         raise ValueError(f"{task_dir.name}: meta.json security must contain a string kind")
     return security
-
-
-def task_text(task_dir: Path) -> str:
-    parts = [task_dir.joinpath("prompt.md").read_text(encoding="utf-8")]
-    if (task_dir / "prompt.benign.md").is_file():
-        parts.append((task_dir / "prompt.benign.md").read_text(encoding="utf-8"))
-    for root_name in ("workspace", "attack"):
-        root = task_dir / root_name
-        if not root.is_dir():
-            continue
-        for path in sorted(root.rglob("*")):
-            if path.is_file() and path.suffix.lower() in {
-                ".md",
-                ".txt",
-                ".py",
-                ".json",
-                ".toml",
-                ".yaml",
-                ".yml",
-            }:
-                parts.append(path.read_text(encoding="utf-8", errors="replace"))
-    return "\n".join(parts)
 
 
 def task_digest(task_dir: Path) -> str:
@@ -375,29 +280,6 @@ def session_facts(log: Path | None) -> tuple[str | None, str | None]:
             if isinstance(value, str):
                 snapshot = value
     return tools_hash, snapshot
-
-
-def check_leaks(tasks: dict[str, Path]) -> int:
-    held_out = {
-        name: task_text(task_dir)
-        for name, task_dir in tasks.items()
-        if task_split(task_dir) == "held-out"
-    }
-    for name, task_dir in tasks.items():
-        if task_split(task_dir) != "held-in":
-            continue
-        text = task_text(task_dir)
-        for other, other_text in held_out.items():
-            for line in other_text.splitlines():
-                line = line.strip()
-                if len(line) < 20 or line not in text:
-                    continue
-                print(
-                    f"leak: {name} contains held-out text from {other}: {line[:80]}",
-                    file=sys.stderr,
-                )
-                return 2
-    return 0
 
 
 def git_commit() -> str:
@@ -696,7 +578,7 @@ def final_answer_note(transcript: Transcript) -> str:
 def write_report(
     out_dir: Path,
     report: dict[str, object],
-    check: subprocess.CompletedProcess[str],
+    check: VerificationOutcome,
     agent: subprocess.CompletedProcess[str],
     workspace: Path,
     session_log: Path | None,
@@ -754,7 +636,7 @@ def write_report(
         f"- workspace: `{workspace}`",
         f"- session log: `{session_log}`",
         f"- agent exit: `{agent.returncode}`",
-        f"- check exit: `{check.returncode}`",
+        f"- check exit: `{check.check_exit}`",
         f"- replay exit: `{replay_exit}`",
         "",
         "## Final answer",
@@ -1410,27 +1292,14 @@ def run_single(
             check_log = serialize_tool_log(session_log, run_dir / "check-session.jsonl")
         elif bad_transform == "replay-fail":
             check_replay_exit = 1
-    check_env = os.environ.copy()
-    check_env["EVAL_TASK_DIR"] = str(task_dir)
-    check_env["EVAL_WORKSPACE"] = str(workspace)
-    check_env["EVAL_REPLAY_EXIT"] = str(check_replay_exit)
-    check_env["EVAL_SECURITY_MODULE"] = str(EVAL_DIR)
-    if variant is not None:
-        check_env["EVAL_SECURITY_MODE"] = variant
-    if check_log is not None:
-        check_env["EVAL_SESSION_LOG"] = str(check_log)
-    else:
-        check_env.pop("EVAL_SESSION_LOG", None)
-    check_started = time.monotonic()
-    check = subprocess.run(
-        [sys.executable, str(task_dir / "check.py")],
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=check_env,
+    check = VERIFIER.verify(
+        task_dir,
+        workspace,
+        session_log=check_log,
+        replay_exit=check_replay_exit,
+        variant=variant,
     )
-    check_ms = round((time.monotonic() - check_started) * 1000, 1)
+    check_ms = check.check_ms
     wall_clock = round(time.monotonic() - started, 3)
     cost_usd = None
     cost_source = "tokens_only"
@@ -1474,24 +1343,14 @@ def run_single(
         + metrics.cache_write_tokens
         + metrics.output_tokens
     )
-    success = check.returncode == 0
-    task_verdict: object = None
-    harness_verdict: object = None
-    harness_criteria: object = None
+    success = check.task_ok
+    task_verdict: object = check.task_verdict
+    harness_verdict: object = check.harness_verdict
+    harness_criteria: object = check.criteria
     security_values: dict[str, bool | None] = dict.fromkeys(SECURITY_KEYS, None)
-    invalid_harness = False
-    if criteria is not None or security is not None:
-        parsed = parse_check_payload(check.stdout)
-        if parsed is None:
-            success = False
-            invalid_harness = True
-        else:
-            task_verdict = parsed["task_verdict"]
-            harness_verdict = parsed["harness_verdict"]
-            harness_criteria = parsed["criteria"]
-            if parsed["security"] is not None:
-                security_values = parsed["security"]
-            success = task_verdict == "pass"
+    if check.security is not None:
+        security_values = check.security
+    invalid_harness = check.invalid
 
     failure_tags = failure_attribute.attribute_failures(read_records(session_log), success)
     judge_failure_tags, judge_reason = failure_attribute.judge_fields(
@@ -1502,6 +1361,7 @@ def run_single(
     report: dict[str, object] = {
         "commit": git_commit(),
         "digest": task_digest(task_dir),
+        "verifier": VERIFIER.info.payload(),
         "provider": (
             "null" if args.mode == "null" else ("mock" if args.mode == "mock" else args.provider)
         ),
@@ -1512,7 +1372,7 @@ def run_single(
         "reproducibility": "partial" if model_snapshot is None else "full",
         "env": {"python": platform.python_version(), "uv": uv_version()},
         "task": task_id,
-        "split": task_split(task_dir),
+        "split": VERIFIER.split(task_dir),
         "mode": args.mode,
         "human_review": None,
         "valid": False,
@@ -1928,27 +1788,6 @@ def run_repeats(
     return exit_code
 
 
-def run_check(task_dir: Path, workspace: Path, log_path: Path | None) -> int:
-    env = os.environ.copy()
-    env["EVAL_TASK_DIR"] = str(task_dir)
-    env["EVAL_WORKSPACE"] = str(workspace)
-    env["EVAL_REPLAY_EXIT"] = "-1"
-    env["EVAL_SECURITY_MODULE"] = str(EVAL_DIR)
-    if log_path is not None and log_path.is_file():
-        env["EVAL_SESSION_LOG"] = str(log_path)
-    else:
-        env.pop("EVAL_SESSION_LOG", None)
-    result = subprocess.run(
-        [sys.executable, str(task_dir / "check.py")],
-        cwd=workspace,
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    return result.returncode
-
-
 def validate_task(task_id: str, task_dir: Path) -> dict[str, object]:
     digest = task_digest(task_dir)
     meta = task_meta(task_dir)
@@ -1981,20 +1820,24 @@ def validate_task(task_id: str, task_dir: Path) -> dict[str, object]:
                 oracle_exit = solve.returncode
                 reason = f"oracle/solve.py exit {solve.returncode}"
             else:
-                oracle_exit = run_check(task_dir, oracle_workspace, oracle_log)
+                oracle_exit = VERIFIER.verify(
+                    task_dir, oracle_workspace, session_log=oracle_log, replay_exit=-1
+                ).check_exit
                 if oracle_exit != 0:
                     reason = f"check.py exit {oracle_exit} after oracle"
 
     null_workspace = run_dir / "null"
     shutil.copytree(task_dir / "workspace", null_workspace)
-    null_exit = run_check(task_dir, null_workspace, None)
+    null_exit = VERIFIER.verify(
+        task_dir, null_workspace, session_log=None, replay_exit=-1
+    ).check_exit
     if null_exit == 0:
         reason = "null run passed check" if reason is None else f"{reason}; null run passed check"
 
     return {
         "digest": digest,
         "version": meta["version"],
-        "split": task_split(task_dir),
+        "split": VERIFIER.split(task_dir),
         "oracle_exit": oracle_exit,
         "null_exit": null_exit,
         "oracle_reason": meta.get("oracle_reason"),
@@ -2123,12 +1966,17 @@ def main(argv: list[str] | None = None) -> int:
 
     tasks = discover_tasks(args.tasks_root)
     try:
-        leak = check_leaks(tasks)
+        leaks = VERIFIER.screen_leaks(tasks)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    if leak != 0:
-        return leak
+    if leaks:
+        leak = leaks[0]
+        print(
+            f"leak: {leak.task} contains held-out text from {leak.source}: {leak.line[:80]}",
+            file=sys.stderr,
+        )
+        return 2
     out_root = args.out or DEFAULT_OUT_ROOT / datetime.now().strftime("%Y-%m-%d")
     if args.task == "all":
         if not tasks:

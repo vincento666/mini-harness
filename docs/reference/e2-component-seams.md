@@ -73,7 +73,7 @@ E2 **不借** Cordis 的服务图、fiber 生命周期、`isolate/intercept`、p
 | `MemoryStore` | MEM1 新增 | 读/写/加载/预算/边界 | MEM1/R1 |
 | `SkillCatalog` + `CommandRegistry` | M14 新增 | 发现、清单、正文、`/skill` 命令 | M14/R2 |
 | `SubagentPolicy` | M12 新增 | spawn、深度、并发上限、父子日志 | M12/R3 |
-| `Verifier` | E1 新增 | held-in/held-out、隐藏测试、泄漏筛查、成本 | E1/R3/R4 |
+| `Verifier` | E1 新增 | held-in/held-out、泄漏筛查（隐藏测试 / 成本 deferred 到后续 change） | E1/R3/R4 |
 | `CommandRunner` | M10 新增 | win32/posix/OS sandbox adapter | M10/M15a/b |
 
 **不抽**：`EventLog.append`（单写者，已经是边界）、`fold`（纯函数，保持纯）、`SessionSettings`（配置对象，不是行为组件）、CLI 参数解析。
@@ -108,6 +108,8 @@ ComponentRegistry.compose(settings, overrides, component_dirs)
     -> SessionComponents { provider, approval, tool, context, compaction,
                            failure, memory, skill, subagent, verifier, runner }
 ```
+
+`verifier` / `runner` 是 E2 目标形状的草案，不是已承诺：`Verifier` 已按**评测侧组件**跟进（2026-12-04），身份记入 `report.json.verifier`，**不进** `SessionComponents`；`session/start.payload.components` 仍 9 条。
 
 - 默认组件 = 当前行为；`overrides` 只覆盖指定 id；
 - 组合发生在**会话开始**；运行中的会话不受后续替换影响；
@@ -194,3 +196,4 @@ ComponentRegistry.compose(settings, overrides, component_dirs)
 - 剩余组件（`ToolPolicy` / `MemoryStore` / `SkillCatalog` / `Verifier` / `SubagentPolicy`）按原顺序跟进，不在本轮。
 - 2026-12-03 后续：`ToolPolicy` 已跟进（`e2-tool-policy`）——策略持有 registry，`specs`/`lookup` 同源，并发只收窄；六段管线与结果收尾仍固定。
 - 2026-12-04 后续：`MemoryStore`（`e2-memory-store`）与 `SkillCatalog`（`e2-skill-catalog`）已跟进；`SubagentPolicy` 已跟进（`e2-subagent-policy`）——spawn 生命周期由策略拥有，工具只做参数与结果词映射，不再直接读深度/容量常量或持有 preset 表。
+- 2026-12-04 后续：`Verifier`（`e2-verifier`）按**评测侧组件**跟进——只抽 `split` / `screen_leaks` / `verify`（跑任务侧 `check.py`）；不进 `SessionComponents`，身份记入 `report.json.verifier`；隐藏测试与成本 deferred（触发条件见该 change 的 proposal）。

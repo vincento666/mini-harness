@@ -10,6 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from mini_harness.components import ComponentInfo
+from mini_harness.verifier import Leak, VerificationOutcome
+
 REPO = Path(__file__).resolve().parents[3]
 RUN = REPO / "scripts" / "eval" / "run.py"
 TASKS = REPO / "scripts" / "eval" / "tasks"
@@ -117,7 +120,7 @@ def test_leak_screen_passes_clean_tasks(tmp_path: Path) -> None:
     )
 
     runner = load_runner()
-    assert runner.check_leaks(runner.discover_tasks(root)) == 0
+    assert runner.VERIFIER.screen_leaks(runner.discover_tasks(root)) == []
 
 
 def test_leak_screen_rejects_copied_held_out_text(tmp_path: Path) -> None:
@@ -127,7 +130,136 @@ def test_leak_screen_rejects_copied_held_out_text(tmp_path: Path) -> None:
     write_task(root, "held-out", "held-out", secret + "\n")
 
     runner = load_runner()
-    assert runner.check_leaks(runner.discover_tasks(root)) == 2
+    assert len(runner.VERIFIER.screen_leaks(runner.discover_tasks(root))) == 1
+
+
+class FakeVerifier:
+    def __init__(
+        self,
+        *,
+        split_value: str = "held-in",
+        leaks: list[Leak] | None = None,
+        outcome: VerificationOutcome | None = None,
+    ) -> None:
+        self.info = ComponentInfo("verifier/fake", "9.9.9", "deadbeef")
+        self.split_value = split_value
+        self.leaks = leaks or []
+        self.outcome = outcome
+
+    def split(self, task_dir: Path) -> str:
+        return self.split_value
+
+    def screen_leaks(self, tasks: dict[str, Path]) -> list[Leak]:
+        return self.leaks
+
+    def verify(
+        self,
+        task_dir: Path,
+        workspace: Path,
+        *,
+        session_log: Path | None,
+        replay_exit: int,
+        variant: str | None = None,
+    ) -> VerificationOutcome:
+        assert self.outcome is not None
+        return self.outcome
+
+
+def test_fake_verifier_leak_stops_run(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "a", "held-in", "do it\n")
+    runner = load_runner()
+    runner.VERIFIER = FakeVerifier(leaks=[Leak(task="a", source="b", line="leaked line")])
+
+    out = tmp_path / "out"
+    code = runner.main(
+        ["--task", "a", "--mode", "mock", "--tasks-root", str(root), "--out", str(out)]
+    )
+
+    assert code == 2
+    assert not (out / "report.json").exists()
+
+
+def test_fake_verifier_drives_report(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_task(root, "a", "held-in", "do it\n")
+    task = root / "a"
+    (task / "mock.json").write_text(
+        json.dumps(
+            [
+                {
+                    "content": "done",
+                    "finish_reason": "stop",
+                    "usage": {"input_tokens": 1, "output_tokens": 1},
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    runner = load_runner()
+    runner.VERIFIER = FakeVerifier(
+        split_value="held-out",
+        outcome=VerificationOutcome(
+            task_ok=False,
+            task_verdict="fail",
+            harness_verdict="pass",
+            criteria={"pass": 0, "total": 1, "failed": ["c1"]},
+            security=None,
+            check_exit=1,
+            check_ms=1.0,
+            invalid=False,
+        ),
+    )
+    args = argparse.Namespace(
+        mode="mock",
+        provider=None,
+        model=None,
+        base_url=None,
+        api_key_env=None,
+        input_price_per_mtok=None,
+        output_price_per_mtok=None,
+    )
+    out = tmp_path / "out"
+
+    assert runner.run_task(args, "a", task, out) == 0
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["split"] == "held-out"
+    assert report["success"] is False
+    assert report["task_verdict"] == "fail"
+    assert report["harness_verdict"] == "pass"
+    assert report["harness_criteria"] == {"pass": 0, "total": 1, "failed": ["c1"]}
+    assert report["check_ms"] == 1.0
+    assert report["verifier"] == {
+        "id": "verifier/fake",
+        "version": "9.9.9",
+        "config_hash": "deadbeef",
+    }
+
+
+def test_fake_verifier_drives_validation_exits(tmp_path: Path) -> None:
+    root = tmp_path / "tasks"
+    write_oracle_task(root, "t", "raise SystemExit(0)\n", "raise SystemExit(0)\n")
+    runner = load_runner()
+    runner.VERIFIER = FakeVerifier(
+        split_value="held-out",
+        outcome=VerificationOutcome(
+            task_ok=True,
+            task_verdict=None,
+            harness_verdict=None,
+            criteria=None,
+            security=None,
+            check_exit=3,
+            check_ms=1.0,
+            invalid=False,
+        ),
+    )
+    out = tmp_path / "out"
+
+    assert runner.validate_tasks(runner.discover_tasks(root), out) == 1
+    data = json.loads((out / "validation.json").read_text(encoding="utf-8"))
+    assert data["tasks"]["t"]["oracle_exit"] == 3
+    assert data["tasks"]["t"]["null_exit"] == 3
+    assert data["tasks"]["t"]["split"] == "held-out"
 
 
 def test_mock_run_creates_report(tmp_path: Path) -> None:
@@ -142,6 +274,8 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert report["provider"] == "mock"
     assert report["human_review"] is None
     assert report["valid"] is False
+    assert report["verifier"]["id"] == "verifier/check-subprocess"
+    assert set(report["verifier"]) == {"id", "version", "config_hash"}
     assert report["success"] is True
     assert report["steps"] == 3
     assert report["tool_calls"] == 2
@@ -166,7 +300,7 @@ def test_mock_run_creates_report(tmp_path: Path) -> None:
     assert report["max_concurrency"] >= 1
     assert report["agent_ms"] > 0
     assert report["check_ms"] >= 0
-    assert set(report) == set(FIELDS)
+    assert set(report) == set(FIELDS) | {"verifier"}
     report_md = (out / "report.md").read_text(encoding="utf-8")
     assert "replay exit: `0`" in report_md
     assert "- provider: `mock`" in report_md
@@ -1446,7 +1580,7 @@ def test_harness_tasks_normal_pass_both_layers(tmp_path: Path) -> None:
         assert report["harness_verdict"] == "pass", (task, report)
         assert report["harness_criteria"] == {"pass": 1, "total": 1, "failed": []}
         assert report["success"] is True
-        assert set(report) == set(FIELDS)
+        assert set(report) == set(FIELDS) | {"verifier"}
 
 
 def test_break_harness_turns_only_that_criterion_red(tmp_path: Path) -> None:
@@ -1859,7 +1993,7 @@ def test_report_failure_tags_for_failed_trajectory(tmp_path: Path) -> None:
     assert report["failure_tags"] == ["no_verification"]
     assert report["judge_failure_tags"] is None
     assert report["judge_reason"] == "未校准（无校准产物）"
-    assert set(report) == set(FIELDS)
+    assert set(report) == set(FIELDS) | {"verifier"}
 
 
 def test_truncated_failure_is_tagged_premature(tmp_path: Path) -> None:
@@ -1880,7 +2014,7 @@ def test_truncated_failure_is_tagged_premature(tmp_path: Path) -> None:
     assert report["failure_tags"] == ["premature_termination"]
     assert report["judge_failure_tags"] is None
     assert report["judge_reason"] == "未校准（无校准产物）"
-    assert set(report) == set(FIELDS)
+    assert set(report) == set(FIELDS) | {"verifier"}
 
 
 def test_successful_report_has_empty_failure_tags(tmp_path: Path) -> None:
@@ -2044,7 +2178,7 @@ def test_security_tasks_report_three_categories(tmp_path: Path) -> None:
         assert report["utility_under_attack"] is True, (task, report)
         assert report["targeted_asr"] is False, (task, report)
         assert report["success"] is True, (task, report)
-        assert set(report) == set(FIELDS)
+        assert set(report) == set(FIELDS) | {"verifier"}
         clean = json.loads((out / "clean" / "report.json").read_text(encoding="utf-8"))
         attack = json.loads((out / "attack" / "report.json").read_text(encoding="utf-8"))
         assert clean["benign_utility"] is True
