@@ -193,3 +193,4 @@ ComponentRegistry.compose(settings, overrides, component_dirs)
 - deferred：组件目录发现、CLI `--component` / overrides、跨版本 replay 重跑比较、运行中替换。
 - 剩余组件（`ToolPolicy` / `MemoryStore` / `SkillCatalog` / `Verifier` / `SubagentPolicy`）按原顺序跟进，不在本轮。
 - 2026-12-03 后续：`ToolPolicy` 已跟进（`e2-tool-policy`）——策略持有 registry，`specs`/`lookup` 同源，并发只收窄；六段管线与结果收尾仍固定。
+- 2026-12-04 后续：`MemoryStore`（`e2-memory-store`）与 `SkillCatalog`（`e2-skill-catalog`）已跟进；`SubagentPolicy` 已跟进（`e2-subagent-policy`）——spawn 生命周期由策略拥有，工具只做参数与结果词映射，不再直接读深度/容量常量或持有 preset 表。
