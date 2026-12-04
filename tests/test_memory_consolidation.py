@@ -708,6 +708,28 @@ async def test_plan_mode_denies_without_reading_the_log(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_default_actions_do_not_read_the_log_at_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "MEMORY.md").write_text("- 旧\n", encoding="utf-8")
+
+    def _fail(path: Path) -> None:
+        raise AssertionError(f"逐条动作不应读会话日志：{path}")
+
+    monkeypatch.setattr("mini_harness.tools.memory.read_events", _fail)
+    outcome = await dispatch_call(
+        env.settings.workspace,
+        "memory",
+        {"action": "add", "scope": "project", "content": "- 新\n"},
+        registry=env.components.tool,
+        session=env,
+    )
+
+    assert outcome.result.outcome == "OK"
+
+
+@pytest.mark.asyncio
 async def test_default_actions_do_not_read_the_log_or_create_audit(tmp_path: Path) -> None:
     env = _env(tmp_path)
     (tmp_path / "MEMORY.md").write_text("- 旧\n", encoding="utf-8")
