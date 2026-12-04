@@ -18,7 +18,10 @@ from mini_harness.components import (
     DefaultToolPolicy,
     NullMemoryStore,
     NullSkillCatalog,
+    NullSubagentPolicy,
     SessionComponents,
+    SubagentOutcome,
+    SubagentRequest,
     bind_tool,
     compose_components,
 )
@@ -115,6 +118,21 @@ class SentinelSkillCatalog:
 
     def scoped(self, directories: Sequence[Path], source: str) -> SentinelSkillCatalog:
         return self
+
+
+@dataclass(frozen=True)
+class SentinelSubagentPolicy:
+    info: ComponentInfo = field(
+        default_factory=lambda: ComponentInfo("subagent/sentinel", "test", "deadbeef0000")
+    )
+
+    def allowed_presets(self) -> tuple[str, ...]:
+        return ()
+
+    async def spawn(
+        self, request: SubagentRequest, parent: Any, *, parent_tool_call_id: str | None
+    ) -> SubagentOutcome:
+        return SubagentOutcome(status="ok", final_text="哨兵文本")
 
 
 @dataclass(frozen=True)
@@ -242,6 +260,32 @@ def test_default_components_use_an_empty_skill_catalog() -> None:
     assert catalog.scoped((Path("/tmp/preset"),), "preset:x") is catalog
 
 
+def test_default_components_use_a_null_subagent_policy() -> None:
+    policy = DEFAULT_COMPONENTS.subagent
+
+    assert isinstance(policy, NullSubagentPolicy)
+    assert policy.info.id == "subagent/none"
+    assert policy.allowed_presets() == ()
+
+    outcome = asyncio.run(policy.spawn(SubagentRequest(task="x"), None, parent_tool_call_id=None))  # type: ignore[arg-type]
+    assert outcome.status == "io_failed"
+    assert "未装配子代理策略" in outcome.detail
+
+
+def test_fake_subagent_policy_appears_in_the_manifest(tmp_path: Path) -> None:
+    components = replace(DEFAULT_COMPONENTS, subagent=SentinelSubagentPolicy())
+    log, _ = asyncio.run(
+        run_session_fixture(
+            tmp_path,
+            "s-subagent-fake",
+            FixtureProvider(entries=[{"content": "done", "finish_reason": "stop"}]),
+            components=components,
+        )
+    )
+
+    assert _ids(_start_payload(_events(log)))[-1] == "subagent/sentinel"
+
+
 def test_session_start_records_component_manifest(tmp_path: Path) -> None:
     components = compose_components(
         SessionSettings(workspace=tmp_path, provider_name="mock", max_steps=2, approval="auto"),
@@ -267,7 +311,9 @@ def test_session_start_records_component_manifest(tmp_path: Path) -> None:
         "failure/default",
         "memory/file",
         "skill/none",
+        "subagent/none",
     ]
+    assert len(components) == 9
     assert all(set(item) == {"id", "version", "config_hash"} for item in components)
     assert all(not item["id"].startswith("/") for item in components)
 
@@ -288,7 +334,7 @@ def test_fake_memory_store_changes_injection(tmp_path: Path) -> None:
     assert document is not None
     expected = render_memory(document)
     assert loaded[0].payload["content"] == expected
-    assert _ids(_start_payload(events))[-2] == "memory/sentinel"
+    assert _ids(_start_payload(events))[-3] == "memory/sentinel"
     assert any(SENTINEL_MEMORY in message.content for message in provider.calls[0])
 
 
@@ -303,7 +349,8 @@ def test_fake_skill_catalog_appears_in_the_manifest(tmp_path: Path) -> None:
         )
     )
 
-    assert _ids(_start_payload(_events(log)))[-1] == "skill/sentinel"
+    assert _ids(_start_payload(_events(log)))[-2] == "skill/sentinel"
+    assert _ids(_start_payload(_events(log)))[-1] == "subagent/none"
 
 
 def test_default_components_use_unavailable_memory_store() -> None:

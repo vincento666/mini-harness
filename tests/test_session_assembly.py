@@ -91,7 +91,9 @@ def test_assemble_builds_one_registry_behind_the_settings_snapshot(tmp_path: Pat
     assert [skill.name for skill in prepared.settings.skills] == ["tdd"]
 
 
-def test_assemble_records_the_skill_catalog_last_in_the_manifest(tmp_path: Path) -> None:
+def test_assemble_records_the_skill_catalog_before_the_subagent_in_the_manifest(
+    tmp_path: Path,
+) -> None:
     fixture = tmp_path / "turns.json"
     fixture.write_text(
         json.dumps([{"content": "好", "finish_reason": "stop"}], ensure_ascii=False),
@@ -109,8 +111,9 @@ def test_assemble_records_the_skill_catalog_last_in_the_manifest(tmp_path: Path)
 
     assert isinstance(prepared, Prepared)
     payload = prepared.components.payload()
-    assert len(payload) == 8
-    assert payload[-1]["id"] == "skill/filesystem"
+    assert len(payload) == 9
+    assert payload[-2]["id"] == "skill/filesystem"
+    assert payload[-1]["id"] == "subagent/none"
     assert prepared.components.payload() == payload
 
 

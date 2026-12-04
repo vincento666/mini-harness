@@ -10,7 +10,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from mini_harness.context.budget import (
     budget_reading,
@@ -26,6 +26,7 @@ from mini_harness.skills import SkillDiscovery
 
 if TYPE_CHECKING:
     from mini_harness.loop.settings import SessionSettings
+    from mini_harness.loop.turn_loop import SessionEnv
     from mini_harness.memory import MemoryDocument
     from mini_harness.tools.registry import ConcurrencyClass, ToolDefinition, ToolRegistry
 
@@ -191,6 +192,75 @@ class NullSkillCatalog:
         return self
 
 
+@dataclass(frozen=True)
+class SubagentRequest:
+    """一次委派的参数；工具把入参翻译成它，生命周期由策略决定。"""
+
+    task: str
+    max_steps: int | None = None
+    sandbox: str | None = None
+    preset: str | None = None
+
+
+SubagentStatus = Literal[
+    "ok",
+    "invalid_args",
+    "denied_by_approval",
+    "denied_by_fence",
+    "io_failed",
+    "depth_exceeded",
+    "activation_limit",
+]
+
+
+@dataclass(frozen=True)
+class SubagentOutcome:
+    """委派的结构化结果；工具只把它映射为既有结果词与文案。"""
+
+    status: SubagentStatus
+    session_id: str = ""
+    final_text: str = ""
+    stop_reason: str | None = None
+    failure_code: str | None = None
+    detail: str = ""
+
+
+class SubagentPolicy(Protocol):
+    """会话级的委派策略：拥有 spawn 的全部生命周期，工具只做参数与结果映射。"""
+
+    @property
+    def info(self) -> ComponentInfo: ...
+
+    def allowed_presets(self) -> tuple[str, ...]: ...
+
+    async def spawn(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome: ...
+
+
+@dataclass(frozen=True)
+class NullSubagentPolicy:
+    """未装配子代理策略：拒绝派发；只用于 `DEFAULT_COMPONENTS` 与裸测试组合。"""
+
+    info: ComponentInfo = ComponentInfo("subagent/none", COMPONENT_VERSION, config_hash({}))
+
+    def allowed_presets(self) -> tuple[str, ...]:
+        return ()
+
+    async def spawn(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome:
+        return SubagentOutcome(status="io_failed", detail="未装配子代理策略")
+
+
 def _drop_leading_unit(body: list[Message]) -> list[Message]:
     """从头部丢一个完整单位：带调用的 assistant 与回答它的 tool 消息一起丢（ADR-0023）。"""
     first = body[0]
@@ -314,6 +384,7 @@ class SessionComponents:
     failure: FailurePolicy
     memory: MemoryStore
     skill: SkillCatalog
+    subagent: SubagentPolicy
 
     def payload(self) -> list[dict[str, str]]:
         return [
@@ -327,6 +398,7 @@ class SessionComponents:
                 self.failure.info,
                 self.memory.info,
                 self.skill.info,
+                self.subagent.info,
             )
         ]
 
@@ -345,6 +417,7 @@ DEFAULT_COMPONENTS = SessionComponents(
     failure=DefaultFailurePolicy(),
     memory=NullMemoryStore(),
     skill=NullSkillCatalog(),
+    subagent=NullSubagentPolicy(),
 )
 
 
@@ -355,6 +428,7 @@ def compose_components(
     approval_id: str | None = None,
     memory: MemoryStore | None = None,
     skill: SkillCatalog | None = None,
+    subagent: SubagentPolicy | None = None,
 ) -> SessionComponents:
     mode = approval_id if approval_id is not None else settings.approval
     return SessionComponents(
@@ -368,6 +442,7 @@ def compose_components(
         failure=DefaultFailurePolicy(),
         memory=memory if memory is not None else NullMemoryStore(),
         skill=skill if skill is not None else NullSkillCatalog(),
+        subagent=subagent if subagent is not None else NullSubagentPolicy(),
     )
 
 
