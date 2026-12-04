@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from mini_harness.config import ConfigFailure, build_registry
+from mini_harness.config import ConfigFailure, build_registry, build_subagent_policy
 from mini_harness.tools import ToolRegistry
+from mini_harness.tools.subagent import DefaultSubagentPolicy
 
 
 def _props(config: dict[str, Any] | None) -> dict[str, Any]:
@@ -53,6 +54,32 @@ def test_a_preset_may_include_the_subagent_tool() -> None:
     )
 
     assert isinstance(registry, ToolRegistry)
+    policy = build_subagent_policy({"preset": "loop", "presets": {"loop": {"tools": ["subagent"]}}})
+    assert isinstance(policy, DefaultSubagentPolicy)
+    assert policy.registries["loop"].lookup("subagent") is not None
+
+
+def test_no_subagent_section_is_the_inherit_policy() -> None:
+    policy = build_subagent_policy(None)
+
+    assert isinstance(policy, DefaultSubagentPolicy)
+    assert policy.info.id == "subagent/inherit"
+    assert policy.allowed_presets() == ()
+
+
+def test_configured_presets_have_a_stable_manifest_item() -> None:
+    config = {
+        "preset": "reader",
+        "allowed_presets": ["reader"],
+        "presets": {"reader": {"tools": ["read", "glob"], "persona": "严格"}},
+    }
+    first = build_subagent_policy(config)
+    second = build_subagent_policy(config)
+
+    assert isinstance(first, DefaultSubagentPolicy)
+    assert first.info.id == "subagent/presets"
+    assert first.info == second.info
+    assert first.allowed_presets() == ("reader",)
 
 
 def test_a_preset_persona_is_accepted() -> None:

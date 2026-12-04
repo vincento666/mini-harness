@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,11 @@ from mini_harness.tools.fences import (
 )
 from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.registry import ToolCatalog, ToolDefinition, ToolResult
+from mini_harness.tools.subagent import DefaultSubagentPolicy
+
+# seam ①/⑦ 的默认组合：`DEFAULT_COMPONENTS` 的 `subagent/none` 拒绝派发，
+# 测试里的会话要用默认策略（与生产装配同形）才能跑 spawn。
+DEFAULT_TEST_COMPONENTS = replace(DEFAULT_COMPONENTS, subagent=DefaultSubagentPolicy())
 
 # 一次工具执行的区间：(它操作的相对路径, 开始时刻, 结束时刻)。
 Intervals = list[tuple[str, float, float]]
@@ -261,7 +267,7 @@ def build_session_env(
     on_reasoning: ReasoningSink | None = None,
     on_step_end: StepEndSink | None = None,
     goal: GoalPolicy | None = None,
-    components: SessionComponents = DEFAULT_COMPONENTS,
+    components: SessionComponents = DEFAULT_TEST_COMPONENTS,
 ) -> tuple[EventLog, SessionEnv]:
     """seam ① 的「一个会话的冻结环境」形状：建日志、建设置、冻成 `SessionEnv`。
 
@@ -314,7 +320,7 @@ async def run_session_fixture(
     on_step_end: StepEndSink | None = None,
     cancel: asyncio.Event | None = None,
     entry: SessionEntry = ENTRY_RUN,
-    components: SessionComponents = DEFAULT_COMPONENTS,
+    components: SessionComponents = DEFAULT_TEST_COMPONENTS,
 ) -> tuple[EventLog, RunOutcome]:
     """seam ① 唯一的「跑完一整段 session」形状：建环境、调 `run_session`。
 

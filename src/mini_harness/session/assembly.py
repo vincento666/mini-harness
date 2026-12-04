@@ -20,6 +20,7 @@ from mini_harness.config import (
     ConfigFailure,
     build_goal_policy,
     build_registry,
+    build_subagent_policy,
     discover_config,
     layer_settings,
     load_config,
@@ -320,7 +321,10 @@ def assemble(
     discovery = skill_catalog.snapshot()
     skills = discovery.skills
     # 工具表从装配来：内置定义按配置的白名单筛，未知名与别的配置失败同形。
-    registry = build_registry(layered.tools, layered.subagent, skills)
+    subagent_policy = build_subagent_policy(layered.subagent, skills)
+    if isinstance(subagent_policy, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)
+    registry = build_registry(layered.tools, skills=skills, subagent_policy=subagent_policy)
     if isinstance(registry, ConfigFailure):
         return Failure("INVALID_ARGUMENT", registry.detail, EXIT_INVALID_ARGUMENT)
 
@@ -428,6 +432,7 @@ def assemble(
                 environ=environ,
             ),
             skill=skill_catalog,
+            subagent=subagent_policy,
         ),
         resumed=request.resume is not None,
     )

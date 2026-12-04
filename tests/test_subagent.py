@@ -9,8 +9,15 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from mini_harness.components import DEFAULT_COMPONENTS, ComponentInfo
-from mini_harness.config import build_registry
+import pytest
+
+from mini_harness.components import (
+    ComponentInfo,
+    SubagentOutcome,
+    SubagentRequest,
+    SubagentStatus,
+)
+from mini_harness.config import build_registry, build_subagent_policy
 from mini_harness.events import read_events
 from mini_harness.events.fold import Message
 from mini_harness.loop import RunOutcome
@@ -22,8 +29,9 @@ from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.fences import ApprovalDecision
 from mini_harness.tools.file_tools import file_tool_definitions
-from mini_harness.tools.subagent import SubagentPresets, subagent_tool_definitions
+from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
 from tool_harness import (
+    DEFAULT_TEST_COMPONENTS,
     DONE,
     build_session_env,
     cancel_after,
@@ -580,7 +588,7 @@ async def test_a_child_inherits_the_parent_tool_policy(tmp_path: Path) -> None:
         entries,
         registry=delegation_registry(),
         prompt="父任务",
-        components=replace(DEFAULT_COMPONENTS, tool=_HideBashPolicy()),
+        components=replace(DEFAULT_TEST_COMPONENTS, tool=_HideBashPolicy()),
     )
 
     assert outcome.stop_reason == "MODEL_COMPLETED"
@@ -602,7 +610,7 @@ async def test_a_child_inherits_the_parent_memory_store(tmp_path: Path) -> None:
         entries,
         registry=delegation_registry(),
         prompt="父任务",
-        components=replace(DEFAULT_COMPONENTS, memory=_SentinelMemoryStore()),
+        components=replace(DEFAULT_TEST_COMPONENTS, memory=_SentinelMemoryStore()),
     )
 
     assert outcome.stop_reason == "MODEL_COMPLETED"
@@ -615,9 +623,9 @@ async def test_a_child_inherits_the_parent_memory_store(tmp_path: Path) -> None:
 async def test_a_preset_decides_the_child_tools(tmp_path: Path) -> None:
     """预设生效：子工具表是 preset 的那几个，preset 之外的在子会话里是 UNKNOWN_TOOL。"""
     reader = ToolRegistry([d for d in file_tool_definitions() if d.name in {"read", "glob"}])
-    presets = SubagentPresets(default="reader", allowed=(), registries={"reader": reader})
+    policy = DefaultSubagentPolicy(default="reader", allowed=(), registries={"reader": reader})
     registry = ToolRegistry(
-        [*file_tool_definitions(), *bash_tool_definitions(), *subagent_tool_definitions(presets)]
+        [*file_tool_definitions(), *bash_tool_definitions(), *subagent_tool_definitions(policy)]
     )
     (tmp_path / "a.md").write_text("内容\n", encoding="utf-8")
     entries = [
@@ -628,7 +636,12 @@ async def test_a_preset_decides_the_child_tools(tmp_path: Path) -> None:
     ]
 
     _, outcome = await run_fixture_session(
-        tmp_path, "s-parent", entries, registry=registry, prompt="父任务"
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=registry,
+        prompt="父任务",
+        components=replace(DEFAULT_TEST_COMPONENTS, subagent=policy),
     )
 
     assert outcome.stop_reason == "MODEL_COMPLETED"
@@ -640,10 +653,10 @@ async def test_a_preset_decides_the_child_tools(tmp_path: Path) -> None:
 
 async def test_a_preset_can_give_a_tool_the_parent_lacks(tmp_path: Path) -> None:
     """preset 从内置目录组合，不导入父的局部工具表：父只有 read/glob，子仍可有 bash。"""
-    registry = build_registry(
-        ["read", "glob", "subagent"],
-        {"preset": "runner", "presets": {"runner": {"tools": ["bash"]}}},
-    )
+    raw = {"preset": "runner", "presets": {"runner": {"tools": ["bash"]}}}
+    policy = build_subagent_policy(raw)
+    assert isinstance(policy, DefaultSubagentPolicy)
+    registry = build_registry(["read", "glob", "subagent"], skills=(), subagent_policy=policy)
     assert isinstance(registry, ToolRegistry)
     entries = [
         tool_call_entry("subagent", "c1", task="跑一条命令"),
@@ -653,7 +666,12 @@ async def test_a_preset_can_give_a_tool_the_parent_lacks(tmp_path: Path) -> None
     ]
 
     _, outcome = await run_fixture_session(
-        tmp_path, "s-parent", entries, registry=registry, prompt="父任务"
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=registry,
+        prompt="父任务",
+        components=replace(DEFAULT_TEST_COMPONENTS, subagent=policy),
     )
 
     assert outcome.stop_reason == "MODEL_COMPLETED"
@@ -664,9 +682,14 @@ async def test_a_preset_can_give_a_tool_the_parent_lacks(tmp_path: Path) -> None
 
 async def test_an_unknown_preset_is_a_result(tmp_path: Path) -> None:
     """运行期解析不到的 preset 是结果词，不建子会话（真理源是装配期的快照）。"""
-    presets = SubagentPresets(default="ghost", allowed=(), registries={})
-    registry = ToolRegistry([*file_tool_definitions(), *subagent_tool_definitions(presets)])
-    _, env = build_session_env(tmp_path, "s-parent", FixtureProvider(entries=[]))
+    policy = DefaultSubagentPolicy(default="ghost", allowed=(), registries={})
+    registry = ToolRegistry([*file_tool_definitions(), *subagent_tool_definitions(policy)])
+    _, env = build_session_env(
+        tmp_path,
+        "s-parent",
+        FixtureProvider(entries=[]),
+        components=replace(DEFAULT_TEST_COMPONENTS, subagent=policy),
+    )
 
     outcome = await dispatch_call(
         tmp_path, "subagent", {"task": "做个小事"}, registry=registry, session=env
@@ -695,13 +718,13 @@ async def test_the_tools_argument_is_gone(tmp_path: Path) -> None:
 async def test_the_child_header_carries_the_preset_persona(tmp_path: Path) -> None:
     """preset 的 persona 进子 session/start.payload 与受保护头部（M14）。"""
     reviewer = ToolRegistry([d for d in file_tool_definitions() if d.name == "read"])
-    presets = SubagentPresets(
+    policy = DefaultSubagentPolicy(
         default="reviewer",
         allowed=(),
         registries={"reviewer": reviewer},
         personas={"reviewer": "你是一位严格的评审者，回答必须先指出风险。"},
     )
-    registry = ToolRegistry([*file_tool_definitions(), *subagent_tool_definitions(presets)])
+    registry = ToolRegistry([*file_tool_definitions(), *subagent_tool_definitions(policy)])
     entries = [
         tool_call_entry("subagent", "c1", task="看 a.md"),
         {"content": "看完了", "finish_reason": "stop"},
@@ -709,7 +732,12 @@ async def test_the_child_header_carries_the_preset_persona(tmp_path: Path) -> No
     ]
 
     _, outcome = await run_fixture_session(
-        tmp_path, "s-parent", entries, registry=registry, prompt="父任务"
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=registry,
+        prompt="父任务",
+        components=replace(DEFAULT_TEST_COMPONENTS, subagent=policy),
     )
 
     assert outcome.stop_reason == "MODEL_COMPLETED"
@@ -748,3 +776,89 @@ async def test_the_child_session_gets_its_own_contract_message(
     ]
     assert len(messages) == 1
     assert "父工作区约定" in messages[0].payload["content"]
+
+
+@dataclass(frozen=True)
+class _FixedPolicy:
+    """按给定 status 返回的假策略：证明工具只做结果词映射，不自己建子会话。"""
+
+    status: SubagentStatus
+    final_text: str = ""
+    stop_reason: str | None = None
+    detail: str = ""
+    info: ComponentInfo = field(
+        default_factory=lambda: ComponentInfo("subagent/fixed", "test", "deadbeef0000")
+    )
+
+    def allowed_presets(self) -> tuple[str, ...]:
+        return ()
+
+    async def spawn(
+        self, request: SubagentRequest, parent: Any, *, parent_tool_call_id: str | None
+    ) -> SubagentOutcome:
+        return SubagentOutcome(
+            status=self.status,
+            session_id="s-fake",
+            final_text=self.final_text,
+            stop_reason=self.stop_reason,
+            detail=self.detail,
+        )
+
+
+async def _run_with_policy(tmp_path: Path, policy: _FixedPolicy) -> tuple[Path, RunOutcome]:
+    entries = [tool_call_entry("subagent", "c1", task="任意任务"), DONE]
+    log, outcome = await run_fixture_session(
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=delegation_registry(),
+        prompt="父任务",
+        components=replace(DEFAULT_TEST_COMPONENTS, subagent=policy),
+    )
+    return log.path, outcome
+
+
+async def test_a_fake_policy_changes_the_delegation_result(tmp_path: Path) -> None:
+    """registry 用默认定义构建、组合期换 fake 策略：仍观察到 fake 的结果（工具不闭包捕获策略）。"""
+    log_path, outcome = await _run_with_policy(
+        tmp_path, _FixedPolicy(status="ok", final_text="哨兵结论")
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    result = next(record for record in read_events(log_path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "OK"
+    assert result.payload["content"] == "哨兵结论"
+    assert _child_paths(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "word"),
+    [
+        ("invalid_args", "TOOL_ARGS_INVALID"),
+        ("denied_by_approval", "DENIED_BY_APPROVAL"),
+        ("denied_by_fence", "DENIED_BY_FENCE"),
+        ("io_failed", "TOOL_IO_FAILED"),
+        ("depth_exceeded", "DEPTH_EXCEEDED"),
+        ("activation_limit", "ACTIVATION_LIMIT_REACHED"),
+    ],
+)
+async def test_outcome_status_maps_to_existing_result_words(
+    tmp_path: Path, status: SubagentStatus, word: str
+) -> None:
+    log_path, _ = await _run_with_policy(tmp_path, _FixedPolicy(status=status, detail="说明"))
+
+    result = next(record for record in read_events(log_path) if record.type == "tool/result")
+    assert result.payload["outcome"] == word
+    assert "说明" in result.payload["content"]
+    assert _child_paths(tmp_path) == []
+
+
+async def test_a_fake_ok_without_text_keeps_the_stop_reason(tmp_path: Path) -> None:
+    log_path, _ = await _run_with_policy(
+        tmp_path, _FixedPolicy(status="ok", stop_reason="MAX_STEPS")
+    )
+
+    result = next(record for record in read_events(log_path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "OK"
+    assert "MAX_STEPS" in result.payload["content"]
+    assert "没有最终文本" in result.payload["content"]

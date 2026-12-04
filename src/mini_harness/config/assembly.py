@@ -25,7 +25,7 @@ from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.goal import goal_tool_definitions
 from mini_harness.tools.memory import memory_tool_definitions
 from mini_harness.tools.skill import skill_tool_definitions
-from mini_harness.tools.subagent import SubagentPresets, subagent_tool_definitions
+from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
 
 _SUBAGENT_KEYS = frozenset({"preset", "allowed_presets", "presets"})
 _PRESET_KEYS = frozenset({"tools", "persona", "skills"})
@@ -44,7 +44,7 @@ def _names_joined(names: Sequence[str]) -> str:
 
 def _presets(
     value: Mapping[str, Any], known_tools: frozenset[str], skills: Sequence[Skill]
-) -> SubagentPresets | ConfigFailure:
+) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 已编译的 preset 表；任何形状/引用错误都是配置失败。"""
     unknown = sorted(set(value) - _SUBAGENT_KEYS)
     if unknown:
@@ -130,7 +130,7 @@ def _presets(
     # registries 先建空表再填充：subagent 自己的定义持有同一个 dict 的引用，递归包含
     # `subagent` 的 preset 因此也能建出（深度上限仍会挡住真正的递归调用）。
     registries: dict[str, ToolRegistry] = {}
-    presets = SubagentPresets(
+    presets = DefaultSubagentPolicy(
         default=default,
         allowed=allowed,
         registries=registries,
@@ -149,6 +149,29 @@ def _presets(
     for preset_id, names in tool_names.items():
         registries[preset_id] = ToolRegistry([tool for tool in catalog if tool.name in names])
     return presets
+
+
+def _known_tools(skills: Sequence[Skill]) -> frozenset[str]:
+    """内置目录里的全部工具名；preset 的工具名校验与 registry 白名单共用这一份。"""
+    definitions = [
+        *file_tool_definitions(),
+        *bash_tool_definitions(),
+        *subagent_tool_definitions(),
+        *skill_tool_definitions(skills),
+        *assistant_tool_definitions(),
+        *goal_tool_definitions(),
+        *memory_tool_definitions(),
+    ]
+    return frozenset(definition.name for definition in definitions)
+
+
+def build_subagent_policy(
+    raw: Mapping[str, Any] | None, skills: Sequence[Skill] = ()
+) -> DefaultSubagentPolicy | ConfigFailure:
+    """`[subagent]` 节 → 子代理策略；未配置时是「继承父组合」的默认策略。"""
+    if raw is None:
+        return DefaultSubagentPolicy()
+    return _presets(raw, _known_tools(skills), skills)
 
 
 def build_goal_policy(raw: Mapping[str, Any] | None) -> GoalPolicy | ConfigFailure:
@@ -200,31 +223,26 @@ def build_registry(
     whitelist: Sequence[str] | None,
     subagent: Mapping[str, Any] | None = None,
     skills: Sequence[Skill] = (),
+    *,
+    subagent_policy: DefaultSubagentPolicy | None = None,
 ) -> ToolRegistry | ConfigFailure:
     """内置六定义（五个文件工具加 `bash`）；`None` 是全开，给了白名单就按内置顺序筛。
 
     白名单里的未知名是一条配置失败：工具表不会悄悄少一个，也不会悄悄多一个。
-    `subagent` 是 `[subagent]` 节：给了就编译成 preset 表并挂到 `subagent` 工具上。
+    `subagent` 是 `[subagent]` 节：给了就编译成 preset 表并挂到 `subagent` 工具上；
+    装配路径可以传已构建的 `subagent_policy`，两条路径共享同一份 `_known_tools`。
     """
-    known_tools = frozenset(tool.name for tool in subagent_tool_definitions())
-    known_tools = known_tools | frozenset(tool.name for tool in file_tool_definitions())
-    known_tools = known_tools | frozenset(tool.name for tool in bash_tool_definitions())
-    known_tools = known_tools | frozenset(tool.name for tool in skill_tool_definitions(skills))
-    known_tools = known_tools | frozenset(tool.name for tool in assistant_tool_definitions())
-    known_tools = known_tools | frozenset(tool.name for tool in goal_tool_definitions())
-    known_tools = known_tools | frozenset(tool.name for tool in memory_tool_definitions())
-
-    presets: SubagentPresets | None = None
-    if subagent is not None:
-        parsed = _presets(subagent, known_tools, skills)
+    policy = subagent_policy
+    if policy is None and subagent is not None:
+        parsed = build_subagent_policy(subagent, skills)
         if isinstance(parsed, ConfigFailure):
             return parsed
-        presets = parsed
+        policy = parsed
 
     definitions = [
         *file_tool_definitions(),
         *bash_tool_definitions(),
-        *subagent_tool_definitions(presets),
+        *subagent_tool_definitions(policy),
         *skill_tool_definitions(skills),
         *assistant_tool_definitions(),
         *goal_tool_definitions(),
