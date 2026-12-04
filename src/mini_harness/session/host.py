@@ -46,7 +46,7 @@ from mini_harness.session.assembly import (
     assemble,
 )
 from mini_harness.skill_providers import skills_view
-from mini_harness.skills import Skill, skill_content
+from mini_harness.skills import Skill, skill_content_body
 from mini_harness.tools.fences import ApprovalDecision
 
 # 同时在跑的会话上限（H1 spec：默认 4）。
@@ -147,8 +147,8 @@ class CommandResponse:
 
 
 def visible_skills(handle: HostSession) -> tuple[Skill, ...]:
-    """命令面与模型目录同源：有注册表读快照，否则回落到装配快照。"""
-    return skills_view(handle.env.skills_registry, handle.settings.skills)
+    """命令面与模型目录同源：直接读会话组件目录的快照。"""
+    return skills_view(handle.env.components.skill)
 
 
 def run_command(handle: HostSession, name: str, arguments: str) -> CommandResponse | Failure:
@@ -171,7 +171,7 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
     outcome = execute_command(
         name,
         arguments,
-        visible_skills(handle),
+        handle.env.components.skill,
         [] if isinstance(records, LogReadFailure) else records,
         handle.env,
     )
@@ -336,7 +336,6 @@ def create_session(
         log=prepared.log,
         settings=prepared.settings,
         components=with_approval(prepared.components, "host"),
-        skills_registry=prepared.skills_registry,
     )
     started = start_session(prompt="", entry=ENTRY_HOST, env=env)
     if started is not None:
@@ -451,6 +450,9 @@ def expand_skill_command(
     """技能命令 + 指令：写两件套，再把正文与指令作为一条消息投递（空闲起轮、忙时排队）。"""
     if handle.status == SESSION_ENDED:
         return Failure("SESSION_NOT_FOUND", "会话已经结束", EXIT_INVALID_ARGUMENT)
+    body = handle.env.components.skill.get(skill.name)
+    if body is None:
+        return Failure("INVALID_ARGUMENT", f"读不出技能正文：{skill.name}", EXIT_INVALID_ARGUMENT)
     command_id = uuid.uuid4().hex
     handle.log.append(
         "command/run",
@@ -465,7 +467,7 @@ def expand_skill_command(
         {"command_id": command_id, "ok": True, "text": f"已加载技能 {skill.name}"},
     )
     prompt = instruction.strip() or f"（用户调用了技能 {skill.name}，请按技能执行。）"
-    return submit_message(handle, skill_content(skill, prompt))
+    return submit_message(handle, skill_content_body(skill, body, prompt))
 
 
 def submit_message(handle: HostSession, content: str) -> MessageAccepted | Failure:

@@ -43,7 +43,7 @@ from mini_harness.provider.openai_compat import (
     validate_base_url,
     validate_proxy,
 )
-from mini_harness.skill_providers import FilesystemProvider, SkillRegistry
+from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
 from mini_harness.tools.bash_tools import platform_facts
 
 EXIT_INTERNAL_ERROR = 1
@@ -113,8 +113,6 @@ class Prepared:
     log: EventLog
     components: SessionComponents
     resumed: bool = False
-    # 技能注册表（skill-providers）：目录与命令面都读它的快照；None 表示用 settings 快照。
-    skills_registry: SkillRegistry | None = None
 
 
 @dataclass(frozen=True)
@@ -315,9 +313,11 @@ def assemble(
     discovery_workspace = (
         Path(os.path.abspath(layered.workspace)) if layered.workspace is not None else Path.cwd()
     )
-    # 全局 provider + 分层注册表：目录消息与命令面都从注册表快照取（skill-providers）。
-    skills_registry = SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ))
-    discovery = skills_registry.snapshot()
+    # 全局 provider + 分层技能目录：目录消息、命令面与 tool 都从组件快照取。
+    skill_catalog = FilesystemSkillCatalog(
+        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ))
+    )
+    discovery = skill_catalog.snapshot()
     skills = discovery.skills
     # 工具表从装配来：内置定义按配置的白名单筛，未知名与别的配置失败同形。
     registry = build_registry(layered.tools, layered.subagent, skills)
@@ -427,7 +427,7 @@ def assemble(
                 discovery_workspace=settings.discovery_workspace,
                 environ=environ,
             ),
+            skill=skill_catalog,
         ),
-        skills_registry=skills_registry,
         resumed=request.resume is not None,
     )

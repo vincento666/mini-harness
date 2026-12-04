@@ -61,8 +61,7 @@ from mini_harness.provider.contract import (
     ToolCall,
 )
 from mini_harness.session.delegation import DelegationState
-from mini_harness.skill_providers import SkillRegistry
-from mini_harness.skills import SkillDiscovery, catalog_digest, render_catalog_message
+from mini_harness.skills import catalog_digest, render_catalog_message
 from mini_harness.tools.dispatch import ApprovalAsked, DispatchOutcome, dispatch_tool_call
 from mini_harness.tools.fences import (
     STDIN_APPROVAL_GATE,
@@ -172,8 +171,6 @@ class SessionEnv:
     on_step_end: StepEndSink | None = None
     # 委派账本：活跃子代理数与宿主登记回调（M12）；每个会话一份。
     delegation: DelegationState = field(default_factory=DelegationState)
-    # 技能注册表（skill-providers）：目录与命令面都读它的快照；None 时回落到 settings。
-    skills_registry: SkillRegistry | None = None
     skill_catalog: SkillCatalogState = field(default_factory=SkillCatalogState)
     # 工作区契约：每 turn 观察两份 AGENTS.md，指纹变了才重发；首页目录取自环境。
     contracts_home: Path = field(default_factory=lambda: contract_home(os.environ))
@@ -1355,12 +1352,7 @@ def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
 
 def _maybe_emit_catalog(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
     """装配前观察技能目录：首轮注入、指纹变了替换、清空退休、压缩后重建。"""
-    registry = env.skills_registry
-    discovery = (
-        registry.snapshot()
-        if registry is not None
-        else SkillDiscovery(env.settings.skills, env.settings.skills_complete)
-    )
+    discovery = env.components.skill.snapshot()
     model_skills = tuple(skill for skill in discovery.skills if skill.model_invocable)
     digest = catalog_digest(model_skills, discovery.complete)
     events = read_events(env.log.path)
@@ -1673,7 +1665,6 @@ async def run_session(
     on_delta: StepDeltaSink | None = None,
     on_reasoning: ReasoningSink | None = None,
     on_step_end: StepEndSink | None = None,
-    skills_registry: SkillRegistry | None = None,
 ) -> RunOutcome:
     """一次性入口（`run` / `serve`）：开始会话、恰一轮、结束会话。
 
@@ -1688,7 +1679,6 @@ async def run_session(
         on_delta=on_delta,
         on_reasoning=on_reasoning,
         on_step_end=on_step_end,
-        skills_registry=skills_registry,
     )
     return await run_session_env(prompt=prompt, entry=entry, env=env, cancel=cancel)
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from mini_harness.commands import execute_command
-from mini_harness.components import DefaultToolPolicy
+from mini_harness.components import DEFAULT_COMPONENTS, DefaultToolPolicy, NullSkillCatalog
 from mini_harness.events.fold import fold_plan_mode, fold_questions
 from mini_harness.events.record import EventRecord
 
@@ -36,17 +36,17 @@ def test_plan_mode_takes_the_last_value() -> None:
 
 
 def test_plan_command_enters_and_exits() -> None:
-    entered = execute_command("plan", "", [])
+    entered = execute_command("plan", "", NullSkillCatalog())
     assert entered is not None
     assert entered.ok is True
     assert entered.plan_active is True
 
-    left = execute_command("plan", "off", [])
+    left = execute_command("plan", "off", NullSkillCatalog())
     assert left is not None
     assert left.ok is True
     assert left.plan_active is False
 
-    invalid = execute_command("plan", "别的参数", [])
+    invalid = execute_command("plan", "别的参数", NullSkillCatalog())
     assert invalid is not None
     assert invalid.ok is False
     assert invalid.plan_active is None
@@ -235,16 +235,16 @@ def test_todo_command_prints_the_latest_table() -> None:
         ),
     ]
 
-    outcome = execute_command("todo", "", [], records)
+    outcome = execute_command("todo", "", NullSkillCatalog(), records)
 
     assert outcome is not None
     assert outcome.ok is True
     assert "[completed] t1 写判据" in outcome.text
-    assert execute_command("todo", "多余参数", [], records).ok is False
+    assert execute_command("todo", "多余参数", NullSkillCatalog(), records).ok is False
 
 
 def test_todo_command_is_empty_without_events() -> None:
-    outcome = execute_command("todo", "", [])
+    outcome = execute_command("todo", "", NullSkillCatalog())
 
     assert outcome is not None
     assert outcome.text == "（没有待办）"
@@ -422,9 +422,9 @@ async def test_present_rejects_outside_or_missing(tmp_path) -> None:
 
 
 def test_command_usage_errors_cover_edges() -> None:
-    assert execute_command("skills", "多余", []).ok is False
-    assert execute_command("skill", "", []).ok is False
-    assert execute_command("skill", "不存在", []).ok is False
+    assert execute_command("skills", "多余", NullSkillCatalog()).ok is False
+    assert execute_command("skill", "", NullSkillCatalog()).ok is False
+    assert execute_command("skill", "不存在", NullSkillCatalog()).ok is False
 
 
 async def test_present_rejects_existing_file_outside(tmp_path) -> None:
@@ -463,7 +463,11 @@ def test_cli_plan_command_writes_event(tmp_path) -> None:
     from mini_harness.events import EventLog, read_events
 
     log = EventLog.create(tmp_path, session_id="s-cli-plan")
-    prepared = SimpleNamespace(log=log, skills_registry=None, settings=SimpleNamespace(skills={}))
+    prepared = SimpleNamespace(
+        log=log,
+        components=DEFAULT_COMPONENTS,
+        settings=SimpleNamespace(skills={}),
+    )
     _run_chat_command(prepared, "/plan")
     assert fold_plan_mode(read_events(log.path)) is True
 

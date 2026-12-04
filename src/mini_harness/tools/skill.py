@@ -25,19 +25,20 @@ def skill_tool_definitions(skills: Sequence[Skill]) -> list[ToolDefinition]:
 
     async def run(args: SkillArgs, context: DispatchContext) -> ToolResult:
         session = context.session
-        registry = None if session is None else session.skills_registry
-        if registry is not None:
-            # 走注册表：正文由拥有这个名字的那一层给，模板参数从快照里取。
-            visible = registry.snapshot().skills
+        if session is not None:
+            # 会话路径只读会话组件目录：正文由拥有这个名字的那一层给，模板参数从快照里取。
+            catalog = session.components.skill
+            visible = catalog.snapshot().skills
             skill = next((candidate for candidate in visible if candidate.name == args.name), None)
             if skill is None:
                 return ToolResult("TOOL_ARGS_INVALID", f"未知技能：{args.name}")
             if not skill.model_invocable:
                 return ToolResult("TOOL_ARGS_INVALID", f"技能 {args.name} 不可由模型调用")
-            body = registry.get(args.name)
+            body = catalog.get(args.name)
             if body is None:
                 return ToolResult("TOOL_ARGS_INVALID", f"未知技能：{args.name}")
             return ToolResult("OK", skill_content_body(skill, body))
+        # 无会话上下文的直接派发只服务测试辅助：回落到装配期快照（规格写明的例外）。
         skill = next((candidate for candidate in skills if candidate.name == args.name), None)
         if skill is None:
             return ToolResult("TOOL_ARGS_INVALID", f"未知技能：{args.name}")

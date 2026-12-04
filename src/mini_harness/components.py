@@ -9,6 +9,7 @@ import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from mini_harness.context.budget import (
@@ -21,6 +22,7 @@ from mini_harness.context.budget import (
 from mini_harness.events.fold import AssembledContext, Message, fold, fold_range
 from mini_harness.events.record import EventRecord
 from mini_harness.provider.contract import ProviderFailure, ToolSpec
+from mini_harness.skills import SkillDiscovery
 
 if TYPE_CHECKING:
     from mini_harness.loop.settings import SessionSettings
@@ -156,6 +158,39 @@ class NullMemoryStore:
         return scope
 
 
+class SkillCatalog(Protocol):
+    """会话内的技能事实源：清单、正文与派生层。
+
+    `snapshot` 每次重新发现；`get` 的正文由拥有该名字的层提供；`scoped` 派生一层
+    更近的目录（近层同名胜出），父目录视图不变。
+    """
+
+    @property
+    def info(self) -> ComponentInfo: ...
+
+    def snapshot(self) -> SkillDiscovery: ...
+
+    def get(self, name: str) -> str | None: ...
+
+    def scoped(self, directories: Sequence[Path], source: str) -> SkillCatalog: ...
+
+
+@dataclass(frozen=True)
+class NullSkillCatalog:
+    """空技能目录：没有技能；派生层仍是空目录。"""
+
+    info: ComponentInfo = ComponentInfo("skill/none", COMPONENT_VERSION, config_hash({}))
+
+    def snapshot(self) -> SkillDiscovery:
+        return SkillDiscovery((), True)
+
+    def get(self, name: str) -> str | None:
+        return None
+
+    def scoped(self, directories: Sequence[Path], source: str) -> NullSkillCatalog:
+        return self
+
+
 def _drop_leading_unit(body: list[Message]) -> list[Message]:
     """从头部丢一个完整单位：带调用的 assistant 与回答它的 tool 消息一起丢（ADR-0023）。"""
     first = body[0]
@@ -278,6 +313,7 @@ class SessionComponents:
     compaction: CompactionPolicy
     failure: FailurePolicy
     memory: MemoryStore
+    skill: SkillCatalog
 
     def payload(self) -> list[dict[str, str]]:
         return [
@@ -290,6 +326,7 @@ class SessionComponents:
                 self.compaction.info,
                 self.failure.info,
                 self.memory.info,
+                self.skill.info,
             )
         ]
 
@@ -307,6 +344,7 @@ DEFAULT_COMPONENTS = SessionComponents(
     compaction=DefaultCompactionPolicy(),
     failure=DefaultFailurePolicy(),
     memory=NullMemoryStore(),
+    skill=NullSkillCatalog(),
 )
 
 
@@ -316,6 +354,7 @@ def compose_components(
     registry: ToolRegistry,
     approval_id: str | None = None,
     memory: MemoryStore | None = None,
+    skill: SkillCatalog | None = None,
 ) -> SessionComponents:
     mode = approval_id if approval_id is not None else settings.approval
     return SessionComponents(
@@ -328,6 +367,7 @@ def compose_components(
         compaction=DefaultCompactionPolicy(),
         failure=DefaultFailurePolicy(),
         memory=memory if memory is not None else NullMemoryStore(),
+        skill=skill if skill is not None else NullSkillCatalog(),
     )
 
 

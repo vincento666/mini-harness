@@ -81,8 +81,8 @@ from mini_harness.session.assembly import (
     assemble,
     request_from_args,
 )
-from mini_harness.skill_providers import SkillRegistry, skills_view
-from mini_harness.skills import skill_content
+from mini_harness.skill_providers import skills_view
+from mini_harness.skills import skill_content_body
 from mini_harness.tools.fences import STDIN_QUESTION_GATE
 from mini_harness.tools.process_containment import sigterm_cleanup
 
@@ -321,7 +321,6 @@ async def _await_session(
     settings: SessionSettings,
     log: EventLog,
     components: SessionComponents,
-    skills_registry: SkillRegistry | None = None,
     on_delta: StepDeltaSink | None = None,
     on_reasoning: ReasoningSink | None = None,
     on_step_end: StepEndSink | None = None,
@@ -339,7 +338,6 @@ async def _await_session(
             settings=settings,
             components=components,
             cancel=cancel,
-            skills_registry=skills_registry,
             on_delta=on_delta,
             on_reasoning=on_reasoning,
             on_step_end=on_step_end,
@@ -391,7 +389,6 @@ def _run(args: argparse.Namespace) -> int:
                 settings=prepared.settings,
                 log=prepared.log,
                 components=prepared.components,
-                skills_registry=prepared.skills_registry,
                 on_delta=on_delta,
                 on_reasoning=on_reasoning,
                 on_step_end=on_step_end,
@@ -766,15 +763,20 @@ def _print_shadow_feedback(log: EventLog, through: int) -> tuple[int, LogReadFai
 
 def _run_chat_command(prepared: Prepared, text: str, env: SessionEnv | None = None) -> str | None:
     """一条斜杠命令；返回非 None 表示它展开成了一条要开轮的用户消息。"""
-    skills = skills_view(prepared.skills_registry, prepared.settings.skills)
+    catalog = prepared.components.skill
+    skills = skills_view(catalog)
     name, _, arguments = text[1:].partition(" ")
     if name == "help":
-        catalog = command_catalog(skills)
-        listing = " / ".join(f"/{command.name}" for command in catalog)
+        catalog_specs = command_catalog(skills)
+        listing = " / ".join(f"/{command.name}" for command in catalog_specs)
         print(f"命令：{listing}")
         return None
     skill = direct_skill(name, skills)
     if skill is not None:
+        body = catalog.get(skill.name)
+        if body is None:
+            print(f"读不出技能正文：{name}", file=sys.stderr)
+            return None
         command_id = uuid.uuid4().hex
         prepared.log.append(
             "command/run", {"command_id": command_id, "name": name, "raw_input": text}
@@ -784,7 +786,7 @@ def _run_chat_command(prepared: Prepared, text: str, env: SessionEnv | None = No
             {"command_id": command_id, "ok": True, "text": f"已加载技能 {name}"},
         )
         instruction = arguments.strip() or f"（用户调用了技能 {name}，请按技能执行。）"
-        return skill_content(skill, instruction)
+        return skill_content_body(skill, body, instruction)
     if name not in RESERVED:
         print(f"未知命令：/{name}", file=sys.stderr)
         return None
@@ -796,7 +798,7 @@ def _run_chat_command(prepared: Prepared, text: str, env: SessionEnv | None = No
     outcome = execute_command(
         name,
         arguments,
-        skills,
+        catalog,
         [] if isinstance(records, LogReadFailure) else records,
         env,
     )
@@ -843,7 +845,6 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         log=prepared.log,
         settings=prepared.settings,
         components=prepared.components,
-        skills_registry=prepared.skills_registry,
         question_gate=STDIN_QUESTION_GATE,
         on_delta=renderer.text if renderer is not None else None,
         on_reasoning=renderer.reasoning if renderer is not None else None,

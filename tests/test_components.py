@@ -17,6 +17,7 @@ from mini_harness.components import (
     DefaultContextPolicy,
     DefaultToolPolicy,
     NullMemoryStore,
+    NullSkillCatalog,
     SessionComponents,
     bind_tool,
     compose_components,
@@ -29,6 +30,7 @@ from mini_harness.loop.settings import SessionSettings
 from mini_harness.memory import FileMemoryStore, MemoryDocument, render_memory
 from mini_harness.provider import FixtureProvider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ReasoningSink, ToolSpec
+from mini_harness.skills import Skill, SkillDiscovery
 from mini_harness.tools import ToolRegistry
 from tool_harness import (
     build_session_env,
@@ -93,6 +95,26 @@ class SentinelMemoryStore:
 
     def display(self, scope: str) -> str:
         return scope
+
+
+@dataclass(frozen=True)
+class SentinelSkillCatalog:
+    """清单与正文都由组件提供的假目录；用来证明轮循环不写死技能来源。"""
+
+    info: ComponentInfo = field(
+        default_factory=lambda: ComponentInfo("skill/sentinel", "test", "deadbeef0000")
+    )
+
+    def snapshot(self) -> SkillDiscovery:
+        return SkillDiscovery(
+            (Skill(name="sentinel", description="哨兵技能", rank=1, path=Path("/tmp/s.md")),), True
+        )
+
+    def get(self, name: str) -> str | None:
+        return "哨兵正文" if name == "sentinel" else None
+
+    def scoped(self, directories: Sequence[Path], source: str) -> SentinelSkillCatalog:
+        return self
 
 
 @dataclass(frozen=True)
@@ -209,6 +231,17 @@ def test_unbound_default_tool_policy_raises() -> None:
         DefaultToolPolicy().specs()
 
 
+def test_default_components_use_an_empty_skill_catalog() -> None:
+    catalog = DEFAULT_COMPONENTS.skill
+
+    assert isinstance(catalog, NullSkillCatalog)
+    assert catalog.info.id == "skill/none"
+    assert catalog.snapshot().skills == ()
+    assert catalog.snapshot().complete is True
+    assert catalog.get("tdd") is None
+    assert catalog.scoped((Path("/tmp/preset"),), "preset:x") is catalog
+
+
 def test_session_start_records_component_manifest(tmp_path: Path) -> None:
     components = compose_components(
         SessionSettings(workspace=tmp_path, provider_name="mock", max_steps=2, approval="auto"),
@@ -233,6 +266,7 @@ def test_session_start_records_component_manifest(tmp_path: Path) -> None:
         "compaction/default",
         "failure/default",
         "memory/file",
+        "skill/none",
     ]
     assert all(set(item) == {"id", "version", "config_hash"} for item in components)
     assert all(not item["id"].startswith("/") for item in components)
@@ -254,8 +288,22 @@ def test_fake_memory_store_changes_injection(tmp_path: Path) -> None:
     assert document is not None
     expected = render_memory(document)
     assert loaded[0].payload["content"] == expected
-    assert _ids(_start_payload(events))[-1] == "memory/sentinel"
+    assert _ids(_start_payload(events))[-2] == "memory/sentinel"
     assert any(SENTINEL_MEMORY in message.content for message in provider.calls[0])
+
+
+def test_fake_skill_catalog_appears_in_the_manifest(tmp_path: Path) -> None:
+    components = replace(DEFAULT_COMPONENTS, skill=SentinelSkillCatalog())
+    log, _ = asyncio.run(
+        run_session_fixture(
+            tmp_path,
+            "s-skill-fake",
+            FixtureProvider(entries=[{"content": "done", "finish_reason": "stop"}]),
+            components=components,
+        )
+    )
+
+    assert _ids(_start_payload(_events(log)))[-1] == "skill/sentinel"
 
 
 def test_default_components_use_unavailable_memory_store() -> None:

@@ -86,9 +86,32 @@ def test_assemble_builds_one_registry_behind_the_settings_snapshot(tmp_path: Pat
     )
 
     assert isinstance(prepared, Prepared)
-    assert prepared.skills_registry is not None
-    assert prepared.skills_registry.snapshot().skills == prepared.settings.skills
+    assert prepared.components.skill.info.id == "skill/filesystem"
+    assert prepared.components.skill.snapshot().skills == prepared.settings.skills
     assert [skill.name for skill in prepared.settings.skills] == ["tdd"]
+
+
+def test_assemble_records_the_skill_catalog_last_in_the_manifest(tmp_path: Path) -> None:
+    fixture = tmp_path / "turns.json"
+    fixture.write_text(
+        json.dumps([{"content": "好", "finish_reason": "stop"}], ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    prepared = assemble(
+        AssemblyRequest(
+            provider="mock",
+            fixture=str(fixture),
+            session_dir=str(tmp_path / "sessions"),
+        ),
+        {"MINIHNS_HOME": str(tmp_path / "home")},
+    )
+
+    assert isinstance(prepared, Prepared)
+    payload = prepared.components.payload()
+    assert len(payload) == 8
+    assert payload[-1]["id"] == "skill/filesystem"
+    assert prepared.components.payload() == payload
 
 
 def test_assemble_failure_happens_before_any_log(tmp_path: Path) -> None:

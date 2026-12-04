@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from mini_harness.components import ComponentInfo
 from mini_harness.config import build_registry
 from mini_harness.events import EventLog, read_events
 from mini_harness.loop.turn_loop import _maybe_emit_catalog, run_session_env
 from mini_harness.provider import FixtureProvider
-from mini_harness.skill_providers import FilesystemProvider, SkillRegistry
+from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
 from mini_harness.skills import (
     Skill,
     SkillDiscovery,
@@ -48,7 +50,10 @@ def _env(tmp_path: Path, load=None) -> object:  # type: ignore[no-untyped-def]
     provider = FilesystemProvider(
         "filesystem", (lambda: discover_skills(workspace, {})) if load is None else load
     )
-    return replace(env, skills_registry=SkillRegistry(provider))
+    return replace(
+        env,
+        components=replace(env.components, skill=FilesystemSkillCatalog(SkillRegistry(provider))),
+    )
 
 
 def test_the_catalog_message_is_injected_once_and_not_repeated(tmp_path: Path) -> None:
@@ -209,7 +214,13 @@ def test_the_loop_emits_the_catalog_each_turn(tmp_path: Path) -> None:
         registry=build_registry(None),
     )
     (tmp_path / "ws" / "a.md").write_text("内容\n", encoding="utf-8")
-    env = replace(env, skills_registry=SkillRegistry(FilesystemProvider("filesystem", refresh)))
+    env = replace(
+        env,
+        components=replace(
+            env.components,
+            skill=FilesystemSkillCatalog(SkillRegistry(FilesystemProvider("filesystem", refresh))),
+        ),
+    )
     import asyncio
 
     outcome = asyncio.run(
@@ -220,3 +231,48 @@ def test_the_loop_emits_the_catalog_each_turn(tmp_path: Path) -> None:
     messages = _catalog_messages(env.log)
     assert len(messages) == 2
     assert "review" in str(messages[-1]["content"])
+
+
+@dataclass(frozen=True)
+class _SentinelCatalog:
+    info: ComponentInfo = field(
+        default_factory=lambda: ComponentInfo("skill/sentinel", "test", "deadbeef0000")
+    )
+
+    def snapshot(self) -> SkillDiscovery:
+        return SkillDiscovery(
+            (
+                Skill(
+                    name="sentinel",
+                    description="哨兵技能",
+                    rank=1,
+                    path=Path("/tmp/sentinel.md"),
+                    source="sentinel",
+                ),
+            ),
+            True,
+        )
+
+    def get(self, name: str) -> str | None:
+        return None
+
+    def scoped(self, directories: Sequence[Path], source: str) -> _SentinelCatalog:
+        return self
+
+
+def test_the_loop_reads_the_skill_catalog_from_the_components(tmp_path: Path) -> None:
+    _, env = build_session_env(tmp_path, "s-skill-fake", FixtureProvider(entries=[]))
+    env = replace(env, components=replace(env.components, skill=_SentinelCatalog()))
+
+    _maybe_emit_catalog(env, "s1")  # type: ignore[arg-type]
+
+    messages = _catalog_messages(env.log)  # type: ignore[attr-defined]
+    assert len(messages) == 1
+    assert "sentinel" in str(messages[0]["content"])
+
+
+def test_the_turn_loop_does_not_name_a_fake_catalog() -> None:
+    source = Path("src/mini_harness/loop/turn_loop.py").read_text(encoding="utf-8")
+
+    assert "_SentinelCatalog" not in source
+    assert "SentinelSkillCatalog" not in source

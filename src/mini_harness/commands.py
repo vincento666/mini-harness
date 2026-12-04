@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from mini_harness.components import SkillCatalog
 from mini_harness.events.projection import project, render_todos
 from mini_harness.events.record import EventRecord
 from mini_harness.events.writer import LogWriteFailure
@@ -22,7 +23,7 @@ from mini_harness.goals import (
     pause_goal,
     resume_goal,
 )
-from mini_harness.skills import Skill, read_skill_body
+from mini_harness.skills import Skill
 
 if TYPE_CHECKING:
     # 只给类型检查看：命令面只用到 log 与进程内武装位，不把整个轮循环拉进来。
@@ -196,7 +197,7 @@ def _replace_objective(goal: GoalSnapshot, objective: str, env: SessionEnv) -> C
 def execute_command(
     name: str,
     arguments: str,
-    skills: Sequence[Skill],
+    catalog: SkillCatalog,
     records: Sequence[EventRecord] = (),
     env: SessionEnv | None = None,
 ) -> CommandOutcome | None:
@@ -211,7 +212,7 @@ def execute_command(
             return CommandOutcome(False, "用法：/skills")
         lines = [
             f"- {skill.name}（rank {skill.rank}）：{skill.description}"
-            for skill in skills
+            for skill in catalog.snapshot().skills
             if skill.user_invocable
         ]
         return CommandOutcome(True, "\n".join(lines) if lines else "（没有发现技能）")
@@ -219,12 +220,15 @@ def execute_command(
         target = arguments.strip()
         if not target:
             return CommandOutcome(False, "用法：/skill <name>")
-        skill = find_skill(target, skills)
+        skill = find_skill(target, catalog.snapshot().skills)
         if skill is None:
             return CommandOutcome(False, f"未知技能：{target}")
         if not skill.user_invocable:
             return CommandOutcome(False, f"技能 {target} 不可由用户调用")
-        return CommandOutcome(True, read_skill_body(skill))
+        body = catalog.get(target)
+        if body is None:
+            return CommandOutcome(False, f"未知技能：{target}")
+        return CommandOutcome(True, body)
     if name == "plan":
         target = arguments.strip()
         if target == "off":

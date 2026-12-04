@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from mini_harness.events.fold import fold
 from mini_harness.loop import ENTRY_RUN, start_session
 from mini_harness.provider import FixtureProvider
 from mini_harness.session.assembly import AssemblyRequest, Prepared, assemble
-from mini_harness.skill_providers import SkillRegistry
+from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
 from mini_harness.skills import (
     BODY_LIMIT,
     DESCRIPTION_MAX,
@@ -33,6 +34,13 @@ from mini_harness.skills import (
 )
 from paths import HELLO_SCENARIO
 from tool_harness import build_session_env, dispatch_call
+
+
+def _catalog(skills: Sequence[Skill]) -> FilesystemSkillCatalog:
+    """命令面判据用：把一份已发现的清单包成组件目录。"""
+    return FilesystemSkillCatalog(
+        SkillRegistry(FilesystemProvider("filesystem", lambda: SkillDiscovery(skills, True)))
+    )
 
 
 def _skill(root: Path, name: str, *, description: str = "描述", body: str = "正文") -> Path:
@@ -153,7 +161,13 @@ async def test_the_skill_tool_reads_the_body_through_the_registry(tmp_path: Path
     _, env = build_session_env(
         tmp_path, "s-skill-tool", FixtureProvider(entries=[]), workspace=tmp_path
     )
-    env = replace(env, skills_registry=SkillRegistry(_BodyProvider(skill, "注册表的正文")))
+    env = replace(
+        env,
+        components=replace(
+            env.components,
+            skill=FilesystemSkillCatalog(SkillRegistry(_BodyProvider(skill, "注册表的正文"))),
+        ),
+    )
     registry = build_registry(None, skills=(skill,))
 
     outcome = await dispatch_call(
@@ -163,6 +177,35 @@ async def test_the_skill_tool_reads_the_body_through_the_registry(tmp_path: Path
     assert outcome.result.outcome == "OK"
     assert "注册表的正文" in outcome.result.content
     assert "文件里的正文" not in outcome.result.content
+
+
+class _MissingBodyCatalog:
+    """清单里有名字，但正文取不到：命令面与工具都应按未知技能失败。"""
+
+    def __init__(self, skill: Skill) -> None:
+        self._skill = skill
+
+    def snapshot(self) -> SkillDiscovery:
+        return SkillDiscovery((self._skill,), True)
+
+    def get(self, name: str) -> str | None:
+        return None
+
+    def scoped(self, directories: object, source: str) -> _MissingBodyCatalog:
+        return self
+
+
+async def test_a_catalog_name_without_a_body_is_an_argument_error(tmp_path: Path) -> None:
+    skill = Skill(name="tdd", description="描述", rank=50, path=tmp_path / "tdd.md")
+    _, env = build_session_env(tmp_path, "s-skill-missing-body", FixtureProvider(entries=[]))
+    env = replace(env, components=replace(env.components, skill=_MissingBodyCatalog(skill)))
+    registry = build_registry(None, skills=(skill,))
+
+    outcome = await dispatch_call(
+        tmp_path, "skill", {"name": "tdd"}, registry=registry, session=env
+    )
+
+    assert outcome.result.outcome == "TOOL_ARGS_INVALID"
 
 
 async def test_the_skill_tool_falls_back_to_the_tuple_without_a_registry(tmp_path: Path) -> None:
@@ -335,7 +378,7 @@ def test_direct_skill_only_returns_user_invocable(tmp_path: Path) -> None:
 
     assert direct_skill("tdd", skills) is not None
     assert direct_skill("model-only", skills) is None
-    assert execute_command("tdd", "", skills) is None
+    assert execute_command("tdd", "", _catalog(skills)) is None
 
 
 def test_a_builtin_name_wins_over_a_skill(tmp_path: Path) -> None:
@@ -343,11 +386,11 @@ def test_a_builtin_name_wins_over_a_skill(tmp_path: Path) -> None:
     _skill(root, "skills", body="这条是技能正文")
     skills = discover_skills(tmp_path / "ws", {}).skills
 
-    listed = execute_command("skills", "", skills)
+    listed = execute_command("skills", "", _catalog(skills))
 
     assert listed is not None and listed.ok
     assert "技能正文" not in listed.text
-    assert execute_command("help", "", skills) is None
+    assert execute_command("help", "", _catalog(skills)) is None
 
 
 def test_chat_runs_a_skill_directly(tmp_path: Path) -> None:
@@ -372,6 +415,34 @@ def test_chat_runs_a_skill_directly(tmp_path: Path) -> None:
     user = next(record["payload"] for record in records if record["type"] == "user/message")
     assert "第一步：写红判据" in user["content"]
     assert "请按技能执行" in user["content"]
+
+
+def test_chat_skill_without_a_body_does_not_open_a_turn(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "ws").mkdir()
+    prepared = assemble(
+        AssemblyRequest(
+            workspace=str(tmp_path / "ws"),
+            provider="mock",
+            fixture=str(HELLO_SCENARIO),
+            session_dir=str(tmp_path / "sessions"),
+        ),
+        {"MINIHNS_HOME": str(tmp_path / "home")},
+    )
+    assert isinstance(prepared, Prepared)
+    missing = _MissingBodyCatalog(
+        Skill(name="tdd", description="描述", rank=1, path=tmp_path / "tdd.md")
+    )
+    prepared = replace(prepared, components=replace(prepared.components, skill=missing))
+
+    assert _run_chat_command(prepared, "/tdd") is None
+
+    assert "读不出技能正文" in capsys.readouterr().err
+    assert not [
+        record for record in read_events(prepared.log.path) if record.type.startswith("command/")
+    ]
+    assert execute_command("skill", "tdd", missing).ok is False
 
 
 def test_the_chat_command_face_reads_the_live_registry(
@@ -591,8 +662,8 @@ def test_commands_only_see_user_invocable(tmp_path: Path) -> None:
         "both",
         "user-only",
     ]
-    assert execute_command("skill", "model-only", skills).ok is False
-    listed = execute_command("skills", "", skills)
+    assert execute_command("skill", "model-only", _catalog(skills)).ok is False
+    listed = execute_command("skills", "", _catalog(skills))
     assert listed is not None and "model-only" not in listed.text
 
 
