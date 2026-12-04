@@ -242,6 +242,24 @@ async def test_compaction_summary_is_not_evidence(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_envelope_fields_are_not_evidence(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "MEMORY.md").write_text("", encoding="utf-8")
+    record = env.log.append(
+        "tool/result",
+        {"tool_call_id": "call-1234567890", "outcome": "OK", "content": "短内容"},
+    )
+    assert isinstance(record, EventRecord)
+
+    outcome = await _consolidate(
+        env, [_op("add", content="- 新条目\n", evidence="call-1234567890")]
+    )
+
+    assert outcome.result.outcome == "MEMORY_CONSOLIDATION_REJECTED"
+    assert not _audit_dir(tmp_path).exists()
+
+
+@pytest.mark.asyncio
 async def test_missing_log_is_an_io_failure(tmp_path: Path) -> None:
     env = _env(tmp_path)
     (tmp_path / "MEMORY.md").write_text("- 项目用 npm\n", encoding="utf-8")
