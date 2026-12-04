@@ -18,10 +18,16 @@ from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.loop import SessionEnv
 from mini_harness.loop.settings import SessionSettings
-from mini_harness.memory import CHAR_LIMITS, FileMemoryStore, MemoryState
+from mini_harness.memory import (
+    CHAR_LIMITS,
+    FileMemoryStore,
+    MemoryDocument,
+    MemoryState,
+    render_memory,
+)
 from mini_harness.provider import Provider
 from mini_harness.tools import ToolRegistry
-from mini_harness.tools.memory import memory_tool_definitions
+from mini_harness.tools.memory import DESCRIPTION, memory_tool_definitions
 from tool_harness import dispatch_call
 
 SESSION_ID = "s-consolidate"
@@ -708,3 +714,30 @@ async def test_default_actions_do_not_read_the_log_or_create_audit(tmp_path: Pat
     assert replaced.result.outcome == "OK"
     assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "- 旧\n- 更新\n"
     assert not _audit_dir(tmp_path).exists()
+
+
+# --- 切片 3：提示面 -------------------------------------------------------
+
+
+def test_description_explains_consolidate_and_evidence() -> None:
+    assert "consolidate" in DESCRIPTION
+    assert "用户消息" in DESCRIPTION
+    assert "工具结果" in DESCRIPTION
+    assert "摘录" in DESCRIPTION
+    assert "原子" in DESCRIPTION
+
+
+def test_truncation_marker_points_to_consolidate() -> None:
+    document = MemoryDocument(
+        scope="project",
+        path="MEMORY.md",
+        content="x" * 10,
+        digest="digest",
+        bytes=10,
+        truncated=True,
+    )
+
+    rendered = render_memory(document)
+
+    assert "consolidate" in rendered
+    assert "remove" in rendered

@@ -167,7 +167,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 ### MEM 序列：记忆（MEM1 → MEM4）
 
-**一句话**：MEM1 / MEM1b 解决「有没有、干不干净」；MEM2 解决「装不下」，2026-12-01 由 `memory-thin-tool` 收缩为两个固定文件 + 字符上限并归档；MEM3 / MEM4 的前提（topic / 索引）已不存在，需按薄工具重新评估。
+**一句话**：MEM1 / MEM1b 解决「有没有、干不干净」；MEM2 解决「装不下」，2026-12-01 由 `memory-thin-tool` 收缩为两个固定文件 + 字符上限并归档；MEM3 已按薄工具重新提案（2026-12-04）；MEM4 的前提（索引）仍不存在，需重新评估。
 
 | ID | change | 解决的问题 | 状态 | 进入条件 | 出口判据 |
 |---|---|---|---|---|---|
@@ -175,7 +175,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | MEM1b | `mem1b-memory-hygiene` | 8 KiB 内干不干净 | ✅ 2026-11-30 归档 | — | `search` / 去重 / 预算反馈 / 可执行 marker |
 | MEM2 | `mem2-memory-wiki` | 单文件装不下 | ✅ 2026-11-30 归档；2026-12-01 由 `memory-thin-tool` 薄化 | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
 | MEM2t | `memory-thin-tool` | 索引 / lint / split / CAS 太重 | ✅ 2026-12-01 归档 | Hermes 同形调研 + 人裁「薄记忆工具」 | 单工具 add/replace/remove、两文件、2200/1375 字符、冻结注入、`replay` 相等 |
-| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划（待重新评估：topic 结构已删除） | 需按薄工具重新提案 | 一次巩固能纠错并记来源；同批日志重放同一条记录 |
+| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 🔄 实施中（2026-12-04 按薄工具重新提案） | 人裁通过 propose | 一次巩固能纠错并留审计；证据在当前会话流水里唯一命中；会话日志与 `replay` 不变 |
 | MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
 #### MEM2 Wiki 化与渐进披露（`mem2-memory-wiki`）
@@ -195,12 +195,12 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 #### MEM3 离线巩固（Dreaming，`mem3-memory-consolidation`）
 
-- **操作集**（坐在 MEM2 的 store API 上）：`ADD`（新 topic 或索引行）/ `UPDATE`（替换正文或索引行，`before_digest` 必须匹配）/ `DELETE`（删 topic，digest 匹配）/ `MERGE`（两 topic 合一，来源取并集）/ `SPLIT`（一拆二）。
-- **来源**：每条 op 必带 `sources: ["<session_id>#<seq>", …]` 与 `reason`；候选引用要读回原文校验，引用不到或与流水矛盾的 op 不写。
-- **落盘与恢复**：一次巩固写一条 `memory/consolidated`（ops、sources、applied、failed、前后 digest）。多文件没有事务，用**幂等重放**代替回滚：崩溃后重跑按 `before_digest` 跳过已应用项，lint 暴露半成品。
-- **入口**：`minihns memory consolidate --since <seq|time> [--dry-run]`；默认关闭；host 定时器后置。
-- **剪枝**：被流水否定，或连续 N 次巩固未被引用且无来源；不按时间无条件过期。
-- **明确不做**：每轮自动总结、无来源的「凭印象」改写、跨用户、向量检索、内核内置 cron。
+> 2026-12-04 按薄记忆工具重新提案；取代遗留分支 `change/mem3-thin-consolidation` 的 CLI + 事件重放口径。
+
+- **形状**：`memory(action="consolidate")` 在单个 scope 上提交 1-32 项 `add` / `replace` / `remove`；每项带 `evidence`（当前会话日志里 `user/message` 或 `tool/result` 的原文摘录，≥12 码点且恰好出现一次）与非空 `reason`。
+- **校验**：同时读当前记忆正文与当前会话日志；`model/response` 不计入证据池（防自证）。证据或任一操作失败整批拒绝（`MEMORY_CONSOLIDATION_REJECTED`），不写盘。
+- **落盘与审计**：全部成功才写一次；最终正文与原文相同则不写盘。成功后向 `$MINIHNS_HOME/consolidations/<session_id>.jsonl` 追加一行（前后 digest、sources、operations），O_APPEND + fsync；审计不进会话日志、不参与注入与 `replay`（ADR-0052）。
+- **明确不做**：MERGE / SPLIT、自动剪枝、lint、定时或后台巩固、跨会话引用、CLI 子命令。
 
 #### MEM4 会话流水检索（`mem4-transcript-recall`，待评估）
 
@@ -397,7 +397,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - M14 新增：`chat` 里的 `/skills` / `/skill <name>` / `/help`；host 的 `GET /commands` 与 `POST /sessions/{id}/commands`。
 - MEM1b 新增：`memory(action="search")`（工具面，不是 CLI）。
 - MEM2 新增：`memory` 的 `read(topic)` / `write(topic)` / `delete(topic)` 与 `memory lint` / `memory split`（工具面 / CLI）。
-- MEM3 新增：`memory consolidate`（默认关闭）。
+- MEM3 新增：`memory(action="consolidate")`（工具面；审计行在会话日志之外）。
 - E1：`scripts/eval/run.py`（不是 `minihns` 子命令，避免把评测塞进产品命令面）。
 
 ## 跨平台与 CI

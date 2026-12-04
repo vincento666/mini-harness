@@ -26,7 +26,10 @@ if TYPE_CHECKING:
     from mini_harness.loop.turn_loop import SessionEnv
 
 DESCRIPTION = (
-    "跨会话记忆：add 追加一条；replace 换唯一出现的 old_string；remove 删唯一出现的 old_string。"
+    "跨会话记忆：add 追加一条；replace 换唯一出现的 old_string；remove 删唯一出现的 old_string；"
+    "consolidate 一次提交 1-32 项整理，整批原子。"
+    "consolidate 的每一项都要带 evidence（当前会话里用户消息或工具结果的原文摘录，"
+    "至少 12 个码点且只出现一次）与 reason；摘录不成立时整批拒绝。"
     "scope=project 写项目根 MEMORY.md，user 写 ~/.mini-harness/MEMORY.md。"
     "只记跨会话仍有用的一行事实，不记临时状态与密钥。上限 project 2200 / user 1375 字符。"
 )
@@ -208,7 +211,7 @@ def _write_result(scope: str, display: str, updated: str, verb: str) -> ToolResu
     percent = min(100, size * 100 // limit)
     message = f"{verb} {display}：{size}/{limit} 字符（{percent}%）"
     if percent >= 80:
-        message += "。接近上限，先 remove 旧条目"
+        message += "。接近上限，先 consolidate 或 remove 旧条目"
     return ToolResult("OK", message)
 
 

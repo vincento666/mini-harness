@@ -145,7 +145,8 @@ def render_memory(document: MemoryDocument) -> str:
         parts += [
             "",
             f"Memory budget: truncated {document.path} to {CHAR_LIMITS[document.scope]} "
-            'characters. Remove old entries with memory(action="remove") before adding new ones.',
+            "characters. Consolidate or remove old entries with "
+            'memory(action="consolidate") or memory(action="remove") before adding new ones.',
         ]
     parts.append(_CLOSING)
     return "\n".join(parts)

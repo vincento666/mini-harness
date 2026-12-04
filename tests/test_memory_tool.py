@@ -356,6 +356,7 @@ async def test_eighty_percent_hint(tmp_path: Path) -> None:
 
     assert outcome.result.outcome == "OK"
     assert "接近上限" in outcome.result.content
+    assert "consolidate 或 remove" in outcome.result.content
 
 
 def _loaded(env: SessionEnv) -> list[object]:

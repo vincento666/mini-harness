@@ -5,7 +5,7 @@
 
 ## 1. 形状
 
-- 一个 `memory` 工具，只做 `add` / `replace` / `remove`；没有 `read` / `search`，没有 topic。
+- 一个 `memory` 工具，做 `add` / `replace` / `remove` / `consolidate`；没有 `read` / `search`，没有 topic。
 - 两个固定文件，`scope` 只映射它们，不接受路径：
   - project：`<发现根>/MEMORY.md`（默认模式是启动目录；显式 `--workspace` 时就是该目录）
   - user：`$MINIHNS_HOME/MEMORY.md`（默认 `~/.mini-harness/MEMORY.md`）
@@ -28,11 +28,16 @@
 | `add` | `content` | 追加一条；完整行/块完全相同时拒绝 | `MEMORY_DUPLICATE` |
 | `replace` | `old_string` / `new_string` | 唯一子串替换（`new_string` 可为空串） | 0 次 `EDIT_TARGET_NOT_FOUND`；多次 `EDIT_TARGET_AMBIGUOUS` |
 | `remove` | `old_string` | 原样删除唯一子串，不整理空行 | 同上 |
+| `consolidate` | `operations`（1-32 项） | 每项 `add` / `replace` / `remove` 都要带 `evidence` 与非空 `reason`；整批原子 | 证据不成立或任一操作失败 `MEMORY_CONSOLIDATION_REJECTED`；超预算 `MEMORY_FULL` |
 
-- 三个动作都不要先读，都不做 digest CAS；外部并发改写以最后写入者为准，唯一子串匹配让替换/删除在目标
+- 四个动作都不要先读，都不做 digest CAS；外部并发改写以最后写入者为准，唯一子串匹配让替换/删除在目标
   不存在或不再唯一时安全失败。
-- 三个动作都算写：`read-only` → `DENIED_BY_FENCE`；`ask` → `approval/request`；计划模式 → `DENIED_BY_PLAN`。
-- 成功结果：`N/<上限> 字符（P%）`；`P >= 80` 提示先 `remove` 旧条目。
+- 四个动作都算写：`read-only` → `DENIED_BY_FENCE`；`ask` → `approval/request`；计划模式 → `DENIED_BY_PLAN`。
+- `consolidate` 的证据只认当前会话日志里 `user/message` 与 `tool/result` 的 `content`，且必须恰好出现一次；
+  `model/response` 不计入，防止模型先自述再引用。成功后向
+  `$MINIHNS_HOME/consolidations/<session_id>.jsonl` 追加一行审计（前后 digest、sources、operations），
+  审计不进会话日志、不参与注入与 `replay`（ADR-0052）。
+- 成功结果：`N/<上限> 字符（P%）`；`P >= 80` 提示先 `consolidate` 或 `remove` 旧条目。
 - 原子写：同目录临时文件 + fsync + `os.replace`。
 
 ## 4. 注入与状态
@@ -83,6 +88,6 @@ DSH 没有独立 memory 子系统；这条是 mini 的扩展，不是对齐项�
 - MEM1 / MEM1b / MEM2 的索引、topic、lint、split、CAS 已由 `memory-thin-tool` 删除；历史规格在
   `openspec/changes/archive/2026-11-29-mem1-basic-memory/`、`2026-11-30-mem1b-memory-hygiene/`、
   `2026-11-30-mem2-memory-wiki/`。
-- MEM3（离线巩固 / Dreaming）与 MEM4（会话流水检索）仍是规划；它们若要恢复索引/topic，需重新提案，
-  不在本薄工具上叠回去。
+- MEM3 已落地为 `memory(action="consolidate")`（见 §3）；它不恢复索引/topic、不写会话事件，
+  审计行在会话日志之外（ADR-0052）。MEM4（会话流水检索）仍是规划。
 - `/memory`、`/remember`、`/forget` 壳面命令仍未实现；它们只调用同一个 `memory` 工具。
