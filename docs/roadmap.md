@@ -175,7 +175,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | MEM1b | `mem1b-memory-hygiene` | 8 KiB 内干不干净 | ✅ 2026-11-30 归档 | — | `search` / 去重 / 预算反馈 / 可执行 marker |
 | MEM2 | `mem2-memory-wiki` | 单文件装不下 | ✅ 2026-11-30 归档；2026-12-01 由 `memory-thin-tool` 薄化 | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
 | MEM2t | `memory-thin-tool` | 索引 / lint / split / CAS 太重 | ✅ 2026-12-01 归档 | Hermes 同形调研 + 人裁「薄记忆工具」 | 单工具 add/replace/remove、两文件、2200/1375 字符、冻结注入、`replay` 相等 |
-| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 🔄 实施中（2026-12-04 按薄工具重新提案） | 人裁通过 propose | 一次巩固能纠错并留审计；证据在当前会话流水里唯一命中；会话日志与 `replay` 不变 |
+| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | ✅ 2026-12-04 归档 | 人裁通过 propose | 一次巩固能纠错并留审计；证据在当前会话流水里唯一命中；会话日志与 `replay` 不变 |
 | MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
 #### MEM2 Wiki 化与渐进披露（`mem2-memory-wiki`）
