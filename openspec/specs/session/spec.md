@@ -5,13 +5,13 @@ TBD - created by archiving change e2-component-seams. Update Purpose after archi
 ## Requirements
 ### Requirement: 会话级组件组合与清单
 
-会话开始前 MUST 从一组组件（`provider` / `approval` / `tool` / `context` / `compaction` / `failure` / `memory`）组合出 `SessionComponents`；轮循环 MUST 只经该组合装配上下文（首装配、压缩后重折、溢出重试重折三处），并只经它判定压缩、provider 失败、工具面与记忆加载，不得在循环里写死这些策略，MUST NOT 直接持有 `MemoryStore`。`ToolPolicy` MUST 同时提供模型可见工具面（`specs`）与派发解析（`lookup`），两者 MUST 同源；被策略遮蔽的工具 MUST 在派发时得到 `UNKNOWN_TOOL`。`ToolPolicy` MUST 提供每次调用的并发类别与并行上限，轮循环 MUST 按它调度同一批调用；策略 MUST 只能收窄调度（把 `parallel` 追加为 `exclusive` 或降低上限），内核仍 MUST 保证会改动的工具串行、同时运行的 `parallel` 在 `[1, 8]` 内。`MemoryStore` MUST 提供 `load` / `read` / `write` / `display` 与组件清单项；`memory` 工具与子会话 MUST 只经 `SessionComponents.memory` 读写记忆。`session/start.payload.components` MUST 记录本次会话的组件清单 `[{id, version, config_hash}]`，MUST NOT 写文件路径或密钥。组合只在会话开始时发生；运行中的会话 MUST 不受后续替换影响。
+会话开始前 MUST 从一组组件（`provider` / `approval` / `tool` / `context` / `compaction` / `failure` / `memory` / `skill`）组合出 `SessionComponents`；轮循环 MUST 只经该组合装配上下文（首装配、压缩后重折、溢出重试重折三处），并只经它判定压缩、provider 失败、工具面、记忆加载与技能目录，不得在循环里写死这些策略，MUST NOT 直接持有 `MemoryStore` 或技能注册表。`ToolPolicy` MUST 同时提供模型可见工具面（`specs`）与派发解析（`lookup`），两者 MUST 同源；被策略遮蔽的工具 MUST 在派发时得到 `UNKNOWN_TOOL`。`ToolPolicy` MUST 提供每次调用的并发类别与并行上限，轮循环 MUST 按它调度同一批调用；策略 MUST 只能收窄调度（把 `parallel` 追加为 `exclusive` 或降低上限），内核仍 MUST 保证会改动的工具串行、同时运行的 `parallel` 在 `[1, 8]` 内。`MemoryStore` MUST 提供 `load` / `read` / `write` / `display` 与组件清单项；`memory` 工具与子会话 MUST 只经 `SessionComponents.memory` 读写记忆。`SkillCatalog` MUST 提供 `snapshot` / `get` / `scoped` 与组件清单项；模型目录消息、命令面、子会话以及**会话运行期**的 `skill` 工具 MUST 只经 `SessionComponents.skill` 发现技能与读取正文，MUST NOT 从 `session/start.payload.skills` 或装配期 `settings.skills` 折出模型目录。无会话上下文的直接派发（仅测试辅助，不是会话路径）MAY 回落到装配期快照。`get()` 返回 `None` 时，`skill` 工具与命令面 MUST 按未知技能失败，MUST NOT 读盘或开启轮次。子会话的 preset 技能层 MUST 由父 `SkillCatalog.scoped` 派生（近层同名胜出），父会话视图 MUST NOT 受影响；子会话的 `session/start.payload.skills` 与 `skills_incomplete` MUST 同取一次派生快照。空目录（`skill/none`）的 `scoped` 返回自身是合法空派生。`session/start.payload.components` MUST 记录本次会话的组件清单 `[{id, version, config_hash}]`，MUST NOT 写文件路径或密钥。组合只在会话开始时发生；运行中的会话 MUST 不受后续替换影响。
 
 #### Scenario: 默认组合与现状一致
 
 - **WHEN** 不指定任何覆盖、用 CLI 默认审批模式开会话
-- **THEN** 组件清单按 `provider` / `approval` / `tool` / `context` / `compaction` / `failure` / `memory` 的顺序各一条，含 `tool/default` 与 `memory/file`，且 `version` 与 `config_hash` 稳定；host 与子会话的 `approval` id 分别反映 `host` 门与 `unavailable` 门
-- **AND** 同一输入的模型请求、工具面、记忆注入、停止理由与事件序列与改动前逐点一致
+- **THEN** 组件清单按 `provider` / `approval` / `tool` / `context` / `compaction` / `failure` / `memory` / `skill` 的顺序各一条，含 `tool/default`、`memory/file` 与 `skill/filesystem`，且 `version` 与 `config_hash` 稳定；host 与子会话的 `approval` id 分别反映 `host` 门与 `unavailable` 门
+- **AND** 同一输入的模型请求、工具面、记忆注入、技能目录消息、停止理由与事件序列与改动前逐点一致
 
 #### Scenario: 替换 ContextPolicy 改变装配
 
@@ -58,9 +58,29 @@ TBD - created by archiving change e2-component-seams. Update Purpose after archi
 - **WHEN** 测试注入一个把写入记在进程内字典的 `MemoryStore`，经 `memory` 工具执行 `add`
 - **THEN** 写入落在该 fake store，磁盘上的默认路径不变；子会话读写同一份组件存储
 
+#### Scenario: 替换 SkillCatalog 改变目录、正文与命令面
+
+- **WHEN** 测试在组合期注入一个 `snapshot()` 返回哨兵技能、`get()` 返回哨兵正文的 `SkillCatalog`（不修改 `turn_loop.py`）
+- **THEN** 模型目录消息含该哨兵技能，`skill` 工具返回该哨兵正文，`/skills` 与 host 命令清单列出它
+- **AND** `/skill <名>` 打印该哨兵正文，`/<技能名>` 展开成含该哨兵正文的 `user/message`
+- **AND** `session/start.payload.components` 的 `skill` 项反映该 fake 的 `info`
+- **AND** 默认 `FilesystemSkillCatalog` 的目录消息、正文与命令清单与改动前逐点一致
+
+#### Scenario: 目录有名字但正文取不到
+
+- **WHEN** `SkillCatalog.snapshot()` 列出技能 `x`，但 `get("x")` 返回 `None`
+- **THEN** `skill` 工具返回 `TOOL_ARGS_INVALID`，`/skill x` 返回 `ok=false`，`/<x>` 打印读不出正文且不开轮
+
+#### Scenario: 子会话 preset 层经 scoped 派生
+
+- **WHEN** 父会话用默认 `FilesystemSkillCatalog`，子会话按 preset 的 `dirs` 派生一层
+- **THEN** 子会话的目录消息与 `skill` 工具看到 preset 层的同名覆盖与层独有技能
+- **AND** 父会话的目录消息与 `skill` 工具仍只看到全局层
+- **AND** 子会话 `session/start.payload.skills` 与 `skills_incomplete` 反映同一份派生后的快照
+
 #### Scenario: 同一进程两套组件互不影响
 
 - **WHEN** 同一进程先用 fake 组合开会话 A，再用默认组合开会话 B，然后让 A 再跑一轮
 - **THEN** 两份 `session/start.payload.components` 不同
-- **AND** A 的后续轮仍按 fake 的工具面与调度执行，B 的所有轮都按默认
+- **AND** A 的后续轮仍按 fake 的工具面、调度与技能目录执行，B 的所有轮都按默认
 

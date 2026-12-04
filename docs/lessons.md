@@ -609,3 +609,12 @@
 - Context: `e2-memory-store` 的清单判据只断言 `components` 每项有 `id/version/config_hash` 三个字段，变异把 `FileMemoryStore.info` 的配置哈希改成 `config_hash({})` 后全量测试仍绿——规格要求哈希覆盖两个字符上限，但没有任何判据看哈希的输入。
 - Evidence: `docs/verification/e2-memory-store-mutation.md` 变异 M4；补测 `tests/test_memory.py::test_file_store_info_hash_covers_both_budgets`
 - Next use: 凡是规格说「哈希/指纹覆盖 X」的，判据要按同样的输入重算并相等，或断言改一个输入哈希就变；只断言字段存在不足以守住覆盖范围。
+
+### L-137 回退分支的「契约测试」会跟着实现一起消失
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-04
+- Context: `e2-skill-catalog` 删掉 `skills_view(registry, fallback)` 与 `SessionEnv.skills_registry` 的回落分支时，既有 `test_without_a_registry_the_command_face_uses_the_assembly_snapshot` 与多处 `replace(env, skills_registry=...)` 直接把回落当成了行为契约；它们不红，是因为测的就是要删的那条分支。迁移必须先改这些夹具，否则「实现删了、测试还绿」会掩盖生产路径是否真的全走组件。
+- Evidence: `tests/test_skill_providers.py` 的 `skills_view` 用例、`tests/test_skill_catalog.py` 与 `tests/test_skills.py` 的 `skills_registry` 注入点
+- Next use: 删回落/兼容分支前先 grep 测试里对该分支的注入点，把夹具改到新接缝并确认旧断言会红；回退分支只在规格写明「测试例外」处保留，且判据要单独钉住这个例外。
