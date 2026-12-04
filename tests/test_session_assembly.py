@@ -111,9 +111,10 @@ def test_assemble_records_the_skill_catalog_before_the_subagent_in_the_manifest(
 
     assert isinstance(prepared, Prepared)
     payload = prepared.components.payload()
-    assert len(payload) == 9
-    assert payload[-2]["id"] == "skill/filesystem"
-    assert payload[-1]["id"] == "subagent/inherit"
+    assert len(payload) == 10
+    assert payload[-3]["id"] == "skill/filesystem"
+    assert payload[-2]["id"] == "subagent/inherit"
+    assert payload[-1]["id"].startswith("runner/")
     assert prepared.components.payload() == payload
 
 

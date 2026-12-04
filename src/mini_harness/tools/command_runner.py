@@ -6,13 +6,16 @@ import asyncio
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from mini_harness.tools.process_containment import (
     REGISTRY,
     install_kill_on_close_job,
     terminate_tree,
 )
+
+if TYPE_CHECKING:
+    from mini_harness.components import ComponentInfo
 
 
 class SandboxUnavailable(RuntimeError):
@@ -28,6 +31,9 @@ class CommandResult:
 class CommandRunner(Protocol):
     """`bash` 只认这个缝；测试可注入 spy / unavailable runner。"""
 
+    @property
+    def info(self) -> ComponentInfo: ...
+
     platform: str
 
     async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult: ...
@@ -37,6 +43,14 @@ class _SubprocessRunner:
     """两个平台 adapter 的共同实现；平台差异只在进程组与收树手段。"""
 
     platform: str
+
+    @property
+    def info(self) -> ComponentInfo:
+        # 惰性导入：components.py 在模块级 import 本模块，这里反过来 import 会成环；
+        # 属性只在构造清单时读一次，不在执行热路径上。
+        from mini_harness.components import COMPONENT_VERSION, ComponentInfo, config_hash
+
+        return ComponentInfo(f"runner/{self.platform}", COMPONENT_VERSION, config_hash({}))
 
     async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult:
         if self.platform == "win32":

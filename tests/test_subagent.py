@@ -116,6 +116,41 @@ def _child_paths(tmp_path: Path) -> list[Path]:
     return [path for path in sorted(tmp_path.glob("*.jsonl")) if path.stem != "s-parent"]
 
 
+class _ParentRunner:
+    """只在子会话清单里露身份的父 runner；子会话不应真的执行命令。"""
+
+    platform = "sentinel-parent"
+
+    @property
+    def info(self) -> ComponentInfo:
+        return ComponentInfo("runner/sentinel-parent", "1.0.0", "000000000000")
+
+    async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> Any:
+        raise AssertionError(f"子会话不应真的执行命令：{command}")
+
+
+async def test_child_inherits_the_parent_command_runner(tmp_path: Path) -> None:
+    """子会话由父组合 `replace` 派生：`runner` 随父继承，清单末项与父相同。"""
+    entries = [
+        tool_call_entry("subagent", "c1", task="随便"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    _, outcome = await run_fixture_session(
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=delegation_registry(),
+        prompt="父任务",
+        components=replace(DEFAULT_TEST_COMPONENTS, runner=_ParentRunner()),
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    child = read_events(_child_paths(tmp_path)[0])
+    assert child[0].payload["components"][-1]["id"] == "runner/sentinel-parent"
+
+
 async def test_subagent_writes_its_own_log(tmp_path: Path) -> None:
     """子会话从空对话起步：自己的 `session/start` 带 entry / parent_session_id / depth。"""
     entries = [

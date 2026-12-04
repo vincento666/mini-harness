@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -283,7 +284,7 @@ def test_fake_subagent_policy_appears_in_the_manifest(tmp_path: Path) -> None:
         )
     )
 
-    assert _ids(_start_payload(_events(log)))[-1] == "subagent/sentinel"
+    assert _ids(_start_payload(_events(log)))[-2] == "subagent/sentinel"
 
 
 def test_session_start_records_component_manifest(tmp_path: Path) -> None:
@@ -312,8 +313,9 @@ def test_session_start_records_component_manifest(tmp_path: Path) -> None:
         "memory/file",
         "skill/none",
         "subagent/none",
+        "runner/win32" if sys.platform == "win32" else "runner/posix",
     ]
-    assert len(components) == 9
+    assert len(components) == 10
     assert all(set(item) == {"id", "version", "config_hash"} for item in components)
     assert all(not item["id"].startswith("/") for item in components)
 
@@ -334,7 +336,7 @@ def test_fake_memory_store_changes_injection(tmp_path: Path) -> None:
     assert document is not None
     expected = render_memory(document)
     assert loaded[0].payload["content"] == expected
-    assert _ids(_start_payload(events))[-3] == "memory/sentinel"
+    assert _ids(_start_payload(events))[-4] == "memory/sentinel"
     assert any(SENTINEL_MEMORY in message.content for message in provider.calls[0])
 
 
@@ -349,8 +351,8 @@ def test_fake_skill_catalog_appears_in_the_manifest(tmp_path: Path) -> None:
         )
     )
 
-    assert _ids(_start_payload(_events(log)))[-2] == "skill/sentinel"
-    assert _ids(_start_payload(_events(log)))[-1] == "subagent/none"
+    assert _ids(_start_payload(_events(log)))[-3] == "skill/sentinel"
+    assert _ids(_start_payload(_events(log)))[-2] == "subagent/none"
 
 
 def test_default_components_use_unavailable_memory_store() -> None:

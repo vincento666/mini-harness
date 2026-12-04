@@ -23,6 +23,7 @@ from mini_harness.events.fold import AssembledContext, Message, fold, fold_range
 from mini_harness.events.record import EventRecord
 from mini_harness.provider.contract import ProviderFailure, ToolSpec
 from mini_harness.skills import SkillDiscovery
+from mini_harness.tools.command_runner import CommandRunner, default_command_runner
 
 if TYPE_CHECKING:
     from mini_harness.loop.settings import SessionSettings
@@ -385,6 +386,7 @@ class SessionComponents:
     memory: MemoryStore
     skill: SkillCatalog
     subagent: SubagentPolicy
+    runner: CommandRunner
 
     def payload(self) -> list[dict[str, str]]:
         return [
@@ -399,6 +401,7 @@ class SessionComponents:
                 self.memory.info,
                 self.skill.info,
                 self.subagent.info,
+                self.runner.info,
             )
         ]
 
@@ -418,6 +421,7 @@ DEFAULT_COMPONENTS = SessionComponents(
     memory=NullMemoryStore(),
     skill=NullSkillCatalog(),
     subagent=NullSubagentPolicy(),
+    runner=default_command_runner(),
 )
 
 
@@ -443,6 +447,7 @@ def compose_components(
         memory=memory if memory is not None else NullMemoryStore(),
         skill=skill if skill is not None else NullSkillCatalog(),
         subagent=subagent if subagent is not None else NullSubagentPolicy(),
+        runner=default_command_runner(),
     )
 
 
