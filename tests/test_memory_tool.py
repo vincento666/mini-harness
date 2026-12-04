@@ -228,6 +228,51 @@ async def test_remove_deletes_the_unique_substring(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_remove_whole_line_without_newline_leaves_no_blank(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "remove", "scope": "project", "old_string": "- 乙"},
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "- 甲\n"
+
+
+@pytest.mark.asyncio
+async def test_remove_only_line_leaves_empty_file(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "remove", "scope": "project", "old_string": "甲"},
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.asyncio
+async def test_remove_mid_line_substring_keeps_bytes_around_it(tmp_path: Path) -> None:
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("前缀甲后缀\n", encoding="utf-8")
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "remove", "scope": "project", "old_string": "甲"},
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "前缀后缀\n"
+
+
+@pytest.mark.asyncio
 async def test_remove_missing_is_not_found(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
     (tmp_path / "MEMORY.md").write_text("- 甲\n", encoding="utf-8")

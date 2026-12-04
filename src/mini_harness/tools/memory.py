@@ -124,6 +124,32 @@ def _replace_once(
     return content.replace(old_string, new_string, 1), None
 
 
+def _remove_once(
+    content: str, old_string: str, display: str
+) -> tuple[str | None, ToolResult | None]:
+    """唯一子串删除；0 次与多次都返回失败结果，整行时顺带清掉行尾换行。"""
+    occurrences = content.count(old_string)
+    if occurrences == 0:
+        return None, ToolResult("EDIT_TARGET_NOT_FOUND", f"{display} 里找不到 old_string")
+    if occurrences > 1:
+        return None, ToolResult(
+            "EDIT_TARGET_AMBIGUOUS", f"old_string 在 {display} 里出现 {occurrences} 次"
+        )
+    return _removed(content, old_string), None
+
+
+def _removed(content: str, old_string: str) -> str:
+    """删除唯一子串；目标是整行时连同行尾换行一起删，避免留下空行。"""
+    index = content.find(old_string)
+    end = index + len(old_string)
+    whole_line = (index == 0 or content[index - 1] == "\n") and (
+        end == len(content) or content[end] == "\n"
+    )
+    if whole_line and end < len(content):
+        end += 1
+    return content[:index] + content[end:]
+
+
 def _appended(content: str, addition: str) -> str:
     """逐条 add 与批量 add 共用的追加语义：保证首尾各一个换行。"""
     base = content
@@ -184,8 +210,10 @@ def _apply_operations(
             return None, f"第 {index} 项：old_string 在记忆里找不到"
         if occurrences > 1:
             return None, f"第 {index} 项：old_string 在记忆里出现 {occurrences} 次"
-        replacement = "" if operation.action == "remove" else (operation.new_string or "")
-        current = current.replace(operation.old_string, replacement, 1)
+        if operation.action == "remove":
+            current = _removed(current, operation.old_string)
+        else:
+            current = current.replace(operation.old_string, operation.new_string or "", 1)
     return current, None
 
 
@@ -317,18 +345,17 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
         return _write(store, scope, _appended(content, args.content), "已写入")
 
     assert args.old_string is not None
-    replacement = "" if args.action == "remove" else (args.new_string or "")
-    replaced, failure = _replace_once(content, args.old_string, replacement, display)
+    if args.action == "remove":
+        removed, failure = _remove_once(content, args.old_string, display)
+        if failure is not None:
+            return failure
+        assert removed is not None
+        return _write(store, scope, removed, "已删除", enforce_budget=False)
+    replaced, failure = _replace_once(content, args.old_string, args.new_string or "", display)
     if failure is not None:
         return failure
     assert replaced is not None
-    return _write(
-        store,
-        scope,
-        replaced,
-        "已删除" if args.action == "remove" else "已更新",
-        enforce_budget=args.action != "remove",
-    )
+    return _write(store, scope, replaced, "已更新")
 
 
 def memory_tool_definitions() -> list[ToolDefinition]:

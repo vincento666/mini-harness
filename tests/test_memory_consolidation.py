@@ -330,6 +330,18 @@ async def test_operations_apply_in_order(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_batch_remove_whole_line_leaves_no_blank(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8")
+    _seed(env, E_DEPENDENCY)
+
+    outcome = await _consolidate(env, [_op("remove", old_string="- 乙", evidence=E_DEPENDENCY)])
+
+    assert outcome.result.outcome == "OK"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "- 甲\n"
+
+
+@pytest.mark.asyncio
 async def test_duplicate_add_rejects_the_whole_batch(tmp_path: Path) -> None:
     env = _env(tmp_path)
     (tmp_path / "MEMORY.md").write_text("- 已有一条\n", encoding="utf-8")

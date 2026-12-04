@@ -69,7 +69,8 @@ MUST NOT 读取当前 `MEMORY.md`。因此修改或删除记忆文件 MUST NOT �
 `content` 若已作为完整行或完整块存在于当前正文，MUST 返回 `MEMORY_DUPLICATE` 且不写盘。`replace`
 MUST 用 `old_string` 做精确子串匹配，恰好出现一次时 MUST 替换为 `new_string`（可为空串）；0 次 MUST
 返回 `EDIT_TARGET_NOT_FOUND`，多次 MUST 返回 `EDIT_TARGET_AMBIGUOUS`。`remove` MUST 用同一匹配规则
-删除 `old_string` 本身，MUST NOT 整理空行。写入 MUST 用原子替换，不得让读者看到半份文件。
+删除 `old_string` 本身；若删除目标是整行（首尾都落在行边界），MUST 连同行尾换行一起删除，避免留下
+空行；MUST NOT 整理其它空行。写入 MUST 用原子替换，不得让读者看到半份文件。
 `consolidate` MUST 只作用于一个 `scope`，按需求「记忆巩固必须引用流水并经确定性校验」执行。
 四个动作 MUST 都按会改动的工具处理。
 
@@ -98,10 +99,10 @@ MUST 用 `old_string` 做精确子串匹配，恰好出现一次时 MUST 替换�
 - **WHEN** `old_string` 在正文里出现 2 次
 - **THEN** 结果是 `EDIT_TARGET_AMBIGUOUS`，文件不变
 
-#### Scenario: remove 原样删除
+#### Scenario: remove 删除整行
 
-- **WHEN** 调用 `remove` 删除唯一出现的一行
-- **THEN** 结果是 `OK`，该行被删除，其余字节不变
+- **WHEN** 调用 `remove` 删除唯一出现的一行（`old_string` 可不带行尾换行）
+- **THEN** 结果是 `OK`，该行连同其行尾换行被删除，不留下空行，其余字节不变
 
 #### Scenario: 只能写固定目标
 

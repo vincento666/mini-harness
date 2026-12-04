@@ -27,7 +27,7 @@
 |---|---|---|---|
 | `add` | `content` | 追加一条；完整行/块完全相同时拒绝 | `MEMORY_DUPLICATE` |
 | `replace` | `old_string` / `new_string` | 唯一子串替换（`new_string` 可为空串） | 0 次 `EDIT_TARGET_NOT_FOUND`；多次 `EDIT_TARGET_AMBIGUOUS` |
-| `remove` | `old_string` | 原样删除唯一子串，不整理空行 | 同上 |
+| `remove` | `old_string` | 删除唯一子串；整行删除时连同行尾换行，不残留空行 | 同上 |
 | `consolidate` | `operations`（1-32 项） | 每项 `add` / `replace` / `remove` 都要带 `evidence` 与非空 `reason`；整批原子 | 证据不成立或任一操作失败 `MEMORY_CONSOLIDATION_REJECTED`；超预算 `MEMORY_FULL` |
 
 - 四个动作都不要先读，都不做 digest CAS；外部并发改写以最后写入者为准，唯一子串匹配让替换/删除在目标
