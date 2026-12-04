@@ -355,6 +355,26 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
         session=duplicate_env,
     )
 
+    # seam ②：记忆巩固的证据拒绝——MEMORY_CONSOLIDATION_REJECTED 只在证据不成立时产出。
+    consolidation_env = replace(memory_env, contracts_home=tmp_path / "reach-home")
+    await run(
+        "memory",
+        {
+            "action": "consolidate",
+            "scope": "project",
+            "operations": [
+                {
+                    "action": "add",
+                    "content": "- 不该写入\n",
+                    "evidence": "这段摘录根本不在会话日志里",
+                    "reason": "整理",
+                }
+            ],
+        },
+        registry=memory_registry,
+        session=consolidation_env,
+    )
+
     # seam ⑦：委派的两个额度结果词——深度超限与容量耗尽。
     _, delegation_env = build_session_env(
         tmp_path, "s-reach-delegation", FixtureProvider(entries=[])

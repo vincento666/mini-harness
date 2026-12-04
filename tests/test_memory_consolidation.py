@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -13,10 +15,10 @@ from typing import cast
 import pytest
 
 from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
-from mini_harness.events import EventLog, EventRecord
+from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.loop import SessionEnv
 from mini_harness.loop.settings import SessionSettings
-from mini_harness.memory import FileMemoryStore, MemoryState
+from mini_harness.memory import CHAR_LIMITS, FileMemoryStore, MemoryState
 from mini_harness.provider import Provider
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.memory import memory_tool_definitions
@@ -435,4 +437,274 @@ async def test_no_change_is_ok_without_write(tmp_path: Path) -> None:
     assert outcome.result.outcome == "OK"
     assert "未产生变化" in outcome.result.content
     assert store.writes == []
+    assert not _audit_dir(tmp_path).exists()
+
+
+# --- 切片 2：审计、参数、预算与围栏 ---------------------------------------
+
+
+class _Gate:
+    def __init__(self, decision: str) -> None:
+        self.decision = decision
+        self.details: list[str] = []
+
+    async def request(self, *, tool_call_id: str, tool_name: str, detail: str) -> str:
+        self.details.append(detail)
+        return self.decision
+
+
+@pytest.mark.asyncio
+async def test_success_appends_one_audit_line_with_digests(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    original = "- 项目用 npm\n- 旧发布脚本\n"
+    (tmp_path / "MEMORY.md").write_text(original, encoding="utf-8")
+    _seed(env, E_DEPENDENCY)
+    _seed_tool_result(env, E_RELEASE)
+    before = [record.model_dump() for record in read_events(env.log.path)]
+
+    outcome = await _consolidate(
+        env,
+        [
+            _op(
+                "replace",
+                old_string="- 项目用 npm",
+                new_string="- 项目用 pnpm",
+                evidence=E_DEPENDENCY,
+            ),
+            _op("remove", old_string="- 旧发布脚本\n", evidence=E_RELEASE),
+        ],
+    )
+
+    assert outcome.result.outcome == "OK"
+    final = (tmp_path / "MEMORY.md").read_text(encoding="utf-8")
+    assert final == "- 项目用 pnpm\n"
+    lines = _audit_file(tmp_path).read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    row = json.loads(lines[0])
+    assert row["schema_version"] == 1
+    assert row["session_id"] == SESSION_ID
+    assert row["scope"] == "project"
+    assert row["before_digest"] == hashlib.sha256(original.encode("utf-8")).hexdigest()
+    assert row["after_digest"] == hashlib.sha256(final.encode("utf-8")).hexdigest()
+    assert row["before_digest"] != row["after_digest"]
+    assert row["sources"] == sorted({E_DEPENDENCY, E_RELEASE})
+    assert [item["action"] for item in row["operations"]] == ["replace", "remove"]
+    assert row["operations"][0]["evidence"] == E_DEPENDENCY
+    assert row["operations"][0]["reason"] == "整理记忆"
+    assert row["operations"][1]["old_string"] == "- 旧发布脚本\n"
+    assert "ts" in row
+    after = [record.model_dump() for record in read_events(env.log.path)]
+    assert after == before
+
+
+@pytest.mark.asyncio
+async def test_audit_sources_are_deduplicated(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+    _seed(env, E_DEPENDENCY)
+
+    outcome = await _consolidate(
+        env,
+        [
+            _op("replace", old_string="甲", new_string="乙", evidence=E_DEPENDENCY),
+            _op("add", content="- 新条目\n", evidence=E_DEPENDENCY),
+        ],
+    )
+
+    assert outcome.result.outcome == "OK"
+    row = json.loads(_audit_file(tmp_path).read_text(encoding="utf-8"))
+    assert row["sources"] == [E_DEPENDENCY]
+    assert len(row["operations"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_audit_failure_keeps_memory_and_says_so(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home" / "consolidations").write_text("占位", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+    _seed(env, E_DEPENDENCY)
+
+    outcome = await _consolidate(
+        env, [_op("replace", old_string="甲", new_string="乙", evidence=E_DEPENDENCY)]
+    )
+
+    assert outcome.result.outcome == "TOOL_IO_FAILED"
+    assert "记忆已写入" in outcome.result.content
+    assert "审计" in outcome.result.content
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "乙\n"
+
+
+@pytest.mark.asyncio
+async def test_parameters_are_rejected_before_reading_the_log(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    env.log.path.unlink()
+    valid = _op("add", content="- 条目\n", evidence=E_DEPENDENCY)
+
+    empty = await _consolidate(env, [])
+    too_many = await _consolidate(
+        env, [_op("add", content=f"- 条目 {index}\n", evidence=E_DEPENDENCY) for index in range(33)]
+    )
+    with_content = await dispatch_call(
+        env.settings.workspace,
+        "memory",
+        {
+            "action": "consolidate",
+            "scope": "project",
+            "operations": [valid],
+            "content": "- 冲突\n",
+        },
+        registry=env.components.tool,
+        session=env,
+    )
+    add_with_operations = await dispatch_call(
+        env.settings.workspace,
+        "memory",
+        {
+            "action": "add",
+            "scope": "project",
+            "content": "- 新条目\n",
+            "operations": [valid],
+        },
+        registry=env.components.tool,
+        session=env,
+    )
+    blank_reason = await _consolidate(
+        env, [_op("add", content="- 条目\n", evidence=E_DEPENDENCY, reason="   ")]
+    )
+
+    assert empty.result.outcome == "TOOL_ARGS_INVALID"
+    assert too_many.result.outcome == "TOOL_ARGS_INVALID"
+    assert with_content.result.outcome == "TOOL_ARGS_INVALID"
+    assert add_with_operations.result.outcome == "TOOL_ARGS_INVALID"
+    assert blank_reason.result.outcome == "TOOL_ARGS_INVALID"
+    assert not _audit_dir(tmp_path).exists()
+
+
+@pytest.mark.asyncio
+async def test_over_budget_rejects_the_batch(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    original = "x" * CHAR_LIMITS["project"]
+    (tmp_path / "MEMORY.md").write_text(original, encoding="utf-8")
+    _seed(env, E_DEPENDENCY)
+
+    outcome = await _consolidate(env, [_op("add", content="- 新条目\n", evidence=E_DEPENDENCY)])
+
+    assert outcome.result.outcome == "MEMORY_FULL"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == original
+    assert not _audit_dir(tmp_path).exists()
+
+
+@pytest.mark.asyncio
+async def test_shrinking_an_oversize_file_is_allowed(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    limit = CHAR_LIMITS["project"]
+    (tmp_path / "MEMORY.md").write_text("AAAA" + "x" * (limit + 9), encoding="utf-8")
+    _seed(env, E_DEPENDENCY)
+
+    outcome = await _consolidate(env, [_op("remove", old_string="AAAA", evidence=E_DEPENDENCY)])
+
+    assert outcome.result.outcome == "OK"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "x" * (limit + 9)
+    assert len(_audit_file(tmp_path).read_text(encoding="utf-8").splitlines()) == 1
+
+
+@pytest.mark.asyncio
+async def test_read_only_sandbox_denies_consolidation(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+    _seed(env, E_DEPENDENCY)
+
+    outcome = await _consolidate(
+        env,
+        [_op("replace", old_string="甲", new_string="乙", evidence=E_DEPENDENCY)],
+        sandbox="read-only",
+    )
+
+    assert outcome.result.outcome == "DENIED_BY_FENCE"
+    assert outcome.fence_code == "SANDBOX_DENIES_WRITE"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "甲\n"
+    assert not _audit_dir(tmp_path).exists()
+
+
+@pytest.mark.asyncio
+async def test_ask_mode_shows_the_batch_and_denial_writes_nothing(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+    _seed(env, E_DEPENDENCY)
+    gate = _Gate("DENIED")
+
+    outcome = await _consolidate(
+        env,
+        [_op("replace", old_string="甲", new_string="乙", evidence=E_DEPENDENCY)],
+        approval="ask",
+        approval_gate=gate,
+    )
+
+    assert outcome.result.outcome == "DENIED_BY_APPROVAL"
+    assert gate.details == ["consolidate project MEMORY.md（1 项）"]
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "甲\n"
+    assert not _audit_dir(tmp_path).exists()
+
+
+@pytest.mark.asyncio
+async def test_ask_mode_approved_writes_the_batch(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+    _seed(env, E_DEPENDENCY)
+    gate = _Gate("APPROVED")
+
+    outcome = await _consolidate(
+        env,
+        [_op("replace", old_string="甲", new_string="乙", evidence=E_DEPENDENCY)],
+        approval="ask",
+        approval_gate=gate,
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "乙\n"
+    assert _audit_file(tmp_path).is_file()
+
+
+@pytest.mark.asyncio
+async def test_plan_mode_denies_without_reading_the_log(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+    env.log.path.unlink()
+
+    outcome = await _consolidate(
+        env,
+        [_op("replace", old_string="甲", new_string="乙", evidence=E_DEPENDENCY)],
+        plan_active=True,
+    )
+
+    assert outcome.result.outcome == "DENIED_BY_PLAN"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "甲\n"
+    assert not _audit_dir(tmp_path).exists()
+
+
+@pytest.mark.asyncio
+async def test_default_actions_do_not_read_the_log_or_create_audit(tmp_path: Path) -> None:
+    env = _env(tmp_path)
+    (tmp_path / "MEMORY.md").write_text("- 旧\n", encoding="utf-8")
+    env.log.path.unlink()
+
+    added = await dispatch_call(
+        env.settings.workspace,
+        "memory",
+        {"action": "add", "scope": "project", "content": "- 新\n"},
+        registry=env.components.tool,
+        session=env,
+    )
+    replaced = await dispatch_call(
+        env.settings.workspace,
+        "memory",
+        {"action": "replace", "scope": "project", "old_string": "- 新", "new_string": "- 更新"},
+        registry=env.components.tool,
+        session=env,
+    )
+
+    assert added.result.outcome == "OK"
+    assert replaced.result.outcome == "OK"
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "- 旧\n- 更新\n"
     assert not _audit_dir(tmp_path).exists()

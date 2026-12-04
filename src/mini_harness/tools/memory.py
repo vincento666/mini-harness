@@ -7,7 +7,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, Literal
+import hashlib
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -181,6 +186,22 @@ def _apply_operations(
     return current, None
 
 
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _append_audit(path: Path, record: dict[str, Any]) -> None:
+    """O_APPEND + fsync：审计只追加、不轮转；失败由调用方映射成 `TOOL_IO_FAILED`。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(record, ensure_ascii=False) + "\n"
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        os.write(descriptor, line.encode("utf-8"))
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def _write_result(scope: str, display: str, updated: str, verb: str) -> ToolResult:
     limit = CHAR_LIMITS[scope]
     size = len(updated)
@@ -249,6 +270,25 @@ def _consolidate(args: MemoryArgs, session: SessionEnv, store: MemoryStore) -> T
         )
     except OSError as error:
         return ToolResult("TOOL_IO_FAILED", f"写 {display} 失败：{error}")
+
+    audit: dict[str, Any] = {
+        "schema_version": 1,
+        "ts": datetime.now(UTC).isoformat(),
+        "session_id": session.log.session_id,
+        "scope": scope,
+        "before_digest": _digest(content),
+        "after_digest": _digest(updated),
+        "sources": sorted({operation.evidence.strip() for operation in operations}),
+        "operations": [operation.model_dump() for operation in operations],
+    }
+    audit_path = session.contracts_home / "consolidations" / f"{session.log.session_id}.jsonl"
+    try:
+        _append_audit(audit_path, audit)
+    except OSError as error:
+        return ToolResult(
+            "TOOL_IO_FAILED",
+            f"记忆已写入 {display}，但审计写入失败：{error}",
+        )
     return _write_result(scope, display, updated, "已巩固")
 
 
