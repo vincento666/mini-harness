@@ -777,6 +777,8 @@ def test_description_explains_consolidate_and_evidence() -> None:
     assert "工具结果" in DESCRIPTION
     assert "摘录" in DESCRIPTION
     assert "原子" in DESCRIPTION
+    assert "仅在用户明确要求" in DESCRIPTION
+    assert "不要每轮追加" in DESCRIPTION
 
 
 def test_truncation_marker_points_to_consolidate() -> None:
