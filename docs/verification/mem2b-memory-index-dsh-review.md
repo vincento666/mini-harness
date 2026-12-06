@@ -3,8 +3,8 @@
 **复核对象**：`openspec/changes/mem2b-memory-index/` 的 proposal / design / spec delta / tasks / verification-contract，以及 `docs/verification/mem2b-memory-index-uat.md`。
 **对照材料**：`openspec/specs/memory/spec.md`、`docs/roadmap.md` 的 MEM 段、`docs/reference/memory.md`、`docs/reference/dsh-alignment-checklist.md`、`docs/process/devops-loop.md` §0.3–§0.4，以及当前只读实现。
 **复核方式**：独立子代理只读审查；不与 proposal 撰写者共享上下文。
-**复核轮次**：第 1 轮（同一契约最多两轮）。
-**结论**：**GAPS**。blocker 2 条，major 5 条，minor 9 条。修完 blocker 与 major 前不进 apply。
+**复核轮次**：第 2 轮（同一契约最多两轮；第 1 轮记录保留在第五节）。
+**结论**：**第 2 轮 PASS**。第 1 轮的 2 个 blocker、5 个 major、9 个 minor 均已在 6319833 中收口或有明确落点；第 2 轮无新增 blocker / major / minor。
 
 ---
 
@@ -171,7 +171,7 @@
 
 ---
 
-## 五、结论
+## 五、第 1 轮结论（历史，保留；第 2 轮见第六节）
 
 - **verdict：GAPS**。
 - blocker：2 条（G-01 索引模式预算 / 截断提示矛盾；G-02 topic 目录与 `dir` 接口未定义）。
@@ -179,3 +179,32 @@
 - minor：9 条（G-08 至 G-16）。
 - 六项检查：②③④⑥ 通过，①⑤ 不通过 / 部分通过；十项 DSH 对齐全部为**无对照**，不声称 aligned。
 - 处理建议：先修 G-01、G-02，再修 G-03 至 G-07；minor 可在同一轮补齐。修完后做第 2 轮复核；同一契约最多两轮，仍不过则升级人裁。
+
+---
+
+## 六、第 2 轮复核记录（6319833）
+
+**复核方式**：重新读取同一组文件；逐条对照第 1 轮 G-01 至 G-16。撰写者已按第 1 轮意见修改契约。ADR 0053 的本体按任务要求留到 apply 阶段，本轮只核对 proposal / tasks 的措辞。
+
+| Gap | 第 2 轮状态 | 收口证据 |
+|---|---|---|
+| G-01 | 已收口 | `specs/memory/spec.md:50`、`:122-124`、`:166-199` 已按 flat / index 分叉截断 marker 与 80% 提示；同时修改了“写入与读取暴露预算压力”与 fencing Requirement；`design.md:129-130` 同步。 |
+| G-02 | 已收口 | `design.md:53-64` 明确 `MemoryDocument.indexed`、`MemoryStore.topic_dir` / `topic_path`、`render_memory(document, *, topic_dir=...)`、`_escape` 与调用方；`proposal.md:41-43` 列了 `components.py` 与 `NullMemoryStore`，`design.md:62-64` 列了 fake store 与 `_maybe_emit_memory`。 |
+| G-03 | 已收口 | `design.md:155-165` 给出 Purpose 修订正文；`tasks.md:23` 的 3.4 指定归档 sync 时改写；`proposal.md:44-45` 记录落点。 |
+| G-04 | 已收口 | `specs/memory/spec.md:203-204` 把 MEM3 改成 flat-only，`:234-237` 增加索引模式拒绝 Scenario；`design.md:106-108` 固定两个方向的 `MEMORY_INDEX_MODE` 详情；`verification-contract.md:21-22` 要求两个方向各一条。 |
+| G-05 | 已收口 | `verification-contract.md:15-17`、`:24-25` 覆盖含 marker 预算、同 slug 多行合并保留首个位置、topic 缺失仍删除、新动作无先读无 CAS；`tasks.md:14` 与 `design.md:141-144` 同步。 |
+| G-06 | 已收口 | `proposal.md:48-50` 列入 `test_tool_registry.py` 与 `test_vocabulary_reachability.py`；`tasks.md:14` 明确同步两个词表测试。 |
+| G-07 | 已收口 | `docs/verification/mem2b-memory-index-uat.md:6-8` 记录关键场次待人工裁决；`verification-contract.md:50-51` 明确未确认不得记为通过。 |
+| G-08 | 已收口 | `verification-contract.md:3` 增一句话目标，`:28-35` 增六条坏法清单。 |
+| G-09 | 已收口 | `verification-contract.md:16-20` 明确先后两步、四个失败分支、不得写成一次原子事务；`specs/memory/spec.md:309-317` 与 `design.md:84-98` 已写清两侧。 |
+| G-10 | 已收口 | `design.md:8-9`、`specs/memory/spec.md:15`、`:298-299`、`:329-332` 写明可选 BOM 与行尾 `\r`；`tasks.md:9`、`verification-contract.md:12` 有判据。 |
+| G-11 | 已收口 | `design.md:10-11` 改为整行正则、禁用裸子串；`specs/memory/spec.md:299-300`、`:334-337` 与 `tasks.md:9`、`verification-contract.md:13` 有判据。 |
+| G-12 | 已收口 | `design.md:61`、`:72-74` 与 `specs/memory/spec.md:14` 要求 `Memory dir` 与正文同一 `_escape`；`verification-contract.md:9` 写“转义后的 `Memory dir`”。 |
+| G-13 | 已收口（按本轮口径） | `proposal.md:47` 与 `tasks.md:22` 均写“部分取代 0048（恢复索引 / topic，保留 no-CAS 与无先读）”，并要求在 0048 的 `Status` 标明；ADR 本体 apply 阶段落盘，符合要求。 |
+| G-14 | 已收口（按本轮口径） | `proposal.md:46-47` 与 `tasks.md:21` 明确同步 MEM2 行与 MEM4 的“前提（索引）仍不存在”；roadmap 本体 apply 阶段改。 |
+| G-15 | 已收口 | `specs/memory/spec.md:305-307` 把“只含”限定为“记忆正文”，并明确 `<system-reminder>` 包装、引导语与 `Memory from:` 沿用；`design.md:72-74` 与 `verification-contract.md:9-11` 同步。 |
+| G-16 | 已收口 | `specs/memory/spec.md:64-67` 补了 `write_topic` / `delete_topic` 必填与互斥，以及其余四个动作 MUST NOT 携带 `topic` / `title` / `summary`。 |
+
+**六项检查重判**：① 通过（G-05 已进契约与 tasks）；②③④⑥ 通过；⑤ 通过（一句话目标与坏法清单已补）；⑥ 通过（仍明确 DSH 无对照，不声称 aligned）。十项 DSH 对齐结论不变：全部**无对照**。
+
+**第 2 轮结论：PASS。仍存在 gap：无。**
