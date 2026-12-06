@@ -20,7 +20,7 @@
 - [x] 3.1 红：`DESCRIPTION` 说明两种模式、按需读路径与模式互斥；80% 提示在索引模式指向 `delete_topic`（seam ②）
 - [x] 3.2 绿：更新 `DESCRIPTION`、`docs/reference/memory.md`、`docs/roadmap.md`（MEM2b 行，并同步 MEM2 行与 MEM4 的「前提（索引）仍不存在」）
 - [x] 3.3 新增 `docs/adr/0053-memory-index-lazy-topics.md`：**部分取代** 0048（恢复索引 / topic，保留 no-CAS 与无先读）；在 0048 的 `Status` 标明被部分取代
-- [ ] 3.4 归档 sync 时按 design §7 改写主规格 Purpose，去掉过时的 CAS / 8 KiB 表述
+- [x] 3.4 归档 sync 时按 design §7 改写主规格 Purpose，去掉过时的 CAS / 8 KiB 表述
 - [x] 3.5 确认没有新增运行时依赖、没有改 A–F 不变量
 
 ## 4. 收尾
