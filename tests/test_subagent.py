@@ -159,7 +159,7 @@ async def test_subagent_writes_its_own_log(tmp_path: Path) -> None:
         DONE,
     ]
 
-    _, outcome = await _run(tmp_path, entries)
+    parent_path, outcome = await _run(tmp_path, entries)
 
     assert outcome.stop_reason == "MODEL_COMPLETED"
     children = _child_paths(tmp_path)
@@ -170,6 +170,8 @@ async def test_subagent_writes_its_own_log(tmp_path: Path) -> None:
     assert start.payload["parent_session_id"] == "s-parent"
     assert start.payload["parent_tool_call_id"] == "c1"
     assert start.payload["depth"] == 1
+    # 项目锚随父会话继承（recall 只在本项目内检索）。
+    assert start.payload["project_root"] == read_events(parent_path)[0].payload["project_root"]
     # spawn 不 fork：子会话的第一条内容就是它的任务，没有父会话的历史。
     messages = read_events(children[0])
     assert [record.type for record in messages[:3]] == [

@@ -19,6 +19,7 @@ from mini_harness.components import SessionComponents, compose_components
 from mini_harness.config import (
     ConfigFailure,
     build_goal_policy,
+    build_memory_options,
     build_registry,
     build_subagent_policy,
     discover_config,
@@ -248,6 +249,9 @@ def assemble(
     goal_policy = build_goal_policy(layered.goal)
     if isinstance(goal_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", goal_policy.detail, EXIT_INVALID_ARGUMENT)
+    memory_options = build_memory_options(layered.memory)
+    if isinstance(memory_options, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", memory_options.detail, EXIT_INVALID_ARGUMENT)
     if provider_name not in PROVIDER_NAMES:
         return Failure(
             "UNKNOWN_PROVIDER",
@@ -321,10 +325,17 @@ def assemble(
     discovery = skill_catalog.snapshot()
     skills = discovery.skills
     # 工具表从装配来：内置定义按配置的白名单筛，未知名与别的配置失败同形。
-    subagent_policy = build_subagent_policy(layered.subagent, skills)
+    subagent_policy = build_subagent_policy(
+        layered.subagent, skills, recall_enabled=memory_options.recall
+    )
     if isinstance(subagent_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)
-    registry = build_registry(layered.tools, skills=skills, subagent_policy=subagent_policy)
+    registry = build_registry(
+        layered.tools,
+        skills=skills,
+        subagent_policy=subagent_policy,
+        recall_enabled=memory_options.recall,
+    )
     if isinstance(registry, ConfigFailure):
         return Failure("INVALID_ARGUMENT", registry.detail, EXIT_INVALID_ARGUMENT)
 

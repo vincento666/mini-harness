@@ -636,3 +636,12 @@
 - Context: `e2-subagent-policy` 真实端点验收把 workspace 与 `MINIHNS_HOME` 都指到 `/tmp`，但没传 `--session-dir`，两份会话日志仍写进了仓库根 `sessions/`（被忽略、不报错，容易误以为证据在临时目录）。`mini.config.toml` 的发现根也锚启动目录而非 workspace。
 - Evidence: `/tmp/e2sp-real` 下无日志，实际在 `sessions/6ed3763f….jsonl` 与 `sessions/81467e50….jsonl`
 - Next use: 验收命令同时钉 `--workspace`、`--session-dir`，配置用 `--config` 显式传；跑完先 `find <tmp> -name '*.jsonl'` 确认证据位置，再读日志。
+
+### L-140
+- Seen: 1
+- Date: 2026-12-06
+- Context: `mem4-transcript-recall`（MEM4）
+- Observation: ① 默认模式的 `session/start.workspace` 是每会话目录，拿它当项目锚会让跨会话检索静默变成空功能；项目锚要用发现根并单独写进日志。② 脱敏必须对整条候选正文先做再取窗口；先截片段再脱敏会把跨边界密钥截半，正则匹配不到。③ `run` 的初始 prompt 只在 `session/start.prompt`，不产生 `user/message`，所以只搜三种记录的召回看不到纯 run 会话的用户原话。
+- Evidence: `docs/verification/mem4-transcript-recall-{real-endpoint,uat,mutation}.md`；UAT F1/F2
+- Next use: 新检索类功能先固定「锚是什么、脱敏在哪一步、哪些记录类型真有正文」；UAT 要有跨边界密钥与纯 run 会话两场
+- Status: inbox

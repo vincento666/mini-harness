@@ -525,6 +525,7 @@ def test_session_start_workspace_is_named_after_the_session(tmp_path: Path) -> N
     start = next(record for record in records if record["type"] == "session/start")
     payload = start["payload"]
     assert Path(str(payload["workspace"])).name == start["session_id"]
+    assert Path(str(payload["project_root"])) == project.resolve()
 
 
 def test_config_and_contracts_still_anchor_the_startup_directory(tmp_path: Path) -> None:

@@ -177,7 +177,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | MEM2t | `memory-thin-tool` | 索引 / lint / split / CAS 太重 | ✅ 2026-12-01 归档 | Hermes 同形调研 + 人裁「薄记忆工具」 | 单工具 add/replace/remove、两文件、2200/1375 字符、冻结注入、`replay` 相等 |
 | MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | ✅ 2026-12-04 归档 | 人裁通过 propose | 一次巩固能纠错并留审计；证据在当前会话流水里唯一命中；会话日志与 `replay` 不变 |
 | MEM2b | `mem2b-memory-index` | 单文件装不下（最小恢复） | ✅ 2026-12-06 归档 | 人裁提前；需求证据未取得 | 索引只注入索引 + `Memory dir`、topic 按需读、flat 零回归、两动作无 CAS、`replay` 相等 |
-| MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
+| MEM4 | `mem4-transcript-recall` | 想不想得起上次 | ✅ 2026-12-07 已归档并合入 `main` | 2026-12-06 人裁提前（触发 0/2）；生产级同规格机制默认关闭且无调用方授权 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
 #### MEM2 Wiki 化与渐进披露（`mem2-memory-wiki`）
 
@@ -205,13 +205,16 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - **落盘与审计**：全部成功才写一次；最终正文与原文相同则不写盘。成功后向 `$MINIHNS_HOME/consolidations/<session_id>.jsonl` 追加一行（前后 digest、sources、operations），O_APPEND + fsync；审计不进会话日志、不参与注入与 `replay`（ADR-0052）。
 - **明确不做**：MERGE / SPLIT、自动剪枝、lint、定时或后台巩固、跨会话引用、CLI 子命令。
 
-#### MEM4 会话流水检索（`mem4-transcript-recall`，待评估）
+#### MEM4 会话流水检索（`mem4-transcript-recall`，✅ 2026-12-07 已归档）
 
 - `recall(query, scope=project, limit)`：扫 `sessions/*.jsonl`，返回 `session_id#seq + 片段`；不建向量，线性 grep（几百份内够用）。
 - **项目过滤**：按 `session/start` 记录的项目锚过滤；`project_root`（发现根）在 MEM4 自己的提案里补，不依赖 MEM2，不能把别的项目日志倒给模型。
 - **脱敏**：命中片段先过密钥 / 令牌正则；大块工具输出只回摘要与 seq；`recall` 自身结果进日志，可审计。
 - **触发**：MEM3 稳定 + ≥ 2 次真实「想不起上次」；隐私评审先过。MEM4 不需要 MEM2 的索引，项目锚在它
   自己的提案里补；MEM2b 恢复的记忆索引只影响注入侧，不改变流水检索的形状。
+- **2026-12-06 人裁**：触发证据实测 0/2，未满足；按「人裁提前」进入 apply，理由是同规格生产机制
+  （DSH `dsh-session-query-sqlite`）默认关闭内容搜索且明写无调用方授权。可搜三类记录、项目 = 发现根、
+  线性扫描 + 200 份上限、`[memory] recall` 默认关闭；代价见 ADR-0054。
 - **补截止**：MEM3 未覆盖的「超限截断后的召回范围」场次留到这里（关键条目被截掉时是否仍能被召回）。
 - **明确不做**：embedding、跨用户、把整段流水当上下文注入。
 

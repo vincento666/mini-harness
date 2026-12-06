@@ -52,6 +52,8 @@ BUILTIN_DEFAULTS: dict[str, Any] = {
     "subagent": None,
     # 目标轮次策略同样只有配置文件一个来源。
     "goal": None,
+    # 记忆开关：只有配置文件一个来源；`None` 等价于 `recall = false`。
+    "memory": None,
     "session_dir": None,
     "workspace": None,
     # 显式 HTTP 代理（`add-http-proxy`）：不给就是直连，与加这个键之前完全一致。
@@ -88,6 +90,7 @@ class EffectiveSettings:
     tools: list[str] | None
     subagent: dict[str, Any] | None
     goal: dict[str, Any] | None
+    memory: dict[str, Any] | None
     session_dir: str | None
     workspace: str | None
     # 显式代理 URL；`None` 是直连。它**不**进 `session/start` 的配置快照（可能含凭据）。

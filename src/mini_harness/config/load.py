@@ -31,6 +31,8 @@ SETTINGS_FIELDS: dict[str, tuple[type[Any], ...]] = {
     "subagent": (dict,),
     # 目标轮次策略：三键嵌套表，形状与校验在 config/assembly.build_goal_policy 里。
     "goal": (dict,),
+    # 记忆开关：目前只有 `recall`（默认关闭），校验在 config/assembly.build_memory_options。
+    "memory": (dict,),
     "session_dir": (str,),
     "workspace": (str,),
     # 价目表：模型名 → 每百万 token 的四类单价；缺省即不做成本估算。
