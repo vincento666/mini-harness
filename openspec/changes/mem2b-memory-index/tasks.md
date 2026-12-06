@@ -27,5 +27,5 @@
 
 - [ ] 4.1 真实端点验收（索引注入、按需读 topic、写入/删除、flat 回归）
 - [ ] 4.2 UAT 验收（独立代理跑与判决；场次手册 `docs/verification/mem2b-memory-index-uat.md`）
-- [ ] 4.3 变异测试一轮（记录 `docs/verification/mem2b-memory-index-mutation.md`）
+- [x] 4.3 变异测试一轮（7/7 杀死，记录 `docs/verification/mem2b-memory-index-mutation.md`）
 - [ ] 4.4 Learning Gate
