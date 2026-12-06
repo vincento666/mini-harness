@@ -8,6 +8,7 @@ preset 的校验与编译只发生在装配期：名字、引用、`allowed_pres
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from mini_harness.config.load import ConfigCode, ConfigFailure
@@ -24,6 +25,7 @@ from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.goal import goal_tool_definitions
 from mini_harness.tools.memory import memory_tool_definitions
+from mini_harness.tools.recall import recall_tool_definitions
 from mini_harness.tools.skill import skill_tool_definitions
 from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
 
@@ -32,6 +34,14 @@ _PRESET_KEYS = frozenset({"tools", "persona", "skills"})
 # preset 的 skills 是一张挂 provider 的表；现在只有 filesystem 一种（ADR-0040）。
 _PRESET_SKILL_KEYS = frozenset({"kind", "dirs"})
 SKILL_KINDS = frozenset({"filesystem"})
+_MEMORY_KEYS = frozenset({"recall"})
+
+
+@dataclass(frozen=True)
+class MemoryOptions:
+    """`[memory]` 节的有效值；目前只有召回开关，默认关闭。"""
+
+    recall: bool = False
 
 
 def _invalid(detail: str, code: ConfigCode = "CONFIG_INVALID_VALUE") -> ConfigFailure:
@@ -42,8 +52,34 @@ def _names_joined(names: Sequence[str]) -> str:
     return " / ".join(names)
 
 
+def _catalog(
+    skills: Sequence[Skill],
+    *,
+    presets: DefaultSubagentPolicy | None = None,
+    recall_enabled: bool = False,
+) -> list[Any]:
+    """内置工具目录的唯一拼装点；preset 校验、白名单与默认工具表都从这里取，保证同源。"""
+    subagent_definitions = (
+        subagent_tool_definitions() if presets is None else subagent_tool_definitions(presets)
+    )
+    return [
+        *file_tool_definitions(),
+        *bash_tool_definitions(),
+        *subagent_definitions,
+        *skill_tool_definitions(skills),
+        *assistant_tool_definitions(),
+        *goal_tool_definitions(),
+        *memory_tool_definitions(),
+        *(recall_tool_definitions() if recall_enabled else ()),
+    ]
+
+
 def _presets(
-    value: Mapping[str, Any], known_tools: frozenset[str], skills: Sequence[Skill]
+    value: Mapping[str, Any],
+    known_tools: frozenset[str],
+    skills: Sequence[Skill],
+    *,
+    recall_enabled: bool,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 已编译的 preset 表；任何形状/引用错误都是配置失败。"""
     unknown = sorted(set(value) - _SUBAGENT_KEYS)
@@ -137,41 +173,47 @@ def _presets(
         personas=personas,
         skill_dirs=skill_dirs,
     )
-    catalog = [
-        *file_tool_definitions(),
-        *bash_tool_definitions(),
-        *subagent_tool_definitions(presets),
-        *skill_tool_definitions(skills),
-        *assistant_tool_definitions(),
-        *goal_tool_definitions(),
-        *memory_tool_definitions(),
-    ]
+    catalog = _catalog(skills, presets=presets, recall_enabled=recall_enabled)
     for preset_id, names in tool_names.items():
         registries[preset_id] = ToolRegistry([tool for tool in catalog if tool.name in names])
     return presets
 
 
-def _known_tools(skills: Sequence[Skill]) -> frozenset[str]:
+def _known_tools(skills: Sequence[Skill], *, recall_enabled: bool) -> frozenset[str]:
     """内置目录里的全部工具名；preset 的工具名校验与 registry 白名单共用这一份。"""
-    definitions = [
-        *file_tool_definitions(),
-        *bash_tool_definitions(),
-        *subagent_tool_definitions(),
-        *skill_tool_definitions(skills),
-        *assistant_tool_definitions(),
-        *goal_tool_definitions(),
-        *memory_tool_definitions(),
-    ]
-    return frozenset(definition.name for definition in definitions)
+    return frozenset(
+        definition.name for definition in _catalog(skills, recall_enabled=recall_enabled)
+    )
 
 
 def build_subagent_policy(
-    raw: Mapping[str, Any] | None, skills: Sequence[Skill] = ()
+    raw: Mapping[str, Any] | None,
+    skills: Sequence[Skill] = (),
+    *,
+    recall_enabled: bool = False,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 子代理策略；未配置时是「继承父组合」的默认策略。"""
     if raw is None:
         return DefaultSubagentPolicy()
-    return _presets(raw, _known_tools(skills), skills)
+    return _presets(
+        raw,
+        _known_tools(skills, recall_enabled=recall_enabled),
+        skills,
+        recall_enabled=recall_enabled,
+    )
+
+
+def build_memory_options(raw: Mapping[str, Any] | None) -> MemoryOptions | ConfigFailure:
+    """`[memory]` 节 → 记忆开关；未知键与非 bool 都是配置失败。"""
+    if raw is None:
+        return MemoryOptions()
+    unknown = sorted(set(raw) - _MEMORY_KEYS)
+    if unknown:
+        return _invalid(f"[memory] 里有未知的键：{_names_joined(unknown)}", "CONFIG_UNKNOWN_KEY")
+    recall = raw.get("recall", False)
+    if not isinstance(recall, bool):
+        return _invalid("[memory] recall 必须是布尔值")
+    return MemoryOptions(recall=recall)
 
 
 def build_goal_policy(raw: Mapping[str, Any] | None) -> GoalPolicy | ConfigFailure:
@@ -225,29 +267,24 @@ def build_registry(
     skills: Sequence[Skill] = (),
     *,
     subagent_policy: DefaultSubagentPolicy | None = None,
+    recall_enabled: bool = False,
 ) -> ToolRegistry | ConfigFailure:
-    """内置六定义（五个文件工具加 `bash`）；`None` 是全开，给了白名单就按内置顺序筛。
+    """内置定义；`None` 是全开，给了白名单就按内置顺序筛。
 
     白名单里的未知名是一条配置失败：工具表不会悄悄少一个，也不会悄悄多一个。
     `subagent` 是 `[subagent]` 节：给了就编译成 preset 表并挂到 `subagent` 工具上；
     装配路径可以传已构建的 `subagent_policy`，两条路径共享同一份 `_known_tools`。
+    `recall_enabled` 只控制 `recall` 是否进目录：关闭时白名单与 preset 引用它都是
+    `UNKNOWN_TOOL_NAME`。
     """
     policy = subagent_policy
     if policy is None and subagent is not None:
-        parsed = build_subagent_policy(subagent, skills)
+        parsed = build_subagent_policy(subagent, skills, recall_enabled=recall_enabled)
         if isinstance(parsed, ConfigFailure):
             return parsed
         policy = parsed
 
-    definitions = [
-        *file_tool_definitions(),
-        *bash_tool_definitions(),
-        *subagent_tool_definitions(policy),
-        *skill_tool_definitions(skills),
-        *assistant_tool_definitions(),
-        *goal_tool_definitions(),
-        *memory_tool_definitions(),
-    ]
+    definitions = _catalog(skills, presets=policy, recall_enabled=recall_enabled)
     if whitelist is None:
         return ToolRegistry(definitions)
     known = {tool.name for tool in definitions}

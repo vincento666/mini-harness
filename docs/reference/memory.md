@@ -51,6 +51,18 @@
 - 成功结果：`N/<上限> 字符（P%）`；`P >= 80` 提示先 `consolidate` 或 `remove` 旧条目。
 - 原子写：同目录临时文件 + fsync + `os.replace`。
 
+## 3.5 会话流水召回（MEM4）
+
+- 新工具 `recall(query, limit=5)`：只读、默认关闭（`[memory] recall = false`；关闭时不进工具表）。
+- 只扫当前 `session_dir`；只认 `session/start.project_root`（发现根 = 启动目录）与当前会话相等的日志；
+  排除当前会话；没有 `project_root` 的旧日志跳过，不拿 `workspace` 兜底。
+- 可搜 `user/message` / `tool/result` / `model/response` 的 `payload.content`；字面、大小写不敏感、
+  空白弹性；先对整条正文脱敏（六类已知形状）再取 **200** 码点片段；最多扫 **200** 份；按 `ts` 倒序。
+- 结果形如 `session_id#seq [type] ts — 片段`，作为普通 `tool/result` 进当前日志；`replay` 不变。
+- 已知限制（UAT F1）：`run` 的初始 prompt 只在 `session/start.prompt`，不产生 `user/message`，所以纯
+  `run` 会话的用户原话不可召回；`chat` / `host` 的 `user/message` 可召回。
+- DSH 的 FTS5 索引、相关性排序、分页与投影过滤都简化掉了，代价与触发条件见 ADR-0054。
+
 ## 4. 注入与状态
 
 `_maybe_emit_memory(env, turn_id)` 在每个 turn 装配前调用：
@@ -85,6 +97,7 @@ flat 不写绝对路径，索引模式写一行 `Memory dir:`（同样转义）�
 | 注入与状态 | `loop/turn_loop.py`：`_maybe_emit_memory`、`_adopt_memory`、`MemoryState` |
 | 折叠 | `events/fold.py` 的 `memory/loaded` 分支；`events/vocabulary.py` |
 | 工具 | `tools/memory.py`；`config/assembly.py` 注册；`tools/dispatch.py` 的按调用 `mutates` |
+| 召回 | `src/mini_harness/recall.py`（扫描/过滤/脱敏/片段）；`tools/recall.py`；`[memory] recall` |
 | 构造点 | `turn_loop.run_session`、`cli/main.py`、`session/host.py`、`tools/subagent.py` |
 
 ## 6. 与主流的对照（2026-12-01 核）
@@ -104,5 +117,5 @@ DSH 没有独立 memory 子系统；这条是 mini 的扩展，不是对齐项�
   `2026-11-30-mem2-memory-wiki/`。
 - MEM3 已落地为 `memory(action="consolidate")`（见 §3）；它不写会话事件，审计行在会话日志之外
   （ADR-0052）。MEM2b（2026-12-06）只恢复索引 + topic 按需读，ADR-0053 部分取代 0048。
-  MEM4（会话流水检索）仍是规划。
+  MEM4（会话流水检索）已落地为默认关闭的 `recall`（ADR-0054）；真实触发证据仍是 0/2，按人裁提前进入。
 - `/memory`、`/remember`、`/forget` 壳面命令仍未实现；它们只调用同一个 `memory` 工具。

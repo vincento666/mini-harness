@@ -74,3 +74,4 @@ async def test_session_start_records_the_run_settings(tmp_path: Path) -> None:
     assert "schema_version" not in payload
     assert Path(payload["workspace"]).is_absolute()
     assert Path(payload["workspace"]) == Path(tmp_path).resolve()
+    assert Path(payload["project_root"]) == Path(tmp_path).resolve()

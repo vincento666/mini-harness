@@ -276,6 +276,7 @@ def build_session_env(
     log = EventLog.create(tmp_path if session_dir is None else session_dir, session_id=session_id)
     settings = SessionSettings(
         workspace=tmp_path if workspace is None else workspace,
+        discovery_workspace=tmp_path if workspace is None else workspace,
         provider_name=provider_name,
         max_steps=max_steps,
         sandbox=sandbox,

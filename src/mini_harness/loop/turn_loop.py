@@ -1077,6 +1077,9 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "compaction_retain_tokens": settings.compaction_retain_tokens,
         "tools": [spec.name for spec in env.components.tool.specs()],
     }
+    if settings.discovery_workspace is not None:
+        # 项目锚 = 发现根（不是会话 workspace）：`recall` 只在这个锚内检索（ADR-0054）。
+        start_payload["project_root"] = str(Path(settings.discovery_workspace).resolve())
     if settings.platform is not None:
         # 平台事实由入口填（ADR-0029）：`session/start` 原样写下去，折叠头部据此出运行环境块。
         start_payload["platform"] = dict(settings.platform)
