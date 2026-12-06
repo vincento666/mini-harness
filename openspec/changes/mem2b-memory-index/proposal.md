@@ -38,12 +38,16 @@ Claude Code auto memory 的「索引启动注入、topic 按需用标准文件�
 
 ## Impact
 
-- 代码：`memory.py`（索引渲染 / topic 路径 / marker / 常量）、`tools/memory.py`（两个新动作、模式互斥、
+- 代码：`memory.py`（索引渲染 / marker / 常量 / `topic_dir`、`topic_path`）、`components.py`
+  （`MemoryStore` 协议与 `NullMemoryStore` 的两个新方法）、`tools/memory.py`（两个新动作、模式互斥、
   结果词）、`loop/turn_loop.py`（索引注入与 `dir` 字段）、`tools/registry.py`（`MEMORY_INDEX_MODE`）。
-- 规格：`memory` 主规格 3 条 MODIFIED、1 条 ADDED。
-- 文档：`docs/reference/memory.md`、`docs/roadmap.md`（MEM2b 行）、ADR 0053（取代 0048）。
+- 规格：`memory` 主规格 5 条 MODIFIED、1 条 ADDED（此前一行误记为 3 条）；归档 sync 时一并修正 Purpose（去掉过时的
+  CAS / 8 KiB 表述）。
+- 文档：`docs/reference/memory.md`、`docs/roadmap.md`（MEM2b 行，并同步 MEM2 行与 MEM4 的
+  「前提（索引）仍不存在」）、ADR 0053（**部分取代** 0048：恢复索引 / topic，保留 no-CAS / 无先读）。
 - 测试：`tests/test_memory_index.py`（store / 注入 / 工具），`test_memory_tool.py` 与
-  `test_memory_consolidation.py` 补模式互斥回归。
+  `test_memory_consolidation.py` 补模式互斥回归，`test_tool_registry.py` 与
+  `test_vocabulary_reachability.py` 同步新结果词与可达路径。
 
 ## Non-goals
 
