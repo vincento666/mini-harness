@@ -1,8 +1,11 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 0053
 ---
 
 # 记忆写入放弃 CAS 与索引，改用唯一子串匹配
+
+> 被 0053 **部分取代**：恢复索引 / topic；no-CAS、无先读与唯一子串匹配仍然有效。
 
 `memory` 从「索引 + topic + 先读后写 + digest CAS」收缩为两个固定文件上的 `add` / `replace` / `remove`：`replace` / `remove` 只要求 `old_string` 在正文中恰好出现一次，不要求本会话先 `read`，也不比较 digest；字符上限改为 project 2200 / user 1375。索引、topic、lint、split 一并删除。
 

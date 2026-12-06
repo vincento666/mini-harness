@@ -23,7 +23,7 @@ from mini_harness.memory import (
 )
 from mini_harness.provider import Provider
 from mini_harness.tools import ToolRegistry
-from mini_harness.tools.memory import memory_tool_definitions
+from mini_harness.tools.memory import DESCRIPTION, memory_tool_definitions
 from tool_harness import dispatch_call
 
 MARKER = MEMORY_INDEX_MARKER
@@ -178,6 +178,13 @@ def test_flat_payload_has_no_index_fields(tmp_path: Path) -> None:
     assert "kind" not in loaded[0]
     assert "dir" not in loaded[0]
     assert "Memory dir" not in str(loaded[0]["content"])
+
+
+def test_description_explains_both_modes_and_on_demand_reading() -> None:
+    assert "索引模式" in DESCRIPTION
+    assert "write_topic" in DESCRIPTION
+    assert "Memory dir" in DESCRIPTION
+    assert "delete_topic" in DESCRIPTION
 
 
 # --- 切片 2：write_topic / delete_topic 与模式互斥 ---------------------------

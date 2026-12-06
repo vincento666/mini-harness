@@ -1,16 +1,23 @@
-# 记忆：薄工具与两个固定文件
+# 记忆：薄工具、索引模式与两个固定 scope
 
 **定位**：对外行为以 `openspec/specs/memory/spec.md` 为准；本文记录「为什么这样」与代码落点。
-2026-12-01 起，记忆层从 MEM2 的「索引 + topic + lint + split + CAS」收缩为 Hermes 同形的薄工具。
+2026-12-01 记忆层收缩为 Hermes 同形的薄工具；2026-12-06（MEM2b）只恢复「索引 + topic 按需读」，
+不恢复 lint / split / CAS / 只读动作。
 
 ## 1. 形状
 
-- 一个 `memory` 工具，做 `add` / `replace` / `remove` / `consolidate`；没有 `read` / `search`，没有 topic。
-- 两个固定文件，`scope` 只映射它们，不接受路径：
+- 一个 `memory` 工具：flat 做 `add` / `replace` / `remove` / `consolidate`；索引模式做
+  `write_topic` / `delete_topic`。没有 `read` / `search` / lint。
+- 索引模式由 `MEMORY.md` 首行 `<!-- mini-memory-index v1 -->` 打开（允许 BOM / CRLF）；topic 在
+  project `<发现根>/.minihns/memory/topics/<slug>.md`、user `$MINIHNS_HOME/memory/topics/<slug>.md`，
+  用标准文件工具按注入的 `Memory dir:` 读。
+- 两个固定索引文件，`scope` 只映射它们，不接受路径：
   - project：`<发现根>/MEMORY.md`（默认模式是启动目录；显式 `--workspace` 时就是该目录）
   - user：`$MINIHNS_HOME/MEMORY.md`（默认 `~/.mini-harness/MEMORY.md`）
 - 会话开始冻结注入：每个 scope 一条 `memory/loaded`，之后文件变化不重发；压缩遮蔽后重读当前文件重发一次。
-- 预算按字符：project **2200**、user **1375**（Hermes 同形）；超限写 `MEMORY_FULL`，`remove` 的缩短写入例外。
+  索引模式只注入索引与 `Memory dir:`，不注入 topic 正文。
+- 预算按字符：project **2200**、user **1375**（Hermes 同形，索引模式含 marker 行）；单 topic **16 KiB**
+  UTF-8 字节；超限写 `MEMORY_FULL`，`remove` 的缩短写入例外。
 - `replay` 只用日志里的 `content`，不读当前文件。
 
 ## 2. 为什么保留工具
@@ -29,10 +36,14 @@
 | `replace` | `old_string` / `new_string` | 唯一子串替换（`new_string` 可为空串） | 0 次 `EDIT_TARGET_NOT_FOUND`；多次 `EDIT_TARGET_AMBIGUOUS` |
 | `remove` | `old_string` | 删除唯一子串；整行删除时连同行尾换行，不残留空行 | 同上 |
 | `consolidate` | `operations`（1-32 项） | 每项 `add` / `replace` / `remove` 都要带 `evidence` 与非空 `reason`；整批原子 | 证据不成立或任一操作失败 `MEMORY_CONSOLIDATION_REJECTED`；超预算 `MEMORY_FULL` |
+| `write_topic` | `topic` / `title` / `summary` / `content` | 原子写 topic，再 upsert 索引行；同 slug 原位替换、多行合并 | 索引或 topic 超限 `MEMORY_FULL`；第二笔失败 `TOOL_IO_FAILED` 且说明 topic 已写入 |
+| `delete_topic` | `topic` | 先删索引行，再删 topic 文件；文件已缺失也算成功 | 索引无此 slug `EDIT_TARGET_NOT_FOUND`；第二笔失败 `TOOL_IO_FAILED` 且说明索引已更新 |
 
-- 四个动作都不要先读，都不做 digest CAS；外部并发改写以最后写入者为准，唯一子串匹配让替换/删除在目标
+- 六个动作都不要先读，都不做 digest CAS；外部并发改写以最后写入者为准，唯一子串匹配让替换/删除在目标
   不存在或不再唯一时安全失败。
-- 四个动作都算写：`read-only` → `DENIED_BY_FENCE`；`ask` → `approval/request`；计划模式 → `DENIED_BY_PLAN`。
+- 六个动作都算写：`read-only` → `DENIED_BY_FENCE`；`ask` → `approval/request`；计划模式 → `DENIED_BY_PLAN`。
+- 模式互斥：flat 下索引动作、索引模式下四个 flat 动作都返回 `MEMORY_INDEX_MODE`；`consolidate` 只支持
+  flat（topic 级巩固 deferred）。
 - `consolidate` 的证据只认当前会话日志里 `user/message` 与 `tool/result` 的 `content`，且必须恰好出现一次；
   `model/response` 不计入，防止模型先自述再引用。成功后向
   `$MINIHNS_HOME/consolidations/<session_id>.jsonl` 追加一行审计（前后 digest、sources、operations），
@@ -56,12 +67,15 @@
   "digest": "sha256:…",
   "bytes": 123,
   "truncated": false,
-  "content": "<system-reminder>…</system-reminder>"
+  "kind": "index",
+  "dir": "/abs/path/memory/topics",
+  "content": "<system-reminder>…Memory dir: …</system-reminder>"
 }
 ```
 
 `MemoryState` 只有 `last_seq` 与 `absent`；resume 时 `_adopt_memory` 从最后一条可见记录回填，旧日志的
-`removed: true` 视为未注入，`kind` / `topics` 多出来也不影响。渲染转义 `</system-reminder>`，不写绝对路径。
+`removed: true` 视为未注入，`kind` / `dir` / `topics` 多出来也不影响。渲染转义 `</system-reminder>`；
+flat 不写绝对路径，索引模式写一行 `Memory dir:`（同样转义）。
 
 ## 5. 代码落点
 
@@ -88,6 +102,7 @@ DSH 没有独立 memory 子系统；这条是 mini 的扩展，不是对齐项�
 - MEM1 / MEM1b / MEM2 的索引、topic、lint、split、CAS 已由 `memory-thin-tool` 删除；历史规格在
   `openspec/changes/archive/2026-11-29-mem1-basic-memory/`、`2026-11-30-mem1b-memory-hygiene/`、
   `2026-11-30-mem2-memory-wiki/`。
-- MEM3 已落地为 `memory(action="consolidate")`（见 §3）；它不恢复索引/topic、不写会话事件，
-  审计行在会话日志之外（ADR-0052）。MEM4（会话流水检索）仍是规划。
+- MEM3 已落地为 `memory(action="consolidate")`（见 §3）；它不写会话事件，审计行在会话日志之外
+  （ADR-0052）。MEM2b（2026-12-06）只恢复索引 + topic 按需读，ADR-0053 部分取代 0048。
+  MEM4（会话流水检索）仍是规划。
 - `/memory`、`/remember`、`/forget` 壳面命令仍未实现；它们只调用同一个 `memory` 工具。

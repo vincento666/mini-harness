@@ -167,7 +167,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 ### MEM 序列：记忆（MEM1 → MEM4）
 
-**一句话**：MEM1 / MEM1b 解决「有没有、干不干净」；MEM2 解决「装不下」，2026-12-01 由 `memory-thin-tool` 收缩为两个固定文件 + 字符上限并归档；MEM3 已按薄工具重新提案（2026-12-04）；MEM4 的前提（索引）仍不存在，需重新评估。
+**一句话**：MEM1 / MEM1b 解决「有没有、干不干净」；MEM2 解决「装不下」，2026-12-01 由 `memory-thin-tool` 收缩并归档，2026-12-06 由 MEM2b 只恢复「索引 + topic 按需读」；MEM3 已按薄工具落地（2026-12-04）；MEM4 是会话流水检索，不依赖记忆索引。
 
 | ID | change | 解决的问题 | 状态 | 进入条件 | 出口判据 |
 |---|---|---|---|---|---|
@@ -176,12 +176,15 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | MEM2 | `mem2-memory-wiki` | 单文件装不下 | ✅ 2026-11-30 归档；2026-12-01 由 `memory-thin-tool` 薄化 | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
 | MEM2t | `memory-thin-tool` | 索引 / lint / split / CAS 太重 | ✅ 2026-12-01 归档 | Hermes 同形调研 + 人裁「薄记忆工具」 | 单工具 add/replace/remove、两文件、2200/1375 字符、冻结注入、`replay` 相等 |
 | MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | ✅ 2026-12-04 归档 | 人裁通过 propose | 一次巩固能纠错并留审计；证据在当前会话流水里唯一命中；会话日志与 `replay` 不变 |
+| MEM2b | `mem2b-memory-index` | 单文件装不下（最小恢复） | 进行中（2026-12-06 propose 复核 PASS） | 人裁提前；需求证据未取得 | 索引只注入索引 + `Memory dir`、topic 按需读、flat 零回归、两动作无 CAS、`replay` 相等 |
 | MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
 #### MEM2 Wiki 化与渐进披露（`mem2-memory-wiki`）
 
 > 历史形状（2026-11-30 归档）。2026-12-01 的 `memory-thin-tool` 已删除索引 / topic / lint / split / CAS；
-> 现状见 `docs/reference/memory.md` 与 `openspec/changes/memory-thin-tool/`。
+> 2026-12-06 的 `mem2b-memory-index` 只恢复索引 + topic 按需读（不恢复 lint / split / CAS / 只读动作，
+> 索引预算改为沿用 2200 / 1375 字符，写入面只有 `write_topic` / `delete_topic`）。现状见
+> `docs/reference/memory.md` 与 `openspec/changes/mem2b-memory-index/`。
 
 - **结构**：`MEMORY.md` 仍是唯一入口，首行标记 `<!-- mini-memory-index v1 -->`；无标记 = 旧扁平模式（全文注入，行为不变）。正文下沉为 topic：项目 `<发现根>/.minihns/memory/topics/<slug>.md`，用户 `$MINIHNS_HOME/memory/topics/<slug>.md`。
 - **索引**：一行 `- [标题](topics/<slug>.md) — 一句话`；预算 **4096 字节 / 32 条**（原「2 KiB / 40 行」在中文下算不过来：40 × ~120 B ≈ 4.8 KiB）。
@@ -207,7 +210,8 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - `recall(query, scope=project, limit)`：扫 `sessions/*.jsonl`，返回 `session_id#seq + 片段`；不建向量，线性 grep（几百份内够用）。
 - **项目过滤**：按 `session/start` 记录的项目锚过滤；`project_root`（发现根）在 MEM4 自己的提案里补，不依赖 MEM2，不能把别的项目日志倒给模型。
 - **脱敏**：命中片段先过密钥 / 令牌正则；大块工具输出只回摘要与 seq；`recall` 自身结果进日志，可审计。
-- **触发**：MEM3 稳定 + ≥ 2 次真实「想不起上次」；隐私评审先过。
+- **触发**：MEM3 稳定 + ≥ 2 次真实「想不起上次」；隐私评审先过。MEM4 不需要 MEM2 的索引，项目锚在它
+  自己的提案里补；MEM2b 恢复的记忆索引只影响注入侧，不改变流水检索的形状。
 - **补截止**：MEM3 未覆盖的「超限截断后的召回范围」场次留到这里（关键条目被截掉时是否仍能被召回）。
 - **明确不做**：embedding、跨用户、把整段流水当上下文注入。
 
