@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>客服 SOP 引擎：你的思路可行吗 · mini-harness 分析页</title>
+<style>
+:root{--bg:#fbfaf7;--panel:#ffffff;--ink:#1c1d1f;--ink2:#4a4d52;--mut:#7a7f87;--dim:#a9adb4;--line:#e4e2dc;--line2:#eeede8;
+--green:#1f7a4d;--green-bg:#e9f5ee;--amber:#9a6400;--amber-bg:#fff4dc;--red:#b3362a;--red-bg:#fdecea;--blue:#1f5fb3;--blue-bg:#e9f0fb;--violet:#6b3fa0;--violet-bg:#f1eaf9;
+--serif:"Noto Serif SC","Songti SC","STSong",serif;--sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;--mono:"JetBrains Mono","SF Mono",Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.8;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px 80px}
+.topbar{position:sticky;top:0;z-index:20;background:rgba(251,250,247,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbar-in{max-width:1120px;margin:0 auto;padding:10px 28px;display:flex;align-items:center;gap:24px}
+.brand{font-family:var(--serif);font-weight:700;font-size:15px;white-space:nowrap}
+.brand span{font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--dim);margin-left:10px}
+.topnav{display:flex;gap:16px;margin-left:auto;font-family:var(--mono);font-size:10.5px;flex-wrap:wrap}
+.topnav a{color:var(--mut);text-decoration:none;padding:3px 0;border-bottom:1px solid transparent}
+.topnav a:hover{color:var(--green);border-color:var(--green)}
+@media (max-width:900px){.topnav{display:none}}
+.hero{padding:56px 0 34px;border-bottom:1px solid var(--line)}
+.kicker{font-family:var(--mono);font-size:10px;letter-spacing:.3em;color:var(--green)}
+h1{font-family:var(--serif);font-weight:900;font-size:40px;line-height:1.25;margin:16px 0 18px}
+h1 em{font-style:normal;color:var(--green)}
+h1 small{display:block;font-family:var(--sans);font-weight:400;font-size:15.5px;color:var(--ink2);line-height:1.85;margin-top:16px;max-width:800px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 22px;font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-top:20px}
+.meta b{color:var(--ink2);font-weight:500}
+.sec{padding:56px 0 10px;border-bottom:1px solid var(--line)}
+.sec:last-of-type{border:0}
+.sec-head{display:grid;grid-template-columns:96px 1fr;gap:18px;margin-bottom:28px}
+.sec-no{font-family:var(--mono);font-size:10px;letter-spacing:.22em;color:var(--dim);padding-top:8px}
+.sec-no b{display:block;font-family:var(--serif);font-size:30px;color:var(--green);letter-spacing:0;margin-bottom:2px}
+h2{font-family:var(--serif);font-weight:700;font-size:28px;line-height:1.35;margin-bottom:10px}
+.lede{color:var(--ink2);max-width:820px}
+h3{font-family:var(--serif);font-weight:700;font-size:19px;margin:34px 0 12px}
+h4{font-size:14.5px;margin:16px 0 6px}
+p{color:var(--ink2)}
+p+p{margin-top:8px}
+.lede b,p b,li b,.card b{color:var(--ink)}
+ul,ol{padding-left:22px;color:var(--ink2)}
+li{margin:4px 0}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:820px){.grid3,.grid2{grid-template-columns:1fr}.sec-head{grid-template-columns:1fr}}
+.card{border:1px solid var(--line);background:var(--panel);padding:18px 20px;border-radius:4px}
+.card h5{font-family:var(--mono);font-size:9.5px;letter-spacing:.18em;color:var(--mut);font-weight:500;margin-bottom:8px}
+.card p{font-size:13.5px}
+.callout{border-left:3px solid var(--green);background:var(--green-bg);padding:16px 20px;margin:20px 0;color:var(--ink2)}
+.callout.amber{border-color:var(--amber);background:var(--amber-bg)}
+.callout.red{border-color:var(--red);background:var(--red-bg)}
+.callout.blue{border-color:var(--blue);background:var(--blue-bg)}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--mut);font-weight:500;text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);white-space:nowrap;background:#f5f4ef}
+td{padding:11px 12px;border-bottom:1px solid var(--line2);color:var(--ink2);vertical-align:top;line-height:1.65}
+td:first-child{color:var(--ink);font-weight:500}
+tr:last-child td{border-bottom:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;padding:1px 8px;border-radius:2px;white-space:nowrap;border:1px solid}
+.t-ok{color:var(--green);border-color:#bfe0cf;background:var(--green-bg)}
+.t-warn{color:var(--amber);border-color:#f0d9a6;background:var(--amber-bg)}
+.t-no{color:var(--red);border-color:#f2c1bc;background:var(--red-bg)}
+.t-blue{color:var(--blue);border-color:#c4d5f0;background:var(--blue-bg)}
+.t-fact{color:var(--violet);border-color:#d9c9ee;background:var(--violet-bg)}
+.t-inf{color:var(--mut);border-color:#d8d8d4;background:#f2f2ef}
+.mono{font-family:var(--mono);font-size:12px;color:var(--ink)}
+.item{border:1px solid var(--line);border-radius:4px;margin-bottom:12px;background:var(--panel);overflow:hidden}
+.item-h{display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:start;padding:14px 18px 10px}
+.item-no{font-family:var(--serif);font-size:22px;font-weight:700;color:var(--dim);line-height:1.2}
+.item-b{padding:0 18px 14px 70px;color:var(--ink2);font-size:13.5px}
+.fix{display:block;margin-top:8px;padding:10px 14px;background:#f5f9f6;border:1px dashed #bfe0cf;color:var(--ink2)}
+.fix b{color:var(--green)}
+figure{margin:22px 0;border:1px solid var(--line);background:var(--panel);padding:18px;border-radius:4px}
+figcaption{font-family:var(--mono);font-size:10.5px;color:var(--mut);margin-top:10px;letter-spacing:.06em}
+pre{font-family:var(--mono);font-size:12px;line-height:1.7;background:#f5f4ef;border:1px solid var(--line);padding:14px 16px;overflow-x:auto;color:var(--ink);border-radius:3px}
+.step{display:grid;grid-template-columns:repeat(6,1fr);gap:0;margin:18px 0}
+.step div{border:1px solid var(--line);border-right:0;background:var(--panel);padding:14px}
+.step div:last-child{border-right:1px solid var(--line)}
+.step b{display:block;font-family:var(--mono);font-size:10px;color:var(--green);letter-spacing:.1em;margin-bottom:6px}
+.step span{font-size:12.5px;color:var(--ink2);line-height:1.6;display:block}
+@media (max-width:900px){.step{grid-template-columns:1fr}.step div{border-right:1px solid var(--line);border-bottom:0}.step div:last-child{border-bottom:1px solid var(--line)}}
+.src{font-size:12.5px;color:var(--ink2)}
+.src li{margin-bottom:6px}
+</style>
+</head>
+<body>
+<div class="topbar"><div class="topbar-in">
+<div class="brand">mini-harness <span>ANALYSIS · 2026-12-02</span></div>
+<nav class="topnav">
+<a href="#s1">结论</a><a href="#s2">拆词</a><a href="#s3">现状对照</a><a href="#s4">逐环节</a><a href="#s5">缺陷</a><a href="#s6">五个担忧</a><a href="#s7">结构风险</a><a href="#s8">业界</a><a href="#s9">推荐架构</a><a href="#s10">方法论</a><a href="#s11">路线</a><a href="#s12">国内产品</a><a href="#s13">核心逻辑</a><a href="#s14">分层与两条路线</a><a href="#s15">生命周期与边界</a><a href="#s16">底座与共用</a><a href="#s17">客服产品实现</a><a href="#s18">分区与引用</a>
+</nav></div></div>
+<div class="wrap">
+
+<div class="hero">
+<div class="kicker">SOP ENGINE FEASIBILITY REVIEW</div>
+<h1>客服 SOP 引擎：你的思路<em>方向成立</em>，但要把「目标的状态机」和「步骤的状态机」拆成两层</h1>
+<small>本页评估「skill 承载静态 SOP schema + 渐进披露 + goal 驱动步进 + 状态机做真理源」这一构想。结论是可行，前提是补上四件 mini 目前没有的东西：持久的 SOP 实例状态、由系统而非模型判定并通过的步进门禁、按步骤强制的工具白名单、以及不依赖模型自述的完成判定。</small>
+<div class="meta"><span>日期 <b>2026-12-02</b></span><span>更新 <b>2026-12-03（裁决 + 国内产品调研）</b></span><span>性质 <b>分析报告 · 不是规格</b></span><span>依据 <b>mini 源码文档 + 公开行业资料</b></span><span>标注 <b><span class="tag t-fact">事实</span> <span class="tag t-inf">推断</span></b></span></div>
+</div>
+
+<div class="callout" style="margin-top:24px;border-color:#1f5fb3;background:var(--blue-bg)"><b>裁决记录（2026-12-03，人）：</b>① 沿用已有 goal 框架不动，另做一套轻量驱动 + 代码化 SOP 状态机；② SOP 引擎放在实验分支、作为独立于 mini 本体的扩展模块——「完成只能由模型声明」与 SOP 设计的矛盾由此消解：扩展模块不改 M13 语义，goal 保持原样，SOP 状态机用自己的终态与驱动。第 11 节分叉表中的分叉 1、2 按此口径关闭。</div>
+
+<!-- 1 -->
+<div class="sec" id="s1"><div class="sec-head"><div class="sec-no">SECTION<b>01</b></div><div><h2>结论先行</h2><p class="lede">整体判定分三句：能用、要改、有边界。</p></div></div>
+<div class="grid3">
+<div class="card"><h5>能用</h5><p><span class="tag t-fact">事实</span> mini 已经具备 SOP 引擎的大部分底座：事件日志唯一真源与 <span class="mono">replay</span>、goal 轮次驱动与硬上限、审批门与围栏、技能发现与按需加载、人话优先的消息队列。业界主流做法（LangGraph 式状态图、Decagon 的 AOP、Sierra 的声明式目标 + 确定性护栏）与你的构想同构：模型管语言，代码管状态转移。</p></div>
+<div class="card"><h5>要改</h5><p><span class="tag t-inf">推断</span> 你的方案里「goal 步进到下个状态」这一步在 mini 里不成立：goal 的相位只有 <span class="mono">active / paused / blocked / complete</span>，它回答「要不要再开一轮」，不回答「现在走到第几步」。必须新增一个持久的 SOP 实例状态，goal 退为「驱动器」。</p></div>
+<div class="card"><h5>有边界</h5><p><span class="tag t-inf">推断</span> SOP 的形状要限定为「主干 + 例外出口 + 有界重试」的树。需要任意图、自由循环、多 SOP 并行编排的场景，超出本方案，也触碰项目「不做图引擎」的红线。</p></div>
+</div>
+<div class="callout amber"><b>最要紧的一条缺陷：</b><span class="tag t-fact">事实</span> mini 文档明写「完成只能由模型声明，harness 无法验证」。对通用目标这是合理取舍；对客服 SOP 它是作弊口——模型可以直接调 <span class="mono">update_goal complete</span> 跳过后续步骤。SOP 的完成必须改为「状态机到达终态」这一系统事件，而不是模型的一句话。</div>
+</div>
+
+<!-- 2 -->
+<div class="sec" id="s2"><div class="sec-head"><div class="sec-no">SECTION<b>02</b></div><div><h2>先拆词：两种状态机不是一回事</h2><p class="lede">你的构想把两样东西压在了「goal」一个词上。先把它们拆开，后面的问题才说得清。</p></div></div>
+<div class="grid2">
+<div class="card"><h5>目标生命周期状态机（mini 已有）</h5><p><b>类比：</b>一张验收单的流转状态——「在做、暂停、卡住、完成」。它只管一件事：要不要自动再开一轮。</p><p><span class="tag t-fact">事实</span> 相位只有四个；每次转移 <span class="mono">revision + 1</span>；写点唯一，只通过 <span class="mono">goal/updated</span> 事件整值快照落日志；轮后判定顺序固定（失败收尾 → 额度用尽 → 未决问题 → 停滞 → 继续）。</p><p>它<b>没有</b>「第几步」「已收集哪些字段」「上一步是否通过」这些概念。</p></div>
+<div class="card"><h5>SOP 步骤状态机（你要建的）</h5><p><b>类比：</b>办事窗口墙上那张流程图上的「您正在第 3 步」。它回答：现在在哪一步、这一步的进入条件是否满足、退出条件由谁判定、下一步去哪。</p><p><span class="tag t-inf">推断</span> 它需要自己的持久状态：当前步骤、已采集槽位、各步尝试次数、等待对象、绑定的事实（工具结果引用）。这份状态同样以整值快照写日志、同样用折叠函数读回——照 goal 的现成做法。</p></div>
+</div>
+<h3>其他几个词</h3>
+<ul>
+<li><b>步进门禁（gate）：</b>工序之间的质检站。一段确定性代码，只读「工具结果里的字段」，输出通过或不通过。它不是写给模型看的提示。</li>
+<li><b>渐进式披露：</b>只把技能目录放桌上，用到哪本再取哪本。<span class="tag t-fact">事实</span> mini 启动时只注入技能的名字与描述，正文由 <span class="mono">skill</span> 工具按需读入日志。</li>
+<li><b>意图路由：</b>前台分诊。判断这句话该进哪张流程图，或者只是闲聊。</li>
+<li><b>LangGraph 式机制：</b><span class="tag t-fact">事实</span> 用带类型的 State、节点、条件边组成图，每步之后保存检查点，可在任意节点中断等待人工输入后再恢复。它的价值是「状态显式、转移可审计、中断可恢复」。</li>
+</ul>
+</div>
+
+<!-- 3 -->
+<div class="sec" id="s3"><div class="sec-head"><div class="sec-no">SECTION<b>03</b></div><div><h2>mini 现状对照：哪些能直接用，哪些是缺口</h2><p class="lede">左列是 SOP 引擎需要的能力，右列是 mini 今天的真实状态。本表事实部分出自 <span class="mono">docs/reference/goal-rounds.md</span> 与 <span class="mono">plan-and-todo.md</span>。</p></div></div>
+<div class="tbl-wrap"><table>
+<tr><th>SOP 引擎需要的能力</th><th>mini 现状</th><th>判定</th></tr>
+<tr><td>状态唯一真源、可回放</td><td>JSONL 只追加日志；<span class="mono">fold_goal</span> 从日志全量折叠出当前状态，不受上下文压缩影响</td><td><span class="tag t-ok">直接复用</span> 照此模式新建 SOP 折叠</td></tr>
+<tr><td>自动多轮推进</td><td>goal 轮次驱动，<span class="mono">max_rounds</span> 硬顶（缺省 32），停滞闸门（连续 2 轮零工具调用解武装）</td><td><span class="tag t-ok">直接复用</span> 作为驱动器</td></tr>
+<tr><td>人工确认与审批</td><td><span class="mono">ask_user</span>；写操作默认 <span class="mono">approval: ask</span>；子代理不继承放行</td><td><span class="tag t-ok">直接复用</span></td></tr>
+<tr><td>SOP 文本按需加载</td><td>技能四级根发现、同名高优先、正文按需进日志</td><td><span class="tag t-ok">直接复用</span></td></tr>
+<tr><td>「现在在第几步」持久化</td><td>无。goal 相位不含步骤；todo 在每个轮首清空，不跨轮</td><td><span class="tag t-no">缺口</span> 新增 SOP 实例快照</td></tr>
+<tr><td>步骤完成由系统判定</td><td>goal 完成只能由模型声明</td><td><span class="tag t-no">缺口</span> 门禁判定 + 终态联动</td></tr>
+<tr><td>每步只允许特定工具</td><td>工具表按会话装配，不按步骤裁剪</td><td><span class="tag t-no">缺口</span> 步骤级白名单，在管线守卫段强制</td></tr>
+<tr><td>跨轮等待的状态</td><td>未决问题只在本轮内有效，不跨轮继承</td><td><span class="tag t-warn">改造</span> 等待对象记入 SOP 快照</td></tr>
+<tr><td>同一阻碍连续计数</td><td><span class="mono">blocked</span> 门槛数的是总轮数，不是「同一阻碍连续 N 轮」（文档已记为名不副实）</td><td><span class="tag t-warn">改造</span> SOP 层自带每步尝试计数</td></tr>
+<tr><td>多流程并行</td><td>单目标（ADR-0042）；并行调度已延后</td><td><span class="tag t-warn">边界</span> 一会话一个进行中的 SOP</td></tr>
+<tr><td>动作幂等</td><td>工具无幂等键</td><td><span class="tag t-no">缺口</span> 有副作用的业务工具需要</td></tr>
+</table></div>
+</div>
+
+<!-- 4 -->
+<div class="sec" id="s4"><div class="sec-head"><div class="sec-no">SECTION<b>04</b></div><div><h2>你的流程逐环节判定</h2><p class="lede">把你的描述拆成六个环节，逐个判断。</p></div></div>
+<div class="step">
+<div><b>① 建 SOP</b><span>自然语言对话创建 skill，同时生成 SOP schema，可即时渲染流程图</span></div>
+<div><b>② 分诊</b><span>用户消息进来，做意图识别，命中 skill</span></div>
+<div><b>③ 加载</b><span>渐进式披露，把 SOP 载入上下文</span></div>
+<div><b>④ 启动</b><span>读 SOP 步骤计划，创建 goal</span></div>
+<div><b>⑤ 步进</b><span>满足节点条件则状态机推进，更新 goal</span></div>
+<div><b>⑥ 完成</b><span>走完 SOP</span></div>
+</div>
+<div class="tbl-wrap"><table>
+<tr><th>环节</th><th>判定</th><th>说明</th></tr>
+<tr><td>① 自然语言建 SOP</td><td><span class="tag t-warn">可行但要加闸</span></td><td><span class="tag t-inf">推断</span> 生成结果不能直接上线。需要三道闸：静态校验（所有错误路径都通向终态、无不可达状态）、人看图确认、一组测试对话跑通。业界同类产品同样把「自然语言易改」列为主要治理难题。</td></tr>
+<tr><td>② 意图识别 → skill</td><td><span class="tag t-warn">可行但要兜底</span></td><td>识别可以是独立一步，也可以交给主 agent，两种都有人用。必须有低置信度兜底：不启动任何 SOP，走通用问答或升级。</td></tr>
+<tr><td>③ 渐进式加载</td><td><span class="tag t-ok">成立</span></td><td>与 mini 现状一致。注意正文必须进日志，否则回放会随技能文件变化而失配。</td></tr>
+<tr><td>④ 读取计划并创建 goal</td><td><span class="tag t-warn">要改</span></td><td><span class="tag t-fact">事实</span> 创建 goal 要求在人类开口的轮里进行。如果 SOP 由 goal 轮自动启动会被拒。另外计划不能落在 todo 上——它每轮清空。</td></tr>
+<tr><td>⑤ 状态机决定能否步进</td><td><span class="tag t-warn">要补</span></td><td>方向正确，但 mini 目前没有门禁判定器，也没有步骤状态。这两件是本方案的核心新增。</td></tr>
+<tr><td>⑥ 完成</td><td><span class="tag t-no">要改</span></td><td>不能沿用「模型声明完成」。完成必须由 SOP 到达终态触发。</td></tr>
+</table></div>
+</div>
+
+<!-- 5 -->
+<div class="sec" id="s5"><div class="sec-head"><div class="sec-no">SECTION<b>05</b></div><div><h2>具体缺陷清单</h2><p class="lede">按严重度排序。每条附一个修正方向，均属 <span class="tag t-inf">推断</span>。</p></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">1</div><div><b>完成权在模型手里</b></div><span class="tag t-no">高</span></div><div class="item-b">模型可在任意轮调 <span class="mono">update_goal complete</span>。SOP 中途被「宣布完成」时，后续步骤被跳过，日志里看不出异常。<span class="fix"><b>修正：</b>SOP 运行期间，goal 的完成由状态机到达终态这一系统事件触发；模型对该 goal 的 <span class="mono">complete</span> 调用改为结果词拒绝。这会改变 M13 的一条既定语义，需要人裁并立 ADR。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">2</div><div><b>没有步骤状态，todo 当不了载体</b></div><span class="tag t-no">高</span></div><div class="item-b"><span class="tag t-fact">事实</span> todo 表每轮开头清空，goal 轮同样清空；跨轮连续性靠模型历史，而历史可能被压缩遮蔽。SOP 进度若靠模型「记得」，压缩一次就丢。<span class="fix"><b>修正：</b>新增 SOP 实例快照事件（整值替换，照 <span class="mono">goal/updated</span>），每轮装配时把「当前步骤 + 本步允许的工具 + 待采集字段」注入受保护位置。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">3</div><div><b>门禁读什么、信什么没有定义</b></div><span class="tag t-no">高</span></div><div class="item-b">如果门禁看模型的叙述，模型说「已核验身份」就能过。<span class="fix"><b>修正：</b>门禁只读绑定到该步骤的那一条工具结果（按步骤编号与调用编号定位，从日志折叠取值，不从上下文取）。模型文本永远不是证据。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">4</div><div><b>工具不按步骤限制</b></div><span class="tag t-no">高</span></div><div class="item-b">即使门禁把关，模型仍可在第一步就调用退款工具。门禁拦的是「推进」，拦不住「提前执行」。<span class="fix"><b>修正：</b>每个步骤声明允许的工具，在工具管线的守卫段强制；不在白名单内的调用返回结果词，副作用不发生。这与 mini 计划模式在派发前硬拦写工具的做法同一机制。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">5</div><div><b>「挑着过门禁」</b></div><span class="tag t-warn">中</span></div><div class="item-b">模型可以对判定脚本换参数反复调用，直到某次结果通过。<span class="fix"><b>修正：</b>判定类调用的参数由 SOP 清单固定或只能引用已采集槽位，不接受模型自由填写；同一失败的判定重试要计数并封顶。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">6</div><div><b>等待状态不跨轮</b></div><span class="tag t-warn">中</span></div><div class="item-b"><span class="tag t-fact">事实</span> 未决问题只在本轮有效，日志里有「问了」未必配对「答了」。客户隔天再来，SOP 不知道自己在等什么。<span class="fix"><b>修正：</b>把「等待对象、等待的问题、等待起因」写进 SOP 快照；回答到来时由 harness 配对并推进，不靠模型回忆。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">7</div><div><b>SOP 中途被改版</b></div><span class="tag t-warn">中</span></div><div class="item-b">运行到一半，skill 文件更新了，步骤编号对不上。<span class="fix"><b>修正：</b>SOP 启动时把清单版本与内容哈希写进启动事件，整个运行期绑定该版本；改版只对新启动的 SOP 生效。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">8</div><div><b>生成 schema 的可靠性未验证</b></div><span class="tag t-warn">中</span></div><div class="item-b">自然语言生成的清单可能缺错误分支、含不可达状态、或与政策文本矛盾。<span class="fix"><b>修正：</b>上线前跑静态检查 + 回归对话集；skill 包内放测试用例目录，改清单必须重跑。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">9</div><div><b>模型可改写 SOP 文件本身</b></div><span class="tag t-warn">中</span></div><div class="item-b">若工作区写权限覆盖技能目录，模型运行中可以改规则文件。<span class="fix"><b>修正：</b>技能目录对会话只读（围栏路径边界），或依赖「会话启动时快照」的既有语义并在文档中写明。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">10</div><div><b>有副作用的动作不幂等</b></div><span class="tag t-warn">中</span></div><div class="item-b">重试或恢复后重复出票、重复退款。<span class="fix"><b>修正：</b>执行类步骤带幂等键（SOP 实例号 + 步骤号），由业务工具侧保证只生效一次。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">11</div><div><b>每轮重新加载 SOP 的上下文开销</b></div><span class="tag t-warn">低</span></div><div class="item-b">长 SOP 的正文每轮占用预算。<span class="fix"><b>修正：</b>正文只在启动时加载一次进日志；每轮只注入当前步骤的精简说明。</span></div></div>
+
+<div class="item"><div class="item-h"><div class="item-no">12</div><div><b>步骤建得太细会把模型框死</b></div><span class="tag t-warn">低</span></div><div class="item-b">业界经验是按「阶段」建模，不按模型的每一步推理建模；阶段内的细节交给模型。<span class="fix"><b>修正：</b>清单只写业务阶段与门禁，不写「模型应该先想什么」。</span></div></div>
+</div>
+
+<!-- 6 -->
+<div class="sec" id="s6"><div class="sec-head"><div class="sec-no">SECTION<b>06</b></div><div><h2>你点名的五个问题</h2><p class="lede">逐条给出问题根源与处理方式。</p></div></div>
+<div class="grid2">
+<div class="card"><h5>异常分支跳转</h5><p>把异常分为三类，各有固定去向：<b>业务例外</b>（不符合条件）走清单里预先声明的出口，去升级或去替代步骤；<b>系统故障</b>（工具超时、供应商错误）走有界重试，耗尽后升级；<b>输入不清</b>走澄清，澄清次数封顶。清单里不允许没有出口的错误分支，这是上线前的静态检查项。</p></div>
+<div class="card"><h5>错误处理</h5><p>沿用 mini「失败也是结果」的原则：门禁不过、脚本拒绝、超时都写成结果词进日志，不抛异常。每一步有独立的尝试计数；先想「这一步失败怎么撤销」，再想怎么做。恢复时从日志折叠出当前步骤继续，不从头来。</p></div>
+<div class="card"><h5>多意图跳转</h5><p>客户在 SOP 中途换话题有四种情况：只是插问（答完留在原步）、想换一件事、想放弃、或者一句话里有两件事。建议规则：一会话只有一个进行中的 SOP；插问不改状态；换事则把当前 SOP 置为挂起并可恢复；多意图拆成队列依次处理。多条消息同时到达时沿用「人话优先、轮边界处理」的既有规则。</p></div>
+<div class="card"><h5>杜绝模型作弊与私改状态</h5><p>原则是「模型只能提议，不能执行转移」。具体五条：状态唯一写点是 harness 的折叠与判定代码；门禁只读工具结果；工具按步骤限制；创建、编辑、挂起 SOP 只能在人类开口的轮里发生；判定脚本参数不接受模型自由填写。另加对抗测试：诱导性对话下断言「工具返回拒绝」，而不是断言「模型回答得体」。</p></div>
+<div class="card"><h5>任务状态审查</h5><p>三层：运行时，每步留下「谁判定、依据哪条结果、去向哪里」的记录；事后，用回放重算整条轨迹，并与启动时声明的步骤清单逐项比对，找出被跳过的步骤；抽查，由独立评审代理（非执行者）按会话抽样判决。要诚实的一点：日志由被审系统自己写，它能证明「记录了什么」，对第三方而言不是外部见证。</p></div>
+</div>
+</div>
+
+<!-- 7 -->
+<div class="sec" id="s7"><div class="sec-head"><div class="sec-no">SECTION<b>07</b></div><div><h2>结构性风险</h2><p class="lede">这些不是实现细节，是方案成立与否的前提。</p></div></div>
+<ol>
+<li><b>与「不做图引擎」红线的张力。</b>一旦 SOP 需要回边、并行分支、跨 SOP 跳转，就是在造图引擎。守住的办法是限定形状：主干 + 例外出口 + 有界重试；超出形状的 SOP 要么重构，要么保留为不带状态机的软引导。</li>
+<li><b>与 M13 既定语义的冲突。</b>「完成只能由模型声明」「单目标」「创建 goal 须在人类轮」三条都会被 SOP 引擎触动。每一条都要人裁并留 ADR，不能在实现里顺手放宽。</li>
+<li><b>两层状态机的一致性。</b>goal 相位与 SOP 步骤状态可能不一致（例如 goal 被人暂停，但 SOP 仍在等客户回答）。需要明确一条主从关系：SOP 状态是事实，goal 只反映「是否继续驱动」。</li>
+<li><b>成本从画图转移到写代码。</b>每个判定都要有脚本或工具，每个动作都要幂等键。政策成文的领域这是搬移成本；纯经验型 SOP 短期不划算。</li>
+<li><b>自然语言建 SOP 的治理错觉。</b>「业务人员自己改」听起来美好，但业界实践显示关键分支仍需结构化节点与回归测试。产品上必须把「可改」与「可上线」分开。</li>
+<li><b>自我记录的审计边界。</b>对需要对外举证的场景，运行时内的日志不够，需要运行时之外的执行点或签名回执。</li>
+</ol>
+</div>
+
+<!-- 8 -->
+<div class="sec" id="s8"><div class="sec-head"><div class="sec-no">SECTION<b>08</b></div><div><h2>业界怎么做：四条技术路线</h2><p class="lede">2026 年公开资料里，客服 SOP 的实现方式可以归为四条路线。它们正在收敛到同一个共识：<b>模型负责理解、澄清与措辞；代码负责规则、工具访问、状态转移与合规措辞。</b></p></div></div>
+<div class="tbl-wrap"><table>
+<tr><th>路线</th><th>代表</th><th>做法</th><th>长处</th><th>短板</th></tr>
+<tr><td>A. 对话树 + 拖拽式流程</td><td>Coze、HiAgent 一类低代码平台</td><td>人预先画节点连线，意图识别后走固定分支</td><td>确定、可审计、业务人员能改</td><td>遇到模板外输入就卡住；资产锁在平台</td></tr>
+<tr><td>B. 代码定义的状态图</td><td>LangGraph、各类自研状态机</td><td>带类型的状态 + 节点 + 条件边；每步存检查点；可在任意节点中断等人</td><td>状态显式、转移可审计、中断可恢复</td><td>前期设计成本高；状态机过严会限制模型</td></tr>
+<tr><td>C. 商用客服 agent 平台的「流程定义」</td><td>Decagon、Salesforce Agentforce、Sierra、Ada</td><td>自然语言或声明式写流程，编译或映射为结构化节点执行</td><td>兼顾业务可改与关键节点确定</td><td>黑盒、依赖厂商；审计深度常被用户诟病</td></tr>
+<tr><td>D. Harness 原生（你的路线）</td><td>mini-harness、技能 + 目标类 harness</td><td>SOP 作为技能包；状态进 harness 日志；门禁与护栏在工具层</td><td>资产在自己仓库；全程可回放；模型可换</td><td>需自建 SOP 实例、门禁、步骤级工具限制</td></tr>
+</table></div>
+
+<h3>路线 C 的几家做法（公开资料，多为二手或厂商自述）</h3>
+<ul class="src">
+<li><b>Decagon 的 AOP（Agent Operating Procedure）：</b>用自然语言写客服流程，编译为可执行代码；流程里含结构化节点，对应身份核验、必填字段、资格判定、升级条件、工具执行这些可重复的检查点；有辅助工具把粗略想法生成 AOP 草稿；并配有持续质量监测层。运营反馈里反复出现的抱怨是「难以审计 agent 为什么做了某个决定」。</li>
+<li><b>Salesforce Agentforce：</b>据一篇架构综述，它提供脚本式与图式两种流程定义，并对工具调用做确定性门控。此条仅见单一来源，可信度有限。</li>
+<li><b>Sierra：</b>Agent SDK 采用声明式目标 + 确定性护栏 + 可组合技能 + 持续集成；另设监督型 agent 检查实时对话；把大规模模拟测试作为卖点。有报道称其护栏强度依赖配置。</li>
+<li><b>Ada：</b>用结构化的「剧本」定义多步流程，结合意图分类。</li>
+</ul>
+
+<h3>三点可借鉴的共识</h3>
+<div class="grid3">
+<div class="card"><h5>状态机不信任模型</h5><p>模型返回的「下一步」只当作建议；运行时把它映射到合法转移，映射不上就报错或进入安全默认状态。</p></div>
+<div class="card"><h5>混合执行</h5><p>已知路径走确定性流程，低置信度或复杂情况进入受约束的 agent，最后统一经过确定性校验与人工升级触发。</p></div>
+<div class="card"><h5>先描述流程，再选框架</h5><p>问三个问题：一次运行持续多久、谁必须审批、某步失败会怎样。答案决定需要多重的状态机制。</p></div>
+</div>
+</div>
+
+<!-- 9 -->
+<div class="sec" id="s9"><div class="sec-head"><div class="sec-no">SECTION<b>09</b></div><div><h2>推荐架构（推断）</h2><p class="lede">在你思路上做的最小改动：把 SOP 状态机立为真理源，goal 降为驱动器，门禁与工具限制放到 harness 强制层。</p></div></div>
+<figure>
+<svg viewBox="0 0 1000 480" width="100%" role="img" aria-label="SOP 引擎分层架构图">
+<defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#7a7f87"/></marker></defs>
+<rect x="0" y="0" width="1000" height="60" rx="4" fill="#e9f0fb" stroke="#c4d5f0"/>
+<text x="18" y="25" font-size="13" font-weight="700" fill="#1f5fb3" font-family="PingFang SC">接入层（客服平台负责）</text>
+<text x="18" y="46" font-size="12" fill="#4a4d52" font-family="PingFang SC">渠道接入 · 会话映射 · 转人工队列 · 坐席 · 质检 —— mini 只收发消息与升级信号</text>
+<rect x="0" y="80" width="1000" height="60" rx="4" fill="#f1eaf9" stroke="#d9c9ee"/>
+<text x="18" y="105" font-size="13" font-weight="700" fill="#6b3fa0" font-family="PingFang SC">分诊与编排层</text>
+<text x="18" y="126" font-size="12" fill="#4a4d52" font-family="PingFang SC">意图识别与置信度兜底 · 命中 skill 后渐进披露 · 启动 SOP 实例（绑定清单版本）</text>
+<rect x="0" y="160" width="1000" height="70" rx="4" fill="#e9f5ee" stroke="#bfe0cf"/>
+<text x="18" y="185" font-size="13" font-weight="700" fill="#1f7a4d" font-family="PingFang SC">SOP 状态机（真理源，mini 新增）</text>
+<text x="18" y="207" font-size="12" fill="#4a4d52" font-family="PingFang SC">当前步骤 · 已采集字段 · 每步尝试次数 · 等待对象 —— 整值快照写日志，折叠函数读回</text>
+<text x="18" y="224" font-size="12" fill="#4a4d52" font-family="PingFang SC">转移规则 = 纯函数：输入快照 + 绑定的工具结果，输出新快照或拒绝</text>
+<rect x="0" y="250" width="1000" height="70" rx="4" fill="#fff4dc" stroke="#f0d9a6"/>
+<text x="18" y="275" font-size="13" font-weight="700" fill="#9a6400" font-family="PingFang SC">强制层（harness 执行，模型绕不过）</text>
+<text x="18" y="297" font-size="12" fill="#4a4d52" font-family="PingFang SC">步进门禁：只读工具结果字段 · 步骤级工具白名单：在管线守卫段拦截 · 审批门 · 围栏</text>
+<text x="18" y="314" font-size="12" fill="#4a4d52" font-family="PingFang SC">幂等键 · 轮次上限与停滞闸门（沿用 goal 驱动器）</text>
+<rect x="0" y="330" width="1000" height="70" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<text x="18" y="355" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">模型层（只提议，不执行转移）</text>
+<text x="18" y="377" font-size="12" fill="#4a4d52" font-family="PingFang SC">理解诉求 · 追问 · 解释选项 · 组织措辞 · 在当前步骤允许的工具内发起调用</text>
+<rect x="0" y="410" width="1000" height="70" rx="4" fill="#f5f4ef" stroke="#e4e2dc"/>
+<text x="18" y="435" font-size="13" font-weight="700" fill="#4a4d52" font-family="PingFang SC">执行底座与记录</text>
+<text x="18" y="457" font-size="12" fill="#4a4d52" font-family="PingFang SC">确定性脚本（政策、金额、资格）· 业务工具 · JSONL 日志与回放 · 评审代理抽查</text>
+</svg>
+<figcaption>图 1 · 分层：越靠上的层越贴近业务，越靠下的层越确定。SOP 状态机是唯一知道「走到哪」的地方；强制层包在模型层外面，模型绕不过。</figcaption>
+</figure>
+
+<h3>一轮里发生了什么</h3>
+<ol>
+<li>消息进入。分诊判断：推进当前 SOP、插问、新意图、还是放弃。</li>
+<li>装配上下文。从日志折叠出 SOP 快照，把「当前步骤、允许工具、待采集字段」注入受保护位置。</li>
+<li>模型在允许的工具内行动。白名单外的调用在守卫段被拒，返回结果词。</li>
+<li>工具结果落日志。</li>
+<li>轮尾收尾时，门禁读取绑定到本步的工具结果，调用转移纯函数：通过则前进一步；不通过则按清单声明的出口处理（重试计数加一、澄清、或升级）。</li>
+<li>到达终态：SOP 写完成，并联动 goal 收尾；需要升级时发出带完整上下文的升级信号。</li>
+</ol>
+
+<h3>数据形状草案</h3>
+<pre>{
+  "sop": {
+    "run_id": "…", "skill": "ca-refund", "manifest_hash": "…",
+    "step": "verify_identity",
+    "slots": {"pnr": "ABC123", "identity_verified": null},
+    "attempts": {"verify_identity": 1},
+    "waiting_for": {"kind": "customer", "question": "请提供订座记录编号"},
+    "facts": {"verify_identity": {"call_id": "…", "passed": false}}
+  }
+}</pre>
+<p>转移规则沿用 mini 里 goal 的写法：纯函数、不碰 IO、不读时钟；每个转移可单测；日志是唯一写点。</p>
+</div>
+
+<!-- 10 -->
+<div class="sec" id="s10"><div class="sec-head"><div class="sec-no">SECTION<b>10</b></div><div><h2>方法论框架与产品形态</h2><p class="lede">如果要把它做成一个可用的东西，需要五个部件、六步落地。</p></div></div>
+<h3>五个部件（产品形态）</h3>
+<div class="grid3">
+<div class="card"><h5>① SOP 编写助手</h5><p>对话式创建 skill：自然语言 → 清单草稿 → 即时渲染流程图 → 人确认。可编辑，但「可改」不等于「可上线」。</p></div>
+<div class="card"><h5>② 静态检查与测试集</h5><p>校验清单：所有错误路径通向终态、无不可达步骤、每个判定步骤都有对应脚本。skill 包自带回归对话。</p></div>
+<div class="card"><h5>③ 运行时引擎</h5><p>SOP 快照、转移纯函数、门禁、步骤级工具白名单、幂等键、与 goal 驱动器的联动。</p></div>
+<div class="card"><h5>④ 观测</h5><p>按步骤统计流失、重试、升级；每条转移可见「依据哪条结果」。这些都能从日志直接算出，是 harness 路线的天然优势。</p></div>
+<div class="card"><h5>⑤ 评审与升级</h5><p>独立评审代理抽样判决；升级信号携带意图、已做动作、依据、未决问题。</p></div>
+<div class="card"><h5>附：可视化界面</h5><p>是清单的派生视图，不是第二份资产。清单是唯一真源，图由它渲染，一致性用哈希校验。</p></div>
+</div>
+<h3>六步落地</h3>
+<ol>
+<li><b>选三个高频、低风险、判定明确的 SOP</b>（例如航班动态查询、订座记录核验、小额退改咨询）。</li>
+<li><b>先建升级链路</b>并做端到端演练，再做任何自动化动作。</li>
+<li><b>写清单与判定脚本</b>，过静态检查与回归对话。</li>
+<li><b>影子运行</b>：每个动作都要人确认，收集真实的门禁与升级数据。</li>
+<li><b>按阶梯放权</b>：回答 → 查询 → 确认后办理 → 自主办；每上一级以该级的升级演练通过为前提。</li>
+<li><b>度量真实解决率</b>（若干天内未再次联系），而不是拦截率；周度抽查回流到测试集。</li>
+</ol>
+</div>
+
+<!-- 11 -->
+<div class="sec" id="s11"><div class="sec-head"><div class="sec-no">SECTION<b>11</b></div><div><h2>落到 mini 的路线与待裁决事项</h2><p class="lede">按项目惯例，以下是待人裁决的分叉，不是已定方案。</p></div></div>
+<h3>建议顺序</h3>
+<ul>
+<li><b>第 0 步（零代码）：</b>挑一个 SOP 写成纯文本 skill，用现有 goal、todo、ask_user 跑一遍，观察模型在哪里跳步、在哪里自宣完成。这步的产出是真实缺陷清单。</li>
+<li><b>第 1 步：</b>SOP 实例快照 + 转移纯函数 + 门禁判定器，判据写在「委派与目标」与「工具管线」两个既有测试缝上。</li>
+<li><b>第 2 步：</b>步骤级工具白名单 + 幂等键 + 等待状态跨轮。</li>
+<li><b>第 3 步：</b>编写助手、静态检查、流程图渲染。</li>
+<li><b>第 4 步：</b>接入客服平台适配（属 G 轨）。</li>
+</ul>
+<h3>需要你拍板的分叉</h3>
+<p><b>2026-12-03 裁决更新：</b>分叉 1、2 已由裁决关闭——SOP 引擎作为独立扩展模块，不改 goal 语义、不动 M13；goal 框架原样沿用，扩展自带轻量驱动与终态判定。分叉 3–5 仍待裁决，且裁决主体转为扩展模块的设计（不再触碰 mini 本体）。</p>
+<div class="tbl-wrap"><table>
+<tr><th>分叉</th><th>读法 A</th><th>读法 B</th></tr>
+<tr><td>SOP 完成如何联动 goal</td><td>状态机到达终态时由系统写 goal 完成（改变 M13「只能模型声明」的语义，需 ADR）</td><td>SOP 运行不用 goal，自备一个更简单的轮次驱动器</td></tr>
+<tr><td>SOP 由谁启动</td><td>沿用「人类开口的轮才能创建」：由分诊在客户消息触发的轮里启动</td><td>允许 goal 轮内自动启动，放宽现有约束</td></tr>
+<tr><td>门禁的判定语言</td><td>只允许「工具结果字段的布尔组合」</td><td>允许调用 skill 自带脚本，以退出码判定</td></tr>
+<tr><td>是否允许有限回跳</td><td>不允许，重试由尝试计数表达</td><td>允许声明的有限回跳</td></tr>
+<tr><td>多意图处理</td><td>一会话一个 SOP，换事即挂起</td><td>允许多个 SOP 并行（依赖已延后的并行调度）</td></tr>
+</table></div>
+</div>
+
+<!-- 12 国内产品 -->
+<div class="sec" id="s12"><div class="sec-head"><div class="sec-no">SECTION<b>12</b></div><div><h2>补充调研：国内交易类智能体的真实产品形态（2026）</h2><p class="lede">你的判断成立：国内「能办事、能花钱」的消费级智能体已经大规模铺开，且远不止问答咨询。这一节按 2026-12-03 的多源调研重写业界图景，并把它映射回本方案的 SOP 引擎设计。</p></div></div>
+
+<h3>三条技术路线（这是理解所有国内产品的坐标系）</h3>
+<div class="tbl-wrap"><table>
+<tr><th>路线</th><th>代表</th><th>执行方式</th><th>结局（截至 2026 年底）</th></tr>
+<tr><td>接口 / 协议调用</td><td>千问 App、支付宝「阿宝」、蚂蚁灵光、二代豆包手机</td><td>平台把能力拆成原子服务，以 API / MCP Server / A2A 暴露给智能体调用</td><td>主流方向；受制于逐家谈判开放</td></tr>
+<tr><td>GUI 读屏 + 模拟点击</td><td>一代豆包手机（努比亚 M153）、智谱 AutoGLM（云手机形态保留）</td><td>截屏 / 无障碍树 → 视觉语言模型识别控件 → 注入点击滑动输入</td><td>被头部 App 风控集体封堵；金融场景被团标明文限制</td></tr>
+<tr><td>声明协议（折中）</td><td>二代豆包手机的 SAEP</td><td>App 自主声明「允许智能体做哪些屏幕操作」，未声明默认不操作，30 天公示期</td><td>公示期后 153 款头部应用声明拒绝；可顺畅调用者仍以字节系为主</td></tr>
+</table></div>
+<p>千问与豆包是两条路线的对照样本：千问明确走 API 路线（其《AI Agent 使用须知》写明调用淘宝、淘宝闪购等合作平台接口），并「谨慎使用 GUI，因为可能涉及用户隐私和入侵其他业务」；豆包手机一代靠读屏实现跨 App 操作，2025-12 初被微信、淘宝、支付宝及多家银行 App 风控拦截后调整，二代（2026-07 亮相）转向 MCP + A2A。</p>
+
+<h3>主要产品一览（均为公开报道口径，效果数字属厂商或媒体自述）</h3>
+<div class="tbl-wrap"><table>
+<tr><th>产品</th><th>形态</th><th>覆盖的业务办理</th><th>支付 / 授权机制</th></tr>
+<tr><td>阿里千问 App</td><td>对话式任务助理 + 阿里生态接口（淘宝、淘宝闪购、支付宝、飞猪、高德）</td><td>点外卖/咖啡（含「一句话点 40 杯奶茶」发布会演示）、电商购物含模糊需求推理、机票酒店、话费/电影票/打车、打电话订餐厅、政务约 50 项；2026-01 一次上线 400+ 项办事功能</td><td>订单提交、资金支付、合同缔结只执行到「待确认」状态，用户必须亲自审查支付；接入支付宝「AI 付」后端内一键支付，首用绑卡授权 + 每笔面容/指纹/密码</td></tr>
+<tr><td>豆包手机助手（一 / 二代）</td><td>系统级智能体（与努比亚合作机型）</td><td>一代：比价下单、领券、订票（后被限制）；二代：官方称端到端任务成功率超 80%、支持数百步长链路，可顺畅调用者以字节系为主</td><td>一代明文「敏感授权、支付、身份验证环节暂停交人工」并下线银行与支付类 App 操作；二代靠 App 主动开放接口</td></tr>
+<tr><td>豆包 App</td><td>对话式助手 + 抖音电商接入</td><td>商品推荐 → 2026-03 起灰度「App 内直接下单支付」，订单与售后由抖音电商承接</td><td>AI 只负责识别意图与唤起商品卡，核对与支付由用户亲自完成</td></tr>
+<tr><td>智谱 AutoGLM / Open-AutoGLM</td><td>云手机 / 云电脑上的 GUI 智能体（2025-12 开源 Phone-Use 模型与工具链）</td><td>外卖（美团/饿了么）、订酒店、12306 购票、定时任务（签到、抢券、缴费）、办公</td><td>敏感操作触发确认回调暂停；登录、验证码、支付交还人工；云手机隔离 + 全程录屏可审计</td></tr>
+<tr><td>支付宝「阿宝」+ 蚂蚁灵光</td><td>AI 版支付宝 + 独立 App（长程事务托管，云主机）</td><td>阿宝：一句话直达打车/点餐/挂号/缴费，官方称万余项服务 AI 化接入；灵光：盯机票降价、识别闲置续费、整理群通知，支持 MCP/CLI</td><td>「AI 跑腿办事，钱必须由人亲管」：每笔资金变动本人确认；灵光接入 APASS，授权密钥与智能体分离托管、可查可撤</td></tr>
+</table></div>
+
+<h3>支付底座与监管基线（对 SOP 引擎最有参考价值的部分）</h3>
+<ul>
+<li><b>支付协议分层：</b>支付宝于 2026-01 发布 ACT 协议 1.0（中国首个智能体商业开放框架），2026-04 升级 2.0。其<b>委托授权域</b>把自然语言意图转成结构化电子授权书——含品类、预算上限、价格容忍度、配送要求，数字签名不可抵赖；<b>支付服务域</b>用加密支付 Token 隔离，智能体不接触原始支付信息。截至 2026 年初「AI 付」单周支付笔数破 1.2 亿、用户破 1 亿（厂商披露）。</li>
+<li><b>金融场景硬约束：</b>2026-08-27 发布的团体标准 T/BFIA 070-2026《智能体技术金融应用安全要求》规定：手机端第三方智能体<b>未经金融机构授权不得自动化读取、操作金融 App 的 GUI 界面</b>；智能体须有全局唯一、不可伪造的身份；高风险业务须人工确认并叠加短信或人脸。2026 年 5 月网信办等三部门《智能体规范应用与创新发展实施意见》、6 月金融监管总局指导意见同向收紧：高风险环节人工监督、紧急停用与人工替代流程必备。</li>
+<li><b>MCP 自身的安全缺口：</b>公开分析指出 MCP 存在间接指令注入、同名工具仿冒、信任投毒三类漏洞——这正是支付 MCP Server 强制「受限密钥 + 按场景仅开放必要工具 + 注入防范」的原因。</li>
+</ul>
+
+<h3>对 mini SOP 引擎的七条印证（映射回第 5–9 节的设计）</h3>
+<div class="grid2">
+<div class="card"><h5>① 「待确认」= 审批门的业界同构</h5><p>千问的「订单只到待确认，用户必须亲自支付」与豆包、AutoGLM 的「支付环节暂停交人工」，就是我们方案里 <span class="mono">approval: ask</span> 与人工断点的产品化表达。业界没有一家让模型直接完成资金动作——印证「模型只能提议」。</p></div>
+<div class="card"><h5>② 步骤级授权有官方背书</h5><p>ACT 委托授权域（品类/预算/频次预授权）与支付 MCP 的「按场景仅开放必要工具」，正是「步骤级工具白名单」的协议化版本。T/BFIA 070 更把「未经授权不得操作」写成硬标准。</p></div>
+<div class="card"><h5>③ SAEP ≈ skill 清单的声明思想</h5><p>二代豆包让 App 声明「允许智能体做什么」、未声明默认禁止——与本方案「skill 清单声明每步允许的工具与出口」同一思想，只是声明主体从 App 换成了 SOP 作者。</p></div>
+<div class="card"><h5>④ 云手机隔离 ≈ 围栏与进程收容</h5><p>AutoGLM 用云手机隔离 + 录屏审计解决「智能体接触真实账户」的风险，同构于 mini 的围栏两轴 + 进程收容 + 全程日志。</p></div>
+<div class="card"><h5>⑤ 生态围墙恰恰抬高了 harness 路线的价值</h5><p>二代豆包只有三家第三方开放 MCP、153 款声明拒绝——通用入口受制于平台意愿。而面向<b>自有业务系统</b>的客服 SOP（民航自有 PSS/订单系统）不存在这道墙：接口是自己开的，skill 是自己的资产。这正是 mini 路线与消费级入口产品的分野。</p></div>
+<div class="card"><h5>⑥ MCP 注入风险 = skill 包内容也要防注入</h5><p>知识文档、政策原文都可能携带注入指令（前文 §1.2 的护栏论证）。业界 MCP 三类漏洞提示：skill 的 references/ 同样是不可信内容来源，围栏与门禁必须按「不信任输入」设计。</p></div>
+<div class="card"><h5>⑦ 灵光的长程托管 = SOP 跨会话等待的产品化</h5><p>灵光 2.0 用独立云主机让任务在用户退出后继续跑（盯价、续费识别），对应本方案「SOP 等待状态持久化、跨会话恢复」。民航改签等待出票回调是同型场景。</p></div>
+</div>
+<p><b>一句话校准：</b>国内铺开的是「消费入口 + 平台协议 + 支付信任层」的形态；mini 的 SOP 引擎对应的是它的<b>另一半</b>——面向自有业务流程的、可审计的过程执行层。两者不冲突：前者的协议（ACT 委托授权、SAEP 声明、双重授权）恰好是后者的设计素材。</p>
+</div>
+
+<!-- 13 核心逻辑 -->
+<div class="sec" id="s13"><div class="sec-head"><div class="sec-no">SECTION<b>13</b></div><div><h2>它们的底层核心逻辑用了 SOP 吗</h2><p class="lede">这一节回答你追问的核心问题。先给结论：都用了，但用法分三种，而且消费助手与企业客服的侧重明显不同。内部实现多数不公开，以下依据官方文档、技术演讲、开源代码与公开报道；凡属推断或厂商口径均已标注。</p></div></div>
+
+<div class="callout"><b>结论三句话：</b>① <b>没有人是纯 SOP，也没有人是纯自由规划</b>——生产系统的真实形态是「模型在外理解，确定性在内执行」。② <b>SOP 以三种形态存在</b>：流程图主干（企业客服居多）、「固定动线直接跑脚本」的分流层（支付宝阿宝讲得最清楚）、以及退成「策略包 + 副作用分级 + 风控」的软约束（千问、淘天店小蜜）。③ <b>消费助手的「一步步办理、每步确认」多数不是预先画好的 SOP</b>，而是模型现场规划 + 协议层的分步确认（A2UI 分阶段卡片、支付「待确认」、A2A 任务的中断态）。</div>
+
+<h3>A. 能办事的消费助手：内核怎么转</h3>
+<div class="tbl-wrap"><table>
+<tr><th>产品</th><th>谁来规划</th><th>是否预设 SOP</th><th>每步确认与最终提交怎么做</th></tr>
+<tr><td>千问 App</td><td>主 Agent 用大模型拆解规划，多个有反思能力的子 Agent 在各自领域自主执行（官方发布会口径）</td><td><span class="tag t-warn">部分</span> 算法负责人明确表示：能用确定性工具或专业 Skill 解决的，尽量不靠模型即兴推理；模型重点承担理解、规划、失败后重规划</td><td>按任务选执行通道：有接口走接口 → 网页走浏览器内核 → 专业子任务经 A2A 交给垂直智能体 → 都没有才用 GUI。订单、支付等高风险环节须用户确认；支付走 ACT 协议</td></tr>
+<tr><td>豆包 App 任务模式</td><td>模型自主：输入解析 → 决策调度 → 工具执行 → 结果整合四层，「编排权交给 AI 自己」（第三方体验拆解）</td><td><span class="tag t-no">否</span> 工具选择、顺序、参数由模型决定，执行中自我修正；定时任务用「事件-触发」模板配置</td><td>页面上可见实时进度；敏感授权暂停交人工</td></tr>
+<tr><td>豆包手机二代</td><td>任务编排层：拆任务后判断每步走系统工具、标准接口还是 GUI</td><td><span class="tag t-warn">边界声明</span> SAEP 让 App 声明允许哪些操作，约束放在系统入口，不靠模型自觉</td><td>登录页、付款页是禁区；App 拒绝则只帮用户打开页面停在搜索页</td></tr>
+<tr><td>支付宝阿宝</td><td>云端负责工具选择、任务规则与状态管理，经 MCP 调度；端上执行</td><td><span class="tag t-ok">是（分层）</span> 官方演讲明确三级分流：固定场景固定动线 → 无模型推理，直接组合 Workflow 或脚本，意图匹配即运行；复杂场景 → GUI Agent；可结构化理解的页面 → TUI</td><td>A2UI：云端 Agent 生成完成事项的步骤，经 MCP/Skill 翻成分阶段 UI 卡片，用户逐步查看、确认、选择；GUI 执行成功率要求 90% 以上才算办完</td></tr>
+<tr><td>开源 Qwen-Agent</td><td>框架给原语，编排交给开发者或模型</td><td><span class="tag t-no">不预设</span> ReAct 循环与函数调用两种 Agent；规划是隐式逐步展开的</td><td>无内置确认机制，需开发者自己加</td></tr>
+</table></div>
+<p><b>读法：</b>阿宝是三家里把「什么时候用流程图、什么时候用模型」讲得最清楚的——<b>固定动线直接跑脚本、复杂场景才上模型</b>。这与你「SOP 配置是静态固定的」判断一致，也说明生产系统里 SOP 并没有被取代，只是退到了固定路径这一层。</p>
+
+<h3>一个跨厂商的协议级状态机：A2A 任务生命周期</h3>
+<p><span class="tag t-fact">事实</span> 千问、豆包二代、灵光、支付宝都把 A2A 作为跨智能体协作层。A2A 把一次委派建模为带 ID 的 Task，恰有 8 个状态：SUBMITTED、WORKING、<b>INPUT_REQUIRED</b>、<b>AUTH_REQUIRED</b>、COMPLETED、FAILED、CANCELED、REJECTED。两个「中断态」就是「每步确认」的协议级落点：任务没失败，只是卡住，补一句话或补一次授权即可续跑；进入终态不可重启。</p>
+<p><b>这对你最有参考价值的一点：</b><span class="tag t-inf">推断</span> 业界并没有为「办事」造一个步骤状态机，而是用一个<b>通用的任务生命周期（含两个中断态）</b>承接所有确认点；具体「第几步」的语义留给业务侧。你的 SOP 状态机相当于在这个通用生命周期之上再加一层步骤语义——两层是包含关系，不是竞争关系。</p>
+
+<h3>B. 企业级客服机器人：九家的内核</h3>
+<div class="tbl-wrap"><table>
+<tr><th>厂商 / 产品</th><th>内核主线</th><th>画布</th><th>SOP 的角色</th></tr>
+<tr><td>百度客悦</td><td>意图识别 + 槽位填充 + 流程编排；对话管理是「状态机 + 规则引擎」</td><td>有，12 类节点</td><td><b>主干</b>：路径由人预先画定，模型负责理解与问答</td></tr>
+<tr><td>腾讯云 ADP / 企点</td><td>Workflow 为主干 + Agent 做柔性入口，二者双向互调</td><td>有，20+ 节点</td><td><b>主干</b>：Agent 识别意图、拆问题、提参数，Workflow 做鉴权、调接口、组织结果。华住案例：38 条工作流覆盖 152 个子场景，官方明确「没有让大模型完全自由发挥」</td></tr>
+<tr><td>字节 HiAgent</td><td>Agent 编排框架 + 可视化工作流并存</td><td>有</td><td><b>可选主干</b>：工作流模式明确用于「把线下业务 SOP 转成自动化执行」；退款改价发券一律转人工或生成待审批单</td></tr>
+<tr><td>京东言犀 / 京小智</td><td>拖拽式 DAG 编排 + 多 Agent 协作</td><td>有，含人工审核节点</td><td><b>主干</b>：意图 → 规则引擎拆解 → 工具执行</td></tr>
+<tr><td>淘天 AI 店小蜜</td><td>原生 Agent + 行业级 skill 层，公开表示放弃「意图体系」</td><td>未强调</td><td><b>退成策略层</b>：上百个行业的服务策略 + 工具链；靠逐句反思、电商风控引擎、商家授权额度兜底</td></tr>
+<tr><td>阿里云百炼客服</td><td>Workflow 编排；Agent 2.0 起转向自主工具调用</td><td>有</td><td>正在从主干退为工具</td></tr>
+<tr><td>智齿 Agents</td><td>原生 Agent，Workflow 只是组件之一</td><td>组件</td><td><b>混合</b>：Agent 判断下一步，Workflow 约束具体动作链</td></tr>
+<tr><td>网易七鱼</td><td>意图/槽位/多轮状态机 + 大小模型协同</td><td>传统配置</td><td><b>主干</b>（传统形态），业务办理以查询为主</td></tr>
+<tr><td>携程客服</td><td>「感知—理解—决策」三层，状态跟踪 + 强化学习选动作</td><td>未见公开</td><td><b>主干</b>（经典对话管理），办理靠会话引导跳转</td></tr>
+</table></div>
+<p style="font-size:12px;color:var(--mut)">说明：以上依据各家官方产品文档、技术文章与公开报道；厂商未公开完整架构。各家自述的解决率、准确率数字未采信（见第 18 节）。</p>
+
+<h3>C. 五条共性机制（比逐家结论更值得抄）</h3>
+<ol>
+<li><b>「Agent 在外、SOP 在内」是生产环境的普遍形态。</b>理由被反复提到：答错不是技术缺陷，而是真实的服务事故。大模型擅长理解开放需求，但「后续执行不能依赖模型临时生成」。</li>
+<li><b>自主度的分水岭是「业务副作用」分级，不是模型能力。</b>云厂商工程实践给出分级审批门：读类自动放行；只生成草稿不发送；先给预览再异步确认；对外发送、付款、不可逆操作强制人工审批或禁止。配合「工具 × 数据域 × 副作用」的权限矩阵。</li>
+<li><b>人工确认点有共识模板：</b>硬暂停（调度器必须真停住，不许模型先猜着继续）、状态持久化、超时降级路径、谁确认了什么全部进决策日志、幂等键加金额阈值。</li>
+<li><b>2026 年的迁移方向：从「意图体系」走向「工具调用 + 知识召回」。</b>淘天的自我否定最有代表性：放弃几百场景上万条问答配置，改为把资料直接喂给模型理解。但执行侧没有放弃确定性，只是把确定性从流程图挪到了 skill/策略包 + 分级审批 + 风控。</li>
+<li><b>转人工必须带上下文</b>：意图、会话摘要、已执行动作、转接原因。触发条件已标准化：高风险、需权限、低置信度、失败次数达到阈值、用户主动要求。</li>
+</ol>
+
+<h3>D. 对你的扩展模块的校准</h3>
+<div class="grid2">
+<div class="card"><h5>你的方向被验证的部分</h5><p>「skill 承载静态 SOP」正是第 4 条迁移方向的产品化：确定性从画布搬进可版本化的技能包。阿宝的「固定动线直接跑脚本」与你的 SOP 引擎是同一层；SAEP 的边界声明与你的步骤级工具白名单同一思想。</p></div>
+<div class="card"><h5>需要正视的替代路线</h5><p>淘天店小蜜证明另一条路也走得通：不画流程，靠反思链路 + 风控引擎 + 商家授权额度约束自主 Agent。它成立的前提是你有成熟的风控与额度体系——民航场景里对应的是结算与授权体系。两条路可以并存：固定办理走 SOP，开放咨询走 Agent。</p></div>
+<div class="card"><h5>确认层建议对齐业界分级</h5><p>你的「每步审批确认」建议改成按副作用分级，而不是每步都弹窗——业界没有一家每步都确认，只在读之外的动作上分级。这同时解决了体验与安全。</p></div>
+<div class="card"><h5>状态模型可以少造一层</h5><p>业界用通用任务生命周期（含输入中断、授权中断两个状态）承接所有确认点。你的 SOP 状态机只需在其上加「第几步」的语义，不必重做中断与恢复。</p></div>
+</div>
+</div>
+
+<!-- 14 分层与两条路线 -->
+<div class="sec" id="s14"><div class="sec-head"><div class="sec-no">SECTION<b>14</b></div><div><h2>流程实现能否细致分层，以及两条技术路线的细查</h2><p class="lede">本节回答三个追问：①按风险把流程实现分成几档是否可行；②「固定场景直接跑 Workflow、不过模型」是否就是传统节点工作流加一个 agent 节点；③「从意图体系走向工具调用 + 知识召回」和「A2A 八个状态、两个中断态」这两条路线的技术方案与产品形态。</p></div></div>
+
+<div class="callout"><b>结论四句话：</b>① <b>分层成立</b>，但分流的依据不该是「流程复杂度」，而是两个正交的轴：<b>下一步是否可预知</b> × <b>做错的代价</b>。② <b>「不过模型的流程」在形态上确实等于传统节点工作流</b>（Coze / HiAgent 那一类），agent 可以是其中一种节点；不同之处在于它只是四档之一，不再是整个产品的中心。③ <b>淘天把确定性从流程图搬进了三个新住处</b>：行业策略包（他们叫 skill / 服务策略）、商家授权额度、风控引擎加逐句反思。④ <b>A2A 的两个中断态恢复方式不同</b>：缺信息在对话里补一句话；缺许可可以由另一个人在另一条通道批准——这恰好对应客服里「对话的人不是有权批准的人」。</div>
+
+<h3>A. 四档分流：分层成立，但依据要换</h3>
+
+<figure>
+<svg viewBox="0 0 1000 410" width="100%" role="img" aria-label="四档分流示意图">
+<defs><marker id="ar14" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4a4d52"/></marker></defs>
+<rect x="20" y="140" width="130" height="64" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<text x="85" y="166" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">用户消息</text>
+<text x="85" y="188" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">提问或办事</text>
+<line x1="150" y1="172" x2="196" y2="172" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#ar14)"/>
+<rect x="200" y="132" width="170" height="80" rx="4" fill="#f5f4ef" stroke="#c9c6bd"/>
+<text x="285" y="158" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">确定性路由器</text>
+<text x="285" y="179" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">「诉求 → 档位」映射表</text>
+<text x="285" y="198" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">由代码执行，不让模型自选</text>
+<line x1="370" y1="160" x2="456" y2="53" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#ar14)"/>
+<line x1="370" y1="166" x2="456" y2="131" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#ar14)"/>
+<line x1="370" y1="178" x2="456" y2="209" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#ar14)"/>
+<line x1="370" y1="184" x2="456" y2="287" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#ar14)"/>
+<rect x="460" y="20" width="500" height="66" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="460" y="20" width="6" height="66" rx="3" fill="#6b8f71"/>
+<text x="478" y="46" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">L0 纯问答 · 模型自主</text>
+<text x="478" y="68" font-size="12" fill="#4a4d52" font-family="PingFang SC">下一步不可预知，做错没有业务后果 · 约束 = 知识来源白名单 + 输出护栏</text>
+<rect x="460" y="98" width="500" height="66" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="460" y="98" width="6" height="66" rx="3" fill="#b8923a"/>
+<text x="478" y="124" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">L1 策略包 · 模型在额度内自主</text>
+<text x="478" y="146" font-size="12" fill="#4a4d52" font-family="PingFang SC">下一步不可预知，后果小且可撤回 · 约束 = 策略包 + 授权额度 + 按副作用分级确认</text>
+<rect x="460" y="176" width="500" height="66" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="460" y="176" width="6" height="66" rx="3" fill="#c0653a"/>
+<text x="478" y="202" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">L2 混合 · Agent 判断下一步，Workflow 约束具体动作</text>
+<text x="478" y="224" font-size="12" fill="#4a4d52" font-family="PingFang SC">下一步部分可预知，后果大 · 约束 = 步骤门禁 + 步骤级工具白名单 + 审批门</text>
+<rect x="460" y="254" width="500" height="66" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="460" y="254" width="6" height="66" rx="3" fill="#5a6b8c"/>
+<text x="478" y="280" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">L3 纯流程 · 不过模型</text>
+<text x="478" y="302" font-size="12" fill="#4a4d52" font-family="PingFang SC">下一步完全可预知 · 约束 = 节点全部是代码，只在需要理解开放输入的步骤放 agent 节点</text>
+<rect x="20" y="335" width="940" height="60" rx="4" fill="#f5f4ef" stroke="#e4e2dc"/>
+<text x="38" y="359" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">四档共用的底座：通用任务生命周期（含「缺信息」「缺许可」两个中断态）</text>
+<text x="38" y="381" font-size="12" fill="#4a4d52" font-family="PingFang SC">同一套暂停、恢复、超时、对账；同一个日志格式，每次放行、拒绝、转人工都留一张决策收据</text>
+</svg>
+<figcaption>图 14 · 四档分流。档位由确定性路由器按「诉求 → 档位」映射表判定；档位之间只允许向上走，不允许模型把自己降到约束更少的档。</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table>
+<tr><th>档位</th><th>典型场景（民航客服）</th><th>谁决定下一步</th><th>确定性放在哪里</th><th>在哪里停住等人</th></tr>
+<tr><td><b>L0</b> 纯问答</td><td>行李额度、签证材料、值机时间</td><td>模型</td><td>知识来源白名单；回答必须带出处；输出护栏</td><td>不停</td></tr>
+<tr><td><b>L1</b> 策略包</td><td>小概率的售后协商：补偿券、小额退差</td><td>模型，在策略包与额度之内</td><td>策略包（行业服务策略）；授权额度表；按副作用分级的确认门</td><td>只在触及额度上限或对外发送时停</td></tr>
+<tr><td><b>L2</b> 混合</td><td>不正常航班改签出票；复杂退票争议</td><td>模型判断走哪一步，代码决定这一步能不能做</td><td>步骤清单里的门禁；步骤级工具白名单；审批门</td><td>每过一个门禁、每次不可逆动作之前</td></tr>
+<tr><td><b>L3</b> 纯流程</td><td>固定动线的查询、开票、常旅客登记</td><td>代码</td><td>全部节点是代码或工具调用</td><td>只在业务规定的人工节点停</td></tr>
+</table></div>
+
+<p><b>与你提的三档相比，我拆成了四档</b><span class="tag t-inf">推断</span>。你说的三档是「问答 / 策略包 / 混合」；「固定场景直接跑 Workflow」是第四档。四档不是四套引擎，而是<b>同一套底座上约束强度的四个刻度</b>：从 L0 到 L3，「模型能自己决定的范围」逐档收窄，「代码说了算的范围」逐档扩大。</p>
+
+<div class="grid2">
+<div class="card"><h5>规则一：路由器必须是代码</h5><p>「这条消息走哪一档」由映射表加确定性规则判定，不能让模型自选档位。原因很直接：模型倾向于选约束最少的那条路。映射表按「诉求 × 是否涉及资金或不可逆动作 × 金额档」三列写死，判定过程进日志。</p></div>
+<div class="card"><h5>规则二：只能升档，不能降档</h5><p>L0 聊着聊着发现要办事，升到 L2；L1 发现金额超过额度，升到 L2。反过来不行——从 L2 降回 L0 只能由步骤清单的出口决定（例如「已转人工」是一个合法出口）。否则「降档」就是绕过门禁的捷径。</p></div>
+<div class="card"><h5>规则三：四档共用一个任务生命周期</h5><p>每一档都会「停住等人」。如果四档各造一套暂停与恢复，就要维护四套幂等、超时、对账逻辑。正确做法是四档共用一个通用任务生命周期（见本节 D），档位只决定「在哪里停」，不决定「怎么停」。</p></div>
+<div class="card"><h5>规则四：决策收据格式统一</h5><p>无论走哪一档，每次放行、拒绝、要求确认、转人工，都写同一种记录：谁发起、做了什么、依据哪一版策略、参数摘要。这样审计时不必按档位分别对账，回放也只有一个入口。</p></div>
+</div>
+
+<h3>B. 「固定场景直接跑 Workflow、不过模型」是不是传统节点工作流</h3>
+<p><span class="tag t-fact">事实</span> 支付宝阿宝在 AICon 2026 的官方演讲里给出的三级分流是：固定场景、固定动线，意图匹配后直接组合 Workflow 或脚本运行，不经过模型推理；复杂场景才上 GUI Agent；能结构化理解的页面交给 TUI。这里「不过模型」指的是<b>运行过程中不做模型推理</b>；入口处的意图匹配仍然是需要的。</p>
+<p><b>直接回答：是。</b><span class="tag t-inf">推断</span> 「以节点工作流为主干，agent 只是其中一种节点」正是 Coze / HiAgent 那一类产品的形态。你的理解成立。它和新范式有三处不同，值得分清：</p>
+<ol>
+<li><b>地位不同。</b>在 Coze / HiAgent 里，画布是整个产品的中心，所有流量先进流程图。在四档分流里，纯流程只是被路由器分到的一档，与另外三档平级。</li>
+<li><b>节点里的 agent 不同。</b>传统「大模型节点」通常是一次调用、填一个输出变量；而 harness 里的 agent 节点可以带工具循环、子代理和日志。固定流程里多数步骤只需要前者，成本更低、行为更可预测。</li>
+<li><b>资产归属不同。</b>画布上的图是平台私产；用步骤清单写的流程是 git 里的文本，可以评审、回放、迁移。</li>
+</ol>
+<p><b>一个补充：</b>「不过模型」的流程里，agent 不是必需节点。只有当某一步需要理解非结构化输入（例如读旅客上传的病历、理解自由文本的诉求）时才放一个 agent 节点；其余步骤全是代码。在 mini 的表达里，这就是一个步骤类型只有「脚本、工具、人工节点」而没有「模型节点」的清单——<b>用同一种清单格式就能表达，不需要第二套引擎</b>。</p>
+
+<h3>C. 路线一：从「意图体系」走向「工具调用 + 知识召回」</h3>
+
+<h4>事实：淘天 AI 店小蜜做了什么</h4>
+<p><span class="tag t-fact">事实</span> 据 2026-05-12 的公开报道（腾讯网、新浪财经），淘天在发布 AI 店小蜜时首次对外公开了后台架构，讲了四件事：</p>
+<ol>
+<li><b>模型内化。</b>用各行业客服语料和大量错例对基座模型做分行业的强化学习。负责人的说法是客服领域特别讲「边界感」——用户问 99 块能不能拿下，模型说能，就要为此负责。</li>
+<li><b>接入画像体系。</b>长期、中期、短期乃至分钟级的用户画像。</li>
+<li><b>打通工具链。</b>商品、营销、交易、评价、物流接口，以及主流 ERP；改地址、改规格、退款、发券可以连着做。</li>
+<li><b>行业级 skill 层。</b>他们从 2014 年起就在做，当时叫「服务策略」；积累了上百个行业的服务策略，工单凭证类型超过一万种。</li>
+</ol>
+<p>执行侧的约束同样公开了：<b>逐句反思</b>（每说一句话自己校验一遍）、把平台官方在用的<b>电商风控引擎</b>原样接入、以及<b>商家授权额度</b>。报道里的一个例子：用户砍价，店小蜜先判断「要不要转人工」，决定自己处理；调出商家给它的授权——一张满 200 减 30 的复购券、10 块钱退差权限；先给 6 块、再升到 10 块；用户接受后调用后台执行退款发券。</p>
+<p>对「意图体系」的否定来自同一场发布：上一代要商家在几百个场景下配置上万条问答，配置成本极高、配不准、效果也不好；他们改为「多元知识召回」，把商品详情、问答、多模态资料直接给模型读。负责人的原话是「我们相信模型的能力」。</p>
+
+<h4>解读：确定性搬去了哪里</h4>
+<p>流程图原本同时承担两件事：告诉系统<b>下一步做什么</b>，以及保证<b>某些事一定不会发生</b>。淘天放弃的是前一件，保留并加强了后一件。确定性从「路径」搬进了三个新住处：</p>
+<div class="tbl-wrap"><table>
+<tr><th>新住处</th><th>管什么</th><th>对应店小蜜的做法</th><th>对应传统流程图的哪一部分</th></tr>
+<tr><td><b>策略包</b></td><td>某类事情应该怎么做、边界在哪；不规定顺序</td><td>行业级 skill 层（原「服务策略」）</td><td>节点上的业务规则与话术</td></tr>
+<tr><td><b>授权额度</b></td><td>最多能做到什么程度；模型在额度内自由</td><td>商家给的券与退差权限</td><td>流程里的金额上限分支</td></tr>
+<tr><td><b>风控与反思</b></td><td>每一步、每句话事后校验，越界即拦</td><td>逐句反思 + 平台风控引擎</td><td>没有对应物（传统流程靠「不画这条路」来避免）</td></tr>
+</table></div>
+<p>这条路线<b>成立的前提</b>要说清楚：它依赖成熟的额度体系与风控引擎。淘宝有现成的结算、授权和风控；换到一个没有这些体系的业务里照搬，等于让模型在没有额度的情况下自由协商。</p>
+
+<h4>技术路线：把策略写成代码，在模型外面裁决</h4>
+<p><span class="tag t-fact">事实</span> 业界对「策略包」的实现方式已经收敛，公开资料里有三种相近的表述，讲的是同一件事：</p>
+<ul>
+<li><b>策略决策点在模型外面。</b>每次工具调用之前，由一个独立于模型的裁决器读取「谁、做什么、对什么对象、在什么上下文」，返回三种结论之一：放行、拒绝、交给指定的人决定；没有匹配规则时默认拒绝；裁决所用的策略版本号随每次决策一起记录。</li>
+<li><b>五个检查点。</b>Agents Report 对 CUGA 策略系统的介绍把裁决点拆成五处：意图防护（生成计划之前拦高风险请求）、规范注入（把步骤要求写进系统提示）、工具指引（在调用边界修正工具描述）、工具审批（把高风险操作移出推理循环、设人工中断点）、输出格式化。</li>
+<li><b>三层闸门。</b>只读查询自动放行；写入、对外发送、涉资金的操作定向确认，支持批准、改参数后执行、驳回三种；毁灭性操作代码写死拒绝，连弹窗入口都不给。</li>
+</ul>
+<p>公开的技术文章里还总结了一批工程细节，对实现有直接参考价值：策略拒绝不抛异常，而是把原因作为工具结果还给模型，让它自己换合规路径；执行状态至少分「成功 / 失败 / 被策略拒绝」三档，便于区分安全事件与故障；不强制要求模型必须调用工具（否则模型会编造参数）；参数 JSON 不完整时不得退化成空对象放行；工具的参数定义、所属服务、服务配置三项任一变化即拒绝执行；远端工具自报的描述不能当权限依据，风险等级必须由管理员确认；能读懂的才放行，读不懂的一律拒绝。</p>
+
+<h4>产品形态：业务人员配置的是「允许什么」</h4>
+<p><span class="tag t-inf">推断</span> 这是路线一最值得注意的产品变化。传统画布让业务人员回答「先做什么、后做什么」；策略包让业务人员回答「允许做到什么程度」——能退多少、能发哪些券、哪些事必须报备。路径交给模型。配置界面因此从流程图变成<b>额度表 + 策略清单 + 测试集</b>。</p>
+<p>对民航客服的含义：航司业务部门维护的是「补偿标准表、可自主处理的金额上限、必须升级的情形清单」，而不是一张张对话流程图。这类表航司本来就有（写在社会责任章程和补偿细则里），迁移成本低于画流程图。</p>
+
+<h3>D. 路线二：A2A 的八个状态与两个中断态</h3>
+
+<h4>事实：协议怎么规定</h4>
+<p><span class="tag t-fact">事实</span> 以下依据 A2A 协议的接口定义与规范文本（v1.0）。一次任务恰好处于八个状态之一：</p>
+<div class="tbl-wrap"><table>
+<tr><th>状态</th><th>类别</th><th>含义</th></tr>
+<tr><td class="mono">SUBMITTED</td><td>活跃</td><td>任务已提交并被确认，尚未开始处理</td></tr>
+<tr><td class="mono">WORKING</td><td>活跃</td><td>正在处理</td></tr>
+<tr><td class="mono">INPUT_REQUIRED</td><td><b>中断</b></td><td>需要用户补充信息才能继续</td></tr>
+<tr><td class="mono">AUTH_REQUIRED</td><td><b>中断</b></td><td>需要认证或授权才能继续</td></tr>
+<tr><td class="mono">COMPLETED</td><td>终态</td><td>成功完成</td></tr>
+<tr><td class="mono">FAILED</td><td>终态</td><td>因错误结束</td></tr>
+<tr><td class="mono">CANCELED</td><td>终态</td><td>完成前被取消</td></tr>
+<tr><td class="mono">REJECTED</td><td>终态</td><td>智能体决定不执行（创建时或之后均可）</td></tr>
+</table></div>
+<p>四条硬规则：任务编号由服务端生成；<b>终态不可重启</b>——任务结束后再发消息会报错，跟进要在同一会话上下文下开新任务并引用原任务；会话上下文（contextId）是会话聚合维度，任务编号是单次工作的维度；默认的发送方式会一直等到任务进入<b>终态或中断态</b>才返回——所以「发送后返回一个待补充信息的任务」是正常结果，不是错误。</p>
+
+<h4>两个中断态的恢复方式不同</h4>
+<div class="tbl-wrap"><table>
+<tr><th>维度</th><th>缺信息（INPUT_REQUIRED）</th><th>缺许可（AUTH_REQUIRED）</th></tr>
+<tr><td>缺的是什么</td><td>信息、参数、澄清</td><td>凭据，或一次人工批准</td></tr>
+<tr><td>默认恢复通道</td><td><b>带内</b>：再发一条消息，带同一个任务编号</td><td><b>带外</b>：授权系统、审批系统、协议扩展</td></tr>
+<tr><td>是否必须等对方再发消息</td><td>是</td><td><b>否</b>：智能体拿到凭据后可以自行继续</td></tr>
+<tr><td>规范没有定义的部分</td><td>提问的结构化格式；恢复后的下一状态</td><td>凭据的范围、形式、有效期、撤销</td></tr>
+</table></div>
+<p>规范对缺许可状态还有几条要求：进入该状态时要在状态消息里说明需要什么授权；期间应继续接受发给该任务的消息，以便协商、更正或拒绝；对方如果本身也是智能体，可以把自己的任务也置为缺许可，<b>把审批请求向上传</b>，形成一条等待授权的任务链。</p>
+<p><b>规范自己划的安全边界：</b>规范在 2026-07-30 合入的一节（晚于 v1.0.1 发布，多数已发布实现尚未引用）明确：<b>状态迁移本身不构成对任何操作的授权</b>；凭据的含义由实现方或颁发方定义；一次拿到的凭据<b>不得默认授权后续消息</b>。协议不定义批准覆盖哪个操作、哪个智能体可以用、有效期多久、如何撤销——这些留给实现方。</p>
+
+<h4>对照：LangGraph 的中断与恢复</h4>
+<p><span class="tag t-fact">事实</span> LangGraph 的做法在语义上一一对应：节点内调用中断函数并留下一份载荷；检查点持久化器保存图状态；线程号定位哪次执行要恢复；恢复时用一条「继续」命令把值送回中断处。对应关系是：中断函数对应 A2A 的中断态，检查点对应服务端持久化的任务状态，线程号对应任务编号加会话上下文，「继续」命令对应恢复消息。</p>
+<p>官方文档与工程实践里有五条约束，每一条都会在客服场景里碰到：</p>
+<ol>
+<li><b>恢复时节点从头重跑。</b>中断之前的外部副作用会重复触发。做法：中断放在节点第一行；不可逆操作放到审批之后的独立节点；加幂等键。</li>
+<li><b>暂停没有超时，也不占连接。</b>人可能几天后才批准。「超时自动驳回」要自己写。</li>
+<li><b>恢复是同一线程上的一次新执行。</b>按执行编号触发的回调要特别处理。</li>
+<li><b>没有检查点持久化器，恢复会静默失效。</b>这是最常见的失败原因。</li>
+<li><b>带外恢复要自己做。</b>A2A 原生支持「人批准后智能体自行继续」；LangGraph 里要由你的服务端在批准后发「继续」命令。</li>
+</ol>
+
+<h4>四个必须提前设计的坑</h4>
+<div class="grid2">
+<div class="card"><h5>坑一：带外恢复会错过</h5><p>智能体可以不经通知就自行恢复；没保持订阅的调用方可能永远卡在中断态。公开议题里有一个真实案例：Google ADK 的远程智能体组件在对方进入中断态后不再跟踪，对方带外恢复并完成后，调用方任务永久卡住，链式委托里还会逐层搁浅。做法：<b>负责恢复的组件必须同时负责订阅或轮询</b>，每次进入上游轮次先做一次状态对账。</p></div>
+<div class="card"><h5>坑二：批准必须绑定具体操作</h5><p>规范留白处正是风险点：批准了 A，执行了 B；一次退款批准被重放到另一笔。做法：审批载荷里写明操作、参数、金额上限、请求者身份、策略版本、参数摘要、有效期；<b>执行前再校验一次</b>。</p></div>
+<div class="card"><h5>坑三：幂等</h5><p>节点重跑、消息重发、订阅重复，三处都会让副作用执行两次。所有对外动作带幂等键；用户重复点击批准不能发两遍。</p></div>
+<div class="card"><h5>坑四：流关闭不等于任务结束</h5><p>流在终态或中断态都会关闭。正确做法是读最后一条状态，而不是把断流当结论。断流后分三种情况：终态收结果；中断态按提示补输入或补授权；两者都不是则先查当前状态再决定是否重发。</p></div>
+</div>
+
+<h4>这条路线的核心思想</h4>
+<p><b>「等待」从连接层挪到了任务层。</b><span class="tag t-inf">推断</span> 传统接口里，一次请求如果需要用户授权，调用方必须保持连接或轮询，服务端必须维持会话状态。A2A 的中断态让调用方可以断开，拿到用户输入后凭任务编号恢复；任务编号成了跨连接、跨会话的持久引用。这就是「任务没失败，只是停住，补一句话或补一次授权就续跑」的机制来源。</p>
+<p><b>业界没有为「办事」造一个步骤状态机，</b>而是用一个通用任务生命周期（含两个中断态）承接所有确认点；具体「第几步」的语义留给业务侧。对你的 SOP 引擎，这给出一个省力的结构：<b>通用生命周期做底座，步骤语义做上层</b>——任何一步都可能进入「缺信息」或「缺许可」，两层是包含关系。</p>
+<p>还有一处对客服特别有用的细节：<b>缺许可的恢复者可以不是对话里的人。</b>企业客户、代他人购票、需要主管批准的情形，审批卡片发给有权的人，对话里的人只是被告知「已提交审批」。这是缺信息与缺许可必须分成两个状态的现实理由。</p>
+<p>另外，四个终态比常见的「完成 / 阻塞」两分更贴合客服：<b>「拒绝执行」是合规的业务结果，不是失败</b>（例如政策不允许退票）；「取消」是用户放弃；只有「失败」才是系统故障。统计与质检应当把这四种分开算。</p>
+
+<h4>产品形态</h4>
+<div class="tbl-wrap"><table>
+<tr><th>界面要素</th><th>用户看到什么</th><th>对应机制</th></tr>
+<tr><td>任务卡片</td><td>一件正在办的事：当前状态、进度、还差什么</td><td>任务编号；分阶段卡片（阿宝的做法是云端生成步骤、翻译成界面卡片）</td></tr>
+<tr><td>补充信息卡</td><td>一句人话的追问，附可选项</td><td>缺信息中断；带内恢复</td></tr>
+<tr><td>审批卡</td><td>人话版操作摘要与影响范围；批准 / 改参数 / 驳回</td><td>缺许可中断；带外恢复；绑定具体操作</td></tr>
+<tr><td>我的待办</td><td>跨会话的未完成事项；几天后还能接着办</td><td>任务编号持久；终态不可重启，跟进开新任务</td></tr>
+<tr><td>进度通知</td><td>审批通过后主动告知「已继续办理」</td><td>订阅或推送通知；恢复者与订阅者同一组件</td></tr>
+</table></div>
+
+<h3>E. 两条路线怎么合在一起，落到扩展模块</h3>
+<p><span class="tag t-inf">推断</span> 把本节内容合起来，扩展模块需要补的设计点一共五个：</p>
+<ol>
+<li><b>档位写在 skill 的元数据里，路由器读它。</b>每个 skill 声明自己属于哪一档；路由器按「诉求 → 档位」映射表判定，判定过程进日志。</li>
+<li><b>策略包是 skill 包的一个文件。</b>L1 档的 skill 多一个策略文件与一张额度表；裁决器在工具管线里执行，返回放行 / 拒绝 / 转人，默认拒绝，策略版本号随决策入日志。mini 已有的管线守卫段与审批两轴就是这个裁决器的雏形，缺的是额度与策略版本号。</li>
+<li><b>步骤清单覆盖 L2 与 L3。</b>L2 的清单里有模型节点，L3 的清单里没有；同一格式，同一执行器。</li>
+<li><b>等待原因显式三分。</b>mini 的目标相位里「阻塞」同时承载了缺信息与缺许可，而两者恢复通道不同。建议在 SOP 实例状态里显式写明正在等待的是信息、批准，还是外部回调——不改目标相位本身。</li>
+<li><b>终态四分。</b>完成、失败、取消、拒绝分开记；「拒绝」按合规结果统计，不按故障统计。</li>
+</ol>
+<p><b>新增待裁决一项：</b>L1 策略包档是否在首期实现。它依赖额度体系；民航场景若暂时没有现成的授权额度表，可以先只做 L0、L2、L3 三档，待额度表就位再加 L1。此前的分叉 3–5（门禁判定语言、是否允许回跳、多意图处理）仍待你裁决。</p>
+</div>
+
+<!-- 15 通用生命周期与策略包的适用边界 -->
+<div class="sec" id="s15"><div class="sec-head"><div class="sec-no">SECTION<b>15</b></div><div><h2>「通用任务生命周期」是不是 mini 的 goal，以及「只管边界与授权」的适用边界</h2><p class="lede">本节回答两个追问：①用通用任务生命周期承接所有确认点，说的是 mini 的 goal，还是一般 harness 的通用编排器；它如果是未来客服的主流形态，实现方案与产品形态是什么。②「从意图体系走向工具调用 + 知识召回」等于人只管执行边界与授权，这对基于 SOP 的业务是否不能完全套用。</p></div></div>
+
+<div class="callout"><b>结论三句话：</b>① <b>mini 的 goal 只是通用任务生命周期的一个子集</b>：它管「要不要再开一轮」，只认「问不到人」一种等待，没有独立的「缺许可」状态，也没有持久的等待记录。② <b>通用生命周期是底座，不是产品</b>。未来客服的主流形态大概率是「通用生命周期做底座，上面放知识、策略包、步骤清单三样东西」，再分四个界面给人用。③ <b>「只管边界与授权」对 SOP 业务确实不能完全套用</b>：它替代的是流程图里的业务规则分支，替代不了流程图里的顺序义务与留痕义务。</div>
+
+<h3>A. 它是 mini 的 goal 吗</h3>
+<p><b>部分重合，但不是同一个东西。</b><span class="tag t-fact">事实</span> 按仓库文档 <span class="mono">docs/reference/goal-rounds.md</span>，mini 的 goal 现状是：</p>
+<ul>
+<li>四个相位：<span class="mono">active / paused / blocked / complete</span>。驱动器在每轮收尾时做五选一判定，回答的只有一个问题——「要不要再开一轮」。</li>
+<li>「等人回答」不是一个相位。轮尾有未答问题时，驱动器给 <span class="mono">awaiting_input</span>，目标保持 <span class="mono">active</span> 且保持武装，控制权交回人。未决问题是轮作用域，轮首清空，不跨轮继承，日志里只有「问了」没有配对的「答了」。</li>
+<li>没有独立的「缺许可」状态。审批走的是围栏的审批轴，与 goal 相位无关。</li>
+<li>恢复之后不自动续跑：武装位不落盘，启动与 <span class="mono">--resume</span> 之后一律为假，必须由人执行恢复命令。</li>
+<li>完成只能由模型声明；终态只有「完成」一种，阻塞不算终态。</li>
+</ul>
+<p>所以 mini 的 goal 本质是<b>「自动推进开关 + 轮次预算」</b>，不是任务生命周期。它缺四样：持久的等待态、等待原因的分类、四个终态、恢复后的自动续跑。</p>
+
+<h4>一般 harness 的通用编排器长什么样</h4>
+<p><span class="tag t-fact">事实</span> 三家公开资料给出了同一层机制的三种形态：</p>
+<div class="tbl-wrap"><table>
+<tr><th>系统</th><th>怎么停</th><th>怎么存</th><th>怎么续</th></tr>
+<tr><td>OpenAI Agents SDK</td><td>工具带审批规则且无既存决定时，运行暂停，结果里出现待审批条目（含智能体名、工具名、参数）</td><td>运行状态可序列化成文本或 JSON 存进数据库；官方文档的「长时审批」一节建议这么做</td><td>重建状态，调用批准或拒绝，再从原顶层智能体恢复；可部分批准，未决的再暂停一次。「始终批准」只对同一工具身份生效，不跨工具、跨服务器</td></tr>
+<tr><td>Agent Client Protocol（Zed 与 JetBrains 推动客户端协议）</td><td>智能体向客户端发起权限请求，客户端回允许或拒绝；请求是双向的，只实现单向会在第一次审批时卡死</td><td>会话比进程长寿；客户端遇到未知会话先尝试恢复（不重放历史），不支持再退回加载</td><td>v2 预览版把「发一条消息」与「拥有整轮」解耦：消息插入即返回编号，权限待办作为独立状态存在；支持单停与幂等重试</td></tr>
+<tr><td>耐久编排（Temporal、DBOS、Dapr）</td><td>Agents SDK 官方运行指南把它们列为长等待、重试、进程重启与人工介入场景的集成方式</td><td>执行历史可重放</td><td>工作者故障后按历史重放恢复</td></tr>
+</table></div>
+<p>再加上第 14 节的 A2A 八态，四者讲的是同一件事：<b>运行可以停、状态可以存、恢复后从中断处继续</b>。mini 的 goal 覆盖其中「问不到人」一种中断，审批中断由围栏另一条轴承担，两者没有统一到一个生命周期里。</p>
+
+<h3>B. 如果它是未来客服的主流形态：实现方案</h3>
+<p><span class="tag t-inf">推断</span> 我认为你的判断方向成立，但要补一句：<b>通用生命周期只是底座，单靠它做不了客服</b>——它只规定「怎么停、怎么续」，不规定「该做什么」。该做什么来自上面的三样东西。完整形态如下：</p>
+
+<figure>
+<svg viewBox="0 0 1000 362" width="100%" role="img" aria-label="未来智能客服形态的分层示意图">
+<text x="20" y="14" font-size="12" fill="#4a4d52" font-family="PingFang SC">四个界面（谁在用）</text>
+<rect x="20" y="22" width="240" height="54" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<text x="140" y="45" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">旅客侧</text>
+<text x="140" y="66" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">任务卡 · 追问 · 审批 · 待办</text>
+<rect x="260" y="22" width="240" height="54" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<text x="380" y="45" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">坐席侧</text>
+<text x="380" y="66" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">实时提示 · 一键接管 · 审批台</text>
+<rect x="500" y="22" width="240" height="54" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<text x="620" y="45" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">运营侧</text>
+<text x="620" y="66" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">知识 · 额度表 · 步骤清单 · 影子发布</text>
+<rect x="740" y="22" width="240" height="54" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<text x="860" y="45" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">管理侧</text>
+<text x="860" y="66" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">任务账本 · 回放 · 四终态统计 · 审计</text>
+<text x="20" y="104" font-size="12" fill="#4a4d52" font-family="PingFang SC">业务层（该做什么）</text>
+<rect x="20" y="112" width="300" height="54" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="20" y="112" width="6" height="54" rx="3" fill="#6b8f71"/>
+<text x="44" y="135" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">知识</text>
+<text x="44" y="156" font-size="12" fill="#4a4d52" font-family="PingFang SC">回答带出处，对应 L0</text>
+<rect x="350" y="112" width="300" height="54" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="350" y="112" width="6" height="54" rx="3" fill="#b8923a"/>
+<text x="374" y="135" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">策略包 + 额度表</text>
+<text x="374" y="156" font-size="12" fill="#4a4d52" font-family="PingFang SC">管「能做什么、做到什么程度」，对应 L1</text>
+<rect x="680" y="112" width="300" height="54" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="680" y="112" width="6" height="54" rx="3" fill="#c0653a"/>
+<text x="704" y="135" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">步骤清单</text>
+<text x="704" y="156" font-size="12" fill="#4a4d52" font-family="PingFang SC">管「必须按什么顺序做」，对应 L2 / L3</text>
+<rect x="20" y="186" width="960" height="40" rx="4" fill="#f5f4ef" stroke="#c9c6bd"/>
+<text x="500" y="211" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">确定性路由器：按「诉求 → 档位」映射表分流，判定入日志</text>
+<rect x="20" y="246" width="960" height="60" rx="4" fill="#f5f4ef" stroke="#e4e2dc"/>
+<text x="40" y="270" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">通用任务生命周期（底座）：八个状态、两个中断态、持久化、三条恢复通道、四个终态</text>
+<text x="40" y="292" font-size="12" fill="#4a4d52" font-family="PingFang SC">只规定「怎么停、怎么存、怎么续」，不规定「该做什么」</text>
+<rect x="20" y="320" width="960" height="30" rx="4" fill="#fbfaf7" stroke="#e4e2dc" stroke-dasharray="4 3"/>
+<text x="500" y="340" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">mini 现有：goal 驱动器 + 轮循环 + 日志 + resume —— 覆盖底座的一部分，等待态与终态需扩展</text>
+</svg>
+<figcaption>图 15 · 主流形态的分层。底座是通用的，业务层三样东西各管一件事，四个界面面向四类使用者。</figcaption>
+</figure>
+
+<h4>底座层怎么做</h4>
+<p><span class="tag t-inf">推断</span> 沿用你此前的两条裁定（goal 不动、SOP 引擎做独立扩展模块），底座层在扩展模块里补四样：</p>
+<ol>
+<li><b>一本任务账。</b>每件在办的事一条记录：任务编号、所属会话、当前状态（取 A2A 的八个）、正在等什么（信息 / 批准 / 外部回调，附载荷与有效期）、走到哪一步、尝试次数、所用策略版本。写法照 goal 的现行做法——整值快照写进日志，只有一处写点，回放与恢复走同一条折叠路径。</li>
+<li><b>三条恢复通道汇到一个收件箱。</b>对话里补一句话、审批人在别处点了批准、外部系统回调（出票成功），三种事件进同一个入口，再由现有的人话优先规则触发下一轮。恢复者与订阅者是同一个组件，避免第 14 节说的「带外恢复错过」。</li>
+<li><b>与 goal 的对应关系写死，不改 goal。</b>任务在工作对应 goal 活跃且武装；等信息对应现在的「保持活跃、交回控制权」；等批准与等回调由任务账自己记，不塞进 goal 的阻塞相位；四个终态映射到 goal 的完成与清除。</li>
+<li><b>决策收据。</b>每次放行、拒绝、要求确认都记：谁发起、什么操作、参数摘要、策略版本、关联编号。</li>
+</ol>
+<p>时延要分两层考虑。<span class="tag t-fact">事实</span> 蚂蚁百灵团队 2026-11-26 的实时多模态架构说明（二手转述）把系统分成前台实时区（亚秒到秒级的交流与即时引导）与后台执行区（秒到分钟级的推理、检索与工具调用），两区靠一份共享的活动状态同步；重要决策支持用户确认与人工接管。<span class="tag t-inf">推断</span> 客服同理：<b>对话层要快，办理层可以慢</b>，两层之间靠任务账同步，不能让办业务的时延拖住对话。</p>
+
+<h4>四个界面各是什么</h4>
+<div class="tbl-wrap"><table>
+<tr><th>界面</th><th>给谁用</th><th>核心要素</th><th>依据的公开形态</th></tr>
+<tr><td>旅客侧</td><td>旅客</td><td>任务卡片（在办什么、到哪一步、还差什么）；追问卡；审批卡（批准 / 改参数 / 驳回）；跨会话的待办；审批通过后的进度通知</td><td>A2A 两个中断态；阿宝的分阶段界面卡片</td></tr>
+<tr><td>坐席侧</td><td>人工客服</td><td>通话中实时提示；一键接管并带齐上下文（已执行动作、待决事项）；审批台（不在对话里的第三人批准）</td><td>Quiq 2026-09-03 发布的通话中执行产品（二手报道）：人工坐席在线时由智能体在通话中直接执行发送与查询动作，坐席一步确认</td></tr>
+<tr><td>运营侧</td><td>业务与产品人员</td><td>知识库；授权额度表；步骤清单；影子模式发布（新策略先只记录不执行，比对后再放开）</td><td>第 13、14 节的副作用分级与受控发布实践</td></tr>
+<tr><td>管理侧</td><td>质检、合规、运维</td><td>按任务检索账本；逐事件回放；四个终态分开统计；审批记录审计</td><td>mini 不变量 A、F（日志唯一真源、全程可观测）</td></tr>
+</table></div>
+<p>坐席侧值得单独说一句：行业文章把实时坐席辅助列为 2026 年客服领域投入第二高的方向，理由是风险低、见效快、不替代人。<b>同一套底座既能驱动旅客侧的自主办理，也能驱动坐席侧的辅助执行</b>，区别只在最后一道确认由谁点。</p>
+
+<h3>C. 「只管边界与授权」对 SOP 业务的适用边界</h3>
+<p><b>你的理解准确，结论也准确：不能完全套用。</b>分三层说。</p>
+
+<h4>第一层：淘天自己也不是「不要 SOP」</h4>
+<p><span class="tag t-fact">事实</span> 淘天放弃的是「意图 → 问答对」这种配置方式；同时保留并强调的是上百个行业的「服务策略」（现在的 skill 层）。<span class="tag t-inf">推断</span> 所以这条路线的准确表述不是「不要 SOP」，而是<b>「SOP 从流程图改写成策略包」</b>：业务知识还在，只是从「先做什么后做什么」的路径，变成「这类事怎么做、边界在哪」的能力包。淘天没有公开服务策略的内部结构，它是否含顺序约束，我无法确认。</p>
+
+<h4>第二层：两种做法各替代流程图的哪一部分</h4>
+<div class="tbl-wrap"><table>
+<tr><th>流程图原本承担的职责</th><th>由谁接手</th><th>为什么</th></tr>
+<tr><td>业务规则分支（金额多少给哪种补偿、哪种情况转人工）</td><td><b>策略包</b></td><td>是判断，不是顺序；写成策略让模型在边界内自己选路，少维护大量分支</td></tr>
+<tr><td>路径上限与额度（最多退多少）</td><td><b>额度表</b></td><td>是一个数，不需要画成节点</td></tr>
+<tr><td>顺序义务（必须先核身再查订单、先告知条款再扣款）</td><td><b>步骤清单</b>（策略包替代不了）</td><td>顺序错了本身就是违规，模型自选路径无法保证</td></tr>
+<tr><td>留痕义务（监管要求证明「已告知」「已确认」）</td><td><b>步骤清单 + 决策收据</b>（策略包替代不了）</td><td>事后要能指出在哪一步、由谁、依据什么</td></tr>
+<tr><td>可解释的拒绝（旅客问为什么不能退）</td><td><b>步骤清单 + 知识</b></td><td>要引用具体条款与卡在哪一步，策略包只说「不在允许范围」不够</td></tr>
+</table></div>
+
+<h4>第三层：怎么判断一条业务该走哪条</h4>
+<p><span class="tag t-inf">推断</span> 用两个问题判断：</p>
+<ul>
+<li><b>路径能不能预先写下来？</b>能，就该有步骤清单；不能，才交给模型自选。</li>
+<li><b>顺序错了是否有外部后果？</b>有法规、合约、结算上的后果，就必须有步骤清单；只有体验上的后果，策略包够用。</li>
+</ul>
+<p>套到民航客服：退票退款、改签出票、不正常航班补偿、特殊旅客服务，这四类<b>路径可预知且有规章与合约约束</b>，需要步骤清单；售前推荐、行李与签证咨询的延伸服务、小额协商，<b>路径不可预知且后果小</b>，策略包足够。</p>
+
+<h4>为什么不能只靠「转人工 + 额度」兜底</h4>
+<p>淘天的做法有一个隐含前提：处理不了就转人工，人在回路里兜底。<span class="tag t-inf">推断</span> 民航规章类业务不能这样兜底了事，原因有三：</p>
+<ol>
+<li><b>合规动作必须由系统证明做过</b>，不能靠「当时转给了人」。</li>
+<li><b>人工坐席也要按同一顺序办</b>，所以顺序本来就要写成清单，坐席侧与旅客侧共用一份。</li>
+<li><b>额度表在民航场景里对应的是补偿标准与授权层级</b>，这类表与步骤是配套的——先判定属于哪一档情形，才谈得到这一档的额度。没有步骤，额度无处挂靠。</li>
+</ol>
+
+<div class="callout"><b>一句话收束：</b>策略包管「能做什么」，步骤清单管「必须按什么顺序做」。对 SOP 业务，前者可以减轻配置负担，后者不可省。两条路线不是二选一，而是各管流程图的一半。</div>
+
+<h3>D. 对扩展模块的含义</h3>
+<p><span class="tag t-inf">推断</span> 综合本节，此前的设计不变，新增两点：</p>
+<ol>
+<li><b>任务账先于步骤引擎。</b>步骤清单的每一次「停住」都要落在任务账上；先有账本，步骤引擎才有地方写等待态与终态。</li>
+<li><b>同一份步骤清单供两个界面用。</b>旅客侧自主办理与坐席侧辅助执行共用清单，差别只在最后一道确认由谁点。</li>
+</ol>
+</div>
+
+<!-- 16 底座的归属、与 goal 的关系、坐席侧与旅客侧共用 -->
+<div class="sec" id="s16"><div class="sec-head"><div class="sec-no">SECTION<b>16</b></div><div><h2>底座属于哪一类机制、与 goal 怎么界定、坐席侧与旅客侧怎么共用</h2><p class="lede">本节回答三个追问：①通用生命周期底座是不是 workflow 范畴的机制，业界怎么实现，与 goal 的关系如何界定；②「先坐席侧、后旅客侧，共用一套底座、流程一致、只换确认人」的设计是否成立；③「两种做法各替代流程图」的理解是否准确。</p></div></div>
+
+<div class="callout"><b>结论四句话：</b>① <b>底座属于 workflow 引擎这一族，但它是引擎，不是流程</b>。它由三个部件组成：状态记录、唤醒入口、推进器。② <b>goal 是底座里的「推进器」这一个部件</b>：goal 决定「要不要再开一轮、还能开几轮」，底座另外管「现在在哪、在等什么、怎么结束」。③ <b>先坐席侧后旅客侧的设计成立</b>，但「只是确认人不同」只对「动作」成立，对「话术」不成立——对外之前，话术护栏必须先到位。④ <b>你对两种做法的理解基本准确</b>，补两处：不是「所有」流程图内容都能被策略包替代；底座是四档共用的，不只服务严谨业务。</div>
+
+<h3>A. 底座属于哪一类：先把三个都叫「workflow」的东西拆开</h3>
+<p>「workflow」这个词在不同场合指三样不同的东西，混在一起就说不清底座属于谁：</p>
+<div class="tbl-wrap"><table>
+<tr><th>东西</th><th>日常类比</th><th>它回答的问题</th><th>例子</th></tr>
+<tr><td><b>工作流定义</b></td><td>菜谱：先切菜、再热油、后下锅</td><td>先做什么、后做什么、什么情况走哪条路</td><td>拖拽画布上的流程图；代码写的编排脚本；步骤清单</td></tr>
+<tr><td><b>执行宿主</b></td><td>厨房：保证做到一半停电了，来电后能从断点接着做，已切好的菜不用重切</td><td>怎么停、怎么存、怎么续、怎么不重做</td><td>Temporal 的耐久执行；LangGraph 的执行循环与检查点</td></tr>
+<tr><td><b>任务状态记录</b></td><td>外卖订单：待接单、制作中、待支付、已完成、已取消</td><td>对外看这件事现在到哪了、在等什么、怎么结束的</td><td>A2A 的任务八态；外卖订单状态</td></tr>
+</table></div>
+<p><b>直接回答：</b><span class="tag t-inf">推断</span> 底座 = <b>执行宿主 + 任务状态记录</b>，<b>不包含工作流定义</b>。它属于 workflow 引擎这一族——因为 workflow 引擎的下半身就是它——但它本身不是流程。在 Temporal 那类系统里，上半身（工作流定义）与下半身（执行宿主）是焊在一起的：你写的流程代码直接跑在耐久执行上。在 harness 里，上半身换成了「模型 + 工具 + 可选的步骤清单」，下半身仍需要同样的东西。这正是你说「跟 goal 类似但不一样」的来源：goal 与底座都在下半身，但 goal 只占其中一个部件。</p>
+
+<h3>B. 业界怎么实现：三个部件</h3>
+<p><span class="tag t-fact">事实</span> 四个系统的事实如下。</p>
+<div class="tbl-wrap"><table>
+<tr><th>系统</th><th>状态记录</th><th>唤醒入口</th><th>推进器</th></tr>
+<tr><td>Temporal</td><td>只追加的事件历史；工作流代码必须确定，恢复时从头重放代码、用历史里记录的结果喂给每一步，已完成的步骤不重做</td><td>信号、定时器</td><td>工作者执行工作流代码；副作用一律放在「活动」里，活动可以重试</td></tr>
+<tr><td>LangGraph</td><td>图状态按通道存，每个通道带一个合并函数；检查点写在超步边界，按线程号归档</td><td>带线程号的「继续」命令</td><td>执行循环：规划要跑的节点、并行执行、按确定顺序把更新写回通道；重复到没有节点可跑</td></tr>
+<tr><td>Agents SDK / Agent Client Protocol</td><td>运行状态可序列化；会话比进程长寿</td><td>带运行状态的再次运行；客户端回传的允许或拒绝</td><td>运行器循环（协议不规定）</td></tr>
+<tr><td>A2A</td><td>任务八态；终态不可重启</td><td>带任务编号的消息；带外的授权通道</td><td><b>不规定</b>，留给实现方</td></tr>
+</table></div>
+<p><span class="tag t-inf">推断</span> 四家都有状态记录与唤醒入口，其中三家自己带推进器；A2A 只统一了前两个部件。<b>「三个部件」这个拆法是我的归纳</b>，各系统并未用同样的词。LangChain 的官方博客明确说过另一件相关的事：运行时与开发者接口分开设计，所以接口可以换而运行时不动。</p>
+<p>Temporal 有两条事实值得记住，因为它们划出了 harness 能抄与不能抄的界线：</p>
+<ul>
+<li><b>恢复的是逻辑进度，不是进程停下的那条指令。</b>所以「暂停点之前的外部调用会再跑一遍」是这套机制的固有代价，不是缺陷。</li>
+<li><b>在途执行对代码改动敏感。</b>有人报告只改了一行等价逻辑，在途的流程实例大面积报非确定性错误，必须用带版本号的补丁让老实例走老路径。</li>
+</ul>
+<p><b>harness 不能照抄确定性重放。</b><span class="tag t-inf">推断</span> Temporal 能重放，是因为工作流代码确定；而 harness 的「步骤」是一次模型调用，天然不确定，同样的输入不保证同样的输出。所以 harness 只能抄它的「事件历史 + 已完成步骤不重做」，不能抄「从头重跑代码」。mini 已经是这条路线：日志唯一真源、回放是对照而不是重执行、恢复从日志读当前状态。</p>
+
+<h3>C. 与 goal 的关系：一句话界定</h3>
+<p><b>goal 是底座里的「推进器」这一个部件。</b><span class="tag t-inf">推断</span> 用人话说：</p>
+<div class="tbl-wrap"><table>
+<tr><th>部件</th><th>日常类比</th><th>它回答的问题</th><th>mini 现状</th></tr>
+<tr><td>推进器</td><td>马达</td><td>要不要再开一轮？还能开几轮？</td><td><b>goal</b>：四相位、轮次上限、停滞闸门、武装位</td></tr>
+<tr><td>状态记录</td><td>行车记录本</td><td>这件事现在到哪一步？在等什么？</td><td>goal 只有相位，没有步骤与等待原因</td></tr>
+<tr><td>唤醒入口</td><td>门铃</td><td>谁来叫醒它？补一句话、批一次、等回调</td><td>只有一种：人在对话里说话或执行恢复命令</td></tr>
+<tr><td>终态</td><td>到站判定</td><td>怎么算完？怎么算没办成？怎么算被拒？</td><td>只有「完成」，且只能由模型声明</td></tr>
+</table></div>
+<p>三条界定：</p>
+<ol>
+<li><b>两者可以独立存在。</b>编码智能体可以有长期目标而没有对外的工作单元；一问一答可以有任务而没有 goal。A2A 规范明说智能体不必为每个请求都建任务，可以直接用一条消息回答。</li>
+<li><b>在客服里，一件在办的事 = 一条任务账记录 + 零或一个 goal。</b>只有需要跨多轮自动推进时才挂 goal；单轮能办完的事不需要。</li>
+<li><b>goal 的相位不改，扩展模块另记任务账。</b>这与你此前的两条裁定一致（goal 不动、另做轻量驱动）。</li>
+</ol>
+<p>对照表补一句层级：goal 是 harness 层的概念（智能体在多轮里想达成什么），任务状态记录是协议或平台层的概念（外界看到一个工作单元怎么了）。DSH、Claude Code、Codex 三家都有 goal 一类的东西而任务形态各异，mini 文档里已有对照，此处不重复。</p>
+
+<h3>D. 先坐席侧、后旅客侧：成立，补四处</h3>
+
+<figure>
+<svg viewBox="0 0 1000 372" width="100%" role="img" aria-label="一个任务账、两个会话、两种确认人">
+<defs><marker id="ar16" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4a4d52"/></marker></defs>
+<rect x="20" y="18" width="460" height="96" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="20" y="18" width="6" height="96" rx="3" fill="#5a6b8c"/>
+<text x="44" y="42" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">对内阶段 · 坐席侧助手</text>
+<text x="44" y="64" font-size="12" fill="#4a4d52" font-family="PingFang SC">助手会话与旅客对话是两个会话，上下文互不可见</text>
+<text x="44" y="84" font-size="12" fill="#4a4d52" font-family="PingFang SC">助手提出「建议话术 + 建议动作」</text>
+<text x="44" y="104" font-size="12" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">话术过人：坐席可改写 · 动作由坐席确认</text>
+<rect x="520" y="18" width="460" height="96" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="520" y="18" width="6" height="96" rx="3" fill="#c0653a"/>
+<text x="544" y="42" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">对外阶段 · 旅客自助办理</text>
+<text x="544" y="64" font-size="12" fill="#4a4d52" font-family="PingFang SC">智能体直接与旅客对话</text>
+<text x="544" y="84" font-size="12" fill="#4a4d52" font-family="PingFang SC">智能体直接说出话术，并提议动作</text>
+<text x="544" y="104" font-size="12" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">话术不过人：直接发出 · 动作由旅客确认</text>
+<line x1="250" y1="114" x2="250" y2="160" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#ar16)"/>
+<line x1="750" y1="114" x2="750" y2="160" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#ar16)"/>
+<rect x="20" y="164" width="960" height="44" rx="4" fill="#f5f4ef" stroke="#c9c6bd"/>
+<text x="500" y="183" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">同一份：步骤清单 · 策略包 · 额度表 · 知识</text>
+<text x="500" y="201" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">步骤的每个节点写明「执行者是谁、确认人是谁」</text>
+<line x1="500" y1="208" x2="500" y2="246" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#ar16)"/>
+<rect x="20" y="250" width="960" height="104" rx="4" fill="#f5f4ef" stroke="#e4e2dc"/>
+<text x="40" y="274" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">共用的底座：任务账按「旅客这件事实」建，不按会话建</text>
+<text x="40" y="296" font-size="12" fill="#4a4d52" font-family="PingFang SC">两个会话读写同一条任务记录；每条决策收据记下「确认人是谁、以什么身份」</text>
+<text x="40" y="318" font-size="12" fill="#4a4d52" font-family="PingFang SC">会话隔离的是上下文；互通的是任务账、日志、知识与策略</text>
+<text x="40" y="340" font-size="12" fill="#4a4d52" font-family="PingFang SC">对内阶段同时跑影子：自主路径在同一通话上只记录「它会说的话、它会做的动作」，不执行</text>
+</svg>
+<figcaption>图 16 · 一个任务账、两个会话、两种确认人。对内与对外共用同一份业务层与底座，差别写在节点的「执行者 / 确认人」上。</figcaption>
+</figure>
+
+<p><span class="tag t-inf">推断</span> 你的顺序（先坐席侧助手，生产满意后推到旅客侧）与业界试点指南的共识一致：先让智能体起草、由人审核，起草稳定后再让它直接面对客户；退款、改单等动作保留人工确认，直到纯问答通道干净。<b>但「流程一致，只换确认人」只对动作成立</b>，下面四处是不对称的，需要提前设计：</p>
+<div class="grid2">
+<div class="card"><h5>① 话术要不要过人</h5><p>对内：助手给的是建议话术，坐席可能改写后才说出口；说错了是坐席的责任。对外：智能体的话直接发给旅客，没有人过滤。所以动作可以等确认，<b>话术不能等</b>——对外之前，输出护栏与知识出处必须先到位。</p></div>
+<div class="card"><h5>② 核身由谁做</h5><p>对内：坐席已核验旅客身份，或本身有查询权限；对外：核身本身是流程里的一步，由旅客自己完成。所以步骤清单的每个节点要写明<b>执行者</b>，同一个清单在两种形态下由不同的人执行同一步。</p></div>
+<div class="card"><h5>③ 确认人的身份不同</h5><p>坐席是在授权额度内确认（替航司做决定）；旅客是本人同意（替自己做决定）。决策收据必须记确认人是谁、以什么身份，否则审计时分不清一笔退款是坐席批的还是旅客同意的。</p></div>
+<div class="card"><h5>④ 满意度的口径不同</h5><p>对内阶段测的是「坐席愿不愿意采纳建议」「采纳后省了多少时间」，这不等于「旅客直接面对它时行不行」。用对内指标判断对外就绪，会高估。</p></div>
+</div>
+<p><b>桥接办法：</b>对内阶段同时跑一条影子。同一通旅客与坐席的对话上，让自主路径在后台给出「它会说的话、它会做的动作」，只记录不执行，事后与坐席实际说的、做的比对。业界指南列出的影子期观察项可以直接用：事实准确性（价格、政策、订单状态）、政策合规（有没有承诺超出权限）、升级质量（该转人工时有没有及时且带齐上下文）、工具安全（有没有把只读当写入）。</p>
+
+<h3>E. 对你第三点的理解：准确，补两处</h3>
+<p>你的表述：「原有所有由显式流程图表示的部分业务可以用仅定义边界的策略包加知识替代，而需要步骤清单的严谨业务流程则需要通用生命周期底座加流程策略包加知识。」<b>这个理解基本准确。</b>补两处：</p>
+<ol>
+<li><b>不是「所有」流程图内容都能被策略包替代。</b>只有流程图里「内容是规则分支、不是顺序」的那部分可以；顺序义务与留痕义务（第 15 节第二层）替代不了。</li>
+<li><b>底座是四档共用的，不只服务严谨业务。</b>策略包档也会停住（触及额度上限、对外发送时）。四档都建在底座上，差别只在业务层带什么。</li>
+</ol>
+<p>所以严谨业务的完整形态是：<b>底座 + 步骤清单（骨架）+ 策略包（步骤之内的边界）+ 知识</b>。步骤清单只定顺序与门禁；在一个步骤内部，模型仍然用知识与策略自由行动——这对应严谨流程里也有开放片段（安抚、解释、推荐）。清单越少管、策略越多管，就是从混合档滑向策略包档；反过来就是滑向纯流程档。</p>
+</div>
+
+<!-- 17 客服产品里的实际实现 -->
+<div class="sec" id="s17"><div class="sec-head"><div class="sec-no">SECTION<b>17</b></div><div><h2>客服 Agent 产品自己是怎么实现「底座 + 策略包 / 混合模式」的</h2><p class="lede">前几节讲的是通用框架。本节只看客服 Agent 产品：智齿、腾讯云 ADP、Intercom Fin、Decagon、Sierra、微软 Copilot Studio。依据各家官方帮助文档与官方博客；Intercom 的步骤类型与人工确认机制已逐条核对官方页面，其余注明来源层级。</p></div></div>
+
+<div class="callout"><b>结论四句话：</b>① <b>客服产品不单做一个「底座」层</b>。状态挂在会话上（变量与属性），中断与恢复由流程引擎的「挂起步骤」提供——等客户回复、等外部回调、等人决定。② <b>「Agent 判断下一步，Workflow 约束动作」在产品里有三种实现形态</b>：流程封装成工具、步骤清单加确定性块、骨架加槽位。③ <b>约束落在三个位置，不落在流程图上</b>：动作入口、动作出口、调用时机；其中只有调用时机是软的。④ <b>「人」是流程里的一种步骤类型</b>，可挂起、可超时、可续跑、可分支、可交给外部系统，不是一个外挂的确认按钮。</div>
+
+<h3>A. 底座在客服产品里长什么样</h3>
+<p><span class="tag t-inf">推断</span> 把第 16 节的三个部件拿去对照六家产品，得到的结论是：<b>客服产品的底座不是独立的一层，而是「会话 + 属性 + 挂起步骤」</b>。没有一家对外暴露任务状态机；用户看不见「任务」，运营通过轨迹看。</p>
+<div class="tbl-wrap"><table>
+<tr><th>部件</th><th>客服产品里的落点</th><th>来源</th></tr>
+<tr><td>状态记录</td><td>挂在会话上。智齿用全局变量与会话开始时的信息收集表单；ADP 用会话、消息、语义单元三级存储，会话独立持久化并与沙箱解耦，崩溃后凭会话编号重读历史续跑；Fin 用会话属性，连接器的输出只作步骤输出，要长期保存须交给工作流；Decagon 用跨渠道记忆，对话从聊天转到语音不必重复</td><td>各家官方文档与官方博客</td></tr>
+<tr><td>唤醒入口</td><td>三种，Fin 做得最完整：等客户回复（五分钟到七天，期间不触发不活跃计时）；等外部回调（每次运行生成唯一回调地址）；等人决定（见下文 C 节）</td><td>Intercom 官方帮助文档，已逐条核对</td></tr>
+<tr><td>推进器</td><td><b>每条消息重走一遍</b>。Decagon：抽取意图（带完整历史）→ 选一条规程 → 没命中回落到知识检索 → 每条新消息重复。Fin：评估每条客户消息是否匹配规程的触发描述，不是会话一打开就启动</td><td>Decagon 官方产品文档；Intercom 官方帮助文档</td></tr>
+<tr><td>终态</td><td>Fin：交给工作流（单向，不恢复）、交给团队、转成工单、结束。另有两种转人工：配置的转交，与无论流程怎么配都会触发的默认升级（客户明确要人、强烈不满、重复循环）</td><td>Intercom 官方帮助文档，已逐条核对</td></tr>
+</table></div>
+<p><b>「每条消息重走一遍」值得单独说。</b><span class="tag t-inf">推断</span> 客服产品没有长活的任务对象：每来一条消息就重新决定走哪条流程，「现在在第几步」由流程定义加已收集的变量重新算出来。这与第 16 节 Temporal 的「重放」思想同源，但轻得多——它不重执行代码，只按变量判断哪些节点已满足（智齿的「智能跳转：已收集到信息的节点自动跳过」就是这件事的用户可见形态）。代价是：<b>一件在办的事天然以会话为界</b>，跨会话靠记忆，不靠任务账。</p>
+
+<h3>B. 混合模式的三种实现形态</h3>
+
+<h4>形态一：流程封装成工具</h4>
+<p><span class="tag t-fact">事实</span> <b>腾讯云 ADP</b> 的双向互调讲得最具体。官方给出的理由是兼顾开放意图的灵活与流程的严谨、消耗可预测、全链路可审计。</p>
+<ul>
+<li><b>Agent 调用工作流：</b>已发布的工作流添加为工具；在提示词里引用它，并写清调用时机与调用前要备齐哪些字段；输入参数在工作流的「开始节点」定义，Agent 自动传入；工作流必须已发布才能被调用。</li>
+<li><b>工作流调用 Agent：</b>已发布的应用封装成工具，在工作流的「连接器与工具」节点里调用；<b>按单轮调用</b>，所需资料与任务要求随本次调用传入，Agent 不保留跨调用的会话状态；Agent 按下游约定返回字段（单据号、日期、金额、缺失项），下游校验节点检查必填与格式，缺项交人工复核。</li>
+<li><b>客服场景的分工：</b>身份校验、工单流转、固定审批节点走工作流；复杂问题理解、跨知识库分析、开放式生成走 Agent。订单查询的例子：Agent 负责识别意图、拆分多个问题、提取参数；工作流完成身份验证、权限判断、接口调用、结果组织。</li>
+<li><b>官方常见问题里的一条：</b>「为什么我的工作流没被调用？」答案是「需要在系统提示词中添加引导」。这说明<b>调用时机是软约束</b>，靠提示词。</li>
+</ul>
+<p><b>微软 Copilot Studio</b> 是同一形态的另一种做法。<span class="tag t-fact">事实</span> 新建 Agent 默认使用「生成式编排」：由大模型驱动的规划层把一条输入变成有序的步骤计划，运行时执行该计划，并确保每一步在策略之内（敏感动作要取得批准）；工具、话题、知识按其描述被选中；缺什么信息由输入定义决定，规划器自动生成追问。官方指导里把控制分为三层，其中两层与本节直接相关：</p>
+<ul>
+<li><b>确定性层：</b>关键或不可逆动作用严格编写的话题或流程逐步执行，不经任何 AI 解释。做法有两种——<b>不把这类动作暴露给规划器</b>，或者总是把它包在一个需要用户确认的话题里。</li>
+<li><b>混合拦截层：</b>让规划器在给定边界内运作，在预设点插入检查点，例如到一定金额后必须升级。</li>
+</ul>
+<p><b>Intercom Fin</b> 的外层工作流与内层规程也是这种交接关系：<span class="tag t-fact">事实</span> 工作流里有一步把控制权交给 Fin，Fin 自己继续直到解决或升级；反向，规程「交给工作流」是单向的，规程随即结束、工作流跑完也不恢复；同一时刻只允许一条面向客户的工作流在跑。</p>
+
+<h4>形态二：步骤清单加确定性块</h4>
+<p><span class="tag t-fact">事实</span> <b>Intercom Fin 的规程（Procedures）</b> 是「自然语言 + 确定性控制」最清楚的样本，官方文档列出的步骤类型如下：</p>
+<div class="tbl-wrap"><table>
+<tr><th>步骤类型</th><th>性质</th><th>官方说明要点</th></tr>
+<tr><td>指令</td><td>生成式（默认）</td><td>自然语言，「几乎用于一切」</td></tr>
+<tr><td>条件</td><td>确定性</td><td>IF / ELSE；<b>只用于重大、互斥的路径</b>，小差异交给自然语言</td></tr>
+<tr><td>子规程</td><td>复用</td><td>如「验证身份」；目前是局部作用域，不能被无关规程调用</td></tr>
+<tr><td>调用连接器 / 读属性 / 写属性</td><td>确定性</td><td>取实时数据；读写会话属性</td></tr>
+<tr><td>等客户回复</td><td>挂起</td><td>五分钟到七天；不触发不活跃计时器；按「等待已超时」属性分支</td></tr>
+<tr><td>等外部回调</td><td>挂起</td><td>等外部系统回调；每次运行生成唯一回调地址；用于身份核验、支付授权、审批流</td></tr>
+<tr><td>请同事或智能体</td><td>挂起 + 人工</td><td>暂停规程，请同事审阅、批准或提供输入后续跑</td></tr>
+<tr><td>交给工作流 / 交给团队 / 转工单 / 结束</td><td>终止</td><td>按设计好的点结束或转交</td></tr>
+</table></div>
+<p>官方文档明写的硬约束，每一条都是「确定性优先」的体现：</p>
+<ul>
+<li>条件不能嵌套；单个步骤内不能混用代码条件与自然语言条件；日期与小数类属性目前不能用于条件。</li>
+<li><b>每次调用连接器之后必须加条件处理错误与空响应</b>，否则连接器静默失败会导致意外升级。</li>
+<li><b>连接器带必填输入时，追问哪些字段由连接器的输入配置决定，不由规程的指令文本决定。</b></li>
+<li>连接器可能被调用，即使它的响应没用于最终答案。</li>
+<li>触发条件须同时写「该触发」与「不该触发」的准则，并配正反例；规程不是会话一打开就启动。</li>
+</ul>
+<p><b>Decagon 的 AOP（Agent Operating Procedures）</b><span class="tag t-fact">事实</span> 是同一形态的「双轨」版本：业务团队用自然语言写规程，工程团队在同一份文件里加代码级控制；官方原话是自然语言给灵活性、代码保证精度与严格校验。官方建议只把<b>高频、规则清晰、多步骤、顺序可预测</b>的流程写成规程，需要情绪判断与复杂谈判的留给人；每步标注触发条件、所需数据点、分支决策点、成功定义、何时升级、敏感动作的校验要求。版本受跟踪，可回滚，可做回归测试。</p>
+
+<h4>形态三：骨架加槽位</h4>
+<p><span class="tag t-fact">事实</span> <b>智齿的任务流程</b> 把流程做成「节点顺序固定 + 变量槽由模型语义填充」：</p>
+<ul>
+<li>机器人按用户问题与流程的名称、描述做匹配，所以要求流程之间不要语义重叠。</li>
+<li>「对话收集节点」就是一个变量槽；模型按语境换说法追问；从用户话里按语义直接抽取关键词赋给变量，不需要预先配置实体词。</li>
+<li><b>信息冲突时先澄清，用户确认后才覆盖旧值。</b></li>
+<li>已收集到信息的节点自动跳过，用户一口气说全时不重复追问。</li>
+<li>两种模式可切换：<b>自主决策模式</b>按提示词自主决定调用知识、收集信息、执行动作，不受固定流程限制；「缺少知识转人工」等默认设置在此模式下取消，转人工须写进提示词，且可指定技能组。<b>知识增强模式</b>先匹配问答对，再匹配任务流程与知识库，适合固定流程业务。</li>
+<li>2026-07 起，任务流程、技能、工具、记忆、知识库、变量统一进入「资源中心」，一处维护、跨机器人引用。</li>
+</ul>
+
+<h3>C. 「等人决定」怎么做：Fin 的人工确认步骤</h3>
+<p><span class="tag t-fact">事实</span> 以下逐条出自 Intercom 官方帮助文档。它是客服产品里把「人」做进流程的最完整公开样本。</p>
+<ol>
+<li><b>到达这一步时：</b>可先配置一句发给客户的话；收件箱里出现一张「Fin 需要你决定」的卡片。<b>Fin 等待，不继续执行</b>，直到同事动作或超时。</li>
+<li><b>卡片里有什么：</b>你写的问题（像给同事写简报），加上前面步骤里连接器取到的客户数据（当前套餐、账单日、账户历史）。</li>
+<li><b>要同事填什么：</b>「要收集的回答」字段，带数据类型——是 / 否用于批准，文本用于理由。至少要有一个字段才能保存这一步。</li>
+<li><b>等待期间会话归谁：</b>开了机器人收件箱时，会话分配给审查团队，但<b>仍视为机器人托管</b>；提交后会话回到 Fin。</li>
+<li><b>超时：</b>等待时长（分钟或小时）、超时负责人、超时话术<b>三项必填，否则规程不能上线</b>。可选在非办公时间暂停计时。客户在等待期间回复<b>不延长超时</b>，Fin 不回应，直到同事动作。</li>
+<li><b>三条出路与对应的结果状态：</b>同事按时答复 → 正常解决，Fin 从暂停处续跑；同事点接管 → 推定解决，Fin 停止响应；超时 → 转交，发出超时话术、Fin 撤出、按升级设置分配。</li>
+<li><b>续跑后必须显式读取：</b>要加一个「读属性」步骤才能拿到同事的答复，再用条件分支（批准则执行，否则发拒绝说明）。<b>不加这一步，Fin 在后续步骤里无法引用同事的输入。</b></li>
+<li><b>留痕：</b>答复记在会话里；管理员在活动日志里能看到谁、何时、从哪（收件箱、Slack 或接口）提交。</li>
+</ol>
+<p>官方还明确了它与「交给团队」的区别：交给团队是 Fin 停止、同事接管整个会话；这一步是 Fin 暂停、同事贡献一个决定、Fin 继续。<b>对客户不可见</b>，对话不中断。</p>
+<div class="callout"><b>对第 14–16 节的印证：</b>这正是 A2A「任务没失败，只是停住」在客服产品里的落地，而且三条出路对应三种终态。它与你「审核确认人是坐席」的设计是同一个形状：卡片带问题、带上下文数据、带结构化字段、带超时与升级、带谁批的留痕。</div>
+
+<h3>D. 策略包路线在客服产品里怎么做</h3>
+<p><span class="tag t-fact">事实</span> <b>Sierra</b> 是「不画流程图、只管边界」路线里把机制讲得最透的，官方博客给出两件事：</p>
+<ul>
+<li><b>指令按容差分四档，各用不同手段。</b>对抗输入、敏感话题、违法行为——最低容差、最大遵循，可接受机械回复；品牌规范与敏感政策——低容差，要得体应对；标准作业程序与政策——<b>中容差，遵守精神但保持灵活</b>（例：要收集订单号，但对一个沮丧的客户死板地要号码未必合适）；措辞与语气——中高容差。</li>
+<li><b>监督者。</b>每个生产智能体由多个监督智能体管理，各用不同模型，角色明确、自主级别可单独控制、可独立评估改进。输入端有监督者拦截威胁；输出端有监督者审计每一个动作与回复，<b>高风险主题从「观察」切到「拦截」</b>，可升级或结束会话；另有检测「情况敏感但护栏不足」的机制，以及轮后与会话后审查。</li>
+</ul>
+<p><b>Intercom Fin</b> 的对应物是指导与升级规则：<span class="tag t-fact">事实</span> 官方文档把「指导」定义为塑造风格、不严格控制行为，把「指令」定义为硬规则；升级规则按客户、公司、会话、工单的属性条件命中即交人；<b>默认升级行为无论规程怎么配都触发</b>；规程内默认不套用工作区级指导，须显式勾选。</p>
+<p><b>Decagon</b><span class="tag t-warn">检索摘要所述</span>：路由模块对特定问题类型无条件转人工、不看置信度；分级自治四级——只建议、批准后执行、限额内执行、端到端加抽样审计；并称「限额要写在代码、凭据、白名单里，写在提示词里的限额只是建议」。这几条出自聚合检索对官方页面与第三方评测的摘要，我未逐页核对，采信时请留意。</p>
+
+<h3>E. 三条共性：客服产品的技术路线</h3>
+<p><span class="tag t-inf">推断</span> 把六家放在一起，技术路线可以归纳成三句话：</p>
+<ol>
+<li><b>约束落在三个位置，不落在流程图上。</b><b>动作入口</b>：工具白名单，必填字段由工具定义决定（Fin、智齿、Decagon 一致）。<b>动作出口</b>：校验节点、输出拦截、每次外部调用后强制错误分支（ADP、Sierra、Fin）。<b>调用时机</b>：靠描述与提示词，是软的——ADP 的常见问题、Fin 要求写正反例，都说明这一处最容易失效。最硬的做法是微软那条：<b>不该由模型决定的动作，干脆不暴露给规划器</b>。</li>
+<li><b>流程是每条消息重选的，人是流程里的一种步骤。</b>前者让产品简单、让在办的事以会话为界；后者把「审批」从外挂按钮变成可挂起、可超时、可续跑、可分支的节点。</li>
+<li><b>「选哪些流程做成清单」本身有标准。</b>Decagon 的四条（高频、规则清晰、多步骤、顺序可预测）与第 15 节「路径能否预先写下、顺序错了有无外部后果」是同一个判断的两种说法。</li>
+</ol>
+
+<h3>F. 对你的设计的四处修正与三处印证</h3>
+<div class="grid2">
+<div class="card"><h5>修正一：任务账不必一上来就独立</h5><p>客服产品的做法是把状态挂在会话上。会话内能办完的事，用「会话属性 + 挂起步骤」就够；<b>只有跨会话的等待</b>（出票回调、隔天审批）才需要第 15 节说的任务账。建议先做前者。</p></div>
+<div class="card"><h5>修正二：步骤清单的类型直接对齐 Fin</h5><p>此前提的节点类型「脚本、工具、模型、人工、子代理」与 Fin 的步骤表一一对应。Fin 的三条硬约束值得照抄：条件不嵌套；每次外部调用后强制错误分支；追问哪些字段由工具定义决定。</p></div>
+<div class="card"><h5>修正三：调用时机不能只靠提示词</h5><p>ADP 的常见问题说明「写了工作流却没被调用」是常态。路由器那一层应尽量用确定性规则（第 14 节规则一），并在不该由模型决定的动作上采用「不暴露」而不是「提示它别做」。</p></div>
+<div class="card"><h5>修正四：留一条不可配置的兜底</h5><p>Fin 的默认升级行为无论规程怎么配都触发。SOP 引擎也应有一条运营改不掉的升级线（客户明确要人、重复循环、敏感话题）。</p></div>
+</div>
+<p><b>三处印证：</b>①你「先坐席侧、后旅客侧、只换确认人」的构想，与 Fin「同事贡献一个决定、Fin 继续、对客户不可见」是同一形状；②「每种确认留痕」在 Fin 里对应活动日志的谁、何时、从哪；③智齿「两种模式可切换」正是第 14 节的档位路由，只是它只分两档。</p>
+<p><b>延伸阅读：</b>约二十家主流客服 Agent 的架构全景（三条技术路线、Salesforce 与 Cognigy 两个可核对的样本、十二项必要条件）另见 <a href="analysis-cs-agent-landscape-2026-12-04.html">客服 Agent 技术架构全景</a>。</p>
+</div>
+
+<!-- 18 -->
+<div class="sec" id="s18"><div class="sec-head"><div class="sec-no">SECTION<b>18</b></div><div><h2>事实与推断的分区</h2><p class="lede">按约定，本页内容分为三类。</p></div></div>
+<div class="grid3">
+<div class="card"><h5>可验证事实</h5><p>mini 的 goal 相位、轮后判定顺序、完成只能由模型声明、todo 每轮清空、未决问题不跨轮、单目标、创建 goal 须在人类轮——均出自仓库文档 <span class="mono">docs/reference/goal-rounds.md</span> 与 <span class="mono">plan-and-todo.md</span>。LangGraph 的状态图、检查点、中断机制为公开文档所述。各厂商做法出自公开报道与厂商页面，已标注为二手或厂商自述。第 12 节国内产品事实：千问 API 路线与「待确认」红线（腾讯新闻 2026-01-15）、豆包一代封堵与二代转向 MCP+A2A 及 SAEP（多家媒体）、T/BFIA 070-2026 双重授权（新华网）、ACT 协议（蚂蚁官方与百科条目）、AutoGLM 开源（智谱官网）、灵光 2.0（央广网）。规模数字（AI 付单周 1.2 亿笔、千问春节 1.2 亿笔下单、153 款应用拒绝）均为厂商或媒体披露口径。第 13 节内核事实：千问「主 Agent 规划 + 子 Agent 执行」与「能走确定性工具就不靠即兴推理」（发布会报道、InfoQ 专访 2026-11-08）；支付宝 xUI 三级执行分流与 A2UI 分步卡片（AICon 2026 演讲实录）；A2A 任务 8 状态（协议文档）；Qwen-Agent 不预设编排（开源仓库文档）；华住 38 条工作流与「没有让大模型完全自由发挥」（腾讯云访谈 2026-07）；客悦「意图 + 槽位 + 流程编排」、HiAgent「待审批单」、言犀 DAG 与人工审核节点、店小蜜「放弃意图体系 + skill 层」、智齿三层架构、七鱼大小模型协同、携程「感知—理解—决策」——均为各厂商官方文档或公开报道。第 14 节事实：支付宝「固定动线直接组合 Workflow 或脚本」三级分流（InfoQ AICon 2026 演讲实录）；淘天 AI 店小蜜的四件事（模型内化、画像、工具链、行业级 skill 层）与三项执行约束（逐句反思、电商风控引擎、商家授权额度），以及放弃意图体系改多元知识召回（腾讯网与新浪财经 2026-05-12 报道，属厂商在发布会上的自述）；A2A 八状态、终态不可重启、两个中断态的恢复义务、§7.6.4 安全边界及其合入时间（协议定义与规范文本、Emissar 整理页）；Google ADK 远程智能体卡在中断态的公开议题（google/adk-python#7811，经搜索摘要转述，未直接阅读原议题）；LangGraph 中断、检查点、恢复重跑节点等五条约束（官方文档及多篇技术文章一致转述）；CUGA 五检查点（Agents Report 介绍文章）；三层闸门与工程细节（轩说 AI 技术文章）。第 15 节事实：mini goal 的四相位、awaiting_input 判定、未决问题轮作用域、武装位不落盘、完成只能由模型声明（仓库文档 <span class="mono">goal-rounds.md</span>）；OpenAI Agents SDK 的中断、运行状态序列化、长时审批与「始终批准」的作用范围（官方文档）；Agent Client Protocol 的权限请求、会话恢复与 v2 预览版的生命周期解耦（官方公告的媒体转述与技术文章）；Temporal / DBOS / Dapr 列为耐久编排集成（官方运行指南的转述）；蚂蚁百灵实时架构的前后台分工（二手转述的技术说明）；Quiq 通话中执行产品与实时坐席辅助的行业判断（二手报道，其效果数字未采信）。第 16 节事实：Temporal 的事件历史、确定性重放、活动与信号的分工、在途执行对代码改动敏感（多篇技术文章一致转述）；LangGraph 的超步执行循环、通道与合并函数、检查点写在超步边界、恢复从节点开头重跑、运行时与接口分开设计（官方参考文档与 LangChain 官方博客）；A2A 不规定推进器、智能体不必为每个请求建任务（协议文档）；客服试点「先起草后直答、影子模式、退款改单保留人工确认」的推出顺序与影子期观察项（eesel、Uvik、YOLO LAB 等实践指南，属实践者共识而非标准）。第 17 节事实：智齿的两种模式、任务流程节点、冲突澄清、智能跳转、资源中心（帮助中心版本说明与配置文档）；腾讯云 ADP 的双向互调配置、单轮调用约束、调用时机常见问题、会话与沙箱解耦、状态机驱动（官方博客与开发者文章）；Intercom Fin 的规程步骤类型、硬约束、触发机制、交接单向性、人工确认步骤的全部机制（官方帮助文档，已逐条核对）；Decagon 的 AOP 双轨、选题四条、每条消息重选的处理流水线（官方博客与产品文档）；Sierra 的指令容差四档与监督者（官方博客）；微软的生成式编排规划器、确定性层与混合拦截层（官方文档）。</p></div>
+<div class="card"><h5>推断与建议</h5><p>「需要把两种状态机分层」的判断；十二项缺陷的严重度与修正方向；推荐架构、数据形状、五个部件、六步落地、路线顺序；第 13 节的结论三句话、对扩展模块的四条校准；第 14 节的四档划分、四条分流规则、「不过模型的流程等于传统节点工作流」的判断、确定性三个新住处的归纳、两条路线的合并方式、五个补充设计点；第 15 节「主流形态」的分层、底座层四样、四个界面、策略包与步骤清单的职责划分、民航四类业务的档位归属、三条不能靠转人工兜底的理由；第 16 节的「底座 = 执行宿主 + 状态记录」、三部件拆法、goal 是推进器、三条界定、四处不对称、影子桥接、严谨业务的完整形态、「清单越少管就是滑向策略包档」；第 17 节的「客服产品的底座挂在会话上」「每条消息重走一遍」、三种实现形态的归纳、三条共性、四处修正与三处印证。均未经实现验证。另需说明：三部件拆法是本页归纳，各系统未用同样的词。另需说明：Decagon 的路由模块、分级自治四级与「限额写在代码里」出自聚合检索摘要，未逐页核对；智齿运行时的持久化与编排细节未公开，本页所述为其可配置层面的机制。另需说明：淘天「服务策略」的内部结构未公开，本页对其是否含顺序约束不作判断。另需说明：各厂商内部实现细节多数不公开，本页对其内核的归纳依据公开资料，不等于对其私有实现的确认。</p></div>
+<div class="card"><h5>未采信</h5><p>各厂商的解决率、准确率、客户数量、定价与融资数字，包括厂商自述的「92%」「87%」「95%」「80%」等；厂商文章中引用的「信通院白皮书」市场份额与评测数据（无法回溯原始出处）；单一来源且无法核实的架构细节与安全事件；任何「某方法把成功率从多少提升到多少」的转述数字；「约 93% 的权限弹窗被盲目同意」（技术文章转述，称出自 Claude Code 团队遥测，未回溯到一手出处）；「自动模式 17% 假阴性率」（同上）；某厂商文章中的对话状态树、知识图谱效率数字等细节（无法核实）。</p></div>
+</div>
+<h3>引用（MLA）</h3>
+<ul class="src">
+<li>《目标轮：状态、判定与收尾（M13 实现笔记）》。本仓库 <span class="mono">docs/reference/goal-rounds.md</span>。</li>
+<li>《plan 与 todo：把计划与进度放进日志（M14c 底稿）》。本仓库 <span class="mono">docs/reference/plan-and-todo.md</span>。</li>
+<li>"LangGraph vs CrewAI: How to Choose an AI Agent Framework (2026)." <i>Rerun</i>, rerun.build/blog/langgraph-vs-crewai。</li>
+<li>"LangChain vs LangGraph: Which Fits Your AI Agent Workflows in 2026?" <i>Kanerika</i>, kanerika.com/?p=96534。</li>
+<li>"Workflows vs Agents Guide." <i>Data AI Hub</i>, www.dataaihub.co/learn/workflows-vs-agents。</li>
+<li>"Sierra vs Decagon vs Ada: AI Customer Service Agents Compared (2026)." <i>Fin</i>（竞品厂商撰写，自述倾向）, fin.ai/learn/sierra-vs-decagon-vs-ada。</li>
+<li>"How Should Enterprise Customer Support Agents Be Architected in 2026?" <i>LinkedIn</i>, www.linkedin.com/pulse/how-should-enterprise-customer-support-agents-2026-manish-katyan-ydthc。</li>
+<li>"Sierra vs Decagon: AI Customer-Service Agents, Compared." <i>AI Runs My Company</i>, www.airunsmycompany.com/blog/sierra-vs-decagon。</li>
+<li>"Orchestration vs Enforcement: Your Task Graph Stops Agents Skipping Steps. It Cannot Prove They Didn't." <i>AgenticRail</i>, agenticrail.nz/blog/agent-orchestration-vs-enforcement。</li>
+<li>"Statewright: Visual State Machines for Deterministic Agent Orchestration." <i>Mech</i>, mech.app/articles/statewright-visual-state-machines-for-deterministic-agent-orchestration。</li>
+<li>《2026-05-18 研究备忘录：确定性工作流与 Agent 决策边界》。TRAE 官方中文社区, forum.trae.cn/t/topic/18189。</li>
+<li>"阿里千问上线'一句话点外卖'功能，和豆包助手走了不同路线。" <i>腾讯新闻</i>, news.qq.com/rain/a/20260115A04JUA00。查阅于 2026-12-03。</li>
+<li>机器之心。《刚刚，喝到了千问 APP 给我点的奶茶》。*腾讯新闻*，news.qq.com/rain/a/20260115A04WUD00。查阅于 2026-12-03。</li>
+<li>"豆包手机，为什么刚上市就被封杀？" *OFweek*，ce.ofweek.com/2026-08/ART-2022112-8420-30700195.html。查阅于 2026-12-03。</li>
+<li>"153 款应用声明拒绝，豆包手机助手建生态圈，要翻几座大山？" *腾讯新闻*，new.qq.com/rain/a/20261014A0AVBU00。查阅于 2026-12-03。</li>
+<li>智谱 AI。《AutoGLM 开源：每台手机，都可以成为 AI 手机》。*智谱官网*，zhipuai.cn/zh/research/145。查阅于 2026-12-03。</li>
+<li>支付宝。《Agent Pay 支付宝 AI 付》。*支付宝官方页面*，aipay.alipay.com/agentpay。查阅于 2026-12-03。</li>
+<li>"金融领域智能体安全团体标准发布，第三方智能体操作金融应用界面须获授权。" *新华网*，news.cn/tech/20260914/7d28b22fe5884ab0b8cb0528ff9869ac/c.html。查阅于 2026-12-03。</li>
+<li>央广网。《蚂蚁灵光 2.0 发布：AI 从"任务执行者"走向"事务管理者"》。tech.cnr.cn/techph/20261027/t20261027_527854513.shtml。查阅于 2026-12-03。</li>
+<li>"AI 支付，必有一大战。" *腾讯新闻*，new.qq.com/rain/a/20260302A026EC00。查阅于 2026-12-03。</li>
+<li>褚杏娟。《千问"死磕"Personal Agent：为什么下限比上限更重要？》*InfoQ*（新浪财经转载），finance.sina.com.cn/roll/2026-11-08/doc-inixyrxk4315337.shtml。查阅于 2026-12-03。</li>
+<li>魏凤笛。《支付宝 xUI ——"阿宝"背后的 Agentic 终端交互引擎》。*InfoQ*（AICon 2026 深圳站演讲实录），www.infoq.cn/article/at1UIEMQbHewc34wvFQ8。查阅于 2026-12-03。</li>
+<li>《千问「办事」，AI 从聊天走向真实世界》。*腾讯新闻*，news.qq.com/rain/a/20260116A03SSH00。查阅于 2026-12-03。</li>
+<li>"A2A Task：生命周期、状态与操作。" *A2A 协议文档*，a2acn.com/docs/concepts/task。查阅于 2026-12-03。</li>
+<li>《卷土重来的豆包手机，把隐私问题解决了吗？》*42 号电波*，ai.42how.com/article/9db8ac16-f3fd-5720-a189-92d800af327a。查阅于 2026-12-03。</li>
+<li>"README_CN.md." *Qwen-Agent*（开源仓库文档），github.com/QwenLM/Qwen-Agent。查阅于 2026-12-03。</li>
+<li>《一万家酒店的 AI 客服，让顾客有望不再"转人工"》。*腾讯新闻*，news.qq.com/rain/a/20260715A064UU00。查阅于 2026-12-03。</li>
+<li>《让企业智能体走出聊天框，腾讯云 ADP 把 AI 送进真实业务》。*腾讯网*，new.qq.com/rain/a/20260721A02TZM00。查阅于 2026-12-03。</li>
+<li>《0.2 元 / 通，淘天用 AI 店小蜜重新定义了电商客服价格》。*腾讯网*，new.qq.com/rain/a/20260512A05T8M00。查阅于 2026-12-03。</li>
+<li>《智能客服平台革新：基于大模型的客悦系统实践指南》。*百度智能云*，cloud.baidu.com/article/6313521。</li>
+<li>《新架构·新能力：智齿科技发布 AI Agent 驱动的新一代客户联络平台》。*腾讯网*，new.qq.com/rain/a/20260731A04JFC00。查阅于 2026-12-03。</li>
+<li>《"猜你所想，答你所问"：携程智能客服算法实践》。*百度智能云*，cloud.baidu.com/article/5296950。</li>
+<li>《HiAgent 对比 ChatGPT Agent：支持全链路自定义工作流》。*火山引擎*，www.volcengine.com/article/2730981。</li>
+<li>《0.5 元 / 通，淘天用 AI 店小蜜重新定义了电商客服价格》。*新浪财经*，finance.sina.com.cn/stock/t/2026-05-12/doc-inhxrmyf1316274.shtml。查阅于 2026-12-03。</li>
+<li>《2026 智能体客服如何落地？从自动应答到人机协同的架构实践》。*腾讯云开发者*，cloud.tencent.com/developer/article/2732508。查阅于 2026-12-03。</li>
+<li>《A2A Definition/Schema》。*A2A Protocol*，a2a-protocol.org/latest/definitions/。查阅于 2026-12-03。</li>
+<li>"Multi-turn tasks: input-required and auth-required." <i>Emissar</i>（对 A2A 规范 §7.6 的整理页）, emissar.ai/learn/multi-turn-tasks。查阅于 2026-12-03。</li>
+<li>"Authentication, Authorization, and Security Considerations." *A2A Protocol*，agent2agent.info/specification/security。查阅于 2026-12-03。</li>
+<li>《任务生命周期与状态》。*Zread*（对 A2A 规范 life-of-a-task 的中文整理），zread.ai/a2aproject/A2A/11-task-lifecycle-and-states。查阅于 2026-12-03。</li>
+<li>《【多智能体】A2A 协议规范剖析：给工程师的深度指南》。*GitHub*，github.com/QingyaFan/blog/issues/240。查阅于 2026-12-03。</li>
+<li>《协商的协议，信任的荒漠：A2A 从能力发现到意图泄漏的结构性张力》。*腾讯云开发者*，cloud.tencent.com.cn/developer/article/2752914。查阅于 2026-12-03。</li>
+<li>《循环劫持漏洞：A2A 协议中的人工审批劫持风险》（二手整理，述及 A2A issue #2080 / PR #2081）。查阅于 2026-12-03。</li>
+<li>《LangGraph Human-in-the-loop 实战：多智能体审批流怎么做？》。*XBSTACK*，www.xbstack.com/ai/langgraph-human-in-the-loop-approval。查阅于 2026-12-03。</li>
+<li>《CUGA 的五段式 policy-as-code：以治理即建构实现通用代理可审计合规性》。*Agents Report*，www.agents-report.net/governance-by-construction-cuga-policy-system。查阅于 2026-12-03。</li>
+<li>《Agent 安全刹车与人工确认：打破审批疲劳、LangGraph 中断与策略网关实战》。*轩说 AI*（微信公众号）。查阅于 2026-12-03。</li>
+<li>"Your AI policy is a PDF. Your agent never reads it." <i>Cyber Strategy Institute</i>, cyberstrategyinstitute.com/secure-ai-development/policy-as-code-ai-agents/。查阅于 2026-12-03。</li>
+<li>"Agentic AI Governance: Policy, Guardrails, and Human Oversight." <i>AI App Lab</i>, app-lab.ai/blog/agentic-ai-governance。查阅于 2026-12-03。</li>
+<li>"Human-in-the-loop." <i>OpenAI Agents Python 文档</i>, openai.github.io/openai-agents-python/human_in_the_loop/。查阅于 2026-12-03。</li>
+<li>《openai-agents-python 的 RunState 详解：把 Agent 运行的暂停与恢复做成可持久化快照》。*GitCode 博客*，blog.gitcode.com/505e5ee663a09aa782419368bee6070f.html。查阅于 2026-12-03。</li>
+<li>《OpenAI Agents SDK RunState 教程：Tool Approval 持久化、跨进程恢复与幂等处理》。*CSDN*，agent.csdn.net/6a63257f10ee7a33f2920eb6.html。查阅于 2026-12-03。</li>
+<li>《ACP 协议详解（Agent Client Protocol）》。*AI+Go 架构师*，blog.cyeam.com/ai/2026/10/15/agent-client-protocol。查阅于 2026-12-03。</li>
+<li>《刚刚，ACP v2 来了：原生子 Agent、后台单停与幂等重试》。*科技区角*，www.x-techcon.com/article/213277.html。查阅于 2026-12-03。</li>
+<li>《Open Science Desktop 的 ACP 协议详解：与 Codex、Claude Code、Zed 双向互通的原理与实践》。*GitCode 博客*，blog.gitcode.com/b2a30465a6a9bf1e0f06f40aa788d269.html。查阅于 2026-12-03。</li>
+<li>《深度剖析 codex-acp 权限系统：AI 编码代理如何为工具调用请求审批》。*GitCode 博客*，blog.gitcode.com/add60cb2afc868dbbd618843568b3af3.html。查阅于 2026-12-03。</li>
+<li>《Persistent AI Agent：24 小时持续任务 + 主动执行 + 长期记忆 + 人工审批》。*AI Stack Nav*，aistacknav.com/?p=14403。查阅于 2026-12-03。</li>
+<li>《LingSante-Live 提出实时多模态健康协作架构》。*EOGEE*（对蚂蚁百灵技术说明的转述），eogee.com/article/431。查阅于 2026-12-03。</li>
+<li>"Quiq Launches Voice Assist for Live Calls: Action-Oriented AI in the Contact Center." <i>Telecom Audit Guide</i>, www.telecomauditguide.com/quiq-voice-assist-contact-center。查阅于 2026-12-03。</li>
+<li>"Real-Time Agent Assist in 2026: How AI Copilots Boost Contact Center Efficiency." <i>Darwin Blog</i>（厂商撰写，其效率数字未采信）, blog.getdarwin.ai/en/real-time-agent-assist-ai-copilot-contact-center-2026。查阅于 2026-12-03。</li>
+<li>《Temporal 状态重放机制：事件溯源驱动的崩溃恢复与 Exactly-Once 语义实现》。*Hotdry Blog*，blog.hotdry.top/posts/2026/06/12/temporal-durable-execution-state-replay。查阅于 2026-12-04。</li>
+<li>《我们如何保持长程智能体存活》。*汇智网*，www.hubwiz.com/blog/how-we-keep-long-running-agents-alive。查阅于 2026-12-04。</li>
+<li>《改了一行工作流代码，在途订单全报 non-deterministic：Temporal 的重放与版本》。*人人代码*，www.renrendaima.com/article/35468.html。查阅于 2026-12-04。</li>
+<li>"Pregel." <i>LangChain Python Reference</i>, reference.langchain.com/python/langgraph/pregel/main/Pregel。查阅于 2026-12-04。</li>
+<li>"Building LangGraph: Designing an Agent Runtime from First Principles." <i>LangChain Blog</i>, blog.langchain.com/building-langgraph。查阅于 2026-12-04。</li>
+<li>《LangGraph：把长程智能体写成一张可暂停、可恢复的图》。*Gerry's Blog*，www.gerryyang.com/posts/langgraph-in-action。查阅于 2026-12-04。</li>
+<li>"How to Run an AI Support Pilot: A Week-by-Week Plan." <i>eesel</i>（厂商撰写）, www.eesel.ai/blog/how-to-run-an-ai-support-pilot。查阅于 2026-12-04。</li>
+<li>"How to Pilot Private AI Ticket Triage in Your Existing Help Desk." <i>Uvik</i>（厂商撰写，其案例数字未采信）, uvik.net/blog/private-ai-ticket-triage。查阅于 2026-12-04。</li>
+<li>《LINE 客服 Agent 怎么导入？适用条件、资料与人工接管》。*YOLO LAB*，yololab.net/archives/line-ai-agent-customer-service-human-handoff。查阅于 2026-12-04。</li>
+<li>腾讯云 ADP 团队。《Harness Engineering 如何驱动云端智能体：腾讯云 ADP 的设计实践》。*ADP 官方博客*，adp.tencent.com/zh/blog/agent-harness-engineering-adp-practice。查阅于 2026-12-04。</li>
+<li>腾讯云 ADP 团队。《当「模糊的意图」遇上「严谨的流程」：ADP 4.0 Claw 模式的双向互调》。*ADP 官方博客*，adp.tencent.com/zh/blog/adp-claw-workflow-bidirectional-calls。查阅于 2026-12-04。</li>
+<li>《腾讯云 ADP 4.0：Claw 模式中如何调用工作流》。*腾讯云开发者社区*，cloud.tencent.com/developer/article/2681248。查阅于 2026-12-04。</li>
+<li>智齿科技帮助中心。《Agent 配置》，help.zhichi.com/pages/dbca11；《流程基本配置》，prodcenter.sobot.com/pages/230e26/；《2026 年 07 月 30 日版本说明》，help.zhichi.com/pages/70aa30/；《2025 年 10 月 28 日版本说明》，prodcenter.sobot.com/pages/76ba95/。查阅于 2026-12-04。</li>
+<li>亿邦动力。《千峰访谈智齿科技 CEO 徐懿：从「提供功能」走向「交付结果」》，m.ebrun.com/718424.html。查阅于 2026-12-04。</li>
+<li>"Building Fin Procedures." <i>Intercom Help</i>, www.intercom.com/help/en/articles/13449439。查阅于 2026-12-04。</li>
+<li>"Human in the Loop Approvals for Fin Procedures." <i>Intercom Help</i>, www.intercom.com/help/en/articles/14468561。查阅于 2026-12-04。</li>
+<li>"Fin Procedures Explained." <i>Intercom Help</i>, www.intercom.com/help/en/articles/12495167。查阅于 2026-12-04。</li>
+<li>"Provide Fin AI Agent with Specific Guidance." <i>Intercom Help</i>, www.intercom.com/help/en/articles/10210126。查阅于 2026-12-04。</li>
+<li>"Agent Operating Procedures: Decagon's Approach to AI Agents for CX." <i>Decagon</i>, decagon.ai/blog/aop-the-future-of-cx。查阅于 2026-12-04。</li>
+<li>"From Manual SOPs to Automated AI Logic." <i>Decagon</i>, decagon.ai/blog/from-sops-to-agent-operating-procedures。查阅于 2026-12-04。</li>
+<li>"Decagon Product Foundations." <i>Decagon</i>, decagon.ai/modules/decagon-platform。查阅于 2026-12-04。</li>
+<li>"From LLMs to Enterprise-Grade Agents." <i>Sierra</i>, sierra.ai/blog/enterprise-grade-agents。查阅于 2026-12-04。</li>
+<li>"Apply Generative Orchestration Capabilities." <i>Microsoft Learn</i>, learn.microsoft.com/microsoft-copilot-studio/guidance/generative-orchestration。查阅于 2026-12-04。</li>
+<li>"Orchestrate Agent Behavior with Generative AI." <i>Microsoft Learn</i>, learn.microsoft.com/microsoft-copilot-studio/advanced-generative-actions。查阅于 2026-12-04。</li>
+</ul>
+<p style="margin-top:22px;font-size:12px;color:var(--mut)">第 1–13 节网页查阅于 2026 年 12 月 2–3 日，第 14–17 节网页查阅于 2026 年 12 月 3–4 日。本页为分析文档，不是 OpenSpec 规格；任何实现都需先按项目流程调研一手资料、由人裁决分叉后再立 change。</p>
+</div>
+
+</div>
+</body>
+</html>

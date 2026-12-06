@@ -137,6 +137,10 @@ class MemoryStore(Protocol):
 
     def display(self, scope: str) -> str: ...
 
+    def topic_dir(self, scope: str) -> Path: ...
+
+    def topic_path(self, scope: str, slug: str) -> Path: ...
+
 
 @dataclass(frozen=True)
 class NullMemoryStore:
@@ -158,6 +162,12 @@ class NullMemoryStore:
 
     def display(self, scope: str) -> str:
         return scope
+
+    def topic_dir(self, scope: str) -> Path:
+        raise OSError("没有可读的记忆后端")
+
+    def topic_path(self, scope: str, slug: str) -> Path:
+        raise OSError("没有可读的记忆后端")
 
 
 class SkillCatalog(Protocol):

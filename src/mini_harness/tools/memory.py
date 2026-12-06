@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
@@ -18,7 +19,13 @@ from pydantic import BaseModel, Field, model_validator
 
 from mini_harness.components import MemoryStore
 from mini_harness.events import EventRecord, LogReadFailure, read_events
-from mini_harness.memory import CHAR_LIMITS, MemoryTooLarge
+from mini_harness.memory import (
+    CHAR_LIMITS,
+    TOPIC_BYTE_LIMIT,
+    MemoryTooLarge,
+    atomic_write_text,
+    is_index_mode,
+)
 from mini_harness.tools.fences import DispatchContext
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolResult
 
@@ -40,6 +47,17 @@ DESCRIPTION = (
 MIN_EVIDENCE_CHARS = 12
 #: 一次巩固最多提交的操作数。
 MAX_OPERATIONS = 32
+
+#: 索引行：整行匹配，避免把散文里的链接当成索引。
+INDEX_LINE = re.compile(
+    r"^- \[[^\[\]\(\)\n]{1,60}\]\(topics/([a-z0-9][a-z0-9-]{0,47})\.md\) — [^\n]{1,120}$"
+)
+TOPIC_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
+
+FLAT_MODE_DETAIL = (
+    "当前是 flat 模式；先加 <!-- mini-memory-index v1 --> 首行，再用 write_topic / delete_topic"
+)
+INDEX_MODE_DETAIL = "当前是索引模式；用 write_topic / delete_topic 改索引与 topic"
 
 
 class ConsolidationOperation(BaseModel):
@@ -68,11 +86,11 @@ class ConsolidationOperation(BaseModel):
 class MemoryArgs(ToolArgs):
     per_call_mutates: ClassVar[bool] = True
 
-    action: Literal["add", "replace", "remove", "consolidate"] = Field(
-        description="add / replace / remove / consolidate"
+    action: Literal["add", "replace", "remove", "consolidate", "write_topic", "delete_topic"] = (
+        Field(description="add / replace / remove / consolidate / write_topic / delete_topic")
     )
     scope: Literal["project", "user"] = Field(description="project 或 user")
-    content: str | None = Field(default=None, description="add 的正文")
+    content: str | None = Field(default=None, description="add 或 write_topic 的正文")
     old_string: str | None = Field(
         default=None, description="replace / remove 的目标片段，必须恰好出现一次"
     )
@@ -80,10 +98,15 @@ class MemoryArgs(ToolArgs):
     operations: list[ConsolidationOperation] | None = Field(
         default=None, description="consolidate 的 1-32 项操作"
     )
+    topic: str | None = Field(default=None, description="write_topic / delete_topic 的 slug")
+    title: str | None = Field(default=None, description="write_topic 的索引标题")
+    summary: str | None = Field(default=None, description="write_topic 的索引一句话")
 
     def approval_detail(self) -> str:
         if self.action == "consolidate":
             return f"consolidate {self.scope} MEMORY.md（{len(self.operations or [])} 项）"
+        if self.action in {"write_topic", "delete_topic"}:
+            return f"{self.action} {self.scope} topics/{self.topic}.md"
         return f"{self.scope} MEMORY.md"
 
     def mutates(self) -> bool:
@@ -91,6 +114,36 @@ class MemoryArgs(ToolArgs):
 
     @model_validator(mode="after")
     def _check_arguments(self) -> MemoryArgs:
+        if self.action in {"write_topic", "delete_topic"}:
+            if self.topic is None or TOPIC_SLUG.fullmatch(self.topic) is None:
+                raise ValueError("topic 必须是 ^[a-z0-9][a-z0-9-]{0,47}$")
+            if self.action == "delete_topic":
+                if any(
+                    value is not None
+                    for value in (
+                        self.content,
+                        self.old_string,
+                        self.new_string,
+                        self.operations,
+                        self.title,
+                        self.summary,
+                    )
+                ):
+                    raise ValueError("delete_topic 只接受 topic")
+                return self
+            if self.title is None or not self._valid_title(self.title):
+                raise ValueError("write_topic 的 title 必须非空、单行、≤60 字符且不含 []()")
+            if self.summary is None or not self._valid_summary(self.summary):
+                raise ValueError("write_topic 的 summary 必须非空、单行且 ≤120 字符")
+            if not (self.content and self.content.strip()):
+                raise ValueError("write_topic 需要非空 content")
+            if self.old_string is not None or self.new_string is not None:
+                raise ValueError("write_topic 不接受 old_string / new_string")
+            if self.operations is not None:
+                raise ValueError("write_topic 不能给 operations")
+            return self
+        if self.topic is not None or self.title is not None or self.summary is not None:
+            raise ValueError("逐条动作不能给 topic / title / summary")
         if self.action == "consolidate":
             if self.operations is None or not 1 <= len(self.operations) <= MAX_OPERATIONS:
                 raise ValueError(f"consolidate 需要 1-{MAX_OPERATIONS} 项 operations")
@@ -110,6 +163,19 @@ class MemoryArgs(ToolArgs):
         if self.action == "remove" and not self.old_string:
             raise ValueError("remove 需要非空 old_string")
         return self
+
+    @staticmethod
+    def _valid_title(value: str) -> bool:
+        return (
+            bool(value.strip())
+            and "\n" not in value
+            and len(value) <= 60
+            and not any(char in value for char in "[]()")
+        )
+
+    @staticmethod
+    def _valid_summary(value: str) -> bool:
+        return bool(value.strip()) and "\n" not in value and len(value) <= 120
 
 
 def _replace_once(
@@ -261,6 +327,100 @@ def _write(
     return _write_result(scope, display, updated, verb)
 
 
+def _index_slug(line: str) -> str | None:
+    match = INDEX_LINE.fullmatch(line.rstrip("\r"))
+    return match.group(1) if match is not None else None
+
+
+def _upsert_index(content: str, slug: str, line: str) -> str:
+    """同 slug 整行原位替换；多行合并到首个位置；没有则追加。"""
+    out: list[str] = []
+    placed = False
+    for raw in content.split("\n"):
+        if _index_slug(raw) == slug:
+            if not placed:
+                out.append(line)
+                placed = True
+            continue
+        out.append(raw)
+    if not placed:
+        if out and out[-1] == "":
+            out.insert(len(out) - 1, line)
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _remove_index(content: str, slug: str) -> tuple[str | None, int]:
+    out: list[str] = []
+    removed = 0
+    for raw in content.split("\n"):
+        if _index_slug(raw) == slug:
+            removed += 1
+            continue
+        out.append(raw)
+    if removed == 0:
+        return None, 0
+    return "\n".join(out), removed
+
+
+def _write_topic(args: MemoryArgs, store: MemoryStore) -> ToolResult:
+    scope = args.scope
+    assert args.topic is not None and args.title is not None and args.summary is not None
+    assert args.content is not None
+    slug = args.topic
+    current = store.read(scope) or ""
+    if not is_index_mode(current):
+        return ToolResult("MEMORY_INDEX_MODE", FLAT_MODE_DETAIL)
+    size = len(args.content.encode("utf-8"))
+    if size > TOPIC_BYTE_LIMIT:
+        return ToolResult("MEMORY_FULL", f"topic 超过 {TOPIC_BYTE_LIMIT} 字节上限，未写入")
+    line = f"- [{args.title}](topics/{slug}.md) — {args.summary}"
+    updated = _upsert_index(current, slug, line)
+    limit = CHAR_LIMITS[scope]
+    if len(updated) > limit:
+        return ToolResult("MEMORY_FULL", f"索引会超过 {limit} 字符，先 delete_topic 或收缩索引")
+    try:
+        atomic_write_text(store.topic_path(scope, slug), args.content)
+    except OSError as error:
+        return ToolResult("TOOL_IO_FAILED", f"写 topic 失败：{error}")
+    try:
+        store.write(scope, updated, enforce_budget=False)
+    except OSError as error:
+        return ToolResult("TOOL_IO_FAILED", f"topic 已写入，索引未更新：{error}")
+    percent = min(100, len(updated) * 100 // limit)
+    message = (
+        f"已写入 {scope} topics/{slug}.md（{size} 字节）；"
+        f"索引 {len(updated)}/{limit} 字符（{percent}%）"
+    )
+    if percent >= 80:
+        message += "。接近上限，先 delete_topic 或收缩索引"
+    return ToolResult("OK", message)
+
+
+def _delete_topic(args: MemoryArgs, store: MemoryStore) -> ToolResult:
+    scope = args.scope
+    assert args.topic is not None
+    slug = args.topic
+    current = store.read(scope) or ""
+    if not is_index_mode(current):
+        return ToolResult("MEMORY_INDEX_MODE", FLAT_MODE_DETAIL)
+    updated, _ = _remove_index(current, slug)
+    if updated is None:
+        return ToolResult("EDIT_TARGET_NOT_FOUND", f"{scope} 索引里没有 topics/{slug}.md")
+    try:
+        store.write(scope, updated, enforce_budget=False)
+    except OSError as error:
+        return ToolResult("TOOL_IO_FAILED", f"索引未更新：{error}")
+    try:
+        store.topic_path(scope, slug).unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        return ToolResult("TOOL_IO_FAILED", f"索引已更新，topic 删除失败：{error}")
+    return ToolResult("OK", f"已删除 {scope} topics/{slug}.md")
+
+
 def _consolidate(args: MemoryArgs, session: SessionEnv, store: MemoryStore) -> ToolResult:
     """证据 → 批量 → 预算三道校验都在写盘前；成功才有一个写入点。"""
     scope = args.scope
@@ -332,11 +492,21 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     store = session.components.memory
     scope = args.scope
     display = store.display(scope)
+    content = store.read(scope) or ""
+    indexed = is_index_mode(content)
+
+    if args.action in {"write_topic", "delete_topic"}:
+        if not indexed:
+            return ToolResult("MEMORY_INDEX_MODE", FLAT_MODE_DETAIL)
+        if args.action == "write_topic":
+            return _write_topic(args, store)
+        return _delete_topic(args, store)
+
+    if indexed:
+        return ToolResult("MEMORY_INDEX_MODE", INDEX_MODE_DETAIL)
 
     if args.action == "consolidate":
         return _consolidate(args, session, store)
-
-    content = store.read(scope) or ""
 
     if args.action == "add":
         assert args.content is not None

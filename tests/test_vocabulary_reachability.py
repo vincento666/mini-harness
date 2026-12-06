@@ -375,6 +375,14 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
         session=consolidation_env,
     )
 
+    # seam ②：模式互斥——MEMORY_INDEX_MODE 在 flat 下调用索引动作时产出。
+    await run(
+        "memory",
+        {"action": "delete_topic", "scope": "project", "topic": "deploy"},
+        registry=memory_registry,
+        session=memory_env,
+    )
+
     # seam ⑦：委派的两个额度结果词——深度超限与容量耗尽。
     _, delegation_env = build_session_env(
         tmp_path, "s-reach-delegation", FixtureProvider(entries=[])

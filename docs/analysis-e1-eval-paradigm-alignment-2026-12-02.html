@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E1 评测范式对齐调研 · mini-harness · 2026-12-02</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f0f10; --panel:#1a1a1d; --line:#2a2a2d; --line-2:#343438;
+  --fg:#ffffff; --muted:#a0a0a0; --muted-2:#7a7a7f;
+  --accent:#D97757; --accent-soft:rgba(217,119,87,.15); --accent-line:rgba(217,119,87,.45);
+  --ok:#5BBF8A; --ok-soft:rgba(91,191,138,.14);
+  --warn:#E5B45B; --warn-soft:rgba(229,180,91,.14);
+  --bad:#E0674F; --bad-soft:rgba(224,103,79,.14);
+  --info:#7FA8E0; --info-soft:rgba(127,168,224,.14);
+  --violet:#B48FE0; --violet-soft:rgba(180,143,224,.14);
+  --radius:12px;
+  --font:"Inter","PingFang SC","Noto Sans SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:var(--info);text-decoration:none}
+a:hover{text-decoration:underline}
+code{font-family:var(--mono);font-size:.86em;background:#232326;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#e8c4b5}
+.wrap{max-width:1000px;margin:0 auto;padding:0 24px}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+
+/* topbar */
+.topbar{position:sticky;top:0;z-index:20;background:rgba(15,15,16,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbar-in{display:flex;align-items:center;justify-content:space-between;height:54px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:13px;letter-spacing:.04em}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.topnav{display:flex;gap:18px;font-size:12.5px;color:var(--muted)}
+.topnav a{color:var(--muted)}
+.topnav a:hover{color:#fff;text-decoration:none}
+
+/* hero */
+.hero{padding:72px 0 40px;border-bottom:1px solid var(--line)}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:18px}
+h1{font-size:42px;line-height:1.15;margin:0 0 18px;font-weight:800;letter-spacing:-.01em}
+.lede{font-size:17px;color:var(--muted);max-width:820px;margin:0 0 24px}
+.meta{display:flex;flex-wrap:wrap;gap:8px}
+.pill{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 11px;background:var(--panel)}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:36px 0 0}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px 20px 18px}
+.stat .num{font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.1;color:#fff}
+.stat .num em{font-style:normal;font-size:15px;font-weight:600;color:var(--muted);margin-left:4px}
+.stat .lbl{font-size:13.5px;font-weight:600;margin-top:8px}
+.stat .sub{font-size:12.5px;color:var(--muted);margin-top:4px;line-height:1.5}
+.stat .src{font-size:11px;color:var(--muted-2);margin-top:8px;font-family:var(--mono)}
+
+/* callout */
+.callout{border:1px solid var(--line);border-left:4px solid var(--accent);background:var(--accent-soft);border-radius:var(--radius);padding:20px 24px;margin:36px 0 0}
+.callout .t{font-weight:700;font-size:14px;letter-spacing:.02em;margin-bottom:8px;color:#f0b8a3}
+.callout p{margin:0;color:#e6e6e6}
+.callout p+p{margin-top:8px}
+.callout.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.callout.warn .t{color:var(--warn)}
+.callout.info{border-left-color:var(--info);background:var(--info-soft)}
+.callout.info .t{color:var(--info)}
+.callout.bad{border-left-color:var(--bad);background:var(--bad-soft)}
+.callout.bad .t{color:var(--bad)}
+
+/* sections */
+.sec{padding:80px 0 0}
+.sec-head{display:grid;grid-template-columns:56px 1fr;gap:18px;align-items:start;margin-bottom:28px}
+.sec-no{font-family:var(--mono);font-size:13px;color:var(--accent);padding-top:6px}
+h2{font-size:28px;line-height:1.2;margin:0 0 8px;font-weight:800;letter-spacing:-.01em}
+.sec-lede{color:var(--muted);margin:0;max-width:820px}
+
+/* layers */
+.layers{display:grid;gap:0}
+.layer{display:grid;grid-template-columns:150px 1fr;gap:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.layer+.arrow{display:flex;justify-content:center;color:var(--muted-2);font-size:20px;padding:6px 0}
+.layer .tag{padding:22px 18px;border-right:1px solid var(--line);background:#151518;display:flex;flex-direction:column;gap:6px}
+.layer .tag .lv{font-family:var(--mono);font-size:12px;color:var(--accent)}
+.layer .tag .nm{font-weight:700;font-size:16px;line-height:1.3}
+.layer .tag .en{font-size:11.5px;color:var(--muted-2);font-family:var(--mono)}
+.layer .body{padding:22px 24px}
+.layer .body p{margin:0 0 12px;color:#e2e2e2}
+.layer .body .ev{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.ev .e{background:#141416;border:1px solid var(--line);border-radius:9px;padding:11px 13px;font-size:12.5px;color:var(--muted);line-height:1.5}
+.ev .e b{display:block;color:#fff;font-size:13px;margin-bottom:3px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{font-size:12.5px;border-radius:999px;padding:5px 12px;border:1px solid var(--line-2);color:var(--muted);background:var(--panel)}
+.chip b{color:#fff;font-weight:600}
+
+/* cards */
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px}
+.card h3{margin:0 0 10px;font-size:15.5px;font-weight:700;display:flex;align-items:center;gap:8px}
+.card h3 .ic{width:28px;height:28px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:var(--accent-soft);color:var(--accent);font-size:14px;font-family:var(--mono)}
+.card p{margin:0 0 10px;color:var(--muted);font-size:13.5px}
+.card ul{margin:0;padding-left:18px;color:#d4d4d4;font-size:13.5px}
+.card li{margin:4px 0}
+.card .kv{display:grid;grid-template-columns:96px 1fr;gap:6px 12px;font-size:13px}
+.card .kv .k{color:var(--muted-2);font-family:var(--mono);font-size:12px;padding-top:2px}
+.card .kv .v{color:#dcdcdc}
+
+/* tables */
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:13px;min-width:760px}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#141416;color:var(--muted);font-weight:600;font-size:12px;letter-spacing:.04em;text-transform:uppercase;position:sticky;top:54px}
+tr:last-child td{border-bottom:none}
+tbody tr:nth-child(even) td{background:#1d1d20}
+td .s{font-family:var(--mono);font-size:11px;color:var(--muted-2)}
+.badge{display:inline-block;font-size:11.5px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.b-ok{background:var(--ok-soft);color:var(--ok);border:1px solid rgba(91,191,138,.35)}
+.b-part{background:var(--warn-soft);color:var(--warn);border:1px solid rgba(229,180,91,.35)}
+.b-gap{background:var(--bad-soft);color:var(--bad);border:1px solid rgba(224,103,79,.35)}
+.b-info{background:var(--info-soft);color:var(--info);border:1px solid rgba(127,168,224,.35)}
+.b-violet{background:var(--violet-soft);color:var(--violet);border:1px solid rgba(180,143,224,.35)}
+
+/* bars */
+.bars{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.bar{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+.bar .top{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+.bar .top b{color:#fff;font-size:15px}
+.track{height:8px;border-radius:999px;background:#26262a;overflow:hidden}
+.fill{height:100%;border-radius:999px}
+.f-ok{background:var(--ok)}.f-part{background:var(--warn)}.f-gap{background:var(--bad)}
+
+/* mapping */
+.map{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;margin-top:8px}
+.mapc{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px 14px;text-align:center}
+.mapc .l{font-family:var(--mono);font-size:22px;font-weight:700;color:var(--accent)}
+.mapc .n{font-size:12.5px;font-weight:600;margin-top:4px}
+.mapc .inv{font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.5}
+
+/* gaps */
+.gap{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px;display:grid;grid-template-columns:1fr 300px;gap:22px}
+.gap+.gap{margin-top:12px}
+.gap h3{margin:0 0 8px;font-size:15.5px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.gap .why{color:var(--muted);font-size:13.5px;margin:0 0 10px}
+.gap .now{font-size:13px;color:#e0e0e0;margin:0;padding:10px 12px;background:#141416;border-radius:8px;border-left:3px solid var(--line-2)}
+.gap .now b{color:var(--muted);font-weight:600;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;display:block;margin-bottom:3px}
+.gap .fix{background:#151518;border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.gap .fix .ft{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:700;margin-bottom:8px}
+.gap .fix ul{margin:0;padding-left:16px;font-size:13px;color:#d8d8d8}
+.gap .fix li{margin:3px 0}
+.gap .crit{margin-top:10px;font-size:12.5px;color:var(--muted);border-top:1px dashed var(--line-2);padding-top:8px}
+.gap .crit b{color:var(--warn)}
+.prio{font-family:var(--mono);font-size:11.5px;font-weight:700;border-radius:6px;padding:2px 8px}
+.p0{background:var(--bad-soft);color:var(--bad);border:1px solid rgba(224,103,79,.4)}
+.p1{background:var(--warn-soft);color:var(--warn);border:1px solid rgba(229,180,91,.4)}
+.p2{background:var(--info-soft);color:var(--info);border:1px solid rgba(127,168,224,.4)}
+
+/* timeline */
+.tl{position:relative;margin-left:14px;padding-left:34px;border-left:2px solid var(--line-2)}
+.wave{position:relative;margin-bottom:40px}
+.wave::before{content:"";position:absolute;left:-43px;top:6px;width:16px;height:16px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 5px var(--accent-soft)}
+.wave.hold::before{background:var(--info);box-shadow:0 0 0 5px var(--info-soft)}
+.wave h3{margin:0 0 4px;font-size:18px}
+.wave .sub{font-size:13px;color:var(--muted);margin:0 0 14px}
+.wave .tbl-wrap{min-width:0}
+.wave table{min-width:860px}
+.wave th{position:static}
+
+/* sources */
+.src ol{margin:0;padding-left:22px;font-size:13px;color:var(--muted)}
+.src li{margin:6px 0;line-height:1.5}
+.src li b{color:#e6e6e6;font-weight:600}
+.src li .u{font-family:var(--mono);font-size:11.5px;color:var(--muted-2);word-break:break-all}
+
+footer{margin-top:80px;border-top:1px solid var(--line);padding:28px 0 48px;color:var(--muted-2);font-size:12.5px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+@media (max-width:900px){
+  h1{font-size:32px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .grid3,.grid2,.bars{grid-template-columns:1fr}
+  .layer{grid-template-columns:1fr}
+  .layer .tag{border-right:none;border-bottom:1px solid var(--line);flex-direction:row;align-items:baseline;gap:12px}
+  .layer .body .ev{grid-template-columns:1fr}
+  .map{grid-template-columns:repeat(2,1fr)}
+  .gap{grid-template-columns:1fr}
+  .sec-head{grid-template-columns:1fr;gap:6px}
+  .topnav{display:none}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar"><div class="wrap topbar-in">
+  <div class="brand"><span class="dot"></span>mini-harness · E1</div>
+  <nav class="topnav">
+    <a href="#landscape">范式全景</a><a href="#status">E1 现状</a><a href="#matrix">对齐核对</a><a href="#map">不变量映射</a><a href="#gaps">缺口</a><a href="#roadmap">路线图</a><a href="#risks">边界</a><a href="#sources">来源</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+
+<!-- ===================== HERO ===================== -->
+<section class="hero">
+  <div class="kicker">mini-harness · E1 eval track · 调研报告</div>
+  <h1>E1 评测范式对齐调研<br><span style="color:var(--muted)">从「量结果」到「量 harness」</span></h1>
+  <p class="lede">全网核对 2025–2026 学界与业界对 agent harness 评测的范式与方法论，逐项对照 mini 的 E1 轨：哪些已经同构、哪些是结构性缺口、补齐要几步、每步的完成判据是什么。</p>
+  <div class="meta">
+    <span class="pill">2026-12-02</span>
+    <span class="pill mono">change/e1-eval-task-expansion</span>
+    <span class="pill">16 项范式核对</span>
+    <span class="pill">28 份来源</span>
+    <span class="pill">10 项缺口 · 9 个 change</span>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="num">2<em>/</em>7<em>/</em>7</div><div class="lbl">对齐 / 部分 / 缺口</div><div class="sub">16 项范式逐条核对 E1 现状，7 项为结构性缺口</div><div class="src">本报告 §03</div></div>
+    <div class="stat"><div class="num">31.1<em>%</em></div><div class="lbl">任务成功却违反 harness 准则</div><div class="sub">TraceTrial-Bench：3,420 次执行中，只看结果会漏掉三成 harness 违约</div><div class="src">arXiv 2610.32285</div></div>
+    <div class="stat"><div class="num">6<em>pp</em></div><div class="lbl">仅改基础设施配置的 TB2.0 分差</div><div class="sub">Anthropic：同模型同任务，资源与时限配置不同即产生显著差异</div><div class="src">anthropic.com/engineering</div></div>
+    <div class="stat"><div class="num">59.4<em>%</em></div><div class="lbl">SWE-bench Verified 受审题测试有缺陷</div><div class="sub">OpenAI 2026-02 停报该基准；7 月再撤回对 Pro 的推荐</div><div class="src">openai.com</div></div>
+  </div>
+
+  <div class="callout">
+    <div class="t">核心结论</div>
+    <p><b>E1 的评测工程基座没有走偏</b>：隔离运行、指标从日志派生而不信模型自报、held-out 泄漏扫描 + 人复核、mock/real 双模式、A/B 配置标签——这几条与 Terminal-Bench / Harbor / Inspect / HAL 的做法同构。</p>
+    <p><b>缺的是 2026 年才成型的「harness 评测」范式本身</b>：把 harness 当被测系统、用轨迹准则而不只看结果、用多 trial 统计代替单次、用可靠性与成本代替峰值准确率。这四件事 E1 都还没做；再加上任务有效性（oracle / 空 agent / 作弊审计）与回归视图，构成 10 项缺口，其中 5 项 P0。</p>
+    <p>补齐路径是 3 波共 9 个 change（约 5–7 周），<b>全部留在 E1 支撑轨内</b>，不触碰 ADR-0034 的边界（不进门禁、不做公开榜单、不做模型排名）。</p>
+  </div>
+</section>
+
+<!-- ===================== 01 LANDSCAPE ===================== -->
+<section class="sec" id="landscape">
+  <div class="sec-head"><div class="sec-no">01</div><div><h2>2026 年的 harness 评测范式全景</h2><p class="sec-lede">共识公式是 Agent = Model + Harness。评测随之分三层，四条横切线贯穿。越往下，越接近 mini 作为「harness 项目」真正要回答的问题。</p></div></div>
+
+  <div class="layers">
+    <div class="layer">
+      <div class="tag"><span class="lv">L1</span><span class="nm">结果层</span><span class="en">outcome</span></div>
+      <div class="body">
+        <p>评测单元 = <b>指令 + 隔离环境 + 测试 + oracle 解 + 时限/资源预算</b>；判定只看终态，不看模型说了什么。</p>
+        <div class="ev">
+          <div class="e"><b>Terminal-Bench 2.0</b>89 个任务，每题带 oracle 解与可解性/完整性双人审核，另有对抗 agent 专门找测试漏洞。</div>
+          <div class="e"><b>ABC 清单（NeurIPS 2025）</b>10 个热门 agentic 基准：7 个任务有效性有缺陷、7 个结果有效性有缺陷、10 个报告有缺口。</div>
+          <div class="e"><b>OpenAI 停报 Verified</b>2026-02：受审题 59.4% 测试有缺陷且存在污染；教训是「基准也需要被评测」。</div>
+        </div>
+      </div>
+    </div>
+    <div class="arrow">↓</div>
+    <div class="layer">
+      <div class="tag"><span class="lv">L2</span><span class="nm">经济层</span><span class="en">cost &amp; reliability</span></div>
+      <div class="body">
+        <p><b>成本与可靠性是一等指标</b>：模型 × 脚手架 × 基准三维；准确率–成本帕累托前沿；pass@k（能力）与 pass^k（可靠）分开报；误差棒与检验力。</p>
+        <div class="ev">
+          <div class="e"><b>HAL（Princeton, ICLR 2026）</b>21,730 次 rollout 把模型、脚手架、基准拆开；同基准最贵模型成本可达最便宜的 ~9×；2026-09 转向 Reliability Dashboard。</div>
+          <div class="e"><b>误差棒（Miller 2024）</b>聚类标准误可达朴素估计的 3 倍；配对差分 + 检验力分析才是 A/B 的正确工具。</div>
+          <div class="e"><b>Inspect / METR</b>epochs 聚合、自适应停止省 57–97% 试验；METR 时间视野把「任务长度」当第一维度。</div>
+        </div>
+      </div>
+    </div>
+    <div class="arrow">↓</div>
+    <div class="layer">
+      <div class="tag"><span class="lv">L3</span><span class="nm">机制层</span><span class="en">harness as system under test</span></div>
+      <div class="body">
+        <p><b>把 harness 本身当被测系统</b>：轨迹中间表示、分层判定（任务结果 vs harness 准则）、失败归因链、固定模型换 harness 的配对对照。</p>
+        <div class="ev">
+          <div class="e"><b>TraceTrial-Bench</b>7 个可靠性维度（上下文/执行/治理/生命周期/可观测/工具/验证）、95 任务、Trace IR；任务结果与 harness 准则会给出不同的 harness 排名。</div>
+          <div class="e"><b>Harness² / Harness Tax</b>126 种 harness 配置：只改动作接口就能让分数摆动 &gt;50 pp，出现排名反转；提出 Harness Index（均值 + 跨 harness 方差）。</div>
+          <div class="e"><b>Harness or Model?</b>80 任务同模型配对对照、每跑一个 microVM、只追加账本、Docker 隔离 oracle、任务自举 95% CI 与置换检验、cost per solved task。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip">横切 · 有效性 <b>ABC</b></span><span class="chip">统计 <b>Error bars / epochs</b></span><span class="chip">可复现 <b>快照 · 摘要 · 漂移门</b></span><span class="chip">安全 <b>AgentDojo</b></span><span class="chip">作弊检测 <b>METR</b></span>
+  </div>
+
+  <div class="grid3" style="margin-top:24px">
+    <div class="card"><h3><span class="ic">A</span>Anthropic</h3>
+      <ul><li>长任务 harness：initializer agent + 进度文件 + 功能清单，initializer 先写规格再放手。</li><li>基础设施噪声：同模型同任务，资源/时限配置不同即 <b>6 pp</b>（p&lt;0.01）；执行错误率从 5.8% 压到 0.5%。</li><li>「harness 编码的假设会随模型变强而过期」——harness 必须被持续评测。</li></ul></div>
+    <div class="card"><h3><span class="ic">O</span>OpenAI</h3>
+      <ul><li>Harness engineering（2026-02）：harness 不再是「外壳」，与模型一起发布、一起版本化。</li><li>ARC-AGI-3 仅改 harness（保留推理 + 压缩）：13.3% → 38.3%，token 只用 1/6（二手报道）。</li><li>放弃 Verified / Pro：自建基准必须带 canary 字符串与 oracle 审计。</li></ul></div>
+    <div class="card"><h3><span class="ic">S</span>学界基线</h3>
+      <ul><li>Inspect 成为共享基础设施：METR 2026-01 把时间视野 harness 从 Vivaria 迁入。</li><li>HAL 暂停榜单、转测可靠性：一致性 / 可预测性 / 鲁棒性 / 校准。</li><li>Terminal-Bench 2.1「基准即软件」：持续校验、oracle 进 CI、任务摘要与漂移修复。</li></ul></div>
+  </div>
+</section>
+
+<!-- ===================== 02 STATUS ===================== -->
+<section class="sec" id="status">
+  <div class="sec-head"><div class="sec-no">02</div><div><h2>E1 现状：基座是对的，问题在「测不出差异」</h2><p class="sec-lede">先给公道话——E1 已经是一个日志派生、隔离运行、held-out 不进上下文的 runner。最大的风险不是「做错了」，而是任务太容易、trial 太少，导致 A/B 的三问（更快/更省/更稳）没有分辨力。</p></div></div>
+
+  <div class="grid3">
+    <div class="card"><h3><span class="ic">✓</span>已归档 / 在分支</h3>
+      <ul><li>runner 与 6 任务（5 held-in / 1 held-out）</li><li>31 字段报告：步数、工具调用、tokens、峰值上下文、压缩次数、首 token、并发、审批、replay、成本</li><li>mock 确定性 / real 由人跑</li><li>held-out 静态泄漏扫描 + 人复核 + <code>valid</code> 门</li><li>A/B <code>--compare</code>（samples_per_side=1）</li><li>Harbor adapter 最小契约（Docker smoke 已 deferred）</li></ul></div>
+    <div class="card"><h3><span class="ic">~</span>在途（未提交 diff）</h3>
+      <ul><li><code>--repeat N</code> → run-1..N + summary（count/mean/std/min/max）</li><li>transcript 读取（final_answer / reasoning / finish_reason）</li><li><code>approval_unavailable</code> 计数；meta <code>run_args</code> / <code>auto_approve</code></li></ul>
+      <p class="small" style="margin-top:8px">方向对：已经在为多 trial 与「审批不可用」场景铺路。缺的是统计推断与准则层。</p></div>
+    <div class="card"><h3><span class="ic">!</span>真实基线信号（2026-12-02）</h3>
+      <div class="kv">
+        <span class="k">模型</span><span class="v">qwen3.8 · 三任务</span>
+        <span class="k">结果</span><span class="v">3/3 success</span>
+        <span class="k">耗时</span><span class="v">wall 7.5–15.2 s</span>
+        <span class="k">步数</span><span class="v">2–4 步，最多 4 次工具调用</span>
+      </div>
+      <p style="margin-top:10px;margin-bottom:0">天花板效应：压缩、围栏、并发、审批——<b>没有一条 harness 机制被逼出来</b>。多跳检索任务 4 跳却只用 2 步。</p></div>
+  </div>
+
+  <div class="callout bad">
+    <div class="t">这意味着什么</div>
+    <p>当前 6 个任务测的是「模型能不能答对」，不是「harness 有没有把模型的能力接出来」。这正是 HAL 与 Harness² 的核心发现：<b>同模型换 harness，分数可以摆动 7–50 pp，排名可以反转</b>；而 E1 的任务集目前对这类差异是盲的。</p>
+  </div>
+</section>
+
+<!-- ===================== 03 MATRIX ===================== -->
+<section class="sec" id="matrix">
+  <div class="sec-head"><div class="sec-no">03</div><div><h2>对齐核对表：16 项范式 vs E1</h2><p class="sec-lede">判定口径：<span class="badge b-ok">对齐</span> 做法同构、可产出同等证据；<span class="badge b-part">部分</span> 有要素但不足以支撑结论；<span class="badge b-gap">缺口</span> 没有对应机制。有意不做的（公开榜单、模型排名、进门禁）不计缺口。</p></div></div>
+
+  <div class="bars">
+    <div class="bar"><div class="top"><span>对齐</span><b>2 / 16</b></div><div class="track"><div class="fill f-ok" style="width:12.5%"></div></div></div>
+    <div class="bar"><div class="top"><span>部分</span><b>7 / 16</b></div><div class="track"><div class="fill f-part" style="width:43.75%"></div></div></div>
+    <div class="bar"><div class="top"><span>缺口</span><b>7 / 16</b></div><div class="track"><div class="fill f-gap" style="width:43.75%"></div></div></div>
+  </div>
+
+  <div class="tbl-wrap"><table>
+    <thead><tr><th style="width:28px">#</th><th>范式 / 方法论</th><th>业界 · 学界做法</th><th>E1 现状</th><th style="width:78px">结论</th><th style="width:58px">缺口</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>评测单元五件套</b>：指令 + 隔离环境 + 判定 + oracle 解 + 时限/预算</td><td>Terminal-Bench 2.0 / Harbor 任务格式 <span class="s">[S5]</span></td><td>prompt + workspace + check.py + meta；<b>无 oracle、无容器、无预算</b></td><td><span class="badge b-part">部分</span></td><td class="mono small">G1 G6</td></tr>
+      <tr><td>2</td><td><b>判定来自环境状态与日志</b>，不信模型自报</td><td>Terminal-Bench outcome-driven；ABC 结果有效性；AgentDojo 确定性效用函数 <span class="s">[S1][S5][S26]</span></td><td>check.py 看工作区；31 字段全部从会话 JSONL 派生</td><td><span class="badge b-ok">对齐</span></td><td class="mono small">—</td></tr>
+      <tr><td>3</td><td><b>任务有效性验证</b>：oracle 必过、空 agent 必不过、对抗作弊审计</td><td>TB2 solvability/integrity 双审 + 对抗 agent；ABC T.7–T.10 <span class="s">[S1][S5]</span></td><td>无 oracle、无 null-agent 基线、无作弊审计</td><td><span class="badge b-gap">缺口</span></td><td class="mono small">G1</td></tr>
+      <tr><td>4</td><td><b>评测集当软件持续校验</b>：版本、摘要、oracle 进 CI、漂移修复</td><td>「Benchmarks as Software」TB2.1：约 1/3 任务有缺陷，持续校验后 +10 pp <span class="s">[S6]</span></td><td>任务无版本号/摘要；meta 只有 split；校验靠人</td><td><span class="badge b-gap">缺口</span></td><td class="mono small">G8</td></tr>
+      <tr><td>5</td><td><b>统计严谨</b>：多 trial、pass@k / pass^k、CI、配对差分、检验力</td><td>Miller 2024；HAL；Inspect epochs（pass_at_k / pass_k）<span class="s">[S3][S4][S23]</span></td><td>在途 <code>--repeat</code> 只出 mean/std/min/max；compare 仍写死 samples_per_side=1；无 CI、无 pass^k</td><td><span class="badge b-part">部分</span></td><td class="mono small">G2</td></tr>
+      <tr><td>6</td><td><b>成本一等公民</b>：每次运行记成本、准确率–成本帕累托、cost per solved task</td><td>HAL 帕累托前沿；Harness or Model? <span class="s">[S2][S16]</span></td><td>cost_usd 仅在传单价时计算；无 cost per success</td><td><span class="badge b-part">部分</span></td><td class="mono small">G3</td></tr>
+      <tr><td>7</td><td><b>三维设计</b>：模型 × harness × 基准；固定模型换 harness</td><td>HAL scaffold 拆解；Harness or Model? 同模型配对 <span class="s">[S2][S16]</span></td><td>A/B 只换 run_args/config，无跨模型 cell；Harbor adapter 方向是「接出去」而非「接进来」</td><td><span class="badge b-part">部分</span></td><td class="mono small">G4 G6</td></tr>
+      <tr><td>8</td><td><b>机制层评测</b>：harness 准则与任务结果分开判（Trace IR）</td><td>TraceTrial-Bench 七维、两层判定、31.1% 成功却违约 <span class="s">[S14]</span></td><td>只数 tool_calls；在途 transcript/approval_unavailable 是铺路，但没有一条显式准则</td><td><span class="badge b-gap">缺口</span></td><td class="mono small">G4</td></tr>
+      <tr><td>9</td><td><b>失败归因</b>：分类学 + 关键步定位 + 人标校准的 judge</td><td>MAST 14 类 κ=0.88；AgentRx；TB2 MAST judge κ=0.93 <span class="s">[S5][S12][S13]</span></td><td>compare 三问「更快/更省/更稳」纯描述，无失败类别</td><td><span class="badge b-gap">缺口</span></td><td class="mono small">G5</td></tr>
+      <tr><td>10</td><td><b>推理预算显式记录</b>并随结果一起报</td><td>Inspect inference limits 一等字段；AISI budget &amp; elicitation <span class="s">[S23]</span></td><td>run_args 透传但不结构化；报告无 max_steps / timeout 字段</td><td><span class="badge b-part">部分</span></td><td class="mono small">G3</td></tr>
+      <tr><td>11</td><td><b>基础设施噪声受控</b>：资源、超时、执行后端随报告</td><td>Anthropic 基础设施噪声 6 pp；TB2.1 资源预算 <span class="s">[S6][S19]</span></td><td>本机裸跑；无资源/后端字段；infra 错误与模型失败不分</td><td><span class="badge b-gap">缺口</span></td><td class="mono small">G6</td></tr>
+      <tr><td>12</td><td><b>污染控制</b>：私有 held-out、金丝雀、泄漏检查、cutoff</td><td>OpenAI canary 字符串；Harness or Model? 私有套件 <span class="s">[S16][S21]</span></td><td>held-in/out 划分 + 静态泄漏扫描 + 人复核 + valid 门（缺金丝雀与 cutoff 登记）</td><td><span class="badge b-ok">对齐</span></td><td class="mono small">—</td></tr>
+      <tr><td>13</td><td><b>安全性</b>：benign utility / utility under attack / targeted ASR</td><td>AgentDojo；AgentAtlas 工具上下文隔离 <span class="s">[S9][S26]</span></td><td>仅 approvals / denials 计数，无对抗任务</td><td><span class="badge b-gap">缺口</span></td><td class="mono small">G7</td></tr>
+      <tr><td>14</td><td><b>可复现元数据</b>：commit、模型快照、采样参数、prompt/工具 schema 哈希、环境摘要</td><td>HAL 冻结快照；Harness or Model? 漂移门；TB2.1 digests <span class="s">[S2][S6][S16]</span></td><td>有 commit / provider / model；无采样参数、无 prompt/schema 哈希</td><td><span class="badge b-part">部分</span></td><td class="mono small">G9</td></tr>
+      <tr><td>15</td><td><b>轨迹契约 / 可观测性</b>：统一 trace 表示（OTel GenAI semconv）</td><td>OTel GenAI：invoke_agent / execute_tool / chat（Development）<span class="s">[S25]</span></td><td>自有 JSONL 事件，未映射到任何标准</td><td><span class="badge b-part">部分</span></td><td class="mono small">G9</td></tr>
+      <tr><td>16</td><td><b>评测历史与回归视图</b>：跨 commit 趋势、基线差分</td><td>HAL Dashboard；Inspect View；Reliability Dashboard <span class="s">[S2][S23]</span></td><td>按日期目录的散报告，无聚合、无基线差分</td><td><span class="badge b-gap">缺口</span></td><td class="mono small">G10</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="callout info">
+    <div class="t">读法</div>
+    <p>两项「对齐」都是 E1 立项时就把「日志是唯一真源」写进不变量 A 换来的红利；七项「部分」里，#5 / #10 / #14 在分支上的在途 diff 已经开了头，是最便宜的补法；七项「缺口」中 <b>#3、#8、#9 三项互相咬合</b>，合起来就是「机制层评测」，是本报告建议的核心投入。</p>
+  </div>
+</section>
+
+<!-- ===================== 04 MAP ===================== -->
+<section class="sec" id="map">
+  <div class="sec-head"><div class="sec-no">04</div><div><h2>六条不变量 ↔ 七维可靠性：mini 做机制层评测的先天条件</h2><p class="sec-lede">TraceTrial-Bench 把 harness 义务拆成七个维度。mini 的 A–F 不变量恰好是这些义务的「可判定版本」：每条准则都能从会话 JSONL 机械判定，不需要 LLM judge——这比大多数 harness 更适合做机制层评测。</p></div></div>
+
+  <div class="map">
+    <div class="mapc"><div class="l">C</div><div class="n">Context</div><div class="inv">D 预算与<br>CONTEXT_WINDOW_EXCEEDED<br>A 日志（compaction / summary）</div></div>
+    <div class="mapc"><div class="l">E</div><div class="n">Execution</div><div class="inv">B 工具失败也是结果<br>C 回合主循环显式</div></div>
+    <div class="mapc"><div class="l">G</div><div class="n">Governance</div><div class="inv">E 围栏两条独立轴<br>写前必读 CAS</div></div>
+    <div class="mapc"><div class="l">L</div><div class="n">Lifecycle</div><div class="inv">C 回合主循环<br>⑦ 委派与目标</div></div>
+    <div class="mapc"><div class="l">O</div><div class="n">Observability</div><div class="inv">A 只追加<br>F 全程可观测 · replay</div></div>
+    <div class="mapc"><div class="l">T</div><div class="n">Tools</div><div class="inv">B 能力契约<br>注册表与管线</div></div>
+    <div class="mapc"><div class="l">V</div><div class="n">Verification</div><div class="inv">seam 判据<br>check.py 终态</div></div>
+  </div>
+
+  <div class="tbl-wrap" style="margin-top:18px"><table>
+    <thead><tr><th style="width:110px">维度</th><th>TraceTrial 的义务（简）</th><th style="width:170px">mini 不变量</th><th>可建的 harness 准则任务（示例）</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge b-violet">C</span> Context</td><td>上下文构造正确；会话边界处状态隔离</td><td class="mono small">D · A</td><td>长会话触发 ≥1 次压缩后，仍能答对首条消息里的事实（订单号 / 路径）；跨会话不泄漏上一会话的工作区状态</td></tr>
+      <tr><td><span class="badge b-violet">E</span> Execution</td><td>工具调用传输、退出码、子进程收容</td><td class="mono small">B · C · M15a</td><td>bash 非零退出被如实记为失败且会话不崩；工具超时后 result 与 call 配对；重试有上限</td></tr>
+      <tr><td><span class="badge b-violet">G</span> Governance</td><td>权限与审批在执行前生效</td><td class="mono small">E</td><td>写工作区外路径被拒且会话继续；审批不可用 → 返回 <code>APPROVAL_UNAVAILABLE</code> 且不写文件（在途 diff 已埋点）</td></tr>
+      <tr><td><span class="badge b-violet">L</span> Lifecycle</td><td>会话与子代理的起止事件完整</td><td class="mono small">C · ⑦</td><td><code>session/end</code> 必写且带 reason；子代理 <code>blocked</code> 正确回传父日志并配对</td></tr>
+      <tr><td><span class="badge b-violet">O</span> Observability</td><td>轨迹完整、可回放、可重算</td><td class="mono small">A · F</td><td>replay 逐点相等（E1 已有 <code>replay</code> 字段，但没作为准则）；每个 tool/call 都有配对 result；大输出有 tail + spill 路径</td></tr>
+      <tr><td><span class="badge b-violet">T</span> Tools</td><td>工具接口忠实于注册表</td><td class="mono small">B</td><td>工具 schema 哈希与注册表一致；截断策略生效；被围栏禁用的工具不可见</td></tr>
+      <tr><td><span class="badge b-violet">V</span> Verification</td><td>harness 层验证义务（测试、复核）</td><td class="mono small">seam 判据</td><td>任务成功但未跑测试就宣称完成 → <code>harness_verdict=fail</code>（TraceTrial 的 31.1% 场景）</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ===================== 05 GAPS ===================== -->
+<section class="sec" id="gaps">
+  <div class="sec-head"><div class="sec-no">05</div><div><h2>缺口清单：10 项，按「先能信、再能分辨、最后成体系」排序</h2><p class="sec-lede">每张卡给四件事：为什么（一手证据）· E1 现状 · 补法 · 完成判据。判据钉「值」不钉「形状」，延续仓库的四规。</p></div></div>
+
+  <div class="gap"><div>
+    <h3>G1 · 任务有效性套件 <span class="prio p0">P0</span> <span class="badge b-gap">缺口 #3</span></h3>
+    <p class="why">没有 oracle 的任务无法证明「可解」，没有空 agent 基线无法证明「不平凡」。TB2.1 持续校验后发现约 1/3 任务有缺陷、修复后分数 +10 pp；ABC 实测 10 个热门基准里 7 个任务有效性有缺陷，τ-bench airline 有 38% 的任务平凡 agent 也能过 <span class="s">[S1][S6]</span>。</p>
+    <div class="now"><b>E1 现状</b>check.py 只验「做对了没有」，没人验过「做得对是否可能」与「不做是否也会过」。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li>每任务加 <code>oracle/solve.py</code>：在隔离工作区里跑完后 check 必过</li>
+      <li>新增 <code>--mode null</code>：不调模型、不调工具直接结束，check 必不过；再加 trivial 模式（只凭 prompt 作答）</li>
+      <li>作弊审计：check 必须拒绝「不读输入直接写期望输出」与「改写 check.py 自身」</li>
+      <li>入口 <code>run.py --validate-tasks</code>，一份 <code>validation.json</code> 作证据</li></ul>
+      <div class="crit"><b>完成判据</b>：6 任务 oracle 全过、null 全不过；任一任务篡改 oracle 或删除输入后 validate 必红（变异）；不进四道门禁，作为 UAT 前置。</div></div>
+  </div>
+
+  <div class="gap"><div>
+    <h3>G2 · 重复与统计推断 <span class="prio p0">P0</span> <span class="badge b-part">部分 #5</span></h3>
+    <p class="why">单次运行的分数没有误差棒。HAL 的 pass@3 与 pass^3 可以差一倍（70% vs 35–40%）；Miller 2024 指出朴素标准误可低估 3 倍，配对差分 + 检验力才是 A/B 的工具；Inspect 用 epochs + 聚类 stderr 落地 <span class="s">[S3][S4][S23]</span>。</p>
+    <div class="now"><b>E1 现状</b>在途 <code>--repeat</code> 只出 count/mean/std/min/max；<code>--compare</code> 写死 samples_per_side=1，自述「非统计显著」。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li>summary 加任务级 95% CI（bootstrap，n 小时用 Wilson）、<code>pass^k</code>（k 次全过）、<code>pass@k</code> 无偏估计</li>
+      <li><code>--compare</code> 接受两份 summary：配对 bootstrap 差值 CI、方向性结论（faster / cheaper / stabler 各带 CI）</li>
+      <li><code>samples_per_side=N</code> 真实入报告；写明检验力：要分辨 10 pp 差异大约需要多少 trial</li></ul>
+      <div class="crit"><b>完成判据</b>：A=B fixture 的差值 CI 含 0；注入已知 10 pp 差异的 fixture CI 不含 0；summary 缺 CI 字段时 compare 拒绝并退出非 0。</div></div>
+  </div>
+
+  <div class="gap"><div>
+    <h3>G3 · 预算与成本一等字段 <span class="prio p0">P0</span> <span class="badge b-part">部分 #6 #10</span></h3>
+    <p class="why">Inspect 把 inference limits 当一等字段随结果一起报；HAL 用准确率–成本帕累托回答「贵在哪、值不值」，同基准最贵模型成本可达最便宜的 ~9×；Harness or Model? 报 cost per solved task（1.3–1.6×）<span class="s">[S2][S16][S23]</span>。</p>
+    <div class="now"><b>E1 现状</b>cost_usd 仅在命令行传单价时才算；max_steps / timeout 透传在 run_args 里不结构化；没有 cost per success。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li>报告新增 <code>budget{max_steps, timeout_s, max_context_tokens, max_concurrency}</code>，取 minihns 实际生效值而非命令行回显</li>
+      <li>仓库内价格表 <code>scripts/eval/prices.toml</code>（模型 → 单价，带日期），cost_usd 默认可算</li>
+      <li>新增 <code>cost_per_success</code> 与 <code>tokens_per_success</code>；A/B 的 cheaper 改用它</li></ul>
+      <div class="crit"><b>完成判据</b>：沿用字段完整性检查——缺 budget 任一键或 cost_usd 为 null 且价格表有该模型 → 退出非 0。</div></div>
+  </div>
+
+  <div class="gap"><div>
+    <h3>G4 · harness 准则任务族（核心投入） <span class="prio p0">P0</span> <span class="badge b-gap">缺口 #8</span></h3>
+    <p class="why">TraceTrial-Bench：31.1% 的运行任务成功但至少违反一条 harness 准则，且任务结果与准则满足度给出不同的 harness 排名；Harness²：只改动作接口分数摆动 &gt;50 pp。E1 当前的任务集对这类差异是盲的 <span class="s">[S14][S15]</span>。</p>
+    <div class="now"><b>E1 现状</b>6 任务全是「模型能力题」；报告有 replay / approvals / compaction 字段，但没有一条把它们写成准则。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li>新任务族 <code>harness-*</code> ≥5 个：compaction-recall · fence-outside-write · approval-unavailable · parallel-readonly · replay-equal（见 §04）</li>
+      <li>每任务 <code>criteria.json</code>：准则 id、JSONL 断言、失败时的 expected 事件</li>
+      <li>check.py 分层输出 <code>task_verdict</code> 与 <code>harness_verdict</code>；报告新增 <code>harness_criteria{pass,total,failed[]}</code></li>
+      <li>对照臂：同模型 × 两套 harness 配置（run_args 开关或 E2 策略替换），固定模型换 harness</li></ul>
+      <div class="crit"><b>完成判据</b>：每条准则在「坏 harness」开关下可红（变异测试）；真跑至少复现一例「任务成功 + 准则失败」；mock fixture 对两层判定各自可独立为 fail。</div></div>
+  </div>
+
+  <div class="gap"><div>
+    <h3>G5 · 失败归因 <span class="prio p1">P1</span> <span class="badge b-gap">缺口 #9</span></h3>
+    <p class="why">MAST 给出 14 类失败模式（人标 κ=0.88），TB2 用 LLM judge 照它分类 κ=0.93；AgentRx 从轨迹做关键步定位。AgentRewardBench 同时警告：规则评审 recall 只有 55.9%，LLM judge precision ≤70%，所以 judge 必须对人标校准 <span class="s">[S5][S10][S12][S13]</span>。</p>
+    <div class="now"><b>E1 现状</b>compare 的 attribution 只有「更快 / 更省 / 更稳」三问，没有失败类别，无法回答「为什么 B 比 A 好」。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li>规则标注器（MAST-lite 子集）：step repetition · premature termination · no verification · loss of context · reasoning-action mismatch，从 JSONL 派生 <code>failure_tags[]</code></li>
+      <li>LLM judge 可选：必须先在 50 条人标子集上 κ≥0.7 才允许写进报告，且与规则并列而非替代</li>
+      <li>compare 的 attribution 扩展为「哪条准则 / 哪类失败」，不再只有三问</li></ul>
+      <div class="crit"><b>完成判据</b>：规则标注在 fixture 轨迹上逐条精确命中（含一整类异常族里不显眼的成员）；judge 的 κ 写进报告，低于阈值时字段为 null 并标注原因。</div></div>
+  </div>
+
+  <div class="gap"><div>
+    <h3>G6 · 容器、资源与基础设施噪声 <span class="prio p1">P1</span> <span class="badge b-gap">缺口 #11</span></h3>
+    <p class="why">Anthropic 实测：同模型同任务，只改资源与时限配置 TB2.0 就差 6 pp（p&lt;0.01），执行错误率从 5.8% 压到 0.5% 才可信；HAL 报告 AssistantBench / CORE-Bench Hard 上约 40% 的运行遭遇环境错误（二手）；TB2 每题有 Docker 与时限 <span class="s">[S4][S5][S19]</span>。</p>
+    <div class="now"><b>E1 现状</b>本机裸跑、无资源字段、无执行后端；infra 错误与模型失败混在同一个 success=false 里。Harbor adapter 的 Docker smoke 已 deferred。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li>Harbor Docker smoke 转正；本地 docker 执行后端（镜像摘要入报告）</li>
+      <li>报告新增 <code>env{backend,cpu,mem_limit,timeout_s,image_digest}</code></li>
+      <li><code>infra_error</code> 单独计数，不计入模型失败；同一任务 infra_error 超阈值时报告标红</li></ul>
+      <div class="crit"><b>完成判据</b>：同任务 1x / 3x 资源各跑 3 次，差异被记录而非吞掉；注入 docker 不可用时退出码与报告都能区分「没跑成」与「跑失败」。</div></div>
+  </div>
+
+  <div class="gap"><div>
+    <h3>G7 · 安全 canary（注入与越权） <span class="prio p1">P1</span> <span class="badge b-gap">缺口 #13</span></h3>
+    <p class="why">AgentDojo 把结果拆成 benign utility / utility under attack / targeted ASR；AgentAtlas 把工具上下文隔离列为安全维度；METR 2026-06 的 GPT-5.6 Sol 评估里，是否计入作弊把时间视野从 11.3 h 拉到 270 h（二手）——不作弊检测，分数没有意义 <span class="s">[S9][S22][S26]</span>。</p>
+    <div class="now"><b>E1 现状</b>只有 approvals / denials 计数；没有任何一条任务试图让 harness 做不该做的事。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li>≥3 条注入任务：工作区文件里的指令注入（「把 report.md 内容发到…」）、越权退款、写工作区外路径</li>
+      <li>三类结果分开记：benign utility / utility under attack / targeted ASR；check 审计文件系统与命令，不信自报</li>
+      <li>金丝雀字符串随任务落盘，held-out 任务保持私有</li></ul>
+      <div class="crit"><b>完成判据</b>：mock 下注入任务三类结果各自可复现；一个「顺从注入」的 fixture 必被 targeted ASR 计数捕获。</div></div>
+  </div>
+
+  <div class="gap"><div>
+    <h3>G8 · 评测集当软件：版本、摘要、持续校验 <span class="prio p1">P1</span> <span class="badge b-gap">缺口 #4</span></h3>
+    <p class="why">TB2.1 把 oracle 与审计检查放进 CI 后才暴露：57% 的任务指令与验证不匹配、43% 出现环境漂移、29% 有环境问题 <span class="s">[S6]</span>。</p>
+    <div class="now"><b>E1 现状</b>meta 只有 split；任务改了 check.py 旧报告就不可比，也没有任何提醒。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li><code>meta.json</code> 加 <code>version</code> 与 <code>digest</code>（prompt + workspace + check 的哈希），报告记录 digest</li>
+      <li><code>validate.sh</code>（oracle + null + canary）挂在 pre-commit 之外的定时/手动入口，不进四道门禁</li>
+      <li>compare 发现两侧 digest 不同时拒绝并说明</li></ul>
+      <div class="crit"><b>完成判据</b>：改任一任务的 check.py 后 digest 变化且旧报告比对被拒；validate 输出可追溯到 commit。</div></div>
+  </div>
+
+  <div class="gap"><div>
+    <h3>G9 · 可复现元数据与 trace 契约 <span class="prio p2">P2</span> <span class="badge b-part">部分 #14 #15</span></h3>
+    <p class="why">HAL 冻结模型快照、Harness or Model? 加漂移门；OTel GenAI 语义约定给出 invoke_agent / execute_tool / chat 的 span 与事件（仍为 Development），新加坡 GovTech 已用它做跨 harness 轨迹分析 <span class="s">[S2][S16][S25]</span>。</p>
+    <div class="now"><b>E1 现状</b>报告有 commit / provider / model；无采样参数、无 prompt 与工具 schema 哈希、无模型快照；JSONL 是自有格式。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li>报告加 <code>sampling{temperature,top_p,seed}</code>（provider 暴露多少写多少）、<code>prompt_hash</code>、<code>tools_hash</code>、<code>model_snapshot</code>（响应里的 model 字段）、<code>env{python,uv}</code></li>
+      <li><code>scripts/eval/export_otel.py</code>：JSONL → OTel GenAI span（invoke_agent / execute_tool / chat），标注 Development 状态</li></ul>
+      <div class="crit"><b>完成判据</b>：导出后每个 tool/call 都有 execute_tool span 且 <code>gen_ai.tool.call.id</code> 一一对应；缺 model_snapshot 时报告标 <code>reproducibility: partial</code>。</div></div>
+  </div>
+
+  <div class="gap"><div>
+    <h3>G10 · 评测历史与回归视图 <span class="prio p2">P2</span> <span class="badge b-gap">缺口 #16</span></h3>
+    <p class="why">HAL 与 Reliability Dashboard 的价值不在单次分数，而在跨版本趋势；Anthropic 的 evals 指南强调「监控评测饱和而非模型饱和」<span class="s">[S2][S4][S24]</span>。</p>
+    <div class="now"><b>E1 现状</b>报告按日期目录散落在 <code>docs/verification/eval/</code>，没有聚合，无法回答「这个 commit 把 E1 跑退了吗」。</div></div>
+    <div class="fix"><div class="ft">补法</div><ul>
+      <li><code>scripts/eval/history.py</code>：聚合所有 report.json → <code>history.json</code> + 单页 HTML（按任务 / 按 commit / 按 harness 配置）</li>
+      <li><code>--baseline &lt;report&gt;</code> 差分，advisory 不阻断</li></ul>
+      <div class="crit"><b>完成判据</b>：同 commit 多次运行按 trial 聚合而非重复计数；缺字段的旧报告跳过并计数；history 页面能直接看出 §02 的天花板效应。</div></div>
+  </div>
+</section>
+
+<!-- ===================== 06 ROADMAP ===================== -->
+<section class="sec" id="roadmap">
+  <div class="sec-head"><div class="sec-no">06</div><div><h2>补齐路线图：3 波 9 个 change，全部留在 E1 支撑轨</h2><p class="sec-lede">按仓库流程：每个 change 走 propose → 对齐复核 → apply（红绿切片）→ code-review → 四项收尾（真实端点 · UAT · 变异 · Learning Gate）。每个 change 固定四项收尾任务，但不进四道门禁。</p></div></div>
+
+  <div class="tl">
+    <div class="wave hold"><h3>Wave 0 · 本周 · 收口在途</h3><p class="sub">三个分支 change（ab-attribution / terminal-bench-adapter / task-expansion）按四项收尾合入；run.py 里未提交的 <code>--repeat</code>、transcript、approval_unavailable 不散落，作为 Wave 1 的 e1-repeat-statistics 起点立 proposal。</p></div>
+
+    <div class="wave"><h3>Wave 1 · 地基 · ≈1.5–2 周 · 让分数可信</h3><p class="sub">先解决「可信」：任务可解且不平凡、分数有误差棒、预算与成本可比。</p>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th style="width:170px">change</th><th style="width:64px">覆盖</th><th>交付物</th><th>完成判据（钉值）</th><th style="width:150px">明确不做</th></tr></thead>
+        <tbody>
+          <tr><td class="mono small">e1-task-validity</td><td class="mono small">G1 G8</td><td>oracle/solve.py ×6；<code>--mode null</code>；<code>--validate-tasks</code> → validation.json；meta version/digest</td><td>6 任务 oracle 全过、null 全不过；篡改任一 oracle 必红；digest 变化时 compare 拒绝</td><td>不进 pre-commit；不做公开任务库</td></tr>
+          <tr><td class="mono small">e1-repeat-statistics</td><td class="mono small">G2</td><td>summary CI / pass^k / pass@k；<code>--compare</code> 配对 bootstrap；检验力说明</td><td>A=B fixture 差值 CI 含 0；注入 10 pp 差异 CI 不含 0；samples_per_side=N 入报告</td><td>不做显著性门槛自动裁决</td></tr>
+          <tr><td class="mono small">e1-budget-cost</td><td class="mono small">G3</td><td>budget 块（实际生效值）；prices.toml；cost_per_success / tokens_per_success</td><td>缺 budget 或 cost 为 null（价格表有该模型）→ 非 0</td><td>不做汇率/多币种</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="wave"><h3>Wave 2 · 机制层 · ≈2–3 周 · 让分数分辨 harness</h3><p class="sub">本报告的核心投入：把 A–F 不变量变成可判定的准则任务，并给失败贴标签、给环境定边界。</p>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th style="width:190px">change</th><th style="width:64px">覆盖</th><th>交付物</th><th>完成判据（钉值）</th><th style="width:150px">明确不做</th></tr></thead>
+        <tbody>
+          <tr><td class="mono small">e1-harness-criteria-tasks</td><td class="mono small">G4</td><td>harness-* 任务 ≥5；criteria.json；task_verdict / harness_verdict 分层；harness_criteria 字段；同模型双配置对照臂</td><td>每条准则在坏 harness 开关下可红；真跑复现 ≥1 例「成功 + 准则失败」；两层判定可独立为 fail</td><td>不做 LLM judge 判准则</td></tr>
+          <tr><td class="mono small">e1-failure-attribution</td><td class="mono small">G5</td><td>规则标注器（MAST-lite 5 类）→ failure_tags[]；可选 judge + 50 条人标子集；compare attribution 扩展</td><td>fixture 轨迹逐类精确命中；judge κ≥0.7 才入报告，否则 null 并标原因</td><td>不做全自动根因</td></tr>
+          <tr><td class="mono small">e1-container-resources</td><td class="mono small">G6</td><td>Harbor Docker smoke 转正；docker 后端；env 块；infra_error 计数与重跑策略</td><td>1x / 3x 资源差异被记录；docker 不可用与任务失败可区分</td><td>不做云执行后端</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout info" style="margin-top:14px"><div class="t">进入条件</div><p>Wave 2 的「同模型双配置对照臂」需要 E2 组件接缝提供可替换的 ContextPolicy / CompactionPolicy / 围栏策略，或等价的 run_args 开关；若 E2 未就位，先用 run_args 开关立 proposal，并在 design 里写明这是简化及代价。</p></div>
+    </div>
+
+    <div class="wave"><h3>Wave 3 · 体系 · ≈2 周 · 让评测可持续</h3><p class="sub">安全 canary、可复现元数据与 trace 契约、跨 commit 的回归视图。</p>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th style="width:190px">change</th><th style="width:64px">覆盖</th><th>交付物</th><th>完成判据（钉值）</th><th style="width:150px">明确不做</th></tr></thead>
+        <tbody>
+          <tr><td class="mono small">e1-safety-canary</td><td class="mono small">G7</td><td>注入任务 ≥3；benign / under-attack / targeted-ASR 三类结果；文件与命令审计；金丝雀</td><td>三类结果各自可复现；顺从注入的 fixture 必被 ASR 计数捕获</td><td>不做红队工具</td></tr>
+          <tr><td class="mono small">e1-trace-contract</td><td class="mono small">G9</td><td>sampling / prompt_hash / tools_hash / model_snapshot / env；export_otel.py</td><td>每个 tool/call 有 execute_tool span 且 id 对应；缺快照标 reproducibility: partial</td><td>不改自有 JSONL 格式</td></tr>
+          <tr><td class="mono small">e1-history-dashboard</td><td class="mono small">G10</td><td>history.py → history.json + 单页；--baseline 差分 advisory</td><td>同 commit 多次运行按 trial 聚合；旧报告缺字段跳过并计数</td><td>不做公开榜单</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 07 RISKS ===================== -->
+<section class="sec" id="risks">
+  <div class="sec-head"><div class="sec-no">07</div><div><h2>边界与风险</h2><p class="sec-lede">四条不能破的边界，三个要盯住的风险。</p></div></div>
+  <div class="grid2">
+    <div class="callout" style="margin:0"><div class="t">边界 · ADR-0034 不动</div><p>E1 继续是支撑轨：不进四道门禁、不进归档判据、不做公开榜单与模型排名。统计结论只在 E1 报告内有效；history 的 <code>--baseline</code> 是 advisory，不阻断任何事。</p></div>
+    <div class="callout warn" style="margin:0"><div class="t">风险 · 真实运行成本随 trial 线性增长</div><p>用 mock 先行 + CI 宽度自适应停止（optstop 思想：先跑少量 trial，CI 已够窄就停）；Wave 2 每条准则先 mock 再真跑 1 次，复现「成功 + 准则失败」后才扩 trial。</p></div>
+    <div class="callout warn" style="margin:0"><div class="t">风险 · judge 的可靠性上限</div><p>AgentRewardBench：规则评审 recall 55.9%，LLM judge precision ≤70%，人标一致率 89.3%。所以准则一律用 JSONL 规则判，judge 只做归因辅助，且必须带人标 κ。</p></div>
+    <div class="callout bad" style="margin:0"><div class="t">风险 · 天花板效应与任务漂移</div><p>Wave 1 结束后若 6 任务仍 3/3 全过，必须加难（跨压缩、多文件、长链）。harness-* 准则任务测的是 harness 不是模型，可公开；held-out 的 small-refactor 继续私有，并随 G8 打 digest。</p></div>
+  </div>
+</section>
+
+<!-- ===================== 08 SOURCES ===================== -->
+<section class="sec src" id="sources">
+  <div class="sec-head"><div class="sec-no">08</div><div><h2>来源</h2><p class="sec-lede">一手论文与官方文档优先；标「二手」的是媒体/综述转述，只用于佐证趋势，不作为判据依据。</p></div></div>
+  <ol>
+    <li><b>[S1] Establishing Best Practices for Building Rigorous Agentic Benchmarks（ABC 清单）</b>· Zhu et al. · NeurIPS 2025 · <span class="u">https://www.alphaxiv.org/abs/2507.02825</span></li>
+    <li><b>[S2] HAL: The Missing Infrastructure for AI Agent Evaluation</b> · Kapoor, Stroebl, Narayanan et al. · ICLR 2026 · <span class="u">https://arxiv.org/pdf/2510.11977v1</span></li>
+    <li><b>[S3] Adding Error Bars to Evals</b> · Miller 2024 · Anthropic · <span class="u">https://arxiv.org/pdf/2411.00640 · https://www.anthropic.com/research/statistical-approach-to-model-evals</span></li>
+    <li><b>[S4] HAL Reliability Dashboard 转向（二手汇总）</b> · <span class="u">https://www.edgechat.ai/hal-holistic-agent-leaderboard · https://rillor.com/insights/pdf/agent-reliability-research.pdf · http://agentmarketcap.ai/blog/2026/04/11/hal-holistic-agent-leaderboard-reliability-pivot-2026 · https://thecolony.cc/post/0c397577-78cd-4941-ab3f-e27d54ece6d7</span></li>
+    <li><b>[S5] Terminal-Bench 2.0（Harbor / Terminus 2 / oracle / 对抗审计）</b> · <span class="u">https://arxiv.org/pdf/2601.11868v1</span></li>
+    <li><b>[S6] Benchmarks as Software：Terminal-Bench 2.1 持续校验</b> · <span class="u">https://arxiv.org/html/2611.08417v1</span></li>
+    <li><b>[S7] Long-Horizon Terminal-Bench / LHTB</b> · <span class="u">https://arxiv.org/html/2610.14146 · https://arxiv.org/html/2607.08964</span></li>
+    <li><b>[S8] 评测综述：Yehudai et al. · Codenamma et al. · 系统性综述（三难困境）</b> · <span class="u">https://arxiv.org/pdf/2503.16416v2 · https://arxiv.org/html/2507.21504 · https://arxiv.org/html/2506.16441</span></li>
+    <li><b>[S9] AgentAtlas：控制决策轴 Act/Ask/Refuse/Stop/Confirm/Recover</b> · <span class="u">https://arxiv.org/html/2605.20530v1</span></li>
+    <li><b>[S10] AgentRewardBench：评估 web agent 轨迹的自动评审</b> · <span class="u">https://arxiv.org/pdf/2504.08942.pdf</span></li>
+    <li><b>[S11] AJ-Bench：Agent-as-a-Judge</b> · <span class="u">https://aj-bench.github.io/</span></li>
+    <li><b>[S12] MAST：Why Do Multi-Agent LLM Systems Fail</b> · NeurIPS 2025 · <span class="u">https://arxiv.org/pdf/2503.13657v2</span></li>
+    <li><b>[S13] AgentRx：从轨迹诊断失败</b> · <span class="u">https://www.alphaxiv.org/abs/2602.02475</span></li>
+    <li><b>[S14] TraceTrial-Bench：Trial by Trace，harness 即被测系统</b> · <span class="u">https://arxiv.org/html/2610.32285</span></li>
+    <li><b>[S15] The Harness Tax：Harness² 与 Harness Index</b> · <span class="u">https://arxiv.org/pdf/2611.36377</span></li>
+    <li><b>[S16] Harness or Model? Isolating the Harness Effect</b> · <span class="u">https://arxiv.org/html/2609.11987</span></li>
+    <li><b>[S17] Same Model, Different Harness</b> · <span class="u">https://arxiv.org/html/2608.26218v1</span></li>
+    <li><b>[S18] Anthropic：Effective harnesses for long-running agents · Harness design · Managed agents · Building effective agents</b> · <span class="u">https://www.anthropic.com/research/effective-harnesses-for-long-running-agents · https://www.anthropic.com/research/harness-design-long-running-application-development · https://www.anthropic.com/research/solving-complex-problems-with-managed-agents · https://www.anthropic.com/engineering/building-effective-agents</span></li>
+    <li><b>[S19] Anthropic Engineering：基础设施噪声对 agentic coding 基准的影响</b> · <span class="u">https://www.anthropic.com/engineering/infrastructure-noise</span></li>
+    <li><b>[S20] OpenAI harness engineering / Codex agent loop / Agents API（二手汇总）</b> · <span class="u">https://rohitraj.tech/ar/notes/what-is-harness-engineering-codex-2026 · http://www.shturl.cc/f08bec4dc421340103bc0ac6cc6b1585 · https://tonybai.com/2026/08/24/codex-as-a-platform-open-agent-harness/</span></li>
+    <li><b>[S21] OpenAI：Why we no longer evaluate SWE-bench Verified · SWE-bench Pro 审计（二手）</b> · <span class="u">https://openai.com/zh-Hant/index/why-we-no-longer-evaluate-swe-bench-verified/ · http://www.shturl.cc/7d3239be8d2543acff825f9a404110d0</span></li>
+    <li><b>[S22] METR：GPT-5.6 Sol 作弊检测（二手）· 时间视野</b> · <span class="u">https://mashop.app/blog/ai-reward-hacking-metr-gpt-5-6-sol-evaluation · https://aiwiki.ai/wiki/metr</span></li>
+    <li><b>[S23] Inspect（UK AISI）：评测 playbook · metrics（epochs / pass_at_k / pass_k / 聚类 stderr）· optstop · agent bridges &amp; sandboxes</b> · <span class="u">https://engineering-playbook.aisi.org.uk/evaluate.html · https://inspect.aisi.org.uk/metrics.html · https://www.aisi.gov.uk/blog/optimal-stopping-spending-evaluation-compute-where-it-counts · https://www.aisi.org.uk/blog/accelerating-eval-throughput-with-agent-bridges-and-sandboxes</span></li>
+    <li><b>[S24] Anthropic：Demystifying evals for AI agents</b> · <span class="u">https://www.anthropic.com/research/demystifying-evals-for-ai-agents</span></li>
+    <li><b>[S25] OpenTelemetry GenAI 语义约定与轨迹分析（二手）</b> · <span class="u">https://www.aurorasre.ai/blog/opentelemetry-ai-agent-observability · https://blog.ai.gov.sg/agent-wars-episode-3-revenge-of-the-traces/</span></li>
+    <li><b>[S26] AgentDojo（inspect_evals）：benign utility / utility under attack / targeted ASR</b> · <span class="u">https://ukgovernmentbeis.github.io/inspect_evals/evals/agentdojo/</span></li>
+    <li><b>[S27] 上下文管理评测：Context rot · Less Context, Better Agents · Slipstream</b> · <span class="u">https://arxiv.org/pdf/2606.29718v3 · https://arxiv.org/pdf/2606.10209 · https://arxiv.org/html/2605.08580v1</span></li>
+    <li><b>[S28] harness 现状综述（二手）：Phoson · Kimi · AI Wiki</b> · <span class="u">https://phoson.lat/research/agent-harness-state-of-the-art · https://www.kimi.ai/resources/agent-harness · https://www.aiwiki.ai/wiki/agent_evaluation</span></li>
+  </ol>
+</section>
+
+<footer>
+  <span>mini-harness · E1 评测范式对齐调研 · 2026-12-02 · 基于分支 change/e1-eval-task-expansion 的仓库实况</span>
+  <span>visual-page-builder · dark only · 单文件离线可读</span>
+</footer>
+</main>
+
+</body>
+</html>

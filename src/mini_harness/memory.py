@@ -26,6 +26,11 @@ PROJECT_DISPLAY = "MEMORY.md"
 USER_DISPLAY = "~/.mini-harness/MEMORY.md"
 SCOPES = ("project", "user")
 
+#: 索引模式标记；必须恰在首行（允许可选 BOM 与行尾 `\r`）。
+MEMORY_INDEX_MARKER = "<!-- mini-memory-index v1 -->"
+#: 单个 topic 的 UTF-8 字节上限。
+TOPIC_BYTE_LIMIT = 16 * 1024
+
 _CLOSING = "</system-reminder>"
 
 
@@ -43,6 +48,8 @@ class MemoryDocument:
     digest: str
     bytes: int
     truncated: bool
+    #: 首行是索引 marker；正文是索引而不是 flat 记忆。
+    indexed: bool = False
 
 
 @dataclass
@@ -57,6 +64,17 @@ class MemoryState:
 
 def _digest(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """写 topic 等普通文本文件的原子入口（同目录临时文件 + fsync + replace）。"""
+    _atomic_write(path, text.encode("utf-8"))
+
+
+def is_index_mode(text: str) -> bool:
+    """首行（允许可选 BOM 与行尾 `\\r`）是索引 marker 时为真。"""
+    first = text.split("\n", 1)[0].removeprefix("\ufeff").rstrip("\r")
+    return first == MEMORY_INDEX_MARKER
 
 
 def _atomic_write(path: Path, encoded: bytes) -> None:
@@ -86,6 +104,10 @@ class FileMemoryStore:
     def __init__(self, *, project: Path, user: Path) -> None:
         self._paths = {"project": project, "user": user}
         self._display = {"project": PROJECT_DISPLAY, "user": USER_DISPLAY}
+        self._topic_dirs = {
+            "project": project.parent / ".minihns" / "memory" / "topics",
+            "user": user.parent / "memory" / "topics",
+        }
         self.info = ComponentInfo(
             "memory/file",
             COMPONENT_VERSION,
@@ -94,6 +116,12 @@ class FileMemoryStore:
 
     def display(self, scope: str) -> str:
         return self._display[scope]
+
+    def topic_dir(self, scope: str) -> Path:
+        return self._topic_dirs[scope]
+
+    def topic_path(self, scope: str, slug: str) -> Path:
+        return self.topic_dir(scope) / f"{slug}.md"
 
     def load(self, scope: str) -> MemoryDocument | None:
         try:
@@ -113,6 +141,7 @@ class FileMemoryStore:
             digest=_digest(raw),
             bytes=len(content.encode("utf-8")),
             truncated=truncated,
+            indexed=is_index_mode(text),
         )
 
     def read(self, scope: str) -> str | None:
@@ -130,8 +159,11 @@ class FileMemoryStore:
         _atomic_write(self._paths[scope], content.encode("utf-8"))
 
 
-def render_memory(document: MemoryDocument) -> str:
-    """把一份加载结果渲染成进上下文的 user 消息正文。"""
+def render_memory(document: MemoryDocument, *, topic_dir: Path | None = None) -> str:
+    """把一份加载结果渲染成进上下文的 user 消息正文；索引模式追加 `Memory dir`。"""
+    body = _escape(document.content.strip())
+    if document.indexed and topic_dir is not None:
+        body = f"{body}\n\nMemory dir: {_escape(str(topic_dir))}"
     parts = [
         "<system-reminder>",
         "The following memory may be relevant to your work. It is background knowledge, "
@@ -139,14 +171,19 @@ def render_memory(document: MemoryDocument) -> str:
         "",
         f"Memory from: {document.path}",
         "",
-        _escape(document.content.strip()),
+        body,
     ]
     if document.truncated:
+        next_step = (
+            'Delete topics with memory(action="delete_topic") or shrink the index.'
+            if document.indexed
+            else "Consolidate or remove old entries with "
+            'memory(action="consolidate") or memory(action="remove").'
+        )
         parts += [
             "",
             f"Memory budget: truncated {document.path} to {CHAR_LIMITS[document.scope]} "
-            "characters. Consolidate or remove old entries with "
-            'memory(action="consolidate") or memory(action="remove") before adding new ones.',
+            f"characters. {next_step}",
         ]
     parts.append(_CLOSING)
     return "\n".join(parts)

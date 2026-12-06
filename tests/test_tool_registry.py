@@ -112,10 +112,10 @@ def test_the_parameter_schema_a_model_sees_comes_from_the_dispatch_side_model() 
         assert tool.name in {"read", "write", "edit", "glob", "grep"}
 
 
-def test_the_outcome_vocabulary_has_thirty_three_values_and_no_not_implemented() -> None:
+def test_the_outcome_vocabulary_has_thirty_four_values_and_no_not_implemented() -> None:
     outcomes = set(get_args(ToolOutcome))
 
-    assert len(outcomes) == 33
+    assert len(outcomes) == 34
     assert "NOT_IMPLEMENTED" not in outcomes
     required = {
         "DENIED_BY_FENCE",
@@ -125,6 +125,7 @@ def test_the_outcome_vocabulary_has_thirty_three_values_and_no_not_implemented()
         "TOOL_IO_FAILED",
         "MEMORY_DUPLICATE",
         "MEMORY_CONSOLIDATION_REJECTED",
+        "MEMORY_INDEX_MODE",
         "TOOL_TIMEOUT",
         "TOOL_CANCELLED",
         "NOT_A_DIRECTORY",

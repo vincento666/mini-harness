@@ -1334,6 +1334,7 @@ def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
         shadowed = last_seq is not None and _catalog_shadowed(events, last_seq)
         if last_seq is not None and not shadowed:
             continue
+        topic_dir = store.topic_dir(scope) if document.indexed else None
         payload = {
             "turn_id": turn_id,
             "scope": scope,
@@ -1341,8 +1342,11 @@ def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
             "digest": document.digest,
             "bytes": document.bytes,
             "truncated": document.truncated,
-            "content": render_memory(document),
+            "content": render_memory(document, topic_dir=topic_dir),
         }
+        if topic_dir is not None:
+            payload["kind"] = "index"
+            payload["dir"] = str(topic_dir)
         record = env.log.append("memory/loaded", payload)
         if isinstance(record, LogWriteFailure):
             return record
