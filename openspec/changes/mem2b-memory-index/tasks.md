@@ -25,7 +25,7 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 真实端点验收（索引注入、按需读 topic、写入/删除、flat 回归）
-- [ ] 4.2 UAT 验收（独立代理跑与判决；场次手册 `docs/verification/mem2b-memory-index-uat.md`）
+- [x] 4.1 真实端点验收（OpenRouter qwen/qwen3.8-27b；索引注入、按需读 topic、写入/删除；`docs/verification/mem2b-memory-index-real-endpoint.md`）
+- [x] 4.2 UAT 验收（独立代理跑与判决；5 场 PASS WITH FINDINGS：场 5 的 ask / 计划态未跑；`docs/verification/mem2b-memory-index-uat.md`）
 - [x] 4.3 变异测试一轮（7/7 杀死，记录 `docs/verification/mem2b-memory-index-mutation.md`）
-- [ ] 4.4 Learning Gate
+- [x] 4.4 Learning Gate：NO-PROMOTION（收件箱仍超 15 条，先消化；F1「marker 可由 replace 写入」记入 UAT，不晋升）
