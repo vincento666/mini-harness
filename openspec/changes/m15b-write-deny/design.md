@@ -33,7 +33,7 @@ ConfinedCommand:
 `run` / `chat` / `host` 解析到 `--os-write-deny` 后，装配期构造 provider 并调用一次 `probe()`：
 
 - 探针失败 → `AssemblyRequest` 失败 → CLI 退出 2 / host 启动退出 2，不建日志。
-- 探针成功 → provider 作为会话组件的一部分随 `SessionEnv` 走；子会话继承父的 provider（与 E2 的组件继承一致）。
+- 探针成功 → provider 由启动期装配持有，随 runner 一起进入会话；**不新增 `SessionComponents` 条目**（组件清单仍 10 项）。子会话经父组合拿到同一个 runner，因此也拿到同一个 provider。
 
 探针命令必须真的执行一次受限包装（不是「文件存在即认为可用」）：macOS 跑 `sandbox-exec -p <最小 profile> /bin/true`；Linux 跑 `bwrap --ro-bind / / --dev /dev -- /bin/true`。
 
@@ -90,14 +90,14 @@ ConfinedCommand:
 |---|---|---|---|---|
 | 1 | 形状 | `ctx.sandbox.confine(argv, policy) -> ConfinedArgv`，含 `enforcement` 与两套分类器（`packages/sandbox/sandbox/src/index.ts`） | `confine(command, workspace) -> ConfinedCommand`，只含 argv | simplified（代价：无 enforcement/方言） |
 | 2 | 机制 | 消费方（bash-sandbox）每次调用解析策略再包装（`packages/shell/bash-sandbox`） | runner 在每次 `bash` 时按档位与开关包装 | aligned（触发点同为每次执行） |
-| 3 | 语义 | 无后端 `SANDBOX_UNAVAILABLE`，禁止静默透传（sandbox 参考页「提供方与 fail-closed 错误」） | 同；运行期失败复用 M10 的围栏终止 | simplified（代价：基础设施故障终止整轮） |
-| 4 | 不变量 | 沙箱只管文件效果（sandbox 参考页「模式与强制执行」） | 同；网络/进程/读取明确不做 | aligned |
+| 3 | 语义 | 无后端 `SANDBOX_UNAVAILABLE`，禁止静默透传（https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/sandbox 的「提供方与 fail-closed 错误」） | 同；运行期失败复用 M10 的围栏终止 | simplified（代价：基础设施故障终止整轮） |
+| 4 | 不变量 | 沙箱只管文件效果（同上「模式与强制执行」） | 同；网络/进程/读取明确不做 | aligned |
 | 5 | 面 | 模型看 bash 结果；消费方另见 `denied` 与拒绝标记（`packages/shell/bash-sandbox/README.zh.md`） | 只有 bash 结果里的退出码与 stderr | simplified（代价：无结构化归因） |
-| 6 | 失败 | 先分 runner 失败（命令未跑）与策略拒绝（命令被拒）（sandbox 参考页「包装后的 argv 与分类方言」） | 只有「命令未跑」塌成 `SANDBOX_UNAVAILABLE`；执行期写拒绝是普通非零退出 | simplified（代价：不区分沙箱损坏与命令被拒之外的类别） |
+| 6 | 失败 | 先分 runner 失败（命令未跑）与策略拒绝（命令被拒）（同上「包装后的 argv 与分类方言」） | 只有「命令未跑」塌成 `SANDBOX_UNAVAILABLE`；执行期写拒绝是普通非零退出 | simplified（代价：不区分沙箱损坏与命令被拒之外的类别） |
 | 7 | 组合 | `dsh-sandbox` seam + 平台 provider + 按工具挂载（`packages/sandbox/sandbox-local/README.zh.md`） | 单 provider + runner 内包装 | simplified（代价：换后端要动 runner） |
-| 8 | 资源 | 探针 5 s 超时；可写根含工作区、额外根与后端临时区（sandbox-local「最小配置」） | 探针无显式超时（跟随启动）；可写根工作区 + 系统临时 + `/dev/null` | simplified（代价：探针挂起会拖启动） |
-| 9 | 信任 | OS 层是唯一挡恶意 bash 的一层；`danger-full-access` 绕过（threat-model 层 4；sandbox 参考页） | 同；默认关闭，远程绑定前强制开 | aligned（触发条件更晚） |
-| 10 | 回放 | 策略按调用解析，不落日志；模式有日志事件（sandbox-policy 参考） | 开关进 `session/start.os_write_deny`，无 per-call 事件 | simplified（代价：会话中途不能换策略） |
+| 8 | 资源 | 探针 5 s 超时；可写根含工作区、额外根与后端临时区（同上「最小配置」） | 探针无显式超时（跟随启动）；可写根工作区 + 系统临时 + `/dev/null`；不收额外根 | simplified（代价：探针挂起会拖启动；包管理器写用户缓存会被拒） |
+| 9 | 信任 | OS 层是唯一挡恶意 bash 的一层；`danger-full-access` 绕过（`docs/reference/host-security-threat-model.md` 层 4 + 上面 sandbox 页） | 同；默认关闭，远程绑定前强制开 | aligned（触发条件更晚） |
+| 10 | 回放 | 策略按调用解析，不落日志；模式有日志事件（`packages/sandbox/sandbox-policy/src/index.ts` 的 `overrideOf` 读最后一条日志） | 开关进 `session/start.os_write_deny`，无 per-call 事件 | simplified（代价：会话中途不能换策略） |
 
 ## 7. 风险与未决
 

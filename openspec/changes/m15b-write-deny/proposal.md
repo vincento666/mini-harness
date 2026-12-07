@@ -8,7 +8,7 @@
 
 ## What Changes
 
-- **新增执行层的写拒绝缝**：在既有 `CommandRunner` 之下增加 `WriteDenyProvider`——`confine(command, workspace) -> ConfinedCommand`（包装后的 shell argv + 拒绝方言），并提供一次性功能探针。provider 只回答「怎么把这条命令包起来」；进程仍由既有 runner 起，收容仍走 M15a。
+- **新增执行层的写拒绝缝**：在既有 `CommandRunner` 之下增加 `WriteDenyProvider`——`confine(command, workspace) -> ConfinedCommand`（包装后的 shell argv），并提供一次性功能探针。provider 只回答「怎么把这条命令包起来」；进程仍由既有 runner 起，收容仍走 M15a。
 - **macOS 后端（本 change 的实现目标）**：`sandbox-exec -p` + Seatbelt SBPL：`(deny file-write*)` 后只放行工作区根（realpath 后）、系统临时目录（`/tmp` → `/private/tmp` 规范化）与 `/dev/null`。读写以外（网络、进程可见性、环境变量）**不在本层**。
 - **Linux 后端（尽力而为）**：`bwrap` 存在且探针通过时用只读根绑定 + 工作区/临时目录可写绑定；没有可用 `bwrap` 时报 `SANDBOX_UNAVAILABLE`，**绝不静默回退到未受限执行**。Landlock 不在本 change。
 - **Windows**：本 change 不实现 ACL 受限令牌；`--os-write-deny` 在 Windows 上启动即 `SANDBOX_UNAVAILABLE`（退出码 2，不建日志）。代价与触发条件见「待裁决」。
@@ -41,4 +41,4 @@
 4. **运行期不可用的处置**（推荐沿用 M10）：命令不执行、`DENIED_BY_FENCE` + `SANDBOX_UNAVAILABLE`、回合终止；代价是沙箱基础设施故障会终止整轮，而不是可重试错误。
 5. **探测时机与档位无关**（推荐 A）：A = 只要传了 `--os-write-deny` 就在启动期探测，即使本次会话用 `danger-full-access`；不支持的后端平台直接拒绝启动。代价：Windows / 无 bwrap 的 Linux 上即使只想用最高档位也不能开这个 flag。B = 只在 `workspace-write` 会话创建时探测；代价：host 的会话可以各自选档位，启动期无法给出确定门槛。
 
-**起草状态**：specs / design / tasks 按推荐项（A、A、否、沿用 M10）起草；人裁改选时整份 delta 重写。UAT 骨架已立，关键场次（写拒绝与远程门槛）按 ADR-0050 先问人「代跑还是人跑」。
+**起草状态**：specs / design / tasks 按推荐项（A、A、否、沿用 M10、探测与档位无关）起草；人裁改选时整份 delta 重写。UAT 骨架已立，关键场次（写拒绝与远程门槛）按 ADR-0050 先问人「代跑还是人跑」。

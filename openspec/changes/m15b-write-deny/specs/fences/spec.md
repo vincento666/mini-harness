@@ -43,11 +43,30 @@
 - **WHEN** 开启写拒绝后命令成功启动，但其中一次写被 OS 拒绝
 - **THEN** 结果是 `OK` 的 `tool/result`，内容里的退出码非 0；日志没有 `error/fence`，回合继续
 
+#### Scenario: 拒绝只表现为结果与事件
+
+- **WHEN** 一次越界写被拒
+- **THEN** 拒绝只体现为 `tool/result`、`error/fence` 与退出码 3，进程没有未捕获异常，也没有对文件系统权限做任何改动（默认关闭时该条不变）
+
+#### Scenario: 无后端平台即使最高档位也拒绝启动
+
+- **WHEN** 在 Windows 上以 `--os-write-deny --sandbox danger-full-access` 启动
+- **THEN** 退出码为 2，stderr 含 `SANDBOX_UNAVAILABLE`，不建日志
+
+### Requirement: error/fence 的 code 词表每个值可达
+
+`error/fence` 的 `code` SHALL 是 `OUTSIDE_WORKSPACE`、`SANDBOX_DENIES_WRITE`、`SANDBOX_UNAVAILABLE`、`APPROVAL_DENIED`、`APPROVAL_UNAVAILABLE`；词表外的值 MUST NOT 被写出。
+
+#### Scenario: 五类拒绝各有判据
+
+- **WHEN** 跑完 M2 与 M15b 的围栏测试
+- **THEN** 五个 `code` 每个都至少被一条测试断言到
+
 ## ADDED Requirements
 
 ### Requirement: OS 写拒绝的可用性是启动期事实且 fail closed
 
-开启 `--os-write-deny` 时，系统 SHALL 在创建会话日志之前完成一次功能探针；探针失败或平台没有后端时 MUST 以退出码 2 结束、stderr 含 `SANDBOX_UNAVAILABLE`，且 MUST NOT 创建会话日志。运行期若受限 runner 在执行命令之前失败，系统 SHALL 按 M10 已定的路径塌成 `tool/result(outcome: DENIED_BY_FENCE)` 与 `error/fence(code: SANDBOX_UNAVAILABLE)`，MUST NOT 静默回退到未受限执行。
+开启 `--os-write-deny` 时，系统 SHALL 在创建会话日志之前完成一次功能探针；探针失败或平台没有后端时 MUST 以退出码 2 结束、stderr 含 `SANDBOX_UNAVAILABLE`，且 MUST NOT 创建会话日志。运行期若 OS 写拒绝层在执行命令之前失败，系统 SHALL 按 M10 已定的路径塌成 `tool/result(outcome: DENIED_BY_FENCE)` 与 `error/fence(code: SANDBOX_UNAVAILABLE)`，MUST NOT 静默回退到未受限执行。
 
 #### Scenario: 探针失败不建日志
 
@@ -56,7 +75,7 @@
 
 #### Scenario: 运行期不可用不回退
 
-- **WHEN** 受限执行器在执行命令之前报不可用，此时跑一次会写工作区的 `bash`
+- **WHEN** OS 写拒绝层在执行命令之前报不可用，此时跑一次会写工作区的 `bash`
 - **THEN** 该调用是 `DENIED_BY_FENCE`，`error/fence` 的 `code` 是 `SANDBOX_UNAVAILABLE`，命令的副作用没有发生
 
 #### Scenario: host 在绑定之前探针

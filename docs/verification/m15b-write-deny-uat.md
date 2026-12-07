@@ -66,6 +66,18 @@
 - 操作：重复 S2 与 S3。
 - 观察：工作区内成功、工作区外拒绝；没有 `bwrap` 时启动以 `SANDBOX_UNAVAILABLE` 失败。
 
+### S11 无后端平台 + 最高档位
+
+- 前置：模拟无后端平台。
+- 操作：`--os-write-deny --sandbox danger-full-access` 启动。
+- 观察：退出码 2、stderr 含 `SANDBOX_UNAVAILABLE`、不建日志（探测与档位无关）。
+
+### S12 host 绑定前探针
+
+- 前置：`minihns host --http --os-write-deny`，模拟探针失败。
+- 操作：启动。
+- 观察：退出码 2；端口没有被绑定；没有会话日志。
+
 ## 观察表
 
 | 场次 | 预期 | 实际 | 判决 | 备注 |
@@ -80,3 +92,5 @@
 | S8 | read-only 不进新层 | | | |
 | S9 | `/dev/null` 可写 | | | |
 | S10 | Linux 条件场次 | | | |
+| S11 | 无后端 + 最高档位 | | | |
+| S12 | host 绑定前探针 | | | |
