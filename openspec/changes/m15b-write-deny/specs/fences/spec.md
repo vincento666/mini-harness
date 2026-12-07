@@ -10,8 +10,8 @@
 
 #### Scenario: 默认不引入 OS 强制
 
-- **WHEN** 不传 `--os-write-deny` 跑一次 `--sandbox workspace-write --yes`
-- **THEN** `bash` 的执行结果与加这个能力之前逐点相同，进程没有对文件系统权限做任何改动
+- **WHEN** 不传 `--os-write-deny` 跑一次 `--sandbox workspace-write --yes`，命令写工作区外
+- **THEN** 文件被创建；`tool/result` 的 `outcome` 为 `OK`；日志里没有 `error/fence`；`session/start.os_write_deny` 为 `false`
 
 #### Scenario: 开启后工作区内写成功
 
@@ -26,7 +26,22 @@
 #### Scenario: 最高档位绕过该层
 
 - **WHEN** 以 `--os-write-deny --sandbox danger-full-access --yes` 跑一条写工作区外路径的命令
-- **THEN** 文件被创建，命令不经过写拒绝 provider
+- **THEN** 文件被创建，命令不经过写拒绝层
+
+#### Scenario: read-only 不进新层
+
+- **WHEN** 以 `--os-write-deny --sandbox read-only` 请求一次 `bash`
+- **THEN** 结果仍是既有围栏的 `DENIED_BY_FENCE`，`error/fence` 的 `code` 为 `SANDBOX_DENIES_WRITE`，命令没有被启动
+
+#### Scenario: 协议设备不被误伤
+
+- **WHEN** 开启写拒绝后在 `--sandbox workspace-write` 下让 `bash` 重定向到 `/dev/null`
+- **THEN** 命令正常结束，结果是 `OK`，退出码为 0
+
+#### Scenario: 执行期被 OS 拒不是围栏终止
+
+- **WHEN** 开启写拒绝后命令成功启动，但其中一次写被 OS 拒绝
+- **THEN** 结果是 `OK` 的 `tool/result`，内容里的退出码非 0；日志没有 `error/fence`，回合继续
 
 ## ADDED Requirements
 
@@ -41,8 +56,13 @@
 
 #### Scenario: 运行期不可用不回退
 
-- **WHEN** 注入一个在执行前报不可用的写拒绝 provider，并跑一次会写工作区的 `bash`
+- **WHEN** 受限执行器在执行命令之前报不可用，此时跑一次会写工作区的 `bash`
 - **THEN** 该调用是 `DENIED_BY_FENCE`，`error/fence` 的 `code` 是 `SANDBOX_UNAVAILABLE`，命令的副作用没有发生
+
+#### Scenario: host 在绑定之前探针
+
+- **WHEN** 以 `minihns host --http --os-write-deny` 启动且探针失败
+- **THEN** 退出码为 2，stderr 含 `SANDBOX_UNAVAILABLE`，端口没有被绑定，也没有会话日志
 
 ### Requirement: 开关与生效值可审计
 

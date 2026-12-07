@@ -18,8 +18,9 @@ WriteDenyProvider (Protocol)
   confine(command: str, workspace: Path) -> ConfinedCommand
 ConfinedCommand:
   argv: list[str]                      # 直接交给 create_subprocess_exec
-  denial_signatures: tuple[str, ...]   # 本 change 不消费，留给后续归因
 ```
+
+拒绝方言（DSH 的 `denialSignatures` / `runnerFailureRules`）本 change **不实现**：没有消费方，不做死抽象；记为 deferred，等需要结构化归因时再加。
 
 `CommandRunner.run` 增加 `os_write_deny: bool` 参数（缺省 `False`）。开启且档位为 `workspace-write` 时，runner 先用 provider 包装，再用 `create_subprocess_exec` 起进程；`danger-full-access` 与关闭时走现有 `create_subprocess_shell`。两种路径共用超时、取消与 `terminate_tree`。
 
@@ -63,7 +64,12 @@ ConfinedCommand:
 
 ### 3.4 结果语义
 
-OS 拒绝表现为命令的非零退出码与 stderr。本 change **不**解析拒绝方言、不新增结果词：`bash` 的结果仍是 `OK`，内容里带退出码与 stderr。这与「命令自己的退出码不是 harness 失败」一致。代价：模型与人看到的是 `Operation not permitted`，不是结构化的 `WRITE_DENIED`；拒绝归因留给需要 UI 卡片的阶段。
+两类失败必须分开：
+
+- **命令没有跑起来**（provider 探针失败、受限 runner 在 spawn 前失败）→ `SandboxUnavailable` → M10 的 `DENIED_BY_FENCE` + `error/fence(code: SANDBOX_UNAVAILABLE)`，回合终止，绝不回退到未受限执行。
+- **命令跑起来了、其中一次写被 OS 拒** → 命令自己的非零退出码与 stderr，`tool/result` 仍是 `OK`，日志没有 `error/fence`，回合继续。这与「命令自己的退出码不是 harness 失败」一致。
+
+本 change **不**解析拒绝方言、不新增结果词、不区分「沙箱坏了」与「命令被策略拒」之外的更多类别；代价是模型与人看到的是 `Operation not permitted`，不是结构化的 `WRITE_DENIED`。拒绝归因留给需要 UI 卡片的阶段。
 
 ## 4. 不变量核对
 
@@ -82,16 +88,16 @@ OS 拒绝表现为命令的非零退出码与 stderr。本 change **不**解析�
 
 | # | 项 | DSH | mini | 结论 |
 |---|---|---|---|---|
-| 1 | 形状 | `ctx.sandbox.confine(argv, policy) -> ConfinedArgv`，含 `enforcement` 与两套分类器 | `confine(command, workspace) -> ConfinedCommand`，只含 argv | simplified（代价：无 enforcement/方言） |
-| 2 | 机制 | 消费方（bash-sandbox）每次调用解析策略再包装 | runner 在每次 `bash` 时按档位与开关包装 | aligned（触发点同为每次执行） |
-| 3 | 语义 | 无后端 `SANDBOX_UNAVAILABLE`，禁止静默透传 | 同；运行期失败复用 M10 的围栏终止 | simplified（代价：基础设施故障终止整轮） |
-| 4 | 不变量 | 沙箱只管文件效果 | 同；网络/进程/读取明确不做 | aligned |
-| 5 | 面 | 模型看 bash 结果，宿主看结构化拒绝方言 | 只有 bash 结果里的退出码与 stderr | simplified（代价：无结构化归因） |
-| 6 | 失败 | runner 失败与策略拒绝分开分类 | 两类都塌成 `SANDBOX_UNAVAILABLE` 围栏 | simplified（代价：无法区分「沙箱坏了」与「命令被拒」） |
-| 7 | 组合 | `dsh-sandbox` seam + 平台 provider + 按工具挂载 | 单 provider + runner 内包装 | simplified（代价：换后端要动 runner） |
-| 8 | 资源 | 探针 5 s 超时；可写根含后端临时区 | 探针无显式超时（跟随启动）；可写根工作区 + 系统临时 + `/dev/null` | simplified（代价：探针挂起会拖启动） |
-| 9 | 信任 | OS 层是唯一挡恶意 bash 的一层；`danger-full-access` 绕过 | 同；默认关闭，远程绑定前强制开 | aligned（触发条件更晚） |
-| 10 | 回放 | 策略按调用解析，不落日志；模式有 `sandbox/mode` 事件 | 开关进 `session/start.os_write_deny`，无 per-call 事件 | simplified（代价：会话中途不能换策略） |
+| 1 | 形状 | `ctx.sandbox.confine(argv, policy) -> ConfinedArgv`，含 `enforcement` 与两套分类器（`packages/sandbox/sandbox/src/index.ts`） | `confine(command, workspace) -> ConfinedCommand`，只含 argv | simplified（代价：无 enforcement/方言） |
+| 2 | 机制 | 消费方（bash-sandbox）每次调用解析策略再包装（`packages/shell/bash-sandbox`） | runner 在每次 `bash` 时按档位与开关包装 | aligned（触发点同为每次执行） |
+| 3 | 语义 | 无后端 `SANDBOX_UNAVAILABLE`，禁止静默透传（sandbox 参考页「提供方与 fail-closed 错误」） | 同；运行期失败复用 M10 的围栏终止 | simplified（代价：基础设施故障终止整轮） |
+| 4 | 不变量 | 沙箱只管文件效果（sandbox 参考页「模式与强制执行」） | 同；网络/进程/读取明确不做 | aligned |
+| 5 | 面 | 模型看 bash 结果；消费方另见 `denied` 与拒绝标记（`packages/shell/bash-sandbox/README.zh.md`） | 只有 bash 结果里的退出码与 stderr | simplified（代价：无结构化归因） |
+| 6 | 失败 | 先分 runner 失败（命令未跑）与策略拒绝（命令被拒）（sandbox 参考页「包装后的 argv 与分类方言」） | 只有「命令未跑」塌成 `SANDBOX_UNAVAILABLE`；执行期写拒绝是普通非零退出 | simplified（代价：不区分沙箱损坏与命令被拒之外的类别） |
+| 7 | 组合 | `dsh-sandbox` seam + 平台 provider + 按工具挂载（`packages/sandbox/sandbox-local/README.zh.md`） | 单 provider + runner 内包装 | simplified（代价：换后端要动 runner） |
+| 8 | 资源 | 探针 5 s 超时；可写根含工作区、额外根与后端临时区（sandbox-local「最小配置」） | 探针无显式超时（跟随启动）；可写根工作区 + 系统临时 + `/dev/null` | simplified（代价：探针挂起会拖启动） |
+| 9 | 信任 | OS 层是唯一挡恶意 bash 的一层；`danger-full-access` 绕过（threat-model 层 4；sandbox 参考页） | 同；默认关闭，远程绑定前强制开 | aligned（触发条件更晚） |
+| 10 | 回放 | 策略按调用解析，不落日志；模式有日志事件（sandbox-policy 参考） | 开关进 `session/start.os_write_deny`，无 per-call 事件 | simplified（代价：会话中途不能换策略） |
 
 ## 7. 风险与未决
 

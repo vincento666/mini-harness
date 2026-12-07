@@ -4,7 +4,7 @@
 
 ### Requirement: 写拒绝只包装 `bash` 的子进程
 
-当 `--os-write-deny` 生效且档位为 `workspace-write` 时，`bash` SHALL 经写拒绝 provider 包装后再交给既有 `CommandRunner`；命令的工作目录、超时、输出截断与退出码语义 MUST NOT 改变。该层 MUST NOT 作用于 `read` / `write` / `edit` / `glob` / `grep`，也 MUST NOT 改变它们的路径判定。
+当 `--os-write-deny` 生效且档位为 `workspace-write` 时，`bash` SHALL 先经一层受限执行包装再启动；命令的工作目录、超时、输出截断与退出码语义 MUST NOT 改变。该层 MUST NOT 作用于 `read` / `write` / `edit` / `glob` / `grep`，也 MUST NOT 改变它们的路径判定。
 
 #### Scenario: 工作目录与退出码不变
 
@@ -18,7 +18,7 @@
 
 ### Requirement: 可写根是显式清单
 
-写拒绝 provider SHALL 只放行三类可写位置：会话工作区根（解析符号链接后的真实路径）、系统临时目录（macOS 上规范化 `/tmp` 到 `/private/tmp`）、`/dev/null`。清单之外的位置 MUST 被 OS 拒绝；provider MUST NOT 接受客户端或模型给出的额外根。
+写拒绝层 SHALL 只放行三类可写位置：会话工作区根（解析符号链接后的真实路径）、系统临时目录（macOS 上规范化 `/tmp` 到 `/private/tmp`）、`/dev/null`。清单之外的位置 MUST 被 OS 拒绝；清单 MUST NOT 被模型入参或客户端参数扩展。
 
 #### Scenario: 临时目录可写
 
@@ -29,3 +29,8 @@
 
 - **WHEN** 工作区内有一个指向工作区外的符号链接，命令经该链接写文件
 - **THEN** 目标落在可写清单之外，写入被 OS 拒绝
+
+#### Scenario: Linux 后端可用时同样约束
+
+- **WHEN** 在提供 `bwrap` 后端的 Linux 上开启写拒绝
+- **THEN** 工作区内写成功、工作区外写被拒；没有 `bwrap` 时启动按 `SANDBOX_UNAVAILABLE` 失败
