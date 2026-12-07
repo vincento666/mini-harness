@@ -224,7 +224,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - 每轮注入只带一行 lint 摘要；完整报表进 E1（`docs/roadmap.md` 的 E1 段），不单独做面板。
 - 进入下一阶段的判据优先从这些读数取，而不是凭感觉。
 
-**顺序与理由**：MEM1 → MEM1b → MEM2 → MEM3 → MEM4。先让 8 KiB 用干净，再把知识搬进可按需检索的结构，再用流水对账让它可信，最后才开放 L1。L3 先行的理由：容量是硬墙（`MEMORY_FULL` 直接拒写），结构是 Dreaming 的修复对象；索引 + topic + grep 是确定性、可测的，反过来先做 Dreaming，等 L3 落地时它的拓扑修补与操作集要重写。对照 Anthropic 四层、Karpathy LLM Wiki 与 Letta/Mem0 见 `docs/analysis-memory-architecture-2026-11-30.md`；实现细节见 `docs/reference/memory.md`。
+**顺序与理由**：MEM1 → MEM1b → MEM2 → MEM3 → MEM4。先让 8 KiB 用干净，再把知识搬进可按需检索的结构，再用流水对账让它可信，最后才开放 L1。L3 先行的理由：容量是硬墙（`MEMORY_FULL` 直接拒写），结构是 Dreaming 的修复对象；索引 + topic + grep 是确定性、可测的，反过来先做 Dreaming，等 L3 落地时它的拓扑修补与操作集要重写。对照 Anthropic 四层、Karpathy LLM Wiki 与 Letta/Mem0 见 `docs/analysis-memory-architecture-2026-11-30.md`；实现细节见 `docs/reference/memory.md`；逐件形状、取舍与限制的轨道复盘见 `docs/reference/memory-track.md`。
 
 ### Host / Web 壳同步：现在、壳时、更后
 
