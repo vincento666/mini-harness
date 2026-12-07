@@ -1,0 +1,128 @@
+# Spec Delta: host-api
+
+## MODIFIED Requirements
+
+### Requirement: 鉴权是 Bearer token
+
+除 `GET /health` 外，所有端点 SHALL 要求 `Authorization: Bearer <token>`；当前 token 从 `MINIHNS_HOST_TOKEN` 读，可选的前一 token 从 `MINIHNS_HOST_TOKEN_PREVIOUS` 读，两者都至少 32 字符；任一缺失长度要求或两者相等 SHALL 让启动以退出码 2 结束且不建日志。两个 token 在轮换窗口内都 SHALL 被接受，比较 MUST 使用常量时间。token MUST NOT 进日志、错误 detail、`session/start` 或 URL；缺 token 或 token 不符 SHALL 返回 `401` 且不写会话记录。
+
+#### Scenario: 无 token 被拒
+
+- **WHEN** 不带 Authorization 请求 `GET /sessions`
+- **THEN** 返回 401，`error.code` 为 `UNAUTHORIZED`，没有新日志
+
+#### Scenario: health 免鉴权
+
+- **WHEN** 不带 token 请求 `GET /health`
+- **THEN** 返回 200，不因缺少 token 被拒
+
+#### Scenario: 轮换窗口内旧 token 仍可用
+
+- **WHEN** 启动时同时设置 current 与 previous，分别用两者请求 `GET /sessions`
+- **THEN** 两次都返回 200
+
+#### Scenario: 相同的双 token 是启动错误
+
+- **WHEN** `MINIHNS_HOST_TOKEN` 与 `MINIHNS_HOST_TOKEN_PREVIOUS` 取相同值
+- **THEN** 退出码为 2，stderr 含 `INVALID_ARGUMENT`，不建日志
+
+### Requirement: 来源与绑定
+
+`host` SHALL 默认只绑 `127.0.0.1`；`--host` 只接受 loopback 或本机具体接口地址字面量，通配地址（`0.0.0.0`、`::`）SHALL 在启动期以退出码 2 拒绝。每个请求的 `Host` SHALL 被校验为 loopback、监听器绑定地址字面量或 `--trusted-host` 点名的 authority 之一，否则返回 `403`。请求带 `Origin` 时，其 authority MUST 与 `Host` 相同（默认端口按 Origin 的 scheme 归一化），否则 `403`；`Origin: null` 只在绑定 loopback 且没有 trusted-host 时放行。`Sec-Fetch-Site: cross-site` SHALL 被拒绝。CORS 只 SHALL 回显同一个允许来源，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` 预检 SHALL 走同一套 Host/Origin 判定，放行时允许 `Authorization` 与 `Content-Type`。
+
+#### Scenario: 陌生 Origin 被拒
+
+- **WHEN** 带 `Origin: https://example.com` 与正确 token 请求 `POST /sessions`
+- **THEN** 返回 403，不创建日志
+
+#### Scenario: trusted-host 放行反代来源
+
+- **WHEN** 以 `--trusted-host app.example` 启动，请求带 `Host: app.example` 与 `Origin: https://app.example`
+- **THEN** 信任栅栏放行，请求继续进入鉴权
+
+#### Scenario: 跨站请求被拒
+
+- **WHEN** 请求带 `Sec-Fetch-Site: cross-site` 与正确 token
+- **THEN** 返回 403，不写会话记录
+
+#### Scenario: 远程模式拒绝 null 来源
+
+- **WHEN** 以非 loopback 或带 trusted-host 的方式启动，请求带 `Origin: null`
+- **THEN** 返回 403
+
+### Requirement: 错误是 JSON 信封
+
+宿主的错误响应 SHALL 是 `{"error": {"code": "...", "detail": "..."}}`，HTTP 状态与 `code` 固定对应：`INVALID_ARGUMENT` 400、`UNAUTHORIZED` 401、`FORBIDDEN` 403、`SESSION_NOT_FOUND` 404、`SESSION_BUSY` 409、`PAYLOAD_TOO_LARGE` 413、`TOO_MANY_SESSIONS` 429、`RATE_LIMITED` 429、`INTERNAL` 500；`detail` MUST NOT 含密钥、Authorization 或完整日志行。
+
+#### Scenario: 未知会话是 404
+
+- **WHEN** 请求一个不存在的 32 位 id
+- **THEN** 返回 404 与 `SESSION_NOT_FOUND`，stderr 没有 traceback
+
+#### Scenario: 超限体量是 413
+
+- **WHEN** 请求体超过上限
+- **THEN** 返回 413 与 `PAYLOAD_TOO_LARGE`，不解析请求体、不写会话记录
+
+## ADDED Requirements
+
+### Requirement: 远程绑定必须 TLS，且启动不回退明文
+
+当 `--host` 不是 loopback 时，`host` SHALL 要求同时给出 `--tls-cert` 与 `--tls-key`；缺任一项 SHALL 以退出码 2 结束且不建日志。证书链与不带口令的私钥 SHALL 在 bind 之前读一次；文件缺失、为空、PEM 非法或二者不配对 SHALL 让启动失败，MUST NOT 回退到 HTTP。监听器提供 TLS 时，启动行与 `/health` 之外的可观察输出 SHALL 使用 `https` scheme；启动行 MUST NOT 打印 token。
+
+#### Scenario: 非 loopback 明文被拒
+
+- **WHEN** 以 `--host 192.168.1.10` 启动且不给 TLS 材料
+- **THEN** 退出码为 2，stderr 含 `INVALID_ARGUMENT`，不建日志
+
+#### Scenario: 坏证书不回退
+
+- **WHEN** 给出不存在的证书路径或与私钥不配对的证书
+- **THEN** 启动失败，退出码为 2，端口没有被绑定
+
+#### Scenario: 反代部署保持 loopback 明文
+
+- **WHEN** 以 `--host 127.0.0.1` 与 `--trusted-host app.example` 启动
+- **THEN** 监听器可用 HTTP，trusted-host 的 Host/Origin 请求被放行
+
+### Requirement: 请求体、SSE 连接与速率上限
+
+`host` SHALL 对请求体、事件流连接与请求速率设上限：请求体超过 `1 MiB` SHALL 返回 `413 PAYLOAD_TOO_LARGE`；活跃 SSE 连接全局超过 `16` 或单会话超过 `4` SHALL 返回 `429`；同一客户端 IP 的变更类请求超过 `120` 次/分 SHALL 返回 `429 RATE_LIMITED` 与 `Retry-After`，鉴权失败超过 `10` 次/分 SHALL 同样返回 `429`。上限 MUST NOT 依赖 `X-Forwarded-For` 或其它转发头；它们按连接的 peer 地址计。
+
+#### Scenario: 超量请求体
+
+- **WHEN** `POST /sessions` 的请求体超过 1 MiB
+- **THEN** 返回 413 与 `PAYLOAD_TOO_LARGE`
+
+#### Scenario: SSE 连接上限
+
+- **WHEN** 同一会话已有 4 条活跃 `/events` 连接，再开第 5 条
+- **THEN** 返回 429，已有连接不受影响
+
+#### Scenario: 速率限制带 Retry-After
+
+- **WHEN** 同一客户端 IP 在一分钟内发第 121 条变更类请求
+- **THEN** 返回 429、`error.code` 为 `RATE_LIMITED`，响应带 `Retry-After`
+
+### Requirement: 慢读者不反压 durable 序列
+
+事件流订阅者的待发队列 SHALL 有上限（`1024` 条）。队列超过上限时，系统 SHALL 断开该订阅者并写一条 `stream/end`，其 `reason` 为 `slow_consumer`；该断开 MUST NOT 阻塞日志追加、MUST NOT 影响其它订阅者、MUST NOT 让会话进入错误状态。
+
+#### Scenario: 慢读者被断开而日志继续
+
+- **WHEN** 一个 SSE 订阅者停止读取，积压超过 1024 条事件
+- **THEN** 该连接收到 `stream/end(reason: slow_consumer)` 并断开；日志继续追加；另一个正常订阅者仍能收到后续帧
+
+### Requirement: 非 loopback 绑定要求 OS 写拒绝
+
+当 `--host` 不是 loopback 时，`host` SHALL 要求 `--os-write-deny` 生效且写拒绝后端探针通过；未开启或探针失败 SHALL 以退出码 2 结束且不建日志。该要求与 `m15b-write-deny` 的 `SANDBOX_UNAVAILABLE` 语义一致，MUST NOT 提供绕过开关。
+
+#### Scenario: 远程无写拒绝拒绝启动
+
+- **WHEN** 以非 loopback 地址与 TLS 材料启动，但没有 `--os-write-deny`
+- **THEN** 退出码为 2，stderr 说明远程绑定需要 OS 写拒绝，不建日志
+
+#### Scenario: 写拒绝后端不可用拒绝启动
+
+- **WHEN** 非 loopback + TLS + `--os-write-deny`，但写拒绝探针失败
+- **THEN** 退出码为 2，stderr 含 `SANDBOX_UNAVAILABLE`，不建日志

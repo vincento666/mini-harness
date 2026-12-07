@@ -1,0 +1,46 @@
+# host-single-user-remote：单用户远程的最小安全基线
+
+## Why
+
+2026-12-07 人裁把壳 v1 定为**单用户远程**（一个 owner、多设备/标签页），多用户无限期后置。`docs/roadmap.md` 的 P1 欠债表把 `host-single-user-remote` 列为「非 loopback 暴露前」的必须件；`docs/CURRENT.md` 的 C 账与 PRD D1 记着现状：单 token 无轮换、无 TLS 终止约定、Origin/CORS 只够 loopback、没有请求体/连接/速率上限、非 loopback 明文可被直接启动。
+
+本 change 只补**宿主服务的传输与信任边界**；它不引入账号、会话归属或每用户隔离，也不改内核、日志与工具。
+
+## What Changes
+
+- **绑定收紧**：`--host` 只接受 loopback 或**具体的本机接口地址字面量**；通配地址（`0.0.0.0`、`::`）SHALL 在启动期拒绝。非 loopback 绑定 MUST 同时给出 TLS 证书与私钥，否则退出 2、不建日志；没有「明文 + 警告」的回退。
+- **TLS 在监听器上终止**：`--tls-cert` / `--tls-key`（必须成对）在 bind 之前读一次；文件缺失、空、PEM 非法或不配对 SHALL 让启动失败，**绝不回退到 HTTP**。反代部署允许监听器保持 loopback 明文，由代理终止 TLS。
+- **Host / Origin 信任栅栏**：新增可重复的 `--trusted-host <authority>`（`host` 或 `host:port`，无端口接受任意端口）。每个请求：`Host` 必须是 loopback、监听器绑定地址字面量或某个 trusted-host；带 `Origin` 时其 authority MUST 与 `Host` 相同（按 Origin 的 scheme 归一化默认端口）；`Sec-Fetch-Site: cross-site` 拒绝。`Origin: null` 只在纯 loopback（无 trusted-host）时放行。CORS 只回显同一个允许来源，MUST NOT 使用通配。
+- **token 轮换**：保留 `MINIHNS_HOST_TOKEN` 为当前 token，新增可选 `MINIHNS_HOST_TOKEN_PREVIOUS`；两者都至少 32 字符，启动期同时接受，相等则配置错误。轮换流程是「新 current + 旧 previous 重启 → 客户端换 token → 去掉 previous 再重启」。token 仍只走 `Authorization`，不进 URL、日志、错误 detail 或 `session/start`。
+- **资源上限**：请求体上限（默认 1 MiB，`413`）、SSE 连接上限（全局 16 / 每会话 4，`429`）、慢读者队列上限（1024 条，超过断开并写 `stream/end(reason: slow_consumer)`，不反压日志追加）、按客户端 IP 的速率限制（变更类 120 次/分、鉴权失败 10 次/分，`429` + `Retry-After`）。
+- **远程门槛**：非 loopback 绑定 SHALL 要求 `--os-write-deny` 生效且写拒绝后端探针可用（`m15b-write-deny` 提供）；否则启动退出 2。这是 PRD C 账的硬门槛。
+- **可观测**：启动行打印 `http(s)://host:port`，不打印 token；`/health` 只报协议与能力，不含密钥。
+
+**明确不做**：浏览器 session cookie 交换（H1 已定 header + `fetch` 流）、一次性 ticket、`EventSource` query token、mTLS、IP 白名单、`--public-url` 与挂载前缀、账号/会话归属/每用户隔离/配额、WebSocket mux、`serve` 的远程化。
+
+**DSH 对照**（一手资料，commit `841f76d3c51966375ebed9b25512ebce4ac02079`）：DSH 在监听器上支持 `--tls-cert` / `--tls-key`（读一次、失败不回退 HTTP），用 `--trusted-host` 维护 authority 栅栏（loopback、绑定地址、trustedHosts），要求 `Origin` 同 authority 并拒绝 `sec-fetch-site: cross-site`，且**不采信转发头与 Origin 建立身份**；认证是启动 token 换签名 cookie。mini 保留「监听器 TLS + trusted-host + Origin 同 authority + 不信任转发头」这条骨架，但认证坚持 H1 的 **header-only Bearer**（不做 cookie 交换），因此 CSRF 不靠 cookie 的 SameSite 兜底，而靠「浏览器不能自动附带 Authorization」这一结构事实；Origin 检查的职责收窄为 DNS rebinding 与受 XSS 指使的请求。速率/体量/连接上限 DSH 没有同款默认值，是 mini 自己的加固。
+
+## Impact
+
+- 代码：`cli/host.py`（args 校验、TLS context、信任栅栏、限额、轮换 token）、`cli/main.py`（flag 表）、`session/host.py`（订阅队列上限与断开）、`cli/serve.py`（共享的 host 词表可能收窄）。
+- 规格：`host-api` MODIFIED（鉴权、来源与绑定、资源上限、错误信封）+ ADDED（TLS、trusted-host、轮换、慢读者）；`cli` ADDED（host 的新 flag）。
+- 测试：seam ⑥（CLI 黑盒起真实 host）；TLS 握手走真实端点/UAT，CI 只测证书材料校验与 HTTP 面。
+- 文档：`docs/adr/` 新增 ADR（TLS/反代与 header-only 的取舍）；`docs/CURRENT.md`、`docs/roadmap.md` 的 P1 账在归档时更新。
+
+## Non-goals
+
+不改内核、日志、工具与围栏；不做多用户；不做 cookie/ticket；不做请求内容检查；不做 `X-Forwarded-For` 信任；不做 `serve`；不冻结协议。
+
+## 待裁决
+
+1. **token 轮换形状**（推荐 B）：
+   - **A**：只支持「重启换 `MINIHNS_HOST_TOKEN`」，无重叠窗口。代价：换 token 时所有客户端同时失效。
+   - **B**：`MINIHNS_HOST_TOKEN` + `MINIHNS_HOST_TOKEN_PREVIOUS` 双 token，重启生效；轮换完再去掉 previous。代价：多一个环境变量与启动校验。
+   - **C**：`--token-file` + SIGHUP 热重载。代价：文件监听/信号/重载语义，且与「密钥只走环境变量」的既有纪律冲突。
+2. **非 loopback 的 TLS 要求**（推荐 A）：
+   - **A**：非 loopback 必须内置 TLS；反代部署保持 loopback 明文 + `--trusted-host`。代价：反代必须与 host 同机（或经 loopback 隧道）。
+   - **B**：允许 `--allow-plaintext-remote` 显式豁免，把 TLS 完全交给反代。代价：多一个可误开的危险开关。
+3. **速率限制默认值**（推荐 A）：A = 变更 120/min、失败鉴权 10/min、SSE 16/4、体量 1 MiB；B = 更宽松（600/60、64/8、8 MiB）。代价：A 可能误伤多标签页高频操作，B 的安全边际更小。
+4. **慢读者处置**（推荐 A）：A = 队列超 1024 断开并写 `stream/end(reason: slow_consumer)`；B = 无限队列（现状风险）。代价：A 会让慢客户端丢连接，但保护服务端内存。
+
+**起草状态**：specs / design / tasks 按推荐项（B、A、A、A）起草；人裁改选时整份 delta 重写。依赖 `m15b-write-deny` 先合入；UAT 是安全面，按 ADR-0050 先问人「代跑还是人跑」。
