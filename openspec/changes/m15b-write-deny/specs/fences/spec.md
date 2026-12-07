@@ -1,0 +1,59 @@
+# Spec Delta: fences
+
+## MODIFIED Requirements
+
+### Requirement: 围栏不做 OS 级强制
+
+系统 SHALL 只由 harness 自身的路径判定与 CAS 判定实施**默认**围栏；默认配置 MUST NOT 依赖或承诺 Windows ACL、job object、受限令牌或 landlock 级别的强制。
+
+当显式开启 `--os-write-deny` 时，系统 SHALL 在既有围栏之外再加一层**只作用于 `bash` 子进程**的 OS 文件写拒绝：`workspace-write` 下的命令只被允许写工作区根、系统临时目录与 `/dev/null`；`danger-full-access` MUST 绕过该层（与档位轴一致）；`read-only` 仍在派发前拒绝 `bash`，不进入该层。该层 MUST NOT 改变 `write` / `edit` 的路径判定、写前必读与 CAS，也 MUST NOT 承诺网络、进程可见性或读取限制。
+
+#### Scenario: 默认不引入 OS 强制
+
+- **WHEN** 不传 `--os-write-deny` 跑一次 `--sandbox workspace-write --yes`
+- **THEN** `bash` 的执行结果与加这个能力之前逐点相同，进程没有对文件系统权限做任何改动
+
+#### Scenario: 开启后工作区内写成功
+
+- **WHEN** 在 macOS 上以 `--os-write-deny --sandbox workspace-write --yes` 跑一条只在工作区内创建文件的命令
+- **THEN** 结果是 `OK`，文件存在，日志里没有 `error/fence`
+
+#### Scenario: 开启后工作区外写被 OS 拒
+
+- **WHEN** 在 macOS 上以 `--os-write-deny --sandbox workspace-write --yes` 跑一条写工作区外路径的命令
+- **THEN** 文件没有被创建，命令以非零退出码结束（结果仍是 `OK` 的 `tool/result`，退出码与 stderr 在内容里）
+
+#### Scenario: 最高档位绕过该层
+
+- **WHEN** 以 `--os-write-deny --sandbox danger-full-access --yes` 跑一条写工作区外路径的命令
+- **THEN** 文件被创建，命令不经过写拒绝 provider
+
+## ADDED Requirements
+
+### Requirement: OS 写拒绝的可用性是启动期事实且 fail closed
+
+开启 `--os-write-deny` 时，系统 SHALL 在创建会话日志之前完成一次功能探针；探针失败或平台没有后端时 MUST 以退出码 2 结束、stderr 含 `SANDBOX_UNAVAILABLE`，且 MUST NOT 创建会话日志。运行期若受限 runner 在执行命令之前失败，系统 SHALL 按 M10 已定的路径塌成 `tool/result(outcome: DENIED_BY_FENCE)` 与 `error/fence(code: SANDBOX_UNAVAILABLE)`，MUST NOT 静默回退到未受限执行。
+
+#### Scenario: 探针失败不建日志
+
+- **WHEN** 在 Windows 上以 `minihns run --os-write-deny -p "x"`
+- **THEN** 退出码为 2，stderr 含 `SANDBOX_UNAVAILABLE`，会话目录没有新日志
+
+#### Scenario: 运行期不可用不回退
+
+- **WHEN** 注入一个在执行前报不可用的写拒绝 provider，并跑一次会写工作区的 `bash`
+- **THEN** 该调用是 `DENIED_BY_FENCE`，`error/fence` 的 `code` 是 `SANDBOX_UNAVAILABLE`，命令的副作用没有发生
+
+### Requirement: 开关与生效值可审计
+
+`run`、`chat`、`host` SHALL 接受 `--os-write-deny`（默认关）。每次会话的 `session/start` SHALL 记录生效值 `os_write_deny`（布尔）；该值 MUST NOT 随单次工具调用改变。
+
+#### Scenario: 默认值进日志
+
+- **WHEN** 不带 `--os-write-deny` 创建一个会话
+- **THEN** `session/start` 的 `os_write_deny` 为 `false`
+
+#### Scenario: 开启值进日志
+
+- **WHEN** 带 `--os-write-deny` 创建一个会话
+- **THEN** `session/start` 的 `os_write_deny` 为 `true`
