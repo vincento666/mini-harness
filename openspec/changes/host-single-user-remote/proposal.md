@@ -16,9 +16,13 @@
 - **远程门槛**：非 loopback 绑定 SHALL 要求 `--os-write-deny` 生效且写拒绝后端探针可用（`m15b-write-deny` 提供）；否则启动退出 2。这是 PRD C 账的硬门槛。
 - **可观测**：启动行打印 `http(s)://host:port`，不打印 token；`/health` 只报协议与能力，不含密钥。
 
-**明确不做**：浏览器 session cookie 交换（H1 已定 header + `fetch` 流）、一次性 ticket、`EventSource` query token、mTLS、IP 白名单、`--public-url` 与挂载前缀、账号/会话归属/每用户隔离/配额、WebSocket mux、`serve` 的远程化。
+**明确不做**：浏览器 session cookie 交换（H1 已定 header + `fetch` 流）、一次性 ticket、`EventSource` query token、mTLS、IP 白名单、`--public-url` 与挂载前缀、账号/会话归属/每用户隔离/配额、WebSocket mux、`serve` 的远程化。**也不在本件**：静态资源、工件只读端点、路径校验（壳 A 账/PRD C 账的其他条目）与 durable chunks（P3）；它们各自另立 change。
 
-**DSH 对照**（一手资料，commit `841f76d3c51966375ebed9b25512ebce4ac02079`）：DSH 在监听器上支持 `--tls-cert` / `--tls-key`（读一次、失败不回退 HTTP），用 `--trusted-host` 维护 authority 栅栏（loopback、绑定地址、trustedHosts），要求 `Origin` 同 authority 并拒绝 `sec-fetch-site: cross-site`，且**不采信转发头与 Origin 建立身份**；认证是启动 token 换签名 cookie。mini 保留「监听器 TLS + trusted-host + Origin 同 authority + 不信任转发头」这条骨架，但认证坚持 H1 的 **header-only Bearer**（不做 cookie 交换），因此 CSRF 不靠 cookie 的 SameSite 兜底，而靠「浏览器不能自动附带 Authorization」这一结构事实；Origin 检查的职责收窄为 DNS rebinding 与受 XSS 指使的请求。速率/体量/连接上限 DSH 没有同款默认值，是 mini 自己的加固。
+**DSH 对照**（一手资料，commit `841f76d3c51966375ebed9b25512ebce4ac02079`）：DSH 在监听器上支持 `--tls-cert` / `--tls-key`（读一次、失败不回退 HTTP），用 `--trusted-host` 维护 authority 栅栏（loopback、绑定地址、trustedHosts），要求 `Origin` 同 authority 并拒绝 `sec-fetch-site: cross-site`，且**不采信转发头与 Origin 建立身份**；认证是启动 token 换签名 cookie。DSH 对非 loopback 明文只警告、不拒绝；mini 收紧为拒绝（added）。DSH 的请求体上限是 `maxRequestBodyBytes`，默认 300 MiB；mini 因为还没有上传面，收紧到 1 MiB（simplified）。DSH 不接受 `Origin: null`；mini 在纯 loopback 下保留它是为了 Electron `file://`，远程模式拒绝（simplified）。
+
+mini 保留「监听器 TLS + trusted-host + Origin 同 authority + 不信任转发头」这条骨架，但认证坚持 H1 的 **header-only Bearer**（不做 cookie 交换），因此 CSRF 不靠 cookie 的 SameSite 兜底，而靠「浏览器不能自动附带 Authorization」这一结构事实；Origin 检查的职责收窄为 DNS rebinding 与受 XSS 指使的请求。速率限制、SSE 连接上限与慢读者断开 DSH 没有公开同款默认值，是 mini 自己的加固（added）。
+
+**依赖**：本 change **必须在 `m15b-write-deny` 合入之后 apply**——非 loopback 门槛复用后者的 `--os-write-deny` 与启动探针。两者是两个独立 change；本件只消费该 flag 契约，不改写拒绝实现。
 
 ## Impact
 
@@ -42,5 +46,9 @@
    - **B**：允许 `--allow-plaintext-remote` 显式豁免，把 TLS 完全交给反代。代价：多一个可误开的危险开关。
 3. **速率限制默认值**（推荐 A）：A = 变更 120/min、失败鉴权 10/min、SSE 16/4、体量 1 MiB；B = 更宽松（600/60、64/8、8 MiB）。代价：A 可能误伤多标签页高频操作，B 的安全边际更小。
 4. **慢读者处置**（推荐 A）：A = 队列超 1024 断开并写 `stream/end(reason: slow_consumer)`；B = 无限队列（现状风险）。代价：A 会让慢客户端丢连接，但保护服务端内存。
+5. **通配地址 `0.0.0.0` 的处置**（推荐 A）：
+   - **A**：启动期拒绝通配地址，只接受具体接口字面量（DSH 同构）。代价：H1 的「`0.0.0.0` 仍要 token」被收紧，现有用它做局域网的脚本要改成具体 IP。
+   - **B**：保留 `0.0.0.0`，仍要求 token + TLS。代价：安全边界更难解释（通配会把服务暴露到所有接口），且与 DSH 不一致。
+   - **C**：保留 `0.0.0.0` 但要求额外危险开关。代价：多一个可误开的开关。
 
-**起草状态**：specs / design / tasks 按推荐项（B、A、A、A）起草；人裁改选时整份 delta 重写。依赖 `m15b-write-deny` 先合入；UAT 是安全面，按 ADR-0050 先问人「代跑还是人跑」。
+**起草状态**：specs / design / tasks 按推荐项（B、A、A、A、A）起草；人裁改选时整份 delta 重写。依赖 `m15b-write-deny` 先合入；UAT 是安全面，按 ADR-0050 先问人「代跑还是人跑」。

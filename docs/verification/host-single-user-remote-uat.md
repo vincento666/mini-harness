@@ -27,13 +27,17 @@
   1. `Host: app.example` + `Origin: https://app.example`；
   2. `Host: app.example` + `Origin: https://evil.example`；
   3. `Origin: null`；
-  4. `Sec-Fetch-Site: cross-site`。
-- 观察：1 放行到鉴权；2/3/4 均为 403；响应里 CORS 只回显 `https://app.example`，没有 `*`。
+  4. `Sec-Fetch-Site: cross-site`；
+  5. `Host: evil.example`（不在 trusted-host）；
+  6. 不带 `Host`；
+  7. 对 `/health` 带陌生 `Origin`；
+  8. 同源 `OPTIONS /sessions` 预检。
+- 观察：1 放行到鉴权；2/3/4/5/7 均为 403；6 为 400；8 返回 2xx 且允许头含 `Authorization`/`Content-Type`；响应 CORS 只回显 `https://app.example`，没有 `*`；启动行不打印 token。
 
 ### S5 资源上限
 
 - 操作：发一个 1 MiB + 1 字节的 `POST /sessions`；对同一会话开第 5 条 `/events`；一分钟内发 121 条变更类请求。
-- 观察：413 `PAYLOAD_TOO_LARGE`（宿主信封）；第 5 条 SSE 429；第 121 条 429 `RATE_LIMITED` 且带 `Retry-After`。
+- 观察：413 `PAYLOAD_TOO_LARGE`（宿主信封）；第 5 条 SSE 429 `TOO_MANY_STREAMS`；第 121 条 429 `RATE_LIMITED` 且带 `Retry-After`。
 
 ### S6 慢读者
 

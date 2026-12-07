@@ -48,8 +48,8 @@
 | 项 | 默认 | 落点 | 超限 |
 |---|---|---|---|
 | 请求体 | 1 MiB | `Application(client_max_size=...)` + 错误映射 | 413 `PAYLOAD_TOO_LARGE` |
-| 活跃 SSE | 全局 16 / 每会话 4 | `HostServer` 计数器，prepare 之前检查 | 429 |
-| 慢读者队列 | 1024 条 | `SessionHandle` 的订阅队列 | 断开 + `stream/end(reason: slow_consumer)` |
+| 活跃 SSE | 全局 16 / 每会话 4 | `HostServer` 计数器，prepare 之前检查 | 429 `TOO_MANY_STREAMS` |
+| 慢读者队列 | 1024 条 | `SessionHandle` 的订阅队列 | 断开 + ephemeral `stream/end(reason: slow_consumer)`（不落日志） |
 | 变更类请求 | 120 次/分/IP | 令牌桶 | 429 `RATE_LIMITED` + `Retry-After` |
 | 鉴权失败 | 10 次/分/IP | 令牌桶 | 429 `RATE_LIMITED` |
 
@@ -83,18 +83,20 @@ aiohttp 自带的 413 响应体不是宿主信封，需要一个错误中间件�
 
 ## 8. DSH 十项（一手：commit `841f76d3c51966375ebed9b25512ebce4ac02079`）
 
+一手锚点：`docs/user/guide/public-deployments.zh.md`（https://deepseek-harness.github.io/deepseek-harness/guide/public-deployments）、`packages/client/connection/README.zh.md`（Browser authentication and request trust）、`packages/host/authentication-token/README.zh.md`、`packages/host/webserver/src/index.ts`（Config/TlsConfig）、`packages/client/connection/src/api-request-trust.ts`。
+
 | # | 项 | DSH | mini | 结论 |
 |---|---|---|---|---|
 | 1 | 形状 | `--tls-cert`/`--tls-key`、`--trusted-host`、`--public-url`；启动 token 换签名 cookie | 前两者 + 双 token 环境变量；无 `--public-url`、无 cookie | simplified（代价：挂载前缀与浏览器会话未覆盖） |
 | 2 | 机制 | 来源检查在凭据验证前；TLS 在监听器或代理终止 | 同序；TLS 在监听器或代理终止 | aligned |
-| 3 | 语义 | 通配地址加载期拒绝；坏 TLS 不回退；无端口 trusted-host 匹配任意端口；不采信转发头/Origin 建立身份 | 同；`Origin: null` 仅 loopback | aligned |
+| 3 | 语义 | 通配地址（含 IPv4-mapped）加载期拒绝；坏 TLS 不回退；无端口 trusted-host 匹配任意端口；不采信转发头/Origin 建立身份；带 Origin 必须同 authority，不接受 null | 同；`Origin: null` 仅纯 loopback 放行（Electron），远程拒绝 | simplified（代价：比 DSH 多一个 loopback 例外） |
 | 4 | 不变量 | 来源拒绝不建立身份；认证与授权分开 | 同；token 只做身份，审批仍逐次 | aligned |
 | 5 | 面 | 浏览器、Host、日志三面；token 不进渲染层（桌面） | 浏览器 header、Host、日志；token 在壳的 localStorage（已知妥协） | simplified（代价：XSS 可读 token） |
-| 6 | 失败 | 无 token 401、来源 403、坏 TLS 启动失败、无沙箱 fail closed | 同；新增 413/429 与慢读者断开 | aligned + added |
+| 6 | 失败 | 无 token 401、来源 403、坏 TLS 启动失败；无沙箱 fail closed 属 sandbox 文档，非本页 | 同；新增 413/429 与慢读者断开；无沙箱 fail closed 由 `m15b-write-deny` 负责 | aligned + added（前四项有对照；沙箱项标「无对照」） |
 | 7 | 组合 | trustedHosts 在 Connection 行配置；TLS 在 webserver 行 | flag 在 host 入口；无配置行 | simplified（代价：不能用配置文件） |
-| 8 | 资源 | `maxRequestBodyBytes` 默认 300 MiB；无公开速率限制；连接靠 closeAllConnections 收尾 | 1 MiB、SSE 16/4、120/10 每分钟、慢读者队列 1024 | simplified/added（mini 更严；代价是可能误伤高频客户端） |
-| 9 | 信任 | token + cookie + Origin/Host；loopback/绑定地址/trustedHosts | header-only token + Host/Origin；非 loopback 强制 TLS + OS 写拒绝 | simplified（代价：无 HttpOnly cookie；多设备需各自保存 token） |
-| 10 | 回放 | 认证与信任不进日志；启动 token 不落盘 | 同；`session/start` 不含 token | aligned |
+| 8 | 资源 | `maxRequestBodyBytes` 默认 300 MiB（流式路由绕过）；无公开速率限制；连接靠 closeAllConnections 收尾 | 1 MiB、SSE 16/4、120/10 每分钟、慢读者队列 1024 | simplified + added（mini 更严；代价是可能误伤高频客户端） |
+| 9 | 信任 | token + cookie + Origin/Host；loopback/绑定地址/trustedHosts；非 loopback 明文只警告 | header-only token + Host/Origin；非 loopback 强制 TLS + OS 写拒绝 | simplified + added（TLS 强制与写拒绝要求无 DSH 对照；代价：部署更受限） |
+| 10 | 回放 | 认证与信任不进日志（由 token 插件与 WebServer 的职责划分推出，无单独赋值点） | 同；`session/start` 不含 token | aligned（mini 多一条显式判据） |
 
 ## 9. 风险
 

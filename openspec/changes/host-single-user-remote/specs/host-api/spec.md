@@ -14,7 +14,7 @@
 #### Scenario: health 免鉴权
 
 - **WHEN** 不带 token 请求 `GET /health`
-- **THEN** 返回 200，不因缺少 token 被拒
+- **THEN** 返回 200 与 `{protocol, sessions}`，不因缺少 token 被拒
 
 #### Scenario: 轮换窗口内旧 token 仍可用
 
@@ -28,12 +28,22 @@
 
 ### Requirement: 来源与绑定
 
-`host` SHALL 默认只绑 `127.0.0.1`；`--host` 只接受 loopback 或本机具体接口地址字面量，通配地址（`0.0.0.0`、`::`）SHALL 在启动期以退出码 2 拒绝。每个请求的 `Host` SHALL 被校验为 loopback、监听器绑定地址字面量或 `--trusted-host` 点名的 authority 之一，否则返回 `403`。请求带 `Origin` 时，其 authority MUST 与 `Host` 相同（默认端口按 Origin 的 scheme 归一化），否则 `403`；`Origin: null` 只在绑定 loopback 且没有 trusted-host 时放行。`Sec-Fetch-Site: cross-site` SHALL 被拒绝。CORS 只 SHALL 回显同一个允许来源，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` 预检 SHALL 走同一套 Host/Origin 判定，放行时允许 `Authorization` 与 `Content-Type`。
+`host` SHALL 默认只绑 `127.0.0.1`；`--host` 只接受 loopback 或本机具体接口地址字面量，通配地址（`0.0.0.0`、`::`、`::ffff:0.0.0.0` 等 IPv4-mapped 形式）SHALL 在启动期以退出码 2 拒绝。每个请求的 `Host` SHALL 被校验为 loopback、监听器绑定地址字面量或 `--trusted-host` 点名的 authority 之一，否则返回 `403`；`Host` 缺失返回 `400`。绑定地址字面量匹配时不限端口；`localhost` 按 loopback 处理；IPv4-mapped 的 loopback（如 `::ffff:127.0.0.1`）按 loopback 处理。请求带 `Origin` 时，其 authority MUST 与 `Host` 相同（默认端口按 Origin 的 scheme 归一化），否则 `403`；`Origin: null` 只在绑定 loopback 且没有 trusted-host 时放行。`Sec-Fetch-Site: cross-site` SHALL 被拒绝。CORS 只 SHALL 回显同一个允许来源，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` 预检 SHALL 走同一套 Host/Origin 判定，放行时允许 `Authorization` 与 `Content-Type`。
 
 #### Scenario: 陌生 Origin 被拒
 
 - **WHEN** 带 `Origin: https://example.com` 与正确 token 请求 `POST /sessions`
 - **THEN** 返回 403，不创建日志
+
+#### Scenario: 陌生 Host 被拒
+
+- **WHEN** 以 loopback 启动，请求带 `Host: evil.example`（不在 trusted-host 里）与正确 token
+- **THEN** 返回 403，不写会话记录
+
+#### Scenario: 缺 Host 是 400
+
+- **WHEN** 请求不带 `Host`
+- **THEN** 返回 400 与 `INVALID_ARGUMENT`
 
 #### Scenario: trusted-host 放行反代来源
 
@@ -50,9 +60,14 @@
 - **WHEN** 以非 loopback 或带 trusted-host 的方式启动，请求带 `Origin: null`
 - **THEN** 返回 403
 
+#### Scenario: 同源预检放行
+
+- **WHEN** 同源页面发 `OPTIONS /sessions`，带 `Access-Control-Request-Headers: authorization,content-type`
+- **THEN** 返回 2xx，允许头里含 `Authorization` 与 `Content-Type`，且没有通配来源
+
 ### Requirement: 错误是 JSON 信封
 
-宿主的错误响应 SHALL 是 `{"error": {"code": "...", "detail": "..."}}`，HTTP 状态与 `code` 固定对应：`INVALID_ARGUMENT` 400、`UNAUTHORIZED` 401、`FORBIDDEN` 403、`SESSION_NOT_FOUND` 404、`SESSION_BUSY` 409、`PAYLOAD_TOO_LARGE` 413、`TOO_MANY_SESSIONS` 429、`RATE_LIMITED` 429、`INTERNAL` 500；`detail` MUST NOT 含密钥、Authorization 或完整日志行。
+宿主的错误响应 SHALL 是 `{"error": {"code": "...", "detail": "..."}}`，HTTP 状态与 `code` 固定对应：`INVALID_ARGUMENT` 400、`UNAUTHORIZED` 401、`FORBIDDEN` 403、`SESSION_NOT_FOUND` 404、`SESSION_BUSY` 409、`PAYLOAD_TOO_LARGE` 413、`TOO_MANY_SESSIONS` 429、`TOO_MANY_STREAMS` 429、`RATE_LIMITED` 429、`INTERNAL` 500；`detail` MUST NOT 含密钥、Authorization 或完整日志行。
 
 #### Scenario: 未知会话是 404
 
@@ -63,6 +78,36 @@
 
 - **WHEN** 请求体超过上限
 - **THEN** 返回 413 与 `PAYLOAD_TOO_LARGE`，不解析请求体、不写会话记录
+
+### Requirement: Host 主动终止发 stream/end
+
+Host 在主动终止事件流时（日志读不动等持久化错误、会话删除/结束、慢读者被断开等）SHALL 先发一个 ephemeral `stream/end` 帧：
+
+```json
+{ "reason": "error" | "session_ended" | "slow_consumer", "code": "..." }
+```
+
+`stream/end` MUST NOT 带 `id`、MUST NOT 落日志、MUST NOT 参与游标。
+
+#### Scenario: 业务错误终止
+
+- **WHEN** Host 读日志失败并决定终止流
+- **THEN** 先发 `stream/end`（reason=error，code=LOG_UNREADABLE），再关闭响应
+
+#### Scenario: 会话结束终止
+
+- **WHEN** 会话被删除而事件流还开着
+- **THEN** 先发 `stream/end`（reason=session_ended），再关闭响应
+
+#### Scenario: 慢读者终止
+
+- **WHEN** 订阅者队列积压超过上限
+- **THEN** 先发 `stream/end`（reason=slow_consumer），再关闭该响应；其它订阅者与日志不受影响
+
+#### Scenario: stream/end 不落日志与游标
+
+- **WHEN** 客户端收到 `stream/end` 后重连（带或不带 `Last-Event-ID`）
+- **THEN** 日志里没有 `stream/end` 记录；重放出来的 durable 帧序列不含它
 
 ## ADDED Requirements
 
@@ -97,7 +142,7 @@
 #### Scenario: SSE 连接上限
 
 - **WHEN** 同一会话已有 4 条活跃 `/events` 连接，再开第 5 条
-- **THEN** 返回 429，已有连接不受影响
+- **THEN** 返回 429，`error.code` 为 `TOO_MANY_STREAMS`，已有连接不受影响
 
 #### Scenario: 速率限制带 Retry-After
 

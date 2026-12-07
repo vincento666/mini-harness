@@ -7,10 +7,10 @@
 - [ ] 1.3 Host/Origin 信任栅栏（seam ⑥ + 单元）：先写判据——陌生 Origin 403、trusted-host 的 Host+Origin 放行、authority 不匹配 403、`Origin: null` 在远程 403、`Sec-Fetch-Site: cross-site` 403、`/health` 也受 Host/Origin 约束、CORS 不回显通配；再实现中间件与 authority 归一化
 - [ ] 1.4 token 轮换（seam ⑥）：先写判据——双 token 都可认证、相同双 token 启动失败、token 不进响应/日志；再实现 previous token 读取与常量时间比较
 - [ ] 1.5 请求体上限（seam ⑥）：先写判据——1 MiB + 1 字节返回 413 且 body 是宿主错误信封、不建日志；再实现 `client_max_size` 与 413 映射
-- [ ] 1.6 SSE 连接上限（seam ⑥）：先写判据——同会话第 5 条连接 429、全局第 17 条 429、已有关闭后名额释放；再实现计数器
+- [ ] 1.6 SSE 连接上限（seam ⑥）：先写判据——同会话第 5 条连接 429 `TOO_MANY_STREAMS`、全局第 17 条 429、已有关闭后名额释放；再实现计数器
 - [ ] 1.7 慢读者（seam ⑥ + 单元）：先写判据——队列积压超过 1024 时该连接收到 `stream/end(reason: slow_consumer)` 并断开、日志继续、另一订阅者不受影响；再实现队列上限与断开
 - [ ] 1.8 速率限制（seam ⑥ + 单元）：先写判据——变更类第 121 次 429 + `Retry-After`、鉴权失败第 11 次 429、不同 peer 不互相影响；再实现令牌桶（上限可注入以便测试）
-- [ ] 1.9 非 loopback 要求 OS 写拒绝（seam ⑥，依赖 `m15b-write-deny`）：先写判据——非 loopback + TLS 但无 `--os-write-deny` 退出 2、探针失败退出 2；再实现启动门槛
+- [ ] 1.9 非 loopback 要求 OS 写拒绝（seam ⑥；**前置：`m15b-write-deny` 已合入**）：先写判据——非 loopback + TLS 但无 `--os-write-deny` 退出 2、探针失败退出 2；再实现启动门槛
 - [ ] 1.10 写 ADR（TLS/反代、header-only、不信任转发头、token 轮换）并更新 `docs/reference/host-security-threat-model.md` 的触发条件状态
 
 ## 2. 收尾
