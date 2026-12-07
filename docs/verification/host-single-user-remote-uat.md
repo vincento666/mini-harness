@@ -36,7 +36,7 @@
 
 ### S5 资源上限
 
-- 操作：发一个 1 MiB + 1 字节的 `POST /sessions`；对同一会话开第 5 条 `/events`；一分钟内发 121 条变更类请求。
+- 操作：发一个 1 MiB + 1 字节的 `POST /sessions`；对同一会话开第 5 条 `/events`；一分钟内对同一会话发 121 条 `POST /sessions/{id}/cancel`（cancel 不会先撞 `SESSION_BUSY`）。
 - 观察：413 `PAYLOAD_TOO_LARGE`（宿主信封）；第 5 条 SSE 429 `TOO_MANY_STREAMS`；第 121 条 429 `RATE_LIMITED` 且带 `Retry-After`。
 
 ### S6 慢读者

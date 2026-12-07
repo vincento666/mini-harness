@@ -15,8 +15,9 @@
 1. 解析 flag；`--host` 必须是 loopback 或具体接口字面量，通配地址拒绝。
 2. 读 token：`MINIHNS_HOST_TOKEN` 必需，`MINIHNS_HOST_TOKEN_PREVIOUS` 可选；长度与相等校验。
 3. 若 `--host` 非 loopback：要求 `--os-write-deny` 且写拒绝探针通过（`m15b-write-deny` 的 provider）。
-4. 若给了 TLS 任一项：要求两项齐全；构造 `SSLContext(PROTOCOL_TLS_SERVER)`，`load_cert_chain`；失败即退出 2。
-5. 绑定；失败退出 2。启动行打印 `http(s)://host:port`，不打印 token。
+4. 若 `--host` 非 loopback 而 TLS 两项都没给：退出 2（非 loopback 明文拒绝）。
+5. 若给了 TLS 任一项：要求两项齐全；构造 `SSLContext(PROTOCOL_TLS_SERVER)`，`load_cert_chain`；失败即退出 2。
+6. 绑定；失败退出 2。启动行打印 `http(s)://host:port`，不打印 token。
 
 任何一步失败都发生在创建会话日志之前。
 
@@ -27,14 +28,14 @@
 1. **Host 栅栏**：`Host` 归一化后必须是 loopback、绑定地址字面量或某个 trusted-host；否则 403。
 2. **Origin / Fetch Metadata**：有 `Origin` 则其 authority 必须等于 `Host` 的 authority（默认端口按 Origin 的 scheme 归一化）；`Origin: null` 只在 loopback 且无 trusted-host 时放行；`Sec-Fetch-Site: cross-site` 拒绝。
 3. **速率限制**：按 peer IP 计数；变更类方法与鉴权失败分别计数；超限 429 + `Retry-After`。
-4. **鉴权**：除 `/health` 外比对两个 token 之一（常量时间）；失败 401。
+4. **鉴权**：除 `/health` 与合法的 CORS 预检（`OPTIONS` + `Access-Control-Request-Method`）外比对两个 token 之一（常量时间）；失败 401。
 5. **会话 id 校验**与路由。
 
-`/health` 只跳过第 4 步；Host/Origin 拒绝在匿名路由同样生效（否则 DNS rebinding 可以探测服务）。
+`/health` 与预检只跳过第 4 步；Host/Origin 拒绝在匿名路由同样生效（否则 DNS rebinding 可以探测服务）。
 
 ### 3.1 authority 归一化
 
-- trusted-host 条目用 `urllib.parse.urlsplit("//" + entry)` 解析；拒绝 userinfo、路径、query、fragment、空 host；host 小写。
+- trusted-host 条目用 `urllib.parse.urlsplit("//" + entry)` 解析；拒绝 userinfo、路径、query、fragment、空 host；host 小写；解析后再序列化必须与原字符串一致（拒绝 zero-padded 端口、percent-encoding、未加方括号的 IPv6）。
 - 无端口条目只匹配 host（任意端口）；带端口条目精确匹配 `host:port`。
 - 绑定地址是 `127.0.0.0/8`、`::1` 时算 loopback；IPv6 字面量按带方括号的 authority 比较。
 - `Host` 缺失按 400。
@@ -48,7 +49,7 @@
 | 项 | 默认 | 落点 | 超限 |
 |---|---|---|---|
 | 请求体 | 1 MiB | `Application(client_max_size=...)` + 错误映射 | 413 `PAYLOAD_TOO_LARGE` |
-| 活跃 SSE | 全局 16 / 每会话 4 | `HostServer` 计数器，prepare 之前检查 | 429 `TOO_MANY_STREAMS` |
+| 活跃 SSE | 全局 8 / 每会话 4 | `HostServer` 计数器，prepare 之前检查 | 429 `TOO_MANY_STREAMS` |
 | 慢读者队列 | 1024 条 | `SessionHandle` 的订阅队列 | 断开 + ephemeral `stream/end(reason: slow_consumer)`（不落日志） |
 | 变更类请求 | 120 次/分/IP | 令牌桶 | 429 `RATE_LIMITED` + `Retry-After` |
 | 鉴权失败 | 10 次/分/IP | 令牌桶 | 429 `RATE_LIMITED` |
@@ -89,14 +90,14 @@ aiohttp 自带的 413 响应体不是宿主信封，需要一个错误中间件�
 |---|---|---|---|---|
 | 1 | 形状 | `--tls-cert`/`--tls-key`、`--trusted-host`、`--public-url`；启动 token 换签名 cookie | 前两者 + 双 token 环境变量；无 `--public-url`、无 cookie | simplified（代价：挂载前缀与浏览器会话未覆盖） |
 | 2 | 机制 | 来源检查在凭据验证前；TLS 在监听器或代理终止 | 同序；TLS 在监听器或代理终止 | aligned |
-| 3 | 语义 | 通配地址（含 IPv4-mapped）加载期拒绝；坏 TLS 不回退；无端口 trusted-host 匹配任意端口；不采信转发头/Origin 建立身份；带 Origin 必须同 authority，不接受 null | 同；`Origin: null` 仅纯 loopback 放行（Electron），远程拒绝 | simplified（代价：比 DSH 多一个 loopback 例外） |
+| 3 | 语义 | 通配地址（含 IPv4-mapped）加载期拒绝；坏 TLS 不回退；无端口 trusted-host 匹配任意端口；不采信转发头/Origin 建立身份；带 Origin 必须同 authority，不接受 null；缺 Host 视为不可信（403）（`packages/client/connection/src/api-request-trust.ts`） | 同；`Origin: null` 仅纯 loopback 放行（Electron），远程拒绝；缺 Host 定 400 | simplified（代价：比 DSH 多一个 loopback 例外；缺 Host 的状态码不同） |
 | 4 | 不变量 | 来源拒绝不建立身份；认证与授权分开 | 同；token 只做身份，审批仍逐次 | aligned |
 | 5 | 面 | 浏览器、Host、日志三面；token 不进渲染层（桌面） | 浏览器 header、Host、日志；token 在壳的 localStorage（已知妥协） | simplified（代价：XSS 可读 token） |
 | 6 | 失败 | 无 token 401、来源 403、坏 TLS 启动失败；无沙箱 fail closed 属 sandbox 文档，非本页 | 同；新增 413/429 与慢读者断开；无沙箱 fail closed 由 `m15b-write-deny` 负责 | aligned + added（前四项有对照；沙箱项标「无对照」） |
 | 7 | 组合 | trustedHosts 在 Connection 行配置；TLS 在 webserver 行 | flag 在 host 入口；无配置行 | simplified（代价：不能用配置文件） |
-| 8 | 资源 | `maxRequestBodyBytes` 默认 300 MiB（流式路由绕过）；无公开速率限制；连接靠 closeAllConnections 收尾 | 1 MiB、SSE 16/4、120/10 每分钟、慢读者队列 1024 | simplified + added（mini 更严；代价是可能误伤高频客户端） |
+| 8 | 资源 | `maxRequestBodyBytes` 默认 300 MiB（`packages/client/connection/README.zh.md`「已知限制与暂缓事项」；流式路由绕过）；无公开速率限制；连接靠 closeAllConnections 收尾 | 1 MiB、SSE 8/4、120/10 每分钟、慢读者队列 1024 | simplified + added（mini 更严；代价是可能误伤高频客户端） |
 | 9 | 信任 | token + cookie + Origin/Host；loopback/绑定地址/trustedHosts；非 loopback 明文只警告 | header-only token + Host/Origin；非 loopback 强制 TLS + OS 写拒绝 | simplified + added（TLS 强制与写拒绝要求无 DSH 对照；代价：部署更受限） |
-| 10 | 回放 | 认证与信任不进日志（由 token 插件与 WebServer 的职责划分推出，无单独赋值点） | 同；`session/start` 不含 token | aligned（mini 多一条显式判据） |
+| 10 | 回放 | 认证与信任不进日志（token 插件与 WebServer 的职责划分，无单独赋值点） | 同；`session/start` 不含 token | simplified（代价：只有 mini 显式判据，DSH 无逐行对照） |
 
 ## 9. 风险
 

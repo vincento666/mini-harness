@@ -4,7 +4,7 @@
 
 ### Requirement: 鉴权是 Bearer token
 
-除 `GET /health` 外，所有端点 SHALL 要求 `Authorization: Bearer <token>`；当前 token 从 `MINIHNS_HOST_TOKEN` 读，可选的前一 token 从 `MINIHNS_HOST_TOKEN_PREVIOUS` 读，两者都至少 32 字符；任一缺失长度要求或两者相等 SHALL 让启动以退出码 2 结束且不建日志。两个 token 在轮换窗口内都 SHALL 被接受，比较 MUST 使用常量时间。token MUST NOT 进日志、错误 detail、`session/start` 或 URL；缺 token 或 token 不符 SHALL 返回 `401` 且不写会话记录。
+除 `GET /health` 与合法的 CORS 预检（`OPTIONS` 且带 `Access-Control-Request-Method`）外，所有端点 SHALL 要求 `Authorization: Bearer <token>`；当前 token 从 `MINIHNS_HOST_TOKEN` 读，可选的前一 token 从 `MINIHNS_HOST_TOKEN_PREVIOUS` 读，两者都至少 32 字符；任一缺失长度要求或两者相等 SHALL 让启动以退出码 2 结束且不建日志。两个 token 在轮换窗口内都 SHALL 被接受，比较 MUST 使用常量时间。token MUST NOT 进日志、错误 detail、`session/start` 或 URL；缺 token 或 token 不符 SHALL 返回 `401` 且不写会话记录。
 
 #### Scenario: 无 token 被拒
 
@@ -14,7 +14,7 @@
 #### Scenario: health 免鉴权
 
 - **WHEN** 不带 token 请求 `GET /health`
-- **THEN** 返回 200 与 `{protocol, sessions}`，不因缺少 token 被拒
+- **THEN** 返回 200 与 `{protocol: 1, sessions: <n>}`，不因缺少 token 被拒
 
 #### Scenario: 轮换窗口内旧 token 仍可用
 
@@ -28,7 +28,7 @@
 
 ### Requirement: 来源与绑定
 
-`host` SHALL 默认只绑 `127.0.0.1`；`--host` 只接受 loopback 或本机具体接口地址字面量，通配地址（`0.0.0.0`、`::`、`::ffff:0.0.0.0` 等 IPv4-mapped 形式）SHALL 在启动期以退出码 2 拒绝。每个请求的 `Host` SHALL 被校验为 loopback、监听器绑定地址字面量或 `--trusted-host` 点名的 authority 之一，否则返回 `403`；`Host` 缺失返回 `400`。绑定地址字面量匹配时不限端口；`localhost` 按 loopback 处理；IPv4-mapped 的 loopback（如 `::ffff:127.0.0.1`）按 loopback 处理。请求带 `Origin` 时，其 authority MUST 与 `Host` 相同（默认端口按 Origin 的 scheme 归一化），否则 `403`；`Origin: null` 只在绑定 loopback 且没有 trusted-host 时放行。`Sec-Fetch-Site: cross-site` SHALL 被拒绝。CORS 只 SHALL 回显同一个允许来源，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` 预检 SHALL 走同一套 Host/Origin 判定，放行时允许 `Authorization` 与 `Content-Type`。
+`host` SHALL 默认只绑 `127.0.0.1`；`--host` 只接受 loopback 或本机具体接口地址字面量，通配地址（`0.0.0.0`、`::`、`::ffff:0.0.0.0` 等 IPv4-mapped 形式）SHALL 在启动期以退出码 2 拒绝。每个请求的 `Host` SHALL 被校验为 loopback、监听器绑定地址字面量或 `--trusted-host` 点名的 authority 之一，否则返回 `403`；`Host` 缺失返回 `400`。绑定地址字面量匹配时不限端口；`localhost` 按 loopback 处理；IPv4-mapped 的 loopback（如 `::ffff:127.0.0.1`）按 loopback 处理。trusted-host 条目 SHALL 在解析后再序列化回原字符串时保持一致；解析后改变写法（zero-padded 端口、percent-encoding、未加方括号的 IPv6 等）的条目 SHALL 视为非法并在启动期拒绝。请求带 `Origin` 时，其 authority MUST 与 `Host` 相同（默认端口按 Origin 的 scheme 归一化），否则 `403`；`Origin: null` 只在绑定 loopback 且没有 trusted-host 时放行。`Sec-Fetch-Site: cross-site` SHALL 被拒绝。CORS 只 SHALL 回显同一个允许来源，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` 预检 SHALL 走同一套 Host/Origin 判定，放行时允许 `Authorization` 与 `Content-Type`。
 
 #### Scenario: 陌生 Origin 被拒
 
@@ -84,10 +84,10 @@
 Host 在主动终止事件流时（日志读不动等持久化错误、会话删除/结束、慢读者被断开等）SHALL 先发一个 ephemeral `stream/end` 帧：
 
 ```json
-{ "reason": "error" | "session_ended" | "slow_consumer", "code": "..." }
+{ "reason": "error" | "session_ended" | "slow_consumer", "code": "<可选>" }
 ```
 
-`stream/end` MUST NOT 带 `id`、MUST NOT 落日志、MUST NOT 参与游标。
+`reason=error` 时 `code` 必填；`session_ended` 与 `slow_consumer` 不带 `code`。`stream/end` MUST NOT 带 `id`、MUST NOT 落日志、MUST NOT 参与游标。
 
 #### Scenario: 业务错误终止
 
@@ -132,7 +132,7 @@ Host 在主动终止事件流时（日志读不动等持久化错误、会话删
 
 ### Requirement: 请求体、SSE 连接与速率上限
 
-`host` SHALL 对请求体、事件流连接与请求速率设上限：请求体超过 `1 MiB` SHALL 返回 `413 PAYLOAD_TOO_LARGE`；活跃 SSE 连接全局超过 `16` 或单会话超过 `4` SHALL 返回 `429`；同一客户端 IP 的变更类请求超过 `120` 次/分 SHALL 返回 `429 RATE_LIMITED` 与 `Retry-After`，鉴权失败超过 `10` 次/分 SHALL 同样返回 `429`。上限 MUST NOT 依赖 `X-Forwarded-For` 或其它转发头；它们按连接的 peer 地址计。
+`host` SHALL 对请求体、事件流连接与请求速率设上限：请求体超过 `1 MiB` SHALL 返回 `413 PAYLOAD_TOO_LARGE`；活跃 SSE 连接全局超过 `8` 或单会话超过 `4` SHALL 返回 `429 TOO_MANY_STREAMS`；同一客户端 IP 的变更类请求超过 `120` 次/分 SHALL 返回 `429 RATE_LIMITED` 与 `Retry-After`，鉴权失败超过 `10` 次/分 SHALL 同样返回 `429`。上限 MUST NOT 依赖 `X-Forwarded-For` 或其它转发头；它们按连接的 peer 地址计。
 
 #### Scenario: 超量请求体
 
@@ -151,7 +151,7 @@ Host 在主动终止事件流时（日志读不动等持久化错误、会话删
 
 ### Requirement: 慢读者不反压 durable 序列
 
-事件流订阅者的待发队列 SHALL 有上限（`1024` 条）。队列超过上限时，系统 SHALL 断开该订阅者并写一条 `stream/end`，其 `reason` 为 `slow_consumer`；该断开 MUST NOT 阻塞日志追加、MUST NOT 影响其它订阅者、MUST NOT 让会话进入错误状态。
+事件流订阅者的待发队列 SHALL 有上限（`1024` 条）。队列超过上限时，系统 SHALL 断开该订阅者并先发一个 ephemeral `stream/end`（`reason` 为 `slow_consumer`，不带 `code`）；该帧 MUST NOT 落日志；该断开 MUST NOT 阻塞日志追加、MUST NOT 影响其它订阅者、MUST NOT 让会话进入错误状态。
 
 #### Scenario: 慢读者被断开而日志继续
 

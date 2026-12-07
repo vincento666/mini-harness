@@ -12,7 +12,7 @@
 - **TLS 在监听器上终止**：`--tls-cert` / `--tls-key`（必须成对）在 bind 之前读一次；文件缺失、空、PEM 非法或不配对 SHALL 让启动失败，**绝不回退到 HTTP**。反代部署允许监听器保持 loopback 明文，由代理终止 TLS。
 - **Host / Origin 信任栅栏**：新增可重复的 `--trusted-host <authority>`（`host` 或 `host:port`，无端口接受任意端口）。每个请求：`Host` 必须是 loopback、监听器绑定地址字面量或某个 trusted-host；带 `Origin` 时其 authority MUST 与 `Host` 相同（按 Origin 的 scheme 归一化默认端口）；`Sec-Fetch-Site: cross-site` 拒绝。`Origin: null` 只在纯 loopback（无 trusted-host）时放行。CORS 只回显同一个允许来源，MUST NOT 使用通配。
 - **token 轮换**：保留 `MINIHNS_HOST_TOKEN` 为当前 token，新增可选 `MINIHNS_HOST_TOKEN_PREVIOUS`；两者都至少 32 字符，启动期同时接受，相等则配置错误。轮换流程是「新 current + 旧 previous 重启 → 客户端换 token → 去掉 previous 再重启」。token 仍只走 `Authorization`，不进 URL、日志、错误 detail 或 `session/start`。
-- **资源上限**：请求体上限（默认 1 MiB，`413`）、SSE 连接上限（全局 16 / 每会话 4，`429`）、慢读者队列上限（1024 条，超过断开并写 `stream/end(reason: slow_consumer)`，不反压日志追加）、按客户端 IP 的速率限制（变更类 120 次/分、鉴权失败 10 次/分，`429` + `Retry-After`）。
+- **资源上限**：请求体上限（默认 1 MiB，`413`）、SSE 连接上限（全局 8 / 每会话 4，`429 TOO_MANY_STREAMS`）、慢读者队列上限（1024 条，超过断开并写 ephemeral `stream/end(reason: slow_consumer)`，不反压日志追加）、按客户端 IP 的速率限制（变更类 120 次/分、鉴权失败 10 次/分，`429` + `Retry-After`）。
 - **远程门槛**：非 loopback 绑定 SHALL 要求 `--os-write-deny` 生效且写拒绝后端探针可用（`m15b-write-deny` 提供）；否则启动退出 2。这是 PRD C 账的硬门槛。
 - **可观测**：启动行打印 `http(s)://host:port`，不打印 token；`/health` 只报协议与能力，不含密钥。
 
