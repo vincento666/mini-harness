@@ -80,6 +80,7 @@ class _OverflowProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> ProviderFailure:
         return ProviderFailure(code="PROVIDER_CONTEXT_OVERFLOW", detail="HTTP 400 上下文超限")
 
@@ -453,6 +454,7 @@ class _OverflowOnceProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> object:
         if tools:
             self._plain_calls += 1
@@ -515,6 +517,7 @@ class _OverflowAfterDeltaProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> object:
         if tools:
             self._plain_calls += 1
@@ -623,6 +626,7 @@ class _RecordingProvider:
 
     def __init__(self, entries: list[dict[str, object]]) -> None:
         self.calls: list[tuple[list[Message], list[ToolSpec]]] = []
+        self.sinks: list[tuple[object, object, object]] = []
         self._inner = FixtureProvider(entries=entries)
 
     async def generate(
@@ -632,9 +636,18 @@ class _RecordingProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn | ProviderFailure:
         self.calls.append((list(messages), list(tools)))
-        return await self._inner.generate(messages, tools, signal, on_delta=on_delta)
+        self.sinks.append((on_delta, on_reasoning, on_tool_delta))
+        return await self._inner.generate(
+            messages,
+            tools,
+            signal,
+            on_delta=on_delta,
+            on_reasoning=on_reasoning,
+            on_tool_delta=on_tool_delta,
+        )
 
 
 # 折叠会产出消息的记录类型：判「请求里装的是哪些记录」按它们取内容。
@@ -683,6 +696,39 @@ async def test_the_summary_request_carries_only_the_shadowed_range(tmp_path: Pat
     )
     assert all(content in range_contents for content in body), (
         f"摘要请求里有区间外的消息：rng={rng}"
+    )
+
+
+async def test_the_summary_request_gets_no_sinks(tmp_path: Path) -> None:
+    """压缩摘要保持非流式：三个 sink 都是 None，usage 与失败路径不变（design §2.4）。"""
+
+    async def on_delta(step_id: str, text: str) -> None:
+        return None
+
+    async def on_tool_delta(
+        step_id: str, index: int, call_id: str, name: str, fragment: str
+    ) -> None:
+        return None
+
+    provider = _RecordingProvider([_big_turn(), _summary_entry(), DONE_ENTRY])
+    await run_session_fixture(
+        tmp_path,
+        "s-summary-no-sinks",
+        provider,
+        max_steps=3,
+        window=TIGHT_WINDOW,
+        reserve=TIGHT_RESERVE,
+        on_delta=on_delta,
+        on_tool_delta=on_tool_delta,
+    )
+
+    summary_index = next(
+        index for index, (_messages, tools) in enumerate(provider.calls) if not tools
+    )
+    assert provider.sinks[summary_index] == (None, None, None)
+    plain_sinks = [sinks for index, sinks in enumerate(provider.sinks) if index != summary_index]
+    assert plain_sinks and any(sinks[0] is not None for sinks in plain_sinks), (
+        "正常调用没收到正文 sink：这条判据没有区分力"
     )
 
 

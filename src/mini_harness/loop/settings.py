@@ -61,7 +61,7 @@ PROVIDER_PRESETS: dict[str, ProviderPreset] = {
     "deepseek": ProviderPreset("https://api.deepseek.com", "deepseek-chat", "DEEPSEEK_API_KEY"),
     # 功能验证与调优的默认端点（docs/reference/verification-endpoint.md）。
     "openrouter": ProviderPreset(
-        "https://openrouter.ai/api/v1", "qwen/qwen3.8-27b", "OPENROUTER_API_KEY"
+        "https://openrouter.ai/api/v1", "qwen/qwen4-35b-a3b", "OPENROUTER_API_KEY"
     ),
 }
 

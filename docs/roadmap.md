@@ -238,6 +238,55 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 **原则**：现在只冻“日志→durable 事件流→seq/游标→终止语义”；壳时做“事件→UI projection”；更后做“live baseline / replacement / 缓存 / 导出”。
 
+### 壳前流式与远程欠债（2026-12-07 人裁：v1 单用户远程）
+
+**范围决定**：v1 只做**单用户远程**（一个 owner，多设备/标签页）；多用户（账号、会话归属、工作区隔离、配额、审计）**无限期后置、不排期**，只有人重新裁决才启动。底层重构（统一 chunk、durable 回放）与当务之急（远程安全、协议冻结）前移；多用户会话与隔离不阻塞 v1。
+
+#### v1 前：单用户远程需求
+
+- **传输与认证**：只允许 HTTPS（内置 TLS 或受信反向代理）；非 loopback 的明文 HTTP 默认拒绝；沿用单 token，放 `Authorization` 头，不进 URL/日志；支持轮换。
+- **浏览器边界**：`Origin` allowlist；变更类请求做同源/CSRF 防护；禁用通配 CORS；静态资源同源。
+- **工作区边界**：单 workspace；绑非 loopback 前必须完成 M15b 的写拒绝（PRD C 账）；路径校验与工件只读端点同批。
+- **多客户端**：沿用多 SSE 订阅者；`seq` 游标 + durable chunk 重连补过程；snapshot 作为消息基线；`stream/end` 与物理断线区分。
+- **资源限制**：请求体上限、SSE 连接上限、每会话并发 turn 上限；慢读者不反压 durable 序列。
+- **验收**：远程 HTTPS 单 token 可用；断开后从游标补到进行中的过程；非 loopback 明文被拒；日志无 token/密钥；工作区外写被拒。
+
+#### 多用户：无限期后置（不排期）
+
+**不列入任何阶段，也不设技术触发条件**；只有人重新裁决才启动。保留范围备忘：账号/IdP、会话 owner、每用户 workspace、密钥与记忆隔离、审批归属、配额与审计、管理员/封禁、按用户限流。启动前置是单用户远程基线 + durable chunks 已落地。
+
+#### 入口对齐（chat / run / serve / host）
+
+**原则**：chunk 与日志事件在**会话层**产生一次，入口只换渲染器，不换事件生产。chat/run 是调试端，必须能复现 host 的等价行为；否则同一 fixture 在两个入口看到不同事件，调试结论不可迁移。
+
+- **同一条流**：`SessionStream` 同时提供 durable（日志 append，带 `seq`）与 ephemeral（`StreamChunk`）两路；四个入口消费同一份，不再各自装 `on_delta` / `on_reasoning` / `on_tool_delta`。
+- **同一套渲染**：chat 与 `run --stream` 共用终端渲染器与 tool observer；host 与 `serve` 共用 `sse_frame` / `stream_end_frame`（现已复用编码，未复用装配）。
+- **调试面对照**：
+  - `chat`：人读终端语义（正文 stdout、思考/工具 stderr）。
+  - `run --stream`：与 chat 同语义；`run --events jsonl` 输出 durable 记录，逐字段等于 host 的 durable 帧。
+  - `serve --stream`：单会话 SSE，帧序列与 host 等价（durable + ephemeral），作为 host 的帧级调试面。
+  - `host`：多会话生产面。
+- **判据**：同一 fixture 下，四个入口的日志事件类型/载荷逐点相同（除 `session/start.entry`）；chunk 序列逐项相同；`run --events jsonl` 与 host durable 帧逐字段相等；`serve --stream` 与 host 同 fixture 的帧序列相等。
+- **允许的入口差异**：`entry` 字段、stdout 归属（chat 正文 / run 答案 / serve session id）、审批与问题门、是否多会话；**不允许**事件生产与工具事件渲染缺席。
+
+#### 欠债台账
+
+| 阶段 | change | 做什么 | 依赖 / 判据 |
+|---|---|---|---|
+| **P1 壳前** | 壳 A 账三件 + reducer 契约 | 静态资源、工件只读端点、会话标题；结果映射与未知帧忽略 | 无；A 账判据 |
+| **P1 壳前** | `host-single-user-remote` | TLS/反代、token 头与轮换、Origin/CSRF、限流、连接与体量上限 | 非 loopback 暴露前 |
+| **P1 壳前** | `m15b-write-deny` | 绑非 loopback 前的文件写拒绝与路径边界 | PRD C 账硬门槛 |
+| **P2 壳前** | `session-stream` | 会话层统一 `StreamChunk`（`block-start` / `text-delta` / `reasoning-delta` / `tool-call-delta` / `block-end`）；chat/run/serve/host 全部改为消费同一条流；chat 与 `run --stream` 共用终端渲染与 tool observer；`serve --stream` 提供与 host 等价的帧序列 | 本件 `tool-args-streaming` 后；入口对齐判据 |
+| **P3 壳前** | `durable-stream-chunks` | 同一信封落日志、支持 `seq` 回放；保留/折叠/脱敏；复审 ADR-0032 | 人裁日志协议；单用户远程重连的前置 |
+| **壳前收口** | `host-protocol-freeze` | 冻结宿主协议 v1：端点、帧、状态码、`features` 语义 | 必须在 `session-stream` 与 durable 形状定稿之后 |
+| **取消** | `host-tool-delta-frames` / `stream-chunk-envelope` / `host-stream-chunks` | 原独立帧与分步方案 | 合并进 `session-stream`，不单立 |
+| **P4 壳后** | `tool-presenters` / `tool-args-summary` | `presentCall/presentResult`、工具摘要 | 工具数量增长或外部工具 |
+| **P4 壳后** | `run-tool-args-streaming` / `tool-output-deltas` / jobs-queue / 子会话实时流 | CLI 观感、执行输出、后台任务、子会话 | 触发式 |
+| **P4 / 触发式** | B 账 10 条 | steer、会话归档、队列编辑、`@` 文件、usage API、capabilities、子会话三件套、内容搜索、ticket、max output tokens | 见 `docs/CURRENT.md` B 账；触发条件到了再裁 |
+| **条件项** | C 账内核缺口 | M15b 已列 P1；子进程环境清理 ADR-0046、bash CAS ADR-0047、无人值守条件 | 见 `docs/CURRENT.md` C 账；不阻塞 v1，逐项补 |
+
+**判定**：壳 v1 的前置是 P1 + `session-stream` + `durable-stream-chunks` + `host-protocol-freeze` 与单用户远程安全；多用户**不排期**，P4 不阻塞 v1。参数增量可回放只在 durable 阶段做一次，不另做 ring buffer。
+
 ## 第三阶段入口条件（无人值守）
 
 壳要跑无人值守任务时，**不能只靠 `approval: ask`**；入口条件写死：
@@ -387,7 +436,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 ## DSH 对齐（宿主与流式）
 
-- **durable / ephemeral 分开**：DSH 的 `session/follow` 是「opening snapshot + gap-free durable 帧 + 可选 cursorless assistant-stream 帧」；mini 的 `GET /events` 照 durable 那一半（`seq` 游标、帧与日志逐字段相等），H2 的 `model/delta` 照 assistant-stream 的 ephemeral 那一半（不落日志、断线不补）。
+- **durable / ephemeral 分开**：DSH 的 `session/follow` 是「opening snapshot + gap-free durable 帧 + 可选 cursorless assistant-stream 帧」；mini 的 `GET /events` 照 durable 那一半（`seq` 游标、帧与日志逐字段相等），H2 的 `model/delta` 照 assistant-stream 的 ephemeral 那一半（不落日志、断线不补）。**2026-12-07 人裁（v1 单用户远程，多用户无限期后置）**：chunk 分两步走——`session-stream` 先统一 ephemeral 形状并让 chat/run/serve/host 消费同一条流，`durable-stream-chunks` 再落日志并回放；完成后 H2 的 ephemeral delta 作为低延迟快路径保留，durable chunk 作为重连真相。ADR-0032 在 P3 复审。
 - **事件回显**：DSH 的 `$events` 是另一条 27 条 allowlist 的流；mini 不复制 allowlist，UI 的「事件回显」就是日志的逐行镜像——同一条事实不制造第二个真源。
 - **回程**：DSH 的 `$events/result` 是 unary HTTP RPC；mini 的 H1 写端点也是 unary POST，SSE 与 `seq` 游标都不换（ADR-0021、ADR-0031）。
 - **技能与命令**：DSH 的扩展三轴（skills / commands / schedule）与六级技能根（100 项目 → 600 内置）照；mini 先落 4 级根，清单注入、正文按需（`docs/reference/skills-and-commands.md`）。**记忆**：DSH 没有独立 memory 子系统；mini 在「约定文件 + session/resume + 压缩」之外补了 MEM1 两 scope 记忆，MEM1b 卫生、MEM2 Wiki 化与渐进披露、MEM3 离线巩固（Dreaming）是 mini 的扩展（`docs/reference/memory.md`、`docs/analysis-memory-architecture-2026-11-30.md`）。

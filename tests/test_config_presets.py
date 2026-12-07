@@ -40,7 +40,7 @@ def test_the_openrouter_preset_carries_the_verification_model() -> None:
     layered = _layered("openrouter")
 
     assert layered.base_url == "https://openrouter.ai/api/v1"
-    assert layered.model == "qwen/qwen3.8-27b"
+    assert layered.model == "qwen/qwen4-35b-a3b"
     assert layered.api_key_env == "OPENROUTER_API_KEY"
 
 

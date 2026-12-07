@@ -15,6 +15,10 @@ DeltaSink = Callable[[str], Awaitable[None]]
 StepDeltaSink = Callable[[str, str], Awaitable[None]]
 # 带步 id 的思考增量回调：(step_id, index, text)。
 ReasoningSink = Callable[[str, int, str], Awaitable[None]]
+# 工具调用参数片段：(step_id, index, call_id, name, arguments_fragment)。
+# `index` 是 OpenAI 流式 `tool_calls[].index`；`call_id` / `name` 是该 index 到此刻的累积值；
+# 片段原样透传（允许空串），不拼接、不解析。
+ToolDeltaSink = Callable[[str, int, str, str, str], Awaitable[None]]
 
 
 class ToolCall(BaseModel):
@@ -136,4 +140,5 @@ class Provider(Protocol):
         signal: asyncio.Event,
         on_delta: DeltaSink | None = None,
         on_reasoning: ReasoningSink | None = None,
+        on_tool_delta: ToolDeltaSink | None = None,
     ) -> AssistantTurn | ProviderFailure: ...

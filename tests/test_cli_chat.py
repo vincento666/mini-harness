@@ -24,7 +24,7 @@ from cli_blackbox import (
     _LiveStreams,
     _send_ctrl_c,
 )
-from mini_harness.cli.main import _chat_sigint_handler, _ChatSignals
+from mini_harness.cli.main import _chat_sigint_handler, _ChatSignals, _ChatStreamRenderer
 from mini_harness.events import EventLog
 from paths import REPO_ROOT, WRITE_OUTSIDE_SCENARIO
 
@@ -1612,3 +1612,343 @@ def test_chat_stream_falls_back_when_provider_sends_no_delta(tmp_path: Path) -> 
 
     assert result.returncode == 0
     assert result.stdout.count("完整答案") == 1
+
+
+# ---------------------------------------------------------------------------
+# tool-args-streaming：chat 终端上的参数片段（seam ⑥）
+# ---------------------------------------------------------------------------
+
+
+def _tool_stream_fixture(
+    tmp_path: Path, name: str, tool_deltas: list[dict[str, Any]], *, arguments: dict[str, Any]
+) -> str:
+    return _fixture(
+        tmp_path,
+        name,
+        [
+            {
+                "content": "",
+                "finish_reason": "tool_calls",
+                "tool_calls": [{"id": "c1", "name": "bash", "arguments": arguments}],
+                "tool_deltas": tool_deltas,
+            },
+            {"content": "完成", "finish_reason": "stop"},
+        ],
+    )
+
+
+def test_chat_stream_shows_tool_arguments_before_the_call_line(tmp_path: Path) -> None:
+    """片段先于 `[tool] bash ->` 出现；开行恰一次，完整参数只出现一次。"""
+    fixture = _tool_stream_fixture(
+        tmp_path,
+        "tool-args.json",
+        [{"index": 0, "arguments": '{"command"'}, {"index": 0, "arguments": ': "ls"}'}],
+        arguments={"command": "ls"},
+    )
+
+    result = _chat("--stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    stderr = result.stderr
+    assert '[tool] bash {"command"' in stderr
+    assert stderr.index('{"command"') < stderr.index("[tool] bash ->")
+    assert stderr.count('[tool] bash {"command"') == 1
+    assert stderr.count('{"command": "ls"}') == 1
+    assert '{"command": "ls"}\n[tool] bash ->' in stderr
+    assert "[tool] bash ->" in stderr
+
+
+def test_chat_stream_puts_each_call_on_its_own_line(tmp_path: Path) -> None:
+    """同一步两个调用各自成行，行间没有空行，也不出现 `}{` 粘连。"""
+    (tmp_path / "a.md").write_text("alpha\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("beta\n", encoding="utf-8")
+    fixture = _fixture(
+        tmp_path,
+        "two-tools.json",
+        [
+            {
+                "content": "",
+                "finish_reason": "tool_calls",
+                "tool_calls": [
+                    {"id": "c1", "name": "read", "arguments": {"file_path": "a.md"}},
+                    {"id": "c2", "name": "read", "arguments": {"file_path": "b.md"}},
+                ],
+                "tool_deltas": [
+                    {"index": 0, "arguments": '{"file_path": "a.md"}'},
+                    {"index": 1, "arguments": '{"file_path": "b.md"}'},
+                ],
+            },
+            {"content": "完成", "finish_reason": "stop"},
+        ],
+    )
+
+    result = _chat("--stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    stderr = result.stderr
+    assert '[tool] read {"file_path": "a.md"}' in stderr
+    assert '[tool] read {"file_path": "b.md"}' in stderr
+    assert '[tool] read {"file_path": "a.md"}\n[tool] read {"file_path": "b.md"}' in stderr
+    assert "}{" not in stderr
+
+
+def test_chat_stream_degrades_when_call_fragments_interleave(tmp_path: Path) -> None:
+    """`0,1,0` 交错：本步停止再开流式行，完整规范行各打一次，不把两段 JSON 拼在一起。"""
+    (tmp_path / "a.md").write_text("alpha\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("beta\n", encoding="utf-8")
+    fixture = _fixture(
+        tmp_path,
+        "interleaved.json",
+        [
+            {
+                "content": "",
+                "finish_reason": "tool_calls",
+                "tool_calls": [
+                    {"id": "c1", "name": "read", "arguments": {"file_path": "a.md"}},
+                    {"id": "c2", "name": "read", "arguments": {"file_path": "b.md"}},
+                ],
+                "tool_deltas": [
+                    {"index": 0, "arguments": '{"file_path":'},
+                    {"index": 1, "arguments": '{"file_path": "b.md"}'},
+                    {"index": 0, "arguments": '"a.md"}'},
+                ],
+            },
+            {"content": "完成", "finish_reason": "stop"},
+        ],
+    )
+
+    result = _chat("--stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    stderr = result.stderr
+    assert stderr.count('[tool] read {"file_path": "a.md"}') == 1
+    assert "}{" not in stderr
+
+
+def test_chat_stream_never_opens_a_row_without_a_call_id(tmp_path: Path) -> None:
+    """第一段没有 id：永不开行；落盘时完整规范行恰一次。"""
+    (tmp_path / "a.md").write_text("alpha\n", encoding="utf-8")
+    fixture = _fixture(
+        tmp_path,
+        "no-id.json",
+        [
+            {
+                "content": "",
+                "finish_reason": "tool_calls",
+                "tool_calls": [{"id": "c1", "name": "read", "arguments": {"file_path": "a.md"}}],
+                "tool_deltas": [
+                    {"index": 0, "id": "", "arguments": '{"file_path":'},
+                    {"index": 0, "arguments": '"a.md"}'},
+                ],
+            },
+            {"content": "完成", "finish_reason": "stop"},
+        ],
+    )
+
+    result = _chat("--stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    assert '{"file_path"\n' not in result.stderr
+    assert result.stderr.count('{"file_path"') == 1
+    assert "[tool] ?" not in result.stderr
+    assert result.stderr.count('[tool] read {"file_path": "a.md"}') == 1
+
+
+def test_chat_stream_keeps_empty_arguments_as_a_canonical_call_line(tmp_path: Path) -> None:
+    """空参数不开行：落盘行仍是完整规范形状（含 `{}`）。"""
+    fixture = _fixture(
+        tmp_path,
+        "empty-args.json",
+        [
+            {
+                "content": "",
+                "finish_reason": "tool_calls",
+                "tool_calls": [{"id": "c1", "name": "read", "arguments": {}}],
+                "tool_deltas": [{"index": 0, "arguments": ""}, {"index": 0, "arguments": ""}],
+            },
+            {"content": "完成", "finish_reason": "stop"},
+        ],
+    )
+
+    result = _chat("--stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    assert "[tool] read {}" in result.stderr
+    assert "[tool] read \n" not in result.stderr
+
+
+def test_chat_stream_opens_on_the_first_non_empty_fragment(tmp_path: Path) -> None:
+    """首段空、次段非空：照常开行，且完整参数只出现一次。"""
+    (tmp_path / "a.md").write_text("alpha\n", encoding="utf-8")
+    fixture = _fixture(
+        tmp_path,
+        "late-fragment.json",
+        [
+            {
+                "content": "",
+                "finish_reason": "tool_calls",
+                "tool_calls": [{"id": "c1", "name": "read", "arguments": {"file_path": "a.md"}}],
+                "tool_deltas": [
+                    {"index": 0, "arguments": ""},
+                    {"index": 0, "arguments": '{"file_path": "a.md"}'},
+                ],
+            },
+            {"content": "完成", "finish_reason": "stop"},
+        ],
+    )
+
+    result = _chat("--stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    assert '[tool] read {"file_path": "a.md"}' in result.stderr
+    assert result.stderr.count('{"file_path": "a.md"}') == 1
+
+
+def test_chat_stream_keeps_the_raw_fragment_verbatim(tmp_path: Path) -> None:
+    """片段原样保留：不 strip、不排序、不重新序列化。"""
+    fixture = _tool_stream_fixture(
+        tmp_path,
+        "raw-fragment.json",
+        [{"index": 0, "arguments": '{"command":   "ls"}'}],
+        arguments={"command": "ls"},
+    )
+
+    result = _chat("--stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    assert '[tool] bash {"command":   "ls"}' in result.stderr
+    assert '[tool] bash {"command": "ls"}' not in result.stderr
+
+
+def test_chat_stream_keeps_newlines_inside_a_fragment(tmp_path: Path) -> None:
+    fixture = _tool_stream_fixture(
+        tmp_path,
+        "multiline-fragment.json",
+        [{"index": 0, "arguments": '{\n"command": "ls"\n}'}],
+        arguments={"command": "ls"},
+    )
+
+    result = _chat("--stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    assert '[tool] bash {\n"command": "ls"\n}' in result.stderr
+
+
+def test_chat_stream_does_not_rename_a_row_after_the_name_arrives(tmp_path: Path) -> None:
+    """`name` 晚到：头行写 `?`，不回头改名。"""
+    fixture = _fixture(
+        tmp_path,
+        "late-name.json",
+        [
+            {
+                "content": "",
+                "finish_reason": "tool_calls",
+                "tool_calls": [{"id": "c1", "name": "read", "arguments": {"file_path": "a.md"}}],
+                "tool_deltas": [
+                    {"index": 0, "name": "", "arguments": '{"file_path": "a.md"}'},
+                ],
+            },
+            {"content": "完成", "finish_reason": "stop"},
+        ],
+    )
+
+    result = _chat("--stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    assert '[tool] ? {"file_path": "a.md"}' in result.stderr
+    assert '[tool] read {"file_path"' not in result.stderr
+
+
+def test_no_stream_has_no_argument_fragments(tmp_path: Path) -> None:
+    """`--no-stream` 不装 sink：只走规范行，片段不出现。"""
+    fixture = _tool_stream_fixture(
+        tmp_path,
+        "no-stream.json",
+        [{"index": 0, "arguments": '{"command":   "ls"}'}],
+        arguments={"command": "ls"},
+    )
+
+    result = _chat("--no-stream", "--fixture", fixture, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == 0
+    assert '{"command":   "ls"}' not in result.stderr
+    assert result.stderr.count('{"command": "ls"}') == 1
+
+
+def test_run_stream_does_not_show_tool_argument_fragments(tmp_path: Path) -> None:
+    """`run --stream` 不装工具参数 sink：stderr 里没有片段。"""
+    (tmp_path / "a.md").write_text("alpha\n", encoding="utf-8")
+    fixture = _fixture(
+        tmp_path,
+        "run-stream.json",
+        [
+            {
+                "content": "",
+                "finish_reason": "tool_calls",
+                "tool_calls": [{"id": "c1", "name": "read", "arguments": {"file_path": "a.md"}}],
+                "tool_deltas": [{"index": 0, "arguments": '{ "file_path":  "a.md"}'}],
+            },
+            {"content": "完成", "finish_reason": "stop"},
+        ],
+    )
+
+    result = _cli(
+        "run",
+        "--provider",
+        "mock",
+        "--stream",
+        "--fixture",
+        fixture,
+        "-p",
+        "任务",
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == 0
+    assert "file_path" not in result.stderr
+
+
+async def test_renderer_starts_a_tool_row_on_a_new_line_after_body(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    renderer = _ChatStreamRenderer()
+    await renderer.text("t1", "答案")
+    await renderer.tool_delta("t1", 0, "c1", "bash", '{"command": "ls"}')
+
+    captured = capsys.readouterr()
+    assert captured.out == "答案"
+    assert captured.err.endswith('\n[tool] bash {"command": "ls"}')
+
+
+async def test_renderer_closes_an_open_tool_row_before_body(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    renderer = _ChatStreamRenderer()
+    await renderer.tool_delta("t1", 0, "c1", "bash", '{"command": "ls"}')
+    await renderer.text("t1", "答案")
+
+    captured = capsys.readouterr()
+    assert captured.err == '[tool] bash {"command": "ls"}\n[answer]\n'
+    assert captured.out == "答案"
+
+
+async def test_renderer_closes_thinking_before_a_tool_row(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    renderer = _ChatStreamRenderer()
+    await renderer.reasoning("t1", 0, "想")
+    await renderer.tool_delta("t1", 0, "c1", "bash", '{"command": "ls"}')
+
+    captured = capsys.readouterr()
+    assert captured.err == '[thinking]\n想\n[tool] bash {"command": "ls"}'
+
+
+async def test_renderer_closes_an_open_tool_row_at_turn_end(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    renderer = _ChatStreamRenderer()
+    await renderer.tool_delta("t1", 0, "c1", "bash", '{"command": "ls"}')
+    renderer.finish_turn()
+
+    captured = capsys.readouterr()
+    assert captured.err == '[tool] bash {"command": "ls"}\n'

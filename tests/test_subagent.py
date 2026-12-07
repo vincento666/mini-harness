@@ -345,6 +345,7 @@ class _ScriptedProvider:
         signal: asyncio.Event,
         on_delta: DeltaSink | None = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn:
         async with self._lock:
             self._calls += 1

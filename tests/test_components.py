@@ -33,7 +33,13 @@ from mini_harness.loop import ENTRY_RUN, run_turn, start_session
 from mini_harness.loop.settings import SessionSettings
 from mini_harness.memory import FileMemoryStore, MemoryDocument, render_memory
 from mini_harness.provider import FixtureProvider, ProviderFailure
-from mini_harness.provider.contract import AssistantTurn, DeltaSink, ReasoningSink, ToolSpec
+from mini_harness.provider.contract import (
+    AssistantTurn,
+    DeltaSink,
+    ReasoningSink,
+    ToolDeltaSink,
+    ToolSpec,
+)
 from mini_harness.skills import Skill, SkillDiscovery
 from mini_harness.tools import ToolRegistry
 from tool_harness import (
@@ -207,10 +213,16 @@ class RecordingProvider:
         signal: asyncio.Event,
         on_delta: DeltaSink | None = None,
         on_reasoning: ReasoningSink | None = None,
+        on_tool_delta: ToolDeltaSink | None = None,
     ) -> AssistantTurn | ProviderFailure:
         self.calls.append(list(messages))
         return await self._inner.generate(
-            messages, tools, signal, on_delta=on_delta, on_reasoning=on_reasoning
+            messages,
+            tools,
+            signal,
+            on_delta=on_delta,
+            on_reasoning=on_reasoning,
+            on_tool_delta=on_tool_delta,
         )
 
 
@@ -222,6 +234,7 @@ class OverflowProvider:
         signal: asyncio.Event,
         on_delta: DeltaSink | None = None,
         on_reasoning: ReasoningSink | None = None,
+        on_tool_delta: ToolDeltaSink | None = None,
     ) -> AssistantTurn | ProviderFailure:
         return ProviderFailure("PROVIDER_CONTEXT_OVERFLOW", "太大")
 
@@ -552,10 +565,16 @@ class RecordingToolsProvider:
         signal: asyncio.Event,
         on_delta: DeltaSink | None = None,
         on_reasoning: ReasoningSink | None = None,
+        on_tool_delta: ToolDeltaSink | None = None,
     ) -> AssistantTurn | ProviderFailure:
         self.tools.append([spec.name for spec in tools])
         return await self._inner.generate(
-            messages, tools, signal, on_delta=on_delta, on_reasoning=on_reasoning
+            messages,
+            tools,
+            signal,
+            on_delta=on_delta,
+            on_reasoning=on_reasoning,
+            on_tool_delta=on_tool_delta,
         )
 
 
@@ -579,6 +598,7 @@ class ScriptedProvider:
         signal: asyncio.Event,
         on_delta: DeltaSink | None = None,
         on_reasoning: ReasoningSink | None = None,
+        on_tool_delta: ToolDeltaSink | None = None,
     ) -> AssistantTurn | ProviderFailure:
         self.calls.append(list(messages))
         entry = self._entries.pop(0)

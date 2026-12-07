@@ -59,6 +59,7 @@ from mini_harness.provider.contract import (
     StepDeltaSink,
     TextBlock,
     ToolCall,
+    ToolDeltaSink,
 )
 from mini_harness.session.delegation import DelegationState
 from mini_harness.skills import catalog_digest, render_catalog_message
@@ -167,6 +168,8 @@ class SessionEnv:
     on_delta: StepDeltaSink | None = None
     # 思考增量（merge-reasoning-stream）：与正文增量分开走同一 sink 契约，思考不进 stdout。
     on_reasoning: ReasoningSink | None = None
+    # 工具参数片段（tool-args-streaming）：只给终端看，不落日志、不算「流过增量」。
+    on_tool_delta: ToolDeltaSink | None = None
     # 步末回退（restore-chat-streaming）：`step/end` 落盘之后、下一步开始之前调用。
     on_step_end: StepEndSink | None = None
     # 委派账本：活跃子代理数与宿主登记回调（M12）；每个会话一份。
@@ -686,8 +689,13 @@ def _capture_sinks(
     on_reasoning: ReasoningSink | None,
     step_id: str,
     delta_state: DeltaState | None = None,
-) -> tuple[DeltaSink | None, ReasoningSink | None]:
-    """把 provider sink 包成「先收前缀、再转发宿主」；没有宿主 sink 也收。"""
+    on_tool_delta: ToolDeltaSink | None = None,
+) -> tuple[DeltaSink | None, ReasoningSink | None, ToolDeltaSink | None]:
+    """把 provider sink 包成「先收前缀、再转发宿主」；没有宿主 sink 也收。
+
+    工具参数片段不写 `_StepCapture`，也不碰 `streamed_any` / `first_delta_at`：
+    那是正文与思考的取消分叉与首 token 指标才认的事实（design §2.3）。
+    """
 
     async def text(text_value: str) -> None:
         capture.text.append(text_value)
@@ -707,7 +715,11 @@ def _capture_sinks(
         if on_reasoning is not None:
             await on_reasoning(step_id, index, text_value)
 
-    return text, reasoning
+    async def tool(_step_id: str, index: int, call_id: str, name: str, fragment: str) -> None:
+        if on_tool_delta is not None:
+            await on_tool_delta(step_id, index, call_id, name, fragment)
+
+    return text, reasoning, tool
 
 
 def _abort_turn(
@@ -892,6 +904,7 @@ async def _recover_overflowed_request(
     on_delta: DeltaSink | None = None,
     delta_state: DeltaState | None = None,
     on_reasoning: ReasoningSink | None = None,
+    on_tool_delta: ToolDeltaSink | None = None,
 ) -> _RetriedRequest | TurnOutcome:
     """provider 报出上下文超限时先压一次、再重试一次，上限 1 次（ADR-0019）。
 
@@ -959,6 +972,7 @@ async def _recover_overflowed_request(
         cancel,
         on_delta=on_delta,
         on_reasoning=on_reasoning,
+        on_tool_delta=on_tool_delta,
     )
     attempts = _retry_events(step_id, generated)
     if isinstance(generated, ProviderFailure):
@@ -1416,12 +1430,18 @@ async def _run_steps(
         tool_names = [spec.name for spec in tool.specs()]
         delta_state = DeltaState()
         capture = _StepCapture()
-        if env.on_delta is None and env.on_reasoning is None:
+        if env.on_delta is None and env.on_reasoning is None and env.on_tool_delta is None:
             text_sink = None
             reasoning_sink = None
+            tool_sink = None
         else:
-            text_sink, reasoning_sink = _capture_sinks(
-                capture, env.on_delta, env.on_reasoning, step_id, delta_state
+            text_sink, reasoning_sink, tool_sink = _capture_sinks(
+                capture,
+                env.on_delta,
+                env.on_reasoning,
+                step_id,
+                delta_state,
+                env.on_tool_delta,
             )
 
         failure = _append_all(log, [("step/start", {"step_id": step_id})])
@@ -1509,6 +1529,7 @@ async def _run_steps(
             cancel,
             on_delta=text_sink,
             on_reasoning=reasoning_sink,
+            on_tool_delta=tool_sink,
         )
         # 重试事实由 provider 带回、由循环写进日志：provider 不碰日志（不变量 A）。
         retry_events = _retry_events(step_id, generated)
@@ -1531,6 +1552,7 @@ async def _run_steps(
                     on_delta=text_sink,
                     delta_state=delta_state,
                     on_reasoning=reasoning_sink,
+                    on_tool_delta=tool_sink,
                 )
                 if isinstance(recovered, TurnOutcome):
                     return recovered
@@ -1538,7 +1560,11 @@ async def _run_steps(
             if isinstance(generated, ProviderFailure):
                 if (
                     generated.code == "PROVIDER_ABORTED"
-                    and (env.on_delta is not None or env.on_reasoning is not None)
+                    and (
+                        env.on_delta is not None
+                        or env.on_reasoning is not None
+                        or env.on_tool_delta is not None
+                    )
                     and cancel.is_set()
                 ):
                     return _abort_turn(
@@ -1671,6 +1697,7 @@ async def run_session(
     approval_gate: ApprovalGate = STDIN_APPROVAL_GATE,
     on_delta: StepDeltaSink | None = None,
     on_reasoning: ReasoningSink | None = None,
+    on_tool_delta: ToolDeltaSink | None = None,
     on_step_end: StepEndSink | None = None,
 ) -> RunOutcome:
     """一次性入口（`run` / `serve`）：开始会话、恰一轮、结束会话。
@@ -1685,6 +1712,7 @@ async def run_session(
         approval_gate=approval_gate,
         on_delta=on_delta,
         on_reasoning=on_reasoning,
+        on_tool_delta=on_tool_delta,
         on_step_end=on_step_end,
     )
     return await run_session_env(prompt=prompt, entry=entry, env=env, cancel=cancel)

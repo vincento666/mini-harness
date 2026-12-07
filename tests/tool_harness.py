@@ -23,7 +23,7 @@ from mini_harness.loop import (
 from mini_harness.loop.settings import ApprovalMode, ProviderEndpoint, SandboxLevel
 from mini_harness.loop.turn_loop import StepEndSink
 from mini_harness.provider import FixtureProvider, Provider
-from mini_harness.provider.contract import ReasoningSink, StepDeltaSink, ToolCall
+from mini_harness.provider.contract import ReasoningSink, StepDeltaSink, ToolCall, ToolDeltaSink
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.dispatch import DispatchOutcome, dispatch_tool_call
@@ -265,6 +265,7 @@ def build_session_env(
     approval_gate: ApprovalGate | None = None,
     on_delta: StepDeltaSink | None = None,
     on_reasoning: ReasoningSink | None = None,
+    on_tool_delta: ToolDeltaSink | None = None,
     on_step_end: StepEndSink | None = None,
     goal: GoalPolicy | None = None,
     components: SessionComponents = DEFAULT_TEST_COMPONENTS,
@@ -295,6 +296,7 @@ def build_session_env(
         on_step_end=on_step_end,
         on_delta=on_delta,
         on_reasoning=on_reasoning,
+        on_tool_delta=on_tool_delta,
     )
     return log, env
 
@@ -318,6 +320,7 @@ async def run_session_fixture(
     approval_gate: ApprovalGate | None = None,
     on_delta: StepDeltaSink | None = None,
     on_reasoning: ReasoningSink | None = None,
+    on_tool_delta: ToolDeltaSink | None = None,
     on_step_end: StepEndSink | None = None,
     cancel: asyncio.Event | None = None,
     entry: SessionEntry = ENTRY_RUN,
@@ -344,6 +347,7 @@ async def run_session_fixture(
         approval_gate=approval_gate,
         on_delta=on_delta,
         on_reasoning=on_reasoning,
+        on_tool_delta=on_tool_delta,
         on_step_end=on_step_end,
         components=components,
     )
@@ -358,6 +362,7 @@ async def run_session_fixture(
         approval_gate=env.approval_gate,
         on_delta=env.on_delta,
         on_reasoning=env.on_reasoning,
+        on_tool_delta=env.on_tool_delta,
         on_step_end=env.on_step_end,
     )
     return log, outcome

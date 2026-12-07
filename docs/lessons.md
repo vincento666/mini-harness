@@ -19,12 +19,12 @@
 2026-11-16 归并：29 条原文移到 `docs/lessons-archive.md`，这里按类合并成 9 条。合并时保留了原始编号，便于回查。
 
 ### L-074
-- Seen: 6（不同日期：2026-10-16/21/22/23/24/25）
+- Seen: 7（不同日期：2026-10-16/21/22/23/24/25；2026-12-07）
 - Promotion: 已晋升（2026-11-16 → AGENTS.md「编码行为四规」第 4 条）
 - Date: 2026-11-16
-- Context: 归并自 L-005 / L-036 / L-041 / L-048 / L-055（`fix-small-window-compaction-dead-zone`）/ L-056（同 change 的 delta）
-- Observation: 判据写成「字段存在」「顺序正确」「常见形状能过」时，坏法只要换一格就活下来：自指断言把待判值写在两侧（L-036）、只断言三条字段在不在（L-041）、只覆盖入口常见的形状（L-048）、判据落在实现之后就没见过红（L-055）、场景有一半在装配缝上不可达（L-056）
-- Evidence: `docs/lessons-archive.md` 对应条目；M9 变异 5、M6 三条存活变异、`fix-small-window-compaction-dead-zone` 的 4.1 与 2.3
+- Context: 归并自 L-005 / L-036 / L-041 / L-048 / L-055（`fix-small-window-compaction-dead-zone`）/ L-056（同 change 的 delta）；2026-12-07 复发于 `tool-args-streaming` 变异 7/9
+- Observation: 判据写成「字段存在」「顺序正确」「常见形状能过」时，坏法只要换一格就活下来：自指断言把待判值写在两侧（L-036）、只断言三条字段在不在（L-041）、只覆盖入口常见的形状（L-048）、判据落在实现之后就没见过红（L-055）、场景有一半在装配缝上不可达（L-056）；变异 7 只钉「片段先于结果行」没钉收行换行，变异 9 只钉「完整行恰一次」没钉半截行不存在
+- Evidence: `docs/lessons-archive.md` 对应条目；M9 变异 5、M6 三条存活变异、`fix-small-window-compaction-dead-zone` 的 4.1 与 2.3；`docs/verification/tool-args-streaming-mutation.md` 变异 7/9（补边界子串与半截行计数后杀掉）
 - Next use: 每条 Scenario 先列「坏法清单」再写断言；断言里不得出现待判值自身；红绿循环记一行「红的样子」，没红就写原因
 - Status: promoted
 
@@ -402,11 +402,11 @@
 
 ### L-117 UAT 只写 PASS 字样不算证据，证据要能独立复判
 
-- Seen: 1
+- Seen: 2（不同日期：2026-12-02、2026-12-07）
 - Status: inbox
 - Date: 2026-12-02
-- Context: `e1-terminal-bench-adapter` 的旧 UAT 表五行都写 PASS，但没有退出码、`agent_result.json`、JSONL；独立判决代理把容器两场判 FAIL。重跑后把 exit/结果文件/JSONL 提交，判决改为 3 PASS / 2 PWF / 0 FAIL。
-- Lesson: UAT 表分「原始证据」与「判决」两栏；证据至少含退出码与产物路径，且由独立执行代理产出、提交进仓库；没有产物的 PASS 视为未验证。
+- Context: `e1-terminal-bench-adapter` 的旧 UAT 表五行都写 PASS，但没有退出码、`agent_result.json`、JSONL；独立判决代理把容器两场判 FAIL。重跑后把 exit/结果文件/JSONL 提交，判决改为 3 PASS / 2 PWF / 0 FAIL。2026-12-07 `tool-args-streaming` 场次 3 写「先正文 delta 再工具 delta」，但 mock 固定按 reasoning→tool_deltas→deltas 发出，CLI fixture 无法构造该顺序；独立代理改测反向边界并在表里写明「正向顺序不可经 CLI 构造，依据单测覆盖」。
+- Lesson: UAT 表分「原始证据」与「判决」两栏；证据至少含退出码与产物路径，且由独立执行代理产出、提交进仓库；没有产物的 PASS 视为未验证。**写场次前先核对 fixture/provider 的发射顺序能力**：不可构造的顺序要在表里显式降级到可构造的等价边界，并指明由哪条单测覆盖正向，不得伪造。
 
 ### L-111 机械泄漏筛查只能当前置，评测报告必须保留人复核闸门
 

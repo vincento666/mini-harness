@@ -1,6 +1,6 @@
 # mini-harness Web 壳 PRD（初稿 v0.2）
 
-> 状态：**初稿，未经人审**。v0.1 按 WorkBuddy / Codex / Trae 范式写就；**v0.2（2026-12-01）吸收 DSH Web UI 一手资料修订**（ui-conversation / ui-tool / ui-workspace 包 README、官方仓库与产品页、本地逆向报告），带 ⟪DSH⟫ 标记的条款有出处（附录 D）；**v0.3（2026-12-02）按原图像素重提取木棉轮廓，并补齐 WorkBuddy 圈选控件对照**；**v0.4（2026-12-02）按 TRAE 官方 SOLO/工具面板契约补齐折叠行手势与代码变更面板**。分歧点集中在「范式取舍表」（§3.3）、§3.4 吸收表与「开放问题」（§10）等人裁。
+> 状态：**初稿，未经人审**。v0.1 按 WorkBuddy / Codex / Trae 范式写就；**v0.2（2026-12-01）吸收 DSH Web UI 一手资料修订**（ui-conversation / ui-tool / ui-workspace 包 README、官方仓库与产品页、本地逆向报告），带 ⟪DSH⟫ 标记的条款有出处（附录 D）；**v0.3（2026-12-02）按原图像素重提取木棉轮廓，并补齐 WorkBuddy 圈选控件对照**；**v0.4（2026-12-02）按 TRAE 官方 SOLO/工具面板契约补齐折叠行手势与代码变更面板**；**v0.5（2026-12-07）人裁把 v1 目标定为「单用户远程」（一个 owner，多设备/标签页），多用户（账号、归属、隔离、配额、审计）无限期后置、不排期；流式依赖改为壳前 P2/P3 的统一 chunk（ephemeral 形状 → durable 回放）**。分歧点集中在「范式取舍表」（§3.3）、§3.4 吸收表与「开放问题」（§10）等人裁。
 > 性质：产品需求文档，不是 OpenSpec change。落地时按 §9 的 S0–S3 切分，每个 S 单独立 change 走 propose → apply 流程。
 > 术语纪律：与仓库一致——**轮**（turn）、**步**（step）、**会话**（session）、**围栏**、**审批**、**投影**、**工件**、**装配**、**折叠**。
 
@@ -65,11 +65,11 @@ roadmap「Host / Web 壳同步」一节划定的壳时工作，全部纳入本 P
 
 ### 2.1 一句话定位
 
-**单用户、本地 loopback 的个人 agent 工作台：它不是「另一个聊天 app」，而是事件日志的投影**——界面上的每个元素都必须能回答「你来自日志的哪一条事件」。
+**单用户、可远程访问的个人 agent 工作台：它不是「另一个聊天 app」，而是事件日志的投影**——界面上的每个元素都必须能回答「你来自日志的哪一条事件」。v1 只有一个 owner，可多设备/标签页访问；多用户无限期后置、不排期。
 
 ### 2.2 用户与场景
 
-用户只有一个：开发者本人（单机单用户）。五个核心场景：
+v1 用户只有一个：开发者本人（单 owner，可多设备/标签页）。多用户（账号、会话归属、隔离、配额）无限期后置、不排期。五个核心场景：
 
 - **S1 派活**：一句话任务 → 壳建会话 → 目标自动分轮续跑 → 人在旁看轮次推进，随时插话。
 - **S2 审阅**：审批卡弹出 → 看 diff / 命令 → approve/deny；围栏错误（写前必读、越界路径）可视化呈现。
@@ -79,7 +79,18 @@ roadmap「Host / Web 壳同步」一节划定的壳时工作，全部纳入本 P
 
 ### 2.3 非目标（明确不做）
 
-继承既有决策，不重新讨论：多租户、公网暴露、TLS 终止、WebSocket mux、多模型路由、fork、插件容器、定时任务、应用市场/发现、生图视频、语音输入、多人协作、原始日志下载、移动端适配（桌面浏览器优先，能用即可）。
+继承既有决策，不重新讨论：多租户与多人协作（无限期后置、不排期）、WebSocket mux、多模型路由、fork、插件容器、定时任务、应用市场/发现、生图视频、语音输入、原始日志下载、移动端适配（桌面浏览器优先，能用即可）。**v1 远程不是匿名公网服务**：单 owner、HTTPS/反代、token 鉴权；公网匿名访问与多用户隔离不在 v1。
+
+### 2.4 部署模式与阶段
+
+| 模式 | 适用 | 必须满足 | 不包含 |
+|---|---|---|---|
+| 本地 loopback | 开发/单机 | 默认绑定 `127.0.0.1`；单 token | 远程访问、TLS |
+| **v1 单用户远程** | 一个 owner 从其它设备访问 | HTTPS（内置或受信反代）、token 只走 `Authorization`、Origin/CSRF、限流与体量上限、M15b 写拒绝、协议冻结、durable chunks 重连 | 账号体系、会话归属、每用户隔离、配额 |
+| **多用户（无限期后置）** | 多人共享一个 host | 若启动：账号/IdP、会话 owner、每用户 workspace、密钥/记忆隔离、审批归属、配额与审计、管理员 | **不排期**；只有人重新裁决才立项 |
+| 公网匿名访问 | — | — | 不做 |
+
+**阶段判定**：v1 壳前只做「本地 loopback + 单用户远程」；多用户无限期后置、不排期，不阻塞壳 v1。
 
 ---
 
@@ -309,10 +320,10 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 
 ### F1 鉴权与启动（P0）
 
-- 依赖：`MINIHNS_HOST_TOKEN`（≥32 字符）、Bearer 鉴权、CORS（同源 / `Origin: null`）。
-- 描述：首屏登录框粘贴 token，存 localStorage，全程 `Authorization: Bearer`；401 一律回登录框并提示。壳不内置 token、不读环境变量。
+- 依赖：`MINIHNS_HOST_TOKEN`（≥32 字符）、Bearer 鉴权、Origin allowlist（v1 单用户远程；不再接受通配 CORS）、HTTPS/受信反代。本地 loopback 可走明文，非 loopback 默认拒绝明文。
+- 描述：首屏登录框粘贴 token，存 localStorage，全程 `Authorization: Bearer`；401 一律回登录框并提示。壳不内置 token、不读环境变量。v1 只有一个 owner，token 即全部权限；多用户账号体系无限期后置、不排期。
 - **OQ3**：静态资源由谁承载（host 加只读静态路由 / 独立静态服务 + 反代）。建议 host 加只读路由（小改，单独 change），开发期用 vite proxy 反代到 `127.0.0.1:19410`。
-- 判据：无 token 或错 token 时无任何数据泄漏（全部 401 呈现）；SSE 用 `fetch` 流（`EventSource` 不能带 header，H1 已定）。
+- 判据：无 token 或错 token 时无任何数据泄漏（全部 401 呈现）；SSE 用 `fetch` 流（`EventSource` 不能带 header，H1 已定）；非 loopback 明文请求被拒；跨源未列入 allowlist 的请求被拒；token 不出现在 URL、日志与错误正文里。
 
 ### F2 会话管理（P0）
 
@@ -342,6 +353,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 ### F4 流式渲染（P0）
 
 - 依赖：ephemeral `model/delta` / `reasoning/delta`（不带 id、不落日志）、`model/response`（blocks 保序）、`model/attempt`、`model/retry`。
+- 目标依赖（壳前 P2/P3）：统一 chunk 流——`block-start` / `text-delta` / `reasoning-delta` / `tool-call-delta` / `block-end`；P2 为 ephemeral `model/chunk`，P3 为 durable `assistant/chunk`（`features` 含 `chunks`，可按 `seq` 回放）。**同一条流也供 chat/run/serve 消费**，壳与调试入口的语义必须一致；`run --events jsonl` 对齐 durable 帧，`serve --stream` 对齐完整帧序列。有 chunk 时「规划」相位可在 `model/response` 落盘前进入，重连可补过程；没有时用 `model/response.blocks` 判定，二者都不改变「`tool/call` 才是执行开始」的真相口径。
 - 正文与思考分别流入对应容器。⟪DSH⟫ **思考行三段式**：默认折叠、摘要显示定稿首行；流式期间摘要切换为「最新非空行」且一行滚动窗跟随增量到行尾；**展开后移除跟随摘要**（阅读不与内滚打架）；`model/response` 定稿后恢复稳定首行摘要并替换流式文本（日志口径为准）。
 - ⟪DSH⟫ **思考行的文字、图标与动效规格**（一手依据：`ui-chat` 包「Process rows share one text and icon color…tertiary at rest and secondary on hover」「timed running label ends with a space and '···'」「completion shows 'Completed in'」；产品页折叠文案 `Thought for a while`）：
 
@@ -362,7 +374,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
   |---|---|---|---|
   | 等首 token | 见 `model/request`、零 delta | `正在等待模型响应` | 端点名 |
   | 思考 | `reasoning/delta` 流中 | `正在思考` | 最新思考行（单行跟随视窗） |
-  | 规划 | 模型已给 tool_calls、尚未执行 / `step/end`→`step/start` 之间 | `正在规划下一步` | — |
+  | 规划 | `model/response.blocks` 已含 tool-call 且 `tool/call` 未到；或 chunk 的 `tool-call-delta` 流中 | `正在规划下一步` | — |
   | 搜索 | memory search / grep / glob 执行中 | `正在搜索` | 关键词或路径 |
   | 读取 | read 执行中 | `正在读取文件` | 路径 |
   | 写入 | write / edit 执行中 | `正在写入文件` | 路径 + `+n −n` |
@@ -419,6 +431,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 ### F6 工具卡片（P0）
 
 - 依赖：`tool/call`、`tool/result`、`tool/cancelled`。
+- 可选增强（壳前 P2/P3）：统一 chunk 里的 `tool-call-delta` 按 `(step_id,index)` 建 provisional 工具行，`call_id` 到了用它做键；`tool/call` durable 到达时按 `tool_call_id` 提升，并以完整 `arguments` 覆盖预览。P3 durable chunk 可按 `seq` 回放，重连能补过程；P2 ephemeral 只在在线时可见。流结束仍无 `tool/call` 的 provisional 一律丢弃；没有 chunk 时工具卡仍从 `tool/call` 创建，**参数从不缺失**（`model/response.blocks` 已带完整参数）。
 - 统一形状：图标 + 工具名 + 参数摘要行（bash 给命令、write/edit 给路径与字节数、memory 给 topic 与动作、goal 给动作）；默认折叠为单行，点击展开参数全文与结果全文。
 - **人话行动词**（对齐 WorkBuddy 圈选样式）：成功后 bash = `命令已执行 {命令摘要}`、read = `已读取 {路径}`、write/edit = `已编辑 1 个文件`，卡内第二行给文件名与 `+n −n`；失败 = `命令执行失败` / `编辑失败 1 个文件`，失败行与成功行同高同密度。工具名仍保留在详情与事件来源中，摘要不抹掉可观测性。
 - ⟪DSH⟫ **行内卡与详情共享同一纯卡片模型**：画布行只给摘要；右侧「详情」按钮打开右栏**工具详情**，五 tab——**Summary（人话摘要）/ Payload（`tool/call` 参数）/ Result（`tool/result`）/ Schema（工具体描述）/ Timing（`step/start`→`step/end` 时长）**，全部从既有 durable 事件投影，零协议改动。行 DOM 带锚点（`call:<tool_call_id>`）供轮分页与跳转。**点击摘要/chevron 只做行内展开，打开右栏只由独立按钮触发**（§4.5）。
@@ -597,6 +610,8 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 | **A 壳前必须补** | 静态资源只读路由（OQ3）、工件/文件只读端点（OQ4）、会话标题摘要（OQ2，v1 可兜底 id 前 8 位） | 各立 change 走 propose，随 S0/S2 落 |
 | **B 记账不阻塞 v1** | Steer（OQ9）、归档（OQ10）、队列操作（OQ11）、`@` 文件浏览（OQ5）、usage API（F12 P2）、server capabilities 暴露（allow flags / 会话上限，现在只能被 429 才知道）、**子会话访问三件套（OQ13：运行中登记 + 事件发布订阅 + 免 resume 只读历史——Trae 内嵌实时流的前置）**、内容搜索、一次性 ticket（OQ8）、max output tokens（OQ14） | 触发条件到了再裁 |
 | **C 内核侧仍不足** | 宿主协议 v1 未冻结（R1）；M15b 文件写拒绝未做（绑非 loopback / 不可信内容前不做）；子进程环境未清理（ADR-0046，密钥对 bash 可见）；bash 绕过记忆 CAS（ADR-0047，靠 lint 兜底）；无人值守入口条件未满足（M15a 已过，M15b 未过） | 壳 v1 定位有人值守个人壳，均不阻塞；壳后逐项补 |
+| **D1 v1 单用户远程（2026-12-07 人裁新增）** | 单 token 无轮换、无 Origin/CSRF 强化、无 TLS 终止约定、未冻结宿主协议；绑非 loopback 前 M15b 写拒绝未做 | **v1 前必须**：`host-single-user-remote`、`m15b-write-deny`、`host-protocol-freeze`；多设备/重连靠 durable chunks |
+| **D2 多用户（无限期后置）** | 账号、会话归属、每用户 workspace、密钥/记忆隔离、审批归属、配额、审计、管理员 | **不排期**；只有人重新裁决才启动，不阻塞壳 v1 |
 
 **风险**
 
@@ -607,6 +622,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 
 **开放问题（按影响排序，逐个人裁）**
 
+- **OQ0 v1 单用户远程的部署与认证**：TLS 终止放内置还是受信反代、token 存放与轮换、Origin allowlist、绑定地址；未定之前不得把 host 绑到非 loopback。**多用户**（账号来源、会话归属、工作区隔离粒度、配额与审计）无限期后置、不排期，见 D2。
 - **OQ1 壳代码放本仓库还是独立仓库**？建议本仓库 `shell/`（§8.2），代价是仓库变重。
 - **OQ2 会话标题来源**：v1 兜底 `id 前 8 位`（§5 F2）；P1 选项：索引扫描时带首条消息摘要（协议小改）/ 壳懒加载逐会话 snapshot（成本高）。DSH 先例：`sessionTitle` 服务做自动标题，手动改名即 pin 住自动生成——「改名 pin」这个语义 v1 无改名 API，不做，记为协议增强方向。
 - **OQ3 静态资源承载**：host 只读路由 vs 独立静态服务（§8.3）。DSH 先例：`npx dsh web` 由 CLI 直接服务 UI（127.0.0.1:3080）——host 加只读路由与其同构，倾向前者。
@@ -665,7 +681,8 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 | `error/fence` | 围栏卡（教学文案） | F9 |
 | `error/context` | `CONTEXT_WINDOW_EXCEEDED` 横幅 | F12 |
 | `error/model` / `error/internal` / `error/abort` | 错误横幅 | |
-| ephemeral `model/delta` / `reasoning/delta` | 流式正文 / 流式思考 | 不落日志，重连即弃 |
+| ephemeral `model/delta` / `reasoning/delta` | 流式正文 / 流式思考 | 低延迟快路径；不落日志，重连即弃 |
+| 统一 chunk（P2 ephemeral `model/chunk` / P3 durable `assistant/chunk`） | provisional 工具行 / 参数预览 / 规划相位 / 重连补过程 | `tool-call-delta` 是其中一种；P3 durable 可回放，`tool/call` 覆盖 |
 | SSE `snapshot` 帧 | 首屏消息基线 | 模型上下文口径，非 UI 全量 |
 | SSE `session/projection` 帧 | todos 面板 | 服务端唯一投影 |
 | SSE `stream/end` | 终止语义（reason 分支） | 不重连 |

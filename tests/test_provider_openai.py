@@ -365,6 +365,156 @@ async def test_openai_stream_tool_calls_are_assembled_by_index() -> None:
     assert turn.finish_reason == "tool_calls"
 
 
+def _sse(payload: dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _tool_delta_stream() -> str:
+    """两段 index 0 的参数、一段 index 1 的空参数：判「每个 wire 条目回调一次」。
+
+    片段带前后空白与非排序键，回调必须逐字符等于原文（不 strip、不重序列化）。
+    """
+    chunks: list[dict[str, Any]] = [
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_1",
+                                "function": {"name": "bash", "arguments": '{ "command":'},
+                            }
+                        ]
+                    },
+                    "finish_reason": None,
+                }
+            ]
+        },
+        {
+            "choices": [
+                {
+                    "delta": {"tool_calls": [{"index": 0, "function": {"arguments": '  "ls" }'}}]},
+                    "finish_reason": None,
+                }
+            ]
+        },
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [{"index": 1, "id": "call_2", "function": {"name": "read"}}]
+                    },
+                    "finish_reason": None,
+                }
+            ]
+        },
+        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+    ]
+    return "".join(_sse(chunk) for chunk in chunks) + "data: [DONE]\n\n"
+
+
+async def test_openai_stream_tool_argument_fragments_reach_the_tool_sink_verbatim() -> None:
+    seen: list[tuple[str, int, str, str, str]] = []
+
+    async def sink(step_id: str, index: int, call_id: str, name: str, fragment: str) -> None:
+        seen.append((step_id, index, call_id, name, fragment))
+
+    provider, requests = _provider(
+        handler=lambda request: httpx.Response(
+            200, text=_tool_delta_stream(), headers={"content-type": "text/event-stream"}
+        )
+    )
+
+    turn = await provider.generate([], [], asyncio.Event(), on_tool_delta=sink)
+
+    assert isinstance(turn, AssistantTurn)
+    assert seen == [
+        ("", 0, "call_1", "bash", '{ "command":'),
+        ("", 0, "call_1", "bash", '  "ls" }'),
+        ("", 1, "call_2", "read", ""),
+    ]
+    assert [(call.id, call.name, call.arguments) for call in turn.tool_calls] == [
+        ("call_1", "bash", {"command": "ls"}),
+        ("call_2", "read", {}),
+    ]
+    assert _body(requests[0])["stream"] is True
+
+
+async def test_a_text_sink_does_not_emit_tool_argument_fragments() -> None:
+    seen_text: list[str] = []
+
+    async def sink(text: str) -> None:
+        seen_text.append(text)
+
+    provider, _ = _provider(
+        handler=lambda request: httpx.Response(
+            200, text=_tool_delta_stream(), headers={"content-type": "text/event-stream"}
+        )
+    )
+
+    turn = await provider.generate([], [], asyncio.Event(), on_delta=sink)
+
+    assert isinstance(turn, AssistantTurn)
+    assert seen_text == []
+    assert [call.id for call in turn.tool_calls] == ["call_1", "call_2"]
+
+
+async def test_tool_argument_fragments_never_masquerade_as_reasoning() -> None:
+    seen_reasoning: list[tuple[int, str]] = []
+    seen_tool: list[str] = []
+
+    async def reasoning(_step_id: str, index: int, text: str) -> None:
+        seen_reasoning.append((index, text))
+
+    async def tool(_step_id: str, _index: int, _call_id: str, _name: str, fragment: str) -> None:
+        seen_tool.append(fragment)
+
+    provider, _ = _provider(
+        handler=lambda request: httpx.Response(
+            200, text=_tool_delta_stream(), headers={"content-type": "text/event-stream"}
+        )
+    )
+
+    turn = await provider.generate(
+        [], [], asyncio.Event(), on_reasoning=reasoning, on_tool_delta=tool
+    )
+
+    assert isinstance(turn, AssistantTurn)
+    assert seen_reasoning == []
+    assert seen_tool == ['{ "command":', '  "ls" }', ""]
+
+
+async def test_non_streaming_tool_calls_do_not_involve_a_tool_sink() -> None:
+    body: dict[str, Any] = {
+        "id": "chatcmpl-tools",
+        "choices": [
+            {
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "bash", "arguments": '{"command": "ls"}'},
+                        }
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+        ],
+    }
+    provider, requests = _provider(handler=lambda request: httpx.Response(200, json=body))
+
+    turn = await _generate(provider)
+
+    assert isinstance(turn, AssistantTurn)
+    assert [call.name for call in turn.tool_calls] == ["bash"]
+    assert "stream" not in _body(requests[0])
+
+
 async def test_openai_stream_usage_may_be_missing() -> None:
     async def sink(text: str) -> None:
         return None
@@ -906,6 +1056,7 @@ async def test_the_provider_still_accepts_no_key_and_sends_no_header() -> None:
         "signal",
         "on_delta",
         "on_reasoning",
+        "on_tool_delta",
     ]
 
 

@@ -104,6 +104,7 @@ class _CancelDuringGenerate:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn:
         self._cancel.set()
         return AssistantTurn(content="部分回复", finish_reason="stop")

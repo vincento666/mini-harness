@@ -27,6 +27,7 @@ from mini_harness.provider.contract import (
     TextBlock,
     ToolCall,
     ToolCallBlock,
+    ToolDeltaSink,
     ToolSpec,
     Usage,
 )
@@ -410,6 +411,7 @@ class OpenAICompatProvider:
         signal: asyncio.Event,
         on_delta: DeltaSink | None = None,
         on_reasoning: ReasoningSink | None = None,
+        on_tool_delta: ToolDeltaSink | None = None,
     ) -> AssistantTurn | ProviderFailure:
         if signal.is_set():
             return ProviderFailure(code="PROVIDER_ABORTED", detail="取消信号已置位，未发出请求")
@@ -443,9 +445,16 @@ class OpenAICompatProvider:
         async with httpx.AsyncClient(
             transport=transport, timeout=self._timeout_s, trust_env=False
         ) as client:
-            if on_delta is not None or on_reasoning is not None:
+            if on_delta is not None or on_reasoning is not None or on_tool_delta is not None:
                 return await self._stream_generate(
-                    client, body, headers, attempts, signal, on_delta, on_reasoning
+                    client,
+                    body,
+                    headers,
+                    attempts,
+                    signal,
+                    on_delta,
+                    on_reasoning,
+                    on_tool_delta,
                 )
             first = await _post(client, self._base_url, body, headers, attempts)
             if isinstance(first, ProviderFailure):
@@ -486,6 +495,7 @@ class OpenAICompatProvider:
         signal: asyncio.Event,
         on_delta: DeltaSink | None,
         on_reasoning: ReasoningSink | None = None,
+        on_tool_delta: ToolDeltaSink | None = None,
         *,
         include_usage: bool = True,
     ) -> AssistantTurn | ProviderFailure:
@@ -515,6 +525,7 @@ class OpenAICompatProvider:
                         signal,
                         on_delta,
                         on_reasoning,
+                        on_tool_delta,
                         include_usage=False,
                     )
                 if response.status_code >= 400:
@@ -534,6 +545,7 @@ class OpenAICompatProvider:
                             signal,
                             on_delta,
                             on_reasoning,
+                            on_tool_delta,
                             include_usage=include_usage,
                         )
                     failure = _status_failure(response, attempts)
@@ -603,6 +615,7 @@ class OpenAICompatProvider:
                                 part = tool_call_parts.setdefault(
                                     index, {"id": "", "name": "", "arguments": ""}
                                 )
+                                fragment = ""
                                 raw_id = raw_call.get("id")
                                 if isinstance(raw_id, str):
                                     part["id"] = raw_id
@@ -614,6 +627,12 @@ class OpenAICompatProvider:
                                     arguments = function.get("arguments")
                                     if isinstance(arguments, str):
                                         part["arguments"] += arguments
+                                        fragment = arguments
+                                if on_tool_delta is not None:
+                                    # 每个 wire 条目回调一次：空参数、缺参数也发。
+                                    await on_tool_delta(
+                                        "", index, part["id"], part["name"], fragment
+                                    )
                     raw_finish = first.get("finish_reason")
                     if isinstance(raw_finish, str):
                         finish_reason = raw_finish

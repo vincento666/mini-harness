@@ -896,6 +896,7 @@ class _SigintSpyProvider:
         signal_event: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn:
         self.seen_handlers.append(signal.getsignal(signal.SIGINT))
         return AssistantTurn(content="done", finish_reason="stop")

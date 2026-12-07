@@ -531,8 +531,14 @@ def _suppress_sigint(signum: int, frame: FrameType | None) -> None:
     return None
 
 
-def _tool_observer() -> Callable[[EventRecord], None]:
-    """把 append 的 tool 事件投影成 stderr 行；observer 不参与落账。"""
+def _tool_observer(
+    renderer: _ChatStreamRenderer | None = None,
+) -> Callable[[EventRecord], None]:
+    """把 append 的 tool 事件投影成 stderr 行；observer 不参与落账。
+
+    给了 `renderer`（只有 chat 的流式入口给）时，`tool/call` 先问它该调用是否已经
+    以参数片段开过行：开过就只收行，不再重打完整规范 JSON（tool-args-streaming）。
+    """
     names: dict[str, str] = {}
 
     def observe(event: EventRecord) -> None:
@@ -542,6 +548,8 @@ def _tool_observer() -> Callable[[EventRecord], None]:
         if event.type == "tool/call":
             name = str(event.payload.get("name", "?"))
             names[call_id] = name
+            if renderer is not None and renderer.claim_tool(call_id):
+                return
             arguments = json.dumps(
                 event.payload.get("arguments", {}), ensure_ascii=False, sort_keys=True
             )
@@ -566,6 +574,8 @@ class _ChatStreamRenderer:
     它只碰 stdout/stderr，不读日志、不判停止理由、不碰事件（design D3）。
     `already_shown` 同时是「本会话哪些步已经显示过」，轮末投影据此去重。
     思考走 stderr 且只打一次 `[thinking] `：思考不进 stdout 正文（merge-reasoning-stream D2）。
+    工具参数片段走 stderr 的 `[tool] <name> <片段>` 行（tool-args-streaming）：原样追加，
+    按 `tool_call_id` 认领；没有片段的调用仍由 `_tool_observer` 打完整规范行。
     """
 
     def __init__(self) -> None:
@@ -576,12 +586,33 @@ class _ChatStreamRenderer:
         self._thought = False
         # 正文开始后攒住的纯空白增量；下一个可见增量到达时写出，轮末没接上的按尾随空白丢弃。
         self._pending_ws = ""
+        # 最近一次写 stderr/stdout 之后是否还停在没有换行的一行上：工具行开在正文后面时先换行。
+        self._line_open = False
+        # 流式工具行的本步状态：`_tool_step` 变了就整组清空（片段以步为作用域）。
+        self._tool_step: str | None = None
+        self._tool_open = False
+        self._tool_row_id: str | None = None
+        self._tool_row_index: int | None = None
+        self._tool_row_ids: set[str] = set()
+        self._tool_row_indices: set[int] = set()
+        self._tool_seen_indices: set[int] = set()
+        self._tool_no_id_indices: set[int] = set()
+        self._tool_failed = False
+
+    def _stderr(self, text: str) -> None:
+        sys.stderr.write(text)
+        sys.stderr.flush()
+        self._line_open = not text.endswith("\n")
+
+    def _stdout(self, text: str) -> None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        self._line_open = not text.endswith("\n")
 
     def _close_thinking(self) -> None:
         """思考段收尾：换行，把 stderr 上那一行封住。"""
         if self._thinking:
-            sys.stderr.write("\n")
-            sys.stderr.flush()
+            self._stderr("\n")
             self._thinking = False
 
     def _mark(self) -> None:
@@ -592,9 +623,79 @@ class _ChatStreamRenderer:
         if self._marked:
             return
         self._close_thinking()
-        sys.stderr.write("[answer]\n")
-        sys.stderr.flush()
+        self._stderr("[answer]\n")
         self._marked = True
+
+    def _tool_step_scope(self, step_id: str) -> None:
+        """片段以步为作用域：换步时先收上一行，再清空本步的工具行状态。"""
+        if self._tool_step is None:
+            self._tool_step = step_id
+            return
+        if self._tool_step == step_id:
+            return
+        self._close_tool_row()
+        self._tool_step = step_id
+        self._tool_row_id = None
+        self._tool_row_index = None
+        self._tool_row_ids = set()
+        self._tool_row_indices = set()
+        self._tool_seen_indices = set()
+        self._tool_no_id_indices = set()
+        self._tool_failed = False
+
+    def _close_tool_row(self) -> None:
+        """封住正在写的工具行；块尾已经是换行时不重复补（避免空行）。"""
+        if not self._tool_open:
+            return
+        if self._line_open:
+            self._stderr("\n")
+        self._tool_open = False
+        self._tool_row_id = None
+        self._tool_row_index = None
+
+    def _open_tool_row(self, index: int, call_id: str, name: str, fragment: str) -> None:
+        if self._line_open:
+            self._stderr("\n")
+        self._stderr(f"[tool] {name or '?'} {fragment}")
+        self._tool_open = True
+        self._tool_row_id = call_id
+        self._tool_row_index = index
+        self._tool_row_ids.add(call_id)
+        self._tool_row_indices.add(index)
+
+    async def tool_delta(
+        self, step_id: str, index: int, call_id: str, name: str, fragment: str
+    ) -> None:
+        """工具参数片段：按 index 分行，原样追加；不开行 / 交错 / 空片段的边界见 design §1.3。"""
+        self._tool_step_scope(step_id)
+        if self._tool_failed or index in self._tool_no_id_indices:
+            return
+        if index not in self._tool_seen_indices:
+            self._tool_seen_indices.add(index)
+            if not call_id:
+                # 第一段没有 id 的调用永不开行：后面拿到 id 也不补开（否则显示缺前缀的 JSON）。
+                self._tool_no_id_indices.add(index)
+                return
+        if not fragment:
+            return
+        if self._tool_open and index == self._tool_row_index:
+            self._stderr(fragment)
+            return
+        if self._tool_open:
+            self._close_tool_row()
+        if index in self._tool_row_indices:
+            # 交错回到已开过的行：本步停止再开流式行，所有调用回落成完整规范行。
+            self._tool_failed = True
+            self._tool_row_ids = set()
+            return
+        self._open_tool_row(index, call_id, name, fragment)
+
+    def claim_tool(self, call_id: str) -> bool:
+        """`tool/call` 认领已流式的行：已开行则只收行、不再打规范 JSON。"""
+        if self._tool_failed or call_id not in self._tool_row_ids:
+            return False
+        self._close_tool_row()
+        return True
 
     async def reasoning(self, step_id: str, index: int, text: str) -> None:
         """思考增量走 stderr，每步第一次打 `[thinking]` 头行；正文开始前的思考先收行。
@@ -605,21 +706,20 @@ class _ChatStreamRenderer:
         """
         if not text:
             return
+        self._close_tool_row()
         if self._marked:
             # 同一轮里正文已开始又来了思考：换行分开，不把两段粘在一起。
-            sys.stderr.write("\n")
-            sys.stderr.flush()
+            self._stderr("\n")
             self._marked = False
         if not self._thinking:
             if not self._thought:
                 text = text.lstrip()
                 if not text:
                     return
-            sys.stderr.write("[thinking]\n")
+            self._stderr("[thinking]\n")
             self._thinking = True
             self._thought = True
-        sys.stderr.write(text)
-        sys.stderr.flush()
+        self._stderr(text)
 
     async def text(self, step_id: str, text: str) -> None:
         """正文增量写 stdout。首尾空白只在**渲染投影**裁掉，日志保持 provider 原文。
@@ -636,12 +736,12 @@ class _ChatStreamRenderer:
             return
         if not self._wrote:
             text = text.lstrip()
+        self._close_tool_row()
         self._mark()
         if self._pending_ws:
-            sys.stdout.write(self._pending_ws)
+            self._stdout(self._pending_ws)
             self._pending_ws = ""
-        sys.stdout.write(text)
-        sys.stdout.flush()
+        self._stdout(text)
         self._wrote = True
         self.already_shown.add(step_id)
 
@@ -652,35 +752,40 @@ class _ChatStreamRenderer:
         """
         if step_id in self.already_shown or not content.strip():
             return
+        self._close_tool_row()
         self._close_thinking()
         if not self._wrote:
             # 回退是本轮第一段可见正文：与流式同口径裁前导空白（尾随不裁——它可能不是
             # 本轮最后一段，裁了会把后续步粘上来）。
             content = content.lstrip()
-        sys.stdout.write(content)
-        sys.stdout.flush()
+        self._stdout(content)
         self._wrote = True
         self.already_shown.add(step_id)
 
     def finish_turn(self) -> None:
-        """一轮结束：写过正文才换行，并重置 `[answer]`/`[thinking]` 标记——目标连续多轮各占一行。
+        """一轮结束：先收工具行，再写过正文才换行，并重置 `[answer]`/`[thinking]` 标记。
 
         只有思考流、正文走步末回退的那一轮补一个 `[answer]` 头行：屏幕上要分得清思考与回答
         （纯无增量的步仍不打标记，spec「空 delta 不触发标记」不变）。先封住思考行再补标记，
         不让正文标记插进还没收行的思考流中间。
         """
+        self._close_tool_row()
         self._close_thinking()
         self._pending_ws = ""  # 轮末还没接上可见增量的空白按尾随空白丢弃（trim）。
         if self._wrote and not self._marked and self._thought:
-            sys.stderr.write("[answer]\n")
-            sys.stderr.flush()
+            self._stderr("[answer]\n")
             self._marked = True
         if self._wrote:
-            sys.stdout.write("\n")
-            sys.stdout.flush()
+            self._stdout("\n")
         self._marked = False
         self._wrote = False
         self._thought = False
+        self._tool_step = None
+        self._tool_row_ids = set()
+        self._tool_row_indices = set()
+        self._tool_seen_indices = set()
+        self._tool_no_id_indices = set()
+        self._tool_failed = False
 
 
 def _print_new_replies(
@@ -848,6 +953,7 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         question_gate=STDIN_QUESTION_GATE,
         on_delta=renderer.text if renderer is not None else None,
         on_reasoning=renderer.reasoning if renderer is not None else None,
+        on_tool_delta=renderer.tool_delta if renderer is not None else None,
         on_step_end=renderer.on_step_end if renderer is not None else None,
     )
     if not prepared.resumed:
@@ -861,7 +967,7 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     print(f"会话 {prepared.log.session_id}", file=sys.stderr)
     # 工作区走 stderr（design D4）：默认模式下产物落在会话专属目录，人要知道在哪找。
     print(f"工作区 {prepared.settings.workspace}", file=sys.stderr)
-    prepared.log.subscribe(_tool_observer())
+    prepared.log.subscribe(_tool_observer(renderer))
 
     turns = 0
     turn_index = 1
