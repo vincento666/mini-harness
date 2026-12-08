@@ -40,8 +40,8 @@ curl -s -H "$AUTH" http://127.0.0.1:$PORT/sessions/$SID | python3 -m json.tool
 
 | 观察项 | 期望 | 实测 | 判定 |
 |---|---|---|---|
-| 列表 title | `$SID[:8]` | | |
-| 详情 title | 与列表相同 | | |
+| 列表 title | `$SID[:8]` | `"title": "86052430"`（SID=`86052430602d48b0885a51c0464b5bc3`） | PASS |
+| 详情 title | 与列表相同 | `"title": "86052430"`，与列表一致 | PASS |
 
 ## 场 2：首条消息与第二条不覆盖
 
@@ -80,9 +80,9 @@ curl -s -H "$AUTH" http://127.0.0.1:$PORT/sessions/$SIDB | \
 
 | 观察项 | 期望 | 实测 | 判定 |
 |---|---|---|---|
-| 折叠空白 | `帮我 修一下 这个 bug` | | |
-| 第二条不覆盖 | 同左 | | |
-| 首条 == id 前缀边界 | 不被第二条覆盖 | | |
+| 折叠空白 | `帮我 修一下 这个 bug` | 首条消息后 title=`'帮我 修一下 这个 bug'` | PASS |
+| 第二条不覆盖 | 同左 | 第二条消息后 title 仍为 `'帮我 修一下 这个 bug'` | PASS |
+| 首条 == id 前缀边界 | 不被第二条覆盖 | SIDB=`2c67b429...`，输出 `'2c67b429' 2c67b429` | PASS |
 
 ## 场 3：截断边界与码点
 
@@ -111,8 +111,8 @@ curl -s -H "$AUTH" http://127.0.0.1:$PORT/sessions/$S81 | \
 
 | 观察项 | 期望 | 实测 | 判定 |
 |---|---|---|---|
-| 80 码点 | `len == 80`，无 `…` | | |
-| 81 码点 | `len == 81`，以 `…` 结尾，前 80 码点不变 | | |
+| 80 码点 | `len == 80`，无 `…` | 输出 `80 False` | PASS |
+| 81 码点 | `len == 81`，以 `…` 结尾，前 80 码点不变 | 输出 `81 True True` | PASS |
 
 ## 场 4：空消息不占用标题
 
@@ -134,8 +134,8 @@ curl -s -H "$AUTH" http://127.0.0.1:$PORT/sessions/$SID4 | \
 
 | 观察项 | 期望 | 实测 | 判定 |
 |---|---|---|---|
-| 空消息状态 | 400 | | |
-| 最终 title | `真正的任务` | | |
+| 空消息状态 | 400 | `""` 与 `"   "` 均 `400`，body 均为 `{"code":"INVALID_ARGUMENT","detail":"content 必须是非空字符串"}` | PASS |
+| 最终 title | `真正的任务` | `'真正的任务'` | PASS |
 
 ## 场 5：技能命令取 raw_input
 
@@ -154,7 +154,7 @@ curl -s -H "$AUTH" http://127.0.0.1:$PORT/sessions/$SID2 | python3 -c 'import js
 
 | 观察项 | 期望 | 实测 | 判定 |
 |---|---|---|---|
-| 技能命令 title | `/review 检查一下` | | |
+| 技能命令 title | `/review 检查一下` | 命令 202 返回 `{"queued": false, "turn_id": "s1", "cursor": 2}`；title=`'/review 检查一下'` | PASS |
 
 ## 场 6：run 会话与纯空白 prompt
 
@@ -179,8 +179,8 @@ for item in json.load(sys.stdin)["sessions"]:
 
 | 观察项 | 期望 | 实测 | 判定 |
 |---|---|---|---|
-| run prompt title | `整理报告` | | |
-| 空白 prompt | id 前 8 位 | | |
+| run prompt title | `整理报告` | `cda7093e... '整理报告'`（status ended） | PASS |
+| 空白 prompt | id 前 8 位 | `f10089757ccb... 'f1008975'` | PASS |
 
 ## 场 7：子会话标题是委派任务
 
@@ -211,7 +211,7 @@ for item in json.load(sys.stdin)['sessions']:
 
 | 观察项 | 期望 | 实测 | 判定 |
 |---|---|---|---|
-| 子会话 title | `子任务` | | |
+| 子会话 title | `子任务` | 子会话 `7e6de7e3`（parent=`fbfc6d45`）title=`'子任务'` | PASS |
 
 ## 场 8：注入消息不生成标题
 
@@ -247,9 +247,34 @@ for item in json.load(sys.stdin)["sessions"]:
 
 | 观察项 | 期望 | 实测 | 判定 |
 |---|---|---|---|
-| 注入消息 title | `injected` | | |
+| 注入消息 title | `injected` | `injected-only 'injected'`（status ended，turns 1） | PASS |
 
 ## 总判定
 
-（执行者填写：场 1–8 逐场 PASS / FAIL / BLOCKED，附证据命令与关键输出；判决者独立复核后
-签字。表未填完不得归档。）
+**执行方式与偏差**（均未改动任何判据或期望）：
+- 场 0–5 与场 7 在**同一个 host 进程**内顺序执行（端口 19581）；场 6 单独起 host（19582），场 8 单独起
+  host（19583）。host 进程退出会把会话落成 `ended`，重启后再向旧会话发消息得到 404
+  `SESSION_NOT_FOUND`，因此依赖「会话仍活着」的场次不能跨进程重启。
+- `MAX_SESSIONS = 4`（`src/mini_harness/session/host.py`）限制同一 host 同时活着的会话数；本文场次
+  累计需开 7 个以上会话，故场 3–5 在每场观测完毕后用 `DELETE /sessions/{id}` 关闭会话再开下一个。
+  关闭只影响额度，不影响各场的标题观测。
+- 临时目录：`/tmp/uat-title3.7F1JHp/`；fixture、技能、会话日志均在其中，未写入仓库。
+
+**逐场结果**：场 1 PASS · 场 2 PASS（含 id 前缀边界）· 场 3 PASS · 场 4 PASS · 场 5 PASS ·
+场 6 PASS · 场 7 PASS · 场 8 PASS。全部 8 场均无可复现的偏差，无 BLOCKED。
+
+**证据要点**：
+- 场 1：`GET /sessions` 与 `GET /sessions/86052430602d48b0885a51c0464b5bc3` 的 title 都是 `86052430`，
+  其余字段（status/workspace/created_at/last_seq/turns/parent_session_id/depth）两处一致。
+- 场 2：首条 `"  帮我\n修一下   这个 bug  "` → `'帮我 修一下 这个 bug'`；第二条后不变；
+  首条恰为 `2c67b429` 的边界会话输出 `'2c67b429' 2c67b429`。
+- 场 3：80 码点 `80 False`；81 码点 `81 True True`。
+- 场 4：两次空消息均 `400 INVALID_ARGUMENT`；随后 `'真正的任务'`。
+- 场 5：技能命令 title `'/review 检查一下'`。
+- 场 6：`'整理报告'` 与 `'f1008975'`（空白 prompt）。
+- 场 7：子会话 `7e6de7e3`（parent=`fbfc6d45`）title `'子任务'`。
+- 场 8：`injected-only` title `'injected'`。
+
+**总判定：全部 PASS。**
+
+执行者/判决者：独立 UAT 代理（非实现者）　日期：2026-12-08

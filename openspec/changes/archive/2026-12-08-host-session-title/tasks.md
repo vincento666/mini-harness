@@ -46,11 +46,11 @@
 
 ## 5. 收尾
 
-- [ ] 5.1 真实端点验收：真实 host + mock provider 造会话，跑 1–4 组判据（产物
+- [x] 5.1 真实端点验收：真实 host + mock provider 造会话，跑 1–4 组判据（产物
   `docs/verification/host-session-title-real-endpoint.md`）
-- [ ] 5.2 UAT 验收（独立代理跑与独立判决；场次 `docs/verification/host-session-title-uat.md`）
-- [ ] 5.3 变异测试一轮，记录 `docs/verification/host-session-title-mutation.md`
-- [ ] 5.4 Learning Gate：写入 `docs/lessons.md` 收件箱或 `NO-PROMOTION`
-- [ ] 5.5 文档收尾：`docs/prd-web-shell.md` OQ2 记落地结论（PRD:331 的「20 字」与 80 码点
+- [x] 5.2 UAT 验收（独立代理跑与独立判决；场次 `docs/verification/host-session-title-uat.md`）
+- [x] 5.3 变异测试一轮，记录 `docs/verification/host-session-title-mutation.md`
+- [x] 5.4 Learning Gate：`NO-PROMOTION`（收件箱仍超 15 条；本轮无新的可执行项）
+- [x] 5.5 文档收尾：`docs/prd-web-shell.md` OQ2 记落地结论（PRD:331 的「20 字」与 80 码点
   对齐），`docs/reference/runtime-layers-and-control-plane.md` 的字段清单补 `title`，
   `docs/CURRENT.md` 归档条目

@@ -166,7 +166,7 @@ fold：
 
 ```text
 状态层（壳的投影）
-├─ GET /sessions           会话列表：status / workspace / last_seq / turns
+├─ GET /sessions           会话列表：title / status / workspace / last_seq / turns
 ├─ GET /sessions/{id}      单会话状态
 ├─ GET /events             durable 帧流（含内部记录）
 ├─ approval/request        UI 弹审批
