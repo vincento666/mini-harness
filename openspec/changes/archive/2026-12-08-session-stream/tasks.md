@@ -72,9 +72,9 @@
 
 ## 7. 收尾
 
-- [ ] 7.1 真实端点验收：真实 provider 跑一轮带工具与思考的会话，核对 host / `serve --stream`
+- [x] 7.1 真实端点验收：真实 provider 跑一轮带工具与思考的会话，核对 host / `serve --stream`
   帧序列与日志（产物 `docs/verification/session-stream-real-endpoint.md`）
-- [ ] 7.2 UAT 验收（独立代理跑与独立判决；场次 `docs/verification/session-stream-uat.md`）
-- [ ] 7.3 变异测试一轮，记录 `docs/verification/session-stream-mutation.md`
-- [ ] 7.4 Learning Gate：可执行项 / 判断项 / 一次性项；没有就 `NO-PROMOTION`
-- [ ] 7.5 文档收尾：`docs/CURRENT.md` 归档条目、`docs/prd-web-shell.md` F4 落地结论
+- [x] 7.2 UAT 验收（独立代理跑与独立判决；场次 `docs/verification/session-stream-uat.md`）
+- [x] 7.3 变异测试一轮，记录 `docs/verification/session-stream-mutation.md`
+- [x] 7.4（NO-PROMOTION：收件箱仍超 15 条） Learning Gate：可执行项 / 判断项 / 一次性项；没有就 `NO-PROMOTION`
+- [x] 7.5 文档收尾：`docs/CURRENT.md` 归档条目、`docs/prd-web-shell.md` F4 落地结论

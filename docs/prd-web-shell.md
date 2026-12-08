@@ -15,7 +15,7 @@
 | 能力 | 现状 |
 |---|---|
 | 宿主会话 API（H1） | `minihns host`：常驻多会话 HTTP 服务，Bearer token 鉴权，13 个端点（§附录 B） |
-| 流式与事件回显（H2） | SSE 事件流（durable 帧 + ephemeral `model/delta` / `reasoning/delta`），游标续读，`stream/end` 终止语义 |
+| 流式与事件回显（H2） | SSE 事件流（durable 帧 + ephemeral `model/delta` / `reasoning/delta` + `model/chunk`），游标续读，`stream/end` 终止语义；四入口（chat / run / serve / host）共用会话层 chunk 流，`serve --stream` 与 host 帧序列等价（2026-12-09 `session-stream`） |
 | 事件词表 | 27 个具体事件类型 + `error/*` 开放命名空间，schema v2，只追加日志为唯一真源 |
 | 投影框架 | `GET /projections/{name}`，现只有 `todos`；壳按已定契约做「客户端过滤 + 客户端投影」 |
 | 工具面 | bash（进程收容 M15a）、文件 read/write/edit（写前必读 CAS + 围栏）、memory（read/append/replace/write/search/delete + topic）、goal 三工具、todo/plan/ask_user/present（M14c）、技能 |
