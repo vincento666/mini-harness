@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
+from mini_harness.events import read_events
+from mini_harness.loop import run_turn
+from mini_harness.provider import AssistantTurn, FixtureProvider, ProviderFailure
 from mini_harness.session.stream import (
     ChunkProducer,
     SessionStream,
     StreamChunk,
 )
+from mini_harness.tools import ToolRegistry
+from tool_harness import build_session_env, run_session_fixture
 
 
 async def _collect(stream: SessionStream) -> list[StreamChunk]:
@@ -247,3 +253,142 @@ async def test_full_queue_drops_oldest_without_raising() -> None:
     assert kept[-1].text == "x"
     # 队列里剩下的仍是同一块的片段：丢帧只截断，不换块。
     assert all(chunk.block_index == 0 for chunk in kept)
+
+
+class _SinkSpyProvider:
+    """记录步循环交来的三条 sink；按 reasoning → tool → text 的顺序各发一段。"""
+
+    def __init__(self, *, fail: bool = False, cancel: bool = False) -> None:
+        self.sinks: tuple[object, object, object] = (None, None, None)
+        self._fail = fail
+        self._cancel = cancel
+
+    async def generate(
+        self,
+        messages: object,
+        tools: object,
+        signal: asyncio.Event,
+        on_delta: object = None,
+        on_reasoning: object = None,
+        on_tool_delta: object = None,
+    ) -> AssistantTurn | ProviderFailure:
+        self.sinks = (on_delta, on_reasoning, on_tool_delta)
+        if callable(on_reasoning):
+            await on_reasoning("", 0, "想")
+        if callable(on_tool_delta):
+            await on_tool_delta("", 0, "c1", "read", "{")
+        if callable(on_delta):
+            await on_delta("答")
+        if self._fail:
+            return ProviderFailure("PROVIDER_ERROR", "上游挂了")
+        if self._cancel:
+            signal.set()
+        return AssistantTurn(content="答", finish_reason="stop")
+
+
+async def test_step_loop_installs_three_sinks_only_when_stream_is_set(tmp_path: Path) -> None:
+    provider = _SinkSpyProvider()
+    _log, env = build_session_env(tmp_path, "s-no-stream", provider)
+
+    await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
+
+    assert provider.sinks == (None, None, None)
+
+
+async def test_step_loop_turns_provider_sinks_into_chunks(tmp_path: Path) -> None:
+    stream = SessionStream()
+    received = await _collect(stream)
+    provider = _SinkSpyProvider()
+
+    _log, env = build_session_env(tmp_path, "s-stream-on", provider, stream=stream)
+    await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
+
+    assert provider.sinks[0] is not None
+    assert provider.sinks[1] is not None
+    assert provider.sinks[2] is not None
+    assert _shape(received) == [
+        ("block-start", 0),
+        ("reasoning-delta", 0),
+        ("block-end", 0),
+        ("block-start", 1),
+        ("tool-call-delta", 1),
+        ("block-start", 2),
+        ("text-delta", 2),
+        ("block-end", 1),
+        ("block-end", 2),
+    ]
+    assert [chunk.step_id for chunk in received] == ["t1"] * len(received)
+
+
+async def test_stream_without_consumers_still_records_durable_streamed_facts(
+    tmp_path: Path,
+) -> None:
+    log, _outcome = await run_session_fixture(
+        tmp_path,
+        "s-headless-stream",
+        FixtureProvider(entries=[{"content": "答", "finish_reason": "stop", "deltas": ["答"]}]),
+        registry=ToolRegistry(),
+        stream=SessionStream(),
+    )
+    response = next(record for record in read_events(log.path) if record.type == "model/response")
+
+    assert response.payload["streamed"] is True
+    assert response.payload["first_token_ms"] is not None
+
+
+async def test_empty_text_delta_produces_no_chunk_and_stays_unstreamed(tmp_path: Path) -> None:
+    stream = SessionStream()
+    received = await _collect(stream)
+    log, _outcome = await run_session_fixture(
+        tmp_path,
+        "s-empty-delta",
+        FixtureProvider(entries=[{"content": "答", "finish_reason": "stop", "deltas": [""]}]),
+        registry=ToolRegistry(),
+        stream=stream,
+    )
+    response = next(record for record in read_events(log.path) if record.type == "model/response")
+
+    assert received == []
+    assert response.payload["streamed"] is False
+    assert response.payload["first_token_ms"] is None
+
+
+async def test_provider_failure_closes_the_open_block(tmp_path: Path) -> None:
+    stream = SessionStream()
+    received = await _collect(stream)
+
+    _log, env = build_session_env(
+        tmp_path, "s-stream-fail", _SinkSpyProvider(fail=True), stream=stream
+    )
+    await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
+
+    assert _shape(received) == [
+        ("block-start", 0),
+        ("reasoning-delta", 0),
+        ("block-end", 0),
+        ("block-start", 1),
+        ("tool-call-delta", 1),
+        ("block-start", 2),
+        ("text-delta", 2),
+        ("block-end", 1),
+        ("block-end", 2),
+    ]
+
+
+async def test_cancel_after_streaming_closes_the_open_block_without_fake_delta(
+    tmp_path: Path,
+) -> None:
+    stream = SessionStream()
+    received = await _collect(stream)
+
+    _log, env = build_session_env(
+        tmp_path, "s-stream-cancel", _SinkSpyProvider(cancel=True), stream=stream
+    )
+    await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
+
+    types = [chunk.type for chunk in received]
+    assert types[-1] == "block-end"
+    assert types.count("block-end") == 3
+    # 取消没有补任何 provider 没发过的文本。
+    assert [chunk.text for chunk in received if chunk.type == "text-delta"] == ["答"]
+    assert [chunk.text for chunk in received if chunk.type == "reasoning-delta"] == ["想"]

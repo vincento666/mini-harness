@@ -34,6 +34,7 @@ from tool_harness import (
     call_ids,
     result_outcomes,
     run_session_fixture,
+    sink_stream,
     tool_call,
     turn_entry,
 )
@@ -354,7 +355,7 @@ async def test_the_turn_loop_passes_a_delta_sink_to_the_provider(tmp_path: Path)
         tmp_path,
         "s-delta",
         provider,
-        on_delta=sink,
+        stream=sink_stream(text=sink),
         max_steps=8,
     )
 
@@ -398,7 +399,7 @@ async def test_a_provider_aborted_stream_turn_ends_aborted(tmp_path: Path) -> No
         _AbortStreamProvider(cancel),
         registry=ToolRegistry(),
         cancel=cancel,
-        on_delta=sink,
+        stream=sink_stream(text=sink),
         max_steps=8,
     )
 
@@ -490,7 +491,7 @@ async def test_a_cancel_during_stream_writes_an_interrupted_response(tmp_path: P
         _CancelDuringGenerate(cancel),
         registry=ToolRegistry(),
         cancel=cancel,
-        on_delta=sink,
+        stream=sink_stream(text=sink),
         max_steps=8,
     )
 
@@ -1144,7 +1145,7 @@ async def test_a_cancel_without_deltas_keeps_the_full_response(tmp_path: Path) -
         _CancelWithoutDeltaProvider(cancel),
         registry=ToolRegistry(),
         cancel=cancel,
-        on_delta=sink,
+        stream=sink_stream(text=sink),
         max_steps=8,
     )
 
@@ -1227,7 +1228,7 @@ async def test_cancel_with_reasoning_prefix_writes_interrupted_reasoning_block(
         _ReasoningCancelProvider(cancel),
         registry=ToolRegistry(),
         cancel=cancel,
-        on_reasoning=lambda *_args: asyncio.sleep(0),
+        stream=sink_stream(reasoning=lambda *_args: asyncio.sleep(0)),
         max_steps=4,
     )
 
@@ -1247,7 +1248,7 @@ async def test_schema_failure_with_prefix_writes_attempt_not_response(
         "s-schema-prefix",
         _SchemaAfterTextProvider(),
         registry=ToolRegistry(),
-        on_delta=lambda *_args: asyncio.sleep(0),
+        stream=sink_stream(text=lambda *_args: asyncio.sleep(0)),
         max_steps=4,
     )
 
@@ -1306,8 +1307,7 @@ async def test_reasoning_does_not_reach_the_text_sink(tmp_path: Path) -> None:
         "s-reasoning-sink",
         provider,
         registry=ToolRegistry(),
-        on_delta=text,
-        on_reasoning=reasoning,
+        stream=sink_stream(text=text, reasoning=reasoning),
         max_steps=2,
     )
 
@@ -1353,7 +1353,7 @@ async def test_tool_delta_sink_receives_the_current_step_id(tmp_path: Path) -> N
         seen.append((step_id, index, call_id, name, fragment))
 
     _log, env = build_session_env(
-        tmp_path, "s-tool-delta-step", _ToolDeltaProvider(), on_tool_delta=sink
+        tmp_path, "s-tool-delta-step", _ToolDeltaProvider(), stream=sink_stream(tool=sink)
     )
     await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
 
@@ -1371,7 +1371,7 @@ async def test_tool_only_deltas_then_an_abort_write_no_response(tmp_path: Path) 
         tmp_path,
         "s-tool-delta-abort",
         _ToolDeltaProvider(aborted=True),
-        on_tool_delta=sink,
+        stream=sink_stream(tool=sink),
     )
     outcome = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
     records = read_events(log.path)
@@ -1393,7 +1393,7 @@ async def test_tool_only_deltas_do_not_mark_the_step_as_streamed(tmp_path: Path)
         tmp_path,
         "s-tool-delta-streamed",
         _ToolDeltaProvider(cancel_after=True),
-        on_tool_delta=sink,
+        stream=sink_stream(tool=sink),
     )
     await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
     response = next(record for record in read_events(log.path) if record.type == "model/response")
@@ -1416,7 +1416,7 @@ async def test_a_tool_delta_sink_does_not_change_the_log(tmp_path: Path) -> None
         tmp_path,
         "s-tool-delta-on",
         FixtureProvider(entries=list(entries)),
-        on_tool_delta=sink,
+        stream=sink_stream(tool=sink),
     )
     await run_turn(env=env_without, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
     await run_turn(env=env_with, turn_id="s1", first_step_index=1, cancel=asyncio.Event())

@@ -25,6 +25,7 @@ from tool_harness import (
     cancel_after,
     file_registry,
     run_session_fixture,
+    sink_stream,
     timed_registry,
     tool_call,
     turn_entry,
@@ -72,7 +73,7 @@ async def test_replay_is_equal_with_and_without_streaming(tmp_path: Path) -> Non
         "s-stream",
         FixtureProvider(entries=entries),
         session_dir=tmp_path / "stream-sessions",
-        on_delta=sink,
+        stream=sink_stream(text=sink),
         max_steps=8,
     )
 

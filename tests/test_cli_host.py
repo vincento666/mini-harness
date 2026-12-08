@@ -417,6 +417,23 @@ def test_a_cursor_resumes_without_gaps(tmp_path: Path) -> None:
         _stop(process)
 
 
+def _parse_sse(lines: Iterable[str]) -> list[dict[str, str]]:
+    """把一串 SSE 行切成帧：空行结束一帧，`字段名: 值`。"""
+    frames: list[dict[str, str]] = []
+    fields: dict[str, str] = {}
+    for line in lines:
+        if not line:
+            if fields:
+                frames.append(fields)
+                fields = {}
+            continue
+        name, _, value = line.partition(":")
+        fields[name] = value.removeprefix(" ")
+    if fields:
+        frames.append(fields)
+    return frames
+
+
 def _next_frame(lines: Iterable[str]) -> dict[str, str]:
     fields: dict[str, str] = {}
     for line in lines:
@@ -832,6 +849,242 @@ def test_the_event_stream_mixes_durable_and_delta_frames(tmp_path: Path) -> None
         assert "model/delta" not in log.read_text(encoding="utf-8")
     finally:
         _stop(process)
+
+
+def test_host_emits_model_chunks_before_tool_call(tmp_path: Path) -> None:
+    """`model/chunk` 在 `tool/call` 之前到达；帧无 `id`、不落日志；兼容 reasoning 帧仍在。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "a.md").write_text("alpha\n", encoding="utf-8")
+    fixture = tmp_path / "chunks.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "content": "",
+                    "finish_reason": "tool_calls",
+                    "reasoning_deltas": ["想"],
+                    "tool_calls": [
+                        {"id": "c1", "name": "read", "arguments": {"file_path": "a.md"}}
+                    ],
+                    "tool_deltas": [{"index": 0, "arguments": '{"file_path"'}],
+                },
+                {"content": "完成", "finish_reason": "stop"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--workspace", str(workspace)
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            session_id = _create_session(client, workspace, fixture)
+            with client.stream(
+                "GET", f"/sessions/{session_id}/events", headers=_headers()
+            ) as response:
+                lines = response.iter_lines()
+                assert _next_frame(lines)["event"] == "session/start"
+                client.post(
+                    f"/sessions/{session_id}/messages",
+                    headers=_headers(),
+                    json={"content": "任务"},
+                )
+                frames: list[dict[str, str]] = []
+                while True:
+                    frame = _next_frame(lines)
+                    frames.append(frame)
+                    if frame["event"] == "tool/call":
+                        break
+
+        events = [frame["event"] for frame in frames]
+        chunk_indexes = [index for index, name in enumerate(events) if name == "model/chunk"]
+        assert chunk_indexes
+        assert events.index("model/request") < chunk_indexes[0]
+        assert chunk_indexes[-1] < events.index("tool/call")
+        assert all("id" not in frame for frame in frames if frame["event"] == "model/chunk")
+
+        chunks = [json.loads(frame["data"]) for frame in frames if frame["event"] == "model/chunk"]
+        tool_deltas = [chunk for chunk in chunks if chunk["type"] == "tool-call-delta"]
+        assert tool_deltas == [
+            {
+                "type": "tool-call-delta",
+                "step_id": "t1",
+                "block_index": 1,
+                "index": 0,
+                "call_id": "c1",
+                "name": "read",
+                "fragment": '{"file_path"',
+            }
+        ]
+        starts = sorted(chunk["block_index"] for chunk in chunks if chunk["type"] == "block-start")
+        ends = sorted(chunk["block_index"] for chunk in chunks if chunk["type"] == "block-end")
+        assert starts == ends == [0, 1]
+
+        reasoning = [
+            json.loads(frame["data"]) for frame in frames if frame["event"] == "reasoning/delta"
+        ]
+        assert [item["text"] for item in reasoning] == ["想"]
+        assert all(item["kind"] == "reasoning" for item in reasoning)
+        assert all("id" not in frame for frame in frames if frame["event"] == "reasoning/delta")
+
+        log = session_dir / f"{session_id}.jsonl"
+        assert "model/chunk" not in log.read_text(encoding="utf-8")
+    finally:
+        _stop(process)
+
+
+def _normalized_frames(frames: list[dict[str, str]]) -> list[tuple[str, object]]:
+    """跨入口比较用：去掉每条记录的会话标识与时间，归一化首 token；保留 chunk 载荷原样。
+
+    入口派生差异不进比较：host 由人发消息、写 `user/message`，且多挂 `present` / `ask_user`
+    两个宿主工具，所以 `session/start`、`user/message` 与 `context/assembled`（系统提示与
+    指纹随工具集变）整体排除；流式帧与其余 durable 事件必须逐项相等。
+    """
+    normalized: list[tuple[str, object]] = []
+    for frame in frames:
+        if frame["event"] in {"session/start", "user/message", "context/assembled"}:
+            continue
+        data = json.loads(frame["data"])
+        if frame["event"] == "model/chunk":
+            normalized.append((frame["event"], data))
+            continue
+        data.pop("session_id", None)
+        data.pop("ts", None)
+        data.pop("seq", None)
+        payload = data.get("payload")
+        if isinstance(payload, dict) and data.get("type") == "model/response":
+            payload.pop("first_token_ms", None)
+        if isinstance(payload, dict) and data.get("type") == "model/request":
+            payload.pop("tools", None)
+        normalized.append((frame["event"], data))
+    return normalized
+
+
+def test_serve_stream_matches_host_frame_sequence(tmp_path: Path) -> None:
+    """同一 fixture：`serve --stream` 与 host 的 durable + 兼容 delta + chunk 帧逐项相等。
+
+    第一步跑一条 3 秒的 bash，给 serve 的客户端留出在增量产生之前连上的窗口。
+    """
+    fixture = tmp_path / "parity.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "content": "先等一会",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": "c1", "name": "bash", "arguments": {"command": "python slowly.py"}}
+                    ],
+                },
+                {
+                    "content": "答案",
+                    "deltas": ["答", "案"],
+                    "reasoning_deltas": ["想", "一下"],
+                    "finish_reason": "stop",
+                },
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    slow_script = "import time\n\ntime.sleep(3)\n"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "slowly.py").write_text(slow_script, encoding="utf-8")
+
+    host_port = _free_port()
+    host = _start_host(
+        tmp_path,
+        host_port,
+        HOST_TOKEN,
+        "--session-dir",
+        str(tmp_path / "host-sessions"),
+        "--allow-auto-approval",
+    )
+    try:
+        _wait_for_health(host_port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{host_port}", timeout=60.0
+        ) as client:
+            session_id = _create_session(client, workspace, fixture, approval="auto")
+            with client.stream(
+                "GET", f"/sessions/{session_id}/events", headers=_headers()
+            ) as response:
+                lines = response.iter_lines()
+                assert _next_frame(lines)["event"] == "session/start"
+                client.post(
+                    f"/sessions/{session_id}/messages",
+                    headers=_headers(),
+                    json={"content": "任务"},
+                )
+                host_frames: list[dict[str, str]] = []
+                while True:
+                    frame = _next_frame(lines)
+                    host_frames.append(frame)
+                    if frame["event"] == "turn/end":
+                        break
+                # host 的 `stream/end(session_ended)` 由显式关闭触发（serve 由进程收尾触发）。
+                assert (
+                    client.delete(f"/sessions/{session_id}", headers=_headers()).status_code == 200
+                )
+                while True:
+                    frame = _next_frame(lines)
+                    host_frames.append(frame)
+                    if frame["event"] == "stream/end":
+                        break
+    finally:
+        _stop(host)
+
+    serve_dir = tmp_path / "serve"
+    serve_dir.mkdir()
+    (serve_dir / "slowly.py").write_text(slow_script, encoding="utf-8")
+    serve_port = _free_port()
+    serve = _cli_process(
+        "serve",
+        "--http",
+        "--stream",
+        "-p",
+        "任务",
+        "--port",
+        str(serve_port),
+        "--provider",
+        "mock",
+        "--fixture",
+        str(fixture),
+        "--workspace",
+        str(workspace),
+        "--yes",
+        cwd=serve_dir,
+    )
+    try:
+        with httpx.Client(trust_env=False, timeout=60.0) as client:
+            deadline = time.monotonic() + 15.0
+            serve_frames: list[dict[str, str]] = []
+            while time.monotonic() < deadline:
+                try:
+                    with client.stream("GET", f"http://127.0.0.1:{serve_port}/events") as response:
+                        serve_frames = _parse_sse(response.iter_lines())
+                    break
+                except httpx.HTTPError:
+                    time.sleep(0.05)
+            assert serve_frames, "serve 没有在超时内给出事件流"
+    finally:
+        # serve 收尾会自己退出；等它正常结束而不是 SIGTERM，否则子进程的覆盖率 partial 写不下来。
+        try:
+            serve.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            _stop(serve)
+
+    assert _normalized_frames(serve_frames) == _normalized_frames(host_frames)
+    assert serve_frames[-1]["event"] == "stream/end"
+    assert json.loads(serve_frames[-1]["data"]) == {"reason": "session_ended"}
 
 
 def test_reasoning_delta_is_a_separate_ephemeral_frame(tmp_path: Path) -> None:
@@ -2307,7 +2560,11 @@ def test_host_starts_and_health_is_public(tmp_path: Path) -> None:
         response = _wait_for_health(port)
 
         assert response.status_code == 200
-        assert response.json() == {"protocol": 1, "sessions": 0, "features": ["delta"]}
+        assert response.json() == {
+            "protocol": 1,
+            "sessions": 0,
+            "features": ["delta", "chunks"],
+        }
     finally:
         _stop(process)
 

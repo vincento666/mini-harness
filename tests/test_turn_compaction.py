@@ -21,7 +21,7 @@ from mini_harness.loop import ENTRY_RUN, run_turn, start_session
 from mini_harness.provider import FixtureProvider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, ToolSpec
 from mini_harness.tools import ToolRegistry
-from tool_harness import build_session_env, run_fixture_session, run_session_fixture
+from tool_harness import build_session_env, run_fixture_session, run_session_fixture, sink_stream
 
 # 触发线 4364（`W - O - 65536` 比 `W * 0.8` 小）、保留预算 11200。
 TIGHT_WINDOW = 70000
@@ -551,7 +551,7 @@ async def test_the_retry_first_token_belongs_to_the_retry_request(tmp_path: Path
             fail_plain_call=2,
         ),
         max_steps=3,
-        on_delta=sink,
+        stream=sink_stream(text=sink),
     )
     response = next(
         record
@@ -718,8 +718,7 @@ async def test_the_summary_request_gets_no_sinks(tmp_path: Path) -> None:
         max_steps=3,
         window=TIGHT_WINDOW,
         reserve=TIGHT_RESERVE,
-        on_delta=on_delta,
-        on_tool_delta=on_tool_delta,
+        stream=sink_stream(text=on_delta, tool=on_tool_delta),
     )
 
     summary_index = next(

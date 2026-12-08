@@ -103,12 +103,12 @@ host SHALL 继续发既有的 `model/delta` / `reasoning/delta` 兼容帧，并�
 
 ### Requirement: 入口对齐
 
-同一份 fixture 下，四个入口 SHALL 产生相同的日志事件类型与载荷；比较时 SHALL 排除整条 `session/start`（`entry` / `prompt` / `capabilities` / `components` 天然不同），并把 `model/response.first_token_ms` 归一化（它是每 run 的单调时钟值）。四入口 SHALL 产生逐项相同的 chunk 序列。`run --events jsonl --stream` 的记录 SHALL 与 host 的 durable 帧逐字段相等（同样归一化 `first_token_ms`）。`serve --stream` 与 host 的帧序列 SHALL 相等（允许 host 的 `snapshot` / `session/projection` 仅在对应请求下出现）。
+同一份 fixture 下，四个入口 SHALL 产生相同的日志事件类型与载荷；比较时 SHALL 排除入口派生差异：整条 `session/start`（`entry` / `prompt` / `capabilities` / `components` / `tools` 天然不同）、`user/message`（host 由人发消息、run/serve 的 prompt 在 `session/start` 里）、`context/assembled` 的系统提示与 `header_fingerprint`、`model/request.tools`（host 多挂 `present` / `ask_user` 两个宿主工具）；并把 `model/response.first_token_ms` 归一化（它是每 run 的单调时钟值）。除这些入口派生项外，durable 事件与 chunk 序列 SHALL 逐项相同。`run --events jsonl --stream` 的记录 SHALL 与 host 的 durable 帧逐字段相等（同样归一化上述项）。`serve --stream` 与 host 的帧序列 SHALL 相等（允许 host 的 `snapshot` / `session/projection` 仅在对应请求下出现）。
 
 #### Scenario: 四个入口的日志一致
 
 - **WHEN** 同一 fixture 分别经 `run --stream --events jsonl`、`chat --stream`、`serve --stream`、`host` 跑完同样的一轮
-- **THEN** 四份日志的事件类型与载荷排除 `session/start`、归一化 `first_token_ms` 后逐点相同，且都没有 chunk 记录
+- **THEN** 四份日志的事件类型与载荷排除上述入口派生项后逐点相同，且都没有 chunk 记录
 
 #### Scenario: chunk 序列一致
 

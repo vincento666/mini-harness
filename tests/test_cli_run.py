@@ -9,6 +9,7 @@ import os
 import signal
 import socket
 import socketserver
+import subprocess
 import sys
 import threading
 import time
@@ -526,6 +527,59 @@ def test_run_stream_with_events_jsonl_keeps_stdout_to_durable_log(tmp_path: Path
     assert stdout_events == log_events
     assert payload["streamed"] is True
     assert payload["first_token_ms"] is not None
+
+
+def test_run_stream_does_not_change_the_durable_log(tmp_path: Path) -> None:
+    """`--stream` 只动 ephemeral 增量：日志除 `streamed` / `first_token_ms` 外逐点相同。"""
+    fixture = _stream_fixture(tmp_path)
+    plain_dir = tmp_path / "plain"
+    streamed_dir = tmp_path / "streamed"
+    plain_dir.mkdir()
+    streamed_dir.mkdir()
+    plain = _cli(
+        "run",
+        "-p",
+        "任务",
+        "--provider",
+        "mock",
+        "--fixture",
+        fixture,
+        "--workspace",
+        str(tmp_path),
+        "--events",
+        "jsonl",
+        cwd=plain_dir,
+    )
+    streamed = _cli(
+        "run",
+        "--stream",
+        "-p",
+        "任务",
+        "--provider",
+        "mock",
+        "--fixture",
+        fixture,
+        "--workspace",
+        str(tmp_path),
+        "--events",
+        "jsonl",
+        cwd=streamed_dir,
+    )
+
+    def normalize(result: subprocess.CompletedProcess[str]) -> list[dict[str, object]]:
+        records = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+        for record in records:
+            record.pop("session_id", None)
+            record.pop("ts", None)
+            payload = record.get("payload")
+            if isinstance(payload, dict) and record.get("type") == "model/response":
+                payload.pop("first_token_ms", None)
+                payload.pop("streamed", None)
+        return records
+
+    assert plain.returncode == 0
+    assert streamed.returncode == 0
+    assert normalize(streamed) == normalize(plain)
 
 
 def test_api_key_from_the_environment_never_reaches_log_or_stdout(tmp_path: Path) -> None:

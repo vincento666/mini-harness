@@ -13,7 +13,8 @@ from pathlib import Path
 
 from aiohttp import web
 
-from mini_harness.events import EventRecord, LogReadFailure, LogTail
+from mini_harness.events import EventLog, EventRecord, LogReadFailure, LogTail, read_events
+from mini_harness.session.stream import SessionStream, StreamChunk
 
 # 默认监听地址。19387 是 DSH 的 desktop profile 在这台机器上的端口
 # （`dsh-desktop-host/lib/index.js:231-235`），mini 故意错开，免得两个 harness 抢同一个端口。
@@ -62,6 +63,88 @@ def stream_end_frame(payload: dict[str, object]) -> bytes:
     return f"event: stream/end\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
 
+def delta_frame(payload: dict[str, object]) -> bytes:
+    """兼容旧客户端的 ephemeral 增量帧：无 `id`，不落日志。"""
+    event = "reasoning/delta" if payload.get("kind") == "reasoning" else "model/delta"
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
+
+
+def chunk_frame(chunk: StreamChunk) -> bytes:
+    """`model/chunk`：会话层 chunk 的 SSE 编码，无 `id`、不参与 `Last-Event-ID`。"""
+    return (
+        f"event: model/chunk\ndata: {json.dumps(chunk.payload(), ensure_ascii=False)}\n\n"
+    ).encode()
+
+
+class DeltaProjection:
+    """把一条 chunk 投影成兼容 delta 帧 + `model/chunk` 帧；不持有计数。
+
+    兼容帧的 `index` 取 chunk 的 `legacy_index`（生产者在会话级计数），所以中途
+    连接的客户端不会从 0 重来（design D3）。
+    """
+
+    def frames(self, chunk: StreamChunk) -> list[bytes]:
+        if chunk.type == "text-delta":
+            return [
+                delta_frame(
+                    {
+                        "step_id": chunk.step_id,
+                        "index": chunk.legacy_index,
+                        "text": chunk.text,
+                    }
+                ),
+                chunk_frame(chunk),
+            ]
+        if chunk.type == "reasoning-delta":
+            return [
+                delta_frame(
+                    {
+                        "step_id": chunk.step_id,
+                        "index": chunk.legacy_index,
+                        "text": chunk.text,
+                        "kind": "reasoning",
+                    }
+                ),
+                chunk_frame(chunk),
+            ]
+        return [chunk_frame(chunk)]
+
+
+class StreamPump:
+    """一条 SSE 连接的 chunk 队列：把已排队的 chunk 编成帧，按需冲刷。
+
+    `model/request` 写出之前，该步的 chunk 不冲刷：chunk 是 provider 调用期间产生的，
+    必须排在请求之后（design D3）。调用方在写出 `model/request` 后调 `begin_step`。
+    """
+
+    def __init__(self, stream: SessionStream) -> None:
+        self._stream = stream
+        self._queue = stream.subscribe()
+        self._projection = DeltaProjection()
+        self._requested: set[str] = set()
+
+    def begin_step(self, step_id: str) -> None:
+        """这一步的 durable `model/request` 已经写出：它的 chunk 从此可以冲刷。"""
+        self._requested.add(step_id)
+
+    def drain_chunks(self) -> list[bytes]:
+        frames: list[bytes] = []
+        held: list[StreamChunk] = []
+        while not self._queue.empty():
+            chunk = self._queue.get_nowait()
+            if chunk.step_id in self._requested:
+                frames.extend(self._projection.frames(chunk))
+            else:
+                held.append(chunk)
+        # 未到公开时机的 chunk 按原序放回；本连接刚清空过队列，不会溢出。
+        for chunk in held:
+            self._queue.put_nowait(chunk)
+        return frames
+
+    def close(self) -> None:
+        self._stream.unsubscribe(self._queue)
+
+
 def _cursor(request: web.Request) -> int:
     """读出续读游标：`?from=<seq>` 覆盖 `Last-Event-ID`，两者都没有时从第一条记录开始。
 
@@ -82,19 +165,37 @@ def _cursor(request: web.Request) -> int:
 class ServeServer:
     """一个进程一个会话：HTTP 层是那份日志的实时投影。"""
 
-    def __init__(self, *, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
+    def __init__(
+        self,
+        *,
+        host: str = DEFAULT_HOST,
+        port: int = DEFAULT_PORT,
+        stream: SessionStream | None = None,
+    ) -> None:
         self.host = host
         self.port = port
+        # `--stream` 时非空：订阅进程内 EventLog 与会话 chunk，收尾发 `stream/end`。
+        self._stream = stream
         # 会话收尾时置位：事件流跟到这一位就结束，进程跟着结束。
         self.session_finished = asyncio.Event()
         self._application = web.Application()
         self._application.router.add_get(EVENTS_PATH, self._events)
         self._runner: web.AppRunner | None = None
         self._log_path: Path | None = None
+        self._log: EventLog | None = None
 
     def attach(self, log_path: Path) -> None:
         """把这份日志交给事件流。绑定在先、日志在后（design D3），所以这是分开的两步。"""
         self._log_path = log_path
+
+    def attach_live(self, log: EventLog) -> None:
+        """`--stream` 模式：除路径外还要进程内 EventLog，用来订阅 durable 与 chunk。
+
+        进程内订阅保证「先写 `model/request`、再冲刷 chunk、再写 `model/response`」的因果
+        顺序；不订阅时退回文件轮询（默认路径，帧序列与之前逐点相同）。
+        """
+        self._log = log
+        self._log_path = log.path
 
     async def bind(self) -> BindFailure | None:
         """绑定并接收连接。端口被占时 `TCPSite.start()` 里的 `create_server` 抛 `OSError`。
@@ -117,6 +218,8 @@ class ServeServer:
         """`GET /events`：从日志开头跟到会话收尾，一条记录一帧。"""
         # 绑定与 `attach` 之间没有 await，请求处理器不可能在日志存在之前跑起来。
         assert self._log_path is not None
+        if self._stream is not None:
+            return await self._stream_events(request)
         # 游标在 prepare 之前判：坏游标是 400 响应，不是一个开了一半的事件流。
         tail = LogTail(self._log_path, after=_cursor(request))
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
@@ -140,6 +243,57 @@ class ServeServer:
             if self.session_finished.is_set():
                 return response
             await asyncio.sleep(TAIL_POLL_SECONDS)
+
+    async def _stream_events(self, request: web.Request) -> web.StreamResponse:
+        """`--stream` 路径：进程内订阅 durable 与 chunk，收尾先冲 chunk 再发 `stream/end`。"""
+        assert self._log is not None and self._stream is not None
+        cursor = _cursor(request)
+        response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await response.prepare(request)
+        after = cursor
+        events: asyncio.Queue[EventRecord] = asyncio.Queue()
+        unsubscribe = self._log.subscribe(events.put_nowait)
+        pump = StreamPump(self._stream)
+        try:
+            backlog = read_events(self._log.path)
+            if isinstance(backlog, LogReadFailure):
+                await response.write(
+                    stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                )
+                return response
+            for record in backlog:
+                if record.seq > after:
+                    for frame in pump.drain_chunks():
+                        await response.write(frame)
+                    await response.write(sse_frame(record))
+                    after = record.seq
+                    if record.type == "model/request":
+                        pump.begin_step(str(record.payload.get("step_id", "")))
+            while True:
+                try:
+                    while not events.empty():
+                        record = events.get_nowait()
+                        if record.seq <= after:
+                            continue
+                        # 写 durable 记录之前先冲掉已排队的 chunk：工具片段与 block-end
+                        # 必须出现在最终 `model/response` 之前（design D3）。
+                        for frame in pump.drain_chunks():
+                            await response.write(frame)
+                        await response.write(sse_frame(record))
+                        after = record.seq
+                        if record.type == "model/request":
+                            pump.begin_step(str(record.payload.get("step_id", "")))
+                    for frame in pump.drain_chunks():
+                        await response.write(frame)
+                except ConnectionResetError:
+                    return response
+                if self.session_finished.is_set():
+                    await response.write(stream_end_frame({"reason": "session_ended"}))
+                    return response
+                await asyncio.sleep(TAIL_POLL_SECONDS)
+        finally:
+            unsubscribe()
+            pump.close()
 
     async def close(self) -> None:
         """结束监听。会话收尾就是进程退出，所以监听跟着一起结束。"""

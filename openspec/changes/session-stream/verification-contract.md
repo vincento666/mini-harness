@@ -12,7 +12,7 @@
 2. `chat --stream` 与 `run --stream` 用同一渲染器与 tool observer：正文 stdout，思考与工具行 stderr；`run --stream` 出现 `[tool]` 行；`chat --no-stream` / `run` 默认仍是 `streamed=false`（seam ⑥）。
 3. host 在 `tool/call` 之前发 `tool-call-delta` 的 `model/chunk` 帧，帧无 `id`、不落日志；兼容 `model/delta` / `reasoning/delta` 帧仍在（seam ⑥）。
 4. `serve --stream` 与 host 同 fixture 的 durable + ephemeral 帧序列逐项相等；不带 `--stream` 时帧数仍等于日志行数且无增量帧（seam ⑥）。
-5. 同一 fixture 下四个入口的日志事件类型与载荷，排除整条 `session/start` 并归一化 `first_token_ms` 后逐点相同；`replay` 与加本能力之前逐点相同（seam ⑥）。
+5. 同一 fixture 下四个入口的日志事件类型与载荷，排除入口派生项（`session/start`、`user/message`、`context/assembled` 的系统提示与 `header_fingerprint`、`model/request.tools`）并归一化 `first_token_ms` 后逐点相同；`replay` 与加本能力之前逐点相同（seam ⑥）。
 
 ## 判据（seam 映射）
 
