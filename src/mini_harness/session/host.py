@@ -343,6 +343,7 @@ def create_session(
     prepared = assemble(
         request,
         environ,
+        entry=ENTRY_HOST,
         allow_danger_full_access=state.allow_danger_full_access,
         allow_auto_approval=state.allow_auto_approval,
         write_deny_provider=state.write_deny_provider,

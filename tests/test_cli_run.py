@@ -1044,10 +1044,22 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         assert result.returncode == 0, (entry, result.stderr)
 
     normalized = {
-        entry: {key: value for key, value in payload.items() if key not in {"entry", "prompt"}}
+        entry: {
+            key: value
+            for key, value in payload.items()
+            if key not in {"entry", "prompt", "tools", "capabilities"}
+        }
         for entry, payload in payloads.items()
     }
+    # 工具面按入口裁：其余字段仍逐字段相等，装配路没有分叉。
     assert normalized["run"] == normalized["chat"] == normalized["serve"]
+    assert payloads["run"]["capabilities"] == []
+    assert payloads["serve"]["capabilities"] == []
+    assert payloads["chat"]["capabilities"] == ["ask_user", "present"]
+    assert set(payloads["run"]["tools"]) == set(payloads["chat"]["tools"]) - {  # type: ignore[arg-type]
+        "present",
+        "ask_user",
+    }
     assert [payloads[entry]["entry"] for entry in ("run", "chat", "serve")] == [
         "run",
         "chat",
@@ -1077,6 +1089,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "compaction_retain_ratio",
         "compaction_retain_tokens",
         "tools",
+        "capabilities",
         "platform",
         "components",
     }
@@ -1156,8 +1169,6 @@ def test_session_start_records_sandbox_approval_and_tools(tmp_path: Path) -> Non
         "subagent",
         "skill",
         "exit_plan_mode",
-        "present",
-        "ask_user",
         "todo",
         "get_todos",
         "get_goal",

@@ -10,7 +10,13 @@ from pydantic import BaseModel, Field
 from mini_harness.events.projection import render_todos
 from mini_harness.events.writer import LogWriteFailure
 from mini_harness.tools.fences import DispatchContext
-from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolResult
+from mini_harness.tools.registry import (
+    CAPABILITY_ASK_USER,
+    CAPABILITY_PRESENT,
+    ToolArgs,
+    ToolDefinition,
+    ToolResult,
+)
 
 
 class ExitPlanModeArgs(ToolArgs):
@@ -142,9 +148,15 @@ async def _get_todos(args: GetTodosArgs, context: DispatchContext) -> ToolResult
     )
 
 
-def assistant_tool_definitions() -> list[ToolDefinition]:
-    """`exit_plan_mode`、`present`、`ask_user`、`todo` 与 `get_todos`。"""
-    return [
+def assistant_tool_definitions(
+    capabilities: frozenset[str] | None = None,
+) -> list[ToolDefinition]:
+    """`exit_plan_mode`、`present`、`ask_user`、`todo` 与 `get_todos`。
+
+    `capabilities` 为 None 时不裁剪（直接调用方与旧测试）；给了集合就只保留不依赖宿主能力
+    或该能力已声明的工具。
+    """
+    definitions = [
         ToolDefinition(
             name="exit_plan_mode",
             description="在计划模式里提交计划正文并请求批准；只有批准后才退出计划模式。",
@@ -160,6 +172,7 @@ def assistant_tool_definitions() -> list[ToolDefinition]:
             mutates=False,
             concurrency="parallel",
             run=_present,
+            capability=CAPABILITY_PRESENT,
         ),
         ToolDefinition(
             name="ask_user",
@@ -168,6 +181,7 @@ def assistant_tool_definitions() -> list[ToolDefinition]:
             mutates=False,
             concurrency="exclusive",
             run=_ask_user,
+            capability=CAPABILITY_ASK_USER,
         ),
         ToolDefinition(
             name="todo",
@@ -185,4 +199,11 @@ def assistant_tool_definitions() -> list[ToolDefinition]:
             concurrency="parallel",
             run=_get_todos,
         ),
+    ]
+    if capabilities is None:
+        return definitions
+    return [
+        definition
+        for definition in definitions
+        if definition.capability is None or definition.capability in capabilities
     ]

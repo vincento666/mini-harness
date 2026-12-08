@@ -110,6 +110,8 @@ class ToolPolicy(Protocol):
 
     def bind(self, registry: ToolRegistry) -> ToolPolicy: ...
 
+    def filtered(self, capabilities: frozenset[str]) -> ToolPolicy: ...
+
     def specs(self) -> list[ToolSpec]: ...
 
     def lookup(self, name: str) -> ToolDefinition | None: ...
@@ -364,6 +366,9 @@ class DefaultToolPolicy:
 
     def bind(self, registry: ToolRegistry) -> DefaultToolPolicy:
         return replace(self, registry=registry)
+
+    def filtered(self, capabilities: frozenset[str]) -> DefaultToolPolicy:
+        return replace(self, registry=self._require_registry().filtered(capabilities))
 
     def _require_registry(self) -> ToolRegistry:
         if self.registry is None:

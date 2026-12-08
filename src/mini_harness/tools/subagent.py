@@ -155,6 +155,7 @@ class DefaultSubagentPolicy:
             preset_persona=persona,
             skills=skills,
             skills_complete=skills_complete,
+            capabilities=frozenset(),
         )
 
     async def spawn(
@@ -193,6 +194,10 @@ class DefaultSubagentPolicy:
         snapshot = child_catalog.snapshot()
         child_components = replace(
             with_approval(parent.components, "unavailable"), skill=child_catalog
+        )
+        # 子会话没有壳：无论有没有 preset，`present` / `ask_user` 都不得继承父的工具面。
+        child_components = replace(
+            child_components, tool=parent.components.tool.filtered(frozenset())
         )
         if preset is not None:
             # preset 决定工具面：从部署 preset 编译好的表里取，不导入父的局部工具限制。

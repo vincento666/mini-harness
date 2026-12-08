@@ -13,6 +13,7 @@ import pytest
 
 from mini_harness.components import (
     ComponentInfo,
+    DefaultToolPolicy,
     SubagentOutcome,
     SubagentRequest,
     SubagentStatus,
@@ -51,6 +52,10 @@ class _HideBashPolicy:
 
     def bind(self, registry: ToolRegistry) -> _HideBashPolicy:
         return replace(self, registry=registry)
+
+    def filtered(self, capabilities: frozenset[str]) -> _HideBashPolicy:
+        assert self.registry is not None
+        return replace(self, registry=self.registry.filtered(capabilities))
 
     def specs(self) -> list[ToolSpec]:
         assert self.registry is not None
@@ -641,6 +646,30 @@ async def test_a_child_inherits_the_parent_tool_policy(tmp_path: Path) -> None:
     child = read_events(_child_paths(tmp_path)[0])
     assert child[0].payload["tools"] == ["read", "write", "edit", "glob", "grep", "subagent"]
     assert [r.payload["outcome"] for r in child if r.type == "tool/result"] == ["UNKNOWN_TOOL"]
+
+
+async def test_a_child_without_a_preset_does_not_inherit_host_tools(tmp_path: Path) -> None:
+    """没有 preset 的子代理继承父工具表，但宿主能力必须重新裁成空集。"""
+    entries: list[dict[str, object]] = [
+        tool_call_entry("subagent", "c1", task="看 a.md"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    _, outcome = await run_fixture_session(
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=build_registry(None),
+        prompt="父任务",
+        components=replace(DEFAULT_TEST_COMPONENTS, tool=DefaultToolPolicy()),
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    child = read_events(_child_paths(tmp_path)[0])
+    tools = set(child[0].payload["tools"])  # type: ignore[arg-type]
+    assert tools.isdisjoint({"present", "ask_user"})
+    assert child[0].payload["capabilities"] == []
 
 
 async def test_a_child_inherits_the_parent_memory_store(tmp_path: Path) -> None:

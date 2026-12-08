@@ -368,9 +368,12 @@ def _assembly_request(args: argparse.Namespace) -> AssemblyRequest:
     return request_from_args(args, auto_approve=args.yes)
 
 
-def _prepare_or_fail(args: argparse.Namespace) -> Prepared | Failure:
-    """`run` / `chat` / `serve` 共用的装配路；失败在建日志之前（cli 规格）。"""
-    return assemble(_assembly_request(args), os.environ)
+def _prepare_or_fail(args: argparse.Namespace, *, entry: SessionEntry) -> Prepared | Failure:
+    """`run` / `chat` / `serve` 共用的装配路；失败在建日志之前（cli 规格）。
+
+    `entry` 必须由调用方显式给：它决定本次入口的宿主能力，漏传会静默按 headless 面装配。
+    """
+    return assemble(_assembly_request(args), os.environ, entry=entry)
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -378,7 +381,7 @@ def _run(args: argparse.Namespace) -> int:
     prompt: str | None = args.prompt
     if prompt is None or prompt == "":
         return _report_failure("INVALID_ARGUMENT", "-p/--prompt 必填且非空", EXIT_INVALID_ARGUMENT)
-    prepared = _prepare_or_fail(args)
+    prepared = _prepare_or_fail(args, entry=ENTRY_RUN)
     if isinstance(prepared, Failure):
         return _report_failure(prepared.code, prepared.detail, prepared.exit_code)
 
@@ -474,7 +477,7 @@ async def _serve_session(*, args: argparse.Namespace, prompt: str) -> int:
     # 监听地址打在 stderr：stdout 归 session id（event-stream 规格）。
     sys.stderr.write(f"serve 监听 http://{server.host}:{server.port}\n")
 
-    prepared = _prepare_or_fail(args)
+    prepared = _prepare_or_fail(args, entry=ENTRY_SERVE)
     if isinstance(prepared, Failure):
         await server.close()
         return _report_failure(prepared.code, prepared.detail, prepared.exit_code)
@@ -1179,7 +1182,7 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
 
 def _chat(args: argparse.Namespace) -> int:
     """一个会话的 REPL：装配与 run 同一条路，之后只多「读行」这一件事。"""
-    prepared = _prepare_or_fail(args)
+    prepared = _prepare_or_fail(args, entry=ENTRY_CHAT)
     if isinstance(prepared, Failure):
         return _report_failure(prepared.code, prepared.detail, prepared.exit_code)
     signals = _ChatSignals()

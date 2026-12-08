@@ -57,8 +57,12 @@ def _catalog(
     *,
     presets: DefaultSubagentPolicy | None = None,
     recall_enabled: bool = False,
+    capabilities: frozenset[str] | None = None,
 ) -> list[Any]:
-    """内置工具目录的唯一拼装点；preset 校验、白名单与默认工具表都从这里取，保证同源。"""
+    """内置工具目录的唯一拼装点；preset 校验、白名单与默认工具表都从这里取，保证同源。
+
+    `capabilities` 为 None 时不裁宿主工具；preset registry 一律传空集合（子会话没有壳）。
+    """
     subagent_definitions = (
         subagent_tool_definitions() if presets is None else subagent_tool_definitions(presets)
     )
@@ -67,7 +71,7 @@ def _catalog(
         *bash_tool_definitions(),
         *subagent_definitions,
         *skill_tool_definitions(skills),
-        *assistant_tool_definitions(),
+        *assistant_tool_definitions(capabilities),
         *goal_tool_definitions(),
         *memory_tool_definitions(),
         *(recall_tool_definitions() if recall_enabled else ()),
@@ -173,7 +177,10 @@ def _presets(
         personas=personas,
         skill_dirs=skill_dirs,
     )
-    catalog = _catalog(skills, presets=presets, recall_enabled=recall_enabled)
+    # preset registry 是给子会话编译的：子会话没有壳，宿主能力一律按空集裁。
+    catalog = _catalog(
+        skills, presets=presets, recall_enabled=recall_enabled, capabilities=frozenset()
+    )
     for preset_id, names in tool_names.items():
         registries[preset_id] = ToolRegistry([tool for tool in catalog if tool.name in names])
     return presets
@@ -268,6 +275,7 @@ def build_registry(
     *,
     subagent_policy: DefaultSubagentPolicy | None = None,
     recall_enabled: bool = False,
+    capabilities: frozenset[str] | None = None,
 ) -> ToolRegistry | ConfigFailure:
     """内置定义；`None` 是全开，给了白名单就按内置顺序筛。
 
@@ -275,7 +283,7 @@ def build_registry(
     `subagent` 是 `[subagent]` 节：给了就编译成 preset 表并挂到 `subagent` 工具上；
     装配路径可以传已构建的 `subagent_policy`，两条路径共享同一份 `_known_tools`。
     `recall_enabled` 只控制 `recall` 是否进目录：关闭时白名单与 preset 引用它都是
-    `UNKNOWN_TOOL_NAME`。
+    `UNKNOWN_TOOL_NAME`。`capabilities` 为 None 时不裁宿主工具；装配路径传入口声明的集合。
     """
     policy = subagent_policy
     if policy is None and subagent is not None:
@@ -285,11 +293,18 @@ def build_registry(
         policy = parsed
 
     definitions = _catalog(skills, presets=policy, recall_enabled=recall_enabled)
-    if whitelist is None:
-        return ToolRegistry(definitions)
-    known = {tool.name for tool in definitions}
-    for name in whitelist:
-        if name not in known:
-            return ConfigFailure("UNKNOWN_TOOL_NAME", f"工具白名单里有未注册的名字：{name}")
-    kept = set(whitelist)
-    return ToolRegistry([tool for tool in definitions if tool.name in kept])
+    # 白名单按**全量目录**校验：同一份配置要能跨入口复用，缺能力只裁不报错。
+    if whitelist is not None:
+        known = {tool.name for tool in definitions}
+        for name in whitelist:
+            if name not in known:
+                return ConfigFailure("UNKNOWN_TOOL_NAME", f"工具白名单里有未注册的名字：{name}")
+        kept = set(whitelist)
+        definitions = [tool for tool in definitions if tool.name in kept]
+    if capabilities is not None:
+        definitions = [
+            tool
+            for tool in definitions
+            if tool.capability is None or tool.capability in capabilities
+        ]
+    return ToolRegistry(definitions)

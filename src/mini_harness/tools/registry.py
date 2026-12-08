@@ -30,6 +30,10 @@ class ToolArgs(BaseModel):
         return True
 
 
+Capability = Literal["present", "ask_user"]
+CAPABILITY_PRESENT: Capability = "present"
+CAPABILITY_ASK_USER: Capability = "ask_user"
+
 ToolOutcome = Literal[
     "OK",
     "UNKNOWN_TOOL",
@@ -94,6 +98,8 @@ class ToolDefinition:
     mutates: bool
     run: ToolExecutor
     concurrency: ConcurrencyClass | None = None
+    # 宿主能力：None 表示任何入口都能用；有值时只在入口声明了该能力时注册。
+    capability: Capability | None = None
 
     def __post_init__(self) -> None:
         """没显式声明时按 `mutates` 推导；显式声明优先。"""
@@ -119,6 +125,16 @@ class ToolRegistry:
     def definitions(self) -> list[ToolDefinition]:
         """全部定义，按注册顺序；委派按它给子会话筛工具表。"""
         return list(self._tools.values())
+
+    def filtered(self, capabilities: frozenset[str]) -> ToolRegistry:
+        """只保留「不依赖宿主能力」或「能力已声明」的定义；注册顺序不变。"""
+        return ToolRegistry(
+            [
+                tool
+                for tool in self._tools.values()
+                if tool.capability is None or tool.capability in capabilities
+            ]
+        )
 
     def specs(self) -> list[ToolSpec]:
         return [
