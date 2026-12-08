@@ -14,36 +14,39 @@ tool search / 延迟工具是另一条参考。本 change 只提案，不实现�
 
 ## What Changes
 
-- **宿主能力声明**：会话启动时声明它支持哪些能力（至少 `present` / `ask_user`；可能还有流式、
-  宿主渲染）。来源待定（`session/start` 事件 / CLI flag / config）。
-- **按能力裁剪注册表**：装配时跳过依赖未声明能力的工具；模型看不到不可用工具。缺失工具的调用
-  行为（省略 vs 保留并返回 `TOOL_UNAVAILABLE`）待人裁。
-- **schema 延迟加载**：先发一份紧凑目录（工具名 + 一句话），按需加载完整 schema；或采用 provider
-  原生 deferred tools。协议形状、provider 兼容性与失败语义待人裁。
+- **宿主能力声明**（已裁）：能力来源是**入口**——`chat` 与 `host` 声明 `present` / `ask_user`，
+  `run` / `serve` / `subagent` 不声明。能力集合写进 `session/start.payload.capabilities`。
+- **按能力裁剪注册表**（已裁）：装配时跳过依赖未声明能力的工具；模型看不到不可用工具；缺失工具
+  的调用得到 `UNKNOWN_TOOL`。子会话不继承父的壳能力（含没有 preset 时继承父工具表的路径）。
+- **schema 延迟加载**（已裁为 `deferred`，本 change 不做）：DSH 的 `toolUpdate` 只是 prefix cache
+  路由，没有 schema 懒加载的一手证据；OpenAI 兼容接口也没有原生 deferred tools。本 change 保持
+  全量 schema 发送，自造目录协议另立 change。
 - **规格**：修改 `assistant-tools`（`present` / `ask_user` 的可用性条件）与 `tool-pipeline`
-  （工具面组装、schema 发送）；新增/修改 `host-api` 的会话能力声明。
+  （工具面组装、能力裁剪、`capabilities` 审计）。`host-api` 不改。
 
 ## Impact
 
-- 代码：`config/assembly.py` 的 `build_registry`、`tools/registry.py` 的 `specs()`、
-  `loop/turn_loop.py` 的工具面装配、`session/assembly.py`、`session/host.py`、`cli/main.py`。
-- 规格：`assistant-tools`、`tool-pipeline`、`host-api`。
-- 测试：present/ask_user 在无宿主场景的注册与结果、schema 目录/按需加载、host 会话能力声明、
-  CLI 黑盒帮助与行为。
+- 代码：`config/assembly.py` 的 `build_registry` / `_catalog` / `_presets`、
+  `tools/registry.py` 的 `ToolDefinition` 与 `filtered()`、`tools/assistant.py` 的定义、
+  `session/assembly.py` 的 `assemble`、`session/host.py`、`cli/main.py` 的三处装配入口、
+  `tools/subagent.py` 的子会话工具面（含无 preset 的继承路径）。
+- 规格：`assistant-tools`、`tool-pipeline`（`host-api` 不改）。
+- 测试：present/ask_user 在不同入口的注册与结果、`session/start.payload.capabilities`、
+  子会话不继承、白名单与裁剪交叉；现有断言里 `run` 工具面含两者的四处要按新契约更新。
 
 ## Non-goals
 
 MCP / 插件容器、多模型路由与 fallback、权限系统重做、文件工具语义、记忆工具形状、provider 侧
 prompt cache 的完整对齐。
 
-## 人裁项（apply 前必须定）
+## 人裁项（已裁，2026-12-08，详见 design §4）
 
-1. 能力声明来源：`session/start` 事件 / CLI flag / config，还是三者组合。
-2. 缺失工具的模型侧表现：省略（看不见）vs 保留并返回 `TOOL_UNAVAILABLE`。
-3. schema 延迟加载协议：mini 自造「目录 + tool_search」vs provider 原生 deferred tools；前者可控，
-   后者要按 provider 分别验证。
-4. 未知/未加载工具调用的结果词：`UNKNOWN_TOOL`（新词）vs `TOOL_UNAVAILABLE`（已有词）。
-5. 是否把 `present` 从 headless 工具面完全移除，还是保留一个宿主可注入的占位。
+1. 能力声明来源：**`entry`**。
+2. 缺失工具表现：**省略（看不见）+ `UNKNOWN_TOOL`**。
+3. schema 延迟加载：**本 change 不做**，`deferred`。
+4. 未加载/未知工具结果词：**`UNKNOWN_TOOL`**（不新增 `TOOL_UNAVAILABLE`）。
+5. `present` / `ask_user`：**仅 `chat` 与 `host` 保留**；`run` / `serve` / `subagent` 移除。
+   审批门与默认值不变。
 
 ## 前置调研（apply 前）
 
