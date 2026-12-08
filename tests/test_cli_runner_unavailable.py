@@ -44,7 +44,7 @@ def test_unavailable_runner_exits_3_in_a_real_subprocess(tmp_path: Path) -> None
             def info(self):
                 return ComponentInfo("runner/unavailable", COMPONENT_VERSION, config_hash({{}}))
 
-            async def run(self, command, *, cwd, timeout_seconds):
+            async def run(self, command, *, cwd, timeout_seconds, sandbox, os_write_deny=False):
                 raise SandboxUnavailable("no runner")
 
         _original = assembly.compose_components

@@ -89,6 +89,8 @@ async def run_bash(
             args.command,
             cwd=context.workspace,
             timeout_seconds=args.timeout_seconds,
+            sandbox=context.sandbox,
+            os_write_deny=context.os_write_deny,
         )
     except TimeoutError:
         return ToolResult(

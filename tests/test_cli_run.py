@@ -601,6 +601,7 @@ _RUN_SWITCHES = {
     "--events",
     "--stream",
     "--sandbox",
+    "--os-write-deny",
     "--yes",
 }
 
@@ -1067,6 +1068,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "prompt",
         "sandbox",
         "approval",
+        "os_write_deny",
         "reasoning_effort",
         "window",
         "reserve",

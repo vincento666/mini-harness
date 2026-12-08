@@ -71,6 +71,8 @@ class DispatchContext:
     workspace: Path
     sandbox: SandboxLevel
     approval: ApprovalMode
+    # OS 写拒绝的会话级开关（m15b）：`bash` 在执行层读它，围栏判定不读。
+    os_write_deny: bool = False
     reads: Mapping[str, PriorRead] = field(default_factory=dict)
     session: SessionEnv | None = None
     tool_call_id: str | None = None
@@ -107,6 +109,7 @@ class DispatchContext:
             workspace=settings.workspace,
             sandbox=settings.sandbox,
             approval=settings.approval,
+            os_write_deny=settings.os_write_deny,
             reads=reads or {},
             session=session,
             plan_active=plan_active,

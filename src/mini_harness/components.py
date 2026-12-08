@@ -24,6 +24,7 @@ from mini_harness.events.record import EventRecord
 from mini_harness.provider.contract import ProviderFailure, ToolSpec
 from mini_harness.skills import SkillDiscovery
 from mini_harness.tools.command_runner import CommandRunner, default_command_runner
+from mini_harness.tools.write_deny import WriteDenyProvider
 
 if TYPE_CHECKING:
     from mini_harness.loop.settings import SessionSettings
@@ -443,6 +444,7 @@ def compose_components(
     memory: MemoryStore | None = None,
     skill: SkillCatalog | None = None,
     subagent: SubagentPolicy | None = None,
+    write_deny: WriteDenyProvider | None = None,
 ) -> SessionComponents:
     mode = approval_id if approval_id is not None else settings.approval
     return SessionComponents(
@@ -457,7 +459,7 @@ def compose_components(
         memory=memory if memory is not None else NullMemoryStore(),
         skill=skill if skill is not None else NullSkillCatalog(),
         subagent=subagent if subagent is not None else NullSubagentPolicy(),
-        runner=default_command_runner(),
+        runner=default_command_runner(write_deny),
     )
 
 

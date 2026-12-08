@@ -24,7 +24,7 @@
 1. **路径边界 + CAS + 审批**（已有）：防「模型不小心」，不防恶意进程（ADR-0003）。
 2. **token + Origin + loopback**（H1）：防「别的网页/别的机器随手调用」，不防同用户进程。
 3. **进程收容**（M15a）：每条命令独立进程组；超时/取消按 TERM → 3 秒 → KILL 收尾并等整组静默；宿主可观察退出（正常返回、未捕获异常、SIGTERM）前同步强杀所有登记树。**Windows** 上宿主加入 `KILL_ON_JOB_CLOSE` job，硬杀时由内核收后代；**POSIX（含 macOS）硬杀后不保证**——macOS 与 DSH 的 fallback 一致，Linux 没有 DSH master 的 systemd scope（ADR-0045）。不防文件写入。
-4. **OS 文件写拒绝**（M15b，贵）：ACL / landlock / bwrap，把「写工作区外」变成 OS 拒绝；这是唯一能挡住恶意 `bash` 的一层。
+4. **OS 文件写拒绝**（M15b）：`--os-write-deny` 只包 `bash`，默认关，`workspace-write` 下只允许写工作区、系统临时目录与 `/dev/null`；macOS 用 Seatbelt，Linux 需部署 `bwrap`，Windows 不可用（ADR-0056）。这是唯一能挡住恶意 `bash` 的一层；开启是绑非 loopback 前的硬门槛。
 5. **网络隔离**（不在 MVP）：host 只绑 loopback 是它的替身。
 6. **记忆写入的边界例外**（MEM1）：`memory` 工具不接受任意路径，`scope` 只映射两个固定文件（项目 `MEMORY.md` 锚发现根，用户锚 `$MINIHNS_HOME`）。因此 `workspace-write` 下允许写用户级文件——这是围栏的**显式例外**（与 ADR-0008 的「无路径工具只受档位轴」同构）；`read-only` 与计划模式拒绝写、`ask` 问人。它不防同用户进程直接改文件。
 
@@ -32,7 +32,7 @@
 
 - **H1 可以按现在设计上**：单人、本地、loopback、逐次审批、默认 `ask`；这是「够用的安全」，不是「沙箱」。
 - **把 M15a 提前到壳前**，如果：壳要跑无人值守/长任务；或者 `bash` 会在 `workspace-write` 下被大量使用（孤儿进程风险）。
-- **把 M15b 提前到壳前**，如果：会跑不可信 skills / MCP / 外部工具；或者 host 绑非 loopback；或者多人使用。
+- **把 M15b 提前到壳前**，如果：会跑不可信 skills / MCP / 外部工具；或者 host 绑非 loopback；或者多人使用。**状态（2026-12-08）**：已实现 `--os-write-deny`（ADR-0056）；远程部署是它的触发条件。
 - **不做**：TLS、远程鉴权、网络隔离、容器化——这些不是这个项目的 MVP 目标；真需要时另开 ADR。
 
 ## 对 H1 的四条硬要求（已写进 spec，不再加）

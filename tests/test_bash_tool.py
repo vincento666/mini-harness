@@ -361,7 +361,15 @@ class _SpyRunner:
     def __init__(self) -> None:
         self.calls: list[tuple[str, Path, int]] = []
 
-    async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult:
+    async def run(
+        self,
+        command: str,
+        *,
+        cwd: Path,
+        timeout_seconds: int,
+        sandbox: str,
+        os_write_deny: bool = False,
+    ) -> CommandResult:
         self.calls.append((command, cwd, timeout_seconds))
         return CommandResult(exit_code=7, output="spy output")
 
@@ -369,7 +377,15 @@ class _SpyRunner:
 class _UnavailableRunner:
     platform = "test"
 
-    async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult:
+    async def run(
+        self,
+        command: str,
+        *,
+        cwd: Path,
+        timeout_seconds: int,
+        sandbox: str,
+        os_write_deny: bool = False,
+    ) -> CommandResult:
         raise SandboxUnavailable("no confined runner")
 
 
