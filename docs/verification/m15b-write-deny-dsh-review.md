@@ -53,6 +53,23 @@
 | 9 | aligned（danger 绕过，远程前强制开） |
 | 10 | simplified（只有会话级开关，无 per-call 事件） |
 
+## 第三轮（2026-12-08，全新独立代理）
+
+**总判定**：GAPS。新发现与处置：
+
+| 严重度 | 问题 | 处置 |
+|---|---|---|
+| blocker | 主规格「工作区边界只约束会改动的操作」仍断言两个档位对 bash 无差别；开启写拒绝后不成立 | delta 新增该 Requirement 的 MODIFIED，限定「未开启 `--os-write-deny` 时」 |
+| blocker | Linux bwrap 配方缺 `--unshare-pid`，可经 `/proc/<host-pid>/root` 绕过只读根 | 补 `--unshare-pid --die-with-parent`，临时区改 `--tmpfs /tmp`；写明代价 |
+| major | 运行期「包装器启动后拒绝 profile」与命令失败不可区分，却说成 fail closed | design §3.4 加「已知边界」，明确只保证执行前失败，方言归因 deferred |
+| major | 主规格 `error/fence` 四值封闭词表与新增 `SANDBOX_UNAVAILABLE` 冲突 | delta MODIFY 词表为五值（上一轮已加，第三轮确认） |
+| minor | 临时区词表与 `tempfile.gettempdir()` 不一致 | 规格与 design 统一为 `gettempdir()` 真实路径 + `/tmp` realpath |
+| minor | `session/start.os_write_deny` 被称「生效值」，但 danger 档位会绕过 | 改为「开关请求值」，UAT S5 同步 |
+| minor | 「拒绝只表现为结果与事件」与「执行期被 OS 拒不是围栏终止」退出码冲突 | 前者限定为围栏层拒绝 |
+| minor | 文件工具不吃这层无 task/UAT；1.6 seam 标错；verification-contract 未填 | 补 1.2/UAT S13、1.6 改 seam ②、新增 1.8 填契约 |
+
+**结论**：第三轮 blocker/major 已修；仍待第四轮或人审确认。
+
 ## 遗留风险（提请人审）
 
 - **平台梯度**：本件只交付 macOS Seatbelt；Linux 依赖 `bwrap`，Windows 明确不可用。Windows / 无 bwrap Linux 上远程绑定不可用，需人裁是否接受（待裁决 #1-B 为补做）。
