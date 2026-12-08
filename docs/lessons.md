@@ -321,10 +321,28 @@
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。
 - 收件箱条目超过 **15 条**必须先消化再收新的：合并同类、把已被代码或规格自证的条目删掉。
-- **Seen ≥3 个不同日期才晋升**（照 yetone 的做法）；每次只晋升一条，守一进一出。未达阈值的留在收件箱。
+- **Seen ≥2 个不同日期：先判「能否变成执行器」**。能，就在同一或下一 change 落地一个检查（测试 / lint / 类型 / schema 校验 / 脚本 / 门禁步骤），不许只写一句话；不能，才留在收件箱。
+- **Seen ≥3 个不同日期才允许晋升 AGENTS.md**；晋升必须带执行器或失败案例；每次只晋升一条，守一进一出。未达阈值的留在收件箱。
 - 晋升进 AGENTS.md 的唯一形态是**一句话规则**；细节留在本文件或 `docs/verification/`。
 - 每次晋升同时删/压 AGENTS.md 的一条旧内容（一进一出）。
+- **规则 ↔ 执行器表**（见下）：没有执行器的规则标 `prose-only`；同类错误复发时按重复错误处理——必须在同一 change 升级为执行器，而不是再加一句话；错误不可能再犯时删规则。
+- `enforced` 规则的 Evidence 必须含**红证**：在真实历史错误或修复前代码上运行并失败的命令与输出；没红过的检查不算数。
 - 每个里程碑归档后跑一次 `agents-md-slim`；AGENTS.md 超过 **150 行**时跑一次 `agents-md-refactor` 做拆分。
+
+### 规则 ↔ 执行器表
+
+表只登记**真有执行器**或**明确没有**的规则；新增 `enforced` 行必须带红证。未列出的判断类规则默认 `prose-only`。
+
+| 规则 | 执行器 | 证据 | 状态 |
+|---|---|---|---|
+| 四道门禁顺序 | `scripts/gates.sh` | 退出码 + 覆盖率读数 | enforced |
+| 覆盖率三步不拆 | `scripts/coverage-report.sh` | 只跑一次 report | enforced |
+| 提交前快检 | `scripts/pre-commit.sh`（`.githooks/pre-commit` 调用） | hook 退出码 | enforced |
+| 归档前检查 | `scripts/check-change.sh` | 未勾 task / UAT 栏 / 变异记录 | enforced |
+| 规格结构 | `openspec validate --all --strict` | 全绿 | enforced |
+| 分支盘点 | `scripts/branch-inventory.sh` | 推送时打印 | enforced（非阻断） |
+| 判据禁止自指 | 变异测试 + 两轴复核 | 存活变异记录 | partial |
+| 其余判断类规则 | 无 | — | prose-only |
 
 ### L-104 平台相关判据按环境实测行为分支，不按平台名字猜
 - Seen: 1
@@ -645,3 +663,46 @@
 - Evidence: `docs/verification/mem4-transcript-recall-{real-endpoint,uat,mutation}.md`；UAT F1/F2
 - Next use: 新检索类功能先固定「锚是什么、脱敏在哪一步、哪些记录类型真有正文」；UAT 要有跨边界密钥与纯 run 会话两场
 - Status: inbox
+
+### L-141 OS 写拒绝的真实判据要把工作区放在系统临时目录之外
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-08
+- Context: `m15b-write-deny` 的 Seatbelt 判据把 pytest 的 `tmp_path` 当工作区，而它的真实路径在系统临时目录下——临时根本身就在可写根清单里。变异「可写根漏掉工作区」与「可写根放大到父目录」时，真实写文件的两条判据仍绿，只有断言 profile 文本的单元判据杀掉它们。
+- Evidence: `docs/verification/m15b-write-deny-mutation.md` 变异 1/4；`tests/test_write_deny.py` 的 `OUTSIDE_BASE`
+- Next use: 真实沙箱判据把工作区建在临时区之外（或显式从可写根里排除临时区），并保留一条断言 argv/profile 清单值的判据；「读到」的清单值与「跑到」的行为值各钉一条。
+
+### L-142 会话级布尔开关要同时钉「进日志」与「改变执行路径」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-08
+- Context: `--os-write-deny` 若只断言 `session/start.os_write_deny`，把 runner 的包装点删掉或把 `danger-full-access` 也包住都不会红。`m15b` 用 fake provider 记录 `confine` 调用来钉「workspace-write 走包装、danger-full-access 与关闭不走」，再用真实 `sandbox-exec` 钉写入后果。
+- Evidence: `tests/test_write_deny.py` 的三条 runner 判据与 `tests/test_cli_os_write_deny.py`；`docs/verification/m15b-write-deny-mutation.md` 变异 2
+- Next use: 新开关的判据分两半——开关值进 `session/start`；开关打开后至少一条执行层事实改变（注入 fake 记录调用 + 一条真实后果）。
+
+### L-143 「应拒绝启动」的常驻进程用例要自带超时
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-08
+- Context: `host-single-user-remote` 的变异「远程门槛漏掉 trusted-host」让一个本应退出 2 的 host 正常常驻，`_cli` 一直等退出，测试挂起而不是失败；只能手动终止进程。
+- Evidence: `docs/verification/host-single-user-remote-mutation.md` 变异 4
+- Next use: 断言「进程应拒绝启动」的用例统一给子进程超时（例如 10 秒），超时按 FAIL 处理；或在等待前先断言端口没有被监听。
+
+### L-144 受内核缓冲影响的传输机制要用可控参数的确定性判据
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-08
+- Context: 「SSE 慢读者积压 1024 条后断开」在真实 macOS socket 上无法稳定复现：收发缓冲自动放大到数 MB，读者暂停数秒也积压不到上限。把队列上限压到 2、在同步突发里打满，才能确定性断言 `stream/end(slow_consumer)`。
+- Evidence: `tests/test_host_slow_consumer.py`；`docs/verification/host-single-user-remote-uat.md` 的 S6/S6b
+- Next use: 资源上限类行为优先把「上限」做成可注入/可 monkeypatch 的常量，用确定性单元/集成判据钉机制；真实 socket 场次只观察「不阻塞日志、不影响其它订阅者」等粗粒度后果。
+
+### L-145 host-tool-gating：NO-PROMOTION
+
+- Seen: 1
+- Status: rejected
+- Date: 2026-12-08
+- Context: 本轮可复用判断都已落成测试（白名单按全量目录校验、子会话不继承壳能力、审计面与模型面同源），没有需要新执行器的教训。
