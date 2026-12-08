@@ -13,12 +13,12 @@ import pytest
 
 from mini_harness.session.assembly import AssemblyRequest
 from mini_harness.session.host import (
-    DELTA_QUEUE_MAX,
     HostApprovalGate,
     HostSession,
     HostState,
     create_session,
 )
+from mini_harness.session.stream import CHUNK_QUEUE_MAX, StreamChunk
 
 
 def _handle(tmp_path: Path) -> HostSession:
@@ -39,33 +39,37 @@ def _handle(tmp_path: Path) -> HostSession:
     return handle
 
 
-async def test_host_session_broadcasts_deltas_to_subscribers(tmp_path: Path) -> None:
+async def test_host_session_broadcasts_chunks_to_subscribers(tmp_path: Path) -> None:
     handle = _handle(tmp_path)
     # 没有订阅者时 publish 也不该影响回合。
-    await handle.publish_delta("t0", "先")
+    await handle.stream.publish(StreamChunk("text-delta", "t0", 0, text="先"))
 
-    queue = handle.subscribe_deltas()
-    await handle.publish_delta("t1", "你")
-    await handle.publish_delta("t1", "好")
+    queue = handle.stream.subscribe()
+    await handle.stream.publish(StreamChunk("text-delta", "t1", 1, text="你", legacy_index=0))
+    await handle.stream.publish(StreamChunk("text-delta", "t1", 1, text="好", legacy_index=1))
 
-    assert queue.get_nowait() == {"step_id": "t1", "index": 0, "text": "你"}
-    assert queue.get_nowait() == {"step_id": "t1", "index": 1, "text": "好"}
+    first = queue.get_nowait()
+    second = queue.get_nowait()
+    assert (first.step_id, first.text, first.legacy_index) == ("t1", "你", 0)
+    assert (second.step_id, second.text, second.legacy_index) == ("t1", "好", 1)
     assert queue.empty()
 
-    handle.unsubscribe_deltas(queue)
-    await handle.publish_delta("t1", "退订之后")
+    handle.stream.unsubscribe(queue)
+    await handle.stream.publish(StreamChunk("text-delta", "t1", 1, text="退订之后"))
     assert queue.empty()
 
 
-async def test_a_slow_delta_subscriber_drops_old_deltas(tmp_path: Path) -> None:
+async def test_a_slow_chunk_subscriber_drops_old_chunks(tmp_path: Path) -> None:
     handle = _handle(tmp_path)
-    queue = handle.subscribe_deltas()
+    queue = handle.stream.subscribe()
 
-    for number in range(DELTA_QUEUE_MAX + 5):
-        await handle.publish_delta("t1", str(number))
+    for number in range(CHUNK_QUEUE_MAX + 5):
+        await handle.stream.publish(
+            StreamChunk("text-delta", "t1", 0, text=str(number), legacy_index=number)
+        )
 
-    assert queue.qsize() == DELTA_QUEUE_MAX
-    assert queue.get_nowait()["index"] == 5
+    assert queue.qsize() == CHUNK_QUEUE_MAX
+    assert queue.get_nowait().legacy_index == 5
 
 
 async def test_an_expired_approval_is_unavailable(tmp_path: Path) -> None:

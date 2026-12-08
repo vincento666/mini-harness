@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,8 @@ from mini_harness.loop import (
 from mini_harness.loop.settings import ApprovalMode, ProviderEndpoint, SandboxLevel
 from mini_harness.loop.turn_loop import StepEndSink
 from mini_harness.provider import FixtureProvider, Provider
-from mini_harness.provider.contract import ReasoningSink, StepDeltaSink, ToolCall, ToolDeltaSink
+from mini_harness.provider.contract import ToolCall
+from mini_harness.session.stream import SessionStream, StreamChunk
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.dispatch import DispatchOutcome, dispatch_tool_call
@@ -251,6 +252,38 @@ def result_outcomes(records: Iterable[EventRecord]) -> list[tuple[str, str]]:
 DONE: dict[str, object] = {"content": "算了", "finish_reason": "stop"}
 
 
+def sink_stream(
+    *,
+    text: Callable[[str, str], Awaitable[None]] | None = None,
+    reasoning: Callable[[str, int, str], Awaitable[None]] | None = None,
+    tool: Callable[[str, int, str, str, str], Awaitable[None]] | None = None,
+) -> SessionStream:
+    """把旧式的三条 sink 包成一个 `SessionStream`：seam ① 的既有判据只关心增量内容。
+
+    生产入口不再各自安装 sink；测试用这个适配器仍能按「正文 / 思考 / 工具」三类观察。
+    """
+    stream = SessionStream()
+    if text is None and reasoning is None and tool is None:
+        return stream
+
+    async def consume(chunk: StreamChunk) -> None:
+        if chunk.type == "text-delta" and text is not None:
+            await text(chunk.step_id, chunk.text)
+        elif chunk.type == "reasoning-delta" and reasoning is not None:
+            await reasoning(chunk.step_id, chunk.legacy_index, chunk.text)
+        elif chunk.type == "tool-call-delta" and tool is not None:
+            await tool(
+                chunk.step_id,
+                chunk.index,
+                chunk.call_id,
+                chunk.name,
+                chunk.fragment,
+            )
+
+    stream.add_consumer(consume)
+    return stream
+
+
 def build_session_env(
     tmp_path: Path,
     session_id: str,
@@ -268,9 +301,7 @@ def build_session_env(
     endpoint: ProviderEndpoint | None = None,
     registry: ToolRegistry | None = None,
     approval_gate: ApprovalGate | None = None,
-    on_delta: StepDeltaSink | None = None,
-    on_reasoning: ReasoningSink | None = None,
-    on_tool_delta: ToolDeltaSink | None = None,
+    stream: SessionStream | None = None,
     on_step_end: StepEndSink | None = None,
     goal: GoalPolicy | None = None,
     components: SessionComponents = DEFAULT_TEST_COMPONENTS,
@@ -300,9 +331,7 @@ def build_session_env(
         components=bind_tool(components, file_registry() if registry is None else registry),
         approval_gate=STDIN_APPROVAL_GATE if approval_gate is None else approval_gate,
         on_step_end=on_step_end,
-        on_delta=on_delta,
-        on_reasoning=on_reasoning,
-        on_tool_delta=on_tool_delta,
+        stream=stream,
     )
     return log, env
 
@@ -325,9 +354,7 @@ async def run_session_fixture(
     endpoint: ProviderEndpoint | None = None,
     registry: ToolRegistry | None = None,
     approval_gate: ApprovalGate | None = None,
-    on_delta: StepDeltaSink | None = None,
-    on_reasoning: ReasoningSink | None = None,
-    on_tool_delta: ToolDeltaSink | None = None,
+    stream: SessionStream | None = None,
     on_step_end: StepEndSink | None = None,
     cancel: asyncio.Event | None = None,
     entry: SessionEntry = ENTRY_RUN,
@@ -353,9 +380,7 @@ async def run_session_fixture(
         endpoint=endpoint,
         registry=registry,
         approval_gate=approval_gate,
-        on_delta=on_delta,
-        on_reasoning=on_reasoning,
-        on_tool_delta=on_tool_delta,
+        stream=stream,
         on_step_end=on_step_end,
         components=components,
     )
@@ -368,9 +393,7 @@ async def run_session_fixture(
         components=env.components,
         cancel=asyncio.Event() if cancel is None else cancel,
         approval_gate=env.approval_gate,
-        on_delta=env.on_delta,
-        on_reasoning=env.on_reasoning,
-        on_tool_delta=env.on_tool_delta,
+        stream=env.stream,
         on_step_end=env.on_step_end,
     )
     return log, outcome

@@ -17,8 +17,9 @@ import httpx
 import pytest
 
 from cli_blackbox import _cli, _cli_console_process, _cli_process, _send_ctrl_c
-from mini_harness.cli.serve import ServeServer
+from mini_harness.cli.serve import DeltaProjection, ServeServer
 from mini_harness.events.vocabulary import is_known_type
+from mini_harness.session.stream import StreamChunk
 from paths import HELLO_SCENARIO
 
 
@@ -393,6 +394,34 @@ async def test_the_stream_carries_no_fact_the_log_does_not_have(tmp_path: Path) 
     assert streamed == [record["type"] for record in _log_records(tmp_path)]
     assert streamed == [record["type"] for record in _log_records(run_dir)]
     assert all(is_known_type(event) for event in streamed)
+
+
+def test_delta_projection_reads_legacy_index_from_the_chunk() -> None:
+    """兼容帧的 `index` 来自 chunk 的会话级计数，投影自己不数：第二个客户端不会从 0 重来。"""
+    projection = DeltaProjection()
+
+    def payload(frame: bytes) -> dict[str, object]:
+        line = frame.decode().splitlines()[1]
+        return json.loads(line[len("data: ") :])
+
+    text_frames = projection.frames(StreamChunk("text-delta", "t1", 0, text="答", legacy_index=5))
+    assert [payload(frame)["index"] for frame in text_frames[:1]] == [5]
+    assert payload(text_frames[1]) == {
+        "type": "text-delta",
+        "step_id": "t1",
+        "block_index": 0,
+        "text": "答",
+    }
+
+    reasoning_frames = projection.frames(
+        StreamChunk("reasoning-delta", "t1", 0, text="想", legacy_index=7)
+    )
+    assert payload(reasoning_frames[0]) == {
+        "step_id": "t1",
+        "index": 7,
+        "text": "想",
+        "kind": "reasoning",
+    }
 
 
 async def test_a_path_that_is_not_the_event_stream_is_404_and_the_session_finishes(

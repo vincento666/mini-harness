@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from collections import deque
 from collections.abc import Mapping, Sequence
@@ -45,6 +44,7 @@ from mini_harness.session.assembly import (
     Failure,
     assemble,
 )
+from mini_harness.session.stream import SessionStream
 from mini_harness.skill_providers import skills_view
 from mini_harness.skills import Skill, skill_content_body
 from mini_harness.tools.fences import ApprovalDecision
@@ -54,9 +54,8 @@ from mini_harness.tools.write_deny import WriteDenyProvider
 MAX_SESSIONS = 4
 # 审批等待上限（H1 spec：默认 300 s）；超时塌成 UNAVAILABLE，不默认批准。
 APPROVAL_TIMEOUT_SECONDS = 300.0
-# 每个 SSE 连接的 delta 队列上限；满了丢最旧，ephemeral 可丢（H2 design D3）。
-DELTA_QUEUE_MAX = 256
-# durable 事件订阅队列上限（host-single-user-remote）：超过就断开该读者，不反压日志追加。
+# 每个 SSE 连接的 durable 事件订阅队列上限（host-single-user-remote）：
+# 超过就断开该读者，不反压日志追加。
 EVENT_QUEUE_MAX = 1024
 
 # 会话状态：只有这三个值（H1 spec）。
@@ -267,12 +266,11 @@ class HostSession:
     cancel: asyncio.Event | None = None
     approvals: dict[str, asyncio.Future[bool | None]] = field(default_factory=dict)
     questions: dict[str, asyncio.Future[str | None]] = field(default_factory=dict)
-    subscribers: set[asyncio.Queue[dict[str, object]]] = field(default_factory=set)
     event_subscribers: set[asyncio.Queue[EventRecord]] = field(default_factory=set)
     # 只由 append observer 标记；`_events` 看到后发 `stream/end(slow_consumer)` 并断开。
     slow_consumers: set[asyncio.Queue[EventRecord]] = field(default_factory=set)
-    delta_indexes: dict[str, int] = field(default_factory=dict)
-    reasoning_indexes: dict[str, int] = field(default_factory=dict)
+    # 会话层统一增量流（session-stream）：SSE 连接从这里订 ephemeral chunk。
+    stream: SessionStream = field(default_factory=SessionStream)
     task: asyncio.Task[None] | None = None
     stopping: bool = False
     ended_by_failure: bool = False
@@ -285,15 +283,6 @@ class HostSession:
     @property
     def last_seq(self) -> int:
         return self.log.last_seq
-
-    def subscribe_deltas(self) -> asyncio.Queue[dict[str, object]]:
-        """一个 SSE 连接一个队列；返回后由调用方在断开时退订。"""
-        queue: asyncio.Queue[dict[str, object]] = asyncio.Queue(maxsize=DELTA_QUEUE_MAX)
-        self.subscribers.add(queue)
-        return queue
-
-    def unsubscribe_deltas(self, queue: asyncio.Queue[dict[str, object]]) -> None:
-        self.subscribers.discard(queue)
 
     def subscribe_events(self) -> asyncio.Queue[EventRecord]:
         """一个 SSE 连接一个 durable 事件队列；满 1024 条即被视为慢读者。"""
@@ -314,27 +303,6 @@ class HostSession:
                 queue.put_nowait(record)
             except asyncio.QueueFull:
                 self.slow_consumers.add(queue)
-
-    async def publish_delta(self, step_id: str, text: str) -> None:
-        """把一个正文增量广播给当前所有订阅者；慢读者丢最旧，不反压 provider。"""
-        index = self.delta_indexes.get(step_id, 0)
-        self.delta_indexes[step_id] = index + 1
-        # 增量属于**步**（一次模型往返），不是轮：键用 `step_id`，与 `model/response` 同口径。
-        self._publish_ephemeral({"step_id": step_id, "index": index, "text": text})
-
-    async def publish_reasoning(self, step_id: str, index: int, text: str) -> None:
-        """把一个 reasoning 增量广播给当前所有订阅者，与正文共用同一条 ephemeral 队列。"""
-        self._publish_ephemeral(
-            {"step_id": step_id, "index": index, "text": text, "kind": "reasoning"}
-        )
-
-    def _publish_ephemeral(self, frame: dict[str, object]) -> None:
-        for queue in list(self.subscribers):
-            if queue.full():
-                with contextlib.suppress(asyncio.QueueEmpty):
-                    queue.get_nowait()
-            with contextlib.suppress(asyncio.QueueFull):
-                queue.put_nowait(frame)
 
     def view(self) -> dict[str, object]:
         """`GET /sessions` / `GET /sessions/{id}` 的一条：不返回密钥或 Authorization。
@@ -424,8 +392,7 @@ def create_session(
         env,
         approval_gate=HostApprovalGate(handle),
         question_gate=HostQuestionGate(handle),
-        on_delta=handle.publish_delta,
-        on_reasoning=handle.publish_reasoning,
+        stream=handle.stream,
     )
     # 本会话派生的子代理收尾时登记进列表（M12）；它们不占 `MAX_SESSIONS` 的额度。
     handle.env.delegation.on_child_finished = lambda child_env: register_child_session(

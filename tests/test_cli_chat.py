@@ -1875,8 +1875,8 @@ def test_no_stream_has_no_argument_fragments(tmp_path: Path) -> None:
     assert result.stderr.count('{"command": "ls"}') == 1
 
 
-def test_run_stream_does_not_show_tool_argument_fragments(tmp_path: Path) -> None:
-    """`run --stream` 不装工具参数 sink：stderr 里没有片段。"""
+def test_run_stream_shows_tool_argument_fragments_like_chat(tmp_path: Path) -> None:
+    """`run --stream` 与 chat 共用渲染器与 tool observer：片段行与结果行都出现。"""
     (tmp_path / "a.md").write_text("alpha\n", encoding="utf-8")
     fixture = _fixture(
         tmp_path,
@@ -1905,7 +1905,8 @@ def test_run_stream_does_not_show_tool_argument_fragments(tmp_path: Path) -> Non
     )
 
     assert result.returncode == 0
-    assert "file_path" not in result.stderr
+    assert '[tool] read { "file_path":  "a.md"}' in result.stderr
+    assert "[tool] read -> OK" in result.stderr
 
 
 async def test_renderer_starts_a_tool_row_on_a_new_line_after_body(

@@ -71,7 +71,7 @@ from mini_harness.loop.settings import (
 )
 from mini_harness.loop.turn_loop import StepEndSink
 from mini_harness.metering import collect_usage, pricing_from
-from mini_harness.provider.contract import Provider, ReasoningSink, StepDeltaSink
+from mini_harness.provider.contract import Provider
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
@@ -81,6 +81,7 @@ from mini_harness.session.assembly import (
     assemble,
     request_from_args,
 )
+from mini_harness.session.stream import SessionStream, StreamChunk
 from mini_harness.skill_providers import skills_view
 from mini_harness.skills import skill_content_body
 from mini_harness.tools.fences import STDIN_QUESTION_GATE
@@ -252,6 +253,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("-p", "--prompt", default=None)
     serve.add_argument("--port", type=int, default=DEFAULT_PORT)
     serve.add_argument("--host", default=DEFAULT_HOST)
+    # opt-in：默认只用文件轮询 durable；带它才订阅进程内日志与 chunk 并发 `model/chunk`。
+    serve.add_argument("--stream", action="store_true")
 
     # `host` 是常驻多会话入口，不是 `serve` 的模式开关（ADR-0031）：`--http` 同样是装饰。
     # 服务器级许可只在这里给：请求体不能自己给自己放行 `danger-full-access` / `auto`。
@@ -328,14 +331,6 @@ def sigint_handler(cancel: asyncio.Event) -> Callable[[int, FrameType | None], N
     return handle
 
 
-async def _noop_delta(_step_id: str, _text: str) -> None:
-    return
-
-
-async def _noop_reasoning(_step_id: str, _index: int, _text: str) -> None:
-    return
-
-
 async def _await_session(
     *,
     prompt: str,
@@ -344,8 +339,7 @@ async def _await_session(
     settings: SessionSettings,
     log: EventLog,
     components: SessionComponents,
-    on_delta: StepDeltaSink | None = None,
-    on_reasoning: ReasoningSink | None = None,
+    stream: SessionStream | None = None,
     on_step_end: StepEndSink | None = None,
 ) -> RunOutcome:
     """装好 Ctrl-C 处理器再跑内核：Ctrl-C 是取消，不是崩溃。"""
@@ -361,8 +355,7 @@ async def _await_session(
             settings=settings,
             components=components,
             cancel=cancel,
-            on_delta=on_delta,
-            on_reasoning=on_reasoning,
+            stream=stream,
             on_step_end=on_step_end,
         )
     finally:
@@ -394,17 +387,16 @@ def _run(args: argparse.Namespace) -> int:
     print(f"工作区 {prepared.settings.workspace}", file=sys.stderr)
 
     # `--stream` 是 opt-in：默认不装 sink，日志与 stdout 契约与加它之前逐点一致。
-    # `--events jsonl` 仍只让 stdout 出 durable 日志：装 no-op sink 只为让日志拿到
-    # durable 首 token，不把正文增量写出去。
+    # `--events jsonl` 仍只让 stdout 出 durable 日志：建空流只为让日志拿到 durable 首 token，
+    # 不装渲染器、不把正文增量写出去。
     renderer = _ChatStreamRenderer() if args.stream and args.events != "jsonl" else None
-    if renderer is not None:
-        on_delta: StepDeltaSink | None = renderer.text
-        on_reasoning: ReasoningSink | None = renderer.reasoning
-        on_step_end: StepEndSink | None = renderer.on_step_end
-    elif args.stream:
-        on_delta, on_reasoning, on_step_end = _noop_delta, _noop_reasoning, None
-    else:
-        on_delta = on_reasoning = on_step_end = None
+    stream: SessionStream | None = None
+    if args.stream:
+        stream = SessionStream()
+        if renderer is not None:
+            stream.add_consumer(renderer.chunk)
+            prepared.log.subscribe(_tool_observer(renderer))
+    on_step_end = renderer.on_step_end if renderer is not None else None
 
     with sigterm_cleanup():
         outcome = asyncio.run(
@@ -415,8 +407,7 @@ def _run(args: argparse.Namespace) -> int:
                 settings=prepared.settings,
                 log=prepared.log,
                 components=prepared.components,
-                on_delta=on_delta,
-                on_reasoning=on_reasoning,
+                stream=stream,
                 on_step_end=on_step_end,
             )
         )
@@ -471,7 +462,8 @@ def _serve(args: argparse.Namespace) -> int:
 
 async def _serve_session(*, args: argparse.Namespace, prompt: str) -> int:
     """绑定先于开日志（design D3）：绑定失败不留下 session 日志，也不发模型请求。"""
-    server = ServeServer(host=args.host, port=args.port)
+    session_stream = SessionStream() if args.stream else None
+    server = ServeServer(host=args.host, port=args.port, stream=session_stream)
     failure = await server.bind()
     if isinstance(failure, BindFailure):
         return _report_failure(
@@ -488,7 +480,10 @@ async def _serve_session(*, args: argparse.Namespace, prompt: str) -> int:
         await server.close()
         return _report_failure(prepared.code, prepared.detail, prepared.exit_code)
 
-    server.attach(prepared.log.path)
+    if session_stream is not None:
+        server.attach_live(prepared.log)
+    else:
+        server.attach(prepared.log.path)
 
     try:
         outcome = await _await_session(
@@ -498,6 +493,7 @@ async def _serve_session(*, args: argparse.Namespace, prompt: str) -> int:
             settings=prepared.settings,
             log=prepared.log,
             components=prepared.components,
+            stream=session_stream,
         )
     finally:
         # 先让事件流跟到收尾，再结束监听：`cleanup()` 等在跑的处理器返回。
@@ -788,6 +784,20 @@ class _ChatStreamRenderer:
         self._wrote = True
         self.already_shown.add(step_id)
 
+    async def chunk(self, chunk: StreamChunk) -> None:
+        """会话层统一的 chunk 消费者：只认增量，块边界由渲染器既有状态收行。
+
+        `run --stream` 与 `chat --stream` 共用这一份：正文 stdout，思考与工具行 stderr。
+        """
+        if chunk.type == "text-delta":
+            await self.text(chunk.step_id, chunk.text)
+        elif chunk.type == "reasoning-delta":
+            await self.reasoning(chunk.step_id, chunk.legacy_index, chunk.text)
+        elif chunk.type == "tool-call-delta":
+            await self.tool_delta(
+                chunk.step_id, chunk.index, chunk.call_id, chunk.name, chunk.fragment
+            )
+
     def finish_turn(self) -> None:
         """一轮结束：先收工具行，再写过正文才换行，并重置 `[answer]`/`[thinking]` 标记。
 
@@ -971,15 +981,17 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     signals.loop = asyncio.get_running_loop()
     # `--no-stream` 不装任何钩子：投影与日志形状必须与加这个能力之前逐点一致（design D7）。
     renderer = _ChatStreamRenderer() if stream else None
+    session_stream: SessionStream | None = None
+    if renderer is not None:
+        session_stream = SessionStream()
+        session_stream.add_consumer(renderer.chunk)
     env = SessionEnv(
         provider=prepared.provider,
         log=prepared.log,
         settings=prepared.settings,
         components=prepared.components,
         question_gate=STDIN_QUESTION_GATE,
-        on_delta=renderer.text if renderer is not None else None,
-        on_reasoning=renderer.reasoning if renderer is not None else None,
-        on_tool_delta=renderer.tool_delta if renderer is not None else None,
+        stream=session_stream,
         on_step_end=renderer.on_step_end if renderer is not None else None,
     )
     if not prepared.resumed:

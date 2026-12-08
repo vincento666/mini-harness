@@ -33,7 +33,7 @@ from mini_harness.cli.host_trust import (
     origin_matches_host,
     parse_trusted_hosts,
 )
-from mini_harness.cli.serve import sse_frame, stream_end_frame
+from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
@@ -289,12 +289,6 @@ def _projection_frame(payload: dict[str, object]) -> bytes:
     )
 
 
-def _delta_frame(payload: dict[str, object]) -> bytes:
-    """ephemeral 帧：不带 `id`，不参与 `Last-Event-ID`，也不落日志。"""
-    event = "reasoning/delta" if payload.get("kind") == "reasoning" else "model/delta"
-    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
-
-
 def _peer(request: web.Request) -> str:
     """速率限制按连接的 peer 计，不采信 `X-Forwarded-For`。"""
     return request.remote or "unknown"
@@ -443,7 +437,7 @@ class HostServer:
             {
                 "protocol": PROTOCOL_VERSION,
                 "sessions": self._state.session_count(),
-                "features": ["delta"],
+                "features": ["delta", "chunks"],
             }
         )
 
@@ -735,7 +729,7 @@ class HostServer:
         self._active_streams += 1
         self._session_streams[session_id] = self._session_streams.get(session_id, 0) + 1
         events: asyncio.Queue[Any] | None = None
-        deltas: asyncio.Queue[Any] | None = None
+        pump: StreamPump | None = None
         try:
             snapshot = request.query.get("snapshot") == "1"
             response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
@@ -769,7 +763,7 @@ class HostServer:
             else:
                 await response.prepare(request)
             events = handle.subscribe_events()
-            deltas = handle.subscribe_deltas()
+            pump = StreamPump(handle.stream)
             backlog = read_events(handle.log.path)
             if isinstance(backlog, LogReadFailure):
                 await _write_frame(
@@ -785,6 +779,8 @@ class HostServer:
                 if record.seq > after:
                     await _write_frame(response, sse_frame(record))
                     after = record.seq
+                    if record.type == "model/request":
+                        pump.begin_step(str(record.payload.get("step_id", "")))
                     if record.type == "todo/updated" or (
                         record.type == "turn/start" and todo_state
                     ):
@@ -822,11 +818,14 @@ class HostServer:
                         record = events.get_nowait()
                         if record.seq <= after:
                             continue
-                        if record.type == "model/response":
-                            while not deltas.empty():
-                                await _write_frame(response, _delta_frame(deltas.get_nowait()))
+                        # 写 durable 记录之前先冲掉已排队的 chunk：工具片段与 block-end
+                        # 必须出现在最终 `model/response` 之前（session-stream design D3）。
+                        for frame in pump.drain_chunks():
+                            await _write_frame(response, frame)
                         await _write_frame(response, sse_frame(record))
                         after = record.seq
+                        if record.type == "model/request":
+                            pump.begin_step(str(record.payload.get("step_id", "")))
                         if record.type == "todo/updated" or (
                             record.type == "turn/start" and todo_state
                         ):
@@ -841,8 +840,8 @@ class HostServer:
                                     }
                                 ),
                             )
-                    while not deltas.empty():
-                        await _write_frame(response, _delta_frame(deltas.get_nowait()))
+                    for frame in pump.drain_chunks():
+                        await _write_frame(response, frame)
                     if handle.stream_ended:
                         await _write_frame(response, stream_end_frame({"reason": "session_ended"}))
                         await response.write_eof()
@@ -853,8 +852,8 @@ class HostServer:
         finally:
             if events is not None:
                 handle.unsubscribe_events(events)
-            if deltas is not None:
-                handle.unsubscribe_deltas(deltas)
+            if pump is not None:
+                pump.close()
             self._active_streams -= 1
             remaining = self._session_streams.get(session_id, 1) - 1
             if remaining <= 0:

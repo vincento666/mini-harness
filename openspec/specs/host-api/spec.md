@@ -215,7 +215,7 @@
 
 ### Requirement: 事件流是日志的逐行镜像
 
-`GET /sessions/{id}/events` SHALL 是 SSE：每个 durable 帧的 `id` 是该记录的 `seq`、`event` 是类型、`data` 是整行记录的 JSON；游标来自 `?from=` 或 `Last-Event-ID`，`0` 合法、负数与非整数是 `400`；`?snapshot=1` 时 SHALL 先发一帧 `event: snapshot`（含 `session_id`、`status`、`last_seq` 与折叠后的 `messages`），随后从 `last_seq + 1` 继续送 durable 帧。H2 还 SHALL 在 durable 帧之间送 `event: model/delta` 的 ephemeral 帧：无 `id`、不落日志、不参与游标，`data` 是 `{step_id, index, text}`。
+`GET /sessions/{id}/events` SHALL 是 SSE：每个 durable 帧的 `id` 是该记录的 `seq`、`event` 是类型、`data` 是整行记录的 JSON；游标来自 `?from=` 或 `Last-Event-ID`，`0` 合法、负数与非整数是 `400`；`?snapshot=1` 时 SHALL 先发一帧 `event: snapshot`（含 `session_id`、`status`、`last_seq` 与折叠后的 `messages`），随后从 `last_seq + 1` 继续送 durable 帧。H2 还 SHALL 在 durable 帧之间送 `event: model/delta` / `reasoning/delta` 的 ephemeral 兼容帧：无 `id`、不落日志、不参与游标；`model/delta` 的 `data` 是 `{step_id, index, text}`，`reasoning/delta` 是 `{step_id, index, text, kind:"reasoning"}`（`kind` 是既有字段）。P2 起 SHALL 另送 `event: model/chunk` 的统一 chunk 帧，`data` 是 `StreamChunk` 载荷，同样无 `id`、不落日志、不参与游标；写 durable 记录之前 SHALL 先写完已排队的 chunk 帧。
 
 增量的单位是**步**（一次模型往返），不是轮：`step_id` 与同一步 durable `model/response` 载荷里的 `step_id` 同值。旧键 `turn_id` MUST NOT 再出现。
 
@@ -232,12 +232,17 @@
 #### Scenario: delta 是 ephemeral 帧
 
 - **WHEN** 一次流式模型调用正在生成正文
-- **THEN** 客户端收到若干无 `id` 的 `model/delta` 帧，随后收到一条 durable `model/response`；日志里没有 delta 记录，重连后也不补这些 delta
+- **THEN** 客户端收到若干无 `id` 的 `model/delta` 帧与 `model/chunk` 帧，随后收到一条 durable `model/response`；日志里没有这些记录，重连后也不补
 
 #### Scenario: delta 带步 id 而不是轮 id
 
 - **WHEN** 一轮里跑了两步，只有第二步在流式输出
 - **THEN** 这些 `model/delta` 帧的 `step_id` 都是第二步的 id，与那条 `model/response` 的载荷一致
+
+#### Scenario: chunk 在 tool/call 之前
+
+- **WHEN** 模型流式产生工具参数后落盘 `tool/call`
+- **THEN** SSE 在 `tool/call` 之前出现 `tool-call-delta` 的 `model/chunk` 帧，且该帧没有 `id`
 
 ### Requirement: 鉴权是 Bearer token
 
@@ -251,27 +256,12 @@
 #### Scenario: health 免鉴权
 
 - **WHEN** 不带 token 请求 `GET /health`
-- **THEN** 返回 200 与 `{protocol: 1, sessions: <n>, features: ["delta"]}`，不因缺少 token 被拒
+- **THEN** 返回 200 与 `{protocol: 1, sessions: <n>, features: ["delta", "chunks"]}`，不因缺少 token 被拒
 
 #### Scenario: 轮换窗口内旧 token 仍可用
 
 - **WHEN** 启动时同时设置 current 与 previous，分别用两者请求 `GET /sessions`
 - **THEN** 两次都返回 200
-
-#### Scenario: 相同的双 token 是启动错误
-
-- **WHEN** `MINIHNS_HOST_TOKEN` 与 `MINIHNS_HOST_TOKEN_PREVIOUS` 取相同值
-- **THEN** 退出码为 2，stderr 含 `INVALID_ARGUMENT`，不建日志
-
-#### Scenario: 静态资源免 token，但 API 不免
-
-- **WHEN** 启用 `--static-dir`，不带 token 请求 `GET /` 与 `GET /assets/app.js`
-- **THEN** 两者返回 200；同一进程里不带 token 请求 `GET /sessions` 仍返回 401
-
-#### Scenario: 未启用静态资源时行为不变
-
-- **WHEN** 不给 `--static-dir`，不带 token 请求 `GET /`
-- **THEN** 返回 401，与改动前一致
 
 ### Requirement: 来源与绑定
 
@@ -523,11 +513,12 @@
 
 ### Requirement: health 报告流式能力
 
-`GET /health` SHALL 保持 `protocol: 1`，并在响应中增加 `features: ["delta"]`；未知该字段的客户端 MUST 能继续工作。
+`GET /health` SHALL 保持 `protocol: 1`，并在响应中给出 `features: ["delta", "chunks"]`；未知该字段的客户端 MUST 能继续工作。`chunks` 表示服务端会发 `event: model/chunk`；只认 `delta` 的客户端可继续读兼容帧。
 
-#### Scenario: health 带 delta 能力
+#### Scenario: health 带 delta 与 chunks 能力
+
 - **WHEN** 请求 `GET /health`
-- **THEN** 响应含 `protocol: 1` 与 `features: ["delta"]`
+- **THEN** 响应含 `protocol: 1` 与 `features: ["delta", "chunks"]`
 
 ### Requirement: 命令面
 
