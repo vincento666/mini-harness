@@ -46,8 +46,10 @@
 
 ## 5. 收尾四项
 
-- [ ] 5.1 真实端点验收（qwen3.8-27b）：一场 `run` 会话，工具面不含 `present` / `ask_user`，
-  模型仍完成一次读文件 + 写文件任务
-- [ ] 5.2 UAT 验收（独立代理跑并判决；关键场次先问人继续代跑还是人来跑）
-- [ ] 5.3 变异测试一轮
-- [ ] 5.4 Learning Gate
+- [x] 5.1 真实端点验收（qwen/qwen4-35b-a3b）：一场 `run` 会话，工具面不含 `present` / `ask_user`，
+  模型仍完成一次读文件 + 写文件任务。产物：`docs/verification/host-tool-gating-real-endpoint.md`
+- [x] 5.2 UAT 验收（独立代理跑并判决，6/6 PASS；含 S6 审批默认拒绝的安全场次）。
+  产物：`docs/verification/host-tool-gating-uat.md`
+- [x] 5.3 变异测试一轮（8/8 被杀）。产物：`docs/verification/host-tool-gating-mutation.md`
+- [x] 5.4 Learning Gate：`NO-PROMOTION`——本轮可复用判断已落成测试
+  （白名单按全量目录校验、子会话不继承壳能力、审计面与模型面同源），没有需要新执行器的教训。
