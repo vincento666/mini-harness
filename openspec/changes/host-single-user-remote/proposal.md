@@ -9,7 +9,7 @@
 ## What Changes
 
 - **绑定收紧**：`--host` 只接受 loopback 或**具体的本机接口地址字面量**；通配地址（`0.0.0.0`、`::`）SHALL 在启动期拒绝。非 loopback 绑定 MUST 同时给出 TLS 证书与私钥，否则退出 2、不建日志；没有「明文 + 警告」的回退。
-- **TLS 在监听器上终止**：`--tls-cert` / `--tls-key`（必须成对）在 bind 之前读一次；文件缺失、空、PEM 非法或不配对 SHALL 让启动失败，**绝不回退到 HTTP**。反代部署允许监听器保持 loopback 明文，由代理终止 TLS。
+- **TLS 在监听器上终止**：`--tls-cert` / `--tls-key`（必须成对）在 bind 之前读一次；文件缺失、空、PEM 非法或不配对 SHALL 让启动失败，**绝不回退到 HTTP**。同机反代允许监听器保持 loopback 明文，由代理终止 TLS；跨机反代则 host 绑具体 IP + 内置 TLS，代理以 `https://` 回源（或 `stream` 四层透传）。
 - **Host / Origin 信任栅栏**：新增可重复的 `--trusted-host <authority>`（`host` 或 `host:port`，无端口接受任意端口）。每个请求：`Host` 必须是 loopback、监听器绑定地址字面量或某个 trusted-host；带 `Origin` 时其 authority MUST 与 `Host` 相同（按 Origin 的 scheme 归一化默认端口）；`Sec-Fetch-Site: cross-site` 拒绝。`Origin: null` 只在纯 loopback（无 trusted-host）时放行。CORS 只回显同一个允许来源，MUST NOT 使用通配。
 - **token 轮换**：保留 `MINIHNS_HOST_TOKEN` 为当前 token，新增可选 `MINIHNS_HOST_TOKEN_PREVIOUS`；两者都至少 32 字符，启动期同时接受，相等则配置错误。轮换流程是「新 current + 旧 previous 重启 → 客户端换 token → 去掉 previous 再重启」。token 仍只走 `Authorization`，不进 URL、日志、错误 detail 或 `session/start`。
 - **资源上限**：请求体上限（默认 1 MiB，`413`）、SSE 连接上限（全局 8 / 每会话 4，`429 TOO_MANY_STREAMS`）、慢读者队列上限（1024 条，超过断开并写 ephemeral `stream/end(reason: slow_consumer)`，不反压日志追加）、按客户端 IP 的速率限制（变更类 120 次/分、鉴权失败 10 次/分，`429` + `Retry-After`）。
@@ -36,23 +36,13 @@ mini 保留「监听器 TLS + trusted-host + Origin 同 authority + 不信任转
 
 不改内核、日志、工具与围栏；不做多用户；不做 cookie/ticket；不做请求内容检查；不做 `X-Forwarded-For` 信任；不做 `serve`；不冻结协议。
 
-## 待裁决
+## 已裁（2026-12-08）
 
-1. **token 轮换形状**（推荐 B）：
-   - **A**：只支持「重启换 `MINIHNS_HOST_TOKEN`」，无重叠窗口。代价：换 token 时所有客户端同时失效。
-   - **B**：`MINIHNS_HOST_TOKEN` + `MINIHNS_HOST_TOKEN_PREVIOUS` 双 token，重启生效；轮换完再去掉 previous。代价：多一个环境变量与启动校验。
-   - **C**：`--token-file` + SIGHUP 热重载。代价：文件监听/信号/重载语义，且与「密钥只走环境变量」的既有纪律冲突。
-2. **非 loopback 的 TLS 要求**（推荐 A）：
-   - **A**：非 loopback 必须内置 TLS；反代部署保持 loopback 明文 + `--trusted-host`。代价：反代必须与 host 同机（或经 loopback 隧道）。
-   - **B**：允许 `--allow-plaintext-remote` 显式豁免，把 TLS 完全交给反代。代价：多一个可误开的危险开关。
-3. **速率限制默认值**（推荐 A）：A = 变更 120/min、失败鉴权 10/min、SSE 16/4、体量 1 MiB；B = 更宽松（600/60、64/8、8 MiB）。代价：A 可能误伤多标签页高频操作，B 的安全边际更小。
-4. **慢读者处置**（推荐 A）：A = 队列超 1024 断开并写 `stream/end(reason: slow_consumer)`；B = 无限队列（现状风险）。代价：A 会让慢客户端丢连接，但保护服务端内存。
-5. **通配地址 `0.0.0.0` 的处置**（推荐 A）：
-   - **A**：启动期拒绝通配地址，只接受具体接口字面量（DSH 同构）。代价：H1 的「`0.0.0.0` 仍要 token」被收紧，现有用它做局域网的脚本要改成具体 IP。
-   - **B**：保留 `0.0.0.0`，仍要求 token + TLS。代价：安全边界更难解释（通配会把服务暴露到所有接口），且与 DSH 不一致。
-   - **C**：保留 `0.0.0.0` 但要求额外危险开关。代价：多一个可误开的开关。
-6. **`Origin: null` 的处置**（推荐 A）：
-   - **A**：一律 403，取消 H1 的 loopback 例外（与 DSH 一致；`file://` 桌面壳将来必须带真实 Origin）。代价：H1 的 Electron 例外失效，桌面壳要多做一步。
-   - **B**：保留 loopback 例外，并要求此时忽略 `Sec-Fetch-Site: cross-site`。代价：DNS rebinding 防线出现一个本机例外。
+1. **token 轮换：B**。`MINIHNS_HOST_TOKEN` + `MINIHNS_HOST_TOKEN_PREVIOUS` 双 token，重启生效；轮换完去掉 previous。代价：多一个环境变量与启动校验，没有热重载。
+2. **非 loopback 的 TLS：A**。非 loopback 必须内置 TLS。反代可部署在另一台机器，但那一段必须 TLS：host 绑具体局域网 IP + 内置 TLS，nginx 以 `https://` 回源；或 nginx `stream` 四层透传。只有同机反代才允许 host 绑 loopback + 明文 + `--trusted-host`。代价：跨机反代要管理证书信任/续期，续期后 host 需重启；没有明文回源模式。
+3. **资源上限：A**。变更 120/min、鉴权失败 10/min、SSE 全局 8 / 每会话 4、体量 1 MiB。代价：多标签页高频操作可能误触 429。
+4. **慢读者：A**。队列超 1024 断开并写 `stream/end(reason: slow_consumer)`；代价是慢客户端丢连接，但保护服务端内存。
+5. **通配地址：A**。启动期拒绝 `0.0.0.0` / `::` / IPv4-mapped 通配，只接受具体接口字面量（DSH 同构）。代价：H1 的「`0.0.0.0` 仍要 token」被收紧，现有局域网脚本要改成具体 IP。
+6. **`Origin: null`：A**。一律 403，取消 H1 的 loopback 例外（与 DSH 一致）。代价：未来 Electron `file://` 桌面壳必须带真实 Origin。
 
-**起草状态**：specs / design / tasks 按推荐项（B、A、A、A、A、A）起草；人裁改选时整份 delta 重写。依赖 `m15b-write-deny` 先合入；UAT 是安全面，按 ADR-0050 先问人「代跑还是人跑」。
+**起草状态**：specs / design / tasks 已按上述裁决对齐；依赖 `m15b-write-deny` 先合入；UAT 是安全面，按 ADR-0050 先问人「代跑还是人跑」。
