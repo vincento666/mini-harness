@@ -322,7 +322,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 
 - 依赖：`MINIHNS_HOST_TOKEN`（≥32 字符）、Bearer 鉴权、Origin allowlist（v1 单用户远程；不再接受通配 CORS）、HTTPS/受信反代。本地 loopback 可走明文，非 loopback 默认拒绝明文。
 - 描述：首屏登录框粘贴 token，存 localStorage，全程 `Authorization: Bearer`；401 一律回登录框并提示。壳不内置 token、不读环境变量。v1 只有一个 owner，token 即全部权限；多用户账号体系无限期后置、不排期。
-- **OQ3**：静态资源由谁承载（host 加只读静态路由 / 独立静态服务 + 反代）。建议 host 加只读路由（小改，单独 change），开发期用 vite proxy 反代到 `127.0.0.1:19410`。
+- **OQ3**：静态资源由谁承载（host 加只读静态路由 / 独立静态服务 + 反代）。建议 host 加只读路由（小改，单独 change），开发期用 vite proxy 反代到 `127.0.0.1:19410`。**已落地（2026-12-08，`host-static-assets`）**：host 加可选 `--static-dir`，只读服务该目录；静态 `GET|HEAD` 免 Bearer，仍过 Host / Origin / `Sec-Fetch-Site` 栅栏；缺省不挂路由。
 - 判据：无 token 或错 token 时无任何数据泄漏（全部 401 呈现）；SSE 用 `fetch` 流（`EventSource` 不能带 header，H1 已定）；非 loopback 明文请求被拒；跨源未列入 allowlist 的请求被拒；token 不出现在 URL、日志与错误正文里。
 
 ### F2 会话管理（P0）
@@ -625,7 +625,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 - **OQ0 v1 单用户远程的部署与认证**：TLS 终止放内置还是受信反代、token 存放与轮换、Origin allowlist、绑定地址；未定之前不得把 host 绑到非 loopback。**多用户**（账号来源、会话归属、工作区隔离粒度、配额与审计）无限期后置、不排期，见 D2。
 - **OQ1 壳代码放本仓库还是独立仓库**？建议本仓库 `shell/`（§8.2），代价是仓库变重。
 - **OQ2 会话标题来源**：v1 兜底 `id 前 8 位`（§5 F2）；P1 选项：索引扫描时带首条消息摘要（协议小改）/ 壳懒加载逐会话 snapshot（成本高）。DSH 先例：`sessionTitle` 服务做自动标题，手动改名即 pin 住自动生成——「改名 pin」这个语义 v1 无改名 API，不做，记为协议增强方向。
-- **OQ3 静态资源承载**：host 只读路由 vs 独立静态服务（§8.3）。DSH 先例：`npx dsh web` 由 CLI 直接服务 UI（127.0.0.1:3080）——host 加只读路由与其同构，倾向前者。
+- **OQ3 静态资源承载**：host 只读路由 vs 独立静态服务（§8.3）。DSH 先例：`npx dsh web` 由 CLI 直接服务 UI（127.0.0.1:3080）——host 加只读路由与其同构，倾向前者。**已落地（2026-12-08，`host-static-assets`）：host `--static-dir` 只读路由。**
 - **OQ4 工件读取端点**：本 PRD 唯一必须的协议新增（§5 F10）；不做则 F10 降级为「路径 + 终端打开指引」。
 - **OQ5 `@` 文件浏览**：是否加工作区文件列举端点（composer 的 `@` 补全、右栏文件树共用）；v1 明确不做。DSH 有 fs/workspaceFiles 服务与目录选取流（native OS 对话框 / in-app browse 两个组合），mini 引入时照此分缝。
 - **OQ6 diff 的 before 来源**：客户端 read 缓存（默认）vs 回执补差量（§5 F9）。

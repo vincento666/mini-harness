@@ -763,3 +763,24 @@ Spec 轴查出的判据缺口，六条已在 seam ⑥ 补上（2026-10-24）：
 - **归档后发现 delta 漏改一条 Requirement**：`skills` 主规格的「目录消息与按需加载」写着目录 MUST NOT 含来源，与「摘要加 `source`」的裁决冲突；delta 只改了「preset 作用域技能层」。归档后就地改正该 Requirement 与指纹口径（`(name, description, source)`），CURRENT 记账。
 - **一条判据是绿着到的**：`test_a_missing_preset_skill_directory_starts_the_child_anyway` 写在实现之后、第一次就绿（对齐复核补的 Scenario 判据）。它判的行为已被两条单元判据覆盖，但按 TDD 属于「先有实现后有判据」，记在这里以免下一轮把守卫当成红绿对。
 - **UAT 由 agent 代跑**：ADR-0025 要求人坐在终端前；本轮按用户明示指示由 agent 在真实端点跑完四场，场次表里已标「agent 代跑」。人跑场次仍欠一次。
+
+## 多用户 / 多 host 子进程的宿主拓扑（记账，2026-12-08；可能永远不做）
+
+**触发条件**：壳真的要支持多用户、多设备或公网多租户；或 host 进程数超过人工可管。没有触发就不做。
+
+**问题**：现在的 host 是一进程一张会话表、一份内存队列、一个 token。多用户 + 每用户一个 host 子进程 + 高并发 SSE 时，缺的不是 HTTP 框架，而是「谁启动、谁路由、谁鉴权」的控制面。
+
+**候选与结论**：
+
+- **A. host 单源**（现状 + 静态路由）：一进程一租户，多用户只能靠外部脚本起多个进程；没有控制面，不构成产品形态。
+- **B. 壳单源 + 反代**：壳起 FastAPI（uvicorn worker；gunicorn 只能作控制面的进程管理器，且要用 ASGI worker），服务 UI 并反代 host API。方向对，但 **host 有状态，不能跑多 worker 或让负载均衡随意转发**；必须一租户一 host 进程 + 粘性路由。
+- **C. 壳内嵌 host**：FastAPI 进程内装配 host 运行时。故障域合并、状态重复、无法水平扩展，还要把 host HTTP 层迁到 FastAPI。**不选**。
+- **D. 控制面 / 数据面分离**（建议方向，未实现）：数据面每用户（或每用户+工作区）一个 `minihns host`，只绑 loopback 或 unix socket，由 systemd / Docker / k8s 管进程；控制面无状态 FastAPI，负责账号、令牌、租户→host 路由、静态 UI、HTTP+SSE 反代与限流，共享状态进 Redis/DB。SSE 反代必须流式、不缓冲、客户端断连即取消上游。
+
+**多用户的硬前置**（本条都不实现）：会话归属、每用户工作区 / 密钥 / 记忆隔离、审批归属、配额、审计。`docs/prd-web-shell.md` 的 D2 已把多用户无限期后置。
+
+**与本轮的关系**：`host-static-assets` 的静态路由是显式 `--static-dir` 的可选能力；将来若上 D，控制面自己服务静态 UI、host 不传该 flag 即可，不需要删代码，也不算返工。
+
+**代价**：不实现就维持单用户 v1；实现时要把账户与隔离当作独立设计阶段，不是给 host 加几个 route。
+
+**为什么不写成正式 ADR**：目前只是方向记账、不是已落地的取舍；真要做时按 `domain-modeling` 的 ADR 格式单独立一份并由人裁决。

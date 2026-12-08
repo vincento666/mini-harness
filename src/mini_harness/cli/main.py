@@ -264,6 +264,12 @@ def build_parser() -> argparse.ArgumentParser:
     host.add_argument("--tls-cert", default=None)
     host.add_argument("--tls-key", default=None)
     host.add_argument(
+        "--static-dir",
+        default=None,
+        metavar="PATH",
+        help="只读服务 UI 构建产物目录（必须含 index.html）；不给则不挂静态路由。",
+    )
+    host.add_argument(
         "--trusted-host",
         action="append",
         default=[],

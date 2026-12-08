@@ -90,6 +90,50 @@ EVENTS_POLL_SECONDS = 0.02
 # 超时即按慢读者断开（先试发一帧 stream/end，失败就直接关）。
 SLOW_WRITE_TIMEOUT_SECONDS = 5.0
 
+# 只读静态资源（A①）：路径表与 DSH 同形，扩展名白名单 fail-closed。
+STATIC_INDEX = "index.html"
+STATIC_ASSETS_PREFIX = "/assets/"
+_STATIC_FILES = ("/", "/index.html", "/favicon.svg", "/manifest.webmanifest")
+_STATIC_MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json",
+    ".map": "application/json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".txt": "text/plain; charset=utf-8",
+    ".wasm": "application/wasm",
+    ".webmanifest": "application/manifest+json",
+}
+
+
+def prepare_static_root(value: str | None) -> tuple[Path | None, str | None]:
+    """启动期校验并 resolve 静态根；返回 (根, 错误)。错误在 bind 之前塌成退出码 2。"""
+    if value is None:
+        return None, None
+    root = Path(value)
+    if not root.exists():
+        return None, f"--static-dir 不存在：{value}"
+    if not root.is_dir():
+        return None, f"--static-dir 不是目录：{value}"
+    resolved = root.resolve()
+    index = resolved / STATIC_INDEX
+    if not index.is_file():
+        return None, f"--static-dir 缺少 {STATIC_INDEX}：{value}"
+    if not index.resolve().is_relative_to(resolved):
+        return None, f"--static-dir 的 {STATIC_INDEX} 指向目录外：{value}"
+    return resolved, None
+
 
 async def _write_frame(response: web.StreamResponse, data: bytes) -> None:
     await asyncio.wait_for(response.write(data), timeout=SLOW_WRITE_TIMEOUT_SECONDS)
@@ -201,6 +245,7 @@ class HostServer:
         trusted_hosts: tuple[str, ...] = (),
         tls: bool = False,
         ssl_context: ssl.SSLContext | None = None,
+        static_root: Path | None = None,
     ) -> None:
         self.host = host
         self.port = port
@@ -209,6 +254,7 @@ class HostServer:
         self._trusted = trusted_hosts
         self._tls = tls
         self._ssl_context = ssl_context
+        self._static_root = static_root
         self._mutating = SlidingWindow(MUTATING_RATE_LIMIT, RATE_WINDOW_SECONDS)
         self._auth_failures = SlidingWindow(AUTH_FAILURE_RATE_LIMIT, RATE_WINDOW_SECONDS)
         self._active_streams = 0
@@ -237,6 +283,12 @@ class HostServer:
         )
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/projections/{{name}}", self._get_projection)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/events", self._events)
+        if static_root is not None:
+            router.add_get("/", self._static_index)
+            router.add_get("/index.html", self._static_index)
+            router.add_get(f"{STATIC_ASSETS_PREFIX}{{path:.+}}", self._static_asset)
+            router.add_get("/favicon.svg", self._static_file)
+            router.add_get("/manifest.webmanifest", self._static_file)
         self._runner: web.AppRunner | None = None
 
     def _authorized(self, request: web.Request) -> bool:
@@ -260,6 +312,17 @@ class HostServer:
             origin != "null" and origin_matches_host(origin, request.headers.get("Host"))
         )
 
+    def _is_static_path(self, path: str) -> bool:
+        """与静态路由注册同源：`/assets` 与 `/assets/` 不算，`/assets/` 后至少一段才算。"""
+        if self._static_root is None:
+            return False
+        if path in _STATIC_FILES:
+            return True
+        return path.startswith(STATIC_ASSETS_PREFIX) and len(path) > len(STATIC_ASSETS_PREFIX)
+
+    def _static_exempt(self, request: web.Request) -> bool:
+        return request.method in ("GET", "HEAD") and self._is_static_path(request.path)
+
     @web.middleware
     async def _guard(self, request: web.Request, handler: _RequestHandler) -> web.StreamResponse:
         host_header = request.headers.get("Host")
@@ -274,7 +337,11 @@ class HostServer:
         if request.method == "OPTIONS":
             response: web.StreamResponse = web.Response(status=204)
         else:
-            if request.path != HEALTH_PATH and not self._authorized(request):
+            if (
+                request.path != HEALTH_PATH
+                and not self._static_exempt(request)
+                and not self._authorized(request)
+            ):
                 if not self._auth_failures.hit(peer):
                     return _rate_limited(self._auth_failures.retry_after(peer))
                 return _error(401, "UNAUTHORIZED", "缺少或错误的 Bearer token")
@@ -285,6 +352,10 @@ class HostServer:
                 response = await handler(request)
             except web.HTTPRequestEntityTooLarge:
                 return _error(413, "PAYLOAD_TOO_LARGE", "请求体超过 1 MiB")
+            except web.HTTPMethodNotAllowed:
+                if not self._is_static_path(request.path):
+                    raise
+                response = web.Response(status=405, headers={"Allow": "GET, HEAD"})
         if origin is not None and not response.prepared:
             response.headers.update(_cors_headers(origin))
         return response
@@ -297,6 +368,35 @@ class HostServer:
                 "features": ["delta"],
             }
         )
+
+    def _static_response(self, rel: str) -> web.StreamResponse:
+        root = self._static_root
+        if root is None:
+            return web.Response(status=404)
+        if not rel or rel.startswith("/") or any(part == "" for part in rel.split("/")):
+            return web.Response(status=404)
+        try:
+            target = (root / rel).resolve()
+        except (OSError, ValueError):
+            return web.Response(status=404)
+        if not target.is_relative_to(root) or not target.is_file():
+            return web.Response(status=404)
+        media = _STATIC_MIME.get(target.suffix.lower())
+        if media is None:
+            return web.Response(status=404)
+        headers = {"Content-Type": media, "X-Content-Type-Options": "nosniff"}
+        if rel == STATIC_INDEX:
+            headers["Cache-Control"] = "no-store"
+        return web.FileResponse(target, headers=headers)
+
+    async def _static_index(self, request: web.Request) -> web.StreamResponse:
+        return self._static_response(STATIC_INDEX)
+
+    async def _static_asset(self, request: web.Request) -> web.StreamResponse:
+        return self._static_response("assets/" + request.match_info["path"])
+
+    async def _static_file(self, request: web.Request) -> web.StreamResponse:
+        return self._static_response(request.path.lstrip("/"))
 
     async def _list_sessions(self, request: web.Request) -> web.Response:
         sessions = dict(self._state.index)
@@ -750,6 +850,7 @@ async def _serve_loop(
     ssl_context: ssl.SSLContext | None,
     fixed_workspace: Path | None,
     write_deny_provider: WriteDenyProvider | None,
+    static_root: Path | None,
 ) -> int:
     """绑定、等停止信号、收尾；启动校验都在 `host_main` 里完成。"""
     defaults = request_from_args(args)
@@ -770,6 +871,7 @@ async def _serve_loop(
         trusted_hosts=trusted_hosts,
         tls=ssl_context is not None,
         ssl_context=ssl_context,
+        static_root=static_root,
     )
     failure = await server.bind()
     if failure is not None:
@@ -801,6 +903,9 @@ def host_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None
     invalid = _validate_startup(args)
     if invalid is not None:
         return _report_failure("INVALID_ARGUMENT", invalid, EXIT_INVALID_ARGUMENT)
+    static_root, static_detail = prepare_static_root(getattr(args, "static_dir", None))
+    if static_detail is not None:
+        return _report_failure("INVALID_ARGUMENT", static_detail, EXIT_INVALID_ARGUMENT)
     trusted = parse_trusted_hosts(getattr(args, "trusted_host", []) or [])
     if trusted is None:
         return _report_failure(
@@ -859,5 +964,6 @@ def host_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None
             ssl_context=ssl_context,
             fixed_workspace=fixed_workspace,
             write_deny_provider=write_deny_provider,
+            static_root=static_root,
         )
     )
