@@ -75,6 +75,22 @@
 
 **结论**：第三轮 blocker/major 已修；仍待第四轮或人审确认。
 
+## 第四轮（2026-12-08，全新独立代理）
+
+**总判定**：GAPS。新发现与处置：
+
+| 严重度 | 问题 | 处置 |
+|---|---|---|
+| blocker | `cli` 的「trusted-host 可重复」场景不给 `--os-write-deny`，与远程门槛冲突 | 场景补 `--os-write-deny`；另加「只给 trusted-host 是启动错误」场景 |
+| major | TLS 场景不带写拒绝，退出原因无法归因 | 场景补 `--os-write-deny`；design 启动顺序改为 TLS 检查先于写拒绝门槛 |
+| major | design 的 `urlsplit` 归一化兑现不了 spec 的严格拒绝 | 明确拒绝 `%`、zero-padded 端口、未加括号 IPv6、`0x`/八进制；IP 用 `ipaddress` 复核；补 localhost/mapped loopback |
+| major | `Origin: null` 例外与 `Sec-Fetch-Site: cross-site` 组合自相矛盾 | 取消 loopback 例外，null 一律 403（待裁决 #6，推荐 A）；UAT 同步 |
+| major | 远程 `POST /sessions.workspace` 客户端可控，可把 OS 可写根改成 `/` | 新增「远程会话工作区由启动期 `--workspace` 固定」要求、cli flag、task 1.12、UAT S10 |
+| major | `serve` 与 `host` 共享 host 词表会破坏 `serve --host 0.0.0.0` 主规格 | 明确两者各自校验器，`serve` 不变；task 1.1 加判据 |
+| minor | DSH 的 pairing 审批与 `maxRequests=32` 措辞不准 | 改为「新设备经 pairing 审批」「请求池上限 32」 |
+
+**结论**：第四轮 blocker/major 已修；第五轮未跑，留给人审或按需再确认。
+
 ## 遗留风险（提请人审）
 
 - **反代同机约束**：非 loopback 强制 TLS + loopback 反代 + trusted-host 的组合，要求代理与 host 同机；跨机代理会被「非 loopback 需 TLS」挡住。若人裁接受跨机反代，选待裁决 #2-B。
