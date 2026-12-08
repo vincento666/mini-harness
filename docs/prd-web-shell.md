@@ -328,7 +328,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 ### F2 会话管理（P0）
 
 - 依赖：`GET /sessions`、`POST /sessions`、`DELETE /sessions/{id}`、`POST /sessions/{id}/resume`。
-- 列表：见 §4.2。标题 v1 取「该会话首条 user 消息截断 20 字」——**注意磁盘索引不含消息文本**，v1 的兜底是 `session_id 前 8 位 + turns + 时间`；DSH 的先例是「自动标题 + 手动改名 pin 住自动生成」，标题增强见 OQ2。
+- 列表：见 §4.2。标题见 OQ2 的落地结论：首条**人类** user 消息折叠空白后截 80 码点 + `…`（技能命令取 `raw_input`，`run` / 子会话取 `session/start.prompt`），兜底 `session_id 前 8 位`；DSH 的先例是「自动标题 + 手动改名 pin 住自动生成」，改名增强仍见 OQ2。
 - 新建任务面板（点「新建任务」展开）：
   - 任务输入（即 composer 首条消息，可空 = 只开会话）；
   - **模型组合**：预设下拉（openai / deepseek / openrouter / mock）+ `model` + `base_url` + `api_key_env` + `proxy`（对应 `POST /sessions` 请求体字段）；
@@ -624,7 +624,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 
 - **OQ0 v1 单用户远程的部署与认证**：TLS 终止放内置还是受信反代、token 存放与轮换、Origin allowlist、绑定地址；未定之前不得把 host 绑到非 loopback。**多用户**（账号来源、会话归属、工作区隔离粒度、配额与审计）无限期后置、不排期，见 D2。
 - **OQ1 壳代码放本仓库还是独立仓库**？建议本仓库 `shell/`（§8.2），代价是仓库变重。
-- **OQ2 会话标题来源**：v1 兜底 `id 前 8 位`（§5 F2）；P1 选项：索引扫描时带首条消息摘要（协议小改）/ 壳懒加载逐会话 snapshot（成本高）。DSH 先例：`sessionTitle` 服务做自动标题，手动改名即 pin 住自动生成——「改名 pin」这个语义 v1 无改名 API，不做，记为协议增强方向。
+- **OQ2 会话标题来源**：v1 兜底 `id 前 8 位`（§5 F2）；P1 选项：索引扫描时带首条消息摘要（协议小改）/ 壳懒加载逐会话 snapshot（成本高）。DSH 先例：`sessionTitle` 服务做自动标题，手动改名即 pin 住自动生成——「改名 pin」这个语义 v1 无改名 API，不做，记为协议增强方向。**已落地（2026-12-08，`host-session-title`）：`GET /sessions`、详情、resume、delete 都带 `title`；取首条人类 `user/message`（排除注入与目标轮次），技能命令取 `command/run.raw_input`，`run` / 子会话回退 `session/start.prompt`，兜底 `session_id` 前 8 位；空白折叠、80 码点截断加 `…`。**
 - **OQ3 静态资源承载**：host 只读路由 vs 独立静态服务（§8.3）。DSH 先例：`npx dsh web` 由 CLI 直接服务 UI（127.0.0.1:3080）——host 加只读路由与其同构，倾向前者。**已落地（2026-12-08，`host-static-assets`）：host `--static-dir` 只读路由。**
 - **OQ4 工件读取端点**：本 PRD 唯一必须的协议新增（§5 F10）；不做则 F10 降级为「路径 + 终端打开指引」。**已落地（2026-12-08，`host-artifact-read`）：`GET|HEAD /sessions/{id}/artifacts/{path}` 只读、必带 Bearer；路径 resolve 后必须在会话工作区内（越界 400、缺失 404、落在 `--session-dir` 内 403、未知扩展名 415）；v1 只承诺 md/text/图片，html/svg 降级 `text/plain` 源码。**
 - **OQ5 `@` 文件浏览**：是否加工作区文件列举端点（composer 的 `@` 补全、右栏文件树共用）；v1 明确不做。DSH 有 fs/workspaceFiles 服务与目录选取流（native OS 对话框 / in-app browse 两个组合），mini 引入时照此分缝。

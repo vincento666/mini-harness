@@ -66,9 +66,59 @@ SESSION_RUNNING: SessionStatus = "running"
 SESSION_ENDED: SessionStatus = "ended"
 
 
+SESSION_TITLE_LIMIT = 80
+TITLE_ELLIPSIS = "…"
+
+
+def derive_title(*candidates: object, session_id: str) -> str:
+    """首条消息 / 开场提示折叠空白后截 80 码点；全空回落 id 前 8 位（A③）。"""
+    for candidate in candidates:
+        if not isinstance(candidate, str):
+            continue
+        text = " ".join(candidate.split())
+        if not text:
+            continue
+        if len(text) <= SESSION_TITLE_LIMIT:
+            return text
+        return text[:SESSION_TITLE_LIMIT] + TITLE_ELLIPSIS
+    return session_id[:8]
+
+
+def _is_human_message(record: EventRecord) -> bool:
+    """`user/message` 里只有人打的是候选：注入来源是字符串，目标轮次是 `kind == "goal"`。"""
+    if record.type != "user/message":
+        return False
+    source = record.payload.get("source")
+    if source is None:
+        return True
+    return isinstance(source, dict) and source.get("kind") == "user"
+
+
+def _title_from_records(records: Sequence[EventRecord], *, session_id: str) -> str:
+    """从日志派生标题：首条人类消息（技能展开体回取 `command/run.raw_input`）→ prompt → id。"""
+    start = next((record for record in records if record.type == "session/start"), None)
+    prompt = start.payload.get("prompt") if start is not None else None
+    for position, record in enumerate(records):
+        if not _is_human_message(record):
+            continue
+        content = record.payload.get("content")
+        if isinstance(content, str):
+            command = next(
+                (prior for prior in reversed(records[:position]) if prior.type == "command/run"),
+                None,
+            )
+            if command is not None:
+                name = command.payload.get("name")
+                if isinstance(name, str) and content.startswith(f'<skill_content name="{name}">'):
+                    return derive_title(command.payload.get("raw_input"), session_id=session_id)
+        return derive_title(content, prompt, session_id=session_id)
+    return derive_title(prompt, session_id=session_id)
+
+
 def _session_entry(
     *,
     session_id: str,
+    title: str,
     status: str,
     workspace: str,
     created_at: str,
@@ -80,6 +130,7 @@ def _session_entry(
     """列表与详情共用的一条形状（M12 加父子字段）：启动扫描、子会话登记、活句柄都用它。"""
     return {
         "session_id": session_id,
+        "title": title,
         "status": status,
         "workspace": workspace,
         "created_at": created_at,
@@ -108,6 +159,7 @@ def _scan_session_index(defaults: AssemblyRequest) -> dict[str, dict[str, object
         turns = sum(1 for record in records if record.type == "turn/start")
         index[session_id] = _session_entry(
             session_id=session_id,
+            title=_title_from_records(records, session_id=session_id),
             status=SESSION_ENDED,
             workspace=str(start.payload.get("workspace", "")),
             created_at=start.ts,
@@ -130,6 +182,7 @@ def register_child_session(state: HostState, env: SessionEnv) -> None:
         return
     state.index[env.log.session_id] = _session_entry(
         session_id=env.log.session_id,
+        title=_title_from_records(records, session_id=env.log.session_id),
         status=SESSION_ENDED,
         workspace=str(env.settings.workspace.resolve()),
         created_at=records[0].ts,
@@ -226,6 +279,8 @@ class HostSession:
     # 两个独立的里程表：`turns` 数轮（`turn/start`），`steps` 数步（`step/start`）。
     turns: int = 0
     steps: int = 0
+    # 首条消息被接受后固定（A③）；`None` 时 `view()` 回落 id 前 8 位。
+    title: str | None = None
 
     @property
     def last_seq(self) -> int:
@@ -288,6 +343,7 @@ class HostSession:
         """
         return _session_entry(
             session_id=self.log.session_id,
+            title=self.title or self.log.session_id[:8],
             status=self.status,
             workspace=str(self.settings.workspace.resolve()),
             created_at=self.created_at,
@@ -473,12 +529,13 @@ def expand_skill_command(
     if body is None:
         return Failure("INVALID_ARGUMENT", f"读不出技能正文：{skill.name}", EXIT_INVALID_ARGUMENT)
     command_id = uuid.uuid4().hex
+    raw_input = f"/{skill.name} {instruction}".rstrip()
     handle.log.append(
         "command/run",
         {
             "command_id": command_id,
             "name": skill.name,
-            "raw_input": f"/{skill.name} {instruction}".rstrip(),
+            "raw_input": raw_input,
         },
     )
     handle.log.append(
@@ -486,10 +543,12 @@ def expand_skill_command(
         {"command_id": command_id, "ok": True, "text": f"已加载技能 {skill.name}"},
     )
     prompt = instruction.strip() or f"（用户调用了技能 {skill.name}，请按技能执行。）"
-    return submit_message(handle, skill_content_body(skill, body, prompt))
+    return submit_message(handle, skill_content_body(skill, body, prompt), title=raw_input)
 
 
-def submit_message(handle: HostSession, content: str) -> MessageAccepted | Failure:
+def submit_message(
+    handle: HostSession, content: str, *, title: str | None = None
+) -> MessageAccepted | Failure:
     """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。"""
     if handle.status == SESSION_ENDED:
         return Failure("SESSION_NOT_FOUND", "会话已经结束", EXIT_INVALID_ARGUMENT)
@@ -497,9 +556,18 @@ def submit_message(handle: HostSession, content: str) -> MessageAccepted | Failu
         if handle.queue:
             return Failure("SESSION_BUSY", "会话的待跑队列已满", EXIT_INVALID_ARGUMENT)
         handle.queue.append(content)
+        _adopt_title(handle, content, title)
         return MessageAccepted(turn_id=None, queued=True)
     turn_id = _begin_turn(handle, content)
+    _adopt_title(handle, content, title)
     return MessageAccepted(turn_id=turn_id, queued=False)
+
+
+def _adopt_title(handle: HostSession, content: str, title: str | None) -> None:
+    """只在消息被接受后设置一次；`title` 是调用方给的候选（技能命令的 raw_input）。"""
+    if handle.title is not None:
+        return
+    handle.title = derive_title(title, content, session_id=handle.log.session_id)
 
 
 def _begin_turn(
