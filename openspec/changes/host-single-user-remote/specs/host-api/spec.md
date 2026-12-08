@@ -14,7 +14,7 @@
 #### Scenario: health 免鉴权
 
 - **WHEN** 不带 token 请求 `GET /health`
-- **THEN** 返回 200 与 `{protocol: 1, sessions: <n>}`，不因缺少 token 被拒
+- **THEN** 返回 200 与 `{protocol: 1, sessions: <n>, features: ["delta"]}`，不因缺少 token 被拒
 
 #### Scenario: 轮换窗口内旧 token 仍可用
 
@@ -28,7 +28,7 @@
 
 ### Requirement: 来源与绑定
 
-`host` SHALL 默认只绑 `127.0.0.1`；`--host` 只接受 loopback 或本机具体接口地址字面量，通配地址（`0.0.0.0`、`::`、`::ffff:0.0.0.0` 等 IPv4-mapped 形式）SHALL 在启动期以退出码 2 拒绝。每个请求的 `Host` SHALL 被校验为 loopback、监听器绑定地址字面量或 `--trusted-host` 点名的 authority 之一，否则返回 `403`；`Host` 缺失返回 `400`。绑定地址字面量匹配时不限端口；`localhost` 按 loopback 处理；IPv4-mapped 的 loopback（如 `::ffff:127.0.0.1`）按 loopback 处理。trusted-host 条目 SHALL 在解析后再序列化回原字符串时保持一致；解析后改变写法（zero-padded 端口、percent-encoding、未加方括号的 IPv6 等）的条目 SHALL 视为非法并在启动期拒绝。请求带 `Origin` 时，其 authority MUST 与 `Host` 相同（默认端口按 Origin 的 scheme 归一化），否则 `403`；`Origin: null` 只在绑定 loopback 且没有 trusted-host 时放行。`Sec-Fetch-Site: cross-site` SHALL 被拒绝。CORS 只 SHALL 回显同一个允许来源，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` 预检 SHALL 走同一套 Host/Origin 判定，放行时允许 `Authorization` 与 `Content-Type`。
+`host` SHALL 默认只绑 `127.0.0.1`；`--host` 只接受 loopback 或本机具体接口地址字面量，通配地址（`0.0.0.0`、`::`、`::ffff:0.0.0.0` 等 IPv4-mapped 形式）SHALL 在启动期以退出码 2 拒绝。每个请求的 `Host` SHALL 被校验为 loopback、监听器绑定地址字面量或 `--trusted-host` 点名的 authority 之一，否则返回 `403`；`Host` 缺失返回 `400`。绑定地址字面量匹配时不限端口；`localhost` 按 loopback 处理；IPv4-mapped 的 loopback（如 `::ffff:127.0.0.1`）按 loopback 处理。trusted-host 条目 SHALL 在解析后再序列化回原字符串时保持一致（大小写除外）；解析后改变写法（zero-padded 端口、percent-encoding、未加方括号的 IPv6 等）的条目 SHALL 视为非法并在启动期拒绝。请求带 `Origin` 时，其 authority MUST 与 `Host` 相同（默认端口按 Origin 的 scheme 归一化），否则 `403`；`Origin: null` 只在绑定 loopback 且没有 trusted-host 时放行。`Sec-Fetch-Site: cross-site` SHALL 被拒绝。CORS 只 SHALL 回显同一个允许来源，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` 预检 SHALL 走同一套 Host/Origin 判定，放行时允许 `Authorization` 与 `Content-Type`。
 
 #### Scenario: 陌生 Origin 被拒
 
@@ -127,8 +127,8 @@ Host 在主动终止事件流时（日志读不动等持久化错误、会话删
 
 #### Scenario: 反代部署保持 loopback 明文
 
-- **WHEN** 以 `--host 127.0.0.1` 与 `--trusted-host app.example` 启动
-- **THEN** 监听器可用 HTTP，trusted-host 的 Host/Origin 请求被放行
+- **WHEN** 以 `--host 127.0.0.1 --trusted-host app.example --os-write-deny` 启动
+- **THEN** 监听器可用 HTTP（TLS 由反代终止），trusted-host 的 Host/Origin 请求被放行，写拒绝门槛也已被满足
 
 ### Requirement: 请求体、SSE 连接与速率上限
 
@@ -158,16 +158,26 @@ Host 在主动终止事件流时（日志读不动等持久化错误、会话删
 - **WHEN** 一个 SSE 订阅者停止读取，积压超过 1024 条事件
 - **THEN** 该连接收到 `stream/end(reason: slow_consumer)` 并断开；日志继续追加；另一个正常订阅者仍能收到后续帧
 
-### Requirement: 非 loopback 绑定要求 OS 写拒绝
+### Requirement: 远程可达时必须启用 OS 写拒绝
 
-当 `--host` 不是 loopback 时，`host` SHALL 要求 `--os-write-deny` 生效且写拒绝后端探针通过；未开启或探针失败 SHALL 以退出码 2 结束且不建日志。该要求与 `m15b-write-deny` 的 `SANDBOX_UNAVAILABLE` 语义一致，MUST NOT 提供绕过开关。
+当 `--host` 不是 loopback **或**给出了至少一个 `--trusted-host`（即服务可被非本机客户端经反代访问）时，`host` SHALL 要求 `--os-write-deny` 生效且写拒绝后端探针通过；未开启或探针失败 SHALL 以退出码 2 结束且不建日志。同一条件下 `--allow-danger-full-access` SHALL 被拒绝（退出码 2），因为该档位会绕过 OS 写拒绝。该要求 MUST NOT 提供绕过开关。
 
 #### Scenario: 远程无写拒绝拒绝启动
 
 - **WHEN** 以非 loopback 地址与 TLS 材料启动，但没有 `--os-write-deny`
 - **THEN** 退出码为 2，stderr 说明远程绑定需要 OS 写拒绝，不建日志
 
+#### Scenario: 反代可达也算远程
+
+- **WHEN** 以 `--host 127.0.0.1 --trusted-host app.example` 启动，但没有 `--os-write-deny`
+- **THEN** 退出码为 2，不建日志（反代形态不因监听器是 loopback 而跳过写拒绝）
+
+#### Scenario: 远程禁止最高档位
+
+- **WHEN** 以非 loopback 或带 trusted-host 的方式启动，并给出 `--allow-danger-full-access`
+- **THEN** 退出码为 2，stderr 说明远程可达时不允许最高档位
+
 #### Scenario: 写拒绝后端不可用拒绝启动
 
-- **WHEN** 非 loopback + TLS + `--os-write-deny`，但写拒绝探针失败
+- **WHEN** 远程可达 + `--os-write-deny`，但写拒绝探针失败
 - **THEN** 退出码为 2，stderr 含 `SANDBOX_UNAVAILABLE`，不建日志

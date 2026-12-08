@@ -10,8 +10,9 @@
 - [ ] 1.6 SSE 连接上限（seam ⑥）：先写判据——同会话第 5 条连接 429 `TOO_MANY_STREAMS`、全局第 9 条 429（3 个会话各 3 条即可触发）、已有关闭后名额释放；再实现计数器
 - [ ] 1.7 慢读者（seam ⑥ + 单元）：先写判据——队列积压超过 1024 时该连接收到 `stream/end(reason: slow_consumer)` 并断开、日志继续、另一订阅者不受影响；再实现队列上限与断开
 - [ ] 1.8 速率限制（seam ⑥ + 单元）：先写判据——变更类第 121 次 429 + `Retry-After`、鉴权失败第 11 次 429、不同 peer 不互相影响；再实现令牌桶（上限可注入以便测试）
-- [ ] 1.9 非 loopback 要求 OS 写拒绝（seam ⑥；**前置：`m15b-write-deny` 已合入**）：先写判据——非 loopback + TLS 但无 `--os-write-deny` 退出 2、探针失败退出 2；再实现启动门槛
-- [ ] 1.10 写 ADR（TLS/反代、header-only、不信任转发头、token 轮换）并更新 `docs/reference/host-security-threat-model.md` 的触发条件状态
+- [ ] 1.9 远程可达门槛（seam ⑥；**前置：`m15b-write-deny` 已合入**）：先写判据——非 loopback 或带 `--trusted-host` 但无 `--os-write-deny` 退出 2、探针失败退出 2、同条件给 `--allow-danger-full-access` 退出 2；再实现启动门槛
+- [ ] 1.10 写 ADR（TLS/反代、header-only、不信任转发头、token 轮换、远程门槛含反代与 danger 禁用）并更新 `docs/reference/host-security-threat-model.md` 的触发条件状态
+- [ ] 1.11 apply 前填好 `openspec/changes/host-single-user-remote/verification-contract.md` 的日期、行为与判据（§0.3）
 
 ## 2. 收尾
 

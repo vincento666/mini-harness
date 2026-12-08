@@ -58,6 +58,23 @@
 | 9 | simplified + added（强制 TLS 与 OS 写拒绝无 DSH 对照） |
 | 10 | simplified（无逐行赋值点） |
 
+## 第三轮（2026-12-08，全新独立代理）
+
+**总判定**：GAPS。新发现与处置：
+
+| 严重度 | 问题 | 处置 |
+|---|---|---|
+| blocker | 主规格 `host-stream-sync` 仍写 `reason: error \| session_ended`，归档后与 `host-api` 冲突 | 新增 `specs/host-stream-sync/spec.md` 的 MODIFIED，reason 并集加 `slow_consumer`、`code` 可选 |
+| blocker | `--allow-danger-full-access` 可绕过远程门槛（该档位绕过 OS 写拒绝） | 远程可达时拒绝该 flag，退出 2；新增场景与 UAT S8c |
+| blocker | 反代形态（loopback + trusted-host）远程可达，却不触发 TLS/写拒绝门槛 | 门槛改为「非 loopback 或 trusted-host 非空」；TLS 仍只对非 loopback 强制 |
+| major | 漏了 DSH `remote-connection` 的二维码 ticket / Remote cookie 主机制 | proposal/design 十项表补一手对照与代价（手工分发、不可按设备撤销、无 HttpOnly） |
+| major | 「DSH 没有公开速率限制」不准确（配对路由有 1000ms/32 次节流） | 改为「有配对节流，无通用 API 限流」 |
+| minor | trusted-host 归一化要求「回原字符串一致」会误拒大写 | 改为「大小写除外」 |
+| minor | `/health` 未写 `features` | 钉 `{protocol:1, sessions, features:["delta"]}` |
+| minor | UAT 缺鉴权失败 10/min、全局 SSE 8、`::`/mapped 通配、非法 trusted-host、loopback null 正例、双 token 相等、danger 远程绕过 | 全部补入 S2/S4/S5/S7/S8 |
+
+**结论**：第三轮 blocker/major 已修；仍待第四轮或人审确认。
+
 ## 遗留风险（提请人审）
 
 - **反代同机约束**：非 loopback 强制 TLS + loopback 反代 + trusted-host 的组合，要求代理与 host 同机；跨机代理会被「非 loopback 需 TLS」挡住。若人裁接受跨机反代，选待裁决 #2-B。
