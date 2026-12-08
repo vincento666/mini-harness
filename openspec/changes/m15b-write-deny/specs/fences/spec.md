@@ -2,11 +2,31 @@
 
 ## MODIFIED Requirements
 
+### Requirement: 工作区边界只约束会改动的操作
+
+系统 SHALL 要求 `write` 与 `edit` 的目标路径解析后落在工作区根之内；`read`、`glob`、`grep` MUST NOT 受该边界约束。边界判定发生在执行之前。没有目标路径的会改动工具（`bash`）MUST NOT 被边界轴判定：它对边界的唯一体现是命令的工作目录固定为工作区根，档位轴照常约束它（ADR-0008）。该条 MUST NOT 适用于显式开启 `--os-write-deny` 且档位为 `workspace-write` 的会话；那时 `bash` 的写还受 OS 写拒绝层约束（见「OS 写拒绝的可用性是启动期事实且 fail closed」），边界轴本身仍不做判定。
+
+#### Scenario: 越界写被拒
+- **WHEN** 工作区为 `<dir>` 且模型 `write` 一个解析后在 `<dir>` 之外的路径
+- **THEN** 该调用产出 `outcome: DENIED_BY_FENCE` 的 `tool/result`，且该路径上没有任何文件被创建或修改
+
+#### Scenario: 读工作区外不受边界约束
+- **WHEN** 模型 `read` 一个工作区之外的绝对路径
+- **THEN** 结果是 `OK`，run 不因边界而终止
+
+#### Scenario: 边界轴对 bash 恒真
+- **WHEN** 一次 `--sandbox workspace-write` 的 run 里 `bash` 在工作区内写一个文件
+- **THEN** 结果是 `OK`，日志里没有 `error/fence`
+
+#### Scenario: 未开启写拒绝时两个档位对 bash 没有可观察差别
+- **WHEN** 未开启 `--os-write-deny`，同一条命令分别在 `--sandbox workspace-write` 与 `--sandbox danger-full-access` 下各跑一次
+- **THEN** 两次的 `tool/result.outcome` 相同，围栏没有对命令实际写到哪儿做任何判定
+
 ### Requirement: 围栏不做 OS 级强制
 
-系统 SHALL 只由 harness 自身的路径判定与 CAS 判定实施**默认**围栏；默认配置 MUST NOT 依赖或承诺 Windows ACL、job object、受限令牌或 landlock 级别的强制。
+系统 SHALL 只由 harness 自身的路径判定与 CAS 判定实施**默认**围栏；默认配置 MUST NOT 依赖或承诺 Windows ACL、job object、受限令牌或 landlock 级别的强制。该 Requirement 的标题描述的是默认配置；显式开启时由本条第二段与下方新增要求扩展。
 
-当显式开启 `--os-write-deny` 时，系统 SHALL 在既有围栏之外再加一层**只作用于 `bash` 子进程**的 OS 文件写拒绝：`workspace-write` 下的命令只被允许写工作区根、系统临时目录与 `/dev/null`；`danger-full-access` MUST 绕过该层（与档位轴一致）；`read-only` 仍在派发前拒绝 `bash`，不进入该层。该层 MUST NOT 改变 `write` / `edit` 的路径判定、写前必读与 CAS，也 MUST NOT 承诺网络、进程可见性或读取限制。
+当显式开启 `--os-write-deny` 时，系统 SHALL 在既有围栏之外再加一层**只作用于 `bash` 子进程**的 OS 文件写拒绝：`workspace-write` 下的命令只被允许写工作区根、系统临时目录（`tempfile.gettempdir()` 解析后的真实路径；macOS 通常是 `/private/var/folders/.../T`，`/tmp` 另按 realpath 加入）与 `/dev/null`；`danger-full-access` MUST 绕过该层（与档位轴一致）；`read-only` 仍在派发前拒绝 `bash`，不进入该层。该层 MUST NOT 改变 `write` / `edit` 的路径判定、写前必读与 CAS，也 MUST NOT 承诺网络、进程可见性或读取限制。
 
 #### Scenario: 默认不引入 OS 强制
 
@@ -43,9 +63,9 @@
 - **WHEN** 开启写拒绝后命令成功启动，但其中一次写被 OS 拒绝
 - **THEN** 结果是 `OK` 的 `tool/result`，内容里的退出码非 0；日志没有 `error/fence`，回合继续
 
-#### Scenario: 拒绝只表现为结果与事件
+#### Scenario: 围栏层拒绝只表现为结果与事件
 
-- **WHEN** 一次越界写被拒
+- **WHEN** 一次越界写被**围栏层**拒绝（工作区边界或档位轴，不是 OS 层）
 - **THEN** 拒绝只体现为 `tool/result`、`error/fence` 与退出码 3，进程没有未捕获异常，也没有对文件系统权限做任何改动（默认关闭时该条不变）
 
 #### Scenario: 无后端平台即使最高档位也拒绝启动
@@ -83,9 +103,9 @@
 - **WHEN** 以 `minihns host --http --os-write-deny` 启动且探针失败
 - **THEN** 退出码为 2，stderr 含 `SANDBOX_UNAVAILABLE`，端口没有被绑定，也没有会话日志
 
-### Requirement: 开关与生效值可审计
+### Requirement: 开关与请求值可审计
 
-`run`、`chat`、`host` SHALL 接受 `--os-write-deny`（默认关）。每次会话的 `session/start` SHALL 记录生效值 `os_write_deny`（布尔）；该值 MUST NOT 随单次工具调用改变。
+`run`、`chat`、`host` SHALL 接受 `--os-write-deny`（默认关）。每次会话的 `session/start` SHALL 记录**开关请求值** `os_write_deny`（布尔），它不代表每次调用都实际套了 OS 层（`danger-full-access` 会绕过）；该值 MUST NOT 随单次工具调用改变。
 
 #### Scenario: 默认值进日志
 

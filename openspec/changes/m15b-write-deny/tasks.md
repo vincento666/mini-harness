@@ -3,12 +3,13 @@
 ## 1. 实现
 
 - [ ] 1.1 `--os-write-deny` 进三个入口与 `session/start`（seam ⑥）：先写判据——默认 `false`、开启 `true`、非法平台启动退出 2 且无日志；再实现 flag 透传与载荷字段
-- [ ] 1.2 `WriteDenyProvider` 协议与 runner 包装点（seam ②）：先写 fake provider 判据——`workspace-write` 走包装、`danger-full-access` 不走、关闭不走、argv 含工作区/临时目录/`/dev/null`；再实现
-- [ ] 1.3 `SandboxUnavailable` 的启动期与运行期语义（seam ②）：先写判据——探针失败不建日志、运行期失败是 `DENIED_BY_FENCE` + `SANDBOX_UNAVAILABLE`；再实现，复用 M10 的 dispatch 映射
+- [ ] 1.2 `WriteDenyProvider` 协议与 runner 包装点（seam ②）：先写 fake provider 判据——`workspace-write` 走包装、`danger-full-access` 不走、关闭不走、argv 含工作区/临时目录/`/dev/null`、文件工具（`write` 工作区外）仍走 `OUTSIDE_WORKSPACE` 且不碰这层；再实现
+- [ ] 1.3 `SandboxUnavailable` 的启动期与运行期语义（seam ②）：先写判据——探针失败不建日志、provider/runner 在执行命令前失败是 `DENIED_BY_FENCE` + `SANDBOX_UNAVAILABLE`；再实现，复用 M10 的 dispatch 映射
 - [ ] 1.4 macOS Seatbelt provider 与真实执行（seam ⑥）：先写判据——工作区内写成功、工作区外写失败、临时目录写成功、符号链接不扩大边界；再实现 `sandbox-exec` 包装与探针
-- [ ] 1.5 Linux bwrap provider（seam ⑥）：先写判据——有 `bwrap` 时工作区内写成功、工作区外失败；无 `bwrap` 时 `SANDBOX_UNAVAILABLE`；测试按平台/命令存在性跳过；再实现
-- [ ] 1.6 Windows 明确不可用（seam ⑥）：先写判据——`--os-write-deny` 启动退出 2、stderr 含 `SANDBOX_UNAVAILABLE`、不建日志；再实现 fail-closed 分支
+- [ ] 1.5 Linux bwrap provider（seam ⑥）：先写判据——有 `bwrap` 时工作区内写成功、工作区外失败、`--unshare-pid` 生效；无 `bwrap` 时 `SANDBOX_UNAVAILABLE`；测试按平台/命令存在性跳过；再实现
+- [ ] 1.6 Windows 明确不可用（seam ②，用平台桩，不需要真 Windows）：先写判据——`--os-write-deny` 启动退出 2、stderr 含 `SANDBOX_UNAVAILABLE`、不建日志；再实现 fail-closed 分支
 - [ ] 1.7 写 ADR 并更新 `docs/reference/host-security-threat-model.md` 的层 4 状态（若人裁接受平台梯度）
+- [ ] 1.8 apply 前填好 `openspec/changes/m15b-write-deny/verification-contract.md` 的日期、行为与判据（§0.3）
 
 ## 2. 收尾
 

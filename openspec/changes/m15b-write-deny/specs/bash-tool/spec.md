@@ -18,7 +18,7 @@
 
 ### Requirement: 可写根是显式清单
 
-写拒绝层 SHALL 只放行三类可写位置：会话工作区根（解析符号链接后的真实路径）、系统临时目录（macOS 上规范化 `/tmp` 到 `/private/tmp`）、`/dev/null`。清单之外的位置 MUST 被 OS 拒绝；清单 MUST NOT 被模型入参或客户端参数扩展。
+写拒绝层 SHALL 只放行三类可写位置：会话工作区根（解析符号链接后的真实路径）、系统临时目录（`tempfile.gettempdir()` 解析后的真实路径；macOS 通常是 `/private/var/folders/.../T`，`/tmp` 另按 realpath 加入）、`/dev/null`。清单之外的位置 MUST 被 OS 拒绝；清单 MUST NOT 被模型入参或客户端参数扩展。
 
 #### Scenario: 临时目录可写
 

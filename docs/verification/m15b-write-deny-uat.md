@@ -34,7 +34,7 @@
 
 - 前置：`--os-write-deny --sandbox danger-full-access --yes`。
 - 操作：模型写工作区外路径。
-- 观察：文件被创建；`session/start.os_write_deny` 为 `true`，但命令没有经过写拒绝。
+- 观察：文件被创建；`session/start.os_write_deny` 为 `true`（这是开关请求值，不代表该档位实际套了 OS 层），命令没有经过写拒绝。
 
 ### S6 后端不可用时 fail closed
 
@@ -78,6 +78,12 @@
 - 操作：启动。
 - 观察：退出码 2；端口没有被绑定；没有会话日志。
 
+### S13 文件工具不吃这层
+
+- 前置：同 S2。
+- 操作：模型用 `write` 在工作区外写文件。
+- 观察：既有 `OUTSIDE_WORKSPACE` 围栏拒绝；不出现 `SANDBOX_UNAVAILABLE`；OS 层没有被调用。
+
 ## 观察表
 
 | 场次 | 预期 | 实际 | 判决 | 备注 |
@@ -94,3 +100,4 @@
 | S10 | Linux 条件场次 | | | |
 | S11 | 无后端 + 最高档位 | | | |
 | S12 | host 绑定前探针 | | | |
+| S13 | 文件工具不吃这层 | | | |

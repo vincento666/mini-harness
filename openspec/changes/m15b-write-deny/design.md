@@ -58,7 +58,7 @@ ConfinedCommand:
 
 每个根先 `os.path.realpath`，因为 Seatbelt 匹配解析后的路径。`sandbox-exec` 是 Apple 已标弃用但仍随系统提供的私有策略引擎；不可用时探针失败、fail closed（ADR 记录这条依赖）。
 
-**Linux**：`bwrap --ro-bind / / --dev /dev --proc /proc --bind <workspace> <workspace> --bind <temp> <temp> -- /bin/sh -c <command>`。`bwrap` 不存在或探针失败 → `SandboxUnavailable`。Landlock 不做。
+**Linux**：`bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --die-with-parent --tmpfs /tmp --bind <workspace> <workspace> -- /bin/sh -c <command>`。`--unshare-pid` 是必须的：没有私有 PID 命名空间时，命令可经 `/proc/<host-pid>/root` 绕过只读根绑定；`--die-with-parent` 保证宿主退出时收掉沙箱。临时区用 `--tmpfs /tmp` 而不是 bind 宿主临时目录——DSH 的 `sandbox-local` 也这么做；代价是在沙箱里写的临时文件不落宿主（UAT 只断言命令成功，不断言宿主可见）。`bwrap` 不存在或探针失败 → `SandboxUnavailable`。Landlock 不做。
 
 **Windows**：`probe()` 直接抛 `SandboxUnavailable`（未实现 ACL 受限令牌）。
 
@@ -68,6 +68,8 @@ ConfinedCommand:
 
 - **命令没有跑起来**（provider 探针失败、受限 runner 在 spawn 前失败）→ `SandboxUnavailable` → M10 的 `DENIED_BY_FENCE` + `error/fence(code: SANDBOX_UNAVAILABLE)`，回合终止，绝不回退到未受限执行。
 - **命令跑起来了、其中一次写被 OS 拒** → 命令自己的非零退出码与 stderr，`tool/result` 仍是 `OK`，日志没有 `error/fence`，回合继续。这与「命令自己的退出码不是 harness 失败」一致。
+
+**已知边界**：包装器自己启动后、在 exec 命令之前失败（例如 bwrap 拒绝 profile）与命令自己以非零退出在结果上不可区分；本 change 靠启动探针保证包装器可用，不解析包装器的失败方言。DSH 的 `runnerFailureRules` 能分这一层，mini 记为 deferred；代价是这类基础设施故障会显示成普通命令失败，而不是 `SANDBOX_UNAVAILABLE`。
 
 本 change **不**解析拒绝方言、不新增结果词、不区分「沙箱坏了」与「命令被策略拒」之外的更多类别；代价是模型与人看到的是 `Operation not permitted`，不是结构化的 `WRITE_DENIED`。拒绝归因留给需要 UI 卡片的阶段。
 
