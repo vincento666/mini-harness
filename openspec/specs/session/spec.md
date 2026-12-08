@@ -99,7 +99,7 @@ TBD - created by archiving change e2-component-seams. Update Purpose after archi
 #### Scenario: 替换 CommandRunner 改变 bash 执行
 
 - **WHEN** 测试在组合期注入一个记录调用、返回哨兵退出码与输出的 `CommandRunner`（带稳定 `info`），再用默认注入参数跑一次 `bash`（不修改 `turn_loop.py` / `tools/bash_tools.py` 的分支）
-- **THEN** `bash` 的 `tool/result` 内容来自该 fake，`runner` 记录的入参是 `(command, 工作区根, timeout)`；`session/start.payload.components` 的 `runner` 项反映该 fake 的 `info`
+- **THEN** `bash` 的 `tool/result` 内容来自该 fake，`runner` 记录的入参是 `(command, 工作区根, timeout, sandbox, os_write_deny)`；`session/start.payload.components` 的 `runner` 项反映该 fake 的 `info`
 - **AND** 默认组合下同一命令仍由平台 adapter 执行，输出 / 退出码与改动前逐点一致
 - **AND** 有会话上下文时，即使 `bash_tool_definitions(runner=...)` 注入另一个 runner，也不会被采用（真实会话只认组件）
 

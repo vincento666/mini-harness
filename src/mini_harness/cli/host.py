@@ -47,6 +47,8 @@ from mini_harness.session.host import (
     visible_skills,
 )
 from mini_harness.skills import Skill
+from mini_harness.tools.command_runner import SandboxUnavailable
+from mini_harness.tools.write_deny import WriteDenyProvider, write_deny_provider_for
 
 HOST_TOKEN_ENV = "MINIHNS_HOST_TOKEN"
 MIN_TOKEN_LENGTH = 32
@@ -596,11 +598,14 @@ def _restore_stop_handlers(previous: Mapping[int, Any]) -> None:
         signal.signal(signum, handler)
 
 
-async def _serve(args: argparse.Namespace, token: str) -> int:
+async def _serve(
+    args: argparse.Namespace, token: str, write_deny_provider: WriteDenyProvider | None = None
+) -> int:
     state = HostState(
         defaults=request_from_args(args),
         allow_danger_full_access=args.allow_danger_full_access,
         allow_auto_approval=args.allow_auto_approval,
+        write_deny_provider=write_deny_provider,
     )
     server = HostServer(
         host=args.host,
@@ -641,4 +646,12 @@ def host_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None
     invalid = _validate_startup(args)
     if invalid is not None:
         return _report_failure("INVALID_ARGUMENT", invalid, EXIT_INVALID_ARGUMENT)
-    return asyncio.run(_serve(args, token))
+    write_deny_provider: WriteDenyProvider | None = None
+    if getattr(args, "os_write_deny", False):
+        # 探针在绑定之前：失败就不占端口、不建日志（m15b）。
+        write_deny_provider = write_deny_provider_for()
+        try:
+            write_deny_provider.probe()
+        except SandboxUnavailable as exc:
+            return _report_failure("SANDBOX_UNAVAILABLE", str(exc), EXIT_INVALID_ARGUMENT)
+    return asyncio.run(_serve(args, token, write_deny_provider))

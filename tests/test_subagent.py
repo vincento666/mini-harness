@@ -125,7 +125,15 @@ class _ParentRunner:
     def info(self) -> ComponentInfo:
         return ComponentInfo("runner/sentinel-parent", "1.0.0", "000000000000")
 
-    async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> Any:
+    async def run(
+        self,
+        command: str,
+        *,
+        cwd: Path,
+        timeout_seconds: int,
+        sandbox: str,
+        os_write_deny: bool = False,
+    ) -> Any:
         raise AssertionError(f"子会话不应真的执行命令：{command}")
 
 

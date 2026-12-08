@@ -48,6 +48,7 @@ from mini_harness.session.assembly import (
 from mini_harness.skill_providers import skills_view
 from mini_harness.skills import Skill, skill_content_body
 from mini_harness.tools.fences import ApprovalDecision
+from mini_harness.tools.write_deny import WriteDenyProvider
 
 # 同时在跑的会话上限（H1 spec：默认 4）。
 MAX_SESSIONS = 4
@@ -296,10 +297,13 @@ class HostState:
         defaults: AssemblyRequest,
         allow_danger_full_access: bool = False,
         allow_auto_approval: bool = False,
+        write_deny_provider: WriteDenyProvider | None = None,
     ) -> None:
         self.defaults = defaults
         self.allow_danger_full_access = allow_danger_full_access
         self.allow_auto_approval = allow_auto_approval
+        # 启动期已探过的 OS 写拒绝后端（m15b）；`None` 是没有开启或没有装配。
+        self.write_deny_provider = write_deny_provider
         self.sessions: dict[str, HostSession] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 
@@ -328,6 +332,7 @@ def create_session(
         environ,
         allow_danger_full_access=state.allow_danger_full_access,
         allow_auto_approval=state.allow_auto_approval,
+        write_deny_provider=state.write_deny_provider,
     )
     if isinstance(prepared, Failure):
         return prepared

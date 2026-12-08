@@ -1081,6 +1081,8 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "prompt": prompt,
         "sandbox": settings.sandbox,
         "approval": settings.approval,
+        # 开关请求值（m15b）：`danger-full-access` 会绕过 OS 层，所以它不代表每次调用都套了。
+        "os_write_deny": settings.os_write_deny,
         "components": env.components.payload(),
         "reasoning_effort": settings.reasoning_effort,
         "window": settings.window,

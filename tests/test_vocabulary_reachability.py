@@ -431,7 +431,15 @@ async def test_every_fence_code_is_reachable(tmp_path: Path) -> None:
     class _Unavailable:
         platform = "test"
 
-        async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult:
+        async def run(
+            self,
+            command: str,
+            *,
+            cwd: Path,
+            timeout_seconds: int,
+            sandbox: str,
+            os_write_deny: bool = False,
+        ) -> CommandResult:
             raise SandboxUnavailable("no runner")
 
     await run(
