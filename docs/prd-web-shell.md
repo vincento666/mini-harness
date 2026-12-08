@@ -473,7 +473,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 ### F10 工件面板（P1）
 
 - 依赖：`present/artifact`（`present_path` 工作区相对路径 + `present_title`）。
-- 画布内联工件卡（标题 + 路径），点击右栏打开：v1 支持 Markdown / 纯文本 / 图片（png/jpg/webp/gif）；未知类型显示「在终端打开」指引。⟪DSH⟫ Preview 区多格式 tab 化；diff 类工件在工具行内联统计（`+n −n`），点击进右栏行级 diff。
+- 画布内联工件卡（标题 + 路径），点击右栏打开：v1 支持 Markdown / 纯文本 / 图片（png/jpg/webp/gif）；未知类型显示「在终端打开」指引。数据来自 `GET|HEAD /sessions/{id}/artifacts/{path}`（OQ4，**已落地 2026-12-08，`host-artifact-read`**）：html / svg 以源码（`text/plain`）呈现，未知扩展名 415。⟪DSH⟫ Preview 区多格式 tab 化；diff 类工件在工具行内联统计（`+n −n`），点击进右栏行级 diff。
 - ⟪DSH⟫ **右栏文件浏览窗（与 OQ4 端点同源）**：read / write / edit / `present` 的卡片都带「打开文件」动作，共用同一个只读文件端点在右栏「文件」页浏览**当前内容**（行级 Diff 是「代码变更」页/F9 的另一视图）——点开任一被编辑/创建的文件 = 右栏展开该文件内容窗，不离开对话、不暂停流式。OQ4 端点不落地则整体降级为「diff-only + 终端打开指引」。
 - **正文内链（P1）**：assistant Markdown 中指向工作区相对路径的链接（`docs/a.md`、`src/x.py#L10`）点击时拦截——打开右栏文件页并滚动到行；目标不存在时右栏显示「文件不存在」与路径，不弹全局错误。外部 `http(s)` 链接新标签打开（`noopener noreferrer`）；`file://`、`javascript:` 不渲染为链接。只识别显式 Markdown 链接与工具卡/工件卡，**不把裸路径文本自动变链接**。
 - **OQ4**：宿主 API 没有「读工作区文件」端点。选项（人裁）：① `GET /sessions/{id}/artifacts/{path}` 只读端点，路径必须在会话工作区内（围栏轴同款校验），MIME 白名单；② `present` 事件直接内嵌内容（大内容会撑爆日志，不推荐）。默认按 ① 写，是本 PRD 唯一**必须的协议新增**。
@@ -626,7 +626,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 - **OQ1 壳代码放本仓库还是独立仓库**？建议本仓库 `shell/`（§8.2），代价是仓库变重。
 - **OQ2 会话标题来源**：v1 兜底 `id 前 8 位`（§5 F2）；P1 选项：索引扫描时带首条消息摘要（协议小改）/ 壳懒加载逐会话 snapshot（成本高）。DSH 先例：`sessionTitle` 服务做自动标题，手动改名即 pin 住自动生成——「改名 pin」这个语义 v1 无改名 API，不做，记为协议增强方向。
 - **OQ3 静态资源承载**：host 只读路由 vs 独立静态服务（§8.3）。DSH 先例：`npx dsh web` 由 CLI 直接服务 UI（127.0.0.1:3080）——host 加只读路由与其同构，倾向前者。**已落地（2026-12-08，`host-static-assets`）：host `--static-dir` 只读路由。**
-- **OQ4 工件读取端点**：本 PRD 唯一必须的协议新增（§5 F10）；不做则 F10 降级为「路径 + 终端打开指引」。
+- **OQ4 工件读取端点**：本 PRD 唯一必须的协议新增（§5 F10）；不做则 F10 降级为「路径 + 终端打开指引」。**已落地（2026-12-08，`host-artifact-read`）：`GET|HEAD /sessions/{id}/artifacts/{path}` 只读、必带 Bearer；路径 resolve 后必须在会话工作区内（越界 400、缺失 404、落在 `--session-dir` 内 403、未知扩展名 415）；v1 只承诺 md/text/图片，html/svg 降级 `text/plain` 源码。**
 - **OQ5 `@` 文件浏览**：是否加工作区文件列举端点（composer 的 `@` 补全、右栏文件树共用）；v1 明确不做。DSH 有 fs/workspaceFiles 服务与目录选取流（native OS 对话框 / in-app browse 两个组合），mini 引入时照此分缝。
 - **OQ6 diff 的 before 来源**：客户端 read 缓存（默认）vs 回执补差量（§5 F9）。
 - **OQ7 记忆管理端点**（lint/split/全文浏览进壳否）：P2 再议。

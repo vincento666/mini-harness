@@ -53,7 +53,7 @@
 - [x] 5.1 真实端点验收：真实 host + mock provider 造会话，跑 1–4 组判据（产物
   `docs/verification/host-artifact-read-real-endpoint.md`）
 - [x] 5.2 UAT 验收（独立代理跑与独立判决；场次 `docs/verification/host-artifact-read-uat.md`）
-- [ ] 5.3 变异测试一轮（记录 `docs/verification/host-artifact-read-mutation.md`）
-- [ ] 5.4 Learning Gate（没有可复用项写 `NO-PROMOTION`）
-- [ ] 5.5 文档收尾：`docs/prd-web-shell.md` OQ4 / F10 记落地结论（v1 只承诺 md/text/图片；
+- [x] 5.3 变异测试一轮：8/8 全杀，记录 `docs/verification/host-artifact-read-mutation.md`
+- [x] 5.4 Learning Gate：`NO-PROMOTION`（收件箱超 15 条，先消化；本轮无新的可执行项）
+- [x] 5.5 文档收尾：`docs/prd-web-shell.md` OQ4 / F10 记落地结论（v1 只承诺 md/text/图片；
   html/svg 降级源码，未知类型 415 由壳显示终端指引），`docs/CURRENT.md` 归档条目
