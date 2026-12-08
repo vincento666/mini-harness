@@ -23,7 +23,7 @@ from mini_harness.memory import (
 )
 from mini_harness.provider import Provider
 from mini_harness.tools import ToolRegistry
-from mini_harness.tools.memory import DESCRIPTION, memory_tool_definitions
+from mini_harness.tools.memory import DESCRIPTION, WriteTopicArgs, memory_tool_definitions
 from tool_harness import dispatch_call
 
 MARKER = MEMORY_INDEX_MARKER
@@ -67,6 +67,7 @@ async def _call(
     env: SessionEnv,
     arguments: dict[str, object],
     *,
+    tool: str = "memory",
     sandbox: str = "workspace-write",
     approval: str = "auto",
     plan_active: bool = False,
@@ -74,7 +75,7 @@ async def _call(
 ):
     return await dispatch_call(
         tmp_path,
-        "memory",
+        tool,
         arguments,
         sandbox=sandbox,  # type: ignore[arg-type]
         approval=approval,  # type: ignore[arg-type]
@@ -182,7 +183,7 @@ def test_flat_payload_has_no_index_fields(tmp_path: Path) -> None:
 
 def test_description_explains_both_modes_and_on_demand_reading() -> None:
     assert "索引模式" in DESCRIPTION
-    assert "write_topic" in DESCRIPTION
+    assert "memory_write_topic" in DESCRIPTION
     assert "Memory dir" in DESCRIPTION
     assert "delete_topic" in DESCRIPTION
 
@@ -199,13 +200,13 @@ async def test_write_topic_creates_topic_and_index_line(tmp_path: Path) -> None:
         tmp_path,
         env,
         {
-            "action": "write_topic",
             "scope": "project",
             "topic": "deploy",
             "title": "发布",
             "summary": "tag 触发",
             "content": "打 tag 时发布\n",
         },
+        tool="memory_write_topic",
     )
 
     assert outcome.result.outcome == "OK"
@@ -226,13 +227,13 @@ async def test_write_topic_replaces_same_slug_in_place(tmp_path: Path) -> None:
         tmp_path,
         env,
         {
-            "action": "write_topic",
             "scope": "project",
             "topic": "deploy",
             "title": "新",
             "summary": "新说明",
             "content": "新正文\n",
         },
+        tool="memory_write_topic",
     )
 
     assert outcome.result.outcome == "OK"
@@ -255,13 +256,13 @@ async def test_write_topic_merges_duplicate_slug_lines_keeping_first(tmp_path: P
         tmp_path,
         env,
         {
-            "action": "write_topic",
             "scope": "project",
             "topic": "deploy",
             "title": "合并",
             "summary": "只剩一行",
             "content": "正文\n",
         },
+        tool="memory_write_topic",
     )
 
     assert outcome.result.outcome == "OK"
@@ -280,13 +281,13 @@ async def test_write_topic_does_not_rewrite_prose_with_the_same_link(tmp_path: P
         tmp_path,
         env,
         {
-            "action": "write_topic",
             "scope": "project",
             "topic": "deploy",
             "title": "发布",
             "summary": "tag 触发",
             "content": "正文\n",
         },
+        tool="memory_write_topic",
     )
 
     assert outcome.result.outcome == "OK"
@@ -305,13 +306,13 @@ async def test_write_topic_rejects_oversize_topic_without_writing(tmp_path: Path
         tmp_path,
         env,
         {
-            "action": "write_topic",
             "scope": "project",
             "topic": "big",
             "title": "大",
             "summary": "太大",
             "content": "x" * (16 * 1024 + 1),
         },
+        tool="memory_write_topic",
     )
 
     assert outcome.result.outcome == "MEMORY_FULL"
@@ -331,13 +332,13 @@ async def test_write_topic_counts_the_marker_against_the_index_budget(tmp_path: 
         tmp_path,
         env,
         {
-            "action": "write_topic",
             "scope": "project",
             "topic": "new",
             "title": "新",
             "summary": "说" * 100,
             "content": "正文\n",
         },
+        tool="memory_write_topic",
     )
 
     assert outcome.result.outcome == "MEMORY_FULL"
@@ -445,13 +446,13 @@ async def test_write_topic_fails_before_writing_when_the_topic_path_is_blocked(
         tmp_path,
         env,
         {
-            "action": "write_topic",
             "scope": "project",
             "topic": "deploy",
             "title": "发布",
             "summary": "tag 触发",
             "content": "正文\n",
         },
+        tool="memory_write_topic",
     )
 
     assert outcome.result.outcome == "TOOL_IO_FAILED"
@@ -470,13 +471,13 @@ async def test_write_topic_index_failure_says_the_topic_was_written(tmp_path: Pa
         tmp_path,
         env,
         {
-            "action": "write_topic",
             "scope": "project",
             "topic": "deploy",
             "title": "发布",
             "summary": "tag 触发",
             "content": "正文\n",
         },
+        tool="memory_write_topic",
     )
 
     assert outcome.result.outcome == "TOOL_IO_FAILED"
@@ -576,7 +577,152 @@ async def test_invalid_topic_arguments_are_rejected(
     _indexed(tmp_path, "")
     env = _env(tmp_path, _store(tmp_path))
 
-    outcome = await _call(tmp_path, env, {"action": "write_topic", "scope": "project", **extra})
+    outcome = await _call(tmp_path, env, {"scope": "project", **extra}, tool="memory_write_topic")
 
     assert outcome.result.outcome == "TOOL_ARGS_INVALID"
     assert not (tmp_path / ".minihns").exists()
+
+
+def test_write_topic_schema_requires_all_five_fields() -> None:
+    schema = WriteTopicArgs.model_json_schema()
+
+    assert set(schema["required"]) == {"scope", "topic", "title", "summary", "content"}
+    assert all("default" not in schema["properties"][name] for name in schema["required"])
+
+
+@pytest.mark.asyncio
+async def test_write_topic_without_content_names_the_missing_field(tmp_path: Path) -> None:
+    _indexed(tmp_path, "")
+    env = _env(tmp_path, _store(tmp_path))
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"scope": "project", "topic": "deploy", "title": "发布", "summary": "tag 触发"},
+        tool="memory_write_topic",
+    )
+
+    assert outcome.result.outcome == "TOOL_ARGS_INVALID"
+    assert "content" in outcome.result.content
+    assert not (tmp_path / ".minihns").exists()
+
+
+@pytest.mark.asyncio
+async def test_memory_no_longer_accepts_write_topic(tmp_path: Path) -> None:
+    _indexed(tmp_path, "")
+    env = _env(tmp_path, _store(tmp_path))
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {
+            "action": "write_topic",
+            "scope": "project",
+            "topic": "deploy",
+            "title": "发布",
+            "summary": "tag 触发",
+            "content": "正文\n",
+        },
+    )
+
+    assert outcome.result.outcome == "TOOL_ARGS_INVALID"
+    assert "delete_topic" in outcome.result.content
+    assert not (tmp_path / ".minihns").exists()
+
+
+@pytest.mark.asyncio
+async def test_write_topic_requires_index_mode(tmp_path: Path) -> None:
+    (tmp_path / "MEMORY.md").write_text("- 一条\n", encoding="utf-8")
+    before = (tmp_path / "MEMORY.md").read_bytes()
+    env = _env(tmp_path, _store(tmp_path))
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {
+            "scope": "project",
+            "topic": "deploy",
+            "title": "发布",
+            "summary": "说明",
+            "content": "正文\n",
+        },
+        tool="memory_write_topic",
+    )
+
+    assert outcome.result.outcome == "MEMORY_INDEX_MODE"
+    assert "flat" in outcome.result.content
+    assert (tmp_path / "MEMORY.md").read_bytes() == before
+
+
+@pytest.mark.asyncio
+async def test_read_only_denies_write_topic(tmp_path: Path) -> None:
+    _indexed(tmp_path, "- [其它](topics/other.md) — 其它\n")
+    before = (tmp_path / "MEMORY.md").read_bytes()
+    env = _env(tmp_path, _store(tmp_path))
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {
+            "scope": "project",
+            "topic": "deploy",
+            "title": "发布",
+            "summary": "说明",
+            "content": "正文\n",
+        },
+        tool="memory_write_topic",
+        sandbox="read-only",
+    )
+
+    assert outcome.result.outcome == "DENIED_BY_FENCE"
+    assert outcome.fence_code == "SANDBOX_DENIES_WRITE"
+    assert (tmp_path / "MEMORY.md").read_bytes() == before
+
+
+@pytest.mark.asyncio
+async def test_ask_denies_write_topic(tmp_path: Path) -> None:
+    _indexed(tmp_path, "- [其它](topics/other.md) — 其它\n")
+    before = (tmp_path / "MEMORY.md").read_bytes()
+    env = _env(tmp_path, _store(tmp_path))
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {
+            "scope": "project",
+            "topic": "deploy",
+            "title": "发布",
+            "summary": "说明",
+            "content": "正文\n",
+        },
+        tool="memory_write_topic",
+        approval="ask",
+        approval_gate=_DenyGate(),
+    )
+
+    assert outcome.result.outcome == "DENIED_BY_APPROVAL"
+    assert (tmp_path / "MEMORY.md").read_bytes() == before
+
+
+@pytest.mark.asyncio
+async def test_write_topic_is_blocked_in_plan_mode(tmp_path: Path) -> None:
+    _indexed(tmp_path, "- [其它](topics/other.md) — 其它\n")
+    before = (tmp_path / "MEMORY.md").read_bytes()
+    env = _env(tmp_path, _store(tmp_path))
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {
+            "scope": "project",
+            "topic": "deploy",
+            "title": "发布",
+            "summary": "说明",
+            "content": "正文\n",
+        },
+        tool="memory_write_topic",
+        plan_active=True,
+    )
+
+    assert outcome.result.outcome == "DENIED_BY_PLAN"
+    assert (tmp_path / "MEMORY.md").read_bytes() == before

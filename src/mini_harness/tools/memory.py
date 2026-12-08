@@ -38,12 +38,18 @@ DESCRIPTION = (
     "consolidate 的每一项都要带 evidence（当前会话里用户消息或工具结果的原文摘录，"
     "至少 12 个码点且只出现一次）与 reason；摘录不成立时整批拒绝。"
     "scope=project 写项目根 MEMORY.md，user 写 ~/.mini-harness/MEMORY.md。"
-    "首行是 <!-- mini-memory-index v1 --> 时进入索引模式：用 write_topic / delete_topic 维护索引与 "
-    "topic，按注入的 Memory dir: 用文件工具读 topic，topic 正文不进上下文；此时 add / replace / "
-    "remove / consolidate 不可用。"
+    "首行是 <!-- mini-memory-index v1 --> 时进入索引模式：用 memory_write_topic 写 topic、用 "
+    "delete_topic 维护索引，按注入的 Memory dir: 用文件工具读 topic，topic 正文不进上下文；此时 "
+    "add / replace / remove / consolidate 不可用。"
     "只记跨会话仍有用的一行事实，不记临时状态与密钥。仅在用户明确要求记住，或确定是跨会话仍需的"
     "事实且当下没有更合适落点时写；一次会话只写必要的条目，不要每轮追加。用户说「记住…」时立即写入。"
     "上限 project 2200 / user 1375 字符。"
+)
+
+WRITE_TOPIC_DESCRIPTION = (
+    "向索引模式记忆写一个 topic 文件并维护索引行：scope / topic / title / summary / content "
+    "五个参数全必填。要求 MEMORY.md 首行是 <!-- mini-memory-index v1 -->，否则返回 "
+    "MEMORY_INDEX_MODE。同 slug 原位替换索引行；topic 上限 16 KiB。"
 )
 
 #: 证据摘录的最短长度（去掉首尾空白后的 Unicode 码点数）。
@@ -58,9 +64,10 @@ INDEX_LINE = re.compile(
 TOPIC_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
 
 FLAT_MODE_DETAIL = (
-    "当前是 flat 模式；先加 <!-- mini-memory-index v1 --> 首行，再用 write_topic / delete_topic"
+    "当前是 flat 模式；先加 <!-- mini-memory-index v1 --> 首行，再用 memory_write_topic / "
+    "delete_topic"
 )
-INDEX_MODE_DETAIL = "当前是索引模式；用 write_topic / delete_topic 改索引与 topic"
+INDEX_MODE_DETAIL = "当前是索引模式；用 memory_write_topic / delete_topic 改索引与 topic"
 
 
 class ConsolidationOperation(BaseModel):
@@ -89,11 +96,11 @@ class ConsolidationOperation(BaseModel):
 class MemoryArgs(ToolArgs):
     per_call_mutates: ClassVar[bool] = True
 
-    action: Literal["add", "replace", "remove", "consolidate", "write_topic", "delete_topic"] = (
-        Field(description="add / replace / remove / consolidate / write_topic / delete_topic")
+    action: Literal["add", "replace", "remove", "consolidate", "delete_topic"] = Field(
+        description="add / replace / remove / consolidate / delete_topic"
     )
     scope: Literal["project", "user"] = Field(description="project 或 user")
-    content: str | None = Field(default=None, description="add 或 write_topic 的正文")
+    content: str | None = Field(default=None, description="add 的正文")
     old_string: str | None = Field(
         default=None, description="replace / remove 的目标片段，必须恰好出现一次"
     )
@@ -101,14 +108,12 @@ class MemoryArgs(ToolArgs):
     operations: list[ConsolidationOperation] | None = Field(
         default=None, description="consolidate 的 1-32 项操作"
     )
-    topic: str | None = Field(default=None, description="write_topic / delete_topic 的 slug")
-    title: str | None = Field(default=None, description="write_topic 的索引标题")
-    summary: str | None = Field(default=None, description="write_topic 的索引一句话")
+    topic: str | None = Field(default=None, description="delete_topic 的 slug")
 
     def approval_detail(self) -> str:
         if self.action == "consolidate":
             return f"consolidate {self.scope} MEMORY.md（{len(self.operations or [])} 项）"
-        if self.action in {"write_topic", "delete_topic"}:
+        if self.action == "delete_topic":
             return f"{self.action} {self.scope} topics/{self.topic}.md"
         return f"{self.scope} MEMORY.md"
 
@@ -117,36 +122,17 @@ class MemoryArgs(ToolArgs):
 
     @model_validator(mode="after")
     def _check_arguments(self) -> MemoryArgs:
-        if self.action in {"write_topic", "delete_topic"}:
+        if self.action == "delete_topic":
             if self.topic is None or TOPIC_SLUG.fullmatch(self.topic) is None:
                 raise ValueError("topic 必须是 ^[a-z0-9][a-z0-9-]{0,47}$")
-            if self.action == "delete_topic":
-                if any(
-                    value is not None
-                    for value in (
-                        self.content,
-                        self.old_string,
-                        self.new_string,
-                        self.operations,
-                        self.title,
-                        self.summary,
-                    )
-                ):
-                    raise ValueError("delete_topic 只接受 topic")
-                return self
-            if self.title is None or not self._valid_title(self.title):
-                raise ValueError("write_topic 的 title 必须非空、单行、≤60 字符且不含 []()")
-            if self.summary is None or not self._valid_summary(self.summary):
-                raise ValueError("write_topic 的 summary 必须非空、单行且 ≤120 字符")
-            if not (self.content and self.content.strip()):
-                raise ValueError("write_topic 需要非空 content")
-            if self.old_string is not None or self.new_string is not None:
-                raise ValueError("write_topic 不接受 old_string / new_string")
-            if self.operations is not None:
-                raise ValueError("write_topic 不能给 operations")
+            if any(
+                value is not None
+                for value in (self.content, self.old_string, self.new_string, self.operations)
+            ):
+                raise ValueError("delete_topic 只接受 topic")
             return self
-        if self.topic is not None or self.title is not None or self.summary is not None:
-            raise ValueError("逐条动作不能给 topic / title / summary")
+        if self.topic is not None:
+            raise ValueError("逐条动作不能给 topic")
         if self.action == "consolidate":
             if self.operations is None or not 1 <= len(self.operations) <= MAX_OPERATIONS:
                 raise ValueError(f"consolidate 需要 1-{MAX_OPERATIONS} 项 operations")
@@ -165,6 +151,31 @@ class MemoryArgs(ToolArgs):
             raise ValueError("replace 需要 old_string 与 new_string")
         if self.action == "remove" and not self.old_string:
             raise ValueError("remove 需要非空 old_string")
+        return self
+
+
+class WriteTopicArgs(ToolArgs):
+    """topic 写入的窄契约：五个字段全必填，schema 的 `required` 会显式列出它们。"""
+
+    scope: Literal["project", "user"] = Field(description="project 或 user")
+    topic: str = Field(description="topic 的 slug，^[a-z0-9][a-z0-9-]{0,47}$")
+    title: str = Field(description="索引标题：非空、单行、≤60 字符、不含 []()")
+    summary: str = Field(description="索引一句话：非空、单行、≤120 字符")
+    content: str = Field(description="topic 正文：非空、≤16 KiB")
+
+    def approval_detail(self) -> str:
+        return f"write_topic {self.scope} topics/{self.topic}.md"
+
+    @model_validator(mode="after")
+    def _check_arguments(self) -> WriteTopicArgs:
+        if TOPIC_SLUG.fullmatch(self.topic) is None:
+            raise ValueError("topic 必须是 ^[a-z0-9][a-z0-9-]{0,47}$")
+        if not self._valid_title(self.title):
+            raise ValueError("title 必须非空、单行、≤60 字符且不含 []()")
+        if not self._valid_summary(self.summary):
+            raise ValueError("summary 必须非空、单行且 ≤120 字符")
+        if not self.content.strip():
+            raise ValueError("content 必须非空")
         return self
 
     @staticmethod
@@ -367,10 +378,8 @@ def _remove_index(content: str, slug: str) -> tuple[str | None, int]:
     return "\n".join(out), removed
 
 
-def _write_topic(args: MemoryArgs, store: MemoryStore) -> ToolResult:
+def _write_topic(args: WriteTopicArgs, store: MemoryStore) -> ToolResult:
     scope = args.scope
-    assert args.topic is not None and args.title is not None and args.summary is not None
-    assert args.content is not None
     slug = args.topic
     current = store.read(scope) or ""
     if not is_index_mode(current):
@@ -498,11 +507,9 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     content = store.read(scope) or ""
     indexed = is_index_mode(content)
 
-    if args.action in {"write_topic", "delete_topic"}:
+    if args.action == "delete_topic":
         if not indexed:
             return ToolResult("MEMORY_INDEX_MODE", FLAT_MODE_DETAIL)
-        if args.action == "write_topic":
-            return _write_topic(args, store)
         return _delete_topic(args, store)
 
     if indexed:
@@ -533,6 +540,13 @@ async def _memory(args: MemoryArgs, context: DispatchContext) -> ToolResult:
     return _write(store, scope, replaced, "已更新")
 
 
+async def _memory_write_topic(args: WriteTopicArgs, context: DispatchContext) -> ToolResult:
+    session = context.session
+    if session is None:
+        return ToolResult("TOOL_IO_FAILED", "记忆存储不可用")
+    return _write_topic(args, session.components.memory)
+
+
 def memory_tool_definitions() -> list[ToolDefinition]:
     return [
         ToolDefinition(
@@ -541,5 +555,12 @@ def memory_tool_definitions() -> list[ToolDefinition]:
             args_model=MemoryArgs,
             mutates=True,
             run=_memory,
-        )
+        ),
+        ToolDefinition(
+            name="memory_write_topic",
+            description=WRITE_TOPIC_DESCRIPTION,
+            args_model=WriteTopicArgs,
+            mutates=True,
+            run=_memory_write_topic,
+        ),
     ]
