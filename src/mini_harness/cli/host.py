@@ -117,6 +117,74 @@ _STATIC_MIME = {
 }
 
 
+# 工件只读端点（A②）：只提供被动内容；主动内容一律降级为 text/plain。
+_ARTIFACT_IMAGES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
+_ARTIFACT_TEXT = frozenset(
+    {
+        ".md",
+        ".markdown",
+        ".txt",
+        ".log",
+        ".json",
+        ".map",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".csv",
+        ".tsv",
+        ".py",
+        ".js",
+        ".mjs",
+        ".ts",
+        ".tsx",
+        ".jsx",
+        ".css",
+        ".scss",
+        ".html",
+        ".htm",
+        ".svg",
+        ".xml",
+        ".sh",
+        ".bash",
+        ".zsh",
+        ".sql",
+        ".rs",
+        ".go",
+        ".java",
+        ".c",
+        ".h",
+        ".cpp",
+        ".hpp",
+        ".rb",
+        ".php",
+        ".ini",
+        ".cfg",
+        ".conf",
+        ".env",
+        ".diff",
+        ".patch",
+    }
+)
+_ARTIFACT_PATH = re.compile(r"^/sessions/[^/]+/artifacts(?:/.*)?$")
+
+
+def artifact_media_type(path: Path) -> str | None:
+    """扩展名白名单：图片给真实类型，其余文本一律纯文本，未知是 None（415）。"""
+    suffix = path.suffix.lower()
+    image = _ARTIFACT_IMAGES.get(suffix)
+    if image is not None:
+        return image
+    if suffix == "" or path.name.startswith(".") or suffix in _ARTIFACT_TEXT:
+        return "text/plain; charset=utf-8"
+    return None
+
+
 def prepare_static_root(value: str | None) -> tuple[Path | None, str | None]:
     """启动期校验并 resolve 静态根；返回 (根, 错误)。错误在 bind 之前塌成退出码 2。"""
     if value is None:
@@ -255,6 +323,10 @@ class HostServer:
         self._tls = tls
         self._ssl_context = ssl_context
         self._static_root = static_root
+        session_dir = state.defaults.session_dir
+        self._session_root = (
+            Path(session_dir) if session_dir is not None else Path.cwd() / "sessions"
+        ).resolve()
         self._mutating = SlidingWindow(MUTATING_RATE_LIMIT, RATE_WINDOW_SECONDS)
         self._auth_failures = SlidingWindow(AUTH_FAILURE_RATE_LIMIT, RATE_WINDOW_SECONDS)
         self._active_streams = 0
@@ -283,6 +355,9 @@ class HostServer:
         )
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/projections/{{name}}", self._get_projection)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/events", self._events)
+        router.add_get(f"{SESSIONS_PATH}/{{session_id}}/artifacts", self._artifact_missing)
+        router.add_get(f"{SESSIONS_PATH}/{{session_id}}/artifacts/", self._artifact_missing)
+        router.add_get(f"{SESSIONS_PATH}/{{session_id}}/artifacts/{{path:.+}}", self._get_artifact)
         if static_root is not None:
             router.add_get("/", self._static_index)
             router.add_get("/index.html", self._static_index)
@@ -353,7 +428,10 @@ class HostServer:
             except web.HTTPRequestEntityTooLarge:
                 return _error(413, "PAYLOAD_TOO_LARGE", "请求体超过 1 MiB")
             except web.HTTPMethodNotAllowed:
-                if not self._is_static_path(request.path):
+                if (
+                    not self._is_static_path(request.path)
+                    and _ARTIFACT_PATH.fullmatch(request.path) is None
+                ):
                     raise
                 response = web.Response(status=405, headers={"Allow": "GET, HEAD"})
         if origin is not None and not response.prepared:
@@ -397,6 +475,58 @@ class HostServer:
 
     async def _static_file(self, request: web.Request) -> web.StreamResponse:
         return self._static_response(request.path.lstrip("/"))
+
+    async def _artifact_missing(self, request: web.Request) -> web.Response:
+        return _error(404, "ARTIFACT_NOT_FOUND", "没有工件路径")
+
+    def _artifact_workspace(self, session_id: str) -> Path | None:
+        handle = self._state.sessions.get(session_id)
+        if handle is not None:
+            return handle.settings.workspace
+        indexed = self._state.index.get(session_id)
+        if indexed is None:
+            return None
+        raw = indexed.get("workspace")
+        if not isinstance(raw, str) or not raw:
+            return None
+        return Path(raw)
+
+    async def _get_artifact(self, request: web.Request) -> web.StreamResponse:
+        session_id = request.match_info["session_id"]
+        workspace = self._artifact_workspace(session_id)
+        if workspace is None:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        rel = request.match_info["path"]
+        if (
+            not rel
+            or rel.startswith("/")
+            or "\x00" in rel
+            or any(part == "" for part in rel.split("/"))
+        ):
+            return _error(400, "INVALID_ARGUMENT", "路径不在会话工作区内")
+        try:
+            root = workspace.resolve()
+            target = (root / rel).resolve()
+        except (OSError, ValueError):
+            return _error(400, "INVALID_ARGUMENT", "路径不在会话工作区内")
+        if not target.is_relative_to(root):
+            return _error(400, "INVALID_ARGUMENT", "路径不在会话工作区内")
+        if not target.is_file():
+            return _error(404, "ARTIFACT_NOT_FOUND", f"没有工件 {rel}")
+        if target.is_relative_to(self._session_root):
+            return _error(403, "FORBIDDEN", "会话日志不可读取")
+        media = artifact_media_type(target)
+        if media is None:
+            return _error(415, "UNSUPPORTED_MEDIA_TYPE", f"不支持的类型：{target.suffix}")
+        return web.FileResponse(
+            target,
+            headers={
+                "Content-Type": media,
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "sandbox",
+                "Cache-Control": "no-store",
+            },
+        )
 
     async def _list_sessions(self, request: web.Request) -> web.Response:
         sessions = dict(self._state.index)
