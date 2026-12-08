@@ -28,7 +28,7 @@
 
 ### Requirement: 来源与绑定
 
-`host` SHALL 默认只绑 `127.0.0.1`；`--host` 只接受 loopback 或本机具体接口地址字面量，通配地址（`0.0.0.0`、`::`、`::ffff:0.0.0.0` 等 IPv4-mapped 形式）SHALL 在启动期以退出码 2 拒绝。每个请求的 `Host` SHALL 被校验为 loopback、监听器绑定地址字面量或 `--trusted-host` 点名的 authority 之一，否则返回 `403`；`Host` 缺失返回 `400`。绑定地址字面量匹配时不限端口；`localhost` 按 loopback 处理；IPv4-mapped 的 loopback（如 `::ffff:127.0.0.1`）按 loopback 处理。trusted-host 条目 SHALL 在解析后再序列化回原字符串时保持一致（大小写除外）；解析后改变写法（zero-padded 端口、percent-encoding、未加方括号的 IPv6 等）的条目 SHALL 视为非法并在启动期拒绝。请求带 `Origin` 时，其 authority MUST 与 `Host` 相同（默认端口按 Origin 的 scheme 归一化），否则 `403`；`Origin: null` 只在绑定 loopback 且没有 trusted-host 时放行。`Sec-Fetch-Site: cross-site` SHALL 被拒绝。CORS 只 SHALL 回显同一个允许来源，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` 预检 SHALL 走同一套 Host/Origin 判定，放行时允许 `Authorization` 与 `Content-Type`。
+`host` SHALL 默认只绑 `127.0.0.1`；`--host` 只接受 loopback 或本机具体接口地址字面量，通配地址（`0.0.0.0`、`::`、`::ffff:0.0.0.0` 等 IPv4-mapped 形式）SHALL 在启动期以退出码 2 拒绝。每个请求的 `Host` SHALL 被校验为 loopback、监听器绑定地址字面量或 `--trusted-host` 点名的 authority 之一，否则返回 `403`；`Host` 缺失返回 `400`。绑定地址字面量匹配时不限端口；`localhost` 按 loopback 处理；IPv4-mapped 的 loopback（如 `::ffff:127.0.0.1`）按 loopback 处理。trusted-host 条目 SHALL 在解析后再序列化回原字符串时保持一致（大小写除外）；解析后改变写法（zero-padded 端口、percent-encoding、未加方括号的 IPv6 等）的条目 SHALL 视为非法并在启动期拒绝。请求带 `Origin` 时，其 authority MUST 与 `Host` 相同（默认端口按 Origin 的 scheme 归一化），否则 `403`；`Origin: null` SHALL 一律拒绝（不设 loopback 例外；完全没有 `Origin` 的 curl/fetch 仍放行）。`Sec-Fetch-Site: cross-site` SHALL 被拒绝，且该判定优先于任何 Origin 例外（本规格已无例外）。CORS 只 SHALL 回显同一个允许来源，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` 预检 SHALL 走同一套 Host/Origin 判定，放行时允许 `Authorization` 与 `Content-Type`。
 
 #### Scenario: 陌生 Origin 被拒
 
@@ -55,9 +55,9 @@
 - **WHEN** 请求带 `Sec-Fetch-Site: cross-site` 与正确 token
 - **THEN** 返回 403，不写会话记录
 
-#### Scenario: 远程模式拒绝 null 来源
+#### Scenario: null 来源一律拒绝
 
-- **WHEN** 以非 loopback 或带 trusted-host 的方式启动，请求带 `Origin: null`
+- **WHEN** 无论 loopback 还是远程模式，请求带 `Origin: null`
 - **THEN** 返回 403
 
 #### Scenario: 同源预检放行
@@ -117,7 +117,7 @@ Host 在主动终止事件流时（日志读不动等持久化错误、会话删
 
 #### Scenario: 非 loopback 明文被拒
 
-- **WHEN** 以 `--host 192.168.1.10` 启动且不给 TLS 材料
+- **WHEN** 以 `--host 192.168.1.10 --os-write-deny` 启动且不给 TLS 材料（写拒绝后端可用，排除写拒绝门槛的干扰）
 - **THEN** 退出码为 2，stderr 含 `INVALID_ARGUMENT`，不建日志
 
 #### Scenario: 坏证书不回退
@@ -157,6 +157,25 @@ Host 在主动终止事件流时（日志读不动等持久化错误、会话删
 
 - **WHEN** 一个 SSE 订阅者停止读取，积压超过 1024 条事件
 - **THEN** 该连接收到 `stream/end(reason: slow_consumer)` 并断开；日志继续追加；另一个正常订阅者仍能收到后续帧
+
+### Requirement: 远程会话工作区由启动期固定
+
+当远程可达时，`host` SHALL 在启动期固定一个工作区根（`--workspace PATH`，缺省为启动目录），并把它用于所有会话；`POST /sessions` 携带与该根不同的 `workspace` SHALL 返回 `400 INVALID_ARGUMENT`。该根就是 OS 写拒绝的可写根，MUST NOT 被请求参数、模型或其它客户端输入扩大。loopback-only 模式 MUST 保持 H1 的每会话 `workspace` 行为不变。
+
+#### Scenario: 远程会话不能换工作区
+
+- **WHEN** 以 `--workspace /srv/project` 与远程可达方式启动，`POST /sessions` 传 `workspace: "/"`
+- **THEN** 返回 400 `INVALID_ARGUMENT`，不建会话、不建日志
+
+#### Scenario: 远程会话用固定根
+
+- **WHEN** 以 `--workspace /srv/project` 与远程可达方式启动，`POST /sessions` 不传 `workspace`
+- **THEN** 会话的 `settings.workspace` 是 `/srv/project`，`bash` 的可写根也是它
+
+#### Scenario: loopback 保持原行为
+
+- **WHEN** 纯 loopback 启动，`POST /sessions` 传一个自定义 `workspace`
+- **THEN** 行为与 H1 一致，不因本要求被拒
 
 ### Requirement: 远程可达时必须启用 OS 写拒绝
 

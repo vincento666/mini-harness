@@ -8,15 +8,15 @@
 - 会话生命周期与事件形状；
 - `serve` 的一次性语义与 `run` / `chat` 的 flag 表。
 
-`host` 的 13 个端点与 `session/start.entry` 保持不变；壳仍按 H1/H2 的 header-only 方式消费。
+`host` 的 13 个端点与 `session/start.entry` 保持不变；壳仍按 H1/H2 的 header-only 方式消费。`host` 与 `serve` 各自保留 host 校验器：host 拒绝通配、只收具体字面量；`serve` 仍按 `event-stream` 规格接受 `127.0.0.1` / `0.0.0.0`，不因本 change 收窄。
 
 ## 2. 启动顺序
 
 1. 解析 flag；`--host` 必须是 loopback 或具体接口字面量，通配地址拒绝。
 2. 读 token：`MINIHNS_HOST_TOKEN` 必需，`MINIHNS_HOST_TOKEN_PREVIOUS` 可选；长度与相等校验。
-3. 若 `--host` 非 loopback **或 `--trusted-host` 非空**：要求 `--os-write-deny` 且写拒绝探针通过（`m15b-write-deny` 的 provider）；同时拒绝 `--allow-danger-full-access`（它会绕过 OS 写拒绝）。
-4. 若 `--host` 非 loopback 而 TLS 两项都没给：退出 2（非 loopback 明文拒绝）。
-5. 若给了 TLS 任一项：要求两项齐全；构造 `SSLContext(PROTOCOL_TLS_SERVER)`，`load_cert_chain`；失败即退出 2。
+3. 若 `--host` 非 loopback 而 TLS 两项都没给：退出 2（非 loopback 明文拒绝）。
+4. 若给了 TLS 任一项：要求两项齐全；构造 `SSLContext(PROTOCOL_TLS_SERVER)`，`load_cert_chain`；失败即退出 2。
+5. 若 `--host` 非 loopback **或 `--trusted-host` 非空**：要求 `--os-write-deny` 且写拒绝探针通过（`m15b-write-deny` 的 provider）；同时拒绝 `--allow-danger-full-access`（它会绕过 OS 写拒绝）。
 6. 绑定；失败退出 2。启动行打印 `http(s)://host:port`，不打印 token。
 
 任何一步失败都发生在创建会话日志之前。
@@ -35,9 +35,10 @@
 
 ### 3.1 authority 归一化
 
-- trusted-host 条目用 `urllib.parse.urlsplit("//" + entry)` 解析；拒绝 userinfo、路径、query、fragment、空 host；host 小写；解析后再序列化必须与原字符串一致（拒绝 zero-padded 端口、percent-encoding、未加方括号的 IPv6）。
+- trusted-host 条目用 `urllib.parse.urlsplit("//" + entry)` 解析；拒绝 userinfo、路径、query、fragment、空 host；host 小写；解析后再序列化必须与原字符串一致（大小写除外）。**显式拒绝**：任何 `%`（percent-encoding）、zero-padded 端口、未加方括号的 IPv6、`0x`/八进制形式的 IPv4；IP 字面量用 `ipaddress.ip_address` 复核，域名按原样小写比较。
 - 无端口条目只匹配 host（任意端口）；带端口条目精确匹配 `host:port`。
-- 绑定地址是 `127.0.0.0/8`、`::1` 时算 loopback；IPv6 字面量按带方括号的 authority 比较。
+- loopback 判定：`127.0.0.0/8`、`::1`、`localhost`、IPv4-mapped 的 `::ffff:127.0.0.1`；IPv6 字面量按带方括号的 authority 比较。
+- 绑定地址是具体接口字面量时，`Host` 的 host 部分相等即放行（不限端口）。
 - `Host` 缺失按 400。
 
 ### 3.2 TLS 与反代
@@ -88,14 +89,14 @@ aiohttp 自带的 413 响应体不是宿主信封，需要一个错误中间件�
 
 | # | 项 | DSH | mini | 结论 |
 |---|---|---|---|---|
-| 1 | 形状 | `--tls-cert`/`--tls-key`、`--trusted-host`、`--public-url`；启动 token 换签名 cookie；`packages/client/remote-connection` 另有二维码一次性 ticket（fragment，默认 120s，owner 审批）、HttpOnly/SameSite=Strict 的 Remote cookie（30 天）与 `?token=` 登录链接 | 前两者 + 双 token 环境变量；无 `--public-url`、无 ticket、无 cookie | simplified（代价：多设备只能手工分发 token，不能按设备撤销，也没有 HttpOnly 保护） |
+| 1 | 形状 | `--tls-cert`/`--tls-key`、`--trusted-host`、`--public-url`；启动 token 换签名 cookie；`packages/client/remote-connection` 另有二维码一次性 ticket（fragment，默认 120s；新设备经 pairing 审批）、HttpOnly/SameSite=Strict 的 Remote cookie（30 天）与 `?token=` 登录链接 | 前两者 + 双 token 环境变量；无 `--public-url`、无 ticket、无 cookie | simplified（代价：多设备只能手工分发 token，不能按设备撤销，也没有 HttpOnly 保护） |
 | 2 | 机制 | 来源检查在凭据验证前；TLS 在监听器或代理终止 | 同序；TLS 在监听器或代理终止 | aligned |
-| 3 | 语义 | 通配地址（含 IPv4-mapped）加载期拒绝；坏 TLS 不回退；无端口 trusted-host 匹配任意端口；trusted-host 解析后序列化不变（大小写除外）；不采信转发头/Origin 建立身份；带 Origin 必须同 authority，不接受 null；缺 Host 视为不可信（403）（`packages/client/connection/src/api-request-trust.ts`） | 同；`Origin: null` 仅纯 loopback 放行（Electron），远程拒绝；缺 Host 定 400 | simplified（代价：比 DSH 多一个 loopback 例外；缺 Host 的状态码不同） |
+| 3 | 语义 | 通配地址（含 IPv4-mapped）加载期拒绝；坏 TLS 不回退；无端口 trusted-host 匹配任意端口；trusted-host 解析后序列化不变（大小写除外）；不采信转发头/Origin 建立身份；带 Origin 必须同 authority，不接受 null；缺 Host 视为不可信（403）（`packages/client/connection/src/api-request-trust.ts`） | 同；`Origin: null` 一律拒绝；缺 Host 定 400 | simplified（代价：H1 的 Electron `file://` null 例外取消，桌面壳需带真实 Origin；缺 Host 状态码不同） |
 | 4 | 不变量 | 来源拒绝不建立身份；认证与授权分开 | 同；token 只做身份，审批仍逐次 | aligned |
 | 5 | 面 | 浏览器、Host、日志三面；token 不进渲染层（桌面） | 浏览器 header、Host、日志；token 在壳的 localStorage（已知妥协） | simplified（代价：XSS 可读 token；无 HttpOnly） |
 | 6 | 失败 | 无 token 401、来源 403、坏 TLS 启动失败；无沙箱 fail closed 属 sandbox 文档，非本页 | 同；新增 413/429 与慢读者断开；无沙箱 fail closed 由 `m15b-write-deny` 负责 | aligned + added（前四项有对照；沙箱项标「无对照」） |
 | 7 | 组合 | trustedHosts 在 Connection 行配置；TLS 在 webserver 行 | flag 在 host 入口；无配置行 | simplified（代价：不能用配置文件） |
-| 8 | 资源 | `maxRequestBodyBytes` 默认 300 MiB（`packages/client/connection/README.zh.md`「已知限制与暂缓事项」；流式路由绕过）；配对路由有 `requestIntervalMs=1000ms` / `maxRequests=32` 的节流，无通用 API 限流；连接靠 closeAllConnections 收尾 | 1 MiB、SSE 8/4、120/10 每分钟、慢读者队列 1024 | simplified + added（mini 更严；代价是可能误伤高频客户端） |
+| 8 | 资源 | `maxRequestBodyBytes` 默认 300 MiB（`packages/client/connection/README.zh.md`「已知限制与暂缓事项」；流式路由绕过）；配对路由有 `requestIntervalMs=1000ms` 的请求间隔与 `maxRequests=32` 的请求池上限，无通用 API 限流；连接靠 closeAllConnections 收尾 | 1 MiB、SSE 8/4、120/10 每分钟、慢读者队列 1024 | simplified + added（mini 更严；代价是可能误伤高频客户端） |
 | 9 | 信任 | token + cookie + Origin/Host；loopback/绑定地址/trustedHosts；非 loopback 明文只警告 | header-only token + Host/Origin；非 loopback 或 trusted-host 均强制 OS 写拒绝，非 loopback 还强制 TLS | simplified + added（TLS 与写拒绝门槛无 DSH 对照；代价：部署更受限） |
 | 10 | 回放 | 认证与信任不进日志（token 插件与 WebServer 的职责划分，无单独赋值点） | 同；`session/start` 不含 token | simplified（代价：只有 mini 显式判据，DSH 无逐行对照） |
 

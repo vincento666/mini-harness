@@ -33,7 +33,7 @@
   7. 对 `/health` 带陌生 `Origin`；
   8. 同源 `OPTIONS /sessions` 预检。
 - 观察：1 放行到鉴权；2/3/4/5/7 均为 403；6 为 400；8 返回 2xx 且允许头含 `Authorization`/`Content-Type`；响应 CORS 只回显 `https://app.example`，没有 `*`；启动行不打印 token。
-- 补一场：纯 loopback（无 trusted-host）带 `Origin: null` 请求应放行；同一请求在带 trusted-host 时 403。
+- 补一场：纯 loopback（无 trusted-host）带 `Origin: null` 请求也应 403；不带 `Origin` 的 curl 请求放行。
 
 ### S5 资源上限
 
@@ -60,6 +60,11 @@
 - 操作：跑完 S3–S7 后 grep 宿主日志与 `session/start`。
 - 观察：没有 token、`Authorization`、证书私钥内容。
 
+### S10 远程固定工作区
+
+- 操作：远程可达方式 + `--workspace /srv/project` 启动；`POST /sessions` 分别不传 workspace、传 `/srv/project`、传 `/`。
+- 观察：前两者成功且 `settings.workspace` 为 `/srv/project`；传 `/` 返回 400 `INVALID_ARGUMENT`，不建日志；`bash` 的可写根是 `/srv/project`。
+
 ## 观察表
 
 | 场次 | 预期 | 实际 | 判决 | 备注 |
@@ -73,3 +78,4 @@
 | S7 | token 轮换 | | | |
 | S8 | 远程可达门槛 | | | |
 | S9 | 日志无密钥 | | | |
+| S10 | 远程固定工作区 | | | |
