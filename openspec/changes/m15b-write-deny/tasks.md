@@ -10,6 +10,7 @@
 - [ ] 1.6 Windows 明确不可用（seam ②，用平台桩，不需要真 Windows）：先写判据——`--os-write-deny` 启动退出 2、stderr 含 `SANDBOX_UNAVAILABLE`、不建日志；再实现 fail-closed 分支
 - [ ] 1.7 写 ADR 并更新 `docs/reference/host-security-threat-model.md` 的层 4 状态（若人裁接受平台梯度）
 - [ ] 1.8 apply 前填好 `openspec/changes/m15b-write-deny/verification-contract.md` 的日期、行为与判据（§0.3）
+- [ ] 1.9 apply 时同步 `session` 主规格的「替换 CommandRunner」Scenario：runner 入参从 `(command, 工作区根, timeout)` 扩为附带 `sandbox` / `os_write_deny`
 
 ## 2. 收尾
 

@@ -70,6 +70,23 @@
 
 **结论**：第三轮 blocker/major 已修；仍待第四轮或人审确认。
 
+## 第四轮（2026-12-08，全新独立代理）
+
+**总判定**：GAPS。新发现与处置：
+
+| 严重度 | 问题 | 处置 |
+|---|---|---|
+| blocker | SBPL 把 realpath 直接插进 `(subpath "...")`，路径含引号/换行会破坏 profile 或注入规则 | design 要求转义 `\` 与 `"`（对齐 DSH `sbplString`）；task 1.4 增加含引号路径判据 |
+| major | spec 的 fail-closed 无条件强于 design 的「包装器启动后失败不可区分」 | spec 限定为「启动子进程之前」，其余写明已知边界 |
+| major | Linux 探针不带实跑的 PID/tmpfs flag，探针通过不保证可用 | 探针改用与实跑同一组 flag，并补 `--setenv TMPDIR /tmp` |
+| major | host 的探针写在「装配期」，但 host 先 bind 后按请求装配 | 明确在 `host_main` / `_serve` 的 `bind()` 之前探针；装配期复用 |
+| major | runner 只加布尔、不接档位，`danger-full-access` 会被误包装 | runner 入参加 `sandbox` + `os_write_deny`；注明 session 主规格签名 Scenario 需在 apply 时同步 |
+| major | 「该条 MUST NOT 适用于…」被读成整个边界 Requirement 失效 | 改为只限定「bash 不被边界轴判定」这一句，`write`/`edit` 始终受约束 |
+| minor | proposal 两处仍写「生效值」 | 改为「开关请求值」 |
+| minor | UAT 无后端平台缺可执行模拟手段 | 明确用平台桩伪装 `win32` 或真 Windows |
+
+**结论**：第四轮 blocker/major 已修；第五轮未跑，留给人审或按需再确认。
+
 ## 遗留风险（提请人审）
 
 - **平台梯度**：本件只交付 macOS Seatbelt；Linux 依赖 `bwrap`，Windows 明确不可用。Windows / 无 bwrap Linux 上远程绑定不可用，需人裁是否接受（待裁决 #1-B 为补做）。
