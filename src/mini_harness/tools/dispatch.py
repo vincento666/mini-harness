@@ -37,7 +37,9 @@ class DispatchOutcome:
     plan_exit: bool = False
 
 
-PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset({"write", "edit", "bash", "subagent", "memory"})
+PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset(
+    {"write", "edit", "bash", "subagent", "memory", "memory_write_topic"}
+)
 
 # 「要问人」的落盘钩子：提问之前先写 `approval/request`，写不进去就不问人（ADR-0002 第 9 条）。
 ApprovalAsked = Callable[[ToolCall], bool]

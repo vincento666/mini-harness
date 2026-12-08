@@ -6,8 +6,9 @@
 
 ## 1. 形状
 
-- 一个 `memory` 工具：flat 做 `add` / `replace` / `remove` / `consolidate`；索引模式做
-  `write_topic` / `delete_topic`。没有 `read` / `search` / lint。
+- 两个工具：`memory` 在 flat 做 `add` / `replace` / `remove` / `consolidate`、索引模式做
+  `delete_topic`；`memory_write_topic`（五字段全必填）只做索引模式下的 topic 写入。没有 `read` /
+  `search` / lint。
 - 索引模式由 `MEMORY.md` 首行 `<!-- mini-memory-index v1 -->` 打开（允许 BOM / CRLF）；topic 在
   project `<发现根>/.minihns/memory/topics/<slug>.md`、user `$MINIHNS_HOME/memory/topics/<slug>.md`，
   用标准文件工具按注入的 `Memory dir:` 读。
@@ -36,14 +37,14 @@
 | `replace` | `old_string` / `new_string` | 唯一子串替换（`new_string` 可为空串） | 0 次 `EDIT_TARGET_NOT_FOUND`；多次 `EDIT_TARGET_AMBIGUOUS` |
 | `remove` | `old_string` | 删除唯一子串；整行删除时连同行尾换行，不残留空行 | 同上 |
 | `consolidate` | `operations`（1-32 项） | 每项 `add` / `replace` / `remove` 都要带 `evidence` 与非空 `reason`；整批原子 | 证据不成立或任一操作失败 `MEMORY_CONSOLIDATION_REJECTED`；超预算 `MEMORY_FULL` |
-| `write_topic` | `topic` / `title` / `summary` / `content` | 原子写 topic，再 upsert 索引行；同 slug 原位替换、多行合并 | 索引或 topic 超限 `MEMORY_FULL`；第二笔失败 `TOOL_IO_FAILED` 且说明 topic 已写入 |
+| `memory_write_topic` | `scope` / `topic` / `title` / `summary` / `content` | 原子写 topic，再 upsert 索引行；同 slug 原位替换、多行合并 | 索引或 topic 超限 `MEMORY_FULL`；第二笔失败 `TOOL_IO_FAILED` 且说明 topic 已写入 |
 | `delete_topic` | `topic` | 先删索引行，再删 topic 文件；文件已缺失也算成功 | 索引无此 slug `EDIT_TARGET_NOT_FOUND`；第二笔失败 `TOOL_IO_FAILED` 且说明索引已更新 |
 
-- 六个动作都不要先读，都不做 digest CAS；外部并发改写以最后写入者为准，唯一子串匹配让替换/删除在目标
+- 这些动作都不要先读，都不做 digest CAS；外部并发改写以最后写入者为准，唯一子串匹配让替换/删除在目标
   不存在或不再唯一时安全失败。
-- 六个动作都算写：`read-only` → `DENIED_BY_FENCE`；`ask` → `approval/request`；计划模式 → `DENIED_BY_PLAN`。
-- 模式互斥：flat 下索引动作、索引模式下四个 flat 动作都返回 `MEMORY_INDEX_MODE`；`consolidate` 只支持
-  flat（topic 级巩固 deferred）。
+- 它们都算写：`read-only` → `DENIED_BY_FENCE`；`ask` → `approval/request`；计划模式 → `DENIED_BY_PLAN`。
+- 模式互斥：flat 下调用 `memory_write_topic` / `delete_topic`、索引模式下四个 flat 动作都返回
+  `MEMORY_INDEX_MODE`；`consolidate` 只支持 flat（topic 级巩固 deferred）。
 - `consolidate` 的证据只认当前会话日志里 `user/message` 与 `tool/result` 的 `content`，且必须恰好出现一次；
   `model/response` 不计入，防止模型先自述再引用。成功后向
   `$MINIHNS_HOME/consolidations/<session_id>.jsonl` 追加一行审计（前后 digest、sources、operations），

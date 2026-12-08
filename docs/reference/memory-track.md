@@ -82,12 +82,12 @@ flowchart LR
     G -- 拒绝 --> D["DENIED_BY_FENCE<br/>approval/request<br/>DENIED_BY_PLAN"]
     G -- 通过 --> V["唯一子串校验 + 预算"]
     V --> F["flat：add / replace / remove"]
-    V --> I["索引：write_topic / delete_topic"]
+    V --> I["索引：memory_write_topic / delete_topic"]
     V --> C["consolidate：证据在当前会话日志唯一命中"]
     C --> A["审计写入<br/>$MINIHNS_HOME/consolidations/&lt;session_id&gt;.jsonl"]
 ```
 
-**图 3**：六个动作都不要求先读、都不做 digest CAS；`replace` / `remove` 用唯一子串保证目标不存在或不再唯一时安全失败。巩固的审计在会话日志之外，不参与注入与 `replay`。
+**图 3**：五个 `memory` 动作与独立的 `memory_write_topic` 都不要求先读、都不做 digest CAS；`replace` / `remove` 用唯一子串保证目标不存在或不再唯一时安全失败。巩固的审计在会话日志之外，不参与注入与 `replay`。
 
 | 模式 | 动作 | 行为 | 失败结果 |
 |---|---|---|---|
@@ -95,7 +95,7 @@ flowchart LR
 | flat | `replace` | 唯一子串替换，`new_string` 可为空 | 0 次 `EDIT_TARGET_NOT_FOUND`；多次 `EDIT_TARGET_AMBIGUOUS` |
 | flat | `remove` | 删除唯一子串；整行删除连同行尾换行 | 同上 |
 | flat | `consolidate` | 1–32 项原子批量；每项带 `evidence` 与 `reason` | `MEMORY_CONSOLIDATION_REJECTED`；超预算 `MEMORY_FULL` |
-| index | `write_topic` | 原子写 topic，再 upsert 索引行；同 slug 原位替换、多行合并 | 第二笔失败 `TOOL_IO_FAILED` 且说明 topic 已写入 |
+| index | `memory_write_topic` | 五字段全必填；原子写 topic，再 upsert 索引行；同 slug 原位替换、多行合并 | 第二笔失败 `TOOL_IO_FAILED` 且说明 topic 已写入 |
 | index | `delete_topic` | 先删索引行，再删 topic 文件；文件已缺也算成功 | 第二笔失败 `TOOL_IO_FAILED` 且说明索引已更新 |
 
 - 模式互斥：flat 调索引动作、索引模式调 flat 动作都返回 `MEMORY_INDEX_MODE`；`consolidate` 只支持 flat（topic 级巩固 deferred）。

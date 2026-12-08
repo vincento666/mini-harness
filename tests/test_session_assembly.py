@@ -58,6 +58,7 @@ def test_assemble_returns_a_prepared_for_a_mock_request(tmp_path: Path) -> None:
         "create_goal",
         "update_goal",
         "memory",
+        "memory_write_topic",
     ]
 
 

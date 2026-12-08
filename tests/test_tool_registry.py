@@ -262,6 +262,7 @@ _BUILTIN_TOOLS = [
     "create_goal",
     "update_goal",
     "memory",
+    "memory_write_topic",
 ]
 
 
