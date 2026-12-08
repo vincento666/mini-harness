@@ -22,7 +22,9 @@ ConfinedCommand:
 
 拒绝方言（DSH 的 `denialSignatures` / `runnerFailureRules`）本 change **不实现**：没有消费方，不做死抽象；记为 deferred，等需要结构化归因时再加。
 
-`CommandRunner.run` 增加 `os_write_deny: bool` 参数（缺省 `False`）。开启且档位为 `workspace-write` 时，runner 先用 provider 包装，再用 `create_subprocess_exec` 起进程；`danger-full-access` 与关闭时走现有 `create_subprocess_shell`。两种路径共用超时、取消与 `terminate_tree`。
+`CommandRunner.run` 增加 `sandbox: Sandbox` 与 `os_write_deny: bool` 两个参数（`os_write_deny` 缺省 `False`）。开启且档位为 `workspace-write` 时，runner 先用 provider 包装，再用 `create_subprocess_exec` 起进程；`danger-full-access`、`read-only` 与关闭时走现有路径（`danger-full-access` 用 `create_subprocess_shell`，`read-only` 在派发前已被围栏拒绝）。两种路径共用超时、取消与 `terminate_tree`。只传布尔而不传档位会让 `danger-full-access` 也被包装，因此档位必须一起进 runner。
+
+`session` 主规格里 `CommandRunner` 的签名断言需要一条 delta（`(command, cwd, timeout)` → 追加 `sandbox` / `os_write_deny`）。
 
 `SandboxUnavailable` 复用 M10 已在 `dispatch.py` 接好的映射：`DENIED_BY_FENCE` + `fence_code: SANDBOX_UNAVAILABLE`。
 
@@ -35,7 +37,7 @@ ConfinedCommand:
 - 探针失败 → `AssemblyRequest` 失败 → CLI 退出 2 / host 启动退出 2，不建日志。
 - 探针成功 → provider 由启动期装配持有，随 runner 一起进入会话；**不新增 `SessionComponents` 条目**（组件清单仍 10 项）。子会话经父组合拿到同一个 runner，因此也拿到同一个 provider。
 
-探针命令必须真的执行一次受限包装（不是「文件存在即认为可用」）：macOS 跑 `sandbox-exec -p <最小 profile> /bin/true`；Linux 跑 `bwrap --ro-bind / / --dev /dev -- /bin/true`。
+探针命令必须真的执行一次受限包装（不是「文件存在即认为可用」）：macOS 跑 `sandbox-exec -p <最小 profile> /bin/true`；Linux 跑与实跑同一组 flag 的 `bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --die-with-parent --tmpfs /tmp --setenv TMPDIR /tmp -- /bin/true`（不跑完整 profile 的探针不能证明 PID 隔离与临时区可用）。host 的探针时机是在 `bind()` 之前（`host_main` / `_serve` 启动段），不是第一次 `POST /sessions` 的装配期；装配期复用同一 provider。
 
 ### 3.2 每次 `bash`
 
@@ -56,9 +58,9 @@ ConfinedCommand:
 (allow file-write* (subpath "<workspace>") (subpath "<temp>") (literal "/dev/null"))
 ```
 
-每个根先 `os.path.realpath`，因为 Seatbelt 匹配解析后的路径。`sandbox-exec` 是 Apple 已标弃用但仍随系统提供的私有策略引擎；不可用时探针失败、fail closed（ADR 记录这条依赖）。
+每个根先 `os.path.realpath`，因为 Seatbelt 匹配解析后的路径；插进 SBPL 字符串前 SHALL 转义 `\` 与 `"`（DSH 的 `sbplString` 同做法），否则路径里的引号会让 profile 失效、换行可注入额外规则。`sandbox-exec` 是 Apple 已标弃用但仍随系统提供的私有策略引擎；不可用时探针失败、fail closed（ADR 记录这条依赖）。
 
-**Linux**：`bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --die-with-parent --tmpfs /tmp --bind <workspace> <workspace> -- /bin/sh -c <command>`。`--unshare-pid` 是必须的：没有私有 PID 命名空间时，命令可经 `/proc/<host-pid>/root` 绕过只读根绑定；`--die-with-parent` 保证宿主退出时收掉沙箱。临时区用 `--tmpfs /tmp` 而不是 bind 宿主临时目录——DSH 的 `sandbox-local` 也这么做；代价是在沙箱里写的临时文件不落宿主（UAT 只断言命令成功，不断言宿主可见）。`bwrap` 不存在或探针失败 → `SandboxUnavailable`。Landlock 不做。
+**Linux**：`bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --die-with-parent --tmpfs /tmp --setenv TMPDIR /tmp --bind <workspace> <workspace> -- /bin/sh -c <command>`。`--unshare-pid` 是必须的：没有私有 PID 命名空间时，命令可经 `/proc/<host-pid>/root` 绕过只读根绑定；`--die-with-parent` 保证宿主退出时收掉沙箱；`--setenv TMPDIR /tmp` 让命令的临时文件落在 tmpfs 而不是宿主 TMPDIR。临时区用 `--tmpfs /tmp` 而不是 bind 宿主临时目录——DSH 的 `sandbox-local` 也这么做；代价是在沙箱里写的临时文件不落宿主（UAT 只断言命令成功，不断言宿主可见）。`bwrap` 不存在或探针失败 → `SandboxUnavailable`。Landlock 不做。
 
 **Windows**：`probe()` 直接抛 `SandboxUnavailable`（未实现 ACL 受限令牌）。
 

@@ -12,7 +12,7 @@
 - **macOS 后端（本 change 的实现目标）**：`sandbox-exec -p` + Seatbelt SBPL：`(deny file-write*)` 后只放行工作区根（realpath 后）、系统临时目录（`/tmp` → `/private/tmp` 规范化）与 `/dev/null`。读写以外（网络、进程可见性、环境变量）**不在本层**。
 - **Linux 后端（尽力而为）**：`bwrap` 存在且探针通过时用只读根绑定 + 工作区/临时目录可写绑定；没有可用 `bwrap` 时报 `SANDBOX_UNAVAILABLE`，**绝不静默回退到未受限执行**。Landlock 不在本 change。
 - **Windows**：本 change 不实现 ACL 受限令牌；`--os-write-deny` 在 Windows 上启动即 `SANDBOX_UNAVAILABLE`（退出码 2，不建日志）。代价与触发条件见「待裁决」。
-- **开关与审计**：`run` / `chat` / `host` 新增 `--os-write-deny`（默认关）；`session/start` 记录生效值 `os_write_deny`。开启后，`workspace-write` 下所有 `bash` 都经 provider 包装；`danger-full-access` 直接原样 spawn（DSH 同构：该档位不调用沙箱）；`read-only` 原本就在围栏层拒绝 `bash`。
+- **开关与审计**：`run` / `chat` / `host` 新增 `--os-write-deny`（默认关）；`session/start` 记录开关请求值 `os_write_deny`。开启后，`workspace-write` 下所有 `bash` 都经 provider 包装；`danger-full-access` 直接原样 spawn（DSH 同构：该档位不调用沙箱）；`read-only` 原本就在围栏层拒绝 `bash`。
 - **失败语义**：启动时探针失败 → 退出码 2 / `SANDBOX_UNAVAILABLE`，不建日志；运行期 provider 报不可用 → 复用 M10 已落地的 `DENIED_BY_FENCE` + `error/fence(code: SANDBOX_UNAVAILABLE)`，命令不执行、回合终止。
 - **明确不做**：网络与进程隔离、读取限制、文件工具自身的 OS 强制（仍走 harness 路径判定）、Landlock / Windows ACL、拒绝方言的结构化归因、`serve` 入口、按调用提权重试。
 
@@ -35,7 +35,7 @@
    - **A**：本件只交付 macOS Seatbelt；Linux 有 `bwrap` 就用、没有就 fail closed；Windows 明确不可用。代价：Windows / 无 bwrap 的 Linux 上远程绑定不可用，直到后续 M15b 扩展。触发条件：这些平台上要跑远程或不可信内容。
    - **B**：本件同时补 Landlock 或 Windows ACL。代价：范围翻倍，需新依赖/原生二进制，超出「最简实现」。
 2. **开关面**（推荐 A）：
-   - **A**：`run` / `chat` / `host` 的 `--os-write-deny`（默认关），`session/start` 记生效值。理由：服务器级显式断言，避免工作区配置绕过远程门槛。
+   - **A**：`run` / `chat` / `host` 的 `--os-write-deny`（默认关），`session/start` 记开关请求值。理由：服务器级显式断言，避免工作区配置绕过远程门槛。
    - **B**：写进 `mini.config.toml`。代价：配置随工作区变化，远程门槛要在会话创建时二次校验。
 3. **`serve` 是否一并覆盖**（推荐否）：本件只覆盖 `run` / `chat` / `host`；`serve` 是一次性单会话，等远程/无人值守进入它的判据时再补。
 4. **运行期不可用的处置**（推荐沿用 M10）：命令不执行、`DENIED_BY_FENCE` + `SANDBOX_UNAVAILABLE`、回合终止；代价是沙箱基础设施故障会终止整轮，而不是可重试错误。

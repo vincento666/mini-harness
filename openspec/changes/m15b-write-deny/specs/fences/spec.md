@@ -4,7 +4,7 @@
 
 ### Requirement: 工作区边界只约束会改动的操作
 
-系统 SHALL 要求 `write` 与 `edit` 的目标路径解析后落在工作区根之内；`read`、`glob`、`grep` MUST NOT 受该边界约束。边界判定发生在执行之前。没有目标路径的会改动工具（`bash`）MUST NOT 被边界轴判定：它对边界的唯一体现是命令的工作目录固定为工作区根，档位轴照常约束它（ADR-0008）。该条 MUST NOT 适用于显式开启 `--os-write-deny` 且档位为 `workspace-write` 的会话；那时 `bash` 的写还受 OS 写拒绝层约束（见「OS 写拒绝的可用性是启动期事实且 fail closed」），边界轴本身仍不做判定。
+系统 SHALL 要求 `write` 与 `edit` 的目标路径解析后落在工作区根之内；`read`、`glob`、`grep` MUST NOT 受该边界约束。边界判定发生在执行之前。没有目标路径的会改动工具（`bash`）MUST NOT 被**边界轴**判定：它对边界的唯一体现是命令的工作目录固定为工作区根，档位轴照常约束它（ADR-0008）。其中「`bash` 不被边界轴判定」这一句不因 `--os-write-deny` 改变——开启后 `bash` 仍不被边界轴判定，只是额外受 OS 写拒绝层约束（见「OS 写拒绝的可用性是启动期事实且 fail closed」）；`write` / `edit` 的边界判定始终适用。
 
 #### Scenario: 越界写被拒
 - **WHEN** 工作区为 `<dir>` 且模型 `write` 一个解析后在 `<dir>` 之外的路径
@@ -86,7 +86,7 @@
 
 ### Requirement: OS 写拒绝的可用性是启动期事实且 fail closed
 
-开启 `--os-write-deny` 时，系统 SHALL 在创建会话日志之前完成一次功能探针；探针失败或平台没有后端时 MUST 以退出码 2 结束、stderr 含 `SANDBOX_UNAVAILABLE`，且 MUST NOT 创建会话日志。运行期若 OS 写拒绝层在执行命令之前失败，系统 SHALL 按 M10 已定的路径塌成 `tool/result(outcome: DENIED_BY_FENCE)` 与 `error/fence(code: SANDBOX_UNAVAILABLE)`，MUST NOT 静默回退到未受限执行。
+开启 `--os-write-deny` 时，系统 SHALL 在创建会话日志之前完成一次功能探针；探针失败或平台没有后端时 MUST 以退出码 2 结束、stderr 含 `SANDBOX_UNAVAILABLE`，且 MUST NOT 创建会话日志。运行期若 OS 写拒绝层在**启动子进程之前**报不可用，系统 SHALL 按 M10 已定的路径塌成 `tool/result(outcome: DENIED_BY_FENCE)` 与 `error/fence(code: SANDBOX_UNAVAILABLE)`，MUST NOT 静默回退到未受限执行。包装器已经启动、随后自身失败的情形不在本句承诺内（见 design §3.4 的已知边界）。
 
 #### Scenario: 探针失败不建日志
 
