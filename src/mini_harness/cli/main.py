@@ -219,6 +219,14 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=f"围栏档位。默认 {DEFAULT_SANDBOX}。",
     )
+    parser.add_argument(
+        "--os-write-deny",
+        action="store_true",
+        help=(
+            "给 bash 子进程加一层 OS 文件写拒绝：只允许写工作区、系统临时目录与 /dev/null。"
+            "默认关；开启时启动期探针不通过就退出 2（Windows 与未装 bwrap 的 Linux 不可用）。"
+        ),
+    )
     parser.add_argument("--yes", action="store_true")
 
 

@@ -37,7 +37,15 @@ class _SentinelRunner:
     def info(self) -> ComponentInfo:
         return ComponentInfo("runner/sentinel", COMPONENT_VERSION, config_hash({}))
 
-    async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult:
+    async def run(
+        self,
+        command: str,
+        *,
+        cwd: Path,
+        timeout_seconds: int,
+        sandbox: str,
+        os_write_deny: bool = False,
+    ) -> CommandResult:
         self.calls.append((command, cwd, timeout_seconds))
         return CommandResult(exit_code=3, output=self._output)
 

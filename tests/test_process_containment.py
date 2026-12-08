@@ -52,6 +52,7 @@ async def test_a_term_friendly_command_gets_a_cleanup_window(tmp_path: Path) -> 
             f"trap 'echo cleaned > {marker}; exit 0' TERM; while :; do sleep 0.05; done",
             cwd=tmp_path,
             timeout_seconds=1,
+            sandbox="workspace-write",
         )
     elapsed = time.monotonic() - started
     assert marker.read_text(encoding="utf-8").strip() == "cleaned"
@@ -69,6 +70,7 @@ async def test_an_ignoring_command_is_killed_after_the_grace(tmp_path: Path) -> 
             f"trap '' TERM; sleep 30 & echo $! > {pidfile}; wait",
             cwd=tmp_path,
             timeout_seconds=1,
+            sandbox="workspace-write",
         )
     elapsed = time.monotonic() - started
     pid = int(pidfile.read_text(encoding="utf-8"))
@@ -85,6 +87,7 @@ async def test_a_leftover_tree_stays_registered_and_can_be_killed(tmp_path: Path
         f"sleep 30 >/dev/null 2>&1 & echo $! > {pidfile}",
         cwd=tmp_path,
         timeout_seconds=5,
+        sandbox="workspace-write",
     )
     assert result.exit_code == 0
     pid = int(pidfile.read_text(encoding="utf-8"))
@@ -100,7 +103,8 @@ def test_atexit_kills_a_leftover_when_the_host_exits(tmp_path: Path) -> None:
     command = f"sleep 30 >/dev/null 2>&1 & echo $! > {pidfile}"
     run_line = (
         f"    await PosixCommandRunner().run({command!r}, "
-        f"cwd=pathlib.Path({str(tmp_path)!r}), timeout_seconds=5)\n"
+        f"cwd=pathlib.Path({str(tmp_path)!r}), timeout_seconds=5, "
+        "sandbox='workspace-write')\n"
     )
     script = (
         "import asyncio, pathlib\n"
@@ -184,6 +188,7 @@ async def test_a_surviving_descendant_forces_the_kill_even_if_the_root_dies(
             f"(trap '' TERM; exec sleep 30) & echo $! > {pidfile}; sleep 30",
             cwd=tmp_path,
             timeout_seconds=1,
+            sandbox="workspace-write",
         )
     elapsed = time.monotonic() - started
     pid = int(pidfile.read_text(encoding="utf-8"))
@@ -208,7 +213,8 @@ def test_sigint_during_cleanup_does_not_interrupt_it(tmp_path: Path) -> None:
         "    loop.call_later(1.5, os.kill, os.getpid(), signal.SIGINT)\n"
         "    try:\n"
         f"        await PosixCommandRunner().run({command!r}, "
-        f"cwd=pathlib.Path({str(tmp_path)!r}), timeout_seconds=1)\n"
+        f"cwd=pathlib.Path({str(tmp_path)!r}), timeout_seconds=1, "
+        "sandbox='workspace-write')\n"
         "    except TimeoutError:\n"
         "        return\n"
         "    sys.exit(3)\n"

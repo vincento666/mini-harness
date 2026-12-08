@@ -47,6 +47,11 @@ from mini_harness.provider.openai_compat import (
 )
 from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
 from mini_harness.tools.bash_tools import platform_facts
+from mini_harness.tools.command_runner import SandboxUnavailable
+from mini_harness.tools.write_deny import (
+    WriteDenyProvider,
+    write_deny_provider_for,
+)
 
 EXIT_INTERNAL_ERROR = 1
 EXIT_INVALID_ARGUMENT = 2
@@ -78,6 +83,8 @@ class AssemblyRequest:
     approval: str | None = None
     auto_approve: bool = False
     resume: str | None = None
+    # OS 写拒绝开关（m15b）：CLI 的 `--os-write-deny`，默认关。
+    os_write_deny: bool = False
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -103,6 +110,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         approval=None,
         auto_approve=auto_approve,
         resume=getattr(args, "resume", None),
+        os_write_deny=getattr(args, "os_write_deny", False),
     )
 
 
@@ -202,6 +210,7 @@ def assemble(
     *,
     allow_danger_full_access: bool = True,
     allow_auto_approval: bool = True,
+    write_deny_provider: WriteDenyProvider | None = None,
 ) -> Prepared | Failure:
     """参数校验 → 配置层叠 → 装配 → 开日志。
 
@@ -401,6 +410,18 @@ def assemble(
             return Failure(loaded.code, loaded.detail, EXIT_INVALID_ARGUMENT)
         provider = loaded
 
+    # OS 写拒绝（m15b）：开关是启动期事实，探针失败在建日志之前 fail closed；
+    # 宿主启动时已探过的 provider 从这里传进来，装配期不重复探。
+    active_write_deny: WriteDenyProvider | None = None
+    if layered.os_write_deny:
+        active_write_deny = (
+            write_deny_provider if write_deny_provider is not None else write_deny_provider_for()
+        )
+        try:
+            active_write_deny.probe()
+        except SandboxUnavailable as exc:
+            return Failure("SANDBOX_UNAVAILABLE", str(exc), EXIT_INVALID_ARGUMENT)
+
     log = (
         EventLog.open(_session_dir(layered.session_dir), session_id)
         if request.resume is not None
@@ -416,6 +437,7 @@ def assemble(
         max_steps=max_steps,
         sandbox=layered.sandbox,
         approval=approval,
+        os_write_deny=layered.os_write_deny,
         reasoning_effort=layered.reasoning_effort,
         append_system_prompt=layered.append_system_prompt,
         window=layered.window,
@@ -444,6 +466,7 @@ def assemble(
             ),
             skill=skill_catalog,
             subagent=subagent_policy,
+            write_deny=active_write_deny,
         ),
         resumed=request.resume is not None,
     )
