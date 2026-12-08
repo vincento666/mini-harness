@@ -323,10 +323,10 @@ def test_the_event_stream_carries_cors_headers(tmp_path: Path) -> None:
             with client.stream(
                 "GET",
                 f"/sessions/{session_id}/events",
-                headers={**_headers(), "Origin": "null"},
+                headers={**_headers(), "Origin": f"http://127.0.0.1:{port}"},
             ) as response:
                 assert response.status_code == 200
-                assert response.headers["Access-Control-Allow-Origin"] == "null"
+                assert response.headers["Access-Control-Allow-Origin"] == f"http://127.0.0.1:{port}"
                 _next_frame(response.iter_lines())
     finally:
         _stop(process)
@@ -2064,13 +2064,21 @@ def test_create_session_writes_the_host_entry(tmp_path: Path) -> None:
         _stop(process)
 
 
-def test_host_can_bind_all_interfaces_with_a_token(tmp_path: Path) -> None:
-    port = _free_port()
-    process = _start_host(tmp_path, port, HOST_TOKEN, "--host", "0.0.0.0")
-    try:
-        assert _wait_for_health(port).status_code == 200
-    finally:
-        _stop(process)
+def test_host_rejects_all_interfaces_binding(tmp_path: Path) -> None:
+    """通配地址在启动期拒绝（host-single-user-remote）：只接受具体接口字面量。"""
+    for wildcard in ("0.0.0.0", "::"):
+        result = _cli(
+            "host",
+            "--http",
+            "--host",
+            wildcard,
+            cwd=tmp_path,
+            env=_host_env(HOST_TOKEN),
+        )
+
+        assert result.returncode == 2, wildcard
+        assert "INVALID_ARGUMENT" in result.stderr, wildcard
+        assert list(tmp_path.rglob("*.jsonl")) == []
 
 
 def test_invalid_bind_arguments_exit_two_without_a_log(tmp_path: Path) -> None:
@@ -2228,20 +2236,28 @@ def test_a_foreign_origin_is_forbidden(tmp_path: Path) -> None:
             assert foreign.status_code == 403
             assert foreign.json()["error"]["code"] == "FORBIDDEN"
 
-            for origin in ("null", base_url):
-                preflight = client.options(
-                    "/sessions",
-                    headers={
-                        "Origin": origin,
-                        "Access-Control-Request-Method": "POST",
-                        "Access-Control-Request-Headers": "authorization,content-type",
-                    },
-                )
-                assert preflight.status_code == 204, origin
-                assert preflight.headers["Access-Control-Allow-Origin"] == origin
-                allow_headers = preflight.headers["Access-Control-Allow-Headers"].lower()
-                assert "authorization" in allow_headers
-                assert "content-type" in allow_headers
+            null_preflight = client.options(
+                "/sessions",
+                headers={
+                    "Origin": "null",
+                    "Access-Control-Request-Method": "POST",
+                },
+            )
+            assert null_preflight.status_code == 403
+
+            preflight = client.options(
+                "/sessions",
+                headers={
+                    "Origin": base_url,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "authorization,content-type",
+                },
+            )
+            assert preflight.status_code == 204
+            assert preflight.headers["Access-Control-Allow-Origin"] == base_url
+            allow_headers = preflight.headers["Access-Control-Allow-Headers"].lower()
+            assert "authorization" in allow_headers
+            assert "content-type" in allow_headers
     finally:
         _stop(process)
 
