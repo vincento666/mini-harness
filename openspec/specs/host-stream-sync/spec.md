@@ -2,9 +2,7 @@
 
 ## Purpose
 定义 Host 事件流的初次同步、游标、durable 字段与 `stream/end` 终止语义：远端壳用 snapshot + durable SSE 重建投影，不读取原始日志文件；delta 只做 live，不参与恢复。
-
 ## Requirements
-
 ### Requirement: 初次同步的 snapshot 是消息基线，不是完整 UI
 
 `GET /sessions/{id}/events?snapshot=1` SHALL 在首帧返回 `snapshot`，含 `session_id`、`status`、`last_seq`、`messages`；`messages` MUST 明确定义为 `fold` 出来的模型上下文，不是完整 UI transcript。需要完整 UI 的客户端 MUST 用 `/events` 从 seq 0 读 durable 事件并在本地建 projection，MUST NOT 把 snapshot 的 `messages` 当作 tool/approval/error 的完整历史。snapshot 之后流 SHALL 从 `last_seq` 之后继续。
@@ -54,18 +52,33 @@ Host SHALL 原样透出 durable `model/response.blocks`（含 `reasoning` / `tex
 
 ### Requirement: Host 主动终止发 stream/end
 
-Host 在主动终止事件流时（业务/持久化错误、会话删除/结束等）SHALL 先发一个 ephemeral `stream/end` 帧：
+Host 在主动终止事件流时（业务/持久化错误、会话删除/结束、慢读者被断开等）SHALL 先发一个 ephemeral `stream/end` 帧：
 
 ```json
-{ "reason": "error" | "session_ended", "code": "..." }
+{ "reason": "error" | "session_ended" | "slow_consumer", "code": "<可选>" }
 ```
 
-`stream/end` MUST NOT 带 `id`、MUST NOT 落日志、MUST NOT 参与游标。
+`reason=error` 时 `code` 必填；`session_ended` 与 `slow_consumer` 不带 `code`。`stream/end` MUST NOT 带 `id`、MUST NOT 落日志、MUST NOT 参与游标。
 
 #### Scenario: 业务错误终止
 
 - **WHEN** Host 读日志失败并决定终止流
 - **THEN** 先发 `stream/end`（reason=error，code=LOG_UNREADABLE），再关闭响应
+
+#### Scenario: 会话结束终止
+
+- **WHEN** 会话被删除而事件流还开着
+- **THEN** 先发 `stream/end`（reason=session_ended），再关闭响应
+
+#### Scenario: 慢读者终止
+
+- **WHEN** 订阅者队列积压超过上限
+- **THEN** 先发 `stream/end`（reason=slow_consumer），再关闭该响应；其它订阅者与日志不受影响
+
+#### Scenario: stream/end 不落日志与游标
+
+- **WHEN** 客户端收到 `stream/end` 后重连（带或不带 `Last-Event-ID`）
+- **THEN** 日志里没有 `stream/end` 记录；重放出来的 durable 帧序列不含它
 
 ### Requirement: 不提供原始日志下载
 
@@ -75,3 +88,4 @@ Host MUST NOT 暴露按路径读取原始 JSONL 的接口。远端 UI 只能通�
 
 - **WHEN** 远端请求任意 `/log?path=...` 或等价路径
 - **THEN** 不是合法路由；不能读取 Host 文件系统
+

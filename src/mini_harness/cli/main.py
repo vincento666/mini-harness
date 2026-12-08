@@ -261,6 +261,15 @@ def build_parser() -> argparse.ArgumentParser:
     host.add_argument("--host", default=DEFAULT_HOST)
     host.add_argument("--allow-danger-full-access", action="store_true")
     host.add_argument("--allow-auto-approval", action="store_true")
+    host.add_argument("--tls-cert", default=None)
+    host.add_argument("--tls-key", default=None)
+    host.add_argument(
+        "--trusted-host",
+        action="append",
+        default=[],
+        metavar="AUTHORITY",
+        help="信任的 Host authority（host 或 host:port），可重复；给定时按远程可达处理。",
+    )
 
     # `chat` 没有 `-p/--prompt`，也没有 `--events`：一个会话的人话从 stdin 按行进来，
     # stdout 上只有模型回复正文与提示符（chat-repl 规格）。
