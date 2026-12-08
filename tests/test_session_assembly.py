@@ -50,8 +50,6 @@ def test_assemble_returns_a_prepared_for_a_mock_request(tmp_path: Path) -> None:
         "subagent",
         "skill",
         "exit_plan_mode",
-        "present",
-        "ask_user",
         "todo",
         "get_todos",
         "get_goal",

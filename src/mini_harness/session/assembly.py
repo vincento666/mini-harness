@@ -30,11 +30,14 @@ from mini_harness.context.budget import pressure_budget
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
 from mini_harness.loop import (
     APPROVAL_MODES,
+    ENTRY_RUN,
     PROVIDER_NAMES,
     REASONING_EFFORTS,
     SANDBOX_LEVELS,
     ProviderEndpoint,
+    SessionEntry,
     SessionSettings,
+    capabilities_for_entry,
 )
 from mini_harness.loop.settings import ApprovalMode
 from mini_harness.memory import default_memory_store
@@ -208,6 +211,7 @@ def assemble(
     request: AssemblyRequest,
     environ: Mapping[str, str],
     *,
+    entry: SessionEntry = ENTRY_RUN,
     allow_danger_full_access: bool = True,
     allow_auto_approval: bool = True,
     write_deny_provider: WriteDenyProvider | None = None,
@@ -333,7 +337,9 @@ def assemble(
     )
     discovery = skill_catalog.snapshot()
     skills = discovery.skills
-    # 工具表从装配来：内置定义按配置的白名单筛，未知名与别的配置失败同形。
+    # 工具表从装配来：内置定义按配置的白名单筛，未知名与别的配置失败同形；
+    # 再按入口声明的宿主能力裁掉 present / ask_user（host-tool-gating）。
+    capabilities = capabilities_for_entry(entry)
     subagent_policy = build_subagent_policy(
         layered.subagent, skills, recall_enabled=memory_options.recall
     )
@@ -344,6 +350,7 @@ def assemble(
         skills=skills,
         subagent_policy=subagent_policy,
         recall_enabled=memory_options.recall,
+        capabilities=capabilities,
     )
     if isinstance(registry, ConfigFailure):
         return Failure("INVALID_ARGUMENT", registry.detail, EXIT_INVALID_ARGUMENT)
@@ -450,6 +457,7 @@ def assemble(
         platform=platform_facts(),
         skills=skills,
         skills_complete=discovery.complete,
+        capabilities=capabilities,
         goal=goal_policy,
     )
     return Prepared(

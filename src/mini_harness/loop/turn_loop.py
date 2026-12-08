@@ -72,7 +72,12 @@ from mini_harness.tools.fences import (
     QuestionGate,
     reads_from_records,
 )
-from mini_harness.tools.registry import ToolCatalog, ToolResult
+from mini_harness.tools.registry import (
+    CAPABILITY_ASK_USER,
+    CAPABILITY_PRESENT,
+    ToolCatalog,
+    ToolResult,
+)
 
 # `turn/end.stop_reason` 的词表：常量与 `Literal` 同源，加一个值只改这一处。
 StopReason = Literal[
@@ -101,6 +106,14 @@ ENTRY_CHAT: SessionEntry = "chat"
 ENTRY_SERVE: SessionEntry = "serve"
 ENTRY_HOST: SessionEntry = "host"
 ENTRY_SUBAGENT: SessionEntry = "subagent"
+
+
+def capabilities_for_entry(entry: SessionEntry) -> frozenset[str]:
+    """本次入口声明的宿主能力：chat 与 host 有壳/有人在，其余入口是 headless 面。"""
+    if entry in (ENTRY_CHAT, ENTRY_HOST):
+        return frozenset({CAPABILITY_PRESENT, CAPABILITY_ASK_USER})
+    return frozenset()
+
 
 # provider 失败码里只有这一种触发请求级压缩与一次重试（ADR-0019）。
 PROVIDER_CONTEXT_OVERFLOW = "PROVIDER_CONTEXT_OVERFLOW"
@@ -1092,6 +1105,8 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "compaction_retain_ratio": settings.compaction_retain_ratio,
         "compaction_retain_tokens": settings.compaction_retain_tokens,
         "tools": [spec.name for spec in env.components.tool.specs()],
+        # 本次入口声明的宿主能力：回放只读日志，不重新问当前宿主（host-tool-gating）。
+        "capabilities": sorted(settings.capabilities),
     }
     if settings.discovery_workspace is not None:
         # 项目锚 = 发现根（不是会话 workspace）：`recall` 只在这个锚内检索（ADR-0054）。

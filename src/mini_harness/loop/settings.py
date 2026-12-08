@@ -118,5 +118,8 @@ class SessionSettings:
     skills: tuple[Skill, ...] = ()
     # 发现是否完整；根目录扫不动时为 False（skill-invocation-policy）。
     skills_complete: bool = True
+    # 本次入口声明的宿主能力（host-tool-gating）：进 `session/start.payload.capabilities`，
+    # 也决定 `present` / `ask_user` 是否注册。空集合是 headless 面。
+    capabilities: frozenset[str] = frozenset()
     # 目标轮次策略（M13）：`[goal]` 节的三键，工具与驱动共用。
     goal: GoalPolicy = field(default_factory=GoalPolicy)
