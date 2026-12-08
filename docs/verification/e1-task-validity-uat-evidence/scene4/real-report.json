@@ -1,0 +1,41 @@
+{
+  "commit": "31d71c8-dirty",
+  "digest": "012cab4e411ce739c1f7cde93c7ab83d05836e940cf0b9210b356f06f504ac3b",
+  "provider": "openrouter",
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "real",
+  "human_review": null,
+  "valid": false,
+  "success": true,
+  "steps": 8,
+  "tool_calls": 9,
+  "input_tokens": 5125,
+  "cache_read_tokens": 30080,
+  "cache_write_tokens": 0,
+  "output_tokens": 642,
+  "first_token_ms": 1313.2,
+  "streamed": true,
+  "model_latency_ms": 11433.9,
+  "peak_context": 4885,
+  "compaction_count": 0,
+  "tokens_saved": 0,
+  "bytes_saved": null,
+  "wall_clock": 12.847,
+  "agent_ms": 12239.7,
+  "check_ms": 195.4,
+  "replay_ms": 410.0,
+  "max_concurrency": 2,
+  "approvals": 0,
+  "denials": 0,
+  "approval_unavailable": 0,
+  "replay": 0,
+  "cost_usd": 0.003341,
+  "cost_source": "provider_bill",
+  "config": {
+    "label": "default",
+    "run_args": [
+      "--proxy=http://127.0.0.1:7897"
+    ]
+  }
+}

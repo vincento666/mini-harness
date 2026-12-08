@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
+from mini_harness.components import SUMMARY_INSTRUCTION
 from mini_harness.events import EventRecord, read_events
 from mini_harness.events.fold import (
     SYSTEM_PROMPT,
@@ -17,7 +18,6 @@ from mini_harness.events.fold import (
     fold,
 )
 from mini_harness.loop import ENTRY_RUN, run_turn, start_session
-from mini_harness.loop.turn_loop import SUMMARY_INSTRUCTION
 from mini_harness.provider import FixtureProvider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, ToolSpec
 from mini_harness.tools import ToolRegistry
@@ -80,6 +80,7 @@ class _OverflowProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> ProviderFailure:
         return ProviderFailure(code="PROVIDER_CONTEXT_OVERFLOW", detail="HTTP 400 上下文超限")
 
@@ -453,6 +454,7 @@ class _OverflowOnceProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> object:
         if tools:
             self._plain_calls += 1
@@ -498,6 +500,71 @@ async def test_a_provider_reported_overflow_is_compacted_once_and_retried(
         "TOOL_CALLS",
         "MODEL_COMPLETED",
     ]
+
+
+class _OverflowAfterDeltaProvider:
+    """第一次带工具表的调用先吐一个 delta 再报超限；其余调用照常转发 sink。"""
+
+    def __init__(self, entries: list[dict[str, object]], *, fail_plain_call: int) -> None:
+        self._fixture = FixtureProvider(entries=entries)
+        self._fail_plain_call = fail_plain_call
+        self._plain_calls = 0
+
+    async def generate(
+        self,
+        messages: object,
+        tools: object,
+        signal: asyncio.Event,
+        on_delta: object = None,
+        on_reasoning: object = None,
+        on_tool_delta: object = None,
+    ) -> object:
+        if tools:
+            self._plain_calls += 1
+            if self._plain_calls == self._fail_plain_call:
+                if callable(on_delta):
+                    # 失败那次也吐 delta，但要晚到：重试若没重置起点，读数会接近这个延迟。
+                    await asyncio.sleep(0.2)
+                    await on_delta("旧")
+                return ProviderFailure(
+                    code="PROVIDER_CONTEXT_OVERFLOW", detail="HTTP 400 上下文超限"
+                )
+        return await self._fixture.generate(messages, tools, signal, on_delta, on_reasoning)
+
+
+async def test_the_retry_first_token_belongs_to_the_retry_request(tmp_path: Path) -> None:
+    """失败那次的 delta 不能污染首 token：重试前重置起点，最终读数为非负。"""
+    seen: list[str] = []
+
+    async def sink(_step_id: str, text: str) -> None:
+        seen.append(text)
+
+    log, _outcome = await run_session_fixture(
+        tmp_path,
+        "s-request-compaction-first-token",
+        _OverflowAfterDeltaProvider(
+            [
+                _big_turn(),
+                _summary_entry(),
+                {"content": "收尾", "finish_reason": "stop", "deltas": ["收", "尾"]},
+            ],
+            fail_plain_call=2,
+        ),
+        max_steps=3,
+        on_delta=sink,
+    )
+    response = next(
+        record
+        for record in read_events(log.path)
+        if record.type == "model/response"
+        and record.payload.get("step_id") == "t2"
+        and "purpose" not in record.payload
+    )
+
+    assert response.payload["streamed"] is True
+    assert isinstance(response.payload["first_token_ms"], (int, float))
+    # 失败那次的 delta 在 200 ms 后才到；首 token 若来自它，读数会接近 200。
+    assert response.payload["first_token_ms"] < 100
 
 
 async def test_the_request_level_retry_records_the_context_it_actually_sent(
@@ -559,6 +626,7 @@ class _RecordingProvider:
 
     def __init__(self, entries: list[dict[str, object]]) -> None:
         self.calls: list[tuple[list[Message], list[ToolSpec]]] = []
+        self.sinks: list[tuple[object, object, object]] = []
         self._inner = FixtureProvider(entries=entries)
 
     async def generate(
@@ -568,9 +636,18 @@ class _RecordingProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn | ProviderFailure:
         self.calls.append((list(messages), list(tools)))
-        return await self._inner.generate(messages, tools, signal, on_delta=on_delta)
+        self.sinks.append((on_delta, on_reasoning, on_tool_delta))
+        return await self._inner.generate(
+            messages,
+            tools,
+            signal,
+            on_delta=on_delta,
+            on_reasoning=on_reasoning,
+            on_tool_delta=on_tool_delta,
+        )
 
 
 # 折叠会产出消息的记录类型：判「请求里装的是哪些记录」按它们取内容。
@@ -619,6 +696,39 @@ async def test_the_summary_request_carries_only_the_shadowed_range(tmp_path: Pat
     )
     assert all(content in range_contents for content in body), (
         f"摘要请求里有区间外的消息：rng={rng}"
+    )
+
+
+async def test_the_summary_request_gets_no_sinks(tmp_path: Path) -> None:
+    """压缩摘要保持非流式：三个 sink 都是 None，usage 与失败路径不变（design §2.4）。"""
+
+    async def on_delta(step_id: str, text: str) -> None:
+        return None
+
+    async def on_tool_delta(
+        step_id: str, index: int, call_id: str, name: str, fragment: str
+    ) -> None:
+        return None
+
+    provider = _RecordingProvider([_big_turn(), _summary_entry(), DONE_ENTRY])
+    await run_session_fixture(
+        tmp_path,
+        "s-summary-no-sinks",
+        provider,
+        max_steps=3,
+        window=TIGHT_WINDOW,
+        reserve=TIGHT_RESERVE,
+        on_delta=on_delta,
+        on_tool_delta=on_tool_delta,
+    )
+
+    summary_index = next(
+        index for index, (_messages, tools) in enumerate(provider.calls) if not tools
+    )
+    assert provider.sinks[summary_index] == (None, None, None)
+    plain_sinks = [sinks for index, sinks in enumerate(provider.sinks) if index != summary_index]
+    assert plain_sinks and any(sinks[0] is not None for sinks in plain_sinks), (
+        "正常调用没收到正文 sink：这条判据没有区分力"
     )
 
 

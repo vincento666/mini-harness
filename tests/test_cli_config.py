@@ -97,6 +97,7 @@ def test_no_config_file_means_builtin_defaults(tmp_path: Path) -> None:
         "create_goal",
         "update_goal",
         "memory",
+        "memory_write_topic",
     ]
 
 
@@ -512,6 +513,7 @@ def test_the_same_cli_under_two_config_files_yields_different_payloads(tmp_path:
         "create_goal",
         "update_goal",
         "memory",
+        "memory_write_topic",
     ]
 
 
@@ -663,4 +665,78 @@ def test_threshold_above_the_cap_is_an_argument_error(tmp_path: Path) -> None:
     assert result.returncode == 2
     assert "INVALID_ARGUMENT" in result.stderr
     assert "blocked_after_consecutive_rounds" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def _run_with_config(tmp_path: Path, body: str) -> object:
+    (tmp_path / "mini.config.toml").write_text(body, encoding="utf-8")
+    return _cli(
+        "run",
+        "-p",
+        "任务",
+        "--provider",
+        "mock",
+        "--fixture",
+        str(HELLO_SCENARIO),
+        "--yes",
+        cwd=tmp_path,
+    )
+
+
+def test_memory_recall_is_off_by_default(tmp_path: Path) -> None:
+    """默认关闭：模型面与 session/start.tools 都不含 recall。"""
+    result = _run_with_config(tmp_path, "")
+
+    assert result.returncode == 0, result.stderr
+    tools = _start_payload(tmp_path)["tools"]
+    assert isinstance(tools, list)
+    assert "recall" not in tools
+
+
+def test_memory_recall_can_be_enabled(tmp_path: Path) -> None:
+    result = _run_with_config(tmp_path, "[memory]\nrecall = true\n")
+
+    assert result.returncode == 0, result.stderr
+    tools = _start_payload(tmp_path)["tools"]
+    assert isinstance(tools, list)
+    assert "recall" in tools
+
+
+def test_memory_unknown_key_is_an_argument_error(tmp_path: Path) -> None:
+    result = _run_with_config(tmp_path, "[memory]\nrecall = true\nsearch = true\n")
+
+    assert result.returncode == 2
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "search" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def test_memory_recall_wrong_type_is_an_argument_error(tmp_path: Path) -> None:
+    result = _run_with_config(tmp_path, '[memory]\nrecall = "yes"\n')
+
+    assert result.returncode == 2
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "recall" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def test_recall_in_the_whitelist_requires_the_switch(tmp_path: Path) -> None:
+    """关闭时 recall 不在目录里，白名单写它就是未注册工具名。"""
+    result = _run_with_config(tmp_path, 'tools = ["read", "recall"]\n')
+
+    assert result.returncode == 2
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "recall" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def test_recall_in_a_preset_requires_the_switch(tmp_path: Path) -> None:
+    result = _run_with_config(
+        tmp_path,
+        '[subagent.presets.worker]\ntools = ["read", "recall"]\n',
+    )
+
+    assert result.returncode == 2
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "recall" in result.stderr
     assert list((tmp_path / "sessions").glob("*.jsonl")) == []

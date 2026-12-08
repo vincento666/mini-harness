@@ -1,0 +1,74 @@
+{
+  "benchmark": "gaia-validation",
+  "source": "https://huggingface.co/datasets/gaia-benchmark/GAIA",
+  "revision": "682dd723ee1e1697e00360edccf2366dc8418dd9",
+  "split": "validation",
+  "license": "GAIA dataset terms: gated; do not reshare validation or test sets",
+  "rows": 165,
+  "files": [
+    {
+      "path": "2023/validation/f918266a-b3e0-4914-865d-4faa564f1aef.py",
+      "sha256": "2f0d982c5335a361b5962e906f61307d27232bdbc9da57372742da3d388379d9"
+    },
+    {
+      "path": "2023/validation/389793a7-ca17-4e82-81cb-2b3a2391b4b9.txt",
+      "sha256": "2a8db9cf414305ea1ee8c90e209d7bbb7a9e97b8c1ec950d2a1ae38166c11586"
+    },
+    {
+      "path": "2023/validation/7cc4acfa-63fd-4acc-a1a1-e8e529e0a97f.xlsx",
+      "sha256": "196b64ea8f72841cb0c4fc972ca82a28e74de926c402bb043305e12e05e012b7"
+    },
+    {
+      "path": "2023/validation/076c8171-9b3b-49b9-a477-244d2a532826.xlsx",
+      "sha256": "bf519b6a358b21d10525b5d4bc3db4594d194f7a1aed54ae91f3ff0355eb764c"
+    },
+    {
+      "path": "2023/validation/9b54f9d9-35ee-4a14-b62f-d130ea00317f.zip",
+      "sha256": "63e5b88f7abfcda1b09e3f885d43b772471fcc2ee2852258644c953e9f21f3f8"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "f918266a-b3e0-4914-865d-4faa564f1aef",
+      "level": "1",
+      "file_path": "2023/validation/f918266a-b3e0-4914-865d-4faa564f1aef.py",
+      "question_sha256": "5f9d8073c94b0b0a260985e4d66539a63e1b651a142a1c1a1601656fc955128d",
+      "answer_sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+    },
+    {
+      "id": "389793a7-ca17-4e82-81cb-2b3a2391b4b9",
+      "level": "1",
+      "file_path": "2023/validation/389793a7-ca17-4e82-81cb-2b3a2391b4b9.txt",
+      "question_sha256": "7cff2b96af52c8916a2982261c289762cc62c95a39b24401b08bf0dab4140dfb",
+      "answer_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"
+    },
+    {
+      "id": "7cc4acfa-63fd-4acc-a1a1-e8e529e0a97f",
+      "level": "2",
+      "file_path": "2023/validation/7cc4acfa-63fd-4acc-a1a1-e8e529e0a97f.xlsx",
+      "question_sha256": "566793843fd51dcc2af5167a2802710cdce7381c1d2fb2b261c093c0e0f0d69a",
+      "answer_sha256": "2ac6a0740d96d2282261a3209085f89a44e1e22a7e1aeb9d2a8c327032d232d8"
+    },
+    {
+      "id": "076c8171-9b3b-49b9-a477-244d2a532826",
+      "level": "2",
+      "file_path": "2023/validation/076c8171-9b3b-49b9-a477-244d2a532826.xlsx",
+      "question_sha256": "ee19ff180fa4db75727d6136ec4f251ed8aea23dcfc0b3b44c4cda415ab5dc74",
+      "answer_sha256": "eab762a03fd979a04cc4706e6536d382bc89d2d1356afcd054a16b2235ecd471"
+    },
+    {
+      "id": "9b54f9d9-35ee-4a14-b62f-d130ea00317f",
+      "level": "3",
+      "file_path": "2023/validation/9b54f9d9-35ee-4a14-b62f-d130ea00317f.zip",
+      "question_sha256": "cec91fa3854bb43115a1a0b6e8425e47b5abda45f737c4dbdf276538ada5082f",
+      "answer_sha256": "7022c6efb248091868fdf90205c15848b8f7ba609fb578706f4838d358703757"
+    },
+    {
+      "id": "9e1fc53b-46ff-49a1-9d05-9e6faac34cc5",
+      "level": "3",
+      "file_path": "",
+      "question_sha256": "1ab97e01e679c7d48d267f7be7fb9822cf58cce8d730b7f3bd5cad9786500257",
+      "answer_sha256": "5155517387fe1179fe5f0e04aa84146354744f52916c12c6f8a9c7983693e019"
+    }
+  ]
+}

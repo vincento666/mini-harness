@@ -18,7 +18,7 @@ from mini_harness.tools.fences import (
     FenceCode,
     judge_fence,
 )
-from mini_harness.tools.registry import ToolRegistry, ToolResult
+from mini_harness.tools.registry import ToolCatalog, ToolResult
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,9 @@ class DispatchOutcome:
     plan_exit: bool = False
 
 
-PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset({"write", "edit", "bash", "subagent", "memory"})
+PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset(
+    {"write", "edit", "bash", "subagent", "memory", "memory_write_topic"}
+)
 
 # 「要问人」的落盘钩子：提问之前先写 `approval/request`，写不进去就不问人（ADR-0002 第 9 条）。
 ApprovalAsked = Callable[[ToolCall], bool]
@@ -45,7 +47,7 @@ ApprovalAsked = Callable[[ToolCall], bool]
 
 async def dispatch_tool_call(
     call: ToolCall,
-    registry: ToolRegistry,
+    registry: ToolCatalog,
     context: DispatchContext,
     approval_gate: ApprovalGate,
     on_approval_request: ApprovalAsked | None = None,

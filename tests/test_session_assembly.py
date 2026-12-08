@@ -40,7 +40,7 @@ def test_assemble_returns_a_prepared_for_a_mock_request(tmp_path: Path) -> None:
     assert prepared.log.path.parent == session_dir
     assert prepared.log.path.is_file()
     assert prepared.log.path.read_text(encoding="utf-8") == ""
-    assert [spec.name for spec in prepared.registry.specs()] == [
+    assert [spec.name for spec in prepared.components.tool.specs()] == [
         "read",
         "write",
         "edit",
@@ -58,6 +58,7 @@ def test_assemble_returns_a_prepared_for_a_mock_request(tmp_path: Path) -> None:
         "create_goal",
         "update_goal",
         "memory",
+        "memory_write_topic",
     ]
 
 
@@ -86,9 +87,36 @@ def test_assemble_builds_one_registry_behind_the_settings_snapshot(tmp_path: Pat
     )
 
     assert isinstance(prepared, Prepared)
-    assert prepared.skills_registry is not None
-    assert prepared.skills_registry.snapshot().skills == prepared.settings.skills
+    assert prepared.components.skill.info.id == "skill/filesystem"
+    assert prepared.components.skill.snapshot().skills == prepared.settings.skills
     assert [skill.name for skill in prepared.settings.skills] == ["tdd"]
+
+
+def test_assemble_records_the_skill_catalog_before_the_subagent_in_the_manifest(
+    tmp_path: Path,
+) -> None:
+    fixture = tmp_path / "turns.json"
+    fixture.write_text(
+        json.dumps([{"content": "好", "finish_reason": "stop"}], ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    prepared = assemble(
+        AssemblyRequest(
+            provider="mock",
+            fixture=str(fixture),
+            session_dir=str(tmp_path / "sessions"),
+        ),
+        {"MINIHNS_HOME": str(tmp_path / "home")},
+    )
+
+    assert isinstance(prepared, Prepared)
+    payload = prepared.components.payload()
+    assert len(payload) == 10
+    assert payload[-3]["id"] == "skill/filesystem"
+    assert payload[-2]["id"] == "subagent/inherit"
+    assert payload[-1]["id"].startswith("runner/")
+    assert prepared.components.payload() == payload
 
 
 def test_assemble_failure_happens_before_any_log(tmp_path: Path) -> None:

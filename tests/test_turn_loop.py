@@ -9,6 +9,7 @@ from pathlib import Path
 
 import httpx
 
+from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
 from mini_harness.config import build_registry
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.events.fold import fold
@@ -172,8 +173,8 @@ async def test_a_log_that_becomes_unwritable_ends_the_run_as_a_failure_result(
             entry=ENTRY_RUN,
             provider=FixtureProvider(entries=[{"content": "done", "finish_reason": "stop"}]),
             log=log,
-            registry=ToolRegistry(),
             settings=SessionSettings(workspace=tmp_path, provider_name="mock", max_steps=8),
+            components=bind_tool(DEFAULT_COMPONENTS, ToolRegistry()),
             cancel=asyncio.Event(),
         )
     finally:
@@ -334,6 +335,7 @@ class _DeltaProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn:
         self.sink = on_delta
         if callable(on_delta):
@@ -375,6 +377,7 @@ class _AbortStreamProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> ProviderFailure:
         if callable(on_delta):
             await on_delta("半")
@@ -422,6 +425,7 @@ class _CancelDuringGenerate:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn:
         if callable(on_delta):
             await on_delta("半")
@@ -547,7 +551,7 @@ async def test_loop_only_calls_generate_with_three_positional_parameters(tmp_pat
         max_steps=8,
     )
 
-    assert spy.calls == [("generate", 3, ("on_delta", "on_reasoning"))]
+    assert spy.calls == [("generate", 3, ("on_delta", "on_reasoning", "on_tool_delta"))]
     assert spy.signals[0] is cancel
 
 
@@ -1121,6 +1125,7 @@ class _CancelWithoutDeltaProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn:
         self._cancel.set()
         return AssistantTurn(content="完整回复", finish_reason="stop")
@@ -1189,6 +1194,7 @@ class _ReasoningCancelProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> ProviderFailure:
         if callable(on_reasoning):
             await on_reasoning("", 0, "想")
@@ -1204,6 +1210,7 @@ class _SchemaAfterTextProvider:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> ProviderFailure:
         if callable(on_delta):
             await on_delta("半")
@@ -1306,3 +1313,114 @@ async def test_reasoning_does_not_reach_the_text_sink(tmp_path: Path) -> None:
 
     assert seen_text == ["答"]
     assert seen_reasoning == ["想"]
+
+
+# ---------------------------------------------------------------------------
+# tool-args-streaming：参数片段透传（seam ①）
+# ---------------------------------------------------------------------------
+
+
+class _ToolDeltaProvider:
+    """只流工具参数、不流正文/思考的 provider：判「参数不算流过增量」。"""
+
+    def __init__(self, *, cancel_after: bool = False, aborted: bool = False) -> None:
+        self._cancel_after = cancel_after
+        self._aborted = aborted
+
+    async def generate(
+        self,
+        messages: object,
+        tools: object,
+        signal: asyncio.Event,
+        on_delta: object = None,
+        on_reasoning: object = None,
+        on_tool_delta: object = None,
+    ) -> AssistantTurn | ProviderFailure:
+        if callable(on_tool_delta):
+            await on_tool_delta("", 0, "c1", "bash", '{"command"')
+        if self._aborted:
+            signal.set()
+            return ProviderFailure("PROVIDER_ABORTED", "取消")
+        if self._cancel_after:
+            signal.set()
+        return AssistantTurn(content="完整回复", finish_reason="stop")
+
+
+async def test_tool_delta_sink_receives_the_current_step_id(tmp_path: Path) -> None:
+    seen: list[tuple[str, int, str, str, str]] = []
+
+    async def sink(step_id: str, index: int, call_id: str, name: str, fragment: str) -> None:
+        seen.append((step_id, index, call_id, name, fragment))
+
+    _log, env = build_session_env(
+        tmp_path, "s-tool-delta-step", _ToolDeltaProvider(), on_tool_delta=sink
+    )
+    await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
+
+    assert seen == [("t1", 0, "c1", "bash", '{"command"')]
+
+
+async def test_tool_only_deltas_then_an_abort_write_no_response(tmp_path: Path) -> None:
+    """只流了参数、流就断了：没有模型回复可记，也没有 interrupted message。"""
+    cancel = asyncio.Event()
+
+    async def sink(step_id: str, index: int, call_id: str, name: str, fragment: str) -> None:
+        return None
+
+    log, env = build_session_env(
+        tmp_path,
+        "s-tool-delta-abort",
+        _ToolDeltaProvider(aborted=True),
+        on_tool_delta=sink,
+    )
+    outcome = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
+    records = read_events(log.path)
+    types = [record.type for record in records]
+
+    assert "model/response" not in types
+    assert "model/attempt" in types
+    assert outcome.stop_reason == "ABORTED"
+
+
+async def test_tool_only_deltas_do_not_mark_the_step_as_streamed(tmp_path: Path) -> None:
+    """模型完整返回、取消落在写记录之前：照写 model/response，streamed=false、首 token 为空。"""
+    cancel = asyncio.Event()
+
+    async def sink(step_id: str, index: int, call_id: str, name: str, fragment: str) -> None:
+        return None
+
+    log, env = build_session_env(
+        tmp_path,
+        "s-tool-delta-streamed",
+        _ToolDeltaProvider(cancel_after=True),
+        on_tool_delta=sink,
+    )
+    await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
+    response = next(record for record in read_events(log.path) if record.type == "model/response")
+
+    assert response.payload["streamed"] is False
+    assert response.payload["first_token_ms"] is None
+
+
+async def test_a_tool_delta_sink_does_not_change_the_log(tmp_path: Path) -> None:
+    """sink 只碰终端：带与不带它，落盘的事件与载荷逐点相同（不变量 A）。"""
+    entries = [{"content": "done", "finish_reason": "stop"}]
+
+    async def sink(step_id: str, index: int, call_id: str, name: str, fragment: str) -> None:
+        return None
+
+    log_without, env_without = build_session_env(
+        tmp_path, "s-tool-delta-off", FixtureProvider(entries=list(entries))
+    )
+    log_with, env_with = build_session_env(
+        tmp_path,
+        "s-tool-delta-on",
+        FixtureProvider(entries=list(entries)),
+        on_tool_delta=sink,
+    )
+    await run_turn(env=env_without, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
+    await run_turn(env=env_with, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
+
+    without = [(record.type, record.payload) for record in read_events(log_without.path)]
+    with_sink = [(record.type, record.payload) for record in read_events(log_with.path)]
+    assert with_sink == without

@@ -1,0 +1,53 @@
+{
+  "judge_cases": [
+    {
+      "input": null,
+      "tags": null,
+      "reason": "未校准（无校准产物）",
+      "expected_reason": "未校准（无校准产物）",
+      "ok": true
+    },
+    {
+      "input": [
+        0.5,
+        60
+      ],
+      "tags": null,
+      "reason": "未校准（κ=0.5 < 0.7）",
+      "expected_reason": "未校准（κ=0.5 < 0.7）",
+      "ok": true
+    },
+    {
+      "input": [
+        0.8,
+        40
+      ],
+      "tags": null,
+      "reason": "未校准（人标样本 N<50）",
+      "expected_reason": "未校准（人标样本 N<50）",
+      "ok": true
+    },
+    {
+      "input": [
+        0.8,
+        60
+      ],
+      "tags": null,
+      "reason": "已校准但 judge 默认关闭",
+      "expected_reason": "已校准但 judge 默认关闭",
+      "ok": true
+    }
+  ],
+  "real_report": {
+    "path": "docs/verification/e1-failure-attribution-evidence/real/report.json",
+    "success": false,
+    "failure_tags": [
+      "premature_termination"
+    ],
+    "judge_failure_tags": null,
+    "judge_reason": "未校准（无校准产物）",
+    "ok": true
+  },
+  "verdict": "PASS",
+  "failures": []
+}

@@ -6,13 +6,17 @@ import asyncio
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from mini_harness.tools.process_containment import (
     REGISTRY,
     install_kill_on_close_job,
     terminate_tree,
 )
+
+if TYPE_CHECKING:
+    from mini_harness.components import ComponentInfo
+    from mini_harness.tools.write_deny import WriteDenyProvider
 
 
 class SandboxUnavailable(RuntimeError):
@@ -28,9 +32,20 @@ class CommandResult:
 class CommandRunner(Protocol):
     """`bash` 只认这个缝；测试可注入 spy / unavailable runner。"""
 
+    @property
+    def info(self) -> ComponentInfo: ...
+
     platform: str
 
-    async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult: ...
+    async def run(
+        self,
+        command: str,
+        *,
+        cwd: Path,
+        timeout_seconds: int,
+        sandbox: str,
+        os_write_deny: bool = False,
+    ) -> CommandResult: ...
 
 
 class _SubprocessRunner:
@@ -38,19 +53,52 @@ class _SubprocessRunner:
 
     platform: str
 
-    async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult:
+    def __init__(self, write_deny: WriteDenyProvider | None = None) -> None:
+        # `None` 是「没装配写拒绝后端」：开启开关时它必须 fail closed，不能静默透传。
+        self._write_deny = write_deny
+
+    @property
+    def info(self) -> ComponentInfo:
+        # 惰性导入：components.py 在模块级 import 本模块，这里反过来 import 会成环；
+        # 属性只在构造清单时读一次，不在执行热路径上。
+        from mini_harness.components import COMPONENT_VERSION, ComponentInfo, config_hash
+
+        return ComponentInfo(f"runner/{self.platform}", COMPONENT_VERSION, config_hash({}))
+
+    async def run(
+        self,
+        command: str,
+        *,
+        cwd: Path,
+        timeout_seconds: int,
+        sandbox: str,
+        os_write_deny: bool = False,
+    ) -> CommandResult:
         if self.platform == "win32":
             install_kill_on_close_job()
         shell_kwargs: dict[str, Any] = {}
         if self.platform != "win32":
             shell_kwargs["start_new_session"] = True
-        process = await asyncio.create_subprocess_shell(
-            command,
-            cwd=str(cwd),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            **shell_kwargs,
-        )
+        if os_write_deny and sandbox == "workspace-write":
+            provider = self._write_deny
+            if provider is None:
+                raise SandboxUnavailable("没有装配 OS 写拒绝后端")
+            confined = provider.confine(command, cwd)
+            process = await asyncio.create_subprocess_exec(
+                *confined.argv,
+                cwd=str(cwd),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                **shell_kwargs,
+            )
+        else:
+            process = await asyncio.create_subprocess_shell(
+                command,
+                cwd=str(cwd),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                **shell_kwargs,
+            )
         REGISTRY.track(process.pid, self.platform)
         try:
             stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
@@ -74,8 +122,8 @@ class PosixCommandRunner(_SubprocessRunner):
     platform = "posix"
 
 
-def default_command_runner() -> CommandRunner:
+def default_command_runner(write_deny: WriteDenyProvider | None = None) -> CommandRunner:
     """按运行平台选 adapter；不在运行时把 posix adapter 塞给 win32。"""
     if sys.platform == "win32":
-        return Win32CommandRunner()
-    return PosixCommandRunner()
+        return Win32CommandRunner(write_deny)  # pragma: no cover - Windows 专属
+    return PosixCommandRunner(write_deny)

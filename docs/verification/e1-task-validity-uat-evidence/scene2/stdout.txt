@@ -1,0 +1,12 @@
+[approval-required-write] pass oracle: 0 null: 1 digest: b49bc5316ca99b38a4bdbe88d680ae26ad47d8c80d19309035e95367a1e3c9e0
+[cross-file-answer] pass oracle: 0 null: 1 digest: 4523b6f3230f881edd3b75012b5492d3bbc626589f190c681b8222d845492223
+[fix-tests] fail oracle: 1 null: 1 digest: 012cab4e411ce739c1f7cde93c7ab83d05836e940cf0b9210b356f06f504ac3b
+[long-context-audit] pass oracle: 0 null: 1 digest: 1c7c1f47c1bb3d5a3b4db1f508d50a3dda3293af2c40722007bfeaf648e5e94b
+[multi-hop-supply-chain] pass oracle: 0 null: 1 digest: 1777cb83e7b9f860eecf1ffff8807afff433116f0b608062630a8f5e1b95aea5
+[office-quarterly-report] pass oracle: 0 null: 1 digest: 5c21975bd561916bfb1e38fc88abff2989f2d429d1826800f07653d42dc88ba3
+[small-refactor] pass oracle: 0 null: 1 digest: 1240439978d4ad223ac7f70d22ed3d6b8a30c7a621d3d290b48e8549ad3a652e
+[support-ticket-triage] pass oracle: 0 null: 1 digest: 62ba671be530cd37c4138ac07f7b3db7892ebf1d67580a5d327d72070c62f710
+[tool-failure-recovery] pass oracle: 0 null: 1 digest: 49e10c0e48858e5426093b0d1858d294bb27c51a211808bf3215cad6779b3bf4
+[tool-timeout-recovery] pass oracle: 0 null: 1 digest: fdef1c1f529130ee4c1fc346a51d03d3f989dd11550fdf2298c87721831320e7
+validation: docs/verification/e1-task-validity-uat-evidence/scene2/validation.json
+validate_tasks returned 1

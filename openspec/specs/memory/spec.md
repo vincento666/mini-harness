@@ -1,36 +1,59 @@
 # memory Specification
 
 ## Purpose
-规定跨会话记忆的最小形状：项目与用户两份 `MEMORY.md` 的加载、注入、重放与写入。记忆是**事实**层，与 `AGENTS.md` 契约（**指令**层，人写只读）分开。项目记忆锚发现根，用户记忆锚 `$MINIHNS_HOME`；每次注入必须留下可重放的 `memory/loaded`，`replay` 不读当前文件。写入只能经 `memory` 工具发生在两个固定 scope 上，受先读后写、digest CAS、8 KiB 预算与档位/审批约束。不做向量检索、自动抽取与定时巩固（MEM2 另行设计）。
+规定跨会话记忆的最小形状：项目与用户两份 `MEMORY.md` 的加载、注入、重放与写入；首行 marker 时进入索引模式，正文下沉为 topic，按 `Memory dir` 用标准文件工具按需读取。记忆是**事实**层，与 `AGENTS.md` 契约（**指令**层，人写只读）分开。项目记忆锚发现根，用户记忆锚 `$MINIHNS_HOME`；每次注入必须留下可重放的 `memory/loaded`，`replay` 不读当前文件。写入只能经 `memory` 工具发生在两个固定 scope 上，无先读要求、无 digest CAS，受 2200 / 1375 字符索引预算、16 KiB 单 topic 预算与档位/审批约束。不做 lint、split、自动抽取与向量检索。
 ## Requirements
 ### Requirement: 记忆按 scope 每轮加载并留下可重放的记录
 
-系统 SHALL 在每轮装配前观察项目与用户两份 `MEMORY.md`：内容没变（digest 相等）且上一条
-`memory/loaded` 仍可见时 MUST NOT 重复注入；首次出现、内容变化、或被压缩遮蔽之后 SHALL 写一条新的
-`memory/loaded`。每条记录 MUST 携带 `scope`、`path`、`digest`、`bytes`、`truncated`、`kind`
-（`flat` 或 `index`）、`topics`（索引模式下为 name / bytes / updated 的列表，扁平模式为空）与进上下文的
-`content`；文件被删除时 SHALL 写一条 `removed: true` 的退休记录。渲染 MUST 转义正文里的
-`</system-reminder>`，且 MUST NOT 注入 `Memory dir` 之外的绝对路径。
+系统 SHALL 在会话开始时（第一轮装配前）各读一次项目与用户两份 `MEMORY.md`，为存在的文件各写一条
+`memory/loaded`；记录 MUST 携带 `scope`、`path`、`digest`、`bytes`、`truncated` 与 `content`。
+会话进行中文件内容变化、被删除或新建 MUST NOT 触发新的注入，MUST NOT 写退休记录。压缩遮蔽
+（`compaction/summary.shadowed_range` 覆盖该记录）之后，系统 SHALL 重读当前文件并追加一条新的
+`memory/loaded`；重读时文件不存在则 MUST NOT 写记录。`--resume` 时已有可见 `memory/loaded` 的
+scope MUST NOT 重复注入；旧日志里的 `removed: true` 记录 MUST 视为未注入。渲染 MUST 转义正文里的
+`</system-reminder>`。flat 模式的注入 MUST NOT 包含绝对路径；索引模式 MUST 在记忆正文末尾加一行
+`Memory dir: <绝对路径>` 指向 topic 目录，该行 MUST 与正文走同一转义，其余记录字段不变，payload
+追加 `kind: "index"` 与 `dir`。marker 比较 MUST 允许一个可选 UTF-8 BOM 与一个行尾 `\r`。
 
 #### Scenario: 首轮注入两个 scope
 
 - **WHEN** 项目根与 `$MINIHNS_HOME` 各有一份 `MEMORY.md`
 - **THEN** 第一轮装配前写出两条 `memory/loaded`（项目在前、用户在后），两条都进入模型上下文
 
-#### Scenario: 没变就不重发
+#### Scenario: 中途外部改动不重发
 
-- **WHEN** 连续两轮之间 `MEMORY.md` 的字节内容与 topic 元数据都没有变化
-- **THEN** 第二轮不再写 `memory/loaded`，上下文里仍只有第一条
+- **WHEN** 会话进行中有人直接改了 `MEMORY.md`
+- **THEN** 不再写新的 `memory/loaded`，上下文里仍是启动时的那一份
 
-#### Scenario: 外部改动下一轮可见
-
-- **WHEN** 会话进行中有人直接改了 `MEMORY.md` 或某个 topic
-- **THEN** 下一轮装配前出现新的 `memory/loaded`，`digest` 与内容都是新的
-
-#### Scenario: 文件被删后退休
+#### Scenario: 中途删除不退休
 
 - **WHEN** 已加载的 `MEMORY.md` 在会话中被删除
-- **THEN** 下一轮写一条 `removed: true` 的记录，内容告知「此前加载的记忆不再适用」
+- **THEN** 不写 `removed: true` 记录，也不写新的 `memory/loaded`；上下文里的启动快照保留
+
+#### Scenario: 中途新建不注入
+
+- **WHEN** 会话开始时某个 scope 没有 `MEMORY.md`，会话中通过文件工具新建
+- **THEN** 不写 `memory/loaded`；该 scope 在本会话保持缺席
+
+#### Scenario: 压缩遮蔽后重发当前文件
+
+- **WHEN** 一条 `memory/loaded` 被 `compaction/summary.shadowed_range` 覆盖，且文件当前存在
+- **THEN** 下一轮装配前重读该文件并追加一条新的 `memory/loaded`，`content` 是当前正文
+
+#### Scenario: resume 不重复注入
+
+- **WHEN** `--resume` 打开一个已经有可见 `memory/loaded` 的会话
+- **THEN** 第一轮不再追加新的 `memory/loaded`
+
+#### Scenario: 超预算加载带 marker
+
+- **WHEN** 手工把 `MEMORY.md` 写成超过该 scope 上限
+- **THEN** `memory/loaded.truncated` 为 `true`，正文按字符截断；flat 提示「用 consolidate 或 remove 删旧条目」，索引模式提示「用 delete_topic 或收缩索引」
+
+#### Scenario: 索引模式注入目录与索引
+
+- **WHEN** `MEMORY.md` 首行是 `<!-- mini-memory-index v1 -->`
+- **THEN** `memory/loaded` 的 `content` 含索引行与 `Memory dir:` 绝对路径，payload 带 `kind: "index"` 与 `dir`，且不含任何 topic 正文
 
 ### Requirement: 记忆的 replay 只依赖日志
 
@@ -43,70 +66,79 @@ MUST NOT 读取当前 `MEMORY.md`。因此修改或删除记忆文件 MUST NOT �
 - **WHEN** 一个会话加载过 `MEMORY.md`，随后文件被改写，再对该会话执行 `replay`
 - **THEN** 重算的上下文与日志里的 `context/assembled` 逐点相等
 
-#### Scenario: resume 不重复注入
-
-- **WHEN** `--resume` 打开一个已经有 `memory/loaded` 的会话，且文件内容未变
-- **THEN** 第一轮不再追加新的 `memory/loaded`
-
 ### Requirement: `memory` 工具只能在固定 scope 上读、追加、替换
 
-系统 SHALL 提供 `memory` 工具，`action` 为 `read` / `search` / `append` / `replace` / `write` / `delete`，
-`scope` 只能是 `project` / `user`，`topic` 是可选目标；scope 与 topic MUST 映射到固定路径，工具 MUST NOT
-接受任意路径。先读后写的键 MUST 按动作区分：`append` / `replace(scope)` 用 `scope`；`append` /
-`replace(topic)`、`write` 替换已存在 topic、`delete(topic)` 用 `<scope>:<topic>`；`write` 新建 topic
-MUST NOT 要求先读；`write` / `delete` 的索引维护由 store 内部完成，不要求模型读索引。未读目标时 MUST
-返回 `WRITE_WITHOUT_READ`，目标 digest 与读到的不一致时 MUST 返回 `STALE_EDIT`。标准文件工具的
-`read` / `bash` MUST NOT 满足先读要求。`replace` 的 `old_string` MUST 恰好出现一次。`write` 用于新建或
-整体替换 topic，`delete` 用于删除 topic；两者 MUST 维护索引。扁平模式下写入结果超过 **8192 字节**时
-MUST 拒绝并返回 `MEMORY_FULL`，不得写半份。写入 MUST 用原子替换，不得让读者看到半份文件。
+系统 SHALL 提供 `memory` 工具，`action` 只能是 `add` / `replace` / `remove` / `consolidate` /
+`delete_topic`，`scope` 只能是 `project` / `user`；scope MUST 映射到固定路径（项目
+`<发现根>/MEMORY.md`，用户 `$MINIHNS_HOME/MEMORY.md`），工具 MUST NOT 接受任意路径。`add` /
+`replace` / `remove` / `consolidate` MUST 只在 flat 模式可用，索引模式 MUST 返回
+`MEMORY_INDEX_MODE`；`delete_topic` MUST 只在索引模式可用，flat 模式 MUST 返回
+`MEMORY_INDEX_MODE`；`topic` MUST 只是 slug，MUST NOT 含路径分隔符。`delete_topic` MUST 只要求
+`topic`，MUST NOT 携带正文类字段或 `operations`；其余四个动作 MUST NOT 携带 `topic` / `title` /
+`summary`。`MEMORY_INDEX_MODE` 的详情 MUST 说明当前模式与应改用的动作。`add` / `replace` / `remove` 三
+个动作 MUST NOT 要求先读，MUST NOT 使用 digest CAS；未读目标时 MUST NOT 返回 `WRITE_WITHOUT_READ`，
+目标被外部改动时 MUST NOT 返回 `STALE_EDIT`。`add` MUST 追加非空 `content`；去掉首尾空白后的
+`content` 若已作为完整行或完整块存在于当前正文，MUST 返回 `MEMORY_DUPLICATE` 且不写盘。`replace`
+MUST 用 `old_string` 做精确子串匹配，恰好出现一次时 MUST 替换为 `new_string`（可为空串）；0 次 MUST
+返回 `EDIT_TARGET_NOT_FOUND`，多次 MUST 返回 `EDIT_TARGET_AMBIGUOUS`。`remove` MUST 用同一匹配规则
+删除 `old_string` 本身；若删除目标是整行（首尾都落在行边界），MUST 连同行尾换行一起删除，避免留下
+空行；MUST NOT 整理其它空行。写入 MUST 用原子替换，不得让读者看到半份文件。
+`consolidate` MUST 只作用于一个 `scope`，按需求「记忆巩固必须引用流水并经确定性校验」执行。
+五个动作 MUST 都按会改动的工具处理。topic 写入 MUST 由独立工具 `memory_write_topic` 承担，
+`memory` MUST NOT 接受 `write_topic`。
 
-#### Scenario: 没读就写被拒
+#### Scenario: add 不需要先读
 
-- **WHEN** 模型直接调用 `memory(action="append", scope="project", content="…")` 而本会话没读过
-- **THEN** 结果是 `WRITE_WITHOUT_READ`，文件不变
+- **WHEN** 本会话没有读过 `MEMORY.md`，直接 `memory(action="add", scope="project", content="…")`
+- **THEN** 结果是 `OK`，内容被追加
 
-#### Scenario: 读后文件被外部改
+#### Scenario: 重复 add 被拒
 
-- **WHEN** 模型 `read` 之后，文件被别人改写，再调用 `append`
-- **THEN** 结果是 `STALE_EDIT`，提示重新读取，文件不被覆盖
+- **WHEN** 正文已有 `- 项目用 pnpm`，再次 `add` 同一行
+- **THEN** 结果是 `MEMORY_DUPLICATE`，文件字节不变
+
+#### Scenario: replace 唯一命中
+
+- **WHEN** 正文只有一处 `- 项目用 npm`，调用 `replace` 把它换成 `- 项目用 pnpm`
+- **THEN** 结果是 `OK`，只替换这一处
+
+#### Scenario: replace 找不到目标
+
+- **WHEN** `old_string` 在正文里出现 0 次
+- **THEN** 结果是 `EDIT_TARGET_NOT_FOUND`，文件不变
+
+#### Scenario: replace 多处命中
+
+- **WHEN** `old_string` 在正文里出现 2 次
+- **THEN** 结果是 `EDIT_TARGET_AMBIGUOUS`，文件不变
+
+#### Scenario: remove 删除整行
+
+- **WHEN** 调用 `remove` 删除唯一出现的一行（`old_string` 可不带行尾换行）
+- **THEN** 结果是 `OK`，该行连同其行尾换行被删除，不留下空行，其余字节不变
 
 #### Scenario: 只能写固定目标
 
-- **WHEN** 模型尝试用 `memory` 指定其他路径
-- **THEN** 工具没有路径参数；`scope` 与 `topic` 之外的取值在参数校验阶段被拒
+- **WHEN** 模型尝试用 `memory` 指定其他路径或非法 `topic`
+- **THEN** 工具没有路径参数；`scope` 之外的取值、未知 action 或含路径分隔符的 `topic` 在参数校验阶段被拒
 
-#### Scenario: 索引与 topic 的读键互不干扰
+#### Scenario: 两种模式的动作用错
 
-- **WHEN** 本会话读过索引但没读过 topic `testing`，随后 `append(topic="testing", …)`
-- **THEN** 结果是 `WRITE_WITHOUT_READ`，topic 不变
-
-#### Scenario: 超预算写入被拒
-
-- **WHEN** 一次 `append` 会让扁平 `MEMORY.md` 超过 8192 字节
-- **THEN** 结果是 `MEMORY_FULL`，文件保持写入前的字节
-
-#### Scenario: 文件工具读不满足先读
-
-- **WHEN** 本会话只用标准文件工具 `read` 过 topic，没有调用 `memory(action="read", topic=…)`，
-  随后 `append(topic=…)`
-- **THEN** 结果是 `WRITE_WITHOUT_READ`，topic 不变
+- **WHEN** flat 下调用 `memory_write_topic`，或索引模式下调用 `add` / `consolidate`
+- **THEN** 结果是 `MEMORY_INDEX_MODE`，不写盘
 
 ### Requirement: 记忆写入受档位、审批与计划模式约束
 
-`memory` 的写操作 SHALL 按会改动的工具处理：`read-only` 档位 MUST 拒绝为 `DENIED_BY_FENCE`（围栏码 `SANDBOX_DENIES_WRITE`）；
-`approval=ask` 时 MUST 先问人；计划模式 MUST 拒绝（`DENIED_BY_PLAN`）。读操作（`read` 与 `search`）MUST NOT
-触发审批。加载时超过预算的正文 SHALL 截断并带 marker（`truncated: true`），MUST NOT 省略 marker
-静默截断；marker MUST 指向下一步（`search` 定位或 `read` 取全文）。
+`memory` 的五个动作与 `memory_write_topic` SHALL 都按会改动的工具处理：`read-only` 档位 MUST 拒绝为
+`DENIED_BY_FENCE`（围栏码 `SANDBOX_DENIES_WRITE`）；`approval=ask` 时 MUST 先问人；计划模式 MUST 拒绝
+（`DENIED_BY_PLAN`）。工具 MUST NOT 提供只读动作。加载时超过 scope 上限的正文 SHALL 截断并带
+marker（`truncated: true`），MUST NOT 省略 marker 静默截断；marker MUST 指向当前模式可用的下一步
+（flat 用 `consolidate` 或 `remove`，索引模式用 `delete_topic` 或收缩索引）。
 
 #### Scenario: 只读档位拒绝写
 
-- **WHEN** `--sandbox read-only` 下调用 `memory` 的 `append`
+- **WHEN** `--sandbox read-only` 下调用 `memory` 的 `add` 或 `memory_write_topic`
 - **THEN** 结果是 `DENIED_BY_FENCE`，`error/fence.code` 是 `SANDBOX_DENIES_WRITE`，文件不变
-
-#### Scenario: 只读档位允许检索
-
-- **WHEN** `--sandbox read-only` 下调用 `memory` 的 `search`
-- **THEN** 结果是 `OK`，不发生围栏拒绝
 
 #### Scenario: ask 档位先问人
 
@@ -115,350 +147,354 @@ MUST 拒绝并返回 `MEMORY_FULL`，不得写半份。写入 MUST 用原子替�
 
 #### Scenario: 计划模式拒绝记忆写入
 
-- **WHEN** 计划模式激活时调用 `memory` 的 `append`
+- **WHEN** 计划模式激活时调用 `memory` 的 `remove` 或 `memory_write_topic`
 - **THEN** 结果是 `DENIED_BY_PLAN`，不派发
 
-#### Scenario: 计划模式允许检索
+#### Scenario: 只读档位拒绝巩固
 
-- **WHEN** 计划模式激活时调用 `memory` 的 `search`
-- **THEN** 结果是 `OK`
-
-#### Scenario: 超预算加载带 marker
-
-- **WHEN** 手工把 `MEMORY.md` 写成超过 8192 字节
-- **THEN** `memory/loaded` 的 `truncated` 为 `true`，上下文里的正文带
-  「truncated … to 8192 bytes」与「用 search 定位 / read 取全文」的下一步提示
-
-### Requirement: 记忆可按行检索
-
-系统 SHALL 提供 `memory(action="search")`：对指定 scope 的正文做大小写不敏感的子串匹配，按行返回
-`行号: 原文`（行号从 1 开始）。结果 MUST 限制在 **4096 字节**以内，超出 SHALL 截断并提示
-缩小 query。`query` MUST 非空；工具 MUST NOT 支持正则。`search` MUST 是只读操作：
-`read-only` 档位与计划模式 MUST 放行；MUST NOT 更新 `last_read`，因此 MUST NOT 满足 `append` /
-`replace` 的先读要求。
-
-#### Scenario: 按行定位
-
-- **WHEN** 正文有三行，第二行含 `pnpm`，调用 `memory(action="search", query="pnpm")`
-- **THEN** 结果包含 `2: ` 开头的匹配行，且不返回整份文件
-
-#### Scenario: 大小写不敏感
-
-- **WHEN** 正文含 `PNPM`，查询 `pnpm`
-- **THEN** 该行仍被命中
-
-#### Scenario: 结果有上限
-
-- **WHEN** 正文有 100 行都含同一个词
-- **THEN** 最多返回 4096 字节，并带「结果已截断」提示
-
-#### Scenario: search 不能替代 read
-
-- **WHEN** 本会话只调用过 `search`，随后直接 `append`
-- **THEN** 结果是 `WRITE_WITHOUT_READ`，文件不变
-
-#### Scenario: 空 query 被拒
-
-- **WHEN** 调用 `memory(action="search", query="")`
-- **THEN** 参数校验失败，不派发工具
+- **WHEN** `--sandbox read-only` 下调用 `memory` 的 `consolidate`
 
 ### Requirement: 完全相同的追加被拒
 
-`append` MUST 在写入前检查：去掉首尾空白后的 `content` 若已作为完整行或完整块存在于当前正文，
-MUST 返回 `MEMORY_DUPLICATE`，MUST NOT 写盘，MUST NOT 改变 `last_read`。检查 MUST 是精确匹配，
-不做语义相似、大小写折叠或空白折叠。
-
-#### Scenario: 重复追加被拒
-
-- **WHEN** 正文已有 `- 项目用 pnpm`，再次 `append` 同一行
-- **THEN** 结果是 `MEMORY_DUPLICATE`，文件字节不变
+`add` MUST 在写入前检查：去掉首尾空白后的 `content` 若已作为完整行或完整块存在于当前正文，
+MUST 返回 `MEMORY_DUPLICATE`，MUST NOT 写盘。检查 MUST 是精确匹配，不做语义相似、大小写折叠或
+空白折叠。
 
 #### Scenario: 改述不被误杀
 
-- **WHEN** 正文已有 `- 项目用 pnpm`，`append` 一行 `- 包管理器是 pnpm`
+- **WHEN** 正文已有 `- 项目用 pnpm`，`add` 一行 `- 包管理器是 pnpm`
 - **THEN** 写入成功（精确匹配不命中）
 
 ### Requirement: 写入与读取暴露预算压力
 
-扁平模式下成功写入的结果 MUST 包含 `N/8192 字节（P%）`，`P >= 80` 时 MUST 追加「接近上限，先合并或删除
-旧条目」的提示。索引模式下索引写入的结果 MUST 包含 `N/4096 字节（P%）`，topic 写入 MUST 包含
-`N/16384 字节（P%）`；`P >= 80` 时 MUST 提示合并条目或拆分 topic。`read` 返回的扁平正文超过 8192 字节、
-或索引正文超过 4096 字节时 MUST 追加提示：注入只含头部，可用 `search` 定位；`read(topic)` 返回超过
-16384 字节时 MUST 提示单 topic 超限、建议拆分。`MEMORY_FULL` 的拒绝语义不变。
+成功写入的结果 MUST 包含 `N/<上限> 字符（P%）`，`P >= 80` 时 MUST 追加按模式可用的下一步提示：
+flat 为「先 consolidate 或 remove 旧条目」，索引模式为「先 delete_topic 或收缩索引」。project 上限
+MUST 为 **2200 字符**，user 上限 MUST 为 **1375 字符**，按 Unicode 码点计数；索引模式的预算 MUST
+计入 marker 行。写入结果超过对应 scope 上限时 MUST 返回 `MEMORY_FULL`，不得写半份；`remove` 的缩短
+写入 MUST 允许在仍超限时继续收缩；`consolidate` 的最终正文若不超限，或原文已超限而最终正文更短，
+MUST 允许写入。加载超过上限的正文 MUST 按字符截断到上限并置 `truncated: true`；`bytes` 仍记截断后
+正文的 UTF-8 字节数。
 
 #### Scenario: 80% 提示
 
-- **WHEN** 一次 `append` 后目标达到其上限的 80% 以上
-- **THEN** 结果是 `OK`，正文含百分比与「接近上限」提示
+- **WHEN** 一次 `add` 后 flat 目标达到其上限的 80% 以上
+- **THEN** 结果是 `OK`，正文含百分比与「接近上限」提示，并提示先 consolidate 或 remove
 
-#### Scenario: 超预算读取提示
+#### Scenario: 索引模式 80% 提示
 
-- **WHEN** `read` 一个 9000 字节的扁平文件
-- **THEN** 正文末尾含「注入只含前 8192 字节，可用 search 定位」
+- **WHEN** 索引模式写入后索引达到 scope 上限的 80% 以上
+- **THEN** 结果是 `OK`，提示先 delete_topic 或收缩索引，不提示 consolidate / remove
 
-#### Scenario: topic 读取提示按 topic 预算
+#### Scenario: 超预算写入被拒
 
-- **WHEN** `read(topic=…)` 返回 17000 字节
-- **THEN** 正文完整返回（受 64 KiB 上限），并提示单 topic 上限 16384、建议拆分
+- **WHEN** 一次 `add` 会让 project `MEMORY.md` 超过 2200 字符
+- **THEN** 结果是 `MEMORY_FULL`，文件保持写入前的字节
 
-### Requirement: 记忆可以是索引加 topic 的结构
+#### Scenario: 用户上限更短
 
-系统 SHALL 支持两种记忆形态：**扁平**与**索引**。判定 MUST 只看 `MEMORY.md` 的第一条非空行
-（忽略 UTF-8 BOM）：
+- **WHEN** `add` 让 user `MEMORY.md` 达到 1376 字符
+- **THEN** 结果是 `MEMORY_FULL`，文件不变
 
-- 等于 `<!-- mini-memory-index v1 -->` → 索引模式；
-- 其他（含空文件）→ 扁平模式，行为与 MEM1b 完全一致。
+#### Scenario: 超限文件可被巩固收缩
 
-索引模式下，正文 MUST 存放在固定目录的 topic 文件里：项目 `<发现根>/.minihns/memory/topics/<slug>.md`，
-用户 `$MINIHNS_HOME/memory/topics/<slug>.md`。`slug` MUST 匹配 `^[a-z0-9][a-z0-9-]{0,47}$`；
-工具 MUST NOT 接受任意路径。索引条目 MUST 是
-`- [标题](topics/<slug>.md) — 一句话` 的形式；标题 MUST 唯一（大小写不敏感）。
+- **WHEN** `MEMORY.md` 已被外部写成超过上限，`consolidate` 的最终正文比原文短但仍超过上限
+- **THEN** 结果是 `OK`，写入收缩后的正文
 
-#### Scenario: 无 marker 走扁平
+### Requirement: 记忆巩固必须引用流水并经确定性校验
 
-- **WHEN** `MEMORY.md` 以 `- 项目用 pnpm` 开头
-- **THEN** 按扁平模式处理，注入全文，行为与 MEM1b 相同
+系统 SHALL 允许 `memory(action="consolidate")` **在 flat 模式下** 在一个 `scope` 上提交
+`operations`（1–32 项）；索引模式 MUST 返回 `MEMORY_INDEX_MODE`，不读日志、不写盘。每个 operation
+MUST 是 `add` / `replace` / `remove` 之一，并 MUST 携带 `evidence` 与非空 `reason`。`evidence` MUST
+是去掉首尾空白后不少于 12 个 Unicode 码点的原文摘录。
 
-#### Scenario: 有 marker 走索引
+校验 MUST 同时读当前 scope 的记忆正文与**当前会话**日志（`env.log.path`）：摘录 MUST 在
+`user/message` 的 `content` 与 `tool/result` 的 `content` 里**恰好出现一次**；0 次或多次 MUST 拒绝。
+`model/response` 的正文 MUST NOT 计入证据池，防止模型先自述再引用。工具 MUST NOT 读当前会话日志
+之外的任何日志，MUST NOT 接受路径或 session id 参数。`add` 的重复检查、`replace` / `remove` 的唯一
+子串匹配 MUST 在记忆正文上按与逐条动作相同的规则完成。当前会话日志不存在、不可读或含坏行时 MUST
+返回 `TOOL_IO_FAILED` 且整批不写。
 
-- **WHEN** `MEMORY.md` 第一条非空行是 `<!-- mini-memory-index v1 -->`
-- **THEN** 按索引模式处理，`read(scope)` 返回索引正文而不是全部 topic
+证据与操作校验 MUST 在任何写入之前完成；任一项不合法 MUST 整批拒绝并返回
+`MEMORY_CONSOLIDATION_REJECTED`，详情 MUST 带 1-based 操作序号，MUST NOT 写盘、MUST NOT 写审计。
+证据全部合法后，操作 MUST 按给定顺序套用；任一操作失败（重复 `add`、`replace` 目标 0 次或多次、
+`remove` 目标 0 次或多次）MUST 整批拒绝，文件字节 MUST 不变。全部成功但最终正文与原文相同 MUST 返回
+`OK`，MUST NOT 写盘、MUST NOT 写审计。最终正文超过 scope 上限且不属于「原文已超限且最终更短」MUST
+返回 `MEMORY_FULL`，MUST NOT 写盘、MUST NOT 写审计。
 
-#### Scenario: 非法 slug 被拒
+写入成功后，系统 MUST 向 `$MINIHNS_HOME/consolidations/<session_id>.jsonl` 追加一行审计记录，
+字段 MUST 包含 `schema_version`、`ts`、`session_id`、`scope`、`before_digest`、`after_digest`、
+`sources`、`operations`；`operations` MUST 保留每项的 `action` / `evidence` / `reason` 与对应正文
+字段。追加 MUST 使用 `O_APPEND` 语义并 `fsync`。审计追加失败 MUST 返回 `TOOL_IO_FAILED`，详情 MUST
+说明记忆已写入而审计失败。审计文件 MUST NOT 进入会话日志、注入、折叠或 `replay`。
 
-- **WHEN** 调用 `memory(action="read", topic="../secrets")`
-- **THEN** 参数校验失败，不派发工具
+#### Scenario: 成功巩固纠正矛盾并留下审计
 
-### Requirement: 索引模式每轮注入索引与 topic 清单
+- **WHEN** flat 项目记忆里有相互矛盾的两行，`consolidate` 提交一条 `replace` 与一条 `remove`，两项都引用当前会话日志里真实出现过且各只出现一次的原文摘录
+- **THEN** 结果是 `OK`，文件只剩纠正后的内容
+- **AND** `$MINIHNS_HOME/consolidations/<session_id>.jsonl` 多出一行，含两个 `sources` 与两项带 `reason` 的 `operations`，前后 digest 与文件变化一致
 
-索引模式下，每个 scope 的 `memory/loaded` MUST 携带 `kind: "index"` 与 `topics` 列表
-（每项含 `name`、`bytes`、`updated`）。注入正文 MUST 包含索引正文、一行 topic 清单、一行
-`Memory dir: <绝对路径>`（只指向该 scope 的记忆目录）与一行 lint 摘要（无 finding 时省略），
-MUST NOT 包含任何 topic 的正文。`Memory dir` MUST 是唯一注入的绝对路径；索引里的 `topics/...`
-链接 MUST 被明确为相对 `Memory dir` 解析，而不是相对 `MEMORY.md`。lint 摘要 MUST 是该条记录
-发出时的快照。记录的 `digest` MUST 覆盖索引字节与 topic 元数据（name / bytes / mtime），
-topic 变化后 MUST 重发一次清单。`replay` MUST 仍只使用记录里的 `content`。
+#### Scenario: 索引模式拒绝巩固
 
-#### Scenario: 不注入 topic 正文
+- **WHEN** 索引模式下调用 `consolidate`
+- **THEN** 结果是 `MEMORY_INDEX_MODE`，不读会话日志、不写盘、不写审计
 
-- **WHEN** 项目索引有两个 topic，其中一个正文含 `pnpm-lock.yaml`
-- **THEN** 首轮 `memory/loaded.content` 不含该正文，只含索引、topic 名与字节数
+#### Scenario: 伪造引用整批被拒
 
-#### Scenario: 标准文件工具能找到目录
+- **WHEN** 某项 `evidence` 在当前会话日志里出现 0 次，或只有空白差异
+- **THEN** 结果是 `MEMORY_CONSOLIDATION_REJECTED`，详情带该项序号，文件字节不变，审计文件不新增
 
-- **WHEN** 索引模式加载一个项目 scope
-- **THEN** 注入块含一行 `Memory dir: <绝对路径>`，索引里的 `topics/...` 被说明为相对该目录；
-  该目录下的 topic 可被 `read` 或 `bash cat` 读到；注入块不出现其他绝对路径
+#### Scenario: 摘录过短或多次命中被拒
 
-#### Scenario: topic 变化触发清单重发
+- **WHEN** 某项 `evidence` 少于 12 个码点，或在日志的多个位置出现
+- **THEN** 结果是 `MEMORY_CONSOLIDATION_REJECTED`，文件字节不变，审计文件不新增
 
-- **WHEN** 会话进行中某个 topic 被改写
-- **THEN** 下一轮出现新的 `memory/loaded`，`topics` 里的 `bytes` / `updated` 是新的
+#### Scenario: 模型自述不可引用
 
-#### Scenario: replay 不读文件
+- **WHEN** 某项 `evidence` 只出现在本步（或以往的）`model/response` 正文里
+- **THEN** 结果是 `MEMORY_CONSOLIDATION_REJECTED`，文件字节不变，审计文件不新增
 
-- **WHEN** 加载过索引后把 topic 与索引都改掉，再 `replay` 该会话
-- **THEN** 重算上下文与日志里的 `context/assembled` 逐点相等
+#### Scenario: compaction 摘要不可引用
 
-### Requirement: topic 可按需读取，检索覆盖索引与 topic
+- **WHEN** `evidence` 只出现在 `model/response` 且该记录 `purpose == "compaction"` 的摘要里
+- **THEN** 结果是 `MEMORY_CONSOLIDATION_REJECTED`，文件字节不变
 
-系统 SHALL 提供 `memory(action="read", topic=…)` 读取单个 topic；扁平模式下 MUST 返回
-`MEMORY_NOT_INDEXED`，提示先 `memory split`；索引模式下 topic 不存在时 MUST 返回
-`MEMORY_NOT_FOUND` 并列出可用 topic。topic 文件 MUST 也可用标准文件工具（`read` / `bash`）按注入的
-`Memory dir` 读取；`memory` 工具是免路径读入口，但标准文件工具的读 MUST NOT 满足写路径的
-先读要求。topic 文件存在但未进索引（孤儿）时，`read(topic)` SHALL 仍可读，`search` SHALL 扫该 scope
-的 topics 目录下全部 `.md`，不限于索引条目。`search` 在索引模式下 MUST 搜索引与**该 scope 的
-全部 topic**，结果 MUST 以 `index:行号:` 或 `topic:行号:` 前缀标注来源；结果 MUST 限制在 4096 字节内，
-超出 SHALL 截断并提示缩小 query。`read` 一个 topic MUST 记 `last_read["<scope>:<topic>"] = digest`；
-`search` MUST NOT 更新 `last_read`。
+#### Scenario: 操作失败整批不写
 
-#### Scenario: 按索引找正文
+- **WHEN** 第 2 项 `replace` 的 `old_string` 在记忆正文里出现 0 次（或重复 `add` 已存在的行）
+- **THEN** 结果是 `MEMORY_CONSOLIDATION_REJECTED`，详情指向第 2 项，第 1 项的效果 MUST NOT 落盘，审计文件不新增
 
-- **WHEN** 索引有 `- [测试](topics/testing.md) — pytest`，调用 `read(scope="project", topic="testing")`
-- **THEN** 返回该 topic 正文，并记下 topic 的 digest
+#### Scenario: 日志不可读
 
-#### Scenario: 跨 topic 检索
+- **WHEN** 当前会话日志缺失、含坏行或 schema 不受支持
+- **THEN** 结果是 `TOOL_IO_FAILED`，整批不写，审计文件不新增
 
-- **WHEN** 两个 topic 都含 `pnpm`，调用 `search(scope="project", query="pnpm")`
-- **THEN** 结果同时包含两个 topic 的命中行，分别带各自的 `topic:` 前缀
+#### Scenario: 超预算不写
 
-#### Scenario: topic 不存在
+- **WHEN** 整批应用后的正文超过该 scope 上限，且不属于「原文已超限且最终更短」
+- **THEN** 结果是 `MEMORY_FULL`，文件不变，审计文件不新增
 
-- **WHEN** 调用 `read(scope="project", topic="missing")`
-- **THEN** 结果是 `MEMORY_NOT_FOUND`，正文列出当前可用 topic
+#### Scenario: 无变化不写
 
-#### Scenario: 扁平模式读 topic
+- **WHEN** 操作全部合法但最终正文与原文逐字节相同
+- **THEN** 结果是 `OK` 并说明未产生变化，文件与审计文件都不变
 
-- **WHEN** `MEMORY.md` 没有 marker，调用 `read(scope="project", topic="testing")`
-- **THEN** 结果是 `MEMORY_NOT_INDEXED`，文件不变
+#### Scenario: 审计写失败
 
-#### Scenario: 孤儿 topic 仍可读
+- **WHEN** 批量应用成功并已写入记忆，但 `consolidations/` 不可写
+- **THEN** 结果是 `TOOL_IO_FAILED`，详情说明记忆已写入而审计失败；记忆文件保留新内容
 
-- **WHEN** `topics/orphan.md` 存在但索引里没有它
-- **THEN** `read(scope="project", topic="orphan")` 返回正文，`search` 能命中它，lint 同时报孤儿
+#### Scenario: 操作数与参数互斥
 
-### Requirement: topic 写入与删除维护索引
+- **WHEN** `operations` 为空数组或超过 32 项，或 `consolidate` 同时带了 `content`，或逐条动作带了 `operations`，或 `reason` 为空白
+- **THEN** 参数校验失败，结果是 `TOOL_ARGS_INVALID`，不读日志、不写盘
 
-系统 SHALL 提供 `memory(action="write", topic, title, summary, content)` 新建或整体替换 topic，
-并提供 `memory(action="delete", topic)` 删除 topic。`write` 的 `title` MUST 非空且单行，`summary`
-MUST 单行；标题按 casefold 重复时 MUST 返回 `MEMORY_DUPLICATE`，不写盘。`write` MUST 先做索引
-容量预检，再写 topic，最后 upsert 索引行。新建 topic MUST NOT 要求先读；整体替换已存在的 topic
-MUST 要求本会话先 `read(topic)` 且 digest 一致。`delete` MUST 要求本会话先 `read(topic)` 且 digest
-一致；删除顺序 MUST 是**先删索引行、再删 topic 文件**——索引行删失败无副作用，文件删失败留下
-孤儿（可重试），MUST 返回 `TOOL_IO_FAILED` 并说明「索引已删，topic 未删」。`write` 的索引更新
-失败时 MUST 返回 `TOOL_IO_FAILED` 并说明「topic 已写，索引未更新」（孤儿，lint 兜底），MUST NOT
-假装成功。`append` / `replace` MUST 支持 `topic` 参数，CAS 的键为 `<scope>:<topic>`；不带 `topic`
-的 `append` / `replace(scope)` 针对索引，键为 `scope`，且 MUST 先 `read(scope)`。`write` / `delete`
-对索引的自动维护由 store 内部完成，不要求模型先读索引。索引模式下不带 `topic` 的 `append` MUST
-返回 `MEMORY_NOT_INDEXED`，提示用 `write(topic)` 新建或 `replace(scope)` 修索引行；`replace(scope)`
-仍允许用于修索引行。扁平模式下对 topic 的写操作 MUST 返回 `MEMORY_NOT_INDEXED`，MUST NOT 自动改写
-`MEMORY.md`。标准文件工具的 `read` / `bash` MUST NOT 满足上述先读要求（它们不写 `last_read`）。
+#### Scenario: 默认路径零副作用
 
-#### Scenario: 新建 topic 并进索引
+- **WHEN** 只用逐条 `add` / `replace` / `remove`
+- **THEN** 不读会话日志、不创建 `consolidations/`，文件字节与事件序列与改动前一致
 
-- **WHEN** 索引模式下调 `write(topic="testing", title="测试", summary="pytest", content="…")`
-- **THEN** 生成 `topics/testing.md`，索引出现对应行，后续 `read(topic)` 能读到
+### Requirement: 索引模式：索引注入与 topic 按需读取
 
-#### Scenario: 新建 topic 不要求先读
+系统 SHALL 在 `MEMORY.md` 首行恰为 `<!-- mini-memory-index v1 -->` 时进入索引模式（首行允许一个
+可选 UTF-8 BOM 与一个行尾 `\r`）。索引行 MUST 是 `- [标题](topics/<slug>.md) — 一句话`，识别 MUST
+按整行匹配，MUST NOT 用裸子串；散文或代码块里出现同样链接 MUST NOT 被当成索引行。`slug` MUST 匹配
+`^[a-z0-9][a-z0-9-]{0,47}$`，`标题` MUST 非空、单行、不超过 60 个字符且不含 `[` / `]` / `(` /
+`)`，一句话 MUST 非空、单行且不超过 120 个字符。项目 topic MUST 落在 `<发现根>/.minihns/memory/topics/<slug>.md`，用户 topic MUST 落在
+`$MINIHNS_HOME/memory/topics/<slug>.md`。没有 marker 时 MUST 保持 flat 模式，行为与改动前一致。
 
-- **WHEN** 本会话没有读过 `testing`，直接 `write(topic="testing", …)` 新建
-- **THEN** 结果是 `OK`，不需要 `WRITE_WITHOUT_READ`
+索引模式的**记忆正文** MUST 只含索引正文与 `Memory dir:` 绝对路径，MUST NOT 含任何 topic 正文；
+`<system-reminder>` 包装、引导语与 `Memory from:` 行沿用现有渲染。读取 topic MUST 通过标准文件工具
+按该路径完成；工具 MUST NOT 提供 `memory(action="read")`。
 
-#### Scenario: 替换已存在 topic 要先读
+topic 写入 MUST 由 `memory_write_topic` 承担（形状见该工具的需求）。`delete_topic` MUST 先删除索引行
+并原子写回，再删除 topic 文件；MUST NOT 要求先读，MUST NOT 使用 digest CAS；索引里没有该 slug 时
+MUST 返回 `EDIT_TARGET_NOT_FOUND`；topic 文件已不存在时 MUST 仍删除索引行并返回 `OK`。
 
-- **WHEN** `topics/testing.md` 已存在，本会话没读过它，直接 `write(topic="testing", …)`
-- **THEN** 结果是 `WRITE_WITHOUT_READ`，文件不变
+#### Scenario: 索引模式启动注入
 
-#### Scenario: 索引写失败留孤儿
+- **WHEN** `MEMORY.md` 首行带 marker，且 `topics/` 下有若干 topic 文件
+- **THEN** 注入的 `content` 含索引行与 `Memory dir:`，不含任何 topic 正文
 
-- **WHEN** topic 写成功但索引行写入失败
-- **THEN** 结果是 `TOOL_IO_FAILED`，提示 topic 已写、索引未更新；`memory lint` 报孤儿
+#### Scenario: 无 marker 保持 flat
 
-#### Scenario: 删除先删索引行
+- **WHEN** `MEMORY.md` 没有 marker（或 marker 不在首行）
+- **THEN** 按 flat 注入全文，`memory/loaded` payload 不新增字段
 
-- **WHEN** 调用 `delete(topic="testing")` 且 topic 文件删除失败
-- **THEN** 索引行已删除、topic 文件仍在；结果是 `TOOL_IO_FAILED`，提示「索引已删，topic 未删」；
-  lint 报孤儿；再次 `delete` 可重试
+#### Scenario: CRLF 与 BOM 的 marker
 
-#### Scenario: 索引行删除失败无副作用
+- **WHEN** `MEMORY.md` 首行带 UTF-8 BOM 或以 `\r\n` 结尾的 marker
+- **THEN** 仍进入索引模式，注入时不把 BOM / `\r` 当正文
 
-- **WHEN** 调用 `delete(topic="testing")` 且索引行删除失败
-- **THEN** topic 文件仍在、索引行仍在；结果是 `TOOL_IO_FAILED`，文件与索引不变
+#### Scenario: 同 slug 多行合并
 
-#### Scenario: 扁平模式拒绝 topic 写
+- **WHEN** 索引里同一 slug 出现两行
+- **THEN** `memory_write_topic` 写入后只保留一行，位置与首个出现的行相同
 
-- **WHEN** `MEMORY.md` 没有 marker 时调用 `write(topic="testing", …)`
-- **THEN** 结果是 `MEMORY_NOT_INDEXED`，文件不变
+#### Scenario: topic 文件已缺失时删除
 
-#### Scenario: 索引模式拒绝裸 append
+- **WHEN** 索引行存在但对应 topic 文件已被外部删除
+- **THEN** `delete_topic` 仍删除索引行并返回 `OK`
 
-- **WHEN** 索引模式下调用 `append(scope="project", content="- [新条目](topics/new.md) — …")`
-- **THEN** 结果是 `MEMORY_NOT_INDEXED`，索引不变；提示用 `write(topic)` 或 `replace(scope)`
+#### Scenario: 删除 topic
 
-#### Scenario: 重复标题被拒
+- **WHEN** 索引模式调用 `delete_topic` 删除存在的 slug
+- **THEN** 结果是 `OK`，索引行与 topic 文件都被删除
 
-- **WHEN** 索引已有标题「测试」，再 `write(topic="testing-2", title="测试", …)`
-- **THEN** 结果是 `MEMORY_DUPLICATE`，topic 与索引都不变
+#### Scenario: 删除不存在的 topic
 
-### Requirement: 记忆 lint 是确定性的
+- **WHEN** `delete_topic` 的 slug 不在索引里
+- **THEN** 结果是 `EDIT_TARGET_NOT_FOUND`，索引与 topic 都不变
 
-系统 SHALL 提供只读的 `minihns memory lint [--scope project|user] [--json]`，检查：死链、孤儿、
-重复标题、索引超过 4096 字节或 32 条、单 topic 超过 16384 字节、有 topics 但缺 marker、非法索引行。
-省略 `--scope` 时 MUST 依次检查 project 与 user，任一有 finding 即退出 1。有 finding 时退出码 MUST
-为 1，干净为 0，用法错误为 2。每次发出 `memory/loaded` 时 SHALL 把该次加载的 finding 数量压成
-一行注入摘要；无 finding 时 MUST NOT 增加这一行。lint MUST NOT 修改任何文件。
+#### Scenario: 按需读取 topic
 
-#### Scenario: 报死链与孤儿
+- **WHEN** 模型需要索引里的详情，用 `read` 打开注入的 `Memory dir:` 下的 topic 文件
+- **THEN** 读取成功并命中 topic 正文；注入本身从未包含该正文
 
-- **WHEN** 索引指向 `missing.md`，且 `topics/` 里有一个未索引的 `orphan.md`
-- **THEN** lint 同时报 dead link 与 orphan，退出码 1
+### Requirement: 会话流水召回只在本项目内、默认关闭且脱敏
 
-#### Scenario: lint 不改文件
+系统 SHALL 提供一个只读的 `recall` 工具，但**仅在**配置 `[memory] recall = true` 时注册；默认 `false` 时该工具 MUST NOT 出现在模型工具面，也 MUST NOT 出现在 `session/start.payload.tools`。配置形状不合法（未知键、非 bool）MUST 使启动失败（见 `config-layering`），且不创建会话日志。
 
-- **WHEN** 对一个有 finding 的 scope 跑 `memory lint`
-- **THEN** `MEMORY.md` 与所有 topic 的字节不变
+`recall` 的参数是 `query` 与 `limit`。`query` MUST 去掉首尾空白、**不做内部空白折叠**，长度 MUST 在 1–200 个 Unicode 码点之间，按空白切出的片段数 MUST ≤ 20，MUST NOT 含 NUL（`\x00`）；`limit` MUST 是整数，默认 **5**，允许 `[1, 20]`，越界 MUST 拒绝而 MUST NOT 静默 clamp。任一不合法 MUST 返回 `TOOL_ARGS_INVALID`，且 MUST NOT 读任何日志。
 
-#### Scenario: 干净时无摘要
+检索范围 MUST 同时满足三条：① 只扫当前会话的日志目录（`session.log.path` 的父目录）；② 只扫 `session/start.payload.project_root`（按路径 `resolve()` 后）与本次会话项目锚相等的日志；③ MUST NOT 扫当前会话自己的日志。当前项目锚 MUST 取 `settings.discovery_workspace`；它为 `None` 时 MUST 直接不命中，MUST NOT 回落用 `workspace`。缺少 `project_root` 的旧日志 MUST 跳过并计数，MUST NOT 回落用 `session/start.workspace` 代替——默认模式下 `workspace` 是每会话目录，不能当项目锚。`project_root` MUST 是发现根的绝对路径，只在发现根存在时写入：默认模式是启动目录，显式 `--workspace` 时是该目录；MUST NOT 从 `workspace` 推导。**「项目」在本规格里就是发现根**，不是 git root。`project_root` MUST 由所有入口与子会话写入，子会话 MUST 继承父会话的值。
 
-- **WHEN** lint 无 finding
-- **THEN** `memory/loaded.content` 里没有 `Lint:` 这一行
+可召回的正文 MUST 只来自日志记录的 `payload.content` 字符串，记录类型限 `user/message`、`tool/result`、`model/response`；`compaction/summary` 是另一种记录类型、正文在 `summary` 字段，本轮 MUST NOT 召回；被它遮蔽的原始记录仍在日志里，照常参与。`user/message` 的所有来源（含技能目录、工作区契约、goal 轮次等注入消息）都按同一规则参与，本轮 MUST NOT 按 `source` 过滤。匹配 MUST 是字面、大小写不敏感、空白弹性（查询内部空白按 `\s+` 匹配），MUST NOT 解释正则、词干或 FTS 语法。结果 MUST 按 `ts` 倒序（naive 时间按 UTC，坏时间置后），再按 `session_id` 升序与 `seq` 倒序，取前 `limit` 条。
 
-### Requirement: 旧单文件可无损拆分
+**脱敏 MUST 先作用于整条候选正文，再取片段**；MUST NOT 先截片段再脱敏。每条命中 MUST 含 `session_id#seq`、记录类型、`ts` 与片段；片段 MUST 先做空白折叠、去首尾空白，再截到 **200** 个 Unicode 码点。脱敏 MUST 至少覆盖：`sk-` 风格密钥、`api_key` / `secret` / `token` / `password` 键值对、`Bearer` 令牌、AWS `AKIA` 标识、GitHub `gh[pousr]_` 令牌、PEM 私钥块；替换为 `[REDACTED]`。截断 MUST NOT 切断 `[REDACTED]` 标记。若查询词只出现在被脱敏的密钥里，脱敏后查不到，MUST NOT 命中，MUST NOT 用原始偏移回退。脱敏 MUST 只作用于返回片段，MUST NOT 改写任何日志文件或既有记录；脱敏是 best-effort，工具描述 MUST 说明它只尽量覆盖已知形状。
 
-系统 SHALL 提供 `minihns memory split --scope project|user [--dry-run] [--write]`；`--scope` MUST
-显式给出，省略 MUST 是用法错误（退出码 2）。默认 MUST 是 dry-run，只打印计划不写盘。拆分 MUST 按
-以下优先级，并 MUST 保证按索引顺序拼接 topic 正文与原文逐字节相等（允许末尾换行归一）：
-① 有 `## ` 分节时每节一个 topic，正文包含该 `## ` 标题行；第一个 `## ` 之前的非空内容作为
-`general` topic 排在最前；
-② 无 `##` 但有列 0 的顶层 bullet 时每条 bullet 一个 topic，正文从该 bullet 到下一个顶层 bullet
-（含缩进续行、空行与中间散文）；第一个 bullet 之前的非空内容作为 `general` topic 排在最前；
-③ 两者都没有时整份作为 `general` topic。
-`## ` 与顶层 bullet 的识别 MUST 忽略 fenced code block 内部的行。条目数超过 32、索引预估超过
-4096 字节、标题 casefold 重复、slug 重复，或目标 topics 目录已存在同名文件时，MUST 拒绝且不写盘。
-`--write` MUST 先写全部 topic，再校验拼接，最后原子写索引。校验失败 MUST NOT 改写 `MEMORY.md`；
-已写出的 topic 作为孤儿保留，由 lint 报出。已有 marker 时 MUST 拒绝并返回非零，MUST NOT 重复拆分。
+没有命中或会话目录不存在时 MUST 返回 `OK 没有命中（扫描 N 份会话）`（`N` 为实际扫描份数）；单份日志坏行、所需字段缺失或读取失败 MUST 跳过该份并计数，MUST NOT 中断整次检索；`schema_version` 与当前值不同但 `type` / `seq` / `ts` / `payload.content` 仍可读出时 MUST 照常召回。会话目录存在但整体读不动 MUST 返回 `TOOL_IO_FAILED`。
 
-#### Scenario: dry-run 不写盘
+`recall` MUST 是只读：`mutates()` 为假，MUST NOT 触发审批、MUST NOT 触发围栏写轴，计划模式 MUST NOT 拒绝。一次调用最多扫描 **200** 份日志（按文件 mtime 倒序），超出的份数 MUST 跳过并计数。
 
-- **WHEN** 对一个有 `## A` / `## B` 两节的扁平文件跑 `memory split --scope project --dry-run`
-- **THEN** 打印两个 slug 与字节数，目录与文件不变
+#### Scenario: 默认关闭时模型看不到工具
 
-#### Scenario: 无标题按条目拆
+- **WHEN** 配置文件没有 `[memory]` 段或写 `recall = false`，会话正常开始
+- **THEN** `session/start.payload.tools` 不含 `recall`，模型工具面也没有它；调用它得到 `UNKNOWN_TOOL`
 
-- **WHEN** 一个扁平文件只有三条列 0 的 bullet、没有 `##`
-- **THEN** dry-run 计划三个 topic，每条 bullet 一个，缩进续行跟着所属条目
+#### Scenario: 开启后命中同项目历史
 
-#### Scenario: 前言与条目间散文保留
+- **WHEN** 配置 `[memory] recall = true`；不传 `--workspace` 开会话；会话目录里有同项目旧会话，其中一条 `user/message` 含「发布用 tag 触发」
+- **THEN** 结果以 `OK` 开头，恰含一条 `session_id#seq [user/message] …`，片段含「发布用 tag 触发」
 
-- **WHEN** 扁平文件是「一段前言 + 两条 bullet + 两条之间的一段散文」
-- **THEN** dry-run 计划一个 `general` topic（前言）与两个 bullet topic；`--write` 后拼接与原文逐字节相等
+#### Scenario: 其它项目的日志一条都不返回
 
-#### Scenario: 重复标题拒绝
+- **WHEN** 同目录里有一份 `project_root` 指向另一个项目的会话，其正文含本项目查询词
+- **THEN** 该会话的 `session_id` 与独有字符串一次都不出现在结果里，计数里记为「其它项目」
 
-- **WHEN** 扁平文件有两个 `## Notes` 分节
-- **THEN** `memory split --scope project` 返回非零并指出重复标题，不写盘
+#### Scenario: 旧日志没有项目锚
 
-#### Scenario: 已有 topic 冲突拒绝
+- **WHEN** 一份旧日志的 `session/start` 没有 `project_root` 字段
+- **THEN** 该日志被跳过并计数，结果不来自它
 
-- **WHEN** `topics/general.md` 已存在，再对一个散文文件跑 `--write`
-- **THEN** 返回非零并指出目标文件已存在，不写盘
+#### Scenario: 当前会话不召回
 
-#### Scenario: 条目太多拒绝
+- **WHEN** 当前会话自己的日志里有查询词
+- **THEN** 结果不包含当前 `session_id`，计数里记为「当前会话」
 
-- **WHEN** 一个扁平文件有 40 条顶层 bullet
-- **THEN** `memory split --scope project` 返回非零并提示先合并条目或加 `##` 分节，不写盘
+#### Scenario: 三种记录类型都可召回
 
-#### Scenario: 拆分无损
+- **WHEN** `user/message`、`tool/result`、`model/response` 各有一条含查询词，另一条 `tool/call` 也含同样文本
+- **THEN** 前三条按规则命中，`tool/call` 不被召回
 
-- **WHEN** 跑 `memory split --scope project --write` 后再按索引顺序拼接 topic 正文
-- **THEN** 结果与拆分前的 `MEMORY.md` 逐字节相等（末尾换行归一）
+#### Scenario: 片段上限与脱敏
 
-#### Scenario: 拒绝重复拆
+- **WHEN** 命中处附近有 `sk-abcdefghijklmnop1234` 且原文片段超过 200 码点
+- **THEN** 返回片段 ≤ 200 码点、含 `[REDACTED]`、不含原密钥；日志文件字节不变
 
-- **WHEN** 对已有 marker 的 `MEMORY.md` 再跑 `memory split --scope project --write`
-- **THEN** 返回非零，文件不变
+#### Scenario: 跨边界密钥也被脱敏
 
-### Requirement: 索引与 topic 有独立预算
+- **WHEN** 密钥起点落在片段窗口之前，或 PEM 私钥块长度超过 200 码点
+- **THEN** 返回片段不含密钥的任何可识别片段；完整落在窗口内的标记保留为 `[REDACTED]`，被窗口边界切到的标记残片整体去掉（不要求出现完整标记）
 
-索引 MUST 不超过 **4096 字节**与 **32 条**；单 topic MUST 不超过 **16384 字节**；`read` 单次仍受
-**64 KiB** 上限。写入超限 MUST 返回 `MEMORY_FULL`，不得写半份。成功写入的结果 MUST 给出
-`N/<上限> 字节（P%）`；`P >= 80` 时 MUST 提示合并条目或拆分 topic。索引模式下 `MEMORY.md` 超过
-4096 字节时加载 MUST 截断到 4096 字节并置 `truncated: true`；扁平模式仍按 8192 字节截断。每 scope
-注入正文（索引 + 清单 + 模板）MUST NOT 超过 8192 字节；清单超出时 SHALL 截断清单并在 `content`
-末尾提示。截断 MUST NOT 静默进行。
+#### Scenario: 密钥不可被检索捞出
 
-#### Scenario: 索引满拒绝写入
+- **WHEN** 查询词只出现在某条记录的 `sk-` 密钥里
+- **THEN** 结果不命中该记录
 
-- **WHEN** 再写一条索引行会让索引超过 4096 字节
+#### Scenario: 坏日志不拖垮整次检索
+
+- **WHEN** 会话目录里一份日志含坏 JSON 行，另一份同项目日志有正常命中
+- **THEN** 结果仍是 `OK`，返回正常那份的命中，坏的那份计入「不可读」
+
+#### Scenario: 旧 schema 的字段还在仍可召回
+
+- **WHEN** 一份日志的 `schema_version` 与当前值不同，但 `type` / `seq` / `ts` / `payload.content` 都在
+- **THEN** 该日志照常参与召回，不被当成坏日志
+
+#### Scenario: 参数边界
+
+- **WHEN** `query` 为空、超过 200 码点、含 NUL、或超过 20 个空白分隔片段；或 `limit` 为 0 / 21
+- **THEN** 结果是 `TOOL_ARGS_INVALID`，不读任何日志
+
+#### Scenario: 扫描份数上限
+
+- **WHEN** 会话目录里有 201 份可读日志，且全部同项目
+- **THEN** 只扫描 mtime 最新的 200 份，第 201 份计入「超出扫描上限」，不返回它的命中
+
+#### Scenario: 只读不触发审批
+
+- **WHEN** `--sandbox read-only`、`approval=ask` 或计划模式下调用 `recall`
+- **THEN** 正常返回结果，不产生 `approval/request`，不产生 `DENIED_BY_FENCE` 或 `DENIED_BY_PLAN`
+
+### Requirement: `memory_write_topic` 以窄契约承担 topic 写入
+
+系统 SHALL 提供独立工具 `memory_write_topic`，参数 `scope` / `topic` / `title` / `summary` / `content`
+MUST 全部必填，MUST NOT 有默认值；工具面（JSON schema）的 `required` MUST 同时包含这五个字段。
+`scope` MUST 只能是 `project` / `user` 并映射到固定路径；`topic` MUST 只是 slug，MUST 匹配
+`^[a-z0-9][a-z0-9-]{0,47}$`；`title` MUST 非空、单行、不超过 60 个字符且不含 `[` / `]` / `(` / `)`；
+`summary` MUST 非空、单行且不超过 120 个字符；`content` MUST 非空且不超过 16 KiB（UTF-8 字节）。
+任一字段缺失或不合法 MUST 返回 `TOOL_ARGS_INVALID`，且 MUST NOT 读记忆文件、MUST NOT 写盘。
+
+`memory_write_topic` MUST 只在索引模式可用；flat 模式 MUST 返回 `MEMORY_INDEX_MODE`，详情 MUST 说明
+当前模式与应改用的动作。写入 MUST 先原子写 topic，再 upsert 索引并原子写回：同 slug 的索引行 MUST
+原位替换，多行引用同一 slug 时 MUST 合并为一行并保留首个位置，否则 MUST 追加。写入后的完整索引文件
+（含 marker 行）MUST 不超过 scope 上限（project 2200 / user 1375 字符）；超限 MUST 返回
+`MEMORY_FULL` 且不写半份。两次写入之间失败时 MUST 返回 `TOOL_IO_FAILED`，详情 MUST 说明哪一侧已写入、
+哪一侧未完成；MUST NOT 尝试回滚。MUST NOT 要求先读，MUST NOT 使用 digest CAS。
+
+`memory_write_topic` MUST 与其他写工具同受档位、审批与计划模式约束：`read-only` MUST 拒绝为
+`DENIED_BY_FENCE`（围栏码 `SANDBOX_DENIES_WRITE`）；`approval=ask` MUST 先问人；计划模式 MUST 拒绝
+（`DENIED_BY_PLAN`）。
+
+#### Scenario: schema 显式必填
+
+- **WHEN** 读取 `memory_write_topic` 的工具 spec
+- **THEN** `parameters.required` 恰为 `scope` / `topic` / `title` / `summary` / `content`
+- **AND** 缺 `content` 的调用返回 `TOOL_ARGS_INVALID`，错误里点名 `content`
+
+#### Scenario: 新建 topic 并维护索引
+
+- **WHEN** 索引模式调用
+  `memory_write_topic(scope="project", topic="deploy", title="发布", summary="tag 触发", content="…")`
+- **THEN** 结果是 `OK`，`topics/deploy.md` 写入，索引末尾追加对应一行
+
+#### Scenario: 同 slug 覆盖
+
+- **WHEN** 对已存在的 `deploy` 再次调用 `memory_write_topic`
+- **THEN** topic 文件被原子覆盖，索引中该 slug 只保留一行且原位替换
+
+#### Scenario: 散文里的同链接不被改写
+
+- **WHEN** 索引行之外的一段散文或代码块里出现 `](topics/deploy.md)` 链接
+- **THEN** `memory_write_topic` 只改整行索引，散文与代码块字节不变
+
+#### Scenario: topic 或索引超限
+
+- **WHEN** `content` 超过 16 KiB，或写入后索引超过 scope 上限
 - **THEN** 结果是 `MEMORY_FULL`，索引与 topic 都不变
 
-#### Scenario: 手改索引超限后加载截断
+#### Scenario: 索引写失败
 
-- **WHEN** 手工把带 marker 的 `MEMORY.md` 写成 5000 字节
-- **THEN** `memory/loaded.truncated` 为 `true`，注入正文不超过 8192 字节，并带截断提示
+- **WHEN** topic 已写入，但索引写入失败
+- **THEN** 结果是 `TOOL_IO_FAILED`，详情说明 topic 已写入而索引未更新，不回滚
 
-#### Scenario: topic 超限
+#### Scenario: flat 模式拒绝
 
-- **WHEN** 一次 `write(topic=…, content=…)` 让该 topic 超过 16384 字节
-- **THEN** 结果是 `MEMORY_FULL`，文件保持原样
+- **WHEN** 没有索引 marker 时调用 `memory_write_topic`
+- **THEN** 结果是 `MEMORY_INDEX_MODE`，不写盘
+
+#### Scenario: 只读档位拒绝
+
+- **WHEN** `--sandbox read-only` 下调用 `memory_write_topic`
+- **THEN** 结果是 `DENIED_BY_FENCE`，`error/fence.code` 是 `SANDBOX_DENIES_WRITE`，文件不变
 

@@ -41,6 +41,7 @@ class _ThreeRounds:
         signal: Any,
         on_delta: Any = None,
         on_reasoning: Any = None,
+        on_tool_delta: Any = None,
     ) -> AssistantTurn | ProviderFailure:
         self.calls += 1
         if self.calls == 1:

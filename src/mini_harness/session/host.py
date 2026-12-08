@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
 import uuid
 from collections import deque
 from collections.abc import Mapping, Sequence
@@ -18,6 +17,7 @@ from pathlib import Path
 from typing import Literal
 
 from mini_harness.commands import RESERVED, execute_command
+from mini_harness.components import with_approval
 from mini_harness.events import (
     EventLog,
     EventRecord,
@@ -38,7 +38,6 @@ from mini_harness.loop import (
     settle_turn,
     start_session,
 )
-from mini_harness.memory import default_memory_store
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
@@ -47,8 +46,9 @@ from mini_harness.session.assembly import (
     assemble,
 )
 from mini_harness.skill_providers import skills_view
-from mini_harness.skills import Skill, skill_content
+from mini_harness.skills import Skill, skill_content_body
 from mini_harness.tools.fences import ApprovalDecision
+from mini_harness.tools.write_deny import WriteDenyProvider
 
 # 同时在跑的会话上限（H1 spec：默认 4）。
 MAX_SESSIONS = 4
@@ -56,6 +56,8 @@ MAX_SESSIONS = 4
 APPROVAL_TIMEOUT_SECONDS = 300.0
 # 每个 SSE 连接的 delta 队列上限；满了丢最旧，ephemeral 可丢（H2 design D3）。
 DELTA_QUEUE_MAX = 256
+# durable 事件订阅队列上限（host-single-user-remote）：超过就断开该读者，不反压日志追加。
+EVENT_QUEUE_MAX = 1024
 
 # 会话状态：只有这三个值（H1 spec）。
 SessionStatus = Literal["idle", "running", "ended"]
@@ -148,8 +150,8 @@ class CommandResponse:
 
 
 def visible_skills(handle: HostSession) -> tuple[Skill, ...]:
-    """命令面与模型目录同源：有注册表读快照，否则回落到装配快照。"""
-    return skills_view(handle.env.skills_registry, handle.settings.skills)
+    """命令面与模型目录同源：直接读会话组件目录的快照。"""
+    return skills_view(handle.env.components.skill)
 
 
 def run_command(handle: HostSession, name: str, arguments: str) -> CommandResponse | Failure:
@@ -172,7 +174,7 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
     outcome = execute_command(
         name,
         arguments,
-        visible_skills(handle),
+        handle.env.components.skill,
         [] if isinstance(records, LogReadFailure) else records,
         handle.env,
     )
@@ -214,6 +216,8 @@ class HostSession:
     questions: dict[str, asyncio.Future[str | None]] = field(default_factory=dict)
     subscribers: set[asyncio.Queue[dict[str, object]]] = field(default_factory=set)
     event_subscribers: set[asyncio.Queue[EventRecord]] = field(default_factory=set)
+    # 只由 append observer 标记；`_events` 看到后发 `stream/end(slow_consumer)` 并断开。
+    slow_consumers: set[asyncio.Queue[EventRecord]] = field(default_factory=set)
     delta_indexes: dict[str, int] = field(default_factory=dict)
     reasoning_indexes: dict[str, int] = field(default_factory=dict)
     task: asyncio.Task[None] | None = None
@@ -237,18 +241,24 @@ class HostSession:
         self.subscribers.discard(queue)
 
     def subscribe_events(self) -> asyncio.Queue[EventRecord]:
-        """一个 SSE 连接一个 durable 事件队列；live 事件由 append observer 推送。"""
-        queue: asyncio.Queue[EventRecord] = asyncio.Queue()
+        """一个 SSE 连接一个 durable 事件队列；满 1024 条即被视为慢读者。"""
+        queue: asyncio.Queue[EventRecord] = asyncio.Queue(maxsize=EVENT_QUEUE_MAX)
         self.event_subscribers.add(queue)
         return queue
 
     def unsubscribe_events(self, queue: asyncio.Queue[EventRecord]) -> None:
         self.event_subscribers.discard(queue)
+        self.slow_consumers.discard(queue)
 
     def publish_event(self, record: EventRecord) -> None:
-        """append observer：把新 durable 记录推进所有连接队列。"""
+        """append observer：把新 durable 记录推进所有连接队列；满则标记慢读者。"""
         for queue in list(self.event_subscribers):
-            queue.put_nowait(record)
+            if queue in self.slow_consumers:
+                continue
+            try:
+                queue.put_nowait(record)
+            except asyncio.QueueFull:
+                self.slow_consumers.add(queue)
 
     async def publish_delta(self, step_id: str, text: str) -> None:
         """把一个正文增量广播给当前所有订阅者；慢读者丢最旧，不反压 provider。"""
@@ -297,10 +307,16 @@ class HostState:
         defaults: AssemblyRequest,
         allow_danger_full_access: bool = False,
         allow_auto_approval: bool = False,
+        write_deny_provider: WriteDenyProvider | None = None,
+        fixed_workspace: Path | None = None,
     ) -> None:
         self.defaults = defaults
         self.allow_danger_full_access = allow_danger_full_access
         self.allow_auto_approval = allow_auto_approval
+        # 启动期已探过的 OS 写拒绝后端（m15b）；`None` 是没有开启或没有装配。
+        self.write_deny_provider = write_deny_provider
+        # 远程可达时由启动期固定一个工作区根；请求体不能换它。
+        self.fixed_workspace = fixed_workspace
         self.sessions: dict[str, HostSession] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 
@@ -329,20 +345,15 @@ def create_session(
         environ,
         allow_danger_full_access=state.allow_danger_full_access,
         allow_auto_approval=state.allow_auto_approval,
+        write_deny_provider=state.write_deny_provider,
     )
     if isinstance(prepared, Failure):
         return prepared
     env = SessionEnv(
         provider=prepared.provider,
         log=prepared.log,
-        registry=prepared.registry,
         settings=prepared.settings,
-        skills_registry=prepared.skills_registry,
-        memory=default_memory_store(
-            workspace=prepared.settings.workspace,
-            discovery_workspace=prepared.settings.discovery_workspace,
-            environ=os.environ,
-        ),
+        components=with_approval(prepared.components, "host"),
     )
     started = start_session(prompt="", entry=ENTRY_HOST, env=env)
     if started is not None:
@@ -457,6 +468,9 @@ def expand_skill_command(
     """技能命令 + 指令：写两件套，再把正文与指令作为一条消息投递（空闲起轮、忙时排队）。"""
     if handle.status == SESSION_ENDED:
         return Failure("SESSION_NOT_FOUND", "会话已经结束", EXIT_INVALID_ARGUMENT)
+    body = handle.env.components.skill.get(skill.name)
+    if body is None:
+        return Failure("INVALID_ARGUMENT", f"读不出技能正文：{skill.name}", EXIT_INVALID_ARGUMENT)
     command_id = uuid.uuid4().hex
     handle.log.append(
         "command/run",
@@ -471,7 +485,7 @@ def expand_skill_command(
         {"command_id": command_id, "ok": True, "text": f"已加载技能 {skill.name}"},
     )
     prompt = instruction.strip() or f"（用户调用了技能 {skill.name}，请按技能执行。）"
-    return submit_message(handle, skill_content(skill, prompt))
+    return submit_message(handle, skill_content_body(skill, body, prompt))
 
 
 def submit_message(handle: HostSession, content: str) -> MessageAccepted | Failure:

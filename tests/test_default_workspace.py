@@ -311,7 +311,7 @@ def test_config_discovery_still_anchors_the_startup_directory(tmp_path: Path, mo
     )
 
     assert isinstance(prepared, Prepared)
-    assert [spec.name for spec in prepared.registry.specs()] == ["read"]
+    assert [spec.name for spec in prepared.components.tool.specs()] == ["read"]
     # 配置文件没有把工作区带跑：围栏根仍是会话目录。
     assert prepared.settings.workspace == (
         tmp_path / "home" / "workspaces" / prepared.log.session_id
@@ -525,6 +525,7 @@ def test_session_start_workspace_is_named_after_the_session(tmp_path: Path) -> N
     start = next(record for record in records if record["type"] == "session/start")
     payload = start["payload"]
     assert Path(str(payload["workspace"])).name == start["session_id"]
+    assert Path(str(payload["project_root"])) == project.resolve()
 
 
 def test_config_and_contracts_still_anchor_the_startup_directory(tmp_path: Path) -> None:

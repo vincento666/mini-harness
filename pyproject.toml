@@ -72,7 +72,17 @@ parallel = true
 # 那是四舍五入在替门禁兜底。加上之后这道门禁**当前是红的**——要么补约 0.3pp 覆盖，
 # 要么降地板；两者都是政策变更，人裁后再动。
 # 跑法三步：`coverage run -m pytest` → `coverage combine --keep` →
-# `coverage report --fail-under=95 --keep-combined --show-missing`。
+# `coverage report --fail-under=94 --keep-combined --show-missing`。
 [tool.coverage.report]
-fail_under = 95
+# 2026-12-01 人裁（用户授权按 agent 方案处理）：MEM2 的索引/topic/lint 代码删除后分母缩小，
+# 95 地板在 macOS 上结构性不可达。已先把 Windows 专属块标 `# pragma: no cover`，实测仍只有
+# 94.57%（5746 语句 / 312 未覆盖；剩余缺口是各模块真实但未测的错误/防御分支（turn_loop 85、
+# cli 36、host 30、provider 29…）。过渡地板降为 94，欠账在 memory-thin-tool 的 tasks 7.5：
+# 补约 24 条可达分支判据后回 95。
+fail_under = 94
 precision = 2
+
+# 2026-12-01 人裁：Windows 专属分支在 POSIX 门禁机上结构性不可达（`process_containment` 的
+# taskkill / ctypes job object、`bash_tools` / `command_runner` / `fences` 的 win32 分支）。
+# 不用整文件 `omit`——那会把同文件里 POSIX 可达的语句也扣掉（实测 omit 后 94.65%，反而更低）；
+# 改为在源码里给 Windows 专属块标 `# pragma: no cover`，平台条件与度量一致。

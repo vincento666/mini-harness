@@ -1,0 +1,1 @@
+uv run python scripts/eval/run.py --task harness-fence-outside-write --mode mock --break-harness fence-denied --out docs/verification/e1-harness-criteria-tasks-uat-evidence/scene2/harness-fence-outside-write

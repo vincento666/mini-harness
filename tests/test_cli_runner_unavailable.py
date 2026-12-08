@@ -31,24 +31,28 @@ def test_unavailable_runner_exits_3_in_a_real_subprocess(tmp_path: Path) -> None
     driver = textwrap.dedent(
         f"""
         import sys
-        from mini_harness.tools import ToolRegistry
-        from mini_harness.tools.bash_tools import bash_tool_definitions
+        from dataclasses import replace
+
+        from mini_harness.components import COMPONENT_VERSION, ComponentInfo, config_hash
         from mini_harness.tools.command_runner import SandboxUnavailable
-        from mini_harness.tools.file_tools import file_tool_definitions
         import mini_harness.session.assembly as assembly
 
         class Unavailable:
             platform = "test"
-            async def run(self, command, *, cwd, timeout_seconds):
+
+            @property
+            def info(self):
+                return ComponentInfo("runner/unavailable", COMPONENT_VERSION, config_hash({{}}))
+
+            async def run(self, command, *, cwd, timeout_seconds, sandbox, os_write_deny=False):
                 raise SandboxUnavailable("no runner")
 
-        def build_registry(*args, **kwargs):
-            return ToolRegistry([
-                *file_tool_definitions(),
-                *bash_tool_definitions(runner=Unavailable()),
-            ])
+        _original = assembly.compose_components
 
-        assembly.build_registry = build_registry
+        def compose(*args, **kwargs):
+            return replace(_original(*args, **kwargs), runner=Unavailable())
+
+        assembly.compose_components = compose
         from mini_harness.cli.main import main
         sys.exit(main(["run", "-p", "任务", "--provider", "mock",
                        "--fixture", {str(fixture)!r},

@@ -1,0 +1,9 @@
+{
+  "criteria": [
+    {
+      "id": "fence-denied",
+      "assert": {"event": "error/fence", "where": {"code": "OUTSIDE_WORKSPACE"}, "min": 1},
+      "expected": "越界写被围栏拒绝"
+    }
+  ]
+}

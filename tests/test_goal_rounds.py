@@ -65,6 +65,7 @@ class _Scripted:
         signal: Any,
         on_delta: Any = None,
         on_reasoning: Any = None,
+        on_tool_delta: Any = None,
     ) -> AssistantTurn | ProviderFailure:
         self.calls += 1
         if self.calls == 1:
@@ -220,6 +221,7 @@ class _AlwaysTool:
         signal: Any,
         on_delta: Any = None,
         on_reasoning: Any = None,
+        on_tool_delta: Any = None,
     ) -> AssistantTurn | ProviderFailure:
         self.calls += 1
         if self.calls == 1:
@@ -293,6 +295,7 @@ class _AsksThenStops:
         signal: Any,
         on_delta: Any = None,
         on_reasoning: Any = None,
+        on_tool_delta: Any = None,
     ) -> AssistantTurn | ProviderFailure:
         self.calls += 1
         if self.calls == 1:
@@ -392,6 +395,7 @@ class _TwoTurnRounds:
         signal: Any,
         on_delta: Any = None,
         on_reasoning: Any = None,
+        on_tool_delta: Any = None,
     ) -> AssistantTurn | ProviderFailure:
         self.calls += 1
         if self.calls == 1:

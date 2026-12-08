@@ -2,7 +2,7 @@
 
 **定位**：ADR-0024 说的「真实那一半」到底接哪家端点。这份文只回答一件事——跑验收、跑调优、量真实形状时用哪个模型、密钥从哪来、命令长什么样。规格在 ADR-0024 / ADR-0027，验收场次在各 change 的 `docs/verification/*.md`。
 
-**一句话**：2026-11-24 起统一用 OpenRouter 的 `qwen/qwen3.8-27b`，密钥读环境变量 `OPENROUTER_API_KEY`；`deepseek` 预设留在代码里，但不再当验收端点。
+**一句话**：2026-12-07 起统一用 OpenRouter 的 `qwen/qwen4-35b-a3b`（替换此前的 `qwen/qwen3.8-27b`），密钥读环境变量 `OPENROUTER_API_KEY`；`deepseek` 预设留在代码里，但不再当验收端点。
 
 ---
 
@@ -11,11 +11,11 @@
 | 项 | 值 |
 |---|---|
 | Base URL | `https://openrouter.ai/api/v1` |
-| 模型 | `qwen/qwen3.8-27b` |
+| 模型 | `qwen/qwen4-35b-a3b` |
 | 密钥变量 | `OPENROUTER_API_KEY` |
 | 协议 | OpenAI 兼容（`POST /chat/completions`，SSE 流式） |
 
-模型元数据（2026-11-24 查 `GET https://openrouter.ai/api/v1/models`）：上下文 1,024,000、最大输出 131,072、`supported_parameters` 含 `tools` / `tool_choice` / `stream`；价格 $0.035/M 输入、$1.5/M 输出。**支持工具调用**，所以工具循环、围栏、审批这些判据都能在这上面跑，不需要退化成纯问答。
+模型元数据（2026-12-07 查 `GET https://openrouter.ai/api/v1/models`）：上下文 1,048,576、最大输出 65,536、`supported_parameters` 含 `tools` / `tool_choice` / `reasoning_effort`；价格 $0.06/M 输入、$0.36/M 输出、缓存命中 $0.003/M。**支持工具调用**，所以工具循环、围栏、审批这些判据都能在这上面跑，不需要退化成纯问答。
 
 ## 2. 在 mini-harness 里怎么调
 
@@ -71,7 +71,7 @@ set -a && . ~/.config/minihns/openrouter.env && set +a
 curl -N https://openrouter.ai/api/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $OPENROUTER_API_KEY" \
-  -d '{"model":"qwen/qwen3.8-27b","stream":true,"messages":[{"role":"user","content":"Hello"}]}'
+  -d '{"model":"qwen/qwen4-35b-a3b","stream":true,"messages":[{"role":"user","content":"Hello"}]}'
 ```
 
 401 且 message 里写着 `No API key in the Authorization header` 就是变量没进这个进程，不是模型名或端点的问题。
@@ -85,7 +85,7 @@ curl -sS -o /dev/null -w "key=%{http_code}\n" https://openrouter.ai/api/v1/key \
   -H "Authorization: Bearer $OPENROUTER_API_KEY"
 curl -sS -w "\nchat=%{http_code}\n" https://openrouter.ai/api/v1/chat/completions \
   -H "Content-Type: application/json" -H "Authorization: Bearer $OPENROUTER_API_KEY" \
-  -d '{"model":"qwen/qwen3.8-27b","messages":[{"role":"user","content":"hi"}],"max_tokens":8}'
+  -d '{"model":"qwen/qwen4-35b-a3b","messages":[{"role":"user","content":"hi"}],"max_tokens":8}'
 ```
 
 | 读数 | 结论 | 下一步 |

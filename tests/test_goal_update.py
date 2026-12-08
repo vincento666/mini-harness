@@ -11,6 +11,7 @@ import stat
 from pathlib import Path
 from typing import Any, cast
 
+from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.goals import GoalPolicy
 from mini_harness.loop import SessionEnv
@@ -32,7 +33,10 @@ def _env(tmp_path: Path, *, armed: bool = False) -> SessionEnv:
         goal=GoalPolicy(max_rounds=8, blocked_after_consecutive_rounds=3),
     )
     env = SessionEnv(
-        provider=cast(Provider, None), log=log, registry=ToolRegistry([]), settings=settings
+        provider=cast(Provider, None),
+        log=log,
+        settings=settings,
+        components=bind_tool(DEFAULT_COMPONENTS, ToolRegistry([])),
     )
     env.goal_runtime.armed = armed
     return env

@@ -1,0 +1,8 @@
+[
+  {
+    "content": "done",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 5, "output_tokens": 2},
+    "deltas": ["do", "ne"]
+  }
+]

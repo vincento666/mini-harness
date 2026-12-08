@@ -1,0 +1,7 @@
+cp docs/verification/e1-repeat-statistics-uat-evidence/scene1/a/summary.json \
+   docs/verification/e1-repeat-statistics-uat-evidence/scene3/broken/summary.json
+# 删掉 success_ci 与 samples（一次性内联 python，见 broken/summary.json 副本）
+uv run python scripts/eval/run.py --compare \
+   docs/verification/e1-repeat-statistics-uat-evidence/scene3/broken/summary.json \
+   docs/verification/e1-repeat-statistics-uat-evidence/scene1/b/summary.json \
+   --out docs/verification/e1-repeat-statistics-uat-evidence/scene3/compare

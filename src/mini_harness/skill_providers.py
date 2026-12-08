@@ -10,7 +10,11 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Protocol
 
+from mini_harness.components import COMPONENT_VERSION, ComponentInfo, SkillCatalog, config_hash
 from mini_harness.skills import (
+    BODY_LIMIT,
+    CATALOG_BUDGET,
+    DESCRIPTION_MAX,
     Skill,
     SkillDiscovery,
     discover_skill_layer,
@@ -90,6 +94,38 @@ class SkillRegistry:
         return None
 
 
-def skills_view(registry: SkillRegistry | None, fallback: Sequence[Skill]) -> tuple[Skill, ...]:
-    """命令面与目录共用的视图：有注册表读快照，没有（裸 env / 旧测试）回落到装配快照。"""
-    return registry.snapshot().skills if registry is not None else tuple(fallback)
+class FilesystemSkillCatalog:
+    """`SkillCatalog` 的文件系统实现：逐点委托 `SkillRegistry`，不改变发现语义。"""
+
+    def __init__(self, registry: SkillRegistry) -> None:
+        self._registry = registry
+
+    @property
+    def info(self) -> ComponentInfo:
+        return ComponentInfo(
+            "skill/filesystem",
+            COMPONENT_VERSION,
+            config_hash(
+                {
+                    "description_max": DESCRIPTION_MAX,
+                    "catalog_budget": CATALOG_BUDGET,
+                    "body_limit": BODY_LIMIT,
+                }
+            ),
+        )
+
+    def snapshot(self) -> SkillDiscovery:
+        return self._registry.snapshot()
+
+    def get(self, name: str) -> str | None:
+        return self._registry.get(name)
+
+    def scoped(self, directories: Sequence[Path], source: str) -> FilesystemSkillCatalog:
+        return FilesystemSkillCatalog(
+            self._registry.scoped(FilesystemProvider.from_dirs(source, directories))
+        )
+
+
+def skills_view(catalog: SkillCatalog) -> tuple[Skill, ...]:
+    """命令面与目录共用的视图：直接读会话组件目录的快照。"""
+    return catalog.snapshot().skills

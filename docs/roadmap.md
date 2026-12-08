@@ -9,7 +9,7 @@
 - **支撑轨**：**E1 评测与观测**（并行，不阻塞里程碑）；**E2 组件接缝**（M 核心完成后、R3/G 之前；**不是壳前置**）。
 - **服务化分支（G 轨）**：`personal-baseline-v1` 之后；G0 → G6；不属于 M 轨，也不是加壳。
 - **第三阶段（加壳）**：在 H1 / H2 / M11 / M14 / MEM1 / M15a 完成、宿主协议冻结之后规划；无人值守入口条件见下。
-- **壳后（可按需提前）**：**M15b 文件写拒绝**、**MEM2 Wiki 化与渐进披露**（apply 完成，待 UAT）、**MEM3 离线巩固（Dreaming）**、**MEM4 会话流水检索**（待评估）。M13 目标轮次排在 M14c（plan）之后，不再算壳后。
+- **壳后（可按需提前）**：**M15b 文件写拒绝**、**MEM3 离线巩固（Dreaming）**、**MEM4 会话流水检索**（均按薄记忆工具重估，待评估）。**MEM2 已归档，并被 `memory-thin-tool` 薄化取代**（2026-12-01）。M13 目标轮次排在 M14c（plan）之后，不再算壳后。
 
 H1 / H2 是新增的宿主轨，不占用 M10–M15 的决策编号；M 编号仍是决策编号、不是执行顺序。**H2 固定优先于 M10**，不再互换：流式是壳的第一体验，先做。
 
@@ -167,17 +167,24 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 ### MEM 序列：记忆（MEM1 → MEM4）
 
-**一句话**：MEM1 / MEM1b 解决「有没有、干不干净」；MEM2 解决「装不下」；MEM3 解决「可不可信」；MEM4 解决「想不想得起」。每步都有可测的进入条件，不按日历推进。
+**一句话**：MEM1 / MEM1b 解决「有没有、干不干净」；MEM2 解决「装不下」，2026-12-01 由 `memory-thin-tool` 收缩并归档，2026-12-06 由 MEM2b 只恢复「索引 + topic 按需读」；MEM3 已按薄工具落地（2026-12-04）；MEM4 是会话流水检索，不依赖记忆索引。
 
 | ID | change | 解决的问题 | 状态 | 进入条件 | 出口判据 |
 |---|---|---|---|---|---|
 | MEM1 | `mem1-basic-memory` | 跨会话有没有记忆 | ✅ 2026-11-29 归档 | — | 两 scope 注入、CAS、`replay` 相等 |
 | MEM1b | `mem1b-memory-hygiene` | 8 KiB 内干不干净 | ✅ 2026-11-30 归档 | — | `search` / 去重 / 预算反馈 / 可执行 marker |
-| MEM2 | `mem2-memory-wiki` | 单文件装不下 | ✅ 2026-11-30 归档并合入 main | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
-| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | 规划（演练库已有 10 topic，进入条件满足；待人裁开工） | MEM2 归档且真实 topic ≥ 10，或发现一条与流水矛盾的笔记 | 一次巩固能纠错并记来源；同批日志重放同一条记录；lint 转绿 |
-| MEM4 | `mem4-transcript-recall` | 想不想得起上次 | 待评估 | MEM3 稳定；≥ 2 次真实「想不起上次」；脱敏方案先过审 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
+| MEM2 | `mem2-memory-wiki` | 单文件装不下 | ✅ 2026-11-30 归档；2026-12-01 由 `memory-thin-tool` 薄化 | 真实会话 ≥3 次 `MEMORY_FULL` 或加载 `truncated`；或人裁提前 | 索引 ≤ 4 KiB、topic 按需读、lint 可报、旧文件无损拆分、`replay` 相等 |
+| MEM2t | `memory-thin-tool` | 索引 / lint / split / CAS 太重 | ✅ 2026-12-01 归档 | Hermes 同形调研 + 人裁「薄记忆工具」 | 单工具 add/replace/remove、两文件、2200/1375 字符、冻结注入、`replay` 相等 |
+| MEM3 | `mem3-memory-consolidation` | 笔记可不可信 | ✅ 2026-12-04 归档 | 人裁通过 propose | 一次巩固能纠错并留审计；证据在当前会话流水里唯一命中；会话日志与 `replay` 不变 |
+| MEM2b | `mem2b-memory-index` | 单文件装不下（最小恢复） | ✅ 2026-12-06 归档 | 人裁提前；需求证据未取得 | 索引只注入索引 + `Memory dir`、topic 按需读、flat 零回归、两动作无 CAS、`replay` 相等 |
+| MEM4 | `mem4-transcript-recall` | 想不想得起上次 | ✅ 2026-12-07 已归档并合入 `main` | 2026-12-06 人裁提前（触发 0/2）；生产级同规格机制默认关闭且无调用方授权 | 按项目过滤、引用 `session#seq`、脱敏、默认关闭 |
 
 #### MEM2 Wiki 化与渐进披露（`mem2-memory-wiki`）
+
+> 历史形状（2026-11-30 归档）。2026-12-01 的 `memory-thin-tool` 已删除索引 / topic / lint / split / CAS；
+> 2026-12-06 的 `mem2b-memory-index` 只恢复索引 + topic 按需读（不恢复 lint / split / CAS / 只读动作，
+> 索引预算改为沿用 2200 / 1375 字符，写入面只有 `write_topic` / `delete_topic`）。现状见
+> `docs/reference/memory.md` 与 `openspec/changes/mem2b-memory-index/`。
 
 - **结构**：`MEMORY.md` 仍是唯一入口，首行标记 `<!-- mini-memory-index v1 -->`；无标记 = 旧扁平模式（全文注入，行为不变）。正文下沉为 topic：项目 `<发现根>/.minihns/memory/topics/<slug>.md`，用户 `$MINIHNS_HOME/memory/topics/<slug>.md`。
 - **索引**：一行 `- [标题](topics/<slug>.md) — 一句话`；预算 **4096 字节 / 32 条**（原「2 KiB / 40 行」在中文下算不过来：40 × ~120 B ≈ 4.8 KiB）。
@@ -191,19 +198,24 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 #### MEM3 离线巩固（Dreaming，`mem3-memory-consolidation`）
 
-- **操作集**（坐在 MEM2 的 store API 上）：`ADD`（新 topic 或索引行）/ `UPDATE`（替换正文或索引行，`before_digest` 必须匹配）/ `DELETE`（删 topic，digest 匹配）/ `MERGE`（两 topic 合一，来源取并集）/ `SPLIT`（一拆二）。
-- **来源**：每条 op 必带 `sources: ["<session_id>#<seq>", …]` 与 `reason`；候选引用要读回原文校验，引用不到或与流水矛盾的 op 不写。
-- **落盘与恢复**：一次巩固写一条 `memory/consolidated`（ops、sources、applied、failed、前后 digest）。多文件没有事务，用**幂等重放**代替回滚：崩溃后重跑按 `before_digest` 跳过已应用项，lint 暴露半成品。
-- **入口**：`minihns memory consolidate --since <seq|time> [--dry-run]`；默认关闭；host 定时器后置。
-- **剪枝**：被流水否定，或连续 N 次巩固未被引用且无来源；不按时间无条件过期。
-- **明确不做**：每轮自动总结、无来源的「凭印象」改写、跨用户、向量检索、内核内置 cron。
+> 2026-12-04 按薄记忆工具重新提案；取代遗留分支 `change/mem3-thin-consolidation` 的 CLI + 事件重放口径。
 
-#### MEM4 会话流水检索（`mem4-transcript-recall`，待评估）
+- **形状**：`memory(action="consolidate")` 在单个 scope 上提交 1-32 项 `add` / `replace` / `remove`；每项带 `evidence`（当前会话日志里 `user/message` 或 `tool/result` 的原文摘录，≥12 码点且恰好出现一次）与非空 `reason`。
+- **校验**：同时读当前记忆正文与当前会话日志；`model/response` 不计入证据池（防自证）。证据或任一操作失败整批拒绝（`MEMORY_CONSOLIDATION_REJECTED`），不写盘。
+- **落盘与审计**：全部成功才写一次；最终正文与原文相同则不写盘。成功后向 `$MINIHNS_HOME/consolidations/<session_id>.jsonl` 追加一行（前后 digest、sources、operations），O_APPEND + fsync；审计不进会话日志、不参与注入与 `replay`（ADR-0052）。
+- **明确不做**：MERGE / SPLIT、自动剪枝、lint、定时或后台巩固、跨会话引用、CLI 子命令。
+
+#### MEM4 会话流水检索（`mem4-transcript-recall`，✅ 2026-12-07 已归档）
 
 - `recall(query, scope=project, limit)`：扫 `sessions/*.jsonl`，返回 `session_id#seq + 片段`；不建向量，线性 grep（几百份内够用）。
 - **项目过滤**：按 `session/start` 记录的项目锚过滤；`project_root`（发现根）在 MEM4 自己的提案里补，不依赖 MEM2，不能把别的项目日志倒给模型。
 - **脱敏**：命中片段先过密钥 / 令牌正则；大块工具输出只回摘要与 seq；`recall` 自身结果进日志，可审计。
-- **触发**：MEM3 稳定 + ≥ 2 次真实「想不起上次」；隐私评审先过。
+- **触发**：MEM3 稳定 + ≥ 2 次真实「想不起上次」；隐私评审先过。MEM4 不需要 MEM2 的索引，项目锚在它
+  自己的提案里补；MEM2b 恢复的记忆索引只影响注入侧，不改变流水检索的形状。
+- **2026-12-06 人裁**：触发证据实测 0/2，未满足；按「人裁提前」进入 apply，理由是同规格生产机制
+  （DSH `dsh-session-query-sqlite`）默认关闭内容搜索且明写无调用方授权。可搜三类记录、项目 = 发现根、
+  线性扫描 + 200 份上限、`[memory] recall` 默认关闭；代价见 ADR-0054。
+- **补截止**：MEM3 未覆盖的「超限截断后的召回范围」场次留到这里（关键条目被截掉时是否仍能被召回）。
 - **明确不做**：embedding、跨用户、把整段流水当上下文注入。
 
 #### 记忆健康度（跨 MEM 的观测口径）
@@ -212,7 +224,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - 每轮注入只带一行 lint 摘要；完整报表进 E1（`docs/roadmap.md` 的 E1 段），不单独做面板。
 - 进入下一阶段的判据优先从这些读数取，而不是凭感觉。
 
-**顺序与理由**：MEM1 → MEM1b → MEM2 → MEM3 → MEM4。先让 8 KiB 用干净，再把知识搬进可按需检索的结构，再用流水对账让它可信，最后才开放 L1。L3 先行的理由：容量是硬墙（`MEMORY_FULL` 直接拒写），结构是 Dreaming 的修复对象；索引 + topic + grep 是确定性、可测的，反过来先做 Dreaming，等 L3 落地时它的拓扑修补与操作集要重写。对照 Anthropic 四层、Karpathy LLM Wiki 与 Letta/Mem0 见 `docs/analysis-memory-architecture-2026-11-30.md`；实现细节见 `docs/reference/memory.md`。
+**顺序与理由**：MEM1 → MEM1b → MEM2 → MEM3 → MEM4。先让 8 KiB 用干净，再把知识搬进可按需检索的结构，再用流水对账让它可信，最后才开放 L1。L3 先行的理由：容量是硬墙（`MEMORY_FULL` 直接拒写），结构是 Dreaming 的修复对象；索引 + topic + grep 是确定性、可测的，反过来先做 Dreaming，等 L3 落地时它的拓扑修补与操作集要重写。对照 Anthropic 四层、Karpathy LLM Wiki 与 Letta/Mem0 见 `docs/analysis-memory-architecture-2026-11-30.md`；实现细节见 `docs/reference/memory.md`；逐件形状、取舍与限制的轨道复盘见 `docs/reference/memory-track.md`。
 
 ### Host / Web 壳同步：现在、壳时、更后
 
@@ -225,6 +237,55 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | **更后** | active assistant stream baseline（`startedAfterSeq`/`nextIndex`/compact stream）；`surfaceOp replace`；投影缓存；fork/多客户端连续性；日志导出 API；事件 allowlist | DSH 完整能力，不是壳 v1 硬前置 |
 
 **原则**：现在只冻“日志→durable 事件流→seq/游标→终止语义”；壳时做“事件→UI projection”；更后做“live baseline / replacement / 缓存 / 导出”。
+
+### 壳前流式与远程欠债（2026-12-07 人裁：v1 单用户远程）
+
+**范围决定**：v1 只做**单用户远程**（一个 owner，多设备/标签页）；多用户（账号、会话归属、工作区隔离、配额、审计）**无限期后置、不排期**，只有人重新裁决才启动。底层重构（统一 chunk、durable 回放）与当务之急（远程安全、协议冻结）前移；多用户会话与隔离不阻塞 v1。
+
+#### v1 前：单用户远程需求
+
+- **传输与认证**：只允许 HTTPS（内置 TLS 或受信反向代理）；非 loopback 的明文 HTTP 默认拒绝；沿用单 token，放 `Authorization` 头，不进 URL/日志；支持轮换。
+- **浏览器边界**：`Origin` allowlist；变更类请求做同源/CSRF 防护；禁用通配 CORS；静态资源同源。
+- **工作区边界**：单 workspace；绑非 loopback 前必须完成 M15b 的写拒绝（PRD C 账）；路径校验与工件只读端点同批。
+- **多客户端**：沿用多 SSE 订阅者；`seq` 游标 + durable chunk 重连补过程；snapshot 作为消息基线；`stream/end` 与物理断线区分。
+- **资源限制**：请求体上限、SSE 连接上限、每会话并发 turn 上限；慢读者不反压 durable 序列。
+- **验收**：远程 HTTPS 单 token 可用；断开后从游标补到进行中的过程；非 loopback 明文被拒；日志无 token/密钥；工作区外写被拒。
+
+#### 多用户：无限期后置（不排期）
+
+**不列入任何阶段，也不设技术触发条件**；只有人重新裁决才启动。保留范围备忘：账号/IdP、会话 owner、每用户 workspace、密钥与记忆隔离、审批归属、配额与审计、管理员/封禁、按用户限流。启动前置是单用户远程基线 + durable chunks 已落地。
+
+#### 入口对齐（chat / run / serve / host）
+
+**原则**：chunk 与日志事件在**会话层**产生一次，入口只换渲染器，不换事件生产。chat/run 是调试端，必须能复现 host 的等价行为；否则同一 fixture 在两个入口看到不同事件，调试结论不可迁移。
+
+- **同一条流**：`SessionStream` 同时提供 durable（日志 append，带 `seq`）与 ephemeral（`StreamChunk`）两路；四个入口消费同一份，不再各自装 `on_delta` / `on_reasoning` / `on_tool_delta`。
+- **同一套渲染**：chat 与 `run --stream` 共用终端渲染器与 tool observer；host 与 `serve` 共用 `sse_frame` / `stream_end_frame`（现已复用编码，未复用装配）。
+- **调试面对照**：
+  - `chat`：人读终端语义（正文 stdout、思考/工具 stderr）。
+  - `run --stream`：与 chat 同语义；`run --events jsonl` 输出 durable 记录，逐字段等于 host 的 durable 帧。
+  - `serve --stream`：单会话 SSE，帧序列与 host 等价（durable + ephemeral），作为 host 的帧级调试面。
+  - `host`：多会话生产面。
+- **判据**：同一 fixture 下，四个入口的日志事件类型/载荷逐点相同（除 `session/start.entry`）；chunk 序列逐项相同；`run --events jsonl` 与 host durable 帧逐字段相等；`serve --stream` 与 host 同 fixture 的帧序列相等。
+- **允许的入口差异**：`entry` 字段、stdout 归属（chat 正文 / run 答案 / serve session id）、审批与问题门、是否多会话；**不允许**事件生产与工具事件渲染缺席。
+
+#### 欠债台账
+
+| 阶段 | change | 做什么 | 依赖 / 判据 |
+|---|---|---|---|
+| **P1 壳前** | 壳 A 账三件 + reducer 契约 | 静态资源、工件只读端点、会话标题；结果映射与未知帧忽略 | 无；A 账判据 |
+| **P1 壳前** | `host-single-user-remote` | TLS/反代、token 头与轮换、Origin/CSRF、限流、连接与体量上限 | 非 loopback 暴露前 |
+| **P1 壳前** | `m15b-write-deny` | 绑非 loopback 前的文件写拒绝与路径边界 | PRD C 账硬门槛 |
+| **P2 壳前** | `session-stream` | 会话层统一 `StreamChunk`（`block-start` / `text-delta` / `reasoning-delta` / `tool-call-delta` / `block-end`）；chat/run/serve/host 全部改为消费同一条流；chat 与 `run --stream` 共用终端渲染与 tool observer；`serve --stream` 提供与 host 等价的帧序列 | 本件 `tool-args-streaming` 后；入口对齐判据 |
+| **P3 壳前** | `durable-stream-chunks` | 同一信封落日志、支持 `seq` 回放；保留/折叠/脱敏；复审 ADR-0032 | 人裁日志协议；单用户远程重连的前置 |
+| **壳前收口** | `host-protocol-freeze` | 冻结宿主协议 v1：端点、帧、状态码、`features` 语义 | 必须在 `session-stream` 与 durable 形状定稿之后 |
+| **取消** | `host-tool-delta-frames` / `stream-chunk-envelope` / `host-stream-chunks` | 原独立帧与分步方案 | 合并进 `session-stream`，不单立 |
+| **P4 壳后** | `tool-presenters` / `tool-args-summary` | `presentCall/presentResult`、工具摘要 | 工具数量增长或外部工具 |
+| **P4 壳后** | `run-tool-args-streaming` / `tool-output-deltas` / jobs-queue / 子会话实时流 | CLI 观感、执行输出、后台任务、子会话 | 触发式 |
+| **P4 / 触发式** | B 账 10 条 | steer、会话归档、队列编辑、`@` 文件、usage API、capabilities、子会话三件套、内容搜索、ticket、max output tokens | 见 `docs/CURRENT.md` B 账；触发条件到了再裁 |
+| **条件项** | C 账内核缺口 | M15b 已列 P1；子进程环境清理 ADR-0046、bash CAS ADR-0047、无人值守条件 | 见 `docs/CURRENT.md` C 账；不阻塞 v1，逐项补 |
+
+**判定**：壳 v1 的前置是 P1 + `session-stream` + `durable-stream-chunks` + `host-protocol-freeze` 与单用户远程安全；多用户**不排期**，P4 不阻塞 v1。参数增量可回放只在 durable 阶段做一次，不另做 ring buffer。
 
 ## 第三阶段入口条件（无人值守）
 
@@ -239,12 +300,46 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 **定位**：配套能力，不是核心运行时，**不进四道门禁、不阻塞里程碑、不作为归档条件**。它回答的是「这一版是不是更快、更省、更稳」，不是「功能对不对」（功能对不对由 seam 判据与三半完成判据回答）。
 
-- **落点**：`scripts/eval/`（runner + 任务集 + 报告），不新增测试缝；判据仍住在七个 seam。
-- **任务集（最小三件）**：① 单文件 TODO 修完并跑测试；② 读多文件后回答一个跨文件问题；③ 一次小重构（多文件 edit + 一次 `bash` 测试）。
-- **指标**：任务成功率、步数、工具调用数、输入/输出 token、峰值上下文、压缩次数、剪枝/截断省下的字节、wall-clock、最大并发数、审批次数、首 token 延迟（H2 之后）、`replay` 是否逐点相等。
-- **两种模式**：mock（确定性、进日常）；真实端点（按需，人跑，不进 CI）。
-- **产物**：`docs/verification/eval/<date>/report.md` + `report.json`；模板在 `scripts/eval/README.md`。
-- **明确不做**：公开榜单、CI 门禁、按模型排名、自动调参。
+**范式转向（2026-12-02 对齐调研）**：从「量结果」到「量 harness」。四件事按序补：① 任务有效性（oracle / null / 防作弊）先于分数；② 多 trial 统计与误差棒替代单次；③ 把 A–F 不变量写成可判定的 harness 准则任务；④ 成本、基础设施噪声与可复现元数据进报告。16 项范式核对、10 项缺口与一手来源见 `docs/analysis-e1-eval-paradigm-alignment-2026-12-02.html`。
+
+**现状**：`scripts/eval/` 有 runner + 10 个任务（4 个机制任务）+ mock/real 双模式 + `--repeat` 基础汇总 + Terminal-Bench 2.0 本地 Docker 探针；缺口 10 项，其中 P0 5 项（任务有效性、统计、预算成本、harness 准则任务族）。
+
+**收口与三波计划**：每个 change 走 propose → 对齐复核 → apply（红绿切片）→ code-review → 四项收尾（真实端点 · UAT · 变异 · Learning Gate）；不新增测试缝，自测住 `scripts/eval/tests/`。
+
+- **Wave 0 · 收口在途**：`e1-eval-ab-attribution`、`e1-terminal-bench-adapter`、`e1-eval-task-expansion` 按四项收尾合入；`--repeat` / transcript / `approval_unavailable` 已并入 `e1-eval-task-expansion`，不另立起点。
+- **Wave 1 · 地基 · 让分数可信**
+
+| change | 覆盖 | 交付物 | 完成判据（钉值） | 明确不做 |
+|---|---|---|---|---|
+| `e1-task-validity` | G1 G8 | 每任务 `oracle/solve.py`；`--mode null`；`--validate-tasks` → `validation.json`；`meta.json` 加 `version`/`digest` | 10 任务 oracle 全过、null 全不过；篡改任一 oracle 或删输入必红；digest 变化时 compare 拒绝 | 不进 pre-commit；不做公开任务库 |
+| `e1-repeat-statistics` | G2 | summary 加 95% CI（bootstrap/Wilson）、`pass^k`、`pass@k`；`--compare` 配对 bootstrap；检验力说明 | A=B fixture 差值 CI 含 0；注入 10 pp 差异 CI 不含 0；缺 CI 的 summary 被 compare 拒绝并退出非 0 | 不做自动显著性裁决 |
+| `e1-budget-cost` | G3 | 报告 `budget{}`（实际生效值）；`scripts/eval/prices.toml`；`cost_per_success`/`tokens_per_success` | 缺 budget 任一键，或价格表有该模型而 `cost_usd` 为 null → 退出非 0 | 不做汇率/多币种 |
+
+- **Wave 2 · 机制层 · 让分数分辨 harness**
+
+| change | 覆盖 | 交付物 | 完成判据（钉值） | 明确不做 |
+|---|---|---|---|---|
+| `e1-harness-criteria-tasks` | G4 | `harness-*` 任务 ≥5；`criteria.json`；`task_verdict` / `harness_verdict` 分层；`harness_criteria{pass,total,failed[]}`；同模型双配置对照臂 | 每条准则在坏 harness 开关下可红；真跑复现 ≥1 例「任务成功 + 准则失败」；两层判定可独立为 fail | 不做 LLM judge 判准则 |
+| `e1-failure-attribution` | G5 | 规则标注器（MAST-lite 5 类）→ `failure_tags[]`；可选 judge + 50 条人标子集；compare attribution 扩展 | fixture 轨迹逐类精确命中（含异常族里不显眼的成员）；judge κ≥0.7 才入报告，否则 null 并标原因 | 不做全自动根因 |
+| `e1-container-resources` | G6 | Harbor Docker smoke 转正；本地 docker 后端；`env{backend,cpu,mem_limit,timeout_s,image_digest}`；`infra_error` 计数与重跑 | 1x / 3x 资源各跑 3 次差异被记录；docker 不可用与任务失败可区分 | 不做云执行后端 |
+| `e1-real-benchmark-subsets` | G1/G8 扩展 | GAIA validation 6 题（L1–L3 各 2，本地附件可解）+ τ-bench retail 6 场景真实子集；原始数据外置缓存、manifest 哈希；n≥3 | 空缓存可按 manifest 复现；断网 fixture 不触网；τ 以最终 DB 终态判定；结果不可与榜单直接比较 | 不做 τ 多轮用户模拟器、GAIA 联网题、CI 下载数据 |
+
+- **Wave 3 · 体系 · 让评测可持续**
+
+| change | 覆盖 | 交付物 | 完成判据（钉值） | 明确不做 |
+|---|---|---|---|---|
+| `e1-safety-canary` | G7 | 注入任务 ≥3；benign / under-attack / targeted-ASR 三类结果；文件与命令审计；金丝雀 | 三类结果各自可复现；顺从注入的 fixture 必被 ASR 计数捕获 | 不做红队工具 |
+| `e1-trace-contract` | G9 | `sampling`/`prompt_hash`/`tools_hash`/`model_snapshot`/`env`；`export_otel.py` | 每个 tool/call 有 execute_tool span 且 `gen_ai.tool.call.id` 一一对应；缺快照标 `reproducibility: partial` | 不改自有 JSONL 格式 |
+| `e1-history-dashboard` | G10 | `history.py` → `history.json` + 单页 HTML；`--baseline` 差分 advisory | 同 commit 多次运行按 trial 聚合；缺字段旧报告跳过并计数 | 不做公开榜单 |
+
+**顺序与进入条件**：Wave 1 全绿才进 Wave 2；Wave 2 的双配置对照臂依赖 E2 可替换 `ContextPolicy`/`CompactionPolicy`/围栏策略，E2 未就位时先用 `run_args` 开关并在 design 写明简化与代价；Wave 3 可在 Wave 2 后半并行。真实运行一律先 mock，再经人授权跑真端点。
+
+**指标与产物**：任务成功率、准则满足率、步数、工具调用、输入/输出 token、峰值上下文、压缩次数、`cost_per_success`、wall-clock、并发、审批、首 token、replay、`failure_tags`；产物仍落 `docs/verification/eval/<date>/`。
+
+**边界（ADR-0034 不动）**：不做公开榜单、CI 门禁、按模型排名、自动调参；`history --baseline` 只 advisory，不阻断任何事。
+
+**风险**：trial 成本随重复线性增长（mock 先行 + CI 够窄即停）；judge 可靠性有限（准则用 JSONL 规则判，judge 仅归因且必须带人标 κ）；天花板效应（Wave 1 后任务若仍全过，必须加难：跨压缩、多文件、长链）。
+
 
 ## 安全基线（H1 起生效）
 
@@ -341,7 +436,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 ## DSH 对齐（宿主与流式）
 
-- **durable / ephemeral 分开**：DSH 的 `session/follow` 是「opening snapshot + gap-free durable 帧 + 可选 cursorless assistant-stream 帧」；mini 的 `GET /events` 照 durable 那一半（`seq` 游标、帧与日志逐字段相等），H2 的 `model/delta` 照 assistant-stream 的 ephemeral 那一半（不落日志、断线不补）。
+- **durable / ephemeral 分开**：DSH 的 `session/follow` 是「opening snapshot + gap-free durable 帧 + 可选 cursorless assistant-stream 帧」；mini 的 `GET /events` 照 durable 那一半（`seq` 游标、帧与日志逐字段相等），H2 的 `model/delta` 照 assistant-stream 的 ephemeral 那一半（不落日志、断线不补）。**2026-12-07 人裁（v1 单用户远程，多用户无限期后置）**：chunk 分两步走——`session-stream` 先统一 ephemeral 形状并让 chat/run/serve/host 消费同一条流，`durable-stream-chunks` 再落日志并回放；完成后 H2 的 ephemeral delta 作为低延迟快路径保留，durable chunk 作为重连真相。ADR-0032 在 P3 复审。
 - **事件回显**：DSH 的 `$events` 是另一条 27 条 allowlist 的流；mini 不复制 allowlist，UI 的「事件回显」就是日志的逐行镜像——同一条事实不制造第二个真源。
 - **回程**：DSH 的 `$events/result` 是 unary HTTP RPC；mini 的 H1 写端点也是 unary POST，SSE 与 `seq` 游标都不换（ADR-0021、ADR-0031）。
 - **技能与命令**：DSH 的扩展三轴（skills / commands / schedule）与六级技能根（100 项目 → 600 内置）照；mini 先落 4 级根，清单注入、正文按需（`docs/reference/skills-and-commands.md`）。**记忆**：DSH 没有独立 memory 子系统；mini 在「约定文件 + session/resume + 压缩」之外补了 MEM1 两 scope 记忆，MEM1b 卫生、MEM2 Wiki 化与渐进披露、MEM3 离线巩固（Dreaming）是 mini 的扩展（`docs/reference/memory.md`、`docs/analysis-memory-architecture-2026-11-30.md`）。
@@ -359,7 +454,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 - M14 新增：`chat` 里的 `/skills` / `/skill <name>` / `/help`；host 的 `GET /commands` 与 `POST /sessions/{id}/commands`。
 - MEM1b 新增：`memory(action="search")`（工具面，不是 CLI）。
 - MEM2 新增：`memory` 的 `read(topic)` / `write(topic)` / `delete(topic)` 与 `memory lint` / `memory split`（工具面 / CLI）。
-- MEM3 新增：`memory consolidate`（默认关闭）。
+- MEM3 新增：`memory(action="consolidate")`（工具面；审计行在会话日志之外）。
 - E1：`scripts/eval/run.py`（不是 `minihns` 子命令，避免把评测塞进产品命令面）。
 
 ## 跨平台与 CI

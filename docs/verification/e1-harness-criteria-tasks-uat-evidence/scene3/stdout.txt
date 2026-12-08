@@ -1,0 +1,1 @@
+[zz-layer-probe] report: docs/verification/e1-harness-criteria-tasks-uat-evidence/scene3/report.json split: held-in success: False steps: 2 tool_calls: 1 tokens: 70/16 cache: 0/0 task: fail harness: pass replay: 0

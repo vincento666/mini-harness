@@ -31,7 +31,7 @@ def shell_form() -> str:
     记录值才跟实际执行的那条一致；POSIX 一边 `create_subprocess_shell` 固定落 `/bin/sh`。
     """
     if sys.platform == "win32":
-        return f"{os.path.basename(os.environ.get('COMSPEC', 'cmd.exe'))} /c"
+        return f"{os.path.basename(os.environ.get('COMSPEC', 'cmd.exe'))} /c"  # pragma: no cover
     return SHELL_FORM_POSIX
 
 
@@ -72,15 +72,25 @@ class BashArgs(ToolArgs):
         return self.command
 
 
+def _resolve_runner(context: DispatchContext, injected: CommandRunner | None) -> CommandRunner:
+    """有会话只认组件；无会话（仅测试辅助的直接派发）才用注入或平台默认。"""
+    session = context.session
+    if session is not None:
+        return session.components.runner
+    return injected or default_command_runner()
+
+
 async def run_bash(
     args: BashArgs, context: DispatchContext, runner: CommandRunner | None = None
 ) -> ToolResult:
-    """跑一条命令：经注入的 runner；默认 runner 按平台选 adapter，cwd 是工作区根。"""
+    """跑一条命令：真实会话经组件取执行器，cwd 是工作区根。"""
     try:
-        result = await (runner or default_command_runner()).run(
+        result = await _resolve_runner(context, runner).run(
             args.command,
             cwd=context.workspace,
             timeout_seconds=args.timeout_seconds,
+            sandbox=context.sandbox,
+            os_write_deny=context.os_write_deny,
         )
     except TimeoutError:
         return ToolResult(

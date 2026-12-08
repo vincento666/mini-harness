@@ -19,6 +19,7 @@ from typing import NoReturn
 from mini_harness.cli.host import DEFAULT_HOST_PORT, host_main
 from mini_harness.cli.serve import DEFAULT_HOST, DEFAULT_PORT, SERVE_HOSTS, BindFailure, ServeServer
 from mini_harness.commands import RESERVED, command_catalog, direct_skill, execute_command
+from mini_harness.components import SessionComponents
 from mini_harness.config.load import ConfigFailure, discover_config, load_config
 from mini_harness.events import (
     EventLog,
@@ -68,17 +69,9 @@ from mini_harness.loop.settings import (
     DEFAULT_SANDBOX,
     DEFAULT_WINDOW,
 )
-from mini_harness.memory import (
-    SCOPES,
-    MemoryAlreadyIndexed,
-    MemorySplitRejected,
-    MemoryTooLarge,
-    default_memory_store,
-    lint_memory,
-    split_memory,
-)
+from mini_harness.loop.turn_loop import StepEndSink
 from mini_harness.metering import collect_usage, pricing_from
-from mini_harness.provider.contract import Provider
+from mini_harness.provider.contract import Provider, ReasoningSink, StepDeltaSink
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
@@ -88,14 +81,12 @@ from mini_harness.session.assembly import (
     assemble,
     request_from_args,
 )
-from mini_harness.skill_providers import SkillRegistry, skills_view
-from mini_harness.skills import skill_content
-from mini_harness.tools import ToolRegistry
+from mini_harness.skill_providers import skills_view
+from mini_harness.skills import skill_content_body
 from mini_harness.tools.fences import STDIN_QUESTION_GATE
 from mini_harness.tools.process_containment import sigterm_cleanup
 
 EXIT_OK = 0
-EXIT_MEMORY_FINDINGS = 1
 EXIT_FENCE_DENIED = 3
 EXIT_CONTEXT_WINDOW_EXCEEDED = 4
 EXIT_ABORTED = 5
@@ -228,6 +219,14 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
         default=None,
         help=f"围栏档位。默认 {DEFAULT_SANDBOX}。",
     )
+    parser.add_argument(
+        "--os-write-deny",
+        action="store_true",
+        help=(
+            "给 bash 子进程加一层 OS 文件写拒绝：只允许写工作区、系统临时目录与 /dev/null。"
+            "默认关；开启时启动期探针不通过就退出 2（Windows 与未装 bwrap 的 Linux 不可用）。"
+        ),
+    )
     parser.add_argument("--yes", action="store_true")
 
 
@@ -242,6 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     run = subcommands.add_parser("run", help="跑完一个 session", parents=[shared])
     run.add_argument("-p", "--prompt", default=None)
     run.add_argument("--events", choices=("jsonl",), default=None)
+    run.add_argument("--stream", action="store_true")
 
     # `serve` 的 flag 表是 run 的表减去 `--events`、加上 `--host` 与 `--port`（event-stream 规格）；
     # M7 只有 HTTP 这一种传输，`--http` 是它的装饰：带不带它跑的是同一个会话（人裁决）。
@@ -261,6 +261,15 @@ def build_parser() -> argparse.ArgumentParser:
     host.add_argument("--host", default=DEFAULT_HOST)
     host.add_argument("--allow-danger-full-access", action="store_true")
     host.add_argument("--allow-auto-approval", action="store_true")
+    host.add_argument("--tls-cert", default=None)
+    host.add_argument("--tls-key", default=None)
+    host.add_argument(
+        "--trusted-host",
+        action="append",
+        default=[],
+        metavar="AUTHORITY",
+        help="信任的 Host authority（host 或 host:port），可重复；给定时按远程可达处理。",
+    )
 
     # `chat` 没有 `-p/--prompt`，也没有 `--events`：一个会话的人话从 stdin 按行进来，
     # stdout 上只有模型回复正文与提示符（chat-repl 规格）。
@@ -288,18 +297,6 @@ def build_parser() -> argparse.ArgumentParser:
     goal.add_argument("action", choices=("show", "edit", "clear"), nargs="?", default="show")
     goal.add_argument("--max-rounds", type=int, default=None)
     goal.add_argument("objective", nargs="*", help="新的目标正文（整段替换）")
-
-    # `memory` 是离线维护入口：项目锚当前目录（与 `run` 的默认发现根一致），用户锚 MINIHNS_HOME。
-    memory = subcommands.add_parser("memory", help="检查或迁移跨会话记忆（离线）")
-    memory_sub = memory.add_subparsers(dest="memory_action", required=True)
-    memory_lint = memory_sub.add_parser("lint", help="只读检查索引、topic 与 marker")
-    memory_lint.add_argument("--scope", choices=SCOPES, default=None)
-    memory_lint.add_argument("--json", action="store_true")
-    memory_split = memory_sub.add_parser("split", help="把扁平 MEMORY.md 拆成索引 + topic")
-    memory_split.add_argument("--scope", choices=SCOPES, required=True)
-    mode = memory_split.add_mutually_exclusive_group()
-    mode.add_argument("--dry-run", action="store_true", help="只打印计划（默认）")
-    mode.add_argument("--write", action="store_true", help="写 topic 与索引")
     return parser
 
 
@@ -325,6 +322,14 @@ def sigint_handler(cancel: asyncio.Event) -> Callable[[int, FrameType | None], N
     return handle
 
 
+async def _noop_delta(_step_id: str, _text: str) -> None:
+    return
+
+
+async def _noop_reasoning(_step_id: str, _index: int, _text: str) -> None:
+    return
+
+
 async def _await_session(
     *,
     prompt: str,
@@ -332,8 +337,10 @@ async def _await_session(
     provider: Provider,
     settings: SessionSettings,
     log: EventLog,
-    registry: ToolRegistry,
-    skills_registry: SkillRegistry | None = None,
+    components: SessionComponents,
+    on_delta: StepDeltaSink | None = None,
+    on_reasoning: ReasoningSink | None = None,
+    on_step_end: StepEndSink | None = None,
 ) -> RunOutcome:
     """装好 Ctrl-C 处理器再跑内核：Ctrl-C 是取消，不是崩溃。"""
     cancel = asyncio.Event()
@@ -345,10 +352,12 @@ async def _await_session(
             entry=entry,
             provider=provider,
             log=log,
-            registry=registry,
             settings=settings,
+            components=components,
             cancel=cancel,
-            skills_registry=skills_registry,
+            on_delta=on_delta,
+            on_reasoning=on_reasoning,
+            on_step_end=on_step_end,
         )
     finally:
         signal.signal(signal.SIGINT, previous)
@@ -374,6 +383,20 @@ def _run(args: argparse.Namespace) -> int:
         return _report_failure(prepared.code, prepared.detail, prepared.exit_code)
 
     print(f"工作区 {prepared.settings.workspace}", file=sys.stderr)
+
+    # `--stream` 是 opt-in：默认不装 sink，日志与 stdout 契约与加它之前逐点一致。
+    # `--events jsonl` 仍只让 stdout 出 durable 日志：装 no-op sink 只为让日志拿到
+    # durable 首 token，不把正文增量写出去。
+    renderer = _ChatStreamRenderer() if args.stream and args.events != "jsonl" else None
+    if renderer is not None:
+        on_delta: StepDeltaSink | None = renderer.text
+        on_reasoning: ReasoningSink | None = renderer.reasoning
+        on_step_end: StepEndSink | None = renderer.on_step_end
+    elif args.stream:
+        on_delta, on_reasoning, on_step_end = _noop_delta, _noop_reasoning, None
+    else:
+        on_delta = on_reasoning = on_step_end = None
+
     with sigterm_cleanup():
         outcome = asyncio.run(
             _await_session(
@@ -382,10 +405,15 @@ def _run(args: argparse.Namespace) -> int:
                 provider=prepared.provider,
                 settings=prepared.settings,
                 log=prepared.log,
-                registry=prepared.registry,
-                skills_registry=prepared.skills_registry,
+                components=prepared.components,
+                on_delta=on_delta,
+                on_reasoning=on_reasoning,
+                on_step_end=on_step_end,
             )
         )
+    if renderer is not None:
+        # 轮末收行：正文没换行时补一个，session id 另起一行。
+        renderer.finish_turn()
 
     exit_code = exit_code_for(outcome)
     if outcome.stop_reason not in STOP_REASONS:
@@ -460,7 +488,7 @@ async def _serve_session(*, args: argparse.Namespace, prompt: str) -> int:
             provider=prepared.provider,
             settings=prepared.settings,
             log=prepared.log,
-            registry=prepared.registry,
+            components=prepared.components,
         )
     finally:
         # 先让事件流跟到收尾，再结束监听：`cleanup()` 等在跑的处理器返回。
@@ -520,8 +548,14 @@ def _suppress_sigint(signum: int, frame: FrameType | None) -> None:
     return None
 
 
-def _tool_observer() -> Callable[[EventRecord], None]:
-    """把 append 的 tool 事件投影成 stderr 行；observer 不参与落账。"""
+def _tool_observer(
+    renderer: _ChatStreamRenderer | None = None,
+) -> Callable[[EventRecord], None]:
+    """把 append 的 tool 事件投影成 stderr 行；observer 不参与落账。
+
+    给了 `renderer`（只有 chat 的流式入口给）时，`tool/call` 先问它该调用是否已经
+    以参数片段开过行：开过就只收行，不再重打完整规范 JSON（tool-args-streaming）。
+    """
     names: dict[str, str] = {}
 
     def observe(event: EventRecord) -> None:
@@ -531,6 +565,8 @@ def _tool_observer() -> Callable[[EventRecord], None]:
         if event.type == "tool/call":
             name = str(event.payload.get("name", "?"))
             names[call_id] = name
+            if renderer is not None and renderer.claim_tool(call_id):
+                return
             arguments = json.dumps(
                 event.payload.get("arguments", {}), ensure_ascii=False, sort_keys=True
             )
@@ -555,6 +591,8 @@ class _ChatStreamRenderer:
     它只碰 stdout/stderr，不读日志、不判停止理由、不碰事件（design D3）。
     `already_shown` 同时是「本会话哪些步已经显示过」，轮末投影据此去重。
     思考走 stderr 且只打一次 `[thinking] `：思考不进 stdout 正文（merge-reasoning-stream D2）。
+    工具参数片段走 stderr 的 `[tool] <name> <片段>` 行（tool-args-streaming）：原样追加，
+    按 `tool_call_id` 认领；没有片段的调用仍由 `_tool_observer` 打完整规范行。
     """
 
     def __init__(self) -> None:
@@ -565,12 +603,33 @@ class _ChatStreamRenderer:
         self._thought = False
         # 正文开始后攒住的纯空白增量；下一个可见增量到达时写出，轮末没接上的按尾随空白丢弃。
         self._pending_ws = ""
+        # 最近一次写 stderr/stdout 之后是否还停在没有换行的一行上：工具行开在正文后面时先换行。
+        self._line_open = False
+        # 流式工具行的本步状态：`_tool_step` 变了就整组清空（片段以步为作用域）。
+        self._tool_step: str | None = None
+        self._tool_open = False
+        self._tool_row_id: str | None = None
+        self._tool_row_index: int | None = None
+        self._tool_row_ids: set[str] = set()
+        self._tool_row_indices: set[int] = set()
+        self._tool_seen_indices: set[int] = set()
+        self._tool_no_id_indices: set[int] = set()
+        self._tool_failed = False
+
+    def _stderr(self, text: str) -> None:
+        sys.stderr.write(text)
+        sys.stderr.flush()
+        self._line_open = not text.endswith("\n")
+
+    def _stdout(self, text: str) -> None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        self._line_open = not text.endswith("\n")
 
     def _close_thinking(self) -> None:
         """思考段收尾：换行，把 stderr 上那一行封住。"""
         if self._thinking:
-            sys.stderr.write("\n")
-            sys.stderr.flush()
+            self._stderr("\n")
             self._thinking = False
 
     def _mark(self) -> None:
@@ -581,9 +640,79 @@ class _ChatStreamRenderer:
         if self._marked:
             return
         self._close_thinking()
-        sys.stderr.write("[answer]\n")
-        sys.stderr.flush()
+        self._stderr("[answer]\n")
         self._marked = True
+
+    def _tool_step_scope(self, step_id: str) -> None:
+        """片段以步为作用域：换步时先收上一行，再清空本步的工具行状态。"""
+        if self._tool_step is None:
+            self._tool_step = step_id
+            return
+        if self._tool_step == step_id:
+            return
+        self._close_tool_row()
+        self._tool_step = step_id
+        self._tool_row_id = None
+        self._tool_row_index = None
+        self._tool_row_ids = set()
+        self._tool_row_indices = set()
+        self._tool_seen_indices = set()
+        self._tool_no_id_indices = set()
+        self._tool_failed = False
+
+    def _close_tool_row(self) -> None:
+        """封住正在写的工具行；块尾已经是换行时不重复补（避免空行）。"""
+        if not self._tool_open:
+            return
+        if self._line_open:
+            self._stderr("\n")
+        self._tool_open = False
+        self._tool_row_id = None
+        self._tool_row_index = None
+
+    def _open_tool_row(self, index: int, call_id: str, name: str, fragment: str) -> None:
+        if self._line_open:
+            self._stderr("\n")
+        self._stderr(f"[tool] {name or '?'} {fragment}")
+        self._tool_open = True
+        self._tool_row_id = call_id
+        self._tool_row_index = index
+        self._tool_row_ids.add(call_id)
+        self._tool_row_indices.add(index)
+
+    async def tool_delta(
+        self, step_id: str, index: int, call_id: str, name: str, fragment: str
+    ) -> None:
+        """工具参数片段：按 index 分行，原样追加；不开行 / 交错 / 空片段的边界见 design §1.3。"""
+        self._tool_step_scope(step_id)
+        if self._tool_failed or index in self._tool_no_id_indices:
+            return
+        if index not in self._tool_seen_indices:
+            self._tool_seen_indices.add(index)
+            if not call_id:
+                # 第一段没有 id 的调用永不开行：后面拿到 id 也不补开（否则显示缺前缀的 JSON）。
+                self._tool_no_id_indices.add(index)
+                return
+        if not fragment:
+            return
+        if self._tool_open and index == self._tool_row_index:
+            self._stderr(fragment)
+            return
+        if self._tool_open:
+            self._close_tool_row()
+        if index in self._tool_row_indices:
+            # 交错回到已开过的行：本步停止再开流式行，所有调用回落成完整规范行。
+            self._tool_failed = True
+            self._tool_row_ids = set()
+            return
+        self._open_tool_row(index, call_id, name, fragment)
+
+    def claim_tool(self, call_id: str) -> bool:
+        """`tool/call` 认领已流式的行：已开行则只收行、不再打规范 JSON。"""
+        if self._tool_failed or call_id not in self._tool_row_ids:
+            return False
+        self._close_tool_row()
+        return True
 
     async def reasoning(self, step_id: str, index: int, text: str) -> None:
         """思考增量走 stderr，每步第一次打 `[thinking]` 头行；正文开始前的思考先收行。
@@ -594,21 +723,20 @@ class _ChatStreamRenderer:
         """
         if not text:
             return
+        self._close_tool_row()
         if self._marked:
             # 同一轮里正文已开始又来了思考：换行分开，不把两段粘在一起。
-            sys.stderr.write("\n")
-            sys.stderr.flush()
+            self._stderr("\n")
             self._marked = False
         if not self._thinking:
             if not self._thought:
                 text = text.lstrip()
                 if not text:
                     return
-            sys.stderr.write("[thinking]\n")
+            self._stderr("[thinking]\n")
             self._thinking = True
             self._thought = True
-        sys.stderr.write(text)
-        sys.stderr.flush()
+        self._stderr(text)
 
     async def text(self, step_id: str, text: str) -> None:
         """正文增量写 stdout。首尾空白只在**渲染投影**裁掉，日志保持 provider 原文。
@@ -625,12 +753,12 @@ class _ChatStreamRenderer:
             return
         if not self._wrote:
             text = text.lstrip()
+        self._close_tool_row()
         self._mark()
         if self._pending_ws:
-            sys.stdout.write(self._pending_ws)
+            self._stdout(self._pending_ws)
             self._pending_ws = ""
-        sys.stdout.write(text)
-        sys.stdout.flush()
+        self._stdout(text)
         self._wrote = True
         self.already_shown.add(step_id)
 
@@ -641,35 +769,40 @@ class _ChatStreamRenderer:
         """
         if step_id in self.already_shown or not content.strip():
             return
+        self._close_tool_row()
         self._close_thinking()
         if not self._wrote:
             # 回退是本轮第一段可见正文：与流式同口径裁前导空白（尾随不裁——它可能不是
             # 本轮最后一段，裁了会把后续步粘上来）。
             content = content.lstrip()
-        sys.stdout.write(content)
-        sys.stdout.flush()
+        self._stdout(content)
         self._wrote = True
         self.already_shown.add(step_id)
 
     def finish_turn(self) -> None:
-        """一轮结束：写过正文才换行，并重置 `[answer]`/`[thinking]` 标记——目标连续多轮各占一行。
+        """一轮结束：先收工具行，再写过正文才换行，并重置 `[answer]`/`[thinking]` 标记。
 
         只有思考流、正文走步末回退的那一轮补一个 `[answer]` 头行：屏幕上要分得清思考与回答
         （纯无增量的步仍不打标记，spec「空 delta 不触发标记」不变）。先封住思考行再补标记，
         不让正文标记插进还没收行的思考流中间。
         """
+        self._close_tool_row()
         self._close_thinking()
         self._pending_ws = ""  # 轮末还没接上可见增量的空白按尾随空白丢弃（trim）。
         if self._wrote and not self._marked and self._thought:
-            sys.stderr.write("[answer]\n")
-            sys.stderr.flush()
+            self._stderr("[answer]\n")
             self._marked = True
         if self._wrote:
-            sys.stdout.write("\n")
-            sys.stdout.flush()
+            self._stdout("\n")
         self._marked = False
         self._wrote = False
         self._thought = False
+        self._tool_step = None
+        self._tool_row_ids = set()
+        self._tool_row_indices = set()
+        self._tool_seen_indices = set()
+        self._tool_no_id_indices = set()
+        self._tool_failed = False
 
 
 def _print_new_replies(
@@ -752,15 +885,20 @@ def _print_shadow_feedback(log: EventLog, through: int) -> tuple[int, LogReadFai
 
 def _run_chat_command(prepared: Prepared, text: str, env: SessionEnv | None = None) -> str | None:
     """一条斜杠命令；返回非 None 表示它展开成了一条要开轮的用户消息。"""
-    skills = skills_view(prepared.skills_registry, prepared.settings.skills)
+    catalog = prepared.components.skill
+    skills = skills_view(catalog)
     name, _, arguments = text[1:].partition(" ")
     if name == "help":
-        catalog = command_catalog(skills)
-        listing = " / ".join(f"/{command.name}" for command in catalog)
+        catalog_specs = command_catalog(skills)
+        listing = " / ".join(f"/{command.name}" for command in catalog_specs)
         print(f"命令：{listing}")
         return None
     skill = direct_skill(name, skills)
     if skill is not None:
+        body = catalog.get(skill.name)
+        if body is None:
+            print(f"读不出技能正文：{name}", file=sys.stderr)
+            return None
         command_id = uuid.uuid4().hex
         prepared.log.append(
             "command/run", {"command_id": command_id, "name": name, "raw_input": text}
@@ -770,7 +908,7 @@ def _run_chat_command(prepared: Prepared, text: str, env: SessionEnv | None = No
             {"command_id": command_id, "ok": True, "text": f"已加载技能 {name}"},
         )
         instruction = arguments.strip() or f"（用户调用了技能 {name}，请按技能执行。）"
-        return skill_content(skill, instruction)
+        return skill_content_body(skill, body, instruction)
     if name not in RESERVED:
         print(f"未知命令：/{name}", file=sys.stderr)
         return None
@@ -782,7 +920,7 @@ def _run_chat_command(prepared: Prepared, text: str, env: SessionEnv | None = No
     outcome = execute_command(
         name,
         arguments,
-        skills,
+        catalog,
         [] if isinstance(records, LogReadFailure) else records,
         env,
     )
@@ -827,17 +965,12 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     env = SessionEnv(
         provider=prepared.provider,
         log=prepared.log,
-        registry=prepared.registry,
         settings=prepared.settings,
-        skills_registry=prepared.skills_registry,
-        memory=default_memory_store(
-            workspace=prepared.settings.workspace,
-            discovery_workspace=prepared.settings.discovery_workspace,
-            environ=os.environ,
-        ),
+        components=prepared.components,
         question_gate=STDIN_QUESTION_GATE,
         on_delta=renderer.text if renderer is not None else None,
         on_reasoning=renderer.reasoning if renderer is not None else None,
+        on_tool_delta=renderer.tool_delta if renderer is not None else None,
         on_step_end=renderer.on_step_end if renderer is not None else None,
     )
     if not prepared.resumed:
@@ -851,7 +984,7 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     print(f"会话 {prepared.log.session_id}", file=sys.stderr)
     # 工作区走 stderr（design D4）：默认模式下产物落在会话专属目录，人要知道在哪找。
     print(f"工作区 {prepared.settings.workspace}", file=sys.stderr)
-    prepared.log.subscribe(_tool_observer())
+    prepared.log.subscribe(_tool_observer(renderer))
 
     turns = 0
     turn_index = 1
@@ -1159,53 +1292,6 @@ def _goal(args: argparse.Namespace) -> int:
     return 0
 
 
-def _memory(args: argparse.Namespace) -> int:
-    if args.memory_action == "split":
-        return _memory_split(args)
-    return _memory_lint(args)
-
-
-def _memory_split(args: argparse.Namespace) -> int:
-    """`minihns memory split`：默认 dry-run；拒绝与失败都返回非零且不写 MEMORY.md。"""
-    store = default_memory_store(workspace=Path.cwd(), discovery_workspace=None, environ=os.environ)
-    scope: str = args.scope
-    dry_run = not args.write
-    try:
-        plan = split_memory(store, scope, dry_run=dry_run)
-    except MemoryAlreadyIndexed as error:
-        print(f"MEMORY_ALREADY_INDEXED: {error}", file=sys.stderr)
-        return EXIT_MEMORY_FINDINGS
-    except (MemorySplitRejected, MemoryTooLarge, OSError) as error:
-        print(f"split 拒绝：{error}", file=sys.stderr)
-        return EXIT_MEMORY_FINDINGS
-    for entry in plan.entries:
-        print(f"{entry.label} → {entry.slug} ({len(entry.body.encode('utf-8'))} 字节)")
-    if dry_run:
-        print(f"dry-run：未写盘；加 --write 执行。共 {len(plan.entries)} 个 topic")
-    else:
-        print(f"已写入 {len(plan.entries)} 个 topic 与索引（{store.display(scope)}）")
-    return EXIT_OK
-
-
-def _memory_lint(args: argparse.Namespace) -> int:
-    """`minihns memory lint`：只读检查，任一 finding 退出 1；省略 scope 时两个都查。"""
-    store = default_memory_store(workspace=Path.cwd(), discovery_workspace=None, environ=os.environ)
-    scopes = (args.scope,) if args.scope is not None else SCOPES
-    findings = [finding for scope in scopes for finding in lint_memory(store, scope)]
-    if args.json:
-        payload = {
-            "findings": [
-                {"scope": finding.scope, "kind": finding.kind, "message": finding.message}
-                for finding in findings
-            ]
-        }
-        print(json.dumps(payload, ensure_ascii=False))
-    else:
-        for finding in findings:
-            print(f"{finding.scope}: {finding.message}")
-    return EXIT_MEMORY_FINDINGS if findings else EXIT_OK
-
-
 def _usage(args: argparse.Namespace) -> int:
     session_id: str = args.session_id
     session_dir = _session_dir(args.session_dir)
@@ -1269,8 +1355,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _usage(args)
     if args.command == "goal":
         return _goal(args)
-    if args.command == "memory":
-        return _memory(args)
     return _replay(args)
 
 

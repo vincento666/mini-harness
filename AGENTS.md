@@ -37,7 +37,7 @@ uv run mypy --strict src
 uv run coverage erase
 uv run coverage run -m pytest -q
 uv run coverage combine
-uv run coverage report --fail-under=95 --show-missing   # 这三步不可拆，理由见下「覆盖率纪律」
+uv run coverage report --fail-under=94 --show-missing   # 这三步不可拆，理由见下「覆盖率纪律」
 ```
 
 ---
@@ -64,9 +64,9 @@ uv run coverage report --fail-under=95 --show-missing   # 这三步不可拆，�
 
 一个 change 的顺序：**propose → 契约与对齐复核（子代理：六项检查 + DSH 十项，见 `docs/process/devops-loop.md` §0.4）→ 人审 proposal / specs / design / tasks → apply（按 tdd 技能，red → green 单切片，一次一个）→ `code-review` 两轴 → 收尾四项（见下 Learning Gate）→ 在 change 分支上 sync delta 进主规格 + 归档 → 代码与规格一次合入 main**。对齐复核在 apply 之前做：逐条核对 proposal / design / spec / tasks ↔ 一手资料，结论只用 `aligned / simplified / deferred`，产物 `<change-id>-dsh-review.md`（历史名字保留）。
 
-**默认按 `docs/process/devops-loop.md` §0 推进：人只选弹窗，其余自动继续。** 分支纪律：每个 change 一个分支 `change/<id>`；**归档在分支上做**——sync 进主规格、移 `changeRoot`、`openspec validate --all --strict` 全绿，然后代码与规格一次合入 `main`。**merge 与推 `main` 先征求人的批准、确认了才执行**；agent 可自行推 `change/<id>` 分支与归档提交。升级到人裁的六类触发见 `docs/process/devops-loop.md`。**流程文档同受一进一出**：单次提交对 `docs/process/` 的净增行数 ≤0，要净增须人裁（理由与代价见 `docs/process/devops-loop-rationale.md` §3）。
+**默认按 `docs/process/devops-loop.md` §0 推进：人只选弹窗，其余自动继续。** 分支纪律：每个 change 一个分支 `change/<id>`；**归档在分支上做**——sync 进主规格、移 `changeRoot`、`openspec validate --all --strict` 全绿，然后代码与规格一次合入 `main`。**归档条件全过（四道门禁、真实端点、UAT、变异）即自动 merge、推 `main`、删分支，并自动推进下一件**；只有这些情形停下问人：① merge 冲突或分支偏离 `main`；② 任一门禁 / UAT / 变异未过或存在存活变异；③ 要改判据、放宽 A–F 不变量或新增/推翻 ADR；④ 新增运行时依赖、不兼容数据格式或迁移；⑤ 触碰密钥、权限、网络暴露或公网行为；⑥ 跨出 E1 轨道去改 `src/mini_harness` 核心行为；⑦ 破坏性 git 操作（改写历史、force push）；⑧ 工作区脏或未归档 change 使合并范围不明。其余一律自动推进。**流程文档同受一进一出**：单次提交对 `docs/process/` 的净增行数 ≤0，要净增须人裁（理由与代价见 `docs/process/devops-loop-rationale.md` §3）。
 
-**完成判据有三半，三半都通过才算验收**（ADR-0024 + ADR-0025）：mock 那一半是上面那四道门禁——mock 桩只负责单元测试与冒烟，mock 全绿不算完成；**真实那一半是接上真实端点把本里程碑的判据跑一遍并通过**，不进 CI、不替代门禁那四道；**UAT 那一半是人坐在终端前拿它办一件真事**（不是跑判据），场次与观察表在 `docs/verification/<change-id>-uat.md`，**那张表没填完这个 change 不得归档、不得合入 `main`**，tty 场次 agent 不得代跑。CI 层的判据用真实端点回过的产物做 fixture（ADR-0022），补的是形状不是验收。
+**完成判据有三半，三半都通过才算验收**（ADR-0024 + ADR-0025/0050）：mock 那一半是上面那四道门禁——mock 桩只负责单元测试与冒烟，mock 全绿不算完成；**真实那一半是接上真实端点把本里程碑的判据跑一遍并通过**，不进 CI、不替代门禁那四道；**UAT 那一半由独立代理跑并独立判决**（执行者与判决者都不是实现者；只有 tty 交互、屏幕观感等真正需要人的场次才升级，先问人「继续代跑还是人来跑」），场次与观察表在 `docs/verification/<change-id>-uat.md`，**那张表没填完这个 change 不得归档、不得合入 `main`**。CI 层的判据用真实端点回过的产物做 fixture（ADR-0022），补的是形状不是验收。
 
 **提交粒度**：一个红绿循环一次提交，提交信息带 task 编号，让 `git log` 能对上 `tasks.md` 的复选框。**一个提交最多覆盖同一 seam 上相邻的 3 个 task**；超过就在提交信息里写明为什么打包（没有理由为了省时间打包）。
 
@@ -75,7 +75,7 @@ uv run coverage report --fail-under=95 --show-missing   # 这三步不可拆，�
 
 **每个里程碑收尾跑一轮变异测试并记录**：改坏一处实现 → 跑全量测试 → 把「变异 / 改法 / 哪些测试变红」记进 `docs/verification/<change-id>-mutation.md` → 还原并确认回到基线（**还原前先看 `git status`**，别把本轮未提交的改动一起回滚）。判据：每个变异都被至少一条测试杀死；存活的算覆盖缺口，补一条能杀死它的测试（先确认它在变异下红）。变异必须改变**可观察行为**，语义等价的改法是 dud mutant，不算。捕获一整个异常类族的代码，判据要用族里不显眼的那个成员。
 
-**Learning Gate（变异测试之后、归档之前）**：扫本轮证据——红过的测试、存活的变异、返工过的规格、踩过的工具坑——可复用教训写进 `docs/lessons.md` 收件箱，没有可复用信号就写 `NO-PROMOTION`。**每个 change 的 `tasks.md` 末尾固定四项收尾任务：真实端点验收、UAT 验收（人跑，场次手册在 propose 时立骨架）、变异测试一轮、Learning Gate**（archive 时未勾会警告）。晋升进本文件的只能是一句话规则，且**一进一出**：同时删掉或压缩本文件一条旧内容。收件箱超过 15 条先消化再收；每里程碑归档后跑一次 `agents-md-slim`。
+**Learning Gate（变异之后、归档之前）**：把本轮可复用教训写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`。每个 change 的 `tasks.md` 末尾固定四项：真实端点、UAT（独立代理跑判，人专场次先问；场次手册 propose 时立骨架）、变异一轮、Learning Gate。晋升进本文件只能是一句话且**一进一出**；收件箱超 15 条先消化；每里程碑归档后跑一次 `agents-md-slim`。
 
 ---
 
@@ -85,7 +85,7 @@ Python **>= 3.12** · **uv** · `src/mini_harness/` 布局 · **mypy strict** ·
 
 ## MVP 分两阶段（ADR-0010）
 
-第一阶段（M1–M9：内核 / 工件 / 组合 / 能力 / 模型的基础）已完成；第二阶段先补宿主轨 **H1 宿主会话 API → H2 流式与事件回显（优先）**，再 **M10 → M12**、**M14 技能 / 斜杠命令 / 渐进披露**、**M14a 工作区契约 / M14b 上下文经济与计量 / M14c 个人助理 UX 工具**、**M15a 进程收容**、**MEM1 基础记忆**；**M14 与 M14c 的 plan 先于 M13，M13 目标排在 plan 之后**；M15b / MEM2 可壳后；**E1 评测**是并行支撑轨、不进完成判据；**E2 组件接缝**在 M 核心后、R3/G 前，不是壳前置；第三阶段加壳等宿主协议冻结后再规划。每个里程碑做什么见 `docs/roadmap.md`，八阶段对照见 `docs/stage-map.md`。**暂不做**：fork 与插件容器（ADR-0035）。**始终不做**：PTC 工具面塌缩、多模型路由与 fallback/重试策略、agent routing、独立工单与 triage 标签体系。
+第一阶段（M1–M9）已完成；第二阶段先补宿主轨 **H1 → H2（优先）**，其余顺序、依赖与各里程碑内容一律看 `docs/roadmap.md`，八阶段对照见 `docs/stage-map.md`。三条硬约束不要忘：**M14 / M14c 的 plan 先于 M13**；**E2 在 M 核心后、R3/G 前**；**E1 是并行支撑轨、不进完成判据**。**暂不做**：fork 与插件容器（ADR-0035）。**始终不做**：PTC 工具面塌缩、多模型路由与 fallback/重试策略、agent routing、独立工单与 triage 标签体系。
 
 ---
 

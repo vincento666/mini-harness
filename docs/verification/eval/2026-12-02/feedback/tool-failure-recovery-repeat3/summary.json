@@ -1,0 +1,127 @@
+{
+  "task": "tool-failure-recovery",
+  "runs": 3,
+  "successes": 3,
+  "success_rate": 1.0,
+  "metrics": {
+    "steps": {
+      "count": 3,
+      "mean": 4.667,
+      "std": 0.577,
+      "min": 4.0,
+      "max": 5.0
+    },
+    "tool_calls": {
+      "count": 3,
+      "mean": 5.0,
+      "std": 0.0,
+      "min": 5.0,
+      "max": 5.0
+    },
+    "input_tokens": {
+      "count": 3,
+      "mean": 4770.333,
+      "std": 4021.29,
+      "min": 1025.0,
+      "max": 9020.0
+    },
+    "cache_read_tokens": {
+      "count": 3,
+      "mean": 15360.0,
+      "std": 4434.05,
+      "min": 12800.0,
+      "max": 20480.0
+    },
+    "cache_write_tokens": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "output_tokens": {
+      "count": 3,
+      "mean": 518.667,
+      "std": 96.381,
+      "min": 446.0,
+      "max": 628.0
+    },
+    "first_token_ms": {
+      "count": 3,
+      "mean": 1846.267,
+      "std": 282.565,
+      "min": 1625.8,
+      "max": 2164.8
+    },
+    "model_latency_ms": {
+      "count": 3,
+      "mean": 12272.733,
+      "std": 1240.772,
+      "min": 11385.6,
+      "max": 13690.6
+    },
+    "peak_context": {
+      "count": 3,
+      "mean": 4622.333,
+      "std": 85.407,
+      "min": 4545.0,
+      "max": 4714.0
+    },
+    "compaction_count": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "tokens_saved": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "wall_clock": {
+      "count": 3,
+      "mean": 12.826,
+      "std": 1.255,
+      "min": 11.927,
+      "max": 14.26
+    },
+    "agent_ms": {
+      "count": 3,
+      "mean": 12607.6,
+      "std": 1249.706,
+      "min": 11711.5,
+      "max": 14035.2
+    },
+    "cost_usd": {
+      "count": 3,
+      "mean": 0.002,
+      "std": 0.0,
+      "min": 0.002,
+      "max": 0.003
+    },
+    "approvals": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "denials": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "approval_unavailable": {
+      "count": 3,
+      "mean": 0.0,
+      "std": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    }
+  }
+}

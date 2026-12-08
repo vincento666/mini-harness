@@ -1,0 +1,133 @@
+{
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "mock",
+  "a": {
+    "path": "docs/verification/e1-eval-ab-attribution-evidence-independent/scene1/a/report.json",
+    "commit": "d3285a9",
+    "config": {
+      "label": "A",
+      "run_args": []
+    }
+  },
+  "b": {
+    "path": "docs/verification/e1-eval-ab-attribution-evidence-independent/scene1/b/report.json",
+    "commit": "d3285a9",
+    "config": {
+      "label": "B",
+      "run_args": [
+        "--max-steps=4"
+      ]
+    }
+  },
+  "samples_per_side": 1,
+  "metrics": {
+    "success": {
+      "a": true,
+      "b": true,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "steps": {
+      "a": 3,
+      "b": 3,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "tool_calls": {
+      "a": 2,
+      "b": 2,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "input_tokens": {
+      "a": 45,
+      "b": 45,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "cache_read_tokens": {
+      "a": 0,
+      "b": 0,
+      "delta": 0,
+      "pct": null
+    },
+    "cache_write_tokens": {
+      "a": 0,
+      "b": 0,
+      "delta": 0,
+      "pct": null
+    },
+    "output_tokens": {
+      "a": 15,
+      "b": 15,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "first_token_ms": {
+      "a": 1.5,
+      "b": 1.5,
+      "delta": 0.0,
+      "pct": 0.0
+    },
+    "model_latency_ms": {
+      "a": 5.7,
+      "b": 5.8,
+      "delta": 0.1,
+      "pct": 1.8
+    },
+    "peak_context": {
+      "a": 20,
+      "b": 20,
+      "delta": 0,
+      "pct": 0.0
+    },
+    "compaction_count": {
+      "a": 0,
+      "b": 0,
+      "delta": 0,
+      "pct": null
+    },
+    "wall_clock": {
+      "a": 1.033,
+      "b": 1.063,
+      "delta": 0.03,
+      "pct": 2.9
+    },
+    "cost_usd": {
+      "a": null,
+      "b": null,
+      "delta": null,
+      "pct": null
+    },
+    "total_tokens": {
+      "a": 60,
+      "b": 60,
+      "delta": 0,
+      "pct": 0.0
+    }
+  },
+  "attribution": {
+    "faster": {
+      "metric": "model_latency_ms",
+      "a": 5.7,
+      "b": 5.8,
+      "delta": 0.1,
+      "pct": 1.8,
+      "winner": "a"
+    },
+    "cheaper": {
+      "metric": "total_tokens",
+      "a": 60,
+      "b": 60,
+      "delta": 0,
+      "pct": 0.0,
+      "winner": "tie"
+    },
+    "stabler": {
+      "winner": "insufficient",
+      "reason": "success 相同，单次运行不足以判断稳定性"
+    }
+  },
+  "note": "描述性差异，非统计显著；每侧仅 1 次运行。"
+}

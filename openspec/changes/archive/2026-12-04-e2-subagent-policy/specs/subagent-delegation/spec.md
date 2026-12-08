@@ -1,0 +1,119 @@
+# Spec Delta: subagent-delegation
+
+## MODIFIED Requirements
+
+### Requirement: subagent 是 spawn 工具
+
+系统 SHALL 提供 `subagent` 工具，参数至少 `task`（非空、自足提示词）、可选 `max_steps` / `sandbox` / `agent_preset`。`agent_preset` 只在部署配置了 `allowed_presets` 时出现，取值 SHALL 是该白名单的枚举（由 `SessionComponents.subagent.allowed_presets()` 提供）；它是**整套 preset 的选择**，模型 MUST NOT 在选中的 preset 内部再选择或排除单个工具。工具 MUST NOT 接受任意工具名列表（`tools` 参数已删除，见「子级工具集来自部署 preset」）。它 SHALL 创建一个独立子会话；MUST NOT 把父会话历史作为 seed（fork 不做）。结果 SHALL 是子会话最终文本（可含产物路径），MUST NOT 是子日志或完整过程。工具 MUST 只经 `SessionComponents.subagent.spawn` 执行委派，MUST NOT 直接读深度/容量常量、持有 preset 表或自行创建子会话。
+
+#### Scenario: 子会话独立起步
+
+- **WHEN** 父轮调用 `subagent(task="读 a.md 并总结")`
+- **THEN** 子会话从空对话开始，有自己的 `session/start` 与日志
+
+#### Scenario: 没有白名单时模型不能选 preset
+
+- **WHEN** 部署只配了 `[subagent] preset`、没配 `allowed_presets`
+- **THEN** 工具 schema 里没有 `agent_preset`，该次调用用的是配置的默认 preset
+
+### Requirement: 深度与容量是结果词
+
+`maxDepth` 默认 1（0 禁止委派）；`maxActiveSubagents` 默认每父会话 8。这两个默认值 SHALL 由 `SubagentPolicy` 的实现持有；`subagent` 工具 MUST NOT 直接读模块常量。超限 SHALL 返回 `DEPTH_EXCEEDED` / `ACTIVATION_LIMIT_REACHED`，作为 `tool/result` 的结果，MUST NOT 抛异常打断父步。替换策略 MAY 改变限额或拒绝派发，但 MUST NOT 改变这两个结果词。
+
+#### Scenario: 深度超限
+
+- **WHEN** 子会话在 `maxDepth=1` 下再调 `subagent`
+- **THEN** 结果是 `DEPTH_EXCEEDED`，父步继续
+
+#### Scenario: 策略拥有限额
+
+- **WHEN** 测试注入一个限额为 0（或 1）的 `SubagentPolicy`
+- **THEN** 该会话的 `subagent` 调用按策略返回 `DEPTH_EXCEEDED`（或 `ACTIVATION_LIMIT_REACHED`），默认实现的 1 / 8 不受影响
+
+### Requirement: 子级工具集来自部署 preset
+
+子代理的工具集与 persona SHALL 来自部署配置的 preset，而不是父模型的参数；解析与编译 SHALL 由 `SubagentPolicy` 的实现负责。解析顺序 SHALL 是：模型给的 `agent_preset`（仅白名单暴露时）→ 配置的 `subagent.preset` → 父会话当前的组合。三步都没有时，子会话 SHALL 继承父的工具表、派发照常（MUST NOT 因为没有 preset 而失败）。
+
+选中的 preset 的工具集 SHALL 从内置工具目录取，MUST NOT 被父会话的局部工具表收窄（「不导入父方的 Agent 局部工具限制」）；preset 里出现内置目录之外的名字 SHALL 在配置校验期报错。工具是能力而非授权：子会话继承的档位/边界/审批照常生效。未知或已被移除的 preset id SHALL 使该次调用返回 `TOOL_ARGS_INVALID`，MUST NOT 创建子会话。子 `session/start.payload` SHALL 记 `preset`（选中的 id；继承父组合时不写），`tools` SHALL 记实际生效的工具名。
+
+preset 可选带一段 `persona`（字符串）。选中的 preset 有 persona 时，子 `session/start.payload.preset_persona` SHALL 记这段文本，且受保护头部 SHALL 含它（排在委派声明之后、追加文本之前）；没有 persona 时 payload 与头部都不出现。preset 的技能层 SHALL 由 `SessionComponents.skill.scoped` 派生，父子快照 MUST 同源。
+
+#### Scenario: 无配置时继承父组合
+
+- **WHEN** 配置文件没有 `[subagent]` 段
+- **THEN** 子会话的 `tools` 与父会话一致，派发照常
+
+#### Scenario: 默认 preset 决定子会话的工具表
+
+- **WHEN** 配置 `[subagent] preset = "reader"`，`reader.tools = ["read", "glob"]`
+- **THEN** 子会话的工具表恰是 `read` 与 `glob`；子会话调用 `bash` 得到 `UNKNOWN_TOOL`
+
+#### Scenario: preset 可以给出父会话没有的工具
+
+- **WHEN** 父会话的 `tools` 白名单只有 `["read"]`，子 preset 的 `tools` 是 `["read", "bash"]`
+- **THEN** 子会话的工具表含 `bash`（工具面独立于父的局部限制）；若子会话的沙箱是 `read-only`，bash 的调用在围栏处被拒
+
+#### Scenario: 白名单决定模型能选什么
+
+- **WHEN** 配置 `allowed_presets = ["reader", "writer"]`
+- **THEN** 工具 schema 的 `agent_preset` 枚举恰是这两个 id；传第三个 id 不会进入执行
+
+#### Scenario: 未知 preset 是结果
+
+- **WHEN** 默认 preset 指向一个配置里不存在的 id
+- **THEN** 结果是 `TOOL_ARGS_INVALID`，不创建子会话日志
+
+#### Scenario: preset 记录进子日志
+
+- **WHEN** 子会话用 `writer` preset 启动
+- **THEN** 它的 `session/start.payload.preset` 是 `"writer"`，`tools` 是实际生效的工具名
+
+#### Scenario: persona 进子会话头部
+
+- **WHEN** `[subagent.presets.writer] persona = "你是一位严格的评审者。"`
+- **THEN** 子 `session/start.payload.preset_persona` 是这段文本，受保护头部里也有它
+
+## ADDED Requirements
+
+### Requirement: spawn 生命周期由 SubagentPolicy 拥有
+
+`SessionComponents.subagent` SHALL 提供 `info`、`allowed_presets()` 与 `async spawn(request, parent, *, parent_tool_call_id)`，返回结构化 `SubagentOutcome`。策略 SHALL 负责：深度与容量判定、preset 解析、persona、技能层派生、子 `SessionEnv` 与子日志创建、等待与取消桥、最终文本读取、子会话收尾与宿主登记。`subagent` 工具 SHALL 只负责参数校验与把 `SubagentOutcome.status` 映射为既有结果词，MUST NOT 自行创建子会话或改变结果词表。
+
+`SubagentOutcome.status` 到结果词的映射 MUST 恰为：`ok` → `OK`、`invalid_args` → `TOOL_ARGS_INVALID`、`denied_by_approval` → `DENIED_BY_APPROVAL`、`denied_by_fence` → `DENIED_BY_FENCE`、`io_failed` → `TOOL_IO_FAILED`、`depth_exceeded` → `DEPTH_EXCEEDED`、`activation_limit` → `ACTIVATION_LIMIT_REACHED`。沙箱请求宽于父、未知或已移除的 preset MUST 由策略返回 `invalid_args`，MUST NOT 创建子会话。无会话运行时的直接派发 MUST 由工具在任何策略调用之前返回 `TOOL_IO_FAILED`（MUST NOT 抛 `AttributeError`）。`ok` 但子会话没有最终文本时，策略 MUST 带 `stop_reason` 返回，工具文案 MUST 仍为「子会话 {id} 结束（{stop_reason}），没有最终文本」。
+
+子日志 MUST 仍由 `EventLog` 创建（不变量 A）；父日志 MUST 仍只有一对 `tool/call` + `tool/result`，MUST NOT 写入子会话的 `model/*`、`tool/*` 或 delta。子 `session/start` SHALL 仍带 `entry=subagent`、`parent_session_id`、`depth`；父结果 SHALL 能通过 `tool_call_id` 与子会话对上。`DEFAULT_COMPONENTS` 的 `subagent/none` SHALL 拒绝派发（返回 `TOOL_IO_FAILED`），只用于未装配子代理策略的组合；生产装配 SHALL 注入默认实现。
+
+#### Scenario: 默认策略与改动前逐点一致
+
+- **WHEN** 不配置 `[subagent]`，父会话派一个子代理
+- **THEN** 子会话的 `session/start`（entry / parent_session_id / depth / tools / skills）、父日志的一对 tool 记录与最终文本都与改动前逐点一致
+
+#### Scenario: 替换策略改变派发结果
+
+- **WHEN** 测试注入一个 `spawn` 直接返回哨兵 `ok`、不创建子会话的 `SubagentPolicy`
+- **THEN** `subagent` 的 `tool/result` 是 `OK` 且正文为哨兵文本，父日志仍只有一对 tool 记录，磁盘上没有新的子日志
+
+#### Scenario: 结果词表不随策略改变
+
+- **WHEN** 测试注入的 `spawn` 返回 `denied_by_fence` / `io_failed` / `depth_exceeded` / `activation_limit`
+- **THEN** 工具分别映射为 `DENIED_BY_FENCE` / `TOOL_IO_FAILED` / `DEPTH_EXCEEDED` / `ACTIVATION_LIMIT_REACHED`，没有新结果词
+
+#### Scenario: 沙箱放宽与未知 preset 是 invalid_args
+
+- **WHEN** 子会话请求的 `sandbox` 比父会话宽，或选中的 preset 在运行期解析不到
+- **THEN** `subagent` 的 `tool/result` 是 `TOOL_ARGS_INVALID`，不创建子会话日志
+
+#### Scenario: 无最终文本仍带停止原因
+
+- **WHEN** 子会话以 `MAX_STEPS` 收尾且没有最终文本
+- **THEN** 父的 `tool/result` 仍是 `OK`，文案含「结束（MAX_STEPS）」与「没有最终文本」
+
+#### Scenario: 无会话运行时是结果词
+
+- **WHEN** 在没有 `SessionEnv` 的派发上下文里直接调用 `subagent`
+- **THEN** 结果是 `TOOL_IO_FAILED`「当前派发上下文没有会话运行时」，不抛异常
+
+#### Scenario: 未装配策略不可派发
+
+- **WHEN** 裸测试组合使用 `DEFAULT_COMPONENTS`（`subagent/none`）调用 `subagent`
+- **THEN** 结果是 `TOOL_IO_FAILED`，不创建子日志

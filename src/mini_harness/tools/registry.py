@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Protocol
 
 from pydantic import BaseModel
 
@@ -45,8 +45,8 @@ ToolOutcome = Literal[
     "TOOL_IO_FAILED",
     "MEMORY_FULL",
     "MEMORY_DUPLICATE",
-    "MEMORY_NOT_FOUND",
-    "MEMORY_NOT_INDEXED",
+    "MEMORY_CONSOLIDATION_REJECTED",
+    "MEMORY_INDEX_MODE",
     "TOOL_TIMEOUT",
     "TOOL_CANCELLED",
     "ABORTED_BEFORE_DISPATCH",
@@ -99,6 +99,12 @@ class ToolDefinition:
         """没显式声明时按 `mutates` 推导；显式声明优先。"""
         if self.concurrency is None:
             object.__setattr__(self, "concurrency", "exclusive" if self.mutates else "parallel")
+
+
+class ToolCatalog(Protocol):
+    """派发所需的只读工具面：把一个名字解析成定义。"""
+
+    def lookup(self, name: str) -> ToolDefinition | None: ...
 
 
 class ToolRegistry:

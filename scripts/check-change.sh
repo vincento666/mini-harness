@@ -15,9 +15,27 @@ check_file() {
   fi
 }
 
-check_file "$dir/verification-contract.md"
-check_file "docs/verification/$id-uat.md"
+if [ -s "$dir/verification-contract.md" ]; then
+  :
+else
+  check_file "docs/verification/$id-contract.md"
+fi
+uat="docs/verification/$id-uat.md"
+check_file "$uat"
 check_file "docs/verification/$id-mutation.md"
+
+# ADR-0050：观察表必须分「原始证据」与「判决」两栏。这里只查结构是否填完；
+# 执行者与判决者是否为独立代理，机器无法验证，仍由评审人核对。
+if [ -s "$uat" ]; then
+  if ! grep -q '原始证据' "$uat"; then
+    echo "UAT 缺「原始证据」栏：$uat" >&2
+    fail=1
+  fi
+  if ! grep -Eq '\|[[:space:]]*(PASS( WITH FINDINGS)?|FAIL)[[:space:]]*\|' "$uat"; then
+    echo "UAT 表没有判决（PASS / PASS WITH FINDINGS / FAIL）：$uat" >&2
+    fail=1
+  fi
+fi
 
 if grep -q '^- \[ \]' "$dir/tasks.md" 2>/dev/null; then
   echo "tasks 还有未勾项：" >&2

@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from mini_harness.components import DEFAULT_COMPONENTS, SessionComponents, bind_tool
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.goals import GoalPolicy, fold_goal
 from mini_harness.loop import (
@@ -21,7 +23,7 @@ from mini_harness.loop import (
 from mini_harness.loop.settings import ApprovalMode, ProviderEndpoint, SandboxLevel
 from mini_harness.loop.turn_loop import StepEndSink
 from mini_harness.provider import FixtureProvider, Provider
-from mini_harness.provider.contract import ReasoningSink, StepDeltaSink, ToolCall
+from mini_harness.provider.contract import ReasoningSink, StepDeltaSink, ToolCall, ToolDeltaSink
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.dispatch import DispatchOutcome, dispatch_tool_call
@@ -33,7 +35,12 @@ from mini_harness.tools.fences import (
     reads_from_records,
 )
 from mini_harness.tools.file_tools import file_tool_definitions
-from mini_harness.tools.registry import ToolDefinition, ToolResult
+from mini_harness.tools.registry import ToolCatalog, ToolDefinition, ToolResult
+from mini_harness.tools.subagent import DefaultSubagentPolicy
+
+# seam ①/⑦ 的默认组合：`DEFAULT_COMPONENTS` 的 `subagent/none` 拒绝派发，
+# 测试里的会话要用默认策略（与生产装配同形）才能跑 spawn。
+DEFAULT_TEST_COMPONENTS = replace(DEFAULT_COMPONENTS, subagent=DefaultSubagentPolicy())
 
 # 一次工具执行的区间：(它操作的相对路径, 开始时刻, 结束时刻)。
 Intervals = list[tuple[str, float, float]]
@@ -122,6 +129,7 @@ def dispatch_context(
     *,
     sandbox: SandboxLevel = "workspace-write",
     approval: ApprovalMode = "auto",
+    os_write_deny: bool = False,
     records: Iterable[EventRecord] | None = None,
     session: SessionEnv | None = None,
     plan_active: bool = False,
@@ -138,6 +146,7 @@ def dispatch_context(
         max_steps=8,
         sandbox=sandbox,
         approval=approval,
+        os_write_deny=os_write_deny,
         goal=GoalPolicy() if goal is None else goal,
     )
     listed = None if records is None else list(records)
@@ -166,8 +175,9 @@ async def dispatch_call(
     *,
     sandbox: SandboxLevel = "workspace-write",
     approval: ApprovalMode = "auto",
+    os_write_deny: bool = False,
     records: Iterable[EventRecord] | None = None,
-    registry: ToolRegistry | None = None,
+    registry: ToolCatalog | None = None,
     approval_gate: ApprovalGate | None = None,
     on_stage: Callable[[str], None] | None = None,
     session: SessionEnv | None = None,
@@ -189,6 +199,7 @@ async def dispatch_call(
             plan_active=plan_active,
             question_gate=question_gate,
             approval=approval,
+            os_write_deny=os_write_deny,
             goal=goal,
             goal_snapshot=goal_snapshot,
             human_driven=human_driven,
@@ -249,6 +260,7 @@ def build_session_env(
     session_dir: Path | None = None,
     sandbox: SandboxLevel = "workspace-write",
     approval: ApprovalMode = "auto",
+    os_write_deny: bool = False,
     max_steps: int = 8,
     provider_name: str = "mock",
     window: int = 128000,
@@ -258,8 +270,10 @@ def build_session_env(
     approval_gate: ApprovalGate | None = None,
     on_delta: StepDeltaSink | None = None,
     on_reasoning: ReasoningSink | None = None,
+    on_tool_delta: ToolDeltaSink | None = None,
     on_step_end: StepEndSink | None = None,
     goal: GoalPolicy | None = None,
+    components: SessionComponents = DEFAULT_TEST_COMPONENTS,
 ) -> tuple[EventLog, SessionEnv]:
     """seam ① 的「一个会话的冻结环境」形状：建日志、建设置、冻成 `SessionEnv`。
 
@@ -268,10 +282,12 @@ def build_session_env(
     log = EventLog.create(tmp_path if session_dir is None else session_dir, session_id=session_id)
     settings = SessionSettings(
         workspace=tmp_path if workspace is None else workspace,
+        discovery_workspace=tmp_path if workspace is None else workspace,
         provider_name=provider_name,
         max_steps=max_steps,
         sandbox=sandbox,
         approval=approval,
+        os_write_deny=os_write_deny,
         window=window,
         reserve=reserve,
         endpoint=endpoint,
@@ -280,12 +296,13 @@ def build_session_env(
     env = SessionEnv(
         provider=provider,
         log=log,
-        registry=file_registry() if registry is None else registry,
         settings=settings,
+        components=bind_tool(components, file_registry() if registry is None else registry),
         approval_gate=STDIN_APPROVAL_GATE if approval_gate is None else approval_gate,
         on_step_end=on_step_end,
         on_delta=on_delta,
         on_reasoning=on_reasoning,
+        on_tool_delta=on_tool_delta,
     )
     return log, env
 
@@ -299,6 +316,7 @@ async def run_session_fixture(
     session_dir: Path | None = None,
     sandbox: SandboxLevel = "workspace-write",
     approval: ApprovalMode = "auto",
+    os_write_deny: bool = False,
     max_steps: int = 8,
     prompt: str = "任务",
     provider_name: str = "mock",
@@ -309,9 +327,11 @@ async def run_session_fixture(
     approval_gate: ApprovalGate | None = None,
     on_delta: StepDeltaSink | None = None,
     on_reasoning: ReasoningSink | None = None,
+    on_tool_delta: ToolDeltaSink | None = None,
     on_step_end: StepEndSink | None = None,
     cancel: asyncio.Event | None = None,
     entry: SessionEntry = ENTRY_RUN,
+    components: SessionComponents = DEFAULT_TEST_COMPONENTS,
 ) -> tuple[EventLog, RunOutcome]:
     """seam ① 唯一的「跑完一整段 session」形状：建环境、调 `run_session`。
 
@@ -325,6 +345,7 @@ async def run_session_fixture(
         session_dir=session_dir,
         sandbox=sandbox,
         approval=approval,
+        os_write_deny=os_write_deny,
         max_steps=max_steps,
         provider_name=provider_name,
         window=window,
@@ -334,19 +355,22 @@ async def run_session_fixture(
         approval_gate=approval_gate,
         on_delta=on_delta,
         on_reasoning=on_reasoning,
+        on_tool_delta=on_tool_delta,
         on_step_end=on_step_end,
+        components=components,
     )
     outcome = await run_session(
         prompt=prompt,
         entry=entry,
         provider=env.provider,
         log=log,
-        registry=env.registry,
         settings=env.settings,
+        components=env.components,
         cancel=asyncio.Event() if cancel is None else cancel,
         approval_gate=env.approval_gate,
         on_delta=env.on_delta,
         on_reasoning=env.on_reasoning,
+        on_tool_delta=env.on_tool_delta,
         on_step_end=env.on_step_end,
     )
     return log, outcome

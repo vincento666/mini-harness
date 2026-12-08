@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 0048
 ---
 
 # 记忆写的 CAS 只覆盖 `memory` 工具路径

@@ -1,0 +1,31 @@
+{
+  "task": "crack-7z-hash",
+  "commit": "9c368a8",
+  "model": "qwen/qwen3.8-27b",
+  "trials": 3,
+  "successes": 1,
+  "success_rate": 0.333,
+  "pass_all": false,
+  "trial_success": [
+    false,
+    true,
+    false
+  ],
+  "steps": {
+    "mean": 33.0,
+    "std": 2.828,
+    "min": 31.0,
+    "max": 37.0
+  },
+  "cost_usd": {
+    "mean": 0.084,
+    "std": 0.059,
+    "min": 0.041205,
+    "max": 0.167978,
+    "sum": 0.251539
+  },
+  "stop_reasons": {
+    "PROVIDER_ERROR": 2,
+    "MODEL_COMPLETED": 1
+  }
+}

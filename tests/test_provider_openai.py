@@ -49,6 +49,7 @@ def _provider(
     *,
     handler: Callable[[httpx.Request], httpx.Response],
     api_key: str | None = None,
+    base_url: str = _BASE_URL,
 ) -> tuple[OpenAICompatProvider, list[httpx.Request]]:
     seen: list[httpx.Request] = []
 
@@ -57,7 +58,7 @@ def _provider(
         return handler(request)
 
     provider = OpenAICompatProvider(
-        base_url=_BASE_URL,
+        base_url=base_url,
         model="test-model",
         api_key=api_key,
         transport=httpx.MockTransport(record),
@@ -362,6 +363,156 @@ async def test_openai_stream_tool_calls_are_assembled_by_index() -> None:
     ]
     assert seen_text == []
     assert turn.finish_reason == "tool_calls"
+
+
+def _sse(payload: dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _tool_delta_stream() -> str:
+    """两段 index 0 的参数、一段 index 1 的空参数：判「每个 wire 条目回调一次」。
+
+    片段带前后空白与非排序键，回调必须逐字符等于原文（不 strip、不重序列化）。
+    """
+    chunks: list[dict[str, Any]] = [
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_1",
+                                "function": {"name": "bash", "arguments": '{ "command":'},
+                            }
+                        ]
+                    },
+                    "finish_reason": None,
+                }
+            ]
+        },
+        {
+            "choices": [
+                {
+                    "delta": {"tool_calls": [{"index": 0, "function": {"arguments": '  "ls" }'}}]},
+                    "finish_reason": None,
+                }
+            ]
+        },
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [{"index": 1, "id": "call_2", "function": {"name": "read"}}]
+                    },
+                    "finish_reason": None,
+                }
+            ]
+        },
+        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+    ]
+    return "".join(_sse(chunk) for chunk in chunks) + "data: [DONE]\n\n"
+
+
+async def test_openai_stream_tool_argument_fragments_reach_the_tool_sink_verbatim() -> None:
+    seen: list[tuple[str, int, str, str, str]] = []
+
+    async def sink(step_id: str, index: int, call_id: str, name: str, fragment: str) -> None:
+        seen.append((step_id, index, call_id, name, fragment))
+
+    provider, requests = _provider(
+        handler=lambda request: httpx.Response(
+            200, text=_tool_delta_stream(), headers={"content-type": "text/event-stream"}
+        )
+    )
+
+    turn = await provider.generate([], [], asyncio.Event(), on_tool_delta=sink)
+
+    assert isinstance(turn, AssistantTurn)
+    assert seen == [
+        ("", 0, "call_1", "bash", '{ "command":'),
+        ("", 0, "call_1", "bash", '  "ls" }'),
+        ("", 1, "call_2", "read", ""),
+    ]
+    assert [(call.id, call.name, call.arguments) for call in turn.tool_calls] == [
+        ("call_1", "bash", {"command": "ls"}),
+        ("call_2", "read", {}),
+    ]
+    assert _body(requests[0])["stream"] is True
+
+
+async def test_a_text_sink_does_not_emit_tool_argument_fragments() -> None:
+    seen_text: list[str] = []
+
+    async def sink(text: str) -> None:
+        seen_text.append(text)
+
+    provider, _ = _provider(
+        handler=lambda request: httpx.Response(
+            200, text=_tool_delta_stream(), headers={"content-type": "text/event-stream"}
+        )
+    )
+
+    turn = await provider.generate([], [], asyncio.Event(), on_delta=sink)
+
+    assert isinstance(turn, AssistantTurn)
+    assert seen_text == []
+    assert [call.id for call in turn.tool_calls] == ["call_1", "call_2"]
+
+
+async def test_tool_argument_fragments_never_masquerade_as_reasoning() -> None:
+    seen_reasoning: list[tuple[int, str]] = []
+    seen_tool: list[str] = []
+
+    async def reasoning(_step_id: str, index: int, text: str) -> None:
+        seen_reasoning.append((index, text))
+
+    async def tool(_step_id: str, _index: int, _call_id: str, _name: str, fragment: str) -> None:
+        seen_tool.append(fragment)
+
+    provider, _ = _provider(
+        handler=lambda request: httpx.Response(
+            200, text=_tool_delta_stream(), headers={"content-type": "text/event-stream"}
+        )
+    )
+
+    turn = await provider.generate(
+        [], [], asyncio.Event(), on_reasoning=reasoning, on_tool_delta=tool
+    )
+
+    assert isinstance(turn, AssistantTurn)
+    assert seen_reasoning == []
+    assert seen_tool == ['{ "command":', '  "ls" }', ""]
+
+
+async def test_non_streaming_tool_calls_do_not_involve_a_tool_sink() -> None:
+    body: dict[str, Any] = {
+        "id": "chatcmpl-tools",
+        "choices": [
+            {
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "bash", "arguments": '{"command": "ls"}'},
+                        }
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+        ],
+    }
+    provider, requests = _provider(handler=lambda request: httpx.Response(200, json=body))
+
+    turn = await _generate(provider)
+
+    assert isinstance(turn, AssistantTurn)
+    assert [call.name for call in turn.tool_calls] == ["bash"]
+    assert "stream" not in _body(requests[0])
 
 
 async def test_openai_stream_usage_may_be_missing() -> None:
@@ -905,6 +1056,7 @@ async def test_the_provider_still_accepts_no_key_and_sends_no_header() -> None:
         "signal",
         "on_delta",
         "on_reasoning",
+        "on_tool_delta",
     ]
 
 
@@ -958,6 +1110,55 @@ async def test_stream_usage_reads_openai_cached_tokens_details() -> None:
     assert isinstance(turn, AssistantTurn)
     assert turn.usage.input_tokens == 70
     assert turn.usage.cache_read_tokens == 30
+
+
+async def test_openrouter_requests_the_provider_bill_and_reads_it_back() -> None:
+    """OpenRouter 只在 body 里要 `usage.include` 时才回 `usage.cost`；那是可对账的账单口径。"""
+
+    body: dict[str, Any] = {
+        "id": "gen-1",
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": "done", "tool_calls": []},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {
+            "prompt_tokens": 11,
+            "completion_tokens": 5,
+            "cost": 1.31e-05,
+        },
+    }
+    provider, seen = _provider(
+        handler=lambda request: httpx.Response(200, json=body),
+        base_url="https://openrouter.ai/api/v1",
+    )
+
+    turn = await _generate(provider)
+
+    assert _body(seen[0])["usage"] == {"include": True}
+    assert isinstance(turn, AssistantTurn)
+    assert turn.usage.cost_usd == 1.31e-05
+
+
+async def test_non_openrouter_requests_do_not_ask_for_usage_cost() -> None:
+    provider, seen = _provider(handler=lambda request: httpx.Response(200, json=_OK_BODY))
+
+    await _generate(provider)
+
+    assert "usage" not in _body(seen[0])
+
+
+async def test_a_response_without_cost_leaves_cost_usd_empty() -> None:
+    """老端点不回 cost：降级由上层判断，这里不得编造一个 0。"""
+
+    provider, _ = _provider(handler=lambda request: httpx.Response(200, json=_OK_BODY))
+
+    turn = await _generate(provider)
+
+    assert isinstance(turn, AssistantTurn)
+    assert turn.usage.cost_usd is None
 
 
 async def test_the_proxy_url_becomes_the_transport(monkeypatch: Any) -> None:

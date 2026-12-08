@@ -1,0 +1,81 @@
+# 复验重跑（提交 b3616a3；原始 47b47a4 证据已被本次覆盖）
+# 一次性脚本放在 /tmp/uat_scene2_fixture.py（不入库），内容如下：
+```python
+"""One-off UAT fixture generator for scene 2 (not part of the repo)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import random
+import sys
+from pathlib import Path
+
+REPO = Path("/Users/vincento/work/develop/mini-harness")
+RUN = REPO / "scripts" / "eval" / "run.py"
+SCENE = REPO / "docs" / "verification" / "e1-repeat-statistics-uat-evidence" / "scene2"
+
+FIELDS = [
+    "commit", "digest", "provider", "task", "split", "mode", "human_review", "valid",
+    "success", "steps", "tool_calls", "input_tokens", "cache_read_tokens",
+    "cache_write_tokens", "output_tokens", "first_token_ms", "streamed",
+    "model_latency_ms", "peak_context", "compaction_count", "tokens_saved",
+    "bytes_saved", "wall_clock", "agent_ms", "check_ms", "replay_ms",
+    "max_concurrency", "approvals", "denials", "approval_unavailable", "replay",
+    "cost_usd", "cost_source", "config",
+]
+
+
+def report(success: bool) -> dict[str, object]:
+    return {
+        **dict.fromkeys(FIELDS),
+        "task": "fix-tests",
+        "split": "held-in",
+        "mode": "mock",
+        "digest": "d" * 64,
+        "commit": "abc1234",
+        "config": {"label": "default", "run_args": []},
+        "success": success,
+        "steps": 3,
+        "tool_calls": 2,
+        "input_tokens": 10,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "output_tokens": 5,
+        "model_latency_ms": 100.0,
+        "wall_clock": 1.0,
+        "cost_usd": 0.001,
+    }
+
+
+def load_runner():
+    spec = importlib.util.spec_from_file_location("eval_run", RUN)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.name is not None
+    sys.modules[spec.name] = module
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def main() -> int:
+    runner = load_runner()
+    rng = random.Random(7)
+    left_outcomes = [False] * 400
+    right_outcomes = [False] * 400
+    for index in rng.sample(range(400), 160):
+        left_outcomes[index] = True
+    for index in rng.sample(range(400), 200):
+        right_outcomes[index] = True
+    runner.write_summary(SCENE / "a", "fix-tests", [report(v) for v in left_outcomes])
+    runner.write_summary(SCENE / "b", "fix-tests", [report(v) for v in right_outcomes])
+    print(json.dumps({"a_successes": sum(left_outcomes), "b_successes": sum(right_outcomes)}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
+uv run python /tmp/uat_scene2_fixture.py
+uv run python scripts/eval/run.py --compare docs/verification/e1-repeat-statistics-uat-evidence/scene2/a/summary.json docs/verification/e1-repeat-statistics-uat-evidence/scene2/b/summary.json --out docs/verification/e1-repeat-statistics-uat-evidence/scene2/compare

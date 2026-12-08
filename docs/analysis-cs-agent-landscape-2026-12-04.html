@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>主流客服 Agent 技术架构全景 · mini-harness 分析页</title>
+<style>
+:root{--bg:#fbfaf7;--panel:#ffffff;--ink:#1c1d1f;--ink2:#4a4d52;--mut:#7a7f87;--dim:#a9adb4;--line:#e4e2dc;--line2:#eeede8;
+--green:#1f7a4d;--green-bg:#e9f5ee;--amber:#9a6400;--amber-bg:#fff4dc;--red:#b3362a;--red-bg:#fdecea;--blue:#1f5fb3;--blue-bg:#e9f0fb;--violet:#6b3fa0;--violet-bg:#f1eaf9;
+--serif:"Noto Serif SC","Songti SC","STSong",serif;--sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;--mono:"JetBrains Mono","SF Mono",Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.8;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px 80px}
+.topbar{position:sticky;top:0;z-index:20;background:rgba(251,250,247,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbar-in{max-width:1120px;margin:0 auto;padding:10px 28px;display:flex;align-items:center;gap:24px}
+.brand{font-family:var(--serif);font-weight:700;font-size:15px;white-space:nowrap}
+.brand span{font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--dim);margin-left:10px}
+.topnav{display:flex;gap:16px;margin-left:auto;font-family:var(--mono);font-size:10.5px;flex-wrap:wrap}
+.topnav a{color:var(--mut);text-decoration:none;padding:3px 0;border-bottom:1px solid transparent}
+.topnav a:hover{color:var(--green);border-color:var(--green)}
+@media (max-width:900px){.topnav{display:none}}
+.hero{padding:56px 0 34px;border-bottom:1px solid var(--line)}
+.kicker{font-family:var(--mono);font-size:10px;letter-spacing:.3em;color:var(--green)}
+h1{font-family:var(--serif);font-weight:900;font-size:38px;line-height:1.25;margin:16px 0 18px}
+h1 em{font-style:normal;color:var(--green)}
+h1 small{display:block;font-family:var(--sans);font-weight:400;font-size:15.5px;color:var(--ink2);line-height:1.85;margin-top:16px;max-width:820px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 22px;font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-top:20px}
+.meta b{color:var(--ink2);font-weight:500}
+.sec{padding:56px 0 10px;border-bottom:1px solid var(--line)}
+.sec-head{display:grid;grid-template-columns:96px 1fr;gap:18px;margin-bottom:28px}
+.sec-no{font-family:var(--mono);font-size:10px;letter-spacing:.22em;color:var(--dim);padding-top:8px}
+.sec-no b{display:block;font-family:var(--serif);font-size:30px;color:var(--green);letter-spacing:0;margin-bottom:2px}
+h2{font-family:var(--serif);font-weight:700;font-size:28px;line-height:1.35;margin-bottom:10px}
+.lede{color:var(--ink2);max-width:840px}
+h3{font-family:var(--serif);font-weight:700;font-size:19px;margin:34px 0 12px}
+h4{font-size:14.5px;margin:18px 0 6px}
+p{color:var(--ink2)}
+p+p{margin-top:8px}
+.lede b,p b,li b,.card b{color:var(--ink)}
+ul,ol{padding-left:22px;color:var(--ink2)}
+li{margin:4px 0}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media (max-width:820px){.grid3,.grid2,.grid4{grid-template-columns:1fr}.sec-head{grid-template-columns:1fr}}
+.card{border:1px solid var(--line);background:var(--panel);padding:18px 20px;border-radius:4px}
+.card h5{font-family:var(--mono);font-size:9.5px;letter-spacing:.18em;color:var(--mut);font-weight:500;margin-bottom:8px}
+.card p{font-size:13.5px}
+.callout{border-left:3px solid var(--green);background:var(--green-bg);padding:16px 20px;margin:20px 0;color:var(--ink2)}
+.callout.amber{border-color:var(--amber);background:var(--amber-bg)}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--mut);font-weight:500;text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);white-space:nowrap;background:#f5f4ef}
+td{padding:11px 12px;border-bottom:1px solid var(--line2);color:var(--ink2);vertical-align:top;line-height:1.65}
+td:first-child{color:var(--ink);font-weight:500}
+tr:last-child td{border-bottom:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;padding:1px 8px;border-radius:2px;white-space:nowrap;border:1px solid}
+.t-ok{color:var(--green);border-color:#bfe0cf;background:var(--green-bg)}
+.t-warn{color:var(--amber);border-color:#f0d9a6;background:var(--amber-bg)}
+.t-no{color:var(--red);border-color:#f2c1bc;background:var(--red-bg)}
+.t-blue{color:var(--blue);border-color:#c4d5f0;background:var(--blue-bg)}
+.t-fact{color:var(--violet);border-color:#d9c9ee;background:var(--violet-bg)}
+.t-inf{color:var(--mut);border-color:#d8d8d4;background:#f2f2ef}
+.mono{font-family:var(--mono);font-size:12px;color:var(--ink)}
+figure{margin:22px 0;border:1px solid var(--line);background:var(--panel);padding:18px;border-radius:4px}
+figcaption{font-family:var(--mono);font-size:10.5px;color:var(--mut);margin-top:10px;letter-spacing:.06em}
+pre{font-family:var(--mono);font-size:12px;line-height:1.7;background:#f5f4ef;border:1px solid var(--line);padding:14px 16px;overflow-x:auto;color:var(--ink);border-radius:3px}
+.src{font-size:12.5px;color:var(--ink2)}
+.src li{margin-bottom:6px}
+</style>
+</head>
+<body>
+<div class="topbar"><div class="topbar-in">
+<div class="brand">mini-harness <span>ANALYSIS · 2026-12-04</span></div>
+<nav class="topnav">
+<a href="#s1">结论</a><a href="#s2">拆词</a><a href="#s3">全景图</a><a href="#s4">三条路线</a><a href="#s5">样本：Agentforce</a><a href="#s6">skill 的真实形态</a><a href="#s7">状态与人工确认</a><a href="#s8">必要条件</a><a href="#s9">映射到 mini</a><a href="#s10">分区与引用</a>
+</nav></div></div>
+<div class="wrap">
+
+<div class="hero">
+<div class="kicker">CUSTOMER SERVICE AGENTS · ARCHITECTURE LANDSCAPE</div>
+<h1>主流客服 Agent 的<em>技术架构全景</em></h1>
+<small>它们怎样把 Agent harness、业务流程执行底座与 skill 组合起来；纯 harness 加 skill 的做法是否成立；搭一个能办业务的客服场景，除模型之外还必须具备什么。覆盖约二十家产品。每条内容标注来源层级：<b>甲</b>＝已打开原始页面逐条核对；<b>乙</b>＝出自聚合检索对官方页面的摘要，未逐页核对；<b>丙</b>＝第三方或社区内容，可信度低。</small>
+<div class="meta"><span>日期 <b>2026-12-04</b></span><span>性质 <b>分析报告 · 不是规格</b></span><span>姊妹页 <b>docs/analysis-sop-engine-2026-12-02.html</b></span><span>标注 <b><span class="tag t-fact">事实</span> <span class="tag t-inf">推断</span></b></span></div>
+</div>
+
+<!-- 1 -->
+<div class="sec" id="s1"><div class="sec-head"><div class="sec-no">SECTION<b>1</b></div><div><h2>结论</h2><p class="lede">五句话。</p></div></div>
+<div class="callout">
+<p><b>① 所有主流产品都有 harness，只是多数不这么叫。</b>上下文组装、工具执行与校验、状态与记忆、子智能体编排、循环上限与恢复，这五项职能每家都做了；公开文档里直接用「harness」一词的是腾讯云 ADP 与 Parloa（后者为乙）。</p>
+<p><b>② 「业务流程执行底座」有三种形态，对应三条路线。</b>路线一，流程引擎本身就是底座，Agent 嵌在流程里；路线二，harness 是主干，流程降为「被调用的确定性块」或「条件可见的工具」；路线三，在 harness 下面再垫一层耐久执行引擎，专门管崩溃、重试与长等待。</p>
+<p><b>③ 纯 harness 加 skill 的做法成立，而且已是产品。</b>Cognigy 的 skill（测试版）与 Sierra 的做法是最清楚的两个样本；它们的共同点是：<b>skill 只在提示里放名字和描述，匹配后才加载指令，而且工具只在 skill 活跃时才对模型可见</b>。</p>
+<p><b>④ 约束最强的形态不是「提示模型别做」，而是「条件不满足时工具根本不在列表里」。</b>Salesforce 官方文档的原话是「这不是提示指令，是平台级的硬门」；Sierra 的做法是客户未通过身份核验前，账户修改类工具对智能体不可见。</p>
+<p><b>⑤ 搭一个能办业务的客服场景，除模型之外必须具备十二项条件</b>（第 8 节），其中最容易被忽略的三项是：状态放在 harness 里而不放在模型的上下文里；每次外部调用之后强制接错误分支；保留一条运营改不掉的默认升级线。</p>
+</div>
+</div>
+
+<!-- 2 -->
+<div class="sec" id="s2"><div class="sec-head"><div class="sec-no">SECTION<b>2</b></div><div><h2>先拆词：四个词各指什么</h2><p class="lede">这四个词在厂商文档里经常混用。先用日常类比说清，再给技术定义。</p></div></div>
+<div class="tbl-wrap"><table>
+<tr><th>词</th><th>日常类比</th><th>技术定义</th><th>在客服产品里长什么样</th></tr>
+<tr><td><b>Agent harness</b></td><td>厨房：给厨师（模型）配好的灶台、冰箱、传菜口与收银系统。厨师只管炒菜，其余由厨房管。</td><td>围绕模型的运行时与控制层：把什么放进上下文、工具怎么执行与校验、状态存哪里、子智能体怎么分工、循环到哪儿停、崩了怎么恢复。</td><td>Salesforce 叫 Atlas 推理引擎；Sierra 叫 Agent OS；腾讯云 ADP 直接叫云端 Agent Harness；多数客服原生产品不单独命名。</td></tr>
+<tr><td><b>skill</b></td><td>新员工培训手册里的一章：「怎么处理退款」。平时只看目录，遇到退款才翻到那一章，并拿到退款系统的权限。</td><td>可版本化的能力单元，通常由三样东西组成：指令（做什么、按什么顺序）、可用的工具、参考文件。按需加载，不常驻上下文。</td><td>Cognigy 的 skill、Sierra 的 skill 与构建块、Ada 的手册（乙）；国内多叫「技能」或「流程技能」。</td></tr>
+<tr><td><b>业务流程执行底座</b></td><td>一条流水线：不管谁来操作，工序顺序、质检点与「中途停电后从哪道工序接着做」都由流水线保证。</td><td>保证一段多步骤的业务按确定的顺序执行，并且可暂停、可恢复、可重试、可回放。它管的是「怎么做完」，不管「该做什么」。</td><td>Cognigy 与客悦的流程画布、腾讯云 ADP 的工作流、AWS 的流程模块、Temporal 一类的耐久执行引擎。</td></tr>
+<tr><td><b>SOP / 规程 / 手册</b></td><td>给客服人员看的作业指导书。</td><td>业务侧写的步骤规范。它可以写成流程图、写成自然语言步骤、或写成代码。三种写法的确定性与灵活性不同。</td><td>Decagon 的 AOP、Intercom Fin 的规程、Ada 的手册（乙）、Sierra 的目标加护栏。</td></tr>
+</table></div>
+<p><b>它们的关系：</b><span class="tag t-inf">推断</span> harness 是运行环境，skill 是内容，流程底座是对「顺序与恢复」的保证，SOP 是业务知识。同一家产品会把 SOP 放进不同的容器：放进 skill（Cognigy）、放进流程图（客悦）、放进编译型脚本（Salesforce）、放进自然语言规程（Decagon）。<b>放在哪里，决定了它有多确定、改起来有多容易。</b></p>
+</div>
+
+<!-- 3 -->
+<div class="sec" id="s3"><div class="sec-head"><div class="sec-no">SECTION<b>3</b></div><div><h2>全景图</h2><p class="lede">把约二十家产品的公开架构放在一起，可以得到一张共同的分层图。各家差别主要在中间三层的厚薄，不在层次本身。</p></div></div>
+
+<figure>
+<svg viewBox="0 0 1000 462" width="100%" role="img" aria-label="客服 Agent 的共同分层架构">
+<defs><marker id="arL" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#4a4d52"/></marker></defs>
+<rect x="20" y="14" width="960" height="44" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<text x="500" y="41" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">渠道层：在线 · 语音 · 邮件 · 社交 · 坐席辅助（同一智能体，多种渠道）</text>
+<line x1="500" y1="58" x2="500" y2="74" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#arL)"/>
+<text x="20" y="92" font-size="12" fill="#4a4d52" font-family="PingFang SC">harness：推理与控制层（每家都有，命名各异）</text>
+<rect x="20" y="100" width="230" height="60" rx="4" fill="#f5f4ef" stroke="#c9c6bd"/>
+<text x="135" y="124" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">上下文组装</text>
+<text x="135" y="146" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">按需加载 skill，不一股脑塞进提示</text>
+<rect x="263" y="100" width="230" height="60" rx="4" fill="#f5f4ef" stroke="#c9c6bd"/>
+<text x="378" y="124" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">工具执行与校验</text>
+<text x="378" y="146" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">条件可见 · 参数校验 · 结果回到循环</text>
+<rect x="506" y="100" width="230" height="60" rx="4" fill="#f5f4ef" stroke="#c9c6bd"/>
+<text x="621" y="124" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">状态与记忆</text>
+<text x="621" y="146" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">变量与会话属性，不靠模型记住</text>
+<rect x="749" y="100" width="231" height="60" rx="4" fill="#f5f4ef" stroke="#c9c6bd"/>
+<text x="864" y="124" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">子智能体编排与循环上限</text>
+<text x="864" y="146" font-size="12" fill="#4a4d52" text-anchor="middle" font-family="PingFang SC">路由到专岗智能体；推理轮数有上限</text>
+<line x1="500" y1="160" x2="500" y2="186" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#arL)"/>
+<text x="20" y="182" font-size="12" fill="#4a4d52" font-family="PingFang SC">业务层：各家厚薄不同</text>
+<rect x="20" y="192" width="300" height="70" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="20" y="192" width="6" height="70" rx="3" fill="#c0653a"/>
+<text x="44" y="216" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">确定性层</text>
+<text x="44" y="238" font-size="12" fill="#4a4d52" font-family="PingFang SC">流程图 · 编译型脚本 · 规则 · 代码计算</text>
+<text x="44" y="256" font-size="12" fill="#7a7f87" font-family="PingFang SC">管「必须按什么顺序、由谁算金额」</text>
+<rect x="350" y="192" width="300" height="70" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="350" y="192" width="6" height="70" rx="3" fill="#b8923a"/>
+<text x="374" y="216" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">skill 层</text>
+<text x="374" y="238" font-size="12" fill="#4a4d52" font-family="PingFang SC">指令 + 工具 + 参考文件，按需加载</text>
+<text x="374" y="256" font-size="12" fill="#7a7f87" font-family="PingFang SC">管「这类事怎么做、边界在哪」</text>
+<rect x="680" y="192" width="300" height="70" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<rect x="680" y="192" width="6" height="70" rx="3" fill="#6b8f71"/>
+<text x="704" y="216" font-size="13" font-weight="700" fill="#1c1d1f" font-family="PingFang SC">知识层</text>
+<text x="704" y="238" font-size="12" fill="#4a4d52" font-family="PingFang SC">检索 + 出处 + 权限感知</text>
+<text x="704" y="256" font-size="12" fill="#7a7f87" font-family="PingFang SC">管「回答有没有依据」</text>
+<line x1="500" y1="262" x2="500" y2="286" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#arL)"/>
+<rect x="20" y="290" width="960" height="44" rx="4" fill="#fbfaf7" stroke="#e4e2dc"/>
+<text x="500" y="317" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">工具与业务系统：接口 · 连接器 · MCP · 代码沙箱（参数必填由工具定义决定）</text>
+<line x1="500" y1="334" x2="500" y2="350" stroke="#4a4d52" stroke-width="1.2" marker-end="url(#arL)"/>
+<rect x="20" y="354" width="960" height="44" rx="4" fill="#fbfaf7" stroke="#a9adb4" stroke-dasharray="5 4"/>
+<text x="500" y="381" font-size="13" font-weight="700" fill="#1c1d1f" text-anchor="middle" font-family="PingFang SC">可选底座：耐久执行引擎（事件历史 · 挂起与恢复 · 重试与幂等）——只有路线三的产品有</text>
+<rect x="20" y="410" width="960" height="40" rx="4" fill="#f1eaf9" stroke="#d9c9ee"/>
+<text x="500" y="435" font-size="13" font-weight="700" fill="#6b3fa0" text-anchor="middle" font-family="PingFang SC">贯穿各层：护栏 · 轨迹与审计 · 评测 · 版本与回滚 · 人工确认</text>
+</svg>
+<figcaption>图 1 · 客服 Agent 的共同分层。虚线框（耐久执行）不是每家都有；其余各层在核对过的产品里都能找到对应物。</figcaption>
+</figure>
+
+<p><span class="tag t-inf">推断</span> 这张图是我的归纳，没有哪家用完全相同的层次画法。它的依据是各家的公开描述：Cognigy 文档把智能体定义为人设、知识、skill、工具与护栏的组合；阿里云百炼把知识库与 MCP 统一为「工具」；Sierra 把智能体拆成检索、分类、工具、策略、语调几类任务；Microsoft 的架构说明列出规划器、知识层、工具与连接器三层控制。</p>
+</div>
+
+<!-- 4 -->
+<div class="sec" id="s4"><div class="sec-head"><div class="sec-no">SECTION<b>4</b></div><div><h2>三条技术路线，以及每家的位置</h2><p class="lede">按「业务流程放在哪里、由谁保证顺序」来分，主流产品落在三条路线上。</p></div></div>
+
+<h3>路线一：流程引擎是骨架，Agent 嵌在流程里</h3>
+<p><b>做法：</b>业务人员画一张流程图或配一棵意图树，顺序由引擎保证；在需要理解自然语言的节点上放大模型。这是传统对话式客服的直接延伸。</p>
+<div class="tbl-wrap"><table>
+<tr><th>产品</th><th>骨架</th><th>Agent 在哪里</th><th>状态怎么存</th><th>来源</th></tr>
+<tr><td>百度客悦</td><td>「主题—节点—意图」三级画布，信息收集、逻辑判断、动作执行等十二类节点；会话中控在多个引擎之间调度</td><td>画布之外挂任务对话与知识问答智能体，与流程协同</td><td>槽位填充与对话状态跟踪</td><td><span class="tag t-blue">乙</span></td></tr>
+<tr><td>阿里云伶鹊（原通义晓蜜）</td><td>「流程技能」：回复、判断、API 插件、参数收集四类节点；典型形态是「意图分支 → 参数收集 → 调插件 → 回复」</td><td>回复节点可选「固定回复」或「提示指令」；对话内核是快慢脑架构的全双工引擎</td><td>参数收集节点</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>腾讯企点客服</td><td>可视化画布；任务型机器人</td><td>多轮对话中系统自动分析必填信息是否完整，不完整则自动反问；每一轮由模型理解意图并选达成方式</td><td>「基于状态跟踪和智能对话决策」的多轮引擎（产品页原话）</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>Cognigy</td><td>流程画布，节点图；工具里有一类就是「转到流程」</td><td>智能体节点与「流程智能体」；技能是测试版</td><td>会话属性与记忆</td><td><span class="tag t-blue">乙</span>（流程部分）<span class="tag t-fact">甲</span>（skill）</td></tr>
+<tr><td>AWS Amazon Connect</td><td>联络流程是「确定性路由器」；流程模块封装成可复用的参数化组件</td><td>编排型智能体处理开放式请求；「交回控制」把卡住的会话送回流程</td><td>智能体运行时的会话记忆与长期记忆</td><td><span class="tag t-blue">乙</span></td></tr>
+</table></div>
+<p><b>特点：</b><span class="tag t-inf">推断</span> 顺序最硬、最容易审计；代价是遇到画布之外的说法容易卡住，且每条新业务都要先画图。</p>
+
+<h3>路线二：harness 是主干，流程降为「确定性块」或「条件可见的工具」</h3>
+<p><b>做法：</b>由模型在一个受控循环里决定下一步调什么；业务流程不再画成主干，而是变成三样东西之一——一个被模型当作工具调用的流程块；一段写在脚本里的确定逻辑；一组在条件满足时才出现的工具。<b>这是 2026 年主流产品的集中方向。</b></p>
+<div class="tbl-wrap"><table>
+<tr><th>产品</th><th>harness 的叫法与做法</th><th>流程放哪里</th><th>skill 的形态</th><th>来源</th></tr>
+<tr><td>Salesforce Agentforce</td><td>Atlas 推理引擎：按会话状态遍历编译后的执行图，确定性节点当代码跑，只有带提示指令的节点才调模型</td><td>用 Agent Script 写，编译成执行图；原有流程作为「动作」被调用</td><td>子智能体（2026 年 4 月前叫主题）+ 动作 + 脚本</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>Sierra</td><td>Agent OS：按任务选模型（官方称十五个以上模型），编排由平台完成</td><td>不画流程；用「目标 + 护栏」。确定性护栏是未通过身份核验前相关工具不可见</td><td>按任务抽象的能力块（检索、分类、工具、策略、语调）</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>Intercom Fin</td><td>评估每条客户消息是否匹配规程；推理循环</td><td>规程：自然语言指令 + 确定性步骤（条件、连接器、挂起）</td><td>规程与子规程</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>Decagon</td><td>每条消息重新抽取意图并选规程，没有命中回落到知识检索</td><td>AOP：业务团队写自然语言，工程在同一份文件加代码级控制</td><td>AOP 本身</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>微软 Copilot Studio</td><td>生成式编排：规划器把输入变成有序步骤计划，运行时执行</td><td>关键动作不暴露给规划器，或总包在需确认的话题里</td><td>话题、工具、子智能体</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>阿里云百炼 Agent 2.0</td><td>知识库与 MCP 统一为工具，自主规划何时、按何顺序调用；完整展示「规划—执行—反思」</td><td>另设「工作流应用」承载稳定可控、可复现的链路（报告生成、订单处理、多步骤审批）</td><td>平台能力项里的「技能」</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>京东京小智</td><td>按用户表达由 Agent 自主规划调用工具</td><td>小模型先做意图识别快速定位，再交大模型应答</td><td>二十多个免配置的场景智能体</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>网易七鱼 Agent Studio</td><td>权限隔离（智能体、知识、数据、工具）；按任务复杂度在大小模型间选择</td><td>「可视化工作流承载明确业务流程；探索性任务结合自主编排」（产品页原话）</td><td>岗位数字员工</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>腾讯云 ADP</td><td>云端 Agent Harness；会话与沙箱解耦</td><td>工作流与智能体双向互调；工作流调智能体时按单轮调用</td><td>技能、工具、工作流统一进资源中心</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>Zendesk、Ada、Kore.ai、Parloa、Cresta、Google</td><td>各有推理引擎与编排层</td><td>各有规程、手册、画布或蓝图</td><td>Parloa 显式命名「Agent Skills」</td><td><span class="tag t-blue">乙</span></td></tr>
+</table></div>
+<p><b>特点：</b><span class="tag t-inf">推断</span> 灵活，改业务不必重画图；代价是「模型下一步做什么」不再完全可预测，所以必须把不该由模型决定的动作从它的视野里拿掉——这就是「条件可见」与「不暴露给规划器」的来历。</p>
+
+<h3>路线三：harness 下面再垫一层耐久执行引擎</h3>
+<p><span class="tag t-fact">事实</span> <b>Gorgias</b>（Temporal 官方案例，2025-06）：客服产品里的每个智能体是一条耐久工作流，共三条——客服、销售、以及坐在两者前面负责综合回复并选择渠道的管理者。它们要解决的需求写得很具体：外部接口的重试与退避、复杂退货的分布式事务、异步步骤，以及「工作流中途暂停十到二十秒，再问客户还在不在」。负责人的原话是「所有大模型用例归根到底是工作流」。</p>
+<p><span class="tag t-fact">事实</span> <b>Gradient Labs</b>（官方工程博客）：明确写着「我们的智能体是一条 Temporal 工作流」。他们复盘过一次事故：活动从「已调度」到「开始执行」的等待时间涨了十倍以上，原因是容器自动缩容，而工作流靠轮询而非接收请求，自动扩缩容指标看不到它。<span class="tag t-blue">乙</span> 更细的结构（长跑的会话工作流 + 每轮一个短工作流 + 每个 skill 注册为子工作流）与语音场景的时延取舍出自聚合检索的摘要，未核到原文。</p>
+<p><b>什么时候需要这一层：</b><span class="tag t-inf">推断</span> 动作不可逆（退款、出票、扣款）或等待超过一次请求的时长（数小时到数天）时，它才有必要；纯实时语音场景则要权衡引擎往返的时延。</p>
+
+<h3>纯 harness 加 skill：成立，有两个可核对的样本</h3>
+<div class="grid2">
+<div class="card"><h5>样本一 · Cognigy 的 skill（测试版）</h5><p><span class="tag t-fact">甲</span> skill 是「指令 + 可选的捆绑工具 + 参考文件」；提示里只放名字和描述；匹配后加载指令与工具；<b>捆绑的工具只在 skill 活跃时可用</b>；参考文件只能通过指令里的引用点开。详见第 6 节。</p></div>
+<div class="card"><h5>样本二 · Sierra 的目标加护栏</h5><p><span class="tag t-fact">甲</span> 不预设路径，智能体由目标驱动；四层防护各管一类风险，其中确定性护栏由非模型检查执行。官方 2024 年的工程博客说，仅靠函数调用与推理循环「不足以支撑生产级工作流」，监管要求逐字回复时可以有选择地绕过模型。</p></div>
+</div>
+<p><span class="tag t-blue">乙</span> 另有两类公开案例出自聚合检索摘要：用 Claude Agent SDK 自建的客服智能体（AssemblyAI、Zendesk 定制智能体），做法是给智能体真实的文件系统与一份很长的行为说明文件；以及 OpenAI AgentKit，把画布、护栏、评测做成套件。这两类的细节我没有核到原始页面，不作为本页结论的依据。</p>
+</div>
+
+<!-- 5 -->
+<div class="sec" id="s5"><div class="sec-head"><div class="sec-no">SECTION<b>5</b></div><div><h2>把一个样本拆到底：Salesforce Agentforce 的混合推理</h2><p class="lede">这一节全部出自 Salesforce 官方架构文档，已逐条核对原文。选它是因为它把「哪些由代码决定、哪些交给模型」写得最明确，而且把踩过的坑也写进了文档。</p></div></div>
+
+<h4>写作、编译、执行</h4>
+<p><span class="tag t-fact">事实</span> 开发者写的是 Agent Script；编译器把它转成 Agent Graph——一份「为机器执行而非人类阅读优化」的序列化执行计划；运行时由 Atlas 推理引擎执行。官方对 Atlas 的定义是「状态机执行器」：每一轮按会话状态遍历执行图，把确定性节点当代码执行，只在没有提示指令的地方跳过模型、在有的地方调用模型。编译层对开发者不可调试。</p>
+
+<h4>执行的基本单元是 parse，不是用户轮</h4>
+<div class="tbl-wrap"><table>
+<tr><th>区块</th><th>何时运行</th><th>用不用模型</th><th>官方建议的用途与警告</th></tr>
+<tr><td class="mono">before_reasoning</td><td>每次 parse 的开头，模型看到任何东西之前</td><td>不用，完全确定</td><td>当作每次都跑的「起飞前检查」。不能放跳转，否则每次 parse 都会触发并造成循环。</td></tr>
+<tr><td class="mono">reasoning</td><td>模型推理期间</td><td>混合</td><td>写在提示块里的指令只是「建议」，模型可能照做也可能不照做。</td></tr>
+<tr><td class="mono">after_reasoning</td><td>模型回复之后</td><td>不用，完全确定</td><td>官方定位是「护栏层」，放业务规则与状态管理。</td></tr>
+</table></div>
+<p>parse 在三种情况下触发：首次进入子智能体、每次动作返回结果之后、同一子智能体内每个新的用户轮。</p>
+
+<h4>条件可见：工具门控</h4>
+<p><span class="tag t-fact">事实</span> 原文：<em>当 available when 条件为假时，该动作从呈现给模型的工具列表里整个移除……这不是一条告诉模型「先别调用」的提示指令，而是平台级的硬门。模型无法调用它访问不到的动作。</em> 配套的规则是：门控变量必须由确定性的代码路径在动作执行前设置；如果靠模型去设这个变量，等于把门本来要防的不确定性又请了回来。变量带类型与默认值，布尔类默认为假——<b>门默认是关的，流程必须逐步赢得继续的权利</b>。</p>
+
+<h4>官方的经验法则</h4>
+<p>原文：<em>如果你能把一个决策表达成代码，它就应该写成逻辑；如果决策需要判断、解释或自然语言生成，才交给模型。</em> 并且称这是「新模型里最重要的架构选择」，因为这条边界直接决定成本、时延、可审计性与可靠性。文档给的分工表：</p>
+<div class="tbl-wrap"><table>
+<tr><th>用确定逻辑</th><th>用模型推理</th></tr>
+<tr><td>输入校验与清洗 · 业务规则执行 · 顺序流程编排 · 状态管理与上下文保持 · 防止无效操作的保护条件</td><td>自然语言理解与意图识别 · 生成有对话感、有同理心的回复 · 处理含糊或意外的输入 · 给出解释与澄清 · 按语境调整措辞</td></tr>
+</table></div>
+
+<h4>文档自己写明的三个坑</h4>
+<ol>
+<li><b>动作循环。</b>条件在动作执行后仍然满足、且推理指令没有明确叫停时，模型会在每次 parse 里反复调用同一个动作；平台不会因为调用过就自动把动作收起来。</li>
+<li><b>before_reasoning 每轮可能跑多次。</b>一个用户轮会触发多次 parse，所以带副作用的动作不要放在这里，除非每次 parse 都重跑一遍是可接受的。</li>
+<li><b>「可展示」输出会让 after_reasoning 跳过。</b>动作标了可展示之后，平台在模型决定把该输出呈现给用户时立刻退出循环，after_reasoning 就不执行了。官方的解法是：<b>必须可靠执行的逻辑，挪到下一个子智能体的 before_reasoning 里</b>。</li>
+</ol>
+<p><b>没核到的：</b>该页面只描述了动作的条件可见，没有说子智能体能否同样门控；另一份文档写明推理循环「最多七轮」。2026 年 4 月起「主题」改称「子智能体」，功能不变。</p>
+</div>
+
+<!-- 6 -->
+<div class="sec" id="s6"><div class="sec-head"><div class="sec-no">SECTION<b>6</b></div><div><h2>skill 在客服里的真实形态：Cognigy 的做法</h2><p class="lede">出自 Cognigy 官方文档「Skills」页（2026-11-12 更新，功能标注为测试版），已逐条核对原文。它与 mini 的 skill 设计几乎是同一形状。</p></div></div>
+
+<h4>定义与加载</h4>
+<p><span class="tag t-fact">事实</span> 原文：<em>skill 是把指令与可选的捆绑工具、参考文件组合在一起的构建块。给智能体加一个 skill，就是给它一项明确的能力。</em> 文档列出的四条好处与机制：</p>
+<ul>
+<li><b>聚焦：</b>每个 skill 把一项能力的指令与工具打包，不必全塞进智能体的主配置。</li>
+<li><b>减少上下文膨胀：</b>skill 只把名字和描述放进提示；指令、捆绑工具、参考文件都先不进上下文。</li>
+<li><b>渐进披露：</b>智能体先只看到名字与描述；请求匹配时加载指令与工具；参考文件只在指令指向它时才打开。</li>
+<li><b>独立更新：</b>每个 skill 单独保存，改一个不影响其他。</li>
+</ul>
+<p><b>工具的可见范围是关键细节。</b>原文：捆绑的工具在 skill 活跃期间才可用；即使同一个工具也挂在智能体的工具页上，<b>它只在 skill 活跃时可用</b>；对智能体禁用的工具，经 skill 也不会变得可用。skill 激活后在会话余下时间保持活跃，多个可同时活跃。</p>
+
+<h4>官方示例：包裹查询</h4>
+<p>描述字段不写「处理退款请求」这种主题标签，而要写出用户真会敲的句子；指令要编号步骤、点名工具、说明收集什么信息、定义失败怎么办。原文的两条写法建议与 mini 的护栏思路一致：<b>「依赖工具做输入校验，不要在指令里重复工具的校验规则」</b>（重复会让智能体跳过本该发起的调用）；<b>「工具响应确认之前，不要让智能体说动作成功了」</b>。</p>
+
+<h4>官方示例：转人工，skill 与流程的接口</h4>
+<p>「转人工」是一个 skill，捆绑的工具「交给人工坐席」属于「转到流程」类型。把它的人工摘要模式设为「模型生成摘要」，目标流程就能收到 <span class="mono">handoffContext.summary</span>，再用「转人工坐席」节点完成交接。指令要求先写摘要（转接原因、运单号、核验状态、已做过的操作与确认号、语言、情绪），再调工具，且「不要先试着解决问题」「不要让客户重复已提供的信息」。<b>这就是 skill 层与流程层之间的接口样板：skill 负责到交接为止，流程负责交接之后。</b></p>
+</div>
+
+<!-- 7 -->
+<div class="sec" id="s7"><div class="sec-head"><div class="sec-no">SECTION<b>7</b></div><div><h2>状态、人工确认与中断恢复：横向对照</h2><p class="lede">底座三个部件在各家的落点。Intercom 的机制已在姊妹页第 17 节逐条核对，这里只列结论。</p></div></div>
+<div class="tbl-wrap"><table>
+<tr><th>产品</th><th>状态放哪里</th><th>等人 / 等外部事件</th><th>恢复</th><th>来源</th></tr>
+<tr><td>Salesforce Agentforce</td><td>带类型与默认值的变量，由脚本确定地读写；官方说变量存在的理由是「靠模型的上下文记忆做多步工作被证明不可靠」</td><td>文档本页未描述挂起步骤；规则类的升级用工具</td><td>会话状态贯穿整个流程</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>Intercom Fin</td><td>会话属性（读 / 写属性步骤）；连接器输出只作步骤输出</td><td>三种挂起步骤：等客户回复（五分钟到七天）、等外部回调（每次运行生成唯一回调地址）、请同事或智能体</td><td>同事提交后从暂停处续跑；须加「读属性」步骤才能引用答复；超时三项必填</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>智齿</td><td>全局变量与会话开始时的信息收集表单；信息冲突先澄清再覆盖</td><td>转人工可指定技能组</td><td>已收集的节点自动跳过</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>腾讯云 ADP</td><td>会话、消息、语义单元三级存储；会话与沙箱解耦</td><td>人工审批属于权限体系</td><td>凭会话编号重读历史续跑</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>网易七鱼</td><td>记忆与轨迹号</td><td>低置信度、高风险、需人工决策的任务转交人工，人工可审核、接管、继续处理</td><td>接管后由人继续</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>阿里云百炼</td><td>托管智能体提供托管会话、独立沙箱与长时任务</td><td>工作流应用把「多步骤审批」列为典型场景</td><td>未核到细节</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>Cognigy</td><td>会话属性与记忆</td><td>skill 经「转到流程」工具交出控制权与摘要</td><td>流程接管</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>Gorgias / Gradient Labs</td><td>耐久执行引擎的事件历史</td><td>工作流可暂停数十秒再问客户，或等待更久</td><td>按事件历史恢复，已完成的步骤不重做</td><td><span class="tag t-fact">甲</span></td></tr>
+<tr><td>字节 HiAgent</td><td>—</td><td>「人工介入节点、断点续跑」</td><td>—</td><td><span class="tag t-no">丙</span></td></tr>
+</table></div>
+<p><b>关于 HiAgent 的说明：</b>网上流传的「人工断点节点、断点续跑」出自开发者社区的教程文章，其中还附了一段并非官方接口的代码示例。我没有在火山引擎官方文档里核到这一能力的原始说明，<b>不作为结论依据</b>，采购或选型时应当实测。</p>
+</div>
+
+<!-- 8 -->
+<div class="sec" id="s8"><div class="sec-head"><div class="sec-no">SECTION<b>8</b></div><div><h2>搭一个能办业务的客服场景：十二项必要条件</h2><p class="lede">把各家文档里反复出现的要求归并，得到下面十二项。每一项都注明它出自哪里；没有出处的我不写。</p></div></div>
+<div class="grid3">
+<div class="card"><h5>① 身份核验先于一切敏感动作</h5><p>Sierra：客户未通过鉴权前，账户修改类工具对智能体不可见。Cognigy 示例：核验两次失败后主动转人工。腾讯企点在数字人客服页面内完成人脸识别后办理。</p></div>
+<div class="card"><h5>② 金额、资格、权限由代码算</h5><p>Salesforce 的经验法则；Ada 的做法是金额与资格在沙箱代码里算、不在模型里算（乙）。</p></div>
+<div class="card"><h5>③ 追问哪些字段由工具定义决定</h5><p>Intercom 原文：连接器带必填输入时，问哪些字段由连接器的输入设置决定，不由规程文本决定。智齿动作参数按接口结构配置，支持五层嵌套。</p></div>
+<div class="card"><h5>④ 每次外部调用后强制接错误分支</h5><p>Intercom 原文：每次调用连接器之后必须加条件处理错误与空响应，否则静默失败会导致意外升级。Cognigy 示例逐条写明每种失败对客户说什么。</p></div>
+<div class="card"><h5>⑤ 状态放在 harness，不放在模型上下文</h5><p>Salesforce 官方说靠模型上下文记忆做多步工作不可靠；Intercom 与智齿都用会话属性；Gorgias 把状态交给事件历史。</p></div>
+<div class="card"><h5>⑥ 不该由模型决定的动作，不暴露给它</h5><p>Salesforce 的条件可见；微软的「不暴露给规划器」；Sierra 的确定性护栏。Cognigy 的捆绑工具只在 skill 活跃时可用。</p></div>
+<div class="card"><h5>⑦ 交接带上下文</h5><p>Cognigy：摘要写明原因、已做过的操作、确认号、语言、情绪。Intercom 的默认升级与配置的转交分开计。Gradient Labs 称金融场景要求每一步可审计。</p></div>
+<div class="card"><h5>⑧ 一条运营改不掉的默认升级线</h5><p>Intercom：客户明确要人、强烈不满、重复循环，无论规程怎么配都会触发升级。</p></div>
+<div class="card"><h5>⑨ 评测、影子与版本回滚</h5><p>Sierra：发布前用模拟压测，另做对抗评估。网易七鱼：按真实场景建测试集批量评测。阿里云百炼：完整展示每一轮「规划—执行—反思」。Cognigy：轨迹里有「skill 已加载」的标记。</p></div>
+<div class="card"><h5>⑩ 纵深防护，承认每层都会失效</h5><p>Sierra 列出四层及各自的失效方式：检索到的内容可能被植入指令；规则与客户输入同处一个提示；监督者本身也是智能体；确定性护栏只对已定义的规则生效。</p></div>
+<div class="card"><h5>⑪ 按任务选模型，时延分层</h5><p>Sierra 按任务选模型并在供应商退化时自动切换；网易七鱼按复杂度在大小模型间选；京东小模型定位、大模型应答。</p></div>
+<div class="card"><h5>⑫ 幂等与重试</h5><p>Gorgias 把外部接口的重试与退避列为选型需求；Temporal 一类引擎恢复的是「步骤级」而非「指令级」，在途动作会重跑，不可逆动作须带幂等键。</p></div>
+</div>
+<p><b>第十二项的一条边界：</b>耐久执行引擎不提供内容安全与政策校验，也不等于长期记忆；护栏与记忆要另外做。</p>
+</div>
+
+<!-- 9 -->
+<div class="sec" id="s9"><div class="sec-head"><div class="sec-no">SECTION<b>9</b></div><div><h2>映射到 mini 的扩展模块</h2><p class="lede">以下全部是推断，未经实现验证。只列业界做法与 mini 既有机制的对应，不立 change。</p></div></div>
+<div class="tbl-wrap"><table>
+<tr><th>业界做法</th><th>mini 既有机制</th><th>差距</th></tr>
+<tr><td>Salesforce 的三区块：模型看到之前确定执行、模型推理、模型回复后确定执行</td><td>轮首注入、模型步、轮尾收尾判定（<span class="mono">settle_turn</span>）</td><td>形状一致。Salesforce 文档写明的坑——「可展示输出让收尾区块被跳过」——值得对照检查：轮尾判定是否在某些收尾原因下被绕过</td></tr>
+<tr><td>条件可见：条件不满足时工具从列表移除</td><td>管线守卫段与审批两轴（不变量 E）</td><td>mini 是「调用时拒绝」，业界是「根本不给看」。后者更强，是此前列出的「步骤级工具白名单」缺口</td></tr>
+<tr><td>Cognigy 的 skill：名字与描述进提示，激活后加载指令，工具只在活跃时可用</td><td>技能与渐进披露（路线图中的 M14）</td><td>形状一致；需补的是「工具随 skill 激活才可见」</td></tr>
+<tr><td>Intercom 的「请同事或智能体」：卡片带问题、上下文数据、结构化字段，超时三项必填</td><td>提问工具与未决问题；审批</td><td>mini 的未决问题是轮作用域、不跨轮；没有超时与升级路径；没有结构化答复字段</td></tr>
+<tr><td>状态放会话属性或事件历史</td><td>日志唯一真源，目标只活在日志里（不变量 A）</td><td>形状一致；缺的是步骤级状态与等待原因</td></tr>
+<tr><td>每条消息重新选择走哪条流程</td><td>轮循环（不变量 C）</td><td>一致；路由器须是确定性规则</td></tr>
+</table></div>
+<p><b>一句话：</b>mini 的内核形状与这些产品的 harness 层是同一族；差别集中在业务层——步骤级状态、工具条件可见、人工步骤、以及恢复通道。这与姊妹页此前的结论一致，本轮调研提供了三家可核对的样板。</p>
+</div>
+
+<!-- 10 -->
+<div class="sec" id="s10"><div class="sec-head"><div class="sec-no">SECTION<b>10</b></div><div><h2>分区与引用</h2><p class="lede">按约定分三类，并列出来源层级。</p></div></div>
+<div class="grid3">
+<div class="card"><h5>可验证事实（甲：已开原页）</h5><p>Salesforce 的 Atlas 定义、Agent Script 编译为 Agent Graph、parse 与三区块、条件可见、变量默认值、经验法则、三个坑（两份官方架构文档）；Cognigy 的 skill 定义、加载方式、工具可见范围、两个示例（官方文档）；Intercom 的规程步骤、硬约束、人工确认机制（官方帮助文档）；Sierra 的四层防护、指令容差四档、监督者、按任务选模型（三篇官方博客）；Gorgias 与 Gradient Labs 的耐久执行用法（Temporal 官方案例、Gradient Labs 官方博客）；Decagon 的 AOP 双轨与选题建议（官方博客）；微软的生成式编排与两层控制（官方文档）；阿里云百炼与伶鹊、网易七鱼、腾讯企点、京东云、腾讯云 ADP、智齿（各自官方文档或官方文章，部分已在姊妹页核对）。</p></div>
+<div class="card"><h5>检索摘要所述（乙：未逐页核对）</h5><p>Zendesk、Ada、Kore.ai、Parloa、Cresta、Google、AWS 的架构细节；百度客悦的画布与状态跟踪细节；Gradient Labs 的每轮工作流与子工作流结构及其语音时延取舍；Claude Agent SDK 在客服的落地案例；OpenAI AgentKit 的组件清单；Sierra 的构建块与「Agent SDK」细节（其文档需登录，语法未公开）。</p></div>
+<div class="card"><h5>推断，以及未采信</h5><p><b>推断：</b>全景图的分层、三条路线的划分、各家特点的评价、十二项条件的归并、与 mini 的映射。<br><b>未采信：</b>各家自报的解决率、准确率、节省金额与融资估值；HiAgent「人工断点」的社区教程（含非官方代码）；任何无法回溯到原始出处的效果数字。</p></div>
+</div>
+<h3>引用（MLA）</h3>
+<ul class="src">
+<li>"How Agents Work." <i>Salesforce Admin Documentation</i>, docs.salesforce.com/admin/current/en-us/ai/264-0-0/agent_builder_reasoning_engine.html。查阅于 2026-12-04。</li>
+<li>"Hybrid Reasoning with the New Agentforce Builder and Agent Script." <i>Salesforce Architects</i>, docs.salesforce.com/architect/next/en-us/fundamentals/guides/hybrid-reasoning-agentforce-builder-agent-script.html。查阅于 2026-12-04。</li>
+<li>"Skills." <i>Cognigy Documentation</i>（测试版功能）, docs.cognigy.com/ai/agents/develop/skills。查阅于 2026-12-04。</li>
+<li>"Building Fin Procedures." <i>Intercom Help</i>, www.intercom.com/help/en/articles/13449439。查阅于 2026-12-04。</li>
+<li>"Human in the Loop Approvals for Fin Procedures." <i>Intercom Help</i>, www.intercom.com/help/en/articles/14468561。查阅于 2026-12-04。</li>
+<li>"From LLMs to Enterprise-Grade Agents." <i>Sierra</i>, sierra.ai/blog/enterprise-grade-agents。查阅于 2026-12-04。</li>
+<li>"Defense in Depth in the Age of Agents." <i>Sierra</i>, sierra.ai/blog/defense-in-depth-in-the-age-of-agents。查阅于 2026-12-04。</li>
+<li>"Constellation of Models: The Architecture Powering Sierra's Agents." <i>Sierra</i>, sierra.ai/blog/constellation-of-models。查阅于 2026-12-04。</li>
+<li>"Meet the AI Agent Engineer." <i>Sierra</i>, sierra.ai/blog/meet-the-ai-agent-engineer。查阅于 2026-12-04。</li>
+<li>"Gorgias Uses AI Agents to Help over 15,000 E-Commerce Brands Improve Customer Service." <i>Temporal</i>, temporal.io/resources/case-studies/gorgias-uses-ai-agents-to-improve-customer-service。查阅于 2026-12-04。</li>
+<li>"Anatomy of an AI Agent Incident." <i>Gradient Labs</i>, gradient-labs.ai/blog/anatomy-of-an-ai-agent-incident。查阅于 2026-12-04。</li>
+<li>"Agent Operating Procedures: Decagon's Approach to AI Agents for CX." <i>Decagon</i>, decagon.ai/blog/aop-the-future-of-cx。查阅于 2026-12-04。</li>
+<li>"Apply Generative Orchestration Capabilities." <i>Microsoft Learn</i>, learn.microsoft.com/microsoft-copilot-studio/guidance/generative-orchestration。查阅于 2026-12-04。</li>
+<li>《新版智能体应用（Agent 2.0）》。*阿里云文档*，help.aliyun.com/zh/document_detail/3001917.html。查阅于 2026-12-04。</li>
+<li>《Flow Agent 概述》。*阿里云帮助中心*，helpcdn.aliyun.com/document_detail/2845095.html。查阅于 2026-12-04。</li>
+<li>《什么是伶鹊》。*阿里云帮助中心*，help.aliyun.com/zh/ccs/what-is-lingque。查阅于 2026-12-04。</li>
+<li>《构建专属客服场景对话机器人》。*阿里云帮助中心*，help.aliyun.com/zh/model-studio/product-overview-voicepica-beebot-agent。查阅于 2026-12-04。</li>
+<li>《Agent Studio》。*网易智企·云商*，b.163.com/home/qiyu/agentstudio。查阅于 2026-12-04。</li>
+<li>《智能客服机器人》。*腾讯企点*，qidian.qq.com/module/service-robot.html。查阅于 2026-12-04。</li>
+<li>《咨询也能转化，京小智用上大模型之后》。*京东云*，www.jdcloud.com/cn/news/detail/1292。查阅于 2026-12-04。</li>
+<li>腾讯云 ADP 团队。《Harness Engineering 如何驱动云端智能体：腾讯云 ADP 的设计实践》。*ADP 官方博客*，adp.tencent.com/zh/blog/agent-harness-engineering-adp-practice。查阅于 2026-12-04。</li>
+<li>智齿科技帮助中心。《Agent 配置》，help.zhichi.com/pages/dbca11；《2026 年 07 月 30 日版本说明》，help.zhichi.com/pages/70aa30/。查阅于 2026-12-04。</li>
+<li>《客悦智能客服对话画布：节点意图配置赋能多场景高效管理》。*百度智能云*，cloud.baidu.com/article/4924866。查阅于 2026-12-04。</li>
+<li>《携程计算机技术（上海）有限公司》（校企合作项目岗位说明）。*中国科学技术大学就业信息网*，job.ustc.edu.cn/Jobinformation/info.aspx?itemid=19626。查阅于 2026-12-04。</li>
+</ul>
+<p style="margin-top:22px;font-size:12px;color:var(--mut)">以上网页查阅于 2026 年 12 月 4 日。本页为分析文档，不是 OpenSpec 规格；任何实现都需先按项目流程调研一手资料、由人裁决分叉后再立 change。</p>
+</div>
+
+</div>
+</body>
+</html>

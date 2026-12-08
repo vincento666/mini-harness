@@ -1,0 +1,1 @@
+set -a && . ~/.config/minihns/openrouter.env && set +a && uv run python scripts/eval/run.py --task harness-replay-equal --mode real --provider openrouter --model qwen/qwen3.8-27b --api-key-env OPENROUTER_API_KEY --run-arg=--proxy=http://127.0.0.1:7897 --out docs/verification/e1-harness-criteria-tasks-uat-evidence/scene4

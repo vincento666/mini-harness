@@ -1,0 +1,16 @@
+[
+  {
+    "content": "同时读取两个只读文件",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "c1", "name": "read", "arguments": {"file_path": "alpha.txt"}},
+      {"id": "c2", "name": "read", "arguments": {"file_path": "beta.txt"}}
+    ],
+    "usage": {"input_tokens": 30, "output_tokens": 12}
+  },
+  {
+    "content": "两份内容都读到了：alpha 与 beta。",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 40, "output_tokens": 8}
+  }
+]

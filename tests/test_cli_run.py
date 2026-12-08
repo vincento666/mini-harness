@@ -19,11 +19,12 @@ import pytest
 from cli_blackbox import _cli, _cli_process
 from mini_harness.cli import main as cli_main
 from mini_harness.cli.main import STOP_REASONS_TO_EXIT_CODES, exit_code_for, sigint_handler
-from mini_harness.config import build_registry
+from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
 from mini_harness.events import EventLog
 from mini_harness.events.fold import GOAL_POLICY_VERSION, SYSTEM_PROMPT
 from mini_harness.loop import ENTRY_RUN, STOP_REASONS, RunOutcome, SessionSettings
 from mini_harness.provider import AssistantTurn
+from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import shell_form
 from paths import HELLO_SCENARIO
 
@@ -419,6 +420,114 @@ def test_events_jsonl_stdout_matches_the_log_line_by_line(tmp_path: Path) -> Non
     assert stdout_events == log_events
 
 
+def _stream_fixture(tmp_path: Path) -> str:
+    """一条带正文增量的 mock 轨迹：provider 只在 sink 非空时才会吐出这些 delta。"""
+    path = tmp_path / "stream.json"
+    path.write_text(
+        json.dumps(
+            [{"content": "你好", "finish_reason": "stop", "deltas": ["你", "好"]}],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return str(path)
+
+
+def _model_response_payload(cwd: Path) -> dict[str, object]:
+    records = [
+        json.loads(line)
+        for line in _log_files(cwd)[0].read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    (response,) = [record for record in records if record["type"] == "model/response"]
+    return response["payload"]
+
+
+def test_run_without_stream_reports_streamed_false(tmp_path: Path) -> None:
+    result = _cli(
+        "run",
+        "-p",
+        "任务",
+        "--provider",
+        "mock",
+        "--fixture",
+        _stream_fixture(tmp_path),
+        cwd=tmp_path,
+    )
+
+    payload = _model_response_payload(tmp_path)
+    session_id = _log_files(tmp_path)[0].stem
+
+    assert result.returncode == 0
+    assert payload["streamed"] is False
+    assert payload["first_token_ms"] is None
+    # 默认不装 sink：stdout 仍只有 session id，没有正文增量。
+    assert result.stdout.strip() == session_id
+
+
+def test_run_stream_writes_deltas_and_records_first_token(tmp_path: Path) -> None:
+    result = _cli(
+        "run",
+        "--stream",
+        "-p",
+        "任务",
+        "--provider",
+        "mock",
+        "--fixture",
+        _stream_fixture(tmp_path),
+        cwd=tmp_path,
+    )
+
+    records = [
+        json.loads(line)
+        for line in _log_files(tmp_path)[0].read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    payload = _model_response_payload(tmp_path)
+    session_id = _log_files(tmp_path)[0].stem
+
+    assert result.returncode == 0
+    assert payload["streamed"] is True
+    assert isinstance(payload["first_token_ms"], (int, float))
+    assert payload["first_token_ms"] >= 0
+    assert payload["content"] == "你好"
+    # 正文增量写 stdout，session id 在正文之后另起一行。
+    assert "你好" in result.stdout
+    assert result.stdout.splitlines()[-1].strip() == session_id
+    # delta 仍是 ephemeral：日志里没有逐字记录。
+    assert all(record["type"] != "model/delta" for record in records)
+
+
+def test_run_stream_with_events_jsonl_keeps_stdout_to_durable_log(tmp_path: Path) -> None:
+    result = _cli(
+        "run",
+        "--stream",
+        "-p",
+        "任务",
+        "--provider",
+        "mock",
+        "--fixture",
+        _stream_fixture(tmp_path),
+        "--events",
+        "jsonl",
+        cwd=tmp_path,
+    )
+
+    stdout_events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    log_events = [
+        json.loads(line)
+        for line in _log_files(tmp_path)[0].read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    payload = _model_response_payload(tmp_path)
+
+    assert result.returncode == 0
+    # stdout 只有 durable 日志，没有正文增量。
+    assert stdout_events == log_events
+    assert payload["streamed"] is True
+    assert payload["first_token_ms"] is not None
+
+
 def test_api_key_from_the_environment_never_reaches_log_or_stdout(tmp_path: Path) -> None:
     secret = "sk-test-super-secret-value"
     env = {**os.environ, "DEEPSEEK_API_KEY": secret}
@@ -454,7 +563,7 @@ async def test_the_cli_installs_and_restores_the_sigint_handler(tmp_path: Path) 
         provider=spy,
         settings=SessionSettings(workspace=tmp_path, provider_name="mock", max_steps=8),
         log=log,
-        registry=build_registry(None),
+        components=bind_tool(DEFAULT_COMPONENTS, ToolRegistry()),
     )
 
     assert len(spy.seen_handlers) == 1
@@ -490,7 +599,9 @@ _RUN_SWITCHES = {
     "--reserve",
     "--append-system-prompt",
     "--events",
+    "--stream",
     "--sandbox",
+    "--os-write-deny",
     "--yes",
 }
 
@@ -504,6 +615,7 @@ def test_the_run_argument_table_holds_no_switch_for_a_bounded_number(tmp_path: P
     `--window` / `--reserve` 在这一栏：它们是规格里的窗口预算参数，不是实现常量的开关
     （触发线公式里那个 65536 才是实现常量，没有开关）。
     `--config` 是 M9 进表的：它是配置层的入口，规格里就有，不是给实现常量开的开关。
+    `--stream` 是流式接线的 opt-in 开关，同样不改变任何实现常量。
     """
     result = _cli("run", "--help", cwd=tmp_path)
 
@@ -785,6 +897,7 @@ class _SigintSpyProvider:
         signal_event: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn:
         self.seen_handlers.append(signal.getsignal(signal.SIGINT))
         return AssistantTurn(content="done", finish_reason="stop")
@@ -947,6 +1060,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
     assert set(payloads["run"]) == {
         "entry",
         "workspace",
+        "project_root",
         "provider",
         "max_steps",
         "append_system_prompt",
@@ -954,6 +1068,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "prompt",
         "sandbox",
         "approval",
+        "os_write_deny",
         "reasoning_effort",
         "window",
         "reserve",
@@ -963,6 +1078,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "compaction_retain_tokens",
         "tools",
         "platform",
+        "components",
     }
 
 
@@ -1048,6 +1164,7 @@ def test_session_start_records_sandbox_approval_and_tools(tmp_path: Path) -> Non
         "create_goal",
         "update_goal",
         "memory",
+        "memory_write_topic",
     ]
     assert "schema_version" not in payload
 

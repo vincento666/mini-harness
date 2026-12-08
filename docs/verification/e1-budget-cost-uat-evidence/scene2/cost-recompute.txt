@@ -1,0 +1,8 @@
+tokens: input=9465 cache_read=21184 cache_write=0 output=801
+price_table recompute: input=0.00236625 cache_read=0.00105920 output=0.00080100
+price_table total=0.00422645 (~0.004226)
+provider_bill cost_usd=0.003875
+abs diff=-0.00035145  rel diff=-8.32%
+implied cache_read unit price if input/output at table rates: 0.0334 USD/Mtok
+tokens_per_success=31450 (sum=31450)
+cost_per_success=0.003875 cost_usd=0.003875 equal=True

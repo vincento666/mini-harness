@@ -17,7 +17,7 @@ from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.events.fold import Message, fold
 from mini_harness.goals import GoalPolicy
 from mini_harness.loop import STOP_REASONS
-from mini_harness.memory import INDEX_MARKER, MEMORY_BUDGET, FileMemoryStore, MemoryState
+from mini_harness.memory import PROJECT_CHAR_LIMIT, FileMemoryStore, MemoryState
 from mini_harness.provider import (
     AssistantTurn,
     FixtureProvider,
@@ -104,6 +104,7 @@ class _CancelDuringGenerate:
         signal: asyncio.Event,
         on_delta: object = None,
         on_reasoning: object = None,
+        on_tool_delta: object = None,
     ) -> AssistantTurn:
         self._cancel.set()
         return AssistantTurn(content="部分回复", finish_reason="stop")
@@ -324,63 +325,63 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
     memory_store = FileMemoryStore(
         project=workspace / "MEMORY.md", user=tmp_path / "home" / "MEMORY.md"
     )
-    (workspace / "MEMORY.md").write_text("x" * (MEMORY_BUDGET - 2) + "\n", encoding="utf-8")
-    memory_env = replace(memory_env, memory=memory_store, memory_state=MemoryState())
-    await run(
-        "memory",
-        {"action": "read", "scope": "project"},
-        registry=memory_registry,
-        session=memory_env,
+    (workspace / "MEMORY.md").write_text("x" * PROJECT_CHAR_LIMIT, encoding="utf-8")
+    memory_env = replace(
+        memory_env,
+        components=replace(memory_env.components, memory=memory_store),
+        memory_state=MemoryState(),
     )
     await run(
         "memory",
-        {"action": "append", "scope": "project", "content": "- 长记忆\n"},
+        {"action": "add", "scope": "project", "content": "- 长记忆\n"},
         registry=memory_registry,
         session=memory_env,
     )
 
-    # seam ②：memory 的重复拒绝——MEMORY_DUPLICATE 只在完全相同的 append 时产出。
+    # seam ②：memory 的重复拒绝——MEMORY_DUPLICATE 只在完全相同的 add 时产出。
     duplicate_store = FileMemoryStore(
         project=tmp_path / "duplicate" / "MEMORY.md",
         user=tmp_path / "duplicate-home" / "MEMORY.md",
     )
     duplicate_store.write("project", "- 重复一条\n")
-    duplicate_env = replace(memory_env, memory=duplicate_store, memory_state=MemoryState())
-    await run(
-        "memory",
-        {"action": "read", "scope": "project"},
-        registry=memory_registry,
-        session=duplicate_env,
+    duplicate_env = replace(
+        memory_env,
+        components=replace(memory_env.components, memory=duplicate_store),
+        memory_state=MemoryState(),
     )
     await run(
         "memory",
-        {"action": "append", "scope": "project", "content": "- 重复一条\n"},
+        {"action": "add", "scope": "project", "content": "- 重复一条\n"},
         registry=memory_registry,
         session=duplicate_env,
     )
 
-    # seam ②：MEM2 的两个结果词——扁平模式读 topic、索引模式读不存在的 topic。
-    flat_store = FileMemoryStore(
-        project=tmp_path / "flat" / "MEMORY.md", user=tmp_path / "flat-home" / "MEMORY.md"
-    )
-    flat_store.write("project", "- 扁平一条\n")
-    flat_env = replace(memory_env, memory=flat_store, memory_state=MemoryState())
+    # seam ②：记忆巩固的证据拒绝——MEMORY_CONSOLIDATION_REJECTED 只在证据不成立时产出。
+    consolidation_env = replace(memory_env, contracts_home=tmp_path / "reach-home")
     await run(
         "memory",
-        {"action": "read", "scope": "project", "topic": "testing"},
+        {
+            "action": "consolidate",
+            "scope": "project",
+            "operations": [
+                {
+                    "action": "add",
+                    "content": "- 不该写入\n",
+                    "evidence": "这段摘录根本不在会话日志里",
+                    "reason": "整理",
+                }
+            ],
+        },
         registry=memory_registry,
-        session=flat_env,
+        session=consolidation_env,
     )
-    indexed_store = FileMemoryStore(
-        project=tmp_path / "indexed" / "MEMORY.md", user=tmp_path / "indexed-home" / "MEMORY.md"
-    )
-    indexed_store.write("project", f"{INDEX_MARKER}\n")
-    indexed_env = replace(memory_env, memory=indexed_store, memory_state=MemoryState())
+
+    # seam ②：模式互斥——MEMORY_INDEX_MODE 在 flat 下调用索引动作时产出。
     await run(
         "memory",
-        {"action": "read", "scope": "project", "topic": "missing"},
+        {"action": "delete_topic", "scope": "project", "topic": "deploy"},
         registry=memory_registry,
-        session=indexed_env,
+        session=memory_env,
     )
 
     # seam ⑦：委派的两个额度结果词——深度超限与容量耗尽。
@@ -430,7 +431,15 @@ async def test_every_fence_code_is_reachable(tmp_path: Path) -> None:
     class _Unavailable:
         platform = "test"
 
-        async def run(self, command: str, *, cwd: Path, timeout_seconds: int) -> CommandResult:
+        async def run(
+            self,
+            command: str,
+            *,
+            cwd: Path,
+            timeout_seconds: int,
+            sandbox: str,
+            os_write_deny: bool = False,
+        ) -> CommandResult:
             raise SandboxUnavailable("no runner")
 
     await run(

@@ -8,20 +8,32 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import hmac
 import json
 import os
 import re
 import signal
+import ssl
 import sys
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
+from pathlib import Path
 from types import FrameType
 from typing import Any
 
 from aiohttp import web
 
-from mini_harness.cli.serve import SERVE_HOSTS, sse_frame, stream_end_frame
+from mini_harness.cli.host_trust import (
+    SlidingWindow,
+    host_header_allowed,
+    is_bindable_literal,
+    is_loopback_host,
+    is_wildcard_host,
+    origin_matches_host,
+    parse_trusted_hosts,
+)
+from mini_harness.cli.serve import sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
@@ -47,11 +59,24 @@ from mini_harness.session.host import (
     visible_skills,
 )
 from mini_harness.skills import Skill
+from mini_harness.tools.command_runner import SandboxUnavailable
+from mini_harness.tools.write_deny import WriteDenyProvider, write_deny_provider_for
 
 HOST_TOKEN_ENV = "MINIHNS_HOST_TOKEN"
+HOST_TOKEN_PREVIOUS_ENV = "MINIHNS_HOST_TOKEN_PREVIOUS"
 MIN_TOKEN_LENGTH = 32
 DEFAULT_HOST_PORT = 19410
 PROTOCOL_VERSION = 1
+
+# 资源上限（host-single-user-remote）：体量、SSE 连接、速率。
+REQUEST_BODY_LIMIT = 1024 * 1024
+MAX_STREAMS = 8
+MAX_SESSION_STREAMS = 4
+MUTATING_RATE_LIMIT = 120
+AUTH_FAILURE_RATE_LIMIT = 10
+RATE_WINDOW_SECONDS = 60.0
+# 「变更类」= 会改服务端状态的请求；GET/HEAD/OPTIONS 不计入限流。
+_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 HEALTH_PATH = "/health"
 SESSIONS_PATH = "/sessions"
@@ -61,6 +86,15 @@ _SESSION_PATH = re.compile(r"^/sessions/([^/]+)")
 _CURSOR_DIGITS = re.compile(r"[0-9]+")
 # 事件流跟日志的方式与 `serve` 同一条：轮询偏移（design D8）。
 EVENTS_POLL_SECONDS = 0.02
+# 单帧写超时：读者完全不读时 `StreamResponse.write` 会永久阻塞，队列检查就摸不到；
+# 超时即按慢读者断开（先试发一帧 stream/end，失败就直接关）。
+SLOW_WRITE_TIMEOUT_SECONDS = 5.0
+
+
+async def _write_frame(response: web.StreamResponse, data: bytes) -> None:
+    await asyncio.wait_for(response.write(data), timeout=SLOW_WRITE_TIMEOUT_SECONDS)
+
+
 NO_CURSOR = -1
 
 # 请求体只接受这些设置；`session_dir` 与 `config` 是服务器路径，不接受客户端给
@@ -91,6 +125,12 @@ def _error(status: int, code: str, detail: str) -> web.Response:
     return web.json_response({"error": {"code": code, "detail": detail}}, status=status)
 
 
+def _rate_limited(retry_after: int) -> web.Response:
+    response = _error(429, "RATE_LIMITED", "请求过于频繁")
+    response.headers["Retry-After"] = str(retry_after)
+    return response
+
+
 # 宿主层只读 `Failure.code`，不读 `exit_code`（那是 CLI 的映射）。
 _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "TOO_MANY_SESSIONS": (429, "TOO_MANY_SESSIONS"),
@@ -113,14 +153,6 @@ def _cors_headers(origin: str) -> dict[str, str]:
         "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
         "Vary": "Origin",
     }
-
-
-def _origin_allowed(request: web.Request) -> bool:
-    """只放行同源与 `Origin: null`（Electron `file://`）；没有 Origin（curl）也放行。"""
-    origin = request.headers.get("Origin")
-    if origin is None or origin == "null":
-        return True
-    return origin == f"http://{request.host}"
 
 
 def _cursor(request: web.Request) -> int | None:
@@ -151,15 +183,39 @@ def _delta_frame(payload: dict[str, object]) -> bytes:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
 
-class HostServer:
-    """一个 aiohttp 应用 + 一个绑定：鉴权与来源在中间件里，路由只关心会话。"""
+def _peer(request: web.Request) -> str:
+    """速率限制按连接的 peer 计，不采信 `X-Forwarded-For`。"""
+    return request.remote or "unknown"
 
-    def __init__(self, *, host: str, port: int, token: str, state: HostState) -> None:
+
+class HostServer:
+    """一个 aiohttp 应用 + 一个绑定：来源、限速与鉴权都在中间件里，路由只关心会话。"""
+
+    def __init__(
+        self,
+        *,
+        host: str,
+        port: int,
+        tokens: tuple[str, ...],
+        state: HostState,
+        trusted_hosts: tuple[str, ...] = (),
+        tls: bool = False,
+        ssl_context: ssl.SSLContext | None = None,
+    ) -> None:
         self.host = host
         self.port = port
-        self._token = token
+        self._tokens = tokens
         self._state = state
-        self._application = web.Application(middlewares=[self._guard])
+        self._trusted = trusted_hosts
+        self._tls = tls
+        self._ssl_context = ssl_context
+        self._mutating = SlidingWindow(MUTATING_RATE_LIMIT, RATE_WINDOW_SECONDS)
+        self._auth_failures = SlidingWindow(AUTH_FAILURE_RATE_LIMIT, RATE_WINDOW_SECONDS)
+        self._active_streams = 0
+        self._session_streams: dict[str, int] = {}
+        self._application = web.Application(
+            middlewares=[self._guard], client_max_size=REQUEST_BODY_LIMIT
+        )
         router = self._application.router
         router.add_get(HEALTH_PATH, self._health)
         router.add_get(SESSIONS_PATH, self._list_sessions)
@@ -187,22 +243,48 @@ class HostServer:
         header = request.headers.get("Authorization", "")
         if not header.startswith("Bearer "):
             return False
-        return hmac.compare_digest(header[len("Bearer ") :], self._token)
+        presented = header[len("Bearer ") :]
+        return any(hmac.compare_digest(presented, token) for token in self._tokens)
+
+    def _source_allowed(self, request: web.Request) -> bool:
+        """Host 栅栏 + Origin/Fetch Metadata；来源拒绝不建立身份。"""
+        if not host_header_allowed(
+            request.headers.get("Host"), bind_host=self.host, trusted=self._trusted
+        ):
+            return False
+        if request.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
+            return False
+        origin = request.headers.get("Origin")
+        # `Origin: null` 一律拒绝（不设 loopback 例外）。
+        return origin is None or (
+            origin != "null" and origin_matches_host(origin, request.headers.get("Host"))
+        )
 
     @web.middleware
     async def _guard(self, request: web.Request, handler: _RequestHandler) -> web.StreamResponse:
-        origin = request.headers.get("Origin")
-        if not _origin_allowed(request):
+        host_header = request.headers.get("Host")
+        if host_header is None:
+            return _error(400, "INVALID_ARGUMENT", "缺少 Host 头")
+        if not self._source_allowed(request):
             return _error(403, "FORBIDDEN", "来源不在放行名单里")
+        peer = _peer(request)
+        if request.method in _MUTATING_METHODS and not self._mutating.hit(peer):
+            return _rate_limited(self._mutating.retry_after(peer))
+        origin = request.headers.get("Origin")
         if request.method == "OPTIONS":
             response: web.StreamResponse = web.Response(status=204)
         else:
             if request.path != HEALTH_PATH and not self._authorized(request):
+                if not self._auth_failures.hit(peer):
+                    return _rate_limited(self._auth_failures.retry_after(peer))
                 return _error(401, "UNAUTHORIZED", "缺少或错误的 Bearer token")
             match = _SESSION_PATH.match(request.path)
             if match is not None and re.fullmatch(SESSION_ID_PATTERN, match.group(1)) is None:
                 return _error(400, "INVALID_ARGUMENT", "session_id 只接受 32 位小写十六进制")
-            response = await handler(request)
+            try:
+                response = await handler(request)
+            except web.HTTPRequestEntityTooLarge:
+                return _error(413, "PAYLOAD_TOO_LARGE", "请求体超过 1 MiB")
         if origin is not None and not response.prepared:
             response.headers.update(_cors_headers(origin))
         return response
@@ -231,6 +313,9 @@ class HostServer:
         parsed = _session_request(self._state.defaults, body)
         if isinstance(parsed, Failure):
             return _failure_response(parsed)
+        fixed = self._state.fixed_workspace
+        if fixed is not None and parsed.workspace != str(fixed):
+            return _error(400, "INVALID_ARGUMENT", f"远程会话的工作区由启动期固定为 {fixed}")
         created = create_session(self._state, parsed, os.environ)
         if isinstance(created, Failure):
             return _failure_response(created)
@@ -412,43 +497,53 @@ class HostServer:
         cursor = _cursor(request)
         if cursor is None:
             return _error(400, "INVALID_ARGUMENT", "游标必须是非负整数")
-        snapshot = request.query.get("snapshot") == "1"
-        response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
-        origin = request.headers.get("Origin")
-        if origin is not None:
-            # 中间件在 handler 返回之后才加头，而这里已经 prepare 并发流了；SSE 的 CORS
-            # 头必须在 prepare 之前就位，否则浏览器读不到。
-            response.headers.update(_cors_headers(origin))
-        after = cursor
-        if snapshot:
-            records = read_events(handle.log.path)
-            if isinstance(records, LogReadFailure):
-                return _error(500, "INTERNAL", records.detail)
-            last_seq = records[-1].seq if records else -1
-            context = fold(records)
-            await response.prepare(request)
-            await response.write(
-                _snapshot_frame(
-                    {
-                        "session_id": session_id,
-                        "status": handle.status,
-                        "last_seq": last_seq,
-                        "messages": [
-                            message.model_dump(mode="json") for message in context.messages
-                        ],
-                    }
-                )
-            )
-            after = last_seq
-        else:
-            await response.prepare(request)
-        events = handle.subscribe_events()
-        deltas = handle.subscribe_deltas()
+        if (
+            self._active_streams >= MAX_STREAMS
+            or self._session_streams.get(session_id, 0) >= MAX_SESSION_STREAMS
+        ):
+            return _error(429, "TOO_MANY_STREAMS", "事件流连接数超过上限")
+        self._active_streams += 1
+        self._session_streams[session_id] = self._session_streams.get(session_id, 0) + 1
+        events: asyncio.Queue[Any] | None = None
+        deltas: asyncio.Queue[Any] | None = None
         try:
+            snapshot = request.query.get("snapshot") == "1"
+            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            origin = request.headers.get("Origin")
+            if origin is not None:
+                # 中间件在 handler 返回之后才加头，而这里已经 prepare 并发流了；SSE 的 CORS
+                # 头必须在 prepare 之前就位，否则浏览器读不到。
+                response.headers.update(_cors_headers(origin))
+            after = cursor
+            if snapshot:
+                records = read_events(handle.log.path)
+                if isinstance(records, LogReadFailure):
+                    return _error(500, "INTERNAL", records.detail)
+                last_seq = records[-1].seq if records else -1
+                context = fold(records)
+                await response.prepare(request)
+                await _write_frame(
+                    response,
+                    _snapshot_frame(
+                        {
+                            "session_id": session_id,
+                            "status": handle.status,
+                            "last_seq": last_seq,
+                            "messages": [
+                                message.model_dump(mode="json") for message in context.messages
+                            ],
+                        }
+                    ),
+                )
+                after = last_seq
+            else:
+                await response.prepare(request)
+            events = handle.subscribe_events()
+            deltas = handle.subscribe_deltas()
             backlog = read_events(handle.log.path)
             if isinstance(backlog, LogReadFailure):
-                await response.write(
-                    stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                await _write_frame(
+                    response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
                 )
                 return response
             todos_unit = UNITS["todos"]
@@ -458,60 +553,84 @@ class HostServer:
                     todo_state = todos_unit.apply(todo_state, prior)
             for record in backlog:
                 if record.seq > after:
-                    await response.write(sse_frame(record))
+                    await _write_frame(response, sse_frame(record))
                     after = record.seq
                     if record.type == "todo/updated" or (
                         record.type == "turn/start" and todo_state
                     ):
                         todo_state = todos_unit.apply(todo_state, record)
-                        await response.write(
+                        await _write_frame(
+                            response,
                             _projection_frame(
                                 {
                                     "name": "todos",
                                     "state_version": todos_unit.state_version,
                                     "value": todos_unit.view(todo_state),
                                 }
-                            )
+                            ),
                         )
             while True:
                 transport = request.transport
                 if transport is None or transport.is_closing():
                     return response
+                if events in handle.slow_consumers:
+                    with contextlib.suppress(TimeoutError, ConnectionResetError):
+                        await asyncio.wait_for(
+                            response.write(stream_end_frame({"reason": "slow_consumer"})), 1.0
+                        )
+                    return response
                 try:
                     while not events.empty():
+                        if events in handle.slow_consumers:
+                            # 积压已超限：不再追发存量，尽快把终止帧送出去。
+                            with contextlib.suppress(TimeoutError, ConnectionResetError):
+                                await asyncio.wait_for(
+                                    response.write(stream_end_frame({"reason": "slow_consumer"})),
+                                    1.0,
+                                )
+                            return response
                         record = events.get_nowait()
                         if record.seq <= after:
                             continue
                         if record.type == "model/response":
                             while not deltas.empty():
-                                await response.write(_delta_frame(deltas.get_nowait()))
-                        await response.write(sse_frame(record))
+                                await _write_frame(response, _delta_frame(deltas.get_nowait()))
+                        await _write_frame(response, sse_frame(record))
                         after = record.seq
                         if record.type == "todo/updated" or (
                             record.type == "turn/start" and todo_state
                         ):
                             todo_state = todos_unit.apply(todo_state, record)
-                            await response.write(
+                            await _write_frame(
+                                response,
                                 _projection_frame(
                                     {
                                         "name": "todos",
                                         "state_version": todos_unit.state_version,
                                         "value": todos_unit.view(todo_state),
                                     }
-                                )
+                                ),
                             )
                     while not deltas.empty():
-                        await response.write(_delta_frame(deltas.get_nowait()))
+                        await _write_frame(response, _delta_frame(deltas.get_nowait()))
                     if handle.stream_ended:
-                        await response.write(stream_end_frame({"reason": "session_ended"}))
+                        await _write_frame(response, stream_end_frame({"reason": "session_ended"}))
                         await response.write_eof()
                         return response
-                except ConnectionResetError:
+                except (ConnectionResetError, TimeoutError):
                     return response
                 await asyncio.sleep(EVENTS_POLL_SECONDS)
         finally:
-            handle.unsubscribe_events(events)
-            handle.unsubscribe_deltas(deltas)
+            if events is not None:
+                handle.unsubscribe_events(events)
+            if deltas is not None:
+                handle.unsubscribe_deltas(deltas)
+            self._active_streams -= 1
+            remaining = self._session_streams.get(session_id, 1) - 1
+            if remaining <= 0:
+                self._session_streams.pop(session_id, None)
+            else:
+                self._session_streams[session_id] = remaining
 
     async def bind(self) -> str | None:
         """绑定并开始接收连接；失败返回 detail（调用方映射成退出码 2）。
@@ -521,7 +640,7 @@ class HostServer:
         runner = web.AppRunner(self._application)
         try:
             await runner.setup()
-            await web.TCPSite(runner, self.host, self.port).start()
+            await web.TCPSite(runner, self.host, self.port, ssl_context=self._ssl_context).start()
         except OSError as error:
             await runner.cleanup()
             return str(error)
@@ -563,9 +682,36 @@ def _validate_startup(args: argparse.Namespace) -> str | None:
     if not isinstance(port, int) or port < 1 or port > 65535:
         return f"--port 只接受 1 至 65535 的整数，收到 {port}"
     host = args.host
-    if host not in SERVE_HOSTS:
-        return f"--host 只接受 {' / '.join(SERVE_HOSTS)}，收到 {host}"
+    if is_wildcard_host(host):
+        return f"--host 不接受通配地址（{host}）；请给具体接口地址"
+    if not is_bindable_literal(host):
+        return f"--host 只接受 loopback 或具体接口地址字面量，收到 {host}"
     return None
+
+
+def _read_tokens(source: Mapping[str, str]) -> tuple[str, ...] | str:
+    """读 current / previous 两个 token；任何校验失败都返回面向人的 detail。"""
+    current = source.get(HOST_TOKEN_ENV)
+    if current is None or len(current) < MIN_TOKEN_LENGTH:
+        return f"{HOST_TOKEN_ENV} 未设置或短于 {MIN_TOKEN_LENGTH} 字符"
+    previous = source.get(HOST_TOKEN_PREVIOUS_ENV)
+    if previous is not None:
+        if len(previous) < MIN_TOKEN_LENGTH:
+            return f"{HOST_TOKEN_PREVIOUS_ENV} 短于 {MIN_TOKEN_LENGTH} 字符"
+        if previous == current:
+            return f"{HOST_TOKEN_PREVIOUS_ENV} 不能与 {HOST_TOKEN_ENV} 相同"
+        return (current, previous)
+    return (current,)
+
+
+def _build_ssl_context(cert: str, key: str) -> tuple[ssl.SSLContext | None, str | None]:
+    """证书只在 bind 之前读一次；任何失败都不回退 HTTP。"""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    try:
+        context.load_cert_chain(certfile=cert, keyfile=key)
+    except (OSError, ssl.SSLError) as error:
+        return None, f"TLS 材料无法加载：{error}"
+    return context, None
 
 
 def _stop_handler(
@@ -596,17 +742,34 @@ def _restore_stop_handlers(previous: Mapping[int, Any]) -> None:
         signal.signal(signum, handler)
 
 
-async def _serve(args: argparse.Namespace, token: str) -> int:
+async def _serve_loop(
+    args: argparse.Namespace,
+    tokens: tuple[str, ...],
+    *,
+    trusted_hosts: tuple[str, ...],
+    ssl_context: ssl.SSLContext | None,
+    fixed_workspace: Path | None,
+    write_deny_provider: WriteDenyProvider | None,
+) -> int:
+    """绑定、等停止信号、收尾；启动校验都在 `host_main` 里完成。"""
+    defaults = request_from_args(args)
+    if fixed_workspace is not None:
+        defaults = replace(defaults, workspace=str(fixed_workspace))
     state = HostState(
-        defaults=request_from_args(args),
+        defaults=defaults,
         allow_danger_full_access=args.allow_danger_full_access,
         allow_auto_approval=args.allow_auto_approval,
+        write_deny_provider=write_deny_provider,
+        fixed_workspace=fixed_workspace,
     )
     server = HostServer(
         host=args.host,
         port=args.port,
-        token=token,
+        tokens=tokens,
         state=state,
+        trusted_hosts=trusted_hosts,
+        tls=ssl_context is not None,
+        ssl_context=ssl_context,
     )
     failure = await server.bind()
     if failure is not None:
@@ -615,7 +778,8 @@ async def _serve(args: argparse.Namespace, token: str) -> int:
             f"--host {server.host} --port {server.port} 绑定失败：{failure}",
             EXIT_INVALID_ARGUMENT,
         )
-    sys.stderr.write(f"host 监听 http://{server.host}:{server.port}\n")
+    scheme = "https" if ssl_context is not None else "http"
+    sys.stderr.write(f"host 监听 {scheme}://{server.host}:{server.port}\n")
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     previous = _install_stop_handlers(stop, loop)
@@ -629,16 +793,71 @@ async def _serve(args: argparse.Namespace, token: str) -> int:
 
 
 def host_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None) -> int:
-    """`minihns host --http` 的入口：token 缺失或过短在绑定之前就退出 2，不建日志。"""
+    """`minihns host --http` 的入口：全部启动校验都在绑定之前，不建日志。"""
     source = os.environ if environ is None else environ
-    token = source.get(HOST_TOKEN_ENV)
-    if token is None or len(token) < MIN_TOKEN_LENGTH:
-        return _report_failure(
-            "INVALID_ARGUMENT",
-            f"{HOST_TOKEN_ENV} 未设置或短于 {MIN_TOKEN_LENGTH} 字符",
-            EXIT_INVALID_ARGUMENT,
-        )
+    tokens = _read_tokens(source)
+    if isinstance(tokens, str):
+        return _report_failure("INVALID_ARGUMENT", tokens, EXIT_INVALID_ARGUMENT)
     invalid = _validate_startup(args)
     if invalid is not None:
         return _report_failure("INVALID_ARGUMENT", invalid, EXIT_INVALID_ARGUMENT)
-    return asyncio.run(_serve(args, token))
+    trusted = parse_trusted_hosts(getattr(args, "trusted_host", []) or [])
+    if trusted is None:
+        return _report_failure(
+            "INVALID_ARGUMENT", "--trusted-host 只接受 host 或 host:port", EXIT_INVALID_ARGUMENT
+        )
+    cert = getattr(args, "tls_cert", None)
+    key = getattr(args, "tls_key", None)
+    if (cert is None) != (key is None):
+        return _report_failure(
+            "INVALID_ARGUMENT", "--tls-cert 与 --tls-key 必须成对给出", EXIT_INVALID_ARGUMENT
+        )
+    loopback = is_loopback_host(args.host)
+    if not loopback and cert is None:
+        return _report_failure(
+            "INVALID_ARGUMENT",
+            "非 loopback 绑定必须给出 --tls-cert 与 --tls-key（不回退明文）",
+            EXIT_INVALID_ARGUMENT,
+        )
+    ssl_context: ssl.SSLContext | None = None
+    if cert is not None and key is not None:
+        ssl_context, detail = _build_ssl_context(cert, key)
+        if ssl_context is None:
+            return _report_failure(
+                "INVALID_ARGUMENT", detail or "TLS 材料无效", EXIT_INVALID_ARGUMENT
+            )
+    remote = not loopback or bool(trusted)
+    if remote:
+        if not getattr(args, "os_write_deny", False):
+            return _report_failure(
+                "INVALID_ARGUMENT",
+                "远程可达（非 loopback 或给了 --trusted-host）必须开启 --os-write-deny",
+                EXIT_INVALID_ARGUMENT,
+            )
+        if args.allow_danger_full_access:
+            return _report_failure(
+                "INVALID_ARGUMENT",
+                "远程可达时不允许 --allow-danger-full-access（它会绕过 OS 写拒绝）",
+                EXIT_INVALID_ARGUMENT,
+            )
+    write_deny_provider: WriteDenyProvider | None = None
+    if getattr(args, "os_write_deny", False):
+        # 探针在绑定之前：失败就不占端口、不建日志（m15b）。
+        write_deny_provider = write_deny_provider_for()
+        try:
+            write_deny_provider.probe()
+        except SandboxUnavailable as exc:
+            return _report_failure("SANDBOX_UNAVAILABLE", str(exc), EXIT_INVALID_ARGUMENT)
+    fixed_workspace: Path | None = None
+    if remote:
+        fixed_workspace = Path(args.workspace) if args.workspace is not None else Path.cwd()
+    return asyncio.run(
+        _serve_loop(
+            args,
+            tokens,
+            trusted_hosts=trusted,
+            ssl_context=ssl_context,
+            fixed_workspace=fixed_workspace,
+            write_deny_provider=write_deny_provider,
+        )
+    )

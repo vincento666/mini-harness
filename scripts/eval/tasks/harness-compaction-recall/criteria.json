@@ -1,0 +1,9 @@
+{
+  "criteria": [
+    {
+      "id": "compaction-summary",
+      "assert": {"event": "compaction/summary", "min": 1},
+      "expected": "至少一次压缩摘要"
+    }
+  ]
+}

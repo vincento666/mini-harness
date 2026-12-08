@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+from mini_harness.components import (
+    DEFAULT_MAX_PARALLEL_TOOLS,
+    SessionComponents,
+    ToolPolicy,
+)
 from mini_harness.context.budget import (
     budget_reading,
-    estimate_tokens,
     pressure_budget,
-    shadowed_range,
     trigger_line,
 )
 from mini_harness.contracts import contract_home, load_contracts, render_removed
@@ -23,9 +27,7 @@ from mini_harness.events.fold import (
     AssembledContext,
     Message,
     assembled_payload,
-    fold,
     fold_plan_mode,
-    fold_range,
 )
 from mini_harness.events.projection import project
 from mini_harness.events.reader import LogReadFailure, read_events
@@ -45,17 +47,7 @@ from mini_harness.goals import (
 )
 from mini_harness.loop.goal_driver import NO_CONTINUE_REASONS, RoundDecision, next_round
 from mini_harness.loop.settings import SessionSettings
-from mini_harness.memory import (
-    SCOPES,
-    MemoryState,
-    MemoryStore,
-    default_memory_store,
-    lint_memory,
-    render_memory,
-)
-from mini_harness.memory import (
-    render_removed as render_memory_removed,
-)
+from mini_harness.memory import SCOPES, MemoryState, render_memory
 from mini_harness.provider.contract import (
     AssistantTurn,
     Block,
@@ -67,10 +59,10 @@ from mini_harness.provider.contract import (
     StepDeltaSink,
     TextBlock,
     ToolCall,
+    ToolDeltaSink,
 )
 from mini_harness.session.delegation import DelegationState
-from mini_harness.skill_providers import SkillRegistry
-from mini_harness.skills import SkillDiscovery, catalog_digest, render_catalog_message
+from mini_harness.skills import catalog_digest, render_catalog_message
 from mini_harness.tools.dispatch import ApprovalAsked, DispatchOutcome, dispatch_tool_call
 from mini_harness.tools.fences import (
     STDIN_APPROVAL_GATE,
@@ -80,7 +72,7 @@ from mini_harness.tools.fences import (
     QuestionGate,
     reads_from_records,
 )
-from mini_harness.tools.registry import ToolRegistry, ToolResult
+from mini_harness.tools.registry import ToolCatalog, ToolResult
 
 # `turn/end.stop_reason` 的词表：常量与 `Literal` 同源，加一个值只改这一处。
 StopReason = Literal[
@@ -114,7 +106,7 @@ ENTRY_SUBAGENT: SessionEntry = "subagent"
 PROVIDER_CONTEXT_OVERFLOW = "PROVIDER_CONTEXT_OVERFLOW"
 
 # 同一步里同时在跑的只读调用上限；会改动文件的调用不吃这个额度，它们串行。
-MAX_PARALLEL_TOOLS = 8
+MAX_PARALLEL_TOOLS = DEFAULT_MAX_PARALLEL_TOOLS
 
 # 被超时或取消打断的结果词，各配一条 `tool/cancelled`。
 CANCELLED_OUTCOMES: frozenset[str] = frozenset({"TOOL_TIMEOUT", "TOOL_CANCELLED"})
@@ -169,25 +161,24 @@ class SessionEnv:
 
     provider: Provider
     log: EventLog
-    registry: ToolRegistry
     settings: SessionSettings
+    components: SessionComponents
     approval_gate: ApprovalGate = STDIN_APPROVAL_GATE
     question_gate: QuestionGate = UNAVAILABLE_QUESTION_GATE
     on_delta: StepDeltaSink | None = None
     # 思考增量（merge-reasoning-stream）：与正文增量分开走同一 sink 契约，思考不进 stdout。
     on_reasoning: ReasoningSink | None = None
+    # 工具参数片段（tool-args-streaming）：只给终端看，不落日志、不算「流过增量」。
+    on_tool_delta: ToolDeltaSink | None = None
     # 步末回退（restore-chat-streaming）：`step/end` 落盘之后、下一步开始之前调用。
     on_step_end: StepEndSink | None = None
     # 委派账本：活跃子代理数与宿主登记回调（M12）；每个会话一份。
     delegation: DelegationState = field(default_factory=DelegationState)
-    # 技能注册表（skill-providers）：目录与命令面都读它的快照；None 时回落到 settings。
-    skills_registry: SkillRegistry | None = None
     skill_catalog: SkillCatalogState = field(default_factory=SkillCatalogState)
     # 工作区契约：每 turn 观察两份 AGENTS.md，指纹变了才重发；首页目录取自环境。
     contracts_home: Path = field(default_factory=lambda: contract_home(os.environ))
     contracts: ContractState = field(default_factory=ContractState)
-    # 基础记忆（MEM1）：两个 scope 的 MEMORY.md；store 由装配层注入，状态随会话。
-    memory: MemoryStore | None = None
+    # 基础记忆（MEM1）：store 在会话组合里，随 `components.memory`；观察状态随会话。
     memory_state: MemoryState = field(default_factory=MemoryState)
     # 目标武装位（M13）：进程内，不落盘（design D5）。
     goal_runtime: GoalRuntime = field(default_factory=GoalRuntime)
@@ -271,7 +262,7 @@ class _BatchOutcome:
 
 async def _race_with_cancel(
     call: ToolCall,
-    registry: ToolRegistry,
+    registry: ToolCatalog,
     context: DispatchContext,
     approval_gate: ApprovalGate,
     cancel: asyncio.Event,
@@ -351,7 +342,7 @@ async def _dispatch_batch(
     log: EventLog,
     step_id: str,
     calls: Sequence[ToolCall],
-    registry: ToolRegistry,
+    tool: ToolPolicy,
     settings: SessionSettings,
     approval_gate: ApprovalGate,
     cancel: asyncio.Event,
@@ -385,10 +376,17 @@ async def _dispatch_batch(
     finished: list[asyncio.Event] = [asyncio.Event() for _ in calls]
     exclusive: list[bool] = []
     for call in calls:
-        definition = registry.lookup(call.name)
-        exclusive.append(definition is not None and definition.concurrency == "exclusive")
+        definition = tool.lookup(call.name)
+        # 策略只能追加独占，不能把内核判定的 exclusive 改回 parallel（E 不变量）。
+        exclusive.append(
+            definition is not None
+            and (
+                definition.concurrency == "exclusive" or tool.concurrency(definition) == "exclusive"
+            )
+        )
     stop = asyncio.Event()
-    read_slots = asyncio.Semaphore(MAX_PARALLEL_TOOLS)
+    # 策略只能收窄并行上限；下限 1 防止 0/负数把批次卡死。
+    read_slots = asyncio.Semaphore(max(1, min(tool.max_parallel, MAX_PARALLEL_TOOLS)))
     exclusive_slot = asyncio.Lock()
     outcome = _BatchOutcome()
 
@@ -574,9 +572,7 @@ async def _dispatch_batch(
                     return
                 settle(
                     call,
-                    await _race_with_cancel(
-                        call, registry, context, approval_gate, cancel, ask_logged
-                    ),
+                    await _race_with_cancel(call, tool, context, approval_gate, cancel, ask_logged),
                 )
             return
         if cancel.is_set():
@@ -593,7 +589,7 @@ async def _dispatch_batch(
                 return
             settle(
                 call,
-                await _race_with_cancel(call, registry, context, approval_gate, cancel, ask_logged),
+                await _race_with_cancel(call, tool, context, approval_gate, cancel, ask_logged),
             )
 
     await asyncio.gather(*(one(index, call) for index, call in enumerate(calls)))
@@ -606,9 +602,7 @@ async def _dispatch_batch(
 
 
 # 摘要那次调用的指令文本：它进摘要调用的上下文，不进任何步的上下文。
-SUMMARY_INSTRUCTION = (
-    "把上面的对话压缩成一段摘要：任务是什么、已经做了什么、下一步是什么；保留文件路径与关键结论。"
-)
+# 文本本身在 components.py，轮循环从这里导入以保持旧导入路径可用。
 
 
 def _retry_events(
@@ -623,13 +617,23 @@ def _retry_events(
 
 @dataclass
 class DeltaState:
-    """本步是否流过非空正文 delta。
+    """本步流式事实：是否收到过非空 delta，以及首个 delta 与请求起点的时间。
 
-    取消分叉要用它：流过就说明屏幕上已有半句，不能再把半条回复写成 durable 真相；
+    取消分叉要用 `streamed_any`：流过就说明屏幕上已有半句，不能再把半条回复写成 durable 真相；
     没流过就说明模型已完整返回、只是没流式，取消不该吞掉整段（restore-chat-streaming）。
+    `first_delta_at` / `request_started_at` 只给 durable 的 `first_token_ms` 用。
     """
 
     streamed_any: bool = False
+    first_delta_at: float | None = None
+    request_started_at: float | None = None
+
+
+def _first_token_ms(delta_state: DeltaState) -> float | None:
+    """从请求起点到第一个非空 delta 的毫秒数；没有 delta 或没有起点时为 null。"""
+    if delta_state.first_delta_at is None or delta_state.request_started_at is None:
+        return None
+    return round((delta_state.first_delta_at - delta_state.request_started_at) * 1000, 1)
 
 
 def _notify_step_end(env: SessionEnv, step_id: str, content: str, steps: int) -> TurnOutcome | None:
@@ -685,22 +689,37 @@ def _capture_sinks(
     on_reasoning: ReasoningSink | None,
     step_id: str,
     delta_state: DeltaState | None = None,
-) -> tuple[DeltaSink | None, ReasoningSink | None]:
-    """把 provider sink 包成「先收前缀、再转发宿主」；没有宿主 sink 也收。"""
+    on_tool_delta: ToolDeltaSink | None = None,
+) -> tuple[DeltaSink | None, ReasoningSink | None, ToolDeltaSink | None]:
+    """把 provider sink 包成「先收前缀、再转发宿主」；没有宿主 sink 也收。
+
+    工具参数片段不写 `_StepCapture`，也不碰 `streamed_any` / `first_delta_at`：
+    那是正文与思考的取消分叉与首 token 指标才认的事实（design §2.3）。
+    """
 
     async def text(text_value: str) -> None:
         capture.text.append(text_value)
         if delta_state is not None and text_value:
             delta_state.streamed_any = True
+            if delta_state.first_delta_at is None:
+                delta_state.first_delta_at = time.monotonic()
         if on_delta is not None:
             await on_delta(step_id, text_value)
 
     async def reasoning(_step_id: str, index: int, text_value: str) -> None:
         capture.reasoning.append(text_value)
+        if delta_state is not None and text_value:
+            delta_state.streamed_any = True
+            if delta_state.first_delta_at is None:
+                delta_state.first_delta_at = time.monotonic()
         if on_reasoning is not None:
             await on_reasoning(step_id, index, text_value)
 
-    return text, reasoning
+    async def tool(_step_id: str, index: int, call_id: str, name: str, fragment: str) -> None:
+        if on_tool_delta is not None:
+            await on_tool_delta(step_id, index, call_id, name, fragment)
+
+    return text, reasoning, tool
 
 
 def _abort_turn(
@@ -710,6 +729,7 @@ def _abort_turn(
     blocks: Sequence[Block] = (),
     *,
     evidence: bool = False,
+    delta_state: DeltaState | None = None,
 ) -> TurnOutcome:
     """流式取消的收尾：有已交付前缀写 interrupted message，否则只写 attempt + abort。"""
     events: list[tuple[str, dict[str, Any]]] = []
@@ -726,6 +746,10 @@ def _abort_turn(
                     "tool_calls": [],
                     "finish_reason": "interrupted",
                     "interrupted": True,
+                    "streamed": delta_state.streamed_any if delta_state is not None else False,
+                    "first_token_ms": (
+                        _first_token_ms(delta_state) if delta_state is not None else None
+                    ),
                 },
             )
         )
@@ -842,18 +866,6 @@ def _trigger_line(settings: SessionSettings) -> int:
     )
 
 
-def _shadowed_range(
-    events: Sequence[EventRecord], settings: SessionSettings
-) -> dict[str, int] | None:
-    """从冻结设置算遮蔽范围；`retain_tokens > 0` 时覆盖 ratio。"""
-    return shadowed_range(
-        events,
-        settings.window,
-        retain_ratio=settings.compaction_retain_ratio,
-        retain_tokens=settings.compaction_retain_tokens,
-    )
-
-
 def _budget_triple(
     settings: SessionSettings, events: Sequence[EventRecord], messages: Sequence[Message]
 ) -> str:
@@ -883,15 +895,16 @@ async def _recover_overflowed_request(
     steps: int,
     settings: SessionSettings,
     provider: Provider,
-    registry: ToolRegistry,
     cancel: asyncio.Event,
     events: Sequence[EventRecord],
     context: AssembledContext,
     failure: ProviderFailure,
     retry_events: Sequence[tuple[str, dict[str, Any]]],
+    components: SessionComponents,
     on_delta: DeltaSink | None = None,
     delta_state: DeltaState | None = None,
     on_reasoning: ReasoningSink | None = None,
+    on_tool_delta: ToolDeltaSink | None = None,
 ) -> _RetriedRequest | TurnOutcome:
     """provider 报出上下文超限时先压一次、再重试一次，上限 1 次（ADR-0019）。
 
@@ -907,6 +920,7 @@ async def _recover_overflowed_request(
         cancel=cancel,
         events=events,
         context=context,
+        components=components,
     )
     if isinstance(compacted, (LogWriteFailure, LogReadFailure)):
         return _turn_failure(compacted, steps)
@@ -933,8 +947,9 @@ async def _recover_overflowed_request(
             retry_events,
         )
 
-    folded = fold(reread)
-    tool_names = [spec.name for spec in registry.specs()]
+    folded = components.context.assemble(reread)
+    tool_specs = components.tool.specs()
+    tool_names = [spec.name for spec in tool_specs]
     # 重试发出去的是遮蔽之后那份表层：快照先落，日志说的就是实际发出去的（ADR-0019）。
     written = _append_all(
         log,
@@ -949,16 +964,19 @@ async def _recover_overflowed_request(
     # 重试是另一次 generate：本步的增量事实从头算（design D6 的「含压缩重试」）。
     if delta_state is not None:
         delta_state.streamed_any = False
+        delta_state.first_delta_at = None
+        delta_state.request_started_at = time.monotonic()
     generated = await provider.generate(
         folded.messages,
-        registry.specs(),
+        tool_specs,
         cancel,
         on_delta=on_delta,
         on_reasoning=on_reasoning,
+        on_tool_delta=on_tool_delta,
     )
     attempts = _retry_events(step_id, generated)
     if isinstance(generated, ProviderFailure):
-        if generated.code == PROVIDER_CONTEXT_OVERFLOW:
+        if components.failure.is_overflow(generated):
             return await _context_overflow(
                 log,
                 step_id,
@@ -973,22 +991,6 @@ async def _recover_overflowed_request(
     return _RetriedRequest(generated=generated, retry_events=attempts)
 
 
-def _drop_leading_unit(body: list[Message]) -> list[Message]:
-    """从头部丢一个完整单位：带调用的那条 assistant 与回答它的那些 tool 消息一起丢。
-
-    逐条丢会把一组工具往返拆散——留下的 tool 消息带着没人请求它的 `tool_call_id`（ADR-0023）。
-    """
-    first = body[0]
-    if not first.tool_calls:
-        return body[1:]
-    called = {call["id"] for call in first.tool_calls if isinstance(call.get("id"), str)}
-    rest = body[1:]
-    cut = 0
-    while cut < len(rest) and rest[cut].role == "tool" and rest[cut].tool_call_id in called:
-        cut += 1
-    return rest[cut:]
-
-
 async def _compact_if_over_line(
     *,
     log: EventLog,
@@ -998,25 +1000,20 @@ async def _compact_if_over_line(
     cancel: asyncio.Event,
     events: Sequence[EventRecord],
     context: AssembledContext,
+    components: SessionComponents,
 ) -> ProviderFailure | LogWriteFailure | LogReadFailure | None:
     """越线时压缩一次：调模型生成摘要、写一条 `compaction/summary`（design D1 与 D2）。
 
     没有可遮蔽的内容、或那段裁到最小仍装不进窗口时什么都不写、返回 `None`：调用方重新读数，
     那条路通向溢出。
     """
-    rng = _shadowed_range(events, settings)
+    rng = components.compaction.shadowed_range(events, settings)
     if rng is None:
         return None
     tokens_before = budget_reading(events, context.messages)
 
-    # 摘要请求自己也要装得进窗口：装不下就从该段头部按往返整对丢，一条都不剩时不发请求（ADR-0023）。
-    header = context.messages[:1]
-    instruction = Message(role="user", content=SUMMARY_INSTRUCTION)
-    summary_budget = pressure_budget(settings.window, settings.reserve)
-    body = fold_range(events, start=rng["start"], end=rng["end"])
-    while body and estimate_tokens([*header, *body, instruction]) > summary_budget:
-        body = _drop_leading_unit(body)
-    if not body:
+    summary = components.compaction.summary_messages(events, context, rng, settings)
+    if summary is None:
         return None
 
     written = _append_all(
@@ -1029,18 +1026,14 @@ async def _compact_if_over_line(
     generated = await provider.generate(
         # 摘要请求只装本次要遮蔽的那一段（ADR-0023）：受保护头部加区间折出的对话，
         # 不是整份表层——整份表层正是它要缩小的那个东西。
-        [*header, *body, instruction],
+        summary,
         [],
         cancel,
     )
     if isinstance(generated, ProviderFailure):
         return generated
 
-    # `tokens_after` 量的是遮蔽之后那份表层：把被遮蔽的记录滤掉，再补上摘要本身。
-    surviving = [event for event in events if event.seq < rng["start"] or event.seq > rng["end"]]
-    tokens_after = budget_reading(surviving, fold(surviving).messages) + estimate_tokens(
-        [Message(role="system", content=generated.content)]
-    )
+    tokens_after = components.compaction.tokens_after(events, rng, generated.content)
     written = _append_all(
         log,
         [
@@ -1054,6 +1047,8 @@ async def _compact_if_over_line(
                     "usage": generated.usage.model_dump(mode="json"),
                     "finish_reason": generated.finish_reason,
                     "purpose": PURPOSE_COMPACTION,
+                    "streamed": False,
+                    "first_token_ms": None,
                 },
             ),
             (
@@ -1086,6 +1081,9 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "prompt": prompt,
         "sandbox": settings.sandbox,
         "approval": settings.approval,
+        # 开关请求值（m15b）：`danger-full-access` 会绕过 OS 层，所以它不代表每次调用都套了。
+        "os_write_deny": settings.os_write_deny,
+        "components": env.components.payload(),
         "reasoning_effort": settings.reasoning_effort,
         "window": settings.window,
         "reserve": settings.reserve,
@@ -1093,8 +1091,11 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "compaction_headroom_tokens": settings.compaction_headroom_tokens,
         "compaction_retain_ratio": settings.compaction_retain_ratio,
         "compaction_retain_tokens": settings.compaction_retain_tokens,
-        "tools": [spec.name for spec in env.registry.specs()],
+        "tools": [spec.name for spec in env.components.tool.specs()],
     }
+    if settings.discovery_workspace is not None:
+        # 项目锚 = 发现根（不是会话 workspace）：`recall` 只在这个锚内检索（ADR-0054）。
+        start_payload["project_root"] = str(Path(settings.discovery_workspace).resolve())
     if settings.platform is not None:
         # 平台事实由入口填（ADR-0029）：`session/start` 原样写下去，折叠头部据此出运行环境块。
         start_payload["platform"] = dict(settings.platform)
@@ -1315,7 +1316,7 @@ def _maybe_emit_contracts(env: SessionEnv, turn_id: str) -> LogWriteFailure | No
 
 
 def _adopt_memory(env: SessionEnv, events: Sequence[EventRecord]) -> None:
-    """resume 时从上一次 `memory/loaded` 回填观察状态，避免重复注入。"""
+    """resume 时从可见的 `memory/loaded` 回填观察状态，避免重复注入。"""
     state = env.memory_state
     for event in events:
         if event.type != "memory/loaded":
@@ -1323,57 +1324,36 @@ def _adopt_memory(env: SessionEnv, events: Sequence[EventRecord]) -> None:
         scope = str(event.payload.get("scope", ""))
         if scope not in SCOPES:
             continue
-        state.last_seq[scope] = event.seq
         if event.payload.get("removed"):
-            state.last_digest.pop(scope, None)
-            state.removed.add(scope)
+            state.last_seq.pop(scope, None)
+            state.absent.add(scope)
         else:
-            digest = str(event.payload.get("digest", ""))
-            if digest:
-                state.last_digest[scope] = digest
-                state.removed.discard(scope)
+            state.last_seq[scope] = event.seq
+            state.absent.discard(scope)
 
 
 def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
-    """装配前观察两个 scope 的 MEMORY.md：首次 / 变了 / 遮蔽后重发，删除则退休。"""
-    store = env.memory
-    if store is None:
-        return None
+    """装配前观察两个 scope：会话开始冻结注入，遮蔽后重读当前文件重发一次。"""
+    store = env.components.memory
     events = read_events(env.log.path)
     if isinstance(events, LogReadFailure):
         return None
     state = env.memory_state
-    if not state.last_seq and not state.last_digest:
+    if not state.last_seq and not state.absent:
         _adopt_memory(env, events)
     for scope in SCOPES:
+        if scope in state.absent:
+            continue
         document = store.load(scope)
         if document is None:
-            if scope in state.removed:
-                continue
-            if scope not in state.last_seq and scope not in state.last_digest:
-                continue
-            payload = {
-                "turn_id": turn_id,
-                "scope": scope,
-                "path": store.display(scope),
-                "digest": "",
-                "bytes": 0,
-                "truncated": False,
-                "removed": True,
-                "content": render_memory_removed(store.display(scope)),
-            }
-            record = env.log.append("memory/loaded", payload)
-            if isinstance(record, LogWriteFailure):
-                return record
-            state.last_digest.pop(scope, None)
-            state.removed.add(scope)
-            state.last_seq[scope] = record.seq
+            if scope not in state.last_seq:
+                state.absent.add(scope)
             continue
-        state.removed.discard(scope)
         last_seq = state.last_seq.get(scope)
         shadowed = last_seq is not None and _catalog_shadowed(events, last_seq)
-        if state.last_digest.get(scope) == document.digest and not shadowed:
+        if last_seq is not None and not shadowed:
             continue
+        topic_dir = store.topic_dir(scope) if document.indexed else None
         payload = {
             "turn_id": turn_id,
             "scope": scope,
@@ -1381,32 +1361,21 @@ def _maybe_emit_memory(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
             "digest": document.digest,
             "bytes": document.bytes,
             "truncated": document.truncated,
-            "kind": document.kind,
-            "topics": [
-                {"name": topic.name, "bytes": topic.bytes, "updated": topic.updated}
-                for topic in document.topics
-            ],
-            "content": render_memory(
-                document,
-                lint_findings=len(lint_memory(store, scope)) if document.kind == "index" else 0,
-            ),
+            "content": render_memory(document, topic_dir=topic_dir),
         }
+        if topic_dir is not None:
+            payload["kind"] = "index"
+            payload["dir"] = str(topic_dir)
         record = env.log.append("memory/loaded", payload)
         if isinstance(record, LogWriteFailure):
             return record
-        state.last_digest[scope] = document.digest
         state.last_seq[scope] = record.seq
     return None
 
 
 def _maybe_emit_catalog(env: SessionEnv, turn_id: str) -> LogWriteFailure | None:
     """装配前观察技能目录：首轮注入、指纹变了替换、清空退休、压缩后重建。"""
-    registry = env.skills_registry
-    discovery = (
-        registry.snapshot()
-        if registry is not None
-        else SkillDiscovery(env.settings.skills, env.settings.skills_complete)
-    )
+    discovery = env.components.skill.snapshot()
     model_skills = tuple(skill for skill in discovery.skills if skill.model_invocable)
     digest = catalog_digest(model_skills, discovery.complete)
     events = read_events(env.log.path)
@@ -1448,7 +1417,7 @@ async def _run_steps(
     """轮内的显式步循环：记账 → 装配上下文 → 调模型 → 派发工具 → 判定停止。"""
     log = env.log
     provider = env.provider
-    registry = env.registry
+    tool = env.components.tool
     settings = env.settings
     approval_gate = env.approval_gate
     stop_reason = STOP_MODEL_COMPLETED
@@ -1460,15 +1429,21 @@ async def _run_steps(
         turn_index = first_step_index + offset
         steps = offset + 1
         step_id = f"t{turn_index}"
-        tool_names = [spec.name for spec in registry.specs()]
+        tool_names = [spec.name for spec in tool.specs()]
         delta_state = DeltaState()
         capture = _StepCapture()
-        if env.on_delta is None and env.on_reasoning is None:
+        if env.on_delta is None and env.on_reasoning is None and env.on_tool_delta is None:
             text_sink = None
             reasoning_sink = None
+            tool_sink = None
         else:
-            text_sink, reasoning_sink = _capture_sinks(
-                capture, env.on_delta, env.on_reasoning, step_id, delta_state
+            text_sink, reasoning_sink, tool_sink = _capture_sinks(
+                capture,
+                env.on_delta,
+                env.on_reasoning,
+                step_id,
+                delta_state,
+                env.on_tool_delta,
             )
 
         failure = _append_all(log, [("step/start", {"step_id": step_id})])
@@ -1490,10 +1465,12 @@ async def _run_steps(
         events = read_events(log.path)
         if isinstance(events, LogReadFailure):
             return _turn_failure(events, steps)
-        context = fold(events)
+        context = env.components.context.assemble(events)
         # 装配之内的一次压缩（design D5）：越线才压缩，一次装配最多一次，取消在场时不压缩。
-        line = _trigger_line(settings)
-        if budget_reading(events, context.messages) > line and not cancel.is_set():
+        if (
+            env.components.context.should_compact(events, context.messages, settings)
+            and not cancel.is_set()
+        ):
             compacted = await _compact_if_over_line(
                 log=log,
                 step_id=step_id,
@@ -1502,6 +1479,7 @@ async def _run_steps(
                 cancel=cancel,
                 events=events,
                 context=context,
+                components=env.components,
             )
             if isinstance(compacted, (LogWriteFailure, LogReadFailure)):
                 return _turn_failure(compacted, steps)
@@ -1510,7 +1488,7 @@ async def _run_steps(
             events = read_events(log.path)
             if isinstance(events, LogReadFailure):
                 return _turn_failure(events, steps)
-            context = fold(events)
+            context = env.components.context.assemble(events)
             reading = budget_reading(events, context.messages)
             # 溢出判据是压力预算 `W - O`：触发线只决定这次装配要不要尝试压缩。
             # 小窗口下触发线可以比保留预算还小，拿它判溢出会在真墙之前自己撞墙。
@@ -1524,11 +1502,13 @@ async def _run_steps(
                 )
                 if compacted_here:
                     head = f"压缩之后预算读数 {reading} 仍超过压力预算 {pressure}"
-                elif _shadowed_range(events, settings) is None:
+                elif env.components.compaction.shadowed_range(events, settings) is None:
                     head = f"无可遮蔽的内容，预算读数 {reading} 已超过压力预算 {pressure}"
                 else:
                     head = f"可遮蔽的那一段本身就装不下，预算读数 {reading} 超过压力预算 {pressure}"
-                return await _context_overflow(log, step_id, steps, f"{head}（触发线 {line}）")
+                return await _context_overflow(
+                    log, step_id, steps, f"{head}（触发线 {_trigger_line(settings)}）"
+                )
 
         opening: list[tuple[str, dict[str, Any]]] = [
             ("context/assembled", assembled_payload(step_id, context))
@@ -1543,17 +1523,20 @@ async def _run_steps(
         if failure is not None:
             return _turn_failure(failure, steps)
 
+        request_started = time.monotonic()
+        delta_state.request_started_at = request_started
         generated = await provider.generate(
             context.messages,
-            registry.specs(),
+            tool.specs(),
             cancel,
             on_delta=text_sink,
             on_reasoning=reasoning_sink,
+            on_tool_delta=tool_sink,
         )
         # 重试事实由 provider 带回、由循环写进日志：provider 不碰日志（不变量 A）。
         retry_events = _retry_events(step_id, generated)
         if isinstance(generated, ProviderFailure):
-            if generated.code == PROVIDER_CONTEXT_OVERFLOW:
+            if env.components.failure.is_overflow(generated):
                 # provider 报出的超限先压一次再重试一次；救不动时与估算兜底同一个结果
                 # （不变量 D）：不写 `error/model`。
                 recovered = await _recover_overflowed_request(
@@ -1562,15 +1545,16 @@ async def _run_steps(
                     steps=steps,
                     settings=settings,
                     provider=provider,
-                    registry=registry,
                     cancel=cancel,
                     events=events,
                     context=context,
                     failure=generated,
                     retry_events=retry_events,
+                    components=env.components,
                     on_delta=text_sink,
                     delta_state=delta_state,
                     on_reasoning=reasoning_sink,
+                    on_tool_delta=tool_sink,
                 )
                 if isinstance(recovered, TurnOutcome):
                     return recovered
@@ -1578,10 +1562,21 @@ async def _run_steps(
             if isinstance(generated, ProviderFailure):
                 if (
                     generated.code == "PROVIDER_ABORTED"
-                    and (env.on_delta is not None or env.on_reasoning is not None)
+                    and (
+                        env.on_delta is not None
+                        or env.on_reasoning is not None
+                        or env.on_tool_delta is not None
+                    )
                     and cancel.is_set()
                 ):
-                    return _abort_turn(log, step_id, steps, capture.blocks(), evidence=True)
+                    return _abort_turn(
+                        log,
+                        step_id,
+                        steps,
+                        capture.blocks(),
+                        evidence=True,
+                        delta_state=delta_state,
+                    )
                 return await _provider_error(
                     log, step_id, generated, steps, retry_events, capture.blocks()
                 )
@@ -1589,7 +1584,9 @@ async def _run_steps(
         if cancel.is_set() and delta_state.streamed_any:
             # 流式读取中途取消：已交付前缀写成 interrupted message，不写半条成功 response。
             # 没流过增量时走下面的正常路径——模型其实已经完整返回，取消不该吞掉整段。
-            return _abort_turn(log, step_id, steps, capture.blocks(), evidence=True)
+            return _abort_turn(
+                log, step_id, steps, capture.blocks(), evidence=True, delta_state=delta_state
+            )
 
         failure = _append_all(
             log,
@@ -1606,6 +1603,8 @@ async def _run_steps(
                         ],
                         "usage": generated.usage.model_dump(mode="json"),
                         "finish_reason": generated.finish_reason,
+                        "streamed": delta_state.streamed_any,
+                        "first_token_ms": _first_token_ms(delta_state),
                     },
                 ),
             ],
@@ -1618,7 +1617,7 @@ async def _run_steps(
             log=log,
             step_id=step_id,
             calls=generated.tool_calls,
-            registry=registry,
+            tool=tool,
             settings=settings,
             approval_gate=approval_gate,
             cancel=cancel,
@@ -1694,14 +1693,14 @@ async def run_session(
     entry: SessionEntry,
     provider: Provider,
     log: EventLog,
-    registry: ToolRegistry,
     settings: SessionSettings,
+    components: SessionComponents,
     cancel: asyncio.Event,
     approval_gate: ApprovalGate = STDIN_APPROVAL_GATE,
     on_delta: StepDeltaSink | None = None,
     on_reasoning: ReasoningSink | None = None,
+    on_tool_delta: ToolDeltaSink | None = None,
     on_step_end: StepEndSink | None = None,
-    skills_registry: SkillRegistry | None = None,
 ) -> RunOutcome:
     """一次性入口（`run` / `serve`）：开始会话、恰一轮、结束会话。
 
@@ -1710,18 +1709,13 @@ async def run_session(
     env = SessionEnv(
         provider=provider,
         log=log,
-        registry=registry,
         settings=settings,
+        components=components,
         approval_gate=approval_gate,
         on_delta=on_delta,
         on_reasoning=on_reasoning,
+        on_tool_delta=on_tool_delta,
         on_step_end=on_step_end,
-        skills_registry=skills_registry,
-        memory=default_memory_store(
-            workspace=settings.workspace,
-            discovery_workspace=settings.discovery_workspace,
-            environ=os.environ,
-        ),
     )
     return await run_session_env(prompt=prompt, entry=entry, env=env, cancel=cancel)
 

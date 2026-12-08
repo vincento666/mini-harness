@@ -1,0 +1,1 @@
+uv run python scripts/eval/run.py --task harness-parallel-readonly --mode mock --out docs/verification/e1-harness-criteria-tasks-uat-evidence/scene1/harness-parallel-readonly

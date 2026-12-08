@@ -124,6 +124,8 @@ def test_the_outcome_vocabulary_has_thirty_four_values_and_no_not_implemented() 
         "TOOL_ARGS_INVALID",
         "TOOL_IO_FAILED",
         "MEMORY_DUPLICATE",
+        "MEMORY_CONSOLIDATION_REJECTED",
+        "MEMORY_INDEX_MODE",
         "TOOL_TIMEOUT",
         "TOOL_CANCELLED",
         "NOT_A_DIRECTORY",
@@ -260,6 +262,7 @@ _BUILTIN_TOOLS = [
     "create_goal",
     "update_goal",
     "memory",
+    "memory_write_topic",
 ]
 
 

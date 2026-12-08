@@ -1,0 +1,980 @@
+{
+  "schema_version": 1,
+  "source": "1cffa0c15b734abaa644dbbed5c9d784.jsonl",
+  "source_sha256": "c56a0504455b1c67c0eabbf339b502e296b790e081d3641088f8a3312dfc03b3",
+  "session_id": "1cffa0c15b734abaa644dbbed5c9d784",
+  "entry": "run",
+  "max_steps": 24,
+  "window": 16000,
+  "step_count": 18,
+  "steps": [
+    {
+      "step_id": "t1",
+      "index": 0,
+      "start_ts": "2026-12-03T05:00:13.920392+00:00",
+      "end_ts": "2026-12-03T05:00:16.717792+00:00",
+      "duration_ms": 2797.4,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 2003.7,
+            "tool_call_count": 1,
+            "content_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "usage": {
+              "input_tokens": 3797,
+              "cache_read_tokens": 0,
+              "cache_write_tokens": 0,
+              "output_tokens": 44
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 3797,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "output_tokens": 44
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "chatcmpl-tool-9f8c41189787a77a",
+          "name": "bash",
+          "arguments_hash": "sha256:1df8bccaec747dc615b50678f35bf5b51756a45f9b2b77b247c7a617fde58b3e",
+          "outcome": "OK",
+          "result_hash": "sha256:1c5fdcc170710d7b74673a679ef8fda605d711f8ba9aef60576b596f13ca1fb5",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t2",
+      "index": 1,
+      "start_ts": "2026-12-03T05:00:16.721088+00:00",
+      "end_ts": "2026-12-03T05:00:19.437232+00:00",
+      "duration_ms": 2716.144,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 2451.6,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 4165,
+              "cache_read_tokens": 0,
+              "cache_write_tokens": 0,
+              "output_tokens": 94
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 4165,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "output_tokens": 94
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_c5021395e78e4646982e13e9",
+          "name": "bash",
+          "arguments_hash": "sha256:74587833dd1a5a9dfcd1026cc3e7994a69a18fcd263e68cef53dd3f1dc5972c7",
+          "outcome": "OK",
+          "result_hash": "sha256:aed901751cd1989c7ad861ee35f11a318a273253cafa792dc5e8529e1f3a989b",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t3",
+      "index": 2,
+      "start_ts": "2026-12-03T05:00:19.439344+00:00",
+      "end_ts": "2026-12-03T05:00:21.110501+00:00",
+      "duration_ms": 1671.157,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1499.9,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 378,
+              "cache_read_tokens": 3968,
+              "cache_write_tokens": 0,
+              "output_tokens": 44
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 378,
+          "cache_read_tokens": 3968,
+          "cache_write_tokens": 0,
+          "output_tokens": 44
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_0bdf48265b0143f6b554e654",
+          "name": "read",
+          "arguments_hash": "sha256:4ffb6a7920707b6c59084c7b8f1102340d2c4b1bb324af20daf462f33cc357c1",
+          "outcome": "OK",
+          "result_hash": "sha256:797a62b5486a49369b7cb31ea6c7dc87ffbc0b0ff13aa623d0262246ce783321",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t4",
+      "index": 3,
+      "start_ts": "2026-12-03T05:00:21.112663+00:00",
+      "end_ts": "2026-12-03T05:00:23.899927+00:00",
+      "duration_ms": 2787.264,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 2230.0,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 814,
+              "cache_read_tokens": 4352,
+              "cache_write_tokens": 0,
+              "output_tokens": 95
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 814,
+          "cache_read_tokens": 4352,
+          "cache_write_tokens": 0,
+          "output_tokens": 95
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_20cee637f0624401859a2694",
+          "name": "bash",
+          "arguments_hash": "sha256:a898dbbc9f63a1a1af94d5aa3879addd260f61fc6f1ea6a3e062843670872fc9",
+          "outcome": "OK",
+          "result_hash": "sha256:0897bd779bc890ab73a6aa22b481218238eaca8e890d89811a511c4ac2f9eae1",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t5",
+      "index": 4,
+      "start_ts": "2026-12-03T05:00:23.901881+00:00",
+      "end_ts": "2026-12-03T05:00:27.384570+00:00",
+      "duration_ms": 3482.689,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 2739.2,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 187,
+              "cache_read_tokens": 5120,
+              "cache_write_tokens": 0,
+              "output_tokens": 166
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 187,
+          "cache_read_tokens": 5120,
+          "cache_write_tokens": 0,
+          "output_tokens": 166
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_1d79672f4d6c4d708ccd4f7c",
+          "name": "bash",
+          "arguments_hash": "sha256:62beb7b8de7e2f020cac6cad785b8a926786fc02e233fcbff128794e2e7e461e",
+          "outcome": "OK",
+          "result_hash": "sha256:33ec75dc191d714f97e5a289d90c20ba0de9a86a5d2f4528a25583df1b021122",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t6",
+      "index": 5,
+      "start_ts": "2026-12-03T05:00:27.387827+00:00",
+      "end_ts": "2026-12-03T05:00:29.388125+00:00",
+      "duration_ms": 2000.298,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1513.9,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 790,
+              "cache_read_tokens": 5376,
+              "cache_write_tokens": 0,
+              "output_tokens": 112
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 790,
+          "cache_read_tokens": 5376,
+          "cache_write_tokens": 0,
+          "output_tokens": 112
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_63613e24601e4464846c9ba6",
+          "name": "bash",
+          "arguments_hash": "sha256:719d44286caa8be842f8b908f1ac7921a16156e88c6b08ec64ee5b41ba45f1b7",
+          "outcome": "OK",
+          "result_hash": "sha256:b5a4e0060e03b13adb05f74d0c87b38a552a07179144e480e4698ddb7e466e06",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t7",
+      "index": 6,
+      "start_ts": "2026-12-03T05:00:29.391939+00:00",
+      "end_ts": "2026-12-03T05:00:31.739094+00:00",
+      "duration_ms": 2347.155,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1621.1,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 658,
+              "cache_read_tokens": 6144,
+              "cache_write_tokens": 0,
+              "output_tokens": 124
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 658,
+          "cache_read_tokens": 6144,
+          "cache_write_tokens": 0,
+          "output_tokens": 124
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_98c1fd55429a48a6a7fdca9c",
+          "name": "bash",
+          "arguments_hash": "sha256:79eb111ae2e4d7160627adda9837311da36a23218b6b5c6c996e872d49da06ae",
+          "outcome": "OK",
+          "result_hash": "sha256:5134e40c365091be9f59d6a549430dbd8763591afdbec4904a6651869703a165",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t8",
+      "index": 7,
+      "start_ts": "2026-12-03T05:00:31.741023+00:00",
+      "end_ts": "2026-12-03T05:00:33.909738+00:00",
+      "duration_ms": 2168.715,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1723.4,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 194,
+              "cache_read_tokens": 6912,
+              "cache_write_tokens": 0,
+              "output_tokens": 78
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 194,
+          "cache_read_tokens": 6912,
+          "cache_write_tokens": 0,
+          "output_tokens": 78
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_beb8f25631d2453cb9d6782c",
+          "name": "bash",
+          "arguments_hash": "sha256:c5ed24787ea93597754e5853ec24d48d8afa69d7920cc33559b906160b48c8c4",
+          "outcome": "OK",
+          "result_hash": "sha256:c0fbd46a6a7b04daf1273686af85db25be7cd0aca1ef6f1cad857636f4fd992b",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t9",
+      "index": 8,
+      "start_ts": "2026-12-03T05:00:33.911977+00:00",
+      "end_ts": "2026-12-03T05:00:37.042704+00:00",
+      "duration_ms": 3130.727,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1989.9,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 44,
+              "cache_read_tokens": 7168,
+              "cache_write_tokens": 0,
+              "output_tokens": 73
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 44,
+          "cache_read_tokens": 7168,
+          "cache_write_tokens": 0,
+          "output_tokens": 73
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_6b32b814eb024be3994dc306",
+          "name": "bash",
+          "arguments_hash": "sha256:e16ff55460f3879cbfa935961e4b51dc9303a8a94b2680cee2fdf01db4db1d63",
+          "outcome": "OK",
+          "result_hash": "sha256:1115f4693b4dc8ad75d85d9083fdd50bc622b4d67d8ee422e8cf0d239a12432b",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t10",
+      "index": 9,
+      "start_ts": "2026-12-03T05:00:37.044655+00:00",
+      "end_ts": "2026-12-03T05:00:39.867157+00:00",
+      "duration_ms": 2822.502,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1513.1,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 244,
+              "cache_read_tokens": 7168,
+              "cache_write_tokens": 0,
+              "output_tokens": 212
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 244,
+          "cache_read_tokens": 7168,
+          "cache_write_tokens": 0,
+          "output_tokens": 212
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_4eadd367b84b45349dae6b0f",
+          "name": "bash",
+          "arguments_hash": "sha256:fa5bc59b10f4f6cfbbb1f730b46a79500aa44747b59fd5bd9caef2e0e064f011",
+          "outcome": "OK",
+          "result_hash": "sha256:980f59ebff9b6d4b589a4357267207fff3c7847caf4133502cfe8c701317c56b",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t11",
+      "index": 10,
+      "start_ts": "2026-12-03T05:00:39.869514+00:00",
+      "end_ts": "2026-12-03T05:00:43.169761+00:00",
+      "duration_ms": 3300.247,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1576.9,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 243,
+              "cache_read_tokens": 7424,
+              "cache_write_tokens": 0,
+              "output_tokens": 229
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 243,
+          "cache_read_tokens": 7424,
+          "cache_write_tokens": 0,
+          "output_tokens": 229
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_7382330edd3c40a194b4c306",
+          "name": "bash",
+          "arguments_hash": "sha256:1189973e145a0af98b2b6ece7605fd7a174d30c358d9bec85d87a3802e2d149a",
+          "outcome": "OK",
+          "result_hash": "sha256:cbf7b1a0ac65c20376a6a560d8275616c35cdc27c33f414a2b0f2ba07d0cfe0c",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t12",
+      "index": 11,
+      "start_ts": "2026-12-03T05:00:43.171806+00:00",
+      "end_ts": "2026-12-03T05:00:45.801355+00:00",
+      "duration_ms": 2629.549,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1783.8,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 1151,
+              "cache_read_tokens": 7680,
+              "cache_write_tokens": 0,
+              "output_tokens": 153
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 1151,
+          "cache_read_tokens": 7680,
+          "cache_write_tokens": 0,
+          "output_tokens": 153
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_44936e41f9e54449b134e029",
+          "name": "bash",
+          "arguments_hash": "sha256:1dbe7b4027f9bf0bf8b7a19c19b470d9c41622e3609b9c8a1d092e7539579d6e",
+          "outcome": "OK",
+          "result_hash": "sha256:f48463749f6bc26fc2acd1de4926184a662422483a2c0c9cad25535969adee20",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t13",
+      "index": 12,
+      "start_ts": "2026-12-03T05:00:45.803494+00:00",
+      "end_ts": "2026-12-03T05:00:53.938386+00:00",
+      "duration_ms": 8134.892,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": "compaction",
+            "finish_reason": "stop",
+            "streamed": false,
+            "first_token_ms": null,
+            "tool_call_count": 0,
+            "content_hash": "sha256:56a103055d790def04ce530ae7cd0bdae3e26fdd0c81daff882ed1602ef6480e",
+            "usage": {
+              "input_tokens": 1675,
+              "cache_read_tokens": 0,
+              "cache_write_tokens": 0,
+              "output_tokens": 398
+            }
+          },
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 2568.4,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 4661,
+              "cache_read_tokens": 3968,
+              "cache_write_tokens": 0,
+              "output_tokens": 336
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 6336,
+          "cache_read_tokens": 3968,
+          "cache_write_tokens": 0,
+          "output_tokens": 734
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_76b255e17d0141cd902cd059",
+          "name": "bash",
+          "arguments_hash": "sha256:8a3a4712b7db56e7058493c27c72542fecc6fd804867e24bfb0437fedd718e2e",
+          "outcome": "OK",
+          "result_hash": "sha256:cd07fe72f0700a7bf44a6446da31071441aa0e45f4da06c0106f4da219b6613b",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [
+        {
+          "tokens_before": 4165,
+          "tokens_after": 2598,
+          "tokens_saved": 1567,
+          "shadowed_range": {
+            "start": 1,
+            "end": 21
+          },
+          "summary_hash": "sha256:56a103055d790def04ce530ae7cd0bdae3e26fdd0c81daff882ed1602ef6480e"
+        }
+      ],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": true,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t14",
+      "index": 13,
+      "start_ts": "2026-12-03T05:00:53.940621+00:00",
+      "end_ts": "2026-12-03T05:00:57.453154+00:00",
+      "duration_ms": 3512.533,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1798.8,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 417,
+              "cache_read_tokens": 8576,
+              "cache_write_tokens": 0,
+              "output_tokens": 431
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 417,
+          "cache_read_tokens": 8576,
+          "cache_write_tokens": 0,
+          "output_tokens": 431
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_653c426e2f704e189313b133",
+          "name": "bash",
+          "arguments_hash": "sha256:8732bbff3928a0dcb22f0eeb346fca1d0a3deb5296b0205729cec6f178dc86f6",
+          "outcome": "OK",
+          "result_hash": "sha256:9f5fc3e2688bf1434b93c34fabe5d8a2576b38cfb8a26bf743258a2c8574330a",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t15",
+      "index": 14,
+      "start_ts": "2026-12-03T05:00:57.455305+00:00",
+      "end_ts": "2026-12-03T05:01:28.083711+00:00",
+      "duration_ms": 30628.406,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 1968.2,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 987,
+              "cache_read_tokens": 9216,
+              "cache_write_tokens": 0,
+              "output_tokens": 6094
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 987,
+          "cache_read_tokens": 9216,
+          "cache_write_tokens": 0,
+          "output_tokens": 6094
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_5c9c8ee1bd86451890f758bf",
+          "name": "bash",
+          "arguments_hash": "sha256:a853332b098e3df37ca56d463c8f6808aff51636609b6fafd9d9b7466d3e0dae",
+          "outcome": "OK",
+          "result_hash": "sha256:c14961f9566c2eb879ea571738f96faacdc54235e18d442c3175fc64b5a04b27",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t16",
+      "index": 15,
+      "start_ts": "2026-12-03T05:01:28.085839+00:00",
+      "end_ts": "2026-12-03T05:01:37.370155+00:00",
+      "duration_ms": 9284.316,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 2867.8,
+            "tool_call_count": 1,
+            "content_hash": "sha256:832602307c065bda037a38813a22ed2c0d4bf9661997493fc81447d9b05aa2c4",
+            "usage": {
+              "input_tokens": 1052,
+              "cache_read_tokens": 16128,
+              "cache_write_tokens": 0,
+              "output_tokens": 1787
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 1052,
+          "cache_read_tokens": 16128,
+          "cache_write_tokens": 0,
+          "output_tokens": 1787
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_ba80072d9b194535a9bb8a8b",
+          "name": "write",
+          "arguments_hash": "sha256:5a933ef6770ca3a34eb0e5fbe8869388047ca430d220d8b846c326d0cf66b1e2",
+          "outcome": "OK",
+          "result_hash": "sha256:08399e7f94988d29b609209b671b446f87ffced35dfc04d6192d5115cf90f050",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t17",
+      "index": 16,
+      "start_ts": "2026-12-03T05:01:37.373991+00:00",
+      "end_ts": "2026-12-03T05:01:40.678443+00:00",
+      "duration_ms": 3304.452,
+      "stop_reason": "TOOL_CALLS",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "tool_calls",
+            "streamed": true,
+            "first_token_ms": 2370.5,
+            "tool_call_count": 1,
+            "content_hash": "sha256:75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+            "usage": {
+              "input_tokens": 48,
+              "cache_read_tokens": 18944,
+              "cache_write_tokens": 0,
+              "output_tokens": 98
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 48,
+          "cache_read_tokens": 18944,
+          "cache_write_tokens": 0,
+          "output_tokens": 98
+        }
+      },
+      "tools": [
+        {
+          "tool_call_id": "call_77cbaf97629343c486623829",
+          "name": "bash",
+          "arguments_hash": "sha256:970fb84b7331548018a0e464e5fe239ab9fecb2036944656783ff3df84c7bbbc",
+          "outcome": "OK",
+          "result_hash": "sha256:749e1f8663a9049977b743b6988d40d2d0efb7919cee1c6783e9ef31557f9e24",
+          "approval": null,
+          "fence_code": null,
+          "cancelled": false
+        }
+      ],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 1,
+      "tool_result_count": 1,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    },
+    {
+      "step_id": "t18",
+      "index": 17,
+      "start_ts": "2026-12-03T05:01:40.680679+00:00",
+      "end_ts": "2026-12-03T05:01:43.829650+00:00",
+      "duration_ms": 3148.971,
+      "stop_reason": "MODEL_COMPLETED",
+      "complete": true,
+      "model": {
+        "responses": [
+          {
+            "purpose": null,
+            "finish_reason": "stop",
+            "streamed": true,
+            "first_token_ms": 1874.1,
+            "tool_call_count": 0,
+            "content_hash": "sha256:537cb825d378741482613aa4d871de02c58b4267bc4bf7d43ec3ebbfc8952c8b",
+            "usage": {
+              "input_tokens": 204,
+              "cache_read_tokens": 18944,
+              "cache_write_tokens": 0,
+              "output_tokens": 175
+            }
+          }
+        ],
+        "usage_total": {
+          "input_tokens": 204,
+          "cache_read_tokens": 18944,
+          "cache_write_tokens": 0,
+          "output_tokens": 175
+        }
+      },
+      "tools": [],
+      "compactions": [],
+      "errors": [],
+      "tool_call_count": 0,
+      "tool_result_count": 0,
+      "compacted": false,
+      "fenced": false,
+      "aborted": false,
+      "provider_error": false
+    }
+  ]
+}

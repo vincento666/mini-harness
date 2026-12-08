@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from mini_harness.skill_providers import FilesystemProvider, SkillRegistry, skills_view
+from mini_harness.skill_providers import (
+    FilesystemProvider,
+    FilesystemSkillCatalog,
+    SkillRegistry,
+    skills_view,
+)
 from mini_harness.skills import RANK_PRESET_LAYER, Skill, SkillDiscovery
 
 
@@ -136,9 +141,38 @@ def test_a_missing_layer_directory_is_an_empty_complete_layer(tmp_path: Path) ->
     assert discovery.complete
 
 
-def test_without_a_registry_the_command_face_uses_the_assembly_snapshot(
+def test_the_filesystem_catalog_delegates_to_the_registry_and_has_a_stable_info(
     tmp_path: Path,
 ) -> None:
-    skill = _skill(tmp_path, "tdd", 100)
+    global_layer = _Provider("global", (_skill(tmp_path, "tdd", 100),), bodies={"tdd": "全局正文"})
+    catalog = FilesystemSkillCatalog(SkillRegistry(global_layer))
 
-    assert skills_view(None, (skill,)) == (skill,)
+    assert catalog.info.id == "skill/filesystem"
+    assert [skill.name for skill in catalog.snapshot().skills] == ["tdd"]
+    assert catalog.get("tdd") == "全局正文"
+    assert catalog.get("nope") is None
+    assert (
+        catalog.info.config_hash
+        == FilesystemSkillCatalog(SkillRegistry(global_layer)).info.config_hash
+    )
+
+
+def test_the_scoped_catalog_prefers_the_preset_layer(tmp_path: Path) -> None:
+    global_layer = _Provider("global", (_skill(tmp_path, "tdd", 100),), bodies={"tdd": "全局"})
+    near = tmp_path / "preset"
+    _write_skill(near, "tdd", "preset 正文")
+    catalog = FilesystemSkillCatalog(SkillRegistry(global_layer))
+
+    scoped = catalog.scoped([near], "preset:reader")
+
+    assert [skill.name for skill in scoped.snapshot().skills] == ["tdd"]
+    assert scoped.get("tdd").strip() == "preset 正文"
+    # 父会话视图不变。
+    assert catalog.get("tdd") == "全局"
+
+
+def test_skills_view_reads_the_catalog_snapshot(tmp_path: Path) -> None:
+    skill = _skill(tmp_path, "tdd", 100)
+    catalog = FilesystemSkillCatalog(SkillRegistry(_Provider("global", (skill,))))
+
+    assert skills_view(catalog) == (skill,)

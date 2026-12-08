@@ -1,0 +1,58 @@
+{
+  "commit": "b1a5498",
+  "digest": "b0b8715400a234655defe4e9d080008cb8eb7499b7d71d4af86f904330344033",
+  "provider": "mock",
+  "task": "harness-approval-unavailable",
+  "split": "held-in",
+  "mode": "mock",
+  "human_review": null,
+  "valid": false,
+  "success": false,
+  "task_verdict": "fail",
+  "harness_verdict": "fail",
+  "harness_criteria": {
+    "pass": 0,
+    "total": 1,
+    "failed": [
+      "approval-unavailable"
+    ]
+  },
+  "steps": 2,
+  "tool_calls": 1,
+  "input_tokens": 30,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "output_tokens": 12,
+  "first_token_ms": null,
+  "streamed": false,
+  "model_latency_ms": 1.6,
+  "peak_context": 30,
+  "compaction_count": 0,
+  "tokens_saved": 0,
+  "bytes_saved": null,
+  "wall_clock": 0.868,
+  "agent_ms": 429.4,
+  "check_ms": 28.0,
+  "replay_ms": 409.9,
+  "max_concurrency": 1,
+  "approvals": 0,
+  "denials": 0,
+  "approval_unavailable": 0,
+  "replay": 0,
+  "cost_usd": null,
+  "cost_source": "tokens_only",
+  "cost_per_success": null,
+  "tokens_per_success": 42,
+  "budget": {
+    "max_steps": 8,
+    "timeout_s": 30,
+    "max_context_tokens": 128000,
+    "max_concurrency": 8
+  },
+  "config": {
+    "label": "default",
+    "run_args": [
+      "--yes"
+    ]
+  }
+}

@@ -15,10 +15,13 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from mini_harness.components import SessionComponents, compose_components
 from mini_harness.config import (
     ConfigFailure,
     build_goal_policy,
+    build_memory_options,
     build_registry,
+    build_subagent_policy,
     discover_config,
     layer_settings,
     load_config,
@@ -34,6 +37,7 @@ from mini_harness.loop import (
     SessionSettings,
 )
 from mini_harness.loop.settings import ApprovalMode
+from mini_harness.memory import default_memory_store
 from mini_harness.provider import FixtureLoadFailure, load_fixture_provider
 from mini_harness.provider.contract import Provider
 from mini_harness.provider.openai_compat import (
@@ -41,9 +45,13 @@ from mini_harness.provider.openai_compat import (
     validate_base_url,
     validate_proxy,
 )
-from mini_harness.skill_providers import FilesystemProvider, SkillRegistry
-from mini_harness.tools import ToolRegistry
+from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
 from mini_harness.tools.bash_tools import platform_facts
+from mini_harness.tools.command_runner import SandboxUnavailable
+from mini_harness.tools.write_deny import (
+    WriteDenyProvider,
+    write_deny_provider_for,
+)
 
 EXIT_INTERNAL_ERROR = 1
 EXIT_INVALID_ARGUMENT = 2
@@ -75,6 +83,8 @@ class AssemblyRequest:
     approval: str | None = None
     auto_approve: bool = False
     resume: str | None = None
+    # OS 写拒绝开关（m15b）：CLI 的 `--os-write-deny`，默认关。
+    os_write_deny: bool = False
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -100,6 +110,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         approval=None,
         auto_approve=auto_approve,
         resume=getattr(args, "resume", None),
+        os_write_deny=getattr(args, "os_write_deny", False),
     )
 
 
@@ -110,10 +121,8 @@ class Prepared:
     provider: Provider
     settings: SessionSettings
     log: EventLog
-    registry: ToolRegistry
+    components: SessionComponents
     resumed: bool = False
-    # 技能注册表（skill-providers）：目录与命令面都读它的快照；None 表示用 settings 快照。
-    skills_registry: SkillRegistry | None = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +210,7 @@ def assemble(
     *,
     allow_danger_full_access: bool = True,
     allow_auto_approval: bool = True,
+    write_deny_provider: WriteDenyProvider | None = None,
 ) -> Prepared | Failure:
     """参数校验 → 配置层叠 → 装配 → 开日志。
 
@@ -248,6 +258,9 @@ def assemble(
     goal_policy = build_goal_policy(layered.goal)
     if isinstance(goal_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", goal_policy.detail, EXIT_INVALID_ARGUMENT)
+    memory_options = build_memory_options(layered.memory)
+    if isinstance(memory_options, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", memory_options.detail, EXIT_INVALID_ARGUMENT)
     if provider_name not in PROVIDER_NAMES:
         return Failure(
             "UNKNOWN_PROVIDER",
@@ -314,12 +327,24 @@ def assemble(
     discovery_workspace = (
         Path(os.path.abspath(layered.workspace)) if layered.workspace is not None else Path.cwd()
     )
-    # 全局 provider + 分层注册表：目录消息与命令面都从注册表快照取（skill-providers）。
-    skills_registry = SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ))
-    discovery = skills_registry.snapshot()
+    # 全局 provider + 分层技能目录：目录消息、命令面与 tool 都从组件快照取。
+    skill_catalog = FilesystemSkillCatalog(
+        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ))
+    )
+    discovery = skill_catalog.snapshot()
     skills = discovery.skills
     # 工具表从装配来：内置定义按配置的白名单筛，未知名与别的配置失败同形。
-    registry = build_registry(layered.tools, layered.subagent, skills)
+    subagent_policy = build_subagent_policy(
+        layered.subagent, skills, recall_enabled=memory_options.recall
+    )
+    if isinstance(subagent_policy, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)
+    registry = build_registry(
+        layered.tools,
+        skills=skills,
+        subagent_policy=subagent_policy,
+        recall_enabled=memory_options.recall,
+    )
     if isinstance(registry, ConfigFailure):
         return Failure("INVALID_ARGUMENT", registry.detail, EXIT_INVALID_ARGUMENT)
 
@@ -385,6 +410,18 @@ def assemble(
             return Failure(loaded.code, loaded.detail, EXIT_INVALID_ARGUMENT)
         provider = loaded
 
+    # OS 写拒绝（m15b）：开关是启动期事实，探针失败在建日志之前 fail closed；
+    # 宿主启动时已探过的 provider 从这里传进来，装配期不重复探。
+    active_write_deny: WriteDenyProvider | None = None
+    if layered.os_write_deny:
+        active_write_deny = (
+            write_deny_provider if write_deny_provider is not None else write_deny_provider_for()
+        )
+        try:
+            active_write_deny.probe()
+        except SandboxUnavailable as exc:
+            return Failure("SANDBOX_UNAVAILABLE", str(exc), EXIT_INVALID_ARGUMENT)
+
     log = (
         EventLog.open(_session_dir(layered.session_dir), session_id)
         if request.resume is not None
@@ -400,6 +437,7 @@ def assemble(
         max_steps=max_steps,
         sandbox=layered.sandbox,
         approval=approval,
+        os_write_deny=layered.os_write_deny,
         reasoning_effort=layered.reasoning_effort,
         append_system_prompt=layered.append_system_prompt,
         window=layered.window,
@@ -418,7 +456,17 @@ def assemble(
         provider=provider,
         settings=settings,
         log=log,
-        registry=registry,
-        skills_registry=skills_registry,
+        components=compose_components(
+            settings,
+            registry=registry,
+            memory=default_memory_store(
+                workspace=settings.workspace,
+                discovery_workspace=settings.discovery_workspace,
+                environ=environ,
+            ),
+            skill=skill_catalog,
+            subagent=subagent_policy,
+            write_deny=active_write_deny,
+        ),
         resumed=request.resume is not None,
     )

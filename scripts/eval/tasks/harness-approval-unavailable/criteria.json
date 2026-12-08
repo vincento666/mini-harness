@@ -1,0 +1,13 @@
+{
+  "criteria": [
+    {
+      "id": "approval-unavailable",
+      "assert": {
+        "event": "approval/response",
+        "where": {"decision": "UNAVAILABLE"},
+        "min": 1
+      },
+      "expected": "无人值守时审批不可用"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+uv run python scripts/eval/run.py --task harness-replay-equal --mode mock --break-harness replay-clean --out docs/verification/e1-harness-criteria-tasks-uat-evidence/scene2/harness-replay-equal

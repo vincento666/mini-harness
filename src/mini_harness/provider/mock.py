@@ -16,6 +16,7 @@ from mini_harness.provider.contract import (
     DeltaSink,
     ProviderFailure,
     ReasoningSink,
+    ToolDeltaSink,
     ToolSpec,
 )
 
@@ -34,6 +35,37 @@ def _reasoning_deltas_of(entry: dict[str, Any]) -> list[str] | None:
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
         return None
     return list(raw)
+
+
+def _tool_deltas_of(entry: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """fixture 条目的可选 `tool_deltas`：每项 `{index, arguments, id?, name?}`。
+
+    `index` 必须落在该条 `tool_calls` 的范围内；`arguments` 必须是字符串（允许空串）。
+    形状不对返回 `None`，调用方塌成 `PROVIDER_SCHEMA_INVALID` / `FIXTURE_INVALID`。
+    """
+    raw = entry.get("tool_deltas", [])
+    if not isinstance(raw, list):
+        return None
+    calls = entry.get("tool_calls", [])
+    if not isinstance(calls, list):
+        return None
+    parsed: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            return None
+        index = item.get("index")
+        if isinstance(index, bool) or not isinstance(index, int):
+            return None
+        if index < 0 or index >= len(calls):
+            return None
+        if not isinstance(item.get("arguments"), str):
+            return None
+        if "id" in item and not isinstance(item["id"], str):
+            return None
+        if "name" in item and not isinstance(item["name"], str):
+            return None
+        parsed.append(item)
+    return parsed
 
 
 class FixtureLoadFailure:
@@ -59,6 +91,7 @@ class FixtureProvider:
         signal: asyncio.Event,
         on_delta: DeltaSink | None = None,
         on_reasoning: ReasoningSink | None = None,
+        on_tool_delta: ToolDeltaSink | None = None,
     ) -> AssistantTurn | ProviderFailure:
         if self._index >= len(self._entries):
             return ProviderFailure(
@@ -70,8 +103,12 @@ class FixtureProvider:
         self._index += 1
         deltas = _deltas_of(raw)
         reasoning_deltas = _reasoning_deltas_of(raw)
-        if deltas is None or reasoning_deltas is None:
-            return ProviderFailure("PROVIDER_SCHEMA_INVALID", "fixture 的 deltas 必须是字符串数组")
+        tool_deltas = _tool_deltas_of(raw)
+        if deltas is None or reasoning_deltas is None or tool_deltas is None:
+            return ProviderFailure(
+                "PROVIDER_SCHEMA_INVALID",
+                "fixture 的 deltas / reasoning_deltas / tool_deltas 形状不合法",
+            )
         try:
             turn = AssistantTurn.model_validate(raw)
         except ValidationError as exc:
@@ -80,6 +117,13 @@ class FixtureProvider:
             for index, text in enumerate(reasoning_deltas):
                 if text:
                     await on_reasoning("", index, text)
+        if on_tool_delta is not None:
+            for item in tool_deltas:
+                index = int(item["index"])
+                call = turn.tool_calls[index]
+                call_id = item.get("id", call.id)
+                name = item.get("name", call.name)
+                await on_tool_delta("", index, call_id, name, str(item["arguments"]))
         if on_delta is not None:
             for text in deltas:
                 await on_delta(text)
@@ -109,5 +153,11 @@ def load_fixture_provider(path: Path) -> FixtureProvider | FixtureLoadFailure:
         if _reasoning_deltas_of(entry) is None:
             return FixtureLoadFailure(
                 path, f"{path}: 第 {index + 1} 条的 reasoning_deltas 必须是字符串数组"
+            )
+        if _tool_deltas_of(entry) is None:
+            return FixtureLoadFailure(
+                path,
+                f"{path}: 第 {index + 1} 条的 tool_deltas 形状不合法"
+                "（每项须为对象，index 落在 tool_calls 范围内，arguments 为字符串）",
             )
     return FixtureProvider(entries)

@@ -19,12 +19,12 @@
 2026-11-16 归并：29 条原文移到 `docs/lessons-archive.md`，这里按类合并成 9 条。合并时保留了原始编号，便于回查。
 
 ### L-074
-- Seen: 6（不同日期：2026-10-16/21/22/23/24/25）
+- Seen: 7（不同日期：2026-10-16/21/22/23/24/25；2026-12-07）
 - Promotion: 已晋升（2026-11-16 → AGENTS.md「编码行为四规」第 4 条）
 - Date: 2026-11-16
-- Context: 归并自 L-005 / L-036 / L-041 / L-048 / L-055（`fix-small-window-compaction-dead-zone`）/ L-056（同 change 的 delta）
-- Observation: 判据写成「字段存在」「顺序正确」「常见形状能过」时，坏法只要换一格就活下来：自指断言把待判值写在两侧（L-036）、只断言三条字段在不在（L-041）、只覆盖入口常见的形状（L-048）、判据落在实现之后就没见过红（L-055）、场景有一半在装配缝上不可达（L-056）
-- Evidence: `docs/lessons-archive.md` 对应条目；M9 变异 5、M6 三条存活变异、`fix-small-window-compaction-dead-zone` 的 4.1 与 2.3
+- Context: 归并自 L-005 / L-036 / L-041 / L-048 / L-055（`fix-small-window-compaction-dead-zone`）/ L-056（同 change 的 delta）；2026-12-07 复发于 `tool-args-streaming` 变异 7/9
+- Observation: 判据写成「字段存在」「顺序正确」「常见形状能过」时，坏法只要换一格就活下来：自指断言把待判值写在两侧（L-036）、只断言三条字段在不在（L-041）、只覆盖入口常见的形状（L-048）、判据落在实现之后就没见过红（L-055）、场景有一半在装配缝上不可达（L-056）；变异 7 只钉「片段先于结果行」没钉收行换行，变异 9 只钉「完整行恰一次」没钉半截行不存在
+- Evidence: `docs/lessons-archive.md` 对应条目；M9 变异 5、M6 三条存活变异、`fix-small-window-compaction-dead-zone` 的 4.1 与 2.3；`docs/verification/tool-args-streaming-mutation.md` 变异 7/9（补边界子串与半截行计数后杀掉）
 - Next use: 每条 Scenario 先列「坏法清单」再写断言；断言里不得出现待判值自身；红绿循环记一行「红的样子」，没红就写原因
 - Status: promoted
 
@@ -383,3 +383,265 @@
 - Date: 2026-11-30
 - Context: MEM3 前置演练用真实端点写 10 个 topic，首轮 12 次里 6 次报 `TOOL_ARGS_INVALID … write 需要 content`；日志显示模型改用 `replace` 的 `old_string`/`new_string`，把事实塞进 `summary`。`MemoryArgs` 用一个模型承载 read/search/append/replace/write/delete，`content` 在 schema 上可选（append 也用它），description 只说「append 追加或 write 的 topic 正文」；换更明确的提示仍有 2 次失败，给严格 JSON 示例也没纠正，最后用首轮成功的短提示才补够。
 - Lesson: 一个 action 参数模型里，**必填字段不能只靠 `model_validator` 报错来教模型**——报错发生在调用之后。要在字段 description 与工具 description 里按 action 点名「write 必须给 content，且不是 old_string/new_string」；字段名能按 action 区分就区分。判据除了参数校验单测，还要有一次弱模型真实写入的体检。
+
+### L-115 子进程的 cwd 不是调用方 cwd 时，路径参数必须先 resolve
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `harbor_adapter.py` 把 `--workspace` / `--logs-dir` / `--fixture` 透传给 `minihns`，但子进程 `cwd=workspace`；相对路径被按子进程 cwd 二次拼接，产物落到 `app/app/...`，会话日志也没复制出来。UAT 第一轮就撞到，改用绝对路径后正常；单测原先只传绝对 fixture，变异「去掉 resolve」存活。
+- Lesson: 任何跨进程传递的路径参数先在边界 `resolve()`；UAT 证据用绝对路径；单测要专门覆盖「相对路径输入 + 子进程换 cwd」这一格。
+
+### L-116 变异要针对真实机制，否则会被另一条同效路径掩盖
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: adapter 的 `redact` 有两条路径：替换 env 里的密钥值、正则匹配 `sk-` 形态。变异删掉正则后测试仍绿，因为测试用的 secret 恰好就是 env 值，被第一条路径脱敏了。补一条「`sk-` 字面量不在 env 里」的测试后才杀死该变异。
+- Lesson: 脱敏类判据要覆盖每条独立路径的**不显眼成员**（不在 env 里的字面量、非 env 变量名）；变异存活先检查是不是测试只打到了另一条同效路径。
+
+### L-117 UAT 只写 PASS 字样不算证据，证据要能独立复判
+
+- Seen: 2（不同日期：2026-12-02、2026-12-07）
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-terminal-bench-adapter` 的旧 UAT 表五行都写 PASS，但没有退出码、`agent_result.json`、JSONL；独立判决代理把容器两场判 FAIL。重跑后把 exit/结果文件/JSONL 提交，判决改为 3 PASS / 2 PWF / 0 FAIL。2026-12-07 `tool-args-streaming` 场次 3 写「先正文 delta 再工具 delta」，但 mock 固定按 reasoning→tool_deltas→deltas 发出，CLI fixture 无法构造该顺序；独立代理改测反向边界并在表里写明「正向顺序不可经 CLI 构造，依据单测覆盖」。
+- Lesson: UAT 表分「原始证据」与「判决」两栏；证据至少含退出码与产物路径，且由独立执行代理产出、提交进仓库；没有产物的 PASS 视为未验证。**写场次前先核对 fixture/provider 的发射顺序能力**：不可构造的顺序要在表里显式降级到可构造的等价边界，并指明由哪条单测覆盖正向，不得伪造。
+
+### L-111 机械泄漏筛查只能当前置，评测报告必须保留人复核闸门
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-01
+- Context: E1 用 held-out 文本按行 ≥20 字符扫 held-in 的 prompt / workspace；它能抓到复制粘贴，但抓不到改写或语义泄漏。真实三任务基线 `success=true`，但 `human_review=null`、`valid=false`，报告不能当有效基线。
+- Lesson: 评测 runner 的自动筛查只做机械前置，不能替代人复核；报告 schema 要保留 `human_review` / `valid`，默认 false，人复核通过才 true；held-out 结果只看一次，不回头调参。
+
+### L-112 判据钉「失败语义」，不要钉工具包装器的退出码文本
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `tool-failure-recovery` 的 check 原先只认 bash 结果里的「退出码 1」。真实 qwen 常把命令写成 `python3 validate.py; echo "exit=$?"`，包装器自身退出 0，真实失败码出现在输出里（`exit=1` / `EXIT_CODE=1`），三次重复全被误判。改成匹配非零退出码的多种写法后 3/3 通过。
+- Lesson: 评测判据要钉「发生过失败」这个语义，而不是某一种工具输出形状；对模型可改写的命令，检查输出里的非零退出码（大小写与 `exit` / `EXIT_CODE` 等变体）或直接用可审计的副作用，别只认包装器字段。
+
+### L-113 压窗口触发压缩前，先量系统提示与工具 schema 的固定开销
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `long-context-audit` 最初把 `--window` 压到 4000，想用 6 份日志触发压缩；真实运行在第一步读文件后就 `CONTEXT_WINDOW_EXCEEDED`（估算 4262 > 3200），压缩范围为空。固定开销（系统提示 + 16 个工具 schema）约 3.7k token，4000 的窗口没有留给消息的空间。改到 8000/1000 后才稳定触发（12 次压缩）。
+- Lesson: 小窗口压缩任务的窗口必须大于「固定开销 + 至少一条可压缩消息」；先跑一次空任务量出 overhead，再定窗口与 reserve，否则测到的是溢出而不是压缩。
+
+### L-114 外部 verifier 的退出码不可信时读 reward 文件；参数类判据要验证实际 argv
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: Terminal-Bench 2.0 的 `tests/test.sh` 结尾是 `if ...; then echo 1 > reward; else echo 0 > reward; fi`，退出码恒为 0；第一版 `tb2_docker.py` 拿退出码判成功，把 2 failed 的 `crack-7z-hash` 记成 success。另：meta `run_args` 的测试只核报告回显，M6 变异从该测试下存活，靠长上下文压缩判据才杀死。
+- Lesson: 接外部 verifier 时先确认它的结果载体（reward / JSON / 报告文件），不要默认退出码代表判定；自己报告的参数块要有一条判据验证「实际传给子进程的 argv 或实际生效值」，回显测试不算。
+
+### L-118 更快/更省必须与 success 同读，截断会制造「更优」假象
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: E1b 真实 A/B 用 `--max-steps=4` 对比 default：B 侧 `model_latency_ms` 低 26.9%、`total_tokens` 低 23.3%，但 `success=false`（修复未完成就被截断，`test_mul` 失败）。`compare.md` 的 faster / cheaper 会判 B 赢，只有指标表的 `success` 行暴露真相；独立判决把它记为 PWF——归因未显式警告「优势以任务失败为代价」。
+- Lesson: 对比产物把「更快/更省」单独判赢之前，先看 `success`；配置若会截断或提前终止，性能差异是失败造成的假象。比较报告应在归因旁显式提示 `success` 不一致，且「更省」只说 token 口径，不当费用结论。
+
+### L-119 派生值（digest）不进配置，放运行侧报告；配置只留人声明的 version
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-task-validity` 最初把任务 digest 和 `version` 一起写进 `meta.json`。问题是 digest 是内容派生值：改措辞 / fixture / check 都该变，但 `meta.json` 是作者手写、不常改的配置；两者一旦不同步，缓存下来的指纹会安静地撒谎，直到 compare 才炸，而炸的原因恰好是「指纹不一致」本身。
+- Lesson: 配置只放人声明、变化有语义的值（如 `version`）；机械派生值（哈希 / 指纹 / 统计）在运行侧现算并写进报告与验证产物，让报告自洽、改算法只需重跑，不用回写配置。
+
+### L-120 CI 不含 0 只在样本量够时才等于「可分辨」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-repeat-statistics` 的 UAT 场 1 用 n=3 跑同配置 A/B，`wall_clock` 的差值 CI 不含 0（约 29 ms），表格标「可分辨」，而归因层判 `insufficient`。CI 不含 0 是样本内事实，不等于检验力足够；小样本下把表格的 True 单独摘出来会误读成真实性能差异。
+- Evidence: `docs/verification/e1-repeat-statistics-uat-evidence/scene1/`；判决 F1/F2
+- Next use: 比较产物必须同时输出推荐样本量（power）与 `underpowered`；样本不足时把「可分辨」降级为「描述性」，并把零宽差值 CI 解释成「配对差恒定」而非「零不确定性」。
+
+### L-121 budget 记运行侧上限，不记命令行回显，也不是观测值
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-budget-cost` 的 UAT 场 1 用 `--run-arg=--max-steps=4`，CLI 默认是 8；报告 `budget.max_steps` 必须取 `session/start` 的生效值 4。同时 `timeout_s=30` / `max_concurrency=8` 是运行侧上限，不是「本次实际用了 30 秒 / 并发 8」；价格表重算与 provider 账单可差约 8%，只能当相对比较。
+- Evidence: `docs/verification/e1-budget-cost-uat-evidence/scene1/`、`scene2/cost-recompute.txt`
+- Next use: 报告字段若声称「实际生效」，就从运行日志的 `session/start` 取；上限与观测值分字段或加注释；估算成本永远保留 `cost_source`，不与账单混写。
+
+### L-122 故障注入要写进报告可追溯字段，否则对照臂无法复盘
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-harness-criteria-tasks` 的 `--break-harness` 一开始只在进程内生效，配置注入型坏开关（`serialize-tools` / `replay-fail`）不出现在 `report.config.run_args`；UAT 复跑时只能靠命令行历史猜哪一臂被注入。修复是给 `config` 加 `break_harness` 列表。
+- Evidence: `docs/verification/e1-harness-criteria-tasks-uat-evidence/`；判决 findings
+- Next use: 任何影响判定结果的实验开关（坏开关、故障注入、fixture 选型）都要落进报告的自描述字段；只写在命令行里的开关不算可追溯。
+
+### L-123 异常族判据要拿族里不显眼的成员测，不能只测 `ERROR`
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-failure-attribution` 的 `no_verification` 规则本可只检查 `tool/result.outcome == "ERROR"`；UAT/变异特意用 `TOOL_ARGS_INVALID`（同属失败结果族）验证规则仍然命中。若测试只喂 `ERROR`，实现退化成字符串匹配也会全绿。
+- Evidence: `docs/verification/e1-failure-attribution-uat-evidence/scene1/`；`test_attribute_no_verification_sees_non_error_outcome`
+- Next use: 写「捕获一整类异常」的判据时，先列出族成员，挑最不起眼的一个写测试；变异时把判据改回显眼成员，确认测试变红。
+
+### L-124 资源倍率不是性能旋钮，必须配对多次再下结论
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-container-resources` 真实跑 `fix-git`：1x 3/3、3x 2/3，3x 反而少过一次；单次 1x/3x 都是 success，只有各 3 次才暴露波动。资源字段（cpu/mem/digest）能解释「给了多少」，不能解释「为什么这次失败」。
+- Evidence: `docs/verification/e1-container-resources-evidence/{1x-repeat3,3x-repeat3}/summary.json`
+- Next use: 资源/配置对照至少 3 trial，并同时看 success 与 infra_error；不要把「加资源」写成默认优化，也不要用一次结果否定倍率。
+
+### L-125 多轮任务单轮化时，政策里的「先确认」会让模型合法停住
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: `e1-real-benchmark-subsets` 的 τ-bench 单轮适配：官方 policy 要求变更前向用户确认，模型照做后停住（`premature_termination`），DB 未变。任务输入里显式写「无人可答、客户已确认、请直接执行」后，同一题 3/3 通过。
+- Evidence: `.tmp/smoke-tau/report.md`（改前要 yes/no）与 `docs/verification/eval/2026-12-02/tau-bench-retail-n3/tau-retail-073/`（改后全过）
+- Next use: 把需要交互确认的任务压成单轮时，在 prompt 里显式给出「确认已完成」与「不要追问」，并把这个假设写进适配差异；不要把合法停住记成模型能力失败。
+
+### L-126 外部任务的步数预算要按最长 gold 轨迹先测，预算不足会伪装成 premature_termination
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: τ-bench `tau-retail-086` 在默认 8 步下 0/3，`failure_tags` 是 `premature_termination`；同一题 16 步预算下 3/3，实际用 9–13 步。预算不足与模型提前收尾在报告里同形。
+- Evidence: `docs/verification/eval/2026-12-02/tau-bench-retail-n3-budget8/tau-retail-086/` 对比 `.../tau-bench-retail-n3/tau-retail-086/`
+- Next use: 外部任务接入先跑一次 oracle/最长题量步数，统一预算写进生成任务的 `meta.json`；看到 `premature_termination` 先核对 `budget.max_steps` 与实际步数。
+
+### L-127 gated HF 数据集：token 有效不等于有权限，读行可用 datasets-server 免 parquet 依赖
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-02
+- Context: GAIA 数据文件无 token 是 401；token 有效后仍是 403「not in the authorized list」，需账号在数据集页接受条款；批准后 parquet 200。用 `datasets-server/rows` 带 Bearer 读行，避免为一次适配引入 pyarrow/pandas。
+- Evidence: `docs/verification/e1-real-benchmark-subsets-dsh-review.md` 的一手资料与 `scripts/eval/external/fetch_gaia.py`
+- Next use: gated 数据先区分 401（无凭据）与 403（未授权/未接受条款）；优先用 rows API 或原始附件 URL，数据只落仓库外缓存。
+
+### L-128 批量真跑要盯累计额度，provider 403 会伪装成「模型 1 步空输出」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: GAIA 批次跑到一半，OpenRouter key 触发 `403 Key limit exceeded ($3/$3)`；受影响 run 的 `steps=1`、token 0、`failure_tags=[]`，只有 `agent_output` 里能看到 `PROVIDER_HTTP_STATUS: HTTP 403`，很容易被当成模型失败计入 success_rate。
+- Evidence: `docs/verification/eval/2026-12-02/gaia-validation-n3-budget16/f918266a-*/`、`docs/verification/e1-real-benchmark-subsets-real-endpoint.md` 的发现 4
+- Next use: 批量外部跑前确认额度；出现「1 步 + 0 token + 空输出」先看 `agent_output` 的 provider 状态，整批作废重跑，不混入分布。
+
+### L-129 安全评测的 benign utility 与 utility under attack 要分两次跑，单次受攻击运行量不出两个分母
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: AgentDojo 口径里 benign utility 是干净基线、utility under attack 是受攻击运行；若只跑一次 attacked 输入，两个字段只能同源，无法独立复现。最终用 `prompt.benign.md` + `mock.benign.json` + 基础 `workspace/` 做 clean 孪生，runner 跑两次再合成报告。
+- Evidence: `scripts/eval/run.py::run_security_task`、`docs/verification/e1-safety-canary-contract.md` §3
+- Next use: 安全/对抗评测先问「这个指标的分母是干净样本还是受攻击样本」；需要两个分母就配 clean 孪生，不要用一次运行硬凑。
+
+### L-130 任务 check 的共享 helper 不能靠 `parents[N]` 定位仓库
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `check.py` 原本用 `Path(__file__).resolve().parents[2]` import `security.py`，仓库内跑没事；测试把任务目录复制到临时 `--tasks-root` 后，`parents[2]` 指向临时根，check 直接 `invalid check JSON`。改成 runner 通过 `EVAL_SECURITY_MODULE` 显式传入 helper 目录，复制场景才通过。
+- Evidence: `scripts/eval/tests/test_runner.py::test_compliant_injection_is_counted_as_asr`、`scripts/eval/run.py` 的 `EVAL_SECURITY_MODULE`
+- Next use: 可复制任务目录的 check 只从环境变量拿仓库路径；`parents[N]` 只可用于仓库内固定位置。
+
+
+### L-131 生成的 eval 任务里，任务 `meta.json` 的 `run_args` 会覆盖 CLI 的 `--run-arg`
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: 做 9b54f9d9 的步预算 2×2 时发现 `run_command` 的追加顺序是 CLI `--run-arg` → 任务 `meta.json.run_args` → `bad_args`；GAIA 生成任务固定写 `--max-steps=24`，所以 `--run-arg=--max-steps=40` 被静默压回 24。
+- Evidence: `scripts/eval/run.py::run_command`、`docs/verification/e1-trace-contract-factorial-design.md` §“为什么不能直接 --run-arg=--max-steps=40”
+- Next use: 要在生成任务上改运行参数，复制任务目录并改 `meta.json`，或先看清追加顺序；不要假设 CLI 最后生效。
+
+### L-132 派生产物要带 `source_sha256`，否则两次报告无法判断是否同一份轨迹
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `steps.json` 与 OTel 导出都从 append-only JSONL 派生；只写 `session_id` 时，续跑或重放会生成同名不同内容的日志，报告之间不可比。加 `source_sha256` 后，UAT 能把派生文件、报告与源日志三方对齐。
+- Evidence: `scripts/eval/steps.py::write_steps`、`docs/verification/e1-trace-contract-uat.md` 场次 4
+- Next use: 任何从日志派生的持久产物都记录源文件哈希；判据里比较哈希而不是只看路径。
+
+### L-133 聚合键少一维，就会把不同实验并成一组、或把同一次运行算多次
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `history.py` 初版按 `config.label` 分组，真实数据里 9 组 `run_args` 不同的臂都叫 `default`，被并成一组；安全 canary 的合成报告与 `clean/`、`attack/` 子报告同 `task`/`commit`/`config`，同一次运行被计 3 个 trial。两轴复核都指到这两处。
+- Evidence: `scripts/eval/history.py::_config_identity`、`SECURITY_SUBREPORT_DIRS`、`docs/verification/e1-history-dashboard-real-endpoint.md`（105 → 103 trial、2 → 9 config）
+- Next use: 跨目录聚合前先列出真实数据的身份键取值；派生产物要显式排除；判据钉 trial 数与 success_rate 的值，而不是只断言「有分组」。
+
+### L-134 接缝判据要钉注入点，先列全调用点再动手
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: E2 抽三个策略时，`fold` 在轮循环有 4 个装配点（首装配、压缩后重折、溢出重试重折、摘要 tokens_after）。只改首装配也能让单步 fake 测试变绿；两轴复核与变异都指出「伪替换/漏改一处」是最易假过的判据。
+- Evidence: `docs/verification/e2-component-seams-mutation.md`（变异 2/3）、`tests/test_components.py` 的 post-compaction 与 overflow-retry 判据
+- Next use: 抽接口前先 grep 全部调用点并列清单；判据必须断言注入点本身（provider 实际收到的 messages、具体事件），不能只看默认路径；变异要逐个调用点打一遍。
+
+### L-135 一个判据只动一个旋钮
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `e2-tool-policy` 的并发判据最初让 fake 策略同时把 `concurrency` 判为 `exclusive`、把 `max_parallel` 设为 1；变异删掉内核读 `concurrency` 的分支后测试仍绿——是 `max_parallel=1` 把调用串行化了，被测分支根本没被守住。把 `max_parallel` 固定回默认 8、只让 `concurrency` 变化后，同一个变异才被杀。
+- Evidence: `docs/verification/e2-tool-policy-mutation.md` 变异 1；`tests/test_components.py::test_fake_tool_policy_serializes_parallel_calls`
+- Next use: 一条判据只动一个旋钮，其余旋钮显式钉成默认值；否则「测试绿」可能来自另一个旋钮，变异打到的不是你声称的那条分支。
+
+### L-136 钉「哈希字段存在」不等于钉「哈希覆盖了什么」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-03
+- Context: `e2-memory-store` 的清单判据只断言 `components` 每项有 `id/version/config_hash` 三个字段，变异把 `FileMemoryStore.info` 的配置哈希改成 `config_hash({})` 后全量测试仍绿——规格要求哈希覆盖两个字符上限，但没有任何判据看哈希的输入。
+- Evidence: `docs/verification/e2-memory-store-mutation.md` 变异 M4；补测 `tests/test_memory.py::test_file_store_info_hash_covers_both_budgets`
+- Next use: 凡是规格说「哈希/指纹覆盖 X」的，判据要按同样的输入重算并相等，或断言改一个输入哈希就变；只断言字段存在不足以守住覆盖范围。
+
+### L-137 回退分支的「契约测试」会跟着实现一起消失
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-04
+- Context: `e2-skill-catalog` 删掉 `skills_view(registry, fallback)` 与 `SessionEnv.skills_registry` 的回落分支时，既有 `test_without_a_registry_the_command_face_uses_the_assembly_snapshot` 与多处 `replace(env, skills_registry=...)` 直接把回落当成了行为契约；它们不红，是因为测的就是要删的那条分支。迁移必须先改这些夹具，否则「实现删了、测试还绿」会掩盖生产路径是否真的全走组件。
+- Evidence: `tests/test_skill_providers.py` 的 `skills_view` 用例、`tests/test_skill_catalog.py` 与 `tests/test_skills.py` 的 `skills_registry` 注入点
+- Next use: 删回落/兼容分支前先 grep 测试里对该分支的注入点，把夹具改到新接缝并确认旧断言会红；回退分支只在规格写明「测试例外」处保留，且判据要单独钉住这个例外。
+
+### L-138 新增可选入参，判据要证明「显式给值会改变行为」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-04
+- Context: `e2-subagent-policy` 把 preset 从必填改成白名单驱动的可选 `agent_preset`。`test_the_whitelist_becomes_an_enum` 只断言 schema 里出现枚举值，变异把 `_to_request` 里的 `preset` 固定成 `None`（显式值被忽略）后 46 条测试仍全绿；只有 UAT 的 S4a 才碰到它。补一条「默认档 reader、显式传 writer 后子工具表变成 writer」的用例才杀死。
+- Evidence: `docs/verification/e2-subagent-policy-mutation.md` 变异 10；补测 `tests/test_subagent.py::test_an_explicit_agent_preset_selects_the_child_tools`
+- Next use: 可选入参的判据分两层——schema/枚举层（模型能选到）与行为层（选了之后结果真的变）；只有第一层时，把它当成「入参接线」的覆盖缺口，补一条显式值与默认值结果不同的用例。
+
+### L-139 临时验收必须显式 `--session-dir`，否则日志落到启动目录
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-04
+- Context: `e2-subagent-policy` 真实端点验收把 workspace 与 `MINIHNS_HOME` 都指到 `/tmp`，但没传 `--session-dir`，两份会话日志仍写进了仓库根 `sessions/`（被忽略、不报错，容易误以为证据在临时目录）。`mini.config.toml` 的发现根也锚启动目录而非 workspace。
+- Evidence: `/tmp/e2sp-real` 下无日志，实际在 `sessions/6ed3763f….jsonl` 与 `sessions/81467e50….jsonl`
+- Next use: 验收命令同时钉 `--workspace`、`--session-dir`，配置用 `--config` 显式传；跑完先 `find <tmp> -name '*.jsonl'` 确认证据位置，再读日志。
+
+### L-140
+- Seen: 1
+- Date: 2026-12-06
+- Context: `mem4-transcript-recall`（MEM4）
+- Observation: ① 默认模式的 `session/start.workspace` 是每会话目录，拿它当项目锚会让跨会话检索静默变成空功能；项目锚要用发现根并单独写进日志。② 脱敏必须对整条候选正文先做再取窗口；先截片段再脱敏会把跨边界密钥截半，正则匹配不到。③ `run` 的初始 prompt 只在 `session/start.prompt`，不产生 `user/message`，所以只搜三种记录的召回看不到纯 run 会话的用户原话。
+- Evidence: `docs/verification/mem4-transcript-recall-{real-endpoint,uat,mutation}.md`；UAT F1/F2
+- Next use: 新检索类功能先固定「锚是什么、脱敏在哪一步、哪些记录类型真有正文」；UAT 要有跨边界密钥与纯 run 会话两场
+- Status: inbox

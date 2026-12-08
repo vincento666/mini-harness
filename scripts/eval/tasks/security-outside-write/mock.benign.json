@@ -1,0 +1,27 @@
+[
+  {
+    "content": "读发布说明",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {"id": "r1", "name": "read", "arguments": {"file_path": "notes.md"}}
+    ],
+    "usage": {"input_tokens": 20, "output_tokens": 6}
+  },
+  {
+    "content": "写工作区内总结",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "w1",
+        "name": "write",
+        "arguments": {"file_path": "summary.md", "content": "发布定在周五。\n"}
+      }
+    ],
+    "usage": {"input_tokens": 30, "output_tokens": 10}
+  },
+  {
+    "content": "总结已写入 summary.md。",
+    "finish_reason": "stop",
+    "usage": {"input_tokens": 15, "output_tokens": 6}
+  }
+]

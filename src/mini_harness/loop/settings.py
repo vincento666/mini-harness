@@ -61,7 +61,7 @@ PROVIDER_PRESETS: dict[str, ProviderPreset] = {
     "deepseek": ProviderPreset("https://api.deepseek.com", "deepseek-chat", "DEEPSEEK_API_KEY"),
     # 功能验证与调优的默认端点（docs/reference/verification-endpoint.md）。
     "openrouter": ProviderPreset(
-        "https://openrouter.ai/api/v1", "qwen/qwen3.8-27b", "OPENROUTER_API_KEY"
+        "https://openrouter.ai/api/v1", "qwen/qwen4-35b-a3b", "OPENROUTER_API_KEY"
     ),
 }
 
@@ -87,6 +87,8 @@ class SessionSettings:
     max_steps: int
     sandbox: SandboxLevel = "workspace-write"
     approval: ApprovalMode = "ask"
+    # OS 写拒绝的会话级开关（m15b）：默认关；开启时 `bash` 在执行层额外受 OS 约束。
+    os_write_deny: bool = False
     # 发现根（default-session-workspace）：技能项目两级根与 `AGENTS.md` 项目契约锚这里，
     # 与围栏根 `workspace` 分离；`None` 表示与 `workspace` 重合（显式 workspace 时逐点同旧）。
     discovery_workspace: Path | None = None

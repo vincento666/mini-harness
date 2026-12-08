@@ -1,0 +1,38 @@
+{
+  "commit": "d3285a9",
+  "provider": "mock",
+  "task": "fix-tests",
+  "split": "held-in",
+  "mode": "mock",
+  "human_review": null,
+  "valid": false,
+  "success": true,
+  "steps": 3,
+  "tool_calls": 2,
+  "input_tokens": 45,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "output_tokens": 15,
+  "first_token_ms": 1.5,
+  "streamed": true,
+  "model_latency_ms": 5.8,
+  "peak_context": 20,
+  "compaction_count": 0,
+  "tokens_saved": 0,
+  "bytes_saved": null,
+  "wall_clock": 1.063,
+  "agent_ms": 430.7,
+  "check_ms": 194.1,
+  "replay_ms": 437.9,
+  "max_concurrency": 1,
+  "approvals": 0,
+  "denials": 0,
+  "replay": 0,
+  "cost_usd": null,
+  "config": {
+    "label": "B",
+    "run_args": [
+      "--max-steps=4"
+    ]
+  }
+}
