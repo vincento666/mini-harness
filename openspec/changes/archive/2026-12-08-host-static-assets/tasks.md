@@ -52,5 +52,5 @@
 - [x] 4.1 真实端点验收：真实 host 进程 + 静态目录 fixture，跑 1–3 组判据（产物
   `docs/verification/host-static-assets-real-endpoint.md`）
 - [x] 4.2 UAT 验收（独立代理跑与独立判决，非实现者；场次 `docs/verification/host-static-assets-uat.md`）
-- [ ] 4.3 变异测试一轮（记录 `docs/verification/host-static-assets-mutation.md`）
-- [ ] 4.4 Learning Gate（可执行 / 判断 / 一次性；没有可复用项写 `NO-PROMOTION`）
+- [x] 4.3 变异测试一轮：8/8 全杀，记录 `docs/verification/host-static-assets-mutation.md`
+- [x] 4.4 Learning Gate：`NO-PROMOTION`（收件箱超过 15 条，先消化；本轮无新的可执行项）

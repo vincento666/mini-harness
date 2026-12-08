@@ -273,7 +273,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 | 阶段 | change | 做什么 | 依赖 / 判据 |
 |---|---|---|---|
-| **P1 壳前** | 壳 A 账三件 + reducer 契约 | 静态资源、工件只读端点、会话标题；结果映射与未知帧忽略 | 无；A 账判据 |
+| **P1 壳前** | 壳 A 账三件 + reducer 契约 | 静态资源（✅ `host-static-assets`）、工件只读端点、会话标题；结果映射与未知帧忽略 | 无；A 账判据 |
 | **P1 壳前** | `host-single-user-remote` | TLS/反代、token 头与轮换、Origin/CSRF、限流、连接与体量上限 | 非 loopback 暴露前 |
 | **P1 壳前** | `m15b-write-deny` | 绑非 loopback 前的文件写拒绝与路径边界 | PRD C 账硬门槛 |
 | **P2 壳前** | `session-stream` | 会话层统一 `StreamChunk`（`block-start` / `text-delta` / `reasoning-delta` / `tool-call-delta` / `block-end`）；chat/run/serve/host 全部改为消费同一条流；chat 与 `run --stream` 共用终端渲染与 tool observer；`serve --stream` 提供与 host 等价的帧序列 | 本件 `tool-args-streaming` 后；入口对齐判据 |
