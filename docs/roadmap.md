@@ -275,7 +275,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 |---|---|---|---|
 | **P1 壳前** | 壳 A 账五件 + reducer 契约 | 静态资源（✅ `host-static-assets`）、工件只读端点（✅ `host-artifact-read`）、会话标题（✅ `host-session-title`）、**历史访问（`host-history-access`，2026-12-09 提案待人审）**、**capabilities（`host-capabilities`，2026-12-09 提案待人审）**；结果映射与未知帧忽略 | 无；A 账判据 |
 | **P1 壳前** | `host-history-access` | 已结束会话只读 events 端点（按游标逐条 SSE，不恢复/不发布活会话/不写日志）+ 跨重启 resume 索引重装配（只面向有 `session/end` 的日志）；S4 回看闭环与多用户故障转移共同前置 | PRD v0.8 D2/OQ15；人裁：与「不提供原始日志下载」契约划界；DSH 四读面对照 |
-| **P1 壳前** | `host-capabilities` | `/health` 增 `capabilities`：allow 开关 / max_sessions / queue_depth / approval_timeout / features；UI 事前禁用非法预设 | PRD v0.8 OQ16；人裁：公开契约新增字段 |
+| **P1 壳前** | `host-capabilities` | `/health` 增 `capabilities`：allow 开关 / max_sessions / queue_depth / approval_timeout_seconds（int 写死）；`features` 保持顶层；UI 事前禁用非法预设 | PRD v0.8 OQ16；人裁：公开契约新增字段、命名/位置对齐、序列化类型（复核 m7/M2） |
 | **P1 壳前** | `host-single-user-remote` ✅ | TLS/反代、token 头与轮换、Origin/CSRF、限流、连接与体量上限（2026-12-08 已落） | 非 loopback 暴露前 |
 | **P1 壳前** | `m15b-write-deny` ✅ | 绑非 loopback 前的文件写拒绝与路径边界（2026-12-08 已落，远程强制开启） | PRD C 账硬门槛 |
 | **P2 壳前** | `session-stream` ✅ | 会话层统一 `StreamChunk`（`block-start` / `text-delta` / `reasoning-delta` / `tool-call-delta` / `block-end`）；chat/run/serve/host 全部改为消费同一条流；chat 与 `run --stream` 共用终端渲染与 tool observer；`serve --stream` 提供与 host 等价的帧序列（2026-12-09 已合入） | 本件 `tool-args-streaming` 后；入口对齐判据 |

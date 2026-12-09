@@ -333,7 +333,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
   - 任务输入（即 composer 首条消息，可空 = 只开会话）；
   - **模型组合**：预设下拉（openai / deepseek / openrouter / mock）+ `model` + `base_url` + `api_key_env` + `proxy`（对应 `POST /sessions` 请求体字段）；
   - **工作区**：默认（`$MINIHNS_HOME/workspaces/<id>/`）或指定绝对路径；
-  - **权限预设（v0.8 修 D1）**：围栏是两条独立轴——`sandbox ∈ read-only / workspace-write / danger-full-access` 与 `approval ∈ ask / auto`，`POST /sessions` 收两个独立字段。面板给**具名预设**映射双字段：「标准」= workspace-write + ask（默认）、「只读」= read-only + ask、「完全访问」= danger-full-access + auto（= WorkBuddy「允许完全访问」toggle 的严肃版：red button + 二次确认；⟪DSH⟫ 确认弹窗须**勾选知情项才启用确认键**，cancel/Escape/遮罩点击都不提交；服务端 `allow_*` 开关未开时请求被拒，UI 报错呈现）；「高级」展开可单独改两轴（⟪DSH⟫ `dsh-agent-preset` standard.patch.yml 同构）。预设合法性以 `/health` capabilities 事前预判（OQ16），不靠 400 事后才知道；
+  - **权限预设（v0.8 修 D1）**：围栏是两条独立轴——`sandbox ∈ read-only / workspace-write / danger-full-access` 与 `approval ∈ ask / auto`，`POST /sessions` 收两个独立字段。面板给**具名预设**映射双字段：「标准」= workspace-write + ask（默认）、「只读」= read-only + ask、「完全访问」= danger-full-access + auto（= WorkBuddy「允许完全访问」toggle 的严肃版：red button + 二次确认；⟪DSH⟫ 确认弹窗须**勾选知情项才启用确认键**，cancel/Escape/遮罩点击都不提交；服务端 `allow_*` 开关未开时请求被拒，UI 报错呈现）；「高级」展开可单独改两轴（⟪DSH⟫ 权限预设目录经 `session.permissions` / `session.setPermission` RPC 投影 `PermissionOption`，boot 默认 workspace-write + ask；一手：repo `da0d9842537f` archived feature note 2026-07-23 + `packages/client/ui-permission-presets`；初稿误锚 `dsh-agent-preset` standard.patch.yml 已纠，见复核 M1）。预设合法性以 `/health` capabilities 事前预判（OQ16），不靠 400 事后才知道；
   - 高级：`max_steps` / `window` / `reserve` / `append_system_prompt` / `fixture`。
 - 删除：`DELETE` 前二次确认（会话日志仍留在磁盘，删除只是关句柄——文案如实写「关闭会话」）。
 - 历史打开（v0.8 修 D2）：**同进程**已结束会话 = `POST /resume` → 直接续聊（WorkBuddy 语义：打开即继续）；**跨重启**的磁盘索引会话依赖 `host-history-access`（A④/OQ15）：只读回放走只读 events 端点、续聊走索引重装配 resume。该 change 落地前，UI 对跨重启会话置「仅工件可看」禁用态并明示原因，**不得静默 404**；只读回放走 F13。
@@ -644,10 +644,10 @@ running ──(tool/result | model/response | turn/end)──▶ settled
   3. **免 resume 的只读历史**——resume 会把只读浏览变成活会话（动日志）；选项：只读 events 端点（任意会话日志按游标读，鉴权同现有）vs resume 拆出只读模式。
   三件全不做进 v1；v1 的子代理呈现走 F6 固定栏目式（工具卡 + 会话头子代理目录 + 只读跳转）。
 - **OQ14 max output tokens**：设置面板的「最大输出长度」在 mini 无对应参数（输出预算由 `window`/`reserve` 承担）；若要单列，是 provider/装配面协议小改。默认不加，设置面板只展示 window/reserve/max_steps。
-- **OQ15 历史访问闭环（v0.8 新增，A④，`host-history-access` 已提案）**：host resume 仅复用同进程句柄、`/events` 仅对活句柄开放 ⇒ host 重启后磁盘索引会话既不能续聊也不能回放，S4 失效。提案形状：只读 events 端点（任意会话日志按游标逐条 SSE，不恢复不发布活会话、不写日志）+ 跨重启 resume 索引重装配（只面向已有 `session/end` 的干净收尾日志）。**人裁项**：只读逐条 SSE 与「不提供原始日志下载」契约的划界；重装配是否复用 CLI `--resume` 逻辑。DSH 对照：persistence 四读面 `prepare/load/inspect/readFrom`（npm 包文档）。
-- **OQ16 capabilities 暴露（v0.8 新增，A⑤，`host-capabilities` 已提案）**：`/health` 增 `capabilities` 对象（allow 开关、max_sessions、queue_depth、approval_timeout、features），UI 事前禁用非法预设而非事后 400。**人裁项**：公开契约新增字段（devops-loop §1.1 第 3 类）。DSH 对照：预设表客户端可见，服务端 allow 开关暴露无一手对照（deferred/added）。
+- **OQ15 历史访问闭环（v0.8 新增，A④，`host-history-access` 已提案）**：host resume 仅复用同进程句柄、`/events` 仅对活句柄开放 ⇒ host 重启后磁盘索引会话既不能续聊也不能回放，S4 失效。提案形状：只读 events 端点（任意会话日志按游标逐条 SSE，不恢复不发布活会话、不写日志）+ 跨重启 resume 索引重装配（只面向已有 `session/end` 的干净收尾日志）。**人裁项**：只读逐条 SSE 与「不提供原始日志下载」契约的划界；重装配是否复用 CLI `--resume` 逻辑。DSH 对照（复核 A 纠锚后）：repo master `da0d9842537f` 的 persistence seam 为 **handle-based**——`open(id,'read')` 读者 handle + `handle.read(offset?,length?)` 切片只读、`stat(id)` 免读日志取 header+revision、`list()` 轻量列表；resume 侧 `open(id,'write')` 单写者认领 + provider 冷恢复闭合（note 2026-08-27-handle-based-session-persistence）。**版本 skew 声明**：npm `@deepseek-ai/dsh-session-persistence@0.0.1-rc.1`（约 2026-08 发布）包文档的 id-addressed 四读面 `prepare/load/inspect/readFrom` 已被该 redesign 取代，初稿误以旧包文档为锚；本 PRD 与 `host-history-access` 以 master 形状为准。
+- **OQ16 capabilities 暴露（v0.8 新增，A⑤，`host-capabilities` 已提案）**：`/health` 增 `capabilities` 对象（allow 开关、max_sessions、queue_depth、approval_timeout_seconds；`features` 保持顶层、不内嵌），UI 事前禁用非法预设而非事后 400。**人裁项**：公开契约新增字段（devops-loop §1.1 第 3 类）、命名/位置对齐基线、序列化类型 int vs number（复核 m7/M2）。DSH 对照：权限预设目录经 `session.permissions` RPC 客户端可见（simplified），服务端 allow 开关经 health 暴露无一手对照（deferred/added）。
 - **OQ17 通知与移动审批（v0.8 新增，P1.5 候选人裁）**：远程单用户 + 审批 fail-closed 超时使「人常离桌」的远程使用形态产生**静默拒绝**；Jules/Claude Code web 均有完成通知。候选：浏览器 Notification（页面存活）+ Web Push/ntfy webhook（页面关闭），事件源即 durable 流、零内核改动；审批/问答接管条与左栏状态点做响应式验收。是否进 P1.5 由人裁。等待策略本身见 OQ18。
-- **OQ18 审批等待策略（v0.8 新增，人裁）**：现 fail-closed 300s（超时塌 UNAVAILABLE 工具失败，不自动批准、不断连接）vs DSH 式无限挂起（人在场假设；远程须靠通知+移动审批召人，且挂起占用轮：队列深度 1 → 第二条消息 429、会话槽位被占）vs 可配置 `--approval-timeout`（0=无限）。依赖：无限挂起须补 SSE 心跳（host 现无心跳，空闲 SSE 被反代 read timeout 切断属传输层断线，F14 重连补偿）与 OQ17 通知。建议 v1 维持 fail-closed + 倒计时 + 通知；挂起/可配置记 B 账触发式候选——改它会动队列/阻塞语义与无人值守安全面。
+- **OQ18 审批等待策略（v0.8 新增，人裁）**：现 fail-closed 300s（超时塌 UNAVAILABLE 工具失败，不自动批准、不断连接）vs DSH 式无限挂起（人在场假设；远程须靠通知+移动审批召人，且挂起占用轮：队列深度 1 → 第二条消息 429、会话槽位被占）vs 可配置 `--approval-timeout`（0=无限）。**心跳注记（复核后补）**：SSE 心跳是**传输层保活**（空闲长连接被反代/LB/NAT 按 idle timeout 掐断），与审批寿命、与 capabilities 均无关；host 现无心跳，但推荐部署已设 `proxy_read_timeout 1h`（`docs/host-remote-deployment.md:57`）+ `proxy_buffering off`，故 v1 有界等待基本不需心跳；**无限挂起才必需**（空闲可超 1h）或面对未调优的反代/NAT。断线不丢数据（F14 游标重连补帧），心跳收益是少重连抖动/少黄条而非防丢。与 DSH 无限挂起的本质区别：DSH 用「无限占用轮/槽」换「人的决策必达」，mini 用「可能丢失决策机会」换「有界占用 + fail-closed」；通知（OQ17）是两者共同前提而非超时机制的动作。建议 v1 维持 fail-closed + 倒计时 + 通知；挂起/可配置记 B 账触发式候选——改它会动队列/阻塞语义与无人值守安全面。
 
 ---
 
@@ -751,7 +751,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 | 轨迹视图（Turn·Step 导航 / 指标 chips / Summary·Payload·Result·Schema·Timing）/ Preview 多格式 / Review·turn diff / 审批琥珀条视觉 | 官方产品页 `deepseek.com/en/harness/`（2026-12-01 抓取） |
 | Web UI 使用流程（Settings → Models → Choose workspace → composer 解锁） / `npx dsh web` 于 127.0.0.1 服务 | repo README 与 `docs/user/guide/index.md`（2026-11-10 版） |
 | 桌面壳架构（静态 UI 本地服务 + API 反代 127.0.0.1:19387 / 自定义协议 / 令牌不进渲染层 / UI 按 53 个 client-ui 包组合） | 本地逆向报告 §3.3–3.5、§4（`docs/dsh-reference/DSH逆向分析报告.md`） |
-| `danger-full-access` 预设语义（sandbox + approval:never） | 本地逆向报告 §8「沙箱与预设」 + repo `dsh-agent-preset`（standard.patch.yml） |
+| `danger-full-access` 预设语义（sandbox + approval:never） | 本地逆向报告 §8「沙箱与预设」 + repo `da0d9842537f` archived feature note 2026-07-23（boot 默认 workspace-write+ask）与 `packages/sandbox/sandbox-policy` README（fail-safe read-only）；初稿误锚 `dsh-agent-preset` standard.patch.yml 已纠（复核 M1） |
 
 ---
 
