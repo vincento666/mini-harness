@@ -73,14 +73,14 @@ uv run python -m mini_harness.cli.main host --http --port $PORT \
 
 | 场 | 执行者 | 判决（PASS / PWF / FAIL / SKIP） | 证据路径 | 备注 |
 |---|---|---|---|---|
-| 1 | | | | |
-| 2 | | | | |
-| 3 | | | | |
-| 4 | | | | |
-| 5 | | | | |
-| 6 | | | | |
-| 7 | | | | |
-| 8 | | | | |
-| 9 | | | | |
-| 6 | | | | |
-| 7 | | | | |
+| 1 | independent-agent | PASS | `/tmp/a4-uat-20261209/case-main/field1.json`、`field1-history.txt` | 重启后 `from=0` 回放 10 条 durable，帧 11（含终止帧）；逐条 `id=seq`、`data` 与日志记录逐字段相等，无 snapshot/ephemeral 帧；末帧 `stream/end`、`reason=history_complete`、无 `id`。 |
+| 2 | independent-agent | PASS | `/tmp/a4-uat-20261209/case-main/field2.json` | 连续两次全量回放：日志 sha256 `679ff5…` 与 mtime_ns 完全不变；`GET /sessions` 该条 status=ended、last_seq=9 不变，索引条数 2→2。 |
+| 3 | independent-agent | PASS | `/tmp/a4-uat-20261209/case-main/field3.json`、`field3-badline.txt`、`field3-unknown-valid.json` | `Last-Event-ID: 5` 只送 seq>5（首帧 6，4 帧）；`from=-1`/`from=abc`→400 INVALID_ARGUMENT；合法但未知 id（32 个 0）history/resume 均 404；无 Authorization→401；坏行日志→`stream/end(error, LOG_UNREADABLE)`。畸形 id `deadbeef` 被 32 位 hex 校验拒为 400（与 404 的「未知」不同）。 |
+| 4 | independent-agent | PASS | `/tmp/a4-uat-20261209/case-main/field4.json` | 重启后 resume 200 且重装配零写盘（前后 sha256/mtime 相同）；续轮首条 seq=10=last(9)+1，写同一日志；围栏根仍是日志工作区；越界 write 得 `error/fence.code=OUTSIDE_WORKSPACE`、`tool/result=DENIED_BY_FENCE`，目标文件未创建。 |
+| 5 | independent-agent | PASS | `/tmp/a4-uat-20261209/case-ws/field5-1.json`、`case-remote/field5-2.json` | ① 移走工作区后 resume→409 `WORKSPACE_MISSING`，日志零写入，索引仍 ended、无活句柄。② `--trusted-host app.example --os-write-deny --workspace wsA` 启动成功（探针可用）：日志 workspace=wsB 的 resume→400 `INVALID_ARGUMENT` 且零写入；create 带 wsB 同样 400，带 wsA 201 且视图 workspace=wsA（固定根未被改）。 |
+| 6 | independent-agent | PASS | `/tmp/a4-uat-20261209/case-kill/field6.json` | 删掉日志末行 `session/end` 后重启：POST resume→404 `SESSION_NOT_FOUND`，日志字节不变。CLI `chat --resume` 退出 0，既有字节前缀不变，仅追加一条 `session/end` 补闭合（符合「补闭合或报告缺口、不改既有记录」）。 |
+| 7 | independent-agent | PWF | `/tmp/a4-uat-20261209/case-main/field1.json`、`field1-history.txt` | 帧本身已验证：`event: stream/end`、`data.reason=history_complete`、无 `id`，且连接随即结束。仓库无 web 壳客户端，「F14 视同业务终止、不发起第二次请求」无法端到端观察，故记 PWF 而非 PASS。 |
+| 8 | independent-agent | PASS | `/tmp/a4-uat-20261209/case-live/field8.json`、`field8-history.txt` | 会话 running、已落盘至 seq=7 时请求回放：0.001s 返回 9 帧（末 durable id=7）+ `history_complete`；回放前后 status=running、last_seq=7 不变，日志 sha256 不变；之后会话续跑到 seq=15 未推给该连接。 |
+| 9 | independent-agent | PASS | `/tmp/a4-uat-20261209/case-main/field9.json` | `?path=/etc/passwd`、`?log=/etc/passwd`、GET 带体 `{"path":...}` 均 200 且只回放本会话帧；响应不含 `root:` 或 passwd 前几行内容，无按路径读文件入口。 |
+
+**总结论**：场 1–6、8、9 全部 PASS；场 7 在协议层（终止帧形状与连接结束）通过，因仓库无 web 壳客户端、重连行为不可端到端观察而记 PWF。本 UAT 未发现 FAIL；观察表已填完。
