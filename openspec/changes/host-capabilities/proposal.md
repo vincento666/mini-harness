@@ -31,6 +31,8 @@
 
 ## 人裁项
 
+**裁决（2026-12-09，用户全按建议通过）**：1 同意 `/health` 增附加字段（protocol 不变）；2 字段集含 `queue_depth` 与 `approval_timeout_seconds`、SSE 上限不暴露；3 `features` 保持顶层 + 命名 `approval_timeout_seconds`（基线已同步）；4 序列化类型写死 `int()`。下列原条目留档。
+
 1. **公开契约新增字段**（devops-loop §1.1 第 3 类）：`/health` 增 `capabilities` 对象；附加兼容、protocol 不变。
 2. **字段集**：是否含 `queue_depth` 与 `approval_timeout_seconds`（建议含：壳 D4/D5 判据依赖）；SSE 连接上限暂不暴露（内部运维量，非 UI 决策所需）。
 3. **命名与位置对齐基线**（复核 m7）：本提案为 `features` 顶层 + `approval_timeout_seconds`；roadmap / PRD OQ16 旧写法为 `approval_timeout` 且把 `features` 列在 capabilities 内。建议以本提案为准、基线记录同步改（main 已同步），待裁确认。
