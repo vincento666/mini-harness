@@ -1,0 +1,46 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: `--resume` 重新装配已有 session
+
+`minihns chat --resume <id>` / Host 的 resume 路径 SHALL 从已有日志装配 `SessionEnv`，后续轮继续写同一份日志；MUST NOT 新建 session。若日志缺少闭合（硬杀），resume SHALL 按日志事实补 `session/end` 或明确报告缺口，MUST NOT 改写既有记录。
+
+Host 的 `POST /sessions/{id}/resume` SHALL 覆盖**跨重启**路径：对磁盘索引中的已结束会话（含 host 重启后进程内无句柄者）从日志重装配 `SessionEnv` 并登记为活句柄（status=idle），返回与同进程 resume 同形状视图。重装配 SHALL 从日志 `session/start` 恢复工作区与围栏/模型设置，且**重装配本身零写盘**（不 append、不改既有记录）。只有含 `session/end` 的日志进入索引并可经此路径 resume；硬杀未闭合日志不在索引，Host 路径 SHALL `404`，其缺口处理留在 CLI `--resume`。
+
+resume SHALL 从日志的 `session/start.workspace`（绝对路径）恢复会话工作区：显式 `--workspace` 优先于日志值。恢复的目录不存在时 SHALL 以 `WORKSPACE_MISSING`（CLI 退出码 1；Host 信封 `409`）失败；日志缺 `workspace` 字段且未显式给 `--workspace` 时 SHALL 以 `INVALID_ARGUMENT`（CLI 退出码 2；Host 信封 `400`）失败，MUST NOT 静默落到当前目录或新建默认工作区。
+
+#### Scenario: resume 后 replay 仍相等
+
+- **WHEN** 对一个已完成 session resume 并追加一轮，再跑 `replay`
+- **THEN** 所有历史装配点逐点相等，新轮也一致
+
+#### Scenario: 硬杀缺口被明确处理
+
+- **WHEN** 日志最后有 `turn/start`/`step/start` 但没有对应闭合
+- **THEN** resume 补一条可解释的 `session/end` 或报告缺口，既有记录不变
+
+#### Scenario: 未显式给 --workspace 时恢复日志里的工作区
+
+- **WHEN** 会话在默认工作区 `$MINIHNS_HOME/workspaces/<sid>/` 下产生过文件，之后在同一或另一启动目录执行 `minihns chat --resume <sid>` 且不传 `--workspace`
+- **THEN** 续轮的围栏根与 bash 工作目录仍是 `$MINIHNS_HOME/workspaces/<sid>/`，先前产物可见、可继续改
+
+#### Scenario: 显式 --workspace 优先于日志
+
+- **WHEN** resume 时显式给 `--workspace <other>`
+- **THEN** 围栏根是 `<other>`，日志里记录的工作区不被使用
+
+#### Scenario: 跨重启 resume 续聊
+
+- **WHEN** 会话结束后 host 重启，客户端 `POST /sessions/{id}/resume` 再发一条消息
+- **THEN** resume 返回 200；新轮写同一日志且 seq=last+1；围栏根仍是日志里的工作区
+
+#### Scenario: 重装配零写盘
+
+- **WHEN** 跨重启 resume 成功返回
+- **THEN** 日志字节与 mtime 不变（重装配不 append）；首条新消息到达才开始续写
+
+#### Scenario: 硬杀日志不走 Host 索引路径
+
+- **WHEN** 一份无 `session/end` 的硬杀日志所在目录启动 host，客户端对其 id POST resume
+- **THEN** 404（不在索引）；CLI `--resume` 仍按缺口条款处理
