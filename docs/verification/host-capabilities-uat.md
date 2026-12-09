@@ -55,3 +55,8 @@ uv run python -m mini_harness.cli.main host --http --port $PORT \
 | 3 | | | | |
 | 4 | | | | |
 | 5 | | | | |
+## 场 6：审批超时 0 = 无限（`host-approval-timeout` 落地后启用）
+
+以 `--approval-timeout 0` 启动，取 `/health`，并触发一次需审批的 `write`。
+**期望**：`approval_timeout_seconds == 0`；审批接管条显示正计时 + 「无限等待」+ 取消入口；超过 300s 仍不塌 `UNAVAILABLE`；SSE 连接有心跳、不被反代 1h 掐断（本次可缩短 read timeout 复现）；第二条消息 429 `SESSION_BUSY` 且 UI 提示「等待审批中」。
+**未落地前**：SKIP，并记明依赖 change。
