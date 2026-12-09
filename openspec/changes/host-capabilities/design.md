@@ -32,6 +32,7 @@
 - 附加字段：旧客户端忽略 `capabilities` 继续工作；`protocol` 不变 ⇒ 壳 fail-loud 兼容检查不受影响。
 - 启动期快照：运行中不可变（与 host defaults 不可变决策一致）；改值须重启。
 - 只含布尔与整数：无密钥、无 env 值、无路径。
+- **与错误码的边界**：400 `INVALID_ARGUMENT` / 429 `TOO_MANY_SESSIONS`/`SESSION_BUSY` 仍是服务端逐请求强制拒绝（拒绝权威在服务端），capabilities **不替代**它们；它只做 declarative 事前可知（UI 事前禁用/标注非法预设、显示队列深度与倒计时取值），与 `/health` 既有 `protocol`/`features` 同模式；**不是**服务上下线健康状态，也不把 4xx 重定义为「服务中断」。
 
 ## 4. DSH 三层对照
 
