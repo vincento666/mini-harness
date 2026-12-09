@@ -126,3 +126,44 @@
 - `openspec/specs/session-resume/spec.md:17,19`（基线 resume 装配 / workspace 恢复条款）
 - `docs/reference/storage-resume-and-cache.md:22`（完全重启后 Host resume 仍需重装配 index 条目）
 - `docs/prd-web-shell.md` OQ15/D2/A④（:339,:506,:591,:614,:647,:717）；`docs/roadmap.md:276–277`
+
+---
+
+## 第二轮闭合复核（对照 bd0d094）
+
+- **复核对象**：分支 `change/host-history-access`，修正提交 `91cfebb`（第一轮 GAPS 修正）+ `8b5e496`（UAT 场次手册骨架）+ `bd0d094`（第一轮产物归档）。第一轮全文如上，逐字保留；本轮仅核对第一轮 GAPS 闭合 + 新增 delta 自洽性，不重跑十项全表。
+- **复核日期**：2026-12-09。
+- **第二轮 verdict**：**GAPS**（B1/M2/M3/M4/M5/m4/m5/m6/m7 已闭合；残余 M1/m3 待裁、m1 未闭合、m2 partial；新增 1 条 minor 措辞观察 N1）。
+
+### 1. 第一轮 GAPS 逐条闭合表
+
+| 第一轮编号 | 结论 | 证据（新尖端 文件:行/节名） | 核对说明 |
+|---|---|---|---|
+| B1 | **closed** | `proposal.md:19–25`；`design.md:35,39,43` | 新锚 master `da0d9842537f` handle-based：服务面 `create / open(id,'write'\|'read') / stat / list / flush`，`SessionHandle.read(offset?,length?) / append / flush / close`；引用的 `src/index.ts` / `src/handle.ts` 经一手核实存在（`handle.ts:83,97,109,116`）。旧四读面 `prepare/load/inspect/readFrom` 仅出现在版本 skew / 退役声明（`proposal.md:25`、`design.md:43`），不再作当前 DSH 形状。版本 skew 已单列声明（npm `latest` 0.0.1-rc.1 / `next` 0.2.2-rc.5 / `alpha` 0.2.3-alpha.4）。 |
+| M1 | **open** | `specs/host-api/spec.md:7`；`proposal.md:37`；`verification-contract.md:11,21` | spec:7 仍 SHALL 含活句柄；人裁项 4（`proposal.md:37`）未决；契约行为 1 / 判据 1（`:11,:21`）仍只验已结束会话，活会话回放无判据。待裁决策仍被写成 SHALL；建议终裁前 spec:7 活句柄条目标注「待人裁项 4 裁决」，裁决开放后补活会话判据。 |
+| M2 | **closed** | `proposal.md:28`；`design.md:40` | 已一手复核：交付 JSONL 后端全读后按逻辑 offset 切片（无物理 byte seek；seek 后缀仅 SQLite `loadStoredFrom`）；全量读后过滤对 JSONL 后端改判 **aligned**；simplified 仅限无 revision token / 偏移索引。 |
+| M3 | **closed** | host-api delta `:82`；scenario `:99–102`；session-resume delta `:11`；`verification-contract.md:15,25,35`；`tasks.md:12` | `WORKSPACE_MISSING` 409 已进 host-api 错误信封表枚举，配 409 scenario；判据 5、坏法 7、task 1.8 齐备。 |
+| M4 | **closed** | `proposal.md:25`；`design.md:43` | 产品页「Resume, fork, search, replay 同事件流」引句已撤下、不再作锚；一手来源仅留 repo master 一手文件。 |
+| M5 | **closed** | session-resume delta `:13`；scenario `:50–53`；`design.md:21`；`verification-contract.md:15,25,34`；`proposal.md:39`；`tasks.md:12`；UAT 场5② `host-history-access-uat.md:45–46` | 远程可达模式重装配以启动固定根为围栏根，日志 workspace 异根 → `400 INVALID_ARGUMENT`，MUST NOT 静默改根 / 落当前目录；loopback 按日志值恢复。规则、scenario、判据 5、坏法 6、人裁项 6、task 1.8、UAT 场5② 齐备；与基线 `host-api/spec.md:637–639`（creation 异根 400）同口径，围栏根 E 轴守住。 |
+| m1 | **open** | `verification-contract.md:29–35`；`specs/host-api/spec.md:7` | 坏法 1–7 仍无「路径参数绕过」种子：坏法 6 是固定根静默改根、坏法 7 是错误码误映射；路径参数 MUST NOT（spec:7）缺对应变异种子（基线 `host-api/spec.md:299–302` 已有路径穿越 400 scenario，可补）。 |
+| m2 | **partial** | `proposal.md:29,36`；`design.md:41`；session-resume delta `:9` | 硬杀排除在 Host 索引路径外、缺口留 CLI 的公开收窄仍折进 simplified 3；人裁项 3 只裁零写盘 vs provider 冷闭合，未单列 Host 硬杀收窄决策。建议补入人裁或在 simplified 代价中显式记账。 |
+| m3 | **open** | `verification-contract.md:11,21`；`specs/host-api/spec.md:7` | 与 M1 同源：活会话回放判据缺，待 M1 裁决后补。 |
+| m4 | **closed** | UAT 场7 `host-history-access-uat.md:53–56`；`verification-contract.md:32`；`specs/host-api/spec.md:24–27` | 壳 F14 不重连观察项落 UAT 场 7（含物理断线对照）；host 侧终止帧发出由坏法 4 + spec scenario 覆盖。 |
+| m5 | **closed** | `proposal.md:29`；`design.md:41` | 未核实的「live load 拒开放轮」断言已移除；现仅述冷恢复闭合在 provider open 路径，无残留 live-rejection 对齐主张。 |
+| m6 | **closed** | `proposal.md:25`；`design.md:43` | 旧 npm 引用钉版本 `0.0.1-rc.1`；退役 API 仅作 skew 声明。 |
+| m7 | **closed** | `proposal.md:28`；`design.md:40` | 全量读对 JSONL 后端改判 aligned；simplified 仅限无 revision token / 偏移索引，与 M2 同闭合。 |
+
+### 2. 新增 delta 自洽性结论
+
+1. **错误表新码**：`WORKSPACE_MISSING` 409 在 host-api delta `:82` 登记、scenario `:99–102` 验证；与 session-resume delta `:11` 的 CLI 退出码 1 / Host 409 映射一致。409 与 `SESSION_BUSY` 共用 HTTP 状态，与基线多码共用 404 / 429 的既有模式一致，无冲突。
+2. **远程固定根冲突条款**：session-resume delta `:13` + scenario `:50–53` + `design.md:21` + 行为 5 / 判据 5 + 坏法 6 + 人裁项 6 + `tasks.md:12` + UAT 场5② 内部一致；与基线 `host-api/spec.md:637–639` 同口径（远程固定根、异根 400、根不得被输入扩大）；loopback 例外与基线「loopback-only 保持每会话 workspace 行为」一致。围栏根 E 轴守住：拒绝改根、不静默落当前目录。
+3. **判据 5 / 坏法 6·7 / tasks 1.8 / 人裁项 5·6 / UAT 骨架**：`proposal.md:38–39`、`verification-contract.md:15,25,34,35,45`、`tasks.md:12`、`host-history-access-uat.md` 场 5 / 场 7 互相映射，无悬空条目。
+4. **与基线 main 无冲突**：错误信封表、`stream/end` reason 枚举（`history_complete` 扩展）、远程固定根、resume workspace 恢复条款均为增量 MODIFIED / ADDED，未推翻基线。
+5. **新增观察（minor，不阻塞）N1**：行为 3 / 判据 3 / UAT 场 4 表述「围栏根仍是日志里的工作区」未限定 loopback；远程模式由固定根规则（判据 5）管辖。建议措辞补「loopback-only」限定，避免与 session-resume delta `:13` 远程条款读成两套口径。
+
+### 3. 第二轮残余 open 清单（供任务方补）
+
+- **M1 / m3（Major，待裁）**：spec:7 活句柄 SHALL 与人裁项 4 未决矛盾未解；裁决开放前收窄 spec 或补待裁标注，裁决后补活会话回放判据。
+- **m1（Minor）**：坏法清单补路径参数绕过安全种子。
+- **m2（Minor，partial）**：Host 硬杀开放轮收窄是否单列人裁 / 显式记账。
+- **N1（Minor）**：判据 3 / 场 4「日志里的工作区」补 loopback-only 限定。
