@@ -448,7 +448,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 - 审批条详情：bash 显示完整命令；write/edit 显示 diff 预览（F9）；拒绝 → 工具卡标记被拒、会话继续（B：失败也是结果）。
 - 问答卡（`ask_user`）同款接管：输入框原位变答案框 + 提交；提交后答案定稿为人类轮气泡（durable `question/answered` 为准）。问不到人（会话 `awaiting_input`）时左栏状态点变色 + 卡片呼吸提示。
 - ⟪DSH⟫ **权限芯片**：composer 底行常驻权限预设徽标（双轴映射，同新建面板），点击弹出预设菜单；「完全访问」项**先开页内确认弹窗 + 勾选知情项**（cancel/Escape/遮罩点击都不提交）。mini 会话级不可变（F2），芯片 v1 只读展示 + 「新建时可选」引导，不做会话内切换。
-- **审批超时呈现（v0.8 修 D5）**：host 审批门默认 300s 超时塌 `UNAVAILABLE`（默认拒绝）。接管条显示剩余倒计时；超时后原位留「审批已超时，工具被拒」状态戳与「重新发起」引导，**不静默消失**；左栏状态点同步回落。
+- **审批超时呈现（v0.8 修 D5）**：host 审批门默认 300s 超时塌 `UNAVAILABLE`（默认拒绝）。接管条显示剩余倒计时；超时后原位留「审批已超时，工具被拒」状态戳与「重新发起」引导，**不静默消失**；左栏状态点同步回落。**语义钉死**：超时是 fail-closed 的工具失败结果（代码注释「不默认批准」），**不是自动批准**；过期的是进程内审批 future，**SSE 连接与 host 进程不受影响**，轮按 B 继续（失败也是结果）。等待策略分叉见 OQ18。
 - **多设备竞态（v0.8 修 D6）**：同一待决被其它客户端先解决时，后提交收 404 → 接管条**优雅退场**并显示已落定的结果（以 durable `approval/response` / `question/answered` 为准），不弹错误横幅。
 - **待决串行**：审批/问答的接管条一次只显示一个待决（按 seq 顺序依次接管）；不做批量审批队列——与 DSH 的单 `PendingWait` 同构，保持精简。
 - 判据：审批/问答提交后 UI 乐观更新与 durable 事件到达后不闪烁（以 seq 去重收口）；两客户端同时审批同一 `tool_call_id`，后提交者接管条优雅退场不弹错；超时审批留状态戳与重新发起引导。
@@ -646,7 +646,8 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 - **OQ14 max output tokens**：设置面板的「最大输出长度」在 mini 无对应参数（输出预算由 `window`/`reserve` 承担）；若要单列，是 provider/装配面协议小改。默认不加，设置面板只展示 window/reserve/max_steps。
 - **OQ15 历史访问闭环（v0.8 新增，A④，`host-history-access` 已提案）**：host resume 仅复用同进程句柄、`/events` 仅对活句柄开放 ⇒ host 重启后磁盘索引会话既不能续聊也不能回放，S4 失效。提案形状：只读 events 端点（任意会话日志按游标逐条 SSE，不恢复不发布活会话、不写日志）+ 跨重启 resume 索引重装配（只面向已有 `session/end` 的干净收尾日志）。**人裁项**：只读逐条 SSE 与「不提供原始日志下载」契约的划界；重装配是否复用 CLI `--resume` 逻辑。DSH 对照：persistence 四读面 `prepare/load/inspect/readFrom`（npm 包文档）。
 - **OQ16 capabilities 暴露（v0.8 新增，A⑤，`host-capabilities` 已提案）**：`/health` 增 `capabilities` 对象（allow 开关、max_sessions、queue_depth、approval_timeout、features），UI 事前禁用非法预设而非事后 400。**人裁项**：公开契约新增字段（devops-loop §1.1 第 3 类）。DSH 对照：预设表客户端可见，服务端 allow 开关暴露无一手对照（deferred/added）。
-- **OQ17 通知与移动审批（v0.8 新增，P1.5 候选人裁）**：远程单用户 + 审批 300s 超时使「人不在电脑前」成常态；Jules/Claude Code web 均有完成通知。候选：浏览器 Notification（页面存活）+ Web Push/ntfy webhook（页面关闭），事件源即 durable 流、零内核改动；审批/问答接管条与左栏状态点做响应式验收。是否进 P1.5 由人裁。
+- **OQ17 通知与移动审批（v0.8 新增，P1.5 候选人裁）**：远程单用户 + 审批 fail-closed 超时使「人常离桌」的远程使用形态产生**静默拒绝**；Jules/Claude Code web 均有完成通知。候选：浏览器 Notification（页面存活）+ Web Push/ntfy webhook（页面关闭），事件源即 durable 流、零内核改动；审批/问答接管条与左栏状态点做响应式验收。是否进 P1.5 由人裁。等待策略本身见 OQ18。
+- **OQ18 审批等待策略（v0.8 新增，人裁）**：现 fail-closed 300s（超时塌 UNAVAILABLE 工具失败，不自动批准、不断连接）vs DSH 式无限挂起（人在场假设；远程须靠通知+移动审批召人，且挂起占用轮：队列深度 1 → 第二条消息 429、会话槽位被占）vs 可配置 `--approval-timeout`（0=无限）。依赖：无限挂起须补 SSE 心跳（host 现无心跳，空闲 SSE 被反代 read timeout 切断属传输层断线，F14 重连补偿）与 OQ17 通知。建议 v1 维持 fail-closed + 倒计时 + 通知；挂起/可配置记 B 账触发式候选——改它会动队列/阻塞语义与无人值守安全面。
 
 ---
 
@@ -754,4 +755,4 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 
 ---
 
-*本稿按 2026-11-30 的 `main`（`377f0ae`）能力写成，2026-12-01 吸收 DSH Web UI 一手资料修订（v0.2，附录 D），2026-12-02 完成木棉原图轮廓提取与 WorkBuddy 圈选控件补全（v0.3）、TRAE 对话折叠与工具面板对齐（v0.4）、折叠行交互细则与 Todo 单项状态（v0.5），2026-12-03 补 composer 焦点、历史索引轨、token 速度与正文内链（v0.6），索引轨改置画布左缘并按 DSH 静置/hover 纪律细化（v0.7）；2026-12-09 按分析报告修必修/应修缺陷并增补 OQ15–OQ17 与 A 账④⑤（v0.8）；宿主契约以 `src/mini_harness/cli/host.py`、`src/mini_harness/events/vocabulary.py` 与 `docs/roadmap.md`「Host / Web 壳同步」节为准。*
+*本稿按 2026-11-30 的 `main`（`377f0ae`）能力写成，2026-12-01 吸收 DSH Web UI 一手资料修订（v0.2，附录 D），2026-12-02 完成木棉原图轮廓提取与 WorkBuddy 圈选控件补全（v0.3）、TRAE 对话折叠与工具面板对齐（v0.4）、折叠行交互细则与 Todo 单项状态（v0.5），2026-12-03 补 composer 焦点、历史索引轨、token 速度与正文内链（v0.6），索引轨改置画布左缘并按 DSH 静置/hover 纪律细化（v0.7）；2026-12-09 按分析报告修必修/应修缺陷并增补 OQ15–OQ18 与 A 账④⑤（v0.8）；宿主契约以 `src/mini_harness/cli/host.py`、`src/mini_harness/events/vocabulary.py` 与 `docs/roadmap.md`「Host / Web 壳同步」节为准。*
