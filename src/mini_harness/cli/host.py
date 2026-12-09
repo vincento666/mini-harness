@@ -45,6 +45,8 @@ from mini_harness.session.assembly import (
     request_from_args,
 )
 from mini_harness.session.host import (
+    MAX_SESSIONS,
+    QUEUE_DEPTH,
     HostState,
     cancel_session,
     close_session,
@@ -313,6 +315,21 @@ def _peer(request: web.Request) -> str:
     return request.remote or "unknown"
 
 
+def _capabilities(state: HostState) -> dict[str, bool | int]:
+    """启动期快照：权限开关与资源上限，供壳在新会话面板事前预判。
+
+    只含布尔与整数；MUST NOT 放密钥、环境变量值、token 或工作区路径。
+    `approval_timeout_seconds` 如实反映常量/启动值，`0` 表示无限等待、不做夹值。
+    """
+    return {
+        "allow_danger_full_access": state.allow_danger_full_access,
+        "allow_auto_approval": state.allow_auto_approval,
+        "max_sessions": MAX_SESSIONS,
+        "queue_depth": QUEUE_DEPTH,
+        "approval_timeout_seconds": int(state.approval_timeout_seconds),
+    }
+
+
 class HostServer:
     """一个 aiohttp 应用 + 一个绑定：来源、限速与鉴权都在中间件里，路由只关心会话。"""
 
@@ -458,6 +475,7 @@ class HostServer:
                 "protocol": PROTOCOL_VERSION,
                 "sessions": self._state.session_count(),
                 "features": ["delta", "chunks"],
+                "capabilities": _capabilities(self._state),
             }
         )
 

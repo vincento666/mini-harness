@@ -724,3 +724,12 @@
 - Context: 索引扫描原先判 `any(type == "session/end")`；resume 会在旧收尾记录后面续写，若进程再次硬杀，整份日志仍有旧 `session/end` 而尾部未闭合，那条日志会被当成可 resume 并静默续写未闭合轮。
 - Evidence: `tests/test_cli_host_history.py::test_a_resumed_tail_without_session_end_is_not_indexed`；`docs/verification/host-history-access-mutation.md` 变异 M3
 - Next use: 判「日志是否干净收尾」时钉 `records[-1].type == "session/end"`，并专写一条「旧收尾之后又写了一段」的判据。
+
+### L-148 JSON 契约里的整数要用 `type is int` 判，`==` 抓不到 `300.0`
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-09
+- Context: `host-capabilities` 要求 `approval_timeout_seconds` 序列化成整数；源常量是 float `300.0`。Python 里 `300.0 == 300` 为真，用「精确字典相等」做判据时 float 直序列化不会变红，只有显式 `type(x) is int` 才抓得住。
+- Evidence: `tests/test_cli_host_capabilities.py::test_health_reports_default_capabilities`；`docs/verification/host-capabilities-mutation.md` 变异 M1
+- Next use: 对外 JSON 契约要求 int（或 bool 而非 0/1）时，判据里写 `type(x) is int`，不要只用 `==`。

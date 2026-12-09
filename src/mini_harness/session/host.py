@@ -54,7 +54,10 @@ from mini_harness.tools.write_deny import WriteDenyProvider
 # 同时在跑的会话上限（H1 spec：默认 4）。
 MAX_SESSIONS = 4
 # 审批等待上限（H1 spec：默认 300 s）；超时塌成 UNAVAILABLE，不默认批准。
+# `0` 表示无限等待（OQ18）；健康快照按原值如实报告，未来的 `--approval-timeout` 接上它。
 APPROVAL_TIMEOUT_SECONDS = 300.0
+# 每个会话的排队深度：忙碌时最多再排一条消息，`/health` 的 capabilities 如实报告。
+QUEUE_DEPTH = 1
 # 每个 SSE 连接的 durable 事件订阅队列上限（host-single-user-remote）：
 # 超过就断开该读者，不反压日志追加。
 EVENT_QUEUE_MAX = 1024
@@ -342,6 +345,7 @@ class HostState:
         allow_auto_approval: bool = False,
         write_deny_provider: WriteDenyProvider | None = None,
         fixed_workspace: Path | None = None,
+        approval_timeout_seconds: float = APPROVAL_TIMEOUT_SECONDS,
     ) -> None:
         self.defaults = defaults
         self.allow_danger_full_access = allow_danger_full_access
@@ -350,6 +354,8 @@ class HostState:
         self.write_deny_provider = write_deny_provider
         # 远程可达时由启动期固定一个工作区根；请求体不能换它。
         self.fixed_workspace = fixed_workspace
+        # 审批门超时的启动期快照；`0` 表示无限等待，不做夹值。
+        self.approval_timeout_seconds = approval_timeout_seconds
         self.sessions: dict[str, HostSession] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 

@@ -2573,6 +2573,13 @@ def test_host_starts_and_health_is_public(tmp_path: Path) -> None:
             "protocol": 1,
             "sessions": 0,
             "features": ["delta", "chunks"],
+            "capabilities": {
+                "allow_danger_full_access": False,
+                "allow_auto_approval": False,
+                "max_sessions": 4,
+                "queue_depth": 1,
+                "approval_timeout_seconds": 300,
+            },
         }
     finally:
         _stop(process)
