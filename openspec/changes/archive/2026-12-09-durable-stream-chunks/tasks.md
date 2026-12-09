@@ -48,5 +48,5 @@
 
 - [x] 7.1 真实端点：真实 provider 跑一轮带思考与工具的 `run --stream` 与 host，核对 chunk 记录顺序、host 重连补发、日志无 delta 帧（产物 `docs/verification/durable-stream-chunks-real-endpoint.md`）
 - [x] 7.2 UAT（独立代理跑与独立判决；关键场次先问人）：`docs/verification/durable-stream-chunks-uat.md`
-- [ ] 7.3 变异测试一轮，记录 `docs/verification/durable-stream-chunks-mutation.md`
-- [ ] 7.4 Learning Gate：可执行 / 判断 / 一次性；没有就 `NO-PROMOTION`
+- [x] 7.3 变异测试一轮，记录 `docs/verification/durable-stream-chunks-mutation.md`
+- [x] 7.4 Learning Gate：`NO-PROMOTION`（收件箱仍超 15 条，先消化）。判断类候选：给日志加 durable 事件会占用 `seq`，所有「整行相等 / verified 行相同」判据必须改成投影；本次已落到 `test_cli_run.py`、`test_cli_chat.py`、`test_cli_replay.py`，下一 change 再评估是否晋升。
