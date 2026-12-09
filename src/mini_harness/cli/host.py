@@ -88,6 +88,9 @@ _SESSION_PATH = re.compile(r"^/sessions/([^/]+)")
 _CURSOR_DIGITS = re.compile(r"[0-9]+")
 # 事件流跟日志的方式与 `serve` 同一条：轮询偏移（design D8）。
 EVENTS_POLL_SECONDS = 0.02
+# 空闲事件流的 SSE 注释心跳间隔：只保传输层，不落日志、不参与游标（OQ18 ㋑）。
+HEARTBEAT_SECONDS = 15.0
+HEARTBEAT_FRAME = b": keepalive\n\n"
 # 单帧写超时：读者完全不读时 `StreamResponse.write` 会永久阻塞，队列检查就摸不到；
 # 超时即按慢读者断开（先试发一帧 stream/end，失败就直接关）。
 SLOW_WRITE_TIMEOUT_SECONDS = 5.0
@@ -892,6 +895,14 @@ class HostServer:
                                 }
                             ),
                         )
+            loop = asyncio.get_running_loop()
+            last_write = loop.time()
+
+            async def send(data: bytes) -> None:
+                nonlocal last_write
+                await _write_frame(response, data)
+                last_write = loop.time()
+
             while True:
                 transport = request.transport
                 if transport is None or transport.is_closing():
@@ -918,8 +929,8 @@ class HostServer:
                         # 写 durable 记录之前先冲掉已排队的 chunk：工具片段与 block-end
                         # 必须出现在最终 `model/response` 之前（session-stream design D3）。
                         for frame in pump.drain_chunks():
-                            await _write_frame(response, frame)
-                        await _write_frame(response, sse_frame(record))
+                            await send(frame)
+                        await send(sse_frame(record))
                         after = record.seq
                         if record.type == "model/request":
                             pump.begin_step(str(record.payload.get("step_id", "")))
@@ -927,20 +938,21 @@ class HostServer:
                             record.type == "turn/start" and todo_state
                         ):
                             todo_state = todos_unit.apply(todo_state, record)
-                            await _write_frame(
-                                response,
+                            await send(
                                 _projection_frame(
                                     {
                                         "name": "todos",
                                         "state_version": todos_unit.state_version,
                                         "value": todos_unit.view(todo_state),
                                     }
-                                ),
+                                )
                             )
                     for frame in pump.drain_chunks():
-                        await _write_frame(response, frame)
+                        await send(frame)
+                    if loop.time() - last_write >= HEARTBEAT_SECONDS:
+                        await send(HEARTBEAT_FRAME)
                     if handle.stream_ended:
-                        await _write_frame(response, stream_end_frame({"reason": "session_ended"}))
+                        await send(stream_end_frame({"reason": "session_ended"}))
                         await response.write_eof()
                         return response
                 except (ConnectionResetError, TimeoutError):
@@ -1007,6 +1019,9 @@ def _validate_startup(args: argparse.Namespace) -> str | None:
         return f"--host 不接受通配地址（{host}）；请给具体接口地址"
     if not is_bindable_literal(host):
         return f"--host 只接受 loopback 或具体接口地址字面量，收到 {host}"
+    timeout = args.approval_timeout
+    if not isinstance(timeout, int) or timeout < 0:
+        return f"--approval-timeout 只接受 >= 0 的整数，收到 {timeout}"
     return None
 
 
@@ -1083,6 +1098,7 @@ async def _serve_loop(
         allow_auto_approval=args.allow_auto_approval,
         write_deny_provider=write_deny_provider,
         fixed_workspace=fixed_workspace,
+        approval_timeout_seconds=float(args.approval_timeout),
     )
     server = HostServer(
         host=args.host,
