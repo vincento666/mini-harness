@@ -733,3 +733,12 @@
 - Context: `host-capabilities` 要求 `approval_timeout_seconds` 序列化成整数；源常量是 float `300.0`。Python 里 `300.0 == 300` 为真，用「精确字典相等」做判据时 float 直序列化不会变红，只有显式 `type(x) is int` 才抓得住。
 - Evidence: `tests/test_cli_host_capabilities.py::test_health_reports_default_capabilities`；`docs/verification/host-capabilities-mutation.md` 变异 M1
 - Next use: 对外 JSON 契约要求 int（或 bool 而非 0/1）时，判据里写 `type(x) is int`，不要只用 `==`。
+
+### L-149 冻结判据：清单独立硬编码，目标句同步收窄
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-09
+- Context: `host-protocol-freeze` 第一版把目标写成「任何规格/实现漂移都会红」，但判据只覆盖路由与 health；复核对出「安全类坏法（按路径读日志）的探针落空」。修法是：测试里的端点清单独立硬编码（不派生），并把目标句收窄到判据真正覆盖的行为；清单漏项交给 UAT 三方对读。
+- Evidence: `tests/test_cli_host_protocol_surface.py`；`docs/verification/host-protocol-freeze-mutation.md` M1
+- Next use: 写冻结/契约判据时，先写「判据覆盖 X」的目标句，再列坏法并逐条确认探针真的能杀；框架默认行为（OPTIONS/HEAD、鉴权与路由先后、404 正文形状）先实测再写进规格。
