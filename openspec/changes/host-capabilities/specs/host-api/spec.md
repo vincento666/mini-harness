@@ -4,9 +4,9 @@
 
 ### Requirement: health 报告流式能力
 
-`GET /health` SHALL 保持 `protocol: 1`，并在响应中给出 `features: ["delta", "chunks"]`；未知该字段的客户端 MUST 能继续工作。`chunks` 表示服务端会把流式 chunk 写成 `assistant/chunk` durable 记录并可按 `seq` 回放；只认 `delta` 的客户端可继续读兼容帧。
+`GET /health` SHALL 保持 `protocol: 1`，并在响应中给出 `features: ["delta", "chunks"]`（`features` 保持顶层）；未知该字段的客户端 MUST 能继续工作。`chunks` 表示服务端会把流式 chunk 写成 `assistant/chunk` durable 记录并可按 `seq` 回放；只认 `delta` 的客户端可继续读兼容帧。既有 `sessions` 计数字段 SHALL 保留不动。
 
-`GET /health` SHALL 另给 `capabilities` 对象（附加字段，忽略它的客户端 MUST 能继续工作）：`allow_danger_full_access` 与 `allow_auto_approval`（bool，等于启动 flags）、`max_sessions`（int，活跃会话上限）、`queue_depth`（int，每会话排队深度）、`approval_timeout_seconds`（int，审批门超时）。capabilities 是启动期快照，运行中 MUST NOT 改变；MUST NOT 含密钥值、环境变量值或 token；`protocol` MUST NOT 因本字段改变。
+`GET /health` SHALL 另给 `capabilities` 对象（附加字段，忽略它的客户端 MUST 能继续工作）：`allow_danger_full_access` 与 `allow_auto_approval`（bool，等于启动 flags）、`max_sessions`（int，活跃会话上限）、`queue_depth`（int，每会话排队深度）、`approval_timeout_seconds`（int，审批门超时；源常量为 float 时 SHALL 显式转整数后序列化）。capabilities 是启动期快照，运行中 MUST NOT 改变；MUST NOT 含密钥值、环境变量值、token 或工作区绝对路径；`protocol` MUST NOT 因本字段改变。
 
 #### Scenario: health 带 delta 与 chunks 能力
 
@@ -26,9 +26,9 @@
 #### Scenario: 默认 capabilities
 
 - **WHEN** 不带 allow flags 起 host 后请求 `GET /health`
-- **THEN** `capabilities` 为 `{allow_danger_full_access: false, allow_auto_approval: false, max_sessions: 4, queue_depth: 1, approval_timeout_seconds: 300}`
+- **THEN** `capabilities` 为 `{allow_danger_full_access: false, allow_auto_approval: false, max_sessions: 4, queue_depth: 1, approval_timeout_seconds: 300}`，且 `approval_timeout_seconds` 为整数 `300`（非 `300.0`）
 
 #### Scenario: 附加字段不破坏旧客户端
 
 - **WHEN** 只读 `protocol` 与 `features` 的客户端请求 `GET /health`
-- **THEN** 其兼容判断与改动前逐点相同；capabilities 不含密钥值、环境变量值或 token
+- **THEN** 其兼容判断与改动前逐点相同（字段名、值、顺序）；capabilities 不含密钥值、环境变量值、token 或工作区绝对路径
