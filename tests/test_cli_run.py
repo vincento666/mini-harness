@@ -530,7 +530,7 @@ def test_run_stream_with_events_jsonl_keeps_stdout_to_durable_log(tmp_path: Path
 
 
 def test_run_stream_does_not_change_the_durable_log(tmp_path: Path) -> None:
-    """`--stream` 只动 ephemeral 增量：日志除 `streamed` / `first_token_ms` 外逐点相同。"""
+    """`--stream` 只新增 `assistant/chunk`：其余日志除 `streamed` / `first_token_ms` 外相同。"""
     fixture = _stream_fixture(tmp_path)
     plain_dir = tmp_path / "plain"
     streamed_dir = tmp_path / "streamed"
@@ -568,14 +568,19 @@ def test_run_stream_does_not_change_the_durable_log(tmp_path: Path) -> None:
 
     def normalize(result: subprocess.CompletedProcess[str]) -> list[dict[str, object]]:
         records = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+        kept = []
         for record in records:
+            if record.get("type") == "assistant/chunk":
+                continue
             record.pop("session_id", None)
             record.pop("ts", None)
+            record.pop("seq", None)
             payload = record.get("payload")
             if isinstance(payload, dict) and record.get("type") == "model/response":
                 payload.pop("first_token_ms", None)
                 payload.pop("streamed", None)
-        return records
+            kept.append(record)
+        return kept
 
     assert plain.returncode == 0
     assert streamed.returncode == 0

@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # 流式入口的 chunk 是 durable 过程记录，非流式入口不落

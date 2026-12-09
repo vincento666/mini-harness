@@ -532,39 +532,40 @@ class _OverflowAfterDeltaProvider:
         return await self._fixture.generate(messages, tools, signal, on_delta, on_reasoning)
 
 
-async def test_the_retry_first_token_belongs_to_the_retry_request(tmp_path: Path) -> None:
-    """失败那次的 delta 不能污染首 token：重试前重置起点，最终读数为非负。"""
+async def test_overflow_after_a_delta_is_not_retried(tmp_path: Path) -> None:
+    """已产生 chunk 的 attempt 不再重试：按上下文溢出收尾，日志里没有第二次 plain 请求。"""
     seen: list[str] = []
 
     async def sink(_step_id: str, text: str) -> None:
         seen.append(text)
 
-    log, _outcome = await run_session_fixture(
+    provider = _OverflowAfterDeltaProvider(
+        [
+            _big_turn(),
+            _summary_entry(),
+            {"content": "收尾", "finish_reason": "stop", "deltas": ["收", "尾"]},
+        ],
+        fail_plain_call=2,
+    )
+    log, outcome = await run_session_fixture(
         tmp_path,
         "s-request-compaction-first-token",
-        _OverflowAfterDeltaProvider(
-            [
-                _big_turn(),
-                _summary_entry(),
-                {"content": "收尾", "finish_reason": "stop", "deltas": ["收", "尾"]},
-            ],
-            fail_plain_call=2,
-        ),
+        provider,
         max_steps=3,
         stream=sink_stream(text=sink),
     )
-    response = next(
-        record
-        for record in read_events(log.path)
-        if record.type == "model/response"
+
+    assert outcome.failure_code == "CONTEXT_WINDOW_EXCEEDED"
+    assert provider._plain_calls == 2
+    records = read_events(log.path)
+    assert any(record.type == "error/context" for record in records)
+    assert not any(
+        record.type == "model/response"
         and record.payload.get("step_id") == "t2"
         and "purpose" not in record.payload
+        for record in records
     )
-
-    assert response.payload["streamed"] is True
-    assert isinstance(response.payload["first_token_ms"], (int, float))
-    # 失败那次的 delta 在 200 ms 后才到；首 token 若来自它，读数会接近 200。
-    assert response.payload["first_token_ms"] < 100
+    assert "旧" in seen
 
 
 async def test_the_request_level_retry_records_the_context_it_actually_sent(

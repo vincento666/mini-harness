@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: superseded
 ---
 
 # 流式逐字帧是宿主的 ephemeral 帧，不落日志；最终 response 才是 durable 真相

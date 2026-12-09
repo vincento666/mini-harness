@@ -5,7 +5,11 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
+
 from mini_harness.events import read_events
+from mini_harness.events.record import EventRecord
+from mini_harness.events.writer import LogWriteFailure
 from mini_harness.loop import run_turn
 from mini_harness.provider import AssistantTurn, FixtureProvider, ProviderFailure
 from mini_harness.session.stream import (
@@ -373,6 +377,99 @@ async def test_provider_failure_closes_the_open_block(tmp_path: Path) -> None:
         ("block-end", 1),
         ("block-end", 2),
     ]
+
+
+async def test_producer_emitted_tracks_any_chunk_including_tool_fragments() -> None:
+    stream = SessionStream()
+    producer = ChunkProducer(stream, "t1")
+
+    assert producer.emitted is False
+    await producer.text("")
+    assert producer.emitted is False
+    await producer.tool(0, "c1", "read", "")
+    assert producer.emitted is True
+
+
+async def test_durable_sink_runs_before_consumers_and_queues() -> None:
+    order: list[str] = []
+    payloads: list[dict[str, object]] = []
+
+    def sink(chunk: StreamChunk) -> EventRecord:
+        order.append("durable")
+        payloads.append(chunk.payload())
+        return EventRecord(
+            schema_version=2,
+            type="assistant/chunk",
+            session_id="s",
+            seq=len(payloads) - 1,
+            ts="t",
+            payload=chunk.payload(),
+        )
+
+    stream = SessionStream(durable=sink)
+    queue = stream.subscribe()
+
+    async def consumer(chunk: StreamChunk) -> None:
+        order.append("consumer")
+
+    stream.add_consumer(consumer)
+    producer = ChunkProducer(stream, "t1")
+    await producer.text("答")
+
+    assert order == ["durable", "consumer", "durable", "consumer"]
+    assert payloads[0] == {"type": "block-start", "step_id": "t1", "block_index": 0, "kind": "text"}
+    assert payloads[1]["text"] == "答"
+    assert queue.get_nowait().type == "block-start"
+
+
+async def test_durable_failure_stops_writing_but_keeps_streaming() -> None:
+    calls: list[StreamChunk] = []
+    failure = LogWriteFailure(path=Path("x.jsonl"), detail="磁盘满了")
+
+    def sink(chunk: StreamChunk) -> LogWriteFailure:
+        calls.append(chunk)
+        return failure
+
+    stream = SessionStream(durable=sink)
+    received = await _collect(stream)
+    producer = ChunkProducer(stream, "t1")
+
+    await producer.text("一")
+    await producer.text("二")
+    await producer.close()
+
+    assert stream.write_failure is failure
+    assert len(calls) == 1
+    assert [chunk.type for chunk in received] == [
+        "block-start",
+        "text-delta",
+        "text-delta",
+        "block-end",
+    ]
+
+
+async def test_step_loop_stops_when_chunk_append_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """chunk 追加失败是步的结果：不写成功 response，轮以 LOG_WRITE_FAILED 收尾。"""
+    stream = SessionStream()
+    log, env = build_session_env(tmp_path, "s-chunk-write-fail", _SinkSpyProvider(), stream=stream)
+    stream.attach_durable(lambda chunk: log.append("assistant/chunk", chunk.payload()))
+    real_append = log.append
+
+    def failing_append(event_type: str, payload: dict[str, object]) -> object:
+        if event_type == "assistant/chunk":
+            return LogWriteFailure(path=log.path, detail="磁盘满了")
+        return real_append(event_type, payload)
+
+    monkeypatch.setattr(log, "append", failing_append)
+
+    outcome = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
+
+    assert outcome.failure_code == "LOG_WRITE_FAILED"
+    types = [record.type for record in read_events(log.path)]
+    assert "assistant/chunk" not in types
+    assert "model/response" not in types
 
 
 async def test_cancel_after_streaming_closes_the_open_block_without_fake_delta(

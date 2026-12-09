@@ -397,7 +397,11 @@ async def test_the_stream_carries_no_fact_the_log_does_not_have(tmp_path: Path) 
 
 
 def test_delta_projection_reads_legacy_index_from_the_chunk() -> None:
-    """兼容帧的 `index` 来自 chunk 的会话级计数，投影自己不数：第二个客户端不会从 0 重来。"""
+    """兼容帧的 `index` 来自 chunk 的会话级计数，投影自己不数：第二个客户端不会从 0 重来。
+
+    P3 起 chunk 本身是 durable `assistant/chunk` 帧，投影只产出兼容 delta；块边界与
+    工具片段不再有 ephemeral 帧。
+    """
     projection = DeltaProjection()
 
     def payload(frame: bytes) -> dict[str, object]:
@@ -405,23 +409,32 @@ def test_delta_projection_reads_legacy_index_from_the_chunk() -> None:
         return json.loads(line[len("data: ") :])
 
     text_frames = projection.frames(StreamChunk("text-delta", "t1", 0, text="答", legacy_index=5))
-    assert [payload(frame)["index"] for frame in text_frames[:1]] == [5]
-    assert payload(text_frames[1]) == {
-        "type": "text-delta",
+    assert len(text_frames) == 1
+    assert payload(text_frames[0]) == {
         "step_id": "t1",
-        "block_index": 0,
+        "index": 5,
         "text": "答",
     }
 
     reasoning_frames = projection.frames(
         StreamChunk("reasoning-delta", "t1", 0, text="想", legacy_index=7)
     )
+    assert len(reasoning_frames) == 1
     assert payload(reasoning_frames[0]) == {
         "step_id": "t1",
         "index": 7,
         "text": "想",
         "kind": "reasoning",
     }
+    assert projection.frames(StreamChunk("block-start", "t1", 0, kind="text")) == []
+    assert (
+        projection.frames(
+            StreamChunk(
+                "tool-call-delta", "t1", 1, index=0, call_id="c1", name="read", fragment="{"
+            )
+        )
+        == []
+    )
 
 
 async def test_a_path_that_is_not_the_event_stream_is_404_and_the_session_finishes(

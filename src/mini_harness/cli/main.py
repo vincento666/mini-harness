@@ -392,7 +392,9 @@ def _run(args: argparse.Namespace) -> int:
     renderer = _ChatStreamRenderer() if args.stream and args.events != "jsonl" else None
     stream: SessionStream | None = None
     if args.stream:
-        stream = SessionStream()
+        stream = SessionStream(
+            durable=lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
+        )
         if renderer is not None:
             stream.add_consumer(renderer.chunk)
             prepared.log.subscribe(_tool_observer(renderer))
@@ -481,6 +483,9 @@ async def _serve_session(*, args: argparse.Namespace, prompt: str) -> int:
         return _report_failure(prepared.code, prepared.detail, prepared.exit_code)
 
     if session_stream is not None:
+        session_stream.attach_durable(
+            lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
+        )
         server.attach_live(prepared.log)
     else:
         server.attach(prepared.log.path)
@@ -983,7 +988,9 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     renderer = _ChatStreamRenderer() if stream else None
     session_stream: SessionStream | None = None
     if renderer is not None:
-        session_stream = SessionStream()
+        session_stream = SessionStream(
+            durable=lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
+        )
         session_stream.add_consumer(renderer.chunk)
     env = SessionEnv(
         provider=prepared.provider,

@@ -1,7 +1,8 @@
-"""会话层统一增量流：provider 的三条 sink 收敛成 ephemeral `StreamChunk`。
+"""会话层统一增量流：provider 的三条 sink 收敛成 `StreamChunk`。
 
-chunk 只给入口（终端渲染器 / SSE 连接）看，不落日志、不带游标；durable 真相仍是
-`model/response`（session-stream design D1-D3）。
+流式入口把每个 chunk 另写成一条 `assistant/chunk` durable 记录（P3）；非流式入口只
+在进程内广播。durable 真相仍是 `model/response`（session-stream / durable-stream-chunks
+design）。
 """
 
 from __future__ import annotations
@@ -11,6 +12,9 @@ import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
+
+from mini_harness.events.record import EventRecord
+from mini_harness.events.writer import LogWriteFailure
 
 ChunkType = Literal[
     "block-start",
@@ -25,6 +29,7 @@ BlockKind = Literal["reasoning", "text", "tool-call"]
 CHUNK_QUEUE_MAX = 256
 
 ChunkConsumer = Callable[["StreamChunk"], Awaitable[None]]
+ChunkSink = Callable[["StreamChunk"], EventRecord | LogWriteFailure]
 
 
 @dataclass(frozen=True)
@@ -43,7 +48,7 @@ class StreamChunk:
     fragment: str = ""
 
     def payload(self) -> dict[str, object]:
-        """`model/chunk` 帧的 data：按类型固定键集，不出现空占位键。"""
+        """durable `assistant/chunk` 与兼容帧共用的载荷：按类型固定键集，不出现空占位键。"""
         data: dict[str, object] = {
             "type": self.type,
             "step_id": self.step_id,
@@ -65,11 +70,26 @@ class StreamChunk:
 
 
 class SessionStream:
-    """一次会话一条流：进程内消费者（终端渲染器）与 SSE 连接队列都挂在这里。"""
+    """一次会话一条流：进程内消费者（终端渲染器）与 SSE 连接队列都挂在这里。
 
-    def __init__(self) -> None:
+    `durable` 非空时，每个 chunk 先追加成一条 `assistant/chunk`；追加失败会停用 sink
+    并记在 `write_failure`，由步循环按 `LOG_WRITE_FAILED` 收尾（不变量 B）。
+    """
+
+    def __init__(self, durable: ChunkSink | None = None) -> None:
+        self._durable = durable
+        self._write_failure: LogWriteFailure | None = None
         self._consumers: list[ChunkConsumer] = []
         self._queues: set[asyncio.Queue[StreamChunk]] = set()
+
+    @property
+    def write_failure(self) -> LogWriteFailure | None:
+        """首条 chunk 追加失败；没有失败是 `None`。"""
+        return self._write_failure
+
+    def attach_durable(self, durable: ChunkSink) -> None:
+        """装配晚于流创建时（serve 先绑端口、host 先建 handle）再挂 durable sink。"""
+        self._durable = durable
 
     def add_consumer(self, consumer: ChunkConsumer) -> None:
         """进程内消费者：`publish` 时逐个 `await`。"""
@@ -85,7 +105,12 @@ class SessionStream:
         self._queues.discard(queue)
 
     async def publish(self, chunk: StreamChunk) -> None:
-        """先喂进程内消费者，再广播给连接队列；队列满丢最旧。"""
+        """先追加 durable，再喂进程内消费者，最后广播给连接队列；队列满丢最旧。"""
+        if self._durable is not None:
+            result = self._durable(chunk)
+            if isinstance(result, LogWriteFailure):
+                self._write_failure = result
+                self._durable = None
         for consumer in list(self._consumers):
             await consumer(chunk)
         for queue in list(self._queues):
@@ -115,6 +140,12 @@ class ChunkProducer:
         self._tool_blocks: dict[int, int] = {}
         self._text_index = 0
         self._closed = False
+        self._emitted = False
+
+    @property
+    def emitted(self) -> bool:
+        """本 attempt 是否产生过任何 chunk（含块边界与工具片段）；重试边界用它。"""
+        return self._emitted
 
     async def text(self, text: str) -> None:
         if not text:
@@ -216,4 +247,5 @@ class ChunkProducer:
         self._linear_block = None
 
     async def _emit(self, chunk: StreamChunk) -> None:
+        self._emitted = True
         await self._stream.publish(chunk)

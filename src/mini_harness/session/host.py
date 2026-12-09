@@ -388,6 +388,9 @@ def create_session(
             EXIT_INTERNAL_ERROR,
         )
     handle = HostSession(settings=prepared.settings, log=prepared.log, env=env)
+    handle.stream.attach_durable(
+        lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
+    )
     handle.env = replace(
         env,
         approval_gate=HostApprovalGate(handle),

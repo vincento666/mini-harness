@@ -1269,8 +1269,8 @@ def test_a_tool_only_step_does_not_emit_a_blank_line(tmp_path: Path) -> None:
     assert result.stdout.splitlines() == ["> 好了", "> "]
 
 
-def test_streaming_does_not_change_the_event_types(tmp_path: Path) -> None:
-    """流式不改变日志：类型序列与 `model/response` 键集合和 `--no-stream` 相同（tasks 2.11）。"""
+def test_streaming_adds_only_assistant_chunks(tmp_path: Path) -> None:
+    """流式只新增 `assistant/chunk`：其余类型序列与 `model/response` 键集合不变。"""
     entries = [{"content": "你好", "finish_reason": "stop", "deltas": ["你", "好"]}]
 
     streamed = tmp_path / "streamed"
@@ -1285,17 +1285,33 @@ def test_streaming_does_not_change_the_event_types(tmp_path: Path) -> None:
     second = _chat("--fixture", fixture_b, "--no-stream", cwd=plain, stdin_text="说句话\n")
     assert second.returncode == 0
 
-    def shape(root: Path) -> tuple[list[str], set[str]]:
+    def shape(root: Path) -> tuple[list[str], list[tuple[str, dict[str, object]]], set[str]]:
         log = next((root / "sessions").glob("*.jsonl"))
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         types = [record["type"] for record in records]
+        projected = []
+        for record in records:
+            if record["type"] in {"assistant/chunk", "session/start"}:
+                continue
+            payload = dict(record["payload"])
+            if record["type"] == "model/response":
+                payload.pop("streamed", None)
+                payload.pop("first_token_ms", None)
+            projected.append((record["type"], payload))
         keys = next(
             set(record["payload"]) for record in records if record["type"] == "model/response"
         )
-        return types, keys
+        return types, projected, keys
 
-    assert shape(streamed) == shape(plain)
-    assert "model/delta" not in shape(streamed)[0]
+    streamed_types, streamed_projected, streamed_keys = shape(streamed)
+    plain_types, plain_projected, plain_keys = shape(plain)
+
+    assert streamed_types.count("assistant/chunk") > 0
+    assert "assistant/chunk" not in plain_types
+    assert [item for item in streamed_types if item != "assistant/chunk"] == plain_types
+    assert streamed_projected == plain_projected
+    assert streamed_keys == plain_keys
+    assert "model/delta" not in streamed_types
 
 
 def test_the_first_delta_is_visible_before_the_turn_ends(tmp_path: Path) -> None:
@@ -1907,6 +1923,74 @@ def test_run_stream_shows_tool_argument_fragments_like_chat(tmp_path: Path) -> N
     assert result.returncode == 0
     assert '[tool] read { "file_path":  "a.md"}' in result.stderr
     assert "[tool] read -> OK" in result.stderr
+
+
+def test_run_stream_writes_assistant_chunks_between_request_and_response(
+    tmp_path: Path,
+) -> None:
+    """流式入口把 chunk 落日志：`model/request` → `assistant/chunk`… → `model/response`。"""
+    entries = [{"content": "你好", "finish_reason": "stop", "deltas": ["你", "好"]}]
+    fixture = _fixture(tmp_path, "chunks.json", entries)
+
+    result = _cli(
+        "run",
+        "--provider",
+        "mock",
+        "--stream",
+        "--events",
+        "jsonl",
+        "--fixture",
+        fixture,
+        "-p",
+        "说句话",
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == 0
+    log = next((tmp_path / "sessions").glob("*.jsonl"))
+    records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert [record["seq"] for record in records] == list(range(len(records)))
+    types = [record["type"] for record in records]
+    positions = [index for index, name in enumerate(types) if name == "assistant/chunk"]
+    assert positions
+    assert types.index("model/request") < positions[0]
+    assert positions[-1] < types.index("model/response")
+
+    payloads = [records[index]["payload"] for index in positions]
+    assert payloads[0] == {
+        "type": "block-start",
+        "step_id": "t1",
+        "block_index": 0,
+        "kind": "text",
+    }
+    assert [item.get("text") for item in payloads if item["type"] == "text-delta"] == [
+        "你",
+        "好",
+    ]
+    assert payloads[-1] == {"type": "block-end", "step_id": "t1", "block_index": 0}
+
+
+def test_run_without_stream_has_no_assistant_chunks(tmp_path: Path) -> None:
+    """非流式入口的日志逐点不变：没有任何 `assistant/chunk`。"""
+    entries = [{"content": "你好", "finish_reason": "stop", "deltas": ["你", "好"]}]
+    fixture = _fixture(tmp_path, "no-chunks.json", entries)
+
+    result = _cli(
+        "run",
+        "--provider",
+        "mock",
+        "--events",
+        "jsonl",
+        "--fixture",
+        fixture,
+        "-p",
+        "说句话",
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == 0
+    log = next((tmp_path / "sessions").glob("*.jsonl"))
+    assert "assistant/chunk" not in log.read_text(encoding="utf-8")
 
 
 async def test_renderer_starts_a_tool_row_on_a_new_line_after_body(
