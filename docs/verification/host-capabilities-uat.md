@@ -1,0 +1,57 @@
+# host-capabilities：UAT 场次与观察表（骨架）
+
+**性质**：ADR-0025 / ADR-0050 的第三半验收。执行者与判决者都 MUST 不是实现者；本文件在 propose 时立骨架，apply 后由独立代理填观察表。**观察表没填完不得归档、不得合入 main。**
+
+**环境**：本机 loopback；mock provider；临时目录；两组启动（默认 flags / 带 `--allow-auto-approval`）；另备改动前基线 host 二进制或基线响应 fixture 用于兼容逐点对比。
+
+## 场 0：夹具与启动
+
+```bash
+work=$(mktemp -d)
+printf '[{"content":"收到","finish_reason":"stop"}]' > "$work/fixture.json"
+export MINIHNS_HOST_TOKEN="uat-cap-token-$(printf 'x%.0s' {1..32})"
+export MINIHNS_TEST_SECRET="known-canary-secret-value-001"
+PORT=19592
+uv run python -m mini_harness.cli.main host --http --port $PORT \
+  --provider mock --fixture "$work/fixture.json" \
+  --workspace "$work/ws" --session-dir "$work/sessions" &
+```
+
+## 场 1：默认 capabilities
+
+`GET /health`（免 Bearer）。
+**期望**：`capabilities == {allow_danger_full_access:false, allow_auto_approval:false, max_sessions:4, queue_depth:1, approval_timeout_seconds:300}`；`approval_timeout_seconds` 为整数 300（非 300.0）。
+
+## 场 2：allow 开关正反向
+
+带 `--allow-auto-approval` 重启后 `GET /health`；再回默认 flags 重启。
+**期望**：前者 `allow_auto_approval:true` 且 `allow_danger_full_access:false`；后者两布尔均 false；其余三字段不变。
+
+## 场 3：附加兼容
+
+只读 `protocol`/`features`/`sessions` 的客户端流程对改动前后响应做逐点对比。
+**期望**：三字段名/值/顺序逐点相等；忽略 capabilities 的旧客户端兼容判断不红。
+
+## 场 4：泄漏扫描
+
+响应全文扫描注入的已知密钥值（`MINIHNS_TEST_SECRET`）、token、`--workspace` 绝对路径形态。
+**期望**：三者均不出现；capabilities 值类型仅 bool/int。
+
+## 场 5：陈旧缓存与重读
+
+换配置重启（改 allow flag）后，模拟壳「启动读一次 + 重连重读」：两次 `GET /health`。
+**期望**：重读拿到新值；绕过 UI 直接发非法请求仍被服务端 4xx 拒（事前预判不替代强制拒绝）。
+
+## 需人场次
+
+无（全部可代跑）。
+
+## 观察表（待填）
+
+| 场 | 执行者 | 判决（PASS / PWF / FAIL / SKIP） | 证据路径 | 备注 |
+|---|---|---|---|---|
+| 1 | | | | |
+| 2 | | | | |
+| 3 | | | | |
+| 4 | | | | |
+| 5 | | | | |
