@@ -706,3 +706,21 @@
 - Status: rejected
 - Date: 2026-12-08
 - Context: 本轮可复用判断都已落成测试（白名单按全量目录校验、子会话不继承壳能力、审计面与模型面同源），没有需要新执行器的教训。
+
+### L-146 跨重启重装配的「可恢复设置」要对表两侧字段
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-09
+- Context: `host-history-access` 的 resume 想「从日志恢复围栏/模型设置」，按字面把 `session/start.payload` 的键塞进装配请求，运行时才发现 `AssemblyRequest` 根本没有 `compaction_*` 与 `reasoning_effort`（前两者只由配置层给）。日志写全了不代表装配接口收得下。
+- Evidence: `src/mini_harness/session/host.py` 的 `_RESUME_SETTING_FIELDS`（本次已按接口裁剪，并把压缩参数按配置层取值写进 design）
+- Next use: 设计「从日志恢复设置」时先取日志字段与装配入参的**交集**；交集外的字段在 design 里写明按哪一层取值，不要静默丢。
+
+### L-147 「已结束日志」要钉尾部闭合，不是「出现过 session/end」
+
+- Seen: 1
+- Status: inbox
+- Date: 2026-12-09
+- Context: 索引扫描原先判 `any(type == "session/end")`；resume 会在旧收尾记录后面续写，若进程再次硬杀，整份日志仍有旧 `session/end` 而尾部未闭合，那条日志会被当成可 resume 并静默续写未闭合轮。
+- Evidence: `tests/test_cli_host_history.py::test_a_resumed_tail_without_session_end_is_not_indexed`；`docs/verification/host-history-access-mutation.md` 变异 M3
+- Next use: 判「日志是否干净收尾」时钉 `records[-1].type == "session/end"`，并专写一条「旧收尾之后又写了一段」的判据。
