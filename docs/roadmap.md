@@ -275,7 +275,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 |---|---|---|---|
 | **P1 壳前** | 壳 A 账五件 + reducer 契约 | 静态资源（✅ `host-static-assets`）、工件只读端点（✅ `host-artifact-read`）、会话标题（✅ `host-session-title`）、**历史访问（`host-history-access`，2026-12-09 提案待人审）**、**capabilities（`host-capabilities`，2026-12-09 提案待人审）**；结果映射与未知帧忽略 | 无；A 账判据 |
 | **P1 壳前** | `host-history-access` | 已结束会话只读 events 端点（按游标逐条 SSE，不恢复/不发布活会话/不写日志）+ 跨重启 resume 索引重装配（只面向有 `session/end` 的日志）；S4 回看闭环与多用户故障转移共同前置 | PRD v0.8 D2/OQ15；人裁：与「不提供原始日志下载」契约划界；DSH 四读面对照 |
-| **P1 壳前** | `host-capabilities` | `/health` 增 `capabilities`：allow 开关 / max_sessions / queue_depth / approval_timeout / features；UI 事前禁用非法预设 | PRD v0.8 OQ16；人裁：公开契约新增字段 |
+| **P1 壳前** | `host-capabilities` | `/health` 增 `capabilities`：allow 开关 / max_sessions / queue_depth / approval_timeout_seconds（int 写死）；`features` 保持顶层；UI 事前禁用非法预设 | PRD v0.8 OQ16；人裁：公开契约新增字段、命名/位置对齐、序列化类型（复核 m7/M2） |
 | **P1 壳前** | `host-single-user-remote` ✅ | TLS/反代、token 头与轮换、Origin/CSRF、限流、连接与体量上限（2026-12-08 已落） | 非 loopback 暴露前 |
 | **P1 壳前** | `m15b-write-deny` ✅ | 绑非 loopback 前的文件写拒绝与路径边界（2026-12-08 已落，远程强制开启） | PRD C 账硬门槛 |
 | **P2 壳前** | `session-stream` ✅ | 会话层统一 `StreamChunk`（`block-start` / `text-delta` / `reasoning-delta` / `tool-call-delta` / `block-end`）；chat/run/serve/host 全部改为消费同一条流；chat 与 `run --stream` 共用终端渲染与 tool observer；`serve --stream` 提供与 host 等价的帧序列（2026-12-09 已合入） | 本件 `tool-args-streaming` 后；入口对齐判据 |
@@ -284,17 +284,34 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | **取消** | `host-tool-delta-frames` / `stream-chunk-envelope` / `host-stream-chunks` | 原独立帧与分步方案 | 合并进 `session-stream`，不单立 |
 | **P4 壳后** | `tool-presenters` / `tool-args-summary` | `presentCall/presentResult`、工具摘要 | 工具数量增长或外部工具 |
 | **P4 壳后** | `run-tool-args-streaming` / `tool-output-deltas` / jobs-queue / 子会话实时流 | CLI 观感、执行输出、后台任务、子会话 | 触发式 |
-| **P4 / 触发式** | B 账 9 条 | steer、会话归档、队列编辑、`@` 文件、usage API、子会话三件套（只读历史部分由 A④ 覆盖）、内容搜索、ticket、max output tokens；另记触发式候选：工作区变更真相端点、HTML 工件 sandboxed iframe、通知/移动审批 P1.5（OQ17） | 见 `docs/CURRENT.md` B 账；触发条件到了再裁 |
+| **P1.5 壳后近期** | 通知与移动审批（OQ17，2026-12-09 已裁进 P1.5） | 浏览器 Notification（页面存活）+ Web Push/ntfy webhook（页面关闭）；事件源即 durable 流、零内核改动；审批/问答接管条与左栏状态点响应式验收；`--approval-timeout 0` 时是正确性前提（无召人手段 = 永久占用） | 依赖 A④⑤ 落地；远程离桌形态的静默拒绝/无限占用缓解 |
+| **P1.5 壳后近期** | `host-approval-timeout`（**待立 change**，OQ18 已裁） | `--approval-timeout SECONDS`（缺省 300 = 现行为，`0` = 无限）+ SSE 心跳（`0` 或 >1h 必需）+ capabilities `approval_timeout_seconds` 以 `0` 表无限 + 无人值守入口显式禁 `0` | 内核小改，站在 A⑤ 之后（capabilities 语义要一起改）；须 propose + 独立复核 |
+| **P4 / 触发式** | B 账 9 条 | steer、会话归档、队列编辑、`@` 文件、usage API、子会话三件套（只读历史部分由 A④ 覆盖）、内容搜索、ticket、max output tokens；另记触发式候选：工作区变更真相端点、HTML 工件 sandboxed iframe、通知/移动审批 P1.5（OQ17，已裁） | 见 `docs/CURRENT.md` B 账；触发条件到了再裁 |
 | **条件项** | C 账内核缺口 | M15b ✅ 已落 P1；子进程环境清理 ADR-0046（多用户硬前置）、bash CAS ADR-0048、无人值守条件（审批归属/配额） | 见 `docs/CURRENT.md` C 账；不阻塞 v1，逐项补 |
 
-**判定**：壳 v1 的前置是 P1（含 **A④ `host-history-access` 与 A⑤ `host-capabilities`**）+ `session-stream` ✅ + `durable-stream-chunks` ✅ + `host-protocol-freeze` 与单用户远程安全 ✅；多用户**不排期**，P4 不阻塞 v1。参数增量可回放只在 durable 阶段做一次，不另做 ring buffer。多用户启动时的架构方案（控制面/数据面分离、每租户一 host 进程、沙箱分级、Rust 判断）见 `docs/analysis-web-shell-multiuser-2026-12-09.md`，仅人重新裁决后启用。
+**判定**：壳 v1 的前置是 P1（含 **A④ `host-history-access` 与 A⑤ `host-capabilities`**）+ `session-stream` ✅ + `durable-stream-chunks` ✅ + `host-protocol-freeze` 与单用户远程安全 ✅；多用户**不排期**，P4 不阻塞 v1。参数增量可回放只在 durable 阶段做一次，不另做 ring buffer。
+
+## 多用户形态（ADR-0059，已裁不排期）
+
+**决策（2026-12-09 人裁）**：多用户采用**控制面 / 数据面分离**——无状态 FastAPI 控制面（账号/令牌、租户→host 粘性路由、静态 UI、HTTP+SSE 流式反代、限流；共享状态进 Redis/PG，可多副本）+ 每租户一个 aiohttp `minihns host` 数据面进程（会话/队列/子进程/SSE 自有；只绑 loopback 或 unix socket；systemd/容器/k8s 管，**绝不 gunicorn 多 worker**）。理由与三条被否形态（A 单源 / B 反代 / C 内嵌）见 ADR-0059。
+
+| 维度 | 方案要点 | 前置 / 风险 |
+|---|---|---|
+| 控制面 | FastAPI + uvicorn（gunicorn 只能当它的进程管理，且须 ASGI worker）；无状态；限流/令牌撤销进 Redis；SSE 反代必须流式不缓冲、断连即取消上游 | 新增运行时依赖（FastAPI/uvicorn/Redis/PG）→ 须人裁 + ADR |
+| 数据面 | 每租户（或每租户×工作区）一个 host 进程；`--workspace` 固定根 + 双 token 轮换 + `--os-write-deny` 已对齐该模型 | 进程数=租户数；冷启动需温池 + 调度器 |
+| 粘性路由 | 会话 id → host 进程的映射由控制面持有；扩容/缩容须等该进程无活轮或先迁移会话 | 迁移依赖 A④ 跨重启 resume（已提案） |
+| 隔离 | 会话归属、每租户工作区/密钥/记忆隔离、审批归属、配额与审计 | **PRD D2 无限期后置**：动手前须人重新裁决 + 单独立 change/ADR |
+| 沙箱 | T1 每租户容器 + bwrap 内层 + env 清理（ADR-0046）；T2 需要更强隔离时用 microsandbox / E2B Embed microVM 或 gVisor | 现有 `--os-write-deny` 只做写拒绝单轴（无网络隔离），不足以承载不可信多租户 |
+| Rust | **不需要**（I/O 编排负载，GIL 由进程级扩容化解）；触发条件见分析报告 §4 | 若单进程 CPU 成为实测瓶颈再议 |
+
+完整组件图、并发模型、瓶颈与扩容、沙箱三级选型与代价见 `docs/analysis-web-shell-multiuser-2026-12-09.md` §3–§4；决策记录见 `docs/adr/0059-multiuser-control-plane-data-plane.md`。
 
 ## 第三阶段入口条件（无人值守）
 
 壳要跑无人值守任务时，**不能只靠 `approval: ask`**；入口条件写死：
 
 - **必需**：H1（宿主）、H2（流式）、M11（resume）、M14（技能/命令）、MEM1（记忆）、**M15a（进程收容）** 全部完成。
-- **策略**：`approval: auto` 必须服务器启动时显式给 `--allow-auto-approval`；sandbox 只允许 `read-only` / `workspace-write`；**无人值守 MUST NOT 使用 `danger-full-access`**；每个任务给 `max_steps` / 窗口 / 时间的上限；host 退出时取消并收干净所有轮与子进程。
+- **策略**：`approval: auto` 必须服务器启动时显式给 `--allow-auto-approval`；sandbox 只允许 `read-only` / `workspace-write`；**无人值守 MUST NOT 使用 `danger-full-access`**；**无人值守 MUST NOT 使用 `--approval-timeout 0`（OQ18，2026-12-09 裁）**——无限等待 + 无人 = 永久挂死并占住会话槽；每个任务给 `max_steps` / 窗口 / 时间的上限；host 退出时取消并收干净所有轮与子进程。
 - **审计**：所有 `tool/call` / `tool/result` / 审批 / `session/end` 都在日志里；无人值守会话要能事后 replay。
 - **建议**：引入不可信 skills / MCP / 外部工具，或 host 绑非 loopback 时，把 **M15b（文件写拒绝）** 也提前到壳前。
 

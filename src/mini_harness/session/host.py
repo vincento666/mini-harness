@@ -42,6 +42,7 @@ from mini_harness.session.assembly import (
     EXIT_INVALID_ARGUMENT,
     AssemblyRequest,
     Failure,
+    Prepared,
     assemble,
 )
 from mini_harness.session.stream import SessionStream
@@ -140,9 +141,18 @@ def _session_entry(
     }
 
 
+def _session_dir_of(defaults: AssemblyRequest) -> Path:
+    return Path(defaults.session_dir) if defaults.session_dir else Path.cwd() / "sessions"
+
+
 def _scan_session_index(defaults: AssemblyRequest) -> dict[str, dict[str, object]]:
-    """启动时扫 session 目录，只索引已经有 session/end 的日志。"""
-    session_dir = Path(defaults.session_dir) if defaults.session_dir else Path.cwd() / "sessions"
+    """启动时扫 session 目录，只索引尾部闭合（末条是 `session/end`）的日志。
+
+    「尾部闭合」而不是「含 session/end」：resume 之后日志会在旧收尾记录后面续写，
+    若进程再次硬杀，尾部未闭合但整份日志里仍有旧 `session/end`——那种日志不该能
+    经 Host resume 静默续写（缺口留给 CLI `--resume`）。
+    """
+    session_dir = _session_dir_of(defaults)
     index: dict[str, dict[str, object]] = {}
     if not session_dir.is_dir():
         return index
@@ -151,8 +161,7 @@ def _scan_session_index(defaults: AssemblyRequest) -> dict[str, dict[str, object
         if isinstance(records, LogReadFailure) or not records:
             continue
         start = next((record for record in records if record.type == "session/start"), None)
-        ended = any(record.type == "session/end" for record in records)
-        if start is None or not ended:
+        if start is None or records[-1].type != "session/end":
             continue
         session_id = path.stem
         turns = sum(1 for record in records if record.type == "turn/start")
@@ -352,6 +361,41 @@ class HostState:
         return sum(1 for handle in self.sessions.values() if handle.status != SESSION_ENDED)
 
 
+def _session_env(prepared: Prepared) -> SessionEnv:
+    """装配结果 + host 的 approval 组件 → 一次会话的运行时环境。"""
+    return SessionEnv(
+        provider=prepared.provider,
+        log=prepared.log,
+        settings=prepared.settings,
+        components=with_approval(prepared.components, "host"),
+    )
+
+
+def _wire_handle(
+    state: HostState, prepared: Prepared, env: SessionEnv, *, created_at: str
+) -> HostSession:
+    """把一个装配好的会话接成 host 句柄：chunk sink、两道门、子会话登记、事件订阅。"""
+    handle = HostSession(
+        settings=prepared.settings, log=prepared.log, env=env, created_at=created_at
+    )
+    handle.stream.attach_durable(
+        lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
+    )
+    handle.env = replace(
+        env,
+        approval_gate=HostApprovalGate(handle),
+        question_gate=HostQuestionGate(handle),
+        stream=handle.stream,
+    )
+    # 本会话派生的子代理收尾时登记进列表（M12）；它们不占 `MAX_SESSIONS` 的额度。
+    handle.env.delegation.on_child_finished = lambda child_env: register_child_session(
+        state, child_env
+    )
+    prepared.log.subscribe(handle.publish_event)
+    state.sessions[prepared.log.session_id] = handle
+    return handle
+
+
 def create_session(
     state: HostState,
     request: AssemblyRequest,
@@ -374,12 +418,7 @@ def create_session(
     )
     if isinstance(prepared, Failure):
         return prepared
-    env = SessionEnv(
-        provider=prepared.provider,
-        log=prepared.log,
-        settings=prepared.settings,
-        components=with_approval(prepared.components, "host"),
-    )
+    env = _session_env(prepared)
     started = start_session(prompt="", entry=ENTRY_HOST, env=env)
     if started is not None:
         return Failure(
@@ -387,23 +426,7 @@ def create_session(
             started.detail,
             EXIT_INTERNAL_ERROR,
         )
-    handle = HostSession(settings=prepared.settings, log=prepared.log, env=env)
-    handle.stream.attach_durable(
-        lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
-    )
-    handle.env = replace(
-        env,
-        approval_gate=HostApprovalGate(handle),
-        question_gate=HostQuestionGate(handle),
-        stream=handle.stream,
-    )
-    # 本会话派生的子代理收尾时登记进列表（M12）；它们不占 `MAX_SESSIONS` 的额度。
-    handle.env.delegation.on_child_finished = lambda child_env: register_child_session(
-        state, child_env
-    )
-    prepared.log.subscribe(handle.publish_event)
-    state.sessions[prepared.log.session_id] = handle
-    return handle
+    return _wire_handle(state, prepared, env, created_at=datetime.now(UTC).isoformat())
 
 
 class HostApprovalGate:
@@ -651,17 +674,97 @@ def close_session(handle: HostSession) -> Failure | None:
     return None
 
 
-def resume_session(state: HostState, session_id: str) -> HostSession | Failure:
-    """把同一进程里已结束的会话重新置为 idle；不新建日志、不写 session/start。"""
+# `session/start` 里可以原样恢复成装配请求的设置：跨重启重装配从日志取值，
+# 不借重启进程的启动默认值（显式 `--workspace` 只影响围栏根，见 resume_session）。
+# 压缩参数只由配置层给、不进 `AssemblyRequest`，重装配按重启进程的配置取值。
+_RESUME_SETTING_FIELDS = (
+    "provider",
+    "base_url",
+    "model",
+    "api_key_env",
+    "max_steps",
+    "window",
+    "reserve",
+    "append_system_prompt",
+    "sandbox",
+    "approval",
+    "reasoning_effort",
+    "os_write_deny",
+)
+
+
+def resume_session(
+    state: HostState, session_id: str, environ: Mapping[str, str]
+) -> HostSession | Failure:
+    """同进程已结束的会话置回 idle；磁盘索引里的会话从日志重装配（跨重启）。
+
+    重装配零写盘：只 `EventLog.open` 续号，不补 `session/start`；首条新消息到达才续写。
+    索引只收尾部闭合（末条 `session/end`）的日志，硬杀未闭合日志走 404（缺口处理留 CLI
+    `--resume`）。
+    """
     handle = state.sessions.get(session_id)
-    if handle is None:
+    if handle is not None:
+        if handle.status != SESSION_ENDED:
+            return Failure("SESSION_BUSY", "只有已结束的会话可以 resume", EXIT_INVALID_ARGUMENT)
+        handle.status = SESSION_IDLE
+        handle.stopping = False
+        handle.ended_by_failure = False
+        handle.queue.clear()
+        return handle
+    if session_id not in state.index:
         return Failure("SESSION_NOT_FOUND", f"没有会话 {session_id}", EXIT_INVALID_ARGUMENT)
-    if handle.status != SESSION_ENDED:
-        return Failure("SESSION_BUSY", "只有已结束的会话可以 resume", EXIT_INVALID_ARGUMENT)
-    handle.status = SESSION_IDLE
-    handle.stopping = False
-    handle.ended_by_failure = False
-    handle.queue.clear()
+    return _reassemble_session(state, session_id, environ)
+
+
+def _reassemble_session(
+    state: HostState, session_id: str, environ: Mapping[str, str]
+) -> HostSession | Failure:
+    """从日志事实重建一个 idle 句柄：工作区/围栏/模型设置都取 `session/start`。"""
+    records = read_events(_session_dir_of(state.defaults) / f"{session_id}.jsonl")
+    if isinstance(records, LogReadFailure) or not records:
+        return Failure("LOG_UNREADABLE", f"读不出会话日志：{session_id}", EXIT_INTERNAL_ERROR)
+    start = next((record for record in records if record.type == "session/start"), None)
+    if start is None:
+        return Failure(
+            "SESSION_NOT_FOUND",
+            f"会话 {session_id} 的日志没有 session/start",
+            EXIT_INVALID_ARGUMENT,
+        )
+    log_workspace = start.payload.get("workspace")
+    fixed = state.fixed_workspace
+    if fixed is not None:
+        # 远程可达模式：围栏根固定为启动根；日志工作区不同就拒绝，不静默改根。
+        if not isinstance(log_workspace, str) or Path(log_workspace).resolve() != fixed.resolve():
+            return Failure(
+                "INVALID_ARGUMENT",
+                f"远程会话的工作区由启动期固定为 {fixed}",
+                EXIT_INVALID_ARGUMENT,
+            )
+        workspace: str | None = str(fixed)
+    else:
+        # loopback：不把日志值当显式 workspace 传下去——`assemble` 自己从日志读，
+        # 目录缺失才会按 `WORKSPACE_MISSING` 失败（显式 workspace 不做存在性检查）。
+        workspace = None
+    restored = {
+        key: start.payload[key]
+        for key in _RESUME_SETTING_FIELDS
+        if start.payload.get(key) is not None
+    }
+    prepared = assemble(
+        replace(state.defaults, resume=session_id, workspace=workspace, **restored),
+        environ,
+        entry=ENTRY_HOST,
+        allow_danger_full_access=state.allow_danger_full_access,
+        allow_auto_approval=state.allow_auto_approval,
+        write_deny_provider=state.write_deny_provider,
+    )
+    if isinstance(prepared, Failure):
+        return prepared
+    handle = _wire_handle(state, prepared, _session_env(prepared), created_at=start.ts)
+    # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
+    handle.turns = sum(1 for record in records if record.type == "turn/start")
+    handle.steps = sum(1 for record in records if record.type == "step/start")
+    handle.title = _title_from_records(records, session_id=session_id)
     return handle
 
 

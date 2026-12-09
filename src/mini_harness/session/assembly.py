@@ -84,6 +84,8 @@ class AssemblyRequest:
     append_system_prompt: str | None = None
     sandbox: str | None = None
     approval: str | None = None
+    # 只由配置文件给（CLI 没有 flag）；跨重启 resume 从日志恢复它的唯一通路。
+    reasoning_effort: str | None = None
     auto_approve: bool = False
     resume: str | None = None
     # OS 写拒绝开关（m15b）：CLI 的 `--os-write-deny`，默认关。
@@ -111,6 +113,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         append_system_prompt=args.append_system_prompt,
         sandbox=args.sandbox,
         approval=None,
+        reasoning_effort=getattr(args, "reasoning_effort", None),
         auto_approve=auto_approve,
         resume=getattr(args, "resume", None),
         os_write_deny=getattr(args, "os_write_deny", False),

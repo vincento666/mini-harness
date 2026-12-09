@@ -248,6 +248,7 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "TOO_MANY_SESSIONS": (429, "TOO_MANY_SESSIONS"),
     "SESSION_BUSY": (409, "SESSION_BUSY"),
     "SESSION_NOT_FOUND": (404, "SESSION_NOT_FOUND"),
+    "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
     "INTERNAL": (500, "INTERNAL"),
 }
@@ -277,6 +278,24 @@ def _cursor(request: web.Request) -> int | None:
     if _CURSOR_DIGITS.fullmatch(raw) is None:
         return None
     return int(raw)
+
+
+def _history_cursor(request: web.Request) -> int | None:
+    """只读回放的起点：`?from=N` 含 N（0 合法）；`Last-Event-ID: N` 是半开续读（只送 > N）。
+
+    与 `/events` 的 `?from=` 语义不同：历史回放要能用 `?from=0` 拿到含 `session/start`
+    的整份日志。非整数是 `None`（调用方回 400）。
+    """
+    raw = request.query.get("from")
+    from_query = raw is not None
+    if raw is None:
+        raw = request.headers.get("Last-Event-ID")
+    if raw is None:
+        return NO_CURSOR
+    if _CURSOR_DIGITS.fullmatch(raw) is None:
+        return None
+    value = int(raw)
+    return value - 1 if from_query else value
 
 
 def _snapshot_frame(payload: dict[str, object]) -> bytes:
@@ -349,6 +368,7 @@ class HostServer:
         )
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/projections/{{name}}", self._get_projection)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/events", self._events)
+        router.add_get(f"{SESSIONS_PATH}/{{session_id}}/history/events", self._history_events)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/artifacts", self._artifact_missing)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/artifacts/", self._artifact_missing)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/artifacts/{{path:.+}}", self._get_artifact)
@@ -649,7 +669,7 @@ class HostServer:
 
     async def _resume_session(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
-        resumed = resume_session(self._state, session_id)
+        resumed = resume_session(self._state, session_id, os.environ)
         if isinstance(resumed, Failure):
             return _failure_response(resumed)
         return web.json_response(resumed.view(), status=200)
@@ -713,6 +733,70 @@ class HostServer:
             return _error(404, "SESSION_NOT_FOUND", f"没有待决的问题：{question_id}")
         return web.json_response({"resolved": True}, status=200)
 
+    def _acquire_stream(self, session_id: str) -> bool:
+        """全局与每会话的 SSE 连接上限同档；读类与订阅类共用这一份计数。"""
+        if (
+            self._active_streams >= MAX_STREAMS
+            or self._session_streams.get(session_id, 0) >= MAX_SESSION_STREAMS
+        ):
+            return False
+        self._active_streams += 1
+        self._session_streams[session_id] = self._session_streams.get(session_id, 0) + 1
+        return True
+
+    def _release_stream(self, session_id: str) -> None:
+        self._active_streams -= 1
+        remaining = self._session_streams.get(session_id, 1) - 1
+        if remaining <= 0:
+            self._session_streams.pop(session_id, None)
+        else:
+            self._session_streams[session_id] = remaining
+
+    async def _history_events(self, request: web.Request) -> web.StreamResponse:
+        """只读回放：按游标送完请求时刻的 durable 记录，再发 `stream/end(history_complete)`。
+
+        读面与订阅面分离：不注册句柄、不订阅 observer、不跟随后续追加。`?path=` /
+        `?log=` 等查询串与请求体一律忽略——这里没有按路径读文件的入口。
+        """
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is not None:
+            path = handle.log.path
+        else:
+            if session_id not in self._state.index:
+                return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+            path = self._session_root / f"{session_id}.jsonl"
+        cursor = _history_cursor(request)
+        if cursor is None:
+            return _error(400, "INVALID_ARGUMENT", "游标必须是非负整数")
+        if not self._acquire_stream(session_id):
+            return _error(429, "TOO_MANY_STREAMS", "事件流连接数超过上限")
+        try:
+            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            origin = request.headers.get("Origin")
+            if origin is not None:
+                response.headers.update(_cors_headers(origin))
+            await response.prepare(request)
+            records = read_events(path)
+            if isinstance(records, LogReadFailure):
+                await _write_frame(
+                    response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                )
+                return response
+            after = cursor
+            try:
+                for record in records:
+                    if record.seq <= after:
+                        continue
+                    await _write_frame(response, sse_frame(record))
+                    after = record.seq
+                await _write_frame(response, stream_end_frame({"reason": "history_complete"}))
+            except (ConnectionResetError, TimeoutError):
+                return response
+            return response
+        finally:
+            self._release_stream(session_id)
+
     async def _events(self, request: web.Request) -> web.StreamResponse:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
@@ -721,13 +805,8 @@ class HostServer:
         cursor = _cursor(request)
         if cursor is None:
             return _error(400, "INVALID_ARGUMENT", "游标必须是非负整数")
-        if (
-            self._active_streams >= MAX_STREAMS
-            or self._session_streams.get(session_id, 0) >= MAX_SESSION_STREAMS
-        ):
+        if not self._acquire_stream(session_id):
             return _error(429, "TOO_MANY_STREAMS", "事件流连接数超过上限")
-        self._active_streams += 1
-        self._session_streams[session_id] = self._session_streams.get(session_id, 0) + 1
         events: asyncio.Queue[Any] | None = None
         pump: StreamPump | None = None
         try:
@@ -854,12 +933,7 @@ class HostServer:
                 handle.unsubscribe_events(events)
             if pump is not None:
                 pump.close()
-            self._active_streams -= 1
-            remaining = self._session_streams.get(session_id, 1) - 1
-            if remaining <= 0:
-                self._session_streams.pop(session_id, None)
-            else:
-                self._session_streams[session_id] = remaining
+            self._release_stream(session_id)
 
     async def bind(self) -> str | None:
         """绑定并开始接收连接；失败返回 detail（调用方映射成退出码 2）。
