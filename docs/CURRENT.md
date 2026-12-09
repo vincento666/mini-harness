@@ -125,3 +125,5 @@
 
 - **多用户形态（ADR-0059，2026-12-09 已裁，不排期）**：控制面 / 数据面分离——无状态 FastAPI 控制面（账号令牌、租户→host 粘性路由、静态 UI、流式 SSE 反代、限流；共享状态进 Redis/PG）+ 每租户一个 aiohttp `minihns host` 数据面进程（自带会话/队列/子进程/SSE，只绑 loopback/unix socket，**绝不 gunicorn 多 worker**）。**启动多用户仍须人重新裁决**：会话归属、每租户工作区/密钥/记忆隔离、审批归属、配额与审计（PRD D2 无限期后置），且 ADR-0046 子进程 env 清理为硬前置。组件/并发模型/瓶颈扩容/沙箱三级/Rust 判断见 `docs/analysis-web-shell-multiuser-2026-12-09.md` §3–§4，表在 `docs/roadmap.md`「多用户形态」节。
 - **uv.lock 镜像漂移（2026-12-09 裁决）**：pre-commit 的 `uv run` 会按本机阿里云镜像重解析 `uv.lock`（仅 registry URL 漂移、版本哈希不变）。**不提交镜像 lock**：每次提交后 `git checkout -- uv.lock` 还原；若要钉 index 另立小 change。
+
+- **多用户落地切片（C1–C6，2026-12-09 记账，全部未开工）**：C1 控制面骨架（FastAPI+uvicorn，单 host 反代）→ C2 租户与令牌（PG/Redis）→ C3 粘性路由 + 流式 SSE 反代 → C4 数据面编排（温池/重拉）→ C5 租户隔离（须人重新裁 D2，ADR-0046 先落）→ C6 沙箱强化（T1 容器+bwrap → T2 microVM/gVisor）。**只有决策与切片规划，无 change、无代码**；每片开工前须人显式放行，同一时刻只一片在飞。表在 `docs/roadmap.md`「多用户形态 · 落地切片」。

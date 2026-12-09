@@ -306,6 +306,21 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 完整组件图、并发模型、瓶颈与扩容、沙箱三级选型与代价见 `docs/analysis-web-shell-multiuser-2026-12-09.md` §3–§4；决策记录见 `docs/adr/0059-multiuser-control-plane-data-plane.md`。
 
+### 落地切片（C1–C6，全部**未开工**）
+
+**状态**：只有决策与切片规划，**没有 change、没有代码**。每片开工前须人显式放行（D2 多用户无限期后置）；同一时刻只允许一片在飞，前片的完成判据是后片的输入。
+
+| 片 | change（拟名） | 做什么 | 前置 | 完成判据（可验） |
+|---|---|---|---|---|
+| C1 | `web-control-plane-skeleton` | FastAPI + uvicorn 控制面：静态 UI 托管、`/api/*` 反代到**单个** host（单租户）、健康检查；host 不传 `--static-dir` | **人裁新增依赖**（FastAPI/uvicorn）+ 新 ADR；A⑤ capabilities 已落 | 经控制面访问全部既有路由行为与直连 host 逐点一致；反代 SSE 不缓冲（首帧延迟 ∥ 直连） |
+| C2 | `web-tenant-token` | 账号与令牌：签发/轮换/撤销、租户表、租户→host 映射（PG）；限流计数进 Redis | C1；PG/Redis 部署形态人裁 | 令牌撤销后 1 个请求内 401；跨租户访问他人会话 404（不泄露存在性） |
+| C3 | `web-sticky-routing` | 粘性路由 + 流式 SSE 反代（客户端断连即取消上游）+ 扩容/缩容时无活轮才摘流 | C2；A④ `host-history-access`（迁移需 resume） | 100 并发 SSE 经反代无缓冲、无串流；断连后上游 5s 内取消；会话 id 永远路由到同一 host |
+| C4 | `web-dataplane-orchestration` | 数据面编排：systemd 单元/容器模板、温池、健康探针、崩溃重拉、unix socket 或 loopback 绑定 | C3；`host-remote-deployment.md` 既有形态 | 杀 host 进程后 ≤N 秒新进程接管且已结束会话可 resume；温池命中冷启动 P95 < 阈值（人裁） |
+| C5 | `web-tenant-isolation` | 会话归属、每租户 workspace/密钥/记忆隔离、审批归属、配额与审计 | **人裁 D2 重新裁决**；ADR-0046 env 清理必须先落 | 跨租户密钥/记忆不可见（含 bash 子进程 env）；配额超限 429 且可审计 |
+| C6 | `web-sandbox-hardening` | T1 每租户容器 + bwrap 内层 → 需要时 T2 microsandbox/E2B Embed microVM 或 gVisor | C5；网络隔离选型人裁 | 租户代码无法读取他租户/宿主文件；无法外联（按策略）；逃逸测试集全拒 |
+
+**统一不做**：gunicorn 多 worker 跑 host；WebSocket mux；控制面持有会话状态；跨租户共享 host 进程。
+
 ## 第三阶段入口条件（无人值守）
 
 壳要跑无人值守任务时，**不能只靠 `approval: ask`**；入口条件写死：
