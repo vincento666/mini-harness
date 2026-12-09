@@ -9,6 +9,7 @@
 - [ ] 1.5 判据+实现：跨重启 resume 重装配（workspace/围栏恢复、seq 续号、重装配零写盘）
 - [ ] 1.6 判据+实现：硬杀日志不在索引不可 host resume；WORKSPACE_MISSING / INVALID_ARGUMENT 信封
 - [ ] 1.7 判据+实现：LOG_UNREADABLE → stream/end(error)；读类限流与 SSE 连接上限同档
+- [ ] 1.8 判据+实现：WORKSPACE_MISSING 409 进错误表；远程固定根与日志 workspace 冲突 400、不静默改根（复核 A 缺口）
 
 ## 2. 收尾
 

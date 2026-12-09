@@ -76,3 +76,27 @@ Host 在主动终止事件流时（日志读不动等持久化错误、会话删
 
 - **WHEN** 客户端收到 `stream/end` 后重连（带或不带 `Last-Event-ID`）
 - **THEN** 日志里没有 `stream/end` 记录；重放出来的 durable 帧序列不含它
+
+### Requirement: 错误是 JSON 信封
+
+除静态资源与工件路由的 405（正文为空）以及静态资源的 404（正文为空）外，宿主的错误响应 SHALL 是 `{"error": {"code": "...", "detail": "..."}}`，HTTP 状态与 `code` 固定对应：`INVALID_ARGUMENT` 400、`UNAUTHORIZED` 401、`FORBIDDEN` 403、`SESSION_NOT_FOUND` 404、`ARTIFACT_NOT_FOUND` 404、`SESSION_BUSY` 409、`WORKSPACE_MISSING` 409、`PAYLOAD_TOO_LARGE` 413、`UNSUPPORTED_MEDIA_TYPE` 415、`TOO_MANY_SESSIONS` 429、`TOO_MANY_STREAMS` 429、`RATE_LIMITED` 429、`INTERNAL` 500；`detail` MUST NOT 含密钥、Authorization 或完整日志行。
+
+#### Scenario: 未知会话是 404
+
+- **WHEN** 请求一个不存在的 32 位 id
+- **THEN** 返回 404 与 `SESSION_NOT_FOUND`，stderr 没有 traceback
+
+#### Scenario: 超限体量是 413
+
+- **WHEN** 请求体超过上限
+- **THEN** 返回 413 与 `PAYLOAD_TOO_LARGE`，不解析请求体、不写会话记录
+
+#### Scenario: 静态资源缺失是空正文 404
+
+- **WHEN** 启用静态资源后请求 `GET /assets/nope.js`
+- **THEN** 返回 404，正文为空，不回退 `index.html`
+
+#### Scenario: 工作区缺失是 409
+
+- **WHEN** 跨重启 resume 时日志里的工作区目录不存在（loopback-only 模式）
+- **THEN** 返回 409 与 `WORKSPACE_MISSING`，不登记活句柄、不写日志

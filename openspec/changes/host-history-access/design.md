@@ -16,11 +16,13 @@
 
 `POST /sessions/{id}/resume` 命中磁盘索引（ended）时：读索引条目 → 从日志 `session/start` 恢复 settings（workspace 绝对路径、围栏、模型组合）→ `assemble` 重建 `SessionEnv` → 登记 `HostState.sessions`（status=idle）→ 返回与同进程 resume 同形状视图。**重装配零写盘**；后续轮续写同一日志、seq 续号（`session-resume` 既有）。
 
-失败信封：工作区目录不存在 `409 WORKSPACE_MISSING`；日志缺 workspace 且请求未显式给 `400 INVALID_ARGUMENT`（与 CLI 退出码语义同构，映射到 HTTP 信封）。硬杀未闭合日志不在索引 → `404`（缺口处理留 CLI）。
+失败信封：工作区目录不存在 `409 WORKSPACE_MISSING`（进 host-api 错误表，复核 A 缺口）；日志缺 workspace 且请求未显式给 `400 INVALID_ARGUMENT`（与 CLI 退出码语义同构，映射到 HTTP 信封）。硬杀未闭合日志不在索引 → `404`（缺口处理留 CLI）。
+
+**远程固定工作区冲突（复核 A 补）**：远程可达模式下启动根固定（host-api 既有 Requirement），重装配 SHALL 以启动根为围栏根；日志 `session/start.workspace` 与启动根不同 SHALL `400 INVALID_ARGUMENT`（与 `POST /sessions` 换根同口径），MUST NOT 静默改根或落当前目录。loopback-only 模式按日志值恢复（目录不存在走 `409 WORKSPACE_MISSING`）。
 
 ## 2. 机制
 
-- `_history_events` handler：定位日志路径（活句柄取 `handle.log.path`，否则索引条目）→ `read_events` 全量读（v1）→ 按游标过滤逐条 yield → 收尾帧。不订阅 observer、不进 live 循环。
+- `_history_events` handler：定位日志路径（活句柄取 `handle.log.path`，否则索引条目）→ `read_events` 全量读（v1；与 DSH shipped JSONL backend「全读后按逻辑 offset 切片」同形，见 §4）→ 按游标过滤逐条 yield → 收尾帧。不订阅 observer、不进 live 循环。
 - 限流与连接上限：读类（与 `GET /events` 同档），不进变更类限流；SSE 连接上限计入既有全局/每会话上限。
 - resume 重装配复用 `session/assembly.py` 与 CLI `--resume` 的恢复逻辑（搬移不重写）；索引扫描逻辑不变。
 
@@ -30,15 +32,17 @@
 - 回放是**有界**的：只送请求时刻现存记录，不跟随后续追加（跟随是 `/events` 的职责）。
 - 幂等：同游标重连重放同序列；壳按 seq 去重。
 
-## 4. DSH 三层对照（结论同 proposal）
+## 4. DSH 三层对照（复核 A 纠锚后；一手 commit `da0d9842537f`）
 
 | 层 | DSH 一手 | mini | 结论 |
 |---|---|---|---|
-| 形状 | 四读面 prepare/load/inspect/readFrom | history=inspect+readFrom 合流；resume=prepare 减恢复 | aligned |
-| 机制 | readFrom seek 后缀 | read_events 全量后过滤 | simplified（代价 O(文件)/连接） |
-| 语义 | cold load 补合成闭合；live load 拒开放轮 | 索引只含 session/end 日志 → 无合成闭合；硬杀留 CLI | simplified |
+| 形状 | handle-based seam：`open(id,'read')` + `handle.read(offset?,length?)` 切片只读、不取写所有权；`stat`/`list` 免读日志；web session-query 读面（listEvents/readEvent）与订阅面（observeSession）分离 | history/events 只读逐条 SSE；磁盘索引≈list/stat；/events 订阅面独立 | **aligned** |
+| 机制 | shipped JSONL backend 全读后按逻辑 offset 切片（无物理 byte seek；seek 后缀仅 SQLite `loadStoredFrom`） | read_events 全量后游标过滤 | **aligned**（对 JSONL）；simplified 仅指无 revision token/偏移索引 |
+| 语义 | 冷恢复闭合在 provider open 路径；单写者所有权经 open(id,'write') 认领 | 索引只含 session/end 日志 → 零写盘重装配、无合成闭合；硬杀留 CLI | **simplified** |
 
-simplified 的代价：长会话/含 chunk 日志的回放连接成本线性于文件体积；缓解（偏移索引、snapshot 缓存）deferred 到性能 change，不在本 change 扩范围。
+**版本 skew 声明**：npm `@deepseek-ai/dsh-session-persistence@0.0.1-rc.1` 包文档的 id-addressed 四读面 `prepare/load/inspect/readFrom` 已被 note `2026-08-27-handle-based-session-persistence` 的 redesign 取代；初稿误锚旧包文档，本表以 master 形状为准。产品页引句未能一手核实，已撤锚。
+
+simplified 的代价：长会话/含 chunk 日志的回放连接成本线性于文件体积（DSH JSONL 同形，非 mini 独有退化）；缓解（偏移索引、snapshot 缓存）deferred 到性能 change，不在本 change 扩范围。
 
 ## 5. 被否备选
 

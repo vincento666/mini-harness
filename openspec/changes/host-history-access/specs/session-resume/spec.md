@@ -10,6 +10,8 @@ Host 的 `POST /sessions/{id}/resume` SHALL 覆盖**跨重启**路径：对磁�
 
 resume SHALL 从日志的 `session/start.workspace`（绝对路径）恢复会话工作区：显式 `--workspace` 优先于日志值。恢复的目录不存在时 SHALL 以 `WORKSPACE_MISSING`（CLI 退出码 1；Host 信封 `409`）失败；日志缺 `workspace` 字段且未显式给 `--workspace` 时 SHALL 以 `INVALID_ARGUMENT`（CLI 退出码 2；Host 信封 `400`）失败，MUST NOT 静默落到当前目录或新建默认工作区。
 
+Host 处于远程可达模式（启动期固定工作区根）时，重装配 SHALL 以启动固定根为围栏根；日志 `session/start.workspace` 与启动根不同 SHALL 以 `INVALID_ARGUMENT`（Host 信封 `400`）失败，MUST NOT 静默改根或落到当前目录（与 `POST /sessions` 换根拒绝同口径）。loopback-only 模式 SHALL 按日志值恢复（目录不存在走前述 `WORKSPACE_MISSING` 条款）。
+
 #### Scenario: resume 后 replay 仍相等
 
 - **WHEN** 对一个已完成 session resume 并追加一轮，再跑 `replay`
@@ -44,3 +46,13 @@ resume SHALL 从日志的 `session/start.workspace`（绝对路径）恢复会�
 
 - **WHEN** 一份无 `session/end` 的硬杀日志所在目录启动 host，客户端对其 id POST resume
 - **THEN** 404（不在索引）；CLI `--resume` 仍按缺口条款处理
+
+#### Scenario: 远程固定根与日志 workspace 冲突
+
+- **WHEN** 远程可达 host 以 `--workspace /srv/project` 启动，磁盘索引会话的日志 `session/start.workspace` 为 `/other`
+- **THEN** `POST /sessions/{id}/resume` 返回 400 `INVALID_ARGUMENT`，不登记活句柄、不写日志，围栏根不被改成 `/other`
+
+#### Scenario: 工作区目录缺失是 409
+
+- **WHEN** loopback-only host 重启后，索引会话的工作区目录已被移走，客户端 POST resume
+- **THEN** 返回 409 `WORKSPACE_MISSING`，不登记活句柄、日志零写入
