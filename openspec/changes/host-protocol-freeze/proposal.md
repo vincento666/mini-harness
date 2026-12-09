@@ -26,6 +26,8 @@
 
 ## 人裁项
 
+**裁决（2026-12-09，用户四项全按建议通过）**：1 收窄判据到端点/方法/鉴权/OPTIONS/HEAD/health；2 canonical 版本规则 + durable 升版 + 保留 delta + 同时命中取破坏性；3 按现状冻结 OPTIONS 204 / HEAD 200 / 静态不回退 / SESSION_BUSY 双映射；4 批准进入 apply。下列原条目留档。
+
 1. **冻结的产物形态**：建议「规格 + ADR + 黑盒契约判据」，不加运行时代码、不新增 `/protocol` 端点。备选：只写文档不立判据（无法防漂移，不推荐）。
 2. **破坏性变化的判定**：同意 §2 的 canonical 文本（含「新增 durable 事件类型 = 破坏性」与「同时命中时取破坏性」）。这是壳与内核的硬边界。
 3. **ephemeral delta 去留**：建议保留 `model/delta` / `reasoning/delta` 为 v1 live-only 帧，删除另立破坏性 change（ADR-0058 遗留）。
