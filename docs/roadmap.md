@@ -273,19 +273,21 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 | 阶段 | change | 做什么 | 依赖 / 判据 |
 |---|---|---|---|
-| **P1 壳前** | 壳 A 账三件 + reducer 契约 | 静态资源（✅ `host-static-assets`）、工件只读端点、会话标题；结果映射与未知帧忽略 | 无；A 账判据 |
-| **P1 壳前** | `host-single-user-remote` | TLS/反代、token 头与轮换、Origin/CSRF、限流、连接与体量上限 | 非 loopback 暴露前 |
-| **P1 壳前** | `m15b-write-deny` | 绑非 loopback 前的文件写拒绝与路径边界 | PRD C 账硬门槛 |
-| **P2 壳前** | `session-stream` | 会话层统一 `StreamChunk`（`block-start` / `text-delta` / `reasoning-delta` / `tool-call-delta` / `block-end`）；chat/run/serve/host 全部改为消费同一条流；chat 与 `run --stream` 共用终端渲染与 tool observer；`serve --stream` 提供与 host 等价的帧序列 | 本件 `tool-args-streaming` 后；入口对齐判据 |
-| **P3 壳前** | `durable-stream-chunks` | 同一信封落日志、支持 `seq` 回放；保留/折叠/脱敏；复审 ADR-0032 | 人裁日志协议；单用户远程重连的前置 |
-| **壳前收口** | `host-protocol-freeze` | 冻结宿主协议 v1：端点、帧、状态码、`features` 语义 | 必须在 `session-stream` 与 durable 形状定稿之后 |
+| **P1 壳前** | 壳 A 账五件 + reducer 契约 | 静态资源（✅ `host-static-assets`）、工件只读端点（✅ `host-artifact-read`）、会话标题（✅ `host-session-title`）、**历史访问（`host-history-access`，2026-12-09 提案待人审）**、**capabilities（`host-capabilities`，2026-12-09 提案待人审）**；结果映射与未知帧忽略 | 无；A 账判据 |
+| **P1 壳前** | `host-history-access` | 已结束会话只读 events 端点（按游标逐条 SSE，不恢复/不发布活会话/不写日志）+ 跨重启 resume 索引重装配（只面向有 `session/end` 的日志）；S4 回看闭环与多用户故障转移共同前置 | PRD v0.8 D2/OQ15；人裁：与「不提供原始日志下载」契约划界；DSH 四读面对照 |
+| **P1 壳前** | `host-capabilities` | `/health` 增 `capabilities`：allow 开关 / max_sessions / queue_depth / approval_timeout / features；UI 事前禁用非法预设 | PRD v0.8 OQ16；人裁：公开契约新增字段 |
+| **P1 壳前** | `host-single-user-remote` ✅ | TLS/反代、token 头与轮换、Origin/CSRF、限流、连接与体量上限（2026-12-08 已落） | 非 loopback 暴露前 |
+| **P1 壳前** | `m15b-write-deny` ✅ | 绑非 loopback 前的文件写拒绝与路径边界（2026-12-08 已落，远程强制开启） | PRD C 账硬门槛 |
+| **P2 壳前** | `session-stream` ✅ | 会话层统一 `StreamChunk`（`block-start` / `text-delta` / `reasoning-delta` / `tool-call-delta` / `block-end`）；chat/run/serve/host 全部改为消费同一条流；chat 与 `run --stream` 共用终端渲染与 tool observer；`serve --stream` 提供与 host 等价的帧序列（2026-12-09 已合入） | 本件 `tool-args-streaming` 后；入口对齐判据 |
+| **P3 壳前** | `durable-stream-chunks` ✅ | 同一信封落日志、支持 `seq` 回放；保留/折叠/脱敏；复审 ADR-0032（2026-12-09 已合入，ADR-0058 接替） | 人裁日志协议已决；单用户远程重连的前置 |
+| **壳前收口** | `host-protocol-freeze` | 冻结宿主协议 v1：端点、帧、状态码、`features` 语义 | 必须在 `session-stream`、durable 形状与 **A④⑤** 定稿之后 |
 | **取消** | `host-tool-delta-frames` / `stream-chunk-envelope` / `host-stream-chunks` | 原独立帧与分步方案 | 合并进 `session-stream`，不单立 |
 | **P4 壳后** | `tool-presenters` / `tool-args-summary` | `presentCall/presentResult`、工具摘要 | 工具数量增长或外部工具 |
 | **P4 壳后** | `run-tool-args-streaming` / `tool-output-deltas` / jobs-queue / 子会话实时流 | CLI 观感、执行输出、后台任务、子会话 | 触发式 |
-| **P4 / 触发式** | B 账 10 条 | steer、会话归档、队列编辑、`@` 文件、usage API、capabilities、子会话三件套、内容搜索、ticket、max output tokens | 见 `docs/CURRENT.md` B 账；触发条件到了再裁 |
-| **条件项** | C 账内核缺口 | M15b 已列 P1；子进程环境清理 ADR-0046、bash CAS ADR-0047、无人值守条件 | 见 `docs/CURRENT.md` C 账；不阻塞 v1，逐项补 |
+| **P4 / 触发式** | B 账 9 条 | steer、会话归档、队列编辑、`@` 文件、usage API、子会话三件套（只读历史部分由 A④ 覆盖）、内容搜索、ticket、max output tokens；另记触发式候选：工作区变更真相端点、HTML 工件 sandboxed iframe、通知/移动审批 P1.5（OQ17） | 见 `docs/CURRENT.md` B 账；触发条件到了再裁 |
+| **条件项** | C 账内核缺口 | M15b ✅ 已落 P1；子进程环境清理 ADR-0046（多用户硬前置）、bash CAS ADR-0048、无人值守条件（审批归属/配额） | 见 `docs/CURRENT.md` C 账；不阻塞 v1，逐项补 |
 
-**判定**：壳 v1 的前置是 P1 + `session-stream` + `durable-stream-chunks` + `host-protocol-freeze` 与单用户远程安全；多用户**不排期**，P4 不阻塞 v1。参数增量可回放只在 durable 阶段做一次，不另做 ring buffer。
+**判定**：壳 v1 的前置是 P1（含 **A④ `host-history-access` 与 A⑤ `host-capabilities`**）+ `session-stream` ✅ + `durable-stream-chunks` ✅ + `host-protocol-freeze` 与单用户远程安全 ✅；多用户**不排期**，P4 不阻塞 v1。参数增量可回放只在 durable 阶段做一次，不另做 ring buffer。多用户启动时的架构方案（控制面/数据面分离、每租户一 host 进程、沙箱分级、Rust 判断）见 `docs/analysis-web-shell-multiuser-2026-12-09.md`，仅人重新裁决后启用。
 
 ## 第三阶段入口条件（无人值守）
 
