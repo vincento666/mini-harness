@@ -102,3 +102,40 @@
    - 基线规格：`openspec/specs/host-api/spec.md` 鉴权豁免场景（L237-249）、会话上限（L295-307）、错误信封（L309-311）。
 
 **未核实 / 无对照声明**：DSH 一手资料未核实到「服务端启动期 allow 开关布尔值（如 server allows danger-full-access）经 health/info 端点暴露给客户端」的对照；与提案「服务端 allow 开关暴露面无对照」的断言在该层级上成立。DSH 侧存在的对照是预设目录选项经 `session.permissions` RPC 可见（见引用 4），与 mini 的 allow 布尔 + 数值上限暴露面不是同一形状。
+
+---
+
+## 第二轮闭合复核（对照 dd0ec43）
+
+- **复核日期**：2026-12-09
+- **对照尖端**：分支 `change/host-capabilities`，提交 `538b094`（第一轮修正）+ `d3cb223`（产物归档）+ `dd0ec43`（UAT 骨架）；基线 main 对照提交 `9b240f4`。
+- **范围**：仅核对第一轮 M1/M2/m1–m9 闭合与新增 delta 自洽性；不重跑十项全表。第一轮全文逐字保留于上节。
+- **round-2 verdict**：**PASS**（M1/M2 闭合；m1–m9 闭合；1 条 open minor N1 + 1 条观察 N2，非阻塞）。
+
+### 1. 逐条闭合表
+
+| 第一轮条目 | 结论 | 证据（新尖端 文件:节 / 原句） |
+|---|---|---|
+| M1 DSH 一手锚点错位/失据 | **closed** | 新锚点三处均在 DSH master `da0d9842537f` 实测存在（HTTP 200）：① `.agents/notes/archived/feature/2026-07-23-web-permission-and-approval.md`（含 `session.permissions` / `session.setPermission` / `PermissionOption` / `permissionPresets` / `approvalPolicy` / `workspace-write`）；② `packages/client/ui-permission-presets/README.md`；③ `packages/sandbox/sandbox-policy/README.md`。`proposal.md`「DSH 对齐」段保留纠锚声明（`dsh-agent-preset` 实为插件名册、master 树内无 `standard.patch.yml`；权限提交不在 `ui-conversation`）；`design.md` §4 表改用上述新锚点。双轴映射依据：note 1 boot 默认 `mode` + `approvalPolicy`，source 3 fail-safe `read-only`。 |
+| M2 `approval_timeout_seconds` 类型契约与代码不符 | **closed** | 三处写死一致：`proposal.md` What Changes「装配时显式 `int()` 转换，序列化为整数 `300`；spec 与判据按 int 断言」；`design.md` §1 表「float `300.0` → 装配时 `int()` 转整数」；`verification-contract.md` 行为 2 / 判据 2「`approval_timeout_seconds` 为 int `300`（非 `300.0`）」；`specs/host-api/spec.md` Requirement 段「源常量为 float 时 SHALL 显式转整数后序列化」+「默认 capabilities」Scenario「整数 `300`（非 `300.0`）」。注：人裁项 4（int vs number）仍待人签确认，属 pending 人裁，非契约缺口。 |
+| m1 `queue_depth` 来源归因 | **closed** | `design.md` §1 表：「`submit_message` 隐式深度 1（`session/host.py:519-533`：队列非空即 `SESSION_BUSY`），**无命名常量**（复核 m1）」。 |
+| m2 提案 Why 现状描述不准 | **closed** | `proposal.md` Why：「现状 `GET /health` 只给 `protocol` / `sessions` / `features`（`cli/host.py:435-442`）……既有 `sessions` 计数字段**保留不动**（复核 m2）」。 |
+| m3 MUST NOT「路径」无判据 | **closed** | `verification-contract.md` 行为 4 / 判据 4「另断言响应全文不含启动 `--workspace` 的绝对路径形态（复核 m3）」；spec「附加字段不破坏旧客户端」Scenario 含「工作区绝对路径」；坏法清单第 6 条（路径漏进响应）。 |
+| m4 密钥扫描缺注入约定 | **closed** | 判据 4「测试环境**注入已知密钥值**（如 `MINIHNS_TEST_SECRET=known-canary-…`）与 token 后断言响应全文不含该值（复核 m4）」；UAT 骨架场 0 注入 `MINIHNS_TEST_SECRET`、场 4 扫描该值。 |
+| m5 判据 3「流程不红」表述模糊 | **closed** | 判据 3「断言响应 `protocol` / `features` / `sessions` 与改动前 fixture 逐点相同（字段名、值、顺序）；去掉「流程不红」措辞（复核 m5）」。 |
+| m6 错误码分组不精确 | **closed** | `design.md` §3：「`SESSION_BUSY` 按错误信封为 **409**、仅 `/messages` 消息路径映射 **429**（`cli/host.py:628-630`，复核 m6 拆分）」。 |
+| m7 字段命名 / 位置与基线漂移 | **closed** | main `9b240f4` 基线已同步：`docs/roadmap.md:278` 用 `approval_timeout_seconds`（int 写死）、`features` 保持顶层；`docs/prd-web-shell.md:648` OQ16 同口径。提案人裁项 3 列「命名与位置对齐基线」待裁确认。 |
+| m8 Bearer 问答措辞歧义 | **closed** | `design.md` §2：「`/health` 现状免 Bearer（`cli/host.py:410` 守卫豁免 `HEALTH_PATH`），本 change **不改鉴权口径**（复核 m8 直述）」。 |
+| m9 行为 1 ↔ 判据 1 覆盖不对称 | **closed** | 契约行为 1「各字段与启动 flags/常量逐点相等，含反向（未开 flag 为 false）」；判据 1 补反向断言「再以默认 flags 起 → 两 allow 布尔均 false（反向断言，复核 m9）」。 |
+
+### 2. 新增 delta 自洽性
+
+- **design §3.1 成本 / 收益**：收益五条（异常回归、affordance/无障碍、客户端常量单一真源、同 fail-loud 模式零新机制、安全 posture 不变）与代价五条（契约面 +1、快照陈旧、配置披露、测试负担、过度暴露纪律）内部自洽；代价③「多用户须按租户 scope」标注为追加设计、引分析报告，与 v1 单用户远程定位不冲突。未引入超出 proposal / roadmap / 一手资料的新需求。
+- **design §6 与 OQ18 关系**：与 `docs/prd-web-shell.md` OQ18 注记一致——capabilities 只报告现值；若 OQ18 裁为可配置或无限挂起，本字段随之报告配置值；无限挂起表示法（`0` / `null`）随 OQ18 另裁、不在本 change 定；SSE 心跳属传输层保活，与审批寿命、capabilities 均无关。无冲突。
+- **UAT 骨架**（`docs/verification/host-capabilities-uat.md`）：场 1–5 与契约行为 1–4 对齐（默认值、allow 正反向、附加兼容逐点、泄漏扫描含路径、陈旧缓存重读）；执行者/判决者非实现者声明在位；观察表待填，符合「观察表没填完不得归档」。骨架阶段未发现新 gap。
+- **基线冲突核对**：spec delta 保留 `protocol=1` / `features=["delta","chunks"]` / 既有 `sessions` 字段；与 main 基线 `host-api`「health 报告流式能力」Requirement、错误信封（`INVALID_ARGUMENT` 400 / `TOO_MANY_SESSIONS` 429 / `SESSION_BUSY` 409）无冲突。
+
+### 3. 仍 open 的 minor（供任务方补，非阻塞）
+
+- **N1（minor）**：`design.md` §3 新增「陈旧缓存处置：壳启动读一次、**重连必须重读 `/health`**」，但契约可观察行为清单（行为 1–4）与判据表未列入该处置；当前仅 UAT 骨架场 5 覆盖。建议二选一：① 契约补一条快照重读行为 + seam ⑥ 判据；② design 注明该处置属壳侧实现、不进本 change 的 seam ⑥ 判据（host 每次 GET 即报当前快照，服务端侧无陈旧问题）。
+- **N2（观察，minor）**：§3.1 代价③「多用户按租户 scope」属 deferred 追加设计，建议在非目标或 ADR 记一笔触发条件（多用户 / 多租户启动时），避免事后遗忘；本轮不做。
