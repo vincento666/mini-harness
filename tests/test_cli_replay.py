@@ -115,6 +115,39 @@ async def test_replay_is_equal_with_and_without_streaming(tmp_path: Path) -> Non
         assert "REPLAY_MISMATCH" not in replay.stderr
 
 
+def test_replay_and_fold_ignore_assistant_chunks(tmp_path: Path) -> None:
+    """chunk 是过程事实：`replay` 与 `fold` 不把它当消息，去掉后结果逐点相同。"""
+    entries = [{"content": "你好", "deltas": ["你", "好"], "finish_reason": "stop"}]
+    fixture = tmp_path / "chunks.json"
+    fixture.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+
+    run = _cli(
+        "run",
+        "-p",
+        "任务",
+        "--provider",
+        "mock",
+        "--stream",
+        "--events",
+        "jsonl",
+        "--fixture",
+        str(fixture),
+        cwd=tmp_path,
+    )
+    assert run.returncode == 0, run.stderr
+    log_path = next((tmp_path / "sessions").glob("*.jsonl"))
+    session_id = log_path.stem
+    records = read_events(log_path)
+    assert any(record.type == "assistant/chunk" for record in records)
+
+    without_chunks = [record for record in records if record.type != "assistant/chunk"]
+    assert fold(records).messages == fold(without_chunks).messages
+
+    replay = _cli("replay", session_id, cwd=tmp_path)
+    assert replay.returncode == 0, replay.stderr
+    assert "REPLAY_MISMATCH" not in replay.stderr
+
+
 def test_replay_final_context_matches_the_recorded_context_assembled(tmp_path: Path) -> None:
     session_id, log_path = _run_once(tmp_path)
     recorded = _recorded_contexts(log_path)[-1]

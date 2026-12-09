@@ -69,18 +69,12 @@ def delta_frame(payload: dict[str, object]) -> bytes:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
 
-def chunk_frame(chunk: StreamChunk) -> bytes:
-    """`model/chunk`：会话层 chunk 的 SSE 编码，无 `id`、不参与 `Last-Event-ID`。"""
-    return (
-        f"event: model/chunk\ndata: {json.dumps(chunk.payload(), ensure_ascii=False)}\n\n"
-    ).encode()
-
-
 class DeltaProjection:
-    """把一条 chunk 投影成兼容 delta 帧 + `model/chunk` 帧；不持有计数。
+    """把一条 chunk 投影成兼容 delta 帧；不持有计数。
 
     兼容帧的 `index` 取 chunk 的 `legacy_index`（生产者在会话级计数），所以中途
-    连接的客户端不会从 0 重来（design D3）。
+    连接的客户端不会从 0 重来（design D3）。P3 起 chunk 本身是 durable 帧，这里
+    只负责兼容 `model/delta` / `reasoning/delta`；块边界与工具片段不投影。
     """
 
     def frames(self, chunk: StreamChunk) -> list[bytes]:
@@ -92,8 +86,7 @@ class DeltaProjection:
                         "index": chunk.legacy_index,
                         "text": chunk.text,
                     }
-                ),
-                chunk_frame(chunk),
+                )
             ]
         if chunk.type == "reasoning-delta":
             return [
@@ -104,10 +97,9 @@ class DeltaProjection:
                         "text": chunk.text,
                         "kind": "reasoning",
                     }
-                ),
-                chunk_frame(chunk),
+                )
             ]
-        return [chunk_frame(chunk)]
+        return []
 
 
 class StreamPump:

@@ -851,8 +851,8 @@ def test_the_event_stream_mixes_durable_and_delta_frames(tmp_path: Path) -> None
         _stop(process)
 
 
-def test_host_emits_model_chunks_before_tool_call(tmp_path: Path) -> None:
-    """`model/chunk` 在 `tool/call` 之前到达；帧无 `id`、不落日志；兼容 reasoning 帧仍在。"""
+def test_host_emits_durable_assistant_chunks_before_tool_call(tmp_path: Path) -> None:
+    """`assistant/chunk` 在 `tool/call` 之前到达；帧带 `id=seq` 并落日志；兼容 reasoning 帧仍在。"""
     session_dir = tmp_path / "sessions"
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -904,13 +904,24 @@ def test_host_emits_model_chunks_before_tool_call(tmp_path: Path) -> None:
                         break
 
         events = [frame["event"] for frame in frames]
-        chunk_indexes = [index for index, name in enumerate(events) if name == "model/chunk"]
+        chunk_indexes = [index for index, name in enumerate(events) if name == "assistant/chunk"]
         assert chunk_indexes
         assert events.index("model/request") < chunk_indexes[0]
         assert chunk_indexes[-1] < events.index("tool/call")
-        assert all("id" not in frame for frame in frames if frame["event"] == "model/chunk")
+        chunk_records = [
+            json.loads(frame["data"]) for frame in frames if frame["event"] == "assistant/chunk"
+        ]
+        assert all(
+            str(record["seq"]) == frame["id"]
+            for record, frame in zip(
+                chunk_records,
+                [frame for frame in frames if frame["event"] == "assistant/chunk"],
+                strict=True,
+            )
+        )
+        assert all(record["type"] == "assistant/chunk" for record in chunk_records)
 
-        chunks = [json.loads(frame["data"]) for frame in frames if frame["event"] == "model/chunk"]
+        chunks = [record["payload"] for record in chunk_records]
         tool_deltas = [chunk for chunk in chunks if chunk["type"] == "tool-call-delta"]
         assert tool_deltas == [
             {
@@ -934,8 +945,9 @@ def test_host_emits_model_chunks_before_tool_call(tmp_path: Path) -> None:
         assert all(item["kind"] == "reasoning" for item in reasoning)
         assert all("id" not in frame for frame in frames if frame["event"] == "reasoning/delta")
 
-        log = session_dir / f"{session_id}.jsonl"
-        assert "model/chunk" not in log.read_text(encoding="utf-8")
+        log_text = (session_dir / f"{session_id}.jsonl").read_text(encoding="utf-8")
+        assert '"type": "assistant/chunk"' in log_text
+        assert "model/chunk" not in log_text
     finally:
         _stop(process)
 
@@ -952,9 +964,6 @@ def _normalized_frames(frames: list[dict[str, str]]) -> list[tuple[str, object]]
         if frame["event"] in {"session/start", "user/message", "context/assembled"}:
             continue
         data = json.loads(frame["data"])
-        if frame["event"] == "model/chunk":
-            normalized.append((frame["event"], data))
-            continue
         data.pop("session_id", None)
         data.pop("ts", None)
         data.pop("seq", None)

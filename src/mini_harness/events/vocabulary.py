@@ -13,6 +13,7 @@ CONCRETE_EVENT_TYPES: frozenset[str] = frozenset(
         "step/end",
         "context/assembled",
         "memory/loaded",
+        "assistant/chunk",
         "model/request",
         "model/retry",
         "model/attempt",

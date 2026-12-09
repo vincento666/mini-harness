@@ -909,6 +909,7 @@ async def _recover_overflowed_request(
     failure: ProviderFailure,
     retry_events: Sequence[tuple[str, dict[str, Any]]],
     components: SessionComponents,
+    producer: ChunkProducer | None = None,
     on_delta: DeltaSink | None = None,
     delta_state: DeltaState | None = None,
     on_reasoning: ReasoningSink | None = None,
@@ -931,8 +932,12 @@ async def _recover_overflowed_request(
         components=components,
     )
     if isinstance(compacted, (LogWriteFailure, LogReadFailure)):
+        if producer is not None:
+            await producer.close()
         return _turn_failure(compacted, steps)
     if isinstance(compacted, ProviderFailure):
+        if producer is not None:
+            await producer.close()
         return await _provider_error(log, step_id, compacted, steps, [])
 
     reread = read_events(log.path)
@@ -944,6 +949,8 @@ async def _recover_overflowed_request(
         for event in reread
     )
     if not compacted_here:
+        if producer is not None:
+            await producer.close()
         return await _context_overflow(
             log,
             step_id,
@@ -967,6 +974,8 @@ async def _recover_overflowed_request(
         ],
     )
     if written is not None:
+        if producer is not None:
+            await producer.close()
         return _turn_failure(written, steps)
 
     # 重试是另一次 generate：本步的增量事实从头算（design D6 的「含压缩重试」）。
@@ -984,6 +993,8 @@ async def _recover_overflowed_request(
     )
     attempts = _retry_events(step_id, generated)
     if isinstance(generated, ProviderFailure):
+        if producer is not None:
+            await producer.close()
         if components.failure.is_overflow(generated):
             return await _context_overflow(
                 log,
@@ -1544,6 +1555,24 @@ async def _run_steps(
             if isinstance(generated, ProviderFailure) and env.components.failure.is_overflow(
                 generated
             ):
+                if producer is not None and producer.emitted:
+                    # 已经吐过 chunk：再重试会让两次 attempt 的片段混进同一个块。
+                    await producer.close()
+                    return await _context_overflow(
+                        log,
+                        step_id,
+                        steps,
+                        f"流式已产生增量，不再压缩重试：{generated.detail}",
+                        retry_events,
+                    )
+                if producer is not None:
+                    # attempt 1 没有 chunk：关掉它，重试换一个新的生产者与块计数。
+                    await producer.close()
+                    assert env.stream is not None
+                    producer = ChunkProducer(env.stream, step_id)
+                    text_sink, reasoning_sink, tool_sink = _capture_sinks(
+                        capture, producer, delta_state
+                    )
                 # provider 报出的超限先压一次再重试一次；救不动时与估算兜底同一个结果
                 # （不变量 D）：不写 `error/model`。
                 recovered = await _recover_overflowed_request(
@@ -1558,6 +1587,7 @@ async def _run_steps(
                     failure=generated,
                     retry_events=retry_events,
                     components=env.components,
+                    producer=producer,
                     on_delta=text_sink,
                     delta_state=delta_state,
                     on_reasoning=reasoning_sink,
@@ -1570,6 +1600,9 @@ async def _run_steps(
             # 成功、失败、取消三条路都在这里收块：只发 block-end，不补 delta（design D3）。
             if producer is not None:
                 await producer.close()
+
+        if env.stream is not None and env.stream.write_failure is not None:
+            return _turn_failure(env.stream.write_failure, steps)
 
         if isinstance(generated, ProviderFailure):
             if generated.code == "PROVIDER_ABORTED" and env.stream is not None and cancel.is_set():
