@@ -611,7 +611,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 
 | 层 | 项 | 处置 |
 |---|---|---|
-| **A 壳前必须补（5 条协议改动，各立 change）** | ① ✅ 静态资源只读路由（OQ3）；② ✅ 工件/文件只读端点（OQ4）；③ ✅ 会话标题摘要（OQ2）；④ **历史访问：已结束会话只读 events + 跨重启 resume 重装配（OQ15，`host-history-access`，2026-12-09 提案待人审）**——S4 回看闭环与多用户故障转移的共同前置；⑤ **server capabilities 暴露（OQ16，`host-capabilities`，2026-12-09 提案待人审）**——allow 开关/会话上限/队列深度/审批超时事前可知 | ①–③ 已落；④⑤ 随 S0/S4 验收前落 |
+| **A 壳前必须补（5 条协议改动，各立 change）** | ① ✅ 静态资源只读路由（OQ3）；② ✅ 工件/文件只读端点（OQ4）；③ ✅ 会话标题摘要（OQ2）；④ ✅ 历史访问（OQ15，`host-history-access`，2026-12-09 已归档）——S4 回看闭环与多用户故障转移的共同前置；⑤ ✅ server capabilities 暴露（OQ16，`host-capabilities`，2026-12-09 已归档）——allow 开关/会话上限/队列深度/审批超时事前可知 | ①–⑤ 全部已落；另 `host-protocol-freeze` 与 `host-approval-timeout` 已落 |
 | **B 记账不阻塞 v1（9 条）** | Steer（OQ9）、归档（OQ10）、队列操作（OQ11）、`@` 文件浏览（OQ5）、usage API（F12 P2）、**子会话访问三件套（OQ13：运行中登记 + 事件发布订阅 + 免 resume 只读历史——Trae 内嵌实时流的前置；其中只读历史部分由 A④ 通用化覆盖）**、内容搜索、一次性 ticket（OQ8）、max output tokens（OQ14）；另记触发式候选：工作区变更真相端点（D7）、HTML 工件 sandboxed iframe 预览（D8）；**通知与移动审批已裁进 P1.5（OQ17，2026-12-09）**；**审批超时可配置已裁（OQ18，2026-12-09，须另立 change）** | 触发条件到了再裁 |
 | **C 内核侧仍不足** | 宿主协议 v1 未冻结（R1）；✅ M15b 文件写拒绝已落（2026-12-08，远程强制开启）；子进程环境未清理（ADR-0046，密钥对 bash 可见）；bash 绕过记忆 CAS（ADR-0048 取代 0047，人裁接受）；无人值守入口条件未满足（M15a/M15b 已过，审批归属与配额未做） | 壳 v1 定位有人值守个人壳，均不阻塞；壳后逐项补 |
 | **D1 v1 单用户远程（2026-12-07 人裁新增）** | ✅ `host-single-user-remote`、✅ `m15b-write-deny` 已落（2026-12-08）；未冻结宿主协议（R1）；多设备/重连靠 durable chunks（✅ P3 已落，收尾四项待做） | **v1 前必须**：`host-protocol-freeze` + A④⑤ |
@@ -714,7 +714,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 | `GET …/projections/todos` | Todo 面板兜底拉取（SSE 帧主、REST 兜底） |
 | `GET …/events?snapshot&from` | 画布数据主干（F3/F4/F13/F14；仅活句柄） |
 | `GET\|HEAD …/artifacts/{path}` | 工件/文件只读浏览（F10，✅ `host-artifact-read`） |
-| `GET …/history/events?from`（提案） | 已结束会话只读回放（OQ15，`host-history-access` 待人审） |
+| `GET …/history/events?from` | 已结束会话只读回放（OQ15，✅ `host-history-access`） |
 
 ## 附录 C：与 WorkBuddy 截图的逐区对照
 

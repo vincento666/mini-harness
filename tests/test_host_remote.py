@@ -239,6 +239,15 @@ def test_identical_rotation_tokens_are_rejected(tmp_path: Path) -> None:
     assert "INVALID_ARGUMENT" in result.stderr
 
 
+def test_a_short_token_is_rejected_before_bind(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    env = _host_env(MINIHNS_HOST_TOKEN="x" * 31)
+    result = _cli("host", "--http", "--session-dir", str(sessions), cwd=tmp_path, env=env)
+    assert result.returncode == 2
+    assert "短于 32" in result.stderr
+    assert not sessions.exists() or not list(sessions.iterdir())
+
+
 def test_rotation_window_accepts_both_tokens(tmp_path: Path) -> None:
     port = _free_port()
     process = _start_host(
