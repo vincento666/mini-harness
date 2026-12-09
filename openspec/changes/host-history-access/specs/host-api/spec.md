@@ -4,7 +4,7 @@
 
 ### Requirement: 只读事件回放
 
-`GET /sessions/{id}/history/events` SHALL 是只读 SSE：对任意有日志的会话（活句柄、已结束句柄、跨重启后的磁盘索引条目）按 seq 顺序逐条送 durable 记录，帧的 `id` 是该记录 `seq`、`event` 是类型、`data` 是整行记录 JSON（与 `/events` 的 durable 帧同编码）。**活会话 SHALL 可回放**（读面与订阅面分离：回放只读已落盘 durable 记录，不接管、不续流；未完成步骤的过程不承诺，与 snapshot 口径一致）；该条已由人裁项 4 于 2026-12-09 裁定开放。游标来自 `?from=` 或 `Last-Event-ID`（半开区间，`0` 合法，负数与非整数 `400 INVALID_ARGUMENT`）。送完请求时刻现存记录后 SHALL 发 `stream/end`（`reason=history_complete`）再关闭响应。该端点 MUST NOT 追加日志、MUST NOT 改变会话 status 或 `last_seq`、MUST NOT 注册活句柄、MUST NOT 发 ephemeral 帧或 snapshot、MUST NOT 接受日志路径参数（含查询串、请求体或任何等价的按路径读入口）。鉴权与来源栅栏同既有端点；限流归读类（不进变更类限流），SSE 连接计入既有上限。未知 id SHALL `404 SESSION_NOT_FOUND`；日志读不动 SHALL 发 `stream/end(reason=error, code=LOG_UNREADABLE)` 后关闭。
+`GET /sessions/{id}/history/events` SHALL 是只读 SSE：对任意有日志的会话（活句柄、已结束句柄、跨重启后的磁盘索引条目）按 seq 顺序逐条送 durable 记录，帧的 `id` 是该记录 `seq`、`event` 是类型、`data` 是整行记录 JSON（与 `/events` 的 durable 帧同编码）。**活会话 SHALL 可回放**（读面与订阅面分离：回放只读已落盘 durable 记录，不接管、不续流；未完成步骤的过程不承诺，与 snapshot 口径一致）；该条已由人裁项 4 于 2026-12-09 裁定开放。游标来自 `?from=` 或 `Last-Event-ID`：`?from=N` 从 seq N 起（含 N，`0` 是合法起点，用来拿整份日志）；`Last-Event-ID: N` 是半开续读（只送 seq > N）；负数与非整数 `400 INVALID_ARGUMENT`。送完请求时刻现存记录后 SHALL 发 `stream/end`（`reason=history_complete`）再关闭响应。该端点 MUST NOT 追加日志、MUST NOT 改变会话 status 或 `last_seq`、MUST NOT 注册活句柄、MUST NOT 发 ephemeral 帧或 snapshot、MUST NOT 接受日志路径参数（含查询串、请求体或任何等价的按路径读入口）。鉴权与来源栅栏同既有端点；限流归读类（不进变更类限流），SSE 连接计入既有上限。未知 id SHALL `404 SESSION_NOT_FOUND`；日志读不动 SHALL 发 `stream/end(reason=error, code=LOG_UNREADABLE)` 后关闭。
 
 #### Scenario: 重启后回放已结束会话
 
