@@ -353,6 +353,33 @@ def test_resume_of_a_hard_killed_log_is_not_found(tmp_path: Path) -> None:
         _stop(process)
 
 
+def test_a_resumed_tail_without_session_end_is_not_indexed(tmp_path: Path) -> None:
+    """resume 续写后又被硬杀：日志里留旧 session/end 但尾部未闭合，仍不进索引。"""
+    fixture = _mock_fixture(tmp_path)
+    session_id, _workspace, session_dir = _ended_session(tmp_path, fixture)
+    log = session_dir / f"{session_id}.jsonl"
+    records = _records(log)
+    tail = dict(next(record for record in records if record["type"] == "turn/start"))
+    tail["seq"] = records[-1]["seq"] + 1
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(tail, ensure_ascii=False) + "\n")
+
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--fixture", str(fixture)
+    )
+    try:
+        _wait_for_health(port)
+        with _client(port) as client:
+            resumed = client.post(f"/sessions/{session_id}/resume", headers=_headers())
+            assert resumed.status_code == 404
+            assert resumed.json()["error"]["code"] == "SESSION_NOT_FOUND"
+            history = client.get(f"/sessions/{session_id}/history/events", headers=_headers())
+            assert history.status_code == 404
+    finally:
+        _stop(process)
+
+
 def test_resume_with_a_missing_workspace_is_409(tmp_path: Path) -> None:
     """loopback 重装配时工作区目录不存在：409 WORKSPACE_MISSING、不登记句柄、零写入。"""
     fixture = _mock_fixture(tmp_path)

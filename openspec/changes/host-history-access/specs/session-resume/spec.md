@@ -6,7 +6,7 @@
 
 `minihns chat --resume <id>` / Host 的 resume 路径 SHALL 从已有日志装配 `SessionEnv`，后续轮继续写同一份日志；MUST NOT 新建 session。若日志缺少闭合（硬杀），resume SHALL 按日志事实补 `session/end` 或明确报告缺口，MUST NOT 改写既有记录。
 
-Host 的 `POST /sessions/{id}/resume` SHALL 覆盖**跨重启**路径：对磁盘索引中的已结束会话（含 host 重启后进程内无句柄者）从日志重装配 `SessionEnv` 并登记为活句柄（status=idle），返回与同进程 resume 同形状视图。重装配 SHALL 从日志 `session/start` 恢复工作区与围栏/模型设置，且**重装配本身零写盘**（不 append、不改既有记录）。只有含 `session/end` 的日志进入索引并可经此路径 resume；硬杀未闭合日志不在索引，Host 路径 SHALL `404`，其缺口处理留在 CLI `--resume`。
+Host 的 `POST /sessions/{id}/resume` SHALL 覆盖**跨重启**路径：对磁盘索引中的已结束会话（含 host 重启后进程内无句柄者）从日志重装配 `SessionEnv` 并登记为活句柄（status=idle），返回与同进程 resume 同形状视图。重装配 SHALL 从日志 `session/start` 恢复工作区与围栏/模型设置，且**重装配本身零写盘**（不 append、不改既有记录）。只有**尾部闭合**（末条记录是 `session/end`）的日志进入索引并可经此路径 resume；硬杀未闭合日志不在索引（即使日志里还留着某次 resume 之前的旧 `session/end`），Host 路径 SHALL `404`，其缺口处理留在 CLI `--resume`。
 
 resume SHALL 从日志的 `session/start.workspace`（绝对路径）恢复会话工作区：显式 `--workspace` 优先于日志值。恢复的目录不存在时 SHALL 以 `WORKSPACE_MISSING`（CLI 退出码 1；Host 信封 `409`）失败；日志缺 `workspace` 字段且未显式给 `--workspace` 时 SHALL 以 `INVALID_ARGUMENT`（CLI 退出码 2；Host 信封 `400`）失败，MUST NOT 静默落到当前目录或新建默认工作区。
 

@@ -14,7 +14,7 @@
 
 ### 1.2 跨重启 resume 重装配
 
-`POST /sessions/{id}/resume` 命中磁盘索引（ended）时：读索引条目 → 从日志 `session/start` 恢复 settings（workspace 绝对路径、围栏、模型组合）→ `assemble` 重建 `SessionEnv` → 登记 `HostState.sessions`（status=idle）→ 返回与同进程 resume 同形状视图。**重装配零写盘**；后续轮续写同一日志、seq 续号（`session-resume` 既有）。
+`POST /sessions/{id}/resume` 命中磁盘索引（ended）时：读索引条目 → 从日志 `session/start` 恢复 settings（workspace 绝对路径、围栏、模型组合）→ `assemble` 重建 `SessionEnv` → 登记 `HostState.sessions`（status=idle）→ 返回与同进程 resume 同形状视图。**重装配零写盘**；后续轮续写同一日志、seq 续号（`session-resume` 既有）。可恢复项逐项取自日志：`provider` / `base_url` / `model` / `api_key_env` / `max_steps` / `window` / `reserve` / `append_system_prompt` / `sandbox` / `approval` / `reasoning_effort` / `os_write_deny`；压缩参数只由配置层给（`AssemblyRequest` 不带），重装配按重启进程的配置取值，日志值仅作审计。
 
 失败信封：工作区目录不存在 `409 WORKSPACE_MISSING`（进 host-api 错误表，复核 A 缺口）；日志缺 workspace 且请求未显式给 `400 INVALID_ARGUMENT`（与 CLI 退出码语义同构，映射到 HTTP 信封）。硬杀未闭合日志不在索引 → `404`（缺口处理留 CLI）。
 

@@ -287,7 +287,7 @@ def _history_cursor(request: web.Request) -> int | None:
     的整份日志。非整数是 `None`（调用方回 400）。
     """
     raw = request.query.get("from")
-    inclusive = raw is not None
+    from_query = raw is not None
     if raw is None:
         raw = request.headers.get("Last-Event-ID")
     if raw is None:
@@ -295,7 +295,7 @@ def _history_cursor(request: web.Request) -> int | None:
     if _CURSOR_DIGITS.fullmatch(raw) is None:
         return None
     value = int(raw)
-    return value - 1 if inclusive else value
+    return value - 1 if from_query else value
 
 
 def _snapshot_frame(payload: dict[str, object]) -> bytes:
