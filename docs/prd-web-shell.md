@@ -37,7 +37,7 @@ roadmap 把「加壳」排在第三阶段（宿主协议冻结之后）。提前
 2. roadmap 自己已经把「壳时」工作清单列好了（§1.3），等于协议侧的准备工作已做完，壳是把它产品化。
 3. UAT 至今靠 tty 场次，人工成本高、体验天花板低；壳能直接改善日常真实使用（这是最终目的，不是验证手段）。
 
-**提前的代价**：宿主协议 v1 尚未正式冻结，壳实现期间协议可能漂移。缓解：壳所有事件消费集中在一个客户端 reducer（§8.2），`/health` 的 `protocol: 1` + `features: ["delta","chunks"]` 做兼容开关；协议每动一次，只动 reducer 一处。
+**提前的代价**：宿主协议 v1 已在壳开工前冻结（`host-protocol-freeze`，2026-12-09，ADR-0060）；壳实现期间仍只允许加法演进。缓解：壳所有事件消费集中在一个客户端 reducer（§8.2），`/health` 的 `protocol: 1` + `features: ["delta","chunks"]` 做兼容开关；协议每动一次，只动 reducer 一处。
 
 ### 1.3 与 roadmap「壳时」清单的关系
 
@@ -588,7 +588,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 ### 8.3 与宿主的关系
 
 - 壳是**纯客户端**：不改轮循环、不改工具、不改日志写入路径。
-- 允许的宿主小改（各立 change）：① 静态资源只读路由（OQ3，✅）；② 工件读取端点（OQ4，F10，✅）；③ 列表带标题/摘要（OQ2，✅）；④ **历史访问：只读 events 端点 + 跨重启 resume 重装配（OQ15，`host-history-access`，已提案待人审）**；⑤ **capabilities 暴露（OQ16，`host-capabilities`，已提案待人审）**。全部走 propose 流程，不在壳 change 里顺手改协议。
+- 允许的宿主小改（各立 change）：① 静态资源只读路由（OQ3，✅）；② 工件读取端点（OQ4，F10，✅）；③ 列表带标题/摘要（OQ2，✅）；④ 历史访问：只读 events 端点 + 跨重启 resume 重装配（OQ15，`host-history-access`，✅ 2026-12-09）；⑤ capabilities 暴露（OQ16，`host-capabilities`，✅ 2026-12-09）。全部走 propose 流程，不在壳 change 里顺手改协议。
 
 ---
 
@@ -613,8 +613,8 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 |---|---|---|
 | **A 壳前必须补（5 条协议改动，各立 change）** | ① ✅ 静态资源只读路由（OQ3）；② ✅ 工件/文件只读端点（OQ4）；③ ✅ 会话标题摘要（OQ2）；④ ✅ 历史访问（OQ15，`host-history-access`，2026-12-09 已归档）——S4 回看闭环与多用户故障转移的共同前置；⑤ ✅ server capabilities 暴露（OQ16，`host-capabilities`，2026-12-09 已归档）——allow 开关/会话上限/队列深度/审批超时事前可知 | ①–⑤ 全部已落；另 `host-protocol-freeze` 与 `host-approval-timeout` 已落 |
 | **B 记账不阻塞 v1（9 条）** | Steer（OQ9）、归档（OQ10）、队列操作（OQ11）、`@` 文件浏览（OQ5）、usage API（F12 P2）、**子会话访问三件套（OQ13：运行中登记 + 事件发布订阅 + 免 resume 只读历史——Trae 内嵌实时流的前置；其中只读历史部分由 A④ 通用化覆盖）**、内容搜索、一次性 ticket（OQ8）、max output tokens（OQ14）；另记触发式候选：工作区变更真相端点（D7）、HTML 工件 sandboxed iframe 预览（D8）；**通知与移动审批已裁进 P1.5（OQ17，2026-12-09）**；**审批超时可配置已裁（OQ18，2026-12-09，须另立 change）** | 触发条件到了再裁 |
-| **C 内核侧仍不足** | 宿主协议 v1 未冻结（R1）；✅ M15b 文件写拒绝已落（2026-12-08，远程强制开启）；子进程环境未清理（ADR-0046，密钥对 bash 可见）；bash 绕过记忆 CAS（ADR-0048 取代 0047，人裁接受）；无人值守入口条件未满足（M15a/M15b 已过，审批归属与配额未做） | 壳 v1 定位有人值守个人壳，均不阻塞；壳后逐项补 |
-| **D1 v1 单用户远程（2026-12-07 人裁新增）** | ✅ `host-single-user-remote`、✅ `m15b-write-deny` 已落（2026-12-08）；未冻结宿主协议（R1）；多设备/重连靠 durable chunks（✅ P3 已落，收尾四项待做） | **v1 前必须**：`host-protocol-freeze` + A④⑤ |
+| **C 内核侧仍不足** | ✅ 宿主协议 v1 已冻结（R1，2026-12-09，ADR-0060）；✅ M15b 文件写拒绝已落（2026-12-08，远程强制开启）；子进程环境未清理（ADR-0046，密钥对 bash 可见）；bash 绕过记忆 CAS（ADR-0048 取代 0047，人裁接受）；无人值守入口条件未满足（M15a/M15b 已过，审批归属与配额未做） | 壳 v1 定位有人值守个人壳，均不阻塞；壳后逐项补 |
+| **D1 v1 单用户远程（2026-12-07 人裁新增）** | ✅ `host-single-user-remote`、✅ `m15b-write-deny` 已落（2026-12-08）；✅ 宿主协议已冻结（R1，2026-12-09）；多设备/重连靠 durable chunks（✅ P3 已落） | **v1 前必须**：`host-protocol-freeze` + A④⑤ —— 均已完成 |
 | **D2 多用户（无限期后置）** | 账号、会话归属、每用户 workspace、密钥/记忆隔离、审批归属、配额、审计、管理员 | **不排期**；只有人重新裁决才启动，不阻塞壳 v1 |
 
 **风险**
