@@ -2,14 +2,24 @@
 
 ## ADDED Requirements
 
-### Requirement: 已结束会话只读事件回放
+### Requirement: 只读事件回放
 
-`GET /sessions/{id}/history/events` SHALL 是只读 SSE：对任意有日志的会话（活句柄、已结束句柄、跨重启后的磁盘索引条目）按 seq 顺序逐条送 durable 记录，帧的 `id` 是该记录 `seq`、`event` 是类型、`data` 是整行记录 JSON（与 `/events` 的 durable 帧同编码）。游标来自 `?from=` 或 `Last-Event-ID`（半开区间，`0` 合法，负数与非整数 `400 INVALID_ARGUMENT`）。送完请求时刻现存记录后 SHALL 发 `stream/end`（`reason=history_complete`）再关闭响应。该端点 MUST NOT 追加日志、MUST NOT 改变会话 status 或 `last_seq`、MUST NOT 注册活句柄、MUST NOT 发 ephemeral 帧或 snapshot、MUST NOT 接受日志路径参数。鉴权与来源栅栏同既有端点；限流归读类（不进变更类限流），SSE 连接计入既有上限。未知 id SHALL `404 SESSION_NOT_FOUND`；日志读不动 SHALL 发 `stream/end(reason=error, code=LOG_UNREADABLE)` 后关闭。
+`GET /sessions/{id}/history/events` SHALL 是只读 SSE：对任意有日志的会话（活句柄、已结束句柄、跨重启后的磁盘索引条目）按 seq 顺序逐条送 durable 记录，帧的 `id` 是该记录 `seq`、`event` 是类型、`data` 是整行记录 JSON（与 `/events` 的 durable 帧同编码）。**活会话 SHALL 可回放**（读面与订阅面分离：回放只读已落盘 durable 记录，不接管、不续流；未完成步骤的过程不承诺，与 snapshot 口径一致）；该条已由人裁项 4 于 2026-12-09 裁定开放。游标来自 `?from=` 或 `Last-Event-ID`（半开区间，`0` 合法，负数与非整数 `400 INVALID_ARGUMENT`）。送完请求时刻现存记录后 SHALL 发 `stream/end`（`reason=history_complete`）再关闭响应。该端点 MUST NOT 追加日志、MUST NOT 改变会话 status 或 `last_seq`、MUST NOT 注册活句柄、MUST NOT 发 ephemeral 帧或 snapshot、MUST NOT 接受日志路径参数（含查询串、请求体或任何等价的按路径读入口）。鉴权与来源栅栏同既有端点；限流归读类（不进变更类限流），SSE 连接计入既有上限。未知 id SHALL `404 SESSION_NOT_FOUND`；日志读不动 SHALL 发 `stream/end(reason=error, code=LOG_UNREADABLE)` 后关闭。
 
 #### Scenario: 重启后回放已结束会话
 
 - **WHEN** 会话跑完一轮并结束，host 进程重启，客户端 `GET /sessions/{id}/history/events?from=0`
 - **THEN** 帧序列与该日志 durable 记录逐字段相等（`id`=seq），末帧为 `stream/end(history_complete)`
+
+#### Scenario: 活会话只读回放
+
+- **WHEN** 会话正在运行（句柄活），客户端 `GET /sessions/{id}/history/events?from=0`
+- **THEN** 只送请求时刻已落盘的 durable 记录（含开放轮已落盘部分）后发 `stream/end(history_complete)`；会话 status 与 `last_seq` 不变、不注册新句柄、后续追加不被推送给该连接（跟随走 `/events`）
+
+#### Scenario: 不接受按路径读日志
+
+- **WHEN** 对 `history/events` 传 `?path=` / `?log=` 或请求体带日志路径，或任何等价按路径读入口
+- **THEN** 路径参数被忽略且不读该路径（不返回任意文件内容）；非法形状按 `400 INVALID_ARGUMENT`，与「不提供原始日志下载」不变量一致
 
 #### Scenario: 只读回放零写入
 

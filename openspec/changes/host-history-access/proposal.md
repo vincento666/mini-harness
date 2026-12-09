@@ -39,6 +39,7 @@
 4. **活会话是否也开 history/events**：建议开（只读后缀含开放轮的 durable 记录，与 DSH 读者 handle 可观察活日志同构）；仅 ended 亦可，壳 F13 活会话仍走 `/events`。
 5. **错误表增 `WORKSPACE_MISSING` 409**（复核 A 缺口）：公开错误码映射新增（第 3 类）。
 6. **远程固定工作区与日志 workspace 冲突**（复核 A 缺口）：远程可达模式重装配以启动固定根为围栏根，日志值不同 → `400 INVALID_ARGUMENT`（与 `POST /sessions` 换根同口径），MUST NOT 静默改根；loopback 模式按日志值恢复。
+7. **Host 硬杀日志收窄（记账，不另裁）**：Host 索引与 resume 路径只收含 `session/end` 的干净日志，硬杀未闭合日志 `404`、缺口处理留 CLI `--resume`。这是既有索引边界的显式化（复核 m2 要求单列），若将来索引收硬杀日志须重开人裁并补合成闭合语义。
 
 ## 非目标
 

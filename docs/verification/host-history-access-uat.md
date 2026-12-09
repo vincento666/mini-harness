@@ -37,8 +37,8 @@ uv run python -m mini_harness.cli.main host --http --port $PORT \
 
 ## 场 4：跨重启 resume 续聊
 
-重启后 `POST /sessions/$SID/resume` 再发一条消息。
-**期望**：resume 200；重装配本身零写盘；续轮写同日志 seq=last+1；围栏根仍是日志里的工作区（越界 write 仍被拒）。
+重启后 `POST /sessions/$SID/resume` 再发一条消息（loopback-only 组）。
+**期望**：resume 200；重装配本身零写盘；续轮写同日志 seq=last+1；**loopback-only 模式下**围栏根仍是日志里的工作区（越界 write 仍被拒）；远程组按场 5② 的固定根规则判。
 
 ## 场 5：工作区失败语义
 
@@ -55,6 +55,16 @@ uv run python -m mini_harness.cli.main host --http --port $PORT \
 客户端收 `stream/end(history_complete)` 后观察是否发起第二次请求。
 **期望**：不重连（F14 视同业务终止）；对照：物理断线（杀 host）应重连。
 
+## 场 8：活会话只读回放
+
+会话处于 `running`（用长 fixture 或审批挂起制造活态）时请求 `GET /sessions/$SID/history/events?from=0`，随后让会话继续跑。
+**期望**：只收请求时刻已落盘 durable 帧 + `history_complete`；后续追加不推给该连接；status/last_seq 不变。
+
+## 场 9：无按路径读入口
+
+`?path=/etc/passwd`、`?log=<abs>`、请求体 `{"path": ...}`。
+**期望**：不返回该文件内容（参数被忽略或 400）；与「不提供原始日志下载」一致。
+
 ## 需人场次
 
 无（全部可代跑）。若出现屏幕观感/tty 交互类观察需求，先问人「继续代跑还是人来跑」。
@@ -68,5 +78,9 @@ uv run python -m mini_harness.cli.main host --http --port $PORT \
 | 3 | | | | |
 | 4 | | | | |
 | 5 | | | | |
+| 6 | | | | |
+| 7 | | | | |
+| 8 | | | | |
+| 9 | | | | |
 | 6 | | | | |
 | 7 | | | | |
