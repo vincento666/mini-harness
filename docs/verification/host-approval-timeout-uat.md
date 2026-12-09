@@ -93,17 +93,19 @@ JSON
 
 无（全部可代跑）。场 3b 需要 ≥310 s 的等待，执行者可用 `sleep` 取证。
 
-## 观察表（待填）
+## 观察表
+
+执行环境：macOS 本机 loopback，mock provider；每场独立临时目录与端口（19593–19604）；除 `/health` 外均带 `Authorization: Bearer $MINIHNS_HOST_TOKEN`。执行与判决由独立 UAT 代理完成（非实现者）。
 
 | 场次 | 执行者 | 判决 | 证据 | 备注 |
 |---|---|---|---|---|
-| 1 |  |  |  |  |
-| 2 |  |  |  |  |
-| 3 |  |  |  |  |
-| 3b |  |  |  |  |
-| 4 |  |  |  |  |
-| 5 |  |  |  |  |
-| 6 |  |  |  |  |
-| 7 |  |  |  |  |
+| 1 | 独立 UAT 代理 | PASS | `GET /health` 返回 `capabilities.approval_timeout_seconds=300`（int）；`POST /approvals/call-1 {"decision":"approve"}` 返回 200 `{"resolved":true}`；日志顺序 `approval/request → approval/response(APPROVED) → tool/result(OK) → turn/end`；`notes.md` 存在且内容为 `hello\n`；`UNAVAILABLE` 计数 0。 | 缺省值不回归。 |
+| 2 | 独立 UAT 代理 | PASS | `--approval-timeout 5`；`approval/request` 时间戳 `2026-12-10T03:16:04.015+08:00`，`approval/response(UNAVAILABLE)` 时间戳 `2026-12-10T03:16:09.012+08:00`，间隔 **4.997 s**；`tool/result` 为 `DENIED_BY_APPROVAL`；`error/fence.code=APPROVAL_UNAVAILABLE`；`notes.md` 未创建；`APPROVED` 计数 0。 | 有界 flag 生效。 |
+| 3 | 独立 UAT 代理 | PASS | `--approval-timeout 0`；轮询到 `approval/request` 后等 0.2 s 再 `POST /approvals/call-1 {"decision":"approve"}`，返回 200 `{"resolved":true}`；日志 `approval/response(APPROVED)`、`tool/result(OK)`；`notes.md` 存在；`UNAVAILABLE` 计数 0。 | 0 不是立即超时。 |
+| 3b | 独立 UAT 代理 | PASS | `--approval-timeout 0`；`approval/request` 时间戳 `2026-12-10T03:17:15.605+08:00`；额外消息 1 返回 **202** `{"queued":true,"turn_id":null}`，额外消息 2 返回 **429** `SESSION_BUSY`；真实等待至 `2026-12-10T03:22:25.613+08:00`（墙钟 **310.007 s**），期间 `UNAVAILABLE` 计数 **0**；`POST /cancel` 返回 202 `{"cancelled":true}`，**0.062 s** 后日志出现 `approval/response(UNAVAILABLE)`、`tool/result(DENIED_BY_APPROVAL)`、`error/fence(APPROVAL_UNAVAILABLE)`；随后第二条 `turn/start`/`turn/end` 执行排队消息，最终会话 `idle`、`turns=2`；`notes.md` 未创建。 | 关键场，未休眠、未伪造；时间证据充分。 |
+| 4 | 独立 UAT 代理 | PASS | `--approval-timeout 120`：`approval_timeout_seconds=120`，`type=int`；`--approval-timeout 0`：`approval_timeout_seconds=0`，`type=int`；两场 `protocol=1`、`features=["delta","chunks"]` 均不变。 | capabilities 跟随 flag。 |
+| 5 | 独立 UAT 代理 | PASS | 空闲会话 `curl -N -H "$AH" --max-time 20 .../events` 运行 20.018 s（curl exit 28 属预期）；输出恰有 1 帧 `: keepalive`，该帧无 `id:`/`event:`/`data:`；订阅前后会话日志均为 1 行（`session/start`）；`GET .../history/events?from=0` 返回 200，响应中没有任何以 `:` 开头的注释行（仅 `session/start` 与 `stream/end` 帧）。 | 心跳只在传输层，不落日志、不回流历史。 |
+| 6 | 独立 UAT 代理 | PASS | `host --approval-timeout -1` 退出 **2**，stderr 含 `INVALID_ARGUMENT: --approval-timeout 只接受 >= 0 的整数，收到 -1`，端口 19601 未监听，session 目录无日志；`--approval-timeout abc` 退出 **2**，无日志；`run --approval-timeout 0 -p x`、`chat --approval-timeout 0`、`serve --approval-timeout 0` 均退出 **2**（`unrecognized arguments`），无日志。 | 入口边界 fail closed。 |
+| 7 | 独立 UAT 代理 | PASS | `--approval-timeout 5`：`question/asked` 时间戳 `2026-12-10T03:24:57.068+08:00`，不回答，约 **5.06 s** 后 `tool/result(QUESTION_UNAVAILABLE)` 并 `turn/end`，未无限挂起；`--approval-timeout 0`：`question/asked` 时间戳 `2026-12-10T03:25:02.419+08:00`，等 0.2 s 后 `POST /sessions/$SID/questions/q-1 {"answer":"a"}` 返回 200 `{"resolved":true}`，日志 `question/answered(answer=a)`、`tool/result(OK, content=a)`、`turn/end`。 | 问答门与审批门同配置。 |
 
-**总结论**：（待填）
+**总结论：PASS**。场 1–7（含必需的场 3b）全部 PASS；场 3b 以真实 **310.007 s** 墙钟等待取证，取消后按预期塌成 `UNAVAILABLE` 并执行排队消息。未出现 FAIL 或 BLOCKED。

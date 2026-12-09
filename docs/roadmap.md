@@ -273,7 +273,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 | 阶段 | change | 做什么 | 依赖 / 判据 |
 |---|---|---|---|
-| **P1 壳前** | 壳 A 账五件 + reducer 契约 | 静态资源（✅ `host-static-assets`）、工件只读端点（✅ `host-artifact-read`）、会话标题（✅ `host-session-title`）、**历史访问（`host-history-access`，2026-12-09 提案待人审）**、**capabilities（`host-capabilities`，2026-12-09 提案待人审）**；结果映射与未知帧忽略 | 无；A 账判据 |
+| **P1 壳前** | 壳 A 账五件 + reducer 契约 | 静态资源（✅ `host-static-assets`）、工件只读端点（✅ `host-artifact-read`）、会话标题（✅ `host-session-title`）、历史访问（✅ `host-history-access`）、capabilities（✅ `host-capabilities`）；结果映射与未知帧忽略 | 无；A 账判据 |
 | **P1 壳前** | `host-history-access` | 已结束会话只读 events 端点（按游标逐条 SSE，不恢复/不发布活会话/不写日志）+ 跨重启 resume 索引重装配（只面向有 `session/end` 的日志）；S4 回看闭环与多用户故障转移共同前置 | PRD v0.8 D2/OQ15；人裁：与「不提供原始日志下载」契约划界；DSH 四读面对照 |
 | **P1 壳前** | `host-capabilities` | `/health` 增 `capabilities`：allow 开关 / max_sessions / queue_depth / approval_timeout_seconds（int 写死）；`features` 保持顶层；UI 事前禁用非法预设 | PRD v0.8 OQ16；人裁：公开契约新增字段、命名/位置对齐、序列化类型（复核 m7/M2） |
 | **P1 壳前** | `host-single-user-remote` ✅ | TLS/反代、token 头与轮换、Origin/CSRF、限流、连接与体量上限（2026-12-08 已落） | 非 loopback 暴露前 |
@@ -285,7 +285,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | **P4 壳后** | `tool-presenters` / `tool-args-summary` | `presentCall/presentResult`、工具摘要 | 工具数量增长或外部工具 |
 | **P4 壳后** | `run-tool-args-streaming` / `tool-output-deltas` / jobs-queue / 子会话实时流 | CLI 观感、执行输出、后台任务、子会话 | 触发式 |
 | **P1.5 壳后近期** | 通知与移动审批（OQ17，2026-12-09 已裁进 P1.5） | 浏览器 Notification（页面存活）+ Web Push/ntfy webhook（页面关闭）；事件源即 durable 流、零内核改动；审批/问答接管条与左栏状态点响应式验收；`--approval-timeout 0` 时是正确性前提（无召人手段 = 永久占用） | 依赖 A④⑤ 落地；远程离桌形态的静默拒绝/无限占用缓解 |
-| **P1.5 壳后近期** | `host-approval-timeout`（**待立 change**，OQ18 已裁） | `--approval-timeout SECONDS`（缺省 300 = 现行为，`0` = 无限）+ SSE 心跳（`0` 或 >1h 必需）+ capabilities `approval_timeout_seconds` 以 `0` 表无限 + 无人值守入口显式禁 `0` | 内核小改，站在 A⑤ 之后（capabilities 语义要一起改）；须 propose + 独立复核 |
+| **P1.5 壳后近期** | `host-approval-timeout`（✅ 2026-12-09 已归档） | `--approval-timeout SECONDS`（缺省 300 = 现行为，`0` = 无限）+ SSE 心跳（始终 15 s 空闲）+ capabilities `approval_timeout_seconds` 以 `0` 表无限 + 无人值守入口显式禁 `0` | 内核小改，站在 A⑤ 之后；独立复核两轮闭合 |
 | **P4 / 触发式** | B 账 9 条 | steer、会话归档、队列编辑、`@` 文件、usage API、子会话三件套（只读历史部分由 A④ 覆盖）、内容搜索、ticket、max output tokens；另记触发式候选：工作区变更真相端点、HTML 工件 sandboxed iframe、通知/移动审批 P1.5（OQ17，已裁） | 见 `docs/CURRENT.md` B 账；触发条件到了再裁 |
 | **条件项** | C 账内核缺口 | M15b ✅ 已落 P1；子进程环境清理 ADR-0046（多用户硬前置）、bash CAS ADR-0048、无人值守条件（审批归属/配额） | 见 `docs/CURRENT.md` C 账；不阻塞 v1，逐项补 |
 

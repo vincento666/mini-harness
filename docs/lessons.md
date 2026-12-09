@@ -742,3 +742,43 @@
 - Context: `host-protocol-freeze` 第一版把目标写成「任何规格/实现漂移都会红」，但判据只覆盖路由与 health；复核对出「安全类坏法（按路径读日志）的探针落空」。修法是：测试里的端点清单独立硬编码（不派生），并把目标句收窄到判据真正覆盖的行为；清单漏项交给 UAT 三方对读。
 - Evidence: `tests/test_cli_host_protocol_surface.py`；`docs/verification/host-protocol-freeze-mutation.md` M1
 - Next use: 写冻结/契约判据时，先写「判据覆盖 X」的目标句，再列坏法并逐条确认探针真的能杀；框架默认行为（OPTIONS/HEAD、鉴权与路由先后、404 正文形状）先实测再写进规格。
+
+### L-150 「0=无限」的映射要放在配置层，判据要钉 `None` 而不是短等待
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行（已落地 `tests/test_host_approval.py::test_the_configured_timeout_reaches_both_gates`）
+- Date: 2026-12-09
+- Context: `--approval-timeout 0` 若直接传给 `asyncio.timeout` 会立即超时；若映射成 300 又退化成缺省。黑盒「等 0.2 s 再批准」只能杀立即超时，杀不死 0→固定长超时；只有断言门配置值 `is None` 才钉住无限语义。
+- Evidence: `docs/verification/host-approval-timeout-mutation.md` M1 / M2
+- Next use: 布尔/零值开关映射到「无上限」时，在**构造点**映射成 `None`，并把 `_timeout is None` 作为判据；同时保留一条黑盒应答判据防接线漏。
+
+### L-151 活 SSE 心跳用可缩短的模块常量测，另留一条真实间隔判据
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行（已落地 `tests/test_host_heartbeat.py`）
+- Date: 2026-12-09
+- Context: 15 s 心跳若只按真实间隔测，套件变慢且易抖；若只 monkeypatch 到 0.05 s，间隔漂成 5 s 仍全绿。两件都要：in-process 缩间隔测语义，一条子进程按真实间隔测可达性，再断言常量值。
+- Evidence: `docs/verification/host-approval-timeout-mutation.md` M7
+- Next use: 周期性传输帧（心跳/keepalive）测试三件套：常量断言 + 缩间隔语义 + 真实间隔冒烟；改坏常量必须能变红。
+
+### L-152 新增可选 flag 后，手工造的 `argparse.Namespace` 要同步补字段
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行（已修 `tests/test_write_deny.py`）
+- Date: 2026-12-09
+- Context: host 启动校验读 `args.approval_timeout`，全量测试里一个手工 `Namespace` 没这个属性，直接 `AttributeError`；CLI 黑盒测试覆盖不到这种绕开解析器的路径。
+- Evidence: 全量门禁首跑 `test_host_probes_before_binding`
+- Next use: 新增 flag 后 grep `argparse.Namespace(` 的手工构造并补字段；更根本的做法是启动校验用 `getattr(args, ..., default)`，但会掩盖缺字段，本次保留显式属性。
+
+### L-153 改「等待上限」要搜主规格里写死秒数的每个入口
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-09
+- Context: `host-api` 改了审批超时可配置，但 `fences` 主规格的 host 门场景仍写死「300 s 后 APPROVAL_UNAVAILABLE」；delta 只列了看起来相关的 host-api/cli/protocol，独立复核才查出漏改。
+- Evidence: 第一轮复核 finding 2 / `openspec/changes/host-approval-timeout/specs/fences/spec.md`
+- Next use: 把某个硬编码常量变成配置时，先全局搜该常量值与对应秒数在**所有主规格**里的出现点，再列 delta；别按「机制属于哪个能力」直觉圈范围。

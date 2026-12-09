@@ -19,7 +19,7 @@
 
 ## 2. 收尾
 
-- [ ] 2.1 真实端点验收
-- [ ] 2.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/host-approval-timeout-uat.md`）
-- [ ] 2.3 变异测试一轮（记录 `docs/verification/host-approval-timeout-mutation.md`）
-- [ ] 2.4 Learning Gate
+- [x] 2.1 真实端点验收
+- [x] 2.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/host-approval-timeout-uat.md`）
+- [x] 2.3 变异测试一轮（记录 `docs/verification/host-approval-timeout-mutation.md`）
+- [x] 2.4 Learning Gate
