@@ -387,10 +387,12 @@ def _wire_handle(
     handle.stream.attach_durable(
         lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
     )
+    # `0` 是「无限等待」的启动语义，门只接受秒数或 None；映射只在这一处做。
+    timeout = None if state.approval_timeout_seconds == 0 else state.approval_timeout_seconds
     handle.env = replace(
         env,
-        approval_gate=HostApprovalGate(handle),
-        question_gate=HostQuestionGate(handle),
+        approval_gate=HostApprovalGate(handle, timeout=timeout),
+        question_gate=HostQuestionGate(handle, timeout=timeout),
         stream=handle.stream,
     )
     # 本会话派生的子代理收尾时登记进列表（M12）；它们不占 `MAX_SESSIONS` 的额度。
@@ -441,7 +443,9 @@ class HostApprovalGate:
     它 MUST NOT 读 stdin：没有 HTTP 应答时只等超时，超时塌成 `UNAVAILABLE`，不默认批准。
     """
 
-    def __init__(self, handle: HostSession, *, timeout: float = APPROVAL_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self, handle: HostSession, *, timeout: float | None = APPROVAL_TIMEOUT_SECONDS
+    ) -> None:
         self._handle = handle
         self._timeout = timeout
 
@@ -468,7 +472,9 @@ class HostApprovalGate:
 class HostQuestionGate:
     """host 的问答门：把 `question_id` 登记成 future，等 HTTP 回程；超时塌成 None。"""
 
-    def __init__(self, handle: HostSession, *, timeout: float = APPROVAL_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self, handle: HostSession, *, timeout: float | None = APPROVAL_TIMEOUT_SECONDS
+    ) -> None:
         self._handle = handle
         self._timeout = timeout
 

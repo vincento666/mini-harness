@@ -6,6 +6,7 @@ seam ⑥ 判的是「一次写怎么经 HTTP 被批准/拒绝」；这里判门�
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -14,9 +15,12 @@ import pytest
 from mini_harness.session.assembly import AssemblyRequest
 from mini_harness.session.host import (
     HostApprovalGate,
+    HostQuestionGate,
     HostSession,
     HostState,
     create_session,
+    resolve_approval,
+    resolve_question,
 )
 from mini_harness.session.stream import CHUNK_QUEUE_MAX, StreamChunk
 
@@ -37,6 +41,66 @@ def _handle(tmp_path: Path) -> HostSession:
     handle = create_session(state, state.defaults, {})
     assert isinstance(handle, HostSession)
     return handle
+
+
+def _handle_with_timeout(tmp_path: Path, seconds: float) -> HostSession:
+    fixture = tmp_path / "turns.json"
+    fixture.write_text(
+        json.dumps([{"content": "好", "finish_reason": "stop"}], ensure_ascii=False),
+        encoding="utf-8",
+    )
+    state = HostState(
+        defaults=AssemblyRequest(
+            provider="mock",
+            fixture=str(fixture),
+            session_dir=str(tmp_path / "sessions"),
+        ),
+        approval_timeout_seconds=seconds,
+    )
+    handle = create_session(state, state.defaults, {})
+    assert isinstance(handle, HostSession)
+    return handle
+
+
+@pytest.mark.parametrize(("seconds", "expected"), [(0.0, None), (5.0, 5.0), (300.0, 300.0)])
+def test_the_configured_timeout_reaches_both_gates(
+    tmp_path: Path, seconds: float, expected: float | None
+) -> None:
+    handle = _handle_with_timeout(tmp_path, seconds)
+
+    assert handle.env.approval_gate._timeout is expected
+    assert handle.env.question_gate._timeout is expected
+
+
+@pytest.mark.asyncio
+async def test_a_none_timeout_waits_for_the_http_answer(tmp_path: Path) -> None:
+    handle = _handle(tmp_path)
+    gate = HostApprovalGate(handle, timeout=None)
+    task = asyncio.create_task(
+        gate.request(tool_call_id="call-1", tool_name="write", detail="notes.md")
+    )
+
+    await asyncio.sleep(0.05)
+    assert not task.done()
+    assert resolve_approval(handle, "call-1", approve=True)
+    assert await task == "APPROVED"
+
+
+@pytest.mark.asyncio
+async def test_the_question_gate_also_honors_none_and_short_timeouts(tmp_path: Path) -> None:
+    handle = _handle(tmp_path)
+    gate = HostQuestionGate(handle, timeout=None)
+    task = asyncio.create_task(
+        gate.request(question_id="q-1", question="选一个", options=("a", "b"))
+    )
+
+    await asyncio.sleep(0.05)
+    assert not task.done()
+    assert resolve_question(handle, "q-1", answer="a")
+    assert await task == "a"
+
+    short = HostQuestionGate(handle, timeout=0.05)
+    assert await short.request(question_id="q-2", question="选一个", options=("a", "b")) is None
 
 
 async def test_host_session_broadcasts_chunks_to_subscribers(tmp_path: Path) -> None:

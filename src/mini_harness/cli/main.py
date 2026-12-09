@@ -264,6 +264,13 @@ def build_parser() -> argparse.ArgumentParser:
     host.add_argument("--host", default=DEFAULT_HOST)
     host.add_argument("--allow-danger-full-access", action="store_true")
     host.add_argument("--allow-auto-approval", action="store_true")
+    host.add_argument(
+        "--approval-timeout",
+        type=int,
+        default=300,
+        metavar="SECONDS",
+        help="审批/问答等待上限（秒）；0 表示无限等待。缺省 300（OQ18）。",
+    )
     host.add_argument("--tls-cert", default=None)
     host.add_argument("--tls-key", default=None)
     host.add_argument(

@@ -232,6 +232,7 @@ def test_host_probes_before_binding(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         host="127.0.0.1",
         allow_danger_full_access=False,
         allow_auto_approval=False,
+        approval_timeout=300,
     )
     monkeypatch.setattr(host_module, "write_deny_provider_for", lambda: _RaisingProvider())
 
