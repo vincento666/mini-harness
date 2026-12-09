@@ -31,6 +31,8 @@
 
 ## 人裁项
 
+**裁决（2026-12-09，用户全按建议通过）**：1 契约划界同意（逐条 durable SSE 是合法读面，批量/按路径仍禁）；2 `history_complete` 同意；3 重装配零写盘同意；4 活会话也开 history/events；5 错误表增 `WORKSPACE_MISSING` 409 同意；6 远程固定根冲突 400、不静默改根同意。下列原条目留档。
+
 1. **契约划界**：只读逐条 SSE 与「不提供原始日志下载／审计与 replay 留在 Host 本机」的关系——建议按「逐条 durable SSE 是日志投影的合法读面，批量/按路径读仍禁止」澄清并 MODIFIED 该 Requirement（devops-loop §1.1 第 3 类：公开契约）。
 2. **`stream/end` 新 reason `history_complete`**：公开帧语义新增（同上第 3 类）；备选是回放完直接关连接，但壳 F14 会把 EOF 当物理断线重连风暴，不推荐。
 3. **重装配零写盘 vs DSH provider 冷恢复闭合**：mini 索引只含干净收尾日志，建议零写盘（simplified）；若将来索引收硬杀日志须重议。
