@@ -280,7 +280,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 | **P1 壳前** | `m15b-write-deny` ✅ | 绑非 loopback 前的文件写拒绝与路径边界（2026-12-08 已落，远程强制开启） | PRD C 账硬门槛 |
 | **P2 壳前** | `session-stream` ✅ | 会话层统一 `StreamChunk`（`block-start` / `text-delta` / `reasoning-delta` / `tool-call-delta` / `block-end`）；chat/run/serve/host 全部改为消费同一条流；chat 与 `run --stream` 共用终端渲染与 tool observer；`serve --stream` 提供与 host 等价的帧序列（2026-12-09 已合入） | 本件 `tool-args-streaming` 后；入口对齐判据 |
 | **P3 壳前** | `durable-stream-chunks` ✅ | 同一信封落日志、支持 `seq` 回放；保留/折叠/脱敏；复审 ADR-0032（2026-12-09 已合入，ADR-0058 接替） | 人裁日志协议已决；单用户远程重连的前置 |
-| **壳前收口** | `host-protocol-freeze` | 冻结宿主协议 v1：端点、帧、状态码、`features` 语义 | 必须在 `session-stream`、durable 形状与 **A④⑤** 定稿之后 |
+| **壳前收口** | `host-protocol-freeze` ✅ | 冻结宿主协议 v1：端点、帧、状态码、`features` 语义（2026-12-09 已归档；规格 `host-protocol` + ADR-0060 + seam ⑥ 判据） | 必须在 `session-stream`、durable 形状与 **A④⑤** 定稿之后 |
 | **取消** | `host-tool-delta-frames` / `stream-chunk-envelope` / `host-stream-chunks` | 原独立帧与分步方案 | 合并进 `session-stream`，不单立 |
 | **P4 壳后** | `tool-presenters` / `tool-args-summary` | `presentCall/presentResult`、工具摘要 | 工具数量增长或外部工具 |
 | **P4 壳后** | `run-tool-args-streaming` / `tool-output-deltas` / jobs-queue / 子会话实时流 | CLI 观感、执行输出、后台任务、子会话 | 触发式 |
