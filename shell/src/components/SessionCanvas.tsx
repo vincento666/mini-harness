@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { deriveFileChanges } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
@@ -17,9 +17,10 @@ import ReasoningRow from "./ReasoningRow";
 import StatusRow from "./StatusRow";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
+import TrajectoryView from "./TrajectoryView";
 import TurnRoundDivider from "./TurnRoundDivider";
 
-type CanvasTab = "conversation" | "events";
+type CanvasTab = "conversation" | "events" | "trajectory";
 
 function endLabel(reason: string | null, code: string | null): string {
   switch (reason) {
@@ -49,7 +50,15 @@ export default function SessionCanvas() {
   const openRightRail = useAppStore((state) => state.openRightRail);
   const setActiveFile = useAppStore((state) => state.setActiveFile);
   const commandResults = useAppStore((state) => state.commandResults);
-  const view = visibleCanvas(projection, baseline, expandedTurns);
+  const replay = useAppStore((state) => state.replay);
+  const startReplay = useAppStore((state) => state.startReplay);
+  const stopReplay = useAppStore((state) => state.stopReplay);
+  const setReplaySpeed = useAppStore((state) => state.setReplaySpeed);
+  const selectTool = useAppStore((state) => state.selectTool);
+  const shownRecords = replay.active
+    ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
+    : projection.records;
+  const view = visibleCanvas({ ...projection, records: shownRecords }, baseline, expandedTurns);
   const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
   const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
   const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
@@ -89,6 +98,16 @@ export default function SessionCanvas() {
     setTab("events");
   };
 
+  useEffect(() => {
+    return () => {
+      useAppStore.getState().stopReplay();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "trajectory" && replay.active) stopReplay();
+  }, [tab, replay.active, stopReplay]);
+
   return (
     <div data-testid="session-canvas" data-session-id={sessionId ?? ""} className="space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -96,7 +115,7 @@ export default function SessionCanvas() {
           会话 {title || sessionId}
         </p>
         <div className="flex items-center gap-2">
-          <MemoryBadge records={projection.records} />
+          <MemoryBadge records={shownRecords} />
           <SubagentDirectory />
         </div>
       </div>
@@ -146,10 +165,69 @@ export default function SessionCanvas() {
         >
           事件
         </button>
+        <button
+          data-testid="view-trajectory"
+          data-active={tab === "trajectory"}
+          type="button"
+          className={`rounded px-2 py-1 text-xs ${
+            tab === "trajectory" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+          }`}
+          onClick={() => setTab("trajectory")}
+        >
+          轨迹
+        </button>
       </div>
 
       {tab === "events" ? (
         <EventTimeline records={projection.records} focusSeq={focusSeq} />
+      ) : null}
+
+      {tab === "trajectory" ? (
+        <>
+          <div
+            data-testid="replay-controls"
+            className="flex flex-wrap items-center gap-2 text-xs text-neutral-500"
+          >
+            {replay.active ? (
+              <button
+                data-testid="replay-stop"
+                type="button"
+                className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300"
+                onClick={() => stopReplay()}
+              >
+                停止
+              </button>
+            ) : (
+              <button
+                data-testid="replay-start"
+                type="button"
+                className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300 disabled:opacity-40"
+                disabled={projection.records.length === 0}
+                onClick={() => startReplay()}
+              >
+                重放
+              </button>
+            )}
+            {([1, 2, 4] as const).map((speed) => (
+              <button
+                key={speed}
+                data-testid={`replay-speed-${speed}`}
+                data-active={replay.speed === speed}
+                type="button"
+                className={`rounded px-2 py-0.5 ${
+                  replay.speed === speed ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+                }`}
+                onClick={() => setReplaySpeed(speed)}
+              >
+                {speed}x
+              </button>
+            ))}
+            {replay.active ? (
+              <span data-testid="replay-cursor">重放中 · seq {replay.cursor}</span>
+            ) : null}
+          </div>
+          <TrajectoryView records={projection.records} onSelectTool={selectTool} />
+        </>
       ) : null}
 
       {tab === "conversation" && view.foldedTurns > 0 ? (

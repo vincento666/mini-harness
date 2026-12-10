@@ -23,6 +23,7 @@ import {
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
 import { startClock } from "../runtime/clock";
+import { startReplayTicks, type ReplaySpeed } from "../runtime/replay";
 import {
   ApiError,
   clearToken,
@@ -38,6 +39,15 @@ export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "err
 
 export type SendResult = "sent" | "queued" | "busy" | "error" | "no-session";
 
+export interface ReplayState {
+  active: boolean;
+  /** 当前重演到的 seq（含）；未开始时为 null。 */
+  cursor: number | null;
+  speed: ReplaySpeed;
+}
+
+const initialReplay: ReplayState = { active: false, cursor: null, speed: 1 };
+
 function messageOf(error: unknown): string {
   if (error instanceof ApiError) return `${error.code}: ${error.detail}`;
   return "请求失败";
@@ -46,6 +56,7 @@ function messageOf(error: unknown): string {
 /** 同一时刻只有一条会话连接；换会话或关闭时先中断旧连接。 */
 let activeStream: AbortController | null = null;
 let stopClock: (() => void) | null = null;
+let stopReplayTimer: (() => void) | null = null;
 
 function stopStream(): void {
   activeStream?.abort();
@@ -84,6 +95,7 @@ interface AppState {
   composerError: string | null;
   rightRailOpen: boolean;
   rightRailTab: RightRailTab;
+  replay: ReplayState;
   activeArtifact: { path: string; title: string } | null;
   activeFile: { path: string; line: number | null } | null;
   diffSelection: string | null;
@@ -103,6 +115,9 @@ interface AppState {
   runCommand: (text: string) => Promise<"done" | "queued" | "unknown" | "error" | "no-session">;
   cancelTurn: () => Promise<"cancelled" | "idle" | "error" | "no-session">;
   selectTool: (callId: string | null) => void;
+  startReplay: () => void;
+  stopReplay: () => void;
+  setReplaySpeed: (speed: ReplaySpeed) => void;
   decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
   answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
   applyFrame: (frame: Frame) => void;
@@ -182,6 +197,32 @@ export const useAppStore = create<AppState>((set, get) => {
     })();
   }
 
+  function haltReplayTimer(): void {
+    stopReplayTimer?.();
+    stopReplayTimer = null;
+  }
+
+  function finishReplay(): void {
+    haltReplayTimer();
+    set((state) => ({ replay: { active: false, cursor: null, speed: state.replay.speed } }));
+  }
+
+  function nonChunkSeqs(): number[] {
+    return get()
+      .projection.records.filter((record) => record.type !== "assistant/chunk")
+      .map((record) => record.seq);
+  }
+
+  function runReplay(seqs: number[], speed: ReplaySpeed): void {
+    haltReplayTimer();
+    stopReplayTimer = startReplayTicks({
+      seqs,
+      speed,
+      onTick: (seq) => set((state) => ({ replay: { ...state.replay, cursor: seq } })),
+      onDone: () => finishReplay(),
+    });
+  }
+
   return {
   phase: "checking",
   health: null,
@@ -215,6 +256,7 @@ export const useAppStore = create<AppState>((set, get) => {
   activeArtifact: null,
   activeFile: null,
   diffSelection: null,
+  replay: initialReplay,
 
   async bootstrap() {
     const token = readToken();
@@ -270,6 +312,7 @@ export const useAppStore = create<AppState>((set, get) => {
   selectSession(sessionId) {
     if (sessionId === get().currentSessionId) return;
     stopStream();
+    haltReplayTimer();
     const rail = sessionId === null ? { open: false, tab: "file" as const } : loadRightRail(sessionId);
     set({
       currentSessionId: sessionId,
@@ -290,6 +333,7 @@ export const useAppStore = create<AppState>((set, get) => {
       activeArtifact: null,
       activeFile: null,
       diffSelection: null,
+      replay: initialReplay,
     });
     if (sessionId !== null) {
       startStream(sessionId);
@@ -302,6 +346,7 @@ export const useAppStore = create<AppState>((set, get) => {
     try {
       const created = await requestCreateSession(body);
       stopStream();
+      haltReplayTimer();
       const rail = loadRightRail(created.session_id);
       set({
         currentSessionId: created.session_id,
@@ -322,6 +367,7 @@ export const useAppStore = create<AppState>((set, get) => {
         activeArtifact: null,
         activeFile: null,
         diffSelection: null,
+        replay: initialReplay,
       });
       await get().loadSessions();
       void get().loadCommands();
@@ -341,7 +387,10 @@ export const useAppStore = create<AppState>((set, get) => {
   async deleteSession(sessionId) {
     try {
       await requestDeleteSession(sessionId);
-      if (get().currentSessionId === sessionId) stopStream();
+      if (get().currentSessionId === sessionId) {
+        stopStream();
+        haltReplayTimer();
+      }
       set((state) => ({
         currentSessionId:
           state.currentSessionId === sessionId ? null : state.currentSessionId,
@@ -354,6 +403,7 @@ export const useAppStore = create<AppState>((set, get) => {
         activeArtifact: state.currentSessionId === sessionId ? null : state.activeArtifact,
         activeFile: state.currentSessionId === sessionId ? null : state.activeFile,
         diffSelection: state.currentSessionId === sessionId ? null : state.diffSelection,
+        replay: state.currentSessionId === sessionId ? initialReplay : state.replay,
       }));
       await get().loadSessions();
       return true;
@@ -513,6 +563,31 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ selectedToolCallId: callId, rightRailOpen: true, rightRailTab: "tool" });
     const sessionId = get().currentSessionId;
     if (sessionId !== null) saveRightRail(sessionId, { open: true, tab: "tool" });
+  },
+
+  startReplay() {
+    const seqs = nonChunkSeqs();
+    if (seqs.length === 0) return;
+    const speed = get().replay.speed;
+    set({ replay: { active: true, cursor: -1, speed } });
+    runReplay(seqs, speed);
+  },
+
+  stopReplay() {
+    if (get().replay.active) finishReplay();
+    else haltReplayTimer();
+  },
+
+  setReplaySpeed(speed) {
+    const current = get().replay;
+    set({ replay: { ...current, speed } });
+    if (!current.active) return;
+    const remaining = nonChunkSeqs().filter((seq) => seq > (current.cursor ?? -1));
+    if (remaining.length === 0) {
+      finishReplay();
+      return;
+    }
+    runReplay(remaining, speed);
   },
 
   async decideApproval(toolCallId, decision) {

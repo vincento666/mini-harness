@@ -19,6 +19,10 @@ export default function Composer() {
   const setDraft = useAppStore((state) => state.setDraft);
   const cancelling = useAppStore((state) => state.cancelling);
   const projection = useAppStore((state) => state.projection);
+  const replay = useAppStore((state) => state.replay);
+  const usageRecords = replay.active
+    ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
+    : projection.records;
   const health = useAppStore((state) => state.health);
   const nowMs = useAppStore((state) => state.nowMs);
   const interactionError = useAppStore((state) => state.interactionError);
@@ -164,7 +168,12 @@ export default function Composer() {
 
   return (
     <div className="border-t border-neutral-800 p-3">
-      <UsageBar records={projection.records} />
+      <UsageBar records={usageRecords} />
+      {replay.active ? (
+        <p data-testid="replay-composer-note" className="pb-2 text-xs text-amber-400">
+          回放中，发送已禁用
+        </p>
+      ) : null}
       {ended ? (
         <p data-testid="composer-ended" className="pb-2 text-xs text-neutral-500">
           会话已结束（只读）
@@ -323,7 +332,7 @@ export default function Composer() {
           data-testid="composer-input"
           rows={3}
           value={value}
-          disabled={ended}
+          disabled={ended || replay.active}
           onChange={(event) => {
             const next = event.target.value;
             updateDraft(next, event.target.selectionStart, event.target.selectionEnd);
@@ -361,7 +370,11 @@ export default function Composer() {
           }}
           className="flex-1 resize-none rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm outline-none focus:border-neutral-500 disabled:opacity-40"
           placeholder={
-            ended ? "会话已结束（只读）" : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
+            replay.active
+              ? "回放中"
+              : ended
+                ? "会话已结束（只读）"
+                : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
           }
         />
         {running ? (
@@ -378,7 +391,7 @@ export default function Composer() {
           <button
             data-testid="composer-send"
             type="button"
-            disabled={ended || value.trim() === ""}
+            disabled={ended || replay.active || value.trim() === ""}
             onClick={() => void submit()}
             className="rounded bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-900 disabled:opacity-40"
           >
