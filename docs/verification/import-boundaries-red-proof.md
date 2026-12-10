@@ -37,4 +37,7 @@ uv run python scripts/check-import-boundaries.py
 
 - `from mini_harness import cli`（`ImportFrom` + `names` 展开）→ 拦下；
 - `from .. import cli`（相对导入）→ 拦下；
-- `from mini_harness import contracts`（低层允许）→ 放行。
+- `from mini_harness import components`（顶层模块，低层不允许）→ 拦下；
+- `from mini_harness import contracts`（低层允许）→ 放行；
+- `from mini_harness import __version__`（包级符号，不是子模块）→ 跳过，不误报；
+- `from .. import __version__`（相对导入的包级符号）→ 跳过，不误报。

@@ -38,7 +38,9 @@ def group_of(parts: tuple[str, ...], packages: set[str]) -> str:
     return parts[0] if parts and parts[0] in packages else "<root>"
 
 
-def imports_of(path: Path, package_parts: tuple[str, ...]) -> set[str]:
+def imports_of(
+    path: Path, package_parts: tuple[str, ...], known_modules: set[str]
+) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     found: set[str] = set()
     for node in ast.walk(tree):
@@ -46,7 +48,11 @@ def imports_of(path: Path, package_parts: tuple[str, ...]) -> set[str]:
         if isinstance(node, ast.ImportFrom):
             if node.level == 0:
                 if node.module == "mini_harness":
-                    modules.extend(f"mini_harness.{alias.name}" for alias in node.names)
+                    modules.extend(
+                        f"mini_harness.{alias.name}"
+                        for alias in node.names
+                        if alias.name in known_modules
+                    )
                 elif node.module and node.module.startswith("mini_harness."):
                     modules.append(node.module)
             else:
@@ -55,12 +61,14 @@ def imports_of(path: Path, package_parts: tuple[str, ...]) -> set[str]:
                     modules.append(".".join(("mini_harness", *base, node.module)))
                 else:
                     modules.extend(
-                        ".".join(("mini_harness", *base, alias.name)) for alias in node.names
+                        ".".join(("mini_harness", *base, alias.name))
+                        for alias in node.names
+                        if alias.name in known_modules
                     )
         elif isinstance(node, ast.Import):
             modules.extend(alias.name for alias in node.names)
         for module in modules:
-            if module == "mini_harness" or module.startswith("mini_harness."):
+            if module.startswith("mini_harness."):
                 found.add(module)
     return found
 
@@ -73,13 +81,17 @@ def main() -> int:
 
     violations: set[str] = set()
     edges: dict[str, set[str]] = defaultdict(set)
-    packages = {item.name for item in src.iterdir() if item.is_dir()} | VIRTUAL_GROUPS
+    known_modules = (
+        {item.name for item in src.iterdir() if item.is_dir()}
+        | {item.stem for item in src.glob("*.py") if item.stem != "__init__"}
+        | VIRTUAL_GROUPS
+    )
 
     for path in sorted(src.rglob("*.py")):
         source_parts = path.relative_to(src).with_suffix("").parts
-        source = group_of(source_parts, packages)
-        for module in imports_of(path, source_parts[:-1]):
-            target = group_of(tuple(module.split(".")[1:]), packages)
+        source = group_of(source_parts, known_modules)
+        for module in imports_of(path, source_parts[:-1], known_modules):
+            target = group_of(tuple(module.split(".")[1:]), known_modules)
             if source == target:
                 continue
             edges[source].add(target)
