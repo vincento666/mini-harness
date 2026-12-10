@@ -803,3 +803,43 @@
 - Context: 真实端点证据只留了结论表，独立判决者无法复核每一步的请求与状态码（F4）；执行与判决分离后，判决者还需独立复跑安全面，否则「执行者的叙事」会直接变成判决依据。
 - Evidence: `docs/verification/web-control-plane-skeleton-uat-evidence.md`、判决 finding F4；判决者复跑场 1/2/3/6/10。
 - Next use: UAT 证据模板固定「命令 + 输入 + 响应码 + 原始头/正文」；判决者至少独立复跑安全相关场次（来源栅栏、头改写、令牌隔离、host 独立回归），其余场次可基于证据但发现矛盾必须补测。
+
+### L-156 已建立的 SSE 流不会被 `setOffline` 掐断，要用页面内 `window.stop()`
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行（已落地 `shell/e2e/session-stream.spec.ts` 断线用例）
+- Date: 2026-12-10
+- Context: `shell-s0-skeleton` 的断线重连判据照任务书写 `context.setOffline(true)`，但空闲的直播流没有任何读写，浏览器离线模拟不会给已建立的连接报错，重连横幅永远不出现；判据会假绿在「根本没断线」上。
+- Evidence: 首跑 E2E 超时在 `connection-reconnecting`；加 `window.stop()` 主动 abort fetch 后才进入 reconnecting。
+- Next use: 测「活跃流断线」先区分「挡新连接」与「掐已有连接」；后者在页面内 `window.stop()`（或 CDP 断链）后再配合 offline 让重试失败。
+
+### L-157 并行 E2E worker 会挤爆宿主 `MAX_SESSIONS`
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行（已落地 `shell/playwright.config.ts` 的 `workers: 1`）
+- Date: 2026-12-10
+- Context: 新增一个 spec 文件后 Playwright 默认 4 worker，各文件都建会话；宿主上限 4 个活会话，先跑的文件全绿，后到的 `POST /sessions` 返回 429。
+- Evidence: 全量 E2E 首跑 `429 TOO_MANY_SESSIONS`（sessions.spec 第四个 seed）；`workers: 1` 后 19 条全绿。
+- Next use: 起真宿主的 E2E 套件按「共享资源上限」决定 worker 数，不按文件数默认并行。
+
+### L-158 变异改法先验语义等价性，等价改法是 dud 不算「存活」
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-10
+- Context: 把分页守门 `countBusiness(records) <= limit` 改成 `<` 想测「恰好等于阈值不折叠」，但后面 `while (kept > limit)` 兜住了同一条件，结果完全一致——这是 dud，不是覆盖缺口。换成 `while (kept >= limit)` 才改变可观察的折叠轮数。
+- Evidence: `docs/verification/shell-s0-skeleton-mutation.md` M4（dud）与 M4b（被 paging 测试杀死）。
+- Next use: 变异后先推演「有没有另外一层同义守卫」，再跑测试；存活先分 dud / 真缺口，真缺口才补判据。
+
+### L-159 `--static-dir` 的相对路径按进程 cwd 解析
+
+- Seen: 1
+- Status: inbox
+- Class: 一次性
+- Date: 2026-12-10
+- Context: 从仓库根启动 `minihns web --static-dir dist` 报「不存在」，因为 web 进程的 cwd 是仓库根，不是 shell/；写成 `shell/dist` 才对。playwright 配置里从 shell 启动所以用 `dist`。
+- Evidence: 真实端点验收首跑 `INVALID_ARGUMENT: --static-dir 不存在：dist`。
+- Next use: 静态目录参数按「启动进程的 cwd」解析，跨目录脚本里一律写明确相对路径。
