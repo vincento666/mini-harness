@@ -76,6 +76,7 @@ _FORWARD_STRIP = frozenset(
     }
 )
 # 回传时同样剥掉 hop-by-hop 与 `Content-Length`（流式响应是 chunked）；CORS 由控制面自己加。
+# `server` / `date` 让 uvicorn 统一生成，避免与上游的同名头重复。
 _RESPONSE_STRIP = frozenset(
     {
         "connection",
@@ -87,6 +88,8 @@ _RESPONSE_STRIP = frozenset(
         "proxy-authorization",
         "proxy-authenticate",
         "content-length",
+        "server",
+        "date",
     }
 )
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=None, write=None, pool=None)
@@ -360,6 +363,16 @@ def create_app(
         }
         if origin is not None:
             response_headers.update(_cors_headers(origin))
+        if request.method == "HEAD":
+            # HEAD 没有流式正文：保留上游 `Content-Length`（与 GET 头一致），不挂流。
+            content_length = upstream_response.headers.get("content-length")
+            if content_length is not None:
+                response_headers["Content-Length"] = content_length
+            await upstream_response.aclose()
+            return _finish(
+                Response(status_code=upstream_response.status_code, headers=response_headers),
+                None,
+            )
 
         async def body_stream() -> AsyncIterator[bytes]:
             try:

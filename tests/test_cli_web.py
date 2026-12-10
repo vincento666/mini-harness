@@ -551,6 +551,7 @@ def test_upstream_sees_only_server_side_semantics(tmp_path: Path) -> None:
                 timeout=5,
             )
             assert response.status_code == 200, response.text
+            assert response.headers.get("server") == "uvicorn"
             assert len(upstream.requests) == 1
             seen = upstream.requests[0]
             assert seen["path"] == "/sessions?from=3"
@@ -953,7 +954,14 @@ def test_table_driven_consistency_with_direct_host(
         header_names=("allow",),
     )
     _compare(host_port, web_port, "OPTIONS", "/sessions", compare_body=False)
-    _compare(host_port, web_port, "HEAD", "/health", compare_body=False)
+    _compare(
+        host_port,
+        web_port,
+        "HEAD",
+        "/health",
+        compare_body=False,
+        header_names=("content-length",),
+    )
 
     direct, proxied = _compare(
         host_port,

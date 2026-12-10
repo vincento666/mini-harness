@@ -638,3 +638,36 @@ content-length: 48                    # 仅 POST
 ### 4.4 清理
 
 采集结束后停止所有 UAT 子进程（主 host/web、场景 2/3、5、7、8、10 的 host/web 与记录型上游），并删除 `/tmp/uat-cp` 临时目录；本证据文件除外。仓库只新增本文件。
+
+## 5. 场 1 复核补记（commit c680490）
+
+实现者已修掉首次场 1 中“缺 `--upstream` 的 stderr 为英文 argparse 消息”的偏差（commit `c680490`）。本节只重跑这一组，环境同前：两个令牌齐备、端口取空闲、临时 cwd 在 `/tmp`。
+
+**怎么跑**
+
+```bash
+mkdir -p /tmp/uat-cp-recheck && cd /tmp/uat-cp-recheck
+PORT=$(python3 -c "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1]);s.close()")
+env MINIHNS_WEB_TOKEN=usr-token-uat-0123456789abcdef0123456789 \
+    MINIHNS_HOST_TOKEN=svc-token-uat-0123456789abcdef0123456789 \
+    /Users/vincento/work/develop/mini-harness/.venv/bin/minihns web --port $PORT
+```
+
+**原始观察**
+
+```
+port=63959
+exit=2
+--- stdout ---
+（空）
+--- stderr ---
+INVALID_ARGUMENT: --upstream 未给出；数据面地址形如 http://127.0.0.1:19410
+--- port listen check ---
+not-listening
+--- jsonl files in temp cwd ---
+（无输出）
+jsonl_count=0
+```
+
+**是否达到手册期望：是**
+退出码 2、stderr 是面向人的中文 detail、端口未监听、临时 cwd 内 `.jsonl` 数为 0。首次记录中的英文 argparse 偏差在 `c680490` 上已不复现。

@@ -25,7 +25,7 @@
 
 ### Requirement: 浏览器面职责在控制面终结
 
-控制面 SHALL 承担原属 host 的浏览器面判定，判定顺序 SHALL 是：`Host` 头存在性 → 来源栅栏 → 变更类限流 → `OPTIONS` → 鉴权 → 路由。`Host` 缺失 SHALL `400 INVALID_ARGUMENT`；`Host` 不是 loopback、绑定地址字面量或 `--trusted-host` 点名的 authority SHALL `403 FORBIDDEN`；`Sec-Fetch-Site: cross-site` SHALL `403` 且优先于任何 Origin 例外；`Origin` 的 authority 与 `Host` 不同 SHALL `403`；`Origin: null` SHALL 一律拒绝。CORS SHALL 只回显同一个被允许的 origin，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` SHALL 走同一套来源判定，放行时 `204` 且允许 `Authorization` 与 `Content-Type`；`OPTIONS` MUST NOT 要求 Bearer、MUST NOT 进路由。
+控制面 SHALL 承担原属 host 的浏览器面判定，判定顺序 SHALL 是：`Host` 头存在性 → 来源栅栏 → 变更类限流 → `OPTIONS` → 鉴权 → 路由。`Host` 缺失 SHALL `400`——HTTP/1.1 缺 `Host` 会在服务器层（h11/uvicorn）被直接拒绝，正文是纯文本而非 JSON 信封；应用层能看到的缺 `Host` 请求 SHALL `400 INVALID_ARGUMENT` 信封。`Host` 不是 loopback、绑定地址字面量或 `--trusted-host` 点名的 authority SHALL `403 FORBIDDEN`；`Sec-Fetch-Site: cross-site` SHALL `403` 且优先于任何 Origin 例外；`Origin` 的 authority 与 `Host` 不同 SHALL `403`；`Origin: null` SHALL 一律拒绝。CORS SHALL 只回显同一个被允许的 origin，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` SHALL 走同一套来源判定，放行时 `204` 且允许 `Authorization` 与 `Content-Type`；`OPTIONS` MUST NOT 要求 Bearer、MUST NOT 进路由。
 
 同一客户端 IP 的变更类请求超过 `120` 次/分 SHALL `429 RATE_LIMITED` 带 `Retry-After`；鉴权失败超过 `10` 次/分 SHALL 同样 `429`。上限 MUST NOT 依赖 `X-Forwarded-For` 或其它转发头，SHALL 按连接的 peer 地址计——**此处 peer 指真实浏览器客户端**（控制面直接接受浏览器连接）；host 侧同一条规则里的 peer 则是控制面地址，两者计量键不同，MUST NOT 混用。请求体超过 `1 MiB` SHALL `413 PAYLOAD_TOO_LARGE`。
 

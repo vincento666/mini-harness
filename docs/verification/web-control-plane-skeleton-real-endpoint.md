@@ -21,6 +21,23 @@
 | 收尾 | `turn/end stop_reason=MODEL_COMPLETED` |
 | 日志 | `sessions/336e676d….jsonl` 51 行；控制面未写任何会话日志 |
 
+## 复现命令与响应码
+
+```bash
+set -a && . ~/.config/minihns/openrouter.env && set +a
+uv run python /tmp/web_real_endpoint.py    # 退出码 0
+```
+
+| 步骤 | 请求 | 响应 |
+|---|---|---|
+| 建会话 | `POST /api/sessions` `{"provider":"openrouter"}` | `201`，`session_id=336e676d…` |
+| 发消息 | `POST /api/sessions/{id}/messages` `{"content":"请用 write 工具…"}` | `202`，`cursor=0` |
+| 订阅 | `GET /api/sessions/{id}/events`（无游标，回放全量） | `200 text/event-stream`，逐帧到达 |
+| 审批 | `POST /api/sessions/{id}/approvals/chatcmpl-tool-a769…` `{"decision":"approve"}` | `2xx`（`raise_for_status` 通过） |
+| 收尾 | `turn/end` | `stop_reason=MODEL_COMPLETED` |
+
+审批请求与工具结果都是从 SSE 流里读到的，控制面没有额外接口；脚本在收到 `approval/request` 后立即回程。
+
 ## 判据
 
 - 浏览器的用户令牌只在控制面校验；发往 host 的请求只带服务令牌（seam ⑥ 的记录型上游判据已证，本场是端到端复核）。
