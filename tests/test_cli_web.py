@@ -1143,3 +1143,95 @@ def test_upstream_errors_pass_through_unchanged(tmp_path: Path) -> None:
                 assert response.json() == body
             finally:
                 _stop(web)
+
+
+# 1.21 用户令牌打不通数据面；重启控制面不丢会话；protocol 与 capabilities 不变。
+
+
+def test_user_token_cannot_open_data_plane(web_stack: tuple[int, int]) -> None:
+    host_port, _ = web_stack
+    with httpx.Client(trust_env=False, timeout=10) as client:
+        denied = client.get(
+            f"http://127.0.0.1:{host_port}/sessions",
+            headers={"Authorization": f"Bearer {WEB_TOKEN}"},
+        )
+        assert denied.status_code == 401
+        allowed = client.get(
+            f"http://127.0.0.1:{host_port}/sessions",
+            headers={"Authorization": f"Bearer {SERVICE_TOKEN}"},
+        )
+        assert allowed.status_code == 200
+
+
+def test_restarting_control_plane_keeps_sessions(tmp_path: Path) -> None:
+    host_port = _free_port()
+    host = _start_host(tmp_path, host_port)
+    web: subprocess.Popen[str] | None = None
+    restarted: subprocess.Popen[str] | None = None
+    try:
+        _wait_for_port(host_port)
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, f"http://127.0.0.1:{host_port}")
+        _wait_for_port(web_port)
+        workspace = tmp_path / "ws"
+        workspace.mkdir()
+        fixture = _mock_fixture(tmp_path)
+        with httpx.Client(trust_env=False, timeout=20) as client:
+            created = client.post(
+                f"http://127.0.0.1:{web_port}/api/sessions",
+                headers=_user_headers(),
+                json={
+                    "workspace": str(workspace),
+                    "provider": "mock",
+                    "fixture": str(fixture),
+                },
+            )
+            assert created.status_code == 201, created.text
+            session_id = str(created.json()["session_id"])
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                view = client.get(
+                    f"http://127.0.0.1:{web_port}/api/sessions/{session_id}",
+                    headers=_user_headers(),
+                )
+                assert view.status_code == 200, view.text
+                if view.json()["status"] == "idle":
+                    break
+                time.sleep(0.05)
+            before = (view.json()["status"], view.json()["last_seq"])
+        _stop(web)
+        web = None
+
+        restarted_port = _free_port()
+        restarted = _start_web(tmp_path, restarted_port, f"http://127.0.0.1:{host_port}")
+        _wait_for_port(restarted_port)
+        with httpx.Client(trust_env=False, timeout=20) as client:
+            sessions = client.get(
+                f"http://127.0.0.1:{restarted_port}/api/sessions", headers=_user_headers()
+            )
+            assert sessions.status_code == 200
+            found = {
+                item["session_id"]: item
+                for item in sessions.json()["sessions"]
+                if item.get("session_id") == session_id
+            }
+            assert found, sessions.text
+            after = (found[session_id]["status"], found[session_id]["last_seq"])
+        assert after == before
+    finally:
+        if restarted is not None:
+            _stop(restarted)
+        if web is not None:
+            _stop(web)
+        _stop(host)
+
+
+def test_protocol_and_capabilities_are_unchanged(web_stack: tuple[int, int]) -> None:
+    host_port, web_port = web_stack
+    with httpx.Client(trust_env=False, timeout=10) as client:
+        direct = client.get(f"http://127.0.0.1:{host_port}/health")
+        via = client.get(f"http://127.0.0.1:{web_port}/api/health", headers=_user_headers())
+    assert direct.json()["protocol"] == 1
+    assert via.json()["protocol"] == 1
+    assert set(via.json()["capabilities"]) == set(direct.json()["capabilities"])
+    assert set(via.json()) == set(direct.json())
