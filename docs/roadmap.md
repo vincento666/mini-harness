@@ -291,7 +291,7 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 **判定**：壳 v1 的前置是 P1（含 **A④ `host-history-access` 与 A⑤ `host-capabilities`**）+ `session-stream` ✅ + `durable-stream-chunks` ✅ + `host-protocol-freeze` 与单用户远程安全 ✅；多用户**不排期**，P4 不阻塞 v1。参数增量可回放只在 durable 阶段做一次，不另做 ring buffer。**截至 2026-12-10，上述前置全部完成，可开工建壳**；P1.5 的 OQ17 通知/移动审批属壳后近期，不是建壳前置。
 
-## 多用户形态（ADR-0059，已裁不排期）
+## 多用户形态（ADR-0059，多租户仍不排期；**控制面 C1 已提前，ADR-0061**）
 
 **决策（2026-12-09 人裁）**：多用户采用**控制面 / 数据面分离**——无状态 FastAPI 控制面（账号/令牌、租户→host 粘性路由、静态 UI、HTTP+SSE 流式反代、限流；共享状态进 Redis/PG，可多副本）+ 每租户一个 aiohttp `minihns host` 数据面进程（会话/队列/子进程/SSE 自有；只绑 loopback 或 unix socket；systemd/容器/k8s 管，**绝不 gunicorn 多 worker**）。理由与三条被否形态（A 单源 / B 反代 / C 内嵌）见 ADR-0059。
 
@@ -306,13 +306,13 @@ M14a / M14b 各自一个 change；原计划 **M14c 合并原 MEM1**，实际 MEM
 
 完整组件图、并发模型、瓶颈与扩容、沙箱三级选型与代价见 `docs/analysis-web-shell-multiuser-2026-12-09.md` §3–§4；决策记录见 `docs/adr/0059-multiuser-control-plane-data-plane.md`。
 
-### 落地切片（C1–C6，全部**未开工**）
+### 落地切片（C1 **已放行开工**；C2–C6 仍未开工）
 
-**状态**：只有决策与切片规划，**没有 change、没有代码**。每片开工前须人显式放行（D2 多用户无限期后置）；同一时刻只允许一片在飞，前片的完成判据是后片的输入。
+**状态（2026-12-10 人裁改判）**：**C1 提前到单用户阶段落地**——`minihns web`（FastAPI + uvicorn）成为唯一面向浏览器的入口，把静态 UI、用户 Bearer、来源栅栏、CORS 与 per-client 限流从 host 上移；**host 零代码改动**（协议 v1 冻结，ADR-0060），只绑 loopback、不传 `--static-dir`。C1 吸收 C2 里**单用户令牌终结**那一小块（双令牌），但**不做租户表、不做 PG/Redis**。C2–C6 仍须人显式放行（D2 多用户无限期后置）；同一时刻只允许一片在飞，前片的完成判据是后片的输入。决策见 ADR-0061。
 
 | 片 | change（拟名） | 做什么 | 前置 | 完成判据（可验） |
 |---|---|---|---|---|
-| C1 | `web-control-plane-skeleton` | FastAPI + uvicorn 控制面：静态 UI 托管、`/api/*` 反代到**单个** host（单租户）、健康检查；host 不传 `--static-dir` | **人裁新增依赖**（FastAPI/uvicorn）+ 新 ADR；A⑤ capabilities 已落 | 经控制面访问全部既有路由行为与直连 host 逐点一致；反代 SSE 不缓冲（首帧延迟 ∥ 直连） |
+| **C1（在飞）** | `web-control-plane-skeleton` | FastAPI + uvicorn 控制面：静态 UI 托管、用户 Bearer 终结、来源栅栏/CORS/per-client 限流、`/api/*` 以**服务令牌**流式反代到**单个** host；host 不传 `--static-dir`、只绑 loopback；**host 零代码改动** | ✅ 人裁新增依赖（FastAPI/uvicorn）+ ADR-0061 已落；A⑤ capabilities 已落 | 经控制面访问全部既有路由行为与直连 host 逐点一致；反代 SSE 不缓冲（首帧延迟 ∥ 直连）；用户令牌打 host 端口必 401；上游收到的 `Host` 是上游 authority 且无 `Origin`/`Sec-Fetch-Site`/`X-Forwarded-*` |
 | C2 | `web-tenant-token` | 账号与令牌：签发/轮换/撤销、租户表、租户→host 映射（PG）；限流计数进 Redis | C1；PG/Redis 部署形态人裁 | 令牌撤销后 1 个请求内 401；跨租户访问他人会话 404（不泄露存在性） |
 | C3 | `web-sticky-routing` | 粘性路由 + 流式 SSE 反代（客户端断连即取消上游）+ 扩容/缩容时无活轮才摘流 | C2；A④ `host-history-access`（迁移需 resume） | 100 并发 SSE 经反代无缓冲、无串流；断连后上游 5s 内取消；会话 id 永远路由到同一 host |
 | C4 | `web-dataplane-orchestration` | 数据面编排：systemd 单元/容器模板、温池、健康探针、崩溃重拉、unix socket 或 loopback 绑定 | C3；`host-remote-deployment.md` 既有形态 | 杀 host 进程后 ≤N 秒新进程接管且已结束会话可 resume；温池命中冷启动 P95 < 阈值（人裁） |

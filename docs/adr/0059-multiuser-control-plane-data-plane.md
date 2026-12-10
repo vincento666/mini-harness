@@ -1,3 +1,7 @@
+---
+Status: accepted（「v1 单用户仍走 host 单源」这一条由 ADR-0061 部分取代，2026-12-10；多租户不排期仍然有效）
+---
+
 # 多用户宿主采用控制面/数据面分离
 
 多用户并发时单个 aiohttp host 进程只有一张会话表、一份内存队列与一个 token，无法靠多 worker 水平扩；决定采用**无状态 FastAPI 控制面**（账号/令牌、租户→host 粘性路由、静态 UI、HTTP+SSE 流式反代、限流；共享状态进 Redis/PG，可多副本）加**每租户一个 aiohttp host 数据面进程**（会话/队列/子进程/SSE 自有，只绑 loopback 或 unix socket，由 systemd/容器/k8s 管理，绝不 gunicorn 多 worker），因为 host 是有状态的而控制面必须无状态可扩。方向已于 2026-12-09 经人裁但**不排期**：启动多用户仍须人重新裁决会话归属、工作区/密钥/记忆隔离、审批归属、配额审计与 ADR-0046 env 清理；组件、并发模型、瓶颈与扩容、沙箱分级见 `docs/analysis-web-shell-multiuser-2026-12-09.md` §3–§4。
