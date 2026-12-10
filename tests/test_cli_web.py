@@ -135,12 +135,20 @@ class _RecordingUpstream:
     """记录型上游桩：只记请求（方法/路径/头/正文），回固定 JSON，可选 SSE 流。
 
     桩只服务单元测试，不算完成判据（ADR-0024）；行为一致性另用真 host 判。
+    SSE 模式下按 `sse_frames` 逐帧写、帧间停 `sse_delay` 秒，并记下每帧写出的时刻；
+    写完最后一帧后保持连接，直到客户端断开（用于断连取消判据）。
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        sse_frames: list[bytes] | None = None,
+        sse_delay: float = 0.0,
+    ) -> None:
         self.requests: list[dict[str, Any]] = []
-        self.sse_frames: list[bytes] = []
-        self.sse_delay = 0.0
+        self.sse_frames = sse_frames
+        self.sse_delay = sse_delay
+        self.send_times: list[float] = []
         self.active_streams = 0
         self._lock = threading.Lock()
         recorder = self
@@ -172,7 +180,42 @@ class _RecordingUpstream:
                 if self.command != "HEAD":
                     self.wfile.write(encoded)
 
-            do_GET = _json
+            def _sse(self) -> None:
+                self._record()
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.send_header("cache-control", "no-cache")
+                self.end_headers()
+                with recorder._lock:
+                    recorder.active_streams += 1
+                try:
+                    for index, frame in enumerate(recorder.sse_frames or []):
+                        if index > 0 and recorder.sse_delay:
+                            time.sleep(recorder.sse_delay)
+                        with recorder._lock:
+                            recorder.send_times.append(time.monotonic())
+                        self.wfile.write(frame)
+                        self.wfile.flush()
+                    # 最后一帧之后保持连接，直到客户端关：断连判据要靠它观察回落。
+                    self.connection.settimeout(0.2)
+                    while True:
+                        try:
+                            if not self.connection.recv(1):
+                                break
+                        except TimeoutError:
+                            continue
+                except OSError:
+                    pass
+                finally:
+                    with recorder._lock:
+                        recorder.active_streams -= 1
+
+            def do_GET(self) -> None:
+                if recorder.sse_frames is not None and self.path.endswith("/events"):
+                    self._sse()
+                else:
+                    self._json()
+
             do_POST = _json
             do_PUT = _json
             do_PATCH = _json
@@ -922,3 +965,132 @@ def test_table_driven_consistency_with_direct_host(
             f"http://127.0.0.1:{web_port}{path}", headers=_user_headers(), trust_env=False
         )
         assert response.status_code == 404, path
+
+
+# 1.17 / 1.18 SSE：不缓冲（因果序）、心跳可见、断连取消上游、无 Content-Length。
+
+
+def _read_sse(
+    url: str, headers: dict[str, str], *, count: int = 1
+) -> tuple[list[str], list[float], dict[str, str]]:
+    lines: list[str] = []
+    times: list[float] = []
+    seen_headers: dict[str, str] = {}
+    timeout = httpx.Timeout(connect=5.0, read=None, write=None, pool=None)
+    with (
+        httpx.Client(trust_env=False, timeout=timeout) as client,
+        client.stream("GET", url, headers=headers) as response,
+    ):
+        seen_headers = dict(response.headers)
+        assert response.status_code == 200, response.read()
+        for line in response.iter_lines():
+            if not line.strip():
+                continue
+            lines.append(line)
+            times.append(time.monotonic())
+            if len(lines) >= count:
+                break
+    return lines, times, seen_headers
+
+
+def _sse_stack(tmp_path: Path, upstream: _RecordingUpstream) -> tuple[int, subprocess.Popen[str]]:
+    port = _free_port()
+    process = _start_web(tmp_path, port, upstream.base_url)
+    _wait_for_port(port)
+    return port, process
+
+
+def test_sse_is_not_buffered_causal_order(tmp_path: Path) -> None:
+    frames = [b"data: first\n\n", b"data: second\n\n"]
+    with _RecordingUpstream(sse_frames=frames, sse_delay=0.3) as upstream:
+        port, web = _sse_stack(tmp_path, upstream)
+        try:
+            lines, times, headers = _read_sse(
+                f"http://127.0.0.1:{port}/api/sessions/s1/events",
+                _user_headers(),
+                count=2,
+            )
+            assert lines == ["data: first", "data: second"]
+            assert "content-length" not in {key.lower() for key in headers}
+            assert headers["content-type"].startswith("text/event-stream")
+            with upstream._lock:
+                send_second = upstream.send_times[1]
+            # 因果序：第一帧到达客户端必须早于上游写第二帧；缓冲实现必红。
+            assert times[0] < send_second
+        finally:
+            _stop(web)
+
+
+def test_sse_frames_match_direct_and_keepalive_is_visible(tmp_path: Path) -> None:
+    frames = [b": keepalive\n\n", b"data: x\n\n"]
+    with (
+        _RecordingUpstream(sse_frames=frames) as direct_upstream,
+        _RecordingUpstream(sse_frames=frames) as web_upstream,
+    ):
+        port, web = _sse_stack(tmp_path, web_upstream)
+        try:
+            direct_lines, _, _ = _read_sse(
+                f"http://127.0.0.1:{direct_upstream.port}/sessions/s1/events",
+                {"Authorization": f"Bearer {SERVICE_TOKEN}"},
+                count=2,
+            )
+            proxied_lines, _, _ = _read_sse(
+                f"http://127.0.0.1:{port}/api/sessions/s1/events",
+                _user_headers(),
+                count=2,
+            )
+            assert proxied_lines == direct_lines
+            assert proxied_lines == [": keepalive", "data: x"]
+        finally:
+            _stop(web)
+
+
+def test_client_disconnect_cancels_upstream_stream(tmp_path: Path) -> None:
+    with _RecordingUpstream(sse_frames=[b"data: one\n\n"]) as upstream:
+        port, web = _sse_stack(tmp_path, upstream)
+        try:
+            _read_sse(
+                f"http://127.0.0.1:{port}/api/sessions/s1/events",
+                _user_headers(),
+                count=1,
+            )
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                with upstream._lock:
+                    if upstream.active_streams == 0:
+                        break
+                time.sleep(0.05)
+            with upstream._lock:
+                assert upstream.active_streams == 0
+        finally:
+            _stop(web)
+
+
+def test_sse_first_byte_overhead_is_bounded(tmp_path: Path) -> None:
+    frames = [b"data: x\n\n"]
+
+    def first_byte(url: str, headers: dict[str, str]) -> float:
+        started = time.monotonic()
+        _read_sse(url, headers, count=1)
+        return time.monotonic() - started
+
+    with (
+        _RecordingUpstream(sse_frames=frames) as direct_upstream,
+        _RecordingUpstream(sse_frames=frames) as web_upstream,
+    ):
+        port, web = _sse_stack(tmp_path, web_upstream)
+        try:
+            direct = min(
+                first_byte(
+                    f"http://127.0.0.1:{direct_upstream.port}/sessions/s1/events",
+                    {"Authorization": f"Bearer {SERVICE_TOKEN}"},
+                )
+                for _ in range(3)
+            )
+            proxied = min(
+                first_byte(f"http://127.0.0.1:{port}/api/sessions/s1/events", _user_headers())
+                for _ in range(3)
+            )
+            assert proxied - direct <= max(0.05, 0.5 * direct)
+        finally:
+            _stop(web)

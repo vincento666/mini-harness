@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 归档前校验：契约、任务、UAT、变异、规格结构。任一缺失即非零退出。
+# 归档前校验：契约、任务、UAT、变异、证据审计、规则表、规格结构。任一缺失即非零退出。
 # 用法：scripts/check-change.sh <change-id>
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,11 +15,12 @@ check_file() {
   fi
 }
 
-if [ -s "$dir/verification-contract.md" ]; then
-  :
-else
-  check_file "docs/verification/$id-contract.md"
+contract="$dir/verification-contract.md"
+if [ ! -s "$contract" ]; then
+  contract="docs/verification/$id-contract.md"
 fi
+check_file "$contract"
+
 uat="docs/verification/$id-uat.md"
 check_file "$uat"
 check_file "docs/verification/$id-mutation.md"
@@ -37,11 +38,40 @@ if [ -s "$uat" ]; then
   fi
 fi
 
+# 2026-12-10：交付前证据审计的 Attention 段必须落在归档文档里。
+# 优先看独立的 -audit.md；没有再退到 UAT / 契约。
+attention=""
+for candidate in "docs/verification/$id-audit.md" "$uat" "$contract"; do
+  if [ -s "$candidate" ] && grep -Eiq '^#{1,6}[[:space:]]+.*Attention' "$candidate"; then
+    attention="$candidate"
+    break
+  fi
+done
+if [ -z "$attention" ]; then
+  echo "缺「Attention」段：在 docs/verification/$id-audit.md、$uat 或 $contract 里补交付前证据审计结论" >&2
+  fail=1
+fi
+
+# 2026-12-10：判据必须标证据等级（读到 / 推到 / 跑到 / 真实应用复现）。
+if [ -s "$contract" ]; then
+  if ! grep -q '证据等级' "$contract"; then
+    echo "契约缺「证据等级」列：$contract" >&2
+    fail=1
+  fi
+  if ! grep -Eq '读到|推到|跑到|真实应用复现' "$contract"; then
+    echo "契约没有证据等级读数（读到 / 推到 / 跑到 / 真实应用复现）：$contract" >&2
+    fail=1
+  fi
+fi
+
 if grep -q '^- \[ \]' "$dir/tasks.md" 2>/dev/null; then
   echo "tasks 还有未勾项：" >&2
   grep -n '^- \[ \]' "$dir/tasks.md" >&2
   fail=1
 fi
+
+# 规则 ↔ 执行器表：执行器路径必须存在；新增 enforced 行必须带红证。
+uv run python scripts/check-lessons.py || fail=1
 
 uv run openspec validate "$id" --strict || fail=1
 
