@@ -11,7 +11,7 @@
 | 缺字段 | 缺 `input_tokens` 时按 0；缺 `output_tokens` 时按 `prompt_tokens` 兜底 | 缺 `input_tokens` 时按 `max(prompt_tokens - cache_read, 0)`；`output_tokens` 缺省或为 0 时取 `completion_tokens` |
 | compaction | 把 compaction 那次响应漏计 | 含 compaction 的日志与 CLI 逐桶相等 |
 | 无 usage | 显示 0 或估算值 | 显示 `—`，占用条不渲染 |
-| 真值 fixture | 用不含 usage 的旧 fixture（`s2-goal-real.jsonl` 只有 25 条、无 `model/response`）导致零误差断言空转 | 用 `usage-real.jsonl`（真实 OpenRouter 会话，24 条响应）与 CLI 字面 `total={input_uncached:28644,cache_read:382144,cache_write:0,output:53212}`、24 个 step_id 断言相等 |
+| 真值 fixture | 用不含 usage 的旧 fixture（`s2-goal-real.jsonl` 只有 25 条、无 `model/response`）导致零误差断言空转 | 用 `usage-real.jsonl`（真实 OpenRouter 会话，9 条响应）与 CLI 字面 `total={input_uncached:38854,cache_read:42368,cache_write:0,output:17920}`、9 个 step_id 断言相等 |
 
 ## 窗口预算
 

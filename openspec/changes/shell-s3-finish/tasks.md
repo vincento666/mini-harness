@@ -8,7 +8,7 @@
 - [ ] 1.2 实现 `core/metering.ts` 的 `usageFromResponse` / `collectUsage`，到 1.1 绿
 - [ ] 1.3 判据：窗口占用分子取最近带 usage 的 `model/response`，`window/reserve` 来自 `session/start`；80%/95% 阈值；缺 `window`/usage 不画条；步末速率用首末 chunk `ts`，无 duration 不显示（vitest）
 - [ ] 1.4 实现 `windowOccupancy` / `stepSpeeds`，到 1.3 绿
-- [ ] 1.5 判据：把一份**含多步 usage 的真实会话日志**（`sessions/521de06915d24c328d5083829b749b3b.jsonl`，OpenRouter qwen/qwen3.8-27b，8 轮/24 响应/35 工具调用）复制为 `shell/tests/fixtures/usage-real.jsonl`，运行 `uv run minihns usage` 得到字面四桶与 step 列表写入 `shell/tests/fixtures/usage-expected.json`；core 断言逐桶相等、step_id 集合相同（vitest）
+- [ ] 1.5 判据：把一份**含多步 usage 的真实会话日志**（`sessions/483e4e3213ea4796bba98e3e848fb2c3.jsonl`，OpenRouter qwen/qwen3.8-27b，3 轮/9 响应/15 工具调用）复制为 `shell/tests/fixtures/usage-real.jsonl`，运行 `uv run minihns usage` 得到字面四桶 `{input_uncached:38854,cache_read:42368,cache_write:0,output:17920}` 与 9 个 step 写入 `usage-expected.json`；core 断言逐桶相等、step_id 集合相同（vitest）
 
 ## 2. 记忆徽标（core）
 
@@ -36,7 +36,7 @@
 
 ## 6. 设置、主题与新建默认值
 
-- [ ] 6.1 判据：`runtime/prefs.ts` 设置读写与坏值回落（`profiles=[]`、`preset=standard`、`autoCollapse=true`、`theme=system`、`followBottom=true`）；`stores` 不碰 localStorage（vitest + 边界扫描）
+- [ ] 6.1 判据：`runtime/prefs.ts` 设置读写与坏值回落（`profiles=[]`、`preset=standard`、`autoCollapse=true`、`theme=system`）；`stores` 不碰 localStorage（vitest + 边界扫描）
 - [ ] 6.2 实现设置形状与持久化，到 6.1 绿
 - [ ] 6.3 判据：`resolveTheme` 三种取值与坏值回落；system 监听 `prefers-color-scheme`；根元素 `data-theme`/`color-scheme`；主题切换零请求（vitest + RTL）
 - [ ] 6.4 实现 `core/theme.ts`、`runtime/theme.ts` 与根元素施加，到 6.3 绿
@@ -47,12 +47,12 @@
 ## 7. E2E、真值 fixture 与门禁
 
 - [ ] 7.1 判据：Playwright mock E2E 覆盖计量分列与阈值、记忆徽标、压缩行、context 横幅、轨迹分组与角色标签、回放推进/停止/恢复、设置预填、主题切换；全程零意外请求（E2E）
-- [ ] 7.2 判据：`usage-real.jsonl` 与 `usage-expected.json` 断言四桶与 step 集合；真实会话 durable 帧断言记忆最新值、轨迹 chips；非法/未知 payload 不崩；`scripts/shell-gates.sh` 全绿（vitest + 边界扫描 + E2E）
+- [ ] 7.2 判据：`usage-real.jsonl` 与 `usage-expected.json` 断言四桶与 step 集合（两份文件必须提交，源 `sessions/` 被 gitignore）；记忆最新值/压缩行用合成 payload 的单测覆盖（真实日志无这两类事件）；轨迹 chips 用 `usage-real.jsonl`；非法/未知 payload 不崩；`scripts/shell-gates.sh` 全绿（vitest + 边界扫描 + E2E）
 - [ ] 7.3 实现/补齐 E2E、fixture 与 shell-gates 文档，到 7.1/7.2 绿
 
 ## 8. 收尾（固定四项）
 
 - [ ] 8.1 真实端点验收（OpenRouter `qwen/qwen4-35b-a3b`：记忆徽标、计量与 `minihns usage` 零误差、压缩行/context 横幅、轨迹与回放、主题切换；记录 `docs/verification/shell-s3-finish-real-endpoint.md`）
 - [ ] 8.2 UAT 验收（独立代理跑与独立判决，非实现者；R2 折叠/展开视觉三场按 `docs/verification/shell-s3-finish-uat.md` 由人跑，其余由代理跑；表填完才可归档）
-- [ ] 8.3 变异测试一轮（记录 `docs/verification/shell-s3-finish-mutation.md`；至少覆盖 step 后写替换、窗口阈值、记忆当前轮、压缩条数、轨迹 chips、回放前缀、主题坏值回落）
+- [ ] 8.3 变异测试一轮（记录 `docs/verification/shell-s3-finish-mutation.md`；至少覆盖 step 后写替换、窗口阈值、记忆每 scope 最新、压缩区间条数、轨迹 chips、回放前缀、主题坏值回落）
 - [ ] 8.4 Learning Gate（教训写 `docs/lessons.md` 收件箱；可执行项带执行器，判断类一进一出）

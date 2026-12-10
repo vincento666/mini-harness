@@ -53,7 +53,7 @@ S3 补齐 PRD §9 的收尾能力：F11 记忆徽标、F12 计量与预算、F13
   - Turn：`turn/start` 开新组，`turn/end` 收集 `durationS`（首末 ts）、`steps`、`tool_calls`。
   - Step：`model/request`（排除 `purpose=="compaction"`）开新 step；该 step 内 `model/response`、`tool/call`/`tool/result` 归入。
   - 工具行：`tool/call.payload.name/arguments` → JSON 参数摘要；配对 `tool/result.payload.outcome/content` 前缀摘要；点击设置右栏 `tool` 页与 `selectedToolCallId`（复用 S1）。
-  - 角色标签：`session/start` → SYSTEM；`user/message.source` 为注入类（`memory/loaded`、`workspace-instructions`、`skill-catalog`）→ CONTEXT；普通 `user/message` → USER；`model/response` → ASSISTANT；`tool/call`/`tool/result`/`tool/cancelled` → TOOL。每行显示角色文本标签并有可见区分配色（PRD 点名的着色流；用现有 neutral/amber/blue 等 Tailwind 色，不引入新色板）。
+  - 角色标签：`session/start` → SYSTEM；`memory/loaded` 与 `user/message.source` 为 `workspace-instructions`/`skill-catalog` → CONTEXT；普通 `user/message` → USER；`model/response` → ASSISTANT；`tool/call`/`tool/result`/`tool/cancelled` → TOOL。每行显示角色文本标签并有可见区分配色（PRD 点名的着色流；用现有 neutral/amber/blue 等 Tailwind 色，不引入新色板）。
   - 指标 chips：总时长 = 首末 durable `ts` 差；轮数 = `turn/start` 数；步数 = 非 compaction 的 `model/request` 数；工具调用数 = `tool/call` 数。
   - 未知/畸形 payload 不崩：跳过该行或显示类型名。
 - `replay`：
@@ -94,11 +94,11 @@ S3 补齐 PRD §9 的收尾能力：F11 记忆徽标、F12 计量与预算、F13
 - core 单测：
   - metering：同 step 后写替换、四桶求和、缺字段回落、compaction 计入、窗口占用分子分母、reserve 线、无 usage `—`、步末速率首末 chunk。
   - memory：每 scope 最新、`removed` 移除、零注入、多 scope、索引 topic 去重、压缩后重发替换、非索引、坏 payload。
-  - trajectory：Turn/Step 分组、chips 计数、工具参数/结果配对、compaction 请求归入 Between turns（或同轮）、畸形不崩。
+  - trajectory：Turn/Step 分组、chips 计数、工具参数/结果配对、compaction 请求不新增 Step 且摘要独立成 checkpoint 行、畸形不崩。
   - theme：`light/dark/system` 解析与坏值回落。
 - 组件 RTL：UsageBar（分列/`—`/80/95 阈值/reserve）、MemoryBadge（零隐藏/计数/展开）、CompactionRow（折叠/展开/不可展开）、ContextBanner、TrajectoryView（分组/chips/点击工具）、SettingsPanel（无密钥值控件/档案预填/主题切换/自动折叠开关）、SessionCanvas 回放（前缀推进、停止恢复）。
 - Playwright mock E2E：S3 夹具覆盖计量、记忆、压缩、context、轨迹、回放与主题切换；确认零新增网络请求。
-- 真值 fixture：对 `shell/tests/fixtures/s2-goal-real.jsonl`（或新捕获 S3 会话）运行 `uv run minihns usage <session>`，把四桶结果与 step 列表写入 `shell/tests/fixtures/usage-expected.json`；core 测试断言逐桶相等。
+- 真值 fixture：把真实会话 `sessions/483e4e3213ea4796bba98e3e848fb2c3.jsonl` 复制为 `shell/tests/fixtures/usage-real.jsonl`（必须提交，源目录被 gitignore），运行 `uv run minihns usage` 得到四桶与 step 列表写入 `usage-expected.json`；core 测试断言逐桶相等。
 
 ## 6. 失败与边界
 

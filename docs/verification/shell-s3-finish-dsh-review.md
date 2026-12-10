@@ -101,3 +101,38 @@
 ## 六、最终判决
 
 **Block**：B1–B7 未修前不得进入 apply。其中 B1（形状）、B2（fixture）、B3（规格冲突）、B7（记忆语义）是正确性缺陷；B4/B5/B6 是范围与对齐结论缺陷，需补条款或人裁并落 ADR。修完上述阻断项、按 N1–N12 收敛表述后，可转 allow apply。
+
+## 第二轮复核（e38040a）
+
+- 复核对象：`e38040a` 相对 `2b76157` 的 diff + 当前 proposal / design / tasks / verification-contract / spec delta / ADR-0063
+- 方法：逐条核对 B1–B7 的修法与内核事实；`openspec validate shell-s3-finish --strict`；对真值会话实跑 CLI
+- 实测：`uv run minihns usage 521de06915d24c328d5083829b749b3b` → `total={input_uncached:28644, cache_read:382144, cache_write:0, output:53212}`、24 个 step（`t1`–`t24`），与 tasks/契约的字面值一致；该日志另有 8 个 `turn/start`、35 条 `tool/call`、24 条 `model/response`。`openspec validate shell-s3-finish --strict` 返回 `Change 'shell-s3-finish' is valid`
+
+### B1–B7 关闭情况
+
+| # | 状态 | 证据 / 残留 |
+|---|---|---|
+| B1 `shadowed_range` 形状 | **已关闭** | spec:43 与 design:38/107、契约:41/43 统一为 `{start:int,end:int}` 闭区间；契约给 `{10,19}→10 条`、`1000→220 token`；非法区间不可展开；`compaction` 行不随轮折叠已写进 spec:43 与 MODIFIED 折叠 Requirement:184 |
+| B2 真值 fixture 空转 | **已关闭** | tasks:11 改用 `521de…jsonl`（8 轮/24 响应/35 工具调用），CLI 字面四桶与 24 个 step 已实测吻合；契约:14 记录坏法“用不含 usage 的旧 fixture” |
+| B3 自动折叠与已归档规格冲突 | **已关闭** | spec delta 新增 `MODIFIED Requirement: 事件时间线最小版`（:161）与 `MODIFIED Requirement: 过程状态行与轮完成折叠`（:180），折叠改为“自动折叠开启时”，并保留手动展开语义；`validate --strict` 通过 |
+| B4 F13 角色着色 | **已关闭（措辞待修）** | spec:82 与 Scenario:91-94、design:56、tasks 5.1/7.1、契约:51、UAT U5 均覆盖 SYSTEM/CONTEXT/USER/ASSISTANT/TOOL；残留见 N13 |
+| B5 DSH 标注 overstated | **已关闭（一处混写）** | proposal:39-41 只保留三项 aligned，选中记录/压缩行/设置注册移入 simplified；design:117-127 与之一致；theme 行仍写“aligned（token 表简化为 CSS 变量）”，属混写但不影响结论 |
+| B6 F12 流速简化未裁 | **已关闭** | ADR-0063（Status: accepted）记录三项取舍与代价；proposal:56 记人裁“PRD P0 的 3s 平滑明确不实现”；spec:43 与 design:37 统一为步末精确速率、流式中 `…` |
+| B7 记忆“当前轮”口径 | **已关闭** | spec:5、design:43-46、proposal:11、契约:29-31 均改为“每 scope 取最新 `memory/loaded`，`removed` 移除，压缩后重发替换”；Scenario“每 scope 取最新”与“第 2 轮徽标仍显示”已纠正原虚构场景 |
+
+### 仍存的非阻断问题（apply 期间顺手修）
+
+1. **tasks 与 spec 的 followBottom 矛盾**：`tasks.md:39` 仍要求回落 `followBottom=true`，而 design:76、spec:123、proposal:25 已把它 deferred。apply 前删掉该键与对应实现。
+2. **tasks 残留旧口径**：`tasks.md:57` 变异项仍写“记忆当前轮”，应为“记忆每 scope 最新”；`tasks.md:7` 的 `prompt_tokens - cache_read` 未写 `max(...,0)`，与 spec/design 不一致。
+3. **design 残留旧文字**：`design.md:101` 仍指向 `s2-goal-real.jsonl`（或“新捕获 S3 会话”），与 tasks:11/契约:14 的 `usage-real.jsonl` 不一致；`design.md:97` 的“compaction 请求归入 Between turns（或同轮）”与 spec“不新增 Step、无 Between turns 分区”冲突；`design.md:108-109` 重复同一条回放计时器边界。
+4. **记忆非索引文件名**：`design.md:45` 写“`MEMORY.md` / `USER.md` 类”，但用户记忆是 `$MINIHNS_HOME/MEMORY.md`（显示 `~/.mini-harness/MEMORY.md`），`USER.md` 属契约层；建议只写“按 scope 显示 `path` 的文件名”。
+5. **角色映射措辞**：spec:82 把 `memory/loaded` 归入“注入类用户消息”，但它是独立 durable 事件类型，不是 `user/message.source`；`workspace-instructions` / `skill-catalog` 才是 source。实现须按事件类型映射 `memory/loaded → CONTEXT`（Scenario:91 已钉住行为）。同时“每条记录 SHALL 带角色标签”未覆盖 `turn/start`、`model/request`、`step/end`、`context/assembled`、`todo/updated`、`goal/updated`、`present/artifact`、`session/end`、`error/*`；建议把句子收窄为“每条可见行”或给出控制事件的兜底标签。
+6. **压缩条数在分页窗口下的口径**：spec/契约只给“区间内 durable 记录条数”。seq 稠密时等于 `end-start+1`；若 `projection.records` 因轮对齐分页丢弃了区间内旧记录，按“已加载记录数”会偏小。建议直接定义 `end-start+1`（闭区间且 seq 稠密），并说明分页不影响计数；或明确“只数已加载记录”。
+7. **CI fixture 覆盖仍不全**：`usage-real.jsonl` 不含 `memory/loaded`、`compaction/summary`、compaction `model/response`、`assistant/chunk`。契约:12 的“含 compaction 的日志与 CLI 逐桶相等”与 tasks 7.2 的“真实会话 durable 帧断言记忆最新值”需要另补一份真实或合成日志（合成日志同样可跑 `minihns usage`）；UAT U1/U4 只覆盖人工场次。
+8. **fixture 必须入库**：`sessions/521de…jsonl` 被 `.gitignore` 忽略且约 1.2 MB；tasks 1.5 复制出的 `shell/tests/fixtures/usage-real.jsonl` 与 `usage-expected.json` 必须提交，否则 CI/后续 agent 无法复现。建议在 tasks 1.5 写明“复制后提交”，并记录生成 `usage-expected.json` 的命令。
+9. **design 内部签名不一致**：`design.md:18` 的 `startReplay({total, speed, onTick, onDone})` 不含 seq 列表/跳过谓词，而 `design.md:62` 要求 `advanceTo(nextNonChunkSeq)`；补上参数形状（如 `{records, speed, onTick, onDone}`），避免实现层再发明一套。
+10. **契约主题行未跟上 N5**：`verification-contract.md:64` 仍只断言根 `data-theme` 变化，未写 `getComputedStyle` 的中性色值；tasks 6.7 已按 computed style，建议同步契约，避免测试落点漂移。
+
+### 第二轮判决
+
+**Allow apply**。B1–B7 均已实质关闭，规格结构 `validate --strict` 通过，真值四桶经 CLI 实测吻合；上列 1–10 是文档一致性与 fixture 覆盖的收尾项，不改变已裁的规格语义，在 apply 期间一并修正即可。
