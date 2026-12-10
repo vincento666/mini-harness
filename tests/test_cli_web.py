@@ -781,3 +781,144 @@ def test_static_paths_are_404_without_static_dir(tmp_path: Path) -> None:
                 assert response.status_code == 404, path
         finally:
             _stop(web)
+
+
+# 1.15 / 1.16 表驱动一致性：同一组请求经控制面与直连 host，状态码/正文/选定头相同。
+
+
+def _mock_fixture(tmp_path: Path) -> Path:
+    fixture = tmp_path / "turns.json"
+    fixture.write_text(
+        json.dumps([{"content": "好", "finish_reason": "stop"}], ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return fixture
+
+
+def _compare(
+    host_port: int,
+    web_port: int,
+    method: str,
+    path: str,
+    *,
+    json_body: object | None = None,
+    compare_body: bool = True,
+    header_names: tuple[str, ...] = ("content-type",),
+) -> tuple[httpx.Response, httpx.Response]:
+    with httpx.Client(trust_env=False, timeout=20) as client:
+        direct = client.request(
+            method,
+            f"http://127.0.0.1:{host_port}{path}",
+            headers={"Authorization": f"Bearer {SERVICE_TOKEN}"},
+            json=json_body,
+        )
+        proxied = client.request(
+            method,
+            f"http://127.0.0.1:{web_port}/api{path}",
+            headers=_user_headers(),
+            json=json_body,
+        )
+    assert direct.status_code == proxied.status_code, (
+        method,
+        path,
+        direct.status_code,
+        proxied.status_code,
+        direct.text,
+        proxied.text,
+    )
+    if compare_body:
+        assert direct.content == proxied.content, (method, path, direct.text, proxied.text)
+    for name in header_names:
+        assert direct.headers.get(name) == proxied.headers.get(name), (method, path, name)
+    return direct, proxied
+
+
+def test_table_driven_consistency_with_direct_host(
+    web_stack: tuple[int, int], tmp_path: Path
+) -> None:
+    host_port, web_port = web_stack
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "note.md").write_text("# note\n正文\n", encoding="utf-8")
+    fixture = _mock_fixture(tmp_path)
+    with httpx.Client(trust_env=False, timeout=20) as client:
+        created = client.post(
+            f"http://127.0.0.1:{host_port}/sessions",
+            headers={"Authorization": f"Bearer {SERVICE_TOKEN}"},
+            json={"workspace": str(workspace), "provider": "mock", "fixture": str(fixture)},
+        )
+    assert created.status_code == 201, created.text
+    session_id = str(created.json()["session_id"])
+    unknown = "0" * 32
+
+    health, _ = _compare(host_port, web_port, "GET", "/health")
+    assert health.json()["protocol"] == 1
+
+    _compare(host_port, web_port, "GET", "/sessions")
+    _compare(host_port, web_port, "GET", f"/sessions/{session_id}")
+    _compare(host_port, web_port, "GET", "/commands")
+    _compare(host_port, web_port, "GET", f"/sessions/{session_id}/projections/todos")
+    _compare(host_port, web_port, "GET", f"/sessions/{session_id}/history/events?from=0")
+    _compare(
+        host_port,
+        web_port,
+        "GET",
+        f"/sessions/{session_id}/artifacts/note.md",
+        header_names=(
+            "content-type",
+            "x-content-type-options",
+            "content-security-policy",
+            "cache-control",
+        ),
+    )
+    _compare(host_port, web_port, "GET", f"/sessions/{session_id}/artifacts/missing.md")
+    _compare(host_port, web_port, "GET", f"/sessions/{unknown}")
+    _compare(
+        host_port, web_port, "POST", f"/sessions/{unknown}/messages", json_body={"content": "x"}
+    )
+    _compare(
+        host_port,
+        web_port,
+        "POST",
+        f"/sessions/{unknown}/commands",
+        json_body={"name": "help", "arguments": ""},
+    )
+    _compare(host_port, web_port, "POST", f"/sessions/{unknown}/cancel")
+    _compare(host_port, web_port, "POST", f"/sessions/{unknown}/resume")
+    _compare(
+        host_port,
+        web_port,
+        "POST",
+        f"/sessions/{unknown}/approvals/c1",
+        json_body={"decision": "approve"},
+    )
+    _compare(
+        host_port, web_port, "POST", f"/sessions/{unknown}/questions/q1", json_body={"answer": "a"}
+    )
+    _compare(
+        host_port,
+        web_port,
+        "POST",
+        f"/sessions/{session_id}/artifacts/note.md",
+        header_names=("allow",),
+    )
+    _compare(host_port, web_port, "OPTIONS", "/sessions", compare_body=False)
+    _compare(host_port, web_port, "HEAD", "/health", compare_body=False)
+
+    direct, proxied = _compare(
+        host_port,
+        web_port,
+        "POST",
+        "/sessions",
+        json_body={"workspace": str(workspace), "provider": "mock", "fixture": str(fixture)},
+        compare_body=False,
+    )
+    assert set(direct.json()) == set(proxied.json())
+    assert direct.status_code == 201
+
+    # `/api` 与 `/api/` 本身由控制面 404（上游根路径不是可反代面）。
+    for path in ("/api", "/api/"):
+        response = httpx.get(
+            f"http://127.0.0.1:{web_port}{path}", headers=_user_headers(), trust_env=False
+        )
+        assert response.status_code == 404, path
