@@ -873,3 +873,13 @@
 - Context: 4.3 标了 [x]，但工具卡从未实现「审批已超时，工具被拒」文案；倒计时与 pending 收口都有测试，唯独终态文案没有断言，独立 UAT 一次就抓到。
 - Evidence: UAT U4t 首跑页面无该文案；补齐 `core/tools.ts`、`core/transcript.ts`、`ToolRow.tsx` 与两条测试后复跑通过。
 - Next use: 每个 Requirement 里的用户可见文案/状态，至少一条断言直接读 DOM 文本；勾 task 前先问「删掉这段渲染，哪条测试会红」。
+
+### L-163 真实端点的完成判据可以「API 产帧 + 壳只读回放」拼起来
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-10
+- Context: S2 真实端点验收里，真实模型负责 `create_goal`/`todo`/`write`/`present`/越界写并产出 durable 帧，壳内断言则在该会话结束后以只读回放跑 Playwright；这样「真实端点」与「壳内可见」都成立，还避免让真实模型在浏览器里反复配合。三处真实模型未构造出的边界（零段省略、404、危险协议）明确标注证据来自组件测试，不冒充真实端点。
+- Evidence: `docs/verification/shell-s2-workbench-real-endpoint.md` §3；`docs/verification/shell-s2-workbench-uat.md` U1/U9/U11 的证据列。
+- Next use: 真实端点验收先拆「谁产帧、谁消费」；壳层断言优先用真实会话的只读回放，模型交互只负责造 durable 数据。

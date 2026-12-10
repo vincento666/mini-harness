@@ -52,7 +52,7 @@
 
 ## 7. 收尾
 
-- [ ] 7.1 真实端点验收（OpenRouter `qwen/qwen4-35b-a3b`：多轮 goal 自动续跑可见、present 工件壳内可读、围栏错误卡；记录 `docs/verification/shell-s2-workbench-real-endpoint.md`）
-- [ ] 7.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/shell-s2-workbench-uat.md`）
+- [x] 7.1 真实端点验收（OpenRouter `qwen/qwen4-35b-a3b`：多轮 goal 自动续跑可见、present 工件壳内可读、围栏错误卡；记录 `docs/verification/shell-s2-workbench-real-endpoint.md`）
+- [x] 7.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/shell-s2-workbench-uat.md`）
 - [x] 7.3 变异测试一轮（记录 `docs/verification/shell-s2-workbench-mutation.md`；至少覆盖 todo 整表替换、轮次取值、无基线 diff、围栏与工具卡共存、工件 415、内链危险协议）
-- [ ] 7.4 Learning Gate
+- [x] 7.4 Learning Gate（`docs/lessons.md` L-163，判断类；本轮无可执行项）
