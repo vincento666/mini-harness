@@ -8,8 +8,8 @@
 - [x] 1.2 实现 `scripts/shell-gates.sh` 的边界扫描与 `shell/` 脚手架（React 18 + Vite + TS strict + Tailwind + Zustand + vitest + Playwright，tsconfig 开 `jsx: react-jsx`），到 1.1 绿
 - [x] 1.3 判据：同一 durable 帧喂两次 `reduce` 结果只出现一次，`seq` 游标取最大值；core 测试以 `environment: "node"` 运行（vitest，壳 reducer）
 - [x] 1.4 实现 `core/events.ts` 帧类型/守卫与 `core/reduce.ts` 的 `seq` 去重与游标，到 1.3 绿
-- [ ] 1.5 判据：`transcript` 把 `user/message`（过滤 `workspace-instructions` / `skill-catalog` 注入）、`model/response`（过滤带 `purpose` 的）、`turn/start` 轮序号与 `turn/end` 投影成画布行；`interrupted` 带标记（vitest）
-- [ ] 1.6 实现 `core/transcript.ts`，到 1.5 绿
+- [x] 1.5 判据：`transcript` 把 `user/message`（过滤 `workspace-instructions` / `skill-catalog` 注入）、`model/response`（过滤带 `purpose` 的）、`turn/start` 轮序号与 `turn/end` 投影成画布行；`interrupted` 带标记（vitest）
+- [x] 1.6 实现 `core/transcript.ts`，到 1.5 绿
 - [ ] 1.7 判据：>2000 durable 业务事件（`assistant/chunk` 不计）时按 `turn/start` 整轮截头、保留至少最新一轮、产出「更早 M 轮」摘要（vitest）
 - [ ] 1.8 实现 `core/paging.ts` 并接入 reduce 后处理，到 1.7 绿
 - [ ] 1.9 判据：无 token 不发任何 `/api` 数据请求；错 token 的 `401` 回到弹窗且令牌不出现在 URL/错误正文；`protocol != 1` 显示不兼容横幅且不渲染会话（Playwright）
