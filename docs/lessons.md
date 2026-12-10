@@ -883,3 +883,25 @@
 - Context: S2 真实端点验收里，真实模型负责 `create_goal`/`todo`/`write`/`present`/越界写并产出 durable 帧，壳内断言则在该会话结束后以只读回放跑 Playwright；这样「真实端点」与「壳内可见」都成立，还避免让真实模型在浏览器里反复配合。三处真实模型未构造出的边界（零段省略、404、危险协议）明确标注证据来自组件测试，不冒充真实端点。
 - Evidence: `docs/verification/shell-s2-workbench-real-endpoint.md` §3；`docs/verification/shell-s2-workbench-uat.md` U1/U9/U11 的证据列。
 - Next use: 真实端点验收先拆「谁产帧、谁消费」；壳层断言优先用真实会话的只读回放，模型交互只负责造 durable 数据。
+
+### L-164 合成会话日志：32 位十六进制 id + 尾部 session/end
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-10
+- Context: S3 想用一份合成 JSONL 在 E2E 里覆盖 memory/compaction/context，文件名用了可读的 `s3-view`。列表能显示，但 `/sessions/{id}/history/events` 返回 400「session_id 只接受 32 位小写十六进制」，画布空白而列表标题看起来正常；另外 `_scan_session_index` 只索引**尾部**是 `session/end` 的日志，缺收尾会直接 404。
+- Evidence: `src/mini_harness/cli/host.py` 的 session_id 校验与 `session/host.py::_scan_session_index`；`shell/e2e/fixtures/0123456789abcdef0123456789abcdef.jsonl`。
+- Next use: 合成会话的 id 一律 32 位小写十六进制，最后一条必须是 `session/end`；E2E 先断言列表项出现再做画布断言，否则会把「端点 400」伪装成「功能没实现」。
+
+### L-165 门禁脚本不要经 `head`/`tail` 截断
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-10
+- Context: 为省输出把 `scripts/shell-gates.sh | head -2` 跑了一下，脚本里的 `npm ci` 被 SIGPIPE 中断，`node_modules` 半装；下一次 `npm run build` 报 `@types/react/index.d.ts(192,21): error TS1010: '*/' expected`，看起来像源码坏了。
+- Evidence: 2026-12-10 的 `npm ci` 重装后构建恢复；E2E 之前的 `shell-gates` 全量通过记录。
+- Next use: 门禁/安装脚本全量跑，输出重定向到文件再读尾部；见到依赖类型文件语法错先怀疑半装，不要先改源码。
+
+
