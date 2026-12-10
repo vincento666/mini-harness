@@ -33,3 +33,8 @@ repowiki/
 
 # agent 本地状态（记忆笔记等），不进版本库
 .workbuddy/
+
+# 壳（shell/）
+shell/node_modules/
+shell/test-results/
+shell/playwright-report/
