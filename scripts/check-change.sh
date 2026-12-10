@@ -73,6 +73,9 @@ fi
 # 规则 ↔ 执行器表：执行器路径必须存在；新增 enforced 行必须带红证。
 uv run python scripts/check-lessons.py || fail=1
 
+# 内层模块不得依赖 cli；events / provider / context 只依赖 events / contracts。
+uv run python scripts/check-import-boundaries.py || fail=1
+
 uv run openspec validate "$id" --strict || fail=1
 
 if [ "$fail" -ne 0 ]; then

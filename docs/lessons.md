@@ -341,6 +341,7 @@
 | 归档前检查 | `scripts/check-change.sh` | 未勾 task / UAT 栏 / 变异记录 | enforced |
 | 规格结构 | `openspec validate --all --strict` | 全绿 | enforced |
 | 分支盘点 | `scripts/branch-inventory.sh` | 推送时打印 | enforced（非阻断） |
+| 依赖方向 | `scripts/check-import-boundaries.py` | 红证：docs/verification/import-boundaries-red-proof.md | enforced |
 | 判据禁止自指 | 变异测试 + 两轴复核 | 存活变异记录 | partial |
 | 其余判断类规则 | 无 | — | prose-only |
 
