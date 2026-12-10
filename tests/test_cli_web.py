@@ -204,6 +204,43 @@ class _RecordingUpstream:
         self._server.server_close()
 
 
+def _raw_request(
+    port: int,
+    method: str,
+    path: str,
+    headers: dict[str, str] | None = None,
+    *,
+    include_host: bool = True,
+) -> tuple[int, dict[str, str], bytes]:
+    """原始 HTTP/1.1 请求：精确控制 Host 与其它头（httpx 不方便省掉 Host）。"""
+    lines = [f"{method} {path} HTTP/1.1"]
+    merged = dict(headers or {})
+    if include_host:
+        lines.append(f"Host: {merged.pop('Host', f'127.0.0.1:{port}')}")
+    for key, value in merged.items():
+        lines.append(f"{key}: {value}")
+    lines.append("Connection: close")
+    lines.append("")
+    lines.append("")
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+        sock.sendall("\r\n".join(lines).encode("latin-1"))
+        chunks: list[bytes] = []
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    data = b"".join(chunks)
+    head, _, body = data.partition(b"\r\n\r\n")
+    head_lines = head.decode("latin-1").split("\r\n")
+    status = int(head_lines[0].split(" ")[1])
+    parsed = {}
+    for line in head_lines[1:]:
+        key, _, value = line.partition(":")
+        parsed[key.strip().lower()] = value.strip()
+    return status, parsed, body
+
+
 def _assert_bad_start(
     tmp_path: Path,
     port: int,
@@ -480,5 +517,132 @@ def test_upstream_sees_only_server_side_semantics(tmp_path: Path) -> None:
             assert WEB_TOKEN not in json.dumps(
                 {"path": seen["path"], "headers": headers, "body": seen["body"].decode()}
             )
+        finally:
+            _stop(web)
+
+
+# 1.7 来源栅栏与 CORS：拒绝的请求不打上游；预检不要令牌、不回通配。
+
+
+def test_fence_rejects_without_touching_upstream(tmp_path: Path) -> None:
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url)
+        try:
+            _wait_for_port(web_port)
+            # 缺 Host
+            status, _, _ = _raw_request(web_port, "GET", "/api/health", {}, include_host=False)
+            assert status == 400
+            # Host 不在放行名单
+            status, _, _ = _raw_request(
+                web_port, "GET", "/api/health", {"Host": "evil.example", **_user_headers()}
+            )
+            assert status == 403
+            # 跨站 Fetch Metadata 优先于 Origin 例外
+            status, _, _ = _raw_request(
+                web_port,
+                "GET",
+                "/api/health",
+                {
+                    "Origin": f"http://127.0.0.1:{web_port}",
+                    "Sec-Fetch-Site": "cross-site",
+                    **_user_headers(),
+                },
+            )
+            assert status == 403
+            # Origin: null 一律拒绝
+            status, _, _ = _raw_request(
+                web_port, "GET", "/api/health", {"Origin": "null", **_user_headers()}
+            )
+            assert status == 403
+            # 异 authority
+            status, _, _ = _raw_request(
+                web_port,
+                "GET",
+                "/api/health",
+                {"Origin": "http://evil.example", **_user_headers()},
+            )
+            assert status == 403
+            assert upstream.requests == []
+        finally:
+            _stop(web)
+
+
+def test_options_preflight_needs_no_token_and_echoes_origin(tmp_path: Path) -> None:
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url)
+        try:
+            _wait_for_port(web_port)
+            status, headers, body = _raw_request(
+                web_port,
+                "OPTIONS",
+                "/api/sessions",
+                {
+                    "Origin": f"http://127.0.0.1:{web_port}",
+                    "Access-Control-Request-Method": "POST",
+                },
+            )
+            assert status == 204, body
+            assert headers["access-control-allow-origin"] == f"http://127.0.0.1:{web_port}"
+            allowed = headers["access-control-allow-headers"].lower()
+            assert "authorization" in allowed
+            assert "content-type" in allowed
+            assert "*" not in headers["access-control-allow-origin"]
+            assert upstream.requests == []
+        finally:
+            _stop(web)
+
+
+# 1.9 用户鉴权先于路由；错令牌不打上游；第 11 次失败 429。
+
+
+def test_user_auth_precedes_routing_and_does_not_touch_upstream(tmp_path: Path) -> None:
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url)
+        try:
+            _wait_for_port(web_port)
+            missing = httpx.get(
+                f"http://127.0.0.1:{web_port}/api/sessions", trust_env=False, timeout=5
+            )
+            assert missing.status_code == 401
+            wrong = httpx.get(
+                f"http://127.0.0.1:{web_port}/api/sessions",
+                headers={"Authorization": "Bearer wrong-token"},
+                trust_env=False,
+                timeout=5,
+            )
+            assert wrong.status_code == 401
+            unauthenticated_missing_route = httpx.get(
+                f"http://127.0.0.1:{web_port}/api/does-not-exist",
+                trust_env=False,
+                timeout=5,
+            )
+            assert unauthenticated_missing_route.status_code == 401
+            assert upstream.requests == []
+        finally:
+            _stop(web)
+
+
+def test_eleventh_auth_failure_is_rate_limited(tmp_path: Path) -> None:
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url)
+        try:
+            _wait_for_port(web_port)
+            statuses = []
+            for _ in range(11):
+                response = httpx.get(
+                    f"http://127.0.0.1:{web_port}/api/sessions",
+                    headers={"Authorization": "Bearer wrong-token"},
+                    trust_env=False,
+                    timeout=5,
+                )
+                statuses.append(response.status_code)
+            assert statuses[:10] == [401] * 10
+            assert statuses[10] == 429
+            assert "retry-after" in response.headers
+            assert upstream.requests == []
         finally:
             _stop(web)

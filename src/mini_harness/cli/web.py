@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hmac
 import os
 import socket
 import sys
@@ -21,13 +22,18 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from mini_harness.cli.host import (
+    AUTH_FAILURE_RATE_LIMIT,
     MIN_TOKEN_LENGTH,
+    RATE_WINDOW_SECONDS,
     prepare_static_root,
 )
 from mini_harness.cli.host_trust import (
+    SlidingWindow,
+    host_header_allowed,
     is_bindable_literal,
     is_loopback_host,
     is_wildcard_host,
+    origin_matches_host,
     parse_trusted_hosts,
 )
 from mini_harness.session.assembly import EXIT_INVALID_ARGUMENT
@@ -141,7 +147,54 @@ def validate_startup(args: argparse.Namespace) -> str | None:
     return None
 
 
-def create_app(*, upstream: str, tokens: tuple[str, ...], service_token: str) -> FastAPI:
+def _cors_headers(origin: str) -> dict[str, str]:
+    return {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Headers": "Authorization, Content-Type",
+        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+        "Vary": "Origin",
+    }
+
+
+def _finish(response: Response, origin: str | None) -> Response:
+    """被放行的 Origin 回显给浏览器；没有 Origin 的请求不加 CORS 头。"""
+    if origin is not None:
+        response.headers.update(_cors_headers(origin))
+    return response
+
+
+def _source_allowed(request: Request, *, bind_host: str, trusted: tuple[str, ...]) -> bool:
+    """Host 栅栏 + Origin / Fetch Metadata；来源拒绝不建立身份。"""
+    host = request.headers.get("host")
+    if not host_header_allowed(host, bind_host=bind_host, trusted=trusted):
+        return False
+    if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+        return False
+    origin = request.headers.get("origin")
+    return origin is None or (origin != "null" and origin_matches_host(origin, host))
+
+
+def _peer(request: Request) -> str:
+    """限流按连接的 peer 计——控制面直接接受浏览器连接，不采信转发头。"""
+    return request.client.host if request.client is not None else "unknown"
+
+
+def _authorized(request: Request, tokens: tuple[str, ...]) -> bool:
+    header = request.headers.get("authorization", "")
+    if not header.startswith("Bearer "):
+        return False
+    presented = header[len("Bearer ") :]
+    return any(hmac.compare_digest(presented, token) for token in tokens)
+
+
+def create_app(
+    *,
+    upstream: str,
+    tokens: tuple[str, ...],
+    service_token: str,
+    bind_host: str,
+    trusted: tuple[str, ...] = (),
+) -> FastAPI:
     upstream_authority = urlsplit(upstream).netloc
 
     @asynccontextmanager
@@ -153,6 +206,7 @@ def create_app(*, upstream: str, tokens: tuple[str, ...], service_token: str) ->
             await app.state.client.aclose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    auth_failures = SlidingWindow(AUTH_FAILURE_RATE_LIMIT, RATE_WINDOW_SECONDS)
 
     @app.api_route(
         "/{path:path}",
@@ -162,9 +216,25 @@ def create_app(*, upstream: str, tokens: tuple[str, ...], service_token: str) ->
         del path
         if request.headers.get("host") is None:
             return _error(400, "INVALID_ARGUMENT", "缺少 Host 头")
+        if not _source_allowed(request, bind_host=bind_host, trusted=trusted):
+            return _error(403, "FORBIDDEN", "来源不在放行名单里")
+        origin = request.headers.get("origin")
+        if request.method == "OPTIONS":
+            return _finish(Response(status_code=204), origin)
         raw_path = request.url.path
-        if not raw_path.startswith(API_PREFIX) or raw_path in (API_PREFIX, API_PREFIX + "/"):
-            return Response(status_code=404)
+        if (
+            raw_path == API_PREFIX
+            or raw_path == API_PREFIX + "/"
+            or not raw_path.startswith(API_PREFIX)
+        ):
+            return _finish(Response(status_code=404), origin)
+        if not _authorized(request, tokens):
+            peer = _peer(request)
+            if not auth_failures.hit(peer):
+                limited = _error(429, "RATE_LIMITED", "请求过于频繁")
+                limited.headers["Retry-After"] = str(auth_failures.retry_after(peer))
+                return _finish(limited, origin)
+            return _finish(_error(401, "UNAUTHORIZED", "缺少或错误的 Bearer token"), origin)
         remainder = raw_path[len(API_PREFIX) :]
         body = await request.body()
         headers = {
@@ -181,12 +251,14 @@ def create_app(*, upstream: str, tokens: tuple[str, ...], service_token: str) ->
             outgoing = client.build_request(request.method, url, headers=headers, content=body)
             upstream_response = await client.send(outgoing, stream=True)
         except httpx.TransportError as error:
-            return _error(502, "UPSTREAM_UNAVAILABLE", f"上游不可达：{error}")
+            return _finish(_error(502, "UPSTREAM_UNAVAILABLE", f"上游不可达：{error}"), origin)
         response_headers = {
             key: value
             for key, value in upstream_response.headers.items()
             if key.lower() not in _RESPONSE_STRIP and not key.lower().startswith("access-control-")
         }
+        if origin is not None:
+            response_headers.update(_cors_headers(origin))
 
         async def body_stream() -> AsyncIterator[bytes]:
             try:
@@ -224,6 +296,7 @@ async def _serve(
     upstream: str,
     tokens: tuple[str, ...],
     service_token: str,
+    trusted: tuple[str, ...],
 ) -> int:
     sock = _bind(args.host, args.port)
     if isinstance(sock, str):
@@ -232,7 +305,13 @@ async def _serve(
             f"--host {args.host} --port {args.port} 绑定失败：{sock}",
             EXIT_INVALID_ARGUMENT,
         )
-    app = create_app(upstream=upstream, tokens=tokens, service_token=service_token)
+    app = create_app(
+        upstream=upstream,
+        tokens=tokens,
+        service_token=service_token,
+        bind_host=args.host,
+        trusted=trusted,
+    )
     config = uvicorn.Config(
         app,
         log_level="warning",
@@ -282,11 +361,17 @@ def web_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None)
             return _report_failure(
                 "INVALID_ARGUMENT", detail or "TLS 材料无效", EXIT_INVALID_ARGUMENT
             )
-    del static_root, trusted  # 后续切片接入托管与栅栏
+    del static_root  # 静态托管切片接入
     upstream = parse_upstream(args.upstream)
     assert upstream is not None
     return asyncio.run(
-        _serve(args=args, upstream=upstream, tokens=tokens, service_token=service_token)
+        _serve(
+            args=args,
+            upstream=upstream,
+            tokens=tokens,
+            service_token=service_token,
+            trusted=trusted,
+        )
     )
 
 
