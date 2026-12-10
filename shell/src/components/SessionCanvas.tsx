@@ -6,9 +6,12 @@ import { derivePhase } from "../core/phases";
 import { visibleCanvas } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
+import CompactionRow from "./CompactionRow";
+import ContextBanner from "./ContextBanner";
 import EventTimeline from "./EventTimeline";
 import FenceCard from "./FenceCard";
 import GoalBanner from "./GoalBanner";
+import MemoryBadge from "./MemoryBadge";
 import MessageText from "./MessageText";
 import ReasoningRow from "./ReasoningRow";
 import StatusRow from "./StatusRow";
@@ -92,7 +95,10 @@ export default function SessionCanvas() {
         <p data-testid="canvas-current" className="text-xs text-neutral-600">
           会话 {title || sessionId}
         </p>
-        <SubagentDirectory />
+        <div className="flex items-center gap-2">
+          <MemoryBadge records={projection.records} />
+          <SubagentDirectory />
+        </div>
       </div>
 
       {connection.status === "reconnecting" ? (
@@ -248,18 +254,9 @@ export default function SessionCanvas() {
                 轮 {row.turn}
               </div>
             ) : row.kind === "compaction" ? (
-              <div key={`compaction-${row.seq}`} data-testid="compaction-row" data-seq={row.seq}>
-                已压缩
-                {row.count === null ? null : ` ${row.count} 条`}
-                {row.tokensBefore === null || row.tokensAfter === null
-                  ? null
-                  : ` · ${row.tokensBefore} → ${row.tokensAfter} token`}
-              </div>
+              <CompactionRow key={`compaction-${row.seq}`} row={row} />
             ) : row.kind === "context-error" ? (
-              <div key={`context-error-${row.seq}`} data-testid="context-banner" data-code={row.code}>
-                上下文超出窗口预算
-                {row.detail === "" ? null : `：${row.detail}`}
-              </div>
+              <ContextBanner key={`context-error-${row.seq}`} code={row.code} detail={row.detail} />
             ) : (
               <div
                 key={`message-${row.seq ?? index}`}

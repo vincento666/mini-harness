@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { useAppStore } from "../stores/app";
+import UsageBar from "./UsageBar";
 
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
@@ -163,6 +164,7 @@ export default function Composer() {
 
   return (
     <div className="border-t border-neutral-800 p-3">
+      <UsageBar records={projection.records} />
       {ended ? (
         <p data-testid="composer-ended" className="pb-2 text-xs text-neutral-500">
           会话已结束（只读）
