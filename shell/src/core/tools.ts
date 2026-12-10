@@ -36,12 +36,6 @@ function firstLine(value: unknown): string | null {
   return line === undefined ? null : line.trim();
 }
 
-function lineCount(value: unknown): number {
-  const raw = typeof value === "string" ? value : "";
-  if (raw === "") return 0;
-  return raw.split("\n").length;
-}
-
 export function intentOf(name: string): ToolIntent {
   if (name === "bash") return "terminal";
   if (name === "read") return "read";
@@ -70,12 +64,11 @@ function describe(name: string, args: Record<string, unknown>): {
     return { summary: "已读取", detail: pathOf(args), stat: null };
   }
   if (name === "write" || name === "edit") {
-    const added = name === "edit" ? lineCount(args.new_string) : null;
-    const removed = name === "edit" ? lineCount(args.old_string) : null;
+    // 行级 `+n −n` 由真实 read 基线算出的 diff 提供，这里不再按参数行数假统计。
     return {
       summary: "已编辑 1 个文件",
       detail: pathOf(args),
-      stat: added === null || removed === null ? null : `+${added} −${removed}`,
+      stat: null,
     };
   }
   if (name === "grep" || name === "glob") {

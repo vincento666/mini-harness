@@ -1,0 +1,86 @@
+[
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-todo-1",
+        "name": "todo",
+        "arguments": {
+          "items": [
+            { "id": "t1", "text": "读文件", "status": "completed" },
+            { "id": "t2", "text": "改文件", "status": "in_progress" },
+            { "id": "t3", "text": "写报告", "status": "pending" }
+          ]
+        }
+      },
+      {
+        "id": "call-read-1",
+        "name": "read",
+        "arguments": { "file_path": "notes.txt" }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-edit-1",
+        "name": "edit",
+        "arguments": {
+          "file_path": "notes.txt",
+          "old_string": "two",
+          "new_string": "TWO"
+        }
+      },
+      {
+        "id": "call-write-1",
+        "name": "write",
+        "arguments": {
+          "file_path": "out/report.md",
+          "content": "# 报告\n内容\n"
+        }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-present-1",
+        "name": "present",
+        "arguments": { "path": "out/report.md", "title": "报告" }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "S2 全链路通过，见[报告](out/report.md#L1)。",
+    "deltas": ["S2 全链路通过，见", "[报告](out/report.md#L1)", "。"],
+    "finish_reason": "stop"
+  },
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-write-outside",
+        "name": "write",
+        "arguments": {
+          "file_path": "../escape.txt",
+          "content": "should not exist"
+        }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "越界演示完成。",
+    "deltas": ["越界演示完成。"],
+    "finish_reason": "stop"
+  }
+]

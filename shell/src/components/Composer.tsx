@@ -29,6 +29,7 @@ export default function Composer() {
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [answer, setAnswer] = useState("");
+  const [atDismissed, setAtDismissed] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const barRef = useRef<HTMLButtonElement>(null);
   const receivedAtRef = useRef<Map<string, number>>(new Map());
@@ -64,6 +65,8 @@ export default function Composer() {
 
   const slashToken = value.startsWith("/") ? value.slice(1).split(/\s/, 1)[0] : null;
   const slashOpen = slashToken !== null && !value.includes(" ");
+  const atMatch = /(?:^|\s)@(\S*)$/.exec(value);
+  const atOpen = atMatch !== null && !atDismissed && !slashOpen;
   const matches = useMemo(() => {
     if (slashToken === null) return [];
     return commands.filter((command) => command.name.startsWith(slashToken)).slice(0, 8);
@@ -94,6 +97,7 @@ export default function Composer() {
   function clearDraft() {
     if (currentSessionId !== null) setDraft(currentSessionId, { text: "", start: 0, end: 0 });
     setValue("");
+    setAtDismissed(true);
   }
 
   function pickCommand(name: string) {
@@ -105,6 +109,7 @@ export default function Composer() {
 
   async function submit() {
     const text = value.trim();
+    setAtDismissed(true);
     if (text === "" || ended || currentSessionId === null) return;
     if (text.startsWith("/")) {
       const result = await runCommand(text);
@@ -303,6 +308,14 @@ export default function Composer() {
             )}
           </div>
         ) : null}
+        {atOpen ? (
+          <div
+            data-testid="at-hint"
+            className="absolute bottom-full left-0 mb-2 max-w-sm rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-300 shadow"
+          >
+            输入工作区内相对路径，模型会用 read 读取
+          </div>
+        ) : null}
         <textarea
           ref={inputRef}
           data-testid="composer-input"
@@ -313,8 +326,15 @@ export default function Composer() {
             const next = event.target.value;
             updateDraft(next, event.target.selectionStart, event.target.selectionEnd);
             setActiveCommand(0);
+            setAtDismissed(false);
           }}
+          onBlur={() => setAtDismissed(true)}
           onKeyDown={(event) => {
+            if (atOpen && event.key === "Escape") {
+              event.preventDefault();
+              setAtDismissed(true);
+              return;
+            }
             if (slashOpen && matches.length > 0) {
               if (event.key === "ArrowDown") {
                 event.preventDefault();

@@ -48,15 +48,15 @@ describe("App", () => {
     render(<App />);
 
     const rail = await screen.findByTestId("right-rail");
-    expect(rail).toHaveAttribute("data-collapsed", "false");
-    expect(screen.getByTestId("right-rail-empty")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId("right-rail-toggle"));
-    expect(screen.getByTestId("right-rail")).toHaveAttribute("data-collapsed", "true");
+    expect(rail).toHaveAttribute("data-collapsed", "true");
     expect(screen.queryByTestId("right-rail-empty")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("right-rail-toggle"));
     expect(screen.getByTestId("right-rail")).toHaveAttribute("data-collapsed", "false");
     expect(screen.getByTestId("right-rail-empty")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("right-rail-toggle"));
+    expect(screen.getByTestId("right-rail")).toHaveAttribute("data-collapsed", "true");
+    expect(screen.queryByTestId("right-rail-empty")).not.toBeInTheDocument();
   });
 });

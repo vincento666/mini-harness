@@ -3,6 +3,7 @@ import Composer from "./components/Composer";
 import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
 import SessionSidebar from "./components/SessionSidebar";
+import TodoDock from "./components/TodoDock";
 import TokenModal from "./components/TokenModal";
 import { useAppStore } from "./stores/app";
 
@@ -130,6 +131,7 @@ export default function App() {
             </div>
           ) : null}
         </div>
+        {currentSessionId === null ? null : <TodoDock />}
         {currentSessionId === null ? null : <Composer />}
       </main>
       <RightRail />

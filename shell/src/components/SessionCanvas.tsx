@@ -1,12 +1,20 @@
-import { useState } from "react";
+import { Fragment, useMemo, useState } from "react";
+import { deriveFileChanges } from "../core/files";
+import { deriveFences } from "../core/fences";
+import { deriveGoal } from "../core/goals";
 import { derivePhase } from "../core/phases";
 import { visibleCanvas } from "../core/transcript";
 import { useAppStore } from "../stores/app";
+import ArtifactCard from "./ArtifactCard";
 import EventTimeline from "./EventTimeline";
+import FenceCard from "./FenceCard";
+import GoalBanner from "./GoalBanner";
+import MessageText from "./MessageText";
 import ReasoningRow from "./ReasoningRow";
 import StatusRow from "./StatusRow";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
+import TurnRoundDivider from "./TurnRoundDivider";
 
 type CanvasTab = "conversation" | "events";
 
@@ -35,8 +43,34 @@ export default function SessionCanvas() {
   const nowMs = useAppStore((state) => state.nowMs);
   const expandedTurns = useAppStore((state) => state.expandedTurns);
   const toggleTurn = useAppStore((state) => state.toggleTurn);
+  const openRightRail = useAppStore((state) => state.openRightRail);
+  const setActiveFile = useAppStore((state) => state.setActiveFile);
   const commandResults = useAppStore((state) => state.commandResults);
   const view = visibleCanvas(projection, baseline, expandedTurns);
+  const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
+  const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
+  const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
+  const fencesByCall = new Map<string, typeof fences>();
+  const orphanFences: typeof fences = [];
+  for (const fence of fences) {
+    if (fence.callId === null) {
+      orphanFences.push(fence);
+      continue;
+    }
+    const bucket = fencesByCall.get(fence.callId) ?? [];
+    bucket.push(fence);
+    fencesByCall.set(fence.callId, bucket);
+  }
+  const openFile = (path: string, line: number | null) => {
+    setActiveFile({ path, line });
+    openRightRail("file");
+  };
+  const visibleCallIds = new Set(
+    view.rows.filter((row) => row.kind === "tool").map((row) => row.card.callId),
+  );
+  const detachedFences = fences.filter(
+    (fence) => fence.callId === null || !visibleCallIds.has(fence.callId),
+  );
   const phase = derivePhase(projection.records);
   const phaseRecord =
     phase?.seq === null || phase?.seq === undefined
@@ -133,7 +167,16 @@ export default function SessionCanvas() {
             ) : row.kind === "reasoning" ? (
               <ReasoningRow key={`reasoning-${row.seq}`} text={row.text} running={row.running} seq={row.seq} />
             ) : row.kind === "tool" ? (
-              <ToolRow key={`tool-${row.seq}`} card={row.card} seq={row.seq} />
+              <Fragment key={`tool-${row.seq}`}>
+                <ToolRow card={row.card} seq={row.seq} diff={changes.byCall.get(row.card.callId)} />
+                {(fencesByCall.get(row.card.callId) ?? []).map((fence) => (
+                  <FenceCard key={`fence-${fence.seq}`} fence={fence} />
+                ))}
+              </Fragment>
+            ) : row.kind === "goal-round" ? (
+              <TurnRoundDivider key={`goal-round-${row.seq}`} round={row.round} cap={row.cap} />
+            ) : row.kind === "artifact" ? (
+              <ArtifactCard key={`artifact-${row.seq}`} path={row.path} title={row.title} />
             ) : row.kind === "attempt" ? (
               <div
                 key={`attempt-${row.seq}`}
@@ -216,7 +259,7 @@ export default function SessionCanvas() {
                     : "bg-neutral-800/60 text-neutral-100"
                 }`}
               >
-                {row.text}
+                {view.source === "snapshot" ? row.text : <MessageText text={row.text} onOpenFile={openFile} />}
                 {row.interrupted ? (
                   <span className="pl-2 text-xs text-amber-400">（被打断）</span>
                 ) : null}
@@ -237,6 +280,12 @@ export default function SessionCanvas() {
             ),
           )
         : null}
+
+      {tab === "conversation"
+        ? detachedFences.map((fence) => <FenceCard key={`fence-${fence.seq}`} fence={fence} />)
+        : null}
+
+      {tab === "conversation" && goal !== null ? <GoalBanner goal={goal} /> : null}
 
       {tab === "conversation"
         ? commandResults.map((result) => (
