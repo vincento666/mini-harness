@@ -57,3 +57,9 @@ export interface CreateSessionResponse {
   session_id: string;
   cursor: number;
 }
+
+export interface SendMessageResponse {
+  turn_id: string | null;
+  cursor: number;
+  queued: boolean;
+}

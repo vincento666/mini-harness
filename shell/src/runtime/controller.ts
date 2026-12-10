@@ -2,6 +2,7 @@ import { requestJson } from "./http";
 import type {
   CreateSessionBody,
   CreateSessionResponse,
+  SendMessageResponse,
   SessionEntry,
   SessionList,
 } from "./types";
@@ -23,6 +24,20 @@ export function requestDeleteSession(sessionId: string): Promise<SessionEntry> {
   return requestJson<SessionEntry>(`/sessions/${encodeURIComponent(sessionId)}`, {
     method: "DELETE",
   });
+}
+
+export function requestSendMessage(
+  sessionId: string,
+  content: string,
+): Promise<SendMessageResponse> {
+  return requestJson<SendMessageResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/messages`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    },
+  );
 }
 
 /** 列表轮询是副作用：只在页面可见时跑，返回停止函数。 */

@@ -16,8 +16,8 @@
 - [x] 1.10 实现 `runtime/http.ts`、token store、`TokenModal.tsx`、启动 health 与协议门禁，到 1.9 绿
 - [x] 1.11 判据：左栏按 workspace 分组倒序、状态点正确、已结束会话可见、`depth > 0` 子会话不出现；新建面板空字段不发送、权限预设按 `capabilities` 禁用、400 信封在面板内显示；删除需二次确认，成功后列表项仍在且转 `ended`、当前选中回空态（Playwright）
 - [x] 1.12 实现 `SessionSidebar.tsx`、`NewSessionPanel.tsx` 与列表轮询，到 1.11 绿
-- [ ] 1.13 判据：空白不发；Enter 发送 / Shift+Enter 换行；`202, queued: true` 显示「已排队」且 durable `user/message` 到达后不重复；`429 SESSION_BUSY` 显示「上一条还在跑」且保留草稿；`ended` 时 Composer 禁用（Playwright + vitest）
-- [ ] 1.14 实现 `Composer.tsx` 与乐观消息收口，到 1.13 绿
+- [x] 1.13 判据：空白不发；Enter 发送 / Shift+Enter 换行；`202, queued: true` 显示「已排队」且 durable `user/message` 到达后不重复；`429 SESSION_BUSY` 显示「上一条还在跑」且保留草稿；`ended` 时 Composer 禁用（Playwright + vitest）
+- [x] 1.14 实现 `Composer.tsx` 与乐观消息收口，到 1.13 绿
 - [ ] 1.15 判据：打开活会话——先收到 `snapshot` 显示基线，随后**无游标** `/events` 全量回放（含 `seq=0`）追平后基线被替换，消息无重复；刷新后消息/轮分隔/事件 seq 集合一致（Playwright，监听 `/events` 请求参数）
 - [ ] 1.16 实现 `runtime/sse.ts` 手写解析、`runtime/controller.ts` 的两段式连接（snapshot 连接收到首帧即 abort；B 无 `from`、reducer 初值 -1）、追平切换与 `SessionCanvas.tsx` 渲染，到 1.15 绿
 - [ ] 1.17 判据：`context.setOffline(true)` 断开直播后恢复——出现「连接中断，正在恢复…」，重连带 `Last-Event-ID: <lastSeq>` 且 URL 无 `from`，恢复后消息不重不漏；`session_ended` 后 3 秒内不再发 `/events`（Playwright；slow fixture 用 `sleep` 工具调用制造窗口）

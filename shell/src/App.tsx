@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import Composer from "./components/Composer";
 import SessionSidebar from "./components/SessionSidebar";
 import TokenModal from "./components/TokenModal";
 import { useAppStore } from "./stores/app";
@@ -8,6 +9,7 @@ export default function App() {
   const health = useAppStore((state) => state.health);
   const error = useAppStore((state) => state.error);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
+  const pending = useAppStore((state) => state.pending);
   const bootstrap = useAppStore((state) => state.bootstrap);
   const loadSessions = useAppStore((state) => state.loadSessions);
   const watchSessions = useAppStore((state) => state.watchSessions);
@@ -71,12 +73,36 @@ export default function App() {
   return (
     <div data-testid="app-ready" className="flex h-screen bg-neutral-950 text-neutral-100">
       <SessionSidebar />
-      <main className="flex flex-1 items-center justify-center text-sm text-neutral-500">
-        {currentSessionId === null ? (
-          <p data-testid="canvas-empty">选择或新建一个会话</p>
-        ) : (
-          <p data-testid="canvas-placeholder">会话 {currentSessionId}</p>
-        )}
+      <main className="flex flex-1 flex-col overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-4">
+          {currentSessionId === null ? (
+            <p data-testid="canvas-empty" className="text-sm text-neutral-500">
+              选择或新建一个会话
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {pending.map((message) => (
+                <div
+                  key={message.id}
+                  data-testid="pending-message"
+                  data-queued={message.queued}
+                  className="flex items-center gap-2 rounded bg-neutral-900 px-3 py-2 text-sm text-neutral-200"
+                >
+                  <span>{message.content}</span>
+                  {message.queued ? (
+                    <span data-testid="pending-queued" className="text-xs text-amber-400">
+                      已排队
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+              <p data-testid="canvas-placeholder" className="text-xs text-neutral-600">
+                会话 {currentSessionId}
+              </p>
+            </div>
+          )}
+        </div>
+        {currentSessionId === null ? null : <Composer />}
       </main>
     </div>
   );
