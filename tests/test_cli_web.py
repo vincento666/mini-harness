@@ -144,10 +144,14 @@ class _RecordingUpstream:
         *,
         sse_frames: list[bytes] | None = None,
         sse_delay: float = 0.0,
+        status: int = 200,
+        body: dict[str, Any] | None = None,
     ) -> None:
         self.requests: list[dict[str, Any]] = []
         self.sse_frames = sse_frames
         self.sse_delay = sse_delay
+        self.status = status
+        self.body = body
         self.send_times: list[float] = []
         self.active_streams = 0
         self._lock = threading.Lock()
@@ -172,8 +176,9 @@ class _RecordingUpstream:
 
             def _json(self) -> None:
                 self._record()
-                encoded = json.dumps({"ok": True}).encode()
-                self.send_response(200)
+                payload = {"ok": True} if recorder.body is None else recorder.body
+                encoded = json.dumps(payload).encode()
+                self.send_response(recorder.status)
                 self.send_header("content-type", "application/json")
                 self.send_header("content-length", str(len(encoded)))
                 self.end_headers()
@@ -1094,3 +1099,47 @@ def test_sse_first_byte_overhead_is_bounded(tmp_path: Path) -> None:
             assert proxied - direct <= max(0.05, 0.5 * direct)
         finally:
             _stop(web)
+
+
+# 1.19 / 1.20 上游不可达是 502 信封；上游错误原样透传，不被 502 覆盖。
+
+
+def test_unreachable_upstream_is_502_envelope(tmp_path: Path) -> None:
+    dead_port = _free_port()
+    web_port = _free_port()
+    web = _start_web(tmp_path, web_port, f"http://127.0.0.1:{dead_port}")
+    try:
+        _wait_for_port(web_port)
+        response = httpx.get(
+            f"http://127.0.0.1:{web_port}/api/sessions",
+            headers=_user_headers(),
+            trust_env=False,
+            timeout=10,
+        )
+        assert response.status_code == 502
+        assert response.json()["error"]["code"] == "UPSTREAM_UNAVAILABLE"
+    finally:
+        _stop(web)
+
+
+def test_upstream_errors_pass_through_unchanged(tmp_path: Path) -> None:
+    cases = (
+        (404, {"error": {"code": "SESSION_NOT_FOUND", "detail": "没有会话 s1"}}),
+        (429, {"error": {"code": "SESSION_BUSY", "detail": "会话正忙"}}),
+    )
+    for status, body in cases:
+        with _RecordingUpstream(status=status, body=body) as upstream:
+            web_port = _free_port()
+            web = _start_web(tmp_path, web_port, upstream.base_url)
+            try:
+                _wait_for_port(web_port)
+                response = httpx.get(
+                    f"http://127.0.0.1:{web_port}/api/sessions/s1",
+                    headers=_user_headers(),
+                    trust_env=False,
+                    timeout=10,
+                )
+                assert response.status_code == status
+                assert response.json() == body
+            finally:
+                _stop(web)
