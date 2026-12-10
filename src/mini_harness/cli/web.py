@@ -11,12 +11,14 @@ import asyncio
 import os
 import socket
 import sys
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
+import httpx
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from mini_harness.cli.host import (
     MIN_TOKEN_LENGTH,
@@ -35,6 +37,47 @@ WEB_TOKEN_PREVIOUS_ENV = "MINIHNS_WEB_TOKEN_PREVIOUS"
 SERVICE_TOKEN_ENV = "MINIHNS_HOST_TOKEN"
 DEFAULT_WEB_PORT = 19420
 API_PREFIX = "/api"
+
+# 发往上游前剥掉的头：hop-by-hop、浏览器语义（Origin / Fetch Metadata）、转发头。
+# 用户令牌在 Authorization 里被服务令牌替换，浏览器语义在控制面的来源栅栏处终结。
+_FORWARD_STRIP = frozenset(
+    {
+        "host",
+        "origin",
+        "sec-fetch-site",
+        "x-forwarded-for",
+        "x-forwarded-proto",
+        "x-forwarded-host",
+        "content-length",
+        "connection",
+        "keep-alive",
+        "transfer-encoding",
+        "te",
+        "trailer",
+        "upgrade",
+        "proxy-authorization",
+        "proxy-authenticate",
+    }
+)
+# 回传时同样剥掉 hop-by-hop 与 `Content-Length`（流式响应是 chunked）；CORS 由控制面自己加。
+_RESPONSE_STRIP = frozenset(
+    {
+        "connection",
+        "keep-alive",
+        "transfer-encoding",
+        "te",
+        "trailer",
+        "upgrade",
+        "proxy-authorization",
+        "proxy-authenticate",
+        "content-length",
+    }
+)
+_UPSTREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=None, write=None, pool=None)
+
+
+def _error(status: int, code: str, detail: str) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "detail": detail}}, status_code=status)
 
 
 def _report_failure(code: str, detail: str, exit_code: int) -> int:
@@ -99,7 +142,17 @@ def validate_startup(args: argparse.Namespace) -> str | None:
 
 
 def create_app(*, upstream: str, tokens: tuple[str, ...], service_token: str) -> FastAPI:
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    upstream_authority = urlsplit(upstream).netloc
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.client = httpx.AsyncClient(timeout=_UPSTREAM_TIMEOUT, follow_redirects=False)
+        try:
+            yield
+        finally:
+            await app.state.client.aclose()
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.api_route(
         "/{path:path}",
@@ -107,7 +160,46 @@ def create_app(*, upstream: str, tokens: tuple[str, ...], service_token: str) ->
     )
     async def dispatch(request: Request, path: str) -> Response:
         del path
-        return Response(status_code=404)
+        if request.headers.get("host") is None:
+            return _error(400, "INVALID_ARGUMENT", "缺少 Host 头")
+        raw_path = request.url.path
+        if not raw_path.startswith(API_PREFIX) or raw_path in (API_PREFIX, API_PREFIX + "/"):
+            return Response(status_code=404)
+        remainder = raw_path[len(API_PREFIX) :]
+        body = await request.body()
+        headers = {
+            key: value
+            for key, value in request.headers.items()
+            if key.lower() not in _FORWARD_STRIP
+        }
+        headers["authorization"] = f"Bearer {service_token}"
+        headers["host"] = upstream_authority
+        query = request.scope.get("query_string", b"").decode("latin-1")
+        url = f"{upstream}{remainder}" + (f"?{query}" if query else "")
+        client: httpx.AsyncClient = request.app.state.client
+        try:
+            outgoing = client.build_request(request.method, url, headers=headers, content=body)
+            upstream_response = await client.send(outgoing, stream=True)
+        except httpx.TransportError as error:
+            return _error(502, "UPSTREAM_UNAVAILABLE", f"上游不可达：{error}")
+        response_headers = {
+            key: value
+            for key, value in upstream_response.headers.items()
+            if key.lower() not in _RESPONSE_STRIP and not key.lower().startswith("access-control-")
+        }
+
+        async def body_stream() -> AsyncIterator[bytes]:
+            try:
+                async for chunk in upstream_response.aiter_raw():
+                    yield chunk
+            finally:
+                await upstream_response.aclose()
+
+        return StreamingResponse(
+            body_stream(),
+            status_code=upstream_response.status_code,
+            headers=response_headers,
+        )
 
     return app
 

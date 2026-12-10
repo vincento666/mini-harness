@@ -5,11 +5,22 @@
 
 from __future__ import annotations
 
+import json
 import os
 import socket
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
-from cli_blackbox import _cli
+import httpx
+import pytest
+
+from cli_blackbox import _cli, _cli_process
 
 WEB_TOKEN = "web-test-token-" + "w" * 32
 SERVICE_TOKEN = "h1-test-token-" + "s" * 32
@@ -43,6 +54,154 @@ def _port_listening(port: int) -> bool:
     with socket.socket() as sock:
         sock.settimeout(0.2)
         return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _wait_for_port(port: int, timeout: float = 25.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if _port_listening(port):
+            return
+        time.sleep(0.05)
+    pytest.fail(f"端口 {port} 没有在超时内开始监听")
+
+
+def _stop(process: subprocess.Popen[str]) -> None:
+    if process.poll() is not None:
+        process.wait(timeout=10)
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=10)
+
+
+def _start_host(cwd: Path, port: int) -> subprocess.Popen[str]:
+    creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    return _cli_process(
+        "host",
+        "--http",
+        "--port",
+        str(port),
+        cwd=cwd,
+        env=_env(web=None),
+        creationflags=creationflags,
+    )
+
+
+def _start_web(
+    cwd: Path, port: int, upstream: str, *extra: str, env: dict[str, str] | None = None
+) -> subprocess.Popen[str]:
+    creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    return _cli_process(
+        "web",
+        "--port",
+        str(port),
+        "--upstream",
+        upstream,
+        *extra,
+        cwd=cwd,
+        env=_env() if env is None else env,
+        creationflags=creationflags,
+    )
+
+
+def _user_headers(extra: dict[str, str] | None = None) -> dict[str, str]:
+    headers = {"Authorization": f"Bearer {WEB_TOKEN}"}
+    if extra:
+        headers.update(extra)
+    return headers
+
+
+@pytest.fixture
+def web_stack(tmp_path: Path) -> Iterator[tuple[int, int]]:
+    """真 host + 真 web：返回 (host_port, web_port)。"""
+    host_port = _free_port()
+    web_port = _free_port()
+    host = _start_host(tmp_path, host_port)
+    web = _start_web(tmp_path, web_port, f"http://127.0.0.1:{host_port}")
+    try:
+        _wait_for_port(host_port)
+        _wait_for_port(web_port)
+        yield host_port, web_port
+    finally:
+        _stop(web)
+        _stop(host)
+
+
+class _RecordingUpstream:
+    """记录型上游桩：只记请求（方法/路径/头/正文），回固定 JSON，可选 SSE 流。
+
+    桩只服务单元测试，不算完成判据（ADR-0024）；行为一致性另用真 host 判。
+    """
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.sse_frames: list[bytes] = []
+        self.sse_delay = 0.0
+        self.active_streams = 0
+        self._lock = threading.Lock()
+        recorder = self
+
+        class _Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def _record(self) -> tuple[str, bytes]:
+                length = int(self.headers.get("content-length", "0") or "0")
+                body = self.rfile.read(length) if length else b""
+                with recorder._lock:
+                    recorder.requests.append(
+                        {
+                            "method": self.command,
+                            "path": self.path,
+                            "headers": {k.lower(): v for k, v in self.headers.items()},
+                            "body": body,
+                        }
+                    )
+                return self.path, body
+
+            def _json(self) -> None:
+                self._record()
+                encoded = json.dumps({"ok": True}).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(encoded)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(encoded)
+
+            do_GET = _json
+            do_POST = _json
+            do_PUT = _json
+            do_PATCH = _json
+            do_DELETE = _json
+            do_OPTIONS = _json
+
+            def do_HEAD(self) -> None:
+                self._json()
+
+            def log_message(self, *args: Any) -> None:
+                return
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def port(self) -> int:
+        return int(self._server.server_address[1])
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def __enter__(self) -> _RecordingUpstream:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
 
 
 def _assert_bad_start(
@@ -263,3 +422,63 @@ def test_bind_failure_exits_two(tmp_path: Path) -> None:
         )
     assert result.returncode == 2, (result.stdout, result.stderr)
     assert "绑定失败" in result.stderr
+
+
+# 1.3 好启动后 `/api/health` 与直连 host `/health` 逐字节相同。
+
+
+def test_api_health_matches_direct_host(web_stack: tuple[int, int]) -> None:
+    host_port, web_port = web_stack
+    direct = httpx.get(f"http://127.0.0.1:{host_port}/health", trust_env=False, timeout=5)
+    assert direct.status_code == 200
+    via = httpx.get(
+        f"http://127.0.0.1:{web_port}/api/health",
+        headers=_user_headers(),
+        trust_env=False,
+        timeout=5,
+    )
+    assert via.status_code == 200, via.text
+    assert via.content == direct.content
+
+
+# 1.5 上游只收到服务端语义：Host / Authorization 被改写，浏览器语义与转发头不存在。
+
+
+def test_upstream_sees_only_server_side_semantics(tmp_path: Path) -> None:
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url)
+        try:
+            _wait_for_port(web_port)
+            response = httpx.get(
+                f"http://127.0.0.1:{web_port}/api/sessions?from=3",
+                headers=_user_headers(
+                    {
+                        "Origin": f"http://127.0.0.1:{web_port}",
+                        "Sec-Fetch-Site": "same-origin",
+                        "X-Forwarded-For": "203.0.113.9",
+                    }
+                ),
+                trust_env=False,
+                timeout=5,
+            )
+            assert response.status_code == 200, response.text
+            assert len(upstream.requests) == 1
+            seen = upstream.requests[0]
+            assert seen["path"] == "/sessions?from=3"
+            headers = seen["headers"]
+            assert headers["host"] == f"127.0.0.1:{upstream.port}"
+            assert headers["authorization"] == f"Bearer {SERVICE_TOKEN}"
+            for absent in (
+                "origin",
+                "sec-fetch-site",
+                "x-forwarded-for",
+                "x-forwarded-proto",
+                "x-forwarded-host",
+            ):
+                assert absent not in headers
+            assert WEB_TOKEN not in json.dumps(
+                {"path": seen["path"], "headers": headers, "body": seen["body"].decode()}
+            )
+        finally:
+            _stop(web)
