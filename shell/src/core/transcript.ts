@@ -1,4 +1,5 @@
 import type { EventRecord } from "./events";
+import { compactionSummaries } from "./compaction";
 import type { ProjectionState } from "./reduce";
 import {
   applyChunk,
@@ -39,7 +40,19 @@ export type TranscriptRow =
       running?: boolean;
       startedAt?: string | null;
     }
-  | { kind: "error"; code: string; text: string; seq: number };
+  | { kind: "error"; code: string; text: string; seq: number }
+  | {
+      kind: "compaction";
+      seq: number;
+      start: number | null;
+      end: number | null;
+      count: number | null;
+      tokensBefore: number | null;
+      tokensAfter: number | null;
+      summary: string | null;
+      expandable: boolean;
+    }
+  | { kind: "context-error"; seq: number; code: string; detail: string };
 
 export interface ProcessStats {
   editedFiles: number;
@@ -139,6 +152,9 @@ export function transcript(
   const toolRows = new Map<string, Extract<TranscriptRow, { kind: "tool" }>>();
   const goalCaps = new Map<number, number>();
   let latestGoalCap: number | null = null;
+  const compactions = new Map(
+    compactionSummaries(records).map((view) => [view.seq, view]),
+  );
 
   const resetTurn = () => {
     processRows = [];
@@ -380,6 +396,21 @@ export function transcript(
       case "model/request":
         steps += 1;
         break;
+      case "compaction/summary": {
+        const view = compactions.get(record.seq);
+        if (view !== undefined) rows.push({ kind: "compaction", ...view });
+        break;
+      }
+      case "error/context": {
+        const detail =
+          typeof record.payload.detail === "string" ? record.payload.detail : "";
+        const code =
+          typeof record.payload.code === "string"
+            ? record.payload.code
+            : "CONTEXT_WINDOW_EXCEEDED";
+        rows.push({ kind: "context-error", seq: record.seq, code, detail });
+        break;
+      }
       default:
         if (record.type.startsWith("error/")) {
           // 围栏是画布内的教学卡，不是全局 error-row。

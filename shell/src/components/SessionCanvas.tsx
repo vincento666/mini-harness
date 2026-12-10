@@ -247,6 +247,19 @@ export default function SessionCanvas() {
               >
                 轮 {row.turn}
               </div>
+            ) : row.kind === "compaction" ? (
+              <div key={`compaction-${row.seq}`} data-testid="compaction-row" data-seq={row.seq}>
+                已压缩
+                {row.count === null ? null : ` ${row.count} 条`}
+                {row.tokensBefore === null || row.tokensAfter === null
+                  ? null
+                  : ` · ${row.tokensBefore} → ${row.tokensAfter} token`}
+              </div>
+            ) : row.kind === "context-error" ? (
+              <div key={`context-error-${row.seq}`} data-testid="context-banner" data-code={row.code}>
+                上下文超出窗口预算
+                {row.detail === "" ? null : `：${row.detail}`}
+              </div>
             ) : (
               <div
                 key={`message-${row.seq ?? index}`}
