@@ -1,0 +1,34 @@
+# web-control-plane-skeleton：proposal
+
+## Why
+
+- 浏览器面职责与协议语义现在混写在同一个中间件里：`src/mini_harness/cli/host.py:432` 的 `_guard` 依次做 Host 头校验、`_source_allowed`（Host/Origin/`Sec-Fetch-Site`）、变更类限流、OPTIONS 204、Bearer 鉴权、鉴权失败限流、`session_id` 正则、413/405 映射、CORS 回显；静态资源也由同一个类托管（`_static_response`，`host.py:483`）。壳 v1 一旦成为第二个消费者，「谁面向浏览器」就没有单一归属。
+- ADR-0059 已裁控制面/数据面分离但**不排期**；2026-12-10 人裁把 **C1 提前到单用户阶段**并放行新增运行时依赖，落 ADR-0061（ADR-0059 的「v1 单用户仍走 host 单源」条款被部分取代）。
+- `host-protocol` v1 已冻结（ADR-0060）：删 host 的鉴权/来源/静态命中破坏性面，须 `protocol` 加一。因此本 change **host 侧零代码改动**，「更纯粹」由拓扑达成，不靠删代码。
+- 壳前前置已全满（A①–A⑤、`session-stream`、`durable-stream-chunks`、`host-protocol-freeze`、单用户远程安全、M15b），`main` 无在飞 change。
+
+## What Changes
+
+- 新增 CLI 子命令 `minihns web`（新模块 `src/mini_harness/cli/web.py`，FastAPI + uvicorn）：`--host`（缺省 `127.0.0.1`）、`--port`（缺省 `19420`）、`--upstream`（必填，形如 `http://127.0.0.1:19410`）、`--static-dir`（可选）、`--tls-cert`/`--tls-key`、`--trusted-host`（可重复）。全部启动校验在 bind 之前，失败退出码 2、不建日志、不占端口。
+- **双令牌**：用户面 `MINIHNS_WEB_TOKEN`（+ `_PREVIOUS`，长度与轮换规则同 host）；服务面复用 `MINIHNS_HOST_TOKEN` 作为调上游的凭据。用户令牌 MUST NOT 出现在发往上游的请求里。
+- 控制面终结浏览器语义：Host/Origin/`Sec-Fetch-Site` 栅栏、CORS 回显、OPTIONS 204、per-client 变更类与鉴权失败限流、1 MiB 体量上限，复用 `cli/host_trust.py` 与 `SlidingWindow`。
+- 静态 UI 由控制面托管（路径与白名单同 `host-api` 静态节）；`/api/*` 剥前缀后反代到 host，`Host` 重写为上游 authority，剥掉 `Origin`/`Sec-Fetch-Site`/`X-Forwarded-*`。
+- 响应透传：状态码、错误信封正文、`Content-Type`/`Cache-Control`/`nosniff`/CSP/`Allow`/`Retry-After` 逐点不改；SSE 逐块流式转发、`: keepalive` 原样透传、客户端断连即取消上游、MUST NOT 设读超时。
+- 上游不可达是控制面自己的 `502 UPSTREAM_UNAVAILABLE`（JSON 信封），**只属本 capability**，不进 `host-api` 词表，`protocol` 仍 `1`。
+- 部署形态：host 只绑 loopback、**不传 `--static-dir`**；两条命令分别启动。
+
+## 明确不做
+
+- **不做多租户**：账号/IdP、租户表、会话归属、每租户 workspace/密钥/记忆隔离、配额审计（C2/C5，仍不排期）。
+- 不引入 PG/Redis；不做粘性路由、多副本、温池、健康探针、崩溃重拉、进程编排（C3/C4）；控制面不拉起 host 子进程。
+- **不改 host 一行代码**：不删鉴权/来源/静态，不改 `_guard`，不升 `protocol`，不新增 durable 事件类型，不碰 A–F。
+- 不做 100 并发压测（C3 判据）、不做沙箱强化（C6）、不做通知/移动审批（OQ17，P1.5）。
+- 不做 WebSocket mux、不做控制面侧会话缓存或状态。
+
+## DSH 对齐
+
+**无对照（mini 自定增强）**。已核实的一手资料（master `da0d9842537f`，`.agents/notes/archived/feature/2026-07-23-web-permission-and-approval.md`）显示 DSH web 宿主是进程内 mux + `session.*` RPC，审批 pending registry 存活于 mux 流之外；**未找到独立控制面/反代层的赋值点**。故本 change 的拓扑、双令牌与反代改写规则一律记 `deferred`，不当成已对齐；复核若找到一手反代实现再纠锚。DSH 的「读面与订阅面分离」由 A④ 已对齐，本片不重复。
+
+## 人裁（2026-12-10 已放行）
+
+新增依赖 FastAPI/uvicorn、C1 提前、单用户范围、host 零改动四项已由用户明确指示；其余 8 项分叉见 `verification-contract.md`「待裁决」，按建议默认值写入规格，人审可推翻。
