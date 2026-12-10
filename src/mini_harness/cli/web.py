@@ -10,11 +10,13 @@ import argparse
 import asyncio
 import hmac
 import os
+import signal
 import socket
 import sys
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import FrameType
 from urllib.parse import unquote, urlsplit
 
 import httpx
@@ -387,6 +389,38 @@ def _bind(host: str, port: int) -> socket.socket | str:
     return sock
 
 
+class _WebServer(uvicorn.Server):
+    """不接管信号的 uvicorn：uvicorn 默认在优雅关闭后把原信号重新抛出，进程直接死掉，
+    覆盖率数据与收尾逻辑都来不及走。信号由 `_serve` 自己接，收尾后正常返回。"""
+
+    def install_signal_handlers(self) -> None:
+        return
+
+
+def _stop_handler(
+    server: uvicorn.Server, loop: asyncio.AbstractEventLoop
+) -> Callable[[int, FrameType | None], None]:
+    """信号处理器只调度，不直接动 asyncio 对象（与 host 同一条规矩）。"""
+
+    def handle(signum: int, frame: FrameType | None) -> None:
+        loop.call_soon_threadsafe(setattr, server, "should_exit", True)
+
+    return handle
+
+
+def _install_stop_handlers(
+    server: uvicorn.Server, loop: asyncio.AbstractEventLoop
+) -> dict[int, object]:
+    previous: dict[int, object] = {}
+    handler = _stop_handler(server, loop)
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        value = getattr(signal, name, None)
+        if isinstance(value, int):
+            previous[value] = signal.getsignal(value)
+            signal.signal(value, handler)
+    return previous
+
+
 async def _serve(
     *,
     args: argparse.Namespace,
@@ -420,10 +454,14 @@ async def _serve(
     )
     scheme = "https" if args.tls_cert is not None else "http"
     sys.stderr.write(f"web 监听 {scheme}://{args.host}:{args.port} -> {upstream}\n")
-    server = uvicorn.Server(config)
+    server = _WebServer(config)
+    loop = asyncio.get_running_loop()
+    previous = _install_stop_handlers(server, loop)
     try:
         await server.serve(sockets=[sock])
     finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)  # type: ignore[arg-type]
         sock.close()
     return 0
 
