@@ -36,6 +36,7 @@ repowiki/
 
 # 壳（shell/）
 shell/node_modules/
+shell/dist/
 shell/test-results/
 shell/playwright-report/
 shell/.e2e/

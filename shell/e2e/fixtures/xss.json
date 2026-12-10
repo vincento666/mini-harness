@@ -1,0 +1,7 @@
+[
+  {
+    "content": "<img src=x onerror=\"window.__pwned=1\">纯文本",
+    "deltas": ["<img src=x onerror=\"window.__pwned=1\">", "纯文本"],
+    "finish_reason": "stop"
+  }
+]

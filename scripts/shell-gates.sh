@@ -3,7 +3,7 @@
 #
 # 规则出处：shell/ARCHITECTURE.md；判据出处：
 # openspec/changes/shell-s0-skeleton/specs/web-shell/spec.md。
-# 边界扫描只读 shell/src，不依赖 node/npm；构建与测试步骤在后续 task 接入。
+# 顺序：边界扫描（便宜）→ npm ci → typecheck → vitest → build → Playwright。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -53,4 +53,26 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 echo "shell-gates: 边界扫描通过"
+
+cd "$ROOT/shell" || exit 1
+
+# 依赖装齐再跑后续步骤；本地反复跑可用 SHELL_GATES_SKIP_INSTALL=1 跳过。
+if [ "${SHELL_GATES_SKIP_INSTALL:-0}" != "1" ]; then
+  echo "shell-gates: npm ci"
+  npm ci || exit 1
+fi
+
+echo "shell-gates: typecheck"
+npm run typecheck || exit 1
+
+echo "shell-gates: vitest"
+npm run test -- --reporter=basic || exit 1
+
+echo "shell-gates: build"
+npm run build || exit 1
+
+echo "shell-gates: Playwright"
+npm run e2e -- --reporter=line || exit 1
+
+echo "shell-gates: 全部门禁通过"
 exit 0
