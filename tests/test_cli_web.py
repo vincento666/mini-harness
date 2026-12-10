@@ -646,3 +646,59 @@ def test_eleventh_auth_failure_is_rate_limited(tmp_path: Path) -> None:
             assert upstream.requests == []
         finally:
             _stop(web)
+
+
+# 1.11 变更类限流、1 MiB 体量上限、路径穿越拒绝。
+
+
+def test_mutating_requests_are_rate_limited(tmp_path: Path) -> None:
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url)
+        try:
+            _wait_for_port(web_port)
+            with httpx.Client(trust_env=False, timeout=10) as client:
+                statuses = [
+                    client.post(
+                        f"http://127.0.0.1:{web_port}/api/sessions", headers=_user_headers()
+                    ).status_code
+                    for _ in range(121)
+                ]
+            assert statuses[:120] == [200] * 120
+            assert statuses[120] == 429
+            assert len(upstream.requests) == 120
+        finally:
+            _stop(web)
+
+
+def test_body_limit_boundary(tmp_path: Path) -> None:
+    limit = 1024 * 1024
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url)
+        try:
+            _wait_for_port(web_port)
+            url = f"http://127.0.0.1:{web_port}/api/sessions/s1/messages"
+            with httpx.Client(trust_env=False, timeout=20) as client:
+                allowed = client.post(url, headers=_user_headers(), content=b"x" * limit)
+                assert allowed.status_code == 200, allowed.text
+                assert len(upstream.requests) == 1
+                too_large = client.post(url, headers=_user_headers(), content=b"x" * (limit + 1))
+                assert too_large.status_code == 413
+            assert len(upstream.requests) == 1
+        finally:
+            _stop(web)
+
+
+def test_encoded_path_traversal_is_rejected(tmp_path: Path) -> None:
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url)
+        try:
+            _wait_for_port(web_port)
+            for path in ("/api/%2e%2e/sessions", "/api/..%2fsessions"):
+                status, _, _ = _raw_request(web_port, "GET", path, _user_headers())
+                assert status == 400, path
+            assert upstream.requests == []
+        finally:
+            _stop(web)

@@ -14,7 +14,7 @@ import socket
 import sys
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 import uvicorn
@@ -24,7 +24,9 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from mini_harness.cli.host import (
     AUTH_FAILURE_RATE_LIMIT,
     MIN_TOKEN_LENGTH,
+    MUTATING_RATE_LIMIT,
     RATE_WINDOW_SECONDS,
+    REQUEST_BODY_LIMIT,
     prepare_static_root,
 )
 from mini_harness.cli.host_trust import (
@@ -80,6 +82,8 @@ _RESPONSE_STRIP = frozenset(
     }
 )
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=None, write=None, pool=None)
+# 「变更类」= 会改服务端状态的请求；GET/HEAD/OPTIONS 不计入限流（与 host 同一份词表）。
+_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 def _error(status: int, code: str, detail: str) -> JSONResponse:
@@ -187,6 +191,11 @@ def _authorized(request: Request, tokens: tuple[str, ...]) -> bool:
     return any(hmac.compare_digest(presented, token) for token in tokens)
 
 
+def _has_traversal(raw_path: str) -> bool:
+    """剥前缀后的路径不能含 `..` 段；`%2e%2e` 与 `%2f` 先解码再判。"""
+    return any(segment == ".." for segment in unquote(raw_path).split("/"))
+
+
 def create_app(
     *,
     upstream: str,
@@ -207,6 +216,7 @@ def create_app(
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     auth_failures = SlidingWindow(AUTH_FAILURE_RATE_LIMIT, RATE_WINDOW_SECONDS)
+    mutating = SlidingWindow(MUTATING_RATE_LIMIT, RATE_WINDOW_SECONDS)
 
     @app.api_route(
         "/{path:path}",
@@ -219,6 +229,12 @@ def create_app(
         if not _source_allowed(request, bind_host=bind_host, trusted=trusted):
             return _error(403, "FORBIDDEN", "来源不在放行名单里")
         origin = request.headers.get("origin")
+        if request.method in _MUTATING_METHODS:
+            peer = _peer(request)
+            if not mutating.hit(peer):
+                limited = _error(429, "RATE_LIMITED", "请求过于频繁")
+                limited.headers["Retry-After"] = str(mutating.retry_after(peer))
+                return _finish(limited, origin)
         if request.method == "OPTIONS":
             return _finish(Response(status_code=204), origin)
         raw_path = request.url.path
@@ -235,8 +251,13 @@ def create_app(
                 limited.headers["Retry-After"] = str(auth_failures.retry_after(peer))
                 return _finish(limited, origin)
             return _finish(_error(401, "UNAUTHORIZED", "缺少或错误的 Bearer token"), origin)
+        raw_path = request.scope.get("raw_path", b"").decode("latin-1")
+        if _has_traversal(raw_path):
+            return _finish(_error(400, "INVALID_ARGUMENT", "路径不能被反代"), origin)
         remainder = raw_path[len(API_PREFIX) :]
         body = await request.body()
+        if len(body) > REQUEST_BODY_LIMIT:
+            return _finish(_error(413, "PAYLOAD_TOO_LARGE", "请求体超过 1 MiB"), origin)
         headers = {
             key: value
             for key, value in request.headers.items()
