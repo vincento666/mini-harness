@@ -63,10 +63,18 @@ def table_rows(text: str) -> list[list[str]]:
     return rows[1:]
 
 
+def looks_like_path(token: str) -> bool:
+    return "/" in token or token.endswith((".sh", ".py", ".md", ".toml", ".json", ".yaml", ".yml"))
+
+
 def paths_in(cell: str) -> list[str]:
-    found = BACKTICK_RE.findall(cell)
+    found = [token for token in BACKTICK_RE.findall(cell) if looks_like_path(token)]
     found += PATH_RE.findall(cell)
     return sorted(set(found))
+
+
+def exists(candidate: str) -> bool:
+    return (ROOT / candidate.split("#", 1)[0]).exists()
 
 
 def main() -> int:
@@ -89,7 +97,7 @@ def main() -> int:
             continue
 
         for candidate in paths_in(executor):
-            if not (ROOT / candidate).exists():
+            if not exists(candidate):
                 errors.append(f"{rule}: 执行器路径不存在：{candidate}")
 
         if rule in GRANDFATHERED:
@@ -102,7 +110,7 @@ def main() -> int:
             errors.append(f"{rule}: 「红证」必须带一个可解析的路径")
             continue
         for candidate in proof_paths:
-            if not (ROOT / candidate).exists():
+            if not exists(candidate):
                 errors.append(f"{rule}: 红证路径不存在：{candidate}")
 
     if errors:
