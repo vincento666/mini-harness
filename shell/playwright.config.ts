@@ -9,6 +9,8 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
   fullyParallel: false,
+  // 宿主上限 4 个活会话（MAX_SESSIONS），并行 worker 会互相挤爆；串行跑。
+  workers: 1,
   use: { baseURL: `http://127.0.0.1:${WEB_PORT}`, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [

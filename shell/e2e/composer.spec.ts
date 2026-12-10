@@ -61,7 +61,11 @@ test("空白不发，Enter 发送，Shift+Enter 换行", async ({ page, request 
   await expect(input).toHaveValue("第一行\n");
 
   await input.press("Enter");
-  await expect(page.getByTestId("pending-message")).toContainText("第一行");
+  await expect(
+    page.locator('[data-testid="pending-message"], [data-testid="message-row"]').filter({
+      hasText: "第一行",
+    }),
+  ).toHaveCount(1);
   await expect(input).toHaveValue("");
 });
 

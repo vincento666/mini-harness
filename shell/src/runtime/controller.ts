@@ -1,4 +1,12 @@
-import { requestJson } from "./http";
+import {
+  isSnapshot,
+  isStreamEnd,
+  parseFrame,
+  type Frame,
+  type Snapshot,
+} from "../core/events";
+import { request, requestJson, responseError } from "./http";
+import { readSse } from "./sse";
 import type {
   CreateSessionBody,
   CreateSessionResponse,
@@ -38,6 +46,81 @@ export function requestSendMessage(
       body: JSON.stringify({ content }),
     },
   );
+}
+
+/**
+ * 第一段：`?snapshot=1` 只取首帧 snapshot，拿到即关闭连接。
+ * 失败或无首帧返回 `null`，由调用方直接开第二段。
+ */
+export async function loadSnapshot(
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<Snapshot | null> {
+  const inner = new AbortController();
+  const abort = () => inner.abort();
+  if (signal.aborted) return null;
+  signal.addEventListener("abort", abort);
+  try {
+    const response = await request(
+      `/sessions/${encodeURIComponent(sessionId)}/events?snapshot=1`,
+      { headers: { Accept: "text/event-stream" }, signal: inner.signal },
+    );
+    if (!response.ok) throw await responseError(response);
+    for await (const sse of readSse(response)) {
+      if (sse.event !== "snapshot") continue;
+      try {
+        const payload: unknown = JSON.parse(sse.data);
+        return isSnapshot(payload) ? payload : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  } finally {
+    signal.removeEventListener("abort", abort);
+    inner.abort();
+  }
+}
+
+export interface EventStreamOptions {
+  signal: AbortSignal;
+  /** 追平后重连带 `Last-Event-ID`；首连传 `null`（无游标，从 seq=0 开始）。 */
+  lastEventId?: number | null;
+  onFrame: (frame: Frame) => void;
+  onEnd: (reason: string, code: string | null) => void;
+}
+
+/**
+ * 第二段：唯一的 durable 全量回放与直播连接。URL 不带 `from`
+ * （宿主 `?from=N` 是排他的，`from=0` 会丢 `seq=0`）。
+ */
+export async function openEventStream(
+  sessionId: string,
+  options: EventStreamOptions,
+): Promise<void> {
+  const headers = new Headers({ Accept: "text/event-stream" });
+  if (options.lastEventId !== undefined && options.lastEventId !== null) {
+    headers.set("Last-Event-ID", String(options.lastEventId));
+  }
+  const response = await request(`/sessions/${encodeURIComponent(sessionId)}/events`, {
+    headers,
+    signal: options.signal,
+  });
+  if (!response.ok) throw await responseError(response);
+  for await (const sse of readSse(response)) {
+    const frame = parseFrame(sse.id, sse.event, sse.data);
+    if (frame === null) continue;
+    if (frame.kind === "durable") {
+      options.onFrame(frame);
+      continue;
+    }
+    if (frame.type === "stream/end") {
+      const payload = isStreamEnd(frame.data) ? frame.data : { reason: "error" };
+      options.onEnd(payload.reason, payload.code ?? null);
+      return;
+    }
+  }
+  throw new Error("事件流已断开");
 }
 
 /** 列表轮询是副作用：只在页面可见时跑，返回停止函数。 */

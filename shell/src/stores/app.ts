@@ -2,8 +2,11 @@ import { create } from "zustand";
 import type { Frame } from "../core/events";
 import { reconcilePending, type PendingMessage } from "../core/pending";
 import { initialProjection, reduce, type ProjectionState } from "../core/reduce";
+import { snapshotRows, type Baseline } from "../core/transcript";
 import {
   listSessions,
+  loadSnapshot,
+  openEventStream,
   requestCreateSession,
   requestDeleteSession,
   requestSendMessage,
@@ -28,6 +31,14 @@ function messageOf(error: unknown): string {
   return "请求失败";
 }
 
+/** 同一时刻只有一条会话连接；换会话或关闭时先中断旧连接。 */
+let activeStream: AbortController | null = null;
+
+function stopStream(): void {
+  activeStream?.abort();
+  activeStream = null;
+}
+
 interface AppState {
   phase: AppPhase;
   health: Health | null;
@@ -38,6 +49,7 @@ interface AppState {
   currentSessionId: string | null;
   createError: string | null;
   projection: ProjectionState;
+  baseline: Baseline | null;
   pending: PendingMessage[];
   nextPendingId: number;
   composerError: string | null;
@@ -52,7 +64,56 @@ interface AppState {
   applyFrame: (frame: Frame) => void;
 }
 
-export const useAppStore = create<AppState>((set, get) => ({
+export const useAppStore = create<AppState>((set, get) => {
+  /** 两段式开流：snapshot 基线 → 无游标全量回放。仅供本层意图方法调用。 */
+  function startStream(sessionId: string): void {
+    stopStream();
+    const session = get().sessions.find((item) => item.session_id === sessionId);
+    // 已结束会话走只读回放（1.19/1.20），S0 此处不连活流。
+    if (session?.status === "ended") return;
+    const controller = new AbortController();
+    activeStream = controller;
+
+    void (async () => {
+      try {
+        const snapshot = await loadSnapshot(sessionId, controller.signal);
+        if (controller.signal.aborted || snapshot === null) return;
+        set({ baseline: { lastSeq: snapshot.last_seq, rows: snapshotRows(snapshot.messages) } });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof UnauthorizedError) {
+          stopStream();
+          clearToken();
+          set({ phase: "no-token", tokenInvalid: true, baseline: null });
+          return;
+        }
+        // snapshot 失败不阻塞回放。
+      }
+      if (controller.signal.aborted) return;
+      try {
+        await openEventStream(sessionId, {
+          signal: controller.signal,
+          lastEventId: null,
+          onFrame: (frame) => {
+            if (!controller.signal.aborted) get().applyFrame(frame);
+          },
+          onEnd: () => {
+            // 终态横幅与不重连语义在 1.17/1.18。
+          },
+        });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof UnauthorizedError) {
+          stopStream();
+          clearToken();
+          set({ phase: "no-token", tokenInvalid: true, baseline: null });
+        }
+        // 断线退避重连在 1.17/1.18。
+      }
+    })();
+  }
+
+  return {
   phase: "checking",
   health: null,
   tokenInvalid: false,
@@ -62,6 +123,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   currentSessionId: null,
   createError: null,
   projection: initialProjection,
+  baseline: null,
   pending: [],
   nextPendingId: 1,
   composerError: null,
@@ -119,25 +181,31 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   selectSession(sessionId) {
     if (sessionId === get().currentSessionId) return;
+    stopStream();
     set({
       currentSessionId: sessionId,
       projection: initialProjection,
+      baseline: null,
       pending: [],
       composerError: null,
     });
+    if (sessionId !== null) startStream(sessionId);
   },
 
   async createSession(body) {
     set({ createError: null });
     try {
       const created = await requestCreateSession(body);
+      stopStream();
       set({
         currentSessionId: created.session_id,
         projection: initialProjection,
+        baseline: null,
         pending: [],
         composerError: null,
       });
       await get().loadSessions();
+      startStream(created.session_id);
       return true;
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -153,10 +221,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   async deleteSession(sessionId) {
     try {
       await requestDeleteSession(sessionId);
+      if (get().currentSessionId === sessionId) stopStream();
       set((state) => ({
         currentSessionId:
           state.currentSessionId === sessionId ? null : state.currentSessionId,
         projection: state.currentSessionId === sessionId ? initialProjection : state.projection,
+        baseline: state.currentSessionId === sessionId ? null : state.baseline,
         pending: state.currentSessionId === sessionId ? [] : state.pending,
       }));
       await get().loadSessions();
@@ -217,4 +287,5 @@ export const useAppStore = create<AppState>((set, get) => ({
       pending: reconcilePending(get().pending, projection.records),
     });
   },
-}));
+  };
+});

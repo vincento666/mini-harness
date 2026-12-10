@@ -128,7 +128,10 @@ test("新建面板空字段不发送，成功后进入该会话", async ({ page 
     "data-selected",
     "true",
   );
-  await expect(page.getByTestId("canvas-placeholder")).toContainText(sessionId);
+  await expect(page.getByTestId("session-canvas")).toHaveAttribute(
+    "data-session-id",
+    sessionId,
+  );
 });
 
 test("能力未允许时完全访问预设禁用并说明原因", async ({ page }) => {
@@ -173,7 +176,7 @@ test("删除需二次确认，成功后列表项仍在且转 ended、选中回�
   await page.goto("/");
   await expect(page.getByTestId(`session-item-${sessionId}`)).toBeVisible();
   await page.getByTestId(`session-item-${sessionId}`).click();
-  await expect(page.getByTestId("canvas-placeholder")).toBeVisible();
+  await expect(page.getByTestId("session-canvas")).toBeVisible();
 
   await page.getByTestId(`session-close-${sessionId}`).click();
   await expect(page.getByTestId(`delete-confirm-${sessionId}`)).toContainText(

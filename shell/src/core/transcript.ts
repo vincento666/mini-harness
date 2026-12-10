@@ -1,15 +1,28 @@
 import type { EventRecord } from "./events";
+import type { ProjectionState } from "./reduce";
 
-/** 画布行：S0 只有轮分隔与消息。每条都带来源 seq，可跳回事件时间线。 */
+/** 画布行：S0 只有轮分隔与消息。来源 seq 在 snapshot 基线里还没有。 */
 export type TranscriptRow =
   | { kind: "turn"; turn: number; seq: number }
   | {
       kind: "message";
       role: "user" | "assistant";
       text: string;
-      seq: number;
+      seq: number | null;
       interrupted: boolean;
     };
+
+/** 首屏 snapshot 基线：只用于回放追平前的骨架，追平后原子丢弃。 */
+export interface Baseline {
+  lastSeq: number;
+  rows: TranscriptRow[];
+}
+
+export interface CanvasView {
+  source: "snapshot" | "projection";
+  rows: TranscriptRow[];
+  foldedTurns: number;
+}
 
 const INJECTED_SOURCES = new Set(["workspace-instructions", "skill-catalog"]);
 
@@ -29,6 +42,37 @@ function textOf(record: EventRecord): string {
   }
   const content = record.payload.content;
   return typeof content === "string" ? content : "";
+}
+
+/**
+ * 首屏 snapshot → 画布骨架。只留对话角色，system / tool 不进画布；
+ * 追平 `lastSeq` 之前显示它，追平后由 `visibleCanvas` 原子切换到回放投影。
+ */
+export function snapshotRows(messages: readonly unknown[]): TranscriptRow[] {
+  const rows: TranscriptRow[] = [];
+  for (const message of messages) {
+    if (typeof message !== "object" || message === null) continue;
+    const { role, content } = message as Record<string, unknown>;
+    if (role !== "user" && role !== "assistant") continue;
+    if (typeof content !== "string" || content === "") continue;
+    rows.push({ kind: "message", role, text: content, seq: null, interrupted: false });
+  }
+  return rows;
+}
+
+/** 画布的唯一取数口径：回放未追平基线时显示基线，追平后只显示 reducer 投影。 */
+export function visibleCanvas(
+  projection: ProjectionState,
+  baseline: Baseline | null,
+): CanvasView {
+  if (baseline !== null && projection.lastSeq < baseline.lastSeq) {
+    return { source: "snapshot", rows: baseline.rows, foldedTurns: 0 };
+  }
+  return {
+    source: "projection",
+    rows: transcript(projection.records),
+    foldedTurns: projection.foldedTurns,
+  };
 }
 
 /** durable 记录 → 画布行。只做展示投影，不移动游标、不写日志。 */

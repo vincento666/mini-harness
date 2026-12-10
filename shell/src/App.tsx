@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import Composer from "./components/Composer";
+import SessionCanvas from "./components/SessionCanvas";
 import SessionSidebar from "./components/SessionSidebar";
 import TokenModal from "./components/TokenModal";
 import { useAppStore } from "./stores/app";
@@ -9,7 +10,6 @@ export default function App() {
   const health = useAppStore((state) => state.health);
   const error = useAppStore((state) => state.error);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
-  const pending = useAppStore((state) => state.pending);
   const bootstrap = useAppStore((state) => state.bootstrap);
   const loadSessions = useAppStore((state) => state.loadSessions);
   const watchSessions = useAppStore((state) => state.watchSessions);
@@ -80,26 +80,7 @@ export default function App() {
               选择或新建一个会话
             </p>
           ) : (
-            <div className="space-y-2">
-              {pending.map((message) => (
-                <div
-                  key={message.id}
-                  data-testid="pending-message"
-                  data-queued={message.queued}
-                  className="flex items-center gap-2 rounded bg-neutral-900 px-3 py-2 text-sm text-neutral-200"
-                >
-                  <span>{message.content}</span>
-                  {message.queued ? (
-                    <span data-testid="pending-queued" className="text-xs text-amber-400">
-                      已排队
-                    </span>
-                  ) : null}
-                </div>
-              ))}
-              <p data-testid="canvas-placeholder" className="text-xs text-neutral-600">
-                会话 {currentSessionId}
-              </p>
-            </div>
+            <SessionCanvas />
           )}
         </div>
         {currentSessionId === null ? null : <Composer />}

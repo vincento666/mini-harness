@@ -57,3 +57,32 @@ export function isSnapshot(value: unknown): value is Snapshot {
     Array.isArray(snapshot.messages)
   );
 }
+
+/** `stream/end` 的载荷：无 `id`，只表达连接终止原因。 */
+export interface StreamEndPayload {
+  reason: string;
+  code?: string;
+}
+
+export function isStreamEnd(value: unknown): value is StreamEndPayload {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as Record<string, unknown>).reason === "string"
+  );
+}
+
+/** SSE 三字段 → 帧：带 `id` 且能解析成事件记录才是 durable，其余都是 ephemeral。 */
+export function parseFrame(id: string | null, type: string, data: string): Frame | null {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (id !== null && id !== "") {
+    if (!isEventRecord(payload)) return null;
+    return { kind: "durable", type: payload.type, seq: payload.seq, record: payload };
+  }
+  return { kind: "ephemeral", type, data: payload };
+}

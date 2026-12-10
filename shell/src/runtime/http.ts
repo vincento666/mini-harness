@@ -52,15 +52,18 @@ export async function request(path: string, init: RequestInit = {}): Promise<Res
   return response;
 }
 
+/** 非 2xx 归一：优先读错误信封，读不出就只剩状态码。 */
+export async function responseError(response: Response): Promise<ApiError> {
+  const body: unknown = await response.json().catch(() => null);
+  if (isApiErrorBody(body)) {
+    return new ApiError(response.status, body.error.code, body.error.detail);
+  }
+  return new ApiError(response.status, "HTTP_ERROR", `HTTP ${response.status}`);
+}
+
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await request(path, init);
-  if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null);
-    if (isApiErrorBody(body)) {
-      throw new ApiError(response.status, body.error.code, body.error.detail);
-    }
-    throw new ApiError(response.status, "HTTP_ERROR", `HTTP ${response.status}`);
-  }
+  if (!response.ok) throw await responseError(response);
   return (await response.json()) as T;
 }
 
