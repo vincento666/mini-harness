@@ -4,10 +4,10 @@
 
 ## 1. 实现
 
-- [ ] 1.1 判据（架构约束先落）：`shell/ARCHITECTURE.md` 的分层与硬规则已落盘；写边界扫描脚本，对临时违规样例（core import `react`、runtime import `zustand`、component 里 `fetch(`、component 直接 import `core/reduce`、store 里 `setTimeout`、全树 `dangerouslySetInnerHTML`）分别非零退出，删除样例后为零（源码扫描红证）
-- [ ] 1.2 实现 `scripts/shell-gates.sh` 的边界扫描与 `shell/` 脚手架（React 18 + Vite + TS strict + Tailwind + Zustand + vitest + Playwright，tsconfig 开 `jsx: react-jsx`），到 1.1 绿
-- [ ] 1.3 判据：同一 durable 帧喂两次 `reduce` 结果只出现一次，`seq` 游标取最大值；core 测试以 `environment: "node"` 运行（vitest，壳 reducer）
-- [ ] 1.4 实现 `core/events.ts` 帧类型/守卫与 `core/reduce.ts` 的 `seq` 去重与游标，到 1.3 绿
+- [x] 1.1 判据（架构约束先落）：`shell/ARCHITECTURE.md` 的分层与硬规则已落盘；写边界扫描脚本，对临时违规样例（core import `react`、runtime import `zustand`、component 里 `fetch(`、component 直接 import `core/reduce`、store 里 `setTimeout`、全树 `dangerouslySetInnerHTML`）分别非零退出，删除样例后为零（源码扫描红证）
+- [x] 1.2 实现 `scripts/shell-gates.sh` 的边界扫描与 `shell/` 脚手架（React 18 + Vite + TS strict + Tailwind + Zustand + vitest + Playwright，tsconfig 开 `jsx: react-jsx`），到 1.1 绿
+- [x] 1.3 判据：同一 durable 帧喂两次 `reduce` 结果只出现一次，`seq` 游标取最大值；core 测试以 `environment: "node"` 运行（vitest，壳 reducer）
+- [x] 1.4 实现 `core/events.ts` 帧类型/守卫与 `core/reduce.ts` 的 `seq` 去重与游标，到 1.3 绿
 - [ ] 1.5 判据：`transcript` 把 `user/message`（过滤 `workspace-instructions` / `skill-catalog` 注入）、`model/response`（过滤带 `purpose` 的）、`turn/start` 轮序号与 `turn/end` 投影成画布行；`interrupted` 带标记（vitest）
 - [ ] 1.6 实现 `core/transcript.ts`，到 1.5 绿
 - [ ] 1.7 判据：>2000 durable 业务事件（`assistant/chunk` 不计）时按 `turn/start` 整轮截头、保留至少最新一轮、产出「更早 M 轮」摘要（vitest）
