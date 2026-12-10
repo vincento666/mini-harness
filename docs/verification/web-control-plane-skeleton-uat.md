@@ -69,6 +69,12 @@ uv run minihns web --port 19420 --upstream http://127.0.0.1:19410 \
 
 经 `/api/sessions` 建会话 → `/api/sessions/{id}/messages` 发一条会触发写文件的请求 → 经 `/api/.../events` 看到审批帧 → `/api/.../approvals/{tool_call_id}` 批准 → 工具结果 `OK` 且文件真的落盘。全程只经控制面，不直连 host。
 
+### 场 10 — host 独立调试回归（不起控制面）
+
+**只起 host**（`minihns host --http --port 19411 --static-dir .tmp/solo/ui`，不设 `MINIHNS_WEB_TOKEN`、不启动 `minihns web`），用 curl 依次验：`/health` 免 token 200 且 `protocol=1`、带 `MINIHNS_HOST_TOKEN` 的 `/sessions` 与 `/commands` 200、无 token 401、静态 `/` 200 带 `nosniff`/`no-store`、`OPTIONS /sessions` 204、直连 `/sessions/{id}/events` 帧与经控制面时逐字节相同。
+
+**这一场是「加法不是减法」的证明**：任一项退化即说明误改了 host，本 change 不得归档。
+
 ## 观察表（待填）
 
 | 场 | 观察点 | 期望 | 实测 | 判决 | 证据 |
@@ -83,5 +89,6 @@ uv run minihns web --port 19420 --upstream http://127.0.0.1:19410 \
 | 7 | 重启控制面 | 会话与 `last_seq` 不变 | | | |
 | 8 | 上游不可达与错误归属 | 502 信封；上游错误不被覆盖 | | | |
 | 9 🙋 | 真实会话经控制面闭环 | 审批 → `OK` → 文件落盘 | | | |
+| 10 | host 独立 curl 调试 | 全套照常，含静态与直连 SSE | | | |
 
 **判决口径**：`PASS` / `PASS WITH FINDINGS`（记 F 编号与是否需改契约）/ `FAIL`（先补判据再改实现）/ `SKIP`（写明环境不满足的原因）。任一场未填完，本 change 不得归档、不得合入 `main`。

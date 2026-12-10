@@ -27,7 +27,7 @@
 
 控制面 SHALL 承担原属 host 的浏览器面判定，判定顺序 SHALL 是：`Host` 头存在性 → 来源栅栏 → 变更类限流 → `OPTIONS` → 鉴权 → 路由。`Host` 缺失 SHALL `400 INVALID_ARGUMENT`；`Host` 不是 loopback、绑定地址字面量或 `--trusted-host` 点名的 authority SHALL `403 FORBIDDEN`；`Sec-Fetch-Site: cross-site` SHALL `403` 且优先于任何 Origin 例外；`Origin` 的 authority 与 `Host` 不同 SHALL `403`；`Origin: null` SHALL 一律拒绝。CORS SHALL 只回显同一个被允许的 origin，MUST NOT 回显通配。带 `Origin` 的 `OPTIONS` SHALL 走同一套来源判定，放行时 `204` 且允许 `Authorization` 与 `Content-Type`；`OPTIONS` MUST NOT 要求 Bearer、MUST NOT 进路由。
 
-同一客户端 IP 的变更类请求超过 `120` 次/分 SHALL `429 RATE_LIMITED` 带 `Retry-After`；鉴权失败超过 `10` 次/分 SHALL 同样 `429`。上限 MUST NOT 依赖 `X-Forwarded-For` 或其它转发头，SHALL 按连接的 peer 地址计。请求体超过 `1 MiB` SHALL `413 PAYLOAD_TOO_LARGE`。
+同一客户端 IP 的变更类请求超过 `120` 次/分 SHALL `429 RATE_LIMITED` 带 `Retry-After`；鉴权失败超过 `10` 次/分 SHALL 同样 `429`。上限 MUST NOT 依赖 `X-Forwarded-For` 或其它转发头，SHALL 按连接的 peer 地址计——**此处 peer 指真实浏览器客户端**（控制面直接接受浏览器连接）；host 侧同一条规则里的 peer 则是控制面地址，两者计量键不同，MUST NOT 混用。请求体超过 `1 MiB` SHALL `413 PAYLOAD_TOO_LARGE`。
 
 #### Scenario: 跨站来源被控制面拒绝且上游零请求
 
@@ -114,12 +114,14 @@
 
 `/api/sessions/{id}/events` 与 `/api/sessions/{id}/history/events` SHALL 以流式反代：上游每产生一个可读块 SHALL 立即写向客户端，MUST NOT 等待整段响应、MUST NOT 缓冲到阈值再发、MUST NOT 对 SSE 设读超时。`Content-Type: text/event-stream` SHALL 保留，MUST NOT 添加 `Content-Length`。帧的 `id` / `event` / `data` 与注释心跳 `: keepalive` SHALL 原样透传，控制面 MUST NOT 自造帧、MUST NOT 改 `stream/end` 的 `reason` / `code`。
 
+「不缓冲」的主判据 SHALL 是**因果序**而非时间阈值：上游先写第一帧、间隔 `300 ms` 再写第二帧时，客户端收到第一帧的时刻 SHALL 早于上游写第二帧的时刻（`t_recv1 < t_send2`）。该判据不依赖机器速度，缓冲实现必然失败。辅助数值上界 SHALL 是 `t_cp - t_direct <= max(50 ms, 0.5 × t_direct)`，取点口径固定为「客户端发出订阅请求 → 收到第一个 SSE 字节」（含连接建立），两条路径在同一轮消息触发下测量。
+
 客户端断连时控制面 SHALL 取消对应的上游请求并释放连接，MUST NOT 让上游流继续跑到自然结束。控制面 MUST NOT 自设 SSE 连接数上限（沿用 host 的全局 `8` / 单会话 `4`）。
 
-#### Scenario: 首帧不被缓冲
+#### Scenario: 首帧不被缓冲（因果序）
 
-- **WHEN** 同一会话分别经控制面与直连订阅 `/events` 并发一条消息
-- **THEN** 两条路径的首帧到达延迟同量级（控制面额外开销 SHALL 小于直连首帧延迟的同一数量级），且帧序列逐字节相同
+- **WHEN** 上游写出第一帧后停 `300 ms` 再写第二帧，客户端经控制面订阅
+- **THEN** 客户端收到第一帧的时刻早于上游写第二帧的时刻，且两帧内容与直连逐字节相同
 
 #### Scenario: 心跳原样可见
 
@@ -165,3 +167,24 @@
 
 - **WHEN** 跑既有 `host-protocol` / `host-api` 的 seam ⑥ 黑盒判据
 - **THEN** 全部仍绿，`protocol` 仍 `1`，`capabilities` 键集合不变
+
+### Requirement: host 独立运行与直连调试能力不变
+
+本 change SHALL 是**加法**：只新增控制面进程，MUST NOT 移除、禁用或弱化 host 的任何路由、CLI flag、鉴权路径或静态托管能力。`minihns host --http` SHALL 能在**没有控制面**的情况下单独启动并完成全部既有操作；`--static-dir` SHALL 保持可用；用 `MINIHNS_HOST_TOKEN` 以 curl 或任意 HTTP 客户端直连 host  SHALL 与本 change 之前逐点一致。控制面存在与否 MUST NOT 改变 host 的可观测行为。
+
+「上移」在本规格里 SHALL 理解为**浏览器面职责由控制面额外承担一份**，host 侧同名判定保留为纵深防御，不是从 host 搬走。
+
+#### Scenario: 只起 host 用 curl 完成一轮
+
+- **WHEN** 不设 `MINIHNS_WEB_TOKEN`、不启动 `minihns web`，只起 `minihns host --http --port P --static-dir D`，用 curl 依次请求 `/health`（免 token）、带 `MINIHNS_HOST_TOKEN` 的 `/sessions` 与 `/commands`、无 token 的 `/sessions`、静态 `/`、`OPTIONS /sessions`
+- **THEN** 依次得到 `200`（`protocol` 为 `1`）、`200`、`200`、`401`、`200`、`204`，与控制面引入前完全相同
+
+#### Scenario: host 单独挂静态与 SSE 仍可用
+
+- **WHEN** 只起 host 并给 `--static-dir`，直连取 `/index.html` 与 `/sessions/{id}/events`
+- **THEN** 静态 `200` 带 `nosniff`/`no-store`，SSE 帧序列与经控制面反代时逐字节相同
+
+#### Scenario: 控制面缺席不影响 host
+
+- **WHEN** host 运行中，控制面从未启动或已停止
+- **THEN** host 的 `/health`、会话 CRUD、消息、审批、工件与 SSE 全部照常可用

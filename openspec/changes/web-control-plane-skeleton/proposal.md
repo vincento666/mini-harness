@@ -21,13 +21,19 @@
 
 - **不做多租户**：账号/IdP、租户表、会话归属、每租户 workspace/密钥/记忆隔离、配额审计（C2/C5，仍不排期）。
 - 不引入 PG/Redis；不做粘性路由、多副本、温池、健康探针、崩溃重拉、进程编排（C3/C4）；控制面不拉起 host 子进程。
-- **不改 host 一行代码**：不删鉴权/来源/静态，不改 `_guard`，不升 `protocol`，不新增 durable 事件类型，不碰 A–F。
+- **不改 host 一行代码**：不删鉴权/来源/静态，不改 `_guard`，不升 `protocol`，不新增 durable 事件类型，不碰 A–F。**host 单独启动 + curl 直连调试的能力逐点保留**（含 `--static-dir`），本 change 是加法不是减法。
 - 不做 100 并发压测（C3 判据）、不做沙箱强化（C6）、不做通知/移动审批（OQ17，P1.5）。
 - 不做 WebSocket mux、不做控制面侧会话缓存或状态。
 
-## DSH 对齐
+## DSH 对齐（一手：master `da0d9842537f`；npm dist-tag 滞后 master，本轮不用旧 npm 包描述现状）
 
-**无对照（mini 自定增强）**。已核实的一手资料（master `da0d9842537f`，`.agents/notes/archived/feature/2026-07-23-web-permission-and-approval.md`）显示 DSH web 宿主是进程内 mux + `session.*` RPC，审批 pending registry 存活于 mux 流之外；**未找到独立控制面/反代层的赋值点**。故本 change 的拓扑、双令牌与反代改写规则一律记 `deferred`，不当成已对齐；复核若找到一手反代实现再纠锚。DSH 的「读面与订阅面分离」由 A④ 已对齐，本片不重复。
+**分两笔记账，不整片记无对照**（复核 M2 纠正）：
+
+- **aligned（有一手赋值点）**：浏览器面信任栅栏、鉴权准入与断连取消 → `packages/client/connection`（`@deepseek-ai/dsh-client-connection` 的职责表原文：「Provides the RPC carrier, request correlation, **trust boundary**, **cancellation**, response envelope, and the `/api` HTTP bridge」，一手 `docs/api-gateway.md`，已核）；控制面不持会话状态、状态留数据面 → `packages/api/gateway`（Gateway 是 Host dispatcher，Peer 取消经 `AbortSignal`）；非 owner Peer 的角色策略 → `@deepseek-ai/dsh-api-remote-access`。
+- **deferred（确无对照，mini 自定增强）**：**两进程 HTTP 反代拓扑**（DSH 的 Gateway/Connection 跑在同一 Host 环境内、经共享 Connection 与 `/api/remote.mux` WebSocket 调度，未找到「独立进程反代到另一 host 守护进程」的赋值点）、**双令牌角色分离**（DSH 是单令牌/Cookie Peer 准入）、**头改写规则**（DSH 不向独立上游转发）。
+- **simplified（待人裁确认代价）**：失败降级无 Peer 准入/载体重试（代价＝代理单点、无重连抽象，触发 C2/C3）；资源背压无 per-stream inbox/outbox 闸（触发 C3 的 100 并发压测切片）。
+
+DSH 的「读面与订阅面分离」由 A④ 已对齐，本片不重复。
 
 ## 人裁（2026-12-10 已放行）
 

@@ -4,7 +4,7 @@
 
 ## 1. 实现
 
-- [ ] 1.1 判据：六组坏启动（缺 `MINIHNS_WEB_TOKEN`、缺/坏 `--upstream`、通配 `--host`、非 loopback 无 TLS、坏 `--static-dir`、坏 `--trusted-host`）各断言退出码 `2` + stderr detail + 端口未监听 + 无日志文件（seam ⑥）
+- [ ] 1.1 判据：坏启动全形状各断言退出码 `2` + stderr detail + 端口未监听 + 无日志文件——缺/短 `MINIHNS_WEB_TOKEN`、`_PREVIOUS` 短或与当前相同、缺/短服务令牌 `MINIHNS_HOST_TOKEN`、`--upstream` 缺失/无 scheme/带路径、`--port` 越界、通配 `--host`、非字面量 `--host`、非 loopback 无 TLS、`--tls-cert`/`--tls-key` 未成对、TLS 材料加载失败、坏 `--static-dir`、坏 `--trusted-host`、bind 失败（端口被占）（seam ⑥）
 - [ ] 1.2 实现 `cli/web.py` 参数表、双令牌读取与 bind 前启动校验，到 1.1 全绿（seam ⑥）
 - [ ] 1.3 判据：好启动后 `/api/health` 返回 `200`，正文与直连 host `/health` 逐字节相同（seam ⑥）
 - [ ] 1.4 实现最小反代（httpx 流式 + 剥 `/api` 前缀），到 1.3 绿（seam ⑥）
@@ -20,12 +20,13 @@
 - [ ] 1.14 实现静态托管（resolve 后根内判定），到 1.13 绿（seam ⑥）
 - [ ] 1.15 判据：**独立硬编码**端点清单的表驱动一致性——经控制面与直连 host 比对 `(status, body, 选定响应头)`，覆盖 `/health`、`/sessions` CRUD、`messages`、`commands`、`cancel`、`resume`、`approvals`、`questions`、`projections`、`artifacts`、`/commands` 与 OPTIONS/HEAD/405/404 例外（seam ⑥）
 - [ ] 1.16 补齐透传差异（状态码、错误信封、`Allow`/`Retry-After`/CSP/`nosniff`/`no-store`、hop-by-hop 剥离），到 1.15 全绿（seam ⑥）
-- [ ] 1.17 判据：SSE 帧序列经控制面与直连逐字节相同；首帧延迟不晚于直连 + 宽松上界（缓冲实现下必须红）；`: keepalive` 原样可见且不进游标；客户端断连后上游活跃流 5 s 内回落；SSE 无 `Content-Length`、无读超时（seam ⑥）
+- [ ] 1.17 判据：SSE 帧序列经控制面与直连逐字节相同；**因果序主判据**——上游写第一帧后停 `300 ms` 再写第二帧，断言 `t_recv1 < t_send2`（缓冲实现下必须红）；辅助上界 `t_cp - t_direct <= max(50 ms, 0.5 × t_direct)`，取点为「发出订阅请求 → 第一个 SSE 字节」；`: keepalive` 原样可见且不进游标；客户端断连后上游活跃流 5 s 内回落；SSE 无 `Content-Length`、无读超时（seam ⑥）
 - [ ] 1.18 实现 SSE 流式反代与断连取消上游，到 1.17 绿（seam ⑥）
 - [ ] 1.19 判据：上游未监听 → `502 UPSTREAM_UNAVAILABLE` JSON 信封；上游 `404 SESSION_NOT_FOUND` 与 `429 SESSION_BUSY` 原样透传不被 502 覆盖（seam ⑥）
 - [ ] 1.20 实现上游不可达与读超时到 502 的映射，到 1.19 绿（seam ⑥）
 - [ ] 1.21 判据：用户令牌直连 host `/sessions` → 401、服务令牌 → 200；重启控制面后 `/api/sessions` 的 `status`/`last_seq` 不变；既有 `host-protocol`/`host-api` 判据全绿、`protocol == 1`、`capabilities` 键集合不变（seam ⑥）
-- [ ] 1.22 文档：`docs/host-remote-deployment.md` 增「控制面 + 数据面」形态（双令牌、host 只绑 loopback 不传 `--static-dir`、per-peer 限流退化为全局的后果、SSE 反代必须 `proxy_buffering off`）；`--help` 与 CLI 规格同步（seam ⑥ 判 help 形状）
+- [ ] 1.22 文档：`docs/host-remote-deployment.md` 增「控制面 + 数据面」形态（双令牌、host 只绑 loopback 不传 `--static-dir`、**按反代 peer 共享配额 ≠ host 改全局计数**、per-client 计量在控制面、SSE 反代必须 `proxy_buffering off`）；`--help` 与 CLI 规格同步（seam ⑥ 判 help 形状）
+- [ ] 1.23 判据（回归，无需实现）：**只起 host、不起控制面**，用 curl 断言 `/health` 200 且 `protocol=1`、带 `MINIHNS_HOST_TOKEN` 的 `/sessions` 与 `/commands` 200、无 token 401、`--static-dir` 的 `/` 200 带 `nosniff`/`no-store`、`OPTIONS` 204、直连 `/events` 帧与经控制面逐字节相同。本条变红即说明误改了 host（seam ⑥）
 
 ## 2. 收尾
 
