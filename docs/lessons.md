@@ -782,3 +782,23 @@
 - Context: `host-api` 改了审批超时可配置，但 `fences` 主规格的 host 门场景仍写死「300 s 后 APPROVAL_UNAVAILABLE」；delta 只列了看起来相关的 host-api/cli/protocol，独立复核才查出漏改。
 - Evidence: 第一轮复核 finding 2 / `openspec/changes/host-approval-timeout/specs/fences/spec.md`
 - Next use: 把某个硬编码常量变成配置时，先全局搜该常量值与对应秒数在**所有主规格**里的出现点，再列 delta；别按「机制属于哪个能力」直觉圈范围。
+
+### L-154 常驻进程的「优雅退出」要进判据，否则覆盖率会静默丢失
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行（已落地 `tests/test_cli_web.py::_stop`）
+- Date: 2026-12-10
+- Context: `web` 用 uvicorn 的 `Server.serve`，其默认 `capture_signals` 会在优雅关闭后把原信号重新抛出；`terminate()` 后进程返回 -15，覆盖率数据来不及落盘，`web.py` 从 96% 掉到 49%，四道门禁首跑才以 93.26% 暴露。请求处理本身没问题，是进程收尾方式有问题。
+- Evidence: 覆盖率报告 `cli/web.py 49.61%`；改为自管信号（`_WebServer.install_signal_handlers` 空实现 + `should_exit`）后同文件 96.4%。
+- Next use: seam ⑥ 的 `_stop` 在非 Windows 上断言 SIGTERM 后返回码为 0；新增常驻进程时先确认它不重抛信号。覆盖率只统计主线程，别用「测试全绿」替代「进程正常退出」。
+
+### L-155 UAT 证据要按步骤记命令与响应码，汇总表不够判决
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-10
+- Context: 真实端点证据只留了结论表，独立判决者无法复核每一步的请求与状态码（F4）；执行与判决分离后，判决者还需独立复跑安全面，否则「执行者的叙事」会直接变成判决依据。
+- Evidence: `docs/verification/web-control-plane-skeleton-uat-evidence.md`、判决 finding F4；判决者复跑场 1/2/3/6/10。
+- Next use: UAT 证据模板固定「命令 + 输入 + 响应码 + 原始头/正文」；判决者至少独立复跑安全相关场次（来源栅栏、头改写、令牌隔离、host 独立回归），其余场次可基于证据但发现矛盾必须补测。

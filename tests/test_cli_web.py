@@ -76,6 +76,11 @@ def _stop(process: subprocess.Popen[str]) -> None:
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait(timeout=10)
+    else:
+        # 优雅收尾的回归：uvicorn 默认会在关闭后重抛信号，进程直接死掉（返回码 -15），
+        # 覆盖率与收尾都走不完。web 必须像 host 一样自管信号、正常返回 0。
+        if sys.platform != "win32":
+            assert process.returncode == 0, f"进程未优雅退出：{process.returncode}"
 
 
 def _start_host(cwd: Path, port: int, *extra: str) -> subprocess.Popen[str]:
