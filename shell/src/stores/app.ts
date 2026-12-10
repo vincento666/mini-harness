@@ -31,6 +31,7 @@ import {
   UnauthorizedError,
   writeToken,
 } from "../runtime/http";
+import { loadRightRail, saveRightRail, type RightRailTab } from "../runtime/prefs";
 import type { CommandEntry, CreateSessionBody, Health, SessionEntry } from "../runtime/types";
 
 export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "error";
@@ -81,6 +82,11 @@ interface AppState {
   pending: PendingMessage[];
   nextPendingId: number;
   composerError: string | null;
+  rightRailOpen: boolean;
+  rightRailTab: RightRailTab;
+  activeArtifact: { path: string; title: string } | null;
+  activeFile: { path: string; line: number | null } | null;
+  diffSelection: string | null;
   bootstrap: () => Promise<void>;
   submitToken: (token: string) => Promise<void>;
   loadSessions: () => Promise<void>;
@@ -100,6 +106,12 @@ interface AppState {
   decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
   answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
   applyFrame: (frame: Frame) => void;
+  toggleRightRail: () => void;
+  openRightRail: (tab: RightRailTab) => void;
+  setRightRailTab: (tab: RightRailTab) => void;
+  setActiveArtifact: (artifact: { path: string; title: string } | null) => void;
+  setActiveFile: (file: { path: string; line: number | null } | null) => void;
+  setDiffSelection: (path: string | null) => void;
 }
 
 export const useAppStore = create<AppState>((set, get) => {
@@ -198,6 +210,11 @@ export const useAppStore = create<AppState>((set, get) => {
   pending: [],
   nextPendingId: 1,
   composerError: null,
+  rightRailOpen: false,
+  rightRailTab: "file",
+  activeArtifact: null,
+  activeFile: null,
+  diffSelection: null,
 
   async bootstrap() {
     const token = readToken();
@@ -253,6 +270,7 @@ export const useAppStore = create<AppState>((set, get) => {
   selectSession(sessionId) {
     if (sessionId === get().currentSessionId) return;
     stopStream();
+    const rail = sessionId === null ? { open: false, tab: "file" as const } : loadRightRail(sessionId);
     set({
       currentSessionId: sessionId,
       projection: initialProjection,
@@ -267,6 +285,11 @@ export const useAppStore = create<AppState>((set, get) => {
       cancelling: false,
       selectedToolCallId: null,
       interactionError: null,
+      rightRailOpen: rail.open,
+      rightRailTab: rail.tab,
+      activeArtifact: null,
+      activeFile: null,
+      diffSelection: null,
     });
     if (sessionId !== null) {
       startStream(sessionId);
@@ -279,6 +302,7 @@ export const useAppStore = create<AppState>((set, get) => {
     try {
       const created = await requestCreateSession(body);
       stopStream();
+      const rail = loadRightRail(created.session_id);
       set({
         currentSessionId: created.session_id,
         projection: initialProjection,
@@ -293,6 +317,11 @@ export const useAppStore = create<AppState>((set, get) => {
         cancelling: false,
         selectedToolCallId: null,
         interactionError: null,
+        rightRailOpen: rail.open,
+        rightRailTab: rail.tab,
+        activeArtifact: null,
+        activeFile: null,
+        diffSelection: null,
       });
       await get().loadSessions();
       void get().loadCommands();
@@ -320,6 +349,11 @@ export const useAppStore = create<AppState>((set, get) => {
         baseline: state.currentSessionId === sessionId ? null : state.baseline,
         connection: state.currentSessionId === sessionId ? initialConnection : state.connection,
         pending: state.currentSessionId === sessionId ? [] : state.pending,
+        rightRailOpen: state.currentSessionId === sessionId ? false : state.rightRailOpen,
+        rightRailTab: state.currentSessionId === sessionId ? "file" : state.rightRailTab,
+        activeArtifact: state.currentSessionId === sessionId ? null : state.activeArtifact,
+        activeFile: state.currentSessionId === sessionId ? null : state.activeFile,
+        diffSelection: state.currentSessionId === sessionId ? null : state.diffSelection,
       }));
       await get().loadSessions();
       return true;
@@ -472,7 +506,13 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   selectTool(callId) {
-    set({ selectedToolCallId: callId });
+    if (callId === null) {
+      set({ selectedToolCallId: null });
+      return;
+    }
+    set({ selectedToolCallId: callId, rightRailOpen: true, rightRailTab: "tool" });
+    const sessionId = get().currentSessionId;
+    if (sessionId !== null) saveRightRail(sessionId, { open: true, tab: "tool" });
   },
 
   async decideApproval(toolCallId, decision) {
@@ -523,6 +563,37 @@ export const useAppStore = create<AppState>((set, get) => {
       unreadRows: get().following ? 0 : get().unreadRows + 1,
       cancelling: frame.type === "turn/end" ? false : get().cancelling,
     });
+  },
+
+  toggleRightRail() {
+    const open = !get().rightRailOpen;
+    set({ rightRailOpen: open });
+    const sessionId = get().currentSessionId;
+    if (sessionId !== null) saveRightRail(sessionId, { open, tab: get().rightRailTab });
+  },
+
+  openRightRail(tab) {
+    set({ rightRailOpen: true, rightRailTab: tab });
+    const sessionId = get().currentSessionId;
+    if (sessionId !== null) saveRightRail(sessionId, { open: true, tab });
+  },
+
+  setRightRailTab(tab) {
+    set({ rightRailTab: tab });
+    const sessionId = get().currentSessionId;
+    if (sessionId !== null) saveRightRail(sessionId, { open: get().rightRailOpen, tab });
+  },
+
+  setActiveArtifact(artifact) {
+    set({ activeArtifact: artifact });
+  },
+
+  setActiveFile(file) {
+    set({ activeFile: file });
+  },
+
+  setDiffSelection(path) {
+    set({ diffSelection: path });
   },
   };
 });

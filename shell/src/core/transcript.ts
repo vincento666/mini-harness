@@ -24,6 +24,8 @@ export type TranscriptRow =
     }
   | { kind: "reasoning"; text: string; running: boolean; seq: number }
   | { kind: "tool"; card: ToolCard; seq: number }
+  | { kind: "goal-round"; round: number; cap: number | null; seq: number }
+  | { kind: "artifact"; path: string; title: string; seq: number }
   | { kind: "attempt"; text: string; seq: number }
   | { kind: "retry"; attempt: number; state: "retried"; seq: number }
   | {
@@ -135,6 +137,8 @@ export function transcript(
   const attemptRows = new Map<string, Extract<TranscriptRow, { kind: "attempt" }>>();
   const retryAttempts = new Map<string, number>();
   const toolRows = new Map<string, Extract<TranscriptRow, { kind: "tool" }>>();
+  const goalCaps = new Map<number, number>();
+  let latestGoalCap: number | null = null;
 
   const resetTurn = () => {
     processRows = [];
@@ -190,6 +194,16 @@ export function transcript(
       case "user/message": {
         const source = record.payload.source;
         if (typeof source === "string" && INJECTED_SOURCES.has(source)) break;
+        if (typeof source === "object" && source !== null) {
+          const typed = source as Record<string, unknown>;
+          if (typed.kind === "goal" && typeof typed.round === "number") {
+            const revision = typeof typed.revision === "number" ? typed.revision : null;
+            const cap =
+              revision === null ? latestGoalCap : (goalCaps.get(revision) ?? latestGoalCap);
+            rows.push({ kind: "goal-round", round: typed.round, cap, seq: record.seq });
+            break;
+          }
+        }
         rows.push({
           kind: "message",
           role: "user",
@@ -197,6 +211,30 @@ export function transcript(
           seq: record.seq,
           interrupted: false,
         });
+        break;
+      }
+      case "goal/updated": {
+        const goal = record.payload.goal;
+        if (typeof goal === "object" && goal !== null) {
+          const typed = goal as Record<string, unknown>;
+          if (typeof typed.revision === "number" && typeof typed.max_rounds === "number") {
+            goalCaps.set(typed.revision, typed.max_rounds);
+            latestGoalCap = typed.max_rounds;
+          }
+        }
+        break;
+      }
+      case "present/artifact": {
+        const path = record.payload.path;
+        const title = record.payload.title;
+        if (typeof path === "string" && path !== "") {
+          rows.push({
+            kind: "artifact",
+            path,
+            title: typeof title === "string" && title !== "" ? title : path,
+            seq: record.seq,
+          });
+        }
         break;
       }
       case "model/retry": {
@@ -344,6 +382,8 @@ export function transcript(
         break;
       default:
         if (record.type.startsWith("error/")) {
+          // 围栏是画布内的教学卡，不是全局 error-row。
+          if (record.type === "error/fence") break;
           const code =
             typeof record.payload.code === "string" ? record.payload.code : record.type;
           const detail = typeof record.payload.detail === "string" ? record.payload.detail : "";

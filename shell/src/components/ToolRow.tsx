@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { FileDiff } from "../core/files";
 import type { ToolCard } from "../core/tools";
 import { useAppStore } from "../stores/app";
 
@@ -20,11 +21,16 @@ const COLORS: Record<ToolCard["status"], string> = {
 interface ToolRowProps {
   card: ToolCard;
   seq: number;
+  diff?: FileDiff;
 }
 
-export default function ToolRow({ card, seq }: ToolRowProps) {
+export default function ToolRow({ card, seq, diff }: ToolRowProps) {
   const [expanded, setExpanded] = useState(false);
   const selectTool = useAppStore((state) => state.selectTool);
+  const openRightRail = useAppStore((state) => state.openRightRail);
+  const setDiffSelection = useAppStore((state) => state.setDiffSelection);
+  const stat = diff === undefined ? card.stat : `+${diff.added} −${diff.removed}`;
+  const showStat = stat !== null && stat !== "+0 −0";
 
   return (
     <div
@@ -54,8 +60,21 @@ export default function ToolRow({ card, seq }: ToolRowProps) {
           {card.detail === null ? null : (
             <span className="truncate text-neutral-600">{card.detail}</span>
           )}
-          {card.stat === null ? null : <span className="text-neutral-600">{card.stat}</span>}
+          {!showStat ? null : <span className="text-neutral-600">{stat}</span>}
         </button>
+        {(card.name === "write" || card.name === "edit") && diff !== undefined ? (
+          <button
+            type="button"
+            data-testid="tool-view-changes"
+            className="shrink-0 rounded border border-neutral-700 px-2 py-0.5 text-neutral-500 hover:text-neutral-300"
+            onClick={() => {
+              setDiffSelection(diff.path);
+              openRightRail("changes");
+            }}
+          >
+            查看变更
+          </button>
+        ) : null}
         <button
           type="button"
           data-testid="tool-details"
@@ -72,6 +91,24 @@ export default function ToolRow({ card, seq }: ToolRowProps) {
               审批已超时，工具被拒。可再次发消息让模型重试。
             </p>
           ) : null}
+          {diff === undefined ? null : (
+            <div data-testid="tool-diff">
+              <p className="text-neutral-500">
+                变更 {diff.path}（+{diff.added} −{diff.removed}）
+              </p>
+              {diff.before === null ? (
+                <p data-testid="tool-diff-no-baseline" className="text-neutral-500">
+                  没有读取基线，无法比较
+                </p>
+              ) : null}
+              <pre className="max-h-40 overflow-auto font-mono text-neutral-300">
+                {diff.rows
+                  .slice(0, 60)
+                  .map((row) => `${row.type === "add" ? "+" : row.type === "del" ? "−" : " "}${row.text}`)
+                  .join("\n")}
+              </pre>
+            </div>
+          )}
           <div>
             <p className="text-neutral-500">参数</p>
             <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-neutral-300">

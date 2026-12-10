@@ -28,7 +28,7 @@ describe("tool cards", () => {
       intent: "diff",
       summary: "已编辑 1 个文件",
       detail: "a.ts",
-      stat: "+3 −2",
+      stat: null,
     });
     expect(card("nope", {})).toMatchObject({ intent: "generic", summary: "nope 完成" });
   });
