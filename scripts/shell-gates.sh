@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# shell-gates.sh — 壳（shell/）门禁
+#
+# 规则出处：shell/ARCHITECTURE.md；判据出处：
+# openspec/changes/shell-s0-skeleton/specs/web-shell/spec.md。
+# 边界扫描只读 shell/src，不依赖 node/npm；构建与测试步骤在后续 task 接入。
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC="$ROOT/shell/src"
+fail=0
+
+# report <规则名> <目录> <ERE>
+report() {
+  local rule="$1" dir="$2" pattern="$3" hits
+  [ -d "$dir" ] || return 0
+  hits="$(grep -RInE --include='*.ts' --include='*.tsx' -- "$pattern" "$dir" || true)"
+  if [ -n "$hits" ]; then
+    printf 'FAIL  %s\n      规则出处：shell/ARCHITECTURE.md\n%s\n' "$rule" "$hits"
+    fail=1
+  fi
+}
+
+UI_IMPORT="(from|import|require)[[:space:]]*\(?[[:space:]]*['\"](react|react-dom|zustand)['\"]"
+SIDE_EFFECT="(^|[^[:alnum:]_$])fetch[[:space:]]*\(|(^|[^[:alnum:]_$])EventSource|(^|[^[:alnum:]_$])setTimeout|(^|[^[:alnum:]_$])setInterval"
+DOM_GLOBAL="(^|[^[:alnum:]_$])localStorage|(^|[^[:alnum:]_$])window[[:space:].]|(^|[^[:alnum:]_$])document[[:space:].]"
+
+# 1. core 必须是纯 TS：无框架、无 side effect、无 DOM。
+report "core 禁止 UI 框架 import" "$SRC/core" "$UI_IMPORT"
+report "core 禁止 fetch/EventSource/定时器" "$SRC/core" "$SIDE_EFFECT"
+report "core 禁止 localStorage/window/document" "$SRC/core" "$DOM_GLOBAL"
+
+# 2. runtime 是框架无关的副作用边界。
+report "runtime 禁止 UI 框架 import" "$SRC/runtime" "$UI_IMPORT"
+
+# 3. components 只渲染与派发意图。
+report "components 禁止 fetch/EventSource/定时器" "$SRC/components" "$SIDE_EFFECT"
+report "components 禁止越层 import core/reduce 或 runtime/controller" "$SRC/components" \
+  "['\"][^'\"]*(core/reduce|runtime/controller)['\"]"
+
+# 4. stores 只做订阅、选择器与意图转发。
+report "stores 禁止 fetch/EventSource/定时器/localStorage" "$SRC/stores" "$SIDE_EFFECT|$DOM_GLOBAL"
+
+# 5. 全树安全渲染：payload 一律纯文本。
+report "禁止 dangerouslySetInnerHTML/innerHTML" "$SRC" "dangerouslySetInnerHTML|innerHTML"
+
+# 6. 运行时代码不得硬编码宿主/控制面端口。
+report "禁止硬编码端口 19410/19420" "$SRC" "19410|19420"
+
+if [ "$fail" -ne 0 ]; then
+  echo "shell-gates: 边界扫描失败" >&2
+  exit 1
+fi
+
+echo "shell-gates: 边界扫描通过"
+exit 0
