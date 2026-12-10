@@ -7,6 +7,9 @@ dependencies = [
     "pydantic>=2.9,<3",
     "httpx>=0.27,<1",
     "aiohttp>=3.14.5",
+    # 控制面（C1）：FastAPI + uvicorn 是唯一浏览器入口（ADR-0061）。
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
 ]
 
 [project.scripts]

@@ -18,6 +18,7 @@ from typing import NoReturn
 
 from mini_harness.cli.host import DEFAULT_HOST_PORT, host_main
 from mini_harness.cli.serve import DEFAULT_HOST, DEFAULT_PORT, SERVE_HOSTS, BindFailure, ServeServer
+from mini_harness.cli.web import DEFAULT_WEB_PORT, web_main
 from mini_harness.commands import RESERVED, command_catalog, direct_skill, execute_command
 from mini_harness.components import SessionComponents
 from mini_harness.config.load import ConfigFailure, discover_config, load_config
@@ -285,6 +286,32 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="AUTHORITY",
         help="信任的 Host authority（host 或 host:port），可重复；给定时按远程可达处理。",
+    )
+
+    # `web` 是浏览器唯一入口的控制面（C1，ADR-0061）：静态 UI + 用户鉴权 + `/api` 反代。
+    # 它不认识会话，也不拉起 host；数据面仍由 `host` 单独启动。
+    web_parser = subcommands.add_parser("web", help="浏览器控制面：静态 UI 与 /api 反代（单用户）")
+    web_parser.add_argument("--host", default=DEFAULT_HOST)
+    web_parser.add_argument("--port", type=int, default=DEFAULT_WEB_PORT)
+    web_parser.add_argument(
+        "--upstream",
+        required=True,
+        help="数据面地址，只接受 scheme://host[:port]（通常是 http://127.0.0.1:19410）。",
+    )
+    web_parser.add_argument(
+        "--static-dir",
+        default=None,
+        metavar="PATH",
+        help="只读服务 UI 构建产物目录（必须含 index.html）；不给则不挂静态路由。",
+    )
+    web_parser.add_argument("--tls-cert", default=None)
+    web_parser.add_argument("--tls-key", default=None)
+    web_parser.add_argument(
+        "--trusted-host",
+        action="append",
+        default=[],
+        metavar="AUTHORITY",
+        help="信任的 Host authority（host 或 host:port），可重复；用于反代部署。",
     )
 
     # `chat` 没有 `-p/--prompt`，也没有 `--events`：一个会话的人话从 stdin 按行进来，
@@ -1386,6 +1413,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _chat(args)
     if args.command == "host":
         return host_main(args)
+    if args.command == "web":
+        return web_main(args)
     if args.command == "usage":
         return _usage(args)
     if args.command == "goal":
