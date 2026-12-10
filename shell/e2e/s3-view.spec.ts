@@ -1,0 +1,119 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
+const TOKEN_KEY = "minihns.web.token";
+const SETTINGS_KEY = "shell:settings:1";
+const SESSION_ID = "0123456789abcdef0123456789abcdef";
+
+const SETTINGS = {
+  profiles: [
+    {
+      name: "验证端点 qwen",
+      provider: "openrouter",
+      model: "qwen/q",
+      base_url: "https://openrouter.ai/api/v1",
+      api_key_env: "OPENROUTER_API_KEY",
+      proxy: "",
+    },
+  ],
+  defaults: { preset: "readonly", max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
+  display: { autoCollapse: true, theme: "system" },
+};
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [TOKEN_KEY, WEB_TOKEN] as const,
+  );
+});
+
+async function openSession(page: Page): Promise<void> {
+  await page.goto("/");
+  await page.getByTestId(`session-item-${SESSION_ID}`).click();
+  await expect(page.getByTestId("message-row").first()).toBeVisible();
+}
+
+test("S3 只读会话：记忆、计量、压缩、context、轨迹与回放", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+
+  await openSession(page);
+
+  // 记忆徽标：按最新 memory/loaded 计数 topic，展开列出。
+  await expect(page.getByTestId("memory-badge")).toBeVisible();
+  await page.getByTestId("memory-toggle").click();
+  await expect(page.getByTestId("memory-scope")).toContainText("2 个 topic");
+  await expect(page.getByTestId("memory-topic")).toHaveCount(2);
+
+  // 计量四桶与窗口阈值（960/1000 -> 红色 + 超窗风险）。
+  await expect(page.getByTestId("usage-input")).toHaveText("200");
+  await expect(page.getByTestId("usage-cache-read")).toHaveText("700");
+  await expect(page.getByTestId("usage-output")).toHaveText("60");
+  await expect(page.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "red");
+  await expect(page.getByTestId("occupancy-risk")).toContainText("超窗风险");
+  expect(await page.getByTestId("reserve-line").getAttribute("style")).toContain("10%");
+
+  // 压缩行不替换 transcript，可展开摘要；context 为专用横幅且无通用 error-row。
+  await expect(page.getByTestId("compaction-row")).toBeVisible();
+  await expect(page.getByTestId("compaction-header")).toContainText("6 条");
+  await expect(page.getByTestId("compaction-header")).toContainText("1000 → 220 token");
+  await page.getByTestId("compaction-header").click();
+  await expect(page.getByTestId("compaction-summary")).toContainText("压缩摘要正文");
+  await expect(page.getByTestId("context-banner")).toContainText("上下文超出窗口预算");
+  await expect(page.getByTestId("error-row")).toHaveCount(0);
+
+  // 轨迹：chips、五种角色、工具行内联与右栏详情。
+  await page.getByTestId("view-trajectory").click();
+  await expect(page.getByTestId("chip-turns")).toContainText("2");
+  await expect(page.getByTestId("chip-steps")).toContainText("2");
+  await expect(page.getByTestId("chip-tools")).toContainText("1");
+  for (const role of ["SYSTEM", "CONTEXT", "USER", "ASSISTANT", "TOOL"]) {
+    await expect(page.locator(`[data-role="${role}"]`).first()).toBeVisible();
+  }
+  await page.getByTestId("trajectory-tool").click();
+  await expect(page.getByTestId("tool-detail")).toBeVisible();
+  await expect(page.getByTestId("tool-detail")).toContainText("read");
+
+  // 回放：按节拍推进，可停止并恢复完整投影。
+  await page.getByTestId("replay-start").click();
+  await expect(page.getByTestId("replay-cursor")).toBeVisible();
+  await expect(page.getByTestId("replay-stop")).toBeVisible();
+  await page.getByTestId("replay-stop").click();
+  await expect(page.getByTestId("replay-cursor")).toHaveCount(0);
+  await page.getByTestId("view-conversation").click();
+  await expect(page.getByTestId("message-row").filter({ hasText: "看完了" })).toBeVisible();
+
+  // 徽标/计量只读回放，不请求 /artifacts。
+  expect(requests.filter((url) => url.includes("/artifacts"))).toEqual([]);
+});
+
+test("S3 设置预填与主题切换零主题请求", async ({ page }) => {
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [SETTINGS_KEY, JSON.stringify(SETTINGS)] as const,
+  );
+  await page.goto("/");
+
+  // 新建面板从设置预填。
+  await page.getByTestId("new-session-open").click();
+  await expect(page.getByTestId("field-provider")).toHaveValue("openrouter");
+  await expect(page.getByTestId("field-model")).toHaveValue("qwen/q");
+  await expect(page.getByTestId("field-api_key_env")).toHaveValue("OPENROUTER_API_KEY");
+  await expect(page.getByTestId("field-window")).toHaveValue("128000");
+  await expect(page.getByTestId("preset-readonly")).toHaveAttribute("data-active", "true");
+
+  // 主题切换只改根属性与 CSS 变量，不产生主题请求。
+  const during: string[] = [];
+  page.on("request", (request) => during.push(request.url()));
+  await page.getByTestId("settings-open").click();
+  await page.getByTestId("display-theme").selectOption("dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await page.getByTestId("display-theme").selectOption("light");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  const light = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(dark).not.toBe(light);
+  expect(dark).toBe("rgb(10, 10, 10)");
+  expect(light).toBe("rgb(255, 255, 255)");
+  expect(during.filter((url) => url.includes("/api/") && !url.includes("/api/sessions"))).toEqual([]);
+});
