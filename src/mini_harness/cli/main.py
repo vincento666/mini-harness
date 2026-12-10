@@ -295,7 +295,7 @@ def build_parser() -> argparse.ArgumentParser:
     web_parser.add_argument("--port", type=int, default=DEFAULT_WEB_PORT)
     web_parser.add_argument(
         "--upstream",
-        required=True,
+        default=None,
         help="数据面地址，只接受 scheme://host[:port]（通常是 http://127.0.0.1:19410）。",
     )
     web_parser.add_argument(

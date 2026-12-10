@@ -175,6 +175,8 @@ def validate_startup(args: argparse.Namespace) -> str | None:
         return f"--host 不接受通配地址（{host}）；请给具体接口地址"
     if not is_bindable_literal(host):
         return f"--host 只接受 loopback 或具体接口地址字面量，收到 {host}"
+    if not args.upstream:
+        return "--upstream 未给出；数据面地址形如 http://127.0.0.1:19410"
     if parse_upstream(args.upstream) is None:
         return f"--upstream 只接受 scheme://host[:port]，收到 {args.upstream}"
     cert = args.tls_cert

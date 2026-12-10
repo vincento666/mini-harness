@@ -379,6 +379,7 @@ def test_service_token_is_required(tmp_path: Path) -> None:
 
 def test_upstream_shape_is_validated(tmp_path: Path) -> None:
     port = _free_port()
+    _assert_bad_start(tmp_path, port, env=_env(), detail="--upstream")
     for bad in (
         "127.0.0.1:19410",
         "http://127.0.0.1:19410/sessions",
