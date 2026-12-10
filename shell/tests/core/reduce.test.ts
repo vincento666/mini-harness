@@ -53,6 +53,6 @@ describe("reduce", () => {
     reduce(before, durable(1));
 
     expect(before).toEqual(snapshot);
-    expect(initialProjection).toEqual({ lastSeq: -1, records: [] });
+    expect(initialProjection).toEqual({ lastSeq: -1, records: [], foldedTurns: 0 });
   });
 });

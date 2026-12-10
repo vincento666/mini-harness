@@ -10,8 +10,8 @@
 - [x] 1.4 实现 `core/events.ts` 帧类型/守卫与 `core/reduce.ts` 的 `seq` 去重与游标，到 1.3 绿
 - [x] 1.5 判据：`transcript` 把 `user/message`（过滤 `workspace-instructions` / `skill-catalog` 注入）、`model/response`（过滤带 `purpose` 的）、`turn/start` 轮序号与 `turn/end` 投影成画布行；`interrupted` 带标记（vitest）
 - [x] 1.6 实现 `core/transcript.ts`，到 1.5 绿
-- [ ] 1.7 判据：>2000 durable 业务事件（`assistant/chunk` 不计）时按 `turn/start` 整轮截头、保留至少最新一轮、产出「更早 M 轮」摘要（vitest）
-- [ ] 1.8 实现 `core/paging.ts` 并接入 reduce 后处理，到 1.7 绿
+- [x] 1.7 判据：>2000 durable 业务事件（`assistant/chunk` 不计）时按 `turn/start` 整轮截头、保留至少最新一轮、产出「更早 M 轮」摘要（vitest）
+- [x] 1.8 实现 `core/paging.ts` 并接入 reduce 后处理，到 1.7 绿
 - [ ] 1.9 判据：无 token 不发任何 `/api` 数据请求；错 token 的 `401` 回到弹窗且令牌不出现在 URL/错误正文；`protocol != 1` 显示不兼容横幅且不渲染会话（Playwright）
 - [ ] 1.10 实现 `runtime/http.ts`、token store、`TokenModal.tsx`、启动 health 与协议门禁，到 1.9 绿
 - [ ] 1.11 判据：左栏按 workspace 分组倒序、状态点正确、已结束会话可见、`depth > 0` 子会话不出现；新建面板空字段不发送、权限预设按 `capabilities` 禁用、400 信封在面板内显示；删除需二次确认，成功后列表项仍在且转 `ended`、当前选中回空态（Playwright）
