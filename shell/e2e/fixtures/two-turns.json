@@ -1,0 +1,12 @@
+[
+  {
+    "content": "第一答",
+    "deltas": ["第一答"],
+    "finish_reason": "stop"
+  },
+  {
+    "content": "第二答",
+    "deltas": ["第二答"],
+    "finish_reason": "stop"
+  }
+]

@@ -1,0 +1,246 @@
+import {
+  backoffSeconds,
+  connectionEnded,
+  connectionLive,
+  connectionLost,
+  initialConnection,
+  type ConnectionState,
+} from "../core/connection";
+import {
+  isSnapshot,
+  isStreamEnd,
+  parseFrame,
+  type Frame,
+  type Snapshot,
+} from "../core/events";
+import { request, requestJson, responseError, UnauthorizedError } from "./http";
+import { readSse } from "./sse";
+import type {
+  CreateSessionBody,
+  CreateSessionResponse,
+  SendMessageResponse,
+  SessionEntry,
+  SessionList,
+} from "./types";
+
+export async function listSessions(): Promise<SessionEntry[]> {
+  const body = await requestJson<SessionList>("/sessions");
+  return body.sessions;
+}
+
+export function requestCreateSession(body: CreateSessionBody): Promise<CreateSessionResponse> {
+  return requestJson<CreateSessionResponse>("/sessions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function requestDeleteSession(sessionId: string): Promise<SessionEntry> {
+  return requestJson<SessionEntry>(`/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function requestSendMessage(
+  sessionId: string,
+  content: string,
+): Promise<SendMessageResponse> {
+  return requestJson<SendMessageResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/messages`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    },
+  );
+}
+
+/**
+ * 第一段：`?snapshot=1` 只取首帧 snapshot，拿到即关闭连接。
+ * 失败或无首帧返回 `null`，由调用方直接开第二段。
+ */
+export async function loadSnapshot(
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<Snapshot | null> {
+  const inner = new AbortController();
+  const abort = () => inner.abort();
+  if (signal.aborted) return null;
+  signal.addEventListener("abort", abort);
+  try {
+    const response = await request(
+      `/sessions/${encodeURIComponent(sessionId)}/events?snapshot=1`,
+      { headers: { Accept: "text/event-stream" }, signal: inner.signal },
+    );
+    if (!response.ok) throw await responseError(response);
+    for await (const sse of readSse(response)) {
+      if (sse.event !== "snapshot") continue;
+      try {
+        const payload: unknown = JSON.parse(sse.data);
+        return isSnapshot(payload) ? payload : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  } finally {
+    signal.removeEventListener("abort", abort);
+    inner.abort();
+  }
+}
+
+export interface EventStreamOptions {
+  signal: AbortSignal;
+  /** 追平后重连带 `Last-Event-ID`；首连传 `null`（无游标，从 seq=0 开始）。 */
+  lastEventId?: number | null;
+  onOpen?: () => void;
+  onFrame: (frame: Frame) => void;
+  onEnd: (reason: string, code: string | null) => void;
+}
+
+/**
+ * 第二段：唯一的 durable 全量回放与直播连接。URL 不带 `from`
+ * （宿主 `?from=N` 是排他的，`from=0` 会丢 `seq=0`）。
+ */
+export async function openEventStream(
+  sessionId: string,
+  options: EventStreamOptions,
+): Promise<void> {
+  const headers = new Headers({ Accept: "text/event-stream" });
+  if (options.lastEventId !== undefined && options.lastEventId !== null) {
+    headers.set("Last-Event-ID", String(options.lastEventId));
+  }
+  const response = await request(`/sessions/${encodeURIComponent(sessionId)}/events`, {
+    headers,
+    signal: options.signal,
+  });
+  if (!response.ok) throw await responseError(response);
+  options.onOpen?.();
+  for await (const sse of readSse(response)) {
+    const frame = parseFrame(sse.id, sse.event, sse.data);
+    if (frame === null) continue;
+    if (frame.kind === "durable") {
+      options.onFrame(frame);
+      continue;
+    }
+    if (frame.type === "stream/end") {
+      const payload = isStreamEnd(frame.data) ? frame.data : { reason: "error" };
+      options.onEnd(payload.reason, payload.code ?? null);
+      return;
+    }
+  }
+  throw new Error("事件流已断开");
+}
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+}
+
+/**
+ * 已结束会话的有限只读回放：`?from=0` 对 `/history/events` 是含 0 的，
+ * 读完 `stream/end` 就停；MUST NOT 连活流、`/resume` 或 `/messages`。
+ */
+export interface HistoryReplayOptions {
+  signal: AbortSignal;
+  onFrame: (frame: Frame) => void;
+  onConnection: (state: ConnectionState) => void;
+}
+
+export async function replayHistory(
+  sessionId: string,
+  options: HistoryReplayOptions,
+): Promise<void> {
+  const response = await request(
+    `/sessions/${encodeURIComponent(sessionId)}/history/events?from=0`,
+    { headers: { Accept: "text/event-stream" }, signal: options.signal },
+  );
+  if (!response.ok) throw await responseError(response);
+  options.onConnection(connectionLive(initialConnection));
+  for await (const sse of readSse(response)) {
+    const frame = parseFrame(sse.id, sse.event, sse.data);
+    if (frame === null) continue;
+    if (frame.kind === "durable") {
+      options.onFrame(frame);
+      continue;
+    }
+    if (frame.type === "stream/end") {
+      const payload = isStreamEnd(frame.data) ? frame.data : { reason: "error" };
+      options.onConnection(
+        connectionEnded(initialConnection, payload.reason, payload.code ?? null),
+      );
+      return;
+    }
+  }
+}
+
+export interface LiveSessionOptions {
+  signal: AbortSignal;
+  /** 当前已处理到的最大 seq；null 表示还没有 durable 帧。 */
+  cursor: () => number | null;
+  onFrame: (frame: Frame) => void;
+  onConnection: (state: ConnectionState) => void;
+}
+
+/**
+ * 活会话的唯一连接循环：首连无游标；中断后按 `Last-Event-ID` 续读，
+ * 退避 1/2/4…30s；收到 `stream/end` 即终态返回，不重连。
+ */
+export async function connectLiveSession(
+  sessionId: string,
+  options: LiveSessionOptions,
+): Promise<void> {
+  let state = initialConnection;
+  let attempt = 0;
+  options.onConnection(state);
+  for (;;) {
+    let ended = false;
+    try {
+      await openEventStream(sessionId, {
+        signal: options.signal,
+        lastEventId: attempt === 0 ? null : options.cursor(),
+        onOpen: () => {
+          attempt = 0;
+          state = connectionLive(state);
+          options.onConnection(state);
+        },
+        onFrame: options.onFrame,
+        onEnd: (reason, code) => {
+          ended = true;
+          state = connectionEnded(state, reason, code);
+          options.onConnection(state);
+        },
+      });
+      if (ended) return;
+      throw new Error("事件流结束但未收到 stream/end");
+    } catch (error) {
+      if (options.signal.aborted) return;
+      if (error instanceof UnauthorizedError) throw error;
+      attempt += 1;
+      state = connectionLost(state);
+      options.onConnection(state);
+      await wait(backoffSeconds(state.failures) * 1000, options.signal);
+      if (options.signal.aborted) return;
+    }
+  }
+}
+
+/** 列表轮询是副作用：只在页面可见时跑，返回停止函数。 */
+export function watchSessions(run: () => void, intervalMs = 5000): () => void {
+  const timer = window.setInterval(() => {
+    if (!document.hidden) run();
+  }, intervalMs);
+  return () => window.clearInterval(timer);
+}

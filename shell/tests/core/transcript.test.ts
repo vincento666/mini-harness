@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import type { EventRecord } from "../../src/core/events";
+import { initialProjection, reduce } from "../../src/core/reduce";
+import {
+  snapshotRows,
+  transcript,
+  visibleCanvas,
+  type Baseline,
+} from "../../src/core/transcript";
+
+let seq = 0;
+function record(type: string, payload: Record<string, unknown>): EventRecord {
+  return {
+    schema_version: 2,
+    type,
+    session_id: "s-1",
+    seq: seq++,
+    ts: "2026-12-10T00:00:00Z",
+    payload,
+  };
+}
+
+describe("transcript", () => {
+  it("把一轮的用户消息与助手回复投影成画布行", () => {
+    seq = 0;
+    const rows = transcript([
+      record("turn/start", { turn_id: "t1" }),
+      record("user/message", { content: "你好", source: { kind: "user" } }),
+      record("model/response", { content: "在", blocks: [{ type: "text", text: "在" }] }),
+      record("turn/end", { turn_id: "t1" }),
+    ]);
+
+    expect(rows).toEqual([
+      { kind: "turn", turn: 1, seq: 0 },
+      { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false },
+      { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false },
+    ]);
+  });
+
+  it("过滤 workspace-instructions / skill-catalog 注入消息", () => {
+    seq = 0;
+    const rows = transcript([
+      record("turn/start", { turn_id: "t1" }),
+      record("user/message", { content: "契约", source: "workspace-instructions" }),
+      record("user/message", { content: "目录", source: "skill-catalog" }),
+      record("user/message", { content: "真人", source: { kind: "user" } }),
+    ]);
+
+    expect(rows.filter((row) => row.kind === "message")).toEqual([
+      { kind: "message", role: "user", text: "真人", seq: 3, interrupted: false },
+    ]);
+  });
+
+  it("过滤带 purpose 的 model/response", () => {
+    seq = 0;
+    const rows = transcript([
+      record("turn/start", { turn_id: "t1" }),
+      record("model/response", { content: "摘要", purpose: "compaction" }),
+      record("model/response", { content: "回答", blocks: [{ type: "text", text: "回答" }] }),
+    ]);
+
+    expect(rows.filter((row) => row.kind === "message").map((row) => row.text)).toEqual([
+      "回答",
+    ]);
+  });
+
+  it("interrupted 回复带标记，轮序号按 turn/start 依次递增", () => {
+    seq = 0;
+    const rows = transcript([
+      record("turn/start", { turn_id: "t1" }),
+      record("user/message", { content: "a" }),
+      record("model/response", { content: "半截", interrupted: true }),
+      record("turn/end", { turn_id: "t1" }),
+      record("turn/start", { turn_id: "t2" }),
+      record("user/message", { content: "b" }),
+    ]);
+
+    expect(rows[2]).toEqual({
+      kind: "message",
+      role: "assistant",
+      text: "半截",
+      seq: 2,
+      interrupted: true,
+    });
+    expect(rows.filter((row) => row.kind === "turn")).toEqual([
+      { kind: "turn", turn: 1, seq: 0 },
+      { kind: "turn", turn: 2, seq: 4 },
+    ]);
+  });
+
+  it("error/* 投影成画布错误横幅，缺字段回落到类型", () => {
+    seq = 0;
+    const rows = transcript([
+      record("error/model", { code: "PROVIDER_EXHAUSTED", detail: "mock 已耗尽" }),
+      record("error/internal", {}),
+    ]);
+
+    expect(rows).toEqual([
+      { kind: "error", code: "PROVIDER_EXHAUSTED", text: "mock 已耗尽", seq: 0 },
+      { kind: "error", code: "error/internal", text: "", seq: 1 },
+    ]);
+  });
+
+  it("snapshotRows 只留 user/assistant 的非空正文", () => {
+    expect(
+      snapshotRows([
+        { role: "system", content: "系统" },
+        { role: "user", content: "问" },
+        { role: "tool", content: "工具结果" },
+        { role: "assistant", content: "答" },
+        { role: "user", content: "" },
+      ]),
+    ).toEqual([
+      { kind: "message", role: "user", text: "问", seq: null, interrupted: false },
+      { kind: "message", role: "assistant", text: "答", seq: null, interrupted: false },
+    ]);
+  });
+
+  it("assistant 文本按 blocks 顺序拼接，无文本块时回落到 content", () => {
+    seq = 0;
+    const rows = transcript([
+      record("model/response", {
+        content: "整体",
+        blocks: [
+          { type: "reasoning", text: "想" },
+          { type: "text", text: "第一段" },
+          { type: "tool-call", id: "c1", name: "bash", arguments: {} },
+          { type: "text", text: "第二段" },
+        ],
+      }),
+      record("model/response", { content: "只有正文", blocks: [] }),
+    ]);
+
+    expect(rows.map((row) => (row.kind === "message" ? row.text : null))).toEqual([
+      "第一段\n第二段",
+      "只有正文",
+    ]);
+  });
+});
+
+describe("visibleCanvas", () => {
+  function project(records: EventRecord[]) {
+    let state = initialProjection;
+    for (const item of records) {
+      state = reduce(state, {
+        kind: "durable",
+        type: item.type,
+        seq: item.seq,
+        record: item,
+      });
+    }
+    return state;
+  }
+
+  it("未追平基线时显示 snapshot，追平后原子切到投影", () => {
+    seq = 0;
+    const first = record("turn/start", { turn_id: "t1" });
+    const question = record("user/message", { content: "你", source: { kind: "user" } });
+    const answer = record("model/response", { content: "答" });
+    const baseline: Baseline = {
+      lastSeq: 2,
+      rows: snapshotRows([
+        { role: "user", content: "快照问" },
+        { role: "assistant", content: "快照答" },
+      ]),
+    };
+
+    const partial = project([first, question]);
+    expect(visibleCanvas(partial, baseline)).toMatchObject({ source: "snapshot" });
+    expect(
+      visibleCanvas(partial, baseline).rows.map((row) =>
+        row.kind === "message" ? row.text : null,
+      ),
+    ).toEqual(["快照问", "快照答"]);
+
+    const caughtUp = project([first, question, answer]);
+    expect(visibleCanvas(caughtUp, baseline)).toMatchObject({ source: "projection" });
+    expect(
+      visibleCanvas(caughtUp, baseline).rows.flatMap((row) =>
+        row.kind === "message" ? [row.text] : [],
+      ),
+    ).toEqual(["你", "答"]);
+
+    expect(visibleCanvas(caughtUp, null).source).toBe("projection");
+  });
+});
