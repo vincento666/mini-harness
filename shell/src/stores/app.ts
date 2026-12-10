@@ -32,7 +32,7 @@ import {
   UnauthorizedError,
   writeToken,
 } from "../runtime/http";
-import { loadRightRail, saveRightRail, type RightRailTab } from "../runtime/prefs";
+import { loadRightRail, loadSettings, saveRightRail, saveSettings, type RightRailTab, type Settings } from "../runtime/prefs";
 import type { CommandEntry, CreateSessionBody, Health, SessionEntry } from "../runtime/types";
 
 export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "error";
@@ -96,6 +96,7 @@ interface AppState {
   rightRailOpen: boolean;
   rightRailTab: RightRailTab;
   replay: ReplayState;
+  settings: Settings;
   activeArtifact: { path: string; title: string } | null;
   activeFile: { path: string; line: number | null } | null;
   diffSelection: string | null;
@@ -118,6 +119,7 @@ interface AppState {
   startReplay: () => void;
   stopReplay: () => void;
   setReplaySpeed: (speed: ReplaySpeed) => void;
+  updateSettings: (settings: Settings) => void;
   decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
   answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
   applyFrame: (frame: Frame) => void;
@@ -257,6 +259,7 @@ export const useAppStore = create<AppState>((set, get) => {
   activeFile: null,
   diffSelection: null,
   replay: initialReplay,
+  settings: loadSettings(),
 
   async bootstrap() {
     const token = readToken();
@@ -588,6 +591,11 @@ export const useAppStore = create<AppState>((set, get) => {
       return;
     }
     runReplay(remaining, speed);
+  },
+
+  updateSettings(settings) {
+    saveSettings(settings);
+    set({ settings });
   },
 
   async decideApproval(toolCallId, decision) {

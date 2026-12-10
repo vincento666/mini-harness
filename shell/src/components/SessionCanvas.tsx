@@ -55,10 +55,23 @@ export default function SessionCanvas() {
   const stopReplay = useAppStore((state) => state.stopReplay);
   const setReplaySpeed = useAppStore((state) => state.setReplaySpeed);
   const selectTool = useAppStore((state) => state.selectTool);
+  const autoCollapse = useAppStore((state) => state.settings.display.autoCollapse);
+  const allTurns = useMemo(() => {
+    const turns = new Set<number>();
+    let turn = 0;
+    for (const record of projection.records) {
+      if (record.type === "turn/start") turns.add((turn += 1));
+    }
+    return turns;
+  }, [projection.records]);
   const shownRecords = replay.active
     ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
     : projection.records;
-  const view = visibleCanvas({ ...projection, records: shownRecords }, baseline, expandedTurns);
+  const view = visibleCanvas(
+    { ...projection, records: shownRecords },
+    baseline,
+    autoCollapse ? expandedTurns : allTurns,
+  );
   const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
   const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
   const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);

@@ -37,19 +37,22 @@ export default function NewSessionPanel({ onClose }: { onClose: () => void }) {
   const createSession = useAppStore((state) => state.createSession);
   const createError = useAppStore((state) => state.createError);
   const capabilities = useAppStore((state) => state.health?.capabilities);
-  const [preset, setPreset] = useState<Preset>("standard");
+  const settings = useAppStore((state) => state.settings);
+  const profile = settings.profiles[0];
+  const defaults = settings.defaults;
+  const [preset, setPreset] = useState<Preset>(defaults.preset);
   const [text, setText] = useState({
-    provider: "",
+    provider: profile?.provider ?? "",
     fixture: "",
-    workspace: "",
-    model: "",
-    base_url: "",
-    api_key_env: "",
-    proxy: "",
+    workspace: defaults.workspace ?? "",
+    model: profile?.model ?? "",
+    base_url: profile?.base_url ?? "",
+    api_key_env: profile?.api_key_env ?? "",
+    proxy: profile?.proxy ?? "",
     append_system_prompt: "",
-    max_steps: "",
-    window: "",
-    reserve: "",
+    max_steps: defaults.max_steps === undefined ? "" : String(defaults.max_steps),
+    window: defaults.window === undefined ? "" : String(defaults.window),
+    reserve: defaults.reserve === undefined ? "" : String(defaults.reserve),
   });
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -123,6 +126,7 @@ export default function NewSessionPanel({ onClose }: { onClose: () => void }) {
             key={value}
             type="button"
             data-testid={`preset-${value}`}
+            data-active={preset === value}
             disabled={!enabled}
             onClick={() => applyPreset(value)}
             className={`rounded border px-2 py-1 text-xs ${

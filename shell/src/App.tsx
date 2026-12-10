@@ -5,6 +5,7 @@ import SessionCanvas from "./components/SessionCanvas";
 import SessionSidebar from "./components/SessionSidebar";
 import TodoDock from "./components/TodoDock";
 import TokenModal from "./components/TokenModal";
+import { applyTheme, watchSystemTheme } from "./runtime/theme";
 import { useAppStore } from "./stores/app";
 
 export default function App() {
@@ -21,7 +22,14 @@ export default function App() {
   const bootstrap = useAppStore((state) => state.bootstrap);
   const loadSessions = useAppStore((state) => state.loadSessions);
   const watchSessions = useAppStore((state) => state.watchSessions);
+  const theme = useAppStore((state) => state.settings.display.theme);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    applyTheme(theme);
+    if (theme !== "system") return;
+    return watchSystemTheme(() => applyTheme("system"));
+  }, [theme]);
 
   useEffect(() => {
     void bootstrap();

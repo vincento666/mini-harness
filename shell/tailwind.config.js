@@ -1,6 +1,17 @@
 /** @type {import('tailwindcss').Config} */
+const shades = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"];
+
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
-  theme: { extend: {} },
+  theme: {
+    extend: {
+      colors: {
+        // 中性色由 index.css 的 CSS 变量提供；语义色（amber/red/sky/emerald）保持 Tailwind 原值。
+        neutral: Object.fromEntries(
+          shades.map((shade) => [shade, `rgb(var(--n-${shade}) / <alpha-value>)`]),
+        ),
+      },
+    },
+  },
   plugins: [],
 };

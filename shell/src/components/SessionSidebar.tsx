@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { SessionEntry } from "../runtime/types";
 import { useAppStore } from "../stores/app";
 import NewSessionPanel from "./NewSessionPanel";
+import SettingsPanel from "./SettingsPanel";
 
 const STATUS_STYLE: Record<string, string> = {
   running: "bg-sky-400",
@@ -36,6 +37,7 @@ export default function SessionSidebar() {
   const selectSession = useAppStore((state) => state.selectSession);
   const deleteSession = useAppStore((state) => state.deleteSession);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
 
   const groups = groupByWorkspace(sessions.filter((session) => session.depth === 0));
@@ -148,6 +150,18 @@ export default function SessionSidebar() {
           </section>
         ))
       )}
+
+      <div className="mt-auto border-t border-neutral-800 p-2">
+        <button
+          data-testid="settings-open"
+          type="button"
+          className="w-full rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
+          onClick={() => setSettingsOpen((open) => !open)}
+        >
+          设置
+        </button>
+        {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} /> : null}
+      </div>
     </aside>
   );
 }

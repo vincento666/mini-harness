@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "../../src/runtime/prefs";
+
+const KEY = "shell:settings:1";
+
+describe("settings prefs", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("缺键返回默认值", () => {
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("坏 JSON / 坏类型逐项回落", () => {
+    localStorage.setItem(KEY, "{not json");
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        profiles: [{ name: 1 }, { name: "ok", provider: "openrouter", model: "m", base_url: "", api_key_env: "K", proxy: "" }],
+        defaults: { preset: "wild", max_steps: 1.5, window: -1, reserve: "x", workspace: 7 },
+        display: { autoCollapse: "yes", theme: "blue" },
+      }),
+    );
+    const settings = loadSettings();
+    expect(settings.profiles).toEqual([
+      { name: "ok", provider: "openrouter", model: "m", base_url: "", api_key_env: "K", proxy: "" },
+    ]);
+    expect(settings.defaults).toEqual({ preset: "standard" });
+    expect(settings.display).toEqual({ autoCollapse: true, theme: "system" });
+  });
+
+  it("合法值读写往返", () => {
+    const settings = {
+      profiles: [{ name: "qwen", provider: "openrouter", model: "qwen/q", base_url: "https://x", api_key_env: "OPENROUTER_API_KEY", proxy: "" }],
+      defaults: { preset: "readonly" as const, max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
+      display: { autoCollapse: false, theme: "dark" as const },
+    };
+    saveSettings(settings);
+    expect(loadSettings()).toEqual(settings);
+  });
+});
