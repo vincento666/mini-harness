@@ -33,7 +33,7 @@
 
 ## 2. 收尾
 
-- [ ] 2.1 真实端点验收（真模型会话经控制面走完：新建 → 发消息 → 收到回答 → 断线恢复；记录 `docs/verification/shell-s0-skeleton-real-endpoint.md`）
+- [x] 2.1 真实端点验收（真模型会话经控制面走完：新建 → 发消息 → 收到回答 → 断线恢复；记录 `docs/verification/shell-s0-skeleton-real-endpoint.md`）
 - [ ] 2.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/shell-s0-skeleton-uat.md`）
-- [ ] 2.3 变异测试一轮（记录 `docs/verification/shell-s0-skeleton-mutation.md`；种子取验证契约坏法清单，至少覆盖去重、游标、两段切换、分页、stream/end 不重连）
-- [ ] 2.4 Learning Gate
+- [x] 2.3 变异测试一轮（记录 `docs/verification/shell-s0-skeleton-mutation.md`；种子取验证契约坏法清单，至少覆盖去重、游标、两段切换、分页、stream/end 不重连）
+- [x] 2.4 Learning Gate

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { EventRecord } from "../../src/core/events";
-import { transcript } from "../../src/core/transcript";
+import { initialProjection, reduce } from "../../src/core/reduce";
+import {
+  snapshotRows,
+  transcript,
+  visibleCanvas,
+  type Baseline,
+} from "../../src/core/transcript";
 
 let seq = 0;
 function record(type: string, payload: Record<string, unknown>): EventRecord {
@@ -82,6 +88,21 @@ describe("transcript", () => {
     ]);
   });
 
+  it("snapshotRows 只留 user/assistant 的非空正文", () => {
+    expect(
+      snapshotRows([
+        { role: "system", content: "系统" },
+        { role: "user", content: "问" },
+        { role: "tool", content: "工具结果" },
+        { role: "assistant", content: "答" },
+        { role: "user", content: "" },
+      ]),
+    ).toEqual([
+      { kind: "message", role: "user", text: "问", seq: null, interrupted: false },
+      { kind: "message", role: "assistant", text: "答", seq: null, interrupted: false },
+    ]);
+  });
+
   it("assistant 文本按 blocks 顺序拼接，无文本块时回落到 content", () => {
     seq = 0;
     const rows = transcript([
@@ -101,5 +122,52 @@ describe("transcript", () => {
       "第一段\n第二段",
       "只有正文",
     ]);
+  });
+});
+
+describe("visibleCanvas", () => {
+  function project(records: EventRecord[]) {
+    let state = initialProjection;
+    for (const item of records) {
+      state = reduce(state, {
+        kind: "durable",
+        type: item.type,
+        seq: item.seq,
+        record: item,
+      });
+    }
+    return state;
+  }
+
+  it("未追平基线时显示 snapshot，追平后原子切到投影", () => {
+    seq = 0;
+    const first = record("turn/start", { turn_id: "t1" });
+    const question = record("user/message", { content: "你", source: { kind: "user" } });
+    const answer = record("model/response", { content: "答" });
+    const baseline: Baseline = {
+      lastSeq: 2,
+      rows: snapshotRows([
+        { role: "user", content: "快照问" },
+        { role: "assistant", content: "快照答" },
+      ]),
+    };
+
+    const partial = project([first, question]);
+    expect(visibleCanvas(partial, baseline)).toMatchObject({ source: "snapshot" });
+    expect(
+      visibleCanvas(partial, baseline).rows.map((row) =>
+        row.kind === "message" ? row.text : null,
+      ),
+    ).toEqual(["快照问", "快照答"]);
+
+    const caughtUp = project([first, question, answer]);
+    expect(visibleCanvas(caughtUp, baseline)).toMatchObject({ source: "projection" });
+    expect(
+      visibleCanvas(caughtUp, baseline).rows.flatMap((row) =>
+        row.kind === "message" ? [row.text] : [],
+      ),
+    ).toEqual(["你", "答"]);
+
+    expect(visibleCanvas(caughtUp, null).source).toBe("projection");
   });
 });
