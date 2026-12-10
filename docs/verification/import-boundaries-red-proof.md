@@ -2,21 +2,14 @@
 
 判据：`scripts/check-import-boundaries.py` 必须能拦下「内层 import cli」与「events 依赖 provider」。
 
-## 做法
-
-在临时目录建一个最小包：
-
-```text
-/tmp/boundary-src/
-  cli/__init__.py
-  provider/__init__.py
-  events/bad.py   # from mini_harness.cli import main / from mini_harness.provider import contract
-```
-
-运行：
+## 做法（真实源码 + 临时 worktree）
 
 ```bash
-uv run python scripts/check-import-boundaries.py /tmp/boundary-src
+WORK=/tmp/mini-harness-red-proof
+git worktree add --detach "$WORK" HEAD
+printf '\nfrom mini_harness.cli import main\n' >> "$WORK/src/mini_harness/events/record.py"
+uv run python scripts/check-import-boundaries.py "$WORK/src/mini_harness"
+git worktree remove --force "$WORK"
 ```
 
 ## 红
@@ -25,10 +18,23 @@ uv run python scripts/check-import-boundaries.py /tmp/boundary-src
 
 ```text
 依赖方向校验未通过：
-  - events -> cli（内层不得依赖 cli）：/private/tmp/boundary-src/events/bad.py
-  - events -> provider（events 只允许 contracts, events）：/private/tmp/boundary-src/events/bad.py
+  - events -> cli（内层不得依赖 cli）：/private/tmp/mini-harness-red-proof/src/mini_harness/events/record.py
 ```
 
 ## 绿
 
-对真实 `src/mini_harness` 运行同一命令，退出码 0，并打印当前顶层依赖边。
+对真实 `src/mini_harness` 运行：
+
+```bash
+uv run python scripts/check-import-boundaries.py
+```
+
+退出码 0，并打印当前顶层依赖边。
+
+## 覆盖的导入形态
+
+同一探针还验证过：
+
+- `from mini_harness import cli`（`ImportFrom` + `names` 展开）→ 拦下；
+- `from .. import cli`（相对导入）→ 拦下；
+- `from mini_harness import contracts`（低层允许）→ 放行。

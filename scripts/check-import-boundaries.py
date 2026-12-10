@@ -38,13 +38,25 @@ def group_of(parts: tuple[str, ...], packages: set[str]) -> str:
     return parts[0] if parts and parts[0] in packages else "<root>"
 
 
-def imports_of(path: Path) -> set[str]:
+def imports_of(path: Path, package_parts: tuple[str, ...]) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     found: set[str] = set()
     for node in ast.walk(tree):
         modules: list[str] = []
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            modules.append(node.module)
+        if isinstance(node, ast.ImportFrom):
+            if node.level == 0:
+                if node.module == "mini_harness":
+                    modules.extend(f"mini_harness.{alias.name}" for alias in node.names)
+                elif node.module and node.module.startswith("mini_harness."):
+                    modules.append(node.module)
+            else:
+                base = package_parts[: len(package_parts) - (node.level - 1)]
+                if node.module:
+                    modules.append(".".join(("mini_harness", *base, node.module)))
+                else:
+                    modules.extend(
+                        ".".join(("mini_harness", *base, alias.name)) for alias in node.names
+                    )
         elif isinstance(node, ast.Import):
             modules.extend(alias.name for alias in node.names)
         for module in modules:
@@ -64,8 +76,9 @@ def main() -> int:
     packages = {item.name for item in src.iterdir() if item.is_dir()} | VIRTUAL_GROUPS
 
     for path in sorted(src.rglob("*.py")):
-        source = group_of(path.relative_to(src).with_suffix("").parts, packages)
-        for module in imports_of(path):
+        source_parts = path.relative_to(src).with_suffix("").parts
+        source = group_of(source_parts, packages)
+        for module in imports_of(path, source_parts[:-1]):
             target = group_of(tuple(module.split(".")[1:]), packages)
             if source == target:
                 continue
