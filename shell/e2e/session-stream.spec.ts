@@ -225,6 +225,49 @@ test("已结束会话只读回放：history/events 一次，不碰活流", async
   );
 });
 
+test("事件时间线：按 seq 列出 durable、筛选、来源跳转与直播追加", async ({
+  page,
+  request,
+}) => {
+  const sessionId = await seed(request, "ws-timeline", "e2e/fixtures/two-turns.json");
+  await runTurn(request, sessionId, "第一问");
+
+  await page.goto("/");
+  await page.getByTestId(`session-item-${sessionId}`).click();
+  await expect(page.getByTestId("message-row")).toHaveCount(2);
+
+  await page.getByTestId("view-events").click();
+  const rows = page.getByTestId("event-row");
+  expect(await rows.count()).toBeGreaterThan(3);
+  await expect(page.locator('[data-testid="event-row"][data-seq="0"]')).toHaveAttribute(
+    "data-type",
+    "session/start",
+  );
+
+  await page.getByTestId("event-filter").selectOption("user/message");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-type", "user/message");
+  await page.getByTestId("event-filter").selectOption("");
+
+  await page.getByTestId("view-conversation").click();
+  const userRow = page.getByTestId("message-row").first();
+  const userSeq = await userRow.getAttribute("data-seq");
+  expect(userSeq).not.toBeNull();
+  await userRow.getByTestId("message-source").click();
+
+  await expect(page.getByTestId("view-events")).toHaveAttribute("data-active", "true");
+  const jumped = page.locator(`[data-testid="event-row"][data-seq="${userSeq}"]`);
+  await expect(jumped).toHaveAttribute("data-expanded", "true");
+  await expect(jumped.getByTestId("event-json")).toContainText("第一问");
+
+  // 事件视图打开时新帧按 seq 追加，已有展开状态不被重置。
+  const before = await rows.count();
+  await page.getByTestId("composer-input").fill("第二问");
+  await page.getByTestId("composer-input").press("Enter");
+  await expect.poll(() => rows.count()).toBeGreaterThan(before);
+  await expect(jumped).toHaveAttribute("data-expanded", "true");
+});
+
 test("session_ended 后显示终态且不再重连", async ({ page, request }) => {
   const sessionId = await seed(request, "ws-ended-stream");
   const liveRequests = watchLiveRequests(page, sessionId);

@@ -24,8 +24,8 @@
 - [x] 1.18 实现 `core/connection.ts` 纯转移与 `runtime/controller.ts` 的指数退避（1/2/4…30s）、`stream/end` 终态横幅，到 1.17 绿
 - [x] 1.19 判据：已结束会话打开走 `/history/events?from=0`，`history_complete` 后停止，Composer 禁用；全程无 `/events`、`/resume`、`/messages`（Playwright）
 - [x] 1.20 实现只读回放模式与 Composer 禁用态，到 1.19 绿
-- [ ] 1.21 判据：事件时间线按 seq 列出全部 durable 类型（含未注册类型）、展开 JSON、类型筛选、直播追加；点消息来源跳到对应 seq 行（Playwright + vitest）
-- [ ] 1.22 实现 `EventTimeline.tsx` 与「对话/事件」视图切换、消息来源跳转，到 1.21 绿
+- [x] 1.21 判据：事件时间线按 seq 列出全部 durable 类型（含未注册类型）、展开 JSON、类型筛选、直播追加；点消息来源跳到对应 seq 行（Playwright + vitest）
+- [x] 1.22 实现 `EventTimeline.tsx` 与「对话/事件」视图切换、消息来源跳转，到 1.21 绿
 - [ ] 1.23 判据（差分）：从真实 mock 会话捕获无游标 `/events` 帧到 `shell/tests/fixtures/*.jsonl`；`uv run python shell/tests/kernel_projection.py <log>` 用内核 `fold` 产出规范化消息 JSON，与壳 reducer 对同一帧序列的产物逐条相等（vitest；不手写期望值）
 - [ ] 1.24 实现 `shell/tests/kernel_projection.py`、捕获脚本与差分断言，到 1.23 绿
 - [ ] 1.25 判据（集成与安全）：`npm run build` 产物由 `minihns web --static-dir shell/dist` 托管，`/` 返壳、`/api/*` 同源；`shell/src` 运行时代码无 `19410/19420`、无 `dangerouslySetInnerHTML`/`innerHTML`、core 无框架/DOM/副作用、runtime 无框架 import、components 无 fetch/EventSource/timer 且不越层、stores 无取数/定时器；含 `<img onerror>` 的 payload 渲染为文本、DOM 无新增元素；`scripts/shell-gates.sh` 全绿（E2E + 全部边界扫描）
