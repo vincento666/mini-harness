@@ -78,13 +78,14 @@ def _stop(process: subprocess.Popen[str]) -> None:
         process.wait(timeout=10)
 
 
-def _start_host(cwd: Path, port: int) -> subprocess.Popen[str]:
+def _start_host(cwd: Path, port: int, *extra: str) -> subprocess.Popen[str]:
     creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
     return _cli_process(
         "host",
         "--http",
         "--port",
         str(port),
+        *extra,
         cwd=cwd,
         env=_env(web=None),
         creationflags=creationflags,
@@ -1235,3 +1236,81 @@ def test_protocol_and_capabilities_are_unchanged(web_stack: tuple[int, int]) -> 
     assert via.json()["protocol"] == 1
     assert set(via.json()["capabilities"]) == set(direct.json()["capabilities"])
     assert set(via.json()) == set(direct.json())
+
+
+# 1.22 / 1.23 `--help` 形状；只起 host、不起控制面时直连调试能力不变。
+
+
+def test_web_help_lists_control_plane_flags(tmp_path: Path) -> None:
+    result = _cli("web", "--help", cwd=tmp_path)
+    assert result.returncode == 0
+    for flag in (
+        "--host",
+        "--port",
+        "--upstream",
+        "--static-dir",
+        "--tls-cert",
+        "--tls-key",
+        "--trusted-host",
+    ):
+        assert flag in result.stdout, flag
+    top = _cli("--help", cwd=tmp_path)
+    assert "web" in top.stdout
+
+
+def test_host_standalone_without_control_plane(tmp_path: Path) -> None:
+    static_dir = _make_static_dir(tmp_path)
+    host_port = _free_port()
+    host = _start_host(tmp_path, host_port, "--static-dir", str(static_dir))
+    try:
+        _wait_for_port(host_port)
+        with httpx.Client(trust_env=False, timeout=10) as client:
+            health = client.get(f"http://127.0.0.1:{host_port}/health")
+            assert health.status_code == 200
+            assert health.json()["protocol"] == 1
+
+            authorized = {"Authorization": f"Bearer {SERVICE_TOKEN}"}
+            assert (
+                client.get(f"http://127.0.0.1:{host_port}/sessions", headers=authorized).status_code
+                == 200
+            )
+            assert (
+                client.get(f"http://127.0.0.1:{host_port}/commands", headers=authorized).status_code
+                == 200
+            )
+            assert client.get(f"http://127.0.0.1:{host_port}/sessions").status_code == 401
+
+            index = client.get(f"http://127.0.0.1:{host_port}/")
+            assert index.status_code == 200
+            assert index.headers["x-content-type-options"] == "nosniff"
+            assert index.headers["cache-control"] == "no-store"
+
+        status, _, _ = _raw_request(host_port, "OPTIONS", "/sessions", {})
+        assert status == 204
+
+        workspace = tmp_path / "ws"
+        workspace.mkdir()
+        fixture = _mock_fixture(tmp_path)
+        with httpx.Client(trust_env=False, timeout=20) as client:
+            created = client.post(
+                f"http://127.0.0.1:{host_port}/sessions",
+                headers={"Authorization": f"Bearer {SERVICE_TOKEN}"},
+                json={
+                    "workspace": str(workspace),
+                    "provider": "mock",
+                    "fixture": str(fixture),
+                },
+            )
+            assert created.status_code == 201, created.text
+            session_id = str(created.json()["session_id"])
+            with client.stream(
+                "GET",
+                f"http://127.0.0.1:{host_port}/sessions/{session_id}/history/events?from=0",
+                headers={"Authorization": f"Bearer {SERVICE_TOKEN}"},
+            ) as stream:
+                assert stream.status_code == 200
+                text = "".join(stream.iter_text())
+            assert "stream/end" in text
+            assert "history_complete" in text
+    finally:
+        _stop(host)
