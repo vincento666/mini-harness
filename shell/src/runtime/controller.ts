@@ -1,11 +1,19 @@
 import {
+  backoffSeconds,
+  connectionEnded,
+  connectionLive,
+  connectionLost,
+  initialConnection,
+  type ConnectionState,
+} from "../core/connection";
+import {
   isSnapshot,
   isStreamEnd,
   parseFrame,
   type Frame,
   type Snapshot,
 } from "../core/events";
-import { request, requestJson, responseError } from "./http";
+import { request, requestJson, responseError, UnauthorizedError } from "./http";
 import { readSse } from "./sse";
 import type {
   CreateSessionBody,
@@ -86,6 +94,7 @@ export interface EventStreamOptions {
   signal: AbortSignal;
   /** 追平后重连带 `Last-Event-ID`；首连传 `null`（无游标，从 seq=0 开始）。 */
   lastEventId?: number | null;
+  onOpen?: () => void;
   onFrame: (frame: Frame) => void;
   onEnd: (reason: string, code: string | null) => void;
 }
@@ -107,6 +116,7 @@ export async function openEventStream(
     signal: options.signal,
   });
   if (!response.ok) throw await responseError(response);
+  options.onOpen?.();
   for await (const sse of readSse(response)) {
     const frame = parseFrame(sse.id, sse.event, sse.data);
     if (frame === null) continue;
@@ -121,6 +131,73 @@ export async function openEventStream(
     }
   }
   throw new Error("事件流已断开");
+}
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+}
+
+export interface LiveSessionOptions {
+  signal: AbortSignal;
+  /** 当前已处理到的最大 seq；null 表示还没有 durable 帧。 */
+  cursor: () => number | null;
+  onFrame: (frame: Frame) => void;
+  onConnection: (state: ConnectionState) => void;
+}
+
+/**
+ * 活会话的唯一连接循环：首连无游标；中断后按 `Last-Event-ID` 续读，
+ * 退避 1/2/4…30s；收到 `stream/end` 即终态返回，不重连。
+ */
+export async function connectLiveSession(
+  sessionId: string,
+  options: LiveSessionOptions,
+): Promise<void> {
+  let state = initialConnection;
+  let attempt = 0;
+  options.onConnection(state);
+  for (;;) {
+    let ended = false;
+    try {
+      await openEventStream(sessionId, {
+        signal: options.signal,
+        lastEventId: attempt === 0 ? null : options.cursor(),
+        onOpen: () => {
+          attempt = 0;
+          state = connectionLive(state);
+          options.onConnection(state);
+        },
+        onFrame: options.onFrame,
+        onEnd: (reason, code) => {
+          ended = true;
+          state = connectionEnded(state, reason, code);
+          options.onConnection(state);
+        },
+      });
+      if (ended) return;
+      throw new Error("事件流结束但未收到 stream/end");
+    } catch (error) {
+      if (options.signal.aborted) return;
+      if (error instanceof UnauthorizedError) throw error;
+      attempt += 1;
+      state = connectionLost(state);
+      options.onConnection(state);
+      await wait(backoffSeconds(state.failures) * 1000, options.signal);
+      if (options.signal.aborted) return;
+    }
+  }
 }
 
 /** 列表轮询是副作用：只在页面可见时跑，返回停止函数。 */

@@ -1,11 +1,27 @@
 import { visibleCanvas } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 
+function endLabel(reason: string | null, code: string | null): string {
+  switch (reason) {
+    case "session_ended":
+      return "会话已结束";
+    case "slow_consumer":
+      return "服务器因消费过慢断开";
+    case "history_complete":
+      return "回放完成";
+    case "error":
+      return code === null ? "连接终止" : `连接终止（${code}）`;
+    default:
+      return "连接已终止";
+  }
+}
+
 export default function SessionCanvas() {
   const sessionId = useAppStore((state) => state.currentSessionId);
   const sessions = useAppStore((state) => state.sessions);
   const projection = useAppStore((state) => state.projection);
   const baseline = useAppStore((state) => state.baseline);
+  const connection = useAppStore((state) => state.connection);
   const pending = useAppStore((state) => state.pending);
   const view = visibleCanvas(projection, baseline);
   const title = sessions.find((session) => session.session_id === sessionId)?.title;
@@ -15,6 +31,22 @@ export default function SessionCanvas() {
       <p data-testid="canvas-current" className="text-xs text-neutral-600">
         会话 {title || sessionId}
       </p>
+
+      {connection.status === "reconnecting" ? (
+        <p data-testid="connection-reconnecting" className="text-xs text-amber-400">
+          连接中断，正在恢复…
+        </p>
+      ) : null}
+
+      {connection.status === "ended" ? (
+        <p
+          data-testid="stream-end"
+          data-reason={connection.endReason ?? ""}
+          className="text-xs text-neutral-400"
+        >
+          {endLabel(connection.endReason, connection.endCode)}
+        </p>
+      ) : null}
 
       {view.source === "snapshot" ? (
         <p data-testid="canvas-baseline" className="text-xs text-neutral-500">

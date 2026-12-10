@@ -1,12 +1,16 @@
 import { create } from "zustand";
+import {
+  initialConnection,
+  type ConnectionState,
+} from "../core/connection";
 import type { Frame } from "../core/events";
 import { reconcilePending, type PendingMessage } from "../core/pending";
 import { initialProjection, reduce, type ProjectionState } from "../core/reduce";
 import { snapshotRows, type Baseline } from "../core/transcript";
 import {
+  connectLiveSession,
   listSessions,
   loadSnapshot,
-  openEventStream,
   requestCreateSession,
   requestDeleteSession,
   requestSendMessage,
@@ -50,6 +54,7 @@ interface AppState {
   createError: string | null;
   projection: ProjectionState;
   baseline: Baseline | null;
+  connection: ConnectionState;
   pending: PendingMessage[];
   nextPendingId: number;
   composerError: string | null;
@@ -73,6 +78,7 @@ export const useAppStore = create<AppState>((set, get) => {
     if (session?.status === "ended") return;
     const controller = new AbortController();
     activeStream = controller;
+    set({ connection: initialConnection });
 
     void (async () => {
       try {
@@ -91,14 +97,17 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       if (controller.signal.aborted) return;
       try {
-        await openEventStream(sessionId, {
+        await connectLiveSession(sessionId, {
           signal: controller.signal,
-          lastEventId: null,
+          cursor: () => {
+            const lastSeq = get().projection.lastSeq;
+            return lastSeq >= 0 ? lastSeq : null;
+          },
           onFrame: (frame) => {
             if (!controller.signal.aborted) get().applyFrame(frame);
           },
-          onEnd: () => {
-            // 终态横幅与不重连语义在 1.17/1.18。
+          onConnection: (connection) => {
+            if (!controller.signal.aborted) set({ connection });
           },
         });
       } catch (error) {
@@ -108,7 +117,6 @@ export const useAppStore = create<AppState>((set, get) => {
           clearToken();
           set({ phase: "no-token", tokenInvalid: true, baseline: null });
         }
-        // 断线退避重连在 1.17/1.18。
       }
     })();
   }
@@ -124,6 +132,7 @@ export const useAppStore = create<AppState>((set, get) => {
   createError: null,
   projection: initialProjection,
   baseline: null,
+  connection: initialConnection,
   pending: [],
   nextPendingId: 1,
   composerError: null,
@@ -186,6 +195,7 @@ export const useAppStore = create<AppState>((set, get) => {
       currentSessionId: sessionId,
       projection: initialProjection,
       baseline: null,
+      connection: initialConnection,
       pending: [],
       composerError: null,
     });
@@ -201,6 +211,7 @@ export const useAppStore = create<AppState>((set, get) => {
         currentSessionId: created.session_id,
         projection: initialProjection,
         baseline: null,
+        connection: initialConnection,
         pending: [],
         composerError: null,
       });
@@ -227,6 +238,7 @@ export const useAppStore = create<AppState>((set, get) => {
           state.currentSessionId === sessionId ? null : state.currentSessionId,
         projection: state.currentSessionId === sessionId ? initialProjection : state.projection,
         baseline: state.currentSessionId === sessionId ? null : state.baseline,
+        connection: state.currentSessionId === sessionId ? initialConnection : state.connection,
         pending: state.currentSessionId === sessionId ? [] : state.pending,
       }));
       await get().loadSessions();
