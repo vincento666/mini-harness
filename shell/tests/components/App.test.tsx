@@ -1,11 +1,21 @@
 // @vitest-environment jsdom
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 
 describe("App", () => {
-  it("renders the shell placeholder", () => {
+  afterEach(() => {
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("无令牌时显示令牌弹窗且不发任何请求", async () => {
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+
     render(<App />);
-    expect(screen.getByText("mini-harness shell")).toBeInTheDocument();
+
+    expect(await screen.findByTestId("token-modal")).toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
   });
 });

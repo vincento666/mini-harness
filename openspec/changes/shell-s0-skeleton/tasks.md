@@ -12,8 +12,8 @@
 - [x] 1.6 实现 `core/transcript.ts`，到 1.5 绿
 - [x] 1.7 判据：>2000 durable 业务事件（`assistant/chunk` 不计）时按 `turn/start` 整轮截头、保留至少最新一轮、产出「更早 M 轮」摘要（vitest）
 - [x] 1.8 实现 `core/paging.ts` 并接入 reduce 后处理，到 1.7 绿
-- [ ] 1.9 判据：无 token 不发任何 `/api` 数据请求；错 token 的 `401` 回到弹窗且令牌不出现在 URL/错误正文；`protocol != 1` 显示不兼容横幅且不渲染会话（Playwright）
-- [ ] 1.10 实现 `runtime/http.ts`、token store、`TokenModal.tsx`、启动 health 与协议门禁，到 1.9 绿
+- [x] 1.9 判据：无 token 不发任何 `/api` 数据请求；错 token 的 `401` 回到弹窗且令牌不出现在 URL/错误正文；`protocol != 1` 显示不兼容横幅且不渲染会话（Playwright）
+- [x] 1.10 实现 `runtime/http.ts`、token store、`TokenModal.tsx`、启动 health 与协议门禁，到 1.9 绿
 - [ ] 1.11 判据：左栏按 workspace 分组倒序、状态点正确、已结束会话可见、`depth > 0` 子会话不出现；新建面板空字段不发送、权限预设按 `capabilities` 禁用、400 信封在面板内显示；删除需二次确认，成功后列表项仍在且转 `ended`、当前选中回空态（Playwright）
 - [ ] 1.12 实现 `SessionSidebar.tsx`、`NewSessionPanel.tsx` 与列表轮询，到 1.11 绿
 - [ ] 1.13 判据：空白不发；Enter 发送 / Shift+Enter 换行；`202, queued: true` 显示「已排队」且 durable `user/message` 到达后不重复；`429 SESSION_BUSY` 显示「上一条还在跑」且保留草稿；`ended` 时 Composer 禁用（Playwright + vitest）

@@ -1,0 +1,69 @@
+import type { ApiErrorBody, Health } from "./types";
+
+export const TOKEN_KEY = "minihns.web.token";
+
+/** 任意 `/api` 请求的 401：全局归一为「回到令牌弹窗并暂停自动重试」。 */
+export class UnauthorizedError extends Error {
+  constructor() {
+    super("unauthorized");
+    this.name = "UnauthorizedError";
+  }
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly detail: string,
+  ) {
+    super(`${code}: ${detail}`);
+    this.name = "ApiError";
+  }
+}
+
+function isApiErrorBody(value: unknown): value is ApiErrorBody {
+  if (typeof value !== "object" || value === null) return false;
+  const body = value as Record<string, unknown>;
+  const error = body.error;
+  if (typeof error !== "object" || error === null) return false;
+  const payload = error as Record<string, unknown>;
+  return typeof payload.code === "string" && typeof payload.detail === "string";
+}
+
+export function readToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function writeToken(token: string): void {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken(): void {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+/** 唯一出口：同源相对 `/api`，Bearer 来自 localStorage；令牌不进 URL。 */
+export async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = readToken();
+  if (token !== null) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(`/api${path}`, { ...init, headers });
+  if (response.status === 401) throw new UnauthorizedError();
+  return response;
+}
+
+export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await request(path, init);
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    if (isApiErrorBody(body)) {
+      throw new ApiError(response.status, body.error.code, body.error.detail);
+    }
+    throw new ApiError(response.status, "HTTP_ERROR", `HTTP ${response.status}`);
+  }
+  return (await response.json()) as T;
+}
+
+export function requestHealth(): Promise<Health> {
+  return requestJson<Health>("/health");
+}
