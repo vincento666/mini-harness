@@ -14,12 +14,18 @@ import socket
 import sys
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import httpx
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    Response,
+    StreamingResponse,
+)
 
 from mini_harness.cli.host import (
     AUTH_FAILURE_RATE_LIMIT,
@@ -84,6 +90,33 @@ _RESPONSE_STRIP = frozenset(
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=None, write=None, pool=None)
 # 「变更类」= 会改服务端状态的请求；GET/HEAD/OPTIONS 不计入限流（与 host 同一份词表）。
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+# 静态 UI：路径表与扩展名白名单与 `host-api` 静态节同形（控制面不复用 host 的私有常量，
+# 也不改 host 一行代码）。
+STATIC_INDEX = "index.html"
+STATIC_ASSETS_PREFIX = "/assets/"
+_STATIC_FILES = ("/", "/index.html", "/favicon.svg", "/manifest.webmanifest")
+_STATIC_MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json",
+    ".map": "application/json",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".txt": "text/plain; charset=utf-8",
+    ".wasm": "application/wasm",
+    ".webmanifest": "application/manifest+json",
+}
 
 
 def _error(status: int, code: str, detail: str) -> JSONResponse:
@@ -196,6 +229,42 @@ def _has_traversal(raw_path: str) -> bool:
     return any(segment == ".." for segment in unquote(raw_path).split("/"))
 
 
+def _is_static_path(path: str) -> bool:
+    if path in _STATIC_FILES:
+        return True
+    return path.startswith(STATIC_ASSETS_PREFIX) and len(path) > len(STATIC_ASSETS_PREFIX)
+
+
+def _static_rel(path: str) -> str:
+    if path in ("/", "/index.html"):
+        return STATIC_INDEX
+    if path.startswith(STATIC_ASSETS_PREFIX):
+        return "assets/" + path[len(STATIC_ASSETS_PREFIX) :]
+    return path.lstrip("/")
+
+
+def _static_response(root: Path | None, path: str) -> Response:
+    """resolve 后必须落在静态根内；扩展名白名单 fail-closed。"""
+    if root is None:
+        return Response(status_code=404)
+    rel = _static_rel(path)
+    if not rel or rel.startswith("/") or any(part == "" for part in rel.split("/")):
+        return Response(status_code=404)
+    try:
+        target = (root / rel).resolve()
+    except (OSError, ValueError):
+        return Response(status_code=404)
+    if not target.is_relative_to(root) or not target.is_file():
+        return Response(status_code=404)
+    media = _STATIC_MIME.get(target.suffix.lower())
+    if media is None:
+        return Response(status_code=404)
+    headers = {"Content-Type": media, "X-Content-Type-Options": "nosniff"}
+    if rel == STATIC_INDEX:
+        headers["Cache-Control"] = "no-store"
+    return FileResponse(target, headers=headers)
+
+
 def create_app(
     *,
     upstream: str,
@@ -203,6 +272,7 @@ def create_app(
     service_token: str,
     bind_host: str,
     trusted: tuple[str, ...] = (),
+    static_root: Path | None = None,
 ) -> FastAPI:
     upstream_authority = urlsplit(upstream).netloc
 
@@ -237,7 +307,13 @@ def create_app(
                 return _finish(limited, origin)
         if request.method == "OPTIONS":
             return _finish(Response(status_code=204), origin)
-        raw_path = request.url.path
+        url_path = request.url.path
+        if _is_static_path(url_path):
+            if request.method not in ("GET", "HEAD"):
+                return _finish(Response(status_code=405, headers={"Allow": "GET, HEAD"}), origin)
+            # 静态面免 Bearer，但仍过来源栅栏；不消耗鉴权失败配额、不打上游。
+            return _finish(_static_response(static_root, url_path), origin)
+        raw_path = url_path
         if (
             raw_path == API_PREFIX
             or raw_path == API_PREFIX + "/"
@@ -318,6 +394,7 @@ async def _serve(
     tokens: tuple[str, ...],
     service_token: str,
     trusted: tuple[str, ...],
+    static_root: Path | None,
 ) -> int:
     sock = _bind(args.host, args.port)
     if isinstance(sock, str):
@@ -332,6 +409,7 @@ async def _serve(
         service_token=service_token,
         bind_host=args.host,
         trusted=trusted,
+        static_root=static_root,
     )
     config = uvicorn.Config(
         app,
@@ -382,7 +460,6 @@ def web_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None)
             return _report_failure(
                 "INVALID_ARGUMENT", detail or "TLS 材料无效", EXIT_INVALID_ARGUMENT
             )
-    del static_root  # 静态托管切片接入
     upstream = parse_upstream(args.upstream)
     assert upstream is not None
     return asyncio.run(
@@ -392,6 +469,7 @@ def web_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None)
             tokens=tokens,
             service_token=service_token,
             trusted=trusted,
+            static_root=static_root,
         )
     )
 

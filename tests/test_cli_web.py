@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
@@ -700,5 +701,83 @@ def test_encoded_path_traversal_is_rejected(tmp_path: Path) -> None:
                 status, _, _ = _raw_request(web_port, "GET", path, _user_headers())
                 assert status == 400, path
             assert upstream.requests == []
+        finally:
+            _stop(web)
+
+
+# 1.13 静态托管：免 Bearer 但栅栏仍在；nosniff / no-store / MIME 白名单；逃逸 404。
+
+
+def _make_static_dir(tmp_path: Path) -> Path:
+    root = tmp_path / "static"
+    (root / "assets" / "nested").mkdir(parents=True)
+    (root / "index.html").write_text("<html>ui</html>", encoding="utf-8")
+    (root / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    (root / "assets" / "nested" / "deep.css").write_text("body{}", encoding="utf-8")
+    (root / "favicon.svg").write_text("<svg/>", encoding="utf-8")
+    (tmp_path / "outside.txt").write_text("secret", encoding="utf-8")
+    with contextlib.suppress(OSError):
+        (root / "assets" / "leak.txt").symlink_to(tmp_path / "outside.txt")
+    return root
+
+
+def test_static_files_are_exempt_from_bearer_but_not_from_fence(tmp_path: Path) -> None:
+    root = _make_static_dir(tmp_path)
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url, "--static-dir", str(root))
+        try:
+            _wait_for_port(web_port)
+            index = httpx.get(f"http://127.0.0.1:{web_port}/index.html", trust_env=False)
+            assert index.status_code == 200
+            assert index.text == "<html>ui</html>"
+            assert index.headers["content-type"].startswith("text/html")
+            assert index.headers["x-content-type-options"] == "nosniff"
+            assert index.headers["cache-control"] == "no-store"
+
+            root_index = httpx.get(f"http://127.0.0.1:{web_port}/", trust_env=False)
+            assert root_index.status_code == 200
+            assert root_index.text == "<html>ui</html>"
+
+            asset = httpx.get(f"http://127.0.0.1:{web_port}/assets/app.js", trust_env=False)
+            assert asset.status_code == 200
+            assert asset.headers["content-type"].startswith("text/javascript")
+            assert asset.headers["x-content-type-options"] == "nosniff"
+
+            nested = httpx.get(
+                f"http://127.0.0.1:{web_port}/assets/nested/deep.css", trust_env=False
+            )
+            assert nested.status_code == 200
+            assert nested.headers["content-type"].startswith("text/css")
+
+            cross_site = _raw_request(
+                web_port, "GET", "/index.html", {"Sec-Fetch-Site": "cross-site"}
+            )
+            assert cross_site[0] == 403
+
+            leak = httpx.get(f"http://127.0.0.1:{web_port}/assets/leak.txt", trust_env=False)
+            assert leak.status_code == 404
+            escaped, _, _ = _raw_request(web_port, "GET", "/assets/..%2f..%2foutside.txt", {})
+            assert escaped == 404
+
+            wrong_method = _raw_request(web_port, "POST", "/index.html", {})
+            assert wrong_method[0] == 405
+            assert "GET" in wrong_method[1]["allow"]
+            assert "HEAD" in wrong_method[1]["allow"]
+
+            assert upstream.requests == []
+        finally:
+            _stop(web)
+
+
+def test_static_paths_are_404_without_static_dir(tmp_path: Path) -> None:
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        web = _start_web(tmp_path, web_port, upstream.base_url)
+        try:
+            _wait_for_port(web_port)
+            for path in ("/", "/index.html", "/assets/app.js", "/favicon.svg"):
+                response = httpx.get(f"http://127.0.0.1:{web_port}{path}", trust_env=False)
+                assert response.status_code == 404, path
         finally:
             _stop(web)
