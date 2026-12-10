@@ -11,6 +11,7 @@ import {
   connectLiveSession,
   listSessions,
   loadSnapshot,
+  replayHistory,
   requestCreateSession,
   requestDeleteSession,
   requestSendMessage,
@@ -70,15 +71,36 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set, get) => {
-  /** 两段式开流：snapshot 基线 → 无游标全量回放。仅供本层意图方法调用。 */
+  /** 会话开流：活会话两段式（基线 → 回放），已结束会话只读回放。 */
   function startStream(sessionId: string): void {
     stopStream();
-    const session = get().sessions.find((item) => item.session_id === sessionId);
-    // 已结束会话走只读回放（1.19/1.20），S0 此处不连活流。
-    if (session?.status === "ended") return;
     const controller = new AbortController();
     activeStream = controller;
     set({ connection: initialConnection });
+
+    const onFrame = (frame: Frame) => {
+      if (!controller.signal.aborted) get().applyFrame(frame);
+    };
+    const onConnection = (connection: ConnectionState) => {
+      if (!controller.signal.aborted) set({ connection });
+    };
+    const onUnauthorized = () => {
+      stopStream();
+      clearToken();
+      set({ phase: "no-token", tokenInvalid: true, baseline: null });
+    };
+
+    if (get().sessions.find((item) => item.session_id === sessionId)?.status === "ended") {
+      void (async () => {
+        try {
+          await replayHistory(sessionId, { signal: controller.signal, onFrame, onConnection });
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          if (error instanceof UnauthorizedError) onUnauthorized();
+        }
+      })();
+      return;
+    }
 
     void (async () => {
       try {
@@ -88,9 +110,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof UnauthorizedError) {
-          stopStream();
-          clearToken();
-          set({ phase: "no-token", tokenInvalid: true, baseline: null });
+          onUnauthorized();
           return;
         }
         // snapshot 失败不阻塞回放。
@@ -103,20 +123,12 @@ export const useAppStore = create<AppState>((set, get) => {
             const lastSeq = get().projection.lastSeq;
             return lastSeq >= 0 ? lastSeq : null;
           },
-          onFrame: (frame) => {
-            if (!controller.signal.aborted) get().applyFrame(frame);
-          },
-          onConnection: (connection) => {
-            if (!controller.signal.aborted) set({ connection });
-          },
+          onFrame,
+          onConnection,
         });
       } catch (error) {
         if (controller.signal.aborted) return;
-        if (error instanceof UnauthorizedError) {
-          stopStream();
-          clearToken();
-          set({ phase: "no-token", tokenInvalid: true, baseline: null });
-        }
+        if (error instanceof UnauthorizedError) onUnauthorized();
       }
     })();
   }

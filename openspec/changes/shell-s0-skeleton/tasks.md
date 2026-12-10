@@ -22,8 +22,8 @@
 - [x] 1.16 实现 `runtime/sse.ts` 手写解析、`runtime/controller.ts` 的两段式连接（snapshot 连接收到首帧即 abort；B 无 `from`、reducer 初值 -1）、追平切换与 `SessionCanvas.tsx` 渲染，到 1.15 绿
 - [x] 1.17 判据：`context.setOffline(true)` 断开直播后恢复——出现「连接中断，正在恢复…」，重连带 `Last-Event-ID: <lastSeq>` 且 URL 无 `from`，恢复后消息不重不漏；`session_ended` 后 3 秒内不再发 `/events`（Playwright；slow fixture 用 `sleep` 工具调用制造窗口）
 - [x] 1.18 实现 `core/connection.ts` 纯转移与 `runtime/controller.ts` 的指数退避（1/2/4…30s）、`stream/end` 终态横幅，到 1.17 绿
-- [ ] 1.19 判据：已结束会话打开走 `/history/events?from=0`，`history_complete` 后停止，Composer 禁用；全程无 `/events`、`/resume`、`/messages`（Playwright）
-- [ ] 1.20 实现只读回放模式与 Composer 禁用态，到 1.19 绿
+- [x] 1.19 判据：已结束会话打开走 `/history/events?from=0`，`history_complete` 后停止，Composer 禁用；全程无 `/events`、`/resume`、`/messages`（Playwright）
+- [x] 1.20 实现只读回放模式与 Composer 禁用态，到 1.19 绿
 - [ ] 1.21 判据：事件时间线按 seq 列出全部 durable 类型（含未注册类型）、展开 JSON、类型筛选、直播追加；点消息来源跳到对应 seq 行（Playwright + vitest）
 - [ ] 1.22 实现 `EventTimeline.tsx` 与「对话/事件」视图切换、消息来源跳转，到 1.21 绿
 - [ ] 1.23 判据（差分）：从真实 mock 会话捕获无游标 `/events` 帧到 `shell/tests/fixtures/*.jsonl`；`uv run python shell/tests/kernel_projection.py <log>` 用内核 `fold` 产出规范化消息 JSON，与壳 reducer 对同一帧序列的产物逐条相等（vitest；不手写期望值）

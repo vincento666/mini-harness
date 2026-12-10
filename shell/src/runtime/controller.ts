@@ -149,6 +149,43 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * 已结束会话的有限只读回放：`?from=0` 对 `/history/events` 是含 0 的，
+ * 读完 `stream/end` 就停；MUST NOT 连活流、`/resume` 或 `/messages`。
+ */
+export interface HistoryReplayOptions {
+  signal: AbortSignal;
+  onFrame: (frame: Frame) => void;
+  onConnection: (state: ConnectionState) => void;
+}
+
+export async function replayHistory(
+  sessionId: string,
+  options: HistoryReplayOptions,
+): Promise<void> {
+  const response = await request(
+    `/sessions/${encodeURIComponent(sessionId)}/history/events?from=0`,
+    { headers: { Accept: "text/event-stream" }, signal: options.signal },
+  );
+  if (!response.ok) throw await responseError(response);
+  options.onConnection(connectionLive(initialConnection));
+  for await (const sse of readSse(response)) {
+    const frame = parseFrame(sse.id, sse.event, sse.data);
+    if (frame === null) continue;
+    if (frame.kind === "durable") {
+      options.onFrame(frame);
+      continue;
+    }
+    if (frame.type === "stream/end") {
+      const payload = isStreamEnd(frame.data) ? frame.data : { reason: "error" };
+      options.onConnection(
+        connectionEnded(initialConnection, payload.reason, payload.code ?? null),
+      );
+      return;
+    }
+  }
+}
+
 export interface LiveSessionOptions {
   signal: AbortSignal;
   /** 当前已处理到的最大 seq；null 表示还没有 durable 帧。 */
