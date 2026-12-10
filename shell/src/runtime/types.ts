@@ -18,3 +18,42 @@ export interface Health {
   features?: string[];
   capabilities?: HealthCapabilities;
 }
+
+export type SessionStatus = "running" | "idle" | "ended";
+
+export interface SessionEntry {
+  session_id: string;
+  title: string;
+  status: SessionStatus;
+  workspace: string;
+  created_at: string;
+  last_seq: number;
+  turns: number;
+  parent_session_id: string | null;
+  depth: number;
+}
+
+export interface SessionList {
+  sessions: SessionEntry[];
+}
+
+export interface CreateSessionBody {
+  workspace?: string;
+  provider?: string;
+  fixture?: string;
+  base_url?: string;
+  model?: string;
+  api_key_env?: string;
+  proxy?: string;
+  append_system_prompt?: string;
+  sandbox?: string;
+  approval?: string;
+  max_steps?: number;
+  window?: number;
+  reserve?: number;
+}
+
+export interface CreateSessionResponse {
+  session_id: string;
+  cursor: number;
+}

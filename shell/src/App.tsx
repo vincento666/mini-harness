@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import SessionSidebar from "./components/SessionSidebar";
 import TokenModal from "./components/TokenModal";
 import { useAppStore } from "./stores/app";
 
@@ -6,11 +7,20 @@ export default function App() {
   const phase = useAppStore((state) => state.phase);
   const health = useAppStore((state) => state.health);
   const error = useAppStore((state) => state.error);
+  const currentSessionId = useAppStore((state) => state.currentSessionId);
   const bootstrap = useAppStore((state) => state.bootstrap);
+  const loadSessions = useAppStore((state) => state.loadSessions);
+  const watchSessions = useAppStore((state) => state.watchSessions);
 
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  useEffect(() => {
+    if (phase !== "ready") return;
+    void loadSessions();
+    return watchSessions();
+  }, [phase, loadSessions, watchSessions]);
 
   if (phase === "no-token") return <TokenModal />;
 
@@ -59,12 +69,14 @@ export default function App() {
   }
 
   return (
-    <div
-      data-testid="app-ready"
-      className="flex h-screen flex-col bg-neutral-950 text-neutral-100"
-    >
-      <main className="flex flex-1 items-center justify-center text-sm text-neutral-400">
-        mini-harness shell
+    <div data-testid="app-ready" className="flex h-screen bg-neutral-950 text-neutral-100">
+      <SessionSidebar />
+      <main className="flex flex-1 items-center justify-center text-sm text-neutral-500">
+        {currentSessionId === null ? (
+          <p data-testid="canvas-empty">选择或新建一个会话</p>
+        ) : (
+          <p data-testid="canvas-placeholder">会话 {currentSessionId}</p>
+        )}
       </main>
     </div>
   );

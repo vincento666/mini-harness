@@ -13,7 +13,10 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
-      command: `MINIHNS_HOST_TOKEN=${HOST_TOKEN} uv run --project .. minihns host --http --port ${HOST_PORT}`,
+      command:
+        `rm -rf .e2e && mkdir -p .e2e/ws-default && MINIHNS_HOST_TOKEN=${HOST_TOKEN} ` +
+        `uv run --project .. minihns host --http --port ${HOST_PORT} ` +
+        `--workspace .e2e/ws-default --session-dir .e2e/sessions`,
       url: `http://127.0.0.1:${HOST_PORT}/api/health`,
       reuseExistingServer: false,
       timeout: 60_000,

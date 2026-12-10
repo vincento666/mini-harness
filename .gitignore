@@ -38,3 +38,4 @@ repowiki/
 shell/node_modules/
 shell/test-results/
 shell/playwright-report/
+shell/.e2e/
