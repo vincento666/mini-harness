@@ -20,4 +20,4 @@
 ## 覆盖缺口
 
 - 本轮未变异 UI 组件的 Tailwind 类选择（形状断言只钉 `aria-label` 与 `data-*`），视觉回归不在 S2 判据。
-- 真实端点帧的逐项快照（tasks 6.3/6.4）尚未捕获，留待真实端点验收时补。
+- 真实端点帧快照见 tasks 6.3/6.4：`shell/tests/fixtures/s2-goal-real.jsonl` 由会话 `6965a6ea…` 捕获，`tests/core/fixture.test.ts` 逐项断言。

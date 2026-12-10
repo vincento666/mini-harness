@@ -45,8 +45,8 @@
 
 - [x] 6.1 判据：`/history/events` 只读回放同样渲染 Todo/Goal/Diff/围栏/工件/内链，但不发任何写请求、无提交/保存按钮、零投影请求；已结束会话的工件仍可读（Playwright）
 - [x] 6.2 实现只读姿态，到 6.1 绿
-- [ ] 6.3 判据：捕获真实 goal 多轮会话的 durable 帧到 `shell/tests/fixtures/`；对同一帧快照逐项断言 `todos.length`、`[轮 n/cap]` 列表、goals 相位、文件变更路径集合；非法/未知 payload 不崩；HTML payload 按文本；边界扫描全绿（vitest + 源码扫描）
-- [ ] 6.4 实现 fixtures、快照断言与捕获脚本，到 6.3 绿
+- [x] 6.3 判据：捕获真实 goal 多轮会话的 durable 帧到 `shell/tests/fixtures/`；对同一帧快照逐项断言 `todos.length`、`[轮 n/cap]` 列表、goals 相位、文件变更路径集合；非法/未知 payload 不崩；HTML payload 按文本；边界扫描全绿（vitest + 源码扫描）
+- [x] 6.4 实现 fixtures、快照断言与捕获脚本，到 6.3 绿
 - [x] 6.5 判据：Playwright 覆盖 S2 全链路——Todo 计数与空隐藏、Goal 轮次/终态、write/edit Diff、围栏卡、present 工件、内链、`@` 提示、右栏页签与回放；`scripts/shell-gates.sh` 全绿（E2E + 边界扫描）
 - [x] 6.6 实现/补齐 E2E 与 shell-gates 文档，到 6.5 绿
 

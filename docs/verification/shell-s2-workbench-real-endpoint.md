@@ -74,3 +74,7 @@ cd shell && npx playwright test --config playwright.real.config.ts --reporter=li
 ## 5. 结论
 
 真实端点下 S2 工作台的核心事实全部跑通：多轮 goal（2/2、轮次用尽横幅）、Todo 整表替换与进行中指示器、write/edit 的无基线/基线 diff、围栏五码中的 `OUTSIDE_WORKSPACE`、文本/图片/未知类型工件、内链定位、右栏持久化与只读回放。总判决见 UAT 场次手册：`PASS`。
+
+## 6. durable 帧快照
+
+另起一个真实会话 `6965a6ea0e844759bb07bd5fff09b638`（同一端点/模型），指令要求 `create_goal(max_rounds=2)` + todo + write/read/edit，并禁止 `update_goal complete`；实跑得到 2 轮目标后 `round-limit`。用 `shell/scripts/capture-fixture.mjs` 过滤成 25 条 durable 帧，落到 `shell/tests/fixtures/s2-goal-real.jsonl`，由 `shell/tests/core/fixture.test.ts` 断言 Todo、`[轮 1/2]`/`[轮 2/2]`、`blocked/round-limit`、`notes2.txt` 的变更与非法 payload 容错。
