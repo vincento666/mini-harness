@@ -63,3 +63,30 @@ export interface SendMessageResponse {
   cursor: number;
   queued: boolean;
 }
+
+export interface CommandEntry {
+  name: string;
+  description: string;
+}
+
+export interface CommandList {
+  commands: CommandEntry[];
+}
+
+export interface CommandResponse {
+  queued?: boolean;
+  turn_id?: string | null;
+  cursor: number;
+  ok?: boolean;
+  output?: string;
+}
+
+export interface CancelResponse {
+  cancelled: boolean;
+}
+
+export interface AcceptedResponse {
+  ok?: boolean;
+  accepted?: boolean;
+  cursor?: number;
+}

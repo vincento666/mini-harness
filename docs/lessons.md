@@ -843,3 +843,33 @@
 - Context: 从仓库根启动 `minihns web --static-dir dist` 报「不存在」，因为 web 进程的 cwd 是仓库根，不是 shell/；写成 `shell/dist` 才对。playwright 配置里从 shell 启动所以用 `dist`。
 - Evidence: 真实端点验收首跑 `INVALID_ARGUMENT: --static-dir 不存在：dist`。
 - Next use: 静态目录参数按「启动进程的 cwd」解析，跨目录脚本里一律写明确相对路径。
+
+### L-160 写错误码前先对一遍宿主的失败表
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-10
+- Context: S1 的 spec/design/tasks 一致写「队列满 `429 SESSION_BUSY`」，但宿主 `_FAILURE_TABLE` 把 `SESSION_BUSY` 映射成 409，429 只给 `TOO_MANY_SESSIONS`。壳代码按 `error.code` 判断所以行为正确，规格却指错了状态码，UAT 才暴露。
+- Evidence: `src/mini_harness/cli/host.py::_FAILURE_TABLE`；`openspec/changes/shell-s1-conversation/specs/web-shell/spec.md` 修正前后。
+- Next use: 规格里出现具体 HTTP 状态码时，先去宿主的失败表/路由实现核对；只写语义码（`SESSION_BUSY`）也可以，但状态码必须对得上。
+
+### L-161 mock 的亚毫秒流式做不了 UAT 中间态观察
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-10
+- Context: S1 UAT 想观测「首 token 前状态行 / 思考行逐行跟随」，mock fixture 的 chunk 在毫秒内全部到达，Playwright 轮询永远看不到中间态；断言应落在终态（定稿不重复、刷新一致、状态行退场），中间态交给 RTL 假时钟或真实端点/慢夹具。
+- Evidence: `docs/verification/shell-s1-conversation-uat.md` U1；`playwright-final7.log`「流式中途行=false」。
+- Next use: UAT 场景先问「这个中间态在 mock 里能活多久」；短于一次轮询就改成终态断言 + 另一层证据。
+
+### L-162 task 勾了不等于实现有；每个可见状态要有一条可观察断言
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-10
+- Context: 4.3 标了 [x]，但工具卡从未实现「审批已超时，工具被拒」文案；倒计时与 pending 收口都有测试，唯独终态文案没有断言，独立 UAT 一次就抓到。
+- Evidence: UAT U4t 首跑页面无该文案；补齐 `core/tools.ts`、`core/transcript.ts`、`ToolRow.tsx` 与两条测试后复跑通过。
+- Next use: 每个 Requirement 里的用户可见文案/状态，至少一条断言直接读 DOM 文本；勾 task 前先问「删掉这段渲染，哪条测试会红」。

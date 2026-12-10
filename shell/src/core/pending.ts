@@ -28,3 +28,94 @@ export function reconcilePending(
       ),
   );
 }
+
+export interface PendingApproval {
+  kind: "approval";
+  id: string;
+  stepId: string;
+  name: string;
+  args: Record<string, unknown>;
+  seq: number;
+}
+
+export interface PendingQuestion {
+  kind: "question";
+  id: string;
+  question: string;
+  options: string[];
+  seq: number;
+}
+
+export type PendingInteraction = PendingApproval | PendingQuestion;
+
+function argsOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+/** 未定稿的审批/问答，按 seq 升序；同一时刻只应展示队首。 */
+export function pendingInteractions(records: readonly EventRecord[]): PendingInteraction[] {
+  const approvals = new Map<string, PendingApproval>();
+  const questions = new Map<string, PendingQuestion>();
+
+  for (const record of records) {
+    switch (record.type) {
+      case "approval/request": {
+        const id = record.payload.tool_call_id;
+        if (typeof id !== "string") break;
+        approvals.set(id, {
+          kind: "approval",
+          id,
+          stepId: typeof record.payload.step_id === "string" ? record.payload.step_id : "",
+          name: typeof record.payload.name === "string" ? record.payload.name : "工具",
+          args: argsOf(record.payload.arguments),
+          seq: record.seq,
+        });
+        break;
+      }
+      case "approval/response": {
+        const id = record.payload.tool_call_id;
+        if (typeof id === "string") approvals.delete(id);
+        break;
+      }
+      case "question/asked": {
+        const id = record.payload.question_id;
+        if (typeof id !== "string") break;
+        questions.set(id, {
+          kind: "question",
+          id,
+          question: typeof record.payload.question === "string" ? record.payload.question : "",
+          options: Array.isArray(record.payload.options)
+            ? record.payload.options.filter((item): item is string => typeof item === "string")
+            : [],
+          seq: record.seq,
+        });
+        break;
+      }
+      case "question/answered": {
+        const id = record.payload.question_id;
+        if (typeof id === "string") questions.delete(id);
+        break;
+      }
+      case "tool/result": {
+        if (record.payload.outcome !== "QUESTION_UNAVAILABLE") break;
+        const id = record.payload.tool_call_id;
+        if (typeof id === "string") questions.delete(id);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  return [...approvals.values(), ...questions.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** 剩余秒数；`timeoutSeconds === 0` 表示无限等待（null）。 */
+export function remainingSeconds(
+  timeoutSeconds: number,
+  receivedAtMs: number,
+  nowMs: number,
+): number | null {
+  if (timeoutSeconds <= 0) return null;
+  return Math.max(0, Math.ceil((receivedAtMs + timeoutSeconds * 1000 - nowMs) / 1000));
+}

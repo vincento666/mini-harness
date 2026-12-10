@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import Composer from "./components/Composer";
 import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
@@ -11,9 +11,16 @@ export default function App() {
   const health = useAppStore((state) => state.health);
   const error = useAppStore((state) => state.error);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
+  const lastSeq = useAppStore((state) => state.projection.lastSeq);
+  const following = useAppStore((state) => state.following);
+  const unreadRows = useAppStore((state) => state.unreadRows);
+  const scrollRequest = useAppStore((state) => state.scrollRequest);
+  const setFollowing = useAppStore((state) => state.setFollowing);
+  const requestScrollToBottom = useAppStore((state) => state.requestScrollToBottom);
   const bootstrap = useAppStore((state) => state.bootstrap);
   const loadSessions = useAppStore((state) => state.loadSessions);
   const watchSessions = useAppStore((state) => state.watchSessions);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void bootstrap();
@@ -24,6 +31,18 @@ export default function App() {
     void loadSessions();
     return watchSessions();
   }, [phase, loadSessions, watchSessions]);
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (element === null || !following) return;
+    element.scrollTop = element.scrollHeight;
+  }, [lastSeq, following]);
+
+  useEffect(() => {
+    if (scrollRequest === 0) return;
+    const element = scrollRef.current;
+    if (element !== null) element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+  }, [scrollRequest]);
 
   if (phase === "no-token") return <TokenModal />;
 
@@ -75,7 +94,22 @@ export default function App() {
     <div data-testid="app-ready" className="flex h-screen bg-neutral-950 text-neutral-100">
       <SessionSidebar />
       <main className="flex flex-1 flex-col overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-4">
+        <div
+          ref={scrollRef}
+          data-testid="canvas-scroll"
+          className="flex-1 overflow-y-auto p-4"
+          onScroll={() => {
+            const element = scrollRef.current;
+            if (element === null) return;
+            const atBottom =
+              element.scrollHeight - element.scrollTop - element.clientHeight <= 8;
+            if (atBottom) {
+              if (!following) setFollowing(true);
+            } else if (following) {
+              setFollowing(false);
+            }
+          }}
+        >
           {currentSessionId === null ? (
             <p data-testid="canvas-empty" className="text-sm text-neutral-500">
               选择或新建一个会话
@@ -83,6 +117,18 @@ export default function App() {
           ) : (
             <SessionCanvas />
           )}
+          {currentSessionId !== null && !following && unreadRows > 0 ? (
+            <div className="sticky bottom-2 flex justify-end">
+              <button
+                type="button"
+                data-testid="back-to-bottom"
+                className="rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-xs text-neutral-300 shadow"
+                onClick={() => requestScrollToBottom()}
+              >
+                ↓ 回到最新{unreadRows > 0 ? `（${unreadRows}）` : ""}
+              </button>
+            </div>
+          ) : null}
         </div>
         {currentSessionId === null ? null : <Composer />}
       </main>

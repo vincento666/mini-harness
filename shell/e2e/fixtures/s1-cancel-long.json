@@ -1,0 +1,21 @@
+[
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-sleep-1",
+        "name": "bash",
+        "arguments": {
+          "command": "sleep 20"
+        }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "不该走到这里。",
+    "deltas": ["不该走到这里。"],
+    "finish_reason": "stop"
+  }
+]

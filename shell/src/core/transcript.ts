@@ -1,7 +1,16 @@
 import type { EventRecord } from "./events";
 import type { ProjectionState } from "./reduce";
+import {
+  applyChunk,
+  finalizeStep,
+  reasoningOfBlocks,
+  streamText,
+  textOfBlocks,
+  type StreamTable,
+} from "./stream";
+import { applyToolResult, buildToolCard, type ToolCard } from "./tools";
 
-/** 画布行：S0 只有轮分隔、消息与错误。来源 seq 在 snapshot 基线里还没有。 */
+/** 画布行：S0 只有轮分隔、消息与错误，S1 加流式正文/思考。 */
 export type TranscriptRow =
   | { kind: "turn"; turn: number; seq: number }
   | {
@@ -10,8 +19,36 @@ export type TranscriptRow =
       text: string;
       seq: number | null;
       interrupted: boolean;
+      /** 只出现在未定稿的流式行上；定稿后移除该字段。 */
+      streaming?: boolean;
+    }
+  | { kind: "reasoning"; text: string; running: boolean; seq: number }
+  | { kind: "tool"; card: ToolCard; seq: number }
+  | { kind: "attempt"; text: string; seq: number }
+  | { kind: "retry"; attempt: number; state: "retried"; seq: number }
+  | {
+      kind: "turn-summary";
+      turn: number;
+      durationS: number | null;
+      steps: number;
+      toolCalls: number;
+      stats: ProcessStats;
+      seq: number;
+      running?: boolean;
+      startedAt?: string | null;
     }
   | { kind: "error"; code: string; text: string; seq: number };
+
+export interface ProcessStats {
+  editedFiles: number;
+  readFiles: number;
+  commands: number;
+}
+
+interface ProvisionalRows {
+  message?: Extract<TranscriptRow, { kind: "message" }>;
+  reasoning?: Extract<TranscriptRow, { kind: "reasoning" }>;
+}
 
 /** 首屏 snapshot 基线：只用于回放追平前的骨架，追平后原子丢弃。 */
 export interface Baseline {
@@ -65,28 +102,91 @@ export function snapshotRows(messages: readonly unknown[]): TranscriptRow[] {
 export function visibleCanvas(
   projection: ProjectionState,
   baseline: Baseline | null,
+  expandedTurns?: ReadonlySet<number>,
 ): CanvasView {
   if (baseline !== null && projection.lastSeq < baseline.lastSeq) {
     return { source: "snapshot", rows: baseline.rows, foldedTurns: 0 };
   }
   return {
     source: "projection",
-    rows: transcript(projection.records),
+    rows: transcript(projection.records, expandedTurns),
     foldedTurns: projection.foldedTurns,
   };
 }
 
 /** durable 记录 → 画布行。只做展示投影，不移动游标、不写日志。 */
-export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
-  const rows: TranscriptRow[] = [];
+export function transcript(
+  records: readonly EventRecord[],
+  expandedTurns?: ReadonlySet<number>,
+): TranscriptRow[] {
+  let rows: TranscriptRow[] = [];
   let turn = 0;
+  let turnStartTs: string | null = null;
+  let turnClosed = false;
+  let steps = 0;
+  let toolCalls = 0;
+  let processRows: TranscriptRow[] = [];
+  let edited = new Set<string>();
+  let reads = 0;
+  let commands = 0;
+  const streams: StreamTable = new Map();
+  const finalSteps = new Set<string>();
+  const provisional = new Map<string, ProvisionalRows>();
+  const attemptRows = new Map<string, Extract<TranscriptRow, { kind: "attempt" }>>();
+  const retryAttempts = new Map<string, number>();
+  const toolRows = new Map<string, Extract<TranscriptRow, { kind: "tool" }>>();
+
+  const resetTurn = () => {
+    processRows = [];
+    edited = new Set();
+    reads = 0;
+    commands = 0;
+  };
 
   for (const record of records) {
     switch (record.type) {
       case "turn/start":
         turn += 1;
+        turnStartTs = record.ts;
+        turnClosed = false;
+        steps = 0;
+        toolCalls = 0;
+        resetTurn();
         rows.push({ kind: "turn", turn, seq: record.seq });
         break;
+      case "assistant/chunk": {
+        applyChunk(streams, record);
+        const stepId = record.payload.step_id;
+        if (typeof stepId !== "string" || finalSteps.has(stepId)) break;
+        const { text, reasoning } = streamText(streams, stepId);
+        const slot = provisional.get(stepId) ?? {};
+        if (reasoning !== "") {
+          if (slot.reasoning === undefined) {
+            slot.reasoning = { kind: "reasoning", text: reasoning, running: true, seq: record.seq };
+            rows.push(slot.reasoning);
+            processRows.push(slot.reasoning);
+          } else {
+            slot.reasoning.text = reasoning;
+          }
+        }
+        if (text !== "") {
+          if (slot.message === undefined) {
+            slot.message = {
+              kind: "message",
+              role: "assistant",
+              text,
+              seq: record.seq,
+              interrupted: false,
+              streaming: true,
+            };
+            rows.push(slot.message);
+          } else {
+            slot.message.text = text;
+          }
+        }
+        provisional.set(stepId, slot);
+        break;
+      }
       case "user/message": {
         const source = record.payload.source;
         if (typeof source === "string" && INJECTED_SOURCES.has(source)) break;
@@ -99,17 +199,149 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
         });
         break;
       }
-      case "model/response": {
-        if (record.payload.purpose !== undefined) break;
-        rows.push({
-          kind: "message",
-          role: "assistant",
-          text: textOf(record),
-          seq: record.seq,
-          interrupted: record.payload.interrupted === true,
-        });
+      case "model/retry": {
+        const stepId = record.payload.step_id;
+        if (typeof stepId !== "string") break;
+        const attempt = typeof record.payload.attempt === "number" ? record.payload.attempt : 1;
+        retryAttempts.set(stepId, attempt);
         break;
       }
+      case "model/attempt": {
+        const stepId = record.payload.step_id;
+        if (typeof stepId !== "string") break;
+        const existing = attemptRows.get(stepId);
+        const partial = Array.isArray(record.payload.partial_blocks)
+          ? textOfBlocks(record.payload.partial_blocks)
+          : "";
+        if (existing !== undefined) {
+          const index = rows.indexOf(existing);
+          if (index >= 0) rows.splice(index, 1);
+          attemptRows.delete(stepId);
+        }
+        if (partial !== "") {
+          const row = { kind: "attempt" as const, text: partial, seq: record.seq };
+          rows.push(row);
+          processRows.push(row);
+          attemptRows.set(stepId, row);
+        }
+        break;
+      }
+      case "model/response": {
+        if (record.payload.purpose !== undefined) break;
+        const blocks = Array.isArray(record.payload.blocks) ? record.payload.blocks : [];
+        const stepId = record.payload.step_id;
+        if (typeof stepId === "string") {
+          finalSteps.add(stepId);
+          finalizeStep(streams, stepId);
+          const attempt = attemptRows.get(stepId);
+          if (attempt !== undefined) {
+            const index = rows.indexOf(attempt);
+            if (index >= 0) rows.splice(index, 1);
+            attemptRows.delete(stepId);
+          }
+          const retried = retryAttempts.get(stepId);
+          if (retried !== undefined) {
+            const row = { kind: "retry" as const, attempt: retried, state: "retried" as const, seq: record.seq };
+            rows.push(row);
+            processRows.push(row);
+            retryAttempts.delete(stepId);
+          }
+        }
+        const slot = typeof stepId === "string" ? provisional.get(stepId) : undefined;
+        const reasoning = reasoningOfBlocks(blocks);
+        if (slot?.reasoning !== undefined) {
+          slot.reasoning.running = false;
+          slot.reasoning.seq = record.seq;
+          if (reasoning !== "") slot.reasoning.text = reasoning;
+        } else if (reasoning !== "") {
+          rows.push({ kind: "reasoning", text: reasoning, running: false, seq: record.seq });
+        }
+        const text = textOfBlocks(blocks) || textOf(record);
+        if (slot?.message !== undefined) {
+          if (text === "") {
+            const index = rows.indexOf(slot.message);
+            if (index >= 0) rows.splice(index, 1);
+          } else {
+            slot.message.text = text;
+            slot.message.seq = record.seq;
+            slot.message.interrupted = record.payload.interrupted === true;
+            delete slot.message.streaming;
+          }
+        } else if (text !== "") {
+          rows.push({
+            kind: "message",
+            role: "assistant",
+            text,
+            seq: record.seq,
+            interrupted: record.payload.interrupted === true,
+          });
+        }
+        if (typeof stepId === "string") provisional.delete(stepId);
+        break;
+      }
+      case "tool/call": {
+        toolCalls += 1;
+        const name = record.payload.name;
+        const args =
+          typeof record.payload.arguments === "object" && record.payload.arguments !== null
+            ? (record.payload.arguments as Record<string, unknown>)
+            : {};
+        if (name === "write" || name === "edit") {
+          const path = args.file_path ?? args.path;
+          if (typeof path === "string") edited.add(path);
+        } else if (name === "read") {
+          reads += 1;
+        } else if (name === "bash") {
+          commands += 1;
+        }
+        const card = buildToolCard(record);
+        const callId = record.payload.tool_call_id;
+        if (card !== null && typeof callId === "string" && !toolRows.has(callId)) {
+          const row = { kind: "tool" as const, card, seq: record.seq };
+          rows.push(row);
+          processRows.push(row);
+          toolRows.set(callId, row);
+        }
+        break;
+      }
+      case "tool/result":
+      case "tool/cancelled":
+      case "approval/response": {
+        const callId = record.payload.tool_call_id;
+        if (typeof callId !== "string") break;
+        const row = toolRows.get(callId);
+        if (row !== undefined) applyToolResult(row.card, record);
+        break;
+      }
+      case "turn/end": {
+        const steps = typeof record.payload.steps === "number" ? record.payload.steps : 0;
+        const toolCalls =
+          typeof record.payload.tool_calls === "number" ? record.payload.tool_calls : 0;
+        const parsedStart = turnStartTs === null ? Number.NaN : Date.parse(turnStartTs);
+        const parsedEnd = Date.parse(record.ts);
+        const durationS =
+          Number.isFinite(parsedStart) && Number.isFinite(parsedEnd)
+            ? Math.max(0, Math.round((parsedEnd - parsedStart) / 1000))
+            : null;
+        if (!(expandedTurns?.has(turn) ?? false)) {
+          rows = rows.filter((row) => !processRows.includes(row));
+        }
+        rows.push({
+          kind: "turn-summary",
+          turn,
+          durationS,
+          steps,
+          toolCalls,
+          stats: { editedFiles: edited.size, readFiles: reads, commands },
+          seq: record.seq,
+        });
+        turnClosed = true;
+        resetTurn();
+        break;
+      }
+      case "model/request":
+        steps += 1;
+        break;
       default:
         if (record.type.startsWith("error/")) {
           const code =
@@ -119,6 +351,20 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
         }
         break;
     }
+  }
+  // 当前轮尚未 turn/end：在末尾追加进行中的过程摘要（不折叠任何过程行）。
+  if (turn > 0 && !turnClosed) {
+    rows.push({
+      kind: "turn-summary",
+      turn,
+      durationS: null,
+      steps,
+      toolCalls,
+      stats: { editedFiles: edited.size, readFiles: reads, commands },
+      seq: records.length === 0 ? 0 : records[records.length - 1].seq,
+      running: true,
+      startedAt: turnStartTs,
+    });
   }
   return rows;
 }

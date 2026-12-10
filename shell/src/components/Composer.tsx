@@ -1,21 +1,159 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { useAppStore } from "../stores/app";
 
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const sessions = useAppStore((state) => state.sessions);
   const sendMessage = useAppStore((state) => state.sendMessage);
+  const runCommand = useAppStore((state) => state.runCommand);
+  const cancelTurn = useAppStore((state) => state.cancelTurn);
+  const loadCommands = useAppStore((state) => state.loadCommands);
+  const commands = useAppStore((state) => state.commands);
+  const commandsError = useAppStore((state) => state.commandsError);
   const composerError = useAppStore((state) => state.composerError);
-  const [value, setValue] = useState("");
+  const draft = useAppStore((state) =>
+    currentSessionId === null ? undefined : state.drafts[currentSessionId],
+  );
+  const setDraft = useAppStore((state) => state.setDraft);
+  const cancelling = useAppStore((state) => state.cancelling);
+  const projection = useAppStore((state) => state.projection);
+  const health = useAppStore((state) => state.health);
+  const nowMs = useAppStore((state) => state.nowMs);
+  const interactionError = useAppStore((state) => state.interactionError);
+  const decideApproval = useAppStore((state) => state.decideApproval);
+  const answerQuestion = useAppStore((state) => state.answerQuestion);
 
-  const ended =
-    sessions.find((session) => session.session_id === currentSessionId)?.status === "ended";
+  const [value, setValue] = useState(draft?.text ?? "");
+  const [activeCommand, setActiveCommand] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const [answer, setAnswer] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const barRef = useRef<HTMLButtonElement>(null);
+  const receivedAtRef = useRef<Map<string, number>>(new Map());
+
+  const pendingList = useMemo(
+    () => pendingInteractions(projection.records).filter((item) => !dismissed.has(item.id)),
+    [projection.records, dismissed],
+  );
+  const pending = pendingList[0] ?? null;
+  const pendingId = pending?.id ?? null;
+
+  useEffect(() => {
+    setDismissed(new Set());
+    setAnswer("");
+  }, [currentSessionId]);
+
+  useEffect(() => {
+    if (pendingId === null) return;
+    if (!receivedAtRef.current.has(pendingId)) receivedAtRef.current.set(pendingId, Date.now());
+  }, [pendingId]);
+
+  useEffect(() => {
+    if (pending === null) {
+      inputRef.current?.focus();
+      return;
+    }
+    barRef.current?.focus();
+  }, [pending === null]);
+
+  const status = sessions.find((session) => session.session_id === currentSessionId)?.status;
+  const running = status === "running";
+  const ended = status === "ended";
+
+  const slashToken = value.startsWith("/") ? value.slice(1).split(/\s/, 1)[0] : null;
+  const slashOpen = slashToken !== null && !value.includes(" ");
+  const matches = useMemo(() => {
+    if (slashToken === null) return [];
+    return commands.filter((command) => command.name.startsWith(slashToken)).slice(0, 8);
+  }, [commands, slashToken]);
+
+  useEffect(() => {
+    if (currentSessionId === null) return;
+    const textarea = inputRef.current;
+    if (textarea === null) return;
+    if (draft !== undefined) {
+      setValue(draft.text);
+      textarea.focus();
+      textarea.setSelectionRange(draft.start, draft.end);
+    }
+  }, [currentSessionId]); // 只在换会话时恢复草稿，输入过程中的 value 由受控 state 管
+
+  useEffect(() => {
+    if (currentSessionId !== null && commands.length === 0 && commandsError === null) {
+      void loadCommands();
+    }
+  }, [currentSessionId, commands.length, commandsError, loadCommands]);
+
+  function updateDraft(next: string, start: number, end: number) {
+    setValue(next);
+    if (currentSessionId !== null) setDraft(currentSessionId, { text: next, start, end });
+  }
+
+  function clearDraft() {
+    if (currentSessionId !== null) setDraft(currentSessionId, { text: "", start: 0, end: 0 });
+    setValue("");
+  }
+
+  function pickCommand(name: string) {
+    const next = `/${name} `;
+    updateDraft(next, next.length, next.length);
+    setActiveCommand(0);
+    inputRef.current?.focus();
+  }
 
   async function submit() {
     const text = value.trim();
-    if (text === "" || ended) return;
+    if (text === "" || ended || currentSessionId === null) return;
+    if (text.startsWith("/")) {
+      const result = await runCommand(text);
+      if (result === "done" || result === "queued") {
+        clearDraft();
+        inputRef.current?.focus();
+      }
+      return;
+    }
     const result = await sendMessage(text);
-    if (result === "sent" || result === "queued") setValue("");
+    if (result === "sent" || result === "queued") {
+      clearDraft();
+      inputRef.current?.focus();
+    }
+  }
+
+  const timeoutSeconds = health?.capabilities?.approval_timeout_seconds ?? 300;
+  const receivedAt = pendingId === null ? nowMs : (receivedAtRef.current.get(pendingId) ?? nowMs);
+  const remaining = pending?.kind === "approval" ? remainingSeconds(timeoutSeconds, receivedAt, nowMs) : null;
+
+  async function decide(decision: "approve" | "deny") {
+    if (pending?.kind !== "approval") return;
+    setBusy(true);
+    const result = await decideApproval(pending.id, decision);
+    setBusy(false);
+    if (result === "gone" || result === "error") {
+      setDismissed((current) => new Set(current).add(pending.id));
+    }
+  }
+
+  async function submitAnswer(text: string) {
+    if (pending?.kind !== "question") return;
+    setBusy(true);
+    const result = await answerQuestion(pending.id, text);
+    setBusy(false);
+    if (result === "gone" || result === "error" || result === "ok") {
+      setDismissed((current) => new Set(current).add(pending.id));
+      setAnswer("");
+    }
+  }
+
+  function approvalTarget(): string | null {
+    if (pending?.kind !== "approval") return null;
+    const command = pending.args.command;
+    const path = pending.args.file_path ?? pending.args.path;
+    if (typeof command === "string") return command.split("\n")[0];
+    if (typeof path === "string") return path;
+    const task = pending.args.task;
+    return typeof task === "string" ? task.split("\n")[0] : null;
   }
 
   return (
@@ -30,14 +168,170 @@ export default function Composer() {
           {composerError}
         </p>
       ) : null}
-      <div className="flex items-end gap-2">
+      {interactionError !== null ? (
+        <p data-testid="interaction-error" className="pb-2 text-xs text-red-400">
+          {interactionError}
+        </p>
+      ) : null}
+      {pending !== null ? (
+        <div
+          data-testid={pending.kind === "approval" ? "approval-bar" : "question-bar"}
+          data-id={pending.id}
+          className="rounded border border-amber-900 bg-amber-950/20 p-3 text-sm text-amber-100"
+        >
+          {pending.kind === "approval" ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-amber-300">需要你的审批</span>
+                <span className="text-amber-200">{pending.name}</span>
+                {approvalTarget() === null ? null : (
+                  <code className="max-w-[60%] truncate rounded bg-black/30 px-1 text-xs">
+                    {approvalTarget()}
+                  </code>
+                )}
+                <span data-testid="approval-timer" className="ml-auto text-xs text-amber-400">
+                  {remaining === null
+                    ? `无限等待 · 已等待 ${Math.max(0, Math.floor((nowMs - receivedAt) / 1000))}s`
+                    : remaining > 0
+                      ? `剩余 ${remaining}s`
+                      : "等待超时确认…"}
+                </span>
+              </div>
+              <div className="mt-2 flex justify-end gap-2">
+                <button
+                  ref={barRef}
+                  type="button"
+                  data-testid="approval-deny"
+                  disabled={busy}
+                  className="rounded border border-amber-800 px-3 py-1 text-xs text-amber-200 disabled:opacity-40"
+                  onClick={() => void decide("deny")}
+                >
+                  拒绝
+                </button>
+                <button
+                  type="button"
+                  data-testid="approval-approve"
+                  disabled={busy}
+                  className="rounded bg-amber-200 px-3 py-1 text-xs font-medium text-amber-950 disabled:opacity-40"
+                  onClick={() => void decide("approve")}
+                >
+                  批准
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-amber-300">需要你的回答</span>
+                <span data-testid="question-text">{pending.question}</span>
+              </div>
+              {pending.options.length === 0 ? null : (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {pending.options.map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      data-testid="question-option"
+                      disabled={busy}
+                      className="rounded border border-amber-800 px-2 py-1 text-xs text-amber-200 disabled:opacity-40"
+                      onClick={() => void submitAnswer(option)}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="mt-2 flex gap-2">
+                <input
+                  data-testid="question-input"
+                  value={answer}
+                  disabled={busy}
+                  onChange={(event) => setAnswer(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      void submitAnswer(answer);
+                    }
+                  }}
+                  className="flex-1 rounded border border-amber-900 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 outline-none"
+                  placeholder="输入回答，Enter 提交"
+                />
+                <button
+                  type="button"
+                  data-testid="question-submit"
+                  disabled={busy || answer.trim() === ""}
+                  className="rounded bg-amber-200 px-3 py-1 text-xs font-medium text-amber-950 disabled:opacity-40"
+                  onClick={() => void submitAnswer(answer)}
+                >
+                  回答
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+      <div className="relative flex items-end gap-2">
+        {slashOpen ? (
+          <div
+            data-testid="slash-panel"
+            className="absolute bottom-full left-0 mb-2 w-80 rounded border border-neutral-700 bg-neutral-900 p-1 shadow"
+          >
+            {commandsError !== null ? (
+              <p className="px-2 py-1 text-xs text-red-400">{commandsError}</p>
+            ) : matches.length === 0 ? (
+              <p className="px-2 py-1 text-xs text-neutral-500">没有匹配的命令</p>
+            ) : (
+              matches.map((command, index) => (
+                <button
+                  key={command.name}
+                  type="button"
+                  data-testid="slash-command"
+                  data-name={command.name}
+                  data-active={index === activeCommand}
+                  className={`flex w-full flex-col rounded px-2 py-1 text-left text-xs ${
+                    index === activeCommand ? "bg-neutral-800 text-neutral-100" : "text-neutral-400"
+                  }`}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    pickCommand(command.name);
+                  }}
+                >
+                  <span className="font-medium">/{command.name}</span>
+                  <span className="text-neutral-500">{command.description}</span>
+                </button>
+              ))
+            )}
+          </div>
+        ) : null}
         <textarea
+          ref={inputRef}
           data-testid="composer-input"
           rows={3}
           value={value}
           disabled={ended}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => {
+            const next = event.target.value;
+            updateDraft(next, event.target.selectionStart, event.target.selectionEnd);
+            setActiveCommand(0);
+          }}
           onKeyDown={(event) => {
+            if (slashOpen && matches.length > 0) {
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setActiveCommand((index) => (index + 1) % matches.length);
+                return;
+              }
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setActiveCommand((index) => (index - 1 + matches.length) % matches.length);
+                return;
+              }
+              if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+                event.preventDefault();
+                pickCommand(matches[activeCommand].name);
+                return;
+              }
+            }
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               void submit();
@@ -45,19 +339,32 @@ export default function Composer() {
           }}
           className="flex-1 resize-none rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm outline-none focus:border-neutral-500 disabled:opacity-40"
           placeholder={
-            ended ? "会话已结束（只读）" : "输入消息，Enter 发送，Shift+Enter 换行"
+            ended ? "会话已结束（只读）" : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
           }
         />
-        <button
-          data-testid="composer-send"
-          type="button"
-          disabled={ended || value.trim() === ""}
-          onClick={() => void submit()}
-          className="rounded bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-900 disabled:opacity-40"
-        >
-          发送
-        </button>
+        {running ? (
+          <button
+            data-testid="composer-stop"
+            type="button"
+            disabled={cancelling}
+            onClick={() => void cancelTurn()}
+            className="rounded border border-red-900 px-3 py-2 text-sm font-medium text-red-300 disabled:opacity-40"
+          >
+            {cancelling ? "正在取消" : "停止"}
+          </button>
+        ) : (
+          <button
+            data-testid="composer-send"
+            type="button"
+            disabled={ended || value.trim() === ""}
+            onClick={() => void submit()}
+            className="rounded bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-900 disabled:opacity-40"
+          >
+            发送
+          </button>
+        )}
       </div>
+      )}
     </div>
   );
 }

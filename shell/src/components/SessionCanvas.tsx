@@ -1,7 +1,12 @@
 import { useState } from "react";
+import { derivePhase } from "../core/phases";
 import { visibleCanvas } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import EventTimeline from "./EventTimeline";
+import ReasoningRow from "./ReasoningRow";
+import StatusRow from "./StatusRow";
+import SubagentDirectory from "./SubagentDirectory";
+import ToolRow from "./ToolRow";
 
 type CanvasTab = "conversation" | "events";
 
@@ -27,7 +32,17 @@ export default function SessionCanvas() {
   const baseline = useAppStore((state) => state.baseline);
   const connection = useAppStore((state) => state.connection);
   const pending = useAppStore((state) => state.pending);
-  const view = visibleCanvas(projection, baseline);
+  const nowMs = useAppStore((state) => state.nowMs);
+  const expandedTurns = useAppStore((state) => state.expandedTurns);
+  const toggleTurn = useAppStore((state) => state.toggleTurn);
+  const commandResults = useAppStore((state) => state.commandResults);
+  const view = visibleCanvas(projection, baseline, expandedTurns);
+  const phase = derivePhase(projection.records);
+  const phaseRecord =
+    phase?.seq === null || phase?.seq === undefined
+      ? undefined
+      : projection.records.find((record) => record.seq === phase.seq);
+  const sinceMs = phaseRecord === undefined ? null : Date.parse(phaseRecord.ts);
   const title = sessions.find((session) => session.session_id === sessionId)?.title;
   const [tab, setTab] = useState<CanvasTab>("conversation");
   const [focusSeq, setFocusSeq] = useState<number | null>(null);
@@ -39,9 +54,12 @@ export default function SessionCanvas() {
 
   return (
     <div data-testid="session-canvas" data-session-id={sessionId ?? ""} className="space-y-2">
-      <p data-testid="canvas-current" className="text-xs text-neutral-600">
-        会话 {title || sessionId}
-      </p>
+      <div className="flex items-center justify-between gap-2">
+        <p data-testid="canvas-current" className="text-xs text-neutral-600">
+          会话 {title || sessionId}
+        </p>
+        <SubagentDirectory />
+      </div>
 
       {connection.status === "reconnecting" ? (
         <p data-testid="connection-reconnecting" className="text-xs text-amber-400">
@@ -112,6 +130,70 @@ export default function SessionCanvas() {
                 {row.code}
                 {row.text === "" ? null : `：${row.text}`}
               </div>
+            ) : row.kind === "reasoning" ? (
+              <ReasoningRow key={`reasoning-${row.seq}`} text={row.text} running={row.running} seq={row.seq} />
+            ) : row.kind === "tool" ? (
+              <ToolRow key={`tool-${row.seq}`} card={row.card} seq={row.seq} />
+            ) : row.kind === "attempt" ? (
+              <div
+                key={`attempt-${row.seq}`}
+                data-testid="attempt-row"
+                data-seq={row.seq}
+                className="whitespace-pre-wrap rounded border border-amber-900 bg-amber-950/20 px-3 py-2 text-xs text-amber-300"
+              >
+                <span className="text-amber-500">这次尝试被打断（部分内容）</span>
+                <div className="mt-1">{row.text}</div>
+              </div>
+            ) : row.kind === "turn-summary" ? (
+              row.running ? (
+                <div
+                  key={`turn-running-${row.seq}`}
+                  data-testid="turn-summary-running"
+                  data-turn={row.turn}
+                  className="rounded border border-neutral-800 px-3 py-2 text-xs text-neutral-500"
+                >
+                  进行中
+                  {row.startedAt === null || row.startedAt === undefined
+                    ? null
+                    : ` · ${Math.max(0, Math.floor((nowMs - Date.parse(row.startedAt)) / 1000))}s…`}
+                  <span className="pl-2">· {row.steps} 步 · {row.toolCalls} 次工具调用</span>
+                </div>
+              ) : (
+              <button
+                key={`turn-summary-${row.seq}`}
+                type="button"
+                data-testid="turn-summary"
+                data-turn={row.turn}
+                data-expanded={expandedTurns.has(row.turn)}
+                aria-expanded={expandedTurns.has(row.turn)}
+                onClick={() => toggleTurn(row.turn)}
+                className="flex w-full flex-wrap items-center gap-x-2 rounded border border-neutral-800 px-3 py-2 text-left text-xs text-neutral-500 hover:text-neutral-300"
+              >
+                <span aria-hidden="true">{expandedTurns.has(row.turn) ? "▾" : "▸"}</span>
+                <span>已完成</span>
+                {row.durationS === null ? null : <span>· 用时 {row.durationS}s</span>}
+                <span>· {row.steps} 步</span>
+                <span>· {row.toolCalls} 次工具调用</span>
+                <span className="w-full text-neutral-600">
+                  {[
+                    row.stats.editedFiles > 0 ? `已编辑 ${row.stats.editedFiles} 个文件` : null,
+                    row.stats.readFiles > 0 ? `已读取 ${row.stats.readFiles} 个文件` : null,
+                    row.stats.commands > 0 ? `已执行 ${row.stats.commands} 条命令` : null,
+                  ]
+                    .filter((item) => item !== null)
+                    .join(" · ")}
+                </span>
+              </button>
+              )
+            ) : row.kind === "retry" ? (
+              <div
+                key={`retry-${row.seq}`}
+                data-testid="retry-row"
+                data-attempt={row.attempt}
+                className="rounded border border-neutral-800 px-3 py-2 text-xs text-neutral-500"
+              >
+                已重试（第 {row.attempt} 次）
+              </div>
             ) : row.kind === "turn" ? (
               <div
                 key={`turn-${row.seq}`}
@@ -155,6 +237,25 @@ export default function SessionCanvas() {
             ),
           )
         : null}
+
+      {tab === "conversation"
+        ? commandResults.map((result) => (
+            <div
+              key={`command-${result.id}`}
+              data-testid="command-result"
+              data-name={result.name}
+              data-ok={result.ok}
+              className="whitespace-pre-wrap rounded border border-neutral-800 px-3 py-2 text-xs text-neutral-300"
+            >
+              <span className="text-neutral-500">/{result.name}</span>
+              <div className="mt-1">{result.output}</div>
+            </div>
+          ))
+        : null}
+
+      {tab === "conversation" && phase !== null ? (
+        <StatusRow view={phase} sinceMs={sinceMs} nowMs={nowMs} />
+      ) : null}
 
       {tab === "conversation"
         ? pending.map((message) => (

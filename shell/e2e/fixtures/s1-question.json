@@ -1,0 +1,22 @@
+[
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-ask-1",
+        "name": "ask_user",
+        "arguments": {
+          "question": "选 A 还是 B？",
+          "options": ["A", "B"]
+        }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "你选了 A。",
+    "deltas": ["你选了 A。"],
+    "finish_reason": "stop"
+  }
+]

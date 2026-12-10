@@ -16,6 +16,10 @@ import {
 import { request, requestJson, responseError, UnauthorizedError } from "./http";
 import { readSse } from "./sse";
 import type {
+  AcceptedResponse,
+  CancelResponse,
+  CommandList,
+  CommandResponse,
   CreateSessionBody,
   CreateSessionResponse,
   SendMessageResponse,
@@ -52,6 +56,61 @@ export function requestSendMessage(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content }),
+    },
+  );
+}
+
+export async function listCommands(sessionId: string): Promise<CommandList> {
+  return requestJson<CommandList>(`/commands?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+export function requestCommand(
+  sessionId: string,
+  name: string,
+  args: string,
+): Promise<CommandResponse> {
+  return requestJson<CommandResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/commands`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, arguments: args }),
+    },
+  );
+}
+
+export function requestCancel(sessionId: string): Promise<CancelResponse> {
+  return requestJson<CancelResponse>(`/sessions/${encodeURIComponent(sessionId)}/cancel`, {
+    method: "POST",
+  });
+}
+
+export function requestApproval(
+  sessionId: string,
+  toolCallId: string,
+  decision: "approve" | "deny",
+): Promise<AcceptedResponse> {
+  return requestJson<AcceptedResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(toolCallId)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision }),
+    },
+  );
+}
+
+export function requestAnswer(
+  sessionId: string,
+  questionId: string,
+  answer: string,
+): Promise<AcceptedResponse> {
+  return requestJson<AcceptedResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/questions/${encodeURIComponent(questionId)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ answer }),
     },
   );
 }

@@ -1,0 +1,22 @@
+[
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-write-1",
+        "name": "write",
+        "arguments": {
+          "file_path": "s1-approved.txt",
+          "content": "hello from s1\n"
+        }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "文件已写好，S1 审批链路通过。",
+    "deltas": ["文件已写好，", "S1 审批链路通过。"],
+    "finish_reason": "stop"
+  }
+]

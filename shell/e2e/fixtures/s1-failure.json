@@ -1,0 +1,21 @@
+[
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-read-1",
+        "name": "read",
+        "arguments": {
+          "file_path": "definitely-missing.txt"
+        }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "读取失败，但 S1 仍把失败当作结果展示。",
+    "deltas": ["读取失败，", "但 S1 仍把失败当作结果展示。"],
+    "finish_reason": "stop"
+  }
+]

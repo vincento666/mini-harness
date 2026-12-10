@@ -9,14 +9,20 @@ import { initialProjection, reduce, type ProjectionState } from "../core/reduce"
 import { snapshotRows, type Baseline } from "../core/transcript";
 import {
   connectLiveSession,
+  listCommands,
   listSessions,
   loadSnapshot,
   replayHistory,
+  requestAnswer,
+  requestApproval,
+  requestCancel,
+  requestCommand,
   requestCreateSession,
   requestDeleteSession,
   requestSendMessage,
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
+import { startClock } from "../runtime/clock";
 import {
   ApiError,
   clearToken,
@@ -25,7 +31,7 @@ import {
   UnauthorizedError,
   writeToken,
 } from "../runtime/http";
-import type { CreateSessionBody, Health, SessionEntry } from "../runtime/types";
+import type { CommandEntry, CreateSessionBody, Health, SessionEntry } from "../runtime/types";
 
 export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "error";
 
@@ -38,10 +44,13 @@ function messageOf(error: unknown): string {
 
 /** 同一时刻只有一条会话连接；换会话或关闭时先中断旧连接。 */
 let activeStream: AbortController | null = null;
+let stopClock: (() => void) | null = null;
 
 function stopStream(): void {
   activeStream?.abort();
   activeStream = null;
+  stopClock?.();
+  stopClock = null;
 }
 
 interface AppState {
@@ -56,6 +65,19 @@ interface AppState {
   projection: ProjectionState;
   baseline: Baseline | null;
   connection: ConnectionState;
+  nowMs: number;
+  expandedTurns: Set<number>;
+  following: boolean;
+  unreadRows: number;
+  scrollRequest: number;
+  drafts: Record<string, { text: string; start: number; end: number }>;
+  commands: CommandEntry[];
+  commandsError: string | null;
+  commandResults: { id: number; name: string; ok: boolean; output: string }[];
+  nextCommandResultId: number;
+  cancelling: boolean;
+  selectedToolCallId: string | null;
+  interactionError: string | null;
   pending: PendingMessage[];
   nextPendingId: number;
   composerError: string | null;
@@ -67,6 +89,16 @@ interface AppState {
   createSession: (body: CreateSessionBody) => Promise<boolean>;
   deleteSession: (sessionId: string) => Promise<boolean>;
   sendMessage: (content: string) => Promise<SendResult>;
+  toggleTurn: (turn: number) => void;
+  setFollowing: (following: boolean) => void;
+  requestScrollToBottom: () => void;
+  setDraft: (sessionId: string, draft: { text: string; start: number; end: number }) => void;
+  loadCommands: () => Promise<void>;
+  runCommand: (text: string) => Promise<"done" | "queued" | "unknown" | "error" | "no-session">;
+  cancelTurn: () => Promise<"cancelled" | "idle" | "error" | "no-session">;
+  selectTool: (callId: string | null) => void;
+  decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
+  answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
   applyFrame: (frame: Frame) => void;
 }
 
@@ -101,6 +133,11 @@ export const useAppStore = create<AppState>((set, get) => {
       })();
       return;
     }
+
+    stopClock?.();
+    stopClock = startClock((nowMs) => {
+      if (!controller.signal.aborted) set({ nowMs });
+    });
 
     void (async () => {
       try {
@@ -145,6 +182,19 @@ export const useAppStore = create<AppState>((set, get) => {
   projection: initialProjection,
   baseline: null,
   connection: initialConnection,
+  nowMs: Date.now(),
+  expandedTurns: new Set<number>(),
+  following: true,
+  unreadRows: 0,
+  scrollRequest: 0,
+  drafts: {},
+  commands: [],
+  commandsError: null,
+  commandResults: [],
+  nextCommandResultId: 1,
+  cancelling: false,
+  selectedToolCallId: null,
+  interactionError: null,
   pending: [],
   nextPendingId: 1,
   composerError: null,
@@ -210,8 +260,18 @@ export const useAppStore = create<AppState>((set, get) => {
       connection: initialConnection,
       pending: [],
       composerError: null,
+      expandedTurns: new Set<number>(),
+      following: true,
+      unreadRows: 0,
+      commandResults: [],
+      cancelling: false,
+      selectedToolCallId: null,
+      interactionError: null,
     });
-    if (sessionId !== null) startStream(sessionId);
+    if (sessionId !== null) {
+      startStream(sessionId);
+      void get().loadCommands();
+    }
   },
 
   async createSession(body) {
@@ -226,8 +286,16 @@ export const useAppStore = create<AppState>((set, get) => {
         connection: initialConnection,
         pending: [],
         composerError: null,
+        expandedTurns: new Set<number>(),
+        following: true,
+        unreadRows: 0,
+        commandResults: [],
+        cancelling: false,
+        selectedToolCallId: null,
+        interactionError: null,
       });
       await get().loadSessions();
+      void get().loadCommands();
       startStream(created.session_id);
       return true;
     } catch (error) {
@@ -274,18 +342,23 @@ export const useAppStore = create<AppState>((set, get) => {
     const baselineSeq = get().projection.lastSeq;
     try {
       const accepted = await requestSendMessage(sessionId, trimmed);
-      set((state) => ({
-        pending: [
-          ...state.pending,
-          {
-            id: state.nextPendingId,
-            content: trimmed,
-            queued: accepted.queued,
-            baselineSeq,
-          },
-        ],
-        nextPendingId: state.nextPendingId + 1,
-      }));
+      set((state) => {
+        // 快速一轮可能在 POST 返回前就已落盘 durable user/message；append 后立刻收口一次，
+        // 否则乐观气泡会一直留到下一次事件或刷新。
+        const pending = reconcilePending(
+          [
+            ...state.pending,
+            {
+              id: state.nextPendingId,
+              content: trimmed,
+              queued: accepted.queued,
+              baselineSeq,
+            },
+          ],
+          state.projection.records,
+        );
+        return { pending, nextPendingId: state.nextPendingId + 1 };
+      });
       void get().loadSessions();
       return accepted.queued ? "queued" : "sent";
     } catch (error) {
@@ -303,12 +376,152 @@ export const useAppStore = create<AppState>((set, get) => {
     }
   },
 
+  toggleTurn(turn) {
+    set((state) => {
+      const next = new Set(state.expandedTurns);
+      if (next.has(turn)) next.delete(turn);
+      else next.add(turn);
+      return { expandedTurns: next };
+    });
+  },
+
+  setFollowing(following) {
+    set({ following, unreadRows: following ? 0 : get().unreadRows });
+  },
+
+  requestScrollToBottom() {
+    set({ following: true, unreadRows: 0, scrollRequest: get().scrollRequest + 1 });
+  },
+
+  setDraft(sessionId, draft) {
+    set((state) => ({ drafts: { ...state.drafts, [sessionId]: draft } }));
+  },
+
+  async loadCommands() {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return;
+    try {
+      const body = await listCommands(sessionId);
+      set({ commands: body.commands, commandsError: null });
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      set({ commandsError: "命令目录不可用" });
+    }
+  },
+
+  async runCommand(text) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "no-session";
+    const match = /^\/(\S+)\s*([\s\S]*)$/.exec(text.trim());
+    if (match === null) return "unknown";
+    const name = match[1];
+    const args = match[2].trim();
+    const known = get().commands.some((command) => command.name === name);
+    if (!known) {
+      set({ composerError: `未知命令：/${name}` });
+      return "unknown";
+    }
+    set({ composerError: null });
+    try {
+      const accepted = await requestCommand(sessionId, name, args);
+      if (accepted.queued === true) return "queued";
+      set((state) => ({
+        commandResults: [
+          ...state.commandResults,
+          {
+            id: state.nextCommandResultId,
+            name,
+            ok: accepted.ok !== false,
+            output: accepted.output ?? "",
+          },
+        ],
+        nextCommandResultId: state.nextCommandResultId + 1,
+      }));
+      return "done";
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return "error";
+      }
+      set({ composerError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async cancelTurn() {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "no-session";
+    try {
+      const result = await requestCancel(sessionId);
+      if (result.cancelled) set({ cancelling: true });
+      return result.cancelled ? "cancelled" : "idle";
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return "error";
+      }
+      set({ composerError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  selectTool(callId) {
+    set({ selectedToolCallId: callId });
+  },
+
+  async decideApproval(toolCallId, decision) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "no-session";
+    set({ interactionError: null });
+    try {
+      await requestApproval(sessionId, toolCallId, decision);
+      return "ok";
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return "error";
+      }
+      if (error instanceof ApiError && error.status === 404) return "gone";
+      set({ interactionError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async answerQuestion(questionId, answer) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "no-session";
+    if (answer.trim() === "") return "error";
+    set({ interactionError: null });
+    try {
+      await requestAnswer(sessionId, questionId, answer.trim());
+      return "ok";
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return "error";
+      }
+      if (error instanceof ApiError && error.status === 404) return "gone";
+      set({ interactionError: messageOf(error) });
+      return "error";
+    }
+  },
+
   applyFrame(frame) {
     const projection = reduce(get().projection, frame);
     if (projection === get().projection) return;
     set({
       projection,
       pending: reconcilePending(get().pending, projection.records),
+      unreadRows: get().following ? 0 : get().unreadRows + 1,
+      cancelling: frame.type === "turn/end" ? false : get().cancelling,
     });
   },
   };

@@ -34,6 +34,15 @@ describe("transcript", () => {
       { kind: "turn", turn: 1, seq: 0 },
       { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false },
       { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false },
+      {
+        kind: "turn-summary",
+        turn: 1,
+        durationS: 0,
+        steps: 0,
+        toolCalls: 0,
+        stats: { editedFiles: 0, readFiles: 0, commands: 0 },
+        seq: 3,
+      },
     ]);
   });
 
@@ -116,6 +125,27 @@ describe("transcript", () => {
     ]);
   });
 
+  it("审批超时的工具行显示超时拒绝，不显示已批准", () => {
+    seq = 0;
+    const rows = transcript([
+      record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "write", arguments: {} }),
+      record("approval/request", { step_id: "s1", tool_call_id: "c1", name: "write", arguments: {} }),
+      record("approval/response", { step_id: "s1", tool_call_id: "c1", decision: "UNAVAILABLE" }),
+      record("tool/result", {
+        step_id: "s1",
+        tool_call_id: "c1",
+        outcome: "DENIED_BY_APPROVAL",
+        content: "没有获得批准",
+      }),
+    ]);
+    const tool = rows.find((row) => row.kind === "tool");
+    expect(tool?.kind).toBe("tool");
+    if (tool?.kind === "tool") {
+      expect(tool.card.approval).toBe("UNAVAILABLE");
+      expect(tool.card.summary).toBe("审批已超时，工具被拒");
+    }
+  });
+
   it("assistant 文本按 blocks 顺序拼接，无文本块时回落到 content", () => {
     seq = 0;
     const rows = transcript([
@@ -131,7 +161,9 @@ describe("transcript", () => {
       record("model/response", { content: "只有正文", blocks: [] }),
     ]);
 
-    expect(rows.map((row) => (row.kind === "message" ? row.text : null))).toEqual([
+    expect(
+      rows.filter((row) => row.kind === "message").map((row) => (row.kind === "message" ? row.text : null)),
+    ).toEqual([
       "第一段\n第二段",
       "只有正文",
     ]);
