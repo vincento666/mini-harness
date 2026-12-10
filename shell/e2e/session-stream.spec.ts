@@ -268,6 +268,22 @@ test("事件时间线：按 seq 列出 durable、筛选、来源跳转与直播�
   await expect(jumped).toHaveAttribute("data-expanded", "true");
 });
 
+test("error/* 渲染为画布错误横幅", async ({ page, request }) => {
+  const sessionId = await seed(request, "ws-error", "e2e/fixtures/exhausted.json");
+  const sent = await request.post(`/api/sessions/${sessionId}/messages`, {
+    headers: HEADERS,
+    data: { content: "触发错误" },
+  });
+  expect(sent.status()).toBe(202);
+
+  await page.goto("/");
+  await page.getByTestId(`session-item-${sessionId}`).click();
+  await expect(page.getByTestId("error-row")).toContainText("PROVIDER_EXHAUSTED", {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId("error-row")).toContainText("没有回复可用");
+});
+
 test("session_ended 后显示终态且不再重连", async ({ page, request }) => {
   const sessionId = await seed(request, "ws-ended-stream");
   const liveRequests = watchLiveRequests(page, sessionId);

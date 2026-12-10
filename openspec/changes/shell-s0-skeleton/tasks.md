@@ -30,10 +30,12 @@
 - [x] 1.24 实现 `shell/tests/kernel_projection.py`、捕获脚本与差分断言，到 1.23 绿
 - [x] 1.25 判据（集成与安全）：`npm run build` 产物由 `minihns web --static-dir shell/dist` 托管，`/` 返壳、`/api/*` 同源；`shell/src` 运行时代码无 `19410/19420`、无 `dangerouslySetInnerHTML`/`innerHTML`、core 无框架/DOM/副作用、runtime 无框架 import、components 无 fetch/EventSource/timer 且不越层、stores 无取数/定时器；含 `<img onerror>` 的 payload 渲染为文本、DOM 无新增元素；`scripts/shell-gates.sh` 全绿（E2E + 全部边界扫描）
 - [x] 1.26 实现 `scripts/shell-gates.sh` 的完整门禁、`.gitignore` 增补（`shell/node_modules`、`shell/dist`、`shell/test-results`、`playwright-report`）、`shell/README.md` 记录命令，到 1.25 绿
+- [x] 1.27 判据（UAT 场 6 发现缺口）：ready 态右栏在位、可折叠、空态（vitest）；`error/*` 投影为画布错误横幅（vitest + Playwright，fixture 空列表触发 `PROVIDER_EXHAUSTED`）
+- [x] 1.28 实现 `RightRail.tsx` 三栏布局与 `transcript`/`SessionCanvas` 的错误横幅，到 1.27 绿
 
 ## 2. 收尾
 
 - [x] 2.1 真实端点验收（真模型会话经控制面走完：新建 → 发消息 → 收到回答 → 断线恢复；记录 `docs/verification/shell-s0-skeleton-real-endpoint.md`）
-- [ ] 2.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/shell-s0-skeleton-uat.md`）
+- [x] 2.2 UAT 验收（独立代理跑与独立判决，非实现者；需人的场次先问人；场次手册 `docs/verification/shell-s0-skeleton-uat.md`）
 - [x] 2.3 变异测试一轮（记录 `docs/verification/shell-s0-skeleton-mutation.md`；种子取验证契约坏法清单，至少覆盖去重、游标、两段切换、分页、stream/end 不重连）
 - [x] 2.4 Learning Gate

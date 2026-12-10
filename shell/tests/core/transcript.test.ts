@@ -88,6 +88,19 @@ describe("transcript", () => {
     ]);
   });
 
+  it("error/* 投影成画布错误横幅，缺字段回落到类型", () => {
+    seq = 0;
+    const rows = transcript([
+      record("error/model", { code: "PROVIDER_EXHAUSTED", detail: "mock 已耗尽" }),
+      record("error/internal", {}),
+    ]);
+
+    expect(rows).toEqual([
+      { kind: "error", code: "PROVIDER_EXHAUSTED", text: "mock 已耗尽", seq: 0 },
+      { kind: "error", code: "error/internal", text: "", seq: 1 },
+    ]);
+  });
+
   it("snapshotRows 只留 user/assistant 的非空正文", () => {
     expect(
       snapshotRows([

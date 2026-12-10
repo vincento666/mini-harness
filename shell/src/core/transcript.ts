@@ -1,7 +1,7 @@
 import type { EventRecord } from "./events";
 import type { ProjectionState } from "./reduce";
 
-/** 画布行：S0 只有轮分隔与消息。来源 seq 在 snapshot 基线里还没有。 */
+/** 画布行：S0 只有轮分隔、消息与错误。来源 seq 在 snapshot 基线里还没有。 */
 export type TranscriptRow =
   | { kind: "turn"; turn: number; seq: number }
   | {
@@ -10,7 +10,8 @@ export type TranscriptRow =
       text: string;
       seq: number | null;
       interrupted: boolean;
-    };
+    }
+  | { kind: "error"; code: string; text: string; seq: number };
 
 /** 首屏 snapshot 基线：只用于回放追平前的骨架，追平后原子丢弃。 */
 export interface Baseline {
@@ -110,6 +111,12 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
         break;
       }
       default:
+        if (record.type.startsWith("error/")) {
+          const code =
+            typeof record.payload.code === "string" ? record.payload.code : record.type;
+          const detail = typeof record.payload.detail === "string" ? record.payload.detail : "";
+          rows.push({ kind: "error", code, text: detail, seq: record.seq });
+        }
         break;
     }
   }

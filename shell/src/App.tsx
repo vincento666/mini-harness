@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import Composer from "./components/Composer";
+import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
 import SessionSidebar from "./components/SessionSidebar";
 import TokenModal from "./components/TokenModal";
@@ -85,6 +86,7 @@ export default function App() {
         </div>
         {currentSessionId === null ? null : <Composer />}
       </main>
+      <RightRail />
     </div>
   );
 }

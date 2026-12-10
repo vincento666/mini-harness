@@ -102,7 +102,17 @@ export default function SessionCanvas() {
 
       {tab === "conversation"
         ? view.rows.map((row, index) =>
-            row.kind === "turn" ? (
+            row.kind === "error" ? (
+              <div
+                key={`error-${row.seq}`}
+                data-testid="error-row"
+                data-code={row.code}
+                className="rounded border border-red-900 bg-red-950/40 px-3 py-2 text-xs text-red-300"
+              >
+                {row.code}
+                {row.text === "" ? null : `：${row.text}`}
+              </div>
+            ) : row.kind === "turn" ? (
               <div
                 key={`turn-${row.seq}`}
                 data-testid="turn-row"
