@@ -18,8 +18,8 @@
 
 ## 4. 正文与单行状态
 
-- [ ] 4.1 助手正文去卡片、用户消息改 `surface-raised`；「来源」改 ghost
-- [ ] 4.2 `retry-row` / `attempt-row` / `command-result` 去边框（琥珀文字保留）；补 RTL 断言（含 `fence-card` 仍有边框类）
+- [x] 4.1 助手正文去卡片、用户消息改 `surface-raised`；「来源」改 ghost
+- [x] 4.2 `retry-row` / `attempt-row` / `command-result` 去边框（琥珀文字保留）；补 RTL 断言（含 `fence-card` 仍有边框类）
 
 ## 5. 浏览器几何判据
 

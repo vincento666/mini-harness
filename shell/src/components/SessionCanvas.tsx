@@ -346,7 +346,7 @@ export default function SessionCanvas() {
                 key={`attempt-${row.seq}`}
                 data-testid="attempt-row"
                 data-seq={row.seq}
-                className="whitespace-pre-wrap rounded border border-amber-900 bg-amber-950/20 px-3 py-2 text-xs text-amber-300"
+                className="whitespace-pre-wrap px-2 py-2 text-xs text-amber-300"
               >
                 <span className="text-amber-500">这次尝试被打断（部分内容）</span>
                 <div className="mt-1">{row.text}</div>
@@ -365,7 +365,7 @@ export default function SessionCanvas() {
                 key={`retry-${row.seq}`}
                 data-testid="retry-row"
                 data-attempt={row.attempt}
-                className="rounded border border-neutral-800 px-3 py-2 text-xs text-neutral-500"
+                className="px-2 py-2 text-xs text-fg-muted"
               >
                 已重试（第 {row.attempt} 次）
               </div>
@@ -389,10 +389,10 @@ export default function SessionCanvas() {
                 data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
                 data-role={row.role}
                 data-seq={row.seq ?? ""}
-                className={`whitespace-pre-wrap rounded px-3 py-2 text-sm ${
+                className={`whitespace-pre-wrap text-sm ${
                   row.role === "user"
-                    ? "bg-neutral-900 text-neutral-200"
-                    : "bg-neutral-800/60 text-neutral-100"
+                    ? "rounded-md bg-surface-raised px-3 py-2 text-fg"
+                    : "text-fg"
                 }`}
               >
                 {view.source === "snapshot" ? row.text : <MessageText text={row.text} onOpenFile={openFile} />}
@@ -404,7 +404,7 @@ export default function SessionCanvas() {
                     data-testid="message-source"
                     data-seq={row.seq}
                     type="button"
-                    className="ml-2 text-xs text-neutral-500 hover:text-neutral-300"
+                    className="ml-2 text-xs text-fg-muted hover:text-fg-secondary"
                     onClick={() => {
                       if (row.seq !== null) jumpToEvent(row.seq);
                     }}
@@ -432,9 +432,9 @@ export default function SessionCanvas() {
               data-testid="command-result"
               data-name={result.name}
               data-ok={result.ok}
-              className="whitespace-pre-wrap rounded border border-neutral-800 px-3 py-2 text-xs text-neutral-300"
+              className="whitespace-pre-wrap px-2 py-2 text-xs text-fg-muted"
             >
-              <span className="text-neutral-500">/{result.name}</span>
+              <span>{`/${result.name}`}</span>
               <div className="mt-1">{result.output}</div>
             </div>
           ))
