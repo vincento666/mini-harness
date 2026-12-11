@@ -87,6 +87,9 @@ describe("TurnGroup 折叠", () => {
     expect(turnGroup).toHaveAttribute("data-open", "false");
     expect(screen.getAllByRole("button", { expanded: false })).toHaveLength(1);
     expect(screen.queryByRole("region")).toBeNull();
+    const chevron = turnGroup.querySelector('svg[viewBox="0 0 16 16"]');
+    expect(chevron).not.toBeNull();
+    expect(chevron?.getAttribute("class")).not.toContain("rotate-90");
   });
 
   it("点开后子行容器出现在父行之前，子行自身仍收起", () => {
@@ -103,6 +106,9 @@ describe("TurnGroup 折叠", () => {
     const region = screen.getByRole("region");
     const button = screen.getByRole("button", { expanded: true });
     expect(region.id).toBe(button.getAttribute("aria-controls"));
+    expect(
+      screen.getByTestId("turn-group").querySelector('svg[viewBox="0 0 16 16"]')?.getAttribute("class"),
+    ).toContain("rotate-90");
 
     const block = screen.getByTestId("turn-block");
     expect(block.firstElementChild).toBe(region);
