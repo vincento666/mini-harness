@@ -13,6 +13,7 @@ import FenceCard from "./FenceCard";
 import GoalBanner from "./GoalBanner";
 import MemoryBadge from "./MemoryBadge";
 import MessageText from "./MessageText";
+import ProcessRow from "./ProcessRow";
 import ReasoningRow from "./ReasoningRow";
 import StatusRow from "./StatusRow";
 import SubagentDirectory from "./SubagentDirectory";
@@ -69,38 +70,29 @@ function TaskSummaryRow({ row, nowMs, collapsible, expanded, onToggle }: TaskSum
   ]
     .filter((item): item is string => item !== null)
     .join(" · ");
-  const className =
-    "flex w-full flex-wrap items-center gap-x-2 rounded border border-neutral-800 px-3 py-2 text-left text-xs text-neutral-500";
-  const body = (
-    <>
-      {collapsible ? <span aria-hidden="true">{expanded ? "▾" : "▸"}</span> : null}
-      <span>{label}</span>
-      {timing === null ? null : <span>· {timing}</span>}
-      <span>· {row.steps} 步</span>
-      <span>· {row.toolCalls} 次工具调用</span>
-      {stats === "" ? null : <span className="w-full text-neutral-600">{stats}</span>}
-    </>
-  );
 
-  if (!collapsible) {
-    return (
-      <div data-testid="task-summary" data-running={row.running} className={className}>
-        {body}
-      </div>
-    );
-  }
   return (
-    <button
-      type="button"
-      data-testid="task-summary"
-      data-running={row.running}
-      data-expanded={expanded}
-      aria-expanded={expanded}
-      onClick={onToggle}
-      className={`${className} hover:text-neutral-300`}
-    >
-      {body}
-    </button>
+    <ProcessRow
+      testId="task-summary"
+      data={collapsible ? { running: row.running, expanded } : { running: row.running }}
+      collapsible={collapsible}
+      toggleLabel={expanded ? "收起过程行" : "展开过程行"}
+      expanded={expanded}
+      onToggle={onToggle}
+      summary={
+        <>
+          <span>{label}</span>
+          {timing === null ? null : <span data-testid="task-timing">· {timing}</span>}
+          <span>· {row.steps} 步</span>
+          <span>· {row.toolCalls} 次工具调用</span>
+          {stats === "" ? null : (
+            <span data-testid="task-stats" className="w-full">
+              {stats}
+            </span>
+          )}
+        </>
+      }
+    />
   );
 }
 

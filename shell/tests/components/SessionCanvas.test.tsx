@@ -136,8 +136,13 @@ describe("SessionCanvas", () => {
   it("展开任务头后过程行回来，工具卡自身折叠独立", () => {
     const records = round();
     mount(records);
+    const toggle = () => {
+      const button = screen.getByTestId("task-summary").querySelector("button[aria-expanded]");
+      expect(button).not.toBeNull();
+      fireEvent.click(button as HTMLButtonElement);
+    };
 
-    fireEvent.click(screen.getByTestId("task-summary"));
+    toggle();
 
     expect(useAppStore.getState().taskExpanded).toBe(true);
     expect(screen.getByTestId("tool-row")).toHaveTextContent("bash");
@@ -149,7 +154,7 @@ describe("SessionCanvas", () => {
     expect(screen.queryByTestId("fence-code")).toBeNull();
 
     // 工具卡自己的展开/收起不随任务头变化。
-    fireEvent.click(screen.getByTestId("task-summary"));
+    toggle();
     expect(screen.queryByTestId("tool-row")).toBeNull();
   });
 
@@ -163,7 +168,9 @@ describe("SessionCanvas", () => {
     const records = round();
     mount(records);
 
-    expect(screen.getByTestId("task-summary").tagName).toBe("DIV");
+    expect(
+      screen.getByTestId("task-summary").querySelector("button[aria-expanded]"),
+    ).toBeNull();
     expect(screen.getByTestId("tool-row")).toBeInTheDocument();
   });
 
