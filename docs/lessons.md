@@ -1015,3 +1015,43 @@
 - Context: 上一段会话遗留的 host/web 仍占 19451/19461，新进程 bind 失败；旧进程令牌未知，无法直接复用。
 - Evidence: 本轮 `lsof -nP -iTCP:19451 -sTCP:LISTEN` 后 kill 旧 PID 再拉起。
 - Next use: 真实端点验收先 `lsof` 查占用；停旧进程前确认它是本仓库的测试实例。
+
+### L-177 节点退役必须留 null 断言，否则「改名保留」存活
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-11
+- Context: `shell-v2-process-groups` 删掉会话级任务头与独立状态行，契约写明判据要断言 `task-summary` / `status-row` / `composer-status` 均为 `null`；实际只有 `composer-status` 有断言。变异 M19 在画布顶部加回 `task-summary`，289 用例全绿，既有 E2E 也看不见（`canvasTail` 只筛已知行）。
+- Evidence: `docs/verification/shell-v2-process-groups-mutation.md` M19 / S1；补测后 `shell/tests/components/SessionCanvas.test.tsx` 同改法下 2 例变红。
+- Next use: 每次删 DOM 节点/组件，就在同 change 的组件测试里补 `queryByTestId(<旧 id>)` 为 `null`；「检索命中数为 0」这类判据要落到测试或门禁，不能只写在契约里。
+
+### L-178 纯 CSS 几何只有 E2E 能杀
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-11
+- Context: 子行缩进（`pl-1` → `pl-3`）改坏后 RTL/jsdom 全绿——jsdom 不跑布局，`className` 断言只证明类名在不在，不证明几何。只有 Playwright 量 `getBoundingClientRect` 的 12px 竖轴才变红。
+- Evidence: `shell-v2-process-groups-mutation.md` M18：vitest 289 全绿，`e2e/v2-groups.spec.ts -g "12px"` 红（图标偏移 9px，期望 ≤1）。
+- Next use: 判据含缩进 / 对齐 / 行高 / 换行位置时，直接写进 E2E 并量坐标；RTL 只承担「类名与数据属性」那一层。
+
+### L-179 收集与渲染分离时，改收集侧的变异常是 dud
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-11
+- Context: `groupCanvas` 收集子行与父行 `open` 是两条独立开关；把「收集」条件改成 `|| running` 后，父行仍 `open=false`、`TurnGroup` 不渲染 region，DOM 无可观察差异，变异白跑一轮。
+- Evidence: `shell-v2-process-groups-mutation.md` M13（dud）→ M13b（改 `group-footer.open`，2 例红）。
+- Next use: 下变异前先问「这个改动在哪一层被观察到」，落在不可观察层的改法直接换；同一语义的两层要各留一个变异。
+
+### L-180 带 hook 的文件放 components/，runtime 只放副作用（一次性）
+
+- Seen: 1
+- Status: inbox
+- Class: 一次性
+- Date: 2026-12-11
+- Context: `usePhaseClock` 初版落在 `src/runtime/`，`SHELL_GATES_SKIP_INSTALL=1 bash scripts/shell-gates.sh` 的边界扫描按「runtime 禁 import UI 框架」直接红。
+- Evidence: 提交 `9147c10` 把文件 `git mv` 到 `src/components/usePhaseClock.ts` 并改三处 import。
+- Next use: 新建文件前先想清它归哪层（React hook 一律 components/）；shell 改动先跑一次 shell-gates 再写实现，别等收尾。
