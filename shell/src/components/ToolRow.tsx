@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { FileDiff } from "../core/files";
+import { categoryOf, closedLabel } from "../core/groups";
+import { toolPhase } from "../core/phases";
 import type { ToolCard } from "../core/tools";
 import { useAppStore } from "../stores/app";
 import ProcessRow from "./ProcessRow";
@@ -27,6 +29,10 @@ interface ToolRowProps {
   diff?: FileDiff;
 }
 
+/**
+ * 工具子行标题：运行中「相位词 · 工具名 · 参数首行」，定稿「结束态标签 · 工具名」。
+ * 参数原文留在展开体；`data-name` 恒为工具名，不当标题用。
+ */
 export default function ToolRow({ card, diff }: ToolRowProps) {
   const [expanded, setExpanded] = useState(false);
   const selectTool = useAppStore((state) => state.selectTool);
@@ -34,13 +40,15 @@ export default function ToolRow({ card, diff }: ToolRowProps) {
   const setDiffSelection = useAppStore((state) => state.setDiffSelection);
   const stat = diff === undefined ? card.stat : `+${diff.added} −${diff.removed}`;
   const showStat = stat !== null && stat !== "+0 −0";
-  const meta =
-    card.detail === null && !showStat ? undefined : (
-      <>
-        {card.detail === null ? null : <span className="min-w-0 truncate">{card.detail}</span>}
-        {!showStat ? null : <span className="shrink-0">{stat}</span>}
-      </>
-    );
+  const running = card.status === "running";
+  const phase = toolPhase(card);
+  const detail = phase.detail ?? card.detail;
+  const title = running
+    ? [phase.text, card.name, detail]
+        .filter((part): part is string => part !== null)
+        .join(" · ")
+    : `${closedLabel(categoryOf(card.name))} · ${card.name}`;
+  const titleClass = running ? "status-shimmer" : COLORS[card.status] || "text-fg-muted";
 
   return (
     <ProcessRow
@@ -52,13 +60,13 @@ export default function ToolRow({ card, diff }: ToolRowProps) {
         subagent: card.name === "subagent",
       }}
       icon={ICONS[card.intent]}
+      sweepIcon={running}
       summary={
-        <>
-          <span className="shrink-0">{card.name}</span>
-          <span className={`min-w-0 truncate ${COLORS[card.status]}`}>{card.summary}</span>
-        </>
+        <span data-testid="tool-row-title" className={titleClass}>
+          {title}
+        </span>
       }
-      meta={meta}
+      meta={showStat ? <span className="shrink-0">{stat}</span> : undefined}
       actions={
         <>
           {(card.name === "write" || card.name === "edit") && diff !== undefined ? (

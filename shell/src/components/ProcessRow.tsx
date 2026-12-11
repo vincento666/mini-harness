@@ -4,6 +4,8 @@ interface ProcessRowProps {
   testId: string;
   data?: Record<string, string | number | boolean>;
   icon?: ReactNode;
+  /** 字符图标运行中扫光；木棉图标自带 `.kapok-sweep`，不要再叠这一层遮罩。 */
+  sweepIcon?: boolean;
   summary: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
@@ -23,6 +25,7 @@ export default function ProcessRow({
   testId,
   data,
   icon,
+  sweepIcon = false,
   summary,
   meta,
   actions,
@@ -51,7 +54,11 @@ export default function ProcessRow({
       className="pointer-events-none flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm text-fg-secondary group-hover/row:text-fg"
     >
       {icon === undefined ? null : (
-        <span aria-hidden="true" className="size-4 shrink-0">
+        <span
+          data-testid={`${testId}-icon`}
+          aria-hidden="true"
+          className={`size-4 shrink-0${sweepIcon ? " icon-sweep" : ""}`}
+        >
           {icon}
         </span>
       )}

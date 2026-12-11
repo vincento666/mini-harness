@@ -116,3 +116,69 @@ body {
   outline: 2px solid rgb(var(--n-400));
   outline-offset: 1px;
 }
+
+/* 状态扫光：画布内只有一个状态元素，不需要跨元素同步；渐变端点只取中性 token
+   （tests/status-shimmer.test.ts 守门）。放在 @layer 之外，避免被 utility 层序冲掉。 */
+.status-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    rgb(var(--fg-muted)),
+    rgb(var(--fg-secondary)) 50%,
+    rgb(var(--fg-muted))
+  );
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: status-sweep 1.6s linear infinite;
+}
+
+.icon-sweep,
+.kapok-sweep {
+  mask-image: linear-gradient(90deg, transparent, rgb(var(--fg-secondary)) 50%, transparent);
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent,
+    rgb(var(--fg-secondary)) 50%,
+    transparent
+  );
+  mask-size: 200% 100%;
+  -webkit-mask-size: 200% 100%;
+  animation: icon-sweep 1.6s linear infinite;
+}
+
+@keyframes status-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes icon-sweep {
+  from {
+    mask-position: 100% 0;
+    -webkit-mask-position: 100% 0;
+  }
+  to {
+    mask-position: -100% 0;
+    -webkit-mask-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-shimmer {
+    animation: none;
+    background-image: none;
+    color: rgb(var(--fg-muted));
+  }
+  .icon-sweep {
+    animation: none;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .kapok-sweep {
+    display: none;
+  }
+}

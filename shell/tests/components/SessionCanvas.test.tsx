@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EventRecord } from "../../src/core/events";
 import { DEFAULT_SETTINGS } from "../../src/runtime/prefs";
 import SessionCanvas from "../../src/components/SessionCanvas";
@@ -20,11 +20,13 @@ function record(type: string, seq: number, payload: Record<string, unknown>): Ev
 describe("SessionCanvas", () => {
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     useAppStore.setState({
       currentSessionId: null,
       sessions: [],
       projection: { lastSeq: -1, records: [], foldedTurns: 0 },
       taskExpanded: false,
+      nowMs: Date.now(),
       settings: structuredClone(DEFAULT_SETTINGS),
     });
   });
@@ -160,6 +162,59 @@ describe("SessionCanvas", () => {
     toggle();
     expect(screen.queryByTestId("tool-row")).toBeNull();
     expect(screen.getAllByTestId("message-row")).toHaveLength(2);
+  });
+
+  it("画布内只有父行承载相位：没有 status-row 与 composer-status", () => {
+    const records = [
+      record("turn/start", 0, {}),
+      record("model/request", 1, { step_id: "s1" }),
+      record("assistant/chunk", 2, {
+        type: "reasoning-delta",
+        step_id: "s1",
+        block_index: 0,
+        text: "想",
+      }),
+    ];
+    useAppStore.setState({
+      currentSessionId: "s-test",
+      projection: { lastSeq: 2, records, foldedTurns: 0 },
+    });
+
+    render(<SessionCanvas />);
+
+    expect(screen.queryByTestId("status-row")).toBeNull();
+    expect(screen.queryByTestId("composer-status")).toBeNull();
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在思考");
+  });
+
+  it("awaiting 超 10s 的等待提示是中性色，被打断尝试仍是琥珀", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const records = [
+      record("turn/start", 0, {}),
+      record("model/request", 1, { step_id: "s1" }),
+      record("model/attempt", 2, {
+        step_id: "s1",
+        status: "error",
+        partial_blocks: [{ type: "text", text: "半截" }],
+      }),
+    ];
+    useAppStore.setState({
+      currentSessionId: "s-test",
+      nowMs: 20_000,
+      projection: { lastSeq: 2, records, foldedTurns: 0 },
+    });
+
+    render(<SessionCanvas />);
+
+    const hint = screen.getByTestId("status-hint");
+    expect(hint.className).toContain("text-fg-muted");
+    expect(hint.className).not.toContain("text-amber");
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在等待模型响应");
+
+    fireEvent.click(
+      screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
+    );
+    expect(screen.getByTestId("attempt-row").className).toContain("text-amber-300");
   });
 
   it("原始状态码只在调试开关打开时出现", () => {

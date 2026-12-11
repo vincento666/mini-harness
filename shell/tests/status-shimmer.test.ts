@@ -1,0 +1,103 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const css = readFileSync(join(process.cwd(), "src", "index.css"), "utf8");
+
+/** 取 `selector` 首次出现处的规则体（组合选择器时取整条规则）。 */
+function ruleBody(selector: string): string {
+  const start = css.indexOf(selector);
+  if (start < 0) throw new Error(`找不到规则：${selector}`);
+  const open = css.indexOf("{", start);
+  const close = css.indexOf("}", open);
+  return css.slice(open + 1, close);
+}
+
+const SHIMMER_CLASSES = [".status-shimmer", ".icon-sweep", ".kapok-sweep"] as const;
+
+function themeVars(selector: string): Map<string, string> {
+  const start = css.indexOf(selector);
+  if (start < 0) throw new Error(`找不到主题块：${selector}`);
+  const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+  const vars = new Map<string, string>();
+  for (const match of body.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) {
+    vars.set(match[1], match[2].trim());
+  }
+  return vars;
+}
+
+function rgbOf(vars: Map<string, string>, name: string): [number, number, number] {
+  const value = vars.get(name);
+  if (value === undefined) throw new Error(`缺 --${name}`);
+  const alias = /^var\(--([a-z0-9-]+)\)$/.exec(value);
+  if (alias !== null) return rgbOf(vars, alias[1]);
+  const parts = value.split(/\s+/).map(Number);
+  if (parts.length !== 3 || parts.some((part) => Number.isNaN(part))) {
+    throw new Error(`--${name} 不是三元组：${value}`);
+  }
+  return [parts[0], parts[1], parts[2]];
+}
+
+function luminance([r, g, b]: [number, number, number]): number {
+  const channel = (value: number) => {
+    const scaled = value / 255;
+    return scaled <= 0.03928 ? scaled / 12.92 : Math.pow((scaled + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function ratio(fg: [number, number, number], bg: [number, number, number]): number {
+  const a = luminance(fg);
+  const b = luminance(bg);
+  const [hi, lo] = a > b ? [a, b] : [b, a];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe("状态扫光样式", () => {
+  it("三个类与两个 keyframes 都在", () => {
+    for (const selector of SHIMMER_CLASSES) expect(css).toContain(selector);
+    expect(css).toMatch(/@keyframes status-sweep\s*\{/);
+    expect(css).toMatch(/@keyframes icon-sweep\s*\{/);
+  });
+
+  it("1.6s 线性无限循环", () => {
+    for (const selector of SHIMMER_CLASSES) {
+      expect(ruleBody(selector), selector).toContain("1.6s linear infinite");
+    }
+  });
+
+  it("渐变端点只引用中性 token，规则体内无十六进制", () => {
+    const allowed = new Set(["fg-muted", "fg-secondary"]);
+    for (const selector of SHIMMER_CLASSES) {
+      const body = ruleBody(selector);
+      expect(body, selector).not.toMatch(/#[0-9a-fA-F]{3,8}/);
+      for (const match of body.matchAll(/rgb\(var\(--([a-z0-9-]+)\)\)/g)) {
+        expect(allowed.has(match[1]), `${selector} 用了 --${match[1]}`).toBe(true);
+      }
+    }
+  });
+
+  it("文字扫光用 background-clip: text", () => {
+    expect(ruleBody(".status-shimmer")).toMatch(/background-clip:\s*text/);
+  });
+
+  it("reduced-motion 三处退化齐全", () => {
+    const start = css.indexOf("@media (prefers-reduced-motion: reduce)");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const reduced = css.slice(start);
+    expect(reduced).toMatch(
+      /\.status-shimmer\s*\{[^}]*animation:\s*none;[^}]*background-image:\s*none;[^}]*color:\s*rgb\(var\(--fg-muted\)\)/,
+    );
+    expect(reduced).toMatch(/\.icon-sweep\s*\{[^}]*mask-image:\s*none/);
+    expect(reduced).toMatch(/\.kapok-sweep\s*\{\s*display:\s*none/);
+  });
+
+  it.each(["dark", "light"])("%s 主题两端对画布底 ≥ 4.5", (name) => {
+    const vars = themeVars(`:root[data-theme="${name}"]`);
+    const surface = rgbOf(vars, "surface");
+    for (const token of ["fg-muted", "fg-secondary"]) {
+      const value = ratio(rgbOf(vars, token), surface);
+      expect(value, `${name} --${token} 只有 ${value.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

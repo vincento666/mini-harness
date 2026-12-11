@@ -39,7 +39,11 @@ function argText(args: Record<string, unknown>, key: string): string | null {
   return firstLine(args[key]);
 }
 
-function toolPhase(tool: ToolRun): { text: string; detail: string | null } {
+/** 工具调用的相位词与参数摘要；子行标题与相位行共用这一套映射。 */
+export function toolPhase(tool: {
+  name: string;
+  args: Record<string, unknown>;
+}): { text: string; detail: string | null } {
   const name = tool.name;
   if (name === "read") return { text: "正在读取文件", detail: argText(tool.args, "file_path") ?? argText(tool.args, "path") };
   if (name === "grep" || name === "glob") {

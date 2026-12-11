@@ -87,6 +87,11 @@ export function categoryOf(toolName: string): Category {
   return TOOL_CATEGORY[toolName] ?? "tools";
 }
 
+/** 结束态标签：子行标题（`标签 · 工具名`）与轮级聚合标题共用同一套字符串。 */
+export function closedLabel(category: Category): string {
+  return END_LABEL[category];
+}
+
 function orderedCategories(counts: Partial<Record<Category, number>>): Category[] {
   return CATEGORY_ORDER.filter((category) => (counts[category] ?? 0) > 0).sort(
     (left, right) => (counts[right] ?? 0) - (counts[left] ?? 0),
@@ -111,20 +116,16 @@ function aggregate(counts: Partial<Record<Category, number>>): string {
  * 轮级父行标题。运行中取在跑工具的运行标签（相位词由组件用 `derivePhase` 提供，
  * 这里不拼「正在思考下一步」），结束态按分类计数聚合，计数不进标题。
  */
-export function titleOf(row: TurnGroupRow, liveCategory: Category | null): string {
+export function titleOf(row: TurnGroupRow): string {
   if (row.running) {
-    return liveCategory === null ? "正在分析请求" : RUNNING_LABEL[liveCategory];
+    return row.liveCategory === null ? "正在分析请求" : RUNNING_LABEL[row.liveCategory];
   }
   return aggregate(row.counts);
 }
 
-/** 轮级父行元信息：运行中 `· {n}s···`，结束态用时 + 步数 + 工具调用 + 该轮统计（零项省略）。 */
-export function metaOf(row: TurnGroupRow, nowMs: number): string {
+/** 轮级父行元信息（结束态）：用时 + 步数 + 工具调用 + 该轮统计（零项省略）。 */
+export function metaOf(row: TurnGroupRow): string {
   const started = row.startedAt === null ? Number.NaN : Date.parse(row.startedAt);
-  if (row.running) {
-    const elapsed = Number.isNaN(started) ? 0 : Math.max(0, nowMs - started);
-    return `· ${formatElapsed(elapsed)}···`;
-  }
   const ended = row.endedAt === null ? Number.NaN : Date.parse(row.endedAt);
   const duration =
     Number.isNaN(started) || Number.isNaN(ended) ? 0 : Math.max(0, ended - started);
