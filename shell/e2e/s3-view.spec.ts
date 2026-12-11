@@ -17,7 +17,7 @@ const SETTINGS = {
     },
   ],
   defaults: { preset: "readonly", max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
-  display: { autoCollapse: true, theme: "system" },
+  display: { theme: "system", showCodes: false },
 };
 
 test.beforeEach(async ({ page }) => {
@@ -102,10 +102,11 @@ test("S3 设置预填与主题切换零主题请求", async ({ page }) => {
   await expect(page.getByTestId("field-window")).toHaveValue("128000");
   await expect(page.getByTestId("preset-readonly")).toHaveAttribute("data-active", "true");
 
-  // 主题切换只改根属性与 CSS 变量，不产生主题请求。
+  // 主题切换只改根属性与 CSS 变量，不产生主题请求；「自动折叠」开关与偏好键已退役。
   const during: string[] = [];
   page.on("request", (request) => during.push(request.url()));
   await page.getByTestId("settings-open").click();
+  await expect(page.getByTestId("display-auto-collapse")).toHaveCount(0);
   await page.getByTestId("display-theme").selectOption("dark");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -113,6 +114,8 @@ test("S3 设置预填与主题切换零主题请求", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   const light = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(dark).not.toBe(light);
+  const stored = await page.evaluate(() => localStorage.getItem("shell:settings:1"));
+  expect(stored).not.toContain("autoCollapse");
   expect(dark).toBe("rgb(10, 10, 10)");
   expect(light).toBe("rgb(255, 255, 255)");
   expect(during.filter((url) => url.includes("/api/") && !url.includes("/api/sessions"))).toEqual([]);

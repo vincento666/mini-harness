@@ -64,7 +64,6 @@ export interface SettingsDefaults {
 }
 
 export interface SettingsDisplay {
-  autoCollapse: boolean;
   theme: ThemePreference;
   /** 调试：在围栏卡上露出原始状态码；默认关闭，人话才是正文。 */
   showCodes: boolean;
@@ -79,7 +78,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   profiles: [],
   defaults: { preset: "standard" },
-  display: { autoCollapse: true, theme: "system", showCodes: false },
+  display: { theme: "system", showCodes: false },
 };
 
 const SETTINGS_KEY = `shell:settings:${SCHEMA}`;
@@ -131,7 +130,6 @@ function displayOf(value: unknown): SettingsDisplay {
     ? (record.theme as ThemePreference)
     : "system";
   return {
-    autoCollapse: record.autoCollapse !== false,
     theme,
     showCodes: record.showCodes === true,
   };

@@ -37,14 +37,36 @@ describe("ToolRow", () => {
     });
   });
 
-  it("折叠显示摘要，展开显示参数与结果", () => {
+  it("运行中标题是相位词 · 工具名 · 参数首行", () => {
+    render(<ToolRow card={card({ status: "running", resultText: null })} />);
+    const title = screen.getByTestId("tool-row-title");
+    expect(title.textContent).toBe("正在运行命令 · bash · ls");
+    expect(title.className).toContain("status-shimmer");
+    expect(screen.getByTestId("tool-row")).toHaveAttribute("data-name", "bash");
+    expect(screen.getByTestId("tool-row-icon").className).toContain("icon-sweep");
+  });
+
+  it("定稿标题是结束态标签 · 工具名，参数进展开体", () => {
     render(<ToolRow card={card()} />);
-    expect(screen.getByTestId("tool-row")).toHaveTextContent("命令已执行");
-    expect(screen.getByTestId("tool-row")).not.toHaveTextContent("a.ts");
+    const title = screen.getByTestId("tool-row-title");
+    expect(title.textContent).toBe("已执行命令 · bash");
+    expect(title.className).not.toContain("status-shimmer");
+    expect(screen.getByTestId("tool-row")).toHaveAttribute("data-name", "bash");
+    expect(screen.getByTestId("tool-row-icon").className).not.toContain("icon-sweep");
+    expect(screen.getByTestId("tool-row")).not.toHaveTextContent("ls");
 
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(screen.getByTestId("tool-row")).toHaveAttribute("data-expanded", "true");
+    expect(screen.getByTestId("tool-row")).toHaveTextContent('"command": "ls"');
     expect(screen.getByTestId("tool-row")).toHaveTextContent("a.ts");
+  });
+
+  it("失败仍显示已执行命令 · bash，只换失败色", () => {
+    render(<ToolRow card={card({ status: "failed", summary: "命令执行失败" })} />);
+    expect(screen.getByTestId("tool-row")).toHaveAttribute("data-status", "failed");
+    const title = screen.getByTestId("tool-row-title");
+    expect(title.textContent).toBe("已执行命令 · bash");
+    expect(title.className).toContain("text-red-300");
   });
 
   it("详情按钮只设置右栏选中项，不展开", () => {

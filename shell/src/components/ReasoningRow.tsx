@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { formatElapsed } from "../core/elapsed";
+import { usePhaseClock } from "./usePhaseClock";
+import KapokIcon from "./KapokIcon";
 import ProcessRow from "./ProcessRow";
 
 function lines(text: string): string[] {
@@ -21,12 +24,17 @@ interface ReasoningRowProps {
   text: string;
   running: boolean;
   seq: number;
+  nowMs: number;
 }
 
-/** 思考行三段式：流式跟随最新非空行，展开后停止跟随，定稿后回到首行摘要。 */
-export default function ReasoningRow({ text, running, seq }: ReasoningRowProps) {
+/**
+ * 思考行三段式：流式跟随最新非空行，展开后停止跟随，定稿后回到首行摘要。
+ * 运行中标题带客户端计时（锚在首次见到该行时），图标是木棉。
+ */
+export default function ReasoningRow({ text, running, seq, nowMs }: ReasoningRowProps) {
   const [expanded, setExpanded] = useState(false);
   const summaryRef = useRef<HTMLSpanElement>(null);
+  const elapsed = usePhaseClock(`reasoning:${seq}`, nowMs);
 
   const summary = running && !expanded ? latestLine(text) : firstLine(text);
 
@@ -40,14 +48,29 @@ export default function ReasoningRow({ text, running, seq }: ReasoningRowProps) 
     <ProcessRow
       testId="reasoning-row"
       data={{ running, seq }}
+      icon={<KapokIcon running={running} />}
       toggleLabel={expanded ? "收起思考过程" : "展开思考过程"}
       expanded={expanded}
       onToggle={() => setExpanded((value) => !value)}
       summary={
         <>
-          <span className="shrink-0" aria-live="polite">
+          <span
+            data-testid="reasoning-row-title"
+            aria-live="polite"
+            className={running ? "status-shimmer" : "text-fg-muted"}
+          >
             {running ? "正在思考" : "已深度思考"}
           </span>
+          {running && elapsed !== null ? (
+            <span
+              data-testid="reasoning-row-clock"
+              aria-hidden="true"
+              className="shrink-0 text-xs tabular-nums text-fg-muted"
+            >
+              {" · "}
+              {formatElapsed(elapsed)}···
+            </span>
+          ) : null}
           {expanded ? null : (
             <span ref={summaryRef} className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">
               {summary}

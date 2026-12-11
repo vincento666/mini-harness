@@ -1,0 +1,273 @@
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+
+const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
+const TOKEN_KEY = "minihns.web.token";
+const HEADERS = { Authorization: `Bearer ${WEB_TOKEN}` };
+const S3_SESSION_ID = "0123456789abcdef0123456789abcdef";
+const active = new Set<string>();
+
+async function seed(
+  api: APIRequestContext,
+  name: string,
+  fixture: string,
+): Promise<{ sessionId: string; workspace: string }> {
+  const workspace = `${process.cwd()}/.e2e/${name}`;
+  mkdirSync(workspace, { recursive: true });
+  writeFileSync(`${workspace}/notes.txt`, "one\ntwo\nthree\n");
+  const response = await api.post("/api/sessions", {
+    headers: HEADERS,
+    data: { provider: "mock", fixture, workspace, approval: "auto" },
+  });
+  expect(response.status()).toBe(201);
+  const body = (await response.json()) as { session_id: string };
+  active.add(body.session_id);
+  return { sessionId: body.session_id, workspace };
+}
+
+async function runTurn(api: APIRequestContext, sessionId: string): Promise<void> {
+  const sent = await api.post(`/api/sessions/${sessionId}/messages`, {
+    headers: HEADERS,
+    data: { content: "开始" },
+  });
+  expect(sent.status()).toBe(202);
+  await expect
+    .poll(
+      async () => {
+        const response = await api.get("/api/sessions", { headers: HEADERS });
+        const body = (await response.json()) as {
+          sessions: Array<{ session_id: string; status: string }>;
+        };
+        return body.sessions.find((item) => item.session_id === sessionId)?.status ?? "missing";
+      },
+      { timeout: 30_000 },
+    )
+    .toBe("idle");
+}
+
+async function open(page: Page, sessionId: string): Promise<void> {
+  await page.goto("/");
+  await page.getByTestId(`session-item-${sessionId}`).click();
+  await expect(page.getByTestId("canvas-current")).toBeVisible();
+}
+
+async function computed(locator: Locator, props: string[]): Promise<Record<string, string>> {
+  return locator.evaluate((element, list) => {
+    const style = getComputedStyle(element);
+    return Object.fromEntries(list.map((prop) => [prop, style.getPropertyValue(prop)])) as Record<
+      string,
+      string
+    >;
+  }, props);
+}
+
+async function token(page: Page, name: string): Promise<string> {
+  const raw = await page.evaluate(
+    (tokenName) => getComputedStyle(document.documentElement).getPropertyValue(tokenName).trim(),
+    name,
+  );
+  const [r, g, b] = raw.split(/\s+/).map(Number);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+/** `turn-block` 的直接子节点：展开时子行容器在前，父行在后。 */
+async function blockOrder(block: Locator): Promise<string[]> {
+  return block.evaluate((element) =>
+    Array.from(element.children).map(
+      (child) => child.getAttribute("role") ?? child.getAttribute("data-testid") ?? "",
+    ),
+  );
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [TOKEN_KEY, WEB_TOKEN] as const,
+  );
+});
+
+test.afterEach(async ({ request }) => {
+  for (const sessionId of [...active]) {
+    await request.delete(`/api/sessions/${sessionId}`, { headers: HEADERS }).catch(() => undefined);
+    active.delete(sessionId);
+  }
+});
+
+test("轮尾父行默认折叠：点开后子行容器在父行之前，子行自身仍收起", async ({
+  page,
+  request,
+}) => {
+  const { sessionId } = await seed(request, "ws-v2-groups", "e2e/fixtures/v1-visual.json");
+  await runTurn(request, sessionId);
+  await open(page, sessionId);
+
+  const block = page.getByTestId("turn-block").last();
+  const group = block.getByTestId("turn-group");
+  await expect(group).toHaveAttribute("data-running", "false");
+  await expect(group).toHaveAttribute("data-open", "false");
+  await expect(group.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
+  // 每个父行都有唯一 disclosure，chevron 在其中。
+  await expect(group.locator("button[aria-expanded]")).toHaveCount(1);
+  await expect(group.locator("svg").last()).toBeVisible();
+
+  // 父行是轮尾：折叠时它是该轮最后一条，子行不在 DOM，消息仍在。
+  await expect(page.getByTestId("tool-row")).toHaveCount(0);
+  await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
+  await expect(page.getByTestId("message-row")).toHaveCount(2);
+  const canvasTail = await page.getByTestId("session-canvas").evaluate((canvas) => {
+    const ids = Array.from(canvas.children)
+      .map((child) => child.getAttribute("data-testid") ?? "")
+      .filter((id) => id === "message-row" || id === "turn-block");
+    return ids.slice(-2);
+  });
+  expect(canvasTail).toEqual(["message-row", "turn-block"]);
+  expect(await blockOrder(block)).toEqual(["turn-group"]);
+
+  const assistant = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
+  const messageTop = await assistant.evaluate((element) => (element as HTMLElement).offsetTop);
+
+  await group.locator("button[aria-expanded]").click();
+
+  // 展开后子行容器出现在父行**之前**（父行仍是轮尾）。
+  await expect(group).toHaveAttribute("data-open", "true");
+  expect(await blockOrder(block)).toEqual(["region", "turn-group"]);
+  await expect(page.getByTestId("tool-row")).toHaveCount(1);
+  await expect(page.getByTestId("reasoning-row")).toHaveCount(1);
+
+  // 展开父行不代开子行：工具行自己仍是收起的，也没有 region。
+  const toolToggle = page.getByTestId("tool-row").locator("button[aria-expanded]");
+  await expect(toolToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("tool-row").locator('[role="region"]')).toHaveCount(0);
+
+  // 消息不移位：折叠/展开只影响过程行。
+  expect(Math.abs((await assistant.evaluate((element) => (element as HTMLElement).offsetTop)) - messageTop)).toBeLessThanOrEqual(1);
+
+  await group.locator("button[aria-expanded]").click();
+  await expect(page.getByTestId("tool-row")).toHaveCount(0);
+  await expect(page.getByTestId("message-row")).toHaveCount(2);
+});
+
+test("运行中父标题扫光、旧轮静止；减少动效后静止且计时仍在", async ({ page, request }) => {
+  const { sessionId } = await seed(request, "ws-v2-groups-live", "e2e/fixtures/s1-cancel-long.json");
+  await open(page, sessionId);
+
+  await page.getByTestId("composer-input").fill("跑一个长命令");
+  await page.getByTestId("composer-send").click();
+
+  const group = page
+    .locator('[data-testid="turn-group"][data-running="true"]')
+    .last();
+  await expect(group).toBeVisible({ timeout: 15_000 });
+  const title = group.getByTestId("turn-group-title");
+  // 运行中标题逐字等于相位词。
+  await expect(title).toHaveText("正在运行命令", { timeout: 15_000 });
+
+  const running = await computed(title, [
+    "animation-name",
+    "animation-duration",
+    "animation-timing-function",
+    "background-clip",
+    "-webkit-background-clip",
+  ]);
+  expect(running["animation-name"]).not.toBe("none");
+  expect(running["animation-duration"]).toBe("1.6s");
+  expect(running["animation-timing-function"]).toBe("linear");
+  expect(`${running["background-clip"]}${running["-webkit-background-clip"]}`).toContain("text");
+
+  // 图标不跟着标题扫。
+  const icon = group.getByTestId("turn-group-icon");
+  const iconStyle = await computed(icon, ["animation-name", "background-clip"]);
+  expect(iconStyle["animation-name"]).toBe("none");
+  expect(iconStyle["background-clip"]).not.toContain("text");
+
+  // 画布内只有一个承载相位的元素：没有第二条状态行。
+  await expect(page.getByTestId("composer-status")).toHaveCount(0);
+  expect(await page.getByTestId("turn-group-title").count()).toBe(
+    await page.getByTestId("turn-group").count(),
+  );
+
+  // prefers-reduced-motion：扫光静止，但计时与「···」还在。
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect
+    .poll(async () => (await computed(title, ["animation-name"]))["animation-name"])
+    .toBe("none");
+  expect((await computed(title, ["color"]))["color"]).toBe(await token(page, "--fg-muted"));
+  await expect(group.getByTestId("turn-group-meta")).toContainText("···");
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.getByTestId("composer-stop").click().catch(() => undefined);
+  await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
+
+  // 停下来的轮标题不再动画，回到中性灰。
+  const ended = page.getByTestId("turn-group").last();
+  await expect(ended).toHaveAttribute("data-running", "false");
+  const endedTitle = ended.getByTestId("turn-group-title");
+  expect((await computed(endedTitle, ["animation-name"]))["animation-name"]).toBe("none");
+  expect((await computed(endedTitle, ["color"]))["color"]).toBe(await token(page, "--fg-muted"));
+});
+
+test("子行图标对齐 12px 竖轴，展开体有 1px 引导线", async ({ page, request }) => {
+  const { sessionId } = await seed(request, "ws-v2-groups-axis", "e2e/fixtures/v1-visual.json");
+  await runTurn(request, sessionId);
+  await open(page, sessionId);
+
+  const block = page.getByTestId("turn-block").last();
+  await block.getByTestId("turn-group").locator("button[aria-expanded]").click();
+  const region = block.locator('[role="region"]');
+  await expect(region).toBeVisible();
+  expect((await computed(region, ["border-left-width"]))["border-left-width"]).toBe("1px");
+
+  const axis = await region.evaluate((element) => element.getBoundingClientRect().left + 12);
+  const icons = page.locator('[data-testid$="-row-icon"]');
+  expect(await icons.count()).toBeGreaterThanOrEqual(2);
+  for (let index = 0; index < (await icons.count()); index += 1) {
+    const left = await icons
+      .nth(index)
+      .evaluate((element) => element.getBoundingClientRect().left);
+    expect(Math.abs(left - axis), `子行图标 #${index}`).toBeLessThanOrEqual(1);
+  }
+  // 消息不在竖轴上：引导线不穿过正文。
+  const messageLeft = await page
+    .getByTestId("message-row")
+    .last()
+    .evaluate((element) => element.getBoundingClientRect().left);
+  expect(Math.abs(messageLeft - axis)).toBeGreaterThan(1);
+});
+
+test("滚动时父行随内容移动，不吸顶也不固定", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 480 });
+  await open(page, S3_SESSION_ID);
+
+  const group = page.getByTestId("turn-group").last();
+  await expect(group).toBeVisible();
+  expect((await computed(group, ["position"]))["position"]).not.toMatch(/sticky|fixed/);
+
+  const scroller = page.getByTestId("canvas-scroll");
+  const before = await group.evaluate((element) => element.getBoundingClientRect().top);
+  const { initial, max } = await scroller.evaluate((element) => ({
+    initial: element.scrollTop,
+    max: element.scrollHeight - element.clientHeight,
+  }));
+  expect(max).toBeGreaterThan(32);
+  const target = initial > 40 ? initial - 40 : Math.min(max, 40);
+  const applied = await scroller.evaluate((element, top) => {
+    element.scrollTop = top;
+    return element.scrollTop;
+  }, target);
+  const scrolled = applied - initial;
+  expect(Math.abs(scrolled)).toBeGreaterThan(32);
+
+  // 父行随内容移动：位移与滚动量一致，说明它既没吸顶也没固定。
+  await expect
+    .poll(async () =>
+      Math.abs(
+        before -
+          (await group.evaluate((element) => element.getBoundingClientRect().top)) -
+          scrolled,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+  const moved =
+    before - (await group.evaluate((element) => element.getBoundingClientRect().top));
+  expect(Math.abs(moved - scrolled)).toBeLessThanOrEqual(1);
+});

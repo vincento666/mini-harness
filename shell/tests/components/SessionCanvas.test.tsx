@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EventRecord } from "../../src/core/events";
 import { DEFAULT_SETTINGS } from "../../src/runtime/prefs";
 import SessionCanvas from "../../src/components/SessionCanvas";
@@ -20,11 +20,12 @@ function record(type: string, seq: number, payload: Record<string, unknown>): Ev
 describe("SessionCanvas", () => {
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     useAppStore.setState({
       currentSessionId: null,
       sessions: [],
       projection: { lastSeq: -1, records: [], foldedTurns: 0 },
-      taskExpanded: false,
+      nowMs: Date.now(),
       settings: structuredClone(DEFAULT_SETTINGS),
     });
   });
@@ -114,75 +115,139 @@ describe("SessionCanvas", () => {
     useAppStore.setState({
       currentSessionId: "s-test",
       projection: { lastSeq: records[records.length - 1]?.seq ?? -1, records, foldedTurns: 0 },
-      taskExpanded: false,
     });
     render(<SessionCanvas />);
   }
 
-  it("任务头在最前，收起时只留消息与回答", () => {
+  it("轮尾父行默认折叠，消息与回答仍在原处", () => {
     const records = round();
     mount(records);
 
-    const rows = screen.getAllByTestId(/task-summary|message-row|tool-row|reasoning-row|fence-card/);
-    expect(rows[0]).toHaveAttribute("data-testid", "task-summary");
-    expect(rows[0]).toHaveTextContent("已完成");
+    const rows = screen.getAllByTestId(
+      /^(turn-group|message-row|tool-row|reasoning-row|fence-card)$/,
+    );
+    expect(rows[rows.length - 1]).toHaveAttribute("data-testid", "turn-group");
+    expect(rows[rows.length - 1]).toHaveAttribute("data-running", "false");
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("已执行命令");
     expect(screen.getAllByTestId("message-row")).toHaveLength(2);
     expect(screen.queryByTestId("tool-row")).toBeNull();
     expect(screen.queryByTestId("reasoning-row")).toBeNull();
-    // 被收起的过程行不是「游离围栏」，不能跑到画布末尾去。
+    // 折叠起来的围栏不是「游离围栏」，不能跑到画布末尾去。
     expect(screen.queryByTestId("fence-card")).toBeNull();
   });
 
-  it("展开任务头后过程行回来，工具卡自身折叠独立", () => {
+  it("展开父行后过程行回来，工具卡自身折叠独立", () => {
     const records = round();
     mount(records);
     const toggle = () => {
-      const button = screen.getByTestId("task-summary").querySelector("button[aria-expanded]");
+      const button = screen.getByTestId("turn-group").querySelector("button[aria-expanded]");
       expect(button).not.toBeNull();
       fireEvent.click(button as HTMLButtonElement);
     };
 
     toggle();
 
-    expect(useAppStore.getState().taskExpanded).toBe(true);
+    expect(screen.getByTestId("turn-group")).toHaveAttribute("data-open", "true");
     expect(screen.getByTestId("tool-row")).toHaveTextContent("bash");
     expect(screen.getByTestId("reasoning-row")).toHaveTextContent("想");
     expect(screen.getByTestId("fence-card")).toBeInTheDocument();
-    // 展开任务头不代开工具卡自己的详情：那一层仍是独立折叠块。
+    // 展开父行不代开工具卡自己的详情：那一层仍是独立折叠块。
     expect(screen.getByTestId("tool-row").querySelector("pre")).toBeNull();
     // 默认不显示原始状态码。
     expect(screen.queryByTestId("fence-code")).toBeNull();
 
-    // 工具卡自己的展开/收起不随任务头变化。
+    // 收起父行不吞消息。
     toggle();
     expect(screen.queryByTestId("tool-row")).toBeNull();
+    expect(screen.getAllByTestId("message-row")).toHaveLength(2);
   });
 
-  it("关闭自动折叠时任务头只是统计条，过程行始终可见", () => {
+  it("画布内只有父行承载相位：没有 composer-status", () => {
+    const records = [
+      record("turn/start", 0, {}),
+      record("model/request", 1, { step_id: "s1" }),
+      record("assistant/chunk", 2, {
+        type: "reasoning-delta",
+        step_id: "s1",
+        block_index: 0,
+        text: "想",
+      }),
+    ];
     useAppStore.setState({
-      settings: {
-        ...structuredClone(DEFAULT_SETTINGS),
-        display: { ...DEFAULT_SETTINGS.display, autoCollapse: false },
-      },
+      currentSessionId: "s-test",
+      projection: { lastSeq: 2, records, foldedTurns: 0 },
     });
-    const records = round();
+
+    render(<SessionCanvas />);
+
+    expect(screen.queryByTestId("composer-status")).toBeNull();
+    // 会话级任务头与独立状态行已退役：改名保留也会在这里红。
+    expect(screen.queryByTestId("task-summary")).toBeNull();
+    expect(screen.queryByTestId("status-row")).toBeNull();
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在思考");
+  });
+
+  it("三轮各一个父行，不复用会话级任务头", () => {
+    const records: EventRecord[] = [];
+    let seq = 0;
+    for (const turn of [1, 2, 3]) {
+      records.push(record("turn/start", seq++, { turn_id: `t${turn}` }));
+      records.push(record("user/message", seq++, { content: `第${turn}轮`, source: { kind: "user" } }));
+      records.push(
+        record("model/response", seq++, { step_id: `s${turn}`, blocks: [{ type: "text", text: "好" }] }),
+      );
+      records.push(record("turn/end", seq++, { turn_id: `t${turn}`, steps: 1, tool_calls: 0 }));
+    }
     mount(records);
 
-    expect(
-      screen.getByTestId("task-summary").querySelector("button[aria-expanded]"),
-    ).toBeNull();
-    expect(screen.getByTestId("tool-row")).toBeInTheDocument();
+    const groups = screen.getAllByTestId("turn-group");
+    expect(groups).toHaveLength(3);
+    // 父行恒在轮尾：最后一轮之后不再有会话级汇总行。
+    expect(screen.queryByTestId("task-summary")).toBeNull();
+  });
+
+  it("awaiting 超 10s 的等待提示是中性色，被打断尝试仍是琥珀", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const records = [
+      record("turn/start", 0, {}),
+      record("model/request", 1, { step_id: "s1" }),
+      record("model/attempt", 2, {
+        step_id: "s1",
+        status: "error",
+        partial_blocks: [{ type: "text", text: "半截" }],
+      }),
+    ];
+    useAppStore.setState({
+      currentSessionId: "s-test",
+      nowMs: 20_000,
+      projection: { lastSeq: 2, records, foldedTurns: 0 },
+    });
+
+    render(<SessionCanvas />);
+
+    const hint = screen.getByTestId("status-hint");
+    expect(hint.className).toContain("text-fg-muted");
+    expect(hint.className).not.toContain("text-amber");
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在等待模型响应");
+
+    fireEvent.click(
+      screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
+    );
+    expect(screen.getByTestId("attempt-row").className).toContain("text-amber-300");
   });
 
   it("原始状态码只在调试开关打开时出现", () => {
     useAppStore.setState({
       settings: {
         ...structuredClone(DEFAULT_SETTINGS),
-        display: { ...DEFAULT_SETTINGS.display, autoCollapse: false, showCodes: true },
+        display: { ...DEFAULT_SETTINGS.display, showCodes: true },
       },
     });
     const records = round();
     mount(records);
+    fireEvent.click(
+      screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
+    );
 
     // 调试码用中性对调配色，两主题都保持高对比。
     expect(screen.getByTestId("fence-code")).toHaveTextContent("WRITE_WITHOUT_READ");
@@ -195,7 +260,6 @@ describe("SessionCanvas", () => {
     useAppStore.setState({
       settings: {
         ...structuredClone(DEFAULT_SETTINGS),
-        display: { ...DEFAULT_SETTINGS.display, autoCollapse: false },
       },
       currentSessionId: "s-test",
       projection: {
@@ -229,6 +293,10 @@ describe("SessionCanvas", () => {
     // 用户消息仍用单一底色块区分说话人。
     expect(user?.className).toContain("bg-surface-raised");
     expect(user?.className).toContain("rounded-md");
+
+    fireEvent.click(
+      screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
+    );
 
     for (const testId of ["retry-row", "attempt-row", "command-result"]) {
       const node = screen.getByTestId(testId);

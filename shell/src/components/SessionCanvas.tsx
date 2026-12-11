@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { deriveFileChanges } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
 import { derivePhase } from "../core/phases";
+import { groupCanvas } from "../core/groups";
 import { visibleCanvas, type TranscriptRow } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
@@ -13,12 +14,11 @@ import FenceCard from "./FenceCard";
 import GoalBanner from "./GoalBanner";
 import MemoryBadge from "./MemoryBadge";
 import MessageText from "./MessageText";
-import ProcessRow from "./ProcessRow";
 import ReasoningRow from "./ReasoningRow";
-import StatusRow from "./StatusRow";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
 import TrajectoryView from "./TrajectoryView";
+import TurnGroup from "./TurnGroup";
 import TurnRoundDivider from "./TurnRoundDivider";
 
 type CanvasTab = "conversation" | "events" | "trajectory";
@@ -38,68 +38,6 @@ function endLabel(reason: string | null, code: string | null): string {
   }
 }
 
-type TaskSummary = Extract<TranscriptRow, { kind: "task-summary" }>;
-
-interface TaskSummaryRowProps {
-  row: TaskSummary;
-  nowMs: number;
-  /** 自动折叠关闭时任务头只是统计条，不承担收起/展开。 */
-  collapsible: boolean;
-  expanded: boolean;
-  onToggle: () => void;
-}
-
-/** 任务头：整个会话一个，永远在最前；收起的是全部过程行，消息与回答不受影响。 */
-function TaskSummaryRow({ row, nowMs, collapsible, expanded, onToggle }: TaskSummaryRowProps) {
-  const elapsed =
-    row.startedAt === null
-      ? null
-      : Math.max(0, Math.floor((nowMs - Date.parse(row.startedAt)) / 1000));
-  const label = row.running ? "进行中" : "已完成";
-  const timing = row.running
-    ? elapsed === null
-      ? null
-      : `${elapsed}s…`
-    : row.durationS === null
-      ? null
-      : `用时 ${row.durationS}s`;
-  const stats = [
-    row.stats.editedFiles > 0 ? `已编辑 ${row.stats.editedFiles} 个文件` : null,
-    row.stats.readFiles > 0 ? `已读取 ${row.stats.readFiles} 个文件` : null,
-    row.stats.commands > 0 ? `已执行 ${row.stats.commands} 条命令` : null,
-  ]
-    .filter((item): item is string => item !== null)
-    .join(" · ");
-
-  return (
-    <ProcessRow
-      testId="task-summary"
-      data={{ running: row.running }}
-      collapsible={collapsible}
-      toggleLabel={expanded ? "收起过程行" : "展开过程行"}
-      expanded={expanded}
-      onToggle={onToggle}
-      summary={
-        <>
-          <span>{label}</span>
-          {timing === null ? null : (
-            <span data-testid="task-timing" className="tabular-nums">
-              · {timing}
-            </span>
-          )}
-          <span>· {row.steps} 步</span>
-          <span>· {row.toolCalls} 次工具调用</span>
-          {stats === "" ? null : (
-            <span data-testid="task-stats" className="w-full text-xs tabular-nums text-fg-muted">
-              {stats}
-            </span>
-          )}
-        </>
-      }
-    />
-  );
-}
-
 export default function SessionCanvas() {
   const sessionId = useAppStore((state) => state.currentSessionId);
   const sessions = useAppStore((state) => state.sessions);
@@ -108,8 +46,6 @@ export default function SessionCanvas() {
   const connection = useAppStore((state) => state.connection);
   const pending = useAppStore((state) => state.pending);
   const nowMs = useAppStore((state) => state.nowMs);
-  const taskExpanded = useAppStore((state) => state.taskExpanded);
-  const toggleTask = useAppStore((state) => state.toggleTask);
   const openRightRail = useAppStore((state) => state.openRightRail);
   const setActiveFile = useAppStore((state) => state.setActiveFile);
   const commandResults = useAppStore((state) => state.commandResults);
@@ -118,13 +54,21 @@ export default function SessionCanvas() {
   const stopReplay = useAppStore((state) => state.stopReplay);
   const setReplaySpeed = useAppStore((state) => state.setReplaySpeed);
   const selectTool = useAppStore((state) => state.selectTool);
-  const autoCollapse = useAppStore((state) => state.settings.display.autoCollapse);
   const showCodes = useAppStore((state) => state.settings.display.showCodes);
   const shownRecords = replay.active
     ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
     : projection.records;
-  const fold = autoCollapse && !taskExpanded;
-  const view = visibleCanvas({ ...projection, records: shownRecords }, baseline, fold);
+  const view = visibleCanvas({ ...projection, records: shownRecords }, baseline);
+  const [openTurns, setOpenTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
+  const entries = groupCanvas(view.rows, openTurns);
+  const toggleTurn = (turn: number) => {
+    setOpenTurns((current) => {
+      const next = new Set(current);
+      if (next.has(turn)) next.delete(turn);
+      else next.add(turn);
+      return next;
+    });
+  };
   const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
   const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
   const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
@@ -150,17 +94,12 @@ export default function SessionCanvas() {
         : [],
     ),
   );
-  // 只有「没有配对的工具卡」才算游离围栏；被任务头收起的过程行不是游离。
+  // 只有「没有配对的工具卡」才算游离围栏；被轮折叠收起的过程行不是游离。
   const detachedFences = fences.filter(
     (fence) => fence.callId === null || !knownCallIds.has(fence.callId),
   );
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const phase = derivePhase(projection.records, decidedApprovals);
-  const phaseRecord =
-    phase?.seq === null || phase?.seq === undefined
-      ? undefined
-      : projection.records.find((record) => record.seq === phase.seq);
-  const sinceMs = phaseRecord === undefined ? null : Date.parse(phaseRecord.ts);
   const session = sessions.find((item) => item.session_id === sessionId);
   const title = session?.title;
   const sessionStatus = session?.status;
@@ -181,6 +120,119 @@ export default function SessionCanvas() {
   useEffect(() => {
     if (tab !== "trajectory" && replay.active) stopReplay();
   }, [tab, replay.active, stopReplay]);
+
+  useEffect(() => {
+    setOpenTurns(new Set<number>());
+  }, [sessionId]);
+
+  const renderRow = (row: TranscriptRow, index: number): ReactNode =>
+    row.kind === "error" ? (
+      <div
+        key={`error-${row.seq}`}
+        data-testid="error-row"
+        data-code={row.code}
+        className="rounded border border-red-900 bg-red-950/40 px-3 py-2 text-xs text-red-300"
+      >
+        {row.code}
+        {row.text === "" ? null : `：${row.text}`}
+      </div>
+    ) : row.kind === "reasoning" ? (
+      <ReasoningRow
+        key={`reasoning-${row.seq}`}
+        text={row.text}
+        running={row.running}
+        seq={row.seq}
+        nowMs={nowMs}
+      />
+    ) : row.kind === "tool" ? (
+      <Fragment key={`tool-${row.seq}`}>
+        <ToolRow card={row.card} diff={changes.byCall.get(row.card.callId)} />
+        {(fencesByCall.get(row.card.callId) ?? []).map((fence) => (
+          <FenceCard key={`fence-${fence.seq}`} fence={fence} showCode={showCodes} />
+        ))}
+      </Fragment>
+    ) : row.kind === "goal-round" ? (
+      <TurnRoundDivider key={`goal-round-${row.seq}`} round={row.round} cap={row.cap} />
+    ) : row.kind === "artifact" ? (
+      <ArtifactCard key={`artifact-${row.seq}`} path={row.path} title={row.title} />
+    ) : row.kind === "attempt" ? (
+      <div
+        key={`attempt-${row.seq}`}
+        data-testid="attempt-row"
+        data-seq={row.seq}
+        className="whitespace-pre-wrap px-3 py-2 text-xs text-amber-300"
+      >
+        <span className="text-amber-500">这次尝试被打断（部分内容）</span>
+        <div className="mt-1">{row.text}</div>
+      </div>
+    ) : row.kind === "retry" ? (
+      <div
+        key={`retry-${row.seq}`}
+        data-testid="retry-row"
+        data-attempt={row.attempt}
+        className="px-3 py-2 text-xs text-fg-muted"
+      >
+        已重试（第 {row.attempt} 次）
+      </div>
+    ) : row.kind === "compaction" ? (
+      <CompactionRow key={`compaction-${row.seq}`} row={row} />
+    ) : row.kind === "context-error" ? (
+      <ContextBanner key={`context-error-${row.seq}`} code={row.code} detail={row.detail} />
+    ) : row.kind === "turn-group" ? null : (
+      <div
+        key={`message-${row.seq ?? index}`}
+        data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
+        data-role={row.role}
+        data-seq={row.seq ?? ""}
+        className={`whitespace-pre-wrap text-sm ${
+          row.role === "user" ? "rounded-md bg-surface-raised px-3 py-2 text-fg" : "text-fg"
+        }`}
+      >
+        {view.source === "snapshot" ? row.text : <MessageText text={row.text} onOpenFile={openFile} />}
+        {row.interrupted ? (
+          <span className="pl-2 text-xs text-amber-400">（被打断）</span>
+        ) : null}
+        {row.seq === null ? null : (
+          <button
+            data-testid="message-source"
+            data-seq={row.seq}
+            type="button"
+            className="ml-2 inline-flex min-h-6 items-center rounded px-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg"
+            onClick={() => {
+              if (row.seq !== null) jumpToEvent(row.seq);
+            }}
+          >
+            来源
+          </button>
+        )}
+      </div>
+    );
+
+  // 子行按轮收集，统一放进该轮父行的展开体：消息与围栏保持原位，不随折叠移动。
+  const childrenByTurn = new Map<number, ReactNode[]>();
+  const canvasRows = entries.map((entry, index) => {
+    if (entry.kind === "group-child") {
+      const bucket = childrenByTurn.get(entry.turn) ?? [];
+      bucket.push(renderRow(entry.row, index));
+      childrenByTurn.set(entry.turn, bucket);
+      return null;
+    }
+    if (entry.kind === "group-footer") {
+      return (
+        <TurnGroup
+          key={`turn-group-${entry.view.seq}`}
+          view={entry.view}
+          open={entry.open}
+          phase={phase}
+          nowMs={nowMs}
+          onToggle={() => toggleTurn(entry.view.turn)}
+        >
+          {childrenByTurn.get(entry.view.turn) ?? null}
+        </TurnGroup>
+      );
+    }
+    return renderRow(entry.row, index);
+  });
 
   return (
     <div data-testid="session-canvas" data-session-id={sessionId ?? ""} className="space-y-2">
@@ -320,106 +372,7 @@ export default function SessionCanvas() {
         </p>
       ) : null}
 
-      {tab === "conversation"
-        ? view.rows.map((row, index) =>
-            row.kind === "error" ? (
-              <div
-                key={`error-${row.seq}`}
-                data-testid="error-row"
-                data-code={row.code}
-                className="rounded border border-red-900 bg-red-950/40 px-3 py-2 text-xs text-red-300"
-              >
-                {row.code}
-                {row.text === "" ? null : `：${row.text}`}
-              </div>
-            ) : row.kind === "reasoning" ? (
-              <ReasoningRow key={`reasoning-${row.seq}`} text={row.text} running={row.running} seq={row.seq} />
-            ) : row.kind === "tool" ? (
-              <Fragment key={`tool-${row.seq}`}>
-                <ToolRow card={row.card} diff={changes.byCall.get(row.card.callId)} />
-                {(fencesByCall.get(row.card.callId) ?? []).map((fence) => (
-                  <FenceCard key={`fence-${fence.seq}`} fence={fence} showCode={showCodes} />
-                ))}
-              </Fragment>
-            ) : row.kind === "goal-round" ? (
-              <TurnRoundDivider key={`goal-round-${row.seq}`} round={row.round} cap={row.cap} />
-            ) : row.kind === "artifact" ? (
-              <ArtifactCard key={`artifact-${row.seq}`} path={row.path} title={row.title} />
-            ) : row.kind === "attempt" ? (
-              <div
-                key={`attempt-${row.seq}`}
-                data-testid="attempt-row"
-                data-seq={row.seq}
-                className="whitespace-pre-wrap px-3 py-2 text-xs text-amber-300"
-              >
-                <span className="text-amber-500">这次尝试被打断（部分内容）</span>
-                <div className="mt-1">{row.text}</div>
-              </div>
-            ) : row.kind === "task-summary" ? (
-              <TaskSummaryRow
-                key={`task-summary-${row.seq}`}
-                row={row}
-                nowMs={nowMs}
-                collapsible={autoCollapse}
-                expanded={taskExpanded || !autoCollapse}
-                onToggle={toggleTask}
-              />
-            ) : row.kind === "retry" ? (
-              <div
-                key={`retry-${row.seq}`}
-                data-testid="retry-row"
-                data-attempt={row.attempt}
-                className="px-3 py-2 text-xs text-fg-muted"
-              >
-                已重试（第 {row.attempt} 次）
-              </div>
-            ) : row.kind === "turn" ? (
-              <div
-                key={`turn-${row.seq}`}
-                data-testid="turn-row"
-                data-turn={row.turn}
-                data-seq={row.seq}
-                className="border-t border-neutral-800 pt-2 text-xs text-neutral-500"
-              >
-                轮 {row.turn}
-              </div>
-            ) : row.kind === "compaction" ? (
-              <CompactionRow key={`compaction-${row.seq}`} row={row} />
-            ) : row.kind === "context-error" ? (
-              <ContextBanner key={`context-error-${row.seq}`} code={row.code} detail={row.detail} />
-            ) : (
-              <div
-                key={`message-${row.seq ?? index}`}
-                data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
-                data-role={row.role}
-                data-seq={row.seq ?? ""}
-                className={`whitespace-pre-wrap text-sm ${
-                  row.role === "user"
-                    ? "rounded-md bg-surface-raised px-3 py-2 text-fg"
-                    : "text-fg"
-                }`}
-              >
-                {view.source === "snapshot" ? row.text : <MessageText text={row.text} onOpenFile={openFile} />}
-                {row.interrupted ? (
-                  <span className="pl-2 text-xs text-amber-400">（被打断）</span>
-                ) : null}
-                {row.seq === null ? null : (
-                  <button
-                    data-testid="message-source"
-                    data-seq={row.seq}
-                    type="button"
-                    className="ml-2 inline-flex min-h-6 items-center rounded px-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg"
-                    onClick={() => {
-                      if (row.seq !== null) jumpToEvent(row.seq);
-                    }}
-                  >
-                    来源
-                  </button>
-                )}
-              </div>
-            ),
-          )
-        : null}
+      {tab === "conversation" ? canvasRows : null}
 
       {tab === "conversation"
         ? detachedFences.map((fence) => (
@@ -443,10 +396,6 @@ export default function SessionCanvas() {
             </div>
           ))
         : null}
-
-      {tab === "conversation" && phase !== null ? (
-        <StatusRow view={phase} sinceMs={sinceMs} nowMs={nowMs} />
-      ) : null}
 
       {tab === "conversation"
         ? pending.map((message) => (

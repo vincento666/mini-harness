@@ -3,7 +3,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
-const SETTINGS_KEY = "shell:settings:1";
 const HEADERS = { Authorization: `Bearer ${WEB_TOKEN}` };
 const FIXTURE = "e2e/fixtures/v1-visual.json";
 const active = new Set<string>();
@@ -102,7 +101,9 @@ test("过程行：32px 摘要行、hover 升一档、引导线展开体", async 
   const { sessionId } = await seed(request, "ws-v1-visual");
   await runTurn(request, sessionId);
   await open(page, sessionId);
-  await page.getByTestId("task-summary").click();
+  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  // 展开把子行插到父行之前，指针可能正落在新出现的行上；静置态从移开指针开始量。
+  await page.mouse.move(0, 0);
 
   const toolSurface = page.getByTestId("tool-row-surface").last();
   const reasoningSurface = page.getByTestId("reasoning-row-surface").last();
@@ -130,17 +131,6 @@ test("过程行：32px 摘要行、hover 升一档、引导线展开体", async 
     expect(style["box-shadow"]).toBe("none");
     expect(style["background-color"]).toBe("rgba(0, 0, 0, 0)");
   }
-
-  // 任务头允许统计行换行：高度落在 [32, 72]。
-  const taskHeight = await height(page.getByTestId("task-summary-surface"));
-  expect(taskHeight).toBeGreaterThanOrEqual(32);
-  expect(taskHeight).toBeLessThanOrEqual(72);
-  // 统计行必须是摘要行内的第二行，不能挤回第一行。
-  const statsBox = await page.getByTestId("task-stats").boundingBox();
-  const timingBox = await page.getByTestId("task-timing").boundingBox();
-  expect(statsBox).not.toBeNull();
-  expect(timingBox).not.toBeNull();
-  expect(statsBox!.y).toBeGreaterThan(timingBox!.y + timingBox!.height - 1);
 
   const summary = page.getByTestId("tool-row-summary").last();
   const icon = toolSurface.locator('span[aria-hidden="true"]').first();
@@ -202,32 +192,14 @@ test("过程行：32px 摘要行、hover 升一档、引导线展开体", async 
   await expect.poll(async () => chevronIsAt90(chevron)).toBe(true);
 });
 
-test("正文层级与静态任务头：动作按钮不展开、命中区 ≥24px", async ({ page, request }) => {
-  await page.addInitScript(
-    ([key, value]) => localStorage.setItem(key, value),
-    [
-      SETTINGS_KEY,
-      JSON.stringify({
-        profiles: [],
-        defaults: { preset: "standard" },
-        display: { autoCollapse: false, theme: "system", showCodes: false },
-      }),
-    ] as const,
-  );
+test("正文层级：动作按钮不展开、命中区 ≥24px", async ({ page, request }) => {
   const { sessionId } = await seed(request, "ws-v1-visual-static");
   await runTurn(request, sessionId);
   await open(page, sessionId);
+  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
 
-  // 自动折叠关闭：任务头是静态统计条，没有 disclosure。
-  const taskRow = page.getByTestId("task-summary");
-  await expect(taskRow.locator("button[aria-expanded]")).toHaveCount(0);
-  const taskHeight = await height(page.getByTestId("task-summary-surface"));
-  expect(taskHeight).toBeGreaterThanOrEqual(32);
-  expect(taskHeight).toBeLessThanOrEqual(72);
-
-  // 时间用等宽数字。
-  await expect(page.getByTestId("task-timing")).toBeVisible();
-  const timing = await computed(page.getByTestId("task-timing"), ["font-variant-numeric"]);
+  // 时间用等宽数字：轮尾父行的元信息。
+  const timing = await computed(page.getByTestId("turn-group-meta"), ["font-variant-numeric"]);
   expect(timing["font-variant-numeric"]).toContain("tabular-nums");
 
   // 助手正文直接排在画布上；用户消息是一块单一底色。
@@ -283,7 +255,7 @@ test("正文层级与静态任务头：动作按钮不展开、命中区 ≥24px
 
 test("重试与被打断尝试不套卡片，琥珀文字保留", async ({ page }) => {
   await open(page, "feedfacefeedfacefeedfacefeedface");
-  await page.getByTestId("task-summary").click();
+  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
 
   for (const testId of ["retry-row", "attempt-row"]) {
     const node = page.getByTestId(testId);

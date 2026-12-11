@@ -22,7 +22,7 @@ function settingsWith(overrides: Partial<Settings> = {}): Settings {
       },
     ],
     defaults: { preset: "readonly", max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
-    display: { autoCollapse: true, theme: "system", showCodes: false },
+    display: { theme: "system", showCodes: false },
     ...overrides,
   };
 }
@@ -70,9 +70,14 @@ describe("SettingsPanel", () => {
     useAppStore.setState({ settings: settingsWith(), health: null });
     render(<SettingsPanel onClose={() => {}} />);
 
+    // 「对话流节点自动折叠」已退役：面板无开关，偏好键也不落盘。
+    expect(screen.queryByTestId("display-auto-collapse")).toBeNull();
+    expect(screen.queryByText(/自动折叠/)).toBeNull();
+
     fireEvent.change(screen.getByTestId("display-theme"), { target: { value: "dark" } });
     expect(useAppStore.getState().settings.display.theme).toBe("dark");
     expect(localStorage.getItem("shell:settings:1")).toContain('"theme":"dark"');
+    expect(localStorage.getItem("shell:settings:1")).not.toContain("autoCollapse");
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -105,7 +110,7 @@ describe("新建面板预填与自动折叠", () => {
     expect(screen.getByTestId("preset-readonly")).toHaveAttribute("data-active", "true");
   });
 
-  it("关闭自动折叠时轮末保留过程行，开启后折叠", () => {
+  it("画布按轮折叠，与设置里的显示偏好无关", () => {
     const records = [
       record("turn/start", 0),
       record("model/request", 1, { step_id: "s1" }),
@@ -116,17 +121,17 @@ describe("新建面板预填与自动折叠", () => {
     useAppStore.setState({
       currentSessionId: "s-test",
       projection: { lastSeq: 4, records, foldedTurns: 0 },
-      settings: settingsWith({ display: { autoCollapse: false, theme: "system", showCodes: false } }),
     });
     render(<SessionCanvas />);
-    expect(screen.getByTestId("tool-row")).toBeInTheDocument();
-    expect(screen.getByTestId("task-summary")).toBeInTheDocument();
+    expect(screen.queryByTestId("tool-row")).toBeNull();
+    expect(screen.getByTestId("turn-group")).toBeInTheDocument();
 
     act(() => {
-      useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "system", showCodes: false } }) });
+      fireEvent.click(
+        screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
+      );
     });
-    expect(screen.queryByTestId("tool-row")).toBeNull();
-    expect(screen.getByTestId("task-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("tool-row")).toBeInTheDocument();
   });
 });
 
@@ -141,13 +146,13 @@ describe("App 主题施加", () => {
   it("设置变化即时施加到根元素且不发请求", async () => {
     const request = vi.fn();
     vi.stubGlobal("fetch", request);
-    useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "dark", showCodes: false } }) });
+    useAppStore.setState({ settings: settingsWith({ display: { theme: "dark", showCodes: false } }) });
     render(<App />);
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
     expect(document.documentElement.style.colorScheme).toBe("dark");
 
     act(() => {
-      useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "light", showCodes: false } }) });
+      useAppStore.setState({ settings: settingsWith({ display: { theme: "light", showCodes: false } }) });
     });
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
     expect(request).not.toHaveBeenCalled();

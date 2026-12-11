@@ -22,7 +22,7 @@ describe("settings prefs", () => {
       JSON.stringify({
         profiles: [{ name: 1 }, { name: "ok", provider: "openrouter", model: "m", base_url: "", api_key_env: "K", proxy: "" }],
         defaults: { preset: "wild", max_steps: 1.5, window: -1, reserve: "x", workspace: 7 },
-        display: { autoCollapse: "yes", theme: "blue" },
+        display: { theme: "blue" },
       }),
     );
     const settings = loadSettings();
@@ -30,16 +30,18 @@ describe("settings prefs", () => {
       { name: "ok", provider: "openrouter", model: "m", base_url: "", api_key_env: "K", proxy: "" },
     ]);
     expect(settings.defaults).toEqual({ preset: "standard" });
-    expect(settings.display).toEqual({ autoCollapse: true, theme: "system", showCodes: false });
+    expect(settings.display).toEqual({ theme: "system", showCodes: false });
   });
 
   it("合法值读写往返", () => {
     const settings = {
       profiles: [{ name: "qwen", provider: "openrouter", model: "qwen/q", base_url: "https://x", api_key_env: "OPENROUTER_API_KEY", proxy: "" }],
       defaults: { preset: "readonly" as const, max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
-      display: { autoCollapse: false, theme: "dark" as const, showCodes: false },
+      display: { theme: "dark" as const, showCodes: false },
     };
     saveSettings(settings);
     expect(loadSettings()).toEqual(settings);
+    // 「对话流节点自动折叠」已退役：偏好键不许再写进 localStorage。
+    expect(localStorage.getItem(KEY)).not.toContain("autoCollapse");
   });
 });
