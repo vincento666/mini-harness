@@ -18,6 +18,9 @@ export default function Composer() {
   );
   const setDraft = useAppStore((state) => state.setDraft);
   const cancelling = useAppStore((state) => state.cancelling);
+  const resuming = useAppStore((state) => state.resuming);
+  const resumeError = useAppStore((state) => state.resumeError);
+  const resumeSession = useAppStore((state) => state.resumeSession);
   const projection = useAppStore((state) => state.projection);
   const replay = useAppStore((state) => state.replay);
   const usageRecords = replay.active
@@ -178,10 +181,29 @@ export default function Composer() {
         </p>
       ) : null}
       {ended ? (
-        <p data-testid="composer-ended" className="pb-2 text-xs text-neutral-500">
-          会话已结束（只读）
-        </p>
+        <div
+          data-testid="composer-ended"
+          className="flex flex-wrap items-center gap-2 pb-2 text-xs text-neutral-500"
+        >
+          <span>会话已结束（只读）</span>
+          <button
+            data-testid="composer-resume"
+            type="button"
+            disabled={resuming}
+            className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300 disabled:opacity-40"
+            onClick={() => {
+              if (currentSessionId !== null) void resumeSession(currentSessionId);
+            }}
+          >
+            {resuming ? "正在恢复…" : "继续此会话"}
+          </button>
+        </div>
       ) : null}
+      {resumeError === null ? null : (
+        <p data-testid="resume-error" className="pb-2 text-xs text-red-400">
+          {resumeError}
+        </p>
+      )}
       {composerError !== null ? (
         <p data-testid="composer-error" className="pb-2 text-xs text-red-400">
           {composerError}
@@ -192,7 +214,7 @@ export default function Composer() {
           {interactionError}
         </p>
       ) : null}
-      {pending !== null ? (
+      {pending !== null && !ended ? (
         <div
           data-testid={pending.kind === "approval" ? "approval-bar" : "question-bar"}
           data-id={pending.id}
@@ -272,7 +294,7 @@ export default function Composer() {
                       void submitAnswer(answer);
                     }
                   }}
-                  className="flex-1 rounded border border-amber-900 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 outline-none"
+                  className="flex-1 rounded border border-amber-900 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
                   placeholder="输入回答，Enter 提交"
                 />
                 <button
@@ -371,7 +393,7 @@ export default function Composer() {
               void submit();
             }
           }}
-          className="flex-1 resize-none rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm outline-none focus:border-neutral-500 disabled:opacity-40"
+          className="flex-1 resize-none rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm focus:border-neutral-500 disabled:opacity-40"
           placeholder={
             replay.active
               ? "回放中"
@@ -380,7 +402,7 @@ export default function Composer() {
                 : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
           }
         />
-        {running ? (
+        {ended ? null : running ? (
           <button
             data-testid="composer-stop"
             type="button"
@@ -394,7 +416,7 @@ export default function Composer() {
           <button
             data-testid="composer-send"
             type="button"
-            disabled={ended || replay.active || value.trim() === ""}
+            disabled={replay.active || value.trim() === ""}
             onClick={() => void submit()}
             className="rounded bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-900 disabled:opacity-40"
           >

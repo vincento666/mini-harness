@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { relativeTime } from "../core/time";
 import type { SessionEntry } from "../runtime/types";
 import { useAppStore } from "../stores/app";
 import NewSessionPanel from "./NewSessionPanel";
@@ -30,8 +31,15 @@ function groupByWorkspace(sessions: SessionEntry[]): Array<{
     );
 }
 
-export default function SessionSidebar() {
+interface Props {
+  /** 窄屏（<720px）下是否以覆盖层展开；宽屏始终常显。 */
+  open?: boolean;
+  onSelect?: () => void;
+}
+
+export default function SessionSidebar({ open = false, onSelect }: Props) {
   const sessions = useAppStore((state) => state.sessions);
+  const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
   const sessionsError = useAppStore((state) => state.sessionsError);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const selectSession = useAppStore((state) => state.selectSession);
@@ -45,7 +53,12 @@ export default function SessionSidebar() {
   return (
     <aside
       data-testid="session-sidebar"
-      className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-neutral-800 bg-neutral-950"
+      data-open={open}
+      className={`flex w-60 shrink-0 flex-col overflow-y-auto border-r border-neutral-800 bg-neutral-950 ${
+        open
+          ? "max-[719px]:fixed max-[719px]:inset-y-0 max-[719px]:left-0 max-[719px]:z-30 max-[719px]:shadow-xl"
+          : "max-[719px]:hidden"
+      }`}
     >
       <div className="flex items-center justify-between border-b border-neutral-800 p-3">
         <span className="text-sm font-medium">会话</span>
@@ -68,7 +81,12 @@ export default function SessionSidebar() {
       ) : null}
 
       {groups.length === 0 ? (
-        <p className="p-3 text-xs text-neutral-500">暂无会话</p>
+        <p
+          data-testid={sessionsLoaded ? undefined : "sessions-loading"}
+          className="p-3 text-xs text-neutral-500"
+        >
+          {sessionsLoaded ? "暂无会话" : "正在加载会话…"}
+        </p>
       ) : (
         groups.map((group) => (
           <section
@@ -89,12 +107,16 @@ export default function SessionSidebar() {
                     data-status={session.status}
                     data-selected={session.session_id === currentSessionId}
                     type="button"
-                    className={`flex w-full items-center gap-2 text-left text-sm ${
+                    title={session.title || session.session_id}
+                    className={`flex w-full items-center gap-2 py-1 text-left text-sm ${
                       session.session_id === currentSessionId
                         ? "text-neutral-100"
                         : "text-neutral-400"
                     }`}
-                    onClick={() => selectSession(session.session_id)}
+                    onClick={() => {
+                      selectSession(session.session_id);
+                      onSelect?.();
+                    }}
                   >
                     <span
                       data-testid={`session-status-${session.session_id}`}
@@ -102,8 +124,24 @@ export default function SessionSidebar() {
                         STATUS_STYLE[session.status] ?? "bg-neutral-500"
                       }`}
                     />
-                    <span className="truncate">{session.title || session.session_id}</span>
+                    <span className="min-w-0 flex-1 truncate">
+                      {session.title || session.session_id}
+                    </span>
+                    {session.turns > 0 ? (
+                      <span
+                        data-testid={`session-turns-${session.session_id}`}
+                        className="shrink-0 text-xs text-neutral-500"
+                      >
+                        {session.turns} 轮
+                      </span>
+                    ) : null}
                   </button>
+                  <p
+                    data-testid={`session-time-${session.session_id}`}
+                    className="pl-4 text-xs text-neutral-600"
+                  >
+                    {relativeTime(session.created_at, Date.now())}
+                  </p>
 
                   {session.status !== "ended" ? (
                     confirming === session.session_id ? (
@@ -137,7 +175,7 @@ export default function SessionSidebar() {
                       <button
                         data-testid={`session-close-${session.session_id}`}
                         type="button"
-                        className="pt-1 text-xs text-neutral-500 hover:text-neutral-300"
+                        className="py-1 text-xs text-neutral-500 hover:text-neutral-300"
                         onClick={() => setConfirming(session.session_id)}
                       >
                         关闭

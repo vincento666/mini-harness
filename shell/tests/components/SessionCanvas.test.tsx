@@ -29,6 +29,31 @@ describe("SessionCanvas", () => {
     });
   });
 
+  it("只读回放会话显示徽标", () => {
+    const records = [record("turn/start", 0, {})];
+    useAppStore.setState({
+      currentSessionId: "s-test",
+      sessions: [
+        {
+          session_id: "s-test",
+          title: "旧会话",
+          status: "ended",
+          workspace: "/w",
+          created_at: "2026-12-10T00:00:00Z",
+          last_seq: 0,
+          turns: 1,
+          parent_session_id: null,
+          depth: 0,
+        },
+      ],
+      projection: { lastSeq: 0, records, foldedTurns: 0 },
+    });
+
+    render(<SessionCanvas />);
+
+    expect(screen.getByTestId("readonly-badge")).toHaveTextContent("只读回放");
+  });
+
   it("assistant 消息被打断时渲染「被打断」标记", () => {
     const records = [
       record("turn/start", 0, {}),
@@ -152,6 +177,8 @@ describe("SessionCanvas", () => {
     const records = round();
     mount(records);
 
+    // 调试码用中性对调配色，两主题都保持高对比。
     expect(screen.getByTestId("fence-code")).toHaveTextContent("WRITE_WITHOUT_READ");
+    expect(screen.getByTestId("fence-code")).toHaveClass("text-neutral-100");
   });
 });

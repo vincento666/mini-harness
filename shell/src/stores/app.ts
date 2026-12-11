@@ -19,6 +19,7 @@ import {
   requestCommand,
   requestCreateSession,
   requestDeleteSession,
+  requestResume,
   requestSendMessage,
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
@@ -57,6 +58,8 @@ function messageOf(error: unknown): string {
 let activeStream: AbortController | null = null;
 let stopClock: (() => void) | null = null;
 let stopReplayTimer: (() => void) | null = null;
+/** 列表请求序号：轮询与删除后的刷新并发时，只允许最新一次结果落地。 */
+let sessionsRequest = 0;
 
 function stopStream(): void {
   activeStream?.abort();
@@ -71,6 +74,8 @@ interface AppState {
   tokenInvalid: boolean;
   error: string | null;
   sessions: SessionEntry[];
+  /** 首次列表请求是否已有结果（成功或失败）；用于区分「加载中」与「确实为空」。 */
+  sessionsLoaded: boolean;
   sessionsError: string | null;
   currentSessionId: string | null;
   createError: string | null;
@@ -91,6 +96,9 @@ interface AppState {
   commandResults: { id: number; name: string; ok: boolean; output: string }[];
   nextCommandResultId: number;
   cancelling: boolean;
+  /** 已结束会话正在请求续聊；按钮据此禁用，避免重复提交。 */
+  resuming: boolean;
+  resumeError: string | null;
   selectedToolCallId: string | null;
   interactionError: string | null;
   pending: PendingMessage[];
@@ -118,6 +126,7 @@ interface AppState {
   loadCommands: () => Promise<void>;
   runCommand: (text: string) => Promise<"done" | "queued" | "unknown" | "error" | "no-session">;
   cancelTurn: () => Promise<"cancelled" | "idle" | "error" | "no-session">;
+  resumeSession: (sessionId: string) => Promise<"ok" | "busy" | "not-found" | "error" | "no-session">;
   selectTool: (callId: string | null) => void;
   startReplay: () => void;
   stopReplay: () => void;
@@ -174,8 +183,11 @@ export const useAppStore = create<AppState>((set, get) => {
     void (async () => {
       try {
         const snapshot = await loadSnapshot(sessionId, controller.signal);
-        if (controller.signal.aborted || snapshot === null) return;
-        set({ baseline: { lastSeq: snapshot.last_seq, rows: snapshotRows(snapshot.messages) } });
+        if (controller.signal.aborted) return;
+        // 没有首帧 snapshot 只是没有基线，不阻塞第二段全量回放。
+        if (snapshot !== null) {
+          set({ baseline: { lastSeq: snapshot.last_seq, rows: snapshotRows(snapshot.messages) } });
+        }
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof UnauthorizedError) {
@@ -234,6 +246,7 @@ export const useAppStore = create<AppState>((set, get) => {
   tokenInvalid: false,
   error: null,
   sessions: [],
+  sessionsLoaded: false,
   sessionsError: null,
   currentSessionId: null,
   createError: null,
@@ -252,6 +265,8 @@ export const useAppStore = create<AppState>((set, get) => {
   commandResults: [],
   nextCommandResultId: 1,
   cancelling: false,
+  resuming: false,
+  resumeError: null,
   selectedToolCallId: null,
   interactionError: null,
   pending: [],
@@ -298,17 +313,21 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   async loadSessions() {
+    const requestId = (sessionsRequest += 1);
     try {
       const sessions = await listSessions();
-      set({ sessions, sessionsError: null });
+      // 旧响应晚到会把手上的 ended/idle 覆盖回去，直接丢弃。
+      if (requestId !== sessionsRequest) return;
+      set({ sessions, sessionsLoaded: true, sessionsError: null });
     } catch (error) {
+      if (requestId !== sessionsRequest) return;
       if (error instanceof UnauthorizedError) {
         clearToken();
         set({ phase: "no-token", tokenInvalid: true, sessions: [], currentSessionId: null });
         return;
       }
       // 刷新失败不清空已渲染列表，只在顶部提示。
-      set({ sessionsError: messageOf(error) });
+      set({ sessionsLoaded: true, sessionsError: messageOf(error) });
     }
   },
 
@@ -334,6 +353,8 @@ export const useAppStore = create<AppState>((set, get) => {
       unreadRows: 0,
       commandResults: [],
       cancelling: false,
+      resuming: false,
+      resumeError: null,
       selectedToolCallId: null,
       interactionError: null,
       rightRailOpen: rail.open,
@@ -369,6 +390,8 @@ export const useAppStore = create<AppState>((set, get) => {
         unreadRows: 0,
         commandResults: [],
         cancelling: false,
+        resuming: false,
+        resumeError: null,
         selectedToolCallId: null,
         interactionError: null,
         rightRailOpen: rail.open,
@@ -560,6 +583,44 @@ export const useAppStore = create<AppState>((set, get) => {
         return "error";
       }
       set({ composerError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async resumeSession(sessionId) {
+    // 同一次只能有一个恢复请求：重入直接忽略，避免第二次 409 覆盖已成功状态。
+    if (get().currentSessionId !== sessionId || get().resuming) return "no-session";
+    set({ resuming: true, resumeError: null });
+    try {
+      const resumed = await requestResume(sessionId);
+      set((state) => ({
+        sessions: state.sessions.map((session) =>
+          session.session_id === sessionId ? resumed : session,
+        ),
+        resuming: false,
+      }));
+      // 等待期间用户可能已经切走：绝不能把旧会话的流重新接到新画布上。
+      if (get().currentSessionId !== sessionId) return "no-session";
+      // 条目已转 idle，startStream 会走「活会话两段式」，与打开 idle 会话完全同路径。
+      startStream(sessionId);
+      return "ok";
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        stopStream();
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true, baseline: null, resuming: false });
+        return "error";
+      }
+      const code = error instanceof ApiError ? error.code : "";
+      if (code === "SESSION_BUSY") {
+        set({ resuming: false, resumeError: "会话仍在运行，无法恢复" });
+        return "busy";
+      }
+      if (code === "SESSION_NOT_FOUND") {
+        set({ resuming: false, resumeError: "宿主里找不到这个会话" });
+        return "not-found";
+      }
+      set({ resuming: false, resumeError: messageOf(error) });
       return "error";
     }
   },

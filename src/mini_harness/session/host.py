@@ -721,6 +721,9 @@ def resume_session(
         handle.status = SESSION_IDLE
         handle.stopping = False
         handle.ended_by_failure = False
+        # close_session 会把活流标记成已收尾；不清掉它，resume 后的 /events 会立刻
+        # `stream/end: session_ended`，新轮回答永远到不了界面。
+        handle.stream_ended = False
         handle.queue.clear()
         return handle
     if session_id not in state.index:

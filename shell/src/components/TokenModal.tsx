@@ -30,7 +30,7 @@ export default function TokenModal() {
           autoFocus
           value={value}
           onChange={(event) => setValue(event.target.value)}
-          className="w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm outline-none focus:border-neutral-500"
+          className="w-full rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm focus:border-neutral-500"
           placeholder="minihns web token"
         />
         <button

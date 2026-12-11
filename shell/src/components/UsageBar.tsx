@@ -29,7 +29,7 @@ export default function UsageBar({ records }: Props) {
         <button
           type="button"
           data-testid="usage-toggle"
-          className="flex flex-wrap items-center gap-x-3 text-left hover:text-neutral-300"
+          className="flex flex-wrap items-center gap-x-3 py-1 text-left hover:text-neutral-300"
           onClick={() => setOpen((value) => !value)}
         >
           <span>

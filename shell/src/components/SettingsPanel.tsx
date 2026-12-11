@@ -38,7 +38,7 @@ function Field({
         type={type}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs outline-none focus:border-neutral-500"
+        className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs focus:border-neutral-500"
       />
     </label>
   );

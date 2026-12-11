@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Composer from "./components/Composer";
 import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
@@ -23,7 +23,11 @@ export default function App() {
   const loadSessions = useAppStore((state) => state.loadSessions);
   const watchSessions = useAppStore((state) => state.watchSessions);
   const theme = useAppStore((state) => state.settings.display.theme);
+  const rightRailOpen = useAppStore((state) => state.rightRailOpen);
+  const toggleRightRail = useAppStore((state) => state.toggleRightRail);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** 窄屏左栏默认收起；宽屏下该状态不生效（类名只在 max-[719px] 生效）。 */
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
     applyTheme(theme);
@@ -100,9 +104,29 @@ export default function App() {
   }
 
   return (
-    <div data-testid="app-ready" className="flex h-screen bg-neutral-950 text-neutral-100">
-      <SessionSidebar />
-      <main className="flex flex-1 flex-col overflow-hidden">
+    <div data-testid="app-ready" className="relative flex h-screen bg-neutral-950 text-neutral-100">
+      {sidebarOpen ? (
+        <button
+          type="button"
+          data-testid="sidebar-backdrop"
+          aria-label="关闭会话栏"
+          className="fixed inset-0 z-20 hidden bg-black/40 max-[719px]:block"
+          onClick={() => setSidebarOpen(false)}
+        />
+      ) : null}
+      <SessionSidebar open={sidebarOpen} onSelect={() => setSidebarOpen(false)} />
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="hidden items-center gap-2 border-b border-neutral-800 px-3 py-1 max-[719px]:flex">
+          <button
+            type="button"
+            data-testid="sidebar-toggle"
+            aria-expanded={sidebarOpen}
+            className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            会话
+          </button>
+        </div>
         <div
           ref={scrollRef}
           data-testid="canvas-scroll"
@@ -142,6 +166,15 @@ export default function App() {
         {currentSessionId === null ? null : <TodoDock />}
         {currentSessionId === null ? null : <Composer />}
       </main>
+      {rightRailOpen ? (
+        <button
+          type="button"
+          data-testid="rail-backdrop"
+          aria-label="关闭工具栏"
+          className="absolute inset-0 z-20 hidden bg-black/40 max-[999px]:block"
+          onClick={() => toggleRightRail()}
+        />
+      ) : null}
       <RightRail />
     </div>
   );
