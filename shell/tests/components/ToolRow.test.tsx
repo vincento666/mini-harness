@@ -33,7 +33,7 @@ describe("ToolRow", () => {
   });
 
   it("折叠显示摘要，展开显示参数与结果", () => {
-    render(<ToolRow card={card()} seq={1} />);
+    render(<ToolRow card={card()} />);
     expect(screen.getByTestId("tool-row")).toHaveTextContent("命令已执行");
     expect(screen.getByTestId("tool-row")).not.toHaveTextContent("a.ts");
 
@@ -42,7 +42,7 @@ describe("ToolRow", () => {
   });
 
   it("详情按钮只设置右栏选中项，不展开", () => {
-    render(<ToolRow card={card({ status: "failed", summary: "命令执行失败" })} seq={1} />);
+    render(<ToolRow card={card({ status: "failed", summary: "命令执行失败" })} />);
     expect(screen.getByTestId("tool-row")).toHaveAttribute("data-status", "failed");
     fireEvent.click(screen.getByTestId("tool-details"));
     expect(useAppStore.getState().selectedToolCallId).toBe("c1");
@@ -50,7 +50,7 @@ describe("ToolRow", () => {
   });
 
   it("取消态有独立标记", () => {
-    render(<ToolRow card={card({ status: "cancelled", cancelled: true })} seq={1} />);
+    render(<ToolRow card={card({ status: "cancelled", cancelled: true })} />);
     expect(screen.getByTestId("tool-row")).toHaveAttribute("data-status", "cancelled");
   });
 });

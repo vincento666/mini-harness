@@ -340,7 +340,7 @@ export default function SessionCanvas() {
               <ReasoningRow key={`reasoning-${row.seq}`} text={row.text} running={row.running} seq={row.seq} />
             ) : row.kind === "tool" ? (
               <Fragment key={`tool-${row.seq}`}>
-                <ToolRow card={row.card} seq={row.seq} diff={changes.byCall.get(row.card.callId)} />
+                <ToolRow card={row.card} diff={changes.byCall.get(row.card.callId)} />
                 {(fencesByCall.get(row.card.callId) ?? []).map((fence) => (
                   <FenceCard key={`fence-${fence.seq}`} fence={fence} showCode={showCodes} />
                 ))}
