@@ -23,7 +23,7 @@
 
 ## 5. 浏览器几何判据
 
-- [ ] 5.1 写 `e2e/v1-visual.spec.ts`：32–36px、无边框、无阴影、6px 圆角、静置透明、hover 只改容器底与摘要色（含「悬停展开体不提亮摘要」反向断言）、展开体 1px 引导线 + 24px 缩进 + 无圆角、chevron 90°（`poll`）、reduced-motion `0s`、助手正文透明、动作按钮 ≥24px 且不展开
+- [x] 5.1 写 `e2e/v1-visual.spec.ts`：32–36px、无边框、无阴影、6px 圆角、静置透明、hover 只改容器底与摘要色（含「悬停展开体不提亮摘要」反向断言）、展开体 1px 引导线 + 24px 缩进 + 无圆角、chevron 90°（`poll`）、reduced-motion `0s`、助手正文透明、动作按钮 ≥24px 且不展开
 - [ ] 5.2 跑 `npx vitest run`、`npm run typecheck`、`bash scripts/shell-gates.sh` 全绿；跑 `e2e/v1-visual.spec.ts` 绿
 
 ## 6. 收尾

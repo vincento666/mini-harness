@@ -82,11 +82,15 @@ function TaskSummaryRow({ row, nowMs, collapsible, expanded, onToggle }: TaskSum
       summary={
         <>
           <span>{label}</span>
-          {timing === null ? null : <span data-testid="task-timing">· {timing}</span>}
+          {timing === null ? null : (
+            <span data-testid="task-timing" className="tabular-nums">
+              · {timing}
+            </span>
+          )}
           <span>· {row.steps} 步</span>
           <span>· {row.toolCalls} 次工具调用</span>
           {stats === "" ? null : (
-            <span data-testid="task-stats" className="w-full">
+            <span data-testid="task-stats" className="w-full text-xs tabular-nums text-fg-muted">
               {stats}
             </span>
           )}
