@@ -17,6 +17,18 @@ export default {
         red: Object.fromEntries(
           shades.map((shade) => [shade, `rgb(var(--r-${shade}) / <alpha-value>)`]),
         ),
+        // 语义角色：过程行、正文与新控件只认这一层，两主题换值不换名。
+        surface: "rgb(var(--surface) / <alpha-value>)",
+        "surface-raised": "rgb(var(--surface-raised) / <alpha-value>)",
+        "surface-hover": "rgb(var(--surface-hover) / <alpha-value>)",
+        line: "rgb(var(--line) / <alpha-value>)",
+        "line-strong": "rgb(var(--line-strong) / <alpha-value>)",
+        fg: "rgb(var(--fg) / <alpha-value>)",
+        "fg-secondary": "rgb(var(--fg-secondary) / <alpha-value>)",
+        "fg-muted": "rgb(var(--fg-muted) / <alpha-value>)",
+      },
+      fontFamily: {
+        sans: ["var(--font-sans)"],
       },
     },
   },

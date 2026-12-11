@@ -40,6 +40,16 @@
   --r-800: 153 27 27;
   --r-900: 127 29 29;
   --r-950: 69 10 10;
+
+  /* 语义角色：组件只认这一层，色阶只在上面一处维护。 */
+  --surface: var(--n-950);
+  --surface-raised: var(--n-900);
+  --surface-hover: 31 31 31;
+  --line: 45 45 45;
+  --line-strong: var(--n-700);
+  --fg: var(--n-100);
+  --fg-secondary: var(--n-400);
+  --fg-muted: var(--n-500);
 }
 
 :root[data-theme="light"] {
@@ -77,11 +87,28 @@
   --r-800: 153 27 27;
   --r-900: 220 38 38;
   --r-950: 254 242 242;
+
+  --surface: var(--n-950);
+  --surface-raised: var(--n-900);
+  --surface-hover: 240 240 240;
+  --line: 226 226 226;
+  --line-strong: var(--n-700);
+  --fg: var(--n-100);
+  --fg-secondary: var(--n-500);
+  --fg-muted: var(--n-600);
+}
+
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
 
 body {
-  background-color: rgb(var(--n-950));
-  color: rgb(var(--n-100));
+  background-color: rgb(var(--surface));
+  color: rgb(var(--fg));
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 /* 键盘焦点必须可见：`outline-none` 不得单独使用（tests/theme-contrast.test.ts 守门）。 */
