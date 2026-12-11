@@ -935,3 +935,53 @@
 - Next use: 变异存活先三问——改法是否等价、判据是否只测了正向、状态是否被另一处清理掩盖；确认是可观察行为差异后再补测试，等价改法直接换变异点。
 
 
+
+### L-169 续聊类「重开活流」要清宿主侧的收尾位
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-11
+- Context: 壳侧 resume 成功、日志里新轮 `turn/end` 也落了盘，但界面永远收不到帧：`close_session` 把 `handle.stream_ended` 置真，`resume_session` 只重置了 status/stopping/ended_by_failure，`/events` 一连上就发 `stream/end: session_ended`。
+- Evidence: `tests/test_cli_host_history.py::test_resume_same_process_keeps_the_live_stream_open`（删掉 `handle.stream_ended = False` 即红）；UAT U2 初判 FAIL 的 `curl -N` 证据。
+- Next use: 任何「结束→重新打开」的资源，列一份「结束态标记」清单，重开时逐项复位，并用「连上后不立刻收到终止帧」的判据守住。
+
+### L-170 对比度判据要按真实合成背景算
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-11
+- Context: token 对 `--n-950` 都过 4.5，但列表项的半透明底色 `--n-900/50` 合成出更亮的表面，深色时间戳在上面只有 4.42；单背景判据给了假绿。
+- Evidence: `shell/tests/theme-contrast.test.ts` 现在同时校验「页面底」与「`--n-900` 50% 叠加」两种表面；UAT U7 复验最低 4.80。
+- Next use: 文本对比度判据至少覆盖「页面底 + 卡片/列表合成底」两种表面；改色时先跑判据再谈观感。
+
+### L-171 E2E 清理会话别用 DELETE 重试风暴
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-11
+- Context: 轮在跑时 `DELETE /sessions/{id}` 是 409；用 20 次 DELETE 轮询把宿主 120 次/分的变更限流打满，后续 spec 的删除请求直接 429，表现为「删除后列表不转 ended」的假失败。
+- Evidence: `shell/e2e/s4-history.spec.ts` 的 `close()` 改为「DELETE 一次 → cancel → GET 轮询到非 running（GET 不限流）→ DELETE 一次」后，37 条 E2E 全绿。
+- Next use: E2E 清理用 GET 做等待、变更请求只发必要次数；超限错误先查是不是自己的重试打满的。
+
+### L-172 手动跑 Playwright 前必须重新构建 dist
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-11
+- Context: 直接用 `npx playwright test` 跑的是 `shell/dist` 旧产物，源码已改但 E2E 仍按旧行为判红/判绿，浪费了两轮排查。
+- Evidence: `playwright.config.ts` 的 webServer 静态目录是 `shell/dist`；`scripts/shell-gates.sh` 会先 build。补跑 `npm run build` 后同一 spec 立即转绿。
+- Next use: 单跑 E2E 前固定 `npm run build`，或把 build 放进 npm script；看到「改了没反应」先怀疑 dist 未重建。
+
+### L-173 列表类请求要有序号守卫
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-11
+- Context: 5s 轮询与「删除/续聊后的立即刷新」并发时，旧响应晚到会把 `ended/idle` 覆盖回旧值，界面看起来「删除没生效」。
+- Evidence: `shell/src/stores/app.ts` 的 `sessionsRequest` 序号；E2E 删除后列表转 ended 的稳定性提升。
+- Next use: 任何「定时刷新 + 动作后刷新」的列表都加请求序号，只让最新一次落地。

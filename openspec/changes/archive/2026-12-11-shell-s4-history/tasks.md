@@ -37,7 +37,7 @@
 
 ## 6. 收尾（固定四项）
 
-- [ ] 6.1 真实端点验收（真实 host + 真实模型：回放 ended 会话 → 继续此会话 → 续聊一轮；375/900 视口；两主题对比度采样；记录 `docs/verification/shell-s4-history-real-endpoint.md`）
-- [ ] 6.2 UAT 验收（独立代理跑与独立判决，非实现者；场次手册 `docs/verification/shell-s4-history-uat.md` 在 propose 时立骨架；需人的场次先问）
-- [ ] 6.3 变异测试一轮（记录 `docs/verification/shell-s4-history-mutation.md`；覆盖验证契约坏法清单 7 条）
-- [ ] 6.4 Learning Gate（教训写 `docs/lessons.md` 收件箱；可执行项带执行器，判断类一进一出）
+- [x] 6.1 真实端点验收（真实 host + 真实模型：回放 ended 会话 → 继续此会话 → 续聊一轮；375/900 视口；两主题对比度采样；记录 `docs/verification/shell-s4-history-real-endpoint.md`）
+- [x] 6.2 UAT 验收（独立代理跑与独立判决，非实现者；场次手册 `docs/verification/shell-s4-history-uat.md` 在 propose 时立骨架；需人的场次先问）
+- [x] 6.3 变异测试一轮（记录 `docs/verification/shell-s4-history-mutation.md`；覆盖验证契约坏法清单 7 条）
+- [x] 6.4 Learning Gate（教训写 `docs/lessons.md` 收件箱；可执行项带执行器，判断类一进一出）
