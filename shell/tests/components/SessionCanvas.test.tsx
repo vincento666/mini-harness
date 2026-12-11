@@ -152,6 +152,8 @@ describe("SessionCanvas", () => {
     const records = round();
     mount(records);
 
+    // 调试码用中性对调配色，两主题都保持高对比。
     expect(screen.getByTestId("fence-code")).toHaveTextContent("WRITE_WITHOUT_READ");
+    expect(screen.getByTestId("fence-code")).toHaveClass("text-neutral-100");
   });
 });

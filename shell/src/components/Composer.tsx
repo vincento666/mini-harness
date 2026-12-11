@@ -272,7 +272,7 @@ export default function Composer() {
                       void submitAnswer(answer);
                     }
                   }}
-                  className="flex-1 rounded border border-amber-900 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 outline-none"
+                  className="flex-1 rounded border border-amber-900 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
                   placeholder="输入回答，Enter 提交"
                 />
                 <button
@@ -371,7 +371,7 @@ export default function Composer() {
               void submit();
             }
           }}
-          className="flex-1 resize-none rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm outline-none focus:border-neutral-500 disabled:opacity-40"
+          className="flex-1 resize-none rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm focus:border-neutral-500 disabled:opacity-40"
           placeholder={
             replay.active
               ? "回放中"

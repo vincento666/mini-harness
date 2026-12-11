@@ -24,7 +24,7 @@ function Field({ id, label, value, onChange, placeholder }: FieldProps) {
       <span className="text-xs text-neutral-400">{label}</span>
       <input
         data-testid={`field-${id}`}
-        className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm outline-none focus:border-neutral-500"
+        className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm focus:border-neutral-500"
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
