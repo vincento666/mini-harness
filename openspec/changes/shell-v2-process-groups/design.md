@@ -41,7 +41,7 @@ type CanvasEntry =
 ```
 
 - 子行 = `reasoning` / `tool` / `attempt` / 静态 `retry`；消息、`goal-round`、`artifact`、`compaction`、`context-error`、`error` 是 `row` 条目，**永不折叠、永不移位**。
-- 顺序：按输入顺序产出该轮的 `row` 与 `group-child`，该轮最后产出 `group-footer`；`open=false` 时不产出子行条目，消息照旧。运行中的轮是最后一条，所以它的 footer 天然落在内容末尾（输入坞上方、左对齐、随内容滚动）。
+- 顺序：按输入顺序产出该轮的 `row` 与 `group-child`；渲染时把该轮子行**集中到轮尾的展开体里**（父行之前），消息留在原位、位置不变，`open=false` 时子行不渲染。运行中的轮是最后一条，所以它的 footer 天然落在内容末尾（输入坞上方、左对齐、随内容滚动）。
 - `open` 来自 `SessionCanvas` 的本地 `Set<turn>`；**所有轮默认不在集合内**（含运行中的最新轮）。点击 footer 切换。
 - 一轮若只有等待（`model/request` 后无 chunk）则没有子行，footer 仍在该轮末尾，标题为「正在等待模型响应」。
 
@@ -66,7 +66,7 @@ type CanvasEntry =
 1. 运行中且有工具在跑 → 该工具分类的运行标签（不看计数最高者）。
 2. 运行中、无工具、已有计数 → `结束态聚合 + ，正在思考下一步`。
 3. 运行中、无工具、无计数 → `正在分析请求`。
-4. 结束、0 类 → `已完成分析`；1 类 → 其结束标签；2 类 → `A和B`，第二标签以「已」开头时省略该「已」（例：`已执行命令和读取文件`）；3 类 → 逗号并列；>3 类 → 前三 + `等`。
+4. 结束、0 类 → `已完成分析`；1 类 → 其结束标签；2 类 → `A和B`，第二标签以「已」开头时省略该「已」（例：`已执行命令和读取文件`）；3 类 → `A、B和C`（最后一项用「和」）；>3 类 → 前三 + `等`。
 5. 分类排序：计数降序，同数按固定类序（read → search → write → edit → commands → subagents → plan → questions → tools）。
 6. 标题不含计数；`meta` = 运行中 `· {n}s···`，结束 `用时 {n}s · {steps} 步 · {toolCalls} 次工具调用` + 该轮文件/命令计数（零项省略），`tabular-nums`。
 
@@ -97,7 +97,7 @@ type CanvasEntry =
 
 - 父行是**轮尾**：子行容器在父行之前（展开时才出现），父行永远是该轮最后一条——运行中轮的父行因此紧贴输入坞上方。
 - 父行复用 `ProcessRow` 的几何，但**不**复用它的 disclosure 逻辑：父行始终有唯一 disclosure（含运行中）。
-- 竖线：展开体自身 `ml-6 + border-l + pl-3`，子行图标位于展开体左缘 + 12px（`pl-3`）；判据量「子行图标左缘 = 展开体左缘 + 12 ± 1」与「展开体 `borderLeftWidth === 1px`」。
+- 竖线：展开体自身 `ml-6 + border-l + pl-1`（子行自身 `px-2`），子行图标位于展开体左缘 + 12px 左右；判据量「子行图标左缘 = 展开体左缘 + 12 ± 1」与「展开体 `borderLeftWidth === 1px`」。
 - 子行图标：思考用木棉，工具用渲染意图符号；运行中扫光、定稿静态。
 - `data-testid`：`turn-group`（父行，轮尾）/ `turn-group-title` / `turn-group-surface` / `tool-row` / `reasoning-row` / `attempt-row` / `retry-row`（静态「已重试」）。
 
