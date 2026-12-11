@@ -15,7 +15,7 @@
 #### Scenario: 一轮一个父行
 
 - **WHEN** 同一会话跑完三轮，每轮有工具调用
-- **THEN** 画布只有三个 `turn-group` 父行，各自位于本轮第一条子行处；不存在会话级任务头，也不存在画布尾部的状态行
+- **THEN** 画布只有三个 `turn-group` 父行，各自位于本轮全部内容之后的轮尾；不存在会话级任务头，也不存在画布尾部的状态行
 
 #### Scenario: 所有轮默认折叠
 
@@ -52,10 +52,10 @@
 - **WHEN** 一轮在等首 token 时被 `POST /cancel` 打断，`turn/end` 到达
 - **THEN** composer 状态行立刻消失，该轮父行折叠为结束态标题，MUST NOT 残留「正在等待模型响应」
 
-#### Scenario: 压缩行与围栏不随折叠消失
+#### Scenario: 压缩行不随折叠消失
 
 - **WHEN** 折叠态下某轮含 `error/fence` 与 `compaction/summary`
-- **THEN** 围栏卡与压缩 checkpoint 行仍可见；它们不属于轮的子行
+- **THEN** 压缩 checkpoint 行仍可见（它是画布行，不属于轮的子行）；围栏卡随其工具子行折叠，展开该轮后紧跟在该工具卡之后出现，MUST NOT 飘到画布末尾
 
 ### Requirement: 过程行统一视觉
 
@@ -189,14 +189,14 @@
 
 该父行标题与运行中的子行标题 SHALL 扫光：低对比中性灰 `--fg-muted` ↔ `--fg-secondary`、1.6s 线性无限循环、`background-clip: text`，渐变端点 MUST 只引用中性语义变量，MUST NOT 引入色相；图标与 chevron MUST NOT 扫光。非活跃轮的父标题 SHALL 用 `--fg-muted` 且 MUST NOT 有动画。扫光 MUST 只作用于标题文字与运行中的字符图标槽，MUST NOT 作用于正文、消息、按钮。`prefers-reduced-motion: reduce` 时标题 SHALL 退回 `--fg-muted` 实色、字符图标去遮罩、木棉只渲染静态底层，`···` MUST 保留。
 
-每条标题前 SHALL 有 16px 图标：轮级父行图标取该轮主分类，思考子行与 composer 状态行用点阵木棉，工具子行用其渲染意图符号。展开后的子行图标 SHALL 对齐在同一条内缩 12px 的竖轴上（图标左缘 = 展开体左缘 + 12px）；展开体自身 1px 左边框 SHALL 与该竖轴平行，共同构成子行的竖向连接；该连接 MUST NOT 穿过消息与正文。点阵木棉 SHALL 为内联 SVG，`viewBox="0 0 106 102"`，六段轮廓路径与点阵参数 MUST 与 `docs/kapok-dot-icon.svg` 逐字一致（中央蕊、左右内瓣、左右外卷瓣、底部花托齐全），MUST NOT 用椭圆或逗号路径近似；固定 16px，静态底层不透明度 35%，运行中另有一层 85% 的高亮被移动遮罩裁切；整层 `aria-hidden`，同屏多个实例的 `pattern` / `clipPath` id MUST 互不相同。两套主题下标题文字与扫光两端对 `--surface` 的对比度 SHALL ≥ 4.5:1。
+每条标题前 SHALL 有 16px 图标：轮级父行与思考子行用点阵木棉，工具子行用其渲染意图符号。展开后的子行图标 SHALL 对齐在同一条内缩 12px 的竖轴上（图标左缘 = 展开体左缘 + 12px）；展开体自身 1px 左边框 SHALL 与该竖轴平行，共同构成子行的竖向连接；该连接 MUST NOT 穿过消息与正文。点阵木棉 SHALL 为内联 SVG，`viewBox="0 0 106 102"`，六段轮廓路径与点阵参数 MUST 与 `docs/kapok-dot-icon.svg` 逐字一致（中央蕊、左右内瓣、左右外卷瓣、底部花托齐全），MUST NOT 用椭圆或逗号路径近似；固定 16px，静态底层不透明度 35%，运行中另有一层 85% 的高亮被移动遮罩裁切；整层 `aria-hidden`，同屏多个实例的 `pattern` / `clipPath` id MUST 互不相同。两套主题下标题文字与扫光两端对 `--surface` 的对比度 SHALL ≥ 4.5:1。
 
 工具子行运行中标题 SHALL 为「相位词 · 工具名 · 参数摘要」，定稿后 SHALL 为「结束态标签 · 工具名」，参数摘要 MUST 移到展开体；`data-name` 恒为工具名。思考子行运行中标题 SHALL 为「正在思考 · {n}s···」（与 composer 状态行同一相位词），定稿 SHALL 为「已深度思考」；其展开体上限 141px、摘要跟随与定稿回退沿用既有行为。时长与 `···` MUST 带 `aria-hidden`，`aria-live="polite"` MUST 只挂在标题的状态词上。
 
 #### Scenario: 轮尾标题随相位换词
 
 - **WHEN** 一轮内相位依次为等首 token → 思考 → `bash` 运行 → 审批待决
-- **THEN** 该轮父行标题依次显示对应相位词，时长在同一相位内递增、换相位重新起算
+- **THEN** 该轮父行标题依次显示对应相位词，时长按整轮累计（`turn` 锚）持续递增，换相位不清零
 
 #### Scenario: 只有一个状态元素
 
