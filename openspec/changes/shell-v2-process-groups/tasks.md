@@ -17,18 +17,17 @@
 - [ ] 3.1 `tests/components/ToolRow.test.tsx`：运行中 `正在运行命令 · bash · {首行}`、定稿 `已执行命令 · bash`、展开体含参数、`data-name` 恒 `bash`；先红 → 改 `ToolRow` 标题分支转绿
 - [ ] 3.2 `ReasoningRow`：标题 `正在思考 · {n}s···` / `已深度思考`，图标槽放木棉；静态 `retry-row` 保留为子行；转绿
 
-## 4. composer 状态行
+## 4. 父行即状态行
 
-- [ ] 4.1 写 `tests/components/ComposerStatus.test.tsx`：六种相位换词、无相位不渲染、时长 `aria-hidden`、`aria-live` 只在相位词、审批/问答待决显示对应文案、`--shimmer-delay` 落在 `(-1600, 0]`；先红
-- [ ] 4.2 实现 `src/components/ComposerStatus.tsx` 并挂到 composer 容器正上方（不放进画布）；转绿（含删除画布内等待/重试渲染）
+- [ ] 4.1 写 `tests/components/TurnGroup.test.tsx` 的状态部分：运行中标题逐字等于 `derivePhase` 相位词（至少 4 种）、结束为聚合标题、空闲无相位词、`aria-live` 只在标题、时长 `aria-hidden`、父行是该轮最后一条（子行容器在它之前）；先红
+- [ ] 4.2 `TurnGroup` 按 `phase` 渲染标题与木棉（运行中），并挂到该轮末尾；转绿（不新增 `ComposerStatus`，也不在画布别处渲染状态行）
 
-## 5. 图标、扫光与同拍
+## 5. 图标与扫光
 
 - [ ] 5.1 写 `tests/components/KapokIcon.test.tsx`：六条 `path` 的 `d` 与基准 SVG 逐字相等、静态层 0.35、高亮层 0.85 且带 `kapok-sweep`、`data-running`、`aria-hidden`、实例 id 不同；先红 → 实现 `KapokIcon` 转绿
 - [ ] 5.2 写 `tests/status-shimmer.test.ts`：三个类与两个 keyframes、`1.6s linear infinite`、只引用 `--fg-muted` / `--fg-secondary`、无十六进制、reduced-motion 三处退化、两端对 `--surface` 两主题 ≥ 4.5；先红 → `index.css` 加样式转绿
 - [ ] 5.3 `usePhaseClock(key, nowMs)`（键 `turn:` / `phase:{phase}:{seq}` / `reasoning:{seq}`）与 `clock` 隐藏时不 tick；各自先红后绿
-- [ ] 5.4 同拍：模块级 `SHIMMER_EPOCH` 输出 `--shimmer-delay`，父标题与 `composer-status` 共用；RTL 断言 delay ∈ `(-1600, 0]` 且非 0，E2E 先造 ≥400ms 挂载间隔再断言两者换算后 |Δ| < 50ms
-- [ ] 5.5 活跃判定：只有最新进行中的轮与其子行标题、以及 `composer-status` 挂扫光；非活跃轮标题 `--fg-muted` 无动画；工具字符图标由 `sweepIcon` 单通道开启，木棉行不叠遮罩
+- [ ] 5.4 只有活跃轮与其子行标题挂扫光；非活跃轮标题 `--fg-muted` 无动画；工具字符图标由 `sweepIcon` 单通道开启，木棉行不叠遮罩
 
 ## 6. 退役清算
 
@@ -37,12 +36,12 @@
 
 ## 7. 浏览器判据与门禁
 
-- [ ] 7.1 写 `e2e/v2-groups.spec.ts`：父行几何与默认折叠、点开后子行仍收起、消息仍在且 `offsetTop` 不变、两条标题同拍、子行图标 x = 展开体左缘 + 12、`reducedMotion` 静止且 `···` 仍在、`composer-status` 随相位换词
+- [ ] 7.1 写 `e2e/v2-groups.spec.ts`：父行是轮尾且默认折叠、点开后子行仍收起、消息仍在且 `offsetTop` 不变、运行中父标题扫光（`1.6s linear infinite`）且旧轮无动画、子行图标 x 对齐展开体、滚动时父行不吸顶（`position` 非 `sticky`/`fixed` 且随滚动位移）、`reducedMotion` 静止且 `···` 仍在、画布内不存在第二条状态元素
 - [ ] 7.2 `cd shell && npm run build && npx vitest run && npm run typecheck && SHELL_GATES_SKIP_INSTALL=1 bash scripts/shell-gates.sh` 全绿；跑 `e2e/v2-groups.spec.ts` 与全部既有 E2E
 
 ## 8. 收尾
 
-- [ ] 8.1 真实端点验收（host + web，真实会话里看轮级折叠、构词与同拍；记录 `docs/verification/shell-v2-process-groups-real-endpoint.md`）
+- [ ] 8.1 真实端点验收（host + web，真实会话里看轮级折叠、构词与轮尾状态行；记录 `docs/verification/shell-v2-process-groups-real-endpoint.md`）
 - [ ] 8.2 UAT 验收（独立代理跑与独立判决；场次手册 `docs/verification/shell-v2-process-groups-uat.md`）
 - [ ] 8.3 变异测试一轮（记录 `docs/verification/shell-v2-process-groups-mutation.md`）
 - [ ] 8.4 Learning Gate

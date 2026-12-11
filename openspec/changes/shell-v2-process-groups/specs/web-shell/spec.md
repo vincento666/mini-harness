@@ -2,11 +2,11 @@
 
 ### Requirement: 过程状态行与轮完成折叠
 
-壳 SHALL 以**轮**为过程分组的边界：每条 `turn/start` 产生一个轮级父行（`turn-group`），该轮其后的思考行、工具行、被打断尝试行、静态「已重试」行 SHALL 作为它的子行按发生顺序渲染；用户消息与助手回答 MUST NOT 属于子行，MUST NOT 被父行折叠；父行 MUST NOT 让消息移位。等待行与重试行 MUST NOT 建成画布子行（它们是 composer 上方状态行的相位）。画布 MUST NOT 再出现会话级任务头，也 MUST NOT 在画布尾部出现独立的状态行；会话统计 SHALL 迁到各轮父行的元信息。
+壳 SHALL 以**轮**为过程分组的边界：每条 `turn/start` 产生一个轮级父行（`turn-group`），该轮其后的思考行、工具行、被打断尝试行、静态「已重试」行 SHALL 作为它的子行按发生顺序渲染；用户消息与助手回答 MUST NOT 属于子行，MUST NOT 被父行折叠；父行 MUST NOT 让消息移位。等待行与重试行 MUST NOT 建成画布子行。画布 MUST NOT 再出现会话级任务头，也 MUST NOT 另起一条独立的状态行：**运行中轮的父行本身就是状态行**，标题取当前相位词，位置在该轮全部内容之后的轮尾（输入坞上方、左对齐、随内容滚动，MUST NOT 吸顶或固定）。会话统计 SHALL 迁到各轮父行的元信息。
 
-每个轮级父行（含运行中的最新一轮）SHALL 默认折叠，并 SHALL 提供唯一 disclosure 展开/收起；展开后 SHALL 只显示子行标题，MUST NOT 顺带展开任何子行。`turn/end` 到达后父行 SHALL 收为结束态标题并保持折叠。轮展开状态只存客户端，不写日志；折叠/展开 MUST NOT 改变事件时间线或来源 `seq`；MUST NOT 提供「关闭自动折叠」的用户开关（始终按轮折叠）。
+每个轮级父行（含运行中的最新一轮）SHALL 默认折叠，并 SHALL 提供唯一 disclosure 展开/收起；展开后 SHALL 只显示子行标题（子行在父行之前按原顺序出现），MUST NOT 顺带展开任何子行。`turn/end` 到达后父行 SHALL 就地收为结束态聚合标题并保持折叠。轮展开状态只存客户端，不写日志；折叠/展开 MUST NOT 改变事件时间线或来源 `seq`；MUST NOT 提供「关闭自动折叠」的用户开关（始终按轮折叠）。
 
-父行标题 SHALL 按该轮实际发生的工具分类聚合：运行中若有工具在跑，用该工具的运行标签；否则已有分类计数时用「结束态聚合 + ，正在思考下一步」；都没有时用「正在分析请求」。结束态零分类用「已完成分析」，一类用其结束标签，两类用 `A和B`（两个标签都以「已」开头时第二个省略「已」，如 `已执行命令和读取文件`），三类逗号并列，超过三类取前三后加「等」；计数 MUST NOT 出现在标题里。
+父行标题 SHALL 分两态：运行中取 `derivePhase` 的当前相位词（与「状态行」是同一个元素，MUST NOT 另渲染一条重复状态行）；结束时按该轮实际发生的工具分类聚合——零分类用「已完成分析」，一类用其结束标签，两类用 `A和B`（两个标签都以「已」开头时第二个省略「已」，如 `已执行命令和读取文件`），三类逗号并列，超过三类取前三后加「等」；计数 MUST NOT 出现在标题里。
 
 等首 token 超过 10s SHALL 在 composer 上方状态行追加「仍在等待模型响应」，超过 30s SHALL 提示检查端点与连接；该提示 SHALL 使用 `--fg-muted`，MUST NOT 使用琥珀等语义色。连续 `model/retry` SHALL 在 composer 上方状态行折叠为一条「正在重试（第 n 次）」+ 已等待时长；后续尝试成功后画布 SHALL 由静态「已重试」子行替代，MUST NOT 残留多个重试行。壳 MUST NOT 显示重试倒计时、剩余秒数或 `∞`（`model/retry` 无 delay 与上限字段），MUST NOT 为它们引入第二个计时节点。
 
@@ -185,28 +185,33 @@
 
 ### Requirement: composer 上方状态行与轮级标题的光、图标与时长
 
-composer 上方 SHALL 常驻一条状态行（相位状态），内容为木棉图标 + 相位文案 + `· {n}s` + `···`；相位文案 SHALL 取 `derivePhase` 的相位词，逐字为：「正在等待模型响应」「正在思考」「正在规划下一步」「正在生成回答」「正在读取文件」「正在搜索」「正在写入文件」「正在运行命令」「子代理执行中」「正在执行 {工具名}」「等待你的审批」「等待你的回答」「正在重试（第 n 次）」。该行 MUST 只按当前相位渲染：有相位就显示该相位，无进行中相位（空闲、已结束轮）MUST NOT 渲染，MUST NOT 以结束态聚合标题代替。
+运行中轮的父行 SHALL 同时充当状态行：内容为木棉图标 + 相位文案 + `· {n}s` + `···`，左对齐、位于该轮全部内容之后（输入坞上方），随内容滚动而移动，MUST NOT 吸顶或固定；相位文案 SHALL 取 `derivePhase` 的相位词，逐字为：「正在等待模型响应」「正在思考」「正在规划下一步」「正在生成回答」「正在读取文件」「正在搜索」「正在写入文件」「正在运行命令」「子代理执行中」「正在执行 {工具名}」「等待你的审批」「等待你的回答」「正在重试（第 n 次）」。壳 MUST NOT 另外渲染第二条状态行来重复同一相位；审批与问答待决时也只由这一条父行显示相位，MUST NOT 在画布别处再出状态节点。
 
-当前进行中的轮父标题与 composer 上方状态行 SHALL 同时扫光，且**流光进度一致**：两者 SHALL 使用同一 1.6s 线性无限循环，并以共享的客户端时间原点计算 `animation-delay`（`-((now - epoch) mod 1600)ms`），使高亮带位置在任何时刻相同；MUST NOT 各自从挂载时起算。扫光为低对比中性灰 `--fg-muted` ↔ `--fg-secondary`、`background-clip: text`，渐变端点 MUST 只引用中性语义变量，MUST NOT 引入色相；图标与 chevron MUST NOT 扫光。非活跃轮的父标题 SHALL 用 `--fg-muted` 且 MUST NOT 有动画。扫光 MUST 只作用于标题文字与运行中的字符图标槽，MUST NOT 作用于正文、消息、按钮。`prefers-reduced-motion: reduce` 时标题与状态行 SHALL 退回 `--fg-muted` 实色、字符图标去遮罩、木棉只渲染静态底层，`···` MUST 保留。
+该父行标题与运行中的子行标题 SHALL 扫光：低对比中性灰 `--fg-muted` ↔ `--fg-secondary`、1.6s 线性无限循环、`background-clip: text`，渐变端点 MUST 只引用中性语义变量，MUST NOT 引入色相；图标与 chevron MUST NOT 扫光。非活跃轮的父标题 SHALL 用 `--fg-muted` 且 MUST NOT 有动画。扫光 MUST 只作用于标题文字与运行中的字符图标槽，MUST NOT 作用于正文、消息、按钮。`prefers-reduced-motion: reduce` 时标题 SHALL 退回 `--fg-muted` 实色、字符图标去遮罩、木棉只渲染静态底层，`···` MUST 保留。
 
 每条标题前 SHALL 有 16px 图标：轮级父行图标取该轮主分类，思考子行与 composer 状态行用点阵木棉，工具子行用其渲染意图符号。展开后的子行图标 SHALL 对齐在同一条内缩 12px 的竖轴上（图标左缘 = 展开体左缘 + 12px）；展开体自身 1px 左边框 SHALL 与该竖轴平行，共同构成子行的竖向连接；该连接 MUST NOT 穿过消息与正文。点阵木棉 SHALL 为内联 SVG，`viewBox="0 0 106 102"`，六段轮廓路径与点阵参数 MUST 与 `docs/kapok-dot-icon.svg` 逐字一致（中央蕊、左右内瓣、左右外卷瓣、底部花托齐全），MUST NOT 用椭圆或逗号路径近似；固定 16px，静态底层不透明度 35%，运行中另有一层 85% 的高亮被移动遮罩裁切；整层 `aria-hidden`，同屏多个实例的 `pattern` / `clipPath` id MUST 互不相同。两套主题下标题文字与扫光两端对 `--surface` 的对比度 SHALL ≥ 4.5:1。
 
 工具子行运行中标题 SHALL 为「相位词 · 工具名 · 参数摘要」，定稿后 SHALL 为「结束态标签 · 工具名」，参数摘要 MUST 移到展开体；`data-name` 恒为工具名。思考子行运行中标题 SHALL 为「正在思考 · {n}s···」（与 composer 状态行同一相位词），定稿 SHALL 为「已深度思考」；其展开体上限 141px、摘要跟随与定稿回退沿用既有行为。时长与 `···` MUST 带 `aria-hidden`，`aria-live="polite"` MUST 只挂在标题的状态词上。
 
-#### Scenario: composer 状态行随相位换词
+#### Scenario: 轮尾标题随相位换词
 
 - **WHEN** 一轮内相位依次为等首 token → 思考 → `bash` 运行 → 审批待决
-- **THEN** composer 上方状态行依次显示对应相位文案，时长在同一相位内递增、换相位重新起算
+- **THEN** 该轮父行标题依次显示对应相位词，时长在同一相位内递增、换相位重新起算
 
-#### Scenario: 两条标题流光同拍
+#### Scenario: 只有一个状态元素
 
-- **WHEN** 进行中的轮父标题与 composer 状态行同时可见
-- **THEN** 两者 `animationDuration === "1.6s"`、`animationTimingFunction === "linear"`，且各自 `animationDelay` 之差换算到 1.6s 周期后为 0（高亮带位置一致）
+- **WHEN** 任一轮正在运行
+- **THEN** 画布内只有该轮 `turn-group` 标题承载相位词；`queryByTestId("composer-status")` 为 `null`，不存在第二条状态行
 
-#### Scenario: 无进行中相位不渲染
+#### Scenario: 空闲时无状态行
 
 - **WHEN** 会话空闲（无相位、无重试、无待决）
-- **THEN** composer 上方不渲染状态行
+- **THEN** 画布内没有任何承载相位词的行；最后一轮的父行显示结束态聚合标题
+
+#### Scenario: 随内容滚动不吸顶
+
+- **WHEN** 运行中向上滚动会话
+- **THEN** 该轮父行随内容滚出视口，MUST NOT 固定在窗口底部或输入坞上方
 
 #### Scenario: 结束态聚合标题
 
@@ -236,12 +241,12 @@ composer 上方 SHALL 常驻一条状态行（相位状态），内容为木棉�
 #### Scenario: 只有活跃轮扫光
 
 - **WHEN** 画布里有上一轮的结束父行与本轮的运行中父行
-- **THEN** 本轮父/子标题与 composer 状态行有扫光动画，上一轮父/子标题无动画且为 `--fg-muted`
+- **THEN** 本轮父/子标题有扫光动画，上一轮父/子标题无动画且为 `--fg-muted`
 
 #### Scenario: 图标不扫光
 
 - **WHEN** 活跃轮扫光中
-- **THEN** 父行、子行与状态行图标的计算样式无遮罩、无 `background-clip: text`
+- **THEN** 父行与子行图标的计算样式无遮罩、无 `background-clip: text`
 
 #### Scenario: 运行中工具子行用相位词并保留工具名
 
