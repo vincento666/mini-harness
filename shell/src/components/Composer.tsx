@@ -27,6 +27,7 @@ export default function Composer() {
   const nowMs = useAppStore((state) => state.nowMs);
   const interactionError = useAppStore((state) => state.interactionError);
   const decideApproval = useAppStore((state) => state.decideApproval);
+  const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const answerQuestion = useAppStore((state) => state.answerQuestion);
 
   const [value, setValue] = useState(draft?.text ?? "");
@@ -40,8 +41,11 @@ export default function Composer() {
   const receivedAtRef = useRef<Map<string, number>>(new Map());
 
   const pendingList = useMemo(
-    () => pendingInteractions(projection.records).filter((item) => !dismissed.has(item.id)),
-    [projection.records, dismissed],
+    () =>
+      pendingInteractions(projection.records).filter(
+        (item) => !dismissed.has(item.id) && !decidedApprovals.has(item.id),
+      ),
+    [projection.records, dismissed, decidedApprovals],
   );
   const pending = pendingList[0] ?? null;
   const pendingId = pending?.id ?? null;
@@ -138,11 +142,10 @@ export default function Composer() {
   async function decide(decision: "approve" | "deny") {
     if (pending?.kind !== "approval") return;
     setBusy(true);
-    const result = await decideApproval(pending.id, decision);
+    // 受理成功由 store 的 decidedApprovals 立刻收起接管条：`approval/response` 要等工具
+    // 跑完才落盘，期间留着会让人以为没生效而再点一次（第二次只会拿到 gone）。
+    await decideApproval(pending.id, decision);
     setBusy(false);
-    if (result === "gone" || result === "error") {
-      setDismissed((current) => new Set(current).add(pending.id));
-    }
   }
 
   async function submitAnswer(text: string) {

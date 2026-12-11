@@ -216,6 +216,20 @@ export default function SettingsPanel({ onClose }: Props) {
           对话流节点自动折叠
         </label>
         <label className="flex items-center gap-2 text-xs">
+          <input
+            data-testid="display-show-codes"
+            type="checkbox"
+            checked={settings.display.showCodes}
+            onChange={(event) =>
+              save({
+                ...settings,
+                display: { ...settings.display, showCodes: event.target.checked },
+              })
+            }
+          />
+          显示原始状态码（调试）
+        </label>
+        <label className="flex items-center gap-2 text-xs">
           <span className="text-neutral-500">主题</span>
           <select
             data-testid="display-theme"

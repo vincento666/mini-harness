@@ -22,7 +22,7 @@ function settingsWith(overrides: Partial<Settings> = {}): Settings {
       },
     ],
     defaults: { preset: "readonly", max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
-    display: { autoCollapse: true, theme: "system" },
+    display: { autoCollapse: true, theme: "system", showCodes: false },
     ...overrides,
   };
 }
@@ -116,17 +116,17 @@ describe("新建面板预填与自动折叠", () => {
     useAppStore.setState({
       currentSessionId: "s-test",
       projection: { lastSeq: 4, records, foldedTurns: 0 },
-      settings: settingsWith({ display: { autoCollapse: false, theme: "system" } }),
+      settings: settingsWith({ display: { autoCollapse: false, theme: "system", showCodes: false } }),
     });
     render(<SessionCanvas />);
     expect(screen.getByTestId("tool-row")).toBeInTheDocument();
-    expect(screen.getByTestId("turn-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("task-summary")).toBeInTheDocument();
 
     act(() => {
-      useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "system" } }) });
+      useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "system", showCodes: false } }) });
     });
     expect(screen.queryByTestId("tool-row")).toBeNull();
-    expect(screen.getByTestId("turn-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("task-summary")).toBeInTheDocument();
   });
 });
 
@@ -141,13 +141,13 @@ describe("App 主题施加", () => {
   it("设置变化即时施加到根元素且不发请求", async () => {
     const request = vi.fn();
     vi.stubGlobal("fetch", request);
-    useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "dark" } }) });
+    useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "dark", showCodes: false } }) });
     render(<App />);
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
     expect(document.documentElement.style.colorScheme).toBe("dark");
 
     act(() => {
-      useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "light" } }) });
+      useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "light", showCodes: false } }) });
     });
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
     expect(request).not.toHaveBeenCalled();

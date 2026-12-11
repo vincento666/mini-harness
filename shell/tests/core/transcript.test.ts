@@ -31,18 +31,19 @@ describe("transcript", () => {
     ]);
 
     expect(rows).toEqual([
-      { kind: "turn", turn: 1, seq: 0 },
-      { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false },
-      { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false },
       {
-        kind: "turn-summary",
-        turn: 1,
+        kind: "task-summary",
         durationS: 0,
         steps: 0,
         toolCalls: 0,
         stats: { editedFiles: 0, readFiles: 0, commands: 0 },
         seq: 3,
+        running: false,
+        startedAt: null,
       },
+      { kind: "turn", turn: 1, seq: 0 },
+      { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false },
+      { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false },
     ]);
   });
 
@@ -84,7 +85,7 @@ describe("transcript", () => {
       record("user/message", { content: "b" }),
     ]);
 
-    expect(rows[2]).toEqual({
+    expect(rows.find((row) => row.kind === "message" && row.role === "assistant")).toEqual({
       kind: "message",
       role: "assistant",
       text: "半截",
@@ -198,21 +199,21 @@ describe("visibleCanvas", () => {
     };
 
     const partial = project([first, question]);
-    expect(visibleCanvas(partial, baseline)).toMatchObject({ source: "snapshot" });
+    expect(visibleCanvas(partial, baseline, true)).toMatchObject({ source: "snapshot" });
     expect(
-      visibleCanvas(partial, baseline).rows.map((row) =>
+      visibleCanvas(partial, baseline, true).rows.map((row) =>
         row.kind === "message" ? row.text : null,
       ),
     ).toEqual(["快照问", "快照答"]);
 
     const caughtUp = project([first, question, answer]);
-    expect(visibleCanvas(caughtUp, baseline)).toMatchObject({ source: "projection" });
+    expect(visibleCanvas(caughtUp, baseline, true)).toMatchObject({ source: "projection" });
     expect(
-      visibleCanvas(caughtUp, baseline).rows.flatMap((row) =>
+      visibleCanvas(caughtUp, baseline, true).rows.flatMap((row) =>
         row.kind === "message" ? [row.text] : [],
       ),
     ).toEqual(["你", "答"]);
 
-    expect(visibleCanvas(caughtUp, null).source).toBe("projection");
+    expect(visibleCanvas(caughtUp, null, false).source).toBe("projection");
   });
 });

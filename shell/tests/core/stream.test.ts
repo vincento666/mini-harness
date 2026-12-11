@@ -185,7 +185,7 @@ describe("stream projection", () => {
     ]);
   });
 
-  it("轮结束把过程折叠成摘要，回答保留并统计过程", () => {
+  it("任务摘要在最前，统计整段过程（默认不收起过程行）", () => {
     seq = 0;
     const rows = transcript([
       record("turn/start", { turn_id: "t1" }),
@@ -221,33 +221,71 @@ describe("stream projection", () => {
       record("turn/end", { turn_id: "t1", steps: 3, tool_calls: 4 }, "2026-12-10T00:00:07Z"),
     ]);
 
-    expect(rows.filter((row) => row.kind === "reasoning")).toEqual([]);
+    expect(rows.filter((row) => row.kind === "reasoning")).toHaveLength(1);
     expect(rows.filter((row) => row.kind === "message")).toHaveLength(1);
-    expect(rows.filter((row) => row.kind === "turn-summary")).toEqual([
-      {
-        kind: "turn-summary",
-        turn: 1,
-        durationS: 7,
-        steps: 3,
-        toolCalls: 4,
-        stats: { editedFiles: 1, readFiles: 1, commands: 1 },
-        seq: 7,
-      },
-    ]);
+    expect(rows[0]).toEqual({
+      kind: "task-summary",
+      durationS: 7,
+      steps: 3,
+      toolCalls: 4,
+      stats: { editedFiles: 1, readFiles: 1, commands: 1 },
+      seq: 7,
+      running: false,
+      startedAt: null,
+    });
+    expect(rows.filter((row) => row.kind === "task-summary")).toHaveLength(1);
   });
 
-  it("手动展开的轮保留过程行", () => {
+  it("收起任务头只去掉过程行，消息与回答留着", () => {
     seq = 0;
     const rows = transcript(
       [
         record("turn/start", { turn_id: "t1" }),
         chunk({ type: "reasoning-delta", step_id: "t1", block_index: 0, text: "想" }),
-        record("turn/end", { turn_id: "t1", steps: 1, tool_calls: 0 }),
+        record("tool/call", { step_id: "t1", tool_call_id: "c1", name: "read", arguments: { path: "a" } }),
+        record("model/response", { step_id: "t1", blocks: [{ type: "text", text: "答" }] }),
+        record("turn/end", { turn_id: "t1", steps: 1, tool_calls: 1 }),
       ],
-      new Set([1]),
+      true,
     );
 
-    expect(rows.filter((row) => row.kind === "reasoning")).toHaveLength(1);
-    expect(rows.filter((row) => row.kind === "turn-summary")).toHaveLength(1);
+    expect(rows.map((row) => row.kind)).toEqual(["task-summary", "message"]);
+    expect(rows[0]).toMatchObject({ kind: "task-summary", running: false, steps: 1, toolCalls: 1 });
+  });
+
+  it("收起时已办完的轮收起，进行中的轮保留过程行", () => {
+    seq = 0;
+    const rows = transcript(
+      [
+        record("turn/start", { turn_id: "t1" }),
+        record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "read", arguments: { path: "a" } }),
+        record("model/response", { step_id: "s1", blocks: [{ type: "text", text: "第一轮" }] }),
+        record("turn/end", { turn_id: "t1", steps: 1, tool_calls: 1 }),
+        record("turn/start", { turn_id: "t2" }),
+        record("tool/call", { step_id: "s2", tool_call_id: "c2", name: "bash", arguments: { command: "ls" } }),
+      ],
+      true,
+    );
+
+    expect(rows[0]).toMatchObject({ kind: "task-summary", running: true });
+    expect(rows.filter((row) => row.kind === "tool").map((row) => row.kind)).toHaveLength(1);
+    expect(rows.filter((row) => row.kind === "turn").map((row) => row.kind)).toHaveLength(1);
+    expect(rows.filter((row) => row.kind === "message")).toHaveLength(1);
+  });
+
+  it("未收尾的轮把任务头标为进行中并给出起点", () => {
+    seq = 0;
+    const rows = transcript([
+      record("turn/start", { turn_id: "t1" }, "2026-12-10T00:00:05Z"),
+      record("model/request", { step_id: "t1" }),
+    ]);
+
+    expect(rows[0]).toMatchObject({
+      kind: "task-summary",
+      running: true,
+      durationS: null,
+      steps: 1,
+      startedAt: "2026-12-10T00:00:05Z",
+    });
   });
 });

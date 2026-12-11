@@ -78,7 +78,10 @@ interface AppState {
   baseline: Baseline | null;
   connection: ConnectionState;
   nowMs: number;
-  expandedTurns: Set<number>;
+  /** 任务头（整个会话一个）是否手动展开；折叠态只收起过程行。 */
+  taskExpanded: boolean;
+  /** 本地已裁决、durable `approval/response` 还没到的审批：不再显示接管条与等待态。 */
+  decidedApprovals: Set<string>;
   following: boolean;
   unreadRows: number;
   scrollRequest: number;
@@ -108,7 +111,7 @@ interface AppState {
   createSession: (body: CreateSessionBody) => Promise<boolean>;
   deleteSession: (sessionId: string) => Promise<boolean>;
   sendMessage: (content: string) => Promise<SendResult>;
-  toggleTurn: (turn: number) => void;
+  toggleTask: () => void;
   setFollowing: (following: boolean) => void;
   requestScrollToBottom: () => void;
   setDraft: (sessionId: string, draft: { text: string; start: number; end: number }) => void;
@@ -238,7 +241,8 @@ export const useAppStore = create<AppState>((set, get) => {
   baseline: null,
   connection: initialConnection,
   nowMs: Date.now(),
-  expandedTurns: new Set<number>(),
+  taskExpanded: false,
+  decidedApprovals: new Set<string>(),
   following: true,
   unreadRows: 0,
   scrollRequest: 0,
@@ -324,7 +328,8 @@ export const useAppStore = create<AppState>((set, get) => {
       connection: initialConnection,
       pending: [],
       composerError: null,
-      expandedTurns: new Set<number>(),
+      taskExpanded: false,
+      decidedApprovals: new Set<string>(),
       following: true,
       unreadRows: 0,
       commandResults: [],
@@ -358,7 +363,8 @@ export const useAppStore = create<AppState>((set, get) => {
         connection: initialConnection,
         pending: [],
         composerError: null,
-        expandedTurns: new Set<number>(),
+        taskExpanded: false,
+        decidedApprovals: new Set<string>(),
         following: true,
         unreadRows: 0,
         commandResults: [],
@@ -401,6 +407,11 @@ export const useAppStore = create<AppState>((set, get) => {
         baseline: state.currentSessionId === sessionId ? null : state.baseline,
         connection: state.currentSessionId === sessionId ? initialConnection : state.connection,
         pending: state.currentSessionId === sessionId ? [] : state.pending,
+        taskExpanded: state.currentSessionId === sessionId ? false : state.taskExpanded,
+        decidedApprovals:
+          state.currentSessionId === sessionId
+            ? new Set<string>()
+            : state.decidedApprovals,
         rightRailOpen: state.currentSessionId === sessionId ? false : state.rightRailOpen,
         rightRailTab: state.currentSessionId === sessionId ? "file" : state.rightRailTab,
         activeArtifact: state.currentSessionId === sessionId ? null : state.activeArtifact,
@@ -463,13 +474,8 @@ export const useAppStore = create<AppState>((set, get) => {
     }
   },
 
-  toggleTurn(turn) {
-    set((state) => {
-      const next = new Set(state.expandedTurns);
-      if (next.has(turn)) next.delete(turn);
-      else next.add(turn);
-      return { expandedTurns: next };
-    });
+  toggleTask() {
+    set((state) => ({ taskExpanded: !state.taskExpanded }));
   },
 
   setFollowing(following) {
@@ -545,7 +551,7 @@ export const useAppStore = create<AppState>((set, get) => {
     if (sessionId === null) return "no-session";
     try {
       const result = await requestCancel(sessionId);
-      if (result.cancelled) set({ cancelling: true });
+      set({ cancelling: result.cancelled });
       return result.cancelled ? "cancelled" : "idle";
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -604,6 +610,11 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ interactionError: null });
     try {
       await requestApproval(sessionId, toolCallId, decision);
+      set((state) => {
+        const next = new Set(state.decidedApprovals);
+        next.add(toolCallId);
+        return { decidedApprovals: next };
+      });
       return "ok";
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -611,7 +622,14 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ phase: "no-token", tokenInvalid: true });
         return "error";
       }
-      if (error instanceof ApiError && error.status === 404) return "gone";
+      if (error instanceof ApiError && error.status === 404) {
+        set((state) => {
+          const next = new Set(state.decidedApprovals);
+          next.add(toolCallId);
+          return { decidedApprovals: next };
+        });
+        return "gone";
+      }
       set({ interactionError: messageOf(error) });
       return "error";
     }
@@ -640,11 +658,14 @@ export const useAppStore = create<AppState>((set, get) => {
   applyFrame(frame) {
     const projection = reduce(get().projection, frame);
     if (projection === get().projection) return;
+    const closed = frame.type === "turn/end";
     set({
       projection,
       pending: reconcilePending(get().pending, projection.records),
       unreadRows: get().following ? 0 : get().unreadRows + 1,
-      cancelling: frame.type === "turn/end" ? false : get().cancelling,
+      cancelling: closed ? false : get().cancelling,
+      // 「上一条还在跑」是上一轮的瞬时结论：轮一收尾就作废，不能留成常驻错误。
+      composerError: closed ? null : get().composerError,
     });
   },
 

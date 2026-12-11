@@ -122,6 +122,9 @@ test("活会话两段式：snapshot 基线被无游标全量回放替换且刷�
   await expect(page.getByTestId("message-row")).toHaveCount(2);
   await expect(page.getByTestId("message-row").first()).toHaveAttribute("data-role", "user");
   await expect(page.getByTestId("message-row").nth(1)).toContainText("mock 回答");
+  // 轮分隔属于过程行：默认收在任务头里，展开后回来。
+  await expect(page.getByTestId("turn-row")).toHaveCount(0);
+  await page.getByTestId("task-summary").click();
   await expect(page.getByTestId("turn-row")).toHaveCount(1);
 
   // 直播连接无游标、首连不带 Last-Event-ID。
@@ -144,6 +147,8 @@ test("活会话两段式：snapshot 基线被无游标全量回放替换且刷�
   await page.getByTestId(`session-item-${sessionId}`).click();
   await expect(page.getByTestId("canvas-baseline")).toHaveCount(0);
   await expect(page.getByTestId("message-row")).toHaveCount(2);
+  // 展开状态只存客户端，刷新后回到默认折叠；展开再比对行集合。
+  await page.getByTestId("task-summary").click();
   await expect.poll(rowKeys).toEqual(before);
 });
 
@@ -208,6 +213,7 @@ test("已结束会话只读回放：history/events 一次，不碰活流", async
   await expect(page.getByTestId("message-row")).toHaveCount(2);
   await expect(page.getByTestId("message-row").first()).toContainText("过去的问题");
   await expect(page.getByTestId("message-row").nth(1)).toContainText("第一答");
+  await page.getByTestId("task-summary").click();
   await expect(page.getByTestId("turn-row")).toHaveCount(1);
   await expect(page.getByTestId("stream-end")).toHaveAttribute(
     "data-reason",

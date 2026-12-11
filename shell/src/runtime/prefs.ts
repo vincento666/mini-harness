@@ -66,6 +66,8 @@ export interface SettingsDefaults {
 export interface SettingsDisplay {
   autoCollapse: boolean;
   theme: ThemePreference;
+  /** 调试：在围栏卡上露出原始状态码；默认关闭，人话才是正文。 */
+  showCodes: boolean;
 }
 
 export interface Settings {
@@ -77,7 +79,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   profiles: [],
   defaults: { preset: "standard" },
-  display: { autoCollapse: true, theme: "system" },
+  display: { autoCollapse: true, theme: "system", showCodes: false },
 };
 
 const SETTINGS_KEY = `shell:settings:${SCHEMA}`;
@@ -128,13 +130,17 @@ function displayOf(value: unknown): SettingsDisplay {
   const theme = typeof record.theme === "string" && (THEMES as string[]).includes(record.theme)
     ? (record.theme as ThemePreference)
     : "system";
-  return { autoCollapse: record.autoCollapse !== false, theme };
+  return {
+    autoCollapse: record.autoCollapse !== false,
+    theme,
+    showCodes: record.showCodes === true,
+  };
 }
 
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw === null) return { profiles: [], defaults: { preset: "standard" }, display: { autoCollapse: true, theme: "system" } };
+    if (raw === null) return structuredClone(DEFAULT_SETTINGS);
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return structuredClone(DEFAULT_SETTINGS);
     const record = parsed as Record<string, unknown>;

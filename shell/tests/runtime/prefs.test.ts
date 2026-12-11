@@ -30,14 +30,14 @@ describe("settings prefs", () => {
       { name: "ok", provider: "openrouter", model: "m", base_url: "", api_key_env: "K", proxy: "" },
     ]);
     expect(settings.defaults).toEqual({ preset: "standard" });
-    expect(settings.display).toEqual({ autoCollapse: true, theme: "system" });
+    expect(settings.display).toEqual({ autoCollapse: true, theme: "system", showCodes: false });
   });
 
   it("合法值读写往返", () => {
     const settings = {
       profiles: [{ name: "qwen", provider: "openrouter", model: "qwen/q", base_url: "https://x", api_key_env: "OPENROUTER_API_KEY", proxy: "" }],
       defaults: { preset: "readonly" as const, max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
-      display: { autoCollapse: false, theme: "dark" as const },
+      display: { autoCollapse: false, theme: "dark" as const, showCodes: false },
     };
     saveSettings(settings);
     expect(loadSettings()).toEqual(settings);

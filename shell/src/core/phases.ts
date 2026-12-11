@@ -66,7 +66,10 @@ function toolPhase(tool: ToolRun): { text: string; detail: string | null } {
  * 从 durable 记录推导「当前最新未完成事实」对应的相位。
  * 优先级：审批/问答 > 重试 > 运行中工具 > 思考/规划/生成 > 等首 token。
  */
-export function derivePhase(records: readonly EventRecord[]): PhaseView | null {
+export function derivePhase(
+  records: readonly EventRecord[],
+  decidedApprovals?: ReadonlySet<string>,
+): PhaseView | null {
   const approvals = new Map<string, { name: string; seq: number }>();
   const questions = new Map<string, { question: string; seq: number }>();
   const retries = new Map<string, { attempt: number; seq: number }>();
@@ -79,6 +82,16 @@ export function derivePhase(records: readonly EventRecord[]): PhaseView | null {
     const stepId = typeof payload.step_id === "string" ? payload.step_id : null;
 
     switch (record.type) {
+      case "turn/end": {
+        // 轮收尾后不再有「进行中的相位」：取消/正常结束都必须让状态行退场。
+        steps.clear();
+        retries.clear();
+        tools.clear();
+        approvals.clear();
+        questions.clear();
+        latestStep = null;
+        break;
+      }
       case "model/request": {
         if (stepId === null) break;
         latestStep = stepId;
@@ -143,6 +156,8 @@ export function derivePhase(records: readonly EventRecord[]): PhaseView | null {
       case "approval/request": {
         const callId = payload.tool_call_id;
         if (typeof callId !== "string") break;
+        // 本地已裁决但 durable 结论还没落盘：不再算「等待你的审批」，相位落回工具/生成。
+        if (decidedApprovals?.has(callId) === true) break;
         approvals.set(callId, {
           name: typeof payload.name === "string" ? payload.name : "工具",
           seq: record.seq,

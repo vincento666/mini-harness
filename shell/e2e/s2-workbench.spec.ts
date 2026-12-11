@@ -78,7 +78,7 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
 
   // 展开轮摘要后看到 write/edit 工具行与真实 +n −n。
-  await page.getByTestId("turn-summary").last().click();
+  await page.getByTestId("task-summary").click();
   const editRow = page.getByTestId("tool-row").filter({ hasText: "edit" }).last();
   await expect(editRow).toContainText("+1 −1");
   await editRow.getByTestId("tool-view-changes").click();
@@ -130,6 +130,8 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expect(page.getByTestId("composer-ended")).toBeVisible();
   await expect(page.getByTestId("composer-input")).toBeDisabled();
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
+  // 围栏卡随它所属的那一轮过程一起收在任务头里。
+  await page.getByTestId("task-summary").click();
   await expect(page.getByTestId("fence-card")).toContainText("只能读写会话工作区内的路径");
 });
 

@@ -3,7 +3,7 @@ import { deriveFileChanges } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
 import { derivePhase } from "../core/phases";
-import { visibleCanvas } from "../core/transcript";
+import { visibleCanvas, type TranscriptRow } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
 import CompactionRow from "./CompactionRow";
@@ -37,6 +37,73 @@ function endLabel(reason: string | null, code: string | null): string {
   }
 }
 
+type TaskSummary = Extract<TranscriptRow, { kind: "task-summary" }>;
+
+interface TaskSummaryRowProps {
+  row: TaskSummary;
+  nowMs: number;
+  /** 自动折叠关闭时任务头只是统计条，不承担收起/展开。 */
+  collapsible: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+}
+
+/** 任务头：整个会话一个，永远在最前；收起的是全部过程行，消息与回答不受影响。 */
+function TaskSummaryRow({ row, nowMs, collapsible, expanded, onToggle }: TaskSummaryRowProps) {
+  const elapsed =
+    row.startedAt === null
+      ? null
+      : Math.max(0, Math.floor((nowMs - Date.parse(row.startedAt)) / 1000));
+  const label = row.running ? "进行中" : "已完成";
+  const timing = row.running
+    ? elapsed === null
+      ? null
+      : `${elapsed}s…`
+    : row.durationS === null
+      ? null
+      : `用时 ${row.durationS}s`;
+  const stats = [
+    row.stats.editedFiles > 0 ? `已编辑 ${row.stats.editedFiles} 个文件` : null,
+    row.stats.readFiles > 0 ? `已读取 ${row.stats.readFiles} 个文件` : null,
+    row.stats.commands > 0 ? `已执行 ${row.stats.commands} 条命令` : null,
+  ]
+    .filter((item): item is string => item !== null)
+    .join(" · ");
+  const className =
+    "flex w-full flex-wrap items-center gap-x-2 rounded border border-neutral-800 px-3 py-2 text-left text-xs text-neutral-500";
+  const body = (
+    <>
+      {collapsible ? <span aria-hidden="true">{expanded ? "▾" : "▸"}</span> : null}
+      <span>{label}</span>
+      {timing === null ? null : <span>· {timing}</span>}
+      <span>· {row.steps} 步</span>
+      <span>· {row.toolCalls} 次工具调用</span>
+      {stats === "" ? null : <span className="w-full text-neutral-600">{stats}</span>}
+    </>
+  );
+
+  if (!collapsible) {
+    return (
+      <div data-testid="task-summary" data-running={row.running} className={className}>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-testid="task-summary"
+      data-running={row.running}
+      data-expanded={expanded}
+      aria-expanded={expanded}
+      onClick={onToggle}
+      className={`${className} hover:text-neutral-300`}
+    >
+      {body}
+    </button>
+  );
+}
+
 export default function SessionCanvas() {
   const sessionId = useAppStore((state) => state.currentSessionId);
   const sessions = useAppStore((state) => state.sessions);
@@ -45,8 +112,8 @@ export default function SessionCanvas() {
   const connection = useAppStore((state) => state.connection);
   const pending = useAppStore((state) => state.pending);
   const nowMs = useAppStore((state) => state.nowMs);
-  const expandedTurns = useAppStore((state) => state.expandedTurns);
-  const toggleTurn = useAppStore((state) => state.toggleTurn);
+  const taskExpanded = useAppStore((state) => state.taskExpanded);
+  const toggleTask = useAppStore((state) => state.toggleTask);
   const openRightRail = useAppStore((state) => state.openRightRail);
   const setActiveFile = useAppStore((state) => state.setActiveFile);
   const commandResults = useAppStore((state) => state.commandResults);
@@ -56,22 +123,12 @@ export default function SessionCanvas() {
   const setReplaySpeed = useAppStore((state) => state.setReplaySpeed);
   const selectTool = useAppStore((state) => state.selectTool);
   const autoCollapse = useAppStore((state) => state.settings.display.autoCollapse);
-  const allTurns = useMemo(() => {
-    const turns = new Set<number>();
-    let turn = 0;
-    for (const record of projection.records) {
-      if (record.type === "turn/start") turns.add((turn += 1));
-    }
-    return turns;
-  }, [projection.records]);
+  const showCodes = useAppStore((state) => state.settings.display.showCodes);
   const shownRecords = replay.active
     ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
     : projection.records;
-  const view = visibleCanvas(
-    { ...projection, records: shownRecords },
-    baseline,
-    autoCollapse ? expandedTurns : allTurns,
-  );
+  const fold = autoCollapse && !taskExpanded;
+  const view = visibleCanvas({ ...projection, records: shownRecords }, baseline, fold);
   const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
   const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
   const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
@@ -90,13 +147,19 @@ export default function SessionCanvas() {
     setActiveFile({ path, line });
     openRightRail("file");
   };
-  const visibleCallIds = new Set(
-    view.rows.filter((row) => row.kind === "tool").map((row) => row.card.callId),
+  const knownCallIds = new Set(
+    projection.records.flatMap((record) =>
+      record.type === "tool/call" && typeof record.payload.tool_call_id === "string"
+        ? [record.payload.tool_call_id]
+        : [],
+    ),
   );
+  // 只有「没有配对的工具卡」才算游离围栏；被任务头收起的过程行不是游离。
   const detachedFences = fences.filter(
-    (fence) => fence.callId === null || !visibleCallIds.has(fence.callId),
+    (fence) => fence.callId === null || !knownCallIds.has(fence.callId),
   );
-  const phase = derivePhase(projection.records);
+  const decidedApprovals = useAppStore((state) => state.decidedApprovals);
+  const phase = derivePhase(projection.records, decidedApprovals);
   const phaseRecord =
     phase?.seq === null || phase?.seq === undefined
       ? undefined
@@ -267,7 +330,7 @@ export default function SessionCanvas() {
               <Fragment key={`tool-${row.seq}`}>
                 <ToolRow card={row.card} seq={row.seq} diff={changes.byCall.get(row.card.callId)} />
                 {(fencesByCall.get(row.card.callId) ?? []).map((fence) => (
-                  <FenceCard key={`fence-${fence.seq}`} fence={fence} />
+                  <FenceCard key={`fence-${fence.seq}`} fence={fence} showCode={showCodes} />
                 ))}
               </Fragment>
             ) : row.kind === "goal-round" ? (
@@ -284,47 +347,15 @@ export default function SessionCanvas() {
                 <span className="text-amber-500">这次尝试被打断（部分内容）</span>
                 <div className="mt-1">{row.text}</div>
               </div>
-            ) : row.kind === "turn-summary" ? (
-              row.running ? (
-                <div
-                  key={`turn-running-${row.seq}`}
-                  data-testid="turn-summary-running"
-                  data-turn={row.turn}
-                  className="rounded border border-neutral-800 px-3 py-2 text-xs text-neutral-500"
-                >
-                  进行中
-                  {row.startedAt === null || row.startedAt === undefined
-                    ? null
-                    : ` · ${Math.max(0, Math.floor((nowMs - Date.parse(row.startedAt)) / 1000))}s…`}
-                  <span className="pl-2">· {row.steps} 步 · {row.toolCalls} 次工具调用</span>
-                </div>
-              ) : (
-              <button
-                key={`turn-summary-${row.seq}`}
-                type="button"
-                data-testid="turn-summary"
-                data-turn={row.turn}
-                data-expanded={expandedTurns.has(row.turn)}
-                aria-expanded={expandedTurns.has(row.turn)}
-                onClick={() => toggleTurn(row.turn)}
-                className="flex w-full flex-wrap items-center gap-x-2 rounded border border-neutral-800 px-3 py-2 text-left text-xs text-neutral-500 hover:text-neutral-300"
-              >
-                <span aria-hidden="true">{expandedTurns.has(row.turn) ? "▾" : "▸"}</span>
-                <span>已完成</span>
-                {row.durationS === null ? null : <span>· 用时 {row.durationS}s</span>}
-                <span>· {row.steps} 步</span>
-                <span>· {row.toolCalls} 次工具调用</span>
-                <span className="w-full text-neutral-600">
-                  {[
-                    row.stats.editedFiles > 0 ? `已编辑 ${row.stats.editedFiles} 个文件` : null,
-                    row.stats.readFiles > 0 ? `已读取 ${row.stats.readFiles} 个文件` : null,
-                    row.stats.commands > 0 ? `已执行 ${row.stats.commands} 条命令` : null,
-                  ]
-                    .filter((item) => item !== null)
-                    .join(" · ")}
-                </span>
-              </button>
-              )
+            ) : row.kind === "task-summary" ? (
+              <TaskSummaryRow
+                key={`task-summary-${row.seq}`}
+                row={row}
+                nowMs={nowMs}
+                collapsible={autoCollapse}
+                expanded={taskExpanded || !autoCollapse}
+                onToggle={toggleTask}
+              />
             ) : row.kind === "retry" ? (
               <div
                 key={`retry-${row.seq}`}
@@ -383,7 +414,9 @@ export default function SessionCanvas() {
         : null}
 
       {tab === "conversation"
-        ? detachedFences.map((fence) => <FenceCard key={`fence-${fence.seq}`} fence={fence} />)
+        ? detachedFences.map((fence) => (
+            <FenceCard key={`fence-${fence.seq}`} fence={fence} showCode={showCodes} />
+          ))
         : null}
 
       {tab === "conversation" && goal !== null ? <GoalBanner goal={goal} /> : null}
