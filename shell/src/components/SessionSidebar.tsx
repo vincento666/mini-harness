@@ -31,7 +31,13 @@ function groupByWorkspace(sessions: SessionEntry[]): Array<{
     );
 }
 
-export default function SessionSidebar() {
+interface Props {
+  /** 窄屏（<720px）下是否以覆盖层展开；宽屏始终常显。 */
+  open?: boolean;
+  onSelect?: () => void;
+}
+
+export default function SessionSidebar({ open = false, onSelect }: Props) {
   const sessions = useAppStore((state) => state.sessions);
   const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
   const sessionsError = useAppStore((state) => state.sessionsError);
@@ -47,7 +53,12 @@ export default function SessionSidebar() {
   return (
     <aside
       data-testid="session-sidebar"
-      className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-neutral-800 bg-neutral-950"
+      data-open={open}
+      className={`flex w-60 shrink-0 flex-col overflow-y-auto border-r border-neutral-800 bg-neutral-950 ${
+        open
+          ? "max-[719px]:fixed max-[719px]:inset-y-0 max-[719px]:left-0 max-[719px]:z-30 max-[719px]:shadow-xl"
+          : "max-[719px]:hidden"
+      }`}
     >
       <div className="flex items-center justify-between border-b border-neutral-800 p-3">
         <span className="text-sm font-medium">会话</span>
@@ -102,7 +113,10 @@ export default function SessionSidebar() {
                         ? "text-neutral-100"
                         : "text-neutral-400"
                     }`}
-                    onClick={() => selectSession(session.session_id)}
+                    onClick={() => {
+                      selectSession(session.session_id);
+                      onSelect?.();
+                    }}
                   >
                     <span
                       data-testid={`session-status-${session.session_id}`}

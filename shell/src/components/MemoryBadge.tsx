@@ -24,7 +24,7 @@ export default function MemoryBadge({ records }: Props) {
         type="button"
         data-testid="memory-toggle"
         aria-expanded={open}
-        className="flex items-center gap-1 rounded border border-neutral-800 px-2 py-0.5 hover:text-neutral-300"
+        className="flex items-center gap-1 rounded border border-neutral-800 px-2 py-1 hover:text-neutral-300"
         onClick={() => setOpen((value) => !value)}
       >
         <span aria-hidden="true">{open ? "▾" : "▸"}</span>

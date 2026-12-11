@@ -54,7 +54,9 @@ export default function RightRail() {
       data-testid="right-rail"
       data-collapsed={!open}
       className={`flex shrink-0 flex-col border-l border-neutral-800 bg-neutral-950 p-2 ${
-        open ? "w-80" : "w-10"
+        open
+          ? "w-80 max-[999px]:absolute max-[999px]:inset-y-0 max-[999px]:right-0 max-[999px]:z-30 max-[999px]:shadow-xl"
+          : "w-10"
       }`}
     >
       <button

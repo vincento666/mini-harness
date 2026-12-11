@@ -58,6 +58,8 @@ function messageOf(error: unknown): string {
 let activeStream: AbortController | null = null;
 let stopClock: (() => void) | null = null;
 let stopReplayTimer: (() => void) | null = null;
+/** 列表请求序号：轮询与删除后的刷新并发时，只允许最新一次结果落地。 */
+let sessionsRequest = 0;
 
 function stopStream(): void {
   activeStream?.abort();
@@ -311,10 +313,14 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   async loadSessions() {
+    const requestId = (sessionsRequest += 1);
     try {
       const sessions = await listSessions();
+      // 旧响应晚到会把手上的 ended/idle 覆盖回去，直接丢弃。
+      if (requestId !== sessionsRequest) return;
       set({ sessions, sessionsLoaded: true, sessionsError: null });
     } catch (error) {
+      if (requestId !== sessionsRequest) return;
       if (error instanceof UnauthorizedError) {
         clearToken();
         set({ phase: "no-token", tokenInvalid: true, sessions: [], currentSessionId: null });
