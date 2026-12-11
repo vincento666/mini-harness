@@ -119,6 +119,17 @@ describe("phase derivation", () => {
     ).toBeNull();
   });
 
+  it("取消时正在跑的工具也随 turn/end 退场", () => {
+    seq = 0;
+    expect(
+      derivePhase([
+        record("turn/start", { turn_id: "t1" }),
+        record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "bash", arguments: {} }),
+        record("turn/end", { turn_id: "t1", stop_reason: "cancelled" }),
+      ]),
+    ).toBeNull();
+  });
+
   it("本地已裁决的审批不再算等待，相位落回工具", () => {
     seq = 0;
     const records = [

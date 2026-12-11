@@ -84,7 +84,6 @@ export function derivePhase(
     switch (record.type) {
       case "turn/end": {
         // 轮收尾后不再有「进行中的相位」：取消/正常结束都必须让状态行退场。
-        steps.clear();
         retries.clear();
         tools.clear();
         approvals.clear();

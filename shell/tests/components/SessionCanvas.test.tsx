@@ -120,6 +120,8 @@ describe("SessionCanvas", () => {
     expect(screen.getByTestId("fence-card")).toBeInTheDocument();
     // 展开任务头不代开工具卡自己的详情：那一层仍是独立折叠块。
     expect(screen.getByTestId("tool-row").querySelector("pre")).toBeNull();
+    // 默认不显示原始状态码。
+    expect(screen.queryByTestId("fence-code")).toBeNull();
 
     // 工具卡自己的展开/收起不随任务头变化。
     fireEvent.click(screen.getByTestId("task-summary"));
