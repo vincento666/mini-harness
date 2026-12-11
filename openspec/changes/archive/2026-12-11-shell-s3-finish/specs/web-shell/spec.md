@@ -179,7 +179,7 @@
 - **WHEN** 事件视图打开时新的 durable 帧到达
 - **THEN** 新行按 seq 追加在末尾，已有行的展开状态不被重置
 
-### Requirement: 过程状态行与任务完成折叠
+### Requirement: 过程状态行与轮完成折叠
 
 壳 SHALL 在「已见 `model/request` 且该步尚无任何 `assistant/chunk` / `tool/call`」时显示一行等首 token 状态行；首个 chunk 或 `tool/call` 到达后 SHALL 立即移除，MUST NOT 与思考行/正文并存。等首 token 超过 10s SHALL 追加「仍在等待模型响应」，超过 30s SHALL 提示检查端点与连接。连续 `model/retry` SHALL 折叠为一行状态行，显示「正在重试（第 n 次）」与已等待时长；后续尝试成功后 SHALL 保留静态「已重试」，MUST NOT 残留多个重试行。S1 MUST NOT 显示重试倒计时（`model/retry` 无 delay 字段）。
 
