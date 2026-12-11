@@ -1,0 +1,155 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "../../src/App";
+import NewSessionPanel from "../../src/components/NewSessionPanel";
+import SessionCanvas from "../../src/components/SessionCanvas";
+import SettingsPanel from "../../src/components/SettingsPanel";
+import type { EventRecord } from "../../src/core/events";
+import { DEFAULT_SETTINGS, type Settings } from "../../src/runtime/prefs";
+import { useAppStore } from "../../src/stores/app";
+
+function settingsWith(overrides: Partial<Settings> = {}): Settings {
+  return {
+    profiles: [
+      {
+        name: "验证端点 qwen",
+        provider: "openrouter",
+        model: "qwen/q",
+        base_url: "https://openrouter.ai/api/v1",
+        api_key_env: "OPENROUTER_API_KEY",
+        proxy: "",
+      },
+    ],
+    defaults: { preset: "readonly", max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
+    display: { autoCollapse: true, theme: "system", showCodes: false },
+    ...overrides,
+  };
+}
+
+function record(type: string, seq: number, payload: Record<string, unknown> = {}): EventRecord {
+  return { schema_version: 2, type, session_id: "s-test", seq, ts: "2026-12-10T00:00:00Z", payload };
+}
+
+describe("SettingsPanel", () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS) });
+  });
+
+  it("四组齐全；宿主状态缺字段为 —，approval_timeout_seconds=0 显示无限", () => {
+    useAppStore.setState({
+      settings: settingsWith(),
+      health: {
+        protocol: 1,
+        features: ["http-stream"],
+        capabilities: {
+          allow_danger_full_access: false,
+          allow_auto_approval: true,
+          max_sessions: 4,
+          queue_depth: 0,
+          approval_timeout_seconds: 0,
+        },
+      },
+    });
+    render(<SettingsPanel onClose={() => {}} />);
+    expect(screen.getByTestId("settings-profiles")).toBeInTheDocument();
+    expect(screen.getByTestId("settings-defaults")).toBeInTheDocument();
+    expect(screen.getByTestId("settings-display")).toBeInTheDocument();
+    expect(screen.getByTestId("host-protocol")).toHaveTextContent("1");
+    expect(screen.getByTestId("host-features")).toHaveTextContent("http-stream");
+    expect(screen.getByTestId("host-approval-timeout")).toHaveTextContent("无限");
+    expect(screen.getByTestId("host-max-sessions")).toHaveTextContent("4");
+  });
+
+  it("主题切换只写 localStorage，不发请求", () => {
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    useAppStore.setState({ settings: settingsWith(), health: null });
+    render(<SettingsPanel onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId("display-theme"), { target: { value: "dark" } });
+    expect(useAppStore.getState().settings.display.theme).toBe("dark");
+    expect(localStorage.getItem("shell:settings:1")).toContain('"theme":"dark"');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("不存在密钥值输入控件，api_key_env 只接收变量名", () => {
+    useAppStore.setState({ settings: settingsWith() });
+    render(<SettingsPanel onClose={() => {}} />);
+    const inputs = Array.from(document.querySelectorAll("input"));
+    expect(inputs.some((input) => input.type === "password")).toBe(false);
+    expect(screen.getByTestId("profile-api-key-env")).toHaveValue("OPENROUTER_API_KEY");
+    expect(inputs.some((input) => /sk-/.test(input.value))).toBe(false);
+  });
+});
+
+describe("新建面板预填与自动折叠", () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), currentSessionId: null });
+  });
+
+  it("档案与默认值预填新建面板", () => {
+    useAppStore.setState({ settings: settingsWith() });
+    render(<NewSessionPanel onClose={() => {}} />);
+    expect(screen.getByTestId("field-provider")).toHaveValue("openrouter");
+    expect(screen.getByTestId("field-model")).toHaveValue("qwen/q");
+    expect(screen.getByTestId("field-base_url")).toHaveValue("https://openrouter.ai/api/v1");
+    expect(screen.getByTestId("field-api_key_env")).toHaveValue("OPENROUTER_API_KEY");
+    expect(screen.getByTestId("field-workspace")).toHaveValue("/w");
+    expect(screen.getByTestId("field-window")).toHaveValue("128000");
+    expect(screen.getByTestId("preset-readonly")).toHaveAttribute("data-active", "true");
+  });
+
+  it("关闭自动折叠时轮末保留过程行，开启后折叠", () => {
+    const records = [
+      record("turn/start", 0),
+      record("model/request", 1, { step_id: "s1" }),
+      record("tool/call", 2, { step_id: "s1", tool_call_id: "c1", name: "read", arguments: { file_path: "a.ts" } }),
+      record("model/response", 3, { step_id: "s1", blocks: [{ type: "text", text: "好" }] }),
+      record("turn/end", 4, { steps: 1, tool_calls: 1 }),
+    ];
+    useAppStore.setState({
+      currentSessionId: "s-test",
+      projection: { lastSeq: 4, records, foldedTurns: 0 },
+      settings: settingsWith({ display: { autoCollapse: false, theme: "system", showCodes: false } }),
+    });
+    render(<SessionCanvas />);
+    expect(screen.getByTestId("tool-row")).toBeInTheDocument();
+    expect(screen.getByTestId("task-summary")).toBeInTheDocument();
+
+    act(() => {
+      useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "system", showCodes: false } }) });
+    });
+    expect(screen.queryByTestId("tool-row")).toBeNull();
+    expect(screen.getByTestId("task-summary")).toBeInTheDocument();
+  });
+});
+
+describe("App 主题施加", () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), phase: "checking" });
+  });
+
+  it("设置变化即时施加到根元素且不发请求", async () => {
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "dark", showCodes: false } }) });
+    render(<App />);
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+
+    act(() => {
+      useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "light", showCodes: false } }) });
+    });
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+    expect(request).not.toHaveBeenCalled();
+  });
+});

@@ -51,6 +51,7 @@ function ready(records: EventRecord[]): void {
     drafts: {},
     interactionError: null,
     cancelling: false,
+    decidedApprovals: new Set<string>(),
     nowMs: Date.now(),
   });
 }
@@ -64,6 +65,7 @@ describe("Composer takeover", () => {
       projection: initialProjection,
       sessions: [],
       interactionError: null,
+      decidedApprovals: new Set<string>(),
     });
   });
 
@@ -128,6 +130,42 @@ describe("Composer takeover", () => {
     fireEvent.click(await screen.findByTestId("approval-approve"));
     await waitFor(() => expect(screen.queryByTestId("approval-bar")).not.toBeInTheDocument());
     expect(screen.queryByTestId("interaction-error")).not.toBeInTheDocument();
+  });
+
+  it("受理成功即收起审批条，不必等第二轮点击", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/commands?")) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ commands: [] }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ accepted: true }), {
+            status: 202,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }),
+    );
+    ready([
+      event(0, "approval/request", {
+        step_id: "st1",
+        tool_call_id: "c1",
+        name: "bash",
+        arguments: { command: "pytest -q" },
+      }),
+    ]);
+
+    render(<Composer />);
+    fireEvent.click(await screen.findByTestId("approval-approve"));
+    // 这里没有 approval/response 落盘：只靠受理结果收起，才不是「点两次」。
+    await waitFor(() => expect(screen.queryByTestId("approval-bar")).not.toBeInTheDocument());
   });
 
   it("问答选项提交后不重复显示", async () => {

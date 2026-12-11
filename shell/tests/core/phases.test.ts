@@ -95,6 +95,53 @@ describe("phase derivation", () => {
     ).toBeNull();
   });
 
+  it("取消/收尾后 turn/end 让状态行退场", () => {
+    seq = 0;
+    // 取消发生在等首 token 时：只有 model/request 与 turn/end，没有 model/response。
+    expect(
+      derivePhase([
+        record("turn/start", { turn_id: "t1" }),
+        record("model/request", { step_id: "s1" }),
+        record("turn/end", { turn_id: "t1", stop_reason: "cancelled" }),
+      ]),
+    ).toBeNull();
+  });
+
+  it("取消时挂在审批上的相位也随 turn/end 退场", () => {
+    seq = 0;
+    expect(
+      derivePhase([
+        record("turn/start", { turn_id: "t1" }),
+        record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "bash", arguments: {} }),
+        record("approval/request", { step_id: "s1", tool_call_id: "c1", name: "bash", arguments: {} }),
+        record("turn/end", { turn_id: "t1", stop_reason: "cancelled" }),
+      ]),
+    ).toBeNull();
+  });
+
+  it("取消时正在跑的工具也随 turn/end 退场", () => {
+    seq = 0;
+    expect(
+      derivePhase([
+        record("turn/start", { turn_id: "t1" }),
+        record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "bash", arguments: {} }),
+        record("turn/end", { turn_id: "t1", stop_reason: "cancelled" }),
+      ]),
+    ).toBeNull();
+  });
+
+  it("本地已裁决的审批不再算等待，相位落回工具", () => {
+    seq = 0;
+    const records = [
+      record("turn/start", { turn_id: "t1" }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "bash", arguments: {} }),
+      record("approval/request", { step_id: "s1", tool_call_id: "c1", name: "bash", arguments: {} }),
+    ];
+
+    expect(derivePhase(records)?.phase).toBe("approval");
+    expect(derivePhase(records, new Set(["c1"]))?.phase).toBe("tool");
+  });
+
   it("等首 token 提示阈值", () => {
     expect(waitHint(9_999)).toBeNull();
     expect(waitHint(10_000)).toContain("仍在等待");

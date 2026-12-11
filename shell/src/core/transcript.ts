@@ -1,4 +1,5 @@
 import type { EventRecord } from "./events";
+import { compactionSummaries } from "./compaction";
 import type { ProjectionState } from "./reduce";
 import {
   applyChunk,
@@ -29,17 +30,28 @@ export type TranscriptRow =
   | { kind: "attempt"; text: string; seq: number }
   | { kind: "retry"; attempt: number; state: "retried"; seq: number }
   | {
-      kind: "turn-summary";
-      turn: number;
+      kind: "task-summary";
       durationS: number | null;
       steps: number;
       toolCalls: number;
       stats: ProcessStats;
       seq: number;
-      running?: boolean;
-      startedAt?: string | null;
+      running: boolean;
+      startedAt: string | null;
     }
-  | { kind: "error"; code: string; text: string; seq: number };
+  | { kind: "error"; code: string; text: string; seq: number }
+  | {
+      kind: "compaction";
+      seq: number;
+      start: number | null;
+      end: number | null;
+      count: number | null;
+      tokensBefore: number | null;
+      tokensAfter: number | null;
+      summary: string | null;
+      expandable: boolean;
+    }
+  | { kind: "context-error"; seq: number; code: string; detail: string };
 
 export interface ProcessStats {
   editedFiles: number;
@@ -104,31 +116,53 @@ export function snapshotRows(messages: readonly unknown[]): TranscriptRow[] {
 export function visibleCanvas(
   projection: ProjectionState,
   baseline: Baseline | null,
-  expandedTurns?: ReadonlySet<number>,
+  fold: boolean,
 ): CanvasView {
   if (baseline !== null && projection.lastSeq < baseline.lastSeq) {
     return { source: "snapshot", rows: baseline.rows, foldedTurns: 0 };
   }
   return {
     source: "projection",
-    rows: transcript(projection.records, expandedTurns),
+    rows: transcript(projection.records, fold),
     foldedTurns: projection.foldedTurns,
   };
 }
 
-/** durable 记录 → 画布行。只做展示投影，不移动游标、不写日志。 */
+/** 过程行：只在「任务头 + 消息 + 回答」视图里被收起的那几类。 */
+function isProcessRow(row: TranscriptRow): boolean {
+  return (
+    row.kind === "turn" ||
+    row.kind === "reasoning" ||
+    row.kind === "tool" ||
+    row.kind === "attempt" ||
+    row.kind === "retry"
+  );
+}
+
+/**
+ * durable 记录 → 画布行。只做展示投影，不移动游标、不写日志。
+ *
+ * 任务是**整个会话**：所有轮的过程行由一个「已完成 / 进行中」头统一收起，
+ * 头永远在各行最前（`fold` 为真时收起过程行，为假时全显）。用户消息与助手回答
+ * 不受折叠影响；工具卡自身的展开状态是组件本地状态，不随任务头联动。
+ */
 export function transcript(
   records: readonly EventRecord[],
-  expandedTurns?: ReadonlySet<number>,
+  fold = false,
 ): TranscriptRow[] {
   let rows: TranscriptRow[] = [];
   let turn = 0;
-  let turnStartTs: string | null = null;
-  let turnClosed = false;
-  let steps = 0;
-  let toolCalls = 0;
-  let processRows: TranscriptRow[] = [];
-  let edited = new Set<string>();
+  let firstStartTs: string | null = null;
+  let openStartTs: string | null = null;
+  let lastEndTs: string | null = null;
+  /** 已结束各轮的 `turn/end` 计数 + 当前未结束轮的实时计数。 */
+  let closedSteps = 0;
+  let closedToolCalls = 0;
+  let openSteps = 0;
+  let openToolCalls = 0;
+  /** 当前未结束轮在 `rows` 里的起点：进行中的过程行不收起，收起的只有已办完的。 */
+  let openStartIndex = 0;
+  const edited = new Set<string>();
   let reads = 0;
   let commands = 0;
   const streams: StreamTable = new Map();
@@ -139,23 +173,19 @@ export function transcript(
   const toolRows = new Map<string, Extract<TranscriptRow, { kind: "tool" }>>();
   const goalCaps = new Map<number, number>();
   let latestGoalCap: number | null = null;
-
-  const resetTurn = () => {
-    processRows = [];
-    edited = new Set();
-    reads = 0;
-    commands = 0;
-  };
+  const compactions = new Map(
+    compactionSummaries(records).map((view) => [view.seq, view]),
+  );
 
   for (const record of records) {
     switch (record.type) {
       case "turn/start":
         turn += 1;
-        turnStartTs = record.ts;
-        turnClosed = false;
-        steps = 0;
-        toolCalls = 0;
-        resetTurn();
+        if (firstStartTs === null) firstStartTs = record.ts;
+        openStartTs = record.ts;
+        openSteps = 0;
+        openToolCalls = 0;
+        openStartIndex = rows.length;
         rows.push({ kind: "turn", turn, seq: record.seq });
         break;
       case "assistant/chunk": {
@@ -168,7 +198,6 @@ export function transcript(
           if (slot.reasoning === undefined) {
             slot.reasoning = { kind: "reasoning", text: reasoning, running: true, seq: record.seq };
             rows.push(slot.reasoning);
-            processRows.push(slot.reasoning);
           } else {
             slot.reasoning.text = reasoning;
           }
@@ -259,7 +288,6 @@ export function transcript(
         if (partial !== "") {
           const row = { kind: "attempt" as const, text: partial, seq: record.seq };
           rows.push(row);
-          processRows.push(row);
           attemptRows.set(stepId, row);
         }
         break;
@@ -281,7 +309,6 @@ export function transcript(
           if (retried !== undefined) {
             const row = { kind: "retry" as const, attempt: retried, state: "retried" as const, seq: record.seq };
             rows.push(row);
-            processRows.push(row);
             retryAttempts.delete(stepId);
           }
         }
@@ -318,7 +345,7 @@ export function transcript(
         break;
       }
       case "tool/call": {
-        toolCalls += 1;
+        openToolCalls += 1;
         const name = record.payload.name;
         const args =
           typeof record.payload.arguments === "object" && record.payload.arguments !== null
@@ -337,7 +364,6 @@ export function transcript(
         if (card !== null && typeof callId === "string" && !toolRows.has(callId)) {
           const row = { kind: "tool" as const, card, seq: record.seq };
           rows.push(row);
-          processRows.push(row);
           toolRows.set(callId, row);
         }
         break;
@@ -351,35 +377,36 @@ export function transcript(
         if (row !== undefined) applyToolResult(row.card, record);
         break;
       }
-      case "turn/end": {
-        const steps = typeof record.payload.steps === "number" ? record.payload.steps : 0;
-        const toolCalls =
-          typeof record.payload.tool_calls === "number" ? record.payload.tool_calls : 0;
-        const parsedStart = turnStartTs === null ? Number.NaN : Date.parse(turnStartTs);
-        const parsedEnd = Date.parse(record.ts);
-        const durationS =
-          Number.isFinite(parsedStart) && Number.isFinite(parsedEnd)
-            ? Math.max(0, Math.round((parsedEnd - parsedStart) / 1000))
-            : null;
-        if (!(expandedTurns?.has(turn) ?? false)) {
-          rows = rows.filter((row) => !processRows.includes(row));
-        }
-        rows.push({
-          kind: "turn-summary",
-          turn,
-          durationS,
-          steps,
-          toolCalls,
-          stats: { editedFiles: edited.size, readFiles: reads, commands },
-          seq: record.seq,
-        });
-        turnClosed = true;
-        resetTurn();
+      case "turn/end":
+        lastEndTs = record.ts;
+        openStartTs = null;
+        closedSteps +=
+          typeof record.payload.steps === "number" ? record.payload.steps : openSteps;
+        closedToolCalls +=
+          typeof record.payload.tool_calls === "number"
+            ? record.payload.tool_calls
+            : openToolCalls;
+        openSteps = 0;
+        openToolCalls = 0;
+        break;
+      case "model/request":
+        openSteps += 1;
+        break;
+      case "compaction/summary": {
+        const view = compactions.get(record.seq);
+        if (view !== undefined) rows.push({ kind: "compaction", ...view });
         break;
       }
-      case "model/request":
-        steps += 1;
+      case "error/context": {
+        const detail =
+          typeof record.payload.detail === "string" ? record.payload.detail : "";
+        const code =
+          typeof record.payload.code === "string"
+            ? record.payload.code
+            : "CONTEXT_WINDOW_EXCEEDED";
+        rows.push({ kind: "context-error", seq: record.seq, code, detail });
         break;
+      }
       default:
         if (record.type.startsWith("error/")) {
           // 围栏是画布内的教学卡，不是全局 error-row。
@@ -392,19 +419,27 @@ export function transcript(
         break;
     }
   }
-  // 当前轮尚未 turn/end：在末尾追加进行中的过程摘要（不折叠任何过程行）。
-  if (turn > 0 && !turnClosed) {
-    rows.push({
-      kind: "turn-summary",
-      turn,
-      durationS: null,
-      steps,
-      toolCalls,
-      stats: { editedFiles: edited.size, readFiles: reads, commands },
-      seq: records.length === 0 ? 0 : records[records.length - 1].seq,
-      running: true,
-      startedAt: turnStartTs,
-    });
-  }
-  return rows;
+  if (turn === 0) return rows;
+
+  const running = openStartTs !== null;
+  const parsedStart = firstStartTs === null ? Number.NaN : Date.parse(firstStartTs);
+  const parsedEnd = running || lastEndTs === null ? Number.NaN : Date.parse(lastEndTs);
+  const summary: TranscriptRow = {
+    kind: "task-summary",
+    durationS:
+      Number.isFinite(parsedStart) && Number.isFinite(parsedEnd)
+        ? Math.max(0, Math.round((parsedEnd - parsedStart) / 1000))
+        : null,
+    steps: closedSteps + openSteps,
+    toolCalls: closedToolCalls + openToolCalls,
+    stats: { editedFiles: edited.size, readFiles: reads, commands },
+    seq: records.length === 0 ? 0 : records[records.length - 1].seq,
+    running,
+    startedAt: openStartTs,
+  };
+  const body = rows.filter(
+    (row, index) =>
+      !fold || !isProcessRow(row) || (running && index >= openStartIndex),
+  );
+  return [summary, ...body];
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { useAppStore } from "../stores/app";
+import UsageBar from "./UsageBar";
 
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
@@ -18,10 +19,15 @@ export default function Composer() {
   const setDraft = useAppStore((state) => state.setDraft);
   const cancelling = useAppStore((state) => state.cancelling);
   const projection = useAppStore((state) => state.projection);
+  const replay = useAppStore((state) => state.replay);
+  const usageRecords = replay.active
+    ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
+    : projection.records;
   const health = useAppStore((state) => state.health);
   const nowMs = useAppStore((state) => state.nowMs);
   const interactionError = useAppStore((state) => state.interactionError);
   const decideApproval = useAppStore((state) => state.decideApproval);
+  const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const answerQuestion = useAppStore((state) => state.answerQuestion);
 
   const [value, setValue] = useState(draft?.text ?? "");
@@ -35,8 +41,11 @@ export default function Composer() {
   const receivedAtRef = useRef<Map<string, number>>(new Map());
 
   const pendingList = useMemo(
-    () => pendingInteractions(projection.records).filter((item) => !dismissed.has(item.id)),
-    [projection.records, dismissed],
+    () =>
+      pendingInteractions(projection.records).filter(
+        (item) => !dismissed.has(item.id) && !decidedApprovals.has(item.id),
+      ),
+    [projection.records, dismissed, decidedApprovals],
   );
   const pending = pendingList[0] ?? null;
   const pendingId = pending?.id ?? null;
@@ -133,11 +142,10 @@ export default function Composer() {
   async function decide(decision: "approve" | "deny") {
     if (pending?.kind !== "approval") return;
     setBusy(true);
-    const result = await decideApproval(pending.id, decision);
+    // 受理成功由 store 的 decidedApprovals 立刻收起接管条：`approval/response` 要等工具
+    // 跑完才落盘，期间留着会让人以为没生效而再点一次（第二次只会拿到 gone）。
+    await decideApproval(pending.id, decision);
     setBusy(false);
-    if (result === "gone" || result === "error") {
-      setDismissed((current) => new Set(current).add(pending.id));
-    }
   }
 
   async function submitAnswer(text: string) {
@@ -163,6 +171,12 @@ export default function Composer() {
 
   return (
     <div className="border-t border-neutral-800 p-3">
+      <UsageBar records={usageRecords} />
+      {replay.active ? (
+        <p data-testid="replay-composer-note" className="pb-2 text-xs text-amber-400">
+          回放中，发送已禁用
+        </p>
+      ) : null}
       {ended ? (
         <p data-testid="composer-ended" className="pb-2 text-xs text-neutral-500">
           会话已结束（只读）
@@ -321,7 +335,7 @@ export default function Composer() {
           data-testid="composer-input"
           rows={3}
           value={value}
-          disabled={ended}
+          disabled={ended || replay.active}
           onChange={(event) => {
             const next = event.target.value;
             updateDraft(next, event.target.selectionStart, event.target.selectionEnd);
@@ -359,7 +373,11 @@ export default function Composer() {
           }}
           className="flex-1 resize-none rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm outline-none focus:border-neutral-500 disabled:opacity-40"
           placeholder={
-            ended ? "会话已结束（只读）" : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
+            replay.active
+              ? "回放中"
+              : ended
+                ? "会话已结束（只读）"
+                : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
           }
         />
         {running ? (
@@ -376,7 +394,7 @@ export default function Composer() {
           <button
             data-testid="composer-send"
             type="button"
-            disabled={ended || value.trim() === ""}
+            disabled={ended || replay.active || value.trim() === ""}
             onClick={() => void submit()}
             className="rounded bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-900 disabled:opacity-40"
           >

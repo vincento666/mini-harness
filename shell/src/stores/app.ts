@@ -23,6 +23,7 @@ import {
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
 import { startClock } from "../runtime/clock";
+import { startReplayTicks, type ReplaySpeed } from "../runtime/replay";
 import {
   ApiError,
   clearToken,
@@ -31,12 +32,21 @@ import {
   UnauthorizedError,
   writeToken,
 } from "../runtime/http";
-import { loadRightRail, saveRightRail, type RightRailTab } from "../runtime/prefs";
+import { loadRightRail, loadSettings, saveRightRail, saveSettings, type RightRailTab, type Settings } from "../runtime/prefs";
 import type { CommandEntry, CreateSessionBody, Health, SessionEntry } from "../runtime/types";
 
 export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "error";
 
 export type SendResult = "sent" | "queued" | "busy" | "error" | "no-session";
+
+export interface ReplayState {
+  active: boolean;
+  /** 当前重演到的 seq（含）；未开始时为 null。 */
+  cursor: number | null;
+  speed: ReplaySpeed;
+}
+
+const initialReplay: ReplayState = { active: false, cursor: null, speed: 1 };
 
 function messageOf(error: unknown): string {
   if (error instanceof ApiError) return `${error.code}: ${error.detail}`;
@@ -46,6 +56,7 @@ function messageOf(error: unknown): string {
 /** 同一时刻只有一条会话连接；换会话或关闭时先中断旧连接。 */
 let activeStream: AbortController | null = null;
 let stopClock: (() => void) | null = null;
+let stopReplayTimer: (() => void) | null = null;
 
 function stopStream(): void {
   activeStream?.abort();
@@ -67,7 +78,10 @@ interface AppState {
   baseline: Baseline | null;
   connection: ConnectionState;
   nowMs: number;
-  expandedTurns: Set<number>;
+  /** 任务头（整个会话一个）是否手动展开；折叠态只收起过程行。 */
+  taskExpanded: boolean;
+  /** 本地已裁决、durable `approval/response` 还没到的审批：不再显示接管条与等待态。 */
+  decidedApprovals: Set<string>;
   following: boolean;
   unreadRows: number;
   scrollRequest: number;
@@ -84,6 +98,8 @@ interface AppState {
   composerError: string | null;
   rightRailOpen: boolean;
   rightRailTab: RightRailTab;
+  replay: ReplayState;
+  settings: Settings;
   activeArtifact: { path: string; title: string } | null;
   activeFile: { path: string; line: number | null } | null;
   diffSelection: string | null;
@@ -95,7 +111,7 @@ interface AppState {
   createSession: (body: CreateSessionBody) => Promise<boolean>;
   deleteSession: (sessionId: string) => Promise<boolean>;
   sendMessage: (content: string) => Promise<SendResult>;
-  toggleTurn: (turn: number) => void;
+  toggleTask: () => void;
   setFollowing: (following: boolean) => void;
   requestScrollToBottom: () => void;
   setDraft: (sessionId: string, draft: { text: string; start: number; end: number }) => void;
@@ -103,6 +119,10 @@ interface AppState {
   runCommand: (text: string) => Promise<"done" | "queued" | "unknown" | "error" | "no-session">;
   cancelTurn: () => Promise<"cancelled" | "idle" | "error" | "no-session">;
   selectTool: (callId: string | null) => void;
+  startReplay: () => void;
+  stopReplay: () => void;
+  setReplaySpeed: (speed: ReplaySpeed) => void;
+  updateSettings: (settings: Settings) => void;
   decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
   answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
   applyFrame: (frame: Frame) => void;
@@ -182,6 +202,32 @@ export const useAppStore = create<AppState>((set, get) => {
     })();
   }
 
+  function haltReplayTimer(): void {
+    stopReplayTimer?.();
+    stopReplayTimer = null;
+  }
+
+  function finishReplay(): void {
+    haltReplayTimer();
+    set((state) => ({ replay: { active: false, cursor: null, speed: state.replay.speed } }));
+  }
+
+  function nonChunkSeqs(): number[] {
+    return get()
+      .projection.records.filter((record) => record.type !== "assistant/chunk")
+      .map((record) => record.seq);
+  }
+
+  function runReplay(seqs: number[], speed: ReplaySpeed): void {
+    haltReplayTimer();
+    stopReplayTimer = startReplayTicks({
+      seqs,
+      speed,
+      onTick: (seq) => set((state) => ({ replay: { ...state.replay, cursor: seq } })),
+      onDone: () => finishReplay(),
+    });
+  }
+
   return {
   phase: "checking",
   health: null,
@@ -195,7 +241,8 @@ export const useAppStore = create<AppState>((set, get) => {
   baseline: null,
   connection: initialConnection,
   nowMs: Date.now(),
-  expandedTurns: new Set<number>(),
+  taskExpanded: false,
+  decidedApprovals: new Set<string>(),
   following: true,
   unreadRows: 0,
   scrollRequest: 0,
@@ -215,6 +262,8 @@ export const useAppStore = create<AppState>((set, get) => {
   activeArtifact: null,
   activeFile: null,
   diffSelection: null,
+  replay: initialReplay,
+  settings: loadSettings(),
 
   async bootstrap() {
     const token = readToken();
@@ -270,6 +319,7 @@ export const useAppStore = create<AppState>((set, get) => {
   selectSession(sessionId) {
     if (sessionId === get().currentSessionId) return;
     stopStream();
+    haltReplayTimer();
     const rail = sessionId === null ? { open: false, tab: "file" as const } : loadRightRail(sessionId);
     set({
       currentSessionId: sessionId,
@@ -278,7 +328,8 @@ export const useAppStore = create<AppState>((set, get) => {
       connection: initialConnection,
       pending: [],
       composerError: null,
-      expandedTurns: new Set<number>(),
+      taskExpanded: false,
+      decidedApprovals: new Set<string>(),
       following: true,
       unreadRows: 0,
       commandResults: [],
@@ -290,6 +341,7 @@ export const useAppStore = create<AppState>((set, get) => {
       activeArtifact: null,
       activeFile: null,
       diffSelection: null,
+      replay: initialReplay,
     });
     if (sessionId !== null) {
       startStream(sessionId);
@@ -302,6 +354,7 @@ export const useAppStore = create<AppState>((set, get) => {
     try {
       const created = await requestCreateSession(body);
       stopStream();
+      haltReplayTimer();
       const rail = loadRightRail(created.session_id);
       set({
         currentSessionId: created.session_id,
@@ -310,7 +363,8 @@ export const useAppStore = create<AppState>((set, get) => {
         connection: initialConnection,
         pending: [],
         composerError: null,
-        expandedTurns: new Set<number>(),
+        taskExpanded: false,
+        decidedApprovals: new Set<string>(),
         following: true,
         unreadRows: 0,
         commandResults: [],
@@ -322,6 +376,7 @@ export const useAppStore = create<AppState>((set, get) => {
         activeArtifact: null,
         activeFile: null,
         diffSelection: null,
+        replay: initialReplay,
       });
       await get().loadSessions();
       void get().loadCommands();
@@ -341,7 +396,10 @@ export const useAppStore = create<AppState>((set, get) => {
   async deleteSession(sessionId) {
     try {
       await requestDeleteSession(sessionId);
-      if (get().currentSessionId === sessionId) stopStream();
+      if (get().currentSessionId === sessionId) {
+        stopStream();
+        haltReplayTimer();
+      }
       set((state) => ({
         currentSessionId:
           state.currentSessionId === sessionId ? null : state.currentSessionId,
@@ -349,11 +407,17 @@ export const useAppStore = create<AppState>((set, get) => {
         baseline: state.currentSessionId === sessionId ? null : state.baseline,
         connection: state.currentSessionId === sessionId ? initialConnection : state.connection,
         pending: state.currentSessionId === sessionId ? [] : state.pending,
+        taskExpanded: state.currentSessionId === sessionId ? false : state.taskExpanded,
+        decidedApprovals:
+          state.currentSessionId === sessionId
+            ? new Set<string>()
+            : state.decidedApprovals,
         rightRailOpen: state.currentSessionId === sessionId ? false : state.rightRailOpen,
         rightRailTab: state.currentSessionId === sessionId ? "file" : state.rightRailTab,
         activeArtifact: state.currentSessionId === sessionId ? null : state.activeArtifact,
         activeFile: state.currentSessionId === sessionId ? null : state.activeFile,
         diffSelection: state.currentSessionId === sessionId ? null : state.diffSelection,
+        replay: state.currentSessionId === sessionId ? initialReplay : state.replay,
       }));
       await get().loadSessions();
       return true;
@@ -410,13 +474,8 @@ export const useAppStore = create<AppState>((set, get) => {
     }
   },
 
-  toggleTurn(turn) {
-    set((state) => {
-      const next = new Set(state.expandedTurns);
-      if (next.has(turn)) next.delete(turn);
-      else next.add(turn);
-      return { expandedTurns: next };
-    });
+  toggleTask() {
+    set((state) => ({ taskExpanded: !state.taskExpanded }));
   },
 
   setFollowing(following) {
@@ -492,7 +551,7 @@ export const useAppStore = create<AppState>((set, get) => {
     if (sessionId === null) return "no-session";
     try {
       const result = await requestCancel(sessionId);
-      if (result.cancelled) set({ cancelling: true });
+      set({ cancelling: result.cancelled });
       return result.cancelled ? "cancelled" : "idle";
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -515,12 +574,47 @@ export const useAppStore = create<AppState>((set, get) => {
     if (sessionId !== null) saveRightRail(sessionId, { open: true, tab: "tool" });
   },
 
+  startReplay() {
+    const seqs = nonChunkSeqs();
+    if (seqs.length === 0) return;
+    const speed = get().replay.speed;
+    set({ replay: { active: true, cursor: -1, speed } });
+    runReplay(seqs, speed);
+  },
+
+  stopReplay() {
+    if (get().replay.active) finishReplay();
+    else haltReplayTimer();
+  },
+
+  setReplaySpeed(speed) {
+    const current = get().replay;
+    set({ replay: { ...current, speed } });
+    if (!current.active) return;
+    const remaining = nonChunkSeqs().filter((seq) => seq > (current.cursor ?? -1));
+    if (remaining.length === 0) {
+      finishReplay();
+      return;
+    }
+    runReplay(remaining, speed);
+  },
+
+  updateSettings(settings) {
+    saveSettings(settings);
+    set({ settings });
+  },
+
   async decideApproval(toolCallId, decision) {
     const sessionId = get().currentSessionId;
     if (sessionId === null) return "no-session";
     set({ interactionError: null });
     try {
       await requestApproval(sessionId, toolCallId, decision);
+      set((state) => {
+        const next = new Set(state.decidedApprovals);
+        next.add(toolCallId);
+        return { decidedApprovals: next };
+      });
       return "ok";
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -528,7 +622,14 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ phase: "no-token", tokenInvalid: true });
         return "error";
       }
-      if (error instanceof ApiError && error.status === 404) return "gone";
+      if (error instanceof ApiError && error.status === 404) {
+        set((state) => {
+          const next = new Set(state.decidedApprovals);
+          next.add(toolCallId);
+          return { decidedApprovals: next };
+        });
+        return "gone";
+      }
       set({ interactionError: messageOf(error) });
       return "error";
     }
@@ -557,11 +658,14 @@ export const useAppStore = create<AppState>((set, get) => {
   applyFrame(frame) {
     const projection = reduce(get().projection, frame);
     if (projection === get().projection) return;
+    const closed = frame.type === "turn/end";
     set({
       projection,
       pending: reconcilePending(get().pending, projection.records),
       unreadRows: get().following ? 0 : get().unreadRows + 1,
-      cancelling: frame.type === "turn/end" ? false : get().cancelling,
+      cancelling: closed ? false : get().cancelling,
+      // 「上一条还在跑」是上一轮的瞬时结论：轮一收尾就作废，不能留成常驻错误。
+      composerError: closed ? null : get().composerError,
     });
   },
 
