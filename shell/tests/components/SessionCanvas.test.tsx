@@ -181,7 +181,29 @@ describe("SessionCanvas", () => {
     render(<SessionCanvas />);
 
     expect(screen.queryByTestId("composer-status")).toBeNull();
+    // 会话级任务头与独立状态行已退役：改名保留也会在这里红。
+    expect(screen.queryByTestId("task-summary")).toBeNull();
+    expect(screen.queryByTestId("status-row")).toBeNull();
     expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在思考");
+  });
+
+  it("三轮各一个父行，不复用会话级任务头", () => {
+    const records: EventRecord[] = [];
+    let seq = 0;
+    for (const turn of [1, 2, 3]) {
+      records.push(record("turn/start", seq++, { turn_id: `t${turn}` }));
+      records.push(record("user/message", seq++, { content: `第${turn}轮`, source: { kind: "user" } }));
+      records.push(
+        record("model/response", seq++, { step_id: `s${turn}`, blocks: [{ type: "text", text: "好" }] }),
+      );
+      records.push(record("turn/end", seq++, { turn_id: `t${turn}`, steps: 1, tool_calls: 0 }));
+    }
+    mount(records);
+
+    const groups = screen.getAllByTestId("turn-group");
+    expect(groups).toHaveLength(3);
+    // 父行恒在轮尾：最后一轮之后不再有会话级汇总行。
+    expect(screen.queryByTestId("task-summary")).toBeNull();
   });
 
   it("awaiting 超 10s 的等待提示是中性色，被打断尝试仍是琥珀", () => {
