@@ -46,7 +46,7 @@ export default function TurnGroup({
   return (
     <div data-testid="turn-block" data-turn={view.turn} onKeyDown={onKeyDown}>
       {open ? (
-        <div id={bodyId} role="region" className="ml-6 border-l border-line py-1 pl-3">
+        <div id={bodyId} role="region" className="ml-6 border-l border-line py-1 pl-1">
           {children}
         </div>
       ) : null}
