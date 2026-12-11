@@ -124,7 +124,9 @@
 
 主题 SHALL 支持 `system` / `light` / `dark`，默认 `system`；`system` SHALL 通过 `prefers-color-scheme` 解析并在系统变化时实时响应；解析结果 SHALL 施加到根元素（`data-theme` 与 `color-scheme`），且 SHALL 持久化。坏值或缺键 SHALL 回落默认。主题切换 MUST NOT 写会话日志、MUST NOT 发请求。
 
-「对话流节点自动折叠」默认开启；关闭时轮结束后 SHALL 保留过程行（思考/工具/重试等）为可见，开启时保持既有轮末折叠行为。该开关只影响本地视图。
+「对话流节点自动折叠」默认开启；关闭时任务头退化为只读统计条、过程行始终可见，开启时按「过程状态行与任务完成折叠」收起已办完的轮。该开关只影响本地视图。
+
+「显示原始状态码（调试）」默认关闭：关闭时围栏卡 MUST NOT 渲染 `<code>` 状态码块，只讲人话；开启后才在卡内露出 `code`。浅色主题下围栏卡的前景/背景 SHALL 由主题变量给出（`amber` 也走 CSS 变量），正文对比度 MUST NOT 低于中性正文。
 
 #### Scenario: 无密钥值控件
 
@@ -177,11 +179,13 @@
 - **WHEN** 事件视图打开时新的 durable 帧到达
 - **THEN** 新行按 seq 追加在末尾，已有行的展开状态不被重置
 
-### Requirement: 过程状态行与轮完成折叠
+### Requirement: 过程状态行与任务完成折叠
 
 壳 SHALL 在「已见 `model/request` 且该步尚无任何 `assistant/chunk` / `tool/call`」时显示一行等首 token 状态行；首个 chunk 或 `tool/call` 到达后 SHALL 立即移除，MUST NOT 与思考行/正文并存。等首 token 超过 10s SHALL 追加「仍在等待模型响应」，超过 30s SHALL 提示检查端点与连接。连续 `model/retry` SHALL 折叠为一行状态行，显示「正在重试（第 n 次）」与已等待时长；后续尝试成功后 SHALL 保留静态「已重试」，MUST NOT 残留多个重试行。S1 MUST NOT 显示重试倒计时（`model/retry` 无 delay 字段）。
 
-当「对话流节点自动折叠」开启（默认）时，`turn/end` 到达后壳 SHALL 把该轮过程区（思考行、工具卡、状态行）折叠为一行摘要：`已完成 · 用时 {s}s · {steps} 步 · {tool_calls} 次工具调用`；运行中的轮 SHALL 显示 `进行中 · {s}s…`；回答正文 MUST NOT 折叠。该开关关闭时，`turn/end` 后 SHALL 保留过程行可见，MUST NOT 折叠。摘要右侧 SHALL 按该轮 `tool/call` 聚合人话统计（已编辑 N 个文件 / 已读取 N 个文件 / 已执行 N 条命令，零项省略；编辑按路径去重）。用户手动展开过的轮 SHALL 保持展开，且不再被后续自动折叠；展开状态只存客户端，不写日志。折叠/展开 MUST NOT 改变事件时间线或来源 `seq`；`compaction/summary` 的 checkpoint 行不属于过程区，MUST NOT 随轮末折叠消失。
+「任务」SHALL 以**整个会话**为边界：所有轮共用一个任务头，MUST NOT 每轮各出一个摘要。任务头 SHALL 永远排在对画布最前（在第一条消息之前），不得排在轮末。`turn/end` 之前任务头 SHALL 显示 `进行中 · {s}s…`，此后显示 `已完成 · 用时 {s}s`，两者都带 `{steps} 步 · {tool_calls} 次工具调用`；`s` 取首轮起点到最后一个 `turn/end` 的时长。任务头 SHALL 按整段会话的 `tool/call` 聚合人话统计（已编辑 N 个文件 / 已读取 N 个文件 / 已执行 N 条命令，零项省略；编辑按路径去重）。
+
+当「对话流节点自动折叠」开启（默认）时，任务头 SHALL 收起**已办完的轮**的过程行（轮分隔、思考行、工具卡、重试行、被打断尝试行）；用户消息与助手回答 MUST NOT 折叠，`compaction/summary` 的 checkpoint 行、目标轮分隔线与错误横幅 MUST NOT 随任务头消失。当前进行中的那一轮 SHALL 保留其过程行可见，直到该轮 `turn/end`。该开关关闭时任务头 SHALL 只作统计条，过程行始终可见。点击任务头 SHALL 一次性展开或收起整段会话的过程行，MUST NOT 只作用于某一轮；工具卡自身的展开状态是组件本地状态，MUST NOT 随任务头联动。展开状态只存客户端，不写日志；折叠/展开 MUST NOT 改变事件时间线或来源 `seq`。任务头始终在最前，展开时不得让其上方的既有内容移位。
 
 #### Scenario: 首 chunk 退场
 
@@ -193,22 +197,51 @@
 - **WHEN** 同一步连续收到两条 `model/retry` 后成功
 - **THEN** 画布只有一行重试状态，成功后变为静态「已重试」
 
-#### Scenario: 轮结束折叠过程不折叠回答
+#### Scenario: 一个会话只有一个任务头
 
-- **WHEN** 一轮含 3 步、5 次工具调用并收到 `turn/end`，自动折叠开启
-- **THEN** 思考行与工具卡收起为一行摘要，回答正文仍完整可见；摘要数字取 `steps` / `tool_calls`
+- **WHEN** 同一会话跑完三轮，每轮 3 步、5 次工具调用，自动折叠开启
+- **THEN** 画布只有**一个** `已完成` 任务头且位于最前，`steps` / `tool_calls` 是三段的和；本轮次的分隔与思考行、工具卡一并收起，回答正文仍完整可见
+
+#### Scenario: 进行中的轮保留过程行
+
+- **WHEN** 第二轮正在跑（已收到 `model/request` 与 `tool/call`），第一轮已 `turn/end`
+- **THEN** 任务头显示 `进行中 · {s}s…`；第一轮过程行收起，第二轮的过程行可见
+
+#### Scenario: 展开粒度是整个任务
+
+- **WHEN** 点击 `已完成` 任务头
+- **THEN** 整段会话所有轮的过程行一次展开/收起，而不是只展开某一轮；工具卡自身的展开状态不随之改变
 
 #### Scenario: 关闭自动折叠
 
 - **WHEN** 关闭「对话流节点自动折叠」后一轮收到 `turn/end`
-- **THEN** 该轮思考行与工具卡仍可见，摘要统计仍可显示，但过程区不被收起
+- **THEN** 过程行始终可见，任务头退化为只读统计条（不是按钮），统计仍显示
 
-#### Scenario: 手动展开不再自动折叠
+#### Scenario: 收起过程不带走围栏与压缩行
 
-- **WHEN** 用户在轮结束后展开该轮过程，随后新轮结束
-- **THEN** 已手动展开的轮保持展开，新轮按默认折叠
+- **WHEN** 折叠态下某轮含 `error/fence` 与 `compaction/summary`
+- **THEN** 围栏卡不以其工具卡被收起为由重复出现在画布末尾；压缩 checkpoint 行仍可见
 
 #### Scenario: 过程统计去重
 
 - **WHEN** 同一轮对同一路径调用两次 `write`
-- **THEN** 摘要显示「已编辑 1 个文件」，读取与命令按调用次数计
+- **THEN** 任务头显示「已编辑 1 个文件」，读取与命令按调用次数计
+
+#### Scenario: 轮收尾后状态行退场
+
+- **WHEN** 一轮在等首 token 或等审批时被 `POST /cancel` 打断，`turn/end` 到达
+- **THEN** 画布状态行立刻消失（`derivePhase` 返回 null），MUST NOT 残留「正在等待模型响应」或「等待你的审批」；下一次 `model/request` 才重新出现状态行
+
+### Requirement: 审批与问答接管 composer
+
+`approval/request` 到达时，壳 SHALL 用审批条原位替换 composer 输入区（不新增画布占位卡）：显示被审工具名、命令或路径参数、理由标题与一次性 [批准] / [拒绝]；画布内对应工具卡 SHALL 只盖状态戳。点批准/拒绝 SHALL 走 `POST /api/sessions/{id}/approvals/{tool_call_id}`（`decision: "approve" | "deny"`）。宿主受理（2xx）SHALL 立刻收起接管条、恢复 composer 与原草稿，并把画布状态行从「等待你的审批」落回工具相位；durable `approval/response` 到达后 SHALL 以它定稿工具卡。MUST NOT 要求人点两次才生效，也 MUST NOT 在 `approval/response` 落盘前继续显示审批条。提交返回 `404`（其它客户端已裁决）时 MUST NOT 弹错误横幅，SHALL 让接管条优雅退场并以 durable 应答为准；提交失败（非 404）SHALL 保留接管条并显示错误。审批期间 MUST NOT 允许发送普通消息。
+
+#### Scenario: 一次点击即受理
+
+- **WHEN** 审批条显示时点击一次批准，宿主返回 202，此时 `approval/response` 尚未落盘
+- **THEN** 审批条立即消失、composer 恢复、状态行不再显示「等待你的审批」；再次点击无处可点，不发第二次 `POST`
+
+#### Scenario: 失败保留接管条
+
+- **WHEN** 批准请求因网络或 5xx 失败
+- **THEN** 审批条仍在原位、显示错误文案，允许重试

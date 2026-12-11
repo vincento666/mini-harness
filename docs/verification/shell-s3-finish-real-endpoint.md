@@ -33,3 +33,16 @@ uv run minihns usage e311899f53f94797b6a2cd4f5ed3dd57 --session-dir /tmp/s3-real
 ## 结论
 
 真实端点下记忆徽标、计量（与 CLI 零误差）、窗口占用、轨迹与回放、主题均按规格工作。压缩行与 context 横幅无法由正常真实轮次稳定触发，按 tasks 7.2 以合成 durable 日志的 E2E/单测覆盖，不冒充真实轮次证据。
+
+## R2 返工后的真实端点复验（2026-12-11）
+
+同一个真实 OpenRouter 会话（`贪吃蛇`，host `127.0.0.1:19451` / web `127.0.0.1:19461`，静态 `shell/dist` 用返工后代码重建）上复验折叠与主题：
+
+| 判据 | 观测 | 结果 |
+|---|---|---|
+| 任务头位置与数量 | 画布只有一个 `task-summary`，`compareDocumentPosition` 判定在所有 `message-row` 之前；文案 `已完成 · 用时 962s · 43 步 · 33 次工具调用` + `已编辑 6 个文件 · 已读取 2 个文件 · 已执行 14 条命令` | PASS |
+| 展开粒度 | 点击 `task-summary` 后 `data-expanded` 由 false→true，轮分隔与整段过程行出现；再次点击全部收起，摘要条自身位置不变 | PASS |
+| 浅色围栏卡对比 | `color rgb(146,64,14)` / 标题 `rgb(120,53,15)`，底色 `rgba(255,251,235,.2)`，约 7:1；`showCodes=false` 时不渲染 `<code>` | PASS |
+| 主题持久化 | 刷新后 `data-theme` 仍为 `light` | PASS |
+
+驱动方式：Playwright 脚本直连真实 web（预置 localStorage 令牌与 `shell:settings:1`），只读观察，无写请求。

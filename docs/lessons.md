@@ -904,4 +904,34 @@
 - Evidence: 2026-12-10 的 `npm ci` 重装后构建恢复；E2E 之前的 `shell-gates` 全量通过记录。
 - Next use: 门禁/安装脚本全量跑，输出重定向到文件再读尾部；见到依赖类型文件语法错先怀疑半装，不要先改源码。
 
+### L-166 「等待中」的相位必须由轮边界收口
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-11
+- Context: `derivePhase` 只从「未完成事实」推相位，却没认 `turn/end`，于是取消后 `model/request` 的事实一直挂着，状态行永远停在「正在等待模型响应」；审批被取消时同理会挂着「等待你的审批」。
+- Evidence: `shell/src/core/phases.ts` 的 `turn/end` 分支；`tests/core/phases.test.ts`「取消/收尾后 turn/end 让状态行退场」「取消时正在跑的工具也随 turn/end 退场」；`shell/e2e/s1-conversation.spec.ts`「停止正在跑的轮」断言 `status-row` 计数为 0。
+- Next use: 任何「进行中」派生状态都要问一句「谁来关闭它」，并在轮/步边界上写清关闭条件与判据；改完补一条「边界事件之后必须消失」的断言。
+
+### L-167 交互确认别等 durable 回执
+
+- Seen: 1
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-11
+- Context: 审批条要等 `approval/response` 才收，而那条记录是在工具**跑完之后**才落盘的，于是人点一次没有反馈、会再点一次，第二次只拿到 404；另外「上一条还在跑」这类瞬时错误只在下次发送时才清，成了常驻错误。
+- Evidence: `shell/src/stores/app.ts::decideApproval` 写 `decidedApprovals`；`applyFrame` 在 `turn/end` 清 `composerError`；`tests/components/Composer.test.tsx`「受理成功即收起审批条」；`shell/e2e/s1-conversation.spec.ts` 批准后断言 `approval-bar` 计数 0。
+- Next use: 人做出的裁决在**受理返回**时就收起并落一个本地「已裁决」标记（供相位派生忽略），把 durable 当最终事实而不是唯一反馈；瞬时错误绑定到它描述的那个边界事件上清除。
+
+### L-168 等价变异不算覆盖缺口，先看自己的改法
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-11
+- Context: 第二轮变异里有三个「存活」：一个把 `steps.clear()` 删掉但另一行 `latestStep = null` 已经覆盖同一结果，一个把两条判据改成同一个值，一个判据本身只断言了正向存在。前者是 dud mutant，后者是判据写偏。
+- Evidence: `docs/verification/shell-s3-finish-mutation.md` 第二轮 M10/M12/M13 的备注。
+- Next use: 变异存活先三问——改法是否等价、判据是否只测了正向、状态是否被另一处清理掩盖；确认是可观察行为差异后再补测试，等价改法直接换变异点。
+
 

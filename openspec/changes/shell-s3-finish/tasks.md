@@ -53,6 +53,6 @@
 ## 8. 收尾（固定四项）
 
 - [x] 8.1 真实端点验收（OpenRouter `qwen/qwen4-35b-a3b`：记忆徽标、计量与 `minihns usage` 零误差、压缩行/context 横幅、轨迹与回放、主题切换；记录 `docs/verification/shell-s3-finish-real-endpoint.md`）
-- [x] 8.2 UAT 验收（独立代理跑与独立判决，非实现者；R2 折叠/展开视觉三场按 `docs/verification/shell-s3-finish-uat.md` 由人跑，其余由代理跑；表填完才可归档）
+- [x] 8.2 UAT 验收（独立代理跑与独立判决，非实现者；R2 折叠/展开视觉三场按 `docs/verification/shell-s3-finish-uat.md` 由人跑，其余由代理跑；表填完才可归档。R2 首轮人跑 R2-2/R2-3 FAIL 后按「任务=整个会话、只折叠过程行」返工，复验 PASS，另补 D1–D3 三个线上缺陷）
 - [x] 8.3 变异测试一轮（记录 `docs/verification/shell-s3-finish-mutation.md`；至少覆盖 step 后写替换、窗口阈值、记忆每 scope 最新、压缩区间条数、轨迹 chips、回放前缀、主题坏值回落）
 - [x] 8.4 Learning Gate（教训写 `docs/lessons.md` 收件箱；可执行项带执行器，判断类一进一出）
