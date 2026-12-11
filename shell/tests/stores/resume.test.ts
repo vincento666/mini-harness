@@ -94,6 +94,18 @@ describe("resumeSession", () => {
     expect(await first).toBe("ok");
   });
 
+  it("等待期间切走会话：不把旧会话的流接回当前画布", async () => {
+    let resolve: (value: SessionEntry) => void = () => {};
+    spies.requestResume.mockReturnValue(new Promise<SessionEntry>((done) => (resolve = done)));
+
+    const pending = useAppStore.getState().resumeSession(ID);
+    useAppStore.getState().selectSession("b".repeat(32));
+    resolve(entry("idle"));
+
+    expect(await pending).toBe("no-session");
+    expect(spies.connectLiveSession).not.toHaveBeenCalledWith(ID, expect.anything());
+  });
+
   it("切换会话清掉恢复错误", () => {
     useAppStore.setState({ resumeError: "会话仍在运行，无法恢复", resuming: true });
     useAppStore.getState().selectSession(null);

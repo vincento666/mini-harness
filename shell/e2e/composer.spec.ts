@@ -120,5 +120,7 @@ test("已结束会话 Composer 禁用并说明只读", async ({ page, request })
 
   await expect(page.getByTestId("composer-ended")).toContainText("会话已结束（只读）");
   await expect(page.getByTestId("composer-input")).toBeDisabled();
-  await expect(page.getByTestId("composer-send")).toBeDisabled();
+  // 只读态不出现发送/停止按钮，唯一主动作是「继续此会话」（S4 spec）。
+  await expect(page.getByTestId("composer-send")).toHaveCount(0);
+  await expect(page.getByTestId("composer-stop")).toHaveCount(0);
 });

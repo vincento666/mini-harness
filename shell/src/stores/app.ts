@@ -390,6 +390,8 @@ export const useAppStore = create<AppState>((set, get) => {
         unreadRows: 0,
         commandResults: [],
         cancelling: false,
+        resuming: false,
+        resumeError: null,
         selectedToolCallId: null,
         interactionError: null,
         rightRailOpen: rail.open,
@@ -597,6 +599,8 @@ export const useAppStore = create<AppState>((set, get) => {
         ),
         resuming: false,
       }));
+      // 等待期间用户可能已经切走：绝不能把旧会话的流重新接到新画布上。
+      if (get().currentSessionId !== sessionId) return "no-session";
       // 条目已转 idle，startStream 会走「活会话两段式」，与打开 idle 会话完全同路径。
       startStream(sessionId);
       return "ok";

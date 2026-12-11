@@ -63,10 +63,21 @@ test("只读回放态续聊：resume 后恢复输入并能发消息", async ({ p
   const sessionId = await seed(request, `${process.cwd()}/.e2e/ws-s4-resume`);
   await close(request, sessionId);
 
+  const mutating: string[] = [];
+  page.on("request", (sent) => {
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(sent.method())) {
+      mutating.push(`${sent.method()} ${new URL(sent.url()).pathname}`);
+    }
+  });
+
   await open(page, sessionId);
   await expect(page.getByTestId("readonly-badge")).toHaveText("只读回放");
   await expect(page.getByTestId("composer-input")).toBeDisabled();
+  await expect(page.getByTestId("composer-send")).toHaveCount(0);
+  await expect(page.getByTestId("composer-stop")).toHaveCount(0);
   await expect(page.getByTestId("composer-resume")).toBeEnabled();
+  // 只读期间不越权：不得出现任何变更类请求。
+  expect(mutating).toEqual([]);
 
   const historyCalls: string[] = [];
   page.on("request", (sent) => {
@@ -144,6 +155,21 @@ test("375px 中栏可用、左栏收起可打开；900px 右栏抽屉不挤压�
   expect(railRight).toBe(900);
   await page.getByTestId("rail-backdrop").click({ position: { x: 100, y: 400 } });
   await expect(page.getByTestId("right-rail")).toHaveAttribute("data-collapsed", "true");
+
+  // 1440 宽屏回归：左栏常显，右栏展开仍是占位布局（中栏变窄）。
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId("session-sidebar")).toBeVisible();
+  await expect(page.getByTestId("sidebar-toggle")).toBeHidden();
+  const wideBefore = await page
+    .getByTestId("canvas-scroll")
+    .evaluate((node) => node.getBoundingClientRect().width);
+  await page.getByTestId("right-rail-toggle").click();
+  await expect(page.getByTestId("right-rail")).toHaveAttribute("data-collapsed", "false");
+  const wideAfter = await page
+    .getByTestId("canvas-scroll")
+    .evaluate((node) => node.getBoundingClientRect().width);
+  expect(wideAfter).toBeLessThan(wideBefore);
+  await expect(page.getByTestId("rail-backdrop")).toBeHidden();
 });
 
 test("会话项命中区 ≥ 24px，输入焦点有 2px 焦点环", async ({ page, request }) => {

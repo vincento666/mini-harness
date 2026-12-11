@@ -214,7 +214,7 @@ export default function Composer() {
           {interactionError}
         </p>
       ) : null}
-      {pending !== null ? (
+      {pending !== null && !ended ? (
         <div
           data-testid={pending.kind === "approval" ? "approval-bar" : "question-bar"}
           data-id={pending.id}
@@ -402,7 +402,7 @@ export default function Composer() {
                 : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
           }
         />
-        {running ? (
+        {ended ? null : running ? (
           <button
             data-testid="composer-stop"
             type="button"
@@ -416,7 +416,7 @@ export default function Composer() {
           <button
             data-testid="composer-send"
             type="button"
-            disabled={ended || replay.active || value.trim() === ""}
+            disabled={replay.active || value.trim() === ""}
             onClick={() => void submit()}
             className="rounded bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-900 disabled:opacity-40"
           >

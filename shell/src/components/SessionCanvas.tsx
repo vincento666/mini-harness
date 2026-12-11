@@ -165,8 +165,9 @@ export default function SessionCanvas() {
       ? undefined
       : projection.records.find((record) => record.seq === phase.seq);
   const sinceMs = phaseRecord === undefined ? null : Date.parse(phaseRecord.ts);
-  const title = sessions.find((session) => session.session_id === sessionId)?.title;
-  const sessionStatus = sessions.find((session) => session.session_id === sessionId)?.status;
+  const session = sessions.find((item) => item.session_id === sessionId);
+  const title = session?.title;
+  const sessionStatus = session?.status;
   const [tab, setTab] = useState<CanvasTab>("conversation");
   const [focusSeq, setFocusSeq] = useState<number | null>(null);
 
