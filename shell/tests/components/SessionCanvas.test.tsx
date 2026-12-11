@@ -25,7 +25,6 @@ describe("SessionCanvas", () => {
       currentSessionId: null,
       sessions: [],
       projection: { lastSeq: -1, records: [], foldedTurns: 0 },
-      taskExpanded: false,
       nowMs: Date.now(),
       settings: structuredClone(DEFAULT_SETTINGS),
     });
@@ -116,7 +115,6 @@ describe("SessionCanvas", () => {
     useAppStore.setState({
       currentSessionId: "s-test",
       projection: { lastSeq: records[records.length - 1]?.seq ?? -1, records, foldedTurns: 0 },
-      taskExpanded: false,
     });
     render(<SessionCanvas />);
   }
@@ -164,7 +162,7 @@ describe("SessionCanvas", () => {
     expect(screen.getAllByTestId("message-row")).toHaveLength(2);
   });
 
-  it("画布内只有父行承载相位：没有 status-row 与 composer-status", () => {
+  it("画布内只有父行承载相位：没有 composer-status", () => {
     const records = [
       record("turn/start", 0, {}),
       record("model/request", 1, { step_id: "s1" }),
@@ -182,7 +180,6 @@ describe("SessionCanvas", () => {
 
     render(<SessionCanvas />);
 
-    expect(screen.queryByTestId("status-row")).toBeNull();
     expect(screen.queryByTestId("composer-status")).toBeNull();
     expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在思考");
   });

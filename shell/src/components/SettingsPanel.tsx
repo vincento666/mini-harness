@@ -203,20 +203,6 @@ export default function SettingsPanel({ onClose }: Props) {
         <h3 className="text-xs font-medium text-neutral-400">对话显示</h3>
         <label className="flex items-center gap-2 text-xs">
           <input
-            data-testid="display-auto-collapse"
-            type="checkbox"
-            checked={settings.display.autoCollapse}
-            onChange={(event) =>
-              save({
-                ...settings,
-                display: { ...settings.display, autoCollapse: event.target.checked },
-              })
-            }
-          />
-          对话流节点自动折叠
-        </label>
-        <label className="flex items-center gap-2 text-xs">
-          <input
             data-testid="display-show-codes"
             type="checkbox"
             checked={settings.display.showCodes}

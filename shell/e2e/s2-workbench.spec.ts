@@ -77,8 +77,8 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   // 围栏教学卡与工件卡：不出现全局 error-row，也不替换工具卡。
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
 
-  // 展开轮摘要后看到 write/edit 工具行与真实 +n −n。
-  await page.getByTestId("task-summary").click();
+  // 展开轮父行后看到 write/edit 工具行与真实 +n −n。
+  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
   const editRow = page.getByTestId("tool-row").filter({ hasText: "edit" }).last();
   await expect(editRow).toContainText("+1 −1");
   await editRow.getByTestId("tool-view-changes").click();
@@ -104,6 +104,8 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   // 第二轮回放越界写：围栏教学卡与工具卡共存，不弹全局 error-row。
   await page.getByTestId("composer-input").fill("演示越界");
   await page.getByTestId("composer-send").click();
+  await expect(page.getByTestId("turn-group")).toHaveCount(2, { timeout: 15_000 });
+  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
   await expect(page.getByTestId("fence-card")).toContainText("只能读写会话工作区内的路径", {
     timeout: 15_000,
   });
@@ -130,8 +132,8 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expect(page.getByTestId("composer-ended")).toBeVisible();
   await expect(page.getByTestId("composer-input")).toBeDisabled();
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
-  // 围栏卡随它所属的那一轮过程一起收在任务头里。
-  await page.getByTestId("task-summary").click();
+  // 围栏卡随它所属的那一轮过程一起收在轮父行里。
+  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
   await expect(page.getByTestId("fence-card")).toContainText("只能读写会话工作区内的路径");
 });
 

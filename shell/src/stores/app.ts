@@ -83,8 +83,6 @@ interface AppState {
   baseline: Baseline | null;
   connection: ConnectionState;
   nowMs: number;
-  /** 任务头（整个会话一个）是否手动展开；折叠态只收起过程行。 */
-  taskExpanded: boolean;
   /** 本地已裁决、durable `approval/response` 还没到的审批：不再显示接管条与等待态。 */
   decidedApprovals: Set<string>;
   following: boolean;
@@ -119,7 +117,6 @@ interface AppState {
   createSession: (body: CreateSessionBody) => Promise<boolean>;
   deleteSession: (sessionId: string) => Promise<boolean>;
   sendMessage: (content: string) => Promise<SendResult>;
-  toggleTask: () => void;
   setFollowing: (following: boolean) => void;
   requestScrollToBottom: () => void;
   setDraft: (sessionId: string, draft: { text: string; start: number; end: number }) => void;
@@ -254,7 +251,6 @@ export const useAppStore = create<AppState>((set, get) => {
   baseline: null,
   connection: initialConnection,
   nowMs: Date.now(),
-  taskExpanded: false,
   decidedApprovals: new Set<string>(),
   following: true,
   unreadRows: 0,
@@ -347,7 +343,6 @@ export const useAppStore = create<AppState>((set, get) => {
       connection: initialConnection,
       pending: [],
       composerError: null,
-      taskExpanded: false,
       decidedApprovals: new Set<string>(),
       following: true,
       unreadRows: 0,
@@ -384,7 +379,6 @@ export const useAppStore = create<AppState>((set, get) => {
         connection: initialConnection,
         pending: [],
         composerError: null,
-        taskExpanded: false,
         decidedApprovals: new Set<string>(),
         following: true,
         unreadRows: 0,
@@ -430,7 +424,6 @@ export const useAppStore = create<AppState>((set, get) => {
         baseline: state.currentSessionId === sessionId ? null : state.baseline,
         connection: state.currentSessionId === sessionId ? initialConnection : state.connection,
         pending: state.currentSessionId === sessionId ? [] : state.pending,
-        taskExpanded: state.currentSessionId === sessionId ? false : state.taskExpanded,
         decidedApprovals:
           state.currentSessionId === sessionId
             ? new Set<string>()
@@ -495,10 +488,6 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ composerError: messageOf(error) });
       return "error";
     }
-  },
-
-  toggleTask() {
-    set((state) => ({ taskExpanded: !state.taskExpanded }));
   },
 
   setFollowing(following) {
