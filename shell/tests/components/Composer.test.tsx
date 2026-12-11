@@ -66,6 +66,8 @@ describe("Composer takeover", () => {
       sessions: [],
       interactionError: null,
       decidedApprovals: new Set<string>(),
+      resuming: false,
+      resumeError: null,
     });
   });
 
@@ -166,6 +168,39 @@ describe("Composer takeover", () => {
     fireEvent.click(await screen.findByTestId("approval-approve"));
     // 这里没有 approval/response 落盘：只靠受理结果收起，才不是「点两次」。
     await waitFor(() => expect(screen.queryByTestId("approval-bar")).not.toBeInTheDocument());
+  });
+
+  it("只读会话提供继续此会话，恢复中禁用并显示失败原因", async () => {
+    const resume = vi.fn().mockResolvedValue("busy");
+    ready([]);
+    useAppStore.setState({
+      sessions: [
+        {
+          session_id: "s1",
+          title: "s1",
+          status: "ended",
+          workspace: "/tmp",
+          created_at: "2026-12-10T00:00:00Z",
+          last_seq: 0,
+          turns: 1,
+          parent_session_id: null,
+          depth: 0,
+        },
+      ],
+      resumeSession: resume,
+      resuming: false,
+      resumeError: null,
+    });
+
+    render(<Composer />);
+    expect(screen.getByTestId("composer-ended")).toHaveTextContent("会话已结束（只读）");
+    fireEvent.click(screen.getByTestId("composer-resume"));
+    expect(resume).toHaveBeenCalledWith("s1");
+
+    useAppStore.setState({ resuming: true, resumeError: "会话仍在运行，无法恢复" });
+    await waitFor(() => expect(screen.getByTestId("composer-resume")).toBeDisabled());
+    expect(screen.getByTestId("composer-resume")).toHaveTextContent("正在恢复…");
+    expect(screen.getByTestId("resume-error")).toHaveTextContent("会话仍在运行，无法恢复");
   });
 
   it("问答选项提交后不重复显示", async () => {

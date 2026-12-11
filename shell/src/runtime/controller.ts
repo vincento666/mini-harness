@@ -46,6 +46,13 @@ export function requestDeleteSession(sessionId: string): Promise<SessionEntry> {
   });
 }
 
+/** 已结束会话续聊：宿主同进程置回 idle，跨重启从日志重装配。 */
+export function requestResume(sessionId: string): Promise<SessionEntry> {
+  return requestJson<SessionEntry>(`/sessions/${encodeURIComponent(sessionId)}/resume`, {
+    method: "POST",
+  });
+}
+
 export function requestSendMessage(
   sessionId: string,
   content: string,

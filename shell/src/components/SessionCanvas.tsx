@@ -166,6 +166,7 @@ export default function SessionCanvas() {
       : projection.records.find((record) => record.seq === phase.seq);
   const sinceMs = phaseRecord === undefined ? null : Date.parse(phaseRecord.ts);
   const title = sessions.find((session) => session.session_id === sessionId)?.title;
+  const sessionStatus = sessions.find((session) => session.session_id === sessionId)?.status;
   const [tab, setTab] = useState<CanvasTab>("conversation");
   const [focusSeq, setFocusSeq] = useState<number | null>(null);
 
@@ -187,9 +188,19 @@ export default function SessionCanvas() {
   return (
     <div data-testid="session-canvas" data-session-id={sessionId ?? ""} className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <p data-testid="canvas-current" className="text-xs text-neutral-600">
-          会话 {title || sessionId}
-        </p>
+        <div className="flex min-w-0 items-center gap-2">
+          <p data-testid="canvas-current" className="truncate text-xs text-neutral-600">
+            会话 {title || sessionId}
+          </p>
+          {sessionStatus === "ended" ? (
+            <span
+              data-testid="readonly-badge"
+              className="shrink-0 rounded border border-neutral-700 px-1 text-xs text-neutral-400"
+            >
+              只读回放
+            </span>
+          ) : null}
+        </div>
         <div className="flex items-center gap-2">
           <MemoryBadge records={shownRecords} />
           <SubagentDirectory />

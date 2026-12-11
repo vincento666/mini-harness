@@ -18,6 +18,9 @@ export default function Composer() {
   );
   const setDraft = useAppStore((state) => state.setDraft);
   const cancelling = useAppStore((state) => state.cancelling);
+  const resuming = useAppStore((state) => state.resuming);
+  const resumeError = useAppStore((state) => state.resumeError);
+  const resumeSession = useAppStore((state) => state.resumeSession);
   const projection = useAppStore((state) => state.projection);
   const replay = useAppStore((state) => state.replay);
   const usageRecords = replay.active
@@ -178,10 +181,29 @@ export default function Composer() {
         </p>
       ) : null}
       {ended ? (
-        <p data-testid="composer-ended" className="pb-2 text-xs text-neutral-500">
-          会话已结束（只读）
-        </p>
+        <div
+          data-testid="composer-ended"
+          className="flex flex-wrap items-center gap-2 pb-2 text-xs text-neutral-500"
+        >
+          <span>会话已结束（只读）</span>
+          <button
+            data-testid="composer-resume"
+            type="button"
+            disabled={resuming}
+            className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300 disabled:opacity-40"
+            onClick={() => {
+              if (currentSessionId !== null) void resumeSession(currentSessionId);
+            }}
+          >
+            {resuming ? "正在恢复…" : "继续此会话"}
+          </button>
+        </div>
       ) : null}
+      {resumeError === null ? null : (
+        <p data-testid="resume-error" className="pb-2 text-xs text-red-400">
+          {resumeError}
+        </p>
+      )}
       {composerError !== null ? (
         <p data-testid="composer-error" className="pb-2 text-xs text-red-400">
           {composerError}
