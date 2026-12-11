@@ -270,6 +270,56 @@ def _fence_fixture(tmp_path: Path) -> Path:
     return fixture
 
 
+def test_resume_same_process_keeps_the_live_stream_open(tmp_path: Path) -> None:
+    """同进程 close → resume 后活流不得立刻 session_ended（S4 续聊的宿主前提）。"""
+    fixture = _mock_fixture(tmp_path)
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(exist_ok=True)
+    port = _free_port()
+    process = _start_host(
+        tmp_path,
+        port,
+        HOST_TOKEN,
+        "--session-dir",
+        str(session_dir),
+        "--fixture",
+        str(fixture),
+    )
+    try:
+        _wait_for_health(port)
+        with _client(port) as client:
+            session_id = _create_session(client, workspace, fixture)
+            client.post(
+                f"/sessions/{session_id}/messages",
+                headers=_headers(),
+                json={"content": "第一轮"},
+            )
+            _wait_until_idle(client, session_id)
+            assert client.delete(f"/sessions/{session_id}", headers=_headers()).status_code == 200
+            resumed = client.post(f"/sessions/{session_id}/resume", headers=_headers())
+            assert resumed.status_code == 200, resumed.text
+
+            frames: list[str] = []
+            try:
+                with client.stream(
+                    "GET",
+                    f"/sessions/{session_id}/events?from=0",
+                    headers=_headers(),
+                    timeout=2.0,
+                ) as response:
+                    assert response.status_code == 200
+                    for line in response.iter_lines():
+                        frames.append(line)
+            except httpx.ReadTimeout:
+                # 流保持打开、没有帧可读：这正是续聊后期望的状态。
+                pass
+
+            assert not any(line == "event: stream/end" for line in frames), frames[-5:]
+    finally:
+        _stop(process)
+
+
 def test_resume_after_restart_continues_log_and_keeps_the_fence(tmp_path: Path) -> None:
     """重启后 resume 重装配：零写盘、seq 续号、围栏根仍是日志里的工作区。"""
     fixture = _fence_fixture(tmp_path)

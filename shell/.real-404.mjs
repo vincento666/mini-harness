@@ -1,0 +1,12 @@
+import { chromium } from "playwright";
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const failed = [];
+page.on("response", (r) => { if (r.status() >= 400) failed.push(`${r.status()} ${r.url()}`); });
+await page.addInitScript(([t]) => localStorage.setItem("minihns.web.token", t), ["uat-web-token-0123456789abcdef0123456789"]);
+await page.goto("http://127.0.0.1:19461/");
+await page.waitForSelector('[data-testid^="session-item-"]', { timeout: 20000 });
+await page.getByTestId("session-item-730fdfffc5ce46f2829fb3a179022505").click();
+await page.waitForTimeout(2500);
+console.log(JSON.stringify(failed, null, 2));
+await browser.close();

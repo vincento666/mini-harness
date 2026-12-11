@@ -31,6 +31,15 @@ function ratio(fg: [number, number, number], bg: [number, number, number]): numb
   return (hi + 0.05) / (lo + 0.05);
 }
 
+function blend(
+  top: [number, number, number],
+  under: [number, number, number],
+  alpha: number,
+): [number, number, number] {
+  const mix = (a: number, b: number) => Math.round(a * alpha + b * (1 - alpha));
+  return [mix(top[0], under[0]), mix(top[1], under[1]), mix(top[2], under[2])];
+}
+
 const dark = block(':root[data-theme="dark"]');
 const light = block(':root[data-theme="light"]');
 
@@ -40,12 +49,21 @@ describe("主题对比度（WCAG AA 普通文本 4.5:1）", () => {
     ["light", light],
   ])("%s 的次级与更次级文本对背景 ≥ 4.5", (theme, values) => {
     const background = values["950"];
+    const dense = blend(values["900"], background, 0.5);
     expect(background, `${theme} 缺 --n-950`).toBeDefined();
     for (const shade of ["500", "600"]) {
       const color = values[shade];
       expect(color, `${theme} 缺 --n-${shade}`).toBeDefined();
-      const value = ratio(color, background);
-      expect(value, `${theme} --n-${shade} 对 --n-950 只有 ${value.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+      for (const [name, surface] of [
+        ["页面底", background],
+        ["列表/卡片（--n-900 半透明叠加）", dense],
+      ] as const) {
+        const value = ratio(color, surface);
+        expect(
+          value,
+          `${theme} --n-${shade} 对${name}只有 ${value.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 });
