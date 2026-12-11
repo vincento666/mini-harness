@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { usePhaseClock } from "../src/runtime/phase-clock";
+import { usePhaseClock } from "../src/components/usePhaseClock";
 
 afterEach(() => {
   vi.restoreAllMocks();

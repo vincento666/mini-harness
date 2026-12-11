@@ -2,7 +2,7 @@ import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { formatElapsed } from "../core/elapsed";
 import { metaOf, titleOf, type TurnGroupRow } from "../core/groups";
 import { waitHint, type PhaseView } from "../core/phases";
-import { usePhaseClock } from "../runtime/phase-clock";
+import { usePhaseClock } from "./usePhaseClock";
 import KapokIcon from "./KapokIcon";
 
 interface TurnGroupProps {

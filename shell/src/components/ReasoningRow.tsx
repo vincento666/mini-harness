@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formatElapsed } from "../core/elapsed";
-import { usePhaseClock } from "../runtime/phase-clock";
+import { usePhaseClock } from "./usePhaseClock";
 import KapokIcon from "./KapokIcon";
 import ProcessRow from "./ProcessRow";
 
