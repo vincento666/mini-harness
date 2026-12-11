@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { useState, type ComponentProps } from "react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import ProcessRow from "../../src/components/ProcessRow";
+
+type HarnessProps = Omit<ComponentProps<typeof ProcessRow>, "expanded" | "onToggle">;
+
+/** 消费者一律受控：这里只替身父组件保管 expanded。 */
+function Harness(props: HarnessProps) {
+  const [expanded, setExpanded] = useState(false);
+  return <ProcessRow {...props} expanded={expanded} onToggle={() => setExpanded((v) => !v)} />;
+}
+
+describe("ProcessRow", () => {
+  afterEach(cleanup);
+
+  it("收起时只渲染摘要行，aria-expanded 与 data-expanded 为 false", () => {
+    render(
+      <Harness
+        testId="demo"
+        summary="命令已执行"
+        toggleLabel="展开命令详情"
+        data={{ status: "ok", count: 2 }}
+      >
+        <p>结果正文</p>
+      </Harness>,
+    );
+
+    const row = screen.getByTestId("demo");
+    expect(row).toHaveAttribute("data-status", "ok");
+    expect(row).toHaveAttribute("data-count", "2");
+    expect(row).toHaveAttribute("data-expanded", "false");
+    expect(screen.getByTestId("demo-summary")).toHaveTextContent("命令已执行");
+    expect(screen.getByRole("button", { name: "展开命令详情" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(row).not.toHaveTextContent("结果正文");
+  });
+
+  it("点摘要行展开，展开体与按钮通过 aria-controls 配对", () => {
+    render(
+      <Harness testId="demo" summary="命令已执行" toggleLabel="展开命令详情">
+        <p>结果正文</p>
+      </Harness>,
+    );
+
+    const button = screen.getByRole("button", { name: "展开命令详情" });
+    fireEvent.click(button);
+
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("demo")).toHaveAttribute("data-expanded", "true");
+    const region = screen.getByRole("region");
+    expect(region).toHaveTextContent("结果正文");
+    expect(region).toHaveAttribute("id", button.getAttribute("aria-controls"));
+  });
+
+  it("动作按钮不改变展开态", () => {
+    const onAction = vi.fn();
+    render(
+      <Harness
+        testId="demo"
+        summary="命令已执行"
+        toggleLabel="展开命令详情"
+        actions={
+          <button type="button" data-testid="demo-action" onClick={onAction}>
+            详情
+          </button>
+        }
+      >
+        <p>结果正文</p>
+      </Harness>,
+    );
+
+    fireEvent.click(screen.getByTestId("demo-action"));
+
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "展开命令详情" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
+  it("展开态下在行内任意焦点处按 Esc 都收起并回焦摘要按钮", () => {
+    render(
+      <Harness testId="demo" summary="命令已执行" toggleLabel="展开命令详情">
+        <button type="button" data-testid="demo-inner">
+          行内控件
+        </button>
+      </Harness>,
+    );
+
+    const button = screen.getByRole("button", { name: "展开命令详情" });
+    fireEvent.click(button);
+    const inner = screen.getByTestId("demo-inner");
+    inner.focus();
+    fireEvent.keyDown(inner, { key: "Escape" });
+
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("collapsible=false 时没有 disclosure、chevron 与展开体", () => {
+    render(
+      <ProcessRow
+        testId="demo"
+        summary="已完成 · 2 步"
+        collapsible={false}
+        expanded
+        onToggle={() => undefined}
+      >
+        <p>结果正文</p>
+      </ProcessRow>,
+    );
+
+    const row = screen.getByTestId("demo");
+    expect(row.querySelector("button[aria-expanded]")).toBeNull();
+    expect(row.querySelector("svg")).toBeNull();
+    expect(row).not.toHaveAttribute("data-expanded");
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(screen.getByTestId("demo-summary")).toHaveTextContent("已完成 · 2 步");
+  });
+});

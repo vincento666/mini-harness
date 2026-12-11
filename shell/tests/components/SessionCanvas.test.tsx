@@ -136,8 +136,13 @@ describe("SessionCanvas", () => {
   it("展开任务头后过程行回来，工具卡自身折叠独立", () => {
     const records = round();
     mount(records);
+    const toggle = () => {
+      const button = screen.getByTestId("task-summary").querySelector("button[aria-expanded]");
+      expect(button).not.toBeNull();
+      fireEvent.click(button as HTMLButtonElement);
+    };
 
-    fireEvent.click(screen.getByTestId("task-summary"));
+    toggle();
 
     expect(useAppStore.getState().taskExpanded).toBe(true);
     expect(screen.getByTestId("tool-row")).toHaveTextContent("bash");
@@ -149,7 +154,7 @@ describe("SessionCanvas", () => {
     expect(screen.queryByTestId("fence-code")).toBeNull();
 
     // 工具卡自己的展开/收起不随任务头变化。
-    fireEvent.click(screen.getByTestId("task-summary"));
+    toggle();
     expect(screen.queryByTestId("tool-row")).toBeNull();
   });
 
@@ -163,7 +168,9 @@ describe("SessionCanvas", () => {
     const records = round();
     mount(records);
 
-    expect(screen.getByTestId("task-summary").tagName).toBe("DIV");
+    expect(
+      screen.getByTestId("task-summary").querySelector("button[aria-expanded]"),
+    ).toBeNull();
     expect(screen.getByTestId("tool-row")).toBeInTheDocument();
   });
 
@@ -180,5 +187,60 @@ describe("SessionCanvas", () => {
     // 调试码用中性对调配色，两主题都保持高对比。
     expect(screen.getByTestId("fence-code")).toHaveTextContent("WRITE_WITHOUT_READ");
     expect(screen.getByTestId("fence-code")).toHaveClass("text-neutral-100");
+    // 教学元素保留卡片：本轮只给过程行与单行状态去边框。
+    expect(screen.getByTestId("fence-card").className).toContain("border");
+  });
+
+  it("正文与单行状态不再套卡片", () => {
+    useAppStore.setState({
+      settings: {
+        ...structuredClone(DEFAULT_SETTINGS),
+        display: { ...DEFAULT_SETTINGS.display, autoCollapse: false },
+      },
+      currentSessionId: "s-test",
+      projection: {
+        lastSeq: 4,
+        foldedTurns: 0,
+        records: [
+          record("turn/start", 0, { turn_id: "t1" }),
+          record("user/message", 1, { content: "跑一下", source: { kind: "user" } }),
+          record("model/retry", 2, { step_id: "s1", attempt: 1 }),
+          record("model/response", 3, { step_id: "s1", blocks: [{ type: "text", text: "好了" }] }),
+          record("model/attempt", 4, {
+            step_id: "s2",
+            status: "error",
+            partial_blocks: [{ type: "text", text: "半截" }],
+          }),
+        ],
+      },
+      commandResults: [{ id: 1, name: "status", ok: true, output: "clean" }],
+    });
+
+    render(<SessionCanvas />);
+
+    const messages = screen.getAllByTestId("message-row");
+    const assistant = messages.find((row) => row.getAttribute("data-role") === "assistant");
+    const user = messages.find((row) => row.getAttribute("data-role") === "user");
+    expect(assistant).toBeDefined();
+    expect(user).toBeDefined();
+    // 助手正文直接排在画布上：无底、无边框、无圆角。
+    expect(assistant?.className).not.toMatch(/\bbg-/);
+    expect(assistant?.className).not.toMatch(/\bborder\b|\brounded\b/);
+    // 用户消息仍用单一底色块区分说话人。
+    expect(user?.className).toContain("bg-surface-raised");
+    expect(user?.className).toContain("rounded-md");
+
+    for (const testId of ["retry-row", "attempt-row", "command-result"]) {
+      const node = screen.getByTestId(testId);
+      expect(node.className, testId).not.toMatch(/\bborder\b|\brounded\b/);
+    }
+    // 被打断尝试保留琥珀文字，但不再有底色。
+    expect(screen.getByTestId("attempt-row").className).toContain("text-amber-300");
+    // 「来源」是 ghost 动作按钮：静置无边框，hover 才出底色。
+    for (const source of screen.getAllByTestId("message-source")) {
+      expect(source.className).not.toMatch(/\bborder\b/);
+      expect(source.className).toContain("hover:bg-surface-hover");
+      expect(source.className).toContain("min-h-6");
+    }
   });
 });
