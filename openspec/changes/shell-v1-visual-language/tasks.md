@@ -7,12 +7,12 @@
 
 ## 2. ProcessRow
 
-- [ ] 2.1 写 `tests/components/ProcessRow.test.tsx`：收起不渲染展开体、`aria-expanded`、点行展开、动作按钮不展开、Esc 收起回焦、`data-*` 透传、`collapsible={false}` 无 disclosure/chevron/region；先红
-- [ ] 2.2 实现 `src/components/ProcessRow.tsx`（覆盖层按钮 + 32px + 6px 圆角 + 容器 hover + chevron 旋转 + 24px 引导线展开体 + `-surface`/`-summary` 测量锚点 + 静态形态）；转绿
+- [x] 2.1 写 `tests/components/ProcessRow.test.tsx`：收起不渲染展开体、`aria-expanded`、点行展开、动作按钮不展开、Esc 收起回焦、`data-*` 透传、`collapsible={false}` 无 disclosure/chevron/region；先红
+- [x] 2.2 实现 `src/components/ProcessRow.tsx`（覆盖层按钮 + 32px + 6px 圆角 + 容器 hover + chevron 旋转 + 24px 引导线展开体 + `-surface`/`-summary` 测量锚点 + 静态形态）；转绿
 
 ## 3. 三处迁移
 
-- [ ] 3.1 `ReasoningRow` 改用 `ProcessRow`（保留三段式跟随、`aria-live`、141px 上限、既有锚点），既有测试转绿
+- [x] 3.1 `ReasoningRow` 改用 `ProcessRow`（保留三段式跟随、`aria-live`、141px 上限、既有锚点），既有测试转绿
 - [ ] 3.2 `ToolRow` 改用 `ProcessRow`（图标槽、ghost 动作按钮、展开体去 `border-t`、新增 `data-expanded` 与 `aria-expanded` 同步），既有测试转绿
 - [ ] 3.3 `SessionCanvas` 的 `TaskSummaryRow` 改用 `ProcessRow`（`collapsible` 两形态、统计留摘要行 + `task-stats`/`task-timing` 锚点）；把 `SessionCanvas.test.tsx` 两处 `fireEvent.click(getByTestId("task-summary"))` 改为点行内 `button[aria-expanded]`，静态形态断言改为「无 `button[aria-expanded]`」，不降覆盖
 
