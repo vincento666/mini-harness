@@ -1,5 +1,6 @@
 import type { EventRecord } from "./events";
 import { compactionSummaries } from "./compaction";
+import type { TurnGroupRow } from "./groups";
 import type { ProjectionState } from "./reduce";
 import {
   applyChunk,
@@ -13,6 +14,7 @@ import { applyToolResult, buildToolCard, type ToolCard } from "./tools";
 
 /** 画布行：S0 只有轮分隔、消息与错误，S1 加流式正文/思考。 */
 export type TranscriptRow =
+  | TurnGroupRow
   | { kind: "turn"; turn: number; seq: number }
   | {
       kind: "message";

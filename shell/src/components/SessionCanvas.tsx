@@ -387,7 +387,7 @@ export default function SessionCanvas() {
               <CompactionRow key={`compaction-${row.seq}`} row={row} />
             ) : row.kind === "context-error" ? (
               <ContextBanner key={`context-error-${row.seq}`} code={row.code} detail={row.detail} />
-            ) : (
+            ) : row.kind === "turn-group" ? null : (
               <div
                 key={`message-${row.seq ?? index}`}
                 data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
