@@ -252,4 +252,50 @@ test("正文层级与静态任务头：动作按钮不展开、命中区 ≥24px
   await expect(toolRow.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("right-rail")).toHaveAttribute("data-collapsed", "false");
   await expect(page.getByTestId("right-tab-tool")).toHaveAttribute("aria-selected", "true");
+
+  // 命令结果也是静默行：无边框、透明底、次级文字。
+  await page.getByTestId("composer-input").fill("/");
+  await page.getByTestId("slash-command").first().click();
+  await page.getByTestId("composer-input").press("Enter");
+  const result = page.getByTestId("command-result");
+  await expect(result).toBeVisible({ timeout: 15_000 });
+  const resultStyle = await computed(result, [
+    "border-top-width",
+    "border-right-width",
+    "border-bottom-width",
+    "border-left-width",
+    "background-color",
+    "color",
+  ]);
+  expect(resultStyle["border-top-width"]).toBe("0px");
+  expect(resultStyle["border-right-width"]).toBe("0px");
+  expect(resultStyle["border-bottom-width"]).toBe("0px");
+  expect(resultStyle["border-left-width"]).toBe("0px");
+  expect(resultStyle["background-color"]).toBe("rgba(0, 0, 0, 0)");
+  expect(resultStyle["color"]).toBe(await token(page, "--fg-muted"));
+});
+
+test("重试与被打断尝试不套卡片，琥珀文字保留", async ({ page }) => {
+  await open(page, "feedfacefeedfacefeedfacefeedface");
+  await page.getByTestId("task-summary").click();
+
+  for (const testId of ["retry-row", "attempt-row"]) {
+    const node = page.getByTestId(testId);
+    await expect(node).toBeVisible();
+    const style = await computed(node, [
+      "border-top-width",
+      "border-right-width",
+      "border-bottom-width",
+      "border-left-width",
+      "background-color",
+    ]);
+    expect(style["border-top-width"], testId).toBe("0px");
+    expect(style["border-right-width"], testId).toBe("0px");
+    expect(style["border-bottom-width"], testId).toBe("0px");
+    expect(style["border-left-width"], testId).toBe("0px");
+    expect(style["background-color"], testId).toBe("rgba(0, 0, 0, 0)");
+  }
+  expect((await computed(page.getByTestId("attempt-row"), ["color"]))["color"]).toBe(
+    await token(page, "--a-300"),
+  );
 });

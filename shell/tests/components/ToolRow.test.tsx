@@ -43,6 +43,7 @@ describe("ToolRow", () => {
     expect(screen.getByTestId("tool-row")).not.toHaveTextContent("a.ts");
 
     fireEvent.click(screen.getByRole("button", { expanded: false }));
+    expect(screen.getByTestId("tool-row")).toHaveAttribute("data-expanded", "true");
     expect(screen.getByTestId("tool-row")).toHaveTextContent("a.ts");
   });
 

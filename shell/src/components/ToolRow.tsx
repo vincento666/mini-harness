@@ -13,8 +13,8 @@ const ICONS: Record<ToolCard["intent"], string> = {
 };
 
 const COLORS: Record<ToolCard["status"], string> = {
-  running: "text-fg-secondary",
-  ok: "text-fg",
+  running: "",
+  ok: "",
   failed: "text-red-300",
   cancelled: "text-amber-300",
 };
@@ -37,8 +37,8 @@ export default function ToolRow({ card, diff }: ToolRowProps) {
   const meta =
     card.detail === null && !showStat ? undefined : (
       <>
-        {card.detail === null ? null : <span className="truncate">{card.detail}</span>}
-        {!showStat ? null : <span>{stat}</span>}
+        {card.detail === null ? null : <span className="min-w-0 truncate">{card.detail}</span>}
+        {!showStat ? null : <span className="shrink-0">{stat}</span>}
       </>
     );
 
@@ -50,13 +50,12 @@ export default function ToolRow({ card, diff }: ToolRowProps) {
         status: card.status,
         "call-id": card.callId,
         subagent: card.name === "subagent",
-        expanded,
       }}
       icon={ICONS[card.intent]}
       summary={
         <>
           <span className="shrink-0">{card.name}</span>
-          <span className={`truncate ${COLORS[card.status]}`}>{card.summary}</span>
+          <span className={`min-w-0 truncate ${COLORS[card.status]}`}>{card.summary}</span>
         </>
       }
       meta={meta}

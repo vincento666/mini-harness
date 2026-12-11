@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 interface ProcessRowProps {
   testId: string;
@@ -32,20 +32,16 @@ export default function ProcessRow({
   onToggle,
   children,
 }: ProcessRowProps) {
-  const [uncontrolled, setUncontrolled] = useState(false);
-  const open = expanded ?? uncontrolled;
+  const open = expanded === true;
   const bodyId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const attrs: Record<string, string> = {};
   for (const [key, value] of Object.entries(data ?? {})) attrs[`data-${key}`] = String(value);
+  if (collapsible) attrs["data-expanded"] = String(open);
 
-  const setOpen = (next: boolean) => {
-    if (expanded === undefined) setUncontrolled(next);
-    onToggle?.();
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
-    setOpen(false);
+    onToggle?.();
     buttonRef.current?.focus();
   };
 
@@ -59,9 +55,11 @@ export default function ProcessRow({
           {icon}
         </span>
       )}
-      <span className="truncate">{summary}</span>
+      {summary}
       {meta === undefined ? null : (
-        <span className="shrink-0 text-xs tabular-nums text-fg-muted">{meta}</span>
+        <span className="flex min-w-0 shrink items-center gap-2 text-xs tabular-nums text-fg-muted">
+          {meta}
+        </span>
       )}
     </span>
   );
@@ -80,7 +78,7 @@ export default function ProcessRow({
   }
 
   return (
-    <div data-testid={testId} {...attrs}>
+    <div data-testid={testId} {...attrs} onKeyDown={onKeyDown}>
       <div
         data-testid={`${testId}-surface`}
         className="group/row relative flex min-h-8 items-center rounded-md px-2 hover:bg-surface-hover"
@@ -91,8 +89,7 @@ export default function ProcessRow({
           aria-expanded={open}
           aria-controls={children === undefined ? undefined : bodyId}
           aria-label={toggleLabel}
-          onClick={() => setOpen(!open)}
-          onKeyDown={onKeyDown}
+          onClick={() => onToggle?.()}
           className="absolute inset-0 rounded-md"
         />
         {summaryLayer}
@@ -112,7 +109,7 @@ export default function ProcessRow({
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={`size-3 shrink-0 text-fg-muted transition-transform duration-150 motion-reduce:transition-none ${
+          className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-transform duration-150 motion-reduce:transition-none ${
             open ? "rotate-90" : ""
           }`}
         >

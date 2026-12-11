@@ -39,7 +39,7 @@ export default function ReasoningRow({ text, running, seq }: ReasoningRowProps) 
   return (
     <ProcessRow
       testId="reasoning-row"
-      data={{ running, expanded, seq }}
+      data={{ running, seq }}
       toggleLabel={expanded ? "收起思考过程" : "展开思考过程"}
       expanded={expanded}
       onToggle={() => setExpanded((value) => !value)}

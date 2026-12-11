@@ -74,7 +74,7 @@ function TaskSummaryRow({ row, nowMs, collapsible, expanded, onToggle }: TaskSum
   return (
     <ProcessRow
       testId="task-summary"
-      data={collapsible ? { running: row.running, expanded } : { running: row.running }}
+      data={{ running: row.running }}
       collapsible={collapsible}
       toggleLabel={expanded ? "收起过程行" : "展开过程行"}
       expanded={expanded}
@@ -350,7 +350,7 @@ export default function SessionCanvas() {
                 key={`attempt-${row.seq}`}
                 data-testid="attempt-row"
                 data-seq={row.seq}
-                className="whitespace-pre-wrap px-2 py-2 text-xs text-amber-300"
+                className="whitespace-pre-wrap px-3 py-2 text-xs text-amber-300"
               >
                 <span className="text-amber-500">这次尝试被打断（部分内容）</span>
                 <div className="mt-1">{row.text}</div>
@@ -369,7 +369,7 @@ export default function SessionCanvas() {
                 key={`retry-${row.seq}`}
                 data-testid="retry-row"
                 data-attempt={row.attempt}
-                className="px-2 py-2 text-xs text-fg-muted"
+                className="px-3 py-2 text-xs text-fg-muted"
               >
                 已重试（第 {row.attempt} 次）
               </div>
@@ -408,7 +408,7 @@ export default function SessionCanvas() {
                     data-testid="message-source"
                     data-seq={row.seq}
                     type="button"
-                    className="ml-2 text-xs text-fg-muted hover:text-fg-secondary"
+                    className="ml-2 inline-flex min-h-6 items-center rounded px-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg"
                     onClick={() => {
                       if (row.seq !== null) jumpToEvent(row.seq);
                     }}
@@ -436,9 +436,9 @@ export default function SessionCanvas() {
               data-testid="command-result"
               data-name={result.name}
               data-ok={result.ok}
-              className="whitespace-pre-wrap px-2 py-2 text-xs text-fg-muted"
+              className="whitespace-pre-wrap px-3 py-2 text-xs text-fg-muted"
             >
-              <span>{`/${result.name}`}</span>
+              <span>/{result.name}</span>
               <div className="mt-1">{result.output}</div>
             </div>
           ))

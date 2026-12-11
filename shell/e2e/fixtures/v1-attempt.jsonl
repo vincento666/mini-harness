@@ -1,0 +1,8 @@
+{"schema_version": 2, "type": "session/start", "session_id": "feedfacefeedfacefeedfacefeedface", "seq": 0, "ts": "2026-12-10T00:00:00Z", "payload": {"entry": "chat", "workspace": "/tmp/v1-attempt", "provider": "mock", "model": "mock", "window": 1000, "reserve": 100, "sandbox": "workspace-write", "approval": "ask", "tools": [], "goal_policy": "v2"}}
+{"schema_version": 2, "type": "turn/start", "session_id": "feedfacefeedfacefeedfacefeedface", "seq": 1, "ts": "2026-12-10T00:00:01Z", "payload": {"turn_id": "t1"}}
+{"schema_version": 2, "type": "user/message", "session_id": "feedfacefeedfacefeedfacefeedface", "seq": 2, "ts": "2026-12-10T00:00:02Z", "payload": {"blocks": [{"type": "text", "text": "看一下重试"}], "source": "user"}}
+{"schema_version": 2, "type": "model/retry", "session_id": "feedfacefeedfacefeedfacefeedface", "seq": 3, "ts": "2026-12-10T00:00:03Z", "payload": {"step_id": "s1", "attempt": 1, "status": "started"}}
+{"schema_version": 2, "type": "model/response", "session_id": "feedfacefeedfacefeedfacefeedface", "seq": 4, "ts": "2026-12-10T00:00:04Z", "payload": {"step_id": "s1", "blocks": [{"type": "text", "text": "最终还是好了"}]}}
+{"schema_version": 2, "type": "model/attempt", "session_id": "feedfacefeedfacefeedfacefeedface", "seq": 5, "ts": "2026-12-10T00:00:05Z", "payload": {"step_id": "s2", "status": "error", "partial_blocks": [{"type": "text", "text": "半截尝试"}]}}
+{"schema_version": 2, "type": "turn/end", "session_id": "feedfacefeedfacefeedfacefeedface", "seq": 6, "ts": "2026-12-10T00:00:06Z", "payload": {"turn_id": "t1", "steps": 1, "tool_calls": 0}}
+{"schema_version": 2, "type": "session/end", "session_id": "feedfacefeedfacefeedfacefeedface", "seq": 7, "ts": "2026-12-10T00:00:07Z", "payload": {}}

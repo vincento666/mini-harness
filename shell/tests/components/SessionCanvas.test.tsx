@@ -236,5 +236,11 @@ describe("SessionCanvas", () => {
     }
     // 被打断尝试保留琥珀文字，但不再有底色。
     expect(screen.getByTestId("attempt-row").className).toContain("text-amber-300");
+    // 「来源」是 ghost 动作按钮：静置无边框，hover 才出底色。
+    for (const source of screen.getAllByTestId("message-source")) {
+      expect(source.className).not.toMatch(/\bborder\b/);
+      expect(source.className).toContain("hover:bg-surface-hover");
+      expect(source.className).toContain("min-h-6");
+    }
   });
 });
