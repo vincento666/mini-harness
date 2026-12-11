@@ -71,6 +71,8 @@ interface AppState {
   tokenInvalid: boolean;
   error: string | null;
   sessions: SessionEntry[];
+  /** 首次列表请求是否已有结果（成功或失败）；用于区分「加载中」与「确实为空」。 */
+  sessionsLoaded: boolean;
   sessionsError: string | null;
   currentSessionId: string | null;
   createError: string | null;
@@ -234,6 +236,7 @@ export const useAppStore = create<AppState>((set, get) => {
   tokenInvalid: false,
   error: null,
   sessions: [],
+  sessionsLoaded: false,
   sessionsError: null,
   currentSessionId: null,
   createError: null,
@@ -300,7 +303,7 @@ export const useAppStore = create<AppState>((set, get) => {
   async loadSessions() {
     try {
       const sessions = await listSessions();
-      set({ sessions, sessionsError: null });
+      set({ sessions, sessionsLoaded: true, sessionsError: null });
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         clearToken();
@@ -308,7 +311,7 @@ export const useAppStore = create<AppState>((set, get) => {
         return;
       }
       // 刷新失败不清空已渲染列表，只在顶部提示。
-      set({ sessionsError: messageOf(error) });
+      set({ sessionsLoaded: true, sessionsError: messageOf(error) });
     }
   },
 
