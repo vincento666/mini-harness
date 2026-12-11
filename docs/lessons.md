@@ -985,3 +985,33 @@
 - Context: 5s 轮询与「删除/续聊后的立即刷新」并发时，旧响应晚到会把 `ended/idle` 覆盖回旧值，界面看起来「删除没生效」。
 - Evidence: `shell/src/stores/app.ts` 的 `sessionsRequest` 序号；E2E 删除后列表转 ended 的稳定性提升。
 - Next use: 任何「定时刷新 + 动作后刷新」的列表都加请求序号，只让最新一次落地。
+
+### L-174 布局判据只钉尺寸区间会漏「换行位置」
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-11
+- Context: 任务头摘要行允许统计行换行，判据只钉 `[32, 72]`；把统计行的 `w-full` 去掉、让它挤回第一行，高度仍落在区间内，测试全绿。
+- Evidence: `docs/verification/shell-v1-visual-language-mutation.md` M6：补「统计行顶边晚于时间行底边」后变红。
+- Next use: 声明「第二行 / 换行 / 堆叠」的布局判据，除尺寸区间外加一条相对位置断言（后一行 top > 前一行 bottom）。
+
+### L-175 「覆盖整行」的按钮，要判最右端真能点
+
+- Seen: 1
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-11
+- Context: 透明覆盖按钮与 chevron 是兄弟，chevron 未加 `pointer-events-none` 时右端 12px 点不到；`aria-expanded` 与点击判据只点中间，发现不了。
+- Evidence: 本轮 code-review Spec 轴指出，`ProcessRow` 加 `pointer-events-none` 后修复。
+- Next use: 覆盖式点击区验收要在行的两端各点一次；图标/装饰与点击层重叠时默认 `pointer-events-none`。
+
+### L-176 起真实端点前先清点端口占用（一次性）
+
+- Seen: 1
+- Status: inbox
+- Class: 一次性
+- Date: 2026-12-11
+- Context: 上一段会话遗留的 host/web 仍占 19451/19461，新进程 bind 失败；旧进程令牌未知，无法直接复用。
+- Evidence: 本轮 `lsof -nP -iTCP:19451 -sTCP:LISTEN` 后 kill 旧 PID 再拉起。
+- Next use: 真实端点验收先 `lsof` 查占用；停旧进程前确认它是本仓库的测试实例。

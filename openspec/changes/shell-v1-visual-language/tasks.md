@@ -28,7 +28,7 @@
 
 ## 6. 收尾
 
-- [ ] 6.1 真实端点验收（拉起 host + web，真实 OpenRouter 会话里看过程行与正文）
-- [ ] 6.2 UAT 验收（独立代理跑与独立判决，非实现者；场次手册 `docs/verification/shell-v1-visual-language-uat.md` 已在 propose 立骨架）
-- [ ] 6.3 变异测试一轮（记录 `docs/verification/shell-v1-visual-language-mutation.md`）
-- [ ] 6.4 Learning Gate
+- [x] 6.1 真实端点验收（拉起 host + web，真实 OpenRouter 会话里看过程行与正文）
+- [x] 6.2 UAT 验收（独立代理跑与独立判决，非实现者；场次手册 `docs/verification/shell-v1-visual-language-uat.md` 已在 propose 立骨架）
+- [x] 6.3 变异测试一轮（记录 `docs/verification/shell-v1-visual-language-mutation.md`）
+- [x] 6.4 Learning Gate
