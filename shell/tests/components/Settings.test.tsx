@@ -105,7 +105,7 @@ describe("新建面板预填与自动折叠", () => {
     expect(screen.getByTestId("preset-readonly")).toHaveAttribute("data-active", "true");
   });
 
-  it("关闭自动折叠时轮末保留过程行，开启后折叠", () => {
+  it("画布按轮折叠，与自动折叠偏好无关", () => {
     const records = [
       record("turn/start", 0),
       record("model/request", 1, { step_id: "s1" }),
@@ -119,14 +119,15 @@ describe("新建面板预填与自动折叠", () => {
       settings: settingsWith({ display: { autoCollapse: false, theme: "system", showCodes: false } }),
     });
     render(<SessionCanvas />);
-    expect(screen.getByTestId("tool-row")).toBeInTheDocument();
-    expect(screen.getByTestId("task-summary")).toBeInTheDocument();
+    expect(screen.queryByTestId("tool-row")).toBeNull();
+    expect(screen.getByTestId("turn-group")).toBeInTheDocument();
 
     act(() => {
-      useAppStore.setState({ settings: settingsWith({ display: { autoCollapse: true, theme: "system", showCodes: false } }) });
+      fireEvent.click(
+        screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
+      );
     });
-    expect(screen.queryByTestId("tool-row")).toBeNull();
-    expect(screen.getByTestId("task-summary")).toBeInTheDocument();
+    expect(screen.getByTestId("tool-row")).toBeInTheDocument();
   });
 });
 

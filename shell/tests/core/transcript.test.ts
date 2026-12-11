@@ -32,16 +32,18 @@ describe("transcript", () => {
 
     expect(rows).toEqual([
       {
-        kind: "task-summary",
-        durationS: 0,
+        kind: "turn-group",
+        turn: 1,
+        seq: 0,
+        running: false,
+        startedAt: "2026-12-10T00:00:00Z",
+        endedAt: "2026-12-10T00:00:00Z",
         steps: 0,
         toolCalls: 0,
-        stats: { editedFiles: 0, readFiles: 0, commands: 0 },
-        seq: 3,
-        running: false,
-        startedAt: null,
+        counts: {},
+        stats: { editedPaths: [], readFiles: 0, commands: 0 },
+        liveCategory: null,
       },
-      { kind: "turn", turn: 1, seq: 0 },
       { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false },
       { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false },
     ]);
@@ -92,10 +94,48 @@ describe("transcript", () => {
       seq: 2,
       interrupted: true,
     });
-    expect(rows.filter((row) => row.kind === "turn")).toEqual([
-      { kind: "turn", turn: 1, seq: 0 },
-      { kind: "turn", turn: 2, seq: 4 },
+    expect(rows.filter((row) => row.kind === "turn-group")).toEqual([
+      expect.objectContaining({ turn: 1, seq: 0, running: false }),
+      expect.objectContaining({ turn: 2, seq: 4, running: true, endedAt: null }),
     ]);
+  });
+
+  it("按轮累加分类计数、统计与在跑工具分类", () => {
+    seq = 0;
+    const records = [
+      record("turn/start", { turn_id: "t1" }),
+      record("model/request", { step_id: "s1" }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "write", arguments: { path: "a.ts" } }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c2", name: "write", arguments: { path: "a.ts" } }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c3", name: "read", arguments: { path: "b.ts" } }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c4", name: "bash", arguments: { command: "ls" } }),
+    ];
+    const running = transcript(records).find((row) => row.kind === "turn-group");
+
+    expect(running).toMatchObject({
+      kind: "turn-group",
+      running: true,
+      steps: 1,
+      toolCalls: 4,
+      counts: { write: 2, read: 1, commands: 1 },
+      stats: { editedPaths: ["a.ts"], readFiles: 1, commands: 1 },
+      liveCategory: "commands",
+    });
+
+    const settled = transcript([
+      ...records,
+      record("tool/result", { step_id: "s1", tool_call_id: "c4", outcome: "OK", content: "a.ts" }),
+      record("turn/end", { turn_id: "t1", steps: 3, tool_calls: 9 }),
+    ]).find((row) => row.kind === "turn-group");
+
+    expect(settled).toMatchObject({
+      kind: "turn-group",
+      running: false,
+      steps: 3,
+      toolCalls: 9,
+      liveCategory: null,
+      endedAt: "2026-12-10T00:00:00Z",
+    });
   });
 
   it("error/* 投影成画布错误横幅，缺字段回落到类型", () => {
@@ -199,21 +239,21 @@ describe("visibleCanvas", () => {
     };
 
     const partial = project([first, question]);
-    expect(visibleCanvas(partial, baseline, true)).toMatchObject({ source: "snapshot" });
+    expect(visibleCanvas(partial, baseline)).toMatchObject({ source: "snapshot" });
     expect(
-      visibleCanvas(partial, baseline, true).rows.map((row) =>
+      visibleCanvas(partial, baseline).rows.map((row) =>
         row.kind === "message" ? row.text : null,
       ),
     ).toEqual(["快照问", "快照答"]);
 
     const caughtUp = project([first, question, answer]);
-    expect(visibleCanvas(caughtUp, baseline, true)).toMatchObject({ source: "projection" });
+    expect(visibleCanvas(caughtUp, baseline)).toMatchObject({ source: "projection" });
     expect(
-      visibleCanvas(caughtUp, baseline, true).rows.flatMap((row) =>
+      visibleCanvas(caughtUp, baseline).rows.flatMap((row) =>
         row.kind === "message" ? [row.text] : [],
       ),
     ).toEqual(["你", "答"]);
 
-    expect(visibleCanvas(caughtUp, null, false).source).toBe("projection");
+    expect(visibleCanvas(caughtUp, null).source).toBe("projection");
   });
 });

@@ -1,6 +1,6 @@
 import type { EventRecord } from "./events";
 import { compactionSummaries } from "./compaction";
-import type { TurnGroupRow } from "./groups";
+import { categoryOf, type Category, type TurnGroupRow } from "./groups";
 import type { ProjectionState } from "./reduce";
 import {
   applyChunk,
@@ -12,10 +12,9 @@ import {
 } from "./stream";
 import { applyToolResult, buildToolCard, type ToolCard } from "./tools";
 
-/** 画布行：S0 只有轮分隔、消息与错误，S1 加流式正文/思考。 */
+/** 画布行：轮级父行（轮尾）、消息、过程子行与围栏/压缩/目标/工件。 */
 export type TranscriptRow =
   | TurnGroupRow
-  | { kind: "turn"; turn: number; seq: number }
   | {
       kind: "message";
       role: "user" | "assistant";
@@ -31,16 +30,6 @@ export type TranscriptRow =
   | { kind: "artifact"; path: string; title: string; seq: number }
   | { kind: "attempt"; text: string; seq: number }
   | { kind: "retry"; attempt: number; state: "retried"; seq: number }
-  | {
-      kind: "task-summary";
-      durationS: number | null;
-      steps: number;
-      toolCalls: number;
-      stats: ProcessStats;
-      seq: number;
-      running: boolean;
-      startedAt: string | null;
-    }
   | { kind: "error"; code: string; text: string; seq: number }
   | {
       kind: "compaction";
@@ -54,12 +43,6 @@ export type TranscriptRow =
       expandable: boolean;
     }
   | { kind: "context-error"; seq: number; code: string; detail: string };
-
-export interface ProcessStats {
-  editedFiles: number;
-  readFiles: number;
-  commands: number;
-}
 
 interface ProvisionalRows {
   message?: Extract<TranscriptRow, { kind: "message" }>;
@@ -118,55 +101,36 @@ export function snapshotRows(messages: readonly unknown[]): TranscriptRow[] {
 export function visibleCanvas(
   projection: ProjectionState,
   baseline: Baseline | null,
-  fold: boolean,
 ): CanvasView {
   if (baseline !== null && projection.lastSeq < baseline.lastSeq) {
     return { source: "snapshot", rows: baseline.rows, foldedTurns: 0 };
   }
   return {
     source: "projection",
-    rows: transcript(projection.records, fold),
+    rows: transcript(projection.records),
     foldedTurns: projection.foldedTurns,
   };
 }
 
-/** 过程行：只在「任务头 + 消息 + 回答」视图里被收起的那几类。 */
-function isProcessRow(row: TranscriptRow): boolean {
-  return (
-    row.kind === "turn" ||
-    row.kind === "reasoning" ||
-    row.kind === "tool" ||
-    row.kind === "attempt" ||
-    row.kind === "retry"
-  );
+/** 在跑表里最后一个（最近发起的）工具分类；空表为 null。 */
+function lastLiveCategory(live: ReadonlyMap<string, Category>): Category | null {
+  let last: Category | null = null;
+  for (const category of live.values()) last = category;
+  return last;
 }
 
 /**
  * durable 记录 → 画布行。只做展示投影，不移动游标、不写日志。
  *
- * 任务是**整个会话**：所有轮的过程行由一个「已完成 / 进行中」头统一收起，
- * 头永远在各行最前（`fold` 为真时收起过程行，为假时全显）。用户消息与助手回答
- * 不受折叠影响；工具卡自身的展开状态是组件本地状态，不随任务头联动。
+ * 过程以**轮**为边界：`turn/start` 推入一个轮级父行（轮尾），该轮的思考行、工具行、
+ * 被打断尝试行与静态「已重试」行是它的子行；用户消息与助手回答不归父行、不随折叠消失。
+ * 等待与重试不建画布行——它们是相位输入（`derivePhase`）。
  */
-export function transcript(
-  records: readonly EventRecord[],
-  fold = false,
-): TranscriptRow[] {
-  let rows: TranscriptRow[] = [];
+export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
+  const rows: TranscriptRow[] = [];
   let turn = 0;
-  let firstStartTs: string | null = null;
-  let openStartTs: string | null = null;
-  let lastEndTs: string | null = null;
-  /** 已结束各轮的 `turn/end` 计数 + 当前未结束轮的实时计数。 */
-  let closedSteps = 0;
-  let closedToolCalls = 0;
-  let openSteps = 0;
-  let openToolCalls = 0;
-  /** 当前未结束轮在 `rows` 里的起点：进行中的过程行不收起，收起的只有已办完的。 */
-  let openStartIndex = 0;
-  const edited = new Set<string>();
-  let reads = 0;
-  let commands = 0;
+  let open: TurnGroupRow | null = null;
+  const liveCalls = new Map<string, Category>();
   const streams: StreamTable = new Map();
   const finalSteps = new Set<string>();
   const provisional = new Map<string, ProvisionalRows>();
@@ -181,15 +145,26 @@ export function transcript(
 
   for (const record of records) {
     switch (record.type) {
-      case "turn/start":
+      case "turn/start": {
         turn += 1;
-        if (firstStartTs === null) firstStartTs = record.ts;
-        openStartTs = record.ts;
-        openSteps = 0;
-        openToolCalls = 0;
-        openStartIndex = rows.length;
-        rows.push({ kind: "turn", turn, seq: record.seq });
+        liveCalls.clear();
+        const row: TurnGroupRow = {
+          kind: "turn-group",
+          turn,
+          seq: record.seq,
+          running: true,
+          startedAt: record.ts,
+          endedAt: null,
+          steps: 0,
+          toolCalls: 0,
+          counts: {},
+          stats: { editedPaths: [], readFiles: 0, commands: 0 },
+          liveCategory: null,
+        };
+        rows.push(row);
+        open = row;
         break;
+      }
       case "assistant/chunk": {
         applyChunk(streams, record);
         const stepId = record.payload.step_id;
@@ -347,22 +322,32 @@ export function transcript(
         break;
       }
       case "tool/call": {
-        openToolCalls += 1;
         const name = record.payload.name;
+        const category = typeof name === "string" ? categoryOf(name) : "tools";
         const args =
           typeof record.payload.arguments === "object" && record.payload.arguments !== null
             ? (record.payload.arguments as Record<string, unknown>)
             : {};
-        if (name === "write" || name === "edit") {
-          const path = args.file_path ?? args.path;
-          if (typeof path === "string") edited.add(path);
-        } else if (name === "read") {
-          reads += 1;
-        } else if (name === "bash") {
-          commands += 1;
+        if (open !== null) {
+          open.toolCalls += 1;
+          open.counts[category] = (open.counts[category] ?? 0) + 1;
+          if (name === "write" || name === "edit") {
+            const path = args.file_path ?? args.path;
+            if (typeof path === "string" && !open.stats.editedPaths.includes(path)) {
+              open.stats.editedPaths.push(path);
+            }
+          } else if (name === "read") {
+            open.stats.readFiles += 1;
+          } else if (name === "bash") {
+            open.stats.commands += 1;
+          }
+        }
+        const callId = record.payload.tool_call_id;
+        if (typeof callId === "string") {
+          liveCalls.set(callId, category);
+          if (open !== null) open.liveCategory = lastLiveCategory(liveCalls);
         }
         const card = buildToolCard(record);
-        const callId = record.payload.tool_call_id;
         if (card !== null && typeof callId === "string" && !toolRows.has(callId)) {
           const row = { kind: "tool" as const, card, seq: record.seq };
           rows.push(row);
@@ -371,7 +356,15 @@ export function transcript(
         break;
       }
       case "tool/result":
-      case "tool/cancelled":
+      case "tool/cancelled": {
+        const callId = record.payload.tool_call_id;
+        if (typeof callId !== "string") break;
+        liveCalls.delete(callId);
+        if (open !== null) open.liveCategory = lastLiveCategory(liveCalls);
+        const row = toolRows.get(callId);
+        if (row !== undefined) applyToolResult(row.card, record);
+        break;
+      }
       case "approval/response": {
         const callId = record.payload.tool_call_id;
         if (typeof callId !== "string") break;
@@ -379,21 +372,24 @@ export function transcript(
         if (row !== undefined) applyToolResult(row.card, record);
         break;
       }
-      case "turn/end":
-        lastEndTs = record.ts;
-        openStartTs = null;
-        closedSteps +=
-          typeof record.payload.steps === "number" ? record.payload.steps : openSteps;
-        closedToolCalls +=
-          typeof record.payload.tool_calls === "number"
-            ? record.payload.tool_calls
-            : openToolCalls;
-        openSteps = 0;
-        openToolCalls = 0;
+      case "turn/end": {
+        if (open !== null) {
+          open.running = false;
+          open.endedAt = record.ts;
+          open.liveCategory = null;
+          if (typeof record.payload.steps === "number") open.steps = record.payload.steps;
+          if (typeof record.payload.tool_calls === "number") {
+            open.toolCalls = record.payload.tool_calls;
+          }
+          open = null;
+        }
+        liveCalls.clear();
         break;
-      case "model/request":
-        openSteps += 1;
+      }
+      case "model/request": {
+        if (open !== null) open.steps += 1;
         break;
+      }
       case "compaction/summary": {
         const view = compactions.get(record.seq);
         if (view !== undefined) rows.push({ kind: "compaction", ...view });
@@ -421,27 +417,5 @@ export function transcript(
         break;
     }
   }
-  if (turn === 0) return rows;
-
-  const running = openStartTs !== null;
-  const parsedStart = firstStartTs === null ? Number.NaN : Date.parse(firstStartTs);
-  const parsedEnd = running || lastEndTs === null ? Number.NaN : Date.parse(lastEndTs);
-  const summary: TranscriptRow = {
-    kind: "task-summary",
-    durationS:
-      Number.isFinite(parsedStart) && Number.isFinite(parsedEnd)
-        ? Math.max(0, Math.round((parsedEnd - parsedStart) / 1000))
-        : null,
-    steps: closedSteps + openSteps,
-    toolCalls: closedToolCalls + openToolCalls,
-    stats: { editedFiles: edited.size, readFiles: reads, commands },
-    seq: records.length === 0 ? 0 : records[records.length - 1].seq,
-    running,
-    startedAt: openStartTs,
-  };
-  const body = rows.filter(
-    (row, index) =>
-      !fold || !isProcessRow(row) || (running && index >= openStartIndex),
-  );
-  return [summary, ...body];
+  return rows;
 }

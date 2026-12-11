@@ -3,7 +3,8 @@ import { deriveFileChanges } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
 import { derivePhase } from "../core/phases";
-import { visibleCanvas, type TranscriptRow } from "../core/transcript";
+import { groupCanvas, metaOf, titleOf, type TurnGroupRow } from "../core/groups";
+import { visibleCanvas } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
 import CompactionRow from "./CompactionRow";
@@ -13,7 +14,6 @@ import FenceCard from "./FenceCard";
 import GoalBanner from "./GoalBanner";
 import MemoryBadge from "./MemoryBadge";
 import MessageText from "./MessageText";
-import ProcessRow from "./ProcessRow";
 import ReasoningRow from "./ReasoningRow";
 import StatusRow from "./StatusRow";
 import SubagentDirectory from "./SubagentDirectory";
@@ -38,65 +38,58 @@ function endLabel(reason: string | null, code: string | null): string {
   }
 }
 
-type TaskSummary = Extract<TranscriptRow, { kind: "task-summary" }>;
-
-interface TaskSummaryRowProps {
-  row: TaskSummary;
+interface TurnGroupBarProps {
+  view: TurnGroupRow;
+  open: boolean;
   nowMs: number;
-  /** 自动折叠关闭时任务头只是统计条，不承担收起/展开。 */
-  collapsible: boolean;
-  expanded: boolean;
   onToggle: () => void;
 }
 
-/** 任务头：整个会话一个，永远在最前；收起的是全部过程行，消息与回答不受影响。 */
-function TaskSummaryRow({ row, nowMs, collapsible, expanded, onToggle }: TaskSummaryRowProps) {
-  const elapsed =
-    row.startedAt === null
-      ? null
-      : Math.max(0, Math.floor((nowMs - Date.parse(row.startedAt)) / 1000));
-  const label = row.running ? "进行中" : "已完成";
-  const timing = row.running
-    ? elapsed === null
-      ? null
-      : `${elapsed}s…`
-    : row.durationS === null
-      ? null
-      : `用时 ${row.durationS}s`;
-  const stats = [
-    row.stats.editedFiles > 0 ? `已编辑 ${row.stats.editedFiles} 个文件` : null,
-    row.stats.readFiles > 0 ? `已读取 ${row.stats.readFiles} 个文件` : null,
-    row.stats.commands > 0 ? `已执行 ${row.stats.commands} 条命令` : null,
-  ]
-    .filter((item): item is string => item !== null)
-    .join(" · ");
-
+/** 轮尾父行：该轮最后一条，运行中即状态行；折叠时只显示标题与元信息。 */
+function TurnGroupBar({ view, open, nowMs, onToggle }: TurnGroupBarProps) {
   return (
-    <ProcessRow
-      testId="task-summary"
-      data={{ running: row.running }}
-      collapsible={collapsible}
-      toggleLabel={expanded ? "收起过程行" : "展开过程行"}
-      expanded={expanded}
-      onToggle={onToggle}
-      summary={
-        <>
-          <span>{label}</span>
-          {timing === null ? null : (
-            <span data-testid="task-timing" className="tabular-nums">
-              · {timing}
-            </span>
-          )}
-          <span>· {row.steps} 步</span>
-          <span>· {row.toolCalls} 次工具调用</span>
-          {stats === "" ? null : (
-            <span data-testid="task-stats" className="w-full text-xs tabular-nums text-fg-muted">
-              {stats}
-            </span>
-          )}
-        </>
-      }
-    />
+    <div
+      data-testid="turn-group"
+      data-turn={view.turn}
+      data-running={view.running}
+      data-open={open}
+    >
+      <div
+        data-testid="turn-group-surface"
+        className="group/row relative flex min-h-8 items-center rounded-md px-2 hover:bg-surface-hover"
+      >
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? "收起本轮过程" : "展开本轮过程"}
+          onClick={onToggle}
+          className="absolute inset-0 rounded-md"
+        />
+        <span
+          data-testid="turn-group-summary"
+          className="pointer-events-none flex min-w-0 flex-1 items-center gap-2 py-1 text-sm text-fg-muted group-hover/row:text-fg-secondary"
+        >
+          <span data-testid="turn-group-title">{titleOf(view, view.liveCategory)}</span>
+          <span data-testid="turn-group-meta" className="text-xs tabular-nums text-fg-muted">
+            {metaOf(view, nowMs)}
+          </span>
+        </span>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-transform duration-150 motion-reduce:transition-none ${
+            open ? "rotate-90" : ""
+          }`}
+        >
+          <path d="M6 3l5 5-5 5" />
+        </svg>
+      </div>
+    </div>
   );
 }
 
@@ -108,8 +101,6 @@ export default function SessionCanvas() {
   const connection = useAppStore((state) => state.connection);
   const pending = useAppStore((state) => state.pending);
   const nowMs = useAppStore((state) => state.nowMs);
-  const taskExpanded = useAppStore((state) => state.taskExpanded);
-  const toggleTask = useAppStore((state) => state.toggleTask);
   const openRightRail = useAppStore((state) => state.openRightRail);
   const setActiveFile = useAppStore((state) => state.setActiveFile);
   const commandResults = useAppStore((state) => state.commandResults);
@@ -118,13 +109,21 @@ export default function SessionCanvas() {
   const stopReplay = useAppStore((state) => state.stopReplay);
   const setReplaySpeed = useAppStore((state) => state.setReplaySpeed);
   const selectTool = useAppStore((state) => state.selectTool);
-  const autoCollapse = useAppStore((state) => state.settings.display.autoCollapse);
   const showCodes = useAppStore((state) => state.settings.display.showCodes);
   const shownRecords = replay.active
     ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
     : projection.records;
-  const fold = autoCollapse && !taskExpanded;
-  const view = visibleCanvas({ ...projection, records: shownRecords }, baseline, fold);
+  const view = visibleCanvas({ ...projection, records: shownRecords }, baseline);
+  const [openTurns, setOpenTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
+  const entries = groupCanvas(view.rows, openTurns);
+  const toggleTurn = (turn: number) => {
+    setOpenTurns((current) => {
+      const next = new Set(current);
+      if (next.has(turn)) next.delete(turn);
+      else next.add(turn);
+      return next;
+    });
+  };
   const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
   const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
   const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
@@ -150,7 +149,7 @@ export default function SessionCanvas() {
         : [],
     ),
   );
-  // 只有「没有配对的工具卡」才算游离围栏；被任务头收起的过程行不是游离。
+  // 只有「没有配对的工具卡」才算游离围栏；被轮折叠收起的过程行不是游离。
   const detachedFences = fences.filter(
     (fence) => fence.callId === null || !knownCallIds.has(fence.callId),
   );
@@ -181,6 +180,10 @@ export default function SessionCanvas() {
   useEffect(() => {
     if (tab !== "trajectory" && replay.active) stopReplay();
   }, [tab, replay.active, stopReplay]);
+
+  useEffect(() => {
+    setOpenTurns(new Set<number>());
+  }, [sessionId]);
 
   return (
     <div data-testid="session-canvas" data-session-id={sessionId ?? ""} className="space-y-2">
@@ -321,8 +324,20 @@ export default function SessionCanvas() {
       ) : null}
 
       {tab === "conversation"
-        ? view.rows.map((row, index) =>
-            row.kind === "error" ? (
+        ? entries.map((entry, index) => {
+            if (entry.kind === "group-footer") {
+              return (
+                <TurnGroupBar
+                  key={`turn-group-${entry.view.seq}`}
+                  view={entry.view}
+                  open={entry.open}
+                  nowMs={nowMs}
+                  onToggle={() => toggleTurn(entry.view.turn)}
+                />
+              );
+            }
+            const row = entry.row;
+            return row.kind === "error" ? (
               <div
                 key={`error-${row.seq}`}
                 data-testid="error-row"
@@ -355,15 +370,6 @@ export default function SessionCanvas() {
                 <span className="text-amber-500">这次尝试被打断（部分内容）</span>
                 <div className="mt-1">{row.text}</div>
               </div>
-            ) : row.kind === "task-summary" ? (
-              <TaskSummaryRow
-                key={`task-summary-${row.seq}`}
-                row={row}
-                nowMs={nowMs}
-                collapsible={autoCollapse}
-                expanded={taskExpanded || !autoCollapse}
-                onToggle={toggleTask}
-              />
             ) : row.kind === "retry" ? (
               <div
                 key={`retry-${row.seq}`}
@@ -372,16 +378,6 @@ export default function SessionCanvas() {
                 className="px-3 py-2 text-xs text-fg-muted"
               >
                 已重试（第 {row.attempt} 次）
-              </div>
-            ) : row.kind === "turn" ? (
-              <div
-                key={`turn-${row.seq}`}
-                data-testid="turn-row"
-                data-turn={row.turn}
-                data-seq={row.seq}
-                className="border-t border-neutral-800 pt-2 text-xs text-neutral-500"
-              >
-                轮 {row.turn}
               </div>
             ) : row.kind === "compaction" ? (
               <CompactionRow key={`compaction-${row.seq}`} row={row} />
@@ -417,8 +413,8 @@ export default function SessionCanvas() {
                   </button>
                 )}
               </div>
-            ),
-          )
+            );
+          })
         : null}
 
       {tab === "conversation"
