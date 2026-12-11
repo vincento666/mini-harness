@@ -135,6 +135,12 @@ test("过程行：32px 摘要行、hover 升一档、引导线展开体", async 
   const taskHeight = await height(page.getByTestId("task-summary-surface"));
   expect(taskHeight).toBeGreaterThanOrEqual(32);
   expect(taskHeight).toBeLessThanOrEqual(72);
+  // 统计行必须是摘要行内的第二行，不能挤回第一行。
+  const statsBox = await page.getByTestId("task-stats").boundingBox();
+  const timingBox = await page.getByTestId("task-timing").boundingBox();
+  expect(statsBox).not.toBeNull();
+  expect(timingBox).not.toBeNull();
+  expect(statsBox!.y).toBeGreaterThan(timingBox!.y + timingBox!.height - 1);
 
   const summary = page.getByTestId("tool-row-summary").last();
   const icon = toolSurface.locator('span[aria-hidden="true"]').first();
