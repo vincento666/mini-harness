@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +33,11 @@ INBOX_HEADING = "## Candidate Inbox"
 HEADER = ["规则", "执行器", "证据", "状态"]
 INBOX_CAP = 15
 CLASSES = {"可执行", "判断", "一次性"}
+# 已消化区不甘落后：文件与规则表各有一条预算，超了就得合并/归档，而不是继续长。
+FILE_LINE_BUDGET = 260
+RULE_ROW_CAP = 20
+# 收件箱条目寿命：超过这个天数没复发/没重新确认，就必须归档。
+INBOX_LIFETIME_DAYS = 90
 
 # 2026-12-10 之前登记的 enforced 行；新增行不在这个集合里，必须带红证。
 GRANDFATHERED = {
@@ -133,6 +139,20 @@ def check_inbox(text: str) -> list[str]:
         for name in ("Seen", "Class", "Date", "Context"):
             if not field(block, name):
                 errors.append(f"{entry_id}: inbox 条目缺 {name}")
+        last_seen = field(block, "LastSeen")
+        if not last_seen:
+            errors.append(f"{entry_id}: inbox 条目缺 LastSeen（最近一次复发/确认日期）")
+        else:
+            try:
+                age = (date.today() - date.fromisoformat(last_seen)).days
+            except ValueError:
+                errors.append(f"{entry_id}: LastSeen 不是 ISO 日期：{last_seen}")
+            else:
+                if age > INBOX_LIFETIME_DAYS:
+                    errors.append(
+                        f"{entry_id}: 已 {age} 天未复发（上限 {INBOX_LIFETIME_DAYS} 天）："
+                        "归档进 docs/lessons-archive.md，或确认仍在后更新 LastSeen"
+                    )
         if not (field(block, "Observation") or field(block, "Lesson")):
             errors.append(f"{entry_id}: inbox 条目缺 Observation / Lesson")
         if not field(block, "Next use"):
@@ -167,8 +187,12 @@ def check_table(text: str) -> tuple[list[str], int, int]:
     rows = table_rows(text)
     errors: list[str] = []
     enforced = 0
+    names: set[str] = set()
 
     for rule, executor, evidence, status in rows:
+        if rule in names:
+            errors.append(f"规则表重复规则：{rule}（合并成一行，别按条目复制）")
+        names.add(rule)
         if not status.lower().startswith("enforced"):
             continue
         enforced += 1
@@ -197,6 +221,19 @@ def check_table(text: str) -> tuple[list[str], int, int]:
     return errors, len(rows), enforced
 
 
+def check_budget(text: str, rows: int) -> list[str]:
+    errors: list[str] = []
+    lines = len(text.splitlines())
+    if lines > FILE_LINE_BUDGET:
+        errors.append(
+            f"本文件 {lines} 行，超过预算 {FILE_LINE_BUDGET} 行：合并同类条目，"
+            "把细节移进 docs/lessons-archive.md 或 docs/verification/"
+        )
+    if rows > RULE_ROW_CAP:
+        errors.append(f"规则表 {rows} 行，超过预算 {RULE_ROW_CAP} 行：合并同类规则或删掉不再复发的行")
+    return errors
+
+
 def main() -> int:
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
     if not path.is_file():
@@ -206,8 +243,9 @@ def main() -> int:
     text = path.read_text(encoding="utf-8")
     inbox_errors = check_inbox(text)
     table_errors, rows, enforced = check_table(text)
+    budget_errors = check_budget(text, rows)
 
-    errors = inbox_errors + table_errors
+    errors = inbox_errors + table_errors + budget_errors
     if errors:
         print("lessons 校验未通过：", file=sys.stderr)
         for error in errors:
@@ -215,7 +253,11 @@ def main() -> int:
         return 1
 
     inbox = len([1 for _, block in inbox_blocks(text) if field(block, "Status") == "inbox"])
-    print(f"lessons 校验通过：收件箱 {inbox} 条（上限 {INBOX_CAP}），规则表 {rows} 行，{enforced} 条 enforced")
+    print(
+        f"lessons 校验通过：收件箱 {inbox} 条（上限 {INBOX_CAP}），"
+        f"规则表 {rows} 行（上限 {RULE_ROW_CAP}），{enforced} 条 enforced，"
+        f"全文 {len(text.splitlines())} 行（预算 {FILE_LINE_BUDGET}）"
+    )
     return 0
 
 
