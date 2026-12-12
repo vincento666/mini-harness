@@ -1,7 +1,16 @@
 #!/usr/bin/env python3
-"""校验 docs/lessons.md 的「规则 ↔ 执行器表」。
+"""校验 docs/lessons.md 的收件箱纪律与「规则 ↔ 执行器表」。
 
-规则：
+收件箱纪律（`## Candidate Inbox` 区）：
+- `Status: inbox` 的条目不得超过 15 条；超出必须先消化（合并同类、把已由代码/
+  规格/门禁自证的条目删掉）。
+- 每条 inbox 必须写全 `Seen` / `Class` / `Date` / `Context` / `Observation`（或
+  `Lesson`）/ `Next use`。
+- `Class` 只能是 `可执行` / `判断` / `一次性`；`一次性` 不得留在收件箱。
+- `Class: 可执行` 必须带 `Executor:`，且其中的路径必须存在——没有执行器的教训
+  不算落地。
+
+规则表纪律（`### 规则 ↔ 执行器表`）：
 - `enforced` 行的执行器路径必须存在；只校验路径样式的 token，命令交给运行时。
 - 2026-12-10 之前已登记的 `enforced` 行 grandfather；新增 `enforced` 行的
   Evidence 必须包含「红证」和一个存在的路径。
@@ -19,7 +28,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT = ROOT / "docs/lessons.md"
 TABLE_HEADING = "### 规则 ↔ 执行器表"
+INBOX_HEADING = "## Candidate Inbox"
 HEADER = ["规则", "执行器", "证据", "状态"]
+INBOX_CAP = 15
+CLASSES = {"可执行", "判断", "一次性"}
 
 # 2026-12-10 之前登记的 enforced 行；新增行不在这个集合里，必须带红证。
 GRANDFATHERED = {
@@ -29,12 +41,14 @@ GRANDFATHERED = {
     "归档前检查",
     "规格结构",
     "分支盘点",
+    "依赖方向",
 }
 
 BACKTICK_RE = re.compile(r"`([^`]+)`")
 PATH_RE = re.compile(
-    r"(?<![\w/])((?:docs|scripts|openspec|src|tests|\.githooks)/[^\s|，,、。；;）)`]+)"
+    r"(?<![\w/])((?:docs|scripts|openspec|src|tests|shell|\.githooks)/[^\s|，,、。；;）)`]+)"
 )
+ENTRY_RE = re.compile(r"^### (L-\d+)[^\n]*", re.MULTILINE)
 
 
 def table_rows(text: str) -> list[list[str]]:
@@ -64,7 +78,9 @@ def table_rows(text: str) -> list[list[str]]:
 
 
 def looks_like_path(token: str) -> bool:
-    return "/" in token or token.endswith((".sh", ".py", ".md", ".toml", ".json", ".yaml", ".yml"))
+    return "/" in token or token.endswith(
+        (".sh", ".py", ".md", ".toml", ".json", ".yaml", ".yml", ".ts", ".tsx")
+    )
 
 
 def paths_in(cell: str) -> list[str]:
@@ -77,13 +93,78 @@ def exists(candidate: str) -> bool:
     return (ROOT / candidate.split("#", 1)[0]).exists()
 
 
-def main() -> int:
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
-    if not path.is_file():
-        print(f"缺文件：{path}", file=sys.stderr)
-        return 1
+def inbox_blocks(text: str) -> list[tuple[str, str]]:
+    matches = list(ENTRY_RE.finditer(text))
+    if not matches:
+        raise SystemExit(f"找不到收件箱：{INBOX_HEADING}")
+    blocks: list[tuple[str, str]] = []
+    for index, match in enumerate(matches):
+        stop = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        blocks.append((match.group(1), text[match.start() : stop]))
+    return blocks
 
-    rows = table_rows(path.read_text(encoding="utf-8"))
+
+def field(block: str, name: str) -> str | None:
+    match = re.search(rf"^- {name}: (.+)$", block, re.MULTILINE)
+    return match.group(1).strip() if match else None
+
+
+def check_inbox(text: str) -> list[str]:
+    errors: list[str] = []
+    blocks = inbox_blocks(text)
+    seen_ids: set[str] = set()
+    inbox = 0
+
+    for entry_id, block in blocks:
+        if entry_id in seen_ids:
+            errors.append(f"{entry_id}: 编号重复")
+        seen_ids.add(entry_id)
+
+        status = field(block, "Status")
+        if status is None:
+            errors.append(f"{entry_id}: 缺 Status")
+            continue
+        if status not in {"inbox", "active", "promoted", "rejected"}:
+            errors.append(f"{entry_id}: Status 取值不对：{status}")
+        if status != "inbox":
+            continue
+
+        inbox += 1
+        for name in ("Seen", "Class", "Date", "Context"):
+            if not field(block, name):
+                errors.append(f"{entry_id}: inbox 条目缺 {name}")
+        if not (field(block, "Observation") or field(block, "Lesson")):
+            errors.append(f"{entry_id}: inbox 条目缺 Observation / Lesson")
+        if not field(block, "Next use"):
+            errors.append(f"{entry_id}: inbox 条目缺 Next use")
+
+        klass = field(block, "Class")
+        if klass and klass not in CLASSES:
+            errors.append(f"{entry_id}: Class 只能是 {'/'.join(sorted(CLASSES))}，实为 {klass}")
+        if klass == "一次性":
+            errors.append(f"{entry_id}: 一次性教训不留在收件箱，归档即可")
+        if klass == "可执行":
+            executor = field(block, "Executor")
+            if not executor:
+                errors.append(f"{entry_id}: 可执行类必须写 Executor")
+            else:
+                paths = paths_in(executor)
+                if not paths:
+                    errors.append(f"{entry_id}: Executor 必须带一个可解析的路径")
+                for candidate in paths:
+                    if not exists(candidate):
+                        errors.append(f"{entry_id}: Executor 路径不存在：{candidate}")
+
+    if inbox > INBOX_CAP:
+        errors.append(
+            f"收件箱 {inbox} 条，超过上限 {INBOX_CAP}：先合并同类并删掉已自证的条目，"
+            "原文移进 docs/lessons-archive.md"
+        )
+    return errors
+
+
+def check_table(text: str) -> tuple[list[str], int, int]:
+    rows = table_rows(text)
     errors: list[str] = []
     enforced = 0
 
@@ -113,13 +194,28 @@ def main() -> int:
             if not exists(candidate):
                 errors.append(f"{rule}: 红证路径不存在：{candidate}")
 
+    return errors, len(rows), enforced
+
+
+def main() -> int:
+    path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
+    if not path.is_file():
+        print(f"缺文件：{path}", file=sys.stderr)
+        return 1
+
+    text = path.read_text(encoding="utf-8")
+    inbox_errors = check_inbox(text)
+    table_errors, rows, enforced = check_table(text)
+
+    errors = inbox_errors + table_errors
     if errors:
-        print("规则表校验未通过：", file=sys.stderr)
+        print("lessons 校验未通过：", file=sys.stderr)
         for error in errors:
             print(f"  - {error}", file=sys.stderr)
         return 1
 
-    print(f"规则表校验通过：{len(rows)} 行，{enforced} 条 enforced")
+    inbox = len([1 for _, block in inbox_blocks(text) if field(block, "Status") == "inbox"])
+    print(f"lessons 校验通过：收件箱 {inbox} 条（上限 {INBOX_CAP}），规则表 {rows} 行，{enforced} 条 enforced")
     return 0
 
 
