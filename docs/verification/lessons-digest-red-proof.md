@@ -26,7 +26,7 @@ exit=1（共 175 条错误行）
 
 ```text
 $ uv run python scripts/check-lessons.py
-lessons 校验通过：收件箱 12 条（上限 15），规则表 18 行，11 条 enforced
+lessons 校验通过：收件箱 12 条（上限 15），规则表 20 行（上限 20），13 条 enforced，全文 207 行（预算 260）
 exit=0
 ```
 
@@ -43,6 +43,29 @@ exit=1
 
 # 3. 追加 4 条合法 inbox（12 → 16）
   - 收件箱 16 条，超过上限 15：先合并同类并删掉已自证的条目，原文移进 docs/lessons-archive.md
+exit=1
+```
+
+## 剪枝机制的红证（2026-12-12 追加）
+
+为避免「已消化的收件箱 + 规则表」本身无限增长，`check-lessons.py` 再加三道闸，仍在 `/tmp` 副本上单旋钮验证：
+
+```text
+# 4. 把 L-181 的 LastSeen 改成 2026-08-01（距今天 133 天 > 90）
+  - L-181: 已 133 天未复发（上限 90 天）：归档进 docs/lessons-archive.md，或确认仍在后更新 LastSeen
+exit=1
+
+# 5. 删掉 L-181 的 LastSeen 行
+  - L-181: inbox 条目缺 LastSeen（最近一次复发/确认日期）
+exit=1
+
+# 6. 复制一行规则（判据禁止自指）
+  - 规则表重复规则：判据禁止自指（合并成一行，别按条目复制）
+  - 规则表 21 行，超过预算 20 行：合并同类规则或删掉不再复发的行
+exit=1
+
+# 7. 追加 60 行填充（207 → 267）
+  - 本文件 267 行，超过预算 260 行：合并同类条目，把细节移进 docs/lessons-archive.md 或 docs/verification/
 exit=1
 ```
 

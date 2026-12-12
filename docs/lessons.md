@@ -24,6 +24,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-074（已晋升，仅留引用）/ L-084 / L-098 / L-099 / L-136 / L-138 / L-162
 - Observation: 判据落在私有 helper 返回值、字段存在或「常见形状能过」上时，改坏真实写入路径仍然全绿；改名后的漏网多是**单位与键不同层**（数据是步的、键还叫轮），mock 抓不到。可选入参要分两层判：schema 能选到 + 选了之后结果真的变。
 - Evidence: 原文见 `docs/lessons-archive.md`；L-099 的 `usage` 输出与 `model/delta` 帧键集合判据
@@ -35,6 +36,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-116 / L-123 / L-134 / L-135
 - Observation: 让 fake 同时改两个旋钮时，绿可能来自另一个旋钮（`max_parallel=1` 掩盖了 `concurrency` 分支）；脱敏这类多路径实现，测试若只喂 env 里的密钥，删掉正则那条路径也不会红；抽接口时只改首装配点也能绿，因为其余三个装配点没人管。
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/e2-tool-policy-mutation.md` 变异 1、`e2-component-seams-mutation.md` 变异 2/3
@@ -46,6 +48,7 @@
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-158 / L-168 / L-178 / L-179；`shell-v2-process-groups` 变异 M13（dud）、M18（仅 E2E 杀）、M19（补 null 断言后杀）
 - Observation: 改在不可观察层（收集子行但不渲染）的变异是 dud，不算存活；`pl-1 → pl-3` 这类缩进/对齐/换行，jsdom 全绿而只有 Playwright 量 `getBoundingClientRect` 才变红；布局判据除尺寸区间还要一条相对位置断言。
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` M13 / M18 / M19
@@ -58,6 +61,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-075 / L-079 / L-083 / L-101 / L-113 / L-139 / L-143 / L-144 / L-165 / L-171 / L-172 / L-176
 - Observation: 判据会绿在「本机恰好没有那个环境变量」上；覆盖率读数会毁在 combine 前跑 report；小窗口压缩任务不先量固定开销就只测到溢出；「应拒绝启动」的用例没超时就会挂住；pty 缺控制终端（`tcgetpgrp == 0`）时 Ctrl-C 只是字节；`--session-dir` 不显式给，日志落回仓库根；手动 Playwright 前不重建 `dist`，测的是旧产物。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/gates.sh` 的每次新 basetemp、`scripts/coverage-report.sh`
@@ -69,6 +73,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-080 / L-117 / L-155 / L-161 / L-163 / L-167 / L-172
 - Observation: mock 全绿抓不到「段数 / 每段输入数 / 端口时序 / 收尾缝隙 / 延迟到整段结束才发」这些形状；UAT 只写 PASS 没有退出码与产物等于未验证；写场次前要先核对 fixture 能否构造该顺序，不可构造就显式降级并指明由哪条单测覆盖正向；亚毫秒流式在 mock 里无法观察中间态。
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/e1-terminal-bench-adapter-uat.md`、`docs/verification/tool-args-streaming-uat.md`
@@ -80,6 +85,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-082 / L-090 / L-093 / L-094 / L-096 / L-166
 - Observation: 用 bool 建模三态会把「没人回答」写成「人拒绝」；自动循环里 `ask_user` 返回「问不到人」不是普通错误，继续跑等于用轮次额度买同一个问题；完成是模型声明的事实，可观测的反面证据只有「这一轮什么也没做」；停止判据要拆「开关」与「阈值」，阈值 1 会误杀「想清楚再答」的轮次；改等待上限要搜主规格里写死秒数的每个入口。
 - Evidence: 原文见 `docs/lessons-archive.md`；`loop/goal_driver.py` 的 `awaiting_input` / `stalled`、`GoalPolicy.stall_rounds = 2`
@@ -91,6 +97,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-067 / L-068 / L-089 / L-095 / L-097 / L-103 / L-140 / L-147 / L-148 / L-160 / L-164
 - Observation: 命令有副作用时 `command/run` 必须早于后果事件，未知命令靠白名单预检而不是靠执行返回；改名要连单位与消费该常量的判定表一起改（`MAX_TURNS → MAX_STEPS` 让「写满一轮」被当成任务失败）；进系统提示/工具 description 的文本是行为变更，不是文案变更；交换型改名用占位符分步落位，schema 兼容放读取侧上迁；「已结束日志」要钉尾部闭合，JSON 契约里的整数用 `type is int` 判。
 - Evidence: 原文见 `docs/lessons-archive.md`；`align-turn-step-naming` 的金样本 `replay` 红/绿两次实跑
@@ -102,6 +109,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-088 / L-091 / L-108 / L-110 / L-112 / L-114
 - Observation: 回执里的路径要能从 bash 的 cwd 直接用，否则模型得到「写了却找不到」的假矛盾；一个 action 参数模型里，必填字段不能只靠 `model_validator` 报错来教模型，要在字段 description 里按 action 点名；给大结果追加的提示必须验证「经过单条剪枝后仍在」；失败判据钉「发生过失败」的语义而不是包装器退出码，外部 verifier 先确认它的结果载体（reward / JSON）再看退出码。
 - Evidence: 原文见 `docs/lessons-archive.md`；`tools/file_tools.py` 的 `_relative_to`、`tool-failure-recovery` 的真实端点三次重复
@@ -113,6 +121,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-076 / L-109 / L-119 / L-132 / L-133
 - Observation: 多文件写没有事务时用「失败可重试且能被发现」的孤儿代替回滚，顺序由「读者会不会被死链误导」决定；派生值（哈希/指纹/统计）不进手写配置，放运行侧现算并带上 `source_sha256`；聚合键少一维会把不同实验并成一组、或把同一次运行计多次。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/eval/history.py::_config_identity`、`docs/verification/e1-history-dashboard-real-endpoint.md`（105 → 103 trial、2 → 9 config）
@@ -124,6 +133,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-111 / L-118 / L-120 / L-121 / L-122 / L-124 / L-125 / L-126 / L-127 / L-128 / L-129 / L-130 / L-131
 - Observation: 「更快/更省」单独判赢前先看 `success`，截断会制造「更优」假象；CI 不含 0 只在小样本内成立，必须同时输出推荐样本量与 `underpowered`；上限（`timeout_s` / `max_concurrency`）与观测值分字段；实验开关（坏开关、故障注入、fixture 选型）要落进报告的自描述字段；资源倍率至少 3 trial 并同看 `infra_error`；外部任务先跑一次最长轨迹量步数，预算不足会伪装成 `premature_termination`；gated 数据区分 401 与 403；provider 403 会伪装成「1 步空输出」，批量跑前先确认额度；安全评测的 benign 与 under-attack 要两次运行；可复制任务目录的 check 只从环境变量拿仓库路径。
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/e1-{budget-cost,repeat-statistics,harness-criteria-tasks,container-resources}-uat-evidence/`
@@ -135,6 +145,7 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-092 / L-100 / L-102 / L-142 / L-146 / L-149 / L-159 / L-160 / L-169 / L-173
 - Observation: 只断言开关值进 `session/start`，删掉包装点或把 `danger-full-access` 也包住都不会红，必须再加一条「执行层事实改变」；「有预设」与「是默认」是两件事，实现面差一个数量级；关掉环境代理与「没有代理」是两件事，补显式入口而不要把 `trust_env` 翻回去；跨重启重装配的可恢复设置要对表两侧字段；冻结判据要清单独立硬编码；续聊类「重开活流」要清宿主侧收尾位；列表类「定时刷新 + 动作后刷新」要加请求序号。
 - Evidence: 原文见 `docs/lessons-archive.md`；`tests/test_write_deny.py`、`host-single-user-remote` 的 trusted-host 变异
@@ -146,6 +157,7 @@
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-12
+- LastSeen: 2026-12-12
 - Context: 归并自 L-078 / L-137 / L-152 / L-177 / L-180；`shell-v2-process-groups` 的 M19 与 `usePhaseClock` 越层
 - Observation: `old_string` 带尾随换行会把下一行粘上来；`git checkout --` 会连本轮未提交改动一起回滚；删回落/兼容分支前要先 grep 测试里对该分支的注入点，否则「实现删了、测试还绿」；新增可选 flag 后手工造的 `argparse.Namespace` 要同步补字段；删 DOM 节点不补 `queryByTestId(...)` 为 `null` 的断言，「改名保留」的回归只能靠人眼；带 React hook 的文件只能放 `components/`（`runtime` 禁 UI 框架，shell-gates 会红）。
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` S1、`tests/test_write_deny.py`
@@ -156,7 +168,9 @@
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。
 - 收件箱硬上限 **15 条**：由 `scripts/check-lessons.py` 校验，超出即非零退出；消化方式只有三种——合并同类、把已被代码或规格自证的条目删掉、把原文移进 `docs/lessons-archive.md`。
-- 每条必须写全 `Seen` / `Class` / `Date` / `Context` / `Observation`（或 `Lesson`）/ `Next use`；`Class` 只取 `可执行` / `判断` / `一次性`，**`一次性` 不留在收件箱**（直接归档）。
+- 每条必须写全 `Seen` / `Class` / `Date` / `LastSeen` / `Context` / `Observation`（或 `Lesson`）/ `Next use`；`Class` 只取 `可执行` / `判断` / `一次性`，**`一次性` 不留在收件箱**（直接归档）。
+- **条目寿命 90 天**：`LastSeen` 距今天超过 90 天即非零退出——要么确认仍在并更新 `LastSeen`，要么连同原文归档；`Seen` 跨日期复发时同步更新它。
+- **文件与规则表也有预算**：`docs/lessons.md` ≤ 260 行、规则表 ≤ 20 行；加新条目/新行前先合并同类或删掉不再复发的，别靠 append 长。规则名不得重复（同一规则只能一行）。
 - **Seen ≥2 个不同日期：先判「能否变成执行器」**。能，就在同一或下一 change 落地一个检查（测试 / lint / 类型 / schema 校验 / 脚本 / 门禁步骤），并在条目里写 `Executor:`；不能，才留在收件箱。`可执行` 类没有 `Executor:`（或路径不存在）即校验失败。
 - **Seen ≥3 个不同日期才允许晋升 AGENTS.md**；晋升必须带执行器或失败案例；每次只晋升一条，守一进一出。未达阈值的留在收件箱。
 - 晋升进 AGENTS.md 的唯一形态是**一句话规则**；细节留在本文件或 `docs/verification/`。
@@ -180,6 +194,8 @@
 | 依赖方向 | `scripts/check-import-boundaries.py` | 红证：docs/verification/import-boundaries-red-proof.md | enforced |
 | 收件箱上限与条目结构 | `scripts/check-lessons.py` | 红证：docs/verification/lessons-digest-red-proof.md | enforced |
 | 可执行类必须带执行器 | `scripts/check-lessons.py` | 红证：docs/verification/lessons-digest-red-proof.md | enforced |
+| 收件箱条目寿命 90 天 | `scripts/check-lessons.py` | 红证：docs/verification/lessons-digest-red-proof.md | enforced |
+| 文件与规则表预算 | `scripts/check-lessons.py` | 红证：docs/verification/lessons-digest-red-proof.md | enforced |
 | 退役节点留 null 断言 | `shell/tests/components/SessionCanvas.test.tsx` | 红证：docs/verification/shell-v2-process-groups-mutation.md | enforced |
 | 几何与布局判据走 E2E | `shell/e2e/v2-groups.spec.ts` | 红证：docs/verification/shell-v2-process-groups-mutation.md | enforced |
 | 审批超时 0 映射为无限 | `tests/test_host_approval.py` | L-150 原文见 docs/lessons-archive.md | partial |
