@@ -1,7 +1,7 @@
 # lessons 收件箱静态门禁的红证（2026-12-12）
 
 执行器：`scripts/check-lessons.py`（归档前由 `scripts/check-change.sh` 调用）。
-用途：给「收件箱上限与条目结构」「可执行类必须带执行器」两条 enforced 规则留红证，也给 `shell-v2-process-groups` 的退役/几何两条规则留执行器出处。
+用途：给「lessons 结构、寿命与预算」「lessons 退役证明」两条 enforced 规则留红证，也给 `shell-v2-process-groups` 的退役/几何两条规则留执行器出处。
 
 ## 红：消化前的 `docs/lessons.md`（107 条 inbox）
 
@@ -25,8 +25,8 @@ exit=1（共 175 条错误行）
 ## 绿：消化后（12 条 inbox，原文移进 `docs/lessons-archive.md`）
 
 ```text
-$ uv run python scripts/check-lessons.py
-lessons 校验通过：收件箱 12 条（上限 15），规则表 20 行（上限 20），13 条 enforced，全文 207 行（预算 260）
+$ uv run python scripts/check-lessons.py --today 2026-12-12 --baseline docs/lessons-rules.lock
+lessons 校验通过：收件箱 12 条（上限 15），规则表 18 行（上限 20），11 条 enforced，退役 4 条，全文 218 行（预算 260），baseline 18 条
 exit=0
 ```
 
@@ -46,27 +46,90 @@ exit=1
 exit=1
 ```
 
-## 剪枝机制的红证（2026-12-12 追加）
+## 剪枝、续期与退役的红证（2026-12-12 追加）
 
-为避免「已消化的收件箱 + 规则表」本身无限增长，`check-lessons.py` 再加三道闸，仍在 `/tmp` 副本上单旋钮验证：
+所有用例固定 `--today 2026-12-31`，在 `/tmp/lessons-proof` 的真实文件副本上逐项修改；输出只列首条错误。
+
+### 1. 按 Class 分治寿命
 
 ```text
-# 4. 把 L-181 的 LastSeen 改成 2026-08-01（距今天 133 天 > 90）
-  - L-181: 已 133 天未复发（上限 90 天）：归档进 docs/lessons-archive.md，或确认仍在后更新 LastSeen
+# L-181（判断）Date/LastSeen 都改成 2026-08-01
+  - L-181: 已 152 天未复发（上限 90 天）：归档进 docs/lessons-archive.md，或确认仍在后更新 LastSeen
 exit=1
 
-# 5. 删掉 L-181 的 LastSeen 行
+# L-183（可执行）Date/LastSeen 同样改成 2026-08-01
+exit=0
+```
+
+### 2. LastSeen 与续期证据
+
+```text
+# 删掉 L-181 的 LastSeen
   - L-181: inbox 条目缺 LastSeen（最近一次复发/确认日期）
 exit=1
 
-# 6. 复制一行规则（判据禁止自指）
-  - 规则表重复规则：判据禁止自指（合并成一行，别按条目复制）
-  - 规则表 21 行，超过预算 20 行：合并同类规则或删掉不再复发的行
+# L-181 LastSeen 改成 2027-01-01，并补合法 Reconfirmed
+  - L-181: LastSeen 晚于今天：2027-01-01
 exit=1
 
-# 7. 追加 60 行填充（207 → 267）
-  - 本文件 267 行，超过预算 260 行：合并同类条目，把细节移进 docs/lessons-archive.md 或 docs/verification/
+# L-181 LastSeen 改成 2026-12-20，不补 Reconfirmed
+  - L-181: LastSeen 晚于 Date，必须写 Reconfirmed 证据
+exit=1
+
+# 同一改法补 Reconfirmed: docs/verification/lessons-digest-red-proof.md
+exit=0
+```
+
+### 3. 判断类必须写 Why not executable
+
+```text
+# 删掉 L-181 的 Why not executable
+  - L-181: 判断类必须写 Why not executable
 exit=1
 ```
 
-说明：三条变异各自只动一个判据面（取值域 / 路径存在 / 计数），且都在**合法输入**下变红——不是靠构造畸形文本来凑。
+### 4. 退役证明
+
+```text
+# 把退役表第一行的证据改成 —
+  - 收件箱上限与条目结构: 退役行必须带证据路径
+exit=1
+
+# 在退役表加一行 active 规则「四道门禁顺序」
+  - 退役规则仍在 active 表：四道门禁顺序
+exit=1
+```
+
+### 5. baseline 防静默删除
+
+```text
+# 从 active 表删掉「依赖方向」，baseline 与退役表都不动
+  - 规则被静默删除：依赖方向 不在 active 或 retired 表
+exit=1
+
+# 在 active 表新增「测试新增规则」，baseline 不登记
+  - 新增规则未登记 baseline：测试新增规则
+exit=1
+```
+
+### 6. 预算与重名
+
+```text
+# L-181 Observation 改成 500 字符
+  - L-181: Observation 500 字符，超过预算 450
+exit=1
+
+# 复制一行「四道门禁顺序」
+  - 规则表重复规则：四道门禁顺序（合并成一行，别按条目复制）
+exit=1
+
+# 在 active 表加 3 行新规则（18 → 21）
+  - 规则表 21 行，超过预算 20 行：合并同类规则或删掉不再复发的行
+exit=1
+
+# 追加 60 行填充（218 → 278）
+  - 本文件 278 行，超过预算 260 行：合并同类条目，把细节移进 docs/lessons-archive.md 或 docs/verification/
+exit=1
+```
+
+说明：每条只改一个判据面；`可执行` 类不过期与 `Reconfirmed` 通过是正向用例，证明闸门不是「见日期就杀」。

@@ -139,7 +139,7 @@ propose 后、每个切片提交后、三半收尾后、归档前。每次三行
 ## 5. 读量、归档与文档净增
 
 - **读量**：唯一真源是 `AGENTS.md` 的「先读这三样」节，本文不重复。`CURRENT-history.md` 与 `lessons-archive.md` 不读。
-- **归并即删**：lessons 合并后，原文移入 `docs/lessons-archive.md`，收件箱只留合并后的条目；收件箱超 15 条先消化再收（规则在 `AGENTS.md`）。
+- **归并即删**：lessons 合并后原文进 `docs/lessons-archive.md`，退役规则进 `docs/lessons-retired.md` 并留证据；收件箱与规则表预算由 `check-lessons.py` 校验。
 - **流程文档净增 ≤0**：单次提交对 `docs/process/` 的净增行数为 0 或负；要净增必须走 §1.1 第 3 类，由人批准。理由是一次性决定不该长成常驻规则（见 rationale §3）。
 
 ## 6. 定时 loop（L0/L1，只报告不改代码）
