@@ -74,6 +74,11 @@ describe("markdown 块级", () => {
     if (quote.kind !== "quote") throw new Error("unreachable");
     expect(quote.blocks).toHaveLength(1);
     expect(quote.blocks[0]).toMatchObject({ kind: "paragraph" });
+    const paragraph = quote.blocks[0];
+    if (paragraph.kind !== "paragraph") throw new Error("unreachable");
+    const dumped = JSON.stringify(paragraph.inlines);
+    expect(dumped).toContain("引用一句");
+    expect(dumped).toContain("引用两句");
   });
 
   it("有序与无序列表", () => {

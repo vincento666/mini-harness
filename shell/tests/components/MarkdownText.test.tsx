@@ -69,4 +69,23 @@ describe("MarkdownText", () => {
     expect(sizes[2]).toBe(sizes[3]);
     expect(sizes[0]).not.toBe(sizes[2]);
   });
+
+  it("流式追加：未闭合围栏与已完成块都不重挂载", () => {
+    const first = "# 标题\n\n```ts\nconst a = 1;";
+    const { container, rerender } = renderMarkdown(first);
+    const heading = container.querySelector("h2, h1");
+    const code = container.querySelector("pre");
+    expect(code).not.toBeNull();
+
+    rerender(<MarkdownText text={`${first}\nconst b = 2;`} onOpenFile={openFile} />);
+    expect(container.querySelector("h1")).toBe(heading);
+    expect(container.querySelector("pre")).toBe(code);
+
+    rerender(
+      <MarkdownText text={`${first}\nconst b = 2;\n\`\`\`\n\n追加段落`} onOpenFile={openFile} />,
+    );
+    expect(container.querySelector("h1")).toBe(heading);
+    expect(container.querySelector("pre")).toBe(code);
+    expect(container.textContent).toContain("追加段落");
+  });
 });

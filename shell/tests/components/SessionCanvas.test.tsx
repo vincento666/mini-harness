@@ -312,6 +312,12 @@ describe("SessionCanvas", () => {
       expect(source.textContent).toBe("");
       expect(source.getAttribute("aria-label")).toBe("跳到事件");
     }
+    // 「复制正文」同样是纯图标按钮。
+    for (const copy of screen.getAllByTestId("message-copy")) {
+      expect(copy.textContent).toBe("");
+      expect(copy.getAttribute("aria-label")).toBe("复制正文");
+      expect(copy.getAttribute("title")).toBe("复制正文");
+    }
   });
 
   it("snapshot 基线与 durable 回放走同一 Markdown 结构", () => {
