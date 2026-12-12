@@ -1,0 +1,61 @@
+/** 16px 线性图标集：只吃 currentColor，不参与扫光，不引入动效。 */
+import type { ReactElement, SVGProps } from "react";
+
+export type IconName =
+  | "send"
+  | "stop"
+  | "copy"
+  | "check"
+  | "source"
+  | "chevron"
+  | "panel-right"
+  | "close";
+
+interface IconProps {
+  name: IconName;
+  size?: number;
+  className?: string;
+}
+
+const PATHS: Record<IconName, ReactElement> = {
+  send: <path d="M2.5 8h9M8.5 4.5 12 8l-3.5 3.5" />,
+  stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1" />,
+  copy: (
+    <>
+      <rect x="5.5" y="5.5" width="7" height="7" rx="1.5" />
+      <path d="M10.5 3.5h-6a1 1 0 0 0-1 1v6" />
+    </>
+  ),
+  check: <path d="m3.5 8.5 3 3 6-6.5" />,
+  source: (
+    <>
+      <path d="M5 11 11 5" />
+      <path d="M6 5h5v5" />
+    </>
+  ),
+  chevron: <path d="m6 3.5 4.5 4.5L6 12.5" />,
+  "panel-right": (
+    <>
+      <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />
+      <path d="M9.5 3.5v9" />
+    </>
+  ),
+  close: <path d="M4 4l8 8M12 4l-8 8" />,
+};
+
+export default function Icon({ name, size = 16, className }: IconProps) {
+  const props: SVGProps<SVGSVGElement> = {
+    width: size,
+    height: size,
+    viewBox: "0 0 16 16",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.5,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": true,
+    focusable: "false",
+    className,
+  };
+  return <svg {...props}>{PATHS[name]}</svg>;
+}
