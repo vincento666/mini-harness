@@ -1,0 +1,38 @@
+[
+  {
+    "content": "## 渲染检查\n\n- 第一项\n- **第二项**\n\n| 列一 | 列二 |\n| --- | --- |\n| a | b |\n\n内链 [文件](notes.txt) 与危险 [坏](javascript:alert(1))\n\n<img src=x onerror=alert(1)>\n\n```ts\nconst veryLongLine = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\";\nconst second = 2;\n```\n",
+    "deltas": [
+      "## 渲染检查\n\n- 第一项\n- **第二项**\n\n| 列一 | 列二 |\n| --- | --- |\n| a | b |\n\n内链 [文件](notes.txt) 与危险 [坏](javascript:alert(1))\n\n<img src=x onerror=alert(1)>\n\n```ts\nconst veryLongLine = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\";\nconst second = 2;\n",
+      "```\n"
+    ],
+    "reasoning_deltas": [
+      "先输出一个围栏。"
+    ],
+    "finish_reason": "stop"
+  },
+  {
+    "content": "## 渲染检查\n\n- 第一项\n- **第二项**\n\n| 列一 | 列二 |\n| --- | --- |\n| a | b |\n\n内链 [文件](notes.txt) 与危险 [坏](javascript:alert(1))\n\n<img src=x onerror=alert(1)>\n\n```ts\nconst veryLongLine = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\";\nconst second = 2;\n```\n",
+    "deltas": [
+      "## 渲染检查\n\n- 第一项\n- **第二项**\n\n| 列一 | 列二 |\n| --- | --- |\n| a | b |\n\n内链 [文件](notes.txt) 与危险 [坏](javascript:alert(1))\n\n<img src=x onerror=alert(1)>\n\n```ts\nconst veryLongLine = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\";\nconst second = 2;\n",
+      "```\n"
+    ],
+    "reasoning_deltas": [
+      "先输出一个围栏。"
+    ],
+    "finish_reason": "stop"
+  },
+  {
+    "content": "## 渲染检查\n\n- 第一项\n- **第二项**\n\n| 列一 | 列二 |\n| --- | --- |\n| a | b |\n\n内链 [文件](notes.txt) 与危险 [坏](javascript:alert(1))\n\n<img src=x onerror=alert(1)>\n\n```ts\nconst veryLongLine = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\";\nconst second = 2;\n```\n",
+    "deltas": [
+      "## 渲染检查\n\n- 第一项\n- **第二项**\n\n| 列一 | 列二 |\n| --- | --- |\n| a | b |\n\n内链 [文件](notes.txt) 与危险 [坏](javascript:alert(1))\n\n<img src=x onerror=alert(1)>\n\n```ts\nconst veryLongLine = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\";\nconst second = 2;\n",
+      "```\n"
+    ],
+    "reasoning_deltas": [
+      "先输出一个围栏。"
+    ],
+    "finish_reason": "stop"
+  }
+]

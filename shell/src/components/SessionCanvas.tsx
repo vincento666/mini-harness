@@ -12,8 +12,9 @@ import ContextBanner from "./ContextBanner";
 import EventTimeline from "./EventTimeline";
 import FenceCard from "./FenceCard";
 import GoalBanner from "./GoalBanner";
+import MarkdownText from "./MarkdownText";
 import MemoryBadge from "./MemoryBadge";
-import MessageText from "./MessageText";
+import MessageActions from "./MessageActions";
 import ReasoningRow from "./ReasoningRow";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
@@ -184,27 +185,15 @@ export default function SessionCanvas() {
         data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
         data-role={row.role}
         data-seq={row.seq ?? ""}
-        className={`whitespace-pre-wrap text-sm ${
+        className={`text-sm ${
           row.role === "user" ? "rounded-md bg-surface-raised px-3 py-2 text-fg" : "text-fg"
         }`}
       >
-        {view.source === "snapshot" ? row.text : <MessageText text={row.text} onOpenFile={openFile} />}
+        <MarkdownText text={row.text} onOpenFile={openFile} />
         {row.interrupted ? (
           <span className="pl-2 text-xs text-amber-400">（被打断）</span>
         ) : null}
-        {row.seq === null ? null : (
-          <button
-            data-testid="message-source"
-            data-seq={row.seq}
-            type="button"
-            className="ml-2 inline-flex min-h-6 items-center rounded px-2 text-xs text-fg-muted hover:bg-surface-hover hover:text-fg"
-            onClick={() => {
-              if (row.seq !== null) jumpToEvent(row.seq);
-            }}
-          >
-            来源
-          </button>
-        )}
+        <MessageActions text={row.text} seq={row.seq} onJump={jumpToEvent} />
       </div>
     );
 

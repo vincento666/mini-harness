@@ -304,11 +304,55 @@ describe("SessionCanvas", () => {
     }
     // 被打断尝试保留琥珀文字，但不再有底色。
     expect(screen.getByTestId("attempt-row").className).toContain("text-amber-300");
-    // 「来源」是 ghost 动作按钮：静置无边框，hover 才出底色。
+    // 「跳到事件」是 ghost 图标按钮：静置无边框，hover 才出底色。
     for (const source of screen.getAllByTestId("message-source")) {
       expect(source.className).not.toMatch(/\bborder\b/);
       expect(source.className).toContain("hover:bg-surface-hover");
-      expect(source.className).toContain("min-h-6");
+      expect(source.className).toContain("h-6");
+      expect(source.textContent).toBe("");
+      expect(source.getAttribute("aria-label")).toBe("跳到事件");
     }
+  });
+
+  it("snapshot 基线与 durable 回放走同一 Markdown 结构", () => {
+    const text = "## 标题\n\n- 一\n\n```ts\nconst a = 1;\n```";
+    useAppStore.setState({
+      currentSessionId: "s-test",
+      projection: { lastSeq: 0, records: [record("turn/start", 0, {})], foldedTurns: 0 },
+      baseline: {
+        lastSeq: 10,
+        rows: [{ kind: "message", role: "assistant", text, seq: null, interrupted: false }],
+      },
+    });
+    const snapshotRender = render(<SessionCanvas />);
+    const snapshotTags = Array.from(
+      snapshotRender.container.querySelector('[data-testid="baseline-message"]')?.children[0]
+        ?.querySelectorAll("h2, ul, li, pre") ?? [],
+    ).map((node) => node.tagName);
+    snapshotRender.unmount();
+
+    useAppStore.setState({
+      baseline: null,
+      projection: {
+        lastSeq: 2,
+        records: [
+          record("turn/start", 0, {}),
+          record("model/response", 1, {
+            blocks: [{ type: "text", text }],
+            step_id: "s1",
+          }),
+        ],
+        foldedTurns: 0,
+      },
+    });
+    render(<SessionCanvas />);
+    const durableTags = Array.from(
+      screen
+        .getByTestId("message-row")
+        .querySelectorAll('[data-testid="markdown-body"] h2, [data-testid="markdown-body"] ul, [data-testid="markdown-body"] li, [data-testid="markdown-body"] pre'),
+    ).map((node) => node.tagName);
+
+    expect(snapshotTags.length).toBeGreaterThan(0);
+    expect(durableTags).toEqual(snapshotTags);
   });
 });
