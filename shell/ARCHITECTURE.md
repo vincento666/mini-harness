@@ -19,7 +19,7 @@ components (React)  →  stores (Zustand adapter)  →  runtime (controller / ht
 2. `src/core/**` 禁止 `fetch(`、`EventSource`、`setTimeout`、`setInterval`、`localStorage`、`window`、`document`。
 3. `src/components/**` 禁止 `fetch(`、`EventSource`、`setTimeout` / `setInterval`；只能调 store / controller 暴露的意图方法。
 4. 单一投影入口：只有 `core/reduce` 解释 durable 事件；组件与 store 不得各写一套。
-5. 安全：禁止 `dangerouslySetInnerHTML` / `innerHTML`；事件 payload 与错误 detail 一律按纯文本渲染。
+5. 安全：禁止 `dangerouslySetInnerHTML` / `innerHTML`；assistant 正文与用户消息按 Markdown 子集渲染成 React 节点（原始 HTML 是字面文本），其余事件 payload 与错误 detail 一律按纯文本渲染。
 6. 测试边界：`core` 纯单测；`runtime` 用假时钟/假 fetch；组件用 React Testing Library 只断言可观察输出；E2E 只依赖 `data-testid` 与用户可见行为。
 
 ## 门禁（`scripts/shell-gates.sh` 扫描）
