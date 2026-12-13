@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { revealAll } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -29,6 +30,7 @@ test.beforeEach(async ({ page }) => {
 
 async function openSession(page: Page): Promise<void> {
   await page.goto("/");
+  await revealAll(page);
   await page.getByTestId(`session-item-${SESSION_ID}`).click();
   await expect(page.getByTestId("message-row").first()).toBeVisible();
 }
@@ -95,7 +97,7 @@ test("S3 设置预填与主题切换零主题请求", async ({ page }) => {
   await page.goto("/");
 
   // 新建面板从设置预填。
-  await page.getByTestId("new-session-open").click();
+  await page.getByTestId("new-session-custom").click();
   await expect(page.getByTestId("field-provider")).toHaveValue("openrouter");
   await expect(page.getByTestId("field-model")).toHaveValue("qwen/q");
   await expect(page.getByTestId("field-api_key_env")).toHaveValue("OPENROUTER_API_KEY");

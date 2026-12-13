@@ -29,6 +29,8 @@ DOM_GLOBAL="(^|[^[:alnum:]_$])localStorage|(^|[^[:alnum:]_$])window[[:space:].]|
 report "core 禁止 UI 框架 import" "$SRC/core" "$UI_IMPORT"
 report "core 禁止 fetch/EventSource/定时器" "$SRC/core" "$SIDE_EFFECT"
 report "core 禁止 localStorage/window/document" "$SRC/core" "$DOM_GLOBAL"
+report "core 禁止 import runtime/stores/components" "$SRC/core" \
+  "['\"][^'\"]*(runtime/|stores/|components/)"
 
 # 2. runtime 是框架无关的副作用边界。
 report "runtime 禁止 UI 框架 import" "$SRC/runtime" "$UI_IMPORT"

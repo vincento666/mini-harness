@@ -187,32 +187,32 @@
 - Why not executable: 「两个改法是否语义等价」要读实现与输入分布才能判断，静态检查无法覆盖所有列表/缓存类改法。
 - Next use: 写变异前先问「这条改法在什么输入下会改变 DOM 或返回值」；答不上就换一条；评审复核时把等价改法明确写成 dud。
 
-### L-194 浏览器代理的 UAT 场次必须落在代理能力内，环境类场次提前分流
+### L-194 UAT 场次与运行环境都必须落在代理能力内，环境类场次提前分流
 
-- Seen: 1 条（2026-12-12，`shell-v3-message-render` UAT）
+- Seen: 2 条（2026-12-12 `shell-v3-message-render`；2026-12-13 `shell-v4-workspaces`）
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-12
-- LastSeen: 2026-12-12
-- Context: 流式窗口取样、`prefers-reduced-motion` 模拟、Tab 焦点环核对三场均无法由浏览器代理由现场复现
-- Observation: mock 无延迟时流式帧在毫秒级发完，代理打开页面时早已定稿；媒体特性需要 devtools 的 emulation，代理没有；会话列表过长时代理会点错会话。UAT 手册若把这几种场次排在「代理自主执行」里，结果是 BLOCKED 堆积、归档卡在人工。
-- Evidence: `docs/verification/shell-v3-message-render-uat.md` 的 U3.1/U5.2/U7.1 未判定行
-- Executor: `docs/verification/shell-v3-message-render-uat.md`（场次标注「代理可跑 / 需人跑」两栏）
-- Next use: propose 时给每个 UAT 场次标执行者；需要媒体模拟、亚秒级取样或精确手势的场次直接写「人跑」，并在 tasks 里预留人的时段。
+- LastSeen: 2026-12-13
+- Context: V3 的流式取样/媒体模拟/焦点环无法由代理复现；V4 的 hover/aria 改用计算样式后可量化，但 mock host `--fixture` 路径写错让零表单创建全 400
+- Observation: 场次排队前先问「代理有没有同等的观察通道」——hover 用 `getComputedStyle`/`boundingBox`、可访问名用 `aria-label` 都能代跑；媒体模拟、亚秒取样、精确手势仍要人跑。**环境没预检比场次排错更贵**：host 的 `--fixture` 按 host cwd 解析，路径错时表现成产品 400，代理会把环境缺陷判成产品缺陷。
+- Evidence: `docs/verification/shell-v3-message-render-uat.md` 的 U3.1/U5.2/U7.1 未判定行；`docs/verification/shell-v4-workspaces-uat.md`（D1/D2 复验与 fixture 修正记录）
+- Executor: `shell/playwright.config.ts`
+- Reconfirmed: `docs/verification/shell-v4-workspaces-uat.md`
+- Next use: propose 时给每个 UAT 场次标执行者；跑之前先自测一条「零表单新建」的 201，再开始计判决。
 
-### L-195 渲染能力依赖的输出格式，必须由系统提示词声明
+### L-196 折叠列表会让旧会话从 E2E 视野里消失，定位旧会话前必须先展开
 
-- Seen: 2026-12-13（V3 UAT 复盘）
+- Seen: 1 条（2026-12-13，`shell-v4-workspaces`）
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-13
 - LastSeen: 2026-12-13
-- Context: `shell-v3-message-render` 的 U3.1/U7.1 首轮判「无代码块」，查到真实端点 `model/response.content` 里只有 `python` / `typescript` 一行、零反引号
-- Observation: 壳按 ``` 围栏渲染代码块，但 `SYSTEM_PROMPT` 从没规定过代码片段格式。查一手后：**DSH 根本没有格式条款**（靠客户端只渲染围栏、不修复、不重试），**Codex 只有一句话**（代码样本用围栏 + info string；命令/路径/标识符用行内反引号），也不做格式重试。照 Codex 补提示后，本机 `deepseek/deepseek-chat` 路由仍 0/3 出围栏——合规率由模型/路由决定，不是措辞；替代模型在本环境不可用（400/403）。教训：先查「人家到底靠哪一层」，别把模型侧问题当成提示词问题，也别在渲染层加启发式去替模型兜底。
-- Evidence: `docs/verification/shell-v3-message-render-uat.md`、`openspec/changes/prompt-code-fences/proposal.md`、`docs/verification/prompt-code-fences-real-endpoint.md`
-- Executor: `tests/test_context_fold.py::test_system_prompt_declares_the_code_fence_format`
-- Next use: 新增任何「按格式渲染」的 UI 能力（表格、链接、任务列表）时，先在系统提示词里落一句格式契约并加断言，再写渲染器与 UAT 场次。
-
+- Context: 侧栏「每组首屏 5 条 + 显示更多」上线后，沿用 fixture 的旧会话在「未分组」里被挤出首屏，s3/v1/v2 三条 E2E 同时等不到 `session-item-<id>`
+- Observation: 只要列表有折叠语义，E2E 里「按 id 找旧条目」就不再是稳定前提；等分组把历史会话合并到同一组时更明显。判据应把「展开到目标可见」写成可复用步骤，而不是把上限调大。
+- Evidence: `shell/e2e/reveal.ts`；`shell/e2e/s3-view.spec.ts`、`v1-visual.spec.ts`、`v2-groups.spec.ts` 的 `open`
+- Executor: `shell/e2e/reveal.ts`
+- Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤，再写指向旧条目的断言。
 
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 

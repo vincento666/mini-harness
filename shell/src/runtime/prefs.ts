@@ -1,5 +1,12 @@
 /** 本地偏好的唯一持久化边界；`stores` 只调这里，不直接碰 localStorage。 */
 
+import {
+  normalizePath,
+  type Workspace,
+  type WorkspaceDefaults,
+  type WorkspaceState,
+} from "../core/workspaces";
+
 export type RightRailTab = "file" | "changes" | "artifact" | "tool";
 
 export interface RightRailPrefs {
@@ -154,6 +161,82 @@ export function loadSettings(): Settings {
 export function saveSettings(settings: Settings): void {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // 持久化失败不影响交互。
+  }
+}
+
+const WORKSPACES_KEY = `shell:workspaces:${SCHEMA}`;
+
+function workspaceDefaultsOf(value: unknown): WorkspaceDefaults | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.preset !== "string" || !(PRESETS as string[]).includes(record.preset)) return null;
+  const defaults: WorkspaceDefaults = { preset: record.preset as Preset };
+  for (const key of ["profile", "provider", "model", "base_url", "api_key_env", "proxy", "fixture", "append_system_prompt"] as const) {
+    const value = record[key];
+    if (typeof value === "string" && value !== "") defaults[key] = value;
+  }
+  for (const key of ["max_steps", "window", "reserve"] as const) {
+    const value = positiveInt(record[key]);
+    if (value !== undefined) defaults[key] = value;
+  }
+  return defaults;
+}
+
+function workspaceOf(value: unknown): Workspace | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const id = text(record.id);
+  const path = normalizePath(text(record.path));
+  if (id === "" || path === null) return null;
+  const defaults = workspaceDefaultsOf(record.defaults);
+  if (defaults === null) return null;
+  return {
+    id,
+    path,
+    title: text(record.title),
+    defaults,
+    createdAt: text(record.createdAt),
+  };
+}
+
+/** 坏存储 → 空集合；逐条丢弃非法工作区，并修复 `order` 与失效的选中态。 */
+export function loadWorkspaces(): WorkspaceState {
+  const empty: WorkspaceState = { version: 1, workspaces: [], order: [] };
+  try {
+    const raw = localStorage.getItem(WORKSPACES_KEY);
+    if (raw === null) return empty;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return empty;
+    const record = parsed as Record<string, unknown>;
+    if (record.version !== 1) return empty;
+    const workspaces = Array.isArray(record.workspaces)
+      ? record.workspaces.map(workspaceOf).filter((item): item is Workspace => item !== null)
+      : [];
+    const ids = new Set(workspaces.map((item) => item.id));
+    const rawOrder: unknown[] = Array.isArray(record.order) ? record.order : [];
+    const declared = [
+      ...new Set(
+        rawOrder.filter((item): item is string => typeof item === "string" && ids.has(item)),
+      ),
+    ];
+    const order = [
+      ...declared,
+      ...workspaces.map((item) => item.id).filter((id) => !declared.includes(id)),
+    ];
+    const selected = text(record.lastSelectedWorkspaceId);
+    const state: WorkspaceState = { version: 1, workspaces, order };
+    if (selected !== "" && ids.has(selected)) state.lastSelectedWorkspaceId = selected;
+    return state;
+  } catch {
+    return empty;
+  }
+}
+
+export function saveWorkspaces(state: WorkspaceState): void {
+  try {
+    localStorage.setItem(WORKSPACES_KEY, JSON.stringify(state));
   } catch {
     // 持久化失败不影响交互。
   }

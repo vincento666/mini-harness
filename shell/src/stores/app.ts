@@ -8,6 +8,17 @@ import { reconcilePending, type PendingMessage } from "../core/pending";
 import { initialProjection, reduce, type ProjectionState } from "../core/reduce";
 import { snapshotRows, type Baseline } from "../core/transcript";
 import {
+  classifyCreateError,
+  normalizePath,
+  planSessionBody,
+  removeWorkspace as removeWorkspaceFromState,
+  upsertWorkspace,
+  type Preset,
+  type Workspace,
+  type WorkspaceDefaults,
+  type WorkspaceState,
+} from "../core/workspaces";
+import {
   connectLiveSession,
   listCommands,
   listSessions,
@@ -33,7 +44,7 @@ import {
   UnauthorizedError,
   writeToken,
 } from "../runtime/http";
-import { loadRightRail, loadSettings, saveRightRail, saveSettings, type RightRailTab, type Settings } from "../runtime/prefs";
+import { loadRightRail, loadSettings, loadWorkspaces, saveRightRail, saveSettings, saveWorkspaces, type RightRailTab, type Settings } from "../runtime/prefs";
 import type { CommandEntry, CreateSessionBody, Health, SessionEntry } from "../runtime/types";
 
 export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "error";
@@ -109,6 +120,26 @@ interface AppState {
   activeArtifact: { path: string; title: string } | null;
   activeFile: { path: string; line: number | null } | null;
   diffSelection: string | null;
+  workspaceState: WorkspaceState;
+  workspacesLoaded: boolean;
+  /** `lastSelectedWorkspaceId` 的内存镜像；null = 未选中（顶部「新会话」落「未分组」）。 */
+  selectedWorkspaceId: string | null;
+  /** 仅内存的「不可用原因」；「未分组」用 `"ungrouped"` 键。 */
+  workspaceErrors: Record<string, string>;
+  /** 自增即请求 composer 聚焦；组件只认变化，不判断「是否刚建会话」。 */
+  focusComposerNonce: number;
+  createWorkspace: (input: {
+    path: string;
+    title?: string;
+    defaults?: Partial<WorkspaceDefaults> & { preset?: Preset };
+  }) => string;
+  updateWorkspace: (
+    id: string,
+    patch: { title?: string; defaults?: Partial<WorkspaceDefaults> },
+  ) => void;
+  removeWorkspace: (id: string) => void;
+  selectWorkspace: (id: string | null) => void;
+  createSessionInWorkspace: (workspaceId: string | null) => Promise<boolean>;
   bootstrap: () => Promise<void>;
   submitToken: (token: string) => Promise<void>;
   loadSessions: () => Promise<void>;
@@ -237,6 +268,48 @@ export const useAppStore = create<AppState>((set, get) => {
     });
   }
 
+  /** 工作区状态与选中态只经这里落盘：存储访问只出现在 `runtime/prefs`。 */
+  function commitWorkspaces(next: WorkspaceState): void {
+    saveWorkspaces(next);
+    set({
+      workspaceState: next,
+      selectedWorkspaceId: next.lastSelectedWorkspaceId ?? null,
+    });
+  }
+
+  /** 新建成功的共用收尾：停旧流、进空态、刷新列表、把焦点交给 composer。 */
+  function enterCreatedSession(sessionId: string): void {
+    stopStream();
+    haltReplayTimer();
+    const rail = loadRightRail(sessionId);
+    set((state) => ({
+      currentSessionId: sessionId,
+      projection: initialProjection,
+      baseline: null,
+      connection: initialConnection,
+      pending: [],
+      composerError: null,
+      decidedApprovals: new Set<string>(),
+      following: true,
+      unreadRows: 0,
+      commandResults: [],
+      cancelling: false,
+      resuming: false,
+      resumeError: null,
+      selectedToolCallId: null,
+      interactionError: null,
+      rightRailOpen: rail.open,
+      rightRailTab: rail.tab,
+      activeArtifact: null,
+      activeFile: null,
+      diffSelection: null,
+      replay: initialReplay,
+      focusComposerNonce: state.focusComposerNonce + 1,
+    }));
+  }
+
+  const storedWorkspaces = loadWorkspaces();
+
   return {
   phase: "checking",
   health: null,
@@ -275,6 +348,11 @@ export const useAppStore = create<AppState>((set, get) => {
   diffSelection: null,
   replay: initialReplay,
   settings: loadSettings(),
+  workspaceState: storedWorkspaces,
+  workspacesLoaded: true,
+  selectedWorkspaceId: storedWorkspaces.lastSelectedWorkspaceId ?? null,
+  workspaceErrors: {},
+  focusComposerNonce: 0,
 
   async bootstrap() {
     const token = readToken();
@@ -369,32 +447,7 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ createError: null });
     try {
       const created = await requestCreateSession(body);
-      stopStream();
-      haltReplayTimer();
-      const rail = loadRightRail(created.session_id);
-      set({
-        currentSessionId: created.session_id,
-        projection: initialProjection,
-        baseline: null,
-        connection: initialConnection,
-        pending: [],
-        composerError: null,
-        decidedApprovals: new Set<string>(),
-        following: true,
-        unreadRows: 0,
-        commandResults: [],
-        cancelling: false,
-        resuming: false,
-        resumeError: null,
-        selectedToolCallId: null,
-        interactionError: null,
-        rightRailOpen: rail.open,
-        rightRailTab: rail.tab,
-        activeArtifact: null,
-        activeFile: null,
-        diffSelection: null,
-        replay: initialReplay,
-      });
+      enterCreatedSession(created.session_id);
       await get().loadSessions();
       void get().loadCommands();
       startStream(created.session_id);
@@ -406,6 +459,77 @@ export const useAppStore = create<AppState>((set, get) => {
         return false;
       }
       set({ createError: messageOf(error) });
+      return false;
+    }
+  },
+
+  createWorkspace(input) {
+    const now = new Date().toISOString();
+    const next = upsertWorkspace(get().workspaceState, {
+      id: crypto.randomUUID(),
+      path: input.path,
+      title: input.title ?? "",
+      defaults: { preset: "standard", ...input.defaults },
+      createdAt: now,
+    });
+    commitWorkspaces(next);
+    const path = normalizePath(input.path);
+    const created = next.workspaces.find((item) => item.path === path);
+    return created?.id ?? "";
+  },
+
+  updateWorkspace(id, patch) {
+    const existing = get().workspaceState.workspaces.find((item) => item.id === id);
+    if (existing === undefined) return;
+    const updated: Workspace = {
+      ...existing,
+      title: patch.title ?? existing.title,
+      defaults: { ...existing.defaults, ...patch.defaults },
+    };
+    commitWorkspaces(upsertWorkspace(get().workspaceState, updated));
+  },
+
+  removeWorkspace(id) {
+    commitWorkspaces(removeWorkspaceFromState(get().workspaceState, id));
+  },
+
+  selectWorkspace(id) {
+    commitWorkspaces({ ...get().workspaceState, lastSelectedWorkspaceId: id ?? undefined });
+  },
+
+  async createSessionInWorkspace(workspaceId) {
+    const key = workspaceId ?? "ungrouped";
+    set((state) => {
+      const errors = { ...state.workspaceErrors };
+      delete errors[key];
+      return { workspaceErrors: errors };
+    });
+    const workspace =
+      workspaceId === null
+        ? null
+        : get().workspaceState.workspaces.find((item) => item.id === workspaceId) ?? null;
+    const plan = planSessionBody(workspace, get().settings, get().health?.capabilities ?? null);
+    try {
+      const created = await requestCreateSession(plan.body);
+      enterCreatedSession(created.session_id);
+      await get().loadSessions();
+      void get().loadCommands();
+      startStream(created.session_id);
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      const classified = classifyCreateError(messageOf(error));
+      if (classified.code === "INVALID_ARGUMENT") {
+        set((state) => ({
+          workspaceErrors: { ...state.workspaceErrors, [key]: classified.human },
+        }));
+      } else {
+        set({ createError: classified.human });
+      }
       return false;
     }
   },

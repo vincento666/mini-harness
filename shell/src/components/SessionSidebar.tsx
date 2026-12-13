@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { relativeTime } from "../core/time";
-import type { SessionEntry } from "../runtime/types";
+import { groupSessions, planSessionBody, sliceGroup, type Preset } from "../core/workspaces";
 import { useAppStore } from "../stores/app";
+import Icon from "./icons";
+import IconButton from "./IconButton";
 import NewSessionPanel from "./NewSessionPanel";
+import NewWorkspacePanel from "./NewWorkspacePanel";
 import SettingsPanel from "./SettingsPanel";
 
 const STATUS_STYLE: Record<string, string> = {
@@ -11,25 +14,13 @@ const STATUS_STYLE: Record<string, string> = {
   ended: "bg-neutral-700",
 };
 
-function groupByWorkspace(sessions: SessionEntry[]): Array<{
-  workspace: string;
-  items: SessionEntry[];
-}> {
-  const groups = new Map<string, SessionEntry[]>();
-  for (const session of sessions) {
-    const items = groups.get(session.workspace) ?? [];
-    items.push(session);
-    groups.set(session.workspace, items);
-  }
-  return [...groups.entries()]
-    .map(([workspace, items]) => ({
-      workspace,
-      items: [...items].sort((left, right) => right.created_at.localeCompare(left.created_at)),
-    }))
-    .sort((left, right) =>
-      (right.items[0]?.created_at ?? "").localeCompare(left.items[0]?.created_at ?? ""),
-    );
-}
+const PAGE = 5;
+
+const PRESETS: Array<[Preset, string]> = [
+  ["standard", "标准"],
+  ["readonly", "只读"],
+  ["full", "完全访问"],
+];
 
 interface Props {
   /** 窄屏（<720px）下是否以覆盖层展开；宽屏始终常显。 */
@@ -44,11 +35,60 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const selectSession = useAppStore((state) => state.selectSession);
   const deleteSession = useAppStore((state) => state.deleteSession);
+  const workspaceState = useAppStore((state) => state.workspaceState);
+  const selectedWorkspaceId = useAppStore((state) => state.selectedWorkspaceId);
+  const workspaceErrors = useAppStore((state) => state.workspaceErrors);
+  const settings = useAppStore((state) => state.settings);
+  const capabilities = useAppStore((state) => state.health?.capabilities ?? null);
+  const selectWorkspace = useAppStore((state) => state.selectWorkspace);
+  const createSessionInWorkspace = useAppStore((state) => state.createSessionInWorkspace);
+  const updateWorkspace = useAppStore((state) => state.updateWorkspace);
+  const removeWorkspace = useAppStore((state) => state.removeWorkspace);
+
   const [panelOpen, setPanelOpen] = useState(false);
+  const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  const [menu, setMenu] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; mode: "rename" | "defaults" } | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftPreset, setDraftPreset] = useState<Preset>("standard");
+  const [draftModel, setDraftModel] = useState("");
 
-  const groups = groupByWorkspace(sessions.filter((session) => session.depth === 0));
+  const groups = groupSessions(sessions, workspaceState);
+
+  function createIn(workspaceId: string | null) {
+    selectWorkspace(workspaceId);
+    void createSessionInWorkspace(workspaceId);
+  }
+
+  function startRename(id: string) {
+    const target = workspaceState.workspaces.find((item) => item.id === id);
+    setDraftTitle(target?.title ?? "");
+    setEditing({ id, mode: "rename" });
+    setMenu(null);
+  }
+
+  function startDefaults(id: string) {
+    const target = workspaceState.workspaces.find((item) => item.id === id);
+    setDraftPreset(target?.defaults.preset ?? "standard");
+    setDraftModel(target?.defaults.model ?? "");
+    setEditing({ id, mode: "defaults" });
+    setMenu(null);
+  }
+
+  function saveEditing() {
+    if (editing === null) return;
+    if (editing.mode === "rename") {
+      updateWorkspace(editing.id, { title: draftTitle.trim() });
+    } else {
+      updateWorkspace(editing.id, {
+        defaults: { preset: draftPreset, model: draftModel.trim() },
+      });
+    }
+    setEditing(null);
+  }
 
   return (
     <aside
@@ -60,16 +100,28 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           : "max-[719px]:hidden"
       }`}
     >
-      <div className="flex items-center justify-between border-b border-neutral-800 p-3">
-        <span className="text-sm font-medium">会话</span>
-        <button
-          data-testid="new-session-open"
-          type="button"
-          className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
-          onClick={() => setPanelOpen((open) => !open)}
-        >
-          新建
-        </button>
+      <div className="border-b border-neutral-800 p-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-medium">会话</span>
+        </div>
+        <div className="flex gap-2 pt-2">
+          <button
+            data-testid="new-session-open"
+            type="button"
+            className="flex-1 rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
+            onClick={() => createIn(selectedWorkspaceId)}
+          >
+            新会话
+          </button>
+          <button
+            data-testid="new-session-custom"
+            type="button"
+            className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-400"
+            onClick={() => setPanelOpen((value) => !value)}
+          >
+            自定义…
+          </button>
+        </div>
       </div>
 
       {panelOpen ? <NewSessionPanel onClose={() => setPanelOpen(false)} /> : null}
@@ -80,121 +132,316 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
         </p>
       ) : null}
 
-      {groups.length === 0 ? (
+      {groups.every((group) => group.total === 0) ? (
         <p
           data-testid={sessionsLoaded ? undefined : "sessions-loading"}
           className="p-3 text-xs text-neutral-500"
         >
           {sessionsLoaded ? "暂无会话" : "正在加载会话…"}
         </p>
-      ) : (
-        groups.map((group) => (
-          <section
-            key={group.workspace}
-            data-testid="session-group"
-            data-workspace={group.workspace}
-            className="border-b border-neutral-900 p-2"
-          >
-            <h3 className="truncate px-1 pb-1 text-xs text-neutral-500" title={group.workspace}>
-              {group.workspace}
-            </h3>
-            <ul className="space-y-1">
-              {group.items.map((session) => (
-                <li key={session.session_id} className="rounded bg-neutral-900/50 p-2">
+      ) : null}
+
+      {groups.map((group) => {
+          const ungrouped = group.key === "ungrouped";
+          const workspace = ungrouped
+            ? null
+            : workspaceState.workspaces.find((item) => item.id === group.key) ?? null;
+          const fallbackReason =
+            workspace === null
+              ? null
+              : planSessionBody(workspace, settings, capabilities).fallbackReason;
+          const error = workspaceErrors[group.key] ?? null;
+          const selected = ungrouped
+            ? selectedWorkspaceId === null
+            : selectedWorkspaceId === group.key;
+          const limit = limits[group.key] ?? PAGE;
+          const visible = sliceGroup(group.items, limit);
+          return (
+            <section
+              key={group.key}
+              data-testid="session-group"
+              data-workspace={group.path ?? ""}
+              data-ungrouped={ungrouped ? "true" : undefined}
+              className="group border-b border-neutral-900 p-2"
+            >
+              <div className="flex items-center gap-1">
+                <button
+                  data-testid={`workspace-select-${group.key}`}
+                  data-selected={selected}
+                  type="button"
+                  title={group.path ?? group.title}
+                  className={`flex min-w-0 flex-1 items-center gap-1 px-1 py-1 text-left text-xs ${
+                    selected ? "text-neutral-100" : "text-neutral-500"
+                  }`}
+                  onClick={() => {
+                    selectWorkspace(ungrouped ? null : group.key);
+                    onSelect?.();
+                  }}
+                >
+                  <Icon name="folder" className="shrink-0" />
+                  <span className="truncate">{group.title}</span>
+                </button>
+
+                {ungrouped ? null : (
+                  <span className="hidden shrink-0 items-center gap-1 group-hover:flex">
+                    <IconButton
+                      dense
+                      label={`在「${group.title}」新建会话`}
+                      icon="plus"
+                      testId={`new-session-in-${group.key}`}
+                      disabled={error !== null}
+                      onClick={() => createIn(group.key)}
+                    />
+                    <IconButton
+                      dense
+                      label={`「${group.title}」工作区菜单`}
+                      icon="more"
+                      testId={`workspace-menu-${group.key}`}
+                      onClick={() => setMenu((current) => (current === group.key ? null : group.key))}
+                    />
+                  </span>
+                )}
+
+                {fallbackReason === null ? null : (
+                  <span
+                    data-testid={`workspace-fallback-${group.key}`}
+                    title={fallbackReason}
+                    className="shrink-0 text-xs text-amber-400"
+                  >
+                    已回落
+                  </span>
+                )}
+                {error === null ? null : (
+                  <span
+                    data-testid={`workspace-error-${group.key}`}
+                    title={error}
+                    className="shrink-0 text-xs text-red-400"
+                  >
+                    不可用
+                  </span>
+                )}
+              </div>
+
+              {menu === group.key ? (
+                <div data-testid={`workspace-menu-panel-${group.key}`} className="space-y-1 px-1 py-1 text-xs">
                   <button
-                    data-testid={`session-item-${session.session_id}`}
-                    data-session-id={session.session_id}
-                    data-status={session.status}
-                    data-selected={session.session_id === currentSessionId}
+                    data-testid={`workspace-rename-${group.key}`}
                     type="button"
-                    title={session.title || session.session_id}
-                    className={`flex w-full items-center gap-2 py-1 text-left text-sm ${
-                      session.session_id === currentSessionId
-                        ? "text-neutral-100"
-                        : "text-neutral-400"
-                    }`}
+                    className="block text-neutral-400 hover:text-neutral-200"
+                    onClick={() => startRename(group.key)}
+                  >
+                    改名
+                  </button>
+                  <button
+                    data-testid={`workspace-defaults-${group.key}`}
+                    type="button"
+                    className="block text-neutral-400 hover:text-neutral-200"
+                    onClick={() => startDefaults(group.key)}
+                  >
+                    改默认值
+                  </button>
+                  <button
+                    data-testid={`workspace-set-default-${group.key}`}
+                    type="button"
+                    className="block text-neutral-400 hover:text-neutral-200"
                     onClick={() => {
-                      selectSession(session.session_id);
-                      onSelect?.();
+                      selectWorkspace(group.key);
+                      setMenu(null);
                     }}
                   >
-                    <span
-                      data-testid={`session-status-${session.session_id}`}
-                      className={`h-2 w-2 shrink-0 rounded-full ${
-                        STATUS_STYLE[session.status] ?? "bg-neutral-500"
-                      }`}
-                    />
-                    <span className="min-w-0 flex-1 truncate">
-                      {session.title || session.session_id}
-                    </span>
-                    {session.turns > 0 ? (
-                      <span
-                        data-testid={`session-turns-${session.session_id}`}
-                        className="shrink-0 text-xs text-neutral-500"
-                      >
-                        {session.turns} 轮
-                      </span>
-                    ) : null}
+                    设为默认工作区
                   </button>
-                  <p
-                    data-testid={`session-time-${session.session_id}`}
-                    className="pl-4 text-xs text-neutral-600"
+                  <button
+                    data-testid={`workspace-remove-${group.key}`}
+                    type="button"
+                    className="block text-red-400 hover:text-red-300"
+                    onClick={() => {
+                      removeWorkspace(group.key);
+                      setMenu(null);
+                    }}
                   >
-                    {relativeTime(session.created_at, Date.now())}
-                  </p>
+                    移除（不删目录与会话）
+                  </button>
+                </div>
+              ) : null}
 
-                  {session.status !== "ended" ? (
-                    confirming === session.session_id ? (
-                      <div data-testid={`delete-confirm-${session.session_id}`} className="pt-2">
-                        <p className="text-xs text-neutral-400">
-                          关闭会话（日志仍留在磁盘）？
-                        </p>
-                        <div className="flex gap-2 pt-1">
+              {editing !== null && editing.id === group.key ? (
+                <div className="space-y-1 px-1 py-1">
+                  {editing.mode === "rename" ? (
+                    <input
+                      data-testid={`workspace-rename-input-${group.key}`}
+                      className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+                      value={draftTitle}
+                      onChange={(event) => setDraftTitle(event.target.value)}
+                    />
+                  ) : (
+                    <div className="space-y-1">
+                      <div className="flex gap-1">
+                        {PRESETS.map(([value, label]) => (
                           <button
-                            data-testid={`delete-confirm-yes-${session.session_id}`}
+                            key={value}
+                            data-testid={`workspace-defaults-preset-${group.key}-${value}`}
+                            data-active={draftPreset === value}
                             type="button"
-                            className="text-xs text-red-400"
-                            onClick={() => {
-                              void deleteSession(session.session_id).then(() =>
-                                setConfirming(null),
-                              );
-                            }}
+                            className={`rounded border px-2 py-1 text-xs ${
+                              draftPreset === value
+                                ? "border-neutral-400 text-neutral-100"
+                                : "border-neutral-700 text-neutral-400"
+                            }`}
+                            onClick={() => setDraftPreset(value)}
                           >
-                            关闭
+                            {label}
                           </button>
-                          <button
-                            type="button"
-                            className="text-xs text-neutral-500"
-                            onClick={() => setConfirming(null)}
-                          >
-                            取消
-                          </button>
-                        </div>
+                        ))}
                       </div>
-                    ) : (
-                      <button
-                        data-testid={`session-close-${session.session_id}`}
-                        type="button"
-                        className="py-1 text-xs text-neutral-500 hover:text-neutral-300"
-                        onClick={() => setConfirming(session.session_id)}
-                      >
-                        关闭
-                      </button>
-                    )
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))
-      )}
+                      <input
+                        data-testid={`workspace-defaults-model-${group.key}`}
+                        className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+                        placeholder="model（留空回落全局默认）"
+                        value={draftModel}
+                        onChange={(event) => setDraftModel(event.target.value)}
+                      />
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      data-testid={`workspace-${editing.mode}-save-${group.key}`}
+                      type="button"
+                      className="text-xs text-neutral-100"
+                      onClick={saveEditing}
+                    >
+                      保存
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs text-neutral-500"
+                      onClick={() => setEditing(null)}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              ) : null}
 
-      <div className="mt-auto border-t border-neutral-800 p-2">
+              <ul className="space-y-1 pt-1">
+                {visible.map((session) => (
+                  <li key={session.session_id} className="rounded bg-neutral-900/50 p-2">
+                    <button
+                      data-testid={`session-item-${session.session_id}`}
+                      data-session-id={session.session_id}
+                      data-status={session.status}
+                      data-selected={session.session_id === currentSessionId}
+                      type="button"
+                      title={session.title || session.session_id}
+                      className={`flex w-full items-center gap-2 py-1 text-left text-sm ${
+                        session.session_id === currentSessionId
+                          ? "text-neutral-100"
+                          : "text-neutral-400"
+                      }`}
+                      onClick={() => {
+                        selectSession(session.session_id);
+                        onSelect?.();
+                      }}
+                    >
+                      <span
+                        data-testid={`session-status-${session.session_id}`}
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          STATUS_STYLE[session.status] ?? "bg-neutral-500"
+                        }`}
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {session.title || session.session_id}
+                      </span>
+                      {session.turns > 0 ? (
+                        <span
+                          data-testid={`session-turns-${session.session_id}`}
+                          className="shrink-0 text-xs text-neutral-500"
+                        >
+                          {session.turns} 轮
+                        </span>
+                      ) : null}
+                    </button>
+                    <p
+                      data-testid={`session-time-${session.session_id}`}
+                      className="pl-4 text-xs text-neutral-600"
+                    >
+                      {relativeTime(session.created_at, Date.now())}
+                    </p>
+
+                    {session.status !== "ended" ? (
+                      confirming === session.session_id ? (
+                        <div data-testid={`delete-confirm-${session.session_id}`} className="pt-2">
+                          <p className="text-xs text-neutral-400">关闭会话（日志仍留在磁盘）？</p>
+                          <div className="flex gap-2 pt-1">
+                            <button
+                              data-testid={`delete-confirm-yes-${session.session_id}`}
+                              type="button"
+                              className="text-xs text-red-400"
+                              onClick={() => {
+                                void deleteSession(session.session_id).then(() =>
+                                  setConfirming(null),
+                                );
+                              }}
+                            >
+                              关闭
+                            </button>
+                            <button
+                              type="button"
+                              className="text-xs text-neutral-500"
+                              onClick={() => setConfirming(null)}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          data-testid={`session-close-${session.session_id}`}
+                          type="button"
+                          className="py-1 text-xs text-neutral-500 hover:text-neutral-300"
+                          onClick={() => setConfirming(session.session_id)}
+                        >
+                          关闭
+                        </button>
+                      )
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+
+              {group.total > limit ? (
+                <button
+                  data-testid={`group-show-more-${group.key}`}
+                  type="button"
+                  className="px-1 pt-1 text-xs text-neutral-500 hover:text-neutral-300"
+                  onClick={() =>
+                    setLimits((current) => ({ ...current, [group.key]: limit + PAGE }))
+                  }
+                >
+                  显示更多（共 {group.total} 条）
+                </button>
+              ) : null}
+            </section>
+          );
+        })}
+
+      <div className="mt-auto space-y-1 border-t border-neutral-800 p-2">
+        <button
+          data-testid="new-workspace-open"
+          type="button"
+          className="w-full rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-400"
+          onClick={() => setWorkspacePanelOpen((value) => !value)}
+        >
+          新建工作区
+        </button>
+        {workspacePanelOpen ? (
+          <NewWorkspacePanel onCreated={() => setWorkspacePanelOpen(false)} />
+        ) : null}
         <button
           data-testid="settings-open"
           type="button"
           className="w-full rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
-          onClick={() => setSettingsOpen((open) => !open)}
+          onClick={() => setSettingsOpen((value) => !value)}
         >
           设置
         </button>

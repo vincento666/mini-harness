@@ -1,14 +1,47 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  PRESET_AXES,
+  normalizePath,
+  planSessionBody,
+  type Preset,
+  type SessionBody,
+  type Workspace,
+} from "../core/workspaces";
 import type { CreateSessionBody } from "../runtime/types";
+import type { Settings } from "../runtime/prefs";
 import { useAppStore } from "../stores/app";
+import NewWorkspacePanel from "./NewWorkspacePanel";
 
-type Preset = "standard" | "readonly" | "full";
-
-const PRESET_AXES: Record<Preset, { sandbox: string; approval: string }> = {
-  standard: { sandbox: "workspace-write", approval: "ask" },
-  readonly: { sandbox: "read-only", approval: "ask" },
-  full: { sandbox: "danger-full-access", approval: "auto" },
+const PRESET_LABEL: Record<Preset, string> = {
+  standard: "标准",
+  readonly: "只读",
+  full: "完全访问",
 };
+
+const PRESET_ORDER: Preset[] = ["standard", "readonly", "full"];
+
+function presetOf(body: SessionBody): Preset {
+  if (body.sandbox === "danger-full-access") return "full";
+  if (body.sandbox === "read-only") return "readonly";
+  return "standard";
+}
+
+function fieldsOf(body: SessionBody, target: Workspace | null, settings: Settings) {
+  const number = (value: number | undefined) => (value === undefined ? "" : String(value));
+  return {
+    provider: body.provider ?? "",
+    fixture: body.fixture ?? "",
+    workspace: target?.path ?? settings.defaults.workspace ?? "",
+    model: body.model ?? "",
+    base_url: body.base_url ?? "",
+    api_key_env: body.api_key_env ?? "",
+    proxy: body.proxy ?? "",
+    append_system_prompt: body.append_system_prompt ?? "",
+    max_steps: number(body.max_steps),
+    window: number(body.window),
+    reserve: number(body.reserve),
+  };
+}
 
 interface FieldProps {
   id: string;
@@ -33,53 +66,65 @@ function Field({ id, label, value, onChange, placeholder }: FieldProps) {
   );
 }
 
-export default function NewSessionPanel({ onClose }: { onClose: () => void }) {
+interface Props {
+  onClose: () => void;
+  /** 面板打开时的目标工作区；缺省跟随当前选中态。 */
+  defaultWorkspaceId?: string | null;
+}
+
+export default function NewSessionPanel({ onClose, defaultWorkspaceId }: Props) {
   const createSession = useAppStore((state) => state.createSession);
   const createError = useAppStore((state) => state.createError);
-  const capabilities = useAppStore((state) => state.health?.capabilities);
+  const capabilities = useAppStore((state) => state.health?.capabilities ?? null);
   const settings = useAppStore((state) => state.settings);
-  const profile = settings.profiles[0];
-  const defaults = settings.defaults;
-  const [preset, setPreset] = useState<Preset>(defaults.preset);
-  const [text, setText] = useState({
-    provider: profile?.provider ?? "",
-    fixture: "",
-    workspace: defaults.workspace ?? "",
-    model: profile?.model ?? "",
-    base_url: profile?.base_url ?? "",
-    api_key_env: profile?.api_key_env ?? "",
-    proxy: profile?.proxy ?? "",
-    append_system_prompt: "",
-    max_steps: defaults.max_steps === undefined ? "" : String(defaults.max_steps),
-    window: defaults.window === undefined ? "" : String(defaults.window),
-    reserve: defaults.reserve === undefined ? "" : String(defaults.reserve),
-  });
+  const workspaces = useAppStore((state) => state.workspaceState.workspaces);
+  const selectedWorkspaceId = useAppStore((state) => state.selectedWorkspaceId);
+  const workspaceErrors = useAppStore((state) => state.workspaceErrors);
+
+  const [targetId, setTargetId] = useState<string | null>(
+    defaultWorkspaceId !== undefined ? defaultWorkspaceId : selectedWorkspaceId,
+  );
+  const target = workspaces.find((item) => item.id === targetId) ?? null;
+  const plan = planSessionBody(target, settings, capabilities);
+  const [preset, setPreset] = useState<Preset>(presetOf(plan.body));
+  const [text, setText] = useState(fieldsOf(plan.body, target, settings));
   const [localError, setLocalError] = useState<string | null>(null);
+
+  // 换目标（含面板内新建工作区）时按同一解析重填一次；提交的覆盖值不写回。
+  useEffect(() => {
+    const nextTarget = workspaces.find((item) => item.id === targetId) ?? null;
+    const nextPlan = planSessionBody(nextTarget, settings, capabilities);
+    setPreset(presetOf(nextPlan.body));
+    setText(fieldsOf(nextPlan.body, nextTarget, settings));
+    // 只在目标变化时重填。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetId]);
 
   const dangerAllowed =
     capabilities?.allow_danger_full_access === true &&
     capabilities?.allow_auto_approval === true;
+  const unavailable = workspaceErrors[targetId ?? "ungrouped"] ?? null;
+  const needsWorkspace = workspaces.length === 0 && text.workspace.trim() === "";
+  const disabled = unavailable !== null || needsWorkspace || (preset === "full" && !dangerAllowed);
 
   function update(key: keyof typeof text, value: string) {
     setText((previous) => ({ ...previous, [key]: value }));
   }
 
-  function applyPreset(next: Preset) {
-    setPreset(next);
-  }
-
   async function submit(event: FormEvent) {
     event.preventDefault();
     setLocalError(null);
+    const workspace = text.workspace.trim();
+    if (workspace !== "" && normalizePath(workspace) === null) {
+      setLocalError("workspace 必须是绝对路径");
+      return;
+    }
     const body: CreateSessionBody = { ...PRESET_AXES[preset] };
-    type StringField = Exclude<
-      keyof CreateSessionBody,
-      "max_steps" | "window" | "reserve"
-    >;
+    type StringField = Exclude<keyof CreateSessionBody, "max_steps" | "window" | "reserve">;
     const strings: Array<[StringField, string]> = [
       ["provider", text.provider],
       ["fixture", text.fixture],
-      ["workspace", text.workspace],
+      ["workspace", workspace],
       ["model", text.model],
       ["base_url", text.base_url],
       ["api_key_env", text.api_key_env],
@@ -112,30 +157,58 @@ export default function NewSessionPanel({ onClose }: { onClose: () => void }) {
       className="space-y-3 border-b border-neutral-800 bg-neutral-900/60 p-3"
       onSubmit={(event) => void submit(event)}
     >
-      <h2 className="text-sm font-medium">新建任务</h2>
+      <h2 className="text-sm font-medium">自定义新建</h2>
+
+      <label className="block space-y-1">
+        <span className="text-xs text-neutral-400">目标工作区</span>
+        <select
+          data-testid="field-target"
+          className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm"
+          value={targetId ?? ""}
+          onChange={(event) => setTargetId(event.target.value === "" ? null : event.target.value)}
+        >
+          <option value="">未分组</option>
+          {workspaces.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.title.trim() === "" ? item.path : item.title}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <p data-testid="target-summary" className="text-xs text-neutral-500">
+        将使用：{target?.title.trim() || (target === null ? "未分组" : target.path)} ·{" "}
+        {PRESET_LABEL[preset]} · {plan.body.model ?? "宿主默认"}
+      </p>
+      {plan.fallbackReason === null ? null : (
+        <p data-testid="target-fallback" className="text-xs text-amber-400">
+          {plan.fallbackReason}
+        </p>
+      )}
+      {unavailable === null ? null : (
+        <p data-testid="target-unavailable" className="text-xs text-red-400">
+          {unavailable}
+        </p>
+      )}
+
+      {workspaces.length === 0 ? <NewWorkspacePanel onCreated={setTargetId} /> : null}
 
       <div className="flex gap-1">
-        {(
-          [
-            ["standard", "标准", true],
-            ["readonly", "只读", true],
-            ["full", "完全访问", dangerAllowed],
-          ] as const
-        ).map(([value, label, enabled]) => (
+        {PRESET_ORDER.map((value) => (
           <button
             key={value}
             type="button"
             data-testid={`preset-${value}`}
             data-active={preset === value}
-            disabled={!enabled}
-            onClick={() => applyPreset(value)}
+            disabled={value === "full" && !dangerAllowed}
+            onClick={() => setPreset(value)}
             className={`rounded border px-2 py-1 text-xs ${
               preset === value
                 ? "border-neutral-400 text-neutral-100"
                 : "border-neutral-700 text-neutral-400"
             } disabled:opacity-40`}
           >
-            {label}
+            {PRESET_LABEL[value]}
           </button>
         ))}
       </div>
@@ -194,7 +267,8 @@ export default function NewSessionPanel({ onClose }: { onClose: () => void }) {
         <button
           data-testid="new-session-submit"
           type="submit"
-          className="rounded bg-neutral-100 px-3 py-1 text-sm font-medium text-neutral-900"
+          disabled={disabled}
+          className="rounded bg-neutral-100 px-3 py-1 text-sm font-medium text-neutral-900 disabled:opacity-40"
         >
           创建
         </button>

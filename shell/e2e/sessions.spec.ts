@@ -41,6 +41,32 @@ test.afterEach(async ({ request }) => {
 test("左栏按 workspace 分组、状态点、已结束可见、子会话不出现", async ({ page, request }) => {
   const workspaceA = `${process.cwd()}/.e2e/ws-list-a`;
   const workspaceB = `${process.cwd()}/.e2e/ws-list-b`;
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      "shell:workspaces:1",
+      JSON.stringify({
+        version: 1,
+        workspaces: [
+          {
+            id: "wa",
+            path: workspaceA,
+            title: "A",
+            defaults: { preset: "standard" },
+            createdAt: "2026-12-13T00:00:00.000Z",
+          },
+          {
+            id: "wb",
+            path: workspaceB,
+            title: "B",
+            defaults: { preset: "standard" },
+            createdAt: "2026-12-13T00:00:01.000Z",
+          },
+        ],
+        order: ["wa", "wb"],
+      }),
+    ] as const,
+  );
   const first = await seed(request, workspaceA);
   const newer = await seed(request, workspaceA);
   await seed(request, workspaceB);
@@ -92,6 +118,25 @@ test("左栏按 workspace 分组、状态点、已结束可见、子会话不出
 });
 
 test("新建面板空字段不发送，成功后进入该会话", async ({ page }) => {
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      "shell:workspaces:1",
+      JSON.stringify({
+        version: 1,
+        workspaces: [
+          {
+            id: "w-panel",
+            path: `${process.cwd()}/.e2e/ws-panel`,
+            title: "面板",
+            defaults: { preset: "standard" },
+            createdAt: "2026-12-13T00:00:00.000Z",
+          },
+        ],
+        order: ["w-panel"],
+      }),
+    ] as const,
+  );
   const bodies: unknown[] = [];
   page.on("request", (request) => {
     if (
@@ -109,7 +154,7 @@ test("新建面板空字段不发送，成功后进入该会话", async ({ page 
   );
 
   await page.goto("/");
-  await page.getByTestId("new-session-open").click();
+  await page.getByTestId("new-session-custom").click();
   await page.getByTestId("field-provider").fill("mock");
   await page.getByTestId("field-fixture").fill(FIXTURE);
   await page.getByTestId("new-session-submit").click();
@@ -135,8 +180,27 @@ test("新建面板空字段不发送，成功后进入该会话", async ({ page 
 });
 
 test("能力未允许时完全访问预设禁用并说明原因", async ({ page }) => {
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      "shell:workspaces:1",
+      JSON.stringify({
+        version: 1,
+        workspaces: [
+          {
+            id: "w-panel",
+            path: `${process.cwd()}/.e2e/ws-panel`,
+            title: "面板",
+            defaults: { preset: "standard" },
+            createdAt: "2026-12-13T00:00:00.000Z",
+          },
+        ],
+        order: ["w-panel"],
+      }),
+    ] as const,
+  );
   await page.goto("/");
-  await page.getByTestId("new-session-open").click();
+  await page.getByTestId("new-session-custom").click();
 
   await expect(page.getByTestId("preset-standard")).toBeEnabled();
   await expect(page.getByTestId("preset-full")).toBeDisabled();
@@ -146,6 +210,25 @@ test("能力未允许时完全访问预设禁用并说明原因", async ({ page 
 });
 
 test("400 信封在面板内显示", async ({ page }) => {
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      "shell:workspaces:1",
+      JSON.stringify({
+        version: 1,
+        workspaces: [
+          {
+            id: "w-panel",
+            path: `${process.cwd()}/.e2e/ws-panel`,
+            title: "面板",
+            defaults: { preset: "standard" },
+            createdAt: "2026-12-13T00:00:00.000Z",
+          },
+        ],
+        order: ["w-panel"],
+      }),
+    ] as const,
+  );
   await page.route("**/api/sessions", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     await route.fulfill({
@@ -158,7 +241,7 @@ test("400 信封在面板内显示", async ({ page }) => {
   });
 
   await page.goto("/");
-  await page.getByTestId("new-session-open").click();
+  await page.getByTestId("new-session-custom").click();
   await page.getByTestId("field-provider").fill("mock");
   await page.getByTestId("field-fixture").fill(FIXTURE);
   await page.getByTestId("new-session-submit").click();

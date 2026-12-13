@@ -8,8 +8,8 @@
 components (React)  →  stores (Zustand adapter)  →  runtime (controller / http / sse)  →  core (pure TS)
 ```
 
-- **`src/core/`**：纯 TS。只做「帧 → 状态」的纯函数（`reduce` / `transcript` / `paging` / 连接状态转移）。禁止 React / Zustand / DOM / `fetch` / 定时器 / `localStorage`。
-- **`src/runtime/`**：框架无关的副作用边界。持有 `fetch`、`AbortController`、重连定时器、token 读写、两段式连接、401 归一。可以有浏览器 API，但禁止 import 任何 UI 框架。
+- **`src/core/`**：纯 TS。只做「帧 → 状态」的纯函数（`reduce` / `transcript` / `paging` / 连接状态转移）与「输入 → 请求体」的纯解析（`workspaces`：工作区实体、归属分组、`planSessionBody` 两级默认值）。禁止 React / Zustand / DOM / `fetch` / 定时器 / `localStorage`。
+- **`src/runtime/`**：框架无关的副作用边界。持有 `fetch`、`AbortController`、重连定时器、token 读写、两段式连接、401 归一、本地偏好读写（含工作区 `shell:workspaces:1`）。可以有浏览器 API，但禁止 import 任何 UI 框架。
 - **`src/stores/`**：Zustand 适配层。只做订阅、选择器与意图方法转发；不写业务规则，不解析帧。换 UI 栈时整个替换。
 - **`src/components/`**：React 组件。只渲染 + 派发意图；不 `fetch`、不解析 durable 帧、不 `setTimeout`、不去重/分页。
 
@@ -24,7 +24,7 @@ components (React)  →  stores (Zustand adapter)  →  runtime (controller / ht
 
 ## 门禁（`scripts/shell-gates.sh` 扫描）
 
-- `src/core` 出现 `react` / `react-dom` / `zustand` / `fetch(` / `EventSource` / `setTimeout` / `setInterval` / `localStorage` / `window` / `document` → 失败。
+- `src/core` 出现 `react` / `react-dom` / `zustand` / `fetch(` / `EventSource` / `setTimeout` / `setInterval` / `localStorage` / `window` / `document` / import `runtime`·`stores`·`components` → 失败。
 - `src/runtime` 出现 `react` / `react-dom` / `zustand` → 失败。
 - `src/components` 出现 `fetch(` / `EventSource` / `setTimeout` / `setInterval`、直接 import `core/reduce` 或 `runtime/controller`（必须经 store 意图方法）→ 失败。
 - `src/stores` 出现 `fetch(` / `EventSource` / `setTimeout` / `setInterval` / `localStorage` → 失败；投影/业务规则由组件测试与两轴复核兜底。

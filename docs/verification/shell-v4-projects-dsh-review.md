@@ -165,3 +165,31 @@
 | m1–m9 | 38 条不动、P:7 措辞按代码事实重写、A 引用改流程依据、`NewSessionPanel.test.tsx` 改为新增、补「项目零日志」条款、`id` 由 store 注入、`depth` 过滤落点写明、U4 补坏版本与越界 preset、项目菜单补「改默认值」 |
 
 **仍未闭环（待人裁）**：① 分支基线（等 V3 合入后 rebase vs 长期叠层）；② 零项目时是否保留面板入口（已选保留，若人裁「必须先建项目」则需改主规格措辞）；③ 是否 MODIFY 主规格「stores 不承载业务规则」（本轮已用下沉 core 规避，无需改）；④ DSH 出处已补 URL，但无 `re/` 副本可逐句核；⑤ 项目级 `fixture`/`append_system_prompt` 已纳入（拟支持 mock 与追加提示）。
+
+## 11. 2026-12-13 口径变更
+
+本节只追加命名与语义变更，**不改写前 10 节的评审内容与结论**（原评审针对 `shell-v4-projects` 的定稿）。
+
+| 项 | 变更 |
+|---|---|
+| 实体命名 | 「项目」→「分组」（mini 不是编码助手）：`Project` / `ProjectState` / `projectState` / `defaultProjectId` → `Group` / `GroupState` / `groupState` / `defaultGroupId`；`projectErrors` → `groupErrors`；`project-new-session-<id>` → `group-new-session-<id>`；`core/projects.ts` → `core/groups.ts`；`shell:projects:1` → `shell:groups:1`；change id `shell-v4-projects` → `shell-v4-groups`，UAT 文件同步改名 |
+| 删「用户级」分组 | 不再有「用户级」内置分组，`userLevelSessionIds` 及其全部判据删除；用户级配置仍然存在，但只是**全局默认**（`Settings`：`profiles` + `defaults`），不占侧栏分组位、没有「＋」 |
+| 「默认」分组 | 原「未分组」改名「默认」，仍是派生视图（`workspace` 不匹配任何分组 `path` 的会话归它）：恒排最后、无「＋」与菜单，不进 `GroupState` |
+| 顶栏新建 | 侧栏最上方「新建会话」（`new-session-open`）零表单新建：**未选中分组时落「默认」**（请求体不带 `workspace`），选中分组时落该分组；全字段覆盖入口改为旁边「自定义…」（`new-session-custom`）打开既有面板 |
+| 默认值解析 | 顺序为「分组 `defaults` → 全局默认 `Settings` → 宿主默认」，分组删键回落全局默认；UAT 场次改为 U1–U7（含 U7 顶栏落点场次） |
+
+**对 §10 处置表的影响**：B5（`projectErrors` 非持久化）→ 现为 `groupErrors`，语义与判据不变；B7（分支基线）→ 不变（仍为 `70f9e71`），只是 change 名与 UAT 路径改为 `shell-v4-groups`；M1（按键合并）、M2（回落原因挂组头）、M3（`Settings.test.tsx` 迁移）→ 条文不变，措辞里的「项目」一律改「分组」。§9 的 5 个人裁项中，第 2 项（零项目时的面板入口）被本次口径部分覆盖：面板仍保留（改由「自定义…」进入），顶栏按钮改为零表单新建。
+
+## 12. 2026-12-13 口径变更（分组→工作区）
+
+本节只追加命名与语义变更，**不改写前 11 节的评审内容与结论**（原评审针对 `shell-v4-projects` 的定稿，§11 记录「项目→分组」）。
+
+| 项 | 变更 |
+|---|---|
+| 实体命名 | 「分组」→「工作区」（对齐 DSH 的 workspace）：`Group` / `GroupState` / `groupState` / `groupErrors` / `defaultGroupId` → `Workspace` / `WorkspaceState` / `workspaceState` / `workspaceErrors` / `lastSelectedWorkspaceId`；`group-new-session-<id>` → `new-session-in-<id>`；`core/groups.ts` → `core/workspaces.ts`；`shell:groups:1` → `shell:workspaces:1`；change id `shell-v4-groups` → `shell-v4-workspaces`，UAT 文件同步改名。`upsertGroup` / `removeGroup` / `groupForSession` → `upsertWorkspace` / `removeWorkspace` / `workspaceForSession`；`groupSessions` 函数名保留，返回值改称「工作区组」。 |
+| 「默认」组 → 「未分组」 | 派生视图语义不变（会话的 `workspace` 字段不匹配任何工作区 `path` 即归它、恒排最后、不进状态），但**没有任何按钮**：删掉原来的「＋」（`default-new-session`）与菜单；点组头 = 取消选中工作区。 |
+| 选中态 | 由「仅内存、刷新回 `defaultGroupId`」改为**持久化**：`lastSelectedWorkspaceId` 与工作区清单同一份状态，点选组头 / 组头「＋」/ 菜单「设为默认工作区」都写它，点「未分组」组头删键。 |
+| 顶部「新会话」 | 落点从「当前选中 / 默认」改为「**最后一次选中的工作区**；从未选中或没有自建工作区时落「未分组」」；落「未分组」时请求体仍 MUST NOT 带 `workspace`。 |
+| 组头 | 不可折叠（无 chevron、无 collapse 状态）；组头 = 文件夹图标 + 标题（空取路径末段）+ hover 出「＋」与「…」；图标按钮复用 `IconButton`（`aria-label` + `title`）。 |
+
+**对前 11 节结论的影响**：§1 的 blocker（B1–B7）与 §2 的 major（M1–M13）处置**全部保留**，只做名词替换——B5 的 `projectErrors` / `groupErrors` → `workspaceErrors`（仍非持久化，「未分组」用键 `"ungrouped"`）；B6 直连 `requestCreateSession` 不变；M1 按键合并改为 `upsertWorkspace`；M2 回落原因仍挂工作区组头 + 面板顶部；M3 `Settings.test.tsx` 迁移不变；M4 `core/classifyCreateError` 不变；M5 `core/sliceGroup` 不变；M6 `core/workspaces.ts` 自带类型 + task 6.3 门禁不变；M7 `focusComposerNonce` 不变；M8 判据改为「`vi.resetModules()` 重建 store 后与 `lastSelectedWorkspaceId` 一致」；M9–M13 条文不变。§9 人裁项 2（零工作区时的面板入口）仍按已选「保留面板，经『自定义…』进入」；本次新增的人裁项是：组头不可折叠、「未分组」零按钮、选中态持久化。
