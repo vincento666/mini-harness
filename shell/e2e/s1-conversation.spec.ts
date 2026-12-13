@@ -195,9 +195,10 @@ test("停止正在跑的轮", async ({ page, request }) => {
 
   const stop = page.getByTestId("composer-stop");
   await expect(stop).toBeVisible({ timeout: 10_000 });
-  await expect(stop).toHaveText("停止");
+  await expect(stop).toHaveAttribute("aria-label", "停止");
   await stop.click();
-  await expect(stop).toHaveText("正在取消");
+  await expect(stop).toHaveAttribute("aria-label", "正在取消");
+  await expect(stop).toHaveAttribute("aria-busy", "true");
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
   // 取消收尾后轮父行退出运行态，不能挂着「正在等待模型响应」。
   await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");

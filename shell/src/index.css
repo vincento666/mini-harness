@@ -167,6 +167,31 @@ body {
   }
 }
 
+/* 复制回显：组件层禁止 setTimeout，复位靠 1s 动画的 animationend；
+   元素不可见、不占布局，只提供时间轴（tests/components/CodeBlock.test.tsx 守门）。 */
+.copy-feedback {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  animation: copy-feedback 1s linear;
+}
+
+@keyframes copy-feedback {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 减少动效下**不要**缩短 .copy-feedback 的时长：它不产生任何位移或明暗变化
+   （keyframes 两端都是 opacity 0），`animationend` 只是「1s 后复位」的计时器。
+   把它压到 0.01ms 会让回显瞬间消失，等于对减少动效用户去掉复制反馈
+   （shell/e2e/v3-render.spec.ts 有反例判据）。 */
+
 @media (prefers-reduced-motion: reduce) {
   .status-shimmer {
     animation: none;

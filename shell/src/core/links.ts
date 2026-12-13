@@ -10,7 +10,7 @@ export type LinkPart =
   | { kind: "link"; label: string; target: LinkTarget; raw: string };
 
 const LINK_PATTERN = /\[([^\]]+)\]\(((?:[^()]|\([^()]*\))+)\)/g;
-const BLOCKED_PROTOCOL = /^(?:file|javascript|data):/i;
+const BLOCKED_PROTOCOL = /^(?:file|javascript|data|vbscript|blob):/i;
 const EXTERNAL_PROTOCOL = /^https?:\/\//i;
 
 /** 把 target 分类：外链、工作区相对路径（可带 `#L<行号>`）、危险协议。 */

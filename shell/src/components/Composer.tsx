@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { useAppStore } from "../stores/app";
+import IconButton from "./IconButton";
 import UsageBar from "./UsageBar";
 
 export default function Composer() {
@@ -403,25 +404,24 @@ export default function Composer() {
           }
         />
         {ended ? null : running ? (
-          <button
-            data-testid="composer-stop"
-            type="button"
+          <IconButton
+            testId="composer-stop"
+            label={cancelling ? "正在取消" : "停止"}
+            icon="stop"
+            tone="danger"
             disabled={cancelling}
+            busy={cancelling}
             onClick={() => void cancelTurn()}
-            className="rounded border border-red-900 px-3 py-2 text-sm font-medium text-red-300 disabled:opacity-40"
-          >
-            {cancelling ? "正在取消" : "停止"}
-          </button>
+          />
         ) : (
-          <button
-            data-testid="composer-send"
-            type="button"
+          <IconButton
+            testId="composer-send"
+            label="发送"
+            icon="send"
+            tone="primary"
             disabled={replay.active || value.trim() === ""}
             onClick={() => void submit()}
-            className="rounded bg-neutral-100 px-3 py-2 text-sm font-medium text-neutral-900 disabled:opacity-40"
-          >
-            发送
-          </button>
+          />
         )}
       </div>
       )}

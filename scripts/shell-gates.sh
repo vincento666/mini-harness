@@ -41,7 +41,7 @@ report "components 禁止越层 import core/reduce 或 runtime/controller" "$SRC
 # 4. stores 只做订阅、选择器与意图转发。
 report "stores 禁止 fetch/EventSource/定时器/localStorage" "$SRC/stores" "$SIDE_EFFECT|$DOM_GLOBAL"
 
-# 5. 全树安全渲染：payload 一律纯文本。
+# 5. 全树安全渲染：正文走 Markdown 子集但结果必须是 React 节点；其余 payload 一律纯文本。
 report "禁止 dangerouslySetInnerHTML/innerHTML" "$SRC" "dangerouslySetInnerHTML|innerHTML"
 
 # 6. 运行时代码不得硬编码宿主/控制面端口。

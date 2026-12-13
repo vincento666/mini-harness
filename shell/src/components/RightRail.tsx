@@ -6,6 +6,7 @@ import { useAppStore } from "../stores/app";
 import CodeChangesPanel from "./CodeChangesPanel";
 import FileViewer from "./FileViewer";
 import GoalSummary from "./GoalSummary";
+import IconButton from "./IconButton";
 
 type DetailTab = "summary" | "payload" | "result" | "timing";
 
@@ -59,14 +60,12 @@ export default function RightRail() {
           : "w-10"
       }`}
     >
-      <button
-        data-testid="right-rail-toggle"
-        type="button"
-        className="self-start rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-400"
+      <IconButton
+        testId="right-rail-toggle"
+        label={open ? "收起右栏" : "展开右栏"}
+        icon="panel-right"
         onClick={() => toggleRightRail()}
-      >
-        {open ? "收起" : "展开"}
-      </button>
+      />
       {open ? (
         <>
           {goal === null ? null : <GoalSummary goal={goal} />}
@@ -113,14 +112,13 @@ export default function RightRail() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <p className="truncate text-xs font-medium text-neutral-200">{card.name}</p>
-                    <button
-                      type="button"
-                      data-testid="tool-detail-close"
-                      className="text-xs text-neutral-500 hover:text-neutral-300"
+                    <IconButton
+                      dense
+                      testId="tool-detail-close"
+                      label="关闭面板"
+                      icon="close"
                       onClick={() => selectTool(null)}
-                    >
-                      关闭
-                    </button>
+                    />
                   </div>
                   <div role="tablist" className="mt-2 flex gap-1 border-b border-neutral-800 pb-1">
                     {(Object.keys(DETAIL_LABELS) as DetailTab[]).map((item) => (

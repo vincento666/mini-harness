@@ -2,22 +2,22 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ArtifactCard from "../../src/components/ArtifactCard";
-import MessageText from "../../src/components/MessageText";
+import MarkdownText from "../../src/components/MarkdownText";
 import { initialProjection } from "../../src/core/reduce";
 import { useAppStore } from "../../src/stores/app";
 
-describe("MessageText", () => {
+describe("正文内链", () => {
   afterEach(cleanup);
 
   it("相对路径内链点击打开文件", () => {
     const onOpenFile = vi.fn();
-    render(<MessageText text="看[这里](docs/a.md#L10)" onOpenFile={onOpenFile} />);
+    render(<MarkdownText text="看[这里](docs/a.md#L10)" onOpenFile={onOpenFile} />);
     fireEvent.click(screen.getByTestId("internal-link"));
     expect(onOpenFile).toHaveBeenCalledWith("docs/a.md", 10);
   });
 
   it("外链新标签并带 noopener noreferrer", () => {
-    render(<MessageText text="[官网](https://example.com)" onOpenFile={vi.fn()} />);
+    render(<MarkdownText text="[官网](https://example.com)" onOpenFile={vi.fn()} />);
     const link = screen.getByRole("link");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link.getAttribute("rel")).toContain("noopener");
@@ -25,7 +25,7 @@ describe("MessageText", () => {
   });
 
   it("危险协议与裸路径不渲染链接", () => {
-    render(<MessageText text="[x](javascript:alert(1)) docs/a.md" onOpenFile={vi.fn()} />);
+    render(<MarkdownText text="[x](javascript:alert(1)) docs/a.md" onOpenFile={vi.fn()} />);
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByTestId("internal-link")).not.toBeInTheDocument();
   });

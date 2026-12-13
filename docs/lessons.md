@@ -174,6 +174,33 @@
 - Executor: `shell/tests/components/SessionCanvas.test.tsx`
 - Next use: 退役节点在同 change 的组件测试里补 null 断言；删兼容分支先确认旧断言会红；回滚前先 `git status --short`
 
+### L-193 变异种子必须改变可观察行为；「等价改法」先证伪再用
+
+- Seen: 1 条（2026-12-12，`shell-v3-message-render` 第二轮复核）
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-12
+- LastSeen: 2026-12-12
+- Context: 正文流式渲染的块 key；复核指出「key 用块序号」在只追加的流式下与 offset key 语义等价
+- Observation: 只追加的列表里，`index` 与「源文本偏移」对已完成块是同一个恒等映射，换 key 不会让任何节点重挂载，`isSameNode` 与 `scrollTop` 都不会红——这种改法是 dud mutant，记成「被杀」等于自欺。能杀的是让 key 依赖「正在增长的块内容」（如文本长度/哈希），它每个 chunk 都换 key，重挂载可观察。
+- Evidence: `openspec/changes/shell-v3-message-render/dsh-review.md` 第二轮结论；`docs/verification/shell-v3-message-render-mutation.md` M6
+- Why not executable: 「两个改法是否语义等价」要读实现与输入分布才能判断，静态检查无法覆盖所有列表/缓存类改法。
+- Next use: 写变异前先问「这条改法在什么输入下会改变 DOM 或返回值」；答不上就换一条；评审复核时把等价改法明确写成 dud。
+
+### L-194 浏览器代理的 UAT 场次必须落在代理能力内，环境类场次提前分流
+
+- Seen: 1 条（2026-12-12，`shell-v3-message-render` UAT）
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-12
+- LastSeen: 2026-12-12
+- Context: 流式窗口取样、`prefers-reduced-motion` 模拟、Tab 焦点环核对三场均无法由浏览器代理由现场复现
+- Observation: mock 无延迟时流式帧在毫秒级发完，代理打开页面时早已定稿；媒体特性需要 devtools 的 emulation，代理没有；会话列表过长时代理会点错会话。UAT 手册若把这几种场次排在「代理自主执行」里，结果是 BLOCKED 堆积、归档卡在人工。
+- Evidence: `docs/verification/shell-v3-message-render-uat.md` 的 U3.1/U5.2/U7.1 未判定行
+- Executor: `docs/verification/shell-v3-message-render-uat.md`（场次标注「代理可跑 / 需人跑」两栏）
+- Next use: propose 时给每个 UAT 场次标执行者；需要媒体模拟、亚秒级取样或精确手势的场次直接写「人跑」，并在 tasks 里预留人的时段。
+
+
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。
