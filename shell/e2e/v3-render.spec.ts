@@ -126,6 +126,26 @@ test("代码块与图标按钮：语言标签、横向滚动、复制回显、�
   await expect(copy).toHaveAttribute("aria-label", "已复制");
   await expect(copy).toHaveAttribute("aria-label", "复制代码", { timeout: 5_000 });
 
+  // 减少动效：.copy-feedback 的动画只是「1s 后复位」的计时器（keyframes 两端 opacity 0），
+  // 不是位移；把它压到 0.01ms 会让回显瞬间消失，等于对这类用户去掉复制反馈。
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await copy.click();
+  await expect(copy).toHaveAttribute("aria-label", "已复制");
+  await page.waitForTimeout(300);
+  await expect(copy).toHaveAttribute("aria-label", "已复制");
+  const reduced = await feedback.evaluate((element) => {
+    const computed = getComputedStyle(element);
+    return {
+      animationName: computed.animationName,
+      animationDuration: computed.animationDuration,
+      transform: computed.transform,
+    };
+  });
+  expect(reduced.animationName).toBe("copy-feedback");
+  expect(reduced.animationDuration).toBe("1s");
+  expect(reduced.transform).toBe("none");
+  await expect(copy).toHaveAttribute("aria-label", "复制代码", { timeout: 5_000 });
+
   for (const testId of ["composer-send", "message-source"]) {
     const button = page.getByTestId(testId).last();
     await expect(button).toHaveAttribute("aria-label", /.+/);
@@ -134,34 +154,6 @@ test("代码块与图标按钮：语言标签、横向滚动、复制回显、�
     const box = await button.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
   }
-});
-
-test("减少动效下复制回显仍然可见（动画只当计时器，不是位移）", async ({ page, request }) => {
-  await runTurn(request);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await open(page);
-
-  const copy = page.getByTestId("code-copy").last();
-  await copy.click();
-  await expect(copy).toHaveAttribute("aria-label", "已复制");
-  // 0.3s 后仍在：回显没有因为动效被削弱而瞬间消失。
-  await page.waitForTimeout(300);
-  await expect(copy).toHaveAttribute("aria-label", "已复制");
-  const style = await page
-    .getByTestId("copy-feedback")
-    .last()
-    .evaluate((element) => {
-      const computed = getComputedStyle(element);
-      return {
-        animationName: computed.animationName,
-        animationDuration: computed.animationDuration,
-        transform: computed.transform,
-      };
-    });
-  expect(style.animationName).toBe("copy-feedback");
-  expect(style.animationDuration).toBe("1s");
-  expect(style.transform).toBe("none");
-  await expect(copy).toHaveAttribute("aria-label", "复制代码", { timeout: 5_000 });
 });
 
 test("流式未闭合围栏：同一代码块收拢且画布不跳", async ({ page, request }) => {
