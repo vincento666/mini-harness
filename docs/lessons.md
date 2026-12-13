@@ -200,6 +200,19 @@
 - Executor: `docs/verification/shell-v3-message-render-uat.md`（场次标注「代理可跑 / 需人跑」两栏）
 - Next use: propose 时给每个 UAT 场次标执行者；需要媒体模拟、亚秒级取样或精确手势的场次直接写「人跑」，并在 tasks 里预留人的时段。
 
+### L-195 渲染能力依赖的输出格式，必须由系统提示词声明
+
+- Seen: 2026-12-13（V3 UAT 复盘）
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-13
+- LastSeen: 2026-12-13
+- Context: `shell-v3-message-render` 的 U3.1/U7.1 首轮判「无代码块」，查到真实端点 `model/response.content` 里只有 `python` / `typescript` 一行、零反引号
+- Observation: 壳按 ``` 围栏渲染代码块，但 `SYSTEM_PROMPT` 从没规定过代码片段格式。查一手后：**DSH 根本没有格式条款**（靠客户端只渲染围栏、不修复、不重试），**Codex 只有一句话**（代码样本用围栏 + info string；命令/路径/标识符用行内反引号），也不做格式重试。照 Codex 补提示后，本机 `deepseek/deepseek-chat` 路由仍 0/3 出围栏——合规率由模型/路由决定，不是措辞；替代模型在本环境不可用（400/403）。教训：先查「人家到底靠哪一层」，别把模型侧问题当成提示词问题，也别在渲染层加启发式去替模型兜底。
+- Evidence: `docs/verification/shell-v3-message-render-uat.md`、`openspec/changes/prompt-code-fences/proposal.md`、`docs/verification/prompt-code-fences-real-endpoint.md`
+- Executor: `tests/test_context_fold.py::test_system_prompt_declares_the_code_fence_format`
+- Next use: 新增任何「按格式渲染」的 UI 能力（表格、链接、任务列表）时，先在系统提示词里落一句格式契约并加断言，再写渲染器与 UAT 场次。
+
 
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
