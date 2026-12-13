@@ -141,6 +141,20 @@ describe("回放", () => {
     expect(screen.getByTestId("usage-output")).toHaveTextContent("1");
   });
 
+  it("回放中会话头仍按 live 投影显示待决", () => {
+    const records = [
+      ...seed(),
+      record("approval/request", 6, { tool_call_id: "c1", name: "write", args: {} }),
+    ];
+    reset(records);
+    useAppStore.setState({
+      projection: { lastSeq: 6, records, foldedTurns: 0 },
+      replay: { active: true, cursor: 4, speed: 1 },
+    });
+    render(<SessionCanvas />);
+    expect(screen.getByTestId("session-header-status")).toHaveAttribute("data-tone", "pending");
+  });
+
   it("回放中 composer 禁用并说明原因", () => {    reset(seed());
     useAppStore.setState({ replay: { active: true, cursor: 2, speed: 2 } });
     render(<Composer />);
