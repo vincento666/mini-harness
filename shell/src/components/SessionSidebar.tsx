@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { derivePhase } from "../core/phases";
+import { sessionBadge, type SessionTone } from "../core/session-view";
 import { relativeTime } from "../core/time";
 import { groupSessions, planSessionBody, sliceGroup, type Preset } from "../core/workspaces";
 import { useAppStore } from "../stores/app";
@@ -8,7 +10,8 @@ import NewSessionPanel from "./NewSessionPanel";
 import NewWorkspacePanel from "./NewWorkspacePanel";
 import SettingsPanel from "./SettingsPanel";
 
-const STATUS_STYLE: Record<string, string> = {
+const TONE_STYLE: Record<SessionTone, string> = {
+  pending: "bg-amber-400",
   running: "bg-sky-400",
   idle: "bg-neutral-500",
   ended: "bg-neutral-700",
@@ -33,6 +36,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
   const sessionsError = useAppStore((state) => state.sessionsError);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
+  const projection = useAppStore((state) => state.projection);
+  const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const selectSession = useAppStore((state) => state.selectSession);
   const deleteSession = useAppStore((state) => state.deleteSession);
   const workspaceState = useAppStore((state) => state.workspaceState);
@@ -51,12 +56,37 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [limits, setLimits] = useState<Record<string, number>>({});
   const [menu, setMenu] = useState<string | null>(null);
+  const [sessionMenu, setSessionMenu] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; mode: "rename" | "defaults" } | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftPreset, setDraftPreset] = useState<Preset>("standard");
   const [draftModel, setDraftModel] = useState("");
 
   const groups = groupSessions(sessions, workspaceState);
+
+  useEffect(() => {
+    if (sessionMenu === null) return;
+    function closeOnKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setSessionMenu(null);
+    }
+    function closeOnOutside(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      // 触发器与菜单面板由 React 自己开合；其余区域一律关闭。
+      if (target?.closest('[data-testid^="session-menu-"]') !== null) return;
+      setSessionMenu(null);
+    }
+    window.addEventListener("keydown", closeOnKey);
+    document.addEventListener("click", closeOnOutside);
+    return () => {
+      window.removeEventListener("keydown", closeOnKey);
+      document.removeEventListener("click", closeOnOutside);
+    };
+  }, [sessionMenu]);
+
+  function copySessionId(sessionId: string) {
+    setSessionMenu(null);
+    void navigator.clipboard.writeText(sessionId).catch(() => undefined);
+  }
 
   function createIn(workspaceId: string | null) {
     selectWorkspace(workspaceId);
@@ -324,52 +354,110 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
               ) : null}
 
               <ul className="space-y-1 pt-1">
-                {visible.map((session) => (
-                  <li key={session.session_id} className="rounded bg-neutral-900/50 p-2">
-                    <button
-                      data-testid={`session-item-${session.session_id}`}
-                      data-session-id={session.session_id}
-                      data-status={session.status}
-                      data-selected={session.session_id === currentSessionId}
-                      type="button"
-                      title={session.title || session.session_id}
-                      className={`flex w-full items-center gap-2 py-1 text-left text-sm ${
-                        session.session_id === currentSessionId
-                          ? "text-neutral-100"
-                          : "text-neutral-400"
-                      }`}
-                      onClick={() => {
-                        selectSession(session.session_id);
-                        onSelect?.();
-                      }}
+                {visible.map((session) => {
+                  const isCurrent = session.session_id === currentSessionId;
+                  const badge = sessionBadge(
+                    session.status,
+                    isCurrent ? derivePhase(projection.records, decidedApprovals) : null,
+                  );
+                  const label = session.title || session.session_id;
+                  return (
+                    <li
+                      key={session.session_id}
+                      data-session-menu-root={session.session_id}
+                      className="group/session rounded bg-neutral-900/50 p-2"
                     >
-                      <span
-                        data-testid={`session-status-${session.session_id}`}
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          STATUS_STYLE[session.status] ?? "bg-neutral-500"
-                        }`}
-                      />
-                      <span className="min-w-0 flex-1 truncate">
-                        {session.title || session.session_id}
-                      </span>
-                      {session.turns > 0 ? (
-                        <span
-                          data-testid={`session-turns-${session.session_id}`}
-                          className="shrink-0 text-xs text-neutral-500"
+                      <div className="flex items-start gap-1">
+                        <button
+                          data-testid={`session-item-${session.session_id}`}
+                          data-session-id={session.session_id}
+                          data-status={session.status}
+                          data-selected={isCurrent}
+                          type="button"
+                          title={`${badge.label} · ${label}`}
+                          className={`flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm ${
+                            isCurrent ? "text-neutral-100" : "text-neutral-400"
+                          }`}
+                          onClick={() => {
+                            selectSession(session.session_id);
+                            onSelect?.();
+                          }}
                         >
-                          {session.turns} 轮
+                          <span
+                            data-testid={`session-status-${session.session_id}`}
+                            data-tone={badge.tone}
+                            aria-hidden="true"
+                            className={`h-2 w-2 shrink-0 rounded-full ${TONE_STYLE[badge.tone]}`}
+                          />
+                          <span
+                            data-testid={`session-status-label-${session.session_id}`}
+                            className="sr-only"
+                          >
+                            {badge.label}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate">{label}</span>
+                          {session.turns > 0 ? (
+                            <span
+                              data-testid={`session-turns-${session.session_id}`}
+                              className="shrink-0 text-xs text-neutral-500"
+                            >
+                              {session.turns} 轮
+                            </span>
+                          ) : null}
+                        </button>
+                        <span className="hidden shrink-0 group-hover/session:flex group-focus-within/session:flex">
+                          <IconButton
+                            dense
+                            label={`「${label}」会话菜单`}
+                            icon="more"
+                            testId={`session-menu-${session.session_id}`}
+                            onClick={() =>
+                              setSessionMenu((current) =>
+                                current === session.session_id ? null : session.session_id,
+                              )
+                            }
+                          />
                         </span>
+                      </div>
+                      {sessionMenu === session.session_id ? (
+                        <div
+                          role="menu"
+                          data-testid={`session-menu-panel-${session.session_id}`}
+                          className="mt-1 space-y-1 rounded border border-neutral-700 bg-neutral-900 p-1 text-xs"
+                        >
+                          <button
+                            role="menuitem"
+                            data-testid={`session-menu-copy-${session.session_id}`}
+                            type="button"
+                            className="block w-full text-left text-neutral-300 hover:text-neutral-100"
+                            onClick={() => copySessionId(session.session_id)}
+                          >
+                            复制会话 ID
+                          </button>
+                          {session.status === "ended" ? null : (
+                            <button
+                              role="menuitem"
+                              data-testid={`session-menu-close-${session.session_id}`}
+                              type="button"
+                              className="block w-full text-left text-red-400 hover:text-red-300"
+                              onClick={() => {
+                                setSessionMenu(null);
+                                setConfirming(session.session_id);
+                              }}
+                            >
+                              关闭会话
+                            </button>
+                          )}
+                        </div>
                       ) : null}
-                    </button>
-                    <p
-                      data-testid={`session-time-${session.session_id}`}
-                      className="pl-4 text-xs text-neutral-600"
-                    >
-                      {relativeTime(session.created_at, Date.now())}
-                    </p>
+                      <p
+                        data-testid={`session-time-${session.session_id}`}
+                        className="pl-4 text-xs text-neutral-600"
+                      >
+                        {relativeTime(session.created_at, Date.now())}
+                      </p>
 
-                    {session.status !== "ended" ? (
-                      confirming === session.session_id ? (
+                      {session.status !== "ended" && confirming === session.session_id ? (
                         <div data-testid={`delete-confirm-${session.session_id}`} className="pt-2">
                           <p className="text-xs text-neutral-400">关闭会话（日志仍留在磁盘）？</p>
                           <div className="flex gap-2 pt-1">
@@ -394,19 +482,10 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                             </button>
                           </div>
                         </div>
-                      ) : (
-                        <button
-                          data-testid={`session-close-${session.session_id}`}
-                          type="button"
-                          className="py-1 text-xs text-neutral-500 hover:text-neutral-300"
-                          onClick={() => setConfirming(session.session_id)}
-                        >
-                          关闭
-                        </button>
-                      )
-                    ) : null}
-                  </li>
-                ))}
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
 
               {group.total > limit ? (
