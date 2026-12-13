@@ -277,8 +277,7 @@ describe("工作区菜单与角标", () => {
     expect(groups.at(-1)?.getAttribute("data-ungrouped")).toBe("true");
   });
 
-  it("「设为默认工作区」写选中态；改默认值不换 id", () => {
-    seedWorkspaces();
+  it("「设为默认工作区」写选中态；改默认值不换 id", () => {    seedWorkspaces();
     useAppStore.setState({ sessions: [], sessionsLoaded: true });
     render(<SessionSidebar />);
 
@@ -325,5 +324,35 @@ describe("工作区菜单与角标", () => {
 
     const badge = screen.getByTestId("workspace-error-w1");
     expect(badge.getAttribute("title")).toContain("workspace 固定");
+  });
+});
+
+describe("工作区入口补全", () => {
+  it("侧栏「新建工作区」入口在已有工作区时仍可用，且已知工作区下拉可选", () => {
+    seedWorkspaces();
+    useAppStore.setState({ sessions: [], sessionsLoaded: true });
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByTestId("new-workspace-open"));
+    expect(screen.getByTestId("new-workspace-panel")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("new-workspace-known"), { target: { value: "/w/b" } });
+    expect(screen.getByTestId("new-workspace-path")).toHaveValue("/w/b");
+  });
+
+  it("改默认值可改 model，留空表示回落全局默认", () => {
+    seedWorkspaces();
+    useAppStore.setState({ sessions: [], sessionsLoaded: true });
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByTestId("workspace-menu-w2"));
+    fireEvent.click(screen.getByTestId("workspace-defaults-w2"));
+    fireEvent.change(screen.getByTestId("workspace-defaults-model-w2"), {
+      target: { value: "mock-next-model" },
+    });
+    fireEvent.click(screen.getByTestId("workspace-defaults-save-w2"));
+
+    const updated = useAppStore.getState().workspaceState.workspaces.find((item) => item.id === "w2");
+    expect(updated?.defaults.model).toBe("mock-next-model");
   });
 });

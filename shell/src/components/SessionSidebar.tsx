@@ -5,6 +5,7 @@ import { useAppStore } from "../stores/app";
 import Icon from "./icons";
 import IconButton from "./IconButton";
 import NewSessionPanel from "./NewSessionPanel";
+import NewWorkspacePanel from "./NewWorkspacePanel";
 import SettingsPanel from "./SettingsPanel";
 
 const STATUS_STYLE: Record<string, string> = {
@@ -45,6 +46,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const removeWorkspace = useAppStore((state) => state.removeWorkspace);
 
   const [panelOpen, setPanelOpen] = useState(false);
+  const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [limits, setLimits] = useState<Record<string, number>>({});
@@ -52,6 +54,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const [editing, setEditing] = useState<{ id: string; mode: "rename" | "defaults" } | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftPreset, setDraftPreset] = useState<Preset>("standard");
+  const [draftModel, setDraftModel] = useState("");
 
   const groups = groupSessions(sessions, workspaceState);
 
@@ -70,6 +73,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   function startDefaults(id: string) {
     const target = workspaceState.workspaces.find((item) => item.id === id);
     setDraftPreset(target?.defaults.preset ?? "standard");
+    setDraftModel(target?.defaults.model ?? "");
     setEditing({ id, mode: "defaults" });
     setMenu(null);
   }
@@ -79,7 +83,9 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
     if (editing.mode === "rename") {
       updateWorkspace(editing.id, { title: draftTitle.trim() });
     } else {
-      updateWorkspace(editing.id, { defaults: { preset: draftPreset } });
+      updateWorkspace(editing.id, {
+        defaults: { preset: draftPreset, model: draftModel.trim() },
+      });
     }
     setEditing(null);
   }
@@ -269,23 +275,32 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                       onChange={(event) => setDraftTitle(event.target.value)}
                     />
                   ) : (
-                    <div className="flex gap-1">
-                      {PRESETS.map(([value, label]) => (
-                        <button
-                          key={value}
-                          data-testid={`workspace-defaults-preset-${group.key}-${value}`}
-                          data-active={draftPreset === value}
-                          type="button"
-                          className={`rounded border px-2 py-1 text-xs ${
-                            draftPreset === value
-                              ? "border-neutral-400 text-neutral-100"
-                              : "border-neutral-700 text-neutral-400"
-                          }`}
-                          onClick={() => setDraftPreset(value)}
-                        >
-                          {label}
-                        </button>
-                      ))}
+                    <div className="space-y-1">
+                      <div className="flex gap-1">
+                        {PRESETS.map(([value, label]) => (
+                          <button
+                            key={value}
+                            data-testid={`workspace-defaults-preset-${group.key}-${value}`}
+                            data-active={draftPreset === value}
+                            type="button"
+                            className={`rounded border px-2 py-1 text-xs ${
+                              draftPreset === value
+                                ? "border-neutral-400 text-neutral-100"
+                                : "border-neutral-700 text-neutral-400"
+                            }`}
+                            onClick={() => setDraftPreset(value)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        data-testid={`workspace-defaults-model-${group.key}`}
+                        className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+                        placeholder="model（留空回落全局默认）"
+                        value={draftModel}
+                        onChange={(event) => setDraftModel(event.target.value)}
+                      />
                     </div>
                   )}
                   <div className="flex gap-2">
@@ -410,7 +425,18 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           );
         })}
 
-      <div className="mt-auto border-t border-neutral-800 p-2">
+      <div className="mt-auto space-y-1 border-t border-neutral-800 p-2">
+        <button
+          data-testid="new-workspace-open"
+          type="button"
+          className="w-full rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-400"
+          onClick={() => setWorkspacePanelOpen((value) => !value)}
+        >
+          新建工作区
+        </button>
+        {workspacePanelOpen ? (
+          <NewWorkspacePanel onCreated={() => setWorkspacePanelOpen(false)} />
+        ) : null}
         <button
           data-testid="settings-open"
           type="button"
