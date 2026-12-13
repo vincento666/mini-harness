@@ -16,6 +16,7 @@ import MarkdownText from "./MarkdownText";
 import MemoryBadge from "./MemoryBadge";
 import MessageActions from "./MessageActions";
 import ReasoningRow from "./ReasoningRow";
+import SessionHeader from "./SessionHeader";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
 import TrajectoryView from "./TrajectoryView";
@@ -102,8 +103,6 @@ export default function SessionCanvas() {
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const phase = derivePhase(projection.records, decidedApprovals);
   const session = sessions.find((item) => item.session_id === sessionId);
-  const title = session?.title;
-  const sessionStatus = session?.status;
   const [tab, setTab] = useState<CanvasTab>("conversation");
   const [focusSeq, setFocusSeq] = useState<number | null>(null);
 
@@ -226,19 +225,11 @@ export default function SessionCanvas() {
   return (
     <div data-testid="session-canvas" data-session-id={sessionId ?? ""} className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <p data-testid="canvas-current" className="truncate text-xs text-neutral-600">
-            会话 {title || sessionId}
-          </p>
-          {sessionStatus === "ended" ? (
-            <span
-              data-testid="readonly-badge"
-              className="shrink-0 rounded border border-neutral-700 px-1 text-xs text-neutral-400"
-            >
-              只读回放
-            </span>
-          ) : null}
-        </div>
+        <SessionHeader
+          session={session ?? null}
+          records={projection.records}
+          decidedApprovals={decidedApprovals}
+        />
         <div className="flex items-center gap-2">
           <MemoryBadge records={shownRecords} />
           <SubagentDirectory />
