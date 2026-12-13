@@ -9,7 +9,10 @@ export type IconName =
   | "source"
   | "chevron"
   | "panel-right"
-  | "close";
+  | "close"
+  | "plus"
+  | "more"
+  | "folder";
 
 interface IconProps {
   name: IconName;
@@ -41,6 +44,15 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   close: <path d="M4 4l8 8M12 4l-8 8" />,
+  plus: <path d="M8 3v10M3 8h10" />,
+  more: (
+    <>
+      <circle cx="4" cy="8" r="0.6" fill="currentColor" />
+      <circle cx="8" cy="8" r="0.6" fill="currentColor" />
+      <circle cx="12" cy="8" r="0.6" fill="currentColor" />
+    </>
+  ),
+  folder: <path d="M2.5 4.5h4l1.5 1.5h5.5v6h-11z" />,
 };
 
 export default function Icon({ name, size = 16, className }: IconProps) {
