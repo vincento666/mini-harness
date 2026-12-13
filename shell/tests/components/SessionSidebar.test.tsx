@@ -118,6 +118,7 @@ describe("会话状态语义", () => {
 
     const dot = screen.getByTestId(`session-status-${"a".repeat(32)}`);
     expect(dot).toHaveAttribute("data-tone", "pending");
+    expect(dot.className).toContain("bg-amber-400");
     expect(screen.getByTestId(`session-status-label-${"a".repeat(32)}`)).toHaveTextContent("等待审批");
   });
 
@@ -154,7 +155,9 @@ describe("会话状态语义", () => {
       },
     });
     render(<SessionSidebar />);
-    expect(screen.getByTestId("session-status-a1")).toHaveAttribute("data-tone", "running");
+    const dot = screen.getByTestId("session-status-a1");
+    expect(dot).toHaveAttribute("data-tone", "running");
+    expect(dot.className).toContain("bg-sky-400");
   });
 });
 

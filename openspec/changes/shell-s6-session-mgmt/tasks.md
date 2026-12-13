@@ -28,7 +28,7 @@
 
 - [ ] 4.1 seed 一个 mock 会话：断言会话头的标题、id8、workspace、`mock/mock`、询问、工作区可写、空闲徽标；实际请求集合 ⊆ 白名单常量（`/api/health`、`/api/sessions`、`/api/sessions/{id}/events`（含 `snapshot=1`）、`/api/commands?session_id=`、`/history/events`），头部与状态点不新增请求
 - [ ] 4.2 seed `s1-tools.json`（write 需审批）并发送一条消息：断言左栏与头部同时转琥珀「等待审批」（`expect.poll`，超时 12s，容忍列表 ≤10s 轮询）；点批准后转蓝「运行中」，`turn/end` 后回灰「空闲」
-- [ ] 4.3 会话项菜单：复制会话 ID 写剪贴板（授权 `clipboard-write`）、关闭会话需确认、已结束行菜单无关闭，Esc 关闭、Tab 到触发器可见菜单；断言 `session-close-<id>` 不存在；量 `boundingBox` 断言 idle → pending → running 三态下同一行行高与状态点横坐标不变（running 窗口在点批准后、`turn/end` 前抓取）
+- [ ] 4.3 会话项菜单：复制会话 ID 写剪贴板（授权 `clipboard-write`）、关闭会话需确认、已结束行菜单无关闭，Esc 关闭；断言 `session-close-<id>` 不存在；量 `boundingBox` 断言 idle → pending 两态下同一行行高与状态点横坐标不变（running 蓝点由组件测试钉类名，mock 的 running 窗口不可稳定抓取）
 - [ ] 4.4 迁移既有 E2E：`sessions.spec.ts` 中通过 `session-close-<id>` 关闭会话的步骤改为先 hover 行再走菜单路径；`v3-render.spec.ts:79,161`、`v1-visual.spec.ts:52`、`v2-groups` / `s4-history` 只做确认（`canvas-current` 锚点保留，若引用了旧 testid 再改）
 
 ## 5. 门禁

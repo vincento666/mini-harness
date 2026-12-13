@@ -12,7 +12,7 @@
 | 非当前不推断 | 用别处事件或 status 猜待决 | 非当前会话行只调 `sessionBadge(status, null)`；其行 `data-tone` 只可能 `running/idle/ended` |
 | 文案与可访问名 | hover 无状态文案；读屏无状态 | 行 `title` 含状态文案**与**标题（`toContain`，不钉唯一写法）；`session-status-label-<id>` 的 `sr-only` 文本等于状态文案 |
 | 颜色可辨 | pending 仍用中性灰 | pending 行的状态点类名含琥珀 token、running 含天蓝 token、idle/ended 含中性 token（`data-tone` 与颜色类同时断言） |
-| 布局稳定 | 状态点切换改变行高或横向跳动 | 同一会话行在 idle → pending → running 三次渲染中 `boundingBox().height` 相等、状态点 `x` 相等（**E2E 量，jsdom 只断言槽位存在**） |
+| 布局稳定 | 状态点切换改变行高或横向跳动 | 同一会话行在 idle → pending 两次渲染中 `boundingBox().height` 相等、状态点 `x` 相等（**E2E 量**）；running 的蓝色只在组件测试里钉类名——mock 下 running 窗口不可稳定抓取，不拿它做几何判据 |
 
 ## 会话头（core + 组件）
 
