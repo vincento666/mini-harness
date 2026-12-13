@@ -147,12 +147,11 @@ describe("回放", () => {
       record("approval/request", 6, { tool_call_id: "c1", name: "write", args: {} }),
     ];
     reset(records);
-    useAppStore.setState({
-      projection: { lastSeq: 6, records, foldedTurns: 0 },
-      replay: { active: true, cursor: 4, speed: 1 },
-    });
     render(<SessionCanvas />);
     fireEvent.click(screen.getByTestId("view-trajectory"));
+    act(() => {
+      useAppStore.setState({ replay: { active: true, cursor: 4, speed: 1 } });
+    });
     expect(screen.getByTestId("session-header-status")).toHaveAttribute("data-tone", "pending");
   });
 
