@@ -152,6 +152,7 @@ describe("回放", () => {
       replay: { active: true, cursor: 4, speed: 1 },
     });
     render(<SessionCanvas />);
+    fireEvent.click(screen.getByTestId("view-trajectory"));
     expect(screen.getByTestId("session-header-status")).toHaveAttribute("data-tone", "pending");
   });
 
