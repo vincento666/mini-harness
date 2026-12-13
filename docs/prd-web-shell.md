@@ -338,7 +338,9 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 - 一致性：同一动作在画布、右栏、composer 用同一图标；图标与文字并存时图标在左、间距 6px；图标不参与扫光（扫光只属于过程行与轮标题）。
 - 状态：禁用 = 40% 不透明度且无 hover；加载中 = 图标静止 + `aria-busy`；`prefers-reduced-motion` 下不引入新动效。
 
-### 4.7 工作区、预设与新建会话（V4，未实现）
+### 4.7 工作区、预设与新建会话（V4，已实现）
+
+> **apply 期间裁决（2026-12-13）**：①「未分组」组**恒在末**，即使没有未归类会话也渲染组头（否则「点组头取消选中」无处可点）；空列表文案仍显示在组内上方。②零工作区时自定义面板内联「先建工作区」，路径未定不可提交；若全局默认 `Settings.defaults.workspace` 已填，则视为已定路径可直接提交。③「改默认值」菜单编辑 `preset`；其余默认值（`profile`/`provider`/`fixture` 等）由工作区表单与全局默认给出。④E2E 宿主启动加 `--fixture`，让零表单请求走宿主默认 mock provider。
 
 **问题**：S0–S4 + V2/V3 落地后，新建一次会话仍要把 provider / model / base_url / api_key_env / proxy / workspace / 三档预设 / max_steps 等十来个字段逐个填一遍（[NewSessionPanel.tsx](shell/src/components/NewSessionPanel.tsx)）。主流 harness 里这些**都不是每次要填的东西**：目录是持久实体，模型与权限是它的默认值，新建只问一句话。这层实体与 DSH 同名，叫**工作区**（= 一个目录 + 它自己的默认值）。
 

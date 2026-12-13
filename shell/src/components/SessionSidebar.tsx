@@ -126,15 +126,16 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
         </p>
       ) : null}
 
-      {groups.length === 0 ? (
+      {groups.every((group) => group.total === 0) ? (
         <p
           data-testid={sessionsLoaded ? undefined : "sessions-loading"}
           className="p-3 text-xs text-neutral-500"
         >
           {sessionsLoaded ? "暂无会话" : "正在加载会话…"}
         </p>
-      ) : (
-        groups.map((group) => {
+      ) : null}
+
+      {groups.map((group) => {
           const ungrouped = group.key === "ungrouped";
           const workspace = ungrouped
             ? null
@@ -407,8 +408,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
               ) : null}
             </section>
           );
-        })
-      )}
+        })}
 
       <div className="mt-auto border-t border-neutral-800 p-2">
         <button

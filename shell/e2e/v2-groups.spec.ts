@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { revealAll } from "./reveal";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
@@ -47,6 +48,7 @@ async function runTurn(api: APIRequestContext, sessionId: string): Promise<void>
 
 async function open(page: Page, sessionId: string): Promise<void> {
   await page.goto("/");
+  await revealAll(page);
   await page.getByTestId(`session-item-${sessionId}`).click();
   await expect(page.getByTestId("canvas-current")).toBeVisible();
 }

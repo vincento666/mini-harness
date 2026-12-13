@@ -268,7 +268,7 @@ export const useAppStore = create<AppState>((set, get) => {
     });
   }
 
-  /** 工作区状态与选中态只经这里落盘：`localStorage` 只出现在 `runtime/prefs`。 */
+  /** 工作区状态与选中态只经这里落盘：存储访问只出现在 `runtime/prefs`。 */
   function commitWorkspaces(next: WorkspaceState): void {
     saveWorkspaces(next);
     set({

@@ -279,9 +279,10 @@ describe("groupSessions", () => {
     expect(groups[2]?.title).toBe("未分组");
   });
 
-  it("全局默认不占工作区位：无会话时无「未分组」组", () => {
+  it("全局默认不占工作区位：「未分组」恒在末，无会话时也保留组头", () => {
     const groups = groupSessions([], base);
-    expect(groups.map((group) => group.key)).toEqual(["w2", "w1"]);
+    expect(groups.map((group) => group.key)).toEqual(["w2", "w1", "ungrouped"]);
+    expect(groups.at(-1)?.items).toEqual([]);
   });
 
   it("过滤子会话，组内按 created_at 倒序", () => {

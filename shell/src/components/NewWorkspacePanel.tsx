@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { normalizePath, type Preset } from "../core/workspaces";
 import { useAppStore } from "../stores/app";
 
@@ -31,8 +31,7 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
   const duplicate =
     normalized !== null && workspaces.some((item) => normalizePath(item.path) === normalized);
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  function submit() {
     setError(null);
     if (normalized === null) {
       setError("必须是绝对路径");
@@ -49,10 +48,9 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
   }
 
   return (
-    <form
+    <div
       data-testid="new-workspace-panel"
       className="space-y-2 rounded border border-neutral-800 bg-neutral-900/40 p-2"
-      onSubmit={submit}
     >
       <h3 className="text-xs font-medium text-neutral-300">新建工作区</h3>
 
@@ -146,11 +144,12 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
 
       <button
         data-testid="new-workspace-submit"
-        type="submit"
+        type="button"
         className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200"
+        onClick={submit}
       >
         建工作区
       </button>
-    </form>
+    </div>
   );
 }

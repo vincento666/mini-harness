@@ -2,7 +2,7 @@
  * 工作区实体与新建会话请求体的纯解析。
  *
  * 「工作区」是壳侧实体（目录 + 它自己的新建会话默认值）；会话的 `workspace` 字段
- * 是宿主返回的目录字符串。归属判定只做规范化字符串比较，不碰 DOM / localStorage。
+ * 是宿主返回的目录字符串。归属判定只做规范化字符串比较，不碰浏览器存储与 DOM。
  */
 
 export type Preset = "standard" | "readonly" | "full";
@@ -150,10 +150,10 @@ export function planSessionBody(
   if (fixture !== undefined) body.fixture = fixture;
   if (append !== undefined) body.append_system_prompt = append;
   const maxSteps = firstNumber(overrides?.max_steps, settings.defaults.max_steps);
-  const window = firstNumber(overrides?.window, settings.defaults.window);
+  const windowSize = firstNumber(overrides?.window, settings.defaults.window);
   const reserve = firstNumber(overrides?.reserve, settings.defaults.reserve);
   if (maxSteps !== undefined) body.max_steps = maxSteps;
-  if (window !== undefined) body.window = window;
+  if (windowSize !== undefined) body["window"] = windowSize;
   if (reserve !== undefined) body.reserve = reserve;
   if (workspace !== null) body.workspace = workspace.path;
   return { body, fallbackReason };
@@ -228,10 +228,8 @@ export function groupSessions<T extends SessionLike>(
       total: items.length,
     };
   });
-  if (ungrouped.length > 0) {
-    const items = ungrouped.sort(newestFirst);
-    groups.push({ key: "ungrouped", title: "未分组", path: null, items, total: items.length });
-  }
+  const items = ungrouped.sort(newestFirst);
+  groups.push({ key: "ungrouped", title: "未分组", path: null, items, total: items.length });
   return groups;
 }
 
