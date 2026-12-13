@@ -136,6 +136,34 @@ test("代码块与图标按钮：语言标签、横向滚动、复制回显、�
   }
 });
 
+test("减少动效下复制回显仍然可见（动画只当计时器，不是位移）", async ({ page, request }) => {
+  await runTurn(request);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+
+  const copy = page.getByTestId("code-copy").last();
+  await copy.click();
+  await expect(copy).toHaveAttribute("aria-label", "已复制");
+  // 0.3s 后仍在：回显没有因为动效被削弱而瞬间消失。
+  await page.waitForTimeout(300);
+  await expect(copy).toHaveAttribute("aria-label", "已复制");
+  const style = await page
+    .getByTestId("copy-feedback")
+    .last()
+    .evaluate((element) => {
+      const computed = getComputedStyle(element);
+      return {
+        animationName: computed.animationName,
+        animationDuration: computed.animationDuration,
+        transform: computed.transform,
+      };
+    });
+  expect(style.animationName).toBe("copy-feedback");
+  expect(style.animationDuration).toBe("1s");
+  expect(style.transform).toBe("none");
+  await expect(copy).toHaveAttribute("aria-label", "复制代码", { timeout: 5_000 });
+});
+
 test("流式未闭合围栏：同一代码块收拢且画布不跳", async ({ page, request }) => {
   await open(page);
   const canvas = page.getByTestId("canvas-current");

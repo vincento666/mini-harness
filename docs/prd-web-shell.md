@@ -1,6 +1,6 @@
 # mini-harness Web 壳 PRD（初稿 v0.9）
 
-> 状态：**初稿，未经人审**。v0.1 按 WorkBuddy / Codex / Trae 范式写就；**v0.2（2026-12-01）吸收 DSH Web UI 一手资料修订**（ui-conversation / ui-tool / ui-workspace 包 README、官方仓库与产品页、本地逆向报告），带 ⟪DSH⟫ 标记的条款有出处（附录 D）；**v0.3（2026-12-02）按原图像素重提取木棉轮廓，并补齐 WorkBuddy 圈选控件对照**；**v0.4（2026-12-02）按 TRAE 官方 SOLO/工具面板契约补齐折叠行手势与代码变更面板**；**v0.5（2026-12-07）人裁把 v1 目标定为「单用户远程」（一个 owner，多设备/标签页），多用户（账号、归属、隔离、配额、审计）无限期后置、不排期；流式依赖改为壳前 P2/P3 的统一 chunk（ephemeral 形状 → durable 回放）**；**v0.8（2026-12-09）按《Web 壳 PRD 检查与多用户架构方案分析报告》修必修/应修缺陷**：围栏双轴改具名预设（D1）、历史回看闭环依赖 `host-history-access`（D2）、远程安全文案对齐 ADR-0057（D3）、队列深度如实写 1（D4）、审批超时与多设备竞态呈现（D5/D6）、bash 写入 diff 盲区声明（D7）、工件预览升级路径（D8）、chunk 粒度性能判据重标（D9）；缺口账 A 账扩为 5 条（新增 OQ15/OQ16），通知与移动审批记 OQ17 待人裁**；**v0.9（2026-12-10）人裁把控制面提前到单用户阶段**：新增 `minihns web`（FastAPI + uvicorn）作唯一浏览器入口，浏览器面职责上移、host 零代码改动（ADR-0061），部署模式增「单用户 + 控制面」一行，新增 OQ19**；**v0.10（2026-12-10）人裁壳 S0 技术栈与控制面托管**：前端用 React 18 + Zustand（ADR-0062），事件投影/传输/连接状态放框架无关的 `shell/src/core` 与 `shell/src/runtime`，UI 层只做渲染与适配；无登录页、首访/401 用 token 弹窗，壳代码落本仓库 `shell/`，S0 含已结束会话只读回放**。分歧点集中在「范式取舍表」（§3.3）、§3.4 吸收表与「开放问题」（§10）等人裁。
+> 状态：**初稿，未经人审**。v0.1 按 WorkBuddy / Codex / Trae 范式写就；**v0.2（2026-12-01）吸收 DSH Web UI 一手资料修订**（ui-conversation / ui-tool / ui-workspace 包 README、官方仓库与产品页、本地逆向报告），带 ⟪DSH⟫ 标记的条款有出处（附录 D）；**v0.3（2026-12-02）按原图像素重提取木棉轮廓，并补齐 WorkBuddy 圈选控件对照**；**v0.4（2026-12-02）按 TRAE 官方 SOLO/工具面板契约补齐折叠行手势与代码变更面板**；**v0.5（2026-12-07）人裁把 v1 目标定为「单用户远程」（一个 owner，多设备/标签页），多用户（账号、归属、隔离、配额、审计）无限期后置、不排期；流式依赖改为壳前 P2/P3 的统一 chunk（ephemeral 形状 → durable 回放）**；**v0.8（2026-12-09）按《Web 壳 PRD 检查与多用户架构方案分析报告》修必修/应修缺陷**：围栏双轴改具名预设（D1）、历史回看闭环依赖 `host-history-access`（D2）、远程安全文案对齐 ADR-0057（D3）、队列深度如实写 1（D4）、审批超时与多设备竞态呈现（D5/D6）、bash 写入 diff 盲区声明（D7）、工件预览升级路径（D8）、chunk 粒度性能判据重标（D9）；缺口账 A 账扩为 5 条（新增 OQ15/OQ16），通知与移动审批记 OQ17 待人裁**；**v0.9（2026-12-10）人裁把控制面提前到单用户阶段**：新增 `minihns web`（FastAPI + uvicorn）作唯一浏览器入口，浏览器面职责上移、host 零代码改动（ADR-0061），部署模式增「单用户 + 控制面」一行，新增 OQ19**；**v0.10（2026-12-10）人裁壳 S0 技术栈与控制面托管**：前端用 React 18 + Zustand（ADR-0062），事件投影/传输/连接状态放框架无关的 `shell/src/core` 与 `shell/src/runtime`，UI 层只做渲染与适配；无登录页、首访/401 用 token 弹窗，壳代码落本仓库 `shell/`，S0 含已结束会话只读回放**；**v0.11（2026-12-13）人裁补「项目 + 预设」**：新建会话每次手填十来个字段是真实痛点，主流 harness 把「目录/项目」当持久实体、模型与权限从项目默认继承（DSH 的 `workspace` 域、Codex 的 `config.toml` + `--profile`、WorkBuddy「只有描述任务必填」），故新增 §4.7（壳侧项目实体 + 项目默认值 + 项目内一句话新建）、修订 §4.2 分组与 F2 新建面板、新增 OQ20（项目持久化位置）；composer 内切模型/审批仍按 §3.3 不做**。分歧点集中在「范式取舍表」（§3.3）、§3.4 吸收表与「开放问题」（§10）等人裁。
 > 性质：产品需求文档，不是 OpenSpec change。落地时按 §9 的 S0–S3 切分，每个 S 单独立 change 走 propose → apply 流程。
 > 术语纪律：与仓库一致——**轮**（turn）、**步**（step）、**会话**（session）、**围栏**、**审批**、**投影**、**工件**、**装配**、**折叠**。
 
@@ -199,8 +199,8 @@ WorkBuddy（截图两份）、Codex、Trae 的大众产品形态提炼出七条�
 
 ### 4.2 左栏：会话与导航
 
-- 顶部「新建任务」（主按钮，见 F2）。
-- 会话列表数据源 `GET /sessions`（启动扫描的磁盘索引 + 活句柄），按 **workspace 分组**（= WorkBuddy 的「分组」，对应本项目/目录），组内按 `created_at` 倒序。
+- 顶部「新建任务」（主按钮，见 F2）。⟪DSH⟫ **项目内新建**：当前上下文是一个**项目**（= 一个工作区目录 + 一组默认值，§4.7），主按钮直接在该项目下建会话，只问一句任务；没有项目时先引导建项目。
+- 会话列表数据源 `GET /sessions`（启动扫描的磁盘索引 + 活句柄），按 **项目** 分组（⟪DSH⟫ Group by = Workspace 默认；mini 的项目 = 工作区路径 + 壳侧标题），无归属会话归「未分组」组（⟪DSH⟫ Ungrouped，无新建按钮）；组内按 `created_at` 倒序；每组首屏 5 条 + 「显示更多」（每次 +5，不持久化）。
 - 每项：状态点、标题（OQ2）、时间、`turns` 徽标。⟪DSH⟫ **状态点语义与优先级**：待决交互（琥珀点：等审批 / 等回答）＞运行中（蓝点）＞空闲/已结束（灰点）；hover 显示完整状态文案（无障碍同文案）。
 - ⟪DSH⟫ **子会话收纳**：`depth > 0` 的委派子会话不占主列表，缩进挂在父行下、点击进只读视图（M12 父子字段现成）；父行在子会话运行时继承运行指示。
 - ⟪DSH⟫ **占位新会话**：刚建好还没发首条消息的会话渲染为占位行（无时间戳、无菜单），首条消息落地后才成为正常行。
@@ -338,6 +338,101 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 - 一致性：同一动作在画布、右栏、composer 用同一图标；图标与文字并存时图标在左、间距 6px；图标不参与扫光（扫光只属于过程行与轮标题）。
 - 状态：禁用 = 40% 不透明度且无 hover；加载中 = 图标静止 + `aria-busy`；`prefers-reduced-motion` 下不引入新动效。
 
+### 4.7 项目、预设与新建会话（V4，未实现）
+
+**问题**：S0–S4 + V2/V3 落地后，新建一次会话仍要把 provider / model / base_url / api_key_env / proxy / workspace / 三档预设 / max_steps 等十来个字段逐个填一遍（[NewSessionPanel.tsx](shell/src/components/NewSessionPanel.tsx)）。主流 harness 里这些**都不是每次要填的东西**：目录（项目）是持久实体，模型与权限是它的默认值，新建只问一句话。
+
+#### 4.7.1 一手对照（2026-12-13 调研）
+
+| 来源 | 项目/工作区如何建模 | 新建必填 | 默认值从哪继承 |
+|---|---|---|---|
+| ⟪DSH⟫ | 一等实体 `WorkspaceId` + 规范化路径（`realpath` 作唯一性）+ 标题 + 有序 `sessionIds`，持久化为 `workspace` 域 v2（`workspaces` 表 + 全局状态：顺序、`archivedSessionIds`、`pinnedSessionIds`、`defaultWorkspaceId`）；会话按 `SessionHeader.cwd` 归组 | 先选工作区（未选 composer 禁用）+ 一句 prompt | 模型：`agent-default-model` 的 provider/model/effort 存 profile patch，**只对新会话生效**；权限：`permission` 默认值同样只影响之后创建的会话；preset 记进会话日志供复用 |
+| ⟪DSH⟫ Web 列表 | Group by = Workspace（默认）/ Workspace Tree；每组首屏 5 条 + Show more；排序 Last updated（按最近用户 prompt）/ Manual；pinned 置顶；归档三态过滤（默认隐藏） | — | — |
+| Codex CLI | 无 project 实体：`~/.codex/config.toml`（用户级）+ `.codex/config.toml`（项目级，需 trust 且不能覆盖 provider/profile）+ `--profile` 预设文件 | 目录 + 一句 prompt | `model` / `approval_policy` / `sandbox_mode` 全在 config；`resume --last` 默认只列当前 cwd 的会话，`--all` 跨目录 |
+| TRAE Work | 项目 = 打开过的文件夹，左栏项目 → 任务两级 | 选项目 + 指令 | 模型在输入框切换（全局选择） |
+| WorkBuddy | 每个任务独立 workspace，未指定则自动建目录 | **只有「描述任务」必填** | 模式/模型/目录/技能/权限全有默认值 |
+
+出处：DSH `packages/workspace/workspace/README.md` 与 `docs/subsystems/workspace.md`、`packages/client/ui-workspace/README.md`、`packages/core/agent-default-model/README.md`、`packages/client/ui-permission-presets/README.md`；Codex [config reference](https://developers.openai.com/codex/config-reference) 与 [CLI reference](https://developers.openai.com/codex/cli/reference)；TRAE Work 快速开始；WorkBuddy Task bar。**没查到一手资料的**：DSH 配置文件的确切磁盘路径、TRAE/WorkBuddy 是否把「每个目录的默认模型/权限」持久化（只见全局默认 + 单任务覆盖）——后者是本 PRD 的**主动加法**，不声称有对照。
+
+#### 4.7.2 数据形状（壳侧，零协议改动）
+
+```ts
+// shell/src/core/projects.ts（纯函数）+ shell/src/runtime/prefs.ts（唯一持久化边界）
+type Project = {
+  id: string;                 // uuid，由壳生成（首次创建）
+  path: string;               // 工作区**绝对**路径（必须以 / 开头），规范化 = trim + 去尾斜杠；相等即同一项目
+  title: string;              // 默认取路径末段，可改（不改 path）
+  defaults: {                 // 全部可缺省；缺省字段不发给宿主
+    preset: "standard" | "readonly" | "full";   // 展开成 sandbox + approval 两轴
+    profile?: string;         // 指向 Settings.profiles[].name
+    provider?: string; model?: string; base_url?: string; api_key_env?: string; proxy?: string;
+    fixture?: string; append_system_prompt?: string;
+    max_steps?: number; window?: number; reserve?: number;
+  };
+  createdAt: string;
+};
+
+type ProjectState = {
+  version: 1;
+  projects: Project[];
+  order: string[];              // 项目在侧栏的显示顺序
+  defaultProjectId?: string;    // 「新建任务」的落点（可为 "user" 表示用户级）
+  userLevelSessionIds: string[]; // 在「用户级」新建出来的会话 id（本机记录，用于分组）
+};
+```
+
+**两级配置（对齐 Codex 的用户级 + 项目级）**：
+
+| 层 | 在哪 | 内容 | 优先级 |
+|---|---|---|---|
+| **用户级** | `shell:settings:1`（既有 `Settings`） | `profiles[]`（provider/model/base_url/api_key_env/proxy）+ `defaults`（preset/max_steps/window/reserve） | 基线：任何项目没写的字段都用它 |
+| **项目级** | `shell:projects:1` 的 `Project.defaults` | 同名键的覆盖 | 覆盖用户级；只作用于该项目的新会话 |
+| 宿主默认 | `POST /sessions` 的缺省语义 | 没传的字段由宿主决定 | 兜底 |
+
+解析顺序固定为 **项目 `defaults` → 用户级 `Settings` → 宿主默认**，逐键取第一个有值者；项目里删掉某键 = 回到用户级的值，而不是清空。
+
+**「用户级」不是 Project，是内置分组**：它的语义是「不指定工作区」——新建请求**不传 `workspace`**，由宿主落到 `$MINIHNS_HOME/workspaces/<session_id>/`（就在用户目录下）；因为每个会话目录不同，用户级的会话靠 `userLevelSessionIds` 认领分组。项目制会话才把 `workspace` 固定成 `project.path`。
+
+- 持久化键 `shell:projects:1`；读写只在 `runtime/prefs.ts`（`stores` 禁止碰 `localStorage`，`core` 禁止碰 DOM，见 `scripts/shell-gates.sh`）。
+- 解析失败 / 结构不符 → 回落空集合，**不抛错、不阻塞启动**（与 `loadSettings` 同风格）。
+- 壳侧项目**不写宿主**：主机重启、换浏览器后会话仍在（`GET /sessions` 是真相），只是项目标题与默认值丢失（代价记 OQ20）。
+
+#### 4.7.3 交互
+
+- **侧栏三段**：顶部常驻「用户级」组（标题「用户级（用户目录）」，`＋` 可直接建会话、不传 `workspace`；没有用户级会话时也显示，因为它是最低配置层的落点）→ 中间各项目组（按 `order`）→ 末尾「未分组」。会话归属：`userLevelSessionIds` 里的 id → 用户级；`workspace` 等于某项目 `path` → 该项目；其余 → 未分组。
+- **项目内新建（默认路径）**：侧栏项目组头 hover 出现「＋」；点击 = 直接 `POST /sessions`，请求体 = 该项目 `defaults` 覆盖用户级后展开出的字段 + `workspace=project.path`，**零表单**；建好后画布进空态，焦点落 composer，首条消息就是任务。
+- **用户级新建**：「用户级」组头的「＋」= 同样零表单，但**不传 `workspace`**（宿主落到用户目录下的会话目录），返回的 `session_id` 记进 `userLevelSessionIds`，之后刷新仍能归到用户级组。
+- **主按钮「新建任务」**：始终打开「新建」面板（唯一能覆盖全部 `POST /sessions` 字段的入口），面板按「当前项目默认值 → 无项目时回落 `Settings`」预填；有 `defaultProjectId` 时选中该项目。没有任何项目时面板内联「先建项目」区块，未填绝对路径前不能提交。路径可从「已知工作区下拉」选（来源 = `GET /sessions` 里出现过的 `workspace` 去重），也可手输（必须以 `/` 开头，否则拒绝）。
+- **面板保留但折叠**：F2 原面板字段一个不少，收进 `<details>高级</details>`；默认折叠，手改只影响本次会话**不写回项目**（改项目默认走项目设置）。
+- **项目设置**：项目组头菜单 → 改名、改默认值（预设/profile/数值）、「设为默认项目」、移除（**只解除归属，不删目录、不删会话**）；预设回落与「路径被宿主拒绝」都以组头角标呈现，`title` 给全文。
+- **记住上次取值**：新建项目时以「最后一次成功创建的请求体」为初值（壳内内存 + `shell:settings:1` 已存 profile），之后以项目 `defaults` 为唯一真相；**不再提供「跨会话记住表单」**这条隐式状态（DSH 的默认值也只作用于未来会话，不回溯）。
+- **会话不会因项目消失而丢**：项目移除后其会话回到「未分组」组。
+
+#### 4.7.4 默认值继承语义
+
+- `POST /sessions` 的字段语义不变：**只有传了的才生效**，没传走宿主默认。解析顺序是「项目 `defaults` → 用户级 `Settings` → 宿主默认」，逐键取第一个有值者；用户级新建只走后两层。
+- 围栏仍是两条轴：项目存的是**具名预设**（§3.3 D1），提交时展开成 `sandbox` + `approval`；「完全访问」仍要 `/health.capabilities` 双开（OQ16）事前预判，未开时该预设在选择器里禁用并给原因，**不靠 400 事后才知道**。
+- 项目 `path` 与宿主启动期固定工作区冲突时（远程形态 `--workspace` 固定，请求体换路径 400），新建直接给出该 400 的人话文案并把项目标为「不可用」，不静默失败。
+- 项目路径**不做 `realpath` 归一**（前端不可知，符号链接与大小写由宿主校验）：同一目录的不同写法会产生两个项目，用户可在项目设置里合并（改名后 manual 排序不变）。
+
+#### 4.7.5 明确不做
+
+- **不做宿主侧 workspace 域持久化**（DSH 的 `workspace` 域 v2 / 全局顺序 / pin / 归档）：那是协议加法，记 OQ20 与 B 账；本项目 v1 只做壳侧 localStorage。
+- **不做 composer 内切模型 / 切审批**（§3.3 已裁：模型组合是会话级；换模型 = 开新会话）。
+- **不做会话克隆 / fork**（DSH 的 Fork 从最后一个完成 turn 分叉；mini 无协议支持，`deferred`）。
+- **不做会话归档 / pin**（OQ10）；**不做**「跨目录会话搜索」「项目级技能/连接器」「项目级记忆作用域」。
+- **不改** `GET /sessions` 形状、不新增路由、不新增运行时依赖。
+
+#### 4.7.6 判据方向（propose 时细化成 Scenario）
+
+- 同一项目连续新建两次会话，第二次**零次键盘输入**即完成创建（E2E 断言请求体字段与项目 `defaults` 逐字段相等）。
+- 刷新页面后项目分组、顺序、`defaultProjectId` 与刷新前一致；`localStorage` 内容被改成非法 JSON 时页面照常启动且不出现项目。
+- 项目路径与 `GET /sessions` 里某会话 `workspace` 完全相同 → 该会话落进该项目组；路径仅尾斜杠不同也算同一项目；`path` 不同的两个项目各自建组。
+- 「完全访问」预设在没有 `allow_*` 能力时不可选且给出原因；选中「标准」时请求体 `sandbox=workspace-write&approval=ask`。
+- 删除项目后其会话出现在「未分组」，且不发送任何 `DELETE`。
+
+---
+
 ## 5. 功能需求
 
 优先级：**P0** = v1 必须；**P1** = v1 尽量；**P2** = v1 之后。每条给「依赖」（现有 API/事件）与「判据」（可验证）。
@@ -353,7 +448,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 
 - 依赖：`GET /sessions`、`POST /sessions`、`DELETE /sessions/{id}`、`POST /sessions/{id}/resume`。
 - 列表：见 §4.2。标题见 OQ2 的落地结论：首条**人类** user 消息折叠空白后截 80 码点 + `…`（技能命令取 `raw_input`，`run` / 子会话取 `session/start.prompt`），兜底 `session_id 前 8 位`；DSH 的先例是「自动标题 + 手动改名 pin 住自动生成」，改名增强仍见 OQ2。
-- 新建任务面板（点「新建任务」展开）：
+- 新建任务（v0.11 改口径，详见 §4.7）：**默认零表单**——在当前项目下直接建会话，字段全部来自项目 `defaults`，只问一句任务；面板降级为「自定义」（原字段一个不少，收进「高级」，预填项目默认值，手改不写回项目）。无项目时先建项目（路径可从已知工作区下拉选）。
   - 任务输入（即 composer 首条消息，可空 = 只开会话）；
   - **模型组合**：预设下拉（openai / deepseek / openrouter / mock）+ `model` + `base_url` + `api_key_env` + `proxy`（对应 `POST /sessions` 请求体字段）；
   - **工作区**：默认（`$MINIHNS_HOME/workspaces/<id>/`）或指定绝对路径；
@@ -627,6 +722,8 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 | **S2 代理工作台** | F8 目标/Todo、F9 diff、F10 工件（含 OQ4 端点）、`@` 提示 | 真端点多轮目标自动续跑可视化（对齐贪吃蛇类场次）；present 工件壳内可读；围栏错误卡 |
 | **S3 收尾** | F11 记忆徽标、F12 计量、F13 轨迹导航 + 回放模式、F16 设置面板、R2 折叠/展开视觉 UAT、暗色模式 | 计量与 `minihns usage` 零误差；R2 视觉 UAT 人跑三场；全量门禁不受影响 |
 
+**S 轨之外的 V 轨（视觉/交互专项，用户提出即插队）**：V1 视觉语言、V2 轮级过程分组、V3 正文 Markdown 与按钮图标化（§4.6）、**V4 项目与预设（§4.7）**。V 轨不改变 S 轨的协议前置，也不重排 S5（管账）；V4 只动壳侧 `shell/`，零协议改动。
+
 ---
 
 ## 10. 风险与开放问题
@@ -636,7 +733,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 | 层 | 项 | 处置 |
 |---|---|---|
 | **A 壳前必须补（5 条协议改动，各立 change）** | ① ✅ 静态资源只读路由（OQ3）；② ✅ 工件/文件只读端点（OQ4）；③ ✅ 会话标题摘要（OQ2）；④ ✅ 历史访问（OQ15，`host-history-access`，2026-12-09 已归档）——S4 回看闭环与多用户故障转移的共同前置；⑤ ✅ server capabilities 暴露（OQ16，`host-capabilities`，2026-12-09 已归档）——allow 开关/会话上限/队列深度/审批超时事前可知 | ①–⑤ 全部已落；另 `host-protocol-freeze` 与 `host-approval-timeout` 已落 |
-| **B 记账不阻塞 v1（9 条）** | Steer（OQ9）、归档（OQ10）、队列操作（OQ11）、`@` 文件浏览（OQ5）、usage API（F12 P2）、**子会话访问三件套（OQ13：运行中登记 + 事件发布订阅 + 免 resume 只读历史——Trae 内嵌实时流的前置；其中只读历史部分由 A④ 通用化覆盖）**、内容搜索、一次性 ticket（OQ8）、max output tokens（OQ14）；另记触发式候选：工作区变更真相端点（D7）、HTML 工件 sandboxed iframe 预览（D8）；**通知与移动审批已裁进 P1.5（OQ17，2026-12-09）**；**审批超时可配置已裁（OQ18，2026-12-09，须另立 change）** | 触发条件到了再裁 |
+| **B 记账不阻塞 v1（10 条）** | Steer（OQ9）、归档（OQ10）、队列操作（OQ11）、`@` 文件浏览（OQ5）、usage API（F12 P2）、**子会话访问三件套（OQ13：运行中登记 + 事件发布订阅 + 免 resume 只读历史——Trae 内嵌实时流的前置；其中只读历史部分由 A④ 通用化覆盖）**、内容搜索、一次性 ticket（OQ8）、max output tokens（OQ14）、**项目/工作区的宿主侧持久化（OQ20，V4 用 localStorage 顶住）**；另记触发式候选：工作区变更真相端点（D7）、HTML 工件 sandboxed iframe 预览（D8）；**通知与移动审批已裁进 P1.5（OQ17，2026-12-09）**；**审批超时可配置已裁（OQ18，2026-12-09，须另立 change）** | 触发条件到了再裁 |
 | **C 内核侧仍不足** | ✅ 宿主协议 v1 已冻结（R1，2026-12-09，ADR-0060）；✅ M15b 文件写拒绝已落（2026-12-08，远程强制开启）；子进程环境未清理（ADR-0046，密钥对 bash 可见）；bash 绕过记忆 CAS（ADR-0048 取代 0047，人裁接受）；无人值守入口条件未满足（M15a/M15b 已过，审批归属与配额未做） | 壳 v1 定位有人值守个人壳，均不阻塞；壳后逐项补 |
 | **D1 v1 单用户远程（2026-12-07 人裁新增）** | ✅ `host-single-user-remote`、✅ `m15b-write-deny` 已落（2026-12-08）；✅ 宿主协议已冻结（R1，2026-12-09）；多设备/重连靠 durable chunks（✅ P3 已落） | **v1 前必须**：`host-protocol-freeze` + A④⑤ —— 均已完成 |
 | **D2 多用户（无限期后置）** | 账号、会话归属、每用户 workspace、密钥/记忆隔离、审批归属、配额、审计、管理员 | **不排期**；只有人重新裁决才启动，不阻塞壳 v1 |
@@ -673,6 +770,7 @@ running ──(tool/result | model/response | turn/end)──▶ settled
 - **OQ17 通知与移动审批（v0.8 新增；**已裁 2026-12-09：进 P1.5**）**：远程单用户 + 审批超时/挂起使「人常离桌」的远程使用形态产生**静默拒绝或无限占用**；Jules/Claude Code web 均有完成通知。候选：浏览器 Notification（页面存活）+ Web Push/ntfy webhook（页面关闭），事件源即 durable 流、零内核改动；审批/问答接管条与左栏状态点做响应式验收。**与 OQ18 强耦合**：选了可配置/无限等待后，通知从「体验增强」升级为**正确性前提**（没有召人手段，无限挂起等于永久占用）。等待策略见 OQ18。
 - **OQ18 审批等待策略（v0.8 新增；**已裁 2026-12-09：选可配置 `--approval-timeout`，`0` = 无限**）**：三条路——① 现 fail-closed 300s（超时塌 UNAVAILABLE 工具失败，不自动批准、不断连接）；② DSH 式无限挂起；③ **可配置超时（采用）**：`--approval-timeout SECONDS`，缺省 300 保持现行为，`0` = 无限挂起。**采用理由**：一处开关同时覆盖桌面「人在场」与远程「人离桌」两种形态，不必为两种形态分叉两套语义；缺省不变故 v1 现有安全面不动。**代价与前置（必须一起落，不许只落开关）**：㋐ `0` 时轮被无限占用 → 队列深度 1 使第二条消息 429 `SESSION_BUSY`、会话槽位被占，UI 必须显示「等待审批中」并给取消入口；㋑ **必须补 SSE 心跳**（`0` 时空闲可超反代 `proxy_read_timeout 1h`，否则传输层断线、壳反复重连）；㋒ 无人值守入口条件必须显式禁止 `--approval-timeout 0`（无限等待 + 无人 = 永久挂死）；㋓ capabilities 的 `approval_timeout_seconds` 需能表达无限（约定 `0` 表示无限，见 A⑤）。**心跳注记**：SSE 心跳是**传输层保活**（空闲长连接被反代/LB/NAT 按 idle timeout 掐断），与审批寿命、与 capabilities 均无关；host 现无心跳，推荐部署已设 `proxy_read_timeout 1h` + `proxy_buffering off`，故缺省 300s 不需心跳，**`0` 或超 1h 才必需**。断线不丢数据（F14 游标重连补帧），心跳收益是少重连抖动。与 DSH 无限挂起的本质区别：DSH 用「无限占用轮/槽」换「人的决策必达」，mini 缺省用「可能丢失决策机会」换「有界占用」；现在两者都可达，由 operator 选。**实现前置**：本项是内核小改（新 flag + 心跳 + capabilities 语义），须另立 change 并按 propose 流程落，不在壳 change 里顺手改。
 - **OQ19 控制面拓扑与双令牌（v0.9 新增；**已裁 2026-12-10：C1 提前、单用户、host 零改动**）**：壳 v1 的浏览器面职责（静态 UI、用户 Bearer、Host/Origin/`Sec-Fetch-Site` 栅栏、CORS、per-client 限流）原先全在 `cli/host.py::_guard` 一个中间件里，与协议语义（`session_id` 校验、413/405、错误信封、SSE 帧）混写。**采用**：新增 `minihns web` 控制面终结浏览器语义，`/api/*` 以独立服务令牌流式反代到只绑 loopback 的 host。**四条必须一起落的代价**：㋐ 控制面必须把 `Host` 重写为上游 authority 并剥掉 `Origin`/`Sec-Fetch-Site`/`X-Forwarded-*`，否则 host 来源栅栏 403；㋑ host 的 per-peer 限流在反代后退化为**全局**（`host-api` 明禁按转发头计），per-client 限流必须由控制面承担；㋒ SSE 必须流式不缓冲、客户端断连即取消上游，`: keepalive` 心跳注释须原样透传；㋓ **双令牌各自轮换**，用户令牌打 host 端口必 401。**明确不做**：删 host 的鉴权/来源/静态代码（命中 ADR-0060 破坏性面，须 `protocol` 加一），所以「host 更纯粹」这一步是**拓扑意义上的，不是删代码**；租户/账号/PG/Redis/编排仍属 C2–C6，不排期。详见 ADR-0061 与 `openspec/changes/web-control-plane-skeleton`。
+- **OQ20 项目/工作区的持久化位置（v0.11 新增）**：`Project` 是壳侧 localStorage 还是宿主侧持久域？**已裁（2026-12-13）：V4 先做壳侧 localStorage，零协议改动**（`shell:projects:1`，`runtime/prefs.ts` 独占读写）。**代价**：换浏览器/清缓存/换设备后项目标题与默认值丢失（会话本身在磁盘索引里不丢，落回工作区路径分组）；协作与多设备同步要等宿主侧域。**宿主侧形状（DSH 对照，作后续 trigger）**：`workspaces` 表 + 全局状态（顺序 / `archivedSessionIds` / `pinnedSessionIds` / `defaultWorkspaceId`），新增 `/workspaces` 读写路由属 A 类协议加法，须另立 change 并按 propose 流程走。**触发条件**：出现第二台设备日常使用，或需要「归档/pin 跨端一致」时再裁。
 
 ---
 
