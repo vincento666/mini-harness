@@ -2,9 +2,9 @@
 
 ### Requirement: 会话列表、新建与关闭
 
-壳 SHALL 用 `GET /api/sessions` 渲染左栏，分两段：**各分组**（按 `order`）与末尾的**「默认」组**。分组 SHALL 是「一个工作区目录 + 它自己的默认值」（见「分组与分组默认值」）；「默认」组 SHALL 由 `workspace` 不匹配任何分组 `path` 的会话（含没有 `workspace` 的会话）派生，标题恒为「默认」、恒排最后，MUST NOT 有「＋」与分组菜单，MUST NOT 作为实体出现在 `groupState.groups[]` / `order[]` 里。两段组内均按 `created_at` 倒序；每项显示 `title` 与状态点（`running` / `idle` / `ended`）。`depth > 0` 的子会话 MUST NOT 出现在左栏（父会话目录属 S1），过滤 SHALL 发生在分组函数内（唯一落点）。页面可见时 SHALL 定期刷新列表（间隔不超过 10 秒），刷新失败 MUST NOT 清空已渲染列表。每组 SHALL 首屏最多显示 5 条并提供「显示更多」入口（每次增加 5 条），该展开状态 MUST NOT 持久化。
+壳 SHALL 用 `GET /api/sessions` 渲染左栏，分两段：**各分组**（按 `order`）与末尾的**「默认」组**。分组 SHALL 是「一个工作区目录 + 它自己的默认值」（见「分组与分组默认值」）；「默认」组 SHALL 由 `workspace` 不匹配任何分组 `path` 的会话（含没有 `workspace` 的会话）派生，标题恒为「默认」、恒排最后；它 MUST NOT 有分组菜单（改名/默认值/移除），但 SHALL 有新建会话的「＋」（`data-testid="default-new-session"`），且该「＋」SHALL **常显**、MUST NOT 依赖 hover；「默认」组 MUST NOT 作为实体出现在 `groupState.groups[]` / `order[]` 里。两段组内均按 `created_at` 倒序；每项显示 `title` 与状态点（`running` / `idle` / `ended`）。`depth > 0` 的子会话 MUST NOT 出现在左栏（父会话目录属 S1），过滤 SHALL 发生在分组函数内（唯一落点）。页面可见时 SHALL 定期刷新列表（间隔不超过 10 秒），刷新失败 MUST NOT 清空已渲染列表。每组 SHALL 首屏最多显示 5 条并提供「显示更多」入口（每次增加 5 条），该展开状态 MUST NOT 持久化。
 
-左栏顶部 SHALL 常驻「新建会话」按钮（`data-testid="new-session-open"`）：点击 SHALL **零表单**创建会话，落点为**当前选中分组**；没有选中分组时落「默认」组，此时请求体 MUST NOT 携带 `workspace` 键（宿主落到用户目录下的会话目录）。分组组头 SHALL 可点选并带 `data-selected`；点选「默认」组头等价于「没有选中分组」。分组组头的「＋」（`data-testid="group-new-session-<id>"`）SHALL 零表单在该分组创建会话，请求体带 `workspace = group.path`（见「分组内新建会话」）；「默认」组 MUST NOT 提供该入口。
+左栏顶部 SHALL 常驻「新建会话」按钮（`data-testid="new-session-open"`）：点击 SHALL **零表单**创建会话，落点为**当前选中分组**；没有选中分组时落「默认」组，此时请求体 MUST NOT 携带 `workspace` 键（宿主落到用户目录下的会话目录）。分组组头 SHALL 可点选并带 `data-selected`；点选「默认」组头等价于「没有选中分组」。分组组头的「＋」（`data-testid="group-new-session-<id>"`）SHALL 零表单在该分组创建会话，请求体带 `workspace = group.path`（见「分组内新建会话」）。「默认」组的「＋」（`data-testid="default-new-session"`）SHALL 常显（与分组组头的 hover 出「＋」不同），点击 SHALL 零表单创建会话且请求体 MUST NOT 携带 `workspace` 键。
 
 同一工具条 SHALL 提供「自定义…」（`data-testid="new-session-custom"`）打开既有「新建」面板——面板是唯一能覆盖全部请求体字段的入口（`provider` / `model` / `base_url` / `api_key_env` / `proxy` / `fixture` / `workspace` / `sandbox` / `approval` / `max_steps` / `window` / `reserve` / `append_system_prompt`），其目标分组初始值 SHALL 是当前选中分组（无选中时为「默认」），字段按「分组默认值 → 全局默认 `Settings`」的顺序预填，覆盖值 MUST NOT 写回分组默认值。面板在没有任何分组时 SHALL 内联「先建分组」区块（含绝对路径与预设），MUST NOT 在未确定工作区的情况下发出创建请求。空字段 SHALL 视为交给宿主默认。权限预设 SHALL 映射双轴：标准 = `workspace-write` + `ask`、只读 = `read-only` + `ask`、完全访问 = `danger-full-access` + `auto`；`health.capabilities` 未允许的档位 SHALL 禁用并写明原因，MUST NOT 仅靠 400 事后报错；分组默认值里存了未获允许的档位时，新建 SHALL 回落「标准」，并在分组组头显示回落角标（`title` 给原因）且面板顶部显示原因。
 
@@ -20,10 +20,10 @@
 - **WHEN** 分组 A 下有一个 `status=ended` 的会话
 - **THEN** 它仍显示在 A 组内，状态点为 ended，不是因为「已结束」被隐藏
 
-#### Scenario: 「默认」组没有新建入口
+#### Scenario: 「默认」组的「＋」常显且无菜单
 
-- **WHEN** 左栏渲染「默认」组
-- **THEN** 该组头没有「＋」按钮，也没有分组菜单，且它始终排在所有分组之后
+- **WHEN** 左栏渲染「默认」组（鼠标不在该组头上）
+- **THEN** 组头的「＋」已经可见、可点击，点击后请求体不含 `workspace` 键；该组头没有分组菜单，且它始终排在所有分组之后
 
 #### Scenario: 显示更多
 

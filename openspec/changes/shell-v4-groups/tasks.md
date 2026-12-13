@@ -20,7 +20,7 @@
 
 ## 4. 侧栏分组与分组组头
 
-- [ ] 4.1 改 `SessionSidebar.test.tsx`：两分组 + 「默认」组的顺序（「默认」恒在末）、组内倒序、「默认」组无「＋」无菜单、`data-workspace` 为分组路径（「默认」为空串）、组头 `data-selected` 随点击变化；先红（现按 workspace 分组）→ 接入 `groupSessions` 转绿
+- [ ] 4.1 改 `SessionSidebar.test.tsx`：两分组 + 「默认」组的顺序（「默认」恒在末）、组内倒序、「默认」组「＋」常显且无菜单、`data-workspace` 为分组路径（「默认」为空串）、组头 `data-selected` 随点击变化；先红（现按 workspace 分组）→ 接入 `groupSessions` 转绿
 - [ ] 4.2 同文件补「显示更多」（7 条先 5、点后 7、重挂载回 5）与两条零表单入口：顶栏「新建会话」在无选中时断言 body 无 `workspace`、选中分组时断言 body 含 `workspace=<path>` 且无 `new-session-panel`；组头「＋」（`group-new-session-<id>`）断言 body 含 `workspace`；先红 → 转绿
 - [ ] 4.3 同文件补分组菜单：改名、改默认值、设默认、移除（不调用 `deleteSession`、会话回「默认」）；回落角标与 `groupErrors` 挂组头且 `title` 含原因；先红 → 转绿
 

@@ -65,7 +65,7 @@ export function groupSessions(sessions: SessionEntry[], state: GroupState): Arra
 export function sliceGroup<T>(items: T[], limit: number): T[];   // 纯切片，不是 durable 分页
 ```
 
-- **「默认」组是派生视图**，不进 `GroupState`：`workspace` 不匹配任何分组 `path`（含无 `workspace` 字段的会话）即归「默认」。它没有 `id`、没有「＋」、没有菜单，恒排最后（`order` 里没有它）。
+- **「默认」组是派生视图**，不进 `GroupState`：`workspace` 不匹配任何分组 `path`（含无 `workspace` 字段的会话）即归「默认」。它没有 `id`、没有菜单，但有新建会话的「＋」（`default-new-session`，**常显**、不靠 hover），恒排最后（`order` 里没有它）。
 - `defaults` 按键合并：`upsertGroup` 收到的 `next.defaults` 里只覆盖**出现过的键**（建分组表单只带 `preset`/`profile`），其余保留；清空某字段用显式 `undefined` 表达不到，故表单不提供「清空」，需要时改值（删键 = 回落全局默认）。
 - `planSessionBody` 不产生空字符串键；`workspace` 仅当 `group !== null` 时出现并恒等于 `group.path`；`group === null`（「默认」组）时**不出现该键**，由宿主落到用户目录下的会话目录。
 - `groupSessions` 接收**未过滤**的会话数组，`depth > 0` 的过滤在它内部完成（唯一落点）。
@@ -87,7 +87,7 @@ export function sliceGroup<T>(items: T[], limit: number): T[];   // 纯切片，
 
 ## 5. 渲染
 
-- **`SessionSidebar`**：顶部工具条 `new-session-open`（文案「新建会话」）+ `new-session-custom`（「自定义…」）；下方 `groupSessions` 渲染「各分组（`order`）→「默认」」。分组组头：`title` 空则路径末段；保留 `data-workspace` 属性（分组 path / 「默认」组为空串）与既有 `session-group`、`session-item-*` 锚点；带 `data-selected="true|false"`；「默认」组另带 `data-default-group="true"`。组头右侧 hover 出「＋」（`group-new-session-<id>`）与分组菜单：改名、改默认值、设为默认分组、移除（文案「只解除归属，不删目录与会话」）。回落角标（`fallbackReason` 非空时）与不可用原因（`groupErrors`）都挂组头，`title` 给全文。「默认」组无「＋」、无菜单。每组 `sliceGroup(items, limit)` + 「显示更多（共 N 条）」，`limit` 是组件 state（起 5，每次 +5，不持久化）；这是**列表切片**，与主规格禁止的「durable 投影分页」无关（后者是对事件流的历史截断）。
+- **`SessionSidebar`**：顶部工具条 `new-session-open`（文案「新建会话」）+ `new-session-custom`（「自定义…」）；下方 `groupSessions` 渲染「各分组（`order`）→「默认」」。分组组头：`title` 空则路径末段；保留 `data-workspace` 属性（分组 path / 「默认」组为空串）与既有 `session-group`、`session-item-*` 锚点；带 `data-selected="true|false"`；「默认」组另带 `data-default-group="true"`。组头右侧 hover 出「＋」（`group-new-session-<id>`）与分组菜单：改名、改默认值、设为默认分组、移除（文案「只解除归属，不删目录与会话」）。回落角标（`fallbackReason` 非空时）与不可用原因（`groupErrors`）都挂组头，`title` 给全文。「默认」组无菜单，但「＋」常显（`default-new-session`），且请求体不带 `workspace`。每组 `sliceGroup(items, limit)` + 「显示更多（共 N 条）」，`limit` 是组件 state（起 5，每次 +5，不持久化）；这是**列表切片**，与主规格禁止的「durable 投影分页」无关（后者是对事件流的历史截断）。
 - **顶栏按钮**：「新建会话」= 零表单新建到「选中分组；未选中则「默认」」，不打开任何表单；「自定义…」才打开 `NewSessionPanel`（`new-session-panel`）。两处文案必须区分「用分组默认值新建」与「逐字段自定义」。
 - **`NewSessionPanel`**：既有 `new-session-panel` / `new-session-submit` 锚点保留；目标分组初值 = `selectedGroupId`（无则「默认」），字段按 `planSessionBody(target, settings, capabilities)` 同源预填；顶部显示「将使用：<分组标题 / 默认> · <预设> · <模型或宿主默认>」，`fallbackReason` 与 `groupErrors` 在此显示。没有任何分组时面板内联「先建分组」区块（绝对路径 + 标题 + 预设），未填路径不能提交。
 - **`NewGroupPanel`（新组件，面板内联与侧栏入口共用）**：`path`（已知工作区下拉去重 + 手输，校验绝对路径）、`title`、`preset`、可选 `profile`；重复路径提示「已存在，将复用该分组」。
@@ -108,7 +108,7 @@ export function sliceGroup<T>(items: T[], limit: number): T[];   // 纯切片，
 | core（node） | `tests/core/groups.test.ts` | `normalizePath` 绝对/相对/尾斜杠/根；`upsertGroup` 同路径保留 id/createdAt 且按键合并（`max_steps` 不被清空）；`removeGroup` 清默认；`order` 修复；`planSessionBody`（分组 → 全局默认 `Settings` → 宿主默认逐键取第一个有值者、`group=null` 不出现 `workspace` 键、分组出现 `workspace=path`、双轴展开、空字段不出现、`full` 未双开回落带原因）；`classifyCreateError` 解析 `INVALID_ARGUMENT: …` 与未知码；`groupSessions` 过滤 `depth>0`、分组按 `order`、「默认」组恒最后且 `key="default"`、组内倒序；`sliceGroup` 纯切片 |
 | runtime（jsdom） | `tests/runtime/prefs.test.ts` | 坏 JSON / 错版本 / 相对路径 / 越界 preset 的丢弃；`order` 修复往返；`defaultGroupId` 指向不存在分组时丢弃；`setItem` 抛错不抛 |
 | stores（jsdom） | `tests/stores/groups.test.ts` | `createSessionInGroup(id)` 与 `createSessionInGroup(null)` 的 `fetch` body 分别深等于 `planSessionBody(group, …)` / `planSessionBody(null, …)`（后者无 `workspace` 键）；`400 INVALID_ARGUMENT` → `groupErrors[id \| "default"]` 非空且只发一次；`updateGroup` 不触发 fetch；`selectGroup` 不改持久化；`vi.resetModules()` 后重新装载与持久化一致且 `selectedGroupId` 回到 `defaultGroupId` |
-| 组件（jsdom） | `SessionSidebar.test.tsx` | 两分组 + 「默认」顺序；组头「＋」仅在分组组；「默认」组无「＋」无菜单；顶栏「新建会话」在无选中时 body 无 `workspace`、选中分组时 body 含 `workspace=path`；显示更多 5→7→重挂载回 5；移除后会话回「默认」且未调用 `deleteSession`；回落角标与 `title`；`data-workspace` 与 `data-selected` 取值 |
+| 组件（jsdom） | `SessionSidebar.test.tsx` | 两分组 + 「默认」顺序；组头「＋」仅在分组组；「默认」组「＋」常显且无菜单；顶栏「新建会话」在无选中时 body 无 `workspace`、选中分组时 body 含 `workspace=path`；显示更多 5→7→重挂载回 5；移除后会话回「默认」且未调用 `deleteSession`；回落角标与 `title`；`data-workspace` 与 `data-selected` 取值 |
 | 组件（jsdom） | `NewSessionPanel.test.tsx`（**新增**） | 高级默认折叠、按 `planSessionBody` 预填、提交 body 含分组字段、覆盖值不写回、零分组内联「先建分组」区块、`unavailableReason` 时禁用提交 |
 | 组件（jsdom） | `Settings.test.tsx`（迁移） | 预填断言改为「无分组时回落全局默认 settings」 |
 | E2E | `e2e/v4-groups.spec.ts` | 建分组 → 组头「＋」零输入建会话（拦截 `POST /api/sessions` 断言 body）→ composer 获得焦点 → 刷新后分组/顺序/默认分组不变 → 移除分组后会话回「默认」且网络无 `DELETE` |
