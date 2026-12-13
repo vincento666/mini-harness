@@ -14,6 +14,9 @@ from mini_harness.events.record import EventRecord
 SYSTEM_PROMPT = (
     "你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；"
     "工具失败也是结果，不是异常。"
+    "回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，"
+    "并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；"
+    "不要只写一行语言名来代替围栏。"
 )
 
 # goal 政策段：由 `session/start.goal_policy` 的版本号启用，`--append-system-prompt`

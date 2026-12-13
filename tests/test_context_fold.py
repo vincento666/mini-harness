@@ -1056,3 +1056,21 @@ def test_a_delegated_session_carries_the_scope_declaration() -> None:
     assert content.index("可用工具") < content.index("被委派的子代理")
     assert "被委派的子代理" not in root.messages[0].content
     assert delegated.header_fingerprint != root.header_fingerprint
+
+
+def test_system_prompt_declares_the_code_fence_format() -> None:
+    """代码片段格式是受保护头的一部分：模型必须用三反引号围栏并标语言。
+
+    措辞照 Codex 的两条（代码样本/多行片段用围栏 + info string；命令/路径/环境变量/
+    标识符用行内反引号）。DSH 没有这类条款，靠客户端只渲染围栏、不修复；mini 的壳同样
+    只渲染围栏，所以这里显式补上契约，避免模型把「```python」写成「python」一行。
+    """
+    root = fold(_one_turn_events(tools=("read",)))
+    content = root.messages[0].content
+
+    assert "GitHub 风格 Markdown" in content
+    assert "三反引号围栏" in content
+    assert "```" in content
+    assert "语言标注" in content
+    assert "行内反引号" in content
+    assert "不要只写一行语言名" in content
