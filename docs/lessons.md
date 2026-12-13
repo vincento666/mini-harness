@@ -67,6 +67,7 @@
 - Context: 归并自 L-075 / L-079 / L-083 / L-101 / L-113 / L-139 / L-143 / L-144 / L-165 / L-171 / L-172 / L-176
 - Observation: 判据会绿在「本机恰好没有那个环境变量」上；覆盖率读数会毁在 combine 前跑 report；小窗口压缩任务不先量固定开销就只测到溢出；「应拒绝启动」的用例没超时就会挂住；pty 缺控制终端（`tcgetpgrp == 0`）时 Ctrl-C 只是字节；`--session-dir` 不显式给，日志落回仓库根；手动 Playwright 前不重建 `dist`，测的是旧产物。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/gates.sh` 的每次新 basetemp、`scripts/coverage-report.sh`
+- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`
 - Why not executable: 依赖真实进程、pty、Playwright 与覆盖率工具链，静态脚本不能代跑这些环境。
 - Next use: 判据开头显式构造环境（清真实变量、钉 `--workspace` / `--session-dir`、给子进程超时）；资源上限做成可注入常量再用确定性判据钉机制；门禁输出不要经 `head` / `tail` 截断
 

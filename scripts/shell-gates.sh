@@ -70,10 +70,7 @@ npm run typecheck || exit 1
 echo "shell-gates: vitest"
 npm run test -- --reporter=basic || exit 1
 
-echo "shell-gates: build"
-npm run build || exit 1
-
-echo "shell-gates: Playwright"
+echo "shell-gates: Playwright（webServer 启动前自建 dist）"
 npm run e2e -- --reporter=line || exit 1
 
 echo "shell-gates: 全部门禁通过"

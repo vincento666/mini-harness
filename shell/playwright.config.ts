@@ -34,12 +34,13 @@ export default defineConfig({
     },
     {
       command:
+        `npm run build && ` +
         `MINIHNS_HOST_TOKEN=${HOST_TOKEN} MINIHNS_WEB_TOKEN=${WEB_TOKEN} ` +
         `uv run --project .. minihns web --port ${WEB_PORT} ` +
         `--upstream http://127.0.0.1:${HOST_PORT} --static-dir dist`,
       url: `http://127.0.0.1:${WEB_PORT}/api/health`,
       reuseExistingServer: false,
-      timeout: 60_000,
+      timeout: 120_000,
     },
   ],
 });
