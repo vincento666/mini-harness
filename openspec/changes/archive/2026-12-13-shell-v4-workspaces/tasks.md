@@ -42,7 +42,7 @@
 
 ## 7. 收尾（四项，缺一不得归档）
 
-- [ ] 7.1 真实端点验收：host + web 起真实会话，在工作区默认值下零表单新建并跑一轮真实回答（`docs/verification/shell-v4-workspaces-real-endpoint.md`）
-- [ ] 7.2 UAT 验收：独立代理跑并独立判决（`docs/verification/shell-v4-workspaces-uat.md`，骨架已在 propose 时立；涉及观感的场次先问人由谁跑）
-- [ ] 7.3 变异测试一轮（`docs/verification/shell-v4-workspaces-mutation.md`；每个变异必须改变可观察行为）
-- [ ] 7.4 Learning Gate（`docs/lessons.md`：可执行项必须带 Executor，判断类写 `Why not executable`；无可复用项写 `NO-PROMOTION`）
+- [x] 7.1 真实端点验收：host + web 起真实会话，在工作区默认值下零表单新建并跑一轮真实回答（`docs/verification/shell-v4-workspaces-real-endpoint.md`）
+- [x] 7.2 UAT 验收：独立代理跑并独立判决（`docs/verification/shell-v4-workspaces-uat.md`，骨架已在 propose 时立；涉及观感的场次先问人由谁跑）
+- [x] 7.3 变异测试一轮（`docs/verification/shell-v4-workspaces-mutation.md`；每个变异必须改变可观察行为）
+- [x] 7.4 Learning Gate（`docs/lessons.md`：可执行项必须带 Executor，判断类写 `Why not executable`；无可复用项写 `NO-PROMOTION`）
