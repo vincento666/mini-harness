@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SessionSidebar from "../../src/components/SessionSidebar";
+import type { EventRecord } from "../../src/core/events";
 import type { Workspace } from "../../src/core/workspaces";
 import { useAppStore } from "../../src/stores/app";
 import type { SessionEntry } from "../../src/runtime/types";
@@ -13,6 +14,7 @@ const spies = vi.hoisted(() => ({
   loadSnapshot: vi.fn(),
   connectLiveSession: vi.fn(),
   replayHistory: vi.fn(),
+  requestDeleteSession: vi.fn(),
 }));
 
 vi.mock("../../src/runtime/controller", async (importOriginal) => {
@@ -26,6 +28,7 @@ beforeEach(() => {
   spies.listCommands.mockReset().mockResolvedValue({ commands: [] });
   spies.loadSnapshot.mockReset().mockResolvedValue(null);
   spies.connectLiveSession.mockReset().mockResolvedValue(undefined);
+  spies.requestDeleteSession.mockReset().mockResolvedValue(undefined);
 });
 
 function entry(overrides: Partial<SessionEntry> = {}): SessionEntry {
@@ -73,10 +76,159 @@ afterEach(() => {
     sessionsLoaded: false,
     sessionsError: null,
     currentSessionId: null,
+    projection: { lastSeq: -1, records: [], foldedTurns: 0 },
+    decidedApprovals: new Set<string>(),
     workspaceState: { version: 1, workspaces: [], order: [] },
     selectedWorkspaceId: null,
     workspaceErrors: {},
     createError: null,
+  });
+});
+
+function record(type: string, seq: number, payload: Record<string, unknown> = {}): EventRecord {
+  return {
+    schema_version: 2,
+    type,
+    session_id: "a".repeat(32),
+    seq,
+    ts: "2026-12-13T00:00:00Z",
+    payload,
+  };
+}
+
+describe("会话状态语义", () => {
+  it("行 title 含状态文案与标题", () => {
+    useAppStore.setState({ sessions: [entry({ session_id: "a1" })], sessionsLoaded: true });
+    render(<SessionSidebar />);
+    expect(screen.getByTestId("session-item-a1").getAttribute("title")).toBe("空闲 · 一个会话");
+  });
+
+  it("当前会话未闭合审批压过 running", () => {
+    useAppStore.setState({
+      sessions: [entry({ session_id: "a".repeat(32), title: "等审批", status: "running" })],
+      sessionsLoaded: true,
+      currentSessionId: "a".repeat(32),
+      projection: {
+        lastSeq: 1,
+        records: [record("approval/request", 1, { tool_call_id: "c1", name: "write", args: {} })],
+        foldedTurns: 0,
+      },
+    });
+    render(<SessionSidebar />);
+
+    const dot = screen.getByTestId(`session-status-${"a".repeat(32)}`);
+    expect(dot).toHaveAttribute("data-tone", "pending");
+    expect(dot.className).toContain("bg-amber-400");
+    expect(screen.getByTestId(`session-status-label-${"a".repeat(32)}`)).toHaveTextContent("等待审批");
+  });
+
+  it("已结束优先于待决", () => {
+    useAppStore.setState({
+      sessions: [entry({ session_id: "a".repeat(32), status: "ended" })],
+      sessionsLoaded: true,
+      currentSessionId: "a".repeat(32),
+      projection: {
+        lastSeq: 1,
+        records: [record("approval/request", 1, { tool_call_id: "c1", name: "write", args: {} })],
+        foldedTurns: 0,
+      },
+    });
+    render(<SessionSidebar />);
+    expect(screen.getByTestId(`session-status-${"a".repeat(32)}`)).toHaveAttribute(
+      "data-tone",
+      "ended",
+    );
+  });
+
+  it("非当前会话不推断待决", () => {
+    useAppStore.setState({
+      sessions: [
+        entry({ session_id: "a1", status: "running" }),
+        entry({ session_id: "a".repeat(32), status: "running" }),
+      ],
+      sessionsLoaded: true,
+      currentSessionId: "a".repeat(32),
+      projection: {
+        lastSeq: 1,
+        records: [record("approval/request", 1, { tool_call_id: "c1", name: "write", args: {} })],
+        foldedTurns: 0,
+      },
+    });
+    render(<SessionSidebar />);
+    const dot = screen.getByTestId("session-status-a1");
+    expect(dot).toHaveAttribute("data-tone", "running");
+    expect(dot.className).toContain("bg-sky-400");
+  });
+});
+
+describe("会话项菜单", () => {
+  it("图标化入口、复制完整 id 后关闭菜单，且不再有文字关闭按钮", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const id = "a".repeat(32);
+    useAppStore.setState({
+      sessions: [entry({ session_id: id, title: "多轮任务" })],
+      sessionsLoaded: true,
+    });
+    render(<SessionSidebar />);
+
+    const trigger = screen.getByTestId(`session-menu-${id}`);
+    expect(trigger.getAttribute("aria-label")).toBe("「多轮任务」会话菜单");
+    expect(trigger.getAttribute("title")).toBe("「多轮任务」会话菜单");
+    expect(screen.queryByTestId(`session-close-${id}`)).toBeNull();
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByTestId(`session-menu-copy-${id}`));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(id));
+    expect(screen.queryByTestId(`session-menu-panel-${id}`)).toBeNull();
+  });
+
+  it("关闭会话需二次确认；已结束行菜单只有复制", () => {
+    const id = "a".repeat(32);
+    const ended = "b".repeat(32);
+    useAppStore.setState({
+      sessions: [entry({ session_id: id }), entry({ session_id: ended, status: "ended" })],
+      sessionsLoaded: true,
+    });
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByTestId(`session-menu-${id}`));
+    expect(screen.getByTestId(`session-menu-close-${id}`)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`session-menu-close-${id}`));
+    expect(spies.requestDeleteSession).not.toHaveBeenCalled();
+    expect(screen.getByTestId(`delete-confirm-${id}`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId(`session-menu-${ended}`));
+    expect(screen.queryByTestId(`session-menu-close-${ended}`)).toBeNull();
+    expect(screen.getByTestId(`session-menu-copy-${ended}`)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId(`delete-confirm-yes-${id}`));
+    return waitFor(() => expect(spies.requestDeleteSession).toHaveBeenCalledWith(id));
+  });
+
+  it("Esc 关闭菜单，再次点触发器也关闭，同一时刻只开一个", () => {
+    const first = "a".repeat(32);
+    const second = "b".repeat(32);
+    useAppStore.setState({
+      sessions: [entry({ session_id: first }), entry({ session_id: second })],
+      sessionsLoaded: true,
+    });
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByTestId(`session-menu-${first}`));
+    fireEvent.click(screen.getByTestId(`session-menu-${second}`));
+    expect(screen.queryByTestId(`session-menu-panel-${first}`)).toBeNull();
+    expect(screen.getByTestId(`session-menu-panel-${second}`)).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId(`session-menu-panel-${second}`)).toBeNull();
+
+    fireEvent.click(screen.getByTestId(`session-menu-${second}`));
+    fireEvent.click(screen.getByTestId(`session-menu-${second}`));
+    expect(screen.queryByTestId(`session-menu-panel-${second}`)).toBeNull();
   });
 });
 
@@ -91,8 +243,7 @@ describe("SessionSidebar 列表信息", () => {
     expect(screen.getByTestId(`session-turns-${withTurns.session_id}`)).toHaveTextContent("3 轮");
     expect(screen.queryByTestId(`session-turns-${fresh.session_id}`)).toBeNull();
     expect(screen.getByTestId(`session-time-${withTurns.session_id}`)).toHaveTextContent("刚刚");
-    expect(screen.getByTestId(`session-item-${withTurns.session_id}`)).toHaveAttribute(
-      "title",
+    expect(screen.getByTestId(`session-item-${withTurns.session_id}`).getAttribute("title")).toContain(
       "多轮任务",
     );
   });

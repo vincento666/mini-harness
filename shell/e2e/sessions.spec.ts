@@ -261,7 +261,9 @@ test("删除需二次确认，成功后列表项仍在且转 ended、选中回�
   await page.getByTestId(`session-item-${sessionId}`).click();
   await expect(page.getByTestId("session-canvas")).toBeVisible();
 
-  await page.getByTestId(`session-close-${sessionId}`).click();
+  await page.getByTestId(`session-item-${sessionId}`).hover();
+  await page.getByTestId(`session-menu-${sessionId}`).click();
+  await page.getByTestId(`session-menu-close-${sessionId}`).click();
   await expect(page.getByTestId(`delete-confirm-${sessionId}`)).toContainText(
     "日志仍留在磁盘",
   );
