@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Composer from "../../src/components/Composer";
 import type { EventRecord } from "../../src/core/events";
@@ -236,5 +236,27 @@ describe("Composer takeover", () => {
     expect(await screen.findByTestId("question-bar")).toHaveTextContent("选哪个？");
     fireEvent.click(screen.getByText("A"));
     await waitFor(() => expect(screen.queryByTestId("question-bar")).not.toBeInTheDocument());
+  });
+});
+
+describe("新建会话后的焦点", () => {
+  afterEach(() => {
+    cleanup();
+    useAppStore.setState({ focusComposerNonce: 0 });
+  });
+
+  it("focusComposerNonce 变化后输入框重新获得焦点", () => {
+    ready([]);
+    render(<Composer />);
+
+    const input = screen.getByTestId("composer-input");
+    input.blur();
+    expect(input).not.toHaveFocus();
+
+    act(() => {
+      useAppStore.setState({ focusComposerNonce: 1 });
+    });
+
+    expect(input).toHaveFocus();
   });
 });

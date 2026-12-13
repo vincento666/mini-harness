@@ -98,7 +98,7 @@ describe("新建面板预填与自动折叠", () => {
     useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), currentSessionId: null });
   });
 
-  it("档案与默认值预填新建面板", () => {
+  it("无工作区时按全局默认 settings 预填", () => {
     useAppStore.setState({ settings: settingsWith() });
     render(<NewSessionPanel onClose={() => {}} />);
     expect(screen.getByTestId("field-provider")).toHaveValue("openrouter");

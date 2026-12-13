@@ -33,6 +33,7 @@ export default function Composer() {
   const decideApproval = useAppStore((state) => state.decideApproval);
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const answerQuestion = useAppStore((state) => state.answerQuestion);
+  const focusComposerNonce = useAppStore((state) => state.focusComposerNonce);
 
   const [value, setValue] = useState(draft?.text ?? "");
   const [activeCommand, setActiveCommand] = useState(0);
@@ -71,6 +72,12 @@ export default function Composer() {
     }
     barRef.current?.focus();
   }, [pending === null]);
+
+  // 新建会话成功后把焦点交给 composer；组件不判断「是否刚建会话」。
+  useEffect(() => {
+    if (focusComposerNonce === 0) return;
+    inputRef.current?.focus();
+  }, [focusComposerNonce]);
 
   const status = sessions.find((session) => session.session_id === currentSessionId)?.status;
   const running = status === "running";
