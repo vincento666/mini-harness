@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { EventRecord } from "../../src/core/events";
 import {
   collectUsage,
+  latestRate,
   stepSpeeds,
+  turnUsage,
+  usageCsv,
   usageFromResponse,
   windowOccupancy,
 } from "../../src/core/metering";
@@ -164,14 +167,296 @@ describe("stepSpeeds", () => {
     expect(stepSpeeds(records).get("s1")).toEqual({ tokensPerSecond: 5, running: false });
   });
 
-  it("流式中 running=true，流式无速率；compaction 步不参与", () => {
+  it("流式中 running=true，流式无速率；纯 compaction 步不参与", () => {
     const records = [
       record("model/request", 1, { step_id: "s1" }),
       record("model/request", 2, { step_id: "c1", purpose: "compaction" }),
-      response(3, "c1", { input_tokens: 1, output_tokens: 10 }),
+      response(3, "c1", { input_tokens: 1, output_tokens: 10 }, { purpose: "compaction" }),
     ];
     const speeds = stepSpeeds(records);
     expect(speeds.get("s1")).toEqual({ tokensPerSecond: null, running: true });
     expect(speeds.has("c1")).toBe(false);
+  });
+
+  it("同一步先压缩后正式响应时，速率不被压缩整步排除", () => {
+    const records = [
+      record("step/start", 1, { step_id: "s1" }),
+      record("model/request", 2, { step_id: "s1", purpose: "compaction" }),
+      response(3, "s1", { input_tokens: 1, output_tokens: 5 }, { purpose: "compaction" }),
+      record("model/request", 4, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      record("assistant/chunk", 5, { step_id: "s1", type: "text-delta", text: "a" }, "2026-12-10T00:00:01Z"),
+      record("assistant/chunk", 6, { step_id: "s1", type: "text-delta", text: "b" }, "2026-12-10T00:00:03Z"),
+      response(7, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:03Z"),
+    ];
+    expect(stepSpeeds(records).get("s1")).toEqual({ tokensPerSecond: 10, running: false });
+  });
+
+  it("step/end 让无 usage 的步收敛为无速率", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }),
+      record("assistant/chunk", 2, { step_id: "s1", type: "text-delta", text: "a" }),
+      record("step/end", 3, { step_id: "s1", stop_reason: "cancelled" }),
+    ];
+    expect(stepSpeeds(records).get("s1")).toEqual({ tokensPerSecond: null, running: false });
+  });
+});
+
+describe("latestRate", () => {
+  function chunk(seq: number, stepId: string, type: string, ts: string, text = "x"): EventRecord {
+    return record("assistant/chunk", seq, { step_id: stepId, type, text }, ts);
+  }
+
+  it("取最近定稿步的总速率，不估算、不分列时 reasoning/text 为 null", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(2, "s1", "text-delta", "2026-12-10T00:00:01Z"),
+      chunk(3, "s1", "text-delta", "2026-12-10T00:00:03Z"),
+      response(4, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:03Z"),
+    ];
+    expect(latestRate(records)).toEqual({
+      output: 10,
+      reasoning: null,
+      text: null,
+      running: false,
+      step_id: "s1",
+    });
+  });
+
+  it("reasoning_tokens>0 且两类 delta 都有边界时分列", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(2, "s1", "reasoning-delta", "2026-12-10T00:00:00Z"),
+      chunk(3, "s1", "reasoning-delta", "2026-12-10T00:00:01Z"),
+      chunk(4, "s1", "text-delta", "2026-12-10T00:00:02Z"),
+      chunk(5, "s1", "text-delta", "2026-12-10T00:00:04Z"),
+      response(
+        6,
+        "s1",
+        { input_tokens: 1, output_tokens: 10, reasoning_tokens: 4 },
+        {},
+        "2026-12-10T00:00:04Z",
+      ),
+    ];
+    expect(latestRate(records)).toEqual({
+      output: 3,
+      reasoning: 4,
+      text: 3,
+      running: false,
+      step_id: "s1",
+    });
+  });
+
+  it("缺思考 delta 时只给总速率", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(2, "s1", "text-delta", "2026-12-10T00:00:01Z"),
+      chunk(3, "s1", "text-delta", "2026-12-10T00:00:03Z"),
+      response(
+        4,
+        "s1",
+        { input_tokens: 1, output_tokens: 10, reasoning_tokens: 4 },
+        {},
+        "2026-12-10T00:00:03Z",
+      ),
+    ];
+    expect(latestRate(records)).toMatchObject({ output: 5, reasoning: null, text: null });
+  });
+
+  it("流式中 running=true 且速率为 null", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }),
+      chunk(2, "s1", "text-delta", "2026-12-10T00:00:01Z"),
+    ];
+    expect(latestRate(records)).toEqual({
+      output: null,
+      reasoning: null,
+      text: null,
+      running: true,
+      step_id: "s1",
+    });
+  });
+
+  it("取消/失败写 step/end 后收敛为无速率", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }),
+      chunk(2, "s1", "text-delta", "2026-12-10T00:00:01Z"),
+      record("step/end", 3, { step_id: "s1", stop_reason: "provider_error" }),
+    ];
+    expect(latestRate(records)).toEqual({
+      output: null,
+      reasoning: null,
+      text: null,
+      running: false,
+      step_id: "s1",
+    });
+  });
+
+  it("缺 chunk 时退化为 response.ts - request.ts", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      response(2, "s1", { input_tokens: 1, output_tokens: 10 }, {}, "2026-12-10T00:00:02Z"),
+    ];
+    expect(latestRate(records)?.output).toBe(5);
+  });
+
+  it("同一步的压缩记录不排除该步速率", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1", purpose: "compaction" }),
+      response(2, "s1", { input_tokens: 1, output_tokens: 5 }, { purpose: "compaction" }),
+      record("model/request", 3, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(4, "s1", "text-delta", "2026-12-10T00:00:01Z"),
+      chunk(5, "s1", "text-delta", "2026-12-10T00:00:03Z"),
+      response(6, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:03Z"),
+    ];
+    expect(latestRate(records)?.output).toBe(10);
+  });
+
+  it("无 usage 或 output=0 时没有速率", () => {
+    expect(latestRate([])).toBeNull();
+    expect(latestRate([record("model/request", 1, { step_id: "s1" })])).toMatchObject({
+      output: null,
+      running: true,
+    });
+    expect(
+      latestRate([
+        record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+        chunk(2, "s1", "text-delta", "2026-12-10T00:00:01Z"),
+        response(3, "s1", { input_tokens: 1, output_tokens: 0 }, {}, "2026-12-10T00:00:01Z"),
+      ])?.output,
+    ).toBeNull();
+  });
+});
+
+describe("turnUsage", () => {
+  function turnStart(seq: number, turnId: string): EventRecord {
+    return record("turn/start", seq, { turn_id: turnId });
+  }
+  function stepStart(seq: number, stepId: string): EventRecord {
+    return record("step/start", seq, { step_id: stepId });
+  }
+  function turnEnd(seq: number): EventRecord {
+    return record("turn/end", seq, { stop_reason: "model_stop" });
+  }
+
+  it("按轮汇总等于成员步之和", () => {
+    const records = [
+      turnStart(0, "t1"),
+      stepStart(1, "s1"),
+      response(2, "s1", { input_tokens: 10, output_tokens: 3 }),
+      stepStart(3, "s2"),
+      response(4, "s2", { input_tokens: 20, output_tokens: 4 }),
+      turnEnd(5),
+      turnStart(6, "t2"),
+      stepStart(7, "s3"),
+      response(8, "s3", { input_tokens: 5, output_tokens: 6 }),
+      turnEnd(9),
+    ];
+    const turns = turnUsage(records);
+    expect(turns).toHaveLength(2);
+    expect(turns[0]).toMatchObject({
+      turn_id: "t1",
+      index: 1,
+      step_ids: ["s1", "s2"],
+      total: { input_uncached: 30, cache_read: 0, cache_write: 0, output: 7 },
+      complete: true,
+    });
+    expect(turns[1]).toMatchObject({
+      turn_id: "t2",
+      index: 2,
+      total: { input_uncached: 5, cache_read: 0, cache_write: 0, output: 6 },
+      complete: true,
+    });
+  });
+
+  it("缺 usage 的轮标不完整，合计只含已报告步", () => {
+    const turns = turnUsage([
+      turnStart(0, "t1"),
+      stepStart(1, "s1"),
+      response(2, "s1", { input_tokens: 10, output_tokens: 3 }),
+      stepStart(3, "s2"),
+      turnEnd(4),
+    ]);
+    expect(turns[0]).toMatchObject({
+      complete: false,
+      total: { input_uncached: 10, cache_read: 0, cache_write: 0, output: 3 },
+      steps: [{ step_id: "s1" }],
+    });
+    expect(turns[0].step_ids).toEqual(["s1", "s2"]);
+  });
+
+  it("同一步后写替换；压缩同键时被正式响应覆盖", () => {
+    const turns = turnUsage([
+      turnStart(0, "t1"),
+      stepStart(1, "s1"),
+      response(2, "s1", { input_tokens: 7, output_tokens: 2 }, { purpose: "compaction" }),
+      response(3, "s1", { input_tokens: 10, output_tokens: 4 }),
+      response(4, "s1", { input_tokens: 11, output_tokens: 5 }),
+      turnEnd(5),
+    ]);
+    expect(turns[0].total).toEqual({ input_uncached: 11, cache_read: 0, cache_write: 0, output: 5 });
+    expect(turns[0].steps).toHaveLength(1);
+  });
+
+  it("只有压缩响应的步按该步计入一次", () => {
+    const turns = turnUsage([
+      turnStart(0, "t1"),
+      stepStart(1, "s1"),
+      response(2, "s1", { input_tokens: 7, output_tokens: 2 }, { purpose: "compaction" }),
+      turnEnd(3),
+    ]);
+    expect(turns[0].total).toEqual({ input_uncached: 7, cache_read: 0, cache_write: 0, output: 2 });
+    expect(turns[0].complete).toBe(true);
+  });
+
+  it("没有 step/start 的轮不进行账单；孤步响应不归轮", () => {
+    const turns = turnUsage([
+      turnStart(0, "t1"),
+      turnEnd(1),
+      turnStart(2, "t2"),
+      stepStart(3, "s1"),
+      response(4, "orphan", { input_tokens: 99, output_tokens: 1 }),
+    ]);
+    expect(turns).toHaveLength(1);
+    expect(turns[0].turn_id).toBe("t2");
+    expect(turns[0].total).toEqual({ input_uncached: 0, cache_read: 0, cache_write: 0, output: 0 });
+    expect(turns[0].complete).toBe(false);
+  });
+});
+
+describe("usageCsv", () => {
+  const report = collectUsage([
+    response(1, "s1", { input_tokens: 10, output_tokens: 3 }),
+    response(2, "s2", { input_tokens: 20, output_tokens: 4 }),
+  ]);
+  const turns = turnUsage([
+    record("turn/start", 0, { turn_id: "t1" }),
+    record("step/start", 1, { step_id: "s1" }),
+    response(2, "s1", { input_tokens: 10, output_tokens: 3 }),
+    record("turn/end", 3, { stop_reason: "model_stop" }),
+  ]);
+
+  it("固定八列，步→轮→总计", () => {
+    const lines = usageCsv({ sessionId: "sess", report, turns }).split("\n");
+    expect(lines[0]).toBe(
+      "scope,id,index,input_uncached,cache_read,cache_write,output,reasoning",
+    );
+    expect(lines).toHaveLength(1 + 2 + 1 + 1);
+    expect(lines[1]).toBe("step,s1,1,10,0,0,3,0");
+    expect(lines[2]).toBe("step,s2,2,20,0,0,4,0");
+    expect(lines[3]).toBe("turn,t1,1,10,0,0,3,0");
+    expect(lines[4]).toBe("total,sess,,30,0,0,7,0");
+  });
+
+  it("总计取步行之和，不取轮和", () => {
+    const lines = usageCsv({ sessionId: "sess", report, turns }).split("\n");
+    expect(lines[lines.length - 1]).toBe("total,sess,,30,0,0,7,0");
+  });
+
+  it("id 含逗号或引号时按 RFC 4180 转义", () => {
+    const awkward = collectUsage([response(1, 'a,b"c', { input_tokens: 1, output_tokens: 1 })]);
+    const line = usageCsv({ sessionId: 'x,y"z', report: awkward, turns: [] }).split("\n")[1];
+    expect(line).toBe('step,"a,b""c",1,1,0,0,1,0');
+    const total = usageCsv({ sessionId: 'x,y"z', report: awkward, turns: [] }).split("\n")[2];
+    expect(total).toBe('total,"x,y""z",,1,0,0,1,0');
   });
 });
