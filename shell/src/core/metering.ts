@@ -150,88 +150,294 @@ function tsOf(record: EventRecord): number {
   return Date.parse(record.ts);
 }
 
-interface StepBounds {
+interface StepState {
   requestTs: number | null;
   responseTs: number | null;
   firstChunkTs: number | null;
   lastChunkTs: number | null;
+  firstTextTs: number | null;
+  lastTextTs: number | null;
+  firstReasoningTs: number | null;
+  lastReasoningTs: number | null;
   output: number;
+  reasoning: number;
   finalized: boolean;
+  lastSeq: number;
 }
 
-/** 每个非 compaction step 的末速率；流式中 running=true 且速率为 null。 */
-export function stepSpeeds(records: readonly EventRecord[]): Map<string, StepSpeed> {
-  const bounds = new Map<string, StepBounds>();
-  const compactionSteps = new Set<string>();
-  const ensure = (stepId: string): StepBounds => {
-    let entry = bounds.get(stepId);
-    if (entry === undefined) {
-      entry = {
-        requestTs: null,
-        responseTs: null,
-        firstChunkTs: null,
-        lastChunkTs: null,
-        output: 0,
-        finalized: false,
-      };
-      bounds.set(stepId, entry);
-    }
-    return entry;
-  };
+function stateOf(states: Map<string, StepState>, stepId: string): StepState {
+  let entry = states.get(stepId);
+  if (entry === undefined) {
+    entry = {
+      requestTs: null,
+      responseTs: null,
+      firstChunkTs: null,
+      lastChunkTs: null,
+      firstTextTs: null,
+      lastTextTs: null,
+      firstReasoningTs: null,
+      lastReasoningTs: null,
+      output: 0,
+      reasoning: 0,
+      finalized: false,
+      lastSeq: -1,
+    };
+    states.set(stepId, entry);
+  }
+  return entry;
+}
 
+function touch(entry: StepState, record: EventRecord): void {
+  entry.lastSeq = Math.max(entry.lastSeq, record.seq);
+}
+
+function isCompaction(record: EventRecord): boolean {
+  return record.payload.purpose === "compaction";
+}
+
+function isDelta(record: EventRecord, type: string, text: unknown): boolean {
+  return record.payload.type === type && typeof text === "string" && text !== "";
+}
+
+/**
+ * 单次遍历收集每步的边界。压缩只跳过记录本身：内核里压缩请求/响应复用当前步的
+ * `step_id`，按步排除会连带丢掉该步自己的 delta 与正式响应。
+ */
+function walkSteps(records: readonly EventRecord[]): Map<string, StepState> {
+  const states = new Map<string, StepState>();
   for (const record of records) {
     const stepId = record.payload.step_id;
     if (typeof stepId !== "string") continue;
     if (record.type === "model/request") {
-      if (record.payload.purpose === "compaction") {
-        compactionSteps.add(stepId);
-        continue;
-      }
-      const entry = ensure(stepId);
+      if (isCompaction(record)) continue;
+      const entry = stateOf(states, stepId);
+      touch(entry, record);
       if (entry.requestTs === null) entry.requestTs = tsOf(record);
       continue;
     }
     if (record.type === "assistant/chunk") {
-      if (compactionSteps.has(stepId)) continue;
-      const entry = ensure(stepId);
+      const entry = stateOf(states, stepId);
+      touch(entry, record);
       const ts = tsOf(record);
       if (!Number.isFinite(ts)) continue;
       if (entry.firstChunkTs === null) entry.firstChunkTs = ts;
       entry.lastChunkTs = ts;
+      if (isDelta(record, "text-delta", record.payload.text)) {
+        if (entry.firstTextTs === null) entry.firstTextTs = ts;
+        entry.lastTextTs = ts;
+      } else if (isDelta(record, "reasoning-delta", record.payload.text)) {
+        if (entry.firstReasoningTs === null) entry.firstReasoningTs = ts;
+        entry.lastReasoningTs = ts;
+      }
       continue;
     }
     if (record.type === "model/response") {
-      if (record.payload.purpose === "compaction" || compactionSteps.has(stepId)) {
-        compactionSteps.add(stepId);
-        continue;
-      }
+      if (isCompaction(record)) continue;
+      const entry = stateOf(states, stepId);
+      touch(entry, record);
       const usage = usageFromResponse(record.payload);
-      if (usage === null) continue;
-      const entry = ensure(stepId);
       entry.responseTs = tsOf(record);
-      entry.output = usage.output;
       entry.finalized = true;
+      if (usage !== null) {
+        entry.output = usage.output;
+        entry.reasoning = reasoningOf(record.payload);
+      }
+      continue;
+    }
+    if (record.type === "step/end") {
+      const entry = states.get(stepId);
+      if (entry !== undefined) {
+        entry.finalized = true;
+        touch(entry, record);
+      }
     }
   }
+  return states;
+}
 
+function secondsBetween(first: number | null, last: number | null): number {
+  if (first === null || last === null) return 0;
+  return (last - first) / 1000;
+}
+
+/** 每个步的末速率；流式中 running=true 且速率为 null。纯压缩事务不产出条目。 */
+export function stepSpeeds(records: readonly EventRecord[]): Map<string, StepSpeed> {
   const speeds = new Map<string, StepSpeed>();
-  for (const [stepId, entry] of bounds) {
+  for (const [stepId, entry] of walkSteps(records)) {
     if (!entry.finalized) {
       speeds.set(stepId, { tokensPerSecond: null, running: true });
       continue;
     }
-    const first =
-      entry.firstChunkTs !== null && entry.lastChunkTs !== null
-        ? entry.firstChunkTs
-        : entry.requestTs;
-    const last =
-      entry.firstChunkTs !== null && entry.lastChunkTs !== null
-        ? entry.lastChunkTs
-        : entry.responseTs;
-    const seconds = first === null || last === null ? 0 : (last - first) / 1000;
+    const first = entry.firstChunkTs ?? entry.requestTs;
+    const last = entry.lastChunkTs ?? entry.responseTs;
+    const seconds = secondsBetween(first, last);
     const tokensPerSecond =
       entry.output > 0 && seconds > 0 ? Math.round(entry.output / seconds) : null;
     speeds.set(stepId, { tokensPerSecond, running: false });
   }
   return speeds;
+}
+
+export interface RateView {
+  /** 最近一个定稿步的总输出速率；不可算时为 null。 */
+  output: number | null;
+  /** 思考速率；只有 reasoning_tokens>0 且思考/正文两类 delta 都有首末边界时才非 null。 */
+  reasoning: number | null;
+  /** 正文速率；与 reasoning 同时非 null 才表示分列。 */
+  text: number | null;
+  running: boolean;
+  step_id: string | null;
+}
+
+/** composer 常驻速率：最近一个定稿步；流式中只给 running。 */
+export function latestRate(records: readonly EventRecord[]): RateView | null {
+  let latest: [string, StepState] | null = null;
+  for (const entry of walkSteps(records)) {
+    if (latest === null || entry[1].lastSeq > latest[1].lastSeq) latest = entry;
+  }
+  if (latest === null) return null;
+  const [stepId, entry] = latest;
+  if (!entry.finalized) {
+    return { output: null, reasoning: null, text: null, running: true, step_id: stepId };
+  }
+  const totalSeconds = secondsBetween(
+    entry.firstChunkTs ?? entry.requestTs,
+    entry.lastChunkTs ?? entry.responseTs,
+  );
+  const output =
+    entry.output > 0 && totalSeconds > 0 ? Math.round(entry.output / totalSeconds) : null;
+  let reasoning: number | null = null;
+  let text: number | null = null;
+  if (entry.reasoning > 0) {
+    const reasoningSeconds = secondsBetween(entry.firstReasoningTs, entry.lastReasoningTs);
+    const textSeconds = secondsBetween(entry.firstTextTs, entry.lastTextTs);
+    if (reasoningSeconds > 0 && textSeconds > 0) {
+      reasoning = Math.round(entry.reasoning / reasoningSeconds);
+      text = Math.round(Math.max(entry.output - entry.reasoning, 0) / textSeconds);
+    }
+  }
+  return { output, reasoning, text, running: false, step_id: stepId };
+}
+
+export interface TurnUsage {
+  turn_id: string;
+  /** 1-based，按 `turn/start` 出现顺序。 */
+  index: number;
+  step_ids: string[];
+  steps: StepUsage[];
+  total: Usage;
+  reasoning: number;
+  /** 该轮每个 `step/start` 都有响应；压缩没有独立 step/start，不参与。 */
+  complete: boolean;
+}
+
+interface TurnDraft {
+  turn_id: string;
+  index: number;
+  step_ids: string[];
+  per_step: Map<string, StepUsage>;
+}
+
+/** 按轮汇总：以 `turn/start` 分轮、`step_id` 归步，同键后写替换（与 `collectUsage` 同构）。 */
+export function turnUsage(records: readonly EventRecord[]): TurnUsage[] {
+  const drafts: TurnDraft[] = [];
+  const owner = new Map<string, TurnDraft | null>();
+  let current: TurnDraft | null = null;
+  for (const record of records) {
+    if (record.type === "turn/start") {
+      const raw = record.payload.turn_id;
+      const turnId = typeof raw === "string" && raw !== "" ? raw : `#${drafts.length + 1}`;
+      current = {
+        turn_id: turnId,
+        index: drafts.length + 1,
+        step_ids: [],
+        per_step: new Map(),
+      };
+      drafts.push(current);
+      continue;
+    }
+    if (record.type === "step/start") {
+      const stepId = record.payload.step_id;
+      if (typeof stepId !== "string") continue;
+      owner.set(stepId, current);
+      if (current !== null) current.step_ids.push(stepId);
+      continue;
+    }
+    if (record.type !== "model/response") continue;
+    const stepId = record.payload.step_id;
+    if (typeof stepId !== "string") continue;
+    const usage = usageFromResponse(record.payload);
+    if (usage === null) continue;
+    const turn = owner.get(stepId);
+    if (turn === null || turn === undefined) continue;
+    turn.per_step.set(stepId, {
+      step_id: stepId,
+      usage,
+      reasoning: reasoningOf(record.payload),
+    });
+  }
+  return drafts
+    .filter((draft) => draft.step_ids.length > 0)
+    .map((draft) => {
+      const steps = draft.step_ids
+        .map((stepId) => draft.per_step.get(stepId))
+        .filter((step): step is StepUsage => step !== undefined);
+      let total = ZERO;
+      let reasoning = 0;
+      for (const step of steps) {
+        total = plus(total, step.usage);
+        reasoning += step.reasoning;
+      }
+      return {
+        turn_id: draft.turn_id,
+        index: draft.index,
+        step_ids: draft.step_ids,
+        steps,
+        total,
+        reasoning,
+        complete: steps.length === draft.step_ids.length,
+      };
+    });
+}
+
+export interface CsvInput {
+  sessionId: string;
+  report: UsageReport;
+  turns: readonly TurnUsage[];
+}
+
+function csvCell(value: string): string {
+  return /[",\n\r]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+function csvRow(
+  scope: string,
+  id: string,
+  index: string,
+  usage: Usage,
+  reasoning: number,
+): string {
+  return [
+    scope,
+    csvCell(id),
+    index,
+    String(usage.input_uncached),
+    String(usage.cache_read),
+    String(usage.cache_write),
+    String(usage.output),
+    String(reasoning),
+  ].join(",");
+}
+
+/** 固定八列；步→轮→总计。总计取全部步行之和（含孤步），不取轮和。 */
+export function usageCsv(input: CsvInput): string {
+  const rows = ["scope,id,index,input_uncached,cache_read,cache_write,output,reasoning"];
+  input.report.steps.forEach((step, position) => {
+    rows.push(csvRow("step", step.step_id, String(position + 1), step.usage, step.reasoning));
+  });
+  for (const turn of input.turns) {
+    rows.push(csvRow("turn", turn.turn_id, String(turn.index), turn.total, turn.reasoning));
+  }
+  rows.push(csvRow("total", input.sessionId, "", input.report.total, input.report.reasoning));
+  return rows.join("\n");
 }

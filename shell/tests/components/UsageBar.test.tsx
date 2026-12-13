@@ -5,31 +5,38 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { EventRecord } from "../../src/core/events";
 import UsageBar from "../../src/components/UsageBar";
 
-function record(type: string, seq: number, payload: Record<string, unknown>): EventRecord {
-  return { schema_version: 2, type, session_id: "s", seq, ts: "2026-12-10T00:00:00Z", payload };
+function record(
+  type: string,
+  seq: number,
+  payload: Record<string, unknown>,
+  ts = "2026-12-10T00:00:00Z",
+): EventRecord {
+  return { schema_version: 2, type, session_id: "s", seq, ts, payload };
 }
 
 function usage(seq: number, buckets: Record<string, number>): EventRecord {
   return record("model/response", seq, { step_id: `s${seq}`, usage: buckets });
 }
 
+function bar(records: EventRecord[], foldedTurns = 0) {
+  return <UsageBar records={records} sessionId="sess-1" foldedTurns={foldedTurns} />;
+}
+
 describe("UsageBar", () => {
   afterEach(cleanup);
 
   it("无 usage 时显示 —，不渲染占用条", () => {
-    render(<UsageBar records={[record("model/request", 1, { step_id: "s1" })]} />);
+    render(bar([record("model/request", 1, { step_id: "s1" })]));
     expect(screen.getByTestId("usage-empty")).toHaveTextContent("—");
     expect(screen.queryByTestId("usage-occupancy")).toBeNull();
   });
 
-  it("四桶分列并附 reasoning 子集提示，展开显示逐 step", async () => {
+  it("四桶分列并附 reasoning 子集提示，点开显示账单", async () => {
     render(
-      <UsageBar
-        records={[
-          usage(1, { input_tokens: 10, cache_read_tokens: 20, cache_write_tokens: 3, output_tokens: 5, reasoning_tokens: 2 }),
-          usage(2, { input_tokens: 1, output_tokens: 2 }),
-        ]}
-      />,
+      bar([
+        usage(1, { input_tokens: 10, cache_read_tokens: 20, cache_write_tokens: 3, output_tokens: 5, reasoning_tokens: 2 }),
+        usage(2, { input_tokens: 1, output_tokens: 2 }),
+      ]),
     );
     expect(screen.getByTestId("usage-input")).toHaveTextContent("11");
     expect(screen.getByTestId("usage-cache-read")).toHaveTextContent("20");
@@ -37,7 +44,8 @@ describe("UsageBar", () => {
     expect(screen.getByTestId("usage-output")).toHaveTextContent("7");
     expect(screen.getByTestId("usage-reasoning")).toHaveTextContent("2");
     await userEvent.click(screen.getByTestId("usage-toggle"));
-    expect(screen.getByTestId("usage-steps")).toHaveTextContent("s1");
+    expect(screen.getByTestId("usage-bill")).toBeInTheDocument();
+    expect(screen.getAllByTestId("usage-bill-step")[0]).toHaveTextContent("s1");
   });
 
   it("窗口阈值：80 正常、81 琥珀、96 红并提示超窗风险；reserve 线在 reserve/window", () => {
@@ -45,13 +53,85 @@ describe("UsageBar", () => {
       record("session/start", 0, { window: 1000, reserve: 100 }),
       usage(1, { input_tokens: used }),
     ];
-    const { rerender } = render(<UsageBar records={records(800)} />);
+    const { rerender } = render(bar(records(800)));
     expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "normal");
-    rerender(<UsageBar records={records(810)} />);
+    rerender(bar(records(810)));
     expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "amber");
-    rerender(<UsageBar records={records(960)} />);
+    rerender(bar(records(960)));
     expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "red");
     expect(screen.getByTestId("occupancy-risk")).toHaveTextContent("超窗风险");
     expect(screen.getByTestId("reserve-line").style.left).toBe("10%");
+  });
+
+  it("占用条 title 同时给出已用、window、reserve", () => {
+    render(
+      bar([
+        record("session/start", 0, { window: 128000, reserve: 8192 }),
+        usage(1, { input_tokens: 9600 }),
+      ]),
+    );
+    expect(screen.getByTestId("usage-occupancy")).toHaveAttribute(
+      "title",
+      "已用 9600 / window 128000 / reserve 8192 token",
+    );
+  });
+
+  it("流式中显示 …，定稿后显示速率", () => {
+    const streaming = [
+      record("model/request", 1, { step_id: "s1" }),
+      record("assistant/chunk", 2, { step_id: "s1", type: "text-delta", text: "a" }, "2026-12-10T00:00:01Z"),
+    ];
+    const { rerender } = render(bar(streaming));
+    expect(screen.getByTestId("usage-rate")).toHaveTextContent("…");
+    expect(screen.getByTestId("usage-rate")).toHaveAttribute("data-state", "running");
+    rerender(
+      bar([
+        ...streaming,
+        record("assistant/chunk", 3, { step_id: "s1", type: "text-delta", text: "b" }, "2026-12-10T00:00:03Z"),
+        record(
+          "model/response",
+          4,
+          { step_id: "s1", usage: { input_tokens: 1, output_tokens: 20 } },
+          "2026-12-10T00:00:03Z",
+        ),
+      ]),
+    );
+    expect(screen.getByTestId("usage-rate")).toHaveTextContent("10 tok/s");
+    expect(screen.getByTestId("usage-rate")).toHaveAttribute("data-state", "settled");
+  });
+
+  it("有 reasoning 边界时分列", () => {
+    render(
+      bar([
+        record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+        record("assistant/chunk", 2, { step_id: "s1", type: "reasoning-delta", text: "t" }, "2026-12-10T00:00:00Z"),
+        record("assistant/chunk", 3, { step_id: "s1", type: "reasoning-delta", text: "t" }, "2026-12-10T00:00:01Z"),
+        record("assistant/chunk", 4, { step_id: "s1", type: "text-delta", text: "a" }, "2026-12-10T00:00:02Z"),
+        record("assistant/chunk", 5, { step_id: "s1", type: "text-delta", text: "b" }, "2026-12-10T00:00:04Z"),
+        record(
+          "model/response",
+          6,
+          { step_id: "s1", usage: { input_tokens: 1, output_tokens: 10, reasoning_tokens: 4 } },
+          "2026-12-10T00:00:04Z",
+        ),
+      ]),
+    );
+    expect(screen.getByTestId("usage-rate")).toHaveTextContent("思考 4 tok/s · 正文 3 tok/s");
+  });
+
+  it("定稿但无 usage 时不显示速率", () => {
+    render(
+      bar([
+        record("model/request", 1, { step_id: "s1" }),
+        record("assistant/chunk", 2, { step_id: "s1", type: "text-delta", text: "a" }),
+        record("step/end", 3, { step_id: "s1", stop_reason: "cancelled" }),
+      ]),
+    );
+    expect(screen.queryByTestId("usage-rate")).toBeNull();
+  });
+
+  it("分页时显示窗口合计注记", () => {
+    render(bar([usage(1, { input_tokens: 1, output_tokens: 2 })], 3));
+    expect(screen.getByTestId("usage-folded")).toHaveTextContent("已折叠 3 轮");
   });
 });

@@ -10,6 +10,7 @@ import {
   isSnapshot,
   isStreamEnd,
   parseFrame,
+  type EventRecord,
   type Frame,
   type Snapshot,
 } from "../core/events";
@@ -223,6 +224,37 @@ export interface HistoryReplayOptions {
   signal: AbortSignal;
   onFrame: (frame: Frame) => void;
   onConnection: (state: ConnectionState) => void;
+}
+
+/**
+ * 原始事件日志导出：读 `/history/events?from=0` 的整份 durable 记录，读完
+ * `stream/end` 即止。与 `replayHistory` 共用端点，但不碰当前活流/游标/回放状态。
+ */
+export async function fetchHistoryRecords(
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<EventRecord[]> {
+  const response = await request(
+    `/sessions/${encodeURIComponent(sessionId)}/history/events?from=0`,
+    { headers: { Accept: "text/event-stream" }, signal },
+  );
+  if (!response.ok) throw await responseError(response);
+  const records: EventRecord[] = [];
+  let ended = false;
+  for await (const sse of readSse(response)) {
+    const frame = parseFrame(sse.id, sse.event, sse.data);
+    if (frame === null) continue;
+    if (frame.kind === "durable") {
+      records.push(frame.record);
+      continue;
+    }
+    if (frame.type === "stream/end") {
+      ended = true;
+      break;
+    }
+  }
+  if (!ended) throw new Error("history stream ended without stream/end");
+  return records;
 }
 
 export async function replayHistory(

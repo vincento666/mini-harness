@@ -3,7 +3,7 @@ import {
   initialConnection,
   type ConnectionState,
 } from "../core/connection";
-import type { Frame } from "../core/events";
+import type { EventRecord, Frame } from "../core/events";
 import { reconcilePending, type PendingMessage } from "../core/pending";
 import { initialProjection, reduce, type ProjectionState } from "../core/reduce";
 import { snapshotRows, type Baseline } from "../core/transcript";
@@ -20,6 +20,7 @@ import {
 } from "../core/workspaces";
 import {
   connectLiveSession,
+  fetchHistoryRecords,
   listCommands,
   listSessions,
   loadSnapshot,
@@ -155,6 +156,7 @@ interface AppState {
   runCommand: (text: string) => Promise<"done" | "queued" | "unknown" | "error" | "no-session">;
   cancelTurn: () => Promise<"cancelled" | "idle" | "error" | "no-session">;
   resumeSession: (sessionId: string) => Promise<"ok" | "busy" | "not-found" | "error" | "no-session">;
+  exportEventLog: (sessionId: string) => Promise<readonly EventRecord[]>;
   selectTool: (callId: string | null) => void;
   startReplay: () => void;
   stopReplay: () => void;
@@ -640,6 +642,11 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       set({ commandsError: "命令目录不可用" });
     }
+  },
+
+  async exportEventLog(sessionId) {
+    const controller = new AbortController();
+    return fetchHistoryRecords(sessionId, controller.signal);
   },
 
   async runCommand(text) {

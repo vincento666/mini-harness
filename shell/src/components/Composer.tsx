@@ -182,7 +182,11 @@ export default function Composer() {
 
   return (
     <div className="border-t border-neutral-800 p-3">
-      <UsageBar records={usageRecords} />
+      <UsageBar
+        records={usageRecords}
+        sessionId={currentSessionId}
+        foldedTurns={projection.foldedTurns}
+      />
       {replay.active ? (
         <p data-testid="replay-composer-note" className="pb-2 text-xs text-amber-400">
           回放中，发送已禁用

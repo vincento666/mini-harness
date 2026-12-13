@@ -1,9 +1,13 @@
 import { useMemo, useState } from "react";
 import type { EventRecord } from "../core/events";
-import { collectUsage, windowOccupancy } from "../core/metering";
+import { collectUsage, latestRate, windowOccupancy } from "../core/metering";
+import { useAppStore } from "../stores/app";
+import UsageBillPanel from "./UsageBillPanel";
 
 interface Props {
   records: readonly EventRecord[];
+  sessionId: string | null;
+  foldedTurns: number;
 }
 
 const LEVEL_CLASS: Record<string, string> = {
@@ -12,9 +16,26 @@ const LEVEL_CLASS: Record<string, string> = {
   red: "bg-red-500",
 };
 
-export default function UsageBar({ records }: Props) {
+function RateText({ records }: { records: readonly EventRecord[] }) {
+  const rate = useMemo(() => latestRate(records), [records]);
+  if (rate === null) return null;
+  if (!rate.running && rate.output === null) return null;
+  const text = rate.running
+    ? "…"
+    : rate.reasoning !== null && rate.text !== null
+      ? `思考 ${rate.reasoning} tok/s · 正文 ${rate.text} tok/s`
+      : `${rate.output} tok/s`;
+  return (
+    <span data-testid="usage-rate" data-state={rate.running ? "running" : "settled"}>
+      {text}
+    </span>
+  );
+}
+
+export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
   const report = useMemo(() => collectUsage(records), [records]);
   const occupancy = useMemo(() => windowOccupancy(records), [records]);
+  const exportEventLog = useAppStore((state) => state.exportEventLog);
   const [open, setOpen] = useState(false);
 
   return (
@@ -30,7 +51,7 @@ export default function UsageBar({ records }: Props) {
           type="button"
           data-testid="usage-toggle"
           className="flex flex-wrap items-center gap-x-3 py-1 text-left hover:text-neutral-300"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => setOpen(true)}
         >
           <span>
             输入 <span data-testid="usage-input">{report.total.input_uncached}</span>
@@ -50,13 +71,19 @@ export default function UsageBar({ records }: Props) {
         </button>
       )}
 
+      <RateText records={records} />
+
+      {foldedTurns > 0 ? (
+        <span data-testid="usage-folded">窗口合计 · 已折叠 {foldedTurns} 轮</span>
+      ) : null}
+
       {occupancy === null ? null : (
         <div className="flex min-w-[10rem] flex-1 items-center gap-2">
           <div
             data-testid="usage-occupancy"
             data-level={occupancy.level}
             data-ratio={occupancy.ratio}
-            title={`${occupancy.used} / ${occupancy.limit} token`}
+            title={`已用 ${occupancy.used} / window ${occupancy.limit} / reserve ${occupancy.reserve} token`}
             className="relative h-1.5 flex-1 rounded bg-neutral-800"
           >
             <div
@@ -77,15 +104,14 @@ export default function UsageBar({ records }: Props) {
         </div>
       )}
 
-      {open && report.hasUsage ? (
-        <div data-testid="usage-steps" className="w-full space-y-0.5 text-neutral-600">
-          {report.steps.map((step) => (
-            <div key={step.step_id}>
-              {step.step_id}：{step.usage.input_uncached} / {step.usage.cache_read} /{" "}
-              {step.usage.cache_write} / {step.usage.output}
-            </div>
-          ))}
-        </div>
+      {open ? (
+        <UsageBillPanel
+          records={records}
+          sessionId={sessionId}
+          foldedTurns={foldedTurns}
+          exportEventLog={exportEventLog}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </div>
   );

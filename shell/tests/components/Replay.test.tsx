@@ -126,8 +126,22 @@ describe("回放", () => {
     expect(useAppStore.getState().projection.records.map((item) => item.seq)).toContain(6);
   });
 
-  it("回放中 composer 禁用并说明原因", () => {
+  it("回放中计量只统计游标前缀", () => {
     reset(seed());
+    act(() => {
+      useAppStore.setState({ replay: { active: true, cursor: 4, speed: 1 } });
+    });
+    render(<Composer />);
+    expect(screen.getByTestId("usage-empty")).toBeInTheDocument();
+
+    act(() => {
+      useAppStore.setState({ replay: { active: true, cursor: 5, speed: 1 } });
+    });
+    expect(screen.getByTestId("usage-input")).toHaveTextContent("1");
+    expect(screen.getByTestId("usage-output")).toHaveTextContent("1");
+  });
+
+  it("回放中 composer 禁用并说明原因", () => {    reset(seed());
     useAppStore.setState({ replay: { active: true, cursor: 2, speed: 2 } });
     render(<Composer />);
     expect(screen.getByTestId("composer-input")).toBeDisabled();
