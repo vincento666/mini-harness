@@ -1,0 +1,24 @@
+{"schema_version": 2, "type": "session/start", "session_id": "fedcba9876543210fedcba9876543210", "seq": 0, "ts": "2026-12-10T00:00:00Z", "payload": {"entry": "chat", "workspace": "/tmp/s5-accounting", "provider": "mock", "model": "mock", "window": 128000, "reserve": 8192, "sandbox": "workspace-write", "approval": "ask", "tools": [], "goal_policy": "v2"}}
+{"schema_version": 2, "type": "user/message", "session_id": "fedcba9876543210fedcba9876543210", "seq": 1, "ts": "2026-12-10T00:00:01Z", "payload": {"blocks": [{"type": "text", "text": "算账"}], "source": "user"}}
+{"schema_version": 2, "type": "turn/start", "session_id": "fedcba9876543210fedcba9876543210", "seq": 2, "ts": "2026-12-10T00:00:02Z", "payload": {"turn_id": "t1"}}
+{"schema_version": 2, "type": "step/start", "session_id": "fedcba9876543210fedcba9876543210", "seq": 3, "ts": "2026-12-10T00:00:03Z", "payload": {"step_id": "s1"}}
+{"schema_version": 2, "type": "model/request", "session_id": "fedcba9876543210fedcba9876543210", "seq": 4, "ts": "2026-12-10T00:00:04Z", "payload": {"step_id": "s1"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "fedcba9876543210fedcba9876543210", "seq": 5, "ts": "2026-12-10T00:00:05Z", "payload": {"step_id": "s1", "block_index": 0, "type": "block-start", "kind": "text"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "fedcba9876543210fedcba9876543210", "seq": 6, "ts": "2026-12-10T00:00:10Z", "payload": {"step_id": "s1", "block_index": 0, "type": "text-delta", "text": "第一轮"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "fedcba9876543210fedcba9876543210", "seq": 7, "ts": "2026-12-10T00:00:12Z", "payload": {"step_id": "s1", "block_index": 0, "type": "block-end"}}
+{"schema_version": 2, "type": "model/response", "session_id": "fedcba9876543210fedcba9876543210", "seq": 8, "ts": "2026-12-10T00:00:12Z", "payload": {"step_id": "s1", "usage": {"input_tokens": 20, "output_tokens": 20}}}
+{"schema_version": 2, "type": "step/end", "session_id": "fedcba9876543210fedcba9876543210", "seq": 9, "ts": "2026-12-10T00:00:12Z", "payload": {"step_id": "s1", "stop_reason": "model_stop"}}
+{"schema_version": 2, "type": "turn/end", "session_id": "fedcba9876543210fedcba9876543210", "seq": 10, "ts": "2026-12-10T00:00:13Z", "payload": {"steps": 1, "tool_calls": 0}}
+{"schema_version": 2, "type": "user/message", "session_id": "fedcba9876543210fedcba9876543210", "seq": 11, "ts": "2026-12-10T00:00:14Z", "payload": {"blocks": [{"type": "text", "text": "继续"}], "source": "user"}}
+{"schema_version": 2, "type": "turn/start", "session_id": "fedcba9876543210fedcba9876543210", "seq": 12, "ts": "2026-12-10T00:00:15Z", "payload": {"turn_id": "t2"}}
+{"schema_version": 2, "type": "step/start", "session_id": "fedcba9876543210fedcba9876543210", "seq": 13, "ts": "2026-12-10T00:00:16Z", "payload": {"step_id": "s2"}}
+{"schema_version": 2, "type": "model/request", "session_id": "fedcba9876543210fedcba9876543210", "seq": 14, "ts": "2026-12-10T00:00:17Z", "payload": {"step_id": "s2"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "fedcba9876543210fedcba9876543210", "seq": 15, "ts": "2026-12-10T00:00:20Z", "payload": {"step_id": "s2", "block_index": 0, "type": "reasoning-delta", "text": "想"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "fedcba9876543210fedcba9876543210", "seq": 16, "ts": "2026-12-10T00:00:21Z", "payload": {"step_id": "s2", "block_index": 0, "type": "reasoning-delta", "text": "好了"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "fedcba9876543210fedcba9876543210", "seq": 17, "ts": "2026-12-10T00:00:22Z", "payload": {"step_id": "s2", "block_index": 1, "type": "block-start", "kind": "text"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "fedcba9876543210fedcba9876543210", "seq": 18, "ts": "2026-12-10T00:00:22Z", "payload": {"step_id": "s2", "block_index": 1, "type": "text-delta", "text": "第二"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "fedcba9876543210fedcba9876543210", "seq": 19, "ts": "2026-12-10T00:00:24Z", "payload": {"step_id": "s2", "block_index": 1, "type": "text-delta", "text": "轮"}}
+{"schema_version": 2, "type": "model/response", "session_id": "fedcba9876543210fedcba9876543210", "seq": 20, "ts": "2026-12-10T00:00:24Z", "payload": {"step_id": "s2", "usage": {"input_tokens": 10, "output_tokens": 10, "reasoning_tokens": 4}}}
+{"schema_version": 2, "type": "step/end", "session_id": "fedcba9876543210fedcba9876543210", "seq": 21, "ts": "2026-12-10T00:00:24Z", "payload": {"step_id": "s2", "stop_reason": "model_stop"}}
+{"schema_version": 2, "type": "turn/end", "session_id": "fedcba9876543210fedcba9876543210", "seq": 22, "ts": "2026-12-10T00:00:25Z", "payload": {"steps": 1, "tool_calls": 0}}
+{"schema_version": 2, "type": "session/end", "session_id": "fedcba9876543210fedcba9876543210", "seq": 23, "ts": "2026-12-10T00:00:26Z", "payload": {}}

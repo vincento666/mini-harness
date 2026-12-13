@@ -21,6 +21,8 @@ export default defineConfig({
         `rm -rf .e2e && mkdir -p .e2e/ws-default .e2e/sessions && ` +
         `cp e2e/fixtures/0123456789abcdef0123456789abcdef.jsonl ` +
         `.e2e/sessions/0123456789abcdef0123456789abcdef.jsonl && ` +
+        `cp e2e/fixtures/accounting.jsonl ` +
+        `.e2e/sessions/fedcba9876543210fedcba9876543210.jsonl && ` +
         `cp e2e/fixtures/v1-attempt.jsonl ` +
         `.e2e/sessions/feedfacefeedfacefeedfacefeedface.jsonl && ` +
         `MINIHNS_HOST_TOKEN=${HOST_TOKEN} ` +
