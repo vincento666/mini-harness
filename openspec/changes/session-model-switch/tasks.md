@@ -4,9 +4,9 @@
 
 ## 1. `model/request` 携带选择（seam ① 回合循环 + ④ 日志）
 
-- [ ] 1.1 普通步的 `model/request` 追加 `provider` / `model` / `base_url` / `api_key_env` / `window` / `reserve`（mock 带 `fixture`），值取自该步的 `env` 而不是 `session/start`；先红 → 转绿
-- [ ] 1.2 `purpose: compaction` 与请求级压缩后的重试步同样带全这组字段；mock 的 `model` / `base_url` / `api_key_env` 是 `null`；先红 → 转绿
-- [ ] 1.3 旧日志（`model/request` 无这些字段）`fold` / `replay` / 预算结果不变；新字段不进折叠、不进模型消息；先红 → 转绿
+- [x] 1.1 普通步的 `model/request` 追加 `provider` / `model` / `base_url` / `api_key_env` / `window` / `reserve`（mock 带 `fixture`），值取自该步的 `env` 而不是 `session/start`；先红 → 转绿
+- [x] 1.2 `purpose: compaction` 与请求级压缩后的重试步同样带全这组字段；mock 的 `model` / `base_url` / `api_key_env` 是 `null`；先红 → 转绿
+- [x] 1.3 旧日志（`model/request` 无这些字段）`fold` / `replay` / 预算结果不变；新字段不进折叠、不进模型消息；先红 → 转绿
 
 判据：三处请求字段逐项断言；密钥值不出现在日志；同一会话两次请求的 `provider/model` 可不同。
 

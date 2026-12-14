@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from mini_harness.config import build_registry
+from mini_harness.context.budget import budget_reading
 from mini_harness.events import EventLog, EventRecord
 from mini_harness.events.fold import (
     _FOLD_CACHE,
@@ -116,6 +117,47 @@ def test_a_log_without_the_platform_facts_keeps_the_old_header() -> None:
     assert "运行环境" not in content
     assert "dir" not in content
     assert "Get-Content" not in content
+
+
+def test_selection_fields_on_model_request_never_reach_the_model_messages() -> None:
+    """选择字段是日志事实，不是对话内容：带与不带它们折叠出同一份 messages 与预算读数。
+
+    这也覆盖「旧记录缺这组字段是合法历史」：`base` 就是改动前的形状，折叠不因它失败。
+    """
+    base = [
+        _rec(0, "session/start", {}),
+        _rec(1, "step/start", {"step_id": "t1"}),
+        _rec(2, "model/request", {"step_id": "t1", "tools": []}),
+        _rec(
+            3,
+            "model/response",
+            {"step_id": "t1", "content": "hi", "tool_calls": [], "finish_reason": "stop"},
+        ),
+        _rec(4, "step/end", {"step_id": "t1", "stop_reason": "MODEL_COMPLETED"}),
+    ]
+    selected = [
+        record
+        if record.type != "model/request"
+        else _rec(
+            2,
+            "model/request",
+            {
+                **record.payload,
+                "provider": "deepseek",
+                "model": "deepseek-chat",
+                "base_url": "https://api.deepseek.com",
+                "api_key_env": "DEEPSEEK_API_KEY",
+                "window": 64000,
+                "reserve": 2048,
+            },
+        )
+        for record in base
+    ]
+
+    assert fold(selected).messages == fold(base).messages
+    assert budget_reading(selected, fold(selected).messages) == budget_reading(
+        base, fold(base).messages
+    )
 
 
 def test_the_current_policy_version_has_a_text() -> None:

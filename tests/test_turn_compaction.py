@@ -17,7 +17,7 @@ from mini_harness.events.fold import (
     assembly_points,
     fold,
 )
-from mini_harness.loop import ENTRY_RUN, run_turn, start_session
+from mini_harness.loop import ENTRY_RUN, ProviderEndpoint, run_turn, start_session
 from mini_harness.provider import FixtureProvider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, ToolSpec
 from mini_harness.tools import ToolRegistry
@@ -143,6 +143,36 @@ async def test_the_summary_call_is_marked_and_gets_no_tools(tmp_path: Path) -> N
     assert [record.payload["step_id"] for record in marked] == ["t2", "t2"]
     assert marked[0].payload["tools"] == []
     assert marked[1].payload["content"] == SUMMARY_TEXT
+
+
+async def test_the_summary_request_records_the_selection_it_used(tmp_path: Path) -> None:
+    """摘要请求也是一次真实调用：它用的端点与窗口同样写在它自己的 `model/request` 上。"""
+    log, _ = await run_fixture_session(
+        tmp_path,
+        "s-summary-selection",
+        [_big_turn(), _summary_entry(), DONE_ENTRY],
+        max_steps=3,
+        window=TIGHT_WINDOW,
+        reserve=TIGHT_RESERVE,
+        provider_name="deepseek",
+        endpoint=ProviderEndpoint(
+            base_url="https://api.deepseek.com",
+            model="deepseek-chat",
+            api_key_env="DEEPSEEK_API_KEY",
+        ),
+    )
+
+    summary_request = next(
+        record.payload
+        for record in read_events(log.path)
+        if record.type == "model/request" and record.payload.get("purpose") == "compaction"
+    )
+    assert summary_request["provider"] == "deepseek"
+    assert summary_request["model"] == "deepseek-chat"
+    assert summary_request["base_url"] == "https://api.deepseek.com"
+    assert summary_request["api_key_env"] == "DEEPSEEK_API_KEY"
+    assert summary_request["window"] == TIGHT_WINDOW
+    assert summary_request["reserve"] == TIGHT_RESERVE
 
 
 async def test_a_run_with_room_to_spare_never_compacts(tmp_path: Path) -> None:
@@ -500,6 +530,30 @@ async def test_a_provider_reported_overflow_is_compacted_once_and_retried(
         "TOOL_CALLS",
         "MODEL_COMPLETED",
     ]
+
+
+async def test_the_retried_request_records_the_selection_too(tmp_path: Path) -> None:
+    """压缩后重试是另一次调用：那条 `model/request` 与首次请求一样带全选择字段。"""
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-retry-selection",
+        _OverflowOnceProvider([_big_turn(), _summary_entry(), DONE_ENTRY], fail_plain_calls=(2,)),
+        max_steps=3,
+        provider_name="deepseek",
+        endpoint=ProviderEndpoint(
+            base_url="https://api.deepseek.com",
+            model="deepseek-chat",
+            api_key_env="DEEPSEEK_API_KEY",
+        ),
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    requests = [
+        record.payload for record in read_events(log.path) if record.type == "model/request"
+    ]
+    assert [request["provider"] for request in requests] == ["deepseek"] * 4
+    assert [request["model"] for request in requests] == ["deepseek-chat"] * 4
+    assert [request["window"] for request in requests] == [128000] * 4
 
 
 class _OverflowAfterDeltaProvider:
