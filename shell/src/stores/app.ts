@@ -4,6 +4,7 @@ import {
   type ConnectionState,
 } from "../core/connection";
 import type { EventRecord, Frame } from "../core/events";
+import { attentionEvents, attentionSnapshot, type AttentionSnapshot } from "../core/notify";
 import { reconcilePending, type PendingMessage } from "../core/pending";
 import { initialProjection, reduce, type ProjectionState } from "../core/reduce";
 import { snapshotRows, type Baseline } from "../core/transcript";
@@ -36,6 +37,7 @@ import {
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
 import { startClock } from "../runtime/clock";
+import { createNotifier, notificationPermission, pageIsOnTop } from "../runtime/attention";
 import { startReplayTicks, type ReplaySpeed } from "../runtime/replay";
 import {
   ApiError,
@@ -72,6 +74,20 @@ let stopClock: (() => void) | null = null;
 let stopReplayTimer: (() => void) | null = null;
 /** 列表请求序号：轮询与删除后的刷新并发时，只允许最新一次结果落地。 */
 let sessionsRequest = 0;
+/** 静默基线：打开会话时的快照 last_seq；null 表示本轮不通知（历史回放或无快照）。 */
+let notifyBaselineSeq: number | null = null;
+/** 上一次已读的关注状态；用于对新帧做差量，避免历史重放成新通知。 */
+let attentionSeen: AttentionSnapshot | null = null;
+
+/** 只有这几类 durable 帧会改变待决/轮尾，避免每个 assistant/chunk 全量重扫。 */
+const ATTENTION_FRAME_TYPES = new Set([
+  "approval/request",
+  "approval/response",
+  "question/asked",
+  "question/answered",
+  "tool/result",
+  "turn/end",
+]);
 
 function stopStream(): void {
   activeStream?.abort();
@@ -174,9 +190,13 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set, get) => {
+  const notifier = createNotifier({ onClick: (sessionId) => get().selectSession(sessionId) });
+
   /** 会话开流：活会话两段式（基线 → 回放），已结束会话只读回放。 */
   function startStream(sessionId: string): void {
     stopStream();
+    notifyBaselineSeq = null;
+    attentionSeen = null;
     const controller = new AbortController();
     activeStream = controller;
     set({ connection: initialConnection });
@@ -217,6 +237,7 @@ export const useAppStore = create<AppState>((set, get) => {
         // 没有首帧 snapshot 只是没有基线，不阻塞第二段全量回放。
         if (snapshot !== null) {
           set({ baseline: { lastSeq: snapshot.last_seq, rows: snapshotRows(snapshot.messages) } });
+          notifyBaselineSeq = snapshot.last_seq;
         }
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -243,6 +264,34 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     })();
   }
+
+  /** 只对连接基线之后、且会改变待决/轮尾的 durable 帧做差量并提醒。 */
+  function maybeNotify(frame: Frame, beforeRecords: readonly EventRecord[]): void {
+    if (frame.kind !== "durable" || !ATTENTION_FRAME_TYPES.has(frame.type)) return;
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return;
+    if (attentionSeen === null) attentionSeen = attentionSnapshot(beforeRecords);
+    const next = attentionSnapshot(get().projection.records);
+    const baseline = notifyBaselineSeq;
+    if (baseline !== null && frame.record.seq > baseline) {
+      const entry = get().sessions.find((item) => item.session_id === sessionId);
+      const events = attentionEvents(attentionSeen, next, {
+        sessionId,
+        title: entry?.title ?? "",
+      });
+      const { settings, replay } = get();
+      if (
+        settings.notifications.enabled &&
+        notificationPermission() === "granted" &&
+        !pageIsOnTop() &&
+        !replay.active
+      ) {
+        for (const event of events) notifier.notify(event);
+      }
+    }
+    attentionSeen = next;
+  }
+
 
   function haltReplayTimer(): void {
     stopReplayTimer?.();
@@ -837,6 +886,7 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   applyFrame(frame) {
+    const beforeRecords = get().projection.records;
     const projection = reduce(get().projection, frame);
     if (projection === get().projection) return;
     const closed = frame.type === "turn/end";
@@ -848,6 +898,7 @@ export const useAppStore = create<AppState>((set, get) => {
       // 「上一条还在跑」是上一轮的瞬时结论：轮一收尾就作废，不能留成常驻错误。
       composerError: closed ? null : get().composerError,
     });
+    maybeNotify(frame, beforeRecords);
   },
 
   toggleRightRail() {

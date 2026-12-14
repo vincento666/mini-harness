@@ -1,4 +1,10 @@
+import { useEffect, useState } from "react";
 import type { Preset, Profile, Settings, ThemePreference } from "../runtime/prefs";
+import {
+  notificationPermission,
+  requestNotificationPermission,
+  type PermissionState,
+} from "../runtime/attention";
 import { useAppStore } from "../stores/app";
 
 interface Props {
@@ -88,6 +94,38 @@ export default function SettingsPanel({ onClose }: Props) {
     value === undefined || value === null ? "—" : String(value);
   const approvalTimeout =
     caps?.approval_timeout_seconds === 0 ? "无限" : show(caps?.approval_timeout_seconds);
+
+  const [permission, setPermission] = useState<PermissionState>(() => notificationPermission());
+  useEffect(() => {
+    setPermission(notificationPermission());
+  }, []);
+  const notificationsOn =
+    settings.notifications.enabled && permission !== "denied" && permission !== "unsupported";
+  const permissionText =
+    permission === "granted"
+      ? "已允许"
+      : permission === "denied"
+        ? "已被浏览器拒绝"
+        : permission === "unsupported"
+          ? "不支持"
+          : "待授权";
+
+  const toggleNotifications = async (checked: boolean): Promise<void> => {
+    if (!checked) {
+      save({ ...settings, notifications: { enabled: false } });
+      return;
+    }
+    const current = notificationPermission();
+    const next = current === "default" ? await requestNotificationPermission() : current;
+    setPermission(next);
+    if (next === "granted") save({ ...settings, notifications: { enabled: true } });
+  };
+
+  const askForPermission = async (): Promise<void> => {
+    const next = await requestNotificationPermission();
+    setPermission(next);
+    if (next === "granted") save({ ...settings, notifications: { enabled: true } });
+  };
 
   return (
     <div
@@ -235,6 +273,40 @@ export default function SettingsPanel({ onClose }: Props) {
             ))}
           </select>
         </label>
+      </section>
+
+      <section data-testid="settings-notifications" className="space-y-2">
+        <h3 className="text-xs font-medium text-neutral-400">通知</h3>
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            data-testid="notifications-enabled"
+            type="checkbox"
+            checked={notificationsOn}
+            onChange={(event) => void toggleNotifications(event.target.checked)}
+          />
+          桌面通知（页面不在最前时提醒审批、问答与轮结束）
+        </label>
+        <div className="flex items-center gap-2 text-xs text-neutral-500">
+          <span data-testid="notifications-permission">权限：{permissionText}</span>
+          {permission === "default" ? (
+            <button
+              data-testid="notifications-request"
+              type="button"
+              className="rounded border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-500"
+              onClick={() => void askForPermission()}
+            >
+              请求权限
+            </button>
+          ) : null}
+        </div>
+        {permission === "denied" ? (
+          <p className="text-xs text-neutral-500">
+            浏览器已拒绝通知；到站点设置里恢复权限后重新打开设置即可。
+          </p>
+        ) : null}
+        {permission === "unsupported" ? (
+          <p className="text-xs text-neutral-500">当前浏览器不支持通知 API。</p>
+        ) : null}
       </section>
 
       <section data-testid="settings-host" className="space-y-1 text-xs text-neutral-500">

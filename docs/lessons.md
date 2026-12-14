@@ -63,11 +63,11 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
-- LastSeen: 2026-12-13
+- LastSeen: 2026-12-14
 - Context: 归并自 L-075 / L-079 / L-083 / L-101 / L-113 / L-139 / L-143 / L-144 / L-165 / L-171 / L-172 / L-176
-- Observation: 判据会绿在「本机恰好没有那个环境变量」上；覆盖率读数会毁在 combine 前跑 report；小窗口压缩任务不先量固定开销就只测到溢出；「应拒绝启动」的用例没超时就会挂住；pty 缺控制终端（`tcgetpgrp == 0`）时 Ctrl-C 只是字节；`--session-dir` 不显式给，日志落回仓库根；手动 Playwright 前不重建 `dist`，测的是旧产物；**E2E 共享宿主的变更限流（120 次/60s）也是环境预算，新增用例先数 POST/DELETE**。
+- Observation: 判据会绿在「本机恰好没有那个环境变量」上；覆盖率读数会毁在 combine 前跑 report；小窗口压缩任务不先量固定开销就只测到溢出；「应拒绝启动」的用例没超时就会挂住；pty 缺控制终端（`tcgetpgrp == 0`）时 Ctrl-C 只是字节；`--session-dir` 不显式给，日志落回仓库根；手动 Playwright 前不重建 `dist`，测的是旧产物；**E2E 共享宿主的变更限流（120 次/60s）也是环境预算，新增用例先数 POST/DELETE；预算被主套件挤满时给新 spec 独立配置 + 独立端口（`playwright.p15.config.ts`），由门禁串行跑第二遍**。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/gates.sh` 的每次新 basetemp、`scripts/coverage-report.sh`
-- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`、`docs/verification/shell-s6-session-mgmt-uat.md`
+- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`、`docs/verification/shell-s6-session-mgmt-uat.md`、`docs/verification/shell-p15-notifications-mutation.md`
 - Why not executable: 依赖真实进程、pty、Playwright 与覆盖率工具链，静态脚本不能代跑这些环境。
 - Next use: 判据开头显式构造环境（清真实变量、钉 `--workspace` / `--session-dir`、给子进程超时）；资源上限做成可注入常量再用确定性判据钉机制；门禁输出不要经 `head` / `tail` 截断
 
@@ -77,10 +77,11 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
-- LastSeen: 2026-12-12
+- LastSeen: 2026-12-14
 - Context: 归并自 L-080 / L-117 / L-155 / L-161 / L-163 / L-167 / L-172
-- Observation: mock 全绿抓不到「段数 / 每段输入数 / 端口时序 / 收尾缝隙 / 延迟到整段结束才发」这些形状；UAT 只写 PASS 没有退出码与产物等于未验证；写场次前要先核对 fixture 能否构造该顺序，不可构造就显式降级并指明由哪条单测覆盖正向；亚毫秒流式在 mock 里无法观察中间态。
-- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/e1-terminal-bench-adapter-uat.md`、`docs/verification/tool-args-streaming-uat.md`
+- Observation: mock 全绿抓不到「段数 / 每段输入数 / 端口时序 / 收尾缝隙 / 延迟到整段结束才发」这些形状；UAT 只写 PASS 没有退出码与产物等于未验证；写场次前要先核对 fixture 能否构造该顺序，不可构造就显式降级并指明由哪条单测覆盖正向；亚毫秒流式在 mock 里无法观察中间态；**Playwright 的 Chromium 恒报 `visible`/`focused`，「页面在后台」只能注入只读替身模拟；系统通知外观/锁屏/同 tag 替换不可读回，只能断言构造参数与权限状态，观感一律 PWF**。
+- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/e1-terminal-bench-adapter-uat.md`、`docs/verification/tool-args-streaming-uat.md`、`docs/verification/shell-p15-notifications-uat.md`
+- Reconfirmed: `docs/verification/shell-p15-notifications-uat.md`
 - Why not executable: 证据质量取决于真实端点与 UAT 场次，无法用静态检查判定。
 - Next use: UAT 表分「原始证据（命令 + 退出码 + 产物路径）」与「判决」两栏，证据由独立代理产出并提交；真实端点场次至少覆盖「多段、每段多输入、连续操作」三种形状
 

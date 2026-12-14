@@ -176,6 +176,15 @@ test("问答接管后用选项回答", async ({ page, request }) => {
   const bar = page.getByTestId("question-bar");
   await expect(bar).toBeVisible();
   await expect(bar).toContainText("选 A 还是 B");
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await bar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  for (const id of ["question-input", "question-submit"]) {
+    const box = await page.getByTestId(id).boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375.5);
+  }
+
   await page.getByText("A", { exact: true }).click();
 
   await expect(page.getByTestId("message-row").last()).toContainText("你选了 A");

@@ -76,16 +76,22 @@ export interface SettingsDisplay {
   showCodes: boolean;
 }
 
+export interface SettingsNotifications {
+  enabled: boolean;
+}
+
 export interface Settings {
   profiles: Profile[];
   defaults: SettingsDefaults;
   display: SettingsDisplay;
+  notifications: SettingsNotifications;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   profiles: [],
   defaults: { preset: "standard" },
   display: { theme: "system", showCodes: false },
+  notifications: { enabled: true },
 };
 
 const SETTINGS_KEY = `shell:settings:${SCHEMA}`;
@@ -142,6 +148,12 @@ function displayOf(value: unknown): SettingsDisplay {
   };
 }
 
+/** 通知缺省开启：旧设置缺该键或坏值都回落开，只有显式 `false` 才关闭。 */
+function notificationsOf(value: unknown): SettingsNotifications {
+  const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+  return { enabled: record.enabled !== false };
+}
+
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
@@ -152,7 +164,12 @@ export function loadSettings(): Settings {
     const profiles = Array.isArray(record.profiles)
       ? record.profiles.map(profileOf).filter((profile): profile is Profile => profile !== null)
       : [];
-    return { profiles, defaults: defaultsOf(record.defaults), display: displayOf(record.display) };
+    return {
+      profiles,
+      defaults: defaultsOf(record.defaults),
+      display: displayOf(record.display),
+      notifications: notificationsOf(record.notifications),
+    };
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }

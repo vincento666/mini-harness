@@ -34,6 +34,7 @@ function settingsWith(overrides: Partial<Settings> = {}): Settings {
     ],
     defaults: { preset: "standard", max_steps: 8, workspace: "/w/global" },
     display: { theme: "system", showCodes: false },
+    notifications: { enabled: true },
     ...overrides,
   };
 }

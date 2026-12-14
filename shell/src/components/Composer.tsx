@@ -274,7 +274,7 @@ export default function Composer() {
             </>
           ) : (
             <>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-amber-300">需要你的回答</span>
                 <span data-testid="question-text">{pending.question}</span>
               </div>
