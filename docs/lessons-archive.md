@@ -1971,3 +1971,13 @@ ADR 到 9.2 才提交；已提交的 `tasks.md` 三处引用本分支不存在�
 - Context: `usePhaseClock` 初版落在 `src/runtime/`，`SHELL_GATES_SKIP_INSTALL=1 bash scripts/shell-gates.sh` 的边界扫描按「runtime 禁 import UI 框架」直接红。
 - Evidence: 提交 `9147c10` 把文件 `git mv` 到 `src/components/usePhaseClock.ts` 并改三处 import。
 - Next use: 新建文件前先想清它归哪层（React hook 一律 components/）；shell 改动先跑一次 shell-gates 再写实现，别等收尾。
+
+### L-199 变异轮逐条手动改、逐条还原（一次性）
+
+- Seen: 1
+- Status: inbox
+- Class: 一次性
+- Date: 2026-12-14
+- Context: 把六个变异写成脚本「批量改源码 → 跑测试 → git checkout」被沙箱判为不可接受的源码篡改而拒绝；改为用户授权后一次一个 Edit、跑一条用例、立刻用 Edit 还原，并在每轮后核对 `git diff` 为空。
+- Evidence: `docs/verification/session-model-switch-mutation.md`；本轮 6/6 被杀。
+- Next use: 故意改坏生产源码前先拿明确授权；一次只改一处、还原确认后再进下一处，避免 `git checkout` 连带回滚未提交改动。

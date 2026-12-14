@@ -59,5 +59,5 @@
 - [x] 9.1 ADR：`0065`（选择以 `model/request` 为每调用真相，不新增 durable 事件类型）与 `0066`（`window` 随模型选择、由客户端携带，无服务端 catalog）
 - [x] 9.2 真实端点：`deepseek` 与 `openrouter` 各跑一场，会话内切换后用下一条消息验证模型真的变了；核对 `model/request` 字段与真实端点一致；记 `docs/verification/session-model-switch-real-endpoint.md`
 - [x] 9.3 UAT：独立代理跑并独立判决（`docs/verification/session-model-switch-uat.md`；propose 时已立骨架）
-- [ ] 9.4 变异一轮：每个变异改变可观察行为、被至少一条测试杀死；存活即补判据；记 `docs/verification/session-model-switch-mutation.md`
-- [ ] 9.5 Learning Gate：教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱；无可晋升写 `NO-PROMOTION`
+- [x] 9.4 变异一轮：每个变异改变可观察行为、被至少一条测试杀死；存活即补判据；记 `docs/verification/session-model-switch-mutation.md`
+- [x] 9.5 Learning Gate：教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱；无可晋升写 `NO-PROMOTION`

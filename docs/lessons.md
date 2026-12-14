@@ -20,14 +20,15 @@
 
 ### L-181 判据钉外部可观察值，不钉内部字段与形状
 
-- Seen: 合并自 7 条（2026-10-21 – 2026-12-11）
+- Seen: 合并自 8 条（2026-10-21 – 2026-12-14）
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
-- LastSeen: 2026-12-12
-- Context: 归并自 L-074（已晋升，仅留引用）/ L-084 / L-098 / L-099 / L-136 / L-138 / L-162
-- Observation: 判据落在私有 helper 返回值、字段存在或「常见形状能过」上时，改坏真实写入路径仍然全绿；改名后的漏网多是**单位与键不同层**（数据是步的、键还叫轮），mock 抓不到。可选入参要分两层判：schema 能选到 + 选了之后结果真的变。
+- LastSeen: 2026-12-14
+- Context: 归并自 L-074（已晋升，仅留引用）/ L-084 / L-098 / L-099 / L-136 / L-138 / L-162；2026-12-14 加 UAT U9 的内置候选漏网（规格写「只显示当前模型 + 提示」，实现却多列了四个候选）
+- Observation: 判据落在私有 helper 返回值、字段存在或「常见形状能过」上时，改坏真实写入路径仍然全绿；改名后的漏网多是**单位与键不同层**（数据是步的、键还叫轮），mock 抓不到。可选入参要分两层判：schema 能选到 + 选了之后结果真的变。「只 / 仅列 A」是全称约束，判据要同时钉「有什么」和「没有别的」。
 - Evidence: 原文见 `docs/lessons-archive.md`；L-099 的 `usage` 输出与 `model/delta` 帧键集合判据
+- Reconfirmed: `docs/verification/session-model-switch-uat.md`（U9 的「只列档案」判据）
 - Why not executable: 需要判断「删掉哪一行实现会红」，是语义判断，单一静态检查覆盖不了改名/迁移后的单位错层。
 - Next use: 新判据先问「删掉实现里哪一行它会红」；凡是「改名 / 迁移」收尾，把真实产物当外部数据读一遍，断言键与值同一层
 
@@ -211,11 +212,10 @@
 - Date: 2026-12-13
 - LastSeen: 2026-12-13
 - Context: 侧栏「每组首屏 5 条 + 显示更多」上线后，沿用 fixture 的旧会话在「未分组」里被挤出首屏，s3/v1/v2 三条 E2E 同时等不到 `session-item-<id>`
-- Observation: 只要列表有折叠语义，E2E 里「按 id 找旧条目」就不再是稳定前提；等分组把历史会话合并到同一组时更明显。判据应把「展开到目标可见」写成可复用步骤，而不是把上限调大。
-- Evidence: `shell/e2e/reveal.ts`；`shell/e2e/s3-view.spec.ts`、`v1-visual.spec.ts`、`v2-groups.spec.ts` 的 `open`
-- Executor: `shell/e2e/reveal.ts`
-- Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤，再写指向旧条目的断言。
-
+- Observation: 只要列表有折叠语义，E2E 里「按 id 找旧条目」就不再是稳定前提；判据应把「展开到目标可见」写成可复用步骤。同理，主套件所有 spec 共用一个 host 时共享 `MUTATING_RATE_LIMIT=120/60s`：新增切换/提交类 E2E 会把窗口打满，现象是「创建会话 429 但没有任何活跃会话」，此时应挪进独立 host 配置而不是调大上限。
+- Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`；`session-model-switch` 主套件 4 条 429
+- Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`
+- Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤；新增变更密集 E2E 默认进独立配置。
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。
