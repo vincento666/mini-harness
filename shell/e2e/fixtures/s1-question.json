@@ -7,7 +7,7 @@
         "id": "call-ask-1",
         "name": "ask_user",
         "arguments": {
-          "question": "选 A 还是 B？",
+          "question": "选 A 还是 B？这是一个相当长的问题：需要把两个工作区之间的差异、回滚风险与后续验证步骤都说明白，再决定先做哪一项。",
           "options": ["A", "B"]
         }
       }

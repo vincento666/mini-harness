@@ -40,3 +40,4 @@ shell/dist/
 shell/test-results/
 shell/playwright-report/
 shell/.e2e/
+shell/.e2e-p15/

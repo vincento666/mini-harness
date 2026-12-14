@@ -73,5 +73,8 @@ npm run test -- --reporter=basic || exit 1
 echo "shell-gates: Playwright（webServer 启动前自建 dist）"
 npm run e2e -- --reporter=line || exit 1
 
+echo "shell-gates: Playwright P1.5 通知（独立 host/web，避免共享限流窗口）"
+npx playwright test -c playwright.p15.config.ts --reporter=line || exit 1
+
 echo "shell-gates: 全部门禁通过"
 exit 0

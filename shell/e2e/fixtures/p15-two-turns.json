@@ -1,0 +1,42 @@
+[
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-write-1",
+        "name": "write",
+        "arguments": {
+          "file_path": "p15-first.txt",
+          "content": "first turn\n"
+        }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "第一轮完成。",
+    "deltas": ["第一轮完成。"],
+    "finish_reason": "stop"
+  },
+  {
+    "content": "",
+    "deltas": [],
+    "tool_calls": [
+      {
+        "id": "call-write-2",
+        "name": "write",
+        "arguments": {
+          "file_path": "p15-second.txt",
+          "content": "second turn\n"
+        }
+      }
+    ],
+    "finish_reason": "tool_calls"
+  },
+  {
+    "content": "第二轮完成。",
+    "deltas": ["第二轮完成。"],
+    "finish_reason": "stop"
+  }
+]
