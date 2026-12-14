@@ -47,6 +47,7 @@ from mini_harness.session.assembly import (
 from mini_harness.session.host import (
     MAX_SESSIONS,
     QUEUE_DEPTH,
+    SESSION_ENDED,
     HostState,
     cancel_session,
     close_session,
@@ -56,6 +57,7 @@ from mini_harness.session.host import (
     resolve_question,
     resume_session,
     run_command,
+    select_model,
     shutdown,
     submit_message,
     visible_skills,
@@ -254,6 +256,7 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "SESSION_BUSY": (409, "SESSION_BUSY"),
     "SESSION_NOT_FOUND": (404, "SESSION_NOT_FOUND"),
     "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
+    "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
     "INTERNAL": (500, "INTERNAL"),
 }
@@ -374,6 +377,7 @@ class HostServer:
         router.add_post(SESSIONS_PATH, self._create_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/messages", self._post_message)
+        router.add_post(f"{SESSIONS_PATH}/{{session_id}}/model", self._post_model)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/commands", self._post_command)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/cancel", self._cancel_session)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/resume", self._resume_session)
@@ -677,6 +681,35 @@ class HostServer:
                 "queued": accepted.queued,
             },
             status=202,
+        )
+
+    async def _post_model(self, request: web.Request) -> web.Response:
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None or handle.status == SESSION_ENDED:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        if not isinstance(body, dict):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        selected = select_model(self._state, handle, body, os.environ)
+        if isinstance(selected, Failure):
+            return _failure_response(selected)
+        return web.json_response(
+            {
+                "selection": {
+                    "provider": selected.provider,
+                    "model": selected.model,
+                    "base_url": selected.base_url,
+                    "api_key_env": selected.api_key_env,
+                    "window": selected.window,
+                    "reserve": selected.reserve,
+                },
+                "applies": "next_turn",
+                "cursor": handle.last_seq,
+            }
         )
 
     async def _cancel_session(self, request: web.Request) -> web.Response:

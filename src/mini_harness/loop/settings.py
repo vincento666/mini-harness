@@ -106,6 +106,8 @@ class SessionSettings:
     endpoint: ProviderEndpoint | None = None
     # mock 的 fixture 路径：只给 `model/request.fixture` 与 resume 取，不进 `session/start`。
     fixture: str | None = None
+    # 出口是启动期事实（ADR-0006）：会话内切模型沿用同一条代理，请求体不能改它。
+    proxy: str | None = None
     # 平台事实（ADR-0029）：由入口填，`session/start` 原样写下去；`None` 就是「这次没有这份事实」。
     platform: dict[str, str] | None = None
     # 委派关系（M12）：根会话是 depth 0 且没有父；子会话由 subagent 工具填这三项。

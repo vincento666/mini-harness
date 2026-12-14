@@ -27,8 +27,11 @@ from mini_harness.events import (
 from mini_harness.goals import GoalRound
 from mini_harness.loop import (
     ENTRY_HOST,
+    PROVIDER_NAMES,
+    PROVIDER_PRESETS,
     STOP_MODEL_COMPLETED,
     STOP_REASONS,
+    ProviderEndpoint,
     SessionEnv,
     SessionSettings,
     end_session,
@@ -37,13 +40,16 @@ from mini_harness.loop import (
     settle_turn,
     start_session,
 )
+from mini_harness.provider.contract import Provider
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
     AssemblyRequest,
     Failure,
     Prepared,
+    ProviderBuildFailure,
     assemble,
+    build_provider,
 )
 from mini_harness.session.stream import SessionStream
 from mini_harness.skill_providers import skills_view
@@ -264,6 +270,198 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
     return CommandResponse(ok=outcome.ok, text=outcome.text, cursor=handle.last_seq)
 
 
+# 会话内模型选择端点只认这七个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
+MODEL_SELECTION_KEYS = frozenset(
+    {"provider", "model", "base_url", "api_key_env", "window", "reserve", "fixture"}
+)
+
+
+@dataclass(frozen=True)
+class ModelSelection:
+    """解析后的完整选择（进程内）；`fixture` 只在 mock 下有值。"""
+
+    provider: str
+    model: str | None
+    base_url: str | None
+    api_key_env: str | None
+    window: int
+    reserve: int
+    fixture: str | None
+
+
+@dataclass(frozen=True)
+class PendingSelection:
+    """已经建好的替换件，等下一个轮边界装到 `env` 上（design §2）。"""
+
+    provider: Provider
+    provider_name: str
+    endpoint: ProviderEndpoint | None
+    window: int
+    reserve: int
+    fixture: str | None
+
+
+def _selection_text(body: Mapping[str, object], key: str) -> str | Failure | None:
+    """请求体里的一个字符串键：缺省是 `None`（这一层没给），非字符串或空串是坏形状。"""
+    value = body.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        return Failure("INVALID_ARGUMENT", f"{key} 必须是非空字符串", EXIT_INVALID_ARGUMENT)
+    return value
+
+
+def _selection_window(body: Mapping[str, object], key: str, fallback: int) -> int | Failure:
+    """`window` / `reserve`：缺省保持会话当前值；给出时必须是正整数。"""
+    value = body.get(key)
+    if value is None:
+        return fallback
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return Failure("INVALID_ARGUMENT", f"{key} 必须是正整数", EXIT_INVALID_ARGUMENT)
+    return value
+
+
+def select_model(
+    state: HostState,
+    handle: HostSession,
+    body: Mapping[str, object],
+    environ: Mapping[str, str],
+) -> ModelSelection | Failure:
+    """解析 → 校验 → 当场建 `Provider` → 写入 `handle.pending`（design §2）。
+
+    校验失败只返回 `Failure`：`pending` 与 `env` 都不动，回落到任何默认都不是这里的选项。
+    """
+    unknown = set(body) - MODEL_SELECTION_KEYS
+    if unknown:
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"不接受的键：{' / '.join(sorted(unknown))}",
+            EXIT_INVALID_ARGUMENT,
+        )
+    current = handle.settings
+    raw_provider = body.get("provider")
+    if raw_provider is not None and (not isinstance(raw_provider, str) or not raw_provider):
+        return Failure("INVALID_ARGUMENT", "provider 必须是非空字符串", EXIT_INVALID_ARGUMENT)
+    provider_name = current.provider_name if raw_provider is None else raw_provider
+    if provider_name not in PROVIDER_NAMES:
+        return Failure(
+            "MODEL_UNAVAILABLE",
+            f"未知 provider {provider_name}：只接受 {' / '.join(PROVIDER_NAMES)}",
+            EXIT_INVALID_ARGUMENT,
+        )
+    same_provider = provider_name == current.provider_name
+    given_model = _selection_text(body, "model")
+    if isinstance(given_model, Failure):
+        return given_model
+    given_base_url = _selection_text(body, "base_url")
+    if isinstance(given_base_url, Failure):
+        return given_base_url
+    given_key_env = _selection_text(body, "api_key_env")
+    if isinstance(given_key_env, Failure):
+        return given_key_env
+    given_fixture = _selection_text(body, "fixture")
+    if isinstance(given_fixture, Failure):
+        return given_fixture
+    window = _selection_window(body, "window", current.window)
+    if isinstance(window, Failure):
+        return window
+    reserve = _selection_window(body, "reserve", current.reserve)
+    if isinstance(reserve, Failure):
+        return reserve
+    if window <= reserve:
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"window 必须大于 reserve：window={window}、reserve={reserve}",
+            EXIT_INVALID_ARGUMENT,
+        )
+
+    endpoint: ProviderEndpoint | None
+    fixture: str | None
+    if provider_name == "mock":
+        endpoint = None
+        if given_model or given_base_url or given_key_env:
+            return Failure(
+                "INVALID_ARGUMENT",
+                "provider mock 不使用 model / base_url / api_key_env",
+                EXIT_INVALID_ARGUMENT,
+            )
+        # fixture 的解析顺序：请求体 → 会话当前 mock 选择 → 宿主启动 fixture（design §1）。
+        inherited = current.fixture if same_provider else None
+        fixture = given_fixture or inherited or state.defaults.fixture
+        if fixture is None:
+            return Failure(
+                "MODEL_UNAVAILABLE",
+                "provider mock 需要一个 fixture 路径",
+                EXIT_INVALID_ARGUMENT,
+            )
+    else:
+        if given_fixture is not None:
+            return Failure(
+                "INVALID_ARGUMENT",
+                f"provider {provider_name} 不使用 fixture",
+                EXIT_INVALID_ARGUMENT,
+            )
+        fixture = None
+        preset = PROVIDER_PRESETS[provider_name]
+        current_endpoint = current.endpoint if same_provider else None
+        base_url = (
+            given_base_url
+            or (current_endpoint.base_url if current_endpoint is not None else None)
+            or preset.base_url
+        )
+        model = (
+            given_model
+            or (current_endpoint.model if current_endpoint is not None else None)
+            or preset.model
+        )
+        api_key_env = (
+            given_key_env
+            or (current_endpoint.api_key_env if current_endpoint is not None else None)
+            or preset.api_key_env
+        )
+        if base_url is None or model is None or api_key_env is None:
+            return Failure(
+                "MODEL_UNAVAILABLE",
+                f"provider {provider_name} 的 model / base_url / api_key_env 没有解析出来",
+                EXIT_INVALID_ARGUMENT,
+            )
+        endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
+
+    built = build_provider(
+        provider_name,
+        base_url=None if endpoint is None else endpoint.base_url,
+        model=None if endpoint is None else endpoint.model,
+        api_key_env=None if endpoint is None else endpoint.api_key_env,
+        # 出口是启动期事实：切换沿用会话的代理，请求体不能改它。
+        proxy=current.proxy,
+        reasoning_effort=current.reasoning_effort,
+        fixture=fixture,
+        environ=environ,
+    )
+    if isinstance(built, ProviderBuildFailure):
+        code = "INVALID_ARGUMENT" if built.kind == "invalid" else "MODEL_UNAVAILABLE"
+        return Failure(code, built.detail, EXIT_INVALID_ARGUMENT)
+    provider, built_endpoint = built
+
+    handle.pending = PendingSelection(
+        provider=provider,
+        provider_name=provider_name,
+        endpoint=built_endpoint,
+        window=window,
+        reserve=reserve,
+        fixture=fixture,
+    )
+    return ModelSelection(
+        provider=provider_name,
+        model=None if built_endpoint is None else built_endpoint.model,
+        base_url=None if built_endpoint is None else built_endpoint.base_url,
+        api_key_env=None if built_endpoint is None else built_endpoint.api_key_env,
+        window=window,
+        reserve=reserve,
+        fixture=fixture,
+    )
+
+
 @dataclass
 class HostSession:
     """一个会话的全部运行时句柄：一个 env、一个队列、一个取消事件、一组审批 future。"""
@@ -291,6 +489,8 @@ class HostSession:
     steps: int = 0
     # 首条消息被接受后固定（A③）；`None` 时 `view()` 回落 id 前 8 位。
     title: str | None = None
+    # 已建好、等下一个轮边界装上的模型选择（design §2）；切换不落事件（ADR-0065）。
+    pending: PendingSelection | None = None
 
     @property
     def last_seq(self) -> int:
@@ -575,11 +775,32 @@ def _adopt_title(handle: HostSession, content: str, title: str | None) -> None:
     handle.title = derive_title(title, content, session_id=handle.log.session_id)
 
 
+def _apply_pending(handle: HostSession) -> None:
+    """把待生效的模型选择装到会话环境上：只换 `Provider` 与该轮的窗口，不重建组件。
+
+    在 `create_task` 之前调用，所以正在跑的轮整轮仍用旧 provider（design §2）。
+    """
+    pending, handle.pending = handle.pending, None
+    if pending is None:
+        return
+    settings = replace(
+        handle.env.settings,
+        provider_name=pending.provider_name,
+        endpoint=pending.endpoint,
+        window=pending.window,
+        reserve=pending.reserve,
+        fixture=pending.fixture,
+    )
+    handle.env = replace(handle.env, provider=pending.provider, settings=settings)
+    handle.settings = settings
+
+
 def _begin_turn(
     handle: HostSession,
     content: str | None,
     goal_round: GoalRound | None = None,
 ) -> str:
+    _apply_pending(handle)
     handle.turns += 1
     turn_id = f"s{handle.turns}"
     handle.status = SESSION_RUNNING

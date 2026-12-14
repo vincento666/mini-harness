@@ -13,7 +13,7 @@ from argparse import Namespace
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from mini_harness.components import SessionComponents, compose_components
 from mini_harness.config import (
@@ -39,7 +39,7 @@ from mini_harness.loop import (
     SessionSettings,
     capabilities_for_entry,
 )
-from mini_harness.loop.settings import ApprovalMode
+from mini_harness.loop.settings import ApprovalMode, ReasoningEffort
 from mini_harness.memory import default_memory_store
 from mini_harness.provider import FixtureLoadFailure, load_fixture_provider
 from mini_harness.provider.contract import Provider
@@ -141,6 +141,91 @@ class Failure:
     code: str
     detail: str
     exit_code: int
+
+
+ProviderBuildKind = Literal["invalid", "unavailable"]
+
+
+@dataclass(frozen=True)
+class ProviderBuildFailure:
+    """建 provider 的两类失败：形状不对（`invalid`）与模型不可用（`unavailable`）。
+
+    装配层把两类都映射成 `INVALID_ARGUMENT`（既有口径不变）；会话内切换把 `unavailable`
+    映射成 `MODEL_UNAVAILABLE`（host-api「会话内模型选择端点」）。
+    """
+
+    kind: ProviderBuildKind
+    code: str
+    detail: str
+
+
+def build_provider(
+    provider_name: str,
+    *,
+    base_url: str | None,
+    model: str | None,
+    api_key_env: str | None,
+    proxy: str | None,
+    reasoning_effort: ReasoningEffort,
+    fixture: str | None,
+    environ: Mapping[str, str],
+) -> tuple[Provider, ProviderEndpoint | None] | ProviderBuildFailure:
+    """按解析好的值建一个 provider：装配期与会话内切换共用这一条（design §2）。
+
+    `provider_name` 的词表判定由调用方做（装配期在更早处判过，切换期自己判）。
+    """
+    if provider_name != "mock":
+        if fixture is not None:
+            return ProviderBuildFailure(
+                "invalid", "INVALID_ARGUMENT", f"--provider {provider_name} 不使用 --fixture"
+            )
+        if base_url is None or api_key_env is None:
+            return ProviderBuildFailure(
+                "unavailable",
+                "INVALID_ARGUMENT",
+                f"--provider {provider_name} 缺少 base_url 或 api_key_env",
+            )
+        invalid = validate_base_url(base_url)
+        if invalid is not None:
+            return ProviderBuildFailure("invalid", "INVALID_ARGUMENT", invalid)
+        # 代理的形状也在装配期判掉（design D4）：坏值不该先建日志、先花钱再报错。
+        if proxy is not None:
+            invalid_proxy = validate_proxy(proxy)
+            if invalid_proxy is not None:
+                return ProviderBuildFailure("invalid", "INVALID_ARGUMENT", invalid_proxy)
+        # 密钥是装配的必需项：未设或空串都在这里当场失败，一个请求都不发。
+        api_key = environ.get(api_key_env)
+        if not api_key:
+            return ProviderBuildFailure(
+                "unavailable",
+                "INVALID_ARGUMENT",
+                f"环境变量 {api_key_env} 未设置或为空：--provider {provider_name} 需要密钥",
+            )
+        if model is None:
+            return ProviderBuildFailure(
+                "unavailable",
+                "INVALID_ARGUMENT",
+                f"--provider {provider_name} 需要 --model：{provider_name} 预设不给 model 默认",
+            )
+        endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
+        provider = OpenAICompatProvider(
+            base_url=endpoint.base_url,
+            model=endpoint.model,
+            api_key=api_key,
+            proxy=proxy,
+            reasoning_effort=reasoning_effort,
+        )
+        return provider, endpoint
+    if fixture is None:
+        return ProviderBuildFailure(
+            "unavailable",
+            "INVALID_ARGUMENT",
+            "--provider mock 需要 --fixture 指向 JSON 数组",
+        )
+    loaded = load_fixture_provider(Path(fixture))
+    if isinstance(loaded, FixtureLoadFailure):
+        return ProviderBuildFailure("invalid", loaded.code, loaded.detail)
+    return loaded, None
 
 
 def _session_dir(value: str | None) -> Path:
@@ -358,67 +443,21 @@ def assemble(
     if isinstance(registry, ConfigFailure):
         return Failure("INVALID_ARGUMENT", registry.detail, EXIT_INVALID_ARGUMENT)
 
-    provider: Provider
-    endpoint: ProviderEndpoint | None = None
-    if provider_name != "mock":
-        if request.fixture is not None:
-            return Failure(
-                "INVALID_ARGUMENT",
-                f"--provider {provider_name} 不使用 --fixture",
-                EXIT_INVALID_ARGUMENT,
-            )
-        # 密钥只从 --api-key-env 指定的环境变量读：它不进 argv、不进日志、不进 payload。
-        # 另两项由预设表保证非空：词表已判过 provider 名字，非 mock 的预设给这两项。
-        assert layered.base_url is not None
-        assert layered.api_key_env is not None
-        invalid = validate_base_url(layered.base_url)
-        if invalid is not None:
-            return Failure("INVALID_ARGUMENT", invalid, EXIT_INVALID_ARGUMENT)
-        # 代理的形状也在装配期判掉（design D4）：坏值不该先建日志、先花钱再报错。
-        if layered.proxy is not None:
-            invalid_proxy = validate_proxy(layered.proxy)
-            if invalid_proxy is not None:
-                return Failure("INVALID_ARGUMENT", invalid_proxy, EXIT_INVALID_ARGUMENT)
-        # 端点三条在这里塌成一个对象：payload 那三个字段由它派生，不再各判一遍。
-        # 密钥是装配的必需项：未设或空串都在 session 开始之前当场失败，一个请求都不发。
-        api_key = environ.get(layered.api_key_env)
-        if not api_key:
-            return Failure(
-                "INVALID_ARGUMENT",
-                f"环境变量 {layered.api_key_env} 未设置或为空：--provider {provider_name} 需要密钥",
-                EXIT_INVALID_ARGUMENT,
-            )
-        # 补齐之后还可能缺的只有 model：`openai` 预设不给它默认（ADR-0027）。缺它当场失败，
-        # 不带着空值去发一个注定打不到的请求。
-        if layered.model is None:
-            return Failure(
-                "INVALID_ARGUMENT",
-                f"--provider {provider_name} 需要 --model：{provider_name} 预设不给 model 默认",
-                EXIT_INVALID_ARGUMENT,
-            )
-        endpoint = ProviderEndpoint(
-            base_url=layered.base_url,
-            model=layered.model,
-            api_key_env=layered.api_key_env,
-        )
-        provider = OpenAICompatProvider(
-            base_url=endpoint.base_url,
-            model=endpoint.model,
-            api_key=api_key,
-            proxy=layered.proxy,
-            reasoning_effort=layered.reasoning_effort,
-        )
-    else:
-        if request.fixture is None:
-            return Failure(
-                "INVALID_ARGUMENT",
-                "--provider mock 需要 --fixture 指向 JSON 数组",
-                EXIT_INVALID_ARGUMENT,
-            )
-        loaded = load_fixture_provider(Path(request.fixture))
-        if isinstance(loaded, FixtureLoadFailure):
-            return Failure(loaded.code, loaded.detail, EXIT_INVALID_ARGUMENT)
-        provider = loaded
+    # 建 provider 的一条路：装配期与会话内切换共用（design §2）。密钥只从 `api_key_env`
+    # 指定的环境变量读，它不进 argv、不进日志、不进 payload。
+    built = build_provider(
+        provider_name,
+        base_url=layered.base_url,
+        model=layered.model,
+        api_key_env=layered.api_key_env,
+        proxy=layered.proxy,
+        reasoning_effort=layered.reasoning_effort,
+        fixture=request.fixture,
+        environ=environ,
+    )
+    if isinstance(built, ProviderBuildFailure):
+        return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
+    provider, endpoint = built
 
     # OS 写拒绝（m15b）：开关是启动期事实，探针失败在建日志之前 fail closed；
     # 宿主启动时已探过的 provider 从这里传进来，装配期不重复探。
@@ -459,6 +498,7 @@ def assemble(
         endpoint=endpoint,
         # mock 的 fixture 只给 `model/request.fixture` 与 resume 取，不进 session/start。
         fixture=request.fixture if provider_name == "mock" else None,
+        proxy=layered.proxy,
         platform=platform_facts(),
         skills=skills,
         skills_complete=discovery.complete,
