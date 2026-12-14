@@ -299,6 +299,7 @@ def build_session_env(
     window: int = 128000,
     reserve: int = 8192,
     endpoint: ProviderEndpoint | None = None,
+    fixture: str | None = None,
     registry: ToolRegistry | None = None,
     approval_gate: ApprovalGate | None = None,
     stream: SessionStream | None = None,
@@ -322,6 +323,7 @@ def build_session_env(
         window=window,
         reserve=reserve,
         endpoint=endpoint,
+        fixture=fixture,
         goal=GoalPolicy() if goal is None else goal,
     )
     env = SessionEnv(
@@ -352,6 +354,7 @@ async def run_session_fixture(
     window: int = 128000,
     reserve: int = 8192,
     endpoint: ProviderEndpoint | None = None,
+    fixture: str | None = None,
     registry: ToolRegistry | None = None,
     approval_gate: ApprovalGate | None = None,
     stream: SessionStream | None = None,
@@ -378,6 +381,7 @@ async def run_session_fixture(
         window=window,
         reserve=reserve,
         endpoint=endpoint,
+        fixture=fixture,
         registry=registry,
         approval_gate=approval_gate,
         stream=stream,

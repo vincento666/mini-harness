@@ -457,6 +457,8 @@ def assemble(
         compaction_retain_ratio=layered.compaction_retain_ratio,
         compaction_retain_tokens=layered.compaction_retain_tokens,
         endpoint=endpoint,
+        # mock 的 fixture 只给 `model/request.fixture` 与 resume 取，不进 session/start。
+        fixture=request.fixture if provider_name == "mock" else None,
         platform=platform_facts(),
         skills=skills,
         skills_complete=discovery.complete,

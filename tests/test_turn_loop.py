@@ -65,6 +65,59 @@ async def test_single_turn_writes_the_expected_event_sequence(tmp_path: Path) ->
     assert outcome.steps == 1
 
 
+async def test_model_request_records_the_selection_used_for_the_step(tmp_path: Path) -> None:
+    """选择是每调用真相：这条请求用了哪组端点与窗口，就地写在它自己身上。"""
+    log, _ = await run_session_fixture(
+        tmp_path,
+        "s-request-selection",
+        FixtureProvider(entries=[DONE]),
+        registry=ToolRegistry(),
+        provider_name="deepseek",
+        endpoint=ProviderEndpoint(
+            base_url="https://api.deepseek.com",
+            model="deepseek-chat",
+            api_key_env="DEEPSEEK_API_KEY",
+        ),
+        window=64000,
+        reserve=2048,
+    )
+
+    requests = [
+        record.payload for record in read_events(log.path) if record.type == "model/request"
+    ]
+    assert len(requests) == 1
+    assert requests[0]["provider"] == "deepseek"
+    assert requests[0]["model"] == "deepseek-chat"
+    assert requests[0]["base_url"] == "https://api.deepseek.com"
+    assert requests[0]["api_key_env"] == "DEEPSEEK_API_KEY"
+    assert requests[0]["window"] == 64000
+    assert requests[0]["reserve"] == 2048
+
+
+async def test_a_mock_request_records_the_fixture_and_leaves_endpoint_fields_null(
+    tmp_path: Path,
+) -> None:
+    fixture = tmp_path / "fixture.json"
+    fixture.write_text('[{"content": "done", "finish_reason": "stop"}]', encoding="utf-8")
+
+    log, _ = await run_session_fixture(
+        tmp_path,
+        "s-mock-selection",
+        FixtureProvider(entries=[DONE]),
+        registry=ToolRegistry(),
+        fixture=str(fixture),
+    )
+
+    request = next(
+        record.payload for record in read_events(log.path) if record.type == "model/request"
+    )
+    assert request["provider"] == "mock"
+    assert request["fixture"] == str(fixture)
+    assert request["model"] is None
+    assert request["base_url"] is None
+    assert request["api_key_env"] is None
+
+
 def _tool_call_entries(count: int) -> list[dict[str, object]]:
     return [
         {

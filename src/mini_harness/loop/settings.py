@@ -104,6 +104,8 @@ class SessionSettings:
     compaction_retain_tokens: int = DEFAULT_COMPACTION_RETAIN_TOKENS
     # 端点三条结伴出现：payload 里那三个字段由这一个对象派生。
     endpoint: ProviderEndpoint | None = None
+    # mock 的 fixture 路径：只给 `model/request.fixture` 与 resume 取，不进 `session/start`。
+    fixture: str | None = None
     # 平台事实（ADR-0029）：由入口填，`session/start` 原样写下去；`None` 就是「这次没有这份事实」。
     platform: dict[str, str] | None = None
     # 委派关系（M12）：根会话是 depth 0 且没有父；子会话由 subagent 工具填这三项。

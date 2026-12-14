@@ -888,6 +888,35 @@ def _budget_triple(
     return f"预算读数 {reading}、压力预算 {pressure}、触发线 {line}"
 
 
+def _request_payload(
+    step_id: str,
+    tools: Sequence[str],
+    settings: SessionSettings,
+    purpose: str | None = None,
+) -> dict[str, Any]:
+    """一条 `model/request`：这次调用实际用的那组选择，就地写在它自己身上。
+
+    选择不落成独立事件（ADR-0065），所以这里写的是**该步的 `settings`**，不是
+    `session/start` 的创建时快照；`fixture` 只在 mock 下存在。
+    """
+    endpoint = settings.endpoint
+    payload: dict[str, Any] = {
+        "step_id": step_id,
+        "tools": list(tools),
+        "provider": settings.provider_name,
+        "model": None if endpoint is None else endpoint.model,
+        "base_url": None if endpoint is None else endpoint.base_url,
+        "api_key_env": None if endpoint is None else endpoint.api_key_env,
+        "window": settings.window,
+        "reserve": settings.reserve,
+    }
+    if settings.fixture is not None:
+        payload["fixture"] = settings.fixture
+    if purpose is not None:
+        payload["purpose"] = purpose
+    return payload
+
+
 @dataclass(frozen=True)
 class _RetriedRequest:
     """请求级压缩之后重试拿回的那一次调用：结果连同它带回的重试事实。"""
@@ -970,7 +999,7 @@ async def _recover_overflowed_request(
         log,
         [
             ("context/assembled", assembled_payload(step_id, folded)),
-            ("model/request", {"step_id": step_id, "tools": tool_names}),
+            ("model/request", _request_payload(step_id, tool_names, settings)),
         ],
     )
     if written is not None:
@@ -1037,7 +1066,7 @@ async def _compact_if_over_line(
 
     written = _append_all(
         log,
-        [("model/request", {"step_id": step_id, "tools": [], "purpose": PURPOSE_COMPACTION})],
+        [("model/request", _request_payload(step_id, (), settings, purpose=PURPOSE_COMPACTION))],
     )
     if written is not None:
         return written
@@ -1534,7 +1563,7 @@ async def _run_steps(
             # 装配之前失败（注入、折叠、压缩）不扣轮次（ADR-0043）。
             advanced = advance_round(goal_round.goal, goal_round.round)
             opening.append(("goal/updated", {"goal": advanced.model_dump(exclude_none=True)}))
-        opening.append(("model/request", {"step_id": step_id, "tools": tool_names}))
+        opening.append(("model/request", _request_payload(step_id, tool_names, settings)))
         failure = _append_all(log, opening)
         if failure is not None:
             return _turn_failure(failure, steps)
