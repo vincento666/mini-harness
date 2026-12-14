@@ -376,7 +376,12 @@ export default function Composer() {
               className="absolute bottom-full left-0 z-10 mb-2 w-64 rounded border border-neutral-700 bg-neutral-900 p-1 shadow"
             >
               {settings.profiles.length === 0 ? (
-                <p className="px-2 py-1 text-xs text-neutral-500">到设置里添加模型配置</p>
+                <div className="px-2 py-1 text-xs">
+                  <p data-testid="model-current" className="text-neutral-300">
+                    {modelLabel}
+                  </p>
+                  <p className="text-neutral-500">到设置里添加模型配置</p>
+                </div>
               ) : null}
               {options.map((option) => (
                 <button

@@ -272,8 +272,9 @@ describe("Composer takeover", () => {
 
     fireEvent.click(screen.getByTestId("model-select"));
     const options = screen.getAllByTestId("model-option");
+    // 只有设置里的档案是候选：内置 provider 不伪造进菜单（web-shell §6.1）。
+    expect(options).toHaveLength(1);
     expect(options[0]).toHaveAttribute("data-key", "profile:deepseek 档案");
-    expect(options.at(-1)).toHaveAttribute("data-key", "provider:openrouter");
     fireEvent.click(options[0]);
 
     await waitFor(() =>
@@ -376,7 +377,9 @@ describe("Composer takeover", () => {
 
     render(<Composer />);
     fireEvent.click(await screen.findByTestId("model-select"));
+    expect(screen.getByTestId("model-current")).toHaveTextContent("mock");
     expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里添加模型配置");
+    expect(screen.queryAllByTestId("model-option")).toHaveLength(0);
 
     cleanup();
     useAppStore.setState((state) => ({

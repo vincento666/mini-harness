@@ -1,4 +1,4 @@
-/** 模型选择菜单的两组选项：设置里的档案在前，内置 provider 在后（design §7.2）。 */
+/** 模型选择菜单：只有设置里的档案是候选；内置 provider 不作为候选（web-shell §6.1）。 */
 export interface ModelMenuProfile {
   name: string;
   provider: string;
@@ -16,9 +16,6 @@ export interface ModelOption {
   body: Record<string, unknown>;
 }
 
-/** 内置端点的词表与 Python 侧的 `PROVIDER_NAMES` 同源；这里只决定菜单里列哪几个。 */
-export const BUILTIN_PROVIDERS = ["mock", "openai", "deepseek", "openrouter"] as const;
-
 function profileBody(profile: ModelMenuProfile): Record<string, unknown> {
   // mock 的选择不接受端点三项：给 null 会 400，所以只发 provider。
   if (profile.provider === "mock") return { provider: "mock" };
@@ -32,17 +29,10 @@ function profileBody(profile: ModelMenuProfile): Record<string, unknown> {
 }
 
 export function modelOptions(profiles: readonly ModelMenuProfile[]): ModelOption[] {
-  const saved = profiles.map((profile) => ({
+  return profiles.map((profile) => ({
     key: `profile:${profile.name}`,
     label: profile.name,
     detail: profile.model === "" ? profile.provider : `${profile.provider}/${profile.model}`,
     body: profileBody(profile),
   }));
-  const builtins = BUILTIN_PROVIDERS.map((provider) => ({
-    key: `provider:${provider}`,
-    label: provider,
-    detail: provider === "openai" ? "内置 · 需要 model" : "内置",
-    body: { provider },
-  }));
-  return [...saved, ...builtins];
 }
