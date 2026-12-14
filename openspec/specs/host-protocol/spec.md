@@ -7,10 +7,10 @@ TBD - created by archiving change host-protocol-freeze. Update Purpose after arc
 
 宿主协议 v1 SHALL 由本规格冻结下列可观察面，细节以被引用的规格为准，本规格不复制其正文：
 
-- **端点与方法**：`GET|HEAD /health`、`GET|HEAD|POST /sessions`、`GET|HEAD|DELETE /sessions/{id}`、`POST /sessions/{id}/messages`、`POST /sessions/{id}/commands`、`POST /sessions/{id}/cancel`、`POST /sessions/{id}/resume`、`POST /sessions/{id}/approvals/{tool_call_id}`、`POST /sessions/{id}/questions/{question_id}`、`GET|HEAD /sessions/{id}/projections/{name}`、`GET|HEAD /sessions/{id}/events`、`GET|HEAD /sessions/{id}/history/events`、`GET|HEAD /sessions/{id}/artifacts/{path}`、`GET|HEAD /sessions/{id}/artifacts`（与带尾斜杠的变体，已注册的固定 404 `ARTIFACT_NOT_FOUND`）、`GET|HEAD /commands`，以及启用 `--static-dir` 时的静态 `GET|HEAD`。所有 GET 路由 SHALL 同时接受 HEAD。
+- **端点与方法**：`GET|HEAD /health`、`GET|HEAD|POST /sessions`、`GET|HEAD|DELETE /sessions/{id}`、`POST /sessions/{id}/messages`、`POST /sessions/{id}/model`、`POST /sessions/{id}/commands`、`POST /sessions/{id}/cancel`、`POST /sessions/{id}/resume`、`POST /sessions/{id}/approvals/{tool_call_id}`、`POST /sessions/{id}/questions/{question_id}`、`GET|HEAD /sessions/{id}/projections/{name}`、`GET|HEAD /sessions/{id}/events`、`GET|HEAD /sessions/{id}/history/events`、`GET|HEAD /sessions/{id}/artifacts/{path}`、`GET|HEAD /sessions/{id}/artifacts`（与带尾斜杠的变体，已注册的固定 404 `ARTIFACT_NOT_FOUND`）、`GET|HEAD /commands`，以及启用 `--static-dir` 时的静态 `GET|HEAD`。所有 GET 路由 SHALL 同时接受 HEAD。
 - **方法口径**：`OPTIONS` 对所有路径 SHALL 返回 204（CORS 预检，不进路由），不适用下面的 404/405 规则，也不要求 Bearer。除 OPTIONS 外，未列路径在带合法 Bearer 时 SHALL 是 route-missing 404（正文不是 JSON 错误信封）；已注册路径的错方法（非 OPTIONS/HEAD）SHALL 是 405。静态资源的 404/405 空正文例外按 `host-api`；工件缺失是 JSON 404 `ARTIFACT_NOT_FOUND`，不属于空正文例外。鉴权 SHALL 先于路由：无 Bearer 的非 OPTIONS、非 `/health`、非静态请求是 401，与路径是否存在无关。
 - **SSE 帧**：durable 帧（`id`=seq、`event`=日志类型、`data`=整行 JSON，词表见 `event-log`）、`snapshot`（仅 `?snapshot=1`）、`session/projection`、live-only `model/delta` / `reasoning/delta`、`stream/end`（`reason` 取 `error` / `session_ended` / `slow_consumer` / `history_complete`；`reason=error` 时 `code` 必填），以及空闲期 SSE 注释心跳（以 `:` 开头，无 `id` / `event` / `data`，不落日志、不参与游标）。注释心跳是加法帧，`protocol` 保持 `1`。`serve --stream` 的 CLI 帧序列不在冻结面内。
-- **状态码与错误码**：沿用 `host-api`「错误是 JSON 信封」。**同一 code 可对应多个状态、按端点区分**：`SESSION_BUSY` 在 `DELETE /sessions/{id}`（轮进行中）是 409、在 `POST /sessions/{id}/messages`（队列满）是 429；其余码与状态的对应照 `host-api`。
+- **状态码与错误码**：沿用 `host-api`「错误是 JSON 信封」。**同一 code 可对应多个状态、按端点区分**：`SESSION_BUSY` 在 `DELETE /sessions/{id}`（轮进行中）是 409、在 `POST /sessions/{id}/messages`（队列满）是 429；其余码与状态的对应照 `host-api`。`MODEL_UNAVAILABLE`（会话内模型选择不可用）是加法错误码，按通用兜底处理：未识别它的客户端按 `INVALID_ARGUMENT` 的同一形状呈现。
 - **兼容开关**：`protocol: 1`、`features: ["delta", "chunks"]`、`capabilities` 五键（`allow_danger_full_access` / `allow_auto_approval` / `max_sessions` / `queue_depth` / `approval_timeout_seconds`），类型与语义见 `host-api`「health 报告流式能力」；`sessions` 计数保留、为整数。
 - **客户端义务不在本规格**：宿主只报告 `protocol`、不协商；`protocol != 1` 时壳 fail-loud 拒绝渲染归壳规格/PRD R1，本规格不冻结客户端行为。
 
@@ -18,6 +18,11 @@ TBD - created by archiving change host-protocol-freeze. Update Purpose after arc
 
 - **WHEN** 客户端用冻结清单里的（方法, 路径）带合法 Bearer 请求宿主
 - **THEN** 每个路径都存在且方法匹配；清单外的路径是 route-missing 404，同路径错方法（非 OPTIONS/HEAD）是 405
+
+#### Scenario: 模型切换端点只接受 POST
+
+- **WHEN** 客户端对 `/sessions/{id}/model` 发 `POST` 与 `GET`
+- **THEN** `POST` 进入会话内模型选择路径（200 / 400 / 404 由参数与会话状态决定），`GET` 是 405；冻结清单里没有该路径的 `GET`
 
 #### Scenario: OPTIONS 与 HEAD 例外
 
@@ -41,7 +46,7 @@ TBD - created by archiving change host-protocol-freeze. Update Purpose after arc
 
 ### Requirement: 协议版本策略
 
-`protocol` SHALL 是宿主可观察形状的版本标识，v1 取整数 `1`。**加法兼容**的变化 SHALL 保持 `1`：新增端点、新增 ephemeral 帧、向 `features` 追加字符串、向 `capabilities` 追加键、新增带通用兜底的错误码。**破坏性**变化 MUST 把 `protocol` 加一（`2` 起）并新立 ADR：删除或改名端点/帧/字段；改变既有状态码映射；改变 `stream/end` 的 reason 与 code 语义；改变 `protocol` / `features` / `capabilities` 的既有语义（不是追加）；**新增 durable 事件类型**（旧二进制读新日志会因词表外类型失败，ADR-0058 已记录该前向不兼容）。一个变化同时新增端点与新 durable 事件类型时，只要含新 durable 类型就按破坏性处理。
+`protocol` SHALL 是宿主可观察形状的版本标识，v1 取整数 `1`。**加法兼容**的变化 SHALL 保持 `1`：新增端点、新增 ephemeral 帧、**向既有 durable 事件的 payload 追加字段**、向 `features` 追加字符串、向 `capabilities` 追加键、新增带通用兜底的错误码。追加 payload 字段时旧记录 MUST 仍是合法历史：读取方 MUST 把缺字段当作「该字段在写入时还不存在」，MUST NOT 视为损坏。**破坏性**变化 MUST 把 `protocol` 加一（`2` 起）并新立 ADR：删除或改名端点/帧/字段；改变既有字段的语义或类型；改变既有状态码映射；改变 `stream/end` 的 reason 与 code 语义；改变 `protocol` / `features` / `capabilities` 的既有语义（不是追加）；**新增 durable 事件类型**（旧二进制读新日志会因词表外类型失败，ADR-0058 已记录该前向不兼容）。一个变化同时新增端点与新 durable 事件类型时，只要含新 durable 类型就按破坏性处理。
 
 #### Scenario: 新增 durable 事件类型要加版本
 
@@ -50,13 +55,18 @@ TBD - created by archiving change host-protocol-freeze. Update Purpose after arc
 
 #### Scenario: 加法变化保持 v1
 
-- **WHEN** 新增一个端点或一个 live-only ephemeral 帧
-- **THEN** `protocol` 仍为 `1`，旧客户端按未知道路/未知帧忽略
+- **WHEN** 新增一个端点、一个 live-only ephemeral 帧，或向 `model/request.payload` 追加一个字段
+- **THEN** `protocol` 仍为 `1`，旧客户端按未知道路/未知帧忽略、旧日志仍可读
 
 #### Scenario: 同时命中取破坏性
 
 - **WHEN** 一个变化既新增端点，又引入新的 durable 事件类型
 - **THEN** 按破坏性处理：`protocol` 加一并新立 ADR
+
+#### Scenario: 追加字段不改旧记录语义
+
+- **WHEN** 读取一份 `model/request.payload` 只有 `{step_id, tools}` 的旧日志
+- **THEN** `fold` / `replay` / 预算照常工作，缺的选择字段按 `session/start.payload` 解释，不报损坏
 
 ### Requirement: 冻结面的变更流程
 
