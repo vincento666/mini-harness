@@ -32,6 +32,7 @@ FROZEN_ROUTES: tuple[tuple[str, str, int, str | None], ...] = (
     ("GET", f"/sessions/{MISSING_ID}", 404, "SESSION_NOT_FOUND"),
     ("DELETE", f"/sessions/{MISSING_ID}", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/messages", 404, "SESSION_NOT_FOUND"),
+    ("POST", f"/sessions/{MISSING_ID}/model", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/commands", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/cancel", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/resume", 404, "SESSION_NOT_FOUND"),
@@ -146,6 +147,16 @@ def test_health_shape_is_v1(client: httpx.Client) -> None:
         "approval_timeout_seconds",
     }
     assert all(type(value) in (bool, int) for value in capabilities.values())
+
+
+def test_the_model_route_has_no_get(client: httpx.Client) -> None:
+    """当前选择由 durable 记录派生：同一路径 `GET` 是 405，冻结清单里没有它的 GET。"""
+    response = client.get(f"/sessions/{MISSING_ID}/model", headers=_headers())
+    assert response.status_code == 405
+    assert "POST" in response.headers.get("Allow", "")
+    assert not any(
+        method == "GET" and path.endswith("/model") for method, path, _, _ in FROZEN_ROUTES
+    )
 
 
 def test_wrong_method_on_a_get_route_is_405(client: httpx.Client) -> None:

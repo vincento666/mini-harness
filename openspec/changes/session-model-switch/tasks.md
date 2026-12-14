@@ -13,11 +13,11 @@
 ## 2. 宿主端点（seam ⑥ CLI 黑盒，真实 host 子进程）
 
 - [x] 2.1 `POST /sessions/{id}/model` 成功路径：返回 `{selection, applies:"next_turn", cursor}`，`selection` 是解析后的生效值（`api_key_env` 只回显变量名、不含密钥值）；`window/reserve` 缺省保持会话当前值；同路径 `GET` 是 405；先红 → 转绿
-- [ ] 2.2 失败路径：已结束/不存在会话 `404 SESSION_NOT_FOUND`；未知 provider、非 mock 缺 model、`api_key_env` 未设置或为空、mock 缺 fixture → `400 MODEL_UNAVAILABLE`；未知键、`proxy`、坏 `window`（0 / 负数 / `window <= reserve`）、非 mock 带 `fixture` → `400 INVALID_ARGUMENT`；**失败后会话的 `env` 与 `pending` 都不变**（下一条消息仍用旧模型）；先红 → 转绿
-- [ ] 2.3 生效边界：切换后下一条消息的第一条 `model/request` 用新选择；运行中切换不打断当前轮（该轮全部 `model/request` 仍是旧选择，`turn/end` 正常）；连续两次切换后者胜；**切换本身不写任何 durable 记录**；先红 → 转绿
-- [ ] 2.4 mock 切换：会话先用 fixture A，切到 fixture B 后下一条消息的回答来自 B（provider 真的被重建，不是只改了选择字段）；先红 → 转绿
-- [ ] 2.5 resume 恢复：会话切到 B 并跑完一轮 → 宿主重启 → `POST /sessions/{id}/resume` → 下一条消息的 `model/request` 仍是 B（取最后一条带选择字段的请求，而不是 `session/start`）；mock 会话切到 fixture B 后重启，resume 仍用 B；先红 → 转绿
-- [ ] 2.6 冻结面判据：seam ⑥ 的独立硬编码端点清单补上 `POST /sessions/{id}/model`，并断言同路径 `GET` 是 405、清单外路径仍是 route-missing 404；先红 → 转绿
+- [x] 2.2 失败路径：已结束/不存在会话 `404 SESSION_NOT_FOUND`；未知 provider、非 mock 缺 model、`api_key_env` 未设置或为空、mock 缺 fixture → `400 MODEL_UNAVAILABLE`；未知键、`proxy`、坏 `window`（0 / 负数 / `window <= reserve`）、非 mock 带 `fixture` → `400 INVALID_ARGUMENT`；**失败后会话的 `env` 与 `pending` 都不变**（下一条消息仍用旧模型）；先红 → 转绿
+- [x] 2.3 生效边界：切换后下一条消息的第一条 `model/request` 用新选择；运行中切换不打断当前轮（该轮全部 `model/request` 仍是旧选择，`turn/end` 正常）；连续两次切换后者胜；**切换本身不写任何 durable 记录**；先红 → 转绿
+- [x] 2.4 mock 切换：会话先用 fixture A，切到 fixture B 后下一条消息的回答来自 B（provider 真的被重建，不是只改了选择字段）；先红 → 转绿
+- [x] 2.5 resume 恢复：会话切到 B 并跑完一轮 → 宿主重启 → `POST /sessions/{id}/resume` → 下一条消息的 `model/request` 仍是 B（取最后一条带选择字段的请求，而不是 `session/start`）；mock 会话切到 fixture B 后重启，resume 仍用 B；先红 → 转绿
+- [x] 2.6 冻结面判据：seam ⑥ 的独立硬编码端点清单补上 `POST /sessions/{id}/model`，并断言同路径 `GET` 是 405、清单外路径仍是 route-missing 404；先红 → 转绿
 
 ## 3. 窗口随选择（seam ① + ⑥）
 

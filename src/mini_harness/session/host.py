@@ -986,6 +986,29 @@ def _reassemble_session(
         for key in _RESUME_SETTING_FIELDS
         if start.payload.get(key) is not None
     }
+    # 选择以「最后一次实际请求」为准（design §5）：`session/start` 只是缺字段时的兜底。
+    # 只覆盖这条记录里真正出现过的字段，旧日志（无选择字段）逐点同旧。
+    last_request = next(
+        (
+            record
+            for record in reversed(records)
+            if record.type == "model/request" and isinstance(record.payload.get("provider"), str)
+        ),
+        None,
+    )
+    if last_request is not None:
+        for key in (
+            "provider",
+            "model",
+            "base_url",
+            "api_key_env",
+            "window",
+            "reserve",
+            "fixture",
+        ):
+            value = last_request.payload.get(key)
+            if value is not None:
+                restored[key] = value
     prepared = assemble(
         replace(state.defaults, resume=session_id, workspace=workspace, **restored),
         environ,
