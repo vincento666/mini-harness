@@ -353,34 +353,49 @@ export default function Composer() {
       <div className="flex flex-wrap items-center gap-2 pb-2">
         <div className="relative">
           <button
-            data-testid="composer-model"
+            data-testid="model-select"
             type="button"
             aria-expanded={modelOpen}
-            disabled={replay.active}
+            disabled={replay.active || ended}
+            title={ended ? "会话已结束：恢复后才能切换模型" : undefined}
             className="flex items-center gap-1 rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-40"
             onClick={() => setModelOpen((open) => !open)}
           >
             <Icon name="model" size={14} />
-            <span data-testid="composer-model-label">{modelLabel}</span>
+            <span data-testid="model-label">{modelLabel}</span>
             {pendingModel !== null && !modelApplied ? (
-              <span data-testid="composer-model-pending" className="text-amber-400">
-                待下一轮生效
+              <span data-testid="model-pending" className="text-amber-400">
+                待生效
               </span>
             ) : null}
             <Icon name="chevron" size={12} className="rotate-90 text-neutral-500" />
           </button>
           {modelOpen ? (
             <div
-              data-testid="composer-model-menu"
+              data-testid="model-menu"
               className="absolute bottom-full left-0 z-10 mb-2 w-64 rounded border border-neutral-700 bg-neutral-900 p-1 shadow"
             >
+              {settings.profiles.length === 0 ? (
+                <p className="px-2 py-1 text-xs text-neutral-500">到设置里添加模型配置</p>
+              ) : null}
               {options.map((option) => (
                 <button
                   key={option.key}
                   type="button"
-                  data-testid="composer-model-option"
+                  data-testid="model-option"
                   data-key={option.key}
-                  className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs text-neutral-300 hover:bg-neutral-800"
+                  data-active={
+                    shownModel !== null &&
+                    option.body.provider === shownModel.provider &&
+                    (option.body.model ?? null) === shownModel.model
+                  }
+                  className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-neutral-800 ${
+                    shownModel !== null &&
+                    option.body.provider === shownModel.provider &&
+                    (option.body.model ?? null) === shownModel.model
+                      ? "bg-neutral-800 text-neutral-100"
+                      : "text-neutral-300"
+                  }`}
                   onClick={() => {
                     setModelOpen(false);
                     void switchModel(option.body);

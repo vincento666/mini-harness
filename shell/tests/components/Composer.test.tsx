@@ -268,10 +268,10 @@ describe("Composer takeover", () => {
     });
 
     render(<Composer />);
-    expect(await screen.findByTestId("composer-model-label")).toHaveTextContent("mock");
+    expect(await screen.findByTestId("model-label")).toHaveTextContent("mock");
 
-    fireEvent.click(screen.getByTestId("composer-model"));
-    const options = screen.getAllByTestId("composer-model-option");
+    fireEvent.click(screen.getByTestId("model-select"));
+    const options = screen.getAllByTestId("model-option");
     expect(options[0]).toHaveAttribute("data-key", "profile:deepseek 档案");
     expect(options.at(-1)).toHaveAttribute("data-key", "provider:openrouter");
     fireEvent.click(options[0]);
@@ -279,8 +279,8 @@ describe("Composer takeover", () => {
     await waitFor(() =>
       expect(useAppStore.getState().modelSwitch?.selection.provider).toBe("deepseek"),
     );
-    expect(await screen.findByTestId("composer-model-pending")).toBeInTheDocument();
-    expect(screen.getByTestId("composer-model-label")).toHaveTextContent("deepseek/deepseek-chat");
+    expect(await screen.findByTestId("model-pending")).toBeInTheDocument();
+    expect(screen.getByTestId("model-label")).toHaveTextContent("deepseek/deepseek-chat");
 
     const posted = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/model"));
     expect(posted).toBeDefined();
@@ -310,7 +310,7 @@ describe("Composer takeover", () => {
       },
     }));
     await waitFor(() =>
-      expect(screen.queryByTestId("composer-model-pending")).not.toBeInTheDocument(),
+      expect(screen.queryByTestId("model-pending")).not.toBeInTheDocument(),
     );
   });
 
@@ -346,14 +346,44 @@ describe("Composer takeover", () => {
     ]);
 
     render(<Composer />);
-    fireEvent.click(await screen.findByTestId("composer-model"));
-    fireEvent.click(screen.getAllByTestId("composer-model-option")[0]);
+    fireEvent.click(await screen.findByTestId("model-select"));
+    fireEvent.click(screen.getAllByTestId("model-option")[0]);
 
     expect(await screen.findByTestId("model-error")).toHaveTextContent(
       "MODEL_UNAVAILABLE: 环境变量 DEEPSEEK_API_KEY 未设置或为空",
     );
-    expect(screen.getByTestId("composer-model-label")).toHaveTextContent("mock");
-    expect(screen.queryByTestId("composer-model-pending")).not.toBeInTheDocument();
+    expect(screen.getByTestId("model-label")).toHaveTextContent("mock");
+    expect(screen.queryByTestId("model-pending")).not.toBeInTheDocument();
+  });
+
+  it("没有模型档案时给设置提示；已结束会话禁用控件", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ commands: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    ready([
+      event(0, "session/start", { provider: "mock" }),
+      event(1, "model/request", { step_id: "t1", provider: "mock", window: 128000, reserve: 8192 }),
+    ]);
+    useAppStore.setState({
+      settings: { ...useAppStore.getState().settings, profiles: [] },
+    });
+
+    render(<Composer />);
+    fireEvent.click(await screen.findByTestId("model-select"));
+    expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里添加模型配置");
+
+    cleanup();
+    useAppStore.setState((state) => ({
+      sessions: state.sessions.map((session) => ({ ...session, status: "ended" as const })),
+    }));
+    render(<Composer />);
+    expect(screen.getByTestId("model-select")).toBeDisabled();
   });
 
   it("问答选项提交后不重复显示", async () => {
