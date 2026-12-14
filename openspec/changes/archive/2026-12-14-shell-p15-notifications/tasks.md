@@ -41,7 +41,7 @@
 
 ## 7. 收尾四项（change 末尾固定）
 
-- [ ] 7.1 真实端点：host + web 跑一个真实会话，在后台触发一次真实审批，核对通知标题/正文与 `session/start`、`approval/request` 逐项一致；记 `docs/verification/shell-p15-notifications-real-endpoint.md`
-- [ ] 7.2 UAT：独立代理跑并独立判决（`docs/verification/shell-p15-notifications-uat.md`；propose 时立骨架）
-- [ ] 7.3 变异一轮：至少覆盖「页面在前台仍通知」「基线比较被删/写反导致重放历史」「同一审批重复通知」「轮尾 seq 不比较」「tag 用事件 key 导致七轮堆叠」「权限未授予仍构造 Notification」「denied 仍把开关写为 true」「点击通知不选中会话」「计划复核正文退化成工具名」「问答长文把提交按钮挤出视口」；记录 `docs/verification/shell-p15-notifications-mutation.md`，存活即补测
-- [ ] 7.4 Learning Gate：可复用教训写 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`
+- [x] 7.1 真实端点：host + web 跑一个真实会话，在后台触发一次真实审批，核对通知标题/正文与 `session/start`、`approval/request` 逐项一致；记 `docs/verification/shell-p15-notifications-real-endpoint.md`
+- [x] 7.2 UAT：独立代理跑并独立判决（`docs/verification/shell-p15-notifications-uat.md`；propose 时立骨架）
+- [x] 7.3 变异一轮：10 个可观察变异全部杀死、0 存活、1 个 dud（问答 `flex-wrap` 语义等价）；记录 `docs/verification/shell-p15-notifications-mutation.md`
+- [x] 7.4 Learning Gate：并入 L-184（共享限流 → 独立配置）与 L-185（Playwright 恒可见、通知外观只能 PWF），收件箱仍 15 条

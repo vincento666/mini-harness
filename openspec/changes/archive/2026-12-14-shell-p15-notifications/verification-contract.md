@@ -80,7 +80,7 @@
 | 问答条换行 | 长问题把提交按钮挤出 | `question-bar` 右沿 ≤ 375；`question-input`、`question-submit` 的 `boundingBox` 右沿 ≤ 375 且 `height ≥ 24` |
 | 左栏状态点 | 窄屏展开后状态点不可见/行溢出 | 点「会话」展开后 `session-status-<id>` 可见，所在行 `scrollWidth <= clientWidth` |
 | 命中区 | 按钮高度 < 24px | 批准/拒绝/提交按钮 `height ≥ 24` |
-| 无横向溢出 | 页面可横向滚动 | `documentElement.scrollWidth <= clientWidth`；失败时先报告越界元素再决定是否本 change 引入 |
+| 无横向溢出 | 接管条把页面撑出新宽度 | 接管条自身 `scrollWidth <= clientWidth`；页面级 `documentElement.scrollWidth <= clientWidth + 1`（既有 `right-rail-toggle` 1px，人裁记 R4；若超过 1px 再判本 change） |
 
 ## 零协议与门禁
 
