@@ -44,7 +44,7 @@ uv run coverage report --fail-under=94 --show-missing   # 这三步不可拆，�
 
 ## 门禁：有哪几道
 
-一次提交算「完成」= **测试、覆盖率地板、`mypy --strict`、ruff** 四道全绿，通过信号都是**退出码 0**（覆盖率那道额外看 `TOTAL`）；规格结构、规格 ↔ 实现（`code-review` 两轴）、变异测试是里程碑收尾时跑的。**里程碑验收另有第五道门禁：UAT 验收**（ADR-0025，见下「完成判据」）。地板数值与规则在 `pyproject.toml`。
+一次提交算「完成」= **测试、覆盖率地板、`mypy --strict`、ruff** 四道全绿，通过信号都是**退出码 0**（覆盖率那道额外看 `TOTAL`）；规格结构、规格 ↔ 实现（`code-review` 两轴）、变异测试是里程碑收尾时跑的。**里程碑验收另有第五道门禁：UAT 验收**（见下「完成判据」）。地板数值与规则在 `pyproject.toml`。
 
 **覆盖率纪律**：seam ⑥ 的每个子进程各写一份 partial，`coverage erase/run/combine/report` 三步不可拆；要抬地板就补低覆盖处的判据，不要凑测试。
 
@@ -66,7 +66,7 @@ uv run coverage report --fail-under=94 --show-missing   # 这三步不可拆，�
 
 **默认按 `docs/process/devops-loop.md` §0 推进：人只选弹窗，其余自动继续。** 分支纪律：每个 change 一个分支 `change/<id>`；**归档在分支上做**——sync 进主规格、移 `changeRoot`、`openspec validate --all --strict` 全绿，然后代码与规格一次合入 `main`。**归档条件全过（门禁、真实端点、UAT、变异）即自动 merge、推 `main`、删分支并推进下一件**；只有这些情形停下问人：① merge 冲突或分支偏离 `main`；② 任一门禁 / UAT / 变异未过或存在存活变异；③ 要改判据、放宽 A–F 不变量或新增/推翻 ADR；④ 新增运行时依赖、不兼容数据格式或迁移；⑤ 触碰密钥、权限、网络暴露或公网行为；⑥ 跨出 E1 轨道去改 `src/mini_harness` 核心行为；⑦ 破坏性 git 操作（改写历史、force push）；⑧ 工作区脏或未归档 change 使合并范围不明。其余一律自动推进。**流程文档同受一进一出**：单次提交对 `docs/process/` 的净增行数 ≤0，要净增须人裁（理由与代价见 `docs/process/devops-loop-rationale.md` §3）。
 
-**完成判据有三半，三半都通过才算验收**（ADR-0024 + ADR-0025/0050）：mock 那一半是上面那四道门禁——mock 桩只负责单元测试与冒烟，mock 全绿不算完成；**真实那一半是接上真实端点把本里程碑的判据跑一遍并通过**，不进 CI、不替代门禁那四道；**UAT 那一半由独立代理跑并独立判决**（执行者与判决者都不是实现者；只有 tty 交互、屏幕观感等真正需要人的场次才升级，先问人「继续代跑还是人来跑」），场次与观察表在 `docs/verification/<change-id>-uat.md`，**那张表没填完这个 change 不得归档、不得合入 `main`**。CI 层的判据用真实端点回过的产物做 fixture（ADR-0022），补的是形状不是验收。
+**完成判据有三半，三半都通过才算验收**：mock 那一半是上面那四道门禁——mock 桩只负责单元测试与冒烟，mock 全绿不算完成；**真实那一半是接上真实端点把本里程碑的判据跑一遍并通过**，不进 CI、不替代门禁那四道；**UAT 那一半由独立代理跑并独立判决**（执行者与判决者都不是实现者；只有 tty 交互、屏幕观感等真正需要人的场次才升级，先问人「继续代跑还是人来跑」），场次与观察表在 `docs/verification/<change-id>-uat.md`，**那张表没填完这个 change 不得归档、不得合入 `main`**。CI 层的判据用真实端点回过的产物做 fixture，补的是形状不是验收。
 
 **提交粒度**：一个红绿循环一次提交，提交信息带 task 编号，让 `git log` 能对上 `tasks.md` 的复选框。**一个提交最多覆盖同一 seam 上相邻的 3 个 task**；超过就在提交信息里写明为什么打包（没有理由为了省时间打包）。
 
@@ -81,11 +81,11 @@ uv run coverage report --fail-under=94 --show-missing   # 这三步不可拆，�
 
 ## 技术选型（已定，不要重新讨论）
 
-Python **>= 3.12** · **uv** · `src/mini_harness/` 布局 · **mypy strict** · **pydantic v2** · **httpx** · **aiohttp**（M7 的 serve 服务端与 SSE） · **argparse** · **pytest + pytest-asyncio** · asyncio 单事件循环 · 包名 `mini_harness`，命令名 **`minihns`** · 密钥只走环境变量（默认变量名随 provider 而定：`MINIHNS_API_KEY` 配 `openai`、`DEEPSEEK_API_KEY` 配 `deepseek`、`OPENROUTER_API_KEY` 配 `openrouter`；`--api-key-env` 指定变量名）。出口只走显式 `--proxy`：环境变量里的 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` 对 harness 始终无效（ADR-0006），要经代理就写 flag。
+Python **>= 3.12** · **uv** · `src/mini_harness/` 布局 · **mypy strict** · **pydantic v2** · **httpx** · **aiohttp**（M7 的 serve 服务端与 SSE） · **argparse** · **pytest + pytest-asyncio** · asyncio 单事件循环 · 包名 `mini_harness`，命令名 **`minihns`** · 密钥只走环境变量，变量名缺省随 provider、可用 `--api-key-env` 指定。出口只走显式 `--proxy`：环境变量里的 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` 对 harness 始终无效，要经代理就写 flag。
 
-## MVP 分两阶段（ADR-0010）
+## 范围与顺序
 
-第一阶段（M1–M9）已完成；第二阶段先补宿主轨 **H1 → H2（优先）**，其余顺序、依赖与各里程碑内容一律看 `docs/roadmap.md`，八阶段对照见 `docs/stage-map.md`。三条硬约束不要忘：**M14 / M14c 的 plan 先于 M13**；**E2 在 M 核心后、R3/G 前**；**E1 是并行支撑轨、不进完成判据**。**暂不做**：fork 与插件容器（ADR-0035）。**始终不做**：PTC 工具面塌缩、多模型路由与 fallback/重试策略、agent routing、独立工单与 triage 标签体系。
+MVP 分两阶段；**已完成到哪、下一件是什么一律看 `docs/CURRENT.md` 与 `docs/roadmap.md`**（八阶段对照见 `docs/stage-map.md`），本文件不记进度。三条硬约束不要忘：**M14 / M14c 的 plan 先于 M13**；**E2 在 M 核心后、R3/G 前**；**E1 是并行支撑轨、不进完成判据**。**暂不做**：fork 与插件容器。**始终不做**：PTC 工具面塌缩、多模型路由与 fallback/重试策略、agent routing、独立工单与 triage 标签体系。
 
 ---
 
