@@ -48,11 +48,11 @@
 
 ## 8. 门禁
 
-- [ ] 8.1 `uv run ruff format --diff src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0
-- [ ] 8.2 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94 --show-missing` 全绿
-- [ ] 8.3 `cd shell && npm run test && npm run typecheck` 全绿
-- [ ] 8.4 `SHELL_GATES_SKIP_INSTALL=1 bash scripts/shell-gates.sh` 全绿
-- [ ] 8.5 `npx --yes openspec validate session-model-switch --strict` 全绿；`GET /health` 的 `protocol` 仍为 `1`；`git diff` 里没有新增 durable 事件类型
+- [x] 8.1 `uv run ruff format --diff src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0
+- [x] 8.2 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94 --show-missing` 全绿
+- [x] 8.3 `cd shell && npm run test && npm run typecheck` 全绿
+- [x] 8.4 `SHELL_GATES_SKIP_INSTALL=1 bash scripts/shell-gates.sh` 全绿
+- [x] 8.5 `npx --yes openspec validate session-model-switch --strict` 全绿；`GET /health` 的 `protocol` 仍为 `1`；`git diff` 里没有新增 durable 事件类型
 
 ## 9. 收尾（change 末尾固定）
 

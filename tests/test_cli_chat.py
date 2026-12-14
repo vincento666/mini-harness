@@ -1297,6 +1297,9 @@ def test_streaming_adds_only_assistant_chunks(tmp_path: Path) -> None:
             if record["type"] == "model/response":
                 payload.pop("streamed", None)
                 payload.pop("first_token_ms", None)
+            if record["type"] == "model/request":
+                # 两次运行在两个目录里各放一份同名 fixture：路径本身不是流式差异。
+                payload.pop("fixture", None)
             projected.append((record["type"], payload))
         keys = next(
             set(record["payload"]) for record in records if record["type"] == "model/response"

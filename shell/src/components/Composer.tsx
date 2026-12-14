@@ -107,7 +107,7 @@ export default function Composer() {
       : shownModel.model === null
         ? shownModel.provider
         : `${shownModel.provider}/${shownModel.model}`;
-  const options = useMemo(() => modelOptions(settings), [settings]);
+  const options = useMemo(() => modelOptions(settings.profiles), [settings.profiles]);
 
   const slashToken = value.startsWith("/") ? value.slice(1).split(/\s/, 1)[0] : null;
   const slashOpen = slashToken !== null && !value.includes(" ");
