@@ -6,7 +6,7 @@ import NewSessionPanel from "../../src/components/NewSessionPanel";
 import SessionCanvas from "../../src/components/SessionCanvas";
 import SettingsPanel from "../../src/components/SettingsPanel";
 import type { EventRecord } from "../../src/core/events";
-import { DEFAULT_SETTINGS, type Settings } from "../../src/runtime/prefs";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "../../src/runtime/prefs";
 import { useAppStore } from "../../src/stores/app";
 
 function settingsWith(overrides: Partial<Settings> = {}): Settings {
@@ -23,6 +23,7 @@ function settingsWith(overrides: Partial<Settings> = {}): Settings {
     ],
     defaults: { preset: "readonly", max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
     display: { theme: "system", showCodes: false },
+    notifications: { enabled: true },
     ...overrides,
   };
 }
@@ -88,6 +89,73 @@ describe("SettingsPanel", () => {
     expect(inputs.some((input) => input.type === "password")).toBe(false);
     expect(screen.getByTestId("profile-api-key-env")).toHaveValue("OPENROUTER_API_KEY");
     expect(inputs.some((input) => /sk-/.test(input.value))).toBe(false);
+  });
+
+  describe("通知", () => {
+    function stubNotification(permission: NotificationPermission, granted = permission) {
+      const requestPermission = vi.fn(async () => granted);
+      class Fake {
+        static permission = permission;
+        static requestPermission = requestPermission;
+      }
+      vi.stubGlobal("Notification", Fake);
+      return requestPermission;
+    }
+
+    it("默认开启；权限未授予时显示待授权且加载时不请求权限", () => {
+      const requestPermission = stubNotification("default");
+      useAppStore.setState({ settings: settingsWith() });
+      render(<SettingsPanel onClose={() => {}} />);
+      expect(screen.getByTestId("settings-notifications")).toBeInTheDocument();
+      expect(screen.getByTestId("notifications-enabled")).toBeChecked();
+      expect(screen.getByTestId("notifications-permission")).toHaveTextContent("待授权");
+      expect(screen.getByTestId("notifications-request")).toBeInTheDocument();
+      expect(requestPermission).not.toHaveBeenCalled();
+    });
+
+    it("点请求权限后显示已允许", async () => {
+      stubNotification("default", "granted");
+      useAppStore.setState({ settings: settingsWith() });
+      render(<SettingsPanel onClose={() => {}} />);
+      await act(async () => {
+        fireEvent.click(screen.getByTestId("notifications-request"));
+      });
+      expect(screen.getByTestId("notifications-permission")).toHaveTextContent("已允许");
+      expect(screen.queryByTestId("notifications-request")).toBeNull();
+    });
+
+    it("权限被拒时开关显示为关，但不改写持久值", () => {
+      stubNotification("denied");
+      const stored = settingsWith();
+      saveSettings(stored);
+      useAppStore.setState({ settings: stored });
+      render(<SettingsPanel onClose={() => {}} />);
+      expect(screen.getByTestId("notifications-enabled")).not.toBeChecked();
+      expect(screen.getByTestId("notifications-permission")).toHaveTextContent("已被浏览器拒绝");
+      expect(loadSettings().notifications.enabled).toBe(true);
+    });
+
+    it("权限被拒时点击开关不会把通知写为开启", () => {
+      stubNotification("denied");
+      const stored = { ...settingsWith(), notifications: { enabled: false } };
+      saveSettings(stored);
+      useAppStore.setState({ settings: stored });
+      render(<SettingsPanel onClose={() => {}} />);
+      const checkbox = screen.getByTestId("notifications-enabled");
+      expect(checkbox).not.toBeChecked();
+      fireEvent.click(checkbox);
+      expect(useAppStore.getState().settings.notifications.enabled).toBe(false);
+      expect(loadSettings().notifications.enabled).toBe(false);
+    });
+
+    it("关闭通知只写 localStorage，不发请求", () => {
+      stubNotification("granted");
+      useAppStore.setState({ settings: settingsWith() });
+      render(<SettingsPanel onClose={() => {}} />);
+      fireEvent.click(screen.getByTestId("notifications-enabled"));
+      expect(useAppStore.getState().settings.notifications.enabled).toBe(false);
+      expect(localStorage.getItem("shell:settings:1")).toContain('"notifications":{"enabled":false}');
+    });
   });
 });
 

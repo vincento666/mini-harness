@@ -173,7 +173,7 @@ describe("createSessionInWorkspace", () => {
 
   it("请求体深等于 planSessionBody(工作区, …)", async () => {
     const store = await freshStore();
-    store.setState({ settings: { profiles: [], defaults: { preset: "standard", max_steps: 8 }, display: { theme: "system", showCodes: false } }, health: { protocol: 1 } });
+    store.setState({ settings: { profiles: [], defaults: { preset: "standard", max_steps: 8 }, display: { theme: "system", showCodes: false }, notifications: { enabled: true } }, health: { protocol: 1 } });
 
     const ok = await store.getState().createSessionInWorkspace("w1");
 
@@ -192,7 +192,7 @@ describe("createSessionInWorkspace", () => {
 
   it("目标为 null 时请求体没有 workspace 键", async () => {
     const store = await freshStore();
-    store.setState({ settings: { profiles: [], defaults: { preset: "standard" }, display: { theme: "system", showCodes: false } }, health: { protocol: 1 } });
+    store.setState({ settings: { profiles: [], defaults: { preset: "standard" }, display: { theme: "system", showCodes: false }, notifications: { enabled: true } }, health: { protocol: 1 } });
 
     await store.getState().createSessionInWorkspace(null);
 

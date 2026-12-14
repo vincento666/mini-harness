@@ -38,10 +38,34 @@ describe("settings prefs", () => {
       profiles: [{ name: "qwen", provider: "openrouter", model: "qwen/q", base_url: "https://x", api_key_env: "OPENROUTER_API_KEY", proxy: "" }],
       defaults: { preset: "readonly" as const, max_steps: 8, window: 128000, reserve: 8192, workspace: "/w" },
       display: { theme: "dark" as const, showCodes: false },
+      notifications: { enabled: true },
     };
     saveSettings(settings);
     expect(loadSettings()).toEqual(settings);
     // 「对话流节点自动折叠」已退役：偏好键不许再写进 localStorage。
     expect(localStorage.getItem(KEY)).not.toContain("autoCollapse");
+  });
+
+  it("通知默认开启；旧设置缺该键时回落开启且保留其它字段", () => {
+    expect(DEFAULT_SETTINGS.notifications).toEqual({ enabled: true });
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        profiles: [],
+        defaults: { preset: "readonly" },
+        display: { theme: "dark", showCodes: true },
+      }),
+    );
+    const settings = loadSettings();
+    expect(settings.notifications).toEqual({ enabled: true });
+    expect(settings.display).toEqual({ theme: "dark", showCodes: true });
+    expect(settings.defaults.preset).toBe("readonly");
+  });
+
+  it("通知坏值回落开启", () => {
+    localStorage.setItem(KEY, JSON.stringify({ notifications: { enabled: "yes" } }));
+    expect(loadSettings().notifications).toEqual({ enabled: true });
+    localStorage.setItem(KEY, JSON.stringify({ notifications: { enabled: false } }));
+    expect(loadSettings().notifications).toEqual({ enabled: false });
   });
 });
