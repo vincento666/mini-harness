@@ -13,6 +13,7 @@
 
 完整脚本只落在 `/tmp`（一次性），日志在 `.tmp/verify/session-model-switch/sessions/04907365ae7b4f9a9a66381223a46d16.jsonl`（未入库）。
 
-## 缺口
+## 缺口（人裁后可接受）
 
-- `DEEPSEEK_API_KEY` 在本机未设置，`deepseek` 预设那一场**未跑**（tasks 9.2 的 deepseek 半边）。按 `docs/reference/verification-endpoint.md`，2026-12-07 起 deepseek 已不再当验收端点；本 change 的切换语义与 provider 名字无关，OpenRouter 一场覆盖了同一代码路径。若需要补齐，设好密钥后对 `deepseek` 复用同一脚本、把 `--provider/--model` 与切换体里的 model 换成 deepseek 的两个模型即可。
+- **验收判据是人裁的「deepseek / openrouter qwen4 任一端点通过」**（2026-12-14，用户口头裁决）：本场 OpenRouter `qwen/qwen4-35b-a3b → qwen/qwen3.8-27b` 已通过，deepseek 场**不需要**补跑。
+- 仍未跑的原因留档：本机 `DEEPSEEK_API_KEY` 未设置；DSH 桌面端（`~/.dsh/.credentials.yaml` + `@deepseek-ai/dsh-desktop`）只存加密后的引用，进程环境里也没有明文密钥，故未从中取用。若以后要补，设好环境变量后复用同一脚本、把 `--provider/--model` 与切换体里的 model 换成 deepseek 的两个模型即可。
