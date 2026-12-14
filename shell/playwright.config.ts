@@ -25,12 +25,19 @@ export default defineConfig({
         `.e2e/sessions/fedcba9876543210fedcba9876543210.jsonl && ` +
         `cp e2e/fixtures/v1-attempt.jsonl ` +
         `.e2e/sessions/feedfacefeedfacefeedfacefeedface.jsonl && ` +
-        `MINIHNS_HOST_TOKEN=${HOST_TOKEN} ` +
+        `MINIHNS_HOST_TOKEN=${HOST_TOKEN} MINIHNS_E2E_KEY=e2e-stub-key ` +
         `uv run --project .. minihns host --http --port ${HOST_PORT} --fixture e2e/fixtures/turns.json ` +
         `--allow-auto-approval --workspace .e2e/ws-default --session-dir .e2e/sessions`,
       url: `http://127.0.0.1:${HOST_PORT}/api/health`,
       reuseExistingServer: false,
       timeout: 60_000,
+    },
+    {
+      // 会话内切到非 mock provider 的 E2E：本机 OpenAI 兼容桩端点（固定回答「B 的回答」）。
+      command: `node e2e/stub-openai.mjs 19431`,
+      url: `http://127.0.0.1:19431/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
     },
     {
       command:

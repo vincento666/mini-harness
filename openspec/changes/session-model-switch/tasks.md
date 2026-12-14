@@ -42,9 +42,9 @@
 
 ## 7. E2E（真实 host + web，mock 两个 fixture）
 
-- [ ] 7.1 切换生效：会话用 fixture A 跑一轮 → 切到 B（控件显示待生效）→ 再发一条消息 → 画布出现 B 的回答，`model-pending` 消失，日志里两条 `model/request` 的 `model`（或 `fixture`）不同
-- [ ] 7.2 运行中切换：A 的慢 fixture 轮在跑时切到 B → 当前轮回答仍来自 A，下一轮来自 B
-- [ ] 7.3 失败不回落：切到缺密钥的 profile → 显示人话错误、控件仍是原模型、网络里只有一次 `POST .../model`、没有 `POST /api/sessions`
+- [x] 7.1 切换生效：会话用 fixture A 跑一轮 → 切到 B（控件显示待生效）→ 再发一条消息 → 画布出现 B 的回答，`model-pending` 消失，日志里两条 `model/request` 的 `model`（或 `fixture`）不同
+- [x] 7.2 运行中切换：A 的慢 fixture 轮在跑时切到 B → 当前轮回答仍来自 A，下一轮来自 B
+- [x] 7.3 失败不回落：切到缺密钥的 profile → 显示人话错误、控件仍是原模型、网络里只有一次 `POST .../model`、没有 `POST /api/sessions`
 
 ## 8. 门禁
 
