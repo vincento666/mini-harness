@@ -21,8 +21,8 @@
 
 ## 3. 窗口随选择（seam ① + ⑥）
 
-- [ ] 3.1 切到更小的 `window` 后，下一条消息的 `model/request.window` 是新值，压缩触发线与压力预算按新值算（日志里 `error/context` 的三个数并排反映新预算）；先红 → 转绿
-- [ ] 3.2 小窗口装不下时：先按新触发线尝试一次压缩，压不动或压缩后仍超 → `CONTEXT_WINDOW_EXCEEDED`（`error/context` + `step/end`），该步没有 `model/request`、没有 `model/response`；先红 → 转绿
+- [x] 3.1 切到更小的 `window` 后，下一条消息的 `model/request.window` 是新值，压缩触发线与压力预算按新值算（日志里 `error/context` 的三个数并排反映新预算）；先红 → 转绿
+- [x] 3.2 小窗口装不下时：先按新触发线尝试一次压缩，压不动或压缩后仍超 → `CONTEXT_WINDOW_EXCEEDED`（`error/context` + `step/end`），该步没有 `model/request`、没有 `model/response`；先红 → 转绿
 
 ## 4. 壳 core：当前选择派生（node 环境）
 

@@ -359,6 +359,99 @@ def test_resume_after_a_restart_keeps_the_last_selection(tmp_path: Path) -> None
         _stop(process)
 
 
+def test_the_new_window_drives_the_compaction_line(tmp_path: Path) -> None:
+    """窗口随选择：切到 2000 后下一轮的触发线按新值算，于是真的压一次（ADR-0066）。"""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "a.md").write_text("内容", encoding="utf-8")
+    fixture = tmp_path / "big.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "content": letter * 4000,
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": f"c{index}", "name": "read", "arguments": {"file_path": "a.md"}}
+                    ],
+                }
+                for index, letter in enumerate("abc", start=1)
+            ]
+            + [
+                {"content": "摘要", "finish_reason": "stop"},
+                {"content": "收尾", "finish_reason": "stop"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    client, process = _start(tmp_path)
+    try:
+        session_id = _create_session(client, workspace, fixture)
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={"window": 4000, "reserve": 100},
+        )
+        assert switched.status_code == 200, switched.text
+        client.post(
+            f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "任务"}
+        )
+        _wait_until_idle(client, session_id)
+
+        log = tmp_path / "sessions" / f"{session_id}.jsonl"
+        types = [entry["type"] for entry in _entries(log)]
+        assert "compaction/summary" in types
+        assert "error/context" not in types
+        assert {payload["window"] for payload in _requests(log)} == {4000}
+    finally:
+        client.close()
+        _stop(process)
+
+
+def test_a_window_that_cannot_fit_ends_the_step_with_context_overflow(tmp_path: Path) -> None:
+    """小窗口装不下时按新预算报溢出：`error/context` 三个数是新值，该步不调模型。"""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _mock_fixture(tmp_path)
+    client, process = _start(tmp_path)
+    try:
+        session_id = _create_session(client, workspace, fixture)
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={"window": 2000, "reserve": 100},
+        )
+        assert switched.status_code == 200, switched.text
+        client.post(
+            f"/sessions/{session_id}/messages",
+            headers=_headers(),
+            json={"content": "y" * 20000},
+        )
+        _wait_until_idle(client, session_id)
+
+        log = tmp_path / "sessions" / f"{session_id}.jsonl"
+        entries = _entries(log)
+        # 溢出只停这一步：轮正常收尾，会话仍可用（ADR-0019），所以没有 `session/end`。
+        assert [entry["type"] for entry in entries][-4:] == [
+            "step/start",
+            "error/context",
+            "step/end",
+            "turn/end",
+        ]
+        detail = next(
+            entry["payload"]["detail"] for entry in entries if entry["type"] == "error/context"
+        )
+        assert "压力预算 1900" in detail
+        # 触发线取 `min(W*0.8, W-O-65536)`：窗口小于头部预留时是 0（每次都尝试压缩）。
+        assert "触发线 0" in detail
+        assert _requests(log) == []
+        assert not any(entry["type"] == "model/response" for entry in entries)
+    finally:
+        client.close()
+        _stop(process)
+
+
 def test_the_route_only_accepts_post(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
