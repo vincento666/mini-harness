@@ -32,6 +32,66 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
+function whole(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) ? value : null;
+}
+
+/** 当前模型选择：端点三条 + 窗口两条；`fixture` 只在 mock 下有值。 */
+export interface ModelSelection {
+  provider: string;
+  model: string | null;
+  base_url: string | null;
+  api_key_env: string | null;
+  window: number | null;
+  reserve: number | null;
+  fixture: string | null;
+}
+
+/**
+ * 当前选择 = 最后一条带 `provider` 的 `model/request`；没有这样的记录时回落
+ * `session/start.payload`（旧日志与「还没发过请求」两档）。两者都没有时 `null`。
+ *
+ * 与 resume 共享同一条派生规则（design §4），但它只读记录、不发请求。
+ */
+export function currentSelection(records: readonly EventRecord[]): ModelSelection | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record.type !== "model/request") continue;
+    const provider = text(record.payload.provider);
+    if (provider === null) continue;
+    return {
+      provider,
+      model: text(record.payload.model),
+      base_url: text(record.payload.base_url),
+      api_key_env: text(record.payload.api_key_env),
+      window: whole(record.payload.window),
+      reserve: whole(record.payload.reserve),
+      fixture: text(record.payload.fixture),
+    };
+  }
+  const start = records.find((item) => item.type === "session/start") ?? null;
+  const payload = start?.payload ?? {};
+  const provider = text(payload.provider);
+  if (provider === null) return null;
+  return {
+    provider,
+    model: text(payload.model),
+    base_url: text(payload.base_url),
+    api_key_env: text(payload.api_key_env),
+    window: whole(payload.window),
+    reserve: whole(payload.reserve),
+    fixture: null,
+  };
+}
+
+/** 模型徽标的显示文本：有 model 是 `provider/model`，mock 只显示 provider。 */
+export function selectionLabel(selection: ModelSelection | null): string | null {
+  if (selection === null) return null;
+  return selection.model === null
+    ? selection.provider
+    : `${selection.provider}/${selection.model}`;
+}
+
 /**
  * 侧栏与会话头共用的状态分类。
  * ended 最高；待决审批/问答压过运行中；其余按宿主 status。
@@ -57,8 +117,6 @@ export function deriveSessionHeader(
   const start = records.find((item) => item.type === "session/start") ?? null;
   const payload = start?.payload ?? {};
   const id = session?.session_id ?? start?.session_id ?? "";
-  const provider = text(payload.provider);
-  const model = text(payload.model);
   const workspace = text(payload.workspace) ?? text(session?.workspace);
   const title = text(session?.title) ?? (id === "" ? "会话" : id.slice(0, ID_LENGTH));
   const status = session?.status ?? "idle";
@@ -66,7 +124,7 @@ export function deriveSessionHeader(
     title,
     shortId: id.slice(0, ID_LENGTH),
     workspace,
-    model: provider !== null && model !== null ? `${provider}/${model}` : null,
+    model: selectionLabel(currentSelection(records)),
     approval: text(payload.approval),
     sandbox: text(payload.sandbox),
     badge: sessionBadge(status, derivePhase(records, decidedApprovals)),

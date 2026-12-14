@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { EventRecord } from "../../src/core/events";
 import type { PhaseView } from "../../src/core/phases";
-import { deriveSessionHeader, sessionBadge } from "../../src/core/session-view";
+import {
+  currentSelection,
+  deriveSessionHeader,
+  sessionBadge,
+} from "../../src/core/session-view";
 
 function record(
   type: string,
@@ -112,9 +116,9 @@ describe("deriveSessionHeader", () => {
     expect(deriveSessionHeader([], null)).toMatchObject({ title: "会话", shortId: "" });
   });
 
-  it("provider 与 model 缺一即为空", () => {
+  it("只有 provider 时显示 provider（mock 没有 model）", () => {
     const records = [record("session/start", 0, { provider: "mock" })];
-    expect(deriveSessionHeader(records, session).model).toBeNull();
+    expect(deriveSessionHeader(records, session).model).toBe("mock");
   });
 
   it("已结束会话即使有未闭合审批也显示已结束", () => {
@@ -125,5 +129,119 @@ describe("deriveSessionHeader", () => {
     expect(deriveSessionHeader(records, { ...session, status: "ended" }).badge.tone).toBe(
       "ended",
     );
+  });
+});
+
+describe("currentSelection", () => {
+  const selection = {
+    provider: "deepseek",
+    model: "deepseek-chat",
+    base_url: "https://api.deepseek.com",
+    api_key_env: "DEEPSEEK_API_KEY",
+    window: 64000,
+    reserve: 2048,
+  };
+
+  it("取最后一条带 provider 的请求", () => {
+    const records = [
+      record("session/start", 0, { provider: "mock", window: 128000, reserve: 8192 }),
+      record("model/request", 1, { step_id: "t1", ...selection }),
+      record("model/response", 2, { step_id: "t1", content: "好" }),
+      record("model/request", 3, {
+        step_id: "t2",
+        ...selection,
+        model: "deepseek-reasoner",
+        window: 32000,
+      }),
+    ];
+    expect(currentSelection(records)).toEqual({
+      provider: "deepseek",
+      model: "deepseek-reasoner",
+      base_url: "https://api.deepseek.com",
+      api_key_env: "DEEPSEEK_API_KEY",
+      window: 32000,
+      reserve: 2048,
+      fixture: null,
+    });
+  });
+
+  it("没有带选择的请求时回落 session/start", () => {
+    const records = [
+      record("session/start", 0, { ...selection, sandbox: "workspace-write" }),
+      record("model/request", 1, { step_id: "t1", tools: [] }),
+    ];
+    expect(currentSelection(records)).toEqual({ ...selection, fixture: null });
+  });
+
+  it("两者都没有时返回 null", () => {
+    expect(currentSelection([])).toBeNull();
+    expect(currentSelection([record("user/message", 1, { content: "任务" })])).toBeNull();
+  });
+
+  it("分页截头后仍从请求推出选择", () => {
+    const records = [record("model/request", 40, { step_id: "t9", ...selection })];
+    expect(currentSelection(records)?.provider).toBe("deepseek");
+  });
+
+  it("mock 请求带 fixture", () => {
+    const records = [
+      record("session/start", 0, { provider: "mock" }),
+      record("model/request", 1, {
+        step_id: "t1",
+        provider: "mock",
+        model: null,
+        base_url: null,
+        api_key_env: null,
+        window: 128000,
+        reserve: 8192,
+        fixture: "/tmp/a.json",
+      }),
+    ];
+    expect(currentSelection(records)).toMatchObject({
+      provider: "mock",
+      fixture: "/tmp/a.json",
+      model: null,
+    });
+  });
+
+  it("旧记录不改变 session/start 的解释", () => {
+    const records = [
+      record("session/start", 0, { ...selection, window: 64000, reserve: 2048 }),
+      record("model/request", 1, { step_id: "t1", tools: [] }),
+      record("model/request", 2, { step_id: "t2", tools: [], purpose: "compaction" }),
+    ];
+    expect(currentSelection(records)).toMatchObject({ provider: "deepseek", window: 64000 });
+  });
+});
+
+describe("deriveSessionHeader 的模型字段", () => {
+  it("会话头按最后一条请求派生，而不是 session/start 的旧值", () => {
+    const records = [
+      record("session/start", 0, { provider: "mock", model: "old" }),
+      record("model/request", 1, {
+        step_id: "t1",
+        provider: "deepseek",
+        model: "deepseek-chat",
+      }),
+    ];
+    expect(deriveSessionHeader(records, session).model).toBe("deepseek/deepseek-chat");
+  });
+
+  it("mock 没有 model 时只显示 provider", () => {
+    const records = [
+      record("session/start", 0, { provider: "mock" }),
+      record("model/request", 1, {
+        step_id: "t1",
+        provider: "mock",
+        model: null,
+        fixture: "/tmp/a.json",
+      }),
+    ];
+    expect(deriveSessionHeader(records, session).model).toBe("mock");
+  });
+
+  it("mock 在旧日志里（无请求字段）仍显示 provider/model", () => {
+    const records = [record("session/start", 0, { provider: "mock", model: "mock" })];
+    expect(deriveSessionHeader(records, session).model).toBe("mock/mock");
   });
 });
