@@ -218,6 +218,51 @@ describe("planSessionBody", () => {
     expect(plan.fallbackReason).not.toBeNull();
   });
 
+  it("window / reserve 取工作区 → 选中档案 → 全局默认", () => {
+    const withProfile: PlanSettings = {
+      profiles: [
+        {
+          name: "带窗口",
+          provider: "deepseek",
+          model: "deepseek-chat",
+          base_url: "https://api.deepseek.com",
+          api_key_env: "DEEPSEEK_API_KEY",
+          proxy: "",
+          window: 32000,
+          reserve: 2048,
+        },
+      ],
+      defaults: { preset: "standard", window: 128000, reserve: 8192 },
+    };
+
+    const fromProfile = planSessionBody(null, withProfile, bothAllowed);
+    expect(fromProfile.body.window).toBe(32000);
+    expect(fromProfile.body.reserve).toBe(2048);
+
+    const fromWorkspace = planSessionBody(
+      workspace({ defaults: { preset: "standard", window: 8000 } }),
+      withProfile,
+      bothAllowed,
+    );
+    expect(fromWorkspace.body.window).toBe(8000);
+    expect(fromWorkspace.body.reserve).toBe(2048);
+  });
+
+  it("档案不带窗口时回落到全局默认", () => {
+    const plan = planSessionBody(
+      null,
+      {
+        profiles: [
+          { name: "a", provider: "mock", model: "m", base_url: "", api_key_env: "", proxy: "" },
+        ],
+        defaults: { preset: "standard", window: 128000, reserve: 8192 },
+      },
+      bothAllowed,
+    );
+    expect(plan.body.window).toBe(128000);
+    expect(plan.body.reserve).toBe(8192);
+  });
+
   it("capabilities 双开时完全访问照常展开", () => {
     const plan = planSessionBody(
       workspace({ defaults: { preset: "full" } }),

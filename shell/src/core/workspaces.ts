@@ -55,6 +55,8 @@ export interface PlanProfile {
   base_url: string;
   api_key_env: string;
   proxy: string;
+  window?: number;
+  reserve?: number;
 }
 
 export interface PlanSettings {
@@ -150,8 +152,9 @@ export function planSessionBody(
   if (fixture !== undefined) body.fixture = fixture;
   if (append !== undefined) body.append_system_prompt = append;
   const maxSteps = firstNumber(overrides?.max_steps, settings.defaults.max_steps);
-  const windowSize = firstNumber(overrides?.window, settings.defaults.window);
-  const reserve = firstNumber(overrides?.reserve, settings.defaults.reserve);
+  // 窗口是模型配置的一部分：工作区 → 选中档案 → 全局默认（design §7.1）。
+  const windowSize = firstNumber(overrides?.window, profile?.window, settings.defaults.window);
+  const reserve = firstNumber(overrides?.reserve, profile?.reserve, settings.defaults.reserve);
   if (maxSteps !== undefined) body.max_steps = maxSteps;
   if (windowSize !== undefined) body["window"] = windowSize;
   if (reserve !== undefined) body.reserve = reserve;

@@ -62,6 +62,55 @@ describe("settings prefs", () => {
     expect(settings.defaults.preset).toBe("readonly");
   });
 
+  it("档案的 window / reserve 读写往返", () => {
+    const settings = {
+      profiles: [
+        {
+          name: "qwen",
+          provider: "openrouter",
+          model: "qwen/q",
+          base_url: "https://x",
+          api_key_env: "OPENROUTER_API_KEY",
+          proxy: "",
+          window: 32000,
+          reserve: 2048,
+        },
+      ],
+      defaults: { preset: "standard" as const },
+      display: { theme: "system" as const, showCodes: false },
+      notifications: { enabled: true },
+    };
+    saveSettings(settings);
+    expect(loadSettings()).toEqual(settings);
+  });
+
+  it("档案里的坏窗口丢弃该键，其余字段保留", () => {
+    const base = {
+      provider: "deepseek",
+      model: "deepseek-chat",
+      base_url: "https://api.deepseek.com",
+      api_key_env: "DEEPSEEK_API_KEY",
+      proxy: "",
+    };
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        profiles: [
+          { name: "负窗口", ...base, window: -1, reserve: 100 },
+          { name: "非整数", ...base, window: 1.5 },
+          { name: "窗口不大于保留", ...base, window: 100, reserve: 200 },
+          { name: "正常", ...base, window: 32000, reserve: 2048 },
+        ],
+      }),
+    );
+    const profiles = loadSettings().profiles;
+    // 只有坏的那一项被丢弃，同一档案里合法的 `reserve` 保留。
+    expect(profiles[0]).toEqual({ name: "负窗口", ...base, reserve: 100 });
+    expect(profiles[1]).toEqual({ name: "非整数", ...base });
+    expect(profiles[2]).toEqual({ name: "窗口不大于保留", ...base });
+    expect(profiles[3]).toEqual({ name: "正常", ...base, window: 32000, reserve: 2048 });
+  });
+
   it("通知坏值回落开启", () => {
     localStorage.setItem(KEY, JSON.stringify({ notifications: { enabled: "yes" } }));
     expect(loadSettings().notifications).toEqual({ enabled: true });

@@ -66,6 +66,23 @@ export default function SettingsPanel({ onClose }: Props) {
     });
   };
 
+  const setProfileNumber = (index: number, key: "window" | "reserve", raw: string): void => {
+    const profile = settings.profiles[index];
+    if (profile === undefined) return;
+    const parsed = Number(raw);
+    if (raw.trim() !== "" && (!Number.isInteger(parsed) || parsed < 1)) return;
+    save({
+      ...settings,
+      profiles: settings.profiles.map((item, at) => {
+        if (at !== index) return item;
+        const next = { ...item };
+        if (raw.trim() === "") delete next[key];
+        else next[key] = parsed;
+        return next;
+      }),
+    });
+  };
+
   const addProfile = (): void => {
     save({
       ...settings,
@@ -174,6 +191,18 @@ export default function SettingsPanel({ onClose }: Props) {
               onChange={(value) => updateProfile(index, { api_key_env: value })}
             />
             <Field id="profile-proxy" label="proxy" value={profile.proxy} onChange={(value) => updateProfile(index, { proxy: value })} />
+            <Field
+              id="profile-window"
+              label="window（最大上下文）"
+              value={profile.window === undefined ? "" : String(profile.window)}
+              onChange={(value) => setProfileNumber(index, "window", value)}
+            />
+            <Field
+              id="profile-reserve"
+              label="reserve（保留预算）"
+              value={profile.reserve === undefined ? "" : String(profile.reserve)}
+              onChange={(value) => setProfileNumber(index, "reserve", value)}
+            />
           </div>
         ))}
         <button

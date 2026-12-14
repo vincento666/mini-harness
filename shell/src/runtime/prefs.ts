@@ -60,6 +60,9 @@ export interface Profile {
   base_url: string;
   api_key_env: string;
   proxy: string;
+  /** 该模型的最大上下文；未填时沿用新建/切换时的会话当前值。 */
+  window?: number;
+  reserve?: number;
 }
 
 export interface SettingsDefaults {
@@ -111,7 +114,7 @@ function profileOf(value: unknown): Profile | null {
   const record = value as Record<string, unknown>;
   const name = text(record.name);
   if (name === "") return null;
-  return {
+  const profile: Profile = {
     name,
     provider: text(record.provider),
     model: text(record.model),
@@ -119,6 +122,13 @@ function profileOf(value: unknown): Profile | null {
     api_key_env: text(record.api_key_env),
     proxy: text(record.proxy),
   };
+  // 坏窗口按缺省丢弃：非正整数，或两项都给时 `window <= reserve`（分不清哪一项错，两项都丢）。
+  const window = positiveInt(record.window);
+  const reserve = positiveInt(record.reserve);
+  const ordered = window === undefined || reserve === undefined || window > reserve;
+  if (window !== undefined && ordered) profile.window = window;
+  if (reserve !== undefined && ordered) profile.reserve = reserve;
+  return profile;
 }
 
 function defaultsOf(value: unknown): SettingsDefaults {

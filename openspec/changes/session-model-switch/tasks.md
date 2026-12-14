@@ -30,9 +30,9 @@
 
 ## 5. 模型配置与设置面板
 
-- [ ] 5.1 `Profile` 增 `window?` / `reserve?`：读取时坏值（非正整数、`window <= reserve`）按缺省丢弃、不影响其它字段；写入后刷新保留；先红 → 转绿
-- [ ] 5.2 `planSessionBody` 的 `window` / `reserve` 解析扩成三级：工作区 `defaults` → 选中 profile → 全局 `settings.defaults`；空值不出现；先红 → 转绿
-- [ ] 5.3 设置面板「模型组合档案」增两个数字输入（`profile-window` / `profile-reserve`），MUST NOT 出现密钥值控件；先红 → 转绿
+- [x] 5.1 `Profile` 增 `window?` / `reserve?`：读取时坏值（非正整数、`window <= reserve`）按缺省丢弃、不影响其它字段；写入后刷新保留；先红 → 转绿
+- [x] 5.2 `planSessionBody` 的 `window` / `reserve` 解析扩成三级：工作区 `defaults` → 选中 profile → 全局 `settings.defaults`；空值不出现；先红 → 转绿
+- [x] 5.3 设置面板「模型组合档案」增两个数字输入（`profile-window` / `profile-reserve`），MUST NOT 出现密钥值控件；先红 → 转绿
 
 ## 6. composer 模型控件与会话头（组件测试）
 

@@ -82,6 +82,22 @@ describe("SettingsPanel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("档案可填 window / reserve，空值与坏值不写入", () => {
+    useAppStore.setState({ settings: settingsWith() });
+    render(<SettingsPanel onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "32000" } });
+    expect(useAppStore.getState().settings.profiles[0]?.window).toBe(32000);
+    fireEvent.change(screen.getByTestId("profile-reserve"), { target: { value: "2048" } });
+    expect(useAppStore.getState().settings.profiles[0]?.reserve).toBe(2048);
+    expect(localStorage.getItem("shell:settings:1")).toContain('"window":32000');
+
+    fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "0" } });
+    expect(useAppStore.getState().settings.profiles[0]?.window).toBe(32000);
+    fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "" } });
+    expect(useAppStore.getState().settings.profiles[0]?.window).toBeUndefined();
+  });
+
   it("不存在密钥值输入控件，api_key_env 只接收变量名", () => {
     useAppStore.setState({ settings: settingsWith() });
     render(<SettingsPanel onClose={() => {}} />);
