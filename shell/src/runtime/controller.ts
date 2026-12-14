@@ -54,6 +54,34 @@ export function requestResume(sessionId: string): Promise<SessionEntry> {
   });
 }
 
+/** 会话内切换模型：返回解析后的生效值；真正的生效在下一个轮边界（`applies`）。 */
+export interface SwitchModelResponse {
+  selection: {
+    provider: string;
+    model: string | null;
+    base_url: string | null;
+    api_key_env: string | null;
+    window: number;
+    reserve: number;
+  };
+  applies: "next_turn";
+  cursor: number;
+}
+
+export function requestSwitchModel(
+  sessionId: string,
+  body: Record<string, unknown>,
+): Promise<SwitchModelResponse> {
+  return requestJson<SwitchModelResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/model`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
 export function requestSendMessage(
   sessionId: string,
   content: string,

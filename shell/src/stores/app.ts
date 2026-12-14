@@ -34,6 +34,8 @@ import {
   requestDeleteSession,
   requestResume,
   requestSendMessage,
+  requestSwitchModel,
+  type SwitchModelResponse,
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
 import { startClock } from "../runtime/clock";
@@ -130,6 +132,13 @@ interface AppState {
   pending: PendingMessage[];
   nextPendingId: number;
   composerError: string | null;
+  /** 已受理、等下一个轮边界生效的选择；`sinceSeq` 之后出现 `model/request` 即视为已生效。 */
+  modelSwitch: {
+    sessionId: string;
+    selection: SwitchModelResponse["selection"];
+    sinceSeq: number;
+  } | null;
+  modelError: string | null;
   rightRailOpen: boolean;
   rightRailTab: RightRailTab;
   replay: ReplayState;
@@ -172,6 +181,7 @@ interface AppState {
   runCommand: (text: string) => Promise<"done" | "queued" | "unknown" | "error" | "no-session">;
   cancelTurn: () => Promise<"cancelled" | "idle" | "error" | "no-session">;
   resumeSession: (sessionId: string) => Promise<"ok" | "busy" | "not-found" | "error" | "no-session">;
+  switchModel: (body: Record<string, unknown>) => Promise<"ok" | "error" | "no-session">;
   exportEventLog: (sessionId: string) => Promise<readonly EventRecord[]>;
   selectTool: (callId: string | null) => void;
   startReplay: () => void;
@@ -340,6 +350,8 @@ export const useAppStore = create<AppState>((set, get) => {
       connection: initialConnection,
       pending: [],
       composerError: null,
+      modelSwitch: null,
+      modelError: null,
       decidedApprovals: new Set<string>(),
       following: true,
       unreadRows: 0,
@@ -392,6 +404,8 @@ export const useAppStore = create<AppState>((set, get) => {
   pending: [],
   nextPendingId: 1,
   composerError: null,
+  modelSwitch: null,
+  modelError: null,
   rightRailOpen: false,
   rightRailTab: "file",
   activeArtifact: null,
@@ -472,6 +486,8 @@ export const useAppStore = create<AppState>((set, get) => {
       connection: initialConnection,
       pending: [],
       composerError: null,
+      modelSwitch: null,
+      modelError: null,
       decidedApprovals: new Set<string>(),
       following: true,
       unreadRows: 0,
@@ -661,6 +677,31 @@ export const useAppStore = create<AppState>((set, get) => {
         return "busy";
       }
       set({ composerError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async switchModel(body) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "no-session";
+    set({ modelError: null });
+    try {
+      const accepted = await requestSwitchModel(sessionId, body);
+      set({
+        modelSwitch: {
+          sessionId,
+          selection: accepted.selection,
+          sinceSeq: accepted.cursor,
+        },
+      });
+      return "ok";
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return "error";
+      }
+      set({ modelError: messageOf(error) });
       return "error";
     }
   },

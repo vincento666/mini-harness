@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { modelOptions } from "../core/model-menu";
 import { pendingInteractions, remainingSeconds } from "../core/pending";
+import { currentSelection } from "../core/session-view";
 import { useAppStore } from "../stores/app";
+import Icon from "./icons";
 import IconButton from "./IconButton";
 import UsageBar from "./UsageBar";
 
@@ -34,8 +37,13 @@ export default function Composer() {
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const answerQuestion = useAppStore((state) => state.answerQuestion);
   const focusComposerNonce = useAppStore((state) => state.focusComposerNonce);
+  const settings = useAppStore((state) => state.settings);
+  const modelSwitch = useAppStore((state) => state.modelSwitch);
+  const modelError = useAppStore((state) => state.modelError);
+  const switchModel = useAppStore((state) => state.switchModel);
 
   const [value, setValue] = useState(draft?.text ?? "");
+  const [modelOpen, setModelOpen] = useState(false);
   const [activeCommand, setActiveCommand] = useState(0);
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -82,6 +90,24 @@ export default function Composer() {
   const status = sessions.find((session) => session.session_id === currentSessionId)?.status;
   const running = status === "running";
   const ended = status === "ended";
+
+  // 当前选择来自 durable 记录；已受理未落地的那一条盖在上面，并标注「待下一轮生效」。
+  const appliedSelection = currentSelection(projection.records);
+  const pendingModel =
+    modelSwitch !== null && modelSwitch.sessionId === currentSessionId ? modelSwitch : null;
+  const modelApplied =
+    pendingModel !== null &&
+    projection.records.some(
+      (record) => record.type === "model/request" && record.seq > pendingModel.sinceSeq,
+    );
+  const shownModel = pendingModel !== null && !modelApplied ? pendingModel.selection : appliedSelection;
+  const modelLabel =
+    shownModel === null
+      ? "选择模型"
+      : shownModel.model === null
+        ? shownModel.provider
+        : `${shownModel.provider}/${shownModel.model}`;
+  const options = useMemo(() => modelOptions(settings), [settings]);
 
   const slashToken = value.startsWith("/") ? value.slice(1).split(/\s/, 1)[0] : null;
   const slashOpen = slashToken !== null && !value.includes(" ");
@@ -323,6 +349,56 @@ export default function Composer() {
           )}
         </div>
       ) : (
+      <>
+      <div className="flex flex-wrap items-center gap-2 pb-2">
+        <div className="relative">
+          <button
+            data-testid="composer-model"
+            type="button"
+            aria-expanded={modelOpen}
+            disabled={replay.active}
+            className="flex items-center gap-1 rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-40"
+            onClick={() => setModelOpen((open) => !open)}
+          >
+            <Icon name="model" size={14} />
+            <span data-testid="composer-model-label">{modelLabel}</span>
+            {pendingModel !== null && !modelApplied ? (
+              <span data-testid="composer-model-pending" className="text-amber-400">
+                待下一轮生效
+              </span>
+            ) : null}
+            <Icon name="chevron" size={12} className="rotate-90 text-neutral-500" />
+          </button>
+          {modelOpen ? (
+            <div
+              data-testid="composer-model-menu"
+              className="absolute bottom-full left-0 z-10 mb-2 w-64 rounded border border-neutral-700 bg-neutral-900 p-1 shadow"
+            >
+              {options.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  data-testid="composer-model-option"
+                  data-key={option.key}
+                  className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs text-neutral-300 hover:bg-neutral-800"
+                  onClick={() => {
+                    setModelOpen(false);
+                    void switchModel(option.body);
+                  }}
+                >
+                  <span className="truncate">{option.label}</span>
+                  <span className="shrink-0 text-neutral-500">{option.detail}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      {modelError === null ? null : (
+        <p data-testid="model-error" className="pb-2 text-xs text-red-400">
+          {modelError}
+        </p>
+      )}
       <div className="relative flex items-end gap-2">
         {slashOpen ? (
           <div
@@ -435,6 +511,7 @@ export default function Composer() {
           />
         )}
       </div>
+      </>
       )}
     </div>
   );

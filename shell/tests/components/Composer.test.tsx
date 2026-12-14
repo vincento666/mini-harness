@@ -68,6 +68,8 @@ describe("Composer takeover", () => {
       decidedApprovals: new Set<string>(),
       resuming: false,
       resumeError: null,
+      modelSwitch: null,
+      modelError: null,
     });
   });
 
@@ -201,6 +203,157 @@ describe("Composer takeover", () => {
     await waitFor(() => expect(screen.getByTestId("composer-resume")).toBeDisabled());
     expect(screen.getByTestId("composer-resume")).toHaveTextContent("正在恢复…");
     expect(screen.getByTestId("resume-error")).toHaveTextContent("会话仍在运行，无法恢复");
+  });
+
+  it("模型控件显示当前选择，切换后标待生效并在下一轮落地", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/commands?")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ commands: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/model")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              selection: {
+                provider: "deepseek",
+                model: "deepseek-chat",
+                base_url: "https://api.deepseek.com",
+                api_key_env: "DEEPSEEK_API_KEY",
+                window: 32000,
+                reserve: 2048,
+              },
+              applies: "next_turn",
+              cursor: 1,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      throw new Error(`unexpected ${url} ${String(init?.method)}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    ready([
+      event(0, "session/start", { provider: "mock" }),
+      event(1, "model/request", {
+        step_id: "t1",
+        provider: "mock",
+        model: null,
+        window: 128000,
+        reserve: 8192,
+        fixture: "/tmp/a.json",
+      }),
+    ]);
+    useAppStore.setState({
+      settings: {
+        ...useAppStore.getState().settings,
+        profiles: [
+          {
+            name: "deepseek 档案",
+            provider: "deepseek",
+            model: "deepseek-chat",
+            base_url: "https://api.deepseek.com",
+            api_key_env: "DEEPSEEK_API_KEY",
+            proxy: "",
+            window: 32000,
+            reserve: 2048,
+          },
+        ],
+      },
+    });
+
+    render(<Composer />);
+    expect(await screen.findByTestId("composer-model-label")).toHaveTextContent("mock");
+
+    fireEvent.click(screen.getByTestId("composer-model"));
+    const options = screen.getAllByTestId("composer-model-option");
+    expect(options[0]).toHaveAttribute("data-key", "profile:deepseek 档案");
+    expect(options.at(-1)).toHaveAttribute("data-key", "provider:openrouter");
+    fireEvent.click(options[0]);
+
+    await waitFor(() =>
+      expect(useAppStore.getState().modelSwitch?.selection.provider).toBe("deepseek"),
+    );
+    expect(await screen.findByTestId("composer-model-pending")).toBeInTheDocument();
+    expect(screen.getByTestId("composer-model-label")).toHaveTextContent("deepseek/deepseek-chat");
+
+    const posted = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/model"));
+    expect(posted).toBeDefined();
+    expect(JSON.parse(String(posted?.[1]?.body))).toEqual({
+      provider: "deepseek",
+      model: "deepseek-chat",
+      base_url: "https://api.deepseek.com",
+      api_key_env: "DEEPSEEK_API_KEY",
+      window: 32000,
+      reserve: 2048,
+    });
+
+    // 下一轮真的发了请求：待生效标记消失，选择以对象上的记录为准。
+    useAppStore.setState((state) => ({
+      projection: {
+        ...state.projection,
+        records: [
+          ...state.projection.records,
+          event(2, "model/request", {
+            step_id: "t2",
+            provider: "deepseek",
+            model: "deepseek-chat",
+            window: 32000,
+            reserve: 2048,
+          }),
+        ],
+      },
+    }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("composer-model-pending")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("切换失败显示原因且不改当前选择", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/commands?")) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ commands: [] }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              error: {
+                code: "MODEL_UNAVAILABLE",
+                detail: "环境变量 DEEPSEEK_API_KEY 未设置或为空",
+              },
+            }),
+            { status: 400, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }),
+    );
+    ready([
+      event(0, "session/start", { provider: "mock" }),
+      event(1, "model/request", { step_id: "t1", provider: "mock", window: 128000, reserve: 8192 }),
+    ]);
+
+    render(<Composer />);
+    fireEvent.click(await screen.findByTestId("composer-model"));
+    fireEvent.click(screen.getAllByTestId("composer-model-option")[0]);
+
+    expect(await screen.findByTestId("model-error")).toHaveTextContent(
+      "MODEL_UNAVAILABLE: 环境变量 DEEPSEEK_API_KEY 未设置或为空",
+    );
+    expect(screen.getByTestId("composer-model-label")).toHaveTextContent("mock");
+    expect(screen.queryByTestId("composer-model-pending")).not.toBeInTheDocument();
   });
 
   it("问答选项提交后不重复显示", async () => {

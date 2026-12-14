@@ -12,7 +12,8 @@ export type IconName =
   | "close"
   | "plus"
   | "more"
-  | "folder";
+  | "folder"
+  | "model";
 
 interface IconProps {
   name: IconName;
@@ -53,6 +54,12 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   folder: <path d="M2.5 4.5h4l1.5 1.5h5.5v6h-11z" />,
+  model: (
+    <>
+      <rect x="2.5" y="4.5" width="11" height="7" rx="1.5" />
+      <path d="M5.5 8h1.5M9 8h1.5" />
+    </>
+  ),
 };
 
 export default function Icon({ name, size = 16, className }: IconProps) {

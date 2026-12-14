@@ -36,8 +36,8 @@
 
 ## 6. composer 模型控件与会话头（组件测试）
 
-- [ ] 6.1 `model-select` 显示当前选择（来自 §4 的派生规则，刷新后不变）；下拉列出 `profiles` 且当前项高亮；没有 profiles 时只显示当前模型 + 「到设置里添加模型配置」提示；已结束会话禁用并给 `title` 原因；控件是**图标按钮 + 浮层下拉**（不做内联展开、不用纯文字按钮），颜色只取既有 CSS 变量；先红 → 转绿
-- [ ] 6.2 选中 profile → `POST /api/sessions/{id}/model`（请求体带 `provider/model/base_url/api_key_env/window/reserve`，不带 `proxy` 与空值）；成功后显示 `model-pending`「待生效」，直到出现带新 `provider+model` 的 `model/request` 才消失；失败（`MODEL_UNAVAILABLE` / `INVALID_ARGUMENT`）显示人话、保留原选择、不重试；先红 → 转绿
+- [x] 6.1 `model-select` 显示当前选择（来自 §4 的派生规则，刷新后不变）；下拉列出 `profiles` 且当前项高亮；没有 profiles 时只显示当前模型 + 「到设置里添加模型配置」提示；已结束会话禁用并给 `title` 原因；控件是**图标按钮 + 浮层下拉**（不做内联展开、不用纯文字按钮），颜色只取既有 CSS 变量；先红 → 转绿
+- [x] 6.2 选中 profile → `POST /api/sessions/{id}/model`（请求体带 `provider/model/base_url/api_key_env/window/reserve`，不带 `proxy` 与空值）；成功后显示 `model-pending`「待生效」，直到出现带新 `provider+model` 的 `model/request` 才消失；失败（`MODEL_UNAVAILABLE` / `INVALID_ARGUMENT`）显示人话、保留原选择、不重试；先红 → 转绿
 - [x] 6.3 会话头的「模型组合」改取同一派生规则：切换后头与 composer 一致，不读 `session/start` 的旧值；缺失仍渲染 `—`；先红 → 转绿
 
 ## 7. E2E（真实 host + web，mock 两个 fixture）
