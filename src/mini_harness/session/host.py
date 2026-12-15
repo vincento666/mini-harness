@@ -848,6 +848,8 @@ def _apply_pending(handle: HostSession) -> None:
     """
     pending, handle.pending = handle.pending, None
     permission, handle.pending_permission = handle.pending_permission, None
+    if pending is None and permission is None:
+        return
     settings = handle.settings
     env = handle.env
     if pending is not None:
@@ -863,8 +865,6 @@ def _apply_pending(handle: HostSession) -> None:
     if permission is not None:
         settings = replace(settings, sandbox=permission.sandbox, approval=permission.approval)
         env = replace(env, settings=settings)
-    if settings is handle.settings:
-        return
     handle.env = env
     handle.settings = settings
 
