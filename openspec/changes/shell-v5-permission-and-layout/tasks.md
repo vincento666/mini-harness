@@ -32,12 +32,12 @@
 
 ## 5. 壳侧栏结构与浮层（组件测试）
 
-- [ ] 5.1 `icons.tsx` 补 `gear` / `edit` / `folder-plus` 与权限 glyph（只读 / 工作区可写 / 完全访问），全部 16px、只吃 `currentColor`；先红 → 转绿
-- [ ] 5.2 标题行四个图标按钮（`new-session-open` / `new-session-custom` / `new-workspace-open` / `settings-open`），全部有 `aria-label` 与 `title`；底部动作区移除；先红 → 转绿
-- [ ] 5.3 「工作区」界面文案统一改为「分组」（组头 `aria-label`、菜单项、空态、回落与不可用提示）；存储键、请求体键、`Workspace` 类型名与「工作区可写」档位名不动；先红 → 转绿
-- [ ] 5.4 分组菜单与会话菜单改成锚定浮层：`role="menu"`、`aria-expanded`、Esc/点击外部/侧栏滚动关闭；不再在文档流里展开；先红 → 转绿
-- [ ] 5.5 设置、新建会话自定义、新建分组三个面进居中浮窗（`role="dialog"` + `aria-modal`）：Esc/遮罩/关闭按钮关闭，打开时焦点进卡片、关闭后还给触发器；先红 → 转绿
-- [ ] 5.6 既有测试的定位器迁移：原来按「底部文字按钮 / 行内面板」定位的断言改成按 testid + dialog/menu 作用域，判据值不变；先红 → 转绿
+- [x] 5.1 `icons.tsx` 补 `gear` / `edit` / `folder-plus` 与权限 glyph（只读 / 工作区可写 / 完全访问），全部 16px、只吃 `currentColor`；先红 → 转绿
+- [x] 5.2 标题行四个图标按钮（`new-session-open` / `new-session-custom` / `new-workspace-open` / `settings-open`），全部有 `aria-label` 与 `title`；底部动作区移除；先红 → 转绿
+- [x] 5.3 「工作区」界面文案统一改为「分组」（组头 `aria-label`、菜单项、空态、回落与不可用提示）；存储键、请求体键、`Workspace` 类型名与「工作区可写」档位名不动；先红 → 转绿
+- [x] 5.4 分组菜单与会话菜单改成锚定浮层：`role="menu"`、`aria-expanded`、Esc/点击外部/侧栏滚动关闭；不再在文档流里展开；先红 → 转绿
+- [x] 5.5 设置、新建会话自定义、新建分组三个面进居中浮窗（`role="dialog"` + `aria-modal`）：Esc/遮罩/关闭按钮关闭，打开时焦点进卡片、关闭后还给触发器；先红 → 转绿
+- [x] 5.6 既有测试的定位器迁移：原来按「底部文字按钮 / 行内面板」定位的断言改成按 testid + dialog/menu 作用域，判据值不变；先红 → 转绿
 
 ## 6. 视觉 token 与几何（组件测试 + E2E）
 

@@ -157,10 +157,10 @@ export default function NewSessionPanel({ onClose, defaultWorkspaceId }: Props) 
       className="space-y-3 border-b border-neutral-800 bg-neutral-900/60 p-3"
       onSubmit={(event) => void submit(event)}
     >
-      <h2 className="text-sm font-medium">自定义新建</h2>
+      <h2 id="new-session-title" className="text-sm font-medium">自定义新建</h2>
 
       <label className="block space-y-1">
-        <span className="text-xs text-neutral-400">目标工作区</span>
+        <span className="text-xs text-neutral-400">目标分组</span>
         <select
           data-testid="field-target"
           className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm"

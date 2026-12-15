@@ -103,6 +103,9 @@ test("S3 设置预填与主题切换零主题请求", async ({ page }) => {
   await expect(page.getByTestId("field-api_key_env")).toHaveValue("OPENROUTER_API_KEY");
   await expect(page.getByTestId("field-window")).toHaveValue("128000");
   await expect(page.getByTestId("preset-readonly")).toHaveAttribute("data-active", "true");
+  // 自定义新建在浮窗里：先关掉，遮罩会拦住后续点击。
+  await page.getByTestId("dialog-close").click();
+  await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
 
   // 主题切换只改根属性与 CSS 变量，不产生主题请求；「自动折叠」开关与偏好键已退役。
   const during: string[] = [];

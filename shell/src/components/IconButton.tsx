@@ -1,10 +1,11 @@
 /** 纯图标按钮：可访问名与 tooltip 必填；禁用降不透明度且无 hover 反馈。 */
+import type { MouseEvent } from "react";
 import Icon, { type IconName } from "./icons";
 
 interface IconButtonProps {
   label: string;
   icon: IconName;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
   dense?: boolean;
   busy?: boolean;

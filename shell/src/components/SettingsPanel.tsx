@@ -150,7 +150,7 @@ export default function SettingsPanel({ onClose }: Props) {
       className="space-y-4 border-t border-neutral-800 bg-neutral-900/60 p-3 text-neutral-300"
     >
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium">设置</h2>
+        <h2 id="settings-title" className="text-sm font-medium">设置</h2>
         <button
           data-testid="settings-close"
           type="button"

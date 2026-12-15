@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { derivePhase } from "../core/phases";
 import { sessionBadge, type SessionTone } from "../core/session-view";
 import { relativeTime } from "../core/time";
 import { groupSessions, planSessionBody, sliceGroup, type Preset } from "../core/workspaces";
 import { useAppStore } from "../stores/app";
+import Dialog from "./Dialog";
 import Icon from "./icons";
 import IconButton from "./IconButton";
 import NewSessionPanel from "./NewSessionPanel";
 import NewWorkspacePanel from "./NewWorkspacePanel";
+import Popover from "./Popover";
 import SettingsPanel from "./SettingsPanel";
 
 const TONE_STYLE: Record<SessionTone, string> = {
@@ -55,33 +57,14 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [limits, setLimits] = useState<Record<string, number>>({});
-  const [menu, setMenu] = useState<string | null>(null);
-  const [sessionMenu, setSessionMenu] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ key: string; anchor: DOMRect } | null>(null);
+  const [sessionMenu, setSessionMenu] = useState<{ id: string; anchor: DOMRect } | null>(null);
   const [editing, setEditing] = useState<{ id: string; mode: "rename" | "defaults" } | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftPreset, setDraftPreset] = useState<Preset>("standard");
   const [draftModel, setDraftModel] = useState("");
 
   const groups = groupSessions(sessions, workspaceState);
-
-  useEffect(() => {
-    if (sessionMenu === null) return;
-    function closeOnKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setSessionMenu(null);
-    }
-    function closeOnOutside(event: MouseEvent) {
-      const target = event.target as HTMLElement | null;
-      // 触发器与菜单面板由 React 自己开合；其余区域一律关闭。
-      if (target?.closest('[data-testid^="session-menu-"]') !== null) return;
-      setSessionMenu(null);
-    }
-    window.addEventListener("keydown", closeOnKey);
-    document.addEventListener("click", closeOnOutside);
-    return () => {
-      window.removeEventListener("keydown", closeOnKey);
-      document.removeEventListener("click", closeOnOutside);
-    };
-  }, [sessionMenu]);
 
   function copySessionId(sessionId: string) {
     setSessionMenu(null);
@@ -130,31 +113,42 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           : "max-[719px]:hidden"
       }`}
     >
-      <div className="border-b border-neutral-800 p-3">
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-medium">会话</span>
-        </div>
-        <div className="flex gap-2 pt-2">
-          <button
-            data-testid="new-session-open"
-            type="button"
-            className="flex-1 rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
+      <div
+        data-testid="sidebar-header"
+        className="flex items-center justify-between border-b border-neutral-800 px-2 py-1"
+      >
+        <span className="px-1 text-sm font-medium">会话</span>
+        <div className="flex items-center">
+          <IconButton
+            dense
+            label="新建会话"
+            icon="plus"
+            testId="new-session-open"
             onClick={() => createIn(selectedWorkspaceId)}
-          >
-            新会话
-          </button>
-          <button
-            data-testid="new-session-custom"
-            type="button"
-            className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-400"
+          />
+          <IconButton
+            dense
+            label="自定义新建会话"
+            icon="edit"
+            testId="new-session-custom"
             onClick={() => setPanelOpen((value) => !value)}
-          >
-            自定义…
-          </button>
+          />
+          <IconButton
+            dense
+            label="新建分组"
+            icon="folder-plus"
+            testId="new-workspace-open"
+            onClick={() => setWorkspacePanelOpen((value) => !value)}
+          />
+          <IconButton
+            dense
+            label="设置"
+            icon="gear"
+            testId="settings-open"
+            onClick={() => setSettingsOpen((value) => !value)}
+          />
         </div>
       </div>
-
-      {panelOpen ? <NewSessionPanel onClose={() => setPanelOpen(false)} /> : null}
 
       {sessionsError !== null ? (
         <p data-testid="sessions-error" className="px-3 py-2 text-xs text-red-400">
@@ -213,7 +207,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 </button>
 
                 {ungrouped ? null : (
-                  <span className="hidden shrink-0 items-center gap-1 group-hover:flex">
+                  <span data-popover-anchor className="hidden shrink-0 items-center gap-1 group-hover:flex">
                     <IconButton
                       dense
                       label={`在「${group.title}」新建会话`}
@@ -224,10 +218,15 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     />
                     <IconButton
                       dense
-                      label={`「${group.title}」工作区菜单`}
+                      label={`「${group.title}」分组菜单`}
                       icon="more"
                       testId={`workspace-menu-${group.key}`}
-                      onClick={() => setMenu((current) => (current === group.key ? null : group.key))}
+                      onClick={(event) => {
+                        const anchor = event.currentTarget.getBoundingClientRect();
+                        setMenu((current) =>
+                          current?.key === group.key ? null : { key: group.key, anchor },
+                        );
+                      }}
                     />
                   </span>
                 )}
@@ -252,39 +251,47 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 )}
               </div>
 
-              {menu === group.key ? (
-                <div data-testid={`workspace-menu-panel-${group.key}`} className="space-y-1 px-1 py-1 text-xs">
+              {menu?.key === group.key ? (
+                <Popover
+                  anchor={menu.anchor}
+                  testId={`workspace-menu-panel-${group.key}`}
+                  onClose={() => setMenu(null)}
+                >
                   <button
+                    role="menuitem"
                     data-testid={`workspace-rename-${group.key}`}
                     type="button"
-                    className="block text-neutral-400 hover:text-neutral-200"
+                    className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
                     onClick={() => startRename(group.key)}
                   >
                     改名
                   </button>
                   <button
+                    role="menuitem"
                     data-testid={`workspace-defaults-${group.key}`}
                     type="button"
-                    className="block text-neutral-400 hover:text-neutral-200"
+                    className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
                     onClick={() => startDefaults(group.key)}
                   >
                     改默认值
                   </button>
                   <button
+                    role="menuitem"
                     data-testid={`workspace-set-default-${group.key}`}
                     type="button"
-                    className="block text-neutral-400 hover:text-neutral-200"
+                    className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
                     onClick={() => {
                       selectWorkspace(group.key);
                       setMenu(null);
                     }}
                   >
-                    设为默认工作区
+                    设为默认分组
                   </button>
                   <button
+                    role="menuitem"
                     data-testid={`workspace-remove-${group.key}`}
                     type="button"
-                    className="block text-red-400 hover:text-red-300"
+                    className="block w-full rounded px-2 py-1 text-left text-xs text-red-400 hover:bg-surface-hover"
                     onClick={() => {
                       removeWorkspace(group.key);
                       setMenu(null);
@@ -292,7 +299,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                   >
                     移除（不删目录与会话）
                   </button>
-                </div>
+                </Popover>
               ) : null}
 
               {editing !== null && editing.id === group.key ? (
@@ -405,31 +412,34 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                             </span>
                           ) : null}
                         </button>
-                        <span className="hidden shrink-0 group-hover/session:flex group-focus-within/session:flex">
+                        <span data-popover-anchor className="hidden shrink-0 group-hover/session:flex group-focus-within/session:flex">
                           <IconButton
                             dense
                             label={`「${label}」会话菜单`}
                             icon="more"
                             testId={`session-menu-${session.session_id}`}
-                            onClick={() =>
+                            onClick={(event) => {
+                              const anchor = event.currentTarget.getBoundingClientRect();
                               setSessionMenu((current) =>
-                                current === session.session_id ? null : session.session_id,
-                              )
-                            }
+                                current?.id === session.session_id
+                                  ? null
+                                  : { id: session.session_id, anchor },
+                              );
+                            }}
                           />
                         </span>
                       </div>
-                      {sessionMenu === session.session_id ? (
-                        <div
-                          role="menu"
-                          data-testid={`session-menu-panel-${session.session_id}`}
-                          className="mt-1 space-y-1 rounded border border-neutral-700 bg-neutral-900 p-1 text-xs"
+                      {sessionMenu?.id === session.session_id ? (
+                        <Popover
+                          anchor={sessionMenu.anchor}
+                          testId={`session-menu-panel-${session.session_id}`}
+                          onClose={() => setSessionMenu(null)}
                         >
                           <button
                             role="menuitem"
                             data-testid={`session-menu-copy-${session.session_id}`}
                             type="button"
-                            className="block w-full text-left text-neutral-300 hover:text-neutral-100"
+                            className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
                             onClick={() => copySessionId(session.session_id)}
                           >
                             复制会话 ID
@@ -439,7 +449,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                               role="menuitem"
                               data-testid={`session-menu-close-${session.session_id}`}
                               type="button"
-                              className="block w-full text-left text-red-400 hover:text-red-300"
+                              className="block w-full rounded px-2 py-1 text-left text-xs text-red-400 hover:bg-surface-hover"
                               onClick={() => {
                                 setSessionMenu(null);
                                 setConfirming(session.session_id);
@@ -448,7 +458,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                               关闭会话
                             </button>
                           )}
-                        </div>
+                        </Popover>
                       ) : null}
                       <p
                         data-testid={`session-time-${session.session_id}`}
@@ -504,28 +514,33 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           );
         })}
 
-      <div className="mt-auto space-y-1 border-t border-neutral-800 p-2">
-        <button
-          data-testid="new-workspace-open"
-          type="button"
-          className="w-full rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-400"
-          onClick={() => setWorkspacePanelOpen((value) => !value)}
+      {panelOpen ? (
+        <Dialog
+          labelId="new-session-title"
+          testId="new-session-dialog"
+          onClose={() => setPanelOpen(false)}
         >
-          新建工作区
-        </button>
-        {workspacePanelOpen ? (
+          <NewSessionPanel onClose={() => setPanelOpen(false)} />
+        </Dialog>
+      ) : null}
+      {workspacePanelOpen ? (
+        <Dialog
+          labelId="new-workspace-title"
+          testId="new-workspace-dialog"
+          onClose={() => setWorkspacePanelOpen(false)}
+        >
           <NewWorkspacePanel onCreated={() => setWorkspacePanelOpen(false)} />
-        ) : null}
-        <button
-          data-testid="settings-open"
-          type="button"
-          className="w-full rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
-          onClick={() => setSettingsOpen((value) => !value)}
+        </Dialog>
+      ) : null}
+      {settingsOpen ? (
+        <Dialog
+          labelId="settings-title"
+          testId="settings-dialog"
+          onClose={() => setSettingsOpen(false)}
         >
-          设置
-        </button>
-        {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} /> : null}
-      </div>
+          <SettingsPanel onClose={() => setSettingsOpen(false)} />
+        </Dialog>
+      ) : null}
     </aside>
   );
 }

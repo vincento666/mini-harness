@@ -16,7 +16,9 @@ export type IconName =
   | "model"
   | "shield"
   | "edit"
-  | "unlock";
+  | "unlock"
+  | "gear"
+  | "folder-plus";
 
 interface IconProps {
   name: IconName;
@@ -80,6 +82,18 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <rect x="3.5" y="7.5" width="9" height="6" rx="1.5" />
       <path d="M5.5 7.5V5a2.5 2.5 0 0 1 4.9-.8" />
+    </>
+  ),
+  gear: (
+    <>
+      <circle cx="8" cy="8" r="2" />
+      <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
+    </>
+  ),
+  "folder-plus": (
+    <>
+      <path d="M2.5 4.5h4l1.5 1.5h5.5v6h-11z" />
+      <path d="M8 8.5v3M6.5 10h3" />
     </>
   ),
 };

@@ -52,11 +52,13 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
       data-testid="new-workspace-panel"
       className="space-y-2 rounded border border-neutral-800 bg-neutral-900/40 p-2"
     >
-      <h3 className="text-xs font-medium text-neutral-300">新建工作区</h3>
+      <h3 id="new-workspace-title" className="text-xs font-medium text-neutral-300">
+        新建分组
+      </h3>
 
       {known.length > 0 ? (
         <label className="block space-y-1">
-          <span className="text-xs text-neutral-400">已知工作区</span>
+          <span className="text-xs text-neutral-400">已知分组</span>
           <select
             data-testid="new-workspace-known"
             className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
@@ -148,7 +150,7 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
         className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200"
         onClick={submit}
       >
-        建工作区
+        建分组
       </button>
     </div>
   );
