@@ -8,7 +8,12 @@ const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 export default defineConfig({
   testDir: "./e2e",
   // UAT 场次、P1.5 通知与模型切换用例用独立配置（独立 host/web 与令牌），不进门禁主套件。
-  testIgnore: [/uat-independent\.spec\.ts/, /p15-notify\.spec\.ts/, /model-switch\.spec\.ts/],
+  testIgnore: [
+    /uat-independent\.spec\.ts/,
+    /p15-notify\.spec\.ts/,
+    /model-switch\.spec\.ts/,
+    /permission-switch\.spec\.ts/,
+  ],
   timeout: 60_000,
   fullyParallel: false,
   // 宿主上限 4 个活会话（MAX_SESSIONS），并行 worker 会互相挤爆；串行跑。
