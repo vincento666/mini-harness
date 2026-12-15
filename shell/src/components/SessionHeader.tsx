@@ -108,14 +108,6 @@ export default function SessionHeader({ session, records, decidedApprovals }: Pr
         />
         {view.badge.label}
       </span>
-      {session?.status === "ended" ? (
-        <span
-          data-testid="readonly-badge"
-          className="shrink-0 rounded border border-neutral-700 px-1 text-neutral-400"
-        >
-          只读回放
-        </span>
-      ) : null}
     </div>
   );
 }

@@ -119,9 +119,11 @@ export default function Composer() {
     inputRef.current?.focus();
   }, [focusComposerNonce]);
 
-  const status = sessions.find((session) => session.session_id === currentSessionId)?.status;
+  const sessionEntry = sessions.find((session) => session.session_id === currentSessionId);
+  const status = sessionEntry?.status;
   const running = status === "running";
   const ended = status === "ended";
+  const childReadOnly = ended && (sessionEntry?.depth ?? 0) > 0;
 
   // 当前选择来自 durable 记录；已受理未落地的那一条盖在上面，并标注「待下一轮生效」。
   const appliedSelection = currentSelection(projection.records);
@@ -285,29 +287,21 @@ export default function Composer() {
           回放中，发送已禁用
         </p>
       ) : null}
-      {ended ? (
-        <div
-          data-testid="composer-ended"
-          className="flex flex-wrap items-center gap-2 pb-2 text-xs text-fg-muted"
-        >
-          <span>会话已结束（只读）</span>
+      {resumeError === null ? null : (
+        <div className="flex flex-wrap items-center gap-2 pb-2 text-xs text-red-400">
+          <p data-testid="resume-error">{resumeError}</p>
           <button
-            data-testid="composer-resume"
+            data-testid="resume-retry"
             type="button"
             disabled={resuming}
-            className="rounded border border-line-strong px-2 py-1 text-xs text-fg-secondary disabled:opacity-40"
+            className="rounded border border-line-strong px-2 py-0.5 text-xs text-fg-secondary disabled:opacity-40"
             onClick={() => {
               if (currentSessionId !== null) void resumeSession(currentSessionId);
             }}
           >
-            {resuming ? "正在恢复…" : "继续此会话"}
+            重试
           </button>
         </div>
-      ) : null}
-      {resumeError === null ? null : (
-        <p data-testid="resume-error" className="pb-2 text-xs text-red-400">
-          {resumeError}
-        </p>
       )}
       {composerError !== null ? (
         <p data-testid="composer-error" className="pb-2 text-xs text-red-400">
@@ -518,7 +512,11 @@ export default function Composer() {
             replay.active
               ? "回放中"
               : ended
-                ? "会话已结束（只读）"
+                ? childReadOnly
+                  ? "子代理会话（只读查看）"
+                  : resuming
+                    ? "正在恢复会话…"
+                    : "会话已结束"
                 : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
           }
         />
@@ -534,7 +532,7 @@ export default function Composer() {
           disabled={permissionLocked}
           title={
             ended
-              ? `会话已结束：恢复后才能切换权限（权限：${permissionLabel(shownPermission)}）`
+              ? `会话已结束：无法切换权限（权限：${permissionLabel(shownPermission)}）`
               : `权限：${permissionLabel(shownPermission)}`
           }
           className={CHIP_CLASS}
@@ -613,7 +611,7 @@ export default function Composer() {
           disabled={replay.active || ended}
           title={
             ended
-              ? `会话已结束：恢复后才能切换模型（模型：${modelLabel}）`
+              ? `会话已结束：无法切换模型（模型：${modelLabel}）`
               : `模型：${modelLabel}`
           }
           className={CHIP_CLASS}

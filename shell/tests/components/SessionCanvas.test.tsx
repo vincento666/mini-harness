@@ -30,7 +30,7 @@ describe("SessionCanvas", () => {
     });
   });
 
-  it("只读回放会话显示徽标", () => {
+  it("已结束会话不显示只读回放徽标", () => {
     const records = [record("turn/start", 0, {})];
     useAppStore.setState({
       currentSessionId: "s-test",
@@ -52,7 +52,9 @@ describe("SessionCanvas", () => {
 
     render(<SessionCanvas />);
 
-    expect(screen.getByTestId("readonly-badge")).toHaveTextContent("只读回放");
+    expect(screen.queryByTestId("readonly-badge")).toBeNull();
+    expect(screen.queryByText("只读回放")).toBeNull();
+    expect(screen.getByTestId("session-header-status")).toHaveAttribute("data-tone", "ended");
   });
 
   it("assistant 消息被打断时渲染「被打断」标记", () => {

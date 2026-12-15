@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAppStore } from "../stores/app";
 
-/** 会话头子代理目录：只列已登记（已收尾）的子会话，点击只读回放。 */
+/** 会话头子代理目录：只列已登记（已收尾）的子会话，点击只读查看（不自动 resume）。 */
 export default function SubagentDirectory() {
   const sessions = useAppStore((state) => state.sessions);
   const currentSessionId = useAppStore((state) => state.currentSessionId);

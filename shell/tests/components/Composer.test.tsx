@@ -172,7 +172,7 @@ describe("Composer takeover", () => {
     await waitFor(() => expect(screen.queryByTestId("approval-bar")).not.toBeInTheDocument());
   });
 
-  it("只读会话提供继续此会话，恢复中禁用并显示失败原因", async () => {
+  it("已结束会话不再有只读条与继续按钮；失败原因可重试", async () => {
     const resume = vi.fn().mockResolvedValue("busy");
     ready([]);
     useAppStore.setState({
@@ -195,14 +195,61 @@ describe("Composer takeover", () => {
     });
 
     render(<Composer />);
-    expect(screen.getByTestId("composer-ended")).toHaveTextContent("会话已结束（只读）");
-    fireEvent.click(screen.getByTestId("composer-resume"));
+    expect(screen.queryByTestId("composer-ended")).toBeNull();
+    expect(screen.queryByTestId("composer-resume")).toBeNull();
+    expect(screen.queryByText("会话已结束（只读）")).toBeNull();
+    expect(screen.getByTestId("composer-input")).toBeDisabled();
+    expect(screen.getByTestId("composer-input")).toHaveAttribute("placeholder", "会话已结束");
+
+    act(() => {
+      useAppStore.setState({ resuming: true });
+    });
+    expect(screen.getByTestId("composer-input")).toHaveAttribute("placeholder", "正在恢复会话…");
+
+    act(() => {
+      useAppStore.setState({ resuming: false, resumeError: "会话仍在运行，无法恢复" });
+    });
+    expect(screen.getByTestId("resume-error")).toHaveTextContent("会话仍在运行，无法恢复");
+    const retry = screen.getByTestId("resume-retry");
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
     expect(resume).toHaveBeenCalledWith("s1");
 
-    useAppStore.setState({ resuming: true, resumeError: "会话仍在运行，无法恢复" });
-    await waitFor(() => expect(screen.getByTestId("composer-resume")).toBeDisabled());
-    expect(screen.getByTestId("composer-resume")).toHaveTextContent("正在恢复…");
+    act(() => {
+      useAppStore.setState({ resuming: true });
+    });
+    await waitFor(() => expect(screen.getByTestId("resume-retry")).toBeDisabled());
     expect(screen.getByTestId("resume-error")).toHaveTextContent("会话仍在运行，无法恢复");
+  });
+
+  it("子代理子会话只读查看：输入禁用并说明原因", () => {
+    ready([]);
+    useAppStore.setState({
+      sessions: [
+        {
+          session_id: "s1",
+          title: "子会话",
+          status: "ended",
+          workspace: "/tmp",
+          created_at: "2026-12-10T00:00:00Z",
+          last_seq: 0,
+          turns: 1,
+          parent_session_id: "parent",
+          depth: 1,
+        },
+      ],
+      resuming: false,
+      resumeError: null,
+    });
+
+    render(<Composer />);
+    expect(screen.getByTestId("composer-input")).toBeDisabled();
+    expect(screen.getByTestId("composer-input")).toHaveAttribute(
+      "placeholder",
+      "子代理会话（只读查看）",
+    );
+    expect(screen.queryByTestId("composer-ended")).toBeNull();
+    expect(screen.queryByTestId("composer-resume")).toBeNull();
   });
 
   it("模型控件显示当前选择，切换后标待生效并在下一轮落地", async () => {

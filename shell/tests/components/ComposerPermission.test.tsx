@@ -145,7 +145,7 @@ describe("composer 权限控件", () => {
     expect(control).toBeDisabled();
     expect(control).toHaveAttribute(
       "title",
-      "会话已结束：恢复后才能切换权限（权限：工作区可写）",
+      "会话已结束：无法切换权限（权限：工作区可写）",
     );
   });
 
