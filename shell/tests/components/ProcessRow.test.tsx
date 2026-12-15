@@ -124,4 +124,24 @@ describe("ProcessRow", () => {
     expect(screen.queryByRole("region")).toBeNull();
     expect(screen.getByTestId("demo-summary")).toHaveTextContent("已完成 · 2 步");
   });
+
+  it("摘要行 24px 无圆角无 hover 底色，展开体纯缩进无引导线", () => {
+    render(
+      <Harness testId="demo" summary="命令已执行" toggleLabel="展开命令详情">
+        <p>结果正文</p>
+      </Harness>,
+    );
+    const surface = screen.getByTestId("demo-surface");
+    expect(surface.className).toContain("min-h-6");
+    expect(surface.className).toContain("px-2");
+    expect(surface.className).not.toContain("rounded-md");
+    expect(surface.className).not.toContain("hover:bg-surface-hover");
+    expect(screen.getByTestId("demo-summary").className).toContain("leading-6");
+    fireEvent.click(screen.getByRole("button", { name: "展开命令详情" }));
+    const region = screen.getByRole("region");
+    expect(region.className).toContain("ml-6");
+    expect(region.className).toContain("pl-1");
+    expect(region.className).toContain("space-y-0.5");
+    expect(region.className).not.toContain("border-l");
+  });
 });

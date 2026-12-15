@@ -29,6 +29,42 @@ describe("MarkdownText", () => {
     expect(container.textContent).not.toContain("**");
   });
 
+  it("排版节奏类值：段落 / 标题 / 列表 / 引用 / hr / 行内 code / 链接", () => {
+    const { container } = renderMarkdown(
+      "# 一\n\n## 二\n\n### 三\n\n#### 四\n\n段落\n\n- 甲\n- 乙\n\n> 引用\n\n---\n\n`x` [外](https://x.dev) [内](docs/a.md#L3)",
+    );
+    const cls = (selector: string) => container.querySelector(selector)?.className ?? "";
+    expect(cls("p")).toContain("my-4");
+    expect(cls("h1")).toContain("mt-8");
+    expect(cls("h1")).toContain("mb-4");
+    expect(cls("h2")).toContain("mt-8");
+    expect(cls("h3")).toContain("mt-8");
+    expect(cls("h4")).toContain("my-4");
+    expect(cls("ul")).toContain("my-4");
+    expect(cls("ul")).toContain("pl-[18px]");
+    expect(cls("ul")).toContain("[&>li+li]:mt-1.5");
+    expect(cls("blockquote")).toContain("mt-4");
+    expect(cls("blockquote")).toContain("pl-[14px]");
+    expect(cls("blockquote")).toContain("border-l-2");
+    expect(cls("hr")).toContain("my-8");
+    expect(cls("hr")).toContain("h-[0.5px]");
+    expect(cls("hr")).toContain("border-0");
+    expect(cls("hr")).toContain("bg-line");
+    const inlineCode = container.querySelector("code");
+    expect(inlineCode?.className).toContain("border-[0.5px]");
+    expect(inlineCode?.className).toContain("px-[5px]");
+    expect(inlineCode?.className).toContain("rounded");
+    const link = container.querySelector("a");
+    expect(link?.className).toContain("no-underline");
+    expect(link?.className).toContain("hover:underline");
+    expect(link?.className).toContain("hover:decoration-dotted");
+    expect(link?.className).toContain("hover:underline-offset-[3px]");
+    expect(link?.className).toContain("focus-visible:underline");
+    const internal = container.querySelector('[data-testid="internal-link"]');
+    expect(internal?.className).toContain("no-underline");
+    expect(internal?.className).toContain("hover:decoration-dotted");
+  });
+
   it("表格渲染", () => {
     const { container } = renderMarkdown("| 列一 | 列二 |\n| --- | --- |\n| a | b |");
     expect(container.querySelectorAll("table th")).toHaveLength(2);
@@ -62,9 +98,11 @@ describe("MarkdownText", () => {
 
   it("标题只给两级字号", () => {
     const { container } = renderMarkdown("# 一\n\n## 二\n\n### 三\n\n#### 四");
-    const sizes = ["h1", "h2", "h3", "h4"].map(
-      (tag) => container.querySelector(tag)?.className ?? "",
-    );
+    const sizes = ["h1", "h2", "h3", "h4"].map((tag) => {
+      const className = container.querySelector(tag)?.className ?? "";
+      return /\btext-[a-z0-9]+\b/.exec(className)?.[0] ?? "";
+    });
+    expect(sizes[0]).toBeTruthy();
     expect(sizes[0]).toBe(sizes[1]);
     expect(sizes[2]).toBe(sizes[3]);
     expect(sizes[0]).not.toBe(sizes[2]);

@@ -117,8 +117,29 @@ body {
   outline-offset: 1px;
 }
 
-/* 状态扫光：画布内只有一个状态元素，不需要跨元素同步；渐变端点只取中性 token
+/* 状态扫光：活跃轮一个共享时钟（.sweep-host 唯一 animation，对注册属性 --sweep-phase
+   做 1.6s linear infinite 动画并继承给后代），四处（父标题、子标题、字符图标槽、木棉高亮层）
+   只消费 var(--sweep-phase) 定位，不再各自声明 animation。渐变端点只取中性 token
    （tests/status-shimmer.test.ts 守门）。放在 @layer 之外，避免被 utility 层序冲掉。 */
+@property --sweep-phase {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 100%;
+}
+
+.sweep-host {
+  animation: sweep-phase 1.6s linear infinite;
+}
+
+@keyframes sweep-phase {
+  from {
+    --sweep-phase: 100%;
+  }
+  to {
+    --sweep-phase: -100%;
+  }
+}
+
 .status-shimmer {
   background-image: linear-gradient(
     90deg,
@@ -127,10 +148,10 @@ body {
     rgb(var(--fg-muted))
   );
   background-size: 200% 100%;
+  background-position: var(--sweep-phase) 0;
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
-  animation: status-sweep 1.6s linear infinite;
 }
 
 .icon-sweep,
@@ -144,27 +165,8 @@ body {
   );
   mask-size: 200% 100%;
   -webkit-mask-size: 200% 100%;
-  animation: icon-sweep 1.6s linear infinite;
-}
-
-@keyframes status-sweep {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -100% 0;
-  }
-}
-
-@keyframes icon-sweep {
-  from {
-    mask-position: 100% 0;
-    -webkit-mask-position: 100% 0;
-  }
-  to {
-    mask-position: -100% 0;
-    -webkit-mask-position: -100% 0;
-  }
+  mask-position: var(--sweep-phase) 0;
+  -webkit-mask-position: var(--sweep-phase) 0;
 }
 
 /* 复制回显：组件层禁止 setTimeout，复位靠 1s 动画的 animationend；
@@ -205,13 +207,15 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .status-shimmer {
+  .sweep-host {
     animation: none;
+    --sweep-phase: 100%;
+  }
+  .status-shimmer {
     background-image: none;
     color: rgb(var(--fg-muted));
   }
   .icon-sweep {
-    animation: none;
     mask-image: none;
     -webkit-mask-image: none;
   }

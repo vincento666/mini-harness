@@ -1,0 +1,10 @@
+[
+  {
+    "content": "## 节奏标题\n\n这是第一段，带 `inline` 行内代码。\n\n### 三级标题\n\n#### 四级标题\n\n- 项一\n- 项二\n\n> 引用一行\n\n---\n\n外链 [示例](https://example.com)\n",
+    "deltas": [
+      "## 节奏标题\n\n这是第一段，带 `inline` 行内代码。\n\n### 三级标题\n\n#### 四级标题\n\n- 项一\n- 项二\n\n> 引用一行\n\n---\n\n外链 [示例](https://example.com)\n"
+    ],
+    "reasoning_deltas": [],
+    "finish_reason": "stop"
+  }
+]

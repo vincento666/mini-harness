@@ -99,7 +99,7 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("过程行：32px 摘要行、hover 升一档、引导线展开体", async ({ page, request }) => {
+test("过程行：24px 摘要行、hover 只升文字无底色、展开体无引导线", async ({ page, request }) => {
   const { sessionId } = await seed(request, "ws-v1-visual");
   await runTurn(request, sessionId);
   await open(page, sessionId);
@@ -112,10 +112,10 @@ test("过程行：32px 摘要行、hover 升一档、引导线展开体", async 
   await expect(toolSurface).toBeVisible();
   await expect(reasoningSurface).toBeVisible();
 
-  // 静置无卡片：高度 32–36、四边无边框、无阴影、6px 圆角、透明底。
+  // 静置无卡片：高度 24±1、四边无边框、无阴影、0 圆角、透明底。
   for (const surface of [toolSurface, reasoningSurface]) {
-    expect(await height(surface)).toBeGreaterThanOrEqual(32);
-    expect(await height(surface)).toBeLessThanOrEqual(36);
+    expect(await height(surface)).toBeGreaterThanOrEqual(23);
+    expect(await height(surface)).toBeLessThanOrEqual(25);
     const style = await computed(surface, [
       "border-top-width",
       "border-right-width",
@@ -129,28 +129,27 @@ test("过程行：32px 摘要行、hover 升一档、引导线展开体", async 
     expect(style["border-right-width"]).toBe("0px");
     expect(style["border-bottom-width"]).toBe("0px");
     expect(style["border-left-width"]).toBe("0px");
-    expect(style["border-radius"]).toBe("6px");
+    expect(style["border-radius"]).toBe("0px");
     expect(style["box-shadow"]).toBe("none");
     expect(style["background-color"]).toBe("rgba(0, 0, 0, 0)");
   }
 
   const summary = page.getByTestId("tool-row-summary").last();
   const icon = toolSurface.locator('span[aria-hidden="true"]').first();
-  const hover = await token(page, "--surface-hover");
   const fg = await token(page, "--fg");
   const secondary = await token(page, "--fg-secondary");
 
-  // hover 只升一档：底色变 --surface-hover，摘要升到 --fg，图标同色。
+  // hover 只升一档：底色保持透明，摘要升到 --fg，图标同色。
   await toolSurface.hover();
   await expect
     .poll(async () => (await computed(toolSurface, ["background-color"]))["background-color"])
-    .toBe(hover);
+    .toBe("rgba(0, 0, 0, 0)");
   await expect.poll(async () => (await computed(summary, ["color"]))["color"]).toBe(fg);
   expect((await computed(icon, ["color"]))["color"]).toBe(
     (await computed(summary, ["color"]))["color"],
   );
 
-  // 展开体用 24px 缩进 + 1px 引导线，不再套卡片。
+  // 展开体用 24px 缩进、4px 内距与 2px 子行间距，无引导线、不套卡片。
   const toolRow = page.getByTestId("tool-row").last();
   await toolRow.locator("button[aria-expanded]").click();
   await expect(toolRow.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "true");
@@ -160,16 +159,28 @@ test("过程行：32px 摘要行、hover 升一档、引导线展开体", async 
     "margin-left",
     "border-left-width",
     "padding-top",
+    "padding-right",
     "padding-bottom",
+    "padding-left",
     "background-color",
     "border-radius",
   ]);
   expect(body["margin-left"]).toBe("24px");
-  expect(body["border-left-width"]).toBe("1px");
+  expect(body["border-left-width"]).toBe("0px");
   expect(body["padding-top"]).toBe("4px");
+  expect(body["padding-right"]).toBe("0px");
   expect(body["padding-bottom"]).toBe("4px");
+  expect(body["padding-left"]).toBe("4px");
   expect(body["background-color"]).toBe("rgba(0, 0, 0, 0)");
   expect(body["border-radius"]).toBe("0px");
+  const childGap = await page.evaluate(() => {
+    for (const candidate of Array.from(document.querySelectorAll('[role="region"]'))) {
+      const children = Array.from(candidate.children);
+      if (children.length >= 2) return getComputedStyle(children[1] as Element).marginTop;
+    }
+    return null;
+  });
+  expect(childGap).toBe("2px");
 
   // 反向：悬停展开体不得把摘要提亮。
   await region.hover();
@@ -219,9 +230,20 @@ test("正文层级：动作按钮不展开、命中区 ≥24px", async ({ page, 
   expect(body["border-left-width"]).toBe("0px");
   expect(body["border-radius"]).toBe("0px");
   expect(body["color"]).toBe(await token(page, "--fg"));
-  expect((await computed(user, ["background-color"]))["background-color"]).toBe(
-    await token(page, "--surface-raised"),
-  );
+  const userStyle = await computed(user, [
+    "background-color",
+    "border-radius",
+    "padding-top",
+    "padding-left",
+    "border-top-width",
+    "border-left-width",
+  ]);
+  expect(userStyle["background-color"]).toBe(await token(page, "--surface-raised"));
+  expect(userStyle["border-radius"]).toBe("12px");
+  expect(userStyle["padding-top"]).toBe("10px");
+  expect(userStyle["padding-left"]).toBe("16px");
+  expect(userStyle["border-top-width"]).toBe("0px");
+  expect(userStyle["border-left-width"]).toBe("0px");
 
   // 动作按钮是 ghost：静置无边框、命中区 ≥24px、点击不展开所在行。
   const toolRow = page.getByTestId("tool-row").last();

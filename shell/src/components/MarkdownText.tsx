@@ -9,11 +9,14 @@ interface MarkdownTextProps {
 }
 
 const HEADING_CLASS: Record<number, string> = {
-  1: "my-3 text-lg font-semibold text-fg",
-  2: "my-3 text-lg font-semibold text-fg",
-  3: "my-2 text-sm font-semibold text-fg",
-  4: "my-2 text-sm font-semibold text-fg",
+  1: "mt-8 mb-4 text-lg font-semibold text-fg",
+  2: "mt-8 mb-4 text-lg font-semibold text-fg",
+  3: "mt-8 mb-4 text-sm font-semibold text-fg",
+  4: "my-4 text-sm font-semibold text-fg",
 };
+
+const LINK_CLASS =
+  "text-sky-400 no-underline hover:underline hover:decoration-dotted hover:underline-offset-[3px] focus-visible:underline focus-visible:decoration-dotted focus-visible:underline-offset-[3px]";
 
 const HEADING_TAG = { 1: "h1", 2: "h2", 3: "h3", 4: "h4" } as const;
 
@@ -35,7 +38,10 @@ function renderInline(
       return <del key={index}>{inline.children.map((child, at) => renderInline(child, at, onOpenFile))}</del>;
     case "code":
       return (
-        <code key={index} className="rounded bg-surface-hover px-1 font-mono text-[12px]">
+        <code
+          key={index}
+          className="rounded border-[0.5px] border-line bg-surface-hover px-[5px] font-mono text-[12px]"
+        >
           {inline.text}
         </code>
       );
@@ -48,7 +54,7 @@ function renderInline(
             href={target.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sky-400 underline"
+            className={LINK_CLASS}
           >
             {inline.label}
           </a>
@@ -61,7 +67,7 @@ function renderInline(
             type="button"
             data-testid="internal-link"
             data-path={target.path}
-            className="text-sky-400 underline"
+            className={LINK_CLASS}
             onClick={() => onOpenFile(target.path, target.line)}
           >
             {inline.label}
@@ -80,7 +86,7 @@ function renderBlock(
   switch (block.kind) {
     case "paragraph":
       return (
-        <p key={block.offset} className="my-2 leading-relaxed text-fg">
+        <p key={block.offset} className="my-4 leading-relaxed text-fg">
           {block.inlines.map((inline, index) => renderInline(inline, index, onOpenFile))}
         </p>
       );
@@ -97,8 +103,8 @@ function renderBlock(
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
       const listClass = block.ordered
-        ? "my-2 list-decimal space-y-1 pl-5 text-fg"
-        : "my-2 list-disc space-y-1 pl-5 text-fg";
+        ? "my-4 list-decimal pl-[18px] [&>li+li]:mt-1.5 text-fg"
+        : "my-4 list-disc pl-[18px] [&>li+li]:mt-1.5 text-fg";
       return (
         <Tag key={block.offset} className={listClass}>
           {block.items.map((item, index) => (
@@ -111,7 +117,7 @@ function renderBlock(
     }
     case "quote":
       return (
-        <blockquote key={block.offset} className="my-3 border-l-2 border-line pl-3 text-fg-secondary">
+        <blockquote key={block.offset} className="mt-4 border-l-2 border-line pl-[14px] text-fg-secondary">
           {block.blocks.map((child) => renderBlock(child, onOpenFile))}
         </blockquote>
       );
@@ -141,7 +147,7 @@ function renderBlock(
         </table>
       );
     case "hr":
-      return <hr key={block.offset} className="my-4 border-line" />;
+      return <hr key={block.offset} className="my-8 h-[0.5px] border-0 bg-line" />;
   }
 }
 

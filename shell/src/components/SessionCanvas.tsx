@@ -185,7 +185,7 @@ export default function SessionCanvas() {
         data-role={row.role}
         data-seq={row.seq ?? ""}
         className={`text-sm ${
-          row.role === "user" ? "rounded-md bg-surface-raised px-3 py-2 text-fg" : "text-fg"
+          row.role === "user" ? "rounded-xl bg-surface-raised px-4 py-2.5 text-fg" : "text-fg"
         }`}
       >
         <MarkdownText text={row.text} onOpenFile={openFile} />

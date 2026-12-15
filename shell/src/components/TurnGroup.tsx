@@ -44,16 +44,21 @@ export default function TurnGroup({
   };
 
   return (
-    <div data-testid="turn-block" data-turn={view.turn} onKeyDown={onKeyDown}>
+    <div
+      data-testid="turn-block"
+      data-turn={view.turn}
+      className={running ? "sweep-host" : undefined}
+      onKeyDown={onKeyDown}
+    >
       {open ? (
-        <div id={bodyId} role="region" className="ml-6 border-l border-line py-1 pl-1">
+        <div id={bodyId} role="region" className="ml-6 space-y-0.5 py-1 pl-1">
           {children}
         </div>
       ) : null}
       <div data-testid="turn-group" data-turn={view.turn} data-running={running} data-open={open}>
         <div
           data-testid="turn-group-surface"
-          className="group/row relative flex min-h-8 items-center rounded-md px-2 hover:bg-surface-hover"
+          className="group/row relative flex min-h-6 items-center px-2"
         >
           <button
             ref={buttonRef}
@@ -62,7 +67,7 @@ export default function TurnGroup({
             aria-controls={bodyId}
             aria-label={open ? "收起本轮过程" : "展开本轮过程"}
             onClick={onToggle}
-            className="absolute inset-0 rounded-md"
+            className="absolute inset-0"
           />
           <span
             data-testid="turn-group-icon"
@@ -73,7 +78,7 @@ export default function TurnGroup({
           </span>
           <span
             data-testid="turn-group-summary"
-            className="pointer-events-none flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-1 pl-2 text-sm"
+            className="pointer-events-none flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 pl-2 text-sm leading-6"
           >
             <span
               data-testid="turn-group-title"

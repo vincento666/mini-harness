@@ -164,23 +164,50 @@ test("运行中父标题扫光、旧轮静止；减少动效后静止且计时�
   // 运行中标题逐字等于相位词。
   await expect(title).toHaveText("正在运行命令", { timeout: 15_000 });
 
-  const running = await computed(title, [
+  // 共享扫光时钟：唯一 animation 在活跃轮根容器 turn-block 上，四处只消费继承的 --sweep-phase。
+  const host = group.locator("xpath=..");
+  const hostStyle = await computed(host, [
     "animation-name",
     "animation-duration",
     "animation-timing-function",
+    "animation-iteration-count",
+  ]);
+  expect(hostStyle["animation-name"]).toBe("sweep-phase");
+  expect(hostStyle["animation-duration"]).toBe("1.6s");
+  expect(hostStyle["animation-timing-function"]).toBe("linear");
+  expect(hostStyle["animation-iteration-count"]).toBe("infinite");
+
+  const running = await computed(title, [
+    "animation-name",
     "background-clip",
     "-webkit-background-clip",
+    "background-position",
   ]);
-  expect(running["animation-name"]).not.toBe("none");
-  expect(running["animation-duration"]).toBe("1.6s");
-  expect(running["animation-timing-function"]).toBe("linear");
+  expect(running["animation-name"]).toBe("none");
   expect(`${running["background-clip"]}${running["-webkit-background-clip"]}`).toContain("text");
 
-  // 图标不跟着标题扫。
+  // 图标不跟着标题扫，自身不挂 animation。
   const icon = group.getByTestId("turn-group-icon");
   const iconStyle = await computed(icon, ["animation-name", "background-clip"]);
   expect(iconStyle["animation-name"]).toBe("none");
   expect(iconStyle["background-clip"]).not.toContain("text");
+
+  // 同一时刻：根容器与后代解析到同一个 --sweep-phase（四处同相）。
+  const phases = await group.evaluate((node) => {
+    const block = node.parentElement as HTMLElement;
+    const members = Array.from(
+      block.querySelectorAll<HTMLElement>(
+        '[data-testid="turn-group-title"], [data-testid="turn-group-icon"], [data-testid="kapok-sweep"], [data-testid$="-summary"], [data-testid$="-icon"]',
+      ),
+    );
+    const read = (el: Element) => getComputedStyle(el).getPropertyValue("--sweep-phase").trim();
+    return {
+      root: read(block),
+      values: members.map(read),
+    };
+  });
+  expect(phases.root).not.toBe("");
+  for (const value of phases.values) expect(value).toBe(phases.root);
 
   // 画布内只有一个承载相位的元素：没有第二条状态行。
   await expect(page.getByTestId("composer-status")).toHaveCount(0);
@@ -190,6 +217,9 @@ test("运行中父标题扫光、旧轮静止；减少动效后静止且计时�
 
   // prefers-reduced-motion：扫光静止，但计时与「···」还在。
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect
+    .poll(async () => (await computed(host, ["animation-name"]))["animation-name"])
+    .toBe("none");
   await expect
     .poll(async () => (await computed(title, ["animation-name"]))["animation-name"])
     .toBe("none");
@@ -205,10 +235,13 @@ test("运行中父标题扫光、旧轮静止；减少动效后静止且计时�
   await expect(ended).toHaveAttribute("data-running", "false");
   const endedTitle = ended.getByTestId("turn-group-title");
   expect((await computed(endedTitle, ["animation-name"]))["animation-name"]).toBe("none");
+  expect(
+    (await computed(ended.locator("xpath=.."), ["animation-name"]))["animation-name"],
+  ).toBe("none");
   expect((await computed(endedTitle, ["color"]))["color"]).toBe(await token(page, "--fg-muted"));
 });
 
-test("子行图标对齐 12px 竖轴，展开体有 1px 引导线", async ({ page, request }) => {
+test("子行图标对齐 12px 竖轴，展开体无引导线", async ({ page, request }) => {
   const { sessionId } = await seed(request, "ws-v2-groups-axis", "e2e/fixtures/v1-visual.json");
   await runTurn(request, sessionId);
   await open(page, sessionId);
@@ -217,7 +250,7 @@ test("子行图标对齐 12px 竖轴，展开体有 1px 引导线", async ({ pag
   await block.getByTestId("turn-group").locator("button[aria-expanded]").click();
   const region = block.locator('[role="region"]');
   await expect(region).toBeVisible();
-  expect((await computed(region, ["border-left-width"]))["border-left-width"]).toBe("1px");
+  expect((await computed(region, ["border-left-width"]))["border-left-width"]).toBe("0px");
 
   const axis = await region.evaluate((element) => element.getBoundingClientRect().left + 12);
   const icons = page.locator('[data-testid$="-row-icon"]');
@@ -228,7 +261,7 @@ test("子行图标对齐 12px 竖轴，展开体有 1px 引导线", async ({ pag
       .evaluate((element) => element.getBoundingClientRect().left);
     expect(Math.abs(left - axis), `子行图标 #${index}`).toBeLessThanOrEqual(1);
   }
-  // 消息不在竖轴上：引导线不穿过正文。
+  // 消息不在竖轴上（不依赖引导线，仅靠缩进对齐）。
   const messageLeft = await page
     .getByTestId("message-row")
     .last()

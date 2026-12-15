@@ -228,4 +228,25 @@ describe("TurnGroup 标题与元信息", () => {
     expect(hint.className).toContain("text-fg-muted");
     expect(hint.className).not.toContain("text-amber");
   });
+
+  it("活跃轮根容器挂 sweep-host，结束轮不挂；展开体无引导线", () => {
+    const { rerender } = render(
+      <Harness view={group({ running: true })} phase={phase("正在思考")} nowMs={1_000} />,
+    );
+    expect(screen.getByTestId("turn-block").className).toContain("sweep-host");
+    const surface = screen.getByTestId("turn-group-surface");
+    expect(surface.className).toContain("min-h-6");
+    expect(surface.className).not.toContain("rounded-md");
+    expect(surface.className).not.toContain("hover:bg-surface-hover");
+    fireEvent.click(screen.getByRole("button", { name: "展开本轮过程" }));
+    const region = screen.getByRole("region");
+    expect(region.className).toContain("pl-1");
+    expect(region.className).toContain("space-y-0.5");
+    expect(region.className).not.toContain("border-l");
+
+    rerender(
+      <Harness view={group({ running: false, endedAt: "2026-12-10T00:00:07Z" })} phase={null} nowMs={0} />,
+    );
+    expect(screen.getByTestId("turn-block").className).not.toContain("sweep-host");
+  });
 });

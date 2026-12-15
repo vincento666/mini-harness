@@ -18,7 +18,7 @@ interface ProcessRowProps {
 }
 
 /**
- * 画布里唯一的过程行结构：32px 摘要行 + 左侧引导线展开体。
+ * 画布里唯一的过程行结构：24px 摘要行（无圆角、无 hover 底色）+ 纯缩进展开体（无引导线）。
  * 透明覆盖按钮承载整行点击与键盘，动作按钮浮在它之上且不改变展开态。
  */
 export default function ProcessRow({
@@ -51,7 +51,7 @@ export default function ProcessRow({
   const summaryLayer = (
     <span
       data-testid={`${testId}-summary`}
-      className="pointer-events-none flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm text-fg-secondary group-hover/row:text-fg"
+      className="pointer-events-none flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-6 text-fg-secondary group-hover/row:text-fg"
     >
       {icon === undefined ? null : (
         <span
@@ -74,10 +74,7 @@ export default function ProcessRow({
   if (!collapsible) {
     return (
       <div data-testid={testId} {...attrs}>
-        <div
-          data-testid={`${testId}-surface`}
-          className="flex min-h-8 items-center rounded-md px-2"
-        >
+        <div data-testid={`${testId}-surface`} className="flex min-h-6 items-center px-2">
           {summaryLayer}
         </div>
       </div>
@@ -88,7 +85,7 @@ export default function ProcessRow({
     <div data-testid={testId} {...attrs} onKeyDown={onKeyDown}>
       <div
         data-testid={`${testId}-surface`}
-        className="group/row relative flex min-h-8 items-center rounded-md px-2 hover:bg-surface-hover"
+        className="group/row relative flex min-h-6 items-center px-2"
       >
         <button
           ref={buttonRef}
@@ -97,7 +94,7 @@ export default function ProcessRow({
           aria-controls={children === undefined ? undefined : bodyId}
           aria-label={toggleLabel}
           onClick={() => onToggle?.()}
-          className="absolute inset-0 rounded-md"
+          className="absolute inset-0"
         />
         {summaryLayer}
         {actions === undefined ? null : (
@@ -124,7 +121,7 @@ export default function ProcessRow({
         </svg>
       </div>
       {open && children !== undefined ? (
-        <div id={bodyId} role="region" className="ml-6 border-l border-line py-1 pl-3">
+        <div id={bodyId} role="region" className="ml-6 space-y-0.5 py-1 pl-1">
           {children}
         </div>
       ) : null}

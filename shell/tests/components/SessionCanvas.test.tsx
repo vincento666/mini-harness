@@ -292,7 +292,10 @@ describe("SessionCanvas", () => {
     expect(assistant?.className).not.toMatch(/\bborder\b|\brounded\b/);
     // 用户消息仍用单一底色块区分说话人。
     expect(user?.className).toContain("bg-surface-raised");
-    expect(user?.className).toContain("rounded-md");
+    expect(user?.className).toContain("rounded-xl");
+    expect(user?.className).toContain("px-4");
+    expect(user?.className).toContain("py-2.5");
+    expect(user?.className).not.toContain("rounded-md");
 
     fireEvent.click(
       screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,

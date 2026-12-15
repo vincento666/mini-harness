@@ -6,9 +6,10 @@ const css = readFileSync(join(process.cwd(), "src", "index.css"), "utf8");
 
 /** 取 `selector` 首次出现处的规则体（组合选择器时取整条规则）。 */
 function ruleBody(selector: string): string {
-  const start = css.indexOf(selector);
-  if (start < 0) throw new Error(`找不到规则：${selector}`);
-  const open = css.indexOf("{", start);
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*[,{]`).exec(css);
+  if (match === null) throw new Error(`找不到规则：${selector}`);
+  const open = css.indexOf("{", match.index);
   const close = css.indexOf("}", open);
   return css.slice(open + 1, close);
 }
@@ -53,17 +54,24 @@ function ratio(fg: [number, number, number], bg: [number, number, number]): numb
   return (hi + 0.05) / (lo + 0.05);
 }
 
-describe("状态扫光样式", () => {
-  it("三个类与两个 keyframes 都在", () => {
-    for (const selector of SHIMMER_CLASSES) expect(css).toContain(selector);
-    expect(css).toMatch(/@keyframes status-sweep\s*\{/);
-    expect(css).toMatch(/@keyframes icon-sweep\s*\{/);
+describe("状态扫光样式（共享时钟）", () => {
+  it("注册可继承的 --sweep-phase 属性，唯一时钟在 .sweep-host", () => {
+    expect(css).toMatch(
+      /@property\s+--sweep-phase\s*\{[^}]*syntax:\s*"<percentage>";[^}]*inherits:\s*true;[^}]*initial-value:\s*100%;/,
+    );
+    expect(ruleBody(".sweep-host")).toMatch(/animation:\s*sweep-phase\s+1\.6s\s+linear\s+infinite/);
+    expect(css).toMatch(
+      /@keyframes\s+sweep-phase\s*\{\s*from\s*\{\s*--sweep-phase:\s*100%;\s*\}\s*to\s*\{\s*--sweep-phase:\s*-100%;\s*\}\s*\}/,
+    );
   });
 
-  it("1.6s 线性无限循环", () => {
+  it("三个扫光类只消费 var(--sweep-phase)，不各自声明 animation", () => {
     for (const selector of SHIMMER_CLASSES) {
-      expect(ruleBody(selector), selector).toContain("1.6s linear infinite");
+      const body = ruleBody(selector);
+      expect(body, selector).not.toMatch(/animation\s*:/);
+      expect(body, selector).toContain("var(--sweep-phase)");
     }
+    expect(ruleBody(".status-shimmer")).toMatch(/background-clip:\s*text/);
   });
 
   it("渐变端点只引用中性 token，规则体内无十六进制", () => {
@@ -77,16 +85,13 @@ describe("状态扫光样式", () => {
     }
   });
 
-  it("文字扫光用 background-clip: text", () => {
-    expect(ruleBody(".status-shimmer")).toMatch(/background-clip:\s*text/);
-  });
-
-  it("reduced-motion 三处退化齐全", () => {
+  it("reduced-motion 停钟并把四处退回静态", () => {
     const start = css.indexOf("@media (prefers-reduced-motion: reduce)");
     expect(start).toBeGreaterThanOrEqual(0);
     const reduced = css.slice(start);
+    expect(reduced).toMatch(/\.sweep-host\s*\{[^}]*animation:\s*none;[^}]*--sweep-phase:\s*100%;/);
     expect(reduced).toMatch(
-      /\.status-shimmer\s*\{[^}]*animation:\s*none;[^}]*background-image:\s*none;[^}]*color:\s*rgb\(var\(--fg-muted\)\)/,
+      /\.status-shimmer\s*\{[^}]*background-image:\s*none;[^}]*color:\s*rgb\(var\(--fg-muted\)\)/,
     );
     expect(reduced).toMatch(/\.icon-sweep\s*\{[^}]*mask-image:\s*none/);
     expect(reduced).toMatch(/\.kapok-sweep\s*\{\s*display:\s*none/);
