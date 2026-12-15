@@ -78,6 +78,9 @@ let stopClock: (() => void) | null = null;
 let stopReplayTimer: (() => void) | null = null;
 /** 列表请求序号：轮询与删除后的刷新并发时，只允许最新一次结果落地。 */
 let sessionsRequest = 0;
+/** 每个会话至多一个在途恢复请求：切走再切回同一会话也复用，不发第二个 POST。 */
+const resumeTasks = new Map<string, Promise<ResumeResult>>();
+type ResumeResult = "ok" | "busy" | "not-found" | "error" | "no-session";
 /** 静默基线：打开会话时的快照 last_seq；null 表示本轮不通知（历史回放或无快照）。 */
 let notifyBaselineSeq: number | null = null;
 /** 上一次已读的关注状态；用于对新帧做差量，避免历史重放成新通知。 */
@@ -215,7 +218,7 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => {
   const notifier = createNotifier({ onClick: (sessionId) => get().selectSession(sessionId) });
 
-  /** 会话开流：活会话两段式（基线 → 回放），已结束会话只读回放。 */
+  /** 会话开流：活会话两段式（基线 → 回放）；已结束的顶层会话自动恢复，子代理子会话只读查看。 */
   function startStream(sessionId: string): void {
     stopStream();
     notifyBaselineSeq = null;
@@ -236,10 +239,31 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ phase: "no-token", tokenInvalid: true, baseline: null });
     };
 
-    if (get().sessions.find((item) => item.session_id === sessionId)?.status === "ended") {
+    const entry = get().sessions.find((item) => item.session_id === sessionId);
+    if (entry?.status === "ended") {
+      if (entry.depth > 0) {
+        // 子代理子会话：保持只读查看，不自动 /resume。
+        void (async () => {
+          try {
+            await replayHistory(sessionId, { signal: controller.signal, onFrame, onConnection });
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            if (error instanceof UnauthorizedError) onUnauthorized();
+          }
+        })();
+        return;
+      }
+      // 顶层已结束会话：打开即自动续聊；失败退回历史回放（不置回放终态）。
       void (async () => {
+        const result = await get().resumeSession(sessionId);
+        if (controller.signal.aborted || get().currentSessionId !== sessionId) return;
+        if (result === "ok") return;
         try {
-          await replayHistory(sessionId, { signal: controller.signal, onFrame, onConnection });
+          await replayHistory(sessionId, {
+            signal: controller.signal,
+            onFrame,
+            onConnection: () => {},
+          });
         } catch (error) {
           if (controller.signal.aborted) return;
           if (error instanceof UnauthorizedError) onUnauthorized();
@@ -842,41 +866,58 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   async resumeSession(sessionId) {
-    // 同一次只能有一个恢复请求：重入直接忽略，避免第二次 409 覆盖已成功状态。
-    if (get().currentSessionId !== sessionId || get().resuming) return "no-session";
-    set({ resuming: true, resumeError: null });
-    try {
-      const resumed = await requestResume(sessionId);
-      set((state) => ({
-        sessions: state.sessions.map((session) =>
-          session.session_id === sessionId ? resumed : session,
-        ),
-        resuming: false,
-      }));
-      // 等待期间用户可能已经切走：绝不能把旧会话的流重新接到新画布上。
-      if (get().currentSessionId !== sessionId) return "no-session";
-      // 条目已转 idle，startStream 会走「活会话两段式」，与打开 idle 会话完全同路径。
-      startStream(sessionId);
-      return "ok";
-    } catch (error) {
-      if (error instanceof UnauthorizedError) {
-        stopStream();
-        clearToken();
-        set({ phase: "no-token", tokenInvalid: true, baseline: null, resuming: false });
-        return "error";
-      }
-      const code = error instanceof ApiError ? error.code : "";
-      if (code === "SESSION_BUSY") {
-        set({ resuming: false, resumeError: "会话仍在运行，无法恢复" });
-        return "busy";
-      }
-      if (code === "SESSION_NOT_FOUND") {
-        set({ resuming: false, resumeError: "宿主里找不到这个会话" });
-        return "not-found";
-      }
-      set({ resuming: false, resumeError: messageOf(error) });
-      return "error";
+    if (get().currentSessionId !== sessionId) return "no-session";
+    // 统计里的「在途」按会话记：同一会话切走再切回也复用同一任务，绝不发第二个 POST。
+    const existing = resumeTasks.get(sessionId);
+    if (existing !== undefined) {
+      set({ resuming: true });
+      return existing;
     }
+    set({ resuming: true });
+    const task = (async (): Promise<ResumeResult> => {
+      try {
+        const resumed = await requestResume(sessionId);
+        set((state) => ({
+          sessions: state.sessions.map((session) =>
+            session.session_id === sessionId ? resumed : session,
+          ),
+          ...(state.currentSessionId === sessionId ? { resuming: false, resumeError: null } : {}),
+        }));
+        // 等待期间用户可能已经切走：绝不把旧会话的流重新接到新画布上，也不覆盖新会话状态。
+        if (get().currentSessionId !== sessionId) return "no-session";
+        // 条目已转 idle，startStream 会走「活会话两段式」，与打开 idle 会话完全同路径。
+        startStream(sessionId);
+        return "ok";
+      } catch (error) {
+        if (error instanceof UnauthorizedError) {
+          stopStream();
+          clearToken();
+          set((state) => ({
+            phase: "no-token",
+            tokenInvalid: true,
+            baseline: null,
+            ...(state.currentSessionId === sessionId ? { resuming: false } : {}),
+          }));
+          return "error";
+        }
+        if (get().currentSessionId !== sessionId) return "no-session";
+        const code = error instanceof ApiError ? error.code : "";
+        if (code === "SESSION_BUSY") {
+          set({ resuming: false, resumeError: "会话仍在运行，无法恢复" });
+          return "busy";
+        }
+        if (code === "SESSION_NOT_FOUND") {
+          set({ resuming: false, resumeError: "宿主里找不到这个会话" });
+          return "not-found";
+        }
+        set({ resuming: false, resumeError: messageOf(error) });
+        return "error";
+      } finally {
+        resumeTasks.delete(sessionId);
+      }
+    })();
+    resumeTasks.set(sessionId, task);
+    return task;
   },
 
   selectTool(callId) {
