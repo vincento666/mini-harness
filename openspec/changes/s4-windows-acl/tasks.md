@@ -25,7 +25,7 @@
 
 ## 4. 文档账
 
-- [x] 4.1 ADR-0069：AppContainer + 工作区 ACL，`CreateRestrictedToken` 不单独用，降 Low IL 的代价
+- [x] 4.1 ADR-0071：AppContainer + 工作区 ACL，`CreateRestrictedToken` 不单独用，降 Low IL 的代价
 - [x] 4.2 本 change 的 proposal / design / spec delta / 验证契约 / UAT 骨架
 - [x] 4.3 接线说明 `docs/s4-windows-acl-wiring.md`（两处改动 + 一处测试断言 + 一处 docstring）
 

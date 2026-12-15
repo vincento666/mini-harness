@@ -60,4 +60,4 @@ Windows 上 `probe()` 不抛异常；把 `sys.getwindowsversion` 打桩成 `(6, 
 ## 已知无法本地验证的部分
 
 - AppContainer 的 `CreateProcessW` 属性链、`icacls` 在 AppContainer SID 上的语法、Low IL 写入是否真的放行——三者都只能在 Windows 上判。
-- 工作区降 Low IL 后对其它 Low IL 进程的影响属于安全取舍（ADR-0069），不作为本 change 的 UAT 场次。
+- 工作区降 Low IL 后对其它 Low IL 进程的影响属于安全取舍（ADR-0071），不作为本 change 的 UAT 场次。
