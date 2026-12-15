@@ -4,8 +4,10 @@
 收容仍走 M15a；platform 差异集中在这一个可注入的缝里，测试可以注入 fake 而不真起沙箱。
 
 S3 起同一层还负责**敏感路径读隔离**：`--os-write-deny` 开启时，`bash` 子进程读不到
-`SENSITIVE_HOME_PATHS` 列出的家目录路径。开关名仍是 `--os-write-deny`（改名会动 CLI 与
-日志契约），语义扩张记在 ADR-0069。
+`SENSITIVE_HOME_PATHS` 列出的家目录路径。S2 起同一层还**默认拒绝出站网络**：Linux 用
+bwrap 的 `--unshare-net`，macOS 用 Seatbelt 的 `(deny network-outbound)`；需要联网的命令走
+provider 的 `allow_network=True` 显式 opt-in。开关名仍是 `--os-write-deny`（改名会动 CLI 与
+日志契约），语义扩张记在 ADR-0069 / ADR-0070。
 """
 
 from __future__ import annotations
@@ -84,22 +86,31 @@ def sensitive_read_paths(home: Path | None = None) -> list[str]:
     return [os.path.realpath(base / rel) for rel in SENSITIVE_HOME_PATHS if (base / rel).is_dir()]
 
 
-def _macos_profile(roots: list[str], masked: list[str]) -> str:
+def _macos_profile(roots: list[str], masked: list[str], allow_network: bool = False) -> str:
     allow = " ".join(f'(subpath "{sbpl_quote(root)}")' for root in roots)
     # SBPL 后写的规则覆盖先写的：deny 必须排在 `(allow default)` 之后。
     # 每个路径单列一条规则，不把多个 filter 塞进同一句（多 filter 的结合语义不直观）。
     deny_reads = "".join(f'(deny file-read* (subpath "{sbpl_quote(path)}"))\n' for path in masked)
+    # 网络默认拒绝；opt-in 时在同一条 deny 之后补一条 allow（后写覆盖先写）。
+    network = "(deny network-outbound)\n"
+    if allow_network:
+        network += "(allow network-outbound)\n"
     return (
         "(version 1)\n"
         "(allow default)\n"
         "(deny file-write*)\n"
         f'(allow file-write* {allow} (literal "/dev/null"))\n'
+        f"{network}"
         f"{deny_reads}"
     )
 
 
 class MacSeatbeltWriteDeny:
     """macOS：`sandbox-exec -p <profile> /bin/sh -c <command>`。"""
+
+    def __init__(self, allow_network: bool = False) -> None:
+        # 默认拒绝出站网络；要联网必须显式 opt-in（ADR-0070）。
+        self._allow_network = allow_network
 
     def probe(self) -> None:
         executable = shutil.which(MACOS_SANDBOX_EXEC)
@@ -119,15 +130,19 @@ class MacSeatbeltWriteDeny:
         executable = shutil.which(MACOS_SANDBOX_EXEC)
         if executable is None:
             raise SandboxUnavailable(f"找不到 {MACOS_SANDBOX_EXEC}：OS 写拒绝不可用")
-        profile = _macos_profile(writable_roots(workspace), sensitive_read_paths())
+        profile = _macos_profile(
+            writable_roots(workspace), sensitive_read_paths(), self._allow_network
+        )
         return ConfinedCommand(argv=[executable, "-p", profile, "/bin/sh", "-c", command])
 
 
 class LinuxBwrapWriteDeny:
-    """Linux：只读根 + 工作区可写绑定 + 私有 PID 命名空间 + 敏感路径 tmpfs 遮蔽。"""
+    """Linux：只读根 + 工作区可写绑定 + 私有 PID/网络命名空间 + 敏感路径 tmpfs 遮蔽。"""
 
-    def __init__(self, bwrap: str | None = None) -> None:
+    def __init__(self, bwrap: str | None = None, allow_network: bool = False) -> None:
         self._bwrap = bwrap
+        # 默认 `--unshare-net`；要联网必须显式 opt-in（ADR-0070）。
+        self._allow_network = allow_network
 
     def _required(self) -> str:
         executable = self._bwrap if self._bwrap is not None else shutil.which(LINUX_BWRAP)
@@ -138,7 +153,7 @@ class LinuxBwrapWriteDeny:
         return executable
 
     def _flags(self) -> list[str]:
-        return [
+        flags = [
             "--ro-bind",
             "/",
             "/",
@@ -154,6 +169,9 @@ class LinuxBwrapWriteDeny:
             "TMPDIR",
             "/tmp",
         ]
+        if not self._allow_network:
+            flags.append("--unshare-net")
+        return flags
 
     def probe(self) -> None:
         executable = self._required()
@@ -210,11 +228,16 @@ class UnavailableWriteDeny:
         raise SandboxUnavailable("当前平台没有实现 OS 写拒绝后端")
 
 
-def write_deny_provider_for(platform: str | None = None) -> WriteDenyProvider:
-    """按平台选后端；未知平台一律 fail closed，不回退到未受限执行。"""
+def write_deny_provider_for(
+    platform: str | None = None, *, allow_network: bool = False
+) -> WriteDenyProvider:
+    """按平台选后端；未知平台一律 fail closed，不回退到未受限执行。
+
+    `allow_network` 是显式 opt-in（默认关）：两个平台后端都默认拒绝 `bash` 子进程的出站网络。
+    """
     name = sys.platform if platform is None else platform
     if name == "darwin":
-        return MacSeatbeltWriteDeny()
+        return MacSeatbeltWriteDeny(allow_network=allow_network)
     if name.startswith("linux"):
-        return LinuxBwrapWriteDeny()
+        return LinuxBwrapWriteDeny(allow_network=allow_network)
     return UnavailableWriteDeny()
