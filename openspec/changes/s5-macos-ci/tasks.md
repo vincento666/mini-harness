@@ -18,12 +18,14 @@
 - [x] 3.1 本 change 落盘（proposal / tasks / 验证契约）
 - [ ] 3.2 `openspec validate --all --strict`：**本沙箱无该 CLI**，未执行；归档前须在有该
       CLI 的机器上补跑
-- [ ] 3.3 `docs/CURRENT.md`：本 change 是 CI 配置，暂不单列一行；随 S5 后续验收再补
+- [x] 3.3 `docs/CURRENT.md` 的「开放缺口」补 S5 行（已合入 `trial/agent-rd`、CI 未跑、
+      未归档）；UAT 场次手册骨架落 `docs/verification/s5-macos-ci-uat.md`
 
 ## 4. 收尾（change 末尾固定）
 
 - [ ] 4.1 真实端点验收（**未做**：等 macOS CI 与 provider 环境；本 change 不触模型调用）
-- [ ] 4.2 UAT 验收（**未做**：等 macOS CI；场次手册待 propose 后补）
+- [ ] 4.2 UAT 验收（**未做**：场次手册骨架已落 `docs/verification/s5-macos-ci-uat.md`，
+      四场都等 macOS CI；观察表未填、未判决）
 - [ ] 4.3 变异测试一轮（**未做**：候选是「删掉 `macos-latest`」「把 `runs-on` 写死成
       `ubuntu-latest`」「macOS 端跳过 pytest」，等 CI 能跑后记录）
 - [ ] 4.4 Learning Gate（**未做**：等本轮 CI 证据齐后写入 `docs/lessons.md` 收件箱）
