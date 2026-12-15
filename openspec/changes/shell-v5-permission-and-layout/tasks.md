@@ -63,7 +63,7 @@
 
 - [x] 9.1 ADR `0067`：权限切换以 `turn/start` 为每轮真相、双轴显式、不新增 durable 事件类型
 - [x] 9.2 PRD 同步：`docs/prd-web-shell.md` 的 §3.3 / §4.2 / §4.4 / §5 F5 与 R1 里「审批徽标只读展示」「不做 composer 内切审批」「底部设置入口」的口径改成当前裁决
-- [ ] 9.3 真实端点：用真实 provider 跑一场「只读 → 工作区可写 → 完全访问」的切换，核对下一条消息真的按新围栏执行；记 `docs/verification/shell-v5-permission-and-layout-real-endpoint.md`
-- [ ] 9.4 UAT：独立代理跑并独立判决（`docs/verification/shell-v5-permission-and-layout-uat.md`；propose 时已立骨架）
-- [ ] 9.5 变异一轮：每个变异改变可观察行为、被至少一条测试杀死；存活即补判据；记 `docs/verification/shell-v5-permission-and-layout-mutation.md`
-- [ ] 9.6 Learning Gate：教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱；无可晋升写 `NO-PROMOTION`
+- [x] 9.3 真实端点：用真实 provider 跑一场「只读 → 工作区可写 → 完全访问」的切换，核对下一条消息真的按新围栏执行；记 `docs/verification/shell-v5-permission-and-layout-real-endpoint.md`
+- [x] 9.4 UAT：独立代理跑并独立判决（`docs/verification/shell-v5-permission-and-layout-uat.md`；propose 时已立骨架）
+- [x] 9.5 变异一轮：每个变异改变可观察行为、被至少一条测试杀死；存活即补判据；记 `docs/verification/shell-v5-permission-and-layout-mutation.md`
+- [x] 9.6 Learning Gate：教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱；无可晋升写 `NO-PROMOTION`

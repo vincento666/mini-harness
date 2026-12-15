@@ -1981,3 +1981,9 @@ ADR 到 9.2 才提交；已提交的 `tasks.md` 三处引用本分支不存在�
 - Context: 把六个变异写成脚本「批量改源码 → 跑测试 → git checkout」被沙箱判为不可接受的源码篡改而拒绝；改为用户授权后一次一个 Edit、跑一条用例、立刻用 Edit 还原，并在每轮后核对 `git diff` 为空。
 - Evidence: `docs/verification/session-model-switch-mutation.md`；本轮 6/6 被杀。
 - Next use: 故意改坏生产源码前先拿明确授权；一次只改一处、还原确认后再进下一处，避免 `git checkout` 连带回滚未提交改动。
+
+### 2026-12-15 合并进 L-184 / L-194 / 一次性丢弃（shell-v5-permission-and-layout）
+
+- **需要额外启动开关的 E2E 必须移出主 Playwright 配置**（原拟 L-197，合并进 L-184）：`permission-switch.spec.ts` 需要宿主双开 `--allow-auto-approval` / `--allow-danger-full-access`；放进主配置会被禁用项挡住而误红。执行器：`shell/playwright.config.ts` 的 `testIgnore` + `playwright.p15.config.ts` 的 `testMatch`。
+- **UAT 场次手册要写清前置与折叠态**（原拟 L-198，合并进 L-194）：初判两项 FAIL 都因手册没写「先新建分组」「围栏卡在收起的轮里」，复核 8/8 PASS，实现未改。
+- **真实端点用小模型时按轮重试、只认本轮产物**（一次性，不留在收件箱）：OpenRouter `qwen/qwen4-35b-a3b` 偶尔只回文本不调工具；脚本改为标记本轮起点、只取本轮新出现的 `tool/result`，其余场次沿用同一写法。
