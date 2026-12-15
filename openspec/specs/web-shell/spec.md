@@ -34,7 +34,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 
 `new-workspace-open` SHALL 在同一个居中浮窗里打开新建分组表单（`data-testid="new-workspace-panel"`）：字段仍是 `path` / `title` / `preset` / `profile`，MUST NOT 增加目录选择器或其它字段；`path` 必须是绝对路径，提交后按「同路径复用 + 按键合并」写回 `shell:workspaces:1`（见「工作区与工作区默认值」），MUST NOT 发出 `POST /api/sessions`。三个浮窗面（设置、新建会话自定义、新建分组）SHALL 共用同一套浮窗外壳与关闭/焦点语义。
 
-每个会话行 SHALL 在 hover 或键盘 focus 时显示图标化的会话项菜单（`IconButton`，`icon="more"`，命中区 ≥ 24px，`aria-label` 与 `title` 均为「<标题>」会话菜单，标题为空时用 `session_id` 前 8 位），MUST NOT 再渲染行内文字「关闭」按钮；菜单触发器所在行容器 SHALL 用 `focus-within` 保证键盘可达。分组菜单与会话项菜单 SHALL 都是**锚定浮层**：根节点 `position: fixed`、`role="menu"`，不参与文档流，MUST NOT 在列表里展开出一块行内容器、MUST NOT 挤压或推移相邻行；打开时触发器 SHALL `aria-expanded="true"` 并保持高亮底，关闭时 `aria-expanded="false"`；关闭方式 SHALL 是 Esc、点击浮层与触发器之外的区域、侧栏滚动、再次点触发器；打开与关闭 MUST NOT 改变左栏的高度、`scrollHeight` 或 `scrollTop`。菜单项 SHALL 是 `role="menuitem"`。菜单 SHALL 含「复制会话 ID」（写剪贴板；成功或失败都关闭菜单，失败静默、MUST NOT 阻塞或弹错）与「关闭会话」；「关闭会话」SHALL 只在 `status !== "ended"` 时出现。关闭会话 SHALL 先二次确认，文案写明「日志仍留在磁盘」。关闭走 `DELETE /api/sessions/{id}`，它只写 `session/end` 并保留句柄与日志：成功后壳 SHALL 刷新列表，该会话仍可见但状态为 `ended`（不得假定它会消失），若为当前会话则选中态回到空态。移除工作区 SHALL 只解除归属，MUST NOT 发送任何 `DELETE`、MUST NOT 删除目录、MUST NOT 影响该工作区下的会话（它们 SHALL 回到「未分组」组）。
+每个会话行 SHALL 是单行 28px（最小高度 28px、`padding: 0 6px`、圆角 4px、默认底色透明，hover / `focus-within` / 菜单打开时底色 `--surface-hover`）：状态点 + 标题（单行 `truncate`）+ trailing 槽位（相对时间 `text-xs --fg-muted tabular-nums`，`data-testid="session-time-<id>"`）。会话行 MUST NOT 再渲染 `turns` 计数徽标（`session-turns-*` 锚点移除；轮 / 步计数只在 composer 卡下统计行展示，见「计量、窗口预算与压缩呈现」）。trailing 槽位 SHALL 以同一网格单元叠放时间与图标化的会话项菜单触发器（`IconButton`，`icon="more"`，命中区 ≥ 24px，`aria-label` 与 `title` 均为「<标题>」会话菜单，标题为空时用 `session_id` 前 8 位，`data-testid="session-menu-<id>"`）：静置只显示时间、触发器不可见（`visibility: hidden`）；hover / `focus-within` / 菜单打开时 SHALL 隐藏时间（`visibility: hidden`，占位不塌缩）并在同一槽位显示触发器。MUST NOT 再渲染行内文字「关闭」按钮；菜单触发器所在行容器 SHALL 用 `focus-within` 保证键盘可达。分组菜单与会话项菜单 SHALL 都是**锚定浮层**：根节点 `position: fixed`、`role="menu"`，不参与文档流，MUST NOT 在列表里展开出一块行内容器、MUST NOT 挤压或推移相邻行；打开时触发器 SHALL `aria-expanded="true"` 并保持高亮底，关闭时 `aria-expanded="false"`；关闭方式 SHALL 是 Esc、点击浮层与触发器之外的区域、侧栏滚动、再次点触发器；打开与关闭 MUST NOT 改变左栏的高度、`scrollHeight` 或 `scrollTop`。菜单项 SHALL 是 `role="menuitem"`。菜单 SHALL 含「复制会话 ID」（写剪贴板；成功或失败都关闭菜单，失败静默、MUST NOT 阻塞或弹错）与「关闭会话」；「关闭会话」SHALL 只在 `status !== "ended"` 时出现。关闭会话 SHALL 先二次确认，文案写明「日志仍留在磁盘」。关闭走 `DELETE /api/sessions/{id}`，它只写 `session/end` 并保留句柄与日志：成功后壳 SHALL 刷新列表，该会话仍可见但状态为 `ended`（不得假定它会消失），若为当前会话则选中态回到空态。移除工作区 SHALL 只解除归属，MUST NOT 发送任何 `DELETE`、MUST NOT 删除目录、MUST NOT 影响该工作区下的会话（它们 SHALL 回到「未分组」组）。
 
 #### Scenario: 列表按工作区归组
 
@@ -131,6 +131,11 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 - **WHEN** hover 一个 `status=running` 的会话行并点击「…」，再点「关闭会话」并确认
 - **THEN** 菜单含「复制会话 ID」与「关闭会话」；确认前不发出 `DELETE`，确认后发出 `DELETE /api/sessions/{id}` 且文案说明日志仍留在磁盘；行内不再有文字「关闭」按钮
 
+#### Scenario: 会话行单行 28px 与时间换按钮
+
+- **WHEN** 渲染一个会话行并依次处于静置、hover、键盘 focus 与菜单打开态
+- **THEN** 行高 28px（±1）、静置底色透明、时间可见且触发器 `visibility: hidden`；hover / `focus-within` / 菜单打开时行底为 `--surface-hover`、时间 `visibility: hidden`、同一槽位显示 24×24 菜单触发器；行内没有 `session-turns-*` 徽标
+
 #### Scenario: 菜单可访问名与键盘可达
 
 - **WHEN** 会话标题为「多轮任务」，用 Tab 聚焦该行的菜单触发器
@@ -211,65 +216,6 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 
 - **WHEN** 删除当前会话或未选中任何会话
 - **THEN** 页面只显示 `canvas-empty`，不渲染 `session-header`，也不出现只有 `—` 的空头部
-
-过程折叠 SHALL 始终按轮生效（结束轮默认折叠、运行轮默认折叠、父行可手动展开），MUST NOT 提供「对话流节点自动折叠」开关；该开关及其存储键 SHALL 从设置面板与偏好中移除。
-
-「显示原始状态码（调试）」默认关闭：关闭时围栏卡 MUST NOT 渲染 `<code>` 状态码块，只讲人话；开启后才在卡内露出 `code`。浅色主题下围栏卡的前景/背景 SHALL 由主题变量给出（`amber` 也走 CSS 变量），正文对比度 MUST NOT 低于中性正文。
-
-#### Scenario: 无密钥值控件
-
-- **WHEN** 打开设置面板并遍历所有输入控件
-- **THEN** 不存在任何以密钥值为初值或提交目标的输入；`api_key_env` 只接收变量名
-
-#### Scenario: 档案带最大上下文
-
-- **WHEN** 在设置里保存一条档案，`window` 填 `128000`、`reserve` 填 `4096`，随后新建或切换会话
-- **THEN** 新建请求体与 `POST .../model` 请求体都带这两个值；刷新后档案仍保留它们
-
-#### Scenario: 档案预填新建面板
-
-- **WHEN** 在设置中保存档案「验证端点 qwen」并新建任务
-- **THEN** 新建面板的 provider/model/base_url/api_key_env/proxy 预填该档案值
-
-#### Scenario: 设置浮窗不撑开侧栏
-
-- **WHEN** 点击 `settings-open`
-- **THEN** 出现 `role="dialog"`、`aria-modal="true"` 的 `settings-panel` 与遮罩；左栏的 `scrollHeight` 与 `scrollTop` 与点击前相同
-
-#### Scenario: 焦点进入与归还
-
-- **WHEN** 打开设置浮窗后按 Esc
-- **THEN** 浮窗关闭，`document.activeElement` 是 `settings-open`；打开瞬间焦点已在浮窗内
-
-#### Scenario: 遮罩与关闭按钮都能关且不发请求
-
-- **WHEN** 点击遮罩，或点浮窗右上角的关闭图标按钮
-- **THEN** 浮窗关闭，网络里没有 `GET /health` 之外的新请求，`localStorage` 里的偏好与关闭前相同
-
-#### Scenario: Tab 在浮窗内回绕
-
-- **WHEN** 焦点在浮窗内最后一个可聚焦元素上按 Tab
-- **THEN** 焦点回到浮窗内第一个可聚焦元素，始终不落在左栏或画布上
-
-#### Scenario: 跟随系统
-
-- **WHEN** 主题为 `system` 且系统配色在浅色与深色间切换
-- **THEN** 根元素 `data-theme` 与 `color-scheme` 同步变化，无需刷新
-
-#### Scenario: 主题持久化
-
-- **WHEN** 选择「深色」后刷新页面
-- **THEN** 页面仍为深色，且未发出任何与主题相关的请求
-
-#### Scenario: 没有自动折叠开关
-
-- **WHEN** 打开设置面板的「对话显示」组
-- **THEN** 只有主题选项，没有「对话流节点自动折叠」开关；localStorage 里不存在该偏好键
-
-#### Scenario: 宿主状态只读
-
-- **WHEN** 打开设置面板查看宿主状态
-- **THEN** 数值来自 `GET /health`；缺失字段显示 `—`；`approval_timeout_seconds` 为 0 时显示「无限」；面板内没有修改 host 参数的控件
 
 ### Requirement: 首屏两段式与幂等投影
 
@@ -880,9 +826,11 @@ composer 在光标前的 token 以 `@` 开头时 SHALL 弹出说明浮层：「�
 
 ### Requirement: 计量、窗口预算与压缩呈现
 
-壳 SHALL 在 composer 区域常驻本会话 token 计量，按内核 `usage` 同口径从 durable `model/response.payload.usage` 聚合：只认带 `step_id` 且有 usage 的响应，同一 `step_id` 后一条**替换**前一条，总量为四桶 `input_uncached` / `cache_read` / `cache_write` / `output` 逐项求和；字段只接受正整数，`input_tokens` 为整数时直接作未缓存输入，否则按 `max(prompt_tokens - cache_read, 0)` 计算；`output_tokens` 缺省或为 0 时取 `completion_tokens`。compaction 的 `model/response` SHALL 计入同一口径：它与所在步共用 `step_id`，按同键后写替换，通常被该步正式响应覆盖；若该步只有压缩响应，则按该步计入。壳内总量与 `minihns usage` 对同一日志的结果 MUST 逐桶相等（误差为 0），**该判据以未触发分页（`projection.foldedTurns == 0`）为前提**；`foldedTurns > 0` 时壳 SHALL 在计量条与账单同时标注「窗口合计 / 已折叠 N 轮」，MUST NOT 声称覆盖整会话，其合计只承诺等于同一已加载前缀按同一规则聚合的结果。无任何 usage 时计量 SHALL 显示 `—`，MUST NOT 估算。
+壳 SHALL 在 composer 区域常驻本会话 token 计量（渲染为输入卡 / 接管条下方的 `usage-bar` 统计行），按内核 `usage` 同口径从 durable `model/response.payload.usage` 聚合：只认带 `step_id` 且有 usage 的响应，同一 `step_id` 后一条**替换**前一条，总量为四桶 `input_uncached` / `cache_read` / `cache_write` / `output` 逐项求和；字段只接受正整数，`input_tokens` 为整数时直接作未缓存输入，否则按 `max(prompt_tokens - cache_read, 0)` 计算；`output_tokens` 缺省或为 0 时取 `completion_tokens`。compaction 的 `model/response` SHALL 计入同一口径：它与所在步共用 `step_id`，按同键后写替换，通常被该步正式响应覆盖；若该步只有压缩响应，则按该步计入。壳内总量与 `minihns usage` 对同一日志的结果 MUST 逐桶相等（误差为 0），**该判据以未触发分页（`projection.foldedTurns == 0`）为前提**；`foldedTurns > 0` 时壳 SHALL 在统计行与账单同时标注「窗口合计 / 已折叠 N 轮」，MUST NOT 声称覆盖整会话，其合计只承诺等于同一已加载前缀按同一规则聚合的结果。无任何 usage 时统计行的计量数值位 SHALL 显示 `—`（`usage-empty`），MUST NOT 估算。
 
-窗口占用 SHALL 以**最后一条带 `window` 的 `model/request`** 的 `window` 为分母、以同一记录的 `reserve` 为保留线（没有这样的记录时回落 `session/start.payload.window` 与 `reserve`），以最近一次带 usage 的 `model/response` 的 `input_uncached + cache_read + cache_write + output` 为分子（cache 桶属于输入）；占用率 `>80%` SHALL 转琥珀、`>95%` SHALL 转红并附超窗风险提示。缺 `window` 或无 usage 时 MUST NOT 渲染占用条；`window <= 0` 时 MUST NOT 渲染占用条。占用条的 `title` SHALL 同时给出 `已用 / window / reserve` 三个精确值，MUST NOT 只给前两项。
+统计行 SHALL 位于输入卡（或接管条）下方、composer 区域最底部，使用 12px `--fg-muted`、`tabular-nums` 文本、`padding: 1px 8px`，按顺序拼接各段（缺失段连分隔符一起省略）：`{轮} 轮 {步} 步`（`usage-turns` / `usage-steps`；轮 = 已加载记录里的 `turn/start` 条数（去重键 `payload.turn_id`；缺该字段时按出现顺序编号，与 `core/metering.ts` 的 `turnUsage` 兜底一致），步 = `collectUsage(records).steps.length`（只计带 usage 的 `model/response`，流式中尚未响应的步不计））、速率（`usage-rate`，口径见下）、`{四桶合计} tok`（`usage-total`）、`缓存 {命中率}%`（`usage-cache-hit`；命中率 = `cache_read / (input_uncached + cache_read + cache_write) × 100`，四舍五入保留 1 位小数；分母为 0 时显示 `0.0%`）、`◷{占用百分比}%`（`usage-occupancy-percent`，`round(ratio × 100)`；`windowOccupancy(records) == null` 时省略）。统计行主体 SHALL 包在 `usage-toggle` 按钮中，点击打开 `UsageBillPanel`；无 usage 时 MUST NOT 渲染 `usage-toggle`（只显示 `—`；流式速率 `…` 仍可显示），MUST NOT 渲染 `usage-folded` 等分页注记。四桶分项数值（`usage-input` / `usage-cache-read` / `usage-cache-write` / `usage-output`，`reasoning > 0` 时 `usage-reasoning`）与窗口占用条（`usage-occupancy` + `reserve-line`）SHALL 在 `UsageBillPanel` 打开后于面板内渲染，锚点名不变；统计行 MUST NOT 渲染占用条或四桶分项。
+
+窗口占用 SHALL 以**最后一条带 `window` 的 `model/request`** 的 `window` 为分母、以同一记录的 `reserve` 为保留线（没有这样的记录时回落 `session/start.payload.window` 与 `reserve`），以最近一次带 usage 的 `model/response` 的 `input_uncached + cache_read + cache_write + output` 为分子（cache 桶属于输入）。占用率 `>80%` 时统计行百分比 `usage-occupancy-percent` SHALL 带 `data-level="amber"` 并用琥珀色；`>95%` SHALL 带 `data-level="red"`、用红色并在其旁渲染 `occupancy-risk`「超窗风险」；`<=80%` 为 `data-level="normal"` 与 `--fg-muted`。缺 `window`、`window <= 0` 或无 usage（`windowOccupancy(records) == null`）时统计行 MUST NOT 渲染占用百分比段、`UsageBillPanel` MUST NOT 渲染占用条。占用百分比元素与 `UsageBillPanel` 内占用条（`usage-occupancy`）的 `title` 都 SHALL 同时给出 `已用 / window / reserve` 三个精确值，MUST NOT 只给前两项。
 
 `compaction/summary` SHALL 渲染为画布中按 `seq` 位置的单条折叠行：`shadowed_range` 是 `{start, end}` 的 seq 闭区间，头行显示区间内 durable 记录条数与 `tokens_before → tokens_after`，展开显示 `summary` 正文；`start`/`end` 非整数或 `start > end` 时 SHALL 显示「已压缩」并禁止展开。该行 MUST NOT 替换其上方的 transcript，也 MUST NOT 随 `turn/end` 的过程区折叠而消失。`error/context`（含 `CONTEXT_WINDOW_EXCEEDED`）SHALL 渲染为红色可解释横幅，显示 `code` 与 `detail`，MUST NOT 再重复渲染为通用错误行。流式速率 SHALL 按 ADR-0063 只在步定稿后用真实 usage 与实测时间差显示；「定稿」指该步已出现任意 `model/response`（无论有无 usage）或 `step/end`，「流式中」指两者都未出现，流式中显示 `…`；composer 常驻区 SHALL 显示**最近一个定稿步**的速率，MUST NOT 显示 `0` 或从字符数估算的值。定稿但无 usage 的步（取消、provider 失败、上下文溢出）SHALL 视为无速率，MUST NOT 让 `…` 残留。当该步 `usage.reasoning_tokens > 0` 且同时存在非空 `reasoning-delta` 与 `text-delta` 的首末时间边界时，SHALL 分列「思考 R tok/s · 正文 T tok/s」：`R = reasoning_tokens ÷ 思考 delta 首末秒差`，`T = max(output - reasoning_tokens, 0) ÷ 正文 delta 首末秒差`；任一条件不满足时 SHALL 只显示单一输出速率 `output ÷ 首末 chunk 秒差`，没有 chunk 时用 `model/request` → `model/response` 的 ts 差（与轨迹页同分母），MUST NOT 用比例拆分伪造正文/思考 token 数。压缩记录 MUST NOT 使整个 `step_id` 被排除在速率之外（内核里压缩与正式响应共用 `step_id`）：只跳过 `purpose == "compaction"` 的记录本身；仅当该 `step_id` 的全部记录都是压缩时才不产出速率。速率是观测值，MUST NOT 参与预算判断。
 
@@ -899,22 +847,22 @@ composer 在光标前的 token 以 `@` 开头时 SHALL 弹出说明浮层：「�
 #### Scenario: 分页后的窗口合计
 
 - **WHEN** 业务事件超过分页阈值、`foldedTurns > 0`
-- **THEN** 计量条与账单一同标注「窗口合计 / 已折叠 N 轮」，不出现「本会话全量」措辞；合计等于当前已加载记录的聚合
+- **THEN** 统计行与账单一同标注「窗口合计 / 已折叠 N 轮」，不出现「本会话全量」措辞；合计等于当前已加载记录的聚合
 
 #### Scenario: 缺 usage 不猜
 
 - **WHEN** 会话尚无带 usage 的 `model/response`
-- **THEN** 计量显示 `—`，窗口占用条不渲染
+- **THEN** 统计行计量数值位显示 `—`（`usage-empty`）；不渲染 `usage-turns` / `usage-steps` / `usage-total` / `usage-cache-hit` / `usage-occupancy-percent` 与 `usage-toggle`，也不渲染 `usage-occupancy`
 
 #### Scenario: 窗口阈值
 
 - **WHEN** 最近一次 usage 的分子占 `window` 的 81% 与 96%
-- **THEN** 前者显示琥珀态，后者显示红色态与超窗风险提示；reserve 线位置为 `reserve/window`；占用条 `title` 含 `已用 / window / reserve` 三个值
+- **THEN** 前者 `usage-occupancy-percent` 为 `data-level="amber"` 且用琥珀色；后者为 `data-level="red"`、用红色并显示 `occupancy-risk`「超窗风险」；打开账单后 `usage-occupancy` 的 `data-level` 对应、`reserve-line` 位置为 `reserve/window`，占用条与百分比的 `title` 都含 `已用 / window / reserve` 三个值
 
 #### Scenario: 速率分列
 
 - **WHEN** 某定稿步 `usage.output=10`、`reasoning_tokens=4`，思考 delta 跨 1s、正文 delta 跨 2s
-- **THEN** composer 显示「思考 4 tok/s · 正文 3 tok/s」；总量仍只按 `output=10` 计一次
+- **THEN** composer 统计行的 `usage-rate` 显示「思考 4 tok/s · 正文 3 tok/s」，总量仍只按 `output=10` 计一次
 
 #### Scenario: 速率缺边界不分列
 
@@ -954,7 +902,12 @@ composer 在光标前的 token 以 `@` 开头时 SHALL 弹出说明浮层：「�
 #### Scenario: 切换模型后占用条换分母
 
 - **WHEN** 会话从 `window=128000` 的模型切到 `window=32000` 的模型并跑完一轮
-- **THEN** 占用条的分母是 32000、保留线取新 `reserve`；`title` 的「已用 / window / reserve」三项都按新窗口，不出现旧窗口的占用率
+- **THEN** 账单内 `usage-occupancy` 的分母是 32000、`reserve-line` 取新 `reserve`；统计行 `usage-occupancy-percent` 与两处 `title` 的「已用 / window / reserve」三项都按新窗口，不出现旧窗口的占用率
+
+#### Scenario: 统计行形态与四桶迁移
+
+- **WHEN** 打开一个有 usage 与 window 的会话
+- **THEN** 统计行位于输入卡下方且含 `{轮} 轮 {步} 步`、`{四桶合计} tok`、`缓存 {x.x}%`、`◷{占用}%` 文本，统计行内不存在 `usage-occupancy` 与 `usage-input` / `usage-cache-read` / `usage-cache-write` / `usage-output`；点击 `usage-toggle` 打开 `usage-bill` 后出现四桶锚点（值等于 `collectUsage(records)` 的四桶合计）与 `usage-occupancy`（含 `data-level` / `data-ratio` / `title` 三元组）、`reserve-line`
 
 ### Requirement: 用量账单与 CSV 导出
 
@@ -1056,7 +1009,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 设置面板与主题
 
-壳 SHALL 在左栏标题行的「设置」图标按钮（`data-testid="settings-open"`，`gear`）提供设置入口，打开**居中浮窗**（`data-testid="settings-panel"`，`role="dialog"` + `aria-modal="true"` + `aria-labelledby`）：遮罩 SHALL 覆盖整个视口；Esc、点击遮罩、浮窗右上角的关闭图标按钮 SHALL 关闭浮窗；打开时焦点 SHALL 进入浮窗（落在关闭按钮），关闭后 SHALL 还给 `settings-open`；Tab SHALL 在浮窗内首尾回绕，MUST NOT 跑出到侧栏或画布；内容超出时 SHALL 在浮窗内部滚动。打开与关闭 MUST NOT 改变左栏的高度、`scrollHeight` 或 `scrollTop`。浮窗至少包含四组：模型组合档案（`provider` / `model` / `base_url` / `api_key_env` / `proxy` / `window` / `reserve` 的具名组合，其中 `window` 是该模型的最大上下文、`reserve` 是保留预算）、新建默认值（审批预设、`max_steps`、`window`、`reserve`、workspace）、对话显示（主题）、宿主状态（`GET /health` 的 `protocol` / `features` / `capabilities`）。档案与默认值 SHALL 只存客户端 localStorage，且必须经 `runtime/prefs.ts`，`stores` MUST NOT 直接访问 localStorage。设置面板 MUST NOT 出现任何密钥值输入控件；`api_key_env` 只允许变量名。档案里的 `window` / `reserve` 坏值（非正整数、`window <= reserve`）SHALL 在读取时丢弃该键、保留档案其余字段，MUST NOT 阻塞加载。设置 MUST NOT 修改 host 启动参数；新建任务面板 SHALL 用选中档案与默认值预填，且允许逐次覆盖。宿主状态 SHALL 如实显示 `capabilities`；缺失字段显示 `—`，`approval_timeout_seconds == 0` 显示「无限」。「流式回到底部」偏好不在本 change（deferred）。
+壳 SHALL 在左栏标题行的「设置」图标按钮（`data-testid="settings-open"`，`gear`）提供设置入口，打开**居中浮窗**（`data-testid="settings-dialog"`：`role="dialog"` + `aria-modal="true"` + `aria-labelledby="settings-title"`）：浮窗语义（`role` / `aria-modal` / `aria-labelledby`）、覆盖整个视口的遮罩、Esc、点击遮罩、右上角唯一的关闭图标按钮（`data-testid="dialog-close"`，`aria-label` 与 `title` 为「关闭」）、焦点陷阱、打开入焦与关闭回焦 SHALL 全部由统一的 `Dialog` 外壳拥有；壳内四个使用 `Dialog` 的浮窗（设置、自定义新建、新建分组、完全访问风险确认）SHALL 共用同一套 `Dialog` 外壳与语义。内容面（含 `data-testid="settings-panel"`）MUST NOT 再挂 `role="dialog"` / `aria-modal` / `aria-labelledby`、MUST NOT 自带关闭图标按钮（表单动作按钮「取消」「确认」不算关闭控件、保留既有行为）、MUST NOT 再套第二层外框 / 底色 / 外内距（根节点四边 padding 为 0）。打开时焦点 SHALL 落在 `dialog-close`，关闭后 SHALL 还给 `settings-open`；Tab SHALL 在浮窗内首尾回绕，MUST NOT 跑出到侧栏或画布；内容超出时 SHALL 在浮窗内部滚动。打开与关闭 MUST NOT 改变左栏的高度、`scrollHeight` 或 `scrollTop`。浮窗至少包含四组：模型组合档案（`provider` / `model` / `base_url` / `api_key_env` / `proxy` / `window` / `reserve` 的具名组合，其中 `window` 是该模型的最大上下文、`reserve` 是保留预算）、新建默认值（审批预设、`max_steps`、`window`、`reserve`、workspace）、对话显示（主题）、宿主状态（`GET /health` 的 `protocol` / `features` / `capabilities`）。档案与默认值 SHALL 只存客户端 localStorage，且必须经 `runtime/prefs.ts`，`stores` MUST NOT 直接访问 localStorage。设置面板 MUST NOT 出现任何密钥值输入控件；`api_key_env` 只允许变量名。档案里的 `window` / `reserve` 坏值（非正整数、`window <= reserve`）SHALL 在读取时丢弃该键、保留档案其余字段，MUST NOT 阻塞加载。设置 MUST NOT 修改 host 启动参数；新建任务面板 SHALL 用选中档案与默认值预填，且允许逐次覆盖。宿主状态 SHALL 如实显示 `capabilities`；缺失字段显示 `—`，`approval_timeout_seconds == 0` 显示「无限」。「流式回到底部」偏好不在本 change（deferred）。
 
 主题 SHALL 支持 `system` / `light` / `dark`，默认 `system`；`system` SHALL 通过 `prefers-color-scheme` 解析并在系统变化时实时响应；解析结果 SHALL 施加到根元素（`data-theme` 与 `color-scheme`），且 SHALL 持久化。坏值或缺键 SHALL 回落默认。主题切换 MUST NOT 写会话日志、MUST NOT 发请求。
 
@@ -1067,7 +1020,17 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 #### Scenario: 设置是居中浮窗
 
 - **WHEN** 点击标题行的 `settings-open`
-- **THEN** 出现带遮罩的 `role="dialog"` + `aria-modal="true"` 浮窗，焦点落在关闭按钮；左栏的 `scrollHeight` 与 `scrollTop` 与打开前相同；按 Esc 后浮窗关闭且焦点回到 `settings-open`
+- **THEN** 出现带遮罩的 `role="dialog"` + `aria-modal="true"` 浮窗（`settings-dialog`）；`settings-panel` 位于其内且自身不带 `role` / `aria-modal`；唯一关闭图标控件是 `dialog-close`；焦点落在 `dialog-close`；左栏的 `scrollHeight` 与 `scrollTop` 与打开前相同；按 Esc 后浮窗关闭且焦点回到 `settings-open`
+
+#### Scenario: 单层 dialog 与唯一关闭控件
+
+- **WHEN** 分别打开设置、自定义新建、新建分组与完全访问风险确认四个浮窗
+- **THEN** 每个浮窗中 `role="dialog"` 节点只有一个且是 `Dialog` 卡片（`settings-dialog` / `new-session-dialog` / `new-workspace-dialog` / `permission-confirm`），内容面（`settings-panel` / `new-session-panel` / `new-workspace-panel`）MUST NOT 带 `role="dialog"` 或 `aria-modal`；关闭图标控件只有 `dialog-close` 一个，不存在 `settings-close` 文字按钮（表单动作「取消」「确认」不算关闭控件）
+
+#### Scenario: 遮罩与关闭图标都能关且不发请求
+
+- **WHEN** 点击遮罩，或点浮窗右上角的 `dialog-close`
+- **THEN** 浮窗关闭，网络里没有 `GET /health` 之外的新请求，`localStorage` 里的偏好与关闭前相同；内容面的「取消」动作仍按其既有行为关窗（不算关闭控件）
 
 #### Scenario: Tab 不跑出浮窗
 
@@ -1155,17 +1118,17 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 历史回放与列表呈现
 
-选中 `ended` 会话时壳 SHALL 在会话头显示「只读回放」徽标。左栏会话项 SHALL 显示状态点、标题、相对创建时间与 `turns` 徽标；`turns === 0` 时 MUST NOT 渲染轮次徽标；标题 SHALL 带完整文本的 `title`。首次加载会话列表期间 SHALL 显示加载文案；刷新失败 SHALL 保留已渲染列表（现有行为）。状态点 SHALL 只呈现协议给出的 `running/idle/ended` 三态，MUST NOT 虚构「待决」态。
+选中 `ended` 会话时壳 SHALL 在会话头显示「只读回放」徽标。左栏会话项 SHALL 显示状态点、标题与相对创建时间，MUST NOT 渲染 `turns` 徽标（`session-turns-*` 锚点移除；轮 / 步计数只在打开会话后的 composer 卡下统计行展示，见「会话列表、新建与关闭」）；标题 SHALL 带完整文本的 `title`。首次加载会话列表期间 SHALL 显示加载文案；刷新失败 SHALL 保留已渲染列表（现有行为）。状态点 SHALL 按「会话列表、新建与关闭」的分类（待决交互 ＞ 运行中 ＞ 空闲/已结束）呈现：当前会话可由 durable 投影判待决，非当前会话 MUST NOT 伪造或推断待决态。
 
 #### Scenario: 只读徽标
 
 - **WHEN** 选中一个 `status === "ended"` 的会话
 - **THEN** 会话头出现「只读回放」徽标；选中 `idle` 或 `running` 会话时不出现
 
-#### Scenario: 轮次徽标与时间
+#### Scenario: 左栏会话项无轮次徽标
 
-- **WHEN** 列表项 `turns = 3`
-- **THEN** 该项显示「3 轮」与相对时间；`turns = 0` 的新会话只显示时间
+- **WHEN** 列表项含 `turns = 3` 的会话与 `turns = 0` 的新会话
+- **THEN** 两项都显示状态点、标题与相对时间，不出现「3 轮」或任何轮次徽标；`session-turns-*` 数量为 0
 
 #### Scenario: 加载态
 
@@ -1318,22 +1281,22 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 过程行统一视觉
 
-本轮 SHALL 把画布内的过程节点统一到同一摘要行结构：行最小高度 32px、左右内边距 8px、圆角 6px、默认无边框无阴影无底色；hover 时底色 `--surface-hover`、摘要文字升一档；图标槽 16px 且颜色随文字；摘要 14px、元信息 12px；chevron 12px，展开时顺时针 90°，`prefers-reduced-motion` 下不播过渡。可收起的行 SHALL 只暴露一个 disclosure 控件；不可点开的行（若存在）MUST NOT 暴露 disclosure、chevron 或 `role="region"`。hover 作用域 SHALL 限于摘要行容器。展开体 SHALL 左缩进 24px、左侧 1px `--line` 引导线、上下内边距 4px，且 MUST NOT 再套卡片底色、圆角或边框；该引导线 SHALL 同时承担子行图标之间的竖向连接。展开时按 `Esc` SHALL 收起并把焦点还给该行控件。各节点既有的 `data-testid` 与 `data-*` 锚点 SHALL 保留；每行 SHALL 输出 `<testId>-surface` 与 `<testId>-summary` 两个测量锚点。
+本轮 SHALL 把画布内的过程节点统一到同一摘要行结构：行最小高度 24px、行高 24px（`leading-6`）、左右内边距 8px；默认无边框无阴影无底色、无圆角（`border-radius: 0`），hover 时底色仍为透明（MUST NOT 出现整块 hover 底色）、只把摘要文字升一档（`--fg-secondary` → `--fg`，非活跃父行 `--fg-muted` → `--fg-secondary`），图标 `color` 随摘要文字；图标槽 16px；摘要 14px、元信息 12px；chevron 12px，展开时顺时针旋转 90°，`prefers-reduced-motion` 下不播过渡。可收起的行 SHALL 只暴露一个 disclosure 控件；不可点开的行（若存在）MUST NOT 暴露 disclosure、chevron 或 `role="region"`。hover 作用域 SHALL 限于摘要行容器。展开体 SHALL 左缩进 24px、上下内边距 4px、左内边距 4px（`ml-6 py-1 pl-1`）、无任何边框、引导线、底色或圆角；展开体内子行之间 SHALL 有 2px 垂直间距（`space-y-0.5`）。展开时按 `Esc` SHALL 收起并把焦点还给该行控件。各节点既有的 `data-testid` 与 `data-*` 锚点 SHALL 保留；每行 SHALL 输出 `<testId>-surface` 与 `<testId>-summary` 两个测量锚点。
 
 #### Scenario: 静置无卡片
 
 - **WHEN** 打开任一含父行、工具子行与思考子行的会话
-- **THEN** 各摘要行 `border-width` 全为 0、`box-shadow` 为 `none`、静置底色透明、`border-radius` 6px；单行节点高度落在 32–36px
+- **THEN** 各摘要行 `border-width` 全为 0、`box-shadow` 为 `none`、静置底色透明；单行节点高度 24px（±1px）
 
 #### Scenario: hover 只升一档
 
 - **WHEN** 指针悬停在摘要行上（不在展开体上）
-- **THEN** `-surface` 锚点底色变为 `--surface-hover`，`-summary` 锚点文字从 `--fg-secondary` 升到 `--fg`（非活跃父行从 `--fg-muted` 升到 `--fg-secondary`），图标 `color` 与摘要文字相同，不出现边框
+- **THEN** `-surface` 锚点底色保持透明（不出现 hover 底色），`-summary` 锚点文字从 `--fg-secondary` 升到 `--fg`（非活跃父行从 `--fg-muted` 升到 `--fg-secondary`），图标 `color` 与摘要文字相同，不出现边框
 
-#### Scenario: 展开体用引导线而非卡片
+#### Scenario: 展开体纯缩进无引导线
 
 - **WHEN** 点击任一可收起行展开
-- **THEN** `aria-expanded` 变 `true`；展开体左外边距 24px、左边框 1px、上下内边距 4px、自身无底色无圆角；chevron 旋转 90°
+- **THEN** `aria-expanded` 变 `true`；展开体左外边距 24px、`border-left-width` 为 `0px`、上下内边距 4px、左内边距 4px、无底色无圆角；展开体内多个子行之间有 2px 垂直间距；chevron 旋转 90°
 
 #### Scenario: Esc 收起并回焦
 
@@ -1352,7 +1315,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 正文与消息层级
 
-助手正文 SHALL 直接排在画布上（无底色、无边框、无圆角）；用户消息 SHALL 使用单一 `--surface-raised` 圆角块与助手正文区分。需要打断阅读以表达「错误 / 待决 / 教学」语义的元素 SHALL 继续使用卡片：围栏教学卡、错误行、审批/问答接管条、目标横幅、工件卡。单行状态（重试、被打断尝试、命令结果）SHALL 去边框；被打断尝试 SHALL 保留琥珀色文字且 MUST NOT 加底色，重试与命令结果 SHALL 用 `--fg-muted` 静默行呈现。
+助手正文 SHALL 直接排在画布上（无底色、无边框、无圆角）；用户消息 SHALL 使用单一 `--surface-raised` 圆角气泡（`rounded-xl`，圆角 12px；内距 10px 16px）与助手正文区分，且 MUST NOT 有描边。需要打断阅读以表达「错误 / 待决 / 教学」语义的元素 SHALL 继续使用卡片：围栏教学卡、错误行、审批/问答接管条、目标横幅、工件卡。单行状态（重试、被打断尝试、命令结果）SHALL 去边框；被打断尝试 SHALL 保留琥珀色文字且 MUST NOT 加底色，重试与命令结果 SHALL 用 `--fg-muted` 静默行呈现。
 
 #### Scenario: 助手正文不是卡片
 
@@ -1362,7 +1325,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 #### Scenario: 用户消息仍可辨
 
 - **WHEN** 渲染一条 `user` 消息
-- **THEN** 该块底色为 `--surface-raised`、圆角存在，与助手正文一眼可分
+- **THEN** 该块底色为 `--surface-raised`、圆角 12px、`padding-top` 10px、`padding-left` 16px、四边边框宽度 0，与助手正文一眼可分
 
 #### Scenario: 单行状态不套卡片
 
@@ -1402,9 +1365,9 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 运行中轮的父行 SHALL 同时充当状态行：内容为木棉图标 + 相位文案 + `· {n}s` + `···`，左对齐、位于该轮全部内容之后（输入坞上方），随内容滚动而移动，MUST NOT 吸顶或固定；相位文案 SHALL 取 `derivePhase` 的相位词，逐字为：「正在等待模型响应」「正在思考」「正在规划下一步」「正在生成回答」「正在读取文件」「正在搜索」「正在写入文件」「正在运行命令」「子代理执行中」「正在执行 {工具名}」「等待你的审批」「等待你的回答」「正在重试（第 n 次）」。壳 MUST NOT 另外渲染第二条状态行来重复同一相位；审批与问答待决时也只由这一条父行显示相位，MUST NOT 在画布别处再出状态节点。
 
-该父行标题与运行中的子行标题 SHALL 扫光：低对比中性灰 `--fg-muted` ↔ `--fg-secondary`、1.6s 线性无限循环、`background-clip: text`，渐变端点 MUST 只引用中性语义变量，MUST NOT 引入色相；图标与 chevron MUST NOT 扫光。非活跃轮的父标题 SHALL 用 `--fg-muted` 且 MUST NOT 有动画。扫光 MUST 只作用于标题文字与运行中的字符图标槽，MUST NOT 作用于正文、消息、按钮。`prefers-reduced-motion: reduce` 时标题 SHALL 退回 `--fg-muted` 实色、字符图标去遮罩、木棉只渲染静态底层，`···` MUST 保留。
+活跃轮 SHALL 用同一个共享扫光时钟驱动四处扫光：轮父行标题文字、运行中子行标题文字、运行中的字符图标槽、木棉高亮层。四处 SHALL 共用同一条 1.6s 线性无限循环时间轴、同一方向（100% → -100%）、同一渐变端点（`--fg-muted` ↔ `--fg-secondary`）与同一相位：活跃轮根容器（`turn-block`）SHALL 是唯一挂 `animation` 的祖先（对注册自定义属性 `--sweep-phase` 做 `1.6s linear infinite` 动画并继承给后代），四处 MUST NOT 各自声明 animation，只消费 `var(--sweep-phase)` 做 `background-position` / `mask-position`；后挂载的子行 SHALL 直接继承当前相位。chevron MUST NOT 扫光。非活跃轮的父标题 SHALL 用 `--fg-muted` 且 MUST NOT 有动画。扫光 MUST 只作用于标题文字与运行中的图标槽，MUST NOT 作用于正文、消息、按钮。`prefers-reduced-motion: reduce` 时时钟停用，标题 SHALL 退回 `--fg-muted` 实色、字符图标去遮罩、木棉只渲染静态底层，`···` MUST 保留。
 
-每条标题前 SHALL 有 16px 图标：轮级父行与思考子行用点阵木棉，工具子行用其渲染意图符号。展开后的子行图标 SHALL 对齐在同一条内缩 12px 的竖轴上（图标左缘 = 展开体左缘 + 12px）；展开体自身 1px 左边框 SHALL 与该竖轴平行，共同构成子行的竖向连接；该连接 MUST NOT 穿过消息与正文。点阵木棉 SHALL 为内联 SVG，`viewBox="0 0 106 102"`，六段轮廓路径与点阵参数 MUST 与 `docs/kapok-dot-icon.svg` 逐字一致（中央蕊、左右内瓣、左右外卷瓣、底部花托齐全），MUST NOT 用椭圆或逗号路径近似；固定 16px，静态底层不透明度 35%，运行中另有一层 85% 的高亮被移动遮罩裁切；整层 `aria-hidden`，同屏多个实例的 `pattern` / `clipPath` id MUST 互不相同。两套主题下标题文字与扫光两端对 `--surface` 的对比度 SHALL ≥ 4.5:1。
+每条标题前 SHALL 有 16px 图标：轮级父行与思考子行用点阵木棉，工具子行用其渲染意图符号。展开后的子行图标 SHALL 对齐在同一条内缩 12px 的竖轴上（图标左缘 = 展开体左缘 + 12px，仅靠缩进对齐，MUST NOT 依赖展开体边框或引导线；展开体 `border-left-width` 为 0）；该对齐 MUST NOT 穿过消息与正文。点阵木棉 SHALL 为内联 SVG，`viewBox="0 0 106 102"`，六段轮廓路径与点阵参数 MUST 与 `docs/kapok-dot-icon.svg` 逐字一致（中央蕊、左右内瓣、左右外卷瓣、底部花托齐全），MUST NOT 用椭圆或逗号路径近似；固定 16px，静态底层不透明度 35%，运行中另有一层 85% 的高亮被移动遮罩裁切；整层 `aria-hidden`，同屏多个实例的 `pattern` / `clipPath` id MUST 互不相同。两套主题下标题文字与扫光两端对 `--surface` 的对比度 SHALL ≥ 4.5:1。
 
 工具子行运行中标题 SHALL 为「相位词 · 工具名 · 参数摘要」，定稿后 SHALL 为「结束态标签 · 工具名」，参数摘要 MUST 移到展开体；`data-name` 恒为工具名。思考子行运行中标题 SHALL 为「正在思考 · {n}s···」（与 composer 状态行同一相位词），定稿 SHALL 为「已深度思考」；其展开体上限 141px、摘要跟随与定稿回退沿用既有行为。时长与 `···` MUST 带 `aria-hidden`，`aria-live="polite"` MUST 只挂在标题的状态词上。
 
@@ -1458,10 +1421,10 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 - **WHEN** 画布里有上一轮的结束父行与本轮的运行中父行
 - **THEN** 本轮父/子标题有扫光动画，上一轮父/子标题无动画且为 `--fg-muted`
 
-#### Scenario: 图标不扫光
+#### Scenario: 四处同轴扫光
 
-- **WHEN** 活跃轮扫光中
-- **THEN** 父行与子行图标的计算样式无遮罩、无 `background-clip: text`
+- **WHEN** 活跃轮扫光中，同时读取父行标题、子行标题、字符图标槽与木棉高亮层的相位
+- **THEN** 四者在同一时刻的 `--sweep-phase` 计算值相等；活跃轮祖先 `turn-block` 的 `animation-name` 为 `sweep-phase`、`animation-duration` 为 `1.6s`、`animation-timing-function` 为 `linear`、`animation-iteration-count` 为 `infinite`；四处自身 `animation-name` 为 `none`；chevron 无遮罩、无 `background-clip: text`
 
 #### Scenario: 运行中工具子行用相位词并保留工具名
 
@@ -1476,12 +1439,12 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 #### Scenario: 子行图标连在同一条竖轴
 
 - **WHEN** 展开一个含三条工具子行的轮父行
-- **THEN** 三条子行图标的左缘都等于展开体左缘 + 12px（±1）；展开体左边框 1px 与之平行，竖线止于最后一条子行
+- **THEN** 三条子行图标的左缘都等于展开体左缘 + 12px（±1）；展开体 `border-left-width` 为 0px（无引导线）
 
 #### Scenario: 减少动效下静止
 
 - **WHEN** 系统偏好 `prefers-reduced-motion: reduce`
-- **THEN** 标题与状态行 `animation-name` 为 `none` 且颜色为 `--fg-muted`，字符图标无遮罩，木棉只有静态层，`···` 仍在
+- **THEN** 活跃轮祖先时钟与各扫光元素 `animation-name` 为 `none`，标题颜色为 `--fg-muted`，字符图标无遮罩，木棉只有静态层，`···` 仍在
 
 #### Scenario: 时长锚客户端接收
 
@@ -1495,11 +1458,13 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 正文 Markdown 子集与流式渲染
 
-壳 SHALL 只对 assistant 正文与用户消息启用 Markdown，且 SHALL 支持以下子集：段落与硬换行、ATX 标题（`#` 到 `####`，视觉最多两级字号）、有序与无序列表（最多两级嵌套）、粗体/斜体/删除线、行内代码、围栏代码块、引用块、水平线、表格、链接。壳 MUST NOT 支持原始 HTML、数学公式、脚注与任务列表勾选交互。标题 MUST 保留语义层级（`h1`–`h4`），字号 SHALL 降级为最多两级。
+壳 SHALL 只对 assistant 正文与用户消息启用 Markdown，且 SHALL 支持以下子集：段落与硬换行、ATX 标题（`#` 到 `####`，视觉最多两级字号）、有序与无序列表（解析器输出扁平列表，不产生嵌套）、粗体/斜体/删除线、行内代码、围栏代码块、引用块、水平线、表格、链接。壳 MUST NOT 支持原始 HTML、数学公式、脚注与任务列表勾选交互。标题 MUST 保留语义层级（`h1`–`h4`），字号 SHALL 降级为最多两级。
 
-链接 SHALL 沿用「正文内链」Requirement 的识别与打开语义（本 change 只把该白名单补上 `vbscript:` 与 `blob:`）；裸路径 MUST NOT 自动变成链接。
+链接 SHALL 沿用「正文内链」Requirement 的识别与打开语义（既有白名单已含 `vbscript:` 与 `blob:`）；裸路径 MUST NOT 自动变成链接。
 
 流式到达的正文 SHALL 可渲染未闭合围栏：未闭合时 SHALL 按已开代码块显示（含头部），其后收到闭合围栏时 MUST 复用同一代码块实例，MUST NOT 重挂载、MUST NOT 改变画布 `scrollTop`。增量到达 SHALL 重新解析整段文本，MUST NOT 引入客户端定时合并。解析抛错时整条消息 SHALL 回落为保留原文的纯文本显示，MUST NOT 吞内容或显示半截。
+
+正文排版节奏 SHALL 按 DSH 一手值：段落 `margin: 16px 0`；h1–h3 `margin: 32px 0 16px`，h4 `margin: 16px 0`；标题字号仍最多两级（h1/h2 同字号、h3/h4 同字号，两组字号不同）；`ul`/`ol` `margin: 16px 0`、`padding-left: 18px`、相邻 `li` 之间 `margin-top: 6px`；引用块 `border-left: 2px solid --line`、`padding-left: 14px`、`margin: 16px 0 0`；`hr` 高 `0.5px`、`margin: 32px 0`、无边框、底色 `--line`；行内代码 `border: 0.5px solid --line`、`padding: 0 5px`、`border-radius: 4px`；链接默认 `text-decoration: none`，hover 与 `focus-visible` 时 `text-decoration-line: underline`、`text-decoration-style: dotted`、`text-underline-offset: 3px`。表格样式不变。
 
 #### Scenario: 子集渲染
 
@@ -1525,6 +1490,16 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 - **WHEN** 同一段含列表与代码块的文本分别经 snapshot 基线、durable 回放、刷新后呈现
 - **THEN** 三种路径的 DOM 结构（块数与标签序列）一致
+
+#### Scenario: 正文排版节奏
+
+- **WHEN** 渲染含段落、h2、h3、h4、无序列表、引用、`hr` 与行内代码的正文并读取计算样式
+- **THEN** 段落 `margin-top` / `margin-bottom` 为 16px；h2 与 h3 的 `margin-top` 32px、`margin-bottom` 16px；h4 上下各 16px；`ul` 上下 16px、`padding-left` 18px、相邻 `li` 的 `margin-top` 6px；`blockquote` `border-left-width` 2px、`padding-left` 14px、`margin-top` 16px；`hr` `height` 0.5px、上下 32px、无边框；行内 `code` `border-width` 0.5px、左右内距 5px、圆角 4px；h1/h2 与 h3/h4 仍只两组字号
+
+#### Scenario: 链接默认无下划线悬停与焦点出点线
+
+- **WHEN** 渲染外链与内链按钮，分别处于静置、hover 与键盘 focus 状态
+- **THEN** 静置 `text-decoration-line` 为 `none`；hover / `focus-visible` 时 `text-decoration-line` 为 `underline`、`text-decoration-style` 为 `dotted`、`text-underline-offset` 为 3px
 
 ### Requirement: 代码块呈现
 
@@ -1732,9 +1707,9 @@ composer SHALL 显示当前会话的模型选择，并提供切换入口。显�
 
 ### Requirement: composer 权限选择与会话内切换
 
-composer SHALL 在模型控件右侧的工具行提供权限控件（`data-testid="permission-select"`）。显示的唯一事实源是 durable 投影：**最后一条带 `approval` 的 `turn/start`** 的 `sandbox` / `approval`；没有这样的记录时回落 `session/start.payload` 的同名字段；两者都没有时显示 `—`。MUST NOT 只信本地状态或 POST 响应，刷新后 SHALL 从日志重建。模式 SHALL 由两条轴反查：`read-only` + `ask` → 「只读」，`workspace-write` + `ask` → 「工作区可写」，`danger-full-access` + `auto` → 「完全访问」；其它组合 SHALL 显示两轴文案「<档位名> · <审批名>」（如 `read-only` + `auto` 显示「只读 · 自动」），MUST NOT 归入三种标准模式之一。
+composer SHALL 在输入卡底行左侧提供权限控件（`data-testid="permission-select"`），其右侧是模型控件与发送 / 停止按钮。显示的唯一事实源是 durable 投影：**最后一条带 `approval` 的 `turn/start`** 的 `sandbox` / `approval`；没有这样的记录时回落 `session/start.payload` 的同名字段；两者都没有时显示 `—`。MUST NOT 只信本地状态或 POST 响应，刷新后 SHALL 从日志重建。模式 SHALL 由两条轴反查：`read-only` + `ask` → 「只读」，`workspace-write` + `ask` → 「工作区可写」，`danger-full-access` + `auto` → 「完全访问」；其它组合 SHALL 显示两轴文案「<档位名> · <审批名>」（如 `read-only` + `auto` 显示「只读 · 自动」），MUST NOT 归入三种标准模式之一。
 
-控件 SHALL 与相邻的模型控件共用同一个 chip 形态（28px 高、无边框、圆角、hover `surface-hover`、16px 图标、13px/500 文案、chevron 打开时旋转、`prefers-reduced-motion: reduce` 下不旋转），聚焦 SHALL 用全局 2px 焦点环（MUST NOT `outline-none` 而无替代），MUST NOT 一个带描边一个无描边。composer 容器宽度 ≤460px 时 SHALL 只保留图标、隐藏文案，`aria-label` 与 `title` 仍给模式全名；宽度 >460px 时文案 SHALL 重新出现。触发器 SHALL 带 `aria-haspopup="menu"` 与 `aria-expanded`（打开为 `true`，关闭为 `false`）。
+控件 SHALL 与模型控件共用同一个 chip 形态（28px 高、无边框、圆角、hover `surface-hover`、16px 图标、13px/500 文案、chevron 打开时旋转、`prefers-reduced-motion: reduce` 下不旋转），聚焦 SHALL 用全局 2px 焦点环（MUST NOT `outline-none` 而无替代），MUST NOT 一个带描边一个无描边。`.composer-tools` 容器宽度 ≤460px 时 SHALL 只保留图标、隐藏文案，`aria-label` 与 `title` 仍给模式全名；宽度 >460px 时文案 SHALL 重新出现。触发器 SHALL 带 `aria-haspopup="menu"` 与 `aria-expanded`（打开为 `true`，关闭为 `false`）。
 
 下拉 SHALL 是锚定在触发器上的浮层（`role="menu"`、`position: fixed`），恰有三项且顺序为「只读」「工作区可写」「完全访问」；候选是壳侧常量，MUST NOT 读 `Settings.profiles`、MUST NOT 因设置里没有档案而减少选项、MUST NOT 出现第四项（没有「自动审查」）。当前模式对应的项 SHALL 高亮并带 `data-active="true"`，其余项 `data-active="false"`；`custom` 组合时三项都是 `data-active="false"`。不可用的项 SHALL `disabled` 并给出 `title` 与行内原因。菜单项 SHALL 是 `role="menuitem"`，命中区高度 ≥ 24px。点击当前模式对应的项 SHALL 只关闭下拉，MUST NOT 发请求、MUST NOT 弹确认。Esc、点击浮层与触发器之外的区域 SHALL 关闭下拉且不改变任何状态；composer 不在侧栏滚动容器内，侧栏滚动 MUST NOT 关闭这个下拉。
 
@@ -1803,7 +1778,7 @@ composer SHALL 在模型控件右侧的工具行提供权限控件（`data-testi
 
 #### Scenario: 窄容器只留图标
 
-- **WHEN** 会话当前模式是「工作区可写」，composer 容器宽度为 460px，随后变宽到 461px
+- **WHEN** 会话当前模式是「工作区可写」，composer 工具行（`.composer-tools`）容器宽度为 460px，随后变宽到 461px
 - **THEN** 460px 时控件内没有可见文案节点、图标仍在、`aria-label` 与 `title` 都是「工作区可写」；461px 时文案重新出现
 
 #### Scenario: 刷新后不回到创建值
@@ -1820,4 +1795,33 @@ composer SHALL 在模型控件右侧的工具行提供权限控件（`data-testi
 
 - **WHEN** 打开权限下拉
 - **THEN** 恰有三项且顺序为「只读」「工作区可写」「完全访问」，没有第四项；`Settings.profiles` 为空时项数仍是 3
+
+### Requirement: composer 输入卡与卡下统计行
+
+composer 区域 SHALL 在既有提示 / 错误行之后渲染输入卡（`data-testid="composer-card"`），并在其下方渲染统计行（`usage-bar`）；审批 / 问答接管态 SHALL 原位替换输入卡而不渲染卡；统计行恒在接管条或输入卡之下（统计行文本与计数值见「计量、窗口预算与压缩呈现」）。输入卡 SHALL 为 `rounded-lg`（8px 圆角）、`border: 1px solid --line`、底色 `--surface`、上内距 8px、纵向行间距 12px（`gap-3`），MUST NOT 设置 `overflow: hidden`。卡内上层 SHALL 是占满卡宽、无独立描边与底色的 `textarea[data-testid="composer-input"]`（`min-height: 36px`、`font-size: 14px`、`line-height: 24px`、内距 `4px 8px 0 14px`）；`/` 与 `@` 浮层保持锚定在输入框上方。卡内底行 SHALL 保留 `.composer-tools` 且声明 `container-type: inline-size`，`display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 8px 8px`：左侧是 `permission-select` chip，右侧是 `model-select` chip 与发送 / 停止按钮（`composer-send` / `composer-stop`，32×32 圆形 `border-radius: 9999px`；发送主色实心、停止既有 danger 样式，互斥出现与可访问名不变）。`@container (max-width: 460px)` 时两个 chip 的 `.chip-label` SHALL `display: none`，461px 恢复，图标与 `aria-label` / `title` 始终保留。发送 / 停止按钮与 chip 的既有 testid、`aria-label`、`title` 不变。
+
+#### Scenario: 卡内上下两层与卡下统计
+
+- **WHEN** 渲染 composer（无待决接管）
+- **THEN** `composer-card` 存在，`composer-input` 的 `bottom` ≤ `.composer-tools` 的 `top`，`usage-bar` 的 `top` ≥ `composer-card` 的 `bottom`；卡无 `overflow: hidden`，圆角 8px、边框 1px、底色 `--surface`、上内距 8px、行间距 12px；输入框无独立边框与底色、占满卡宽
+
+#### Scenario: 底行顺序与按钮形态
+
+- **WHEN** 读取底行控件位置与计算样式
+- **THEN** `permission-select` 的 `x` 小于 `model-select` 的 `x`，`composer-send`（或运行中的 `composer-stop`）在 `model-select` 右侧；发送 / 停止按钮 32×32 且 `border-radius` 为 9999px；发送按钮 `aria-label` 与 `title` 为「发送」，停止按钮为「停止」/「正在取消」
+
+#### Scenario: 窄容器只留图标
+
+- **WHEN** `.composer-tools` 容器宽度为 460px，随后变宽到 461px
+- **THEN** 460px 时两个控件内 `.chip-label` 计算 `display: none`、图标仍在、`aria-label` 与 `title` 仍是模式 / 模型全名；461px 时文案恢复
+
+#### Scenario: 接管态不渲染输入卡
+
+- **WHEN** 会话停在审批或问答待决
+- **THEN** `approval-bar` / `question-bar` 出现在原输入卡位置，`composer-card` 数量为 0，`usage-bar` 仍在接管条下方
+
+#### Scenario: 输入卡不裁剪浮层
+
+- **WHEN** 在输入框上打开 `/` 命令面板或 `@` 提示
+- **THEN** 浮层完整可见、位于输入框上方，不被输入卡裁切；模型 / 权限下拉仍完整可见
 
