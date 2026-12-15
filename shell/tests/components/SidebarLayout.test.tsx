@@ -75,13 +75,45 @@ describe("侧栏标题行与浮窗", () => {
     seed();
     render(<SessionSidebar />);
 
-    fireEvent.click(screen.getByTestId("settings-open"));
-    const dialog = screen.getByRole("dialog");
-    expect(dialog).toBe(screen.getByTestId("settings-panel"));
+    const opener = screen.getByTestId("settings-open");
+    opener.focus();
+    fireEvent.click(opener);
+    const dialogs = screen.getAllByRole("dialog");
+    expect(dialogs).toHaveLength(1);
+    const dialog = screen.getByTestId("settings-dialog");
+    expect(dialogs[0]).toBe(dialog);
     expect(dialog.getAttribute("aria-modal")).toBe("true");
+    const panel = within(dialog).getByTestId("settings-panel");
+    expect(panel.getAttribute("role")).toBeNull();
+    expect(panel.getAttribute("aria-modal")).toBeNull();
+    expect(screen.queryByTestId("settings-close")).toBeNull();
+    expect(within(dialog).getAllByTestId("dialog-close")).toHaveLength(1);
+    expect(document.activeElement).toBe(screen.getByTestId("dialog-close"));
 
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("settings-open"));
+  });
+
+  it("设置入口是带内圆的齿轮图标，内容面不带第二层外框", () => {
+    seed();
+    render(<SessionSidebar />);
+    const svg = screen.getByTestId("settings-open").querySelector("svg");
+    expect(svg?.getAttribute("width")).toBe("16");
+    expect(svg?.getAttribute("height")).toBe("16");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 16 16");
+    expect(svg?.getAttribute("stroke")).toBe("currentColor");
+    expect(svg?.getAttribute("stroke-width")).toBe("1.5");
+    expect(svg?.querySelector("circle[cy='8'][cx='8']")).not.toBeNull();
+    expect(svg?.innerHTML).not.toContain("M8 1.8v1.4");
+
+    fireEvent.click(screen.getByTestId("settings-open"));
+    const panel = screen.getByTestId("settings-panel");
+    expect(panel.className).not.toContain("bg-surface");
+    expect(panel.className).not.toContain("p-1");
+    const dialog = screen.getByTestId("settings-dialog");
+    expect(within(dialog).getAllByTestId("dialog-close")).toHaveLength(1);
+    expect(Object.keys(within(dialog).getAllByRole("button").filter(b => b.getAttribute("data-testid") === "settings-close"))).toHaveLength(0);
   });
 
   it("自定义新建与新建分组都进浮窗", () => {
@@ -92,6 +124,9 @@ describe("侧栏标题行与浮窗", () => {
     expect(
       within(screen.getByRole("dialog")).getByTestId("new-session-panel"),
     ).toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByTestId("new-session-dialog")).toBe(screen.getByRole("dialog"));
+    expect(screen.getByTestId("new-session-panel").className).toBe("space-y-3");
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -99,6 +134,9 @@ describe("侧栏标题行与浮窗", () => {
     expect(
       within(screen.getByRole("dialog")).getByTestId("new-workspace-panel"),
     ).toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByTestId("new-workspace-dialog")).toBe(screen.getByRole("dialog"));
+    expect(screen.getByTestId("new-workspace-panel").className).toBe("space-y-2");
   });
 });
 

@@ -374,9 +374,14 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     <li
                       key={session.session_id}
                       data-session-menu-root={session.session_id}
-                      className="group/session rounded bg-surface-raised p-2"
+                      data-menu-open={sessionMenu?.id === session.session_id ? "true" : "false"}
+                      className={`group/session rounded ${
+                        sessionMenu?.id === session.session_id
+                          ? "bg-surface-hover"
+                          : "hover:bg-surface-hover focus-within:bg-surface-hover"
+                      }`}
                     >
-                      <div className="flex min-h-7 items-center gap-1">
+                      <div className="flex min-h-7 items-center gap-2 px-1.5" data-row-part="content">
                         <button
                           data-testid={`session-item-${session.session_id}`}
                           data-session-id={session.session_id}
@@ -384,7 +389,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                           data-selected={isCurrent}
                           type="button"
                           title={`${badge.label} · ${label}`}
-                          className={`flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm ${
+                          className={`flex min-h-7 min-w-0 flex-1 items-center gap-2 text-left text-[13px] ${
                             isCurrent ? "text-fg" : "text-fg-secondary"
                           }`}
                           onClick={() => {
@@ -405,32 +410,46 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                             {badge.label}
                           </span>
                           <span className="min-w-0 flex-1 truncate">{label}</span>
-                          {session.turns > 0 ? (
-                            <span
-                              data-testid={`session-turns-${session.session_id}`}
-                              className="shrink-0 text-xs text-fg-muted"
-                            >
-                              {session.turns} 轮
-                            </span>
-                          ) : null}
                         </button>
-                        <span data-popover-anchor className="hidden shrink-0 group-hover/session:flex group-focus-within/session:flex">
-                          <IconButton
-                            dense
-                            label={`「${label}」会话菜单`}
-                            icon="more"
-                            testId={`session-menu-${session.session_id}`}
-                            haspopup="menu"
-                            expanded={sessionMenu?.id === session.session_id}
-                            onClick={(event) => {
-                              const anchor = event.currentTarget.getBoundingClientRect();
-                              setSessionMenu((current) =>
-                                current?.id === session.session_id
-                                  ? null
-                                  : { id: session.session_id, anchor },
-                              );
-                            }}
-                          />
+                        <span
+                          data-popover-anchor
+                          className="relative grid shrink-0 items-center justify-items-end"
+                        >
+                          <span
+                            data-testid={`session-time-${session.session_id}`}
+                            className={`col-start-1 row-start-1 text-xs text-fg-muted tabular-nums ${
+                              sessionMenu?.id === session.session_id
+                                ? "invisible"
+                                : "group-hover/session:invisible group-focus-within/session:invisible"
+                            }`}
+                          >
+                            {relativeTime(session.created_at, Date.now())}
+                          </span>
+                          <span
+                            data-testid={`session-menu-anchor-${session.session_id}`}
+                            className={`col-start-1 row-start-1 inline-flex ${
+                              sessionMenu?.id === session.session_id
+                                ? "visible"
+                                : "invisible group-hover/session:visible group-focus-within/session:visible"
+                            }`}
+                          >
+                            <IconButton
+                              dense
+                              label={`「${label}」会话菜单`}
+                              icon="more"
+                              testId={`session-menu-${session.session_id}`}
+                              haspopup="menu"
+                              expanded={sessionMenu?.id === session.session_id}
+                              onClick={(event) => {
+                                const anchor = event.currentTarget.getBoundingClientRect();
+                                setSessionMenu((current) =>
+                                  current?.id === session.session_id
+                                    ? null
+                                    : { id: session.session_id, anchor },
+                                );
+                              }}
+                            />
+                          </span>
                         </span>
                       </div>
                       {sessionMenu?.id === session.session_id ? (
@@ -464,13 +483,6 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                           )}
                         </Popover>
                       ) : null}
-                      <p
-                        data-testid={`session-time-${session.session_id}`}
-                        className="pl-4 text-xs text-fg-muted"
-                      >
-                        {relativeTime(session.created_at, Date.now())}
-                      </p>
-
                       {session.status !== "ended" && confirming === session.session_id ? (
                         <div data-testid={`delete-confirm-${session.session_id}`} className="pt-2">
                           <p className="text-xs text-fg-secondary">关闭会话（日志仍留在磁盘）？</p>
@@ -539,11 +551,10 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       {settingsOpen ? (
         <Dialog
           labelId="settings-title"
-          ownDialogRole={false}
           testId="settings-dialog"
           onClose={() => setSettingsOpen(false)}
         >
-          <SettingsPanel onClose={() => setSettingsOpen(false)} />
+          <SettingsPanel />
         </Dialog>
       ) : null}
     </aside>

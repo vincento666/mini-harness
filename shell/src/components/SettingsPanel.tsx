@@ -7,10 +7,6 @@ import {
 } from "../runtime/attention";
 import { useAppStore } from "../stores/app";
 
-interface Props {
-  onClose: () => void;
-}
-
 const PRESETS: Array<[Preset, string]> = [
   ["standard", "标准"],
   ["readonly", "只读"],
@@ -50,7 +46,7 @@ function Field({
   );
 }
 
-export default function SettingsPanel({ onClose }: Props) {
+export default function SettingsPanel() {
   const settings = useAppStore((state) => state.settings);
   const updateSettings = useAppStore((state) => state.updateSettings);
   const health = useAppStore((state) => state.health);
@@ -145,24 +141,8 @@ export default function SettingsPanel({ onClose }: Props) {
   };
 
   return (
-    <div
-      data-testid="settings-panel"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-title"
-      className="space-y-4 bg-surface p-1 text-fg-secondary"
-    >
-      <div className="flex items-center justify-between">
-        <h2 id="settings-title" className="text-sm font-medium">设置</h2>
-        <button
-          data-testid="settings-close"
-          type="button"
-          className="text-xs text-fg-muted hover:text-fg-secondary"
-          onClick={onClose}
-        >
-          关闭
-        </button>
-      </div>
+    <div data-testid="settings-panel" className="space-y-4 text-fg-secondary">
+      <h2 id="settings-title" className="text-sm font-medium">设置</h2>
 
       <section data-testid="settings-profiles" className="space-y-2">
         <h3 className="text-xs font-medium text-fg-secondary">模型组合档案</h3>

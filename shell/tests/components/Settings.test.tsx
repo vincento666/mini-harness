@@ -55,7 +55,7 @@ describe("SettingsPanel", () => {
         },
       },
     });
-    render(<SettingsPanel onClose={() => {}} />);
+    render(<SettingsPanel />);
     expect(screen.getByTestId("settings-profiles")).toBeInTheDocument();
     expect(screen.getByTestId("settings-defaults")).toBeInTheDocument();
     expect(screen.getByTestId("settings-display")).toBeInTheDocument();
@@ -69,7 +69,7 @@ describe("SettingsPanel", () => {
     const request = vi.fn();
     vi.stubGlobal("fetch", request);
     useAppStore.setState({ settings: settingsWith(), health: null });
-    render(<SettingsPanel onClose={() => {}} />);
+    render(<SettingsPanel />);
 
     // 「对话流节点自动折叠」已退役：面板无开关，偏好键也不落盘。
     expect(screen.queryByTestId("display-auto-collapse")).toBeNull();
@@ -84,7 +84,7 @@ describe("SettingsPanel", () => {
 
   it("档案可填 window / reserve，空值与坏值不写入", () => {
     useAppStore.setState({ settings: settingsWith() });
-    render(<SettingsPanel onClose={() => {}} />);
+    render(<SettingsPanel />);
 
     fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "32000" } });
     expect(useAppStore.getState().settings.profiles[0]?.window).toBe(32000);
@@ -100,7 +100,7 @@ describe("SettingsPanel", () => {
 
   it("不存在密钥值输入控件，api_key_env 只接收变量名", () => {
     useAppStore.setState({ settings: settingsWith() });
-    render(<SettingsPanel onClose={() => {}} />);
+    render(<SettingsPanel />);
     const inputs = Array.from(document.querySelectorAll("input"));
     expect(inputs.some((input) => input.type === "password")).toBe(false);
     expect(screen.getByTestId("profile-api-key-env")).toHaveValue("OPENROUTER_API_KEY");
@@ -121,7 +121,7 @@ describe("SettingsPanel", () => {
     it("默认开启；权限未授予时显示待授权且加载时不请求权限", () => {
       const requestPermission = stubNotification("default");
       useAppStore.setState({ settings: settingsWith() });
-      render(<SettingsPanel onClose={() => {}} />);
+      render(<SettingsPanel />);
       expect(screen.getByTestId("settings-notifications")).toBeInTheDocument();
       expect(screen.getByTestId("notifications-enabled")).toBeChecked();
       expect(screen.getByTestId("notifications-permission")).toHaveTextContent("待授权");
@@ -132,7 +132,7 @@ describe("SettingsPanel", () => {
     it("点请求权限后显示已允许", async () => {
       stubNotification("default", "granted");
       useAppStore.setState({ settings: settingsWith() });
-      render(<SettingsPanel onClose={() => {}} />);
+      render(<SettingsPanel />);
       await act(async () => {
         fireEvent.click(screen.getByTestId("notifications-request"));
       });
@@ -145,7 +145,7 @@ describe("SettingsPanel", () => {
       const stored = settingsWith();
       saveSettings(stored);
       useAppStore.setState({ settings: stored });
-      render(<SettingsPanel onClose={() => {}} />);
+      render(<SettingsPanel />);
       expect(screen.getByTestId("notifications-enabled")).not.toBeChecked();
       expect(screen.getByTestId("notifications-permission")).toHaveTextContent("已被浏览器拒绝");
       expect(loadSettings().notifications.enabled).toBe(true);
@@ -156,7 +156,7 @@ describe("SettingsPanel", () => {
       const stored = { ...settingsWith(), notifications: { enabled: false } };
       saveSettings(stored);
       useAppStore.setState({ settings: stored });
-      render(<SettingsPanel onClose={() => {}} />);
+      render(<SettingsPanel />);
       const checkbox = screen.getByTestId("notifications-enabled");
       expect(checkbox).not.toBeChecked();
       fireEvent.click(checkbox);
@@ -167,7 +167,7 @@ describe("SettingsPanel", () => {
     it("关闭通知只写 localStorage，不发请求", () => {
       stubNotification("granted");
       useAppStore.setState({ settings: settingsWith() });
-      render(<SettingsPanel onClose={() => {}} />);
+      render(<SettingsPanel />);
       fireEvent.click(screen.getByTestId("notifications-enabled"));
       expect(useAppStore.getState().settings.notifications.enabled).toBe(false);
       expect(localStorage.getItem("shell:settings:1")).toContain('"notifications":{"enabled":false}');

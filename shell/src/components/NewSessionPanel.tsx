@@ -154,7 +154,7 @@ export default function NewSessionPanel({ onClose, defaultWorkspaceId }: Props) 
   return (
     <form
       data-testid="new-session-panel"
-      className="space-y-3 border-b border-line bg-surface-raised p-3"
+      className="space-y-3"
       onSubmit={(event) => void submit(event)}
     >
       <h2 id="new-session-title" className="text-sm font-medium">自定义新建</h2>

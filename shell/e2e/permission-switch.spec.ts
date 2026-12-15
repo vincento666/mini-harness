@@ -123,7 +123,7 @@ test("完全访问要先确认风险，之后写不再问审批", async ({ page,
   await expect(page.getByTestId("approval-bar")).toBeVisible();
 });
 
-test("侧栏与浮窗几何：四图标、28px 行、设置不撑开侧栏", async ({ page, request }) => {
+test("侧栏与浮窗几何：四图标、28px 行、时间/菜单同槽互换与设置单层", async ({ page, request }) => {
   const sessionId = await open(page, request, "ws-permission-geometry", "auto");
 
   const header = page.getByTestId("sidebar-header");
@@ -133,16 +133,72 @@ test("侧栏与浮窗几何：四图标、28px 行、设置不撑开侧栏", asy
   const groupBox = await groupRow.boundingBox();
   expect(Math.abs((groupBox?.height ?? 0) - 28)).toBeLessThanOrEqual(1);
 
-  await page.getByTestId(`session-item-${sessionId}`).hover();
+  // 会话行：静置时间可见、菜单不可见；hover 时间隐藏、同槽显示 24×24 菜单按钮。
+  const item = page.getByTestId(`session-item-${sessionId}`);
+  const time = page.getByTestId(`session-time-${sessionId}`);
   const menuTrigger = page.getByTestId(`session-menu-${sessionId}`);
+  const rowRoot = page.locator(`[data-session-menu-root="${sessionId}"]`);
+  const content = rowRoot.locator('[data-row-part="content"]');
+  await page.mouse.move(0, 0);
+  await expect(time).toBeVisible();
+  await expect(menuTrigger).toBeHidden();
+  const restStyle = await rowRoot.evaluate((element) => {
+    const computed = getComputedStyle(element);
+    return { background: computed.backgroundColor, radius: computed.borderTopLeftRadius };
+  });
+  expect(restStyle.background).toBe("rgba(0, 0, 0, 0)");
+  expect(restStyle.radius).toBe("4px");
+  const contentBox = await content.boundingBox();
+  expect(Math.abs((contentBox?.height ?? 0) - 28)).toBeLessThanOrEqual(1);
+
+  await item.hover();
+  await expect(menuTrigger).toBeVisible();
+  await expect(time).toBeHidden();
   const menuBox = await menuTrigger.boundingBox();
   expect(menuBox?.width ?? 0).toBeGreaterThanOrEqual(24);
   expect(menuBox?.height ?? 0).toBeGreaterThanOrEqual(24);
+  const hoverToken = await page.evaluate(() => {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue("--surface-hover").trim();
+    const [r, g, b] = raw.split(/\s+/).map(Number);
+    return `rgb(${r}, ${g}, ${b})`;
+  });
+  expect(await rowRoot.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
+    hoverToken,
+  );
+  await page.mouse.move(0, 0);
+  await expect(time).toBeVisible();
+  await expect(menuTrigger).toBeHidden();
 
+  // 菜单打开后移开指针：按钮仍可见、行保持底色。
+  await item.hover();
+  await menuTrigger.click();
+  await page.mouse.move(0, 0);
+  await expect(page.getByTestId(`session-menu-panel-${sessionId}`)).toBeVisible();
+  await expect(menuTrigger).toBeVisible();
+  expect(await rowRoot.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
+    hoverToken,
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId(`session-menu-panel-${sessionId}`)).toHaveCount(0);
+
+  // 键盘聚焦行内控件同样置换（focus-within）。
+  await page.mouse.move(0, 0);
+  await item.focus();
+  await expect(menuTrigger).toBeVisible();
+  await expect(time).toBeHidden();
+
+  // 设置单层 dialog：唯一 dialog、无 settings-close、焦点落 dialog-close、Esc 回焦；不撑开侧栏。
   const sidebar = page.getByTestId("session-sidebar");
   const before = await sidebar.evaluate((node) => node.scrollHeight);
-  await page.getByTestId("settings-open").click();
+  const opener = page.getByTestId("settings-open");
+  await opener.focus();
+  await opener.click();
   await expect(page.getByTestId("settings-dialog")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(page.getByTestId("settings-close")).toHaveCount(0);
+  await expect(page.getByTestId("settings-panel")).not.toHaveAttribute("role", "dialog");
+  await expect(page.getByTestId("dialog-close")).toBeVisible();
+  await expect(page.getByTestId("dialog-close")).toBeFocused();
   const after = await sidebar.evaluate((node) => node.scrollHeight);
   expect(after).toBe(before);
 
@@ -155,4 +211,29 @@ test("侧栏与浮窗几何：四图标、28px 行、设置不撑开侧栏", asy
   }
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+test("设置浮窗：Tab 不跑出浮窗、点击遮罩关闭且无新请求", async ({ page, request }) => {
+  await open(page, request, "ws-permission-dialog", "auto");
+  const requests: string[] = [];
+  page.on("request", (sent) => requests.push(sent.url()));
+
+  await page.getByTestId("settings-open").click();
+  await expect(page.getByTestId("settings-dialog")).toBeVisible();
+  await expect(page.getByTestId("dialog-close")).toBeFocused();
+
+  for (const key of ["Shift+Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab"]) {
+    await page.keyboard.press(key);
+    const inside = await page.evaluate(() => {
+      const dialog = document.querySelector('[data-testid="settings-dialog"]');
+      return dialog !== null && dialog.contains(document.activeElement);
+    });
+    expect(inside).toBe(true);
+  }
+
+  const before = requests.filter((url) => !url.includes("/api/health")).length;
+  await page.mouse.click(5, 5);
+  await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
+  await expect.poll(() => requests.filter((url) => !url.includes("/api/health")).length).toBe(before);
 });

@@ -50,7 +50,7 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
   return (
     <div
       data-testid="new-workspace-panel"
-      className="space-y-2 rounded border border-line bg-surface-raised p-2"
+      className="space-y-2"
     >
       <h3 id="new-workspace-title" className="text-xs font-medium text-fg-secondary">
         新建分组

@@ -233,16 +233,37 @@ describe("会话项菜单", () => {
 });
 
 describe("SessionSidebar 列表信息", () => {
-  it("显示 turns 徽标与相对时间，turns=0 时省略徽标", () => {
+  it("会话行无 turns 徽标、单行 28px，时间与菜单同槽互换", () => {
     const withTurns = entry({ session_id: "b".repeat(32), turns: 3, title: "多轮任务" });
     const fresh = entry({ session_id: "c".repeat(32), turns: 0, title: "新会话" });
     useAppStore.setState({ sessions: [withTurns, fresh], sessionsLoaded: true });
 
     render(<SessionSidebar />);
 
-    expect(screen.getByTestId(`session-turns-${withTurns.session_id}`)).toHaveTextContent("3 轮");
+    expect(screen.queryByTestId(`session-turns-${withTurns.session_id}`)).toBeNull();
     expect(screen.queryByTestId(`session-turns-${fresh.session_id}`)).toBeNull();
-    expect(screen.getByTestId(`session-time-${withTurns.session_id}`)).toHaveTextContent("刚刚");
+    const time = screen.getByTestId(`session-time-${withTurns.session_id}`);
+    expect(time).toHaveTextContent("刚刚");
+    expect(time.className.split(" ")).not.toContain("invisible");
+    expect(time.className).toContain("group-hover/session:invisible");
+    expect(time.className).toContain("group-focus-within/session:invisible");
+    const anchor = screen.getByTestId(`session-menu-anchor-${withTurns.session_id}`);
+    expect(anchor.className.split(" ")).toContain("invisible");
+    expect(anchor.className).toContain("group-hover/session:visible");
+    expect(anchor.className).toContain("group-focus-within/session:visible");
+    expect(screen.getByTestId(`session-menu-${withTurns.session_id}`)).toHaveAttribute(
+      "aria-label",
+      "「多轮任务」会话菜单",
+    );
+    const root = screen
+      .getByTestId(`session-time-${withTurns.session_id}`)
+      .closest("[data-session-menu-root]");
+    expect(root?.className).not.toContain("bg-surface-raised");
+    expect(root?.className).toContain("hover:bg-surface-hover");
+    expect(root?.className).toContain("focus-within:bg-surface-hover");
+    const row = root?.querySelector("[data-row-part='content']");
+    expect(row?.className).toContain("min-h-7");
+    expect(row?.className).toContain("px-1.5");
     expect(screen.getByTestId(`session-item-${withTurns.session_id}`).getAttribute("title")).toContain(
       "多轮任务",
     );
