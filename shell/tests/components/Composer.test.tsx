@@ -499,6 +499,30 @@ describe("Composer 输入卡与底行", () => {
     expect(screen.getByTestId("usage-total")).toHaveTextContent("15 tok");
   });
 
+  it("权限与模型 chip 始终带全名 title", () => {
+    ready([
+      event(0, "session/start", {
+        provider: "mock",
+        model: "mock",
+        sandbox: "workspace-write",
+        approval: "ask",
+        window: 1000,
+        reserve: 100,
+      }),
+      event(1, "turn/start", { turn_id: "t1", sandbox: "workspace-write", approval: "ask" }),
+    ]);
+    const session = useAppStore.getState().sessions[0]!;
+    useAppStore.setState({ sessions: [{ ...session, status: "idle" }] });
+    render(<Composer />);
+    expect(screen.getByTestId("permission-select")).toHaveAttribute("title", "权限：工作区可写");
+    expect(screen.getByTestId("model-select")).toHaveAttribute("title", "模型：mock/mock");
+    expect(screen.getByTestId("permission-select")).toHaveAttribute(
+      "aria-label",
+      "权限：工作区可写",
+    );
+    expect(screen.getByTestId("model-select")).toHaveAttribute("aria-label", "模型：mock/mock");
+  });
+
   it("接管态原位替换输入卡，统计行仍在接管条下方", () => {
     ready([
       event(0, "session/start", { window: 1000, reserve: 100 }),

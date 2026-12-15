@@ -143,7 +143,10 @@ describe("composer 权限控件", () => {
     render(<Composer />);
     const control = screen.getByTestId("permission-select");
     expect(control).toBeDisabled();
-    expect(control).toHaveAttribute("title", "会话已结束：恢复后才能切换权限");
+    expect(control).toHaveAttribute(
+      "title",
+      "会话已结束：恢复后才能切换权限（权限：工作区可写）",
+    );
   });
 
   it("切换到只读发出两条轴，并在新 turn/start 之前标待生效", async () => {

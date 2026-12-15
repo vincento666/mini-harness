@@ -44,6 +44,8 @@ export default function ProcessRow({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
+    // 嵌套在轮内：Esc 只收当前行，不冒泡到父轮 TurnGroup。
+    event.stopPropagation();
     onToggle?.();
     buttonRef.current?.focus();
   };

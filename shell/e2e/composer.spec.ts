@@ -172,6 +172,8 @@ test("空白不发，Enter 发送，Shift+Enter 换行", async ({ page, request 
   expect((model?.x ?? 0) < (send?.x ?? 0)).toBe(true);
   expect(send?.width).toBe(32);
   expect(send?.height).toBe(32);
+  await expect(page.getByTestId("permission-select")).toHaveAttribute("title", /^权限：.+/);
+  await expect(page.getByTestId("model-select")).toHaveAttribute("title", /^模型：.+/);
   const sendRadius = await page
     .getByTestId("composer-send")
     .evaluate((element) => getComputedStyle(element).borderTopLeftRadius);

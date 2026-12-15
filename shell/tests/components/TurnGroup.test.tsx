@@ -119,6 +119,25 @@ describe("TurnGroup 折叠", () => {
     expect(tool.querySelector('[role="region"]')).toBeNull();
   });
 
+  it("嵌套子行展开时 Esc 只收子行、回焦子行按钮，父轮保持展开", () => {
+    render(
+      <Harness view={group()} phase={phase("正在运行命令")} nowMs={0}>
+        <ToolRow card={card()} />
+      </Harness>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "展开本轮过程" }));
+    const toolRow = screen.getByTestId("tool-row");
+    const toolButton = toolRow.querySelector<HTMLButtonElement>("button[aria-expanded]");
+    expect(toolButton).not.toBeNull();
+    fireEvent.click(toolButton!);
+    expect(toolRow).toHaveAttribute("data-expanded", "true");
+
+    fireEvent.keyDown(toolButton!, { key: "Escape" });
+    expect(toolRow).toHaveAttribute("data-expanded", "false");
+    expect(screen.getByTestId("turn-group")).toHaveAttribute("data-open", "true");
+    expect(document.activeElement).toBe(toolButton);
+  });
+
   it("Esc 收起并回焦到父行按钮", () => {
     render(<Harness view={group()} phase={phase("正在思考")} nowMs={0} />);
     fireEvent.click(screen.getByRole("button", { expanded: false }));

@@ -235,5 +235,6 @@ test("设置浮窗：Tab 不跑出浮窗、点击遮罩关闭且无新请求", a
   const before = requests.filter((url) => !url.includes("/api/health")).length;
   await page.mouse.click(5, 5);
   await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("settings-open")).toBeFocused();
   await expect.poll(() => requests.filter((url) => !url.includes("/api/health")).length).toBe(before);
 });

@@ -532,7 +532,11 @@ export default function Composer() {
           aria-expanded={permissionOpen}
           aria-label={`权限：${permissionLabel(shownPermission)}`}
           disabled={permissionLocked}
-          title={ended ? "会话已结束：恢复后才能切换权限" : undefined}
+          title={
+            ended
+              ? `会话已结束：恢复后才能切换权限（权限：${permissionLabel(shownPermission)}）`
+              : `权限：${permissionLabel(shownPermission)}`
+          }
           className={CHIP_CLASS}
           onClick={(event) => {
             const anchor = event.currentTarget.getBoundingClientRect();
@@ -607,7 +611,11 @@ export default function Composer() {
           aria-expanded={modelOpen}
           aria-label={`模型：${modelLabel}`}
           disabled={replay.active || ended}
-          title={ended ? "会话已结束：恢复后才能切换模型" : undefined}
+          title={
+            ended
+              ? `会话已结束：恢复后才能切换模型（模型：${modelLabel}）`
+              : `模型：${modelLabel}`
+          }
           className={CHIP_CLASS}
           onClick={(event) => {
             const anchor = event.currentTarget.getBoundingClientRect();

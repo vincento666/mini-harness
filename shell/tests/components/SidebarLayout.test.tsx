@@ -71,6 +71,20 @@ describe("侧栏标题行与浮窗", () => {
     expect(screen.queryByText("设置")).toBeNull();
   });
 
+  it("点遮罩关闭设置后焦点回 settings-open", () => {
+    seed();
+    render(<SessionSidebar />);
+    const opener = screen.getByTestId("settings-open");
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByTestId("settings-dialog");
+    const backdrop = dialog.parentElement;
+    expect(backdrop).not.toBeNull();
+    fireEvent.mouseDown(backdrop!);
+    expect(screen.queryByTestId("settings-dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("设置进居中浮窗，Esc 关闭并保留 settings-panel 根", () => {
     seed();
     render(<SessionSidebar />);

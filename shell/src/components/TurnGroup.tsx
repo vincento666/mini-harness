@@ -39,6 +39,7 @@ export default function TurnGroup({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
+    event.stopPropagation();
     onToggle();
     buttonRef.current?.focus();
   };

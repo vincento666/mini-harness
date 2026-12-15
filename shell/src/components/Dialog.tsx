@@ -34,7 +34,10 @@ export default function Dialog({ labelId, testId, onClose, children }: DialogPro
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target !== event.currentTarget) return;
+        // 阻止指针默认把焦点移到 body，让卸载清理能把焦点还原给打开前触发器。
+        event.preventDefault();
+        onClose();
       }}
     >
       <div
