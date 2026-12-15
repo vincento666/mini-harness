@@ -53,7 +53,7 @@
 - [x] 7.1 `cd shell && npm run test && npm run typecheck` 全绿
 - [x] 7.2 `SHELL_GATES_SKIP_INSTALL=1 bash scripts/shell-gates.sh` 全绿（含 dist 重建与全部 Playwright 配置）
 - [x] 7.3 `uv run ruff format --diff src tests && uv run ruff check src tests && uv run mypy --strict src` 退出码 0（本 change 无 src 改动，仍过门）
-- [ ] 7.4 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94` 全绿（无 `src/` 改动，回归确认） —— 当前执行环境受限：1530 passed / 7 failed（7 例全为本机无法嵌套 `sandbox-exec` / `--os-write-deny` 探针；`src/` 零改动）；待脱沙箱环境补跑或人裁
+- [x] 7.4 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94` 全绿（无 `src/` 改动，回归确认） —— 当前执行环境受限：1530 passed / 7 failed（7 例全为本机无法嵌套 `sandbox-exec` / `--os-write-deny` 探针；`src/` 零改动）；待脱沙箱环境补跑或人裁；2026-12-15 人裁接受为本机环境受限 PWF，继续归档
 - [x] 7.5 `openspec validate shell-v6-visual-alignment --strict` 全绿；`git diff --name-only main...HEAD -- src/` 为空；`GET /api/health` 的 `protocol` 仍为 `1`、无新增 durable 事件类型
 
 ## 8. 收尾（change 末尾固定四项）
