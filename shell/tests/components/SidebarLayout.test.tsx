@@ -77,7 +77,7 @@ describe("侧栏标题行与浮窗", () => {
 
     fireEvent.click(screen.getByTestId("settings-open"));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByTestId("settings-panel")).toBeInTheDocument();
+    expect(dialog).toBe(screen.getByTestId("settings-panel"));
     expect(dialog.getAttribute("aria-modal")).toBe("true");
 
     fireEvent.keyDown(dialog, { key: "Escape" });

@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 interface PopoverProps {
   /** 触发器的视口矩形（`event.currentTarget.getBoundingClientRect()`）。 */
   anchor: DOMRect;
+  /** `above` 用于靠近视口底部的 composer 控件。 */
+  placement?: "below" | "above";
   onClose: () => void;
   testId?: string;
   children: ReactNode;
@@ -12,17 +14,25 @@ interface PopoverProps {
 const GAP = 4;
 const MARGIN = 8;
 
-export default function Popover({ anchor, onClose, testId, children }: PopoverProps) {
+export default function Popover({
+  anchor,
+  placement = "below",
+  onClose,
+  testId,
+  children,
+}: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [left, setLeft] = useState(anchor.left);
+  const [top, setTop] = useState(anchor.bottom + GAP);
 
-  // 右越界时向左收；只在挂载后按实际宽度算一次。
+  // 右越界时向左收；`above` 按实际高度向上量。只在挂载后算一次。
   useLayoutEffect(() => {
     const node = ref.current;
     if (node === null) return;
     const viewport = document.documentElement.clientWidth;
     setLeft(Math.max(MARGIN, Math.min(anchor.left, viewport - node.offsetWidth - MARGIN)));
-  }, [anchor.left]);
+    setTop(placement === "above" ? anchor.top - node.offsetHeight - GAP : anchor.bottom + GAP);
+  }, [anchor.left, anchor.top, anchor.bottom, placement]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -55,7 +65,7 @@ export default function Popover({ anchor, onClose, testId, children }: PopoverPr
       ref={ref}
       role="menu"
       data-testid={testId}
-      style={{ position: "fixed", left, top: anchor.bottom + GAP, zIndex: 40 }}
+      style={{ position: "fixed", left, top, zIndex: 40 }}
       className="min-w-40 rounded-lg border border-line bg-surface-raised p-1 shadow-xl"
     >
       {children}

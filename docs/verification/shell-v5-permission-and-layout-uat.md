@@ -3,7 +3,8 @@
 执行者与判决者都不得是实现者；需要 tty 或屏幕观感的场次先问人「继续代跑还是人来跑」。
 
 - 执行与判决：独立浏览器代理（2026-12-15），栈 = 真实 host（mock fixture `shell/e2e/fixtures/permission-write.json`，双开 `--allow-auto-approval --allow-danger-full-access`）+ `minihns web` 静态壳（`shell/dist`）
-- 地址：`http://127.0.0.1:19620/`；初判 8 项中 6 PASS、2 FAIL，复核后 8/8 PASS
+- 地址：`http://127.0.0.1:19620/`；初判 6 PASS / 2 FAIL，复核两项均改判 PASS；最终 7 PASS + 1 PWF（U8 由 seam ⑥ 黑盒与组件测试覆盖），总判决 PASS
+- 代码复核后的小修（下拉改 `fixed` 浮层、触发器补 `aria-haspopup`/`aria-expanded`、菜单项逐字、`settings-panel` 自带 dialog 语义）不影响上表观察值；修后 `shell-gates` 全绿
 
 | 场 | 操作 | 观察点 | 判决 | 证据 |
 |---|---|---|---|---|

@@ -15,7 +15,8 @@ import {
   type Snapshot,
 } from "../core/events";
 import type { ApprovalMode, SandboxLevel } from "../core/permission";
-import { request, requestJson, responseError, UnauthorizedError } from "./http";import { readSse } from "./sse";
+import { request, requestJson, responseError, UnauthorizedError } from "./http";
+import { readSse } from "./sse";
 import type {
   AcceptedResponse,
   CancelResponse,

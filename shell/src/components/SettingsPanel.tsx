@@ -147,7 +147,10 @@ export default function SettingsPanel({ onClose }: Props) {
   return (
     <div
       data-testid="settings-panel"
-      className="space-y-4 border-t border-line bg-surface-raised p-3 text-fg-secondary"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-title"
+      className="space-y-4 bg-surface p-1 text-fg-secondary"
     >
       <div className="flex items-center justify-between">
         <h2 id="settings-title" className="text-sm font-medium">设置</h2>

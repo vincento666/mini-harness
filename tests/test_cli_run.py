@@ -265,7 +265,12 @@ def test_a_one_shot_run_writes_exactly_one_turn(tmp_path: Path) -> None:
         "turn/end",
         "session/end",
     ]
-    assert turns[0]["payload"] == {"turn_id": "s1"}
+    # 权限两条轴随每轮记录（ADR-0067）；这里跑的是默认档位。
+    assert turns[0]["payload"] == {
+        "turn_id": "s1",
+        "sandbox": "workspace-write",
+        "approval": "ask",
+    }
     assert turns[1]["payload"] == {
         "turn_id": "s1",
         "stop_reason": "MODEL_COMPLETED",

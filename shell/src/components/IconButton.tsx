@@ -10,6 +10,9 @@ interface IconButtonProps {
   dense?: boolean;
   busy?: boolean;
   tone?: "muted" | "primary" | "danger";
+  /** 菜单触发器：`aria-haspopup` 与 `aria-expanded`，打开时保持高亮底。 */
+  haspopup?: "menu";
+  expanded?: boolean;
   testId?: string;
 }
 
@@ -21,6 +24,8 @@ export default function IconButton({
   dense = false,
   busy = false,
   tone = "muted",
+  haspopup,
+  expanded,
   testId,
 }: IconButtonProps) {
   const geometry = dense ? "h-6 w-6" : "h-8 w-8";
@@ -36,10 +41,14 @@ export default function IconButton({
       data-testid={testId}
       aria-label={label}
       title={label}
+      aria-haspopup={haspopup}
+      aria-expanded={expanded}
       aria-busy={busy ? true : undefined}
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex shrink-0 items-center justify-center rounded ${geometry} ${toneClass}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded ${geometry} ${toneClass} ${
+        expanded === true ? "bg-surface-hover text-fg" : ""
+      }`}
     >
       <Icon name={icon} />
     </button>

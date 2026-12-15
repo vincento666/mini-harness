@@ -221,6 +221,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                       label={`「${group.title}」分组菜单`}
                       icon="more"
                       testId={`workspace-menu-${group.key}`}
+                      haspopup="menu"
+                      expanded={menu?.key === group.key}
                       onClick={(event) => {
                         const anchor = event.currentTarget.getBoundingClientRect();
                         setMenu((current) =>
@@ -264,7 +266,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
                     onClick={() => startRename(group.key)}
                   >
-                    改名
+                    改分组名
                   </button>
                   <button
                     role="menuitem"
@@ -273,7 +275,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
                     onClick={() => startDefaults(group.key)}
                   >
-                    改默认值
+                    改分组默认值
                   </button>
                   <button
                     role="menuitem"
@@ -297,7 +299,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                       setMenu(null);
                     }}
                   >
-                    移除（不删目录与会话）
+                    移除
                   </button>
                 </Popover>
               ) : null}
@@ -418,6 +420,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                             label={`「${label}」会话菜单`}
                             icon="more"
                             testId={`session-menu-${session.session_id}`}
+                            haspopup="menu"
+                            expanded={sessionMenu?.id === session.session_id}
                             onClick={(event) => {
                               const anchor = event.currentTarget.getBoundingClientRect();
                               setSessionMenu((current) =>
@@ -535,6 +539,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       {settingsOpen ? (
         <Dialog
           labelId="settings-title"
+          ownDialogRole={false}
           testId="settings-dialog"
           onClose={() => setSettingsOpen(false)}
         >
