@@ -20,8 +20,8 @@
 
 ## 3. 壳 core：当前权限派生（node 环境）
 
-- [ ] 3.1 `currentPermission(records)`：取最后一条带 `approval` 的 `turn/start`，否则回落 `session/start.payload`；两者都没有返回 `null`；先红 → 转绿
-- [ ] 3.2 `modeOf(sandbox, approval)`：三种标准组合 → `readonly` / `standard` / `full`；其它组合 → `custom` 并给两轴文案；先红 → 转绿
+- [x] 3.1 `currentPermission(records)`：取最后一条带 `approval` 的 `turn/start`，否则回落 `session/start.payload`；两者都没有返回 `null`；先红 → 转绿
+- [x] 3.2 `modeOf(sandbox, approval)`：三种标准组合 → `readonly` / `standard` / `full`；其它组合 → `custom` 并给两轴文案；先红 → 转绿
 
 ## 4. composer 权限控件（组件测试）
 
