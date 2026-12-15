@@ -339,6 +339,31 @@ interface TurnDraft {
 }
 
 /** 按轮汇总：以 `turn/start` 分轮、`step_id` 归步，同键后写替换（与 `collectUsage` 同构）。 */
+/** 轮计数：`turn/start` 条数，按 `payload.turn_id` 去重（缺字段按出现顺序编号，同 `turnUsage` 兜底）。 */
+export function turnCount(records: readonly EventRecord[]): number {
+  const seen = new Set<string>();
+  let seenStarts = 0;
+  for (const record of records) {
+    if (record.type !== "turn/start") continue;
+    seenStarts += 1;
+    const raw = record.payload.turn_id;
+    seen.add(typeof raw === "string" && raw !== "" ? raw : `#${seenStarts}`);
+  }
+  return seen.size;
+}
+
+/** 四桶合计（token）：输入未缓存 + 缓存读 + 缓存写 + 输出。 */
+export function usageSum(usage: Usage): number {
+  return usage.input_uncached + usage.cache_read + usage.cache_write + usage.output;
+}
+
+/** 缓存命中率文案：cache_read / (input_uncached + cache_read + cache_write) × 100，四舍五入保留 1 位小数；分母 0 记 0.0%。 */
+export function cacheHitRateText(total: Usage): string {
+  const denominator = total.input_uncached + total.cache_read + total.cache_write;
+  const pct = denominator === 0 ? 0 : Math.round((total.cache_read / denominator) * 1000) / 10;
+  return `${pct.toFixed(1)}%`;
+}
+
 export function turnUsage(records: readonly EventRecord[]): TurnUsage[] {
   const drafts: TurnDraft[] = [];
   const owner = new Map<string, TurnDraft | null>();

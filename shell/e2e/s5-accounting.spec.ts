@@ -29,13 +29,19 @@ test("S5 管账：速率分列、占用三元组、按轮账单、CSV 与事件�
   // 最近定稿步：output=10、reasoning=4，思考 1s、正文 2s。
   await expect(page.getByTestId("usage-rate")).toHaveText("思考 4 tok/s · 正文 3 tok/s");
   await expect(page.getByTestId("usage-rate")).toHaveAttribute("data-state", "settled");
+  // 统计行只留文字：占用百分比在统计行，占用条与 title 三元组在账单内。
+  await expect(page.getByTestId("usage-occupancy-percent")).toHaveAttribute(
+    "title",
+    "已用 20 / window 128000 / reserve 8192 token",
+  );
+  await expect(page.getByTestId("usage-occupancy")).toHaveCount(0);
+
+  await page.getByTestId("usage-toggle").click();
+  await expect(page.getByTestId("usage-bill")).toBeVisible();
   await expect(page.getByTestId("usage-occupancy")).toHaveAttribute(
     "title",
     "已用 20 / window 128000 / reserve 8192 token",
   );
-
-  await page.getByTestId("usage-toggle").click();
-  await expect(page.getByTestId("usage-bill")).toBeVisible();
   await expect(page.getByTestId("usage-bill-total")).toContainText("输入 30");
   await expect(page.getByTestId("usage-bill-total")).toContainText("输出 30");
   await expect(page.getByTestId("usage-bill-turn")).toHaveCount(2);

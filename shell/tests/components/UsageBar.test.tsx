@@ -25,55 +25,83 @@ function bar(records: EventRecord[], foldedTurns = 0) {
 describe("UsageBar", () => {
   afterEach(cleanup);
 
-  it("无 usage 时显示 —，不渲染占用条", () => {
-    render(bar([record("model/request", 1, { step_id: "s1" })]));
+  it("无 usage 时显示 —，不渲染 toggle、占用条与折叠注记", () => {
+    render(bar([record("model/request", 1, { step_id: "s1" })], 3));
     expect(screen.getByTestId("usage-empty")).toHaveTextContent("—");
+    expect(screen.queryByTestId("usage-toggle")).toBeNull();
     expect(screen.queryByTestId("usage-occupancy")).toBeNull();
+    expect(screen.queryByTestId("usage-occupancy-percent")).toBeNull();
+    expect(screen.queryByTestId("usage-folded")).toBeNull();
   });
 
-  it("四桶分列并附 reasoning 子集提示，点开显示账单", async () => {
+  it("统计行显示轮/步/合计/缓存命中率，四桶在账单内", async () => {
     render(
       bar([
+        record("turn/start", 0, { turn_id: "t1" }),
         usage(1, { input_tokens: 10, cache_read_tokens: 20, cache_write_tokens: 3, output_tokens: 5, reasoning_tokens: 2 }),
-        usage(2, { input_tokens: 1, output_tokens: 2 }),
+        record("turn/start", 2, { turn_id: "t2" }),
+        usage(3, { input_tokens: 1, output_tokens: 2 }),
       ]),
     );
+    expect(screen.getByTestId("usage-turns")).toHaveTextContent("2 轮");
+    expect(screen.getByTestId("usage-steps")).toHaveTextContent("2 步");
+    expect(screen.getByTestId("usage-total")).toHaveTextContent("41 tok");
+    expect(screen.getByTestId("usage-cache-hit")).toHaveTextContent("缓存 58.8%");
+    expect(screen.queryByTestId("usage-input")).toBeNull();
+    expect(screen.queryByTestId("usage-cache-read")).toBeNull();
+    expect(screen.queryByTestId("usage-output")).toBeNull();
+    expect(screen.queryByTestId("usage-reasoning")).toBeNull();
+    expect(screen.queryByTestId("usage-occupancy")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("usage-toggle"));
+    expect(screen.getByTestId("usage-bill")).toBeInTheDocument();
     expect(screen.getByTestId("usage-input")).toHaveTextContent("11");
     expect(screen.getByTestId("usage-cache-read")).toHaveTextContent("20");
     expect(screen.getByTestId("usage-cache-write")).toHaveTextContent("3");
     expect(screen.getByTestId("usage-output")).toHaveTextContent("7");
     expect(screen.getByTestId("usage-reasoning")).toHaveTextContent("2");
-    await userEvent.click(screen.getByTestId("usage-toggle"));
-    expect(screen.getByTestId("usage-bill")).toBeInTheDocument();
     expect(screen.getAllByTestId("usage-bill-step")[0]).toHaveTextContent("s1");
   });
 
-  it("窗口阈值：80 正常、81 琥珀、96 红并提示超窗风险；reserve 线在 reserve/window", () => {
+  it("窗口阈值：80 正常、81 琥珀、96 红并提示超窗风险；reserve 线在 reserve/window", async () => {
     const records = (used: number) => [
       record("session/start", 0, { window: 1000, reserve: 100 }),
       usage(1, { input_tokens: used }),
     ];
     const { rerender } = render(bar(records(800)));
-    expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "normal");
+    expect(screen.getByTestId("usage-occupancy-percent")).toHaveAttribute("data-level", "normal");
     rerender(bar(records(810)));
-    expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "amber");
+    expect(screen.getByTestId("usage-occupancy-percent")).toHaveAttribute("data-level", "amber");
     rerender(bar(records(960)));
-    expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "red");
+    expect(screen.getByTestId("usage-occupancy-percent")).toHaveAttribute("data-level", "red");
     expect(screen.getByTestId("occupancy-risk")).toHaveTextContent("超窗风险");
+    expect(screen.getByTestId("usage-occupancy-percent")).toHaveTextContent("◷96%");
+
+    await userEvent.click(screen.getByTestId("usage-toggle"));
+    expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "red");
     expect(screen.getByTestId("reserve-line").style.left).toBe("10%");
   });
 
-  it("占用条 title 同时给出已用、window、reserve", () => {
+  it("占用条与百分比的 title 同时给出已用、window、reserve", async () => {
     render(
       bar([
         record("session/start", 0, { window: 128000, reserve: 8192 }),
         usage(1, { input_tokens: 9600 }),
       ]),
     );
-    expect(screen.getByTestId("usage-occupancy")).toHaveAttribute(
-      "title",
-      "已用 9600 / window 128000 / reserve 8192 token",
-    );
+    const title = "已用 9600 / window 128000 / reserve 8192 token";
+    expect(screen.getByTestId("usage-occupancy-percent")).toHaveAttribute("title", title);
+    await userEvent.click(screen.getByTestId("usage-toggle"));
+    expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("title", title);
+  });
+
+  it("有 usage 但无 window 时统计行无占用段，账单内也无占用条", async () => {
+    render(bar([usage(1, { input_tokens: 10 })]));
+    expect(screen.queryByTestId("usage-occupancy-percent")).toBeNull();
+    await userEvent.click(screen.getByTestId("usage-toggle"));
+    expect(screen.getByTestId("usage-bill")).toBeInTheDocument();
+    expect(screen.queryByTestId("usage-occupancy")).toBeNull();
+    expect(screen.queryByTestId("reserve-line")).toBeNull();
   });
 
   it("流式中显示 …，定稿后显示速率", () => {
@@ -130,7 +158,7 @@ describe("UsageBar", () => {
     expect(screen.queryByTestId("usage-rate")).toBeNull();
   });
 
-  it("分页时显示窗口合计注记", () => {
+  it("有 usage 且分页时显示窗口合计注记", () => {
     render(bar([usage(1, { input_tokens: 1, output_tokens: 2 })], 3));
     expect(screen.getByTestId("usage-folded")).toHaveTextContent("已折叠 3 轮");
   });

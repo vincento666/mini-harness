@@ -12,6 +12,8 @@ interface IconButtonProps {
   tone?: "muted" | "primary" | "danger";
   /** 菜单触发器：`aria-haspopup` 与 `aria-expanded`，打开时保持高亮底。 */
   haspopup?: "menu";
+  /** 外形：默认圆角方钮；`circle` 为圆形（composer 发送 / 停止 32×32 圆钮）。 */
+  shape?: "square" | "circle";
   expanded?: boolean;
   testId?: string;
 }
@@ -26,6 +28,7 @@ export default function IconButton({
   tone = "muted",
   haspopup,
   expanded,
+  shape = "square",
   testId,
 }: IconButtonProps) {
   const geometry = dense ? "h-6 w-6" : "h-8 w-8";
@@ -46,7 +49,7 @@ export default function IconButton({
       aria-busy={busy ? true : undefined}
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex shrink-0 items-center justify-center rounded ${geometry} ${toneClass} ${
+      className={`inline-flex shrink-0 items-center justify-center ${shape === "circle" ? "rounded-full" : "rounded"} ${geometry} ${toneClass} ${
         expanded === true ? "bg-surface-hover text-fg" : ""
       }`}
     >

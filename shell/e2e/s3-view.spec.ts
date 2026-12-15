@@ -47,13 +47,20 @@ test("S3 只读会话：记忆、计量、压缩、context、轨迹与回放", a
   await expect(page.getByTestId("memory-scope")).toContainText("2 个 topic");
   await expect(page.getByTestId("memory-topic")).toHaveCount(2);
 
-  // 计量四桶与窗口阈值（960/1000 -> 红色 + 超窗风险）。
+  // 计量四桶与窗口阈值（960/1000 -> 红色 + 超窗风险）：统计行只留文字，四桶与占用条进账单。
+  await expect(page.getByTestId("usage-occupancy-percent")).toHaveAttribute("data-level", "red");
+  await expect(page.getByTestId("occupancy-risk")).toContainText("超窗风险");
+  await expect(page.getByTestId("usage-occupancy")).toHaveCount(0);
+  await expect(page.getByTestId("usage-input")).toHaveCount(0);
+  await page.getByTestId("usage-toggle").click();
+  await expect(page.getByTestId("usage-bill")).toBeVisible();
   await expect(page.getByTestId("usage-input")).toHaveText("200");
   await expect(page.getByTestId("usage-cache-read")).toHaveText("700");
   await expect(page.getByTestId("usage-output")).toHaveText("60");
   await expect(page.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "red");
-  await expect(page.getByTestId("occupancy-risk")).toContainText("超窗风险");
   expect(await page.getByTestId("reserve-line").getAttribute("style")).toContain("10%");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("usage-bill")).toHaveCount(0);
 
   // 压缩行不替换 transcript，可展开摘要；context 为专用横幅且无通用 error-row。
   await expect(page.getByTestId("compaction-row")).toBeVisible();

@@ -2,12 +2,15 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { EventRecord } from "../../src/core/events";
 import {
+  cacheHitRateText,
   collectUsage,
   latestRate,
   stepSpeeds,
+  turnCount,
   turnUsage,
   usageCsv,
   usageFromResponse,
+  usageSum,
   windowOccupancy,
 } from "../../src/core/metering";
 
@@ -458,5 +461,41 @@ describe("usageCsv", () => {
     expect(line).toBe('step,"a,b""c",1,1,0,0,1,0');
     const total = usageCsv({ sessionId: 'x,y"z', report: awkward, turns: [] }).split("\n")[2];
     expect(total).toBe('total,"x,y""z",,1,0,0,1,0');
+  });
+});
+
+describe("统计行派生（轮计数 / 四桶合计 / 缓存命中率）", () => {
+  it("轮按 turn_id 去重，缺字段按出现顺序编号", () => {
+    expect(
+      turnCount([
+        record("turn/start", 1, { turn_id: "t1" }),
+        record("turn/start", 2, { turn_id: "t2" }),
+        record("turn/start", 3, { turn_id: "t1" }),
+      ]),
+    ).toBe(2);
+    expect(
+      turnCount([
+        record("turn/start", 1, {}),
+        record("turn/start", 2, {}),
+        record("turn/start", 3, { turn_id: "" }),
+      ]),
+    ).toBe(3);
+    expect(turnCount([])).toBe(0);
+  });
+
+  it("四桶合计只加四个桶", () => {
+    expect(usageSum({ input_uncached: 1, cache_read: 2, cache_write: 3, output: 4 })).toBe(10);
+  });
+
+  it("缓存命中率保留 1 位小数，分母为 0 记 0.0%", () => {
+    expect(cacheHitRateText({ input_uncached: 10, cache_read: 20, cache_write: 3, output: 5 })).toBe(
+      "60.6%",
+    );
+    expect(cacheHitRateText({ input_uncached: 0, cache_read: 0, cache_write: 0, output: 5 })).toBe(
+      "0.0%",
+    );
+    expect(cacheHitRateText({ input_uncached: 0, cache_read: 5, cache_write: 0, output: 0 })).toBe(
+      "100.0%",
+    );
   });
 });

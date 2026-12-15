@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { EventRecord } from "../core/events";
-import { collectUsage, turnUsage, usageCsv } from "../core/metering";
+import { collectUsage, turnUsage, usageCsv, windowOccupancy } from "../core/metering";
 
 interface Props {
   records: readonly EventRecord[];
@@ -31,6 +31,12 @@ function download(filename: string, text: string, type: string): void {
   URL.revokeObjectURL(url);
 }
 
+const LEVEL_CLASS: Record<string, string> = {
+  normal: "bg-emerald-500",
+  amber: "bg-amber-400",
+  red: "bg-red-500",
+};
+
 function Buckets({ usage }: { usage: { input_uncached: number; cache_read: number; cache_write: number; output: number } }) {
   return (
     <span className="tabular-nums">
@@ -48,6 +54,7 @@ export default function UsageBillPanel({
 }: Props) {
   const report = useMemo(() => collectUsage(records), [records]);
   const turns = useMemo(() => turnUsage(records), [records]);
+  const occupancy = useMemo(() => windowOccupancy(records), [records]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,22 +123,62 @@ export default function UsageBillPanel({
           <h3 className="text-neutral-400">总量</h3>
           <p data-testid="usage-bill-total" className="flex flex-wrap gap-x-4">
             <span>
-              输入 <span className="tabular-nums">{report.total.input_uncached}</span>
+              输入{" "}
+              <span data-testid="usage-input" className="tabular-nums">
+                {report.total.input_uncached}
+              </span>
             </span>
             <span>
-              缓存读 <span className="tabular-nums">{report.total.cache_read}</span>
+              缓存读{" "}
+              <span data-testid="usage-cache-read" className="tabular-nums">
+                {report.total.cache_read}
+              </span>
             </span>
             <span>
-              缓存写 <span className="tabular-nums">{report.total.cache_write}</span>
+              缓存写{" "}
+              <span data-testid="usage-cache-write" className="tabular-nums">
+                {report.total.cache_write}
+              </span>
             </span>
             <span>
-              输出 <span className="tabular-nums">{report.total.output}</span>
+              输出{" "}
+              <span data-testid="usage-output" className="tabular-nums">
+                {report.total.output}
+              </span>
             </span>
             {report.reasoning > 0 ? (
-              <span className="tabular-nums">reasoning {report.reasoning}</span>
+              <span className="tabular-nums">
+                reasoning <span data-testid="usage-reasoning">{report.reasoning}</span>
+              </span>
             ) : null}
           </p>
         </section>
+
+        {occupancy === null ? null : (
+          <section className="mb-4 space-y-1">
+            <h3 className="text-neutral-400">窗口占用</h3>
+            <div className="flex items-center gap-2">
+              <div
+                data-testid="usage-occupancy"
+                data-level={occupancy.level}
+                data-ratio={occupancy.ratio}
+                title={`已用 ${occupancy.used} / window ${occupancy.limit} / reserve ${occupancy.reserve} token`}
+                className="relative h-1.5 flex-1 rounded bg-surface-hover"
+              >
+                <div
+                  className={`h-full rounded ${LEVEL_CLASS[occupancy.level]}`}
+                  style={{ width: `${Math.round(occupancy.ratio * 100)}%` }}
+                />
+                <span
+                  data-testid="reserve-line"
+                  className="absolute top-0 h-full w-px bg-fg-muted"
+                  style={{ left: `${occupancy.reserveRatio * 100}%` }}
+                />
+              </div>
+              <span className="tabular-nums">{Math.round(occupancy.ratio * 100)}%</span>
+            </div>
+          </section>
+        )}
 
         <section className="mb-4">
           <h3 className="mb-1 text-neutral-400">按轮</h3>

@@ -137,6 +137,7 @@ describe("回放", () => {
     act(() => {
       useAppStore.setState({ replay: { active: true, cursor: 5, speed: 1 } });
     });
+    fireEvent.click(screen.getByTestId("usage-toggle"));
     expect(screen.getByTestId("usage-input")).toHaveTextContent("1");
     expect(screen.getByTestId("usage-output")).toHaveTextContent("1");
   });

@@ -280,11 +280,6 @@ export default function Composer() {
 
   return (
     <div className="border-t border-line p-3">
-      <UsageBar
-        records={usageRecords}
-        sessionId={currentSessionId}
-        foldedTurns={projection.foldedTurns}
-      />
       {replay.active ? (
         <p data-testid="replay-composer-note" className="pb-2 text-xs text-amber-400">
           回放中，发送已禁用
@@ -422,212 +417,21 @@ export default function Composer() {
         </div>
       ) : (
       <>
-      <div className="composer-tools flex flex-wrap items-center gap-1 pb-2">
-        <button
-          data-testid="model-select"
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={modelOpen}
-          aria-label={`模型：${modelLabel}`}
-          disabled={replay.active || ended}
-          title={ended ? "会话已结束：恢复后才能切换模型" : undefined}
-          className={CHIP_CLASS}
-          onClick={(event) => {
-            const anchor = event.currentTarget.getBoundingClientRect();
-            setMenu((current) =>
-              current?.kind === "model" ? null : { kind: "model", anchor },
-            );
-          }}
-        >
-          <Icon name="model" size={16} />
-          <span data-testid="model-label" className="chip-label">
-            {modelLabel}
-          </span>
-          {pendingModel !== null && !modelApplied ? (
-            <span data-testid="model-pending" className="text-amber-400">
-              待生效
-            </span>
-          ) : null}
-          <Icon
-            name="chevron"
-            size={12}
-            className={`${modelOpen ? "rotate-90 " : ""}text-fg-muted`}
-          />
-        </button>
-        {modelOpen && menu !== null ? (
-          <Popover
-            anchor={menu.anchor}
-            placement="above"
-            testId="model-menu"
-            onClose={() => setMenu(null)}
-          >
-            <div className="w-64">
-              {settings.profiles.length === 0 ? (
-                <div className="px-2 py-1 text-xs">
-                  <p data-testid="model-current" className="text-fg-secondary">
-                    {modelLabel}
-                  </p>
-                  <p className="text-fg-muted">到设置里添加模型配置</p>
-                </div>
-              ) : null}
-              {options.map((option) => (
-                <button
-                  key={option.key}
-                  type="button"
-                  data-testid="model-option"
-                  data-key={option.key}
-                  data-active={
-                    shownModel !== null &&
-                    option.body.provider === shownModel.provider &&
-                    (option.body.model ?? null) === shownModel.model
-                  }
-                  className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-surface-hover ${
-                    shownModel !== null &&
-                    option.body.provider === shownModel.provider &&
-                    (option.body.model ?? null) === shownModel.model
-                      ? "bg-surface-hover text-fg"
-                      : "text-fg-secondary"
-                  }`}
-                  onClick={() => {
-                    setMenu(null);
-                    void switchModel(option.body);
-                  }}
-                >
-                  <span className="truncate">{option.label}</span>
-                  <span className="shrink-0 text-fg-muted">{option.detail}</span>
-                </button>
-              ))}
-            </div>
-          </Popover>
-        ) : null}
-        <button
-          data-testid="permission-select"
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={permissionOpen}
-          aria-label={`权限：${permissionLabel(shownPermission)}`}
-          disabled={permissionLocked}
-          title={ended ? "会话已结束：恢复后才能切换权限" : undefined}
-          className={CHIP_CLASS}
-          onClick={(event) => {
-            const anchor = event.currentTarget.getBoundingClientRect();
-            setMenu((current) =>
-              current?.kind === "permission" ? null : { kind: "permission", anchor },
-            );
-          }}
-        >
-          <Icon
-            name={PERMISSION_OPTIONS.find((item) => item.mode === permissionMode)?.icon ?? "shield"}
-            size={16}
-          />
-          <span data-testid="permission-label" className="chip-label">
-            {permissionLabel(shownPermission)}
-          </span>
-          {pendingPermission !== null && !permissionApplied ? (
-            <span data-testid="permission-pending" className="text-amber-400">
-              待生效
-            </span>
-          ) : null}
-          <Icon
-            name="chevron"
-            size={12}
-            className={`${permissionOpen ? "rotate-90 " : ""}text-fg-muted`}
-          />
-        </button>
-        {permissionOpen && menu !== null ? (
-          <Popover
-            anchor={menu.anchor}
-            placement="above"
-            testId="permission-menu"
-            onClose={() => setMenu(null)}
-          >
-            <div className="w-52">
-              {PERMISSION_OPTIONS.map((option) => {
-                const active = option.mode === permissionMode;
-                const blocked = option.mode === "full" && !fullAllowed;
-                return (
-                  <button
-                    key={option.mode}
-                    type="button"
-                    role="menuitem"
-                    data-testid="permission-option"
-                    data-mode={option.mode}
-                    data-active={active}
-                    disabled={blocked}
-                    title={blocked ? FULL_REASON : undefined}
-                    className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs disabled:opacity-40 ${
-                      active ? "bg-surface-hover text-fg" : "text-fg-secondary hover:bg-surface-hover"
-                    }`}
-                    onClick={() => void pickPermission(option.mode)}
-                  >
-                    <Icon name={option.icon} size={16} />
-                    <span>{PERMISSION_MODE_LABEL[option.mode]}</span>
-                  </button>
-                );
-              })}
-              {fullAllowed ? null : (
-                <p data-testid="permission-full-reason" className="px-2 py-1 text-[11px] text-fg-muted">
-                  {FULL_REASON}
-                </p>
-              )}
-            </div>
-          </Popover>
-        ) : null}
-      </div>
       {permissionError === null ? null : (
         <p data-testid="permission-error" className="pb-2 text-xs text-red-400">
           {permissionError}
         </p>
       )}
-      {confirmOpen ? (
-        <Dialog
-          labelId="permission-confirm-title"
-          testId="permission-confirm"
-          onClose={() => setConfirmOpen(false)}
-        >
-          <h2 id="permission-confirm-title" className="text-sm font-medium text-fg">
-            确认启用完全访问？
-          </h2>
-          <p className="mt-2 text-xs text-fg-secondary">
-            完全访问会绕过工作区边界，并且改动不再逐次征求你的审批。只在你清楚风险时启用。
-          </p>
-          <label className="mt-3 flex items-start gap-2 text-xs text-fg-secondary">
-            <input
-              data-testid="permission-confirm-check"
-              type="checkbox"
-              checked={confirmChecked}
-              onChange={(event) => setConfirmChecked(event.target.checked)}
-              className="mt-0.5"
-            />
-            <span>我已了解这些风险，并愿意继续</span>
-          </label>
-          <div className="mt-3 flex justify-end gap-2">
-            <button
-              type="button"
-              data-testid="permission-confirm-cancel"
-              className="rounded border border-line px-3 py-1 text-xs text-fg-secondary hover:bg-surface-hover"
-              onClick={() => setConfirmOpen(false)}
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              data-testid="permission-confirm-ok"
-              disabled={!confirmChecked}
-              className="rounded bg-amber-200 px-3 py-1 text-xs font-medium text-amber-950 disabled:opacity-40"
-              onClick={() => void confirmFullAccess()}
-            >
-              启用完全访问
-            </button>
-          </div>
-        </Dialog>
-      ) : null}
       {modelError === null ? null : (
         <p data-testid="model-error" className="pb-2 text-xs text-red-400">
           {modelError}
         </p>
       )}
-      <div className="relative flex items-end gap-2">
+      <div
+        data-testid="composer-card"
+        className="flex flex-col gap-3 rounded-lg border border-line bg-surface pt-2"
+      >
+        <div className="relative">
         {slashOpen ? (
           <div
             data-testid="slash-panel"
@@ -709,7 +513,7 @@ export default function Composer() {
               void submit();
             }
           }}
-          className="flex-1 resize-none rounded border border-line-strong bg-surface px-3 py-2 text-sm focus:border-line-strong disabled:opacity-40"
+          className="block min-h-9 w-full resize-none border-0 bg-transparent pb-0 pl-[14px] pr-2 pt-1 text-sm leading-6 text-fg focus:border-0 disabled:opacity-40"
           placeholder={
             replay.active
               ? "回放中"
@@ -718,12 +522,168 @@ export default function Composer() {
                 : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
           }
         />
+        </div>
+        <div className="composer-tools flex items-center justify-between gap-2 px-2 pb-2 pt-1">
+          <div className="flex items-center gap-1">
+        <button
+          data-testid="permission-select"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={permissionOpen}
+          aria-label={`权限：${permissionLabel(shownPermission)}`}
+          disabled={permissionLocked}
+          title={ended ? "会话已结束：恢复后才能切换权限" : undefined}
+          className={CHIP_CLASS}
+          onClick={(event) => {
+            const anchor = event.currentTarget.getBoundingClientRect();
+            setMenu((current) =>
+              current?.kind === "permission" ? null : { kind: "permission", anchor },
+            );
+          }}
+        >
+          <Icon
+            name={PERMISSION_OPTIONS.find((item) => item.mode === permissionMode)?.icon ?? "shield"}
+            size={16}
+          />
+          <span data-testid="permission-label" className="chip-label">
+            {permissionLabel(shownPermission)}
+          </span>
+          {pendingPermission !== null && !permissionApplied ? (
+            <span data-testid="permission-pending" className="text-amber-400">
+              待生效
+            </span>
+          ) : null}
+          <Icon
+            name="chevron"
+            size={12}
+            className={`${permissionOpen ? "rotate-90 " : ""}text-fg-muted`}
+          />
+        </button>
+        {permissionOpen && menu !== null ? (
+          <Popover
+            anchor={menu.anchor}
+            placement="above"
+            testId="permission-menu"
+            onClose={() => setMenu(null)}
+          >
+            <div className="w-52">
+              {PERMISSION_OPTIONS.map((option) => {
+                const active = option.mode === permissionMode;
+                const blocked = option.mode === "full" && !fullAllowed;
+                return (
+                  <button
+                    key={option.mode}
+                    type="button"
+                    role="menuitem"
+                    data-testid="permission-option"
+                    data-mode={option.mode}
+                    data-active={active}
+                    disabled={blocked}
+                    title={blocked ? FULL_REASON : undefined}
+                    className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs disabled:opacity-40 ${
+                      active ? "bg-surface-hover text-fg" : "text-fg-secondary hover:bg-surface-hover"
+                    }`}
+                    onClick={() => void pickPermission(option.mode)}
+                  >
+                    <Icon name={option.icon} size={16} />
+                    <span>{PERMISSION_MODE_LABEL[option.mode]}</span>
+                  </button>
+                );
+              })}
+              {fullAllowed ? null : (
+                <p data-testid="permission-full-reason" className="px-2 py-1 text-[11px] text-fg-muted">
+                  {FULL_REASON}
+                </p>
+              )}
+            </div>
+          </Popover>
+        ) : null}
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+        <button
+          data-testid="model-select"
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={modelOpen}
+          aria-label={`模型：${modelLabel}`}
+          disabled={replay.active || ended}
+          title={ended ? "会话已结束：恢复后才能切换模型" : undefined}
+          className={CHIP_CLASS}
+          onClick={(event) => {
+            const anchor = event.currentTarget.getBoundingClientRect();
+            setMenu((current) =>
+              current?.kind === "model" ? null : { kind: "model", anchor },
+            );
+          }}
+        >
+          <Icon name="model" size={16} />
+          <span data-testid="model-label" className="chip-label">
+            {modelLabel}
+          </span>
+          {pendingModel !== null && !modelApplied ? (
+            <span data-testid="model-pending" className="text-amber-400">
+              待生效
+            </span>
+          ) : null}
+          <Icon
+            name="chevron"
+            size={12}
+            className={`${modelOpen ? "rotate-90 " : ""}text-fg-muted`}
+          />
+        </button>
+        {modelOpen && menu !== null ? (
+          <Popover
+            anchor={menu.anchor}
+            placement="above"
+            testId="model-menu"
+            onClose={() => setMenu(null)}
+          >
+            <div className="w-64">
+              {settings.profiles.length === 0 ? (
+                <div className="px-2 py-1 text-xs">
+                  <p data-testid="model-current" className="text-fg-secondary">
+                    {modelLabel}
+                  </p>
+                  <p className="text-fg-muted">到设置里添加模型配置</p>
+                </div>
+              ) : null}
+              {options.map((option) => (
+                <button
+                  key={option.key}
+                  type="button"
+                  data-testid="model-option"
+                  data-key={option.key}
+                  data-active={
+                    shownModel !== null &&
+                    option.body.provider === shownModel.provider &&
+                    (option.body.model ?? null) === shownModel.model
+                  }
+                  className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-surface-hover ${
+                    shownModel !== null &&
+                    option.body.provider === shownModel.provider &&
+                    (option.body.model ?? null) === shownModel.model
+                      ? "bg-surface-hover text-fg"
+                      : "text-fg-secondary"
+                  }`}
+                  onClick={() => {
+                    setMenu(null);
+                    void switchModel(option.body);
+                  }}
+                >
+                  <span className="truncate">{option.label}</span>
+                  <span className="shrink-0 text-fg-muted">{option.detail}</span>
+                </button>
+              ))}
+            </div>
+          </Popover>
+        ) : null}
         {ended ? null : running ? (
           <IconButton
             testId="composer-stop"
             label={cancelling ? "正在取消" : "停止"}
             icon="stop"
             tone="danger"
+            shape="circle"
             disabled={cancelling}
             busy={cancelling}
             onClick={() => void cancelTurn()}
@@ -734,13 +694,64 @@ export default function Composer() {
             label="发送"
             icon="send"
             tone="primary"
+            shape="circle"
             disabled={replay.active || value.trim() === ""}
             onClick={() => void submit()}
           />
         )}
+          </div>
+        </div>
       </div>
+      {confirmOpen ? (
+        <Dialog
+          labelId="permission-confirm-title"
+          testId="permission-confirm"
+          onClose={() => setConfirmOpen(false)}
+        >
+          <h2 id="permission-confirm-title" className="text-sm font-medium text-fg">
+            确认启用完全访问？
+          </h2>
+          <p className="mt-2 text-xs text-fg-secondary">
+            完全访问会绕过工作区边界，并且改动不再逐次征求你的审批。只在你清楚风险时启用。
+          </p>
+          <label className="mt-3 flex items-start gap-2 text-xs text-fg-secondary">
+            <input
+              data-testid="permission-confirm-check"
+              type="checkbox"
+              checked={confirmChecked}
+              onChange={(event) => setConfirmChecked(event.target.checked)}
+              className="mt-0.5"
+            />
+            <span>我已了解这些风险，并愿意继续</span>
+          </label>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              data-testid="permission-confirm-cancel"
+              className="rounded border border-line px-3 py-1 text-xs text-fg-secondary hover:bg-surface-hover"
+              onClick={() => setConfirmOpen(false)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              data-testid="permission-confirm-ok"
+              disabled={!confirmChecked}
+              className="rounded bg-amber-200 px-3 py-1 text-xs font-medium text-amber-950 disabled:opacity-40"
+              onClick={() => void confirmFullAccess()}
+            >
+              启用完全访问
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
       </>
       )}
+      <UsageBar
+        records={usageRecords}
+        sessionId={currentSessionId}
+        foldedTurns={projection.foldedTurns}
+      />
     </div>
   );
 }

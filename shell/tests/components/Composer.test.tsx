@@ -446,3 +446,74 @@ describe("新建会话后的焦点", () => {
     expect(input).toHaveFocus();
   });
 });
+
+describe("Composer 输入卡与底行", () => {
+  afterEach(cleanup);
+
+  it("卡内上层输入、底行左权限右模型与圆形按钮，统计行在卡下", () => {
+    ready([
+      event(0, "session/start", { window: 1000, reserve: 100 }),
+      event(1, "turn/start", { turn_id: "t1" }),
+      event(2, "model/response", { step_id: "s1", usage: { input_tokens: 10, output_tokens: 5 } }),
+    ]);
+    const session = useAppStore.getState().sessions[0]!;
+    useAppStore.setState({ sessions: [{ ...session, status: "idle" }] });
+    render(<Composer />);
+
+    const card = screen.getByTestId("composer-card");
+    expect(card.className).toContain("rounded-lg");
+    expect(card.className).toContain("border-line");
+    expect(card.className).toContain("bg-surface");
+    expect(card.className).toContain("pt-2");
+    expect(card.className).toContain("gap-3");
+    expect(card.className).not.toContain("overflow-hidden");
+
+    const input = screen.getByTestId("composer-input");
+    expect(input.className).toContain("min-h-9");
+    expect(input.className).toContain("leading-6");
+    expect(input.className).toContain("pl-[14px]");
+    expect(input.className).not.toContain("border-line-strong");
+    expect(input.className).not.toContain("bg-surface");
+
+    const tools = card.querySelector(".composer-tools");
+    expect(tools).not.toBeNull();
+    expect(tools?.className).toContain("justify-between");
+    expect(tools?.className).toContain("gap-2");
+
+    const permission = screen.getByTestId("permission-select");
+    const model = screen.getByTestId("model-select");
+    const send = screen.getByTestId("composer-send");
+    expect(tools?.contains(permission)).toBe(true);
+    expect(tools?.contains(model)).toBe(true);
+    expect(tools?.contains(send)).toBe(true);
+    expect(permission.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(model.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(send.className).toContain("rounded-full");
+    expect(send.className).toContain("h-8");
+    expect(send.className).toContain("w-8");
+
+    const usageBar = screen.getByTestId("usage-bar");
+    expect(card.compareDocumentPosition(usageBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("usage-turns")).toHaveTextContent("1 轮");
+    expect(screen.getByTestId("usage-steps")).toHaveTextContent("1 步");
+    expect(screen.getByTestId("usage-total")).toHaveTextContent("15 tok");
+  });
+
+  it("接管态原位替换输入卡，统计行仍在接管条下方", () => {
+    ready([
+      event(0, "session/start", { window: 1000, reserve: 100 }),
+      event(1, "approval/request", {
+        step_id: "st1",
+        tool_call_id: "c1",
+        name: "bash",
+        arguments: { command: "ls" },
+      }),
+    ]);
+    render(<Composer />);
+    const bar = screen.getByTestId("approval-bar");
+    expect(screen.queryByTestId("composer-card")).toBeNull();
+    expect(screen.queryByTestId("composer-input")).toBeNull();
+    const usageBar = screen.getByTestId("usage-bar");
+    expect(bar.compareDocumentPosition(usageBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
