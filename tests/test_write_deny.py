@@ -10,8 +10,13 @@ import asyncio
 import json
 import os
 import shutil
+import socket
+import subprocess
 import sys
 import tempfile
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,6 +43,7 @@ from tool_harness import dispatch_call, run_fixture_session
 MACOS = sys.platform == "darwin"
 LINUX = sys.platform.startswith("linux")
 BWRAP = shutil.which("bwrap")
+PYTHON = shutil.which("python3")
 # 可写根包含系统临时目录，所以「工作区之外」必须选一个不在临时区的位置。
 OUTSIDE_BASE = Path("/private/var/tmp") if MACOS else Path("/var/tmp")
 # 读隔离清单按「钉值」写死，不引用实现里的常量：实现少遮一项时这一份必须红。
@@ -61,6 +67,38 @@ def _fake_home(workspace: Path) -> Path:
 
 def _realpath_home(home: Path, rel: str) -> str:
     return os.path.realpath(home / rel)
+
+
+@contextmanager
+def _loopback_listener() -> Iterator[tuple[int, list[bool], threading.Thread]]:
+    """在父进程起一个只监听回环的 TCP 端口：出站连接能不能建立，看它有没有被 accept。"""
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    server.settimeout(3)
+    accepted: list[bool] = []
+
+    def serve() -> None:
+        try:
+            connection, _ = server.accept()
+        except OSError:
+            return
+        accepted.append(True)
+        connection.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield server.getsockname()[1], accepted, thread
+    finally:
+        thread.join(timeout=5)
+        server.close()
+
+
+def _connect_script(port: int) -> str:
+    """子进程视角：连一下父进程的回环端口，连上就把 `connected` 打进 stdout。"""
+    code = f'import socket; socket.create_connection(("127.0.0.1", {port}), 2); print("connected")'
+    return f"python3 -c '{code}'"
 
 
 @dataclass
@@ -300,6 +338,36 @@ def test_bwrap_argv_has_private_pid_and_writable_workspace(tmp_path: Path) -> No
     assert confined.argv[-3:] == ["/bin/sh", "-c", "true"]
 
 
+def test_bwrap_argv_isolates_the_network_by_default(tmp_path: Path) -> None:
+    argv = LinuxBwrapWriteDeny(bwrap="/usr/bin/bwrap").confine("true", tmp_path).argv
+
+    assert "--unshare-net" in argv
+
+
+def test_bwrap_network_isolation_has_an_explicit_opt_in(tmp_path: Path) -> None:
+    argv = (
+        LinuxBwrapWriteDeny(bwrap="/usr/bin/bwrap", allow_network=True)
+        .confine("true", tmp_path)
+        .argv
+    )
+
+    assert "--unshare-net" not in argv
+
+
+def test_bwrap_probe_uses_the_same_network_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """探针与实跑同一组 flag：探针通过不保证实跑可用，配方坏掉要在启动期暴露。"""
+    seen: list[list[str]] = []
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    LinuxBwrapWriteDeny(bwrap="/usr/bin/bwrap").probe()
+
+    assert seen and "--unshare-net" in seen[0]
+
+
 def test_missing_bwrap_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     provider = LinuxBwrapWriteDeny(bwrap=None)
     monkeypatch.setattr(shutil, "which", lambda name: None)
@@ -324,6 +392,41 @@ def test_seatbelt_profile_denies_reads_of_the_masked_paths(
     # 读拒绝必须排在 `(allow default)` 之后，否则后写的 allow 会把它盖掉。
     assert profile.index("(allow default)") < profile.index("(deny file-read*")
     assert ".gitconfig" not in profile
+
+
+def test_seatbelt_denies_outbound_network_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/sandbox-exec")
+
+    profile = MacSeatbeltWriteDeny().confine("true", tmp_path).argv[2]
+
+    assert "(deny network-outbound)" in profile
+    assert "(allow network-outbound)" not in profile
+    # deny 必须排在 `(allow default)` 之后，否则后写的 allow 会把它盖掉。
+    assert profile.index("(allow default)") < profile.index("(deny network-outbound)")
+
+
+def test_seatbelt_network_isolation_has_an_explicit_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/sandbox-exec")
+
+    profile = MacSeatbeltWriteDeny(allow_network=True).confine("true", tmp_path).argv[2]
+
+    assert profile.index("(deny network-outbound)") < profile.index("(allow network-outbound)")
+
+
+def test_provider_factory_passes_the_network_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/sandbox-exec")
+
+    profile = (
+        write_deny_provider_for("darwin", allow_network=True).confine("true", tmp_path).argv[2]
+    )
+
+    assert "(allow network-outbound)" in profile
 
 
 def test_bwrap_masks_the_sensitive_home_paths_with_tmpfs(
@@ -437,6 +540,47 @@ def test_bwrap_confines_writes_on_linux(tmp_path: Path) -> None:
     )
     assert denied.exit_code != 0
     assert not outside.exists()
+
+
+@pytest.mark.skipif(not (LINUX and BWRAP and PYTHON), reason="需要 Linux 上的 bwrap 与 python3")
+def test_bwrap_denies_outbound_network_by_default(tmp_path: Path) -> None:
+    provider = LinuxBwrapWriteDeny()
+    provider.probe()
+    runner = PosixCommandRunner(write_deny=provider)
+
+    with _loopback_listener() as (port, accepted, _thread):
+        result = _run(
+            runner,
+            _connect_script(port),
+            tmp_path,
+            sandbox="workspace-write",
+            os_write_deny=True,
+        )
+
+    assert result.exit_code != 0
+    assert "connected" not in result.output
+    assert accepted == []
+
+
+@pytest.mark.skipif(not (LINUX and BWRAP and PYTHON), reason="需要 Linux 上的 bwrap 与 python3")
+def test_bwrap_allows_outbound_network_only_with_the_opt_in(tmp_path: Path) -> None:
+    provider = LinuxBwrapWriteDeny(allow_network=True)
+    provider.probe()
+    runner = PosixCommandRunner(write_deny=provider)
+
+    with _loopback_listener() as (port, accepted, thread):
+        result = _run(
+            runner,
+            _connect_script(port),
+            tmp_path,
+            sandbox="workspace-write",
+            os_write_deny=True,
+        )
+        thread.join(timeout=5)
+
+    assert result.exit_code == 0
+    assert "connected" in result.output
+    assert accepted == [True]
 
 
 # 读隔离的真实行为脚本：每条都把退出码打进 stdout，判据只读这串文本。
