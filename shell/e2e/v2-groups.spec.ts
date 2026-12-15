@@ -271,6 +271,16 @@ test("子行图标对齐 12px 竖轴，展开体无引导线", async ({ page, re
 
 test("滚动时父行随内容移动，不吸顶也不固定", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 480 });
+  // 静态夹具会话只用于展示历史：固定自动恢复失败，避免真实 /resume 注册活句柄占用会话上限。
+  await page.route(`**/api/sessions/${S3_SESSION_ID}/resume`, async (route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: { code: "WORKSPACE_MISSING", detail: "恢复的工作区不存在" },
+      }),
+    });
+  });
   await open(page, S3_SESSION_ID);
 
   const group = page.getByTestId("turn-group").last();

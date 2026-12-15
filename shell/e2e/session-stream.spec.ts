@@ -195,42 +195,6 @@ test("断线恢复：带 Last-Event-ID 从游标续读，消息不重不漏", as
   }
 });
 
-test("已结束会话只读回放：history/events 一次，不碰活流", async ({ page, request }) => {
-  const sessionId = await seed(request, "ws-readonly", "e2e/fixtures/two-turns.json");
-  await runTurn(request, sessionId, "过去的问题");
-  await close(request, sessionId);
-
-  const paths: string[] = [];
-  page.on("request", (sent) => {
-    const url = new URL(sent.url());
-    if (url.pathname.startsWith(`/api/sessions/${sessionId}/`)) {
-      paths.push(`${url.pathname}${url.search}`);
-    }
-  });
-
-  await page.goto("/");
-  await page.getByTestId(`session-item-${sessionId}`).click();
-
-  await expect(page.getByTestId("message-row")).toHaveCount(2);
-  await expect(page.getByTestId("message-row").first()).toContainText("过去的问题");
-  await expect(page.getByTestId("message-row").nth(1)).toContainText("第一答");
-  await expect(page.getByTestId("turn-group")).toHaveCount(1);
-  await expect(page.getByTestId("stream-end")).toHaveAttribute(
-    "data-reason",
-    "history_complete",
-  );
-  await expect(page.getByTestId("composer-ended")).toContainText("会话已结束（只读）");
-  await expect(page.getByTestId("composer-input")).toBeDisabled();
-
-  expect(paths).toContain(`/api/sessions/${sessionId}/history/events?from=0`);
-  expect(paths.some((path) => path.includes("/events") && !path.includes("/history/"))).toBe(
-    false,
-  );
-  expect(paths.some((path) => path.includes("/resume") || path.includes("/messages"))).toBe(
-    false,
-  );
-});
-
 test("事件时间线：按 seq 列出 durable、筛选、来源跳转与直播追加", async ({
   page,
   request,

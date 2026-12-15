@@ -124,13 +124,15 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await page.waitForTimeout(300);
   expect(requests.filter((path) => path.includes("artifacts") || path.includes("projections"))).toEqual([]);
 
-  // 只读回放：会话结束后 durable 帧仍重建工件卡与围栏，composer 只读。
+  // 已结束会话打开即自动恢复：durable 帧仍重建工件卡与围栏，composer 恢复可用。
+  // DELETE 只结束会话；自动恢复会重新注册活句柄，故仍留在 active 里由 afterEach 收尾。
   await request.delete(`/api/sessions/${sessionId}`, { headers: HEADERS });
-  active.delete(sessionId);
   await page.reload();
   await page.getByTestId(`session-item-${sessionId}`).click();
-  await expect(page.getByTestId("composer-ended")).toBeVisible();
-  await expect(page.getByTestId("composer-input")).toBeDisabled();
+  await expect(page.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByTestId("composer-ended")).toHaveCount(0);
+  await expect(page.getByTestId("composer-resume")).toHaveCount(0);
+  await expect(page.getByTestId("readonly-badge")).toHaveCount(0);
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
   // 围栏卡随它所属的那一轮过程一起收在轮父行里。
   await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();

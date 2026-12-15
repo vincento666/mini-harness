@@ -236,17 +236,3 @@ test("queued: true 显示已排队且不丢消息", async ({ page, request }) =>
   await expect(page.getByTestId("pending-message")).toContainText("排队消息");
   await expect(page.getByTestId("pending-queued")).toHaveText("已排队");
 });
-
-test("已结束会话 Composer 禁用并说明只读", async ({ page, request }) => {
-  const sessionId = await seed(request, "ws-ended");
-  await close(request, sessionId);
-
-  await page.goto("/");
-  await page.getByTestId(`session-item-${sessionId}`).click();
-
-  await expect(page.getByTestId("composer-ended")).toContainText("会话已结束（只读）");
-  await expect(page.getByTestId("composer-input")).toBeDisabled();
-  // 只读态不出现发送/停止按钮，唯一主动作是「继续此会话」（S4 spec）。
-  await expect(page.getByTestId("composer-send")).toHaveCount(0);
-  await expect(page.getByTestId("composer-stop")).toHaveCount(0);
-});

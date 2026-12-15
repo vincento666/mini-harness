@@ -59,68 +59,6 @@ test.afterEach(async ({ request }) => {
   active.clear();
 });
 
-test("只读回放态续聊：resume 后恢复输入并能发消息", async ({ page, request }) => {
-  const sessionId = await seed(request, `${process.cwd()}/.e2e/ws-s4-resume`);
-  await close(request, sessionId);
-
-  const mutating: string[] = [];
-  page.on("request", (sent) => {
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(sent.method())) {
-      mutating.push(`${sent.method()} ${new URL(sent.url()).pathname}`);
-    }
-  });
-
-  await open(page, sessionId);
-  await expect(page.getByTestId("readonly-badge")).toHaveText("只读回放");
-  await expect(page.getByTestId("composer-input")).toBeDisabled();
-  await expect(page.getByTestId("composer-send")).toHaveCount(0);
-  await expect(page.getByTestId("composer-stop")).toHaveCount(0);
-  await expect(page.getByTestId("composer-resume")).toBeEnabled();
-  // 只读期间不越权：不得出现任何变更类请求。
-  expect(mutating).toEqual([]);
-
-  const historyCalls: string[] = [];
-  page.on("request", (sent) => {
-    if (sent.url().includes("/history/events")) historyCalls.push(sent.url());
-  });
-
-  await page.getByTestId("composer-resume").click();
-  await expect(page.getByTestId("readonly-badge")).toHaveCount(0);
-  await expect(page.getByTestId("composer-input")).toBeEnabled();
-  const resumedFromHistory = historyCalls.length;
-
-  await page.getByTestId("composer-input").fill("继续任务");
-  await page.getByTestId("composer-send").click();
-  await expect(
-    page
-      .locator('[data-testid="pending-message"], [data-testid="message-row"]')
-      .filter({ hasText: "继续任务" })
-      .first(),
-  ).toBeVisible({ timeout: 15_000 });
-  // resume 之后不得继续从只读回放取帧。
-  expect(historyCalls.length).toBe(resumedFromHistory);
-});
-
-test("resume 失败按 code 给出文案，不误报运行中", async ({ page, request }) => {
-  const sessionId = await seed(request, `${process.cwd()}/.e2e/ws-s4-fail`);
-  await close(request, sessionId);
-  await open(page, sessionId);
-
-  await page.route(`**/api/sessions/${sessionId}/resume`, async (route) => {
-    await route.fulfill({
-      status: 409,
-      contentType: "application/json",
-      body: JSON.stringify({
-        error: { code: "WORKSPACE_MISSING", detail: "工作区不存在" },
-      }),
-    });
-  });
-
-  await page.getByTestId("composer-resume").click();
-  await expect(page.getByTestId("resume-error")).toHaveText("WORKSPACE_MISSING: 工作区不存在");
-  await expect(page.getByTestId("resume-error")).not.toContainText("无法恢复");
-});
-
 test("375px 中栏可用、左栏收起可打开；900px 右栏抽屉不挤压中栏", async ({ page, request }) => {
   const sessionId = await seed(request, `${process.cwd()}/.e2e/ws-s4-narrow`);
   await open(page, sessionId);

@@ -13,6 +13,7 @@ export default defineConfig({
     /p15-notify\.spec\.ts/,
     /model-switch\.spec\.ts/,
     /permission-switch\.spec\.ts/,
+    /resume-on-open\.spec\.ts/,
   ],
   timeout: 60_000,
   fullyParallel: false,

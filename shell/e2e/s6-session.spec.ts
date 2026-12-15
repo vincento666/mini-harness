@@ -31,6 +31,8 @@ function allowedApiRequest(rawUrl: string): boolean {
   if (url.pathname === "/api/commands") return true;
   if (/^\/api\/sessions\/[^/]+\/events$/.test(url.pathname)) return true;
   if (/^\/api\/sessions\/[^/]+\/history\/events$/.test(url.pathname)) return true;
+  // 已结束会话打开即自动恢复（静态夹具工作区缺失时失败回退历史）。
+  if (url.pathname === `/api/sessions/${STATIC_SESSION}/resume`) return true;
   return false;
 }
 
@@ -56,6 +58,16 @@ test("静态会话的会话头字段与已结束行菜单", async ({ page }) => 
   page.on("request", (item) => {
     if (new URL(item.url()).pathname.startsWith("/api/")) requests.push(item.url());
   });
+  // 静态夹具工作区缺失：强制自动恢复失败，保持会话为 ended 并回退历史。
+  await page.route(`**/api/sessions/${STATIC_SESSION}/resume`, async (route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: { code: "WORKSPACE_MISSING", detail: "恢复的工作区不存在" },
+      }),
+    });
+  });
 
   await page.goto("/");
   await revealAll(page);
@@ -76,7 +88,9 @@ test("静态会话的会话头字段与已结束行菜单", async ({ page }) => 
   );
   await expect(page.getByTestId("session-header-sandbox")).toHaveText("工作区可写");
   await expect(page.getByTestId("session-header-status")).toHaveAttribute("data-tone", "ended");
-  await expect(page.getByTestId("readonly-badge")).toHaveText("只读回放");
+  await expect(page.getByTestId("readonly-badge")).toHaveCount(0);
+  await expect(page.getByTestId("resume-error")).toContainText("WORKSPACE_MISSING");
+  await expect(page.getByTestId("composer-input")).toBeDisabled();
   await expect(page.getByTestId("session-header-danger")).toHaveCount(0);
 
   await page.getByTestId(`session-item-${ACCOUNTING_SESSION}`).hover();

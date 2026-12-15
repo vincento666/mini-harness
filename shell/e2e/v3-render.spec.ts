@@ -135,6 +135,9 @@ test("正文排版节奏、链接点线与用户消息气泡几何", async ({ pa
     await expect(page.getByTestId("canvas-current")).toBeVisible();
 
     const body = page.getByTestId("markdown-body").last();
+    // 等基线快照与活回流都渲染完成再量几何，避免量到即将被替换掉的节点（detached 节点计算值为空）。
+    await expect(page.getByTestId("message-row")).toHaveCount(2);
+    await expect(body.locator("h2")).toHaveText("节奏标题");
     const style = (selector: string, props: string[]) =>
       body.locator(selector).first().evaluate((element, list) => {
         const computed = getComputedStyle(element);

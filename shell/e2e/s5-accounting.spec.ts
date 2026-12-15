@@ -14,6 +14,16 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function openSession(page: Page): Promise<void> {
+  // 静态夹具工作区不存在：固定自动恢复失败并回退历史，避免真实 /resume 占宿主限流额度。
+  await page.route(`**/api/sessions/${SESSION_ID}/resume`, async (route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: { code: "WORKSPACE_MISSING", detail: "恢复的工作区不存在" },
+      }),
+    });
+  });
   await page.goto("/");
   await revealAll(page);
   await page.getByTestId(`session-item-${SESSION_ID}`).click();
