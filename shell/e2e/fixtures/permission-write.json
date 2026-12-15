@@ -1,0 +1,38 @@
+[
+  {
+    "content": "写一个文件",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "call-1",
+        "name": "write",
+        "arguments": { "file_path": "notes.md", "content": "hello\n" }
+      }
+    ]
+  },
+  { "content": "写完了", "finish_reason": "stop" },
+  {
+    "content": "再写一个文件",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "call-2",
+        "name": "write",
+        "arguments": { "file_path": "notes.md", "content": "hello\n" }
+      }
+    ]
+  },
+  { "content": "写完了", "finish_reason": "stop" },
+  {
+    "content": "第三次写",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "id": "call-3",
+        "name": "write",
+        "arguments": { "file_path": "notes.md", "content": "hello\n" }
+      }
+    ]
+  },
+  { "content": "写完了", "finish_reason": "stop" }
+]

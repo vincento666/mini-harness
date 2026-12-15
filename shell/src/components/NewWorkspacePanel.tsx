@@ -50,18 +50,18 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
   return (
     <div
       data-testid="new-workspace-panel"
-      className="space-y-2 rounded border border-neutral-800 bg-neutral-900/40 p-2"
+      className="space-y-2 rounded border border-line bg-surface-raised p-2"
     >
-      <h3 id="new-workspace-title" className="text-xs font-medium text-neutral-300">
+      <h3 id="new-workspace-title" className="text-xs font-medium text-fg-secondary">
         新建分组
       </h3>
 
       {known.length > 0 ? (
         <label className="block space-y-1">
-          <span className="text-xs text-neutral-400">已知分组</span>
+          <span className="text-xs text-fg-secondary">已知分组</span>
           <select
             data-testid="new-workspace-known"
-            className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+            className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
             value={known.includes(path) ? path : ""}
             onChange={(event) => setPath(event.target.value)}
           >
@@ -76,20 +76,20 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
       ) : null}
 
       <label className="block space-y-1">
-        <span className="text-xs text-neutral-400">绝对路径</span>
+        <span className="text-xs text-fg-secondary">绝对路径</span>
         <input
           data-testid="new-workspace-path"
-          className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+          className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
           value={path}
           placeholder="/path/to/project"
           onChange={(event) => setPath(event.target.value)}
         />
       </label>
       <label className="block space-y-1">
-        <span className="text-xs text-neutral-400">标题</span>
+        <span className="text-xs text-fg-secondary">标题</span>
         <input
           data-testid="new-workspace-title"
-          className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+          className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />
@@ -104,8 +104,8 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
             type="button"
             className={`rounded border px-2 py-1 text-xs ${
               preset === value
-                ? "border-neutral-400 text-neutral-100"
-                : "border-neutral-700 text-neutral-400"
+                ? "border-line-strong text-fg"
+                : "border-line-strong text-fg-secondary"
             }`}
             onClick={() => setPreset(value)}
           >
@@ -116,10 +116,10 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
 
       {profiles.length > 0 ? (
         <label className="block space-y-1">
-          <span className="text-xs text-neutral-400">档案（可选）</span>
+          <span className="text-xs text-fg-secondary">档案（可选）</span>
           <select
             data-testid="new-workspace-profile"
-            className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+            className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
             value={profile}
             onChange={(event) => setProfile(event.target.value)}
           >
@@ -147,7 +147,7 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
       <button
         data-testid="new-workspace-submit"
         type="button"
-        className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-200"
+        className="rounded border border-line-strong px-2 py-1 text-xs text-fg"
         onClick={submit}
       >
         建分组

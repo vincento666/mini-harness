@@ -38,13 +38,13 @@ function Field({
 }) {
   return (
     <label className="block space-y-1">
-      <span className="text-xs text-neutral-500">{label}</span>
+      <span className="text-xs text-fg-muted">{label}</span>
       <input
         data-testid={id}
         type={type}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs focus:border-neutral-500"
+        className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs focus:border-line-strong"
       />
     </label>
   );
@@ -147,14 +147,14 @@ export default function SettingsPanel({ onClose }: Props) {
   return (
     <div
       data-testid="settings-panel"
-      className="space-y-4 border-t border-neutral-800 bg-neutral-900/60 p-3 text-neutral-300"
+      className="space-y-4 border-t border-line bg-surface-raised p-3 text-fg-secondary"
     >
       <div className="flex items-center justify-between">
         <h2 id="settings-title" className="text-sm font-medium">设置</h2>
         <button
           data-testid="settings-close"
           type="button"
-          className="text-xs text-neutral-500 hover:text-neutral-300"
+          className="text-xs text-fg-muted hover:text-fg-secondary"
           onClick={onClose}
         >
           关闭
@@ -162,15 +162,15 @@ export default function SettingsPanel({ onClose }: Props) {
       </div>
 
       <section data-testid="settings-profiles" className="space-y-2">
-        <h3 className="text-xs font-medium text-neutral-400">模型组合档案</h3>
+        <h3 className="text-xs font-medium text-fg-secondary">模型组合档案</h3>
         {settings.profiles.map((profile, index) => (
           <div
             key={`${profile.name}-${index}`}
             data-testid="profile-row"
-            className="space-y-1 rounded border border-neutral-800 p-2"
+            className="space-y-1 rounded border border-line p-2"
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs text-neutral-500">档案 {index + 1}</span>
+              <span className="text-xs text-fg-muted">档案 {index + 1}</span>
               <button
                 data-testid="profile-remove"
                 type="button"
@@ -208,7 +208,7 @@ export default function SettingsPanel({ onClose }: Props) {
         <button
           data-testid="profile-add"
           type="button"
-          className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
+          className="rounded border border-line-strong px-2 py-1 text-xs text-fg-secondary"
           onClick={addProfile}
         >
           添加档案
@@ -216,7 +216,7 @@ export default function SettingsPanel({ onClose }: Props) {
       </section>
 
       <section data-testid="settings-defaults" className="space-y-2">
-        <h3 className="text-xs font-medium text-neutral-400">新建默认值</h3>
+        <h3 className="text-xs font-medium text-fg-secondary">新建默认值</h3>
         <div className="flex gap-1">
           {PRESETS.map(([value, label]) => (
             <button
@@ -226,8 +226,8 @@ export default function SettingsPanel({ onClose }: Props) {
               data-active={settings.defaults.preset === value}
               className={`rounded border px-2 py-1 text-xs ${
                 settings.defaults.preset === value
-                  ? "border-neutral-400 text-neutral-100"
-                  : "border-neutral-700 text-neutral-400"
+                  ? "border-line-strong text-fg"
+                  : "border-line-strong text-fg-secondary"
               }`}
               onClick={() => save({ ...settings, defaults: { ...settings.defaults, preset: value } })}
             >
@@ -267,7 +267,7 @@ export default function SettingsPanel({ onClose }: Props) {
       </section>
 
       <section data-testid="settings-display" className="space-y-2">
-        <h3 className="text-xs font-medium text-neutral-400">对话显示</h3>
+        <h3 className="text-xs font-medium text-fg-secondary">对话显示</h3>
         <label className="flex items-center gap-2 text-xs">
           <input
             data-testid="display-show-codes"
@@ -283,7 +283,7 @@ export default function SettingsPanel({ onClose }: Props) {
           显示原始状态码（调试）
         </label>
         <label className="flex items-center gap-2 text-xs">
-          <span className="text-neutral-500">主题</span>
+          <span className="text-fg-muted">主题</span>
           <select
             data-testid="display-theme"
             value={settings.display.theme}
@@ -293,7 +293,7 @@ export default function SettingsPanel({ onClose }: Props) {
                 display: { ...settings.display, theme: event.target.value as ThemePreference },
               })
             }
-            className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+            className="rounded border border-line-strong bg-surface px-2 py-1 text-xs"
           >
             {THEMES.map(([value, label]) => (
               <option key={value} value={value}>
@@ -305,7 +305,7 @@ export default function SettingsPanel({ onClose }: Props) {
       </section>
 
       <section data-testid="settings-notifications" className="space-y-2">
-        <h3 className="text-xs font-medium text-neutral-400">通知</h3>
+        <h3 className="text-xs font-medium text-fg-secondary">通知</h3>
         <label className="flex items-center gap-2 text-xs">
           <input
             data-testid="notifications-enabled"
@@ -315,13 +315,13 @@ export default function SettingsPanel({ onClose }: Props) {
           />
           桌面通知（页面不在最前时提醒审批、问答与轮结束）
         </label>
-        <div className="flex items-center gap-2 text-xs text-neutral-500">
+        <div className="flex items-center gap-2 text-xs text-fg-muted">
           <span data-testid="notifications-permission">权限：{permissionText}</span>
           {permission === "default" ? (
             <button
               data-testid="notifications-request"
               type="button"
-              className="rounded border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-500"
+              className="rounded border border-line-strong px-2 py-1 text-xs hover:border-line-strong"
               onClick={() => void askForPermission()}
             >
               请求权限
@@ -329,17 +329,17 @@ export default function SettingsPanel({ onClose }: Props) {
           ) : null}
         </div>
         {permission === "denied" ? (
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-fg-muted">
             浏览器已拒绝通知；到站点设置里恢复权限后重新打开设置即可。
           </p>
         ) : null}
         {permission === "unsupported" ? (
-          <p className="text-xs text-neutral-500">当前浏览器不支持通知 API。</p>
+          <p className="text-xs text-fg-muted">当前浏览器不支持通知 API。</p>
         ) : null}
       </section>
 
-      <section data-testid="settings-host" className="space-y-1 text-xs text-neutral-500">
-        <h3 className="text-xs font-medium text-neutral-400">宿主状态</h3>
+      <section data-testid="settings-host" className="space-y-1 text-xs text-fg-muted">
+        <h3 className="text-xs font-medium text-fg-secondary">宿主状态</h3>
         <div data-testid="host-protocol">protocol: {show(health?.protocol)}</div>
         <div data-testid="host-features">features: {health?.features === undefined ? "—" : health.features.join(", ") || "—"}</div>
         <div data-testid="host-max-sessions">max_sessions: {show(caps?.max_sessions)}</div>

@@ -41,15 +41,15 @@
 
 ## 6. 视觉 token 与几何（组件测试 + E2E）
 
-- [ ] 6.1 触碰的文件改用语义角色类（`surface` / `surface-raised` / `surface-hover` / `line` / `line-strong` / `fg` / `fg-secondary` / `fg-muted`），无一次性色值；先红 → 转绿
-- [ ] 6.2 E2E 量几何：组头与会话行 28px、行内菜单按钮 ≥24×24、浮层不改变侧栏高度与滚动范围、浮窗居中且不撑开侧栏；先红 → 转绿
+- [x] 6.1 触碰的文件改用语义角色类（`surface` / `surface-raised` / `surface-hover` / `line` / `line-strong` / `fg` / `fg-secondary` / `fg-muted`），无一次性色值；先红 → 转绿
+- [x] 6.2 E2E 量几何：组头与会话行 28px、行内菜单按钮 ≥24×24、浮层不改变侧栏高度与滚动范围、浮窗居中且不撑开侧栏；先红 → 转绿
 
 ## 7. E2E（真实 host + web，mock fixture）
 
-- [ ] 7.1 权限生效：会话以 `workspace-write+ask` 跑一轮 → 切到「只读」→ 下一条消息里的 `write` 被拒（画布出现围栏卡）→ 切回「工作区可写」→ 同一条消息可写成功；会话头的沙箱文案与红色「完全访问」徽标随切换同步
-- [ ] 7.2 审批模式生效：切到「完全访问」（宿主双开时）→ 下一条消息的 `write` 直接成功、没有审批条；切回「工作区可写」后同一条消息重新出现审批条；未双开时该项禁用且无法发出请求
-- [ ] 7.3 侧栏与浮窗：点标题行 `+` 新建会话、点设置打开浮窗（侧栏高度不变）、打开分组菜单后 Esc 关闭；标题行四个按钮都可访问
-- [ ] 7.4 resume 降档失败：切到 `danger-full-access` 跑完一轮 → 用未开 `--allow-danger-full-access` 的宿主重启 → resume 是 fail-loud 的 `INVALID_ARGUMENT`，不静默降档
+- [x] 7.1 权限生效：会话以 `workspace-write+ask` 跑一轮 → 切到「只读」→ 下一条消息里的 `write` 被拒（画布出现围栏卡）→ 切回「工作区可写」→ 同一条消息可写成功；会话头的沙箱文案与红色「完全访问」徽标随切换同步
+- [x] 7.2 审批模式生效：切到「完全访问」（宿主双开时）→ 下一条消息的 `write` 直接成功、没有审批条；切回「工作区可写」后同一条消息重新出现审批条；未双开时该项禁用且无法发出请求
+- [x] 7.3 侧栏与浮窗：点标题行 `+` 新建会话、点设置打开浮窗（侧栏高度不变）、打开分组菜单后 Esc 关闭；标题行四个按钮都可访问
+- [x] 7.4 resume 降档失败：切到 `danger-full-access` 跑完一轮 → 用未开 `--allow-danger-full-access` 的宿主重启 → resume 是 fail-loud 的 `INVALID_ARGUMENT`，不静默降档（落在 seam ⑥ 黑盒 `test_cli_host_permission.py`，宿主重启在 E2E 配置里不可行）
 
 ## 8. 门禁
 

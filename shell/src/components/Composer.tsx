@@ -274,7 +274,7 @@ export default function Composer() {
   }
 
   return (
-    <div className="border-t border-neutral-800 p-3">
+    <div className="border-t border-line p-3">
       <UsageBar
         records={usageRecords}
         sessionId={currentSessionId}
@@ -288,14 +288,14 @@ export default function Composer() {
       {ended ? (
         <div
           data-testid="composer-ended"
-          className="flex flex-wrap items-center gap-2 pb-2 text-xs text-neutral-500"
+          className="flex flex-wrap items-center gap-2 pb-2 text-xs text-fg-muted"
         >
           <span>会话已结束（只读）</span>
           <button
             data-testid="composer-resume"
             type="button"
             disabled={resuming}
-            className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300 disabled:opacity-40"
+            className="rounded border border-line-strong px-2 py-1 text-xs text-fg-secondary disabled:opacity-40"
             onClick={() => {
               if (currentSessionId !== null) void resumeSession(currentSessionId);
             }}
@@ -399,7 +399,7 @@ export default function Composer() {
                       void submitAnswer(answer);
                     }
                   }}
-                  className="flex-1 rounded border border-amber-900 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
+                  className="flex-1 rounded border border-amber-900 bg-surface px-2 py-1 text-xs text-fg"
                   placeholder="输入回答，Enter 提交"
                 />
                 <button
@@ -595,12 +595,12 @@ export default function Composer() {
         {slashOpen ? (
           <div
             data-testid="slash-panel"
-            className="absolute bottom-full left-0 mb-2 w-80 rounded border border-neutral-700 bg-neutral-900 p-1 shadow"
+            className="absolute bottom-full left-0 mb-2 w-80 rounded border border-line-strong bg-surface-raised p-1 shadow"
           >
             {commandsError !== null ? (
               <p className="px-2 py-1 text-xs text-red-400">{commandsError}</p>
             ) : matches.length === 0 ? (
-              <p className="px-2 py-1 text-xs text-neutral-500">没有匹配的命令</p>
+              <p className="px-2 py-1 text-xs text-fg-muted">没有匹配的命令</p>
             ) : (
               matches.map((command, index) => (
                 <button
@@ -610,7 +610,7 @@ export default function Composer() {
                   data-name={command.name}
                   data-active={index === activeCommand}
                   className={`flex w-full flex-col rounded px-2 py-1 text-left text-xs ${
-                    index === activeCommand ? "bg-neutral-800 text-neutral-100" : "text-neutral-400"
+                    index === activeCommand ? "bg-surface-hover text-fg" : "text-fg-secondary"
                   }`}
                   onMouseDown={(event) => {
                     event.preventDefault();
@@ -618,7 +618,7 @@ export default function Composer() {
                   }}
                 >
                   <span className="font-medium">/{command.name}</span>
-                  <span className="text-neutral-500">{command.description}</span>
+                  <span className="text-fg-muted">{command.description}</span>
                 </button>
               ))
             )}
@@ -627,7 +627,7 @@ export default function Composer() {
         {atOpen ? (
           <div
             data-testid="at-hint"
-            className="absolute bottom-full left-0 mb-2 max-w-sm rounded border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-300 shadow"
+            className="absolute bottom-full left-0 mb-2 max-w-sm rounded border border-line-strong bg-surface-raised px-2 py-1 text-xs text-fg-secondary shadow"
           >
             输入工作区内相对路径，模型会用 read 读取
           </div>
@@ -673,7 +673,7 @@ export default function Composer() {
               void submit();
             }
           }}
-          className="flex-1 resize-none rounded border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm focus:border-neutral-500 disabled:opacity-40"
+          className="flex-1 resize-none rounded border border-line-strong bg-surface px-3 py-2 text-sm focus:border-line-strong disabled:opacity-40"
           placeholder={
             replay.active
               ? "回放中"

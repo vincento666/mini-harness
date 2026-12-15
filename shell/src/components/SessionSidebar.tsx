@@ -15,8 +15,8 @@ import SettingsPanel from "./SettingsPanel";
 const TONE_STYLE: Record<SessionTone, string> = {
   pending: "bg-amber-400",
   running: "bg-sky-400",
-  idle: "bg-neutral-500",
-  ended: "bg-neutral-700",
+  idle: "bg-fg-muted",
+  ended: "bg-line-strong",
 };
 
 const PAGE = 5;
@@ -107,7 +107,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
     <aside
       data-testid="session-sidebar"
       data-open={open}
-      className={`flex w-60 shrink-0 flex-col overflow-y-auto border-r border-neutral-800 bg-neutral-950 ${
+      className={`flex w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface ${
         open
           ? "max-[719px]:fixed max-[719px]:inset-y-0 max-[719px]:left-0 max-[719px]:z-30 max-[719px]:shadow-xl"
           : "max-[719px]:hidden"
@@ -115,7 +115,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
     >
       <div
         data-testid="sidebar-header"
-        className="flex items-center justify-between border-b border-neutral-800 px-2 py-1"
+        className="flex items-center justify-between border-b border-line px-2 py-1"
       >
         <span className="px-1 text-sm font-medium">会话</span>
         <div className="flex items-center">
@@ -159,7 +159,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       {groups.every((group) => group.total === 0) ? (
         <p
           data-testid={sessionsLoaded ? undefined : "sessions-loading"}
-          className="p-3 text-xs text-neutral-500"
+          className="p-3 text-xs text-fg-muted"
         >
           {sessionsLoaded ? "暂无会话" : "正在加载会话…"}
         </p>
@@ -186,16 +186,16 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
               data-testid="session-group"
               data-workspace={group.path ?? ""}
               data-ungrouped={ungrouped ? "true" : undefined}
-              className="group border-b border-neutral-900 p-2"
+              className="group border-b border-line p-2"
             >
-              <div className="flex items-center gap-1">
+              <div className="flex min-h-7 items-center gap-1">
                 <button
                   data-testid={`workspace-select-${group.key}`}
                   data-selected={selected}
                   type="button"
                   title={group.path ?? group.title}
                   className={`flex min-w-0 flex-1 items-center gap-1 px-1 py-1 text-left text-xs ${
-                    selected ? "text-neutral-100" : "text-neutral-500"
+                    selected ? "text-fg" : "text-fg-muted"
                   }`}
                   onClick={() => {
                     selectWorkspace(ungrouped ? null : group.key);
@@ -307,7 +307,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                   {editing.mode === "rename" ? (
                     <input
                       data-testid={`workspace-rename-input-${group.key}`}
-                      className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+                      className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
                       value={draftTitle}
                       onChange={(event) => setDraftTitle(event.target.value)}
                     />
@@ -322,8 +322,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                             type="button"
                             className={`rounded border px-2 py-1 text-xs ${
                               draftPreset === value
-                                ? "border-neutral-400 text-neutral-100"
-                                : "border-neutral-700 text-neutral-400"
+                                ? "border-line-strong text-fg"
+                                : "border-line-strong text-fg-secondary"
                             }`}
                             onClick={() => setDraftPreset(value)}
                           >
@@ -333,7 +333,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                       </div>
                       <input
                         data-testid={`workspace-defaults-model-${group.key}`}
-                        className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs"
+                        className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
                         placeholder="model（留空回落全局默认）"
                         value={draftModel}
                         onChange={(event) => setDraftModel(event.target.value)}
@@ -344,14 +344,14 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     <button
                       data-testid={`workspace-${editing.mode}-save-${group.key}`}
                       type="button"
-                      className="text-xs text-neutral-100"
+                      className="text-xs text-fg"
                       onClick={saveEditing}
                     >
                       保存
                     </button>
                     <button
                       type="button"
-                      className="text-xs text-neutral-500"
+                      className="text-xs text-fg-muted"
                       onClick={() => setEditing(null)}
                     >
                       取消
@@ -372,9 +372,9 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     <li
                       key={session.session_id}
                       data-session-menu-root={session.session_id}
-                      className="group/session rounded bg-neutral-900/50 p-2"
+                      className="group/session rounded bg-surface-raised p-2"
                     >
-                      <div className="flex items-start gap-1">
+                      <div className="flex min-h-7 items-center gap-1">
                         <button
                           data-testid={`session-item-${session.session_id}`}
                           data-session-id={session.session_id}
@@ -383,7 +383,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                           type="button"
                           title={`${badge.label} · ${label}`}
                           className={`flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm ${
-                            isCurrent ? "text-neutral-100" : "text-neutral-400"
+                            isCurrent ? "text-fg" : "text-fg-secondary"
                           }`}
                           onClick={() => {
                             selectSession(session.session_id);
@@ -406,7 +406,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                           {session.turns > 0 ? (
                             <span
                               data-testid={`session-turns-${session.session_id}`}
-                              className="shrink-0 text-xs text-neutral-500"
+                              className="shrink-0 text-xs text-fg-muted"
                             >
                               {session.turns} 轮
                             </span>
@@ -462,14 +462,14 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                       ) : null}
                       <p
                         data-testid={`session-time-${session.session_id}`}
-                        className="pl-4 text-xs text-neutral-600"
+                        className="pl-4 text-xs text-fg-muted"
                       >
                         {relativeTime(session.created_at, Date.now())}
                       </p>
 
                       {session.status !== "ended" && confirming === session.session_id ? (
                         <div data-testid={`delete-confirm-${session.session_id}`} className="pt-2">
-                          <p className="text-xs text-neutral-400">关闭会话（日志仍留在磁盘）？</p>
+                          <p className="text-xs text-fg-secondary">关闭会话（日志仍留在磁盘）？</p>
                           <div className="flex gap-2 pt-1">
                             <button
                               data-testid={`delete-confirm-yes-${session.session_id}`}
@@ -485,7 +485,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                             </button>
                             <button
                               type="button"
-                              className="text-xs text-neutral-500"
+                              className="text-xs text-fg-muted"
                               onClick={() => setConfirming(null)}
                             >
                               取消
@@ -502,7 +502,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 <button
                   data-testid={`group-show-more-${group.key}`}
                   type="button"
-                  className="px-1 pt-1 text-xs text-neutral-500 hover:text-neutral-300"
+                  className="px-1 pt-1 text-xs text-fg-muted hover:text-fg"
                   onClick={() =>
                     setLimits((current) => ({ ...current, [group.key]: limit + PAGE }))
                   }

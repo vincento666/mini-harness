@@ -54,10 +54,10 @@ interface FieldProps {
 function Field({ id, label, value, onChange, placeholder }: FieldProps) {
   return (
     <label className="block space-y-1">
-      <span className="text-xs text-neutral-400">{label}</span>
+      <span className="text-xs text-fg-secondary">{label}</span>
       <input
         data-testid={`field-${id}`}
-        className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm focus:border-neutral-500"
+        className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-sm focus:border-line-strong"
         value={value}
         placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
@@ -154,16 +154,16 @@ export default function NewSessionPanel({ onClose, defaultWorkspaceId }: Props) 
   return (
     <form
       data-testid="new-session-panel"
-      className="space-y-3 border-b border-neutral-800 bg-neutral-900/60 p-3"
+      className="space-y-3 border-b border-line bg-surface-raised p-3"
       onSubmit={(event) => void submit(event)}
     >
       <h2 id="new-session-title" className="text-sm font-medium">自定义新建</h2>
 
       <label className="block space-y-1">
-        <span className="text-xs text-neutral-400">目标分组</span>
+        <span className="text-xs text-fg-secondary">目标分组</span>
         <select
           data-testid="field-target"
-          className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm"
+          className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-sm"
           value={targetId ?? ""}
           onChange={(event) => setTargetId(event.target.value === "" ? null : event.target.value)}
         >
@@ -176,7 +176,7 @@ export default function NewSessionPanel({ onClose, defaultWorkspaceId }: Props) 
         </select>
       </label>
 
-      <p data-testid="target-summary" className="text-xs text-neutral-500">
+      <p data-testid="target-summary" className="text-xs text-fg-muted">
         将使用：{target?.title.trim() || (target === null ? "未分组" : target.path)} ·{" "}
         {PRESET_LABEL[preset]} · {plan.body.model ?? "宿主默认"}
       </p>
@@ -204,8 +204,8 @@ export default function NewSessionPanel({ onClose, defaultWorkspaceId }: Props) 
             onClick={() => setPreset(value)}
             className={`rounded border px-2 py-1 text-xs ${
               preset === value
-                ? "border-neutral-400 text-neutral-100"
-                : "border-neutral-700 text-neutral-400"
+                ? "border-line-strong text-fg"
+                : "border-line-strong text-fg-secondary"
             } disabled:opacity-40`}
           >
             {PRESET_LABEL[value]}
@@ -213,7 +213,7 @@ export default function NewSessionPanel({ onClose, defaultWorkspaceId }: Props) 
         ))}
       </div>
       {!dangerAllowed ? (
-        <p data-testid="preset-full-reason" className="text-xs text-neutral-500">
+        <p data-testid="preset-full-reason" className="text-xs text-fg-muted">
           完全访问需要宿主启动 --allow-danger-full-access 与 --allow-auto-approval
         </p>
       ) : null}
@@ -240,7 +240,7 @@ export default function NewSessionPanel({ onClose, defaultWorkspaceId }: Props) 
       <Field id="model" label="model" value={text.model} onChange={(value) => update("model", value)} />
 
       <details className="space-y-2">
-        <summary className="cursor-pointer text-xs text-neutral-400">高级</summary>
+        <summary className="cursor-pointer text-xs text-fg-secondary">高级</summary>
         <div className="mt-2 space-y-2">
           <Field id="base_url" label="base_url" value={text.base_url} onChange={(value) => update("base_url", value)} />
           <Field id="api_key_env" label="api_key_env" value={text.api_key_env} onChange={(value) => update("api_key_env", value)} />
@@ -268,11 +268,11 @@ export default function NewSessionPanel({ onClose, defaultWorkspaceId }: Props) 
           data-testid="new-session-submit"
           type="submit"
           disabled={disabled}
-          className="rounded bg-neutral-100 px-3 py-1 text-sm font-medium text-neutral-900 disabled:opacity-40"
+          className="rounded bg-fg px-3 py-1 text-sm font-medium text-surface disabled:opacity-40"
         >
           创建
         </button>
-        <button type="button" className="text-sm text-neutral-400" onClick={onClose}>
+        <button type="button" className="text-sm text-fg-secondary" onClick={onClose}>
           取消
         </button>
       </div>

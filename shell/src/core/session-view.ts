@@ -1,4 +1,5 @@
 import type { EventRecord } from "./events";
+import { currentPermission } from "./permission";
 import { derivePhase, type PhaseView } from "./phases";
 
 export type SessionTone = "pending" | "running" | "idle" | "ended";
@@ -120,13 +121,15 @@ export function deriveSessionHeader(
   const workspace = text(payload.workspace) ?? text(session?.workspace);
   const title = text(session?.title) ?? (id === "" ? "会话" : id.slice(0, ID_LENGTH));
   const status = session?.status ?? "idle";
+  // 权限以最后一条带 approval 的 turn/start 为准，不读创建快照（ADR-0067）。
+  const permission = currentPermission(records);
   return {
     title,
     shortId: id.slice(0, ID_LENGTH),
     workspace,
     model: selectionLabel(currentSelection(records)),
-    approval: text(payload.approval),
-    sandbox: text(payload.sandbox),
+    approval: permission?.approval ?? null,
+    sandbox: permission?.sandbox ?? null,
     badge: sessionBadge(status, derivePhase(records, decidedApprovals)),
   };
 }

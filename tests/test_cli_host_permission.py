@@ -336,6 +336,33 @@ def test_switching_to_auto_skips_the_approval(tmp_path: Path) -> None:
         _stop(process)
 
 
+def test_resume_without_the_flag_fails_loud(tmp_path: Path) -> None:
+    """最后一条轮记录是危险档而重启宿主没给开关：resume 是 INVALID_ARGUMENT，不静默降档。"""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    session_id: str
+    client, process = _start(tmp_path, "--allow-danger-full-access", "--allow-auto-approval")
+    try:
+        session_id = _create_session(client, workspace, _mock_fixture(tmp_path))
+        switched = _permission(
+            client, session_id, {"sandbox": "danger-full-access", "approval": "auto"}
+        )
+        assert switched.status_code == 200, switched.text
+        _send(client, session_id)
+    finally:
+        client.close()
+        _stop(process)
+
+    client, process = _start(tmp_path)
+    try:
+        resumed = client.post(f"/sessions/{session_id}/resume", headers=_headers())
+        assert resumed.status_code == 400, resumed.text
+        assert resumed.json()["error"]["code"] == "INVALID_ARGUMENT"
+    finally:
+        client.close()
+        _stop(process)
+
+
 def test_resume_restores_the_last_turn_permission(tmp_path: Path) -> None:
     """resume 取最后一条带 `approval` 的 `turn/start`，不回落创建快照。"""
     workspace = tmp_path / "workspace"
