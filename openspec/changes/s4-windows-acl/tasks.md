@@ -31,8 +31,8 @@
 
 ## 5. 接线（不属本 change 的写域）
 
-- [ ] 5.1 S3 合入后由集成任务改 `write_deny.py` 的 `win32` 分支（函数内 import，避免成环）并更新
-      `tests/test_write_deny.py` 的平台选择断言；本 change 因此**不归档**
+- [x] 5.1 S3 合入后由集成任务改 `write_deny.py` 的 `win32` 分支（函数内 import，避免成环）并更新
+      `tests/test_write_deny.py` 的平台选择断言；本 change 因此**不归档**（已由 `88ad9fcc` 完成）
 
 ## 6. 收尾（change 末尾固定）
 

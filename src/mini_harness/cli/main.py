@@ -225,8 +225,11 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
         "--os-write-deny",
         action="store_true",
         help=(
-            "给 bash 子进程加一层 OS 文件写拒绝：只允许写工作区、系统临时目录与 /dev/null。"
-            "默认关；开启时启动期探针不通过就退出 2（Windows 与未装 bwrap 的 Linux 不可用）。"
+            "给 bash 子进程加一层 OS 沙箱：Windows 走 AppContainer，macOS 走 Seatbelt，"
+            "Linux 走 bwrap（需部署安装）。只允许写工作区、系统临时目录与 /dev/null；"
+            "macOS 与 Linux 上还默认遮读 ~/.ssh 等敏感目录并拒绝出站网络"
+            "（目前没有 CLI opt-in，要联网只能由进程内的 provider API 完成）。"
+            "默认关；开启时启动期探针不通过就退出 2。"
         ),
     )
     parser.add_argument("--yes", action="store_true")
