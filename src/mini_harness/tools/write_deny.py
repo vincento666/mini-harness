@@ -2,6 +2,10 @@
 
 它只回答一件事：把一条 shell 命令包成什么 argv。进程仍由 `CommandRunner` 起，
 收容仍走 M15a；platform 差异集中在这一个可注入的缝里，测试可以注入 fake 而不真起沙箱。
+
+S3 起同一层还负责**敏感路径读隔离**：`--os-write-deny` 开启时，`bash` 子进程读不到
+`SENSITIVE_HOME_PATHS` 列出的家目录路径。开关名仍是 `--os-write-deny`（改名会动 CLI 与
+日志契约），语义扩张记在 ADR-0069。
 """
 
 from __future__ import annotations
@@ -23,6 +27,16 @@ LINUX_BWRAP = "bwrap"
 
 # Seatbelt 的最小 profile：探针只证明 sandbox-exec 能起进程；实跑用 workspace 的可写根。
 _MACOS_PROBE_PROFILE = "(version 1)(allow default)(deny file-write*)"
+
+# 读隔离清单：家目录下相对路径。`~/.gitconfig` 故意不在清单里——遮蔽它会让 `git`
+# 丢掉用户名/邮箱与 `insteadOf`，而它不是凭据（ADR-0069）。
+SENSITIVE_HOME_PATHS = (
+    ".ssh",
+    ".config/minihns",
+    ".aws",
+    ".kube",
+    ".docker",
+)
 
 
 class WriteDenyProvider(Protocol):
@@ -59,13 +73,28 @@ def writable_roots(workspace: Path) -> list[str]:
     return roots
 
 
-def _macos_profile(roots: list[str]) -> str:
+def sensitive_read_paths(home: Path | None = None) -> list[str]:
+    """读隔离清单的绝对路径：只收**存在的目录**（不存在的不必遮蔽）。
+
+    清单只由家目录与固定相对路径派生，模型入参与客户端参数扩展不了它；`home` 只为测试注入，
+    生产路径永远是 `Path.home()`。每个路径先 realpath——Seatbelt 匹配解析后的路径，bwrap 的
+    挂载点也必须与子进程看到的同一个解析结果。
+    """
+    base = Path.home() if home is None else home
+    return [os.path.realpath(base / rel) for rel in SENSITIVE_HOME_PATHS if (base / rel).is_dir()]
+
+
+def _macos_profile(roots: list[str], masked: list[str]) -> str:
     allow = " ".join(f'(subpath "{sbpl_quote(root)}")' for root in roots)
+    # SBPL 后写的规则覆盖先写的：deny 必须排在 `(allow default)` 之后。
+    # 每个路径单列一条规则，不把多个 filter 塞进同一句（多 filter 的结合语义不直观）。
+    deny_reads = "".join(f'(deny file-read* (subpath "{sbpl_quote(path)}"))\n' for path in masked)
     return (
         "(version 1)\n"
         "(allow default)\n"
         "(deny file-write*)\n"
         f'(allow file-write* {allow} (literal "/dev/null"))\n'
+        f"{deny_reads}"
     )
 
 
@@ -90,12 +119,12 @@ class MacSeatbeltWriteDeny:
         executable = shutil.which(MACOS_SANDBOX_EXEC)
         if executable is None:
             raise SandboxUnavailable(f"找不到 {MACOS_SANDBOX_EXEC}：OS 写拒绝不可用")
-        profile = _macos_profile(writable_roots(workspace))
+        profile = _macos_profile(writable_roots(workspace), sensitive_read_paths())
         return ConfinedCommand(argv=[executable, "-p", profile, "/bin/sh", "-c", command])
 
 
 class LinuxBwrapWriteDeny:
-    """Linux：只读根 + 工作区可写绑定 + 私有 PID 命名空间。"""
+    """Linux：只读根 + 工作区可写绑定 + 私有 PID 命名空间 + 敏感路径 tmpfs 遮蔽。"""
 
     def __init__(self, bwrap: str | None = None) -> None:
         self._bwrap = bwrap
@@ -129,7 +158,7 @@ class LinuxBwrapWriteDeny:
     def probe(self) -> None:
         executable = self._required()
         completed = subprocess.run(
-            [executable, *self._flags(), "--", "/bin/true"],
+            [executable, *self._flags(), *self._mask_flags(), "--", "/bin/true"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             check=False,
@@ -137,6 +166,17 @@ class LinuxBwrapWriteDeny:
         if completed.returncode != 0:
             detail = completed.stderr.decode("utf-8", errors="replace").strip()
             raise SandboxUnavailable(f"{LINUX_BWRAP} 探针失败：{detail}")
+
+    def _mask_flags(self) -> list[str]:
+        """敏感路径的读隔离：在只读根之上叠一个空 tmpfs，``cat`` 到的是「不存在」。
+
+        遮蔽放在工作区 `--bind` **之后**：即使工作区恰好落在某个敏感路径里，也以遮蔽为准
+        （ADR-0069 记了这项取舍）。
+        """
+        flags: list[str] = []
+        for path in sensitive_read_paths():
+            flags.extend(["--tmpfs", path])
+        return flags
 
     def confine(self, command: str, workspace: Path) -> ConfinedCommand:
         executable = self._required()
@@ -148,6 +188,7 @@ class LinuxBwrapWriteDeny:
                 "--bind",
                 root,
                 root,
+                *self._mask_flags(),
                 "--",
                 "/bin/sh",
                 "-c",
@@ -157,7 +198,10 @@ class LinuxBwrapWriteDeny:
 
 
 class UnavailableWriteDeny:
-    """没有实现后端的平台（Windows）：探针与包装都 fail closed。"""
+    """没有实现后端的平台（Windows）：探针与包装都 fail closed。
+
+    Windows 的读隔离（受限令牌 / ACL）是 S4 的待裁决项，本层不承诺；ADR-0069 已记。
+    """
 
     def probe(self) -> None:
         raise SandboxUnavailable("当前平台没有实现 OS 写拒绝后端")

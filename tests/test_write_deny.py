@@ -40,6 +40,27 @@ LINUX = sys.platform.startswith("linux")
 BWRAP = shutil.which("bwrap")
 # 可写根包含系统临时目录，所以「工作区之外」必须选一个不在临时区的位置。
 OUTSIDE_BASE = Path("/private/var/tmp") if MACOS else Path("/var/tmp")
+# 读隔离清单按「钉值」写死，不引用实现里的常量：实现少遮一项时这一份必须红。
+MASKED_HOME_PATHS = (".ssh", ".config/minihns", ".aws", ".kube", ".docker")
+
+
+def _fake_home(workspace: Path) -> Path:
+    """伪造家目录：五个敏感目录各放一份哨兵，另放 `.gitconfig` 与工作区可见文件。
+
+    家目录故意放在工作区里面——遮蔽必须压过工作区绑定，否则「工作区恰好覆盖敏感路径」就成了绕过口。
+    """
+    home = workspace / "home"
+    for rel in MASKED_HOME_PATHS:
+        target = home / rel
+        target.mkdir(parents=True)
+        (target / "secret").write_text(f"SECRET-{rel}\n", encoding="utf-8")
+    (home / ".gitconfig").write_text("[user]\n\tname = sentinel-identity\n", encoding="utf-8")
+    (workspace / "visible.txt").write_text("workspace-visible\n", encoding="utf-8")
+    return home
+
+
+def _realpath_home(home: Path, rel: str) -> str:
+    return os.path.realpath(home / rel)
 
 
 @dataclass
@@ -248,6 +269,7 @@ def test_sbpl_quote_escapes_backslash_and_quote() -> None:
     assert sbpl_quote('a"b\\c') == 'a\\"b\\\\c'
 
 
+@pytest.mark.skipif(not MACOS, reason="Seatbelt 只在 macOS 上可用")
 def test_seatbelt_profile_lists_exactly_the_writable_roots(tmp_path: Path) -> None:
     provider = MacSeatbeltWriteDeny()
     confined = provider.confine("true", tmp_path)
@@ -285,6 +307,42 @@ def test_missing_bwrap_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
         provider.probe()
     with pytest.raises(SandboxUnavailable):
         provider.confine("true", Path("."))
+
+
+def test_seatbelt_profile_denies_reads_of_the_masked_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _fake_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/sandbox-exec")
+
+    profile = MacSeatbeltWriteDeny().confine("true", tmp_path).argv[2]
+
+    for rel in MASKED_HOME_PATHS:
+        assert f'(deny file-read* (subpath "{sbpl_quote(_realpath_home(home, rel))}"))' in profile
+    assert "(allow default)" in profile
+    # 读拒绝必须排在 `(allow default)` 之后，否则后写的 allow 会把它盖掉。
+    assert profile.index("(allow default)") < profile.index("(deny file-read*")
+    assert ".gitconfig" not in profile
+
+
+def test_bwrap_masks_the_sensitive_home_paths_with_tmpfs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _fake_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+
+    argv = LinuxBwrapWriteDeny(bwrap="/usr/bin/bwrap").confine("true", tmp_path).argv
+
+    masked = [argv[index + 1] for index, token in enumerate(argv) if token == "--tmpfs"]
+    assert masked[0] == "/tmp"
+    assert masked[1:] == [_realpath_home(home, rel) for rel in MASKED_HOME_PATHS]
+    assert str(home / ".gitconfig") not in argv
+    # 遮蔽压过工作区绑定：工作区恰好覆盖敏感路径时也不能把它放出来。
+    last_bind = max(index for index, token in enumerate(argv) if token == "--bind")
+    first_mask = argv.index(_realpath_home(home, MASKED_HOME_PATHS[0])) - 1
+    assert argv[first_mask] == "--tmpfs"
+    assert last_bind < first_mask
 
 
 @pytest.mark.skipif(not MACOS, reason="Seatbelt 只在 macOS 上可用")
@@ -379,6 +437,66 @@ def test_bwrap_confines_writes_on_linux(tmp_path: Path) -> None:
     )
     assert denied.exit_code != 0
     assert not outside.exists()
+
+
+# 读隔离的真实行为脚本：每条都把退出码打进 stdout，判据只读这串文本。
+_READ_ISOLATION_SCRIPT = (
+    'cat home/.ssh/secret 2>/dev/null; echo "ssh_rc=$?";'
+    ' echo "ssh_listing=$(ls -A home/.ssh | wc -l)";'
+    ' cat home/.aws/secret 2>/dev/null; echo "aws_rc=$?";'
+    ' cat home/.gitconfig; echo "git_rc=$?";'
+    ' cat visible.txt; echo "visible_rc=$?"'
+)
+
+
+def _assert_read_isolation(result: CommandResult) -> None:
+    assert result.exit_code == 0
+    output = result.output
+    # 敏感路径：读不到，目录看起来是空的。
+    assert "SECRET-.ssh" not in output
+    assert "ssh_rc=1" in output
+    assert "ssh_listing=0" in output
+    assert "SECRET-.aws" not in output
+    assert "aws_rc=1" in output
+    # 不在清单里的 `.gitconfig` 与工作区文件读得到。
+    assert "sentinel-identity" in output
+    assert "git_rc=0" in output
+    assert "workspace-visible" in output
+    assert "visible_rc=0" in output
+
+
+@pytest.mark.skipif(not (LINUX and BWRAP), reason="需要 Linux 上的 bwrap")
+def test_bwrap_hides_sensitive_paths_and_keeps_the_workspace_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _fake_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    provider = LinuxBwrapWriteDeny()
+    provider.probe()
+    runner = PosixCommandRunner(write_deny=provider)
+
+    result = _run(
+        runner, _READ_ISOLATION_SCRIPT, tmp_path, sandbox="workspace-write", os_write_deny=True
+    )
+
+    _assert_read_isolation(result)
+
+
+@pytest.mark.skipif(not MACOS, reason="Seatbelt 只在 macOS 上可用")
+def test_seatbelt_hides_sensitive_paths_and_keeps_the_workspace_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _fake_home(tmp_path)
+    monkeypatch.setenv("HOME", str(home))
+    provider = MacSeatbeltWriteDeny()
+    provider.probe()
+    runner = PosixCommandRunner(write_deny=provider)
+
+    result = _run(
+        runner, _READ_ISOLATION_SCRIPT, tmp_path, sandbox="workspace-write", os_write_deny=True
+    )
+
+    _assert_read_isolation(result)
 
 
 def test_default_provider_on_this_platform_is_probe_safe() -> None:
