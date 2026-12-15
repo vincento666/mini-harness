@@ -33,6 +33,7 @@ FROZEN_ROUTES: tuple[tuple[str, str, int, str | None], ...] = (
     ("DELETE", f"/sessions/{MISSING_ID}", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/messages", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/model", 404, "SESSION_NOT_FOUND"),
+    ("POST", f"/sessions/{MISSING_ID}/permission", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/commands", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/cancel", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/resume", 404, "SESSION_NOT_FOUND"),

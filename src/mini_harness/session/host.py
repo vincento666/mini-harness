@@ -26,9 +26,11 @@ from mini_harness.events import (
 )
 from mini_harness.goals import GoalRound
 from mini_harness.loop import (
+    APPROVAL_MODES,
     ENTRY_HOST,
     PROVIDER_NAMES,
     PROVIDER_PRESETS,
+    SANDBOX_LEVELS,
     STOP_MODEL_COMPLETED,
     STOP_REASONS,
     ProviderEndpoint,
@@ -40,6 +42,7 @@ from mini_harness.loop import (
     settle_turn,
     start_session,
 )
+from mini_harness.loop.settings import ApprovalMode, SandboxLevel
 from mini_harness.provider.contract import Provider
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
@@ -462,6 +465,67 @@ def select_model(
     )
 
 
+# 会话内权限切换端点只认这两个键：显式两条轴，路径 / 密钥 / OS 开关一律不由客户端报。
+PERMISSION_KEYS = frozenset({"sandbox", "approval"})
+
+
+@dataclass(frozen=True)
+class PermissionAxes:
+    """解析后的围栏两条轴（进程内）；等下一个轮边界装进 `settings`。"""
+
+    sandbox: SandboxLevel
+    approval: ApprovalMode
+
+
+def select_permission(
+    state: HostState,
+    handle: HostSession,
+    body: Mapping[str, object],
+) -> PermissionAxes | Failure:
+    """校验 → 查词表 → 查能力门控 → 写 `handle.pending_permission`。
+
+    任何失败只返回 `Failure`：`pending_permission` 与 `env.settings` 都不动。
+    """
+    unknown = set(body) - PERMISSION_KEYS
+    if unknown:
+        extra = ", ".join(sorted(str(key) for key in unknown))
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"权限端点只接受 sandbox 与 approval：多了 {extra}",
+            EXIT_INVALID_ARGUMENT,
+        )
+    sandbox = body.get("sandbox")
+    if not isinstance(sandbox, str) or sandbox not in SANDBOX_LEVELS:
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"sandbox 只接受 {' / '.join(SANDBOX_LEVELS)}",
+            EXIT_INVALID_ARGUMENT,
+        )
+    approval = body.get("approval")
+    if not isinstance(approval, str) or approval not in APPROVAL_MODES:
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"approval 只接受 {' / '.join(APPROVAL_MODES)}",
+            EXIT_INVALID_ARGUMENT,
+        )
+    # 能力门控与创建会话同源：许可只在宿主启动期给，客户端不能自报。
+    if sandbox == "danger-full-access" and not state.allow_danger_full_access:
+        return Failure(
+            "PERMISSION_UNAVAILABLE",
+            "sandbox: danger-full-access 需要服务器启动时显式给 --allow-danger-full-access",
+            EXIT_INVALID_ARGUMENT,
+        )
+    if approval == "auto" and not state.allow_auto_approval:
+        return Failure(
+            "PERMISSION_UNAVAILABLE",
+            "approval: auto 需要服务器启动时显式给 --allow-auto-approval",
+            EXIT_INVALID_ARGUMENT,
+        )
+    selected = PermissionAxes(sandbox=sandbox, approval=approval)
+    handle.pending_permission = selected
+    return selected
+
+
 @dataclass
 class HostSession:
     """一个会话的全部运行时句柄：一个 env、一个队列、一个取消事件、一组审批 future。"""
@@ -491,6 +555,8 @@ class HostSession:
     title: str | None = None
     # 已建好、等下一个轮边界装上的模型选择（design §2）；切换不落事件（ADR-0065）。
     pending: PendingSelection | None = None
+    # 已校验、等下一个轮边界装上的围栏两条轴（design §2）；同上，切换不落事件（ADR-0067）。
+    pending_permission: PermissionAxes | None = None
 
     @property
     def last_seq(self) -> int:
@@ -776,22 +842,30 @@ def _adopt_title(handle: HostSession, content: str, title: str | None) -> None:
 
 
 def _apply_pending(handle: HostSession) -> None:
-    """把待生效的模型选择装到会话环境上：只换 `Provider` 与该轮的窗口，不重建组件。
+    """把待生效的模型选择与权限装上：只换 `Provider`、窗口与两条轴，不重建组件。
 
-    在 `create_task` 之前调用，所以正在跑的轮整轮仍用旧 provider（design §2）。
+    在 `create_task` 之前调用，所以正在跑的轮整轮仍用旧值（design §2）。
     """
     pending, handle.pending = handle.pending, None
-    if pending is None:
+    permission, handle.pending_permission = handle.pending_permission, None
+    settings = handle.settings
+    env = handle.env
+    if pending is not None:
+        settings = replace(
+            env.settings,
+            provider_name=pending.provider_name,
+            endpoint=pending.endpoint,
+            window=pending.window,
+            reserve=pending.reserve,
+            fixture=pending.fixture,
+        )
+        env = replace(env, provider=pending.provider, settings=settings)
+    if permission is not None:
+        settings = replace(settings, sandbox=permission.sandbox, approval=permission.approval)
+        env = replace(env, settings=settings)
+    if settings is handle.settings:
         return
-    settings = replace(
-        handle.env.settings,
-        provider_name=pending.provider_name,
-        endpoint=pending.endpoint,
-        window=pending.window,
-        reserve=pending.reserve,
-        fixture=pending.fixture,
-    )
-    handle.env = replace(handle.env, provider=pending.provider, settings=settings)
+    handle.env = env
     handle.settings = settings
 
 
@@ -1007,6 +1081,20 @@ def _reassemble_session(
             "fixture",
         ):
             value = last_request.payload.get(key)
+            if value is not None:
+                restored[key] = value
+    # 权限以「最后一条带 approval 的 turn/start」为准（design §4）：`session/start` 只是兜底。
+    last_turn = next(
+        (
+            record
+            for record in reversed(records)
+            if record.type == "turn/start" and isinstance(record.payload.get("approval"), str)
+        ),
+        None,
+    )
+    if last_turn is not None:
+        for key in ("sandbox", "approval"):
+            value = last_turn.payload.get(key)
             if value is not None:
                 restored[key] = value
     prepared = assemble(

@@ -58,6 +58,7 @@ from mini_harness.session.host import (
     resume_session,
     run_command,
     select_model,
+    select_permission,
     shutdown,
     submit_message,
     visible_skills,
@@ -257,6 +258,7 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "SESSION_NOT_FOUND": (404, "SESSION_NOT_FOUND"),
     "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
+    "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
     "INTERNAL": (500, "INTERNAL"),
 }
@@ -378,6 +380,7 @@ class HostServer:
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/messages", self._post_message)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/model", self._post_model)
+        router.add_post(f"{SESSIONS_PATH}/{{session_id}}/permission", self._post_permission)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/commands", self._post_command)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/cancel", self._cancel_session)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/resume", self._resume_session)
@@ -707,6 +710,28 @@ class HostServer:
                     "window": selected.window,
                     "reserve": selected.reserve,
                 },
+                "applies": "next_turn",
+                "cursor": handle.last_seq,
+            }
+        )
+
+    async def _post_permission(self, request: web.Request) -> web.Response:
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None or handle.status == SESSION_ENDED:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        if not isinstance(body, dict):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        selected = select_permission(self._state, handle, body)
+        if isinstance(selected, Failure):
+            return _failure_response(selected)
+        return web.json_response(
+            {
+                "permission": {"sandbox": selected.sandbox, "approval": selected.approval},
                 "applies": "next_turn",
                 "cursor": handle.last_seq,
             }
