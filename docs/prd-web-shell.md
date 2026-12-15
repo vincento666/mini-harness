@@ -74,7 +74,7 @@ v1 用户只有一个：开发者本人（单 owner，可多设备/标签页）�
 - **S1 派活**：一句话任务 → 壳建会话 → 目标自动分轮续跑 → 人在旁看轮次推进，随时插话。
 - **S2 审阅**：审批卡弹出 → 看 diff / 命令 → approve/deny；围栏错误（写前必读、越界路径）可视化呈现。
 - **S3 应答**：`ask_user` 问题卡 → 直接在卡片里回答，答案作为人类轮写回日志。
-- **S4 回看**：历史会话列表 → 打开续聊（resume）或只读回放事件时间线。
+- **S4 回看**：历史会话列表 → 打开顶层已结束会话即自动续聊（resume）；恢复失败回退只读历史，子代理子会话只读查看，并可看事件时间线。
 - **S5 管账**：看当前会话 token 消耗、窗口占用、记忆注入了什么 topic。
 
 ### 2.3 非目标（明确不做）
@@ -202,7 +202,7 @@ WorkBuddy（截图两份）、Codex、Trae 的大众产品形态提炼出七条�
 - 顶部「新会话」（主按钮，见 F2）。⟪DSH⟫ **按工作区新建**：当前上下文是一个**工作区**（= 一个目录 + 它自己的默认值，§4.7），主按钮零表单在该工作区下建会话，只问一句任务；落点是**最后一次选中的工作区**（选中态跨刷新保留），从未选中或没有自建工作区时落「未分组」组（请求体不传 `workspace`）。旁边的「自定义…」仍打开全字段面板。
 - 会话列表数据源 `GET /sessions`（启动扫描的磁盘索引 + 活句柄），按 **工作区** 两级展示（⟪DSH⟫ Group by = Workspace 默认；mini 的工作区 = 目录路径 + 壳侧标题 + 工作区默认值），未归类会话归「未分组」组（⟪DSH⟫ Ungrouped，恒排最后；**没有任何按钮**——无「＋」、无「…」菜单，点组头 = 取消选中工作区，见 §4.7.3）；工作区组头 = 文件夹图标 + 标题（空取路径末段），**不可折叠**；组内按 `created_at` 倒序；每组首屏 5 条 + 「显示更多」（每次 +5，不持久化）。
 - 每项：单行 28px（最小高度 28px、`padding: 0 6px`、4px 圆角）：状态点、标题、相对时间与会话菜单同槽互换（静置只显时间；hover / `focus-within` / 菜单打开时同一槽位显示 24×24 `…` 菜单按钮，行底 `--surface-hover`）；`turns` 徽标已移除，轮/步计数只在 composer 卡下统计行展示。⟪DSH⟫ **状态点语义与优先级**：待决交互（琥珀点：等审批 / 等回答）＞运行中（蓝点）＞空闲/已结束（灰点）；hover 显示完整状态文案（无障碍同文案）。**待决态只对当前会话可判**：`GET /sessions` 没有 `pendingInteraction` 字段，非当前会话只按 `running` / `idle` / `ended` 显示，不得伪造（宿主扩展记 B 账）。
-- ⟪DSH⟫ **子会话收纳**：`depth > 0` 的委派子会话不占主列表，缩进挂在父行下、点击进只读视图（M12 父子字段现成）；父行在子会话运行时继承运行指示。
+- ⟪DSH⟫ **子会话收纳**：`depth > 0` 的委派子会话不占主列表，缩进挂在父行下、点击进只读查看（不自动 resume，见 F13；M12 父子字段现成）；父行在子会话运行时继承运行指示。
 - ⟪DSH⟫ **占位新会话**：刚建好还没发首条消息的会话渲染为占位行（无时间戳、无菜单），首条消息落地后才成为正常行。
 - 底部：免责文案「内容由 AI 生成，请核实重要信息」（token 计量已移到 composer 输入卡下方的统计行，见 F12）。
 
@@ -466,7 +466,7 @@ type WorkspaceState = {
   - **权限预设（v0.8 修 D1）**：围栏是两条独立轴——`sandbox ∈ read-only / workspace-write / danger-full-access` 与 `approval ∈ ask / auto`，`POST /sessions` 收两个独立字段。面板给**具名预设**映射双字段：「标准」= workspace-write + ask（默认）、「只读」= read-only + ask、「完全访问」= danger-full-access + auto（= WorkBuddy「允许完全访问」toggle 的严肃版：red button + 二次确认；⟪DSH⟫ 确认弹窗须**勾选知情项才启用确认键**，cancel/Escape/遮罩点击都不提交；服务端 `allow_*` 开关未开时请求被拒，UI 报错呈现）；「高级」展开可单独改两轴（⟪DSH⟫ 权限预设目录经 `session.permissions` / `session.setPermission` RPC 投影 `PermissionOption`，boot 默认 workspace-write + ask；一手：repo `da0d9842537f` archived feature note 2026-07-23 + `packages/client/ui-permission-presets`；初稿误锚 `dsh-agent-preset` standard.patch.yml 已纠，见复核 M1）。预设合法性以 `/health` capabilities 事前预判（OQ16），不靠 400 事后才知道；
   - 高级：`max_steps` / `window` / `reserve` / `append_system_prompt` / `fixture`。
 - 删除：`DELETE` 前二次确认（会话日志仍留在磁盘，删除只是关句柄——文案如实写「关闭会话」）。
-- 历史打开（v0.8 修 D2）：**同进程**已结束会话 = `POST /resume` → 直接续聊（WorkBuddy 语义：打开即继续）；**跨重启**的磁盘索引会话依赖 `host-history-access`（A④/OQ15）：只读回放走只读 events 端点、续聊走索引重装配 resume。该 change 落地前，UI 对跨重启会话置「仅工件可看」禁用态并明示原因，**不得静默 404**；只读回放走 F13。
+- 历史打开（v0.8 修 D2；v0.17 去掉只读回放态）：打开 `status=ended` 且 `depth=0` 的顶层会话 SHALL 自动 `POST /resume`（同进程句柄与跨重启索引重装配同一路径，打开即续聊，不出现「只读回放」徽标、只读条或「继续此会话」按钮）；恢复失败显示按 `code` 分类的 `resume-error` 与「重试」，并回退 `/history/events?from=0` 展示历史（不显示「回放完成」终态）；`depth > 0` 的子代理子会话只读查看，只走 `/history/events?from=0`、不自动 resume。只读历史走 F13。
 - 判据：429 `TOO_MANY_SESSIONS`、404、409 `SESSION_BUSY`、INVALID_ARGUMENT（未知字段/类型错）均有明确文案。
 
 ### F3 对话画布：基线、投影与分页（P0）
@@ -568,7 +568,7 @@ type WorkspaceState = {
 - ⟪DSH⟫ **渲染意图分类**：按工具名归入 terminal（bash）/ read / diff（write/edit）/ search（memory·search）/ generic；未注册的工具名落通用卡、结果文本兜底——新增工具不崩版。生命周期四态（运行中/成功/失败/中断）只来自冻结的 `tool/call`+`tool/result` 事件切片。
 - 结果态：成功（退出码 0）/ 失败（非零退出码或错误码，红色但**同等可见**）/ 取消；截断徽标（`bash` 输出超限时与 CLI 同口径提示）。
 - 特殊卡：`memory` 工具卡显示 topic 与 8 KiB/4096 B 预算压力徽标；`subagent` 委派卡见下条。
-- ⟪DSH⟫ **子代理呈现位形——对齐 DSH 固定栏目式，不学 Trae 内嵌流**：① 画布内 `subagent` 工具卡折叠行显示目标摘要 + 耗时 + 子会话 id，展开显示**子会话最终文本**（`tool/result` 的 content 即子会话的 `_final_text`，天然可显示）；② 会话头有**子代理目录**（该父会话的子会话清单，带 status），点击跳只读视图；③ 侧栏不重复列子会话（§4.2）。**不进 v1**：Trae 式父画布内嵌子会话实时流——子会话是独立日志，`/events` 只对活句柄开，看子会话要 resume（会动日志），须先立只读 events 访问（OQ13）。
+- ⟪DSH⟫ **子代理呈现位形——对齐 DSH 固定栏目式，不学 Trae 内嵌流**：① 画布内 `subagent` 工具卡折叠行显示目标摘要 + 耗时 + 子会话 id，展开显示**子会话最终文本**（`tool/result` 的 content 即子会话的 `_final_text`，天然可显示）；② 会话头有**子代理目录**（该父会话的子会话清单，带 status），点击跳只读查看（不自动 resume）；③ 侧栏不重复列子会话（§4.2）。**不进 v1**：Trae 式父画布内嵌子会话实时流——子会话是独立日志，`/events` 只对活句柄开，看子会话要 resume（会动日志），须先立只读 events 访问（OQ13）。
 - 判据：每一种已注册工具至少有一种渲染样例（fixture 驱动）；失败卡不比成功卡矮。
 
 ### F7 审批卡与问答卡（P0）
@@ -633,7 +633,7 @@ type WorkspaceState = {
 
 ### F13 轨迹与事件视图（P0 时间线；P1 轨迹导航）
 
-- 依赖：durable 事件全量（**无游标** `/events` 首连已取；`/history/events?from=0` 用于只读回放，宿主 `?from` 排他、`from=0` 不用于活流）；**已结束会话（含跨重启）的只读回放依赖 `host-history-access`（A④/OQ15）**，落地前仅同进程活/已结束句柄可回放。
+- 依赖：durable 事件全量（**无游标** `/events` 首连已取；`/history/events?from=0` 用于子代理子会话只读查看与自动恢复失败回退，宿主 `?from` 排他、`from=0` 不用于活流）；**只读历史访问依赖 `host-history-access`（A④/OQ15）**；顶层已结束会话默认自动 resume，不再单列「只读回放」态。
 - P0「事件时间线」：会话体第二视图 tab（⟪DSH⟫ view ring 形态），按 seq 一条一行（seq / 类型 / 摘要），点击展开 JSON payload；类型筛选器。
 - P1「轨迹导航」（⟪DSH⟫ developer tools 形态）：**Turn·Step 结构化导航**的事件树 + 顶部指标 chips（总时长 / 轮数 / 工具调用数）；工具行内联 `tool/call` 参数 JSON → `tool/result` 摘要，点行进 F6 工具详情。
 - 这是**可观测性（不变量 F）的产品化**，也是壳的开发者视图与 UAT 证据工具；**仍不做**「复制全文」按钮。**v0.14 起允许原始事件日志下载**：账单面板提供「导出事件日志 JSONL」，由 `/history/events?from=0` 全量重建 durable 事件（非宿主文件拷贝、不打包附件）；逐条查看与批量导出并存。
@@ -848,7 +848,7 @@ type WorkspaceState = {
 | `GET …/projections/todos` | Todo 面板兜底拉取（SSE 帧主、REST 兜底） |
 | `GET …/events?snapshot&from` | 画布数据主干（F3/F4/F13/F14；仅活句柄） |
 | `GET\|HEAD …/artifacts/{path}` | 工件/文件只读浏览（F10，✅ `host-artifact-read`） |
-| `GET …/history/events?from` | 已结束会话只读回放（OQ15，✅ `host-history-access`） |
+| `GET …/history/events?from` | 子代理子会话只读查看与自动恢复失败回退历史（OQ15，✅ `host-history-access`） |
 
 ## 附录 C：与 WorkBuddy 截图的逐区对照
 
