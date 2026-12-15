@@ -216,10 +216,7 @@ class LinuxBwrapWriteDeny:
 
 
 class UnavailableWriteDeny:
-    """没有实现后端的平台（Windows）：探针与包装都 fail closed。
-
-    Windows 的读隔离（受限令牌 / ACL）是 S4 的待裁决项，本层不承诺；ADR-0069 已记。
-    """
+    """没有实现后端的平台：探针与包装都 fail closed。"""
 
     def probe(self) -> None:
         raise SandboxUnavailable("当前平台没有实现 OS 写拒绝后端")
@@ -240,4 +237,10 @@ def write_deny_provider_for(
         return MacSeatbeltWriteDeny(allow_network=allow_network)
     if name.startswith("linux"):
         return LinuxBwrapWriteDeny(allow_network=allow_network)
+    if name == "win32":
+        # 函数内 import 不是风格问题：`write_deny_windows` 反过来 import 本模块的
+        # `ConfinedCommand`，模块级 import 会成环（本模块此时还没定义它）。
+        from mini_harness.tools.write_deny_windows import WindowsAppContainerWriteDeny
+
+        return WindowsAppContainerWriteDeny()
     return UnavailableWriteDeny()

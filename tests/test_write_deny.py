@@ -38,6 +38,7 @@ from mini_harness.tools.write_deny import (
     sbpl_quote,
     write_deny_provider_for,
 )
+from mini_harness.tools.write_deny_windows import WindowsAppContainerWriteDeny
 from tool_harness import dispatch_call, run_fixture_session
 
 MACOS = sys.platform == "darwin"
@@ -257,7 +258,7 @@ def test_a_failed_probe_rejects_startup_before_the_log(tmp_path: Path) -> None:
 def test_platform_selection_fails_closed_outside_macos_and_linux() -> None:
     assert isinstance(write_deny_provider_for("darwin"), MacSeatbeltWriteDeny)
     assert isinstance(write_deny_provider_for("linux"), LinuxBwrapWriteDeny)
-    assert isinstance(write_deny_provider_for("win32"), UnavailableWriteDeny)
+    assert isinstance(write_deny_provider_for("win32"), WindowsAppContainerWriteDeny)
     with pytest.raises(SandboxUnavailable):
         UnavailableWriteDeny().probe()
 
@@ -650,4 +651,4 @@ def test_default_provider_on_this_platform_is_probe_safe() -> None:
     elif LINUX:
         assert isinstance(provider, LinuxBwrapWriteDeny)
     else:  # pragma: no cover - Windows 专属
-        assert isinstance(provider, UnavailableWriteDeny)
+        assert isinstance(provider, WindowsAppContainerWriteDeny)
