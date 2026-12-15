@@ -107,40 +107,58 @@ def test_default_command_runner_matches_the_platform() -> None:
         assert runner.info.id == "runner/posix"
 
 
+# 该丢的名字：四种旧词根、六类补上的漏网名（凭据/认证/证书/PAT/kube 配置/SSH agent 套接字）、
+# 以及 `MINIHNS_` 前缀。每条都单独列出来，避免「某个词根其实没进正则」被别名掩盖。
+_DROPPED_ENV_NAMES = (
+    "OPENROUTER_API_KEY",
+    "GITHUB_TOKEN",
+    "DB_PASSWORD",
+    "MY_SECRET",
+    "lowercase_token",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "DOCKER_AUTH_CONFIG",
+    "GITHUB_PAT",
+    "KUBECONFIG",
+    "SSH_AUTH_SOCK",
+    "AZURE_CLIENT_CERTIFICATE",
+    "MINIHNS_HOME",
+    "MINIHNS_SESSION_TOKEN",
+)
+
+# 该留的名字与**值**：子进程拿到的必须逐字相同。后三个是词边界的反例——
+# 子串匹配会把它们连坐丢掉，而它们跟凭据毫无关系。
+_KEPT_ENV_VALUES = {
+    "VISIBLE_MARKER": "kept",
+    "MONKEY": "banana",
+    "KEYSTONE": "kept",
+    "TOKENIZERS_PARALLELISM": "false",
+    "HOME": "/tmp/minihns-home",
+    "LANG": "C.UTF-8",
+}
+
+_DROPPED_ENV_VALUE = "should-not-leak"
+
+
 def _seed_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """把两类变量同时摆进父进程环境：该丢的与该留的。"""
-    for name in (
-        "OPENROUTER_API_KEY",
-        "GITHUB_TOKEN",
-        "DB_PASSWORD",
-        "MY_SECRET",
-        "lowercase_token",
-        "MINIHNS_HOME",
-        "MINIHNS_SESSION_TOKEN",
-    ):
-        monkeypatch.setenv(name, "should-not-leak")
-    monkeypatch.setenv("VISIBLE_MARKER", "kept")
+    for name in _DROPPED_ENV_NAMES:
+        monkeypatch.setenv(name, _DROPPED_ENV_VALUE)
+    for name, value in _KEPT_ENV_VALUES.items():
+        monkeypatch.setenv(name, value)
 
 
 def test_subprocess_env_drops_sensitive_names_and_keeps_the_rest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """口径是「名字」：四种词根不区分大小写、`MINIHNS_` 前缀，其余原样保留。"""
+    """口径是「名字里的独立片段」：词根不区分大小写、`MINIHNS_` 前缀，其余原样保留。"""
     _seed_environment(monkeypatch)
 
     env = subprocess_env()
 
-    for name in (
-        "OPENROUTER_API_KEY",
-        "GITHUB_TOKEN",
-        "DB_PASSWORD",
-        "MY_SECRET",
-        "lowercase_token",
-        "MINIHNS_HOME",
-        "MINIHNS_SESSION_TOKEN",
-    ):
+    for name in _DROPPED_ENV_NAMES:
         assert name not in env
-    assert env["VISIBLE_MARKER"] == "kept"
+    for name, value in _KEPT_ENV_VALUES.items():
+        assert env[name] == value
     assert env["PATH"] == os.environ["PATH"]
 
 
@@ -157,14 +175,14 @@ async def test_bash_child_process_does_not_see_sensitive_environment(
     )
 
     assert result.exit_code == 0
-    assert "OPENROUTER_API_KEY" not in result.output
-    assert "GITHUB_TOKEN" not in result.output
-    assert "DB_PASSWORD" not in result.output
-    assert "MY_SECRET" not in result.output
-    assert "lowercase_token" not in result.output
-    assert "MINIHNS_" not in result.output
-    assert "VISIBLE_MARKER=kept" in result.output
-    assert "PATH=" in result.output
+    # 逐行断言：名字前面必须是换行，`LD_LIBRARY_PATH=` 之类的后缀同名项满足不了 `\nPATH=`。
+    lines = f"\n{result.output}"
+    for name in _DROPPED_ENV_NAMES:
+        assert f"\n{name}=" not in lines
+    assert f"\n{_DROPPED_ENV_VALUE}\n" not in lines
+    for name, value in _KEPT_ENV_VALUES.items():
+        assert f"\n{name}={value}\n" in lines
+    assert "\nPATH=" in lines
 
 
 class _PassthroughProvider:
