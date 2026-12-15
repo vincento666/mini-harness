@@ -201,7 +201,7 @@
 - Observation: 场次排队前先问「代理有没有同等的观察通道」——hover 用 `getComputedStyle`/`boundingBox`、可访问名用 `aria-label` 都能代跑；媒体模拟、亚秒取样、精确手势仍要人跑。**环境没预检比场次排错更贵**：host 的 `--fixture` 按 host cwd 解析，路径错时表现成产品 400，代理会把环境缺陷判成产品缺陷。
 - Evidence: `docs/verification/shell-v3-message-render-uat.md` 的 U3.1/U5.2/U7.1 未判定行；`docs/verification/shell-v4-workspaces-uat.md`（D1/D2 复验与 fixture 修正记录）
 - Executor: `shell/playwright.config.ts`
-- Reconfirmed: `docs/verification/shell-v4-workspaces-uat.md`、`docs/verification/shell-v5-permission-and-layout-uat.md`（初判两项 FAIL 都是观察方式错：在无按钮的「未分组」组头找菜单、没展开收起的轮就找围栏卡——手册要写前置与展开动作）
+- Reconfirmed: `docs/verification/shell-v4-workspaces-uat.md`、`docs/verification/shell-v5-permission-and-layout-uat.md`（初判两项 FAIL 都是观察方式错：在无按钮的「未分组」组头找菜单、没展开收起的轮就找围栏卡——手册要写前置与展开动作；`docs/verification/shell-v6-visual-alignment-uat.md`（首轮 3 FAIL 均为独立代理实测抓到的实现缺陷——遮罩关闭回焦、chip 全名 title、嵌套子行 Esc 冒泡，修后各落组件/E2E 判据）
 - Next use: propose 时给每个 UAT 场次标执行者；跑之前先自测一条「零表单新建」的 201，再开始计判决；手册把「先建分组 / 先展开本轮过程」写成可机械执行的步骤。
 
 ### L-196 折叠列表会让旧会话从 E2E 视野里消失，定位旧会话前必须先展开

@@ -7,7 +7,14 @@
 - 地址：`http://127.0.0.1:19541/`（首轮）、`http://127.0.0.1:19542/`（修复后复验）；页面 token 存 `localStorage["minihns.web.token"]`
 - 前置：两轮均先 `cd shell && npm run build` 重建 `shell/dist`（当前工作树）；首轮另跑 `cd shell && npm run typecheck && npm run test` 通过（76 files / 522 tests）；逐场脚本与原始 JSON 证据在 `/tmp/uat-v6/`（首轮）与 `/tmp/uat-v6-re/`（复验）
 
-| 场 | 操作 | 观察点 | 判决 | 证据 |
+## 交付前证据审计（Attention）
+
+- **执行与判决独立性**：首轮执行与判决为独立 UAT 代理（非实现者），实现方未改写首轮证据；三项 FAIL 修复后由同一独立代理在新 host/web 实测复验并改判，过程与原始数值均留在 `docs/verification/` 与 `/tmp/uat-v6*`。
+- **证据等级**：U1–U9 均为「跑到」——真实 host + `minihns web` + Playwright Chromium 实测 DOM、焦点与计算样式；U6 的 reduced-motion 由 Playwright `emulateMedia` 跑到；无「推到」级结论。真实端点另见 `docs/verification/shell-v6-visual-alignment-real-endpoint.md`（OpenRouter `qwen/qwen3.8-27b`，9/9 检查 PASS）。
+- **未决风险**：本机执行外层沙箱时，Python 全量 pytest 有 7 例依赖嵌套 `sandbox-exec` 的 OS 写拒绝测试不可用（1530 passed / 7 failed），`git diff --name-only main...HEAD -- src/` 为空、`src/` 零改动；完整脱沙箱回归需外部环境复核。该限制不影响上表壳侧观察。
+- **结论**：U1–U9 最终 9 PASS / 0 FAIL / 0 PWF；首轮 3 项实现缺陷已修并各有组件/E2E 判据（变异 M10–M12 全杀）。
+
+| 场 | 操作 | 观察点 | 判决 | 原始证据 |
 |---|---|---|---|---|
 | U1 | 打开壳，看侧栏标题行齿轮图标；点设置 | `gear` 是带齿齿轮（不是太阳 / 星芒）；设置是**单层**居中浮窗（一个 dialog、右上角一个关闭图标，无第二个「关闭」文字按钮）；打开瞬间焦点落在关闭图标上；Esc / 点遮罩都能关；Tab 首尾回绕不出浮窗；焦点回 `settings-open`；侧栏高度与滚动不变 | PASS | 修复后复验（19532/19542，重建 dist）：`settings-open` 24×24、aria-label/title=设置；svg 16×16、`viewBox=0 0 16 16`、stroke=currentColor、stroke-width=1.5，1 条齿形 path + `circle(8,8,r=2)`。dialog count=1（`settings-dialog`、aria-modal=true、aria-labelledby=settings-title），中心 (640,450)=1280×900 视口中心；`settings-panel` role/aria-modal 均 null、padding 四边 0px、border 四边 0px；`dialog-close`=1、`settings-close`=0、无文字「关闭」按钮；打开即 activeElement=`dialog-close`。**点遮罩 (5,450) 与 (5,5) 均关闭且焦点回 `settings-open`（activeTag=BUTTON）**；Esc、`dialog-close` 关闭亦均回焦 `settings-open`。Tab 12 个可聚焦元素：从末尾 `dialog-close` 回绕首 `profile-add`，循环 12 步回 `dialog-close` 再进 `profile-add`；Shift+Tab 从首回 `dialog-close`，全程 inDialog=true。侧栏 height/scrollHeight/scrollTop 打开前/中/后均 900/900/0；遮罩关闭期间 `/api` 请求增量 0（首轮 FAIL 点已修复）。 |
 | U2 | 看 composer | 一个圆角输入卡：输入文字在卡内上方（无独立框线），底行左侧权限 chip、右侧模型 chip + 圆形发送 / 停止；卡下有一行低对比统计文字（轮/步 · 速率 · 合计 tok · 缓存 % · ◷占用%）；统计行在卡下方而非上方 | PASS | `composer-card`：radius 8px、border 1px、bg `rgb(255,255,255)`=`--surface`、padding-top 8px、padding 其余 0、gap/row-gap 12px、overflow visible。`composer-input`：四边 border 0px、bg transparent、min-height 36px、font 14px、line-height 24px、padding 4px 8px 0 14px、width 974=卡内容宽、bottom 813 ≤ `.composer-tools` top 825。`.composer-tools`：container-type=inline-size、justify-content=space-between、align-items=center、gap 8px、padding 4px 8px 8px；x 坐标 permission 261 < model 1093 < send 1187；两 chip 高 28px；send 32×32、border-radius 9999px、aria-label/title=发送；运行中 `composer-stop` 32×32、radius 9999px、aria-label/title=停止。`usage-bar` top 870 ≥ card bottom 870、font 12px、color `rgb(102,102,102)`=`--fg-muted`、font-variant-numeric=tabular-nums、padding 1px 8px；usage 夹具显示「1 轮 1 步 · 380 tok · 缓存 57.1% · ◷38%」，accounting 夹具显示「2 轮 2 步 · 思考 4 tok/s · 正文 3 tok/s · 60 tok · 缓存 0.0% · ◷0%」（`usage-turns`/`usage-steps`/`usage-rate`/`usage-total`/`usage-cache-hit`/`usage-occupancy-percent` 锚点齐全）。修复后回归通过（见文末复验 4）。 |
