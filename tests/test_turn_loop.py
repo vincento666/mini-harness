@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import stat
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -63,6 +64,35 @@ async def test_single_turn_writes_the_expected_event_sequence(tmp_path: Path) ->
     ]
     assert outcome.stop_reason == "MODEL_COMPLETED"
     assert outcome.steps == 1
+
+
+async def test_turn_start_records_the_permission_axes_in_effect_for_that_turn(
+    tmp_path: Path,
+) -> None:
+    """权限是每轮真相：`turn/start` 记该轮实际用的两条轴，切换后新轮记新值、旧记录不变。"""
+    log, env = build_session_env(
+        tmp_path,
+        "s-permission",
+        FixtureProvider(entries=[DONE, DONE]),
+        registry=ToolRegistry(),
+        sandbox="workspace-write",
+        approval="ask",
+    )
+
+    assert start_session(prompt="跑一轮", entry=ENTRY_RUN, env=env) is None
+    first = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=asyncio.Event())
+    # 轮边界换设置由宿主在下一轮开始前完成；这里照同一条规则换掉会话设置。
+    env = replace(env, settings=replace(env.settings, sandbox="read-only", approval="ask"))
+    second = await run_turn(
+        env=env, turn_id="s2", first_step_index=first.steps + 1, cancel=asyncio.Event()
+    )
+    assert end_session(env=env, stop_reason=second.stop_reason, steps=second.steps) is None
+
+    starts = [record.payload for record in read_events(log.path) if record.type == "turn/start"]
+    assert starts == [
+        {"turn_id": "s1", "sandbox": "workspace-write", "approval": "ask"},
+        {"turn_id": "s2", "sandbox": "read-only", "approval": "ask"},
+    ]
 
 
 async def test_model_request_records_the_selection_used_for_the_step(tmp_path: Path) -> None:

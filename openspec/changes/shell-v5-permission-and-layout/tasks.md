@@ -4,19 +4,19 @@
 
 ## 1. `turn/start` 携带当轮权限（seam ① 回合循环 + ④ 日志）
 
-- [ ] 1.1 `turn/start` payload 追加 `sandbox` / `approval`，值取自该轮实际的 `env.settings`；先红 → 转绿
-- [ ] 1.2 旧日志（`turn/start` 无这两字段）`fold` / `replay` / 壳投影结果不变；先红 → 转绿
+- [x] 1.1 `turn/start` payload 追加 `sandbox` / `approval`，值取自该轮实际的 `env.settings`；先红 → 转绿
+- [x] 1.2 旧日志（`turn/start` 无这两字段）`fold` / `replay` / 壳投影结果不变；先红 → 转绿
 
 判据：同一会话切换后两轮 `turn/start` 的两字段不同；旧记录缺字段不报错、不补默认。
 
 ## 2. 宿主端点（seam ⑥ CLI 黑盒，真实 host 子进程）
 
-- [ ] 2.1 `POST /sessions/{id}/permission` 成功路径：返回 `{permission:{sandbox,approval}, applies:"next_turn", cursor}`；同路径 `GET` 是 405；先红 → 转绿
-- [ ] 2.2 失败路径：不存在/已结束 → 404 `SESSION_NOT_FOUND`；缺键、词表外取值、多余键、非对象 → 400 `INVALID_ARGUMENT`；`danger-full-access` 无开关、`auto` 无开关 → 400 `PERMISSION_UNAVAILABLE`；失败后下一条消息仍用旧权限、`last_seq` 不变；先红 → 转绿
-- [ ] 2.3 生效边界：切换后下一条消息的轮用新权限；运行中切换不打断当前轮；两次切换后者胜；切换本身不写 durable 记录；先红 → 转绿
-- [ ] 2.4 围栏真的变了：`read-only` 下 `write` 是 `DENIED_BY_FENCE` / `error/fence`；`auto` 下 `write` 直接 `OK` 且没有 `approval/request`；先红 → 转绿
-- [ ] 2.5 resume 恢复：切到新权限并跑完一轮 → 宿主重启 → resume → 下一轮 `turn/start` 仍是新权限（取最后一条带 `approval` 的 `turn/start`）；先红 → 转绿
-- [ ] 2.6 冻结面判据：seam ⑥ 的硬编码端点清单补上 `POST /sessions/{id}/permission`；先红 → 转绿
+- [x] 2.1 `POST /sessions/{id}/permission` 成功路径：返回 `{permission:{sandbox,approval}, applies:"next_turn", cursor}`；同路径 `GET` 是 405；先红 → 转绿
+- [x] 2.2 失败路径：不存在/已结束 → 404 `SESSION_NOT_FOUND`；缺键、词表外取值、多余键、非对象 → 400 `INVALID_ARGUMENT`；`danger-full-access` 无开关、`auto` 无开关 → 400 `PERMISSION_UNAVAILABLE`；失败后下一条消息仍用旧权限、`last_seq` 不变；先红 → 转绿
+- [x] 2.3 生效边界：切换后下一条消息的轮用新权限；运行中切换不打断当前轮；两次切换后者胜；切换本身不写 durable 记录；先红 → 转绿
+- [x] 2.4 围栏真的变了：`read-only` 下 `write` 是 `DENIED_BY_FENCE` / `error/fence`；`auto` 下 `write` 直接 `OK` 且没有 `approval/request`；先红 → 转绿
+- [x] 2.5 resume 恢复：切到新权限并跑完一轮 → 宿主重启 → resume → 下一轮 `turn/start` 仍是新权限（取最后一条带 `approval` 的 `turn/start`）；先红 → 转绿
+- [x] 2.6 冻结面判据：seam ⑥ 的硬编码端点清单补上 `POST /sessions/{id}/permission`；先红 → 转绿
 
 ## 3. 壳 core：当前权限派生（node 环境）
 

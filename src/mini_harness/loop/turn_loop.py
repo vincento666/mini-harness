@@ -1232,7 +1232,16 @@ async def run_turn(
             "revision": goal_round.goal.revision,
             "round": goal_round.round,
         }
-    opening: list[tuple[str, dict[str, Any]]] = [("turn/start", {"turn_id": turn_id})]
+    opening: list[tuple[str, dict[str, Any]]] = [
+        (
+            "turn/start",
+            {
+                "turn_id": turn_id,
+                "sandbox": env.settings.sandbox,
+                "approval": env.settings.approval,
+            },
+        )
+    ]
     if user_message is not None:
         source: dict[str, Any] = (
             {"kind": "user"} if message_source is None else dict(message_source)

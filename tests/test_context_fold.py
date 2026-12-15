@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -338,6 +339,21 @@ def test_a_user_message_folds_into_the_conversation_in_seq_order() -> None:
         ("user", "第二条输入"),
         ("assistant", "回答二"),
     ]
+
+
+def test_turn_start_without_permission_fields_is_readable_history() -> None:
+    """旧日志的 `turn/start` 只有 `turn_id`：折叠结果与带权限字段时逐点相同。"""
+    legacy = [*_one_turn_events()]
+    with_permission = [
+        record
+        if record.type != "turn/start"
+        else replace(
+            record, payload={**record.payload, "sandbox": "workspace-write", "approval": "ask"}
+        )
+        for record in legacy
+    ]
+
+    assert fold(legacy).messages == fold(with_permission).messages
 
 
 def _one_step_inside_a_turn() -> list[EventRecord]:
