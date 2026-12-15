@@ -240,19 +240,19 @@ export const useAppStore = create<AppState>((set, get) => {
     };
 
     const entry = get().sessions.find((item) => item.session_id === sessionId);
+    if ((entry?.depth ?? 0) > 0) {
+      // 子代理子会话：只读查看（不按 status 分流），不自动 /resume。
+      void (async () => {
+        try {
+          await replayHistory(sessionId, { signal: controller.signal, onFrame, onConnection });
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          if (error instanceof UnauthorizedError) onUnauthorized();
+        }
+      })();
+      return;
+    }
     if (entry?.status === "ended") {
-      if (entry.depth > 0) {
-        // 子代理子会话：保持只读查看，不自动 /resume。
-        void (async () => {
-          try {
-            await replayHistory(sessionId, { signal: controller.signal, onFrame, onConnection });
-          } catch (error) {
-            if (controller.signal.aborted) return;
-            if (error instanceof UnauthorizedError) onUnauthorized();
-          }
-        })();
-        return;
-      }
       // 顶层已结束会话：打开即自动续聊；失败退回历史回放（不置回放终态）。
       void (async () => {
         const result = await get().resumeSession(sessionId);
@@ -867,6 +867,9 @@ export const useAppStore = create<AppState>((set, get) => {
 
   async resumeSession(sessionId) {
     if (get().currentSessionId !== sessionId) return "no-session";
+    if ((get().sessions.find((item) => item.session_id === sessionId)?.depth ?? 0) > 0) {
+      return "no-session";
+    }
     // 统计里的「在途」按会话记：同一会话切走再切回也复用同一任务，绝不发第二个 POST。
     const existing = resumeTasks.get(sessionId);
     if (existing !== undefined) {

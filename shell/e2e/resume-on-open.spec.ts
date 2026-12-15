@@ -104,9 +104,12 @@ test("打开已结束会话自动恢复：无需按钮直接续聊", async ({ pa
 
   await page.getByTestId("composer-input").fill("继续任务");
   await page.getByTestId("composer-send").click();
-  await expect(
-    page.getByTestId("message-row").filter({ hasText: "你好，我是 mock 回答。" }),
-  ).toBeVisible({ timeout: 15_000 });
+  // 续聊发送必须真的落到新的一轮：消息行数 2 → 3，且新用户消息可见。
+  await expect(page.getByTestId("message-row")).toHaveCount(3, { timeout: 15_000 });
+  await expect(page.getByTestId("message-row").filter({ hasText: "继续任务" })).toBeVisible();
+  expect(
+    calls.filter((call) => call === `POST /api/sessions/${sessionId}/messages`),
+  ).toHaveLength(1);
 });
 
 test("自动恢复失败按 code 显示文案并回退历史，重试成功后可用", async ({ page, request }) => {
@@ -195,4 +198,34 @@ test("子代理子会话只读查看：不自动恢复，只走 history/events",
   expect(calls.some((call) => call.includes("/resume"))).toBe(false);
   expect(calls).toContain(`GET /api/sessions/${STATIC_CHILD}/history/events?from=0`);
   expect(calls.some((call) => call.includes(`/api/sessions/${STATIC_CHILD}/events`))).toBe(false);
+});
+
+test("自动恢复返回 SESSION_NOT_FOUND：显示找不到、画布为空且不崩溃", async ({ page, request }) => {
+  const sessionId = await seed(request, `${process.cwd()}/.e2e-resume/ws-missing`);
+  await runTurn(request, sessionId, "会消失的问题");
+  await close(request, sessionId);
+
+  // 模拟日志已从磁盘消失：resume 与历史回退端点都 404 SESSION_NOT_FOUND。
+  const notFound = async (route: import("@playwright/test").Route) => {
+    await route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { code: "SESSION_NOT_FOUND", detail: "会话不存在" } }),
+    });
+  };
+  await page.route(`**/api/sessions/${sessionId}/resume`, notFound);
+  await page.route(`**/api/sessions/${sessionId}/history/events*`, notFound);
+
+  await open(page, sessionId);
+  await expect(page.getByTestId("resume-error")).toHaveText("宿主里找不到这个会话", {
+    timeout: 15_000,
+  });
+  await expect(page.getByTestId("message-row")).toHaveCount(0);
+  await expect(page.getByTestId("canvas-current")).toBeVisible();
+  await expect(page.getByTestId("composer-input")).toBeDisabled();
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "会话已结束");
+  await expect(page.getByTestId("resume-retry")).toBeVisible();
+  await expect(page.getByTestId("readonly-badge")).toHaveCount(0);
+  await expect(page.getByTestId("composer-ended")).toHaveCount(0);
+  await expect(page.getByTestId("composer-resume")).toHaveCount(0);
 });

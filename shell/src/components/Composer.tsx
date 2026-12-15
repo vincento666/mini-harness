@@ -123,7 +123,9 @@ export default function Composer() {
   const status = sessionEntry?.status;
   const running = status === "running";
   const ended = status === "ended";
-  const childReadOnly = ended && (sessionEntry?.depth ?? 0) > 0;
+  const childReadOnly = (sessionEntry?.depth ?? 0) > 0;
+  const readonly = ended || childReadOnly;
+  const readonlyReason = childReadOnly ? "子代理会话（只读查看）" : "会话已结束";
 
   // 当前选择来自 durable 记录；已受理未落地的那一条盖在上面，并标注「待下一轮生效」。
   const appliedSelection = currentSelection(projection.records);
@@ -165,7 +167,7 @@ export default function Composer() {
   const fullAllowed =
     health?.capabilities?.allow_danger_full_access === true &&
     health?.capabilities?.allow_auto_approval === true;
-  const permissionLocked = replay.active || ended;
+  const permissionLocked = replay.active || readonly;
 
   async function pickPermission(mode: Preset) {
     setMenu(null);
@@ -230,7 +232,7 @@ export default function Composer() {
   async function submit() {
     const text = value.trim();
     setAtDismissed(true);
-    if (text === "" || ended || currentSessionId === null) return;
+    if (text === "" || readonly || currentSessionId === null) return;
     if (text.startsWith("/")) {
       const result = await runCommand(text);
       if (result === "done" || result === "queued") {
@@ -313,7 +315,7 @@ export default function Composer() {
           {interactionError}
         </p>
       ) : null}
-      {pending !== null && !ended ? (
+      {pending !== null && !readonly ? (
         <div
           data-testid={pending.kind === "approval" ? "approval-bar" : "question-bar"}
           data-id={pending.id}
@@ -471,7 +473,7 @@ export default function Composer() {
           data-testid="composer-input"
           rows={3}
           value={value}
-          disabled={ended || replay.active}
+          disabled={readonly || replay.active}
           onChange={(event) => {
             const next = event.target.value;
             updateDraft(next, event.target.selectionStart, event.target.selectionEnd);
@@ -511,13 +513,13 @@ export default function Composer() {
           placeholder={
             replay.active
               ? "回放中"
-              : ended
-                ? childReadOnly
-                  ? "子代理会话（只读查看）"
-                  : resuming
+              : childReadOnly
+                ? "子代理会话（只读查看）"
+                : ended
+                  ? resuming
                     ? "正在恢复会话…"
                     : "会话已结束"
-                : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
+                  : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
           }
         />
         </div>
@@ -531,8 +533,8 @@ export default function Composer() {
           aria-label={`权限：${permissionLabel(shownPermission)}`}
           disabled={permissionLocked}
           title={
-            ended
-              ? `会话已结束：无法切换权限（权限：${permissionLabel(shownPermission)}）`
+            readonly
+              ? `${readonlyReason}：无法切换权限（权限：${permissionLabel(shownPermission)}）`
               : `权限：${permissionLabel(shownPermission)}`
           }
           className={CHIP_CLASS}
@@ -608,10 +610,10 @@ export default function Composer() {
           aria-haspopup="menu"
           aria-expanded={modelOpen}
           aria-label={`模型：${modelLabel}`}
-          disabled={replay.active || ended}
+          disabled={replay.active || readonly}
           title={
-            ended
-              ? `会话已结束：无法切换模型（模型：${modelLabel}）`
+            readonly
+              ? `${readonlyReason}：无法切换模型（模型：${modelLabel}）`
               : `模型：${modelLabel}`
           }
           className={CHIP_CLASS}
@@ -683,7 +685,7 @@ export default function Composer() {
             </div>
           </Popover>
         ) : null}
-        {ended ? null : running ? (
+        {readonly ? null : running ? (
           <IconButton
             testId="composer-stop"
             label={cancelling ? "正在取消" : "停止"}

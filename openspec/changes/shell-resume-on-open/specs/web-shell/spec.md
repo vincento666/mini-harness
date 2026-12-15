@@ -26,8 +26,8 @@
 
 #### Scenario: 子代理子会话不自动恢复
 
-- **WHEN** 点击 `depth > 0` 的已结束子会话
-- **THEN** 壳不发 `POST /resume`，只走 `/history/events?from=0` 的只读查看（见「子代理呈现与父会话目录」）
+- **WHEN** 点击 `depth > 0` 的子会话（无论 `status`）
+- **THEN** 壳不发 `POST /resume`，只走 `/history/events?from=0` 的只读查看（见「子代理呈现与父会话目录」）；`resumeSession` 对该会话也返回 `no-session` 且不发请求
 
 ## MODIFIED Requirements
 
@@ -89,7 +89,7 @@
 
 ### Requirement: 活会话发送与排队
 
-Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions/{id}/messages` 或 `/commands`）。非空普通发送 SHALL 走 `POST /api/sessions/{id}/messages`：`202` 且无 `queued` 时立即显示乐观用户气泡；`202` 且 `queued: true` 时 SHALL 显示「已排队」并保留草稿可见性；`409 SESSION_BUSY` 时 SHALL 显示「上一条还在跑」并保留草稿，MUST NOT 清空输入。durable `user/message` 到达后 SHALL 按 `seq` 收口，乐观气泡不得最终重复。Enter SHALL 发送、Shift+Enter SHALL 换行、Cmd/Ctrl+Enter SHALL 与 Enter 等价。草稿 SHALL 按会话保留并在切换会话、审批/问答接管后恢复。会话 `ended`（自动恢复中、恢复失败或子代理只读查看）或轨迹回放时 Composer SHALL 禁用并把原因写进 placeholder（自动恢复中「正在恢复会话…」、恢复失败「会话已结束」、子代理只读查看「子代理会话（只读查看）」、轨迹回放「回放中」）；审批/问答接管期间 SHALL 复用禁用姿态并把原因写进 placeholder，MUST NOT 用弹窗报错。已结束会话的自动恢复与错误提示见「已结束会话打开即自动恢复」。会话 `running` 时 SHALL 显示停止按钮（语义见「取消、跨会话草稿与命令面板」）。
+Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions/{id}/messages` 或 `/commands`）。非空普通发送 SHALL 走 `POST /api/sessions/{id}/messages`：`202` 且无 `queued` 时立即显示乐观用户气泡；`202` 且 `queued: true` 时 SHALL 显示「已排队」并保留草稿可见性；`409 SESSION_BUSY` 时 SHALL 显示「上一条还在跑」并保留草稿，MUST NOT 清空输入。durable `user/message` 到达后 SHALL 按 `seq` 收口，乐观气泡不得最终重复。Enter SHALL 发送、Shift+Enter SHALL 换行、Cmd/Ctrl+Enter SHALL 与 Enter 等价。草稿 SHALL 按会话保留并在切换会话、审批/问答接管后恢复。会话 `ended`（自动恢复中、恢复失败）、子代理子会话（`depth > 0`，只读查看）或轨迹回放时 Composer SHALL 禁用并把原因写进 placeholder（自动恢复中「正在恢复会话…」、恢复失败「会话已结束」、子代理只读查看「子代理会话（只读查看）」、轨迹回放「回放中」）；审批/问答接管期间 SHALL 复用禁用姿态并把原因写进 placeholder，MUST NOT 用弹窗报错。已结束会话的自动恢复与错误提示见「已结束会话打开即自动恢复」。会话 `running` 时 SHALL 显示停止按钮（语义见「取消、跨会话草稿与命令面板」）。
 
 #### Scenario: 空白不发
 
@@ -106,19 +106,14 @@ Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions
 - **WHEN** 服务端返回 `409 SESSION_BUSY`
 - **THEN** 显示「上一条还在跑」，输入内容仍在 Composer 中
 
-#### Scenario: 不可发送用 placeholder
+#### Scenario: 只读与失败态占位说明禁用原因
 
-- **WHEN** 当前没有选中会话
-- **THEN** 输入区禁用，placeholder 写「先新建或选择一个会话」，不弹窗
-
-#### Scenario: 已结束会话占位说明禁用原因
-
-- **WHEN** 当前会话为 `ended` 的子代理子会话，或自动恢复失败中 / 恢复在途的顶层会话
-- **THEN** `composer-input` 禁用且 placeholder 分别为「子代理会话（只读查看）」「会话已结束」「正在恢复会话…」；不出现 `composer-ended` 只读条或 `composer-resume` 按钮
+- **WHEN** 当前会话为子代理子会话（`depth > 0`，无论 `status`），或自动恢复在途 / 恢复失败的顶层已结束会话
+- **THEN** `composer-input` 禁用且 placeholder 分别为「子代理会话（只读查看）」「正在恢复会话…」「会话已结束」；不出现 `composer-ended` 只读条或 `composer-resume` 按钮；无选中会话时不渲染 Composer（空态由 `canvas-empty` 表达）
 
 ### Requirement: 子代理呈现与父会话目录
 
-`subagent` 工具调用 SHALL 渲染为专用工具卡：折叠行显示任务摘要（`tool/call.arguments.task` 首行）、耗时与状态；展开显示 `tool/result.content`（子会话最终文本）或失败原因。子代理会话 MUST NOT 出现在左栏（S0 已定），父会话头 SHALL 提供「子代理」目录：数据来自 `GET /api/sessions` 中 `parent_session_id` 等于当前会话 id 的条目，显示标题与状态，点击 SHALL 打开该子会话的只读查看：只走 `GET /api/sessions/{id}/history/events?from=0`，MUST NOT 对其自动 `POST /resume`、MUST NOT 对其发 `/messages`、`/cancel` 或变更类请求；只读查看不渲染 `readonly-badge`、`composer-ended` 或 `composer-resume`，composer SHALL 禁用且 placeholder 为「子代理会话（只读查看）」。运行中的子会话不在 `/sessions` 中（宿主收尾才登记），目录 MUST NOT 伪造运行中条目；S1 MUST NOT 提供父画布内嵌实时流，也 MUST NOT 从工具事件推断子会话 id。
+`subagent` 工具调用 SHALL 渲染为专用工具卡：折叠行显示任务摘要（`tool/call.arguments.task` 首行）、耗时与状态；展开显示 `tool/result.content`（子会话最终文本）或失败原因。子代理会话 MUST NOT 出现在左栏（S0 已定），父会话头 SHALL 提供「子代理」目录：数据来自 `GET /api/sessions` 中 `parent_session_id` 等于当前会话 id 的条目，显示标题与状态，点击 SHALL 打开该子会话的只读查看：只走 `GET /api/sessions/{id}/history/events?from=0`，MUST NOT 对其自动 `POST /resume`、MUST NOT 对其发 `/messages`、`/cancel` 或变更类请求；只读查看只按 `depth > 0` 判定（不依赖 `status`），即使列表条目非 `ended` 也 MUST NOT 走活流或放开发送；只读查看不渲染 `readonly-badge`、`composer-ended` 或 `composer-resume`，composer SHALL 禁用且 placeholder 为「子代理会话（只读查看）」，模型与权限控件同样禁用并给出只读原因。运行中的子会话不在 `/sessions` 中（宿主收尾才登记），目录 MUST NOT 伪造运行中条目；S1 MUST NOT 提供父画布内嵌实时流，也 MUST NOT 从工具事件推断子会话 id。
 
 #### Scenario: 子代理卡显示最终文本
 
@@ -317,7 +312,7 @@ composer SHALL 显示当前会话的模型选择，并提供切换入口。显�
 
 切换入口 SHALL 是 composer 工具行里的模型控件（`data-testid="model-select"`），下拉项来自 `Settings.profiles`；当前选择命中某条档案（`provider` 与 `model` 相等）时该项高亮。没有任何档案时，下拉 SHALL 只显示当前模型并给出「到设置里添加模型配置」的提示，MUST NOT 伪造候选或回落到宿主默认。选中档案后壳 SHALL 发 `POST /api/sessions/{id}/model`，请求体带该档案的 `provider` / `model` / `base_url` / `api_key_env` / `window` / `reserve`，空值 MUST NOT 出现，`proxy` MUST NOT 出现（出口是宿主启动期事实）。切换 MUST NOT 发 `POST /api/sessions`、MUST NOT 新建或重建会话、MUST NOT 清空画布、草稿或回放状态、MUST NOT 改写工作区默认值。
 
-请求成功（2xx）后，控件 SHALL 显示「<新模型> · 待生效」（`data-testid="model-pending"`），直到该会话出现一条带新 `provider` 与 `model` 的 `model/request` 才去掉；MUST NOT 在请求返回时把新模型当作已生效。请求失败（`MODEL_UNAVAILABLE` / `INVALID_ARGUMENT`）SHALL 显示人话错误、保留原选择，MUST NOT 回落、MUST NOT 自动重试、MUST NOT 修改本地档案。`status === "ended"` 的会话（自动恢复中、恢复失败或子代理只读查看）SHALL 禁用该控件，`title` 写「会话已结束：无法切换模型（模型：<全名>）」。会话 `running` 时控件 SHALL 保持可用（切换在下一轮生效），MUST NOT 因此取消当前轮。
+请求成功（2xx）后，控件 SHALL 显示「<新模型> · 待生效」（`data-testid="model-pending"`），直到该会话出现一条带新 `provider` 与 `model` 的 `model/request` 才去掉；MUST NOT 在请求返回时把新模型当作已生效。请求失败（`MODEL_UNAVAILABLE` / `INVALID_ARGUMENT`）SHALL 显示人话错误、保留原选择，MUST NOT 回落、MUST NOT 自动重试、MUST NOT 修改本地档案。`status === "ended"` 的会话（自动恢复中、恢复失败）或子代理子会话（`depth > 0`，只读查看）SHALL 禁用该控件；顶层已结束会话 `title` 写「会话已结束：无法切换模型（模型：<全名>）」，子代理子会话 `title` 写「子代理会话（只读查看）：无法切换模型（模型：<全名>）」。会话 `running` 时控件 SHALL 保持可用（切换在下一轮生效），MUST NOT 因此取消当前轮。
 
 #### Scenario: 切换后下一轮生效
 
@@ -331,8 +326,8 @@ composer SHALL 显示当前会话的模型选择，并提供切换入口。显�
 
 #### Scenario: 已结束会话禁用
 
-- **WHEN** 当前会话 `status=ended`（自动恢复中、恢复失败或子代理只读查看）
-- **THEN** 模型控件禁用，`title` 含「会话已结束」与模型全名；点击不发出任何请求
+- **WHEN** 当前会话 `status=ended`（自动恢复中、恢复失败）或子代理子会话（`depth > 0`，只读查看）
+- **THEN** 模型控件禁用，`title` 含「会话已结束」/「子代理会话（只读查看）」与模型全名；点击不发出任何请求
 
 #### Scenario: 刷新后从日志重建
 
@@ -361,7 +356,7 @@ composer SHALL 在输入卡底行左侧提供权限控件（`data-testid="permis
 
 响应 2xx 后控件 SHALL 显示「待生效」（`data-testid="permission-pending"`），直到该会话出现一条 `seq` 大于响应 `cursor` 的 `turn/start` 才去掉；MUST NOT 在响应返回时把新模式当作已生效。响应失败（`PERMISSION_UNAVAILABLE` / `INVALID_ARGUMENT` / `SESSION_NOT_FOUND`）SHALL 显示人话错误、保留切换前的模式、MUST NOT 渲染「待生效」、MUST NOT 回落、MUST NOT 自动重试（同一次操作只发一次请求）。
 
-「完全访问」项 SHALL 只在 `GET /health` 的 `capabilities.allow_danger_full_access` 与 `allow_auto_approval` 同时为 `true` 时可选；任一为 `false` 或缺失时该项 SHALL `disabled` 并给出 `title` 与行内说明指出缺哪个启动开关，点击 MUST NOT 发请求。`status === "ended"` 的会话（自动恢复中、恢复失败或子代理只读查看）SHALL 禁用触发器，`title` 写「会话已结束：无法切换权限（权限：<全名>）」，点击 MUST NOT 展开下拉或发请求。会话 `running` 时控件 SHALL 保持可用（切换在下一轮生效），MUST NOT 因此取消当前轮。
+「完全访问」项 SHALL 只在 `GET /health` 的 `capabilities.allow_danger_full_access` 与 `allow_auto_approval` 同时为 `true` 时可选；任一为 `false` 或缺失时该项 SHALL `disabled` 并给出 `title` 与行内说明指出缺哪个启动开关，点击 MUST NOT 发请求。`status === "ended"` 的会话（自动恢复中、恢复失败）或子代理子会话（`depth > 0`，只读查看）SHALL 禁用触发器；顶层已结束会话 `title` 写「会话已结束：无法切换权限（权限：<全名>）」，子代理子会话 `title` 写「子代理会话（只读查看）：无法切换权限（权限：<全名>）」，点击 MUST NOT 展开下拉或发请求。会话 `running` 时控件 SHALL 保持可用（切换在下一轮生效），MUST NOT 因此取消当前轮。
 
 本控件及其下拉、风险确认浮窗 SHALL 只用语义 token（`surface` / `surface-raised` / `surface-hover` / `line` / `line-strong` / `fg` / `fg-secondary` / `fg-muted`）与既有 CSS 变量取色，与「语义 token 与字体基线」同一口径，MUST NOT 引入一次性色值或新增 CSS 变量；危险项与风险提示 SHALL 用既有语义色阶（red），MUST NOT 硬编码十六进制色值。
 
@@ -397,8 +392,8 @@ composer SHALL 在输入卡底行左侧提供权限控件（`data-testid="permis
 
 #### Scenario: 已结束会话禁用
 
-- **WHEN** 当前会话 `status=ended`（自动恢复中、恢复失败或子代理只读查看）
-- **THEN** 触发器 `disabled`、`title` 含「会话已结束」与权限全名；点击不展开下拉、不发任何请求
+- **WHEN** 当前会话 `status=ended`（自动恢复中、恢复失败）或子代理子会话（`depth > 0`，只读查看）
+- **THEN** 触发器 `disabled`、`title` 含「会话已结束」/「子代理会话（只读查看）」与权限全名；点击不展开下拉、不发任何请求
 
 #### Scenario: 完全访问要勾选后才能确认
 

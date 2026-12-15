@@ -433,7 +433,44 @@ describe("Composer takeover", () => {
       sessions: state.sessions.map((session) => ({ ...session, status: "ended" as const })),
     }));
     render(<Composer />);
-    expect(screen.getByTestId("model-select")).toBeDisabled();
+    const model = screen.getByTestId("model-select");
+    expect(model).toBeDisabled();
+    expect(model).toHaveAttribute("title", "会话已结束：无法切换模型（模型：mock）");
+  });
+
+  it("子代理子会话按 depth 只读：占位与模型/权限控件禁用", () => {
+    ready([
+      event(0, "session/start", {
+        provider: "mock",
+        model: "mock",
+        sandbox: "workspace-write",
+        approval: "ask",
+      }),
+      event(1, "turn/start", { turn_id: "t1", sandbox: "workspace-write", approval: "ask" }),
+    ]);
+    const session = useAppStore.getState().sessions[0]!;
+    useAppStore.setState({
+      sessions: [
+        { ...session, status: "idle", depth: 1, parent_session_id: "p".repeat(32) },
+      ],
+    });
+    render(<Composer />);
+    const input = screen.getByTestId("composer-input");
+    expect(input).toBeDisabled();
+    expect(input).toHaveAttribute("placeholder", "子代理会话（只读查看）");
+    expect(screen.queryByTestId("composer-send")).toBeNull();
+    const model = screen.getByTestId("model-select");
+    expect(model).toBeDisabled();
+    expect(model).toHaveAttribute(
+      "title",
+      "子代理会话（只读查看）：无法切换模型（模型：mock/mock）",
+    );
+    const permission = screen.getByTestId("permission-select");
+    expect(permission).toBeDisabled();
+    expect(permission).toHaveAttribute(
+      "title",
+      "子代理会话（只读查看）：无法切换权限（权限：工作区可写）",
+    );
   });
 
   it("问答选项提交后不重复显示", async () => {

@@ -164,6 +164,20 @@ describe("打开已结束会话", () => {
     expect(useAppStore.getState().sessions[0].status).toBe("ended");
   });
 
+  it("子代理子会话即使条目为 idle 也只读查看；resumeSession 不为其发请求", async () => {
+    useAppStore.setState({
+      sessions: [entry("idle", { depth: 1, parent_session_id: "p".repeat(32) })],
+    });
+
+    useAppStore.getState().selectSession(ID);
+    expect(spies.requestResume).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(spies.replayHistory).toHaveBeenCalledTimes(1));
+    expect(spies.loadSnapshot).not.toHaveBeenCalled();
+    expect(spies.connectLiveSession).not.toHaveBeenCalled();
+    expect(await useAppStore.getState().resumeSession(ID)).toBe("no-session");
+    expect(spies.requestResume).not.toHaveBeenCalled();
+  });
+
   it("自动恢复失败：写分类文案、回退历史但不置回放终态", async () => {
     spies.requestResume.mockRejectedValue(new ApiError(409, "WORKSPACE_MISSING", "工作区不存在"));
     spies.replayHistory.mockImplementation(
