@@ -1,11 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { modelOptions } from "../core/model-menu";
+import {
+  currentPermission,
+  modeOf,
+  permissionLabel,
+  PERMISSION_MODE_LABEL,
+  type PermissionAxes,
+} from "../core/permission";
 import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { currentSelection } from "../core/session-view";
+import { PRESET_AXES, type Preset } from "../core/workspaces";
 import { useAppStore } from "../stores/app";
-import Icon from "./icons";
+import Dialog from "./Dialog";
+import Icon, { type IconName } from "./icons";
 import IconButton from "./IconButton";
 import UsageBar from "./UsageBar";
+
+/** 模型与权限共用的 chip：28px、无边框、16px 图标（对齐 DSH 的 composer 触发器）。 */
+const CHIP_CLASS =
+  "flex h-7 items-center gap-1 rounded px-2 text-xs font-medium text-fg-secondary hover:bg-surface-hover disabled:opacity-40";
+
+const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
+  { mode: "readonly", icon: "shield" },
+  { mode: "standard", icon: "edit" },
+  { mode: "full", icon: "unlock" },
+];
+
+const FULL_REASON = "完全访问需要宿主启动 --allow-danger-full-access 与 --allow-auto-approval";
 
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
@@ -41,9 +62,15 @@ export default function Composer() {
   const modelSwitch = useAppStore((state) => state.modelSwitch);
   const modelError = useAppStore((state) => state.modelError);
   const switchModel = useAppStore((state) => state.switchModel);
+  const permissionSwitch = useAppStore((state) => state.permissionSwitch);
+  const permissionError = useAppStore((state) => state.permissionError);
+  const switchPermission = useAppStore((state) => state.switchPermission);
 
   const [value, setValue] = useState(draft?.text ?? "");
   const [modelOpen, setModelOpen] = useState(false);
+  const [permissionOpen, setPermissionOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmChecked, setConfirmChecked] = useState(false);
   const [activeCommand, setActiveCommand] = useState(0);
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -108,6 +135,46 @@ export default function Composer() {
         ? shownModel.provider
         : `${shownModel.provider}/${shownModel.model}`;
   const options = useMemo(() => modelOptions(settings.profiles), [settings.profiles]);
+
+  // 当前权限来自 durable 记录；已受理未落地的那一条盖在上面并标「待生效」。
+  const appliedPermission = currentPermission(projection.records);
+  const pendingPermission =
+    permissionSwitch !== null && permissionSwitch.sessionId === currentSessionId
+      ? permissionSwitch
+      : null;
+  const permissionApplied =
+    pendingPermission !== null &&
+    projection.records.some(
+      (record) => record.type === "turn/start" && record.seq > pendingPermission.sinceSeq,
+    );
+  const shownPermission: PermissionAxes | null =
+    pendingPermission !== null && !permissionApplied
+      ? pendingPermission.permission
+      : appliedPermission;
+  const permissionMode = modeOf(
+    shownPermission?.sandbox ?? null,
+    shownPermission?.approval ?? null,
+  );
+  const fullAllowed =
+    health?.capabilities?.allow_danger_full_access === true &&
+    health?.capabilities?.allow_auto_approval === true;
+  const permissionLocked = replay.active || ended;
+
+  async function pickPermission(mode: Preset) {
+    setPermissionOpen(false);
+    if (mode === permissionMode) return;
+    if (mode === "full") {
+      setConfirmChecked(false);
+      setConfirmOpen(true);
+      return;
+    }
+    await switchPermission(PRESET_AXES[mode]);
+  }
+
+  async function confirmFullAccess() {
+    setConfirmOpen(false);
+    await switchPermission(PRESET_AXES.full);
+  }
 
   const slashToken = value.startsWith("/") ? value.slice(1).split(/\s/, 1)[0] : null;
   const slashOpen = slashToken !== null && !value.includes(" ");
@@ -350,37 +417,40 @@ export default function Composer() {
         </div>
       ) : (
       <>
-      <div className="flex flex-wrap items-center gap-2 pb-2">
+      <div className="composer-tools flex flex-wrap items-center gap-1 pb-2">
         <div className="relative">
           <button
             data-testid="model-select"
             type="button"
             aria-expanded={modelOpen}
+            aria-label={`模型：${modelLabel}`}
             disabled={replay.active || ended}
             title={ended ? "会话已结束：恢复后才能切换模型" : undefined}
-            className="flex items-center gap-1 rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300 hover:border-neutral-500 disabled:opacity-40"
+            className={CHIP_CLASS}
             onClick={() => setModelOpen((open) => !open)}
           >
-            <Icon name="model" size={14} />
-            <span data-testid="model-label">{modelLabel}</span>
+            <Icon name="model" size={16} />
+            <span data-testid="model-label" className="chip-label">
+              {modelLabel}
+            </span>
             {pendingModel !== null && !modelApplied ? (
               <span data-testid="model-pending" className="text-amber-400">
                 待生效
               </span>
             ) : null}
-            <Icon name="chevron" size={12} className="rotate-90 text-neutral-500" />
+            <Icon name="chevron" size={12} className="rotate-90 text-fg-muted" />
           </button>
           {modelOpen ? (
             <div
               data-testid="model-menu"
-              className="absolute bottom-full left-0 z-10 mb-2 w-64 rounded border border-neutral-700 bg-neutral-900 p-1 shadow"
+              className="absolute bottom-full left-0 z-10 mb-2 w-64 rounded border border-line bg-surface-raised p-1 shadow"
             >
               {settings.profiles.length === 0 ? (
                 <div className="px-2 py-1 text-xs">
-                  <p data-testid="model-current" className="text-neutral-300">
+                  <p data-testid="model-current" className="text-fg-secondary">
                     {modelLabel}
                   </p>
-                  <p className="text-neutral-500">到设置里添加模型配置</p>
+                  <p className="text-fg-muted">到设置里添加模型配置</p>
                 </div>
               ) : null}
               {options.map((option) => (
@@ -394,12 +464,12 @@ export default function Composer() {
                     option.body.provider === shownModel.provider &&
                     (option.body.model ?? null) === shownModel.model
                   }
-                  className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-neutral-800 ${
+                  className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-surface-hover ${
                     shownModel !== null &&
                     option.body.provider === shownModel.provider &&
                     (option.body.model ?? null) === shownModel.model
-                      ? "bg-neutral-800 text-neutral-100"
-                      : "text-neutral-300"
+                      ? "bg-surface-hover text-fg"
+                      : "text-fg-secondary"
                   }`}
                   onClick={() => {
                     setModelOpen(false);
@@ -407,13 +477,115 @@ export default function Composer() {
                   }}
                 >
                   <span className="truncate">{option.label}</span>
-                  <span className="shrink-0 text-neutral-500">{option.detail}</span>
+                  <span className="shrink-0 text-fg-muted">{option.detail}</span>
                 </button>
               ))}
             </div>
           ) : null}
         </div>
+        <div className="relative">
+          <button
+            data-testid="permission-select"
+            type="button"
+            aria-expanded={permissionOpen}
+            aria-label={`权限：${permissionLabel(shownPermission)}`}
+            disabled={permissionLocked}
+            title={ended ? "会话已结束：恢复后才能切换权限" : undefined}
+            className={CHIP_CLASS}
+            onClick={() => setPermissionOpen((open) => !open)}
+          >
+            <Icon name={PERMISSION_OPTIONS.find((item) => item.mode === permissionMode)?.icon ?? "shield"} size={16} />
+            <span data-testid="permission-label" className="chip-label">
+              {permissionLabel(shownPermission)}
+            </span>
+            {pendingPermission !== null && !permissionApplied ? (
+              <span data-testid="permission-pending" className="text-amber-400">
+                待生效
+              </span>
+            ) : null}
+            <Icon name="chevron" size={12} className="rotate-90 text-fg-muted" />
+          </button>
+          {permissionOpen ? (
+            <div
+              data-testid="permission-menu"
+              role="menu"
+              className="absolute bottom-full left-0 z-10 mb-2 w-52 rounded border border-line bg-surface-raised p-1 shadow"
+            >
+              {PERMISSION_OPTIONS.map((option) => {
+                const active = option.mode === permissionMode;
+                const blocked = option.mode === "full" && !fullAllowed;
+                return (
+                  <button
+                    key={option.mode}
+                    type="button"
+                    role="menuitem"
+                    data-testid="permission-option"
+                    data-mode={option.mode}
+                    data-active={active}
+                    disabled={blocked}
+                    title={blocked ? FULL_REASON : undefined}
+                    className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs disabled:opacity-40 ${
+                      active ? "bg-surface-hover text-fg" : "text-fg-secondary hover:bg-surface-hover"
+                    }`}
+                    onClick={() => void pickPermission(option.mode)}
+                  >
+                    <Icon name={option.icon} size={16} />
+                    <span>{PERMISSION_MODE_LABEL[option.mode]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
       </div>
+      {permissionError === null ? null : (
+        <p data-testid="permission-error" className="pb-2 text-xs text-red-400">
+          {permissionError}
+        </p>
+      )}
+      {confirmOpen ? (
+        <Dialog
+          labelId="permission-confirm-title"
+          testId="permission-confirm"
+          onClose={() => setConfirmOpen(false)}
+        >
+          <h2 id="permission-confirm-title" className="text-sm font-medium text-fg">
+            确认启用完全访问？
+          </h2>
+          <p className="mt-2 text-xs text-fg-secondary">
+            完全访问会绕过工作区边界，并且改动不再逐次征求你的审批。只在你清楚风险时启用。
+          </p>
+          <label className="mt-3 flex items-start gap-2 text-xs text-fg-secondary">
+            <input
+              data-testid="permission-confirm-check"
+              type="checkbox"
+              checked={confirmChecked}
+              onChange={(event) => setConfirmChecked(event.target.checked)}
+              className="mt-0.5"
+            />
+            <span>我已了解这些风险，并愿意继续</span>
+          </label>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              data-testid="permission-confirm-cancel"
+              className="rounded border border-line px-3 py-1 text-xs text-fg-secondary hover:bg-surface-hover"
+              onClick={() => setConfirmOpen(false)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              data-testid="permission-confirm-ok"
+              disabled={!confirmChecked}
+              className="rounded bg-amber-200 px-3 py-1 text-xs font-medium text-amber-950 disabled:opacity-40"
+              onClick={() => void confirmFullAccess()}
+            >
+              启用完全访问
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
       {modelError === null ? null : (
         <p data-testid="model-error" className="pb-2 text-xs text-red-400">
           {modelError}

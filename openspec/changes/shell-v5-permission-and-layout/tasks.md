@@ -25,10 +25,10 @@
 
 ## 4. composer 权限控件（组件测试）
 
-- [ ] 4.1 `permission-select` 显示当前模式（来自 §3 派生规则）；下拉三项、当前项 `data-active`、点当前项只关闭不请求；已结束会话禁用并给 `title`；先红 → 转绿
-- [ ] 4.2 选 `readonly` / `standard` → `POST /api/sessions/{id}/permission`，体是两条轴；成功后 `permission-pending`「待生效」，直到出现 `seq > cursor` 的 `turn/start`；失败显示人话、保留原值、不重试；先红 → 转绿
-- [ ] 4.3 选 `full` → 先弹风险确认：勾选前确认按钮禁用，取消不请求，「我已了解这些风险，并愿意继续」后发 `{sandbox:"danger-full-access",approval:"auto"}`；宿主能力未双开时该项禁用并给原因；先红 → 转绿
-- [ ] 4.4 模型控件与权限控件共用同一 chip 形态（28px、无边框、16px 图标、容器查询 ≤460px 只留图标）：现有模型控件对齐后行为不变，两个控件的尺寸与 padding 相同；先红 → 转绿
+- [x] 4.1 `permission-select` 显示当前模式（来自 §3 派生规则）；下拉三项、当前项 `data-active`、点当前项只关闭不请求；已结束会话禁用并给 `title`；先红 → 转绿
+- [x] 4.2 选 `readonly` / `standard` → `POST /api/sessions/{id}/permission`，体是两条轴；成功后 `permission-pending`「待生效」，直到出现 `seq > cursor` 的 `turn/start`；失败显示人话、保留原值、不重试；先红 → 转绿
+- [x] 4.3 选 `full` → 先弹风险确认：勾选前确认按钮禁用，取消不请求，「我已了解这些风险，并愿意继续」后发 `{sandbox:"danger-full-access",approval:"auto"}`；宿主能力未双开时该项禁用并给原因；先红 → 转绿
+- [x] 4.4 模型控件与权限控件共用同一 chip 形态（28px、无边框、16px 图标、容器查询 ≤460px 只留图标）：现有模型控件对齐后行为不变，两个控件的尺寸与 padding 相同；先红 → 转绿
 
 ## 5. 壳侧栏结构与浮层（组件测试）
 

@@ -6,6 +6,7 @@ import {
 import type { EventRecord, Frame } from "../core/events";
 import { attentionEvents, attentionSnapshot, type AttentionSnapshot } from "../core/notify";
 import { reconcilePending, type PendingMessage } from "../core/pending";
+import type { ApprovalMode, PermissionAxes, SandboxLevel } from "../core/permission";
 import { initialProjection, reduce, type ProjectionState } from "../core/reduce";
 import { snapshotRows, type Baseline } from "../core/transcript";
 import {
@@ -35,6 +36,7 @@ import {
   requestResume,
   requestSendMessage,
   requestSwitchModel,
+  requestSwitchPermission,
   type SwitchModelResponse,
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
@@ -139,6 +141,13 @@ interface AppState {
     sinceSeq: number;
   } | null;
   modelError: string | null;
+  /** 已受理、等下一个轮边界生效的权限；`sinceSeq` 之后出现 `turn/start` 即视为已生效。 */
+  permissionSwitch: {
+    sessionId: string;
+    permission: PermissionAxes;
+    sinceSeq: number;
+  } | null;
+  permissionError: string | null;
   rightRailOpen: boolean;
   rightRailTab: RightRailTab;
   replay: ReplayState;
@@ -182,6 +191,10 @@ interface AppState {
   cancelTurn: () => Promise<"cancelled" | "idle" | "error" | "no-session">;
   resumeSession: (sessionId: string) => Promise<"ok" | "busy" | "not-found" | "error" | "no-session">;
   switchModel: (body: Record<string, unknown>) => Promise<"ok" | "error" | "no-session">;
+  switchPermission: (body: {
+    sandbox: SandboxLevel;
+    approval: ApprovalMode;
+  }) => Promise<"ok" | "error" | "no-session">;
   exportEventLog: (sessionId: string) => Promise<readonly EventRecord[]>;
   selectTool: (callId: string | null) => void;
   startReplay: () => void;
@@ -352,6 +365,8 @@ export const useAppStore = create<AppState>((set, get) => {
       composerError: null,
       modelSwitch: null,
       modelError: null,
+      permissionSwitch: null,
+      permissionError: null,
       decidedApprovals: new Set<string>(),
       following: true,
       unreadRows: 0,
@@ -406,6 +421,8 @@ export const useAppStore = create<AppState>((set, get) => {
   composerError: null,
   modelSwitch: null,
   modelError: null,
+  permissionSwitch: null,
+  permissionError: null,
   rightRailOpen: false,
   rightRailTab: "file",
   activeArtifact: null,
@@ -488,6 +505,8 @@ export const useAppStore = create<AppState>((set, get) => {
       composerError: null,
       modelSwitch: null,
       modelError: null,
+      permissionSwitch: null,
+      permissionError: null,
       decidedApprovals: new Set<string>(),
       following: true,
       unreadRows: 0,
@@ -702,6 +721,31 @@ export const useAppStore = create<AppState>((set, get) => {
         return "error";
       }
       set({ modelError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async switchPermission(body) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "no-session";
+    set({ permissionError: null });
+    try {
+      const accepted = await requestSwitchPermission(sessionId, body);
+      set({
+        permissionSwitch: {
+          sessionId,
+          permission: accepted.permission,
+          sinceSeq: accepted.cursor,
+        },
+      });
+      return "ok";
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return "error";
+      }
+      set({ permissionError: messageOf(error) });
       return "error";
     }
   },

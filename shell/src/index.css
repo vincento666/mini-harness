@@ -192,6 +192,18 @@ body {
    把它压到 0.01ms 会让回显瞬间消失，等于对减少动效用户去掉复制反馈
    （shell/e2e/v3-render.spec.ts 有反例判据）。 */
 
+/* composer 工具行按容器宽度收窄：侧栏展开会改变可用宽度，视口断点会误判。
+   ≤460px 只丢 chip 文案、保留图标；可访问名仍在 aria-label 上。 */
+.composer-tools {
+  container-type: inline-size;
+}
+
+@container (max-width: 460px) {
+  .composer-tools .chip-label {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .status-shimmer {
     animation: none;

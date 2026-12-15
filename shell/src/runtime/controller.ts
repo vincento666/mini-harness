@@ -14,8 +14,8 @@ import {
   type Frame,
   type Snapshot,
 } from "../core/events";
-import { request, requestJson, responseError, UnauthorizedError } from "./http";
-import { readSse } from "./sse";
+import type { ApprovalMode, SandboxLevel } from "../core/permission";
+import { request, requestJson, responseError, UnauthorizedError } from "./http";import { readSse } from "./sse";
 import type {
   AcceptedResponse,
   CancelResponse,
@@ -74,6 +74,27 @@ export function requestSwitchModel(
 ): Promise<SwitchModelResponse> {
   return requestJson<SwitchModelResponse>(
     `/sessions/${encodeURIComponent(sessionId)}/model`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+/** 会话内切换围栏两条轴：生效在下一个轮边界（`applies`）。 */
+export interface SwitchPermissionResponse {
+  permission: { sandbox: SandboxLevel; approval: ApprovalMode };
+  applies: "next_turn";
+  cursor: number;
+}
+
+export function requestSwitchPermission(
+  sessionId: string,
+  body: { sandbox: SandboxLevel; approval: ApprovalMode },
+): Promise<SwitchPermissionResponse> {
+  return requestJson<SwitchPermissionResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/permission`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },

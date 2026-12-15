@@ -13,7 +13,10 @@ export type IconName =
   | "plus"
   | "more"
   | "folder"
-  | "model";
+  | "model"
+  | "shield"
+  | "edit"
+  | "unlock";
 
 interface IconProps {
   name: IconName;
@@ -58,6 +61,25 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <rect x="2.5" y="4.5" width="11" height="7" rx="1.5" />
       <path d="M5.5 8h1.5M9 8h1.5" />
+    </>
+  ),
+  // 权限三档：盾牌（只读）、铅笔（工作区可写）、开锁（完全访问）。
+  shield: (
+    <>
+      <path d="M8 2.5 13 4.5v3.5c0 3-2.2 4.6-5 5.5-2.8-.9-5-2.5-5-5.5V4.5z" />
+      <path d="m6 8 1.5 1.5L10.5 6.5" />
+    </>
+  ),
+  edit: (
+    <>
+      <path d="M9.5 3.5 12.5 6.5 6 13H3v-3z" />
+      <path d="M8.5 4.5 11.5 7.5" />
+    </>
+  ),
+  unlock: (
+    <>
+      <rect x="3.5" y="7.5" width="9" height="6" rx="1.5" />
+      <path d="M5.5 7.5V5a2.5 2.5 0 0 1 4.9-.8" />
     </>
   ),
 };
