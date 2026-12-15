@@ -6,9 +6,12 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from mini_harness.components import COMPONENT_VERSION, ComponentInfo, config_hash
 from mini_harness.events import read_events
@@ -19,8 +22,10 @@ from mini_harness.tools.command_runner import (
     PosixCommandRunner,
     Win32CommandRunner,
     default_command_runner,
+    subprocess_env,
 )
 from mini_harness.tools.file_tools import file_tool_definitions
+from mini_harness.tools.write_deny import ConfinedCommand
 from tool_harness import DEFAULT_TEST_COMPONENTS, DONE, run_fixture_session, tool_call_entry
 
 
@@ -100,6 +105,98 @@ def test_default_command_runner_matches_the_platform() -> None:
     else:
         assert isinstance(runner, PosixCommandRunner)
         assert runner.info.id == "runner/posix"
+
+
+def _seed_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """把两类变量同时摆进父进程环境：该丢的与该留的。"""
+    for name in (
+        "OPENROUTER_API_KEY",
+        "GITHUB_TOKEN",
+        "DB_PASSWORD",
+        "MY_SECRET",
+        "lowercase_token",
+        "MINIHNS_HOME",
+        "MINIHNS_SESSION_TOKEN",
+    ):
+        monkeypatch.setenv(name, "should-not-leak")
+    monkeypatch.setenv("VISIBLE_MARKER", "kept")
+
+
+def test_subprocess_env_drops_sensitive_names_and_keeps_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """口径是「名字」：四种词根不区分大小写、`MINIHNS_` 前缀，其余原样保留。"""
+    _seed_environment(monkeypatch)
+
+    env = subprocess_env()
+
+    for name in (
+        "OPENROUTER_API_KEY",
+        "GITHUB_TOKEN",
+        "DB_PASSWORD",
+        "MY_SECRET",
+        "lowercase_token",
+        "MINIHNS_HOME",
+        "MINIHNS_SESSION_TOKEN",
+    ):
+        assert name not in env
+    assert env["VISIBLE_MARKER"] == "kept"
+    assert env["PATH"] == os.environ["PATH"]
+
+
+async def test_bash_child_process_does_not_see_sensitive_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`bash -c env` 的真实输出：敏感变量不出现，非敏感变量还在（子进程是唯一的判据）。"""
+    if sys.platform == "win32":  # pragma: no cover - `env` 是 POSIX 命令
+        pytest.skip("`env` 是 POSIX 命令")
+    _seed_environment(monkeypatch)
+
+    result = await PosixCommandRunner().run(
+        "env", cwd=tmp_path, timeout_seconds=DEFAULT_TIMEOUT_SECONDS, sandbox="workspace-write"
+    )
+
+    assert result.exit_code == 0
+    assert "OPENROUTER_API_KEY" not in result.output
+    assert "GITHUB_TOKEN" not in result.output
+    assert "DB_PASSWORD" not in result.output
+    assert "MY_SECRET" not in result.output
+    assert "lowercase_token" not in result.output
+    assert "MINIHNS_" not in result.output
+    assert "VISIBLE_MARKER=kept" in result.output
+    assert "PATH=" in result.output
+
+
+class _PassthroughProvider:
+    """把命令原样包回 `/bin/sh -c`：走的是 `create_subprocess_exec` 那条路径。"""
+
+    def probe(self) -> None:
+        return None
+
+    def confine(self, command: str, workspace: Path) -> ConfinedCommand:
+        return ConfinedCommand(argv=["/bin/sh", "-c", command])
+
+
+async def test_the_confined_exec_path_gets_the_same_filtered_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """两条起进程的路径都传 env：只给 shell 那条传的改法在这条判据下会红。"""
+    if sys.platform == "win32":  # pragma: no cover - `env` 是 POSIX 命令
+        pytest.skip("`env` 是 POSIX 命令")
+    _seed_environment(monkeypatch)
+
+    result = await PosixCommandRunner(write_deny=_PassthroughProvider()).run(
+        "env",
+        cwd=tmp_path,
+        timeout_seconds=DEFAULT_TIMEOUT_SECONDS,
+        sandbox="workspace-write",
+        os_write_deny=True,
+    )
+
+    assert result.exit_code == 0
+    assert "OPENROUTER_API_KEY" not in result.output
+    assert "MINIHNS_" not in result.output
+    assert "VISIBLE_MARKER=kept" in result.output
 
 
 def test_bash_uses_the_component_runner_in_a_session(tmp_path: Path) -> None:

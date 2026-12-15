@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +23,24 @@ if TYPE_CHECKING:
 
 class SandboxUnavailable(RuntimeError):
     """当前平台没有可用的受限 runner；调用方必须 fail closed，不得回退到未受限执行。"""
+
+
+# 名字里带这些片段的变量不外传：凭据类的共同词根，不按具体变量名逐个列举。
+_SENSITIVE_ENV_NAME = re.compile(r"(KEY|PASSWORD|SECRET|TOKEN)", re.IGNORECASE)
+
+
+def subprocess_env() -> dict[str, str]:
+    """`bash` 子进程的环境：默认丢掉敏感变量，其余原样继承。
+
+    口径：名字命中 `(KEY|PASSWORD|SECRET|TOKEN)`（不区分大小写）或以 `MINIHNS_` 开头的变量
+    不进子进程；`PATH`、`HOME`、`LANG` 这类照旧。**没有**调用方覆盖入口——`run` 不接受 `env`
+    参数，要放开只能改这里并走 ADR，避免模型或客户端把密钥再带回来。
+    """
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if not name.upper().startswith("MINIHNS_") and _SENSITIVE_ENV_NAME.search(name) is None
+    }
 
 
 @dataclass(frozen=True)
@@ -79,6 +99,8 @@ class _SubprocessRunner:
         shell_kwargs: dict[str, Any] = {}
         if self.platform != "win32":
             shell_kwargs["start_new_session"] = True
+        # 两条起进程的路径都显式传 env：不传就是原样继承，敏感变量会随 `env` 一起被子进程看见。
+        child_env = subprocess_env()
         if os_write_deny and sandbox == "workspace-write":
             provider = self._write_deny
             if provider is None:
@@ -87,6 +109,7 @@ class _SubprocessRunner:
             process = await asyncio.create_subprocess_exec(
                 *confined.argv,
                 cwd=str(cwd),
+                env=child_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 **shell_kwargs,
@@ -95,6 +118,7 @@ class _SubprocessRunner:
             process = await asyncio.create_subprocess_shell(
                 command,
                 cwd=str(cwd),
+                env=child_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 **shell_kwargs,
