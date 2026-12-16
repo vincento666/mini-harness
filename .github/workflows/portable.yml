@@ -1,0 +1,201 @@
+# 便携包三端产物：门禁 → 打包 → 冒烟 → 上传。
+# 任何一步失败都不会上传 artifact（默认 success 条件，全程没有 continue-on-error）。
+name: portable
+
+on:
+  push:
+    branches: [change/portable-bundle]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portable-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 先跑测试门禁；红了后面的打包矩阵整个不启动。
+  gates:
+    name: 门禁（Python + 壳）
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: shell/package-lock.json
+
+      - name: 门禁 · Python 依赖（照 uv.lock）
+        run: uv sync --frozen
+
+      - name: 门禁 · pytest
+        run: uv run pytest -q
+
+      - name: 门禁 · ruff check
+        run: uv run ruff check src tests
+
+      - name: 门禁 · ruff format --diff
+        run: uv run ruff format --diff src tests
+
+      - name: 门禁 · mypy --strict
+        run: uv run mypy --strict src
+
+      - name: 门禁 · 壳依赖
+        working-directory: shell
+        run: npm ci --no-audit --no-fund
+
+      - name: 门禁 · tsc --noEmit
+        working-directory: shell
+        run: npm run typecheck
+
+      - name: 门禁 · vitest
+        working-directory: shell
+        env:
+          UV_FROZEN: "1"
+        run: npx vitest run
+
+  build:
+    name: 打包与冒烟（${{ matrix.artifact }}）
+    needs: gates
+    strategy:
+      # 一端红不取消其它端：三端各自是一条独立事实。
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux-x86_64
+            python: "3.13.5"
+          - os: macos-14
+            artifact: macos-arm64
+            python: "3.13.5"
+          - os: macos-13
+            artifact: macos-x86_64
+            python: "3.13.5"
+          - os: windows-latest
+            artifact: windows-x86_64
+            python: "3.13.5"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: shell/package-lock.json
+
+      # uv 的托管 CPython 就是 python-build-standalone 的可重定位构建；
+      # --managed-python 防止误用 runner 自带的、不可迁移的系统 Python。
+      - name: 打包 · 下载 python-build-standalone 并出包（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv python install "${{ matrix.python }}"
+          PY=$(uv python find --managed-python "${{ matrix.python }}")
+          "$PY" -c 'import sys; print("python-build-standalone:", sys.version, sys.executable)'
+          PYTHON="$PY" ./scripts/portable/build.sh
+          ls -lh dist
+
+      - name: 打包 · 下载 python-build-standalone 并出包（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          uv python install "${{ matrix.python }}"
+          $py = (uv python find --managed-python "${{ matrix.python }}").Trim()
+          & $py -c "import sys; print('python-build-standalone:', sys.version, sys.executable)"
+          ./scripts/portable/build-windows.ps1 -Python $py
+          Get-ChildItem dist | Format-Table Name, Length
+
+      # 冒烟：解压到临时目录 → 启动 → 首页 200 → 停止 → 端口与 pidfile 清空。
+      - name: 冒烟（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ART=$(ls dist/*.tar.gz | head -n 1)
+          WORK=$(mktemp -d)
+          tar -xzf "$ART" -C "$WORK"
+          ROOT=$(ls -d "$WORK"/*/ | head -n 1)
+          cd "$ROOT"
+          if ! ./start.sh; then
+            echo "::group::host.log"
+            cat run/host.log || true
+            echo "::endgroup::"
+            echo "::group::web.log"
+            cat run/web.log || true
+            echo "::endgroup::"
+            exit 1
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19420/)
+          echo "首页 HTTP $code"
+          test "$code" = "200"
+          ./stop.sh
+          ! curl -s -o /dev/null --max-time 2 http://127.0.0.1:19420/
+          test -z "$(lsof -ti tcp:19420 -sTCP:LISTEN || true)"
+          test -z "$(lsof -ti tcp:19410 -sTCP:LISTEN || true)"
+          test ! -e run/web.pid
+          test ! -e run/host.pid
+          echo "冒烟通过：首页 200，停止后端口与 pidfile 均已清空。"
+
+      - name: 冒烟（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $art = Get-ChildItem dist\*.zip | Select-Object -First 1
+          $work = Join-Path $env:RUNNER_TEMP "portable-smoke"
+          if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+          Expand-Archive -Path $art.FullName -DestinationPath $work
+          $root = Get-ChildItem $work -Directory | Select-Object -First 1
+          Push-Location $root.FullName
+          try {
+            & .\start.cmd
+            if ($LASTEXITCODE -ne 0) {
+              Get-ChildItem run\*.log -ErrorAction SilentlyContinue | ForEach-Object {
+                Write-Host "::group::$($_.Name)"
+                Get-Content $_.FullName
+                Write-Host "::endgroup::"
+              }
+              throw "start.cmd 失败：$LASTEXITCODE"
+            }
+            $code = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:19420/).StatusCode
+            Write-Host "首页 HTTP $code"
+            if ($code -ne 200) { throw "首页 HTTP $code" }
+            & .\stop.cmd
+            if ($LASTEXITCODE -ne 0) { throw "stop.cmd 失败：$LASTEXITCODE" }
+            Start-Sleep -Seconds 1
+            $listeners = Get-NetTCPConnection -LocalPort 19420, 19410 -State Listen -ErrorAction SilentlyContinue
+            if ($listeners) { throw "停止后仍有监听：$($listeners.LocalPort -join ',')" }
+            if ((Test-Path run\web.pid) -or (Test-Path run\host.pid)) { throw "停止后仍有 pidfile" }
+            Write-Host "冒烟通过：首页 200，停止后端口与 pidfile 均已清空。"
+          } finally {
+            Pop-Location
+          }
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-harness-${{ matrix.artifact }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error

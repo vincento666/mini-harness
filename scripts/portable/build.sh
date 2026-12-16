@@ -89,6 +89,14 @@ if [ -n "$LIBDIR" ] && [ -d "$LIBDIR" ]; then
             cp -a "$lib" "$STAGE/lib/"
         fi
     done
+    # macOS 的 _ssl 等扩展可能引用同目录的其它 dylib；整份拷走才是可迁移的。
+    if [ "$OS_NAME" = darwin ]; then
+        for lib in "$LIBDIR"/*.dylib; do
+            if [ -e "$lib" ]; then
+                cp -a "$lib" "$STAGE/lib/"
+            fi
+        done
+    fi
 fi
 
 # 7) UI 构建产物。
@@ -111,6 +119,8 @@ chmod 755 "$STAGE/start.sh" "$STAGE/stop.sh"
 # 9) macOS：arm64 上未签名二进制会被内核拒绝，逐文件 ad-hoc 签名。
 if [ "$OS_NAME" = darwin ]; then
     command -v codesign >/dev/null 2>&1 || die "macOS 构建需要 codesign"
+    # 去掉可能随 cp -a 带进来的扩展属性，否则 codesign 会报 resource fork 残留。
+    xattr -cr "$STAGE" 2>/dev/null || true
     say "ad-hoc 签名 …"
     find "$STAGE" -type f \( -name '*.so' -o -name '*.dylib' -o -path "$STAGE/bin/*" \) -print0 \
         | xargs -0 -n 1 codesign --force --sign - >/dev/null 2>&1 || die "codesign 失败"
