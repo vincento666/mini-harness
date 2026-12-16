@@ -6,7 +6,10 @@
       macOS 40），job 级 `timeout-minutes: ${{ matrix.timeout }}`；`runs-on` 保持 `${{ matrix.os }}`
 - [x] 1.2 新增 `装 bubblewrap` step：`if: runner.os == 'Linux'`，
       `sudo apt-get update && sudo apt-get install -y bubblewrap`，位于 pytest 之前
-- [x] 1.3 其余 step 与 `on` 逐字不变，`macos-latest` 保留
+- [x] 1.3 其余 step 逐字不变，`macos-latest` 保留
+- [x] 1.4 `on.push.branches` 追加 `trial/**`（`f4b81075`）：trial 是试运行写分支（S2–S5 都落在
+      `trial/agent-rd`），不含它 trial 上的提交没有 CI 证据；`pull_request` 与
+      `workflow_dispatch` 不变
 
 ## 2. 判据（本地）
 
@@ -14,8 +17,14 @@
       判据见 `verification-contract.md` §1）
 - [x] 2.2 `timeout` 取值 20 / 20 / 40，job `timeout-minutes` 取 `matrix.timeout`，
       `runs-on` 仍取 `matrix.os`
-- [x] 2.3 恰有一个带 `if` 的 step（bubblewrap）：条件只认 Linux，命令含 `apt-get update`
-      与 `apt-get install -y bubblewrap`，且在 pytest 之前；其余 step 序列与改动前逐项一致
+- [x] 2.3 带 `if` 的 step 只有两个：`装 bubblewrap` 条件只认 Linux，命令含 `apt-get update`
+      与 `apt-get install -y bubblewrap`，且在 pytest 之前；`失败时上传 junit` 是
+      `if: failure()`；其余 step 序列与改动前逐项一致
+- [x] 2.4 `on.push.branches` 恰为 `main` / `change/**` / `trial/**`，`pull_request` 与
+      `workflow_dispatch` 与改动前逐项一致
+- [x] 2.5 pytest 全量写 `--junitxml=junit-<os>.xml`；失败时 `actions/upload-artifact@v4`
+      按 OS 上传（名称与路径都含 `${{ matrix.os }}`，`if-no-files-found: ignore`）；
+      `matrix` / `timeout` / bubblewrap 步骤不动
 
 ## 3. 文档账
 
