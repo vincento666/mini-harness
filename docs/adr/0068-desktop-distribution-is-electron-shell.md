@@ -2,7 +2,13 @@
 
 ## Status
 
-proposed（2026-12-16，待人裁；签名证书与 Apple 账号是外部卡点）
+accepted（2026-12-16 人裁：按 Electron 路线走，先出三端**未签名**内测包；签名与公证暂缓，等内测包用起来再谈证书）
+
+## 当前阶段：未签名内测
+
+- 三端产物：Windows NSIS 安装器、macOS arm64 dmg + zip、Linux AppImage；产物名固定带 `-unsigned`，`publish: null`，壳与打包脚本都不查找任何证书。
+- macOS 用 **ad-hoc 签名**（electron-builder `identity: "-"`、`notarize: false`）：目的是不依赖证书、同时让 arm64 二进制可执行；它与正式签名不是一回事，Gatekeeper 仍会拦首次打开。
+- 后续门槛（按顺序）：① Apple Developer Program + Developer ID 公证凭据；② Windows 代码签名证书或云签名服务；③ 自动更新源（`generic` provider 的静态目录）与 stable/develop/nightly 三通道；④ 图标、托盘、深链等系统集成。四项都不属于「能不能打包」，不在本阶段内。
 
 ## Context
 
