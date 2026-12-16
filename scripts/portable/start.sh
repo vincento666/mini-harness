@@ -37,6 +37,8 @@ export PYTHONPATH="$SITE_DIR"
 export PYTHONHOME="$ROOT"
 export PYTHONNOUSERSITE=1
 export LD_LIBRARY_PATH="$ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# macOS 不认 LD_LIBRARY_PATH；PBS 的 @rpath 兜底。
+export DYLD_LIBRARY_PATH="$ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 # 会话日志、workspace 都落在包内 data/，不写用户主目录。
 export MINIHNS_HOME="$DATA_DIR"
 

@@ -130,7 +130,15 @@ if [ "$OS_NAME" = darwin ]; then
     fi
 fi
 
-# 10) 打包：tar.gz 保留可执行位与符号链接；zip 会把链接实体化，所以 Unix 不用 zip。
+# 10) 自举校验：产物解释器必须能只靠包内 lib/python + lib-dynload 起来。
+say "校验产物解释器自举 …"
+if ! PYTHONHOME="$STAGE" PYTHONNOUSERSITE=1 \
+    LD_LIBRARY_PATH="$STAGE/lib" DYLD_LIBRARY_PATH="$STAGE/lib" \
+    "$STAGE/bin/python$PY_VERSION" -c 'import json, ssl, sqlite3, ctypes' >/dev/null 2>&1; then
+    die "产物解释器无法自举（缺 libpython / dylib / lib-dynload）"
+fi
+
+# 11) 打包：tar.gz 保留可执行位与符号链接；zip 会把链接实体化，所以 Unix 不用 zip。
 mkdir -p "$OUT_DIR"
 ARTIFACT="$OUT_DIR/$NAME.tar.gz"
 tar -czf "$ARTIFACT" -C "$WORK" "$NAME"

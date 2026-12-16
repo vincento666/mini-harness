@@ -22,6 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          trap 'echo "::error::macOS 失败：line $LINENO: $BASH_COMMAND"' ERR
           uv python install 3.13.5
           PY=$(uv python find --managed-python 3.13.5)
           "$PY" -c 'import sys; print(sys.version, sys.executable)'
