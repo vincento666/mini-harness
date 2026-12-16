@@ -31,6 +31,7 @@ from mini_harness.tools.write_deny import (
     MacSeatbeltWriteDeny,
     UnavailableWriteDeny,
     sbpl_quote,
+    writable_roots,
     write_deny_provider_for,
 )
 from tool_harness import dispatch_call, run_fixture_session
@@ -44,7 +45,11 @@ OUTSIDE_BASE = Path("/private/var/tmp") if MACOS else Path("/var/tmp")
 
 @dataclass
 class _SpyProvider:
-    """记录 confine 的调用；返回的 argv 仍是能真跑的那条 shell。"""
+    """记录 confine 的调用；返回的 argv 是能真跑的那条解释器命令。
+
+    argv 必须平台中性：Windows 上没有 `/bin/sh`，所以用当前解释器执行同一段 Python 片段
+    （`test_workspace_write_with_the_switch_wraps_the_command` 传的就是片段而不是 shell 命令）。
+    """
 
     calls: list[tuple[str, Path]] | None = None
 
@@ -57,7 +62,7 @@ class _SpyProvider:
     def confine(self, command: str, workspace: Path) -> ConfinedCommand:
         assert self.calls is not None
         self.calls.append((command, workspace))
-        return ConfinedCommand(argv=["/bin/sh", "-c", command])
+        return ConfinedCommand(argv=[sys.executable, "-c", command])
 
 
 class _RaisingProvider:
@@ -89,15 +94,16 @@ def _run(
 
 def test_workspace_write_with_the_switch_wraps_the_command(tmp_path: Path) -> None:
     spy = _SpyProvider()
+    command = "print('hi')"
     result = _run(
         PosixCommandRunner(write_deny=spy),
-        "echo hi",
+        command,
         tmp_path,
         sandbox="workspace-write",
         os_write_deny=True,
     )
 
-    assert spy.calls == [("echo hi", tmp_path)]
+    assert spy.calls == [(command, tmp_path)]
     assert result.exit_code == 0
     assert "hi" in result.output
 
@@ -248,6 +254,7 @@ def test_sbpl_quote_escapes_backslash_and_quote() -> None:
     assert sbpl_quote('a"b\\c') == 'a\\"b\\\\c'
 
 
+@pytest.mark.skipif(not MACOS, reason="Seatbelt 只在 macOS 上可用")
 def test_seatbelt_profile_lists_exactly_the_writable_roots(tmp_path: Path) -> None:
     provider = MacSeatbeltWriteDeny()
     confined = provider.confine("true", tmp_path)
@@ -255,9 +262,22 @@ def test_seatbelt_profile_lists_exactly_the_writable_roots(tmp_path: Path) -> No
     assert Path(confined.argv[0]).name == "sandbox-exec"
     assert confined.argv[1] == "-p"
     profile = confined.argv[2]
-    roots = [os.path.realpath(tmp_path), os.path.realpath(tempfile.gettempdir())]
-    for root in roots:
+    # 三个根全部钉住：工作区、系统临时目录、`/tmp` 的真实路径（macOS 上是 /private/tmp）。
+    # 期望值按「每个候选先 realpath、再按出现顺序去重」独立重算，不直接把 writable_roots 抄一遍：
+    # 只钉前两个根时，「漏了 /tmp」这种改法仍然绿，而那时 shell 写 /tmp 会被 deny。
+    expected: list[str] = []
+    for candidate in (tmp_path, Path(tempfile.gettempdir()), Path("/tmp")):
+        resolved = os.path.realpath(candidate)
+        if resolved not in expected:
+            expected.append(resolved)
+    assert writable_roots(tmp_path) == expected
+    for root in expected:
         assert f'(subpath "{sbpl_quote(root)}")' in profile
+    # 边界：`OUTSIDE_BASE`（macOS 上是 /private/var/tmp）不是、也不能被当成可写根——
+    # 它一旦进 profile，「工作区之外被拒」的那几条用例就变成假绿。
+    outside = os.path.realpath(OUTSIDE_BASE)
+    assert outside not in expected
+    assert f'(subpath "{sbpl_quote(outside)}")' not in profile
     assert '(literal "/dev/null")' in profile
     assert "(deny file-write*)" in profile
     assert confined.argv[-3:] == ["/bin/sh", "-c", "true"]
