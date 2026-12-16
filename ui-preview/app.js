@@ -213,7 +213,7 @@
       if (messages) {
         const mark = messages.querySelector(".turn-mark")?.innerHTML || "";
         const row = document.createElement("section");
-        row.className = "turn is-open";
+        row.className = "turn is-latest is-open";
         row.dataset.state = "running";
         row.innerHTML = `<div class="step is-standalone" data-kind="user">
           <span class="step-icon user"><span class="icon" style="width:16px;height:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span></span>
@@ -230,6 +230,7 @@
           <div class="step-text muted">等待模型响应（静态演示，不会真实调用）。</div></div>
         </div></div>`;
         row.querySelector(".step-user").textContent = text;
+        messages.querySelectorAll(".turn.is-latest").forEach((t) => t.classList.remove("is-latest"));
         messages.appendChild(row);
         const canvas = qs(".canvas");
         if (canvas) canvas.scrollTop = canvas.scrollHeight;
