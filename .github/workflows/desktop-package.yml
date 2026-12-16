@@ -37,11 +37,11 @@ jobs:
           - os: ubuntu-latest
             artifact: linux-x64-appimage
             python: "3.13.5"
-          # macos-14 / macos-13 在本仓库不可用，用当前可用的 macos-15（arm64）。
-          # 2026-12-17 实测：macos-15 两次在排队约 15–17 分钟后被取消，注解是
-          # 「The job was not acquired by Runner of type hosted even after multiple attempts」——
-          # arm64 容量问题，不是脚本问题。换成 macos-14（同为 arm64）试同一套脚本。
-          - os: macos-14
+          # macos-14 / macos-13 在本仓库不可用（2026-12-17 实测 macos-14 排队约 3 分钟就被取消，
+          # 注解同样是「not acquired by Runner of type hosted」），只能用 macos-15（arm64）。
+          # macos-15 是容量抽签：同一天里成功过一次、也连续两次在排队 15–17 分钟后被取消；
+          # 被取消只能重新触发整条 workflow（Actions 的 re-run 要登录，这里用只改注释的提交触发）。
+          - os: macos-15
             artifact: macos-arm64-dmg
             python: "3.13.5"
           - os: windows-latest
