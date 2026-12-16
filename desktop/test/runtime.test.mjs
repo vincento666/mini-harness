@@ -15,12 +15,15 @@ function makeSource() {
 }
 
 test('安装位置按版本分目录', () => {
-  assert.equal(installedRuntimeDir('/home/u/.config/mini-harness', '0.1.0'), '/home/u/.config/mini-harness/runtime/0.1.0')
+  assert.equal(
+    installedRuntimeDir('/home/u/.config/mini-harness', '0.1.0'),
+    join('/home/u/.config/mini-harness', 'runtime', '0.1.0'),
+  )
 })
 
 test('起停脚本按平台取名', () => {
-  assert.equal(scriptPath('/pkg', 'win32', 'start'), '/pkg/start.cmd')
-  assert.equal(scriptPath('/pkg', 'linux', 'stop'), '/pkg/stop.sh')
+  assert.equal(scriptPath('/pkg', 'win32', 'start'), join('/pkg', 'start.cmd'))
+  assert.equal(scriptPath('/pkg', 'linux', 'stop'), join('/pkg', 'stop.sh'))
 })
 
 test('ensureRuntime 拷贝整棵树并写标记，第二次直接复用', () => {

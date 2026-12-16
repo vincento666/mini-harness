@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { scriptCommand, startPortable, runScript, waitForHttp } from '../src/supervisor.mjs'
@@ -112,6 +113,7 @@ test('startPortable 起脚本 → 读令牌 → 复核首页与 health → stop 
   const services = await startPortable({
     root: '/pkg',
     env: { MINIHNS_WEB_PORT: '19421' },
+    platform: 'linux',
     readToken: () => 'tok',
     spawnImpl: (_command, args) => {
       scripts.push(args.at(-1))
@@ -128,7 +130,7 @@ test('startPortable 起脚本 → 读令牌 → 复核首页与 health → stop 
   assert.equal(services.token, 'tok')
   assert.deepEqual(fetchUrls, ['http://127.0.0.1:19421/', 'http://127.0.0.1:19421/api/health'])
   await services.stop()
-  assert.deepEqual(scripts, ['/pkg/start.sh', '/pkg/stop.sh'])
+  assert.deepEqual(scripts, [join('/pkg', 'start.sh'), join('/pkg', 'stop.sh')])
 })
 
 test('startPortable 在 start 脚本失败时直接抛出，不去读令牌', async () => {

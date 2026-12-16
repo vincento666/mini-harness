@@ -106,11 +106,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          trap 'echo "::error::linux smoke 失败：line $LINENO: $BASH_COMMAND"' ERR
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
           APP=$(ls release/*.AppImage | head -n 1)
           chmod +x "$APP"
           "$APP" --appimage-extract >/dev/null
-          xvfb-run -a ./squashfs-root/AppRun --smoke
+          # 第一段：只验运行时（不碰 Electron），失败说明便携包或 start/stop 脚本坏了。
+          (
+            cd squashfs-root/resources/runtime
+            ./start.sh
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19420/)
+            token=$(cat config/web-token)
+            health=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" http://127.0.0.1:19420/api/health)
+            echo "runtime: index=$code health=$health"
+            test "$code" = "200" && test "$health" = "200"
+            ./stop.sh
+          )
+          # 第二段：Electron 主进程走同一条启动路径但不建窗口。
+          # --no-sandbox：ubuntu-latest 的 AppArmor 限制 unprivileged userns，Chromium 会拒绝起沙箱。
+          xvfb-run -a ./squashfs-root/AppRun --no-sandbox --disable-gpu --smoke
           echo "::notice::SMOKE linux PASS"
 
       - name: 冒烟（macOS dmg）
@@ -118,6 +132,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          trap 'echo "::error::macos smoke 失败：line $LINENO: $BASH_COMMAND"' ERR
           DMG=$(ls release/*.dmg | head -n 1)
           MNT=$(mktemp -d)
           APP_DIR=$(mktemp -d)
@@ -125,6 +140,18 @@ jobs:
           cp -R "$MNT"/*.app "$APP_DIR/"
           hdiutil detach -quiet "$MNT"
           APP=$(ls -d "$APP_DIR"/*.app | head -n 1)
+          # 第一段：只验运行时。
+          (
+            cd "$APP/Contents/Resources/runtime"
+            ./start.sh
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19420/)
+            token=$(cat config/web-token)
+            health=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" http://127.0.0.1:19420/api/health)
+            echo "runtime: index=$code health=$health"
+            test "$code" = "200" && test "$health" = "200"
+            ./stop.sh
+          )
+          # 第二段：Electron 主进程路径。
           "$APP/Contents/MacOS/mini-harness" --smoke
           echo "::notice::SMOKE macos PASS"
 
@@ -133,14 +160,35 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $installer = (Get-ChildItem release\*.exe | Select-Object -First 1).FullName
-          $p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "安装器退出 $($p.ExitCode)" }
-          $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
-          if (-not (Test-Path $exe)) { throw "安装后找不到 $exe" }
-          $run = Start-Process -FilePath $exe -ArgumentList "--smoke" -Wait -PassThru
-          if ($run.ExitCode -ne 0) { throw "冒烟退出 $($run.ExitCode)" }
-          Write-Host "::notice::SMOKE windows PASS"
+          try {
+            $installer = (Get-ChildItem release\*.exe | Select-Object -First 1).FullName
+            $p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "安装器退出 $($p.ExitCode)" }
+            $installDir = Join-Path $env:LOCALAPPDATA "Programs\mini-harness"
+            $exe = Join-Path $installDir "mini-harness.exe"
+            if (-not (Test-Path $exe)) { throw "安装后找不到 $exe" }
+            # 第一段：只验运行时（不碰 Electron）。
+            Push-Location (Join-Path $installDir "resources\runtime")
+            try {
+              & cmd.exe /d /c start.cmd
+              if ($LASTEXITCODE -ne 0) { throw "start.cmd 退出 $LASTEXITCODE" }
+              $code = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:19420/).StatusCode
+              $token = (Get-Content config\web-token -Raw).Trim()
+              $health = (Invoke-WebRequest -UseBasicParsing -Headers @{Authorization="Bearer $token"} http://127.0.0.1:19420/api/health).StatusCode
+              Write-Host "runtime: index=$code health=$health"
+              if ($code -ne 200 -or $health -ne 200) { throw "运行时冒烟失败：index=$code health=$health" }
+              & cmd.exe /d /c stop.cmd
+            } finally { Pop-Location }
+            # 第二段：Electron 主进程路径。
+            $run = Start-Process -FilePath $exe -ArgumentList "--smoke" -Wait -PassThru
+            if ($run.ExitCode -ne 0) { throw "冒烟退出 $($run.ExitCode)" }
+            Write-Host "::notice::SMOKE windows PASS"
+          } catch {
+            Write-Host "::error::windows smoke 失败：$($_.Exception.Message)"
+            Get-ChildItem "$env:LOCALAPPDATA\Programs\mini-harness\resources\runtime\run\*.log" -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Host "::error::log $($_.Name): $((Get-Content $_.FullName -Raw) -replace "`n", ' | ')" }
+            throw
+          }
 
       - name: 记录产物大小
         shell: bash
