@@ -39,7 +39,7 @@ stop_pidfile() {
         kill -KILL "$pid" 2>/dev/null || true
     fi
     rm -f "$pidfile"
-    say "已停止 $(basename "$pidfile" .pid)（pid $pid）。"
+    say "已停止 $(basename "$pidfile" .pid)（pid ${pid}）。"
 }
 
 # 残留端口：pidfile 丢了、或子进程另起时，按端口兜底清理。这两个端口由本包独占。
@@ -48,7 +48,7 @@ clean_port() {
     command -v lsof >/dev/null 2>&1 || return 0
     pids=$(lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null || true)
     [ -n "$pids" ] || return 0
-    say "清理残留监听端口 $port（pid: $pids）。"
+    say "清理残留监听端口 ${port}（pid: ${pids}）。"
     kill -TERM $pids 2>/dev/null || true
     sleep 0.5
     pids=$(lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null || true)

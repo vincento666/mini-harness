@@ -43,7 +43,7 @@ STAGE="$WORK/$NAME"
 LIB_DST="$STAGE/lib/python$PY_VERSION"
 SITE_DST="$LIB_DST/site-packages"
 
-say "解释器：$PY_EXE（Python $PY_VERSION）"
+say "解释器：${PY_EXE}（Python ${PY_VERSION}）"
 say "stdlib：$STDLIB"
 say "产物名：$NAME"
 
@@ -146,5 +146,5 @@ tar -czf "$ARTIFACT" -C "$WORK" "$NAME"
 FILES=$(find "$STAGE" -type f | wc -l | tr -d ' ')
 SIZE=$(du -h "$ARTIFACT" | cut -f1)
 say "完成：$ARTIFACT"
-say "压缩后 $SIZE；解压后 $FILES 个文件；解压后体积 $(du -sh "$STAGE" | cut -f1)"
+say "压缩后 ${SIZE}；解压后 ${FILES} 个文件；解压后体积 $(du -sh "$STAGE" | cut -f1)"
 say "用法：tar -xzf $(basename "$ARTIFACT") && cd $NAME && ./start.sh"
