@@ -118,7 +118,7 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel />);
 
     expect(screen.getByTestId("provider-row")).toBeInTheDocument();
-    expect(screen.getByTestId("provider-token-state")).toHaveTextContent("已保存 token");
+    expect(screen.getByTestId("provider-token-state")).toHaveTextContent("已保存密钥");
     expect(screen.queryByTestId("profile-api-key-env")).toBeNull();
     expect(document.querySelectorAll('input[type="password"]')).toHaveLength(0);
     expect(screen.queryByText(/api_key_env/)).toBeNull();
@@ -127,7 +127,7 @@ describe("SettingsPanel", () => {
     expect(screen.getByTestId("provider-token")).toHaveAttribute("type", "password");
     expect(screen.getByTestId("provider-token")).toHaveAttribute(
       "placeholder",
-      "已保存在宿主，留空即沿用",
+      "已保存密钥，留空则继续使用",
     );
 
     fireEvent.click(screen.getByTestId("provider-delete"));

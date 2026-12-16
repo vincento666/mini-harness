@@ -63,10 +63,10 @@ export default function SessionHeader({ session, records, decidedApprovals }: Pr
       </span>
       <span
         data-testid="session-header-workspace"
-        title={view.workspace ?? "宿主默认目录"}
+        title={view.workspace ?? "默认目录"}
         className="min-w-0 max-w-64 truncate text-neutral-500"
       >
-        {view.workspace ?? "宿主默认目录"}
+        {view.workspace ?? "默认目录"}
       </span>
       <span data-testid="session-header-model" className="shrink-0 text-neutral-500">
         {value(view.model)}

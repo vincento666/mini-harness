@@ -19,6 +19,9 @@ export default function TokenModal() {
         }}
       >
         <h1 className="text-base font-medium">访问令牌</h1>
+        <p className="text-sm text-fg-muted">
+          输入启动服务时设置的访问令牌，用于确认你有权限打开这个工作台。
+        </p>
         {tokenInvalid ? (
           <p data-testid="token-invalid" className="text-sm text-red-400">
             令牌无效，请重新输入
@@ -31,7 +34,7 @@ export default function TokenModal() {
           value={value}
           onChange={(event) => setValue(event.target.value)}
           className="w-full rounded border border-line-strong bg-surface px-3 py-2 text-sm focus:border-neutral-500"
-          placeholder="minihns web token"
+          placeholder="访问令牌"
         />
         <button
           data-testid="token-submit"

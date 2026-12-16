@@ -107,7 +107,7 @@ export default function SettingsPanel() {
       <section data-testid="settings-providers" className="space-y-2">
         <h3 className="text-xs font-medium text-fg-secondary">模型服务</h3>
         <p className="text-xs text-fg-muted">
-          默认 provider 供新建会话使用；token 只保存在宿主，这里不回显。
+          默认模型服务用于新会话；密钥保存后不再显示。
         </p>
         {providers.map((provider) => (
           <div
@@ -118,7 +118,7 @@ export default function SettingsPanel() {
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-fg">{providerTitle(provider.mode, provider.preset)}</span>
               <span data-testid="provider-token-state" className="text-xs text-fg-muted">
-                {provider.has_token ? "已保存 token" : "未保存 token"}
+                {provider.has_token ? "已保存密钥" : "未填写密钥"}
               </span>
             </div>
             <p className="truncate text-xs text-fg-muted">
@@ -215,8 +215,8 @@ export default function SettingsPanel() {
         </div>
         <Field
           id="defaults-workspace"
-          label="workspace"
-          placeholder="空 = 宿主按会话自动生成"
+          label="默认工作目录"
+          placeholder="留空则自动创建"
           value={settings.defaults.workspace ?? ""}
           onChange={(value) => {
             const defaults = { ...settings.defaults };

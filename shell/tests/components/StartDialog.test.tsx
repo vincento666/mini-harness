@@ -57,7 +57,7 @@ describe("StartDialog", () => {
     expect(screen.queryByLabelText(/session/i)).toBeNull();
   });
 
-  it("高级用 chevron：aria-expanded 切换，展开后只有 proxy 与写死的端点", () => {
+  it("高级用 chevron：aria-expanded 切换，展开后只有代理地址", () => {
     stubProviderActions(null);
     render(<StartDialog onClose={() => {}} />);
 
@@ -70,7 +70,8 @@ describe("StartDialog", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("provider-advanced")).toBeInTheDocument();
     expect(screen.getByTestId("provider-proxy")).toBeInTheDocument();
-    expect(screen.getByTestId("provider-advanced")).toHaveTextContent("写死");
+    expect(screen.getByTestId("provider-advanced")).toHaveTextContent("代理地址");
+    expect(screen.getByTestId("provider-advanced")).not.toHaveTextContent("写死");
   });
 
   it("自定义与预设互斥：切过去清空另一侧，切回不残留", () => {
@@ -89,24 +90,24 @@ describe("StartDialog", () => {
     expect(screen.getByTestId("provider-token")).toHaveValue("");
   });
 
-  it("预设缺 token 时拒绝提交，不发请求", () => {
+  it("预设缺 API Key 时拒绝提交，不发请求", () => {
     const actions = stubProviderActions(null);
     render(<StartDialog onClose={() => {}} />);
 
     fireEvent.click(screen.getByTestId("provider-submit"));
 
-    expect(screen.getByTestId("provider-error")).toHaveTextContent("token");
+    expect(screen.getByTestId("provider-error")).toHaveTextContent("请填写 API Key");
     expect(actions.saveProvider).not.toHaveBeenCalled();
   });
 
-  it("自定义缺 base_url / model 时拒绝提交", () => {
+  it("自定义缺服务地址 / 模型名时拒绝提交", () => {
     const actions = stubProviderActions(null);
     render(<StartDialog onClose={() => {}} />);
 
     fireEvent.click(screen.getByTestId("provider-mode-custom"));
     fireEvent.click(screen.getByTestId("provider-submit"));
 
-    expect(screen.getByTestId("provider-error")).toHaveTextContent("base_url");
+    expect(screen.getByTestId("provider-error")).toHaveTextContent("请填写服务地址与模型名");
     expect(actions.saveProvider).not.toHaveBeenCalled();
   });
 
@@ -183,7 +184,9 @@ describe("StartDialog", () => {
       proxy: undefined,
     });
     expect(actions.fetchProviderModels).toHaveBeenCalledWith("p-1");
-    expect(screen.getByTestId("provider-models-source")).toHaveTextContent("/models");
+    expect(screen.getByTestId("provider-models-source")).toHaveTextContent(
+      "已从模型服务获取模型列表",
+    );
 
     fireEvent.change(screen.getByTestId("provider-model-select"), { target: { value: "m2" } });
     fireEvent.click(screen.getByTestId("provider-model-use"));
@@ -195,7 +198,7 @@ describe("StartDialog", () => {
     expect(localStorage.getItem("shell:settings:1") ?? "").not.toContain("sk-abc");
   });
 
-  it("拉取失败回落静态列表并提示，不阻断保存", async () => {
+  it("拉取失败时列出常用模型并提示，不阻断保存", async () => {
     stubProviderActions({
       provider: { ...VIEW, model: "deepseek-chat" },
       models: ["deepseek-chat", "deepseek-reasoner"],
@@ -208,7 +211,7 @@ describe("StartDialog", () => {
     fireEvent.click(screen.getByTestId("provider-submit"));
 
     await waitFor(() =>
-      expect(screen.getByTestId("provider-models-source")).toHaveTextContent("静态列表"),
+      expect(screen.getByTestId("provider-models-source")).toHaveTextContent("常用模型"),
     );
     expect(screen.getByTestId("provider-models-detail")).toHaveTextContent("HTTP 401");
     expect(screen.getByTestId("provider-model-select")).toBeInTheDocument();

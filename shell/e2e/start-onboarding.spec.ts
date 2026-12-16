@@ -27,6 +27,24 @@ async function listProviders(page: Page): Promise<{
   return (await response.json()) as never;
 }
 
+async function expectFooterRow(page: Page): Promise<void> {
+  const submit = await page.getByTestId("provider-submit").boundingBox();
+  const skip = await page.getByTestId("start-skip").boundingBox();
+  const dialog = await page.getByTestId("start-dialog").boundingBox();
+  expect(submit).not.toBeNull();
+  expect(skip).not.toBeNull();
+  expect(dialog).not.toBeNull();
+  // 横向：两按钮中心同一行，且「稍后」在主按钮右侧。
+  const submitCenter = submit!.y + submit!.height / 2;
+  const skipCenter = skip!.y + skip!.height / 2;
+  expect(Math.abs(submitCenter - skipCenter)).toBeLessThanOrEqual(2);
+  expect(skip!.x).toBeGreaterThan(submit!.x + submit!.width);
+  // 整组居中：合并后的左右留白近似相等。
+  const left = submit!.x - dialog!.x;
+  const right = dialog!.x + dialog!.width - (skip!.x + skip!.width);
+  expect(Math.abs(left - right)).toBeLessThanOrEqual(8);
+}
+
 test.describe.configure({ mode: "serial" });
 
 test.beforeEach(async ({ page }) => {
@@ -43,6 +61,7 @@ test("首开直接显示连接模型服务；预设只要 token，没有环境�
   await expect(page.getByTestId("start-dialog")).toBeVisible();
   await expect(page.getByTestId("token-modal")).toHaveCount(0);
   await expect(page.getByTestId("start-dialog")).toContainText("连接模型服务");
+  await expectFooterRow(page);
 
   // 遮罩必须是真磨砂：computed backdrop-filter 不能是 none（只写 class 不生效会红）。
   const scrim = await page.getByTestId("dialog-scrim").evaluate((element) => {
@@ -61,17 +80,19 @@ test("首开直接显示连接模型服务；预设只要 token，没有环境�
     "OpenRouter",
     "OpenAI",
   ]);
-  await expect(page.getByTestId("provider-endpoint")).toHaveText("端点 https://api.deepseek.com");
+  await expect(page.getByTestId("provider-endpoint")).toHaveText(
+    "将连接到 https://api.deepseek.com",
+  );
   await expect(page.getByTestId("provider-token")).toHaveAttribute("type", "password");
   await expect(page.getByTestId("provider-token")).toHaveAttribute(
     "placeholder",
-    "只填 token，不填环境变量名",
+    "填写服务商提供的 API Key",
   );
   await expect(page.getByTestId("provider-base-url")).toHaveCount(0);
   await expect(page.getByTestId("provider-model")).toHaveCount(0);
   await expect(page.getByTestId("provider-api-key-env")).toHaveCount(0);
 
-  // 高级默认收起；只有 proxy，没有可改的 base_url。
+  // 高级默认收起；只有代理，没有可改的 base_url，也没有端点写死的说明。
   await expect(page.getByTestId("provider-advanced-toggle")).toHaveAttribute(
     "aria-expanded",
     "false",
@@ -83,9 +104,8 @@ test("首开直接显示连接模型服务；预设只要 token，没有环境�
     "true",
   );
   await expect(page.getByTestId("provider-proxy")).toBeVisible();
-  await expect(page.getByTestId("provider-advanced")).toContainText(
-    "base_url 写死为 https://api.deepseek.com",
-  );
+  await expect(page.getByTestId("provider-advanced")).toContainText("代理地址");
+  await expect(page.getByTestId("provider-advanced")).not.toContainText("base_url");
   // chevron 是内联 SVG（16px、1.5 stroke），展开时旋转 90°。
   const chevron = page.getByTestId("provider-advanced-toggle").locator("svg");
   await expect(chevron).toHaveAttribute("width", "16");
@@ -136,7 +156,7 @@ test("首开直接显示连接模型服务；预设只要 token，没有环境�
   await expect(page.getByTestId("start-dialog")).toHaveCount(0);
 });
 
-test("720 首开遮罩同样有背景模糊", async ({ page }) => {
+test("720 首开：遮罩背景模糊，按钮组横向居中", async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 900 });
   await page.goto("/");
 
@@ -145,6 +165,15 @@ test("720 首开遮罩同样有背景模糊", async ({ page }) => {
     .getByTestId("dialog-scrim")
     .evaluate((element) => getComputedStyle(element).backdropFilter);
   expect(blur).not.toBe("none");
+  await expectFooterRow(page);
+});
+
+test("1214 首开：按钮组横向居中", async ({ page }) => {
+  await page.setViewportSize({ width: 1214, height: 900 });
+  await page.goto("/");
+
+  await expect(page.getByTestId("start-dialog")).toBeVisible();
+  await expectFooterRow(page);
 });
 
 test("切换预设清空已填 token，端点跟着换", async ({ page }) => {
@@ -156,7 +185,7 @@ test("切换预设清空已填 token，端点跟着换", async ({ page }) => {
 
   await expect(page.getByTestId("provider-token")).toHaveValue("");
   await expect(page.getByTestId("provider-endpoint")).toHaveText(
-    "端点 https://openrouter.ai/api/v1",
+    "将连接到 https://openrouter.ai/api/v1",
   );
 });
 
@@ -190,7 +219,7 @@ test("预设模式空 token 拒绝提交，且不建 provider", async ({ page })
 
   await page.getByTestId("provider-submit").click();
 
-  await expect(page.getByTestId("provider-error")).toContainText("预设模式需要填 token");
+  await expect(page.getByTestId("provider-error")).toContainText("请填写 API Key");
   await expect(page.getByTestId("provider-models")).toHaveCount(0);
   expect((await listProviders(page)).providers).toHaveLength(0);
 });
@@ -268,7 +297,9 @@ test("无令牌首开：引导是首屏；自定义端点拉模型列表后保�
   await page.getByTestId("provider-submit").click();
 
   await expect(page.getByTestId("provider-models")).toBeVisible();
-  await expect(page.getByTestId("provider-models-source")).toHaveText("模型列表来自端点 /models");
+  await expect(page.getByTestId("provider-models-source")).toHaveText(
+    "已从模型服务获取模型列表",
+  );
   const select = page.getByTestId("provider-model-select");
   await expect(select.locator("option")).toHaveText(["stub-model", "stub-model-2"]);
   await select.selectOption("stub-model-2");
@@ -316,9 +347,9 @@ test("预设模式：模型列表拉不到时回落静态列表，仍能保存�
   await expect(page.getByTestId("provider-models")).toBeVisible({ timeout: 20_000 });
   // 不阻断保存，回落静态列表并说明原因。
   await expect(page.getByTestId("provider-models-source")).toHaveText(
-    "拉取不到模型列表，已回落静态列表，可直接保存",
+    "暂时无法获取模型列表，已列出常用模型，可直接保存",
   );
-  await expect(page.getByTestId("provider-models-detail")).toContainText("已回落静态列表");
+  await expect(page.getByTestId("provider-models-detail")).toContainText("模型列表拉取失败");
   const select = page.getByTestId("provider-model-select");
   await expect(select.locator("option")).toContainText(["deepseek-chat", "deepseek-reasoner"]);
   await page.getByTestId("provider-model-use").click();
@@ -410,11 +441,11 @@ test("设置页：同一套两模式表单，token 不回显", async ({ page }) 
 
   await expect(page.getByTestId("settings-providers")).toBeVisible();
   await expect(page.getByTestId("provider-row")).toHaveCount(1);
-  await expect(page.getByTestId("provider-token-state")).toHaveText("已保存 token");
+  await expect(page.getByTestId("provider-token-state")).toHaveText("已保存密钥");
   await expect(page.getByTestId("settings-defaults")).toBeVisible();
   await expect(page.getByTestId("defaults-workspace")).toHaveAttribute(
     "placeholder",
-    "空 = 宿主按会话自动生成",
+    "留空则自动创建",
   );
   // 收起态没有任何密钥输入。
   expect(await page.locator('input[type="password"]').count()).toBe(0);
@@ -422,7 +453,7 @@ test("设置页：同一套两模式表单，token 不回显", async ({ page }) 
   await page.getByTestId("provider-edit").click();
   const token = page.getByTestId("provider-token");
   await expect(token).toHaveValue("");
-  await expect(token).toHaveAttribute("placeholder", "已保存在宿主，留空即沿用");
+  await expect(token).toHaveAttribute("placeholder", "已保存密钥，留空则继续使用");
   await expect(page.getByTestId("provider-mode-preset")).toBeVisible();
   await expect(page.getByTestId("provider-mode-custom")).toBeVisible();
   await expect(page.getByTestId("provider-advanced-toggle")).toBeVisible();

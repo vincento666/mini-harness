@@ -102,8 +102,7 @@ export interface SessionBodyPlan {
   fallbackReason: string | null;
 }
 
-const FALLBACK_REASON =
-  "完全访问需要宿主启动 --allow-danger-full-access 与 --allow-auto-approval";
+const FALLBACK_REASON = "完全访问未开放，需要服务端开启相应权限";
 
 function firstText(...values: Array<string | undefined>): string | undefined {
   for (const value of values) {

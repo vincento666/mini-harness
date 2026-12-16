@@ -513,7 +513,7 @@ describe("工作区菜单与角标", () => {
     render(<SessionSidebar />);
 
     const badge = screen.getByTestId("workspace-fallback-w1");
-    expect(badge.getAttribute("title")).toContain("--allow-danger-full-access");
+    expect(badge.getAttribute("title")).toContain("完全访问未开放");
   });
 
   it("workspaceErrors 挂在组头且 title 给原因", () => {

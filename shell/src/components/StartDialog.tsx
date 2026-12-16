@@ -28,7 +28,7 @@ export default function StartDialog({ onClose }: Props) {
             连接模型服务
           </h2>
           <p className="text-xs text-fg-muted">
-            保存为默认 provider / model；之后可在设置里修改。会话 ID 由宿主生成，这里不需要填。
+            选择模型服务并填写密钥，保存后即可开始对话；之后可在设置里修改。
           </p>
         </div>
         <IconButton
@@ -44,18 +44,9 @@ export default function StartDialog({ onClose }: Props) {
       <ProviderForm
         submitLabel="保存并开始"
         onHostToken={needsHostToken ? acceptHostToken : undefined}
+        onSkip={onClose}
         onDone={onClose}
       />
-      <div className="mt-2">
-        <button
-          data-testid="start-skip"
-          type="button"
-          className="text-sm text-fg-secondary"
-          onClick={onClose}
-        >
-          稍后
-        </button>
-      </div>
     </Dialog>
   );
 }

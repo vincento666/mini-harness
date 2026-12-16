@@ -27,7 +27,7 @@ const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
   { mode: "full", icon: "unlock" },
 ];
 
-const FULL_REASON = "完全访问需要宿主启动 --allow-danger-full-access 与 --allow-auto-approval";
+const FULL_REASON = "完全访问未开放，需要服务端开启相应权限";
 
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
@@ -465,7 +465,7 @@ export default function Composer() {
             data-testid="at-hint"
             className="absolute bottom-full left-0 mb-2 max-w-sm rounded border border-line-strong bg-surface-raised px-2 py-1 text-xs text-fg-secondary shadow-float"
           >
-            输入工作区内相对路径，模型会用 read 读取
+            输入工作区内相对路径，模型会读取该文件
           </div>
         ) : null}
         <textarea
@@ -652,7 +652,7 @@ export default function Composer() {
                   <p data-testid="model-current" className="text-fg-secondary">
                     {modelLabel}
                   </p>
-                  <p className="text-fg-muted">到设置里添加模型配置</p>
+                  <p className="text-fg-muted">到设置里配置模型服务</p>
                 </div>
               ) : null}
               {options.map((option) => (

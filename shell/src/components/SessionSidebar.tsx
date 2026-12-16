@@ -325,7 +325,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                       <input
                         data-testid={`workspace-defaults-model-${group.key}`}
                         className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
-                        placeholder="model（留空回落全局默认）"
+                        placeholder="模型名（留空使用全局默认）"
                         value={draftModel}
                         onChange={(event) => setDraftModel(event.target.value)}
                       />

@@ -92,7 +92,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 #### Scenario: 能力未允许时预设禁用
 
 - **WHEN** `health.capabilities.allow_danger_full_access` 为 `false`
-- **THEN** 会话内权限菜单里的「完全访问」不可选，并显示需要宿主启动 flag 的原因
+- **THEN** 会话内权限菜单里的「完全访问」不可选，并显示服务端未开放该权限的原因
 
 #### Scenario: 工作区默认预设不可用时回落
 
@@ -158,7 +158,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 
 中栏画布顶部、视图 tab 之上 SHALL 常驻当前会话的会话头，取代既有「会话 <title>」那一行；标题元素 SHALL 继续带 `data-testid="canvas-current"`；`status === "ended"` 时 MUST NOT 渲染 `readonly-badge`「只读回放」徽标（顶层已结束会话打开即自动恢复，子代理只读查看也不显示该徽标）。`currentSessionId === null` 时 MUST NOT 渲染会话头（空态仍只由 `canvas-empty` 表达）。会话头数据只来自 `projection.records`（MUST NOT 用按回放游标裁剪的记录）与 `GET /api/sessions` 条目，MUST NOT 因渲染会话头发起任何网络请求。
 
-会话头 SHALL 显示：标题（会话条目 `title` → `session_id` 前 8 位 → 「会话」）、`session_id` 短形（前 8 位，等宽，`title` 给完整 id）、工作区（`session/start.payload.workspace` → 会话条目 `workspace` → 「宿主默认目录」）、模型组合（最后一条带 `provider` 的 `model/request` 的 `provider` / `model` → `session/start.payload` 的 `provider` / `model`；`model` 非空显示 `provider/model`，为空时只显示 `provider`）、权限（**最后一条带 `approval` 的 `turn/start`** 的 `sandbox` / `approval` → `session/start.payload` 的同名字段；审批显示 `ask`→「询问」/`auto`→「自动」，沙箱三值照原文）、状态徽标（与左栏同一 `SessionBadge` 分类，传同一 `decidedApprovals` 乐观集合）。字段缺失 SHALL 渲染 `—`（工作区缺失渲染「宿主默认目录」），MUST NOT 用默认值、当前设置或其它会话的值补齐。**同上来源**的 `sandbox === "danger-full-access"` 时 SHALL 另渲染常驻红色「完全访问」徽标（与状态徽标分离，`data-testid="session-header-danger"`）；权限切回非危险档后该徽标 SHALL 消失。每个字段的 `title` SHALL 给出原始值或全文（标题、路径、`approval=` / `sandbox=` 原文），保证界面可追溯到日志。子代理只读查看与恢复失败的已结束会话 SHALL 同样按历史投影里最后一条带选择的 `model/request`、最后一条带 `approval` 的 `turn/start` → `session/start` 渲染；这些记录不在已加载窗口内时按缺失处理。切换会话时头部 SHALL 随会话重算，MUST NOT 重建画布与 composer 的 DOM 身份。
+会话头 SHALL 显示：标题（会话条目 `title` → `session_id` 前 8 位 → 「会话」）、`session_id` 短形（前 8 位，等宽，`title` 给完整 id）、工作区（`session/start.payload.workspace` → 会话条目 `workspace` → 「默认目录」）、模型组合（最后一条带 `provider` 的 `model/request` 的 `provider` / `model` → `session/start.payload` 的 `provider` / `model`；`model` 非空显示 `provider/model`，为空时只显示 `provider`）、权限（**最后一条带 `approval` 的 `turn/start`** 的 `sandbox` / `approval` → `session/start.payload` 的同名字段；审批显示 `ask`→「询问」/`auto`→「自动」，沙箱三值照原文）、状态徽标（与左栏同一 `SessionBadge` 分类，传同一 `decidedApprovals` 乐观集合）。字段缺失 SHALL 渲染 `—`（工作区缺失渲染「默认目录」），MUST NOT 用默认值、当前设置或其它会话的值补齐。**同上来源**的 `sandbox === "danger-full-access"` 时 SHALL 另渲染常驻红色「完全访问」徽标（与状态徽标分离，`data-testid="session-header-danger"`）；权限切回非危险档后该徽标 SHALL 消失。每个字段的 `title` SHALL 给出原始值或全文（标题、路径、`approval=` / `sandbox=` 原文），保证界面可追溯到日志。子代理只读查看与恢复失败的已结束会话 SHALL 同样按历史投影里最后一条带选择的 `model/request`、最后一条带 `approval` 的 `turn/start` → `session/start` 渲染；这些记录不在已加载窗口内时按缺失处理。切换会话时头部 SHALL 随会话重算，MUST NOT 重建画布与 composer 的 DOM 身份。
 
 #### Scenario: 会话头显示会话事实
 
@@ -178,7 +178,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 #### Scenario: 缺字段不猜
 
 - **WHEN** 会话日志的已加载窗口里没有 `session/start`，只有消息与工具事件
-- **THEN** 头部仍显示会话条目里的标题与状态，工作区按条目 `workspace` 或「宿主默认目录」，模型/审批/沙箱显示 `—`，不发起补拉请求
+- **THEN** 头部仍显示会话条目里的标题与状态，工作区按条目 `workspace` 或「默认目录」，模型/审批/沙箱显示 `—`，不发起补拉请求
 
 #### Scenario: 状态徽标与侧栏同源
 
@@ -743,7 +743,7 @@ Composer SHALL 在会话 `running` 时显示停止按钮，点击走 `POST /api/
 
 ### Requirement: `@` 路径提示
 
-composer 在光标前的 token 以 `@` 开头时 SHALL 弹出说明浮层：「输入工作区内相对路径，模型会用 read 读取」。提示 SHALL 只做说明与高亮，MUST NOT 发起文件列举请求、MUST NOT 插入补全项；继续输入或按 Escape SHALL 关闭浮层且不清空草稿。
+composer 在光标前的 token 以 `@` 开头时 SHALL 弹出说明浮层：「输入工作区内相对路径，模型会读取该文件」。提示 SHALL 只做说明与高亮，MUST NOT 发起文件列举请求、MUST NOT 插入补全项；继续输入或按 Escape SHALL 关闭浮层且不清空草稿。
 
 #### Scenario: 输入 @ 只提示
 
@@ -1019,7 +1019,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 #### Scenario: token 不回显
 
 - **WHEN** 打开设置面板，或点某条 provider 的「编辑」
-- **THEN** 收起态没有任何密码输入；编辑态的 token 输入为空且占位文案说明「已保存在宿主，留空即沿用」；`GET /api/providers` 只回 `has_token`，localStorage 与页面正文里都没有 token 值
+- **THEN** 收起态没有任何密码输入；编辑态的 token 输入为空且占位文案说明「已保存密钥，留空则继续使用」；`GET /api/providers` 只回 `has_token`，localStorage 与页面正文里都没有 token 值
 
 #### Scenario: 单入口新建请求体引用默认 provider
 
@@ -1050,7 +1050,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 壳 SHALL 在**首次启动**且宿主 `GET /api/providers` 为空、localStorage 也没有旧的 `api_key_env` 档案时先渲染 `start-dialog`（`role="dialog"` + `aria-modal="true"` + `aria-labelledby="start-title"`）：没有访问令牌时 SHALL 在 `app-start` 的静态应用骨架上显示引导，MUST NOT 先显示 `token-modal`，也 MUST NOT 让两个浮窗同时出现；此时宿主访问令牌 SHALL 在同一张卡片内补（`provider-host-token`），MUST NOT 叠第二个窗口。只有引导关闭后仍无令牌时才 SHALL 显示 `token-modal`。有令牌且列表加载完成、没有任何会话时，SHALL 在 `app-ready` 之上渲染同一引导。静态骨架 SHALL 按真实三栏（侧栏 / 画布 / 右栏）铺满视口，侧栏标题行高度与真壳相同，MUST NOT 因骨架宽度或行高与真壳不同而在引导关闭时跳变。背景 SHALL 沿用既有 `Dialog` 的压暗 + 背景模糊遮罩，MUST NOT 把首屏做成白底整页表单。
 
-引导 SHALL 提供两套**互斥**模式（`provider-mode-preset` / `provider-mode-custom`）：**预设**只收 token（`provider-token`）与预设（`provider-preset`：DeepSeek / OpenAI / OpenRouter），`base_url` 写死为官方地址，界面 MUST NOT 提供可编辑的 base_url / model / 环境变量名（`provider-endpoint` 只展示端点）；**自定义**收 `base_url` / `model` / `token`（本地端点可空）/ `proxy`。切换模式 SHALL 清空另一侧已填的值；切换预设 SHALL 清空已填 token（端点跟着换，旧 token 不得留下）。token SHALL 以 `type="password"` 只提交给宿主，MUST NOT 写 localStorage、MUST NOT 回显、MUST NOT 进日志或 URL。折叠的「高级」（`provider-advanced-toggle`）SHALL 用内联 SVG chevron（16px、`stroke-width` 1.5、`aria-expanded` 同步、展开时 100ms 旋转 90°），只放 `proxy`（预设模式另给一行说明端点写死）。MUST NOT 出现 `session_id` 输入。关闭图标 SHALL 是 24×24、radius 8 的纯图标按钮，hover 有底色、键盘 focus 有 2px 描边。
+引导 SHALL 提供两套**互斥**模式（`provider-mode-preset` / `provider-mode-custom`）：**预设**只收 token（`provider-token`）与预设（`provider-preset`：DeepSeek / OpenAI / OpenRouter），`base_url` 写死为官方地址，界面 MUST NOT 提供可编辑的 base_url / model / 环境变量名（`provider-endpoint` 只展示端点）；**自定义**收 `base_url` / `model` / `token`（本地端点可空）/ `proxy`。切换模式 SHALL 清空另一侧已填的值；切换预设 SHALL 清空已填 token（端点跟着换，旧 token 不得留下）。token SHALL 以 `type="password"` 只提交给宿主，MUST NOT 写 localStorage、MUST NOT 回显、MUST NOT 进日志或 URL。折叠的「高级」（`provider-advanced-toggle`）SHALL 用内联 SVG chevron（16px、`stroke-width` 1.5、`aria-expanded` 同步、展开时 100ms 旋转 90°），只放 `proxy`。MUST NOT 出现 `session_id` 输入。关闭图标 SHALL 是 24×24、radius 8 的纯图标按钮，hover 有底色、键盘 focus 有 2px 描边。
 
 提交 SHALL 先 `POST /api/providers` 保存 provider：预设模式缺 token、自定义模式缺 `base_url` / `model` 时 MUST NOT 提交，并在 `provider-error` 说明。保存失败 SHALL 在 `provider-error` 显示宿主错误信封里的 `detail`（去掉 `CODE:` 前缀），MUST NOT 只写「保存失败」或把错误码原样丢给用户。保存成功后 SHALL 用返回的 `id` 调 `POST /api/providers/{id}/models`：成功时在 `provider-models` 列出端点返回的模型（`provider-models-source` 说明来源 `remote`），失败 SHALL 回落静态列表并把原因写进 `provider-models-detail`，MUST NOT 阻断保存。人选完模型后 SHALL 调 `POST /api/providers/{id}/default` 设为默认、把 `provider_id` 写进 `settings.default_provider_id` 并关闭引导；此后启动 MUST NOT 再显示引导，设置面板可继续修改。点「稍后」或关闭图标 SHALL 仅关闭本次引导，MUST NOT 写设置；关闭后的空壳 SHALL 保留轻量的「配置模型服务」入口（`configure-provider`），点击复用同一张引导。宿主有 provider 记录而壳 localStorage 没有 `default_provider_id` 时，壳 SHALL 在 `loadProviders` 吸收宿主的默认 id；没有可用 provider 导致创建被宿主以 `--provider mock 需要 --fixture` 拒绝时，`create-error` SHALL 显示可读的配置引导，MUST NOT 原样显示该技术错误。
 
@@ -1077,7 +1077,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 #### Scenario: 预设之间切换清空 token
 
 - **WHEN** 预设选 DeepSeek 并填了 token，再切到 OpenRouter
-- **THEN** token 输入为空，`provider-endpoint` 变成 `端点 https://openrouter.ai/api/v1`
+- **THEN** token 输入为空，`provider-endpoint` 变成 `将连接到 https://openrouter.ai/api/v1`
 
 #### Scenario: 引导关闭后的空壳仍有配置入口
 
@@ -1087,7 +1087,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 #### Scenario: 模型列表拉不到不阻断保存
 
 - **WHEN** provider 的 `/models` 拉取失败
-- **THEN** `provider-models` 仍出现，`provider-models-source` 说明已回落静态列表、`provider-models-detail` 说明原因；人选一条仍可保存
+- **THEN** `provider-models` 仍出现，`provider-models-source` 说明暂未获取到列表、已列出常用模型、`provider-models-detail` 说明原因；人选一条仍可保存
 
 #### Scenario: token 不回显也不落壳
 

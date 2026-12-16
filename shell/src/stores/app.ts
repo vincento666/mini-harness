@@ -774,7 +774,7 @@ export const useAppStore = create<AppState>((set, get) => {
       // 不该把 `--provider mock 需要 --fixture` 原样抛给用户，换成能行动的引导。
       const human =
         !planHasProvider && /--provider mock 需要 --fixture/.test(raw)
-          ? "还没有配置模型服务：先点「配置模型服务」保存一个 provider"
+          ? "还没有配置模型服务：先点「配置模型服务」添加一个模型服务"
           : classified.human;
       if (classified.code === "INVALID_ARGUMENT") {
         if (workspaceId === null) {
