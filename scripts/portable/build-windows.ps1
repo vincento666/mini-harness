@@ -40,7 +40,7 @@ $Runtime = Join-Path $Stage "runtime"
 $Site = Join-Path $Runtime "Lib\site-packages"
 
 Write-Host "1/6 解释器：$Python（Python $PyVersion，prefix $Prefix）"
-New-Item -ItemType Directory -Force -Path $Stage, $Runtime, (Join-Path $Stage "config"), (Join-Path $Stage "run"), (Join-Path $Stage "data"), $Site | Out-Null
+New-Item -ItemType Directory -Force -Path $Stage, $Runtime, (Join-Path $Stage "config"), (Join-Path $Stage "run"), (Join-Path $Stage "data") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $Runtime "DLLs"), (Join-Path $Runtime "Lib") | Out-Null
 
 # 1) 解释器与运行时 DLL（python313.dll / python3.dll / vcruntime 等）。
@@ -55,6 +55,8 @@ foreach ($dir in @("test", "tests", "idlelib", "tkinter", "turtledemo", "ensurep
 }
 Get-ChildItem $Runtime -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 if (-not (Test-Path (Join-Path $Runtime "Lib\os.py"))) { throw "stdlib 拷贝不完整：$Runtime\Lib\os.py 不存在" }
+# 上一步的裁剪把 site-packages 删了；先重建空目录，后面才能按子项合并拷贝依赖。
+New-Item -ItemType Directory -Force -Path $Site | Out-Null
 
 Write-Host "2/6 uv sync（照 uv.lock，不重新解析）"
 Push-Location $Repo
