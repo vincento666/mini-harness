@@ -181,6 +181,73 @@ _ARTIFACT_TEXT = frozenset(
 )
 _ARTIFACT_PATH = re.compile(r"^/sessions/[^/]+/artifacts(?:/.*)?$")
 
+# 工作区文件列举（B2）：默认 100 条、上限 200 条，超出部分用 `truncated` 报告。
+FILE_LIST_DEFAULT = 100
+FILE_LIST_MAX = 200
+
+
+def _bounded_limit(raw: str | None, default: int, maximum: int) -> int | None:
+    """`?limit=` 解析：缺省取默认、非正整数是坏形状（None）、过大夹到上限。"""
+    if raw is None:
+        return default
+    if _CURSOR_DIGITS.fullmatch(raw) is None:
+        return None
+    value = int(raw)
+    if value < 1:
+        return None
+    return min(value, maximum)
+
+
+def _files_prefix(raw: str) -> str | None:
+    """前缀必须是工作区相对路径：绝对路径、空段、`..`、NUL 都是坏形状（None）。"""
+    if raw == "":
+        return ""
+    if "\x00" in raw or raw.startswith("/") or raw.startswith("\\"):
+        return None
+    if any(part in ("", "..") for part in raw.split("/")):
+        return None
+    return raw
+
+
+def _inside(root: Path, path: Path) -> bool:
+    """`path` 解析（含软链）之后是否仍在 `root` 里；不存在也算它的最近祖先。"""
+    try:
+        return path.resolve().is_relative_to(root)
+    except (OSError, ValueError):
+        return False
+
+
+def _workspace_listing(root: Path, prefix: str, limit: int) -> tuple[list[dict[str, object]], bool]:
+    """按目录逐层遍历（每层按名字排序），只回路径/类型/大小；不看文件内容。"""
+    entries: list[dict[str, object]] = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        current = Path(dirpath)
+        # 逃出工作区的软链目录既不列出也不下钻；工作区内的软链目录只算一条 dir。
+        kept = [
+            name
+            for name in sorted(dirnames)
+            if not (current / name).is_symlink() or _inside(root, current / name)
+        ]
+        dirnames[:] = kept
+        for name in kept:
+            relative = (current / name).relative_to(root).as_posix()
+            if relative.startswith(prefix):
+                entries.append({"path": relative, "type": "dir", "size": 0})
+        for name in sorted(filenames):
+            path = current / name
+            if path.is_symlink() and not _inside(root, path):
+                continue
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            relative = path.relative_to(root).as_posix()
+            if relative.startswith(prefix):
+                entries.append({"path": relative, "type": "file", "size": size})
+        if len(entries) > limit:
+            return entries[:limit], True
+    return entries, False
+
 
 def artifact_media_type(path: Path) -> str | None:
     """扩展名白名单：图片给真实类型，其余文本一律纯文本，未知是 None（415）。"""
@@ -379,6 +446,7 @@ class HostServer:
         router.add_post(SESSIONS_PATH, self._create_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/tools", self._get_tools)
+        router.add_get(f"{SESSIONS_PATH}/{{session_id}}/files", self._get_files)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/messages", self._post_message)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/model", self._post_model)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/permission", self._post_permission)
@@ -628,6 +696,26 @@ class HostServer:
                 ]
             }
         )
+
+    async def _get_files(self, request: web.Request) -> web.Response:
+        """工作区文件列举（B2）：只回相对路径、类型与大小，不含文件内容。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None or handle.status == SESSION_ENDED:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        prefix = _files_prefix(request.query.get("prefix", ""))
+        if prefix is None:
+            return _error(
+                400, "INVALID_ARGUMENT", "prefix 必须是工作区相对路径：不含空段、`..` 或开头的 `/`"
+            )
+        limit = _bounded_limit(request.query.get("limit"), FILE_LIST_DEFAULT, FILE_LIST_MAX)
+        if limit is None:
+            return _error(400, "INVALID_ARGUMENT", "limit 必须是不小于 1 的整数")
+        root = handle.settings.workspace.resolve()
+        if not _inside(root, root / prefix if prefix else root):
+            return _error(403, "FORBIDDEN", "路径不在会话工作区内")
+        files, truncated = _workspace_listing(root, prefix, limit)
+        return web.json_response({"files": files, "truncated": truncated})
 
     async def _list_commands(self, request: web.Request) -> web.Response:
         session_id = request.query.get("session_id")
