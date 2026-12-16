@@ -70,6 +70,29 @@ S1–S3 是上一轮「字段版」引导的证据；本轮改成两套互斥模
 - 预设模式的模型列表走官方端点：本沙箱网络打不通时等满 5s 超时后回落静态列表（`deepseek-chat` / `deepseek-reasoner`），E2E 已钉住这条回落路径。
 - 高级区只保留 proxy；窗口/预留（`window` / `reserve`）已从启动引导与设置 UI 移除，旧档案里的值仍被读取但不展示。
 
+## 独立验收问题修复（2026-12-16，二轮）
+
+按独立验收问题单逐条修复；只动 `shell/`、`openspec/specs/web-shell/spec.md` 与 `.gitignore`，未改宿主实现、`main`、`trial/*`。
+
+| # | 问题 | 改法 | 判据 |
+|---|---|---|---|
+| P1 | 首屏遮罩只有 `rgba(0,0,0,0.5)`、`backdropFilter: none` | `Dialog` 遮罩加 `backdrop-blur-md`，背景保留 50% 黑 | `start-onboarding.spec.ts` 量 computed：`backgroundColor === "rgba(0, 0, 0, 0.5)"`、`backdropFilter !== "none"`（1214 与 720 各一条）；临时去掉 `backdrop-blur-md` 后两条都红 |
+| P2 | 骨架只画 438px 宽，侧栏标题行 29 → 33px | 骨架改 `flex-1` 按真实三栏铺满；标题行图标槽改 24×24，与 `IconButton dense` 同高 | E2E 量 `start-backdrop` 宽高 = 视口（1280×720）；骨架标题行高 = 真壳 `sidebar-header` 高；去掉 `flex-1` 得 438（红），去掉 `h-6 w-6` 后行高不等（红） |
+| P2 | 点 `+` 原样显示 `--provider mock 需要 --fixture` | 空壳保留 `configure-provider` 入口（复用同一张引导）；缺 provider 的创建失败换成可读引导；`loadProviders` 吸收宿主 `default_provider_id`，换浏览器/清缓存不再落空 | 单测 + E2E：`create-error` 含「还没有配置模型服务」且不含 `fixture`；`+` 与入口两条路径都覆盖；adoption 用 localStorage 的 `default_provider_id` 钉值 |
+| P2 | 保存失败只显示「保存失败」；预设下拉混入非法 `custom` | 表单改读失败后的 `providersError` 并去掉 `CODE:` 前缀；`PROVIDER_PRESETS` 只留宿主接受的三个预设 | 单测/E2E：`provider-error` 含 `preset 只接受 …`、不含「保存失败」与 `INVALID_ARGUMENT`；下拉 option 恰为 DeepSeek / OpenRouter / OpenAI |
+| P2 | 预设间切换 token 不清空 | 预设 `onChange` 清空 token（模式切换原本已清） | 单测 + E2E：填 `sk-draft-typed` 后切 OpenRouter，token 为空、端点变 `https://openrouter.ai/api/v1` |
+| P2 | `9fcef214` 的 `.attachments/*.png` 仍在 HEAD | 新增删除提交清掉，`.attachments/` 加入 `.gitignore`（不改写历史） | `git ls-tree -r HEAD` 不再有该文件；根提交未改写 |
+
+### 本轮门禁（实测）
+
+- `npx tsc --noEmit`：通过。
+- `UV_FROZEN=1 npx vitest run`：**76 files / 560 tests 全绿**（新增 6 条：预设三项、切预设清 token、可读失败原因、空壳入口与友好错误、宿主默认 absorption）。
+- E2E：主套件 **47**、P1.5 **8**、resume **4**、start **13** 全绿。
+- `uv run ruff format --diff src tests`：165 files already formatted；`ruff check`：All checks passed；`mypy --strict src`：61 files 无问题（本轮未改 Python）。
+- 变异复核（改坏→红→还原）：去掉 `backdrop-blur-md`（两条 E2E 红）、去掉 `flex-1`（宽 438 ≠ 1280）、去掉 `h-6 w-6`（行高不等）、加回 `custom` 预设、去掉切预设清 token、读旧闭包/兜底文案、去掉默认吸收、把 mock 技术错误映射改坏（对应单测各红一条）。
+- 环境说明：本沙箱 `npx playwright install chromium` 从 CDN 下载过慢未完成，E2E 用系统 Chrome（临时 config 加 `channel: "chrome"`，未入库）；入库的 config 仍用 Playwright 自带 chromium。
+- `openspec validate --all --strict`：本沙箱仍未安装 `openspec` 命令，未能在本地跑这道门禁；本轮只改既有 Requirement 文本并新增 2 个 Scenario，未新增 Requirement/头。
+
 ## 差异表（改动前 → 改动后）
 
 | 区域 | 改动前 | 改动后 | 证据 |
