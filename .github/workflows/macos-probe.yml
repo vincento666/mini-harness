@@ -33,6 +33,13 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$out" | tail -n 5
+          echo "::notice::pwd=$(pwd)"
+          ls -la dist || true
+          if ! compgen -G "dist/*.tar.gz" >/dev/null; then
+            echo "::error::dist 无 tar.gz；目录内容：$(ls -la dist 2>&1)"
+            echo "::error::build 输出尾部：$(printf '%s' "$out" | tail -n 15)"
+            exit 1
+          fi
           ART=$(ls dist/*.tar.gz | head -n 1)
           WORK=$(mktemp -d)
           tar -xzf "$ART" -C "$WORK"
