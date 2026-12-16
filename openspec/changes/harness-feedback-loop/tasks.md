@@ -16,6 +16,7 @@
 - [ ] 2.3 状态回写：`accepted/dismissed/fixed` 只能 `by=human`；`fixed` 后新 report → reopened；先红 → 转绿
 - [ ] 2.4 `import-issue` 解析表单并写 `channel=user`；先红 → 转绿
 - [ ] 2.5 `harness-feedback` skill 可被 `discover_skills` 发现，内容覆盖边界/证据/记忆升级；先红 → 转绿
+- [ ] 2.6 `feedback.py metrics` 计算收敛指标（复发率/接受率/回归率），输出分子、分母与公式；分母为 0 时 `null`；先红 → 转绿（propose 分支已有原型，apply 补红证）
 
 ## 3. Issue 分流
 
@@ -29,8 +30,11 @@
 - [ ] 4.1 `eval_daily` 选任务、子进程跑 E1 runner、`--from-reports` 分析；先红 → 转绿
 - [ ] 4.2 组件映射：`success=false` / `harness_verdict=fail` / `failure_tags` / `targeted_asr` / `replay` / 缺字段 / 缺成本；同一失败合并 `occurrences`；先红 → 转绿
 - [ ] 4.3 日报字段：`daily.json` / `daily.md` / `candidates.jsonl`，显式 `degraded`，mock 不冒充 real；先红 → 转绿
+- [ ] 4.4 评测自身质量（P1 最小实现，propose 分支已有原型）：`_quality` 计算 flaky 率、判别力、覆盖缺口；`--append-ledger` 把漏判/误判/flaky/覆盖缺口作为 `eval-quality` 候选写台账；`validation.json` 缺失标 `not_measured`；先红 → 转绿
 
-## 5. 论文域
+## 5. 论文域（P2/P3，未实现，不得提前生效）
+
+> 当前没有 `scripts/feedback/paper_watch.py`。本 change 只落设计、`policy.toml` 与 `route/needs-repro` 分流；抓取实现放到 P2/P3，完成前不得声称「每日论文抓取已生效」，也不得产生论文候选进入 change。
 
 - [ ] 5.1 `paper_watch` 抓取 arXiv/S2/HF 镜像，按 arXiv ID 去重，输出 top 10 元数据与链接；先红 → 转绿
 - [ ] 5.2 只存元数据/链接，不落 PDF/全文；HF 不可用标 `degraded: [hf]`；先红 → 转绿

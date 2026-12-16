@@ -179,3 +179,113 @@ def test_skill_is_discoverable() -> None:
     repo = Path(__file__).resolve().parents[3]
     result = discover_skills(repo, {})
     assert any(skill.name == "harness-feedback" for skill in result.skills)
+
+
+def test_append_rejects_missing_evidence(tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.jsonl"
+    with pytest.raises(ValueError):
+        common.append_record(
+            ledger,
+            {
+                "schema": common.SCHEMA,
+                "kind": "report",
+                "id": "fb-bad",
+                "created_at": common.iso(common.now_utc()),
+                "channel": "agent",
+                "reporter": {"kind": "agent"},
+                "scope": "scaffold",
+                "component": "eval",
+                "symptom": "缺证据",
+                "severity": "minor",
+                "confidence": "inferred",
+                "fingerprint": "0" * 16,
+                "evidence": [],
+            },
+        )
+
+
+def test_corrupt_line_is_counted_and_not_rewritten(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ledger = tmp_path / "ledger.jsonl"
+    assert feedback.main(_agent_command(ledger, ref="s1")) == 0
+    before = ledger.read_text(encoding="utf-8")
+    with ledger.open("a", encoding="utf-8") as handle:
+        handle.write("{bad\n")
+    capsys.readouterr()
+    assert feedback.main(["stats", "--ledger", str(ledger), "--format", "json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["corrupt"] == 1
+    assert ledger.read_text(encoding="utf-8") == before + "{bad\n"
+
+
+def test_weekly_metrics_are_computed_from_ledger(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    ledger = tmp_path / "ledger.jsonl"
+    now = datetime.now(UTC).replace(microsecond=0)
+    fp_a = common.fingerprint("scaffold", "eval", "problem a")
+    fp_b = common.fingerprint("scaffold", "eval", "problem b")
+    fp_c = common.fingerprint("scaffold", "eval", "problem c")
+
+    def report(fingerprint: str, days: int, ref: str) -> None:
+        common.append_record(
+            ledger,
+            {
+                "schema": common.SCHEMA,
+                "kind": "report",
+                "id": common.new_id(),
+                "created_at": common.iso(now - timedelta(days=days)),
+                "channel": "agent",
+                "reporter": {"kind": "agent", "session_id": ref},
+                "scope": "scaffold",
+                "component": "eval",
+                "symptom": fingerprint,
+                "severity": "major",
+                "confidence": "measured",
+                "fingerprint": fingerprint,
+                "evidence": [{"kind": "command", "ref": ref}],
+            },
+        )
+
+    def status(fingerprint: str, value: str, days: int) -> None:
+        common.append_record(
+            ledger,
+            {
+                "schema": common.SCHEMA,
+                "kind": "status",
+                "id": common.new_id(),
+                "created_at": common.iso(now - timedelta(days=days)),
+                "fingerprint": fingerprint,
+                "status": value,
+                "by": "human",
+                "reason": "test",
+                "evidence": [],
+            },
+        )
+
+    report(fp_a, 10, "s1")
+    report(fp_a, 3, "s2")
+    report(fp_a, 1, "s3")
+    status(fp_a, "fixed", 2)
+    report(fp_a, 0, "s4")
+    report(fp_b, 10, "s5")
+    report(fp_b, 3, "s6")
+    report(fp_b, 1, "s7")
+    status(fp_b, "accepted", 2)
+    report(fp_c, 0, "s8")
+
+    capsys.readouterr()
+    assert (
+        feedback.main(
+            ["metrics", "--ledger", str(ledger), "--window-days", "28", "--format", "json"]
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["recurrence_rate"]["numerator"] == 2
+    assert result["recurrence_rate"]["denominator"] == 3
+    assert result["candidate_acceptance_rate"]["value"] == 1.0
+    assert result["post_fix_regression_rate"]["value"] == 1.0

@@ -23,12 +23,8 @@ import common
 
 COMMENT_MARKER = "<!-- harness-triage:v1 -->"
 POLICY = common.load_policy()
-AUTO_LABEL_PREFIXES = tuple(
-    str(item) for item in POLICY["issue_triage"]["auto_labels"]
-)
-HUMAN_ONLY_LABELS = frozenset(
-    str(item) for item in POLICY["issue_triage"]["human_only_labels"]
-)
+AUTO_LABEL_PREFIXES = tuple(str(item) for item in POLICY["issue_triage"]["auto_labels"])
+HUMAN_ONLY_LABELS = frozenset(str(item) for item in POLICY["issue_triage"]["human_only_labels"])
 LABEL_COLORS = {
     "component": "5319e7",
     "route": "0e8a16",

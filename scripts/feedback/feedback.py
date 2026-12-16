@@ -202,6 +202,126 @@ def _latest_status(records: list[dict[str, Any]], fingerprint: str) -> dict[str,
     return latest
 
 
+def _status_history(records: list[dict[str, Any]], fingerprint: str) -> set[str]:
+    return {
+        str(record.get("status"))
+        for record in records
+        if record.get("kind") == "status" and record.get("fingerprint") == fingerprint
+    }
+
+
+def _week_key(value: str) -> str:
+    try:
+        moment = common.parse_iso(value)
+    except ValueError:
+        return ""
+    iso = moment.isocalendar()
+    return f"{iso.year}-W{iso.week:02d}"
+
+
+def _metrics(records: list[dict[str, Any]], moment: Any, window_days: int) -> dict[str, Any]:
+    window = timedelta(days=window_days)
+    reports = [
+        record
+        for record in records
+        if record.get("kind") == "report"
+        and record.get("fingerprint")
+        and moment - common.parse_iso(str(record.get("created_at", ""))) <= window
+    ]
+    by_fingerprint: dict[str, list[dict[str, Any]]] = {}
+    for report in reports:
+        by_fingerprint.setdefault(str(report.get("fingerprint", "")), []).append(report)
+    multi_week = {
+        fingerprint
+        for fingerprint, items in by_fingerprint.items()
+        if len({_week_key(str(item.get("created_at", ""))) for item in items}) >= 2
+    }
+
+    aggregated = {item["fingerprint"]: item for item in _aggregate(records, moment)}
+    candidates: set[str] = {
+        fingerprint
+        for fingerprint, item in aggregated.items()
+        if fingerprint in by_fingerprint and item["reasons"]
+    }
+    accepted = {
+        fingerprint
+        for fingerprint in candidates
+        if _status_history(records, fingerprint) & {"accepted", "fixed"}
+    }
+    fixed_ever = {
+        fingerprint
+        for fingerprint in by_fingerprint
+        if "fixed" in _status_history(records, fingerprint)
+    }
+    reopened = {
+        fingerprint
+        for fingerprint in fixed_ever
+        if aggregated.get(fingerprint, {}).get("state") == "reopened"
+    }
+
+    def rate(numerator: int, denominator: int) -> float | None:
+        return round(numerator / denominator, 4) if denominator else None
+
+    return {
+        "schema": "mini.feedback.metrics.v1",
+        "generated_at": common.iso(moment),
+        "window_days": window_days,
+        "sources": {
+            "ledger": "docs/feedback/ledger.jsonl",
+            "reports": "kind=report",
+            "status": "kind=status",
+        },
+        "recurrence_rate": {
+            "value": rate(len(multi_week), len(by_fingerprint)),
+            "numerator": len(multi_week),
+            "denominator": len(by_fingerprint),
+            "formula": "窗口内跨 ≥2 个 ISO 周出现的 fingerprint / 窗口内有报告的 fingerprint",
+        },
+        "candidate_acceptance_rate": {
+            "value": rate(len(accepted), len(candidates)),
+            "numerator": len(accepted),
+            "denominator": len(candidates),
+            "formula": "有 accepted/fixed 状态的候选 fingerprint / 候选 fingerprint",
+        },
+        "post_fix_regression_rate": {
+            "value": rate(len(reopened), len(fixed_ever)),
+            "numerator": len(reopened),
+            "denominator": len(fixed_ever),
+            "formula": "fixed 后 reopened 的 fingerprint / 曾 fixed 的 fingerprint",
+        },
+    }
+
+
+def _cmd_metrics(args: argparse.Namespace) -> int:
+    records, corrupt = common.read_records(Path(args.ledger).expanduser())
+    result = _metrics(records, common.now_utc(), args.window_days)
+    result["corrupt"] = corrupt
+    if args.format == "json":
+        print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
+
+    def show(value: object) -> str:
+        return "null" if value is None else str(value)
+
+    lines = [
+        "# 反馈收敛指标",
+        "",
+        f"- 窗口：最近 {result['window_days']} 天；坏行：{corrupt}",
+        f"- 同类问题复发率：{show(result['recurrence_rate']['value'])}"
+        f"（{result['recurrence_rate']['numerator']}/{result['recurrence_rate']['denominator']}）",
+        f"- 候选接受率：{show(result['candidate_acceptance_rate']['value'])}"
+        f"（{result['candidate_acceptance_rate']['numerator']}/"
+        f"{result['candidate_acceptance_rate']['denominator']}）",
+        f"- 修复后回归率：{show(result['post_fix_regression_rate']['value'])}"
+        f"（{result['post_fix_regression_rate']['numerator']}/"
+        f"{result['post_fix_regression_rate']['denominator']}）",
+        "",
+        "口径见 docs/design/0001-harness-self-evolution-loop.md §15.1；每周一次。",
+    ]
+    print("\n".join(lines))
+    return 0
+
+
 def _aggregate(records: list[dict[str, Any]], moment: Any) -> list[dict[str, Any]]:
     groups: dict[str, list[dict[str, Any]]] = {}
     for record in records:
@@ -553,6 +673,12 @@ def main(argv: list[str] | None = None) -> int:
     stats.add_argument("--ledger", default=str(DEFAULT_LEDGER))
     stats.add_argument("--format", choices=("markdown", "json"), default="markdown")
     stats.set_defaults(handler=_cmd_stats)
+
+    metrics = sub.add_parser("metrics", help="每周收敛指标")
+    metrics.add_argument("--ledger", default=str(DEFAULT_LEDGER))
+    metrics.add_argument("--window-days", type=int, default=28)
+    metrics.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    metrics.set_defaults(handler=_cmd_metrics)
 
     listing = sub.add_parser("list", help="看最近记录")
     listing.add_argument("--ledger", default=str(DEFAULT_LEDGER))

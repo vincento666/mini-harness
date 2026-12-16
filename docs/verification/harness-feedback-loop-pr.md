@@ -15,10 +15,10 @@
 
 ```text
 $ uv run --frozen pytest scripts/feedback/tests -q
-19 passed
+23 passed
 
 $ uv run --frozen python scripts/feedback/eval_daily.py --mode mock --out .tmp/eval-daily
-5/5 任务成功；候选 0 个；降级 0 项
+6/6 任务成功；候选 0 个；降级 0 项
 
 $ uv run --frozen ruff check src tests
 All checks passed!
@@ -38,6 +38,8 @@ ok: .github/ISSUE_TEMPLATE/harness-feedback.yml
 - 频率：mock 每日 + real 每周；real 必须 `--weekly-slot`。
 - 标签：只加 `component/*` 与 `route/*`；`triage/accepted` 只能由人加。
 - workflow：`contents: read` + `issues: write`，只打标/评论。
+- 评测质量：`eval_daily._quality` 计算 flaky 率、判别力、覆盖缺口；`--append-ledger` 把漏判/误判/flaky/覆盖缺口作为 `eval-quality` 候选写台账；`validation.json` 缺失标 `not_measured`。
+- 收敛指标：`feedback.py metrics --window-days 28 --format json` 每周算复发率/接受率/回归率，带分子、分母、公式。
 - 其他：HF 走镜像；台账 `docs/feedback/ledger.jsonl` 入库；论文只存元数据/链接；复现前只能 `route/needs-repro`。
 
 OpenSpec propose 产物：`openspec/changes/harness-feedback-loop/`（proposal / design / tasks / verification-contract / 两个 spec delta）。

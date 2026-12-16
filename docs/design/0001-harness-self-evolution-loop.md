@@ -470,6 +470,8 @@ agent 可以显式传 `--key`（例如 `compaction-token-reading-stuck`）获得
 - 指标不达标 → `candidates.jsonl` 产出 `eval-gap`；**评测机制的修改仍走 OpenSpec change**，不由脚本自动改阈值/任务。
 - 任务有效性（oracle/null）是 P0 红线；红线破了先停评测，不拿分数做结论。
 
+**P1 最小实现（已落骨架）**：`eval_daily._quality` 计算三个可执行指标——flaky 率、判别力、覆盖缺口；`--append-ledger` 把 flaky/漏判/误判/覆盖缺口作为 `eval-quality` 候选写进反馈台账，按 fingerprint + 证据去重。`validation.json` 缺失时判别力标 `not_measured`，不伪造数值；评测任务/阈值变更仍只能走 change。
+
 ### 8.7 算力与配额边界
 
 | 资源 | 已批准边界 | 硬闸/说明 |
@@ -714,9 +716,12 @@ uv run --frozen python scripts/feedback/eval_daily.py --mode real --weekly-slot 
   --tasks fix-tests,cross-file-answer,long-context-audit \
   --repeat 3 --provider <provider> --model <model> \
   --budget-usd 10 --out docs/verification/eval/daily/<date>
+
+# 8) 每周收敛指标
+uv run --frozen python scripts/feedback/feedback.py metrics --window-days 28 --format json
 ```
 
-**P0 实测（2026-12-16）**：`19 passed`；`eval_daily --mode mock` 默认 5 个任务 `5/5` 成功、0 候选、0 降级；`policy.toml` 的预算/配额/频率/标签/HF/台账值由测试钉住；`harness-feedback` 被 `discover_skills` 识别为 `rank=100 source=project`；两个 YAML 文件通过 `yaml.safe_load`。本机必须带 `--frozen`：不带时 `uv` 会重新解析 `aiohttp>=3.14.5` 并失败（与本次改动无关，是环境索引问题）。
+**P0 实测（2026-12-16）**：`23 passed`；`eval_daily --mode mock` 默认 6 个任务 `6/6` 成功、0 候选、0 降级；`policy.toml` 的预算/配额/频率/标签/HF/台账值由测试钉住；`eval_daily` 的 flaky/判别力/覆盖缺口与 `--append-ledger` 由测试覆盖；`feedback.py metrics` 的复发率/接受率/回归率由测试覆盖；`harness-feedback` 被 `discover_skills` 识别为 `rank=100 source=project`；两个 YAML 文件通过 `yaml.safe_load`。本机必须带 `--frozen`：不带时 `uv` 会重新解析 `aiohttp>=3.14.5` 并失败（与本次改动无关，是环境索引问题）。
 
 ### 14.3 本阶段明确不做
 
@@ -742,6 +747,19 @@ uv run --frozen python scripts/feedback/eval_daily.py --mode real --weekly-slot 
 **未获新裁决前不得放宽**：预算、配额、频率、自动标签范围任一放宽都视为违反本设计；要改必须由人重新裁决并更新 `policy.toml` 与本表。
 
 **默认保守侧（仅适用于未覆盖的新问题）**：只跑 mock、只写台账、只打 `component/*` / `route/*`、不自动接受、不自动合并。
+
+### 15.1 收敛指标（每周一次）
+
+命令：`uv run --frozen python scripts/feedback/feedback.py metrics --window-days 28 --format json`。窗口滚动 28 天，每周五 18:00 跑一次，结果进周报；不自动改阈值。
+
+| 指标 | 计算口径 | 取数来源 |
+|---|---|---|
+| 同类问题复发率 | 窗口内跨 ≥2 个 ISO 周出现的 fingerprint / 窗口内有报告的 fingerprint | `ledger.jsonl` 的 `report.created_at` + `fingerprint` |
+| 候选接受率 | 有 `accepted`/`fixed` 状态的候选 fingerprint / 候选 fingerprint | `ledger.jsonl` 的 `status` + `report`；候选 = `stats` 中 `reasons` 非空 |
+| 修复后回归率 | `fixed` 后 `reopened` 的 fingerprint / 曾 `fixed` 的 fingerprint | `ledger.jsonl` 的 `status` 历史 + 读模型 `state` |
+
+- 输出必须带 `numerator`、`denominator`、`formula`；分母为 0 时 `value=null`，不得写成 0。
+- 指标只用于趋势与复盘；不自动放宽/收紧预算、配额、标签范围。
 
 ---
 

@@ -69,6 +69,20 @@
 - **WHEN** agent 执行 `feedback.py status --status accepted --by agent`
 - **THEN** 命令以非零退出，台账不新增 `status` 记录
 
+### Requirement: 收敛指标可执行
+
+`feedback.py metrics` SHALL 以滚动窗口（默认 28 天）计算同类问题复发率、候选接受率、修复后回归率。每项 MUST 输出 `numerator`、`denominator`、`formula`；分母为 0 时 `value` MUST 为 `null`。复发率 MUST 按窗口内跨 ≥2 个 ISO 周出现的 fingerprint / 有报告的 fingerprint 计算；接受率 MUST 按有 `accepted`/`fixed` 状态的候选 / 候选计算；回归率 MUST 按 `fixed` 后 `reopened` 的 fingerprint / 曾 `fixed` 的 fingerprint 计算。指标每周跑一次，只用于趋势与复盘，MUST NOT 自动改阈值或预算。
+
+#### Scenario: 每周指标可复算
+
+- **WHEN** 用含跨周报告、`fixed` 后新报告、`accepted` 状态的台账执行 `feedback.py metrics --window-days 28 --format json`
+- **THEN** 输出复发率 2/3、接受率 1.0、回归率 1.0，且每项带公式与分子分母
+
+#### Scenario: 分母为零不伪造
+
+- **WHEN** 窗口内没有 `fixed` 记录
+- **THEN** 回归率 `value=null`、`denominator=0`，不写成 0
+
 ### Requirement: 已批准策略配置不可自行放宽
 
 系统 SHALL 从 `scripts/feedback/policy.toml`（`mini.feedback.policy.v1`）读取预算、配额、频率、自动标签范围、HF 镜像、台账路径与论文复现门槛。配置缺失或 schema 不符时 MUST 直接失败，不得回退到更宽松的默认值。预算/配额/频率/标签范围的任何放宽 MUST 经新的 L3 裁决。

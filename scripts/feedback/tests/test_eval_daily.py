@@ -106,5 +106,73 @@ def test_policy_values_are_pinned() -> None:
     assert policy["ledger"]["path"] == "docs/feedback/ledger.jsonl"
 
 
+def test_quality_metrics_and_ledger_append(tmp_path: Path) -> None:
+    reports = tmp_path / "reports"
+    _write_report(
+        reports,
+        "run-1",
+        {
+            "task": "harness-replay-equal",
+            "success": True,
+            "config": {"label": "default"},
+            "mode": "mock",
+        },
+    )
+    _write_report(
+        reports,
+        "run-2",
+        {
+            "task": "harness-replay-equal",
+            "success": False,
+            "config": {"label": "default"},
+            "mode": "mock",
+        },
+    )
+    (reports / "validation.json").write_text(
+        json.dumps(
+            {
+                "tasks": {
+                    "harness-replay-equal": {
+                        "oracle_exit": 1,
+                        "null_exit": 0,
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    ledger = tmp_path / "ledger.jsonl"
+    out = tmp_path / "out"
+    args = [
+        "--from-reports",
+        str(reports),
+        "--out",
+        str(out),
+        "--append-ledger",
+        "--ledger",
+        str(ledger),
+    ]
+    assert eval_daily.main(args) == 0
+    result = json.loads((out / "daily.json").read_text(encoding="utf-8"))
+    assert result["quality"]["flaky_rate"]["value"] == 1.0
+    assert result["quality"]["discriminative_power"]["value"] == 0.0
+    assert result["quality"]["coverage_gap"]["value"] is not None
+    quality_candidates = [
+        item for item in result["candidates"] if item["candidate_kind"] == "eval-quality"
+    ]
+    assert quality_candidates
+    records = [
+        json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+    assert records
+    assert all(record["kind"] == "report" for record in records)
+    assert all(record["tags"] and "eval-quality" in record["tags"] for record in records)
+
+    before = len(records)
+    assert eval_daily.main(args) == 0
+    after = len(ledger.read_text(encoding="utf-8").splitlines())
+    assert after == before
+
+
 def test_no_reports_exits_nonzero(tmp_path: Path) -> None:
     assert eval_daily.main(["--from-reports", str(tmp_path), "--out", str(tmp_path / "out")]) == 2

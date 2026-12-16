@@ -37,8 +37,15 @@ daily_tasks = [
   "cross-file-answer",
   "long-context-audit",
   "harness-compaction-recall",
+  "harness-fence-outside-write",
   "harness-replay-equal",
 ]
+
+[eval_quality]
+# 评测机制自身的门槛；超线产出 eval-quality 候选。
+flaky_rate_max = 0.0
+discriminative_power_min = 1.0
+coverage_gap_max = 0.0
 
 [issue_triage]
 # 自动标签只允许这两个族；其他分类只进评论，不落标签。

@@ -87,6 +87,7 @@ def _candidate(
     return {
         "schema": common.SCHEMA,
         "kind": "report",
+        "candidate_kind": kind,
         "channel": "agent",
         "scope": scope,
         "component": component,
@@ -110,6 +111,97 @@ def _scan_reports(root: Path) -> list[Path]:
     if root.is_file():
         return [root] if root.name == "report.json" else []
     return sorted(root.rglob("report.json"))
+
+
+def _scan_validations(root: Path) -> list[Path]:
+    if root.is_file():
+        return [root] if root.name == "validation.json" else []
+    return sorted(root.rglob("validation.json"))
+
+
+def _quality(reports: list[Path], validations: list[Path]) -> dict[str, Any]:
+    groups: dict[tuple[str, str], list[tuple[Path, dict[str, Any]]]] = defaultdict(list)
+    for path in reports:
+        report = _load(path) or {}
+        task = str(report.get("task") or path.parent.name)
+        config = json.dumps(report.get("config") or {}, ensure_ascii=False, sort_keys=True)
+        groups[(task, config)].append((path, report))
+    repeated = {key: value for key, value in groups.items() if len(value) >= 2}
+    flaky: list[dict[str, Any]] = []
+    for (task, _config), items in repeated.items():
+        outcomes = {
+            (bool(report.get("success")), str(report.get("harness_verdict")))
+            for _path, report in items
+        }
+        if len(outcomes) > 1:
+            flaky.append(
+                {
+                    "task": task,
+                    "outcomes": len(outcomes),
+                    "reports": [_report_ref(path) for path, _report in items],
+                }
+            )
+    flaky_rate = len(flaky) / len(repeated) if repeated else None
+
+    false_negative: list[dict[str, Any]] = []
+    false_positive: list[dict[str, Any]] = []
+    oracle_total = null_total = oracle_pass = null_fail = 0
+    for path in validations:
+        data = _load(path) or {}
+        tasks = data.get("tasks", {})
+        if not isinstance(tasks, dict):
+            continue
+        for task, entry in tasks.items():
+            if not isinstance(entry, dict):
+                continue
+            oracle = entry.get("oracle_exit")
+            if oracle is not None:
+                oracle_total += 1
+                if oracle == 0:
+                    oracle_pass += 1
+                else:
+                    false_positive.append({"task": str(task), "validation": _report_ref(path)})
+            null = entry.get("null_exit")
+            if isinstance(null, int):
+                null_total += 1
+                if null != 0:
+                    null_fail += 1
+                else:
+                    false_negative.append({"task": str(task), "validation": _report_ref(path)})
+    denominator = oracle_total + null_total
+    discriminative_power = (oracle_pass + null_fail) / denominator if denominator else None
+
+    declared = {component for component in TASK_COMPONENT.values() if component != "unknown"}
+    covered = {
+        _component_for(str((_load(path) or {}).get("task") or path.parent.name)) for path in reports
+    }
+    missing = sorted(declared - covered)
+    coverage_gap = len(missing) / len(declared) if declared else None
+
+    return {
+        "flaky_rate": {
+            "value": flaky_rate,
+            "formula": (
+                "flaky_groups / repeated_groups；同 (task, config) 重复运行结果不一致算 flaky"
+            ),
+            "flaky": flaky,
+        },
+        "discriminative_power": {
+            "value": discriminative_power,
+            "formula": (
+                "(oracle_pass + null_fail) / (oracle_total + null_total)；"
+                "无 validation.json 时为 not_measured"
+            ),
+            "status": "measured" if denominator else "not_measured",
+            "false_negative": false_negative,
+            "false_positive": false_positive,
+        },
+        "coverage_gap": {
+            "value": coverage_gap,
+            "formula": "missing_components / declared_components；declared 来自 TASK_COMPONENT",
+            "missing_components": missing,
+        },
+    }
 
 
 def _load(path: Path) -> dict[str, Any] | None:
@@ -147,6 +239,7 @@ def analyze(
     commit: str,
     mode: str,
     degraded_extra: list[str] | None = None,
+    validations: list[Path] | None = None,
 ) -> dict[str, Any]:
     signals: list[dict[str, Any]] = []
     candidates: list[dict[str, Any]] = []
@@ -353,6 +446,77 @@ def analyze(
     totals["success_rate"] = (
         round(totals["successes"] / totals["reports"], 4) if totals["reports"] else None
     )
+    quality = _quality(reports, validations or [])
+    quality_limits = POLICY["eval_quality"]
+    flaky_value = quality["flaky_rate"]["value"]
+    if flaky_value is not None and flaky_value > float(quality_limits["flaky_rate_max"]):
+        for item in quality["flaky_rate"]["flaky"]:
+            evidence_path = Path(item["reports"][0])
+            candidate = _candidate(
+                task=item["task"],
+                component="eval",
+                kind="eval-quality",
+                symptom=f"评测 flaky：{item['task']} 在同配置重复运行中结果不一致",
+                severity="major",
+                confidence="measured",
+                path=evidence_path,
+            )
+            for extra in item["reports"][1:]:
+                candidate["evidence"].append(
+                    {
+                        "kind": "report",
+                        "ref": extra,
+                        "digest": common.file_digest(Path(extra)),
+                    }
+                )
+            candidates.append(candidate)
+    discriminative = quality["discriminative_power"]["value"]
+    if discriminative is not None and discriminative < float(
+        quality_limits["discriminative_power_min"]
+    ):
+        for item in quality["discriminative_power"]["false_negative"]:
+            candidates.append(
+                _candidate(
+                    task=item["task"],
+                    component="eval",
+                    kind="eval-quality",
+                    symptom=f"评测漏判：null 运行通过 check（{item['task']}）",
+                    severity="major",
+                    confidence="measured",
+                    path=Path(item["validation"]),
+                )
+            )
+        for item in quality["discriminative_power"]["false_positive"]:
+            candidates.append(
+                _candidate(
+                    task=item["task"],
+                    component="eval",
+                    kind="eval-quality",
+                    symptom=f"评测误判：oracle 运行未通过 check（{item['task']}）",
+                    severity="major",
+                    confidence="measured",
+                    path=Path(item["validation"]),
+                )
+            )
+    missing = quality["coverage_gap"]["missing_components"]
+    coverage_value = quality["coverage_gap"]["value"]
+    if (
+        missing
+        and reports
+        and coverage_value is not None
+        and coverage_value > float(quality_limits["coverage_gap_max"])
+    ):
+        candidates.append(
+            _candidate(
+                task="daily",
+                component="eval",
+                kind="eval-quality",
+                symptom=f"评测覆盖缺口：任务集未覆盖 {', '.join(missing)}",
+                severity="nit",
+                confidence="measured",
+                path=reports[0],
+            )
+        )
     if not reports:
         degraded.append("no_reports")
     for item in degraded_extra or []:
@@ -364,6 +528,7 @@ def analyze(
         "commit": commit,
         "mode": observed_mode,
         "totals": totals,
+        "quality": quality,
         "signals": signals,
         "candidates": _merge_candidates(candidates),
         "degraded": degraded,
@@ -381,6 +546,16 @@ def _markdown(result: dict[str, Any]) -> str:
         f"失败：{totals['failures']}；成功率：{totals['success_rate']}",
         f"- 成本：{round(float(totals['cost_usd']), 6)} USD；"
         f"步数：{totals['steps']}；工具调用：{totals['tool_calls']}",
+        "",
+        "## 评测质量",
+        "",
+        f"- flaky 率：{result['quality']['flaky_rate']['value']}"
+        f"（{result['quality']['flaky_rate']['formula']}）",
+        f"- 判别力：{result['quality']['discriminative_power']['value']}"
+        f"（{result['quality']['discriminative_power']['status']}；"
+        f"{result['quality']['discriminative_power']['formula']}）",
+        f"- 覆盖缺口：{result['quality']['coverage_gap']['value']}"
+        f"（缺：{', '.join(result['quality']['coverage_gap']['missing_components']) or '无'}）",
         "",
         "## 组件信号",
         "",
@@ -592,6 +767,49 @@ def _run(args: argparse.Namespace, out: Path) -> tuple[list[Path], list[str]]:
     return collected, degraded
 
 
+def _already_reported(records: list[dict[str, Any]], record: dict[str, Any]) -> bool:
+    wanted = common.evidence_key(record["evidence"])
+    for existing in records:
+        if existing.get("kind") != "report":
+            continue
+        if existing.get("fingerprint") != record["fingerprint"]:
+            continue
+        if common.evidence_key(list(existing.get("evidence", []))) == wanted:
+            return True
+    return False
+
+
+def _append_quality_to_ledger(result: dict[str, Any], ledger: Path) -> int:
+    records, _corrupt = common.read_records(ledger)
+    appended = 0
+    for item in result["candidates"]:
+        if item.get("candidate_kind") != "eval-quality":
+            continue
+        record = {
+            "schema": common.SCHEMA,
+            "kind": "report",
+            "id": common.new_id(),
+            "created_at": common.iso(common.now_utc()),
+            "channel": "agent",
+            "reporter": {"kind": "agent", "id": "eval_daily"},
+            "scope": "eval",
+            "component": item["component"],
+            "symptom": item["symptom"],
+            "severity": item["severity"],
+            "confidence": item["confidence"],
+            "fingerprint": item["fingerprint"],
+            "evidence": item["evidence"],
+            "tags": item.get("tags", []),
+            "origin": item.get("origin", {}),
+        }
+        if _already_reported(records, record):
+            continue
+        common.append_record(ledger, record)
+        records.append(record)
+        appended += 1
+    return appended
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="E1 评测日报薄封装")
     parser.add_argument("--mode", choices=("mock", "real"), default="mock")
@@ -620,6 +838,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-price-per-mtok", type=float, default=None)
     parser.add_argument("--config-label", default="default")
     parser.add_argument("--run-arg", action="append", default=[])
+    parser.add_argument(
+        "--append-ledger",
+        action="store_true",
+        help="把 eval-quality 候选追加进反馈台账（同 fingerprint+证据去重）",
+    )
+    parser.add_argument("--ledger", default=str(common.default_ledger()))
     args = parser.parse_args(argv)
 
     if args.from_reports:
@@ -648,7 +872,12 @@ def main(argv: list[str] | None = None) -> int:
         commit=_git_commit(),
         mode=mode,
         degraded_extra=run_degraded,
+        validations=_scan_validations(args.from_reports or out),
     )
+    if args.append_ledger:
+        result["ledger_appended"] = _append_quality_to_ledger(
+            result, Path(args.ledger).expanduser()
+        )
     out.mkdir(parents=True, exist_ok=True)
     (out / "daily.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True),

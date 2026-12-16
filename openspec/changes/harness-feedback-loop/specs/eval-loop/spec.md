@@ -70,6 +70,25 @@
 - **WHEN** paper-watch 收录一篇方法论文
 - **THEN** 只能生成 `route/needs-repro` 候选，附带 arXiv ID 与链接，不生成代码 change
 
+### Requirement: 评测机制自身可计算质量并上报台账
+
+`eval_daily` SHALL 计算三个评测质量指标：flaky 率、判别力、覆盖缺口。flaky 率 MUST 按同 `(task, config)` 重复运行中结果不一致的组 / 有重复的组计算；判别力 MUST 按 `(oracle_pass + null_fail) / (oracle_total + null_total)` 计算，缺少 `validation.json` 时 MUST 标 `not_measured`，不得伪造数值；覆盖缺口 MUST 按未覆盖的已声明组件 / 已声明组件计算。flaky、漏判（null 通过）、误判（oracle 失败）、覆盖缺口 SHALL 作为 `candidate_kind=eval-quality` 的候选；`--append-ledger` MUST 把这些候选按 fingerprint + 证据去重后写入反馈台账。评测任务、阈值、统计口径的修改 MUST 走 OpenSpec change，MUST NOT 由脚本自动修改。
+
+#### Scenario: flaky 被识别
+
+- **WHEN** 同一 `(task, config)` 的两次 report 一次 `success=true`、一次 `success=false`
+- **THEN** `daily.json.quality.flaky_rate.value=1.0`，并产出 `eval-quality` 候选
+
+#### Scenario: 缺 validation 不伪造判别力
+
+- **WHEN** 日报目录没有 `validation.json`
+- **THEN** `quality.discriminative_power.status="not_measured"`、`value=null`，不产出漏判/误判候选
+
+#### Scenario: 统一进台账且幂等
+
+- **WHEN** 用 `--append-ledger` 跑同 fixture 两次
+- **THEN** 第一次台账出现 `tags` 含 `eval-quality` 的 report，第二次不新增行
+
 ### Requirement: 评测机制自身经 change 迭代
 
 评测任务、阈值、统计口径的修改 MUST 走 OpenSpec change，MUST NOT 由 `eval_daily` 自动修改。日报 SHOULD 输出 `eval-gap` 候选（缺字段、成本口径、有效性红线），供人审后进入 change。

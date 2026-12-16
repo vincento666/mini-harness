@@ -170,6 +170,7 @@ def read_records(path: Path) -> tuple[list[dict[str, Any]], int]:
 
 def append_record(path: Path, record: dict[str, Any]) -> None:
     """单行 O_APPEND 写入；读者不会看到半行（同一文件系统上的本地写者）。"""
+    validate_record(record)
     path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
     payload = line.encode("utf-8")
@@ -182,6 +183,41 @@ def append_record(path: Path, record: dict[str, Any]) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def validate_record(record: dict[str, Any]) -> None:
+    if record.get("schema") != SCHEMA:
+        raise ValueError(f"schema 必须是 {SCHEMA}")
+    kind = record.get("kind")
+    common_fields = {"schema", "kind", "id", "created_at"}
+    missing = sorted(common_fields - set(record))
+    if missing:
+        raise ValueError(f"缺字段：{missing}")
+    if kind == "report":
+        required = {
+            "channel",
+            "reporter",
+            "scope",
+            "component",
+            "symptom",
+            "severity",
+            "confidence",
+            "fingerprint",
+            "evidence",
+        }
+        missing = sorted(required - set(record))
+        if missing:
+            raise ValueError(f"report 缺字段：{missing}")
+        evidence = record.get("evidence")
+        if not isinstance(evidence, list) or not evidence:
+            raise ValueError("report 至少需要一条 evidence")
+    elif kind == "status":
+        required = {"fingerprint", "status", "by", "reason"}
+        missing = sorted(required - set(record))
+        if missing:
+            raise ValueError(f"status 缺字段：{missing}")
+    else:
+        raise ValueError(f"未知 kind：{kind}")
 
 
 def new_id(prefix: str = "fb") -> str:
