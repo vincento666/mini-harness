@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -147,6 +148,18 @@ def _seed_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(name, value)
 
 
+def _path_value(env: Mapping[str, str]) -> str:
+    """大小写无关地取 `PATH` 的值：Windows 的 `os.environ` 把名字拼成 `Path`。
+
+    S1 的判据是「`PATH` 原样保留」，不是「键名恰好全大写」——`subprocess_env()` 回的是普通
+    dict，写死 `env["PATH"]` 在 Windows 上是 KeyError（run #517 的 Windows 端就是这条红的）。
+    """
+    for name, value in env.items():
+        if name.upper() == "PATH":
+            return value
+    raise AssertionError(f"PATH 不在环境里：{sorted(env)}")
+
+
 def test_subprocess_env_drops_sensitive_names_and_keeps_the_rest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -159,7 +172,24 @@ def test_subprocess_env_drops_sensitive_names_and_keeps_the_rest(
         assert name not in env
     for name, value in _KEPT_ENV_VALUES.items():
         assert env[name] == value
-    assert env["PATH"] == os.environ["PATH"]
+    assert _path_value(env) == _path_value(os.environ)
+
+
+def test_path_is_found_when_the_platform_spells_it_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows 的 `os.environ` 只有 `Path`：普通 dict 上 `env["PATH"]` 是 KeyError。
+
+    回归用例（Linux 可跑）：故意把环境换成 Windows 的大小写形态，`PATH` 仍要按值保住。
+    """
+    monkeypatch.setattr(
+        os, "environ", {"Path": "C:\\Windows\\system32", "TOKEN": "should-not-leak"}
+    )
+
+    env = subprocess_env()
+
+    assert env == {"Path": "C:\\Windows\\system32"}
+    assert _path_value(env) == "C:\\Windows\\system32"
 
 
 async def test_bash_child_process_does_not_see_sensitive_environment(
