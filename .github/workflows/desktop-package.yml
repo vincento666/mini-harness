@@ -1,0 +1,100 @@
+# 桌面分发 spike 的打包链路：Windows 上打 NSIS 安装包（ADR-0068）。
+# 为什么必须 windows-latest：electron-builder 在 Linux 交叉打 NSIS 会走到 wine（本机实测 wine ENOENT），
+# 而本仓库的 CI 只保证工作流文件本身可读，不替代 UAT 与真实端点验收。
+name: desktop-package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["change/**"]
+    paths:
+      - "desktop/**"
+      - "shell/**"
+      - "src/mini_harness/**"
+      - "pyproject.toml"
+      - ".github/workflows/desktop-package.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-nsis:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            shell/package-lock.json
+            desktop/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 构建壳静态产物
+        working-directory: shell
+        run: |
+          npm ci
+          npm run build
+
+      - name: 下载 Windows 嵌入式 Python
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p desktop/build/runtime/python
+          curl -fsSL -o "$RUNNER_TEMP/python-embed.zip" \
+            https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
+          unzip -q "$RUNNER_TEMP/python-embed.zip" -d desktop/build/runtime/python
+          # 嵌入式分发包不带 site-packages：把它写进 ._pth（相对 python.exe 所在目录）。
+          printf 'Lib\\site-packages\n' >> desktop/build/runtime/python/python312._pth
+
+      - name: 安装运行时依赖到嵌入目录
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --target desktop/build/runtime/python/Lib/site-packages .
+
+      - name: 冒烟：嵌入运行时能启动内核
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./desktop/build/runtime/python/python.exe -m mini_harness.cli.main --help > /dev/null
+          ./desktop/build/runtime/python/python.exe -m mini_harness.cli.main host --help > /dev/null
+
+      - name: 布局额外资源
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p desktop/build/ui
+          cp -R shell/dist/. desktop/build/ui/
+
+      - name: 桌面壳单测
+        working-directory: desktop
+        run: |
+          npm ci
+          npm test
+
+      - name: 打 NSIS 安装包（未签名）
+        working-directory: desktop
+        run: npm run dist:win
+
+      - name: 记录产物摘要
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l desktop/release
+          sha256sum desktop/release/*.exe | tee desktop/release/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mini-harness-windows-x64-nsis-unsigned
+          path: |
+            desktop/release/*.exe
+            desktop/release/SHA256SUMS.txt
+          if-no-files-found: error
