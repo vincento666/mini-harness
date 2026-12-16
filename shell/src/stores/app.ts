@@ -20,6 +20,7 @@ import {
   type WorkspaceDefaults,
   type WorkspaceState,
 } from "../core/workspaces";
+import { isProviderConfigured } from "../core/provider-presets";
 import {
   connectLiveSession,
   fetchHistoryRecords,
@@ -548,6 +549,16 @@ export const useAppStore = create<AppState>((set, get) => {
         providersLoaded: true,
         providersError: null,
       });
+      // 换浏览器 / 清缓存后 localStorage 里没有默认 provider：宿主有默认记录就吸收它，
+      // 否则新建会话不带 provider_id，会落到宿主的 mock 默认并返回技术性 400。
+      const settings = get().settings;
+      if (
+        settings.default_provider_id === undefined &&
+        !isProviderConfigured(settings.profiles) &&
+        listed.default_provider_id !== null
+      ) {
+        get().updateSettings({ ...settings, default_provider_id: listed.default_provider_id });
+      }
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         clearToken();
@@ -739,6 +750,11 @@ export const useAppStore = create<AppState>((set, get) => {
         ? null
         : get().workspaceState.workspaces.find((item) => item.id === workspaceId) ?? null;
     const plan = planSessionBody(workspace, get().settings, get().health?.capabilities ?? null);
+    // 请求体里没有任何 provider：宿主的默认 provider 是 mock，缺 fixture 时会回
+    // `--provider mock 需要 --fixture` 这类技术错误。失败原因换成可读的引导，
+    // 但请求照发——宿主也可能用启动参数配好了默认 provider。
+    const planHasProvider =
+      plan.body.provider_id !== undefined || plan.body.provider !== undefined;
     try {
       const created = await requestCreateSession(plan.body);
       enterCreatedSession(created.session_id);
@@ -753,16 +769,23 @@ export const useAppStore = create<AppState>((set, get) => {
         return false;
       }
       const classified = classifyCreateError(messageOf(error));
+      const raw = messageOf(error);
+      // 请求体里没有任何 provider 且宿主回的是 mock 缺 fixture：这是「还没配模型服务」，
+      // 不该把 `--provider mock 需要 --fixture` 原样抛给用户，换成能行动的引导。
+      const human =
+        !planHasProvider && /--provider mock 需要 --fixture/.test(raw)
+          ? "还没有配置模型服务：先点「配置模型服务」保存一个 provider"
+          : classified.human;
       if (classified.code === "INVALID_ARGUMENT") {
         if (workspaceId === null) {
-          set({ createError: classified.human });
+          set({ createError: human });
         } else {
           set((state) => ({
-            workspaceErrors: { ...state.workspaceErrors, [key]: classified.human },
+            workspaceErrors: { ...state.workspaceErrors, [key]: human },
           }));
         }
       } else {
-        set({ createError: classified.human });
+        set({ createError: human });
       }
       return false;
     }

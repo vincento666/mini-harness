@@ -1,6 +1,8 @@
 /**
- * 启动引导与设置共用的 provider 预设；值与宿主 `PROVIDER_PRESETS` 同源。
+ * 启动引导与设置共用的 provider 预设；值与宿主 `PRESET_KEYS` 同源。
  * 这里只存环境变量名，MUST NOT 出现密钥值。
+ * 只列宿主 `preset` 模式接受的三个预设：自定义端点走 `ProviderForm` 的 `custom` 模式，
+ * 不在这张表里（列进来会提交出宿主拒收的 `preset=custom`）。
  */
 
 export interface ProviderPreset {
@@ -36,14 +38,6 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     base_url: "https://api.openai.com/v1",
     model: "",
     api_key_env: "MINIHNS_API_KEY",
-  },
-  {
-    key: "custom",
-    label: "自定义（OpenAI 兼容）",
-    provider: "openai",
-    base_url: "",
-    model: "",
-    api_key_env: "",
   },
 ];
 

@@ -44,9 +44,23 @@ test("首开直接显示连接模型服务；预设只要 token，没有环境�
   await expect(page.getByTestId("token-modal")).toHaveCount(0);
   await expect(page.getByTestId("start-dialog")).toContainText("连接模型服务");
 
+  // 遮罩必须是真磨砂：computed backdrop-filter 不能是 none（只写 class 不生效会红）。
+  const scrim = await page.getByTestId("dialog-scrim").evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, blur: style.backdropFilter };
+  });
+  expect(scrim.background).toBe("rgba(0, 0, 0, 0.5)");
+  expect(scrim.blur).not.toBe("none");
+
   // 默认预设 DeepSeek：端点写死、只收 token。
   await expect(page.getByTestId("provider-mode-preset")).toHaveAttribute("data-active", "true");
   await expect(page.getByTestId("provider-preset")).toHaveValue("deepseek");
+  // 下拉只列宿主接受的三个预设：自定义端点走「自定义」模式，列在这里会被宿主 400。
+  await expect(page.getByTestId("provider-preset").locator("option")).toHaveText([
+    "DeepSeek",
+    "OpenRouter",
+    "OpenAI",
+  ]);
   await expect(page.getByTestId("provider-endpoint")).toHaveText("端点 https://api.deepseek.com");
   await expect(page.getByTestId("provider-token")).toHaveAttribute("type", "password");
   await expect(page.getByTestId("provider-token")).toHaveAttribute(
@@ -104,10 +118,70 @@ test("首开直接显示连接模型服务；预设只要 token，没有环境�
   });
   expect(ring).toEqual({ visible: true, width: "2px", style: "solid", offset: "2px" });
 
-  // 稍后：关掉引导后仍是可用的空壳。
+  // 稍后：关掉引导后仍是可用的空壳，但保留「配置模型服务」入口。
   await page.getByTestId("start-skip").click();
   await expect(page.getByTestId("app-ready")).toBeVisible();
   await expect(page.getByTestId("start-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("configure-provider")).toBeVisible();
+
+  // 没有 provider 时点 `+`：把宿主的 `--provider mock 需要 --fixture` 换成可读引导。
+  await page.getByTestId("new-session-open").click();
+  await expect(page.getByTestId("create-error")).toContainText("还没有配置模型服务");
+  await expect(page.getByTestId("create-error")).not.toContainText("fixture");
+
+  // 入口能把同一张引导叫回来，不需要刷新。
+  await page.getByTestId("configure-provider").click();
+  await expect(page.getByTestId("start-dialog")).toBeVisible();
+  await page.getByTestId("start-skip").click();
+  await expect(page.getByTestId("start-dialog")).toHaveCount(0);
+});
+
+test("720 首开遮罩同样有背景模糊", async ({ page }) => {
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto("/");
+
+  await expect(page.getByTestId("start-dialog")).toBeVisible();
+  const blur = await page
+    .getByTestId("dialog-scrim")
+    .evaluate((element) => getComputedStyle(element).backdropFilter);
+  expect(blur).not.toBe("none");
+});
+
+test("切换预设清空已填 token，端点跟着换", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("start-dialog")).toBeVisible();
+
+  await page.getByTestId("provider-token").fill("sk-draft-typed");
+  await page.getByTestId("provider-preset").selectOption("openrouter");
+
+  await expect(page.getByTestId("provider-token")).toHaveValue("");
+  await expect(page.getByTestId("provider-endpoint")).toHaveText(
+    "端点 https://openrouter.ai/api/v1",
+  );
+});
+
+test("保存失败显示宿主给的可读原因，不只写「保存失败」", async ({ page }) => {
+  await page.route("**/api/providers", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "INVALID_ARGUMENT",
+          detail: "preset 只接受 deepseek / openai / openrouter",
+        },
+      }),
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("start-dialog")).toBeVisible();
+
+  await page.getByTestId("provider-token").fill("sk-abc");
+  await page.getByTestId("provider-submit").click();
+
+  await expect(page.getByTestId("provider-error")).toContainText("preset 只接受");
+  await expect(page.getByTestId("provider-error")).not.toContainText("保存失败");
 });
 
 test("预设模式空 token 拒绝提交，且不建 provider", async ({ page }) => {
@@ -177,6 +251,12 @@ test("无令牌首开：引导是首屏；自定义端点拉模型列表后保�
 
   await expect(page.getByTestId("start-dialog")).toBeVisible();
   await expect(page.getByTestId("token-modal")).toHaveCount(0);
+  // 首屏骨架按真实三栏铺满：宽度等于视口，侧栏标题行与真壳同高，收起引导时不跳变。
+  const viewport = page.viewportSize();
+  const backdrop = await page.getByTestId("start-backdrop").boundingBox();
+  const skeletonHeader = await page.getByTestId("start-backdrop-header").boundingBox();
+  expect(backdrop?.width).toBe(viewport?.width);
+  expect(backdrop?.height).toBe(viewport?.height);
   // 还没有宿主令牌时，同一张卡片里补一个身份输入，不叠第二个窗口。
   await expect(page.getByTestId("provider-host-token")).toBeVisible();
 
@@ -196,6 +276,10 @@ test("无令牌首开：引导是首屏；自定义端点拉模型列表后保�
 
   await expect(page.getByTestId("start-dialog")).toHaveCount(0);
   await expect(page.getByTestId("app-ready")).toBeVisible();
+
+  // 骨架退场后侧栏标题行高度不变：引导前后是同一套三栏尺寸。
+  const realHeader = await page.getByTestId("sidebar-header").boundingBox();
+  expect(skeletonHeader?.height).toBe(realHeader?.height);
 
   const listed = await listProviders(page);
   expect(listed.providers).toHaveLength(1);
@@ -278,6 +362,45 @@ test("单入口新建会话引用 provider，带 settings.defaults.workspace，�
     workspace,
   });
   await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("session-canvas")).toBeVisible();
+});
+
+test("壳里没有 default_provider_id 时吸收宿主默认，新建不落技术错误", async ({ page }) => {
+  const { default_provider_id } = await listProviders(page);
+  // 换浏览器 / 清缓存后的形状：localStorage 里没有任何 provider 记录。
+  await seedSettings(page, {
+    profiles: [],
+    defaults: { preset: "standard" },
+    display: { theme: "system", showCodes: false },
+    notifications: { enabled: true },
+  });
+  const bodies: unknown[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/sessions") {
+      bodies.push(request.postDataJSON());
+    }
+  });
+
+  await page.goto("/");
+  await expect(page.getByTestId("start-dialog")).toHaveCount(0);
+  // 默认 id 由壳从宿主记录吸收进 localStorage，之后新建才带得上 provider_id。
+  await expect
+    .poll(
+      () =>
+        page.evaluate((key) => {
+          const raw = localStorage.getItem(key);
+          return raw === null
+            ? null
+            : ((JSON.parse(raw) as { default_provider_id?: string }).default_provider_id ?? null);
+        }, SETTINGS_KEY),
+      { timeout: 15_000 },
+    )
+    .toBe(default_provider_id);
+
+  await page.getByTestId("new-session-open").click();
+  await expect.poll(() => bodies.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  expect(bodies[0]).toMatchObject({ provider_id: default_provider_id });
+  await expect(page.getByTestId("create-error")).toHaveCount(0);
   await expect(page.getByTestId("session-canvas")).toBeVisible();
 });
 

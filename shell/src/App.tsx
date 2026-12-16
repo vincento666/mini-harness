@@ -11,30 +11,38 @@ import { isProviderConfigured } from "./core/provider-presets";
 import { applyTheme, watchSystemTheme } from "./runtime/theme";
 import { useAppStore } from "./stores/app";
 
-/** 首开引导背后的应用骨架：只描出侧栏/画布/工具栏，给遮罩一层可压暗的底色。 */
+/** 首开引导背后的应用骨架：按真实三栏铺满整屏，尺寸与真壳对齐，收起引导时不跳变。 */
 function StartBackdrop() {
   return (
-    <div data-testid="start-backdrop" aria-hidden="true" className="flex h-screen bg-surface">
+    <div data-testid="start-backdrop" aria-hidden="true" className="flex h-screen flex-1 bg-surface">
       <aside className="flex w-60 shrink-0 flex-col border-r border-line">
-        <div className="flex items-center justify-between border-b border-line px-2 py-1">
+        <div
+          data-testid="start-backdrop-header"
+          className="flex items-center justify-between border-b border-line px-2 py-1"
+        >
           <span className="px-1 text-sm font-medium text-fg">会话</span>
-          <div className="flex items-center gap-1 px-1 text-fg-muted">
-            <Icon name="plus" size={14} />
-            <Icon name="folder-plus" size={14} />
-            <Icon name="gear" size={14} />
+          <div className="flex items-center">
+            {(["plus", "folder-plus", "gear"] as const).map((name) => (
+              <span
+                key={name}
+                className="inline-flex h-6 w-6 items-center justify-center text-fg-muted"
+              >
+                <Icon name={name} />
+              </span>
+            ))}
           </div>
         </div>
-        <p className="px-3 py-2 text-xs text-fg-muted">暂无会话</p>
-        <div className="mt-1 flex items-center gap-1 px-3 py-1 text-xs text-fg-muted">
-          <Icon name="folder" size={12} />
-          <span>未分组</span>
-        </div>
+        <p className="p-3 text-xs text-fg-muted">暂无会话</p>
       </aside>
       <main className="flex min-w-0 flex-1 flex-col">
-        <div className="h-10 border-b border-line" />
-        <div className="flex-1 p-4 text-sm text-fg-muted">选择或新建一个会话</div>
+        <div className="hidden items-center gap-2 border-b border-neutral-800 px-3 py-1 max-[719px]:flex">
+          <span className="rounded border border-line-strong px-2 py-1 text-xs text-neutral-300">
+            会话
+          </span>
+        </div>
+        <div className="flex-1 p-4 text-sm text-neutral-500">选择或新建一个会话</div>
       </main>
-      <aside className="hidden w-10 shrink-0 border-l border-line min-[1000px]:block" />
+      <aside className="w-10 shrink-0 border-l border-neutral-800 bg-surface" />
     </div>
   );
 }
@@ -68,8 +76,20 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   /** 本轮已跳过启动引导；配置 provider 后 `guide` 自然为 false。 */
   const [startDismissed, setStartDismissed] = useState(false);
+  /** 人主动点「配置模型服务」：无视自动引导条件，直接复用同一张卡片。 */
+  const [startRequested, setStartRequested] = useState(false);
   /** 首开（没有宿主令牌）已进过引导：补完令牌后不因列表还没加载完就把表单卸掉。 */
   const guidePinned = useRef(false);
+
+  function openProviderSetup() {
+    setStartDismissed(false);
+    setStartRequested(true);
+  }
+
+  function dismissProviderSetup() {
+    setStartDismissed(true);
+    setStartRequested(false);
+  }
 
   useEffect(() => {
     applyTheme(theme);
@@ -105,22 +125,27 @@ export default function App() {
   // provider 以宿主记录为准；旧版存在 localStorage 里的档案（api_key_env 口径）仍算已配置。
   const providerMissing =
     providers.length === 0 && !isProviderConfigured(settings.profiles);
+  // 壳能不能直接建会话：宿主侧默认 provider 或旧档案至少有一个；否则先给出配置入口。
+  const shellProviderReady =
+    settings.default_provider_id !== undefined || isProviderConfigured(settings.profiles);
+  const providerUnset = providersLoaded && !shellProviderReady;
 
   // 首次打开且没配 provider：先给引导，不再先弹令牌窗；令牌窗只在该引导关闭后出现。
   // 引导在「补宿主令牌」时会跨 no-token → ready 两个相位，所以它始终占同一个子位置，
   // 不让相位切换把表单卸载掉（否则模型列表那一步就丢了）。
   const guide =
-    !startDismissed &&
-    (phase === "no-token"
-      ? providerMissing && !tokenInvalid
-      : // 首开时引导已经开着：补令牌会经过 checking，保存完 provider 还要选模型，
-        // 只有人自己关掉才收起，中途任何相位切换都不得卸载表单。
-        guidePinned.current ||
-        (phase === "ready" &&
-          providerMissing &&
-          providersLoaded &&
-          sessionsLoaded &&
-          sessions.length === 0));
+    startRequested ||
+    (!startDismissed &&
+      (phase === "no-token"
+        ? providerMissing && !tokenInvalid
+        : // 首开时引导已经开着：补令牌会经过 checking，保存完 provider 还要选模型，
+          // 只有人自己关掉才收起，中途任何相位切换都不得卸载表单。
+          guidePinned.current ||
+          (phase === "ready" &&
+            providerMissing &&
+            providersLoaded &&
+            sessionsLoaded &&
+            sessions.length === 0)));
 
   // 引导一旦露过面就由人关：补令牌、存 provider 都会改相位/列表，
   // 中途收起会把「选默认模型」那一步一起扔掉。
@@ -179,9 +204,9 @@ export default function App() {
   return (
     <div
       data-testid={phase === "ready" ? "app-ready" : "app-start"}
-      className="relative flex h-screen bg-surface text-fg"
+      className="relative flex h-screen flex-1 bg-surface text-fg"
     >
-      {guide ? <StartDialog onClose={() => setStartDismissed(true)} /> : null}
+      {guide ? <StartDialog onClose={dismissProviderSetup} /> : null}
       {phase === "ready" ? null : <StartBackdrop />}
       {/* 壳本身在补宿主令牌前后都存在，只是还没 ready 时让位给引导背景。 */}
       <div className={phase === "ready" ? "contents" : "hidden"}>
@@ -224,9 +249,21 @@ export default function App() {
           }}
         >
           {currentSessionId === null ? (
-            <p data-testid="canvas-empty" className="text-sm text-neutral-500">
-              选择或新建一个会话
-            </p>
+            <div className="space-y-2">
+              <p data-testid="canvas-empty" className="text-sm text-neutral-500">
+                选择或新建一个会话
+              </p>
+              {providerUnset ? (
+                <button
+                  data-testid="configure-provider"
+                  type="button"
+                  className="rounded border border-line-strong px-3 py-1 text-sm text-fg-secondary hover:text-fg"
+                  onClick={openProviderSetup}
+                >
+                  配置模型服务
+                </button>
+              ) : null}
+            </div>
           ) : (
             <SessionCanvas />
           )}

@@ -23,6 +23,14 @@ interface Props {
 
 const TOKEN_HINT = "token 只保存在宿主（0600 文件），不写 localStorage、不进日志、不回显。";
 
+/** 宿主错误信封是 `CODE: detail`；表单只显示 detail，读不出来才用兜底文案。 */
+function readableError(message: string | null, fallback: string): string {
+  if (message === null) return fallback;
+  const matched = /^[A-Z][A-Z0-9_]*:\s*(.*)$/.exec(message);
+  const detail = (matched === null ? message : matched[1]!).trim();
+  return detail === "" ? fallback : detail;
+}
+
 export default function ProviderForm({
   provider,
   submitLabel,
@@ -33,7 +41,6 @@ export default function ProviderForm({
   const saveProvider = useAppStore((state) => state.saveProvider);
   const fetchProviderModels = useAppStore((state) => state.fetchProviderModels);
   const useProvider = useAppStore((state) => state.useProvider);
-  const providersError = useAppStore((state) => state.providersError);
 
   const [mode, setMode] = useState<Mode>(provider?.mode ?? "preset");
   const [presetKey, setPresetKey] = useState(
@@ -110,7 +117,8 @@ export default function ProviderForm({
       }
       const created = await saveProvider(inputWith(model.trim()));
       if (created === null) {
-        setError(providersError ?? "保存失败");
+        // 失败原因由 store 落进 providersError；这里读最新值，别用渲染时的旧闭包。
+        setError(readableError(useAppStore.getState().providersError, "保存 provider 失败"));
         return;
       }
       setSaved(created);
@@ -133,12 +141,12 @@ export default function ProviderForm({
     try {
       const persisted = await saveProvider(inputWith(chosen.trim()));
       if (persisted === null) {
-        setError(providersError ?? "保存默认模型失败");
+        setError(readableError(useAppStore.getState().providersError, "保存默认模型失败"));
         return;
       }
       const final = makeDefault ? await useProvider(persisted.id) : persisted;
       if (final === null) {
-        setError(providersError ?? "设为默认 provider 失败");
+        setError(readableError(useAppStore.getState().providersError, "设为默认 provider 失败"));
         return;
       }
       onDone(final);
@@ -246,7 +254,12 @@ export default function ProviderForm({
               data-testid="provider-preset"
               className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-sm"
               value={presetKey}
-              onChange={(event) => setPresetKey(event.target.value)}
+              onChange={(event) => {
+                setPresetKey(event.target.value);
+                // 换预设等于换端点：上一个预设的 token 不能留在输入框里。
+                setToken("");
+                setError(null);
+              }}
             >
               {PROVIDER_PRESETS.map((item) => (
                 <option key={item.key} value={item.key}>

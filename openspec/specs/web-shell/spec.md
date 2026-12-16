@@ -988,7 +988,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 设置面板与主题
 
-壳 SHALL 在左栏标题行的「设置」图标按钮（`data-testid="settings-open"`，`gear`）提供设置入口，打开**居中浮窗**（`data-testid="settings-dialog"`：`role="dialog"` + `aria-modal="true"` + `aria-labelledby="settings-title"`）：浮窗语义（`role` / `aria-modal` / `aria-labelledby`）、覆盖整个视口的遮罩、Esc、点击遮罩、右上角唯一的关闭图标按钮（`data-testid="dialog-close"`，`aria-label` 与 `title` 为「关闭」）、焦点陷阱、打开入焦与关闭回焦 SHALL 全部由统一的 `Dialog` 外壳拥有；壳内使用 `Dialog` 的浮窗（设置、启动引导、新建分组、完全访问风险确认）SHALL 共用同一套 `Dialog` 外壳与语义。内容面（含 `data-testid="settings-panel"`）MUST NOT 再挂 `role="dialog"` / `aria-modal` / `aria-labelledby`、MUST NOT 自带关闭图标按钮（表单动作按钮「取消」「确认」不算关闭控件、保留既有行为）、MUST NOT 再套第二层外框 / 底色 / 外内距（根节点四边 padding 为 0）。打开时焦点 SHALL 落在 `dialog-close`，关闭后 SHALL 还给 `settings-open`；Tab SHALL 在浮窗内首尾回绕，MUST NOT 跑出到侧栏或画布；内容超出时 SHALL 在浮窗内部滚动。打开与关闭 MUST NOT 改变左栏的高度、`scrollHeight` 或 `scrollTop`。浮窗 SHALL 只保留**长期配置**四组：模型服务（宿主侧 provider 列表：每条显示名称、端点与模型与「已保存 token / 未保存 token」，可编辑、删除、设为默认、新增；编辑与新增复用启动引导的两模式表单；token 不回显，编辑时留空即沿用宿主旧值）、新会话默认值（审批预设、workspace；workspace 留空表示宿主按会话自动生成）、对话显示（主题）、通知。设置 MUST NOT 出现某次会话的运行态信息（会话 id / 状态 / `max_sessions` / `queue_depth` / `approval_timeout_seconds` / `features` 等宿主状态），也 MUST NOT 出现环境变量名或任何以密钥值为初值的输入；`api_key_env` 只作为宿主侧兼容字段保留，MUST NOT 在启动引导与设置 UI 里暴露。默认 provider 与应用偏好 SHALL 只存客户端 localStorage，且必须经 `runtime/prefs.ts`，`stores` MUST NOT 直接访问 localStorage；provider 的端点与 token 只存宿主。旧 `settings.profiles` 档案只作为兼容输入保留（会话内模型下拉与 `api_key_env` 口径），读取时 `window` / `reserve` 坏值 SHALL 丢弃该键、保留其余字段，MUST NOT 阻塞加载。设置 MUST NOT 修改 host 启动参数；新建会话 SHALL 引用 `settings.default_provider_id`（没有时回落到旧档案），允许在工作区默认值里逐项覆盖。
+壳 SHALL 在左栏标题行的「设置」图标按钮（`data-testid="settings-open"`，`gear`）提供设置入口，打开**居中浮窗**（`data-testid="settings-dialog"`：`role="dialog"` + `aria-modal="true"` + `aria-labelledby="settings-title"`）：浮窗语义（`role` / `aria-modal` / `aria-labelledby`）、覆盖整个视口且半透明黑底 + 背景模糊（computed `backdrop-filter` 不为 `none`）的遮罩、Esc、点击遮罩、右上角唯一的关闭图标按钮（`data-testid="dialog-close"`，`aria-label` 与 `title` 为「关闭」）、焦点陷阱、打开入焦与关闭回焦 SHALL 全部由统一的 `Dialog` 外壳拥有；壳内使用 `Dialog` 的浮窗（设置、启动引导、新建分组、完全访问风险确认）SHALL 共用同一套 `Dialog` 外壳与语义。内容面（含 `data-testid="settings-panel"`）MUST NOT 再挂 `role="dialog"` / `aria-modal` / `aria-labelledby`、MUST NOT 自带关闭图标按钮（表单动作按钮「取消」「确认」不算关闭控件、保留既有行为）、MUST NOT 再套第二层外框 / 底色 / 外内距（根节点四边 padding 为 0）。打开时焦点 SHALL 落在 `dialog-close`，关闭后 SHALL 还给 `settings-open`；Tab SHALL 在浮窗内首尾回绕，MUST NOT 跑出到侧栏或画布；内容超出时 SHALL 在浮窗内部滚动。打开与关闭 MUST NOT 改变左栏的高度、`scrollHeight` 或 `scrollTop`。浮窗 SHALL 只保留**长期配置**四组：模型服务（宿主侧 provider 列表：每条显示名称、端点与模型与「已保存 token / 未保存 token」，可编辑、删除、设为默认、新增；编辑与新增复用启动引导的两模式表单；token 不回显，编辑时留空即沿用宿主旧值）、新会话默认值（审批预设、workspace；workspace 留空表示宿主按会话自动生成）、对话显示（主题）、通知。设置 MUST NOT 出现某次会话的运行态信息（会话 id / 状态 / `max_sessions` / `queue_depth` / `approval_timeout_seconds` / `features` 等宿主状态），也 MUST NOT 出现环境变量名或任何以密钥值为初值的输入；`api_key_env` 只作为宿主侧兼容字段保留，MUST NOT 在启动引导与设置 UI 里暴露。默认 provider 与应用偏好 SHALL 只存客户端 localStorage，且必须经 `runtime/prefs.ts`，`stores` MUST NOT 直接访问 localStorage；provider 的端点与 token 只存宿主。旧 `settings.profiles` 档案只作为兼容输入保留（会话内模型下拉与 `api_key_env` 口径），读取时 `window` / `reserve` 坏值 SHALL 丢弃该键、保留其余字段，MUST NOT 阻塞加载。设置 MUST NOT 修改 host 启动参数；新建会话 SHALL 引用 `settings.default_provider_id`（没有时回落到旧档案），允许在工作区默认值里逐项覆盖。
 
 主题 SHALL 支持 `system` / `light` / `dark`，默认 `system`；`system` SHALL 通过 `prefers-color-scheme` 解析并在系统变化时实时响应；解析结果 SHALL 施加到根元素（`data-theme` 与 `color-scheme`），且 SHALL 持久化。坏值或缺键 SHALL 回落默认。主题切换 MUST NOT 写会话日志、MUST NOT 发请求。
 
@@ -1048,11 +1048,11 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 首次启动的 provider 引导
 
-壳 SHALL 在**首次启动**且宿主 `GET /api/providers` 为空、localStorage 也没有旧的 `api_key_env` 档案时先渲染 `start-dialog`（`role="dialog"` + `aria-modal="true"` + `aria-labelledby="start-title"`）：没有访问令牌时 SHALL 在 `app-start` 的静态应用骨架上显示引导，MUST NOT 先显示 `token-modal`，也 MUST NOT 让两个浮窗同时出现；此时宿主访问令牌 SHALL 在同一张卡片内补（`provider-host-token`），MUST NOT 叠第二个窗口。只有引导关闭后仍无令牌时才 SHALL 显示 `token-modal`。有令牌且列表加载完成、没有任何会话时，SHALL 在 `app-ready` 之上渲染同一引导。背景 SHALL 沿用既有 `Dialog` 的压暗遮罩，MUST NOT 把首屏做成白底整页表单。
+壳 SHALL 在**首次启动**且宿主 `GET /api/providers` 为空、localStorage 也没有旧的 `api_key_env` 档案时先渲染 `start-dialog`（`role="dialog"` + `aria-modal="true"` + `aria-labelledby="start-title"`）：没有访问令牌时 SHALL 在 `app-start` 的静态应用骨架上显示引导，MUST NOT 先显示 `token-modal`，也 MUST NOT 让两个浮窗同时出现；此时宿主访问令牌 SHALL 在同一张卡片内补（`provider-host-token`），MUST NOT 叠第二个窗口。只有引导关闭后仍无令牌时才 SHALL 显示 `token-modal`。有令牌且列表加载完成、没有任何会话时，SHALL 在 `app-ready` 之上渲染同一引导。静态骨架 SHALL 按真实三栏（侧栏 / 画布 / 右栏）铺满视口，侧栏标题行高度与真壳相同，MUST NOT 因骨架宽度或行高与真壳不同而在引导关闭时跳变。背景 SHALL 沿用既有 `Dialog` 的压暗 + 背景模糊遮罩，MUST NOT 把首屏做成白底整页表单。
 
-引导 SHALL 提供两套**互斥**模式（`provider-mode-preset` / `provider-mode-custom`）：**预设**只收 token（`provider-token`）与预设（`provider-preset`：DeepSeek / OpenAI / OpenRouter），`base_url` 写死为官方地址，界面 MUST NOT 提供可编辑的 base_url / model / 环境变量名（`provider-endpoint` 只展示端点）；**自定义**收 `base_url` / `model` / `token`（本地端点可空）/ `proxy`。切换模式 SHALL 清空另一侧已填的值。token SHALL 以 `type="password"` 只提交给宿主，MUST NOT 写 localStorage、MUST NOT 回显、MUST NOT 进日志或 URL。折叠的「高级」（`provider-advanced-toggle`）SHALL 用内联 SVG chevron（16px、`stroke-width` 1.5、`aria-expanded` 同步、展开时 100ms 旋转 90°），只放 `proxy`（预设模式另给一行说明端点写死）。MUST NOT 出现 `session_id` 输入。关闭图标 SHALL 是 24×24、radius 8 的纯图标按钮，hover 有底色、键盘 focus 有 2px 描边。
+引导 SHALL 提供两套**互斥**模式（`provider-mode-preset` / `provider-mode-custom`）：**预设**只收 token（`provider-token`）与预设（`provider-preset`：DeepSeek / OpenAI / OpenRouter），`base_url` 写死为官方地址，界面 MUST NOT 提供可编辑的 base_url / model / 环境变量名（`provider-endpoint` 只展示端点）；**自定义**收 `base_url` / `model` / `token`（本地端点可空）/ `proxy`。切换模式 SHALL 清空另一侧已填的值；切换预设 SHALL 清空已填 token（端点跟着换，旧 token 不得留下）。token SHALL 以 `type="password"` 只提交给宿主，MUST NOT 写 localStorage、MUST NOT 回显、MUST NOT 进日志或 URL。折叠的「高级」（`provider-advanced-toggle`）SHALL 用内联 SVG chevron（16px、`stroke-width` 1.5、`aria-expanded` 同步、展开时 100ms 旋转 90°），只放 `proxy`（预设模式另给一行说明端点写死）。MUST NOT 出现 `session_id` 输入。关闭图标 SHALL 是 24×24、radius 8 的纯图标按钮，hover 有底色、键盘 focus 有 2px 描边。
 
-提交 SHALL 先 `POST /api/providers` 保存 provider：预设模式缺 token、自定义模式缺 `base_url` / `model` 时 MUST NOT 提交，并在 `provider-error` 说明。保存成功后 SHALL 用返回的 `id` 调 `POST /api/providers/{id}/models`：成功时在 `provider-models` 列出端点返回的模型（`provider-models-source` 说明来源 `remote`），失败 SHALL 回落静态列表并把原因写进 `provider-models-detail`，MUST NOT 阻断保存。人选完模型后 SHALL 调 `POST /api/providers/{id}/default` 设为默认、把 `provider_id` 写进 `settings.default_provider_id` 并关闭引导；此后启动 MUST NOT 再显示引导，设置面板可继续修改。点「稍后」或关闭图标 SHALL 仅关闭本次引导，MUST NOT 写设置。
+提交 SHALL 先 `POST /api/providers` 保存 provider：预设模式缺 token、自定义模式缺 `base_url` / `model` 时 MUST NOT 提交，并在 `provider-error` 说明。保存失败 SHALL 在 `provider-error` 显示宿主错误信封里的 `detail`（去掉 `CODE:` 前缀），MUST NOT 只写「保存失败」或把错误码原样丢给用户。保存成功后 SHALL 用返回的 `id` 调 `POST /api/providers/{id}/models`：成功时在 `provider-models` 列出端点返回的模型（`provider-models-source` 说明来源 `remote`），失败 SHALL 回落静态列表并把原因写进 `provider-models-detail`，MUST NOT 阻断保存。人选完模型后 SHALL 调 `POST /api/providers/{id}/default` 设为默认、把 `provider_id` 写进 `settings.default_provider_id` 并关闭引导；此后启动 MUST NOT 再显示引导，设置面板可继续修改。点「稍后」或关闭图标 SHALL 仅关闭本次引导，MUST NOT 写设置；关闭后的空壳 SHALL 保留轻量的「配置模型服务」入口（`configure-provider`），点击复用同一张引导。宿主有 provider 记录而壳 localStorage 没有 `default_provider_id` 时，壳 SHALL 在 `loadProviders` 吸收宿主的默认 id；没有可用 provider 导致创建被宿主以 `--provider mock 需要 --fixture` 拒绝时，`create-error` SHALL 显示可读的配置引导，MUST NOT 原样显示该技术错误。
 
 #### Scenario: 首次启动显示引导
 
@@ -1073,6 +1073,16 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 - **WHEN** 在预设模式填了 token 后切到自定义，再切回预设
 - **THEN** 切过去时 token 清空、出现 `base_url` / `model` 输入；切回来时 `base_url` / `model` 清空，只剩预设与 token
+
+#### Scenario: 预设之间切换清空 token
+
+- **WHEN** 预设选 DeepSeek 并填了 token，再切到 OpenRouter
+- **THEN** token 输入为空，`provider-endpoint` 变成 `端点 https://openrouter.ai/api/v1`
+
+#### Scenario: 引导关闭后的空壳仍有配置入口
+
+- **WHEN** 点「稍后」关掉首次引导，且壳里仍没有默认 provider
+- **THEN** 画布空态出现 `configure-provider`；点它重新出现同一张 `start-dialog`；点 `+` 的失败文案是可读的「还没有配置模型服务…」，不含 `--provider mock 需要 --fixture`
 
 #### Scenario: 模型列表拉不到不阻断保存
 

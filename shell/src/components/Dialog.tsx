@@ -40,6 +40,7 @@ export default function Dialog({
 
   return (
     <div
+      data-testid="dialog-scrim"
       className="fixed inset-0 z-dialog flex items-center justify-center bg-black/50"
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;

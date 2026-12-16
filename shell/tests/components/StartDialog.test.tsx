@@ -110,6 +110,56 @@ describe("StartDialog", () => {
     expect(actions.saveProvider).not.toHaveBeenCalled();
   });
 
+  it("预设下拉只列宿主接受的三个预设，自定义走模式切换", () => {
+    stubProviderActions(null);
+    render(<StartDialog onClose={() => {}} />);
+
+    const options = screen.getByTestId("provider-preset").querySelectorAll("option");
+    expect(Array.from(options).map((option) => option.textContent)).toEqual([
+      "DeepSeek",
+      "OpenRouter",
+      "OpenAI",
+    ]);
+  });
+
+  it("切换预设清空已填 token（端点换了，旧 token 不能留下）", () => {
+    stubProviderActions(null);
+    render(<StartDialog onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId("provider-token"), {
+      target: { value: "sk-draft-typed" },
+    });
+    fireEvent.change(screen.getByTestId("provider-preset"), {
+      target: { value: "openrouter" },
+    });
+
+    expect(screen.getByTestId("provider-token")).toHaveValue("");
+    expect(screen.getByTestId("provider-endpoint")).toHaveTextContent("openrouter.ai");
+  });
+
+  it("保存失败显示宿主给的可读原因，不只写「保存失败」", async () => {
+    useAppStore.setState({
+      phase: "ready",
+      providersError: null,
+      saveProvider: vi.fn(async () => {
+        useAppStore.setState({
+          providersError: "INVALID_ARGUMENT: preset 只接受 deepseek / openai / openrouter",
+        });
+        return null;
+      }),
+    });
+    render(<StartDialog onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: "sk-abc" } });
+    fireEvent.click(screen.getByTestId("provider-submit"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-error")).toHaveTextContent("preset 只接受"),
+    );
+    expect(screen.getByTestId("provider-error")).not.toHaveTextContent("INVALID_ARGUMENT");
+    expect(screen.getByTestId("provider-error")).not.toHaveTextContent("保存失败");
+  });
+
   it("提交后由宿主拉模型列表，选中后设为默认并关闭", async () => {
     const actions = stubProviderActions({
       provider: { ...VIEW, model: "m1" },

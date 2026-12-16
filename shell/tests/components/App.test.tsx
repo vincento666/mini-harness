@@ -33,6 +33,48 @@ describe("App", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("空壳保留「配置模型服务」入口，缺 provider 的失败不抛后端技术错误", async () => {
+    localStorage.setItem("minihns.web.token", "token-for-test");
+    const request = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/health")) {
+        return json({ protocol: 1, features: [], capabilities: {} });
+      }
+      if (url.endsWith("/api/sessions") && init?.method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              error: { code: "INVALID_ARGUMENT", detail: "--provider mock 需要 --fixture" },
+            }),
+            { status: 400, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/sessions")) return json({ sessions: [] });
+      if (url.endsWith("/api/providers")) {
+        return json({ providers: [], default_provider_id: null });
+      }
+      return json({});
+    });
+    vi.stubGlobal("fetch", request);
+
+    render(<App />);
+
+    expect(await screen.findByTestId("start-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("start-skip"));
+
+    const entry = await screen.findByTestId("configure-provider");
+    fireEvent.click(screen.getByTestId("new-session-open"));
+
+    const error = await screen.findByTestId("create-error");
+    expect(error).toHaveTextContent("还没有配置模型服务");
+    expect(error).not.toHaveTextContent("fixture");
+
+    // 入口本身能把引导叫回来，不要求刷新或改 localStorage。
+    fireEvent.click(entry);
+    expect(await screen.findByTestId("start-dialog")).toBeInTheDocument();
+  });
+
   it("ready 时右栏可折叠且为空态", async () => {
     localStorage.setItem("minihns.web.token", "token-for-test");
     vi.stubGlobal(
