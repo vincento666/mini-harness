@@ -102,6 +102,45 @@ describe("语义 token 对比度（WCAG AA 普通文本 4.5:1）", () => {
   });
 });
 
+/** DSH 审计 token 表（2026-12-16）新增的三个颜色 token。
+ *
+ * 这里**故意不设 AA 4.5 地板**：一手值本身达不到——白字对深色主题的 `--action-fill`
+ * `#7aaaff` 只有约 2.3:1，浅色主题的 `--fg-caption` `#adb2b8` 对白底只有约 2.1:1。
+ * 那是 DSH 的设计取舍，不是本仓库能自行「修正」的；要调整须人裁并同步 DSH 侧。
+ * 所以判据只钉可回退的结构关系：成对存在、明暗互为反色、caption 确实是更弱的一档。
+ */
+describe("DSH 审计新增颜色 token", () => {
+  const NEW_TOKENS = ["action-fill", "action-hover", "fg-caption"] as const;
+
+  it.each(themes)("%s 主题三个 token 齐备", (_name, t) => {
+    for (const token of NEW_TOKENS) {
+      expect(t.resolve(token), `缺 --${token}`).toBeTruthy();
+    }
+  });
+
+  it("action fill 与 hover 在明暗两主题互为反色", () => {
+    const dark = theme(':root[data-theme="dark"]');
+    const light = theme(':root[data-theme="light"]');
+    expect(dark.resolve("action-fill")).toBe(light.resolve("action-hover"));
+    expect(dark.resolve("action-hover")).toBe(light.resolve("action-fill"));
+  });
+
+  it.each(themes)("%s 主题的 caption 严格弱于 fg-muted", (name, t) => {
+    const surface = t.rgb("surface");
+    const caption = ratio(t.rgb("fg-caption"), surface);
+    const muted = ratio(t.rgb("fg-muted"), surface);
+    expect(caption, `${name} caption ${caption.toFixed(2)} 未弱于 muted ${muted.toFixed(2)}`).toBeLessThan(
+      muted,
+    );
+    // 弱但可辨：与画布底至少拉开一档，避免退化成背景色。
+    expect(caption, `${name} caption 对画布底只有 ${caption.toFixed(2)}:1`).toBeGreaterThanOrEqual(1.8);
+  });
+
+  it.each(themes)("%s 主题的主行动与画布底可区分", (_name, t) => {
+    expect(t.resolve("action-fill")).not.toBe(t.resolve("surface"));
+  });
+});
+
 describe("字体基线", () => {
   it("声明系统无衬线栈并由 body 引用", () => {
     expect(css).toMatch(/--font-sans:\s*[^;]+sans-serif;/);

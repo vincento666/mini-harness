@@ -26,6 +26,11 @@ export default {
         fg: "rgb(var(--fg) / <alpha-value>)",
         "fg-secondary": "rgb(var(--fg-secondary) / <alpha-value>)",
         "fg-muted": "rgb(var(--fg-muted) / <alpha-value>)",
+        // DSH 审计 token 表（2026-12-16）：主行动蓝与第四档文字。值在 index.css 两个
+        // 主题块里成对出现；本轮只入层，不接消费点（主按钮仍用 bg-fg）。
+        "action-fill": "rgb(var(--action-fill) / <alpha-value>)",
+        "action-hover": "rgb(var(--action-hover) / <alpha-value>)",
+        "fg-caption": "rgb(var(--fg-caption) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["var(--font-sans)"],

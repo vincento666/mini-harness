@@ -54,6 +54,12 @@
   --fg: var(--n-100);
   --fg-secondary: var(--n-400);
   --fg-muted: var(--n-500);
+  /* 主行动蓝与第四档文字（DSH 审计 token 表 2026-12-16，一手值）。
+     明暗两主题的 fill / hover 刻意互为反色：深色底用亮蓝做填充、hover 转深蓝，
+     浅色底反过来。--fg-caption 是有意比 --fg-muted 更弱的一档，别拿它当正文。 */
+  --action-fill: 122 170 255; /* #7aaaff */
+  --action-hover: 65 118 230; /* #4176e6 */
+  --fg-caption: 129 133 140; /* #81858c */
 }
 
 :root[data-theme="light"] {
@@ -100,6 +106,10 @@
   --fg: var(--n-100);
   --fg-secondary: var(--n-500);
   --fg-muted: var(--n-600);
+  /* 浅色主题的 action fill / hover 与深色反着来（一手值见 DSH token 表）。 */
+  --action-fill: 65 118 230; /* #4176e6 */
+  --action-hover: 122 170 255; /* #7aaaff */
+  --fg-caption: 173 178 184; /* #adb2b8 */
 }
 
 :root {
