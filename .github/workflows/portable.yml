@@ -130,11 +130,19 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          uv python install "${{ matrix.python }}"
-          $py = (uv python find --managed-python "${{ matrix.python }}").Trim()
-          & $py -c "import sys; print('python-build-standalone:', sys.version, sys.executable)"
-          ./scripts/portable/build-windows.ps1 -Python $py
-          Get-ChildItem dist | Format-Table Name, Length
+          $PSNativeCommandUseErrorActionPreference = $true
+          try {
+            uv python install "${{ matrix.python }}"
+            $py = (uv python find --managed-python "${{ matrix.python }}").Trim()
+            Write-Host "PYTHON=$py"
+            & $py -c "import sys; print('python-build-standalone:', sys.version, sys.executable)"
+            ./scripts/portable/build-windows.ps1 -Python $py
+            Get-ChildItem dist | Format-Table Name, Length
+          } catch {
+            Write-Host "::error::Windows 打包失败：$($_.Exception.Message)"
+            Write-Host "::error::位置：$($_.InvocationInfo.PositionMessage -replace "`n", ' ')"
+            throw
+          }
 
       # 冒烟：解压到临时目录 → 启动 → 首页 200 → 停止 → 端口与 pidfile 清空。
       - name: 冒烟（Unix）

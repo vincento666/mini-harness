@@ -1,0 +1,17 @@
+# 临时探针：确认 macOS runner 标签在当前仓库是否可用。验证完即删。
+name: macos-probe
+
+on:
+  push:
+    branches: [change/portable-bundle]
+  workflow_dispatch:
+
+jobs:
+  labels:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-13, macos-14, macos-15, macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo "label=${{ matrix.os }} arch=$(uname -m) os=$(sw_vers -productVersion)"
