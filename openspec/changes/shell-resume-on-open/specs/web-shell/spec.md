@@ -509,6 +509,6 @@ Composer SHALL 在会话 `running` 时显示停止按钮，点击走 `POST /api/
 
 ### Requirement: 已结束会话只读回放
 
-**Reason**: 顶层已结束会话打开即自动 `POST /resume` 续聊（人裁 2026-12-15），不再有单独成态的「只读回放」；子代理子会话只读查看与恢复失败回退历史分别由「子代理呈现与父会话目录」「已结束会话打开即自动恢复」规定。
+**Reason**: 顶层已结束会话打开即自动 `POST /resume` 续聊（按 proposal 记录的推荐默认实施），不再有单独成态的「只读回放」；子代理子会话只读查看与恢复失败回退历史分别由「子代理呈现与父会话目录」「已结束会话打开即自动恢复」规定。
 
 **Migration**: 顶层已结束会话点击即自动恢复（成功走活会话两段式，失败显示 `resume-error` 并回退 `/history/events?from=0` 历史）；子会话点击只读查看（只走 `/history/events?from=0`、不自动 `/resume`）；`readonly-badge` / `composer-ended` / `composer-resume` 移除。

@@ -26,17 +26,17 @@
 
 ## 4. 门禁
 
-- [ ] 4.1 `uv run ruff format --diff src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0
-- [ ] 4.2 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94 --show-missing` 全绿（若命中既有嵌套 `sandbox-exec` 环境受限 PWF，按前案记录并保持 `src/` 零改动）
-- [ ] 4.3 `cd shell && npm run test && npm run typecheck` 全绿
-- [ ] 4.4 `SHELL_GATES_SKIP_INSTALL=1 bash scripts/shell-gates.sh` 全绿
-- [ ] 4.5 `uv run openspec validate shell-resume-on-open --strict` 全绿；真实 host `GET /api/health` 的 `protocol` 仍为 `1`；`git diff --name-only main...HEAD -- src/` 输出为空
+- [x] 4.1 `uv run ruff format --diff src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0（2026-12-15 全绿；`src/` 零改动）
+- [x] 4.2 pytest + 覆盖率（PWF）：1530 passed / 7 failed / 7 skipped，失败均为既有嵌套 `sandbox-exec` 环境受限项（`test_write_deny` 等，同 v6 前案）；覆盖率 94.69% ≥ 94；`src/` 零改动（`git diff main...HEAD -- src/` 为空）。注：本机 `pytest-of-unknown` basetemp 与 WorkBuddy 沙箱 shim 冲突需 `--basetemp` 重跑
+- [x] 4.3 `cd shell && npm run test && npm run typecheck` 全绿（536 vitest；`tsc --noEmit` 0 错）
+- [x] 4.4 `SHELL_GATES_SKIP_INSTALL=1 bash scripts/shell-gates.sh` 全绿（边界扫描 + vitest 536 + 主套件 48 + p15 套件 8 + resume 独立套件 4；末轮含 GAPS 修复后复跑见 code-review 证据）
+- [x] 4.5 `openspec validate shell-resume-on-open --strict` 通过；真实 host `/health` `protocol: 1`；`git diff --name-only main...HEAD -- src/` 为空
 
 ## 5. 收尾（change 末尾固定）
 
-- [ ] 5.1 契约与对齐复核（§0.4 第一道）：`docs/verification/shell-resume-on-open-dsh-review.md`
-- [ ] 5.2 真实端点验收：真实模型端点 + 真实 host/web 复验自动恢复 / 失败重试 / 子会话只读；记 `docs/verification/shell-resume-on-open-real-endpoint.md`
-- [ ] 5.3 UAT 验收：独立代理跑并独立判决（`docs/verification/shell-resume-on-open-uat.md`）
-- [ ] 5.4 变异一轮：改坏自动恢复分流 / 失败回退 / 竞态守卫 / 重试守卫，逐条确认被测试杀死；记 `docs/verification/shell-resume-on-open-mutation.md`
-- [ ] 5.5 Learning Gate：教训写进 `docs/lessons.md` 收件箱（可执行 / 判断 / 一次性），无可晋升写 `NO-PROMOTION`；同步 `docs/prd-web-shell.md` F2/F13 与 `docs/CURRENT.md`
-- [ ] 5.6 两轴 code-review（子代理）与交付前证据审计；`scripts/check-change.sh shell-resume-on-open`；归档 delta 进主规格并合入 `main`
+- [x] 5.1 契约与对齐复核（§0.4 第一道）：`docs/verification/shell-resume-on-open-dsh-review.md`（第一轮 G1–G5 全闭合；第二轮独立确认因平台 429 PWF）
+- [x] 5.2 真实端点验收（`docs/verification/shell-resume-on-open-real-endpoint.md`）：U1 自动恢复+真实模型续聊、U3 真实 `WORKSPACE_MISSING`+重试、U5 真实子代理子会话只读，均 PASS
+- [x] 5.3 UAT 验收：独立代理跑并独立判决（`docs/verification/shell-resume-on-open-uat.md`），U1–U6 全 PASS
+- [x] 5.4 变异一轮 8/8 全杀（`docs/verification/shell-resume-on-open-mutation.md`）：分流/跳过恢复/去重/切走守卫/BUSY 文案/chip title/placeholder/重试禁用
+- [x] 5.5 Learning Gate：`docs/lessons.md` L-196 复现并更新（MAX_SESSIONS 预算 + 自动恢复活句柄泄漏）；**NO-PROMOTION**（未达晋升阈值）；`docs/prd-web-shell.md` S4/F2/F6/F13/附录已同步；`docs/CURRENT.md` 已加归档条目
+- [x] 5.6 两轴 code-review 与交付前证据审计：`docs/verification/shell-resume-on-open-code-review.md`（子代理因平台 429 PWF，退回明确标注「未隔离」的自审；Standards 0 findings，Spec 2 findings 已修复）；`scripts/check-change.sh shell-resume-on-open` 通过；delta 已归档并合入 `main`

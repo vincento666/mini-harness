@@ -212,9 +212,9 @@
 - Date: 2026-12-13
 - LastSeen: 2026-12-13
 - Context: 侧栏「每组首屏 5 条 + 显示更多」上线后，沿用 fixture 的旧会话在「未分组」里被挤出首屏，s3/v1/v2 三条 E2E 同时等不到 `session-item-<id>`
-- Observation: 只要列表有折叠语义，E2E 里「按 id 找旧条目」就不再是稳定前提；判据应把「展开到目标可见」写成可复用步骤。同理，主套件所有 spec 共用一个 host 时共享 `MUTATING_RATE_LIMIT=120/60s`：新增切换/提交类 E2E 会把窗口打满，现象是「创建会话 429 但没有任何活跃会话」，此时应挪进独立 host 配置而不是调大上限。
-- Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`；`session-model-switch` 主套件 4 条 429
-- Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`
+- Observation: 只要列表有折叠语义，E2E 里「按 id 找旧条目」就不再是稳定前提；判据应把「展开到目标可见」写成可复用步骤。同理，主套件所有 spec 共用一个 host 时共享 `MUTATING_RATE_LIMIT=120/60s` 与 `MAX_SESSIONS=4` 两个环境预算：新增切换/提交类 E2E 会把变更窗口打满，现象是「创建会话 429 但没有任何活跃会话」；**自动恢复把 DELETE 关闭过的会话重新注册成活句柄**，收尾若把它从 active 集合去掉，现象变成「没有活会话却 429 TOO_MANY_SESSIONS」——此时都应挪进独立 host 配置（并让真实 resume 的会话留在收尾 DELETE 里），而不是调大上限。
+- Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`、`shell/playwright.resume.config.ts`；`session-model-switch` 主套件 4 条 429；`shell-resume-on-open` 的 s2-workbench 收尾泄漏与 sessions.spec 429（`docs/verification/shell-resume-on-open-real-endpoint.md`）
+- Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`；Reconfirmed: `docs/verification/shell-resume-on-open-mutation.md`
 - Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤；新增变更密集 E2E 默认进独立配置。
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
