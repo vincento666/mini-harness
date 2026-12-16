@@ -182,9 +182,9 @@ a { color: inherit; text-decoration: none; }
 .turn { display: flex; flex-direction: column; }
 .turn-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 24px; padding: 2px 0; color: var(--label-tertiary); text-align: left; }
 .turn-label { position: relative; display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
-.turn.is-latest[data-state="running"] .turn-label { animation: sweep-phase 1.8s linear infinite; }
-.turn.is-latest[data-state="running"] .turn-title { background-image: linear-gradient(90deg, var(--label-tertiary), var(--label-primary) 50%, var(--label-tertiary)); background-size: 200% 100%; background-position: var(--sweep-phase) 0; -webkit-background-clip: text; background-clip: text; color: transparent; }
-.turn.is-latest[data-state="running"] .turn-mark { -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.78), #000 50%, rgba(0, 0, 0, 0.78)); mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.78), #000 50%, rgba(0, 0, 0, 0.78)); -webkit-mask-size: 200% 100%; mask-size: 200% 100%; -webkit-mask-position: var(--sweep-phase) 0; mask-position: var(--sweep-phase) 0; }
+.turn.is-latest:not([data-state="failed"]) .turn-label { animation: sweep-phase 1.8s linear infinite; }
+.turn.is-latest:not([data-state="failed"]) .turn-title { background-image: linear-gradient(90deg, var(--label-tertiary), var(--label-primary) 50%, var(--label-tertiary)); background-size: 200% 100%; background-position: var(--sweep-phase) 0; -webkit-background-clip: text; background-clip: text; color: transparent; }
+.turn.is-latest:not([data-state="failed"]) .turn-mark { -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.78), #000 50%, rgba(0, 0, 0, 0.78)); mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.78), #000 50%, rgba(0, 0, 0, 0.78)); -webkit-mask-size: 200% 100%; mask-size: 200% 100%; -webkit-mask-position: var(--sweep-phase) 0; mask-position: var(--sweep-phase) 0; }
 .turn.is-open[data-state="running"] .turn-label { animation: none; }
 .turn.is-open[data-state="running"] .turn-title { background-image: none; color: var(--label-secondary); }
 .turn.is-open[data-state="running"] .turn-mark { -webkit-mask-image: none; mask-image: none; }
@@ -632,9 +632,9 @@ details.advanced .advanced-body { padding: 0 12px 12px; display: flex; flex-dire
 
 @media (prefers-reduced-motion: reduce) {
   .wordmark, .composer-card::before, .status.running .dot, .illustration { animation: none; }
-  .turn[data-state="running"] .turn-label, .step.is-live { animation: none; --sweep-phase: 100%; }
-  .turn[data-state="running"] .turn-title, .step.is-live .step-title, .step.is-live .step-text { background-image: none; color: var(--label-primary); }
-  .turn[data-state="running"] .turn-mark, .step.is-live .step-icon { -webkit-mask-image: none; mask-image: none; }
+  .turn.is-latest:not([data-state="failed"]) .turn-label, .step.is-live { animation: none; --sweep-phase: 100%; }
+  .turn.is-latest:not([data-state="failed"]) .turn-title, .step.is-live .step-title, .step.is-live .step-text { background-image: none; color: var(--label-primary); }
+  .turn.is-latest:not([data-state="failed"]) .turn-mark, .step.is-live .step-icon { -webkit-mask-image: none; mask-image: none; }
   .wordmark { background: none; -webkit-text-fill-color: var(--label-primary); color: var(--label-primary); }
   .composer-card::before { background: var(--border-l2); }
   .popover, .modal, .tool.is-open .tool-body { animation: none; }
