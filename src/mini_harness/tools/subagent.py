@@ -234,6 +234,12 @@ class DefaultSubagentPolicy:
         )
         child_cancel = asyncio.Event()
         delegation.active += 1
+        spawned = delegation.on_child_spawned
+        if spawned is not None:
+            # 先登记再起任务：宿主列表里「运行中」的子会话不会晚于它真正开跑（B7）。
+            # 登记失败不拖垮父轮——父日志仍会留一对 tool 记录。
+            with contextlib.suppress(Exception):
+                spawned(child_env)
         task = asyncio.create_task(
             run_session_env(
                 prompt=request.task, entry=ENTRY_SUBAGENT, env=child_env, cancel=child_cancel

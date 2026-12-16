@@ -191,6 +191,27 @@ def _scan_session_index(defaults: AssemblyRequest) -> dict[str, dict[str, object
     return index
 
 
+def register_running_child_session(state: HostState, env: SessionEnv) -> None:
+    """子会话 spawn 之后、开跑之前就登记成 `running`（B7）。
+
+    此刻子日志可能还没有 `session/start`：标题先回落 id 前 8 位，收尾时
+    `register_child_session` 会把同一条改成 `ended` 并补上 `turns` / `last_seq`。
+    """
+    records = read_events(env.log.path)
+    readable = [] if isinstance(records, LogReadFailure) else records
+    state.index[env.log.session_id] = _session_entry(
+        session_id=env.log.session_id,
+        title=_title_from_records(readable, session_id=env.log.session_id),
+        status=SESSION_RUNNING,
+        workspace=str(env.settings.workspace.resolve()),
+        created_at=datetime.now(UTC).isoformat(),
+        last_seq=env.log.last_seq,
+        turns=sum(1 for record in readable if record.type == "turn/start"),
+        parent_session_id=env.settings.parent_session_id,
+        depth=env.settings.depth,
+    )
+
+
 def register_child_session(state: HostState, env: SessionEnv) -> None:
     """子会话收尾时登记进列表（M12 design D7）：它已经结束，只读，单独一条日志。
 
@@ -661,7 +682,11 @@ def _wire_handle(
         question_gate=HostQuestionGate(handle, timeout=timeout),
         stream=handle.stream,
     )
-    # 本会话派生的子代理收尾时登记进列表（M12）；它们不占 `MAX_SESSIONS` 的额度。
+    # 本会话派生的子代理 spawn 时登记 `running`、收尾时登记 `ended`（M12 / B7）；
+    # 它们不占 `MAX_SESSIONS` 的额度。
+    handle.env.delegation.on_child_spawned = lambda child_env: register_running_child_session(
+        state, child_env
+    )
     handle.env.delegation.on_child_finished = lambda child_env: register_child_session(
         state, child_env
     )
@@ -1023,6 +1048,9 @@ def resume_session(
         return handle
     if session_id not in state.index:
         return Failure("SESSION_NOT_FOUND", f"没有会话 {session_id}", EXIT_INVALID_ARGUMENT)
+    if state.index[session_id].get("status") != SESSION_ENDED:
+        # 运行中的子会话只在索引里（B7）：它没有可 resume 的句柄，重装配会读一份正在写的日志。
+        return Failure("SESSION_BUSY", f"会话 {session_id} 正在运行", EXIT_INVALID_ARGUMENT)
     return _reassemble_session(state, session_id, environ)
 
 

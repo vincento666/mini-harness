@@ -18,7 +18,12 @@ MAX_ACTIVE_SUBAGENTS = 8
 
 @dataclass
 class DelegationState:
-    """一个会话的委派额度，外加「子会话收尾了」的宿主回调（根会话没有回调）。"""
+    """一个会话的委派额度，外加子会话的宿主回调（根会话没有回调）。
+
+    `on_child_spawned` 在 `create_task` 之前调用（此刻子日志可能还是空的）；
+    `on_child_finished` 在子会话收尾之后调用。两者都不改变 spawn 的结果。
+    """
 
     active: int = 0
+    on_child_spawned: Callable[[SessionEnv], None] | None = None
     on_child_finished: Callable[[SessionEnv], None] | None = None
