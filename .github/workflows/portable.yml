@@ -88,11 +88,11 @@ jobs:
           - os: ubuntu-latest
             artifact: linux-x86_64
             python: "3.13.5"
-          - os: macos-14
+          # macos-14 / macos-13 在本仓库返回
+          # "configuration 'macos-14-arm64-us-default' is not supported"，macos-13 甚至不产生 job；
+          # 用当前可用的 macos-15（arm64）出包。x86_64 macOS runner 暂无可用标签。
+          - os: macos-15
             artifact: macos-arm64
-            python: "3.13.5"
-          - os: macos-13
-            artifact: macos-x86_64
             python: "3.13.5"
           - os: windows-latest
             artifact: windows-x86_64
@@ -119,11 +119,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          trap 'echo "::error::打包失败：line $LINENO: $BASH_COMMAND"' ERR
           uv python install "${{ matrix.python }}"
           PY=$(uv python find --managed-python "${{ matrix.python }}")
           "$PY" -c 'import sys; print("python-build-standalone:", sys.version, sys.executable)'
-          PYTHON="$PY" ./scripts/portable/build.sh
+          if ! out=$(PYTHON="$PY" ./scripts/portable/build.sh 2>&1); then
+            printf '%s\n' "$out" | tail -n 40 | while IFS= read -r line; do
+              echo "::error::build: $line"
+            done
+            exit 1
+          fi
+          printf '%s\n' "$out" | tail -n 6
           ls -lh dist
+
+      - name: 记录产物大小（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          for f in dist/*.tar.gz; do
+            echo "::notice::ARTIFACT $(basename "$f") $(wc -c < "$f") bytes"
+          done
 
       - name: 打包 · 下载 python-build-standalone 并出包（Windows）
         if: runner.os == 'Windows'
@@ -144,6 +159,14 @@ jobs:
             throw
           }
 
+      - name: 记录产物大小（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\*.zip | ForEach-Object {
+            Write-Host "::notice::ARTIFACT $($_.Name) $($_.Length) bytes"
+          }
+
       # 冒烟：解压到临时目录 → 启动 → 首页 200 → 停止 → 端口与 pidfile 清空。
       - name: 冒烟（Unix）
         if: runner.os != 'Windows'
@@ -155,19 +178,24 @@ jobs:
           tar -xzf "$ART" -C "$WORK"
           ROOT=$(ls -d "$WORK"/*/ | head -n 1)
           cd "$ROOT"
-          if ! ./start.sh; then
-            echo "::group::host.log"
-            cat run/host.log || true
-            echo "::endgroup::"
-            echo "::group::web.log"
-            cat run/web.log || true
-            echo "::endgroup::"
+          if ! out=$(./start.sh 2>&1); then
+            printf '%s\n' "$out" | tail -n 30 | while IFS= read -r line; do
+              echo "::error::start: $line"
+            done
+            tail -n 40 run/host.log run/web.log 2>/dev/null | while IFS= read -r line; do
+              echo "::error::log: $line"
+            done
             exit 1
           fi
           code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19420/)
           echo "首页 HTTP $code"
           test "$code" = "200"
-          ./stop.sh
+          if ! out=$(./stop.sh 2>&1); then
+            printf '%s\n' "$out" | tail -n 20 | while IFS= read -r line; do
+              echo "::error::stop: $line"
+            done
+            exit 1
+          fi
           ! curl -s -o /dev/null --max-time 2 http://127.0.0.1:19420/
           test -z "$(lsof -ti tcp:19420 -sTCP:LISTEN || true)"
           test -z "$(lsof -ti tcp:19410 -sTCP:LISTEN || true)"
