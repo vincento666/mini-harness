@@ -1,0 +1,60 @@
+{
+  "target": {
+    "branch": "change/shell-session-start",
+    "commit": "5e0f132",
+    "parent": "9a3d677",
+    "delta": "首开无令牌时先显示 provider 引导"
+  },
+  "firstOpenNoTokenNoProvider": {
+    "appStart": 1,
+    "startDialog": 1,
+    "tokenModal": 0,
+    "appReady": 0,
+    "apiCalls": []
+  },
+  "afterSkipNoToken": {
+    "startDialog": 0,
+    "tokenModal": 1,
+    "apiCalls": []
+  },
+  "afterSubmitNoToken": {
+    "startDialog": 0,
+    "tokenModal": 1
+  },
+  "afterValidToken": {
+    "tokenModal": 0,
+    "startDialog": 0,
+    "appReady": 1,
+    "apiCalls": ["/api/health", "/api/sessions"]
+  },
+  "dialogOverlay": {
+    "class": "fixed inset-0 z-dialog flex items-center justify-center bg-black/50",
+    "backgroundColor": "rgba(0, 0, 0, 0.5)",
+    "backdropFilter": "none",
+    "webkitBackdropFilter": null,
+    "opacity": "1"
+  },
+  "oldTokenModal": {
+    "componentDiffFrom9a3d677": "empty",
+    "class": "flex h-screen items-center justify-center bg-surface text-fg",
+    "backgroundColor": "rgb(255, 255, 255)",
+    "backdropFilter": "none",
+    "overlay": "none"
+  },
+  "narrow720": {
+    "inner": [720, 900],
+    "client": [720, 900],
+    "scroll": [720, 900],
+    "startCard": { "x": 80, "y": 306, "width": 560, "height": 288 },
+    "tokenModal": 0
+  },
+  "tests": {
+    "typecheck": "pass",
+    "vitest": "76 files / 550 tests pass（UV_FROZEN=1；未冻结时 kernel-diff 因 aiohttp 3.14.5 yanked 的 uv 解析失败，属环境）",
+    "startOnboardingE2E": "6 passed（系统 Chrome，临时 config）",
+    "tokenGateE2E": "3 passed（系统 Chrome，临时 config）",
+    "fullShellGates": "未复跑；本沙箱 Playwright 浏览器二进制下载失败，改用系统 Chrome 跑定向 E2E"
+  },
+  "verdict": "ISSUES",
+  "p1": "Dialog 遮罩只有 rgba(0,0,0,0.5)，computed backdrop-filter 为 none，不是毛玻璃"
+}
