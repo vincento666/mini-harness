@@ -1,24 +1,36 @@
-# M3 的门禁矩阵（D11）：AGENTS.md「命令」一节的那四道，在 `windows-latest` 与 `ubuntu-latest`
-# 上各跑一遍，两端分别报告、不合并——平台专属分支在两端各有一半本来就跑不到（D9）。
+# M3 的门禁矩阵（D11）：AGENTS.md「命令」一节的那四道，在 `windows-latest`、`ubuntu-latest`
+# 与 `macos-latest` 上各跑一遍，各端分别报告、不合并——平台专属分支在每端都有一半本来就跑不到（D9）。
+# macOS 端是 S5：`tests/test_write_deny.py` 与 `tests/test_cli_os_write_deny.py` 里
+# `skipif(not MACOS)` 的 Seatbelt 判据只有在 darwin 上才真跑，没有这一端它们永远是 skip。
+# ubuntu 端要自带 `bubblewrap`：S2/S3 的 Linux 真行为判据挂 `skipif(not (LINUX and BWRAP))`，
+# runner 默认不装就直接 skip，等于没验。超时按端给（macOS runner 更慢，20 分钟会掐断 S5）。
 # 这里没有任何 secret，也不引用 secret：密钥只走环境变量，openai 的 seam ⑥ 判据连的是
 # 测试自己起的本地假端点（`tests/test_cli_provider.py`）。
 name: gates
 
 on:
   push:
-    branches: [main, "change/**"]
+    # trial/** 是试运行写分支（S2–S5 都落在 trial/agent-rd）：不含它，trial 上的改动没有 CI 证据。
+    branches: [main, "change/**", "trial/**"]
   pull_request:
   workflow_dispatch:
 
 jobs:
   gates:
     strategy:
-      # 一端红不要把另一端也取消：两端各自的缺口是两条独立的事实。
+      # 一端红不要把其它端也取消：每端各自的缺口是独立的事实。
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        # 每端一条：`os` 仍是 runner 名（`runs-on` 不动），`timeout` 是该端整 job 的分钟数。
+        include:
+          - os: windows-latest
+            timeout: 20
+          - os: ubuntu-latest
+            timeout: 20
+          - os: macos-latest
+            timeout: 40
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,12 +45,30 @@ jobs:
       - name: 装依赖（照 uv.lock，不重新解析）
         run: uv sync --frozen
 
+      # S2/S3 的 Linux 真行为判据要 `bwrap`（OS 写拒绝 / 敏感路径读遮蔽 / 默认断网）；
+      # ubuntu runner 不自带，不装这一端只剩规划层断言。其它端没有这一步。
+      - name: 装 bubblewrap（Linux 上 OS 写拒绝与读隔离的运行时依赖）
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+
       # coverage 的三步不可拆：seam ⑥ 是真实子进程，每个子进程各写一份 partial 数据文件。
       - name: 清空旧 partial
         run: uv run coverage erase
 
+      # junit 落盘是给「红的时候」看的：run #517 的 windows / macOS 只报了 exit 1，失败用例名
+      # 必须登录 runner 翻日志才看得到。清单进 artifact，三端各自一份、名字带 OS。
       - name: pytest 全量（seam ⑥ 的子进程也记账）
-        run: uv run coverage run -m pytest -q
+        run: uv run coverage run -m pytest -q --junitxml=junit-${{ matrix.os }}.xml
+
+      # 只在已失败时上传：绿的时候不留产物；pytest 挂在收集阶段也会写出 junit，`ignore` 兜住
+      # 「没写出来」的边界（例如更早的步骤先挂），不把「没清单」变成第二个假红。
+      - name: 失败时上传 junit（失败用例清单）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-${{ matrix.os }}
+          path: junit-${{ matrix.os }}.xml
+          if-no-files-found: ignore
 
       - name: coverage combine
         run: uv run coverage combine
@@ -46,9 +76,9 @@ jobs:
       - name: 覆盖率地板
         run: uv run coverage report --fail-under=94
 
-      # 两端分别报告（task 7.3）：这一端的 `TOTAL` 写进步骤摘要，也发成一条 annotation，
-      # 这样「Windows 端多少、Linux 端多少」是两条可读的事实，不是一个合并数字。
-      - name: 覆盖率两端分别报告
+      # 各端分别报告（task 7.3）：这一端的 `TOTAL` 写进步骤摘要，也发成一条 annotation，
+      # 这样「Windows 端多少、Linux 端多少、macOS 端多少」是三条可读的事实，不是一个合并数字。
+      - name: 覆盖率各端分别报告
         shell: bash
         run: |
           line=$(uv run coverage report --fail-under=94 | grep '^TOTAL')
