@@ -332,3 +332,22 @@ host SHALL 继续发既有的 `model/delta` / `reasoning/delta` 兼容帧，并�
 - **WHEN** 一次会话内权限替换后继续跑
 - **THEN** `session/start.payload.components` 与创建时逐项相同；审批门仍是同一个宿主门组件
 
+### Requirement: 委派在 spawn 时登记运行中的子会话
+
+会话的委派账本 SHALL 提供两个宿主回调：`on_child_spawned` MUST 在 `asyncio.create_task` 之前调用一次（此刻子日志可能还没有任何记录），`on_child_finished` MUST 在子会话收尾之后调用一次（含被取消的子会话）。回调 MUST NOT 改变 spawn 的结果：回调抛出的异常 SHALL 被吞掉，`subagent` 的结果词、子日志与父会话的轮都不受影响；根会话的账本默认两个回调都是 `None`，不产生任何登记。`active` 的加减语义不变（spawn 前加一、收尾后减一），两个回调 MUST NOT 改变额度判定。
+
+#### Scenario: 先登记再开跑
+
+- **WHEN** 父会话的一轮里 `subagent` spawn 一个子会话
+- **THEN** `on_child_spawned` 在子会话任务创建之前被调用恰一次，宿主的会话列表此刻就能看到 `status=running` 的子会话
+
+#### Scenario: 收尾回调在结束后
+
+- **WHEN** 子会话跑完或被取消
+- **THEN** `on_child_finished` 被调用恰一次，且此刻子日志已有收尾记录
+
+#### Scenario: 回调异常不拖垮父轮
+
+- **WHEN** `on_child_spawned` 或 `on_child_finished` 抛异常
+- **THEN** `subagent` 仍按子会话的真实结果返回结果词，父轮不因此失败，父日志仍有一对 tool 记录
+

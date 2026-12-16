@@ -153,7 +153,7 @@
 
 活会话在首条消息被接受前 SHALL 回落兜底值（`session_id` 前 8 位），首条消息被接受后 SHALL 固定为该消息（或技能命令 `raw_input`）的派生标题且此后 MUST NOT 改变；被拒绝的消息 MUST NOT 改变标题或占用首条消息名额。已结束会话与子会话的标题 SHALL 在索引扫描 / 子会话登记时从日志派生，同一日志重算结果 SHALL 相同。标题 MUST NOT 写入日志、新增事件或落盘。`title` SHALL 出现在所有复用会话视图的响应中，包括列表、详情、resume 与 delete。
 
-由 `subagent` 创建的子会话 SHALL 在收尾时出现在列表里（`status` 为 `ended`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`），`GET /sessions/{id}` SHALL 能查到它。父会话的 `GET /sessions/{id}/events` MUST NOT 转发子会话的事件。
+由 `subagent` 创建的子会话 SHALL 在 spawn 之后、开跑之前就出现在列表里（`status` 为 `running`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`、`turns` 为 `0`）；收尾（含被取消）后 SHALL 变为 `ended` 并补上 `turns` 与 `last_seq`，`GET /sessions/{id}` SHALL 能查到它。父会话的 `GET /sessions/{id}/events` MUST NOT 转发子会话的事件。运行中的子会话 MUST NOT 提供活流（`GET /sessions/{id}/events` 是 `404`），`POST /sessions/{id}/resume` MUST 是 `409 SESSION_BUSY`；磁盘索引里 `status` 不是 `ended` 的条目 MUST NOT 走重装配路径。
 
 #### Scenario: 列表能看见刚开的会话
 
@@ -163,7 +163,17 @@
 #### Scenario: 子会话带父子字段
 
 - **WHEN** 一个子代理完成（或被取消）之后 `GET /sessions`
-- **THEN** 列表里有那条子会话，`parent_session_id` 是父会话 id、`depth` 是 `1`、`status` 是 `ended`
+- **THEN** 列表里有那条子会话，`parent_session_id` 是父会话 id、`depth` 是 `1`、`status` 是 `ended`，且 `turns` ≥ 1、`last_seq` 与子日志一致
+
+#### Scenario: 运行中的子会话先以 running 登记
+
+- **WHEN** 父会话的一轮里 `subagent` 正在跑一个还没收尾的子会话，客户端 `GET /sessions`
+- **THEN** 列表里已有该子会话，`status` 是 `running`、`parent_session_id` 是父会话 id、`depth` 是 `1`、`turns` 是 `0`
+
+#### Scenario: 运行中的子会话拒绝 resume
+
+- **WHEN** 对上述 `status=running` 的子会话 `POST /sessions/{id}/resume`，或 `GET /sessions/{id}/events`
+- **THEN** 前者是 `409 SESSION_BUSY`、后者是 `404 SESSION_NOT_FOUND`；两者都不登记活句柄、不写日志
 
 #### Scenario: 父流不转发子流
 
@@ -855,4 +865,109 @@ Host MUST NOT 暴露按路径读取原始 JSONL 的接口，MUST NOT 提供整�
 
 - **WHEN** 对同一路径发 `GET`
 - **THEN** 返回 405；没有读取当前权限的端点
+
+### Requirement: 工具 Schema 只读端点
+
+宿主 SHALL 提供 `GET /sessions/{id}/tools`，返回该会话工具面的模型侧契约。成功 SHALL 返回 `200`，正文恰为 `{"tools": [{"name", "description", "parameters"}]}`：`name` / `description` 取自会话工具注册表，`parameters` 是该工具入参模型派生的 JSON Schema 且 `type` 为 `"object"`；数组顺序 SHALL 与 `session/start.payload.tools` 同源同序。会话是活句柄（`idle` 或 `running`）时 SHALL 返回 `200`；会话不存在或已结束 MUST 返回 `404 SESSION_NOT_FOUND`。端点 MUST NOT 回显密钥、环境变量值或服务器路径，MUST NOT 写日志、MUST NOT 改变 `last_seq`，MUST NOT 提供其它方法（同路径其它方法是 `405`）。它是加法端点，`protocol` 保持 `1`、`capabilities` 不增键。
+
+#### Scenario: 名称与 session/start 逐项同名
+
+- **WHEN** 客户端 `GET /sessions/{id}/tools`，并读该会话日志的 `session/start.payload.tools`
+- **THEN** 两处的工具名数组逐项相等（含顺序），每个 `parameters.type` 是 `"object"`，`name` / `description` / `parameters` 三键之外没有别的键
+
+#### Scenario: 运行中的会话也能读
+
+- **WHEN** 会话正在跑一轮时 `GET /sessions/{id}/tools`
+- **THEN** 返回 200 与同一份工具面，不影响该轮、不写日志
+
+#### Scenario: 已结束与未知会话是 404
+
+- **WHEN** 对 `status=ended` 的会话，或对不存在的 id `GET /sessions/{id}/tools`
+- **THEN** 都是 `404 SESSION_NOT_FOUND`
+
+#### Scenario: 只接受 GET
+
+- **WHEN** 对同一路径发 `POST`
+- **THEN** 返回 405，`Allow` 含 `GET`
+
+### Requirement: 工作区文件列举端点
+
+宿主 SHALL 提供 `GET /sessions/{id}/files?prefix=&limit=`，列举会话工作区里的路径；正文 SHALL 是 `{"files": [{"path", "type", "size"}], "truncated": <bool>}`，MUST NOT 含文件内容、日志内容或服务器绝对路径。
+
+`prefix` SHALL 是工作区相对的路径前缀（`/` 分隔，按字符串前缀过滤，不是 glob）；缺省或空串表示整个工作区。绝对路径（以 `/` 或 `\` 开头）、含空段（连续 `/` 或结尾 `/`）、含 `..` 段或 NUL 的 `prefix` MUST 返回 `400 INVALID_ARGUMENT`。前缀解析（含软链）后落在工作区外 MUST 返回 `403 FORBIDDEN`；遍历中逃出工作区的软链 MUST 被跳过（既不列出也不下钻）。工作区内的软链目录只作为一条 `dir` 列出，不下钻。
+
+每项 SHALL 是 `{"path", "type", "size"}`：`path` 是工作区相对的 posix 串，`type` 取 `"file"` 或 `"dir"`，`size` 是文件字节数、目录固定 `0`。`limit` 缺省 `100`、上限 `200`：大于 `200` SHALL 夹到 `200`，非正整数或非整数 MUST 返回 `400 INVALID_ARGUMENT`。匹配条数超过 `limit` 时 SHALL 只回前 `limit` 条并把 `truncated` 置 `true`，恰好等于或少于时是 `false`。会话不存在或已结束 MUST 返回 `404 SESSION_NOT_FOUND`。端点 MUST NOT 写盘、MUST NOT 改变 `last_seq`，MUST NOT 提供其它方法。
+
+#### Scenario: 相对路径且不含内容
+
+- **WHEN** 工作区里有 `a.txt`（3 字节）与 `notes/plan.md`，客户端 `GET /sessions/{id}/files`
+- **THEN** 200 且 `truncated` 为 `false`，`a.txt` 是 `{"path":"a.txt","type":"file","size":3}`、`notes` 是 `{"path":"notes","type":"dir","size":0}`；正文里没有文件内容，也没有工作区绝对路径
+
+#### Scenario: 前缀按字符串过滤
+
+- **WHEN** `GET /sessions/{id}/files?prefix=notes`
+- **THEN** 返回的每个 `path` 都以 `notes` 开头，`abc.txt` 这类同层其它路径不出现
+
+#### Scenario: 坏前缀是 400
+
+- **WHEN** `prefix` 分别是 `../../etc/passwd`、`/etc/passwd`、`notes//plan.md`、`notes/`
+- **THEN** 每次都是 `400 INVALID_ARGUMENT`，`last_seq` 不变
+
+#### Scenario: 软链逃逸是 403
+
+- **WHEN** 工作区里的 `escape` 是指向工作区外的软链，客户端 `GET /sessions/{id}/files?prefix=escape`
+- **THEN** 返回 `403 FORBIDDEN`；整棵树的列举里也不出现 `escape` 与它后面的内容
+
+#### Scenario: 默认 100 条与上限 200 条
+
+- **WHEN** 工作区里有 201 个文件，分别请求不带 `limit` 与 `?limit=500`
+- **THEN** 前者恰好 100 条且 `truncated` 为 `true`；后者恰好 200 条且 `truncated` 为 `true`
+
+#### Scenario: 恰好等于上限不截断
+
+- **WHEN** 工作区里有 3 个文件，请求 `?limit=3`
+- **THEN** 返回 3 条、`truncated` 为 `false`
+
+#### Scenario: 已结束与未知会话是 404
+
+- **WHEN** 对已结束的会话或不存在的 id 请求该端点
+- **THEN** 都是 `404 SESSION_NOT_FOUND`；只接受 `GET`，其它方法是 `405`
+
+### Requirement: 会话内容搜索端点
+
+宿主 SHALL 提供 `GET /search?q=&limit=&session_id=`，在 `session_dir` 下的 `*.jsonl` 日志上做只读内容搜索。端点 MUST NOT 建索引、MUST NOT 写盘（不 append、不补记录、不动游标），MUST NOT 改变任何会话的 `last_seq` 或日志文件的 mtime。
+
+`q` 缺失、空串或纯空白 MUST 返回 `400 INVALID_ARGUMENT`；匹配 SHALL 大小写不敏感，作用在记录 `payload` 的字符串值上，键名不参与匹配。每条记录至多产出一条命中，命中 SHALL 是 `{"session_id", "title", "seq", "type", "snippet"}`：`session_id` / `seq` / `type` 与日志行一致，`title` 与会话视图同一套派生规则，`snippet` 是命中值里命中词前后各 40 个字符的纯文本（不转义 JSON，边界到值首尾为止）。
+
+`limit` 缺省 `20`、上限 `100`（更大夹到 `100`），非正整数或非整数 MUST 返回 `400 INVALID_ARGUMENT`。`session_id` 缺省时 SHALL 扫描目录下全部 `*.jsonl`（按文件名排序）；给出时 SHALL 只扫该会话的日志：形状不合法（非 32 位小写十六进制）是 `400 INVALID_ARGUMENT`，文件不存在是 `404 SESSION_NOT_FOUND`。响应 SHALL 是 `{"hits": [...], "scanned": <int>, "truncated": <bool>}`：`scanned` 是实际读过的记录数，找到第 `limit + 1` 条命中即停止并把 `truncated` 置 `true`。读不动的日志文件 SHALL 被跳过，不使整次搜索失败。端点只接受 `GET`，`protocol` 保持 `1`。
+
+#### Scenario: 命中携带日志行的 seq
+
+- **WHEN** 会话日志里有一条内容为「请记住 甲乙丙坐标」的 `user/message`，客户端 `GET /search?q=甲乙丙坐标`
+- **THEN** 命中里该会话的 `seq` 与日志行 `seq` 相等、`type` 是 `user/message`、`title` 与 `GET /sessions/{id}` 的 `title` 相等，`snippet` 含命中词
+
+#### Scenario: snippet 是前后各 40 字符
+
+- **WHEN** 命中值由 50 个左字符、命中词、50 个右字符组成
+- **THEN** `snippet` 恰好是 40 个左字符 + 命中词 + 40 个右字符
+
+#### Scenario: 空查询是 400
+
+- **WHEN** 请求分别是 `/search`、`/search?q=`、`/search?q=%20%20`
+- **THEN** 都是 `400 INVALID_ARGUMENT`
+
+#### Scenario: 默认 20 条与上限 100 条
+
+- **WHEN** 某个会话日志里有 25 条命中，分别请求不带 `limit` 与 `?limit=1000`
+- **THEN** 前者 20 条且 `truncated` 为 `true`；后者 25 条且 `truncated` 为 `false`
+
+#### Scenario: session_id 只扫一个会话
+
+- **WHEN** 两个会话都含命中词，请求带其中一个 `session_id`
+- **THEN** 所有命中的 `session_id` 都是它；未知 id 是 `404 SESSION_NOT_FOUND`，形状不合法（含 `../`）是 `400 INVALID_ARGUMENT`
+
+#### Scenario: 搜索零写盘
+
+- **WHEN** 搜索前后分别读该会话视图与日志文件的字节和 mtime
+- **THEN** `last_seq`、`turns`、日志字节与 mtime 都不变
 

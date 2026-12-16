@@ -7,10 +7,10 @@ TBD - created by archiving change host-protocol-freeze. Update Purpose after arc
 
 宿主协议 v1 SHALL 由本规格冻结下列可观察面，细节以被引用的规格为准，本规格不复制其正文：
 
-- **端点与方法**：`GET|HEAD /health`、`GET|HEAD|POST /sessions`、`GET|HEAD|DELETE /sessions/{id}`、`POST /sessions/{id}/messages`、`POST /sessions/{id}/model`、`POST /sessions/{id}/permission`、`POST /sessions/{id}/commands`、`POST /sessions/{id}/cancel`、`POST /sessions/{id}/resume`、`POST /sessions/{id}/approvals/{tool_call_id}`、`POST /sessions/{id}/questions/{question_id}`、`GET|HEAD /sessions/{id}/projections/{name}`、`GET|HEAD /sessions/{id}/events`、`GET|HEAD /sessions/{id}/history/events`、`GET|HEAD /sessions/{id}/artifacts/{path}`、`GET|HEAD /sessions/{id}/artifacts`（与带尾斜杠的变体，已注册的固定 404 `ARTIFACT_NOT_FOUND`）、`GET|HEAD /commands`，以及启用 `--static-dir` 时的静态 `GET|HEAD`。所有 GET 路由 SHALL 同时接受 HEAD。
+- **端点与方法**：`GET|HEAD /health`、`GET|HEAD|POST /sessions`、`GET|HEAD|DELETE /sessions/{id}`、`GET|HEAD /sessions/{id}/tools`、`GET|HEAD /sessions/{id}/files`、`GET|HEAD /search`、`POST /sessions/{id}/messages`、`POST /sessions/{id}/model`、`POST /sessions/{id}/permission`、`POST /sessions/{id}/commands`、`POST /sessions/{id}/cancel`、`POST /sessions/{id}/resume`、`POST /sessions/{id}/approvals/{tool_call_id}`、`POST /sessions/{id}/questions/{question_id}`、`GET|HEAD /sessions/{id}/projections/{name}`、`GET|HEAD /sessions/{id}/events`、`GET|HEAD /sessions/{id}/history/events`、`GET|HEAD /sessions/{id}/artifacts/{path}`、`GET|HEAD /sessions/{id}/artifacts`（与带尾斜杠的变体，已注册的固定 404 `ARTIFACT_NOT_FOUND`）、`GET|HEAD /commands`，以及启用 `--static-dir` 时的静态 `GET|HEAD`。所有 GET 路由 SHALL 同时接受 HEAD。
 - **方法口径**：`OPTIONS` 对所有路径 SHALL 返回 204（CORS 预检，不进路由），不适用下面的 404/405 规则，也不要求 Bearer。除 OPTIONS 外，未列路径在带合法 Bearer 时 SHALL 是 route-missing 404（正文不是 JSON 错误信封）；已注册路径的错方法（非 OPTIONS/HEAD）SHALL 是 405。静态资源的 404/405 空正文例外按 `host-api`；工件缺失是 JSON 404 `ARTIFACT_NOT_FOUND`，不属于空正文例外。鉴权 SHALL 先于路由：无 Bearer 的非 OPTIONS、非 `/health`、非静态请求是 401，与路径是否存在无关。
 - **SSE 帧**：durable 帧（`id`=seq、`event`=日志类型、`data`=整行 JSON，词表见 `event-log`）、`snapshot`（仅 `?snapshot=1`）、`session/projection`、live-only `model/delta` / `reasoning/delta`、`stream/end`（`reason` 取 `error` / `session_ended` / `slow_consumer` / `history_complete`；`reason=error` 时 `code` 必填），以及空闲期 SSE 注释心跳（以 `:` 开头，无 `id` / `event` / `data`，不落日志、不参与游标）。注释心跳是加法帧，`protocol` 保持 `1`。`serve --stream` 的 CLI 帧序列不在冻结面内。
-- **状态码与错误码**：沿用 `host-api`「错误是 JSON 信封」。**同一 code 可对应多个状态、按端点区分**：`SESSION_BUSY` 在 `DELETE /sessions/{id}`（轮进行中）是 409、在 `POST /sessions/{id}/messages`（队列满）是 429；其余码与状态的对应照 `host-api`。`MODEL_UNAVAILABLE`（会话内模型选择不可用）与 `PERMISSION_UNAVAILABLE`（会话内权限切换不可用）都是加法错误码，按通用兜底处理：未识别它们的客户端按 `INVALID_ARGUMENT` 的同一形状呈现。
+- **状态码与错误码**：沿用 `host-api`「错误是 JSON 信封」。**同一 code 可对应多个状态、按端点区分**：`SESSION_BUSY` 在 `DELETE /sessions/{id}`（轮进行中）与 `POST /sessions/{id}/resume`（索引里的运行中子会话）是 409、在 `POST /sessions/{id}/messages`（队列满）是 429；`FORBIDDEN` 是文件列举的前缀越界（403）。其余码与状态的对应照 `host-api`。`MODEL_UNAVAILABLE`（会话内模型选择不可用）与 `PERMISSION_UNAVAILABLE`（会话内权限切换不可用）都是加法错误码，按通用兜底处理：未识别它们的客户端按 `INVALID_ARGUMENT` 的同一形状呈现。
 - **兼容开关**：`protocol: 1`、`features: ["delta", "chunks"]`、`capabilities` 五键（`allow_danger_full_access` / `allow_auto_approval` / `max_sessions` / `queue_depth` / `approval_timeout_seconds`），类型与语义见 `host-api`「health 报告流式能力」；`sessions` 计数保留、为整数。
 - **客户端义务不在本规格**：宿主只报告 `protocol`、不协商；`protocol != 1` 时壳 fail-loud 拒绝渲染归壳规格/PRD R1，本规格不冻结客户端行为。
 
@@ -28,6 +28,11 @@ TBD - created by archiving change host-protocol-freeze. Update Purpose after arc
 
 - **WHEN** 客户端对 `/sessions/{id}/permission` 发 `POST` 与 `GET`
 - **THEN** `POST` 进入会话内权限切换路径（200 / 400 / 404 由参数与会话状态决定），`GET` 是 405；冻结清单里没有该路径的 `GET`
+
+#### Scenario: 只读面端点只接受 GET
+
+- **WHEN** 客户端对 `/sessions/{id}/tools`、`/sessions/{id}/files`、`/search` 发 `GET` 与 `POST`
+- **THEN** `GET` 进入各自的只读路径（200 / 400 / 403 / 404 由参数与会话状态决定），`POST` 是 405；冻结清单里没有这三个路径的 `POST`
 
 #### Scenario: OPTIONS 与 HEAD 例外
 
@@ -67,6 +72,11 @@ TBD - created by archiving change host-protocol-freeze. Update Purpose after arc
 
 - **WHEN** 一个变化既新增端点，又引入新的 durable 事件类型
 - **THEN** 按破坏性处理：`protocol` 加一并新立 ADR
+
+#### Scenario: 只读端点不改变兼容开关
+
+- **WHEN** 宿主新增 `/sessions/{id}/tools`、`/sessions/{id}/files`、`/search` 三个只读端点
+- **THEN** `GET /health` 的 `protocol` 仍是 `1`、`features` 仍是 `["delta","chunks"]`、`capabilities` 仍是五键；旧客户端忽略这三个路径即可继续工作
 
 #### Scenario: 追加字段不改旧记录语义
 
