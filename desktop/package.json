@@ -1,0 +1,24 @@
+{
+  "name": "mini-harness-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron 外壳：把 minihns 的本地 web 服务装进一个窗口（spike，未验收）",
+  "author": {
+    "name": "mini-harness",
+    "email": "dev@minihns.local"
+  },
+  "homepage": "https://github.com/vincento666/mini-harness",
+  "main": "src/main.mjs",
+  "type": "module",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never",
+    "dist:dir": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^44.11.5",
+    "electron-builder": "^26.17.0"
+  }
+}

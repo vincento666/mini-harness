@@ -46,3 +46,8 @@ shell/.e2e/
 shell/.e2e-p15/
 shell/.e2e-start/
 shell/.e2e-visual/
+
+# 桌面壳（desktop/）：依赖、构建产物与打包输出
+desktop/node_modules/
+desktop/build/
+desktop/release/

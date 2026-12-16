@@ -1,0 +1,300 @@
+# 桌面分发（未签名内测）：三端打包 + 冒烟。
+# 运行时与启停脚本复用 `scripts/portable/`（build.sh / build-windows.ps1 / start.* / stop.*），
+# Electron 只多做「安装到 userData → 起服务 → 开窗口」这一层；`--smoke` 走同一条路径不建窗口。
+#
+# 冒烟判据（三端一致）：安装/解包 → `--smoke` 启动 → 首页 200 → /api/health 200 → 停止 → 退出 0。
+name: desktop-package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["change/**"]
+    paths:
+      - "desktop/**"
+      - "scripts/portable/**"
+      - "shell/**"
+      - "src/mini_harness/**"
+      - "pyproject.toml"
+      - ".github/workflows/desktop-package.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: 打包与冒烟（${{ matrix.artifact }}）
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      # 一端红不取消其它端：三端各自是一条独立事实。
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux-x64-appimage
+            python: "3.13.5"
+          # macos-14 / macos-13 在本仓库不可用，用当前可用的 macos-15（arm64）。
+          - os: macos-15
+            artifact: macos-arm64-dmg
+            python: "3.13.5"
+          - os: windows-latest
+            artifact: windows-x64-nsis
+            python: "3.13.5"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            shell/package-lock.json
+            desktop/package-lock.json
+
+      - name: 构建便携运行时（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv python install "${{ matrix.python }}"
+          PY=$(uv python find --managed-python "${{ matrix.python }}")
+          PYTHON="$PY" ./scripts/portable/build.sh
+          mkdir -p desktop/build
+          tar -xzf dist/*.tar.gz -C desktop/build
+          mv desktop/build/mini-harness-* desktop/build/runtime
+
+      - name: 构建便携运行时（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv python install "${{ matrix.python }}"
+          $py = (uv python find --managed-python "${{ matrix.python }}").Trim()
+          ./scripts/portable/build-windows.ps1 -Python $py
+          New-Item -ItemType Directory -Force -Path desktop\build | Out-Null
+          Expand-Archive -Path (Get-ChildItem dist\*.zip).FullName -DestinationPath desktop\build\extract
+          Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
+
+      - name: 桌面壳单测
+        working-directory: desktop
+        run: |
+          npm ci
+          npm test
+
+      - name: 打 Linux AppImage + deb
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          # deb 需要 fpm 的运行时依赖（fakeroot/dpkg）；electron-builder 自带 fpm 二进制。
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fakeroot dpkg rpm
+          npx electron-builder --linux AppImage deb --x64 --publish never
+
+      - name: 打 macOS dmg + zip（arm64，未签名）
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: npx electron-builder --mac dmg zip --arm64 --publish never
+
+      - name: 打 Windows NSIS 安装器 + portable exe
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: npx electron-builder --win nsis portable --x64 --publish never
+
+      - name: 冒烟（Linux AppImage + deb）
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::linux smoke 失败：line $LINENO: $BASH_COMMAND"' ERR
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          APP=$(ls release/*.AppImage | head -n 1)
+          chmod +x "$APP"
+          "$APP" --appimage-extract >/dev/null
+          # 第一段：只验运行时（不碰 Electron），失败说明便携包或 start/stop 脚本坏了。
+          (
+            cd squashfs-root/resources/runtime
+            ./start.sh
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19420/)
+            token=$(cat config/web-token)
+            health=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" http://127.0.0.1:19420/api/health)
+            echo "runtime: index=$code health=$health"
+            test "$code" = "200" && test "$health" = "200"
+            ./stop.sh
+          )
+          # 第二段：Electron 主进程走同一条启动路径但不建窗口。
+          # --no-sandbox：ubuntu-latest 的 AppArmor 限制 unprivileged userns，Chromium 会拒绝起沙箱。
+          out=$(xvfb-run -a ./squashfs-root/AppRun --no-sandbox --disable-gpu --smoke 2>&1)
+          echo "$out"
+          grep -q 'smoke: index=200 health=200' <<<"$out"
+          echo "::notice::SMOKE linux AppImage PASS"
+
+          # deb：真实装进 /opt、跑 Electron 冒烟，再卸载并确认可执行文件消失。
+          DEB=$(ls release/*.deb | head -n 1)
+          PKG=$(dpkg-deb -f "$DEB" Package)
+          sudo apt-get install -y -qq "$PWD/$DEB"
+          EXE=$(dpkg -L "$PKG" | grep -E '^/opt/.*/mini-harness(-desktop)?$' | head -n 1)
+          test -n "$EXE"
+          echo "deb: package=$PKG exe=$EXE"
+          out=$(xvfb-run -a "$EXE" --no-sandbox --disable-gpu --smoke 2>&1)
+          echo "$out"
+          grep -q 'smoke: index=200 health=200' <<<"$out"
+          sudo apt-get remove -y -qq "$PKG"
+          test ! -e "$EXE"
+          echo "::notice::SMOKE linux deb PASS package=$PKG"
+
+      - name: 冒烟（macOS dmg）
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::macos smoke 失败：line $LINENO: $BASH_COMMAND"' ERR
+          DMG=$(ls release/*.dmg | head -n 1)
+          MNT=$(mktemp -d)
+          APP_DIR=$(mktemp -d)
+          hdiutil attach -nobrowse -quiet -mountpoint "$MNT" "$DMG"
+          cp -R "$MNT"/*.app "$APP_DIR/"
+          hdiutil detach -quiet "$MNT"
+          APP=$(ls -d "$APP_DIR"/*.app | head -n 1)
+          # 第一段：只验运行时。
+          (
+            cd "$APP/Contents/Resources/runtime"
+            ./start.sh
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19420/)
+            token=$(cat config/web-token)
+            health=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" http://127.0.0.1:19420/api/health)
+            echo "runtime: index=$code health=$health"
+            test "$code" = "200" && test "$health" = "200"
+            ./stop.sh
+          )
+          # 第二段：Electron 主进程路径。
+          out=$("$APP/Contents/MacOS/mini-harness" --smoke 2>&1)
+          echo "$out"
+          grep -q 'smoke: index=200 health=200' <<<"$out"
+          echo "::notice::SMOKE macos dmg PASS"
+
+      - name: 冒烟（Windows NSIS 安装/卸载 + portable exe）
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Show-Log($path) {
+            if (Test-Path $path) { Get-Content $path | ForEach-Object { Write-Host $_ } }
+          }
+          function Assert-Smoke($log, $label) {
+            if (-not (Test-Path $log)) { throw "$label 没有输出日志：$log" }
+            $text = [string](Get-Content $log -Raw)
+            Write-Host "::notice::${label} output: $($text -replace "`n", ' | ')"
+            $m = [regex]::Match($text, 'smoke: index=(\d+) health=(\d+)')
+            if (-not $m.Success) { throw "$label 输出里没有 smoke 行" }
+            $index = $m.Groups[1].Value
+            $health = $m.Groups[2].Value
+            if ($index -ne '200' -or $health -ne '200') { throw "$label 冒烟失败：index=$index health=$health" }
+            Write-Host "::notice::$label PASS index=$index health=$health"
+          }
+          function Assert-SmokeFile($path, $label) {
+            if (-not (Test-Path $path)) { throw "$label 没有写出冒烟结果：$path" }
+            $result = Get-Content $path -Raw | ConvertFrom-Json
+            Write-Host "::notice::${label} result: $($result | ConvertTo-Json -Compress)"
+            if ($result.index -ne 200 -or $result.health -ne 200) { throw "$label 冒烟失败：index=$($result.index) health=$($result.health)" }
+            Write-Host "::notice::$label PASS index=$($result.index) health=$($result.health)"
+          }
+          function Get-Artifact($pattern, $label) {
+            $item = Get-ChildItem $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $item) {
+              $names = (Get-ChildItem release -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', '
+              throw "$label 不存在（release 下只有：$names）"
+            }
+            return $item.FullName
+          }
+          try {
+            $setup = Get-Artifact "release\*setup-unsigned.exe" "setup-unsigned.exe"
+            $p = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "安装器退出 $($p.ExitCode)" }
+            $installDir = Join-Path $env:LOCALAPPDATA "Programs\mini-harness"
+            $exe = Join-Path $installDir "mini-harness.exe"
+            if (-not (Test-Path $exe)) { throw "安装后找不到 $exe" }
+            # 第一段：只验运行时（不碰 Electron）。
+            Push-Location (Join-Path $installDir "resources\runtime")
+            try {
+              & cmd.exe /d /c start.cmd
+              if ($LASTEXITCODE -ne 0) { throw "start.cmd 退出 $LASTEXITCODE" }
+              $code = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:19420/).StatusCode
+              $token = (Get-Content config\web-token -Raw).Trim()
+              $health = (Invoke-WebRequest -UseBasicParsing -Headers @{Authorization="Bearer $token"} http://127.0.0.1:19420/api/health).StatusCode
+              Write-Host "runtime: index=$code health=$health"
+              if ($code -ne 200 -or $health -ne 200) { throw "运行时冒烟失败：index=$code health=$health" }
+              & cmd.exe /d /c stop.cmd
+            } finally { Pop-Location }
+            # 第二段：Electron 主进程路径（已安装的 exe）。
+            $nsisOut = Join-Path $PWD "nsis-smoke.out.log"
+            $nsisErr = Join-Path $PWD "nsis-smoke.err.log"
+            $run = Start-Process -FilePath $exe -ArgumentList "--smoke" -Wait -PassThru -RedirectStandardOutput $nsisOut -RedirectStandardError $nsisErr
+            Show-Log $nsisOut
+            Show-Log $nsisErr
+            if ($run.ExitCode -ne 0) { throw "NSIS --smoke 退出 $($run.ExitCode)" }
+            Assert-Smoke $nsisOut "NSIS"
+            # 卸载：/S 静默，等文件真的消失再继续。
+            $uninstallerItem = Get-ChildItem (Join-Path $installDir "Uninstall*.exe") -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $uninstallerItem) { throw "找不到卸载器" }
+            $uninstaller = $uninstallerItem.FullName
+            $u = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
+            if ($u.ExitCode -ne 0) { throw "卸载器退出 $($u.ExitCode)" }
+            $deadline = (Get-Date).AddSeconds(60)
+            while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+            if (Test-Path $exe) { throw "卸载后 $exe 仍存在" }
+            Write-Host "::notice::NSIS uninstall PASS"
+            # portable：先清掉 userData 里由 NSIS 那份装好的运行时，
+            # 证明 portable exe 自带运行时能独立安装并起服务。
+            foreach ($dir in @("mini-harness", "mini-harness-desktop")) {
+              Remove-Item (Join-Path $env:APPDATA $dir) -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            $portable = Get-Artifact "release\*portable-unsigned.exe" "portable-unsigned.exe"
+            Write-Host "::notice::portable exe=$portable"
+            $portableOut = Join-Path $PWD "portable-smoke.out.log"
+            $portableErr = Join-Path $PWD "portable-smoke.err.log"
+            $portableResult = Join-Path $PWD "portable-smoke.json"
+            # portable 的 NSIS 启动器不透传子进程 stdout，用 app 自己写的结果文件取状态码。
+            $env:MINIHNS_SMOKE_RESULT = $portableResult
+            $prun = Start-Process -FilePath $portable -ArgumentList "--smoke" -Wait -PassThru -RedirectStandardOutput $portableOut -RedirectStandardError $portableErr
+            Remove-Item Env:MINIHNS_SMOKE_RESULT
+            Show-Log $portableOut
+            Show-Log $portableErr
+            if ($prun.ExitCode -ne 0) { throw "portable --smoke 退出 $($prun.ExitCode)" }
+            Assert-SmokeFile $portableResult "portable"
+          } catch {
+            Write-Host "::error::windows smoke 失败：$($_.Exception.Message)"
+            Get-ChildItem "$env:LOCALAPPDATA\Programs\mini-harness\resources\runtime\run\*.log" -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Host "::error::log $($_.Name): $((Get-Content $_.FullName -Raw) -replace "`n", ' | ')" }
+            throw
+          }
+
+      - name: 记录产物大小
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in desktop/release/*.AppImage desktop/release/*.deb desktop/release/*.dmg desktop/release/*.zip desktop/release/*.exe; do
+            [ -e "$f" ] || continue
+            echo "::notice::ARTIFACT $(basename "$f") $(wc -c < "$f") bytes"
+            sha256sum "$f"
+          done | tee desktop/release/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mini-harness-${{ matrix.artifact }}-unsigned
+          path: |
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.exe
+            desktop/release/SHA256SUMS.txt
+          if-no-files-found: error
