@@ -1,0 +1,131 @@
+# 夜间集成：三端可安装包（2026-12-17）
+
+集成分支 `integration/nightly-2026-12-17`（基于 `main` @ `dd45448`）把六条功能分支与两条文档分支合并后，
+用 `desktop-package.yml` 出三端未签名产物并跑安装/卸载冒烟。
+
+- 打包与冒烟 run：<https://github.com/vincento666/mini-harness/actions/runs/49846723993>（14m54s，4 个 job 全成功）
+- 免登录下载（prerelease 资产）：<https://github.com/vincento666/mini-harness/releases/tag/nightly-20261216>
+- Actions artifact（需登录）：上面那条 run 页面的 Artifacts 区（`mini-harness-linux-x64-appimage-unsigned` /
+  `-macos-arm64-dmg-unsigned` / `-windows-x64-nsis-unsigned`）
+
+## 1. 合并了什么
+
+| 分支 | 合并时 head | 内容 |
+| --- | --- | --- |
+| `change/ci-noise-and-red` | `3c29a36` | CI 修红、三端矩阵并入壳层 `tsc`/`vitest`、`real-endpoint.yml` |
+| `change/shell-session-start` | `637922d` | 首启 provider 引导（预设/自定义互斥、宿主持有 token、毛玻璃遮罩） |
+| `change/portable-bundle` | `564edac` | 便携包与 `start`/`stop` 脚本、`portable.yml` |
+| `change/desktop-distribution` | `03400fa` | Electron 壳 + electron-builder、`desktop-package.yml`（已含上一条的祖先） |
+| `change/harness-feedback-loop` | `4977cf0` | 反馈闭环骨架（文档 + `scripts/feedback/`） |
+| `review/full-audit-2026-12-16` | `72dbda4` | 全量审查与双线路线（只文档） |
+| `plan/visual-release-roadmap` | `9e1e0ca` | 发布轨路线（只文档） |
+
+七条全部合入，无遗漏。冲突只有一处：`.gitignore`（两侧新增的忽略项都保留：`shell/.e2e-*` 与 `desktop/node_modules|build|release`）。
+相对 `main` 终态：`167 files changed, 15840 insertions(+), 937 deletions(-)`。
+
+合并之外的三个改动（都不改 `main`）：
+
+1. `gates.yml` / `desktop-package.yml` 的 push 触发面加 `integration/**`——本环境只有 SSH 部署密钥、没有 API token，
+   `workflow_dispatch` 起不了，只能靠推送触发。
+2. `desktop-package.yml`：字节数与 sha256 从 `sha256sum` 的裸输出改成 `::notice::` 注解；新增 `publish` job 把三端产物
+   挂到 prerelease（Actions artifact 的下载要登录，prerelease 资产不用）。
+3. `tests/test_cli_host_providers.py`：`0600`/`0700` 断言只在 POSIX 生效（Windows 的 `stat` 只报只读位，`S_IMODE` 恒不为 `0600`；
+   目录 ACL 属 S4 轨道）。
+
+## 2. 本机门禁实测
+
+| 命令 | 结果 |
+| --- | --- |
+| `uv run pytest -q` | `1527 passed, 29 skipped in 681.50s` |
+| `npm ci`（`shell/`） | `added 246 packages in 3s` |
+| `npx tsc --noEmit` | 退出码 0，无输出 |
+| `UV_FROZEN=1 npx vitest run` | `Test Files 77 passed (77)` / `Tests 563 passed (563)`，39.94s |
+
+## 3. CI：三端打包与冒烟（run 49846723993，`efdb198`）
+
+判据（三端一致）：安装/解包 → `start` → 首页 200 → `/api/health` 200 → 停止/卸载 → 退出或可执行文件消失。
+
+| job | 结论 |
+| --- | --- |
+| 打包与冒烟（linux-x64-appimage） | success |
+| 打包与冒烟（macos-arm64-dmg） | success |
+| 打包与冒烟（windows-x64-nsis） | success |
+| 挂到 prerelease（匿名可下载） | success |
+
+冒烟注解原文（公开运行页可直接读到）：
+
+```text
+SMOKE linux AppImage PASS
+SMOKE linux deb PASS package=mini-harness-desktop
+SMOKE macos dmg PASS
+NSIS PASS index=200 health=200
+NSIS uninstall PASS
+portable PASS index=200 health=200
+portable result: {"index":200,"health":200,"root":"C:\\Users\\runneradmin\\AppData\\Roaming\\mini-harness-desktop\\runtime\\0.1.0","url":"http://127.0.0.1:19420"}
+```
+
+## 4. 产物
+
+字节数与 sha256 均来自 CI（`::notice::ARTIFACT`），远端 `content-length` 与本地下载三方一致；
+本地 `sha256sum -c SHA256SUMS-*.txt` 六条全 `OK`。
+
+| 文件 | 字节 | sha256 |
+| --- | --- | --- |
+| `mini-harness-0.1.0-win-x64-setup-unsigned.exe`（NSIS） | 120357551 | `10500662dc7a4f77d0f957c4961ba047fbdbc04fd7f757b9a58a85e9b7d69999` |
+| `mini-harness-0.1.0-win-x64-portable-unsigned.exe` | 120127411 | `54fa36ce8c32d64fb06d0939a26ad6251105305da38c6bdb0afce561f86f05b9` |
+| `mini-harness-0.1.0-mac-arm64-unsigned.dmg` | 144705406 | `eaffc632c523425d15c388c3f6d39a0b1e1298d158b4210ffd6e3306054213c4` |
+| `mini-harness-0.1.0-mac-arm64-unsigned.zip` | 140951519 | `dbe299d7acf74ca59e6759feeec8f7757a72872d168ce0d899f3514539e64263` |
+| `mini-harness-0.1.0-linux-x86_64-unsigned.AppImage` | 162057547 | `f2cce0de1926f20a341f059cc3a067eab4a807c75044d494bd9a46d3effbc2da` |
+| `mini-harness-0.1.0-linux-amd64-unsigned.deb` | 129172396 | `d6542ce87712e5c11ef0f61b29a9092efcb03e68878d662e9c770af1c19d84af` |
+
+## 5. 本机独立复核（Linux x86_64，非 CI）
+
+```text
+# AppImage：--appimage-extract → 包内 runtime
+mini-harness 已就绪：http://127.0.0.1:19420
+runtime: index=200 health=200 token_len=43
+smoke: root=/home/trae/.config/mini-harness-desktop/runtime/0.1.0
+smoke: url=http://127.0.0.1:19420
+smoke: index=200 health=200
+smoke: PASS
+./stop.sh → mini-harness 已停止。
+port 19420 after stop: 000（连接被拒）
+
+# deb：dpkg-deb -x 解包（无 root 安装）
+deb runtime: index=200 health=200
+stop ok
+smoke: index=200 health=200 / smoke: PASS（包内 Electron 可执行文件）
+```
+
+结构核对（本机无 `file` 命令，按 magic 判）：`mini-harness.app/Contents/MacOS/mini-harness` 与
+`Resources/runtime/bin/python3.13` 都是 `Mach-O 64 arm64`，`Info.plist` 存在；两个 Windows exe 均为 `PE`。
+macOS 的 dmg 挂载与 Windows 的安装/卸载只能在各自 runner 上跑，原文见第 3 节。
+
+## 6. 门禁（gates）现状：windows 腿红，与出包无关
+
+- `main` 基线的最近三轮就是红的：`gates` run 49698334244（windows 红 / ubuntu 红）、49453042542（两端红）、
+  49496302012（ubuntu 红 / windows 取消）。`change/ci-noise-and-red` 想修的就是这条红，但它最后几轮 gates 是草稿 PR
+  跳过（1s、`Skipped`），修完没在 CI 上验证过。
+- 集成分支四轮：
+
+  | run | 提交 | ubuntu | macos | windows |
+  | --- | --- | --- | --- | --- |
+  | 49846724049 | `efdb198` | 绿 | 绿 | 红 |
+  | 49852046501 | `51b4254` | 红（`pytest` 退出 1，摘要里一行 `FAILED` 都没有，疑似 runner 侧 flake） | 取消 | 红 |
+  | 49857000146 | `e5f8103`（空提交重跑） | 绿 | 绿 | 红 |
+
+- windows 红的用例（annotation 原文，共 5 条起）：`test_cli_chat.py::test_ctrl_c_mid_turn_prints_the_aborted_note`、
+  `test_cli_chat.py::test_the_first_delta_is_visible_before_the_turn_ends`、
+  `test_cli_host_artifacts.py::test_live_and_ended_sessions_serve_their_own_workspaces`（`assert 'hello\r\n' == 'hello\n'`）、
+  `test_cli_host_artifacts.py::test_media_types_and_headers`（`assert '6' == '5'`）、`test_cli_host_static.py::test_static_assets_*`。
+  是 seam ⑥ 真子进程的换行（CRLF）与计时假设，属内核/测试轨道；为了出包去放宽它们等于放宽门禁，留给人裁。
+
+
+## 7. 已知问题与代价
+
+1. `SHA256SUMS-<artifact>.txt` 里混进了 `::notice::` 行（`::notice` 与校验和写进了同一条 `tee` 流），
+   `sha256sum -c` 会给 `WARNING: 6 lines are improperly formatted`，六条校验本身全 `OK`。
+   一行修复：把 notice 改到 `>&2`，下次出包会顺带修掉。
+2. 产物全部未签名：Windows 会弹 SmartScreen、macOS 首次打开被 Gatekeeper 拦（ADR-0068 记的内测预期）。
+3. 三个平台都只有 x64（Linux/Windows）与 arm64（macOS），没有交叉产物。
+4. `gates` 的 windows 腿仍是红（原因见第 6 节），ubuntu 腿在 runner 空载时能绿、负载高时会红，属既有 flake。
