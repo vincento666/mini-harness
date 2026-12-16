@@ -266,7 +266,7 @@ describe("composer 权限控件", () => {
     const model = await screen.findByTestId("model-select");
     const permission = screen.getByTestId("permission-select");
     expect(permission.className).toBe(model.className);
-    expect(permission.className).toContain("h-7");
+    expect(permission.className).toContain("chip");
     expect(permission.className).not.toContain("border-");
     const icon = permission.querySelector("svg");
     expect(icon).toHaveAttribute("width", "16");

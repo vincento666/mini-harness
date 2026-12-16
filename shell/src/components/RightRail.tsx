@@ -54,11 +54,11 @@ export default function RightRail() {
     <aside
       data-testid="right-rail"
       data-collapsed={!open}
-      className={`flex shrink-0 flex-col border-l border-neutral-800 bg-surface p-2 ${
+      className={
         open
-          ? "w-80 max-[999px]:absolute max-[999px]:inset-y-0 max-[999px]:right-0 max-[999px]:z-drawer max-[999px]:shadow-panel"
-          : "w-10"
-      }`}
+          ? "flex w-80 shrink-0 flex-col border-l border-line bg-surface p-2 shadow-panel max-[999px]:fixed max-[999px]:inset-y-0 max-[999px]:right-0 max-[999px]:z-drawer"
+          : "fixed right-2 top-10 z-local flex shrink-0 flex-col"
+      }
     >
       <IconButton
         testId="right-rail-toggle"

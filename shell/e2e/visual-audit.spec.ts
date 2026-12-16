@@ -124,8 +124,10 @@ test("收口前后逐像素比对用的定版截图", async ({ page, request }) 
   await page.keyboard.press("Escape");
 
   // 6. 设置浮窗（z-dialog 层与 shadow-modal）
+  await page.getByTestId("profile-menu").click();
   await page.getByTestId("settings-open").click();
   await expect(page.getByTestId("settings-dialog")).toBeVisible();
+  await page.getByTestId("settings-tab-defaults").click();
   await page.screenshot({ path: `${OUT}/06-settings.png` });
 
   // 7. 同一画布切浅色：两套主题的语义 token 必须都等价

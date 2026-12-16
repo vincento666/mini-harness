@@ -95,7 +95,7 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("轮尾父行默认折叠：点开后子行容器在父行之前，子行自身仍收起", async ({
+test("轮首父行默认折叠：点开后子行容器在标题行之后，子行自身仍收起", async ({
   page,
   request,
 }) => {
@@ -112,17 +112,19 @@ test("轮尾父行默认折叠：点开后子行容器在父行之前，子行�
   await expect(group.locator("button[aria-expanded]")).toHaveCount(1);
   await expect(group.locator("svg").last()).toBeVisible();
 
-  // 父行是轮尾：折叠时它是该轮最后一条，子行不在 DOM，消息仍在。
+  // 父行是轮首：折叠时子行不在 DOM，消息仍在它后面。
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
   await expect(page.getByTestId("message-row")).toHaveCount(2);
-  const canvasTail = await page.getByTestId("session-canvas").evaluate((canvas) => {
-    const ids = Array.from(canvas.children)
+  const order = await page.locator(".messages").evaluate((canvas) => {
+    return Array.from(canvas.children)
       .map((child) => child.getAttribute("data-testid") ?? "")
       .filter((id) => id === "message-row" || id === "turn-block");
-    return ids.slice(-2);
   });
-  expect(canvasTail).toEqual(["message-row", "turn-block"]);
+  // 轮首标题排在用户消息之后、助手正文之前（正文可能分多行流式落地）。
+  const blockIndex = order.indexOf("turn-block");
+  expect(blockIndex).toBeGreaterThanOrEqual(0);
+  expect(order.slice(blockIndex + 1)).toContain("message-row");
   expect(await blockOrder(block)).toEqual(["turn-group"]);
 
   const assistant = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
@@ -130,9 +132,9 @@ test("轮尾父行默认折叠：点开后子行容器在父行之前，子行�
 
   await group.locator("button[aria-expanded]").click();
 
-  // 展开后子行容器出现在父行**之前**（父行仍是轮尾）。
+  // 展开后子行容器出现在标题行**之后**（轮首标题，助手正文在步骤体后）。
   await expect(group).toHaveAttribute("data-open", "true");
-  expect(await blockOrder(block)).toEqual(["region", "turn-group"]);
+  expect(await blockOrder(block)).toEqual(["turn-group", "region"]);
   await expect(page.getByTestId("tool-row")).toHaveCount(1);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(1);
 
@@ -141,8 +143,10 @@ test("轮尾父行默认折叠：点开后子行容器在父行之前，子行�
   await expect(toolToggle).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("tool-row").locator('[role="region"]')).toHaveCount(0);
 
-  // 消息不移位：折叠/展开只影响过程行。
-  expect(Math.abs((await assistant.evaluate((element) => (element as HTMLElement).offsetTop)) - messageTop)).toBeLessThanOrEqual(1);
+  // 消息随步骤体下移：标题在助手正文之前，展开只插入过程行。
+  const shift =
+    (await assistant.evaluate((element) => (element as HTMLElement).offsetTop)) - messageTop;
+  expect(shift).toBeGreaterThan(8);
 
   await group.locator("button[aria-expanded]").click();
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
@@ -238,10 +242,10 @@ test("运行中父标题扫光、旧轮静止；减少动效后静止且计时�
   expect(
     (await computed(ended.locator("xpath=.."), ["animation-name"]))["animation-name"],
   ).toBe("none");
-  expect((await computed(endedTitle, ["color"]))["color"]).toBe(await token(page, "--fg-muted"));
+  expect((await computed(endedTitle, ["color"]))["color"]).toBe(await token(page, "--fg-secondary"));
 });
 
-test("子行图标对齐 12px 竖轴，展开体无引导线", async ({ page, request }) => {
+test("子行图标对齐 8px 竖轴，展开体无引导线", async ({ page, request }) => {
   const { sessionId } = await seed(request, "ws-v2-groups-axis", "e2e/fixtures/v1-visual.json");
   await runTurn(request, sessionId);
   await open(page, sessionId);
@@ -252,7 +256,7 @@ test("子行图标对齐 12px 竖轴，展开体无引导线", async ({ page, re
   await expect(region).toBeVisible();
   expect((await computed(region, ["border-left-width"]))["border-left-width"]).toBe("0px");
 
-  const axis = await region.evaluate((element) => element.getBoundingClientRect().left + 12);
+  const axis = await region.evaluate((element) => element.getBoundingClientRect().left + 8);
   const icons = page.locator('[data-testid$="-row-icon"]');
   expect(await icons.count()).toBeGreaterThanOrEqual(2);
   for (let index = 0; index < (await icons.count()); index += 1) {

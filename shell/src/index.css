@@ -8,11 +8,11 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --n-50: 250 250 250;
-  --n-100: 245 245 245;
+  --n-100: 249 250 251; /* #f9fafb（原型 label-primary） */
   --n-200: 229 229 229;
   --n-300: 212 212 212;
-  --n-400: 163 163 163;
-  --n-500: 140 140 140;
+  --n-400: 207 211 214; /* #cfd3d6（原型 label-secondary） */
+  --n-500: 173 178 184; /* #adb2b8（原型 label-tertiary） */
   --n-600: 128 128 128;
   --n-700: 64 64 64;
   --n-800: 38 38 38;
@@ -46,11 +46,11 @@
      base #151517 / raised #1b1b1c / border #2c2c2e 是审计给出的一手值（measured），
      hover 与 line-strong 是在这三个值之间按既有明度次序推出的（inferred）：
      hover 取 raised 与 border 之间一档，line-strong 沿用原 n-700 的亮度并加同量蓝偏移。 */
-  --surface: 21 21 23; /* #151517 */
-  --surface-raised: 27 27 28; /* #1b1b1c */
-  --surface-hover: 35 35 38; /* #232326（inferred） */
-  --line: 44 44 46; /* #2c2c2e */
-  --line-strong: 64 64 67; /* #404043（inferred） */
+  --surface: 21 21 23; /* #151517 · --bg-base */
+  --surface-raised: 27 27 28; /* #1b1b1c · --bg-sidebar */
+  --surface-hover: 35 35 36; /* #232324 · --layer-1 */
+  --line: 44 44 46; /* #2c2c2e · --layer-2 */
+  --line-strong: 53 54 56; /* #353638 · --layer-3 */
   --fg: var(--n-100);
   --fg-secondary: var(--n-400);
   --fg-muted: var(--n-500);
@@ -157,10 +157,106 @@
   --max-h-overlay: 80vh;
 }
 
+/* 原型 token 层（视觉唯一真源：docs/prototype/tokens.css）。
+   颜色一律存三元组，供 Tailwind 的 rgb(var(--x) / <alpha-value>) 消费；
+   发丝、阴影、圆角、动效与品牌色只给 CSS 类用，不进 Tailwind。 */
+:root {
+  --bg-base: var(--surface);
+  --bg-sidebar: var(--surface-raised);
+  --layer-1: 35 35 36; /* #232324 */
+  --layer-2: 44 44 46; /* #2c2c2e */
+  --layer-3: 53 54 56; /* #353638 */
+  --input-major: 44 44 46; /* #2c2c2e */
+  --bubble: 44 44 46; /* #2c2c2e */
+
+  --label-primary: 249 250 251; /* #f9fafb */
+  --label-secondary: 207 211 214; /* #cfd3d6 */
+  --label-tertiary: 173 178 184; /* #adb2b8 */
+  --label-caption: 129 133 140; /* #81858c */
+
+  --border-l1: rgba(255, 255, 255, 0.06);
+  --border-l2: rgba(255, 255, 255, 0.12);
+  --border-l3: rgba(255, 255, 255, 0.16);
+  --border-l4: rgba(255, 255, 255, 0.2);
+  --interactive-hover: rgba(255, 255, 255, 0.08);
+  --interactive-active: rgba(255, 255, 255, 0.14);
+  --ghost-active-fill: rgba(255, 255, 255, 0.08);
+
+  --success: 34 197 94; /* #22c55e */
+  --warn: 245 158 11; /* #f59e0b */
+  --error: 242 90 90; /* #f25a5a */
+  --done: 167 139 250; /* #a78bfa */
+  --menu-fill: rgba(48, 49, 54, 0.9);
+  --mask: rgba(0, 0, 0, 0.5);
+  --skeleton: rgba(255, 255, 255, 0.08);
+
+  --radius-panel: 28px;
+  --radius-pill: 999px;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  --hairline: 0 0 0 0.5px var(--border-l2);
+  --elevation-soft: var(--hairline), 0 4px 16px rgba(0, 0, 0, 0.03), 0 0 24px rgba(0, 0, 0, 0.03);
+  --elevation-prominent: var(--hairline), 0 3px 8px rgba(0, 0, 0, 0.04),
+    0 0 20px rgba(0, 0, 0, 0.05);
+  --shadow-lv2: 0 0 0 0.5px rgba(245, 158, 11, 0.26), 0 4px 12px rgba(0, 0, 0, 0.02),
+    0 2px 8px rgba(0, 0, 0, 0.04);
+
+  --duration-base: 200ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --brand-kapok: #c8553d;
+  --brand-kapok-soft: #f3e3de;
+  --brand-kapok-strong: #9e3f2d;
+  --brand-wash: rgba(200, 85, 61, 0.14);
+  --brand-gradient: linear-gradient(120deg, #e0805f 0%, #c8553d 48%, #9e3f2d 100%);
+  --brand-motion-duration: 3200ms;
+  --brand-motion-ease: cubic-bezier(0.45, 0, 0.25, 1);
+}
+
+/* 浅色主题也补齐原型 token：壳层只认这一层，不直接读色阶。 */
+:root[data-theme="light"] {
+  --bg-base: 250 250 250;
+  --bg-sidebar: 243 243 244;
+  --layer-1: 238 238 240; /* #eeeeF0 */
+  --layer-2: 228 228 231;
+  --layer-3: 214 214 218;
+  --input-major: 255 255 255;
+  --bubble: 238 238 240;
+
+  --label-primary: 24 24 27;
+  --label-secondary: 63 63 70;
+  --label-tertiary: 82 82 91;
+  --label-caption: 113 113 122;
+
+  --border-l1: rgba(0, 0, 0, 0.06);
+  --border-l2: rgba(0, 0, 0, 0.12);
+  --border-l3: rgba(0, 0, 0, 0.16);
+  --border-l4: rgba(0, 0, 0, 0.2);
+  --interactive-hover: rgba(0, 0, 0, 0.06);
+  --interactive-active: rgba(0, 0, 0, 0.1);
+  --ghost-active-fill: rgba(0, 0, 0, 0.06);
+  --menu-fill: rgba(250, 250, 251, 0.94);
+  --mask: rgba(0, 0, 0, 0.28);
+  --skeleton: rgba(0, 0, 0, 0.07);
+
+  --hairline: 0 0 0 0.5px var(--border-l2);
+  --elevation-soft: var(--hairline), 0 4px 16px rgba(0, 0, 0, 0.04), 0 0 24px rgba(0, 0, 0, 0.03);
+  --elevation-prominent: var(--hairline), 0 3px 8px rgba(0, 0, 0, 0.06),
+    0 0 20px rgba(0, 0, 0, 0.06);
+  --shadow-lv2: 0 0 0 0.5px rgba(245, 158, 11, 0.32), 0 4px 12px rgba(0, 0, 0, 0.04),
+    0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
 body {
   background-color: rgb(var(--surface));
   color: rgb(var(--fg));
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 24px;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }

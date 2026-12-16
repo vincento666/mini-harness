@@ -60,6 +60,8 @@ export default function ToolRow({ card, diff }: ToolRowProps) {
         subagent: card.name === "subagent",
       }}
       icon={ICONS[card.intent]}
+      iconKind="tool"
+      live={running}
       sweepIcon={running}
       summary={
         <span data-testid="tool-row-title" className={titleClass}>

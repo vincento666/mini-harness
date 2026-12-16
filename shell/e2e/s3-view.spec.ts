@@ -121,7 +121,9 @@ test("S3 设置保留长期配置与主题切换零主题请求", async ({ page 
   // 主题切换只改根属性与 CSS 变量，不产生主题请求；「自动折叠」开关与偏好键已退役。
   const during: string[] = [];
   page.on("request", (request) => during.push(request.url()));
+  await page.getByTestId("profile-menu").click();
   await page.getByTestId("settings-open").click();
+  await page.getByTestId("settings-tab-defaults").click();
   await expect(page.getByTestId("display-auto-collapse")).toHaveCount(0);
   await page.getByTestId("display-theme").selectOption("dark");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");

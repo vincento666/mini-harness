@@ -141,8 +141,41 @@ describe("DSH 审计新增颜色 token", () => {
   });
 });
 
-describe("字体基线", () => {
-  it("声明系统无衬线栈并由 body 引用", () => {
+describe("原型 token（docs/prototype/tokens.css）", () => {
+  const raw = (name: string): string => {
+    const match = new RegExp(`--${name}:\\s*([^;]+);`).exec(css);
+    if (match === null) throw new Error(`缺 --${name}`);
+    return match[1].trim();
+  };
+
+  it("暗色关键取值与原型一致", () => {
+    const dark = theme(':root[data-theme="dark"]');
+    expect(dark.rgb("surface")).toEqual([21, 21, 23]); // --bg-base #151517
+    expect(dark.rgb("surface-raised")).toEqual([27, 27, 28]); // --bg-sidebar #1b1b1c
+    expect(raw("layer-2")).toBe("44 44 46"); // --layer-2 #2c2c2e
+    expect(raw("bubble")).toBe("44 44 46"); // --bubble #2c2c2e
+    expect(dark.rgb("fg")).toEqual([249, 250, 251]); // --label-primary #f9fafb
+    expect(dark.rgb("fg-secondary")).toEqual([207, 211, 214]); // --label-secondary
+    expect(dark.rgb("fg-muted")).toEqual([173, 178, 184]); // --label-tertiary
+    expect(raw("label-caption")).toBe("129 133 140"); // --label-caption
+  });
+
+  it("圆角 28、发丝描边与软阴影按原型取值", () => {
+    expect(raw("radius-panel")).toBe("28px");
+    expect(raw("hairline")).toContain("0.5px");
+    expect(raw("border-l2")).toBe("rgba(255, 255, 255, 0.12)");
+    expect(raw("elevation-soft")).toContain("0 4px 16px");
+    expect(raw("elevation-prominent")).toContain("0 3px 8px");
+  });
+
+  it("正文 14/24", () => {
+    const body = /body\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(body).toMatch(/font-size:\s*14px/);
+    expect(body).toMatch(/line-height:\s*24px/);
+  });
+});
+
+describe("字体基线", () => {  it("声明系统无衬线栈并由 body 引用", () => {
     expect(css).toMatch(/--font-sans:\s*[^;]+sans-serif;/);
     const body = /body\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(body).toMatch(/font-family:\s*var\(--font-sans\)/);
