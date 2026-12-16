@@ -103,6 +103,7 @@ jobs:
 
       - name: 冒烟（Linux AppImage）
         if: runner.os == 'Linux'
+        working-directory: desktop
         shell: bash
         run: |
           set -euo pipefail
@@ -129,6 +130,7 @@ jobs:
 
       - name: 冒烟（macOS dmg）
         if: runner.os == 'macOS'
+        working-directory: desktop
         shell: bash
         run: |
           set -euo pipefail
@@ -157,6 +159,7 @@ jobs:
 
       - name: 冒烟（Windows NSIS 安装 → 启动 → 退出）
         if: runner.os == 'Windows'
+        working-directory: desktop
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
