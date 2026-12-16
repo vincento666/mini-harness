@@ -12,6 +12,12 @@ on:
     branches: [main]
   pull_request:
     # 草稿 PR 的每次同步不跑（draft 门在 job 的 if 里）；转 ready_for_review 时补跑一次。
+    #
+    # 边界（2026-12-16 实测，run #533）：GitHub **先**创建 run、**再**求值 job 的 `if`，`on:` 也没有
+    # `draft` 这个过滤维度（Azure Pipelines 的 `pr.drafts: false` 在 Actions 里没有对应物）。所以草稿
+    # PR 仍会多出一条 gates run；bot 作者的 PR 还会停在「awaiting approval from a maintainer」，`if`
+    # 只保证它不占 runner。想在草稿期一条 run 都不产生，唯一办法是从 `types` 里去掉 `synchronize`——
+    # 代价是非草稿 PR（含 trial umbrella）之后的推送也不再跑门禁，这个取舍须人裁决，别在 CI 里改。
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
@@ -22,8 +28,9 @@ concurrency:
 
 jobs:
   gates:
-    # draft PR 不跑。`push: main` 与 `workflow_dispatch` 没有 pull_request 载荷，用事件名显式放行，
+    # 草稿 PR 不跑。`push: main` 与 `workflow_dispatch` 没有 pull_request 载荷，用事件名显式放行，
     # 不依赖 `null == false` 的宽松比较（那种写法可读性差，改错一个字符就静默跳过全部三端）。
+    # 注意这道 `if` 只能让草稿那次 run 变成 skipped，不能让它不被创建——见 `on.pull_request` 的边界说明。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     strategy:
       # 一端红不要把另一端也取消：三端各自的缺口是三条独立的事实。
