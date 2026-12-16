@@ -20,7 +20,9 @@ on:
       - ".github/workflows/desktop-package.yml"
 
 permissions:
-  contents: read
+  # `publish` 要把三端产物挂到 prerelease 上：那是本仓库唯一能不登录就下载的入口
+  # （Actions artifact 的下载要登录），也让「字节数 / sha256 / 冒烟输出」可被外部复核。
+  contents: write
 
 jobs:
   package:
@@ -285,9 +287,13 @@ jobs:
           set -euo pipefail
           for f in desktop/release/*.AppImage desktop/release/*.deb desktop/release/*.dmg desktop/release/*.zip desktop/release/*.exe; do
             [ -e "$f" ] || continue
-            echo "::notice::ARTIFACT $(basename "$f") $(wc -c < "$f") bytes"
-            sha256sum "$f"
-          done | tee desktop/release/SHA256SUMS.txt
+            size=$(wc -c < "$f")
+            hash=$(sha256sum "$f" | cut -d' ' -f1)
+            # 字节数与 sha256 都发成 annotation：公开运行页上不登录也能读到，
+            # 不必先把 artifact 下下来才能核对。
+            echo "::notice::ARTIFACT $(basename "$f") ${size} bytes sha256=${hash}"
+            echo "${hash}  $(basename "$f")"
+          done | tee "desktop/release/SHA256SUMS-${{ matrix.artifact }}.txt"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -298,5 +304,35 @@ jobs:
             desktop/release/*.dmg
             desktop/release/*.zip
             desktop/release/*.exe
-            desktop/release/SHA256SUMS.txt
+            desktop/release/SHA256SUMS-*.txt
           if-no-files-found: error
+
+  publish:
+    name: 挂到 prerelease（匿名可下载）
+    needs: package
+    # 三端全绿才发：一端红说明那份产物不可信，宁可不发。
+    if: needs.package.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mini-harness-*-unsigned
+          path: assets
+          merge-multiple: true
+
+      - name: 建/更新 prerelease 并上传产物
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="nightly-$(date -u +%Y%m%d)"
+          ls -l assets
+          gh release view "$tag" >/dev/null 2>&1 ||
+            gh release create "$tag" --prerelease \
+              --title "nightly $(date -u +%Y-%m-%d)（集成分支 ${GITHUB_REF_NAME}）" \
+              --notes "集成分支 \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA} 的三端未签名产物。构建与冒烟见 run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}。"
+          gh release upload "$tag" assets/* --clobber
+          echo "::notice::RELEASE ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${tag}"
