@@ -34,6 +34,21 @@
     });
   }
 
+  function closeRowMenus(except = null) {
+    qsa("[data-row-menu]").forEach((trigger) => {
+      const pop = trigger.closest(".side-row")?.querySelector(".row-popover");
+      if (pop === except) return;
+      if (pop) pop.hidden = true;
+    });
+  }
+
+  function closeProfileMenu() {
+    const pop = qs(".profile-popover");
+    const trigger = qs("[data-profile-menu]");
+    if (pop) pop.hidden = true;
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+  }
+
   document.addEventListener("click", (event) => {
     const trigger = event.target.closest("[data-menu]");
     if (trigger) {
@@ -49,14 +64,20 @@
         pop.hidden = false;
         trigger.setAttribute("aria-expanded", "true");
       }
+      closeRowMenus();
+      closeProfileMenu();
       return;
     }
     if (!event.target.closest(".popover")) closeMenus();
+    if (!event.target.closest(".row-popover")) closeRowMenus();
+    if (!event.target.closest(".profile-wrap")) closeProfileMenu();
   });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       closeMenus();
+      closeRowMenus();
+      closeProfileMenu();
     }
   });
 
@@ -181,7 +202,7 @@
     });
   });
 
-  /* 发送：把消息画到画布上，明确说明不会调用模型 */
+  /* 发送：追加一个展开的新轮次，明确说明不会调用模型 */
   qsa("[data-testid='composer-send']").forEach((send) => {
     send.addEventListener("click", () => {
       const card = send.closest(".composer-card");
@@ -190,10 +211,22 @@
       if (!text) return;
       const messages = qs("#messages");
       if (messages) {
-        const row = document.createElement("div");
-        row.className = "msg user";
-        row.innerHTML = '<div class="u-meta">你 · 刚刚</div><div class="bubble"></div>';
-        row.querySelector(".bubble").textContent = text;
+        const count = messages.querySelectorAll(".turn").length + 1;
+        const mark = messages.querySelector(".turn-mark")?.innerHTML || "";
+        const row = document.createElement("section");
+        row.className = "turn is-open";
+        row.dataset.state = "running";
+        row.innerHTML = `<button class="turn-head" type="button" aria-expanded="true">
+          <span class="turn-mark">${mark}</span>
+          <span class="turn-title">第 ${count} 轮 · 新消息</span>
+          <span class="turn-phase running">进行中</span>
+          <span class="turn-chev"><span class="icon" style="width:12px;height:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m6 9 6 6 6-6"/></svg></span></span>
+        </button><div class="turn-body"><div class="step" data-kind="user">
+          <span class="step-icon user"><span class="icon" style="width:14px;height:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span></span>
+          <div class="step-main"><div class="step-head"><span class="step-title">你</span><span class="step-meta">· 刚刚</span></div>
+          <div class="step-user-stack"><div class="step-user"></div></div></div>
+        </div></div>`;
+        row.querySelector(".step-user").textContent = text;
         messages.appendChild(row);
         const canvas = qs(".canvas");
         if (canvas) canvas.scrollTop = canvas.scrollHeight;
@@ -204,17 +237,24 @@
     });
   });
 
-  /* 复制助手正文 */
+  /* 消息 hover 操作 */
   qsa("[data-action='copy']").forEach((button) => {
     button.addEventListener("click", async () => {
-      const content = button.closest(".msg")?.querySelector(".msg-content");
+      const content = button.closest(".step")?.querySelector(".step-copy");
       const text = content ? content.innerText : "";
       try {
         await navigator.clipboard.writeText(text);
-        toast("已复制这条回复");
+        toast("已复制这条消息");
       } catch {
         toast("静态演示：当前环境不允许写剪贴板");
       }
+    });
+  });
+
+  qsa("[data-action='retry']").forEach((button) => {
+    button.addEventListener("click", () => {
+      const isUser = button.closest(".step")?.dataset.kind === "user";
+      toast(isUser ? "重新发送（静态演示）" : "重试本轮（静态演示）");
     });
   });
 
@@ -266,13 +306,20 @@
     }
 
     function addResultTool(decision) {
-      const template = qs(decision === "approve" ? "#tool-approved-template" : "#tool-denied-template");
-      const messages = qs("#messages");
-      if (template && messages) {
-        messages.appendChild(template.content.cloneNode(true));
-        const canvas = qs(".canvas");
-        if (canvas) canvas.scrollTop = canvas.scrollHeight;
+      const live = qs("[data-testid='live-latest']");
+      if (!live) return;
+      const approved = decision === "approve";
+      live.dataset.state = approved ? "idle" : "failed";
+      const dot = live.querySelector(".live-dot, .spin");
+      if (dot) {
+        const next = document.createElement("span");
+        next.className = approved ? "live-dot idle" : "live-dot failed";
+        dot.replaceWith(next);
       }
+      const text = live.querySelector(".live-text");
+      if (text) text.textContent = approved ? "已批准 · README.md 写入完成（静态演示）" : "已拒绝 · README.md 未写入（静态演示）";
+      const time = live.querySelector(".live-time");
+      if (time) time.textContent = "刚刚";
     }
 
     function resolve(decision) {
@@ -397,15 +444,17 @@
       button.disabled = true;
       const banner = qs("[data-testid='context-banner']");
       if (banner) {
-        banner.querySelector("span").textContent = "上下文已整理，保留任务目标与关键结论。";
+        const text = banner.querySelector(".grow");
+        if (text) text.textContent = "上下文已整理，保留任务目标与关键结论。";
       }
-      const fill = qs("[data-role='conversation-fill']");
-      if (fill) fill.style.width = "22%";
+      const pct = 31;
+      const circumference = 2 * Math.PI * 5.5;
+      const ring = qs("[data-role='context-ring']");
+      if (ring) ring.setAttribute("stroke-dashoffset", (circumference * (1 - pct / 100)).toFixed(2));
+      const meter = qs("[data-role='context-meter']");
+      if (meter) meter.classList.remove("is-warn");
       const usage = qs("[data-role='context-usage']");
-      if (usage) {
-        usage.textContent = "◷ 31%";
-        usage.classList.remove("warn");
-      }
+      if (usage) usage.textContent = `${pct}%`;
       toast("上下文已整理（静态演示）");
     });
   });
@@ -425,6 +474,8 @@
   qsa(".side-row[data-href]").forEach((row) => {
     const open = (event) => {
       if (event.target.closest(".row-menu")) return;
+      if (event.target.closest(".row-action")) return;
+      if (event.target.closest(".row-popover")) return;
       window.location.href = row.dataset.href;
     };
     row.addEventListener("click", open);
@@ -435,4 +486,168 @@
       }
     });
   });
+
+  /* ---------------------------------------------------------------- 轮次折叠 */
+  document.addEventListener("click", (event) => {
+    const head = event.target.closest(".turn-head");
+    if (!head) return;
+    const item = head.closest(".turn");
+    if (!item) return;
+    item.classList.toggle("is-open");
+    head.setAttribute("aria-expanded", String(item.classList.contains("is-open")));
+  });
+
+  /* ---------------------------------------------------------------- 侧栏：行菜单 / 建立分组 / 分组 */
+  qsa("[data-row-menu]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const pop = button.closest(".side-row")?.querySelector(".row-popover");
+      if (!pop) return;
+      const willOpen = pop.hidden;
+      closeRowMenus();
+      pop.hidden = !willOpen;
+    });
+  });
+
+  qsa("[data-copy-session]").forEach((button) => {
+    button.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(button.dataset.copySession);
+        toast("会话 ID 已复制到剪贴板");
+      } catch {
+        toast("已复制会话 ID（静态演示）");
+      }
+      closeRowMenus();
+    });
+  });
+
+  function makeGroup(title, count = 0) {
+    const source = qs(".session-group");
+    if (!source) return null;
+    const group = source.cloneNode(true);
+    group.classList.remove("is-demo-hover", "is-collapsed");
+    group.dataset.group = `g-${Date.now()}`;
+    const name = group.querySelector(".group-name");
+    if (name) name.textContent = title;
+    const badge = group.querySelector(".group-count");
+    if (badge) badge.textContent = String(count);
+    const body = group.querySelector(".group-body");
+    if (body) body.innerHTML = '<div class="group-empty">拖动会话到这里</div>';
+    qs(".session-groups")?.prepend(group);
+    return group;
+  }
+
+  qsa("[data-group-create]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const row = button.closest(".side-row");
+      if (!row) return;
+      const name = row.querySelector(".s-name")?.textContent?.trim() || "会话";
+      const group = makeGroup(`${name} 分组`, 1);
+      const body = group?.querySelector(".group-body");
+      if (body) {
+        body.innerHTML = "";
+        body.appendChild(row);
+      }
+      closeRowMenus();
+      toast(`已建立分组「${name} 分组」（静态演示）`);
+    });
+  });
+
+  document.addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-group-toggle]");
+    if (toggle) {
+      const group = toggle.closest(".session-group");
+      if (!group) return;
+      group.classList.toggle("is-collapsed");
+      toggle.setAttribute("aria-expanded", String(!group.classList.contains("is-collapsed")));
+      return;
+    }
+    const groupMenu = event.target.closest("[data-group-menu]");
+    if (groupMenu) {
+      event.stopPropagation();
+      toast("分组菜单：重命名 / 新建会话 / 解散分组（静态演示）");
+      return;
+    }
+    if (event.target.closest("[data-new-group]")) {
+      makeGroup("新建分组", 0);
+      toast("已新建分组，把会话拖进来即可（静态演示）");
+    }
+  });
+
+  /* ---------------------------------------------------------------- 新建会话浮窗 */
+  function openNewSession(groupTitle) {
+    const overlay = qs("[data-new-session-dialog]");
+    if (!overlay) return;
+    overlay.hidden = false;
+    const select = overlay.querySelector("[data-new-session-group]");
+    if (select && groupTitle) {
+      const option = Array.from(select.options).find((item) => item.textContent === groupTitle);
+      if (option) select.value = option.textContent;
+    }
+    setTimeout(() => overlay.querySelector("#new-session-title-input")?.focus(), 40);
+  }
+
+  document.addEventListener("click", (event) => {
+    const trigger = event.target.closest("[data-new-session], [data-new-session-custom]");
+    if (!trigger) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openNewSession(trigger.dataset.groupTitle || "");
+  });
+
+  qsa("[data-close-new-session]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const overlay = button.closest("[data-new-session-dialog]");
+      if (overlay) overlay.hidden = true;
+    });
+  });
+
+  qsa("[data-new-session-dialog]").forEach((overlay) => {
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) overlay.hidden = true;
+    });
+  });
+
+  qsa("[data-preset-choice]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-disabled") === "true") {
+        toast(button.dataset.reason || "该预设当前不可用");
+        return;
+      }
+      qsa("[data-preset-choice]", button.parentElement).forEach((item) => item.classList.remove("active"));
+      button.classList.add("active");
+    });
+  });
+
+  qsa("[data-create-session]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const overlay = qs("[data-new-session-dialog]");
+      if (overlay) overlay.hidden = true;
+      toast("已创建会话（静态演示，不会写入磁盘）");
+    });
+  });
+
+  /* ---------------------------------------------------------------- 侧栏 profile 菜单 */
+  const profileButton = qs("[data-profile-menu]");
+  if (profileButton) {
+    profileButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const pop = qs(".profile-popover");
+      if (!pop) return;
+      const willOpen = pop.hidden;
+      closeProfileMenu();
+      if (willOpen) {
+        pop.hidden = false;
+        profileButton.setAttribute("aria-expanded", "true");
+      }
+    });
+  }
+
+  if (location.hash) {
+    const key = location.hash.slice(1);
+    const tab = qs(`[data-tab="${key}"]`);
+    if (tab) tab.click();
+  }
 })();
