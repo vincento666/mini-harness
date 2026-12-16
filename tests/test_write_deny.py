@@ -30,6 +30,7 @@ from mini_harness.tools.write_deny import (
     LinuxBwrapWriteDeny,
     MacSeatbeltWriteDeny,
     UnavailableWriteDeny,
+    macos_seatbelt_profile,
     sbpl_quote,
     writable_roots,
     write_deny_provider_for,
@@ -254,14 +255,17 @@ def test_sbpl_quote_escapes_backslash_and_quote() -> None:
     assert sbpl_quote('a"b\\c') == 'a\\"b\\\\c'
 
 
-@pytest.mark.skipif(not MACOS, reason="Seatbelt 只在 macOS 上可用")
-def test_seatbelt_profile_lists_exactly_the_writable_roots(tmp_path: Path) -> None:
-    provider = MacSeatbeltWriteDeny()
-    confined = provider.confine("true", tmp_path)
+def test_seatbelt_profile_lists_exactly_the_writable_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # profile 文本由纯函数生成，不查 `sandbox-exec`、不起进程：文本判据在任何平台都能跑。
+    profile = macos_seatbelt_profile(tmp_path)
+    # argv 组装面把 `which` 钉成固定路径；真正调 `sandbox-exec` 由下面两条 macOS 实跑用例覆盖。
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/sandbox-exec")
+    confined = MacSeatbeltWriteDeny().confine("true", tmp_path)
 
-    assert Path(confined.argv[0]).name == "sandbox-exec"
-    assert confined.argv[1] == "-p"
-    profile = confined.argv[2]
+    assert confined.argv[:2] == ["/usr/bin/sandbox-exec", "-p"]
+    assert confined.argv[2] == profile
     # 三个根全部钉住：工作区、系统临时目录、`/tmp` 的真实路径（macOS 上是 /private/tmp）。
     # 期望值按「每个候选先 realpath、再按出现顺序去重」独立重算，不直接把 writable_roots 抄一遍：
     # 只钉前两个根时，「漏了 /tmp」这种改法仍然绿，而那时 shell 写 /tmp 会被 deny。
