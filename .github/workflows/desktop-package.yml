@@ -4,6 +4,7 @@
 #
 # 冒烟判据（三端一致）：安装/解包 → `--smoke` 启动 → 首页 200 → /api/health 200 → 停止 → 退出 0。
 name: desktop-package
+# 重试轮次: 1（macos-15）
 
 on:
   workflow_dispatch:
