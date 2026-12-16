@@ -66,8 +66,10 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** 窄屏左栏默认收起；宽屏下该状态不生效（类名只在 max-[719px] 生效）。 */
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  /** 本轮已跳过启动引导；配置 provider 后 `needsStart` 自然为 false。 */
+  /** 本轮已跳过启动引导；配置 provider 后 `guide` 自然为 false。 */
   const [startDismissed, setStartDismissed] = useState(false);
+  /** 首开（没有宿主令牌）已进过引导：补完令牌后不因列表还没加载完就把表单卸掉。 */
+  const guidePinned = useRef(false);
 
   useEffect(() => {
     applyTheme(theme);
@@ -78,6 +80,8 @@ export default function App() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+
 
   useEffect(() => {
     if (phase !== "ready") return;
@@ -103,15 +107,28 @@ export default function App() {
     providers.length === 0 && !isProviderConfigured(settings.profiles);
 
   // 首次打开且没配 provider：先给引导，不再先弹令牌窗；令牌窗只在该引导关闭后出现。
-  if (phase === "no-token") {
-    if (providerMissing && !tokenInvalid && !startDismissed) {
-      return (
-        <div data-testid="app-start" className="relative flex h-screen bg-surface text-fg">
-          <StartBackdrop />
-          <StartDialog onClose={() => setStartDismissed(true)} />
-        </div>
-      );
-    }
+  // 引导在「补宿主令牌」时会跨 no-token → ready 两个相位，所以它始终占同一个子位置，
+  // 不让相位切换把表单卸载掉（否则模型列表那一步就丢了）。
+  const guide =
+    !startDismissed &&
+    (phase === "no-token"
+      ? providerMissing && !tokenInvalid
+      : // 首开时引导已经开着：补令牌会经过 checking，保存完 provider 还要选模型，
+        // 只有人自己关掉才收起，中途任何相位切换都不得卸载表单。
+        guidePinned.current ||
+        (phase === "ready" &&
+          providerMissing &&
+          providersLoaded &&
+          sessionsLoaded &&
+          sessions.length === 0));
+
+  // 引导一旦露过面就由人关：补令牌、存 provider 都会改相位/列表，
+  // 中途收起会把「选默认模型」那一步一起扔掉。
+  useEffect(() => {
+    if (guide) guidePinned.current = true;
+  }, [guide]);
+
+  if (phase === "no-token" && !guide) {
     return <TokenModal />;
   }
 
@@ -148,7 +165,7 @@ export default function App() {
     );
   }
 
-  if (phase === "checking") {
+  if (phase === "checking" && !guide) {
     return (
       <div
         data-testid="app-checking"
@@ -159,17 +176,15 @@ export default function App() {
     );
   }
 
-  // 首次启动（无会话）且宿主里还没有 provider：先给引导，不让用户面对空表单。
-  const needsStart =
-    !startDismissed &&
-    providersLoaded &&
-    sessionsLoaded &&
-    sessions.length === 0 &&
-    providerMissing;
-
   return (
-    <div data-testid="app-ready" className="relative flex h-screen bg-surface text-fg">
-      {needsStart ? <StartDialog onClose={() => setStartDismissed(true)} /> : null}
+    <div
+      data-testid={phase === "ready" ? "app-ready" : "app-start"}
+      className="relative flex h-screen bg-surface text-fg"
+    >
+      {guide ? <StartDialog onClose={() => setStartDismissed(true)} /> : null}
+      {phase === "ready" ? null : <StartBackdrop />}
+      {/* 壳本身在补宿主令牌前后都存在，只是还没 ready 时让位给引导背景。 */}
+      <div className={phase === "ready" ? "contents" : "hidden"}>
       {sidebarOpen ? (
         <button
           type="button"
@@ -241,6 +256,7 @@ export default function App() {
         />
       ) : null}
       <RightRail />
+      </div>
     </div>
   );
 }
