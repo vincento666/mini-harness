@@ -12,28 +12,44 @@ import triage_issue  # noqa: E402
 def test_security_issue_never_becomes_candidate() -> None:
     plan = triage_issue.classify("密钥出现在日志里", "approval token 被回显", [])
     assert plan["dimensions"]["route"] == "needs-human"
-    assert "risk/security" in plan["labels"]
+    assert "route/needs-human" in plan["labels"]
     assert "route/candidate" not in plan["labels"]
     assert "triage/accepted" not in plan["labels"]
+    assert all(label.startswith(("component/", "route/")) for label in plan["labels"])
 
 
 def test_eval_issue_maps_to_eval_component() -> None:
     plan = triage_issue.classify("评测 runner 缺字段", "report 没有 valid 字段", [])
     assert plan["dimensions"]["component"] == "eval"
     assert plan["dimensions"]["route"] == "candidate"
+    assert "component/eval" in plan["labels"]
     assert "route/candidate" in plan["labels"]
 
 
 def test_paper_issue_needs_reproduction_first() -> None:
     plan = triage_issue.classify("论文 arxiv 2601.00001 的方法", "建议复现", [])
     assert plan["dimensions"]["route"] == "needs-repro"
-    assert "research/needs-repro" in plan["labels"]
+    assert "route/needs-repro" in plan["labels"]
 
 
 def test_user_work_content_is_out_of_scope() -> None:
     plan = triage_issue.classify("业务代码 bug", "我的项目里的函数报错", [])
     assert plan["dimensions"]["route"] == "out-of-scope"
     assert "route/out-of-scope" in plan["labels"]
+
+
+def test_all_auto_labels_are_component_or_route() -> None:
+    samples = [
+        ("密钥出现在日志里", "approval token 被回显"),
+        ("评测 runner 缺字段", "report 没有 valid 字段"),
+        ("论文 arxiv 2601.00001 的方法", "建议复现"),
+        ("业务代码 bug", "我的项目里的函数报错"),
+        ("工具并发不对", "两个只读调用没有并行"),
+    ]
+    for title, body in samples:
+        plan = triage_issue.classify(title, body, [])
+        assert plan["labels"]
+        assert all(label.startswith(("component/", "route/")) for label in plan["labels"])
 
 
 def test_comment_is_marked_and_states_human_merge() -> None:

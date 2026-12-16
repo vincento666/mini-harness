@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from collections import defaultdict
@@ -24,13 +25,8 @@ import common
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RUNNER = REPO_ROOT / "scripts" / "eval" / "run.py"
 DEFAULT_OUT = REPO_ROOT / "docs" / "verification" / "eval" / "daily"
-DEFAULT_TASKS = (
-    "fix-tests",
-    "cross-file-answer",
-    "long-context-audit",
-    "harness-compaction-recall",
-    "harness-replay-equal",
-)
+POLICY = common.load_policy()
+DEFAULT_TASKS = tuple(str(item) for item in POLICY["eval"]["daily_tasks"])
 TASK_COMPONENT = {
     "fix-tests": "turn-loop",
     "cross-file-answer": "tool-pipeline",
@@ -144,7 +140,14 @@ def _merge_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
-def analyze(reports: list[Path], *, date: str, commit: str, mode: str) -> dict[str, Any]:
+def analyze(
+    reports: list[Path],
+    *,
+    date: str,
+    commit: str,
+    mode: str,
+    degraded_extra: list[str] | None = None,
+) -> dict[str, Any]:
     signals: list[dict[str, Any]] = []
     candidates: list[dict[str, Any]] = []
     degraded: list[str] = []
@@ -352,6 +355,9 @@ def analyze(reports: list[Path], *, date: str, commit: str, mode: str) -> dict[s
     )
     if not reports:
         degraded.append("no_reports")
+    for item in degraded_extra or []:
+        if item not in degraded:
+            degraded.append(item)
     return {
         "schema": "mini.eval.daily.v1",
         "date": date,
@@ -423,21 +429,105 @@ def _git_commit() -> str:
         return ""
 
 
-def _run(args: argparse.Namespace, out: Path) -> list[Path]:
+def _week_key(day: datetime) -> str:
+    iso = day.isocalendar()
+    return f"{iso.year}-W{iso.week:02d}"
+
+
+def _budget_ledger_path(raw: str) -> Path:
+    value = raw or str(POLICY["budget"]["budget_ledger"])
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else (REPO_ROOT / path)
+
+
+def _load_budget(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _budget_snapshot(path: Path, day: datetime, weekly_usd: float) -> tuple[float, int]:
+    data = _load_budget(path)
+    if str(data.get("week", "")) != _week_key(day):
+        return weekly_usd, 0
+    spent = data.get("spent_usd", 0.0)
+    trials = data.get("daily_trials", {})
+    today = int(trials.get(day.strftime("%Y-%m-%d"), 0)) if isinstance(trials, dict) else 0
+    remaining = weekly_usd - float(spent) if isinstance(spent, (int, float)) else weekly_usd
+    return max(0.0, remaining), today
+
+
+def _record_budget(path: Path, day: datetime, spent: float, trials: int) -> None:
+    data = _load_budget(path)
+    week = _week_key(day)
+    if str(data.get("week", "")) != week:
+        data = {"schema": "mini.eval.budget.v1", "week": week, "spent_usd": 0.0, "daily_trials": {}}
+    data["schema"] = "mini.eval.budget.v1"
+    data["week"] = week
+    data["spent_usd"] = round(float(data.get("spent_usd", 0.0)) + spent, 6)
+    daily = data.setdefault("daily_trials", {})
+    if not isinstance(daily, dict):
+        daily = {}
+        data["daily_trials"] = daily
+    key = day.strftime("%Y-%m-%d")
+    daily[key] = int(daily.get(key, 0)) + trials
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _run(args: argparse.Namespace, out: Path) -> tuple[list[Path], list[str]]:
     tasks = [item.strip() for item in args.tasks.split(",") if item.strip()]
     if not tasks:
         raise SystemExit("--tasks 为空")
-    if args.mode == "real":
-        if args.budget_usd <= 0:
-            raise SystemExit("真实模式必须给 --budget-usd > 0")
+    if any("/" in task or "\\" in task or task in {".", ".."} for task in tasks):
+        raise SystemExit("--tasks 只接受任务 id，不接受路径")
+    degraded: list[str] = []
+    real = args.mode == "real"
+    effective_budget: float | None = None
+    budget_path: Path | None = None
+    day = datetime.strptime(args.date, "%Y-%m-%d").replace(tzinfo=UTC)
+    if real:
+        if tasks == ["all"]:
+            raise SystemExit("真实模式必须显式列任务，不能用 all")
+        weekly_usd = float(POLICY["budget"]["weekly_usd"])
+        budget_path = _budget_ledger_path(args.budget_ledger)
+        remaining, today_trials = _budget_snapshot(budget_path, day, weekly_usd)
+        requested_budget = weekly_usd if args.budget_usd is None else float(args.budget_usd)
+        effective_budget = min(requested_budget, remaining)
+        if effective_budget <= 0:
+            raise SystemExit(f"本周真实评测预算已用完（上限 {weekly_usd} USD/周）")
+        if requested_budget > remaining:
+            print(
+                f"预算按本周剩余额度收紧：{requested_budget} -> {remaining} USD",
+                file=sys.stderr,
+            )
+        max_repeat = int(POLICY["quota"]["max_repeat"])
+        if args.repeat > max_repeat:
+            raise SystemExit(f"repeat 超配额：{args.repeat} > {max_repeat}")
+        if POLICY["frequency"].get("require_weekly_slot_for_real") and not args.weekly_slot:
+            raise SystemExit("real 评测按每周频率执行：加 --weekly-slot，避免被每日任务误触发")
+        daily_limit = int(POLICY["quota"]["daily_real_trials"])
+        requested_trials = len(tasks) * args.repeat
+        if today_trials + requested_trials > daily_limit:
+            raise SystemExit(
+                f"每日 real trial 超配额：{today_trials} + {requested_trials} > {daily_limit}"
+            )
         if not args.provider or not args.model:
             raise SystemExit("真实模式必须给 --provider 与 --model")
         if args.api_key_env and not os.environ.get(args.api_key_env):
             raise SystemExit(f"环境变量 {args.api_key_env} 未设置")
 
     spent = 0.0
+    trials = 0
     for task in tasks:
         task_out = out / task
+        if task_out.exists():
+            shutil.rmtree(task_out)
         command = [
             sys.executable,
             str(RUNNER),
@@ -456,7 +546,7 @@ def _run(args: argparse.Namespace, out: Path) -> list[Path]:
             command.extend(["--config-label", args.config_label])
         for run_arg in args.run_arg:
             command.extend(["--run-arg", run_arg])
-        if args.mode == "real":
+        if real:
             command.extend(
                 [
                     "--provider",
@@ -476,16 +566,30 @@ def _run(args: argparse.Namespace, out: Path) -> list[Path]:
         completed = subprocess.run(command, cwd=REPO_ROOT, text=True)
         if completed.returncode != 0:
             print(f"任务 {task} 退出码 {completed.returncode}", file=sys.stderr)
-        if args.mode == "real":
+        if real:
             for report_path in _scan_reports(task_out):
                 report = _load(report_path) or {}
+                trials += 1
                 cost = report.get("cost_usd")
                 if isinstance(cost, (int, float)):
                     spent += float(cost)
-            if spent > args.budget_usd:
-                print(f"预算超限：{spent} > {args.budget_usd}，停止后续任务", file=sys.stderr)
+                else:
+                    degraded.append("cost_unknown")
+            if effective_budget is not None and spent > effective_budget:
+                print(
+                    f"预算超限：{spent} > {effective_budget} USD，停止后续任务",
+                    file=sys.stderr,
+                )
+                degraded.append("budget_exceeded")
                 break
-    return _scan_reports(out)
+    if real and budget_path is not None:
+        _record_budget(budget_path, day, spent, trials)
+    if tasks == ["all"]:
+        return _scan_reports(out), degraded
+    collected: list[Path] = []
+    for task in tasks:
+        collected.extend(_scan_reports(out / task))
+    return collected, degraded
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -500,7 +604,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--provider", default="")
     parser.add_argument("--model", default="")
     parser.add_argument("--api-key-env", default="MINIHNS_API_KEY")
-    parser.add_argument("--budget-usd", type=float, default=0.0)
+    parser.add_argument(
+        "--budget-usd",
+        type=float,
+        default=None,
+        help="本次 real 运行上限；缺省取本周剩余额度（硬上限 10 USD/周）",
+    )
+    parser.add_argument("--budget-ledger", default="")
+    parser.add_argument(
+        "--weekly-slot",
+        action="store_true",
+        help="real 评测只允许每周槽执行；没有此 flag 直接拒绝",
+    )
     parser.add_argument("--input-price-per-mtok", type=float, default=None)
     parser.add_argument("--output-price-per-mtok", type=float, default=None)
     parser.add_argument("--config-label", default="default")
@@ -511,6 +626,7 @@ def main(argv: list[str] | None = None) -> int:
         reports = _scan_reports(args.from_reports.expanduser())
         out = args.out or DEFAULT_OUT / args.date
         mode = "mixed"
+        run_degraded: list[str] = []
         for path in reports:
             report = _load(path) or {}
             if report.get("mode"):
@@ -520,13 +636,19 @@ def main(argv: list[str] | None = None) -> int:
         if not RUNNER.exists():
             raise SystemExit(f"找不到评测 runner：{RUNNER}")
         out = args.out or DEFAULT_OUT / args.date
-        reports = _run(args, out)
+        reports, run_degraded = _run(args, out)
         mode = args.mode
     if not reports:
         print("没有 report.json 可分析", file=sys.stderr)
         return 2
 
-    result = analyze(reports, date=args.date, commit=_git_commit(), mode=mode)
+    result = analyze(
+        reports,
+        date=args.date,
+        commit=_git_commit(),
+        mode=mode,
+        degraded_extra=run_degraded,
+    )
     out.mkdir(parents=True, exist_ok=True)
     (out / "daily.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True),

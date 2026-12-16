@@ -63,11 +63,47 @@ def test_analyze_maps_failures_to_components(tmp_path: Path) -> None:
     assert (out / "candidates.jsonl").read_text(encoding="utf-8").strip()
 
 
-def test_real_mode_requires_budget() -> None:
+def test_real_mode_requires_budget_and_weekly_slot() -> None:
     with pytest.raises(SystemExit):
         eval_daily.main(
             ["--mode", "real", "--provider", "openrouter", "--model", "qwen/qwen3.8-27b"]
         )
+    with pytest.raises(SystemExit, match="weekly-slot"):
+        eval_daily.main(
+            [
+                "--mode",
+                "real",
+                "--provider",
+                "openrouter",
+                "--model",
+                "qwen/qwen3.8-27b",
+                "--budget-usd",
+                "1",
+            ]
+        )
+
+
+def test_budget_ledger_tracks_week_and_daily_trials(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    path = tmp_path / "budget.json"
+    day = datetime(2026, 12, 16, tzinfo=UTC)
+    assert eval_daily._budget_snapshot(path, day, 10.0) == (10.0, 0)
+    eval_daily._record_budget(path, day, 4.5, 3)
+    assert eval_daily._budget_snapshot(path, day, 10.0) == (5.5, 3)
+
+
+def test_policy_values_are_pinned() -> None:
+    policy = eval_daily.POLICY
+    assert policy["budget"]["weekly_usd"] == 10.0
+    assert policy["budget"]["hard_stop"] is True
+    assert policy["quota"]["daily_real_trials"] == 30
+    assert policy["quota"]["max_repeat"] == 3
+    assert policy["frequency"]["mock"] == "daily"
+    assert policy["frequency"]["real"] == "weekly"
+    assert policy["issue_triage"]["auto_labels"] == ["component/*", "route/*"]
+    assert policy["sources"]["hf"] == "mirror"
+    assert policy["ledger"]["path"] == "docs/feedback/ledger.jsonl"
 
 
 def test_no_reports_exits_nonzero(tmp_path: Path) -> None:

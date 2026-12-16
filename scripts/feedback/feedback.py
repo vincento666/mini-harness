@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_LEDGER = REPO_ROOT / "docs" / "feedback" / "ledger.jsonl"
+DEFAULT_LEDGER = common.default_ledger()
 
 STRONG_EVIDENCE = frozenset({"session-log", "command", "test", "report", "file", "issue"})
 EVIDENCE_KINDS = frozenset({"session-log", "command", "test", "file", "issue", "report", "url"})

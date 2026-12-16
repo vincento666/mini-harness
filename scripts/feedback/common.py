@@ -12,12 +12,17 @@ import json
 import os
 import re
 import secrets
+import tomllib
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 SCHEMA = "mini.feedback.v1"
+POLICY_SCHEMA = "mini.feedback.policy.v1"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+POLICY_PATH = Path(__file__).with_name("policy.toml")
+DEFAULT_LEDGER_PATH = "docs/feedback/ledger.jsonl"
 
 SCOPES = ("kernel", "scaffold", "eval", "docs", "process", "unknown")
 COMPONENTS = (
@@ -83,6 +88,26 @@ def default_scope(component: str) -> str:
     if component in {"process", "docs"}:
         return component
     return "scaffold"
+
+
+def load_policy(path: Path | None = None) -> dict[str, Any]:
+    """读已批准的流程配置；缺失或 schema 不对直接失败，不带默认值降级。"""
+    target = path or POLICY_PATH
+    try:
+        data = tomllib.loads(target.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise SystemExit(f"读 policy 失败：{target}：{error}") from error
+    except tomllib.TOMLDecodeError as error:
+        raise SystemExit(f"policy TOML 解析失败：{target}：{error}") from error
+    if data.get("schema") != POLICY_SCHEMA:
+        raise SystemExit(f"policy schema 不是 {POLICY_SCHEMA}：{target}")
+    return data
+
+
+def default_ledger() -> Path:
+    policy = load_policy()
+    raw = str(policy.get("ledger", {}).get("path", DEFAULT_LEDGER_PATH))
+    return (REPO_ROOT / raw).resolve()
 
 
 def normalize(text: str) -> str:

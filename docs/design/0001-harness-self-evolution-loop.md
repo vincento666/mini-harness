@@ -1,6 +1,6 @@
 # 0001 · mini-harness 自进化双轨闭环（反馈 × 评测）
 
-**Status**：Draft，待人裁（L3）
+**Status**：Draft（OpenSpec propose 阶段）；L3 已于 2026-12-16 批准，待人审 proposal / specs / design / tasks
 **Updated**：2026-12-16
 **Owner**：架构规划师
 **范围**：过程层与脚手架层；**不改** `src/mini_harness/` 的运行时语义、日志 schema、A–F 不变量
@@ -15,7 +15,22 @@
 1. **三个域、两条轨道、一个汇合点**：反馈域（agent 自报 + 用户反馈）与评测域（评测报告 + 论文方法）各自产出**候选需求**，汇合到同一个 `candidate` 队列；人接受后才进入现有的 OpenSpec `propose → apply → review → 三半验收 → 归档` 流程。自动化只到「候选 + 证据」，不碰代码、不碰 `main`。
 2. **关键冲突的答案**：把「需求生成权」与「代码合并权」拆开。自动化的写权限只有 `issues: write`（打标签、发评论）和本地/分支上的台账追加；没有 `contents: write`、没有 `pull-requests: write`、没有 merge API、没有自动批准。`main` 与 `trial/agent-rd` 的分支保护、required checks、1 approval 仍是唯一合并路径；**不存在任何自动合并或自动改 `main` 的代码路径**。
 3. **第一阶段只做骨架**：自报技能 + 只追加台账 + 用户 issue 表单/分流草案 + 评测日报薄封装。全部落在 `scripts/feedback/`、`.minihns/skills/`、`.github/` 与 `docs/feedback/`，不动内核；默认 mock、离线、零模型配额。
-4. **不另造节奏**：09:00 读候选、白天自报、小时巡检看异常、18:00 汇总跑 mock 评测与候选合并、夜间只在预算获批后跑真实/容器评测。所有产物仍落 `docs/verification/` 与 trial 分支。
+4. **不另造节奏**：09:00 读候选、白天自报、小时巡检看异常、18:00 汇总跑 mock 评测与候选合并、每周槽在 10 USD 预算内跑真实/容器评测。所有产物仍落 `docs/verification/` 与 trial 分支。
+
+### 0.1 已批准决策（生效日期：2026-12-16）
+
+用户已拍板，配置落在 [`scripts/feedback/policy.toml`](../../scripts/feedback/policy.toml)；改预算、配额、频率或标签范围需要新的 L3 裁决。
+
+| # | 决策 | 已批准值 | 硬闸位置 |
+|---|---|---|---|
+| 1 | 真实评测预算 | **10 USD/周**，`--budget-usd` 硬闸，超限即停并记录 | `policy.toml [budget]`；`eval_daily._run` 用本周剩余额度收紧 `--budget-usd`，超限写 `degraded: budget_exceeded` 并停；`_record_budget` 落 `docs/verification/eval/daily/budget.json` |
+| 2 | 配额 | 每日 real trial ≤30；`repeat` ≤3；并发 4–8；容器 ≤2h/周 | `policy.toml [quota]`；`eval_daily._run` 校验 daily trials / repeat；并发沿用 host 4 会话/8 工具；容器配额由后续 T3/T5 adapter 读取 |
+| 3 | 评测频率 | **mock 每日 + real 每周**，不每日跑真实 | `policy.toml [frequency]`；`eval_daily` 的 real 模式必须显式 `--weekly-slot`，否则拒绝；18:00 只跑 mock |
+| 4 | issue 自动打标 | 只加 `component/*` 与 `route/*`，只打标和评论 | `policy.toml [issue_triage]`；`triage_issue.classify` 只产出这两族标签，`_allowed_label` 断言；workflow 只有 `contents: read` + `issues: write` |
+| 5 | `triage/accepted` | 仍只能由人加 | `policy.toml [issue_triage].human_only_labels`；`triage_issue` 断言 workflow 不得产出该标签 |
+| 6 | 其他默认 | HF 走镜像；台账 `docs/feedback/ledger.jsonl` 入库；论文源每日抓取但只存元数据与链接；复现前只能进 `route/needs-repro` | `policy.toml [ledger] / [sources] / [research]`；论文抓取 adapter 在 P3 读取 |
+
+**生效日期**：2026-12-16。**未获新裁决前**，以上值不得由 agent 自行放宽；放宽即视为违反本设计。
 
 **一句话验收**：同一类 harness 问题被 agent 或用户报 3 次（或双渠道各 1 次）后，台账能自动累计成一个带证据的候选；候选必须由人打 `triage/accepted` 才可能变成 OpenSpec change；即使候选被接受，代码也只能经 PR + 三端 gates + 独立验收 + 人合并进入 `main`。
 
@@ -37,7 +52,7 @@
 | G1 双渠道可写入 | agent 与用户都能在 1 条命令/1 个 issue 表单内提交一条反馈 | 台账出现 `channel=agent` 与 `channel=user` 的记录；证据字段非空 |
 | G2 去重与复发可累计 | 同类问题不因措辞/数字差异被当成新问题；重复提交不膨胀 | 同一 fingerprint 的第 2 次同证据提交被标 `duplicate`；第 3 次不同证据后 `state=candidate` |
 | G3 证据可回指 | 每条记录至少 1 个证据引用，能回到会话 JSONL 的行/seq 或 issue/命令 | `stats` 输出中每条候选都带 `evidence[].ref`；缺证据的提交被拒绝 |
-| G4 分流有边界 | 安全类、blocker、工作内容类不会被自动当成候选需求 | 规则单测覆盖；`risk/security` 与 `route/needs-human` 不出现 `route/candidate` |
+| G4 分流有边界 | 安全类、blocker、工作内容类不会被自动当成候选需求 | 规则单测覆盖；安全/blocker 只出 `route/needs-human`，不出现 `route/candidate`；自动标签只有 `component/*` / `route/*` |
 | G5 自动化不越权 | workflow 只打标签/评论；无写代码、无建分支、无合并 | workflow `permissions` 只有 `contents: read` + `issues: write`；代码里没有 merge/contents write 调用 |
 | G6 评测日报可跑 | mock 模式零配额跑通并产出日报与候选 | `eval_daily.py --mode mock` 退出 0，产出 `daily.json` / `daily.md` / `candidates.jsonl` |
 | G7 评测自身可迭代 | 评测有效性/成本/覆盖率缺口能变成 `eval-gap` 候选 | 伪造缺字段/失败 report 的测试能产出对应候选 |
@@ -262,7 +277,7 @@ agent 可以显式传 `--key`（例如 `compaction-token-reading-stuck`）获得
 
 1. **GitHub issue 表单** `.github/ISSUE_TEMPLATE/harness-feedback.yml`
    - 字段：反馈类型（用户/agent 代报）、组件、症状、期望、实际、证据、严重度、是否愿意被联系；
-   - 自动标签：`feedback/user`（路由标签由 workflow 分类后加，避免表单预设与分类结果同时存在）；
+   - 自动标签：**不加** `feedback/*`；workflow 只加 `component/*` 与 `route/*`，来源写在正文/评论；
    - 表单说明明确「仅限 harness 自身，不处理你的业务代码问题」。
 2. **CLI**：`scripts/feedback/feedback.py user ...`
    - 适合 agent 在会话里代用户记录，或用户在本机直接报；
@@ -294,21 +309,25 @@ agent 可以显式传 `--key`（例如 `compaction-token-reading-stuck`）获得
 
 | # | 条件 | route | 标签 | 说明 |
 |---|---|---|---|---|
-| 1 | 含安全面词：密钥/权限/越权/注入/围栏/approval/secret | `needs-human` | `risk/security` + `route/needs-human` | **绝不自动候选**，必须人审 |
-| 2 | `severity=blocker` 或含崩溃/数据丢失/无法启动 | `needs-human` | `severity/blocker` + `route/needs-human` | 只通知，不自动开 change |
+| 1 | 含安全面词：密钥/权限/越权/注入/围栏/approval/secret | `needs-human` | `route/needs-human`（安全信息只进评论） | **绝不自动候选**，必须人审 |
+| 2 | `severity=blocker` 或含崩溃/数据丢失/无法启动 | `needs-human` | `route/needs-human`（严重度只进评论） | 只通知，不自动开 change |
 | 3 | 明确是用户工作内容/业务代码 | `out-of-scope` | `route/out-of-scope` | 评论引导；不自动关闭 |
-| 4 | 论文/方法/arXiv/benchmark 方法 | `needs-repro` | `research/needs-repro` | 先复现，再谈改代码 |
-| 5 | 评测/benchmark/eval/report/trial | `candidate` | `layer/eval` + `route/candidate` | 评测缺口可自动候选 |
-| 6 | 组件关键词命中且证据 ≥1 | `candidate` | `layer/<...>` + `component/<...>` + `route/candidate` | 常规候选 |
+| 4 | 论文/方法/arXiv/benchmark 方法 | `needs-repro` | `route/needs-repro` | 先复现，再谈改代码 |
+| 5 | 评测/benchmark/eval/report/trial | `candidate` | `component/eval` + `route/candidate` | 评测缺口可自动候选 |
+| 6 | 组件关键词命中且证据 ≥1 | `candidate` | `component/<...>` + `route/candidate` | 常规候选 |
 | 7 | 其余 | `needs-human` | `route/needs-human` | 人工判层与去重 |
 
-**自动动作仅限**：创建缺失的标签、给 issue 加标签、发一条带 marker 的结构化评论。**不自动关闭、不自动指派、不自动建分支、不自动改代码、不自动合并**。`triage/accepted` 标签**永远不由 workflow 添加**；代码里用断言禁止。
+**自动动作仅限**：创建缺失的 `component/*` / `route/*` 标签、给 issue 加这两族标签、发一条带 marker 的结构化评论。**不自动关闭、不自动指派、不自动建分支、不自动改代码、不自动合并**。`triage/accepted` 标签**永远不由 workflow 添加**；代码里用断言禁止。
 
-### 6.3 标签 taxonomy（P0 草案，最多 12 个）
+### 6.3 标签 taxonomy（已批准：只有两族）
 
-`feedback/user`、`feedback/agent`、`feedback/eval`、`feedback/paper`、`layer/kernel`、`layer/scaffold`、`layer/eval`、`layer/process`、`route/candidate`、`route/needs-human`、`route/out-of-scope`、`research/needs-repro`、`risk/security`、`severity/blocker`。
+- 自动标签：`component/<id>`、`route/candidate`、`route/needs-human`、`route/out-of-scope`、`route/needs-repro`。
+- 人工专属：`triage/accepted`（以及后续人工路由标签），workflow 不得添加。
+- `layer`、`kind`、`severity`、`confidence`、安全信息只写进评论与台账，不占标签；避免标签爆炸与误伤。
 
-（`component/<id>` 按组件枚举动态创建，不计入上面 14 个固定标签；超过 12 个固定标签时合并。标签本身不是门禁，只是分流提示。）
+### 6.3.1 旧 taxonomy 的处置
+
+`feedback/*`、`layer/*`、`research/needs-repro`、`risk/security`、`severity/blocker` 不再由 workflow 新增；历史 issue 上的旧标签保留，由人决定是否清理，不做自动迁移。
 
 ### 6.4 评论模板
 
@@ -397,7 +416,7 @@ agent 可以显式传 `--key`（例如 `compaction-token-reading-stuck`）获得
 | 层 | 数据源 | 跑法 | 需要真实模型 | 需要容器 | 频率 | 用途 |
 |---|---|---|---|---|---|---|
 | T0 仓内任务 | `scripts/eval/tasks/`（18 + 5 + 3） | `run.py --mode mock` | 否 | 否 | 每日 | 确定性回归、模块定位 |
-| T1 仓内代表集 | 6 个代表任务 | `run.py --mode real --repeat 3` | 是 | 否 | 每周（预算批准后） | 真实模型分布、成本 |
+| T1 仓内代表集 | 6 个代表任务 | `run.py --mode real --repeat 3` | 是 | 否 | **每周一次**（10 USD/周内） | 真实模型分布、成本 |
 | T2 τ-bench retail | 6 场景（MIT） | 本地 DB + 单轮 | 是 | 否 | 每两周 | 工具调用/政策约束 |
 | T3 Terminal-Bench 2.0 | 3–10 题（Apache-2.0） | Harbor/本地 Docker | 是 | 是 | 每月 | 外部终端任务效度 |
 | T4 GAIA validation | 6 题（gated） | 本地附件；HF token | 是 | 否 | 每月 | 多步推理/附件 |
@@ -453,30 +472,30 @@ agent 可以显式传 `--key`（例如 `compaction-token-reading-stuck`）获得
 
 ### 8.7 算力与配额边界
 
-| 资源 | 边界 | 说明 |
+| 资源 | 已批准边界 | 硬闸/说明 |
 |---|---|---|
 | GPU | 0 | 评测只调 API，不训练、不本地推理 |
-| 每日 mock | 全部 T0（约 26 任务） | 零模型费用；CPU 秒级到分钟级 |
-| 每周 real | 建议 ≤ 30 trial / 周，硬上限 `--budget-usd`（建议 10 USD/周） | 单 trial 成本沿用现有 TB2 记录 0.006–0.084 USD；真实价格随 provider 变，需 L3 |
-| 并发 | 4 会话 / 8 工具（沿用 host 限制） | 不为了评测提高并发 |
-| 容器 | 4 vCPU / 16 GB RAM / 50 GB 磁盘，单题 15 分钟超时 | 仅 T3/T5；Docker 不可用则跳过 |
+| 每日 mock | 全部 T0（约 26 任务） | 零模型费用；CPU 秒级到分钟级；18:00 跑 |
+| 每周 real | **10 USD/周**；每日 real trial ≤30；`repeat` ≤3 | `policy.toml [budget]/[quota]`；`eval_daily._run` 以本周剩余额度收紧 `--budget-usd`，超限即停并写 `degraded: budget_exceeded`；预算台账 `docs/verification/eval/daily/budget.json` |
+| 并发 | 4 会话 / 8 工具 | 不为了评测提高并发；`[quota] min_concurrency=4, max_concurrency=8` |
+| 容器 | 4 vCPU / 16 GB RAM / 50 GB 磁盘，单题 15 分钟超时；**≤2h/周** | 仅 T3/T5；Docker 不可用则跳过；容器 adapter 读取 `[quota].container_hours_per_week` |
 | 外部 API | arXiv 1 req/3s；S2 1 RPS（带 key）；GitHub 1000 req/h（Actions token） | 见 §12 |
 | 缓存 | 本地 20 GB，30 天滚动清理 | 不把数据集/镜像入库 |
 | 失败重试 | 429/5xx 重试 1 次；超时/预算超限不重试 | 重试成本计入预算 |
 
-**预算闸门**：真实模式必须显式 `--budget-usd > 0`，否则拒绝启动；每完成一个任务累计 `cost_usd`，超过即停止并写 `degraded: budget_exceeded`。没有预算参数的 real 运行视为配置错误。
+**预算闸门（硬闸位置）**：真实模式必须带 `--weekly-slot`，且 `eval_daily._run` 读取本周已花额度；`--budget-usd` 只能收紧、不能突破 `policy.toml [budget].weekly_usd = 10.0`。每完成一个任务累计 `cost_usd`，超过有效额度立即停止并写 `degraded: budget_exceeded`；本周剩余为 0 时直接拒绝启动，不产生任何 real trial。没有 `--budget-usd` 时默认取本周剩余额度。
 
 ### 8.8 失败与降级策略
 
 | 失败 | 行为 | 报告 |
 |---|---|---|
 | 论文源不可达 | 跳过该源，继续其他源 | `degraded: [arxiv|hf|s2]` |
-| HF 直连 TLS 失败 | 走镜像或跳过；不静默重试到超时 | `degraded: [hf]` |
+| HF 直连 TLS 失败 | 走镜像 `hf-mirror.com` 或跳过；不静默重试到超时 | `degraded: [hf]` |
 | 模型 429/5xx | 退避 1 次；仍失败标 `infra_error`，不算任务失败 | `infra_error` 计数 |
-| 无 API key / 预算为 0 | 只跑 mock；不冒充 real | `mode=mock`，候选 `inferred` |
+| 无 API key / 本周预算用完 | 只跑 mock；不冒充 real | `mode=mock`，候选 `inferred` |
 | Docker 不可用 | 跳过 T3/T5 | `skipped: docker_unavailable` |
 | GAIA 无 token / 未接受条款 | 跳过 T4；不转存数据 | `skipped: gated_dataset` |
-| 预算超限 | 立即停止后续 trial | `partial=true`，候选标 `inferred` |
+| 预算超限 | 立即停止后续 trial | `degraded: budget_exceeded`，候选标 `inferred` |
 | 台账坏行 | 跳过并计数 | `corrupt=N` |
 | issue triage API 失败 | workflow 失败可见；不回退写文件 | 红叉，人工重跑 |
 | 任务 digest 变化 | 拒绝与旧报告 compare | 显式报错，不静默混合 |
@@ -508,21 +527,21 @@ agent 可以显式传 `--key`（例如 `compaction-token-reading-stuck`）获得
 ### 9.2 从论文到候选的门槛
 
 ```text
-paper-watch ──▶ research/needs-repro ──▶ 最小复现（T0/T1，固定预算）
+paper-watch ──▶ route/needs-repro ──▶ 最小复现（T0/T1，固定预算）
                                                   │
                                     复现成功/失败都写报告
                                                   ▼
                                    candidate（附复现证据）──▶ 人审
 ```
 
-- 未复现的论文**不能**直接变成 change；只能作为 `research/needs-repro` 候选。
+- 未复现的论文**不能**直接变成 change；只能作为 `route/needs-repro` 候选。
 - 复现失败也是结果：写「不可复现/与本 harness 无关」，不硬改代码去追论文。
 - 论文里的 benchmark 数字不与本 harness 分数直接比较；只复现方法/机制。
 
 ### 9.3 许可与合规
 
 - arXiv：只存 title/abstract/authors/ID/link（CC0 元数据）；不镜像 PDF。
-- HF：只存公开元数据与链接；遵守 rate limits；不转存 gated 数据集。
+- HF：只存公开元数据与链接；遵守 rate limits；不转存 gated 数据集。**已批准走镜像 `hf-mirror.com`**（主站本机不可达），镜像也不可用时跳过并标 `degraded: [hf]`。
 - S2：只存 ID/标题/摘要片段与链接；不批量导出全文。
 - 评测集：GAIA gated / 不转发；TB2 Apache-2.0；τ、SWE-bench MIT；所有外部数据只进本地缓存，入库只放 manifest 与结果。
 - 本设计不构成法律意见；许可不确定时按最保守处理（只存链接与哈希）。
@@ -537,44 +556,44 @@ paper-watch ──▶ research/needs-repro ──▶ 最小复现（T0/T1，固�
 |---|---|---|---|---|
 | 09:00 | 周期启动 | 读 `feedback.py stats` + 未处理 `route/needs-human` issue + 昨日日报；把候选排进当日计划 | 当日候选清单 | 自动读，人定优先级 |
 | 白天 | 推进中 | agent 在 `harness-feedback` skill 触发时追加台账；用户新 issue 自动分流 | ledger / labels / comment | 写入自动，接受人工 |
-| 每小时 | 巡检 | 检查新增 `risk/security` / `severity/blocker`、日报失败、台账 corrupt；无证据推进按既有状态机记心跳 | 巡检记录 | 自动，异常升级 |
-| 18:00 | 汇总与决策 | 跑 mock 日报（真实评测仅在预算批准后）；合并 issue/评测/论文候选；处理 L2，上报 L3 | `daily.md` + 候选清单 + 决策项 | 半自动 |
-| 夜间 | 自主推进 | 若已批准：跑 T1/T2/T3 子集、论文抓取；产物只留 trial 分支；不自动开 PR/合并 | 评测报告 / paper-watch | 受预算与人审约束 |
+| 每小时 | 巡检 | 检查新增 `route/needs-human` + 评论里的安全/blocker、日报失败、台账 corrupt；无证据推进按既有状态机记心跳 | 巡检记录 | 自动，异常升级 |
+| 18:00 | 汇总与决策 | 跑 mock 日报；真实评测只在每周槽、10 USD 预算内跑；合并 issue/评测/论文候选；处理 L2 | `daily.md` + 候选清单 + 决策项 | 半自动 |
+| 夜间 | 自主推进 | 每周槽：跑 T1/T2/T3 子集、论文抓取；产物只留 trial 分支；不自动开 PR/合并 | 评测报告 / paper-watch | 受预算与人审约束 |
 | 次日 09:00 | 新周期 | 人审夜间结果；接受/驳回候选；把 accepted 转成 OpenSpec change | 新 change 或 dismiss | 人 |
 
 **与现有状态机的对应**：
 
 - 巡检「正常/疑似停滞/阻塞」沿用团队规范：连续 2 次无客观证据记疑似，3 次升级；本机制只提供客观证据（ledger 增长、日报成功、issue 处理），不另造状态。
-- 18:00 只处理 L2；L3（预算、配额、是否每日自动跑评测、标签范围）上报用户。
+- 18:00 只处理 L2；预算、配额、频率、标签范围已于 2026-12-16 由 L3 批准，不再每日上报；只有要放宽已批准值时才升级 L3。
 - 夜间产物不合并；第二天按 change 拆分。
 
 ---
 
 ## 11. 分阶段落地顺序
 
-### P0 · 骨架（本分支，已做）
+### P0 · 骨架（本分支，已做；对应 OpenSpec propose）
 
-- 设计文档（本文）；
+- 设计文档（本文）+ `scripts/feedback/policy.toml`（2026-12-16 已批准值）；
 - `harness-feedback` skill + `feedback.py`（agent/user 双渠道、去重、复发、状态）；
 - `docs/feedback/ledger.jsonl`；
-- issue 表单 + `triage_issue.py` + workflow 草案（默认 dry-run，workflow 里 `--apply` 只打标签/评论）；
-- `eval_daily.py`（mock 默认、`--from-reports` 分析、预算闸门、组件映射）；
+- issue 表单 + `triage_issue.py` + workflow（只加 `component/*` / `route/*`，只打标/评论）；
+- `eval_daily.py`（mock 默认、`--from-reports` 分析、10 USD/周预算闸门、30 trial/日配额、`--weekly-slot` 频率闸、组件映射）；
 - 自测：`scripts/feedback/tests/`。
-- **验收**：mock 日报跑通；反馈 3 次累计成候选；triage 安全类不候选；workflow 权限只有 issues write；不碰 `src/`。
+- **验收**：mock 日报跑通；反馈 3 次累计成候选；triage 只出两族标签且安全类不候选；workflow 权限只有 `contents: read` + `issues: write`；不碰 `src/`。
 
 ### P1 · 接入真实反馈（人审后）
 
-- 在 GitHub 启用 issue 表单与 workflow；人工确认标签创建；
+- 在 GitHub 启用 issue 表单与 workflow；人工确认标签创建；只启用 `component/*` 与 `route/*` 两族；
 - 18:00 汇总接入台账统计；
 - `import-issue` 常态化；
-- **验收**：10 条真实反馈入库；至少 1 个 fingerprint 跨渠道；triage 误分率可接受（人工抽检 20 条）。
+- **验收**：10 条真实反馈入库；至少 1 个 fingerprint 跨渠道；triage 误分率可接受（人工抽检 20 条）；无 `triage/accepted` 由 workflow 产生。
 
 ### P2 · 每日 mock 评测 + 每周真实评测
 
 - 每日 18:00 自动跑 T0 mock（仅 trial 分支产物）；
-- 每周在预算批准下跑 T1（n=3）+ T2；
+- **每周槽**在 10 USD/周、每日 ≤30 trial、`repeat` ≤3 内跑 T1（n=3）+ T2；
 - 失败归因 → `candidates.jsonl` → 候选；
-- **验收**：连续 2 周无漏跑；真实花费不超预算；至少 1 个评测候选被接受并修复。
+- **验收**：连续 2 周无漏跑；真实花费不超 10 USD/周；至少 1 个评测候选被接受并修复。
 
 ### P3 · 论文与外部评测
 
@@ -605,7 +624,7 @@ paper-watch ──▶ research/needs-repro ──▶ 最小复现（T0/T1，固�
 | arXiv 许可 | 元数据 CC0；PDF 再分发需版权方许可 | measured | 只存元数据/链接 |
 | S2 API 可达 | 2026-12-16 `graph/v1/paper/search` 返回 200 | measured | 可作补充源 |
 | S2 限流 | 官方：未认证共享 1000 RPS、可能限流；key 1 RPS | measured | 带 key、串行、退避 |
-| HF 直连 | 本机 `huggingface.co` TLS 失败；`hf-mirror.com` 同路径 200 | measured | 设计必须允许镜像/跳过 |
+| HF 直连 | 本机 `huggingface.co` TLS 失败；`hf-mirror.com` 同路径 200 | measured | 已批准走镜像；镜像不可用则跳过 |
 | HF Daily Papers 接口 | 官方 skill 文档：`GET /api/daily_papers`，参数 `p/limit/date/week/month/submitter/sort` | measured | 抓取字段确定 |
 | HF 限流具体数值 | 官方 rate limits 页本次 500 | guess | 不写死；按 1 req/s 保守 |
 | GitHub REST 未认证 | 本机 403 rate limit | measured | triage 必须用 Actions token |
@@ -617,7 +636,8 @@ paper-watch ──▶ research/needs-repro ──▶ 最小复现（T0/T1，固�
 | τ-bench 许可 | 仓库 `LICENSE` 为 MIT | measured | 可内网跑 |
 | SWE-bench 许可 | 仓库 `LICENSE` 为 MIT | measured | 可内网跑，但 Docker/16GB+ |
 | GAIA 访问 | 二手资料与既有仓库文档：HF gated、无正式 license、禁止转发 | inferred | 只本地缓存 + manifest；不入库 |
-| 真实模型成本 | 既有 TB2 n=3 记录：0.006–0.084 USD/trial | measured（历史） | 预算按 trial 数封顶 |
+| 真实模型成本 | 既有 TB2 n=3 记录：0.006–0.084 USD/trial | measured（历史） | 10 USD/周预算按 trial 数封顶 |
+| 已批准配置 | `scripts/feedback/policy.toml` 被 `common.load_policy()` 读取并由测试钉住 | measured | 预算/配额/频率/标签范围不可由 agent 自行放宽 |
 | 评测集内网可跑 | T0/T2 纯本地；T3/T4 需 Docker/缓存 | measured/inferred | 分层，不承诺全部日常可跑 |
 | 团队 trial 分支状态 | `origin/trial/agent-rd` 领先 main 1332、落后 1 | measured | 骨架从 main 拉分支，避免把 1332 个提交卷进 diff；是否 rebase 由团队定 |
 
@@ -629,13 +649,13 @@ paper-watch ──▶ research/needs-repro ──▶ 最小复现（T0/T1，固�
 |---|---|---|
 | agent 刷反馈凑数 | 候选噪声，浪费人的注意力 | 证据门槛 + 去重 + 同 session 配额（P1 加 `--max-per-session`）+ 18:00 人审 |
 | 用户 issue 注入 prompt | triage 执行恶意内容 | 分类器只做字符串匹配；不执行正文；评论模板转义；不调用模型 |
-| 自动标签误伤 | issue 被错误分流 | 安全/blocker 强制 `needs-human`；标签可人工覆盖；不自动关闭 |
+| 自动标签误伤 | issue 被错误分流 | 只加 `component/*` / `route/*`；安全/blocker 强制 `route/needs-human`；标签可人工覆盖；不自动关闭 |
 | 评测失败都算模型能力 | 错误修复方向 | `infra_error` 与任务失败分开；归因只作标签，不作根因 |
 | 评测域自嗨 | 只优化自己的题 | T2/T3 外部效度；held-out；论文方法必须复现 |
 | 预算失控 | 夜间真实评测烧钱 | `--budget-usd` 硬闸；每日/每周配额；超限即停 |
 | 台账污染 | 错误候选进入 propose | 只追加 + 证据 + 人接受；坏行跳过不重写 |
 | 自动合并 | 违反「合并权只在人」 | 权限最小化 + 分支保护 + 代码断言 + 单测 |
-| 论文幻觉 | 把摘要当结论 | 只存元数据；复现前 `research/needs-repro`；置信度标注 |
+| 论文幻觉 | 把摘要当结论 | 只存元数据；复现前 `route/needs-repro`；置信度标注 |
 | 外部数据许可 | 合规风险 | 只存链接/哈希；gated 数据不入库；不镜像 PDF |
 
 ---
@@ -646,16 +666,17 @@ paper-watch ──▶ research/needs-repro ──▶ 最小复现（T0/T1，固�
 
 | 文件 | 解决哪一问 |
 |---|---|
-| `docs/design/0001-harness-self-evolution-loop.md` | 总体设计、边界、冲突回答、可行性、阶段与 L3 |
+| `docs/design/0001-harness-self-evolution-loop.md` | 总体设计、边界、冲突回答、可行性、阶段与 L3 已批准值 |
+| `scripts/feedback/policy.toml` | 已批准配置：预算/配额/频率/标签/HF/台账/复现门槛 |
 | `.minihns/skills/harness-feedback/SKILL.md` | agent 何时/如何自报；不报什么；证据与记忆升级 |
-| `scripts/feedback/common.py` | 台账 schema、规范化、fingerprint、只追加读写 |
+| `scripts/feedback/common.py` | 台账 schema、policy 读取、规范化、fingerprint、只追加读写 |
 | `scripts/feedback/feedback.py` | agent/user 双渠道写入、去重、复发统计、状态、issue 导入 |
 | `docs/feedback/ledger.jsonl` | 只追加台账落点（首条记录由真实反馈产生） |
-| `.github/ISSUE_TEMPLATE/harness-feedback.yml` | 用户反馈入口（结构化字段） |
-| `scripts/feedback/triage_issue.py` | issue 分类维度、分流规则、评论模板、标签 ensure/apply |
-| `.github/workflows/issue-triage.yml` | 自动打标/评论的 workflow 草案（最小权限） |
-| `scripts/feedback/eval_daily.py` | 评测日报薄封装、组件映射、预算闸门、候选输出 |
-| `scripts/feedback/tests/` | 去重/复发/分流/日报的自测 |
+| `.github/ISSUE_TEMPLATE/harness-feedback.yml` | 用户反馈入口（结构化字段，不预设自动标签） |
+| `scripts/feedback/triage_issue.py` | issue 分类维度、分流规则、评论模板、只加 `component/*` / `route/*` |
+| `.github/workflows/issue-triage.yml` | 自动打标/评论（最小权限：`contents: read` + `issues: write`） |
+| `scripts/feedback/eval_daily.py` | 评测日报薄封装、组件映射、10 USD/周预算闸、30 trial/日配额、`--weekly-slot` |
+| `scripts/feedback/tests/` | 去重/复发/分流/日报/预算/策略的自测 |
 
 ### 14.2 运行命令
 
@@ -687,9 +708,15 @@ uv run --frozen python scripts/feedback/eval_daily.py --mode mock \
 
 # 6) 自测
 uv run --frozen pytest scripts/feedback/tests -q
+
+# 7) 每周 real（需 --weekly-slot；预算默认取本周剩余，不会超过 10 USD/周）
+uv run --frozen python scripts/feedback/eval_daily.py --mode real --weekly-slot \
+  --tasks fix-tests,cross-file-answer,long-context-audit \
+  --repeat 3 --provider <provider> --model <model> \
+  --budget-usd 10 --out docs/verification/eval/daily/<date>
 ```
 
-**P0 实测（2026-12-16）**：`16 passed`；`eval_daily --mode mock` 默认 5 个任务 `5/5` 成功、0 候选、0 降级；`harness-feedback` 被 `discover_skills` 识别为 `rank=100 source=project`；两个 YAML 文件通过 `yaml.safe_load`。本机必须带 `--frozen`：不带时 `uv` 会重新解析 `aiohttp>=3.14.5` 并失败（与本次改动无关，是环境索引问题）。
+**P0 实测（2026-12-16）**：`19 passed`；`eval_daily --mode mock` 默认 5 个任务 `5/5` 成功、0 候选、0 降级；`policy.toml` 的预算/配额/频率/标签/HF/台账值由测试钉住；`harness-feedback` 被 `discover_skills` 识别为 `rank=100 source=project`；两个 YAML 文件通过 `yaml.safe_load`。本机必须带 `--frozen`：不带时 `uv` 会重新解析 `aiohttp>=3.14.5` 并失败（与本次改动无关，是环境索引问题）。
 
 ### 14.3 本阶段明确不做
 
@@ -701,20 +728,20 @@ uv run --frozen pytest scripts/feedback/tests -q
 
 ---
 
-## 15. 需要用户拍板的 L3 事项
+## 15. 已批准的 L3 事项（生效日期：2026-12-16）
 
-| # | 决策 | 选项 | 推荐 | 代价/影响 |
-|---|---|---|---|---|
-| 1 | 真实评测预算 | A. 0（只 mock）；B. 10 USD/周；C. 30 USD/周 | **B** | 10 USD/周约可跑 30–100 个 TB2 级 trial（按历史 0.006–0.084 USD 估，`inferred`）；超支即停 |
-| 2 | 配额 | 每日 real trial 上限、`--repeat` 上限、并发、容器时长 | 每日 ≤30 trial；repeat ≤3；并发沿用 4/8；容器 ≤2h/周 | 配额越小越安全，但统计 CI 越宽 |
-| 3 | 是否允许每日自动跑评测 | A. 只 mock；B. mock 每日 + real 每周；C. real 每日 | **B** | real 每日会持续花钱且噪声大；每周 n=3 更稳 |
-| 4 | issue 自动打标范围 | A. 只打 `feedback/*`；B. 加 `component/*` 与 `route/*`；C. 再自动开候选 issue | **B** | C 会制造 issue 噪声；B 已足够让人筛选 |
-| 5 | 是否启用 workflow | A. 只保留草案；B. 启用 `issues: write` + 只打标/评论 | **B** | 需要确认仓库允许 Actions 写 issue；不涉及代码写权限 |
-| 6 | 论文源与镜像 | A. 只 arXiv；B. arXiv + S2 + HF（允许镜像/跳过） | **B** | HF 直连在本机不可用；镜像可用但需人确认合规 |
-| 7 | 台账入库位置 | A. `docs/feedback/ledger.jsonl`（入库）；B. 只存本地/缓存 | **A** | 入库便于审计与跨会话；需接受台账增长与 PR 冲突（用只追加 + 分段文件缓解） |
-| 8 | 候选接受权 | A. 只有用户；B. 用户 + 团队助理 L2 | **A**（本阶段） | 守住「合并权只在人」；L2 可在 P2 后再议 |
+| # | 决策 | 已批准值 | 配置/硬闸 |
+|---|---|---|---|
+| 1 | 真实评测预算 | **10 USD/周** | `policy.toml [budget]`；`eval_daily._run` 按本周剩余收紧 `--budget-usd`；超限即停并写 `degraded: budget_exceeded`；`budget.json` 记周/日花费 |
+| 2 | 配额 | 每日 real trial ≤30；`repeat` ≤3；并发 4–8；容器 ≤2h/周 | `policy.toml [quota]`；`eval_daily._run` 校验 daily/repeat；host 4/8；容器 adapter 后续读取 |
+| 3 | 评测频率 | mock 每日 + real 每周 | `policy.toml [frequency]`；real 必须 `--weekly-slot`；18:00 只跑 mock |
+| 4 | issue 自动打标 | 只加 `component/*` 与 `route/*`，只打标/评论 | `policy.toml [issue_triage]`；`triage_issue` 标签断言；workflow `contents: read` + `issues: write` |
+| 5 | `triage/accepted` | 仍只能由人加 | `policy.toml [issue_triage].human_only_labels`；`triage_issue` 断言禁止 |
+| 6 | 其他默认 | HF 走镜像；台账入库；论文源每日抓取但只存元数据/链接；复现前只能 `route/needs-repro` | `policy.toml [ledger]/[sources]/[research]` |
 
-**默认保守侧**：以上未获答复时，只跑 mock、只写台账、只保留 workflow 草案，不启用真实评测、不启用自动打标。
+**未获新裁决前不得放宽**：预算、配额、频率、自动标签范围任一放宽都视为违反本设计；要改必须由人重新裁决并更新 `policy.toml` 与本表。
+
+**默认保守侧（仅适用于未覆盖的新问题）**：只跑 mock、只写台账、只打 `component/*` / `route/*`、不自动接受、不自动合并。
 
 ---
 

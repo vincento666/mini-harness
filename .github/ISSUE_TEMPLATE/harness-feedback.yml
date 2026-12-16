@@ -1,7 +1,6 @@
 name: Harness 反馈
 description: 报告 mini-harness 自身（内核/脚手架/评测/流程）的问题或建议；不处理你的业务代码问题。
 title: "[feedback] "
-labels: ["feedback/user"]
 body:
   - type: markdown
     attributes:

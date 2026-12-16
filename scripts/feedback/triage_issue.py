@@ -22,31 +22,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common
 
 COMMENT_MARKER = "<!-- harness-triage:v1 -->"
-ALLOWED_LABELS = frozenset(
-    {
-        "feedback/user",
-        "feedback/agent",
-        "feedback/eval",
-        "feedback/paper",
-        "layer/kernel",
-        "layer/scaffold",
-        "layer/eval",
-        "layer/process",
-        "route/candidate",
-        "route/needs-human",
-        "route/out-of-scope",
-        "research/needs-repro",
-        "risk/security",
-        "severity/blocker",
-    }
+POLICY = common.load_policy()
+AUTO_LABEL_PREFIXES = tuple(
+    str(item) for item in POLICY["issue_triage"]["auto_labels"]
+)
+HUMAN_ONLY_LABELS = frozenset(
+    str(item) for item in POLICY["issue_triage"]["human_only_labels"]
 )
 LABEL_COLORS = {
-    "feedback": "1d76db",
-    "layer": "5319e7",
+    "component": "5319e7",
     "route": "0e8a16",
-    "research": "fbca04",
-    "risk": "b60205",
-    "severity": "d93f0b",
 }
 SECURITY_WORDS = (
     "密钥",
@@ -90,6 +75,14 @@ COMPONENT_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 def _contains(text: str, words: tuple[str, ...]) -> bool:
     lowered = text.lower()
     return any(word.lower() in lowered for word in words)
+
+
+def _allowed_label(label: str) -> bool:
+    for prefix in AUTO_LABEL_PREFIXES:
+        stem = prefix[:-1] if prefix.endswith("*") else prefix
+        if label.startswith(stem):
+            return True
+    return False
 
 
 def _component(text: str) -> str:
@@ -172,38 +165,28 @@ def classify(title: str, body: str, labels: list[str] | None = None) -> dict[str
     else:
         route = "candidate"
 
-    plan_labels = {
-        "feedback/agent" if "feedback/agent" in labels else "feedback/user",
-        f"layer/{layer}"
-        if layer in {"kernel", "scaffold", "eval", "process"}
-        else "layer/scaffold",
-    }
+    plan_labels: set[str] = set()
     if component != "unknown":
         plan_labels.add(f"component/{component}")
-    if route == "candidate":
-        plan_labels.add("route/candidate")
-    elif route == "out-of-scope":
-        plan_labels.add("route/out-of-scope")
-    elif route == "needs-repro":
-        plan_labels.add("research/needs-repro")
-    else:
-        plan_labels.add("route/needs-human")
-    if security:
-        plan_labels.add("risk/security")
-    if severity == "blocker":
-        plan_labels.add("severity/blocker")
+    route_label = {
+        "candidate": "route/candidate",
+        "out-of-scope": "route/out-of-scope",
+        "needs-repro": "route/needs-repro",
+        "needs-human": "route/needs-human",
+    }[route]
+    plan_labels.add(route_label)
 
-    unknown = sorted(
-        label
-        for label in plan_labels
-        if label not in ALLOWED_LABELS
-        and not (label.startswith("component/") and label.split("/", 1)[1] in common.COMPONENTS)
-    )
+    unknown = sorted(label for label in plan_labels if not _allowed_label(label))
     if unknown:
         raise AssertionError(f"未登记的标签：{unknown}")
-    if "triage/accepted" in plan_labels:
+    if plan_labels & HUMAN_ONLY_LABELS:
         raise AssertionError("workflow 不得自动接受候选")
 
+    source = (
+        "agent-feedback"
+        if _contains(text, ("代 agent", "agent 反馈", "agent自报"))
+        else "user-feedback"
+    )
     fingerprint = common.fingerprint(layer, component, f"{title} {body}"[:400])
     reason = _reason(component, security, severity, out_of_scope, research, route)
     return {
@@ -211,7 +194,7 @@ def classify(title: str, body: str, labels: list[str] | None = None) -> dict[str
         "title": _clean(title, 120),
         "fingerprint": fingerprint,
         "dimensions": {
-            "source": "agent-feedback" if "feedback/agent" in labels else "user-feedback",
+            "source": source,
             "layer": layer,
             "component": component,
             "kind": kind,
