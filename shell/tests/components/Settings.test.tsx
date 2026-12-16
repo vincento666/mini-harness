@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
-import NewSessionPanel from "../../src/components/NewSessionPanel";
 import SessionCanvas from "../../src/components/SessionCanvas";
 import SettingsPanel from "../../src/components/SettingsPanel";
 import type { EventRecord } from "../../src/core/events";
@@ -40,7 +39,7 @@ describe("SettingsPanel", () => {
     useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS) });
   });
 
-  it("四组齐全；宿主状态缺字段为 —，approval_timeout_seconds=0 显示无限", () => {
+  it("长期配置三组齐全；不再有宿主/会话状态组", () => {
     useAppStore.setState({
       settings: settingsWith(),
       health: {
@@ -59,10 +58,12 @@ describe("SettingsPanel", () => {
     expect(screen.getByTestId("settings-profiles")).toBeInTheDocument();
     expect(screen.getByTestId("settings-defaults")).toBeInTheDocument();
     expect(screen.getByTestId("settings-display")).toBeInTheDocument();
-    expect(screen.getByTestId("host-protocol")).toHaveTextContent("1");
-    expect(screen.getByTestId("host-features")).toHaveTextContent("http-stream");
-    expect(screen.getByTestId("host-approval-timeout")).toHaveTextContent("无限");
-    expect(screen.getByTestId("host-max-sessions")).toHaveTextContent("4");
+    expect(screen.getByTestId("settings-notifications")).toBeInTheDocument();
+    expect(screen.queryByTestId("settings-host")).toBeNull();
+    expect(screen.queryByTestId("host-protocol")).toBeNull();
+    expect(screen.queryByTestId("defaults-max-steps")).toBeNull();
+    expect(screen.queryByTestId("defaults-window")).toBeNull();
+    expect(screen.queryByTestId("defaults-reserve")).toBeNull();
   });
 
   it("主题切换只写 localStorage，不发请求", () => {
@@ -175,23 +176,11 @@ describe("SettingsPanel", () => {
   });
 });
 
-describe("新建面板预填与自动折叠", () => {
+describe("画布折叠", () => {
   afterEach(() => {
     cleanup();
     localStorage.clear();
     useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), currentSessionId: null });
-  });
-
-  it("无工作区时按全局默认 settings 预填", () => {
-    useAppStore.setState({ settings: settingsWith() });
-    render(<NewSessionPanel onClose={() => {}} />);
-    expect(screen.getByTestId("field-provider")).toHaveValue("openrouter");
-    expect(screen.getByTestId("field-model")).toHaveValue("qwen/q");
-    expect(screen.getByTestId("field-base_url")).toHaveValue("https://openrouter.ai/api/v1");
-    expect(screen.getByTestId("field-api_key_env")).toHaveValue("OPENROUTER_API_KEY");
-    expect(screen.getByTestId("field-workspace")).toHaveValue("/w");
-    expect(screen.getByTestId("field-window")).toHaveValue("128000");
-    expect(screen.getByTestId("preset-readonly")).toHaveAttribute("data-active", "true");
   });
 
   it("画布按轮折叠，与设置里的显示偏好无关", () => {

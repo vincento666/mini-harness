@@ -612,7 +612,7 @@ export const useAppStore = create<AppState>((set, get) => {
     set((state) => {
       const errors = { ...state.workspaceErrors };
       delete errors[key];
-      return { workspaceErrors: errors };
+      return { workspaceErrors: errors, createError: null };
     });
     const workspace =
       workspaceId === null
@@ -634,9 +634,13 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       const classified = classifyCreateError(messageOf(error));
       if (classified.code === "INVALID_ARGUMENT") {
-        set((state) => ({
-          workspaceErrors: { ...state.workspaceErrors, [key]: classified.human },
-        }));
+        if (workspaceId === null) {
+          set({ createError: classified.human });
+        } else {
+          set((state) => ({
+            workspaceErrors: { ...state.workspaceErrors, [key]: classified.human },
+          }));
+        }
       } else {
         set({ createError: classified.human });
       }

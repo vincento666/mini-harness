@@ -7,7 +7,6 @@ import { useAppStore } from "../stores/app";
 import Dialog from "./Dialog";
 import Icon from "./icons";
 import IconButton from "./IconButton";
-import NewSessionPanel from "./NewSessionPanel";
 import NewWorkspacePanel from "./NewWorkspacePanel";
 import Popover from "./Popover";
 import SettingsPanel from "./SettingsPanel";
@@ -37,6 +36,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const sessions = useAppStore((state) => state.sessions);
   const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
   const sessionsError = useAppStore((state) => state.sessionsError);
+  const createError = useAppStore((state) => state.createError);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const projection = useAppStore((state) => state.projection);
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
@@ -52,7 +52,6 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const updateWorkspace = useAppStore((state) => state.updateWorkspace);
   const removeWorkspace = useAppStore((state) => state.removeWorkspace);
 
-  const [panelOpen, setPanelOpen] = useState(false);
   const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -128,13 +127,6 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           />
           <IconButton
             dense
-            label="自定义新建会话"
-            icon="edit"
-            testId="new-session-custom"
-            onClick={() => setPanelOpen((value) => !value)}
-          />
-          <IconButton
-            dense
             label="新建分组"
             icon="folder-plus"
             testId="new-workspace-open"
@@ -153,6 +145,11 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       {sessionsError !== null ? (
         <p data-testid="sessions-error" className="px-3 py-2 text-xs text-red-400">
           {sessionsError}
+        </p>
+      ) : null}
+      {createError !== null ? (
+        <p data-testid="create-error" className="px-3 py-2 text-xs text-red-400">
+          {createError}
         </p>
       ) : null}
 
@@ -208,14 +205,6 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
 
                 {ungrouped ? null : (
                   <span data-popover-anchor className="hidden shrink-0 items-center gap-1 group-hover:flex">
-                    <IconButton
-                      dense
-                      label={`在「${group.title}」新建会话`}
-                      icon="plus"
-                      testId={`new-session-in-${group.key}`}
-                      disabled={error !== null}
-                      onClick={() => createIn(group.key)}
-                    />
                     <IconButton
                       dense
                       label={`「${group.title}」分组菜单`}
@@ -530,15 +519,6 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           );
         })}
 
-      {panelOpen ? (
-        <Dialog
-          labelId="new-session-title"
-          testId="new-session-dialog"
-          onClose={() => setPanelOpen(false)}
-        >
-          <NewSessionPanel onClose={() => setPanelOpen(false)} />
-        </Dialog>
-      ) : null}
       {workspacePanelOpen ? (
         <Dialog
           labelId="new-workspace-title"

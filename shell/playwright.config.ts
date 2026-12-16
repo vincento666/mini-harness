@@ -14,6 +14,7 @@ export default defineConfig({
     /model-switch\.spec\.ts/,
     /permission-switch\.spec\.ts/,
     /resume-on-open\.spec\.ts/,
+    /start-onboarding\.spec\.ts/,
     // 视觉审计只产出截图（写 docs/verification），不进默认门禁。
     /visual-audit\.spec\.ts/,
   ],

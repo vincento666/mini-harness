@@ -347,14 +347,12 @@ describe("工作区分组与组头", () => {
     expect(header).not.toHaveAttribute("aria-expanded");
   });
 
-  it("工作区组头有「＋」与「…」，可访问名与 title 非空", () => {
+  it("工作区组头只有「…」菜单，可访问名与 title 非空", () => {
     seedWorkspaces();
     useAppStore.setState({ sessions: [], sessionsLoaded: true });
     render(<SessionSidebar />);
 
-    const add = screen.getByTestId("new-session-in-w1");
-    expect(add.getAttribute("aria-label")).toBeTruthy();
-    expect(add.getAttribute("title")).toBe(add.getAttribute("aria-label"));
+    expect(screen.queryByTestId("new-session-in-w1")).toBeNull();
     const menu = screen.getByTestId("workspace-menu-w1");
     expect(menu.getAttribute("aria-label")).toBeTruthy();
     expect(menu.getAttribute("title")).toBe(menu.getAttribute("aria-label"));
@@ -362,9 +360,13 @@ describe("工作区分组与组头", () => {
 });
 
 describe("零表单新建与显示更多", () => {
-  it("顶部「新会话」未选中工作区时请求体无 workspace", async () => {
+  it("顶部「新会话」未选中工作区且未配默认目录时请求体无 workspace", async () => {
     seedWorkspaces();
-    useAppStore.setState({ sessions: [], sessionsLoaded: true });
+    useAppStore.setState({
+      sessions: [],
+      sessionsLoaded: true,
+      settings: { ...useAppStore.getState().settings, defaults: { preset: "standard" } },
+    });
     render(<SessionSidebar />);
 
     fireEvent.click(screen.getByTestId("new-session-open"));
@@ -373,6 +375,33 @@ describe("零表单新建与显示更多", () => {
     const body = spies.requestCreateSession.mock.calls[0]?.[0] as Record<string, unknown>;
     expect("workspace" in body).toBe(false);
     expect(screen.queryByTestId("new-session-panel")).toBeNull();
+  });
+
+  it("未分组新建使用 settings.defaults.workspace", async () => {
+    seedWorkspaces();
+    useAppStore.setState({
+      sessions: [],
+      sessionsLoaded: true,
+      settings: {
+        ...useAppStore.getState().settings,
+        defaults: { preset: "standard", workspace: "/w/default" },
+      },
+    });
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByTestId("new-session-open"));
+
+    await waitFor(() => expect(spies.requestCreateSession).toHaveBeenCalledTimes(1));
+    const body = spies.requestCreateSession.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(body.workspace).toBe("/w/default");
+  });
+
+  it("新建失败在标题行下显示 create-error", async () => {
+    seedWorkspaces();
+    useAppStore.setState({ sessions: [], sessionsLoaded: true, createError: "INVALID_ARGUMENT: 不行" });
+    render(<SessionSidebar />);
+
+    expect(screen.getByTestId("create-error")).toHaveTextContent("INVALID_ARGUMENT");
   });
 
   it("顶部「新会话」选中有工作区时 body 含 workspace=<path>", async () => {
@@ -387,12 +416,14 @@ describe("零表单新建与显示更多", () => {
     expect(body.workspace).toBe("/w/b");
   });
 
-  it("组头「＋」新建该工作区会话并把选中态切过去", async () => {
+  it("新建会话只有顶部唯一入口，组头不再有「＋」", async () => {
     seedWorkspaces();
     useAppStore.setState({ sessions: [], sessionsLoaded: true });
     render(<SessionSidebar />);
 
-    fireEvent.click(screen.getByTestId("new-session-in-w1"));
+    expect(screen.queryByTestId("new-session-in-w1")).toBeNull();
+    fireEvent.click(screen.getByTestId("workspace-select-w1"));
+    fireEvent.click(screen.getByTestId("new-session-open"));
 
     await waitFor(() => expect(spies.requestCreateSession).toHaveBeenCalledTimes(1));
     const body = spies.requestCreateSession.mock.calls[0]?.[0] as Record<string, unknown>;

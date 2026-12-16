@@ -25,12 +25,14 @@ function Field({
   value,
   onChange,
   type = "text",
+  placeholder,
 }: {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
+  placeholder?: string;
 }) {
   return (
     <label className="block space-y-1">
@@ -39,6 +41,7 @@ function Field({
         data-testid={id}
         type={type}
         value={value}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs focus:border-line-strong"
       />
@@ -49,7 +52,6 @@ function Field({
 export default function SettingsPanel() {
   const settings = useAppStore((state) => state.settings);
   const updateSettings = useAppStore((state) => state.updateSettings);
-  const health = useAppStore((state) => state.health);
 
   const save = (next: Settings): void => updateSettings(next);
 
@@ -93,21 +95,6 @@ export default function SettingsPanel() {
     save({ ...settings, profiles: settings.profiles.filter((_profile, at) => at !== index) });
   };
 
-  const setNumber = (key: "max_steps" | "window" | "reserve", raw: string): void => {
-    const defaults = { ...settings.defaults };
-    const parsed = Number(raw);
-    if (raw.trim() === "") delete defaults[key];
-    else if (Number.isInteger(parsed) && parsed > 0) defaults[key] = parsed;
-    else return;
-    save({ ...settings, defaults });
-  };
-
-  const caps = health?.capabilities;
-  const show = (value: unknown): string =>
-    value === undefined || value === null ? "—" : String(value);
-  const approvalTimeout =
-    caps?.approval_timeout_seconds === 0 ? "无限" : show(caps?.approval_timeout_seconds);
-
   const [permission, setPermission] = useState<PermissionState>(() => notificationPermission());
   useEffect(() => {
     setPermission(notificationPermission());
@@ -145,7 +132,8 @@ export default function SettingsPanel() {
       <h2 id="settings-title" className="text-sm font-medium">设置</h2>
 
       <section data-testid="settings-profiles" className="space-y-2">
-        <h3 className="text-xs font-medium text-fg-secondary">模型组合档案</h3>
+        <h3 className="text-xs font-medium text-fg-secondary">模型服务</h3>
+        <p className="text-xs text-fg-muted">第一条是默认 provider / 模型；新建会话时使用。</p>
         {settings.profiles.map((profile, index) => (
           <div
             key={`${profile.name}-${index}`}
@@ -199,7 +187,7 @@ export default function SettingsPanel() {
       </section>
 
       <section data-testid="settings-defaults" className="space-y-2">
-        <h3 className="text-xs font-medium text-fg-secondary">新建默认值</h3>
+        <h3 className="text-xs font-medium text-fg-secondary">新会话默认值</h3>
         <div className="flex gap-1">
           {PRESETS.map(([value, label]) => (
             <button
@@ -219,26 +207,9 @@ export default function SettingsPanel() {
           ))}
         </div>
         <Field
-          id="defaults-max-steps"
-          label="max_steps"
-          value={settings.defaults.max_steps === undefined ? "" : String(settings.defaults.max_steps)}
-          onChange={(value) => setNumber("max_steps", value)}
-        />
-        <Field
-          id="defaults-window"
-          label="window"
-          value={settings.defaults.window === undefined ? "" : String(settings.defaults.window)}
-          onChange={(value) => setNumber("window", value)}
-        />
-        <Field
-          id="defaults-reserve"
-          label="reserve"
-          value={settings.defaults.reserve === undefined ? "" : String(settings.defaults.reserve)}
-          onChange={(value) => setNumber("reserve", value)}
-        />
-        <Field
           id="defaults-workspace"
           label="workspace"
+          placeholder="空 = 宿主按会话自动生成"
           value={settings.defaults.workspace ?? ""}
           onChange={(value) => {
             const defaults = { ...settings.defaults };
@@ -319,17 +290,6 @@ export default function SettingsPanel() {
         {permission === "unsupported" ? (
           <p className="text-xs text-fg-muted">当前浏览器不支持通知 API。</p>
         ) : null}
-      </section>
-
-      <section data-testid="settings-host" className="space-y-1 text-xs text-fg-muted">
-        <h3 className="text-xs font-medium text-fg-secondary">宿主状态</h3>
-        <div data-testid="host-protocol">protocol: {show(health?.protocol)}</div>
-        <div data-testid="host-features">features: {health?.features === undefined ? "—" : health.features.join(", ") || "—"}</div>
-        <div data-testid="host-max-sessions">max_sessions: {show(caps?.max_sessions)}</div>
-        <div data-testid="host-queue-depth">queue_depth: {show(caps?.queue_depth)}</div>
-        <div data-testid="host-approval-timeout">approval_timeout_seconds: {approvalTimeout}</div>
-        <div data-testid="host-allow-danger">allow_danger_full_access: {show(caps?.allow_danger_full_access)}</div>
-        <div data-testid="host-allow-auto">allow_auto_approval: {show(caps?.allow_auto_approval)}</div>
       </section>
     </div>
   );

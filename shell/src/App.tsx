@@ -3,8 +3,10 @@ import Composer from "./components/Composer";
 import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
 import SessionSidebar from "./components/SessionSidebar";
+import StartDialog from "./components/StartDialog";
 import TodoDock from "./components/TodoDock";
 import TokenModal from "./components/TokenModal";
+import { isProviderConfigured } from "./core/provider-presets";
 import { applyTheme, watchSystemTheme } from "./runtime/theme";
 import { useAppStore } from "./stores/app";
 
@@ -12,6 +14,9 @@ export default function App() {
   const phase = useAppStore((state) => state.phase);
   const health = useAppStore((state) => state.health);
   const error = useAppStore((state) => state.error);
+  const sessions = useAppStore((state) => state.sessions);
+  const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
+  const settings = useAppStore((state) => state.settings);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const lastSeq = useAppStore((state) => state.projection.lastSeq);
   const following = useAppStore((state) => state.following);
@@ -28,6 +33,8 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** 窄屏左栏默认收起；宽屏下该状态不生效（类名只在 max-[719px] 生效）。 */
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  /** 本轮已跳过启动引导；配置 provider 后 `needsStart` 自然为 false。 */
+  const [startDismissed, setStartDismissed] = useState(false);
 
   useEffect(() => {
     applyTheme(theme);
@@ -103,8 +110,16 @@ export default function App() {
     );
   }
 
+  // 首次启动（无会话）且还没配置 provider：先给引导，不让用户面对空表单。
+  const needsStart =
+    !startDismissed &&
+    sessionsLoaded &&
+    sessions.length === 0 &&
+    !isProviderConfigured(settings.profiles);
+
   return (
     <div data-testid="app-ready" className="relative flex h-screen bg-surface text-fg">
+      {needsStart ? <StartDialog onClose={() => setStartDismissed(true)} /> : null}
       {sidebarOpen ? (
         <button
           type="button"

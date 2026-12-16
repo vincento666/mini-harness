@@ -118,7 +118,8 @@ function firstNumber(...values: Array<number | undefined>): number | undefined {
 
 /**
  * 两级解析：工作区 `defaults` → 全局默认 `Settings` → 宿主默认（不传键）。
- * 目标为 null（「未分组」）时不生成 `workspace` 键。
+ * 目标为 null（「未分组」）时用 `settings.defaults.workspace`；它也没配才不生成
+ * `workspace` 键（宿主按会话自动生成目录）。
  */
 export function planSessionBody(
   workspace: Workspace | null,
@@ -158,7 +159,12 @@ export function planSessionBody(
   if (maxSteps !== undefined) body.max_steps = maxSteps;
   if (windowSize !== undefined) body["window"] = windowSize;
   if (reserve !== undefined) body.reserve = reserve;
-  if (workspace !== null) body.workspace = workspace.path;
+  if (workspace !== null) {
+    body.workspace = workspace.path;
+  } else {
+    const fallback = normalizePath(settings.defaults.workspace ?? "");
+    if (fallback !== null) body.workspace = fallback;
+  }
   return { body, fallbackReason };
 }
 

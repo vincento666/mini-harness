@@ -19,7 +19,7 @@
 
 ### Requirement: 创建会话记录宿主入口
 
-`POST /sessions` SHALL 用请求体里的设置创建会话，写一条 `session/start`，其 `entry` 为 `host`、`prompt` 为空串，并返回 `201` 与 `{session_id, cursor}`；设置非法、缺必需项或配置失败 SHALL 是 `400` 且不创建日志，鉴权失败 SHALL 是 `401`。
+`POST /sessions` SHALL 用请求体里的设置创建会话，写一条 `session/start`，其 `entry` 为 `host`、`prompt` 为空串，并返回 `201` 与 `{session_id, cursor}`；设置非法、缺必需项或配置失败 SHALL 是 `400` 且不创建日志，鉴权失败 SHALL 是 `401`。请求体 SHALL 只接受 `workspace` / `provider` / `fixture` / `base_url` / `model` / `api_key_env` / `proxy` / `append_system_prompt` / `sandbox` / `approval` / `max_steps` / `window` / `reserve` 这些键；`session_id` 与其它未知键 SHALL 是 `400 INVALID_ARGUMENT`、`detail` 指出该键，且 MUST NOT 创建日志——会话 id 只由宿主生成，客户端 MUST NOT 指定。
 
 #### Scenario: 创建一个空闲会话
 
@@ -30,6 +30,11 @@
 
 - **WHEN** 请求体选 `deepseek` 且 `DEEPSEEK_API_KEY` 未设
 - **THEN** 返回 400，`error.code` 为 `INVALID_ARGUMENT`，会话目录里没有新日志
+
+#### Scenario: 客户端不能指定 session_id
+
+- **WHEN** 带 Bearer token 向 `POST /sessions` 发送 `{"session_id": "<32 位十六进制>"}`
+- **THEN** 返回 400，`error.code` 为 `INVALID_ARGUMENT`，`detail` 指出 `session_id` 不是可接受的设置；会话目录里没有新日志，`GET /health` 的 `protocol` 仍是 `1`
 
 ### Requirement: danger-full-access 要服务器显式允许
 
