@@ -1,0 +1,94 @@
+{
+  "visual1214": {
+    "dialog": {
+      "x": 327,
+      "y": 208,
+      "w": 560,
+      "h": 484
+    },
+    "close": {
+      "x": 846,
+      "y": 225,
+      "w": 24,
+      "h": 24
+    },
+    "closeStyle": {
+      "borderRadius": "8px",
+      "background": "rgba(0, 0, 0, 0)",
+      "outline": "rgb(102, 102, 102) none 3px"
+    },
+    "closeHover": "rgb(240, 240, 240)",
+    "focusRing": {
+      "focused": true,
+      "focusVisible": true,
+      "outline": "2px solid rgb(102, 102, 102)",
+      "outlineOffset": "2px"
+    },
+    "chevronBefore": {
+      "ariaExpanded": "false",
+      "width": "16",
+      "height": "16",
+      "strokeWidth": "1.5",
+      "transform": "none",
+      "class": "transition-transform duration-100 "
+    },
+    "chevronAfter": {
+      "ariaExpanded": "true",
+      "transform": "matrix(0, 1, -1, 0, 0, 0)",
+      "class": "transition-transform duration-100 rotate-90",
+      "advancedVisible": 1,
+      "advancedText": "base_url 写死为 https://api.deepseek.com（预设不带自定义端点） proxy（空则直连）"
+    }
+  },
+  "presetTokenMarker": "sk-uat-preset-1a27d603494",
+  "trace": {
+    "frames": 134,
+    "firstSeen": {
+      "provider-form": 50,
+      "start-dialog": 50,
+      "app-start": 50,
+      "app-ready": 120,
+      "provider-models": 5321
+    },
+    "framesWithoutFormOrModels": 0,
+    "checkingSeen": false,
+    "tokenModalSeen": false,
+    "startDialogSeen": true
+  },
+  "modelsStage": {
+    "source": "拉取不到模型列表，已回落静态列表，可直接保存",
+    "detail": "模型列表拉取失败：ConnectTimeout，已回落静态列表",
+    "options": [
+      "deepseek-chat",
+      "deepseek-reasoner"
+    ]
+  },
+  "afterSave": {
+    "pickedModel": "deepseek-reasoner",
+    "startDialog": 0,
+    "tokenModal": 0,
+    "localStorage": "{\"minihns.web.token\":\"uat-web-token-0123456789abcdef0123\",\"shell:settings:1\":\"{\\\"profiles\\\":[],\\\"defaults\\\":{\\\"preset\\\":\\\"standard\\\"},\\\"display\\\":{\\\"theme\\\":\\\"system\\\",\\\"showCodes\\\":false},\\\"notifications\\\":{\\\"enabled\\\":true},\\\"default_provider_id\\\":\\\"a8e357144b9e\\\"}\"}",
+    "passwordInputs": 0,
+    "inputValues": []
+  },
+  "providersApi": {
+    "status": 200,
+    "body": {
+      "providers": [
+        {
+          "id": "a8e357144b9e",
+          "mode": "preset",
+          "preset": "deepseek",
+          "provider": "deepseek",
+          "base_url": "https://api.deepseek.com",
+          "model": "deepseek-reasoner",
+          "proxy": "",
+          "has_token": true,
+          "default": true
+        }
+      ],
+      "default_provider_id": "a8e357144b9e"
+    }
+  },
+  "localHasToken": false
+}

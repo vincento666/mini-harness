@@ -1,0 +1,82 @@
+{
+  "firstOpenNoToken": {
+    "startDialog": 1,
+    "tokenModal": 0,
+    "overlayClass": "fixed inset-0 z-dialog flex items-center justify-center bg-black/50",
+    "overlayBackground": "rgba(0, 0, 0, 0.5)",
+    "backdropFilter": "none",
+    "webkitBackdropFilter": null,
+    "backdropPresent": true,
+    "backdropSidebarWidth": "240px",
+    "hasSessionIdText": true,
+    "bodyPreview": "连接模型服务 保存为默认 provider / model；之后可在设置里修改。会话 ID 由宿主生成，这里不需要填。 预设 自定义 预设 DeepSeek OpenRouter OpenAI 自定义（OpenAI 兼容） 端点 https://api.deepseek.com token 宿主访问令牌 高级 token 只保存在宿主（0600 文件），不写 localStorage、不进日志、不回显。 保存并开始 稍后 会话 暂无会话",
+    "hostTokenField": 1
+  },
+  "skeleton": {
+    "sidebar": {
+      "x": 0,
+      "y": 0,
+      "w": 240,
+      "h": 900
+    },
+    "sidebarHeader": {
+      "x": 0,
+      "y": 0,
+      "w": 239,
+      "h": 29
+    },
+    "mainHeader": {
+      "x": 240,
+      "y": 0,
+      "w": 158,
+      "h": 40
+    },
+    "skeletonText": "会话 暂无会话 未分组 选择或新建一个会话"
+  },
+  "firstOpen720": {
+    "dialog": {
+      "x": 80,
+      "y": 208,
+      "w": 560,
+      "h": 484
+    },
+    "viewport": {
+      "w": 720,
+      "h": 900
+    },
+    "scrollWidth": 720,
+    "clientWidth": 720,
+    "overlayBackground": "rgba(0, 0, 0, 0.5)",
+    "backdropFilter": "none"
+  },
+  "appLayout": {
+    "sidebar": {
+      "x": 0,
+      "y": 0,
+      "w": 240,
+      "h": 900
+    },
+    "sidebarHeader": {
+      "x": 0,
+      "y": 0,
+      "w": 239,
+      "h": 33
+    },
+    "sidebarText": "会话 暂无会话 未分组",
+    "startDialogCount": 0,
+    "tokenModalCount": 0
+  },
+  "noProviderCreate": {
+    "createError": "宿主拒绝了这次创建请求：--provider mock 需要 --fixture 指向 JSON 数组",
+    "sessionsError": null,
+    "appReady": 1,
+    "canvas": "选择或新建一个会话",
+    "newSessionDialog": 0,
+    "responses": [
+      {
+        "status": 400,
+        "body": "{\"error\": {\"code\": \"INVALID_ARGUMENT\", \"detail\": \"--provider mock \\u9700\\u8981 --fixture \\u6307\\u5411 JSON \\u6570\\u7ec4\"}}"
+      }
+    ]
+  }
+}

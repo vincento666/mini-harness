@@ -1,0 +1,77 @@
+{
+  "posts": [
+    {
+      "path": "/api/providers",
+      "body": {
+        "id": "a8e357144b9e",
+        "mode": "preset",
+        "preset": "deepseek",
+        "model": "deepseek-chat"
+      }
+    },
+    {
+      "path": "/api/providers/a8e357144b9e/models",
+      "body": null
+    },
+    {
+      "path": "/api/providers",
+      "body": {
+        "id": "a8e357144b9e",
+        "mode": "preset",
+        "preset": "deepseek",
+        "model": "deepseek-chat"
+      }
+    },
+    {
+      "path": "/api/providers",
+      "body": {
+        "id": "a8e357144b9e",
+        "mode": "preset",
+        "preset": "custom",
+        "model": "deepseek-chat",
+        "token": "sk-uat-deadend-2"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "status": 200,
+      "body": "{\"provider\": {\"id\": \"a8e357144b9e\", \"mode\": \"preset\", \"preset\": \"deepseek\", \"provider\": \"deepseek\", \"base_url\": \"https://api.deepseek.com\", \"model\": \"deepseek-chat\", \"proxy\": \"\", \"has_token\": true, \"default\": true}, \"default_provider_id\": \"a8e357144b9e\"}"
+    },
+    {
+      "status": 200,
+      "body": "{\"provider\": {\"id\": \"a8e357144b9e\", \"mode\": \"preset\", \"preset\": \"deepseek\", \"provider\": \"deepseek\", \"base_url\": \"https://api.deepseek.com\", \"model\": \"deepseek-chat\", \"proxy\": \"\", \"has_token\": true, \"default\": true}, \"default_provider_id\": \"a8e357144b9e\"}"
+    },
+    {
+      "status": 400,
+      "body": "{\"error\": {\"code\": \"INVALID_ARGUMENT\", \"detail\": \"preset \\u53ea\\u63a5\\u53d7 deepseek / openai / openrouter\\uff0c\\u6536\\u5230 'custom'\"}}"
+    }
+  ],
+  "before": [
+    "DeepSeek 已保存 token https://api.deepseek.com · deepseek-chat 默认 编辑 删除",
+    "自定义端点 已保存 token http://127.0.0.1:19431/v1 · stub-model-2 设为默认 编辑 删除"
+  ],
+  "formBefore": {
+    "preset": "deepseek",
+    "endpoint": "端点 https://api.deepseek.com",
+    "tokenPlaceholder": "已保存在宿主，留空即沿用",
+    "modelInputs": 0,
+    "modePreset": "true"
+  },
+  "modelsStage": {
+    "options": [
+      "deepseek-chat",
+      "deepseek-reasoner"
+    ],
+    "selected": "deepseek-chat"
+  },
+  "after": [
+    "DeepSeek 已保存 token https://api.deepseek.com · deepseek-chat 默认 编辑 删除",
+    "自定义端点 已保存 token http://127.0.0.1:19431/v1 · stub-model-2 设为默认 编辑 删除"
+  ],
+  "customPresetForm": {
+    "endpoint": "端点 ",
+    "advancedText": "预设 自定义 预设 DeepSeek OpenRouter OpenAI 自定义（OpenAI 兼容） 端点 token 高级 token 只保存在宿主（0600 文件），不写 localStorage、不进日志、不回显。 保存"
+  },
+  "deadendError": "保存失败"
+}

@@ -1,0 +1,50 @@
+{
+  "posts": [
+    {
+      "id": "a8e357144b9e",
+      "mode": "preset",
+      "preset": "deepseek",
+      "model": "deepseek-reasoner"
+    },
+    {
+      "id": "a8e357144b9e",
+      "mode": "preset",
+      "preset": "deepseek",
+      "model": "deepseek-reasoner"
+    }
+  ],
+  "before": {
+    "id": "a8e357144b9e",
+    "mode": "preset",
+    "preset": "deepseek",
+    "provider": "deepseek",
+    "base_url": "https://api.deepseek.com",
+    "model": "deepseek-reasoner",
+    "proxy": "",
+    "has_token": true,
+    "default": true
+  },
+  "tokenBoxBefore": {
+    "value": "",
+    "placeholder": "已保存在宿主，留空即沿用"
+  },
+  "stage": {
+    "selected": "deepseek-reasoner",
+    "options": [
+      "deepseek-chat",
+      "deepseek-reasoner"
+    ]
+  },
+  "after": {
+    "id": "a8e357144b9e",
+    "mode": "preset",
+    "preset": "deepseek",
+    "provider": "deepseek",
+    "base_url": "https://api.deepseek.com",
+    "model": "deepseek-reasoner",
+    "proxy": "",
+    "has_token": true,
+    "default": true
+  },
+  "passwordInputsAfter": 0
+}

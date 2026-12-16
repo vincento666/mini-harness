@@ -1,0 +1,99 @@
+{
+  "settingsOpen": {
+    "rows": 1,
+    "tokenState": "已保存 token",
+    "passwordInputs": 0,
+    "rowText": "DeepSeek 已保存 token https://api.deepseek.com · deepseek-reasoner 默认 编辑 删除",
+    "settingsText": "设置 模型服务 默认 provider 供新建会话使用；token 只保存在宿主，这里不回显。 DeepSeek 已保存 token https://api.deepseek.com · deepseek-reasoner 默认 编辑 删除 添加模型服务 新会话默认值 标准 只读 完全访问 workspace 对话显示 显示原始状态码（调试） 主题 跟随系统 浅色 深色 通知 桌面通知（页面不在最前时提醒审批、问答与轮结束） 权限：待授权 请求权限"
+  },
+  "editState": {
+    "tokenValue": "",
+    "tokenPlaceholder": "已保存在宿主，留空即沿用",
+    "presetValue": "deepseek",
+    "endpoint": "端点 https://api.deepseek.com",
+    "mode": "true",
+    "passwordInputs": 1
+  },
+  "exclusiveToCustom": {
+    "baseUrl": "",
+    "model": "",
+    "token": "",
+    "presetSelect": 0
+  },
+  "exclusiveBackToPreset": {
+    "baseUrlInputs": 0,
+    "modelInputs": 0,
+    "token": ""
+  },
+  "exclusiveRoundTrip": {
+    "baseUrl": "",
+    "model": ""
+  },
+  "presetSwitch": {
+    "endpoint": "端点 https://openrouter.ai/api/v1",
+    "token": ""
+  },
+  "blankTokenModels": {
+    "source": "拉取不到模型列表，已回落静态列表，可直接保存",
+    "options": [
+      "deepseek-chat",
+      "deepseek-reasoner"
+    ]
+  },
+  "afterBlankSave": {
+    "providers": [
+      {
+        "id": "a8e357144b9e",
+        "mode": "preset",
+        "preset": "deepseek",
+        "provider": "deepseek",
+        "base_url": "https://api.deepseek.com",
+        "model": "deepseek-chat",
+        "proxy": "",
+        "has_token": true,
+        "default": true
+      }
+    ],
+    "default_provider_id": "a8e357144b9e"
+  },
+  "customModels": {
+    "source": "模型列表来自端点 /models",
+    "detail": null,
+    "options": [
+      "stub-model",
+      "stub-model-2"
+    ]
+  },
+  "afterCustomSave": {
+    "providers": [
+      {
+        "id": "a8e357144b9e",
+        "mode": "preset",
+        "preset": "deepseek",
+        "provider": "deepseek",
+        "base_url": "https://api.deepseek.com",
+        "model": "deepseek-chat",
+        "proxy": "",
+        "has_token": true,
+        "default": true
+      },
+      {
+        "id": "665f73b4d99f",
+        "mode": "custom",
+        "preset": "",
+        "provider": "openai",
+        "base_url": "http://127.0.0.1:19431/v1",
+        "model": "stub-model-2",
+        "proxy": "",
+        "has_token": true,
+        "default": false
+      }
+    ],
+    "default_provider_id": "a8e357144b9e"
+  },
+  "localStorage": "{\"minihns.web.token\":\"uat-web-token-0123456789abcdef0123\",\"shell:settings:1\":\"{\\\"profiles\\\":[],\\\"defaults\\\":{\\\"preset\\\":\\\"standard\\\"},\\\"display\\\":{\\\"theme\\\":\\\"system\\\",\\\"showCodes\\\":false},\\\"notifications\\\":{\\\"enabled\\\":true},\\\"default_provider_id\\\":\\\"a8e357144b9e\\\"}\"}",
+  "presetCustomOption": {
+    "endpoint": "端点 ",
+    "error": "保存失败"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "hostDefault": "a8e357144b9e",
+  "guide": 0,
+  "createSession": {
+    "requests": [
+      {
+        "sandbox": "workspace-write",
+        "approval": "ask",
+        "provider_id": "a8e357144b9e"
+      }
+    ],
+    "createError": null,
+    "canvas": true,
+    "sessionItems": 1,
+    "bodyHasToken": false
+  },
+  "narrow": {
+    "scrollWidth": 721,
+    "clientWidth": 720
+  }
+}

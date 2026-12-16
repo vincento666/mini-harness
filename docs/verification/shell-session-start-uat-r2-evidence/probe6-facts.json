@@ -1,0 +1,62 @@
+{
+  "guideFields": {
+    "fields": [
+      {
+        "testid": "provider-preset",
+        "name": null,
+        "id": null,
+        "type": null,
+        "placeholder": null
+      },
+      {
+        "testid": "provider-token",
+        "name": null,
+        "id": null,
+        "type": "password",
+        "placeholder": "只填 token，不填环境变量名"
+      }
+    ],
+    "sessionIdLike": [],
+    "uuidLikeValues": [],
+    "text": "连接模型服务 保存为默认 provider / model；之后可在设置里修改。会话 ID 由宿主生成，这里不需要填。 预设 自定义 预设 DeepSeek OpenRouter OpenAI 自定义（OpenAI 兼容） 端点 https://api.deepseek.com token 高级 token 只保存在宿主（0600 文件），不写 localStorage、不进日志、不回显。 保存并开始 稍后"
+  },
+  "entries": {
+    "newSessionOpen": 1,
+    "headerButtons": [
+      "new-session-open",
+      "new-workspace-open",
+      "settings-open"
+    ],
+    "headerIconCount": 3,
+    "groupAddButtons": 1,
+    "groupAddCandidates": [
+      [
+        "workspace-select-ungrouped"
+      ]
+    ],
+    "newSessionDialogs": 0
+  },
+  "createSession": {
+    "requests": [
+      {
+        "sandbox": "workspace-write",
+        "approval": "ask"
+      }
+    ],
+    "createError": "宿主拒绝了这次创建请求：--provider mock 需要 --fixture 指向 JSON 数组",
+    "canvas": false,
+    "sessionItems": 0
+  },
+  "narrow": {
+    "scrollWidth": 721,
+    "clientWidth": 720,
+    "sidebarVisible": true,
+    "sidebarToggle": 1,
+    "canvasVisible": true,
+    "intro": "会话 宿主拒绝了这次创建请求：--provider mock 需要 --fixture 指向 JSON 数组 暂无会话 未分组"
+  },
+  "tokenAcrossPreset": {
+    "token": "sk-draft-typed",
+    "endpoint": "端点 https://openrouter.ai/api/v1"
+  }
+}
