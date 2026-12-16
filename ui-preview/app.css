@@ -683,3 +683,13 @@ details.advanced .advanced-body { padding: 0 12px 12px; display: flex; flex-dire
 @container (max-width: 430px) {
   .chip-label { display: none; }
 }
+
+/* 空会话门户：问候语 + 居中 composer */
+.canvas.portal-canvas { display: flex; align-items: center; justify-content: center; }
+.canvas.portal-canvas .canvas-inner { width: 100%; }
+.portal { width: 100%; padding: 24px 0 32px; }
+.portal-greeting { margin-bottom: 24px; text-align: center; }
+.portal-title { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; color: var(--label-primary); }
+.portal-sub { margin: 8px 0 0; font-size: 14px; line-height: 24px; color: var(--label-secondary); }
+.portal .composer-dock { width: 100%; padding: 0; background: none; }
+.portal-hint { margin: 12px 0 0; font-size: 12px; line-height: 20px; color: var(--label-caption); text-align: center; }
