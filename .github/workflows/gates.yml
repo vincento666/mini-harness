@@ -1,24 +1,44 @@
-# M3 的门禁矩阵（D11）：AGENTS.md「命令」一节的那四道，在 `windows-latest` 与 `ubuntu-latest`
-# 上各跑一遍，两端分别报告、不合并——平台专属分支在两端各有一半本来就跑不到（D9）。
+# M3 的门禁矩阵（D11）：AGENTS.md「命令」一节的那四道，在 `ubuntu-latest` / `windows-latest` /
+# `macos-latest` 上各跑一遍，三端分别报告、不合并——平台专属分支在另一端本来就跑不到（D9）。
 # 这里没有任何 secret，也不引用 secret：密钥只走环境变量，openai 的 seam ⑥ 判据连的是
 # 测试自己起的本地假端点（`tests/test_cli_provider.py`）。
+#
+# 触发面（2026-12-16 减噪）：只留 `main` 推送、PR 与手动触发。`change/**` 与 `trial/**` 的 push
+# 不再触发——分支推送由该分支的 PR 事件覆盖，一次推送不再同时跑 push 与 pull_request 两套。
 name: gates
 
 on:
   push:
-    branches: [main, "change/**"]
+    branches: [main]
   pull_request:
+    # 草稿 PR 的每次同步不跑（draft 门在 job 的 if 里）；转 ready_for_review 时补跑一次。
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+
+# 同一 ref 上的新推送取消上一次没跑完的门禁：叠跑只重复烧 runner，不增加事实。
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   gates:
+    # draft PR 不跑。`push: main` 与 `workflow_dispatch` 没有 pull_request 载荷，用事件名显式放行，
+    # 不依赖 `null == false` 的宽松比较（那种写法可读性差，改错一个字符就静默跳过全部三端）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     strategy:
-      # 一端红不要把另一端也取消：两端各自的缺口是两条独立的事实。
+      # 一端红不要把另一端也取消：三端各自的缺口是三条独立的事实。
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        include:
+          # Windows 的收树 / 子进程判据更慢，20 分钟不够时放宽到 30；不要用「不管这端的超时」省时间。
+          - os: windows-latest
+            timeout: 30
+          - os: ubuntu-latest
+            timeout: 20
+          - os: macos-latest
+            timeout: 20
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,12 +53,46 @@ jobs:
       - name: 装依赖（照 uv.lock，不重新解析）
         run: uv sync --frozen
 
+      # `--os-write-deny` 在 Linux 上的真行为判据要走 `LinuxBwrapWriteDeny`，它需要 bubblewrap；
+      # 装上之前那几条 `skipif(not BWRAP)` 是跳过而不是通过。装不上/起不来时 pytest 会真红，不遮。
+      - name: 装 bubblewrap（Linux 写拒绝后端）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          bwrap --version
+
       # coverage 的三步不可拆：seam ⑥ 是真实子进程，每个子进程各写一份 partial 数据文件。
       - name: 清空旧 partial
         run: uv run coverage erase
 
+      # 失败时把「哪些用例红了」写进步骤摘要，同时把 pytest 的退出码原样透出：不包 `|| true`、
+      # 不设 `continue-on-error`——红就是红，`--tb=no` 只是把长 traceback 留在完整日志里。
       - name: pytest 全量（seam ⑥ 的子进程也记账）
-        run: uv run coverage run -m pytest -q
+        shell: bash
+        run: |
+          set -o pipefail
+          set +e
+          uv run coverage run -m pytest -q --tb=no -rf 2>&1 | tee pytest.log
+          status=$?
+          set -e
+          {
+            echo "### pytest（${{ matrix.os }}）— exit ${status}"
+            echo
+            echo "**红了的用例（\`--tb=no -rf\` 的短摘要）**"
+            echo
+            echo '```'
+            grep -E '^(FAILED|ERROR)' pytest.log || echo '（没有 FAILED / ERROR 行）'
+            echo '```'
+            echo
+            echo "**统计**"
+            echo
+            echo '```'
+            grep -E '(passed|failed|error|skipped|deselected).* in [0-9.]+s' pytest.log | tail -n 1 ||
+              echo '（没有统计行）'
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          exit "${status}"
 
       - name: coverage combine
         run: uv run coverage combine
@@ -46,9 +100,9 @@ jobs:
       - name: 覆盖率地板
         run: uv run coverage report --fail-under=94
 
-      # 两端分别报告（task 7.3）：这一端的 `TOTAL` 写进步骤摘要，也发成一条 annotation，
-      # 这样「Windows 端多少、Linux 端多少」是两条可读的事实，不是一个合并数字。
-      - name: 覆盖率两端分别报告
+      # 三端分别报告（task 7.3）：这一端的 `TOTAL` 写进步骤摘要，也发成一条 annotation，
+      # 这样「Windows 端多少、Linux 端多少、macOS 端多少」是三条可读的事实，不是一个合并数字。
+      - name: 覆盖率三端分别报告
         shell: bash
         run: |
           line=$(uv run coverage report --fail-under=94 | grep '^TOTAL')
