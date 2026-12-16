@@ -50,23 +50,19 @@ afterEach(() => {
 });
 
 describe("侧栏标题行与浮窗", () => {
-  it("标题行恰有四个图标按钮，底部不再有文字入口", () => {
+  it("标题行恰有三个图标按钮，底部不再有文字入口", () => {
     seed();
     render(<SessionSidebar />);
 
     const header = screen.getByTestId("sidebar-header");
     const buttons = within(header).getAllByRole("button");
-    expect(buttons).toHaveLength(4);
-    for (const testId of [
-      "new-session-open",
-      "new-session-custom",
-      "new-workspace-open",
-      "settings-open",
-    ]) {
+    expect(buttons).toHaveLength(3);
+    for (const testId of ["new-session-open", "new-workspace-open", "settings-open"]) {
       const button = within(header).getByTestId(testId);
       expect(button.getAttribute("aria-label")).toBeTruthy();
       expect(button.getAttribute("title")).toBeTruthy();
     }
+    expect(within(header).queryByTestId("new-session-custom")).toBeNull();
     expect(screen.queryByText("新建工作区")).toBeNull();
     expect(screen.queryByText("设置")).toBeNull();
   });
@@ -130,19 +126,9 @@ describe("侧栏标题行与浮窗", () => {
     expect(Object.keys(within(dialog).getAllByRole("button").filter(b => b.getAttribute("data-testid") === "settings-close"))).toHaveLength(0);
   });
 
-  it("自定义新建与新建分组都进浮窗", () => {
+  it("新建分组进浮窗", () => {
     seed();
     render(<SessionSidebar />);
-
-    fireEvent.click(screen.getByTestId("new-session-custom"));
-    expect(
-      within(screen.getByRole("dialog")).getByTestId("new-session-panel"),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByTestId("new-session-dialog")).toBe(screen.getByRole("dialog"));
-    expect(screen.getByTestId("new-session-panel").className).toBe("space-y-3");
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(screen.getByTestId("new-workspace-open"));
     expect(

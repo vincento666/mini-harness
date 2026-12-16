@@ -57,26 +57,27 @@ test("工作区零表单新建、选中态刷新保留、移除只解绑", async
   await page.goto("/");
   await expect(page.getByTestId("app-ready")).toBeVisible();
 
-  // 建工作区：零工作区时面板内联「先建工作区」。
-  await page.getByTestId("new-session-custom").click();
+  // 建工作区：标题行「新建分组」浮窗，零工作区也能直接建。
+  await page.getByTestId("new-workspace-open").click();
   await expect(page.getByTestId("new-workspace-panel")).toBeVisible();
   await page.getByTestId("new-workspace-path").fill(workspace);
   await page.getByTestId("new-workspace-title").fill("工作区A");
   await page.getByTestId("new-workspace-submit").click();
-  await page.getByTestId("new-session-panel").getByText("取消").click();
+  await expect(page.getByTestId("new-workspace-dialog")).toHaveCount(0);
 
   const group = page
     .getByTestId("session-group")
     .filter({ has: page.getByTitle(workspace) });
   await expect(group).toBeVisible();
 
-  // 组头「＋」零输入新建：请求体带 workspace，进入会话且 composer 获得焦点。
+  // 唯一入口：先选工作区，再点顶部「新建会话」，请求体带 workspace。
+  await group.getByTitle(workspace).click();
   const first = await createdAfter(page, async () => {
-    await group.hover();
-    await group.locator('[data-testid^="new-session-in-"]').click();
+    await page.getByTestId("new-session-open").click();
   });
   expect(bodies.at(-1)?.workspace).toBe(workspace);
   await expect(page.getByTestId("composer-input")).toBeFocused();
+  await expect(group.locator('[data-testid^="new-session-in-"]')).toHaveCount(0);
 
   // 选中态跨刷新保留（点组头已把 lastSelectedWorkspaceId 落盘）。
   await group.getByTitle(workspace).click();

@@ -20,12 +20,15 @@ import {
   type WorkspaceDefaults,
   type WorkspaceState,
 } from "../core/workspaces";
+import { isProviderConfigured } from "../core/provider-presets";
 import {
   connectLiveSession,
   fetchHistoryRecords,
   listCommands,
+  listProviders,
   listSessions,
   loadSnapshot,
+  removeProvider as removeProviderRequest,
   replayHistory,
   requestAnswer,
   requestApproval,
@@ -33,10 +36,13 @@ import {
   requestCommand,
   requestCreateSession,
   requestDeleteSession,
+  requestProviderModels,
   requestResume,
   requestSendMessage,
   requestSwitchModel,
   requestSwitchPermission,
+  saveProvider as saveProviderRequest,
+  setProviderDefault,
   type SwitchModelResponse,
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
@@ -52,7 +58,15 @@ import {
   writeToken,
 } from "../runtime/http";
 import { loadRightRail, loadSettings, loadWorkspaces, saveRightRail, saveSettings, saveWorkspaces, type RightRailTab, type Settings } from "../runtime/prefs";
-import type { CommandEntry, CreateSessionBody, Health, SessionEntry } from "../runtime/types";
+import type {
+  CommandEntry,
+  CreateSessionBody,
+  Health,
+  ProviderInput,
+  ProviderModelsResponse,
+  ProviderView,
+  SessionEntry,
+} from "../runtime/types";
 
 export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "error";
 
@@ -112,6 +126,10 @@ interface AppState {
   /** 首次列表请求是否已有结果（成功或失败）；用于区分「加载中」与「确实为空」。 */
   sessionsLoaded: boolean;
   sessionsError: string | null;
+  /** 宿主侧 provider（token 只有 `has_token`）；启动引导与设置都读这一份。 */
+  providers: ProviderView[];
+  providersLoaded: boolean;
+  providersError: string | null;
   currentSessionId: string | null;
   createError: string | null;
   projection: ProjectionState;
@@ -182,6 +200,11 @@ interface AppState {
   submitToken: (token: string) => Promise<void>;
   loadSessions: () => Promise<void>;
   watchSessions: () => () => void;
+  loadProviders: () => Promise<void>;
+  saveProvider: (input: ProviderInput) => Promise<ProviderView | null>;
+  removeProvider: (providerId: string) => Promise<boolean>;
+  fetchProviderModels: (providerId: string) => Promise<ProviderModelsResponse | null>;
+  useProvider: (providerId: string, model?: string) => Promise<ProviderView | null>;
   selectSession: (sessionId: string | null) => void;
   createSession: (body: CreateSessionBody) => Promise<boolean>;
   deleteSession: (sessionId: string) => Promise<boolean>;
@@ -420,6 +443,9 @@ export const useAppStore = create<AppState>((set, get) => {
   sessions: [],
   sessionsLoaded: false,
   sessionsError: null,
+  providers: [],
+  providersLoaded: false,
+  providersError: null,
   currentSessionId: null,
   createError: null,
   projection: initialProjection,
@@ -513,6 +539,111 @@ export const useAppStore = create<AppState>((set, get) => {
 
   watchSessions() {
     return watchSessionPolling(() => void get().loadSessions());
+  },
+
+  async loadProviders() {
+    try {
+      const listed = await listProviders();
+      set({
+        providers: Array.isArray(listed.providers) ? listed.providers : [],
+        providersLoaded: true,
+        providersError: null,
+      });
+      // 换浏览器 / 清缓存后 localStorage 里没有默认 provider：宿主有默认记录就吸收它，
+      // 否则新建会话不带 provider_id，会落到宿主的 mock 默认并返回技术性 400。
+      const settings = get().settings;
+      if (
+        settings.default_provider_id === undefined &&
+        !isProviderConfigured(settings.profiles) &&
+        listed.default_provider_id !== null
+      ) {
+        get().updateSettings({ ...settings, default_provider_id: listed.default_provider_id });
+      }
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      set({ providersLoaded: true, providersError: messageOf(error) });
+    }
+  },
+
+  async saveProvider(input) {
+    set({ providersError: null });
+    try {
+      const saved = await saveProviderRequest(input);
+      await get().loadProviders();
+      // 第一条 provider 自动成为默认：把 id 记进设置，新建会话就引用它。
+      const settings = get().settings;
+      if (settings.default_provider_id === undefined && saved.default_provider_id !== null) {
+        get().updateSettings({ ...settings, default_provider_id: saved.default_provider_id });
+      }
+      return saved.provider;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return null;
+      }
+      set({ providersError: messageOf(error) });
+      return null;
+    }
+  },
+
+  async removeProvider(providerId) {
+    try {
+      await removeProviderRequest(providerId);
+      const settings = get().settings;
+      if (settings.default_provider_id === providerId) {
+        const next: Settings = { ...settings };
+        delete next.default_provider_id;
+        get().updateSettings(next);
+      }
+      await get().loadProviders();
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ providersError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async fetchProviderModels(providerId) {
+    try {
+      const listed = await requestProviderModels(providerId);
+      await get().loadProviders();
+      return listed;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return null;
+      }
+      set({ providersError: messageOf(error) });
+      return null;
+    }
+  },
+
+  async useProvider(providerId, model) {
+    try {
+      const saved = await setProviderDefault(providerId, model);
+      get().updateSettings({ ...get().settings, default_provider_id: providerId });
+      await get().loadProviders();
+      return saved.provider;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return null;
+      }
+      set({ providersError: messageOf(error) });
+      return null;
+    }
   },
 
   selectSession(sessionId) {
@@ -612,13 +743,18 @@ export const useAppStore = create<AppState>((set, get) => {
     set((state) => {
       const errors = { ...state.workspaceErrors };
       delete errors[key];
-      return { workspaceErrors: errors };
+      return { workspaceErrors: errors, createError: null };
     });
     const workspace =
       workspaceId === null
         ? null
         : get().workspaceState.workspaces.find((item) => item.id === workspaceId) ?? null;
     const plan = planSessionBody(workspace, get().settings, get().health?.capabilities ?? null);
+    // 请求体里没有任何 provider：宿主的默认 provider 是 mock，缺 fixture 时会回
+    // `--provider mock 需要 --fixture` 这类技术错误。失败原因换成可读的引导，
+    // 但请求照发——宿主也可能用启动参数配好了默认 provider。
+    const planHasProvider =
+      plan.body.provider_id !== undefined || plan.body.provider !== undefined;
     try {
       const created = await requestCreateSession(plan.body);
       enterCreatedSession(created.session_id);
@@ -633,12 +769,23 @@ export const useAppStore = create<AppState>((set, get) => {
         return false;
       }
       const classified = classifyCreateError(messageOf(error));
+      const raw = messageOf(error);
+      // 请求体里没有任何 provider 且宿主回的是 mock 缺 fixture：这是「还没配模型服务」，
+      // 不该把 `--provider mock 需要 --fixture` 原样抛给用户，换成能行动的引导。
+      const human =
+        !planHasProvider && /--provider mock 需要 --fixture/.test(raw)
+          ? "还没有配置模型服务：先点「配置模型服务」添加一个模型服务"
+          : classified.human;
       if (classified.code === "INVALID_ARGUMENT") {
-        set((state) => ({
-          workspaceErrors: { ...state.workspaceErrors, [key]: classified.human },
-        }));
+        if (workspaceId === null) {
+          set({ createError: human });
+        } else {
+          set((state) => ({
+            workspaceErrors: { ...state.workspaceErrors, [key]: human },
+          }));
+        }
       } else {
-        set({ createError: classified.human });
+        set({ createError: human });
       }
       return false;
     }

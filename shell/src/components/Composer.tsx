@@ -19,7 +19,7 @@ import UsageBar from "./UsageBar";
 
 /** 模型与权限共用的 chip：28px、无边框、16px 图标（对齐 DSH 的 composer 触发器）。 */
 const CHIP_CLASS =
-  "flex h-7 items-center gap-1 rounded px-2 text-[13px] font-medium text-fg-secondary hover:bg-surface-hover disabled:opacity-40";
+  "flex h-7 items-center gap-1 rounded px-2 text-13 font-medium text-fg-secondary hover:bg-surface-hover disabled:opacity-40";
 
 const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
   { mode: "readonly", icon: "shield" },
@@ -27,7 +27,7 @@ const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
   { mode: "full", icon: "unlock" },
 ];
 
-const FULL_REASON = "完全访问需要宿主启动 --allow-danger-full-access 与 --allow-auto-approval";
+const FULL_REASON = "完全访问未开放，需要服务端开启相应权限";
 
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
@@ -431,7 +431,7 @@ export default function Composer() {
         {slashOpen ? (
           <div
             data-testid="slash-panel"
-            className="absolute bottom-full left-0 mb-2 w-80 rounded border border-line-strong bg-surface-raised p-1 shadow"
+            className="absolute bottom-full left-0 mb-2 w-80 rounded border border-line-strong bg-surface-raised p-1 shadow-float"
           >
             {commandsError !== null ? (
               <p className="px-2 py-1 text-xs text-red-400">{commandsError}</p>
@@ -463,9 +463,9 @@ export default function Composer() {
         {atOpen ? (
           <div
             data-testid="at-hint"
-            className="absolute bottom-full left-0 mb-2 max-w-sm rounded border border-line-strong bg-surface-raised px-2 py-1 text-xs text-fg-secondary shadow"
+            className="absolute bottom-full left-0 mb-2 max-w-sm rounded border border-line-strong bg-surface-raised px-2 py-1 text-xs text-fg-secondary shadow-float"
           >
-            输入工作区内相对路径，模型会用 read 读取
+            输入工作区内相对路径，模型会读取该文件
           </div>
         ) : null}
         <textarea
@@ -595,7 +595,7 @@ export default function Composer() {
                 );
               })}
               {fullAllowed ? null : (
-                <p data-testid="permission-full-reason" className="px-2 py-1 text-[11px] text-fg-muted">
+                <p data-testid="permission-full-reason" className="px-2 py-1 text-11 text-fg-muted">
                   {FULL_REASON}
                 </p>
               )}
@@ -652,7 +652,7 @@ export default function Composer() {
                   <p data-testid="model-current" className="text-fg-secondary">
                     {modelLabel}
                   </p>
-                  <p className="text-fg-muted">到设置里添加模型配置</p>
+                  <p className="text-fg-muted">到设置里配置模型服务</p>
                 </div>
               ) : null}
               {options.map((option) => (

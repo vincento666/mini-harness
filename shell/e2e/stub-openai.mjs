@@ -13,10 +13,24 @@ const completion = {
   usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
 };
 
+// `/models` 只用于启动引导的「拉模型列表」：Bearer 不校验，回两条固定模型。
+const models = {
+  object: "list",
+  data: [
+    { id: "stub-model", object: "model" },
+    { id: "stub-model-2", object: "model" },
+  ],
+};
+
 const server = createServer((request, response) => {
   if (request.method === "GET" && request.url === "/health") {
     response.writeHead(200, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (request.method === "GET" && request.url === "/v1/models") {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(models));
     return;
   }
   if (request.method === "POST" && request.url === "/v1/chat/completions") {

@@ -54,9 +54,9 @@ export default function RightRail() {
     <aside
       data-testid="right-rail"
       data-collapsed={!open}
-      className={`flex shrink-0 flex-col border-l border-neutral-800 bg-neutral-950 p-2 ${
+      className={`flex shrink-0 flex-col border-l border-neutral-800 bg-surface p-2 ${
         open
-          ? "w-80 max-[999px]:absolute max-[999px]:inset-y-0 max-[999px]:right-0 max-[999px]:z-30 max-[999px]:shadow-xl"
+          ? "w-80 max-[999px]:absolute max-[999px]:inset-y-0 max-[999px]:right-0 max-[999px]:z-drawer max-[999px]:shadow-panel"
           : "w-10"
       }`}
     >
@@ -78,7 +78,7 @@ export default function RightRail() {
                 aria-selected={tab === item}
                 onClick={() => setRightRailTab(item)}
                 className={`rounded px-2 py-0.5 text-xs ${
-                  tab === item ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+                  tab === item ? "bg-neutral-800 text-fg" : "text-neutral-500"
                 }`}
               >
                 {TAB_LABELS[item]}
@@ -128,7 +128,7 @@ export default function RightRail() {
                         data-testid={`tool-tab-${item}`}
                         aria-selected={detailTab === item}
                         className={`rounded px-2 py-0.5 text-xs ${
-                          detailTab === item ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+                          detailTab === item ? "bg-neutral-800 text-fg" : "text-neutral-500"
                         }`}
                         onClick={() => setDetailTab(item)}
                       >

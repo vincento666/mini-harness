@@ -16,6 +16,8 @@ interface IconButtonProps {
   shape?: "square" | "circle";
   expanded?: boolean;
   testId?: string;
+  /** 追加的类名（只影响外形，不改语义）。 */
+  className?: string;
 }
 
 export default function IconButton({
@@ -30,6 +32,7 @@ export default function IconButton({
   expanded,
   shape = "square",
   testId,
+  className = "",
 }: IconButtonProps) {
   const geometry = dense ? "h-6 w-6" : "h-8 w-8";
   const palette = {
@@ -51,7 +54,7 @@ export default function IconButton({
       onClick={onClick}
       className={`inline-flex shrink-0 items-center justify-center ${shape === "circle" ? "rounded-full" : "rounded"} ${geometry} ${toneClass} ${
         expanded === true ? "bg-surface-hover text-fg" : ""
-      }`}
+      } ${className}`}
     >
       <Icon name={icon} />
     </button>

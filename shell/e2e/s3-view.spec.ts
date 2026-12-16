@@ -106,23 +106,17 @@ test("S3 只读会话：记忆、计量、压缩、context、轨迹与回放", a
   expect(requests.filter((url) => url.includes("/artifacts"))).toEqual([]);
 });
 
-test("S3 设置预填与主题切换零主题请求", async ({ page }) => {
+test("S3 设置保留长期配置与主题切换零主题请求", async ({ page }) => {
   await page.addInitScript(
     ([key, value]) => localStorage.setItem(key, value),
     [SETTINGS_KEY, JSON.stringify(SETTINGS)] as const,
   );
   await page.goto("/");
 
-  // 新建面板从设置预填。
-  await page.getByTestId("new-session-custom").click();
-  await expect(page.getByTestId("field-provider")).toHaveValue("openrouter");
-  await expect(page.getByTestId("field-model")).toHaveValue("qwen/q");
-  await expect(page.getByTestId("field-api_key_env")).toHaveValue("OPENROUTER_API_KEY");
-  await expect(page.getByTestId("field-window")).toHaveValue("128000");
-  await expect(page.getByTestId("preset-readonly")).toHaveAttribute("data-active", "true");
-  // 自定义新建在浮窗里：先关掉，遮罩会拦住后续点击。
-  await page.getByTestId("dialog-close").click();
-  await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
+  // 已配置 provider：启动引导不出现；自定义新建入口已删除。
+  await expect(page.getByTestId("app-ready")).toBeVisible();
+  await expect(page.getByTestId("start-dialog")).toHaveCount(0);
+  await expect(page.getByTestId("new-session-custom")).toHaveCount(0);
 
   // 主题切换只改根属性与 CSS 变量，不产生主题请求；「自动折叠」开关与偏好键已退役。
   const during: string[] = [];
@@ -138,7 +132,8 @@ test("S3 设置预填与主题切换零主题请求", async ({ page }) => {
   expect(dark).not.toBe(light);
   const stored = await page.evaluate(() => localStorage.getItem("shell:settings:1"));
   expect(stored).not.toContain("autoCollapse");
-  expect(dark).toBe("rgb(10, 10, 10)");
+  // 暗色画布取 DSH 蓝灰 #151517（审计 P0，2026-12-16），不再是纯灰 #0a0a0a。
+  expect(dark).toBe("rgb(21, 21, 23)");
   expect(light).toBe("rgb(255, 255, 255)");
   expect(during.filter((url) => url.includes("/api/") && !url.includes("/api/sessions"))).toEqual([]);
 });

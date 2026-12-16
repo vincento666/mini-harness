@@ -425,7 +425,7 @@ describe("Composer takeover", () => {
     render(<Composer />);
     fireEvent.click(await screen.findByTestId("model-select"));
     expect(screen.getByTestId("model-current")).toHaveTextContent("mock");
-    expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里添加模型配置");
+    expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里配置模型服务");
     expect(screen.queryAllByTestId("model-option")).toHaveLength(0);
 
     cleanup();

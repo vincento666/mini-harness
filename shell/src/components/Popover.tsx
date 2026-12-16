@@ -66,7 +66,7 @@ export default function Popover({
       role="menu"
       data-testid={testId}
       style={{ position: "fixed", left, top, zIndex: 40 }}
-      className="min-w-40 rounded-lg border border-line bg-surface-raised p-1 shadow-xl"
+      className="min-w-40 rounded-lg border border-line bg-surface-raised p-1 shadow-panel"
     >
       {children}
     </div>

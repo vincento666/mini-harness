@@ -3,16 +3,62 @@ import Composer from "./components/Composer";
 import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
 import SessionSidebar from "./components/SessionSidebar";
+import StartDialog from "./components/StartDialog";
 import TodoDock from "./components/TodoDock";
 import TokenModal from "./components/TokenModal";
+import Icon from "./components/icons";
+import { isProviderConfigured } from "./core/provider-presets";
 import { applyTheme, watchSystemTheme } from "./runtime/theme";
 import { useAppStore } from "./stores/app";
+
+/** 首开引导背后的应用骨架：按真实三栏铺满整屏，尺寸与真壳对齐，收起引导时不跳变。 */
+function StartBackdrop() {
+  return (
+    <div data-testid="start-backdrop" aria-hidden="true" className="flex h-screen flex-1 bg-surface">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-line">
+        <div
+          data-testid="start-backdrop-header"
+          className="flex items-center justify-between border-b border-line px-2 py-1"
+        >
+          <span className="px-1 text-sm font-medium text-fg">会话</span>
+          <div className="flex items-center">
+            {(["plus", "folder-plus", "gear"] as const).map((name) => (
+              <span
+                key={name}
+                className="inline-flex h-6 w-6 items-center justify-center text-fg-muted"
+              >
+                <Icon name={name} />
+              </span>
+            ))}
+          </div>
+        </div>
+        <p className="p-3 text-xs text-fg-muted">暂无会话</p>
+      </aside>
+      <main className="flex min-w-0 flex-1 flex-col">
+        <div className="hidden items-center gap-2 border-b border-neutral-800 px-3 py-1 max-[719px]:flex">
+          <span className="rounded border border-line-strong px-2 py-1 text-xs text-neutral-300">
+            会话
+          </span>
+        </div>
+        <div className="flex-1 p-4 text-sm text-neutral-500">选择或新建一个会话</div>
+      </main>
+      <aside className="w-10 shrink-0 border-l border-neutral-800 bg-surface" />
+    </div>
+  );
+}
 
 export default function App() {
   const phase = useAppStore((state) => state.phase);
   const health = useAppStore((state) => state.health);
   const error = useAppStore((state) => state.error);
+  const sessions = useAppStore((state) => state.sessions);
+  const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
+  const settings = useAppStore((state) => state.settings);
+  const providers = useAppStore((state) => state.providers);
+  const providersLoaded = useAppStore((state) => state.providersLoaded);
+  const loadProviders = useAppStore((state) => state.loadProviders);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
+  const tokenInvalid = useAppStore((state) => state.tokenInvalid);
   const lastSeq = useAppStore((state) => state.projection.lastSeq);
   const following = useAppStore((state) => state.following);
   const unreadRows = useAppStore((state) => state.unreadRows);
@@ -28,6 +74,22 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** 窄屏左栏默认收起；宽屏下该状态不生效（类名只在 max-[719px] 生效）。 */
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  /** 本轮已跳过启动引导；配置 provider 后 `guide` 自然为 false。 */
+  const [startDismissed, setStartDismissed] = useState(false);
+  /** 人主动点「配置模型服务」：无视自动引导条件，直接复用同一张卡片。 */
+  const [startRequested, setStartRequested] = useState(false);
+  /** 首开（没有宿主令牌）已进过引导：补完令牌后不因列表还没加载完就把表单卸掉。 */
+  const guidePinned = useRef(false);
+
+  function openProviderSetup() {
+    setStartDismissed(false);
+    setStartRequested(true);
+  }
+
+  function dismissProviderSetup() {
+    setStartDismissed(true);
+    setStartRequested(false);
+  }
 
   useEffect(() => {
     applyTheme(theme);
@@ -39,11 +101,14 @@ export default function App() {
     void bootstrap();
   }, [bootstrap]);
 
+
+
   useEffect(() => {
     if (phase !== "ready") return;
     void loadSessions();
+    void loadProviders();
     return watchSessions();
-  }, [phase, loadSessions, watchSessions]);
+  }, [phase, loadSessions, loadProviders, watchSessions]);
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -57,13 +122,46 @@ export default function App() {
     if (element !== null) element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
   }, [scrollRequest]);
 
-  if (phase === "no-token") return <TokenModal />;
+  // provider 以宿主记录为准；旧版存在 localStorage 里的档案（api_key_env 口径）仍算已配置。
+  const providerMissing =
+    providers.length === 0 && !isProviderConfigured(settings.profiles);
+  // 壳能不能直接建会话：宿主侧默认 provider 或旧档案至少有一个；否则先给出配置入口。
+  const shellProviderReady =
+    settings.default_provider_id !== undefined || isProviderConfigured(settings.profiles);
+  const providerUnset = providersLoaded && !shellProviderReady;
+
+  // 首次打开且没配 provider：先给引导，不再先弹令牌窗；令牌窗只在该引导关闭后出现。
+  // 引导在「补宿主令牌」时会跨 no-token → ready 两个相位，所以它始终占同一个子位置，
+  // 不让相位切换把表单卸载掉（否则模型列表那一步就丢了）。
+  const guide =
+    startRequested ||
+    (!startDismissed &&
+      (phase === "no-token"
+        ? providerMissing && !tokenInvalid
+        : // 首开时引导已经开着：补令牌会经过 checking，保存完 provider 还要选模型，
+          // 只有人自己关掉才收起，中途任何相位切换都不得卸载表单。
+          guidePinned.current ||
+          (phase === "ready" &&
+            providerMissing &&
+            providersLoaded &&
+            sessionsLoaded &&
+            sessions.length === 0)));
+
+  // 引导一旦露过面就由人关：补令牌、存 provider 都会改相位/列表，
+  // 中途收起会把「选默认模型」那一步一起扔掉。
+  useEffect(() => {
+    if (guide) guidePinned.current = true;
+  }, [guide]);
+
+  if (phase === "no-token" && !guide) {
+    return <TokenModal />;
+  }
 
   if (phase === "incompatible") {
     return (
       <div
         data-testid="incompatible-banner"
-        className="flex h-screen flex-col items-center justify-center gap-2 bg-neutral-950 text-neutral-100"
+        className="flex h-screen flex-col items-center justify-center gap-2 bg-surface text-fg"
       >
         <p className="text-base font-medium">
           协议不兼容：需要 1，收到 {String(health?.protocol)}
@@ -79,11 +177,11 @@ export default function App() {
     return (
       <div
         data-testid="connection-error"
-        className="flex h-screen flex-col items-center justify-center gap-3 bg-neutral-950 text-neutral-100"
+        className="flex h-screen flex-col items-center justify-center gap-3 bg-surface text-fg"
       >
         <p className="text-sm text-red-400">{error}</p>
         <button
-          className="rounded border border-neutral-700 px-3 py-1 text-sm"
+          className="rounded border border-line-strong px-3 py-1 text-sm"
           onClick={() => void bootstrap()}
         >
           重试
@@ -92,11 +190,11 @@ export default function App() {
     );
   }
 
-  if (phase === "checking") {
+  if (phase === "checking" && !guide) {
     return (
       <div
         data-testid="app-checking"
-        className="flex h-screen items-center justify-center bg-neutral-950 text-sm text-neutral-400"
+        className="flex h-screen items-center justify-center bg-surface text-sm text-neutral-400"
       >
         正在连接…
       </div>
@@ -104,13 +202,20 @@ export default function App() {
   }
 
   return (
-    <div data-testid="app-ready" className="relative flex h-screen bg-neutral-950 text-neutral-100">
+    <div
+      data-testid={phase === "ready" ? "app-ready" : "app-start"}
+      className="relative flex h-screen flex-1 bg-surface text-fg"
+    >
+      {guide ? <StartDialog onClose={dismissProviderSetup} /> : null}
+      {phase === "ready" ? null : <StartBackdrop />}
+      {/* 壳本身在补宿主令牌前后都存在，只是还没 ready 时让位给引导背景。 */}
+      <div className={phase === "ready" ? "contents" : "hidden"}>
       {sidebarOpen ? (
         <button
           type="button"
           data-testid="sidebar-backdrop"
           aria-label="关闭会话栏"
-          className="fixed inset-0 z-20 hidden bg-black/40 max-[719px]:block"
+          className="fixed inset-0 z-scrim hidden bg-black/40 max-[719px]:block"
           onClick={() => setSidebarOpen(false)}
         />
       ) : null}
@@ -121,7 +226,7 @@ export default function App() {
             type="button"
             data-testid="sidebar-toggle"
             aria-expanded={sidebarOpen}
-            className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
+            className="rounded border border-line-strong px-2 py-1 text-xs text-neutral-300"
             onClick={() => setSidebarOpen((open) => !open)}
           >
             会话
@@ -144,9 +249,21 @@ export default function App() {
           }}
         >
           {currentSessionId === null ? (
-            <p data-testid="canvas-empty" className="text-sm text-neutral-500">
-              选择或新建一个会话
-            </p>
+            <div className="space-y-2">
+              <p data-testid="canvas-empty" className="text-sm text-neutral-500">
+                选择或新建一个会话
+              </p>
+              {providerUnset ? (
+                <button
+                  data-testid="configure-provider"
+                  type="button"
+                  className="rounded border border-line-strong px-3 py-1 text-sm text-fg-secondary hover:text-fg"
+                  onClick={openProviderSetup}
+                >
+                  配置模型服务
+                </button>
+              ) : null}
+            </div>
           ) : (
             <SessionCanvas />
           )}
@@ -155,7 +272,7 @@ export default function App() {
               <button
                 type="button"
                 data-testid="back-to-bottom"
-                className="rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-xs text-neutral-300 shadow"
+                className="rounded-full border border-line-strong bg-surface-raised px-3 py-1 text-xs text-neutral-300 shadow-float"
                 onClick={() => requestScrollToBottom()}
               >
                 ↓ 回到最新{unreadRows > 0 ? `（${unreadRows}）` : ""}
@@ -171,11 +288,12 @@ export default function App() {
           type="button"
           data-testid="rail-backdrop"
           aria-label="关闭工具栏"
-          className="absolute inset-0 z-20 hidden bg-black/40 max-[999px]:block"
+          className="absolute inset-0 z-scrim hidden bg-black/40 max-[999px]:block"
           onClick={() => toggleRightRail()}
         />
       ) : null}
       <RightRail />
+      </div>
     </div>
   );
 }

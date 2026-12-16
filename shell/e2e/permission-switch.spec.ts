@@ -123,11 +123,11 @@ test("完全访问要先确认风险，之后写不再问审批", async ({ page,
   await expect(page.getByTestId("approval-bar")).toBeVisible();
 });
 
-test("侧栏与浮窗几何：四图标、28px 行、时间/菜单同槽互换与设置单层", async ({ page, request }) => {
+test("侧栏与浮窗几何：三图标、28px 行、时间/菜单同槽互换与设置单层", async ({ page, request }) => {
   const sessionId = await open(page, request, "ws-permission-geometry", "auto");
 
   const header = page.getByTestId("sidebar-header");
-  await expect(header.getByRole("button")).toHaveCount(4);
+  await expect(header.getByRole("button")).toHaveCount(3);
 
   const groupRow = page.getByTestId("workspace-select-ungrouped").locator("..");
   const groupBox = await groupRow.boundingBox();
