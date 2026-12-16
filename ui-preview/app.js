@@ -216,13 +216,13 @@
         const row = document.createElement("section");
         row.className = "turn is-open";
         row.dataset.state = "running";
-        row.innerHTML = `<button class="turn-head" type="button" aria-expanded="true">
-          <span class="turn-mark">${mark}</span>
-          <span class="turn-title">第 ${count} 轮 · 新消息</span>
+        row.innerHTML = `<div class="turn-head">
+          <span class="turn-label"><span class="turn-mark">${mark}</span>
+          <button class="turn-title" type="button" data-turn-toggle aria-expanded="true">第 ${count} 轮 · 新消息</button></span>
           <span class="turn-phase running">进行中</span>
           <span class="turn-chev"><span class="icon" style="width:12px;height:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m6 9 6 6 6-6"/></svg></span></span>
-        </button><div class="turn-body"><div class="step" data-kind="user">
-          <span class="step-icon user"><span class="icon" style="width:14px;height:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span></span>
+        </div><div class="turn-body"><div class="step" data-kind="user">
+          <span class="step-icon user"><span class="icon" style="width:16px;height:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span></span>
           <div class="step-main"><div class="step-head"><span class="step-title">你</span><span class="step-meta">· 刚刚</span></div>
           <div class="step-user-stack"><div class="step-user"></div></div></div>
         </div></div>`;
@@ -500,15 +500,27 @@
     });
   });
 
-  /* ---------------------------------------------------------------- 轮次折叠 */
+  /* ---------------------------------------------------------------- 轮次折叠：只有标题文字可点 */
   document.addEventListener("click", (event) => {
-    const head = event.target.closest(".turn-head");
-    if (!head) return;
-    const item = head.closest(".turn");
+    const title = event.target.closest("[data-turn-toggle]");
+    if (!title) return;
+    const item = title.closest(".turn");
     if (!item) return;
     item.classList.toggle("is-open");
-    head.setAttribute("aria-expanded", String(item.classList.contains("is-open")));
+    title.setAttribute("aria-expanded", String(item.classList.contains("is-open")));
   });
+
+  /* ---------------------------------------------------------------- 分组视图：分组 / 平铺 */
+  const groupView = qs("[data-group-view]");
+  if (groupView) {
+    groupView.addEventListener("click", () => {
+      const list = qs(".session-groups");
+      if (!list) return;
+      const flat = list.classList.toggle("is-flat");
+      groupView.setAttribute("aria-pressed", String(flat));
+      toast(flat ? "分组视图：平铺显示（静态演示）" : "分组视图：按分组显示（静态演示）");
+    });
+  }
 
   /* ---------------------------------------------------------------- 侧栏：行菜单 / 建立分组 / 分组 */
   qsa("[data-row-menu]").forEach((button) => {
