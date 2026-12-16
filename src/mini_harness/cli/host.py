@@ -35,7 +35,7 @@ from mini_harness.cli.host_trust import (
 )
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
-from mini_harness.events import LogReadFailure, read_events
+from mini_harness.events import EventRecord, LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
 from mini_harness.session.assembly import (
@@ -49,6 +49,7 @@ from mini_harness.session.host import (
     QUEUE_DEPTH,
     SESSION_ENDED,
     HostState,
+    _title_from_records,
     cancel_session,
     close_session,
     create_session,
@@ -86,6 +87,7 @@ _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 HEALTH_PATH = "/health"
 SESSIONS_PATH = "/sessions"
 COMMANDS_PATH = "/commands"
+SEARCH_PATH = "/search"
 SESSION_ID_PATTERN = r"[0-9a-f]{32}"
 _SESSION_PATH = re.compile(r"^/sessions/([^/]+)")
 _CURSOR_DIGITS = re.compile(r"[0-9]+")
@@ -185,6 +187,11 @@ _ARTIFACT_PATH = re.compile(r"^/sessions/[^/]+/artifacts(?:/.*)?$")
 FILE_LIST_DEFAULT = 100
 FILE_LIST_MAX = 200
 
+# 会话内容搜索（B6）：默认 20 条命中、上限 100 条；snippet 是命中词前后各 40 字符。
+SEARCH_DEFAULT = 20
+SEARCH_MAX = 100
+SEARCH_SNIPPET_RADIUS = 40
+
 
 def _bounded_limit(raw: str | None, default: int, maximum: int) -> int | None:
     """`?limit=` 解析：缺省取默认、非正整数是坏形状（None）、过大夹到上限。"""
@@ -247,6 +254,66 @@ def _workspace_listing(root: Path, prefix: str, limit: int) -> tuple[list[dict[s
         if len(entries) > limit:
             return entries[:limit], True
     return entries, False
+
+
+def _string_values(value: object) -> list[str]:
+    """payload 里的字符串叶子，按插入顺序；搜索只在值上匹配、不看键名。"""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        found: list[str] = []
+        for item in value.values():
+            found.extend(_string_values(item))
+        return found
+    if isinstance(value, list):
+        found = []
+        for item in value:
+            found.extend(_string_values(item))
+        return found
+    return []
+
+
+def _record_snippet(record: EventRecord, needle: str) -> str | None:
+    """一条记录的第一处命中：纯文本，命中词前后各 `SEARCH_SNIPPET_RADIUS` 字符。"""
+    lowered = needle.lower()
+    for value in _string_values(record.payload):
+        index = value.lower().find(lowered)
+        if index < 0:
+            continue
+        start = max(0, index - SEARCH_SNIPPET_RADIUS)
+        end = index + len(needle) + SEARCH_SNIPPET_RADIUS
+        return value[start:end]
+    return None
+
+
+def _search_hits(
+    files: list[Path], needle: str, limit: int
+) -> tuple[list[dict[str, object]], int, bool]:
+    """只读扫描：每条记录最多一处命中；第 limit+1 处即停并报 truncated。"""
+    hits: list[dict[str, object]] = []
+    scanned = 0
+    for path in files:
+        records = read_events(path)
+        if isinstance(records, LogReadFailure):
+            continue
+        title = _title_from_records(records, session_id=path.stem)
+        for record in records:
+            scanned += 1
+            snippet = _record_snippet(record, needle)
+            if snippet is None:
+                continue
+            hits.append(
+                {
+                    "session_id": record.session_id,
+                    "title": title,
+                    "seq": record.seq,
+                    "type": record.type,
+                    "snippet": snippet,
+                }
+            )
+            if len(hits) > limit:
+                return hits[:limit], scanned, True
+    return hits, scanned, False
 
 
 def artifact_media_type(path: Path) -> str | None:
@@ -443,6 +510,7 @@ class HostServer:
         router.add_get(HEALTH_PATH, self._health)
         router.add_get(SESSIONS_PATH, self._list_sessions)
         router.add_get(COMMANDS_PATH, self._list_commands)
+        router.add_get(SEARCH_PATH, self._search)
         router.add_post(SESSIONS_PATH, self._create_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/tools", self._get_tools)
@@ -716,6 +784,28 @@ class HostServer:
             return _error(403, "FORBIDDEN", "路径不在会话工作区内")
         files, truncated = _workspace_listing(root, prefix, limit)
         return web.json_response({"files": files, "truncated": truncated})
+
+    async def _search(self, request: web.Request) -> web.Response:
+        """会话内容搜索（B6）：只读 `session_dir/*.jsonl`，零写盘、零游标、不建索引。"""
+        raw = request.query.get("q")
+        needle = "" if raw is None else raw.strip()
+        if not needle:
+            return _error(400, "INVALID_ARGUMENT", "q 必须是非空字符串")
+        limit = _bounded_limit(request.query.get("limit"), SEARCH_DEFAULT, SEARCH_MAX)
+        if limit is None:
+            return _error(400, "INVALID_ARGUMENT", "limit 必须是不小于 1 的整数")
+        session_id = request.query.get("session_id")
+        if session_id is None:
+            files = sorted(self._session_root.glob("*.jsonl"))
+        else:
+            if re.fullmatch(SESSION_ID_PATTERN, session_id) is None:
+                return _error(400, "INVALID_ARGUMENT", "session_id 只接受 32 位小写十六进制")
+            path = self._session_root / f"{session_id}.jsonl"
+            if not path.is_file():
+                return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+            files = [path]
+        hits, scanned, truncated = _search_hits(files, needle, limit)
+        return web.json_response({"hits": hits, "scanned": scanned, "truncated": truncated})
 
     async def _list_commands(self, request: web.Request) -> web.Response:
         session_id = request.query.get("session_id")
