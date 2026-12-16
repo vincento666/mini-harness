@@ -1,0 +1,117 @@
+{
+  "target": {
+    "branch": "change/shell-session-start",
+    "commit": "9a3d6772f0e6dce4afcbd050b34474c20ca966dd",
+    "base": "49f0dcaf72597364e2a6152c5b04fdd24d522147"
+  },
+  "shellGates": {
+    "command": "UV_FROZEN=1 SHELL_GATES_SKIP_INSTALL=1 scripts/shell-gates.sh",
+    "exitCode": 0,
+    "boundaryScan": "pass",
+    "typecheck": "pass",
+    "vitest": { "files": 76, "tests": 550, "passed": 550 },
+    "playwrightMain": { "passed": 47 },
+    "playwrightP15": { "passed": 8 },
+    "playwrightResume": { "passed": 4 },
+    "playwrightStart": { "passed": 5 },
+    "note": "首次运行 47 failed 原因是沙箱未安装 Playwright chromium-headless-shell；npx playwright install chromium 后复跑全绿。"
+  },
+  "python": {
+    "ruffFormat": "163 files already formatted",
+    "ruffCheck": "All checks passed",
+    "mypy": "Success: no issues found in 60 source files",
+    "protocolSurfaceTests": { "passed": 27 },
+    "fullSuite": "未完成：本沙箱约 15 分钟推进到 18%，主动停止"
+  },
+  "s4RealEndpoint": {
+    "request": "POST /sessions {\"session_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+    "status": 400,
+    "code": "INVALID_ARGUMENT",
+    "detailContainsSessionId": true,
+    "newLogFiles": 0,
+    "protocolAfter": 1,
+    "validCreate": { "status": 201, "logCreated": true },
+    "unknownKey": { "key": "foo", "status": 400, "code": "INVALID_ARGUMENT" }
+  },
+  "onboarding": {
+    "emptyUnconfigured": { "startDialog": 1 },
+    "emptyConfigured": { "startDialog": 0 },
+    "hasSessionNoProvider": { "startDialog": 0, "sessionItems": 1 },
+    "skip": { "dialogAfterSkip": 0, "storedAfterSkip": null, "dialogAfterReload": 1 },
+    "openrouterSubmit": {
+      "advanced": {
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "apiKeyEnv": "OPENROUTER_API_KEY",
+        "proxyVisible": 1
+      },
+      "storedProfile": {
+        "name": "默认",
+        "provider": "openrouter",
+        "model": "qwen/qwen4-35b-a3b",
+        "base_url": "https://openrouter.ai/api/v1",
+        "api_key_env": "OPENROUTER_API_KEY",
+        "proxy": ""
+      },
+      "dialogAfterSubmit": 0
+    },
+    "customMissing": {
+      "error": "自定义预设需要同时填写 model、base_url 与 api_key_env",
+      "dialogVisible": 1,
+      "stored": null
+    },
+    "editable": {
+      "storedProfile": {
+        "name": "默认",
+        "provider": "openai",
+        "model": "gpt-4.1",
+        "base_url": "https://api.example.test/v1",
+        "api_key_env": "MY_TEST_KEY",
+        "proxy": ""
+      },
+      "passwordInputs": 0,
+      "hostSection": 0
+    }
+  },
+  "singleEntry": {
+    "postBodies": [
+      {
+        "sandbox": "workspace-write",
+        "approval": "ask",
+        "provider": "deepseek",
+        "workspace": "/tmp/sss-verify/ws-default"
+      }
+    ],
+    "newSessionDialog": 0,
+    "newSessionPanel": 0,
+    "newSessionCustom": 0,
+    "headerButtons": 3,
+    "sessionCanvas": 1
+  },
+  "settings": {
+    "groups": {
+      "profiles": 1,
+      "defaults": 1,
+      "display": 1,
+      "notifications": 1
+    },
+    "settingsHost": 0,
+    "passwordInputs": 0,
+    "workspacePlaceholder": "空 = 宿主按会话自动生成"
+  },
+  "narrow720": {
+    "headless": {
+      "inner": [720, 900],
+      "client": [720, 900],
+      "scroll": [721, 900]
+    },
+    "desktopChrome": {
+      "inner": [720, 812],
+      "client": [705, 797],
+      "scroll": [706, 812]
+    },
+    "sidebar": 1,
+    "canvas": 1,
+    "headerButtons": 3,
+    "customButton": 0
+  }
+}
