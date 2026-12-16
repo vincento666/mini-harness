@@ -2,6 +2,8 @@
 # 与 `macos-latest` 上各跑一遍，各端分别报告、不合并——平台专属分支在每端都有一半本来就跑不到（D9）。
 # macOS 端是 S5：`tests/test_write_deny.py` 与 `tests/test_cli_os_write_deny.py` 里
 # `skipif(not MACOS)` 的 Seatbelt 判据只有在 darwin 上才真跑，没有这一端它们永远是 skip。
+# ubuntu 端要自带 `bubblewrap`：S2/S3 的 Linux 真行为判据挂 `skipif(not (LINUX and BWRAP))`，
+# runner 默认不装就直接 skip，等于没验。超时按端给（macOS runner 更慢，20 分钟会掐断 S5）。
 # 这里没有任何 secret，也不引用 secret：密钥只走环境变量，openai 的 seam ⑥ 判据连的是
 # 测试自己起的本地假端点（`tests/test_cli_provider.py`）。
 name: gates
@@ -18,9 +20,16 @@ jobs:
       # 一端红不要把其它端也取消：每端各自的缺口是独立的事实。
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # 每端一条：`os` 仍是 runner 名（`runs-on` 不动），`timeout` 是该端整 job 的分钟数。
+        include:
+          - os: windows-latest
+            timeout: 20
+          - os: ubuntu-latest
+            timeout: 20
+          - os: macos-latest
+            timeout: 40
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@v4
 
@@ -34,6 +43,12 @@ jobs:
 
       - name: 装依赖（照 uv.lock，不重新解析）
         run: uv sync --frozen
+
+      # S2/S3 的 Linux 真行为判据要 `bwrap`（OS 写拒绝 / 敏感路径读遮蔽 / 默认断网）；
+      # ubuntu runner 不自带，不装这一端只剩规划层断言。其它端没有这一步。
+      - name: 装 bubblewrap（Linux 上 OS 写拒绝与读隔离的运行时依赖）
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
 
       # coverage 的三步不可拆：seam ⑥ 是真实子进程，每个子进程各写一份 partial 数据文件。
       - name: 清空旧 partial
