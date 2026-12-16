@@ -378,6 +378,7 @@ class HostServer:
         router.add_get(COMMANDS_PATH, self._list_commands)
         router.add_post(SESSIONS_PATH, self._create_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
+        router.add_get(f"{SESSIONS_PATH}/{{session_id}}/tools", self._get_tools)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/messages", self._post_message)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/model", self._post_model)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/permission", self._post_permission)
@@ -608,6 +609,25 @@ class HostServer:
             return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
         # 子会话只登记在索引里（M12）：它是已结束的一条只读视图。
         return web.json_response(indexed)
+
+    async def _get_tools(self, request: web.Request) -> web.Response:
+        """工具 Schema 只读面：与 `session/start.payload.tools` 同源（同一个注册表）。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None or handle.status == SESSION_ENDED:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        return web.json_response(
+            {
+                "tools": [
+                    {
+                        "name": spec.name,
+                        "description": spec.description,
+                        "parameters": spec.parameters,
+                    }
+                    for spec in handle.env.components.tool.specs()
+                ]
+            }
+        )
 
     async def _list_commands(self, request: web.Request) -> web.Response:
         session_id = request.query.get("session_id")
