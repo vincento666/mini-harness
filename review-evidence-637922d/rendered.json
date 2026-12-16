@@ -1,0 +1,145 @@
+{
+  "w1214": {
+    "dialogText": "连接模型服务\n\n选择模型服务并填写密钥，保存后即可开始对话；之后可在设置里修改。\n\n预设\n自定义\n预设\nDeepSeek\nOpenRouter\nOpenAI\n\n将连接到 https://api.deepseek.com\n\nAPI Key\n高级\n\n密钥只用于连接模型服务，保存后不会在页面上显示。\n\n保存并开始\n稍后",
+    "bodyText": "连接模型服务\n\n选择模型服务并填写密钥，保存后即可开始对话；之后可在设置里修改。\n\n预设\n自定义\n预设\nDeepSeek\nOpenRouter\nOpenAI\n\n将连接到 https://api.deepseek.com\n\nAPI Key\n高级\n\n密钥只用于连接模型服务，保存后不会在页面上显示。\n\n保存并开始\n稍后\n会话\n\n暂无会话\n\n未分组\n\n选择或新建一个会话\n\n配置模型服务",
+    "advancedText": "代理地址（留空则直连）",
+    "errorText": "请填写 API Key：用于拉取模型列表并开始对话",
+    "tokenLabel": {
+      "labelText": "API Key",
+      "placeholder": "填写服务商提供的 API Key",
+      "type": "password"
+    },
+    "geo": {
+      "submit": {
+        "x": 538,
+        "y": 588,
+        "w": 94,
+        "h": 28
+      },
+      "skip": {
+        "x": 648,
+        "y": 592,
+        "w": 28,
+        "h": 20
+      },
+      "dialog": {
+        "x": 327,
+        "y": 259,
+        "w": 560,
+        "h": 382
+      },
+      "leftGap": 211,
+      "rightGap": 211,
+      "gapBetween": 16,
+      "centerOffset": 16.5,
+      "sameRow": true,
+      "skipRightOfSubmit": true,
+      "submitRow": {
+        "rowClass": "flex flex-wrap items-center justify-center gap-x-4 gap-y-2",
+        "computedJustify": "center",
+        "computedWrap": "wrap"
+      }
+    },
+    "shots": {
+      "default": "start-1214.png",
+      "advanced": "start-1214-advanced.png",
+      "error": "start-1214-error.png"
+    }
+  },
+  "w720": {
+    "dialogText": "连接模型服务\n\n选择模型服务并填写密钥，保存后即可开始对话；之后可在设置里修改。\n\n预设\n自定义\n预设\nDeepSeek\nOpenRouter\nOpenAI\n\n将连接到 https://api.deepseek.com\n\nAPI Key\n高级\n\n密钥只用于连接模型服务，保存后不会在页面上显示。\n\n保存并开始\n稍后",
+    "bodyText": "连接模型服务\n\n选择模型服务并填写密钥，保存后即可开始对话；之后可在设置里修改。\n\n预设\n自定义\n预设\nDeepSeek\nOpenRouter\nOpenAI\n\n将连接到 https://api.deepseek.com\n\nAPI Key\n高级\n\n密钥只用于连接模型服务，保存后不会在页面上显示。\n\n保存并开始\n稍后\n会话\n\n暂无会话\n\n未分组\n\n选择或新建一个会话\n\n配置模型服务",
+    "advancedText": "代理地址（留空则直连）",
+    "errorText": "请填写 API Key：用于拉取模型列表并开始对话",
+    "tokenLabel": {
+      "labelText": "API Key",
+      "placeholder": "填写服务商提供的 API Key",
+      "type": "password"
+    },
+    "geo": {
+      "submit": {
+        "x": 291,
+        "y": 588,
+        "w": 94,
+        "h": 28
+      },
+      "skip": {
+        "x": 401,
+        "y": 592,
+        "w": 28,
+        "h": 20
+      },
+      "dialog": {
+        "x": 80,
+        "y": 259,
+        "w": 560,
+        "h": 382
+      },
+      "leftGap": 211,
+      "rightGap": 211,
+      "gapBetween": 16,
+      "centerOffset": 16.5,
+      "sameRow": true,
+      "skipRightOfSubmit": true,
+      "submitRow": {
+        "rowClass": "flex flex-wrap items-center justify-center gap-x-4 gap-y-2",
+        "computedJustify": "center",
+        "computedWrap": "wrap"
+      }
+    },
+    "shots": {
+      "default": "start-720.png",
+      "advanced": "start-720-advanced.png",
+      "error": "start-720-error.png"
+    }
+  },
+  "w420": {
+    "geo": {
+      "submit": {
+        "x": 141,
+        "y": 596,
+        "w": 94,
+        "h": 28
+      },
+      "skip": {
+        "x": 251,
+        "y": 600,
+        "w": 28,
+        "h": 20
+      },
+      "dialog": {
+        "x": 16,
+        "y": 251,
+        "w": 388,
+        "h": 398
+      },
+      "leftGap": 125,
+      "rightGap": 125,
+      "gapBetween": 16,
+      "centerOffset": 16.5,
+      "sameRow": true,
+      "skipRightOfSubmit": true,
+      "submitRow": {
+        "rowClass": "flex flex-wrap items-center justify-center gap-x-4 gap-y-2",
+        "computedJustify": "center",
+        "computedWrap": "wrap"
+      }
+    },
+    "shots": {
+      "default": "start-420.png"
+    }
+  },
+  "tokenModal": {
+    "modalText": "访问令牌\n\n输入启动服务时设置的访问令牌，用于确认你有权限打开这个工作台。\n\n连接",
+    "placeholder": "访问令牌",
+    "shot": "token-modal.png"
+  },
+  "shell": {
+    "shellText": "会话\n\n暂无会话\n\n未分组\n\n选择或新建一个会话\n\n配置模型服务",
+    "settingsText": "会话\n\n暂无会话\n\n未分组\n设置\n模型服务\n\n默认模型服务用于新会话；密钥保存后不再显示。\n\n添加模型服务\n新会话默认值\n标准\n只读\n完全访问\n默认工作目录\n对话显示\n显示原始状态码（调试）\n主题\n跟随系统\n浅色\n深色\n通知\n桌面通知（页面不在最前时提醒审批、问答与轮结束）\n权限：待授权\n请求权限\n\n选择或新建一个会话\n\n配置模型服务",
+    "shots": {
+      "shell": "shell-after-skip.png",
+      "settings": "settings.png"
+    }
+  }
+}

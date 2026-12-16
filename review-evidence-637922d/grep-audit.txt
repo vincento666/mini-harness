@@ -1,0 +1,37 @@
+### git HEAD
+637922d7 fix(shell): 清掉界面实现说明，按钮组改横向居中
+
+### grep -rn 0600 shell/src
+(no hits)
+
+### grep -rn 写死 shell/src
+(no hits)
+
+### grep -rn 宿主 shell/src（排除注释行）
+shell/src/App.tsx:211:      {/* 壳本身在补宿主令牌前后都存在，只是还没 ready 时让位给引导背景。 */}
+shell/src/core/workspaces.ts:206:    return { code, human: detail === "" ? "宿主拒绝了这次创建请求" : `宿主拒绝了这次创建请求：${detail}` };
+shell/src/stores/app.ts:1060:          set({ resuming: false, resumeError: "宿主里找不到这个会话" });
+
+### grep -rn base_url shell/src（只列可见字符串用法）
+shell/src/components/ProviderForm.tsx:52:  const [baseUrl, setBaseUrl] = useState(provider?.base_url ?? "");
+shell/src/components/ProviderForm.tsx:94:      base_url: baseUrl.trim(),
+shell/src/components/ProviderForm.tsx:278:            将连接到 {preset.base_url}
+shell/src/components/SettingsPanel.tsx:125:              {provider.base_url} · {provider.model === "" ? "未选模型" : provider.model}
+
+### grep -rn api_key_env shell/src --include=*.tsx
+shell/src/App.tsx:125:  // provider 以宿主记录为准；旧版存在 localStorage 里的档案（api_key_env 口径）仍算已配置。
+
+### grep -rn token 作为单位/文案
+shell/src/App.tsx:134:  // 引导在「补宿主令牌」时会跨 no-token → ready 两个相位，所以它始终占同一个子位置，
+shell/src/components/StartDialog.tsx:10:/** 首次启动的 provider 引导：预设只填 token、自定义填端点；token 只交给宿主。 */
+shell/src/components/UsageBillPanel.tsx:165:                title={`已用 ${occupancy.used} / window ${occupancy.limit} / reserve ${occupancy.reserve} token`}
+shell/src/components/UsageBar.tsx:93:                  title={`已用 ${occupancy.used} / window ${occupancy.limit} / reserve ${occupancy.reserve} token`}
+shell/src/components/ProviderForm.tsx:1:/** 启动引导与设置共用的模型服务表单：预设（只填 token）/ 自定义两套互斥模式。
+shell/src/components/ProviderForm.tsx:3: * token 只经请求发给宿主：这里不写 localStorage、不回显、不拼进 URL。
+shell/src/components/ProviderForm.tsx:14:  /** 编辑已有 provider 时传它；token 不回显，留空即沿用宿主里的旧值。 */
+shell/src/components/ProviderForm.tsx:265:                // 换预设等于换端点：上一个预设的 token 不能留在输入框里。
+shell/src/components/CompactionRow.tsx:31:            {row.count} 条 · {row.tokensBefore} → {row.tokensAfter} token
+shell/src/components/SettingsPanel.tsx:121:                {provider.has_token ? "已保存密钥" : "未填写密钥"}
+
+### 可见英文技术词（JSX 文本节点）
+(no hits)
