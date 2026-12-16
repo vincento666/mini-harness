@@ -691,10 +691,12 @@ def test_the_run_argument_table_holds_no_switch_for_a_bounded_number(tmp_path: P
 def test_the_os_write_deny_help_names_the_platform_differences(tmp_path: Path) -> None:
     """seam ⑥：`--os-write-deny` 的 help 不许把平台差异写成 macOS/Linux 专属。
 
-    三个事实各一条判据：① Windows 有后端（AppContainer），不是「Windows 不可用」；
+    四个事实各一条判据：① Windows 有后端（AppContainer），不是「Windows 不可用」；
     ② 出站网络三端都默认拒绝，且没有任何 CLI 开关可以放行；③ 读遮蔽只在 macOS 与
-    Linux，Windows 未做。旧文案把「遮读 + 断网」都归给 macOS/Linux，Windows 的两条
-    差异在 help 里因此不可见。
+    Linux，Windows 未做；④ 放行通道只有 macOS/Linux 有（provider 的 `allow_network`），
+    Windows 没有。旧文案把「遮读 + 断网」都归给 macOS/Linux，Windows 的两条差异在
+    help 里因此不可见；末句「要联网只能由进程内的 provider API 完成」也把 macOS/Linux
+    才有的 opt-in 说成了三端都有（ADR-0071）。
     """
     result = _cli("run", "--help", cwd=tmp_path)
 
@@ -703,6 +705,8 @@ def test_the_os_write_deny_help_names_the_platform_differences(tmp_path: Path) -
     assert "Windows 走 AppContainer" in text
     assert "出站网络三端都默认拒绝" in text
     assert "三端都没有放行网络的 CLI 开关" in text
+    assert "macOS/Linux 可由进程内的 provider API 放行" in text
+    assert "Windows 无放行通道" in text
     assert "读隔离只在 macOS 与 Linux 上做" in text
     assert "Windows 未做" in text
 

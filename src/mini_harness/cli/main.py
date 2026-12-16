@@ -228,8 +228,8 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
             "给 bash 子进程加一层 OS 沙箱：Windows 走 AppContainer，macOS 走 Seatbelt，"
             "Linux 走 bwrap（需部署安装）。只允许写工作区、系统临时目录与 /dev/null。"
             "出站网络三端都默认拒绝：macOS/Linux 显式 deny，Windows 的 AppContainer 不带"
-            "网络 capability；三端都没有放行网络的 CLI 开关，要联网只能由进程内的 "
-            "provider API 完成。"
+            "网络 capability；三端都没有放行网络的 CLI 开关，macOS/Linux 可由进程内的 "
+            "provider API 放行，Windows 无放行通道。"
             "读隔离只在 macOS 与 Linux 上做（遮读 ~/.ssh 等敏感目录），Windows 未做。"
             "默认关；开启时启动期探针不通过就退出 2。"
         ),
