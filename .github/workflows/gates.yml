@@ -13,11 +13,13 @@ on:
   pull_request:
     # 草稿 PR 的每次同步不跑（draft 门在 job 的 if 里）；转 ready_for_review 时补跑一次。
     #
-    # 边界（2026-12-16 实测，run #533）：GitHub **先**创建 run、**再**求值 job 的 `if`，`on:` 也没有
-    # `draft` 这个过滤维度（Azure Pipelines 的 `pr.drafts: false` 在 Actions 里没有对应物）。所以草稿
-    # PR 仍会多出一条 gates run；bot 作者的 PR 还会停在「awaiting approval from a maintainer」，`if`
-    # 只保证它不占 runner。想在草稿期一条 run 都不产生，唯一办法是从 `types` 里去掉 `synchronize`——
-    # 代价是非草稿 PR（含 trial umbrella）之后的推送也不再跑门禁，这个取舍须人裁决，别在 CI 里改。
+    # 边界（2026-12-16 实测）：GitHub **先**创建 run、**再**求值 job 的 `if`，`on:` 也没有 `draft`
+    # 这个过滤维度（Azure Pipelines 的 `pr.drafts: false` 在 Actions 里没有对应物）。于是：
+    #   · run #534（推草稿分支 → synchronize）→ run 被创建，`if` 立刻跳过：1s、不占 runner、不用审批。
+    #   · run #533（github-actions[bot] 打开 #2 → opened）→ 卡在「awaiting approval from a maintainer」；
+    #     那是「bot 作者的 PR 先要人批」这条仓库设置，不是 draft 造成的，`if` 也管不到（审批发生在建 run 时）。
+    # 所以「草稿期一条 run 都不产生」在 Actions 里做不到；唯一近似是从 `types` 里去掉 `synchronize`，
+    # 代价是非草稿 PR（含 trial umbrella）之后的推送也不再跑门禁——须人裁决，别在 CI 里单方面选。
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
