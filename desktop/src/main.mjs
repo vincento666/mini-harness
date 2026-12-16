@@ -5,7 +5,7 @@
  */
 
 import { app, BrowserWindow, dialog } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -40,6 +40,11 @@ async function runSmoke() {
     shellLog(`smoke: root=${root}`)
     shellLog(`smoke: url=${started.webUrl}`)
     shellLog(`smoke: index=${probe.index} health=${probe.health}`)
+    // portable 的 NSIS 启动器不把子进程 stdout 透出来，CI 用这个文件拿状态码。
+    if (process.env.MINIHNS_SMOKE_RESULT) {
+      const result = { index: probe.index, health: probe.health, root, url: started.webUrl }
+      writeFileSync(process.env.MINIHNS_SMOKE_RESULT, `${JSON.stringify(result)}\n`)
+    }
     if (probe.index !== 200 || probe.health !== 200) {
       throw new Error(`冒烟失败：首页 ${probe.index}、health ${probe.health}`)
     }

@@ -200,6 +200,13 @@ jobs:
             if ($index -ne '200' -or $health -ne '200') { throw "$label 冒烟失败：index=$index health=$health" }
             Write-Host "::notice::$label PASS index=$index health=$health"
           }
+          function Assert-SmokeFile($path, $label) {
+            if (-not (Test-Path $path)) { throw "$label 没有写出冒烟结果：$path" }
+            $result = Get-Content $path -Raw | ConvertFrom-Json
+            Write-Host "::notice::${label} result: $($result | ConvertTo-Json -Compress)"
+            if ($result.index -ne 200 -or $result.health -ne 200) { throw "$label 冒烟失败：index=$($result.index) health=$($result.health)" }
+            Write-Host "::notice::$label PASS index=$($result.index) health=$($result.health)"
+          }
           function Get-Artifact($pattern, $label) {
             $item = Get-ChildItem $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $item) {
@@ -254,11 +261,15 @@ jobs:
             Write-Host "::notice::portable exe=$portable"
             $portableOut = Join-Path $PWD "portable-smoke.out.log"
             $portableErr = Join-Path $PWD "portable-smoke.err.log"
+            $portableResult = Join-Path $PWD "portable-smoke.json"
+            # portable 的 NSIS 启动器不透传子进程 stdout，用 app 自己写的结果文件取状态码。
+            $env:MINIHNS_SMOKE_RESULT = $portableResult
             $prun = Start-Process -FilePath $portable -ArgumentList "--smoke" -Wait -PassThru -RedirectStandardOutput $portableOut -RedirectStandardError $portableErr
+            Remove-Item Env:MINIHNS_SMOKE_RESULT
             Show-Log $portableOut
             Show-Log $portableErr
             if ($prun.ExitCode -ne 0) { throw "portable --smoke 退出 $($prun.ExitCode)" }
-            Assert-Smoke $portableOut "portable"
+            Assert-SmokeFile $portableResult "portable"
           } catch {
             Write-Host "::error::windows smoke 失败：$($_.Exception.Message)"
             Get-ChildItem "$env:LOCALAPPDATA\Programs\mini-harness\resources\runtime\run\*.log" -ErrorAction SilentlyContinue |
