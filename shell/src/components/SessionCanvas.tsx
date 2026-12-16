@@ -264,7 +264,7 @@ export default function SessionCanvas() {
           data-active={tab === "conversation"}
           type="button"
           className={`rounded px-2 py-1 text-xs ${
-            tab === "conversation" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+            tab === "conversation" ? "bg-neutral-800 text-fg" : "text-neutral-500"
           }`}
           onClick={() => setTab("conversation")}
         >
@@ -275,7 +275,7 @@ export default function SessionCanvas() {
           data-active={tab === "events"}
           type="button"
           className={`rounded px-2 py-1 text-xs ${
-            tab === "events" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+            tab === "events" ? "bg-neutral-800 text-fg" : "text-neutral-500"
           }`}
           onClick={() => setTab("events")}
         >
@@ -286,7 +286,7 @@ export default function SessionCanvas() {
           data-active={tab === "trajectory"}
           type="button"
           className={`rounded px-2 py-1 text-xs ${
-            tab === "trajectory" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+            tab === "trajectory" ? "bg-neutral-800 text-fg" : "text-neutral-500"
           }`}
           onClick={() => setTab("trajectory")}
         >
@@ -308,7 +308,7 @@ export default function SessionCanvas() {
               <button
                 data-testid="replay-stop"
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300"
+                className="rounded border border-line-strong px-2 py-0.5 text-neutral-300"
                 onClick={() => stopReplay()}
               >
                 停止
@@ -317,7 +317,7 @@ export default function SessionCanvas() {
               <button
                 data-testid="replay-start"
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300 disabled:opacity-40"
+                className="rounded border border-line-strong px-2 py-0.5 text-neutral-300 disabled:opacity-40"
                 disabled={projection.records.length === 0}
                 onClick={() => startReplay()}
               >
@@ -331,7 +331,7 @@ export default function SessionCanvas() {
                 data-active={replay.speed === speed}
                 type="button"
                 className={`rounded px-2 py-0.5 ${
-                  replay.speed === speed ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+                  replay.speed === speed ? "bg-neutral-800 text-fg" : "text-neutral-500"
                 }`}
                 onClick={() => setReplaySpeed(speed)}
               >
@@ -383,7 +383,7 @@ export default function SessionCanvas() {
               key={`pending-${message.id}`}
               data-testid="pending-message"
               data-queued={message.queued}
-              className="flex items-center gap-2 rounded bg-neutral-900 px-3 py-2 text-sm text-neutral-200"
+              className="flex items-center gap-2 rounded bg-surface-raised px-3 py-2 text-sm text-neutral-200"
             >
               <span>{message.content}</span>
               {message.queued ? (

@@ -36,7 +36,7 @@ export default function EventTimeline({ records, focusSeq }: Props) {
           data-testid="event-filter"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
-          className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-200"
+          className="rounded border border-line-strong bg-surface px-2 py-1 text-xs text-neutral-200"
         >
           <option value={ALL_TYPES}>全部</option>
           {types.map((type) => (
@@ -62,7 +62,7 @@ export default function EventTimeline({ records, focusSeq }: Props) {
             data-seq={record.seq}
             data-type={record.type}
             data-expanded={open}
-            className="rounded border border-neutral-900 bg-neutral-950/60 px-2 py-1 text-xs"
+            className="rounded border border-neutral-900 bg-surface/60 px-2 py-1 text-xs"
           >
             <button
               data-testid="event-toggle"
@@ -84,7 +84,7 @@ export default function EventTimeline({ records, focusSeq }: Props) {
             {open ? (
               <pre
                 data-testid="event-json"
-                className="mt-1 overflow-x-auto whitespace-pre-wrap text-[11px] text-neutral-400"
+                className="mt-1 overflow-x-auto whitespace-pre-wrap text-11 text-neutral-400"
               >
                 {JSON.stringify(record, null, 2)}
               </pre>

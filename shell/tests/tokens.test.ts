@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(join(process.cwd(), "src", "index.css"), "utf8");
@@ -106,5 +106,90 @@ describe("字体基线", () => {
     const body = /body\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(body).toMatch(/background-color:\s*rgb\(var\(--surface\)\)/);
     expect(body).toMatch(/color:\s*rgb\(var\(--fg\)\)/);
+  });
+});
+
+/** `src` 下所有 .tsx 源文件（组件层是唯一写 utility 的地方）。 */
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(full);
+    return entry.name.endsWith(".tsx") ? [full] : [];
+  });
+}
+
+/** 任意值只允许出现在「微观几何」里（半像素描边、DSH 一手内距、百分比上限）：
+    这类值没有第二个消费点，抽成 token 只多一跳间接，故不纳入下面的扫描族。 */
+
+describe("非颜色 token 层", () => {
+  const FAMILIES = [
+    "text-10",
+    "text-11",
+    "text-13",
+    "text-code",
+    "leading-code",
+    "shadow-float",
+    "shadow-panel",
+    "shadow-modal",
+    "z-local",
+    "z-popover",
+    "z-scrim",
+    "z-drawer",
+    "z-panel",
+    "z-dialog",
+    "motion-fast",
+    "motion-sweep",
+    "motion-copy",
+    "width-dialog",
+    "max-h-overlay",
+  ];
+
+  it("字号 / 行高 / 阴影 / 层级 / 动效 / 浮窗尺寸各有唯一声明", () => {
+    for (const name of FAMILIES) {
+      const hits = css.match(new RegExp(`--${name}:\\s*[^;]+;`, "g")) ?? [];
+      expect(hits, `--${name} 应恰有一处声明`).toHaveLength(1);
+    }
+  });
+
+  it("sweep 与 copy 的时长取 token，不再写裸值", () => {
+    expect(css).toMatch(/animation:\s*sweep-phase\s+var\(--motion-sweep\)/);
+    expect(css).toMatch(/animation:\s*copy-feedback\s+var\(--motion-copy\)/);
+  });
+
+  it("组件不再写任意字号 / 阴影 / 层级 / 圆角 / 行高 / 时长", () => {
+    const arbitrary = /\b(?:text-\[\d|shadow-\[|z-\[\d|rounded-\[|leading-\[\d|duration-\[\d)/;
+    const offenders: string[] = [];
+    for (const file of sourceFiles(join(process.cwd(), "src"))) {
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, index) => {
+        const match = arbitrary.exec(line);
+        if (match !== null) {
+          offenders.push(`${relative(process.cwd(), file)}:${index + 1} ${match[0]}`);
+        }
+      });
+    }
+    expect(
+      offenders,
+      "视觉值改走 index.css 的非颜色 token（text-10/11/13/code、leading-code、shadow-float/panel/modal、" +
+        "z-local/popover/scrim/drawer/panel/dialog、duration-fast、w-dialog、max-h-overlay），" +
+        "圆角与间距沿用 Tailwind 阶梯，不要再新增任意值",
+    ).toEqual([]);
+  });
+
+  it("同值不同名的色阶直取已归一为语义 token", () => {
+    // 这四个在原主题块里与语义 token 解析值完全相等，收敛后组件只认语义名。
+    const collapsed = ["text-neutral-100", "bg-neutral-900", "bg-neutral-950", "border-neutral-700"];
+    const offenders: string[] = [];
+    for (const file of sourceFiles(join(process.cwd(), "src"))) {
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, index) => {
+        for (const name of collapsed) {
+          if (new RegExp(`(?<![-\\w])${name}(?![-\\w])`).test(line)) {
+            offenders.push(`${relative(process.cwd(), file)}:${index + 1} ${name}`);
+          }
+        }
+      });
+    }
+    expect(offenders, "改用 text-fg / bg-surface-raised / bg-surface / border-line-strong").toEqual([]);
   });
 });

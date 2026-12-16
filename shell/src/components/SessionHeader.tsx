@@ -19,7 +19,7 @@ const SANDBOX_LABEL: Record<string, string> = {
 const TONE_STYLE: Record<SessionTone, string> = {
   pending: "border-amber-500/40 text-amber-400",
   running: "border-sky-500/40 text-sky-400",
-  idle: "border-neutral-700 text-neutral-400",
+  idle: "border-line-strong text-neutral-400",
   ended: "border-neutral-800 text-neutral-500",
 };
 
@@ -50,7 +50,7 @@ export default function SessionHeader({ session, records, decidedApprovals }: Pr
       <p
         data-testid="canvas-current"
         title={view.title}
-        className="min-w-0 max-w-[16rem] truncate text-neutral-200"
+        className="min-w-0 max-w-64 truncate text-neutral-200"
       >
         {view.title}
       </p>
@@ -64,7 +64,7 @@ export default function SessionHeader({ session, records, decidedApprovals }: Pr
       <span
         data-testid="session-header-workspace"
         title={view.workspace ?? "宿主默认目录"}
-        className="min-w-0 max-w-[16rem] truncate text-neutral-500"
+        className="min-w-0 max-w-64 truncate text-neutral-500"
       >
         {view.workspace ?? "宿主默认目录"}
       </span>

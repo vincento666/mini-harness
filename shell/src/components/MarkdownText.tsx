@@ -40,7 +40,7 @@ function renderInline(
       return (
         <code
           key={index}
-          className="rounded border-[0.5px] border-line bg-surface-hover px-[5px] font-mono text-[12px]"
+          className="rounded border-[0.5px] border-line bg-surface-hover px-[5px] font-mono text-code"
         >
           {inline.text}
         </code>

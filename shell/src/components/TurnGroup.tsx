@@ -111,7 +111,7 @@ export default function TurnGroup({
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-transform duration-150 motion-reduce:transition-none ${
+            className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-transform duration-fast motion-reduce:transition-none ${
               open ? "rotate-90" : ""
             }`}
           >

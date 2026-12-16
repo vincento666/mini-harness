@@ -41,3 +41,4 @@ shell/test-results/
 shell/playwright-report/
 shell/.e2e/
 shell/.e2e-p15/
+shell/.e2e-visual/

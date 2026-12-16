@@ -101,7 +101,7 @@ export default function ProcessRow({
         {summaryLayer}
         {actions === undefined ? null : (
           <span
-            className="relative z-10 flex items-center gap-1"
+            className="relative z-local flex items-center gap-1"
             onClick={(event) => event.stopPropagation()}
           >
             {actions}
@@ -115,7 +115,7 @@ export default function ProcessRow({
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-transform duration-150 motion-reduce:transition-none ${
+          className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-transform duration-fast motion-reduce:transition-none ${
             open ? "rotate-90" : ""
           }`}
         >

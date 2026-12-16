@@ -30,6 +30,39 @@ export default {
       fontFamily: {
         sans: ["var(--font-sans)"],
       },
+      // 非颜色 token（值在 index.css 的「非颜色 token 层」里）：字号只给 font-size，
+      // 行高单独走 leading-code，避免像 text-[13px] 那样意外带上 line-height。
+      fontSize: {
+        10: "var(--text-10)",
+        11: "var(--text-11)",
+        13: "var(--text-13)",
+        code: "var(--text-code)",
+      },
+      lineHeight: {
+        code: "var(--leading-code)",
+      },
+      boxShadow: {
+        float: "var(--shadow-float)",
+        panel: "var(--shadow-panel)",
+        modal: "var(--shadow-modal)",
+      },
+      zIndex: {
+        local: "var(--z-local)",
+        popover: "var(--z-popover)",
+        scrim: "var(--z-scrim)",
+        drawer: "var(--z-drawer)",
+        panel: "var(--z-panel)",
+        dialog: "var(--z-dialog)",
+      },
+      transitionDuration: {
+        fast: "var(--motion-fast)",
+      },
+      width: {
+        dialog: "var(--width-dialog)",
+      },
+      maxHeight: {
+        overlay: "var(--max-h-overlay)",
+      },
     },
   },
   plugins: [],

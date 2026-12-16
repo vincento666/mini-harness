@@ -63,7 +63,7 @@ export default function App() {
     return (
       <div
         data-testid="incompatible-banner"
-        className="flex h-screen flex-col items-center justify-center gap-2 bg-neutral-950 text-neutral-100"
+        className="flex h-screen flex-col items-center justify-center gap-2 bg-surface text-fg"
       >
         <p className="text-base font-medium">
           协议不兼容：需要 1，收到 {String(health?.protocol)}
@@ -79,11 +79,11 @@ export default function App() {
     return (
       <div
         data-testid="connection-error"
-        className="flex h-screen flex-col items-center justify-center gap-3 bg-neutral-950 text-neutral-100"
+        className="flex h-screen flex-col items-center justify-center gap-3 bg-surface text-fg"
       >
         <p className="text-sm text-red-400">{error}</p>
         <button
-          className="rounded border border-neutral-700 px-3 py-1 text-sm"
+          className="rounded border border-line-strong px-3 py-1 text-sm"
           onClick={() => void bootstrap()}
         >
           重试
@@ -96,7 +96,7 @@ export default function App() {
     return (
       <div
         data-testid="app-checking"
-        className="flex h-screen items-center justify-center bg-neutral-950 text-sm text-neutral-400"
+        className="flex h-screen items-center justify-center bg-surface text-sm text-neutral-400"
       >
         正在连接…
       </div>
@@ -104,13 +104,13 @@ export default function App() {
   }
 
   return (
-    <div data-testid="app-ready" className="relative flex h-screen bg-neutral-950 text-neutral-100">
+    <div data-testid="app-ready" className="relative flex h-screen bg-surface text-fg">
       {sidebarOpen ? (
         <button
           type="button"
           data-testid="sidebar-backdrop"
           aria-label="关闭会话栏"
-          className="fixed inset-0 z-20 hidden bg-black/40 max-[719px]:block"
+          className="fixed inset-0 z-scrim hidden bg-black/40 max-[719px]:block"
           onClick={() => setSidebarOpen(false)}
         />
       ) : null}
@@ -121,7 +121,7 @@ export default function App() {
             type="button"
             data-testid="sidebar-toggle"
             aria-expanded={sidebarOpen}
-            className="rounded border border-neutral-700 px-2 py-1 text-xs text-neutral-300"
+            className="rounded border border-line-strong px-2 py-1 text-xs text-neutral-300"
             onClick={() => setSidebarOpen((open) => !open)}
           >
             会话
@@ -155,7 +155,7 @@ export default function App() {
               <button
                 type="button"
                 data-testid="back-to-bottom"
-                className="rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-xs text-neutral-300 shadow"
+                className="rounded-full border border-line-strong bg-surface-raised px-3 py-1 text-xs text-neutral-300 shadow-float"
                 onClick={() => requestScrollToBottom()}
               >
                 ↓ 回到最新{unreadRows > 0 ? `（${unreadRows}）` : ""}
@@ -171,7 +171,7 @@ export default function App() {
           type="button"
           data-testid="rail-backdrop"
           aria-label="关闭工具栏"
-          className="absolute inset-0 z-20 hidden bg-black/40 max-[999px]:block"
+          className="absolute inset-0 z-scrim hidden bg-black/40 max-[999px]:block"
           onClick={() => toggleRightRail()}
         />
       ) : null}

@@ -103,6 +103,46 @@
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
 
+/* 非颜色 token 层：与主题无关（明暗两套共用一份），是字号 / 阴影 / 层级 / 动效 /
+   浮窗尺寸的唯一真源。每个值都等于收口前 Tailwind 默认阶梯或组件里那个任意值的解析值，
+   所以替换是零视觉变更；新增取值只改这里，组件只写 utility 名。
+   间距与圆角不另设别名：Tailwind 的 4px 间距阶梯与 borderRadius 阶梯（rounded 4px /
+   rounded-lg 8px / rounded-xl 12px）已经是单一真源，且全树没有一处任意圆角值，
+   再套一层别名只会多一跳间接（tests/tokens.test.ts 守门：新增任意字号/阴影/层级即失败）。 */
+:root {
+  /* 字号：xs/sm/lg 仍走 Tailwind（12 / 14 / 18px），这里补原先散落成任意值的三档，
+     外加代码专用的一对（字号只给字号，行高单独一个 token，避免连带改行高） */
+  --text-10: 10px; /* 轨迹页角色徽标 */
+  --text-11: 11px; /* 代码语言标、事件详情、权限说明 */
+  --text-13: 13px; /* chip 与侧栏会话标题（DSH 基号 13px） */
+  --text-code: 12px; /* 代码正文与行内 code 的字号（行高由 --leading-code 单独给） */
+  --leading-code: 18px; /* 代码正文行高；行内 code 不取，保持继承 */
+
+  /* 阴影：三级 elevation，值等于收口前的 shadow / shadow-xl / shadow-2xl */
+  --shadow-float: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-panel: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --shadow-modal: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+
+  /* 层级：local < popover < scrim < drawer < panel < dialog；数字与原 z-10..z-50 一一对应。
+     local 与 popover 同为 10 但含义不同（local 只压住同一行里的全行点击层，popover 是
+     真正浮在内容之上的菜单），刻意分成两个名字，改一个不会误伤另一个。 */
+  --z-local: 10;
+  --z-popover: 10;
+  --z-scrim: 20;
+  --z-drawer: 30;
+  --z-panel: 40;
+  --z-dialog: 50;
+
+  /* 动效：三处时长原先分别硬编码在组件类与下面的 keyframes 里 */
+  --motion-fast: 150ms; /* chevron 旋转等即时反馈 */
+  --motion-sweep: 1.6s; /* 活跃轮共享扫光时钟 */
+  --motion-copy: 1s; /* 复制回显计时（animationend 复位） */
+
+  /* 尺寸：两个自管浮层原先各写一遍同样的 magic 值 */
+  --width-dialog: min(560px, calc(100vw - 32px));
+  --max-h-overlay: 80vh;
+}
+
 body {
   background-color: rgb(var(--surface));
   color: rgb(var(--fg));
@@ -128,7 +168,7 @@ body {
 }
 
 .sweep-host {
-  animation: sweep-phase 1.6s linear infinite;
+  animation: sweep-phase var(--motion-sweep) linear infinite;
 }
 
 @keyframes sweep-phase {
@@ -177,7 +217,7 @@ body {
   height: 1px;
   opacity: 0;
   pointer-events: none;
-  animation: copy-feedback 1s linear;
+  animation: copy-feedback var(--motion-copy) linear;
 }
 
 @keyframes copy-feedback {

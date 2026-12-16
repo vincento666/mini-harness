@@ -251,9 +251,9 @@ describe("SessionCanvas", () => {
       screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
     );
 
-    // 调试码用中性对调配色，两主题都保持高对比。
+    // 调试码用中性对调配色，两主题都保持高对比（语义 token `fg` 两主题都等于 n-100）。
     expect(screen.getByTestId("fence-code")).toHaveTextContent("WRITE_WITHOUT_READ");
-    expect(screen.getByTestId("fence-code")).toHaveClass("text-neutral-100");
+    expect(screen.getByTestId("fence-code")).toHaveClass("text-fg");
     // 教学元素保留卡片：本轮只给过程行与单行状态去边框。
     expect(screen.getByTestId("fence-card").className).toContain("border");
   });

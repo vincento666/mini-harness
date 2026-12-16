@@ -32,7 +32,7 @@ export default function Dialog({ labelId, testId, onClose, children }: DialogPro
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      className="fixed inset-0 z-dialog flex items-center justify-center bg-black/50"
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;
         // 阻止指针默认把焦点移到 body，让卸载清理能把焦点还原给打开前触发器。
@@ -47,7 +47,7 @@ export default function Dialog({ labelId, testId, onClose, children }: DialogPro
         aria-labelledby={labelId}
         tabIndex={-1}
         data-testid={testId}
-        className="max-h-[80vh] w-[min(560px,calc(100vw-32px))] overflow-y-auto rounded-lg border border-line bg-surface p-4 shadow-2xl"
+        className="max-h-overlay w-dialog overflow-y-auto rounded-lg border border-line bg-surface p-4 shadow-modal"
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();

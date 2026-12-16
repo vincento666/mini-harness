@@ -109,7 +109,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       data-open={open}
       className={`flex w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface ${
         open
-          ? "max-[719px]:fixed max-[719px]:inset-y-0 max-[719px]:left-0 max-[719px]:z-30 max-[719px]:shadow-xl"
+          ? "max-[719px]:fixed max-[719px]:inset-y-0 max-[719px]:left-0 max-[719px]:z-drawer max-[719px]:shadow-panel"
           : "max-[719px]:hidden"
       }`}
     >
@@ -389,7 +389,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                           data-selected={isCurrent}
                           type="button"
                           title={`${badge.label} · ${label}`}
-                          className={`flex min-h-7 min-w-0 flex-1 items-center gap-2 text-left text-[13px] ${
+                          className={`flex min-h-7 min-w-0 flex-1 items-center gap-2 text-left text-13 ${
                             isCurrent ? "text-fg" : "text-fg-secondary"
                           }`}
                           onClick={() => {
