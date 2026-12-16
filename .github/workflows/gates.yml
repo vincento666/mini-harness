@@ -1,7 +1,16 @@
-# M3 的门禁矩阵（D11）：AGENTS.md「命令」一节的那四道，在 `ubuntu-latest` / `windows-latest` /
-# `macos-latest` 上各跑一遍，三端分别报告、不合并——平台专属分支在另一端本来就跑不到（D9）。
+# M3 的门禁矩阵（D11）：AGENTS.md「命令」一节的那四道 + 壳（`shell/`）的两道，在
+# `ubuntu-latest` / `windows-latest` / `macos-latest` 上各跑一遍，三端分别报告、不合并——
+# 平台专属分支在另一端本来就跑不到（D9）。壳的 `tsc --noEmit` 与 `vitest run` 在 2026-12-16
+# 并进同一 job：拆成独立 job 会改掉 `gates (<os>)` 这个 required check 的名字，分支保护会失配。
+#
+# Playwright E2E 暂不进矩阵（不是静默跳过）：三端各自要下载 Chromium，而且每个 spec 都要真起
+# host/web 子进程与 SSE；Windows/macOS 的进程收容、端口清理与 4 会话上限是另一条判据，混进
+# 四道门禁里会让「红了是哪一层」变糊。本地 `scripts/shell-gates.sh` 仍串行跑三套 E2E。后续计划：
+# 等 M15 的 OS 收容在两端稳定后，加一个独立的 nightly / workflow_dispatch job（先 ubuntu 单端，
+# 再扩到三端）跑 E2E；在那之前三端门禁只覆盖 typecheck + 单元测试，这一点写在这里而不是藏起来。
+#
 # 这里没有任何 secret，也不引用 secret：密钥只走环境变量，openai 的 seam ⑥ 判据连的是
-# 测试自己起的本地假端点（`tests/test_cli_provider.py`）。
+# 测试自己起的本地假端点（`tests/test_cli_provider.py`）。真实端点验证在 `real-endpoint.yml`。
 #
 # 触发面（2026-12-16 减噪）：只留 `main` 推送、PR 与手动触发。`change/**` 与 `trial/**` 的 push
 # 不再触发——分支推送由该分支的 PR 事件覆盖，一次推送不再同时跑 push 与 pull_request 两套。
@@ -38,16 +47,14 @@ jobs:
       # 一端红不要把另一端也取消：三端各自的缺口是三条独立的事实。
       fail-fast: false
       matrix:
-        include:
-          # Windows 的收树 / 子进程判据更慢，20 分钟不够时放宽到 30；不要用「不管这端的超时」省时间。
-          - os: windows-latest
-            timeout: 30
-          - os: ubuntu-latest
-            timeout: 20
-          - os: macos-latest
-            timeout: 20
+        # 只用 `os` 一个键：check 名是 `gates (ubuntu-latest)` / `gates (windows-latest)` /
+        # `gates (macos-latest)`，与分支保护里 required checks 的名字一致。把 per-OS 超时塞进
+        # include 会让名字变成 `gates (windows-latest, 45)`，required check 就失配了。
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
+    # 壳的两道（npm ci / tsc / vitest）并进来后 20 分钟必然不够：Windows 的 npm ci + 进程启动
+    # 更慢。45 是三端共享的上限，只是天花板，不会拖慢本来几分钟就跑完的 ubuntu/macOS。
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -58,6 +65,13 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+
+      # 壳的依赖也走 lockfile 缓存：`npm ci` 每次都从 registry 拉一遍是 Windows 撞上限的主因。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: shell/package-lock.json
 
       - name: 装依赖（照 uv.lock，不重新解析）
         run: uv sync --frozen
@@ -126,3 +140,22 @@ jobs:
 
       - name: ruff format --diff
         run: uv run ruff format --diff src tests
+
+      # 壳的门禁（与本地 `scripts/shell-gates.sh` 的前半段同一条命令）：锁文件安装 → 类型 → 单测。
+      # `npm ci` 只照 package-lock.json 装，不解析新版本；`--no-audit --no-fund` 少两次网络往返。
+      - name: 壳 · npm ci（照 package-lock.json）
+        working-directory: shell
+        run: npm ci --no-audit --no-fund
+
+      - name: 壳 · tsc --noEmit
+        working-directory: shell
+        run: npx tsc --noEmit
+
+      # `UV_FROZEN=1` 是刻意留的：壳的 kernel-diff 差分测试会 `uv run` 起内核，不带 frozen 时
+      # uv 可能顺手解析/改写依赖；这道 env 保证 CI 里只照 `uv.lock` 走，不在测试中途动锁文件。
+      - name: 壳 · vitest run
+        working-directory: shell
+        env:
+          UV_FROZEN: "1"
+          CI: "true"
+        run: npx vitest run --reporter=basic
