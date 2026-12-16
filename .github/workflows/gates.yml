@@ -18,7 +18,9 @@ name: gates
 
 on:
   push:
-    branches: [main]
+    # `integration/**` 是夜间集成分支：只有它要跑三端门禁证明合并可构建（无 API token，
+    # 起不了 workflow_dispatch）。
+    branches: [main, "integration/**"]
   pull_request:
     # 草稿 PR 的每次同步不跑（draft 门在 job 的 if 里）；转 ready_for_review 时补跑一次。
     #

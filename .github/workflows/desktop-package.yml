@@ -8,7 +8,9 @@ name: desktop-package
 on:
   workflow_dispatch:
   push:
-    branches: ["change/**"]
+    # `integration/**` 是夜间集成分支：本环境只有 SSH 部署密钥、没有 API token，
+    # `workflow_dispatch` 起不了，所以让集成分支的推送直接触发打包。
+    branches: ["change/**", "integration/**"]
     paths:
       - "desktop/**"
       - "scripts/portable/**"
