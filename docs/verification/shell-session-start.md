@@ -76,7 +76,7 @@ S1–S3 是上一轮「字段版」引导的证据；本轮改成两套互斥模
 
 | # | 问题 | 改法 | 判据 |
 |---|---|---|---|
-| P1 | 首屏遮罩只有 `rgba(0,0,0,0.5)`、`backdropFilter: none` | `Dialog` 遮罩加 `backdrop-blur-md`，背景保留 50% 黑 | `start-onboarding.spec.ts` 量 computed：`backgroundColor === "rgba(0, 0, 0, 0.5)"`、`backdropFilter !== "none"`（1214 与 720 各一条）；临时去掉 `backdrop-blur-md` 后两条都红 |
+| P1 | 首屏遮罩只有 `rgba(0,0,0,0.5)`、`backdropFilter: none` | `Dialog` 遮罩加 `backdrop-blur-md`，背景保留 50% 黑 | `start-onboarding.spec.ts` 量 computed：`backgroundColor === "rgba(0, 0, 0, 0.5)"`、`backdropFilter !== "none"`（默认 Desktop Chrome 视口 1280×720 与 720×900 各一条）；临时去掉 `backdrop-blur-md` 后两条都红 |
 | P2 | 骨架只画 438px 宽，侧栏标题行 29 → 33px | 骨架改 `flex-1` 按真实三栏铺满；标题行图标槽改 24×24，与 `IconButton dense` 同高 | E2E 量 `start-backdrop` 宽高 = 视口（1280×720）；骨架标题行高 = 真壳 `sidebar-header` 高；去掉 `flex-1` 得 438（红），去掉 `h-6 w-6` 后行高不等（红） |
 | P2 | 点 `+` 原样显示 `--provider mock 需要 --fixture` | 空壳保留 `configure-provider` 入口（复用同一张引导）；缺 provider 的创建失败换成可读引导；`loadProviders` 吸收宿主 `default_provider_id`，换浏览器/清缓存不再落空 | 单测 + E2E：`create-error` 含「还没有配置模型服务」且不含 `fixture`；`+` 与入口两条路径都覆盖；adoption 用 localStorage 的 `default_provider_id` 钉值 |
 | P2 | 保存失败只显示「保存失败」；预设下拉混入非法 `custom` | 表单改读失败后的 `providersError` 并去掉 `CODE:` 前缀；`PROVIDER_PRESETS` 只留宿主接受的三个预设 | 单测/E2E：`provider-error` 含 `preset 只接受 …`、不含「保存失败」与 `INVALID_ARGUMENT`；下拉 option 恰为 DeepSeek / OpenRouter / OpenAI |
