@@ -138,7 +138,8 @@ test("S3 设置预填与主题切换零主题请求", async ({ page }) => {
   expect(dark).not.toBe(light);
   const stored = await page.evaluate(() => localStorage.getItem("shell:settings:1"));
   expect(stored).not.toContain("autoCollapse");
-  expect(dark).toBe("rgb(10, 10, 10)");
+  // 暗色画布取 DSH 蓝灰 #151517（审计 P0，2026-12-16），不再是纯灰 #0a0a0a。
+  expect(dark).toBe("rgb(21, 21, 23)");
   expect(light).toBe("rgb(255, 255, 255)");
   expect(during.filter((url) => url.includes("/api/") && !url.includes("/api/sessions"))).toEqual([]);
 });

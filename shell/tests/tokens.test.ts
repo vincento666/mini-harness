@@ -69,9 +69,16 @@ describe("语义 token", () => {
     for (const token of SEMANTIC) expect(t.resolve(token), `缺 --${token}`).toBeTruthy();
   });
 
-  it.each(themes)("%s 主题的画布与前景别名不漂移", (_name, t) => {
-    expect(t.resolve("surface")).toBe(t.resolve("n-950"));
+  it.each(themes)("%s 主题的前景别名不漂移", (_name, t) => {
     expect(t.resolve("fg")).toBe(t.resolve("n-100"));
+  });
+
+  it("暗色画布取 DSH 蓝灰，不是纯灰色阶别名", () => {
+    // DSH 审计 P0（2026-12-16）：base/raised/border 三档一手值。
+    const dark = theme(':root[data-theme="dark"]');
+    expect(dark.resolve("surface")).toBe("21 21 23");
+    expect(dark.resolve("surface-raised")).toBe("27 27 28");
+    expect(dark.resolve("line")).toBe("44 44 46");
   });
 
   it.each(themes)("%s 主题 hover 底与画布底可区分", (_name, t) => {

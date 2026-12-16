@@ -42,11 +42,15 @@
   --r-950: 69 10 10;
 
   /* 语义角色：组件只认这一层，色阶只在上面一处维护。 */
-  --surface: var(--n-950);
-  --surface-raised: var(--n-900);
-  --surface-hover: 31 31 31;
-  --line: 45 45 45;
-  --line-strong: var(--n-700);
+  /* 暗色画布取 DSH 的蓝灰而非纯灰（DSH 审计 P0，2026-12-16）：
+     base #151517 / raised #1b1b1c / border #2c2c2e 是审计给出的一手值（measured），
+     hover 与 line-strong 是在这三个值之间按既有明度次序推出的（inferred）：
+     hover 取 raised 与 border 之间一档，line-strong 沿用原 n-700 的亮度并加同量蓝偏移。 */
+  --surface: 21 21 23; /* #151517 */
+  --surface-raised: 27 27 28; /* #1b1b1c */
+  --surface-hover: 35 35 38; /* #232326（inferred） */
+  --line: 44 44 46; /* #2c2c2e */
+  --line-strong: 64 64 67; /* #404043（inferred） */
   --fg: var(--n-100);
   --fg-secondary: var(--n-400);
   --fg-muted: var(--n-500);
