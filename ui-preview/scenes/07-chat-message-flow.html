@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mini · 消息流 · composer 空闲</title>
+<link rel="stylesheet" href="../tokens.css"><link rel="stylesheet" href="../app.css">
+</head>
+<body class="scene-shell scene-07">
+<div class="app-shell">
+<aside class="sidebar" data-testid="session-sidebar">
+      <div class="brand-row"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 17V7l6 6 6-6v10"/><path d="M4 20h16" opacity=".55"/></svg></div><div><div class="brand-name">mini</div><div class="brand-sub">本地智能工作台</div></div></div>
+      <a class="btn btn-primary new-session" href="05-empty-shell-desktop.html" data-comp="session-create" data-testid="new-session"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>新建会话</a>
+      <div><div class="side-label">工作区</div><nav class="side-nav" style="margin-top:8px">
+        <a class="side-link" href="11-session-list-states.html" data-comp="session-list"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg></span>所有会话</a>
+        <a class="side-link" href="05-empty-shell-desktop.html" data-comp="workspace-directory"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H10l2 2h7.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z"/></svg></span>工作目录</a>
+      </nav></div>
+      <div><div class="side-label">最近会话</div><div class="session-list" style="margin-top:8px"><a class="session-link selected" href="07-chat-message-flow.html" data-comp="session-list" data-testid="session-item-1" data-status="idle"><span class="dot idle"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">整理项目启动流程</span><span class="session-time">今天 · 14:32</span></a><a class="session-link" href="07-chat-message-flow.html" data-comp="session-list" data-testid="session-item-2" data-status="idle"><span class="dot idle"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">梳理登录流程的边界</span><span class="session-time">今天 · 11:08</span></a><a class="session-link" href="07-chat-message-flow.html" data-comp="session-list" data-testid="session-item-3" data-status="idle"><span class="dot idle"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">整理组件样式规范</span><span class="session-time">昨天 · 18:40</span></a><a class="session-link" href="07-chat-message-flow.html" data-comp="session-list" data-testid="session-item-4" data-status="ended"><span class="dot ended"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">阅读项目结构</span><span class="session-time">周一 · 16:12</span></a></div></div>
+      <div class="side-bottom">
+        <a class="side-link" href="12-settings-model-service.html" data-comp="settings-model-service"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1 1.1.9-1.2 2.1-1.3-.5a7.9 7.9 0 0 1-1.6.9l-.2 1.4h-2.5l-.3-1.4a7.9 7.9 0 0 1-1.7-.9l-1.3.5-1.2-2.1 1.1-.9a7.4 7.4 0 0 1 0-1.9l-1.1-.9 1.2-2.1 1.3.5a7.9 7.9 0 0 1 1.7-.9l.3-1.4h2.5l.2 1.4a7.9 7.9 0 0 1 1.6.9l1.3-.5 1.2 2.1-1.1.9a7.4 7.4 0 0 1-.1 1.8Z"/></svg></span>设置</a>
+        <div class="profile-card"><div class="avatar">M</div><div style="min-width:0"><div style="font-size:12px;font-weight:650">本地工作空间</div><div class="caption">仅在此设备运行</div></div>
+          <span style="margin-left:auto;color:#A3A8B6"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span></span></div>
+        <div class="side-disclaimer">内容由 AI 生成，请核实重要信息</div>
+      </div>
+    </aside>
+  <main class="workspace">
+    <div class="mobile-top"><div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 17V7l6 6 6-6v10"/><path d="M4 20h16" opacity=".55"/></svg></div><div><div class="brand-name">mini</div><div class="brand-sub">本地智能工作台</div></div><span style="margin-left:auto" class="caption">本地工作空间</span></div>
+    <header class="topbar"><div class="crumbs"><span>工作区</span><span style="color:#C2C5CF">/</span><strong>整理项目启动流程</strong></div><div class="top-actions"><button class="icon-btn" aria-label="搜索会话" data-comp="session-search"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg></span></button></div></header>
+    <div class="workspace-body"><div class="chat-head">
+  <div class="chat-title"><div><h3>整理项目启动流程</h3>
+    <div class="caption" style="margin-top:1px">工作目录：/workspace/mini-app · 会话 7f3a2c1e</div></div>
+    <span class="chip success">已保存</span></div>
+  <div class="head-meta"><span class="head-status idle"><span class="dot-status" style="background:currentColor"></span>空闲</span>
+    <button class="icon-btn" type="button" data-comp="session-menu" aria-label="会话菜单"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span></button></div>
+</div>
+<div class="messages" data-comp="message-flow">
+<div class="message user"><div class="message-avatar">你</div><div class="message-body"><div class="message-meta">你 · 14:32</div><div class="bubble">帮我梳理一下这个项目的启动流程，并指出首次运行时最容易出错的地方。</div></div></div>
+<div class="message"><div class="message-avatar"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg></span></div><div class="message-body">
+<div class="message-meta"><strong style="color:var(--fg-primary)">mini 助手</strong><span>正在回复</span><span class="chip success">流式输出</span></div>
+<div class="bubble assistant-copy"><p>我先从项目入口和启动脚本入手，再沿着配置加载、依赖初始化与页面挂载这条路径整理。</p><p>目前看到的启动链路可以分为三个阶段：准备阶段读取环境配置并检查依赖；初始化阶段创建应用实例、注册路由与状态；运行阶段挂载界面并启动本地服务。</p></div><div class="tool-card" data-testid="tool-card" data-status="success">
+  <div class="tool-card-head"><div class="tool-title">
+    <span class="tool-icon" style="background:var(--success-soft);color:var(--success)"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg></span></span>
+    <div><strong style="font-size:12px">读取项目入口</strong><div class="caption">已完成 · 3 个文件</div></div>
+  </div><span class="chip success">执行成功</span></div>
+  <div class="tool-card-body"><div class="code-line">src/main.ts · config/app.ts · package.json</div></div></div></div></div>
+</div></div>
+    <div class="composer-dock">
+  <div class="composer" data-testid="composer-card">
+        <textarea data-testid="composer-input" data-comp="message-composer" rows="2" placeholder="输入消息，Enter 发送，Shift + Enter 换行，/ 唤起命令"></textarea>
+        <div class="composer-tools">
+          <div class="composer-left">
+            <button class="icon-chip" type="button" data-testid="composer-attach" aria-label="添加附件" title="添加附件"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><path d="M20 11.5 12.3 19.2a4.5 4.5 0 0 1-6.4-6.4l7.7-7.7a3 3 0 0 1 4.3 4.3l-7.8 7.7a1.5 1.5 0 0 1-2.1-2.1l7.1-7.1"/></svg></span></button>
+            <button class="icon-chip" type="button" data-testid="composer-more" aria-label="更多" title="更多" aria-haspopup="menu" aria-expanded="false"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span></button>
+          </div>
+          <div class="composer-right">
+            <button class="select-chip" type="button" data-testid="permission-select" aria-haspopup="menu" aria-expanded="false" aria-label="工作区可写"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><path d="M12 3 19 6v5c0 4.5-3 7.5-7 10-4-2.5-7-5.5-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="chip-text">工作区可写</span><span class="icon chevron" aria-hidden="true" style="width:12px;height:12px"><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></span></button>
+            <button class="select-chip" type="button" data-testid="model-select" aria-haspopup="menu" aria-expanded="false" aria-label="deepseek-v4.1-flash"><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></svg></span><span class="chip-text">deepseek-v4.1-flash</span><span class="icon chevron" aria-hidden="true" style="width:12px;height:12px"><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></span></button>
+            <button class="send-btn" type="button" data-testid="composer-send" aria-label="发送" disabled><span class="icon" aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></span></button>
+          </div>
+        </div>
+        
+        
+        </div>
+  <div class="usage-bar" data-testid="usage-bar"><span>3 轮 · 14 步</span><span class="sep">·</span><span>思考 12 tok/s · 正文 43 tok/s</span><span class="sep">·</span><span>124.8k tok</span><span class="sep">·</span><span>缓存 62%</span><span class="sep">·</span><span>◷ 78%</span></div>
+</div>
+  </main>
+</div>
+</body></html>
