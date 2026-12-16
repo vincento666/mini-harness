@@ -29,6 +29,47 @@
 
 测量：[first-open-facts.json](shell-session-start-evidence/first-open-facts.json)（`tokenModal=0`、`startDialog=1`、遮罩 `rgba(0,0,0,0.5)`）。
 
+## provider 引导 v2：宿主存 token、预设/自定义两模式（本轮最新）
+
+S1–S3 是上一轮「字段版」引导的证据；本轮改成两套互斥模式，S4 起为最新界面。截图环境：桌面 Chrome（computer-use 会话），web `127.0.0.1:19445` → host `127.0.0.1:19435`，`MINIHNS_CONFIG_DIR=/tmp/uat-start/config`（空 provider）、空会话目录；自定义端点的模型列表来自本机 OpenAI 兼容桩 `127.0.0.1:19431`。
+
+| # | 状态 | 截图 | 观察 |
+|---|---|---|---|
+| S4 | 720 首开（预设） | [S4-start-preset-720.png](shell-session-start-evidence/S4-start-preset-720.png) | 模态完整落在 720×900 内；`start-dialog=1`、`token-modal=0`；遮罩 `rgba(0,0,0,0.5)` |
+| S5 | 1214 首开（预设只要 token） | [S5-start-preset-1214.png](shell-session-start-evidence/S5-start-preset-1214.png) | 预设 DeepSeek、端点写死并只展示；只有一个 token 密码框，没有 `api_key_env` / base_url / model 可编辑项 |
+| S6 | 高级 chevron 展开 | [S6-start-advanced-chevron.png](shell-session-start-evidence/S6-start-advanced-chevron.png) | 内联 SVG chevron 旋转 90°，`aria-expanded=true`；高级区只有 proxy 与「端点写死」说明 |
+| S7 | 自定义模式 | [S7-start-custom.png](shell-session-start-evidence/S7-start-custom.png) | base_url / model / token（本地可空）与 proxy；与预设互斥，切换清空另一侧 |
+| S8 | 模型列表（端点拉取） | [S8-provider-models.png](shell-session-start-evidence/S8-provider-models.png) | 来源「模型列表来自端点 /models」；下拉是桩端点返回的 `stub-model` / `stub-model-2` |
+| S9 | 关闭按钮 hover | [S9-start-close-hover.png](shell-session-start-evidence/S9-start-close-hover.png) | 24×24、radius 8px；hover 有底色（浅色主题 `rgb(240,240,240)`） |
+| S10 | 关闭按钮键盘 focus | [S10-start-close-focus.png](shell-session-start-evidence/S10-start-close-focus.png) | `:focus-visible` 命中，描边 `2px solid rgb(102,102,102)`、offset 2px |
+
+测量：[provider-facts.json](shell-session-start-evidence/provider-facts.json)（含 `close` 几何、`closeFocus` 描边、模型列表来源与选项、`localStorage` 里没有 provider token）。
+
+### 本轮差异（改动前 → 改动后）
+
+| 区域 | 改动前 | 改动后 | 证据 |
+|---|---|---|---|
+| 启动引导字段 | 预设 + model + 高级里的 base_url / api_key_env / proxy，结果写 `settings.profiles[0]` | 预设（只填 token，端点写死）/ 自定义（base_url/model/token/proxy）两套互斥模式；切模式清空另一侧 | S5–S7；`ProviderForm.tsx`；`StartDialog.test.tsx`；`start-onboarding.spec.ts` |
+| token 归属 | 只收环境变量名，密钥在进程环境里 | token 只提交给宿主，落 0600 `providers.json`（目录 0700）；`GET /api/providers` 只回 `has_token`；不写 localStorage、不回显、不进日志 | S10 后的 `provider-facts.json`；`provider_store.py`；`test_cli_host_providers.py`；E2E「token 不落 localStorage」 |
+| 模型列表 | 无 | 保存后宿主用记录里的 token 拉 `{base_url}/models`；失败回落静态列表并说明，不阻断保存 | S8；`fetch_models`；`test_cli_host_providers.py` |
+| 新建会话 | 请求体带 provider/model/base_url/api_key_env | `settings.default_provider_id` → 请求体只带 `provider_id`，端点与 token 由宿主解析 | `planSessionBody`；`workspaces.test.ts`；E2E「单入口新建引用 provider」 |
+| 设置 | 档案编辑器（provider/model/base_url/api_key_env/proxy） | 宿主侧 provider 列表（名称/端点/模型/`has_token`、编辑、删除、设为默认、新增），与启动引导共用两模式表单；`api_key_env` 只作后端兼容保留 | `SettingsPanel.tsx`；`Settings.test.tsx` |
+| 关闭按钮 / 高级 | `▸ 高级` 文本 + 默认关闭图标 | chevron 内联 SVG（16px、1.5 stroke、`aria-expanded`、100ms 旋转）；关闭按钮 24×24、radius 8、hover 底色、键盘 2px 描边 | S6、S9、S10 |
+
+### 本轮门禁（实测）
+
+- `UV_FROZEN=1 SHELL_GATES_SKIP_INSTALL=1 scripts/shell-gates.sh`：边界扫描、typecheck、vitest **554**、主 E2E **47**（首轮 2 红：`s1` 取消用例偶发超时、`s6` 白名单缺 `/api/providers`；补白名单后重跑 11/11 绿）、P1.5 **8**、resume **4**、start **9** 全绿。
+- `UV_FROZEN=1 npx playwright test -c playwright.start.config.ts`：**9 passed**（含预设空 token 拒绝、自定义互斥、无令牌首开补令牌后仍能选模型、静态回落、provider_id 新建、设置 token 不回显、720）。
+- `uv run ruff format --diff src tests`：165 files already formatted；`ruff check`：All checks passed；`mypy --strict src`：61 files 无问题。
+- Python 全量 `coverage run -m pytest -q`：**1526 passed, 29 skipped, 1 failed, 1 error**，TOTAL **94.03%**（地板 94）。失败仍是 `tests/test_write_deny.py::test_seatbelt_profile_lists_exactly_the_writable_roots`（Linux 没有 macOS `sandbox-exec`）；error 是 `test_cli_web.py::test_user_token_cannot_open_data_plane` 在截图服务抢占资源时被 SIGTERM，单独重跑 **1 passed**（1.64s），非代码回归。
+- `openspec validate --all --strict`：本沙箱未安装 `openspec` 命令（`uv run openspec` 也不可用），未能在本地跑这道门禁。
+
+### 本轮已知 / 未处理
+
+- 首开会话的「补宿主令牌 → 存 provider → 选模型」跨 `no-token → checking → ready` 三个相位：`App` 用 `guidePinned` 让引导由人关闭，避免中途卸载表单；这是为修正「保存后模型列表被吞」而加的最小状态，不是通用向导框架。
+- 预设模式的模型列表走官方端点：本沙箱网络打不通时等满 5s 超时后回落静态列表（`deepseek-chat` / `deepseek-reasoner`），E2E 已钉住这条回落路径。
+- 高级区只保留 proxy；窗口/预留（`window` / `reserve`）已从启动引导与设置 UI 移除，旧档案里的值仍被读取但不展示。
+
 ## 差异表（改动前 → 改动后）
 
 | 区域 | 改动前 | 改动后 | 证据 |
