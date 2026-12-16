@@ -41,3 +41,8 @@ shell/test-results/
 shell/playwright-report/
 shell/.e2e/
 shell/.e2e-p15/
+
+# 桌面壳（desktop/）：依赖、构建产物与打包输出
+desktop/node_modules/
+desktop/build/
+desktop/release/

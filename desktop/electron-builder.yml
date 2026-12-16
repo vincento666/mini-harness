@@ -1,0 +1,43 @@
+# 桌面分发的最小打包配置（spike）。形状对齐 DSH 的 electron-builder 配置：
+# Windows 只出 NSIS、macOS 出 dmg + zip、Linux 出 AppImage；这里只开 spike 需要的两端。
+appId: com.minihns.desktop
+productName: mini-harness
+copyright: Copyright © 2026 mini-harness
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - src/**/*
+  - package.json
+
+# 运行时（PyInstaller 产物）与壳静态产物都不进 asar：它们作为普通文件随包携带。
+extraResources:
+  - from: build/runtime
+    to: runtime
+  - from: build/ui
+    to: ui
+
+artifactName: mini-harness-${version}-${os}-${arch}-unsigned.${ext}
+
+win:
+  target:
+    - nsis
+  # spike 不做签名：forceCodeSigning 保持 false，产物名带 unsigned 后缀以防混用。
+  forceCodeSigning: false
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  differentialPackage: false
+
+linux:
+  category: Development
+  target:
+    - AppImage
+
+# 自动更新留空：先有签名与发布宿主再打开（ADR-0068）。
+publish: null
