@@ -41,7 +41,7 @@ export default function Dialog({
   return (
     <div
       data-testid="dialog-scrim"
-      className="fixed inset-0 z-dialog flex items-center justify-center bg-black/50"
+      className="fixed inset-0 z-dialog flex items-center justify-center bg-black/50 backdrop-blur-md"
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;
         // 阻止指针默认把焦点移到 body，让卸载清理能把焦点还原给打开前触发器。
