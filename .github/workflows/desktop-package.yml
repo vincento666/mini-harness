@@ -190,16 +190,26 @@ jobs:
             if (Test-Path $path) { Get-Content $path | ForEach-Object { Write-Host $_ } }
           }
           function Assert-Smoke($log, $label) {
-            if (-not (Test-Path $log)) { throw "$label 没有输出日志" }
-            $text = Get-Content $log -Raw
-            if ($text -notmatch 'smoke: index=(\d+) health=(\d+)') { throw "$label 输出里没有 smoke 行：$text" }
-            $index = $Matches[1]; $health = $Matches[2]
+            if (-not (Test-Path $log)) { throw "$label 没有输出日志：$log" }
+            $text = [string](Get-Content $log -Raw)
+            Write-Host "::notice::${label} output: $($text -replace "`n", ' | ')"
+            $m = [regex]::Match($text, 'smoke: index=(\d+) health=(\d+)')
+            if (-not $m.Success) { throw "$label 输出里没有 smoke 行" }
+            $index = $m.Groups[1].Value
+            $health = $m.Groups[2].Value
             if ($index -ne '200' -or $health -ne '200') { throw "$label 冒烟失败：index=$index health=$health" }
             Write-Host "::notice::$label PASS index=$index health=$health"
           }
+          function Get-Artifact($pattern, $label) {
+            $item = Get-ChildItem $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $item) {
+              $names = (Get-ChildItem release -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', '
+              throw "$label 不存在（release 下只有：$names）"
+            }
+            return $item.FullName
+          }
           try {
-            $setup = (Get-ChildItem release\*setup-unsigned.exe | Select-Object -First 1).FullName
-            if (-not $setup) { throw "release 下没有 setup-unsigned.exe" }
+            $setup = Get-Artifact "release\*setup-unsigned.exe" "setup-unsigned.exe"
             $p = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "安装器退出 $($p.ExitCode)" }
             $installDir = Join-Path $env:LOCALAPPDATA "Programs\mini-harness"
@@ -226,8 +236,9 @@ jobs:
             if ($run.ExitCode -ne 0) { throw "NSIS --smoke 退出 $($run.ExitCode)" }
             Assert-Smoke $nsisOut "NSIS"
             # 卸载：/S 静默，等文件真的消失再继续。
-            $uninstaller = (Get-ChildItem (Join-Path $installDir "Uninstall*.exe") | Select-Object -First 1).FullName
-            if (-not $uninstaller) { throw "找不到卸载器" }
+            $uninstallerItem = Get-ChildItem (Join-Path $installDir "Uninstall*.exe") -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $uninstallerItem) { throw "找不到卸载器" }
+            $uninstaller = $uninstallerItem.FullName
             $u = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
             if ($u.ExitCode -ne 0) { throw "卸载器退出 $($u.ExitCode)" }
             $deadline = (Get-Date).AddSeconds(60)
@@ -239,8 +250,8 @@ jobs:
             foreach ($dir in @("mini-harness", "mini-harness-desktop")) {
               Remove-Item (Join-Path $env:APPDATA $dir) -Recurse -Force -ErrorAction SilentlyContinue
             }
-            $portable = (Get-ChildItem release\*portable-unsigned.exe | Select-Object -First 1).FullName
-            if (-not $portable) { throw "release 下没有 portable-unsigned.exe" }
+            $portable = Get-Artifact "release\*portable-unsigned.exe" "portable-unsigned.exe"
+            Write-Host "::notice::portable exe=$portable"
             $portableOut = Join-Path $PWD "portable-smoke.out.log"
             $portableErr = Join-Path $PWD "portable-smoke.err.log"
             $prun = Start-Process -FilePath $portable -ArgumentList "--smoke" -Wait -PassThru -RedirectStandardOutput $portableOut -RedirectStandardError $portableErr
