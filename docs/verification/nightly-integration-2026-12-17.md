@@ -129,3 +129,36 @@ macOS 的 dmg 挂载与 Windows 的安装/卸载只能在各自 runner 上跑，
 2. 产物全部未签名：Windows 会弹 SmartScreen、macOS 首次打开被 Gatekeeper 拦（ADR-0068 记的内测预期）。
 3. 三个平台都只有 x64（Linux/Windows）与 arm64（macOS），没有交叉产物。
 4. `gates` 的 windows 腿仍是红（原因见第 6 节），ubuntu 腿在 runner 空载时能绿、负载高时会红，属既有 flake。
+
+## 8. 追加（2026-12-17 04:00）：合并 `change/shell-ui-dsh-alignment`
+
+`6fb8d59`（`7eace21` 按静态原型移植视觉与布局 + `6fb8d59` 验收证据索引）合进集成分支，
+合并提交 `d316be1c`，与前一批 `portable`/`desktop` 改动没有文件重叠，**无冲突**。
+
+本机（合并后）：`npm ci` 246 包；`npx tsc --noEmit` 退出 0；`UV_FROZEN=1 npx vitest run` —
+`Test Files 77 passed (77)` / `Tests 566 passed (566)`；`UV_FROZEN=1 npx playwright test
+--config playwright.start.config.ts` — `14 passed (27.1s)`（start-onboarding 全绿）。
+
+打包与冒烟：run <https://github.com/vincento666/mini-harness/actions/runs/49887377265>（提交 `8ff5fa62`），
+四个 job 全成功；prerelease `nightly-20261216` 的资产被 `--clobber` 覆盖为新产物（tag 没换、旧资产没删）。
+
+| 文件 | 字节 | sha256 |
+| --- | --- | --- |
+| `mini-harness-0.1.0-win-x64-setup-unsigned.exe` | 120365225 | `5bdb7ad00a0a051f445dc245672667bf632874a82caf47735527a92334e9366f` |
+| `mini-harness-0.1.0-win-x64-portable-unsigned.exe` | 120135088 | `833ad20bf6f9d45d3c52b4ea125737816f7d824f54722928e205828fbe791b85` |
+| `mini-harness-0.1.0-mac-arm64-unsigned.dmg` | 144713820 | `25e7132dbb6a07790d0e9a2c9508eea26a56dbaad57d4e84633633d31e31a60f` |
+| `mini-harness-0.1.0-mac-arm64-unsigned.zip` | 140960959 | `db3acf67812d41176edcde11d07dac8b9135b4cbec5b4187a2b9958bd0c5ea84` |
+| `mini-harness-0.1.0-linux-x86_64-unsigned.AppImage` | 162069779 | `62b56eefc2904ff26747f81fc331cf6fbee1f37a4123d6203937a15b5dcacf94` |
+| `mini-harness-0.1.0-linux-amd64-unsigned.deb` | 129182400 | `9c24d5b0e2450b2478d5a136fc5653180ef9ec18a92b2d9bf5d0885113488525` |
+
+冒烟注解原文：`SMOKE linux AppImage PASS`、`SMOKE linux deb PASS package=mini-harness-desktop`、
+`SMOKE macos dmg PASS`、`NSIS PASS index=200 health=200`、`NSIS uninstall PASS`、
+`portable PASS index=200 health=200`。本机在 Linux 上复跑新包：AppImage 与 deb 解包后
+`index=200 health=200`、Electron `--smoke` 均 `smoke: index=200 health=200 / PASS`、`stop.sh` 后端口
+`000`；macOS zip 主程序与 `runtime/bin/python3.13` 仍是 `Mach-O 64 arm64`，两个 Windows exe 仍是 `PE`。
+
+macOS runner 容量是这个仓库的真实失败面：本轮共触发 5 次才拿到 `macos-15`，前 4 次都在排队
+3–17 分钟后被取消，注解为 `The job was not acquired by Runner of type hosted even after multiple attempts`；
+`macos-14` 排队约 3 分钟就被取消。重试只能整条 workflow 重触发（Actions 的 re-run 要登录），
+所以 `desktop-package.yml` 里留了一行 `# 重试轮次: 1（macos-15）` 作为本轮触发点，属于过程痕迹。
+
