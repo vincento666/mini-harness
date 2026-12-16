@@ -211,20 +211,23 @@
       if (!text) return;
       const messages = qs("#messages");
       if (messages) {
-        const count = messages.querySelectorAll(".turn").length + 1;
         const mark = messages.querySelector(".turn-mark")?.innerHTML || "";
         const row = document.createElement("section");
         row.className = "turn is-open";
         row.dataset.state = "running";
-        row.innerHTML = `<div class="turn-head">
-          <span class="turn-label"><span class="turn-mark">${mark}</span>
-          <button class="turn-title" type="button" data-turn-toggle aria-expanded="true">第 ${count} 轮 · 新消息</button></span>
-          <span class="turn-phase running">进行中</span>
-          <span class="turn-chev"><span class="icon" style="width:12px;height:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m6 9 6 6 6-6"/></svg></span></span>
-        </div><div class="turn-body"><div class="step" data-kind="user">
+        row.innerHTML = `<div class="step is-standalone" data-kind="user">
           <span class="step-icon user"><span class="icon" style="width:16px;height:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span></span>
           <div class="step-main"><div class="step-head"><span class="step-title">你</span><span class="step-meta">· 刚刚</span></div>
           <div class="step-user-stack"><div class="step-user"></div></div></div>
+        </div><div class="turn-head">
+          <span class="turn-label"><span class="turn-mark">${mark}</span>
+          <button class="turn-title" type="button" data-turn-toggle aria-expanded="true">新消息</button></span>
+          <span class="turn-phase running">进行中</span>
+          <span class="turn-chev"><span class="icon" style="width:12px;height:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m6 9 6 6 6-6"/></svg></span></span>
+        </div><div class="turn-body"><div class="step" data-kind="reasoning">
+          <span class="step-icon reasoning"><span class="icon" style="width:16px;height:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5.2a2.7 2.7 0 0 0-5 1.4 2.6 2.6 0 0 0-2.2 4.1 3 3 0 0 0 .3 5.5 2.9 2.9 0 0 0 2.9 3.5c1.5 0 2.8-.8 3.5-2"/><path d="M12 5.2v14.4"/></svg></span></span>
+          <div class="step-main"><div class="step-head"><span class="step-title">思考</span><span class="step-meta">· 刚刚</span></div>
+          <div class="step-text muted">等待模型响应（静态演示，不会真实调用）。</div></div>
         </div></div>`;
         row.querySelector(".step-user").textContent = text;
         messages.appendChild(row);
