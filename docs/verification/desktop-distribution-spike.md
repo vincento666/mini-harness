@@ -70,16 +70,17 @@
 
 ```
 Electron 44（electron-builder）
-├─ Windows x64 : NSIS 安装器（per-user、非一键、可改目录、不申请管理员）  ← 唯一安装器形态
-│                portable zip：deferred（与自动更新互斥，产物与测试面翻倍；dsh 也不出）
+├─ Windows x64 : NSIS 安装器（per-user、非一键、可改目录、不申请管理员）  ← 安装/卸载形态
+│                portable 单文件 exe：下载即用，不写安装目录（与自动更新互斥）
 │                MSI：不做
-├─ macOS arm64 : dmg（分发）+ zip（更新载荷）；identity: "-" 做 ad-hoc 签名，notarize: false
-└─ Linux x64   : AppImage
+├─ macOS arm64 : dmg（分发）+ zip（更新载荷）；identity: null 关闭签名，notarize: false
+│                嵌套 Python 运行时由 scripts/portable/build.sh 逐文件 ad-hoc 签名
+└─ Linux x64   : AppImage（单文件）+ deb（进 /opt，走 dpkg 安装/卸载）
 ```
 
-- **Windows**：`oneClick: false`、`perMachine: false`，装到 `%LOCALAPPDATA%`，卸载走系统标准项。
-- **macOS**：`identity: null` 会让 arm64 二进制无法执行，所以用 **ad-hoc**（`identity: "-"`）——不查找证书、不公证，但仍不是「已签名分发」；Gatekeeper 首次打开需要右键 → 打开，或 `xattr -d com.apple.quarantine`。
-- **Linux**：AppImage 单文件；因为它是只读挂载，壳必须先把运行时复制到 userData（本实现如此）。
+- **Windows**：`oneClick: false`、`perMachine: false`，装到 `%LOCALAPPDATA%`，卸载走系统标准项；portable exe 由 electron-builder 的 `portable` target 产出，参数透传给 Electron，退出码透传。
+- **macOS**：`identity: null` 表示**完全不签名**（electron-builder 的 `handleNullIdentity` 分支）；arm64 可执行性由 `build.sh` 对包内 Python 二进制逐文件 `codesign --sign -` 保证。Gatekeeper 首次打开仍需右键 → 打开，或 `xattr -d com.apple.quarantine`。
+- **Linux**：AppImage 单文件；deb 需要 `author.email` 与 `homepage` 元数据（electron-builder `FpmTarget` 的硬性检查），CI 里补装 `fakeroot dpkg rpm`。因为 AppImage 是只读挂载，壳必须先把运行时复制到 userData（本实现如此）。
 - **签名/公证/自动更新**：全部后置，见 ADR-0068「当前阶段：未签名内测」。
 
 ---
@@ -107,24 +108,24 @@ Electron 44（electron-builder）
 
 ```
 desktop/
-  package.json              electron ^44.11.5 / electron-builder ^26.17.0
-  electron-builder.yml      win nsis；mac dmg+zip（identity "-", notarize false）；linux AppImage；extraResources=runtime
+  package.json              electron ^44.11.5 / electron-builder ^26.17.0；author.email + homepage（deb 元数据）
+  electron-builder.yml      win nsis + portable；mac dmg+zip（identity null）；linux AppImage + deb；extraResources=runtime
   src/main.mjs              安装运行时 → start.* → 开窗口；`--smoke` 走同一路径不建窗口
   src/runtime.mjs           userData 分版本安装（临时目录 + 标记 + 原子改名）、令牌读取、脚本路径
   src/supervisor.mjs        调 start/stop 脚本、等首页与 /api/health、失败带日志尾部
   src/preload.cjs           令牌写入 localStorage["minihns.web.token"]
   test/*.test.mjs           node:test；集成判据在缺 MINIHNS_SPIKE_ROOT 时跳过
 .github/workflows/desktop-package.yml
-                            三端：构建便携包 → 套 Electron → 打各自安装包 → `--smoke` 冒烟 → 上传 artifact
+                            三端：构建便携包 → 套 Electron → 打各自安装包 → 安装/解包 + `--smoke` 冒烟 → 上传 artifact
 ```
 
 ### 6.2 冒烟口径（三端一致）
 
 `安装/解包 → 启动 → 首页 200 → /api/health 200 → 停止 → 退出码 0`。
 
-- Linux：解包 AppImage（`--appimage-extract`）→ `xvfb-run AppRun --smoke`。
+- Linux：解包 AppImage（`--appimage-extract`）→ `xvfb-run AppRun --smoke`；deb 走 `apt-get install ./pkg.deb` 装进 `/opt` → `xvfb-run <exe> --smoke` → `apt-get remove` 并确认可执行文件消失。
 - macOS：挂载 dmg → 拷 `.app` 到临时目录 → `Contents/MacOS/mini-harness --smoke`。
-- Windows：静默安装 NSIS（`/S`）→ 运行已安装的 `mini-harness.exe --smoke`。
+- Windows：静默安装 NSIS（`/S`）→ 已安装的 `mini-harness.exe --smoke` → 静默卸载并确认 exe 消失；再清掉 userData，直接运行 portable exe `--smoke`。
 
 ### 6.3 实测结果
 
@@ -135,9 +136,25 @@ desktop/
 | 本地构建便携包（Linux，系统 Python 3.13） | **通过**：压缩 13 MB / 解压 46 MB / 1458 文件 |
 | 本地打 Linux AppImage | **通过**：144,316,671 B；解包后 `resources/runtime` 齐全 |
 | 解包 AppImage 后直接跑其内置 `start.sh`：首页 200、health 200、stop 后端口关闭 | **通过**【measured】 |
-| Linux AppImage 的 `AppRun --smoke`（Electron 主进程） | **未实测**：本机无 Xvfb / GTK（CI 里用 `xvfb-run` 跑） |
-| Windows NSIS 安装 → `--smoke` | **待 CI**（Linux 交叉打 NSIS 会走到 wine，本机无 wine） |
-| macOS dmg → `--smoke` | **待 CI** |
+| **CI `desktop-package` run #8**（head `5cebd8f`，2026-12-16） | **Success**，8m 09s，3 个 artifact |
+| Linux AppImage：解包 → 运行时 start/stop → `AppRun --smoke` | **PASS** `SMOKE linux AppImage PASS`（首页 200、health 200、退出 0） |
+| Linux deb：`apt-get install ./deb` → `/opt` 里的 exe `--smoke` → `apt-get remove` | **PASS** `SMOKE linux deb PASS package=mini-harness-desktop`；卸载后 exe 消失 |
+| macOS dmg（arm64，`identity: null`）：挂载 → 拷 `.app` → 运行时 start/stop → `--smoke` | **PASS** `SMOKE macos dmg PASS` |
+| Windows NSIS：`/S` 安装 → 运行时 start/stop → 已安装 exe `--smoke` → `/S` 卸载 | **PASS** `NSIS PASS index=200 health=200` + `NSIS uninstall PASS` |
+| Windows portable：清 userData → portable exe `--smoke` | **PASS** `portable result: {"index":200,"health":200,"root":"...\\runtime\\0.1.0"}` |
+
+CI 产物体积（run #8，未签名）【measured】：
+
+| 产物 | 字节 | 约 |
+|---|---:|---:|
+| `mini-harness-0.1.0-linux-x86_64-unsigned.AppImage` | 162,049,248 | 154.5 MiB |
+| `mini-harness-0.1.0-linux-amd64-unsigned.deb` | 129,155,364 | 123.2 MiB |
+| `mini-harness-0.1.0-mac-arm64-unsigned.dmg` | 144,682,186 | 138.0 MiB |
+| `mini-harness-0.1.0-mac-arm64-unsigned.zip` | 140,943,419 | 134.4 MiB |
+| `mini-harness-0.1.0-win-x64-setup-unsigned.exe` | 120,354,578 | 114.8 MiB |
+| `mini-harness-0.1.0-win-x64-portable-unsigned.exe` | 120,124,439 | 114.6 MiB |
+
+Actions artifact 包（含 `SHA256SUMS.txt`）：linux 277 MB、macOS 271 MB、Windows 229 MB。
 
 ### 6.4 已知缺口
 
@@ -145,7 +162,24 @@ desktop/
 2. **首次启动无模型配置**：宿主默认 `mock` provider 且 mock 要 `--fixture`；窗口能开，新建会话预计报错【inferred：本次只验证到 `/api/sessions`】。
 3. **未签名**：Windows SmartScreen、macOS Gatekeeper 都会拦（内测预期）。
 4. **未进 OpenSpec change**：落地要另开 change（propose → 对齐复核 → 人审 → apply）。
-5. **Windows/macOS 产物体积**：待 CI annotation 回报。
+5. **portable 与自动更新互斥**：portable exe 每次从临时目录启动，无法作为 electron-updater 的安装目标；内测期只做「下载即用」。
+6. **CI 里 macOS arm64 runner 排队久**：多次出现 10 分钟以上排队与 `jobs targeting macOS arm64 runners may experience longer queue times` 提示（不是失败）。
+
+### 6.5 CI 轮次：真实错误与修法
+
+只记录能拿到的客观信号（run 页面状态、失败步骤名、annotation 文字）；日志需要登录，拿不到。据此定位、改一处推一次。
+
+| run | 失败端 | 真实信号 | 根因与修法 |
+|---|---|---|---|
+| #1（`edc6547` spike） | Windows | `windows-nsis`：`Process completed with exit code 127.` | 旧 workflow 用 Linux 模板下载 Windows 嵌入式 Python（`curl`/`tar` 路径在 Windows 上不存在）→ 改为 `uv python install` + `scripts/portable/build-windows.ps1`。 |
+| #2（merge） | Linux / Windows | 两端 `exit code 2` / `exit code 1`；无自定义 annotation | 冒烟步骤仍在仓库根跑，找不到 `desktop/release/*`；`4072272` 给冒烟步骤加 `working-directory: desktop` 并改 `release/*` 路径。 |
+| #3 | Linux | `linux smoke 失败：line 4: APP=$(ls release/*.AppImage | head -n 1)`，`exit code 2` | 同上：工作目录不对。修法同上。 |
+| #3 | Windows | `windows smoke 失败：Cannot find path 'D:\a\mini-harness\mini-harness\release' because it does not exist.` | 同上。 |
+| #2/#4 | macOS | `The job was not acquired by Runner of type hosted even after multiple attempts` + `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.` | 基础设施排队，不是代码失败；`macos-15` 最终拿到 runner 后通过。 |
+| #5 | Linux | `打 Linux AppImage + deb` 步骤 `exit code 1`（日志不可见） | 从 electron-builder `FpmTarget` 源码定位：deb 要求 `author.email` 与 `homepage`；`desktop/package.json` 只补这两项后 #6 通过。 |
+| #5/#6 | Windows | NSIS 安装/冒烟/卸载均 PASS；portable 阶段 `windows smoke 失败：Cannot index into a null array.` | 旧 `Assert-Smoke` 依赖 `$Matches` 且 portable 的输出为空；#7 改用 `[regex]::Match` 并打印空输出。 |
+| #7 | Windows | `portable output:`（空）+ `portable exe=...portable-unsigned.exe` + `windows smoke 失败：portable 输出里没有 smoke 行` | **根因**：portable 的 NSIS 启动器不透传子进程 stdout，但退出码正常。修法：`main.mjs` 在 `MINIHNS_SMOKE_RESULT` 指定路径写 `{index,health}`，CI 读该文件断言；不再依赖 stdout。 |
+| #8 | — | 三端全部 `Success`；Windows `portable result: {"index":200,"health":200,...}` | 上一轮修法生效；三端产物与冒烟全部通过。 |
 
 ---
 
@@ -155,9 +189,9 @@ desktop/
 
 **基准**：`change/portable-bundle`（本分支叠在 `564edac` 上）。
 
-**目标**：Windows NSIS / macOS arm64 dmg+zip / Linux AppImage 三端未签名产物 + `--smoke` 冒烟；ADR-0068 转 accepted。
+**目标**：Windows NSIS + portable exe / macOS arm64 dmg+zip / Linux AppImage + deb 三端未签名产物 + 安装/解包冒烟；ADR-0068 转 accepted。
 
-**非目标**：签名与公证、自动更新、Windows portable zip、MSI、图标/托盘/深链、会话配置入口。
+**非目标**：签名与公证、自动更新、MSI、图标/托盘/深链、会话配置入口。
 
 **可执行证据**：§6.3；复跑命令：
 
@@ -173,7 +207,7 @@ npx electron-builder --linux AppImage --x64 --publish never
 
 **风险与回滚**：只在 `change/desktop-distribution`；不合并即回到现状；`desktop/` 与 `src/`、`shell/` 无 import 关系。
 
-**不合并原因**：CI 三端结果待跑完、未签名、未进 OpenSpec change、窗口交互未做 UAT。
+**不合并原因**：未签名、未进 OpenSpec change、窗口交互未做 UAT；按本届要求只留在 `change/desktop-distribution`。
 
 ---
 
@@ -182,7 +216,7 @@ npx electron-builder --linux AppImage --x64 --publish never
 1. 内测包发给谁、怎么发（Actions artifact / 共享盘 / 对象存储）？
 2. 何时启动签名与公证（Apple 账号、Windows 证书由谁出）？
 3. 自动更新首发源：公开仓库 GitHub Releases 还是对象存储 + CDN？
-4. Windows 是否需要 portable zip（若需要，则该形态关闭自动更新）？
+4. Windows portable exe 已按本次要求产出；是否长期保留（与自动更新互斥）由人裁决。
 
 **Sources**（dsh 一手资料，读于 2026-12-16，commit `d87fa15ef2c744cab21b4684eb7bd3d882c36a39`）：
 

@@ -6,8 +6,8 @@ accepted（2026-12-16 人裁：按 Electron 路线走，先出三端**未签名*
 
 ## 当前阶段：未签名内测
 
-- 三端产物：Windows NSIS 安装器、macOS arm64 dmg + zip、Linux AppImage；产物名固定带 `-unsigned`，`publish: null`，壳与打包脚本都不查找任何证书。
-- macOS 用 **ad-hoc 签名**（electron-builder `identity: "-"`、`notarize: false`）：目的是不依赖证书、同时让 arm64 二进制可执行；它与正式签名不是一回事，Gatekeeper 仍会拦首次打开。
+- 三端产物：Windows NSIS 安装器 + portable 单文件 exe、macOS arm64 dmg + zip、Linux AppImage + deb；产物名固定带 `-unsigned`，`publish: null`，壳与打包脚本都不查找任何证书。
+- macOS 用 **不签名**（electron-builder `identity: null`、`notarize: false`）：不依赖证书；包内 Python 运行时由 `scripts/portable/build.sh` 逐文件 ad-hoc 签名，保证 arm64 二进制可执行。它与正式签名不是一回事，Gatekeeper 仍会拦首次打开。
 - 后续门槛（按顺序）：① Apple Developer Program + Developer ID 公证凭据；② Windows 代码签名证书或云签名服务；③ 自动更新源（`generic` provider 的静态目录）与 stable/develop/nightly 三通道；④ 图标、托盘、深链等系统集成。四项都不属于「能不能打包」，不在本阶段内。
 
 ## Context
@@ -16,13 +16,13 @@ accepted（2026-12-16 人裁：按 Electron 路线走，先出三端**未签名*
 
 ## Decision
 
-选 **Electron 壳**（electron-builder）作为唯一桌面分发形态：Windows 只出 **NSIS 安装器**（per-user、非一键、可改目录、不申请管理员），macOS 出 **dmg + zip**（zip 是 electron-updater 的更新载荷），Linux 出 **AppImage**；自动更新用 electron-updater 的 `generic` provider，托管在可匿名 GET 的发布源上。**签名与公证先不做**：未签名产物名固定带 `unsigned` 后缀、`publish: null`，签名与更新通道作为后续独立一步启用（ADR 不合并两件事）。
+选 **Electron 壳**（electron-builder）作为唯一桌面分发形态：Windows 出 **NSIS 安装器**（per-user、非一键、可改目录、不申请管理员）与 **portable exe**（下载即用，与自动更新互斥），macOS 出 **dmg + zip**（zip 是 electron-updater 的更新载荷），Linux 出 **AppImage + deb**；自动更新用 electron-updater 的 `generic` provider，托管在可匿名 GET 的发布源上。**签名与公证先不做**：未签名产物名固定带 `unsigned` 后缀、`publish: null`，签名与更新通道作为后续独立一步启用（ADR 不合并两件事）。
 
 ## Considered Options
 
 - **Tauri 2 壳**：安装包小（inferred：Electron 的 1/5 左右），但 Rust + 平台 WebView 依赖使 CI 与本地开发各多一套工具链，Linux 还要处理 WebKitGTK 版本分布；与本仓库「Python 内核 + 静态壳」的分工相比，收益只在体积，否。
 - **维持解压即用，只补安装器**：零新增运行时，但 macOS Gatekeeper 与 Windows SmartScreen 对「下载的压缩包 + 启动脚本」摩擦最大，且没有自动更新通道；作为企业内网/CI 场景的旁路保留，不作为 App 分发主形态。
-- **Windows 安装器 + portable zip 双出**：portable 与 electron-updater 互斥（更新要写安装目录），产物、测试面与支持面都翻倍；DSH 也只出 NSIS。记 deferred，真要时再加。
+- **Windows 安装器 + portable exe 双出**：portable 与 electron-updater 互斥（更新要写安装目录），产物、测试面与支持面都翻倍；DSH 也只出 NSIS。内测期按本次要求额外产出 portable exe，开启自动更新时该形态关闭。
 - **MSI**：DSH 不用；WiX 是另一套工具链，没有收益。
 
 ## Consequences
