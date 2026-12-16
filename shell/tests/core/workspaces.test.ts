@@ -282,6 +282,33 @@ describe("planSessionBody", () => {
     expect(plan.body.approval).toBe("auto");
     expect(plan.fallbackReason).toBeNull();
   });
+
+  it("有宿主 provider 时只传 provider_id，不再传端点四项", () => {
+    const plan = planSessionBody(
+      null,
+      {
+        profiles: [
+          {
+            name: "旧档案",
+            provider: "deepseek",
+            model: "old-model",
+            base_url: "https://old",
+            api_key_env: "OLD_KEY",
+            proxy: "http://proxy",
+          },
+        ],
+        default_provider_id: "p-1",
+        defaults: { preset: "standard" },
+      },
+      bothAllowed,
+    );
+    expect(plan.body.provider_id).toBe("p-1");
+    expect(plan.body.provider).toBeUndefined();
+    expect(plan.body.model).toBeUndefined();
+    expect(plan.body.base_url).toBeUndefined();
+    expect(plan.body.api_key_env).toBeUndefined();
+    expect(plan.body.proxy).toBeUndefined();
+  });
 });
 
 describe("classifyCreateError", () => {

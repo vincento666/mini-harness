@@ -61,6 +61,8 @@ export interface PlanProfile {
 
 export interface PlanSettings {
   profiles: PlanProfile[];
+  /** 宿主侧 provider id：给了就只传它，端点四项由宿主按记录填。 */
+  default_provider_id?: string;
   defaults: {
     preset: Preset;
     max_steps?: number;
@@ -80,6 +82,7 @@ export interface SessionBody {
   sandbox: "read-only" | "workspace-write" | "danger-full-access";
   approval: "ask" | "auto";
   provider?: string;
+  provider_id?: string;
   model?: string;
   base_url?: string;
   api_key_env?: string;
@@ -138,6 +141,7 @@ export function planSessionBody(
   const axes = PRESET_AXES[fallbackReason === null ? preset : "standard"];
 
   const body: SessionBody = { sandbox: axes.sandbox, approval: axes.approval };
+  const providerId = firstText(settings.default_provider_id);
   const provider = firstText(overrides?.provider, profile?.provider);
   const model = firstText(overrides?.model, profile?.model);
   const baseUrl = firstText(overrides?.base_url, profile?.base_url);
@@ -145,11 +149,16 @@ export function planSessionBody(
   const proxy = firstText(overrides?.proxy, profile?.proxy);
   const fixture = firstText(overrides?.fixture);
   const append = firstText(overrides?.append_system_prompt);
-  if (provider !== undefined) body.provider = provider;
-  if (model !== undefined) body.model = model;
-  if (baseUrl !== undefined) body.base_url = baseUrl;
-  if (apiKeyEnv !== undefined) body.api_key_env = apiKeyEnv;
-  if (proxy !== undefined) body.proxy = proxy;
+  if (providerId !== undefined) {
+    // 宿主侧 provider：端点与 token 只从记录读，请求体不再带这四项（互斥）。
+    body.provider_id = providerId;
+  } else {
+    if (provider !== undefined) body.provider = provider;
+    if (model !== undefined) body.model = model;
+    if (baseUrl !== undefined) body.base_url = baseUrl;
+    if (apiKeyEnv !== undefined) body.api_key_env = apiKeyEnv;
+    if (proxy !== undefined) body.proxy = proxy;
+  }
   if (fixture !== undefined) body.fixture = fixture;
   if (append !== undefined) body.append_system_prompt = append;
   const maxSteps = firstNumber(overrides?.max_steps, settings.defaults.max_steps);

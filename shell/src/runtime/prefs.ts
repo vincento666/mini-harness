@@ -85,6 +85,8 @@ export interface SettingsNotifications {
 
 export interface Settings {
   profiles: Profile[];
+  /** 新建会话引用的宿主侧 provider id；provider 的 token 与端点都在宿主，不在这里。 */
+  default_provider_id?: string;
   defaults: SettingsDefaults;
   display: SettingsDisplay;
   notifications: SettingsNotifications;
@@ -174,12 +176,16 @@ export function loadSettings(): Settings {
     const profiles = Array.isArray(record.profiles)
       ? record.profiles.map(profileOf).filter((profile): profile is Profile => profile !== null)
       : [];
-    return {
+    const settings: Settings = {
       profiles,
       defaults: defaultsOf(record.defaults),
       display: displayOf(record.display),
       notifications: notificationsOf(record.notifications),
     };
+    if (typeof record.default_provider_id === "string" && record.default_provider_id !== "") {
+      settings.default_provider_id = record.default_provider_id;
+    }
+    return settings;
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }

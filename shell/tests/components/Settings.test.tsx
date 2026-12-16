@@ -36,7 +36,7 @@ describe("SettingsPanel", () => {
     cleanup();
     localStorage.clear();
     vi.unstubAllGlobals();
-    useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS) });
+    useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), providers: [] });
   });
 
   it("长期配置三组齐全；不再有宿主/会话状态组", () => {
@@ -55,11 +55,12 @@ describe("SettingsPanel", () => {
       },
     });
     render(<SettingsPanel />);
-    expect(screen.getByTestId("settings-profiles")).toBeInTheDocument();
+    expect(screen.getByTestId("settings-providers")).toBeInTheDocument();
     expect(screen.getByTestId("settings-defaults")).toBeInTheDocument();
     expect(screen.getByTestId("settings-display")).toBeInTheDocument();
     expect(screen.getByTestId("settings-notifications")).toBeInTheDocument();
     expect(screen.queryByTestId("settings-host")).toBeNull();
+    expect(screen.queryByTestId("settings-profiles")).toBeNull();
     expect(screen.queryByTestId("host-protocol")).toBeNull();
     expect(screen.queryByTestId("defaults-max-steps")).toBeNull();
     expect(screen.queryByTestId("defaults-window")).toBeNull();
@@ -83,29 +84,54 @@ describe("SettingsPanel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("档案可填 window / reserve，空值与坏值不写入", () => {
+  it("provider 列表替代旧的档案编辑器：没有 window / reserve 输入，只留添加入口", () => {
     useAppStore.setState({ settings: settingsWith() });
     render(<SettingsPanel />);
 
-    fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "32000" } });
-    expect(useAppStore.getState().settings.profiles[0]?.window).toBe(32000);
-    fireEvent.change(screen.getByTestId("profile-reserve"), { target: { value: "2048" } });
-    expect(useAppStore.getState().settings.profiles[0]?.reserve).toBe(2048);
-    expect(localStorage.getItem("shell:settings:1")).toContain('"window":32000');
-
-    fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "0" } });
-    expect(useAppStore.getState().settings.profiles[0]?.window).toBe(32000);
-    fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "" } });
-    expect(useAppStore.getState().settings.profiles[0]?.window).toBeUndefined();
+    expect(screen.queryByTestId("profile-window")).toBeNull();
+    expect(screen.queryByTestId("profile-reserve")).toBeNull();
+    expect(screen.getByTestId("provider-add")).toBeInTheDocument();
   });
 
-  it("不存在密钥值输入控件，api_key_env 只接收变量名", () => {
-    useAppStore.setState({ settings: settingsWith() });
+  it("provider 只读展示 has_token，不暴露环境变量名；编辑后才出现 token 输入", () => {
+    const removeProvider = vi.fn(async () => true);
+    const useProvider = vi.fn(async () => null);
+    useAppStore.setState({
+      settings: settingsWith(),
+      providers: [
+        {
+          id: "p-1",
+          mode: "preset",
+          preset: "deepseek",
+          provider: "deepseek",
+          base_url: "https://api.deepseek.com",
+          model: "deepseek-chat",
+          proxy: "",
+          has_token: true,
+          default: true,
+        },
+      ],
+      providersError: null,
+      removeProvider,
+      useProvider,
+    });
     render(<SettingsPanel />);
-    const inputs = Array.from(document.querySelectorAll("input"));
-    expect(inputs.some((input) => input.type === "password")).toBe(false);
-    expect(screen.getByTestId("profile-api-key-env")).toHaveValue("OPENROUTER_API_KEY");
-    expect(inputs.some((input) => /sk-/.test(input.value))).toBe(false);
+
+    expect(screen.getByTestId("provider-row")).toBeInTheDocument();
+    expect(screen.getByTestId("provider-token-state")).toHaveTextContent("已保存 token");
+    expect(screen.queryByTestId("profile-api-key-env")).toBeNull();
+    expect(document.querySelectorAll('input[type="password"]')).toHaveLength(0);
+    expect(screen.queryByText(/api_key_env/)).toBeNull();
+
+    fireEvent.click(screen.getByTestId("provider-edit"));
+    expect(screen.getByTestId("provider-token")).toHaveAttribute("type", "password");
+    expect(screen.getByTestId("provider-token")).toHaveAttribute(
+      "placeholder",
+      "已保存在宿主，留空即沿用",
+    );
+
+    fireEvent.click(screen.getByTestId("provider-delete"));
+    expect(removeProvider).toHaveBeenCalledWith("p-1");
   });
 
   describe("通知", () => {

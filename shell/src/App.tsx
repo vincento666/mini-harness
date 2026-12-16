@@ -46,6 +46,9 @@ export default function App() {
   const sessions = useAppStore((state) => state.sessions);
   const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
   const settings = useAppStore((state) => state.settings);
+  const providers = useAppStore((state) => state.providers);
+  const providersLoaded = useAppStore((state) => state.providersLoaded);
+  const loadProviders = useAppStore((state) => state.loadProviders);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const tokenInvalid = useAppStore((state) => state.tokenInvalid);
   const lastSeq = useAppStore((state) => state.projection.lastSeq);
@@ -79,8 +82,9 @@ export default function App() {
   useEffect(() => {
     if (phase !== "ready") return;
     void loadSessions();
+    void loadProviders();
     return watchSessions();
-  }, [phase, loadSessions, watchSessions]);
+  }, [phase, loadSessions, loadProviders, watchSessions]);
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -94,7 +98,9 @@ export default function App() {
     if (element !== null) element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
   }, [scrollRequest]);
 
-  const providerMissing = !isProviderConfigured(settings.profiles);
+  // provider 以宿主记录为准；旧版存在 localStorage 里的档案（api_key_env 口径）仍算已配置。
+  const providerMissing =
+    providers.length === 0 && !isProviderConfigured(settings.profiles);
 
   // 首次打开且没配 provider：先给引导，不再先弹令牌窗；令牌窗只在该引导关闭后出现。
   if (phase === "no-token") {
@@ -153,9 +159,10 @@ export default function App() {
     );
   }
 
-  // 首次启动（无会话）且还没配置 provider：先给引导，不让用户面对空表单。
+  // 首次启动（无会话）且宿主里还没有 provider：先给引导，不让用户面对空表单。
   const needsStart =
     !startDismissed &&
+    providersLoaded &&
     sessionsLoaded &&
     sessions.length === 0 &&
     providerMissing;

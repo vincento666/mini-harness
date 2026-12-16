@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import type { Preset, Profile, Settings, ThemePreference } from "../runtime/prefs";
+import type { Preset, Settings, ThemePreference } from "../runtime/prefs";
 import {
   notificationPermission,
   requestNotificationPermission,
   type PermissionState,
 } from "../runtime/attention";
+import { presetByKey } from "../core/provider-presets";
 import { useAppStore } from "../stores/app";
+import ProviderForm from "./ProviderForm";
 
 const PRESETS: Array<[Preset, string]> = [
   ["standard", "标准"],
@@ -49,51 +51,22 @@ function Field({
   );
 }
 
+function providerTitle(mode: string, preset: string): string {
+  return mode === "preset" ? presetByKey(preset).label : "自定义端点";
+}
+
 export default function SettingsPanel() {
   const settings = useAppStore((state) => state.settings);
   const updateSettings = useAppStore((state) => state.updateSettings);
+  const providers = useAppStore((state) => state.providers);
+  const providersError = useAppStore((state) => state.providersError);
+  const removeProvider = useAppStore((state) => state.removeProvider);
+  const useProvider = useAppStore((state) => state.useProvider);
 
   const save = (next: Settings): void => updateSettings(next);
 
-  const updateProfile = (index: number, patch: Partial<Profile>): void => {
-    save({
-      ...settings,
-      profiles: settings.profiles.map((profile, at) =>
-        at === index ? { ...profile, ...patch } : profile,
-      ),
-    });
-  };
-
-  const setProfileNumber = (index: number, key: "window" | "reserve", raw: string): void => {
-    const profile = settings.profiles[index];
-    if (profile === undefined) return;
-    const parsed = Number(raw);
-    if (raw.trim() !== "" && (!Number.isInteger(parsed) || parsed < 1)) return;
-    save({
-      ...settings,
-      profiles: settings.profiles.map((item, at) => {
-        if (at !== index) return item;
-        const next = { ...item };
-        if (raw.trim() === "") delete next[key];
-        else next[key] = parsed;
-        return next;
-      }),
-    });
-  };
-
-  const addProfile = (): void => {
-    save({
-      ...settings,
-      profiles: [
-        ...settings.profiles,
-        { name: "新档案", provider: "", model: "", base_url: "", api_key_env: "", proxy: "" },
-      ],
-    });
-  };
-
-  const removeProfile = (index: number): void => {
-    save({ ...settings, profiles: settings.profiles.filter((_profile, at) => at !== index) });
-  };
+  /** 正在编辑 / 新增的 provider：`"new"` 是新增，`null` 是都收起。 */
+  const [editing, setEditing] = useState<string | "new" | null>(null);
 
   const [permission, setPermission] = useState<PermissionState>(() => notificationPermission());
   useEffect(() => {
@@ -131,59 +104,93 @@ export default function SettingsPanel() {
     <div data-testid="settings-panel" className="space-y-4 text-fg-secondary">
       <h2 id="settings-title" className="text-sm font-medium">设置</h2>
 
-      <section data-testid="settings-profiles" className="space-y-2">
+      <section data-testid="settings-providers" className="space-y-2">
         <h3 className="text-xs font-medium text-fg-secondary">模型服务</h3>
-        <p className="text-xs text-fg-muted">第一条是默认 provider / 模型；新建会话时使用。</p>
-        {settings.profiles.map((profile, index) => (
+        <p className="text-xs text-fg-muted">
+          默认 provider 供新建会话使用；token 只保存在宿主，这里不回显。
+        </p>
+        {providers.map((provider) => (
           <div
-            key={`${profile.name}-${index}`}
-            data-testid="profile-row"
-            className="space-y-1 rounded border border-line p-2"
+            key={provider.id}
+            data-testid="provider-row"
+            className="space-y-1 rounded-lg border border-line p-2"
           >
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-fg-muted">档案 {index + 1}</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-fg">{providerTitle(provider.mode, provider.preset)}</span>
+              <span data-testid="provider-token-state" className="text-xs text-fg-muted">
+                {provider.has_token ? "已保存 token" : "未保存 token"}
+              </span>
+            </div>
+            <p className="truncate text-xs text-fg-muted">
+              {provider.base_url} · {provider.model === "" ? "未选模型" : provider.model}
+            </p>
+            <div className="flex items-center gap-2 text-xs">
               <button
-                data-testid="profile-remove"
+                data-testid="provider-default"
                 type="button"
-                className="text-xs text-red-400"
-                onClick={() => removeProfile(index)}
+                data-active={provider.default}
+                className={`rounded border px-2 py-1 ${
+                  provider.default
+                    ? "border-line-strong text-fg"
+                    : "border-line text-fg-muted hover:text-fg"
+                }`}
+                onClick={() => void useProvider(provider.id)}
+              >
+                {provider.default ? "默认" : "设为默认"}
+              </button>
+              <button
+                data-testid="provider-edit"
+                type="button"
+                className="rounded border border-line px-2 py-1 text-fg-muted hover:text-fg"
+                onClick={() => setEditing(editing === provider.id ? null : provider.id)}
+              >
+                编辑
+              </button>
+              <button
+                data-testid="provider-delete"
+                type="button"
+                className="text-red-400"
+                onClick={() => {
+                  if (editing === provider.id) setEditing(null);
+                  void removeProvider(provider.id);
+                }}
               >
                 删除
               </button>
             </div>
-            <Field id="profile-name" label="名称" value={profile.name} onChange={(value) => updateProfile(index, { name: value })} />
-            <Field id="profile-provider" label="provider" value={profile.provider} onChange={(value) => updateProfile(index, { provider: value })} />
-            <Field id="profile-model" label="model" value={profile.model} onChange={(value) => updateProfile(index, { model: value })} />
-            <Field id="profile-base-url" label="base_url" value={profile.base_url} onChange={(value) => updateProfile(index, { base_url: value })} />
-            <Field
-              id="profile-api-key-env"
-              label="api_key_env（只填变量名）"
-              value={profile.api_key_env}
-              onChange={(value) => updateProfile(index, { api_key_env: value })}
-            />
-            <Field id="profile-proxy" label="proxy" value={profile.proxy} onChange={(value) => updateProfile(index, { proxy: value })} />
-            <Field
-              id="profile-window"
-              label="window（最大上下文）"
-              value={profile.window === undefined ? "" : String(profile.window)}
-              onChange={(value) => setProfileNumber(index, "window", value)}
-            />
-            <Field
-              id="profile-reserve"
-              label="reserve（保留预算）"
-              value={profile.reserve === undefined ? "" : String(profile.reserve)}
-              onChange={(value) => setProfileNumber(index, "reserve", value)}
-            />
+            {editing === provider.id ? (
+              <ProviderForm
+                provider={provider}
+                submitLabel="保存"
+                makeDefault={false}
+                onDone={() => setEditing(null)}
+              />
+            ) : null}
           </div>
         ))}
-        <button
-          data-testid="profile-add"
-          type="button"
-          className="rounded border border-line-strong px-2 py-1 text-xs text-fg-secondary"
-          onClick={addProfile}
-        >
-          添加档案
-        </button>
+        {providersError === null ? null : (
+          <p data-testid="providers-error" className="text-xs text-red-400">
+            {providersError}
+          </p>
+        )}
+        {editing === "new" ? (
+          <div className="rounded-lg border border-line p-2">
+            <ProviderForm
+              submitLabel="保存"
+              makeDefault={false}
+              onDone={() => setEditing(null)}
+            />
+          </div>
+        ) : (
+          <button
+            data-testid="provider-add"
+            type="button"
+            className="rounded-lg border border-line-strong px-2 py-1 text-xs text-fg-secondary"
+            onClick={() => setEditing("new")}
+          >
+            添加模型服务
+          </button>
+        )}
       </section>
 
       <section data-testid="settings-defaults" className="space-y-2">

@@ -24,6 +24,10 @@ import type {
   CommandResponse,
   CreateSessionBody,
   CreateSessionResponse,
+  ProviderInput,
+  ProviderList,
+  ProviderModelsResponse,
+  ProviderSaveResponse,
   SendMessageResponse,
   SessionEntry,
   SessionList,
@@ -118,6 +122,48 @@ export function requestSendMessage(
   );
 }
 
+/** 宿主侧的 provider 面：token 只在宿主，响应只有 `has_token`。 */
+export function listProviders(): Promise<ProviderList> {
+  return requestJson<ProviderList>("/providers");
+}
+
+export function saveProvider(input: ProviderInput): Promise<ProviderSaveResponse> {
+  return requestJson<ProviderSaveResponse>("/providers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function removeProvider(
+  providerId: string,
+): Promise<{ deleted: string; default_provider_id: string | null }> {
+  return requestJson<{ deleted: string; default_provider_id: string | null }>(
+    `/providers/${encodeURIComponent(providerId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function requestProviderModels(providerId: string): Promise<ProviderModelsResponse> {
+  return requestJson<ProviderModelsResponse>(
+    `/providers/${encodeURIComponent(providerId)}/models`,
+    { method: "POST" },
+  );
+}
+
+export function setProviderDefault(
+  providerId: string,
+  model?: string,
+): Promise<ProviderSaveResponse> {
+  return requestJson<ProviderSaveResponse>(
+    `/providers/${encodeURIComponent(providerId)}/default`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(model === undefined ? {} : { model }),
+    },
+  );
+}
 export async function listCommands(sessionId: string): Promise<CommandList> {
   return requestJson<CommandList>(`/commands?session_id=${encodeURIComponent(sessionId)}`);
 }

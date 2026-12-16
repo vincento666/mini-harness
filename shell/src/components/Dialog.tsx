@@ -8,12 +8,20 @@ interface DialogProps {
   testId?: string;
   onClose: () => void;
   children: ReactNode;
+  /** 关闭按钮是否由卡片自己画（启动弹窗要按 DSH 的按钮规格自己排头部）。 */
+  showClose?: boolean;
 }
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export default function Dialog({ labelId, testId, onClose, children }: DialogProps) {
+export default function Dialog({
+  labelId,
+  testId,
+  onClose,
+  children,
+  showClose = true,
+}: DialogProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<Element | null>(null);
 
@@ -72,7 +80,9 @@ export default function Dialog({ labelId, testId, onClose, children }: DialogPro
       >
         <div className="mb-2 flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">{children}</div>
-          <IconButton label="关闭" icon="close" dense onClick={onClose} testId="dialog-close" />
+          {showClose ? (
+            <IconButton label="关闭" icon="close" dense onClick={onClose} testId="dialog-close" />
+          ) : null}
         </div>
       </div>
     </div>

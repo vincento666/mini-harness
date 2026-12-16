@@ -24,8 +24,10 @@ import {
   connectLiveSession,
   fetchHistoryRecords,
   listCommands,
+  listProviders,
   listSessions,
   loadSnapshot,
+  removeProvider as removeProviderRequest,
   replayHistory,
   requestAnswer,
   requestApproval,
@@ -33,10 +35,13 @@ import {
   requestCommand,
   requestCreateSession,
   requestDeleteSession,
+  requestProviderModels,
   requestResume,
   requestSendMessage,
   requestSwitchModel,
   requestSwitchPermission,
+  saveProvider as saveProviderRequest,
+  setProviderDefault,
   type SwitchModelResponse,
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
@@ -52,7 +57,15 @@ import {
   writeToken,
 } from "../runtime/http";
 import { loadRightRail, loadSettings, loadWorkspaces, saveRightRail, saveSettings, saveWorkspaces, type RightRailTab, type Settings } from "../runtime/prefs";
-import type { CommandEntry, CreateSessionBody, Health, SessionEntry } from "../runtime/types";
+import type {
+  CommandEntry,
+  CreateSessionBody,
+  Health,
+  ProviderInput,
+  ProviderModelsResponse,
+  ProviderView,
+  SessionEntry,
+} from "../runtime/types";
 
 export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "error";
 
@@ -112,6 +125,10 @@ interface AppState {
   /** 首次列表请求是否已有结果（成功或失败）；用于区分「加载中」与「确实为空」。 */
   sessionsLoaded: boolean;
   sessionsError: string | null;
+  /** 宿主侧 provider（token 只有 `has_token`）；启动引导与设置都读这一份。 */
+  providers: ProviderView[];
+  providersLoaded: boolean;
+  providersError: string | null;
   currentSessionId: string | null;
   createError: string | null;
   projection: ProjectionState;
@@ -182,6 +199,11 @@ interface AppState {
   submitToken: (token: string) => Promise<void>;
   loadSessions: () => Promise<void>;
   watchSessions: () => () => void;
+  loadProviders: () => Promise<void>;
+  saveProvider: (input: ProviderInput) => Promise<ProviderView | null>;
+  removeProvider: (providerId: string) => Promise<boolean>;
+  fetchProviderModels: (providerId: string) => Promise<ProviderModelsResponse | null>;
+  useProvider: (providerId: string, model?: string) => Promise<ProviderView | null>;
   selectSession: (sessionId: string | null) => void;
   createSession: (body: CreateSessionBody) => Promise<boolean>;
   deleteSession: (sessionId: string) => Promise<boolean>;
@@ -420,6 +442,9 @@ export const useAppStore = create<AppState>((set, get) => {
   sessions: [],
   sessionsLoaded: false,
   sessionsError: null,
+  providers: [],
+  providersLoaded: false,
+  providersError: null,
   currentSessionId: null,
   createError: null,
   projection: initialProjection,
@@ -513,6 +538,101 @@ export const useAppStore = create<AppState>((set, get) => {
 
   watchSessions() {
     return watchSessionPolling(() => void get().loadSessions());
+  },
+
+  async loadProviders() {
+    try {
+      const listed = await listProviders();
+      set({
+        providers: Array.isArray(listed.providers) ? listed.providers : [],
+        providersLoaded: true,
+        providersError: null,
+      });
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      set({ providersLoaded: true, providersError: messageOf(error) });
+    }
+  },
+
+  async saveProvider(input) {
+    set({ providersError: null });
+    try {
+      const saved = await saveProviderRequest(input);
+      await get().loadProviders();
+      // 第一条 provider 自动成为默认：把 id 记进设置，新建会话就引用它。
+      const settings = get().settings;
+      if (settings.default_provider_id === undefined && saved.default_provider_id !== null) {
+        get().updateSettings({ ...settings, default_provider_id: saved.default_provider_id });
+      }
+      return saved.provider;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return null;
+      }
+      set({ providersError: messageOf(error) });
+      return null;
+    }
+  },
+
+  async removeProvider(providerId) {
+    try {
+      await removeProviderRequest(providerId);
+      const settings = get().settings;
+      if (settings.default_provider_id === providerId) {
+        const next: Settings = { ...settings };
+        delete next.default_provider_id;
+        get().updateSettings(next);
+      }
+      await get().loadProviders();
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ providersError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async fetchProviderModels(providerId) {
+    try {
+      const listed = await requestProviderModels(providerId);
+      await get().loadProviders();
+      return listed;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return null;
+      }
+      set({ providersError: messageOf(error) });
+      return null;
+    }
+  },
+
+  async useProvider(providerId, model) {
+    try {
+      const saved = await setProviderDefault(providerId, model);
+      get().updateSettings({ ...get().settings, default_provider_id: providerId });
+      await get().loadProviders();
+      return saved.provider;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return null;
+      }
+      set({ providersError: messageOf(error) });
+      return null;
+    }
   },
 
   selectSession(sessionId) {
