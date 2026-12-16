@@ -1,5 +1,5 @@
-# 临时探针：确认 macOS runner 标签在当前仓库是否可用。验证完即删。
-name: macos-probe
+# 临时调试：macOS 标签可用性 + 三端打包/冒烟（不上传 artifact）。验证完即删。
+name: portable-probe
 
 on:
   push:
@@ -11,7 +11,91 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-13, macos-14, macos-15, macos-15-intel, macos-latest]
+        os: [macos-15, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - run: echo "label=${{ matrix.os }} arch=$(uname -m) os=$(sw_vers -productVersion)"
+
+  macos-build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: shell/package-lock.json
+      - name: 打包与冒烟（macOS arm64）
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv python install 3.13.5
+          PY=$(uv python find --managed-python 3.13.5)
+          "$PY" -c 'import sys; print(sys.version, sys.executable)'
+          PYTHON="$PY" ./scripts/portable/build.sh
+          ART=$(ls dist/*.tar.gz | head -n 1)
+          WORK=$(mktemp -d)
+          tar -xzf "$ART" -C "$WORK"
+          ROOT=$(ls -d "$WORK"/*/ | head -n 1)
+          cd "$ROOT"
+          ./start.sh
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19420/)
+          echo "首页 HTTP $code"
+          test "$code" = "200"
+          ./stop.sh
+          test -z "$(lsof -ti tcp:19420 -sTCP:LISTEN || true)"
+          test -z "$(lsof -ti tcp:19410 -sTCP:LISTEN || true)"
+          test ! -e run/web.pid
+          test ! -e run/host.pid
+
+  windows-build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: shell/package-lock.json
+      - name: 打包与冒烟（Windows x86_64）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          try {
+            uv python install 3.13.5
+            $py = (uv python find --managed-python 3.13.5).Trim()
+            & $py -c "import sys; print(sys.version, sys.executable)"
+            ./scripts/portable/build-windows.ps1 -Python $py
+            $art = Get-ChildItem dist\*.zip | Select-Object -First 1
+            $work = Join-Path $env:RUNNER_TEMP "probe-smoke"
+            if (Test-Path $work) { Remove-Item $work -Recurse -Force }
+            Expand-Archive -Path $art.FullName -DestinationPath $work
+            $root = Get-ChildItem $work -Directory | Select-Object -First 1
+            Push-Location $root.FullName
+            try {
+              & .\start.cmd
+              if ($LASTEXITCODE -ne 0) {
+                Get-ChildItem run\*.log -ErrorAction SilentlyContinue | ForEach-Object {
+                  Write-Host "::group::$($_.Name)"; Get-Content $_.FullName; Write-Host "::endgroup::"
+                }
+                throw "start.cmd 失败：$LASTEXITCODE"
+              }
+              $code = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:19420/).StatusCode
+              Write-Host "首页 HTTP $code"
+              if ($code -ne 200) { throw "首页 HTTP $code" }
+              & .\stop.cmd
+              Start-Sleep -Seconds 1
+              $listeners = Get-NetTCPConnection -LocalPort 19420, 19410 -State Listen -ErrorAction SilentlyContinue
+              if ($listeners) { throw "停止后仍有监听：$($listeners.LocalPort -join ',')" }
+              if ((Test-Path run\web.pid) -or (Test-Path run\host.pid)) { throw "停止后仍有 pidfile" }
+            } finally { Pop-Location }
+          } catch {
+            Write-Host "::error::Windows 冒烟失败：$($_.Exception.Message)"
+            Write-Host "::error::位置：$($_.InvocationInfo.PositionMessage -replace "`n", ' ')"
+            throw
+          }
