@@ -6,9 +6,38 @@ import SessionSidebar from "./components/SessionSidebar";
 import StartDialog from "./components/StartDialog";
 import TodoDock from "./components/TodoDock";
 import TokenModal from "./components/TokenModal";
+import Icon from "./components/icons";
 import { isProviderConfigured } from "./core/provider-presets";
 import { applyTheme, watchSystemTheme } from "./runtime/theme";
 import { useAppStore } from "./stores/app";
+
+/** 首开引导背后的应用骨架：只描出侧栏/画布/工具栏，给遮罩一层可压暗的底色。 */
+function StartBackdrop() {
+  return (
+    <div data-testid="start-backdrop" aria-hidden="true" className="flex h-screen bg-surface">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-line">
+        <div className="flex items-center justify-between border-b border-line px-2 py-1">
+          <span className="px-1 text-sm font-medium text-fg">会话</span>
+          <div className="flex items-center gap-1 px-1 text-fg-muted">
+            <Icon name="plus" size={14} />
+            <Icon name="folder-plus" size={14} />
+            <Icon name="gear" size={14} />
+          </div>
+        </div>
+        <p className="px-3 py-2 text-xs text-fg-muted">暂无会话</p>
+        <div className="mt-1 flex items-center gap-1 px-3 py-1 text-xs text-fg-muted">
+          <Icon name="folder" size={12} />
+          <span>未分组</span>
+        </div>
+      </aside>
+      <main className="flex min-w-0 flex-1 flex-col">
+        <div className="h-10 border-b border-line" />
+        <div className="flex-1 p-4 text-sm text-fg-muted">选择或新建一个会话</div>
+      </main>
+      <aside className="hidden w-10 shrink-0 border-l border-line min-[1000px]:block" />
+    </div>
+  );
+}
 
 export default function App() {
   const phase = useAppStore((state) => state.phase);
@@ -18,6 +47,7 @@ export default function App() {
   const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
   const settings = useAppStore((state) => state.settings);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
+  const tokenInvalid = useAppStore((state) => state.tokenInvalid);
   const lastSeq = useAppStore((state) => state.projection.lastSeq);
   const following = useAppStore((state) => state.following);
   const unreadRows = useAppStore((state) => state.unreadRows);
@@ -64,7 +94,20 @@ export default function App() {
     if (element !== null) element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
   }, [scrollRequest]);
 
-  if (phase === "no-token") return <TokenModal />;
+  const providerMissing = !isProviderConfigured(settings.profiles);
+
+  // 首次打开且没配 provider：先给引导，不再先弹令牌窗；令牌窗只在该引导关闭后出现。
+  if (phase === "no-token") {
+    if (providerMissing && !tokenInvalid && !startDismissed) {
+      return (
+        <div data-testid="app-start" className="relative flex h-screen bg-surface text-fg">
+          <StartBackdrop />
+          <StartDialog onClose={() => setStartDismissed(true)} />
+        </div>
+      );
+    }
+    return <TokenModal />;
+  }
 
   if (phase === "incompatible") {
     return (
@@ -115,7 +158,7 @@ export default function App() {
     !startDismissed &&
     sessionsLoaded &&
     sessions.length === 0 &&
-    !isProviderConfigured(settings.profiles);
+    providerMissing;
 
   return (
     <div data-testid="app-ready" className="relative flex h-screen bg-surface text-fg">

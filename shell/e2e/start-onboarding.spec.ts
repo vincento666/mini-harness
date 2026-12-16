@@ -34,6 +34,21 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test("无令牌首次打开：provider 引导是首屏，令牌窗不叠加", async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem("minihns.web.token"));
+  await page.goto("/");
+
+  await expect(page.getByTestId("app-start")).toBeVisible();
+  await expect(page.getByTestId("start-dialog")).toBeVisible();
+  await expect(page.getByTestId("token-modal")).toHaveCount(0);
+
+  await page.getByTestId("start-preset").selectOption("openrouter");
+  await page.getByTestId("start-submit").click();
+
+  await expect(page.getByTestId("token-modal")).toBeVisible();
+  await expect(page.getByTestId("start-dialog")).toHaveCount(0);
+});
+
 test("首次启动显示 provider 引导；提交后不再重复问", async ({ page }) => {
   await page.goto("/");
 

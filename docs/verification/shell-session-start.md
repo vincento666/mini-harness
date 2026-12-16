@@ -17,11 +17,23 @@
 
 原始测量：[facts.json](shell-session-start-evidence/facts.json)。
 
+## 首开改为 provider 引导（追加）
+
+首次打开（无令牌、无 provider 配置）不再先显示访问令牌窗：`app-start` 的应用骨架被既有 `Dialog` 遮罩压暗，`start-dialog` 直接出现；令牌窗只在引导提交或关闭后仍无令牌时出现，两者不同时存在。
+
+| # | 状态 | 截图 | 观察 |
+|---|---|---|---|
+| S1 | 打开页面首屏（1214） | [S1-first-open-1214.png](shell-session-start-evidence/S1-first-open-1214.png) | 首屏只有「连接模型服务」；背景是压暗的应用骨架，不是白底整页；`token-modal` 数量 0 |
+| S2 | 模态（高级展开 + OpenRouter） | [S2-start-modal.png](shell-session-start-evidence/S2-start-modal.png) | 预设 / model / 高级折叠 / 保存并开始 / 稍后 全部保留 |
+| S3 | 720 窄态首屏 | [S3-first-open-720.png](shell-session-start-evidence/S3-first-open-720.png) | 模态完整落在 720 视口内，背景骨架与遮罩正常 |
+
+测量：[first-open-facts.json](shell-session-start-evidence/first-open-facts.json)（`tokenModal=0`、`startDialog=1`、遮罩 `rgba(0,0,0,0.5)`）。
+
 ## 差异表（改动前 → 改动后）
 
 | 区域 | 改动前 | 改动后 | 证据 |
 |---|---|---|---|
-| 启动 | 无 provider 引导；首次启动直接进空壳 | 无会话且未配置 provider 时显示 `start-dialog`；提交后写 `settings.profiles[0]`，之后不再问；设置里可改 | 01–03；`StartDialog.test.tsx`；`start-onboarding.spec.ts` |
+| 启动 | 无 provider 引导；无令牌时先显示访问令牌窗 | 无令牌且未配 provider 时直接显示 `start-dialog`（压暗应用骨架，不叠令牌窗）；提交/关闭后仍无令牌才显示令牌窗。有令牌但无会话时同样先引导 | S1–S3；`App.test.tsx`；`token-gate.spec.ts`；`start-onboarding.spec.ts` |
 | 左栏标题行 | 4 个图标（含「自定义新建」） | 3 个图标：新建会话 / 新建分组 / 设置；删除自定义新建面板 | 04、05；`SidebarLayout.test.tsx`；`permission-switch.spec.ts` |
 | 新建会话 | 自定义面板可覆盖全部请求体字段；顶部单入口未选中工作区时不带 `workspace`；工作区组头另有「＋」 | 只保留顶部 `new-session-open` 一个入口，组头「＋」与自定义面板均删除；`settings.defaults.workspace` 会规范化后进入创建请求；未配才不带 `workspace` | `workspaces.ts`；`workspaces.test.ts`；`sessions.spec.ts`；`v4-workspaces.spec.ts` |
 | 创建失败 | 未分组 400 只写入不可见的 `workspaceErrors.ungrouped` | 未分组失败显示 `create-error`；工作区失败仍走组内错误 | `sessions.spec.ts`「顶部新建 400…」 |
@@ -30,7 +42,7 @@
 
 ## 门禁
 
-- `UV_FROZEN=1 SHELL_GATES_SKIP_INSTALL=1 scripts/shell-gates.sh`：边界扫描、typecheck、vitest 550、主 E2E 47、P1.5 8、resume 4、start 5 全绿。
+- `UV_FROZEN=1 SHELL_GATES_SKIP_INSTALL=1 scripts/shell-gates.sh`：边界扫描、typecheck、vitest 550、主 E2E 47、P1.5 8、resume 4、start 6 全绿。
   - 本沙箱在已有 `node_modules` 上跑 `npm ci` 会 `EAGAIN: rmdir`；`rm -rf node_modules && npm ci` 可正常装齐（246 packages），随后跳过重复安装跑其余门禁。这是沙箱文件系统行为，不是门禁放宽。
 - `uv run ruff format --diff src tests`：163 files already formatted。
 - `uv run ruff check src tests`：All checks passed。

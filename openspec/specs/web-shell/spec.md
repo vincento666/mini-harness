@@ -1053,12 +1053,17 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 首次启动的 provider 引导
 
-壳 SHALL 在**首次启动**（`GET /api/sessions` 加载完成且没有任何会话）且 `settings.profiles` 里没有任何非空 `provider` 时，在 `app-ready` 之上渲染 `start-dialog`（`role="dialog"` + `aria-modal="true"` + `aria-labelledby="start-title"`）。引导 SHALL 只包含：provider 预设（`start-preset`，缺省 DeepSeek）、`model`（`start-model`）与折叠的「高级」（`start-advanced`，含 `base_url` / `api_key_env` / `proxy`）；MUST NOT 要求或出现 `session_id` 输入，MUST NOT 出现密钥值输入，`api_key_env` 只收环境变量名。预填值 SHALL 来自预设；高级字段留空 SHALL 回落预设值。提交 SHALL 把解析后的 `provider` / `model` / `base_url` / `api_key_env` / `proxy` 写为 `settings.profiles[0]`（没有档案时新建「默认」，已有首条时原地更新并保留 `window` / `reserve`），随后关闭引导并持久化到 `shell:settings:1`；此后启动 MUST NOT 再显示引导，设置面板可继续修改。自定义预设缺 `model` / `base_url` / `api_key_env` 时 MUST NOT 提交，并在 `start-error` 说明。点「稍后」或关闭图标 SHALL 仅关闭本次引导，MUST NOT 写设置。
+壳 SHALL 在**首次启动**且 `settings.profiles` 里没有任何非空 `provider` 时先渲染 `start-dialog`（`role="dialog"` + `aria-modal="true"` + `aria-labelledby="start-title"`）：没有访问令牌时 SHALL 在 `app-start` 的静态应用骨架上显示引导，MUST NOT 先显示 `token-modal`，也 MUST NOT 让两个浮窗同时出现；只有引导提交或关闭后仍无令牌时才 SHALL 显示 `token-modal`。有令牌且 `GET /api/sessions` 加载完成、没有任何会话时，SHALL 在 `app-ready` 之上渲染同一引导。背景 SHALL 沿用既有 `Dialog` 的压暗遮罩，MUST NOT 把首屏做成白底整页表单。引导 SHALL 只包含：provider 预设（`start-preset`，缺省 DeepSeek）、`model`（`start-model`）与折叠的「高级」（`start-advanced`，含 `base_url` / `api_key_env` / `proxy`）；MUST NOT 要求或出现 `session_id` 输入，MUST NOT 出现密钥值输入，`api_key_env` 只收环境变量名。预填值 SHALL 来自预设；高级字段留空 SHALL 回落预设值。提交 SHALL 把解析后的 `provider` / `model` / `base_url` / `api_key_env` / `proxy` 写为 `settings.profiles[0]`（没有档案时新建「默认」，已有首条时原地更新并保留 `window` / `reserve`），随后关闭引导并持久化到 `shell:settings:1`；此后启动 MUST NOT 再显示引导，设置面板可继续修改。自定义预设缺 `model` / `base_url` / `api_key_env` 时 MUST NOT 提交，并在 `start-error` 说明。点「稍后」或关闭图标 SHALL 仅关闭本次引导，MUST NOT 写设置。
 
 #### Scenario: 首次启动显示引导
 
 - **WHEN** 首次打开壳、宿主返回空会话列表且 localStorage 没有已配置 provider 的设置
 - **THEN** `start-dialog` 可见，含预设、model 与折叠的高级区；没有 session id 输入、没有密码输入
+
+#### Scenario: 无令牌时引导先于令牌窗
+
+- **WHEN** 首次打开壳、localStorage 没有令牌且没有已配置 provider
+- **THEN** `app-start` 上只有 `start-dialog` 可见，`token-modal` 数量为 0，且不发 `/api` 请求；提交或关闭引导后仍无令牌时才出现 `token-modal`，两者不同时存在
 
 #### Scenario: 提交后保存默认 provider 并停用引导
 

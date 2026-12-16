@@ -21,13 +21,15 @@ describe("App", () => {
     useAppStore.setState({ phase: "checking", sessions: [], currentSessionId: null });
   });
 
-  it("无令牌时显示令牌弹窗且不发任何请求", async () => {
+  it("无令牌且未配 provider 时先显示启动引导，不发任何请求", async () => {
     const request = vi.fn();
     vi.stubGlobal("fetch", request);
 
     render(<App />);
 
-    expect(await screen.findByTestId("token-modal")).toBeInTheDocument();
+    expect(await screen.findByTestId("start-dialog")).toBeInTheDocument();
+    expect(screen.queryByTestId("token-modal")).toBeNull();
+    expect(screen.queryByTestId("app-ready")).toBeNull();
     expect(request).not.toHaveBeenCalled();
   });
 
