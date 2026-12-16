@@ -258,6 +258,21 @@
     });
   });
 
+  /* 单条消息折叠：用户消息默认按长度折叠，点标题行尾的箭头展开 */
+  qsa("[data-msg-fold]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const stepEl = button.closest(".step");
+      if (!stepEl) return;
+      const folded = stepEl.classList.toggle("is-folded");
+      button.setAttribute("aria-expanded", String(!folded));
+      button.setAttribute("aria-label", folded ? "展开这条消息" : "收起这条消息");
+      button.title = folded ? "展开" : "收起";
+      const label = button.querySelector(".fold-label");
+      if (label) label.textContent = folded ? "展开" : "收起";
+    });
+  });
+
   /* ---------------------------------------------------------------- 工具行展开 */
   document.addEventListener("click", (event) => {
     const head = event.target.closest(".tool-head");
@@ -451,8 +466,6 @@
       const circumference = 2 * Math.PI * 5.5;
       const ring = qs("[data-role='context-ring']");
       if (ring) ring.setAttribute("stroke-dashoffset", (circumference * (1 - pct / 100)).toFixed(2));
-      const meter = qs("[data-role='context-meter']");
-      if (meter) meter.classList.remove("is-warn");
       const usage = qs("[data-role='context-usage']");
       if (usage) usage.textContent = `${pct}%`;
       toast("上下文已整理（静态演示）");
