@@ -10,7 +10,8 @@ name: gates
 
 on:
   push:
-    branches: [main, "change/**"]
+    # trial/** 是试运行写分支（S2–S5 都落在 trial/agent-rd）：不含它，trial 上的改动没有 CI 证据。
+    branches: [main, "change/**", "trial/**"]
   pull_request:
   workflow_dispatch:
 
