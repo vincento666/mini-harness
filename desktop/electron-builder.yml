@@ -1,30 +1,28 @@
-# 桌面分发的最小打包配置（spike）。形状对齐 DSH 的 electron-builder 配置：
-# Windows 只出 NSIS、macOS 出 dmg + zip、Linux 出 AppImage；这里只开 spike 需要的两端。
+# 桌面分发（spike）：复用 scripts/portable 的运行时与启停脚本，只额外套一层 Electron 壳。
+# 形状对齐 DSH：Windows 只出 NSIS、macOS 出 dmg + zip、Linux 出 AppImage。
 appId: com.minihns.desktop
 productName: mini-harness
 copyright: Copyright © 2026 mini-harness
 
 directories:
   output: release
-  buildResources: build
 
 files:
   - src/**/*
   - package.json
 
-# 运行时（PyInstaller 产物）与壳静态产物都不进 asar：它们作为普通文件随包携带。
+# 便携包整棵树（bin|runtime + lib + ui + start/stop）作为普通文件随包携带；
+# 首次启动时由壳复制到 userData 再运行（AppImage 是只读挂载）。
 extraResources:
   - from: build/runtime
     to: runtime
-  - from: build/ui
-    to: ui
 
+# 未签名内测：产物名固定带 unsigned，避免和将来签名的产物混用。
 artifactName: mini-harness-${version}-${os}-${arch}-unsigned.${ext}
 
 win:
   target:
     - nsis
-  # spike 不做签名：forceCodeSigning 保持 false，产物名带 unsigned 后缀以防混用。
   forceCodeSigning: false
 
 nsis:
@@ -33,6 +31,17 @@ nsis:
   allowElevation: false
   allowToChangeInstallationDirectory: true
   differentialPackage: false
+
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.developer-tools
+  # ad-hoc 签名：不查找证书（identity: null 会让 arm64 二进制无法执行），
+  # 也不做公证；首次打开仍会被 Gatekeeper 拦（内测预期行为）。
+  identity: "-"
+  notarize: false
+  hardenedRuntime: false
 
 linux:
   category: Development

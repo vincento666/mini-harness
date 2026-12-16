@@ -1,6 +1,8 @@
-# 桌面分发 spike 的打包链路：Windows 上打 NSIS 安装包（ADR-0068）。
-# 为什么必须 windows-latest：electron-builder 在 Linux 交叉打 NSIS 会走到 wine（本机实测 wine ENOENT），
-# 而本仓库的 CI 只保证工作流文件本身可读，不替代 UAT 与真实端点验收。
+# 桌面分发（未签名内测）：三端打包 + 冒烟。
+# 运行时与启停脚本复用 `scripts/portable/`（build.sh / build-windows.ps1 / start.* / stop.*），
+# Electron 只多做「安装到 userData → 起服务 → 开窗口」这一层；`--smoke` 走同一条路径不建窗口。
+#
+# 冒烟判据（三端一致）：安装/解包 → `--smoke` 启动 → 首页 200 → /api/health 200 → 停止 → 退出 0。
 name: desktop-package
 
 on:
@@ -9,6 +11,7 @@ on:
     branches: ["change/**"]
     paths:
       - "desktop/**"
+      - "scripts/portable/**"
       - "shell/**"
       - "src/mini_harness/**"
       - "pyproject.toml"
@@ -18,61 +21,64 @@ permissions:
   contents: read
 
 jobs:
-  windows-nsis:
-    runs-on: windows-latest
-    timeout-minutes: 45
+  package:
+    name: 打包与冒烟（${{ matrix.artifact }}）
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      # 一端红不取消其它端：三端各自是一条独立事实。
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux-x64-appimage
+            python: "3.13.5"
+          # macos-14 / macos-13 在本仓库不可用，用当前可用的 macos-15（arm64）。
+          - os: macos-15
+            artifact: macos-arm64-dmg
+            python: "3.13.5"
+          - os: windows-latest
+            artifact: windows-x64-nsis
+            python: "3.13.5"
     steps:
       - uses: actions/checkout@v4
 
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: 22
           cache: npm
           cache-dependency-path: |
             shell/package-lock.json
             desktop/package-lock.json
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: 构建壳静态产物
-        working-directory: shell
-        run: |
-          npm ci
-          npm run build
-
-      - name: 下载 Windows 嵌入式 Python
+      - name: 构建便携运行时（Unix）
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p desktop/build/runtime/python
-          curl -fsSL -o "$RUNNER_TEMP/python-embed.zip" \
-            https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
-          unzip -q "$RUNNER_TEMP/python-embed.zip" -d desktop/build/runtime/python
-          # 嵌入式分发包不带 site-packages：把它写进 ._pth（相对 python.exe 所在目录）。
-          printf 'Lib\\site-packages\n' >> desktop/build/runtime/python/python312._pth
+          uv python install "${{ matrix.python }}"
+          PY=$(uv python find --managed-python "${{ matrix.python }}")
+          PYTHON="$PY" ./scripts/portable/build.sh
+          mkdir -p desktop/build
+          tar -xzf dist/*.tar.gz -C desktop/build
+          mv desktop/build/mini-harness-* desktop/build/runtime
 
-      - name: 安装运行时依赖到嵌入目录
-        shell: bash
+      - name: 构建便携运行时（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          set -euo pipefail
-          python -m pip install --upgrade pip
-          python -m pip install --target desktop/build/runtime/python/Lib/site-packages .
-
-      - name: 冒烟：嵌入运行时能启动内核
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./desktop/build/runtime/python/python.exe -m mini_harness.cli.main --help > /dev/null
-          ./desktop/build/runtime/python/python.exe -m mini_harness.cli.main host --help > /dev/null
-
-      - name: 布局额外资源
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p desktop/build/ui
-          cp -R shell/dist/. desktop/build/ui/
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv python install "${{ matrix.python }}"
+          $py = (uv python find --managed-python "${{ matrix.python }}").Trim()
+          ./scripts/portable/build-windows.ps1 -Python $py
+          New-Item -ItemType Directory -Force -Path desktop\build | Out-Null
+          Expand-Archive -Path (Get-ChildItem dist\*.zip).FullName -DestinationPath desktop\build\extract
+          Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
 
       - name: 桌面壳单测
         working-directory: desktop
@@ -80,21 +86,79 @@ jobs:
           npm ci
           npm test
 
-      - name: 打 NSIS 安装包（未签名）
+      - name: 打 Linux AppImage
+        if: runner.os == 'Linux'
         working-directory: desktop
-        run: npm run dist:win
+        run: npx electron-builder --linux AppImage --x64 --publish never
 
-      - name: 记录产物摘要
+      - name: 打 macOS dmg + zip（arm64，ad-hoc）
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: npx electron-builder --mac dmg zip --arm64 --publish never
+
+      - name: 打 Windows NSIS 安装器
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: 冒烟（Linux AppImage）
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          ls -l desktop/release
-          sha256sum desktop/release/*.exe | tee desktop/release/SHA256SUMS.txt
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          APP=$(ls release/*.AppImage | head -n 1)
+          chmod +x "$APP"
+          "$APP" --appimage-extract >/dev/null
+          xvfb-run -a ./squashfs-root/AppRun --smoke
+          echo "::notice::SMOKE linux PASS"
+
+      - name: 冒烟（macOS dmg）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG=$(ls release/*.dmg | head -n 1)
+          MNT=$(mktemp -d)
+          APP_DIR=$(mktemp -d)
+          hdiutil attach -nobrowse -quiet -mountpoint "$MNT" "$DMG"
+          cp -R "$MNT"/*.app "$APP_DIR/"
+          hdiutil detach -quiet "$MNT"
+          APP=$(ls -d "$APP_DIR"/*.app | head -n 1)
+          "$APP/Contents/MacOS/mini-harness" --smoke
+          echo "::notice::SMOKE macos PASS"
+
+      - name: 冒烟（Windows NSIS 安装 → 启动 → 退出）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = (Get-ChildItem release\*.exe | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "安装器退出 $($p.ExitCode)" }
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
+          if (-not (Test-Path $exe)) { throw "安装后找不到 $exe" }
+          $run = Start-Process -FilePath $exe -ArgumentList "--smoke" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "冒烟退出 $($run.ExitCode)" }
+          Write-Host "::notice::SMOKE windows PASS"
+
+      - name: 记录产物大小
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in desktop/release/*.AppImage desktop/release/*.dmg desktop/release/*.zip desktop/release/*.exe; do
+            [ -e "$f" ] || continue
+            echo "::notice::ARTIFACT $(basename "$f") $(wc -c < "$f") bytes"
+            sha256sum "$f"
+          done | tee desktop/release/SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mini-harness-windows-x64-nsis-unsigned
+          name: mini-harness-${{ matrix.artifact }}-unsigned
           path: |
+            desktop/release/*.AppImage
+            desktop/release/*.dmg
+            desktop/release/*.zip
             desktop/release/*.exe
             desktop/release/SHA256SUMS.txt
           if-no-files-found: error

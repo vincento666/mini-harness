@@ -1,6 +1,7 @@
 /**
- * Electron 主进程：一个窗口 + 两个子进程（host / web）。
- * 窗口加载的是本机 web 控制面，壳不直接碰会话与日志。
+ * Electron 主进程：安装便携运行时 → 调包内 start 脚本 → 开窗口。
+ * `--smoke` 走同一条路径但不建窗口：起服务、查首页与 /api/health、停止、退出，
+ * CI 用它验证「安装/解包 → 启动 → health 200 → 首页 200 → 退出」。
  */
 
 import { app, BrowserWindow, dialog } from 'electron'
@@ -8,35 +9,51 @@ import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { resolveRuntime, resolveUiDir, userDataDirs } from './paths.mjs'
-import { bootServices } from './supervisor.mjs'
+import { bundledRuntimeDir, ensureRuntime } from './runtime.mjs'
+import { probeEndpoints, startPortable } from './supervisor.mjs'
 
 const sourceDir = dirname(fileURLToPath(import.meta.url))
-const repoRoot = join(sourceDir, '..', '..')
+const smoke = process.argv.includes('--smoke')
 
 let services = null
-let window = null
+let stopping = false
 
 function shellLog(line) {
   process.stdout.write(`${line}\n`)
 }
 
-async function openWindow() {
-  const { workspace, sessionDir } = userDataDirs(app.getPath('userData'))
-  mkdirSync(workspace, { recursive: true })
-  mkdirSync(sessionDir, { recursive: true })
-  const runtime = resolveRuntime({ resourcesPath: process.resourcesPath })
-  const staticDir = resolveUiDir({ resourcesPath: process.resourcesPath, repoRoot })
-  services = await bootServices({
-    runtimeCommand: runtime.command,
-    runtimePrefixArgs: runtime.prefixArgs,
-    workspace,
-    sessionDir,
-    staticDir,
-    onLog: shellLog,
+function prepareRuntime() {
+  const userData = app.getPath('userData')
+  mkdirSync(userData, { recursive: true })
+  return ensureRuntime({
+    sourceDir: bundledRuntimeDir(process.resourcesPath),
+    userData,
+    version: app.getVersion(),
   })
+}
 
-  window = new BrowserWindow({
+async function runSmoke() {
+  const root = prepareRuntime()
+  const started = await startPortable({ root, env: process.env })
+  try {
+    const probe = await probeEndpoints({ webUrl: started.webUrl, token: started.token })
+    shellLog(`smoke: root=${root}`)
+    shellLog(`smoke: url=${started.webUrl}`)
+    shellLog(`smoke: index=${probe.index} health=${probe.health}`)
+    if (probe.index !== 200 || probe.health !== 200) {
+      throw new Error(`冒烟失败：首页 ${probe.index}、health ${probe.health}`)
+    }
+  } finally {
+    await started.stop()
+  }
+  shellLog('smoke: PASS')
+}
+
+async function openWindow() {
+  const root = prepareRuntime()
+  services = await startPortable({ root, env: process.env })
+
+  const window = new BrowserWindow({
     width: 1280,
     height: 860,
     show: false,
@@ -50,23 +67,36 @@ async function openWindow() {
       sandbox: false,
     },
   })
-  window.once('ready-to-show', () => window?.show())
-  window.on('closed', () => {
-    window = null
-  })
+  window.once('ready-to-show', () => window.show())
   await window.loadURL(services.webUrl)
 }
 
-app.whenReady().then(openWindow).catch((error) => {
-  dialog.showErrorBox('mini-harness 启动失败', error instanceof Error ? error.stack ?? error.message : String(error))
-  app.exit(11)
-})
+if (smoke) {
+  app.whenReady().then(async () => {
+    try {
+      await runSmoke()
+      app.exit(0)
+    } catch (error) {
+      shellLog(`smoke: FAIL ${error instanceof Error ? error.message : String(error)}`)
+      app.exit(1)
+    }
+  })
+} else {
+  app.whenReady().then(openWindow).catch((error) => {
+    dialog.showErrorBox('mini-harness 启动失败', error instanceof Error ? error.stack ?? error.message : String(error))
+    app.exit(11)
+  })
+}
 
 app.on('window-all-closed', () => {
   app.quit()
 })
 
-app.on('before-quit', () => {
-  services?.stop()
+app.on('before-quit', (event) => {
+  if (services === null || stopping) return
+  event.preventDefault()
+  stopping = true
+  const current = services
   services = null
+  current.stop().catch((error) => shellLog(`stop 失败：${error instanceof Error ? error.message : String(error)}`)).finally(() => app.quit())
 })

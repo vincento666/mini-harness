@@ -1,84 +1,24 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
 
-import {
-  bootServices,
-  createToken,
-  serviceArgs,
-  serviceEnv,
-  waitForHttp,
-} from '../src/supervisor.mjs'
+import { scriptCommand, startPortable, runScript, waitForHttp } from '../src/supervisor.mjs'
 
-function fakeProcess() {
-  const child = {
-    pid: 4242,
-    exitCode: null,
-    stdout: null,
-    stderr: null,
-    killed: [],
-    once() {},
-    on() {},
-    kill(signal) {
-      this.killed.push(signal)
-      return true
-    },
-  }
+function fakeChild() {
+  const child = new EventEmitter()
+  child.stdout = new EventEmitter()
+  child.stderr = new EventEmitter()
+  child.stdout.setEncoding = () => {}
+  child.stderr.setEncoding = () => {}
+  child.kill = () => {}
   return child
 }
-
-test('令牌长度满足两个 token 环境变量的 32 字符下限，且每次不同', () => {
-  const first = createToken()
-  const second = createToken()
-  assert.ok(first.length >= 32)
-  assert.notEqual(first, second)
-})
-
-test('serviceArgs 钉住「web 指向 host 的 loopback upstream」与静态目录', () => {
-  const args = serviceArgs({
-    hostPort: 19410,
-    webPort: 19420,
-    workspace: '/tmp/ws',
-    sessionDir: '/tmp/ws/sessions',
-    staticDir: '/app/ui',
-  })
-  assert.deepEqual(args.host, [
-    'host',
-    '--http',
-    '--host',
-    '127.0.0.1',
-    '--port',
-    '19410',
-    '--workspace',
-    '/tmp/ws',
-    '--session-dir',
-    '/tmp/ws/sessions',
-  ])
-  assert.deepEqual(args.web, [
-    'web',
-    '--host',
-    '127.0.0.1',
-    '--port',
-    '19420',
-    '--upstream',
-    'http://127.0.0.1:19410',
-    '--static-dir',
-    '/app/ui',
-  ])
-})
-
-test('serviceEnv 只改两个令牌，不丢调用方环境', () => {
-  const env = serviceEnv({ PATH: '/usr/bin', MINIHNS_API_KEY: 'k' }, 'tok')
-  assert.equal(env.PATH, '/usr/bin')
-  assert.equal(env.MINIHNS_API_KEY, 'k')
-  assert.equal(env.MINIHNS_HOST_TOKEN, 'tok')
-  assert.equal(env.MINIHNS_WEB_TOKEN, 'tok')
-})
 
 test('waitForHttp 按状态码收敛：503 → 200 才算就绪', async () => {
   const statuses = [503, 200]
   const calls = []
   const response = await waitForHttp({
-    url: 'http://127.0.0.1:1/health',
+    url: 'http://127.0.0.1:1/api/health',
     token: 'tok',
     fetchImpl: async (url, init) => {
       calls.push({ url, init })
@@ -95,7 +35,7 @@ test('waitForHttp 超时错误里带上最后一次看到的状态码', async ()
   let clock = 0
   await assert.rejects(
     waitForHttp({
-      url: 'http://127.0.0.1:1/health',
+      url: 'http://127.0.0.1:1/',
       fetchImpl: async () => ({ status: 502 }),
       sleepImpl: async (ms) => {
         clock += ms
@@ -120,46 +60,95 @@ test('waitForHttp 不给令牌时请求头里没有 Authorization', async () => 
   assert.deepEqual(seen.headers, {})
 })
 
-test('bootServices 成功时先 host 后 web，并交出窗口该加载的 URL', async () => {
-  const spawned = []
-  const result = await bootServices({
-    runtimeCommand: '/runtime/minihns',
-    workspace: '/tmp/ws',
-    sessionDir: '/tmp/ws/sessions',
-    staticDir: '/app/ui',
-    token: 'tok',
-    spawnImpl: (_command, args) => {
-      spawned.push(args)
-      return fakeProcess()
-    },
-    fetchImpl: async () => ({ status: 200 }),
+test('Windows 的 .cmd 必须经 cmd.exe，Unix 用 sh', () => {
+  assert.deepEqual(scriptCommand('C:\\pkg\\start.cmd', 'win32'), {
+    command: 'cmd.exe',
+    args: ['/d', '/c', 'C:\\pkg\\start.cmd'],
   })
-  assert.equal(spawned.length, 2)
-  assert.equal(spawned[0][0], 'host')
-  assert.equal(spawned[1][0], 'web')
-  assert.match(result.webUrl, /^http:\/\/127\.0\.0\.1:\d+$/)
-  assert.match(result.hostUrl, /^http:\/\/127\.0\.0\.1:\d+$/)
-  result.stop()
+  assert.deepEqual(scriptCommand('/pkg/start.sh', 'linux'), { command: 'sh', args: ['/pkg/start.sh'] })
 })
 
-test('bootServices 在就绪失败时收掉已起的子进程，不把半启动状态留给窗口', async () => {
-  const children = []
+test('runScript 成功返回退出码与输出尾部', async () => {
+  const child = fakeChild()
+  const pending = runScript({
+    script: '/pkg/start.sh',
+    cwd: '/pkg',
+    env: {},
+    spawnImpl: () => {
+      queueMicrotask(() => {
+        child.stdout.emit('data', 'mini-harness 已就绪\n')
+        child.emit('exit', 0)
+      })
+      return child
+    },
+  })
+  const result = await pending
+  assert.equal(result.code, 0)
+  assert.match(result.tail.join('\n'), /已就绪/)
+})
+
+test('runScript 非零退出把输出一起抛出来', async () => {
+  const child = fakeChild()
   await assert.rejects(
-    bootServices({
-      runtimeCommand: '/runtime/minihns',
-      workspace: '/tmp/ws',
-      sessionDir: '/tmp/ws/sessions',
-      staticDir: '/app/ui',
+    runScript({
+      script: '/pkg/start.sh',
+      cwd: '/pkg',
+      env: {},
       spawnImpl: () => {
-        const child = fakeProcess()
-        children.push(child)
+        queueMicrotask(() => {
+          child.stderr.emit('data', '启动失败：端口被占\n')
+          child.emit('exit', 1)
+        })
         return child
       },
-      fetchImpl: async () => ({ status: 500 }),
-      readinessTimeoutMs: 50,
     }),
-    /超时/,
+    /脚本退出 1[\s\S]*端口被占/,
   )
-  assert.equal(children.length, 1)
-  assert.deepEqual(children[0].killed, ['SIGTERM'])
+})
+
+test('startPortable 起脚本 → 读令牌 → 复核首页与 health → stop 调停止脚本', async () => {
+  const scripts = []
+  const fetchUrls = []
+  const services = await startPortable({
+    root: '/pkg',
+    env: { MINIHNS_WEB_PORT: '19421' },
+    readToken: () => 'tok',
+    spawnImpl: (_command, args) => {
+      scripts.push(args.at(-1))
+      const child = fakeChild()
+      queueMicrotask(() => child.emit('exit', 0))
+      return child
+    },
+    fetchImpl: async (url) => {
+      fetchUrls.push(url)
+      return { status: 200 }
+    },
+  })
+  assert.equal(services.webUrl, 'http://127.0.0.1:19421')
+  assert.equal(services.token, 'tok')
+  assert.deepEqual(fetchUrls, ['http://127.0.0.1:19421/', 'http://127.0.0.1:19421/api/health'])
+  await services.stop()
+  assert.deepEqual(scripts, ['/pkg/start.sh', '/pkg/stop.sh'])
+})
+
+test('startPortable 在 start 脚本失败时直接抛出，不去读令牌', async () => {
+  let read = false
+  await assert.rejects(
+    startPortable({
+      root: '/pkg',
+      env: {},
+      readToken: () => {
+        read = true
+        return 'tok'
+      },
+      spawnImpl: () => {
+        const child = fakeChild()
+        queueMicrotask(() => child.emit('exit', 1))
+        return child
+      },
+      fetchImpl: async () => ({ status: 200 }),
+    }),
+    /脚本退出 1/,
+  )
+  assert.equal(read, false)
 })
