@@ -1,47 +1,53 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>mini · dsh 对齐 UI 场景</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
+<title>mini-harness · DSH 对齐 UI 场景</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
 </head><body>
-<div style="padding:34px 32px 48px">
-  <div class="gallery-head"><div>
-    <span class="eyebrow">mini-harness · UI prototype</span>
-    <h1 style="margin-top:8px">dsh 对齐的场景页</h1>
-    <p class="muted" style="margin-top:8px;max-width:760px">整体框架与视觉 token 沿用上传原型（tokens.json / tokens.css / 场景骨架）；布局按 DSH 与 <code>shell/</code> 真实结构重排——模型、权限审批、附件与「更多」全部收进 composer，页面其他位置不再放同类入口。</p>
-  </div><span class="stage-tag">16 个场景 · 静态页面</span></div>
-  <div class="gallery-note" style="margin-bottom:18px">composer 四态：<a href="scenes/07-chat-message-flow.html"><strong>空闲</strong></a> · <a href="scenes/08-thinking-tool-running.html"><strong>有附件</strong></a> · <a href="scenes/10-approval-sandbox.html"><strong>审批待确认</strong></a> · <a href="scenes/13-model-list-states.html"><strong>模型下拉展开</strong></a>。结构对齐 <code>shell/src/components/Composer.tsx</code> 的 <code>composer-card</code> / <code>composer-tools</code> / <code>permission-select</code> / <code>model-select</code> / <code>composer-send</code> / <code>approval-bar</code>。</div>
+<div class="gallery">
+  <div class="gallery-head">
+    <div>
+      <span class="eyebrow">mini-harness · UI prototype</span>
+      <h1>DSH 对齐的场景页</h1>
+      <p>大框架与场景清单沿用上传原型；配色与视觉 token 回到 DSH 对齐设计（<code style="font-size:11px">docs/design/dsh-alignment-mini-signature.md</code>），布局按 DSH 与 <code style="font-size:11px">shell/</code> 真实结构重排。模型、权限审批、附件与「更多」全部收在输入区。</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex:none"><span class="proto-badge" data-testid="prototype-badge"><span class="pdot"></span>静态原型，非真实运行</span><span class="stage-tag">16 个场景 · 静态页面</span></div>
+  </div>
+  <div class="gallery-note">输入区四态：<a href="scenes/07-chat-message-flow.html">空闲</a> · <a href="scenes/08-thinking-tool-running.html">有附件</a> · <a href="scenes/10-approval-sandbox.html">审批待确认</a> · <a href="scenes/13-model-list-states.html">模型下拉展开</a>。结构对齐 <code>Composer.tsx</code> 的 <code>composer-card</code> / <code>composer-tools</code> / <code>permission-select</code> / <code>model-select</code> / <code>composer-send</code> / <code>approval-bar</code>。</div>
+  <div class="gallery-note">可以点的交互：场景切换（右上角）、模型下拉、权限下拉、批准 / 拒绝、附件增删、发送（只在页面上画一条消息）、设置页签、预设选择、连接重试。页面顶部始终显示「静态原型，非真实运行」。</div>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:18px"><a href="scenes/07-chat-message-flow.html" style="display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:var(--layer-2);box-shadow:var(--hairline)"><strong style="font-size:13px">空闲</strong><span class="caption">默认输入卡，发送禁用</span></a><a href="scenes/08-thinking-tool-running.html" style="display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:var(--layer-2);box-shadow:var(--hairline)"><strong style="font-size:13px">有附件</strong><span class="caption">附件 chip + 草稿可发送</span></a><a href="scenes/10-approval-sandbox.html" style="display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:var(--layer-2);box-shadow:var(--hairline)"><strong style="font-size:13px">审批待确认</strong><span class="caption">warn 浮卡 + 倒计时</span></a><a href="scenes/13-model-list-states.html" style="display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:var(--layer-2);box-shadow:var(--hairline)"><strong style="font-size:13px">模型下拉展开</strong><span class="caption">三态 + 当前项对勾</span></a></div>
   <div class="gallery-grid"><a class="gallery-card" href="scenes/01-first-run-preset.html" data-testid="gallery-01">
-  <span class="num">01 / 16</span><strong>首次启动 · 预设</strong><p>连接模型服务的第一步，预设卡与选择态。</p>
-  <span class="tags"><span class="chip">设置流程</span></span></a><a class="gallery-card" href="scenes/02-first-run-custom.html" data-testid="gallery-02">
-  <span class="num">02 / 16</span><strong>首次启动 · 自定义</strong><p>自定义服务、地址与模型名。</p>
-  <span class="tags"><span class="chip">设置流程</span></span></a><a class="gallery-card" href="scenes/03-first-run-advanced.html" data-testid="gallery-03">
-  <span class="num">03 / 16</span><strong>首次启动 · 高级展开</strong><p>代理与高级字段展开。</p>
-  <span class="tags"><span class="chip">设置流程</span></span></a><a class="gallery-card" href="scenes/04-access-token-modal.html" data-testid="gallery-04">
-  <span class="num">04 / 16</span><strong>访问令牌弹窗</strong><p>令牌隐藏、保存与更新入口。</p>
-  <span class="tags"><span class="chip">设置流程</span></span></a><a class="gallery-card" href="scenes/05-empty-shell-desktop.html" data-testid="gallery-05">
-  <span class="num">05 / 16</span><strong>空壳 · 无会话</strong><p>常驻骨架、空态与新建入口。</p>
-  <span class="tags"><span class="chip">空态</span></span></a><a class="gallery-card" href="scenes/06-empty-shell-narrow.html" data-testid="gallery-06">
-  <span class="num">06 / 16</span><strong>空壳 · 窄屏</strong><p>窄屏下保留中栏与可读空态。</p>
-  <span class="tags"><span class="chip">响应式</span></span></a><a class="gallery-card" href="scenes/07-chat-message-flow.html" data-testid="gallery-07">
-  <span class="num">07 / 16</span><strong>消息流</strong><p>用户消息、助手正文与工具成功卡。</p>
-  <span class="tags"><span class="chip">composer 空闲</span></span></a><a class="gallery-card" href="scenes/08-thinking-tool-running.html" data-testid="gallery-08">
-  <span class="num">08 / 16</span><strong>思考块与工具运行</strong><p>思考展开、工具运行中，composer 带附件且展开「更多」。</p>
-  <span class="tags"><span class="chip">composer 有附件</span><span class="chip">更多入口</span></span></a><a class="gallery-card" href="scenes/09-tool-failed-collapsed.html" data-testid="gallery-09">
-  <span class="num">09 / 16</span><strong>工具失败折叠</strong><p>失败详情折叠、可读错误与重试。</p>
-  <span class="tags"><span class="chip">失败态</span></span></a><a class="gallery-card" href="scenes/10-approval-sandbox.html" data-testid="gallery-10">
-  <span class="num">10 / 16</span><strong>审批与沙箱</strong><p>审批原位接管 composer，批准 / 拒绝与倒计时。</p>
-  <span class="tags"><span class="chip">composer 审批待确认</span></span></a><a class="gallery-card" href="scenes/11-session-list-states.html" data-testid="gallery-11">
-  <span class="num">11 / 16</span><strong>会话列表状态</strong><p>当前、悬停、待决、已结束四种行状态。</p>
-  <span class="tags"><span class="chip">列表</span></span></a><a class="gallery-card" href="scenes/12-settings-model-service.html" data-testid="gallery-12">
+  <span class="num">01 / 16</span><strong>首次启动 · 预设</strong><p>选择模型服务预设并填入令牌。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/02-first-run-custom.html" data-testid="gallery-02">
+  <span class="num">02 / 16</span><strong>首次启动 · 自定义</strong><p>自定义服务地址、模型名与凭据来源。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/03-first-run-advanced.html" data-testid="gallery-03">
+  <span class="num">03 / 16</span><strong>首次启动 · 高级</strong><p>代理、请求头与超时等高级字段展开。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/04-access-token-modal.html" data-testid="gallery-04">
+  <span class="num">04 / 16</span><strong>访问令牌弹窗</strong><p>令牌掩码、显示切换与保存。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/05-empty-shell-desktop.html" data-testid="gallery-05">
+  <span class="num">05 / 16</span><strong>空壳 · 无会话</strong><p>常驻侧栏、空态与输入区。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/06-empty-shell-narrow.html" data-testid="gallery-06">
+  <span class="num">06 / 16</span><strong>空壳 · 窄屏</strong><p>窄屏下收侧栏，输入区充满。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/07-chat-message-flow.html" data-testid="gallery-07">
+  <span class="num">07 / 16</span><strong>消息流</strong><p>用户气泡与无背景的助手正文、工具行。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/08-thinking-tool-running.html" data-testid="gallery-08">
+  <span class="num">08 / 16</span><strong>思考与工具运行</strong><p>思考块展开、工具运行中，输入区带附件。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/09-tool-failed-collapsed.html" data-testid="gallery-09">
+  <span class="num">09 / 16</span><strong>工具失败折叠</strong><p>失败摘要折叠，展开看错误与重试。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/10-approval-sandbox.html" data-testid="gallery-10">
+  <span class="num">10 / 16</span><strong>审批与沙箱</strong><p>warn 审批卡浮在输入区上方，可批准 / 拒绝。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/11-session-list-states.html" data-testid="gallery-11">
+  <span class="num">11 / 16</span><strong>会话列表状态</strong><p>当前、悬停、待决、已结束四种会话行。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/12-settings-model-service.html" data-testid="gallery-12">
   <span class="num">12 / 16</span><strong>设置 · 模型服务</strong><p>模型服务、默认目录、审批与沙箱。</p>
-  <span class="tags"><span class="chip">设置浮窗</span></span></a><a class="gallery-card" href="scenes/13-model-list-states.html" data-testid="gallery-13">
-  <span class="num">13 / 16</span><strong>模型列表三态</strong><p>加载中 / 成功 / 失败回落，入口固定在 composer。</p>
-  <span class="tags"><span class="chip">composer 模型下拉</span></span></a><a class="gallery-card" href="scenes/14-context-usage.html" data-testid="gallery-14">
-  <span class="num">14 / 16</span><strong>上下文与用量</strong><p>窗口占用、整理提示与卡下统计行。</p>
-  <span class="tags"><span class="chip">用量</span></span></a><a class="gallery-card" href="scenes/15-connection-error.html" data-testid="gallery-15">
-  <span class="num">15 / 16</span><strong>连接错误</strong><p>模型服务断开与诊断、重试入口。</p>
-  <span class="tags"><span class="chip">错误态</span></span></a><a class="gallery-card" href="scenes/16-restricted-access.html" data-testid="gallery-16">
-  <span class="num">16 / 16</span><strong>完全访问受限</strong><p>越界被拦，composer 权限菜单中完全访问禁用并给原因。</p>
-  <span class="tags"><span class="chip">composer 权限下拉</span></span></a></div>
-  <div class="gallery-note" style="margin-top:20px">截图：<a href="screenshots/07-chat-message-flow.png">composer 空闲</a> · <a href="screenshots/08-thinking-tool-running.png">composer 有附件</a> · <a href="screenshots/10-approval-sandbox.png">composer 审批待确认</a> · <a href="screenshots/13-model-list-states.png">模型列表三态</a> · <a href="screenshots/13-composer-model-menu.png">composer 模型下拉（聚焦）</a> · <a href="screenshots/16-restricted-access.png">composer 权限下拉</a>。所有页面不依赖网络、框架或构建工具。</div>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/13-model-list-states.html" data-testid="gallery-13">
+  <span class="num">13 / 16</span><strong>模型列表三态</strong><p>加载中 / 成功 / 失败回落，模型菜单三种状态。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/14-context-usage.html" data-testid="gallery-14">
+  <span class="num">14 / 16</span><strong>上下文与用量</strong><p>窗口占用、整理提示与统计行。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/15-connection-error.html" data-testid="gallery-15">
+  <span class="num">15 / 16</span><strong>连接错误</strong><p>模型服务断开、诊断与重新连接。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/16-restricted-access.html" data-testid="gallery-16">
+  <span class="num">16 / 16</span><strong>完全访问受限</strong><p>越界被拦，权限菜单中完全访问禁用并给原因。</p>
+  <span class="tags"><span class="tag">DSH 对齐</span><span class="tag">静态</span></span></a></div>
+  <div class="gallery-note" style="margin-top:18px">截图：<a href="screenshots/07-chat-message-flow.png">07 消息流</a> · <a href="screenshots/08-thinking-tool-running.png">08 有附件</a> · <a href="screenshots/10-approval-sandbox.png">10 审批</a> · <a href="screenshots/13-model-list-states.png">13 模型下拉</a> · <a href="screenshots/16-restricted-access.png">16 受限访问</a>。</div>
 </div>
 </body></html>
