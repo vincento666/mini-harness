@@ -55,8 +55,20 @@ jobs:
       - name: 清空旧 partial
         run: uv run coverage erase
 
+      # junit 落盘是给「红的时候」看的：run #517 的 windows / macOS 只报了 exit 1，失败用例名
+      # 必须登录 runner 翻日志才看得到。清单进 artifact，三端各自一份、名字带 OS。
       - name: pytest 全量（seam ⑥ 的子进程也记账）
-        run: uv run coverage run -m pytest -q
+        run: uv run coverage run -m pytest -q --junitxml=junit-${{ matrix.os }}.xml
+
+      # 只在已失败时上传：绿的时候不留产物；pytest 挂在收集阶段也会写出 junit，`ignore` 兜住
+      # 「没写出来」的边界（例如更早的步骤先挂），不把「没清单」变成第二个假红。
+      - name: 失败时上传 junit（失败用例清单）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-${{ matrix.os }}
+          path: junit-${{ matrix.os }}.xml
+          if-no-files-found: ignore
 
       - name: coverage combine
         run: uv run coverage combine
