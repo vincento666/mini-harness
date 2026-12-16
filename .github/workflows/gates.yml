@@ -119,6 +119,15 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
           exit "${status}"
 
+      # 步骤摘要只有登录后能看；失败名单再发一条 annotation，公开运行页上就能读到，
+      # 省掉「先请人把日志贴出来」这一轮。
+      - name: pytest 失败名单（annotation）
+        if: failure()
+        shell: bash
+        run: |
+          list=$(grep -E '^(FAILED|ERROR)' pytest.log | head -n 5 | tr '\n' ';' || true)
+          echo "::error title=pytest ${{ matrix.os }}::${list:-（没有 FAILED/ERROR 行，见日志）}"
+
       - name: coverage combine
         run: uv run coverage combine
 

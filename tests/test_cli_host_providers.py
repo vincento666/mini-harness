@@ -137,10 +137,12 @@ def test_preset_saves_token_host_side_only(client: httpx.Client, host: SimpleNam
     listed = client.get("/providers", headers=_headers())
     assert SECRET not in listed.text
     assert listed.json()["default_provider_id"] == provider["id"]
-    # 宿主侧是 0600 文件：token 在里面，目录 0700。
+    # 宿主侧是 0600 文件：token 在里面，目录 0700。Windows 没有 POSIX 权限位
+    # （`stat` 只报只读位），那边的判据退化成「文件在且内容正确」——ACL 是 S4 的事。
     store = host.config / "providers.json"
-    assert stat.S_IMODE(store.stat().st_mode) == 0o600
-    assert stat.S_IMODE(host.config.stat().st_mode) == 0o700
+    if os.name == "posix":
+        assert stat.S_IMODE(store.stat().st_mode) == 0o600
+        assert stat.S_IMODE(host.config.stat().st_mode) == 0o700
     assert SECRET in store.read_text(encoding="utf-8")
 
 
