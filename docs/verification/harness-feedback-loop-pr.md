@@ -1,7 +1,7 @@
 # draft PR：harness 自进化双轨闭环（设计 + 第一阶段骨架）
 
 - **Base**：`main`（本分支从 `dd45448` 拉出）
-- **Head**：`change/harness-feedback-loop`
+- **Head**：`change/harness-feedback-loop`（本地提交 `120eb18a`；推送因本环境无 GitHub 凭据未完成）
 - **状态**：Draft，**不合并**；等人裁 L3 与后续 OpenSpec change 评审
 
 ## 目标
