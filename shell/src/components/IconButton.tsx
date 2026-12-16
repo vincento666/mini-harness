@@ -15,6 +15,10 @@ interface IconButtonProps {
   /** 外形：默认圆角方钮；`circle` 为圆形（composer 发送 / 停止 32×32 圆钮）。 */
   shape?: "square" | "circle";
   expanded?: boolean;
+  /** 切换钮的按下态（分组视图 / 搜索）。 */
+  pressed?: boolean;
+  /** tooltip 文案；缺省用可访问名。 */
+  title?: string;
   testId?: string;
   /** 追加的类名（只影响外形，不改语义）。 */
   className?: string;
@@ -30,6 +34,8 @@ export default function IconButton({
   tone = "muted",
   haspopup,
   expanded,
+  pressed,
+  title,
   shape = "square",
   testId,
   className = "",
@@ -46,9 +52,10 @@ export default function IconButton({
       type="button"
       data-testid={testId}
       aria-label={label}
-      title={label}
+      title={title ?? label}
       aria-haspopup={haspopup}
       aria-expanded={expanded}
+      aria-pressed={pressed}
       aria-busy={busy ? true : undefined}
       disabled={disabled}
       onClick={onClick}

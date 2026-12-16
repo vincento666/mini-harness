@@ -18,6 +18,8 @@ export type IconName =
   | "edit"
   | "unlock"
   | "gear"
+  | "search"
+  | "brain"
   | "folder-plus";
 
 interface IconProps {
@@ -65,6 +67,13 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M5.5 8h1.5M9 8h1.5" />
     </>
   ),
+  // 模型服务：大脑（左右两半，中线断开）。
+  brain: (
+    <>
+      <path d="M7.2 3.2a2.2 2.2 0 0 0-3.6 1.2 2 2 0 0 0-1.4 3.2A2 2 0 0 0 4 11.2a2 2 0 0 0 3.2 1.1V3.2z" />
+      <path d="M8.8 3.2a2.2 2.2 0 0 1 3.6 1.2 2 2 0 0 1 1.4 3.2 2 2 0 0 1-1.8 3.6 2 2 0 0 1-3.2 1.1V3.2z" />
+    </>
+  ),
   // 权限三档：盾牌（只读）、铅笔（工作区可写）、开锁（完全访问）。
   shield: (
     <>
@@ -94,6 +103,12 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <path d="M2.5 4.5h4l1.5 1.5h5.5v6h-11z" />
       <path d="M8 8.5v3M6.5 10h3" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="7" cy="7" r="4" />
+      <path d="m10 10 3.5 3.5" />
     </>
   ),
 };

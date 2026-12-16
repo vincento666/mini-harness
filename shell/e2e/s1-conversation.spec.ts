@@ -205,9 +205,36 @@ test("停止正在跑的轮", async ({ page, request }) => {
   const stop = page.getByTestId("composer-stop");
   await expect(stop).toBeVisible({ timeout: 10_000 });
   await expect(stop).toHaveAttribute("aria-label", "停止");
+  // 取消是瞬时状态：mock 轮在忙碌窗口内就会收尾，逐帧断言会漏。用 MutationObserver
+  // 记录按钮是否曾进入「正在取消 / aria-busy=true」，收尾后再校验。
+  await page.evaluate(() => {
+    const target = document.querySelector('[data-testid="composer-stop"]');
+    const flag = window as unknown as { __stopBusy?: boolean; __stopLabel?: string };
+    flag.__stopBusy = false;
+    flag.__stopLabel = target?.getAttribute("aria-label") ?? "";
+    if (target === null) return;
+    const observer = new MutationObserver(() => {
+      if (target.getAttribute("aria-busy") === "true") flag.__stopBusy = true;
+      if (target.getAttribute("aria-label") === "正在取消") flag.__stopLabel = "正在取消";
+      if (!target.isConnected) observer.disconnect();
+    });
+    observer.observe(target, { attributes: true, attributeFilter: ["aria-busy", "aria-label"] });
+  });
   await stop.click();
-  await expect(stop).toHaveAttribute("aria-label", "正在取消");
-  await expect(stop).toHaveAttribute("aria-busy", "true");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __stopLabel?: string }).__stopLabel === "正在取消",
+      ),
+    )
+    .toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __stopBusy?: boolean }).__stopBusy === true,
+      ),
+    )
+    .toBe(true);
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
   // 取消收尾后轮父行退出运行态，不能挂着「正在等待模型响应」。
   await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");

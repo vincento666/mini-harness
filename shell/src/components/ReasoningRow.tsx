@@ -49,6 +49,8 @@ export default function ReasoningRow({ text, running, seq, nowMs }: ReasoningRow
       testId="reasoning-row"
       data={{ running, seq }}
       icon={<KapokIcon running={running} />}
+      iconKind="reasoning"
+      live={running}
       toggleLabel={expanded ? "收起思考过程" : "展开思考过程"}
       expanded={expanded}
       onToggle={() => setExpanded((value) => !value)}

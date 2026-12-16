@@ -191,6 +191,7 @@ test("侧栏与浮窗几何：三图标、28px 行、时间/菜单同槽互换�
   const sidebar = page.getByTestId("session-sidebar");
   const before = await sidebar.evaluate((node) => node.scrollHeight);
   const opener = page.getByTestId("settings-open");
+  await page.getByTestId("profile-menu").click();
   await opener.focus();
   await opener.click();
   await expect(page.getByTestId("settings-dialog")).toBeVisible();
@@ -219,6 +220,7 @@ test("设置浮窗：Tab 不跑出浮窗、点击遮罩关闭且无新请求", a
   const requests: string[] = [];
   page.on("request", (sent) => requests.push(sent.url()));
 
+  await page.getByTestId("profile-menu").click();
   await page.getByTestId("settings-open").click();
   await expect(page.getByTestId("settings-dialog")).toBeVisible();
   await expect(page.getByTestId("dialog-close")).toBeFocused();

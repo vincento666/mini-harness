@@ -18,7 +18,7 @@ function StartBackdrop() {
       <aside className="flex w-60 shrink-0 flex-col border-r border-line">
         <div
           data-testid="start-backdrop-header"
-          className="flex items-center justify-between border-b border-line px-2 py-1"
+          className="flex h-7 items-center justify-between px-3"
         >
           <span className="px-1 text-sm font-medium text-fg">会话</span>
           <div className="flex items-center">
@@ -72,6 +72,10 @@ export default function App() {
   const rightRailOpen = useAppStore((state) => state.rightRailOpen);
   const toggleRightRail = useAppStore((state) => state.toggleRightRail);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const currentTitle =
+    currentSessionId === null
+      ? null
+      : (sessions.find((session) => session.session_id === currentSessionId)?.title ?? null);
   /** 窄屏左栏默认收起；宽屏下该状态不生效（类名只在 max-[719px] 生效）。 */
   const [sidebarOpen, setSidebarOpen] = useState(false);
   /** 本轮已跳过启动引导；配置 provider 后 `guide` 自然为 false。 */
@@ -219,23 +223,35 @@ export default function App() {
           onClick={() => setSidebarOpen(false)}
         />
       ) : null}
+      <div className="app">
       <SessionSidebar open={sidebarOpen} onSelect={() => setSidebarOpen(false)} />
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="hidden items-center gap-2 border-b border-neutral-800 px-3 py-1 max-[719px]:flex">
-          <button
-            type="button"
-            data-testid="sidebar-toggle"
-            aria-expanded={sidebarOpen}
-            className="rounded border border-line-strong px-2 py-1 text-xs text-neutral-300"
-            onClick={() => setSidebarOpen((open) => !open)}
-          >
-            会话
-          </button>
-        </div>
+      <main className="main">
+        <header className="topbar">
+          <div className="mobile-brand">
+            <Icon name="plus" size={14} />
+            <span className="wordmark" style={{ fontSize: 12 }}>mini-harness</span>
+          </div>
+          <div className="crumbs">
+            <span>mini-harness</span>
+            <span style={{ opacity: 0.5 }}>/</span>
+            <strong>{currentTitle ?? "新建会话"}</strong>
+          </div>
+          <div className="top-actions">
+            <button
+              type="button"
+              data-testid="sidebar-toggle"
+              aria-expanded={sidebarOpen}
+              className="icon-btn topbar-toggle"
+              onClick={() => setSidebarOpen((open) => !open)}
+            >
+              <Icon name="panel-right" />
+            </button>
+          </div>
+        </header>
         <div
           ref={scrollRef}
           data-testid="canvas-scroll"
-          className="flex-1 overflow-y-auto p-4"
+          className={`canvas${currentSessionId === null ? " portal-canvas" : ""}`}
           onScroll={() => {
             const element = scrollRef.current;
             if (element === null) return;
@@ -248,20 +264,30 @@ export default function App() {
             }
           }}
         >
+          <div className="canvas-inner">
           {currentSessionId === null ? (
-            <div className="space-y-2">
-              <p data-testid="canvas-empty" className="text-sm text-neutral-500">
-                选择或新建一个会话
-              </p>
+            <div className="portal" data-testid="canvas-empty">
+              <div className="portal-greeting">
+                <h1 className="portal-title">今天先做哪一件？</h1>
+                <p className="portal-sub">描述任务、贴上报错，或直接拖文件进来</p>
+              </div>
+              <div className="composer-dock">
+                <div className="composer-inner">
+                  <Composer />
+                </div>
+              </div>
+              <p className="portal-hint">会话与文件都保留在本机 · 审批与沙箱默认开启</p>
               {providerUnset ? (
-                <button
-                  data-testid="configure-provider"
-                  type="button"
-                  className="rounded border border-line-strong px-3 py-1 text-sm text-fg-secondary hover:text-fg"
-                  onClick={openProviderSetup}
-                >
-                  配置模型服务
-                </button>
+                <div className="mt-3 text-center">
+                  <button
+                    data-testid="configure-provider"
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={openProviderSetup}
+                  >
+                    配置模型服务
+                  </button>
+                </div>
               ) : null}
             </div>
           ) : (
@@ -279,20 +305,28 @@ export default function App() {
               </button>
             </div>
           ) : null}
+          </div>
         </div>
         {currentSessionId === null ? null : <TodoDock />}
-        {currentSessionId === null ? null : <Composer />}
+        {currentSessionId === null ? null : (
+          <div className="composer-dock">
+            <div className="composer-inner">
+              <Composer />
+            </div>
+          </div>
+        )}
       </main>
       {rightRailOpen ? (
         <button
           type="button"
           data-testid="rail-backdrop"
           aria-label="关闭工具栏"
-          className="absolute inset-0 z-scrim hidden bg-black/40 max-[999px]:block"
+          className="fixed inset-0 z-scrim hidden bg-black/40 max-[999px]:block"
           onClick={() => toggleRightRail()}
         />
       ) : null}
       <RightRail />
+      </div>
       </div>
     </div>
   );

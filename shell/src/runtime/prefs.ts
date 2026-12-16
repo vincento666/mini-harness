@@ -95,7 +95,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   profiles: [],
   defaults: { preset: "standard" },
-  display: { theme: "system", showCodes: false },
+  display: { theme: "dark", showCodes: false },
   notifications: { enabled: true },
 };
 
@@ -153,7 +153,7 @@ function displayOf(value: unknown): SettingsDisplay {
   const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
   const theme = typeof record.theme === "string" && (THEMES as string[]).includes(record.theme)
     ? (record.theme as ThemePreference)
-    : "system";
+    : "dark";
   return {
     theme,
     showCodes: record.showCodes === true,

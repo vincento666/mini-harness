@@ -437,19 +437,25 @@ test("壳里没有 default_provider_id 时吸收宿主默认，新建不落技�
 
 test("设置页：同一套两模式表单，token 不回显", async ({ page }) => {
   await page.goto("/");
+  await page.getByTestId("profile-menu").click();
   await page.getByTestId("settings-open").click();
 
   await expect(page.getByTestId("settings-providers")).toBeVisible();
   await expect(page.getByTestId("provider-row")).toHaveCount(1);
   await expect(page.getByTestId("provider-token-state")).toHaveText("已保存密钥");
+  await expect(page.getByTestId("settings-defaults")).toBeHidden();
+  // 收起态没有任何密钥输入。
+  expect(await page.locator('input[type="password"]').count()).toBe(0);
+
+  await page.getByTestId("settings-tab-defaults").click();
   await expect(page.getByTestId("settings-defaults")).toBeVisible();
+  await expect(page.getByTestId("settings-providers")).toBeHidden();
   await expect(page.getByTestId("defaults-workspace")).toHaveAttribute(
     "placeholder",
     "留空则自动创建",
   );
-  // 收起态没有任何密钥输入。
-  expect(await page.locator('input[type="password"]').count()).toBe(0);
 
+  await page.getByTestId("settings-tab-providers").click();
   await page.getByTestId("provider-edit").click();
   const token = page.getByTestId("provider-token");
   await expect(token).toHaveValue("");
@@ -465,5 +471,7 @@ test("720 窄态可用", async ({ page }) => {
 
   await expect(page.getByTestId("app-ready")).toBeVisible();
   await expect(page.getByTestId("canvas-scroll")).toBeVisible();
-  await expect(page.getByTestId("session-sidebar")).toBeVisible();
+  // 对齐原型窄屏态：≤720 收侧栏，改用顶栏按钮唤出。
+  await expect(page.getByTestId("session-sidebar")).toBeHidden();
+  await expect(page.getByTestId("sidebar-toggle")).toBeVisible();
 });

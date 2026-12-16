@@ -38,7 +38,7 @@ describe("settings prefs", () => {
       { name: "ok", provider: "openrouter", model: "m", base_url: "", api_key_env: "K", proxy: "" },
     ]);
     expect(settings.defaults).toEqual({ preset: "standard" });
-    expect(settings.display).toEqual({ theme: "system", showCodes: false });
+    expect(settings.display).toEqual({ theme: "dark", showCodes: false });
   });
 
   it("合法值读写往返", () => {

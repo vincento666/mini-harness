@@ -92,7 +92,7 @@ describe("TurnGroup 折叠", () => {
     expect(chevron?.getAttribute("class")).not.toContain("rotate-90");
   });
 
-  it("点开后子行容器出现在父行之前，子行自身仍收起", () => {
+  it("点开后子行容器出现在标题行之后，子行自身仍收起", () => {
     render(
       <Harness view={group()} phase={phase("正在运行命令")} nowMs={0}>
         <ToolRow card={card()} />
@@ -111,8 +111,8 @@ describe("TurnGroup 折叠", () => {
     ).toContain("rotate-90");
 
     const block = screen.getByTestId("turn-block");
-    expect(block.firstElementChild).toBe(region);
-    expect(block.lastElementChild).toBe(turnGroup);
+    expect(block.firstElementChild).toBe(turnGroup);
+    expect(block.lastElementChild).toBe(region);
 
     const tool = screen.getByTestId("tool-row");
     expect(tool).toHaveAttribute("data-expanded", "false");
@@ -253,7 +253,7 @@ describe("TurnGroup 标题与元信息", () => {
       <Harness view={group({ running: true })} phase={phase("正在思考")} nowMs={1_000} />,
     );
     expect(screen.getByTestId("turn-block").className).toContain("sweep-host");
-    const surface = screen.getByTestId("turn-group-surface");
+    const surface = screen.getByTestId("turn-group");
     expect(surface.className).toContain("min-h-6");
     expect(surface.className).not.toContain("rounded-md");
     expect(surface.className).not.toContain("hover:bg-surface-hover");

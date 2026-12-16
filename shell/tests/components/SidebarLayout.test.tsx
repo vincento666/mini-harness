@@ -50,18 +50,23 @@ afterEach(() => {
 });
 
 describe("侧栏标题行与浮窗", () => {
-  it("标题行恰有三个图标按钮，底部不再有文字入口", () => {
+  it("标题行恰有三个图标按钮，新建会话是整行主按钮", () => {
     seed();
     render(<SessionSidebar />);
 
     const header = screen.getByTestId("sidebar-header");
     const buttons = within(header).getAllByRole("button");
     expect(buttons).toHaveLength(3);
-    for (const testId of ["new-session-open", "new-workspace-open", "settings-open"]) {
+    for (const testId of ["sessions-search-open", "new-workspace-open", "group-view-toggle"]) {
       const button = within(header).getByTestId(testId);
       expect(button.getAttribute("aria-label")).toBeTruthy();
       expect(button.getAttribute("title")).toBeTruthy();
     }
+    const create = screen.getByTestId("new-session-open");
+    expect(create.getAttribute("aria-label")).toBe("新建会话");
+    expect(create).toHaveTextContent("新建会话");
+    expect(create.className).toContain("new-session-btn");
+    expect(create.nextElementSibling).toBe(header);
     expect(within(header).queryByTestId("new-session-custom")).toBeNull();
     expect(screen.queryByText("新建工作区")).toBeNull();
     expect(screen.queryByText("设置")).toBeNull();
@@ -70,6 +75,7 @@ describe("侧栏标题行与浮窗", () => {
   it("点遮罩关闭设置后焦点回 settings-open", () => {
     seed();
     render(<SessionSidebar />);
+    fireEvent.click(screen.getByTestId("profile-menu"));
     const opener = screen.getByTestId("settings-open");
     opener.focus();
     fireEvent.click(opener);
@@ -85,6 +91,7 @@ describe("侧栏标题行与浮窗", () => {
     seed();
     render(<SessionSidebar />);
 
+    fireEvent.click(screen.getByTestId("profile-menu"));
     const opener = screen.getByTestId("settings-open");
     opener.focus();
     fireEvent.click(opener);
@@ -102,15 +109,16 @@ describe("侧栏标题行与浮窗", () => {
 
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByTestId("settings-open"));
+    expect(document.activeElement).toBe(opener);
   });
 
   it("设置入口是带内圆的齿轮图标，内容面不带第二层外框", () => {
     seed();
     render(<SessionSidebar />);
+    fireEvent.click(screen.getByTestId("profile-menu"));
     const svg = screen.getByTestId("settings-open").querySelector("svg");
-    expect(svg?.getAttribute("width")).toBe("16");
-    expect(svg?.getAttribute("height")).toBe("16");
+    expect(svg?.getAttribute("width")).toBe("14");
+    expect(svg?.getAttribute("height")).toBe("14");
     expect(svg?.getAttribute("viewBox")).toBe("0 0 16 16");
     expect(svg?.getAttribute("stroke")).toBe("currentColor");
     expect(svg?.getAttribute("stroke-width")).toBe("1.5");
@@ -123,7 +131,6 @@ describe("侧栏标题行与浮窗", () => {
     expect(panel.className).not.toContain("p-1");
     const dialog = screen.getByTestId("settings-dialog");
     expect(within(dialog).getAllByTestId("dialog-close")).toHaveLength(1);
-    expect(Object.keys(within(dialog).getAllByRole("button").filter(b => b.getAttribute("data-testid") === "settings-close"))).toHaveLength(0);
   });
 
   it("新建分组进浮窗", () => {
