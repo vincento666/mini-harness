@@ -22,13 +22,23 @@
 6. 「没有开放 PR 时真建出 draft PR」这条分支（**unverified**：本 change 不建新 PR、不删 PR #1）。
 
 **证据等级**：1–4 = **跑到**（本机 `yaml.safe_load` + 18 条结构断言，全 PASS，退出码 0）；
-5 = **真实应用复现**（推送后取 GitHub 上的 run 结论与日志，结果回填在 §0.1）；
+5 = **真实应用复现**（推送后取 GitHub 上的 run / job 结论与 PR 账，结果回填在 §0.1；
+   未取得日志原文）；
 6 = **没有证据**，并依赖一个外部前置（仓库需允许 Actions 用 `GITHUB_TOKEN` 创建 PR，见 §3）。
 
 ### 0.1 远端 run（回填）
 
-见本文件末尾「§6 run 记录」：首次推送的 run 结论与日志摘录。若该段为空，说明本次推送后
-尚未取到 run，行为 5 仍按 `unverified` 计。
+- 提交 `7f0bf213`（`trial/agent-rd`）推送后自动触发：run `49699481163`，job `153092989398`
+  （`auto-pr`），创建时间 `2026-12-16T02:12:47Z`；run 页与 job 页的状态图标均为
+  `completed successfully`，三个 step（`checkout` / `取 main 的引用` /
+  `已有开放 PR 就跳过，否则建草稿 PR`）全部成功。
+- 「走的是跳过分支」的判定依据：该步是全 job 唯一可能执行 `gh pr create` 的地方，job 为绿；
+  而 `pull/1` 仍为 open draft、`pull/2` 与 `pull/3` 均 404（未新建 PR），故只可能是
+  `gh pr list` 命中后 `exit 0`。
+- **证据边界**：本沙箱没有 GitHub token（`/trae/shared/.../github/token` 不存在），未认证的
+  日志接口返回 404，因此**没有读到日志原文**（「已存在开放 PR #1」这行文字未直接核对）；
+  行为 5 按「run 绿 + 未新建 PR」判为成立，等级仍是**真实应用复现**，但日志原文为空缺。
+
 
 ## 1. 判据（映射）
 
@@ -78,4 +88,5 @@
 
 ## 6. run 记录
 
-待回填。
+见 §0.1（run `49699481163` / job `153092989398`，`completed successfully`，未新建 PR）。
+日志原文未取得（无 token，未认证日志接口 404）。

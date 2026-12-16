@@ -32,9 +32,10 @@
 
 ## 4. 收尾（change 末尾固定）
 
-- [ ] 4.1 真实端点验收（**部分**：推送 `trial/agent-rd` 后查 auto-pr run 已做，见
-      `verification-contract.md` §0；仓库设置「允许 GitHub Actions 创建 PR」若关闭，
-      新建 PR 这条分支无证据——PR #1 已存在，本轮只覆盖「跳过」分支）
+- [ ] 4.1 真实端点验收（**部分：跑到了**推送 `trial/agent-rd` 后 auto-pr run `49699481163`
+      为 `completed successfully`、三个 step 全成功、未新建 PR（`pull/2` 404），即「跳过」分支
+      已被真实流水线走到；**没跑到**「没有 PR 时真建出 draft PR」——PR #1 已存在，且仓库设置
+      「允许 GitHub Actions 创建 PR」未核。日志原文未读（无 token，未认证日志接口 404））
 - [ ] 4.2 UAT 验收（**未做**：本 change 无 TTY / 界面场次，场次骨架未单列；归档前须人裁
       是否用「删掉 PR #1 后重推」的破坏性场次，或接受 CI 日志作为唯一证据）
 - [ ] 4.3 变异测试一轮（**未做**：候选「去掉 `--draft`」「去掉 `--base main`」
