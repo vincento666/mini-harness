@@ -2,11 +2,13 @@
 //
 // 写成 CJS 而不是 YAML 的原因：签名与产物名要按环境分支（有证书才去掉 -unsigned、
 // 才开 hardenedRuntime/公证），YAML 无法表达「键不存在」。字段语义与旧 electron-builder.yml
-// 逐项一致，差异只在 mac 签名与 publish。
+// 逐项一致，差异只在 mac 签名、publish 与 Windows 的 zip 通道标记。
 //
-// 形状对齐 DSH：Windows 只出 NSIS（+ 内测期 portable）、macOS 出 dmg + zip、Linux 出 AppImage + deb。
+// 形状对齐 DSH：Windows 出 NSIS + portable + zip（热更新只走 NSIS）、macOS 出 dmg + zip、
+// Linux 出 AppImage + deb。
 
-const DEFAULT_UPDATE_URL = 'https://github.com/vincento666/mini-harness/releases/download/update-feed'
+const { writeFileSync } = require('node:fs')
+const { join } = require('node:path')
 
 /** 签名需要五个 secrets；CSC_NAME 可选（缺省由 electron-builder 从 CSC_LINK 自动找）。 */
 const SIGNING_ENV = ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID']
@@ -26,9 +28,6 @@ if (process.env.CSC_LINK && !macSigned) {
 const winSuffix = '-unsigned'
 const linuxSuffix = '-unsigned'
 const macSuffix = macSigned ? '' : '-unsigned'
-
-/** 更新源：构建期可用 MINIHNS_UPDATE_URL 覆盖（字符串会写进 app-update.yml）。 */
-const updateUrl = process.env.MINIHNS_UPDATE_URL || DEFAULT_UPDATE_URL
 
 const macSigning = macSigned
   ? {
@@ -67,26 +66,40 @@ module.exports = {
 
   artifactName: `mini-harness-\${version}-\${os}-\${arch}${macSuffix}.\${ext}`,
 
+  // 更新源统一用 GitHub 的 tag release（formal release，非 prerelease）。
+  // electron-builder 把 owner/repo/channel 写进 app-update.yml；上传由 CI 的 gh 完成
+  // （每个 OS 只 --publish never 出包，避免三端并发写同一个 release）。
   publish: [
     {
-      provider: 'generic',
-      url: updateUrl,
+      provider: 'github',
+      owner: 'vincento666',
+      repo: 'mini-harness',
+      releaseType: 'release',
       channel: 'latest',
     },
   ],
 
+  /**
+   * zip 解压版没有安装器，不能走 NSIS 热更新。
+   * 只在单独 `--win zip` 的构建里写 resources/install-channel=zip；
+   * NSIS/portable 同一次构建里没有这个文件，避免误伤（见 README/证据的通道规则）。
+   */
+  afterPack: async (context) => {
+    const targets = (context.targets ?? []).map((target) => target.name)
+    if (targets.includes('zip')) {
+      writeFileSync(join(context.appOutDir, 'resources', 'install-channel'), 'zip')
+    }
+  },
+
   win: {
-    target: [
-      'nsis',
-      // portable 单文件 exe：下载即用、不写安装目录；与自动更新互斥（PORTABLE_EXECUTABLE_DIR 时壳不启动 updater）。
-      'portable',
-    ],
+    target: ['nsis', 'portable', 'zip'],
     forceCodeSigning: false,
     artifactName: `mini-harness-\${version}-win-\${arch}${winSuffix}.\${ext}`,
   },
 
   nsis: {
     oneClick: false,
+    // 按用户安装：静默更新不需要 UAC（per-machine 才会提权）。
     perMachine: false,
     allowElevation: false,
     allowToChangeInstallationDirectory: true,
