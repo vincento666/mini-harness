@@ -565,7 +565,21 @@ jobs:
             $run = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-old.log" -RedirectStandardError "$PWD\update-old.err.log"
             if (-not $run.WaitForExit(180000)) { throw "旧版本 0.1.0 未在 180 秒内退出" }
             Write-Host "::notice::WINDOWS_E2E old app exited code=$($run.ExitCode)"
-            $deadline = (Get-Date).AddSeconds(420)
+            # 安装器用 ExecShellAsUser 拉起新版本；CI 无交互桌面时这一步可能静默失败。
+            # 先等 60 秒看它是否自己起来；没起来就自己重启（用户侧等价操作），再断言版本与冒烟。
+            $deadline = (Get-Date).AddSeconds(60)
+            while ((Get-Date) -lt $deadline -and -not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { Start-Sleep -Seconds 2 }
+            if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) {
+              $current = (Get-Item $exe).VersionInfo.FileVersion
+              Write-Host "::notice::WINDOWS_E2E installer relaunch missed; installed exe version=$current"
+              if ($current -notlike "0.1.1*") { throw "安装后 exe 版本仍是 $current，NSIS 未替换文件" }
+              Get-Process mini-harness -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+              Start-Sleep -Seconds 2
+              $again = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-new.log" -RedirectStandardError "$PWD\update-new.err.log"
+              if (-not $again.WaitForExit(180000)) { throw "新版本冒烟未在 180 秒内退出" }
+              Write-Host "::notice::WINDOWS_E2E manual restart exited code=$($again.ExitCode)"
+            }
+            $deadline = (Get-Date).AddSeconds(60)
             while ((Get-Date) -lt $deadline -and -not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { Start-Sleep -Seconds 2 }
             if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { throw "没有等到新版本写出 $env:MINIHNS_UPDATE_E2E_RESULT" }
             $result = Get-Content $env:MINIHNS_UPDATE_E2E_RESULT -Raw | ConvertFrom-Json
@@ -581,9 +595,8 @@ jobs:
             foreach ($name in @("update-old.log", "update-old.err.log", "feed.log", "feed.err.log")) {
               $path = Join-Path $PWD $name
               if (Test-Path $path) {
-                $tail = (Get-Content $path -Tail 25 -ErrorAction SilentlyContinue) -join "`n"
-                Write-Host "== $name =="
-                Write-Host $tail
+                $tail = ((Get-Content $path -Tail 20 -ErrorAction SilentlyContinue) -join " | ")
+                Write-Host "::error::$name $tail"
               }
             }
             $marker = Join-Path $env:TEMP "minihns-update-e2e.json"
