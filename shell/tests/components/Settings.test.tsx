@@ -223,6 +223,8 @@ describe("画布折叠", () => {
     });
     render(<SessionCanvas />);
     expect(screen.queryByTestId("tool-row")).toBeNull();
+    // 交互总标题默认收起：先展开总标题才看得到轮标题。
+    fireEvent.click(screen.getByTestId("interaction-title"));
     expect(screen.getByTestId("turn-group")).toBeInTheDocument();
 
     act(() => {

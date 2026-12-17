@@ -3,6 +3,8 @@ import { deriveFileChanges } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
 import {
+  COLLAPSE_GRACE_MS,
+  collapseAction,
   deriveInteractions,
   segmentInteractions,
   type InteractionView,
@@ -76,27 +78,69 @@ export default function SessionCanvas() {
   const [openInteractions, setOpenInteractions] = useState<ReadonlyMap<number, boolean>>(
     () => new Map<number, boolean>(),
   );
+  const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
   const wasRunning = useRef<Map<number, boolean>>(new Map());
+  const collapseTimers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+  // 用户手动开合过的交互：自动折叠不再覆盖它，折叠状态在会话内保持。
+  const manualInteractions = useRef<Set<number>>(new Set());
   useEffect(() => {
     const previous = wasRunning.current;
     const next = new Map<number, boolean>();
-    const ended: number[] = [];
+    const opened: number[] = [];
+    const kept: number[] = [];
+    const collapsed: number[] = [];
     for (const item of interactions) {
       next.set(item.index, item.running);
-      if (previous.get(item.index) === true && !item.running) ended.push(item.index);
+      const pending = collapseTimers.current.get(item.index);
+      const action = collapseAction(
+        previous.get(item.index),
+        item.running,
+        pending !== undefined,
+        goal?.phase === "complete",
+      );
+      if (action === "open") {
+        if (pending !== undefined) clearTimeout(pending);
+        collapseTimers.current.delete(item.index);
+        opened.push(item.index);
+      } else if (action === "defer") {
+        // 收口不当场折叠：先保持展开，500ms 后（或目标完成）再收起。
+        kept.push(item.index);
+        const handle = setTimeout(() => {
+          collapseTimers.current.delete(item.index);
+          if (manualInteractions.current.has(item.index)) return;
+          setOpenInteractions((current) => {
+            const updated = new Map(current);
+            updated.set(item.index, false);
+            return updated;
+          });
+        }, COLLAPSE_GRACE_MS);
+        collapseTimers.current.set(item.index, handle);
+      } else if (action === "collapse") {
+        collapsed.push(item.index);
+      }
     }
     wasRunning.current = next;
-    if (ended.length === 0) return;
-    // 交互结束：清掉手动状态，回到默认收起。
+    if (opened.length === 0 && kept.length === 0 && collapsed.length === 0) return;
     setOpenInteractions((current) => {
       const updated = new Map(current);
-      for (const index of ended) updated.delete(index);
+      for (const index of opened) updated.delete(index);
+      // 手动收起过的不被 grace 重新撑开。
+      for (const index of kept) if (!updated.has(index)) updated.set(index, true);
+      for (const index of collapsed) updated.set(index, false);
       return updated;
     });
-  }, [interactions]);
+  }, [interactions, goal]);
+  useEffect(() => {
+    const timers = collapseTimers.current;
+    return () => {
+      for (const handle of timers.values()) clearTimeout(handle);
+      timers.clear();
+    };
+  }, []);
   const interactionOpen = (item: InteractionView): boolean =>
     openInteractions.get(item.index) ?? item.running;
   const toggleInteraction = (item: InteractionView) => {
+    manualInteractions.current.add(item.index);
     setOpenInteractions((current) => {
       const next = new Map(current);
       next.set(item.index, !(current.get(item.index) ?? item.running));
@@ -118,7 +162,6 @@ export default function SessionCanvas() {
   };
   const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
   const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
-  const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
   const fencesByCall = new Map<string, typeof fences>();
   const orphanFences: typeof fences = [];
   for (const fence of fences) {
@@ -166,10 +209,17 @@ export default function SessionCanvas() {
     if (tab !== "trajectory" && replay.active) stopReplay();
   }, [tab, replay.active, stopReplay]);
 
+  const lastSessionId = useRef<string | null>(sessionId);
   useEffect(() => {
+    // 只在真的换会话时清：首帧的 effect 顺序会把 wasRunning 抹掉，害得收口当不成 defer。
+    if (lastSessionId.current === sessionId) return;
+    lastSessionId.current = sessionId;
     setOpenTurns(new Set<number>());
     setOpenInteractions(new Map<number, boolean>());
     wasRunning.current = new Map();
+    manualInteractions.current = new Set();
+    for (const handle of collapseTimers.current.values()) clearTimeout(handle);
+    collapseTimers.current.clear();
   }, [sessionId]);
 
   const renderRow = (row: TranscriptRow, index: number, live = false): ReactNode =>
@@ -328,6 +378,17 @@ export default function SessionCanvas() {
       );
     }
     for (const entry of segment.after) rows.push(nodes.get(entry));
+    if (segment.status !== null) {
+      rows.push(
+        <p
+          key={`interaction-status-${segment.view?.index ?? 0}`}
+          data-testid="interaction-status"
+          className="interaction-status"
+        >
+          {segment.status}
+        </p>,
+      );
+    }
     return rows;
   });
 

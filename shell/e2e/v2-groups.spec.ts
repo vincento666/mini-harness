@@ -103,6 +103,24 @@ test("轮首父行默认折叠：点开后子行容器在标题行之后，子�
   await runTurn(request, sessionId);
   await open(page, sessionId);
 
+  // 结束后整次交互收进总标题：外面只剩用户消息与最终总结正文。
+  const interaction = page.getByTestId("interaction-group").last();
+  await expect(interaction).toHaveAttribute("data-state", "done");
+  await expect(interaction.getByTestId("interaction-title")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(page.getByTestId("turn-group")).toHaveCount(0);
+  await expect(page.getByTestId("message-row")).toHaveCount(2);
+  const order = await page.locator(".messages").evaluate((canvas) => {
+    return Array.from(canvas.children)
+      .map((child) => child.getAttribute("data-testid") ?? "")
+      .filter((id) => id === "message-row" || id === "interaction-group");
+  });
+  expect(order).toEqual(["message-row", "interaction-group", "message-row"]);
+
+  // 展开总标题才看得到轮标题；轮标题自己仍是收起的。
+  await interaction.getByTestId("interaction-title").click();
   const block = page.getByTestId("turn-block").last();
   const group = block.getByTestId("turn-group");
   await expect(group).toHaveAttribute("data-running", "false");
@@ -112,19 +130,13 @@ test("轮首父行默认折叠：点开后子行容器在标题行之后，子�
   await expect(group.locator("button[aria-expanded]")).toHaveCount(1);
   await expect(group.locator("svg").last()).toBeVisible();
 
-  // 父行是轮首：折叠时子行不在 DOM，消息仍在它后面。
+  // 父行是轮首：折叠时子行不在 DOM。
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
-  await expect(page.getByTestId("message-row")).toHaveCount(2);
-  const order = await page.locator(".messages").evaluate((canvas) => {
-    return Array.from(canvas.children)
-      .map((child) => child.getAttribute("data-testid") ?? "")
-      .filter((id) => id === "message-row" || id === "turn-block");
+  const bodyOrder = await interaction.locator('[role="region"]').evaluate((body) => {
+    return Array.from(body.children).map((child) => child.getAttribute("data-testid") ?? "");
   });
-  // 轮首标题排在用户消息之后、助手正文之前（正文可能分多行流式落地）。
-  const blockIndex = order.indexOf("turn-block");
-  expect(blockIndex).toBeGreaterThanOrEqual(0);
-  expect(order.slice(blockIndex + 1)).toContain("message-row");
+  expect(bodyOrder).toEqual(["turn-block"]);
   expect(await blockOrder(block)).toEqual(["turn-group"]);
 
   const assistant = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
@@ -252,6 +264,16 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
   await page.getByTestId("composer-stop").click().catch(() => undefined);
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
 
+  // 停下后交互收口：等总标题自动收起（500ms grace），再展开看轮标题。
+  const endedInteraction = page.getByTestId("interaction-group").last();
+  await expect(endedInteraction).toHaveAttribute("data-state", "done", { timeout: 10_000 });
+  await expect(endedInteraction.getByTestId("interaction-title")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+    { timeout: 10_000 },
+  );
+  await endedInteraction.getByTestId("interaction-title").click();
+
   // 停下来的轮标题不再动画，回到中性灰。
   const ended = page.getByTestId("turn-group").last();
   await expect(ended).toHaveAttribute("data-running", "false");
@@ -267,6 +289,7 @@ test("子行图标对齐 8px 竖轴，展开体无引导线", async ({ page, req
   const { sessionId } = await seed(request, "ws-v2-groups-axis", "e2e/fixtures/v1-visual.json");
   await runTurn(request, sessionId);
   await open(page, sessionId);
+  await page.getByTestId("interaction-title").last().click();
 
   const block = page.getByTestId("turn-block").last();
   await block.getByTestId("turn-group").locator("button[aria-expanded]").click();
@@ -304,6 +327,10 @@ test("滚动时父行随内容移动，不吸顶也不固定", async ({ page }) 
     });
   });
   await open(page, S3_SESSION_ID);
+  // 历史交互默认收起：先展开，轮标题才在画布上。
+  for (const title of await page.getByTestId("interaction-title").all()) {
+    if ((await title.getAttribute("aria-expanded")) === "false") await title.click();
+  }
 
   const group = page.getByTestId("turn-group").last();
   await expect(group).toBeVisible();

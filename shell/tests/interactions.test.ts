@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { EventRecord } from "../src/core/events";
 import type { CanvasEntry } from "../src/core/groups";
 import {
+  collapseAction,
   deriveInteractions,
+  hasFinalSummary,
   interactionMeta,
   segmentInteractions,
   type InteractionView,
@@ -46,6 +48,8 @@ function view(partial: Partial<InteractionView> = {}): InteractionView {
     startSeq: 0,
     endSeq: 1,
     running: false,
+    interrupted: false,
+    stopReason: "MODEL_COMPLETED",
     metrics: {
       turns: 1,
       steps: 1,
@@ -271,5 +275,71 @@ describe("segmentInteractions 排序与归属", () => {
     expect(segments[0].before).toHaveLength(1);
     expect(segments[1].before).toHaveLength(1);
     expect(segments[1].after).toHaveLength(1);
+  });
+
+  it("异常收口不硬造总结：末段正文留在过程里，总结位置给状态行", () => {
+    const entries = [
+      messageEntry("user", 1),
+      turnEntry(1, 2),
+      messageEntry("assistant", 3),
+    ];
+    const [segment] = segmentInteractions(entries, [
+      view({ startSeq: 0, endSeq: 3, stopReason: "MAX_STEPS" }),
+    ]);
+    expect(segment.after).toHaveLength(0);
+    expect(segment.body).toHaveLength(2);
+    expect(segment.status).toBe("没有最终总结：本轮以「已达步数上限」收口");
+  });
+
+  it("正常收口才有最终总结", () => {
+    expect(hasFinalSummary(view({ stopReason: "MODEL_COMPLETED" }))).toBe(true);
+    expect(hasFinalSummary(view({ stopReason: null }))).toBe(true);
+    expect(hasFinalSummary(view({ stopReason: "ABORTED" }))).toBe(false);
+    expect(hasFinalSummary(view({ running: true, stopReason: null }))).toBe(false);
+  });
+});
+
+describe("deriveInteractions 中断", () => {
+  it("上一个交互还在跑时来新用户消息：先收口并标中断", () => {
+    counter = 0;
+    const views = deriveInteractions([
+      ...humanTurn("2026-12-17T00:00:00Z"),
+      record("step/start", {}),
+      ...humanTurn("2026-12-17T00:00:05Z"),
+      record("step/start", {}),
+    ]);
+    expect(views).toHaveLength(2);
+    expect(views[0].running).toBe(false);
+    expect(views[0].interrupted).toBe(true);
+    expect(views[1].running).toBe(true);
+    expect(views[1].interrupted).toBe(false);
+    expect(views[1].metrics.steps).toBe(1);
+  });
+});
+
+describe("collapseAction 自动折叠时机", () => {
+  it("还在跑就不折叠", () => {
+    expect(collapseAction(undefined, true, false, false)).toBe("none");
+    expect(collapseAction(true, true, false, false)).toBe("none");
+  });
+
+  it("续轮回来（折叠过之后又开跑）回到展开", () => {
+    expect(collapseAction(false, true, false, false)).toBe("open");
+  });
+
+  it("新一轮开跑回到展开并取消待折叠", () => {
+    expect(collapseAction(false, true, true, false)).toBe("open");
+  });
+
+  it("刚收口延后折叠，等 grace 内的续轮", () => {
+    expect(collapseAction(true, false, false, false)).toBe("defer");
+  });
+
+  it("目标已完成立即折叠", () => {
+    expect(collapseAction(true, false, false, true)).toBe("collapse");
+  });
+
+  it("一开始就是结束态不触发折叠动作", () => {
+    expect(collapseAction(undefined, false, false, false)).toBe("none");
   });
 });

@@ -165,10 +165,14 @@ const STOP_LABEL: Readonly<Record<string, string>> = {
   CONTEXT_WINDOW_EXCEEDED: "上下文超限",
 };
 
+export function stopLabelOf(stopReason: string | null): string {
+  if (stopReason === null) return "已完成";
+  return STOP_LABEL[stopReason] ?? "已完成";
+}
+
 export function endLabelOf(row: TurnGroupRow): string {
   if (row.blocked === true) return "被沙箱拦截";
-  if (row.stopReason === null) return "已完成";
-  return STOP_LABEL[row.stopReason] ?? "已完成";
+  return stopLabelOf(row.stopReason);
 }
 
 export type CanvasEntry =

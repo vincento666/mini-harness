@@ -44,6 +44,7 @@ describe("transcript", () => {
         stats: { editedPaths: [], readFiles: 0, commands: 0 },
         liveCategory: null,
         blocked: false,
+        stopReason: null,
       },
       { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false },
       { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false },

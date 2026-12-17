@@ -2,6 +2,7 @@ import { formatElapsed } from "./elapsed";
 import type { EventRecord } from "./events";
 import { normalizePath } from "./files";
 import type { CanvasEntry } from "./groups";
+import { stopLabelOf } from "./groups";
 
 /**
  * 交互（一次人类输入 → 最终 stop）的聚合。
@@ -27,6 +28,10 @@ export interface InteractionView {
   startSeq: number;
   endSeq: number;
   running: boolean;
+  /** 新用户消息抢先开启下一交互：上一个容器收口并标中断。 */
+  interrupted: boolean;
+  /** 最后收尾轮的内核 `turn/end.stop_reason`。 */
+  stopReason: string | null;
   metrics: InteractionMetrics;
 }
 
@@ -55,6 +60,8 @@ function freshView(index: number, startSeq: number, ts: string): InteractionView
     startSeq,
     endSeq: startSeq,
     running: true,
+    interrupted: false,
+    stopReason: null,
     metrics: {
       turns: 1,
       steps: 0,
@@ -106,7 +113,14 @@ export function deriveInteractions(records: readonly EventRecord[]): Interaction
     if (record.type === "user/message") {
       if (!decided) {
         // 人打的这条消息开启新交互；注入与 goal 轮次沿用当前交互。
-        if (isHumanInput(record)) state.current = null;
+        if (isHumanInput(record)) {
+          // 上一个交互还在跑就来了新消息：先收口并标中断，别把两批 turn 混在一起。
+          if (state.current !== null && state.current.running) {
+            state.current.running = false;
+            state.current.interrupted = true;
+          }
+          state.current = null;
+        }
         openTurn();
       }
       continue;
@@ -147,6 +161,8 @@ export function deriveInteractions(records: readonly EventRecord[]): Interaction
       case "turn/end": {
         metrics.endedAt = record.ts;
         current.running = false;
+        current.stopReason =
+          typeof record.payload.stop_reason === "string" ? record.payload.stop_reason : null;
         break;
       }
       default:
@@ -186,6 +202,13 @@ export interface InteractionSegment {
   body: CanvasEntry[];
   /** 结束后留在总标题外的最终总结正文。 */
   after: CanvasEntry[];
+  /** 没有最终总结时的状态行：放在总结位置，不硬造一段正文。 */
+  status: string | null;
+}
+
+/** 最后一步 `model/response` 没有工具调用、轮正常收口，才算有最终总结。 */
+export function hasFinalSummary(view: InteractionView): boolean {
+  return !view.running && (view.stopReason === null || view.stopReason === "MODEL_COMPLETED");
 }
 
 function seqOf(entry: CanvasEntry): number | null {
@@ -204,6 +227,20 @@ function splitSegment(segment: InteractionSegment): void {
     segment.before.push(segment.body.shift() as CanvasEntry);
   }
   if (segment.view.running) return;
+  // 错误横幅是安全信号，不能跟着过程一起收起：留在总标题外面。
+  const kept: CanvasEntry[] = [];
+  segment.body = segment.body.filter((entry) => {
+    if (entry.kind !== "row") return true;
+    if (entry.row.kind !== "error" && entry.row.kind !== "context-error") return true;
+    kept.push(entry);
+    return false;
+  });
+  segment.after.push(...kept);
+  if (!hasFinalSummary(segment.view)) {
+    // 异常收口：最后那段正文算过程内容，总结位置只给状态行。
+    segment.status = `没有最终总结：本轮以「${stopLabelOf(segment.view.stopReason)}」收口`;
+    return;
+  }
   const tail = segment.body[segment.body.length - 1];
   if (
     tail !== undefined &&
@@ -215,17 +252,37 @@ function splitSegment(segment: InteractionSegment): void {
   }
 }
 
+/** 落盘 `turn/end` 之后等这么久再自动折叠：目标续轮会在这期间再开 `turn/start`。 */
+export const COLLAPSE_GRACE_MS = 500;
+
+export type CollapseAction = "none" | "open" | "defer" | "collapse";
+
+/**
+ * 结束后的折叠决策：新一轮开跑就回到默认展开（并取消待折叠）；刚收口则延后折叠；
+ * 目标 `phase` 已是 complete 时立即折叠。
+ */
+export function collapseAction(
+  previousRunning: boolean | undefined,
+  running: boolean,
+  deferred: boolean,
+  goalDone: boolean,
+): CollapseAction {
+  if (running) return deferred || previousRunning === false ? "open" : "none";
+  if (previousRunning === true) return goalDone ? "collapse" : "defer";
+  return "none";
+}
+
 /** 画布条目按交互切段；条目与交互靠 `seq` 区间对齐。 */
 export function segmentInteractions(
   entries: readonly CanvasEntry[],
   views: readonly InteractionView[],
 ): InteractionSegment[] {
   const segments: InteractionSegment[] = [];
-  let state: InteractionSegment = { view: null, before: [], body: [], after: [] };
+  let state: InteractionSegment = { view: null, before: [], body: [], after: [], status: null };
   const flush = () => {
     if (state.view === null && state.body.length === 0) return;
     segments.push(state);
-    state = { view: null, before: [], body: [], after: [] };
+    state = { view: null, before: [], body: [], after: [], status: null };
   };
   for (const entry of entries) {
     const seq = seqOf(entry);

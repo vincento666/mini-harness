@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EventRecord } from "../../src/core/events";
 import { DEFAULT_SETTINGS } from "../../src/runtime/prefs";
@@ -121,9 +121,50 @@ describe("SessionCanvas", () => {
     render(<SessionCanvas />);
   }
 
+  /** 交互总标题默认收起：要看轮标题先展开它。 */
+  function expandInteractions(): void {
+    for (const title of screen.queryAllByTestId("interaction-title")) {
+      if (title.getAttribute("aria-expanded") === "false") fireEvent.click(title);
+    }
+  }
+
+  it("交互收口后等 grace 再自动收起，期间保持展开", () => {
+    vi.useFakeTimers();
+    const records = [
+      record("turn/start", 0, {}),
+      record("user/message", 1, { source: { kind: "user" }, content: "问题" }),
+      record("step/start", 2, {}),
+    ];
+    mount(records);
+    const title = () => screen.getByTestId("interaction-title");
+    expect(title()).toHaveAttribute("aria-expanded", "true");
+
+    // turn/end 落地：不在同一帧收起，留 500ms 给目标续轮。
+    act(() => {
+      useAppStore.setState({
+        projection: {
+          lastSeq: 3,
+          foldedTurns: 0,
+          records: [
+            ...records,
+            record("turn/end", 3, { steps: 1, tool_calls: 0, stop_reason: "MODEL_COMPLETED" }),
+          ],
+        },
+      });
+    });
+    expect(title()).toHaveAttribute("aria-expanded", "true");
+
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(title()).toHaveAttribute("aria-expanded", "false");
+    vi.useRealTimers();
+  });
+
   it("轮首父行默认折叠，消息与回答仍在原处", () => {
     const records = round();
     mount(records);
+    expandInteractions();
 
     const rows = screen.getAllByTestId(
       /^(turn-group|message-row|tool-row|reasoning-row|fence-card)$/,
@@ -143,6 +184,7 @@ describe("SessionCanvas", () => {
   it("展开父行后过程行回来，工具卡自身折叠独立", () => {
     const records = round();
     mount(records);
+    expandInteractions();
     const toggle = () => {
       const button = screen.getByTestId("turn-group").querySelector("button[aria-expanded]");
       expect(button).not.toBeNull();
@@ -203,6 +245,7 @@ describe("SessionCanvas", () => {
       records.push(record("turn/end", seq++, { turn_id: `t${turn}`, steps: 1, tool_calls: 0 }));
     }
     mount(records);
+    expandInteractions();
 
     const groups = screen.getAllByTestId("turn-group");
     expect(groups).toHaveLength(3);
@@ -249,6 +292,7 @@ describe("SessionCanvas", () => {
     });
     const records = round();
     mount(records);
+    expandInteractions();
     fireEvent.click(
       screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
     );

@@ -1,0 +1,61 @@
+# interaction-summary-collapse 证据
+
+基线 `integration/nightly-2026-12-17` @ `25a5470`；分支 `change/interaction-summary-collapse`。`src/` 零改动，不动 0.1.1 发布线。
+
+## 门禁实测
+
+| 门禁 | 命令 | 结果 |
+|---|---|---|
+| 壳类型 | `cd shell && npx tsc --noEmit` | 0 |
+| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **80 文件 / 611 passed** |
+| 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 356.43 kB js） |
+| 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **52 passed**（含新 `v5-interaction.spec.ts` 2 条） |
+| 启动 E2E | `cd shell && UV_FROZEN=1 npx playwright test -c playwright.start.config.ts` | **14 passed** |
+| Python 格式 / 风格 / 类型 | `UV_FROZEN=1 uv run ruff format --diff src tests` / `ruff check src tests` / `mypy --strict src` | `165 files already formatted` / `All checks passed!` / `Success: no issues found in 61 source files` |
+
+> `UV_FROZEN=1` 是本机必需：不带它时 `uv` 会重新解析依赖，`aiohttp>=3.14.5` 在解析器眼里已被 yank，`tests/core/kernel-diff.test.ts` 会因拉起的子进程失败而红（与本次改动无关）。
+
+## 截图（1440 / 720）
+
+| 文件 | 状态 |
+|---|---|
+| `01-running-1440.png` / `01-running-720.png` | 进行中：总标题「交互进行中」+ 指标，轮标题「执行中」，step 折叠只留一行「正在运行命令 · bash · sleep 3」 |
+| `02-done-collapsed-1440.png` / `02-done-collapsed-720.png` | 结束后总标题收起：只有「本次交互」+ 六项指标，最终总结正文在外 |
+| `03-header-expanded-1440.png` / `03-header-expanded-720.png` | 总标题展开：轮标题 + 中间过程正文「先看一下现有笔记。」，最终总结仍在外面 |
+| `04-turn-expanded-1440.png` / `04-turn-expanded-720.png` | 轮标题展开：该轮三条 step 动作行（read / bash / write） |
+
+## 一次交互的完整形态（E2E 实测值）
+
+夹具 `shell/e2e/fixtures/v5-interaction.json`：3 个 step 带工具 + 1 个收尾 step，中间正文「先看一下现有笔记。」，最终正文「读完了，也写好了摘要。」。
+
+- 进行中：`interaction-group[data-state=running]`、`turn-group[data-open=false]`、`turn-preview` 只有一个 `tool-row`。
+- 结束：500ms 后 `aria-expanded=false`、`turn-group` 不在 DOM；最终总结是容器外的 `message-row[data-role=assistant]`；中间正文不露出。
+- 指标实测：`1 轮`、`4 步`、`3 次工具调用`、`1 个文件`、`读 1 · 写 1 · 命令 1`、`/^\d+s$/`。
+- 键盘：标题按钮聚焦后 Enter 展开，展开体顺序实测 `["turn-block", "message-row"]`。
+- goal 续轮（`s2-goal.json`）：`2 轮`、`[目标轮 1/1]`、goal `user/message` 不出用户气泡、最终总结「目标轮一完成。」在外。
+
+## 单测覆盖（要求里的五条）
+
+| 判据 | 用例 |
+|---|---|
+| 进行中默认折叠 | `deriveInteractions 指标 / 未收尾的最后一轮让交互保持运行`、`InteractionGroup 折叠与可达性 / 默认收起`、E2E `01-running` |
+| 结束后自动收起 | `collapseAction 自动折叠时机`（defer / collapse / open / none 四态）、`SessionCanvas 交互收口后等 grace 再自动收起`（假定时器：`turn/end` 后仍展开，500ms 后收起）、E2E `02-done-collapsed` |
+| 总标题指标计算 | `deriveInteractions 指标`、`interactionMeta` 六项钉值、`InteractionGroup 指标与状态` |
+| 展开/收起顺序 | `segmentInteractions 排序与归属`、E2E 展开体顺序断言、`InteractionGroup 点开后在标题行之后出现过程区` |
+| 最终总结不折叠 | `正常收口才有最终总结`、`最终总结正文留在外面`、E2E 摘要可见断言 |
+| 异常收口不造总结 | `异常收口不硬造总结：末段正文留在过程里，总结位置给状态行`、`endLabelOf 收口状态` |
+
+## 两轴自查（实现侧，非独立复核）
+
+- **规格 ↔ 实现**：`specs/web-shell/spec.md` 的「交互容器与总标题」逐条落在 `core/interactions.ts`（切分/指标/分段/折叠决策）+ `InteractionGroup.tsx`（标题与可达性）+ `SessionCanvas.tsx`（装配与 grace）；「轮收口状态与目标轮标记」落在 `groups.stopLabelOf` 与 `TurnRoundDivider`；派生需求「过程状态行与轮完成折叠」的改动点（折叠态预览、收口词、轮默认折叠）都在既有 `TurnGroup` 上，没有另起一层。
+- **实现缺陷自查**：交互展开态以 `index` 为键、换会话重置（`lastSessionId` 守卫避免首帧把 `wasRunning` 抹掉）；计时器在切会话与卸载时清理；条目归属按 `seq` 区间而非下标，分页与 replay 时同一套逻辑；`snapshot` 基线不产交互（`interactions = []` 时整段平铺，与改动前一致）。
+- **独立两轴复核**：未跑（子代理未产出可判结论），归档前补。
+
+## 未完成 / 待补
+
+- **真实端点**：本 change 只改壳，未跑真实模型会话（宿主零改动）。
+- **UAT**：场次手册骨架已立在 `docs/verification/interaction-summary-collapse-uat.md`（6 个场次，全部「待跑」），未由独立代理跑。
+- **变异测试**：未跑。
+- **Learning Gate**：未跑。
+- **openspec validate**：本机未安装 `openspec` CLI，未跑 `openspec validate --all --strict`。
+- **step 级标题层**：轮展开看到的是动作行，不是「step 1/2/3」；`step/start` 只进指标。已在 design §8 记为显式简化。

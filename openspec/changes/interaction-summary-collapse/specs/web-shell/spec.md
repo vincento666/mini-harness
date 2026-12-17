@@ -1,0 +1,164 @@
+## ADDED Requirements
+
+### Requirement: 交互容器与总标题
+
+壳 SHALL 把一次交互（一条人类 `user/message` 到该交互的最终 stop）收进一个交互容器：容器 MAY 覆盖 1..n 个 kernel turn（没有 goal 时一条用户消息就是一轮，MUST NOT 假设一定多轮）。容器标题行 SHALL 是与轮标题同一层级的 disclosure：原生 `button`、`aria-expanded`、`aria-controls` 指向展开体，Enter/Space 可开合、Esc 收起并回焦标题按钮。展开体 SHALL 按时间顺序给出各轮轮标题与该轮过程正文（含中间 step 的非空正文）；轮标题再展开才显示该轮 step 的动作行。交互容器 MUST NOT 包住最终总结正文。
+
+运行中的交互 SHALL 默认展开，每轮 step 默认折叠，折叠态 SHALL 只保留该轮最新一条未完成动作行（只有该行扫光），历史轮同样默认折叠。结束时容器 SHALL 自动收起：`turn/end` 到达后等 500ms grace 再收起，grace 内出现新的 `turn/start` SHALL 保持展开；目标 `phase == complete` 时 SHALL 立即收起，不等待 grace。折叠状态只存客户端，切换会话 SHALL 回到默认；MUST NOT 写日志或新增宿主事件。
+
+标题行 SHALL 给出六项指标，全部按 kernel 事件算：轮数（`turn/start`）、步数（`step/start`）、工具调用数（`tool/call`）、修改文件数（成功的 `write`/`edit` 结果去重路径，词法归一）、读 / 写 / 命令调用数（`read` / `write`+`edit` / `bash`）、总用时（首轮 `turn/start.ts` 到末轮 `turn/end.ts`，进行中按当前时间，向上取整到秒、1s 下限）。MUST NOT 用 UI 分组数代替 kernel 计数。
+
+最终总结正文 SHALL 与总标题同级、留在容器外，并且只在末轮 `stop_reason` 为 `MODEL_COMPLETED`（或缺失）时切出；其它收口原因 MUST NOT 硬造总结：最后一段非空正文归入过程内容，总结位置 SHALL 显示「没有最终总结：本轮以「<收口词>」收口」。`error/*` 与 `CONTEXT_WINDOW_EXCEEDED` 横幅 SHALL 留在容器外，不随过程收起。
+
+新用户消息到达时若上一个交互仍在运行，壳 SHALL 先收口上一个容器并标「交互已中断」，MUST NOT 把两个交互的 turn 混进同一容器。
+
+#### Scenario: 进行中只留一行动作
+
+- **WHEN** 最新一轮已收到 `tool/call`、`turn/end` 未到，该轮 step 未展开
+- **THEN** 交互标题为「交互进行中」且已展开，轮标题仍在，step 动作行不在 DOM，只出现一行「正在运行命令」类的最新动作；只有这一行带扫光
+
+#### Scenario: 结束自动收起
+
+- **WHEN** 末轮收到 `turn/end` 且目标不是 `complete`
+- **THEN** 500ms 后交互容器收起（展开体不在 DOM），轮标题与过程正文一起消失；期间出现新的 `turn/start` 则保持展开
+
+#### Scenario: 目标完成立即收起
+
+- **WHEN** `goal/updated` 的 `phase` 为 `complete` 且末轮已收口
+- **THEN** 交互容器立即收起，不等待 500ms
+
+#### Scenario: 最终总结与总标题同级
+
+- **WHEN** 末轮 `stop_reason == "MODEL_COMPLETED"`，最后一个 step 的正文为「读完了，也写好了摘要。」
+- **THEN** 该正文作为普通助手消息紧跟在交互容器之后显示；容器收起时它仍可见，展开容器时也不重复出现
+
+#### Scenario: 指标按 kernel 事件
+
+- **WHEN** 一次交互含 2 个 kernel turn、5 个 `step/start`、4 次 `tool/call`（read 2、write 1、bash 1，其中 write 成功）
+- **THEN** 标题显示 `2 轮`、`5 步`、`4 次工具调用`、`1 个文件`、`读 2 · 写 1 · 命令 1` 与总用时
+
+#### Scenario: 异常收口不造总结
+
+- **WHEN** 末轮 `stop_reason == "MAX_STEPS"`，且最后一个 step 有非空正文
+- **THEN** 该正文留在容器内的过程内容里；容器外显示「没有最终总结：本轮以「已达步数上限」收口」，不显示该正文作为总结
+
+#### Scenario: 展开顺序
+
+- **WHEN** 展开一个已结束的交互容器
+- **THEN** 依次出现该交互各轮的轮标题与该轮过程正文；展开某个轮标题后只多出该轮的动作行，不代开其它轮
+
+#### Scenario: 新消息打断上一个交互
+
+- **WHEN** 上一交互的 `turn/end` 尚未落到，用户又发一条消息
+- **THEN** 上一容器状态变「交互已中断」并收起，新消息开新容器；两批 turn 不同容器
+
+#### Scenario: 键盘可达
+
+- **WHEN** 焦点在交互标题按钮上按 Enter 或 Space
+- **THEN** 容器开合并同步 `aria-expanded`；按 Esc 收起并把焦点还给标题按钮
+
+### Requirement: 轮收口状态与目标轮标记
+
+轮标题的结束态标签 SHALL 按末条 `turn/end.stop_reason` 取值：`MODEL_COMPLETED` / `TOOL_CALLS` / 缺失为「已完成」，`MAX_STEPS` 为「已达步数上限」，`FENCE_DENIED` 为「被围栏拒绝」，`ABORTED` 为「已中止」，`PROVIDER_ERROR` 为「模型出错」，`CONTEXT_WINDOW_EXCEEDED` 为「上下文超限」。沙箱/工作区边界拦截（既有 `blocked`）优先显示「被沙箱拦截」。MUST NOT 把所有收口一律写成「已完成」。
+
+goal 续轮注入的 `user/message`（`source.kind == "goal"`）MUST NOT 渲染为用户消息；它 SHALL 用目标轮分隔线标记，文案为 `[目标轮 n/cap]`，与 kernel turn 的「轮」区分。MUST NOT 使用旧的 `[轮 n/cap]` 写法。
+
+#### Scenario: 步数上限不写完成
+
+- **WHEN** 某轮 `turn/end.stop_reason == "MAX_STEPS"`
+- **THEN** 轮标题右侧显示「已达步数上限」，不显示「已完成」
+
+#### Scenario: 目标轮分隔线
+
+- **WHEN** 回放一个 `source.kind == "goal"`、`round == 1`、`max_rounds == 1` 的轮次
+- **THEN** 画布出现 `[目标轮 1/1]` 分隔线，不出现用户气泡，也不出现 `[轮 1/1]`
+
+## MODIFIED Requirements
+
+### Requirement: 过程状态行与轮完成折叠
+
+壳 SHALL 以**轮**（kernel `turn/start` → `turn/end`）为过程分组的边界：每条 `turn/start` 产生一个轮级父行（`turn-group`），该轮其后的思考行、工具行、被打断尝试行、静态「已重试」行 SHALL 作为它的子行按发生顺序渲染；用户消息与助手回答 MUST NOT 属于子行，MUST NOT 被父行折叠；父行 MUST NOT 让消息移位。等待行与重试行 MUST NOT 建成画布子行。画布 MUST NOT 再出现会话级任务头，也 MUST NOT 另起一条独立的状态行：**运行中轮的父行本身就是状态行**，标题取当前相位词，位置在该轮全部内容之后的轮尾（输入坞上方、左对齐、随内容滚动，MUST NOT 吸顶或固定）。会话统计 SHALL 迁到各轮父行的元信息；跨轮的统计归交互容器（见「交互容器与总标题」）。
+
+每个轮级父行（含运行中的最新一轮）SHALL 默认折叠，并 SHALL 提供唯一 disclosure 展开/收起；展开后 SHALL 只显示子行标题（子行在父行之前按原顺序出现），MUST NOT 顺带展开任何子行。运行中的轮折叠时 SHALL 额外保留最新一条未完成动作行（`turn-preview`），只有该行扫光；`turn/end` 到达后父行 SHALL 就地收为结束态聚合标题并保持折叠，该预览行 SHALL 消失。轮展开状态只存客户端，不写日志；折叠/展开 MUST NOT 改变事件时间线或来源 `seq`；MUST NOT 提供「关闭自动折叠」的用户开关（始终按轮折叠）。
+
+父行标题 SHALL 分两态：运行中取 `derivePhase` 的当前相位词（与「状态行」是同一个元素，MUST NOT 另渲染一条重复状态行）；结束时按该轮实际发生的工具分类聚合——零分类用「已完成分析」，一类用其结束标签，两类用 `A和B`（两个标签都以「已」开头时第二个省略「已」，如 `已执行命令和读取文件`），三类逗号并列，超过三类取前三后加「等」；计数 MUST NOT 出现在标题里。结束态右侧状态词 SHALL 按 `turn/end.stop_reason` 区分（见「轮收口状态与目标轮标记」），MUST NOT 一律写「已完成」。
+
+等首 token 超过 10s SHALL 在 composer 上方状态行追加「仍在等待模型响应」，超过 30s SHALL 提示检查端点与连接；该提示 SHALL 使用 `--fg-muted`，MUST NOT 使用琥珀等语义色。连续 `model/retry` SHALL 在 composer 上方状态行折叠为一条「正在重试（第 n 次）」+ 已等待时长；后续尝试成功后画布 SHALL 由静态「已重试」子行替代，MUST NOT 残留多个重试行。壳 MUST NOT 显示重试倒计时、剩余秒数或 `∞`（`model/retry` 无 delay 与上限字段），MUST NOT 为它们引入第二个计时节点。
+
+时长 SHALL 锚定对应事实在客户端首次可见的时刻（MUST NOT 用日志 `ts`），父行按 `turn`、子行与 composer 状态行按各自 `seq` 重新锚定，向上取整到秒、1s 下限、无前导零；重放或刷新后锚点从客户端首次渲染起算——这是客户端事实，不是日志事实；`document.visibilityState !== 'visible'` 时时钟 MUST NOT 触发重渲染。
+
+#### Scenario: 一轮一个父行
+
+- **WHEN** 同一会话跑完三轮，每轮有工具调用
+- **THEN** 画布只有三个 `turn-group` 父行，各自位于本轮全部内容之后的轮尾；不存在会话级任务头，也不存在画布尾部的状态行
+
+#### Scenario: 所有轮默认折叠
+
+- **WHEN** 最新一轮已收到 `model/request` 与 `tool/call`，`turn/end` 未到
+- **THEN** 该 `turn-group` 默认折叠（其余子行不在 DOM），父行仍有唯一 disclosure 可展开；折叠态只多一行最新动作；标题带扫光
+
+#### Scenario: 点开父行不解开子行
+
+- **WHEN** 点击任一父行展开
+- **THEN** 子行标题出现，但每条工具子行的 `aria-expanded` 仍为 `false` 且无 `role="region"`
+
+#### Scenario: 结束轮折叠且不吞消息
+
+- **WHEN** 一轮收到 `turn/end`
+- **THEN** 该轮父行折叠（子行与预览行动作行不在 DOM），而该轮的用户消息与助手回答仍在原位置可见
+
+#### Scenario: 等待与重试只在 composer 状态行
+
+- **WHEN** 收到 `model/request` 后尚未收到首个 chunk，或收到 `model/retry`
+- **THEN** 画布内没有等待/重试子行；composer 上方状态行显示对应相位与已等待时长，首个 chunk 或成功后换词/退场
+
+#### Scenario: 等待提示不用语义色
+
+- **WHEN** 等首 token 超过 10s
+- **THEN** composer 状态行追加的提示为 `--fg-muted` 中性色，不是琥珀
+
+#### Scenario: 重试不编倒计时
+
+- **WHEN** 同一步连续收到两条 `model/retry` 后成功
+- **THEN** composer 状态行只有一条重试相位，文案含「正在重试（第 n 次）」与已等待时长，无倒计时与 `∞`；成功后该轮出现静态「已重试」子行
+
+#### Scenario: 轮收尾后状态退场
+
+- **WHEN** 一轮在等首 token 时被 `POST /cancel` 打断，`turn/end` 到达
+- **THEN** composer 状态行立刻消失，该轮父行折叠为结束态标题并显示「已中止」，MUST NOT 残留「正在等待模型响应」
+
+#### Scenario: 压缩行不随折叠消失
+
+- **WHEN** 折叠态下某轮含 `error/fence` 与 `compaction/summary`
+- **THEN** 压缩 checkpoint 行仍可见（它是画布行，不属于轮的子行）；围栏卡随其工具子行折叠，展开该轮后紧跟在该工具卡之后出现，MUST NOT 飘到画布末尾
+
+### Requirement: Goal 目标区与轮次
+
+壳 SHALL 从最后一条 `goal/updated` 派生当前目标快照（缺 `goal` 键表示没有目标，`null` 表示清除）；右栏 SHALL 提供可折叠的目标摘要条，显示 `objective`、`phase`、`rounds_started/max_rounds` 进度。目标轮次 SHALL 在画布内显示 `[目标轮 n/cap]` 分隔线，`n` 取该轮 `user/message.source.round`（`source.kind == "goal"`），`cap` 取生成该轮时快照的 `max_rounds`（按 `source.revision` 匹配；找不到当期快照时回落最新值）。壳 MUST NOT 把 `goal/updated` 的 `revision` 当作轮次。`source.kind == "goal"` 的 `user/message` MUST NOT 渲染为用户气泡，也 MUST NOT 把 `<goal_round>…</goal_round>` 正文当普通消息显示；只显示轮次分隔线（可附 objective）。分隔线文案 MUST NOT 使用 `[轮 n/cap]`：它与 kernel turn 的「轮」是两个层次。
+
+终态 SHALL 以画布轮末横幅呈现：`phase == "paused"` 显示「目标已暂停」；`phase == "blocked"` 且 `blocked_reason.code == "round-limit"` 显示「已用尽」+ `blocked_reason.message`；`phase == "blocked"` 且 `blocked_reason.code == "model-reported"` 显示「目标已阻塞」+ `blocked_reason.message`；`phase == "complete"` 显示「目标已完成」。MUST NOT 把 `blocked` 渲染成成功，MUST NOT 为进程内 `stalled` 编造 durable 横幅。
+
+#### Scenario: 轮分隔逐轮递增
+
+- **WHEN** 回放一个含 7 个 goal 轮次的会话，各轮 `round` 为 1..7
+- **THEN** 画布依次出现 `[目标轮 1/8]` … `[目标轮 7/8]`，不跳号、不重复
+
+#### Scenario: 进度取快照而非事件条数
+
+- **WHEN** 同一 `revision` 内 `rounds_started` 从 2 推进到 3
+- **THEN** 目标区进度显示 `3/8`，且不因 `revision` 未变而停在 2
+
+#### Scenario: 额度用尽横幅
+
+- **WHEN** `goal/updated` 的 `phase` 为 `blocked` 且 `blocked_reason.code` 为 `round-limit`
+- **THEN** 显示「已用尽」与 `rounds_started/max_rounds`，不显示完成态样式
+
+#### Scenario: 清除目标
+
+- **WHEN** 收到 `goal/updated` 且 `goal` 为 `null`
+- **THEN** 目标摘要条与轮次进度消失，后续普通轮不显示 `[目标轮 n/cap]`
+
+#### Scenario: goal 轮不冒充用户消息
+
+- **WHEN** 回放一个 `user/message.source.kind == "goal"` 的目标轮次
+- **THEN** 画布只出现 `[目标轮 n/cap]` 分隔线，不出现用户气泡，也不出现 `<goal_round>` 原文

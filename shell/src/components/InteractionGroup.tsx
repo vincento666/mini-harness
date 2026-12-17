@@ -24,6 +24,8 @@ export default function InteractionGroup({
   const bodyId = useId();
   const titleRef = useRef<HTMLButtonElement>(null);
   const metrics = interactionMeta(view, nowMs);
+  const state = view.running ? "running" : view.interrupted ? "interrupted" : "done";
+  const title = view.running ? "交互进行中" : view.interrupted ? "交互已中断" : "本次交互";
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
@@ -36,11 +38,17 @@ export default function InteractionGroup({
     <div
       data-testid="interaction-group"
       data-index={view.index}
-      data-state={view.running ? "running" : "done"}
+      data-state={state}
       className={`interaction${open ? " is-open" : ""}`}
       onKeyDown={onKeyDown}
     >
-      <div className="interaction-head min-h-6">
+      <div
+        className="interaction-head min-h-6"
+        onClick={(event) => {
+          if ((event.target as Element).closest("button") !== null) return;
+          onToggle();
+        }}
+      >
         <span data-testid="interaction-mark" aria-hidden="true" className="interaction-mark">
           <Icon name="brain" size={16} />
         </span>
@@ -54,7 +62,7 @@ export default function InteractionGroup({
           className="interaction-title"
           onClick={onToggle}
         >
-          {view.running ? "交互进行中" : "本次交互"}
+          {title}
         </button>
         <span data-testid="interaction-metrics" className="interaction-metrics">
           {metrics.map((metric) => (

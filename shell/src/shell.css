@@ -1127,6 +1127,18 @@ a {
   color: var(--brand-kapok);
 }
 
+.interaction[data-state="interrupted"] .interaction-title {
+  color: rgb(var(--warn));
+}
+
+/* 没有最终总结时的状态行：站在总结的位置说清为什么没有。 */
+.interaction-status {
+  padding: 2px 0 4px 24px;
+  font-size: 12px;
+  line-height: 18px;
+  color: rgb(var(--warn));
+}
+
 .interaction-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -1147,7 +1159,7 @@ a {
 
 .interaction-body {
   display: none;
-  padding: 2px 0 6px 8px;
+  padding: 2px 0 6px 14px;
 }
 
 .interaction.is-open .interaction-body {

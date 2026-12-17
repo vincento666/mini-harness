@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   categoryOf,
   closedLabel,
+  endLabelOf,
   groupCanvas,
   metaOf,
   titleOf,
@@ -147,6 +148,26 @@ describe("metaOf 结束态", () => {
 
   it("格式匹配元信息判据", () => {
     expect(metaOf(group())).toMatch(/用时 \d+s · \d+ 步 · \d+ 次工具调用/);
+  });
+});
+
+describe("endLabelOf 收口状态", () => {
+  it("正常收尾两值与缺省都写已完成", () => {
+    expect(endLabelOf(group({ stopReason: "MODEL_COMPLETED" }))).toBe("已完成");
+    expect(endLabelOf(group({ stopReason: "TOOL_CALLS" }))).toBe("已完成");
+    expect(endLabelOf(group())).toBe("已完成");
+  });
+
+  it("非正常收尾各自说清为什么停", () => {
+    expect(endLabelOf(group({ stopReason: "MAX_STEPS" }))).toBe("已达步数上限");
+    expect(endLabelOf(group({ stopReason: "FENCE_DENIED" }))).toBe("被围栏拒绝");
+    expect(endLabelOf(group({ stopReason: "ABORTED" }))).toBe("已中止");
+    expect(endLabelOf(group({ stopReason: "PROVIDER_ERROR" }))).toBe("模型出错");
+    expect(endLabelOf(group({ stopReason: "CONTEXT_WINDOW_EXCEEDED" }))).toBe("上下文超限");
+  });
+
+  it("沙箱拦截优先于 stop_reason", () => {
+    expect(endLabelOf(group({ stopReason: "FENCE_DENIED", blocked: true }))).toBe("被沙箱拦截");
   });
 });
 
