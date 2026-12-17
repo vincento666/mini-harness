@@ -49,6 +49,7 @@ from mini_harness.provider.openai_compat import (
     validate_proxy,
 )
 from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
+from mini_harness.skills import load_skill_toggles
 from mini_harness.tools.bash_tools import platform_facts
 from mini_harness.tools.command_runner import SandboxUnavailable
 from mini_harness.tools.write_deny import (
@@ -90,6 +91,8 @@ class AssemblyRequest:
     resume: str | None = None
     # OS 写拒绝开关（m15b）：CLI 的 `--os-write-deny`，默认关。
     os_write_deny: bool = False
+    # 工具联网权限：`None` 是「这一层没给」，落到配置文件或内置默认（开）。
+    network_access: bool | None = None
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -117,6 +120,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         auto_approve=auto_approve,
         resume=getattr(args, "resume", None),
         os_write_deny=getattr(args, "os_write_deny", False),
+        network_access=getattr(args, "network_access", None),
     )
 
 
@@ -420,8 +424,10 @@ def assemble(
         Path(os.path.abspath(layered.workspace)) if layered.workspace is not None else Path.cwd()
     )
     # 全局 provider + 分层技能目录：目录消息、命令面与 tool 都从组件快照取。
+    # 启用开关（`~/.mini-harness/skills.json`）在目录组件里过滤，装配期读一次。
     skill_catalog = FilesystemSkillCatalog(
-        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ))
+        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ)),
+        disabled=load_skill_toggles(environ).disabled,
     )
     discovery = skill_catalog.snapshot()
     skills = discovery.skills
@@ -487,6 +493,7 @@ def assemble(
         sandbox=layered.sandbox,
         approval=approval,
         os_write_deny=layered.os_write_deny,
+        network_access=layered.network_access,
         reasoning_effort=layered.reasoning_effort,
         append_system_prompt=layered.append_system_prompt,
         window=layered.window,

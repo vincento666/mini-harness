@@ -29,8 +29,7 @@ describe("MarkdownText", () => {
     expect(container.textContent).not.toContain("**");
   });
 
-  it("排版节奏类值：段落 / 标题 / 列表 / 引用 / hr / 行内 code / 链接", () => {
-    const { container } = renderMarkdown(
+  it("排版节奏类值：段落 / 标题 / 列表 / 引用 / hr / 行内 code / 链接", () => {    const { container } = renderMarkdown(
       "# 一\n\n## 二\n\n### 三\n\n#### 四\n\n段落\n\n- 甲\n- 乙\n\n> 引用\n\n---\n\n`x` [外](https://x.dev) [内](docs/a.md#L3)",
     );
     const cls = (selector: string) => container.querySelector(selector)?.className ?? "";
@@ -94,6 +93,37 @@ describe("MarkdownText", () => {
 
     expect(screen.queryByRole("link", { name: "坏" })).toBeNull();
     expect(screen.getByText(/\[坏\]\(javascript:alert\(1\)\)/)).toBeTruthy();
+  });
+
+  it("正文里出现的已修改文件名变成可点击链接，没改过的保持原文", () => {
+    openFile.mockClear();
+    const { container } = render(
+      <MarkdownText
+        text="改好了 loop/VERIFIERS.md，也动了 tasks.md 与 VERIFIERS.md。"
+        onOpenFile={openFile}
+        filePaths={["loop/VERIFIERS.md"]}
+      />,
+    );
+
+    const links = screen.getAllByTestId("file-link");
+    // 全路径与 basename 两种写法都认，都落到同一个已修改文件。
+    expect(links.map((link) => link.getAttribute("data-path"))).toEqual([
+      "loop/VERIFIERS.md",
+      "loop/VERIFIERS.md",
+    ]);
+    // 没改过的文件名不成链。
+    const linked = [...container.querySelectorAll('[data-testid="file-link"]')].map(
+      (node) => node.textContent,
+    );
+    expect(linked).not.toContain("tasks.md");
+
+    fireEvent.click(links[0]!);
+    expect(openFile).toHaveBeenCalledWith("loop/VERIFIERS.md", null);
+  });
+
+  it("没有已修改文件时不把普通文本改成链接", () => {
+    const { container } = render(<MarkdownText text="看看 README.md" onOpenFile={openFile} />);
+    expect(container.querySelectorAll('[data-testid="file-link"]')).toHaveLength(0);
   });
 
   it("标题只给两级字号", () => {
