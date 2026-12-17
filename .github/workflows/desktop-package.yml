@@ -138,6 +138,13 @@ jobs:
         working-directory: desktop
         run: npx electron-builder --config electron-builder.config.cjs --win nsis portable --x64 --publish never
 
+      - name: 生成更新元数据（latest*.yml）
+        working-directory: desktop
+        shell: bash
+        # electron-builder 只在真正 publish 时写 latest*.yml；这里按同格式补上，
+        # 上传后 publish job 再把 path/url 改写成身份 tag 的绝对地址。
+        run: node scripts/build-feed.mjs release
+
       - name: 冒烟（Linux AppImage + deb）
         if: runner.os == 'Linux'
         working-directory: desktop
@@ -397,7 +404,8 @@ jobs:
     name: 真机更新一次（${{ matrix.os }}）
     needs: package
     # 0.1.0 用 package job 的产物，本 job 只额外打 0.1.1：更新链路必须是「真安装 → 真下载 → 真替换」。
-    if: needs.package.result == 'success'
+    # 不依赖 package 全绿：macOS runner 抽风时，Windows/Linux 仍要各自验更新。
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -432,6 +440,9 @@ jobs:
           name: mini-harness-${{ matrix.artifact }}-unsigned
           path: old
 
+      - name: 升版本到 0.1.1
+        run: node scripts/version.mjs 0.1.1
+
       - name: 构建 0.1.1 运行时（Unix）
         if: runner.os != 'Windows'
         shell: bash
@@ -457,12 +468,11 @@ jobs:
           Expand-Archive -Path (Get-ChildItem dist\*.zip).FullName -DestinationPath desktop\build\extract
           Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
 
-      - name: 升版本到 0.1.1 并打包
+      - name: 打 0.1.1 包
         working-directory: desktop
         shell: bash
         run: |
           set -euo pipefail
-          node ../scripts/version.mjs 0.1.1
           node ../scripts/version.mjs
           npm ci
           if [ "${{ runner.os }}" = "Windows" ]; then
@@ -470,6 +480,7 @@ jobs:
           else
             npx electron-builder --config electron-builder.config.cjs --linux AppImage --x64 --publish never
           fi
+          node scripts/build-feed.mjs release
           ls -l release
 
       - name: 起静态 feed 并真跑 0.1.0 → 0.1.1（Linux AppImage）
