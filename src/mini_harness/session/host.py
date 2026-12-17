@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 from collections import deque
 from collections.abc import Mapping, Sequence
@@ -15,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from mini_harness.attachments import AttachmentStore, StoredAttachment, default_root
 from mini_harness.commands import RESERVED, execute_command
 from mini_harness.components import with_approval
 from mini_harness.events import (
@@ -332,10 +334,18 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
     return CommandResponse(ok=outcome.ok, text=outcome.text, cursor=handle.last_seq)
 
 
-# 会话内模型选择端点只认这七个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
+# 会话内模型选择端点只认这八个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
 MODEL_SELECTION_KEYS = frozenset(
-    {"provider", "model", "base_url", "api_key_env", "window", "reserve", "fixture"}
+    {"provider", "model", "base_url", "api_key_env", "window", "reserve", "fixture", "vision"}
 )
+
+
+@dataclass(frozen=True)
+class QueuedMessage:
+    """队列里的一条人类消息：正文与附件定位符一起排队，出队时逐字段还原。"""
+
+    content: str
+    attachments: tuple[StoredAttachment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -349,6 +359,7 @@ class ModelSelection:
     window: int
     reserve: int
     fixture: str | None
+    vision: bool
 
 
 @dataclass(frozen=True)
@@ -361,6 +372,7 @@ class PendingSelection:
     window: int
     reserve: int
     fixture: str | None
+    vision: bool
 
 
 def _selection_text(body: Mapping[str, object], key: str) -> str | Failure | None:
@@ -430,6 +442,10 @@ def select_model(
     reserve = _selection_window(body, "reserve", current.reserve)
     if isinstance(reserve, Failure):
         return reserve
+    raw_vision = body.get("vision")
+    if raw_vision is not None and not isinstance(raw_vision, bool):
+        return Failure("INVALID_ARGUMENT", "vision 必须是布尔值", EXIT_INVALID_ARGUMENT)
+    vision = current.vision if raw_vision is None else raw_vision
     if window <= reserve:
         return Failure(
             "INVALID_ARGUMENT",
@@ -499,6 +515,8 @@ def select_model(
         reasoning_effort=current.reasoning_effort,
         fixture=fixture,
         environ=environ,
+        vision=vision,
+        attachment_root=state.attachments.root,
     )
     if isinstance(built, ProviderBuildFailure):
         code = "INVALID_ARGUMENT" if built.kind == "invalid" else "MODEL_UNAVAILABLE"
@@ -512,6 +530,7 @@ def select_model(
         window=window,
         reserve=reserve,
         fixture=fixture,
+        vision=vision,
     )
     return ModelSelection(
         provider=provider_name,
@@ -521,6 +540,7 @@ def select_model(
         window=window,
         reserve=reserve,
         fixture=fixture,
+        vision=vision,
     )
 
 
@@ -595,7 +615,9 @@ class HostSession:
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: SessionStatus = SESSION_IDLE
     stream_ended: bool = False
-    queue: deque[str] = field(default_factory=deque)
+    queue: deque[QueuedMessage] = field(default_factory=deque)
+    # 本会话上传过的附件（id → 元数据）：消息里只接受这些 id（不区分「别处的」与「不存在」）。
+    attachments: dict[str, StoredAttachment] = field(default_factory=dict)
     cancel: asyncio.Event | None = None
     approvals: dict[str, asyncio.Future[bool | None]] = field(default_factory=dict)
     questions: dict[str, asyncio.Future[str | None]] = field(default_factory=dict)
@@ -678,6 +700,7 @@ class HostState:
         write_deny_provider: WriteDenyProvider | None = None,
         fixed_workspace: Path | None = None,
         approval_timeout_seconds: float = APPROVAL_TIMEOUT_SECONDS,
+        attachments: AttachmentStore | None = None,
     ) -> None:
         self.defaults = defaults
         self.allow_danger_full_access = allow_danger_full_access
@@ -688,6 +711,8 @@ class HostState:
         self.fixed_workspace = fixed_workspace
         # 审批门超时的启动期快照；`0` 表示无限等待，不做夹值。
         self.approval_timeout_seconds = approval_timeout_seconds
+        # 附件字节的旁路存储：默认与 provider 凭据同一个配置目录（`MINIHNS_CONFIG_DIR`）。
+        self.attachments = attachments or AttachmentStore(default_root(os.environ))
         self.sessions: dict[str, HostSession] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 
@@ -755,6 +780,7 @@ def create_session(
         allow_danger_full_access=state.allow_danger_full_access,
         allow_auto_approval=state.allow_auto_approval,
         write_deny_provider=state.write_deny_provider,
+        attachment_root=state.attachments.root,
     )
     if isinstance(prepared, Failure):
         return prepared
@@ -956,7 +982,11 @@ def expand_skill_command(
 
 
 def submit_message(
-    handle: HostSession, content: str, *, title: str | None = None
+    handle: HostSession,
+    content: str,
+    *,
+    title: str | None = None,
+    attachments: Sequence[StoredAttachment] = (),
 ) -> MessageAccepted | Failure:
     """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。"""
     if handle.status == SESSION_ENDED:
@@ -964,10 +994,10 @@ def submit_message(
     if handle.status == SESSION_RUNNING:
         if handle.queue:
             return Failure("SESSION_BUSY", "会话的待跑队列已满", EXIT_INVALID_ARGUMENT)
-        handle.queue.append(content)
+        handle.queue.append(QueuedMessage(content=content, attachments=tuple(attachments)))
         _adopt_title(handle, content, title)
         return MessageAccepted(turn_id=None, queued=True)
-    turn_id = _begin_turn(handle, content)
+    turn_id = _begin_turn(handle, content, attachments=tuple(attachments))
     _adopt_title(handle, content, title)
     return MessageAccepted(turn_id=turn_id, queued=False)
 
@@ -998,6 +1028,7 @@ def _apply_pending(handle: HostSession) -> None:
             window=pending.window,
             reserve=pending.reserve,
             fixture=pending.fixture,
+            vision=pending.vision,
         )
         env = replace(env, provider=pending.provider, settings=settings)
     if permission is not None:
@@ -1011,6 +1042,8 @@ def _begin_turn(
     handle: HostSession,
     content: str | None,
     goal_round: GoalRound | None = None,
+    *,
+    attachments: Sequence[StoredAttachment] = (),
 ) -> str:
     _apply_pending(handle)
     handle.turns += 1
@@ -1018,7 +1051,9 @@ def _begin_turn(
     handle.status = SESSION_RUNNING
     cancel = asyncio.Event()
     handle.cancel = cancel
-    handle.task = asyncio.create_task(_run_turn(handle, turn_id, content, cancel, goal_round))
+    handle.task = asyncio.create_task(
+        _run_turn(handle, turn_id, content, cancel, goal_round, attachments)
+    )
     return turn_id
 
 
@@ -1028,6 +1063,7 @@ async def _run_turn(
     content: str | None,
     cancel: asyncio.Event,
     goal_round: GoalRound | None = None,
+    attachments: Sequence[StoredAttachment] = (),
 ) -> None:
     failed = False
     decision = None
@@ -1038,6 +1074,9 @@ async def _run_turn(
             first_step_index=handle.steps + 1,
             cancel=cancel,
             user_message=None if goal_round is not None else content,
+            user_attachments=()
+            if goal_round is not None
+            else tuple(item.payload() for item in attachments),
             goal_round=goal_round,
         )
         handle.steps += turn.steps
@@ -1070,7 +1109,8 @@ async def _run_turn(
                 handle.queue.clear()
             elif handle.queue:
                 # 人话优先：DSH 的 `competingQueued` 让自动轮次让位（design D13）。
-                _begin_turn(handle, handle.queue.popleft())
+                queued = handle.queue.popleft()
+                _begin_turn(handle, queued.content, attachments=queued.attachments)
             elif decision is not None and decision.kind == "continue":
                 assert decision.goal is not None
                 _begin_turn(
@@ -1135,6 +1175,7 @@ _RESUME_SETTING_FIELDS = (
     "approval",
     "reasoning_effort",
     "os_write_deny",
+    "vision",
 )
 
 
@@ -1217,6 +1258,7 @@ def _reassemble_session(
             "window",
             "reserve",
             "fixture",
+            "vision",
         ):
             value = last_request.payload.get(key)
             if value is not None:
@@ -1235,6 +1277,9 @@ def _reassemble_session(
             value = last_turn.payload.get(key)
             if value is not None:
                 restored[key] = value
+    # 视觉能力的回落顺序是「最后一条 model/request → session/start → false」：
+    # 旧日志两处都缺键时按关处理，不借重启进程的配置文件。
+    restored.setdefault("vision", False)
     prepared = assemble(
         replace(state.defaults, resume=session_id, workspace=workspace, **restored),
         environ,
@@ -1242,6 +1287,7 @@ def _reassemble_session(
         allow_danger_full_access=state.allow_danger_full_access,
         allow_auto_approval=state.allow_auto_approval,
         write_deny_provider=state.write_deny_provider,
+        attachment_root=state.attachments.root,
     )
     if isinstance(prepared, Failure):
         return prepared
@@ -1249,10 +1295,39 @@ def _reassemble_session(
     # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
     handle.turns = sum(1 for record in records if record.type == "turn/start")
     handle.steps = sum(1 for record in records if record.type == "step/start")
+    _seed_attachments(handle, records)
     handle.title = _stored_title(handle.log.path) or _title_from_records(
         records, session_id=session_id
     )
     return handle
+
+
+def _seed_attachments(handle: HostSession, records: Sequence[EventRecord]) -> None:
+    """跨重启恢复「本会话上传过的附件」：日志里出现过的定位符重新登记，旧记录缺键就跳过。"""
+    for record in records:
+        if record.type != "user/message":
+            continue
+        raw = record.payload.get("attachments")
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            attachment_id = item.get("id")
+            name = item.get("name")
+            mime = item.get("mime")
+            size = item.get("bytes")
+            if (
+                isinstance(attachment_id, str)
+                and isinstance(name, str)
+                and isinstance(mime, str)
+                and isinstance(size, int)
+                and not isinstance(size, bool)
+            ):
+                handle.attachments.setdefault(
+                    attachment_id,
+                    StoredAttachment(id=attachment_id, name=name, mime=mime, bytes=size),
+                )
 
 
 async def shutdown(state: HostState) -> None:

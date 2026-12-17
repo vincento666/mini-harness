@@ -93,6 +93,8 @@ class AssemblyRequest:
     os_write_deny: bool = False
     # 工具联网权限：`None` 是「这一层没给」，落到配置文件或内置默认（开）。
     network_access: bool | None = None
+    # 视觉能力（composer-attachments-vision）：`None` 是「这一层没给」，落到配置文件或 `False`。
+    vision: bool | None = None
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -173,10 +175,13 @@ def build_provider(
     reasoning_effort: ReasoningEffort,
     fixture: str | None,
     environ: Mapping[str, str],
+    vision: bool = False,
+    attachment_root: Path | None = None,
 ) -> tuple[Provider, ProviderEndpoint | None] | ProviderBuildFailure:
     """按解析好的值建一个 provider：装配期与会话内切换共用这一条（design §2）。
 
     `provider_name` 的词表判定由调用方做（装配期在更早处判过，切换期自己判）。
+    `vision` 与 `attachment_root` 只对 openai 兼容适配器有意义：mock 不回图，也不读附件。
     """
     if provider_name != "mock":
         if fixture is not None:
@@ -218,6 +223,8 @@ def build_provider(
             api_key=api_key,
             proxy=proxy,
             reasoning_effort=reasoning_effort,
+            vision=vision,
+            attachment_root=attachment_root,
         )
         return provider, endpoint
     if fixture is None:
@@ -307,6 +314,7 @@ def assemble(
     allow_danger_full_access: bool = True,
     allow_auto_approval: bool = True,
     write_deny_provider: WriteDenyProvider | None = None,
+    attachment_root: Path | None = None,
 ) -> Prepared | Failure:
     """参数校验 → 配置层叠 → 装配 → 开日志。
 
@@ -460,6 +468,8 @@ def assemble(
         reasoning_effort=layered.reasoning_effort,
         fixture=request.fixture,
         environ=environ,
+        vision=layered.vision,
+        attachment_root=attachment_root,
     )
     if isinstance(built, ProviderBuildFailure):
         return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
@@ -503,6 +513,7 @@ def assemble(
         compaction_retain_ratio=layered.compaction_retain_ratio,
         compaction_retain_tokens=layered.compaction_retain_tokens,
         endpoint=endpoint,
+        vision=layered.vision,
         # mock 的 fixture 只给 `model/request.fixture` 与 resume 取，不进 session/start。
         fixture=request.fixture if provider_name == "mock" else None,
         proxy=layered.proxy,

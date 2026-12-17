@@ -295,3 +295,102 @@ def test_session_rejects_provider_conflicts_and_unknown_id(client: httpx.Client)
     unknown = client.post("/sessions", headers=_headers(), json={"provider_id": "nope"})
     assert unknown.status_code == 400
     assert "没有 provider" in unknown.json()["error"]["detail"]
+
+
+# --- composer-attachments-vision：视觉能力的两条 provider 配置链路 ---
+
+
+def test_vision_is_persisted_and_echoed_for_presets_and_custom(
+    client: httpx.Client, host: SimpleNamespace
+) -> None:
+    """两条链路都要能带 vision：预设与自定义、保存响应与列表与磁盘三处一致。"""
+    preset = _save(client, mode="preset", preset="deepseek", token=SECRET, vision=True)
+    custom = _custom(client, "http://127.0.0.1:9/v1", vision=True)
+
+    assert preset["vision"] is True
+    assert custom["vision"] is True
+    listed = {item["id"]: item for item in _providers(client)["providers"]}
+    assert listed[preset["id"]]["vision"] is True
+    assert listed[custom["id"]]["vision"] is True
+    stored = json.loads((host.config / "providers.json").read_text(encoding="utf-8"))
+    records = {item["id"]: item for item in stored["providers"]}
+    assert records[preset["id"]]["vision"] is True
+    assert records[custom["id"]]["vision"] is True
+
+
+def test_editing_without_vision_keeps_the_saved_value(
+    client: httpx.Client, stub_models: str
+) -> None:
+    provider = _custom(client, stub_models, vision=True)
+
+    replaced = _save(client, id=provider["id"], mode="custom", base_url=stub_models, model="m1")
+
+    assert replaced["vision"] is True
+
+
+def test_vision_must_be_a_boolean(client: httpx.Client) -> None:
+    response = client.post(
+        "/providers",
+        headers=_headers(),
+        json={"mode": "preset", "preset": "deepseek", "token": SECRET, "vision": "yes"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
+
+
+def test_an_old_record_without_vision_reads_false(
+    client: httpx.Client, host: SimpleNamespace
+) -> None:
+    """旧配置缺 `vision` 视为 false，不报错；写回时才补齐这个键。"""
+    (host.config / "providers.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "default_id": "legacy",
+                "providers": [
+                    {
+                        "id": "legacy",
+                        "mode": "custom",
+                        "preset": "",
+                        "provider": "openai",
+                        "base_url": "http://127.0.0.1:9/v1",
+                        "model": "m1",
+                        "proxy": "",
+                        "token": "",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    listed = _providers(client)
+    legacy = next(item for item in listed["providers"] if item["id"] == "legacy")
+    assert legacy["vision"] is False
+
+    # 写回时补齐这个键：旧记录不会因为缺字段而被后续编辑丢掉视觉位。
+    _save(client, mode="preset", preset="deepseek", token=SECRET, vision=False)
+    rewritten = json.loads((host.config / "providers.json").read_text(encoding="utf-8"))
+    assert all("vision" in item for item in rewritten["providers"])
+
+
+def test_provider_vision_reaches_the_session_snapshot(
+    client: httpx.Client, host: SimpleNamespace, stub_models: str
+) -> None:
+    """创建会话时从 provider 记录注入 vision：预设与自定义都进 `session/start.payload`。"""
+    custom = _custom(client, stub_models, vision=True)
+    preset = _save(client, mode="preset", preset="deepseek", token=SECRET, vision=True)
+
+    for provider in (custom, preset):
+        created = client.post(
+            "/sessions",
+            headers=_headers(),
+            json={"provider_id": provider["id"], "workspace": str(host.root / "ws")},
+        )
+        assert created.status_code == 201, created.text
+        session_id = created.json()["session_id"]
+        log = (host.root / "sessions" / f"{session_id}.jsonl").read_text(encoding="utf-8")
+        start = next(json.loads(line) for line in log.splitlines() if '"session/start"' in line)
+        assert start["payload"]["vision"] is True
+        client.delete(f"/sessions/{session_id}", headers=_headers())
