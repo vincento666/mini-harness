@@ -1,3 +1,7 @@
+---
+status: partially superseded by ADR-0069（更新源与更新时机：`generic` + `publish` 为 null + 「自动更新后续独立一步」→ GitHub 正式 release + 应用内自动更新；签名与公证仍按本 ADR 暂缓）
+---
+
 # 0068 桌面分发走 Electron 壳，先出无签名 NSIS / DMG / AppImage
 
 ## Status

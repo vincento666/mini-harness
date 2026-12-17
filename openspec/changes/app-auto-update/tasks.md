@@ -30,3 +30,4 @@
 - [ ] 5.2 UAT 验收：独立代理跑与独立判决（`docs/verification/app-auto-update-uat.md`），实现者不判决
 - [x] 5.3 变异测试一轮（`docs/verification/app-auto-update-mutation.md`）
 - [x] 5.4 Learning Gate：并入 `docs/lessons.md` 的 L-192（可执行：feed 只收当前版本，执行器 `desktop/test/build-feed.test.mjs`），未新增条目、未超收件箱上限
+- [x] 5.5 发布通道收口：`publish` 依赖 `update-e2e`（E2E 红不发 latest）；分支构建只发 prerelease，只有 main/tag/手动指定才发 `--latest`（ADR-0069）

@@ -44,7 +44,7 @@ checking / downloading ──(error)──> error ──(check)──> checking
 ## 4. 更新源与产物
 
 - `electron-builder.config.cjs` 替代 YAML（需要按 secrets 条件分支）：`publish` 为 `github`（`owner: vincento666`、`repo: mini-harness`、`channel: latest`、`releaseType: release`）。electron-builder 把坐标写进 `resources/app-update.yml`；`electron-updater` 的 GitHub provider 请求 `releases/latest/download/latest*.yml`。
-- **渠道规则**：只发正式 release（非 prerelease、`gh release create --latest`），客户端 `allowPrerelease` 保持 `false`。GitHub 的 `releases/latest` 会跳过 prerelease 与 draft，所以 prerelease 对自动更新不可见；这是选正式 release 而非 `allowPrerelease` 的原因（可实测、无需额外 channel 命名）。
+- **渠道规则**：更新源只认正式 release（非 prerelease、`gh release create --latest`），客户端 `allowPrerelease` 保持 `false`；`change/**` 等分支构建发 prerelease，不参与更新。GitHub 的 `releases/latest` 会跳过 prerelease 与 draft，所以 prerelease 对自动更新不可见；这是选正式 release 而非 `allowPrerelease` 的原因（可实测、无需额外 channel 命名）。
 - `MINIHNS_UPDATE_URL` 在运行时覆盖为任意 http(s) feed（`setFeedURL({ provider: "generic", url })`），本地静态 feed 验证用；构建期的 `CSC_*` 不参与 feed。
 - 产物名：Windows 未签名带 `-unsigned`、签名后去掉；macOS 未签名带 `-unsigned`、五 secrets 齐全后才去掉；Linux 恒为 `-unsigned`。更新载荷：Windows NSIS setup、Linux AppImage、macOS dmg（降级通道人工覆盖；zip 供将来签名后的 Squirrel）。portable exe、Windows zip、deb 只做手动分发，产物内写通道标记（zip 写 `resources/install-channel=zip`，由单独 `--win zip` 构建写入）。
 - NSIS 用 per-user 安装（`perMachine: false`、`allowElevation: false`），静默更新不需要 UAC；`differentialPackage: true` 产出 `.exe.blockmap`。AppImage 的块信息嵌在文件尾部，`build-feed.mjs` 从末尾 4 字节读 `blockMapSize` 写进 feed，否则差分退化为全量。

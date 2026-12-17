@@ -6,7 +6,7 @@
 
 - **推翻 P5 的非目标（本次人裁）**：`docs/plan/roadmap-visual-release.md` P5 行写着「不自更新、只静默提示下载 URL」。本 change 按新目标改为**应用内自动更新**：静默检查 → 用户确认后后台下载 → 用户确认后重启安装。P5 的 CLI 侧 `--version` / 提示 URL 行为不在本 change 内，仍按 P5 原文实现，只把「不自更新」这条对桌面壳失效记录在此。
 - **签名/公证仍不阻塞**：macOS 证书由用户提供；未配置 secrets 时保持未签名、未公证，证据里标「降级、未签名、未公证、自动安装未验证」。ADR-0068 的「先未签名内测」结论不变，本 change 只把签名配置做成钩子。
-- **更新源（人裁）**：统一用 GitHub 的 tag release（`provider: github`），`latest*.yml` 与安装包同 release 上传；只发**正式 release**（非 prerelease），因为 GitHub 的 `releases/latest` 会跳过 prerelease，客户端 `allowPrerelease` 保持 `false`。这与 DSH 的 generic 不同，是本产品的选择，证据里注明。`MINIHNS_UPDATE_URL` 仍可在运行时覆盖为任意 http(s) feed（本地静态 feed 验证用）。
+- **更新源（人裁）**：统一用 GitHub 的 tag release（`provider: github`），`latest*.yml` 与安装包同 release 上传；更新源只认**正式 release**（非 prerelease），因为 GitHub 的 `releases/latest` 会跳过 prerelease，客户端 `allowPrerelease` 保持 `false`；`change/**` 等分支构建发 prerelease，不参与更新、也不挪动 latest 指针。这与 DSH 的 generic 不同，是本产品的选择，证据里注明。`MINIHNS_UPDATE_URL` 仍可在运行时覆盖为任意 http(s) feed（本地静态 feed 验证用）。
 - **更新交互（按 DSH 官方版收敛）**：`autoDownload = false`、`autoInstallOnAppQuit = false`；启动后静默检查、不弹窗、不自动下载；用户点「下载更新」后才后台下载并显示进度；下载校验完成后再弹一次重启确认（提示会中断正在跑的任务），确认后 `quitAndInstall(true, true)`（NSIS `/S` 静默安装并自动重启）。
 - **Windows 暂不买证书（本次人裁）**：先按未签名内测，签名钩子保留；secrets 为空时保持未签名、不阻断其它验证。安装说明与证据 MUST 写「首次安装需在 SmartScreen 点『更多信息 → 仍要运行』」；**公开发布前 MUST 先定 publisher 身份再签名并保持稳定**，否则既有更新链可能因 NSIS 的 `publisherName` 校验对不上而断掉。
 - **平台策略**：Windows NSIS 与 Linux AppImage 全自动（后台下载、重启生效、差分、进度、失败回退）；macOS 走降级通道（下载 dmg、提示手动覆盖，需在「系统设置 → 隐私与安全性」放行），签名/公证钩子保留，证书到位后可切回全自动。
@@ -35,4 +35,4 @@
 
 - 未签名包自更新没有发布者校验，只有 feed 的 sha512；feed 被篡改即可替换应用。内测期接受，签名就位后由 C3 钩子收紧。
 - 更新元数据（`latest*.yml`）与实际产物必须同源：workflow 从同一次构建上传，tag 带短 SHA，避免「tag 指向别处」。
-- Linux 上 `autoInstallOnAppQuit` 会同步启动新 AppImage 阻塞退出（`AppImageUpdater.doInstall` 的 else 分支），因此该开关在 Linux 关闭、只保留显式「重启并安装」；Windows/macOS 保持开启。这是对 electron-updater 默认行为的显式偏离，记录在 design。
+- Linux 上若开启 `autoInstallOnAppQuit`，会在退出时同步启动新 AppImage 阻塞退出（`AppImageUpdater.doInstall` 的 else 分支）；本 change 三平台一律 `autoInstallOnAppQuit = false`、`autoDownload = false`（见 design §6），安装只经显式「重启并安装」。这是对 electron-updater 默认行为的显式偏离，记录在 design。
