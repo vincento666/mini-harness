@@ -58,6 +58,30 @@
 
 ## ADDED Requirements
 
+### Requirement: 内置技能随包发布
+
+harness SHALL 在包内 `src/mini_harness/builtin_skills/` 下随包发布内置技能，当前为 `skill-creator`（创作/校验/打包技能的元技能）。内置技能 SHALL 与其它层走同一条发现路径、同一条同名裁决与同一条启用开关：rank 600（最低），来源标 `bundled`，项目级与用户级同名技能 SHALL 胜出；禁用后 SHALL NOT 进入目录消息、`skill` 工具与命令面。内置技能目录里的 `scripts/` SHALL NOT 被递归发现（只认 `<name>/SKILL.md`），脚本 SHALL 只依赖标准库（`yaml` 可选）并在 harness 进程外直跑；这些脚本 MUST NOT 参与覆盖率统计（它们是技能资产，不是 harness 执行面），但 SHALL 通过 ruff 与 `mypy --strict`。
+
+#### Scenario: 内置层出现在清单里
+
+- **WHEN** 一个既没有项目技能也没有用户技能的目录里发现技能
+- **THEN** 清单里有 `skill-creator`，`rank == 600`、`source == "bundled"`、`path` 落在包内 `builtin_skills/skill-creator/SKILL.md`，描述非空
+
+#### Scenario: 同名时项目技能仍然胜出
+
+- **WHEN** 项目里放一个名为 `skill-creator` 的技能
+- **THEN** 清单里只有一个 `skill-creator`，`rank == 100`、`source == "project"`
+
+#### Scenario: 内置技能可以被禁用
+
+- **WHEN** `skills.json` 的 `disabled` 含 `skill-creator`
+- **THEN** 目录快照为空，`get("skill-creator")` 为 `None`
+
+#### Scenario: 脚本不被递归成技能
+
+- **WHEN** 内置技能目录下有 `scripts/*.py`
+- **THEN** 它们不出现在清单里，也不产生「目录里没有 SKILL.md」之外的告警
+
 ### Requirement: 坏技能文件只告警并跳过
 
 单个技能文件的任何结构问题（缺 `name`、缺 `description`、名字不合规、frontmatter 未闭合、策略值非法、读取失败）SHALL 记一条 warning（文本含该文件路径与原因）并跳过该条目；发现 SHALL 继续处理同一根下的其它条目，会话 SHALL 照常启动。MUST NOT 因单个坏文件抛出异常、退出非零或让 `session/start` 失败。根目录本身不可读 SHALL 只把发现标记为不完整（见「发现完整性」）。

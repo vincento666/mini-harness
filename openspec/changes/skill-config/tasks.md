@@ -35,9 +35,24 @@
 - [x] 5.3 红：判据「重新扫描重发 GET；空列表显示空态」→ 绿：`loadSkills` + 空态
 - [x] 5.4 红：判据「设置里出现技能 tab，未选中时不发请求」→ 绿：`SettingsPanel` 加 tab 与挂载（既有段零改动）
 
-## 6. 收尾（固定四项）
+## 6. 内置 skill-creator（③④）
 
-- [ ] 6.1 真实端点验收：宿主起真实进程，`GET /skills` → `PATCH` → 新会话目录消息里确实少一个技能（记录到 `docs/verification/skill-config-real-endpoint.md`）
-- [ ] 6.2 UAT 验收：独立代理按 `docs/verification/skill-config-uat.md` 跑并独立判决
-- [ ] 6.3 变异测试一轮：至少 6 条，逐条记录到 `docs/verification/skill-config-mutation.md`
-- [ ] 6.4 Learning Gate：把可复用教训写进 `docs/lessons.md` 收件箱，或写 `NO-PROMOTION`
+- [x] 6.1 红：判据「内置层出现在清单里：`rank == 600`、`source == bundled`、路径在包内」→ 绿：把技能落进 `src/mini_harness/builtin_skills/skill-creator/`
+- [x] 6.2 红：判据「同名时项目技能仍胜出」「同名只出现一次」→ 绿：零改动（既有裁决已是项目 > 用户 > 内置）
+- [x] 6.3 红：判据「内置技能可以被禁用」→ 绿：零改动（开关按名字过滤，不分层）
+- [x] 6.4 绿：包内 `scripts/` 修到 ruff + `mypy --strict` 干净；覆盖率 `omit` 记在 `pyproject.toml` 并写明理由
+
+## 7. 技能管理缺口（⑥ + vitest）
+
+- [x] 7.1 红：判据「`GET /skills` 带 `layer`，内置项为 `bundled`」→ 绿：`_skill_entry` 加 `layer`
+- [x] 7.2 红：判据「详情回剥掉 frontmatter 的正文 + 未知名字 404」→ 绿：`GET /skills/{name}`
+- [x] 7.3 红：判据「导入合法包落进用户层 / 重名 409 / 越界 400 / 不合格回滚 400 / 非 zip 400」→ 绿：`POST /skills/import` + `_archive_files`
+- [x] 7.4 红：壳判据「层徽标」「详情按需拉且缓存」「导入发一次 POST 并插行」→ 绿：`SkillsSettings` + `importSkill`
+
+## 8. 收尾（固定四项）
+
+- [ ] 8.1 真实端点验收：宿主起真实进程，`GET /skills` → `PATCH` → 新会话目录消息里确实少一个技能（记录到 `docs/verification/skill-config-real-endpoint.md`）
+- [ ] 8.2 UAT 验收：独立代理按 `docs/verification/skill-config-uat.md` 跑并独立判决
+- [ ] 8.3 变异测试一轮：至少 6 条，逐条记录到 `docs/verification/skill-config-mutation.md`
+- [ ] 8.4 Learning Gate：把可复用教训写进 `docs/lessons.md` 收件箱，或写 `NO-PROMOTION`
+
