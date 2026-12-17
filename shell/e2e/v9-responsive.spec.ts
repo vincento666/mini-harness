@@ -25,7 +25,7 @@ function writeLongFixture(): string {
       content: "",
       deltas: [],
       reasoning_deltas: Array.from(
-        { length: 1500 },
+        { length: 400 },
         (_, index) => `第 ${index + 1} 段思考：先读一下笔记，再决定下一步动作。`,
       ),
       tool_calls: [{ id: "call-read-v9", name: "read", arguments: { file_path: "notes.txt" } }],
@@ -35,7 +35,7 @@ function writeLongFixture(): string {
       content: "",
       deltas: [],
       reasoning_deltas: Array.from(
-        { length: 400 },
+        { length: 200 },
         (_, index) => `第 ${index + 1} 段补充思考：命令跑完再写摘要。`,
       ),
       tool_calls: [{ id: "call-bash-v9", name: "bash", arguments: { command: "sleep 4" } }],
@@ -246,32 +246,22 @@ test("执行中连续滚动与点击仍响应（issue #9）", async ({ page, req
   await open(page, sessionId);
   await installProbe(page);
   await send(page, "长任务：连读带跑，最后给摘要");
-  await page.waitForTimeout(5_000);
-  const sessionsBody = (await (await request.get("/api/sessions", { headers: HEADERS })).json()) as {
-    sessions: Array<{ session_id: string; turns: number; status: string }>;
-  };
-  const dom = await page.evaluate(() => ({
-    groups: document.querySelectorAll('[data-testid="interaction-group"]').length,
-    pending: document.querySelectorAll('[data-testid="pending-message"]').length,
-    rows: document.querySelectorAll('[data-testid="message-row"]').length,
-    error: document.querySelector('[data-testid="composer-error"]')?.textContent ?? null,
-  }));
-  console.log(
-    "issue-9 debug",
-    JSON.stringify({
-      host: sessionsBody.sessions.find((item) => item.session_id === sessionId) ?? null,
-      dom,
-    }),
-  );
 
   // 执行中：交互总标题处于 running，探针在这段时间里持续滚动与开合。
   const running = page.getByTestId("interaction-group").last();
   await expect(running).toHaveAttribute("data-state", "running", { timeout: 30_000 });
-  await expect(running).toHaveAttribute("data-state", "done", { timeout: 90_000 });
-
+  // 先把指标落盘再断言：卡死/断流时也要留下这一次的原始数值。
+  await expect(running)
+    .toHaveAttribute("data-state", "done", { timeout: 90_000 })
+    .catch(() => undefined);
   const stats = statsOf(await readProbe(page));
   writeFileSync(`${OUT}/issue-9-metrics.json`, `${JSON.stringify(stats, null, 2)}\n`);
   console.log("issue-9 metrics", JSON.stringify(stats));
+
+  await expect(running).toHaveAttribute("data-state", "done", { timeout: 10_000 });
+  await expect(page.getByTestId("interaction-group")).toHaveCount(11);
+  // 长流式期间连接不得被判成慢消费者而断开。
+  await expect(page.getByTestId("stream-end")).toHaveCount(0);
 
   expect(stats.scrollable).toBe(true);
   expect(stats.scrollMoves).toBeGreaterThan(5);

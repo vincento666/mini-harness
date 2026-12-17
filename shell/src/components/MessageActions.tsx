@@ -14,7 +14,7 @@ export default function MessageActions({ text, seq, onJump }: MessageActionsProp
     void Promise.resolve(navigator.clipboard?.writeText(text)).then(() => setCopied(true));
   };
   return (
-    <div data-testid="message-actions" className="mt-1 flex items-center gap-1">
+    <div data-testid="message-actions" className="message-actions">
       <IconButton
         dense
         testId="message-copy"

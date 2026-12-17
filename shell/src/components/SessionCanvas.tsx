@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { deriveFileChanges } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
@@ -62,10 +62,17 @@ export default function SessionCanvas() {
   const setReplaySpeed = useAppStore((state) => state.setReplaySpeed);
   const selectTool = useAppStore((state) => state.selectTool);
   const showCodes = useAppStore((state) => state.settings.display.showCodes);
-  const shownRecords = replay.active
-    ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
-    : projection.records;
-  const view = visibleCanvas({ ...projection, records: shownRecords }, baseline);
+  const shownRecords = useMemo(
+    () =>
+      replay.active
+        ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
+        : projection.records,
+    [replay.active, replay.cursor, projection.records],
+  );
+  const view = useMemo(
+    () => visibleCanvas({ ...projection, records: shownRecords }, baseline),
+    [projection, shownRecords, baseline],
+  );
   const interactions = useMemo(
     () => (view.source === "projection" ? deriveInteractions(shownRecords) : []),
     [view.source, shownRecords],
@@ -152,16 +159,23 @@ export default function SessionCanvas() {
       return next;
     });
   };
-  const entries = groupCanvas(view.rows, openTurns, openSteps);
+  const entries = useMemo(
+    () => groupCanvas(view.rows, openTurns, openSteps),
+    [view.rows, openTurns, openSteps],
+  );
   // 子行与步骤标题由各自的父容器渲染，不进交互分段。
-  const segments = segmentInteractions(
-    entries.filter(
-      (entry) =>
-        entry.kind !== "group-child" &&
-        entry.kind !== "step-child" &&
-        entry.kind !== "step-footer",
-    ),
-    interactions,
+  const segments = useMemo(
+    () =>
+      segmentInteractions(
+        entries.filter(
+          (entry) =>
+            entry.kind !== "group-child" &&
+            entry.kind !== "step-child" &&
+            entry.kind !== "step-footer",
+        ),
+        interactions,
+      ),
+    [entries, interactions],
   );
   const toggleTurn = (turn: number) => {
     setOpenTurns((current) => {
@@ -181,34 +195,41 @@ export default function SessionCanvas() {
   };
   const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
   const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
-  const fencesByCall = new Map<string, typeof fences>();
-  const orphanFences: typeof fences = [];
-  for (const fence of fences) {
-    if (fence.callId === null) {
-      orphanFences.push(fence);
-      continue;
+  // 围栏归属与游离判定都只跟记录走：不随每秒时钟或 composer 状态重算。
+  const { fencesByCall, detachedFences } = useMemo(() => {
+    const byCall = new Map<string, typeof fences>();
+    const callIds = new Set<string>();
+    for (const record of projection.records) {
+      if (record.type === "tool/call" && typeof record.payload.tool_call_id === "string") {
+        callIds.add(record.payload.tool_call_id);
+      }
     }
-    const bucket = fencesByCall.get(fence.callId) ?? [];
-    bucket.push(fence);
-    fencesByCall.set(fence.callId, bucket);
-  }
-  const openFile = (path: string, line: number | null) => {
-    setActiveFile({ path, line });
-    openRightRail("file");
-  };
-  const knownCallIds = new Set(
-    projection.records.flatMap((record) =>
-      record.type === "tool/call" && typeof record.payload.tool_call_id === "string"
-        ? [record.payload.tool_call_id]
-        : [],
-    ),
-  );
-  // 只有「没有配对的工具卡」才算游离围栏；被轮折叠收起的过程行不是游离。
-  const detachedFences = fences.filter(
-    (fence) => fence.callId === null || !knownCallIds.has(fence.callId),
+    for (const fence of fences) {
+      if (fence.callId === null) continue;
+      const bucket = byCall.get(fence.callId) ?? [];
+      bucket.push(fence);
+      byCall.set(fence.callId, bucket);
+    }
+    // 只有「没有配对的工具卡」才算游离围栏；被轮折叠收起的过程行不是游离。
+    return {
+      fencesByCall: byCall,
+      detachedFences: fences.filter(
+        (fence) => fence.callId === null || !callIds.has(fence.callId),
+      ),
+    };
+  }, [fences, projection.records]);
+  const openFile = useCallback(
+    (path: string, line: number | null) => {
+      setActiveFile({ path, line });
+      openRightRail("file");
+    },
+    [setActiveFile, openRightRail],
   );
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
-  const phase = derivePhase(projection.records, decidedApprovals);
+  const phase = useMemo(
+    () => derivePhase(projection.records, decidedApprovals),
+    [projection.records, decidedApprovals],
+  );
   const tab = useAppStore((state) => state.canvasTab);
   const setTab = useAppStore((state) => state.setCanvasTab);
   const [focusSeq, setFocusSeq] = useState<number | null>(null);

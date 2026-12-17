@@ -7,7 +7,7 @@ import type { EventRecord, Frame } from "../core/events";
 import { attentionEvents, attentionSnapshot, type AttentionSnapshot } from "../core/notify";
 import { reconcilePending, type PendingMessage } from "../core/pending";
 import type { ApprovalMode, PermissionAxes, SandboxLevel } from "../core/permission";
-import { initialProjection, reduce, type ProjectionState } from "../core/reduce";
+import { initialProjection, reduceMany, type ProjectionState } from "../core/reduce";
 import { snapshotRows, type Baseline } from "../core/transcript";
 import {
   classifyCreateError,
@@ -118,6 +118,51 @@ function stopStream(): void {
   activeStream = null;
   stopClock?.();
   stopClock = null;
+  discardQueuedFrames();
+}
+
+/**
+ * 流式帧合并（UAT-Bug9）：一次长思考会落下成百上千条 `assistant/chunk`，
+ * 逐帧落投影会让画布每来一条就整棵重算、整表重渲，主线程被钉死。
+ * 这里先把帧攒起来，按动画帧（浏览器）或立即（无 rAF 的测试环境）合批落一次。
+ */
+let frameQueue: Frame[] = [];
+let frameQueueOwner: AbortController | null = null;
+let frameFlushHandle: number | null = null;
+
+function runFrameFlush(): void {
+  frameFlushHandle = null;
+  const frames = frameQueue;
+  frameQueue = [];
+  if (frames.length > 0) useAppStore.getState().applyFrames(frames);
+}
+
+function scheduleFrameFlush(): void {
+  if (frameFlushHandle !== null) return;
+  if (typeof requestAnimationFrame !== "function") {
+    runFrameFlush();
+    return;
+  }
+  frameFlushHandle = requestAnimationFrame(runFrameFlush);
+}
+
+function enqueueFrame(owner: AbortController, frame: Frame): void {
+  if (frameQueueOwner !== owner) {
+    frameQueue = [];
+    frameQueueOwner = owner;
+  }
+  frameQueue.push(frame);
+  scheduleFrameFlush();
+}
+
+/** 换会话/断流：队列里属于旧连接的帧一律作废，不得落到新会话的投影上。 */
+function discardQueuedFrames(): void {
+  if (frameFlushHandle !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(frameFlushHandle);
+  }
+  frameFlushHandle = null;
+  frameQueue = [];
+  frameQueueOwner = null;
 }
 
 /** 主会话区三个页签：标题栏（画布外）与画布共用同一份状态。 */
@@ -240,6 +285,7 @@ interface AppState {
   decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
   answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
   applyFrame: (frame: Frame) => void;
+  applyFrames: (frames: readonly Frame[]) => void;
   toggleRightRail: () => void;
   openRightRail: (tab: RightRailTab) => void;
   setRightRailTab: (tab: RightRailTab) => void;
@@ -262,10 +308,13 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ connection: initialConnection });
 
     const onFrame = (frame: Frame) => {
-      if (!controller.signal.aborted) get().applyFrame(frame);
+      if (!controller.signal.aborted) enqueueFrame(controller, frame);
     };
     const onConnection = (connection: ConnectionState) => {
-      if (!controller.signal.aborted) set({ connection });
+      if (controller.signal.aborted) return;
+      // 终态前把队列里剩下的帧落下去，别让最后几条记录留在缓冲里。
+      if (connection.status === "ended") runFrameFlush();
+      set({ connection });
     };
     const onUnauthorized = () => {
       stopStream();
@@ -1213,10 +1262,15 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   applyFrame(frame) {
-    const beforeRecords = get().projection.records;
-    const projection = reduce(get().projection, frame);
-    if (projection === get().projection) return;
-    const closed = frame.type === "turn/end";
+    get().applyFrames([frame]);
+  },
+
+  applyFrames(frames) {
+    if (frames.length === 0) return;
+    const before = get().projection;
+    const projection = reduceMany(before, frames);
+    if (projection === before) return;
+    const closed = frames.some((frame) => frame.type === "turn/end");
     set({
       projection,
       pending: reconcilePending(get().pending, projection.records),
@@ -1225,7 +1279,7 @@ export const useAppStore = create<AppState>((set, get) => {
       // 「上一条还在跑」是上一轮的瞬时结论：轮一收尾就作废，不能留成常驻错误。
       composerError: closed ? null : get().composerError,
     });
-    maybeNotify(frame, beforeRecords);
+    for (const frame of frames) maybeNotify(frame, before.records);
   },
 
   toggleRightRail() {

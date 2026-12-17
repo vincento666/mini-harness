@@ -49,6 +49,14 @@
 - [x] B2 composer 工作区切换：chip 列出分组（含未分组与原生目录选择器）；门户里选中即新会话落点，会话内切换 = 在该工作区新开一个会话（宿主工作区在建会话时固定）；设置「默认工作目录」补原生目录选择器
 - [x] B13 会话内切模型：模型菜单合并宿主侧 `providers`（设置里加过的服务）与本地档案，切换体带 `provider/model/base_url`；**跨 provider 的密钥注入需要宿主在 `/sessions/{id}/model` 接 `provider_id`（本轮不改内核，记缺口）**
 
+## UAT-0.1.5 反馈（issue #9 + 两处对齐）
+
+- [x] C9 执行中界面卡死（GitHub issue #9）：SSE 帧按动画帧合批落投影（`core/reduce.ts` 的 `reduceMany` + store 帧队列），画布派生全部 `useMemo`（`transcript`/交互/分组/围栏/文件/相位/目标），`MarkdownText` 变 `memo`，窗口 resize 按帧合并；`v9-responsive` E2E 钉帧间隔与长任务
+- [x] C9-E2E `shell/e2e/v9-responsive.spec.ts`：10 轮历史 + 400/200 段思考 + 200 段正文的长流式，执行中每 120ms 滚动一次并点开合总标题；判据 `maxGap < 250ms`、`gapsOver200 ≤ 2`、`maxLongTask < 250ms`、无慢消费者断流
+- [x] C9-证据 `docs/verification/interaction-summary-collapse/issue-9-{before,after}.json`（修复前 766.6ms/3 次超 200ms/4 条长任务 1612ms；修复后 33.3ms/0/0）
+- [x] C10 交互总标题收起态对齐 dsh：整行 32px、左右内边距 8px、标题 13/20、指标 12/16 右对齐、箭头贴右端、整行 hover 升色 + 淡底（去掉标题下划线）
+- [x] C11 用户气泡动作对齐 dsh：动作在气泡下方 4px、用户侧右对齐、22×22 图标按钮 hover 底色；`v10-align` E2E 用 computed style 钉几何与字阶，并出 1440/1024/720 截图
+
 ## 收尾（change 末尾固定）
 
 - [ ] 5.1 真实端点验收：本 change 只改壳，未跑真实端点会话（宿主 `src/` 零改动）；待与 UAT 一起补

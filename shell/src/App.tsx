@@ -104,10 +104,21 @@ export default function App() {
   }, [layout]);
 
   // 窗口变窄时同一条夹取规则兜底，避免主会话区被挤没。
+  // resize 事件比动画帧密得多：按帧合并一次夹取，拖窗口时不再每个事件都重排三栏（UAT-Bug9）。
   useEffect(() => {
-    const onResize = () => setLayout((current) => clampLayout(current, window.innerWidth));
+    let handle: number | null = null;
+    const onResize = () => {
+      if (handle !== null) return;
+      handle = requestAnimationFrame(() => {
+        handle = null;
+        setLayout((current) => clampLayout(current, window.innerWidth));
+      });
+    };
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      if (handle !== null) cancelAnimationFrame(handle);
+    };
   }, []);
 
   function beginResize(side: "sidebar" | "rail") {

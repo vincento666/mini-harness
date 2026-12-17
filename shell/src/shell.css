@@ -968,6 +968,30 @@ a {
   color: rgb(var(--label-primary));
 }
 
+/* 消息动作：跟在气泡/正文下方（不贴右侧、不漂在行中间），小图标 + 悬停底色。 */
+.msg-row .message-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 0 2px;
+}
+
+.msg-row.user .message-actions {
+  justify-content: flex-end;
+}
+
+.msg-row .message-actions button {
+  width: 22px;
+  height: 22px;
+  color: rgb(var(--label-caption));
+}
+
+.msg-row .message-actions button:hover {
+  background: rgb(var(--surface-hover) / 0.9);
+  color: rgb(var(--label-primary));
+}
+
 .turn {
   display: flex;
   flex-direction: column;
@@ -1238,10 +1262,32 @@ a {
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 24px;
-  padding: 2px 0;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
   color: rgb(var(--label-tertiary));
   text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+/* 悬停只升色 + 一层很淡的底：整行都可开合，给一个可点的反馈，不画边框。 */
+.interaction-head:hover,
+.interaction-head:focus-within {
+  background: rgb(var(--surface-hover) / 0.55);
+  color: rgb(var(--label-secondary));
+}
+
+.interaction-head:hover .interaction-title,
+.interaction-head:focus-within .interaction-title {
+  color: rgb(var(--label-primary));
+}
+
+.interaction-head:hover .turn-chev,
+.interaction-head:focus-within .turn-chev {
+  color: rgb(var(--label-secondary));
 }
 
 .interaction-mark {
@@ -1275,10 +1321,9 @@ a {
 }
 
 .interaction-title:hover {
+  /* 整行 hover 已经给了反馈：标题不再单独画下划线（对齐 dsh 的行内悬停）。 */
   background-image: none;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--border-l3);
+  text-decoration: none;
 }
 
 .interaction-title:focus-visible {
@@ -1320,7 +1365,7 @@ a {
   gap: 2px 6px;
   min-width: 0;
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   color: rgb(var(--label-caption));
   font-variant-numeric: tabular-nums;
@@ -1329,6 +1374,11 @@ a {
 .interaction-metric + .interaction-metric::before {
   content: "· ";
   color: rgb(var(--label-tertiary));
+}
+
+/* 总标题右端的小箭头贴近指标，不要用轮标题那 18px 的间距。 */
+.interaction-head .turn-chev {
+  margin-left: 8px;
 }
 
 .interaction-body {
