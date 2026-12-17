@@ -31,7 +31,8 @@ const SECTIONS = [
   ['Artifacts', '产物'],
 ]
 
-const NEEDS_SHA = /[（(][0-9a-f]{7,40}[）)]/
+// 生成器写的是 `（`abc1234`）`：括号里包着反引号，正则必须容得下，否则门禁误杀自己生成的正文。
+const NEEDS_SHA = /[（(]`?[0-9a-f]{7,40}`?[）)]/
 
 function parseArgs(argv) {
   const out = { range: 'HEAD', artifacts: '', annotations: '', checks: '', knownIssues: 'docs/release/known-issues.md' }
