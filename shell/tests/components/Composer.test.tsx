@@ -625,3 +625,82 @@ describe("Composer 输入卡与底行", () => {
     expect(bar.compareDocumentPosition(usageBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe("执行态与工作区/模型菜单（UAT-B2/B5/B13）", () => {
+  afterEach(cleanup);
+
+  it("上边框流光只在执行中挂 data-running", () => {
+    ready([event(0, "session/start", {}), event(1, "turn/start", { turn_id: "t1" })]);
+    render(<Composer />);
+    expect(screen.getByTestId("composer-card")).toHaveAttribute("data-running", "true");
+
+    cleanup();
+    const session = useAppStore.getState().sessions[0]!;
+    useAppStore.setState({ sessions: [{ ...session, status: "idle" }] });
+    render(<Composer />);
+    expect(screen.getByTestId("composer-card")).not.toHaveAttribute("data-running");
+  });
+
+  it("门户里选分组：下一条消息就建在该工作区", () => {
+    ready([]);
+    useAppStore.setState({
+      currentSessionId: null,
+      projection: { ...initialProjection, records: [], lastSeq: -1 },
+      workspaceState: {
+        version: 1,
+        workspaces: [
+          {
+            id: "w1",
+            path: "/tmp/demo",
+            title: "演示",
+            defaults: { preset: "standard" },
+            createdAt: "2026-12-17T00:00:00Z",
+          },
+        ],
+        order: ["w1"],
+      },
+      selectedWorkspaceId: null,
+    });
+    render(<Composer />);
+    expect(screen.getByTestId("workspace-label")).toHaveTextContent("默认目录");
+
+    fireEvent.click(screen.getByTestId("workspace-select"));
+    fireEvent.click(screen.getByTestId("workspace-option"));
+    expect(useAppStore.getState().workspaceState.lastSelectedWorkspaceId).toBe("w1");
+  });
+
+  it("设置里加过的宿主 provider 出现在模型菜单并可切换", () => {
+    ready([event(0, "session/start", { provider: "mock" })]);
+    const original = useAppStore.getState().switchModel;
+    const switchModel = vi.fn().mockResolvedValue("ok");
+    useAppStore.setState({
+      switchModel,
+      providers: [
+        {
+          id: "p1",
+          mode: "preset",
+          preset: "deepseek",
+          provider: "deepseek",
+          base_url: "https://api.deepseek.com",
+          model: "deepseek-chat",
+          proxy: "",
+          has_token: true,
+          default: true,
+        },
+      ],
+    });
+    render(<Composer />);
+
+    fireEvent.click(screen.getByTestId("model-select"));
+    const option = screen.getByTestId("model-option");
+    expect(option).toHaveAttribute("data-key", "provider:p1");
+    expect(option).toHaveTextContent("deepseek/deepseek-chat");
+    fireEvent.click(option);
+    expect(switchModel).toHaveBeenCalledWith({
+      provider: "deepseek",
+      model: "deepseek-chat",
+      base_url: "https://api.deepseek.com",
+    });
+    useAppStore.setState({ switchModel: original });
+  });
+});

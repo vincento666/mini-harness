@@ -39,7 +39,7 @@ export default function InteractionGroup({
       data-testid="interaction-group"
       data-index={view.index}
       data-state={state}
-      className={`interaction${open ? " is-open" : ""}`}
+      className={`interaction${open ? " is-open" : ""}${view.running ? " sweep-host" : ""}`}
       onKeyDown={onKeyDown}
     >
       <div

@@ -244,6 +244,30 @@ describe("App 主题施加", () => {
     useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), phase: "checking" });
   });
 
+  it("设置里的默认工作目录也能用原生目录选择器（UAT-B2）", async () => {
+    const pickDirectory = vi.fn(() => Promise.resolve("/home/u/projects/demo"));
+    (window as unknown as { minihnsDesktop?: unknown }).minihnsDesktop = { pickDirectory };
+    useAppStore.setState({ settings: settingsWith(), health: null });
+    try {
+      render(<SettingsPanel />);
+      fireEvent.click(screen.getByTestId("defaults-workspace-pick"));
+      await waitFor(() =>
+        expect(screen.getByTestId("defaults-workspace")).toHaveValue(
+          "/home/u/projects/demo",
+        ),
+      );
+      expect(pickDirectory).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (window as unknown as { minihnsDesktop?: unknown }).minihnsDesktop;
+    }
+
+    // 浏览器里没有桥：只保留手填输入框。
+    cleanup();
+    render(<SettingsPanel />);
+    expect(screen.queryByTestId("defaults-workspace-pick")).toBeNull();
+    expect(screen.getByTestId("defaults-workspace")).toBeInTheDocument();
+  });
+
   it("设置变化即时施加到根元素且不发请求", async () => {
     const request = vi.fn();
     vi.stubGlobal("fetch", request);

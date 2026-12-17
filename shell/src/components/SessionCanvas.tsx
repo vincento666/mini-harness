@@ -102,6 +102,8 @@ export default function SessionCanvas() {
       if (action === "open") {
         if (pending !== undefined) clearTimeout(pending);
         collapseTimers.current.delete(item.index);
+        // 新一轮开跑：上一次的手动定调作废，收口时仍按默认折叠。
+        manualInteractions.current.delete(item.index);
         opened.push(item.index);
       } else if (action === "defer") {
         // 收口不当场折叠：先保持展开，500ms 后（或目标完成）再收起。
@@ -141,7 +143,9 @@ export default function SessionCanvas() {
   const interactionOpen = (item: InteractionView): boolean =>
     openInteractions.get(item.index) ?? item.running;
   const toggleInteraction = (item: InteractionView) => {
-    manualInteractions.current.add(item.index);
+    // 运行中的开合只是「看一眼过程」，不算定调：收口时仍自动收起（UAT-B4）。
+    // 结束后的开合才是用户的选择，grace 定时器不再覆盖它。
+    if (!item.running) manualInteractions.current.add(item.index);
     setOpenInteractions((current) => {
       const next = new Map(current);
       next.set(item.index, !(current.get(item.index) ?? item.running));

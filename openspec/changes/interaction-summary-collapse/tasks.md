@@ -38,6 +38,17 @@
 - [x] A6 会话目录改 `~/.mini-harness`：`scripts/portable/start.sh|cmd` 认 `MINIHNS_HOME` 覆盖，Electron `serviceEnv()` 传主目录；`desktop/test/runtime.test.mjs` 钉 `homeDataDir`
 - [x] A0 文档自相矛盾三处：proposal 非目标、design 层级图、verification README 的「step 级标题层未做」
 
+## UAT-B UI 细节（0.1.1 UAT 反馈 B 组）
+
+- [x] B5 composer 上边框流光：idle 只有静态细线（`data-running` 缺省），执行中才跑 `brand-flow 4.6s`（原型 7s 的 1.5x）；减少动效下停播
+- [x] B3 相位与当前执行标题流光：轮标题、正在执行的步骤标题、交互总标题都消费同一个 `--sweep-phase` 时钟，自身不声明 `animation`
+- [x] B4 单回合结束自动折叠：运行中手动开合不再钉死收口折叠（只有结束后开合才算定调）；`v5-interaction` E2E 在真实宿主会话里开合后等 500ms grace 仍收起
+- [x] B9 思考行：标题图标改大脑（不再用木棉），展开体 `overflow-wrap: anywhere` + 横向隐藏，长行不溢出
+- [x] B12a 事件行右侧展开/折叠箭头（`event-chevron`，`aria-expanded` 同步）
+- [x] B12b 交付物卡片移到总结正文末尾：`splitSegment` 先从过程里摘出 `artifact` 行、再认最终总结，卡片排在总结之后且收起态可见；卡片改独立样式（图标 + 标题 + 路径 + 查看）
+- [x] B2 composer 工作区切换：chip 列出分组（含未分组与原生目录选择器）；门户里选中即新会话落点，会话内切换 = 在该工作区新开一个会话（宿主工作区在建会话时固定）；设置「默认工作目录」补原生目录选择器
+- [x] B13 会话内切模型：模型菜单合并宿主侧 `providers`（设置里加过的服务）与本地档案，切换体带 `provider/model/base_url`；**跨 provider 的密钥注入需要宿主在 `/sessions/{id}/model` 接 `provider_id`（本轮不改内核，记缺口）**
+
 ## 收尾（change 末尾固定）
 
 - [ ] 5.1 真实端点验收：本 change 只改壳，未跑真实端点会话（宿主 `src/` 零改动）；待与 UAT 一起补

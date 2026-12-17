@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { formatElapsed } from "../core/elapsed";
 import { usePhaseClock } from "./usePhaseClock";
-import KapokIcon from "./KapokIcon";
+import Icon from "./icons";
 import ProcessRow from "./ProcessRow";
 
 function lines(text: string): string[] {
@@ -31,7 +31,7 @@ interface ReasoningRowProps {
 
 /**
  * 思考行三段式：流式跟随最新非空行，展开后停止跟随，定稿后回到首行摘要。
- * 运行中标题带客户端计时（锚在首次见到该行时），图标是木棉。
+ * 运行中标题带客户端计时（锚在首次见到该行时），图标用大脑（UAT-B9）。
  */
 export default function ReasoningRow({ text, running, seq, nowMs, live }: ReasoningRowProps) {
   const [expanded, setExpanded] = useState(false);
@@ -51,7 +51,7 @@ export default function ReasoningRow({ text, running, seq, nowMs, live }: Reason
     <ProcessRow
       testId="reasoning-row"
       data={{ running, seq }}
-      icon={<KapokIcon running={running} />}
+      icon={<Icon name="brain" size={16} />}
       iconKind="reasoning"
       live={running}
       toggleLabel={expanded ? "收起思考过程" : "展开思考过程"}
@@ -84,7 +84,9 @@ export default function ReasoningRow({ text, running, seq, nowMs, live }: Reason
         </>
       }
     >
-      <div className="max-h-[141px] overflow-y-auto whitespace-pre-wrap text-xs">{text}</div>
+      <div className="max-h-[141px] overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words text-xs [overflow-wrap:anywhere]">
+        {text}
+      </div>
     </ProcessRow>
   );
 }

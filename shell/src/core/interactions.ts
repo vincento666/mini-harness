@@ -223,6 +223,18 @@ function seqOf(entry: CanvasEntry): number | null {
   }
 }
 
+function takeArtifacts(segment: InteractionSegment): CanvasEntry[] {
+  const artifacts: CanvasEntry[] = [];
+  segment.body = segment.body.filter((entry) => {
+    if (entry.kind === "row" && entry.row.kind === "artifact") {
+      artifacts.push(entry);
+      return false;
+    }
+    return true;
+  });
+  return artifacts;
+}
+
 function splitSegment(segment: InteractionSegment): void {
   if (segment.view === null) {
     segment.before = segment.body;
@@ -249,6 +261,9 @@ function splitSegment(segment: InteractionSegment): void {
     segment.status = `没有最终总结：本轮以「${stopLabelOf(segment.view.stopReason)}」收口`;
     return;
   }
+  // 交付物卡片跟在总结正文末尾（UAT-B12b）：先从过程里摘出来，再认哪条是总结，
+  // 免得「先出正文后出卡片」时把卡片误当成本轮最后一条正文。
+  const artifacts = takeArtifacts(segment);
   const tail = segment.body[segment.body.length - 1];
   if (
     tail !== undefined &&
@@ -258,6 +273,7 @@ function splitSegment(segment: InteractionSegment): void {
   ) {
     segment.after.push(segment.body.pop() as CanvasEntry);
   }
+  segment.after.push(...artifacts);
 }
 
 /** 落盘 `turn/end` 之后等这么久再自动折叠：目标续轮会在这期间再开 `turn/start`。 */

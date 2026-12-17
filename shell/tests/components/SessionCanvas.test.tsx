@@ -167,6 +167,42 @@ describe("SessionCanvas", () => {
     vi.useRealTimers();
   });
 
+  it("运行中手动开合过总标题，收口后仍按默认收起（UAT-B4）", () => {
+    vi.useFakeTimers();
+    const records = [
+      record("turn/start", 0, {}),
+      record("user/message", 1, { source: { kind: "user" }, content: "问题" }),
+      record("step/start", 2, {}),
+    ];
+    mount(records);
+    const title = () => screen.getByTestId("interaction-title");
+    expect(title()).toHaveAttribute("aria-expanded", "true");
+
+    // 运行中开合只是「看一眼过程」，不该把收口后的自动折叠钉死。
+    fireEvent.click(title());
+    expect(title()).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(title());
+    expect(title()).toHaveAttribute("aria-expanded", "true");
+
+    act(() => {
+      useAppStore.setState({
+        projection: {
+          lastSeq: 3,
+          foldedTurns: 0,
+          records: [
+            ...records,
+            record("turn/end", 3, { steps: 1, tool_calls: 0, stop_reason: "MODEL_COMPLETED" }),
+          ],
+        },
+      });
+    });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(title()).toHaveAttribute("aria-expanded", "false");
+    vi.useRealTimers();
+  });
+
   it("轮首父行默认折叠，消息与回答仍在原处", () => {
     const records = round();
     mount(records);
