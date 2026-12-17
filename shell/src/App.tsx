@@ -58,6 +58,7 @@ export default function App() {
   const providersLoaded = useAppStore((state) => state.providersLoaded);
   const loadProviders = useAppStore((state) => state.loadProviders);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
+  const createError = useAppStore((state) => state.createError);
   const tokenInvalid = useAppStore((state) => state.tokenInvalid);
   const lastSeq = useAppStore((state) => state.projection.lastSeq);
   const following = useAppStore((state) => state.following);
@@ -316,6 +317,11 @@ export default function App() {
                 </div>
               </div>
               <p className="portal-hint">会话与文件都保留在本机 · 审批与沙箱默认开启</p>
+              {createError === null ? null : (
+                <p data-testid="portal-error" className="mt-2 text-center text-xs text-red-400">
+                  {createError}
+                </p>
+              )}
               {providerUnset ? (
                 <div className="mt-3 text-center">
                   <button

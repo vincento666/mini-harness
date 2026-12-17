@@ -237,7 +237,7 @@ export default function Composer() {
     // 门户占位：没有会话时回车先建一个（走「新建会话」同一条链路），再把这条消息发出去。
     if (currentSessionId === null) {
       if (text.startsWith("/")) return;
-      const created = await createSessionInWorkspace(null);
+      const created = await createSessionInWorkspace(null, text);
       if (!created) return;
       const result = await useAppStore.getState().sendMessage(text);
       if (result === "sent" || result === "queued") clearDraft();

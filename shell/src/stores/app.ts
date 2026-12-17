@@ -36,6 +36,7 @@ import {
   requestCommand,
   requestCreateSession,
   requestDeleteSession,
+  requestGenerateTitle,
   requestProviderModels,
   requestResume,
   requestSendMessage,
@@ -99,6 +100,8 @@ type ResumeResult = "ok" | "busy" | "not-found" | "error" | "no-session";
 let notifyBaselineSeq: number | null = null;
 /** 上一次已读的关注状态；用于对新帧做差量，避免历史重放成新通知。 */
 let attentionSeen: AttentionSnapshot | null = null;
+/** 本页由壳自己新建的会话：标题请求只替这些会话发，不给历史/外部会话添模型调用。 */
+const shellCreatedSessions = new Set<string>();
 
 /** 只有这几类 durable 帧会改变待决/轮尾，避免每个 assistant/chunk 全量重扫。 */
 const ATTENTION_FRAME_TYPES = new Set([
@@ -195,7 +198,7 @@ interface AppState {
   ) => void;
   removeWorkspace: (id: string) => void;
   selectWorkspace: (id: string | null) => void;
-  createSessionInWorkspace: (workspaceId: string | null) => Promise<boolean>;
+  createSessionInWorkspace: (workspaceId: string | null, draft?: string) => Promise<boolean>;
   bootstrap: () => Promise<void>;
   submitToken: (token: string) => Promise<void>;
   loadSessions: () => Promise<void>;
@@ -209,6 +212,8 @@ interface AppState {
   createSession: (body: CreateSessionBody) => Promise<boolean>;
   deleteSession: (sessionId: string) => Promise<boolean>;
   sendMessage: (content: string) => Promise<SendResult>;
+  /** 首条消息之后让宿主总结标题；失败静默，保留派生标题。 */
+  generateSessionTitle: (sessionId: string) => Promise<void>;
   setFollowing: (following: boolean) => void;
   requestScrollToBottom: () => void;
   setDraft: (sessionId: string, draft: { text: string; start: number; end: number }) => void;
@@ -688,6 +693,7 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ createError: null });
     try {
       const created = await requestCreateSession(body);
+      shellCreatedSessions.add(created.session_id);
       enterCreatedSession(created.session_id);
       await get().loadSessions();
       void get().loadCommands();
@@ -738,7 +744,7 @@ export const useAppStore = create<AppState>((set, get) => {
     commitWorkspaces({ ...get().workspaceState, lastSelectedWorkspaceId: id ?? undefined });
   },
 
-  async createSessionInWorkspace(workspaceId) {
+  async createSessionInWorkspace(workspaceId, draft) {
     const key = workspaceId ?? "ungrouped";
     set((state) => {
       const errors = { ...state.workspaceErrors };
@@ -757,6 +763,17 @@ export const useAppStore = create<AppState>((set, get) => {
       plan.body.provider_id !== undefined || plan.body.provider !== undefined;
     try {
       const created = await requestCreateSession(plan.body);
+      shellCreatedSessions.add(created.session_id);
+      // 门户带进来的首条消息先落成新会话的草稿：dock 里的输入卡挂载后能接着改，
+      // 发送失败也不丢人刚打的字（成功路径由 Composer 自己清草稿）。
+      if (draft !== undefined) {
+        set((state) => ({
+          drafts: {
+            ...state.drafts,
+            [created.session_id]: { text: draft, start: draft.length, end: draft.length },
+          },
+        }));
+      }
       enterCreatedSession(created.session_id);
       await get().loadSessions();
       void get().loadCommands();
@@ -835,6 +852,9 @@ export const useAppStore = create<AppState>((set, get) => {
     if (trimmed === "" || sessionId === null) return "no-session";
     set({ composerError: null });
     const baselineSeq = get().projection.lastSeq;
+    // 首条消息之后让宿主另发一次模型请求总结标题；已有轮次的会话不再打扰模型。
+    const known = get().sessions.find((entry) => entry.session_id === sessionId);
+    const firstMessage = known === undefined || known.turns === 0;
     try {
       const accepted = await requestSendMessage(sessionId, trimmed);
       set((state) => {
@@ -855,6 +875,11 @@ export const useAppStore = create<AppState>((set, get) => {
         return { pending, nextPendingId: state.nextPendingId + 1 };
       });
       void get().loadSessions();
+      // 首条消息之后让宿主另发一次模型请求总结标题；只替壳自己新建的会话发，
+      // 历史会话（已有标题）与外部建的会话不在这里添模型调用。
+      if (firstMessage && shellCreatedSessions.has(sessionId)) {
+        void get().generateSessionTitle(sessionId);
+      }
       return accepted.queued ? "queued" : "sent";
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -868,6 +893,25 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       set({ composerError: messageOf(error) });
       return "error";
+    }
+  },
+
+  async generateSessionTitle(sessionId) {
+    try {
+      const result = await requestGenerateTitle(sessionId);
+      if (!result.generated) return;
+      set((state) => ({
+        sessions: state.sessions.map((entry) =>
+          entry.session_id === sessionId ? { ...entry, title: result.title } : entry,
+        ),
+      }));
+      void get().loadSessions();
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+      }
+      // 标题失败沿用派生标题：不把技术错误抛给会话主区。
     }
   },
 

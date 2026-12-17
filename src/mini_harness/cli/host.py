@@ -65,6 +65,7 @@ from mini_harness.session.host import (
     close_session,
     create_session,
     expand_skill_command,
+    request_title,
     resolve_approval,
     resolve_question,
     resume_session,
@@ -402,6 +403,7 @@ class HostServer:
         router.add_post(SESSIONS_PATH, self._create_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/messages", self._post_message)
+        router.add_post(f"{SESSIONS_PATH}/{{session_id}}/title", self._post_title)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/model", self._post_model)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/permission", self._post_permission)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/commands", self._post_command)
@@ -818,6 +820,17 @@ class HostServer:
                 "queued": accepted.queued,
             },
             status=202,
+        )
+
+    async def _post_title(self, request: web.Request) -> web.Response:
+        """按需生成会话标题：等待模型总结（首条消息另发一次请求）；失败回落派生标题。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        await request_title(handle)
+        return web.json_response(
+            {"title": handle.view()["title"], "generated": handle.title_generated}
         )
 
     async def _post_model(self, request: web.Request) -> web.Response:

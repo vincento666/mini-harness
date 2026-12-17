@@ -24,6 +24,7 @@ import type {
   CommandResponse,
   CreateSessionBody,
   CreateSessionResponse,
+  GenerateTitleResponse,
   ProviderInput,
   ProviderList,
   ProviderModelsResponse,
@@ -119,6 +120,14 @@ export function requestSendMessage(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content }),
     },
+  );
+}
+
+/** 首条消息之后让宿主用模型总结标题；失败/超时宿主回派生标题（`generated: false`）。 */
+export function requestGenerateTitle(sessionId: string): Promise<GenerateTitleResponse> {
+  return requestJson<GenerateTitleResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/title`,
+    { method: "POST" },
   );
 }
 
