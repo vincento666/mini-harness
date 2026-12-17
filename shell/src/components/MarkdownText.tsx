@@ -1,5 +1,5 @@
 /** 正文 Markdown 渲染：节点树 → React 节点，永不注入原始标记。 */
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, memo, useMemo, type ReactNode } from "react";
 import { parseMarkdown, type Block, type Inline } from "../core/markdown";
 import CodeBlock from "./CodeBlock";
 
@@ -40,7 +40,7 @@ function renderInline(
       return (
         <code
           key={index}
-          className="rounded border-[0.5px] border-line bg-surface-hover px-[5px] font-mono text-[12px]"
+          className="rounded border-[0.5px] border-line bg-surface-hover px-[5px] font-mono text-code"
         >
           {inline.text}
         </code>
@@ -151,7 +151,7 @@ function renderBlock(
   }
 }
 
-export default function MarkdownText({ text, onOpenFile }: MarkdownTextProps) {
+export default memo(function MarkdownText({ text, onOpenFile }: MarkdownTextProps) {
   const parsed = useMemo(() => {
     try {
       return { blocks: parseMarkdown(text) };
@@ -168,4 +168,4 @@ export default function MarkdownText({ text, onOpenFile }: MarkdownTextProps) {
       {parsed.blocks.map((block) => renderBlock(block, onOpenFile))}
     </div>
   );
-}
+});

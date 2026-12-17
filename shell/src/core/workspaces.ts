@@ -29,6 +29,8 @@ export interface WorkspaceDefaults {
   max_steps?: number;
   window?: number;
   reserve?: number;
+  /** 工具联网权限：缺键即开启。 */
+  network_access?: boolean;
 }
 
 export interface Workspace {
@@ -61,12 +63,15 @@ export interface PlanProfile {
 
 export interface PlanSettings {
   profiles: PlanProfile[];
+  /** 宿主侧 provider id：给了就只传它，端点四项由宿主按记录填。 */
+  default_provider_id?: string;
   defaults: {
     preset: Preset;
     max_steps?: number;
     window?: number;
     reserve?: number;
     workspace?: string;
+    network_access?: boolean;
   };
 }
 
@@ -80,6 +85,7 @@ export interface SessionBody {
   sandbox: "read-only" | "workspace-write" | "danger-full-access";
   approval: "ask" | "auto";
   provider?: string;
+  provider_id?: string;
   model?: string;
   base_url?: string;
   api_key_env?: string;
@@ -89,6 +95,8 @@ export interface SessionBody {
   max_steps?: number;
   window?: number;
   reserve?: number;
+  /** 工具联网权限：不传时宿主按开启处理。 */
+  network_access?: boolean;
   /** 只在目标工作区非 null 时出现，恒等于 `workspace.path`。 */
   workspace?: string;
 }
@@ -99,8 +107,7 @@ export interface SessionBodyPlan {
   fallbackReason: string | null;
 }
 
-const FALLBACK_REASON =
-  "完全访问需要宿主启动 --allow-danger-full-access 与 --allow-auto-approval";
+const FALLBACK_REASON = "完全访问未开放，需要服务端开启相应权限";
 
 function firstText(...values: Array<string | undefined>): string | undefined {
   for (const value of values) {
@@ -118,7 +125,8 @@ function firstNumber(...values: Array<number | undefined>): number | undefined {
 
 /**
  * 两级解析：工作区 `defaults` → 全局默认 `Settings` → 宿主默认（不传键）。
- * 目标为 null（「未分组」）时不生成 `workspace` 键。
+ * 目标为 null（「未分组」）时用 `settings.defaults.workspace`；它也没配才不生成
+ * `workspace` 键（宿主按会话自动生成目录）。
  */
 export function planSessionBody(
   workspace: Workspace | null,
@@ -137,6 +145,7 @@ export function planSessionBody(
   const axes = PRESET_AXES[fallbackReason === null ? preset : "standard"];
 
   const body: SessionBody = { sandbox: axes.sandbox, approval: axes.approval };
+  const providerId = firstText(settings.default_provider_id);
   const provider = firstText(overrides?.provider, profile?.provider);
   const model = firstText(overrides?.model, profile?.model);
   const baseUrl = firstText(overrides?.base_url, profile?.base_url);
@@ -144,11 +153,16 @@ export function planSessionBody(
   const proxy = firstText(overrides?.proxy, profile?.proxy);
   const fixture = firstText(overrides?.fixture);
   const append = firstText(overrides?.append_system_prompt);
-  if (provider !== undefined) body.provider = provider;
-  if (model !== undefined) body.model = model;
-  if (baseUrl !== undefined) body.base_url = baseUrl;
-  if (apiKeyEnv !== undefined) body.api_key_env = apiKeyEnv;
-  if (proxy !== undefined) body.proxy = proxy;
+  if (providerId !== undefined) {
+    // 宿主侧 provider：端点与 token 只从记录读，请求体不再带这四项（互斥）。
+    body.provider_id = providerId;
+  } else {
+    if (provider !== undefined) body.provider = provider;
+    if (model !== undefined) body.model = model;
+    if (baseUrl !== undefined) body.base_url = baseUrl;
+    if (apiKeyEnv !== undefined) body.api_key_env = apiKeyEnv;
+    if (proxy !== undefined) body.proxy = proxy;
+  }
   if (fixture !== undefined) body.fixture = fixture;
   if (append !== undefined) body.append_system_prompt = append;
   const maxSteps = firstNumber(overrides?.max_steps, settings.defaults.max_steps);
@@ -158,7 +172,15 @@ export function planSessionBody(
   if (maxSteps !== undefined) body.max_steps = maxSteps;
   if (windowSize !== undefined) body["window"] = windowSize;
   if (reserve !== undefined) body.reserve = reserve;
-  if (workspace !== null) body.workspace = workspace.path;
+  // 工作区覆盖全局默认；两者都没给时不传键，宿主按开启处理。
+  const networkAccess = overrides?.network_access ?? settings.defaults.network_access;
+  if (networkAccess !== undefined) body.network_access = networkAccess;
+  if (workspace !== null) {
+    body.workspace = workspace.path;
+  } else {
+    const fallback = normalizePath(settings.defaults.workspace ?? "");
+    if (fallback !== null) body.workspace = fallback;
+  }
   return { body, fallbackReason };
 }
 
