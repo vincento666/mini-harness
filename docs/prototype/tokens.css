@@ -27,8 +27,8 @@
   --interactive-hover: rgba(255, 255, 255, 0.08);
   --interactive-active: rgba(255, 255, 255, 0.14);
 
-  /* 语义色 */
-  --action-fill: #5b8def;
+  /* 语义色：主行动蓝对齐实现 @ 4d7c24b（shell/src/index.css:60）。 */
+  --action-fill: #7aaaff;
   --action-hover: #4176e6;
   --action-foreground: #ffffff;
   --success: #22c55e;
@@ -49,7 +49,8 @@
   --radius-panel: 28px;
   --radius-pill: 999px;
 
-  /* 字体 */
+  /* 字体。实现备注 @ 4d7c24b：shell/src/index.css 未定义 --font-mono 与 --duration-fast；
+     原型保留这两个定义作为设计基线，不按「未定义」状态回写。 */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Cascadia Mono", "PingFang SC",

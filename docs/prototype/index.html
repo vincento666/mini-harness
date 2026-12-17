@@ -4,6 +4,7 @@
 <link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css">
 </head><body>
 <div class="gallery">
+  <div class="gallery-note" data-testid="prototype-alignment" style="margin:0 0 10px;padding:6px 12px;background:transparent;box-shadow:none">对齐实现 @ <code>4d7c24b</code> · 2026-12-17</div>
   <div class="gallery-head">
     <div>
       <span class="eyebrow">mini-harness · 界面预览</span>
@@ -12,18 +13,19 @@
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex:none"><span class="proto-badge" data-testid="prototype-badge"><span class="pdot"></span>静态原型，非真实运行</span><span class="stage-tag">17 个场景 · 静态页面</span></div>
   </div>
-  <div class="gallery-note">输入区四态：<a href="scenes/07-chat-message-flow.html">空闲</a> · <a href="scenes/08-thinking-tool-running.html">有附件</a> · <a href="scenes/10-approval-sandbox.html">审批待确认</a> · <a href="scenes/13-model-list-states.html">模型下拉展开</a>。轮次折叠只装步骤事件（思考、工具调用、审批）；人和 agent 的正文消息留在消息流里直接可见，箭头在最右端，展开朝下、收起朝右。最新状态固定在输入区上方，不随画布滚动。</div>
-  <div class="gallery-note">可以点的交互：轮次展开 / 折叠、场景切换、模型与权限下拉、批准 / 拒绝、附件增删、新建会话浮窗、侧栏分组（hover 出现建立分组 / 分组菜单）、设置、连接重试。页面顶部始终显示「静态原型，非真实运行」。</div>
+  <div class="gallery-note">输入区四态：<a href="scenes/07-chat-message-flow.html">空闲</a> · <a href="scenes/08-thinking-tool-running.html">有附件</a> · <a href="scenes/10-approval-sandbox.html">审批待确认</a> · <a href="scenes/13-model-list-states.html">模型下拉展开</a>。轮次折叠只装步骤事件（思考、工具调用、审批）；人和 agent 的正文消息留在消息流里直接可见。收起态只显示「已完成，用时 X 秒 ⌄」与行尾回合平均 tok/s，展开才出轮/步、工具调用、文件数与读写命令；箭头收起朝下、展开朝上。底部统计三组带图标、整行居中，用「会话均值 tok/s」与交互头的「回合平均」区分口径。新用户消息顶到视口上缘、下方留尾垫；不在底部时 composer 上方出现圆框「回到最新」。</div>
+  <div class="gallery-note">可以点的交互：轮次展开 / 折叠、场景切换、模型与权限下拉、视图菜单（分组方式 / 排序方式 / 筛选会话）、文件内链与回合文件汇总卡（点开右栏 diff）、回到最新、批准 / 拒绝、附件增删、新建会话浮窗、侧栏分组（非「未分组」组头 hover 出现 + / 分组菜单）、设置、连接重试。页面顶部始终显示「静态原型，非真实运行」。</div>
   <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:18px"><a href="scenes/07-chat-message-flow.html" style="display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:var(--layer-2);box-shadow:var(--hairline)"><strong style="font-size:13px">空闲</strong><span class="caption">默认输入卡，发送禁用</span></a><a href="scenes/08-thinking-tool-running.html" style="display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:var(--layer-2);box-shadow:var(--hairline)"><strong style="font-size:13px">有附件</strong><span class="caption">附件 chip + 草稿可发送</span></a><a href="scenes/10-approval-sandbox.html" style="display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:var(--layer-2);box-shadow:var(--hairline)"><strong style="font-size:13px">审批待确认</strong><span class="caption">warn 浮卡 + 倒计时</span></a><a href="scenes/13-model-list-states.html" style="display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:var(--layer-2);box-shadow:var(--hairline)"><strong style="font-size:13px">模型下拉展开</strong><span class="caption">三态 + 当前项对勾</span></a><a href="scenes/17-new-session-panel.html" style="display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:12px;background:var(--layer-2);box-shadow:var(--hairline)"><strong style="font-size:13px">新建会话浮窗</strong><span class="caption">目标分组 / 目录 / 预设</span></a></div>
+  <div class="gallery-note" data-testid="prototype-planned">结构性场景标注：01–04 首次启动、11 会话列表、15 连接错误、17 新建会话浮窗在当前壳中没有一一对应的实现，按「规划中，未实现」保留，本轮只标注、不改写。</div>
   <div class="gallery-grid"><a class="gallery-card" href="scenes/01-first-run-preset.html" data-testid="gallery-01">
   <span class="num">01 / 17</span><strong>首次启动 · 预设</strong><p>选择模型服务预设并填入令牌。</p>
-  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/02-first-run-custom.html" data-testid="gallery-02">
+  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span><span class="tag">规划中，未实现</span></span></a><a class="gallery-card" href="scenes/02-first-run-custom.html" data-testid="gallery-02">
   <span class="num">02 / 17</span><strong>首次启动 · 自定义</strong><p>自定义服务地址、模型名与凭据来源。</p>
-  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/03-first-run-advanced.html" data-testid="gallery-03">
+  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span><span class="tag">规划中，未实现</span></span></a><a class="gallery-card" href="scenes/03-first-run-advanced.html" data-testid="gallery-03">
   <span class="num">03 / 17</span><strong>首次启动 · 高级</strong><p>代理、请求头与超时等高级字段展开。</p>
-  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/04-access-token-modal.html" data-testid="gallery-04">
+  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span><span class="tag">规划中，未实现</span></span></a><a class="gallery-card" href="scenes/04-access-token-modal.html" data-testid="gallery-04">
   <span class="num">04 / 17</span><strong>访问令牌弹窗</strong><p>令牌掩码、显示切换与保存。</p>
-  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/05-empty-shell-desktop.html" data-testid="gallery-05">
+  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span><span class="tag">规划中，未实现</span></span></a><a class="gallery-card" href="scenes/05-empty-shell-desktop.html" data-testid="gallery-05">
   <span class="num">05 / 17</span><strong>开始页 · 无会话</strong><p>常驻侧栏；门户式空态：居中问候语 + 居中输入卡。</p>
   <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/06-empty-shell-narrow.html" data-testid="gallery-06">
   <span class="num">06 / 17</span><strong>开始页 · 窄屏</strong><p>窄屏收侧栏，门户仍居中不溢出。</p>
@@ -37,19 +39,19 @@
   <span class="num">10 / 17</span><strong>审批与沙箱</strong><p>warn 审批卡浮在输入区上方，可批准 / 拒绝。</p>
   <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/11-session-list-states.html" data-testid="gallery-11">
   <span class="num">11 / 17</span><strong>会话列表状态</strong><p>当前、悬停、待决、已结束四种会话行。</p>
-  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/12-settings-model-service.html" data-testid="gallery-12">
-  <span class="num">12 / 17</span><strong>设置 · 模型服务</strong><p>模型服务、默认目录、审批与沙箱。</p>
+  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span><span class="tag">规划中，未实现</span></span></a><a class="gallery-card" href="scenes/12-settings-model-service.html" data-testid="gallery-12">
+  <span class="num">12 / 17</span><strong>设置 · 模型服务</strong><p>模型服务、默认目录、审批与沙箱、联网权限。</p>
   <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/13-model-list-states.html" data-testid="gallery-13">
   <span class="num">13 / 17</span><strong>模型列表三态</strong><p>加载中 / 成功 / 失败回落，模型菜单三种状态。</p>
   <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/14-context-usage.html" data-testid="gallery-14">
   <span class="num">14 / 17</span><strong>上下文与用量</strong><p>窗口占用、整理提示与统计行。</p>
   <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/15-connection-error.html" data-testid="gallery-15">
   <span class="num">15 / 17</span><strong>连接错误</strong><p>模型服务断开、诊断与重新连接。</p>
-  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/16-restricted-access.html" data-testid="gallery-16">
+  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span><span class="tag">规划中，未实现</span></span></a><a class="gallery-card" href="scenes/16-restricted-access.html" data-testid="gallery-16">
   <span class="num">16 / 17</span><strong>完全访问受限</strong><p>越界被拦，权限菜单中完全访问禁用并给原因。</p>
   <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a><a class="gallery-card" href="scenes/17-new-session-panel.html" data-testid="gallery-17">
   <span class="num">17 / 17</span><strong>新建会话浮窗</strong><p>目标分组、标题、目录与预设，底部创建。</p>
-  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span></span></a></div>
-  <div class="gallery-note" style="margin-top:18px">截图：<a href="screenshots/07-chat-message-flow.png">07 消息流</a> · <a href="screenshots/07-user-fold.png">折叠只含步骤事件</a> · <a href="screenshots/07-turn-hover.png">事件标题 hover</a> · <a href="screenshots/05-profile.png">profile 菜单</a> · <a href="screenshots/08-live-step.png">流光整块</a> · <a href="screenshots/14-context-ring.png">context 环</a> · <a href="screenshots/10-approval-sandbox.png">10 审批</a> · <a href="screenshots/17-new-session-panel.png">17 新建会话浮窗</a> · <a href="screenshots/11-sidebar-hover.png">11 侧栏分组 hover</a>。</div>
+  <span class="tags"><span class="tag">界面预览</span><span class="tag">静态</span><span class="tag">规划中，未实现</span></span></a></div>
+  <div class="gallery-note" style="margin-top:18px">本轮同步截图：<a href="screenshots/sync-4d7c24b-index.png">索引</a> · <a href="screenshots/sync-4d7c24b-07-chat.png">07 收起态 / 文件卡 / 回到最新</a> · <a href="screenshots/sync-4d7c24b-07-expanded.png">07 展开态统计</a> · <a href="screenshots/sync-4d7c24b-07-view-menu.png">07 视图菜单三组</a> · <a href="screenshots/sync-4d7c24b-08-running.png">08 运行态与步骤动作</a> · <a href="screenshots/sync-4d7c24b-12-sandbox.png">12 联网权限</a> · <a href="screenshots/sync-4d7c24b-14-usage.png">14 底部统计</a>。历史截图：<a href="screenshots/07-chat-message-flow.png">07 消息流</a> · <a href="screenshots/10-approval-sandbox.png">10 审批</a> · <a href="screenshots/17-new-session-panel.png">17 新建会话浮窗</a>。</div>
 </div>
 </body></html>

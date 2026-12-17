@@ -89,7 +89,7 @@
     <button class="icon-btn" type="button" aria-label="会话菜单" data-action="toast" data-message="会话菜单（静态演示）"><span class="icon " aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.35" fill="currentColor" stroke="none"/></svg></span></button>
   </div>
 </div><div class="messages" id="messages">
-  <section class="turn" data-turn="4" data-state="failed">
+  <section class="turn" data-turn="4" data-state="failed" data-interaction-state="interrupted" data-duration="9 秒" data-metrics="4 轮|10 步|8 次工具调用|3 个文件|读 5 · 写 3 · 命令 2">
   <div class="step is-standalone" data-kind="user">
   <span class="step-icon user"><span class="icon " aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg></span></span>
   <div class="step-main">
@@ -167,13 +167,12 @@
 <button class="menu-item" type="button" data-action="toast" data-message="打开工作目录 /workspace/mini-app（静态演示）"><span class="icon " aria-hidden="true" style="width:15px;height:15px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H10l2 2h7.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z"/></svg></span><span class="grow">打开工作目录</span></button>
 <div class="menu-sep"></div>
 <button class="menu-item" type="button" data-action="clear"><span class="icon " aria-hidden="true" style="width:15px;height:15px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg></span><span class="grow">清空草稿</span></button></div>
-</div><div class="usage" data-testid="usage-bar"><span>3 轮 · 14 步</span><span class="sep">·</span><span>思考 12 tok/s · 正文 43 tok/s</span><span class="sep">·</span><span>124.8k tok · 上一轮 12.4k tok</span><span class="sep">·</span><span>缓存命中 62%</span><span class="sep">·</span><span class="ctx-ring" title="上下文占用 78%" data-role="context-meter">
-  <svg viewBox="0 0 14 14" aria-hidden="true">
-    <circle cx="7" cy="7" r="5.5" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="2"/>
-    <circle data-role="context-ring" cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="2"
-      stroke-linecap="round" stroke-dasharray="34.56" stroke-dashoffset="7.60" transform="rotate(-90 7 7)"/>
-  </svg><span data-role="context-usage">78%</span>
-</span></div>
+</div><div class="usage" data-testid="usage-bar"><button class="usage-toggle" type="button">
+  <span class="usage-group"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>3 轮</span><span>14 步</span><span class="sep">·</span><span>会话均值 43 tok/s</span></span>
+  <span class="usage-group"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6.5" rx="7" ry="3"/><path d="M5 6.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/><path d="M5 11.5v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5"/></svg><span>124.8k tok</span><span class="sep">·</span><span>缓存 62%</span></span>
+  <span class="usage-group"><span class="ctx-ring" title="上下文占用 78%" data-role="context-meter">
+  <svg viewBox="0 0 15 15" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/><circle data-role="context-ring" cx="7.5" cy="7.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="34.56" stroke-dashoffset="7.60" transform="rotate(-90 7.5 7.5)"/></svg><span data-role="context-usage">78%</span></span></span>
+</button></div>
 </div></div>
   </main>
 </div>

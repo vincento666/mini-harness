@@ -232,7 +232,16 @@
         row.querySelector(".step-user").textContent = text;
         messages.appendChild(row);
         const canvas = qs(".canvas");
-        if (canvas) canvas.scrollTop = canvas.scrollHeight;
+        if (canvas) {
+          // 视口钉顶：把新用户消息顶到画布上缘，下面留出流式内容增长的空间。
+          const top =
+            row.getBoundingClientRect().top -
+            canvas.getBoundingClientRect().top +
+            canvas.scrollTop;
+          canvas.scrollTop = top;
+          const tail = qs(".canvas-tail");
+          if (tail) tail.style.height = "45vh";
+        }
       }
       input.value = "";
       syncSend(card);
@@ -513,17 +522,7 @@
     title.setAttribute("aria-expanded", String(item.classList.contains("is-open")));
   });
 
-  /* ---------------------------------------------------------------- 分组视图：分组 / 平铺 */
-  const groupView = qs("[data-group-view]");
-  if (groupView) {
-    groupView.addEventListener("click", () => {
-      const list = qs(".session-groups");
-      if (!list) return;
-      const flat = list.classList.toggle("is-flat");
-      groupView.setAttribute("aria-pressed", String(flat));
-      toast(flat ? "分组视图：平铺显示（静态演示）" : "分组视图：按分组显示（静态演示）");
-    });
-  }
+  /* 分组视图的切换收进视图菜单三组，见文件末尾 mountViewMenu。 */
 
   /* ---------------------------------------------------------------- 侧栏：行菜单 / 建立分组 / 分组 */
   qsa("[data-row-menu]").forEach((button) => {
@@ -671,6 +670,231 @@
         profileButton.setAttribute("aria-expanded", "true");
       }
     });
+  }
+
+  /* ---------------------------------------------------------------- 4d7c24b 同步层 */
+  const CHEV =
+    '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
+
+  const escapeHtml = (value) =>
+    String(value).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
+
+  /* 交互总标题：收起态只有「已完成，用时 X 秒」+ 行尾回合平均速率；
+     展开态才出轮/步、工具调用、文件数与读写命令。运行态标题用相位词并保留扫光。 */
+  function buildInteractionHeads() {
+    qsa(".turn > .turn-head").forEach((head) => {
+      const turn = head.parentElement;
+      if (!turn) return;
+      const interactionState =
+        turn.dataset.interactionState || (turn.dataset.state === "running" ? "running" : "done");
+      const running = interactionState === "running";
+      const interrupted = interactionState === "interrupted";
+      const open = turn.classList.contains("is-open");
+      const mark = head.querySelector(".turn-mark");
+      const title = running
+        ? turn.dataset.phase || "执行中"
+        : interrupted
+          ? "交互已中断"
+          : `已完成，用时 ${turn.dataset.duration || "18 秒"}`;
+      const metrics = (turn.dataset.metrics || "").split("|").map((item) => item.trim()).filter(Boolean);
+      const rate = (turn.dataset.rate || "").trim();
+      const elapsed = running ? (turn.dataset.elapsed || "").trim() : "";
+      head.innerHTML = `${
+        mark ? mark.outerHTML : ""
+      }<button class="turn-title" type="button" data-turn-toggle aria-expanded="${open}">${escapeHtml(
+        title,
+      )}</button>${
+        metrics.length > 0
+          ? `<span class="turn-sep" aria-hidden="true">|</span><span class="turn-metrics">${metrics
+              .map((item) => `<span class="turn-metric">${escapeHtml(item)}</span>`)
+              .join("")}</span>`
+          : ""
+      }${
+        elapsed === ""
+          ? ""
+          : `<span class="turn-elapsed">${metrics.length > 0 ? "· " : ""}${escapeHtml(
+              elapsed,
+            )}</span>`
+      }<span class="turn-chev" aria-hidden="true">${CHEV}</span>${
+        rate === "" ? "" : `<span class="turn-rate">${escapeHtml(rate)}</span>`
+      }`;
+      head.addEventListener("click", (event) => {
+        if (event.target.closest("button")) return;
+        head.querySelector(".turn-title")?.click();
+      });
+    });
+  }
+
+  /* 回合结束的文件汇总卡：data-files="path|+N|-N;..."，点一行打开右栏 diff。 */
+  function buildFileSummaries() {
+    qsa(".turn[data-files]").forEach((turn) => {
+      if (turn.dataset.state === "running") return;
+      if (turn.nextElementSibling?.classList.contains("file-summary")) return;
+      const files = (turn.dataset.files || "").split(";").map((item) => item.trim()).filter(Boolean)
+        .map((item) => {
+          const [path, add, del] = item.split("|");
+          return { path: path || "", add: add || "+0", del: del || "-0" };
+        });
+      if (files.length === 0) return;
+      const totalAdd = files.reduce((sum, file) => sum + Number(file.add.replace("+", "")), 0);
+      const totalDel = files.reduce((sum, file) => sum + Number(file.del.replace("-", "")), 0);
+      const section = document.createElement("section");
+      section.className = "file-summary";
+      section.dataset.testid = "file-summary-card";
+      section.innerHTML = `<header class="file-summary-head">
+        <span class="file-summary-mark" aria-hidden="true"><span class="icon" style="width:14px;height:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg></span></span>
+        <span class="file-summary-heading"><span class="file-summary-title">已编辑 ${files.length} 个文件</span>
+        <span class="file-summary-delta"><span class="add">+${totalAdd}</span><span class="del">-${totalDel}</span></span></span>
+      </header><ul class="file-summary-list">${files
+        .map(
+          (file) =>
+            `<li><button class="file-summary-row" type="button" data-file-diff="${escapeHtml(
+              file.path,
+            )}"><span class="file-summary-path">${escapeHtml(
+              file.path,
+            )}</span><span class="file-summary-delta"><span class="add">${escapeHtml(
+              file.add,
+            )}</span><span class="del">${escapeHtml(file.del)}</span></span></button></li>`,
+        )
+        .join("")}</ul>`;
+      turn.insertAdjacentElement("afterend", section);
+    });
+  }
+
+  document.addEventListener("click", (event) => {
+    const diff = event.target.closest("[data-file-diff]");
+    if (diff) {
+      toast(`打开右栏 diff：${diff.dataset.fileDiff}（静态演示）`);
+      return;
+    }
+    const file = event.target.closest("[data-file-link]");
+    if (file) {
+      toast(`打开右栏文件：${file.dataset.fileLink}（静态演示）`);
+    }
+  });
+
+  /* 「回到最新」：composer 上方的圆框箭头。不在底部时出现，点击回到底部并隐藏。 */
+  function mountBackToLatest() {
+    const dock = qs(".composer-dock");
+    const canvas = qs(".canvas");
+    const messages = qs("#messages");
+    if (!dock || !canvas || !messages) return;
+    if (!qs(".canvas-tail")) {
+      const tail = document.createElement("div");
+      tail.className = "canvas-tail";
+      tail.dataset.testid = "canvas-tail";
+      tail.setAttribute("aria-hidden", "true");
+      messages.insertAdjacentElement("afterend", tail);
+    }
+    const row = document.createElement("div");
+    row.className = "back-to-latest-row";
+    row.dataset.testid = "back-to-bottom-row";
+    row.innerHTML =
+      '<button class="back-to-latest" type="button" data-testid="back-to-bottom" aria-label="回到最新" title="回到最新"><span class="icon" style="width:14px;height:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></span></button>';
+    dock.parentElement.insertBefore(row, dock);
+    const button = row.querySelector("button");
+    const sync = () => {
+      row.hidden = canvas.scrollHeight - canvas.scrollTop - canvas.clientHeight < 8;
+    };
+    button.addEventListener("click", () => {
+      canvas.scrollTo({ top: canvas.scrollHeight, behavior: "smooth" });
+      setTimeout(sync, 420);
+      toast("已回到最新（静态演示）");
+    });
+    canvas.addEventListener("scroll", sync, { passive: true });
+    sync();
+  }
+
+  /* 视图菜单三组：分组方式 / 排序方式 / 筛选会话。 */
+  function mountViewMenu() {
+    const trigger = qs("[data-group-view]");
+    if (!trigger) return;
+    const groups = [
+      { label: "分组方式", items: [["按工作区", true], ["按工作区树", false], ["单列表", false]] },
+      { label: "排序方式", items: [["手动排序", false], ["最近更新", true]] },
+      { label: "筛选会话", items: [["隐藏已归档", true], ["全部对话（显示已归档）", false], ["仅显示已归档", false]] },
+    ];
+    const pop = document.createElement("div");
+    pop.className = "view-popover";
+    pop.hidden = true;
+    pop.setAttribute("role", "menu");
+    pop.dataset.testid = "view-menu";
+    pop.innerHTML = groups
+      .map(
+        (group, index) => `${index === 0 ? "" : '<div class="menu-sep"></div>'}<p class="menu-label"><span>${group.label}</span></p>${group.items
+          .map(
+            ([label, checked]) =>
+              `<button class="menu-item${checked ? " selected" : ""}" type="button" role="menuitemradio" aria-checked="${checked}"><span class="grow">${label}</span><span class="check"><span class="icon" style="width:13px;height:13px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span></span></button>`,
+          )
+          .join("")}`,
+      )
+      .join("");
+    document.body.appendChild(pop);
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      pop.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 240))}px`;
+      pop.style.top = `${rect.bottom + 4}px`;
+    };
+    trigger.setAttribute("aria-haspopup", "menu");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const willOpen = pop.hidden;
+      pop.hidden = !willOpen;
+      trigger.setAttribute("aria-expanded", String(willOpen));
+      if (willOpen) place();
+    });
+    pop.addEventListener("click", (event) => {
+      const item = event.target.closest(".menu-item");
+      if (!item) return;
+      event.stopPropagation();
+      qsa(".menu-item", item.parentElement).forEach((node) => {
+        if (node.dataset.group === item.dataset.group) {
+          node.classList.remove("selected");
+          node.setAttribute("aria-checked", "false");
+        }
+      });
+      item.classList.add("selected");
+      item.setAttribute("aria-checked", "true");
+      pop.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+      toast(`${item.textContent.trim()}（静态演示）`);
+    });
+    // 同一组内保持单选。
+    qsa(".menu-label", pop).forEach((label, index) => {
+      let node = label.nextElementSibling;
+      while (node && node.classList.contains("menu-item")) {
+        node.dataset.group = String(index);
+        node = node.nextElementSibling;
+      }
+    });
+    document.addEventListener("click", (event) => {
+      if (event.target.closest(".view-popover") || event.target.closest("[data-group-view]")) return;
+      pop.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+    });
+  }
+
+  qsa("[data-network-switch]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const next = button.getAttribute("aria-checked") !== "true";
+      button.setAttribute("aria-checked", String(next));
+      const hint = qs("[data-network-hint]");
+      if (hint) hint.textContent = next ? "工具可访问网络" : "工具将无法联网";
+      toast(next ? "已允许工具联网（静态演示）" : "已关闭工具联网（静态演示）");
+    });
+  });
+
+  if (new URLSearchParams(location.search).get("turn") === "open") {
+    qs(".turn")?.classList.add("is-open");
+  }
+  buildInteractionHeads();
+  buildFileSummaries();
+  mountBackToLatest();
+  mountViewMenu();
+
+  if (new URLSearchParams(location.search).get("menu") === "view") {
+    qs("[data-group-view]")?.click();
   }
 
   if (location.hash) {
