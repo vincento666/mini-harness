@@ -15,10 +15,11 @@ import {
   type Snapshot,
 } from "../core/events";
 import type { ApprovalMode, SandboxLevel } from "../core/permission";
-import { request, requestJson, responseError, UnauthorizedError } from "./http";
+import { ApiError, request, requestJson, responseError, UnauthorizedError } from "./http";
 import { readSse } from "./sse";
 import type {
   AcceptedResponse,
+  AttachmentUploadResponse,
   CancelResponse,
   CommandList,
   CommandResponse,
@@ -112,15 +113,41 @@ export function requestSwitchPermission(
 export function requestSendMessage(
   sessionId: string,
   content: string,
+  attachmentIds: readonly string[] = [],
 ): Promise<SendMessageResponse> {
+  const body: Record<string, unknown> = { content };
+  // 只在真有附件时带字段：没有附件的请求体保持原样。
+  if (attachmentIds.length > 0) body.attachments = attachmentIds;
   return requestJson<SendMessageResponse>(
     `/sessions/${encodeURIComponent(sessionId)}/messages`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify(body),
     },
   );
+}
+
+/**
+ * 上传一个附件到宿主，返回宿主侧附件 id（发消息时用它引用）。
+ *
+ * multipart 字段名固定 `file`；Content-Type 交给浏览器填 boundary，不手写。
+ * 宿主还没实现该端点时这里会 404——上传失败必须 fail-loud，不能退回「仅本地标记」。
+ */
+export async function requestUploadAttachment(sessionId: string, file: File): Promise<string> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const response = await request(`/sessions/${encodeURIComponent(sessionId)}/attachments`, {
+    method: "POST",
+    body: form,
+  });
+  if (!response.ok) throw await responseError(response);
+  const body = (await response.json()) as AttachmentUploadResponse;
+  const id = body.id ?? body.attachment?.id;
+  if (typeof id !== "string" || id === "") {
+    throw new ApiError(200, "ATTACHMENT_INVALID", "上传响应里没有附件 id");
+  }
+  return id;
 }
 
 /** 首条消息之后让宿主用模型总结标题；失败/超时宿主回派生标题（`generated: false`）。 */

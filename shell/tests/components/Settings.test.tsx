@@ -6,6 +6,7 @@ import SessionCanvas from "../../src/components/SessionCanvas";
 import SettingsPanel from "../../src/components/SettingsPanel";
 import type { EventRecord } from "../../src/core/events";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "../../src/runtime/prefs";
+import type { ProviderInput } from "../../src/runtime/types";
 import { useAppStore } from "../../src/stores/app";
 
 function settingsWith(overrides: Partial<Settings> = {}): Settings {
@@ -149,6 +150,42 @@ describe("SettingsPanel", () => {
 
     fireEvent.click(screen.getByTestId("provider-delete"));
     expect(removeProvider).toHaveBeenCalledWith("p-1");
+  });
+
+  it("设置里的 provider 编辑：视觉开关读出已保存值，改动随保存提交", async () => {
+    const provider = {
+      id: "p-1",
+      mode: "preset" as const,
+      preset: "openai",
+      provider: "openai",
+      base_url: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      proxy: "",
+      has_token: true,
+      default: true,
+      vision: true,
+    };
+    const saveProvider = vi.fn(async (_input: ProviderInput) => provider);
+    const fetchProviderModels = vi.fn(async () => null);
+    useAppStore.setState({
+      settings: settingsWith(),
+      providers: [provider],
+      providersError: null,
+      saveProvider,
+      fetchProviderModels,
+    });
+    render(<SettingsPanel />);
+
+    fireEvent.click(screen.getByTestId("provider-edit"));
+    const vision = screen.getByTestId("provider-vision");
+    expect(vision).toBeChecked();
+
+    fireEvent.click(vision);
+    expect(vision).not.toBeChecked();
+    fireEvent.click(screen.getByTestId("provider-submit"));
+
+    await waitFor(() => expect(saveProvider).toHaveBeenCalled());
+    expect(saveProvider.mock.calls[0]?.[0]).toMatchObject({ id: "p-1", vision: false });
   });
 
   describe("通知", () => {

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StartDialog from "../../src/components/StartDialog";
 import { DEFAULT_SETTINGS } from "../../src/runtime/prefs";
-import type { ProviderModelsResponse, ProviderView } from "../../src/runtime/types";
+import type { ProviderInput, ProviderModelsResponse, ProviderView } from "../../src/runtime/types";
 import { useAppStore } from "../../src/stores/app";
 
 const VIEW: ProviderView = {
@@ -19,7 +19,7 @@ const VIEW: ProviderView = {
 };
 
 function stubProviderActions(listed: ProviderModelsResponse | null) {
-  const saveProvider = vi.fn(async () => VIEW);
+  const saveProvider = vi.fn(async (_input: ProviderInput) => VIEW);
   const fetchProviderModels = vi.fn(async () => listed);
   const useProvider = vi.fn(async () => VIEW);
   useAppStore.setState({
@@ -138,6 +138,51 @@ describe("StartDialog", () => {
     expect(screen.getByTestId("provider-endpoint")).toHaveTextContent("openrouter.ai");
   });
 
+  it("视觉默认按预设的模型能力给，切预设跟着换、保存时随 provider 提交", async () => {
+    const actions = stubProviderActions(null);
+    render(<StartDialog onClose={() => {}} />);
+
+    // DeepSeek 默认不吃图片；OpenAI / OpenRouter 按视觉处理。
+    expect(screen.getByTestId("provider-vision")).not.toBeChecked();
+    fireEvent.change(screen.getByTestId("provider-preset"), { target: { value: "openai" } });
+    expect(screen.getByTestId("provider-vision")).toBeChecked();
+
+    // 默认值只是建议，人可以改回去。
+    fireEvent.click(screen.getByTestId("provider-vision"));
+    expect(screen.getByTestId("provider-vision")).not.toBeChecked();
+
+    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: "sk-abc" } });
+    fireEvent.click(screen.getByTestId("provider-submit"));
+
+    await waitFor(() => expect(actions.saveProvider).toHaveBeenCalled());
+    expect(actions.saveProvider.mock.calls[0]?.[0]).toMatchObject({
+      preset: "openai",
+      vision: false,
+    });
+  });
+
+  it("自定义模式视觉默认关闭，勾选后随保存提交", async () => {
+    const actions = stubProviderActions(null);
+    render(<StartDialog onClose={() => {}} />);
+
+    fireEvent.click(screen.getByTestId("provider-mode-custom"));
+    expect(screen.getByTestId("provider-vision")).not.toBeChecked();
+
+    fireEvent.change(screen.getByTestId("provider-base-url"), {
+      target: { value: "http://127.0.0.1:8000/v1" },
+    });
+    fireEvent.change(screen.getByTestId("provider-model"), { target: { value: "local-vl" } });
+    fireEvent.click(screen.getByTestId("provider-vision"));
+    fireEvent.click(screen.getByTestId("provider-submit"));
+
+    await waitFor(() => expect(actions.saveProvider).toHaveBeenCalled());
+    expect(actions.saveProvider.mock.calls[0]?.[0]).toMatchObject({
+      mode: "custom",
+      model: "local-vl",
+      vision: true,
+    });
+  });
+
   it("保存失败显示宿主给的可读原因，不只写「保存失败」", async () => {
     useAppStore.setState({
       phase: "ready",
@@ -182,6 +227,7 @@ describe("StartDialog", () => {
       model: undefined,
       token: "sk-abc",
       proxy: undefined,
+      vision: false,
     });
     expect(actions.fetchProviderModels).toHaveBeenCalledWith("p-1");
     expect(screen.getByTestId("provider-models-source")).toHaveTextContent(
