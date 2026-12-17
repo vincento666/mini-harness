@@ -26,7 +26,7 @@
 
 ## 收尾（change 末尾固定）
 
-- [ ] 5.1（Linux 已实测，交互改为确认后下载后需重跑；Windows 待 CI）真实端点验收：本地静态 feed 的 Linux AppImage 0.1.0→0.1.1；Windows NSIS 更新一次（CI，断言版本与 runtime 都切到 0.1.1）；证据在 `docs/verification/app-auto-update/real-endpoint.md`
+- [x] 5.1 真实端点验收：本地静态 feed 的 Linux AppImage 0.1.0→0.1.1（差分 0.758%）；Windows NSIS 更新一次（CI run 49971682406，版本与 runtime 都切到 0.1.1）；真实 GitHub feed 的 `--check-update` 通过；证据在 `docs/verification/app-auto-update/real-endpoint.md`
 - [ ] 5.2 UAT 验收：独立代理跑与独立判决（`docs/verification/app-auto-update-uat.md`），实现者不判决
 - [x] 5.3 变异测试一轮（`docs/verification/app-auto-update-mutation.md`）
 - [x] 5.4 Learning Gate：并入 `docs/lessons.md` 的 L-192（可执行：feed 只收当前版本，执行器 `desktop/test/build-feed.test.mjs`），未新增条目、未超收件箱上限
