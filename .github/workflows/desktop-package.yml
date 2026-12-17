@@ -7,12 +7,9 @@ name: desktop-package
 # 重试轮次: 1（macos-15）
 
 on:
+  # 手动重跑只用于「重打同样的 nightly / RC」，没有任何让这次构建直接变 latest 的开关：
+  # 正式版只能由 promote-release.yml 对通过 UAT 的 RC tag 翻转，不重打字节。
   workflow_dispatch:
-    inputs:
-      latest:
-        description: "发布为 latest（客户端更新源）；默认 false，本次构建只发 prerelease"
-        type: boolean
-        default: false
   push:
     # `integration/**` 是夜间集成分支：本环境只有 SSH 部署密钥、没有 API token，
     # `workflow_dispatch` 起不了，所以让集成分支的推送直接触发打包。
@@ -20,6 +17,8 @@ on:
     paths:
       - "desktop/**"
       - "scripts/portable/**"
+      # 发布说明生成器决定 release 正文，改它必须重跑这条流水线（否则门禁的改动谁都看不见）。
+      - "scripts/release-notes.mjs"
       - "shell/**"
       - "src/mini_harness/**"
       - "pyproject.toml"
@@ -61,6 +60,26 @@ jobs:
             python: "3.13.5"
     steps:
       - uses: actions/checkout@v4
+
+      # 版本不写死在提交里：nightly 线是 `0.1.5-nightly.<UTC 日期>.<commit 短 SHA>`，这次构建现算。
+      # 提交里留的是基地版本 `0.1.5-nightly.0`，这样本地构建也不会冒充正式版。
+      # RC 线（release/*）例外：版本由人在分支上写成 `0.1.5-rc.N`，CI 不覆盖——产物不可变，
+      # 失败只能 rc.N+1，且修复先在 release 分支做再 cherry-pick 回 nightly。
+      - name: 计算本构建的版本（nightly / RC）
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(node -p "JSON.parse(require('fs').readFileSync('desktop/package.json','utf8')).version")
+          case "$GITHUB_REF" in
+            refs/heads/release/*)
+              echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
+              ;;
+            *)
+              version="${base%%-*}-nightly.$(date -u +%Y%m%d).${GITHUB_SHA:0:7}"
+              node scripts/version.mjs "$version" >/dev/null
+              echo "::notice::VERSION nightly $version"
+              ;;
+          esac
 
       - uses: astral-sh/setup-uv@v5
         with:
@@ -142,6 +161,74 @@ jobs:
           APP=$(ls -d release/mac*/mini-harness.app | head -n 1)
           codesign --verify --deep --strict --verbose=2 "$APP"
           spctl --assess --type execute --verbose=2 "$APP"
+
+      # 未签名构建的门禁：dmg 里的 .app 必须整包 ad-hoc 签过、`--verify --deep --strict` 通过。
+      # 这两条不成立时，用户在 arm64 的 macOS 上看到的是「已损坏，无法打开」，而不是
+      # 「无法验证开发者」——0.1.1 首发就是这么坏的，这里把那条路堵死。
+      - name: 校验 macOS dmg 的签名链（未签名构建走 ad-hoc）
+        if: runner.os == 'macOS' && env.HAS_MAC_CERTS != 'true'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG=$(ls release/*.dmg | head -n 1)
+          MNT=$(mktemp -d)
+          APP_DIR=$(mktemp -d)
+          hdiutil attach -nobrowse -quiet -mountpoint "$MNT" "$DMG"
+          cp -R "$MNT"/*.app "$APP_DIR/"
+          hdiutil detach -quiet "$MNT"
+          APP=$(ls -d "$APP_DIR"/*.app | head -n 1)
+          # 浏览器下载的 dmg 会让里面的 app 带 quarantine；显式打上才等于用户的真实首启。
+          xattr -w com.apple.quarantine "0083;$(date +%s);Safari;" "$APP"
+          echo "::notice::MACOS_XATTR $(xattr -l "$APP" | tr '\n' '|')"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E 'Identifier|flags|Format' \
+            | sed 's/^/::notice::MACOS_APP_SIGNATURE /'
+          # `|| code=$?` 是刻意的：codesign / spctl 的非零是预期结果，不能让它把这一步打断；
+          # 也别用 `set +e` + `trap ERR`——bash 的 ERR trap 不受 errexit 约束，会把「预期 reject」报成 error。
+          verify_code=0
+          verify_out=$(codesign --verify --deep --strict --verbose=2 "$APP" 2>&1) || verify_code=$?
+          echo "::notice::MACOS_VERIFY exit=$verify_code $(printf '%s' "$verify_out" | tr '\n' '|')"
+          if [ "$verify_code" -ne 0 ]; then
+            echo "::error::codesign --verify --deep --strict 失败：dmg 里的签名链不自洽，用户会看到「已损坏」"
+            exit 1
+          fi
+          # 未公证：spctl 预期 reject。拒绝理由必须是「没公证 / 策略不满足」，
+          # 不能是签名本身坏了——后者在用户侧就是「已损坏」。
+          spctl_code=0
+          spctl_out=$(spctl -a -vv --type execute "$APP" 2>&1) || spctl_code=$?
+          echo "::notice::MACOS_SPCTL exit=$spctl_code $(printf '%s' "$spctl_out" | tr '\n' '|')"
+          if printf '%s' "$spctl_out" | grep -qiE 'damaged|not signed at all|invalid signature'; then
+            echo "::error::spctl 的拒绝理由是签名损坏：$spctl_out"
+            exit 1
+          fi
+          # 真走一次 LaunchServices：Gatekeeper 只在 open 这条路径上介入。
+          # 不用 GNU timeout（macOS 默认没有），自己轮询并兜住无桌面时无人点弹窗的情况。
+          open -n "$APP" > /tmp/macos-open.log 2>&1 &
+          open_pid=$!
+          for _ in $(seq 1 45); do
+            kill -0 "$open_pid" 2>/dev/null || break
+            sleep 2
+          done
+          open_code=0
+          if kill -0 "$open_pid" 2>/dev/null; then
+            kill "$open_pid" 2>/dev/null || true
+            open_code=124
+          else
+            wait "$open_pid" || open_code=$?
+          fi
+          sleep 15
+          launched=no
+          if pgrep -f 'mini-harness.app/Contents/MacOS/mini-harness' >/dev/null; then launched=yes; fi
+          echo "::notice::MACOS_OPEN exit=$open_code launched=$launched $(cat /tmp/macos-open.log 2>/dev/null | tr '\n' '|')"
+          if cat /tmp/macos-open.log 2>/dev/null | grep -qE 'damaged|已损坏'; then
+            echo "::error::open 报「已损坏」：$(cat /tmp/macos-open.log)"
+            exit 1
+          fi
+          # 收尾：别让这一步起的服务占着 19420，后面的冒烟还要用。
+          pkill -f 'mini-harness.app/Contents/MacOS/mini-harness' 2>/dev/null || true
+          for pid in $(lsof -ti :19420 2>/dev/null || true); do kill "$pid" 2>/dev/null || true; done
+          # 等端口真的空出来，否则后面的冒烟会因为 19420 被占而红。
+          for _ in $(seq 1 20); do lsof -ti :19420 >/dev/null 2>&1 || break; sleep 2; done
 
       - name: 打 Windows NSIS 安装器 + portable exe
         if: runner.os == 'Windows'
@@ -394,7 +481,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # 生成发布说明要跑 git log（现算 Added/Changed/Fixed），浅克隆拿不到提交，必须全量。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 取历史 tag（算「上一个 release」的范围）
+        run: git fetch --tags --force
 
       - uses: actions/download-artifact@v4
         with:
@@ -402,33 +495,90 @@ jobs:
           path: assets
           merge-multiple: true
 
+      # 发布说明的 Verification 段贴的是本 run 的原文，不是人写的总结：
+      # annotations 里就是三端冒烟与更新 E2E 的 `::notice::` 行。
+      - name: 收集本 run 的注解与 check-runs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
+            --jq '.jobs[].id' > /tmp/job-ids.txt
+          : > /tmp/annotations.jsonl
+          while read -r job_id; do
+            gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs/${job_id}/annotations" \
+              --jq '.[] | @json' >> /tmp/annotations.jsonl || true
+          done < /tmp/job-ids.txt
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100" \
+            --jq '.check_runs[] | "\(.name) \(.conclusion)"' > /tmp/checks.txt || true
+          echo "annotations=$(wc -l < /tmp/annotations.jsonl) checks=$(wc -l < /tmp/checks.txt)"
+
+      - name: 生成并校验发布说明（七段式 fix log）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # 版本以产物里的 latest.yml 为准：publish job 是重新 checkout 的，
+          # desktop/package.json 里只有基地版本，不是这次构建现算出来的那份。
+          version=$(grep -m1 '^version:' assets/latest.yml | awk '{print $2}')
+          echo "::notice::NOTES_VERSION $version"
+          # 上一个 release（含 prerelease）就是这次改动的下界；没有就退到最近 50 个提交。
+          prev=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' || true)
+          if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
+            range="${prev}..HEAD"
+          else
+            range="HEAD~50..HEAD"
+          fi
+          node scripts/release-notes.mjs --version "$version" --range "$range" \
+            --artifacts assets --annotations /tmp/annotations.jsonl --checks /tmp/checks.txt \
+            --known-issues docs/release/known-issues.md --out release-notes.md
+          # 发布门禁：七段齐全、Fixed 带短 SHA、Verification 有原文，否则这一步红，release 不会建。
+          node scripts/release-notes.mjs --check release-notes.md
+          sed -n '1,40p' release-notes.md
+
       - name: 建 release 并上传产物与更新元数据
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          REQUESTED_LATEST: ${{ inputs.latest }}
         run: |
           set -euo pipefail
-          # 身份 tag 带提交短 SHA：tag ↔ commit 一一对应，不再让「nightly-日期」指向别处。
-          tag="nightly-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
-          echo "TAG=$tag" >> "$GITHUB_ENV"
-          ls -l assets
-          # `publish: github` 与 electron-updater 的 GitHub provider 都请求 `releases/latest/download/latest*.yml`，
-          # 而 GitHub 的 `releases/latest` 会跳过 prerelease。所以只有 main / tag / 手动勾选 latest 才发
-          # `--latest`；change/** 等分支构建发 prerelease，避免分支把客户端正在用的 latest 指针挪走。
-          if [ "${GITHUB_REF}" = "refs/heads/main" ] || [[ "${GITHUB_REF}" == refs/tags/* ]] || [ "${REQUESTED_LATEST}" = "true" ]; then
-            release_kind="--latest"
-            feed_note="latest"
+          # 渠道口径（用户 2026-12-17 定，之后所有构建照此执行）：
+          #   nightly（`integration/nightly-*`）：版本 `0.1.5-nightly.<日期>.<sha>`，tag `nightly-<日期>-<sha>`，
+          #     **恒定 --prerelease，永不 --latest，永不 promote**；它只喂 nightly 用户，不碰客户端更新源。
+          #   RC（`release/*`）：版本 `0.1.5-rc.N`，tag `v<version>`，同样 --prerelease；
+          #     三端 gates + 独立验收 + UAT + 真实端点/变异/Learning Gate 全过后，由 promote-release.yml
+          #     把**同一批字节**翻转成 `0.1.5` 正式版（stable），再合回 main。
+          #   本 workflow 里没有任何直接发 latest 的分支：`--latest` 只出现在 promote-release.yml。
+          #
+          # 正文一律用 `--notes-file release-notes.md`（上一步生成并校验过），不用 `--generate-notes`：
+          # 七段式模板与生成规则见 `docs/release/README.md`，未验证项见 `docs/release/known-issues.md`。
+          version=$(grep -m1 '^version:' assets/latest.yml | awk '{print $2}')
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            tag="v${version}"
+            title="mini-harness ${version}（RC，${GITHUB_REF_NAME}）"
+            channel="rc"
           else
-            release_kind="--prerelease"
-            feed_note="prerelease（不参与自动更新）"
+            # 身份 tag 带提交短 SHA：tag ↔ commit 一一对应，不再让「nightly-日期」指向别处。
+            tag="nightly-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
+            title="nightly $(date -u +%Y-%m-%d) ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）"
+            channel="nightly"
           fi
-          echo "::notice::RELEASE_KIND ${GITHUB_REF_NAME} ${feed_note}"
-          gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$release_kind" "$tag" --target "$GITHUB_SHA" \
-              --title "nightly $(date -u +%Y-%m-%d) ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）" \
-              --notes "构建 ref \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA} 的三端未签名产物，通道：${feed_note}。构建与冒烟见 run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}。"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "::notice::RELEASE_KIND ${GITHUB_REF_NAME} channel=${channel} tag=${tag} version=${version} prerelease"
+          ls -l assets
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --notes-file release-notes.md
+          else
+            gh release create --prerelease "$tag" --target "$GITHUB_SHA" \
+              --title "$title" \
+              --notes-file release-notes.md
+          fi
           # latest*.yml 与安装包、blockmap 同一 release：feed 里的相对文件名按 release 资产解析。
           gh release upload "$tag" assets/* --clobber
           echo "::notice::RELEASE ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${tag}"
@@ -456,6 +606,26 @@ jobs:
             python: "3.13.5"
     steps:
       - uses: actions/checkout@v4
+
+      # 版本不写死在提交里：nightly 线是 `0.1.5-nightly.<UTC 日期>.<commit 短 SHA>`，这次构建现算。
+      # 提交里留的是基地版本 `0.1.5-nightly.0`，这样本地构建也不会冒充正式版。
+      # RC 线（release/*）例外：版本由人在分支上写成 `0.1.5-rc.N`，CI 不覆盖——产物不可变，
+      # 失败只能 rc.N+1，且修复先在 release 分支做再 cherry-pick 回 nightly。
+      - name: 计算本构建的版本（nightly / RC）
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(node -p "JSON.parse(require('fs').readFileSync('desktop/package.json','utf8')).version")
+          case "$GITHUB_REF" in
+            refs/heads/release/*)
+              echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
+              ;;
+            *)
+              version="${base%%-*}-nightly.$(date -u +%Y%m%d).${GITHUB_SHA:0:7}"
+              node scripts/version.mjs "$version" >/dev/null
+              echo "::notice::VERSION nightly $version"
+              ;;
+          esac
 
       - uses: astral-sh/setup-uv@v5
         with:
@@ -488,7 +658,9 @@ jobs:
         run: |
           set -euo pipefail
           old=$(node -p "require('./desktop/package.json').version")
-          new=$(node -e 'const v=process.argv[1].split("."); v[2]=String(Number(v[2])+1); console.log(v.join("."))' "$old")
+          # 只抬 patch、丢掉预发布后缀：nightly 版本是 0.1.5-nightly.<日期>.<sha>，
+          # 直接 split(".") 会拿到 "5-nightly"，Number 之后是 NaN。
+          new=$(node -e 'const m=/^(\d+)\.(\d+)\.(\d+)/.exec(process.argv[1]); console.log(`${m[1]}.${m[2]}.${Number(m[3])+1}`)' "$old")
           echo "OLD_VERSION=$old" >> "$GITHUB_ENV"
           echo "NEW_VERSION=$new" >> "$GITHUB_ENV"
           node scripts/version.mjs "$new"

@@ -7,7 +7,8 @@
 // 形状对齐 DSH：Windows 出 NSIS + portable + zip（热更新只走 NSIS）、macOS 出 dmg + zip、
 // Linux 出 AppImage + deb。
 
-const { writeFileSync } = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const { existsSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 /** 签名需要五个 secrets；CSC_NAME 可选（缺省由 electron-builder 从 CSC_LINK 自动找）。 */
@@ -57,6 +58,30 @@ const macSigning = macSigned
       hardenedRuntime: false,
     }
 
+/**
+ * 未签名构建的 ad-hoc 签名。
+ *
+ * arm64 的 macOS 上「bundle 里没有有效签名」和「签名被破坏」在 Gatekeeper 眼里是同一件事：
+ * 用户双击拿到的是 `“mini-harness”已损坏，无法打开`（不是「无法验证开发者」），右键打开也救不回来。
+ * 0.1.1 的 dmg 就是这么发出去的（`identity: null` 让 electron-builder 整段跳过签名）。
+ * 所以没有证书时也必须整包 ad-hoc 签（`-`），让 dmg 里的签名链自洽；代价是仍未公证，
+ * 用户首次打开会看到「无法验证开发者」，要去系统设置里放行——那是未签名内测的既定预期。
+ *
+ * 顺序不能反：先清扩展属性再签（从 dmg / zip 里解出来的文件带 quarantine 与 resource fork，
+ * 签完再清就把封印破坏了），签完立刻 `--verify --deep --strict` 自检，不自洽就让构建红。
+ */
+function adHocSign(appPath) {
+  if (!existsSync(appPath)) throw new Error(`找不到 .app：${appPath}`)
+  execFileSync('xattr', ['-cr', appPath], { stdio: 'ignore' })
+  console.log(`ad-hoc 签名（没有 Developer ID）：${appPath}`)
+  execFileSync('codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', appPath], {
+    stdio: 'inherit',
+  })
+  execFileSync('codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath], {
+    stdio: 'inherit',
+  })
+}
+
 module.exports = {
   appId: 'com.minihns.desktop',
   productName: 'mini-harness',
@@ -99,6 +124,11 @@ module.exports = {
    * 必须先判平台：macOS 的 appOutDir 下没有 `resources/`（资源在 .app/Contents 里）。
    */
   afterPack: async (context) => {
+    // macOS 未签名构建：整包 ad-hoc 签（理由见 adHocSign 的注释）。有证书时交给
+    // electron-builder 自己签，这里不插手，避免把 Developer ID 覆盖成 ad-hoc。
+    if (context.electronPlatformName === 'darwin' && !macSigned) {
+      adHocSign(join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`))
+    }
     if (context.electronPlatformName !== 'win32') return
     const targets = (context.targets ?? []).map((target) => target.name)
     if (targets.includes('zip')) {
