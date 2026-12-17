@@ -3,6 +3,7 @@
 **执行者 / 判决者**：测试工程师（独立代理，非实现者；未参与实现，未改产品代码）
 **日期**：2026-12-17
 **被测**：`change/app-auto-update` @ `2117b10`（三端产物来自 release `nightly-20261217-ad97877` @ `ad97877`）
+**判决适用版本**：**0.1.1**（正式 release `nightly-20261217-b24c189`）——本轮在 0.1.1 上执行；0.1.0 只当更新起点
 **基线**：`integration/nightly-2026-12-17` @ `649dd2e9`
 **环境**：Linux 沙箱 x64；无 `/dev/fuse` → `APPIMAGE_EXTRACT_AND_RUN=1`；X11 `:99`
 **被测应用**：0.1.0 取 GitHub release 的 `mini-harness-0.1.0-linux-x86_64-unsigned.AppImage`；0.1.1 用同一源码本地构建（与 `real-endpoint.md` §1 同路径）；deb 形态用 release 的 deb 解包树（`resources/package-type=deb`）
@@ -52,6 +53,18 @@
   - `shell/src/components/UpdatePanel.tsx` 第 101 行 `disabled={!canCheck || busy}` → 按钮永久禁用。
 - 影响：启动 10 秒的自动检查一旦成功（无更新），用户再也无法手动重查，只能重启应用；发现新版本后同样无法重查（次要）。
 - 复现：0.1.0 AppImage + 任意可达 feed（版本 ≤ 当前）→ 打开「关于 mini-harness」→ 等自动检查结束或手动点一次 → 观察「检查更新」保持禁用。
+
+#### U2 复验（0.1.2 修复后，2026-12-17）
+
+- 修复位置：`desktop/src/updater.mjs` —— `onAvailable` 的两个出口（有新版本 / feed 版本不高于当前）与
+  `onNotAvailable` 都置 `canCheck: true`（提交 `11d506f`）。
+- 机器判据（PASS）：`cd desktop && node --test test/updater.test.mjs` 15/15 通过，其中新增
+  「自动通道 up-to-date 后『检查更新』复位（UAT U2）」：同一进程连点两次都真的发出请求，
+  第二次仍落 `up-to-date` 且 `canCheck=true`；`available` 用例也补了同一条断言。
+- UI 复验（未完成，**不判 PASS**）：本沙箱用 0.1.2 的 AppImage 重跑本场次时，壳停在令牌闸门/空页
+  （`APPIMAGE_EXTRACT_AND_RUN=1` + 全新 `--user-data-dir` 下 `[data-testid="profile-menu"]` 一直不出现），
+  拿不到可复核的 DOM。按 2026-12-17 起的发布纪律，这一步并入 0.1.2 prerelease 的 UAT 轮次：
+  在同一份产物上重跑 U2，脚本与 feed 都在本目录 `uat/tools/`。
 
 ### U3 更新源不可达（PASS）
 

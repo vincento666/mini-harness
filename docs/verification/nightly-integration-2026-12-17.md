@@ -343,3 +343,21 @@ smoke: version=0.1.1 / smoke: index=200 health=200 / smoke: PASS
 同一次 CI 的常规分支构建也跑过新门禁（run 49983892949，
 `MACOS_VERIFY exit=0` / `MACOS_SPCTL exit=3 … rejected` / `MACOS_OPEN exit=124 launched=yes` / `SMOKE macos dmg PASS`），
 说明这条门禁在流水线里也会一直生效，不是一次性手工验证。
+
+## 11. 追加（2026-12-17 06:30）：发布纪律改成「先 prerelease，UAT 通过再 promote」
+
+用户定的规则，后续所有构建都按这条走：**构建一律先发 prerelease，不直接正式发布**；把 prerelease 的字节交给
+用户/独立代理做 UAT，UAT 通过之后才允许把它变成 `latest`。
+
+落地：
+
+- `desktop-package.yml` 的 `publish`：分支构建恒发 `--prerelease`；`--latest` 只有三个来源——`main`、
+  `refs/tags/*`、人手动勾 `promote`（原 `latest` 输入改名，默认 `false`）。
+- 新增 `promote-release.yml`（`workflow_dispatch`，必填 `tag` 与 `confirm=true`）：对已存在的 tag 执行
+  `gh release edit --prerelease=false --latest`，**不重打字节**——UAT 验的必须就是发出去的那份，
+  重新构建会换 sha256。
+- 0.1.2（`change/patch-0.1.2`）按新规则只发 prerelease，`releases/latest` 仍是 0.1.1 的
+  `nightly-20261217-b24c189`；等 0.1.2 的 UAT 通过再 promote。
+
+同批改动：U2 的 `canCheck` 复位（`desktop/src/updater.mjs`，自动通道的 `available` 与 `up-to-date` 都复位，
+含新增单测）、版本 `0.1.1` → `0.1.2`、独立 UAT 判决页与 25 份场次证据合入 `docs/verification/`。
