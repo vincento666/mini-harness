@@ -1,0 +1,46 @@
+# Tasks
+
+## C1 交互聚合（纯函数）
+
+- [x] 1.1 `shell/src/core/groups.ts`：`TurnGroupRow.stopReason` + `stopLabelOf` / `endLabelOf`（`MAX_STEPS` / `FENCE_DENIED` / `ABORTED` / `PROVIDER_ERROR` / `CONTEXT_WINDOW_EXCEEDED` 各给中文收口词），先红（词表缺失）→ 转绿
+- [x] 1.2 `shell/src/core/transcript.ts`：`turn/end.stop_reason` 落进轮级父行
+- [x] 1.3 `shell/src/core/interactions.ts`：`deriveInteractions`（人类消息开新交互、goal 轮并入、被抢跑标 `interrupted`、`step/start` 计步、`turn/call` 计工具、写成功去重路径、用时按首末轮 ts），先红 → 转绿
+- [x] 1.4 `interactionMeta` 六项指标文案（轮 / 步 / 工具调用 / 文件 / 读写命令 / 用时），单测钉值
+- [x] 1.5 `segmentInteractions`：`before` / `body` / `after` / `status`；`MODEL_COMPLETED`/缺省才有最终总结，异常收口给状态行，`error`/`context-error` 留在外面，单测先红 → 转绿
+- [x] 1.6 `collapseAction` + `COLLAPSE_GRACE_MS = 500`：进行中展开、收口延后折叠、goal `complete` 立即折叠、续轮回展开，单测四态
+
+## C2 组件与装配
+
+- [x] 2.1 `InteractionGroup.tsx`：原生 `button`、`aria-expanded`/`aria-controls`、Enter/Space、Esc 收起回焦、六项指标行、`data-state = running | interrupted | done`；jsdom 单测（默认收起、展开顺序、键盘、回焦、指标、状态字）
+- [x] 2.2 `TurnGroup.tsx`：折叠态 `turn-preview` 槽位（只放最新未完成动作行），收口状态改用 `endLabelOf`；`tests/components/TurnGroup.test.tsx` 回归
+- [x] 2.3 `SessionCanvas.tsx`：`entries → segments` 两遍装配、交互展开态 `Map`、500ms grace 计时器、切会话/卸载清理、错误行与最终总结留在外面
+- [x] 2.4 `shell/src/shell.css`：`.interaction*` 与 `.turn-preview`（指标一行右对齐、≤720px 换行、中断态用 warn 色）
+- [x] 2.5 `TurnRoundDivider`：`[轮 n/cap]` → `[目标轮 n/cap]`，goal round 与 kernel turn 不再混用「轮」
+- [x] 2.6 既有壳单测按新层级更新（`SessionCanvas` / `Settings` / `GoalSummary` / `transcript` / `groups`）
+
+## C3 端到端
+
+- [x] 3.1 新夹具 `shell/e2e/fixtures/v5-interaction.json`（3 step + 中间正文 + 最终总结，含 3s `sleep` 留出运行窗口）
+- [x] 3.2 `shell/e2e/v5-interaction.spec.ts`：真实交互完整形态（进行中折叠 + 预览、结束自动收起、最终总结在外、六项指标、键盘展开、轮展开顺序）
+- [x] 3.3 同文件 goal 续轮：一次交互 2 个 kernel turn、`[目标轮 1/1]` 分隔线、goal `user/message` 不出气泡
+- [x] 3.4 `shell/e2e/reveal.ts` 加 `expandInteractions`，既有 52 条主 E2E 与 14 条启动 E2E 按新层级更新并全绿
+- [x] 3.5 1440 / 720 截图四态：`docs/verification/interaction-summary-collapse/01..04-{1440,720}.png`
+- [x] 4.1 步骤层：`transcript` 出 `step-group` 行（编号 / 工具数 / 有正文 / 收尾），`groupCanvas` 在轮内分步
+- [x] 4.2 `StepGroup` 组件与样式（`sgroup-*`）：步骤标题 + 元信息、默认折叠、正在执行的那一步展开、键盘可达
+- [x] 4.3 单测与 E2E 按新层级更新（`620` 单测、`52` 主 E2E、`14` 启动 E2E），补 `05-step-expanded` 截图
+
+## UAT-A 框架/布局（0.1.1 UAT 反馈 A 组）
+
+- [x] A1 整页不滚：`html`/`body`/`#root` 锁 `100dvh` + `overflow: hidden`，`.app`/`.main` 改内部滚；`e2e/v6-layout.spec.ts` 钉 1440×900 / 1024×768 / 720×900 的 `scrollHeight`、画布内滚与 composer 底边
+- [x] A10 标题栏：`SessionTopBar` 移出画布滚动区（标题 + 三页签左对齐、发丝线分界、右栏开关同栏同高）；页签状态进 store（`canvasTab`）
+- [x] A11 三栏拖拽：`core/layout.ts` 夹取（min/max + `MAIN_MIN`）、`split-handle` 零宽命中区、localStorage `shell:layout:1` 持久化，窗口 resize 重夹
+- [x] A7 左栏：「分组视图」改菜单（按分组 / 平铺），新建分组加原生目录选择器（preload `minihnsDesktop.pickDirectory` + 主进程 `dialog:pick-directory`），浏览器保留手填
+- [x] A6 会话目录改 `~/.mini-harness`：`scripts/portable/start.sh|cmd` 认 `MINIHNS_HOME` 覆盖，Electron `serviceEnv()` 传主目录；`desktop/test/runtime.test.mjs` 钉 `homeDataDir`
+- [x] A0 文档自相矛盾三处：proposal 非目标、design 层级图、verification README 的「step 级标题层未做」
+
+## 收尾（change 末尾固定）
+
+- [ ] 5.1 真实端点验收：本 change 只改壳，未跑真实端点会话（宿主 `src/` 零改动）；待与 UAT 一起补
+- [ ] 5.2 UAT 验收：场次手册骨架已立在 `docs/verification/interaction-summary-collapse-uat.md`（6 场次待跑），独立代理未跑
+- [ ] 5.3 变异测试一轮：未跑
+- [ ] 5.4 Learning Gate：未跑，收件箱未更新

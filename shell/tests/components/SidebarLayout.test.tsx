@@ -145,6 +145,29 @@ describe("侧栏标题行与浮窗", () => {
     expect(screen.getByTestId("new-workspace-dialog")).toBe(screen.getByRole("dialog"));
     expect(screen.getByTestId("new-workspace-panel").className).toBe("space-y-2");
   });
+
+  it("切换视图弹菜单，选平铺后分组头收起、选回来恢复", () => {
+    seed();
+    render(<SessionSidebar />);
+
+    const toggle = screen.getByTestId("group-view-toggle");
+    expect(toggle).toHaveAttribute("aria-haspopup", "menu");
+    expect(screen.queryByTestId("view-menu")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("view-menu")).toBeInTheDocument();
+    expect(screen.getByTestId("view-mode-grouped")).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(screen.getByTestId("view-mode-flat"));
+    expect(screen.queryByTestId("view-menu")).toBeNull();
+    expect(document.querySelector(".session-groups")).toHaveClass("is-flat");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("view-mode-flat")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByTestId("view-mode-grouped"));
+    expect(document.querySelector(".session-groups")).not.toHaveClass("is-flat");
+  });
 });
 
 describe("分组菜单浮层与文案", () => {

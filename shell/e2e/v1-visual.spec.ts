@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { revealAll } from "./reveal";
+import { expandInteractions, expandSteps, revealAll } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -103,8 +103,10 @@ test("过程行：20px 摘要行、hover 只升文字无底色、展开体无引
   const { sessionId } = await seed(request, "ws-v1-visual");
   await runTurn(request, sessionId);
   await open(page, sessionId);
-  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandInteractions(page);
   // 展开把子行插到父行之前，指针可能正落在新出现的行上；静置态从移开指针开始量。
+  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await page.mouse.move(0, 0);
 
   const toolSurface = page.getByTestId("tool-row-surface").last();
@@ -221,7 +223,9 @@ test("正文层级：动作按钮不展开、命中区 ≥24px", async ({ page, 
   const { sessionId } = await seed(request, "ws-v1-visual-static");
   await runTurn(request, sessionId);
   await open(page, sessionId);
+  await expandInteractions(page);
   await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandSteps(page);
 
   // 时间用等宽数字：轮尾父行的元信息。
   const timing = await computed(page.getByTestId("turn-group-meta"), ["font-variant-numeric"]);
@@ -294,7 +298,9 @@ test("正文层级：动作按钮不展开、命中区 ≥24px", async ({ page, 
 
 test("重试与被打断尝试不套卡片，琥珀文字保留", async ({ page }) => {
   await open(page, "feedfacefeedfacefeedfacefeedface");
+  await expandInteractions(page);
   await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandSteps(page);
 
   for (const testId of ["retry-row", "attempt-row"]) {
     const node = page.getByTestId(testId);

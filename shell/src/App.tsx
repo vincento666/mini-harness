@@ -1,14 +1,24 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import Composer from "./components/Composer";
 import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
 import SessionSidebar from "./components/SessionSidebar";
+import SessionTopBar from "./components/SessionTopBar";
 import StartDialog from "./components/StartDialog";
 import TodoDock from "./components/TodoDock";
 import TokenModal from "./components/TokenModal";
 import Icon from "./components/icons";
 import { isProviderConfigured } from "./core/provider-presets";
+import { clampLayout, clampRail, clampSidebar, type LayoutWidths } from "./core/layout";
 import { applyTheme, watchSystemTheme } from "./runtime/theme";
+import { loadLayout, saveLayout } from "./runtime/prefs";
 import { useAppStore } from "./stores/app";
 
 /** 首开引导背后的应用骨架：按真实三栏铺满整屏，尺寸与真壳对齐，收起引导时不跳变。 */
@@ -80,6 +90,63 @@ export default function App() {
   const previousSessionId = useRef<string | null>(currentSessionId);
   /** 窄屏左栏默认收起；宽屏下该状态不生效（类名只在 max-[719px] 生效）。 */
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  /** 三栏宽度：左栏/右栏各自拖拽，夹取见 `core/layout`；拖完落 localStorage。 */
+  const [layout, setLayout] = useState<LayoutWidths>(() => loadLayout());
+  const layoutRef = useRef(layout);
+  const resizing = useRef<{
+    side: "sidebar" | "rail";
+    startX: number;
+    startWidth: number;
+  } | null>(null);
+
+  useEffect(() => {
+    layoutRef.current = layout;
+  }, [layout]);
+
+  // 窗口变窄时同一条夹取规则兜底，避免主会话区被挤没。
+  useEffect(() => {
+    const onResize = () => setLayout((current) => clampLayout(current, window.innerWidth));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  function beginResize(side: "sidebar" | "rail") {
+    return (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      resizing.current = {
+        side,
+        startX: event.clientX,
+        startWidth: side === "sidebar" ? layoutRef.current.sidebar : layoutRef.current.rail,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    };
+  }
+
+  function moveResize(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = resizing.current;
+    if (drag === null) return;
+    const delta = event.clientX - drag.startX;
+    setLayout((current) =>
+      drag.side === "sidebar"
+        ? {
+            ...current,
+            sidebar: clampSidebar(drag.startWidth + delta, window.innerWidth, current.rail),
+          }
+        : {
+            ...current,
+            rail: clampRail(drag.startWidth - delta, window.innerWidth, current.sidebar),
+          },
+    );
+  }
+
+  function endResize(event: ReactPointerEvent<HTMLDivElement>) {
+    if (resizing.current === null) return;
+    resizing.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    saveLayout(layoutRef.current);
+  }
   /** 本轮已跳过启动引导；配置 provider 后 `guide` 自然为 false。 */
   const [startDismissed, setStartDismissed] = useState(false);
   /** 人主动点「配置模型服务」：无视自动引导条件，直接复用同一张卡片。 */
@@ -259,8 +326,27 @@ export default function App() {
           onClick={() => setSidebarOpen(false)}
         />
       ) : null}
-      <div className="app">
+      <div
+        className="app"
+        style={
+          {
+            "--sidebar-width": `${layout.sidebar}px`,
+            "--rail-width": `${layout.rail}px`,
+          } as CSSProperties
+        }
+      >
       <SessionSidebar open={sidebarOpen} onSelect={() => setSidebarOpen(false)} />
+      <div
+        data-testid="sidebar-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整左栏宽度"
+        className="split-handle"
+        onPointerDown={beginResize("sidebar")}
+        onPointerMove={moveResize}
+        onPointerUp={endResize}
+        onPointerCancel={endResize}
+      />
       <main className="main">
         <header className="topbar">
           <div className="mobile-brand">
@@ -279,6 +365,7 @@ export default function App() {
             </button>
           </div>
         </header>
+        {currentSessionId === null ? null : <SessionTopBar />}
         <div
           ref={scrollRef}
           data-testid="canvas-scroll"
@@ -353,13 +440,26 @@ export default function App() {
         )}
       </main>
       {rightRailOpen ? (
-        <button
-          type="button"
-          data-testid="rail-backdrop"
-          aria-label="关闭工具栏"
-          className="fixed inset-0 z-scrim hidden bg-black/40 max-[999px]:block"
-          onClick={() => toggleRightRail()}
-        />
+        <>
+          <div
+            data-testid="rail-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整右栏宽度"
+            className="split-handle"
+            onPointerDown={beginResize("rail")}
+            onPointerMove={moveResize}
+            onPointerUp={endResize}
+            onPointerCancel={endResize}
+          />
+          <button
+            type="button"
+            data-testid="rail-backdrop"
+            aria-label="关闭工具栏"
+            className="fixed inset-0 z-scrim hidden bg-black/40 max-[999px]:block"
+            onClick={() => toggleRightRail()}
+          />
+        </>
       ) : null}
       <RightRail />
       </div>

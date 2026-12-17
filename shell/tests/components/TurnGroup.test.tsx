@@ -21,6 +21,7 @@ function group(overrides: Partial<TurnGroupRow> = {}): TurnGroupRow {
     counts: {},
     stats: { editedPaths: [], readFiles: 0, commands: 0 },
     liveCategory: null,
+    stopReason: null,
     ...overrides,
   };
 }
