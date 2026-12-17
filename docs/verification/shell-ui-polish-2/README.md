@@ -61,7 +61,7 @@ hover（`interactive-hover`）仍用 mini 原有样式。
 | 场景 | 1440×900 | 720×900 |
 |---|---|---|
 | 05 门户（发送键箭头） | `05-portal-1440.png`、`05-composer-arrow-1440.png` | `05-portal-720.png` |
-| 07 会话头 + 标签行（旧版：16/23 标题 + 面包屑 + 下划线标签） | `07-session-1440.png` | `07-session-720.png` |
+| 07 会话头 + 标签行（旧版：16/23 标题 + 面包屑 + 旧版胶囊） | `07-session-1440.png` | `07-session-720.png` |
 | 07 门户 → dock 过渡中 | `07-transition-1440.png`（90ms） | `07-transition-720.png`（150ms） |
 | 12 设置浮窗（模型） | `12-settings-1440.png` | `12-settings-720.png` |
 | 12 设置浮窗（通用设置） | `12-settings-defaults-1440.png` | — |
@@ -71,7 +71,7 @@ hover（`interactive-hover`）仍用 mini 原有样式。
 | 轮次标题与动作行层级（最终布局，完成态） | `31-running-header-1440.png` | — |
 
 **旧版截图标注**：`20-steps-1440/720.png`、`22-running-hover-1440.png`、`23-running-expanded-1440/720.png` 拍于
-标题条还是 16/23、面包屑仍在、tab 为下划线形态的那一版，只用于对照步骤行/流光/箭头本身；整体布局以
+标题条还是 16/23、面包屑仍在、tab 为旧版胶囊形态的那一版，只用于对照步骤行/流光/箭头本身；整体布局以
 `30-*` 与 `21-running-1440.png` 为准。
 
 ## 门禁实测（原文）

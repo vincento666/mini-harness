@@ -79,7 +79,7 @@ $ npx playwright test -c playwright.start.config.ts    # 14 passed (24.9s)
 | 文件 | 内容 |
 |---|---|
 | `30-header-1440.png` / `30-header-720.png` | 标题 + 工作区小字 + 三个 tab 胶囊（1440 / 720） |
-| `31-running-header-1440.png` | 同一布局下的轮次标题与动作行（本机沙箱里 `bash` 立即失败，拿不到稳定的「执行中」窗口；相位形态见 21/22/23） |
+| `31-running-header-1440.png` | 同一布局下的轮次标题与动作行（完成态）；运行态相位形态见 21 |
 
 ### 门禁（本轮复测）
 
@@ -96,5 +96,5 @@ $ npx playwright test -c playwright.start.config.ts    # 14 passed
 ### 差距
 
 1. dsh 参考图里 tab 选中色是蓝色强调；mini 没有第二强调色，这里沿用主题副色/胶囊，属于「形态对齐、配色走 mini 签名」的取舍。
-2. 运行中的截图窗口在当前沙箱拿不到（命令立即返回失败），31 只能展示同布局下的完成态；相位标题的实测值取自 `v2-groups` 用例的通过日志（13/20/600、`rgb(200, 85, 61)`、无 `status-shimmer`）。
+2. `31-running-header-1440.png` 展示的是同布局下的完成态；运行态相位标题与动作行的最终形态见 21（实测 13/20/600、`rgb(200, 85, 61)`、无 `status-shimmer`）。
 
