@@ -29,6 +29,8 @@ export interface WorkspaceDefaults {
   max_steps?: number;
   window?: number;
   reserve?: number;
+  /** 工具联网权限：缺键即开启。 */
+  network_access?: boolean;
 }
 
 export interface Workspace {
@@ -69,6 +71,7 @@ export interface PlanSettings {
     window?: number;
     reserve?: number;
     workspace?: string;
+    network_access?: boolean;
   };
 }
 
@@ -92,6 +95,8 @@ export interface SessionBody {
   max_steps?: number;
   window?: number;
   reserve?: number;
+  /** 工具联网权限：不传时宿主按开启处理。 */
+  network_access?: boolean;
   /** 只在目标工作区非 null 时出现，恒等于 `workspace.path`。 */
   workspace?: string;
 }
@@ -167,6 +172,9 @@ export function planSessionBody(
   if (maxSteps !== undefined) body.max_steps = maxSteps;
   if (windowSize !== undefined) body["window"] = windowSize;
   if (reserve !== undefined) body.reserve = reserve;
+  // 工作区覆盖全局默认；两者都没给时不传键，宿主按开启处理。
+  const networkAccess = overrides?.network_access ?? settings.defaults.network_access;
+  if (networkAccess !== undefined) body.network_access = networkAccess;
   if (workspace !== null) {
     body.workspace = workspace.path;
   } else {

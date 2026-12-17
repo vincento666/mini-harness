@@ -70,6 +70,21 @@ describe("settings prefs", () => {
     expect(settings.defaults.preset).toBe("readonly");
   });
 
+  it("联网权限缺键即开启；显式关闭能持久化并读回", () => {
+    expect("network_access" in loadSettings().defaults).toBe(false);
+    saveSettings({
+      ...DEFAULT_SETTINGS,
+      defaults: { preset: "standard", network_access: false },
+    });
+    expect(loadSettings().defaults.network_access).toBe(false);
+
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ defaults: { preset: "readonly", network_access: "no" } }),
+    );
+    expect("network_access" in loadSettings().defaults).toBe(false);
+  });
+
   it("档案的 window / reserve 读写往返", () => {
     const settings = {
       profiles: [

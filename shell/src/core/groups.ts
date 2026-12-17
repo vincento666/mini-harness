@@ -190,6 +190,7 @@ const STOP_LABEL: Readonly<Record<string, string>> = {
   FENCE_DENIED: "被围栏拒绝",
   ABORTED: "已中止",
   PROVIDER_ERROR: "模型出错",
+  NETWORK_ERROR: "无法联网",
   CONTEXT_WINDOW_EXCEEDED: "上下文超限",
 };
 

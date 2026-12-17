@@ -334,6 +334,25 @@ export default function SettingsPanel() {
             </div>
           </div>
 
+          <section data-testid="settings-network" className="settings-card space-y-2">
+            <h3 className="section-title">联网权限</h3>
+            <label className="flex items-start gap-2 text-xs">
+              <input
+                data-testid="defaults-network-access"
+                type="checkbox"
+                checked={settings.defaults.network_access !== false}
+                onChange={(event) =>
+                  save({
+                    ...settings,
+                    defaults: { ...settings.defaults, network_access: event.target.checked },
+                  })
+                }
+                className="mt-0.5"
+              />
+              允许联网（关闭后，联网类工具会被拒绝）
+            </label>
+          </section>
+
           <section data-testid="settings-notifications" className="settings-card space-y-2">
             <h3 className="section-title">通知</h3>
             <label className="flex items-start gap-2 text-xs">

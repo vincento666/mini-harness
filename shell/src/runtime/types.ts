@@ -53,6 +53,8 @@ export interface CreateSessionBody {
   max_steps?: number;
   window?: number;
   reserve?: number;
+  /** 工具联网权限：不传时宿主按开启处理。 */
+  network_access?: boolean;
 }
 
 /** 宿主侧的一条 provider：token 永远只有 `has_token`，没有原文。 */

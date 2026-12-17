@@ -84,6 +84,19 @@ describe("SettingsPanel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("联网开关默认开启，关闭后持久化进新会话默认值", () => {
+    useAppStore.setState({ settings: settingsWith(), health: null });
+    render(<SettingsPanel />);
+
+    fireEvent.click(screen.getByTestId("settings-tab-approval"));
+    const checkbox = screen.getByTestId("defaults-network-access");
+    expect(checkbox).toBeChecked();
+
+    fireEvent.click(checkbox);
+    expect(useAppStore.getState().settings.defaults.network_access).toBe(false);
+    expect(localStorage.getItem("shell:settings:1")).toContain('"network_access":false');
+  });
+
   it("provider 列表替代旧的档案编辑器：没有 window / reserve 输入，只留添加入口", () => {
     useAppStore.setState({ settings: settingsWith() });
     render(<SettingsPanel />);

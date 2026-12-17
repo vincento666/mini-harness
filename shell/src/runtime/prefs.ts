@@ -92,6 +92,8 @@ export interface SettingsDefaults {
   window?: number;
   reserve?: number;
   workspace?: string;
+  /** 工具联网权限：缺键即开启（旧设置与新会话的默认）。 */
+  network_access?: boolean;
 }
 
 export interface SettingsDisplay {
@@ -167,6 +169,7 @@ function defaultsOf(value: unknown): SettingsDefaults {
   if (window !== undefined) defaults.window = window;
   if (reserve !== undefined) defaults.reserve = reserve;
   if (typeof record.workspace === "string" && record.workspace !== "") defaults.workspace = record.workspace;
+  if (typeof record.network_access === "boolean") defaults.network_access = record.network_access;
   return defaults;
 }
 
@@ -235,6 +238,7 @@ function workspaceDefaultsOf(value: unknown): WorkspaceDefaults | null {
     const value = positiveInt(record[key]);
     if (value !== undefined) defaults[key] = value;
   }
+  if (typeof record.network_access === "boolean") defaults.network_access = record.network_access;
   return defaults;
 }
 
