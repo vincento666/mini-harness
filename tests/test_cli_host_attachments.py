@@ -336,9 +336,11 @@ def test_the_queue_keeps_the_attachments(tmp_path: Path) -> None:
             assert queued.json()["queued"] is True
             _wait_until_idle(client, session_id)
 
+            # skill-config 之后每条用户消息前会多一条 user 角色的 <system-reminder>，
+            # 所以按「这一句说什么」定位，而不是按下标（下标会随技能注入漂移）。
             messages = _payloads(log, "user/message")
-            assert messages[1]["content"] == "第二句"
-            assert messages[1]["attachments"] == [uploaded]
+            queued_message = next(m for m in messages if m["content"] == "第二句")
+            assert queued_message["attachments"] == [uploaded]
     finally:
         _stop(process)
 
@@ -359,7 +361,9 @@ def test_snapshot_carries_the_attachment_metadata(client: httpx.Client, session:
     assert first["event"] == "snapshot"
     snapshot = json.loads(first["data"])
     user_messages = [message for message in snapshot["messages"] if message["role"] == "user"]
-    assert user_messages[-1]["attachments"] == [uploaded]
+    # 同一条链路上还可能有技能注入的 <system-reminder>（也是 user 角色），按内容定位这条消息。
+    attached = next(message for message in user_messages if message["content"] == "看图")
+    assert attached["attachments"] == [uploaded]
 
 
 def test_the_attachment_route_is_post_only(client: httpx.Client, session: str) -> None:
