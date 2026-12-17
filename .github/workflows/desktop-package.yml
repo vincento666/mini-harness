@@ -17,6 +17,8 @@ on:
     paths:
       - "desktop/**"
       - "scripts/portable/**"
+      # 发布说明生成器决定 release 正文，改它必须重跑这条流水线（否则门禁的改动谁都看不见）。
+      - "scripts/release-notes.mjs"
       - "shell/**"
       - "src/mini_harness/**"
       - "pyproject.toml"
