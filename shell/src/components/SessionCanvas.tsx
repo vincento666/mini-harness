@@ -10,7 +10,7 @@ import {
   type InteractionView,
 } from "../core/interactions";
 import { derivePhase } from "../core/phases";
-import { groupCanvas, type CanvasEntry } from "../core/groups";
+import { groupCanvas, stepKeyOf, type CanvasEntry, type StepGroupRow } from "../core/groups";
 import { visibleCanvas, type TranscriptRow } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
@@ -25,6 +25,7 @@ import MemoryBadge from "./MemoryBadge";
 import MessageActions from "./MessageActions";
 import ReasoningRow from "./ReasoningRow";
 import SessionHeader from "./SessionHeader";
+import StepGroup from "./StepGroup";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
 import TrajectoryView from "./TrajectoryView";
@@ -74,6 +75,10 @@ export default function SessionCanvas() {
     [view.source, shownRecords],
   );
   const [openTurns, setOpenTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
+  // 步骤折叠态：没记过就按默认走（正在执行的那一步展开），记过就是用户手动开合过。
+  const [openSteps, setOpenSteps] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map<string, boolean>(),
+  );
   // 总标题的展开态：没记过就按默认走（进行中展开、结束态收起），记过就是用户手动开合过。
   const [openInteractions, setOpenInteractions] = useState<ReadonlyMap<number, boolean>>(
     () => new Map<number, boolean>(),
@@ -147,9 +152,15 @@ export default function SessionCanvas() {
       return next;
     });
   };
-  const entries = groupCanvas(view.rows, openTurns);
+  const entries = groupCanvas(view.rows, openTurns, openSteps);
+  // 子行与步骤标题由各自的父容器渲染，不进交互分段。
   const segments = segmentInteractions(
-    entries.filter((entry) => entry.kind !== "group-child"),
+    entries.filter(
+      (entry) =>
+        entry.kind !== "group-child" &&
+        entry.kind !== "step-child" &&
+        entry.kind !== "step-footer",
+    ),
     interactions,
   );
   const toggleTurn = (turn: number) => {
@@ -157,6 +168,14 @@ export default function SessionCanvas() {
       const next = new Set(current);
       if (next.has(turn)) next.delete(turn);
       else next.add(turn);
+      return next;
+    });
+  };
+  const toggleStep = (row: StepGroupRow) => {
+    setOpenSteps((current) => {
+      const key = stepKeyOf(row);
+      const next = new Map(current);
+      next.set(key, !(current.get(key) ?? row.running));
       return next;
     });
   };
@@ -215,6 +234,7 @@ export default function SessionCanvas() {
     if (lastSessionId.current === sessionId) return;
     lastSessionId.current = sessionId;
     setOpenTurns(new Set<number>());
+    setOpenSteps(new Map<string, boolean>());
     setOpenInteractions(new Map<number, boolean>());
     wasRunning.current = new Map();
     manualInteractions.current = new Set();
@@ -276,7 +296,7 @@ export default function SessionCanvas() {
       <CompactionRow key={`compaction-${row.seq}`} row={row} />
     ) : row.kind === "context-error" ? (
       <ContextBanner key={`context-error-${row.seq}`} code={row.code} detail={row.detail} />
-    ) : row.kind === "turn-group" ? null : (
+    ) : row.kind === "turn-group" || row.kind === "step-group" ? null : (
       <div
         key={`message-${row.seq ?? index}`}
         data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
@@ -303,24 +323,47 @@ export default function SessionCanvas() {
       </div>
     );
 
-  // 子行先按轮收集，再按条目顺序渲染：标题行在轮首，展开体紧随其后。
-  const childrenByTurn = new Map<number, ReactNode[]>();
   // 每轮只有最新一个仍在执行的动作行带流光：更早的行保持静止。
   const liveSeqByTurn = new Map<number, number>();
   for (const entry of entries) {
-    if (entry.kind !== "group-child") continue;
+    if (entry.kind !== "group-child" && entry.kind !== "step-child") continue;
     const row = entry.row;
     const active =
       (row.kind === "reasoning" && row.running) ||
       (row.kind === "tool" && row.card.status === "running");
     if (active) liveSeqByTurn.set(entry.turn, row.seq);
   }
-  entries.forEach((entry, index) => {
-    if (entry.kind !== "group-child") return;
-    const bucket = childrenByTurn.get(entry.turn) ?? [];
-    bucket.push(renderRow(entry.row, index, liveSeqByTurn.get(entry.turn) === entry.row.seq));
-    childrenByTurn.set(entry.turn, bucket);
-  });
+  // 步骤的子行先按 (轮, 步) 收集：步骤标题排在它那一步的动作行之前。
+  const stepChildren = new Map<string, ReactNode[]>();
+  for (const entry of entries) {
+    if (entry.kind !== "step-child") continue;
+    const key = `${entry.turn}:${entry.step}`;
+    const bucket = stepChildren.get(key) ?? [];
+    bucket.push(renderRow(entry.row, 0, liveSeqByTurn.get(entry.turn) === entry.row.seq));
+    stepChildren.set(key, bucket);
+  }
+  // 轮的子行按条目顺序收集：步骤块与轮级行（消息、工件）保持时间顺序。
+  const childrenByTurn = new Map<number, ReactNode[]>();
+  for (const entry of entries) {
+    if (entry.kind === "group-child") {
+      const bucket = childrenByTurn.get(entry.turn) ?? [];
+      bucket.push(renderRow(entry.row, 0, liveSeqByTurn.get(entry.turn) === entry.row.seq));
+      childrenByTurn.set(entry.turn, bucket);
+    } else if (entry.kind === "step-footer") {
+      const bucket = childrenByTurn.get(entry.turn) ?? [];
+      bucket.push(
+        <StepGroup
+          key={`step-group-${entry.view.seq}`}
+          view={entry.view}
+          open={entry.open}
+          onToggle={() => toggleStep(entry.view)}
+        >
+          {stepChildren.get(`${entry.turn}:${entry.view.step}`) ?? null}
+        </StepGroup>,
+      );
+      childrenByTurn.set(entry.turn, bucket);
+    }
+  }
   // step 收起时只留正在跑的那一行：按轮取最新一个未完成动作。
   const previewByTurn = new Map<number, TranscriptRow>();
   let previewTurn: number | null = null;
@@ -338,7 +381,13 @@ export default function SessionCanvas() {
 
   const nodes = new Map<CanvasEntry, ReactNode>();
   entries.forEach((entry, index) => {
-    if (entry.kind === "group-child") return;
+    if (
+      entry.kind === "group-child" ||
+      entry.kind === "step-child" ||
+      entry.kind === "step-footer"
+    ) {
+      return;
+    }
     if (entry.kind === "group-footer") {
       const preview = entry.open ? undefined : previewByTurn.get(entry.view.turn);
       nodes.set(

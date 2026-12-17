@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { revealAll } from "./reveal";
+import { expandSteps, revealAll } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -125,11 +125,32 @@ test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与�
   await expect(interaction.getByTestId("message-row")).toContainText("先看一下现有笔记。");
   await shoot(page, "03-header-expanded");
 
-  // 轮标题再展开才看到该轮的 step（动作行）。
+  // 轮标题再展开才看到该轮的 step；step 自己默认折叠。
   await interaction.getByTestId("turn-group-title").last().click();
   await expect(interaction.getByTestId("turn-group")).toHaveAttribute("data-open", "true");
-  await expect(interaction.getByTestId("tool-row")).toHaveCount(3);
+  await expect(interaction.getByTestId("step-group")).toHaveCount(4);
+  await expect(interaction.getByTestId("step-title").first()).toHaveText("步骤 1");
+  await expect(interaction.getByTestId("step-title").first()).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(interaction.getByTestId("tool-row")).toHaveCount(0);
   await shoot(page, "04-turn-expanded");
+
+  // 步骤展开：动作行归到对应 step 下，三个工具分别落在前三步。
+  await expandSteps(page);
+  await expect(interaction.getByTestId("step-group").first()).toHaveAttribute(
+    "data-open",
+    "true",
+  );
+  await expect(interaction.getByTestId("tool-row")).toHaveCount(3);
+  const stepOne = interaction.getByTestId("step-block").first();
+  await expect(stepOne.getByTestId("step-meta")).toHaveText("1 个工具 · 有正文");
+  await expect(stepOne.getByTestId("tool-row")).toHaveCount(1);
+  await expect(interaction.getByTestId("step-block").last().getByTestId("step-meta")).toHaveText(
+    "有正文",
+  );
+  await shoot(page, "05-step-expanded");
 });
 
 test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线", async ({ page, request }) => {
@@ -171,5 +192,6 @@ test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线
   await expect(divider).toHaveText("[目标轮 1/1]");
   // 轮标题展开 → 该轮 step。
   await interaction.getByTestId("turn-group-title").first().click();
+  await expandSteps(page);
   await expect(interaction.getByTestId("tool-row").first()).toContainText("create_goal");
 });

@@ -140,6 +140,44 @@ describe("transcript", () => {
     });
   });
 
+  it("step/start 投影成步骤行：轮内编号、工具计数、正文标记与收尾", () => {
+    seq = 0;
+    const live = transcript([
+      record("turn/start", { turn_id: "t1" }),
+      record("step/start", { step_id: "s1" }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "read", arguments: { path: "a.ts" } }),
+      record("step/end", { step_id: "s1", stop_reason: "TOOL_CALLS" }),
+      record("step/start", { step_id: "s2" }),
+      record("model/response", { step_id: "s2", blocks: [{ type: "text", text: "好了" }] }),
+      record("step/end", { step_id: "s2", stop_reason: "MODEL_COMPLETED" }),
+      record("step/start", { step_id: "s3" }),
+      record("tool/call", { step_id: "s3", tool_call_id: "c2", name: "bash", arguments: { command: "ls" } }),
+    ]);
+    const steps = live.filter((row) => row.kind === "step-group");
+
+    expect(steps).toMatchObject([
+      { kind: "step-group", step: 1, turn: 1, running: false, toolCalls: 1, hasText: false },
+      { kind: "step-group", step: 2, turn: 1, running: false, toolCalls: 0, hasText: true },
+      { kind: "step-group", step: 3, turn: 1, running: true, toolCalls: 1, hasText: false },
+    ]);
+    // 步骤行排在它那一步的动作行之前。
+    expect(live.map((row) => row.kind).slice(0, 3)).toEqual([
+      "turn-group",
+      "step-group",
+      "tool",
+    ]);
+
+    // 轮收口把最后一步也标成收尾，不会挂着「执行中」。
+    const done = transcript([
+      record("turn/start", { turn_id: "t2" }),
+      record("step/start", { step_id: "s4" }),
+      record("turn/end", { turn_id: "t2", steps: 1 }),
+    ]);
+    expect(done.filter((row) => row.kind === "step-group")).toMatchObject([
+      { step: 1, turn: 1, running: false },
+    ]);
+  });
+
   it("error/* 投影成画布错误横幅，缺字段回落到类型", () => {
     seq = 0;
     const rows = transcript([

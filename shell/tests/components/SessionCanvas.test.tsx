@@ -181,6 +181,39 @@ describe("SessionCanvas", () => {
     expect(screen.queryByTestId("fence-card")).toBeNull();
   });
 
+  it("轮展开后先看到步骤标题；步骤默认折叠，正在执行的那一步展开", () => {
+    mount([
+      record("turn/start", 0, {}),
+      record("user/message", 1, { source: { kind: "user" }, content: "问题" }),
+      record("step/start", 2, { step_id: "s1" }),
+      record("tool/call", 3, {
+        step_id: "s1",
+        tool_call_id: "c1",
+        name: "bash",
+        arguments: { command: "ls" },
+      }),
+      record("tool/result", 4, { step_id: "s1", tool_call_id: "c1", outcome: "OK", content: "a" }),
+      record("step/end", 5, { step_id: "s1", stop_reason: "TOOL_CALLS" }),
+      record("step/start", 6, { step_id: "s2" }),
+      record("tool/call", 7, {
+        step_id: "s2",
+        tool_call_id: "c2",
+        name: "read",
+        arguments: { path: "a.ts" },
+      }),
+    ]);
+
+    fireEvent.click(screen.getByTestId("turn-group-title"));
+
+    const steps = screen.getAllByTestId("step-group");
+    expect(steps).toHaveLength(2);
+    // 收尾的步骤折叠，正在执行的那一步默认展开。
+    expect(steps[0]).toHaveAttribute("data-open", "false");
+    expect(steps[1]).toHaveAttribute("data-open", "true");
+    expect(screen.getAllByTestId("tool-row")).toHaveLength(1);
+    expect(screen.getAllByTestId("step-title")[0]).toHaveTextContent("步骤 1");
+  });
+
   it("展开父行后过程行回来，工具卡自身折叠独立", () => {
     const records = round();
     mount(records);

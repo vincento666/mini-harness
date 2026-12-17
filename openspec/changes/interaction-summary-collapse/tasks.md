@@ -25,10 +25,13 @@
 - [x] 3.3 同文件 goal 续轮：一次交互 2 个 kernel turn、`[目标轮 1/1]` 分隔线、goal `user/message` 不出气泡
 - [x] 3.4 `shell/e2e/reveal.ts` 加 `expandInteractions`，既有 52 条主 E2E 与 14 条启动 E2E 按新层级更新并全绿
 - [x] 3.5 1440 / 720 截图四态：`docs/verification/interaction-summary-collapse/01..04-{1440,720}.png`
+- [x] 4.1 步骤层：`transcript` 出 `step-group` 行（编号 / 工具数 / 有正文 / 收尾），`groupCanvas` 在轮内分步
+- [x] 4.2 `StepGroup` 组件与样式（`sgroup-*`）：步骤标题 + 元信息、默认折叠、正在执行的那一步展开、键盘可达
+- [x] 4.3 单测与 E2E 按新层级更新（`620` 单测、`52` 主 E2E、`14` 启动 E2E），补 `05-step-expanded` 截图
 
 ## 收尾（change 末尾固定）
 
 - [ ] 5.1 真实端点验收：本 change 只改壳，未跑真实端点会话（宿主 `src/` 零改动）；待与 UAT 一起补
-- [ ] 5.2 UAT 验收：`docs/verification/interaction-summary-collapse-uat.md` 尚未建立，独立代理未跑
+- [ ] 5.2 UAT 验收：场次手册骨架已立在 `docs/verification/interaction-summary-collapse-uat.md`（6 场次待跑），独立代理未跑
 - [ ] 5.3 变异测试一轮：未跑
 - [ ] 5.4 Learning Gate：未跑，收件箱未更新

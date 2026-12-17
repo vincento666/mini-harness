@@ -7,7 +7,7 @@
 | 门禁 | 命令 | 结果 |
 |---|---|---|
 | 壳类型 | `cd shell && npx tsc --noEmit` | 0 |
-| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **80 文件 / 611 passed** |
+| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **81 文件 / 620 passed** |
 | 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 356.43 kB js） |
 | 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **52 passed**（含新 `v5-interaction.spec.ts` 2 条） |
 | 启动 E2E | `cd shell && UV_FROZEN=1 npx playwright test -c playwright.start.config.ts` | **14 passed** |
@@ -22,7 +22,8 @@
 | `01-running-1440.png` / `01-running-720.png` | 进行中：总标题「交互进行中」+ 指标，轮标题「执行中」，step 折叠只留一行「正在运行命令 · bash · sleep 3」 |
 | `02-done-collapsed-1440.png` / `02-done-collapsed-720.png` | 结束后总标题收起：只有「本次交互」+ 六项指标，最终总结正文在外 |
 | `03-header-expanded-1440.png` / `03-header-expanded-720.png` | 总标题展开：轮标题 + 中间过程正文「先看一下现有笔记。」，最终总结仍在外面 |
-| `04-turn-expanded-1440.png` / `04-turn-expanded-720.png` | 轮标题展开：该轮三条 step 动作行（read / bash / write） |
+| `04-turn-expanded-1440.png` / `04-turn-expanded-720.png` | 轮标题展开：4 个步骤标题（步骤 1–3 带「1 个工具」，步骤 4「有正文」），动作行仍折叠 |
+| `05-step-expanded-1440.png` / `05-step-expanded-720.png` | 步骤展开：read / bash / write 三条动作行分别落在步骤 1–3 的步骤体里 |
 
 ## 一次交互的完整形态（E2E 实测值）
 
@@ -43,7 +44,15 @@
 | 总标题指标计算 | `deriveInteractions 指标`、`interactionMeta` 六项钉值、`InteractionGroup 指标与状态` |
 | 展开/收起顺序 | `segmentInteractions 排序与归属`、E2E 展开体顺序断言、`InteractionGroup 点开后在标题行之后出现过程区` |
 | 最终总结不折叠 | `正常收口才有最终总结`、`最终总结正文留在外面`、E2E 摘要可见断言 |
+| 步骤分层与默认折叠 | `groupCanvas 步骤标题排在它那一步的动作行之前`、`展开步骤只多出该步动作行`、`transcript step/start 投影成步骤行`、`StepGroup 折叠与标题`、`SessionCanvas 正在执行的那一步展开`、E2E `04/05` |
 | 异常收口不造总结 | `异常收口不硬造总结：末段正文留在过程里，总结位置给状态行`、`endLabelOf 收口状态` |
+
+## 步骤层（本轮补）
+
+- 层级：交互 → 轮 → 步骤 → 动作行，三层折叠键分别是交互 `index`、轮号、`turn:step`。
+- 步骤标题「步骤 n」+ 元信息「n 个工具 · 有正文」，两项都为零写「无输出」；正在执行的那一步默认展开。
+- 动作行按 `tool/call.step_id` 归步；消息/工件/围栏不归步骤，排在轮体里（时间顺序）。
+- 已知取舍：中间正文仍在轮体（轮标题之后），不进步骤体；末段总结正文作为最终总结提到交互外，因此末步标题的「有正文」指该步产出过正文，正文本身在总结位置。
 
 ## 两轴自查（实现侧，非独立复核）
 

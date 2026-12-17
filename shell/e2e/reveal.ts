@@ -14,6 +14,18 @@ export async function revealAll(page: Page): Promise<void> {
 }
 
 /**
+ * 轮展开后步骤默认折叠（只有正在执行的那一步展开）。要看动作行的用例先调它：
+ * 把当前 DOM 里所有折叠的步骤点开。轮没展开时步骤不在 DOM，调用是空操作。
+ */
+export async function expandSteps(page: Page): Promise<void> {
+  const titles = page.getByTestId("step-title");
+  for (let index = 0; index < (await titles.count()); index += 1) {
+    const title = titles.nth(index);
+    if ((await title.getAttribute("aria-expanded")) === "false") await title.click();
+  }
+}
+
+/**
  * 最后一次交互结束后会自动收起总标题，轮标题随之离开 DOM。需要看轮标题的用例
  * 先调它：结束态等自动收起落定再点开，进行中的交互本来就展开，跳过。
  */

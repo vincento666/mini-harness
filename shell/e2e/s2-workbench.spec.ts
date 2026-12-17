@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { expandInteractions } from "./reveal";
+import { expandInteractions, expandSteps } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -81,8 +81,9 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   // 围栏教学卡与工件卡：不出现全局 error-row，也不替换工具卡。
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
 
-  // 展开轮父行后看到 write/edit 工具行与真实 +n −n。
+  // 展开轮父行后看到 write/edit 工具行与真实 +n −n（动作行在步骤里，步骤默认折叠）。
   await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandSteps(page);
   const editRow = page.getByTestId("tool-row").filter({ hasText: "edit" }).last();
   await expect(editRow).toContainText("+1 −1");
   await editRow.getByTestId("tool-view-changes").click();
@@ -112,6 +113,7 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expandInteractions(page);
   await expect(page.getByTestId("turn-group")).toHaveCount(2, { timeout: 15_000 });
   await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await expect(page.getByTestId("fence-card")).toContainText("只能读写会话工作区内的路径", {
     timeout: 15_000,
   });
@@ -143,6 +145,7 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expandInteractions(page);
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
   await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await expect(page.getByTestId("fence-card")).toContainText("只能读写会话工作区内的路径");
 });
 

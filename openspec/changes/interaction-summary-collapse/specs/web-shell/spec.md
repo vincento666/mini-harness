@@ -2,7 +2,7 @@
 
 ### Requirement: 交互容器与总标题
 
-壳 SHALL 把一次交互（一条人类 `user/message` 到该交互的最终 stop）收进一个交互容器：容器 MAY 覆盖 1..n 个 kernel turn（没有 goal 时一条用户消息就是一轮，MUST NOT 假设一定多轮）。容器标题行 SHALL 是与轮标题同一层级的 disclosure：原生 `button`、`aria-expanded`、`aria-controls` 指向展开体，Enter/Space 可开合、Esc 收起并回焦标题按钮。展开体 SHALL 按时间顺序给出各轮轮标题与该轮过程正文（含中间 step 的非空正文）；轮标题再展开才显示该轮 step 的动作行。交互容器 MUST NOT 包住最终总结正文。
+壳 SHALL 把一次交互（一条人类 `user/message` 到该交互的最终 stop）收进一个交互容器：容器 MAY 覆盖 1..n 个 kernel turn（没有 goal 时一条用户消息就是一轮，MUST NOT 假设一定多轮）。容器标题行 SHALL 是与轮标题同一层级的 disclosure：原生 `button`、`aria-expanded`、`aria-controls` 指向展开体，Enter/Space 可开合、Esc 收起并回焦标题按钮。展开体 SHALL 按时间顺序给出各轮轮标题与该轮过程正文（含中间 step 的非空正文）。轮标题再展开 SHALL 按 `step/start` 分出一层步骤标题（轮内从 1 编号），动作行（思考、工具、失败尝试、已重试）归到所属步骤下；消息、工件与围栏不归步骤，仍按时间顺序留在轮体里。交互容器 MUST NOT 包住最终总结正文。
 
 运行中的交互 SHALL 默认展开，每轮 step 默认折叠，折叠态 SHALL 只保留该轮最新一条未完成动作行（只有该行扫光），历史轮同样默认折叠。结束时容器 SHALL 自动收起：`turn/end` 到达后等 500ms grace 再收起，grace 内出现新的 `turn/start` SHALL 保持展开；目标 `phase == complete` 时 SHALL 立即收起，不等待 grace。折叠状态只存客户端，切换会话 SHALL 回到默认；MUST NOT 写日志或新增宿主事件。
 
@@ -11,6 +11,20 @@
 最终总结正文 SHALL 与总标题同级、留在容器外，并且只在末轮 `stop_reason` 为 `MODEL_COMPLETED`（或缺失）时切出；其它收口原因 MUST NOT 硬造总结：最后一段非空正文归入过程内容，总结位置 SHALL 显示「没有最终总结：本轮以「<收口词>」收口」。`error/*` 与 `CONTEXT_WINDOW_EXCEEDED` 横幅 SHALL 留在容器外，不随过程收起。
 
 新用户消息到达时若上一个交互仍在运行，壳 SHALL 先收口上一个容器并标「交互已中断」，MUST NOT 把两个交互的 turn 混进同一容器。
+
+### Requirement: 步骤标题与折叠
+
+步骤标题 SHALL 是与轮标题同类的 disclosure：原生 `button`、`aria-expanded`、`aria-controls` 指向步骤体，Enter/Space 开合、Esc 收起并回焦。标题 SHALL 给出该步的工具数（`tool/call` 数）与有无正文（该步出过非空 `model/response` 或流式正文）；两项都为零时写「无输出」。步骤默认折叠，正在执行的那一步 SHALL 默认展开（用户手动开合并优先）；步骤折叠时其动作行 MUST NOT 进 DOM。轮折叠时步骤标题 MUST NOT 进 DOM。步骤折叠态只存客户端，切换会话 SHALL 回到默认。步数指标仍按 `step/start` 计，MUST NOT 用动作行数代替。
+
+#### Scenario: 轮展开先见步骤标题
+
+- **WHEN** 一轮已收口且展开，该轮有 4 个 `step/start`、前三步各有 1 次 `tool/call`
+- **THEN** 依次出现「步骤 1 / 2 / 3 / 4」，前三步元信息为「1 个工具」，工具行不在 DOM；点开某一步只多出该步的动作行
+
+#### Scenario: 正在执行的步骤默认展开
+
+- **WHEN** 轮在运行、最新一步已收到 `tool/call` 且没有 `step/end`
+- **THEN** 该步骤默认展开并显示动作行，先前收尾的步骤保持折叠
 
 #### Scenario: 进行中只留一行动作
 

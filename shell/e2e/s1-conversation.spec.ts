@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { expandInteractions } from "./reveal";
+import { expandInteractions, expandSteps } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -79,6 +79,7 @@ test("流式定稿、思考折叠与轮摘要展开", async ({ page, request }) 
   await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
 
   await summary.locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(1);
   await expect(page.getByTestId("reasoning-row")).toContainText("先确认用户想要流式");
 
@@ -131,6 +132,7 @@ test("写文件触发审批，批准后工具卡成功", async ({ page, request 
   await expandInteractions(page);
   await expect(page.getByTestId("turn-group-meta")).toContainText("已编辑 1 个文件");
   await page.getByTestId("turn-group").locator("button[aria-expanded]").click();
+  await expandSteps(page);
 
   const tool = page.getByTestId("tool-row").filter({ hasText: "write" }).last();
   await expect(tool).toHaveAttribute("data-status", "ok");
@@ -154,6 +156,7 @@ test("拒绝审批后工具失败但轮继续", async ({ page, request }) => {
   const summary = page.getByTestId("turn-group");
   await expect(summary).toBeVisible({ timeout: 15_000 });
   await summary.locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await expect(
     page.getByTestId("tool-row").filter({ hasText: "write" }).last(),
   ).toHaveAttribute("data-status", "failed");
@@ -168,6 +171,7 @@ test("失败工具卡不被折叠隐藏", async ({ page, request }) => {
   await expect(page.getByTestId("message-row").last()).toContainText("S1 仍把失败当作结果展示");
   await expandInteractions(page);
   await page.getByTestId("turn-group").locator("button[aria-expanded]").click();
+  await expandSteps(page);
   const tool = page.getByTestId("tool-row").filter({ hasText: "read" }).last();
   await expect(tool).toHaveAttribute("data-status", "failed");
   await tool.locator("button[aria-expanded]").click();
@@ -250,6 +254,7 @@ test("停止正在跑的轮", async ({ page, request }) => {
   await expect(page.getByTestId("composer-status")).toHaveCount(0);
 
   await page.getByTestId("turn-group").locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await expect(page.getByTestId("tool-row").last()).toHaveAttribute("data-status", "cancelled");
 });
 

@@ -5,7 +5,10 @@ import {
   endLabelOf,
   groupCanvas,
   metaOf,
+  stepKeyOf,
+  stepMetaOf,
   titleOf,
+  type StepGroupRow,
   type TurnGroupRow,
 } from "../src/core/groups";
 import type { TranscriptRow } from "../src/core/transcript";
@@ -38,6 +41,19 @@ function reasoning(seq: number): TranscriptRow {
 
 function retry(seq: number): TranscriptRow {
   return { kind: "retry", attempt: 2, state: "retried", seq };
+}
+
+function step(overrides: Partial<StepGroupRow> = {}): StepGroupRow {
+  return {
+    kind: "step-group",
+    step: 1,
+    turn: 1,
+    seq: 1,
+    running: false,
+    toolCalls: 1,
+    hasText: false,
+    ...overrides,
+  };
 }
 
 describe("categoryOf", () => {
@@ -212,5 +228,50 @@ describe("groupCanvas", () => {
       { kind: "row", row: reasoning(1) },
       { kind: "group-footer", view: group({ turn: 1, seq: 2 }), open: false },
     ]);
+  });
+
+  it("步骤标题排在它那一步的动作行之前，步骤折叠时动作行整段丢弃", () => {
+    const first = group({ turn: 1, seq: 0 });
+    const firstStep = step({ step: 1, seq: 1 });
+    const secondStep = step({ step: 2, seq: 5, running: true });
+    const entries = groupCanvas(
+      [first, firstStep, reasoning(2), retry(3), message("答", 4), secondStep, reasoning(6)],
+      new Set([1]),
+    );
+
+    expect(entries).toEqual([
+      { kind: "group-footer", view: first, open: true },
+      // 第一步已收尾：动作行整段不进条目。
+      { kind: "step-footer", view: firstStep, turn: 1, open: false },
+      { kind: "row", row: message("答", 4) },
+      // 第二步正在跑：默认展开，动作行跟着它。
+      { kind: "step-footer", view: secondStep, turn: 1, open: true },
+      { kind: "step-child", row: reasoning(6), turn: 1, step: 2 },
+    ]);
+  });
+
+  it("展开步骤只多出该步动作行，且只在轮也展开时", () => {
+    const first = group({ turn: 1, seq: 0 });
+    const firstStep = step({ step: 1, seq: 1 });
+    const rows = [first, firstStep, reasoning(2), retry(3)];
+
+    expect(groupCanvas(rows, new Set([1]), new Map([["1:1", true]]))).toEqual([
+      { kind: "group-footer", view: first, open: true },
+      { kind: "step-footer", view: firstStep, turn: 1, open: true },
+      { kind: "step-child", row: reasoning(2), turn: 1, step: 1 },
+      { kind: "step-child", row: retry(3), turn: 1, step: 1 },
+    ]);
+    // 轮折叠时步骤标题不进条目：折叠的轮里不该露出任何 step。
+    expect(groupCanvas(rows, new Set<number>(), new Map([["1:1", true]]))).toEqual([
+      { kind: "group-footer", view: first, open: false },
+    ]);
+  });
+
+  it("步骤标题元信息只列工具数与有无正文", () => {
+    expect(stepMetaOf(step({ toolCalls: 2, hasText: true }))).toBe("2 个工具 · 有正文");
+    expect(stepMetaOf(step({ toolCalls: 0, hasText: true }))).toBe("有正文");
+    expect(stepMetaOf(step({ toolCalls: 1, hasText: false }))).toBe("1 个工具");
+    expect(stepMetaOf(step({ toolCalls: 0, hasText: false }))).toBe("无输出");
+    expect(stepKeyOf({ turn: 2, step: 3 })).toBe("2:3");
   });
 });
