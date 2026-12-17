@@ -1846,7 +1846,8 @@ a {
 .back-to-latest {
   width: 28px;
   height: 28px;
-  margin-top: -34px;
+  /* 更贴近 composer 上沿：只留 6px 内边距，不再悬在画布中间。 */
+  margin-top: -26px;
   border: 0.5px solid var(--border-l3);
   border-radius: 999px;
   background: rgb(var(--bg-base));

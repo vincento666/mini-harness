@@ -230,17 +230,13 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
   expect(phases.root).not.toBe("");
   for (const value of phases.values) expect(value).toBe(phases.root);
 
-  // 动作行才是「正在运行命令」，流光只给它，且只亮动词。
-  const liveStep = page.getByTestId("tool-row").last().getByTestId("tool-row-summary");
-  await expect(liveStep).toContainText("正在运行命令", { timeout: 15_000 });
-  const shimmer = liveStep.locator(".status-shimmer");
-  await expect(shimmer).toHaveText("正在运行命令");
-  const stepStyle = await computed(shimmer, ["background-clip", "-webkit-background-clip"]);
-  expect(`${stepStyle["background-clip"]}${stepStyle["-webkit-background-clip"]}`).toContain(
-    "text",
-  );
+  // 分层：相位词只在总标题；步骤行只说具体动作（bash · sleep 3），不重复也不扫光。
+  const liveStep = page.getByTestId("tool-row").last().getByTestId("tool-row-title");
+  await expect(liveStep).toContainText("bash", { timeout: 15_000 });
+  await expect(liveStep).not.toContainText("正在");
+  await expect(liveStep.locator(".status-shimmer")).toHaveCount(0);
 
-  // 画布内只有一个承载相位的元素：总标题；没有第二条状态行。
+  // 画布内只有一个承载相位的元素：总标题；底部状态条改报会话进度，不再有第二条相位文案。
   await expect(page.getByTestId("composer-status")).toHaveCount(0);
   await expect(page.getByTestId("interaction-title")).toHaveCount(1);
 
@@ -249,10 +245,6 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
   await expect
     .poll(async () => (await computed(host, ["animation-name"]))["animation-name"])
     .toBe("none");
-  await expect
-    .poll(async () => (await computed(shimmer, ["background-image"]))["background-image"])
-    .toBe("none");
-  expect((await computed(shimmer, ["color"]))["color"]).toBe(await token(page, "--fg-muted"));
   // 相位标题跟着退回静态文字（UAT-B3），不再透出扫光渐变。
   await expect
     .poll(async () => (await computed(title, ["background-image"]))["background-image"])

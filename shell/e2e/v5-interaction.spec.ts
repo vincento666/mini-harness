@@ -92,9 +92,11 @@ test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与�
   // 进行中：总标题展开，收起的过程只留一行正在跑的动作（不再有轮标题）。
   const preview = interaction.getByTestId("turn-preview");
   await expect(preview).toHaveCount(1);
-  await expect(preview.getByTestId("tool-row-title")).toContainText("正在运行命令", {
-    timeout: 15_000,
-  });
+  // 步骤行只说具体动作：bash · 命令，不重复相位词、也不扫光。
+  const runningAction = preview.getByTestId("tool-row-title");
+  await expect(runningAction).toContainText("bash", { timeout: 15_000 });
+  await expect(runningAction).not.toContainText("正在");
+  await expect(runningAction.locator(".status-shimmer")).toHaveCount(0);
   // 折叠的 step 不在 DOM 里：预览是唯一一条动作行。
   await expect(interaction.getByTestId("tool-row")).toHaveCount(1);
   await shoot(page, "01-running");

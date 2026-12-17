@@ -33,9 +33,8 @@ interface ToolRowProps {
 }
 
 /**
- * 工具子行标题：运行中「相位词 · 工具名 · 参数首行」，定稿「结束态标签 · 工具名」。
- * 参数原文留在展开体；`data-name` 恒为工具名，不当标题用。流光只落在相位词上，
- * 后面的命令内容不跟着扫光。
+ * 工具子行标题：运行中只说具体动作（`bash · sleep 3`，读写文件显示文件名），
+ * 相位词与流光只留在交互总标题上。定稿仍是「结束态标签 · 工具名」。
  */
 export default function ToolRow({ card, diff, live }: ToolRowProps) {
   const [expanded, setExpanded] = useState(false);
@@ -49,6 +48,13 @@ export default function ToolRow({ card, diff, live }: ToolRowProps) {
   const phase = toolPhase(card);
   const detail = phase.detail ?? card.detail;
   const titleClass = running ? "" : COLORS[card.status] || "text-fg-muted";
+  /** 运行中的动作文案：文件类只写文件名，其余「工具名 · 参数首行」。 */
+  const runningTitle =
+    card.name === "read" || card.name === "write" || card.name === "edit"
+      ? (detail ?? card.name)
+      : detail === null
+        ? card.name
+        : `${card.name} · ${detail}`;
 
   return (
     <ProcessRow
@@ -61,19 +67,11 @@ export default function ToolRow({ card, diff, live }: ToolRowProps) {
       }}
       icon={<Icon name={ICONS[card.intent]} size={16} />}
       iconKind="tool"
-      live={shimmer}
+      live={false}
       sweepIcon={shimmer}
       summary={
         <span data-testid="tool-row-title" className={titleClass}>
-          {running ? (
-            <>
-              <span className={shimmer ? "status-shimmer" : undefined}>{phase.text}</span>
-              {` · ${card.name}`}
-              {detail === null ? null : ` · ${detail}`}
-            </>
-          ) : (
-            `${closedLabel(categoryOf(card.name))} · ${card.name}`
-          )}
+          {running ? runningTitle : `${closedLabel(categoryOf(card.name))} · ${card.name}`}
         </span>
       }
       meta={showStat ? <span className="shrink-0">{stat}</span> : undefined}

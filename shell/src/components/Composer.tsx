@@ -8,7 +8,7 @@ import {
   type PermissionAxes,
 } from "../core/permission";
 import { pendingInteractions, remainingSeconds } from "../core/pending";
-import { derivePhase } from "../core/phases";
+import { sessionProgress } from "../core/phases";
 import { currentSelection } from "../core/session-view";
 import { normalizePath, PRESET_AXES, type Preset } from "../core/workspaces";
 import { desktopBridge } from "../runtime/desktop";
@@ -348,11 +348,12 @@ export default function Composer() {
     return typeof task === "string" ? task.split("\n")[0] : null;
   }
 
-  const phase = derivePhase(projection.records, decidedApprovals);
+  const progress = sessionProgress(projection.records);
+  // 状态条不再重复相位词：只报会话级进度（第 N 轮 · 第 M 步）。
   const liveText =
     pending === null
       ? running
-        ? (phase?.text ?? "正在处理")
+        ? (progress ?? "正在处理")
         : null
       : pending.kind === "approval"
         ? `等待审批 · ${pending.name}`

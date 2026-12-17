@@ -320,6 +320,8 @@ test("回到最新是 composer 正上方居中的圆边框箭头", async ({ page
   expect(wide!.width).toBe(wide!.height);
   expect(Math.abs(wide!.buttonCenter - wide!.innerCenter)).toBeLessThanOrEqual(2);
   expect(wide!.buttonBottom).toBeLessThanOrEqual(wide!.dockTop + 2);
+  // 贴近 composer 上沿：只留几像素内边距，不再悬在画布中间。
+  expect(wide!.dockTop - wide!.buttonBottom).toBeLessThanOrEqual(4);
   await page.screenshot({ path: `${OUT}/c16-back-to-latest-1440.png` });
 
   await page.setViewportSize({ width: 720, height: 800 });
@@ -370,6 +372,13 @@ test("运行中：总标题写当前动作，秒数在同一行右侧，没有�
   expect(runningLayout.metricsSweep).toBe("none");
   // 「执行中」那一行已经并入总标题：轮标题不再单独出现。
   await expect(interaction.getByTestId("turn-group")).toHaveCount(0);
+  // 分层：总标题保留相位词；步骤行只说动作；底部状态条报会话进度，不重复相位词。
+  await expect(interaction.getByTestId("interaction-title")).toHaveText("正在运行命令");
+  await expect(interaction.getByTestId("tool-row-title")).toHaveText("bash · sleep 3");
+  await expect(interaction.getByTestId("tool-row-title")).not.toContainText("正在");
+  const live = page.getByTestId("live-latest");
+  await expect(live).toContainText("第 1 轮 · 第 1 步");
+  await expect(live).not.toContainText("正在");
   await expect(page.getByText("执行中", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: `${OUT}/c16-running-1440.png` });
 
