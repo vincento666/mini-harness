@@ -26,11 +26,13 @@ from mini_harness.skills import (
     Skill,
     SkillDiscovery,
     catalog_text,
-    discover_skills,
     merge_skill_layer,
     read_skill_body,
     render_catalog_message,
     skill_content,
+)
+from mini_harness.skills import (
+    discover_skills as _discover_skills,
 )
 from paths import HELLO_SCENARIO
 from tool_harness import build_session_env, dispatch_call
@@ -56,6 +58,18 @@ def _skill(root: Path, name: str, *, description: str = "描述", body: str = "�
 
 def _names(skills: tuple[Skill, ...]) -> list[str]:
     return [skill.name for skill in skills]
+
+
+def discover_skills(workspace: Path, environ: dict[str, str]) -> SkillDiscovery:
+    """本模块的判据只看项目/用户层：内置层随包发布，与这些用例无关，屏掉再看。
+
+    内置层有自己的判据（`test_the_builtin_layer_ships_skill_creator`），不让每个根
+    顺序用例都被「包里多了一个技能」牵动。
+    """
+    found = _discover_skills(workspace, environ)
+    return SkillDiscovery(
+        tuple(skill for skill in found.skills if skill.source != "bundled"), found.complete
+    )
 
 
 def _logs(caplog: object) -> list[str]:
@@ -407,8 +421,10 @@ def test_session_start_records_the_catalog(tmp_path: Path) -> None:
     logs = sorted(workspace.glob("sessions/*.jsonl"))
     records = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
     start = next(record["payload"] for record in records if record["type"] == "session/start")
-    assert start["skills"][0]["name"] == "tdd"
-    assert start["skills"][0]["rank"] == 100
+    assert {item["name"]: item["rank"] for item in start["skills"]} == {
+        "skill-creator": 600,
+        "tdd": 100,
+    }
     assert "正文" not in json.dumps(start["skills"])
 
 
@@ -725,6 +741,47 @@ def test_an_invalid_policy_value_drops_the_skill(tmp_path: Path) -> None:
     assert discover_skills(tmp_path / "ws", {}).skills == ()
 
 
+def test_the_builtin_layer_ships_skill_creator(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    root = tmp_path / "ws"
+    root.mkdir()
+
+    skills = _discover_skills(root, {"MINIHNS_HOME": str(home)}).skills
+
+    bundled = {skill.name: skill for skill in skills if skill.source == "bundled"}
+    assert list(bundled) == ["skill-creator"]
+    skill = bundled["skill-creator"]
+    assert skill.rank == 600
+    assert skill.path.name == "SKILL.md"
+    assert skill.path.parent.name == "skill-creator"
+    assert skill.path.parent.parent.name == "builtin_skills"
+    # 内置技能的描述是对模型可见的触发面，不能是空壳。
+    assert "技能" in skill.description
+
+
+def test_a_project_skill_still_beats_the_builtin_one(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    root = tmp_path / "ws"
+    _skill(root / ".mini-harness" / "skills", "skill-creator", description="项目版")
+
+    skills = _discover_skills(root, {"MINIHNS_HOME": str(home)}).skills
+
+    winner = next(skill for skill in skills if skill.name == "skill-creator")
+    assert winner.rank == 100
+    assert winner.source == "project"
+    assert winner.description == "项目版"
+
+
+def test_a_skill_is_only_discovered_once_across_layers(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    root = tmp_path / "ws"
+    _skill(root / ".mini-harness" / "skills", "skill-creator")
+
+    skills = _discover_skills(root, {"MINIHNS_HOME": str(home)}).skills
+
+    assert _names(skills).count("skill-creator") == 1
+
+
 def test_a_missing_description_drops_the_skill(tmp_path: Path) -> None:
     root = tmp_path / "ws" / ".minihns" / "skills"
     _raw_skill(root, "nodesc", "name: nodesc")
@@ -745,7 +802,11 @@ def test_payload_lists_only_model_invocable(tmp_path: Path) -> None:
     payload = next(
         record["payload"] for record in _chat_log(workspace) if record["type"] == "session/start"
     )
-    assert [item["name"] for item in payload["skills"]] == ["both", "model-only"]
+    assert [item["name"] for item in payload["skills"]] == [
+        "both",
+        "model-only",
+        "skill-creator",
+    ]
 
 
 async def test_the_skill_tool_rejects_a_model_disabled_skill(tmp_path: Path) -> None:
@@ -908,16 +969,19 @@ def test_a_preset_skill_layer_reaches_the_child_only(tmp_path: Path) -> None:
         payload = next(record["payload"] for record in records if record["type"] == "session/start")
         logs[payload["entry"]] = path
         starts[payload["entry"]] = payload
-    assert {item["name"]: item["description"] for item in starts["run"]["skills"]} == {
-        "tdd": "全局"
-    }
-    assert {item["name"]: item["description"] for item in starts["subagent"]["skills"]} == {
+
+    def local(payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """内置层随包发布，与 preset 分层无关。"""
+        return [item for item in payload["skills"] if item["source"] != "bundled"]
+
+    assert {item["name"]: item["description"] for item in local(starts["run"])} == {"tdd": "全局"}
+    assert {item["name"]: item["description"] for item in local(starts["subagent"])} == {
         "extra": "子会话独有",
         "tdd": "preset",
     }
     # 摘要带层名：父是 project 根，子是 preset provider 的名字。
-    assert {item["name"]: item["source"] for item in starts["run"]["skills"]} == {"tdd": "project"}
-    assert {item["name"]: item["source"] for item in starts["subagent"]["skills"]} == {
+    assert {item["name"]: item["source"] for item in local(starts["run"])} == {"tdd": "project"}
+    assert {item["name"]: item["source"] for item in local(starts["subagent"])} == {
         "extra": "preset:reader",
         "tdd": "preset:reader",
     }
@@ -983,5 +1047,5 @@ def test_a_missing_preset_skill_directory_starts_the_child_anyway(tmp_path: Path
         for record in map(json.loads, path.read_text(encoding="utf-8").splitlines())
         if record["type"] == "session/start" and record["payload"].get("entry") == "subagent"
     )
-    assert [item["name"] for item in child["skills"]] == ["tdd"]
+    assert [item["name"] for item in child["skills"]] == ["skill-creator", "tdd"]
     assert "skills_incomplete" not in child

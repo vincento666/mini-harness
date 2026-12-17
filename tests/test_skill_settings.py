@@ -152,7 +152,7 @@ def test_a_disabled_skill_is_not_callable_through_the_catalog(tmp_path: Path) ->
     save_skill_toggles(SkillToggles(frozenset({"tdd"})), environ)
     catalog = _catalog(workspace, environ)
 
-    assert catalog.snapshot().skills == ()
+    assert [skill.name for skill in catalog.snapshot().skills] == ["skill-creator"]
     assert catalog.get("tdd") is None
     listed = execute_command("skills", "", catalog)
     assert listed is not None and "tdd" not in listed.text
@@ -168,8 +168,21 @@ def test_a_disabled_name_does_not_revive_a_shadowed_layer(tmp_path: Path) -> Non
 
     catalog = _catalog(workspace, environ)
 
+    assert [skill.name for skill in catalog.snapshot().skills] == ["skill-creator"]
+    visible = {
+        skill.name: skill.description for skill in discover_skills(workspace, environ).skills
+    }
+    assert visible["tdd"] == "项目"
+
+
+def test_the_builtin_skill_can_be_disabled_like_any_other(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    environ = _environ(tmp_path / "home")
+    save_skill_toggles(SkillToggles(frozenset({"skill-creator"})), environ)
+    catalog = _catalog(workspace, environ)
+
     assert catalog.snapshot().skills == ()
-    assert discover_skills(workspace, environ).skills[0].description == "项目"
+    assert catalog.get("skill-creator") is None
 
 
 def test_the_cli_payload_omits_a_disabled_skill(tmp_path: Path) -> None:
@@ -191,4 +204,4 @@ def test_the_cli_payload_omits_a_disabled_skill(tmp_path: Path) -> None:
         .splitlines()
     ]
     payload = next(record["payload"] for record in records if record["type"] == "session/start")
-    assert [item["name"] for item in payload["skills"]] == ["review"]
+    assert [item["name"] for item in payload["skills"]] == ["review", "skill-creator"]
