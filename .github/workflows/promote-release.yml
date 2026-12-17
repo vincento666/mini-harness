@@ -1,13 +1,18 @@
-# 把已经发出去的 prerelease 翻成正式 latest —— 不重打任何字节。
+# 把 RC 的 prerelease 翻成正式 stable —— 不重打任何字节。
 #
-# 为什么单独一条而不是让 desktop-package 再跑一遍：UAT 验的就是 prerelease 里那份 dmg/exe/AppImage，
-# 重新构建会换 sha256，等于「验的和发的不是同一个东西」。这里只动 release 的标记位：
-#   --prerelease=false --latest
-# 之后 `releases/latest/download/latest*.yml` 才会指向这批资产，客户端才收得到。
+# 只允许对 `v<version>` 形态的 RC tag 用（例如 `v0.1.5-rc.1`）。前提条件（缺一不可）：
+#   1) 三端 gates 全绿；2) 独立验收 PASS；3) UAT PASS；
+#   4) 真实端点 / 变异 / Learning Gate 完成。
+# 满足后翻这个 tag，`0.1.5-rc.1` 的**同一批字节**就成了正式 `0.1.5`——不重建、不换 sha256。
+# nightly 的 `nightly-*` tag 永不 promote：nightly 只喂 nightly 用户，不碰客户端更新源。
 #
-# 用法：Actions → promote-release → Run workflow → 填 tag（例如 nightly-20261217-25a5470）。
+# 注意：资产里的 latest*.yml 写的仍是 `version: 0.1.5-rc.1`（产物不可变，版本号不改）。
+# 已装 0.1.x 正式版的客户端不会因此跳到 RC（electron-updater 默认跳过 prerelease），
+# 这是「不重打字节」的代价，记在 docs/release/README.md。
+#
+# 用法：Actions → promote-release → Run workflow → 填 tag 与 confirm=true。
 # 注意：workflow_dispatch 的工作流要出现在默认分支上，UI 里才有按钮；在那之前用同一条命令手动执行：
-#   gh release edit <tag> --latest --prerelease=false
+#   gh release edit v0.1.5-rc.1 --latest --prerelease=false
 name: promote-release
 
 on:
@@ -39,6 +44,10 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
+          case "$TAG" in
+            v*) ;;
+            *) echo "::error::只允许 promote RC tag（v<version>），拒绝 $TAG：nightly 线永不 promote"; exit 1 ;;
+          esac
           gh release view "$TAG" --json tagName,isPrerelease,isLatest \
             --jq '"::notice::BEFORE \(.tagName) prerelease=\(.isPrerelease) latest=\(.isLatest)"'
           gh release edit "$TAG" --prerelease=false --latest

@@ -32,6 +32,21 @@ node scripts/release-notes.mjs --check release-notes.md
 脚本只保留 `SMOKE` / `NSIS` / `portable` / `MACOS_*` / `UPDATE E2E` 开头的原文行。`--checks` 是
 `gh api repos/<repo>/commits/<sha>/check-runs` 拍出来的 `name conclusion` 行。
 
+## 发布通道（2026-12-17 定，之后所有构建照此执行）
+
+| 通道 | 来源 | 版本 | tag | release 标记 | 谁能 promote |
+| --- | --- | --- | --- | --- | --- |
+| nightly | `integration/nightly-2026-12-17` | `0.1.5-nightly.<UTC 日期>.<commit 短 SHA>` | `nightly-<日期>-<sha>` | `prerelease=true` | **永不** |
+| RC | 从 nightly 切的 `release/0.1.5` | `0.1.5-rc.N`（人写，CI 不改写） | `v<version>` | `prerelease=true` | 全部门禁过后翻成 stable |
+| stable | 同一个 RC tag 翻转 | 产物内仍是 `0.1.5-rc.1` | 不变 | `--latest --prerelease=false` | —— |
+
+- 版本由 CI 现算：`desktop-package.yml` 的「计算本构建的版本」步骤把 `0.1.5-nightly.<日期>.<sha>` 写进
+  `scripts/version.mjs` 的**五个落点**（pyproject / `__init__.py` / desktop / shell / uv.lock）+ 两个 lock。
+  提交里保留基地版本 `0.1.5-nightly.0`，本地构建也不会冒充正式版。
+- nightly 永不 `--latest`、永不被 promote；`releases/latest` 只由 stable 占据（当前仍是 0.1.1）。
+- RC 只收 `fix:`；产物不可变，验不过只能 `rc.N+1`；修复先在 release 分支做，再 cherry-pick 回 nightly。
+- 0.1.2 / 0.1.3 / 0.1.4 是 nightly 构建（prerelease），不是正式版。
+
 ## 规则
 
 1. 发布顺序不变：先 prerelease 给 UAT，UAT 通过后 promote 成 latest（`promote-release.yml`，不重打字节）。

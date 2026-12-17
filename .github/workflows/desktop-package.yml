@@ -7,12 +7,9 @@ name: desktop-package
 # 重试轮次: 1（macos-15）
 
 on:
+  # 手动重跑只用于「重打同样的 nightly / RC」，没有任何让这次构建直接变 latest 的开关：
+  # 正式版只能由 promote-release.yml 对通过 UAT 的 RC tag 翻转，不重打字节。
   workflow_dispatch:
-    inputs:
-      promote:
-        description: "把这批产物发成 latest（客户端更新源）；默认 false 只发 prerelease，UAT 通过后才勾"
-        type: boolean
-        default: false
   push:
     # `integration/**` 是夜间集成分支：本环境只有 SSH 部署密钥、没有 API token，
     # `workflow_dispatch` 起不了，所以让集成分支的推送直接触发打包。
@@ -61,6 +58,26 @@ jobs:
             python: "3.13.5"
     steps:
       - uses: actions/checkout@v4
+
+      # 版本不写死在提交里：nightly 线是 `0.1.5-nightly.<UTC 日期>.<commit 短 SHA>`，这次构建现算。
+      # 提交里留的是基地版本 `0.1.5-nightly.0`，这样本地构建也不会冒充正式版。
+      # RC 线（release/*）例外：版本由人在分支上写成 `0.1.5-rc.N`，CI 不覆盖——产物不可变，
+      # 失败只能 rc.N+1，且修复先在 release 分支做再 cherry-pick 回 nightly。
+      - name: 计算本构建的版本（nightly / RC）
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(node -p "JSON.parse(require('fs').readFileSync('desktop/package.json','utf8')).version")
+          case "$GITHUB_REF" in
+            refs/heads/release/*)
+              echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
+              ;;
+            *)
+              version="${base%%-*}-nightly.$(date -u +%Y%m%d).${GITHUB_SHA:0:7}"
+              node scripts/version.mjs "$version" >/dev/null
+              echo "::notice::VERSION nightly $version"
+              ;;
+          esac
 
       - uses: astral-sh/setup-uv@v5
         with:
@@ -504,7 +521,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          version=$(node -p "JSON.parse(require('fs').readFileSync('desktop/package.json', 'utf8')).version")
+          # 版本以产物里的 latest.yml 为准：publish job 是重新 checkout 的，
+          # desktop/package.json 里只有基地版本，不是这次构建现算出来的那份。
+          version=$(grep -m1 '^version:' assets/latest.yml | awk '{print $2}')
+          echo "::notice::NOTES_VERSION $version"
           # 上一个 release（含 prerelease）就是这次改动的下界；没有就退到最近 50 个提交。
           prev=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' || true)
           if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
@@ -524,37 +544,37 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          REQUESTED_LATEST: ${{ inputs.promote }}
         run: |
           set -euo pipefail
-          # 身份 tag 带提交短 SHA：tag ↔ commit 一一对应，不再让「nightly-日期」指向别处。
-          tag="nightly-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
-          echo "TAG=$tag" >> "$GITHUB_ENV"
-          ls -l assets
-          # `publish: github` 与 electron-updater 的 GitHub provider 都请求 `releases/latest/download/latest*.yml`，
-          # 而 GitHub 的 `releases/latest` 会跳过 prerelease。
-          #
-          # 发布纪律（用户 2026-12-17 定，后续所有构建都按这条走）：
-          #   **构建一律先发 prerelease，不直接正式发布**；先给用户下这些字节做 UAT，
-          #   UAT 通过之后才允许把它们变成 `latest`。所以分支构建恒发 `--prerelease`；
-          #   `--latest` 只有三种来源：main、tag、或人手动勾 promote（或对已存在 tag 跑
-          #   promote-release.yml 翻转，翻转不重打字节，UAT 的就是发出去的那份）。
+          # 渠道口径（用户 2026-12-17 定，之后所有构建照此执行）：
+          #   nightly（`integration/nightly-*`）：版本 `0.1.5-nightly.<日期>.<sha>`，tag `nightly-<日期>-<sha>`，
+          #     **恒定 --prerelease，永不 --latest，永不 promote**；它只喂 nightly 用户，不碰客户端更新源。
+          #   RC（`release/*`）：版本 `0.1.5-rc.N`，tag `v<version>`，同样 --prerelease；
+          #     三端 gates + 独立验收 + UAT + 真实端点/变异/Learning Gate 全过后，由 promote-release.yml
+          #     把**同一批字节**翻转成 `0.1.5` 正式版（stable），再合回 main。
+          #   本 workflow 里没有任何直接发 latest 的分支：`--latest` 只出现在 promote-release.yml。
           #
           # 正文一律用 `--notes-file release-notes.md`（上一步生成并校验过），不用 `--generate-notes`：
           # 七段式模板与生成规则见 `docs/release/README.md`，未验证项见 `docs/release/known-issues.md`。
-          if [ "${GITHUB_REF}" = "refs/heads/main" ] || [[ "${GITHUB_REF}" == refs/tags/* ]] || [ "${REQUESTED_LATEST}" = "true" ]; then
-            release_kind="--latest"
-            feed_note="latest"
+          version=$(grep -m1 '^version:' assets/latest.yml | awk '{print $2}')
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            tag="v${version}"
+            title="mini-harness ${version}（RC，${GITHUB_REF_NAME}）"
+            channel="rc"
           else
-            release_kind="--prerelease"
-            feed_note="prerelease（不参与自动更新）"
+            # 身份 tag 带提交短 SHA：tag ↔ commit 一一对应，不再让「nightly-日期」指向别处。
+            tag="nightly-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
+            title="nightly $(date -u +%Y-%m-%d) ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）"
+            channel="nightly"
           fi
-          echo "::notice::RELEASE_KIND ${GITHUB_REF_NAME} ${feed_note}"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "::notice::RELEASE_KIND ${GITHUB_REF_NAME} channel=${channel} tag=${tag} version=${version} prerelease"
+          ls -l assets
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release edit "$tag" --notes-file release-notes.md
           else
-            gh release create "$release_kind" "$tag" --target "$GITHUB_SHA" \
-              --title "nightly $(date -u +%Y-%m-%d) ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）" \
+            gh release create --prerelease "$tag" --target "$GITHUB_SHA" \
+              --title "$title" \
               --notes-file release-notes.md
           fi
           # latest*.yml 与安装包、blockmap 同一 release：feed 里的相对文件名按 release 资产解析。
@@ -584,6 +604,26 @@ jobs:
             python: "3.13.5"
     steps:
       - uses: actions/checkout@v4
+
+      # 版本不写死在提交里：nightly 线是 `0.1.5-nightly.<UTC 日期>.<commit 短 SHA>`，这次构建现算。
+      # 提交里留的是基地版本 `0.1.5-nightly.0`，这样本地构建也不会冒充正式版。
+      # RC 线（release/*）例外：版本由人在分支上写成 `0.1.5-rc.N`，CI 不覆盖——产物不可变，
+      # 失败只能 rc.N+1，且修复先在 release 分支做再 cherry-pick 回 nightly。
+      - name: 计算本构建的版本（nightly / RC）
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(node -p "JSON.parse(require('fs').readFileSync('desktop/package.json','utf8')).version")
+          case "$GITHUB_REF" in
+            refs/heads/release/*)
+              echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
+              ;;
+            *)
+              version="${base%%-*}-nightly.$(date -u +%Y%m%d).${GITHUB_SHA:0:7}"
+              node scripts/version.mjs "$version" >/dev/null
+              echo "::notice::VERSION nightly $version"
+              ;;
+          esac
 
       - uses: astral-sh/setup-uv@v5
         with:
@@ -616,7 +656,9 @@ jobs:
         run: |
           set -euo pipefail
           old=$(node -p "require('./desktop/package.json').version")
-          new=$(node -e 'const v=process.argv[1].split("."); v[2]=String(Number(v[2])+1); console.log(v.join("."))' "$old")
+          # 只抬 patch、丢掉预发布后缀：nightly 版本是 0.1.5-nightly.<日期>.<sha>，
+          # 直接 split(".") 会拿到 "5-nightly"，Number 之后是 NaN。
+          new=$(node -e 'const m=/^(\d+)\.(\d+)\.(\d+)/.exec(process.argv[1]); console.log(`${m[1]}.${m[2]}.${Number(m[3])+1}`)' "$old")
           echo "OLD_VERSION=$old" >> "$GITHUB_ENV"
           echo "NEW_VERSION=$new" >> "$GITHUB_ENV"
           node scripts/version.mjs "$new"
