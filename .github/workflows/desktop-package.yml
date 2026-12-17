@@ -75,7 +75,7 @@ jobs:
               echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
               ;;
             *)
-              version="${base%%-*}-nightly.$(date -u +%Y%m%d).${GITHUB_SHA:0:7}"
+              version="${base%%-*}-nightly.$(TZ=Asia/Shanghai date +%Y%m%d).${GITHUB_SHA:0:7}"
               node scripts/version.mjs "$version" >/dev/null
               echo "::notice::VERSION nightly $version"
               ;;
@@ -565,8 +565,8 @@ jobs:
             channel="rc"
           else
             # 身份 tag 带提交短 SHA：tag ↔ commit 一一对应，不再让「nightly-日期」指向别处。
-            tag="nightly-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
-            title="nightly $(date -u +%Y-%m-%d) ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）"
+            tag="nightly-$(TZ=Asia/Shanghai date +%Y%m%d)-${GITHUB_SHA:0:7}"
+            title="nightly $(TZ=Asia/Shanghai date +%Y-%m-%d) ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）"
             channel="nightly"
           fi
           echo "TAG=$tag" >> "$GITHUB_ENV"
@@ -621,7 +621,7 @@ jobs:
               echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
               ;;
             *)
-              version="${base%%-*}-nightly.$(date -u +%Y%m%d).${GITHUB_SHA:0:7}"
+              version="${base%%-*}-nightly.$(TZ=Asia/Shanghai date +%Y%m%d).${GITHUB_SHA:0:7}"
               node scripts/version.mjs "$version" >/dev/null
               echo "::notice::VERSION nightly $version"
               ;;
