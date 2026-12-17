@@ -160,6 +160,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           counts: {},
           stats: { editedPaths: [], readFiles: 0, commands: 0 },
           liveCategory: null,
+          blocked: false,
         };
         rows.push(row);
         open = row;
@@ -363,6 +364,14 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
         if (open !== null) open.liveCategory = lastLiveCategory(liveCalls);
         const row = toolRows.get(callId);
         if (row !== undefined) applyToolResult(row.card, record);
+        const resultText = row?.card.resultText ?? "";
+        if (
+          open !== null &&
+          row?.card.status === "failed" &&
+          /sandbox|boundary|denied|工作区|边界|沙箱|权限/i.test(resultText)
+        ) {
+          open.blocked = true;
+        }
         break;
       }
       case "approval/response": {

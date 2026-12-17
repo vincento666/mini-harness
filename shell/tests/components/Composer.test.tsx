@@ -97,7 +97,7 @@ describe("Composer takeover", () => {
     expect(screen.getByTestId("approval-bar")).toHaveTextContent("bash");
     expect(screen.getByTestId("approval-bar")).toHaveTextContent("pytest -q");
     expect(screen.getByTestId("approval-timer")).toHaveTextContent(/剩余 [56]s/);
-    expect(screen.queryByTestId("composer-input")).not.toBeInTheDocument();
+    expect(screen.getByTestId("composer-input")).toBeDisabled();
   });
 
   it("提交遇 404 优雅退场，不弹错误横幅", async () => {
@@ -425,7 +425,7 @@ describe("Composer takeover", () => {
     render(<Composer />);
     fireEvent.click(await screen.findByTestId("model-select"));
     expect(screen.getByTestId("model-current")).toHaveTextContent("mock");
-    expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里添加模型配置");
+    expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里配置模型服务");
     expect(screen.queryAllByTestId("model-option")).toHaveLength(0);
 
     cleanup();
@@ -545,10 +545,9 @@ describe("Composer 输入卡与底行", () => {
     render(<Composer />);
 
     const card = screen.getByTestId("composer-card");
-    expect(card.className).toContain("rounded-lg");
-    expect(card.className).toContain("border-line");
-    expect(card.className).toContain("bg-surface");
-    expect(card.className).toContain("pt-2");
+    expect(card.className).toContain("composer-card");
+    expect(card.className).toContain("rounded-panel");
+    expect(card.className).toContain("bg-bubble");
     expect(card.className).toContain("gap-3");
     expect(card.className).not.toContain("overflow-hidden");
 
@@ -607,7 +606,7 @@ describe("Composer 输入卡与底行", () => {
     expect(screen.getByTestId("model-select")).toHaveAttribute("aria-label", "模型：mock/mock");
   });
 
-  it("接管态原位替换输入卡，统计行仍在接管条下方", () => {
+  it("接管态审批卡片在 composer 上方，输入卡保留但禁用", () => {
     ready([
       event(0, "session/start", { window: 1000, reserve: 100 }),
       event(1, "approval/request", {
@@ -619,8 +618,9 @@ describe("Composer 输入卡与底行", () => {
     ]);
     render(<Composer />);
     const bar = screen.getByTestId("approval-bar");
-    expect(screen.queryByTestId("composer-card")).toBeNull();
-    expect(screen.queryByTestId("composer-input")).toBeNull();
+    const card = screen.getByTestId("composer-card");
+    expect(screen.getByTestId("composer-input")).toBeDisabled();
+    expect(bar.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const usageBar = screen.getByTestId("usage-bar");
     expect(bar.compareDocumentPosition(usageBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

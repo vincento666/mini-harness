@@ -8,18 +8,15 @@ import {
   type PermissionAxes,
 } from "../core/permission";
 import { pendingInteractions, remainingSeconds } from "../core/pending";
+import { derivePhase } from "../core/phases";
 import { currentSelection } from "../core/session-view";
 import { PRESET_AXES, type Preset } from "../core/workspaces";
 import { useAppStore } from "../stores/app";
 import Dialog from "./Dialog";
 import Icon, { type IconName } from "./icons";
+import KapokIcon from "./KapokIcon";
 import Popover from "./Popover";
-import IconButton from "./IconButton";
 import UsageBar from "./UsageBar";
-
-/** 模型与权限共用的 chip：28px、无边框、16px 图标（对齐 DSH 的 composer 触发器）。 */
-const CHIP_CLASS =
-  "flex h-7 items-center gap-1 rounded px-2 text-[13px] font-medium text-fg-secondary hover:bg-surface-hover disabled:opacity-40";
 
 const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
   { mode: "readonly", icon: "shield" },
@@ -27,11 +24,12 @@ const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
   { mode: "full", icon: "unlock" },
 ];
 
-const FULL_REASON = "完全访问需要宿主启动 --allow-danger-full-access 与 --allow-auto-approval";
+const FULL_REASON = "完全访问未开放，需要服务端开启相应权限";
 
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const sessions = useAppStore((state) => state.sessions);
+  const createSessionInWorkspace = useAppStore((state) => state.createSessionInWorkspace);
   const sendMessage = useAppStore((state) => state.sendMessage);
   const runCommand = useAppStore((state) => state.runCommand);
   const cancelTurn = useAppStore((state) => state.cancelTurn);
@@ -69,13 +67,16 @@ export default function Composer() {
 
   const [value, setValue] = useState(draft?.text ?? "");
   const [menu, setMenu] = useState<{
-    kind: "model" | "permission";
+    kind: "model" | "permission" | "more";
     anchor: DOMRect;
   } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmChecked, setConfirmChecked] = useState(false);
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const fileRef = useRef<HTMLInputElement>(null);
   const modelOpen = menu?.kind === "model";
   const permissionOpen = menu?.kind === "permission";
+  const moreOpen = menu?.kind === "more";
   const [activeCommand, setActiveCommand] = useState(0);
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -232,7 +233,16 @@ export default function Composer() {
   async function submit() {
     const text = value.trim();
     setAtDismissed(true);
-    if (text === "" || readonly || currentSessionId === null) return;
+    if (text === "" || readonly) return;
+    // 门户占位：没有会话时回车先建一个（走「新建会话」同一条链路），再把这条消息发出去。
+    if (currentSessionId === null) {
+      if (text.startsWith("/")) return;
+      const created = await createSessionInWorkspace(null, text);
+      if (!created) return;
+      const result = await useAppStore.getState().sendMessage(text);
+      if (result === "sent" || result === "queued") clearDraft();
+      return;
+    }
     if (text.startsWith("/")) {
       const result = await runCommand(text);
       if (result === "done" || result === "queued") {
@@ -282,8 +292,29 @@ export default function Composer() {
     return typeof task === "string" ? task.split("\n")[0] : null;
   }
 
+  const phase = derivePhase(projection.records, decidedApprovals);
+  const liveText =
+    pending === null
+      ? running
+        ? (phase?.text ?? "正在处理")
+        : null
+      : pending.kind === "approval"
+        ? `等待审批 · ${pending.name}`
+        : "等待你的回答";
+  const liveTone =
+    pending !== null ? "pending" : running ? "running" : "idle";
+  const insertAtCursor = (fragment: string) => {
+    const textarea = inputRef.current;
+    const start = textarea?.selectionStart ?? value.length;
+    const end = textarea?.selectionEnd ?? value.length;
+    const next = `${value.slice(0, start)}${fragment}${value.slice(end)}`;
+    updateDraft(next, start + fragment.length, start + fragment.length);
+    textarea?.focus();
+  };
+  const composerEnabled = !readonly && !replay.active && pending === null;
+
   return (
-    <div className="border-t border-line p-3">
+    <div className="composer-shell">
       {replay.active ? (
         <p data-testid="replay-composer-note" className="pb-2 text-xs text-amber-400">
           回放中，发送已禁用
@@ -296,7 +327,7 @@ export default function Composer() {
             data-testid="resume-retry"
             type="button"
             disabled={resuming}
-            className="rounded border border-line-strong px-2 py-0.5 text-xs text-fg-secondary disabled:opacity-40"
+            className="btn ghost sm"
             onClick={() => {
               if (currentSessionId !== null) void resumeSession(currentSessionId);
             }}
@@ -315,104 +346,6 @@ export default function Composer() {
           {interactionError}
         </p>
       ) : null}
-      {pending !== null && !readonly ? (
-        <div
-          data-testid={pending.kind === "approval" ? "approval-bar" : "question-bar"}
-          data-id={pending.id}
-          className="rounded border border-amber-900 bg-amber-950/20 p-3 text-sm text-amber-100"
-        >
-          {pending.kind === "approval" ? (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-amber-300">需要你的审批</span>
-                <span className="text-amber-200">{pending.name}</span>
-                {approvalTarget() === null ? null : (
-                  <code className="max-w-[60%] truncate rounded bg-black/30 px-1 text-xs">
-                    {approvalTarget()}
-                  </code>
-                )}
-                <span data-testid="approval-timer" className="ml-auto text-xs text-amber-400">
-                  {remaining === null
-                    ? `无限等待 · 已等待 ${Math.max(0, Math.floor((nowMs - receivedAt) / 1000))}s`
-                    : remaining > 0
-                      ? `剩余 ${remaining}s`
-                      : "等待超时确认…"}
-                </span>
-              </div>
-              <div className="mt-2 flex justify-end gap-2">
-                <button
-                  ref={barRef}
-                  type="button"
-                  data-testid="approval-deny"
-                  disabled={busy}
-                  className="rounded border border-amber-800 px-3 py-1 text-xs text-amber-200 disabled:opacity-40"
-                  onClick={() => void decide("deny")}
-                >
-                  拒绝
-                </button>
-                <button
-                  type="button"
-                  data-testid="approval-approve"
-                  disabled={busy}
-                  className="rounded bg-amber-200 px-3 py-1 text-xs font-medium text-amber-950 disabled:opacity-40"
-                  onClick={() => void decide("approve")}
-                >
-                  批准
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-amber-300">需要你的回答</span>
-                <span data-testid="question-text">{pending.question}</span>
-              </div>
-              {pending.options.length === 0 ? null : (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {pending.options.map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      data-testid="question-option"
-                      disabled={busy}
-                      className="rounded border border-amber-800 px-2 py-1 text-xs text-amber-200 disabled:opacity-40"
-                      onClick={() => void submitAnswer(option)}
-                    >
-                      {option}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="mt-2 flex gap-2">
-                <input
-                  data-testid="question-input"
-                  value={answer}
-                  disabled={busy}
-                  onChange={(event) => setAnswer(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      void submitAnswer(answer);
-                    }
-                  }}
-                  className="flex-1 rounded border border-amber-900 bg-surface px-2 py-1 text-xs text-fg"
-                  placeholder="输入回答，Enter 提交"
-                />
-                <button
-                  type="button"
-                  data-testid="question-submit"
-                  disabled={busy || answer.trim() === ""}
-                  className="rounded bg-amber-200 px-3 py-1 text-xs font-medium text-amber-950 disabled:opacity-40"
-                  onClick={() => void submitAnswer(answer)}
-                >
-                  回答
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      ) : (
-      <>
       {permissionError === null ? null : (
         <p data-testid="permission-error" className="pb-2 text-xs text-red-400">
           {permissionError}
@@ -423,146 +356,437 @@ export default function Composer() {
           {modelError}
         </p>
       )}
-      <div
-        data-testid="composer-card"
-        className="flex flex-col gap-3 rounded-lg border border-line bg-surface pt-2"
-      >
-        <div className="relative">
-        {slashOpen ? (
-          <div
-            data-testid="slash-panel"
-            className="absolute bottom-full left-0 mb-2 w-80 rounded border border-line-strong bg-surface-raised p-1 shadow"
-          >
-            {commandsError !== null ? (
-              <p className="px-2 py-1 text-xs text-red-400">{commandsError}</p>
-            ) : matches.length === 0 ? (
-              <p className="px-2 py-1 text-xs text-fg-muted">没有匹配的命令</p>
-            ) : (
-              matches.map((command, index) => (
+
+      {liveText === null ? null : (
+        <div className="live-row" data-testid="live-latest" data-state={liveTone}>
+          {liveTone === "running" ? (
+            <span className="spin" aria-hidden="true" />
+          ) : (
+            <span className={`live-dot ${liveTone}`} aria-hidden="true" />
+          )}
+          <span className="mark" aria-hidden="true">
+            <KapokIcon running={liveTone === "running"} />
+          </span>
+          <strong>mini-harness</strong>
+          <span className="live-text">{liveText}</span>
+          <span className="live-time">刚刚</span>
+        </div>
+      )}
+
+      {pending !== null && !readonly ? (
+        pending.kind === "approval" ? (
+          <div data-testid="approval-bar" data-id={pending.id} className="approval">
+            <div className="approval-main">
+              <span className="approval-icon" aria-hidden="true">
+                <Icon name="shield" size={17} />
+              </span>
+              <div>
+                <div className="approval-title">需要你的审批</div>
+                <p className="approval-desc">
+                  工具 <code>{pending.name}</code> 请求
+                  {approvalTarget() === null ? null : (
+                    <>
+                      {" "}
+                      <code>{approvalTarget()}</code>
+                    </>
+                  )}
+                  <span className="sep">·</span>沙箱：{permissionLabel(shownPermission)}
+                  <span className="sep">·</span>审批：询问
+                </p>
+              </div>
+            </div>
+            <div className="approval-foot">
+              <span data-testid="approval-timer" className="approval-timer">
+                {remaining === null
+                  ? `无限等待 · 已等待 ${Math.max(0, Math.floor((nowMs - receivedAt) / 1000))}s`
+                  : remaining > 0
+                    ? `剩余 ${remaining}s`
+                    : "等待超时确认…"}
+              </span>
+              <div className="approval-actions">
                 <button
-                  key={command.name}
+                  ref={barRef}
                   type="button"
-                  data-testid="slash-command"
-                  data-name={command.name}
-                  data-active={index === activeCommand}
-                  className={`flex w-full flex-col rounded px-2 py-1 text-left text-xs ${
-                    index === activeCommand ? "bg-surface-hover text-fg" : "text-fg-secondary"
-                  }`}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    pickCommand(command.name);
-                  }}
+                  data-testid="approval-deny"
+                  disabled={busy}
+                  className="btn danger sm"
+                  onClick={() => void decide("deny")}
                 >
-                  <span className="font-medium">/{command.name}</span>
-                  <span className="text-fg-muted">{command.description}</span>
+                  拒绝
                 </button>
-              ))
+                <button
+                  type="button"
+                  data-testid="approval-approve"
+                  disabled={busy}
+                  className="btn primary sm"
+                  onClick={() => void decide("approve")}
+                >
+                  批准
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div data-testid="question-bar" data-id={pending.id} className="approval">
+            <div className="approval-main">
+              <span className="approval-icon" aria-hidden="true">
+                <Icon name="shield" size={17} />
+              </span>
+              <div>
+                <div className="approval-title">需要你的回答</div>
+                <p data-testid="question-text" className="approval-desc">
+                  {pending.question}
+                </p>
+              </div>
+            </div>
+            {pending.options.length === 0 ? null : (
+              <div className="flex flex-wrap gap-2">
+                {pending.options.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    data-testid="question-option"
+                    disabled={busy}
+                    className="btn secondary sm"
+                    onClick={() => void submitAnswer(option)}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <input
+                data-testid="question-input"
+                value={answer}
+                disabled={busy}
+                onChange={(event) => setAnswer(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void submitAnswer(answer);
+                  }
+                }}
+                className="input min-w-0 flex-1"
+                placeholder="输入回答，Enter 提交"
+              />
+              <button
+                type="button"
+                data-testid="question-submit"
+                disabled={busy || answer.trim() === ""}
+                className="btn primary sm"
+                onClick={() => void submitAnswer(answer)}
+              >
+                回答
+              </button>
+            </div>
+          </div>
+        )
+      ) : null}
+
+      <div data-testid="composer-card" className="composer-card gap-3 rounded-panel bg-bubble">
+        {attachments.length === 0 ? null : (
+          <div className="attach-row" data-testid="composer-attachments">
+            {attachments.map((name, index) => (
+              <span key={`${name}-${index}`} className="attach">
+                <span className="icon" aria-hidden="true" style={{ width: 13, height: 13 }}>
+                  <Icon name="folder" size={13} />
+                </span>
+                <span>{name}</span>
+                <button
+                  className="attach-x"
+                  type="button"
+                  aria-label={`移除附件 ${name}`}
+                  onClick={() =>
+                    setAttachments((current) => current.filter((_, item) => item !== index))
+                  }
+                >
+                  <Icon name="close" size={10} />
+                </button>
+              </span>
+            ))}
+            <span className="attach-hint">仅本地标记，不上传</span>
+          </div>
+        )}
+        <div className="relative">
+          {slashOpen ? (
+            <div
+              data-testid="slash-panel"
+              className="absolute bottom-full left-0 mb-2 w-80 rounded-lg border border-line-strong bg-surface-raised p-1 shadow-panel"
+            >
+              {commandsError !== null ? (
+                <p className="px-2 py-1 text-xs text-red-400">{commandsError}</p>
+              ) : matches.length === 0 ? (
+                <p className="px-2 py-1 text-xs text-fg-muted">没有匹配的命令</p>
+              ) : (
+                matches.map((command, index) => (
+                  <button
+                    key={command.name}
+                    type="button"
+                    data-testid="slash-command"
+                    data-name={command.name}
+                    data-active={index === activeCommand}
+                    className={`menu-item${index === activeCommand ? " selected" : ""}`}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      pickCommand(command.name);
+                    }}
+                  >
+                    <span className="grow">/{command.name}</span>
+                    <span className="menu-detail">{command.description}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          ) : null}
+          {atOpen ? (
+            <div
+              data-testid="at-hint"
+              className="absolute bottom-full left-0 mb-2 max-w-sm rounded-lg border border-line-strong bg-surface-raised px-2 py-1 text-xs text-fg-secondary shadow-panel"
+            >
+              输入工作区内相对路径，模型会读取该文件
+            </div>
+          ) : null}
+          <textarea
+            ref={inputRef}
+            data-testid="composer-input"
+            rows={2}
+            value={value}
+            disabled={!composerEnabled}
+            onChange={(event) => {
+              const next = event.target.value;
+              updateDraft(next, event.target.selectionStart, event.target.selectionEnd);
+              setActiveCommand(0);
+              setAtDismissed(false);
+            }}
+            onBlur={() => setAtDismissed(true)}
+            onKeyDown={(event) => {
+              if (atOpen && event.key === "Escape") {
+                event.preventDefault();
+                setAtDismissed(true);
+                return;
+              }
+              if (slashOpen && matches.length > 0) {
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setActiveCommand((index) => (index + 1) % matches.length);
+                  return;
+                }
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setActiveCommand((index) => (index - 1 + matches.length) % matches.length);
+                  return;
+                }
+                if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+                  event.preventDefault();
+                  pickCommand(matches[activeCommand].name);
+                  return;
+                }
+              }
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+            className="composer-input min-h-9 pl-[14px] leading-6"
+            placeholder={
+              replay.active
+                ? "回放中"
+                : childReadOnly
+                  ? "子代理会话（只读查看）"
+                  : ended
+                    ? resuming
+                      ? "正在恢复会话…"
+                      : "会话已结束"
+                    : pending !== null
+                      ? "审批完成后可继续输入（草稿已保留）"
+                      : "输入消息，Enter 发送，Shift + Enter 换行，/ 唤起命令"
+            }
+          />
+        </div>
+        <div className="composer-tools justify-between gap-2">
+          <div className="tools-left">
+            <button
+              data-testid="composer-more"
+              type="button"
+              className="tool-btn"
+              aria-label="更多"
+              title="添加附件与更多"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              onClick={(event) => {
+                const anchor = event.currentTarget.getBoundingClientRect();
+                setMenu((current) =>
+                  current?.kind === "more" ? null : { kind: "more", anchor },
+                );
+              }}
+            >
+              <Icon name="plus" size={17} />
+            </button>
+          </div>
+          <div className="tools-right">
+            <button
+              data-testid="permission-select"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={permissionOpen}
+              aria-label={`权限：${permissionLabel(shownPermission)}`}
+              disabled={permissionLocked}
+              title={
+                readonly
+                  ? `${readonlyReason}：无法切换权限（权限：${permissionLabel(shownPermission)}）`
+                  : `权限：${permissionLabel(shownPermission)}`
+              }
+              className="chip"
+              onClick={(event) => {
+                const anchor = event.currentTarget.getBoundingClientRect();
+                setMenu((current) =>
+                  current?.kind === "permission" ? null : { kind: "permission", anchor },
+                );
+              }}
+            >
+              <Icon
+                name={PERMISSION_OPTIONS.find((item) => item.mode === permissionMode)?.icon ?? "shield"}
+                size={16}
+              />
+              <span data-testid="permission-label" className="chip-label">
+                {permissionLabel(shownPermission)}
+              </span>
+              {pendingPermission !== null && !permissionApplied ? (
+                <span data-testid="permission-pending" className="text-amber-400">
+                  待生效
+                </span>
+              ) : null}
+              <Icon
+                name="chevron"
+                size={12}
+                className="chev text-fg-muted"
+              />
+            </button>
+            <button
+              data-testid="model-select"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={modelOpen}
+              aria-label={`模型：${modelLabel}`}
+              disabled={replay.active || readonly}
+              title={
+                readonly
+                  ? `${readonlyReason}：无法切换模型（模型：${modelLabel}）`
+                  : `模型：${modelLabel}`
+              }
+              className="chip"
+              onClick={(event) => {
+                const anchor = event.currentTarget.getBoundingClientRect();
+                setMenu((current) =>
+                  current?.kind === "model" ? null : { kind: "model", anchor },
+                );
+              }}
+            >
+              <Icon name="brain" size={16} />
+              <span data-testid="model-label" className="chip-label">
+                {modelLabel}
+              </span>
+              {pendingModel !== null && !modelApplied ? (
+                <span data-testid="model-pending" className="text-amber-400">
+                  待生效
+                </span>
+              ) : null}
+              <Icon name="chevron" size={12} className="chev text-fg-muted" />
+            </button>
+            {readonly ? null : running ? (
+              <button
+                type="button"
+                data-testid="composer-stop"
+                aria-label={cancelling ? "正在取消" : "停止"}
+                title={cancelling ? "正在取消" : "停止本轮"}
+                aria-busy={cancelling}
+                disabled={cancelling}
+                className="send h-8 w-8 rounded-full"
+                onClick={() => void cancelTurn()}
+              >
+                <Icon name="stop" size={17} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="composer-send"
+                aria-label="发送"
+                title="发送"
+                disabled={replay.active || value.trim() === "" || pending !== null}
+                className="send h-8 w-8 rounded-full"
+                onClick={() => void submit()}
+              >
+                <Icon name="arrow-up" size={17} />
+              </button>
             )}
           </div>
-        ) : null}
-        {atOpen ? (
-          <div
-            data-testid="at-hint"
-            className="absolute bottom-full left-0 mb-2 max-w-sm rounded border border-line-strong bg-surface-raised px-2 py-1 text-xs text-fg-secondary shadow"
-          >
-            输入工作区内相对路径，模型会用 read 读取
-          </div>
-        ) : null}
-        <textarea
-          ref={inputRef}
-          data-testid="composer-input"
-          rows={3}
-          value={value}
-          disabled={readonly || replay.active}
-          onChange={(event) => {
-            const next = event.target.value;
-            updateDraft(next, event.target.selectionStart, event.target.selectionEnd);
-            setActiveCommand(0);
-            setAtDismissed(false);
-          }}
-          onBlur={() => setAtDismissed(true)}
-          onKeyDown={(event) => {
-            if (atOpen && event.key === "Escape") {
-              event.preventDefault();
-              setAtDismissed(true);
-              return;
-            }
-            if (slashOpen && matches.length > 0) {
-              if (event.key === "ArrowDown") {
-                event.preventDefault();
-                setActiveCommand((index) => (index + 1) % matches.length);
-                return;
-              }
-              if (event.key === "ArrowUp") {
-                event.preventDefault();
-                setActiveCommand((index) => (index - 1 + matches.length) % matches.length);
-                return;
-              }
-              if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
-                event.preventDefault();
-                pickCommand(matches[activeCommand].name);
-                return;
-              }
-            }
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
-          className="block min-h-9 w-full resize-none border-0 bg-transparent pb-0 pl-[14px] pr-2 pt-1 text-sm leading-6 text-fg focus:border-0 disabled:opacity-40"
-          placeholder={
-            replay.active
-              ? "回放中"
-              : childReadOnly
-                ? "子代理会话（只读查看）"
-                : ended
-                  ? resuming
-                    ? "正在恢复会话…"
-                    : "会话已结束"
-                  : "输入消息，Enter 发送，Shift+Enter 换行，/ 唤起命令"
-          }
-        />
         </div>
-        <div className="composer-tools flex items-center justify-between gap-2 px-2 pb-2 pt-1">
-          <div className="flex items-center gap-1">
-        <button
-          data-testid="permission-select"
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={permissionOpen}
-          aria-label={`权限：${permissionLabel(shownPermission)}`}
-          disabled={permissionLocked}
-          title={
-            readonly
-              ? `${readonlyReason}：无法切换权限（权限：${permissionLabel(shownPermission)}）`
-              : `权限：${permissionLabel(shownPermission)}`
-          }
-          className={CHIP_CLASS}
-          onClick={(event) => {
-            const anchor = event.currentTarget.getBoundingClientRect();
-            setMenu((current) =>
-              current?.kind === "permission" ? null : { kind: "permission", anchor },
-            );
-          }}
-        >
-          <Icon
-            name={PERMISSION_OPTIONS.find((item) => item.mode === permissionMode)?.icon ?? "shield"}
-            size={16}
-          />
-          <span data-testid="permission-label" className="chip-label">
-            {permissionLabel(shownPermission)}
-          </span>
-          {pendingPermission !== null && !permissionApplied ? (
-            <span data-testid="permission-pending" className="text-amber-400">
-              待生效
-            </span>
-          ) : null}
-          <Icon
-            name="chevron"
-            size={12}
-            className={`${permissionOpen ? "rotate-90 " : ""}text-fg-muted`}
-          />
-        </button>
+
+        {moreOpen && menu !== null ? (
+          <Popover
+            anchor={menu.anchor}
+            placement="above"
+            testId="composer-more-menu"
+            onClose={() => setMenu(null)}
+          >
+            <div className="menu-label">
+              <span>更多</span>
+              <span className="menu-hint">输入区</span>
+            </div>
+            <button
+              className="menu-item"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(null);
+                fileRef.current?.click();
+              }}
+            >
+              <Icon name="folder" size={15} />
+              <span className="grow">添加附件</span>
+            </button>
+            <button
+              className="menu-item"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(null);
+                insertAtCursor("@");
+              }}
+            >
+              <Icon name="source" size={15} />
+              <span className="grow">引用工作区文件（@）</span>
+            </button>
+            <button
+              className="menu-item"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(null);
+                insertAtCursor("/");
+              }}
+            >
+              <Icon name="send" size={15} />
+              <span className="grow">插入命令（/）</span>
+            </button>
+            <div className="menu-sep" />
+            <button
+              className="menu-item"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(null);
+                clearDraft();
+                setAttachments([]);
+              }}
+            >
+              <Icon name="close" size={15} />
+              <span className="grow">清空草稿</span>
+            </button>
+          </Popover>
+        ) : null}
+
         {permissionOpen && menu !== null ? (
           <Popover
             anchor={menu.anchor}
@@ -570,75 +794,43 @@ export default function Composer() {
             testId="permission-menu"
             onClose={() => setMenu(null)}
           >
-            <div className="w-52">
-              {PERMISSION_OPTIONS.map((option) => {
-                const active = option.mode === permissionMode;
-                const blocked = option.mode === "full" && !fullAllowed;
-                return (
-                  <button
-                    key={option.mode}
-                    type="button"
-                    role="menuitem"
-                    data-testid="permission-option"
-                    data-mode={option.mode}
-                    data-active={active}
-                    disabled={blocked}
-                    title={blocked ? FULL_REASON : undefined}
-                    className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs disabled:opacity-40 ${
-                      active ? "bg-surface-hover text-fg" : "text-fg-secondary hover:bg-surface-hover"
-                    }`}
-                    onClick={() => void pickPermission(option.mode)}
-                  >
-                    <Icon name={option.icon} size={16} />
-                    <span>{PERMISSION_MODE_LABEL[option.mode]}</span>
-                  </button>
-                );
-              })}
-              {fullAllowed ? null : (
-                <p data-testid="permission-full-reason" className="px-2 py-1 text-[11px] text-fg-muted">
-                  {FULL_REASON}
-                </p>
-              )}
+            <div className="menu-label">
+              <span>沙箱与审批</span>
+              <span className="menu-hint">本会话</span>
             </div>
+            {PERMISSION_OPTIONS.map((option) => {
+              const active = option.mode === permissionMode;
+              const blocked = option.mode === "full" && !fullAllowed;
+              return (
+                <button
+                  key={option.mode}
+                  type="button"
+                  role="menuitem"
+                  data-testid="permission-option"
+                  data-mode={option.mode}
+                  data-active={active}
+                  disabled={blocked}
+                  title={blocked ? FULL_REASON : undefined}
+                  className={`menu-item${active ? " selected" : ""}`}
+                  onClick={() => void pickPermission(option.mode)}
+                >
+                  <Icon name={option.icon} size={15} />
+                  <span className="grow">{PERMISSION_MODE_LABEL[option.mode]}</span>
+                  {blocked ? <span className="menu-detail">默认关闭</span> : null}
+                  <span className="check">
+                    <Icon name="check" size={13} />
+                  </span>
+                </button>
+              );
+            })}
+            {fullAllowed ? null : (
+              <p data-testid="permission-full-reason" className="menu-note">
+                {FULL_REASON}
+              </p>
+            )}
           </Popover>
         ) : null}
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-        <button
-          data-testid="model-select"
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={modelOpen}
-          aria-label={`模型：${modelLabel}`}
-          disabled={replay.active || readonly}
-          title={
-            readonly
-              ? `${readonlyReason}：无法切换模型（模型：${modelLabel}）`
-              : `模型：${modelLabel}`
-          }
-          className={CHIP_CLASS}
-          onClick={(event) => {
-            const anchor = event.currentTarget.getBoundingClientRect();
-            setMenu((current) =>
-              current?.kind === "model" ? null : { kind: "model", anchor },
-            );
-          }}
-        >
-          <Icon name="model" size={16} />
-          <span data-testid="model-label" className="chip-label">
-            {modelLabel}
-          </span>
-          {pendingModel !== null && !modelApplied ? (
-            <span data-testid="model-pending" className="text-amber-400">
-              待生效
-            </span>
-          ) : null}
-          <Icon
-            name="chevron"
-            size={12}
-            className={`${modelOpen ? "rotate-90 " : ""}text-fg-muted`}
-          />
-        </button>
+
         {modelOpen && menu !== null ? (
           <Popover
             anchor={menu.anchor}
@@ -646,70 +838,65 @@ export default function Composer() {
             testId="model-menu"
             onClose={() => setMenu(null)}
           >
-            <div className="w-64">
-              {settings.profiles.length === 0 ? (
-                <div className="px-2 py-1 text-xs">
-                  <p data-testid="model-current" className="text-fg-secondary">
-                    {modelLabel}
-                  </p>
-                  <p className="text-fg-muted">到设置里添加模型配置</p>
-                </div>
-              ) : null}
-              {options.map((option) => (
+            <div className="menu-label">
+              <span>模型服务</span>
+              <span className="menu-hint">
+                {settings.profiles.length === 0 ? "未配置" : shownModel?.provider ?? "默认"}
+              </span>
+            </div>
+            {settings.profiles.length === 0 ? (
+              <div className="px-2 py-1 text-xs">
+                <p data-testid="model-current" className="text-fg-secondary">
+                  {modelLabel}
+                </p>
+                <p className="text-fg-muted">到设置里配置模型服务</p>
+              </div>
+            ) : null}
+            {options.map((option) => {
+              const active =
+                shownModel !== null &&
+                option.body.provider === shownModel.provider &&
+                (option.body.model ?? null) === shownModel.model;
+              return (
                 <button
                   key={option.key}
                   type="button"
                   data-testid="model-option"
                   data-key={option.key}
-                  data-active={
-                    shownModel !== null &&
-                    option.body.provider === shownModel.provider &&
-                    (option.body.model ?? null) === shownModel.model
-                  }
-                  className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs hover:bg-surface-hover ${
-                    shownModel !== null &&
-                    option.body.provider === shownModel.provider &&
-                    (option.body.model ?? null) === shownModel.model
-                      ? "bg-surface-hover text-fg"
-                      : "text-fg-secondary"
-                  }`}
+                  data-active={active}
+                  className={`menu-item${active ? " selected" : ""}`}
                   onClick={() => {
                     setMenu(null);
                     void switchModel(option.body);
                   }}
                 >
-                  <span className="truncate">{option.label}</span>
-                  <span className="shrink-0 text-fg-muted">{option.detail}</span>
+                  <Icon name="brain" size={15} />
+                  <span className="grow">{option.label}</span>
+                  <span className="menu-detail">{option.detail}</span>
+                  <span className="check">
+                    <Icon name="check" size={13} />
+                  </span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
+            <div className="menu-sep" />
+            <div className="menu-foot">在设置中管理模型服务</div>
           </Popover>
         ) : null}
-        {readonly ? null : running ? (
-          <IconButton
-            testId="composer-stop"
-            label={cancelling ? "正在取消" : "停止"}
-            icon="stop"
-            tone="danger"
-            shape="circle"
-            disabled={cancelling}
-            busy={cancelling}
-            onClick={() => void cancelTurn()}
-          />
-        ) : (
-          <IconButton
-            testId="composer-send"
-            label="发送"
-            icon="send"
-            tone="primary"
-            shape="circle"
-            disabled={replay.active || value.trim() === ""}
-            onClick={() => void submit()}
-          />
-        )}
-          </div>
-        </div>
+        <input
+          ref={fileRef}
+          data-testid="composer-file-input"
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => {
+            const names = Array.from(event.target.files ?? []).map((file) => file.name);
+            setAttachments((current) => [...current, ...names]);
+            event.target.value = "";
+          }}
+        />
       </div>
+
       {confirmOpen ? (
         <Dialog
           labelId="permission-confirm-title"
@@ -736,7 +923,7 @@ export default function Composer() {
             <button
               type="button"
               data-testid="permission-confirm-cancel"
-              className="rounded border border-line px-3 py-1 text-xs text-fg-secondary hover:bg-surface-hover"
+              className="btn secondary sm"
               onClick={() => setConfirmOpen(false)}
             >
               取消
@@ -745,7 +932,7 @@ export default function Composer() {
               type="button"
               data-testid="permission-confirm-ok"
               disabled={!confirmChecked}
-              className="rounded bg-amber-200 px-3 py-1 text-xs font-medium text-amber-950 disabled:opacity-40"
+              className="btn primary sm"
               onClick={() => void confirmFullAccess()}
             >
               启用完全访问
@@ -753,8 +940,7 @@ export default function Composer() {
           </div>
         </Dialog>
       ) : null}
-      </>
-      )}
+
       <UsageBar
         records={usageRecords}
         sessionId={currentSessionId}
