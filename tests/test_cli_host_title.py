@@ -386,7 +386,16 @@ def test_the_model_summary_becomes_the_persistent_title(tmp_path: Path) -> None:
             after = _records(log_path)
             assert after == before
             assert sum(1 for record in after if record["type"] == "turn/start") == 1
-            assert sum(1 for record in after if record["type"] == "user/message") == 1
+            # 内置技能在会话开头注入一条 `skill-catalog` 消息，真实输入只有这一条。
+            assert (
+                sum(
+                    1
+                    for record in after
+                    if record["type"] == "user/message"
+                    and record["payload"].get("source") != "skill-catalog"
+                )
+                == 1
+            )
             assert all("title" not in record["payload"] for record in after)
 
         sidecar = session_dir / f"{session_id}.jsonl.title"
