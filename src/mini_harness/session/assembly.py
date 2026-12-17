@@ -46,6 +46,7 @@ from mini_harness.provider.contract import Provider
 from mini_harness.provider.openai_compat import (
     OpenAICompatProvider,
     validate_base_url,
+    validate_ca_bundle,
     validate_proxy,
 )
 from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
@@ -78,6 +79,10 @@ class AssemblyRequest:
     api_key_env: str | None = None
     # 显式 HTTP 代理（`add-http-proxy`）：`None` 是直连，与加这个字段之前一致。
     proxy: str | None = None
+    # 自签名/内网端点的 TLS 口径（transport-tls）：只由宿主侧的 provider 记录填。
+    # 默认 `False` = 仍然校验证书；`ca_bundle` 有值时优先用它。
+    allow_insecure_tls: bool = False
+    ca_bundle: str | None = None
     max_steps: int | None = None
     window: int | None = None
     reserve: int | None = None
@@ -129,6 +134,10 @@ class Prepared:
     log: EventLog
     components: SessionComponents
     resumed: bool = False
+    # 自签名/内网端点的 TLS 口径：不落日志（CA 路径是本机事实），但要活到会话句柄，
+    # 供会话内切模型与标题请求沿用同一套 transport 设置。
+    allow_insecure_tls: bool = False
+    ca_bundle: str | None = None
 
 
 @dataclass(frozen=True)
@@ -169,10 +178,13 @@ def build_provider(
     reasoning_effort: ReasoningEffort,
     fixture: str | None,
     environ: Mapping[str, str],
+    allow_insecure_tls: bool = False,
+    ca_bundle: str | None = None,
 ) -> tuple[Provider, ProviderEndpoint | None] | ProviderBuildFailure:
     """按解析好的值建一个 provider：装配期与会话内切换共用这一条（design §2）。
 
     `provider_name` 的词表判定由调用方做（装配期在更早处判过，切换期自己判）。
+    TLS 口径只在给了端点时有效：有 CA 优先用 CA，否则只有显式开关才跳过校验。
     """
     if provider_name != "mock":
         if fixture is not None:
@@ -193,6 +205,11 @@ def build_provider(
             invalid_proxy = validate_proxy(proxy)
             if invalid_proxy is not None:
                 return ProviderBuildFailure("invalid", "INVALID_ARGUMENT", invalid_proxy)
+        # CA 也在这里判掉：路径读不了要在发请求之前失败，而不是在流里变成未捕获异常。
+        if ca_bundle is not None:
+            invalid_ca = validate_ca_bundle(ca_bundle)
+            if invalid_ca is not None:
+                return ProviderBuildFailure("invalid", "INVALID_ARGUMENT", invalid_ca)
         # 密钥是装配的必需项：未设或空串都在这里当场失败，一个请求都不发。
         api_key = environ.get(api_key_env)
         if not api_key:
@@ -214,6 +231,8 @@ def build_provider(
             api_key=api_key,
             proxy=proxy,
             reasoning_effort=reasoning_effort,
+            allow_insecure_tls=allow_insecure_tls,
+            ca_bundle=ca_bundle,
         )
         return provider, endpoint
     if fixture is None:
@@ -454,6 +473,8 @@ def assemble(
         reasoning_effort=layered.reasoning_effort,
         fixture=request.fixture,
         environ=environ,
+        allow_insecure_tls=request.allow_insecure_tls,
+        ca_bundle=request.ca_bundle,
     )
     if isinstance(built, ProviderBuildFailure):
         return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
@@ -522,4 +543,6 @@ def assemble(
             write_deny=active_write_deny,
         ),
         resumed=request.resume is not None,
+        allow_insecure_tls=request.allow_insecure_tls,
+        ca_bundle=request.ca_bundle,
     )

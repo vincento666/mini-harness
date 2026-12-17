@@ -1,0 +1,106 @@
+url: https://github.com/vincento666/mini-harness/releases/download/nightly-20261217-b24c189/mini-harness-0.1.1-mac-arm64-unsigned.dmg
+bytes: 145343922
+sha256: 353e7a216b5c963cd514ded5ee511fdc1c74b01a1a79f947bea790f001b21601
+app: /var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app
+--- xattr -l app ---
+com.apple.quarantine: 0083;1797485307;Safari;
+--- codesign -dv app ---
+Executable=/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/MacOS/mini-harness
+Identifier=com.minihns.desktop
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20400 size=492 flags=0x2(adhoc) hashes=9+3 location=embedded
+VersionPlatform=1
+VersionMin=851968
+VersionSDK=1705216
+Hash type=sha256 size=32
+CandidateCDHash sha256=97ff6eab7bd4ebb50117b010ca31cc43c4fe8b43
+CandidateCDHashFull sha256=97ff6eab7bd4ebb50117b010ca31cc43c4fe8b43361470531b1c888ac3db9286
+Hash choices=sha256
+CMSDigest=97ff6eab7bd4ebb50117b010ca31cc43c4fe8b43361470531b1c888ac3db9286
+CMSDigestType=2
+Executable Segment base=0
+Executable Segment limit=16384
+Executable Segment flags=0x1
+Page size=4096
+CDHash=97ff6eab7bd4ebb50117b010ca31cc43c4fe8b43
+Signature=adhoc
+Info.plist entries=32
+TeamIdentifier=not set
+Sealed Resources version=2 rules=13 files=1431
+Internal requirements count=0 size=12
+--- codesign -dv main exe ---
+Executable=/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/MacOS/mini-harness
+Identifier=com.minihns.desktop
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20400 size=492 flags=0x2(adhoc) hashes=9+3 location=embedded
+VersionPlatform=1
+VersionMin=851968
+VersionSDK=1705216
+Hash type=sha256 size=32
+CandidateCDHash sha256=97ff6eab7bd4ebb50117b010ca31cc43c4fe8b43
+CandidateCDHashFull sha256=97ff6eab7bd4ebb50117b010ca31cc43c4fe8b43361470531b1c888ac3db9286
+Hash choices=sha256
+CMSDigest=97ff6eab7bd4ebb50117b010ca31cc43c4fe8b43361470531b1c888ac3db9286
+CMSDigestType=2
+Executable Segment base=0
+Executable Segment limit=16384
+Executable Segment flags=0x1
+Page size=4096
+CDHash=97ff6eab7bd4ebb50117b010ca31cc43c4fe8b43
+Signature=adhoc
+Info.plist entries=32
+TeamIdentifier=not set
+Sealed Resources version=2 rules=13 files=1431
+Internal requirements count=0 size=12
+--- codesign -dv runtime python ---
+Executable=/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Resources/runtime/bin/python3.13
+Identifier=python3-555549444c4c441055553144a1bce27ce9ed6b8a
+Format=Mach-O thin (arm64)
+CodeDirectory v=20400 size=617 flags=0x2(adhoc) hashes=13+2 location=embedded
+Signature=adhoc
+Info.plist=not bound
+TeamIdentifier=not set
+Sealed Resources=none
+Internal requirements count=0 size=12
+--- codesign -dv Electron Framework ---
+Executable=/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework
+Identifier=com.github.Electron.framework
+Format=bundle with Mach-O thin (arm64)
+CodeDirectory v=20400 size=1580182 flags=0x2(adhoc) hashes=49374+3 location=embedded
+Signature=adhoc
+Info.plist entries=12
+TeamIdentifier=not set
+Sealed Resources version=2 rules=13 files=232
+Internal requirements count=0 size=12
+--- codesign --verify --deep --strict (exit=0) ---
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/ReactiveObjC.framework/Versions/Current/.
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/ReactiveObjC.framework/Versions/Current/.
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/mini-harness Helper (GPU).app
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/mini-harness Helper (GPU).app
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Squirrel.framework/Versions/Current/.
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Squirrel.framework/Versions/Current/.
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/mini-harness Helper.app
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Mantle.framework/Versions/Current/.
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Mantle.framework/Versions/Current/.
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/mini-harness Helper (Renderer).app
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/mini-harness Helper.app
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/mini-harness Helper (Renderer).app
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/mini-harness Helper (Plugin).app
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/mini-harness Helper (Plugin).app
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Electron Framework.framework/Versions/Current/.
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Electron Framework.framework/Versions/Current/Helpers/app_shim_loader
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Electron Framework.framework/Versions/Current/Helpers/app_shim_loader
+--prepared:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Electron Framework.framework/Versions/Current/Helpers/chrome_crashpad_handler
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Electron Framework.framework/Versions/Current/Helpers/chrome_crashpad_handler
+--validated:/private/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app/Contents/Frameworks/Electron Framework.framework/Versions/Current/.
+/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app: valid on disk
+/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app: satisfies its Designated Requirement
+--- spctl -a -vv --type execute (exit=3) ---
+/var/folders/h1/3fttc54x7z3g2knkcdc1ckch0000gn/T/tmp.1KWdjn2uU0/mini-harness.app: rejected
+--- open -n app (exit=124) launched=yes ---
+--- --smoke ---
+smoke: root=/Users/runner/Library/Application Support/mini-harness-desktop/runtime/0.1.1
+smoke: version=0.1.1
+smoke: url=http://127.0.0.1:19420
+smoke: index=200 health=200
+smoke: PASS
