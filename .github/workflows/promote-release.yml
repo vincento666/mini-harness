@@ -1,0 +1,49 @@
+# 把已经发出去的 prerelease 翻成正式 latest —— 不重打任何字节。
+#
+# 为什么单独一条而不是让 desktop-package 再跑一遍：UAT 验的就是 prerelease 里那份 dmg/exe/AppImage，
+# 重新构建会换 sha256，等于「验的和发的不是同一个东西」。这里只动 release 的标记位：
+#   --prerelease=false --latest
+# 之后 `releases/latest/download/latest*.yml` 才会指向这批资产，客户端才收得到。
+#
+# 用法：Actions → promote-release → Run workflow → 填 tag（例如 nightly-20261217-25a5470）。
+# 注意：workflow_dispatch 的工作流要出现在默认分支上，UI 里才有按钮；在那之前用同一条命令手动执行：
+#   gh release edit <tag> --latest --prerelease=false
+name: promote-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要提升为 latest 的 prerelease tag（例如 nightly-20261217-25a5470）"
+        required: true
+        type: string
+      confirm:
+        description: "确认 UAT 已通过（不填 true 不执行）"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    name: 翻转 release 标记（不重打字节）
+    if: inputs.confirm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 翻转并在公开页面上核对
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json tagName,isPrerelease,isLatest \
+            --jq '"::notice::BEFORE \(.tagName) prerelease=\(.isPrerelease) latest=\(.isLatest)"'
+          gh release edit "$TAG" --prerelease=false --latest
+          gh release view "$TAG" --json tagName,isPrerelease,isLatest,assets \
+            --jq '"::notice::AFTER \(.tagName) prerelease=\(.isPrerelease) latest=\(.isLatest) assets=\(.assets | length)"'
+          echo "::notice::PROMOTED ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          curl -sSL "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/latest/download/latest-linux.yml" \
+            | sed 's/^/::notice::FEED /'

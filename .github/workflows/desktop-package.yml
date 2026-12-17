@@ -9,8 +9,8 @@ name: desktop-package
 on:
   workflow_dispatch:
     inputs:
-      latest:
-        description: "发布为 latest（客户端更新源）；默认 false，本次构建只发 prerelease"
+      promote:
+        description: "把这批产物发成 latest（客户端更新源）；默认 false 只发 prerelease，UAT 通过后才勾"
         type: boolean
         default: false
   push:
@@ -475,7 +475,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          REQUESTED_LATEST: ${{ inputs.latest }}
+          REQUESTED_LATEST: ${{ inputs.promote }}
         run: |
           set -euo pipefail
           # 身份 tag 带提交短 SHA：tag ↔ commit 一一对应，不再让「nightly-日期」指向别处。
@@ -483,8 +483,13 @@ jobs:
           echo "TAG=$tag" >> "$GITHUB_ENV"
           ls -l assets
           # `publish: github` 与 electron-updater 的 GitHub provider 都请求 `releases/latest/download/latest*.yml`，
-          # 而 GitHub 的 `releases/latest` 会跳过 prerelease。所以只有 main / tag / 手动勾选 latest 才发
-          # `--latest`；change/** 等分支构建发 prerelease，避免分支把客户端正在用的 latest 指针挪走。
+          # 而 GitHub 的 `releases/latest` 会跳过 prerelease。
+          #
+          # 发布纪律（用户 2026-12-17 定，后续所有构建都按这条走）：
+          #   **构建一律先发 prerelease，不直接正式发布**；先给用户下这些字节做 UAT，
+          #   UAT 通过之后才允许把它们变成 `latest`。所以分支构建恒发 `--prerelease`；
+          #   `--latest` 只有三种来源：main、tag、或人手动勾 promote（或对已存在 tag 跑
+          #   promote-release.yml 翻转，翻转不重打字节，UAT 的就是发出去的那份）。
           if [ "${GITHUB_REF}" = "refs/heads/main" ] || [[ "${GITHUB_REF}" == refs/tags/* ]] || [ "${REQUESTED_LATEST}" = "true" ]; then
             release_kind="--latest"
             feed_note="latest"

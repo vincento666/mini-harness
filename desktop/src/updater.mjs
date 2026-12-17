@@ -95,15 +95,17 @@ export function createUpdater({
   function onAvailable(info) {
     const version = typeof info?.version === 'string' ? info.version : null
     if (version === null || compareVersions(version, currentVersion) <= 0) {
-      publish({ phase: 'up-to-date', version: null, message: '已是最新版本', canInstall: false })
+      publish({ phase: 'up-to-date', version: null, message: '已是最新版本', canInstall: false, canCheck: true })
       return
     }
     // autoDownload = false：这里只报「有新版本」，下载要等用户确认。
-    publish({ phase: 'available', version, message: `发现新版本 ${version}`, canInstall: false })
+    // canCheck 必须跟着复位：check() 开头把它关了，只有这里（和 onNotAvailable / onError）能开回来，
+    // 漏了它「检查更新」按钮就永久禁用，得重启应用（UAT U2）。
+    publish({ phase: 'available', version, message: `发现新版本 ${version}`, canInstall: false, canCheck: true })
   }
 
   function onNotAvailable() {
-    publish({ phase: 'up-to-date', version: null, message: '已是最新版本', canInstall: false })
+    publish({ phase: 'up-to-date', version: null, message: '已是最新版本', canInstall: false, canCheck: true })
   }
 
   function onProgress(progress) {

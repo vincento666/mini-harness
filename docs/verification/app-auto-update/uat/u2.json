@@ -1,0 +1,45 @@
+{
+  "scenario": "u2",
+  "steps": [
+    {
+      "t": 30434,
+      "name": "壳就绪",
+      "detail": {
+        "startDialog": true
+      }
+    },
+    {
+      "t": 30981,
+      "name": "检查中采样",
+      "detail": {
+        "status": "正在检查更新…",
+        "checkDisabled": true,
+        "progressShown": false,
+        "installButton": false
+      }
+    },
+    {
+      "t": 33746,
+      "name": "检查完成",
+      "detail": {
+        "status": "已是最新版本",
+        "checkDisabled": true,
+        "progressShown": false
+      }
+    }
+  ],
+  "evidence": {
+    "duringCheck": {
+      "status": "正在检查更新…",
+      "checkDisabled": true,
+      "progressShown": false,
+      "installButton": false
+    },
+    "after": {
+      "status": "已是最新版本",
+      "checkDisabled": true,
+      "progressShown": false
+    }
+  },
+  "ok": true
+}

@@ -1,0 +1,47 @@
+{
+  "scenario": "u7b",
+  "steps": [
+    {
+      "t": 68,
+      "name": "壳就绪",
+      "detail": {
+        "startDialog": true
+      }
+    },
+    {
+      "t": 1019,
+      "name": "不支持形态",
+      "detail": {
+        "unsupported": {
+          "status": "当前版本（开发模式/解压运行）不支持自动更新，请手动下载",
+          "checkDisabled": true,
+          "manualDownloadLink": true,
+          "testids": [
+            "updater-panel",
+            "updater-version",
+            "updater-status",
+            "updater-check",
+            "updater-manual-download"
+          ]
+        },
+        "afterForcedClick": "当前版本（开发模式/解压运行）不支持自动更新，请手动下载"
+      }
+    }
+  ],
+  "evidence": {
+    "unsupported": {
+      "status": "当前版本（开发模式/解压运行）不支持自动更新，请手动下载",
+      "checkDisabled": true,
+      "manualDownloadLink": true,
+      "testids": [
+        "updater-panel",
+        "updater-version",
+        "updater-status",
+        "updater-check",
+        "updater-manual-download"
+      ]
+    },
+    "afterForcedClick": "当前版本（开发模式/解压运行）不支持自动更新，请手动下载"
+  },
+  "ok": true
+}

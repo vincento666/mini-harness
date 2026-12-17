@@ -1,0 +1,39 @@
+{
+  "scenario": "u6",
+  "steps": [
+    {
+      "t": 78449,
+      "name": "壳就绪",
+      "detail": {
+        "startDialog": true
+      }
+    },
+    {
+      "t": 78642,
+      "name": "更新后关于弹窗",
+      "detail": {
+        "version": "当前版本 0.1.1",
+        "status": "尚未检查更新",
+        "testids": [
+          "updater-panel",
+          "updater-version",
+          "updater-status",
+          "updater-check"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "about": {
+      "version": "当前版本 0.1.1",
+      "status": "尚未检查更新",
+      "testids": [
+        "updater-panel",
+        "updater-version",
+        "updater-status",
+        "updater-check"
+      ]
+    }
+  },
+  "ok": true
+}
