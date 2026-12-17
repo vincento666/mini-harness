@@ -96,8 +96,10 @@ module.exports = {
    * zip 解压版没有安装器，不能走 NSIS 热更新。
    * 只在单独 `--win zip` 的构建里写 resources/install-channel=zip；
    * NSIS/portable 同一次构建里没有这个文件，避免误伤（见 README/证据的通道规则）。
+   * 必须先判平台：macOS 的 appOutDir 下没有 `resources/`（资源在 .app/Contents 里）。
    */
   afterPack: async (context) => {
+    if (context.electronPlatformName !== 'win32') return
     const targets = (context.targets ?? []).map((target) => target.name)
     if (targets.includes('zip')) {
       writeFileSync(join(context.appOutDir, 'resources', 'install-channel'), 'zip')
