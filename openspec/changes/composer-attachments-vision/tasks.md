@@ -4,23 +4,23 @@
 
 ## 1. C1 上传与落盘（seam ⑥ 与 ④）
 
-- [ ] 1.1 `POST /sessions/{id}/attachments`：裸字节 + `X-Attachment-Name` → `201 {id,name,mime,bytes}`；`id` 等于独立算出的 sha256（先红：现在路由不存在，route-missing 404；转绿）
-- [ ] 1.2 同一端点的失败路径：名称缺失/非法 400、非图片非文本 415、超 20 MiB 413（且存储目录不新增文件）、会话不存在 404（先红：错误码不存在；转绿）
-- [ ] 1.3 内容寻址存储：相同字节第二次上传返回同一 `id` 且只落一份；文件权限 0600；不提供任何 GET/下载路由（先红：存储模块不存在；转绿）
-- [ ] 1.4 `POST /sessions/{id}/messages` 接受 `attachments: [id]`：空文本 + 附件可发送、未知 id 400、超过 4 个 400、落盘 `user/message.payload.attachments` 逐字段等于上传响应（先红：现有实现只认非空 `content`；转绿）
-- [ ] 1.5 队列携带附件：轮进行中发送带附件的第二条，出队后的 `user/message` 仍带同一 `attachments`（先红：`queue: deque[str]` 丢附件；转绿）
-- [ ] 1.6 `fold` 与 `snapshot`：`Message.attachments` 从 payload 折叠；缺键的旧记录折叠为空表且不报错；`?snapshot=1` 的 `messages[*].attachments` 与日志一致（先红：`Message` 没有该字段；转绿）
-- [ ] 1.7 `tests/test_cli_host_protocol_surface.py` 的 `FROZEN_ROUTES` 加 `/attachments`：route-missing、401、错方法 405 三条判据（先红：清单外路径按 404 断言会红；转绿）
+- [x] 1.1 `POST /sessions/{id}/attachments`：裸字节 + `X-Attachment-Name` → `201 {id,name,mime,bytes}`；`id` 等于独立算出的 sha256（先红：现在路由不存在，route-missing 404；转绿）
+- [x] 1.2 同一端点的失败路径：名称缺失/非法 400、非图片非文本 415、超 20 MiB 413（且存储目录不新增文件）、会话不存在 404（先红：错误码不存在；转绿）
+- [x] 1.3 内容寻址存储：相同字节第二次上传返回同一 `id` 且只落一份；文件权限 0600；不提供任何 GET/下载路由（先红：存储模块不存在；转绿）
+- [x] 1.4 `POST /sessions/{id}/messages` 接受 `attachments: [id]`：空文本 + 附件可发送、未知 id 400、超过 4 个 400、落盘 `user/message.payload.attachments` 逐字段等于上传响应（先红：现有实现只认非空 `content`；转绿）
+- [x] 1.5 队列携带附件：轮进行中发送带附件的第二条，出队后的 `user/message` 仍带同一 `attachments`（先红：`queue: deque[str]` 丢附件；转绿）
+- [x] 1.6 `fold` 与 `snapshot`：`Message.attachments` 从 payload 折叠；缺键的旧记录折叠为空表且不报错；`?snapshot=1` 的 `messages[*].attachments` 与日志一致（先红：`Message` 没有该字段；转绿）
+- [x] 1.7 `tests/test_cli_host_protocol_surface.py` 的 `FROZEN_ROUTES` 加 `/attachments`：route-missing、401、错方法 405 三条判据（先红：清单外路径按 404 断言会红；转绿）
 
 ## 2. C2 视觉与 wire（seam ⑤、① 与 ⑥）
 
-- [ ] 2.1 provider 档案 `vision`：`providers.json` 缺键按 `false`、`POST /providers` 非布尔 400、`GET /providers` 回显、写回补齐（先红：未知字段被丢弃；转绿）
-- [ ] 2.2 装配链路：`provider_id` → `vision` → `AssemblyRequest` / `SessionSettings` / `session/start.payload.vision`，resume 从日志恢复（先红：`vision` 不落 payload；转绿）
-- [ ] 2.3 会话内切换：`POST /sessions/{id}/model` 接受 `vision`，下一轮生效、`model/request.payload.vision` 记该轮值（先红：键集拒绝 `vision`；转绿）
-- [ ] 2.4 wire——开启视觉：图片附件进 `content` 数组，`image_url.url` 以 `data:<mime>;base64,` 开头，文本在前（先红：`_wire_messages` 只产出字符串；转绿）
-- [ ] 2.5 wire——关闭视觉：同一消息的请求体仍是字符串，含稳定占位行且不含 `base64`；字节不可读时占位原因变化但不失败（先红：现在没有占位概念；转绿）
-- [ ] 2.6 文本附件内联：≤32 KiB 且合计 ≤64 KiB 时作为 `--- 附件 <name> ---` 块进文本；超限转占位（先红：附件被整段忽略；转绿）
-- [ ] 2.7 预算：图片按常量（1024/张）计入 `estimate_tokens`，4 张使估算值 +4096；不改变纯文本消息的估算（先红：图片对估算为 0；转绿）
+- [x] 2.1 provider 档案 `vision`：`providers.json` 缺键按 `false`、`POST /providers` 非布尔 400、`GET /providers` 回显、写回补齐（先红：未知字段被丢弃；转绿）
+- [x] 2.2 装配链路：`provider_id` → `vision` → `AssemblyRequest` / `SessionSettings` / `session/start.payload.vision`，resume 从日志恢复（先红：`vision` 不落 payload；转绿）
+- [x] 2.3 会话内切换：`POST /sessions/{id}/model` 接受 `vision`，下一轮生效、`model/request.payload.vision` 记该轮值（先红：键集拒绝 `vision`；转绿）
+- [x] 2.4 wire——开启视觉：图片附件进 `content` 数组，`image_url.url` 以 `data:<mime>;base64,` 开头，文本在前（先红：`_wire_messages` 只产出字符串；转绿）
+- [x] 2.5 wire——关闭视觉：同一消息的请求体仍是字符串，含稳定占位行且不含 `base64`；字节不可读时占位原因变化但不失败（先红：现在没有占位概念；转绿）
+- [x] 2.6 文本附件内联：≤32 KiB 且合计 ≤64 KiB 时作为 `--- 附件 <name> ---` 块进文本；超限转占位（先红：附件被整段忽略；转绿）
+- [x] 2.7 预算：图片按常量（1024/张）计入 `estimate_tokens`，4 张使估算值 +4096；不改变纯文本消息的估算（先红：图片对估算为 0；转绿）
 
 ## 3. C3 壳（seam ⑥ E2E 与组件测试）
 

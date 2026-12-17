@@ -12,18 +12,16 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from mini_harness.attachments import config_dir
 from mini_harness.loop.settings import PROVIDER_PRESETS
 from mini_harness.provider.openai_compat import validate_base_url, validate_proxy
 from mini_harness.session.assembly import EXIT_INVALID_ARGUMENT, Failure
 
-CONFIG_DIR_ENV = "MINIHNS_CONFIG_DIR"
-CONFIG_DIR_NAME = "minihns"
 PROVIDERS_FILE = "providers.json"
 STORE_VERSION = 1
 
@@ -57,6 +55,8 @@ class ProviderRecord:
     model: str
     proxy: str
     token: str
+    # 视觉能力（composer-attachments-vision）：人工声明；旧记录缺键按 `False`。
+    vision: bool = False
 
     def public(self, *, default: bool) -> dict[str, object]:
         return {
@@ -67,21 +67,10 @@ class ProviderRecord:
             "base_url": self.base_url,
             "model": self.model,
             "proxy": self.proxy,
+            "vision": self.vision,
             "has_token": self.token != "",
             "default": default,
         }
-
-
-def config_dir(environ: Mapping[str, str]) -> Path:
-    """凭据目录：测试用 `MINIHNS_CONFIG_DIR` 覆盖；其余按平台约定。"""
-    override = environ.get(CONFIG_DIR_ENV)
-    if override:
-        return Path(override)
-    if sys.platform == "win32":
-        appdata = environ.get("APPDATA")
-        base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
-        return base / CONFIG_DIR_NAME
-    return Path.home() / ".config" / CONFIG_DIR_NAME
 
 
 def _text(value: object) -> str:
@@ -100,6 +89,7 @@ def _record_of(value: object) -> ProviderRecord | None:
         model=_text(value.get("model")),
         proxy=_text(value.get("proxy")),
         token=_text(value.get("token")),
+        vision=value.get("vision") is True,
     )
     if record.id == "" or record.mode not in MODES or record.provider == "":
         return None
@@ -158,6 +148,7 @@ class ProviderStore:
                     "model": record.model,
                     "proxy": record.proxy,
                     "token": record.token,
+                    "vision": record.vision,
                 }
                 for record in records
             ],
@@ -207,12 +198,15 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
         "model",
         "proxy",
         "token",
+        "vision",
     }
     if unknown:
         return _bad(f"请求体里有不认识的字段：{' / '.join(sorted(str(key) for key in unknown))}")
     for key in ("id", "mode", "preset", "base_url", "model", "proxy", "token"):
         if key in body and not isinstance(body[key], str):
             return _bad(f"字段 {key} 必须是字符串")
+    if "vision" in body and not isinstance(body["vision"], bool):
+        return _bad("字段 vision 必须是布尔值")
     mode = body.get("mode")
     if mode not in MODES:
         return _bad(f"mode 只接受 {' / '.join(MODES)}，收到 {mode!r}")
@@ -220,6 +214,8 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
     previous = find(existing, raw_id) if raw_id != "" else None
     if raw_id != "" and previous is None:
         return Failure("PROVIDER_NOT_FOUND", f"没有 provider {raw_id}", EXIT_INVALID_ARGUMENT)
+    # 视觉能力缺省沿用同 id 的旧记录；新记录缺省为 `False`（旧客户端不带这个键）。
+    vision = body.get("vision", previous.vision if previous is not None else False)
     token = _text(body.get("token")).strip()
     if token == "" and previous is not None:
         token = previous.token
@@ -246,6 +242,7 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
             model=model,
             proxy=proxy,
             token=token,
+            vision=vision,
         )
     base_url = _text(body.get("base_url")).strip()
     model = _text(body.get("model")).strip()
@@ -263,6 +260,7 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
         model=model,
         proxy=proxy,
         token=token,
+        vision=vision,
     )
 
 

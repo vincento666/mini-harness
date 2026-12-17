@@ -32,6 +32,7 @@ FROZEN_ROUTES: tuple[tuple[str, str, int, str | None], ...] = (
     ("GET", f"/sessions/{MISSING_ID}", 404, "SESSION_NOT_FOUND"),
     ("DELETE", f"/sessions/{MISSING_ID}", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/messages", 404, "SESSION_NOT_FOUND"),
+    ("POST", f"/sessions/{MISSING_ID}/attachments", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/model", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/permission", 404, "SESSION_NOT_FOUND"),
     ("POST", f"/sessions/{MISSING_ID}/commands", 404, "SESSION_NOT_FOUND"),
@@ -114,6 +115,14 @@ def test_auth_is_checked_before_routing(client: httpx.Client) -> None:
         response = client.get(path)
         assert response.status_code == 401
         _assert_json_error(response, "UNAUTHORIZED")
+    # 附件端点同样先鉴权：不带 Bearer 的 POST 是 401，不泄漏路径是否存在。
+    attachment = client.post(
+        f"/sessions/{MISSING_ID}/attachments",
+        headers={"X-Attachment-Name": "shot.png"},
+        content=b"\x89PNG\r\n\x1a\n",
+    )
+    assert attachment.status_code == 401
+    _assert_json_error(attachment, "UNAUTHORIZED")
 
 
 def test_options_and_head_are_frozen_exceptions(client: httpx.Client) -> None:
@@ -178,6 +187,18 @@ def test_the_model_route_has_no_get(client: httpx.Client) -> None:
     assert not any(
         method == "GET" and path.endswith("/model") for method, path, _, _ in FROZEN_ROUTES
     )
+
+
+def test_the_attachment_route_has_no_download_method(client: httpx.Client) -> None:
+    """附件只有 POST：`GET` 与 `HEAD` 是 405，清单里也没有该路径的下载方法。"""
+    for method in ("GET", "HEAD"):
+        response = client.request(method, f"/sessions/{MISSING_ID}/attachments", headers=_headers())
+        assert response.status_code == 405
+        assert "POST" in response.headers.get("Allow", "")
+        assert not any(
+            frozen_method == "GET" and path.endswith("/attachments")
+            for frozen_method, path, _, _ in FROZEN_ROUTES
+        )
 
 
 def test_wrong_method_on_a_get_route_is_405(client: httpx.Client) -> None:

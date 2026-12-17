@@ -24,6 +24,7 @@ from typing import Any
 
 from aiohttp import web
 
+from mini_harness import attachments as attachment_store
 from mini_harness.cli.host_trust import (
     SlidingWindow,
     host_header_allowed,
@@ -249,7 +250,7 @@ _SESSION_STRING_FIELDS = frozenset(
     }
 )
 _SESSION_INT_FIELDS = frozenset({"max_steps", "window", "reserve"})
-_SESSION_BOOL_FIELDS = frozenset({"network_access"})
+_SESSION_BOOL_FIELDS = frozenset({"network_access", "vision"})
 _SESSION_FIELDS = _SESSION_STRING_FIELDS | _SESSION_INT_FIELDS | _SESSION_BOOL_FIELDS
 # `provider_id` 是宿主层字段（不进 `AssemblyRequest`）：它换成这四项交给装配层。
 _PROVIDER_ENDPOINT_FIELDS = frozenset({"provider", "base_url", "model", "api_key_env"})
@@ -404,6 +405,7 @@ class HostServer:
         router.add_post(SESSIONS_PATH, self._create_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/messages", self._post_message)
+        router.add_post(f"{SESSIONS_PATH}/{{session_id}}/attachments", self._post_attachment)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/title", self._post_title)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/model", self._post_model)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/permission", self._post_permission)
@@ -796,6 +798,36 @@ class HostServer:
             {"ok": response.ok, "output": response.text, "cursor": response.cursor}
         )
 
+    async def _post_attachment(self, request: web.Request) -> web.Response:
+        """裸字节上传：内容寻址落存储，只回元数据；不写日志、不触发模型调用。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None or handle.status == SESSION_ENDED:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        name = attachment_store.clean_name(request.headers.get("X-Attachment-Name"))
+        if name is None:
+            return _error(400, "INVALID_ARGUMENT", "X-Attachment-Name 缺失或清洗后为空")
+        data = bytearray()
+        async for chunk in request.content.iter_chunked(64 * 1024):
+            data.extend(chunk)
+            if len(data) > attachment_store.MAX_ATTACHMENT_BYTES:
+                # 还没落盘就判超限：存储里不会留下任何半截文件。
+                return _error(
+                    413,
+                    "ATTACHMENT_TOO_LARGE",
+                    f"附件超过 {attachment_store.MAX_ATTACHMENT_BYTES} 字节",
+                )
+        mime = attachment_store.sniff_mime(bytes(data))
+        if mime is None:
+            return _error(
+                415,
+                "ATTACHMENT_TYPE_UNSUPPORTED",
+                "只接受 png / jpeg / gif / webp 图片或 UTF-8 纯文本",
+            )
+        stored = self._state.attachments.save(bytes(data), name=name, mime=mime)
+        handle.attachments[stored.id] = stored
+        return web.json_response(stored.payload(), status=201)
+
     async def _post_message(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
@@ -805,10 +837,38 @@ class HostServer:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
-        content = body.get("content") if isinstance(body, dict) else None
-        if not isinstance(content, str) or not content.strip():
+        content = body.get("content", "") if isinstance(body, dict) else None
+        if not isinstance(content, str):
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
-        accepted = submit_message(handle, content)
+        raw_attachments = body.get("attachments", []) if isinstance(body, dict) else None
+        if not isinstance(raw_attachments, list) or not all(
+            isinstance(item, str) for item in raw_attachments
+        ):
+            return _error(400, "INVALID_ARGUMENT", "attachments 必须是字符串数组")
+        if len(raw_attachments) > attachment_store.MAX_MESSAGE_ATTACHMENTS:
+            return _error(
+                400,
+                "INVALID_ARGUMENT",
+                f"一条消息最多 {attachment_store.MAX_MESSAGE_ATTACHMENTS} 个附件",
+            )
+        if not content.strip() and not raw_attachments:
+            return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        refs = []
+        for attachment_id in raw_attachments:
+            stored = (
+                handle.attachments.get(attachment_id)
+                if attachment_store.ATTACHMENT_ID.fullmatch(attachment_id) is not None
+                else None
+            )
+            if stored is None:
+                # 未知、别处会话的与格式不合法一律同一个 400：整体拒绝，不落半条消息。
+                return _error(
+                    400,
+                    "INVALID_ARGUMENT",
+                    f"附件 {attachment_id} 不是本会话上传过的 id",
+                )
+            refs.append(stored)
+        accepted = submit_message(handle, content, attachments=tuple(refs))
         if isinstance(accepted, Failure):
             if accepted.code == "SESSION_BUSY":
                 # 消息队列满：spec 的 `/messages` 场景写死 429（DELETE 段中才是 409）。
@@ -857,6 +917,7 @@ class HostServer:
                     "api_key_env": selected.api_key_env,
                     "window": selected.window,
                     "reserve": selected.reserve,
+                    "vision": selected.vision,
                 },
                 "applies": "next_turn",
                 "cursor": handle.last_seq,
@@ -1226,11 +1287,11 @@ def _bind_provider(
         return body, environ
     if not isinstance(provider_id, str) or provider_id == "":
         return Failure("INVALID_ARGUMENT", "provider_id 必须是非空字符串", EXIT_INVALID_ARGUMENT)
-    conflicts = sorted(_PROVIDER_ENDPOINT_FIELDS & set(body))
+    conflicts = sorted((_PROVIDER_ENDPOINT_FIELDS | {"vision"}) & set(body))
     if conflicts:
         return Failure(
             "INVALID_ARGUMENT",
-            f"provider_id 与 {' / '.join(conflicts)} 互斥：端点只从 provider 记录读",
+            f"provider_id 与 {' / '.join(conflicts)} 互斥：端点与视觉能力只从 provider 记录读",
             EXIT_INVALID_ARGUMENT,
         )
     records, _ = store.load()
@@ -1250,6 +1311,7 @@ def _bind_provider(
         base_url=record.base_url,
         model=record.model,
         api_key_env=TOKEN_ENV_NAME,
+        vision=record.vision,
     )
     if record.proxy != "":
         resolved["proxy"] = record.proxy

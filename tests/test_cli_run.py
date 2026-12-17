@@ -1151,6 +1151,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "reasoning_effort",
         "window",
         "reserve",
+        "vision",
         "compaction_threshold_ratio",
         "compaction_headroom_tokens",
         "compaction_retain_ratio",

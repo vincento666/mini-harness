@@ -62,6 +62,7 @@ def test_the_switch_returns_the_resolved_selection(
             "api_key_env": "DEEPSEEK_API_KEY",
             "window": 128000,
             "reserve": 8192,
+            "vision": False,
         }
         assert body["applies"] == "next_turn"
         assert (
@@ -103,6 +104,7 @@ def _entries(log: Path) -> list[dict[str, Any]]:
         ({"provider": "mock", "window": 100, "reserve": 200}, "INVALID_ARGUMENT"),
         ({"provider": "mock", "reserve": -1}, "INVALID_ARGUMENT"),
         ({"proxy": "http://127.0.0.1:9"}, "INVALID_ARGUMENT"),
+        ({"vision": "yes"}, "INVALID_ARGUMENT"),
         ({"nonsense": 1}, "INVALID_ARGUMENT"),
     ],
 )
@@ -461,6 +463,78 @@ def test_the_route_only_accepts_post(tmp_path: Path) -> None:
         session_id = _create_session(client, workspace, fixture)
         response = client.get(f"/sessions/{session_id}/model", headers=_headers())
         assert response.status_code == 405
+    finally:
+        client.close()
+        _stop(process)
+
+
+# --- composer-attachments-vision：会话内切换 vision 与 resume 恢复 ---
+
+
+def _two_turn_fixture(tmp_path: Path) -> Path:
+    fixture = tmp_path / "two-turns.json"
+    fixture.write_text(
+        json.dumps(
+            [{"content": "一", "finish_reason": "stop"}, {"content": "二", "finish_reason": "stop"}]
+        ),
+        encoding="utf-8",
+    )
+    return fixture
+
+
+def test_the_switched_vision_reaches_the_next_request(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _two_turn_fixture(tmp_path)
+    client, process = _start(tmp_path)
+    try:
+        session_id = _create_session(client, workspace, fixture)
+        client.post(
+            f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一句"}
+        )
+        _wait_until_idle(client, session_id)
+
+        switched = client.post(
+            f"/sessions/{session_id}/model", headers=_headers(), json={"vision": True}
+        )
+        assert switched.status_code == 200, switched.text
+        assert switched.json()["selection"]["vision"] is True
+
+        client.post(
+            f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二句"}
+        )
+        _wait_until_idle(client, session_id)
+
+        requests = _requests(tmp_path / "sessions" / f"{session_id}.jsonl")
+        assert [payload["vision"] for payload in requests] == [False, True]
+    finally:
+        client.close()
+        _stop(process)
+
+
+def test_resume_restores_vision_from_the_last_request(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _two_turn_fixture(tmp_path)
+    client, process = _start(tmp_path)
+    try:
+        session_id = _create_session(client, workspace, fixture, vision=True)
+        client.post(
+            f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一句"}
+        )
+        _wait_until_idle(client, session_id)
+        closed = client.delete(f"/sessions/{session_id}", headers=_headers())
+        assert closed.status_code == 200
+
+        resumed = client.post(f"/sessions/{session_id}/resume", headers=_headers())
+        assert resumed.status_code == 200, resumed.text
+        client.post(
+            f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二句"}
+        )
+        _wait_until_idle(client, session_id)
+
+        requests = _requests(tmp_path / "sessions" / f"{session_id}.jsonl")
+        assert [payload["vision"] for payload in requests] == [True, True]
     finally:
         client.close()
         _stop(process)

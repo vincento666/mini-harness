@@ -108,6 +108,8 @@ class SessionSettings:
     compaction_retain_tokens: int = DEFAULT_COMPACTION_RETAIN_TOKENS
     # 端点三条结伴出现：payload 里那三个字段由这一个对象派生。
     endpoint: ProviderEndpoint | None = None
+    # 视觉能力（composer-attachments-vision）：人工声明的布尔位；`False` 时图片只留稳定占位行。
+    vision: bool = False
     # mock 的 fixture 路径：只给 `model/request.fixture` 与 resume 取，不进 `session/start`。
     fixture: str | None = None
     # 出口是启动期事实（ADR-0006）：会话内切模型沿用同一条代理，请求体不能改它。
