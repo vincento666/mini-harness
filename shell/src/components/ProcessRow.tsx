@@ -118,8 +118,12 @@ export default function ProcessRow({
               strokeWidth="1.7"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-transform duration-fast motion-reduce:transition-none ${
+              className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-[transform,opacity] duration-fast motion-reduce:transition-none ${
                 open ? "rotate-90" : ""
+              } ${
+                live
+                  ? "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+                  : ""
               }`}
             >
               <path d="M6 3l5 5-5 5" />

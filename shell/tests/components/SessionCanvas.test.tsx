@@ -188,7 +188,7 @@ describe("SessionCanvas", () => {
     // 会话级任务头与独立状态行已退役：改名保留也会在这里红。
     expect(screen.queryByTestId("task-summary")).toBeNull();
     expect(screen.queryByTestId("status-row")).toBeNull();
-    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在思考");
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("执行中");
   });
 
   it("三轮各一个父行，不复用会话级任务头", () => {
@@ -232,7 +232,7 @@ describe("SessionCanvas", () => {
     const hint = screen.getByTestId("status-hint");
     expect(hint.className).toContain("text-fg-muted");
     expect(hint.className).not.toContain("text-amber");
-    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在等待模型响应");
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("执行中");
 
     fireEvent.click(
       screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,

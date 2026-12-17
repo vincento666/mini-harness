@@ -29,6 +29,7 @@ const FULL_REASON = "完全访问未开放，需要服务端开启相应权限";
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const sessions = useAppStore((state) => state.sessions);
+  const createSessionInWorkspace = useAppStore((state) => state.createSessionInWorkspace);
   const sendMessage = useAppStore((state) => state.sendMessage);
   const runCommand = useAppStore((state) => state.runCommand);
   const cancelTurn = useAppStore((state) => state.cancelTurn);
@@ -232,7 +233,16 @@ export default function Composer() {
   async function submit() {
     const text = value.trim();
     setAtDismissed(true);
-    if (text === "" || readonly || currentSessionId === null) return;
+    if (text === "" || readonly) return;
+    // 门户占位：没有会话时回车先建一个（走「新建会话」同一条链路），再把这条消息发出去。
+    if (currentSessionId === null) {
+      if (text.startsWith("/")) return;
+      const created = await createSessionInWorkspace(null, text);
+      if (!created) return;
+      const result = await useAppStore.getState().sendMessage(text);
+      if (result === "sent" || result === "queued") clearDraft();
+      return;
+    }
     if (text.startsWith("/")) {
       const result = await runCommand(text);
       if (result === "done" || result === "queued") {
@@ -707,7 +717,7 @@ export default function Composer() {
                 className="send h-8 w-8 rounded-full"
                 onClick={() => void submit()}
               >
-                <Icon name="send" size={17} />
+                <Icon name="arrow-up" size={17} />
               </button>
             )}
           </div>

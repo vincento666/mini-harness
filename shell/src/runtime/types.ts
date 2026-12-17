@@ -107,6 +107,12 @@ export interface SendMessageResponse {
   queued: boolean;
 }
 
+/** 宿主用首条消息另发一次模型请求总结标题；失败时回派生标题（`generated: false`）。 */
+export interface GenerateTitleResponse {
+  title: string;
+  generated: boolean;
+}
+
 export interface CommandEntry {
   name: string;
   description: string;

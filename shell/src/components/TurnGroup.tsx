@@ -1,10 +1,55 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { formatElapsed } from "../core/elapsed";
-import { metaOf, titleOf, type TurnGroupRow } from "../core/groups";
+import {
+  dominantCategory,
+  metaOf,
+  titleOf,
+  type Category,
+  type TurnGroupRow,
+} from "../core/groups";
 import { waitHint, type PhaseView } from "../core/phases";
 import { usePhaseClock } from "./usePhaseClock";
-import Icon from "./icons";
+import Icon, { type IconName } from "./icons";
 import KapokIcon from "./KapokIcon";
+
+/** 轮标题的图标按状态取：工具跑什么就显示什么，其余状态用系统主题的木棉。 */
+const CATEGORY_ICONS: Record<Category, IconName> = {
+  read: "file",
+  search: "search",
+  write: "edit",
+  edit: "edit",
+  commands: "terminal",
+  subagents: "model",
+  plan: "check",
+  questions: "more",
+  tools: "gear",
+};
+
+function iconOf(view: TurnGroupRow, phase: PhaseView | null): { name: IconName; brand: boolean } {
+  if (view.blocked === true) return { name: "shield", brand: false };
+  if (view.running) {
+    if (phase?.phase === "approval") return { name: "shield", brand: false };
+    if (phase?.phase === "question") return { name: "more", brand: false };
+    // 执行相位：系统主题图标（木棉）亮主题副色，对应「执行中」这一行状态。
+    return { name: "brain", brand: true };
+  }
+  // 其余状态用对应动作的图标；没有工具的分析轮仍回到系统主题图标。
+  const category = dominantCategory(view.counts);
+  return category === null
+    ? { name: "brain", brand: true }
+    : { name: CATEGORY_ICONS[category], brand: false };
+}
+
+/**
+ * 轮次标题只承载「相位」：执行中 / 等待审批 / 等待回答；具体动作（正在运行命令、
+ * 正在思考）只出现在展开后的动作行，避免两处重复、抢同一层注意力。
+ */
+function phaseLabel(view: TurnGroupRow, phase: PhaseView | null): string {
+  if (view.blocked === true) return "被沙箱拦截";
+  if (phase?.phase === "approval") return "等待你的审批";
+  if (phase?.phase === "question") return "等待你的回答";
+  return "执行中";
+}
 
 interface TurnGroupProps {
   view: TurnGroupRow;
@@ -33,11 +78,11 @@ export default function TurnGroup({
   const turnMs = usePhaseClock(`turn:${view.turn}`, nowMs);
   const phaseKey = phase === null ? null : `phase:${phase.phase}:${phase.seq ?? ""}`;
   const phaseMs = usePhaseClock(phaseKey, nowMs);
-  const title = running && phase !== null ? phase.text : titleOf(view);
+  const title = running ? phaseLabel(view, phase) : titleOf(view);
   const meta = running ? `· ${formatElapsed(turnMs ?? 0)}···` : metaOf(view);
   const hint =
     running && phase?.phase === "awaiting" && phaseMs !== null ? waitHint(phaseMs) : null;
-  const phaseText = view.blocked === true ? "被沙箱拦截" : running ? "进行中" : "已完成";
+  const mark = iconOf(view, phase);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
@@ -68,10 +113,11 @@ export default function TurnGroup({
         <span className="turn-label">
           <span
             data-testid="turn-group-icon"
+            data-icon={mark.name}
             aria-hidden="true"
-            className={`turn-mark${running ? "" : " placeholder"}`}
+            className={`turn-mark${mark.brand ? " brand" : ""}`}
           >
-            {running ? <KapokIcon running /> : null}
+            {mark.brand ? <KapokIcon running={false} /> : <Icon name={mark.name} size={16} />}
           </span>
           <button
             ref={buttonRef}
@@ -85,17 +131,31 @@ export default function TurnGroup({
             }}
             data-testid="turn-group-title"
             aria-live={running ? "polite" : undefined}
-            className={`turn-title${running ? " status-shimmer" : ""}`}
+            className="turn-title"
           >
             {title}
           </button>
         </span>
-        <span
-          className={`turn-phase ${view.blocked === true ? "failed" : running ? "running" : "done"}`}
-          aria-hidden="true"
-        >
-          {phaseText}
-        </span>
+        {running ? (
+          <span
+            data-testid="turn-elapsed"
+            aria-hidden="true"
+            className="shrink-0 text-11 tabular-nums text-fg-muted"
+          >
+            {formatElapsed(turnMs ?? 0)}
+          </span>
+        ) : null}
+        {running && phase !== null ? <span className="sr-only">{phase.text}</span> : null}
+        {/* 运行中的相位已经写在标题里，右侧不再重复；收尾轮次才补「已完成」。 */}
+        {running ? null : (
+          <span
+            data-testid="turn-phase"
+            className={`turn-phase ${view.blocked === true ? "failed" : "done"}`}
+            aria-hidden="true"
+          >
+            {view.blocked === true ? "被沙箱拦截" : "已完成"}
+          </span>
+        )}
         <span
           data-testid="turn-group-meta"
           aria-hidden="true"

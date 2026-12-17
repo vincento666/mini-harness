@@ -125,7 +125,7 @@ export default function SessionCanvas() {
     setOpenTurns(new Set<number>());
   }, [sessionId]);
 
-  const renderRow = (row: TranscriptRow, index: number): ReactNode =>
+  const renderRow = (row: TranscriptRow, index: number, live = false): ReactNode =>
     row.kind === "error" ? (
       <div
         key={`error-${row.seq}`}
@@ -143,10 +143,11 @@ export default function SessionCanvas() {
         running={row.running}
         seq={row.seq}
         nowMs={nowMs}
+        live={live}
       />
     ) : row.kind === "tool" ? (
       <Fragment key={`tool-${row.seq}`}>
-        <ToolRow card={row.card} diff={changes.byCall.get(row.card.callId)} />
+        <ToolRow card={row.card} diff={changes.byCall.get(row.card.callId)} live={live} />
         {(fencesByCall.get(row.card.callId) ?? []).map((fence) => (
           <FenceCard key={`fence-${fence.seq}`} fence={fence} showCode={showCodes} />
         ))}
@@ -207,10 +208,20 @@ export default function SessionCanvas() {
 
   // 子行先按轮收集，再按条目顺序渲染：标题行在轮首，展开体紧随其后。
   const childrenByTurn = new Map<number, ReactNode[]>();
+  // 每轮只有最新一个仍在执行的动作行带流光：更早的行保持静止。
+  const liveSeqByTurn = new Map<number, number>();
+  for (const entry of entries) {
+    if (entry.kind !== "group-child") continue;
+    const row = entry.row;
+    const active =
+      (row.kind === "reasoning" && row.running) ||
+      (row.kind === "tool" && row.card.status === "running");
+    if (active) liveSeqByTurn.set(entry.turn, row.seq);
+  }
   entries.forEach((entry, index) => {
     if (entry.kind !== "group-child") return;
     const bucket = childrenByTurn.get(entry.turn) ?? [];
-    bucket.push(renderRow(entry.row, index));
+    bucket.push(renderRow(entry.row, index, liveSeqByTurn.get(entry.turn) === entry.row.seq));
     childrenByTurn.set(entry.turn, bucket);
   });
   const canvasRows = entries.map((entry, index) => {
@@ -239,7 +250,7 @@ export default function SessionCanvas() {
         records={projection.records}
         decidedApprovals={decidedApprovals}
       />
-      <div className="flex items-center justify-end gap-2 pb-2">
+      <div className="canvas-badges">
         <MemoryBadge records={shownRecords} />
         <SubagentDirectory />
       </div>
@@ -266,7 +277,7 @@ export default function SessionCanvas() {
         </p>
       ) : null}
 
-      <div role="tablist" className="segmented mb-3">
+      <div role="tablist" className="segmented canvas-tabs">
         <button
           data-testid="view-conversation"
           data-active={tab === "conversation"}

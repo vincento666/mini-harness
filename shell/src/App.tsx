@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Composer from "./components/Composer";
 import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
@@ -58,6 +58,7 @@ export default function App() {
   const providersLoaded = useAppStore((state) => state.providersLoaded);
   const loadProviders = useAppStore((state) => state.loadProviders);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
+  const createError = useAppStore((state) => state.createError);
   const tokenInvalid = useAppStore((state) => state.tokenInvalid);
   const lastSeq = useAppStore((state) => state.projection.lastSeq);
   const following = useAppStore((state) => state.following);
@@ -72,10 +73,11 @@ export default function App() {
   const rightRailOpen = useAppStore((state) => state.rightRailOpen);
   const toggleRightRail = useAppStore((state) => state.toggleRightRail);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const currentTitle =
-    currentSessionId === null
-      ? null
-      : (sessions.find((session) => session.session_id === currentSessionId)?.title ?? null);
+  /** 门户 composer 的落点：回车发送后新会话的 dock 从这里接手，做一次 FLIP 位移。 */
+  const portalComposerRef = useRef<HTMLDivElement>(null);
+  const dockComposerRef = useRef<HTMLDivElement>(null);
+  const portalComposerTop = useRef<number | null>(null);
+  const previousSessionId = useRef<string | null>(currentSessionId);
   /** 窄屏左栏默认收起；宽屏下该状态不生效（类名只在 max-[719px] 生效）。 */
   const [sidebarOpen, setSidebarOpen] = useState(false);
   /** 本轮已跳过启动引导；配置 provider 后 `guide` 自然为 false。 */
@@ -100,6 +102,40 @@ export default function App() {
     if (theme !== "system") return;
     return watchSystemTheme(() => applyTheme("system"));
   }, [theme]);
+
+  useEffect(() => {
+    const element = portalComposerRef.current;
+    if (element === null) return;
+    portalComposerTop.current = element.getBoundingClientRect().top;
+  });
+
+  // 门户 → 会话：composer 从居中的落位滑到 dock，位移用一次 FLIP 衔接，
+  // 布局切换的瞬间不闪跳；减少动效时直接落位。
+  useLayoutEffect(() => {
+    const previous = previousSessionId.current;
+    previousSessionId.current = currentSessionId;
+    if (previous !== null || currentSessionId === null) return;
+    const from = portalComposerTop.current;
+    portalComposerTop.current = null;
+    const element = dockComposerRef.current;
+    if (from === null || element === null) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const delta = from - element.getBoundingClientRect().top;
+    if (Math.abs(delta) < 1) return;
+    element.style.transition = "none";
+    element.style.transform = `translateY(${delta}px)`;
+    void element.offsetHeight;
+    requestAnimationFrame(() => {
+      element.style.transition = "transform 300ms cubic-bezier(0.4, 0, 0.2, 1)";
+      element.style.transform = "translateY(0)";
+    });
+    const settle = () => {
+      element.style.transition = "";
+      element.style.transform = "";
+      element.removeEventListener("transitionend", settle);
+    };
+    element.addEventListener("transitionend", settle);
+  }, [currentSessionId]);
 
   useEffect(() => {
     void bootstrap();
@@ -231,11 +267,6 @@ export default function App() {
             <Icon name="plus" size={14} />
             <span className="wordmark" style={{ fontSize: 12 }}>mini-harness</span>
           </div>
-          <div className="crumbs">
-            <span>mini-harness</span>
-            <span style={{ opacity: 0.5 }}>/</span>
-            <strong>{currentTitle ?? "新建会话"}</strong>
-          </div>
           <div className="top-actions">
             <button
               type="button"
@@ -271,12 +302,17 @@ export default function App() {
                 <h1 className="portal-title">今天先做哪一件？</h1>
                 <p className="portal-sub">描述任务、贴上报错，或直接拖文件进来</p>
               </div>
-              <div className="composer-dock">
+              <div className="composer-dock" ref={portalComposerRef}>
                 <div className="composer-inner">
                   <Composer />
                 </div>
               </div>
               <p className="portal-hint">会话与文件都保留在本机 · 审批与沙箱默认开启</p>
+              {createError === null ? null : (
+                <p data-testid="portal-error" className="mt-2 text-center text-xs text-red-400">
+                  {createError}
+                </p>
+              )}
               {providerUnset ? (
                 <div className="mt-3 text-center">
                   <button
@@ -309,7 +345,7 @@ export default function App() {
         </div>
         {currentSessionId === null ? null : <TodoDock />}
         {currentSessionId === null ? null : (
-          <div className="composer-dock">
+          <div className="composer-dock" ref={dockComposerRef}>
             <div className="composer-inner">
               <Composer />
             </div>

@@ -3,6 +3,7 @@ import type { ReactElement, SVGProps } from "react";
 
 export type IconName =
   | "send"
+  | "arrow-up"
   | "stop"
   | "copy"
   | "check"
@@ -20,6 +21,8 @@ export type IconName =
   | "gear"
   | "search"
   | "brain"
+  | "terminal"
+  | "file"
   | "folder-plus";
 
 interface IconProps {
@@ -30,6 +33,8 @@ interface IconProps {
 
 const PATHS: Record<IconName, ReactElement> = {
   send: <path d="M2.5 8h9M8.5 4.5 12 8l-3.5 3.5" />,
+  // composer 发送：向上（dsh 的发送键是上箭头，不是右箭头）。
+  "arrow-up": <path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" />,
   stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1" />,
   copy: (
     <>
@@ -109,6 +114,20 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <circle cx="7" cy="7" r="4" />
       <path d="m10 10 3.5 3.5" />
+    </>
+  ),
+  // 过程行：命令（终端窗口 + 提示符）与读取（带折角的文件）。
+  terminal: (
+    <>
+      <rect x="2" y="3" width="12" height="10" rx="2" />
+      <path d="m5 6.5 2 1.5-2 1.5" />
+      <path d="M8.5 9.5h3" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M4 2.5h4.5L12 6v7.5H4z" />
+      <path d="M8.5 2.5V6H12" />
     </>
   ),
 };

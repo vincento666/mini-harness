@@ -37,66 +37,62 @@ export default function SessionHeader({ session, records, decidedApprovals }: Pr
   const view = deriveSessionHeader(records, session, decidedApprovals);
   return (
     <div data-testid="session-header" className="session-head">
-      <div className="grow">
-        <div data-testid="canvas-current" title={view.title} className="session-title">
-          {view.title}
-        </div>
-        <div className="session-sub">
-          <span title={view.workspace ?? "默认目录"}>
-            <code
-              data-testid="session-header-workspace"
-              title={view.workspace ?? "默认目录"}
-            >
-              {view.workspace ?? "默认目录"}
-            </code>
-          </span>
-          <span data-testid="session-header-id" title={session?.session_id ?? view.shortId}>
-            <code>{value(view.shortId)}</code>
-          </span>
-          <span data-testid="session-header-model">{value(view.model)}</span>
-          <span title={`approval=${view.approval ?? ""}`}>
-            审批{" "}
-            <span
-              data-testid="session-header-approval"
-              title={`approval=${view.approval ?? ""}`}
-            >
-              {view.approval === null ? "—" : (APPROVAL_LABEL[view.approval] ?? view.approval)}
-            </span>
-          </span>
-          <span title={`sandbox=${view.sandbox ?? ""}`}>
-            沙箱{" "}
-            <span
-              data-testid="session-header-sandbox"
-              title={`sandbox=${view.sandbox ?? ""}`}
-            >
-              {view.sandbox === null ? "—" : (SANDBOX_LABEL[view.sandbox] ?? view.sandbox)}
-            </span>
-          </span>
-          {view.sandbox === "danger-full-access" ? (
-            <span
-              data-testid="session-header-danger"
-              className="chip-soft danger"
-            >
-              完全访问
-            </span>
-          ) : null}
-        </div>
+      <div data-testid="canvas-current" title={view.title} className="session-title">
+        {view.title}
       </div>
-      <div className="flex flex-none items-center gap-2">
-        <span
-          data-testid="session-header-status"
-          data-tone={view.badge.tone}
-          title={view.badge.detail ?? view.badge.label}
-          className={`status ${TONE_CLASS[view.badge.tone]}`}
-        >
-          <span
-            data-testid="session-header-status-dot"
-            aria-hidden="true"
-            className="dot"
-          />
-          {view.badge.label}
+      <div data-testid="session-header-meta" className="session-meta">
+        <span title={view.workspace ?? "默认目录"} data-meta-keep="">
+          <code
+            data-testid="session-header-workspace"
+            title={view.workspace ?? "默认目录"}
+          >
+            {view.workspace ?? "默认目录"}
+          </code>
         </span>
+        <span data-meta-extra="" data-testid="session-header-id" title={session?.session_id ?? view.shortId}>
+          <code>{value(view.shortId)}</code>
+        </span>
+        <span data-meta-extra="" data-testid="session-header-model">{value(view.model)}</span>
+        <span data-meta-extra="" title={`approval=${view.approval ?? ""}`}>
+          审批{" "}
+          <span
+            data-testid="session-header-approval"
+            title={`approval=${view.approval ?? ""}`}
+          >
+            {view.approval === null ? "—" : (APPROVAL_LABEL[view.approval] ?? view.approval)}
+          </span>
+        </span>
+        <span data-meta-extra="" title={`sandbox=${view.sandbox ?? ""}`}>
+          沙箱{" "}
+          <span
+            data-testid="session-header-sandbox"
+            title={`sandbox=${view.sandbox ?? ""}`}
+          >
+            {view.sandbox === null ? "—" : (SANDBOX_LABEL[view.sandbox] ?? view.sandbox)}
+          </span>
+        </span>
+        {view.sandbox === "danger-full-access" ? (
+          <span
+            data-testid="session-header-danger"
+            className="chip-soft danger"
+          >
+            完全访问
+          </span>
+        ) : null}
       </div>
+      <span
+        data-testid="session-header-status"
+        data-tone={view.badge.tone}
+        title={view.badge.detail ?? view.badge.label}
+        className={`status ${TONE_CLASS[view.badge.tone]}`}
+      >
+        <span
+          data-testid="session-header-status-dot"
+          aria-hidden="true"
+          className="dot"
+        />
+        {view.badge.label}
+      </span>
     </div>
   );
 }
