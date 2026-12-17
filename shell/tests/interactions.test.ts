@@ -81,6 +81,7 @@ function turnEntry(turn: number, seq: number): CanvasEntry {
       counts: {},
       stats: { editedPaths: [], readFiles: 0, commands: 0 },
       liveCategory: null,
+      stopReason: null,
     },
   };
 }
@@ -90,10 +91,10 @@ describe("deriveInteractions 交互切分", () => {
     counter = 0;
     const records = [
       ...humanTurn("2026-12-17T00:00:00Z"),
-      record("model/request", {}),
+      record("step/start", {}),
       record("turn/end", { steps: 1, tool_calls: 0 }, "2026-12-17T00:00:02Z"),
       ...humanTurn("2026-12-17T00:01:00Z"),
-      record("model/request", {}),
+      record("step/start", {}),
       record("turn/end", { steps: 1, tool_calls: 0 }, "2026-12-17T00:01:03Z"),
     ];
     const views = deriveInteractions(records);
@@ -109,10 +110,10 @@ describe("deriveInteractions 交互切分", () => {
     counter = 0;
     const records = [
       ...humanTurn(),
-      record("model/request", {}),
+      record("step/start", {}),
       record("turn/end", { steps: 1, tool_calls: 0 }, "2026-12-17T00:00:02Z"),
       ...goalTurn("2026-12-17T00:00:03Z"),
-      record("model/request", {}),
+      record("step/start", {}),
       record("turn/end", { steps: 1, tool_calls: 0 }, "2026-12-17T00:00:05Z"),
     ];
     const views = deriveInteractions(records);
@@ -142,10 +143,10 @@ describe("deriveInteractions 指标", () => {
     const bash = toolCall("bash", { command: "npm test" });
     const records = [
       ...humanTurn("2026-12-17T00:00:00Z"),
-      record("model/request", {}),
+      record("step/start", {}),
       read,
       toolOk(read),
-      record("model/request", {}),
+      record("step/start", {}),
       write,
       toolOk(write),
       bash,
@@ -184,11 +185,11 @@ describe("deriveInteractions 指标", () => {
 
   it("未收尾的最后一轮让交互保持进行中，收尾后转结束", () => {
     counter = 0;
-    const open = deriveInteractions([...humanTurn(), record("model/request", {})]);
+    const open = deriveInteractions([...humanTurn(), record("step/start", {})]);
     expect(open[0].running).toBe(true);
     const closed = deriveInteractions([
       ...humanTurn(),
-      record("model/request", {}),
+      record("step/start", {}),
       record("turn/end", { steps: 1, tool_calls: 0 }),
     ]);
     expect(closed[0].running).toBe(false);
@@ -203,6 +204,7 @@ describe("deriveInteractions 指标", () => {
     expect(interactionMeta(item, 0).map((metric) => metric.text)).toEqual([
       "1 轮",
       "0 步",
+      "0 次工具调用",
       "0 个文件",
       "读 0 · 写 0 · 命令 0",
       "7s",

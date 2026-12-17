@@ -161,6 +161,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           stats: { editedPaths: [], readFiles: 0, commands: 0 },
           liveCategory: null,
           blocked: false,
+          stopReason: null,
         };
         rows.push(row);
         open = row;
@@ -389,6 +390,9 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           if (typeof record.payload.steps === "number") open.steps = record.payload.steps;
           if (typeof record.payload.tool_calls === "number") {
             open.toolCalls = record.payload.tool_calls;
+          }
+          if (typeof record.payload.stop_reason === "string") {
+            open.stopReason = record.payload.stop_reason;
           }
           open = null;
         }

@@ -4,10 +4,11 @@ import { normalizePath } from "./files";
 import type { CanvasEntry } from "./groups";
 
 /**
- * 交互（一次人类输入 → 最终总结正文）的聚合。
+ * 交互（一次人类输入 → 最终 stop）的聚合。
  *
- * **口径暂定**：本轮只落「容器 + 折叠」，交互切分与指标公式集中在本模块一处，
- * 等内核 turn 语义只读核对结论出来再改这里，别把口径散到组件里。
+ * 内核是 session → turn → step：一个 turn 内多个 step（每个 step = 一次 model 请求 + 一批
+ * 工具），下一 turn 只在目标续跑时才有。所以一次交互是 1..n 个 kernel turn，goal 轮次并入
+ * 同一次交互；指标全部按 kernel 事件算，`turn/start` 数轮、`step/start` 数步。
  */
 export interface InteractionMetrics {
   turns: number;
@@ -117,8 +118,8 @@ export function deriveInteractions(records: readonly EventRecord[]): Interaction
     current.endSeq = record.seq;
 
     switch (record.type) {
-      case "model/request": {
-        if (record.payload.purpose === undefined) metrics.steps += 1;
+      case "step/start": {
+        metrics.steps += 1;
         break;
       }
       case "tool/call": {
@@ -156,11 +157,11 @@ export function deriveInteractions(records: readonly EventRecord[]): Interaction
 }
 
 export interface InteractionMetric {
-  key: "turns" | "steps" | "files" | "io" | "elapsed";
+  key: "turns" | "steps" | "toolCalls" | "files" | "io" | "elapsed";
   text: string;
 }
 
-/** 总标题上的指标：轮次、步骤、修改文件、读写命令、总用时。 */
+/** 总标题上的指标：轮次、步骤、工具调用、修改文件、读写命令、总用时。 */
 export function interactionMeta(view: InteractionView, nowMs: number): InteractionMetric[] {
   const metrics = view.metrics;
   const started = metrics.startedAt === null ? Number.NaN : Date.parse(metrics.startedAt);
@@ -170,6 +171,7 @@ export function interactionMeta(view: InteractionView, nowMs: number): Interacti
   return [
     { key: "turns", text: `${metrics.turns} 轮` },
     { key: "steps", text: `${metrics.steps} 步` },
+    { key: "toolCalls", text: `${metrics.toolCalls} 次工具调用` },
     { key: "files", text: `${metrics.editedFiles} 个文件` },
     { key: "io", text: `读 ${metrics.reads} · 写 ${metrics.writes} · 命令 ${metrics.commands}` },
     { key: "elapsed", text: formatElapsed(duration) },

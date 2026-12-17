@@ -83,6 +83,8 @@ export interface TurnGroupRow {
   liveCategory: Category | null;
   /** 该轮有工具被沙箱/工作区边界拦下：标题行给「被沙箱拦截」。 */
   blocked?: boolean;
+  /** 内核 `turn/end.stop_reason`：收口状态不止「完成」一种。 */
+  stopReason: string | null;
 }
 
 export function categoryOf(toolName: string): Category {
@@ -149,6 +151,24 @@ export function metaOf(row: TurnGroupRow): string {
     `${row.toolCalls} 次工具调用`,
     ...stats,
   ].join(" · ");
+}
+
+/**
+ * 轮收口状态文案。内核 `turn/end.stop_reason` 有多种：只有
+ * `MODEL_COMPLETED` / `TOOL_CALLS` 算正常收尾，其余各自说清为什么停。
+ */
+const STOP_LABEL: Readonly<Record<string, string>> = {
+  MAX_STEPS: "已达步数上限",
+  FENCE_DENIED: "被围栏拒绝",
+  ABORTED: "已中止",
+  PROVIDER_ERROR: "模型出错",
+  CONTEXT_WINDOW_EXCEEDED: "上下文超限",
+};
+
+export function endLabelOf(row: TurnGroupRow): string {
+  if (row.blocked === true) return "被沙箱拦截";
+  if (row.stopReason === null) return "已完成";
+  return STOP_LABEL[row.stopReason] ?? "已完成";
 }
 
 export type CanvasEntry =

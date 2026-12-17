@@ -2,6 +2,7 @@ import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { formatElapsed } from "../core/elapsed";
 import {
   dominantCategory,
+  endLabelOf,
   metaOf,
   titleOf,
   type Category,
@@ -149,14 +150,15 @@ export default function TurnGroup({
           </span>
         ) : null}
         {running && phase !== null ? <span className="sr-only">{phase.text}</span> : null}
-        {/* 运行中的相位已经写在标题里，右侧不再重复；收尾轮次才补「已完成」。 */}
+        {/* 运行中的相位已经写在标题里，右侧不再重复；收尾轮次才补收口状态。 */}
         {running ? null : (
           <span
             data-testid="turn-phase"
+            data-stop={view.stopReason ?? ""}
             className={`turn-phase ${view.blocked === true ? "failed" : "done"}`}
             aria-hidden="true"
           >
-            {view.blocked === true ? "被沙箱拦截" : "已完成"}
+            {endLabelOf(view)}
           </span>
         )}
         <span
