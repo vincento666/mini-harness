@@ -90,19 +90,28 @@ test("文本附件上传后随消息带 id，tag 显示文件名与大小", asyn
     route.fulfill({
       status: 201,
       contentType: "application/json",
-      body: JSON.stringify({ id: "att-1" }),
+      body: JSON.stringify({
+        id: "att-1",
+        name: "notes.txt",
+        mime: "text/plain; charset=utf-8",
+        bytes: 6,
+      }),
     }),
   );
   const messages: unknown[] = [];
+  const uploads: { headers: Record<string, string>; finite: boolean }[] = [];
   page.on("request", (sent) => {
+    if (sent.method() === "POST" && sent.url().includes("/attachments")) {
+      uploads.push({ headers: sent.headers(), finite: sent.postDataBuffer() !== null });
+    }
     if (sent.method() === "POST" && sent.url().includes("/messages")) {
       messages.push(sent.postDataJSON());
     }
   });
 
-  await attach(page, "notes.txt", "text/plain", "hello\n");
+  await attach(page, "设计稿.txt", "text/plain; charset=utf-8", "hello\n");
   const tag = page.getByTestId("composer-attachment");
-  await expect(tag).toContainText("notes.txt");
+  await expect(tag).toContainText("设计稿.txt");
   await expect(tag).toContainText("TXT · 6 B");
 
   const input = page.getByTestId("composer-input");
@@ -113,7 +122,44 @@ test("文本附件上传后随消息带 id，tag 显示文件名与大小", asyn
     .poll(() => messages.length, { timeout: 10_000 })
     .toBeGreaterThan(0);
   expect(messages[0]).toMatchObject({ attachments: ["att-1"] });
+  // 裸字节上传：带 ASCII 安全名头，body 不是 multipart。
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0]!.headers["x-attachment-name"]).toBe("attachment.txt");
+  expect(uploads[0]!.headers["content-type"] ?? "").not.toContain("multipart");
+  expect(uploads[0]!.finite).toBe(true);
   await expect(tag).toHaveCount(0);
+});
+
+test("纯附件消息：content 为空也发得出去", async ({ page, request }) => {
+  await mockProviders(page, true);
+  await open(page, request, "ws-attach-empty");
+  await page.route("**/api/sessions/*/attachments", (route) =>
+    route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "att-2",
+        name: "notes.txt",
+        mime: "text/plain; charset=utf-8",
+        bytes: 6,
+      }),
+    }),
+  );
+  const messages: unknown[] = [];
+  page.on("request", (sent) => {
+    if (sent.method() === "POST" && sent.url().includes("/messages")) {
+      messages.push(sent.postDataJSON());
+    }
+  });
+
+  await attach(page, "notes.txt", "text/plain; charset=utf-8", "hello\n");
+  await expect(page.getByTestId("composer-attachment")).toBeVisible();
+  await page.getByTestId("composer-send").click();
+
+  await expect
+    .poll(() => messages.length, { timeout: 10_000 })
+    .toBeGreaterThan(0);
+  expect(messages[0]).toMatchObject({ content: "", attachments: ["att-2"] });
 });
 
 test("上传失败 fail-loud：报原因、不发送、附件留在框里", async ({ page, request }) => {

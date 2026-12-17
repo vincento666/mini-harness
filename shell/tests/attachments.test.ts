@@ -39,6 +39,9 @@ describe("attachmentKindOf", () => {
     expect(attachmentKindOf("a.bin", "image/webp")).toBe("image");
     expect(attachmentKindOf("notes.md", "")).toBe("text");
     expect(attachmentKindOf("data", "application/json")).toBe("text");
+    // mime 带参数时按前缀判也要认（内核给的是 `text/plain; charset=utf-8`）。
+    expect(attachmentKindOf("data", "text/plain; charset=utf-8")).toBe("text");
+    expect(attachmentKindOf("data", "application/json; charset=utf-8")).toBe("text");
     expect(attachmentKindOf("spec.pdf", "application/pdf")).toBe("unsupported");
     expect(attachmentKindOf("plan.docx", "")).toBe("unsupported");
     expect(attachmentKindOf("archive.zip", "application/zip")).toBe("unsupported");

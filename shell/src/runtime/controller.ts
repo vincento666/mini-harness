@@ -131,23 +131,42 @@ export function requestSendMessage(
 /**
  * 上传一个附件到宿主，返回宿主侧附件 id（发消息时用它引用）。
  *
- * multipart 字段名固定 `file`；Content-Type 交给浏览器填 boundary，不手写。
- * 宿主还没实现该端点时这里会 404——上传失败必须 fail-loud，不能退回「仅本地标记」。
+ * 契约为裸字节：body 就是文件本身，文件名走必填头 `X-Attachment-Name`（内核取 basename，
+ * 不做百分号解码），因此这里发 ASCII 安全名；中文展示名由壳侧自己保留。
  */
 export async function requestUploadAttachment(sessionId: string, file: File): Promise<string> {
-  const form = new FormData();
-  form.append("file", file, file.name);
   const response = await request(`/sessions/${encodeURIComponent(sessionId)}/attachments`, {
     method: "POST",
-    body: form,
+    headers: {
+      "Content-Type": file.type === "" ? "application/octet-stream" : file.type,
+      "X-Attachment-Name": asciiAttachmentName(file.name),
+    },
+    body: file,
   });
   if (!response.ok) throw await responseError(response);
   const body = (await response.json()) as AttachmentUploadResponse;
-  const id = body.id ?? body.attachment?.id;
-  if (typeof id !== "string" || id === "") {
+  if (typeof body.id !== "string" || body.id === "") {
     throw new ApiError(200, "ATTACHMENT_INVALID", "上传响应里没有附件 id");
   }
-  return id;
+  return body.id;
+}
+
+/** 头的值只能是可见 ASCII：非 ASCII 字符折成 `-`，路径分隔与控制字符一并去掉。 */
+export function asciiAttachmentName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  const hasExt = dot > 0;
+  const stem = (hasExt ? name.slice(0, dot) : name)
+    .replace(/[^A-Za-z0-9._-]/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "");
+  const ext = hasExt
+    ? name
+        .slice(dot + 1)
+        .replace(/[^A-Za-z0-9]/g, "")
+        .toLowerCase()
+    : "";
+  const base = stem === "" ? "attachment" : stem;
+  return ext === "" ? base : `${base}.${ext}`;
 }
 
 /** 首条消息之后让宿主用模型总结标题；失败/超时宿主回派生标题（`generated: false`）。 */

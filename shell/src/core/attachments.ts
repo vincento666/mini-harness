@@ -5,6 +5,8 @@
  */
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+/** 一条消息最多引用的附件数（内核上限）。 */
+export const MAX_ATTACHMENTS = 4;
 /** 图片长边上限：超过就等比缩到 2048。 */
 export const MAX_IMAGE_EDGE = 2048;
 export const IMAGE_QUALITY = 0.85;
@@ -80,8 +82,10 @@ function isOfficeDocument(ext: string): boolean {
 export function attachmentKindOf(name: string, mime: string): AttachmentKind | "unsupported" {
   const ext = extensionOf(name);
   if (isOfficeDocument(ext)) return "unsupported";
-  if (mime.startsWith("image/") || IMAGE_EXT.has(ext)) return "image";
-  if (mime.startsWith("text/") || mime === "application/json" || TEXT_EXT.has(ext)) return "text";
+  // mime 可能带参数（`text/plain; charset=utf-8`）：按前缀判之前先剥掉。
+  const base = mime.split(";")[0]!.trim().toLowerCase();
+  if (base.startsWith("image/") || IMAGE_EXT.has(ext)) return "image";
+  if (base.startsWith("text/") || base === "application/json" || TEXT_EXT.has(ext)) return "text";
   return "unsupported";
 }
 

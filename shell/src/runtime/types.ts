@@ -102,10 +102,12 @@ export interface ProviderInput {
   vision?: boolean;
 }
 
-/** 上传附件的响应：宿主可能平铺 `id`，也可能回 `{attachment:{id}}`。 */
+/** 上传附件的 201 响应：`id` 是 sha256 hex，其余三键供壳侧核对。 */
 export interface AttachmentUploadResponse {
-  id?: string;
-  attachment?: { id?: string };
+  id: string;
+  name: string;
+  mime: string;
+  bytes: number;
 }
 
 export interface CreateSessionResponse {

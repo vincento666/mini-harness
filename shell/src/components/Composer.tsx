@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   extensionOf,
   formatBytes,
+  MAX_ATTACHMENTS,
   prepareAttachment,
   type AttachmentKind,
 } from "../core/attachments";
@@ -43,6 +44,8 @@ function baseNameOf(path: string): string {
 interface ComposerAttachment {
   localId: string;
   file: File;
+  /** 展示名：保留原始（可能是中文）文件名；上传头里用 ASCII 安全名。 */
+  displayName: string;
   kind: AttachmentKind;
   size: number;
   status: "ready" | "uploading" | "failed";
@@ -328,7 +331,16 @@ export default function Composer() {
     setAttachmentNotice(null);
     const accepted: ComposerAttachment[] = [];
     const problems: string[] = [];
-    for (const file of files) {
+    const remaining = MAX_ATTACHMENTS - attachments.length;
+    if (remaining <= 0) {
+      setAttachmentNotice(`最多 ${MAX_ATTACHMENTS} 个附件，请先移除一个再添加`);
+      return;
+    }
+    if (files.length > remaining) {
+      problems.push(`最多 ${MAX_ATTACHMENTS} 个附件，已忽略 ${files.length - remaining} 个`);
+    }
+    for (const file of files.slice(0, remaining)) {
+      const displayName = file.name;
       const prepared = await prepareAttachment(file, { vision: visionEnabled });
       if (!prepared.ok) {
         problems.push(prepared.message);
@@ -337,6 +349,7 @@ export default function Composer() {
       accepted.push({
         localId: `a${nextAttachmentId.current++}`,
         file: prepared.attachment.file,
+        displayName,
         kind: prepared.attachment.kind,
         size: prepared.attachment.size,
         status: "ready",
@@ -398,7 +411,9 @@ export default function Composer() {
   async function submit() {
     const text = value.trim();
     setAtDismissed(true);
-    if (text === "" || readonly) return;
+    if (readonly) return;
+    // 纯附件消息合法（内核 content 可为空），但什么都没有就不发。
+    if (text === "" && attachments.length === 0) return;
     if (attachments.length > 0 && text.startsWith("/")) {
       setAttachmentNotice("命令消息不支持附件，请先移除附件");
       return;
@@ -716,19 +731,19 @@ export default function Composer() {
                 data-testid="composer-attachment"
                 data-kind={item.kind}
                 data-state={item.status}
-                title={item.error ?? item.file.name}
+                title={item.error ?? item.displayName}
               >
                 <span className="attach-icon" aria-hidden="true">
                   <Icon name={item.kind === "image" ? "source" : "file"} size={14} />
                 </span>
                 <span className="attach-body">
-                  <span className="attach-name">{item.file.name}</span>
+                  <span className="attach-name">{item.displayName}</span>
                   <span className="attach-meta">{attachmentMeta(item)}</span>
                 </span>
                 <button
                   className="attach-x"
                   type="button"
-                  aria-label={`移除附件 ${item.file.name}`}
+                  aria-label={`移除附件 ${item.displayName}`}
                   onClick={() => removeAttachment(item.localId)}
                 >
                   <Icon name="close" size={10} />
@@ -963,7 +978,11 @@ export default function Composer() {
                 data-testid="composer-send"
                 aria-label="发送"
                 title="发送"
-                disabled={replay.active || value.trim() === "" || pending !== null}
+                disabled={
+                  replay.active ||
+                  (value.trim() === "" && attachments.length === 0) ||
+                  pending !== null
+                }
                 className="send h-8 w-8 rounded-full"
                 onClick={() => void submit()}
               >

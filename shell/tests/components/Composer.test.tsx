@@ -747,12 +747,16 @@ describe("Composer 附件", () => {
 
   function stubApi(upload: () => Response) {
     const messages: { url: string; body: string }[] = [];
+    const uploads: { headers: Headers; body: BodyInit | null | undefined }[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.includes("/commands?")) return json({ commands: [] });
-        if (url.includes("/attachments")) return upload();
+        if (url.includes("/attachments")) {
+          uploads.push({ headers: new Headers(init?.headers), body: init?.body });
+          return upload();
+        }
         if (url.includes("/messages")) {
           messages.push({ url, body: String(init?.body ?? "") });
           return json({ turn_id: "t1", cursor: 2, queued: false });
@@ -761,7 +765,7 @@ describe("Composer 附件", () => {
         return json({});
       }),
     );
-    return messages;
+    return { messages, uploads };
   }
 
   afterEach(() => {
@@ -790,7 +794,7 @@ describe("Composer 附件", () => {
 
   it("发送时上传附件并把 id 带进消息请求体", async () => {
     idleWithProvider(true);
-    const messages = stubApi(() => json({ id: "att-1" }));
+    const { messages } = stubApi(() => json({ id: "att-1" }));
     render(<Composer />);
 
     fireEvent.change(screen.getByTestId("composer-file-input"), {
@@ -808,9 +812,70 @@ describe("Composer 附件", () => {
     await waitFor(() => expect(screen.queryByTestId("composer-attachment")).toBeNull());
   });
 
+  it("上传发裸字节 + X-Attachment-Name，中文展示名保留在 tag 上", async () => {
+    idleWithProvider(true);
+    const { uploads } = stubApi(() =>
+      json({ id: "sha-1", name: "design.txt", mime: "text/plain", bytes: 6 }, 201),
+    );
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: { files: [textFile("设计稿.txt", "hello\n")] },
+    });
+    const tag = await screen.findByTestId("composer-attachment");
+    expect(tag).toHaveTextContent("设计稿.txt");
+
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "发一下" } });
+    fireEvent.click(screen.getByTestId("composer-send"));
+
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    // 裸字节：body 就是文件本身，不是 multipart。
+    expect(uploads[0]!.body).toBeInstanceOf(File);
+    expect(uploads[0]!.body).not.toBeInstanceOf(FormData);
+    const name = uploads[0]!.headers.get("X-Attachment-Name") ?? "";
+    expect(name).toMatch(/^[\x20-\x7E]+$/);
+    expect(name).toBe("attachment.txt");
+    expect(name).not.toContain("设计稿");
+  });
+
+  it("最多 4 个附件：第 5 个被忽略并给提示", async () => {
+    idleWithProvider(true);
+    stubApi(() => json({ id: "att-1" }));
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: {
+        files: ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"].map((name) =>
+          textFile(name, "x"),
+        ),
+      },
+    });
+
+    await waitFor(() => expect(screen.getAllByTestId("composer-attachment")).toHaveLength(4));
+    expect(screen.getByTestId("composer-attachment-error")).toHaveTextContent("最多 4 个附件");
+  });
+
+  it("纯附件消息：content 为空也照发，不造空气泡", async () => {
+    idleWithProvider(true);
+    const { messages } = stubApi(() => json({ id: "att-1" }));
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: { files: [textFile("notes.txt", "hello\n")] },
+    });
+    await screen.findByTestId("composer-attachment");
+    expect(screen.getByTestId("composer-send")).toBeEnabled();
+    fireEvent.click(screen.getByTestId("composer-send"));
+
+    await waitFor(() => expect(messages).toHaveLength(1));
+    expect(JSON.parse(messages[0]!.body)).toEqual({ content: "", attachments: ["att-1"] });
+    expect(screen.queryByTestId("pending-message")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("composer-attachment")).toBeNull());
+  });
+
   it("上传失败 fail-loud：报原因、不发送、附件留在框里", async () => {
     idleWithProvider(true);
-    const messages = stubApi(() =>
+    const { messages } = stubApi(() =>
       json({ error: { code: "ATTACHMENT_TOO_LARGE", detail: "超过上限" } }, 413),
     );
     render(<Composer />);

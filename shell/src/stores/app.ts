@@ -961,16 +961,22 @@ export const useAppStore = create<AppState>((set, get) => {
 
   async sendMessage(content, attachmentIds) {
     const trimmed = content.trim();
+    const ids = attachmentIds ?? [];
     const sessionId = get().currentSessionId;
-    if (trimmed === "" || sessionId === null) return "no-session";
+    // 纯附件消息合法：content 空但有附件 id 就照发。
+    if (sessionId === null || (trimmed === "" && ids.length === 0)) return "no-session";
     set({ composerError: null });
     const baselineSeq = get().projection.lastSeq;
     // 首条消息之后让宿主另发一次模型请求总结标题；已有轮次的会话不再打扰模型。
     const known = get().sessions.find((entry) => entry.session_id === sessionId);
     const firstMessage = known === undefined || known.turns === 0;
     try {
-      const accepted = await requestSendMessage(sessionId, trimmed, attachmentIds ?? []);
+      const accepted = await requestSendMessage(sessionId, trimmed, ids);
       set((state) => {
+        // 纯附件消息没有正文：不造空气泡，只把视口推到最新。
+        if (trimmed === "") {
+          return { anchorRequest: state.anchorRequest + 1 };
+        }
         // 快速一轮可能在 POST 返回前就已落盘 durable user/message；append 后立刻收口一次，
         // 否则乐观气泡会一直留到下一次事件或刷新。
         const pending = reconcilePending(
