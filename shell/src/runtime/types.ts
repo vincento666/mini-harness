@@ -139,3 +139,24 @@ export interface AcceptedResponse {
   accepted?: boolean;
   cursor?: number;
 }
+
+/** 反馈 token 的配置事实：只有布尔，token 原文只活在宿主进程里。 */
+export interface FeedbackConfig {
+  configured: boolean;
+}
+
+export interface FeedbackRequest {
+  title?: string;
+  body: string;
+  /** 只在本次请求里出现；省略/留空表示用宿主已存的那份。 */
+  token?: string;
+  /** 勾了才让宿主写 0600 文件；不勾只用于本次请求。 */
+  remember?: boolean;
+}
+
+export interface FeedbackCreated {
+  issue_url: string;
+  issue_number: number;
+  recorded: boolean;
+}
+

@@ -24,6 +24,7 @@ from typing import Any
 
 from aiohttp import web
 
+from mini_harness.cli import feedback
 from mini_harness.cli.host_trust import (
     SlidingWindow,
     host_header_allowed,
@@ -100,6 +101,7 @@ HEALTH_PATH = "/health"
 SESSIONS_PATH = "/sessions"
 COMMANDS_PATH = "/commands"
 PROVIDERS_PATH = "/providers"
+FEEDBACK_PATH = "/feedback"
 SESSION_ID_PATTERN = r"[0-9a-f]{32}"
 _SESSION_PATH = re.compile(r"^/sessions/([^/]+)")
 _CURSOR_DIGITS = re.compile(r"[0-9]+")
@@ -386,6 +388,9 @@ class HostServer:
         self._auth_failures = SlidingWindow(AUTH_FAILURE_RATE_LIMIT, RATE_WINDOW_SECONDS)
         # provider 凭据只在这里落地：0600 文件或内存，token 不进任何响应。
         self._providers = ProviderStore.for_environ(os.environ)
+        # 反馈 token 与台账落在 `MINIHNS_HOME`（缺省 `~/.mini-harness`），不进事件日志。
+        self._feedback_home = feedback.home_dir(os.environ)
+        self._feedback_api = os.environ.get(feedback.API_BASE_ENV) or feedback.DEFAULT_API_BASE
         self._active_streams = 0
         self._session_streams: dict[str, int] = {}
         self._application = web.Application(
@@ -400,6 +405,8 @@ class HostServer:
         router.add_delete(f"{PROVIDERS_PATH}/{{provider_id}}", self._delete_provider)
         router.add_post(f"{PROVIDERS_PATH}/{{provider_id}}/models", self._provider_models)
         router.add_post(f"{PROVIDERS_PATH}/{{provider_id}}/default", self._set_provider_default)
+        router.add_get(f"{FEEDBACK_PATH}/config", self._feedback_config)
+        router.add_post(FEEDBACK_PATH, self._post_feedback)
         router.add_post(SESSIONS_PATH, self._create_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/messages", self._post_message)
@@ -761,6 +768,36 @@ class HostServer:
             record = replace(record, model=model.strip())
         self._providers.write(replace_record(records, record), record.id)
         return self._provider_response(record, record.id)
+
+    async def _feedback_config(self, request: web.Request) -> web.Response:
+        """只报「本机有没有已存 token」：不回显、不报长度或前缀。"""
+        return web.json_response({"configured": feedback.read_token(self._feedback_home) != ""})
+
+    async def _post_feedback(self, request: web.Request) -> web.Response:
+        """代建 issue；token 只活在这个请求里，不进日志、不进响应（feedback-token design）。"""
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        parsed = feedback.parse_request(body)
+        if isinstance(parsed, feedback.FeedbackError):
+            return _error(parsed.status, parsed.code, parsed.detail)
+        result = await feedback.submit(
+            parsed,
+            feedback.read_token(self._feedback_home),
+            home=self._feedback_home,
+            api_base=self._feedback_api,
+        )
+        if isinstance(result, feedback.FeedbackError):
+            return _error(result.status, result.code, result.detail)
+        return web.json_response(
+            {
+                "issue_url": result.issue_url,
+                "issue_number": result.issue_number,
+                "recorded": True,
+            },
+            status=201,
+        )
 
     async def _post_command(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]

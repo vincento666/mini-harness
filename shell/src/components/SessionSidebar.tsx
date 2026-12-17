@@ -5,6 +5,7 @@ import { relativeTime } from "../core/time";
 import { groupSessions, planSessionBody, sliceGroup, type Preset } from "../core/workspaces";
 import { useAppStore } from "../stores/app";
 import Dialog from "./Dialog";
+import FeedbackDialog from "./FeedbackDialog";
 import Icon from "./icons";
 import IconButton from "./IconButton";
 import KapokIcon from "./KapokIcon";
@@ -27,9 +28,6 @@ const PRESETS: Array<[Preset, string]> = [
   ["readonly", "只读"],
   ["full", "完全访问"],
 ];
-
-const FEEDBACK_URL =
-  "https://github.com/vincento666/mini-harness/issues/new?title=%5BUI%5D%20mini-harness%20%E5%8F%8D%E9%A6%88";
 
 interface Props {
   /** 窄屏（<900px）下是否以覆盖层展开；宽屏始终常显。 */
@@ -59,6 +57,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
 
   const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -167,7 +166,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
 
   function openFeedback() {
     setProfileOpen(false);
-    window.open(FEEDBACK_URL, "_blank", "noopener,noreferrer");
+    setFeedbackOpen(true);
   }
 
   const hasAny = groups.some((group) => group.total > 0);
@@ -759,6 +758,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           <SettingsPanel />
         </Dialog>
       ) : null}
+      {feedbackOpen ? <FeedbackDialog onClose={() => setFeedbackOpen(false)} /> : null}
       {aboutOpen ? (
         <Dialog labelId="about-title" testId="about-dialog" onClose={() => setAboutOpen(false)}>
           <h2 id="about-title" className="text-sm font-medium text-fg">

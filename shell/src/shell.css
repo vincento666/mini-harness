@@ -2230,6 +2230,13 @@ a {
   cursor: not-allowed;
 }
 
+/* 主按钮禁用时只压背景、保住文字：反馈弹窗「未配置不能提交」得让人看懂为什么点不动。 */
+.btn.primary:disabled {
+  opacity: 1;
+  background: rgb(var(--label-primary) / 0.14);
+  color: rgb(var(--label-primary) / 0.55);
+}
+
 .field {
   display: flex;
   flex-direction: column;

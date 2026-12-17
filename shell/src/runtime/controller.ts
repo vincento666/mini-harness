@@ -24,6 +24,9 @@ import type {
   CommandResponse,
   CreateSessionBody,
   CreateSessionResponse,
+  FeedbackConfig,
+  FeedbackCreated,
+  FeedbackRequest,
   GenerateTitleResponse,
   ProviderInput,
   ProviderList,
@@ -134,6 +137,20 @@ export function requestGenerateTitle(sessionId: string): Promise<GenerateTitleRe
 /** 宿主侧的 provider 面：token 只在宿主，响应只有 `has_token`。 */
 export function listProviders(): Promise<ProviderList> {
   return requestJson<ProviderList>("/providers");
+}
+
+/** 反馈弹窗的配置事实：宿主只回「有没有已存 token」，不回显原文。 */
+export function getFeedbackConfig(): Promise<FeedbackConfig> {
+  return requestJson<FeedbackConfig>("/feedback/config");
+}
+
+/** token 只在这次请求体里出现一次；不进 localStorage、不拼进 URL。 */
+export function sendFeedback(input: FeedbackRequest): Promise<FeedbackCreated> {
+  return requestJson<FeedbackCreated>("/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
 }
 
 export function saveProvider(input: ProviderInput): Promise<ProviderSaveResponse> {
