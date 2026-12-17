@@ -116,14 +116,21 @@ cp "$SCRIPT_DIR/start.sh" "$STAGE/start.sh"
 cp "$SCRIPT_DIR/stop.sh" "$STAGE/stop.sh"
 chmod 755 "$STAGE/start.sh" "$STAGE/stop.sh"
 
-# 9) macOS：arm64 上未签名二进制会被内核拒绝，逐文件 ad-hoc 签名。
+# 9) macOS：arm64 上未签名二进制会被内核拒绝，逐文件签名。
+#    有 Developer ID 时用 MINIHNS_MAC_SIGN_IDENTITY 指定身份（与 Electron 壳同证书），
+#    没配置就 ad-hoc（`-`），产物仍会被 Gatekeeper 拦，属于未签名内测。
 if [ "$OS_NAME" = darwin ]; then
     command -v codesign >/dev/null 2>&1 || die "macOS 构建需要 codesign"
     # 去掉可能随 cp -a 带进来的扩展属性，否则 codesign 会报 resource fork 残留。
     xattr -cr "$STAGE" 2>/dev/null || true
-    say "ad-hoc 签名 …"
+    IDENTITY=${MINIHNS_MAC_SIGN_IDENTITY:--}
+    if [ "$IDENTITY" = "-" ]; then
+        say "ad-hoc 签名 …"
+    else
+        say "使用 Developer ID 签名嵌套运行时：$IDENTITY"
+    fi
     find "$STAGE" -type f \( -name '*.so' -o -name '*.dylib' -o -path "$STAGE/bin/*" \) -print0 \
-        | xargs -0 -n 1 codesign --force --sign - >/dev/null 2>&1 || die "codesign 失败"
+        | xargs -0 -n 1 codesign --force --sign "$IDENTITY" >/dev/null 2>&1 || die "codesign 失败"
     # 解释器若仍指向系统 Framework，产物不可迁移：只提示，交给构建者换可重定位解释器。
     if otool -L "$STAGE/bin/python$PY_VERSION" 2>/dev/null | grep -q 'Python.framework'; then
         say "警告：解释器仍链接 Python.framework，换 python-build-standalone 等可重定位构建后重打。"

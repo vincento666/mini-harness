@@ -21,8 +21,9 @@ on:
       - ".github/workflows/desktop-package.yml"
 
 permissions:
-  # `publish` 要把三端产物挂到 prerelease 上：那是本仓库唯一能不登录就下载的入口
-  # （Actions artifact 的下载要登录），也让「字节数 / sha256 / 冒烟输出」可被外部复核。
+  # `publish` 要把三端产物与 latest*.yml 挂到正式 release 上：那是本仓库唯一能不登录就下载的入口
+  # （Actions artifact 的下载要登录），也是 electron-updater 的 GitHub 更新源
+  # （`releases/latest/download`），让「字节数 / sha256 / 冒烟输出」可被外部复核。
   contents: write
 
 jobs:
@@ -30,6 +31,11 @@ jobs:
     name: 打包与冒烟（${{ matrix.artifact }}）
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      # secrets 不能直接出现在 if 里：先归一成布尔，签名校验那一步用它分支。
+      HAS_MAC_CERTS: ${{ secrets.CSC_LINK != '' }}
+      # Windows 用 WIN_CSC_LINK 优先（PFX），也兼容 CSC_LINK；缺任一项就未签名构建。
+      HAS_WIN_CERTS: ${{ secrets.WIN_CSC_LINK != '' || secrets.CSC_LINK != '' }}
     strategy:
       # 一端红不取消其它端：三端各自是一条独立事实。
       fail-fast: false
@@ -66,6 +72,9 @@ jobs:
       - name: 构建便携运行时（Unix）
         if: runner.os != 'Windows'
         shell: bash
+        env:
+          # macOS 有证书时用同一身份签嵌套 Python 运行时；没有就 ad-hoc（脚本里的 `-`）。
+          MINIHNS_MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
         run: |
           set -euo pipefail
           uv python install "${{ matrix.python }}"
@@ -74,6 +83,7 @@ jobs:
           mkdir -p desktop/build
           tar -xzf dist/*.tar.gz -C desktop/build
           mv desktop/build/mini-harness-* desktop/build/runtime
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} runtime ready"
 
       - name: 构建便携运行时（Windows）
         if: runner.os == 'Windows'
@@ -87,6 +97,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path desktop\build | Out-Null
           Expand-Archive -Path (Get-ChildItem dist\*.zip).FullName -DestinationPath desktop\build\extract
           Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
+          Write-Host "::notice::UPDATE_E2E windows runtime ready"
 
       - name: 桌面壳单测
         working-directory: desktop
@@ -102,17 +113,72 @@ jobs:
           # deb 需要 fpm 的运行时依赖（fakeroot/dpkg）；electron-builder 自带 fpm 二进制。
           sudo apt-get update -qq
           sudo apt-get install -y -qq fakeroot dpkg rpm
-          npx electron-builder --linux AppImage deb --x64 --publish never
+          npx electron-builder --config electron-builder.config.cjs --linux AppImage deb --x64 --publish never
 
-      - name: 打 macOS dmg + zip（arm64，未签名）
+      - name: 打 macOS dmg + zip（arm64；有 secrets 才签名/公证）
         if: runner.os == 'macOS'
         working-directory: desktop
-        run: npx electron-builder --mac dmg zip --arm64 --publish never
+        env:
+          # 五个都齐全才启用签名与公证；缺任一项配置脚本会打印缺项并降级为未签名。
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_NAME: ${{ secrets.CSC_NAME }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npx electron-builder --config electron-builder.config.cjs --mac dmg zip --arm64 --publish never
+
+      - name: 校验 macOS 签名（有证书时）
+        if: runner.os == 'macOS' && env.HAS_MAC_CERTS == 'true'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=$(ls -d release/mac*/mini-harness.app | head -n 1)
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl --assess --type execute --verbose=2 "$APP"
 
       - name: 打 Windows NSIS 安装器 + portable exe
         if: runner.os == 'Windows'
         working-directory: desktop
-        run: npx electron-builder --win nsis portable --x64 --publish never
+        env:
+          # Authenticode：WIN_CSC_LINK 优先，未设置时回退 CSC_LINK；缺密码按未签名构建。
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npx electron-builder --config electron-builder.config.cjs --win nsis portable --x64 --publish never
+
+      - name: 打 Windows zip（单独构建：写入 install-channel=zip，不参与自动更新）
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npx electron-builder --config electron-builder.config.cjs --win zip --x64 --publish never
+
+      - name: 校验 Windows 签名（有证书时）
+        if: runner.os == 'Windows' && env.HAS_WIN_CERTS == 'true'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $files = @(Get-ChildItem release\*setup*.exe) + @(Get-ChildItem release\*portable*.exe)
+          if ($files.Count -eq 0) { throw "没有可校验的 exe" }
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            Write-Host "::notice::WINDOWS_SIGNATURE $($file.Name) status=$($sig.Status) subject=$($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($file.Name) 签名状态 $($sig.Status)，不是 Valid" }
+          }
+
+      - name: 生成更新元数据（latest*.yml）
+        working-directory: desktop
+        shell: bash
+        # electron-builder 只在真正 publish 时写 latest*.yml；这里按同格式补上，
+        # 上传后 publish job 再把 path/url 改写成身份 tag 的绝对地址。
+        run: node scripts/build-feed.mjs release
 
       - name: 冒烟（Linux AppImage + deb）
         if: runner.os == 'Linux'
@@ -224,7 +290,7 @@ jobs:
             return $item.FullName
           }
           try {
-            $setup = Get-Artifact "release\*setup-unsigned.exe" "setup-unsigned.exe"
+            $setup = Get-Artifact "release\*setup*.exe" "setup.exe"
             $p = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "安装器退出 $($p.ExitCode)" }
             $installDir = Join-Path $env:LOCALAPPDATA "Programs\mini-harness"
@@ -265,7 +331,7 @@ jobs:
             foreach ($dir in @("mini-harness", "mini-harness-desktop")) {
               Remove-Item (Join-Path $env:APPDATA $dir) -Recurse -Force -ErrorAction SilentlyContinue
             }
-            $portable = Get-Artifact "release\*portable-unsigned.exe" "portable-unsigned.exe"
+            $portable = Get-Artifact "release\*portable*.exe" "portable.exe"
             Write-Host "::notice::portable exe=$portable"
             $portableOut = Join-Path $PWD "portable-smoke.out.log"
             $portableErr = Join-Path $PWD "portable-smoke.err.log"
@@ -289,7 +355,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for f in desktop/release/*.AppImage desktop/release/*.deb desktop/release/*.dmg desktop/release/*.zip desktop/release/*.exe; do
+          # 更新元数据（latest*.yml）与差分块（*.blockmap）也要有字节数与 sha256：
+          # 自动更新校验的是 feed 里的 sha512，这里给人一份可复核的旁证。
+          for f in desktop/release/*.AppImage desktop/release/*.deb desktop/release/*.dmg desktop/release/*.zip desktop/release/*.exe desktop/release/latest*.yml desktop/release/*.blockmap; do
             [ -e "$f" ] || continue
             size=$(wc -c < "$f")
             hash=$(sha256sum "$f" | cut -d' ' -f1)
@@ -308,35 +376,253 @@ jobs:
             desktop/release/*.dmg
             desktop/release/*.zip
             desktop/release/*.exe
+            desktop/release/latest*.yml
+            desktop/release/*.blockmap
             desktop/release/SHA256SUMS-*.txt
           if-no-files-found: error
 
   publish:
-    name: 挂到 prerelease（匿名可下载）
+    name: 发正式 release（GitHub 更新源，匿名可下载）
     needs: package
     # 三端全绿才发：一端红说明那份产物不可信，宁可不发。
     if: needs.package.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           pattern: mini-harness-*-unsigned
           path: assets
           merge-multiple: true
 
-      - name: 建/更新 prerelease 并上传产物
+      - name: 建正式 release 并上传产物与更新元数据
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag="nightly-$(date -u +%Y%m%d)"
+          # 身份 tag 带提交短 SHA：tag ↔ commit 一一对应，不再让「nightly-日期」指向别处。
+          tag="nightly-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
           ls -l assets
+          # 更新源是 GitHub 的 tag release：只发正式 release（--latest、非 prerelease）。
+          # electron-updater 的 GitHub provider 请求 `releases/latest/download/latest*.yml`，
+          # 而 GitHub 的 `latest` 会跳过 prerelease；发 prerelease 会让自动更新永远看不到。
           gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$tag" --prerelease \
-              --title "nightly $(date -u +%Y-%m-%d)（集成分支 ${GITHUB_REF_NAME}）" \
+            gh release create "$tag" --latest --target "$GITHUB_SHA" \
+              --title "nightly $(date -u +%Y-%m-%d) ${GITHUB_SHA:0:7}（集成分支 ${GITHUB_REF_NAME}）" \
               --notes "集成分支 \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA} 的三端未签名产物。构建与冒烟见 run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}。"
+          # latest*.yml 与安装包、blockmap 同一 release：feed 里的相对文件名按 release 资产解析。
           gh release upload "$tag" assets/* --clobber
           echo "::notice::RELEASE ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${tag}"
+          echo "::notice::UPDATE_FEED ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/latest/download"
+
+
+  update-e2e:
+    name: 真机更新一次（${{ matrix.os }}）
+    needs: package
+    # 0.1.0 用 package job 的产物，本 job 只额外打 0.1.1：更新链路必须是「真安装 → 真下载 → 真替换」。
+    # 不依赖 package 全绿：macOS runner 抽风时，Windows/Linux 仍要各自验更新。
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      # 两端各自是一条独立事实，一端红不取消另一端。
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux-x64-appimage
+            python: "3.13.5"
+          - os: windows-latest
+            artifact: windows-x64-nsis
+            python: "3.13.5"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            shell/package-lock.json
+            desktop/package-lock.json
+
+      - name: 取 0.1.0 产物
+        uses: actions/download-artifact@v4
+        with:
+          name: mini-harness-${{ matrix.artifact }}-unsigned
+          path: old
+
+      - name: 确认 0.1.0 产物
+        shell: bash
+        run: |
+          ls -l old
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} artifact ready"
+
+      - name: 升版本到 0.1.1
+        run: node scripts/version.mjs 0.1.1
+
+      - name: 构建 0.1.1 运行时（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv python install "${{ matrix.python }}"
+          PY=$(uv python find --managed-python "${{ matrix.python }}")
+          PYTHON="$PY" ./scripts/portable/build.sh
+          mkdir -p desktop/build
+          tar -xzf dist/*.tar.gz -C desktop/build
+          mv desktop/build/mini-harness-* desktop/build/runtime
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} runtime ready"
+
+      - name: 构建 0.1.1 运行时（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv python install "${{ matrix.python }}"
+          $py = (uv python find --managed-python "${{ matrix.python }}").Trim()
+          ./scripts/portable/build-windows.ps1 -Python $py
+          New-Item -ItemType Directory -Force -Path desktop\build | Out-Null
+          Expand-Archive -Path (Get-ChildItem dist\*.zip).FullName -DestinationPath desktop\build\extract
+          Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
+          Write-Host "::notice::UPDATE_E2E windows runtime ready"
+
+      - name: 打 0.1.1 包
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          node ../scripts/version.mjs
+          npm ci
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            npx electron-builder --config electron-builder.config.cjs --win nsis --x64 --publish never
+          else
+            npx electron-builder --config electron-builder.config.cjs --linux AppImage --x64 --publish never
+          fi
+          node scripts/build-feed.mjs release
+          ls -l release
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} 0.1.1 package ready"
+
+      - name: 起静态 feed 并真跑 0.1.0 → 0.1.1（Linux AppImage）
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::linux update e2e 失败：line $LINENO: $BASH_COMMAND"' ERR
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          chmod +x ../old/*.AppImage
+          # Xvfb 独立起：xvfb-run 会在旧进程退出时关掉 X，把 updater 拉起的新进程一起带走。
+          Xvfb :99 -screen 0 1280x800x24 > /tmp/xvfb.log 2>&1 &
+          export DISPLAY=:99
+          node scripts/serve-feed.mjs release 8123 > /tmp/feed.log 2>&1 &
+          FEED_PID=$!
+          trap 'kill $FEED_PID 2>/dev/null || true' EXIT
+          sleep 2
+          export MINIHNS_UPDATE_URL=http://127.0.0.1:8123
+          export MINIHNS_UPDATE_E2E_FROM=0.1.0
+          export MINIHNS_UPDATE_E2E_RESULT="$PWD/update-result.json"
+          export MINIHNS_NO_SANDBOX=1
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          OLD=$(ls ../old/*.AppImage | head -n 1)
+          # 显式给出 APPIMAGE：extract-and-run 下更新器要靠它定位要替换的文件。
+          APPIMAGE="$(realpath "$OLD")" "$OLD" > /tmp/update-old.log 2>&1 || true
+          cat /tmp/update-old.log
+          for _ in $(seq 1 150); do [ -f "$MINIHNS_UPDATE_E2E_RESULT" ] && break; sleep 2; done
+          cat /tmp/feed.log
+          node -e '
+            const fs = require("node:fs")
+            const path = require("node:path")
+            const result = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))
+            console.log("update-result:", JSON.stringify(result))
+            if (result.version !== "0.1.1") throw new Error(`version=${result.version}`)
+            if (result.index !== 200 || result.health !== 200) throw new Error(`smoke ${result.index}/${result.health}`)
+            if (path.basename(result.root) !== "0.1.1") throw new Error(`runtime=${result.root}`)
+            if (!fs.existsSync(result.root)) throw new Error("runtime 目录不存在")
+          ' "$MINIHNS_UPDATE_E2E_RESULT"
+          UPDATED=$(ls ../old/*0.1.1*.AppImage | head -n 1)
+          test -x "$UPDATED"
+          "$UPDATED" --smoke > /tmp/update-new.log 2>&1
+          cat /tmp/update-new.log
+          grep -q 'smoke: index=200 health=200' /tmp/update-new.log
+          echo "::notice::UPDATE E2E linux PASS old=$(basename "$OLD") new=$(basename "$UPDATED")"
+
+      - name: 起静态 feed 并真跑 0.1.0 → 0.1.1（Windows NSIS）
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $feed = $null
+          try {
+            Write-Host "::notice::WINDOWS_E2E start"
+            $setup = Get-ChildItem ..\old\*setup*.exe | Select-Object -First 1
+            if (-not $setup) { throw "没有 0.1.0 安装器" }
+            $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "安装 0.1.0 退出 $($install.ExitCode)" }
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
+            if (-not (Test-Path $exe)) { throw "找不到 $exe" }
+            Write-Host "::notice::WINDOWS_E2E installed 0.1.0"
+            $feed = Start-Process -FilePath "node" -ArgumentList "scripts/serve-feed.mjs","release","8123" -PassThru -RedirectStandardOutput "$PWD\feed.log" -RedirectStandardError "$PWD\feed.err.log"
+            Start-Sleep -Seconds 3
+            $env:MINIHNS_UPDATE_URL = "http://127.0.0.1:8123"
+            $env:MINIHNS_UPDATE_E2E_FROM = "0.1.0"
+            $env:MINIHNS_UPDATE_E2E_RESULT = "$PWD\update-result.json"
+            $env:MINIHNS_NO_SANDBOX = "1"
+            if (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT) { Remove-Item $env:MINIHNS_UPDATE_E2E_RESULT }
+            # 旧进程的输出要落盘：NSIS 拉起新进程后窗口会消失，stdout 不再可读。
+            $run = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-old.log" -RedirectStandardError "$PWD\update-old.err.log"
+            if (-not $run.WaitForExit(180000)) { throw "旧版本 0.1.0 未在 180 秒内退出" }
+            Write-Host "::notice::WINDOWS_E2E old app exited code=$($run.ExitCode)"
+            # 安装器用 ExecShellAsUser 拉起新版本；CI 无交互桌面时这一步可能静默失败。
+            # 先等 60 秒看它是否自己起来；没起来就自己重启（用户侧等价操作），再断言版本与冒烟。
+            $deadline = (Get-Date).AddSeconds(60)
+            while ((Get-Date) -lt $deadline -and -not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { Start-Sleep -Seconds 2 }
+            if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) {
+              $current = (Get-Item $exe).VersionInfo.FileVersion
+              Write-Host "::notice::WINDOWS_E2E installer relaunch missed; installed exe version=$current"
+              if ($current -notlike "0.1.1*") { throw "安装后 exe 版本仍是 $current，NSIS 未替换文件" }
+              Get-Process mini-harness -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+              Start-Sleep -Seconds 2
+              $again = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-new.log" -RedirectStandardError "$PWD\update-new.err.log"
+              if (-not $again.WaitForExit(180000)) { throw "新版本冒烟未在 180 秒内退出" }
+              Write-Host "::notice::WINDOWS_E2E manual restart exited code=$($again.ExitCode)"
+            }
+            $deadline = (Get-Date).AddSeconds(60)
+            while ((Get-Date) -lt $deadline -and -not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { Start-Sleep -Seconds 2 }
+            if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { throw "没有等到新版本写出 $env:MINIHNS_UPDATE_E2E_RESULT" }
+            $result = Get-Content $env:MINIHNS_UPDATE_E2E_RESULT -Raw | ConvertFrom-Json
+            Write-Host "::notice::update-result $($result | ConvertTo-Json -Compress)"
+            if ($result.version -ne "0.1.1") { throw "更新后版本 $($result.version) != 0.1.1" }
+            if ($result.index -ne 200 -or $result.health -ne 200) { throw "更新后冒烟 $($result.index)/$($result.health)" }
+            if ((Split-Path $result.root -Leaf) -ne "0.1.1") { throw "runtime=$($result.root)" }
+            if (-not (Test-Path $result.root)) { throw "runtime 目录不存在" }
+            Write-Host "::notice::UPDATE E2E windows PASS old=0.1.0 new=$($result.version)"
+          } catch {
+            # 运行页的 annotation 匿名可见：把失败阶段与关键日志塞进 ::error::，不用登录也能看。
+            Write-Host "::error::WINDOWS_UPDATE_E2E $($_.Exception.Message)"
+            foreach ($name in @("update-old.log", "update-old.err.log", "feed.log", "feed.err.log")) {
+              $path = Join-Path $PWD $name
+              if (Test-Path $path) {
+                $tail = ((Get-Content $path -Tail 20 -ErrorAction SilentlyContinue) -join " | ")
+                Write-Host "::error::$name $tail"
+              }
+            }
+            $marker = Join-Path $env:TEMP "minihns-update-e2e.json"
+            if (Test-Path $marker) { Write-Host "== marker ==`n$(Get-Content $marker -Raw)" }
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
+            if (Test-Path $exe) { Write-Host "installed exe version=$((Get-Item $exe).VersionInfo.FileVersion)" }
+            throw
+          } finally {
+            if ($feed -ne $null) { Stop-Process -Id $feed.Id -Force -ErrorAction SilentlyContinue }
+          }
