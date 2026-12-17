@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// 版本唯一来源的三个落点：pyproject.toml、src/mini_harness/__init__.py、desktop/package.json。
-// 不带参数 = 校验三者相等（不等退出 1）；带 semver 参数 = 同时改写三处。
+// 版本唯一来源的四个落点：pyproject.toml、src/mini_harness/__init__.py、desktop/package.json、
+// shell/package.json。不带参数 = 校验四者相等（不等退出 1）；带 semver 参数 = 同时改写四处。
+// 两个 package-lock 的根版本也一起改写，否则 `npm ci` 会因 lock 与 package.json 不一致报错。
 //
 // 用法：
 //   node scripts/version.mjs            # 校验
@@ -31,7 +32,18 @@ const TARGETS = [
       return `${JSON.stringify(data, null, 2)}\n`
     },
   },
+  {
+    path: 'shell/package.json',
+    read: (text) => JSON.parse(text).version,
+    write: (text, version) => {
+      const data = JSON.parse(text)
+      data.version = version
+      return `${JSON.stringify(data, null, 2)}\n`
+    },
+  },
 ]
+
+const LOCKFILES = ['desktop/package-lock.json', 'shell/package-lock.json']
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 
@@ -56,12 +68,14 @@ function main(argv) {
       console.log(`${target.path} -> ${next}`)
     }
     // package-lock 的根版本必须跟着走，否则 `npm ci` 会因 lock 与 package.json 不一致报错。
-    const lockPath = join(ROOT, 'desktop/package-lock.json')
-    const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
-    lock.version = next
-    if (lock.packages?.[''] !== undefined) lock.packages[''].version = next
-    writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
-    console.log(`desktop/package-lock.json -> ${next}`)
+    for (const name of LOCKFILES) {
+      const lockPath = join(ROOT, name)
+      const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
+      lock.version = next
+      if (lock.packages?.[''] !== undefined) lock.packages[''].version = next
+      writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+      console.log(`${name} -> ${next}`)
+    }
     return 0
   }
 

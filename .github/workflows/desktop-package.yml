@@ -424,7 +424,7 @@ jobs:
   update-e2e:
     name: 真机更新一次（${{ matrix.os }}）
     needs: package
-    # 0.1.0 用 package job 的产物，本 job 只额外打 0.1.1：更新链路必须是「真安装 → 真下载 → 真替换」。
+    # 旧版本用 package job 的产物，本 job 再升一个补丁版本打包：更新链路必须是「真安装 → 真下载 → 真替换」。
     # 不依赖 package 全绿：macOS runner 抽风时，Windows/Linux 仍要各自验更新。
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
@@ -455,22 +455,33 @@ jobs:
             shell/package-lock.json
             desktop/package-lock.json
 
-      - name: 取 0.1.0 产物
+      - name: 取旧版本产物
         uses: actions/download-artifact@v4
         with:
           name: mini-harness-${{ matrix.artifact }}-unsigned
           path: old
 
-      - name: 确认 0.1.0 产物
+      - name: 确认旧版本产物
         shell: bash
         run: |
           ls -l old
           echo "::notice::UPDATE_E2E ${RUNNER_OS} artifact ready"
 
-      - name: 升版本到 0.1.1
-        run: node scripts/version.mjs 0.1.1
+      # 目标版本必须跟着仓库版本走：写死 0.1.1 的话，仓库一升到 0.1.1 这条 E2E 就变成
+      # 「0.1.1 → 0.1.1」，更新永远不可用，绿/红都不再说明线路可用。
+      - name: 升版本到下一个补丁
+        shell: bash
+        run: |
+          set -euo pipefail
+          old=$(node -p "require('./desktop/package.json').version")
+          new=$(node -e 'const v=process.argv[1].split("."); v[2]=String(Number(v[2])+1); console.log(v.join("."))' "$old")
+          echo "OLD_VERSION=$old" >> "$GITHUB_ENV"
+          echo "NEW_VERSION=$new" >> "$GITHUB_ENV"
+          node scripts/version.mjs "$new"
+          node scripts/version.mjs
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} $old -> $new"
 
-      - name: 构建 0.1.1 运行时（Unix）
+      - name: 构建新版本运行时（Unix）
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -483,7 +494,7 @@ jobs:
           mv desktop/build/mini-harness-* desktop/build/runtime
           echo "::notice::UPDATE_E2E ${RUNNER_OS} runtime ready"
 
-      - name: 构建 0.1.1 运行时（Windows）
+      - name: 构建新版本运行时（Windows）
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -497,7 +508,7 @@ jobs:
           Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
           Write-Host "::notice::UPDATE_E2E windows runtime ready"
 
-      - name: 打 0.1.1 包
+      - name: 打新版本包
         working-directory: desktop
         shell: bash
         run: |
@@ -511,9 +522,9 @@ jobs:
           fi
           node scripts/build-feed.mjs release
           ls -l release
-          echo "::notice::UPDATE_E2E ${RUNNER_OS} 0.1.1 package ready"
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} $NEW_VERSION package ready"
 
-      - name: 起静态 feed 并真跑 0.1.0 → 0.1.1（Linux AppImage）
+      - name: 起静态 feed 并真跑旧版本 → 新版本（Linux AppImage）
         if: runner.os == 'Linux'
         working-directory: desktop
         shell: bash
@@ -530,7 +541,7 @@ jobs:
           trap 'kill $FEED_PID 2>/dev/null || true' EXIT
           sleep 2
           export MINIHNS_UPDATE_URL=http://127.0.0.1:8123
-          export MINIHNS_UPDATE_E2E_FROM=0.1.0
+          export MINIHNS_UPDATE_E2E_FROM="$OLD_VERSION"
           export MINIHNS_UPDATE_E2E_RESULT="$PWD/update-result.json"
           export MINIHNS_NO_SANDBOX=1
           export APPIMAGE_EXTRACT_AND_RUN=1
@@ -543,21 +554,22 @@ jobs:
           node -e '
             const fs = require("node:fs")
             const path = require("node:path")
+            const expected = process.argv[2]
             const result = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))
             console.log("update-result:", JSON.stringify(result))
-            if (result.version !== "0.1.1") throw new Error(`version=${result.version}`)
+            if (result.version !== expected) throw new Error(`version=${result.version} != ${expected}`)
             if (result.index !== 200 || result.health !== 200) throw new Error(`smoke ${result.index}/${result.health}`)
-            if (path.basename(result.root) !== "0.1.1") throw new Error(`runtime=${result.root}`)
+            if (path.basename(result.root) !== expected) throw new Error(`runtime=${result.root}`)
             if (!fs.existsSync(result.root)) throw new Error("runtime 目录不存在")
-          ' "$MINIHNS_UPDATE_E2E_RESULT"
-          UPDATED=$(ls ../old/*0.1.1*.AppImage | head -n 1)
+          ' "$MINIHNS_UPDATE_E2E_RESULT" "$NEW_VERSION"
+          UPDATED=$(ls ../old/*"$NEW_VERSION"*.AppImage | head -n 1)
           test -x "$UPDATED"
           "$UPDATED" --smoke > /tmp/update-new.log 2>&1
           cat /tmp/update-new.log
           grep -q 'smoke: index=200 health=200' /tmp/update-new.log
           echo "::notice::UPDATE E2E linux PASS old=$(basename "$OLD") new=$(basename "$UPDATED")"
 
-      - name: 起静态 feed 并真跑 0.1.0 → 0.1.1（Windows NSIS）
+      - name: 起静态 feed 并真跑旧版本 → 新版本（Windows NSIS）
         if: runner.os == 'Windows'
         working-directory: desktop
         shell: pwsh
@@ -567,22 +579,22 @@ jobs:
           try {
             Write-Host "::notice::WINDOWS_E2E start"
             $setup = Get-ChildItem ..\old\*setup*.exe | Select-Object -First 1
-            if (-not $setup) { throw "没有 0.1.0 安装器" }
+            if (-not $setup) { throw "没有旧版本安装器" }
             $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait -PassThru
-            if ($install.ExitCode -ne 0) { throw "安装 0.1.0 退出 $($install.ExitCode)" }
+            if ($install.ExitCode -ne 0) { throw "安装旧版本退出 $($install.ExitCode)" }
             $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
             if (-not (Test-Path $exe)) { throw "找不到 $exe" }
-            Write-Host "::notice::WINDOWS_E2E installed 0.1.0"
+            Write-Host "::notice::WINDOWS_E2E installed $($env:OLD_VERSION)"
             $feed = Start-Process -FilePath "node" -ArgumentList "scripts/serve-feed.mjs","release","8123" -PassThru -RedirectStandardOutput "$PWD\feed.log" -RedirectStandardError "$PWD\feed.err.log"
             Start-Sleep -Seconds 3
             $env:MINIHNS_UPDATE_URL = "http://127.0.0.1:8123"
-            $env:MINIHNS_UPDATE_E2E_FROM = "0.1.0"
+            $env:MINIHNS_UPDATE_E2E_FROM = $env:OLD_VERSION
             $env:MINIHNS_UPDATE_E2E_RESULT = "$PWD\update-result.json"
             $env:MINIHNS_NO_SANDBOX = "1"
             if (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT) { Remove-Item $env:MINIHNS_UPDATE_E2E_RESULT }
             # 旧进程的输出要落盘：NSIS 拉起新进程后窗口会消失，stdout 不再可读。
             $run = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-old.log" -RedirectStandardError "$PWD\update-old.err.log"
-            if (-not $run.WaitForExit(180000)) { throw "旧版本 0.1.0 未在 180 秒内退出" }
+            if (-not $run.WaitForExit(180000)) { throw "旧版本 $($env:OLD_VERSION) 未在 180 秒内退出" }
             Write-Host "::notice::WINDOWS_E2E old app exited code=$($run.ExitCode)"
             # 安装器用 ExecShellAsUser 拉起新版本；CI 无交互桌面时这一步可能静默失败。
             # 先等 60 秒看它是否自己起来；没起来就自己重启（用户侧等价操作），再断言版本与冒烟。
@@ -591,7 +603,7 @@ jobs:
             if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) {
               $current = (Get-Item $exe).VersionInfo.FileVersion
               Write-Host "::notice::WINDOWS_E2E installer relaunch missed; installed exe version=$current"
-              if ($current -notlike "0.1.1*") { throw "安装后 exe 版本仍是 $current，NSIS 未替换文件" }
+              if ($current -notlike "$($env:NEW_VERSION)*") { throw "安装后 exe 版本仍是 $current，NSIS 未替换文件" }
               Get-Process mini-harness -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
               Start-Sleep -Seconds 2
               $again = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-new.log" -RedirectStandardError "$PWD\update-new.err.log"
@@ -603,11 +615,11 @@ jobs:
             if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { throw "没有等到新版本写出 $env:MINIHNS_UPDATE_E2E_RESULT" }
             $result = Get-Content $env:MINIHNS_UPDATE_E2E_RESULT -Raw | ConvertFrom-Json
             Write-Host "::notice::update-result $($result | ConvertTo-Json -Compress)"
-            if ($result.version -ne "0.1.1") { throw "更新后版本 $($result.version) != 0.1.1" }
+            if ($result.version -ne $env:NEW_VERSION) { throw "更新后版本 $($result.version) != $($env:NEW_VERSION)" }
             if ($result.index -ne 200 -or $result.health -ne 200) { throw "更新后冒烟 $($result.index)/$($result.health)" }
-            if ((Split-Path $result.root -Leaf) -ne "0.1.1") { throw "runtime=$($result.root)" }
+            if ((Split-Path $result.root -Leaf) -ne $env:NEW_VERSION) { throw "runtime=$($result.root)" }
             if (-not (Test-Path $result.root)) { throw "runtime 目录不存在" }
-            Write-Host "::notice::UPDATE E2E windows PASS old=0.1.0 new=$($result.version)"
+            Write-Host "::notice::UPDATE E2E windows PASS old=$($env:OLD_VERSION) new=$($result.version)"
           } catch {
             # 运行页的 annotation 匿名可见：把失败阶段与关键日志塞进 ::error::，不用登录也能看。
             Write-Host "::error::WINDOWS_UPDATE_E2E $($_.Exception.Message)"
