@@ -8,6 +8,7 @@ const REVIEW = {
   name: "review",
   description: "代码评审",
   source: "/w/.mini-harness/skills/review/SKILL.md",
+  layer: "project",
   enabled: true,
 };
 
@@ -15,7 +16,16 @@ const TDD = {
   name: "tdd",
   description: "先写判据",
   source: "/w/.mini-harness/skills/tdd/SKILL.md",
+  layer: "user",
   enabled: false,
+};
+
+const CREATOR = {
+  name: "skill-creator",
+  description: "创作技能",
+  source: "/pkg/builtin_skills/skill-creator/SKILL.md",
+  layer: "bundled",
+  enabled: true,
 };
 
 interface Call {
@@ -159,5 +169,90 @@ describe("设置里的技能页", () => {
     await waitFor(() => expect(screen.getByTestId("skills-empty")).toBeInTheDocument());
     expect(screen.queryByTestId("skills-error")).toBeNull();
     expect(screen.getByTestId("skills-count")).toHaveTextContent("0 个技能");
+  });
+
+  it("按层徽标标出内置 / 项目 / 用户", async () => {
+    stubFetch(() => json({ skills: [CREATOR, REVIEW, TDD] }));
+
+    render(<SettingsPanel />);
+    fireEvent.click(screen.getByTestId("settings-tab-skills"));
+
+    await waitFor(() => expect(screen.getAllByTestId("skill-row")).toHaveLength(3));
+    expect(screen.getAllByTestId("skill-layer").map((node) => node.textContent)).toEqual([
+      "内置",
+      "项目",
+      "用户",
+    ]);
+  });
+
+  it("详情按需拉正文，收起再展开不重复请求", async () => {
+    const calls = stubFetch((url) =>
+      url === "/api/skills"
+        ? json({ skills: [REVIEW] })
+        : json({ skill: REVIEW, body: "# 正文\n\n步骤" }),
+    );
+
+    render(<SettingsPanel />);
+    fireEvent.click(screen.getByTestId("settings-tab-skills"));
+    await waitFor(() => expect(screen.getAllByTestId("skill-row")).toHaveLength(1));
+
+    fireEvent.click(screen.getByTestId("skill-detail-toggle"));
+
+    await waitFor(() => expect(screen.getByTestId("skill-body")).toHaveTextContent("步骤"));
+    expect(calls.filter((call) => call.method === "GET").map((call) => call.url)).toEqual([
+      "/api/skills",
+      "/api/skills/review",
+    ]);
+
+    fireEvent.click(screen.getByTestId("skill-detail-toggle"));
+    expect(screen.queryByTestId("skill-body")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("skill-detail-toggle"));
+    await waitFor(() => expect(screen.getByTestId("skill-body")).toHaveTextContent("步骤"));
+    // 正文只拉一次：收起再展开用缓存。
+    expect(calls.filter((call) => call.method === "GET")).toHaveLength(2);
+  });
+
+  it("导入按路径发 POST，并把新行插进列表", async () => {
+    const calls = stubFetch((_url, init) => {
+      if (init.method === "POST") {
+        return json(
+          {
+            skill: {
+              name: "imported",
+              description: "新导入",
+              source: "/home/.mini-harness/skills/imported/SKILL.md",
+              layer: "user",
+              enabled: true,
+            },
+          },
+          201,
+        );
+      }
+      return json({ skills: [REVIEW] });
+    });
+
+    render(<SettingsPanel />);
+    fireEvent.click(screen.getByTestId("settings-tab-skills"));
+    await waitFor(() => expect(screen.getAllByTestId("skill-row")).toHaveLength(1));
+
+    fireEvent.change(screen.getByTestId("skill-import-path"), {
+      target: { value: "/tmp/imported.zip" },
+    });
+    fireEvent.click(screen.getByTestId("skill-import"));
+
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({
+      url: "/api/skills/import",
+      method: "POST",
+      body: { path: "/tmp/imported.zip" },
+    });
+    await waitFor(() =>
+      expect(screen.getAllByTestId("skill-name").map((node) => node.textContent)).toEqual([
+        "imported",
+        "review",
+      ]),
+    );
+    expect((screen.getByTestId("skill-import-path") as HTMLInputElement).value).toBe("");
   });
 });

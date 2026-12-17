@@ -32,6 +32,7 @@ import type {
   SendMessageResponse,
   SessionEntry,
   SessionList,
+  SkillDetailResponse,
   SkillList,
   SkillResponse,
 } from "./types";
@@ -189,6 +190,20 @@ export function patchSkill(name: string, enabled: boolean): Promise<SkillRespons
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
+  });
+}
+
+/** 单条技能的详情（正文按需拉，不进列表）。 */
+export function getSkill(name: string): Promise<SkillDetailResponse> {
+  return requestJson<SkillDetailResponse>(`/skills/${encodeURIComponent(name)}`);
+}
+
+/** 按路径导入一个 `.zip` 技能包；宿主只读这个路径，不接收上传的字节。 */
+export function importSkill(path: string): Promise<SkillResponse> {
+  return requestJson<SkillResponse>("/skills/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
   });
 }
 

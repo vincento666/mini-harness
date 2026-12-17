@@ -1,8 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { getSkill } from "../runtime/controller";
 import { useAppStore } from "../stores/app";
 
+/** 层名 → 中文；`preset:<id>` 归到「子代理」，其余未知值原样显示。 */
+function layerLabel(layer: string): string {
+  if (layer === "bundled") return "内置";
+  if (layer === "user") return "用户";
+  if (layer === "project") return "项目";
+  if (layer === "project-shared") return "项目共享";
+  if (layer.startsWith("preset:")) return "子代理";
+  return layer === "" ? "未知" : layer;
+}
+
 /**
- * 设置里的「技能」页：宿主扫描到的技能、来源路径与启用开关。
+ * 设置里的「技能」页：宿主扫描到的技能、来源路径、启用开关、详情与按路径导入。
  *
  * 独立组件：设置面板只负责把它挂进一个 tabpanel，列表与开关都留在这里，
  * 避免动 `SettingsPanel` 的既有段落（0.1.5 线要改「审批与沙箱」段）。
@@ -15,11 +26,34 @@ export default function SkillsSettings({ active }: { active: boolean }) {
   const error = useAppStore((state) => state.skillsError);
   const loadSkills = useAppStore((state) => state.loadSkills);
   const setSkillEnabled = useAppStore((state) => state.setSkillEnabled);
+  const importSkill = useAppStore((state) => state.importSkill);
+  // 正文按需拉：key 是技能名，值是该技能的正文（或错误文本）。
+  const [bodies, setBodies] = useState<Record<string, string>>({});
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [archivePath, setArchivePath] = useState("");
 
   useEffect(() => {
     if (!active) return;
     void loadSkills();
   }, [active, loadSkills]);
+
+  async function toggleDetail(name: string): Promise<void> {
+    if (expanded === name) {
+      setExpanded(null);
+      return;
+    }
+    setExpanded(name);
+    if (bodies[name] !== undefined) return;
+    try {
+      const detail = await getSkill(name);
+      setBodies((current) => ({ ...current, [name]: detail.body }));
+    } catch (failure) {
+      setBodies((current) => ({
+        ...current,
+        [name]: failure instanceof Error ? failure.message : String(failure),
+      }));
+    }
+  }
 
   return (
     <div className="settings-skills">
@@ -29,7 +63,7 @@ export default function SkillsSettings({ active }: { active: boolean }) {
           把技能文件夹放进下面任一目录即可被发现，放好后点「重新扫描」：
           用户级 <code>~/.mini-harness/skills/&lt;name&gt;/SKILL.md</code>；项目级从当前目录向上逐级的{" "}
           <code>.mini-harness/skills/&lt;name&gt;/SKILL.md</code> 与{" "}
-          <code>.minihns/skills/&lt;name&gt;/SKILL.md</code>。同名技能以更近的项目目录为准；
+          <code>.minihns/skills/&lt;name&gt;/SKILL.md</code>。同名技能以更近的项目目录为准，内置层最弱；
           关闭的技能不再进入新会话的上下文。
         </p>
       </header>
@@ -50,24 +84,65 @@ export default function SkillsSettings({ active }: { active: boolean }) {
           </button>
         </div>
 
+        <div className="settings-card skill-import">
+          <input
+            data-testid="skill-import-path"
+            className="input"
+            placeholder="技能包 .zip 的绝对路径"
+            value={archivePath}
+            onChange={(event) => setArchivePath(event.target.value)}
+          />
+          <button
+            data-testid="skill-import"
+            type="button"
+            className="btn ghost sm"
+            disabled={archivePath.trim() === "" || loading}
+            onClick={() => {
+              void importSkill(archivePath.trim()).then((ok) => {
+                if (ok) setArchivePath("");
+              });
+            }}
+          >
+            导入
+          </button>
+        </div>
+
         {skills.map((skill) => (
-          <label key={skill.name} data-testid="skill-row" className="settings-card skill-row">
+          <div key={skill.name} data-testid="skill-row" className="settings-card skill-row">
             <input
               data-testid="skill-toggle"
               type="checkbox"
               checked={skill.enabled}
               onChange={(event) => void setSkillEnabled(skill.name, event.target.checked)}
             />
-            <span className="skill-row-text">
-              <span data-testid="skill-name" className="settings-card-title">
-                {skill.name}
-              </span>
+            <div className="skill-row-text">
+              <div className="skill-row-head">
+                <span data-testid="skill-name" className="settings-card-title">
+                  {skill.name}
+                </span>
+                <span data-testid="skill-layer" className="skill-layer">
+                  {layerLabel(skill.layer)}
+                </span>
+                <button
+                  data-testid="skill-detail-toggle"
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => void toggleDetail(skill.name)}
+                >
+                  {expanded === skill.name ? "收起" : "详情"}
+                </button>
+              </div>
               <span data-testid="skill-source" className="settings-card-desc" title={skill.source}>
                 {skill.source}
               </span>
               <span className="settings-card-meta">{skill.description}</span>
-            </span>
-          </label>
+              {expanded === skill.name ? (
+                <pre data-testid="skill-body" className="skill-body">
+                  {bodies[skill.name] ?? "正在读取…"}
+                </pre>
+              ) : null}
+            </div>
+          </div>
         ))}
 
         {!loading && skills.length === 0 ? (

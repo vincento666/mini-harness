@@ -120,11 +120,12 @@ export interface CommandEntry {
   description: string;
 }
 
-/** 宿主发现到的一条技能：`source` 是来源 `SKILL.md` 的路径，`enabled` 是启用态。 */
+/** 宿主发现到的一条技能：`source` 是来源 `SKILL.md` 的路径，`layer` 是它来自哪一层。 */
 export interface SkillView {
   name: string;
   description: string;
   source: string;
+  layer: string;
   enabled: boolean;
 }
 
@@ -134,6 +135,12 @@ export interface SkillList {
 
 export interface SkillResponse {
   skill: SkillView;
+}
+
+/** 详情多带一份剥掉 frontmatter 的正文，按需拉，不进列表。 */
+export interface SkillDetailResponse {
+  skill: SkillView;
+  body: string;
 }
 
 export interface CommandList {

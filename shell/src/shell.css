@@ -3123,6 +3123,48 @@ a {
   gap: 2px;
 }
 
+.skill-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 层徽标：内置/用户/项目/项目共享/子代理，弱化到与元信息同级。 */
+.skill-layer {
+  flex: 0 0 auto;
+  border: 0.5px solid var(--border-l1);
+  border-radius: 4px;
+  padding: 0 4px;
+  color: var(--text-l3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.skill-body {
+  margin: 6px 0 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-top: 0.5px solid var(--border-l1);
+  padding-top: 6px;
+  color: var(--text-l2);
+  font-size: 12px;
+}
+
+.skill-import {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skill-import .input {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+
 
 @media (max-width: 719px) {
   .settings-dialog {

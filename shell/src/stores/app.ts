@@ -25,6 +25,7 @@ import {
   connectLiveSession,
   fetchHistoryRecords,
   listCommands,
+  importSkill as importSkillRequest,
   listProviders,
   listSessions,
   listSkills,
@@ -285,6 +286,8 @@ interface AppState {
   loadSkills: () => Promise<void>;
   /** 切换一个技能的启用态：成功后只替换该行，不重拉整表。 */
   setSkillEnabled: (name: string, enabled: boolean) => Promise<boolean>;
+  /** 按路径导入技能包：成功后把新行插进列表（不重拉整表）。 */
+  importSkill: (path: string) => Promise<boolean>;
   saveProvider: (input: ProviderInput) => Promise<ProviderView | null>;
   removeProvider: (providerId: string) => Promise<boolean>;
   fetchProviderModels: (providerId: string) => Promise<ProviderModelsResponse | null>;
@@ -701,6 +704,27 @@ export const useAppStore = create<AppState>((set, get) => {
         return false;
       }
       // 开关失败保留原状态：只有错误文本变，行不改。
+      set({ skillsError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async importSkill(path) {
+    try {
+      const response = await importSkillRequest(path);
+      set({
+        skills: [...get().skills, response.skill].sort((left, right) =>
+          left.name.localeCompare(right.name),
+        ),
+        skillsError: null,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
       set({ skillsError: messageOf(error) });
       return false;
     }
