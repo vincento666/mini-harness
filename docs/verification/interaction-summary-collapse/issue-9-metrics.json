@@ -9,6 +9,6 @@
   "gapsOver200": 0,
   "maxLongTaskMs": 0,
   "longTaskTotalMs": 0,
-  "maxClickMs": 3.5,
-  "p95ClickMs": 2.3
+  "maxClickMs": 4.4,
+  "p95ClickMs": 4.4
 }

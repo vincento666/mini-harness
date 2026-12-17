@@ -30,7 +30,8 @@ async function seed(api: APIRequestContext): Promise<string> {
 }
 
 async function runTurn(api: APIRequestContext, sessionId: string): Promise<void> {
-  for (let index = 0; index < 4; index += 1) {
+  // 6 轮：交互结束后总标题会自动收起，4 轮的内容刚好落在一屏内，测不出「画布内滚」。
+  for (let index = 0; index < 6; index += 1) {
     const sent = await api.post(`/api/sessions/${sessionId}/messages`, {
       headers: HEADERS,
       data: { content: `开始 ${index + 1}` },
