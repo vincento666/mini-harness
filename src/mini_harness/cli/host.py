@@ -76,7 +76,13 @@ from mini_harness.session.host import (
     submit_message,
     visible_skills,
 )
-from mini_harness.skills import Skill
+from mini_harness.skills import (
+    Skill,
+    SkillToggles,
+    discover_skills,
+    load_skill_toggles,
+    save_skill_toggles,
+)
 from mini_harness.tools.command_runner import SandboxUnavailable
 from mini_harness.tools.write_deny import WriteDenyProvider, write_deny_provider_for
 
@@ -100,6 +106,7 @@ HEALTH_PATH = "/health"
 SESSIONS_PATH = "/sessions"
 COMMANDS_PATH = "/commands"
 PROVIDERS_PATH = "/providers"
+SKILLS_PATH = "/skills"
 SESSION_ID_PATTERN = r"[0-9a-f]{32}"
 _SESSION_PATH = re.compile(r"^/sessions/([^/]+)")
 _CURSOR_DIGITS = re.compile(r"[0-9]+")
@@ -397,6 +404,8 @@ class HostServer:
         router.add_get(SESSIONS_PATH, self._list_sessions)
         router.add_get(COMMANDS_PATH, self._list_commands)
         router.add_get(PROVIDERS_PATH, self._list_providers)
+        router.add_get(SKILLS_PATH, self._list_skills)
+        router.add_patch(f"{SKILLS_PATH}/{{name}}", self._set_skill_enabled)
         router.add_post(PROVIDERS_PATH, self._save_provider)
         router.add_delete(f"{PROVIDERS_PATH}/{{provider_id}}", self._delete_provider)
         router.add_post(f"{PROVIDERS_PATH}/{{provider_id}}/models", self._provider_models)
@@ -659,6 +668,44 @@ class HostServer:
                 ]
             }
         )
+
+    def _skills_workspace(self) -> Path:
+        """与装配期同源：宿主默认 workspace，没有就是宿主启动目录。"""
+        return Path(os.path.abspath(self._state.defaults.workspace or Path.cwd()))
+
+    @staticmethod
+    def _skill_entry(skill: Skill, toggles: SkillToggles) -> dict[str, object]:
+        return {
+            "name": skill.name,
+            "description": skill.description,
+            "source": str(skill.path),
+            "enabled": toggles.enabled(skill.name),
+        }
+
+    async def _list_skills(self, request: web.Request) -> web.Response:
+        """列出发现到的技能（含禁用项，否则设置页无法再打开它们）。"""
+        discovery = discover_skills(self._skills_workspace(), os.environ)
+        toggles = load_skill_toggles(os.environ)
+        return web.json_response(
+            {"skills": [self._skill_entry(skill, toggles) for skill in discovery.skills]}
+        )
+
+    async def _set_skill_enabled(self, request: web.Request) -> web.Response:
+        """切换一个技能的启用态：先校验名字与请求体，再原子写 `skills.json`。"""
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+            return _error(400, "INVALID_ARGUMENT", "请求体需要布尔字段 enabled")
+        name = request.match_info["name"]
+        discovery = discover_skills(self._skills_workspace(), os.environ)
+        skill = next((item for item in discovery.skills if item.name == name), None)
+        if skill is None:
+            return _error(404, "SKILL_NOT_FOUND", f"没有技能 {name}")
+        toggles = load_skill_toggles(os.environ).with_enabled(name, bool(body["enabled"]))
+        save_skill_toggles(toggles, os.environ)
+        return web.json_response({"skill": self._skill_entry(skill, toggles)})
 
     def _provider_response(
         self, record: ProviderRecord, default_id: str | None, status: int = 200
