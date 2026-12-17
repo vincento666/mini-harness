@@ -71,9 +71,12 @@ const PLATFORMS = [
 
 export function buildFeeds({ dir, version, releaseDate = new Date().toISOString() }) {
   const names = readdirSync(dir)
+  // 只收当前版本的产物：release 目录里可能残留旧版本安装包（本地重跑、增量构建），
+  // 混进 files[] 会让 electron-updater 选到旧文件名并 404。
+  const current = names.filter((name) => name.includes(`-${version}-`))
   const written = []
   for (const platform of PLATFORMS) {
-    const matched = names
+    const matched = current
       .filter(platform.match)
       .sort((a, b) => (platform.rank?.(a) ?? 0) - (platform.rank?.(b) ?? 0) || a.localeCompare(b))
     if (matched.length === 0) continue

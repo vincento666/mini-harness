@@ -39,6 +39,21 @@ test('buildFeeds 为 AppImage 从尾部 4 字节取 blockMapSize（否则差分�
   }
 })
 
+test('buildFeeds 只收当前版本的产物，旧版本残留不进 feed', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'minihns-feed-'))
+  try {
+    writeFileSync(join(dir, 'mini-harness-0.1.0-linux-x86_64-unsigned.AppImage'), 'old')
+    writeFileSync(join(dir, 'mini-harness-0.1.1-linux-x86_64-unsigned.AppImage'), 'new')
+    buildFeeds({ dir, version: '0.1.1' })
+    const yml = readFileSync(join(dir, 'latest-linux.yml'), 'utf8')
+    assert.ok(yml.includes('mini-harness-0.1.1-linux-x86_64-unsigned.AppImage'))
+    assert.ok(!yml.includes('mini-harness-0.1.0-linux-x86_64-unsigned.AppImage'))
+    assert.match(yml, /^path: mini-harness-0\.1\.1-linux-x86_64-unsigned\.AppImage$/m)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('buildFeeds 只为 NSIS setup / AppImage / mac zip+dmg 生成，portable 与 Windows zip 不进 feed', () => {
   const dir = mkdtempSync(join(tmpdir(), 'minihns-feed-'))
   try {

@@ -24,8 +24,21 @@ if (process.env.CSC_LINK && !macSigned) {
   console.warn(`macOS 签名配置不完整，缺 ${missingSigningEnv().join(' / ')}：本次按未签名构建`)
 }
 
-/** 未签名产物名固定带 unsigned；签名成功后 macOS 才去掉。Windows 仍无证书，恒为 unsigned。 */
-const winSuffix = '-unsigned'
+/**
+ * Windows 代码签名（Authenticode）：PFX 走 `WIN_CSC_LINK`（优先）或 `CSC_LINK`，
+ * 密码走 `WIN_CSC_KEY_PASSWORD`（优先）或 `CSC_KEY_PASSWORD`——这是 electron-builder
+ * 的既有约定，不另造变量。缺任一项就保持未签名（`forceCodeSigning: false` 不阻断构建）。
+ */
+const winCscLink = process.env.WIN_CSC_LINK || process.env.CSC_LINK
+const winCscPassword = process.env.WIN_CSC_KEY_PASSWORD || process.env.CSC_KEY_PASSWORD
+const winSigned = Boolean(winCscLink) && Boolean(winCscPassword)
+
+if (winCscLink && !winSigned) {
+  console.warn('Windows 签名配置不完整，缺 CSC_KEY_PASSWORD / WIN_CSC_KEY_PASSWORD：本次按未签名构建')
+}
+
+/** 未签名产物名固定带 unsigned；签名成功后去掉。 */
+const winSuffix = winSigned ? '' : '-unsigned'
 const linuxSuffix = '-unsigned'
 const macSuffix = macSigned ? '' : '-unsigned'
 
@@ -93,6 +106,7 @@ module.exports = {
 
   win: {
     target: ['nsis', 'portable', 'zip'],
+    // 有证书就签；没有就保持未签名，不阻断构建与其它验证。
     forceCodeSigning: false,
     artifactName: `mini-harness-\${version}-win-\${arch}${winSuffix}.\${ext}`,
   },

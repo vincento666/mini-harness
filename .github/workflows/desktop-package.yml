@@ -34,6 +34,8 @@ jobs:
     env:
       # secrets 不能直接出现在 if 里：先归一成布尔，签名校验那一步用它分支。
       HAS_MAC_CERTS: ${{ secrets.CSC_LINK != '' }}
+      # Windows 用 WIN_CSC_LINK 优先（PFX），也兼容 CSC_LINK；缺任一项就未签名构建。
+      HAS_WIN_CERTS: ${{ secrets.WIN_CSC_LINK != '' || secrets.CSC_LINK != '' }}
     strategy:
       # 一端红不取消其它端：三端各自是一条独立事实。
       fail-fast: false
@@ -139,12 +141,37 @@ jobs:
       - name: 打 Windows NSIS 安装器 + portable exe
         if: runner.os == 'Windows'
         working-directory: desktop
+        env:
+          # Authenticode：WIN_CSC_LINK 优先，未设置时回退 CSC_LINK；缺密码按未签名构建。
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: npx electron-builder --config electron-builder.config.cjs --win nsis portable --x64 --publish never
 
       - name: 打 Windows zip（单独构建：写入 install-channel=zip，不参与自动更新）
         if: runner.os == 'Windows'
         working-directory: desktop
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: npx electron-builder --config electron-builder.config.cjs --win zip --x64 --publish never
+
+      - name: 校验 Windows 签名（有证书时）
+        if: runner.os == 'Windows' && env.HAS_WIN_CERTS == 'true'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $files = @(Get-ChildItem release\*setup*.exe) + @(Get-ChildItem release\*portable*.exe)
+          if ($files.Count -eq 0) { throw "没有可校验的 exe" }
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            Write-Host "::notice::WINDOWS_SIGNATURE $($file.Name) status=$($sig.Status) subject=$($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($file.Name) 签名状态 $($sig.Status)，不是 Valid" }
+          }
 
       - name: 生成更新元数据（latest*.yml）
         working-directory: desktop
@@ -263,7 +290,7 @@ jobs:
             return $item.FullName
           }
           try {
-            $setup = Get-Artifact "release\*setup-unsigned.exe" "setup-unsigned.exe"
+            $setup = Get-Artifact "release\*setup*.exe" "setup.exe"
             $p = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "安装器退出 $($p.ExitCode)" }
             $installDir = Join-Path $env:LOCALAPPDATA "Programs\mini-harness"
@@ -304,7 +331,7 @@ jobs:
             foreach ($dir in @("mini-harness", "mini-harness-desktop")) {
               Remove-Item (Join-Path $env:APPDATA $dir) -Recurse -Force -ErrorAction SilentlyContinue
             }
-            $portable = Get-Artifact "release\*portable-unsigned.exe" "portable-unsigned.exe"
+            $portable = Get-Artifact "release\*portable*.exe" "portable.exe"
             Write-Host "::notice::portable exe=$portable"
             $portableOut = Join-Path $PWD "portable-smoke.out.log"
             $portableErr = Join-Path $PWD "portable-smoke.err.log"
@@ -539,7 +566,7 @@ jobs:
           $feed = $null
           try {
             Write-Host "::notice::WINDOWS_E2E start"
-            $setup = Get-ChildItem ..\old\*setup-unsigned.exe | Select-Object -First 1
+            $setup = Get-ChildItem ..\old\*setup*.exe | Select-Object -First 1
             if (-not $setup) { throw "没有 0.1.0 安装器" }
             $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "安装 0.1.0 退出 $($install.ExitCode)" }
