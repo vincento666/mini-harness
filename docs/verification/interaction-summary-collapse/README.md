@@ -42,6 +42,7 @@
 
 - **A6 会话目录**：`scripts/portable/start.sh|cmd` 认调用方传入的 `MINIHNS_HOME`（未给时仍落包内 `data/`），Electron 主进程 `serviceEnv()` 传 `~/.mini-harness`。组件单测钉 `homeDataDir('/home/u') === '/home/u/.mini-harness'`；**未跑真实便携包 smoke**（本机无打包产物），留给 prerelease 冒烟。
 - **已知缺口**：老安装的 `runtime/<version>/data/sessions` 不自动迁移到 `~/.mini-harness`（升级后旧会话列表为空，日志仍在旧目录）。
+- **证据分级**：滚动/尺寸/持久化判据是 measured（E2E 实测）；栏宽 min/max（左 200–360、右 260–560、主区 ≥420）是 inferred——DSH 没有可直接引用的一手数值，按现有 240/320 默认与最小可用主区反推。
 
 ## 一次交互的完整形态（E2E 实测值）
 
