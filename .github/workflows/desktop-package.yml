@@ -80,6 +80,7 @@ jobs:
           mkdir -p desktop/build
           tar -xzf dist/*.tar.gz -C desktop/build
           mv desktop/build/mini-harness-* desktop/build/runtime
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} runtime ready"
 
       - name: 构建便携运行时（Windows）
         if: runner.os == 'Windows'
@@ -93,6 +94,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path desktop\build | Out-Null
           Expand-Archive -Path (Get-ChildItem dist\*.zip).FullName -DestinationPath desktop\build\extract
           Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
+          Write-Host "::notice::UPDATE_E2E windows runtime ready"
 
       - name: 桌面壳单测
         working-directory: desktop
@@ -440,6 +442,12 @@ jobs:
           name: mini-harness-${{ matrix.artifact }}-unsigned
           path: old
 
+      - name: 确认 0.1.0 产物
+        shell: bash
+        run: |
+          ls -l old
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} artifact ready"
+
       - name: 升版本到 0.1.1
         run: node scripts/version.mjs 0.1.1
 
@@ -454,6 +462,7 @@ jobs:
           mkdir -p desktop/build
           tar -xzf dist/*.tar.gz -C desktop/build
           mv desktop/build/mini-harness-* desktop/build/runtime
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} runtime ready"
 
       - name: 构建 0.1.1 运行时（Windows）
         if: runner.os == 'Windows'
@@ -467,6 +476,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path desktop\build | Out-Null
           Expand-Archive -Path (Get-ChildItem dist\*.zip).FullName -DestinationPath desktop\build\extract
           Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
+          Write-Host "::notice::UPDATE_E2E windows runtime ready"
 
       - name: 打 0.1.1 包
         working-directory: desktop
@@ -482,6 +492,7 @@ jobs:
           fi
           node scripts/build-feed.mjs release
           ls -l release
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} 0.1.1 package ready"
 
       - name: 起静态 feed 并真跑 0.1.0 → 0.1.1（Linux AppImage）
         if: runner.os == 'Linux'
@@ -533,14 +544,17 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $setup = Get-ChildItem ..\old\*setup-unsigned.exe | Select-Object -First 1
-          if (-not $setup) { throw "没有 0.1.0 安装器" }
-          $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "安装 0.1.0 退出 $($install.ExitCode)" }
-          $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
-          if (-not (Test-Path $exe)) { throw "找不到 $exe" }
-          $feed = Start-Process -FilePath "node" -ArgumentList "scripts/serve-feed.mjs","release","8123" -PassThru -RedirectStandardOutput "$PWD\feed.log" -RedirectStandardError "$PWD\feed.err.log"
+          $feed = $null
           try {
+            Write-Host "::notice::WINDOWS_E2E start"
+            $setup = Get-ChildItem ..\old\*setup-unsigned.exe | Select-Object -First 1
+            if (-not $setup) { throw "没有 0.1.0 安装器" }
+            $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "安装 0.1.0 退出 $($install.ExitCode)" }
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
+            if (-not (Test-Path $exe)) { throw "找不到 $exe" }
+            Write-Host "::notice::WINDOWS_E2E installed 0.1.0"
+            $feed = Start-Process -FilePath "node" -ArgumentList "scripts/serve-feed.mjs","release","8123" -PassThru -RedirectStandardOutput "$PWD\feed.log" -RedirectStandardError "$PWD\feed.err.log"
             Start-Sleep -Seconds 3
             $env:MINIHNS_UPDATE_URL = "http://127.0.0.1:8123"
             $env:MINIHNS_UPDATE_E2E_FROM = "0.1.0"
@@ -550,24 +564,33 @@ jobs:
             # 旧进程的输出要落盘：NSIS 拉起新进程后窗口会消失，stdout 不再可读。
             $run = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-old.log" -RedirectStandardError "$PWD\update-old.err.log"
             if (-not $run.WaitForExit(180000)) { throw "旧版本 0.1.0 未在 180 秒内退出" }
-            Write-Host "== old app stdout =="; Get-Content "$PWD\update-old.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
-            Write-Host "== old app stderr =="; Get-Content "$PWD\update-old.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
+            Write-Host "::notice::WINDOWS_E2E old app exited code=$($run.ExitCode)"
             $deadline = (Get-Date).AddSeconds(420)
             while ((Get-Date) -lt $deadline -and -not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { Start-Sleep -Seconds 2 }
-            Write-Host "== feed log =="; Get-Content "$PWD\feed.log" -ErrorAction SilentlyContinue
-            if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) {
-              $installed = (Get-Item $exe -ErrorAction SilentlyContinue)
-              Write-Host "installed exe: $($installed.FullName) version=$($installed.VersionInfo.FileVersion)"
-              throw "没有等到新版本写出 $env:MINIHNS_UPDATE_E2E_RESULT"
-            }
+            if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { throw "没有等到新版本写出 $env:MINIHNS_UPDATE_E2E_RESULT" }
             $result = Get-Content $env:MINIHNS_UPDATE_E2E_RESULT -Raw | ConvertFrom-Json
             Write-Host "::notice::update-result $($result | ConvertTo-Json -Compress)"
             if ($result.version -ne "0.1.1") { throw "更新后版本 $($result.version) != 0.1.1" }
             if ($result.index -ne 200 -or $result.health -ne 200) { throw "更新后冒烟 $($result.index)/$($result.health)" }
             if ((Split-Path $result.root -Leaf) -ne "0.1.1") { throw "runtime=$($result.root)" }
             if (-not (Test-Path $result.root)) { throw "runtime 目录不存在" }
-            Write-Host (Get-Content "$PWD\feed.log" -Raw)
             Write-Host "::notice::UPDATE E2E windows PASS old=0.1.0 new=$($result.version)"
+          } catch {
+            # 运行页的 annotation 匿名可见：把失败阶段与关键日志塞进 ::error::，不用登录也能看。
+            Write-Host "::error::WINDOWS_UPDATE_E2E $($_.Exception.Message)"
+            foreach ($name in @("update-old.log", "update-old.err.log", "feed.log", "feed.err.log")) {
+              $path = Join-Path $PWD $name
+              if (Test-Path $path) {
+                $tail = (Get-Content $path -Tail 25 -ErrorAction SilentlyContinue) -join "`n"
+                Write-Host "== $name =="
+                Write-Host $tail
+              }
+            }
+            $marker = Join-Path $env:TEMP "minihns-update-e2e.json"
+            if (Test-Path $marker) { Write-Host "== marker ==`n$(Get-Content $marker -Raw)" }
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
+            if (Test-Path $exe) { Write-Host "installed exe version=$((Get-Item $exe).VersionInfo.FileVersion)" }
+            throw
           } finally {
-            Stop-Process -Id $feed.Id -Force -ErrorAction SilentlyContinue
+            if ($feed -ne $null) { Stop-Process -Id $feed.Id -Force -ErrorAction SilentlyContinue }
           }
