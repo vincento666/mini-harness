@@ -145,20 +145,7 @@ a {
   line-height: 20px;
   font-weight: 650;
   letter-spacing: -0.01em;
-  background-image: linear-gradient(
-    100deg,
-    rgb(var(--label-primary)) 0%,
-    rgb(var(--label-primary)) 39%,
-    #f0b3a2 48%,
-    #e0805f 52%,
-    rgb(var(--label-primary)) 61%,
-    rgb(var(--label-primary)) 100%
-  );
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: brand-flow 9s ease-in-out infinite alternate;
+  color: rgb(var(--label-primary));
 }
 
 .new-session-btn {
@@ -2586,7 +2573,6 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wordmark,
   .composer-card::before,
   .status.running .dot {
     animation: none;
@@ -2602,12 +2588,6 @@ a {
   .step.is-live .step-text {
     background-image: none;
     color: rgb(var(--fg-muted));
-  }
-
-  .wordmark {
-    background: none;
-    -webkit-text-fill-color: rgb(var(--label-primary));
-    color: rgb(var(--label-primary));
   }
 
   .composer-card::before {
