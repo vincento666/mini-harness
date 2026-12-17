@@ -1,0 +1,8 @@
+{
+  "scenario": "u2",
+  "version": "0.1.2",
+  "feed": "http://127.0.0.1:8126 (latest-linux.yml 0.1.1)",
+  "evidence": {},
+  "ok": false,
+  "error": "等待超时：壳基础 DOM（最后一次=false）"
+}

@@ -66,6 +66,8 @@ test('检查到更高版本 → available；autoDownload=false，确认后才下
   // 静默检查：不自动下载，也不给出安装按钮。
   assert.equal(calls.download, 0)
   assert.equal(updater.snapshot().canInstall, false)
+  // 检查成功后按钮必须回来，否则用户点过一次就再也点不动（UAT U2）。
+  assert.equal(updater.snapshot().canCheck, true)
 
   assert.equal(await updater.download(), true)
   assert.equal(calls.download, 1)
@@ -105,6 +107,25 @@ test('feed 版本不高于当前版本 → up-to-date，不进入下载', async 
   await second.updater.check()
   second.autoUpdater.emit('update-available', { version: '0.0.9' })
   assert.equal(second.updater.snapshot().phase, 'up-to-date')
+})
+
+test('自动通道 up-to-date 后「检查更新」复位（UAT U2）', async () => {
+  const { updater, autoUpdater, calls } = makeUpdater()
+  autoUpdater.checkForUpdates = async () => {
+    calls.check += 1
+    autoUpdater.emit('checking-for-update')
+    autoUpdater.emit('update-not-available', { version: '0.1.0' })
+    return { updateInfo: { version: '0.1.0' } }
+  }
+
+  await updater.check()
+  assert.equal(updater.snapshot().phase, 'up-to-date')
+  assert.equal(updater.snapshot().canCheck, true)
+
+  // 同一进程里再点一次：不发请求就说明按钮卡死了。
+  await updater.check()
+  assert.equal(calls.check, 2)
+  assert.equal(updater.snapshot().phase, 'up-to-date')
 })
 
 test('error 事件按类给出中文，校验失败不允许安装', async () => {
