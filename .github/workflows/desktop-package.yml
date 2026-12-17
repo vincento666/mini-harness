@@ -152,7 +152,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          trap 'echo "::error::macos 签名校验失败：line $LINENO: $BASH_COMMAND"' ERR
           DMG=$(ls release/*.dmg | head -n 1)
           MNT=$(mktemp -d)
           APP_DIR=$(mktemp -d)
@@ -163,25 +162,22 @@ jobs:
           # 浏览器下载的 dmg 会让里面的 app 带 quarantine；显式打上才等于用户的真实首启。
           xattr -w com.apple.quarantine "0083;$(date +%s);Safari;" "$APP"
           echo "::notice::MACOS_XATTR $(xattr -l "$APP" | tr '\n' '|')"
-          codesign -dv --verbose=4 "$APP" 2>&1 | sed 's/^/::notice::MACOS_CODESIGN_DV /'
-          codesign -dv --verbose=4 "$APP/Contents/MacOS/mini-harness" 2>&1 \
-            | sed 's/^/::notice::MACOS_CODESIGN_MAIN /'
-          set +e
-          verify_out=$(codesign --verify --deep --strict --verbose=2 "$APP" 2>&1)
-          verify_code=$?
-          set -e
-          printf '%s\n' "$verify_out" | sed 's/^/::notice::MACOS_CODESIGN_VERIFY /'
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E 'Identifier|flags|Format' \
+            | sed 's/^/::notice::MACOS_APP_SIGNATURE /'
+          # `|| code=$?` 是刻意的：codesign / spctl 的非零是预期结果，不能让它把这一步打断；
+          # 也别用 `set +e` + `trap ERR`——bash 的 ERR trap 不受 errexit 约束，会把「预期 reject」报成 error。
+          verify_code=0
+          verify_out=$(codesign --verify --deep --strict --verbose=2 "$APP" 2>&1) || verify_code=$?
+          echo "::notice::MACOS_VERIFY exit=$verify_code $(printf '%s' "$verify_out" | tr '\n' '|')"
           if [ "$verify_code" -ne 0 ]; then
             echo "::error::codesign --verify --deep --strict 失败：dmg 里的签名链不自洽，用户会看到「已损坏」"
             exit 1
           fi
           # 未公证：spctl 预期 reject。拒绝理由必须是「没公证 / 策略不满足」，
           # 不能是签名本身坏了——后者在用户侧就是「已损坏」。
-          set +e
-          spctl_out=$(spctl -a -vv --type execute "$APP" 2>&1)
-          spctl_code=$?
-          set -e
-          echo "::notice::MACOS_SPCTL code=$spctl_code $(printf '%s' "$spctl_out" | tr '\n' '|')"
+          spctl_code=0
+          spctl_out=$(spctl -a -vv --type execute "$APP" 2>&1) || spctl_code=$?
+          echo "::notice::MACOS_SPCTL exit=$spctl_code $(printf '%s' "$spctl_out" | tr '\n' '|')"
           if printf '%s' "$spctl_out" | grep -qiE 'damaged|not signed at all|invalid signature'; then
             echo "::error::spctl 的拒绝理由是签名损坏：$spctl_out"
             exit 1
@@ -194,28 +190,26 @@ jobs:
             kill -0 "$open_pid" 2>/dev/null || break
             sleep 2
           done
+          open_code=0
           if kill -0 "$open_pid" 2>/dev/null; then
             kill "$open_pid" 2>/dev/null || true
             open_code=124
           else
-            wait "$open_pid"
-            open_code=$?
-          fi
-          open_out=$(cat /tmp/macos-open.log)
-          echo "::notice::MACOS_OPEN code=$open_code $(printf '%s' "$open_out" | tr '\n' '|')"
-          if printf '%s' "$open_out" | grep -qE 'damaged|已损坏'; then
-            echo "::error::open 报「已损坏」：$open_out"
-            exit 1
+            wait "$open_pid" || open_code=$?
           fi
           sleep 15
-          if pgrep -f 'mini-harness.app/Contents/MacOS/mini-harness' >/dev/null; then
-            echo "::notice::MACOS_OPEN launched"
-          else
-            echo "::notice::MACOS_OPEN not-launched（CI 无交互桌面，Gatekeeper 弹窗无人确认，属预期）"
+          launched=no
+          if pgrep -f 'mini-harness.app/Contents/MacOS/mini-harness' >/dev/null; then launched=yes; fi
+          echo "::notice::MACOS_OPEN exit=$open_code launched=$launched $(cat /tmp/macos-open.log 2>/dev/null | tr '\n' '|')"
+          if cat /tmp/macos-open.log 2>/dev/null | grep -qE 'damaged|已损坏'; then
+            echo "::error::open 报「已损坏」：$(cat /tmp/macos-open.log)"
+            exit 1
           fi
           # 收尾：别让这一步起的服务占着 19420，后面的冒烟还要用。
           pkill -f 'mini-harness.app/Contents/MacOS/mini-harness' 2>/dev/null || true
-          for pid in $(lsof -ti :19420 2>/dev/null); do kill "$pid" 2>/dev/null || true; done
+          for pid in $(lsof -ti :19420 2>/dev/null || true); do kill "$pid" 2>/dev/null || true; done
+          # 等端口真的空出来，否则后面的冒烟会因为 19420 被占而红。
+          for _ in $(seq 1 20); do lsof -ti :19420 >/dev/null 2>&1 || break; sleep 2; done
 
       - name: 打 Windows NSIS 安装器 + portable exe
         if: runner.os == 'Windows'
