@@ -73,10 +73,6 @@ export default function App() {
   const rightRailOpen = useAppStore((state) => state.rightRailOpen);
   const toggleRightRail = useAppStore((state) => state.toggleRightRail);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const currentTitle =
-    currentSessionId === null
-      ? null
-      : (sessions.find((session) => session.session_id === currentSessionId)?.title ?? null);
   /** 门户 composer 的落点：回车发送后新会话的 dock 从这里接手，做一次 FLIP 位移。 */
   const portalComposerRef = useRef<HTMLDivElement>(null);
   const dockComposerRef = useRef<HTMLDivElement>(null);
@@ -270,11 +266,6 @@ export default function App() {
           <div className="mobile-brand">
             <Icon name="plus" size={14} />
             <span className="wordmark" style={{ fontSize: 12 }}>mini-harness</span>
-          </div>
-          <div className="crumbs">
-            <span>mini-harness</span>
-            <span style={{ opacity: 0.5 }}>/</span>
-            <strong>{currentTitle ?? "新建会话"}</strong>
           </div>
           <div className="top-actions">
             <button

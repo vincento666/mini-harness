@@ -40,6 +40,17 @@ function iconOf(view: TurnGroupRow, phase: PhaseView | null): { name: IconName; 
     : { name: CATEGORY_ICONS[category], brand: false };
 }
 
+/**
+ * 轮次标题只承载「相位」：执行中 / 等待审批 / 等待回答；具体动作（正在运行命令、
+ * 正在思考）只出现在展开后的动作行，避免两处重复、抢同一层注意力。
+ */
+function phaseLabel(view: TurnGroupRow, phase: PhaseView | null): string {
+  if (view.blocked === true) return "被沙箱拦截";
+  if (phase?.phase === "approval") return "等待你的审批";
+  if (phase?.phase === "question") return "等待你的回答";
+  return "执行中";
+}
+
 interface TurnGroupProps {
   view: TurnGroupRow;
   open: boolean;
@@ -67,11 +78,10 @@ export default function TurnGroup({
   const turnMs = usePhaseClock(`turn:${view.turn}`, nowMs);
   const phaseKey = phase === null ? null : `phase:${phase.phase}:${phase.seq ?? ""}`;
   const phaseMs = usePhaseClock(phaseKey, nowMs);
-  const title = running && phase !== null ? phase.text : titleOf(view);
+  const title = running ? phaseLabel(view, phase) : titleOf(view);
   const meta = running ? `· ${formatElapsed(turnMs ?? 0)}···` : metaOf(view);
   const hint =
     running && phase?.phase === "awaiting" && phaseMs !== null ? waitHint(phaseMs) : null;
-  const phaseText = view.blocked === true ? "被沙箱拦截" : running ? "执行中" : "已完成";
   const mark = iconOf(view, phase);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -107,7 +117,7 @@ export default function TurnGroup({
             aria-hidden="true"
             className={`turn-mark${mark.brand ? " brand" : ""}`}
           >
-            {mark.brand ? <KapokIcon running={running} /> : <Icon name={mark.name} size={16} />}
+            {mark.brand ? <KapokIcon running={false} /> : <Icon name={mark.name} size={16} />}
           </span>
           <button
             ref={buttonRef}
@@ -121,7 +131,7 @@ export default function TurnGroup({
             }}
             data-testid="turn-group-title"
             aria-live={running ? "polite" : undefined}
-            className={`turn-title${running ? " status-shimmer" : ""}`}
+            className="turn-title"
           >
             {title}
           </button>
@@ -135,12 +145,17 @@ export default function TurnGroup({
             {formatElapsed(turnMs ?? 0)}
           </span>
         ) : null}
-        <span
-          className={`turn-phase ${view.blocked === true ? "failed" : running ? "running" : "done"}`}
-          aria-hidden="true"
-        >
-          {phaseText}
-        </span>
+        {running && phase !== null ? <span className="sr-only">{phase.text}</span> : null}
+        {/* 运行中的相位已经写在标题里，右侧不再重复；收尾轮次才补「已完成」。 */}
+        {running ? null : (
+          <span
+            data-testid="turn-phase"
+            className={`turn-phase ${view.blocked === true ? "failed" : "done"}`}
+            aria-hidden="true"
+          >
+            {view.blocked === true ? "被沙箱拦截" : "已完成"}
+          </span>
+        )}
         <span
           data-testid="turn-group-meta"
           aria-hidden="true"
