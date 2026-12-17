@@ -75,7 +75,10 @@ jobs:
               echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
               ;;
             *)
-              version="${base%%-*}-nightly.$(TZ=Asia/Shanghai date +%Y%m%d).${GITHUB_SHA:0:7}"
+              # 日期用 UTC+8 现算，不依赖 runner 的 TZ（Windows 上 `TZ=... date` 不生效，
+              # 三端会算出 20261217 / 20261218 两种版本号，产物名与 feed 就对不上）。
+              day=$(node -e "const d=new Date(Date.now()+8*3600*1000);process.stdout.write(d.toISOString().slice(0,10).replace(/-/g,''))")
+              version="${base%%-*}-nightly.${day}.${GITHUB_SHA:0:7}"
               node scripts/version.mjs "$version" >/dev/null
               echo "::notice::VERSION nightly $version"
               ;;
@@ -565,8 +568,10 @@ jobs:
             channel="rc"
           else
             # 身份 tag 带提交短 SHA：tag ↔ commit 一一对应，不再让「nightly-日期」指向别处。
-            tag="nightly-$(TZ=Asia/Shanghai date +%Y%m%d)-${GITHUB_SHA:0:7}"
-            title="nightly $(TZ=Asia/Shanghai date +%Y-%m-%d) ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）"
+            # 日期直接从版本串里取（0.1.5-nightly.<日期>.<sha>），避免 publish 与 package 两步各算一次。
+            day=$(echo "$version" | awk -F. '{print $4}')
+            tag="nightly-${day}-${GITHUB_SHA:0:7}"
+            title="nightly ${day} ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）"
             channel="nightly"
           fi
           echo "TAG=$tag" >> "$GITHUB_ENV"
@@ -621,7 +626,10 @@ jobs:
               echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
               ;;
             *)
-              version="${base%%-*}-nightly.$(TZ=Asia/Shanghai date +%Y%m%d).${GITHUB_SHA:0:7}"
+              # 日期用 UTC+8 现算，不依赖 runner 的 TZ（Windows 上 `TZ=... date` 不生效，
+              # 三端会算出 20261217 / 20261218 两种版本号，产物名与 feed 就对不上）。
+              day=$(node -e "const d=new Date(Date.now()+8*3600*1000);process.stdout.write(d.toISOString().slice(0,10).replace(/-/g,''))")
+              version="${base%%-*}-nightly.${day}.${GITHUB_SHA:0:7}"
               node scripts/version.mjs "$version" >/dev/null
               echo "::notice::VERSION nightly $version"
               ;;
