@@ -45,6 +45,7 @@ function writeChangeFixture(): string {
       deltas: [],
       tool_calls: [{ id: "c-read", name: "read", arguments: { file_path: "notes.txt" } }],
       finish_reason: "tool_calls",
+      usage: { input_tokens: 5, output_tokens: 20 },
     },
     {
       content: "",
@@ -62,11 +63,13 @@ function writeChangeFixture(): string {
         },
       ],
       finish_reason: "tool_calls",
+      usage: { input_tokens: 5, output_tokens: 20 },
     },
     {
       content: "改好了 notes.txt，报告写在 out/report.md。",
       deltas: ["改好了 ", "notes.txt", "，报告写在 ", "out/report.md", "。"],
       finish_reason: "stop",
+      usage: { input_tokens: 5, output_tokens: 20 },
     },
   ];
   writeFileSync(path, `${JSON.stringify(entries, null, 2)}\n`);
@@ -94,8 +97,9 @@ function writeSlowFixture(): string {
       deltas: [],
       tool_calls: [{ id: "c-sleep", name: "bash", arguments: { command: "sleep 3" } }],
       finish_reason: "tool_calls",
+      usage: { input_tokens: 5, output_tokens: 20 },
     },
-    { content: "命令跑完了。", deltas: ["命令跑完了。"], finish_reason: "stop" },
+    { content: "命令跑完了。", deltas: ["命令跑完了。"], finish_reason: "stop", usage: { input_tokens: 5, output_tokens: 10 } },
   ];
   writeFileSync(path, `${JSON.stringify(entries, null, 2)}\n`);
   return path;
@@ -171,9 +175,65 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   await runTurns(request, sessionId, 1);
   await open(page, sessionId);
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("interaction-group").last()).toHaveAttribute("data-state", "done", {
+  const interaction = page.getByTestId("interaction-group").last();
+  await expect(interaction).toHaveAttribute("data-state", "done", {
     timeout: 20_000,
   });
+  const head = interaction.locator(".interaction-head");
+  // 统计与箭头并到「已完成，用时 …」后面、用竖线隔开；最右是回合平均 token/s。
+  await expect(head.getByTestId("interaction-sep")).toHaveText("|");
+  await expect(head.getByTestId("interaction-rate")).toHaveText(/^\d+ token\/s$/);
+  const layout = await head.evaluate((element) => {
+    const edge = (selector: string, side: "left" | "right"): number => {
+      const node = element.querySelector<HTMLElement>(selector);
+      return node === null ? -1 : Math.round(node.getBoundingClientRect()[side]);
+    };
+    return {
+      headRight: Math.round(element.getBoundingClientRect().right),
+      titleRight: edge('[data-testid="interaction-title"]', "right"),
+      sepLeft: edge('[data-testid="interaction-sep"]', "left"),
+      metricsLeft: edge('[data-testid="interaction-metrics"]', "left"),
+      chevronLeft: edge(".turn-chev", "left"),
+      rateLeft: edge('[data-testid="interaction-rate"]', "left"),
+      rateRight: edge('[data-testid="interaction-rate"]', "right"),
+      titleCenterY: (() => {
+        const node = element.querySelector<HTMLElement>('[data-testid="interaction-title"]');
+        if (node === null) return -1;
+        const box = node.getBoundingClientRect();
+        return Math.round(box.top + box.height / 2);
+      })(),
+      rateCenterY: (() => {
+        const node = element.querySelector<HTMLElement>('[data-testid="interaction-rate"]');
+        if (node === null) return -1;
+        const box = node.getBoundingClientRect();
+        return Math.round(box.top + box.height / 2);
+      })(),
+    };
+  });
+  expect(layout.sepLeft).toBeGreaterThanOrEqual(layout.titleRight);
+  expect(layout.metricsLeft).toBeGreaterThan(layout.sepLeft);
+  expect(layout.chevronLeft).toBeGreaterThan(layout.metricsLeft);
+  expect(layout.rateLeft).toBeGreaterThan(layout.chevronLeft);
+  expect(layout.headRight - layout.rateRight).toBeLessThanOrEqual(16);
+  // 统计块与速率仍与标题在同一条水平线上。
+  expect(Math.abs(layout.rateCenterY - layout.titleCenterY)).toBeLessThanOrEqual(2);
+
+  // 底部统计整行居中：内容块的中心与 composer 内容区中心对齐。
+  const usage = await page.evaluate(() => {
+    const toggle = document.querySelector<HTMLElement>('[data-testid="usage-toggle"]');
+    const inner = document.querySelector<HTMLElement>(".composer-inner");
+    if (toggle === null || inner === null) return null;
+    const toggleBox = toggle.getBoundingClientRect();
+    const innerBox = inner.getBoundingClientRect();
+    return {
+      toggleCenter: Math.round(toggleBox.left + toggleBox.width / 2),
+      innerCenter: Math.round(innerBox.left + innerBox.width / 2),
+    };
+  });
+  expect(usage).not.toBeNull();
+  expect(Math.abs(usage!.toggleCenter - usage!.innerCenter)).toBeLessThanOrEqual(2);
+  // 交互头本身单独留一张：竖线、统计块与右侧回合速率在同一行。
+  await interaction.screenshot({ path: `${OUT}/c16-header-rate-1440.png` });
 
   // 正文里两个已修改文件名都是可点击链接，没改过的「tasks.md」不在此列。
   const links = page.getByTestId("file-link");
@@ -205,6 +265,7 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   // 收掉右栏再拍 720：卡片与链接本身不被浮层压住。
   await page.getByTestId("right-rail-toggle").click();
   await page.setViewportSize({ width: 720, height: 800 });
+  await interaction.screenshot({ path: `${OUT}/c16-header-rate-720.png` });
   await page.screenshot({ path: `${OUT}/c16-files-720.png` });
 });
 
@@ -289,6 +350,24 @@ test("运行中：总标题写当前动作，秒数在同一行右侧，没有�
     timeout: 10_000,
   });
   await expect(interaction.getByTestId("interaction-elapsed")).toHaveText(/^\d+s$/);
+  // 统计整块并到相位文案后面（竖线隔开），且不参与流光。
+  await expect(interaction.getByTestId("interaction-sep")).toHaveText("|");
+  const runningLayout = await interaction.locator(".interaction-head").evaluate((element) => {
+    const edge = (selector: string, side: "left" | "right"): number => {
+      const node = element.querySelector<HTMLElement>(selector);
+      return node === null ? -1 : Math.round(node.getBoundingClientRect()[side]);
+    };
+    const metrics = element.querySelector<HTMLElement>('[data-testid="interaction-metrics"]');
+    return {
+      titleRight: edge('[data-testid="interaction-title"]', "right"),
+      sepLeft: edge('[data-testid="interaction-sep"]', "left"),
+      metricsLeft: edge('[data-testid="interaction-metrics"]', "left"),
+      metricsSweep: metrics === null ? "absent" : getComputedStyle(metrics).backgroundImage,
+    };
+  });
+  expect(runningLayout.sepLeft).toBeGreaterThanOrEqual(runningLayout.titleRight);
+  expect(runningLayout.metricsLeft).toBeGreaterThan(runningLayout.sepLeft);
+  expect(runningLayout.metricsSweep).toBe("none");
   // 「执行中」那一行已经并入总标题：轮标题不再单独出现。
   await expect(interaction.getByTestId("turn-group")).toHaveCount(0);
   await expect(page.getByText("执行中", { exact: true })).toHaveCount(0);

@@ -56,7 +56,7 @@ export default function InteractionGroup({
         ? rate.running
           ? "…"
           : null
-        : `本轮 ${rate.tokensPerSecond} tok/s`;
+        : `${rate.tokensPerSecond} token/s`;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
@@ -95,26 +95,23 @@ export default function InteractionGroup({
         >
           {title}
         </button>
-        <span data-testid="interaction-metrics" className="interaction-metrics">
-          {metrics.map((metric) => (
-            <span
-              key={metric.key}
-              data-testid={`interaction-metric-${metric.key}`}
-              className="interaction-metric"
-            >
-              {metric.text}
+        {metrics.length === 0 ? null : (
+          <>
+            <span data-testid="interaction-sep" aria-hidden="true" className="interaction-sep">
+              |
             </span>
-          ))}
-        </span>
-        {rateText === null ? null : (
-          <span
-            data-testid="interaction-rate"
-            data-state={rate?.running === true ? "running" : "settled"}
-            className="interaction-rate"
-            title="本轮平均输出速率：输出 token ÷ 生成时长"
-          >
-            {rateText}
-          </span>
+            <span data-testid="interaction-metrics" className="interaction-metrics">
+              {metrics.map((metric) => (
+                <span
+                  key={metric.key}
+                  data-testid={`interaction-metric-${metric.key}`}
+                  className="interaction-metric"
+                >
+                  {metric.text}
+                </span>
+              ))}
+            </span>
+          </>
         )}
         {elapsedText === null ? null : (
           <span data-testid="interaction-elapsed" className="interaction-elapsed">
@@ -133,6 +130,17 @@ export default function InteractionGroup({
             <path d="m4 6 4 4 4-4" />
           </svg>
         </span>
+        {/* 统计与箭头并到标题后面成为一体，最右侧留给回合平均速率。 */}
+        {rateText === null ? null : (
+          <span
+            data-testid="interaction-rate"
+            data-state={rate?.running === true ? "running" : "settled"}
+            className="interaction-rate"
+            title="回合平均输出速率：输出 token ÷ 生成时长"
+          >
+            {rateText}
+          </span>
+        )}
       </div>
       {open ? (
         <div id={bodyId} role="region" data-testid="interaction-body" className="interaction-body">

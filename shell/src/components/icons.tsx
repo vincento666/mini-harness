@@ -11,6 +11,7 @@ export type IconName =
   | "source"
   | "chevron"
   | "panel-right"
+  | "panel-left"
   | "close"
   | "plus"
   | "more"
@@ -65,6 +66,12 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />
       <path d="M9.5 3.5v9" />
+    </>
+  ),
+  "panel-left": (
+    <>
+      <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />
+      <path d="M6.5 3.5v9" />
     </>
   ),
   close: <path d="M4 4l8 8M12 4l-8 8" />,

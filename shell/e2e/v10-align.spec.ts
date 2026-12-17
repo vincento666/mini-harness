@@ -54,6 +54,8 @@ interface Geometry {
   metricsDisplay: string;
   metricsText: string;
   titleRight: number;
+  metricsLeft: number;
+  metricsRight: number;
   chevronLeft: number;
   chevronRight: number;
   chevronColor: string;
@@ -130,6 +132,8 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
         metricsDisplay: metrics === null ? "absent" : getComputedStyle(metrics).display,
         metricsText: metrics?.textContent ?? "",
         titleRight: rect(title, "right"),
+        metricsLeft: rect(metrics, "left"),
+        metricsRight: rect(metrics, "right"),
         chevronLeft: rect(chevron, "left"),
         chevronRight: rect(chevron, "right"),
         chevronColor: chevron === null ? "" : getComputedStyle(chevron).color,
@@ -173,10 +177,9 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
   expect(geometry.titleWeight).toBe("500");
   // 标题与时间用次级灰，不再是主色白（参考图里两处同阶灰）。
   expect(geometry.titleColor).toBe("rgb(207, 211, 214)");
-  // 指标与速率靠右，箭头贴行右端（右侧内边距 8）。
-  expect(geometry.chevronLeft).toBeGreaterThan(geometry.titleRight);
-  expect(geometry.headRight - geometry.chevronRight).toBeGreaterThanOrEqual(4);
-  expect(geometry.headRight - geometry.chevronRight).toBeLessThanOrEqual(16);
+  // 统计块并到标题后面（竖线隔开），箭头收在统计块末尾；最右留给回合平均速率。
+  expect(geometry.metricsLeft).toBeGreaterThan(geometry.titleRight);
+  expect(geometry.chevronLeft).toBeGreaterThan(geometry.metricsRight);
   // 箭头是朝下的「⌄」（参考图），展开后才翻上去。
   expect(geometry.chevronTransform).toMatch(/^none$|^matrix\(1, 0, 0, 1, 0, 0\)$/);
   // 整行仍是可点的 32 高矩形，左右内边距各 8，hover 出淡底。

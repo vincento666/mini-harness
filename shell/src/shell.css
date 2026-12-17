@@ -1382,14 +1382,21 @@ a {
 .interaction-metrics {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 2px 6px;
   min-width: 0;
-  margin-left: auto;
   font-size: 12px;
   line-height: 16px;
   color: rgb(var(--label-caption));
   font-variant-numeric: tabular-nums;
+}
+
+/* 标题与统计之间的竖线：两者并成一体，不再是「左标题 / 右统计」两端对齐。 */
+.interaction-sep {
+  flex: none;
+  color: rgb(var(--label-tertiary));
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .interaction-metric + .interaction-metric::before {
@@ -1397,8 +1404,19 @@ a {
   color: rgb(var(--label-tertiary));
 }
 
-/* 本轮平均速率：与指标同一行、贴在最右（箭头在最外），底下统计是整段会话的另一口径。 */
+/* 回合平均速率：贴在最右（统计块已经并到标题后面），底下统计是整段会话的另一口径。 */
 .interaction-rate {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 运行中的秒数：并入标题后的统计块尾部，与总标题同一行。 */
+.interaction-elapsed {
   flex: none;
   font-size: 12px;
   line-height: 16px;
@@ -1407,14 +1425,12 @@ a {
   white-space: nowrap;
 }
 
-/* 运行中的秒数：从原「执行中」那一行挪到总标题右侧、与标题同一行。 */
-.interaction-elapsed {
-  flex: none;
-  font-size: 12px;
-  line-height: 16px;
+/* 统计块只是数字，不参与扫光：流光只留在相位文案上。 */
+.interaction[data-state="running"] .interaction-metrics,
+.interaction[data-state="running"] .interaction-elapsed,
+.interaction[data-state="running"] .interaction-sep {
+  background-image: none;
   color: rgb(var(--label-caption));
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 /* 文件汇总卡片：回合收口后列出本次改过的文件与增删行数，点一行看右栏 diff。 */
@@ -2088,28 +2104,29 @@ a {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 0 18px;
   padding: 4px 8px 0;
   font-size: 12px;
   line-height: 20px;
   color: rgb(var(--label-tertiary));
   font-variant-numeric: tabular-nums;
-  text-align: left;
+  text-align: center;
 }
 
-/* 三组统计各带图标，组内用「·」分隔，组间只留间距（对齐 dsh）。 */
+/* 三组统计各带图标，组内用「·」分隔，组间只留间距；整行居中。 */
 .usage-toggle {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 4px 18px;
   border: 0;
   padding: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: center;
 }
 
 .usage-toggle:hover {
@@ -3337,6 +3354,11 @@ a {
 
   .topbar-toggle {
     display: grid;
+  }
+
+  /* 顶栏已有侧栏开关：会话头里同形的右栏开关去掉，避免两个相同图标上下叠着。 */
+  .session-rail-toggle {
+    display: none;
   }
 
   /* 窄屏顶栏已有侧栏开关；收起的右栏开关固定悬浮会压住会话状态，先隐藏。 */

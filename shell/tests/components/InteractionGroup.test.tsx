@@ -144,19 +144,29 @@ describe("InteractionGroup 指标与状态", () => {
     expect(screen.getByTestId("interaction-title")).toHaveTextContent("已完成，用时 9 秒");
   });
 
-  it("本轮速率在收起态也显示，排在指标之后、箭头之前", () => {
+  it("回合平均速率贴在最右；统计块用竖线并到标题后面、箭头收在统计块末尾", () => {
     render(
       <Harness
         item={view()}
-        rate={{ tokensPerSecond: 12, tokens: 120, seconds: 10, steps: 3, running: false }}
+        rate={{ tokensPerSecond: 123, tokens: 120, seconds: 10, steps: 3, running: false }}
       />,
     );
 
     const rate = screen.getByTestId("interaction-rate");
-    expect(rate).toHaveTextContent("本轮 12 tok/s");
+    expect(rate).toHaveTextContent("123 token/s");
     expect(rate).toHaveAttribute("data-state", "settled");
     const head = screen.getByTestId("interaction-group").firstElementChild as HTMLElement;
-    expect(head.lastElementChild?.className).toContain("turn-chev");
+    // 标题 → 竖线 → 统计 → 箭头 → 回合速率（最右）。
+    const order = Array.from(head.children).map((node) => node.getAttribute("data-testid"));
+    expect(order.slice(1)).toEqual([
+      "interaction-title",
+      "interaction-sep",
+      "interaction-metrics",
+      null,
+      "interaction-rate",
+    ]);
+    expect(head.lastElementChild).toBe(rate);
+    expect(screen.getByTestId("interaction-sep")).toHaveTextContent("|");
   });
 
   it("速率算不出时流式给省略号、结束后不占位", () => {

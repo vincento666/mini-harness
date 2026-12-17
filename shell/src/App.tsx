@@ -468,7 +468,7 @@ export default function App() {
               className="icon-btn topbar-toggle"
               onClick={() => setSidebarOpen((open) => !open)}
             >
-              <Icon name="panel-right" />
+              <Icon name="panel-left" />
             </button>
           </div>
         </header>

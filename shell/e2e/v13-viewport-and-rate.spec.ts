@@ -225,32 +225,40 @@ test("总标题行带统计/箭头/本轮速率，底部是整段会话均值", 
   await expect(first.getByTestId("interaction-title")).toHaveText(/^已完成，用时/);
   await expect(first.getByTestId("interaction-metric-toolCalls")).toHaveText("0 次工具调用");
   await expect(first.getByTestId("interaction-metric-files")).toHaveText("0 个文件");
-  await expect(first.getByTestId("interaction-rate")).toHaveText("本轮 10 tok/s");
-  await expect(second.getByTestId("interaction-rate")).toHaveText("本轮 1 tok/s");
+  await expect(first.getByTestId("interaction-rate")).toHaveText("10 token/s");
+  await expect(second.getByTestId("interaction-rate")).toHaveText("1 token/s");
   // 底部是整段会话的总平均：30 tok ÷ 12s = 2.5 → 3 tok/s，与按轮的两个值都不同。
   await expect(page.getByTestId("usage-rate")).toHaveText("会话均值 3 tok/s");
 
   const geometry = await first.evaluate((element) => {
     const head = element.querySelector<HTMLElement>(".interaction-head");
+    const title = element.querySelector<HTMLElement>('[data-testid="interaction-title"]');
+    const sep = element.querySelector<HTMLElement>('[data-testid="interaction-sep"]');
     const metrics = element.querySelector<HTMLElement>('[data-testid="interaction-metrics"]');
     const rate = element.querySelector<HTMLElement>('[data-testid="interaction-rate"]');
     const chevron = element.querySelector<HTMLElement>(".turn-chev");
-    const right = (node: HTMLElement | null): number =>
-      node === null ? -1 : Math.round(node.getBoundingClientRect().right);
+    const edge = (node: HTMLElement | null, side: "left" | "right"): number =>
+      node === null ? -1 : Math.round(node.getBoundingClientRect()[side]);
     return {
       headHeight: head === null ? 0 : Math.round(head.getBoundingClientRect().height),
-      metricsRight: right(metrics),
-      rateRight: right(rate),
-      chevronLeft: chevron === null ? 0 : Math.round(chevron.getBoundingClientRect().left),
-      chevronRight: right(chevron),
+      titleRight: edge(title, "right"),
+      sepLeft: edge(sep, "left"),
+      metricsLeft: edge(metrics, "left"),
+      metricsRight: edge(metrics, "right"),
+      chevronLeft: edge(chevron, "left"),
+      rateLeft: edge(rate, "left"),
+      rateRight: edge(rate, "right"),
       headRight: head === null ? 0 : Math.round(head.getBoundingClientRect().right),
     };
   });
-  // 一行放得下：行高 32；速率在指标右侧、箭头在速率右侧且贴行右端。
+  // 一行放得下：行高 32；统计块用竖线与标题隔开并紧跟其后，箭头收在统计块末尾，
+  // 最右是回合平均速率。
   expect(geometry.headHeight).toBe(32);
-  expect(geometry.rateRight).toBeGreaterThan(geometry.metricsRight);
-  expect(geometry.chevronLeft).toBeGreaterThanOrEqual(geometry.rateRight);
-  expect(geometry.headRight - geometry.chevronRight).toBeLessThanOrEqual(16);
+  expect(geometry.sepLeft).toBeGreaterThanOrEqual(geometry.titleRight);
+  expect(geometry.metricsLeft).toBeGreaterThan(geometry.sepLeft);
+  expect(geometry.chevronLeft).toBeGreaterThan(geometry.metricsRight);
+  expect(geometry.rateLeft).toBeGreaterThan(geometry.chevronLeft);
+  expect(geometry.headRight - geometry.rateRight).toBeLessThanOrEqual(16);
 
   for (const width of [1440, 720]) {
     await page.setViewportSize({ width, height: 900 });
