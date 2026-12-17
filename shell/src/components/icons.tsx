@@ -21,6 +21,8 @@ export type IconName =
   | "gear"
   | "search"
   | "brain"
+  | "terminal"
+  | "file"
   | "folder-plus";
 
 interface IconProps {
@@ -112,6 +114,20 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <circle cx="7" cy="7" r="4" />
       <path d="m10 10 3.5 3.5" />
+    </>
+  ),
+  // 过程行：命令（终端窗口 + 提示符）与读取（带折角的文件）。
+  terminal: (
+    <>
+      <rect x="2" y="3" width="12" height="10" rx="2" />
+      <path d="m5 6.5 2 1.5-2 1.5" />
+      <path d="M8.5 9.5h3" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M4 2.5h4.5L12 6v7.5H4z" />
+      <path d="M8.5 2.5V6H12" />
     </>
   ),
 };

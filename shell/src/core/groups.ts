@@ -100,6 +100,13 @@ function orderedCategories(counts: Partial<Record<Category, number>>): Category[
   );
 }
 
+/** 一轮里占比最高的工具分类：轮标题的图标按它取（没有工具时是 `null`）。 */
+export function dominantCategory(
+  counts: Partial<Record<Category, number>>,
+): Category | null {
+  return orderedCategories(counts)[0] ?? null;
+}
+
 function withoutLeadingEnded(label: string): string {
   return label.startsWith("已") ? label.slice(1) : label;
 }

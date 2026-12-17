@@ -1,10 +1,46 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { formatElapsed } from "../core/elapsed";
-import { metaOf, titleOf, type TurnGroupRow } from "../core/groups";
+import {
+  dominantCategory,
+  metaOf,
+  titleOf,
+  type Category,
+  type TurnGroupRow,
+} from "../core/groups";
 import { waitHint, type PhaseView } from "../core/phases";
 import { usePhaseClock } from "./usePhaseClock";
-import Icon from "./icons";
+import Icon, { type IconName } from "./icons";
 import KapokIcon from "./KapokIcon";
+
+/** 轮标题的图标按状态取：工具跑什么就显示什么，其余状态用系统主题的木棉。 */
+const CATEGORY_ICONS: Record<Category, IconName> = {
+  read: "file",
+  search: "search",
+  write: "edit",
+  edit: "edit",
+  commands: "terminal",
+  subagents: "model",
+  plan: "check",
+  questions: "more",
+  tools: "gear",
+};
+
+function iconOf(view: TurnGroupRow, phase: PhaseView | null): { name: IconName; brand: boolean } {
+  if (view.blocked === true) return { name: "shield", brand: false };
+  if (view.running) {
+    if (phase?.phase === "approval") return { name: "shield", brand: false };
+    if (phase?.phase === "question") return { name: "more", brand: false };
+    if (phase?.phase === "tool" && view.liveCategory !== null) {
+      return { name: CATEGORY_ICONS[view.liveCategory], brand: false };
+    }
+    // 思考 / 规划 / 生成 / 等首 token：都是「深度求索」状态。
+    return { name: "brain", brand: true };
+  }
+  const category = dominantCategory(view.counts);
+  return category === null
+    ? { name: "brain", brand: true }
+    : { name: CATEGORY_ICONS[category], brand: false };
+}
 
 interface TurnGroupProps {
   view: TurnGroupRow;
@@ -38,6 +74,7 @@ export default function TurnGroup({
   const hint =
     running && phase?.phase === "awaiting" && phaseMs !== null ? waitHint(phaseMs) : null;
   const phaseText = view.blocked === true ? "被沙箱拦截" : running ? "进行中" : "已完成";
+  const mark = iconOf(view, phase);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
@@ -68,10 +105,11 @@ export default function TurnGroup({
         <span className="turn-label">
           <span
             data-testid="turn-group-icon"
+            data-icon={mark.name}
             aria-hidden="true"
-            className={`turn-mark${running ? "" : " placeholder"}`}
+            className={`turn-mark${mark.brand ? " brand" : ""}`}
           >
-            {running ? <KapokIcon running /> : null}
+            {mark.brand ? <KapokIcon running={running} /> : <Icon name={mark.name} size={16} />}
           </span>
           <button
             ref={buttonRef}
