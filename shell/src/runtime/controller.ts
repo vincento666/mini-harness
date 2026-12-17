@@ -32,6 +32,8 @@ import type {
   SendMessageResponse,
   SessionEntry,
   SessionList,
+  SkillList,
+  SkillResponse,
 } from "./types";
 
 export async function listSessions(): Promise<SessionEntry[]> {
@@ -175,6 +177,19 @@ export function setProviderDefault(
 }
 export async function listCommands(sessionId: string): Promise<CommandList> {
   return requestJson<CommandList>(`/commands?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+/** 技能目录：宿主每次调用都重新扫盘，所以「重新扫描」就是再调一次这里。 */
+export function listSkills(): Promise<SkillList> {
+  return requestJson<SkillList>("/skills");
+}
+
+export function patchSkill(name: string, enabled: boolean): Promise<SkillResponse> {
+  return requestJson<SkillResponse>(`/skills/${encodeURIComponent(name)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
 }
 
 export function requestCommand(

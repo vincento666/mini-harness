@@ -120,6 +120,22 @@ export interface CommandEntry {
   description: string;
 }
 
+/** 宿主发现到的一条技能：`source` 是来源 `SKILL.md` 的路径，`enabled` 是启用态。 */
+export interface SkillView {
+  name: string;
+  description: string;
+  source: string;
+  enabled: boolean;
+}
+
+export interface SkillList {
+  skills: SkillView[];
+}
+
+export interface SkillResponse {
+  skill: SkillView;
+}
+
 export interface CommandList {
   commands: CommandEntry[];
 }
