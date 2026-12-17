@@ -57,6 +57,8 @@ interface TurnGroupProps {
   onToggle: () => void;
   nowMs: number;
   phase: PhaseView | null;
+  /** 折叠态下仍在跑的最新动作行：step 收起时只留这一行。 */
+  preview?: ReactNode;
   children?: ReactNode;
 }
 
@@ -70,6 +72,7 @@ export default function TurnGroup({
   onToggle,
   nowMs,
   phase,
+  preview,
   children,
 }: TurnGroupProps) {
   const bodyId = useId();
@@ -182,6 +185,11 @@ export default function TurnGroup({
           </svg>
         </span>
       </div>
+      {!open && running && preview !== undefined ? (
+        <div data-testid="turn-preview" className="turn-preview">
+          {preview}
+        </div>
+      ) : null}
       {open ? (
         <div id={bodyId} role="region" className="turn-body space-y-0.5 pl-1">
           {view.blocked === true ? (

@@ -1,9 +1,14 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { deriveFileChanges } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
+import {
+  deriveInteractions,
+  segmentInteractions,
+  type InteractionView,
+} from "../core/interactions";
 import { derivePhase } from "../core/phases";
-import { groupCanvas } from "../core/groups";
+import { groupCanvas, type CanvasEntry } from "../core/groups";
 import { visibleCanvas, type TranscriptRow } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
@@ -12,6 +17,7 @@ import ContextBanner from "./ContextBanner";
 import EventTimeline from "./EventTimeline";
 import FenceCard from "./FenceCard";
 import GoalBanner from "./GoalBanner";
+import InteractionGroup from "./InteractionGroup";
 import MarkdownText from "./MarkdownText";
 import MemoryBadge from "./MemoryBadge";
 import MessageActions from "./MessageActions";
@@ -61,8 +67,47 @@ export default function SessionCanvas() {
     ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
     : projection.records;
   const view = visibleCanvas({ ...projection, records: shownRecords }, baseline);
+  const interactions = useMemo(
+    () => (view.source === "projection" ? deriveInteractions(shownRecords) : []),
+    [view.source, shownRecords],
+  );
   const [openTurns, setOpenTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
+  // 总标题的展开态：没记过就按默认走（进行中展开、结束态收起），记过就是用户手动开合过。
+  const [openInteractions, setOpenInteractions] = useState<ReadonlyMap<number, boolean>>(
+    () => new Map<number, boolean>(),
+  );
+  const wasRunning = useRef<Map<number, boolean>>(new Map());
+  useEffect(() => {
+    const previous = wasRunning.current;
+    const next = new Map<number, boolean>();
+    const ended: number[] = [];
+    for (const item of interactions) {
+      next.set(item.index, item.running);
+      if (previous.get(item.index) === true && !item.running) ended.push(item.index);
+    }
+    wasRunning.current = next;
+    if (ended.length === 0) return;
+    // 交互结束：清掉手动状态，回到默认收起。
+    setOpenInteractions((current) => {
+      const updated = new Map(current);
+      for (const index of ended) updated.delete(index);
+      return updated;
+    });
+  }, [interactions]);
+  const interactionOpen = (item: InteractionView): boolean =>
+    openInteractions.get(item.index) ?? item.running;
+  const toggleInteraction = (item: InteractionView) => {
+    setOpenInteractions((current) => {
+      const next = new Map(current);
+      next.set(item.index, !(current.get(item.index) ?? item.running));
+      return next;
+    });
+  };
   const entries = groupCanvas(view.rows, openTurns);
+  const segments = segmentInteractions(
+    entries.filter((entry) => entry.kind !== "group-child"),
+    interactions,
+  );
   const toggleTurn = (turn: number) => {
     setOpenTurns((current) => {
       const next = new Set(current);
@@ -123,6 +168,8 @@ export default function SessionCanvas() {
 
   useEffect(() => {
     setOpenTurns(new Set<number>());
+    setOpenInteractions(new Map<number, boolean>());
+    wasRunning.current = new Map();
   }, [sessionId]);
 
   const renderRow = (row: TranscriptRow, index: number, live = false): ReactNode =>
@@ -224,23 +271,64 @@ export default function SessionCanvas() {
     bucket.push(renderRow(entry.row, index, liveSeqByTurn.get(entry.turn) === entry.row.seq));
     childrenByTurn.set(entry.turn, bucket);
   });
-  const canvasRows = entries.map((entry, index) => {
-    if (entry.kind === "group-child") return null;
+  // step 收起时只留正在跑的那一行：按轮取最新一个未完成动作。
+  const previewByTurn = new Map<number, TranscriptRow>();
+  let previewTurn: number | null = null;
+  for (const row of view.rows) {
+    if (row.kind === "turn-group") {
+      previewTurn = row.turn;
+      continue;
+    }
+    if (previewTurn === null) continue;
+    const active =
+      (row.kind === "reasoning" && row.running) ||
+      (row.kind === "tool" && row.card.status === "running");
+    if (active) previewByTurn.set(previewTurn, row);
+  }
+
+  const nodes = new Map<CanvasEntry, ReactNode>();
+  entries.forEach((entry, index) => {
+    if (entry.kind === "group-child") return;
     if (entry.kind === "group-footer") {
-      return (
+      const preview = entry.open ? undefined : previewByTurn.get(entry.view.turn);
+      nodes.set(
+        entry,
         <TurnGroup
           key={`turn-group-${entry.view.seq}`}
           view={entry.view}
           open={entry.open}
           phase={phase}
           nowMs={nowMs}
+          preview={preview === undefined ? undefined : renderRow(preview, index, true)}
           onToggle={() => toggleTurn(entry.view.turn)}
         >
           {childrenByTurn.get(entry.view.turn) ?? null}
-        </TurnGroup>
+        </TurnGroup>,
+      );
+      return;
+    }
+    nodes.set(entry, renderRow(entry.row, index));
+  });
+
+  // 交互的触发行与最终总结正文留在总标题外面，其余执行内容收进总标题。
+  const canvasRows = segments.flatMap((segment) => {
+    const rows: ReactNode[] = segment.before.map((entry) => nodes.get(entry));
+    if (segment.view !== null) {
+      const item = segment.view;
+      rows.push(
+        <InteractionGroup
+          key={`interaction-${item.index}`}
+          view={item}
+          open={interactionOpen(item)}
+          nowMs={nowMs}
+          onToggle={() => toggleInteraction(item)}
+        >
+          {segment.body.map((entry) => nodes.get(entry))}
+        </InteractionGroup>,
       );
     }
-    return renderRow(entry.row, index);
+    for (const entry of segment.after) rows.push(nodes.get(entry));
+    return rows;
   });
 
   return (
