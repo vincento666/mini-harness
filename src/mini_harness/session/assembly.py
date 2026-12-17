@@ -49,6 +49,7 @@ from mini_harness.provider.openai_compat import (
     validate_proxy,
 )
 from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
+from mini_harness.skills import load_skill_toggles
 from mini_harness.tools.bash_tools import platform_facts
 from mini_harness.tools.command_runner import SandboxUnavailable
 from mini_harness.tools.write_deny import (
@@ -423,8 +424,10 @@ def assemble(
         Path(os.path.abspath(layered.workspace)) if layered.workspace is not None else Path.cwd()
     )
     # 全局 provider + 分层技能目录：目录消息、命令面与 tool 都从组件快照取。
+    # 启用开关（`~/.mini-harness/skills.json`）在目录组件里过滤，装配期读一次。
     skill_catalog = FilesystemSkillCatalog(
-        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ))
+        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ)),
+        disabled=load_skill_toggles(environ).disabled,
     )
     discovery = skill_catalog.snapshot()
     skills = discovery.skills

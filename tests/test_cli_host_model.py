@@ -431,7 +431,15 @@ def test_a_window_that_cannot_fit_ends_the_step_with_context_overflow(tmp_path: 
         _wait_until_idle(client, session_id)
 
         log = tmp_path / "sessions" / f"{session_id}.jsonl"
-        entries = _entries(log)
+        entries = [
+            entry
+            for entry in _entries(log)
+            # 内置技能在会话开头注入一条 `skill-catalog` 消息，不是这一步的事件。
+            if not (
+                entry["type"] == "user/message"
+                and entry["payload"].get("source") == "skill-catalog"
+            )
+        ]
         # 溢出只停这一步：轮正常收尾，会话仍可用（ADR-0019），所以没有 `session/end`。
         assert [entry["type"] for entry in entries][-4:] == [
             "step/start",

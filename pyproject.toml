@@ -69,6 +69,10 @@ norecursedirs = ["fixtures"]
 [tool.coverage.run]
 source = ["mini_harness"]
 parallel = true
+# 内置技能包里的 `scripts/` 是随包发布的**技能资产**（用户创作/校验技能时直跑），不是 harness
+# 代码：ruff 与 mypy --strict 照跑（已修到零告警），但主套件不导入它们，计入分母只会把地板
+# 凭空拉低约 5pp。与 `docs/tools/*.py` 同理——门禁只量 harness 自己的执行面。
+omit = ["src/mini_harness/builtin_skills/*"]
 
 # 覆盖率地板 95。2026-11-18 实测 94.73%（4612 条语句 / 243 条未覆盖）。
 # `precision = 2` 是 2026-11-18 加的：默认精度 0 会把 94.73 显示成 95 并判过线，

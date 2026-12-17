@@ -25,9 +25,12 @@ import {
   connectLiveSession,
   fetchHistoryRecords,
   listCommands,
+  importSkill as importSkillRequest,
   listProviders,
   listSessions,
+  listSkills,
   loadSnapshot,
+  patchSkill,
   removeProvider as removeProviderRequest,
   replayHistory,
   requestAnswer,
@@ -67,6 +70,7 @@ import type {
   ProviderModelsResponse,
   ProviderView,
   SessionEntry,
+  SkillView,
 } from "../runtime/types";
 
 export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "error";
@@ -199,6 +203,10 @@ interface AppState {
   providers: ProviderView[];
   providersLoaded: boolean;
   providersError: string | null;
+  /** 宿主发现到的技能（含禁用项）；设置里的「技能」页读这一份。 */
+  skills: SkillView[];
+  skillsLoading: boolean;
+  skillsError: string | null;
   currentSessionId: string | null;
   createError: string | null;
   projection: ProjectionState;
@@ -274,6 +282,12 @@ interface AppState {
   loadSessions: () => Promise<void>;
   watchSessions: () => () => void;
   loadProviders: () => Promise<void>;
+  /** 重新扫描技能目录（宿主每次调用都重新扫盘）。 */
+  loadSkills: () => Promise<void>;
+  /** 切换一个技能的启用态：成功后只替换该行，不重拉整表。 */
+  setSkillEnabled: (name: string, enabled: boolean) => Promise<boolean>;
+  /** 按路径导入技能包：成功后把新行插进列表（不重拉整表）。 */
+  importSkill: (path: string) => Promise<boolean>;
   saveProvider: (input: ProviderInput) => Promise<ProviderView | null>;
   removeProvider: (providerId: string) => Promise<boolean>;
   fetchProviderModels: (providerId: string) => Promise<ProviderModelsResponse | null>;
@@ -526,6 +540,9 @@ export const useAppStore = create<AppState>((set, get) => {
   providers: [],
   providersLoaded: false,
   providersError: null,
+  skills: [],
+  skillsLoading: false,
+  skillsError: null,
   currentSessionId: null,
   createError: null,
   projection: initialProjection,
@@ -648,6 +665,68 @@ export const useAppStore = create<AppState>((set, get) => {
         return;
       }
       set({ providersLoaded: true, providersError: messageOf(error) });
+    }
+  },
+
+  async loadSkills() {
+    set({ skillsLoading: true, skillsError: null });
+    try {
+      const listed = await listSkills();
+      set({
+        skills: Array.isArray(listed.skills) ? listed.skills : [],
+        skillsLoading: false,
+        skillsError: null,
+      });
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      set({ skillsLoading: false, skillsError: messageOf(error) });
+    }
+  },
+
+  async setSkillEnabled(name, enabled) {
+    try {
+      const response = await patchSkill(name, enabled);
+      set({
+        skills: get().skills.map((skill) =>
+          skill.name === name ? response.skill : skill,
+        ),
+        skillsError: null,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      // 开关失败保留原状态：只有错误文本变，行不改。
+      set({ skillsError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async importSkill(path) {
+    try {
+      const response = await importSkillRequest(path);
+      set({
+        skills: [...get().skills, response.skill].sort((left, right) =>
+          left.name.localeCompare(right.name),
+        ),
+        skillsError: null,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ skillsError: messageOf(error) });
+      return false;
     }
   },
 

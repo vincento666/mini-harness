@@ -11,6 +11,7 @@ import { desktopBridge } from "../runtime/desktop";
 import { useAppStore } from "../stores/app";
 import Icon, { type IconName } from "./icons";
 import ProviderForm from "./ProviderForm";
+import SkillsSettings from "./SkillsSettings";
 
 const PRESETS: Array<[Preset, string]> = [
   ["standard", "标准"],
@@ -24,10 +25,11 @@ const THEMES: Array<[ThemePreference, string]> = [
   ["dark", "深色"],
 ];
 
-const TABS: Array<["providers" | "defaults" | "approval", string, IconName]> = [
+const TABS: Array<["providers" | "defaults" | "approval" | "skills", string, IconName]> = [
   ["providers", "模型服务", "brain"],
   ["defaults", "默认工作目录", "folder"],
   ["approval", "审批与沙箱", "shield"],
+  ["skills", "技能", "file"],
 ];
 
 function providerTitle(mode: string, preset: string): string {
@@ -48,7 +50,7 @@ export default function SettingsPanel() {
 
   /** 正在编辑 / 新增的 provider：`"new"` 是新增，`null` 是都收起。 */
   const [editing, setEditing] = useState<string | "new" | null>(null);
-  const [tab, setTab] = useState<"providers" | "defaults" | "approval">("providers");
+  const [tab, setTab] = useState<"providers" | "defaults" | "approval" | "skills">("providers");
 
   const [permission, setPermission] = useState<PermissionState>(() => notificationPermission());
   useEffect(() => {
@@ -401,6 +403,17 @@ export default function SettingsPanel() {
               <p className="hint">当前浏览器不支持通知 API。</p>
             ) : null}
           </section>
+        </section>
+
+        <section
+          role="tabpanel"
+          id="settings-panel-skills"
+          aria-labelledby="settings-tab-skills"
+          hidden={tab !== "skills"}
+          data-testid="settings-skills"
+          className="tab-panel"
+        >
+          <SkillsSettings active={tab === "skills"} />
         </section>
       </div>
     </div>

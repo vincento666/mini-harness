@@ -17,6 +17,8 @@ export default defineConfig({
     /start-onboarding\.spec\.ts/,
     // 视觉审计只产出截图（写 docs/verification），不进默认门禁。
     /visual-audit\.spec\.ts/,
+    // 技能页截图同理：只产出 docs/verification 证据。
+    /skills-settings-audit\.spec\.ts/,
   ],
   timeout: 60_000,
   fullyParallel: false,

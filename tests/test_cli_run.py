@@ -260,6 +260,8 @@ def test_a_one_shot_run_writes_exactly_one_turn(tmp_path: Path) -> None:
         "session/start",
         "turn/start",
         "step/start",
+        # 内置技能在第一步开头注入一条目录消息（来源 skill-catalog）。
+        "user/message",
         "context/assembled",
         "model/request",
         "model/response",
@@ -1140,6 +1142,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "workspace",
         "project_root",
         "provider",
+        "skills",
         "max_steps",
         "append_system_prompt",
         "goal_policy",

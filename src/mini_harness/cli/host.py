@@ -13,12 +13,14 @@ import hmac
 import json
 import os
 import re
+import shutil
 import signal
 import ssl
 import sys
+import zipfile
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import FrameType
 from typing import Any
 
@@ -76,7 +78,16 @@ from mini_harness.session.host import (
     submit_message,
     visible_skills,
 )
-from mini_harness.skills import Skill
+from mini_harness.skills import (
+    KEBAB_CASE,
+    Skill,
+    SkillToggles,
+    discover_skills,
+    home_dir,
+    load_skill_toggles,
+    read_skill_body,
+    save_skill_toggles,
+)
 from mini_harness.tools.command_runner import SandboxUnavailable
 from mini_harness.tools.write_deny import WriteDenyProvider, write_deny_provider_for
 
@@ -100,6 +111,11 @@ HEALTH_PATH = "/health"
 SESSIONS_PATH = "/sessions"
 COMMANDS_PATH = "/commands"
 PROVIDERS_PATH = "/providers"
+SKILLS_PATH = "/skills"
+# 技能包导入的上限：压缩包 8 MiB、解压后 4 MiB、最多 200 个文件，防 zip 炸弹与误拖大包。
+SKILL_IMPORT_MAX_BYTES = 8 * 1024 * 1024
+SKILL_IMPORT_MAX_UNCOMPRESSED = 4 * 1024 * 1024
+SKILL_IMPORT_MAX_FILES = 200
 SESSION_ID_PATTERN = r"[0-9a-f]{32}"
 _SESSION_PATH = re.compile(r"^/sessions/([^/]+)")
 _CURSOR_DIGITS = re.compile(r"[0-9]+")
@@ -268,6 +284,47 @@ def _rate_limited(retry_after: int) -> web.Response:
     return response
 
 
+class _ImportRejected(Exception):
+    """技能包不合法：只描述为什么，不带包内绝对路径（可能含用户目录）。"""
+
+
+def _archive_files(archive: Path) -> tuple[str, dict[Path, bytes]]:
+    """校验一个技能包并返回 (技能名, 相对路径 → 字节)。
+
+    只接受「一个 kebab-case 顶层目录 + 里面至少有 SKILL.md」的形状；绝对路径、`..`、
+    符号链接、超限的体量一律拒绝——包是从外部来的，落盘前必须先把形状钉死。
+    """
+    with zipfile.ZipFile(archive) as bundle:
+        members = [info for info in bundle.infolist() if not info.is_dir()]
+        if not members:
+            raise _ImportRejected("压缩包是空的")
+        if len(members) > SKILL_IMPORT_MAX_FILES:
+            raise _ImportRejected(f"压缩包文件数超过 {SKILL_IMPORT_MAX_FILES}")
+        tops: set[str] = set()
+        files: dict[Path, bytes] = {}
+        total = 0
+        for info in members:
+            pure = PurePosixPath(info.filename)
+            if pure.is_absolute() or ".." in pure.parts or len(pure.parts) < 2:
+                raise _ImportRejected(f"包内路径不安全或不在技能目录里：{info.filename}")
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                raise _ImportRejected(f"包里不能有符号链接：{info.filename}")
+            tops.add(pure.parts[0])
+            data = bundle.read(info)
+            total += len(data)
+            if total > SKILL_IMPORT_MAX_UNCOMPRESSED:
+                raise _ImportRejected("解压后体积超过 4 MiB")
+            files[Path(*pure.parts[1:])] = data
+    if len(tops) != 1:
+        raise _ImportRejected("压缩包必须只有一个顶层技能目录")
+    name = next(iter(tops))
+    if KEBAB_CASE.fullmatch(name) is None:
+        raise _ImportRejected(f"技能目录名不是 kebab-case：{name}")
+    if Path("SKILL.md") not in files:
+        raise _ImportRejected(f"压缩包里没有 {name}/SKILL.md")
+    return name, files
+
+
 # 宿主层只读 `Failure.code`，不读 `exit_code`（那是 CLI 的映射）。
 _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "TOO_MANY_SESSIONS": (429, "TOO_MANY_SESSIONS"),
@@ -397,6 +454,10 @@ class HostServer:
         router.add_get(SESSIONS_PATH, self._list_sessions)
         router.add_get(COMMANDS_PATH, self._list_commands)
         router.add_get(PROVIDERS_PATH, self._list_providers)
+        router.add_get(SKILLS_PATH, self._list_skills)
+        router.add_get(f"{SKILLS_PATH}/{{name}}", self._get_skill)
+        router.add_patch(f"{SKILLS_PATH}/{{name}}", self._set_skill_enabled)
+        router.add_post(f"{SKILLS_PATH}/import", self._import_skill)
         router.add_post(PROVIDERS_PATH, self._save_provider)
         router.add_delete(f"{PROVIDERS_PATH}/{{provider_id}}", self._delete_provider)
         router.add_post(f"{PROVIDERS_PATH}/{{provider_id}}/models", self._provider_models)
@@ -658,6 +719,98 @@ class HostServer:
                     for command in command_catalog(skills)
                 ]
             }
+        )
+
+    def _skills_workspace(self) -> Path:
+        """与装配期同源：宿主默认 workspace，没有就是宿主启动目录。"""
+        return Path(os.path.abspath(self._state.defaults.workspace or Path.cwd()))
+
+    @staticmethod
+    def _skill_entry(skill: Skill, toggles: SkillToggles) -> dict[str, object]:
+        return {
+            "name": skill.name,
+            "description": skill.description,
+            "source": str(skill.path),
+            "layer": skill.source,
+            "enabled": toggles.enabled(skill.name),
+        }
+
+    def _find_skill(self, name: str) -> Skill | None:
+        discovery = discover_skills(self._skills_workspace(), os.environ)
+        return next((item for item in discovery.skills if item.name == name), None)
+
+    async def _list_skills(self, request: web.Request) -> web.Response:
+        """列出发现到的技能（含禁用项，否则设置页无法再打开它们）。"""
+        discovery = discover_skills(self._skills_workspace(), os.environ)
+        toggles = load_skill_toggles(os.environ)
+        return web.json_response(
+            {"skills": [self._skill_entry(skill, toggles) for skill in discovery.skills]}
+        )
+
+    async def _get_skill(self, request: web.Request) -> web.Response:
+        """一条技能的详情：来源、启用态与去掉 frontmatter 的正文。"""
+        name = request.match_info["name"]
+        skill = self._find_skill(name)
+        if skill is None:
+            return _error(404, "SKILL_NOT_FOUND", f"没有技能 {name}")
+        return web.json_response(
+            {
+                "skill": self._skill_entry(skill, load_skill_toggles(os.environ)),
+                "body": read_skill_body(skill),
+            }
+        )
+
+    async def _set_skill_enabled(self, request: web.Request) -> web.Response:
+        """切换一个技能的启用态：先校验名字与请求体，再原子写 `skills.json`。"""
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+            return _error(400, "INVALID_ARGUMENT", "请求体需要布尔字段 enabled")
+        name = request.match_info["name"]
+        skill = self._find_skill(name)
+        if skill is None:
+            return _error(404, "SKILL_NOT_FOUND", f"没有技能 {name}")
+        toggles = load_skill_toggles(os.environ).with_enabled(name, bool(body["enabled"]))
+        save_skill_toggles(toggles, os.environ)
+        return web.json_response({"skill": self._skill_entry(skill, toggles)})
+
+    async def _import_skill(self, request: web.Request) -> web.Response:
+        """按路径导入一个 `.skill` / `.zip` 包到用户级目录（不覆盖同名）。"""
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        if not isinstance(body, dict) or not isinstance(body.get("path"), str):
+            return _error(400, "INVALID_ARGUMENT", "请求体需要字符串字段 path")
+        archive = Path(body["path"]).expanduser()
+        if not archive.is_file() or archive.suffix.lower() != ".zip":
+            return _error(400, "INVALID_ARGUMENT", f"不是 .zip 文件：{archive}")
+        if archive.stat().st_size > SKILL_IMPORT_MAX_BYTES:
+            return _error(400, "INVALID_ARGUMENT", "压缩包超过 8 MiB")
+        try:
+            name, files = _archive_files(archive)
+        except _ImportRejected as error:
+            return _error(400, "INVALID_ARGUMENT", str(error))
+        target = home_dir(os.environ) / "skills" / name
+        if target.exists():
+            return _error(409, "SKILL_EXISTS", f"已存在同名技能：{name}")
+        for relative, data in files.items():
+            destination = target / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+        skill = self._find_skill(name)
+        if skill is None:
+            # 包里的 SKILL.md 过不了发现，就把刚写的目录撤掉，不留半成品。
+            shutil.rmtree(target, ignore_errors=True)
+            return _error(
+                400,
+                "INVALID_ARGUMENT",
+                "包里的 SKILL.md 不合法（缺 name/description 或名字不合规）",
+            )
+        return web.json_response(
+            {"skill": self._skill_entry(skill, load_skill_toggles(os.environ))}, status=201
         )
 
     def _provider_response(
