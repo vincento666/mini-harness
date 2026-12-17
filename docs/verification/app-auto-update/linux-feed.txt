@@ -1,0 +1,4 @@
+feed: http://127.0.0.1:8130/ dir=/tmp/update-e2e/new
+GET /latest-linux.yml 420 bytes
+GET /mini-harness-0.1.1-linux-x86_64-unsigned.AppImage range 162439144-162606675/162606676
+GET /mini-harness-0.1.1-linux-x86_64-unsigned.AppImage ranges=12 bytes=1065345
