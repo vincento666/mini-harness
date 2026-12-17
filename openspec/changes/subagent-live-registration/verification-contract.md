@@ -1,0 +1,48 @@
+# 验证契约：subagent-live-registration
+
+**日期**：2026-12-18。这是人审的那一页；通过后进入 propose 的对齐复核与 apply。基线 `main@dd45448`。
+
+## 目标
+
+让 Web 壳能在子会话**还在跑**的时候就看见它：宿主 `GET /sessions` / `GET /sessions/{id}` 从派发成功那一刻起就返回该子会话，收尾后收敛为 `ended`，且不占根会话配额、不留 `running` 残留。
+
+## 可观察行为
+
+1. 派发成功 → 父轮结束前就能从宿主查到该子会话（seam ⑥）
+2. 收尾（正常 / 失败 / 父取消）→ 同一条变 `ended`，列表不重复、无 `running` 残留（seam ⑥/⑦）
+3. 根配额 `MAX_SESSIONS = 4` 的语义不变，`protocol` / `features` / `capabilities` 一个字都不变（seam ⑥）
+
+## 判据（seam 映射）
+
+| 行为 | 判据 |
+|---|---|
+| 1 | seam ⑥：`GET /sessions` 里出现 `status=running`、`parent_session_id`=父、`depth=1`、`title`=任务正文；`GET /sessions/{id}` 与列表逐项相同 |
+| 1 | seam ⑦：`on_child_started` 在 `create_task` 之前被调用一次，参数是子 `SessionEnv` 与父 `tool_call_id` |
+| 2 | seam ⑦：三路收尾各收到一次 started + 一次 finished（计数相等） |
+| 2 | seam ⑥：收尾后同一 `session_id` 只有一条且 `status=ended`；父取消后 `running` 为 0 条，子日志尾部是 `session/end` |
+| 3 | seam ⑥：4 个根 + 活子会话时列表条数 > 4、第 5 个 `POST /sessions` 仍 429、`capabilities.max_sessions` 仍 4；`/health` 的 `protocol=1`、`features=["delta","chunks"]`、`capabilities` 仍五键 |
+| 3 | seam ⑥：父会话 `/events` 帧序列与基线逐帧相同（子 `session_id` 与子 `session/start` 一次都不出现） |
+
+## 坏法清单（变异种子）
+
+1. 回调放在 `create_task` 之后：子会话已开始但宿主还不知道。
+2. `finally` 只移除活条目、不调收尾回调：收尾后列表里查不到 `ended`。
+3. `finally` 只调收尾回调、不移除活条目：列表出现 `running` + `ended` 两条，或永远 `running`。
+4. 把活子会话塞进 `state.sessions`：`active_session_count` 变 8，第 5 个根会话被误拒（或第 1 个就被误拒）。
+5. 列表不做去重：同一 `session_id` 两条。
+6. 把 `last_seq` 缓成登记时的快照：运行中两次采样相同，壳看到的进度是死的。
+
+## 不验什么
+
+- 运行中子会话的实时流、`/events`、`/history/events`、`/projections/*`（属 `subagent-live-visibility`）。
+- 对子会话的 `cancel` / `DELETE`。
+- 壳的渲染与会话树（属 Phase 1.2 / 2.3）；本 change 只记 §7 F5 的旧壳中间态。
+- 宿主重启后恢复成员关系（需新 durable 事实，属待裁决）。
+- 结构化回执字段（属 `subagent-structured-receipt`）。
+
+## 待裁决
+
+1. 重启后可发现性要不要付 `protocol +1`（DSH 用父日志 `subagent/catalog` durable 事实，mini 按本 proposal 不用）。
+2. 宿主退出是否补 `drainDescendants` 等价的收尾等待。
+3. 子会话是否装 `SessionStream`（属 1.2，但决定 1.1 的登记形状）。
+4. 旧壳中间态：接受「点开运行中子会话得到 404」，还是把「目录只列 `ended`」并进 1.1。
