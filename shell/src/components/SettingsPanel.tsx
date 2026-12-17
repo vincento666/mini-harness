@@ -6,6 +6,8 @@ import {
   type PermissionState,
 } from "../runtime/attention";
 import { presetByKey } from "../core/provider-presets";
+import { normalizePath } from "../core/workspaces";
+import { desktopBridge } from "../runtime/desktop";
 import { useAppStore } from "../stores/app";
 import Icon, { type IconName } from "./icons";
 import ProviderForm from "./ProviderForm";
@@ -28,36 +30,6 @@ const TABS: Array<["providers" | "defaults" | "approval", string, IconName]> = [
   ["approval", "审批与沙箱", "shield"],
 ];
 
-function Field({
-  id,
-  label,
-  value,
-  onChange,
-  type = "text",
-  placeholder,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  type?: string;
-  placeholder?: string;
-}) {
-  return (
-    <label className="block space-y-1">
-      <span className="text-xs text-fg-muted">{label}</span>
-      <input
-        data-testid={id}
-        type={type}
-        value={value}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-        className="settings-input"
-      />
-    </label>
-  );
-}
-
 function providerTitle(mode: string, preset: string): string {
   return mode === "preset" ? presetByKey(preset).label : "自定义端点";
 }
@@ -71,6 +43,8 @@ export default function SettingsPanel() {
   const useProvider = useAppStore((state) => state.useProvider);
 
   const save = (next: Settings): void => updateSettings(next);
+  /** 桌面壳才有原生目录选择器；浏览器里保留手填（UAT-B2）。 */
+  const picker = desktopBridge();
 
   /** 正在编辑 / 新增的 provider：`"new"` 是新增，`null` 是都收起。 */
   const [editing, setEditing] = useState<string | "new" | null>(null);
@@ -248,18 +222,41 @@ export default function SettingsPanel() {
             <p className="section-desc">新会话默认在这里开工；留空则由宿主自动创建。</p>
           </header>
           <div className="settings-card">
-            <Field
-              id="defaults-workspace"
-              label="默认工作目录"
-              placeholder="留空则自动创建"
-              value={settings.defaults.workspace ?? ""}
-              onChange={(value) => {
-                const defaults = { ...settings.defaults };
-                if (value === "") delete defaults.workspace;
-                else defaults.workspace = value;
-                save({ ...settings, defaults });
-              }}
-            />
+            <label className="block space-y-1">
+              <span className="text-xs text-fg-muted">默认工作目录</span>
+              <div className="flex gap-1">
+                <input
+                  data-testid="defaults-workspace"
+                  type="text"
+                  value={settings.defaults.workspace ?? ""}
+                  placeholder="留空则自动创建"
+                  onChange={(event) => {
+                    const defaults = { ...settings.defaults };
+                    if (event.target.value === "") delete defaults.workspace;
+                    else defaults.workspace = event.target.value;
+                    save({ ...settings, defaults });
+                  }}
+                  className="settings-input min-w-0 flex-1"
+                />
+                {picker === null ? null : (
+                  <button
+                    data-testid="defaults-workspace-pick"
+                    type="button"
+                    className="btn ghost sm shrink-0"
+                    onClick={() => {
+                      void picker.pickDirectory().then((picked) => {
+                        if (picked === null) return;
+                        const path = normalizePath(picked);
+                        if (path === null) return;
+                        save({ ...settings, defaults: { ...settings.defaults, workspace: path } });
+                      });
+                    }}
+                  >
+                    选择目录…
+                  </button>
+                )}
+              </div>
+            </label>
           </div>
 
           <section data-testid="settings-display" className="settings-card space-y-2">

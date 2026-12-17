@@ -75,7 +75,10 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expect(page.getByTestId("todo-item")).toHaveCount(3);
   await expect(page.getByLabel("已完成")).toHaveCount(1);
 
-  // 展开交互总标题：工件卡与工具行都在里面。
+  // 交付物卡片放在总结正文末尾（UAT-B12b）：交互收起时也看得见，不贴轮次事件。
+  await expect(page.getByTestId("artifact-card")).toContainText("报告");
+
+  // 展开交互总标题：工具行在里面（工件卡已不在容器里）。
   await expandInteractions(page);
 
   // 围栏教学卡与工件卡：不出现全局 error-row，也不替换工具卡。
@@ -141,9 +144,9 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expect(page.getByTestId("composer-ended")).toHaveCount(0);
   await expect(page.getByTestId("composer-resume")).toHaveCount(0);
   await expect(page.getByTestId("readonly-badge")).toHaveCount(0);
-  // 工件卡与围栏卡都随所属那一轮收在总标题里：先展开交互再校验。
-  await expandInteractions(page);
+  // 工件卡在总结末尾，收起态也随正文可见；围栏卡仍随所属那一轮收在总标题里。
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
+  await expandInteractions(page);
   await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
   await expandSteps(page);
   await expect(page.getByTestId("fence-card")).toContainText("只能读写会话工作区内的路径");

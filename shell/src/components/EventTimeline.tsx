@@ -67,6 +67,7 @@ export default function EventTimeline({ records, focusSeq }: Props) {
             <button
               data-testid="event-toggle"
               type="button"
+              aria-expanded={open}
               className="flex w-full items-center gap-2 text-left"
               onClick={() => {
                 setExpanded((current) => {
@@ -80,6 +81,20 @@ export default function EventTimeline({ records, focusSeq }: Props) {
               <span className="w-10 shrink-0 text-neutral-500">#{record.seq}</span>
               <span className="shrink-0 text-neutral-300">{record.type}</span>
               <span className="truncate text-neutral-600">{summaryOf(record)}</span>
+              {/* 展开/折叠指示箭头：与画布里的轮次行同一套视觉（UAT-B12a）。 */}
+              <svg
+                aria-hidden="true"
+                data-testid="event-chevron"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                className={`ml-auto size-3 shrink-0 text-neutral-600 transition-transform ${
+                  open ? "rotate-90" : ""
+                }`}
+              >
+                <path d="M6 3l5 5-5 5" />
+              </svg>
             </button>
             {open ? (
               <pre

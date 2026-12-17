@@ -72,6 +72,18 @@ test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与�
   await expect(interaction).toHaveAttribute("data-state", "running", { timeout: 15_000 });
   await expect(interaction.getByTestId("interaction-title")).toHaveText("交互进行中");
 
+  // UAT-B4：运行中手动开合过总标题，收口后仍然自动收起（手动「看一眼」不算定调）。
+  await interaction.getByTestId("interaction-title").click();
+  await expect(interaction.getByTestId("interaction-title")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await interaction.getByTestId("interaction-title").click();
+  await expect(interaction.getByTestId("interaction-title")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+
   // 进行中：总标题展开、逐轮 step 默认折叠，只留一行正在跑的动作。
   const runningTurn = interaction.getByTestId("turn-group").last();
   await expect(runningTurn).toHaveAttribute("data-running", "true");

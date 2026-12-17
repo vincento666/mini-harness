@@ -1,11 +1,12 @@
 import { useAppStore } from "../stores/app";
+import Icon from "./icons";
 
 interface ArtifactCardProps {
   path: string;
   title: string;
 }
 
-/** `present/artifact` 的内联卡：点击展开右栏并切到「工件」页。 */
+/** 交付物卡片：跟在回合总结正文末尾（UAT-B12b），点击开右栏「工件」页。 */
 export default function ArtifactCard({ path, title }: ArtifactCardProps) {
   const openRightRail = useAppStore((state) => state.openRightRail);
   const setActiveArtifact = useAppStore((state) => state.setActiveArtifact);
@@ -19,10 +20,18 @@ export default function ArtifactCard({ path, title }: ArtifactCardProps) {
         setActiveArtifact({ path, title });
         openRightRail("artifact");
       }}
-      className="flex w-full flex-col items-start gap-1 rounded border border-line-strong bg-surface-raised px-3 py-2 text-left text-xs hover:border-neutral-500"
+      className="artifact-card"
     >
-      <span className="font-medium text-neutral-200">{title}</span>
-      <span className="text-neutral-500">{path}</span>
+      <span className="artifact-icon" aria-hidden="true">
+        <Icon name="file" size={18} />
+      </span>
+      <span className="artifact-main">
+        <span className="artifact-title">{title}</span>
+        <span className="artifact-path">{path}</span>
+      </span>
+      <span className="artifact-open" aria-hidden="true">
+        查看
+      </span>
     </button>
   );
 }

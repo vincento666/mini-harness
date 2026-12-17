@@ -115,6 +115,14 @@ describe("InteractionGroup 指标与状态", () => {
     expect(screen.getByTestId("interaction-metric-elapsed")).toHaveTextContent("9s");
   });
 
+  it("进行中挂共享扫光时钟，结束后不挂（UAT-B3）", () => {
+    const { rerender } = render(<Harness item={view({ running: true, stopReason: null })} />);
+    expect(screen.getByTestId("interaction-group").className).toContain("sweep-host");
+
+    rerender(<Harness item={view()} />);
+    expect(screen.getByTestId("interaction-group").className).not.toContain("sweep-host");
+  });
+
   it("进行中与中断各自有自己的状态字", () => {
     const { rerender } = render(<Harness item={view({ running: true, stopReason: null })} />);
     expect(screen.getByTestId("interaction-title")).toHaveTextContent("交互进行中");

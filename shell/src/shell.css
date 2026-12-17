@@ -993,9 +993,19 @@ a {
   max-width: 100%;
 }
 
-/* 轮次标题承载「相位」：静态主题副色 + 系统主题图标，不再扫光；流光只留给动作行。 */
+/* 轮次标题承载「相位」：执行中跟着共享时钟扫光（UAT-B3），结束态回到静态副色。 */
 .turn[data-state="running"] .turn-title {
-  color: var(--brand-kapok);
+  background-image: linear-gradient(
+    90deg,
+    rgb(var(--label-tertiary)),
+    rgb(var(--label-primary)) 50%,
+    rgb(var(--label-tertiary))
+  );
+  background-size: 200% 100%;
+  background-position: var(--sweep-phase) 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
   font-weight: 600;
 }
 
@@ -1169,8 +1179,19 @@ a {
   outline-offset: 2px;
 }
 
+/* 正在执行的那一步标题：与轮标题共用同一时钟扫光（UAT-B3）。 */
 .sgroup[data-state="running"] .sgroup-title {
-  color: var(--brand-kapok);
+  background-image: linear-gradient(
+    90deg,
+    rgb(var(--label-tertiary)),
+    rgb(var(--label-primary)) 50%,
+    rgb(var(--label-tertiary))
+  );
+  background-size: 200% 100%;
+  background-position: var(--sweep-phase) 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
   font-weight: 600;
 }
 
@@ -1265,8 +1286,19 @@ a {
   outline-offset: 2px;
 }
 
+/* 交互总标题在跑：同一时钟扫光（UAT-B3），结束后回到静态主色。 */
 .interaction[data-state="running"] .interaction-title {
-  color: var(--brand-kapok);
+  background-image: linear-gradient(
+    90deg,
+    rgb(var(--label-secondary)),
+    rgb(var(--label-primary)) 50%,
+    rgb(var(--label-secondary))
+  );
+  background-size: 200% 100%;
+  background-position: var(--sweep-phase) 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .interaction[data-state="interrupted"] .interaction-title {
@@ -1307,6 +1339,77 @@ a {
 .interaction.is-open .interaction-body {
   display: block;
   animation: fade-in 140ms var(--ease-standard);
+}
+
+/* 交付物卡片：总结正文末尾的一张独立卡片，比过程行更显眼（UAT-B12b）。 */
+.artifact-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 0.5px solid var(--border-l3);
+  background: rgb(var(--surface-raised));
+  text-align: left;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard);
+}
+
+.artifact-card:hover {
+  border-color: var(--border-l4);
+  background: rgb(var(--surface-hover));
+}
+
+.artifact-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--brand-kapok);
+  background: var(--brand-wash);
+}
+
+.artifact-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.artifact-title {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: rgb(var(--label-primary));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-open {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+  color: rgb(var(--label-tertiary));
+}
+
+.artifact-card:hover .artifact-open {
+  color: rgb(var(--label-primary));
 }
 
 .step {
@@ -1517,6 +1620,7 @@ a {
   box-shadow: 0 0 0 0.5px var(--border-l4), 0 4px 16px rgba(0, 0, 0, 0.05);
 }
 
+/* 上边框发丝线：idle 只有静态细线（UAT-B5），任务执行中才跑流光。 */
 .composer-card::before {
   content: "";
   position: absolute;
@@ -1525,6 +1629,10 @@ a {
   top: 0;
   height: 1px;
   pointer-events: none;
+  background: var(--border-l2);
+}
+
+.composer-card[data-running="true"]::before {
   background: linear-gradient(
     90deg,
     transparent 0%,
@@ -1536,7 +1644,8 @@ a {
     transparent 100%
   );
   background-size: 180% 100%;
-  animation: brand-flow 7s ease-in-out infinite alternate;
+  /* 原型 7s 的 1.5x：4.6s，左右摆动同频加快。 */
+  animation: brand-flow 4.6s ease-in-out infinite alternate;
 }
 
 .composer-input {
@@ -2840,8 +2949,18 @@ a {
     color: rgb(var(--fg-muted));
   }
 
-  .composer-card::before {
+  /* 执行中的相位/动作标题退回静态文字（UAT-B3）。 */
+  .turn[data-state="running"] .turn-title,
+  .sgroup[data-state="running"] .sgroup-title,
+  .interaction[data-state="running"] .interaction-title {
+    background-image: none;
+    color: rgb(var(--label-secondary));
+  }
+
+  .composer-card::before,
+  .composer-card[data-running="true"]::before {
     background: var(--border-l2);
+    animation: none;
   }
 }
 

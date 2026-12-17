@@ -207,11 +207,11 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
     "color",
   ]);
   expect(phaseStyle["animation-name"]).toBe("none");
+  // 相位标题也消费共享时钟扫光（UAT-B3）：自身不声明 animation，只吃继承的 --sweep-phase。
   expect(
     `${phaseStyle["background-clip"]}${phaseStyle["-webkit-background-clip"]}`,
-  ).not.toContain("text");
-  // 相位用静态主题副色（暗色主题 #c8553d），不参与扫光。
-  expect(phaseStyle["color"]).toBe("rgb(200, 85, 61)");
+  ).toContain("text");
+  expect(phaseStyle["color"]).toBe("rgba(0, 0, 0, 0)");
 
   // 图标不跟着标题扫，自身不挂 animation。
   const icon = group.getByTestId("turn-group-icon");
@@ -263,8 +263,11 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
     .poll(async () => (await computed(shimmer, ["background-image"]))["background-image"])
     .toBe("none");
   expect((await computed(shimmer, ["color"]))["color"]).toBe(await token(page, "--fg-muted"));
-  // 相位标题不受动效开关影响：仍是静态主题副色。
-  expect((await computed(title, ["color"]))["color"]).toBe("rgb(200, 85, 61)");
+  // 相位标题跟着退回静态文字（UAT-B3），不再透出扫光渐变。
+  await expect
+    .poll(async () => (await computed(title, ["background-image"]))["background-image"])
+    .toBe("none");
+  expect((await computed(title, ["color"]))["color"]).toBe(await token(page, "--fg-secondary"));
   await expect(group.getByTestId("turn-group-meta")).toContainText("···");
 
   await page.emulateMedia({ reducedMotion: "no-preference" });

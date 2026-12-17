@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { modelOptions } from "../core/model-menu";
+import { modelOptions, providerOptions } from "../core/model-menu";
 import {
   currentPermission,
   modeOf,
@@ -10,7 +10,8 @@ import {
 import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { derivePhase } from "../core/phases";
 import { currentSelection } from "../core/session-view";
-import { PRESET_AXES, type Preset } from "../core/workspaces";
+import { normalizePath, PRESET_AXES, type Preset } from "../core/workspaces";
+import { desktopBridge } from "../runtime/desktop";
 import { useAppStore } from "../stores/app";
 import Dialog from "./Dialog";
 import Icon, { type IconName } from "./icons";
@@ -25,6 +26,11 @@ const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
 ];
 
 const FULL_REASON = "完全访问未开放，需要服务端开启相应权限";
+
+/** 工作区 chip 的文字：优先用分组标题，没有标题就用目录名。 */
+function baseNameOf(path: string): string {
+  return path.split("/").filter((segment) => segment !== "").at(-1) ?? path;
+}
 
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
@@ -64,10 +70,17 @@ export default function Composer() {
   const permissionSwitch = useAppStore((state) => state.permissionSwitch);
   const permissionError = useAppStore((state) => state.permissionError);
   const switchPermission = useAppStore((state) => state.switchPermission);
+  const workspaces = useAppStore((state) => state.workspaceState.workspaces);
+  const providers = useAppStore((state) => state.providers);
+  const selectedWorkspaceId = useAppStore((state) => state.selectedWorkspaceId);
+  const selectWorkspace = useAppStore((state) => state.selectWorkspace);
+  const createWorkspace = useAppStore((state) => state.createWorkspace);
+  /** 桌面壳才有原生目录选择器；浏览器里这个菜单项不出现。 */
+  const picker = desktopBridge();
 
   const [value, setValue] = useState(draft?.text ?? "");
   const [menu, setMenu] = useState<{
-    kind: "model" | "permission" | "more";
+    kind: "model" | "permission" | "more" | "workspace";
     anchor: DOMRect;
   } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -77,6 +90,7 @@ export default function Composer() {
   const modelOpen = menu?.kind === "model";
   const permissionOpen = menu?.kind === "permission";
   const moreOpen = menu?.kind === "more";
+  const workspaceOpen = menu?.kind === "workspace";
   const [activeCommand, setActiveCommand] = useState(0);
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -144,7 +158,48 @@ export default function Composer() {
       : shownModel.model === null
         ? shownModel.provider
         : `${shownModel.provider}/${shownModel.model}`;
-  const options = useMemo(() => modelOptions(settings.profiles), [settings.profiles]);
+  const options = useMemo(
+    () => [...providerOptions(providers), ...modelOptions(settings.profiles)],
+    [providers, settings.profiles],
+  );
+  const hasModelOptions = providers.length > 0 || settings.profiles.length > 0;
+
+  // 工作区：会话工作区在宿主建会话时固定，composer 的切换只决定下一段会话落在哪。
+  const sessionWorkspacePath = normalizePath(sessionEntry?.workspace ?? "");
+  const sessionWorkspace =
+    workspaces.find((item) => normalizePath(item.path) === sessionWorkspacePath) ?? null;
+  const targetWorkspace = workspaces.find((item) => item.id === selectedWorkspaceId) ?? null;
+  const workspaceLabel =
+    currentSessionId !== null
+      ? (sessionWorkspace?.title.trim() || baseNameOf(sessionWorkspacePath ?? "") || "未分组")
+      : targetWorkspace === null
+        ? "默认目录"
+        : targetWorkspace.title.trim() || baseNameOf(targetWorkspace.path);
+
+  async function pickWorkspace(id: string | null) {
+    setMenu(null);
+    if (currentSessionId === null) {
+      selectWorkspace(id);
+      return;
+    }
+    const path =
+      id === null
+        ? null
+        : normalizePath(workspaces.find((item) => item.id === id)?.path ?? "");
+    selectWorkspace(id);
+    // 同一个工作区只改默认落点，不必新开一个会话。
+    if (path === null ? sessionWorkspacePath === null : path === sessionWorkspacePath) return;
+    await createSessionInWorkspace(id);
+  }
+
+  async function pickWorkspaceDirectory() {
+    if (picker === null) return;
+    const picked = await picker.pickDirectory();
+    if (picked === null) return;
+    const path = normalizePath(picked);
+    if (path === null) return;
+    await pickWorkspace(createWorkspace({ path, title: "" }));
+  }
 
   // 当前权限来自 durable 记录；已受理未落地的那一条盖在上面并标「待生效」。
   const appliedPermission = currentPermission(projection.records);
@@ -237,7 +292,8 @@ export default function Composer() {
     // 门户占位：没有会话时回车先建一个（走「新建会话」同一条链路），再把这条消息发出去。
     if (currentSessionId === null) {
       if (text.startsWith("/")) return;
-      const created = await createSessionInWorkspace(null, text);
+      // 门户里选的工作区就是这条新会话的落点。
+      const created = await createSessionInWorkspace(selectedWorkspaceId, text);
       if (!created) return;
       const result = await useAppStore.getState().sendMessage(text);
       if (result === "sent" || result === "queued") clearDraft();
@@ -484,7 +540,11 @@ export default function Composer() {
         )
       ) : null}
 
-      <div data-testid="composer-card" className="composer-card gap-3 rounded-panel bg-bubble">
+      <div
+        data-testid="composer-card"
+        data-running={running ? "true" : undefined}
+        className="composer-card gap-3 rounded-panel bg-bubble"
+      >
         {attachments.length === 0 ? null : (
           <div className="attach-row" data-testid="composer-attachments">
             {attachments.map((name, index) => (
@@ -622,6 +682,27 @@ export default function Composer() {
               }}
             >
               <Icon name="plus" size={17} />
+            </button>
+            <button
+              data-testid="workspace-select"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={workspaceOpen}
+              aria-label={`工作区：${workspaceLabel}`}
+              title={sessionWorkspacePath ?? targetWorkspace?.path ?? "宿主默认目录"}
+              className="chip"
+              onClick={(event) => {
+                const anchor = event.currentTarget.getBoundingClientRect();
+                setMenu((current) =>
+                  current?.kind === "workspace" ? null : { kind: "workspace", anchor },
+                );
+              }}
+            >
+              <Icon name="folder" size={16} />
+              <span data-testid="workspace-label" className="chip-label">
+                {workspaceLabel}
+              </span>
+              <Icon name="chevron" size={12} className="chev text-fg-muted" />
             </button>
           </div>
           <div className="tools-right">
@@ -787,6 +868,78 @@ export default function Composer() {
           </Popover>
         ) : null}
 
+        {workspaceOpen && menu !== null ? (
+          <Popover
+            anchor={menu.anchor}
+            placement="above"
+            testId="workspace-menu"
+            onClose={() => setMenu(null)}
+          >
+            <div className="menu-label">
+              <span>工作区</span>
+              <span className="menu-hint">
+                {currentSessionId === null ? "下一条消息" : "切换会新开会话"}
+              </span>
+            </div>
+            <button
+              role="menuitem"
+              type="button"
+              data-testid="workspace-option-ungrouped"
+              data-active={selectedWorkspaceId === null}
+              className={`menu-item${selectedWorkspaceId === null ? " selected" : ""}`}
+              onClick={() => void pickWorkspace(null)}
+            >
+              <Icon name="folder" size={15} />
+              <span className="grow">未分组</span>
+              <span className="menu-detail">宿主默认目录</span>
+              <span className="check">
+                <Icon name="check" size={13} />
+              </span>
+            </button>
+            {workspaces.map((item) => {
+              const active =
+                currentSessionId === null
+                  ? selectedWorkspaceId === item.id
+                  : sessionWorkspace?.id === item.id;
+              const label = item.title.trim() || baseNameOf(item.path);
+              return (
+                <button
+                  key={item.id}
+                  role="menuitem"
+                  type="button"
+                  data-testid="workspace-option"
+                  data-id={item.id}
+                  data-active={active}
+                  className={`menu-item${active ? " selected" : ""}`}
+                  onClick={() => void pickWorkspace(item.id)}
+                >
+                  <Icon name="folder" size={15} />
+                  <span className="grow">{label}</span>
+                  <span className="menu-detail">{item.path}</span>
+                  <span className="check">
+                    <Icon name="check" size={13} />
+                  </span>
+                </button>
+              );
+            })}
+            {picker === null ? null : (
+              <>
+                <div className="menu-sep" />
+                <button
+                  role="menuitem"
+                  type="button"
+                  data-testid="workspace-pick"
+                  className="menu-item"
+                  onClick={() => void pickWorkspaceDirectory()}
+                >
+                  <Icon name="folder-plus" size={15} />
+                  <span className="grow">选择目录…</span>
+                </button>
+              </>
+            )}
+          </Popover>
+        ) : null}
+
         {permissionOpen && menu !== null ? (
           <Popover
             anchor={menu.anchor}
@@ -841,22 +994,27 @@ export default function Composer() {
             <div className="menu-label">
               <span>模型服务</span>
               <span className="menu-hint">
-                {settings.profiles.length === 0 ? "未配置" : shownModel?.provider ?? "默认"}
+                {hasModelOptions ? (shownModel?.provider ?? "默认") : "未配置"}
               </span>
             </div>
-            {settings.profiles.length === 0 ? (
+            {hasModelOptions ? null : (
               <div className="px-2 py-1 text-xs">
                 <p data-testid="model-current" className="text-fg-secondary">
                   {modelLabel}
                 </p>
                 <p className="text-fg-muted">到设置里配置模型服务</p>
               </div>
-            ) : null}
+            )}
             {options.map((option) => {
+              // provider + model 相同还不够：同名模型在不同端点上不是同一个选择。
+              const sameEndpoint =
+                option.body.base_url === undefined ||
+                option.body.base_url === (shownModel?.base_url ?? null);
               const active =
                 shownModel !== null &&
                 option.body.provider === shownModel.provider &&
-                (option.body.model ?? null) === shownModel.model;
+                (option.body.model ?? null) === shownModel.model &&
+                sameEndpoint;
               return (
                 <button
                   key={option.key}

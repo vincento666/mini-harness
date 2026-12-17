@@ -297,6 +297,43 @@ describe("segmentInteractions 排序与归属", () => {
     expect(hasFinalSummary(view({ stopReason: "ABORTED" }))).toBe(false);
     expect(hasFinalSummary(view({ running: true, stopReason: null }))).toBe(false);
   });
+
+  it("交付物卡片跟到总结正文末尾，不在过程区里（UAT-B12b）", () => {
+    const artifact: CanvasEntry = {
+      kind: "row",
+      row: { kind: "artifact", path: "out/report.md", title: "报告", seq: 4 },
+    };
+    const entries = [
+      messageEntry("user", 1),
+      turnEntry(1, 2),
+      messageEntry("assistant", 3),
+      artifact,
+      messageEntry("assistant", 5),
+    ];
+    const [segment] = segmentInteractions(entries, [view({ startSeq: 0, endSeq: 5 })]);
+    expect(segment.body.some((entry) => entry.kind === "row" && entry.row.kind === "artifact")).toBe(
+      false,
+    );
+    const order = segment.after.map((entry) =>
+      entry.kind === "row" ? entry.row.kind : entry.kind,
+    );
+    // 卡片排在最终总结之后，不插在过程正文里。
+    expect(order).toEqual(["message", "artifact"]);
+  });
+
+  it("卡片排在末段正文之后时仍认得出最终总结", () => {
+    const entries = [
+      messageEntry("user", 1),
+      turnEntry(1, 2),
+      messageEntry("assistant", 3),
+      { kind: "row", row: { kind: "artifact", path: "a.md", title: "a", seq: 4 } } as CanvasEntry,
+    ];
+    const [segment] = segmentInteractions(entries, [view({ startSeq: 0, endSeq: 4 })]);
+    expect(segment.after.map((entry) => (entry.kind === "row" ? entry.row.kind : entry.kind))).toEqual(
+      ["message", "artifact"],
+    );
+    expect(segment.body).toHaveLength(1);
+  });
 });
 
 describe("deriveInteractions 中断", () => {
