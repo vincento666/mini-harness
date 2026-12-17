@@ -701,17 +701,16 @@ a {
   margin: 0 auto;
 }
 
-/* 主会话区标题条：置顶、只留标题；工作区等小字贴在标题右侧同一基线，不再另起一行。 */
+/* 主会话区标题条：按 dsh 置顶，标题 17/26 600；工作区等小字贴标题右侧同一基线。 */
 .session-head {
   position: sticky;
   top: 0;
   z-index: 5;
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  padding: 14px 0 10px;
+  gap: 12px;
+  padding: 12px 0 8px;
   background: rgb(var(--bg-base));
-  border-bottom: 0.5px solid var(--border-l1);
 }
 
 .session-title {
@@ -720,8 +719,8 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 16px;
-  line-height: 23px;
+  font-size: 17px;
+  line-height: 26px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: rgb(var(--label-primary));
@@ -771,8 +770,52 @@ a {
   padding: 4px 0 0;
 }
 
+/* 会话视图切换：按 dsh 的文字 tab + 底部下划线，不用胶囊/分段底色。 */
 .canvas-tabs {
-  margin: 6px 0 10px;
+  display: flex;
+  align-items: stretch;
+  gap: 24px;
+  height: 38px;
+  margin: 0 0 14px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border-bottom: 0.5px solid var(--border-l1);
+}
+
+.canvas-tabs .segment {
+  position: relative;
+  height: 38px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgb(var(--label-secondary));
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.canvas-tabs .segment:hover {
+  background: transparent;
+  color: rgb(var(--label-primary));
+}
+
+.canvas-tabs .segment.active {
+  background: transparent;
+  color: var(--brand-kapok);
+  box-shadow: none;
+}
+
+.canvas-tabs .segment.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.5px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--brand-kapok);
 }
 
 .status {
