@@ -1,0 +1,65 @@
+# 桌面分发（spike）：复用 scripts/portable 的运行时与启停脚本，只额外套一层 Electron 壳。
+# 形状对齐 DSH：Windows 只出 NSIS、macOS 出 dmg + zip、Linux 出 AppImage。
+appId: com.minihns.desktop
+productName: mini-harness
+copyright: Copyright © 2026 mini-harness
+
+directories:
+  output: release
+
+files:
+  - src/**/*
+  - package.json
+
+# 便携包整棵树（bin|runtime + lib + ui + start/stop）作为普通文件随包携带；
+# 首次启动时由壳复制到 userData 再运行（AppImage 是只读挂载）。
+extraResources:
+  - from: build/runtime
+    to: runtime
+
+# 未签名内测：产物名固定带 unsigned，避免和将来签名的产物混用。
+artifactName: mini-harness-${version}-${os}-${arch}-unsigned.${ext}
+
+win:
+  target:
+    - nsis
+    # portable 单文件 exe：下载即用、不写安装目录；与自动更新互斥（ADR-0068 记的代价）。
+    - portable
+  forceCodeSigning: false
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  differentialPackage: false
+  artifactName: mini-harness-${version}-win-${arch}-setup-unsigned.${ext}
+
+portable:
+  artifactName: mini-harness-${version}-win-${arch}-portable-unsigned.${ext}
+
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.developer-tools
+  # 关掉签名：不查找证书、不公证。嵌套的 Python 运行时已在 build.sh 里逐文件 ad-hoc 签名，
+  # 足以让 arm64 二进制在本机执行；首次打开仍会被 Gatekeeper 拦（内测预期行为）。
+  identity: null
+  notarize: false
+  hardenedRuntime: false
+
+linux:
+  category: Development
+  target:
+    - AppImage
+    - deb
+
+appImage:
+  artifactName: mini-harness-${version}-linux-${arch}-unsigned.${ext}
+
+deb:
+  artifactName: mini-harness-${version}-linux-${arch}-unsigned.${ext}
+
+# 自动更新留空：先有签名与发布宿主再打开（ADR-0068）。
+publish: null

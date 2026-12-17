@@ -59,7 +59,11 @@ describe("状态扫光样式（共享时钟）", () => {
     expect(css).toMatch(
       /@property\s+--sweep-phase\s*\{[^}]*syntax:\s*"<percentage>";[^}]*inherits:\s*true;[^}]*initial-value:\s*100%;/,
     );
-    expect(ruleBody(".sweep-host")).toMatch(/animation:\s*sweep-phase\s+1\.6s\s+linear\s+infinite/);
+    expect(ruleBody(".sweep-host")).toMatch(
+      /animation:\s*sweep-phase\s+var\(--motion-sweep\)\s+linear\s+infinite/,
+    );
+    // 时长本身收在 token 层，时钟仍是 1.6s（改时长只改 index.css 一处）。
+    expect(css).toMatch(/--motion-sweep:\s*1\.6s;/);
     expect(css).toMatch(
       /@keyframes\s+sweep-phase\s*\{\s*from\s*\{\s*--sweep-phase:\s*100%;\s*\}\s*to\s*\{\s*--sweep-phase:\s*-100%;\s*\}\s*\}/,
     );

@@ -25,16 +25,19 @@ interface ReasoningRowProps {
   running: boolean;
   seq: number;
   nowMs: number;
+  /** 是否是最新正在执行的动作行：只有它带流光。 */
+  live?: boolean;
 }
 
 /**
  * 思考行三段式：流式跟随最新非空行，展开后停止跟随，定稿后回到首行摘要。
  * 运行中标题带客户端计时（锚在首次见到该行时），图标是木棉。
  */
-export default function ReasoningRow({ text, running, seq, nowMs }: ReasoningRowProps) {
+export default function ReasoningRow({ text, running, seq, nowMs, live }: ReasoningRowProps) {
   const [expanded, setExpanded] = useState(false);
   const summaryRef = useRef<HTMLSpanElement>(null);
   const elapsed = usePhaseClock(`reasoning:${seq}`, nowMs);
+  const shimmer = live ?? running;
 
   const summary = running && !expanded ? latestLine(text) : firstLine(text);
 
@@ -49,6 +52,8 @@ export default function ReasoningRow({ text, running, seq, nowMs }: ReasoningRow
       testId="reasoning-row"
       data={{ running, seq }}
       icon={<KapokIcon running={running} />}
+      iconKind="reasoning"
+      live={running}
       toggleLabel={expanded ? "收起思考过程" : "展开思考过程"}
       expanded={expanded}
       onToggle={() => setExpanded((value) => !value)}
@@ -57,7 +62,7 @@ export default function ReasoningRow({ text, running, seq, nowMs }: ReasoningRow
           <span
             data-testid="reasoning-row-title"
             aria-live="polite"
-            className={running ? "status-shimmer" : "text-fg-muted"}
+            className={shimmer ? "status-shimmer" : "text-fg-muted"}
           >
             {running ? "正在思考" : "已深度思考"}
           </span>

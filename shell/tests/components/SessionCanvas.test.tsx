@@ -121,15 +121,17 @@ describe("SessionCanvas", () => {
     render(<SessionCanvas />);
   }
 
-  it("轮尾父行默认折叠，消息与回答仍在原处", () => {
+  it("轮首父行默认折叠，消息与回答仍在原处", () => {
     const records = round();
     mount(records);
 
     const rows = screen.getAllByTestId(
       /^(turn-group|message-row|tool-row|reasoning-row|fence-card)$/,
     );
-    expect(rows[rows.length - 1]).toHaveAttribute("data-testid", "turn-group");
-    expect(rows[rows.length - 1]).toHaveAttribute("data-running", "false");
+    // 用户消息与助手正文同级，轮次头只承载思考与工具步骤，因此排在用户消息之后。
+    expect(rows[0]).toHaveAttribute("data-testid", "message-row");
+    expect(rows[1]).toHaveAttribute("data-testid", "turn-group");
+    expect(rows[1]).toHaveAttribute("data-running", "false");
     expect(screen.getByTestId("turn-group-title")).toHaveTextContent("已执行命令");
     expect(screen.getAllByTestId("message-row")).toHaveLength(2);
     expect(screen.queryByTestId("tool-row")).toBeNull();
@@ -186,7 +188,7 @@ describe("SessionCanvas", () => {
     // 会话级任务头与独立状态行已退役：改名保留也会在这里红。
     expect(screen.queryByTestId("task-summary")).toBeNull();
     expect(screen.queryByTestId("status-row")).toBeNull();
-    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在思考");
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("执行中");
   });
 
   it("三轮各一个父行，不复用会话级任务头", () => {
@@ -230,7 +232,7 @@ describe("SessionCanvas", () => {
     const hint = screen.getByTestId("status-hint");
     expect(hint.className).toContain("text-fg-muted");
     expect(hint.className).not.toContain("text-amber");
-    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在等待模型响应");
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("执行中");
 
     fireEvent.click(
       screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
@@ -251,9 +253,9 @@ describe("SessionCanvas", () => {
       screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
     );
 
-    // 调试码用中性对调配色，两主题都保持高对比。
+    // 调试码用中性对调配色，两主题都保持高对比（语义 token `fg` 两主题都等于 n-100）。
     expect(screen.getByTestId("fence-code")).toHaveTextContent("WRITE_WITHOUT_READ");
-    expect(screen.getByTestId("fence-code")).toHaveClass("text-neutral-100");
+    expect(screen.getByTestId("fence-code")).toHaveClass("text-fg");
     // 教学元素保留卡片：本轮只给过程行与单行状态去边框。
     expect(screen.getByTestId("fence-card").className).toContain("border");
   });
@@ -292,12 +294,12 @@ describe("SessionCanvas", () => {
     // 助手正文直接排在画布上：无底、无边框、无圆角。
     expect(assistant?.className).not.toMatch(/\bbg-/);
     expect(assistant?.className).not.toMatch(/\bborder\b|\brounded\b/);
-    // 用户消息仍用单一底色块区分说话人。
-    expect(user?.className).toContain("bg-surface-raised");
-    expect(user?.className).toContain("rounded-xl");
-    expect(user?.className).toContain("px-4");
-    expect(user?.className).toContain("py-2.5");
-    expect(user?.className).not.toContain("rounded-md");
+    // 用户消息仍用单一底色块区分说话人（气泡在行内，圆角 20、内边距 8/12）。
+    expect(user?.className).toContain("msg-row user");
+    const bubble = user?.querySelector(".bubble");
+    expect(bubble).not.toBeNull();
+    expect(bubble?.className).toContain("bubble");
+    expect(bubble?.className).not.toContain("rounded-md");
 
     fireEvent.click(
       screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
