@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { ensureRuntime, installedRuntimeDir, readWebToken, scriptPath, RUNTIME_MARKER } from '../src/runtime.mjs'
+import { ensureRuntime, homeDataDir, installedRuntimeDir, readWebToken, scriptPath, RUNTIME_MARKER } from '../src/runtime.mjs'
 
 function makeSource() {
   const root = mkdtempSync(join(tmpdir(), 'minihns-src-'))
@@ -24,6 +24,10 @@ test('安装位置按版本分目录', () => {
 test('起停脚本按平台取名', () => {
   assert.equal(scriptPath('/pkg', 'win32', 'start'), join('/pkg', 'start.cmd'))
   assert.equal(scriptPath('/pkg', 'linux', 'stop'), join('/pkg', 'stop.sh'))
+})
+
+test('会话数据落用户主目录的 .mini-harness，不落版本目录', () => {
+  assert.equal(homeDataDir('/home/u'), join('/home/u', '.mini-harness'))
 })
 
 test('ensureRuntime 拷贝整棵树并写标记，第二次直接复用', () => {

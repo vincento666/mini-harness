@@ -13,10 +13,11 @@ if not defined MINIHNS_HOST_PORT set "MINIHNS_HOST_PORT=19410"
 if not defined MINIHNS_WEB_PORT set "MINIHNS_WEB_PORT=19420"
 set "BIND_HOST=127.0.0.1"
 set "PYTHONPATH=%ROOT%\runtime\Lib\site-packages"
-set "MINIHNS_HOME=%ROOT%\data"
+rem 会话与 workspace 的落点：桌面壳用 MINIHNS_HOME 指到用户主目录；没给时仍落包内 data\。
+if not defined MINIHNS_HOME set "MINIHNS_HOME=%ROOT%\data"
 if not exist "%ROOT%\config" mkdir "%ROOT%\config"
 if not exist "%ROOT%\run" mkdir "%ROOT%\run"
-if not exist "%ROOT%\data" mkdir "%ROOT%\data"
+if not exist "%MINIHNS_HOME%" mkdir "%MINIHNS_HOME%"
 
 if not exist "%ROOT%\config\web-token" (
     "%PYTHON_BIN%" -c "import secrets; print(secrets.token_urlsafe(32))" > "%ROOT%\config\web-token"
@@ -42,7 +43,7 @@ if exist "%ROOT%\run\web.pid" if exist "%ROOT%\run\host.pid" (
 where pwsh >nul 2>nul && set "PS=pwsh" || set "PS=powershell"
 %PS% -NoProfile -ExecutionPolicy Bypass -Command ^
   "$env:MINIHNS_HOST_TOKEN='%HOST_TOKEN%'; $env:MINIHNS_HOME='%MINIHNS_HOME%';" ^
-  "$p = Start-Process -FilePath '%PYTHON_BIN%' -ArgumentList '-m','mini_harness.cli.main','host','--http','--host','%BIND_HOST%','--port','%MINIHNS_HOST_PORT%','--session-dir','%ROOT%\data\sessions' -RedirectStandardOutput '%ROOT%\run\host.log' -RedirectStandardError '%ROOT%\run\host.err.log' -WindowStyle Hidden -PassThru;" ^
+  "$p = Start-Process -FilePath '%PYTHON_BIN%' -ArgumentList '-m','mini_harness.cli.main','host','--http','--host','%BIND_HOST%','--port','%MINIHNS_HOST_PORT%','--session-dir','%MINIHNS_HOME%\sessions' -RedirectStandardOutput '%ROOT%\run\host.log' -RedirectStandardError '%ROOT%\run\host.err.log' -WindowStyle Hidden -PassThru;" ^
   "Set-Content -Path '%ROOT%\run\host.pid' -Value $p.Id"
 %PS% -NoProfile -ExecutionPolicy Bypass -Command ^
   "$env:MINIHNS_WEB_TOKEN='%WEB_TOKEN%'; $env:MINIHNS_HOST_TOKEN='%HOST_TOKEN%'; $env:MINIHNS_HOME='%MINIHNS_HOME%';" ^

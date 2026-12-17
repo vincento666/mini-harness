@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { bundledRuntimeDir, ensureRuntime } from './runtime.mjs'
+import { bundledRuntimeDir, ensureRuntime, homeDataDir } from './runtime.mjs'
 import { probeEndpoints, startPortable } from './supervisor.mjs'
 import { createUpdater } from './updater.mjs'
 import { githubLatestFeedUrl, normalizeFeedUrl, parseAppUpdateYml } from './updater-core.mjs'
@@ -67,6 +67,14 @@ function prepareRuntime() {
     userData,
     version: app.getVersion(),
   })
+}
+
+/**
+ * 起服务用的环境：会话与 workspace 放 `~/.mini-harness`（A6），而不是安装目录下的 data/。
+ * 令牌与 pidfile 仍留在 runtime 的 config/run，跟版本目录一起换。
+ */
+function serviceEnv() {
+  return { ...process.env, MINIHNS_HOME: homeDataDir(app.getPath('home')) }
 }
 
 /**
@@ -184,7 +192,7 @@ function wireIpc() {
 
 async function runSmoke(resultPath = process.env.MINIHNS_SMOKE_RESULT) {
   const root = prepareRuntime()
-  const started = await startPortable({ root, env: process.env })
+  const started = await startPortable({ root, env: serviceEnv() })
   try {
     const probe = await probeEndpoints({ webUrl: started.webUrl, token: started.token })
     shellLog(`smoke: root=${root}`)
@@ -284,7 +292,7 @@ async function runUpdateE2E(config) {
 
 async function openWindow() {
   const root = prepareRuntime()
-  services = await startPortable({ root, env: process.env })
+  services = await startPortable({ root, env: serviceEnv() })
 
   const window = new BrowserWindow({
     width: 1280,

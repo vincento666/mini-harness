@@ -28,6 +28,14 @@ export function scriptPath(root, platform, action) {
 }
 
 /**
+ * 会话、workspace 与技能/记忆的落点：用户主目录下的 `~/.mini-harness`。
+ * 不放安装目录里的 `runtime/<version>/data`——升级换版本目录时数据会跟着丢。
+ */
+export function homeDataDir(home) {
+  return join(home, '.mini-harness')
+}
+
+/**
  * 幂等安装：有标记文件就直接复用；否则拷到临时目录、写标记、再原子改名。
  * 拷完才改名，避免中途失败留下半套运行时被当成可用。
  */

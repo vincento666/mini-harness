@@ -6,7 +6,9 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 CONFIG_DIR="$ROOT/config"
 RUN_DIR="$ROOT/run"
-DATA_DIR="$ROOT/data"
+# 会话与 workspace 的落点：调用方（桌面壳）可用 MINIHNS_HOME 指到用户主目录；
+# 没给时仍落在包内 data/，直接跑便携包的老行为不变。
+DATA_DIR=${MINIHNS_HOME:-$ROOT/data}
 BIND_HOST=127.0.0.1
 # 端口可配，默认沿用仓库里的默认值（host 19410 / web 19420）。
 HOST_PORT=${MINIHNS_HOST_PORT:-19410}
@@ -39,7 +41,7 @@ export PYTHONNOUSERSITE=1
 export LD_LIBRARY_PATH="$ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # macOS 不认 LD_LIBRARY_PATH；PBS 的 @rpath 兜底。
 export DYLD_LIBRARY_PATH="$ROOT/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
-# 会话日志、workspace 都落在包内 data/，不写用户主目录。
+# 会话日志、workspace 都落在 DATA_DIR（默认包内 data/，桌面壳指到 ~/.mini-harness）。
 export MINIHNS_HOME="$DATA_DIR"
 
 umask 077
