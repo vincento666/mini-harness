@@ -127,8 +127,16 @@ goal 续轮注入的 `user/message`（`source.kind == "goal"`）MUST NOT 渲染�
 - **WHEN** 回放一个 `source.kind == "goal"`、`round == 1`、`max_rounds == 1` 的轮次
 - **THEN** 画布出现 `[目标轮 1/1]` 分隔线，不出现用户气泡，也不出现 `[轮 1/1]`
 
-## MODIFIED Requirements
+### Requirement: 流式正文按帧合批且不依赖 rAF 回调
 
+壳 SHALL 把 SSE durable 帧先入队、合批落投影，且合批 MUST 有一条墙钟上界（≤100ms），MUST NOT 只依赖 `requestAnimationFrame`。rAF 不回调（窗口被遮挡、标签页在后台、被长任务饿死）时，画布上的流式正文 SHALL 仍按该上界持续增长，MUST NOT 攒到 rAF 恢复或整轮结束才一次性落出来。
+
+#### Scenario: rAF 不回调时正文仍增量出现
+
+- **WHEN** `requestAnimationFrame` 被暂停而 SSE 仍在追加 `assistant/chunk`
+- **THEN** 画布正文在 1.5s 内至少增长 5 次；恢复后单次最大增量不超过正文总字符的 60%
+
+## MODIFIED Requirements
 ### Requirement: 过程状态行与轮完成折叠
 
 壳 SHALL 以**轮**（kernel `turn/start` → `turn/end`）为过程分组的边界：每条 `turn/start` 产生一个轮级父行（`turn-group`），该轮其后的思考行、工具行、被打断尝试行、静态「已重试」行 SHALL 作为它的子行按发生顺序渲染；用户消息与助手回答 MUST NOT 属于子行，MUST NOT 被父行折叠；父行 MUST NOT 让消息移位。等待行与重试行 MUST NOT 建成画布子行。画布 MUST NOT 再出现会话级任务头，也 MUST NOT 另起一条独立的状态行：**运行中轮的父行本身就是状态行**，标题取当前相位词，位置在该轮全部内容之后的轮尾（输入坞上方、左对齐、随内容滚动，MUST NOT 吸顶或固定）。会话统计 SHALL 迁到各轮父行的元信息；跨轮的统计归交互容器（见「交互容器与总标题」）。

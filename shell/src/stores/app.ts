@@ -125,25 +125,39 @@ function stopStream(): void {
  * 流式帧合并（UAT-Bug9）：一次长思考会落下成百上千条 `assistant/chunk`，
  * 逐帧落投影会让画布每来一条就整棵重算、整表重渲，主线程被钉死。
  * 这里先把帧攒起来，按动画帧（浏览器）或立即（无 rAF 的测试环境）合批落一次。
+ *
+ * 只挂 rAF 不够：窗口被遮挡或标签页在后台时 rAF 不回调，帧会一路攒到恢复那一刻
+ * 一次性落出来（用户看到的是「卡死然后突然整段输出」）。所以再加一道墙钟上界。
  */
+const FLUSH_MAX_DELAY_MS = 100;
+
 let frameQueue: Frame[] = [];
 let frameQueueOwner: AbortController | null = null;
 let frameFlushHandle: number | null = null;
+let frameFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function runFrameFlush(): void {
+  if (frameFlushHandle !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(frameFlushHandle);
+  }
   frameFlushHandle = null;
+  if (frameFlushTimer !== null) {
+    clearTimeout(frameFlushTimer);
+    frameFlushTimer = null;
+  }
   const frames = frameQueue;
   frameQueue = [];
   if (frames.length > 0) useAppStore.getState().applyFrames(frames);
 }
 
 function scheduleFrameFlush(): void {
-  if (frameFlushHandle !== null) return;
+  if (frameFlushHandle !== null || frameFlushTimer !== null) return;
   if (typeof requestAnimationFrame !== "function") {
     runFrameFlush();
     return;
   }
   frameFlushHandle = requestAnimationFrame(runFrameFlush);
+  frameFlushTimer = setTimeout(runFrameFlush, FLUSH_MAX_DELAY_MS);
 }
 
 function enqueueFrame(owner: AbortController, frame: Frame): void {
@@ -161,6 +175,10 @@ function discardQueuedFrames(): void {
     cancelAnimationFrame(frameFlushHandle);
   }
   frameFlushHandle = null;
+  if (frameFlushTimer !== null) {
+    clearTimeout(frameFlushTimer);
+    frameFlushTimer = null;
+  }
   frameQueue = [];
   frameQueueOwner = null;
 }

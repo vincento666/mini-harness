@@ -57,6 +57,9 @@
 - [x] C10 交互总标题收起态对齐 dsh：整行 32px、左右内边距 8px、标题 13/20、指标 12/16 右对齐、箭头贴右端、整行 hover 升色 + 淡底（去掉标题下划线）
 - [x] C11 用户气泡动作对齐 dsh：动作在气泡下方 4px、用户侧右对齐、22×22 图标按钮 hover 底色；`v10-align` E2E 用 computed style 钉几何与字阶，并出 1440/1024/720 截图
 - [x] C12 按参考图 `ref-0e211ed3` 复核两处：收起态只留「已完成，用时 …」+ 朝下箭头（无图标、无指标，用时不再进指标），展开态给五项指标；用户气泡下方改为「时间 + 复制」一行、右缘对齐气泡右缘（气泡下 8px、时间与图标 12px）；`v10-align` 钉 computed style 并留 `align-before-*` 前后对照
+- [x] C13 #9 第二轮：用「长 bash + 大段流式正文」复现——`e2e/v11-stream-liveness.spec.ts` + 桩的 `/paced/v1/*`（40 片思考 → `bash sleep 6` → 400 片正文，20ms/片，前置 10 轮历史）；探针量首字延迟、正文增长节奏、帧间隔与长任务，判据不只 `maxGap`（`growthSteps`、`maxStall`、`maxSharePct`）
+- [x] C13-fix 根因：合批只挂 rAF，rAF 停摆（遮挡窗口 / 后台标签 / 长任务饿死）时整轮一次都不落投影，恢复或收口时整段落出来；`stores/app.ts` 再加 100ms 墙钟上界（`FLUSH_MAX_DELAY_MS`），两条调度一起取消；`src/` 零改动
+- [x] C13-证据 `issue-9-longtask-metrics.json`（rAF 正常：381 次增长 / 46.8 次每秒 / 最大停滞 49.3ms / 帧间隔 33.3ms / 长任务 0）、`issue-9-raf-suspended{,-after}.json`（停摆 1.5s 内 14–15 次增长）、`issue-9-stream-{1440,720}.png`
 
 ## 收尾（change 末尾固定）
 

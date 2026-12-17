@@ -8,8 +8,8 @@
 |---|---|---|
 | 壳类型 | `cd shell && npx tsc --noEmit` | 0 |
 | 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **83 文件 / 654 passed** |
-| 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 369.41 kB js / 72.23 kB css） |
-| 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **59 passed**（`v5-interaction` 2 条 + `v6-layout` 3 条 + `v7-sidebar` 1 条 + `v10-align` 1 条 + `v4-workspaces` composer 工作区切换 1 条） |
+| 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 369.61 kB js / 72.25 kB css） |
+| 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **62 passed**（`v5-interaction` 2 条 + `v6-layout` 3 条 + `v7-sidebar` 1 条 + `v10-align` 1 条 + `v4-workspaces` composer 工作区切换 1 条 + `v11-stream-liveness` 3 条） |
 | 启动 E2E | `cd shell && UV_FROZEN=1 npx playwright test -c playwright.start.config.ts` | **14 passed** |
 | 桌面壳单测 | `cd desktop && npm test` | **48 passed / 1 skipped** |
 | Python 格式 / 风格 / 类型 | `UV_FROZEN=1 uv run ruff format --diff src tests` / `ruff check src tests` / `mypy --strict src` | `165 files already formatted` / `All checks passed!` / `Success: no issues found in 61 source files` |
@@ -109,6 +109,27 @@
 - 参考图只画了复制一个图标；「跳到事件」是壳里既有动作（`session-stream` 有用例从用户行跳事件），保留在复制之后，未按图删除。
 - 截图与几何：`align-before-{1440,1024,720}.png` + `align-geometry-before.json`（改前）／`align-{1440,1024,720}.png` + `align-geometry.json`（改后，1440/720 为需求要的两档）。
 - 读法说明：参考图只给了收起态；展开态保持原有层级（图标 + 标题 + 指标 + 朝上箭头），未按图外推。
+
+## issue #9 第二轮：长任务 + 长流式正文，rAF 停摆时攒到结束才落
+
+第一轮的 766ms→33ms 只在「rAF 正常回调」时成立。用户实测长任务仍会卡住、然后整段吐出。
+`e2e/v11-stream-liveness.spec.ts` 用按节奏流式的本地桩（40 片思考 → `bash sleep 6` → 400 片正文，
+20ms/片）+ 10 轮历史复现，探针量首字延迟、正文增长节奏、帧间隔与长任务：
+
+| 场景 | 首字（思考） | 正文首字 | 增长次数 | 每秒增长 | 最大停滞 | 单次最大增量占比 | 最大帧间隔 | 长任务 |
+|---|---|---|---|---|---|---|---|---|
+| rAF 正常，1440×900（`issue-9-longtask-metrics.json`） | 144.7ms | 7086.5ms（含 `sleep 6`） | 381 | 46.8 | 49.3ms | 0.5% | 33.3ms | 0 |
+| rAF 不回调（模拟窗口被遮挡 / 标签页在后台） | 修复前：整轮 0 次落投影；修复后：1.5s 内 14–15 次（`issue-9-raf-suspended*.json`） | — | — | — | — | — | — | — |
+
+- 结论：rAF 正常时合批没有攒到结束；**rAF 不回调时合批只有 rAF 一条路**，整轮一次都不落
+  ——修复前那一版用例连交互总标题的 `data-state="running"` 都等不到，rAF 恢复（或轮结束）
+  才一次性整段输出，正是用户看到的「卡死然后突然整段输出」。
+- 改法（`shell/src/stores/app.ts`）：合批除 rAF 外再挂 100ms 墙钟上界（`FLUSH_MAX_DELAY_MS`），
+  谁先到谁落；换会话/断流时两条调度一起取消。`src/` 零改动。
+- 回归判据不看 `maxGap`：正文增长次数、增长窗口内的最大停滞、单次最大增量占比，
+  外加「rAF 停摆期间仍按 ≤100ms 节奏增长」。`maxGap` 只用来兜主线程不被单次长任务冻住。
+- 证据：`issue-9-longtask-metrics.json`、`issue-9-raf-suspended.json`、
+  `issue-9-raf-suspended-after.json`、`issue-9-stream-1440.png` / `issue-9-stream-720.png`。
 
 ## 未完成 / 待补
 
