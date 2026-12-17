@@ -74,7 +74,8 @@
 
 ```
 [交互总标题]  1 轮 · 4 步 · 3 次工具调用 · 1 个文件 · 读 1 · 写 1 · 命令 1 · 13s
-   ├ 轮标题（kernel turn）→ 展开：该轮 step 动作行（推理/工具/重试/被打断）
+   ├ 轮标题（kernel turn）→ 展开：该轮各步骤标题（步骤 n：工具数 · 有无正文）
+   │     └ 步骤展开 → 该步动作行（推理/工具/重试/被打断）；轮折叠时只留最新动作预览
    └ 过程正文（中间 step 的非空正文，按时间顺序）
 [最终总结正文]            ← 与总标题同级
 [状态行]（异常收口时）      ← 与最终总结同级
@@ -108,3 +109,12 @@
 - 状态：`SessionCanvas` 用 `Map<turn:step, boolean>` 存手动开合，默认值 `step.running`（正在执行的那一步展开）。
 - 拒绝的方案：把步骤折叠态写进 store 或日志——折叠是观感，不新增宿主事件（不变量 A/B）。
 - 命名：步骤块类名用 `sgroup-*`，避免与 `ProcessRow` 已有 `.step-*` 撞名（一次真实踩坑：`.step { display:flex }` 把动作行布局压坏了）。
+
+## 10. UAT-A 框架/布局
+
+- **标题栏移出滚动区**：`SessionTopBar` 由 `App` 渲染在 `.canvas` 之前，标题与页签才能贯穿主区宽度并与右栏开关同栏；页签状态从 `SessionCanvas` 局部 state 提到 store（`canvasTab`），避免两处各存一份。
+- **右栏开关只有一个**：会话态归标题栏；门户（无会话）仍由右栏自己给悬浮开关，开合不跳高度。
+- **宽度夹取一处实现**：`core/layout.ts` 的 `clampSidebar` / `clampRail` / `clampLayout` 同时被拖拽与窗口 resize 调用；把手 7px 宽、左右 -3px 负 margin，不占布局宽度。
+- **原生目录选择器按桥降级**：preload 暴露 `minihnsDesktop.pickDirectory`，主进程 `dialog:pick-directory`；浏览器没有桥就不渲染按钮，手填路径保留。
+- **会话目录用 env 不动内核**：`scripts/portable/start.sh|cmd` 认 `MINIHNS_HOME` 覆盖，Electron `serviceEnv()` 传 `~/.mini-harness`。代价：老安装的 `runtime/<version>/data` 不自动迁移。
+

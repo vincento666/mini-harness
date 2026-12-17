@@ -7,10 +7,11 @@
 | 门禁 | 命令 | 结果 |
 |---|---|---|
 | 壳类型 | `cd shell && npx tsc --noEmit` | 0 |
-| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **81 文件 / 620 passed** |
-| 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 356.43 kB js） |
-| 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **52 passed**（含新 `v5-interaction.spec.ts` 2 条） |
+| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **82 文件 / 629 passed** |
+| 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 363.87 kB js） |
+| 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **56 passed**（`v5-interaction` 2 条 + `v6-layout` 3 条 + `v7-sidebar` 1 条） |
 | 启动 E2E | `cd shell && UV_FROZEN=1 npx playwright test -c playwright.start.config.ts` | **14 passed** |
+| 桌面壳单测 | `cd desktop && npm test` | **48 passed / 1 skipped**（新增 `homeDataDir` 一条） |
 | Python 格式 / 风格 / 类型 | `UV_FROZEN=1 uv run ruff format --diff src tests` / `ruff check src tests` / `mypy --strict src` | `165 files already formatted` / `All checks passed!` / `Success: no issues found in 61 source files` |
 
 > `UV_FROZEN=1` 是本机必需：不带它时 `uv` 会重新解析依赖，`aiohttp>=3.14.5` 在解析器眼里已被 yank，`tests/core/kernel-diff.test.ts` 会因拉起的子进程失败而红（与本次改动无关）。
@@ -24,6 +25,23 @@
 | `03-header-expanded-1440.png` / `03-header-expanded-720.png` | 总标题展开：轮标题 + 中间过程正文「先看一下现有笔记。」，最终总结仍在外面 |
 | `04-turn-expanded-1440.png` / `04-turn-expanded-720.png` | 轮标题展开：4 个步骤标题（步骤 1–3 带「1 个工具」，步骤 4「有正文」），动作行仍折叠 |
 | `05-step-expanded-1440.png` / `05-step-expanded-720.png` | 步骤展开：read / bash / write 三条动作行分别落在步骤 1–3 的步骤体里 |
+| `06-layout-1440.png` / `06-layout-1024.png` / `06-layout-720.png` | UAT-A1：整页不滚；标题栏在画布外；720 下左栏收起、composer 常驻 |
+
+## UAT-A 框架/布局（A 组）
+
+`e2e/v6-layout.spec.ts`（3 条）与 `e2e/v7-sidebar.spec.ts`（1 条），全部按值断言：
+
+| 判据 | 实测 |
+|---|---|
+| 1440×900 / 1024×768 / 720×900 三档 | `documentElement.scrollHeight`、`body.scrollHeight` 均 ≤ 视口高；`docWidth` ≤ 视口宽；画布 `scrollHeight > clientHeight`；composer 底边 ≤ 视口高 |
+| 720 自适应 | 左栏 `display: none`、顶栏 `sidebar-toggle` 可见、右栏开关仍在标题栏、composer 可见 |
+| 标题栏 | 标题与「对话」页签左缘差 ≤1px，页签在标题下一行；右栏开关与标题同高，开合前后纵坐标差 ≤1px；标题栏 `border-bottom` 宽度 > 0 |
+| 三栏拖拽 | 左栏 +80px 生效且 `shell:layout:1` 的 `sidebar` 与实测一致，刷新后保持；右栏 -70px 生效；越界拖到 560px 上限；拖完仍无整页滚动 |
+| 视图菜单 | `group-view-toggle` 打开 `view-menu`，选「平铺」后 `.session-groups` 带 `is-flat`；选回「按分组」恢复 |
+| 原生目录选择器 | 注入 `window.minihnsDesktop.pickDirectory` 后点「选择目录…」回填 `/tmp/picked-ws`；浏览器无桥时不渲染该按钮（`NewWorkspacePanel` 单测） |
+
+- **A6 会话目录**：`scripts/portable/start.sh|cmd` 认调用方传入的 `MINIHNS_HOME`（未给时仍落包内 `data/`），Electron 主进程 `serviceEnv()` 传 `~/.mini-harness`。组件单测钉 `homeDataDir('/home/u') === '/home/u/.mini-harness'`；**未跑真实便携包 smoke**（本机无打包产物），留给 prerelease 冒烟。
+- **已知缺口**：老安装的 `runtime/<version>/data/sessions` 不自动迁移到 `~/.mini-harness`（升级后旧会话列表为空，日志仍在旧目录）。
 
 ## 一次交互的完整形态（E2E 实测值）
 
@@ -67,4 +85,3 @@
 - **变异测试**：未跑。
 - **Learning Gate**：未跑。
 - **openspec validate**：本机未安装 `openspec` CLI，未跑 `openspec validate --all --strict`。
-- **step 级标题层**：轮展开看到的是动作行，不是「step 1/2/3」；`step/start` 只进指标。已在 design §8 记为显式简化。

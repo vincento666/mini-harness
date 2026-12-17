@@ -16,10 +16,18 @@
 - **新用户消息抢先到来**：上一个交互还在跑时先收口并标「交互已中断」，不把两个交互的 turn 混在一个容器里。
 - **键盘可达**：总标题是原生 `button`，Enter/Space 开合、`aria-expanded`/`aria-controls` 齐备、Esc 收起并回焦；折叠状态只存客户端，切会话重置。
 
+## UAT-A 框架/布局（0.1.1 UAT 反馈 A 组）
+
+- **整页不滚**：`html`/`body`/`#root` 锁 `100dvh` + `overflow: hidden`，滚动只发生在主会话区 / 会话列表 / 右栏内部；`≤999px` 右栏转覆盖层、`≤720px` 左栏转覆盖层，composer 常驻。
+- **标题栏**：会话标题 +「对话 / 事件 / 轨迹」左对齐置顶且移出滚动区，底边发丝线；右栏开关进同一标题栏、与标题同高，开合位置不变。
+- **三栏拖拽**：左栏 / 右栏可拖拽调宽，夹取给主会话区留最小宽度，宽度落 localStorage。
+- **左栏**：「分组视图」改成菜单（按分组 / 平铺）；新建分组加 Electron 原生目录选择器（`dialog.showOpenDialog`），浏览器保留手填。
+- **会话目录**：桌面壳起 host 时用 `MINIHNS_HOME` 指到 `~/.mini-harness`，不再落安装目录的 `runtime/<version>/data`；便携脚本在未传该变量时行为不变。
+
 ## 不做什么
 
 - 不改 `src/mini_harness` 内核，不新增宿主事件或端点（指标全部由既有 durable 事件算）。
-- 不新增 step 级标题层：轮展开后看到的是该轮 step 的动作行（推理/工具），shell 现有投影没有 step 标题，本 change 不造一层。
+- step 级标题层本轮补（见 tasks 4.1–4.3）：轮展开后先看到该轮各 step 的标题，再展开 step 看动作行。
 - 不改 0.1.1 发布线（`pyproject.toml` / `src/mini_harness/__init__.py` / `desktop/package.json` 版本号与 release 流程）。
 - 不做跨会话持久化（不改 `localStorage` 形状），不做「关闭自动折叠」开关。
 
@@ -40,3 +48,4 @@
 - 交互折叠后，过程里的错误横幅、工件卡、围栏卡都在总标题内；错误横幅（`error/*`、`CONTEXT_WINDOW_EXCEEDED`）单独留在总标题外，避免安全信号被收起。
 - 折叠状态是组件内 state：刷新或切会话回到默认（进行中展开、结束收起），不做跨刷新记忆。
 - 500ms grace 是时间常量：宿主侧 goal 续轮若慢于 500ms，会出现「先收起、再展开」的一次抖动。
+- 会话目录改到 `~/.mini-harness` 后，老安装的 `runtime/<version>/data/sessions` 不自动迁移：升级后会话列表为空，旧日志仍在原目录。

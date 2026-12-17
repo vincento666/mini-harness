@@ -1,5 +1,45 @@
 ## ADDED Requirements
 
+### Requirement: 整页不滚与三栏几何
+
+`html` / `body` / `#root` SHALL 锁死视口高度（`100dvh`）且 `overflow: hidden`，MUST NOT 让整页出现滚动条；滚动只发生在主会话区、会话列表与右栏内容内部。主会话区标题栏 SHALL 在画布滚动区之外：会话标题与「对话 / 事件 / 轨迹」三页签左对齐置顶，标题栏底边给一条发丝线与正文分界；右栏开关 SHALL 位于标题栏最右、与标题同一竖直高度（开/合位置不变），MUST NOT 随正文滚走。窗口变窄时：`≤999px` 右栏改为覆盖层，`≤720px` 左栏收起为覆盖层并保留顶栏开关；composer MUST 常驻视口内。
+
+左栏与右栏 SHALL 可拖拽调宽，宽度夹取在 `core/layout` 的 min/max 内并同时给主会话区留 `MAIN_MIN`；拖完后 SHALL 持久化，刷新后保持。拖拽把手 MUST NOT 占布局宽度、MUST NOT 改变任何事件或日志。
+
+#### Scenario: 三档窗口都不整页滚
+
+- **WHEN** 在 1440×900 / 1024×768 / 720×900 打开一个有长内容的会话
+- **THEN** `documentElement.scrollHeight`、`body.scrollHeight` 都不超过视口高，画布内部 `scrollHeight > clientHeight`，composer 底边不出视口
+
+#### Scenario: 小窗口自适应
+
+- **WHEN** 视口宽 720
+- **THEN** 左栏不可见但顶栏有侧栏开关，右栏开关仍在标题栏，composer 仍在视口内
+
+#### Scenario: 标题栏与右栏开关
+
+- **WHEN** 打开任意会话
+- **THEN** 标题与「对话」页签左缘对齐（误差 ≤1px），标题在上一行、页签在下一行；右栏开关与标题同一竖直高度，开合右栏后纵坐标不变
+
+#### Scenario: 拖拽调宽并持久化
+
+- **WHEN** 把左栏把手向右拖 80px 后刷新页面
+- **THEN** 左栏变宽且刷新后仍是新宽度；右栏同理；拖到越界时停在 min/max（右栏 ≤560px）
+
+### Requirement: 左栏视图菜单与原生目录选择器
+
+左栏「分组视图」按钮 SHALL 打开菜单（`role="menu"`、`aria-haspopup`、`aria-expanded`），提供「按分组排列」与「平铺（不分组）」两项，选中项以 `aria-checked` 标记；选择后 SHALL 立即改变会话排列，MUST NOT 只切换按钮外观。桌面壳里「新建分组」面板 SHALL 提供「选择目录…」按钮，走 Electron `dialog.showOpenDialog` 的原生目录选择器并回填路径；浏览器（无桥）SHALL 继续允许手填，MUST NOT 渲染不可用的选择按钮。
+
+#### Scenario: 切换视图菜单生效
+
+- **WHEN** 点开「分组视图」并选「平铺（不分组）」
+- **THEN** 菜单关闭，`session-groups` 带 `is-flat`、分组头收起；再选「按分组排列」恢复
+
+#### Scenario: 原生目录选择器
+
+- **WHEN** 桌面壳里点「选择目录…」并在原生对话框里选中一个目录
+- **THEN** 面板路径输入框回填该绝对路径；浏览器打开时没有该按钮，仍可手填
+
 ### Requirement: 交互容器与总标题
 
 壳 SHALL 把一次交互（一条人类 `user/message` 到该交互的最终 stop）收进一个交互容器：容器 MAY 覆盖 1..n 个 kernel turn（没有 goal 时一条用户消息就是一轮，MUST NOT 假设一定多轮）。容器标题行 SHALL 是与轮标题同一层级的 disclosure：原生 `button`、`aria-expanded`、`aria-controls` 指向展开体，Enter/Space 可开合、Esc 收起并回焦标题按钮。展开体 SHALL 按时间顺序给出各轮轮标题与该轮过程正文（含中间 step 的非空正文）。轮标题再展开 SHALL 按 `step/start` 分出一层步骤标题（轮内从 1 编号），动作行（思考、工具、失败尝试、已重试）归到所属步骤下；消息、工件与围栏不归步骤，仍按时间顺序留在轮体里。交互容器 MUST NOT 包住最终总结正文。

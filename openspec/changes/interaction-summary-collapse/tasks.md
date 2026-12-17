@@ -29,6 +29,15 @@
 - [x] 4.2 `StepGroup` 组件与样式（`sgroup-*`）：步骤标题 + 元信息、默认折叠、正在执行的那一步展开、键盘可达
 - [x] 4.3 单测与 E2E 按新层级更新（`620` 单测、`52` 主 E2E、`14` 启动 E2E），补 `05-step-expanded` 截图
 
+## UAT-A 框架/布局（0.1.1 UAT 反馈 A 组）
+
+- [x] A1 整页不滚：`html`/`body`/`#root` 锁 `100dvh` + `overflow: hidden`，`.app`/`.main` 改内部滚；`e2e/v6-layout.spec.ts` 钉 1440×900 / 1024×768 / 720×900 的 `scrollHeight`、画布内滚与 composer 底边
+- [x] A10 标题栏：`SessionTopBar` 移出画布滚动区（标题 + 三页签左对齐、发丝线分界、右栏开关同栏同高）；页签状态进 store（`canvasTab`）
+- [x] A11 三栏拖拽：`core/layout.ts` 夹取（min/max + `MAIN_MIN`）、`split-handle` 零宽命中区、localStorage `shell:layout:1` 持久化，窗口 resize 重夹
+- [x] A7 左栏：「分组视图」改菜单（按分组 / 平铺），新建分组加原生目录选择器（preload `minihnsDesktop.pickDirectory` + 主进程 `dialog:pick-directory`），浏览器保留手填
+- [x] A6 会话目录改 `~/.mini-harness`：`scripts/portable/start.sh|cmd` 认 `MINIHNS_HOME` 覆盖，Electron `serviceEnv()` 传主目录；`desktop/test/runtime.test.mjs` 钉 `homeDataDir`
+- [x] A0 文档自相矛盾三处：proposal 非目标、design 层级图、verification README 的「step 级标题层未做」
+
 ## 收尾（change 末尾固定）
 
 - [ ] 5.1 真实端点验收：本 change 只改壳，未跑真实端点会话（宿主 `src/` 零改动）；待与 UAT 一起补
