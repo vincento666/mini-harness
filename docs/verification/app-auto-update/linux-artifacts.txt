@@ -1,6 +1,2 @@
-== 0.1.0（旧） ==
-/tmp/update-e2e/pristine-0.1.0.AppImage 162606690
-1b5e57077d87f06385b91d874974e7ad1050f0653fca2bd0629b5045cb0e7f1f  /tmp/update-e2e/pristine-0.1.0.AppImage
-== 0.1.1（新） ==
-/tmp/update-e2e/new/mini-harness-0.1.1-linux-x86_64-unsigned.AppImage 162606647
-33a432e1b1355b8ddcbb6817038cf4ce29256a4f45558c3bdae25825a7b54725  /tmp/update-e2e/new/mini-harness-0.1.1-linux-x86_64-unsigned.AppImage
+78182a26cffdaf630a40ecf5f1b6f69daa755ef5c37aedf2a74ac3bff171452e  /tmp/update-e2e/run/mini-harness-0.1.1-linux-x86_64-unsigned.AppImage
+162606676 /tmp/update-e2e/run/mini-harness-0.1.1-linux-x86_64-unsigned.AppImage

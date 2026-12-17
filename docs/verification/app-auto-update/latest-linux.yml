@@ -1,9 +1,9 @@
 version: 0.1.1
 files:
   - url: mini-harness-0.1.1-linux-x86_64-unsigned.AppImage
-    sha512: Ce/Qw3mKjIk+weYWvk4wNat+Fo+nU5qZ7pswTCia2d25hyRkR5M8pSWJnmVS5B7poYfaElz41Ub/RC+mc0aq/w==
-    size: 162606647
-    blockMapSize: 167499
+    sha512: UuRNyqGziNG2hS9T3EFUb7rDj9KHfKvnaVkuxHxo2fWUG5RlCw3SJS/cePnuhjaBRf2eQptT43VT6pj6bCvElA==
+    size: 162606676
+    blockMapSize: 167528
 path: mini-harness-0.1.1-linux-x86_64-unsigned.AppImage
-sha512: Ce/Qw3mKjIk+weYWvk4wNat+Fo+nU5qZ7pswTCia2d25hyRkR5M8pSWJnmVS5B7poYfaElz41Ub/RC+mc0aq/w==
-releaseDate: '2026-12-17T01:48:38.761Z'
+sha512: UuRNyqGziNG2hS9T3EFUb7rDj9KHfKvnaVkuxHxo2fWUG5RlCw3SJS/cePnuhjaBRf2eQptT43VT6pj6bCvElA==
+releaseDate: '2026-12-17T03:31:04.162Z'

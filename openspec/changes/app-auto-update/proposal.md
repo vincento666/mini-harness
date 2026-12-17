@@ -8,6 +8,7 @@
 - **签名/公证仍不阻塞**：macOS 证书由用户提供；未配置 secrets 时保持未签名、未公证，证据里标「降级、未签名、未公证、自动安装未验证」。ADR-0068 的「先未签名内测」结论不变，本 change 只把签名配置做成钩子。
 - **更新源（人裁）**：统一用 GitHub 的 tag release（`provider: github`），`latest*.yml` 与安装包同 release 上传；只发**正式 release**（非 prerelease），因为 GitHub 的 `releases/latest` 会跳过 prerelease，客户端 `allowPrerelease` 保持 `false`。这与 DSH 的 generic 不同，是本产品的选择，证据里注明。`MINIHNS_UPDATE_URL` 仍可在运行时覆盖为任意 http(s) feed（本地静态 feed 验证用）。
 - **更新交互（按 DSH 官方版收敛）**：`autoDownload = false`、`autoInstallOnAppQuit = false`；启动后静默检查、不弹窗、不自动下载；用户点「下载更新」后才后台下载并显示进度；下载校验完成后再弹一次重启确认（提示会中断正在跑的任务），确认后 `quitAndInstall(true, true)`（NSIS `/S` 静默安装并自动重启）。
+- **Windows 暂不买证书（本次人裁）**：先按未签名内测，签名钩子保留；secrets 为空时保持未签名、不阻断其它验证。安装说明与证据 MUST 写「首次安装需在 SmartScreen 点『更多信息 → 仍要运行』」；**公开发布前 MUST 先定 publisher 身份再签名并保持稳定**，否则既有更新链可能因 NSIS 的 `publisherName` 校验对不上而断掉。
 - **平台策略**：Windows NSIS 与 Linux AppImage 全自动（后台下载、重启生效、差分、进度、失败回退）；macOS 走降级通道（下载 dmg、提示手动覆盖，需在「系统设置 → 隐私与安全性」放行），签名/公证钩子保留，证书到位后可切回全自动。
 - **Windows 产物**：`setup.exe`（NSIS，唯一热更新通道）、portable exe、zip 压缩包三样都产出；portable 与 zip 标注「不参与自动更新」。NSIS 用 per-user 安装（`perMachine: false`、`allowElevation: false`），静默更新不需要 UAC。
 

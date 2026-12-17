@@ -130,7 +130,7 @@ macOS 打包 SHALL 从环境读取 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`�
 
 ### Requirement: Windows 代码签名钩子
 
-Windows 打包 SHALL 从 `WIN_CSC_LINK`（PFX base64，优先）或 `CSC_LINK` 读取证书，密码 SHALL 从 `WIN_CSC_KEY_PASSWORD` 或 `CSC_KEY_PASSWORD` 读取；两者齐全时 SHALL 对应用 exe 与 NSIS 产物做 Authenticode 签名，产物名去掉 `-unsigned`；缺失时 MUST 保持未签名（`forceCodeSigning: false`）且不阻断构建与其它验证，证据 MUST 标注「未签名、SmartScreen 会提醒」。
+Windows 打包 SHALL 从 `WIN_CSC_LINK`（PFX base64，优先）或 `CSC_LINK` 读取证书，密码 SHALL 从 `WIN_CSC_KEY_PASSWORD` 或 `CSC_KEY_PASSWORD` 读取；两者齐全时 SHALL 对应用 exe 与 NSIS 产物做 Authenticode 签名，产物名去掉 `-unsigned`；缺失时 MUST 保持未签名（`forceCodeSigning: false`）且不阻断构建与其它验证。未签名时安装说明与证据 MUST 写「首次安装需在 SmartScreen 点『更多信息 → 仍要运行』」；公开发布前 MUST 先定 publisher 身份再签名并保持稳定，避免既有更新链因 `publisherName` 校验断掉。
 
 #### Scenario: 无证书时未签名但不阻断
 

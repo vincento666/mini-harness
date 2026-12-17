@@ -67,6 +67,6 @@ E2E 模式：`MINIHNS_UPDATE_E2E_FROM=0.1.0` + `MINIHNS_UPDATE_E2E_RESULT=<path>
 
 - **`autoDownload` / `autoInstallOnAppQuit` 恒为 false**：安装必须经用户两次确认（下载、重启），所以关窗时不会静默装已下载的更新；代价是用户必须回到更新面板点「重启并安装」，收益是不会在用户不知情时中断任务。
 - **macOS 走降级通道**：未签名/未公证时 Squirrel 自动替换会被 Gatekeeper 拦且失败不可解释，所以只下载 dmg 并打开，由用户拖进「应用程序」。代价是更新多两步人工操作；证书就位后把 `manual` 分支关掉即可切回全自动（钩子已留）。
-- **未签名包无发布者校验**：NSIS 的 `publisherName` 校验在无签名时跳过，只剩 feed sha512；Windows 未签名还会触发 SmartScreen 提醒。macOS 未签名需用户到「隐私与安全性」放行。签名钩子已接（Windows `WIN_CSC_LINK` / `CSC_LINK`；macOS 五个 secrets），缺证书时不阻断构建。
+- **未签名包无发布者校验**：NSIS 的 `publisherName` 校验在无签名时跳过，只剩 feed sha512；Windows 未签名还会触发 SmartScreen，首次安装需点「更多信息 → 仍要运行」。签名钩子已接（Windows `WIN_CSC_LINK` / `CSC_LINK`；macOS 五个 secrets），缺证书时不阻断构建。**公开发布前要先定 publisher 身份再签名**：签名主体变化会让 `publisherName` 校验与既有安装对不上，存在更新链断掉的风险。
 - **更新源是 GitHub `releases/latest`**：它按 release 创建时间指向最新正式 release，意味着任何一次新的正式 release（即使版本号未 bump）都会成为 feed；检查仍以 semver 复核，版本不更高时归为 `up-to-date`。
 - **per-user 安装**：NSIS 装到 `%LOCALAPPDATA%\Programs`，静默更新不需要 UAC；代价是不能给全机所有用户共用一份安装。

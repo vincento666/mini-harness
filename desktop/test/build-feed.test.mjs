@@ -30,7 +30,7 @@ test('buildFeeds 为 AppImage 从尾部 4 字节取 blockMapSize（否则差分�
   try {
     const header = Buffer.allocUnsafe(4)
     header.writeUInt32BE(7, 0)
-    writeFileSync(join(dir, 'app.AppImage'), Buffer.concat([Buffer.from('image-bytes'), header]))
+    writeFileSync(join(dir, 'mini-harness-0.1.1-linux-x86_64.AppImage'), Buffer.concat([Buffer.from('image-bytes'), header]))
     buildFeeds({ dir, version: '0.1.1' })
     const yml = readFileSync(join(dir, 'latest-linux.yml'), 'utf8')
     assert.match(yml, /blockMapSize: 7/)
