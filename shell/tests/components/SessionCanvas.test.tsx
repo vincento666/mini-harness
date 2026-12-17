@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EventRecord } from "../../src/core/events";
 import { DEFAULT_SETTINGS } from "../../src/runtime/prefs";
 import SessionCanvas from "../../src/components/SessionCanvas";
+import SessionTopBar from "../../src/components/SessionTopBar";
 import { useAppStore } from "../../src/stores/app";
 
 function record(type: string, seq: number, payload: Record<string, unknown>): EventRecord {
@@ -50,7 +51,12 @@ describe("SessionCanvas", () => {
       projection: { lastSeq: 0, records, foldedTurns: 0 },
     });
 
-    render(<SessionCanvas />);
+    render(
+      <>
+        <SessionTopBar />
+        <SessionCanvas />
+      </>,
+    );
 
     expect(screen.queryByTestId("readonly-badge")).toBeNull();
     expect(screen.queryByText("只读回放")).toBeNull();

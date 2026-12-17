@@ -6,6 +6,7 @@ import {
   type WorkspaceDefaults,
   type WorkspaceState,
 } from "../core/workspaces";
+import { LAYOUT_DEFAULT, parseLayout, type LayoutWidths } from "../core/layout";
 
 export type RightRailTab = "file" | "changes" | "artifact" | "tool";
 
@@ -50,8 +51,28 @@ export function saveRightRail(sessionId: string, prefs: RightRailPrefs): void {
   }
 }
 
-export type Preset = "standard" | "readonly" | "full";
-export type ThemePreference = "system" | "light" | "dark";
+const LAYOUT_KEY = `shell:layout:${SCHEMA}`;
+
+/** 三栏宽度：全局一份，不随会话变。 */
+export function loadLayout(): LayoutWidths {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    if (raw === null) return { ...LAYOUT_DEFAULT };
+    return parseLayout(JSON.parse(raw));
+  } catch {
+    return { ...LAYOUT_DEFAULT };
+  }
+}
+
+export function saveLayout(widths: LayoutWidths): void {
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(widths));
+  } catch {
+    // 持久化失败不影响交互。
+  }
+}
+
+export type Preset = "standard" | "readonly" | "full";export type ThemePreference = "system" | "light" | "dark";
 
 export interface Profile {
   name: string;

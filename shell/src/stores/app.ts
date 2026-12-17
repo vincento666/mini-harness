@@ -120,6 +120,9 @@ function stopStream(): void {
   stopClock = null;
 }
 
+/** 主会话区三个页签：标题栏（画布外）与画布共用同一份状态。 */
+export type CanvasTab = "conversation" | "events" | "trajectory";
+
 interface AppState {
   phase: AppPhase;
   health: Health | null;
@@ -174,6 +177,8 @@ interface AppState {
   permissionError: string | null;
   rightRailOpen: boolean;
   rightRailTab: RightRailTab;
+  /** 主会话区页签：标题栏与画布共用（标题栏在画布外，切页不随滚动跑掉）。 */
+  canvasTab: CanvasTab;
   replay: ReplayState;
   settings: Settings;
   activeArtifact: { path: string; title: string } | null;
@@ -238,6 +243,7 @@ interface AppState {
   toggleRightRail: () => void;
   openRightRail: (tab: RightRailTab) => void;
   setRightRailTab: (tab: RightRailTab) => void;
+  setCanvasTab: (tab: CanvasTab) => void;
   setActiveArtifact: (artifact: { path: string; title: string } | null) => void;
   setActiveFile: (file: { path: string; line: number | null } | null) => void;
   setDiffSelection: (path: string | null) => void;
@@ -480,6 +486,7 @@ export const useAppStore = create<AppState>((set, get) => {
   permissionError: null,
   rightRailOpen: false,
   rightRailTab: "file",
+  canvasTab: "conversation",
   activeArtifact: null,
   activeFile: null,
   diffSelection: null,
@@ -1238,6 +1245,10 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ rightRailTab: tab });
     const sessionId = get().currentSessionId;
     if (sessionId !== null) saveRightRail(sessionId, { open: get().rightRailOpen, tab });
+  },
+
+  setCanvasTab(tab) {
+    set({ canvasTab: tab });
   },
 
   setActiveArtifact(artifact) {

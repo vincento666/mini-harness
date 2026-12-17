@@ -6,14 +6,20 @@
   box-sizing: border-box;
 }
 
+/* 整页不滚（UAT-A1）：视口高度锁死，滚动只发生在主会话区、左栏与会话栏内部。 */
 html,
 body {
   margin: 0;
   height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 #root {
   height: 100%;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 h1,
@@ -101,7 +107,8 @@ a {
   align-items: stretch;
   width: 100%;
   flex: 1 1 auto;
-  height: 100vh;
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -642,9 +649,12 @@ a {
 .main {
   flex: 1 1 auto;
   min-width: 0;
-  height: 100vh;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  position: relative;
+  overflow: hidden;
   background: rgb(var(--bg-base));
 }
 
@@ -679,6 +689,7 @@ a {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 24px;
 }
 
@@ -688,16 +699,54 @@ a {
   margin: 0 auto;
 }
 
-/* 主会话区标题条：按 dsh 置顶，标题 17/26 600；工作区等小字贴标题右侧同一基线。 */
+/* 三栏拖拽把手（UAT-A11）：7px 命中区，左右各 -3px 叠在相邻栏上，不占布局宽度。 */
+.split-handle {
+  flex: none;
+  width: 7px;
+  margin: 0 -3px;
+  position: relative;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.split-handle::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 3px;
+  width: 1px;
+  background: transparent;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.split-handle:hover::after,
+.split-handle:active::after {
+  background: var(--border-l4, var(--border-l3));
+}
+
+/* 主会话区标题栏（画布滚动区之外，UAT-A10）：标题 + 三页签左对齐置顶，
+   右栏开关在最右、与标题同一竖直高度；底边发丝线与正文分界。 */
+.session-topbar {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 24px 0;
+  background: rgb(var(--bg-base));
+  border-bottom: 0.5px solid var(--border-l1);
+}
+
+/* 标题条：标题 17/26 600；工作区等小字贴标题右侧同一基线。 */
 .session-head {
-  position: sticky;
-  top: 0;
-  z-index: 5;
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   align-items: flex-end;
   gap: 12px;
-  padding: 12px 0 8px;
-  background: rgb(var(--bg-base));
+  min-width: 0;
 }
 
 .session-title {
@@ -741,6 +790,13 @@ a {
   font-size: 10px;
 }
 
+/* 右栏开关：标题栏最右列，与标题行同一竖直高度（开/合都在同一位置）。 */
+.session-rail-toggle {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+}
+
 /* 窄屏只留工作区这一项小字，其余元信息让位给标题与状态。 */
 @media (max-width: 900px) {
   .session-meta [data-meta-extra] {
@@ -754,21 +810,24 @@ a {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 4px 0 0;
+  padding: 10px 0 0;
 }
 
-/* 会话视图切换：位置/间距/字号/行高按 dsh；配色、选中态与 hover 仍是 mini 原有的胶囊。 */
+/* 会话视图切换：位置/间距/字号/行高按 dsh；配色、选中态与 hover 仍是 mini 原有的胶囊。
+   在标题栏里是第二行，左对齐与标题同一条竖线；分界由标题栏底边统一给。 */
 .canvas-tabs {
+  grid-column: 1;
+  grid-row: 2;
   display: flex;
   align-items: center;
   gap: 18px;
   height: 38px;
-  margin: 0 0 14px;
+  margin: 0;
   padding: 0;
   border-radius: 0;
   background: none;
   box-shadow: none;
-  border-bottom: 0.5px solid var(--border-l1);
+  border-bottom: 0;
 }
 
 .canvas-tabs .segment {
@@ -2787,6 +2846,13 @@ a {
 }
 
 /* ---------------------------------------------------------------- responsive */
+/* 右栏在窄屏是覆盖层，宽度由 CSS 定，拖拽把手不出现。 */
+@media (max-width: 999px) {
+  [data-testid="rail-resizer"] {
+    display: none;
+  }
+}
+
 @media (max-width: 720px) {
   .sidebar {
     display: none;
@@ -2831,6 +2897,15 @@ a {
   .topbar {
     height: 40px;
     padding: 8px 16px 0;
+  }
+
+  /* 左栏变覆盖层，左栏把手不再有意义。 */
+  .split-handle {
+    display: none;
+  }
+
+  .session-topbar {
+    padding: 6px 16px 0;
   }
 
   .msg-row .bubble {

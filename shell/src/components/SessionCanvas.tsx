@@ -24,15 +24,12 @@ import MarkdownText from "./MarkdownText";
 import MemoryBadge from "./MemoryBadge";
 import MessageActions from "./MessageActions";
 import ReasoningRow from "./ReasoningRow";
-import SessionHeader from "./SessionHeader";
 import StepGroup from "./StepGroup";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
 import TrajectoryView from "./TrajectoryView";
 import TurnGroup from "./TurnGroup";
 import TurnRoundDivider from "./TurnRoundDivider";
-
-type CanvasTab = "conversation" | "events" | "trajectory";
 
 function endLabel(reason: string | null, code: string | null): string {
   switch (reason) {
@@ -51,7 +48,6 @@ function endLabel(reason: string | null, code: string | null): string {
 
 export default function SessionCanvas() {
   const sessionId = useAppStore((state) => state.currentSessionId);
-  const sessions = useAppStore((state) => state.sessions);
   const projection = useAppStore((state) => state.projection);
   const baseline = useAppStore((state) => state.baseline);
   const connection = useAppStore((state) => state.connection);
@@ -209,8 +205,8 @@ export default function SessionCanvas() {
   );
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const phase = derivePhase(projection.records, decidedApprovals);
-  const session = sessions.find((item) => item.session_id === sessionId);
-  const [tab, setTab] = useState<CanvasTab>("conversation");
+  const tab = useAppStore((state) => state.canvasTab);
+  const setTab = useAppStore((state) => state.setCanvasTab);
   const [focusSeq, setFocusSeq] = useState<number | null>(null);
 
   const jumpToEvent = (seq: number) => {
@@ -443,11 +439,6 @@ export default function SessionCanvas() {
 
   return (
     <div data-testid="session-canvas" data-session-id={sessionId ?? ""}>
-      <SessionHeader
-        session={session ?? null}
-        records={projection.records}
-        decidedApprovals={decidedApprovals}
-      />
       <div className="canvas-badges">
         <MemoryBadge records={shownRecords} />
         <SubagentDirectory />
@@ -474,36 +465,6 @@ export default function SessionCanvas() {
           正在同步…（已显示快照基线）
         </p>
       ) : null}
-
-      <div role="tablist" className="segmented canvas-tabs">
-        <button
-          data-testid="view-conversation"
-          data-active={tab === "conversation"}
-          type="button"
-          className={`segment${tab === "conversation" ? " active" : ""}`}
-          onClick={() => setTab("conversation")}
-        >
-          对话
-        </button>
-        <button
-          data-testid="view-events"
-          data-active={tab === "events"}
-          type="button"
-          className={`segment${tab === "events" ? " active" : ""}`}
-          onClick={() => setTab("events")}
-        >
-          事件
-        </button>
-        <button
-          data-testid="view-trajectory"
-          data-active={tab === "trajectory"}
-          type="button"
-          className={`segment${tab === "trajectory" ? " active" : ""}`}
-          onClick={() => setTab("trajectory")}
-        >
-          轨迹
-        </button>
-      </div>
 
       {tab === "events" ? (
         <EventTimeline records={projection.records} focusSeq={focusSeq} />
