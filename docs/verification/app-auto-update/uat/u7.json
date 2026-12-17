@@ -1,0 +1,47 @@
+{
+  "scenario": "u7",
+  "steps": [
+    {
+      "t": 60,
+      "name": "壳就绪",
+      "detail": {
+        "startDialog": true
+      }
+    },
+    {
+      "t": 1025,
+      "name": "不支持形态",
+      "detail": {
+        "unsupported": {
+          "status": "当前版本（deb）不支持自动更新，请手动下载",
+          "checkDisabled": true,
+          "manualDownloadLink": true,
+          "testids": [
+            "updater-panel",
+            "updater-version",
+            "updater-status",
+            "updater-check",
+            "updater-manual-download"
+          ]
+        },
+        "afterForcedClick": "当前版本（deb）不支持自动更新，请手动下载"
+      }
+    }
+  ],
+  "evidence": {
+    "unsupported": {
+      "status": "当前版本（deb）不支持自动更新，请手动下载",
+      "checkDisabled": true,
+      "manualDownloadLink": true,
+      "testids": [
+        "updater-panel",
+        "updater-version",
+        "updater-status",
+        "updater-check",
+        "updater-manual-download"
+      ]
+    },
+    "afterForcedClick": "当前版本（deb）不支持自动更新，请手动下载"
+  },
+  "ok": true
+}

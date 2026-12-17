@@ -58,6 +58,11 @@ def _names(skills: tuple[Skill, ...]) -> list[str]:
     return [skill.name for skill in skills]
 
 
+def _logs(caplog: object) -> list[str]:
+    """这一轮捕获到的 warning 文本；判据只认「路径 + 原因」两条值。"""
+    return [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]  # type: ignore[attr-defined]
+
+
 def test_four_roots_are_discovered_in_rank_order(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     home = tmp_path / "home"
@@ -82,6 +87,114 @@ def test_same_name_prefers_the_lower_rank(tmp_path: Path) -> None:
     assert _names(skills) == ["tdd"]
     assert skills[0].rank == 100
     assert read_skill_body(skills[0]).strip() == "项目内"
+
+
+def test_project_skills_are_discovered_upwards_from_the_discovery_root(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    root = repo / "pkg" / "app"
+    _skill(root / ".mini-harness" / "skills", "near")
+    _skill(repo / ".minihns" / "skills", "far")
+
+    skills = {skill.name: skill for skill in discover_skills(root, {}).skills}
+
+    assert sorted(skills) == ["far", "near"]
+    assert skills["near"].rank < skills["far"].rank
+
+
+def test_a_nearer_project_directory_wins_on_the_same_name(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    root = repo / "pkg" / "app"
+    _skill(root.parent / ".mini-harness" / "skills", "deploy", body="更近")
+    _skill(repo / ".mini-harness" / "skills", "deploy", body="更远")
+
+    skills = discover_skills(root, {}).skills
+
+    assert _names(skills) == ["deploy"]
+    assert read_skill_body(skills[0]).strip() == "更近"
+    assert skills[0].path == root.parent / ".mini-harness" / "skills" / "deploy" / "SKILL.md"
+
+
+def test_the_new_project_root_beats_the_legacy_one_in_the_same_directory(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    _skill(root / ".mini-harness" / "skills", "tdd", body="新根")
+    _skill(root / ".minihns" / "skills", "tdd", body="旧根")
+
+    skills = discover_skills(root, {}).skills
+
+    assert _names(skills) == ["tdd"]
+    assert skills[0].path == root / ".mini-harness" / "skills" / "tdd" / "SKILL.md"
+
+
+def test_the_skill_path_is_the_absolute_source_file(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    root = tmp_path / "ws"
+    root.mkdir()
+    written = _skill(home / "skills", "review")
+
+    skills = discover_skills(root, {"MINIHNS_HOME": str(home)}).skills
+
+    assert skills[0].path == written
+    assert skills[0].path.is_absolute()
+    assert skills[0].source == "user"
+
+
+def test_an_unclosed_frontmatter_is_skipped_with_a_warning(tmp_path: Path, caplog: object) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    broken = root / "unclosed"
+    broken.mkdir(parents=True)
+    path = broken / "SKILL.md"
+    path.write_text("---\nname: unclosed\ndescription: d\n正文里的 name: 不算\n", encoding="utf-8")
+    caplog.set_level("WARNING")  # type: ignore[attr-defined]
+
+    skills = discover_skills(tmp_path / "ws", {}).skills
+
+    assert skills == ()
+    assert any(str(path) in text and "未闭合" in text for text in _logs(caplog))
+
+
+def test_a_broken_entry_does_not_hide_a_good_one(tmp_path: Path, caplog: object) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    (root / "Broken_Name").mkdir(parents=True)
+    bad = root / "Broken_Name" / "SKILL.md"
+    bad.write_text("---\nname: Broken_Name\ndescription: d\n---\n", encoding="utf-8")
+    _skill(root, "good")
+    caplog.set_level("WARNING")  # type: ignore[attr-defined]
+
+    skills = discover_skills(tmp_path / "ws", {}).skills
+
+    assert _names(skills) == ["good"]
+    assert any(str(bad) in text for text in _logs(caplog))
+
+
+def test_a_non_utf8_skill_file_is_skipped_with_a_warning(tmp_path: Path, caplog: object) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    broken = root / "binary"
+    broken.mkdir(parents=True)
+    path = broken / "SKILL.md"
+    path.write_bytes(b"---\nname: binary\ndescription: \xff\xfe\n---\n")
+    caplog.set_level("WARNING")  # type: ignore[attr-defined]
+
+    assert discover_skills(tmp_path / "ws", {}).skills == ()
+    assert any(str(path) in text for text in _logs(caplog))
+
+
+def test_a_missing_name_is_skipped_with_a_warning(tmp_path: Path, caplog: object) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    no_name = root / "nameless"
+    no_name.mkdir(parents=True)
+    path = no_name / "SKILL.md"
+    path.write_text("---\ndescription: 只有描述\n---\n正文\n", encoding="utf-8")
+    caplog.set_level("WARNING")  # type: ignore[attr-defined]
+
+    assert discover_skills(tmp_path / "ws", {}).skills == ()
+    assert any("缺 name" in text for text in _logs(caplog))
+
+
+def test_an_invalid_user_invocable_value_drops_the_skill(tmp_path: Path) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    _raw_skill(root, "bad", "name: bad\ndescription: d\nuser-invocable: maybe")
+
+    assert discover_skills(tmp_path / "ws", {}).skills == ()
 
 
 def test_invalid_names_and_nested_directories_are_skipped(tmp_path: Path) -> None:

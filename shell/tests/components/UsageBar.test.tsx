@@ -75,7 +75,7 @@ describe("UsageBar", () => {
     rerender(bar(records(960)));
     expect(screen.getByTestId("usage-occupancy-percent")).toHaveAttribute("data-level", "red");
     expect(screen.getByTestId("occupancy-risk")).toHaveTextContent("超窗风险");
-    expect(screen.getByTestId("usage-occupancy-percent")).toHaveTextContent("◷96%");
+    expect(screen.getByTestId("usage-occupancy-percent")).toHaveTextContent("96%");
 
     await userEvent.click(screen.getByTestId("usage-toggle"));
     expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "red");

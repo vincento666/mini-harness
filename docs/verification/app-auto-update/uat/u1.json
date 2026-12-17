@@ -1,0 +1,66 @@
+{
+  "scenario": "u1",
+  "steps": [
+    {
+      "t": 56933,
+      "name": "壳就绪",
+      "detail": {
+        "startDialog": true
+      }
+    },
+    {
+      "t": 69941,
+      "name": "等待 13s 后检查弹窗",
+      "detail": {
+        "aboutDialogAutoOpened": false,
+        "dialogs": 0,
+        "status": "发现新版本 0.1.1",
+        "version": "当前版本 0.1.0",
+        "testids": [
+          "updater-panel",
+          "updater-version",
+          "updater-status",
+          "updater-check",
+          "updater-download-update"
+        ],
+        "progressShown": false,
+        "checkDisabled": true
+      }
+    },
+    {
+      "t": 70216,
+      "name": "关于弹窗读取",
+      "detail": {
+        "aboutDialogAutoOpened": false,
+        "dialogs": 0,
+        "status": "发现新版本 0.1.1",
+        "version": "当前版本 0.1.0",
+        "testids": [
+          "updater-panel",
+          "updater-version",
+          "updater-status",
+          "updater-check",
+          "updater-download-update"
+        ],
+        "progressShown": false,
+        "checkDisabled": true
+      }
+    }
+  ],
+  "evidence": {
+    "aboutDialogAutoOpened": false,
+    "dialogs": 0,
+    "status": "发现新版本 0.1.1",
+    "version": "当前版本 0.1.0",
+    "testids": [
+      "updater-panel",
+      "updater-version",
+      "updater-status",
+      "updater-check",
+      "updater-download-update"
+    ],
+    "progressShown": false,
+    "checkDisabled": true
+  },
+  "ok": true
+}
