@@ -56,22 +56,50 @@
 - 发现根 = 宿主默认 `workspace`，没有就用宿主启动目录，与装配期 `discovery_workspace` 同源。
 - 鉴权、来源栅栏、限流全部复用既有 guard；`PATCH` 已在变更类方法表里。
 
-### 壳
+### 第二批：内置技能与技能管理
 
-- `runtime/types.ts`：`SkillView` / `SkillList`。
-- `runtime/controller.ts`：`listSkills()` / `patchSkill(name, enabled)`。
-- `stores/app.ts`：`skills` / `skillsError` / `skillsLoading` / `loadSkills()` / `setSkillEnabled()`。
-- `components/SkillsSettings.tsx`：独立组件，自己拉列表；行内 `checkbox` + 路径 + 描述，
-  顶部「重新扫描」按钮与「放哪个目录」提示。
+### 内置技能的落位与资产边界
+
+`skill-creator` 整包放在 `src/mini_harness/builtin_skills/skill-creator/`，`_scan` 只认
+`<name>/SKILL.md`，所以 `scripts/` 与 `_meta.json` 不会被递归成技能，也不再产生额外告警。
+包里的 `scripts/*.py` 是**技能资产**：门禁的 ruff 与 `mypy --strict` 照跑（已修到零告警），
+只有覆盖率 `omit`（`harness` 的测试不导入它们；与 `docs/tools/*.py` 同理）。
+
+副作用要写清：内置技能一进目录，**每个会话的日志都会多一条 `user/message`（`source:
+skill-catalog`）**，且 `session/start.payload` 多一个 `skills` 键。既有判据分两类处理——列表类把
+内置项写进期望值，计数类按 `source` 剔掉目录消息再判；`test_skill_catalog` 的「空目录」判据
+改成只看项目/用户层，内置层另有专属判据。MUST NOT 为了迁就测试把内置技能设成
+`disable-model-invocation`（那会让模型看不见它）。
+
+### 层标记、详情与导入
+
+- `layer` 直接取 `Skill.source`（`project` / `project-shared` / `user` / `bundled` / `preset:<id>`），
+  壳层只做中文映射；`source` 仍是 `SKILL.md` 的路径。
+- 详情复用 `read_skill_body`（与 `skill` 工具同一条读取与 32 KiB 截断），正文按需拉、壳里缓存。
+- 导入只接受**本机绝对路径**：不接收浏览器字节，避免 multipart 与更大体量上限；形状先钉死
+  （单顶层 kebab-case 目录、`..`/绝对路径/符号链接/根上文件一律拒、解压 ≤4 MiB、≤200 文件），
+  先写盘再发现，过不了发现就撤目录——不留半成品。目标固定用户级，不覆盖同名（409）。
+- 不做「打开所在目录」「新建」「删除」：前者依赖桌面会话且多一个 OS 副作用面，后两者要么与
+  「导入 + `init_skill.py`」重叠，要么需要确认交互与内置只读判定，单独一个 change 更合适。
+
+
+## 壳
+
+- `runtime/types.ts`：`SkillView` / `SkillList` / `SkillDetailResponse`。
+- `runtime/controller.ts`：`listSkills()` / `patchSkill()` / `getSkill()` / `importSkill()`。
+- `stores/app.ts`：`skills` / `skillsError` / `skillsLoading` / `loadSkills()` / `setSkillEnabled()` /
+  `importSkill()`；正文不进 store，展开时由组件按需拉并缓存。
+- `components/SkillsSettings.tsx`：独立组件，自己拉列表；行内层徽标 + `checkbox` + 路径 + 描述 +
+  「详情」，顶部「重新扫描」与「按路径导入」。
 - `SettingsPanel.tsx`：只加 `TABS` 一项与一个 `<section>` 挂载；不碰「审批与沙箱」段。
 
 ## seam 与测试策略
 
 | seam | 判据 |
 |---|---|
-| ② 工具注册与管线 | 禁用的技能不在目录消息里、`skill` 工具对它是 `TOOL_ARGS_INVALID` |
-| ③ 文件工具契约 | 走 `discover_skills`：多级优先级、更近项目目录胜出、来源路径、坏文件跳过 |
-| ⑥ CLI 黑盒 / 宿主 | `GET /skills`、`PATCH /skills/{name}` 的往返与错误信封；`skills.json` 的 0600 |
-| 壳（vitest） | 设置页列出 name/source/enabled、开关发出 PATCH、重新扫描重发 GET |
+| ② 工具注册与管线 | 禁用的技能不在目录消息里、`skill` 工具对它是 `TOOL_ARGS_INVALID`；内置项在目录里且可禁用 |
+| ③ 文件工具契约 | 走 `discover_skills`：多级优先级、更近项目目录胜出、来源路径、坏文件跳过、内置 rank 600 |
+| ⑥ CLI 黑盒 / 宿主 | `GET /skills`（含 `layer`）、`GET /skills/{name}`、`PATCH`、`POST /skills/import` 的往返与错误信封；`skills.json` 的 0600 |
+| 壳（vitest） | 设置页列出层徽标/name/source/enabled、开关发 PATCH、详情按需拉且缓存、导入发 POST、重新扫描重发 GET |
 
 不新增 seam；装配层不写新判据（`global_roots` 的过滤由上表 ② 覆盖）。

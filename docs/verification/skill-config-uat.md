@@ -14,6 +14,11 @@
 | U5 | 关闭后设置页仍列出 | U4 之后刷新设置页 | 该技能仍在列表且未勾选（不是消失） |
 | U6 | 端点错误信封 | 用 curl 对不存在的名字发 `PATCH`；对已有名字发 `{"enabled":"yes"}` | 分别 404 `SKILL_NOT_FOUND` 与 400 `INVALID_ARGUMENT`；`skills.json` 不被创建/改写 |
 | U7 | 持久化与权限 | U4 之后重启宿主，再 `ls -l ~/.mini-harness/skills.json` | 重启后仍是关闭；权限位 `-rw-------` |
+| U8 | 内置技能可见可关 | 打开设置 →「技能」 | `skill-creator` 在列表里，徽标是「内置」、来源指向包内 `builtin_skills/skill-creator/SKILL.md`；关掉后新会话的目录消息里没有它 |
+| U9 | 详情 | 点 `skill-creator` 的「详情」，再收起、再点开 | 首次展开出现正文（不含 frontmatter），收起后消失；再展开不重复请求（Network 面板只有一次 `GET /api/skills/skill-creator`） |
+| U10 | 导入合法包 | 把任意合法技能打成 `a.zip`（单顶层目录 + `SKILL.md`），在技能页填路径点「导入」 | 列表立刻多出该技能、徽标「用户」，来源指向 `~/.mini-harness/skills/<name>/SKILL.md`；输入框清空 |
+| U11 | 导入拒绝 | 再导一次同一个包；再造一个含 `../outside.txt` 的包 | 分别提示 409 `SKILL_EXISTS` 与 400 `INVALID_ARGUMENT`；用户目录里没有 `outside.txt`，同名技能不被覆盖 |
+| U12 | 设置页截图 | 按 `shell/e2e/skills-settings-audit.spec.ts` 跑一次 | 产出与 `docs/verification/skill-config-settings/0{1,2}-*.png` 同形的两张图；层徽标、来源、开关、导入框都在 |
 
 ## 观察表
 
@@ -26,5 +31,10 @@
 | U5 | | |
 | U6 | | |
 | U7 | | |
+| U8 | | |
+| U9 | | |
+| U10 | | |
+| U11 | | |
+| U12 | | |
 
 判决只用 `PASS` / `PASS WITH FINDINGS` / `FAIL` / `PWF`（平台/环境不可用）。
