@@ -7,7 +7,7 @@
 | 门禁 | 命令 | 结果 |
 |---|---|---|
 | 壳类型 | `cd shell && npx tsc --noEmit` | 0 |
-| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **82 文件 / 641 passed** |
+| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **82 文件 / 642 passed** |
 | 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 368.00 kB js / 70.93 kB css） |
 | 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **57 passed**（`v5-interaction` 2 条 + `v6-layout` 3 条 + `v7-sidebar` 1 条 + `v4-workspaces` 新增 composer 工作区切换 1 条） |
 | 启动 E2E | `cd shell && UV_FROZEN=1 npx playwright test -c playwright.start.config.ts` | **14 passed** |
@@ -54,7 +54,7 @@
 | B9 思考行 | 图标槽里没有 `kapok-icon`（改大脑 SVG）；展开体 `overflow-x-hidden` + `[overflow-wrap:anywhere]` | `ReasoningRow.test.tsx` 两条 |
 | B12a 事件箭头 | 每条 `event-row` 都有 `event-chevron`，展开后 class 带 `rotate-90`，`aria-expanded` 同步 | `EventTimeline.test.tsx` |
 | B12b 交付物位置 | `artifact` 行不在 `segment.body`，`after` 顺序为 `["message", "artifact"]`；「先正文后卡片」也能认出总结 | `interactions.test.ts` 两条；`s2-workbench` E2E 在交互收起态直接看到 `artifact-card` |
-| B2 composer 工作区 | 门户选分组 → 新会话请求体 `workspace` = 该分组；会话内切到「未分组」→ 新会话请求体不带 `workspace` | `v4-workspaces.spec.ts` 新增 1 条；`Composer.test.tsx` 钉门户选择落进 `lastSelectedWorkspaceId` |
+| B2 composer 工作区 | 门户选分组 → 新会话请求体 `workspace` = 该分组；会话内切到「未分组」→ 新会话请求体不带 `workspace`；设置「默认工作目录」的原生选择器回填 | `v4-workspaces.spec.ts` 新增 1 条；`Composer.test.tsx` 钉门户选择落进 `lastSelectedWorkspaceId`；`Settings.test.tsx` 钉选择器回填/浏览器无按钮 |
 | B13 会话内切模型 | 设置里加过的宿主 provider 出现在 `model-option`（`data-key=provider:<id>`），切换体 `{provider, model, base_url}` | `Composer.test.tsx` |
 
 - **B2 语义读法**：宿主在 `POST /sessions` 时把工作区固定住，`/model`、`/permission` 之外没有改工作区的端点。因此 composer 的工作区切换按「决定下一段会话落在哪」实现：门户里选中即落点；会话内切到别的分组会在该分组开一个新会话（`切换会新开会话` 写在菜单头），当前会话保留在左栏。
