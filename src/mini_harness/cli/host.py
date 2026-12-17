@@ -33,11 +33,23 @@ from mini_harness.cli.host_trust import (
     origin_matches_host,
     parse_trusted_hosts,
 )
+from mini_harness.cli.provider_store import (
+    LOCAL_TOKEN_PLACEHOLDER,
+    TOKEN_ENV_NAME,
+    ProviderRecord,
+    ProviderStore,
+    build_record,
+    find,
+    remove_record,
+    replace_record,
+    static_models,
+)
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
+from mini_harness.provider.openai_compat import ModelListFailure, fetch_models
 from mini_harness.session.assembly import (
     EXIT_INVALID_ARGUMENT,
     AssemblyRequest,
@@ -53,6 +65,7 @@ from mini_harness.session.host import (
     close_session,
     create_session,
     expand_skill_command,
+    request_title,
     resolve_approval,
     resolve_question,
     resume_session,
@@ -86,6 +99,7 @@ _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 HEALTH_PATH = "/health"
 SESSIONS_PATH = "/sessions"
 COMMANDS_PATH = "/commands"
+PROVIDERS_PATH = "/providers"
 SESSION_ID_PATTERN = r"[0-9a-f]{32}"
 _SESSION_PATH = re.compile(r"^/sessions/([^/]+)")
 _CURSOR_DIGITS = re.compile(r"[0-9]+")
@@ -235,7 +249,10 @@ _SESSION_STRING_FIELDS = frozenset(
     }
 )
 _SESSION_INT_FIELDS = frozenset({"max_steps", "window", "reserve"})
-_SESSION_FIELDS = _SESSION_STRING_FIELDS | _SESSION_INT_FIELDS
+_SESSION_BOOL_FIELDS = frozenset({"network_access"})
+_SESSION_FIELDS = _SESSION_STRING_FIELDS | _SESSION_INT_FIELDS | _SESSION_BOOL_FIELDS
+# `provider_id` 是宿主层字段（不进 `AssemblyRequest`）：它换成这四项交给装配层。
+_PROVIDER_ENDPOINT_FIELDS = frozenset({"provider", "base_url", "model", "api_key_env"})
 
 _RequestHandler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
@@ -256,6 +273,7 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "TOO_MANY_SESSIONS": (429, "TOO_MANY_SESSIONS"),
     "SESSION_BUSY": (409, "SESSION_BUSY"),
     "SESSION_NOT_FOUND": (404, "SESSION_NOT_FOUND"),
+    "PROVIDER_NOT_FOUND": (404, "PROVIDER_NOT_FOUND"),
     "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
@@ -367,6 +385,8 @@ class HostServer:
         ).resolve()
         self._mutating = SlidingWindow(MUTATING_RATE_LIMIT, RATE_WINDOW_SECONDS)
         self._auth_failures = SlidingWindow(AUTH_FAILURE_RATE_LIMIT, RATE_WINDOW_SECONDS)
+        # provider 凭据只在这里落地：0600 文件或内存，token 不进任何响应。
+        self._providers = ProviderStore.for_environ(os.environ)
         self._active_streams = 0
         self._session_streams: dict[str, int] = {}
         self._application = web.Application(
@@ -376,9 +396,15 @@ class HostServer:
         router.add_get(HEALTH_PATH, self._health)
         router.add_get(SESSIONS_PATH, self._list_sessions)
         router.add_get(COMMANDS_PATH, self._list_commands)
+        router.add_get(PROVIDERS_PATH, self._list_providers)
+        router.add_post(PROVIDERS_PATH, self._save_provider)
+        router.add_delete(f"{PROVIDERS_PATH}/{{provider_id}}", self._delete_provider)
+        router.add_post(f"{PROVIDERS_PATH}/{{provider_id}}/models", self._provider_models)
+        router.add_post(f"{PROVIDERS_PATH}/{{provider_id}}/default", self._set_provider_default)
         router.add_post(SESSIONS_PATH, self._create_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/messages", self._post_message)
+        router.add_post(f"{SESSIONS_PATH}/{{session_id}}/title", self._post_title)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/model", self._post_model)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/permission", self._post_permission)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/commands", self._post_command)
@@ -582,13 +608,21 @@ class HostServer:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
-        parsed = _session_request(self._state.defaults, body)
+        bound = (
+            _bind_provider(body, self._providers, os.environ)
+            if isinstance(body, dict)
+            else (body, os.environ)
+        )
+        if isinstance(bound, Failure):
+            return _failure_response(bound)
+        resolved_body, environ = bound
+        parsed = _session_request(self._state.defaults, resolved_body)
         if isinstance(parsed, Failure):
             return _failure_response(parsed)
         fixed = self._state.fixed_workspace
         if fixed is not None and parsed.workspace != str(fixed):
             return _error(400, "INVALID_ARGUMENT", f"远程会话的工作区由启动期固定为 {fixed}")
-        created = create_session(self._state, parsed, os.environ)
+        created = create_session(self._state, parsed, environ)
         if isinstance(created, Failure):
             return _failure_response(created)
         # 工作区走服务器 stderr（design D4）：默认模式下它是会话专属目录，宿主日志里要看得到。
@@ -625,6 +659,109 @@ class HostServer:
                 ]
             }
         )
+
+    def _provider_response(
+        self, record: ProviderRecord, default_id: str | None, status: int = 200
+    ) -> web.Response:
+        return web.json_response(
+            {
+                "provider": record.public(default=record.id == default_id),
+                "default_provider_id": default_id,
+            },
+            status=status,
+        )
+
+    async def _list_providers(self, request: web.Request) -> web.Response:
+        records, default_id = self._providers.load()
+        return web.json_response(
+            {
+                "providers": [record.public(default=record.id == default_id) for record in records],
+                "default_provider_id": default_id,
+            }
+        )
+
+    async def _save_provider(self, request: web.Request) -> web.Response:
+        """保存或替换一条 provider；`id` 省略是新增，给了就覆盖同 id（旧 token 一起换掉）。"""
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        records, default_id = self._providers.load()
+        built = build_record(body, records)
+        if isinstance(built, Failure):
+            return _failure_response(built)
+        updated = replace_record(records, built)
+        # 第一条即默认：还没有默认时，新存的这条成为默认。
+        next_default = default_id if find(updated, default_id or "") is not None else built.id
+        self._providers.write(updated, next_default)
+        created = (
+            not isinstance(body, dict) or not isinstance(body.get("id"), str) or body["id"] == ""
+        )
+        return self._provider_response(built, next_default, 201 if created else 200)
+
+    async def _delete_provider(self, request: web.Request) -> web.Response:
+        """删除一条 provider：记录与 token 一起消失；删的是默认则默认清空。"""
+        provider_id = request.match_info["provider_id"]
+        records, default_id = self._providers.load()
+        if find(records, provider_id) is None:
+            return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
+        next_default = None if default_id == provider_id else default_id
+        self._providers.write(remove_record(records, provider_id), next_default)
+        return web.json_response({"deleted": provider_id, "default_provider_id": next_default})
+
+    async def _provider_models(self, request: web.Request) -> web.Response:
+        """用宿主存的 token 拉 `/models`；拉不到回落静态列表（200，不阻断保存）。"""
+        provider_id = request.match_info["provider_id"]
+        records, default_id = self._providers.load()
+        record = find(records, provider_id)
+        if record is None:
+            return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
+        fetched = await fetch_models(
+            base_url=record.base_url,
+            api_key=record.token or LOCAL_TOKEN_PLACEHOLDER,
+            proxy=record.proxy or None,
+        )
+        if isinstance(fetched, ModelListFailure):
+            models = list(static_models(record))
+            source = "static"
+            detail: str | None = f"{fetched.detail}，已回落静态列表"
+        else:
+            models = list(fetched.models)
+            source = "remote"
+            detail = None
+        if len(models) > 0 and record.model not in models:
+            # 端点没有当前这一条时，用列表第一条做默认（人随后可以在设置里改）。
+            record = replace(record, model=models[0])
+            self._providers.write(replace_record(records, record), default_id)
+        return web.json_response(
+            {
+                "provider": record.public(default=record.id == default_id),
+                "models": models,
+                "source": source,
+                "detail": detail,
+            }
+        )
+
+    async def _set_provider_default(self, request: web.Request) -> web.Response:
+        """设为默认；带 `model` 时同时换这个 provider 的默认模型。"""
+        provider_id = request.match_info["provider_id"]
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        if not isinstance(body, dict):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        records, _ = self._providers.load()
+        record = find(records, provider_id)
+        if record is None:
+            return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
+        model = body.get("model")
+        if model is not None:
+            if not isinstance(model, str) or model.strip() == "":
+                return _error(400, "INVALID_ARGUMENT", "model 必须是非空字符串")
+            record = replace(record, model=model.strip())
+        self._providers.write(replace_record(records, record), record.id)
+        return self._provider_response(record, record.id)
 
     async def _post_command(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
@@ -684,6 +821,17 @@ class HostServer:
                 "queued": accepted.queued,
             },
             status=202,
+        )
+
+    async def _post_title(self, request: web.Request) -> web.Response:
+        """按需生成会话标题：等待模型总结（首条消息另发一次请求）；失败回落派生标题。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        await request_title(handle)
+        return web.json_response(
+            {"title": handle.view()["title"], "generated": handle.title_generated}
         )
 
     async def _post_model(self, request: web.Request) -> web.Response:
@@ -1060,7 +1208,52 @@ def _session_request(defaults: AssemblyRequest, body: object) -> AssemblyRequest
             return bad(f"设置 {key} 必须是字符串")
         if key in _SESSION_INT_FIELDS and (not isinstance(value, int) or isinstance(value, bool)):
             return bad(f"设置 {key} 必须是整数")
+        if key in _SESSION_BOOL_FIELDS and not isinstance(value, bool):
+            return bad(f"设置 {key} 必须是布尔值")
     return replace(defaults, **body)
+
+
+def _bind_provider(
+    body: dict[str, object], store: ProviderStore, environ: Mapping[str, str]
+) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
+    """`provider_id` → 具体端点 + 进程内密钥：请求体不必也不许再给原始 token。
+
+    端点四件套只从宿主存的记录读（与 `provider_id` 同时给是互斥错误），密钥经
+    `TOKEN_ENV_NAME` 传进装配层，不落日志、不进响应。
+    """
+    provider_id = body.get("provider_id")
+    if provider_id is None:
+        return body, environ
+    if not isinstance(provider_id, str) or provider_id == "":
+        return Failure("INVALID_ARGUMENT", "provider_id 必须是非空字符串", EXIT_INVALID_ARGUMENT)
+    conflicts = sorted(_PROVIDER_ENDPOINT_FIELDS & set(body))
+    if conflicts:
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"provider_id 与 {' / '.join(conflicts)} 互斥：端点只从 provider 记录读",
+            EXIT_INVALID_ARGUMENT,
+        )
+    records, _ = store.load()
+    record = find(records, provider_id)
+    if record is None:
+        return Failure("INVALID_ARGUMENT", f"没有 provider {provider_id}", EXIT_INVALID_ARGUMENT)
+    if record.base_url == "" or record.model == "":
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"provider {provider_id} 还没有默认模型",
+            EXIT_INVALID_ARGUMENT,
+        )
+    resolved = dict(body)
+    del resolved["provider_id"]
+    resolved.update(
+        provider=record.provider,
+        base_url=record.base_url,
+        model=record.model,
+        api_key_env=TOKEN_ENV_NAME,
+    )
+    if record.proxy != "":
+        resolved["proxy"] = record.proxy
+    return resolved, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
 
 
 def _report_failure(code: str, detail: str, exit_code: int) -> int:

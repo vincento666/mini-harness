@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { derivePhase } from "../core/phases";
 import { sessionBadge, type SessionTone } from "../core/session-view";
 import { relativeTime } from "../core/time";
@@ -7,16 +7,17 @@ import { useAppStore } from "../stores/app";
 import Dialog from "./Dialog";
 import Icon from "./icons";
 import IconButton from "./IconButton";
-import NewSessionPanel from "./NewSessionPanel";
+import KapokIcon from "./KapokIcon";
 import NewWorkspacePanel from "./NewWorkspacePanel";
 import Popover from "./Popover";
 import SettingsPanel from "./SettingsPanel";
+import UpdatePanel from "./UpdatePanel";
 
 const TONE_STYLE: Record<SessionTone, string> = {
-  pending: "bg-amber-400",
-  running: "bg-sky-400",
-  idle: "bg-fg-muted",
-  ended: "bg-line-strong",
+  pending: "pending bg-amber-400",
+  running: "running bg-sky-400",
+  idle: "idle bg-fg-muted",
+  ended: "ended bg-line-strong",
 };
 
 const PAGE = 5;
@@ -27,8 +28,11 @@ const PRESETS: Array<[Preset, string]> = [
   ["full", "完全访问"],
 ];
 
+const FEEDBACK_URL =
+  "https://github.com/vincento666/mini-harness/issues/new?title=%5BUI%5D%20mini-harness%20%E5%8F%8D%E9%A6%88";
+
 interface Props {
-  /** 窄屏（<720px）下是否以覆盖层展开；宽屏始终常显。 */
+  /** 窄屏（<900px）下是否以覆盖层展开；宽屏始终常显。 */
   open?: boolean;
   onSelect?: () => void;
 }
@@ -37,6 +41,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const sessions = useAppStore((state) => state.sessions);
   const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
   const sessionsError = useAppStore((state) => state.sessionsError);
+  const createError = useAppStore((state) => state.createError);
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const projection = useAppStore((state) => state.projection);
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
@@ -52,9 +57,16 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const updateWorkspace = useAppStore((state) => state.updateWorkspace);
   const removeWorkspace = useAppStore((state) => state.removeWorkspace);
 
-  const [panelOpen, setPanelOpen] = useState(false);
   const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  /** 会话排列：按分组（工作区）或平铺；切换视图从弹层菜单选。 */
+  const [view, setView] = useState<"grouped" | "flat">("grouped");
+  const [viewMenu, setViewMenu] = useState<DOMRect | null>(null);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [confirming, setConfirming] = useState<string | null>(null);
   const [limits, setLimits] = useState<Record<string, number>>({});
   const [menu, setMenu] = useState<{ key: string; anchor: DOMRect } | null>(null);
@@ -65,6 +77,47 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const [draftModel, setDraftModel] = useState("");
 
   const groups = groupSessions(sessions, workspaceState);
+  const needle = query.trim().toLowerCase();
+  const filtered = useMemo(
+    () =>
+      groups.map((group) => ({
+        ...group,
+        items:
+          needle === ""
+            ? group.items
+            : group.items.filter(
+                (session) =>
+                  session.title.toLowerCase().includes(needle) ||
+                  session.session_id.toLowerCase().includes(needle),
+              ),
+      })),
+    [groups, needle],
+  );
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    const close = (event: MouseEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest(".profile-wrap") !== null
+      ) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      setProfileOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && document.querySelector('[role="dialog"]') === null) {
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", key);
+    };
+  }, [profileOpen]);
 
   function copySessionId(sessionId: string) {
     setSessionMenu(null);
@@ -103,35 +156,60 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
     setEditing(null);
   }
 
+  function toggleGroup(key: string) {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function openFeedback() {
+    setProfileOpen(false);
+    window.open(FEEDBACK_URL, "_blank", "noopener,noreferrer");
+  }
+
+  const hasAny = groups.some((group) => group.total > 0);
+
   return (
     <aside
       data-testid="session-sidebar"
       data-open={open}
-      className={`flex w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface ${
-        open
-          ? "max-[719px]:fixed max-[719px]:inset-y-0 max-[719px]:left-0 max-[719px]:z-30 max-[719px]:shadow-xl"
-          : "max-[719px]:hidden"
-      }`}
+      className="sidebar"
     >
-      <div
-        data-testid="sidebar-header"
-        className="flex items-center justify-between border-b border-line px-2 py-1"
+      <div className="brand">
+        <span className="brand-mark" aria-hidden="true">
+          <KapokIcon running={false} className="text-[color:var(--brand-kapok)]" />
+        </span>
+        <span className="wordmark" data-testid="wordmark">
+          mini-harness
+        </span>
+      </div>
+
+      <button
+        className="new-session-btn"
+        type="button"
+        data-testid="new-session-open"
+        aria-label="新建会话"
+        title="新建会话"
+        onClick={() => createIn(selectedWorkspaceId)}
       >
-        <span className="px-1 text-sm font-medium">会话</span>
-        <div className="flex items-center">
+        <span className="icon" aria-hidden="true" style={{ width: 16, height: 16 }}>
+          <Icon name="plus" size={16} />
+        </span>
+        <span>新建会话</span>
+      </button>
+
+      <div data-testid="sidebar-header" className="side-head">
+        <span className="side-title">会话</span>
+        <span className="side-actions">
           <IconButton
             dense
-            label="新建会话"
-            icon="plus"
-            testId="new-session-open"
-            onClick={() => createIn(selectedWorkspaceId)}
-          />
-          <IconButton
-            dense
-            label="自定义新建会话"
-            icon="edit"
-            testId="new-session-custom"
-            onClick={() => setPanelOpen((value) => !value)}
+            label="搜索会话"
+            icon="search"
+            testId="sessions-search-open"
+            onClick={() => setSearchOpen((value) => !value)}
           />
           <IconButton
             dense
@@ -142,34 +220,94 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           />
           <IconButton
             dense
-            label="设置"
-            icon="gear"
-            testId="settings-open"
-            onClick={() => setSettingsOpen((value) => !value)}
+            label="分组视图"
+            icon="folder"
+            testId="group-view-toggle"
+            haspopup="menu"
+            expanded={viewMenu !== null}
+            pressed={view === "flat"}
+            onClick={(event) => {
+              const anchor = event.currentTarget.getBoundingClientRect();
+              setViewMenu((current) => (current === null ? anchor : null));
+            }}
           />
-        </div>
+          {viewMenu === null ? null : (
+            <Popover
+              anchor={viewMenu}
+              testId="view-menu"
+              onClose={() => setViewMenu(null)}
+            >
+              <button
+                role="menuitemradio"
+                aria-checked={view === "grouped"}
+                data-testid="view-mode-grouped"
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setView("grouped");
+                  setViewMenu(null);
+                }}
+              >
+                按分组排列
+              </button>
+              <button
+                role="menuitemradio"
+                aria-checked={view === "flat"}
+                data-testid="view-mode-flat"
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setView("flat");
+                  setViewMenu(null);
+                }}
+              >
+                平铺（不分组）
+              </button>
+            </Popover>
+          )}
+        </span>
       </div>
+
+      {searchOpen ? (
+        <label className="menu-search">
+          <Icon name="search" size={14} />
+          <input
+            data-testid="sessions-search"
+            value={query}
+            autoFocus
+            placeholder="搜索会话标题或 ID"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+      ) : null}
 
       {sessionsError !== null ? (
         <p data-testid="sessions-error" className="px-3 py-2 text-xs text-red-400">
           {sessionsError}
         </p>
       ) : null}
+      {createError !== null ? (
+        <p data-testid="create-error" className="px-3 py-2 text-xs text-red-400">
+          {createError}
+        </p>
+      ) : null}
 
-      {groups.every((group) => group.total === 0) ? (
+      {!hasAny ? (
         <p
           data-testid={sessionsLoaded ? undefined : "sessions-loading"}
-          className="p-3 text-xs text-fg-muted"
+          className="px-3 py-2 text-xs text-fg-muted"
         >
           {sessionsLoaded ? "暂无会话" : "正在加载会话…"}
         </p>
       ) : null}
 
-      {groups.map((group) => {
+      <div className={`session-groups${view === "flat" ? " is-flat" : ""}`}>
+        {filtered.map((group) => {
           const ungrouped = group.key === "ungrouped";
+          const isCollapsed = !ungrouped && collapsed.has(group.key);
           const workspace = ungrouped
             ? null
-            : workspaceState.workspaces.find((item) => item.id === group.key) ?? null;
+            : (workspaceState.workspaces.find((item) => item.id === group.key) ?? null);
           const fallbackReason =
             workspace === null
               ? null
@@ -180,45 +318,48 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             : selectedWorkspaceId === group.key;
           const limit = limits[group.key] ?? PAGE;
           const visible = sliceGroup(group.items, limit);
+          const total = needle === "" ? group.total : group.items.length;
+          if (needle !== "" && total === 0) return null;
           return (
             <section
               key={group.key}
               data-testid="session-group"
               data-workspace={group.path ?? ""}
               data-ungrouped={ungrouped ? "true" : undefined}
-              className="group border-b border-line p-2"
+              className={`session-group${isCollapsed ? " is-collapsed" : ""}`}
             >
-              <div className="flex min-h-7 items-center gap-1">
+              <div className="group-head">
                 <button
                   data-testid={`workspace-select-${group.key}`}
                   data-selected={selected}
                   type="button"
                   title={group.path ?? group.title}
-                  className={`flex min-w-0 flex-1 items-center gap-1 px-1 py-1 text-left text-xs ${
-                    selected ? "text-fg" : "text-fg-muted"
-                  }`}
+                  aria-expanded={ungrouped ? undefined : !isCollapsed}
+                  className="group-toggle"
                   onClick={() => {
                     selectWorkspace(ungrouped ? null : group.key);
+                    if (!ungrouped) toggleGroup(group.key);
                     onSelect?.();
                   }}
                 >
-                  <Icon name="folder" className="shrink-0" />
-                  <span className="truncate">{group.title}</span>
+                  {ungrouped ? null : (
+                    <span className="group-chev">
+                      <Icon name="chevron" size={11} />
+                    </span>
+                  )}
+                  <span className="group-icon">
+                    <Icon name="folder" size={13} />
+                  </span>
+                  <span className="group-name">{group.title}</span>
+                  <span className="group-count">{total}</span>
                 </button>
 
-                {ungrouped ? null : (
-                  <span data-popover-anchor className="hidden shrink-0 items-center gap-1 group-hover:flex">
-                    <IconButton
-                      dense
-                      label={`在「${group.title}」新建会话`}
-                      icon="plus"
-                      testId={`new-session-in-${group.key}`}
-                      disabled={error !== null}
-                      onClick={() => createIn(group.key)}
-                    />
+                <span className="group-actions">
+                  {ungrouped ? null : (
                     <IconButton
                       dense
                       label={`「${group.title}」分组菜单`}
+                      title={`「${group.title}」分组菜单`}
                       icon="more"
                       testId={`workspace-menu-${group.key}`}
                       haspopup="menu"
@@ -230,8 +371,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                         );
                       }}
                     />
-                  </span>
-                )}
+                  )}
+                </span>
 
                 {fallbackReason === null ? null : (
                   <span
@@ -263,7 +404,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     role="menuitem"
                     data-testid={`workspace-rename-${group.key}`}
                     type="button"
-                    className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
+                    className="menu-item"
                     onClick={() => startRename(group.key)}
                   >
                     改分组名
@@ -272,7 +413,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     role="menuitem"
                     data-testid={`workspace-defaults-${group.key}`}
                     type="button"
-                    className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
+                    className="menu-item"
                     onClick={() => startDefaults(group.key)}
                   >
                     改分组默认值
@@ -281,7 +422,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     role="menuitem"
                     data-testid={`workspace-set-default-${group.key}`}
                     type="button"
-                    className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
+                    className="menu-item"
                     onClick={() => {
                       selectWorkspace(group.key);
                       setMenu(null);
@@ -293,7 +434,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     role="menuitem"
                     data-testid={`workspace-remove-${group.key}`}
                     type="button"
-                    className="block w-full rounded px-2 py-1 text-left text-xs text-red-400 hover:bg-surface-hover"
+                    className="menu-item text-red-400"
                     onClick={() => {
                       removeWorkspace(group.key);
                       setMenu(null);
@@ -309,7 +450,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                   {editing.mode === "rename" ? (
                     <input
                       data-testid={`workspace-rename-input-${group.key}`}
-                      className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
+                      className="input"
                       value={draftTitle}
                       onChange={(event) => setDraftTitle(event.target.value)}
                     />
@@ -322,11 +463,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                             data-testid={`workspace-defaults-preset-${group.key}-${value}`}
                             data-active={draftPreset === value}
                             type="button"
-                            className={`rounded border px-2 py-1 text-xs ${
-                              draftPreset === value
-                                ? "border-line-strong text-fg"
-                                : "border-line-strong text-fg-secondary"
-                            }`}
+                            className={`segment${draftPreset === value ? " active" : ""}`}
                             onClick={() => setDraftPreset(value)}
                           >
                             {label}
@@ -335,8 +472,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                       </div>
                       <input
                         data-testid={`workspace-defaults-model-${group.key}`}
-                        className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
-                        placeholder="model（留空回落全局默认）"
+                        className="input"
+                        placeholder="模型名（留空使用全局默认）"
                         value={draftModel}
                         onChange={(event) => setDraftModel(event.target.value)}
                       />
@@ -362,7 +499,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 </div>
               ) : null}
 
-              <ul className="space-y-1 pt-1">
+              <div className="group-body">
                 {visible.map((session) => {
                   const isCurrent = session.session_id === currentSessionId;
                   const badge = sessionBadge(
@@ -370,89 +507,84 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                     isCurrent ? derivePhase(projection.records, decidedApprovals) : null,
                   );
                   const label = session.title || session.session_id;
+                  const openMenu = sessionMenu?.id === session.session_id;
                   return (
-                    <li
+                    <div
                       key={session.session_id}
                       data-session-menu-root={session.session_id}
-                      data-menu-open={sessionMenu?.id === session.session_id ? "true" : "false"}
-                      className={`group/session rounded ${
-                        sessionMenu?.id === session.session_id
-                          ? "bg-surface-hover"
-                          : "hover:bg-surface-hover focus-within:bg-surface-hover"
+                      data-menu-open={openMenu ? "true" : "false"}
+                      data-row-part="content"
+                      className={`side-row group/session min-h-7 px-1.5 hover:bg-surface-hover focus-within:bg-surface-hover${isCurrent ? " selected" : ""}${
+                        openMenu ? " menu-open" : ""
                       }`}
+                      role="link"
+                      tabIndex={0}
+                      data-testid={`session-item-${session.session_id}`}
+                      data-session-id={session.session_id}
+                      data-status={session.status}
+                      data-selected={isCurrent}
+                      title={`${badge.label} · ${label}`}
+                      onClick={() => {
+                        selectSession(session.session_id);
+                        onSelect?.();
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        selectSession(session.session_id);
+                        onSelect?.();
+                      }}
                     >
-                      <div className="flex min-h-7 items-center gap-2 px-1.5" data-row-part="content">
-                        <button
-                          data-testid={`session-item-${session.session_id}`}
-                          data-session-id={session.session_id}
-                          data-status={session.status}
-                          data-selected={isCurrent}
-                          type="button"
-                          title={`${badge.label} · ${label}`}
-                          className={`flex min-h-7 min-w-0 flex-1 items-center gap-2 text-left text-[13px] ${
-                            isCurrent ? "text-fg" : "text-fg-secondary"
-                          }`}
-                          onClick={() => {
-                            selectSession(session.session_id);
-                            onSelect?.();
-                          }}
-                        >
-                          <span
-                            data-testid={`session-status-${session.session_id}`}
-                            data-tone={badge.tone}
-                            aria-hidden="true"
-                            className={`h-2 w-2 shrink-0 rounded-full ${TONE_STYLE[badge.tone]}`}
-                          />
-                          <span
-                            data-testid={`session-status-label-${session.session_id}`}
-                            className="sr-only"
-                          >
-                            {badge.label}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate">{label}</span>
-                        </button>
+                      <span data-row-part="content" className="contents min-h-7 px-1.5">
+                      <span
+                        data-testid={`session-status-${session.session_id}`}
+                        data-tone={badge.tone}
+                        aria-hidden="true"
+                        className={`dot ${TONE_STYLE[badge.tone]}`}
+                      />
+                      <span
+                        data-testid={`session-status-label-${session.session_id}`}
+                        className="sr-only"
+                      >
+                        {badge.label}
+                      </span>
+                      <span className="s-name">{label}</span>
+                      <span
+                        data-testid={`session-time-${session.session_id}`}
+                        className="s-time group-hover/session:invisible group-focus-within/session:invisible"
+                      >
+                        {relativeTime(session.created_at, Date.now())}
+                      </span>
+                      <span className="row-actions">
                         <span
-                          data-popover-anchor
-                          className="relative grid shrink-0 items-center justify-items-end"
+                          data-testid={`session-menu-anchor-${session.session_id}`}
+                          className="invisible group-hover/session:visible group-focus-within/session:visible"
                         >
-                          <span
-                            data-testid={`session-time-${session.session_id}`}
-                            className={`col-start-1 row-start-1 text-xs text-fg-muted tabular-nums ${
-                              sessionMenu?.id === session.session_id
-                                ? "invisible"
-                                : "group-hover/session:invisible group-focus-within/session:invisible"
-                            }`}
+                          <button
+                            type="button"
+                            className="row-menu"
+                            data-testid={`session-menu-${session.session_id}`}
+                            title={`「${label}」会话菜单`}
+                            aria-label={`「${label}」会话菜单`}
+                            aria-haspopup="menu"
+                            aria-expanded={openMenu}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              const anchor = event.currentTarget.getBoundingClientRect();
+                              setSessionMenu((current) =>
+                                current?.id === session.session_id
+                                  ? null
+                                  : { id: session.session_id, anchor },
+                              );
+                            }}
                           >
-                            {relativeTime(session.created_at, Date.now())}
-                          </span>
-                          <span
-                            data-testid={`session-menu-anchor-${session.session_id}`}
-                            className={`col-start-1 row-start-1 inline-flex ${
-                              sessionMenu?.id === session.session_id
-                                ? "visible"
-                                : "invisible group-hover/session:visible group-focus-within/session:visible"
-                            }`}
-                          >
-                            <IconButton
-                              dense
-                              label={`「${label}」会话菜单`}
-                              icon="more"
-                              testId={`session-menu-${session.session_id}`}
-                              haspopup="menu"
-                              expanded={sessionMenu?.id === session.session_id}
-                              onClick={(event) => {
-                                const anchor = event.currentTarget.getBoundingClientRect();
-                                setSessionMenu((current) =>
-                                  current?.id === session.session_id
-                                    ? null
-                                    : { id: session.session_id, anchor },
-                                );
-                              }}
-                            />
-                          </span>
+                            <Icon name="more" size={14} />
+                          </button>
                         </span>
-                      </div>
-                      {sessionMenu?.id === session.session_id ? (
+                      </span>
+                      </span>
+
+                      {openMenu ? (
                         <Popover
                           anchor={sessionMenu.anchor}
                           testId={`session-menu-panel-${session.session_id}`}
@@ -462,7 +594,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                             role="menuitem"
                             data-testid={`session-menu-copy-${session.session_id}`}
                             type="button"
-                            className="block w-full rounded px-2 py-1 text-left text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
+                            className="menu-item"
                             onClick={() => copySessionId(session.session_id)}
                           >
                             复制会话 ID
@@ -472,7 +604,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                               role="menuitem"
                               data-testid={`session-menu-close-${session.session_id}`}
                               type="button"
-                              className="block w-full rounded px-2 py-1 text-left text-xs text-red-400 hover:bg-surface-hover"
+                              className="menu-item text-red-400"
                               onClick={() => {
                                 setSessionMenu(null);
                                 setConfirming(session.session_id);
@@ -483,6 +615,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                           )}
                         </Popover>
                       ) : null}
+
                       {session.status !== "ended" && confirming === session.session_id ? (
                         <div data-testid={`delete-confirm-${session.session_id}`} className="pt-2">
                           <p className="text-xs text-fg-secondary">关闭会话（日志仍留在磁盘）？</p>
@@ -509,12 +642,12 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                           </div>
                         </div>
                       ) : null}
-                    </li>
+                    </div>
                   );
                 })}
-              </ul>
+              </div>
 
-              {group.total > limit ? (
+              {group.total > limit && needle === "" ? (
                 <button
                   data-testid={`group-show-more-${group.key}`}
                   type="button"
@@ -529,16 +662,83 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             </section>
           );
         })}
+      </div>
 
-      {panelOpen ? (
-        <Dialog
-          labelId="new-session-title"
-          testId="new-session-dialog"
-          onClose={() => setPanelOpen(false)}
-        >
-          <NewSessionPanel onClose={() => setPanelOpen(false)} />
-        </Dialog>
-      ) : null}
+      <div className="side-footer">
+        <div className="profile-wrap">
+          <button
+            className="profile"
+            type="button"
+            data-testid="profile-menu"
+            aria-haspopup="menu"
+            aria-expanded={profileOpen}
+            onClick={(event) => {
+              event.stopPropagation();
+              setProfileOpen((value) => !value);
+            }}
+          >
+            <span className="avatar">M</span>
+            <span className="grow">
+              <span className="profile-name">本地环境</span>
+              <span className="caption" style={{ display: "block", fontSize: 11 }}>
+                仅在此设备运行
+              </span>
+            </span>
+            <span className="icon chev" aria-hidden="true" style={{ width: 12, height: 12 }}>
+              <Icon name="chevron" size={12} />
+            </span>
+          </button>
+          {profileOpen ? (
+            <div className="profile-popover" role="menu">
+              <div className="profile-info">
+                <strong>本地环境</strong>
+                <span className="profile-path">
+                  {settings.defaults.workspace ?? workspaceState.workspaces[0]?.path ?? "—"}
+                </span>
+                <span className="caption">mini-harness · 工作区可写</span>
+              </div>
+              <div className="menu-sep" />
+              <button
+                className="menu-item"
+                type="button"
+                role="menuitem"
+                data-testid="settings-open"
+                onClick={() => {
+                  setSettingsOpen(true);
+                }}
+              >
+                <Icon name="gear" size={14} />
+                <span className="grow">设置</span>
+              </button>
+              <button
+                className="menu-item"
+                type="button"
+                role="menuitem"
+                data-testid="feedback-open"
+                onClick={openFeedback}
+              >
+                <Icon name="source" size={14} />
+                <span className="grow">意见反馈</span>
+              </button>
+              <button
+                className="menu-item"
+                type="button"
+                role="menuitem"
+                data-testid="about-open"
+                onClick={() => {
+                  setProfileOpen(false);
+                  setAboutOpen(true);
+                }}
+              >
+                <Icon name="check" size={14} />
+                <span className="grow">关于 mini-harness</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+        <div className="disclaimer">内容由 AI 生成，请核实重要信息 · mini-harness</div>
+      </div>
+
       {workspacePanelOpen ? (
         <Dialog
           labelId="new-workspace-title"
@@ -552,9 +752,23 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
         <Dialog
           labelId="settings-title"
           testId="settings-dialog"
+          cardClassName="settings-dialog"
+          flush
           onClose={() => setSettingsOpen(false)}
         >
           <SettingsPanel />
+        </Dialog>
+      ) : null}
+      {aboutOpen ? (
+        <Dialog labelId="about-title" testId="about-dialog" onClose={() => setAboutOpen(false)}>
+          <h2 id="about-title" className="text-sm font-medium text-fg">
+            关于 mini-harness
+          </h2>
+          <p className="mt-2 text-xs text-fg-secondary">
+            mini-harness 是本地实验版 agent harness：会话、日志与文件都保留在本机；
+            模型服务与审批在输入区切换。
+          </p>
+          <UpdatePanel />
         </Dialog>
       ) : null}
     </aside>
