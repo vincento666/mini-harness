@@ -10,6 +10,10 @@ interface DialogProps {
   children: ReactNode;
   /** 关闭按钮是否由卡片自己画（启动弹窗要按 DSH 的按钮规格自己排头部）。 */
   showClose?: boolean;
+  /** 卡片自带内边距与滚动：设置面板要自己铺满左右两栏时关掉。 */
+  flush?: boolean;
+  /** 追加到卡片上的类（宽度、圆角这类单次覆盖）。 */
+  cardClassName?: string;
 }
 
 const FOCUSABLE =
@@ -21,6 +25,8 @@ export default function Dialog({
   onClose,
   children,
   showClose = true,
+  flush = false,
+  cardClassName,
 }: DialogProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<Element | null>(null);
@@ -56,7 +62,11 @@ export default function Dialog({
         aria-labelledby={labelId}
         tabIndex={-1}
         data-testid={testId}
-        className="max-h-overlay w-dialog overflow-y-auto rounded-lg border border-line bg-surface p-4 shadow-modal"
+        className={`${
+          flush
+            ? "relative max-h-overlay w-dialog overflow-hidden rounded-panel bg-surface shadow-modal"
+            : "max-h-overlay w-dialog overflow-y-auto rounded-lg border border-line bg-surface p-4 shadow-modal"
+        }${cardClassName === undefined ? "" : ` ${cardClassName}`}`}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
@@ -79,10 +89,18 @@ export default function Dialog({
           }
         }}
       >
-        <div className="mb-2 flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">{children}</div>
+        <div
+          className={
+            flush
+              ? "flex h-full min-h-0 flex-col"
+              : "mb-2 flex items-start justify-between gap-2"
+          }
+        >
+          <div className={flush ? "min-h-0 flex-1" : "min-w-0 flex-1"}>{children}</div>
           {showClose ? (
-            <IconButton label="关闭" icon="close" dense onClick={onClose} testId="dialog-close" />
+            <div className={flush ? "absolute right-3 top-3 z-local" : undefined}>
+              <IconButton label="关闭" icon="close" dense onClick={onClose} testId="dialog-close" />
+            </div>
           ) : null}
         </div>
       </div>

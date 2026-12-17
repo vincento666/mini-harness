@@ -710,6 +710,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
         <Dialog
           labelId="settings-title"
           testId="settings-dialog"
+          cardClassName="settings-dialog"
+          flush
           onClose={() => setSettingsOpen(false)}
         >
           <SettingsPanel />

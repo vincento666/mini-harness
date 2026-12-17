@@ -239,7 +239,7 @@ export default function SessionCanvas() {
         records={projection.records}
         decidedApprovals={decidedApprovals}
       />
-      <div className="flex items-center justify-end gap-2 pb-2">
+      <div className="canvas-badges">
         <MemoryBadge records={shownRecords} />
         <SubagentDirectory />
       </div>
@@ -266,7 +266,7 @@ export default function SessionCanvas() {
         </p>
       ) : null}
 
-      <div role="tablist" className="segmented mb-3">
+      <div role="tablist" className="segmented canvas-tabs">
         <button
           data-testid="view-conversation"
           data-active={tab === "conversation"}
