@@ -143,6 +143,74 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           spctl --assess --type execute --verbose=2 "$APP"
 
+      # 未签名构建的门禁：dmg 里的 .app 必须整包 ad-hoc 签过、`--verify --deep --strict` 通过。
+      # 这两条不成立时，用户在 arm64 的 macOS 上看到的是「已损坏，无法打开」，而不是
+      # 「无法验证开发者」——0.1.1 首发就是这么坏的，这里把那条路堵死。
+      - name: 校验 macOS dmg 的签名链（未签名构建走 ad-hoc）
+        if: runner.os == 'macOS' && env.HAS_MAC_CERTS != 'true'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG=$(ls release/*.dmg | head -n 1)
+          MNT=$(mktemp -d)
+          APP_DIR=$(mktemp -d)
+          hdiutil attach -nobrowse -quiet -mountpoint "$MNT" "$DMG"
+          cp -R "$MNT"/*.app "$APP_DIR/"
+          hdiutil detach -quiet "$MNT"
+          APP=$(ls -d "$APP_DIR"/*.app | head -n 1)
+          # 浏览器下载的 dmg 会让里面的 app 带 quarantine；显式打上才等于用户的真实首启。
+          xattr -w com.apple.quarantine "0083;$(date +%s);Safari;" "$APP"
+          echo "::notice::MACOS_XATTR $(xattr -l "$APP" | tr '\n' '|')"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E 'Identifier|flags|Format' \
+            | sed 's/^/::notice::MACOS_APP_SIGNATURE /'
+          # `|| code=$?` 是刻意的：codesign / spctl 的非零是预期结果，不能让它把这一步打断；
+          # 也别用 `set +e` + `trap ERR`——bash 的 ERR trap 不受 errexit 约束，会把「预期 reject」报成 error。
+          verify_code=0
+          verify_out=$(codesign --verify --deep --strict --verbose=2 "$APP" 2>&1) || verify_code=$?
+          echo "::notice::MACOS_VERIFY exit=$verify_code $(printf '%s' "$verify_out" | tr '\n' '|')"
+          if [ "$verify_code" -ne 0 ]; then
+            echo "::error::codesign --verify --deep --strict 失败：dmg 里的签名链不自洽，用户会看到「已损坏」"
+            exit 1
+          fi
+          # 未公证：spctl 预期 reject。拒绝理由必须是「没公证 / 策略不满足」，
+          # 不能是签名本身坏了——后者在用户侧就是「已损坏」。
+          spctl_code=0
+          spctl_out=$(spctl -a -vv --type execute "$APP" 2>&1) || spctl_code=$?
+          echo "::notice::MACOS_SPCTL exit=$spctl_code $(printf '%s' "$spctl_out" | tr '\n' '|')"
+          if printf '%s' "$spctl_out" | grep -qiE 'damaged|not signed at all|invalid signature'; then
+            echo "::error::spctl 的拒绝理由是签名损坏：$spctl_out"
+            exit 1
+          fi
+          # 真走一次 LaunchServices：Gatekeeper 只在 open 这条路径上介入。
+          # 不用 GNU timeout（macOS 默认没有），自己轮询并兜住无桌面时无人点弹窗的情况。
+          open -n "$APP" > /tmp/macos-open.log 2>&1 &
+          open_pid=$!
+          for _ in $(seq 1 45); do
+            kill -0 "$open_pid" 2>/dev/null || break
+            sleep 2
+          done
+          open_code=0
+          if kill -0 "$open_pid" 2>/dev/null; then
+            kill "$open_pid" 2>/dev/null || true
+            open_code=124
+          else
+            wait "$open_pid" || open_code=$?
+          fi
+          sleep 15
+          launched=no
+          if pgrep -f 'mini-harness.app/Contents/MacOS/mini-harness' >/dev/null; then launched=yes; fi
+          echo "::notice::MACOS_OPEN exit=$open_code launched=$launched $(cat /tmp/macos-open.log 2>/dev/null | tr '\n' '|')"
+          if cat /tmp/macos-open.log 2>/dev/null | grep -qE 'damaged|已损坏'; then
+            echo "::error::open 报「已损坏」：$(cat /tmp/macos-open.log)"
+            exit 1
+          fi
+          # 收尾：别让这一步起的服务占着 19420，后面的冒烟还要用。
+          pkill -f 'mini-harness.app/Contents/MacOS/mini-harness' 2>/dev/null || true
+          for pid in $(lsof -ti :19420 2>/dev/null || true); do kill "$pid" 2>/dev/null || true; done
+          # 等端口真的空出来，否则后面的冒烟会因为 19420 被占而红。
+          for _ in $(seq 1 20); do lsof -ti :19420 >/dev/null 2>&1 || break; sleep 2; done
+
       - name: 打 Windows NSIS 安装器 + portable exe
         if: runner.os == 'Windows'
         working-directory: desktop

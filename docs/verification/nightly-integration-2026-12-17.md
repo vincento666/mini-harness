@@ -286,3 +286,60 @@ Executing: /tmp/update-e2e/mini-harness-0.1.1-linux-x86_64-unsigned.AppImage wit
   产物未签名未公证，首次打开会被 Gatekeeper 拦。
 - `gates`（run 49977198874）与出包无关：发版时它还没跑完（windows 腿一贯最慢），而这条腿历史上红在既有
   seam ⑥ 用例上（见第 6 节），不为发版放宽门禁。
+
+## 10. 追加（2026-12-17 05:40）：修 macOS 0.1.1 dmg 的「已损坏」
+
+用户把 0.1.1 的 dmg 拖进「应用程序」后双击，系统弹「“mini-harness”已损坏，无法打开。你应该将它移到废纸篓」
+（窗口标题 `mini-harness 0.1.1-arm64`，下载者是 Edge）。
+
+### 10.1 定位（在 macos-15 上对已发布的坏 dmg 逐项测）
+
+| 检查 | 原文 | 结论 |
+| --- | --- | --- |
+| `xattr -l` | 空 | 不是 quarantine 单方面造成的（从 dmg 里拷出来的 app 本身不带隔离属性） |
+| `codesign -dv` | `flags=0x20002(adhoc,linker-signed)`、`Identifier=Electron` | bundle 只有链接器留下的桩签名，标识还停在 `Electron`：等于没签 |
+| 结论 | —— | 成因是「bundle 没有有效签名」。arm64 的 macOS 把它和「签名被破坏」判成同一件事，于是给「已损坏」，连「无法验证开发者」的放行入口都没有 |
+
+### 10.2 修法
+
+`desktop/electron-builder.config.cjs` 的 `afterPack`：darwin 且没有证书时先 `xattr -cr`，再
+`codesign --force --deep --sign -`，最后 `codesign --verify --deep --strict` 自检（不自洽就让构建红）。
+有证书时不插手，避免把 Developer ID 覆盖成 ad-hoc。代价仍是未公证：用户首次打开会看到「无法验证开发者」，
+需要到系统设置放行——这是未签名内测的既定预期，不是回归。
+
+`desktop-package.yml` 新增门禁「校验 macOS dmg 的签名链（未签名构建走 ad-hoc）」：挂载 dmg → 打上
+quarantine → `codesign --verify --deep --strict` 必须 exit 0 → `spctl` 预期 reject 但拒绝理由不能是
+damaged / not signed at all / invalid signature → 用 `open` 走一次 LaunchServices → 报「已损坏」即红。
+
+### 10.3 同版本替换（只动 mac）
+
+正式 release `nightly-20261217-b24c189` 里只替换了 6 个 mac 文件（`--clobber`），Windows/Linux 一字节未动：
+win setup 仍是 133643913、linux AppImage 仍是 162590306、deb 仍是 129535660；`releases/latest` 仍指向本 tag。
+
+| 文件 | 字节 | sha256 |
+| --- | --- | --- |
+| `mini-harness-0.1.1-mac-arm64-unsigned.dmg` | 145343922 | `353e7a216b5c963cd514ded5ee511fdc1c74b01a1a79f947bea790f001b21601` |
+| `mini-harness-0.1.1-mac-arm64-unsigned.zip` | 141561856 | `85fa03759c978e8bb87876fe2090c7cdd6bdbfcad65a4ceb35dccd3bbb5bbee0` |
+| `mini-harness-0.1.1-mac-arm64-unsigned.dmg.blockmap` | 152603 | `f57c7a8a5d713ca9bfadc7f5380142cb962c7418aba0ca658a8a4fccd1c7c818` |
+| `mini-harness-0.1.1-mac-arm64-unsigned.zip.blockmap` | 150146 | `6a69d96dfd359580cad0d28c5dfe0894774cd5bafd1d049953dd1dc356e4f30f` |
+| `latest-mac.yml` | 601 | `1e21a7b614abc2079e25598624d5b732c4b590b53624d0d5ce11322cb633c2c0` |
+
+本机下载复核：`145343922` 字节、sha256 与上表一致；`latest-mac.yml` 里 dmg/zip 的 `size` 与 `sha512` 同批。
+
+### 10.4 替换后的实测（macos-15，对已发布的 dmg，原文见 `docs/verification/macos-dmg-sign/published-dmg.txt`）
+
+```text
+com.apple.quarantine: 0083;1797485307;Safari;
+Identifier=com.minihns.desktop
+CodeDirectory v=20400 size=492 flags=0x2(adhoc) hashes=9+3 location=embedded
+Signature=adhoc
+Sealed Resources version=2 rules=13 files=1431
+codesign --verify --deep --strict (exit=0) → valid on disk / satisfies its Designated Requirement
+spctl -a -vv --type execute (exit=3) → rejected（没有 damaged / not signed at all）
+open -n app (exit=124) launched=yes
+smoke: version=0.1.1 / smoke: index=200 health=200 / smoke: PASS
+```
+
+同一次 CI 的常规分支构建也跑过新门禁（run 49983892949，
+`MACOS_VERIFY exit=0` / `MACOS_SPCTL exit=3 … rejected` / `MACOS_OPEN exit=124 launched=yes` / `SMOKE macos dmg PASS`），
+说明这条门禁在流水线里也会一直生效，不是一次性手工验证。
