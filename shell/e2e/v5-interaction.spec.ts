@@ -111,13 +111,10 @@ test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与�
   // 中间过程正文收进总标题，不出来抢注意力。
   await expect(page.locator('[data-testid="message-row"]').filter({ hasText: "先看一下现有笔记" })).toHaveCount(0);
 
-  // 指标按 kernel 事件算：1 轮、4 步、3 次工具调用、1 个文件、读 1 写 1 命令 1。
-  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveText("1 轮");
-  await expect(interaction.getByTestId("interaction-metric-steps")).toHaveText("4 步");
-  await expect(interaction.getByTestId("interaction-metric-toolCalls")).toHaveText("3 次工具调用");
-  await expect(interaction.getByTestId("interaction-metric-files")).toHaveText("1 个文件");
-  await expect(interaction.getByTestId("interaction-metric-io")).toHaveText("读 1 · 写 1 · 命令 1");
-  await expect(interaction.getByTestId("interaction-metric-elapsed")).toHaveText(/^\d+s$/);
+  // 收起态就是一行内联文字（dsh 的「已完成，用时 …」+ 箭头）：图标与指标都不露。
+  await expect(interaction.getByTestId("interaction-title")).toHaveText(/^已完成，用时 .+$/);
+  await expect(interaction.getByTestId("interaction-mark")).toBeHidden();
+  await expect(interaction.getByTestId("interaction-metrics")).toBeHidden();
   await shoot(page, "02-done-collapsed");
 
   // 键盘可达：焦点在总标题按钮上按 Enter 展开。
@@ -127,6 +124,15 @@ test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与�
     "aria-expanded",
     "true",
   );
+
+  // 指标按 kernel 事件算：1 轮、4 步、3 次工具调用、1 个文件、读 1 写 1 命令 1。
+  await expect(interaction.getByTestId("interaction-metrics")).toBeVisible();
+  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveText("1 轮");
+  await expect(interaction.getByTestId("interaction-metric-steps")).toHaveText("4 步");
+  await expect(interaction.getByTestId("interaction-metric-toolCalls")).toHaveText("3 次工具调用");
+  await expect(interaction.getByTestId("interaction-metric-files")).toHaveText("1 个文件");
+  await expect(interaction.getByTestId("interaction-metric-io")).toHaveText("读 1 · 写 1 · 命令 1");
+
   // 展开后按时间顺序：轮标题在前，过程正文紧随其后。
   const bodyOrder = await interaction.locator('[role="region"]').evaluate((body) =>
     Array.from(body.children)

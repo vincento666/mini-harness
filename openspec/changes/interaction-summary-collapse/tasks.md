@@ -56,6 +56,7 @@
 - [x] C9-证据 `docs/verification/interaction-summary-collapse/issue-9-{before,after}.json`（修复前 766.6ms/3 次超 200ms/4 条长任务 1612ms；修复后 33.3ms/0/0）
 - [x] C10 交互总标题收起态对齐 dsh：整行 32px、左右内边距 8px、标题 13/20、指标 12/16 右对齐、箭头贴右端、整行 hover 升色 + 淡底（去掉标题下划线）
 - [x] C11 用户气泡动作对齐 dsh：动作在气泡下方 4px、用户侧右对齐、22×22 图标按钮 hover 底色；`v10-align` E2E 用 computed style 钉几何与字阶，并出 1440/1024/720 截图
+- [x] C12 按参考图 `ref-0e211ed3` 复核两处：收起态只留「已完成，用时 …」+ 朝下箭头（无图标、无指标，用时不再进指标），展开态给五项指标；用户气泡下方改为「时间 + 复制」一行、右缘对齐气泡右缘（气泡下 8px、时间与图标 12px）；`v10-align` 钉 computed style 并留 `align-before-*` 前后对照
 
 ## 收尾（change 末尾固定）
 

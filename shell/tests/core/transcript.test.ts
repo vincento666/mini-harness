@@ -46,9 +46,20 @@ describe("transcript", () => {
         blocked: false,
         stopReason: null,
       },
-      { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false },
-      { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false },
+      { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false, ts: "2026-12-10T00:00:00Z" },
+      { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false, ts: "2026-12-10T00:00:00Z" },
     ]);
+  });
+
+  it("用户消息带落盘时间，快照行没有时间", () => {
+    seq = 0;
+    const rows = transcript([
+      record("turn/start", { turn_id: "t1" }),
+      record("user/message", { content: "你好", source: { kind: "user" } }),
+    ]);
+    const user = rows.find((row) => row.kind === "message");
+    expect(user?.kind === "message" ? user.ts : null).toBe("2026-12-10T00:00:00Z");
+    expect(snapshotRows([{ role: "user", content: "嗨" }])[0]).toMatchObject({ ts: null });
   });
 
   it("过滤 workspace-instructions / skill-catalog 注入消息", () => {
@@ -61,7 +72,7 @@ describe("transcript", () => {
     ]);
 
     expect(rows.filter((row) => row.kind === "message")).toEqual([
-      { kind: "message", role: "user", text: "真人", seq: 3, interrupted: false },
+      { kind: "message", role: "user", text: "真人", seq: 3, interrupted: false, ts: "2026-12-10T00:00:00Z" },
     ]);
   });
 
@@ -95,6 +106,7 @@ describe("transcript", () => {
       text: "半截",
       seq: 2,
       interrupted: true,
+      ts: "2026-12-10T00:00:00Z",
     });
     expect(rows.filter((row) => row.kind === "turn-group")).toEqual([
       expect.objectContaining({ turn: 1, seq: 0, running: false }),
@@ -201,8 +213,8 @@ describe("transcript", () => {
         { role: "user", content: "" },
       ]),
     ).toEqual([
-      { kind: "message", role: "user", text: "问", seq: null, interrupted: false },
-      { kind: "message", role: "assistant", text: "答", seq: null, interrupted: false },
+      { kind: "message", role: "user", text: "问", seq: null, interrupted: false, ts: null },
+      { kind: "message", role: "assistant", text: "答", seq: null, interrupted: false, ts: null },
     ]);
   });
 

@@ -1,5 +1,10 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { interactionMeta, type InteractionView } from "../core/interactions";
+import { formatDuration } from "../core/elapsed";
+import {
+  interactionDurationMs,
+  interactionMeta,
+  type InteractionView,
+} from "../core/interactions";
 import Icon from "./icons";
 
 interface InteractionGroupProps {
@@ -23,9 +28,14 @@ export default function InteractionGroup({
 }: InteractionGroupProps) {
   const bodyId = useId();
   const titleRef = useRef<HTMLButtonElement>(null);
-  const metrics = interactionMeta(view, nowMs);
+  const metrics = interactionMeta(view);
   const state = view.running ? "running" : view.interrupted ? "interrupted" : "done";
-  const title = view.running ? "交互进行中" : view.interrupted ? "交互已中断" : "本次交互";
+  // 收起态就是 dsh 的一行内联文字：状态 + 用时，指标与图标只在展开时出现。
+  const title = view.running
+    ? "交互进行中"
+    : view.interrupted
+      ? "交互已中断"
+      : `已完成，用时 ${formatDuration(interactionDurationMs(view, nowMs))}`;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
@@ -83,7 +93,6 @@ export default function InteractionGroup({
             fill="none"
             stroke="currentColor"
             strokeWidth="1.7"
-            className={open ? "rotate-90" : ""}
           >
             <path d="m4 6 4 4 4-4" />
           </svg>

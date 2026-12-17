@@ -977,8 +977,21 @@ a {
   padding: 0 2px;
 }
 
+/* 用户气泡下的一行：时间在前、动作图标在后，右缘与气泡右缘对齐（dsh 的行语言）。
+   与气泡留出 8px 呼吸，时间和图标之间也不挤在一起。 */
 .msg-row.user .message-actions {
   justify-content: flex-end;
+  margin-top: 8px;
+  padding-right: 0;
+}
+
+.msg-row .message-time {
+  margin-right: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  color: rgb(var(--label-tertiary));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .msg-row .message-actions button {
@@ -1312,8 +1325,8 @@ a {
   font-family: inherit;
   font-size: 13px;
   line-height: 20px;
-  font-weight: 600;
-  color: rgb(var(--label-primary));
+  font-weight: 500;
+  color: rgb(var(--label-secondary));
   text-align: left;
   cursor: pointer;
 }
@@ -1374,9 +1387,26 @@ a {
   color: rgb(var(--label-tertiary));
 }
 
-/* 总标题右端的小箭头贴近指标，不要用轮标题那 18px 的间距。 */
+/* 总标题右端的小箭头贴近指标，不要用轮标题那 18px 的间距；颜色跟标题同一阶。
+   收起态朝下（dsh 的「已完成，用时 … ⌄」），展开后翻上去。 */
 .interaction-head .turn-chev {
   margin-left: 8px;
+  color: rgb(var(--label-tertiary));
+  transform: rotate(0deg);
+}
+
+.interaction.is-open .interaction-head .turn-chev {
+  transform: rotate(180deg);
+}
+
+/* 收起态对齐 dsh：一行内联文字 + 箭头，图标与指标只在展开时出现。 */
+.interaction:not(.is-open) .interaction-mark,
+.interaction:not(.is-open) .interaction-metrics {
+  display: none;
+}
+
+.interaction:not(.is-open) .interaction-head .turn-chev {
+  margin-left: 0;
 }
 
 .interaction-body {

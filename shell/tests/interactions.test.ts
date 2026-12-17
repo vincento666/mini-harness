@@ -5,6 +5,7 @@ import {
   collapseAction,
   deriveInteractions,
   hasFinalSummary,
+  interactionDurationMs,
   interactionMeta,
   segmentInteractions,
   type InteractionView,
@@ -205,21 +206,20 @@ describe("deriveInteractions 指标", () => {
       ...humanTurn("2026-12-17T00:00:00Z"),
       record("turn/end", { steps: 1, tool_calls: 0 }, "2026-12-17T00:00:07Z"),
     ]);
-    expect(interactionMeta(item, 0).map((metric) => metric.text)).toEqual([
+    expect(interactionDurationMs(item, 0)).toBe(7_000);
+    expect(interactionMeta(item).map((metric) => metric.text)).toEqual([
       "1 轮",
       "0 步",
       "0 次工具调用",
       "0 个文件",
       "读 0 · 写 0 · 命令 0",
-      "7s",
     ]);
   });
 
   it("进行中的用时按 nowMs 取，不收口", () => {
     counter = 0;
     const [item] = deriveInteractions([...humanTurn("2026-12-17T00:00:00Z")]);
-    const meta = interactionMeta(item, Date.parse("2026-12-17T00:00:04Z"));
-    expect(meta.find((metric) => metric.key === "elapsed")?.text).toBe("4s");
+    expect(interactionDurationMs(item, Date.parse("2026-12-17T00:00:04Z"))).toBe(4_000);
   });
 });
 

@@ -340,7 +340,13 @@ export default function SessionCanvas() {
             ) : null}
           </div>
         )}
-        <MessageActions text={row.text} seq={row.seq} onJump={jumpToEvent} />
+        <MessageActions
+          text={row.text}
+          seq={row.seq}
+          onJump={jumpToEvent}
+          // 时间行只跟用户气泡走：助手正文下方保持原样。
+          time={row.role === "user" ? row.ts ?? null : null}
+        />
       </div>
     );
 

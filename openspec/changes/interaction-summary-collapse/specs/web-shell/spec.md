@@ -46,7 +46,7 @@
 
 运行中的交互 SHALL 默认展开，每轮 step 默认折叠，折叠态 SHALL 只保留该轮最新一条未完成动作行（只有该行扫光），历史轮同样默认折叠。结束时容器 SHALL 自动收起：`turn/end` 到达后等 500ms grace 再收起，grace 内出现新的 `turn/start` SHALL 保持展开；目标 `phase == complete` 时 SHALL 立即收起，不等待 grace。折叠状态只存客户端，切换会话 SHALL 回到默认；MUST NOT 写日志或新增宿主事件。
 
-标题行 SHALL 给出六项指标，全部按 kernel 事件算：轮数（`turn/start`）、步数（`step/start`）、工具调用数（`tool/call`）、修改文件数（成功的 `write`/`edit` 结果去重路径，词法归一）、读 / 写 / 命令调用数（`read` / `write`+`edit` / `bash`）、总用时（首轮 `turn/start.ts` 到末轮 `turn/end.ts`，进行中按当前时间，向上取整到秒、1s 下限）。MUST NOT 用 UI 分组数代替 kernel 计数。
+标题行 SHALL 按 dsh 的行语言分两态：收起态是一行内联文案「已完成，用时 …」+ 紧跟的朝下箭头（MUST NOT 有图标、MUST NOT 有指标行），用时取首轮 `turn/start.ts` 到末轮 `turn/end.ts`，进行中按当前时间，文案为秒 / 分秒 / 时分三级（如 `5 分 17 秒`）；展开态 SHALL 给出五项指标，全部按 kernel 事件算：轮数（`turn/start`）、步数（`step/start`）、工具调用数（`tool/call`）、修改文件数（成功的 `write`/`edit` 结果去重路径，词法归一）、读 / 写 / 命令调用数（`read` / `write`+`edit` / `bash`）。MUST NOT 用 UI 分组数代替 kernel 计数，MUST NOT 在标题与指标里重复用时。
 
 最终总结正文 SHALL 与总标题同级、留在容器外，并且只在末轮 `stop_reason` 为 `MODEL_COMPLETED`（或缺失）时切出；其它收口原因 MUST NOT 硬造总结：最后一段非空正文归入过程内容，总结位置 SHALL 显示「没有最终总结：本轮以「<收口词>」收口」。`error/*` 与 `CONTEXT_WINDOW_EXCEEDED` 横幅 SHALL 留在容器外，不随过程收起。
 

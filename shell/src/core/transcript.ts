@@ -22,6 +22,8 @@ export type TranscriptRow =
       text: string;
       seq: number | null;
       interrupted: boolean;
+      /** 落盘时间：用户气泡下方的时间行用；快照基线没有时间。 */
+      ts?: string | null;
       /** 只出现在未定稿的流式行上；定稿后移除该字段。 */
       streaming?: boolean;
     }
@@ -93,7 +95,7 @@ export function snapshotRows(messages: readonly unknown[]): TranscriptRow[] {
     const { role, content } = message as Record<string, unknown>;
     if (role !== "user" && role !== "assistant") continue;
     if (typeof content !== "string" || content === "") continue;
-    rows.push({ kind: "message", role, text: content, seq: null, interrupted: false });
+    rows.push({ kind: "message", role, text: content, seq: null, interrupted: false, ts: null });
   }
   return rows;
 }
@@ -219,6 +221,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
               text,
               seq: record.seq,
               interrupted: false,
+              ts: record.ts,
               streaming: true,
             };
             rows.push(slot.message);
@@ -250,6 +253,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           text: textOf(record),
           seq: record.seq,
           interrupted: false,
+          ts: record.ts,
         });
         break;
       }
@@ -344,6 +348,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           } else {
             slot.message.text = text;
             slot.message.seq = record.seq;
+            slot.message.ts = record.ts;
             slot.message.interrupted = record.payload.interrupted === true;
             delete slot.message.streaming;
           }
@@ -354,6 +359,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
             text,
             seq: record.seq,
             interrupted: record.payload.interrupted === true,
+            ts: record.ts,
           });
         }
         if (typeof stepId === "string") provisional.delete(stepId);

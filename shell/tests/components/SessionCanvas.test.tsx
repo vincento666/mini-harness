@@ -85,6 +85,26 @@ describe("SessionCanvas", () => {
     expect(row).toHaveTextContent("被打断");
   });
 
+  it("用户气泡下方是「时间 + 复制」动作行，不贴气泡右侧", () => {
+    const records = [
+      record("turn/start", 0, {}),
+      record("user/message", 1, { source: { kind: "user" }, content: "问题" }),
+    ];
+    mount(records);
+
+    const row = screen.getByTestId("message-row");
+    expect(row).toHaveAttribute("data-role", "user");
+    const actions = screen.getByTestId("message-actions");
+    expect(row.lastElementChild).toBe(actions);
+    const ids = Array.from(actions.children).map((child) => child.getAttribute("data-testid") ?? "");
+    expect(ids.slice(0, 2)).toEqual(["message-time", "message-copy"]);
+    expect(screen.getByTestId("message-time").textContent).toMatch(
+      /^\d{1,2} 月 \d{1,2} 日 \d{2}:\d{2}$/,
+    );
+    // 助手正文下面的动作行不带时间（只跟用户气泡走）。
+    expect(screen.queryAllByTestId("message-time")).toHaveLength(1);
+  });
+
   function round(): EventRecord[] {
     return [
       record("turn/start", 0, { turn_id: "t1" }),

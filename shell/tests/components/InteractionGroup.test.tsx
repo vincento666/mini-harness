@@ -104,7 +104,7 @@ describe("InteractionGroup 折叠与可达性", () => {
 });
 
 describe("InteractionGroup 指标与状态", () => {
-  it("总标题带轮/步/工具/文件/读写命令/用时六项指标", () => {
+  it("总标题带轮/步/工具/文件/读写命令五项指标，用时在标题文案里", () => {
     render(<Harness item={view()} />);
 
     expect(screen.getByTestId("interaction-metric-turns")).toHaveTextContent("2 轮");
@@ -112,7 +112,8 @@ describe("InteractionGroup 指标与状态", () => {
     expect(screen.getByTestId("interaction-metric-toolCalls")).toHaveTextContent("4 次工具调用");
     expect(screen.getByTestId("interaction-metric-files")).toHaveTextContent("1 个文件");
     expect(screen.getByTestId("interaction-metric-io")).toHaveTextContent("读 2 · 写 1 · 命令 1");
-    expect(screen.getByTestId("interaction-metric-elapsed")).toHaveTextContent("9s");
+    expect(screen.queryByTestId("interaction-metric-elapsed")).toBeNull();
+    expect(screen.getByTestId("interaction-title")).toHaveTextContent("已完成，用时 9 秒");
   });
 
   it("进行中挂共享扫光时钟，结束后不挂（UAT-B3）", () => {
@@ -133,6 +134,6 @@ describe("InteractionGroup 指标与状态", () => {
     expect(screen.getByTestId("interaction-group")).toHaveAttribute("data-state", "interrupted");
 
     rerender(<Harness item={view()} />);
-    expect(screen.getByTestId("interaction-title")).toHaveTextContent("本次交互");
+    expect(screen.getByTestId("interaction-title")).toHaveTextContent("已完成，用时 9 秒");
   });
 });

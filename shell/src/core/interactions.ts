@@ -1,4 +1,3 @@
-import { formatElapsed } from "./elapsed";
 import type { EventRecord } from "./events";
 import { normalizePath } from "./files";
 import type { CanvasEntry } from "./groups";
@@ -173,24 +172,28 @@ export function deriveInteractions(records: readonly EventRecord[]): Interaction
 }
 
 export interface InteractionMetric {
-  key: "turns" | "steps" | "toolCalls" | "files" | "io" | "elapsed";
+  key: "turns" | "steps" | "toolCalls" | "files" | "io";
   text: string;
 }
 
-/** 总标题上的指标：轮次、步骤、工具调用、修改文件、读写命令、总用时。 */
-export function interactionMeta(view: InteractionView, nowMs: number): InteractionMetric[] {
-  const metrics = view.metrics;
-  const started = metrics.startedAt === null ? Number.NaN : Date.parse(metrics.startedAt);
+/** 一次交互的墙钟用时：未收口时取当前时钟，坏值按 0。 */
+export function interactionDurationMs(view: InteractionView, nowMs: number): number {
+  const { startedAt, endedAt } = view.metrics;
+  const started = startedAt === null ? Number.NaN : Date.parse(startedAt);
   const ended =
-    metrics.endedAt === null ? nowMs : Number.isNaN(Date.parse(metrics.endedAt)) ? nowMs : Date.parse(metrics.endedAt);
-  const duration = Number.isNaN(started) ? 0 : Math.max(0, ended - started);
+    endedAt === null ? nowMs : Number.isNaN(Date.parse(endedAt)) ? nowMs : Date.parse(endedAt);
+  return Number.isNaN(started) ? 0 : Math.max(0, ended - started);
+}
+
+/** 总标题上的指标：轮次、步骤、工具调用、修改文件、读写命令（用时在标题文案里）。 */
+export function interactionMeta(view: InteractionView): InteractionMetric[] {
+  const metrics = view.metrics;
   return [
     { key: "turns", text: `${metrics.turns} 轮` },
     { key: "steps", text: `${metrics.steps} 步` },
     { key: "toolCalls", text: `${metrics.toolCalls} 次工具调用` },
     { key: "files", text: `${metrics.editedFiles} 个文件` },
     { key: "io", text: `读 ${metrics.reads} · 写 ${metrics.writes} · 命令 ${metrics.commands}` },
-    { key: "elapsed", text: formatElapsed(duration) },
   ];
 }
 
