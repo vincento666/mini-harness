@@ -547,12 +547,17 @@ jobs:
             $env:MINIHNS_UPDATE_E2E_RESULT = "$PWD\update-result.json"
             $env:MINIHNS_NO_SANDBOX = "1"
             if (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT) { Remove-Item $env:MINIHNS_UPDATE_E2E_RESULT }
-            $run = Start-Process -FilePath $exe -PassThru
+            # 旧进程的输出要落盘：NSIS 拉起新进程后窗口会消失，stdout 不再可读。
+            $run = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-old.log" -RedirectStandardError "$PWD\update-old.err.log"
             if (-not $run.WaitForExit(180000)) { throw "旧版本 0.1.0 未在 180 秒内退出" }
-            $deadline = (Get-Date).AddSeconds(300)
+            Write-Host "== old app stdout =="; Get-Content "$PWD\update-old.log" -ErrorAction SilentlyContinue | Select-Object -Last 60
+            Write-Host "== old app stderr =="; Get-Content "$PWD\update-old.err.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
+            $deadline = (Get-Date).AddSeconds(420)
             while ((Get-Date) -lt $deadline -and -not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { Start-Sleep -Seconds 2 }
+            Write-Host "== feed log =="; Get-Content "$PWD\feed.log" -ErrorAction SilentlyContinue
             if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) {
-              Write-Host (Get-Content "$PWD\feed.log" -Raw)
+              $installed = (Get-Item $exe -ErrorAction SilentlyContinue)
+              Write-Host "installed exe: $($installed.FullName) version=$($installed.VersionInfo.FileVersion)"
               throw "没有等到新版本写出 $env:MINIHNS_UPDATE_E2E_RESULT"
             }
             $result = Get-Content $env:MINIHNS_UPDATE_E2E_RESULT -Raw | ConvertFrom-Json

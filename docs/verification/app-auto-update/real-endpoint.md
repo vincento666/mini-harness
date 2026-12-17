@@ -84,5 +84,30 @@ smoke: PASS
 - `cd desktop && npm test`：48 tests，47 pass / 1 skip（packaged-runtime 需打包环境）/ 0 fail。
 - `cd shell && npx tsc --noEmit`：0 错；`UV_FROZEN=1 npx vitest run`：78 files / 574 tests 全绿。
   - **环境注记**：本沙箱 `uv run` 重新解析依赖时因 aiohttp 4.0.0a0 被 yank 而失败（`kernel-diff.test.ts` 会调用 `uv run --project ..`），加 `UV_FROZEN=1` 用锁文件即恢复；与本次改动无关。
+- `npx playwright test`（shell 主 E2E）：47 passed（1.3m）。
 - `UV_FROZEN=1 uv run ruff format --diff src tests`（0 处待格式化）、`ruff check`、`mypy --strict`：全绿。
 - pytest + 覆盖率见同目录 `pytest.log`（`src/` 仅版本常量变化）。
+
+## 6. 三端产物与元数据（CI run 49956879639，tag `nightly-20261217-52a10c7`，measured）
+
+来源：release 上的 `SHA256SUMS-*.txt` 原文（每份都含 `::notice::` 行，可直接在运行页读到）。
+
+| 文件 | 字节数 | sha256 |
+|---|---|---|
+| `mini-harness-0.1.0-linux-x86_64-unsigned.AppImage` | 162586207 | `8dd291e47a5f327ef20a077d0ce84f26f7193de80fc07c3deb30f823225819bf` |
+| `mini-harness-0.1.0-linux-amd64-unsigned.deb` | 129530952 | `e23de5ce84efa85d6e8922a4b977b1a6f19655e95a004c6bda16d5e2a47b955f` |
+| `mini-harness-0.1.0-mac-arm64-unsigned.dmg` | 145238995 | `5bc337d21963455b8d247c4e7b7f1c4f30b6f9e5b0ff849fbfcf9426fef3975d` |
+| `mini-harness-0.1.0-mac-arm64-unsigned.zip` | 141441898 | `ea4c25e43464a1f09813bc9a4721f0360f34ca6c6f837941f292dd033034fc11` |
+| `mini-harness-0.1.0-win-x64-setup-unsigned.exe` | 133639460 | `d9317e0edce4698082c2209f96a2c7c65afcb500e5551e0dbcf5e197e0801eb2` |
+| `mini-harness-0.1.0-win-x64-portable-unsigned.exe` | 120445159 | `0d8b1375a9da1facc5cde1c20ac61ad35855af2d9f38c57302f04f8a4c2d96c9` |
+| `latest-linux.yml` | 420 | `b978fcd551ff1ef7bacb8b067b025c476929b57d9b3f97404c2924e44429e7af` |
+| `latest.yml` | 412 | `f9d09f0831c293b379bf641e00665c49078f8992a3e33ceb5e11dad6d583ba83` |
+| `latest-mac.yml` | 404 | `c5b7c3060f3ce3860f883a4828e93880c1422215999b07143ef3c1d2b7205881` |
+| `mini-harness-0.1.0-win-x64-setup-unsigned.exe.blockmap` | 140879 | `04cdc0b9ca36af0e19aa8b90feeee7b815850d6d5781acf3229ca3ee2f52cd9e` |
+| `mini-harness-0.1.0-mac-arm64-unsigned.zip.blockmap` | 150579 | `dc616ac1fd405d282b5bf2041ecc195e390283ee460f659d78cf63c61400e12e` |
+| `mini-harness-0.1.0-mac-arm64-unsigned.dmg.blockmap` | 152573 | `4db30bc464fe9a7f4ba247d47330a69c5230607b8a1af545033c8cc0e6777418` |
+
+- **【measured】** 固定 feed `update-feed` 的三份 `latest*.yml` 已把 `path` / `files[].url` 改写成 `.../releases/download/nightly-20261217-52a10c7/...` 的绝对 URL，安装包与 blockmap 不复制到 feed release。
+- **【measured】** AppImage 没有独立 `.blockmap` 文件：blockmap 嵌在 AppImage 尾部（`blockMapSize: 167539`），差分由 `FileWithEmbeddedBlockMapDifferentialDownloader` 读取。
+- **【measured】** deb 与 portable 不在 `latest*.yml` 的 `files[]` 里（生成器只收 setup / AppImage / zip），与「这两类不支持自更新」一致。
+

@@ -10,7 +10,7 @@
 
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import electronUpdater from 'electron-updater'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -29,8 +29,30 @@ import {
 const sourceDir = dirname(fileURLToPath(import.meta.url))
 const smoke = process.argv.includes('--smoke')
 const checkUpdate = process.argv.includes('--check-update')
-const e2eFrom = process.env.MINIHNS_UPDATE_E2E_FROM ?? ''
-const e2eResult = process.env.MINIHNS_UPDATE_E2E_RESULT
+
+/**
+ * 真机更新验证的配置：优先环境变量；拿不到就读 temp 里的 marker。
+ * Windows 的 NSIS 安装器负责拉起新版本，环境变量不保证透传，所以旧版本在退出前写 marker。
+ */
+function readE2EConfig() {
+  const from = process.env.MINIHNS_UPDATE_E2E_FROM
+  const result = process.env.MINIHNS_UPDATE_E2E_RESULT
+  if (from !== undefined && from !== '' && result !== undefined) {
+    return { from, result, marker: join(app.getPath('temp'), 'minihns-update-e2e.json') }
+  }
+  try {
+    const markerPath = join(app.getPath('temp'), 'minihns-update-e2e.json')
+    const parsed = JSON.parse(readFileSync(markerPath, 'utf8'))
+    if (typeof parsed.from === 'string' && typeof parsed.result === 'string') {
+      return { from: parsed.from, result: parsed.result, marker: markerPath }
+    }
+  } catch {
+    // 没有 marker 就是正常运行。
+  }
+  return null
+}
+
+const e2e = readE2EConfig()
 
 // CI 容器与 AppArmor 限制 unprivileged userns 时 Chromium 起不来。
 // 只由显式环境变量打开；updater 拉起的子进程会继承它。
@@ -191,19 +213,17 @@ async function runCheckUpdate() {
  * - 旧版本（`app.getVersion() === MINIHNS_UPDATE_E2E_FROM`）：检查 → 下载 → 停服务 → quitAndInstall；
  * - 新版本（被 updater 拉起）：跑与 `--smoke` 相同的路径，把版本与 health 写进结果文件后退出。
  */
-async function runUpdateE2E() {
-  if (e2eFrom === '' || e2eResult === undefined) {
-    shellLog('update-e2e: FAIL 需要 MINIHNS_UPDATE_E2E_FROM 与 MINIHNS_UPDATE_E2E_RESULT')
-    app.exit(2)
-    return
-  }
-  if (app.getVersion() !== e2eFrom) {
-    shellLog(`update-e2e: installed version=${app.getVersion()} (from ${e2eFrom})`)
-    await runSmoke(e2eResult)
+async function runUpdateE2E(config) {
+  if (app.getVersion() !== config.from) {
+    shellLog(`update-e2e: installed version=${app.getVersion()} (from ${config.from})`)
+    await runSmoke(config.result)
+    rmSync(config.marker, { force: true })
     app.exit(0)
     return
   }
 
+  // 安装器拉起的新进程未必继承环境变量，marker 是两段之间唯一可靠的交接。
+  writeFileSync(config.marker, JSON.stringify({ from: config.from, result: config.result }))
   updater = buildUpdater()
   const terminal = new Promise((resolve) => {
     const unsubscribe = updater.subscribe((state) => {
@@ -244,6 +264,11 @@ async function openWindow() {
     },
   })
   window.once('ready-to-show', () => window.show())
+  // 更新面板里的「手动下载」是外链：交给系统浏览器，不在壳里再开一个窗口。
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url)
+    return { action: 'deny' }
+  })
   await window.loadURL(services.webUrl)
 
   updater = buildUpdater()
@@ -262,10 +287,10 @@ if (smoke) {
   })
 } else if (checkUpdate) {
   app.whenReady().then(runCheckUpdate)
-} else if (e2eFrom !== '') {
+} else if (e2e !== null) {
   app.whenReady().then(async () => {
     try {
-      await runUpdateE2E()
+      await runUpdateE2E(e2e)
     } catch (error) {
       shellLog(`update-e2e: FAIL ${error instanceof Error ? error.stack ?? error.message : String(error)}`)
       app.exit(1)
