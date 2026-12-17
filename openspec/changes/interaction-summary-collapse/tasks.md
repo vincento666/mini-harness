@@ -62,6 +62,10 @@
 - [x] C13-证据 `issue-9-longtask-metrics.json`（rAF 正常：381 次增长 / 46.8 次每秒 / 最大停滞 49.3ms / 帧间隔 33.3ms / 长任务 0）、`issue-9-raf-suspended{,-after}.json`（停摆 1.5s 内 14–15 次增长）、`issue-9-stream-{1440,720}.png`
 - [x] C14 移植 `change/network-permission` @ `d492f07`（后端三提交原样 cherry-pick，不重写、不另造字段）：`network_access` 权限轴默认开、`NETWORK_DISABLED` / `NETWORK_ERROR` 停轮、`session/start` 落盘与 host 入参校验、ADR 0070；壳侧 `prefs` / `createSession` body 跟随
 - [x] C14-UI 设置「审批与沙箱」里的联网权限改长条胶囊开关（`role=switch` + `aria-checked`，36×20、圆角 999px、滑块滑 16px），默认开，关闭时提示「工具将无法联网」；`v12-network-permission` 钉几何与状态并出 1440/720 截图
+- [x] C15 主会话区新消息钉顶：发送后把最新用户消息（含乐观气泡）停在视口上缘，尾垫补足下方增长空间并随内容收缩；流式期间不跟随、不抢滚动；用户上翻（wheel/touch 或 `scrollTop` 偏离锚点 >8px）即停止钉住，回底或点「回到最新」恢复跟随
+- [x] C15-统计 总标题收起态同一行补「N 次工具调用 · N 个文件」、本轮平均 tok/s 与最右箭头（展开态仍是五项指标）；底部统计改为整段会话的「会话均值」；C12 的「收起态无指标」按 0.1.5 UAT 追加要求改回，参考图只保留字阶 / 间距依据
+- [x] C15-口径 两个速率都复用 `model/response.usage.output_tokens` 与 `assistant/chunk` 时间戳（Σ output ÷ Σ 每步生成秒数），不改内核、不改协议；`v13-viewport-and-rate` 用 10 / 1 / 3 tok/s 三个不同值钉住「本轮 / 会话均值」
+- [x] C15-证据 `viewport-anchored-{1440,720}.png`、`rate-scope-{1440,720}.png`、`align-geometry.json`
 
 ## 收尾（change 末尾固定）
 

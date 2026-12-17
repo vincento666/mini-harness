@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import InteractionGroup from "../../src/components/InteractionGroup";
 import type { InteractionView } from "../../src/core/interactions";
+import type { RateSummary } from "../../src/core/metering";
 
 function view(overrides: Partial<InteractionView> = {}): InteractionView {
   return {
@@ -33,12 +34,19 @@ interface HarnessProps {
   item: InteractionView;
   nowMs?: number;
   defaultOpen?: boolean;
+  rate?: RateSummary | null;
 }
 
-function Harness({ item, nowMs = 0, defaultOpen = false }: HarnessProps) {
+function Harness({ item, nowMs = 0, defaultOpen = false, rate = null }: HarnessProps) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <InteractionGroup view={item} open={open} nowMs={nowMs} onToggle={() => setOpen((value) => !value)}>
+    <InteractionGroup
+      view={item}
+      open={open}
+      nowMs={nowMs}
+      rate={rate}
+      onToggle={() => setOpen((value) => !value)}
+    >
       <div data-testid="interaction-child">过程内容</div>
     </InteractionGroup>
   );
@@ -104,8 +112,19 @@ describe("InteractionGroup 折叠与可达性", () => {
 });
 
 describe("InteractionGroup 指标与状态", () => {
-  it("总标题带轮/步/工具/文件/读写命令五项指标，用时在标题文案里", () => {
+  it("收起态同一行留工具/文件两项统计，轮/步/读写只在展开时出现", () => {
     render(<Harness item={view()} />);
+
+    expect(screen.getByTestId("interaction-metric-toolCalls")).toHaveTextContent("4 次工具调用");
+    expect(screen.getByTestId("interaction-metric-files")).toHaveTextContent("1 个文件");
+    expect(screen.queryByTestId("interaction-metric-turns")).toBeNull();
+    expect(screen.queryByTestId("interaction-metric-steps")).toBeNull();
+    expect(screen.queryByTestId("interaction-metric-io")).toBeNull();
+    expect(screen.getByTestId("interaction-title")).toHaveTextContent("已完成，用时 9 秒");
+  });
+
+  it("展开态给全五项指标，收起态不重复出现 elapsed 指标", () => {
+    render(<Harness item={view()} defaultOpen />);
 
     expect(screen.getByTestId("interaction-metric-turns")).toHaveTextContent("2 轮");
     expect(screen.getByTestId("interaction-metric-steps")).toHaveTextContent("5 步");
@@ -114,6 +133,35 @@ describe("InteractionGroup 指标与状态", () => {
     expect(screen.getByTestId("interaction-metric-io")).toHaveTextContent("读 2 · 写 1 · 命令 1");
     expect(screen.queryByTestId("interaction-metric-elapsed")).toBeNull();
     expect(screen.getByTestId("interaction-title")).toHaveTextContent("已完成，用时 9 秒");
+  });
+
+  it("本轮速率在收起态也显示，排在指标之后、箭头之前", () => {
+    render(
+      <Harness
+        item={view()}
+        rate={{ tokensPerSecond: 12, tokens: 120, seconds: 10, steps: 3, running: false }}
+      />,
+    );
+
+    const rate = screen.getByTestId("interaction-rate");
+    expect(rate).toHaveTextContent("本轮 12 tok/s");
+    expect(rate).toHaveAttribute("data-state", "settled");
+    const head = screen.getByTestId("interaction-group").firstElementChild as HTMLElement;
+    expect(head.lastElementChild?.className).toContain("turn-chev");
+  });
+
+  it("速率算不出时流式给省略号、结束后不占位", () => {
+    const { rerender } = render(
+      <Harness
+        item={view({ running: true, stopReason: null })}
+        rate={{ tokensPerSecond: null, tokens: 0, seconds: 0, steps: 0, running: true }}
+      />,
+    );
+    expect(screen.getByTestId("interaction-rate")).toHaveTextContent("…");
+    expect(screen.getByTestId("interaction-rate")).toHaveAttribute("data-state", "running");
+
+    rerender(<Harness item={view()} rate={null} />);
+    expect(screen.queryByTestId("interaction-rate")).toBeNull();
   });
 
   it("进行中挂共享扫光时钟，结束后不挂（UAT-B3）", () => {

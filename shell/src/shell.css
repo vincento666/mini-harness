@@ -1387,6 +1387,16 @@ a {
   color: rgb(var(--label-tertiary));
 }
 
+/* 本轮平均速率：与指标同一行、贴在最右（箭头在最外），底下统计是整段会话的另一口径。 */
+.interaction-rate {
+  flex: none;
+  font-size: 12px;
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* 总标题右端的小箭头贴近指标，不要用轮标题那 18px 的间距；颜色跟标题同一阶。
    收起态朝下（dsh 的「已完成，用时 … ⌄」），展开后翻上去。 */
 .interaction-head .turn-chev {
@@ -1399,14 +1409,9 @@ a {
   transform: rotate(180deg);
 }
 
-/* 收起态对齐 dsh：一行内联文字 + 箭头，图标与指标只在展开时出现。 */
-.interaction:not(.is-open) .interaction-mark,
-.interaction:not(.is-open) .interaction-metrics {
+/* 收起态对齐 dsh 的一行内联布局：图标只在展开时出现，指标、本轮速率与箭头留在同一行。 */
+.interaction:not(.is-open) .interaction-mark {
   display: none;
-}
-
-.interaction:not(.is-open) .interaction-head .turn-chev {
-  margin-left: 0;
 }
 
 .interaction-body {

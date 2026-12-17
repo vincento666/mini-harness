@@ -11,6 +11,7 @@ import {
 } from "../core/interactions";
 import { derivePhase } from "../core/phases";
 import { groupCanvas, stepKeyOf, type CanvasEntry, type StepGroupRow } from "../core/groups";
+import { rateRanges } from "../core/metering";
 import { visibleCanvas, type TranscriptRow } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
@@ -76,6 +77,15 @@ export default function SessionCanvas() {
   const interactions = useMemo(
     () => (view.source === "projection" ? deriveInteractions(shownRecords) : []),
     [view.source, shownRecords],
+  );
+  // 每次交互的本轮平均速率：复用与底部统计同一套步口径，只是按交互的 seq 区间分桶。
+  const interactionRates = useMemo(
+    () =>
+      rateRanges(
+        shownRecords,
+        interactions.map((item) => ({ start: item.startSeq, end: item.endSeq })),
+      ),
+    [shownRecords, interactions],
   );
   const [openTurns, setOpenTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
   // 步骤折叠态：没记过就按默认走（正在执行的那一步展开），记过就是用户手动开合过。
@@ -447,6 +457,7 @@ export default function SessionCanvas() {
           view={item}
           open={interactionOpen(item)}
           nowMs={nowMs}
+          rate={interactionRates[item.index - 1] ?? null}
           onToggle={() => toggleInteraction(item)}
         >
           {segment.body.map((entry) => nodes.get(entry))}

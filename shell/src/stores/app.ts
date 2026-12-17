@@ -210,6 +210,8 @@ interface AppState {
   following: boolean;
   unreadRows: number;
   scrollRequest: number;
+  /** 自增即请求把最新一条用户消息顶到视口上缘；App 只认变化。 */
+  anchorRequest: number;
   drafts: Record<string, { text: string; start: number; end: number }>;
   commands: CommandEntry[];
   commandsError: string | null;
@@ -534,6 +536,7 @@ export const useAppStore = create<AppState>((set, get) => {
   following: true,
   unreadRows: 0,
   scrollRequest: 0,
+  anchorRequest: 0,
   drafts: {},
   commands: [],
   commandsError: null,
@@ -946,7 +949,11 @@ export const useAppStore = create<AppState>((set, get) => {
           ],
           state.projection.records,
         );
-        return { pending, nextPendingId: state.nextPendingId + 1 };
+        return {
+          pending,
+          nextPendingId: state.nextPendingId + 1,
+          anchorRequest: state.anchorRequest + 1,
+        };
       });
       void get().loadSessions();
       // 首条消息之后让宿主另发一次模型请求总结标题；只替壳自己新建的会话发，

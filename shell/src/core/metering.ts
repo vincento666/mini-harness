@@ -319,6 +319,70 @@ export function latestRate(records: readonly EventRecord[]): RateView | null {
   return { output, reasoning, text, running: false, step_id: stepId };
 }
 
+export interface RateSummary {
+  /** 已定稿步的 output 之和 ÷ 各步生成秒数之和；不可算时为 null。 */
+  tokensPerSecond: number | null;
+  tokens: number;
+  seconds: number;
+  /** 参与计算的定稿步数。 */
+  steps: number;
+  /** 还有未定稿的步：速率可能随下一帧变大，界面据此决定显示「…」。 */
+  running: boolean;
+}
+
+function summarizeRates(states: Iterable<StepState>): RateSummary {
+  let tokens = 0;
+  let seconds = 0;
+  let steps = 0;
+  let running = false;
+  for (const entry of states) {
+    if (!entry.finalized) {
+      running = true;
+      continue;
+    }
+    if (entry.output <= 0) continue;
+    const span = secondsBetween(
+      entry.firstChunkTs ?? entry.requestTs,
+      entry.lastChunkTs ?? entry.responseTs,
+    );
+    if (span <= 0) continue;
+    tokens += entry.output;
+    seconds += span;
+    steps += 1;
+  }
+  return {
+    tokensPerSecond: tokens > 0 && seconds > 0 ? Math.round(tokens / seconds) : null,
+    tokens,
+    seconds,
+    steps,
+    running,
+  };
+}
+
+/**
+ * 整个会话的总平均输出速率：各定稿步 output 之和 ÷ 各步生成秒数之和。
+ * 与 `latestRate`（最近一步）是两个口径；工具等待与步间空隙不进分母，
+ * 否则长任务会把速率稀释成「看起来变慢」。
+ */
+export function sessionRate(records: readonly EventRecord[]): RateSummary {
+  return summarizeRates(walkSteps(records).values());
+}
+
+/** 按 seq 区间（一次交互）汇总速率：步按最后一个记录落在哪个区间归档。 */
+export function rateRanges(
+  records: readonly EventRecord[],
+  ranges: readonly { start: number; end: number }[],
+): RateSummary[] {
+  const buckets: StepState[][] = ranges.map(() => []);
+  for (const entry of walkSteps(records).values()) {
+    const index = ranges.findIndex(
+      (range) => entry.lastSeq >= range.start && entry.lastSeq <= range.end,
+    );
+    if (index >= 0) buckets[index].push(entry);
+  }
+  return buckets.map((states) => summarizeRates(states));
+}
+
 export interface TurnUsage {
   turn_id: string;
   /** 1-based，按 `turn/start` 出现顺序。 */

@@ -46,7 +46,9 @@
 
 运行中的交互 SHALL 默认展开，每轮 step 默认折叠，折叠态 SHALL 只保留该轮最新一条未完成动作行（只有该行扫光），历史轮同样默认折叠。结束时容器 SHALL 自动收起：`turn/end` 到达后等 500ms grace 再收起，grace 内出现新的 `turn/start` SHALL 保持展开；目标 `phase == complete` 时 SHALL 立即收起，不等待 grace。折叠状态只存客户端，切换会话 SHALL 回到默认；MUST NOT 写日志或新增宿主事件。
 
-标题行 SHALL 按 dsh 的行语言分两态：收起态是一行内联文案「已完成，用时 …」+ 紧跟的朝下箭头（MUST NOT 有图标、MUST NOT 有指标行），用时取首轮 `turn/start.ts` 到末轮 `turn/end.ts`，进行中按当前时间，文案为秒 / 分秒 / 时分三级（如 `5 分 17 秒`）；展开态 SHALL 给出五项指标，全部按 kernel 事件算：轮数（`turn/start`）、步数（`step/start`）、工具调用数（`tool/call`）、修改文件数（成功的 `write`/`edit` 结果去重路径，词法归一）、读 / 写 / 命令调用数（`read` / `write`+`edit` / `bash`）。MUST NOT 用 UI 分组数代替 kernel 计数，MUST NOT 在标题与指标里重复用时。
+标题行 SHALL 按 dsh 的行语言分两态：收起态是一行内联布局——「已完成，用时 …」+ 工具调用数与修改文件数两项统计 + 本轮平均速率 + 最右的朝下箭头（MUST NOT 有图标），用时取首轮 `turn/start.ts` 到末轮 `turn/end.ts`，进行中按当前时间，文案为秒 / 分秒 / 时分三级（如 `5 分 17 秒`）；展开态 SHALL 给出全部五项指标，全部按 kernel 事件算：轮数（`turn/start`）、步数（`step/start`）、工具调用数（`tool/call`）、修改文件数（成功的 `write`/`edit` 结果去重路径，词法归一）、读 / 写 / 命令调用数（`read` / `write`+`edit` / `bash`）。两态的统计、本轮速率与箭头 MUST 在同一行，MUST NOT 折行。MUST NOT 用 UI 分组数代替 kernel 计数，MUST NOT 在标题与指标里重复用时。
+
+本轮平均速率 SHALL 按该交互 `seq` 区间内的步聚合：Σ`model/response.usage.output_tokens` ÷ Σ（每步首个 `assistant/chunk` 到最后一个 `assistant/chunk` 的秒数）；工具等待与步间空隙不进分母。MUST 复用现有事件，MUST NOT 新增内核字段或协议。会话区底部统计 SHALL 用同一套步口径给出**整段会话**的总平均（Σ 全部定稿步的 output ÷ Σ 全部步的生成秒数），并显式标注「会话均值」，与标题行的「本轮」口径分开；两者都不可算时 SHALL 显示 `…`（进行中）或不显示（已定稿但无 usage）。
 
 最终总结正文 SHALL 与总标题同级、留在容器外，并且只在末轮 `stop_reason` 为 `MODEL_COMPLETED`（或缺失）时切出；其它收口原因 MUST NOT 硬造总结：最后一段非空正文归入过程内容，总结位置 SHALL 显示「没有最终总结：本轮以「<收口词>」收口」。`error/*` 与 `CONTEXT_WINDOW_EXCEEDED` 横幅 SHALL 留在容器外，不随过程收起。
 
@@ -89,7 +91,12 @@
 #### Scenario: 指标按 kernel 事件
 
 - **WHEN** 一次交互含 2 个 kernel turn、5 个 `step/start`、4 次 `tool/call`（read 2、write 1、bash 1，其中 write 成功）
-- **THEN** 标题显示 `2 轮`、`5 步`、`4 次工具调用`、`1 个文件`、`读 2 · 写 1 · 命令 1` 与总用时
+- **THEN** 收起态同一行显示总用时、`4 次工具调用`、`1 个文件`、本轮速率与最右箭头；展开后再补 `2 轮`、`5 步`、`读 2 · 写 1 · 命令 1`
+
+#### Scenario: 本轮速率与会话均值分开口径
+
+- **WHEN** 第一轮 20 个 output token 用了 2s，第二轮 10 个用了 10s
+- **THEN** 第一、二个总标题行分别显示 `本轮 10 tok/s`、`本轮 1 tok/s`；底部统计显示 `会话均值 3 tok/s`（30 ÷ 12，四舍五入）
 
 #### Scenario: 异常收口不造总结
 
@@ -149,6 +156,25 @@ goal 续轮注入的 `user/message`（`source.kind == "goal"`）MUST NOT 渲染�
 
 - **WHEN** `requestAnimationFrame` 被暂停而 SSE 仍在追加 `assistant/chunk`
 - **THEN** 画布正文在 1.5s 内至少增长 5 次；恢复后单次最大增量不超过正文总字符的 60%
+
+### Requirement: 新消息钉顶与流式不抢滚动
+
+发出新用户消息后，主会话区 SHALL 把这条新消息（含乐观气泡）停在视口上缘，并在其下方撑出一段尾垫，让流式内容从它下面向下生长；尾垫 SHALL 随正文增长收缩，内容够高后归零。流式期间壳 MUST NOT 把视口强行拉到底，MUST NOT 用新增帧改变 `scrollTop`。用户上翻（滚轮、触摸、或 `scrollTop` 偏离锚点超过 8px）后 SHALL 立即停止钉住，后续新增内容 MUST NOT 抢滚动；回到最底或点「↓ 回到最新」后恢复跟随。布局补偿（尾垫收缩、乐观气泡换成 durable 消息）带来的小位移 MUST NOT 被当成用户上翻。
+
+#### Scenario: 新消息停在视口上缘
+
+- **WHEN** 历史内容高于视口，用户发出新消息
+- **THEN** 新气泡顶部与画布顶部的距离 ≤16px，下方尾垫高度 >40px；视口不再贴住内容底边
+
+#### Scenario: 流式期间视口不动
+
+- **WHEN** 新消息已钉顶，模型仍在流式输出（思考、长任务、正文）
+- **THEN** 连续 5s 采样内 `scrollTop` 极差 ≤12px；用户消息仍在视口上缘
+
+#### Scenario: 用户上翻不被抢
+
+- **WHEN** 流式期间用户把画布上翻 200px
+- **THEN** 1.5s 后 `scrollTop` 与用户落点相差 ≤4px，出现「↓ 回到最新」
 
 ## MODIFIED Requirements
 ### Requirement: 过程状态行与轮完成折叠

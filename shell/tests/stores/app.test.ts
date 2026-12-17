@@ -250,4 +250,27 @@ describe("会话标题由宿主模型总结", () => {
 
     expect(titleCalls).toHaveLength(0);
   });
+
+  it("受理新消息后自增锚点请求：App 据此把新气泡钉到视口上缘", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/sessions/s1/messages")) {
+          return json({ turn_id: "s1", cursor: 2, queued: false });
+        }
+        return json({ sessions: [entry({ title: "旧标题" })] });
+      }),
+    );
+    useAppStore.setState({
+      currentSessionId: "s1",
+      sessions: [entry({ title: "旧标题" })],
+      projection: initialProjection,
+      anchorRequest: 0,
+    });
+
+    await useAppStore.getState().sendMessage("继续");
+
+    expect(useAppStore.getState().anchorRequest).toBe(1);
+  });
 });

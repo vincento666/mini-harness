@@ -5,6 +5,8 @@ import {
   cacheHitRateText,
   collectUsage,
   latestRate,
+  rateRanges,
+  sessionRate,
   stepSpeeds,
   turnCount,
   turnUsage,
@@ -327,6 +329,77 @@ describe("latestRate", () => {
         response(3, "s1", { input_tokens: 1, output_tokens: 0 }, {}, "2026-12-10T00:00:01Z"),
       ])?.output,
     ).toBeNull();
+  });
+});
+
+describe("sessionRate / rateRanges", () => {
+  function chunk(seq: number, stepId: string, ts: string, text = "x"): EventRecord {
+    return record("assistant/chunk", seq, { step_id: stepId, type: "text-delta", text }, ts);
+  }
+
+  it("会话总平均按步时长求和：30 tok ÷ (2s + 4s) = 5 tok/s", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(2, "s1", "2026-12-10T00:00:01Z"),
+      chunk(3, "s1", "2026-12-10T00:00:03Z"),
+      response(4, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:03Z"),
+      record("model/request", 5, { step_id: "s2" }, "2026-12-10T00:00:03Z"),
+      chunk(6, "s2", "2026-12-10T00:00:04Z"),
+      chunk(7, "s2", "2026-12-10T00:00:08Z"),
+      response(8, "s2", { input_tokens: 1, output_tokens: 10 }, {}, "2026-12-10T00:00:08Z"),
+    ];
+    expect(sessionRate(records)).toEqual({
+      tokensPerSecond: 5,
+      tokens: 30,
+      seconds: 6,
+      steps: 2,
+      running: false,
+    });
+  });
+
+  it("流式未定稿时标 running，但已定稿步仍给出可读均值", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(2, "s1", "2026-12-10T00:00:01Z"),
+      chunk(3, "s1", "2026-12-10T00:00:03Z"),
+      response(4, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:03Z"),
+      record("model/request", 5, { step_id: "s2" }, "2026-12-10T00:00:04Z"),
+      chunk(6, "s2", "2026-12-10T00:00:05Z"),
+    ];
+    expect(sessionRate(records)).toMatchObject({ tokensPerSecond: 10, running: true, steps: 1 });
+  });
+
+  it("按交互 seq 区间分桶，区间外的步不参与", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(2, "s1", "2026-12-10T00:00:01Z"),
+      chunk(3, "s1", "2026-12-10T00:00:03Z"),
+      response(4, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:03Z"),
+      record("model/request", 10, { step_id: "s2" }, "2026-12-10T00:00:04Z"),
+      chunk(11, "s2", "2026-12-10T00:00:04Z"),
+      chunk(12, "s2", "2026-12-10T00:00:05Z"),
+      response(13, "s2", { input_tokens: 1, output_tokens: 4 }, {}, "2026-12-10T00:00:05Z"),
+      record("model/request", 20, { step_id: "s3" }, "2026-12-10T00:00:06Z"),
+      chunk(21, "s3", "2026-12-10T00:00:06Z"),
+      chunk(22, "s3", "2026-12-10T00:00:07Z"),
+      response(23, "s3", { input_tokens: 1, output_tokens: 6 }, {}, "2026-12-10T00:00:07Z"),
+    ];
+    const rates = rateRanges(records, [
+      { start: 1, end: 4 },
+      { start: 10, end: 13 },
+    ]);
+    expect(rates[0]).toMatchObject({ tokensPerSecond: 10, tokens: 20 });
+    expect(rates[1]).toMatchObject({ tokensPerSecond: 4, tokens: 4 });
+    expect(rateRanges(records, [])).toEqual([]);
+  });
+
+  it("没有可算时长或 output=0 时不给数字，但不报错", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      response(2, "s1", { input_tokens: 1, output_tokens: 0 }, {}, "2026-12-10T00:00:00Z"),
+    ];
+    expect(sessionRate(records)).toMatchObject({ tokensPerSecond: null, running: false });
+    expect(sessionRate([])).toMatchObject({ tokensPerSecond: null, steps: 0 });
   });
 });
 

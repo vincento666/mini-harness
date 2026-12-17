@@ -52,6 +52,7 @@ interface Geometry {
   paddingRight: number;
   markDisplay: string;
   metricsDisplay: string;
+  metricsText: string;
   titleRight: number;
   chevronLeft: number;
   chevronRight: number;
@@ -73,7 +74,10 @@ interface Geometry {
   copyRight: number;
 }
 
-/** dsh 参考图（ref-0e211ed3）复核：收起态总标题是一行内联文字 + 箭头；气泡下方先时间后复制。 */
+/**
+ * dsh 参考图（ref-0e211ed3）复核：收起态总标题是一行内联文字 + 箭头；气泡下方先时间后复制。
+ * 0.1.5 UAT 追加：收起态同一行补工具/文件两项统计与本轮速率（箭头仍在最右）。
+ */
 test("交互总标题收起态与用户气泡动作按参考图对齐", async ({ page, request }) => {
   test.setTimeout(120_000);
   mkdirSync(OUT, { recursive: true });
@@ -124,6 +128,7 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
         paddingRight: Math.round(Number.parseFloat(headStyle.paddingRight)),
         markDisplay: mark === null ? "absent" : getComputedStyle(mark).display,
         metricsDisplay: metrics === null ? "absent" : getComputedStyle(metrics).display,
+        metricsText: metrics?.textContent ?? "",
         titleRight: rect(title, "right"),
         chevronLeft: rect(chevron, "left"),
         chevronRight: rect(chevron, "right"),
@@ -156,21 +161,24 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
   );
   writeFileSync(`${OUT}/align-geometry.json`, `${JSON.stringify(geometry, null, 2)}\n`);
 
-  // 收起态：一行「已完成，用时 …」+ 紧跟的箭头，没有图标、没有指标行。
+  // 收起态：一行「已完成，用时 …」+ 工具/文件两项统计 + 右端箭头，没有图标。
   expect(geometry.titleText).toMatch(/^已完成，用时 \d+( 分 \d+ 秒| 秒)$/);
   expect(geometry.markDisplay).toBe("none");
-  expect(geometry.metricsDisplay).toBe("none");
+  expect(geometry.metricsDisplay).toBe("flex");
+  expect(geometry.metricsText).toContain("次工具调用");
+  expect(geometry.metricsText).toContain("个文件");
+  expect(geometry.metricsText).not.toContain("轮");
   expect(geometry.titleSize).toBe("13px");
   expect(geometry.titleLine).toBe("20px");
   expect(geometry.titleWeight).toBe("500");
   // 标题与时间用次级灰，不再是主色白（参考图里两处同阶灰）。
   expect(geometry.titleColor).toBe("rgb(207, 211, 214)");
-  expect(geometry.chevronLeft - geometry.titleRight).toBeGreaterThanOrEqual(4);
-  expect(geometry.chevronLeft - geometry.titleRight).toBeLessThanOrEqual(12);
+  // 指标与速率靠右，箭头贴行右端（右侧内边距 8）。
+  expect(geometry.chevronLeft).toBeGreaterThan(geometry.titleRight);
+  expect(geometry.headRight - geometry.chevronRight).toBeGreaterThanOrEqual(4);
+  expect(geometry.headRight - geometry.chevronRight).toBeLessThanOrEqual(16);
   // 箭头是朝下的「⌄」（参考图），展开后才翻上去。
   expect(geometry.chevronTransform).toMatch(/^none$|^matrix\(1, 0, 0, 1, 0, 0\)$/);
-  // 箭头贴着标题，不再飘到整行右端（指标收起后整行左对齐）。
-  expect(geometry.headRight - geometry.chevronRight).toBeGreaterThan(100);
   // 整行仍是可点的 32 高矩形，左右内边距各 8，hover 出淡底。
   expect(geometry.height).toBeGreaterThanOrEqual(32);
   expect(geometry.paddingLeft).toBe(8);

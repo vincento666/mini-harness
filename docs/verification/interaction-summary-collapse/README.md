@@ -7,12 +7,13 @@
 | 门禁 | 命令 | 结果 |
 |---|---|---|
 | 壳类型 | `cd shell && npx tsc --noEmit` | 0 |
-| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **83 文件 / 657 passed** |
-| 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 370.74 kB js / 73.25 kB css） |
-| 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **63 条：62 passed + 1 已知 flake**（`v2-groups:335` 单跑通过，基线同样偶发；`v5-interaction` 2 条 + `v6-layout` 3 条 + `v7-sidebar` 1 条 + `v10-align` 1 条 + `v4-workspaces` composer 工作区切换 1 条 + `v11-stream-liveness` 3 条 + `v12-network-permission` 1 条） |
+| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **83 文件 / 665 passed** |
+| 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 372.95 kB js / 73.27 kB css） |
+| 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **65 条：65 passed**（含本轮 `v13-viewport-and-rate` 2 条） |
 | 启动 E2E | `cd shell && UV_FROZEN=1 npx playwright test -c playwright.start.config.ts` | **14 passed** |
 | 桌面壳单测 | `cd desktop && npm test` | **48 passed / 1 skipped** |
 | Python 格式 / 风格 / 类型 | `UV_FROZEN=1 uv run ruff format --diff src tests` / `ruff check src tests` / `mypy --strict src` | `165 files already formatted` / `All checks passed!` / `Success: no issues found in 61 source files` |
+| Python 测试 / 覆盖率 | `coverage erase && coverage run -m pytest -q && coverage combine && coverage report --fail-under=94` | **1540 passed / 29 skipped，TOTAL 94.10%**；满载下 `test_user_token_cannot_open_data_plane` teardown 被 SIGTERM（单跑 1 passed，已知 flake） |
 
 > `UV_FROZEN=1` 是本机必需：不带它时 `uv` 会重新解析依赖，`aiohttp>=3.14.5` 在解析器眼里已被 yank，`tests/core/kernel-diff.test.ts` 会因拉起的子进程失败而红（与本次改动无关）。
 
@@ -102,7 +103,7 @@
 
 | 位置 | 改前 | 改后（按图） | 实测判据（`v10-align`） |
 |---|---|---|---|
-| 交互总标题收起态 | 大脑图标 +「本次交互」+ 六项指标 + 飘到行右端的箭头 | 一行内联「已完成，用时 …」+ 紧跟的朝下箭头；无图标、无指标；标题次级灰 500 字重 | `titleText=/^已完成，用时/`、`markDisplay=none`、`metricsDisplay=none`、`chevronLeft-titleRight=8`、`height=32`、`padding=8/8`、hover `rgba(35,35,36,.55)` |
+| 交互总标题收起态 | 大脑图标 +「本次交互」+ 六项指标 + 飘到行右端的箭头 | 一行内联「已完成，用时 …」+ 紧跟的朝下箭头；无图标、无指标；标题次级灰 500 字重（C15 按 0.1.5 UAT 补回工具/文件统计与本轮速率，见文末） | `titleText=/^已完成，用时/`、`markDisplay=none`、`metricsDisplay=flex`、`height=32`、`padding=8/8`、hover `rgba(35,35,36,.55)`、箭头距行右端 ≤16 |
 | 用户气泡下方动作 | 只有两个图标，气泡下 4px | 时间在前（`M 月 D 日 HH:MM`，12px `label-tertiary`），复制/跳到事件在后；右缘与气泡右缘对齐；气泡下 8px、时间与图标间 12px | `actionsTop-bubbleBottom=8`、`actionsRight=bubbleRight=1228`、`copyLeft-timeRight=12`、`actionsChildren=[message-time,message-copy,message-source]` |
 
 - 指标没删，只是从收起态移到展开态：参考图的收起态里没有轮/步/工具/文件那排。用时进了标题文案（`formatDuration` → `5 分 17 秒`），指标里去掉重复的 elapsed 项。
@@ -144,6 +145,36 @@
 | 持久化 | 关闭后 `shell:settings:1` 出现 `"network_access":false` |
 
 截图：`network-permission-on-1440.png` / `network-permission-off-1440.png` / `network-permission-on-720.png` / `network-permission-off-720.png`。720 下设置浮窗挂在左栏子树里，先用顶栏 `sidebar-toggle` 把左栏叫回来再截图。
+
+## 三处壳行为复核与修正（C15）
+
+分支 `change/turn-viewport-and-rate`（从 `change/uat-fixes-0.1.5` @ `48c02ee7` 长出，不合 main）。逐项核实结论：
+
+| # | 项 | 核实（`48c02ee7`） | 修正 |
+|---|---|---|---|
+| 1 | 新消息停在视口顶部、内容向下生长、流式不抢滚动 | **缺**：`following` 恒为 true，`lastSeq` 每帧把 `scrollTop = scrollHeight`，新消息被推到顶部之外，流式一直贴底 | `App.tsx` 发送后把最新用户消息钉到视口上缘，并用尾垫撑出下方空间；`stores/app.ts` 加 `anchorRequest`。流式期间不再跟随；用户上翻（wheel/touch 或偏离锚点 >8px）即停钉 |
+| 2 | 总结折叠标题同一行的统计 / 箭头 / 最右本轮 tok/s | **部分**：箭头在；用时在标题文案里；统计只在展开态；**没有本轮速率** | 收起态补 `N 次工具调用`、`N 个文件`、`本轮 N tok/s`（箭头仍最右）；展开态保留五项指标 + 速率 |
+| 3 | 底部是整段会话总平均 tok/s | **缺**：`latestRate` 取最近一个定稿步，不是会话总平均 | `metering.sessionRate` 按全部定稿步聚合，底部显示 `会话均值 N tok/s`，与标题行「本轮」分开 |
+
+速率数据全部来自现有内核事件：`model/response.usage.output_tokens`（步的 token 数）与 `assistant/chunk` 的首末时间戳（步的生成秒数）；Σ output ÷ Σ 秒。**未改内核、未改协议、未造字段。**
+
+判据（`e2e/v13-viewport-and-rate.spec.ts`，2 条）：
+
+| 判据 | 实测 |
+|---|---|
+| 新消息锚点 | 新气泡顶部距画布顶部 0–16px，尾垫 >40px |
+| 流式不跟随 | 20 次 × 250ms 采样，`scrollTop` 极差 ≤12px（跨思考 + `bash sleep 6` + 正文开头） |
+| 上翻不被抢 | 手动上翻 200px 后 1.5s，`scrollTop` 偏差 ≤4px，出现「↓ 回到最新」 |
+| 标题行一行 | 行高 32；速率在指标右、箭头在速率右且距行右端 ≤16px（1440 / 720 都成立） |
+| 两个口径 | 夹具两轮 20 tok/2s 与 10 tok/10s → `本轮 10 tok/s`、`本轮 1 tok/s`、底部 `会话均值 3 tok/s` |
+
+单测：`sessionRate` / `rateRanges`（含 running 与区间分桶）、`interactionSummaryMeta`（收起只留工具/文件）、`InteractionGroup`（收起态两指标 + 速率 + 箭头顺序、`…` 与缺省）、`UsageBar`（会话均值、两步聚合不是最近一步）、store（发送自增锚点请求）。
+
+截图：`viewport-anchored-{1440,720}.png`（钉顶 + 长任务流式）、`rate-scope-{1440,720}.png`（总标题行三个值 + 底部会话均值）。
+
+- **取舍**：C12 按参考图把收起态做成「只有用时 + 箭头」；本轮按 0.1.5 UAT 要求补回统计与速率，参考图只保留字阶/间距依据。`v10-align` 的 `metricsDisplay` 断言随之改为 `flex`，并钉指标文案。
+- **已知缺口**：尾垫在短回合结束后会留一段空白，直到用户回底或再发消息；没有在 `turn/end` 时移除（移除会让短会话在收口瞬间跳到底）。
+- **时序 flake（非本轮回归）**：全量首跑 `v6-layout` 的「整页不滚」在某一档量到 `canvasScrollHeight == canvasClientHeight`；单跑与随后全量复跑均通过，判为回放尚未落定时的取样时序问题，未改该用例。
 
 ## 未完成 / 待补
 

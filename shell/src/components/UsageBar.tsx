@@ -3,7 +3,7 @@ import type { EventRecord } from "../core/events";
 import {
   cacheHitRateText,
   collectUsage,
-  latestRate,
+  sessionRate,
   turnCount,
   usageSum,
   windowOccupancy,
@@ -22,16 +22,11 @@ interface RateLabel {
   running: boolean;
 }
 
+/** 底部统计是整段会话的总平均，与总标题行上的「本轮」速率分开。 */
 function rateOf(records: readonly EventRecord[]): RateLabel | null {
-  const rate = latestRate(records);
-  if (rate === null) return null;
-  if (!rate.running && rate.output === null) return null;
-  const text = rate.running
-    ? "…"
-    : rate.reasoning !== null && rate.text !== null
-      ? `思考 ${rate.reasoning} tok/s · 正文 ${rate.text} tok/s`
-      : `${rate.output} tok/s`;
-  return { text, running: rate.running };
+  const rate = sessionRate(records);
+  if (rate.tokensPerSecond === null) return rate.running ? { text: "…", running: true } : null;
+  return { text: `会话均值 ${rate.tokensPerSecond} tok/s`, running: rate.running };
 }
 
 function levelClass(level: string): string {

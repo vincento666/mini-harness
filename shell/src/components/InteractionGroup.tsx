@@ -3,8 +3,10 @@ import { formatDuration } from "../core/elapsed";
 import {
   interactionDurationMs,
   interactionMeta,
+  interactionSummaryMeta,
   type InteractionView,
 } from "../core/interactions";
+import type { RateSummary } from "../core/metering";
 import Icon from "./icons";
 
 interface InteractionGroupProps {
@@ -12,30 +14,41 @@ interface InteractionGroupProps {
   open: boolean;
   onToggle: () => void;
   nowMs: number;
+  /** 本轮平均输出速率；收起态与展开态都显示在同一行最右。 */
+  rate?: RateSummary | null;
   children?: ReactNode;
 }
 
 /**
  * 一次交互的总标题：人类消息到最终总结之间的执行内容收在它下面。
- * 进行中展开（看得到正在跑的那一轮），结束态默认收起；指标与总标题同一行。
+ * 进行中展开（看得到正在跑的那一轮），结束态默认收起；指标、本轮速率、箭头同一行。
  */
 export default function InteractionGroup({
   view,
   open,
   onToggle,
   nowMs,
+  rate = null,
   children,
 }: InteractionGroupProps) {
   const bodyId = useId();
   const titleRef = useRef<HTMLButtonElement>(null);
-  const metrics = interactionMeta(view);
+  const metrics = open ? interactionMeta(view) : interactionSummaryMeta(view);
   const state = view.running ? "running" : view.interrupted ? "interrupted" : "done";
-  // 收起态就是 dsh 的一行内联文字：状态 + 用时，指标与图标只在展开时出现。
+  // 收起态就是 dsh 的一行内联文字：状态 + 用时，指标只留需求点名的两项。
   const title = view.running
     ? "交互进行中"
     : view.interrupted
       ? "交互已中断"
       : `已完成，用时 ${formatDuration(interactionDurationMs(view, nowMs))}`;
+  const rateText =
+    rate === null
+      ? null
+      : rate.tokensPerSecond === null
+        ? rate.running
+          ? "…"
+          : null
+        : `本轮 ${rate.tokensPerSecond} tok/s`;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
@@ -85,6 +98,16 @@ export default function InteractionGroup({
             </span>
           ))}
         </span>
+        {rateText === null ? null : (
+          <span
+            data-testid="interaction-rate"
+            data-state={rate?.running === true ? "running" : "settled"}
+            className="interaction-rate"
+            title="本轮平均输出速率：输出 token ÷ 生成时长"
+          >
+            {rateText}
+          </span>
+        )}
         <span className="turn-chev" aria-hidden="true">
           <svg
             viewBox="0 0 16 16"

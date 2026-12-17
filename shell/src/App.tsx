@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -74,6 +75,7 @@ export default function App() {
   const following = useAppStore((state) => state.following);
   const unreadRows = useAppStore((state) => state.unreadRows);
   const scrollRequest = useAppStore((state) => state.scrollRequest);
+  const anchorRequest = useAppStore((state) => state.anchorRequest);
   const setFollowing = useAppStore((state) => state.setFollowing);
   const requestScrollToBottom = useAppStore((state) => state.requestScrollToBottom);
   const bootstrap = useAppStore((state) => state.bootstrap);
@@ -228,11 +230,105 @@ export default function App() {
     return watchSessions();
   }, [phase, loadSessions, loadProviders, watchSessions]);
 
+  const tailRef = useRef<HTMLDivElement>(null);
+  /** 正在把新用户消息钉在视口上缘；用户一上翻就置 false，之后不再动滚动。 */
+  const anchoring = useRef(false);
+  /** 最近一次程序化滚动后的 scrollTop：用来把随之而来的 scroll 事件认出来。 */
+  const programmaticTop = useRef<number | null>(null);
+  /** 锚定目标当前应在的 scrollTop；用来区分「用户上翻」与布局补偿的小位移。 */
+  const anchorTop = useRef<number | null>(null);
+
+  /**
+   * 把最新一条用户消息顶到视口上缘：尾垫补足下方空间，流式内容从它下面向下长。
+   * 只在用户没上翻时逐帧重钉；上翻后不再抢滚动（见 onScroll）。
+   */
+  const pinLatestUser = useCallback(() => {
+    const element = scrollRef.current;
+    if (element === null) return;
+    const rows = element.querySelectorAll<HTMLElement>(
+      '[data-testid="pending-message"], [data-testid="message-row"][data-role="user"]',
+    );
+    const target = rows[rows.length - 1];
+    if (target === undefined) return;
+    const top =
+      target.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+    const tail = tailRef.current;
+    const tailHeight = tail?.offsetHeight ?? 0;
+    const content = element.scrollHeight - tailHeight;
+    const needed = Math.max(0, Math.ceil(top + element.clientHeight - content));
+    if (tail !== null && Math.abs(needed - tailHeight) > 0.5) tail.style.height = `${needed}px`;
+    const goal = Math.max(0, Math.round(top));
+    anchorTop.current = goal;
+    if (Math.abs(element.scrollTop - goal) > 1) {
+      element.scrollTop = goal;
+      programmaticTop.current = element.scrollTop;
+    }
+  }, []);
+
+  // 发出新消息后先钉住它，再关掉跟随：流式期间不再把视口往底部拽。
+  useEffect(() => {
+    if (anchorRequest === 0) return;
+    anchoring.current = true;
+    setFollowing(false);
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      pinLatestUser();
+      second = requestAnimationFrame(() => pinLatestUser());
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [anchorRequest, pinLatestUser, setFollowing]);
+
   useEffect(() => {
     const element = scrollRef.current;
-    if (element === null || !following) return;
-    element.scrollTop = element.scrollHeight;
-  }, [lastSeq, following]);
+    if (element === null) return;
+    if (following) {
+      anchoring.current = false;
+      anchorTop.current = null;
+      if (tailRef.current !== null) tailRef.current.style.height = "0px";
+      element.scrollTop = element.scrollHeight;
+      return;
+    }
+    if (anchoring.current) pinLatestUser();
+  }, [lastSeq, following, pinLatestUser]);
+
+  // 换会话：尾垫与钉住状态都不带到下一段会话。
+  useEffect(() => {
+    anchoring.current = false;
+    anchorTop.current = null;
+    programmaticTop.current = null;
+    if (tailRef.current !== null) tailRef.current.style.height = "0px";
+  }, [currentSessionId]);
+
+  // 滚轮/触摸是明确的上翻意图：立刻停止钉住，不跟流式抢滚动。
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (element === null) return;
+    const stop = () => {
+      anchoring.current = false;
+      anchorTop.current = null;
+    };
+    element.addEventListener("wheel", stop, { passive: true });
+    element.addEventListener("touchmove", stop, { passive: true });
+    return () => {
+      element.removeEventListener("wheel", stop);
+      element.removeEventListener("touchmove", stop);
+    };
+  }, [currentSessionId]);
+
+  // 视口变宽/变窄会改变上方历史的高度：钉住期间按新布局重钉，消息不漂走。
+  useEffect(() => {
+    const onResize = () => {
+      if (!anchoring.current) return;
+      requestAnimationFrame(() => {
+        if (anchoring.current) pinLatestUser();
+      });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [pinLatestUser]);
 
   useEffect(() => {
     if (scrollRequest === 0) return;
@@ -384,6 +480,23 @@ export default function App() {
           onScroll={() => {
             const element = scrollRef.current;
             if (element === null) return;
+            // 程序化滚动（钉新消息 / 跟随底部）不是用户意图：认出来就跳过，
+            // 否则刚钉住的视口会被自己的 scroll 事件判成「已到底」又拉回去。
+            if (programmaticTop.current !== null) {
+              const mine = Math.abs(element.scrollTop - programmaticTop.current) <= 1;
+              programmaticTop.current = null;
+              if (mine) return;
+            }
+            // 锚定期间：尾垫与真实消息换位会让浏览器补偿几像素，不算用户操作。
+            // 只有明显偏离锚点（或 wheel/touchmove）才停止钉住，避免抢滚动。
+            if (
+              anchoring.current &&
+              anchorTop.current !== null &&
+              Math.abs(element.scrollTop - anchorTop.current) <= 8
+            ) {
+              return;
+            }
+            anchoring.current = false;
             const atBottom =
               element.scrollHeight - element.scrollTop - element.clientHeight <= 8;
             if (atBottom) {
@@ -439,6 +552,10 @@ export default function App() {
               </button>
             </div>
           ) : null}
+          {/* 尾垫：把新用户消息顶到视口上缘后，靠它给下方流式内容留出增长空间。 */}
+          {currentSessionId === null ? null : (
+            <div ref={tailRef} data-testid="canvas-tail" aria-hidden="true" />
+          )}
           </div>
         </div>
         {currentSessionId === null ? null : <TodoDock />}

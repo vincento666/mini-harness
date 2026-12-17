@@ -111,10 +111,14 @@ test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与�
   // 中间过程正文收进总标题，不出来抢注意力。
   await expect(page.locator('[data-testid="message-row"]').filter({ hasText: "先看一下现有笔记" })).toHaveCount(0);
 
-  // 收起态就是一行内联文字（dsh 的「已完成，用时 …」+ 箭头）：图标与指标都不露。
+  // 收起态就是一行内联文字（「已完成，用时 …」+ 工具/文件统计 + 箭头）：图标不露。
   await expect(interaction.getByTestId("interaction-title")).toHaveText(/^已完成，用时 .+$/);
   await expect(interaction.getByTestId("interaction-mark")).toBeHidden();
-  await expect(interaction.getByTestId("interaction-metrics")).toBeHidden();
+  await expect(interaction.getByTestId("interaction-metrics")).toBeVisible();
+  await expect(interaction.getByTestId("interaction-metric-toolCalls")).toHaveText("3 次工具调用");
+  await expect(interaction.getByTestId("interaction-metric-files")).toHaveText("1 个文件");
+  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveCount(0);
+  await expect(interaction.getByTestId("interaction-metric-io")).toHaveCount(0);
   await shoot(page, "02-done-collapsed");
 
   // 键盘可达：焦点在总标题按钮上按 Enter 展开。
@@ -196,7 +200,6 @@ test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线
 
   const interaction = page.getByTestId("interaction-group").last();
   await expect(interaction).toHaveAttribute("data-state", "done");
-  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveText("2 轮");
   // 最终总结是最后一个 step 的正文，与总标题同级。
   await expect(
     page.locator('[data-testid="message-row"][data-role="assistant"]').last(),
@@ -204,7 +207,10 @@ test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线
   // goal 注入的 user/message 不是用户发言：不出气泡，只有目标轮分隔线。
   await expect(page.locator('[data-testid="message-row"][data-role="user"]')).toHaveCount(1);
 
+  // 收起态只给工具/文件两项，轮数在展开后看。
+  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveCount(0);
   await interaction.getByTestId("interaction-title").click();
+  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveText("2 轮");
   await expect(interaction.getByTestId("turn-group")).toHaveCount(2);
   const divider = interaction.getByTestId("turn-round-divider");
   await expect(divider).toHaveText("[目标轮 1/1]");

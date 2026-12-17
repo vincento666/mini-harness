@@ -34,6 +34,8 @@ export default defineConfig({
         `.e2e/sessions/fedcba9876543210fedcba9876543210.jsonl && ` +
         `cp e2e/fixtures/v1-attempt.jsonl ` +
         `.e2e/sessions/feedfacefeedfacefeedfacefeedface.jsonl && ` +
+        `cp e2e/fixtures/v13-rate.jsonl ` +
+        `.e2e/sessions/aaaabbbbccccddddeeeeffff00001111.jsonl && ` +
         `MINIHNS_HOST_TOKEN=${HOST_TOKEN} MINIHNS_E2E_KEY=e2e-stub-key ` +
         `MINIHNS_CONFIG_DIR=.e2e/config ` +
         `uv run --project .. minihns host --http --port ${HOST_PORT} --fixture e2e/fixtures/turns.json ` +
