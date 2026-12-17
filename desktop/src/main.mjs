@@ -17,14 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { bundledRuntimeDir, ensureRuntime } from './runtime.mjs'
 import { probeEndpoints, startPortable } from './supervisor.mjs'
 import { createUpdater } from './updater.mjs'
-import {
-  classifyUpdateError,
-  compareVersions,
-  feedFileName,
-  normalizeFeedUrl,
-  parseAppUpdateYml,
-  parseLatestYml,
-} from './updater-core.mjs'
+import { githubLatestFeedUrl, normalizeFeedUrl, parseAppUpdateYml } from './updater-core.mjs'
 
 const sourceDir = dirname(fileURLToPath(import.meta.url))
 const smoke = process.argv.includes('--smoke')
@@ -78,12 +71,19 @@ function prepareRuntime() {
 
 /**
  * 当前形态能不能自更新：
- * - portable exe 与 deb 明确不支持（只提示手动下载）；
+ * - portable exe、zip 解压版与 deb 明确不支持（只提示手动下载）；
  * - 未打包 / Linux 上不是 AppImage 时，没有可替换的安装位置，也不支持。
+ * 热更新只走 Windows NSIS、macOS dmg（降级）与 Linux AppImage。
  */
 function updaterSupport() {
   if (!app.isPackaged) return { supported: false, reason: 'unpacked' }
   if (process.env.PORTABLE_EXECUTABLE_DIR) return { supported: false, reason: 'portable' }
+  if (process.platform === 'win32') {
+    const marker = join(process.resourcesPath, 'install-channel')
+    if (existsSync(marker) && readFileSync(marker, 'utf8').trim() === 'zip') {
+      return { supported: false, reason: 'zip' }
+    }
+  }
   if (process.platform === 'linux') {
     const marker = join(process.resourcesPath, 'package-type')
     const type = existsSync(marker) ? readFileSync(marker, 'utf8').trim() : ''
@@ -107,7 +107,7 @@ function resolveFeedUrl() {
   if (fromEnv !== null) return fromEnv
   try {
     const config = parseAppUpdateYml(readFileSync(join(process.resourcesPath, 'app-update.yml'), 'utf8'))
-    return normalizeFeedUrl(config.url)
+    return normalizeFeedUrl(config.url) ?? githubLatestFeedUrl(config)
   } catch {
     return null
   }
@@ -152,7 +152,26 @@ function buildUpdater() {
 function wireIpc() {
   ipcMain.handle('updater:state', () => updater?.snapshot() ?? null)
   ipcMain.handle('updater:check', () => updater?.check() ?? null)
-  ipcMain.handle('updater:install', () => updater?.install() ?? false)
+  ipcMain.handle('updater:download', () => updater?.download() ?? false)
+  ipcMain.handle('updater:install', async () => {
+    if (updater === null) return false
+    const state = updater.snapshot()
+    if (state.phase !== 'downloaded') return false
+    // 第二次确认：安装会中断正在跑的任务，必须由人点。
+    const manual = state.manual
+    const { response } = await dialog.showMessageBox({
+      type: 'question',
+      buttons: manual ? ['打开安装包', '取消'] : ['重启并安装', '取消'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+      title: manual ? '打开安装包' : '重启并安装',
+      message: manual ? `打开 ${state.version ?? ''} 的安装包？` : `安装 ${state.version ?? ''} 并重启？`,
+      detail: manual ? '打开后把 mini-harness 拖进「应用程序」覆盖安装。' : '正在运行的任务会被中断。',
+    })
+    if (response !== 0) return false
+    return updater.install()
+  })
 }
 
 async function runSmoke(resultPath = process.env.MINIHNS_SMOKE_RESULT) {
@@ -184,34 +203,29 @@ async function runSmoke(resultPath = process.env.MINIHNS_SMOKE_RESULT) {
   shellLog('smoke: PASS')
 }
 
-/** 只读更新源并打印解析结果；不下载、不安装。 */
+/** 只检查、不下载；用于手工核对更新源（GitHub provider 或本地 feed 覆盖）。 */
 async function runCheckUpdate() {
-  const feedUrl = normalizeFeedUrl(process.env.MINIHNS_UPDATE_URL)
-  if (feedUrl === null) {
-    shellLog('check-update: FAIL 更新源未设置或不是 http(s) 绝对地址（MINIHNS_UPDATE_URL）')
-    app.exit(2)
-    return
-  }
-  const url = `${feedUrl}/${feedFileName(process.platform)}`
-  try {
-    const response = await fetch(url)
-    if (!response.ok) {
-      throw Object.assign(new Error(`HttpError: ${response.status}`), { code: String(response.status) })
-    }
-    const feed = parseLatestYml(await response.text())
-    const available = compareVersions(feed.version, app.getVersion()) > 0
-    shellLog(`check-update: feed=${feed.version} current=${app.getVersion()} available=${available} url=${url}`)
-    app.exit(0)
-  } catch (error) {
-    shellLog(`check-update: FAIL ${classifyUpdateError(error).message}`)
-    app.exit(3)
-  }
+  updater = buildUpdater()
+  const terminal = new Promise((resolve) => {
+    const unsubscribe = updater.subscribe((state) => {
+      if (['available', 'up-to-date', 'error', 'unsupported'].includes(state.phase)) {
+        unsubscribe()
+        resolve(state)
+      }
+    })
+  })
+  void updater.check()
+  const state = await terminal
+  shellLog(
+    `check-update: current=${state.currentVersion} phase=${state.phase} version=${state.version ?? '-'} message=${state.message ?? '-'}`,
+  )
+  app.exit(state.phase === 'error' || state.phase === 'unsupported' ? 3 : 0)
 }
 
 /**
- * 真机更新验证：
- * - 旧版本（`app.getVersion() === MINIHNS_UPDATE_E2E_FROM`）：检查 → 下载 → 停服务 → quitAndInstall；
- * - 新版本（被 updater 拉起）：跑与 `--smoke` 相同的路径，把版本与 health 写进结果文件后退出。
+ * 真机更新验证（与用户交互同一条路径）：
+ * 旧版本：静默检查 → 用户确认下载 → 下载完成 → 用户确认安装 → quitAndInstall(true, true)；
+ * 新版本（被安装器重启）：跑与 `--smoke` 相同的路径，把版本与 health 写进结果文件后退出。
  */
 async function runUpdateE2E(config) {
   if (app.getVersion() !== config.from) {
@@ -225,21 +239,36 @@ async function runUpdateE2E(config) {
   // 安装器拉起的新进程未必继承环境变量，marker 是两段之间唯一可靠的交接。
   writeFileSync(config.marker, JSON.stringify({ from: config.from, result: config.result }))
   updater = buildUpdater()
-  const terminal = new Promise((resolve) => {
-    const unsubscribe = updater.subscribe((state) => {
-      if (['downloaded', 'error', 'up-to-date', 'unsupported'].includes(state.phase)) {
-        unsubscribe()
-        resolve(state)
-      }
+
+  const waitFor = (phases) =>
+    new Promise((resolve) => {
+      const unsubscribe = updater.subscribe((state) => {
+        if (phases.includes(state.phase)) {
+          unsubscribe()
+          resolve(state)
+        }
+      })
     })
-  })
+
   void updater.check()
-  const state = await terminal
-  shellLog(`update-e2e: phase=${state.phase} version=${state.version ?? '-'} message=${state.message ?? '-'}`)
+  const checked = await waitFor(['available', 'up-to-date', 'error', 'unsupported'])
+  shellLog(`update-e2e: check phase=${checked.phase} version=${checked.version ?? '-'} message=${checked.message ?? '-'}`)
+  if (checked.phase !== 'available') {
+    app.exit(checked.phase === 'up-to-date' ? 0 : 1)
+    return
+  }
+
+  // autoDownload = false：模拟用户点「下载更新」。
+  const downloaded = waitFor(['downloaded', 'error'])
+  const downloading = updater.download()
+  const state = await downloaded
+  await downloading
+  shellLog(`update-e2e: download phase=${state.phase} message=${state.message ?? '-'}`)
   if (state.phase !== 'downloaded') {
     app.exit(1)
     return
   }
+
   const installed = await updater.install()
   // install 成功时 quitAndInstall 会接管退出，这条只在失败时打印。
   if (!installed) app.exit(1)

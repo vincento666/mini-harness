@@ -39,12 +39,13 @@ test('buildFeeds 为 AppImage 从尾部 4 字节取 blockMapSize（否则差分�
   }
 })
 
-test('buildFeeds 只为 NSIS setup / AppImage / zip 生成，portable 与 dmg 不进 feed', () => {
+test('buildFeeds 只为 NSIS setup / AppImage / mac zip+dmg 生成，portable 与 Windows zip 不进 feed', () => {
   const dir = mkdtempSync(join(tmpdir(), 'minihns-feed-'))
   try {
     const files = {
       'mini-harness-0.1.1-win-x64-setup-unsigned.exe': 'setup',
       'mini-harness-0.1.1-win-x64-portable-unsigned.exe': 'portable',
+      'mini-harness-0.1.1-win-x64-unsigned.zip': 'winzip',
       'mini-harness-0.1.1-linux-x86_64-unsigned.AppImage': 'appimage',
       'mini-harness-0.1.1-mac-arm64.zip': 'zip',
       'mini-harness-0.1.1-mac-arm64.dmg': 'dmg',
@@ -58,13 +59,16 @@ test('buildFeeds 只为 NSIS setup / AppImage / zip 生成，portable 与 dmg �
     const yml = readFileSync(join(dir, 'latest.yml'), 'utf8')
     assert.match(yml, /mini-harness-0\.1\.1-win-x64-setup-unsigned\.exe/)
     assert.ok(!yml.includes('portable'))
+    assert.ok(!yml.includes('win-x64-unsigned.zip'))
     const expected = createHash('sha512').update('setup').digest('base64')
     assert.ok(yml.includes(expected))
     assert.match(yml, /blockMapSize: 2/)
 
+    // macOS：zip 是（将来签名后的）自动更新载荷，排在 path；dmg 供当前降级通道人工覆盖。
     const mac = readFileSync(join(dir, 'latest-mac.yml'), 'utf8')
-    assert.ok(mac.includes('.zip'))
-    assert.ok(!mac.includes('.dmg'))
+    assert.match(mac, /^path: mini-harness-0\.1\.1-mac-arm64\.zip$/m)
+    assert.ok(mac.includes('mini-harness-0.1.1-mac-arm64.dmg'))
+    assert.ok(!mac.includes('win-x64-unsigned.zip'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

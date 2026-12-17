@@ -107,18 +107,25 @@ export function feedFileName(platform) {
 }
 
 /**
- * 解析 electron-builder 写进 resources 的 app-update.yml（只取 provider / url / channel）。
- * macOS 降级通道用它拿构建期内置的更新源，避免在源码里再抄一份 URL。
+ * 解析 electron-builder 写进 resources 的 app-update.yml。
+ * GitHub provider 只有 owner/repo，没有 url；macOS 降级通道据此拼
+ * `releases/latest/download`（正式 release 才有 latest）。
  */
 export function parseAppUpdateYml(text) {
-  const result = { provider: null, url: null, channel: null }
+  const result = { provider: null, url: null, channel: null, owner: null, repo: null, releaseType: null }
   for (const raw of String(text).split('\n')) {
     const line = raw.trim()
-    const match = /^(provider|url|channel):\s*(.+)$/.exec(line)
+    const match = /^(provider|url|channel|owner|repo|releaseType):\s*(.+)$/.exec(line)
     if (match === null) continue
     result[match[1]] = unquote(match[2])
   }
   return result
+}
+
+/** GitHub 正式 release 的固定下载前缀；`releases/latest` 会跳过 prerelease。 */
+export function githubLatestFeedUrl(config) {
+  if (config?.provider !== 'github' || !config.owner || !config.repo) return null
+  return `https://github.com/${config.owner}/${config.repo}/releases/latest/download`
 }
 
 /** macOS 降级通道的载荷：优先 dmg（人要手动挂载覆盖），没有 dmg 才退回 zip。 */

@@ -21,8 +21,9 @@ on:
       - ".github/workflows/desktop-package.yml"
 
 permissions:
-  # `publish` 要把三端产物挂到 prerelease 上：那是本仓库唯一能不登录就下载的入口
-  # （Actions artifact 的下载要登录），也让「字节数 / sha256 / 冒烟输出」可被外部复核。
+  # `publish` 要把三端产物与 latest*.yml 挂到正式 release 上：那是本仓库唯一能不登录就下载的入口
+  # （Actions artifact 的下载要登录），也是 electron-updater 的 GitHub 更新源
+  # （`releases/latest/download`），让「字节数 / sha256 / 冒烟输出」可被外部复核。
   contents: write
 
 jobs:
@@ -139,6 +140,11 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: desktop
         run: npx electron-builder --config electron-builder.config.cjs --win nsis portable --x64 --publish never
+
+      - name: 打 Windows zip（单独构建：写入 install-channel=zip，不参与自动更新）
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: npx electron-builder --config electron-builder.config.cjs --win zip --x64 --publish never
 
       - name: 生成更新元数据（latest*.yml）
         working-directory: desktop
@@ -349,7 +355,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: 挂到 prerelease（匿名可下载）并刷新更新 feed
+    name: 发正式 release（GitHub 更新源，匿名可下载）
     needs: package
     # 三端全绿才发：一端红说明那份产物不可信，宁可不发。
     if: needs.package.result == 'success'
@@ -364,7 +370,7 @@ jobs:
           path: assets
           merge-multiple: true
 
-      - name: 建/更新构建身份 release 并上传产物
+      - name: 建正式 release 并上传产物与更新元数据
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -375,31 +381,17 @@ jobs:
           tag="nightly-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
           echo "TAG=$tag" >> "$GITHUB_ENV"
           ls -l assets
+          # 更新源是 GitHub 的 tag release：只发正式 release（--latest、非 prerelease）。
+          # electron-updater 的 GitHub provider 请求 `releases/latest/download/latest*.yml`，
+          # 而 GitHub 的 `latest` 会跳过 prerelease；发 prerelease 会让自动更新永远看不到。
           gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+            gh release create "$tag" --latest --target "$GITHUB_SHA" \
               --title "nightly $(date -u +%Y-%m-%d) ${GITHUB_SHA:0:7}（集成分支 ${GITHUB_REF_NAME}）" \
               --notes "集成分支 \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA} 的三端未签名产物。构建与冒烟见 run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}。"
+          # latest*.yml 与安装包、blockmap 同一 release：feed 里的相对文件名按 release 资产解析。
           gh release upload "$tag" assets/* --clobber
           echo "::notice::RELEASE ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${tag}"
-
-      - name: 刷新 update-feed（可变指针，只放 latest*.yml）
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          base="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}"
-          # 安装包与 blockmap 留在身份 release，feed 只放小文件：
-          # 把 path / files[].url 改写成身份 tag 的绝对 URL（electron-updater 用 new URL(file.url, feedUrl) 解析）。
-          node desktop/scripts/rewrite-feed.mjs assets "$base"
-          cat assets/latest*.yml
-          gh release view update-feed >/dev/null 2>&1 ||
-            gh release create update-feed --prerelease --target "$GITHUB_SHA" \
-              --title "update-feed（可变指针，勿作构建身份）" \
-              --notes "electron-updater 的固定更新源。每次 nightly 覆盖这里的 latest*.yml；安装包与 blockmap 指向同次构建的身份 tag。"
-          gh release upload update-feed assets/latest*.yml --clobber
-          echo "::notice::UPDATE_FEED ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/update-feed"
+          echo "::notice::UPDATE_FEED ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/latest/download"
 
 
   update-e2e:

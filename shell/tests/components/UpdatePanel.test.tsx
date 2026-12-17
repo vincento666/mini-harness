@@ -27,6 +27,7 @@ function installBridge(initial: UpdaterState, overrides: Partial<UpdaterBridge> 
   const bridge: UpdaterBridge = {
     state: vi.fn(async () => initial),
     check: vi.fn(async () => initial),
+    download: vi.fn(async () => true),
     install: vi.fn(async () => true),
     subscribe: vi.fn((fn) => {
       listener = fn;
@@ -61,6 +62,17 @@ describe("UpdatePanel", () => {
     expect(await screen.findByTestId("updater-version")).toHaveTextContent("当前版本 0.1.0");
     expect(screen.getByTestId("updater-status")).toHaveTextContent("已是最新版本");
     expect(screen.queryByTestId("updater-install")).toBeNull();
+  });
+
+  it("发现新版本时只给「下载更新」，不会自动下载", async () => {
+    const { bridge } = installBridge(state({ phase: "available", version: "0.1.1", message: "发现新版本 0.1.1" }));
+    render(<UpdatePanel />);
+    expect(await screen.findByTestId("updater-status")).toHaveTextContent("发现新版本 0.1.1");
+    // autoDownload=false：下载必须由用户点。
+    expect(bridge.download).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("updater-install")).toBeNull();
+    fireEvent.click(screen.getByTestId("updater-download-update"));
+    await waitFor(() => expect(bridge.download).toHaveBeenCalledTimes(1));
   });
 
   it("下载中显示百分比与进度条", async () => {
@@ -134,7 +146,7 @@ describe("UpdatePanel", () => {
     );
     render(<UpdatePanel />);
     expect(await screen.findByTestId("updater-status")).toHaveTextContent("不支持自动更新");
-    expect(screen.getByTestId("updater-download")).toHaveAttribute(
+    expect(screen.getByTestId("updater-manual-download")).toHaveAttribute(
       "href",
       "https://github.com/vincento666/mini-harness/releases",
     );

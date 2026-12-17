@@ -30,6 +30,8 @@ export interface UpdaterState {
 export interface UpdaterBridge {
   state(): Promise<UpdaterState | null>;
   check(): Promise<UpdaterState | null>;
+  /** 用户确认后才下载（主进程 autoDownload = false）。 */
+  download(): Promise<boolean>;
   install(): Promise<boolean>;
   subscribe(listener: (state: UpdaterState) => void): () => void;
 }

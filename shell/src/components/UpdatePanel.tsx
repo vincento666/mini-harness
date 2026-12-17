@@ -51,6 +51,7 @@ export default function UpdatePanel() {
   const phase = state?.phase ?? "idle";
   const busy = pending || phase === "checking" || phase === "downloading" || phase === "installing";
   const canCheck = state?.canCheck ?? false;
+  const canDownload = phase === "available";
   const canInstall = state?.canInstall ?? false;
   const downloading = phase === "downloading";
   const failed = phase === "error";
@@ -102,6 +103,17 @@ export default function UpdatePanel() {
         >
           检查更新
         </button>
+        {canDownload ? (
+          <button
+            data-testid="updater-download-update"
+            type="button"
+            className="btn primary sm"
+            disabled={busy}
+            onClick={() => void run(() => bridge.download())}
+          >
+            下载更新
+          </button>
+        ) : null}
         {canInstall ? (
           <button
             data-testid="updater-install"
@@ -115,7 +127,7 @@ export default function UpdatePanel() {
         ) : null}
         {phase === "unsupported" ? (
           <a
-            data-testid="updater-download"
+            data-testid="updater-manual-download"
             className="text-xs text-fg-muted underline"
             href={DOWNLOAD_URL}
             target="_blank"
@@ -128,7 +140,7 @@ export default function UpdatePanel() {
       <p className="hint">
         {state?.manual
           ? "macOS 版本不自动替换：下载 dmg 后打开，把 mini-harness 拖进「应用程序」覆盖；未签名包首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」。"
-          : "更新在后台下载，安装前会先停掉本地服务，重启后自动生效。"}
+          : "启动后会静默检查；确认下载后才在后台下载，下载完成可再确认重启安装（正在运行的任务会被中断）。"}
       </p>
     </section>
   );

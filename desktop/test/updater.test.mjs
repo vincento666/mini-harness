@@ -11,7 +11,7 @@ import { createUpdater } from '../src/updater.mjs'
 
 function fakeUpdater({ version = '0.1.1', fail = null } = {}) {
   const emitter = new EventEmitter()
-  const calls = { check: 0, setFeedURL: [], quitAndInstall: [], removeListener: 0 }
+  const calls = { check: 0, download: 0, setFeedURL: [], quitAndInstall: [], removeListener: 0 }
   const autoUpdater = {
     on: (event, handler) => emitter.on(event, handler),
     removeListener: (event, handler) => {
@@ -25,11 +25,17 @@ function fakeUpdater({ version = '0.1.1', fail = null } = {}) {
       emitter.emit('update-available', { version })
       return { updateInfo: { version } }
     },
+    downloadUpdate: async () => {
+      calls.download += 1
+      emitter.emit('download-progress', { percent: 55.4, transferred: 55, total: 100 })
+      emitter.emit('update-downloaded', { version })
+      return []
+    },
     setFeedURL: (options) => calls.setFeedURL.push(options),
     quitAndInstall: (...args) => calls.quitAndInstall.push(args),
     emit: (event, payload) => emitter.emit(event, payload),
-    autoDownload: false,
-    autoInstallOnAppQuit: false,
+    autoDownload: true,
+    autoInstallOnAppQuit: true,
   }
   return { autoUpdater, calls }
 }
@@ -48,8 +54,8 @@ function makeUpdater(overrides = {}) {
   return { updater, autoUpdater, calls, logs }
 }
 
-test('检查到更高版本 → available，下载进度与完成态', async () => {
-  const { updater, autoUpdater, calls } = makeUpdater()
+test('检查到更高版本 → available；autoDownload=false，确认后才下载', async () => {
+  const { updater, calls } = makeUpdater()
   const seen = []
   updater.subscribe((state) => seen.push(state.phase))
 
@@ -57,18 +63,34 @@ test('检查到更高版本 → available，下载进度与完成态', async () 
   assert.equal(updater.snapshot().phase, 'available')
   assert.equal(updater.snapshot().message, '发现新版本 0.1.1')
   assert.equal(calls.check, 1)
+  // 静默检查：不自动下载，也不给出安装按钮。
+  assert.equal(calls.download, 0)
+  assert.equal(updater.snapshot().canInstall, false)
 
-  autoUpdater.emit('download-progress', { percent: 0, transferred: 0, total: 100 })
-  autoUpdater.emit('download-progress', { percent: 55.4, transferred: 55, total: 100 })
-  assert.equal(updater.snapshot().phase, 'downloading')
-  assert.equal(updater.snapshot().percent, 55)
-
-  autoUpdater.emit('update-downloaded', { version: '0.1.1' })
+  assert.equal(await updater.download(), true)
+  assert.equal(calls.download, 1)
   assert.equal(updater.snapshot().phase, 'downloaded')
+  assert.equal(updater.snapshot().percent, 100)
   assert.equal(updater.snapshot().canInstall, true)
   assert.match(updater.snapshot().message, /已下载/)
   assert.ok(seen.includes('available'))
   assert.ok(seen.includes('downloading'))
+})
+
+test('下载进度由 download-progress 驱动（不自动完成）', async () => {
+  const { updater, autoUpdater } = makeUpdater()
+  await updater.check()
+  autoUpdater.downloadUpdate = async () => {}
+  void updater.download()
+  autoUpdater.emit('download-progress', { percent: 55.4, transferred: 55, total: 100 })
+  assert.equal(updater.snapshot().phase, 'downloading')
+  assert.equal(updater.snapshot().percent, 55)
+})
+
+test('没有可用版本时 download 不发请求', async () => {
+  const { updater, calls } = makeUpdater()
+  assert.equal(await updater.download(), false)
+  assert.equal(calls.download, 0)
 })
 
 test('feed 版本不高于当前版本 → up-to-date，不进入下载', async () => {
@@ -120,7 +142,7 @@ test('不支持形态：check 不发请求，给出形态文案', async () => {
   assert.equal(await updater.install(), false)
 })
 
-test('安装：先停服务再 quitAndInstall(false, true)', async () => {
+test('安装：先停服务再 quitAndInstall(true, true)', async () => {
   const order = []
   const { updater, autoUpdater, calls } = makeUpdater({
     options: { beforeInstall: async () => order.push('stop') },
@@ -130,10 +152,11 @@ test('安装：先停服务再 quitAndInstall(false, true)', async () => {
     calls.quitAndInstall.push(args)
   }
   await updater.check()
-  autoUpdater.emit('update-downloaded', { version: '0.1.1' })
+  assert.equal(await updater.download(), true)
   assert.equal(await updater.install(), true)
   assert.deepEqual(order, ['stop', 'quitAndInstall'])
-  assert.deepEqual(calls.quitAndInstall[0], [false, true])
+  // isSilent=true → NSIS /S 静默安装；isForceRunAfter=true → 自动重启新版本。
+  assert.deepEqual(calls.quitAndInstall[0], [true, true])
   assert.equal(updater.snapshot().phase, 'installing')
 })
 
@@ -146,20 +169,22 @@ test('停服务失败则放弃安装', async () => {
     },
   })
   await updater.check()
-  autoUpdater.emit('update-downloaded', { version: '0.1.1' })
+  assert.equal(await updater.download(), true)
   assert.equal(await updater.install(), false)
   assert.equal(calls.quitAndInstall.length, 0)
   assert.equal(updater.snapshot().phase, 'error')
   assert.equal(updater.snapshot().message, '停止本地服务失败，未安装')
 })
 
-test('autoInstallOnAppQuit 只在非 Linux 打开；feed 覆盖只接受 http(s)', () => {
+test('autoDownload / autoInstallOnAppQuit 恒为 false；feed 覆盖只接受 http(s)', () => {
   const linux = makeUpdater({ options: { platform: 'linux', feedUrl: 'http://127.0.0.1:8100/' } })
+  assert.equal(linux.autoUpdater.autoDownload, false)
   assert.equal(linux.autoUpdater.autoInstallOnAppQuit, false)
   assert.deepEqual(linux.calls.setFeedURL[0], { provider: 'generic', url: 'http://127.0.0.1:8100' })
 
   const windows = makeUpdater({ options: { platform: 'win32', feedUrl: 'file:///tmp/feed' } })
-  assert.equal(windows.autoUpdater.autoInstallOnAppQuit, true)
+  assert.equal(windows.autoUpdater.autoDownload, false)
+  assert.equal(windows.autoUpdater.autoInstallOnAppQuit, false)
   assert.equal(windows.calls.setFeedURL.length, 0)
 })
 
@@ -185,12 +210,15 @@ test('启动后延迟自动检查：默认 10 秒，unsupported 不排程', () =
   assert.deepEqual(scheduled, [10_000])
 })
 
-test('macOS 降级通道：检查 → 下载 dmg → 打开安装包，不调用 quitAndInstall', async () => {
+test('macOS 降级通道：检查 → 确认下载 dmg → 打开安装包，不调用 quitAndInstall', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'minihns-manual-'))
   const body = Buffer.from('dmg payload')
   const sha = createHash('sha512').update(body).digest('base64')
   const yml = `version: 0.1.1
 files:
+  - url: mini-harness-0.1.1-mac-arm64.zip
+    sha512: ${sha}
+    size: ${body.length}
   - url: mini-harness-0.1.1-mac-arm64.dmg
     sha512: ${sha}
     size: ${body.length}
@@ -228,6 +256,11 @@ files:
     const phases = []
     updater.subscribe((state) => phases.push(state.phase))
     await updater.check()
+    // 检查只报「有新版本」；dmg 的下载同样要等用户确认。
+    assert.equal(updater.snapshot().phase, 'available')
+    assert.equal(opened.length, 0)
+
+    assert.equal(await updater.download(), true)
     const done = updater.snapshot()
     assert.equal(done.phase, 'downloaded')
     assert.equal(done.manual, true)

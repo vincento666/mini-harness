@@ -5,6 +5,7 @@ import {
   classifyUpdateError,
   compareVersions,
   feedFileName,
+  githubLatestFeedUrl,
   normalizeFeedUrl,
   parseAppUpdateYml,
   parseLatestYml,
@@ -72,18 +73,39 @@ test('feed 文件名按平台约定', () => {
   assert.equal(feedFileName('linux'), 'latest-linux.yml')
 })
 
-test('解析 app-update.yml 的 provider / url / channel', () => {
-  const parsed = parseAppUpdateYml(`provider: generic
-url: https://github.com/o/r/releases/download/update-feed
+test('解析 app-update.yml 的 provider / url / channel / GitHub 坐标', () => {
+  const parsed = parseAppUpdateYml(`provider: github
+owner: vincento666
+repo: mini-harness
+releaseType: release
 channel: latest
 updaterCacheDirName: mini-harness-updater
 `)
   assert.deepEqual(parsed, {
-    provider: 'generic',
-    url: 'https://github.com/o/r/releases/download/update-feed',
+    provider: 'github',
+    url: null,
     channel: 'latest',
+    owner: 'vincento666',
+    repo: 'mini-harness',
+    releaseType: 'release',
   })
-  assert.deepEqual(parseAppUpdateYml(''), { provider: null, url: null, channel: null })
+  assert.deepEqual(parseAppUpdateYml(''), {
+    provider: null,
+    url: null,
+    channel: null,
+    owner: null,
+    repo: null,
+    releaseType: null,
+  })
+})
+
+test('GitHub provider 的降级 feed 用 releases/latest/download（自动跳过 prerelease）', () => {
+  assert.equal(
+    githubLatestFeedUrl({ provider: 'github', owner: 'o', repo: 'r' }),
+    'https://github.com/o/r/releases/latest/download',
+  )
+  assert.equal(githubLatestFeedUrl({ provider: 'generic', url: 'https://x' }), null)
+  assert.equal(githubLatestFeedUrl({ provider: 'github', owner: null, repo: 'r' }), null)
 })
 
 test('macOS 载荷优先 dmg，没有才退回 zip', () => {

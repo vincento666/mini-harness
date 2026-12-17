@@ -64,15 +64,18 @@ const PLATFORMS = [
   // portable 与 deb 不在更新通道里：只取 NSIS setup。
   { file: 'latest.yml', match: (name) => /-setup[^/]*\.exe$/.test(name) },
   { file: 'latest-linux.yml', match: (name) => name.endsWith('.AppImage') },
-  // macOS 用 zip 作为更新载荷；dmg 只用于人工覆盖安装。
-  { file: 'latest-mac.yml', match: (name) => name.endsWith('.zip') && !name.includes('blockmap') },
+  // macOS 用 zip 作为（将来签名后的）自动更新载荷，dmg 只用于当前的人工覆盖安装。
+  // 必须限定 `-mac-`：否则 Windows 的 zip 会被误当成 mac 产物生成假 feed。
+  { file: 'latest-mac.yml', match: (name) => /-mac-[^/]*\.(zip|dmg)$/.test(name), rank: (name) => (name.endsWith('.zip') ? 0 : 1) },
 ]
 
 export function buildFeeds({ dir, version, releaseDate = new Date().toISOString() }) {
   const names = readdirSync(dir)
   const written = []
   for (const platform of PLATFORMS) {
-    const matched = names.filter(platform.match).sort()
+    const matched = names
+      .filter(platform.match)
+      .sort((a, b) => (platform.rank?.(a) ?? 0) - (platform.rank?.(b) ?? 0) || a.localeCompare(b))
     if (matched.length === 0) continue
     const files = matched.map((name) => describe(dir, name))
     writeFileSync(join(dir, platform.file), renderFeed({ version, files, releaseDate }))
