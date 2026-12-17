@@ -147,6 +147,19 @@ describe("planSessionBody", () => {
     expect(plan.fallbackReason).toBeNull();
   });
 
+  it("联网权限来自全局默认，工作区可覆盖；都没给时不传键", () => {
+    expect("network_access" in planSessionBody(null, settings, bothAllowed).body).toBe(false);
+
+    const withNetwork: PlanSettings = {
+      ...settings,
+      defaults: { ...settings.defaults, network_access: false },
+    };
+    expect(planSessionBody(null, withNetwork, bothAllowed).body.network_access).toBe(false);
+
+    const target = workspace({ defaults: { preset: "standard", network_access: true } });
+    expect(planSessionBody(target, withNetwork, bothAllowed).body.network_access).toBe(true);
+  });
+
   it("目标为 null 时用 settings.defaults.workspace（未分组默认目录生效）", () => {
     const withDefault: PlanSettings = {
       ...settings,

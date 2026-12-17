@@ -56,6 +56,8 @@ export default function SettingsPanel() {
   }, []);
   const notificationsOn =
     settings.notifications.enabled && permission !== "denied" && permission !== "unsupported";
+  /** 联网权限缺键即开启（与宿主口径一致）。 */
+  const networkOn = settings.defaults.network_access !== false;
   const permissionText =
     permission === "granted"
       ? "已允许"
@@ -333,6 +335,37 @@ export default function SettingsPanel() {
               权限档默认是「询问」：工具调用逐次征求审批，沙箱限制在工作区内；完全访问默认关闭。
             </div>
           </div>
+
+          <section data-testid="settings-network" className="settings-card space-y-2">
+            <h3 className="section-title">联网权限</h3>
+            <div className="settings-switch-row">
+              <span className="settings-switch-text">
+                <span className="settings-switch-label">允许联网</span>
+                <span
+                  data-testid="network-access-hint"
+                  className="settings-switch-hint"
+                >
+                  {networkOn ? "工具可访问网络" : "工具将无法联网"}
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={networkOn}
+                aria-label="允许联网"
+                data-testid="defaults-network-access"
+                className="capsule-switch"
+                onClick={() =>
+                  save({
+                    ...settings,
+                    defaults: { ...settings.defaults, network_access: !networkOn },
+                  })
+                }
+              >
+                <span className="capsule-knob" aria-hidden="true" />
+              </button>
+            </div>
+          </section>
 
           <section data-testid="settings-notifications" className="settings-card space-y-2">
             <h3 className="section-title">通知</h3>

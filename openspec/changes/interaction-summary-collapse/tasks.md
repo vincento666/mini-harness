@@ -60,6 +60,8 @@
 - [x] C13 #9 第二轮：用「长 bash + 大段流式正文」复现——`e2e/v11-stream-liveness.spec.ts` + 桩的 `/paced/v1/*`（40 片思考 → `bash sleep 6` → 400 片正文，20ms/片，前置 10 轮历史）；探针量首字延迟、正文增长节奏、帧间隔与长任务，判据不只 `maxGap`（`growthSteps`、`maxStall`、`maxSharePct`）
 - [x] C13-fix 根因：合批只挂 rAF，rAF 停摆（遮挡窗口 / 后台标签 / 长任务饿死）时整轮一次都不落投影，恢复或收口时整段落出来；`stores/app.ts` 再加 100ms 墙钟上界（`FLUSH_MAX_DELAY_MS`），两条调度一起取消；`src/` 零改动
 - [x] C13-证据 `issue-9-longtask-metrics.json`（rAF 正常：381 次增长 / 46.8 次每秒 / 最大停滞 49.3ms / 帧间隔 33.3ms / 长任务 0）、`issue-9-raf-suspended{,-after}.json`（停摆 1.5s 内 14–15 次增长）、`issue-9-stream-{1440,720}.png`
+- [x] C14 移植 `change/network-permission` @ `d492f07`（后端三提交原样 cherry-pick，不重写、不另造字段）：`network_access` 权限轴默认开、`NETWORK_DISABLED` / `NETWORK_ERROR` 停轮、`session/start` 落盘与 host 入参校验、ADR 0070；壳侧 `prefs` / `createSession` body 跟随
+- [x] C14-UI 设置「审批与沙箱」里的联网权限改长条胶囊开关（`role=switch` + `aria-checked`，36×20、圆角 999px、滑块滑 16px），默认开，关闭时提示「工具将无法联网」；`v12-network-permission` 钉几何与状态并出 1440/720 截图
 
 ## 收尾（change 末尾固定）
 

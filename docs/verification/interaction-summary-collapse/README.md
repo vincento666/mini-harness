@@ -7,9 +7,9 @@
 | 门禁 | 命令 | 结果 |
 |---|---|---|
 | 壳类型 | `cd shell && npx tsc --noEmit` | 0 |
-| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **83 文件 / 654 passed** |
-| 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 369.61 kB js / 72.25 kB css） |
-| 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **62 passed**（`v5-interaction` 2 条 + `v6-layout` 3 条 + `v7-sidebar` 1 条 + `v10-align` 1 条 + `v4-workspaces` composer 工作区切换 1 条 + `v11-stream-liveness` 3 条） |
+| 壳单测 | `cd shell && UV_FROZEN=1 npx vitest run` | **83 文件 / 657 passed** |
+| 壳构建 | `cd shell && UV_FROZEN=1 npm run build` | 通过（`dist/` 370.74 kB js / 73.25 kB css） |
+| 主 E2E | `cd shell && UV_FROZEN=1 npx playwright test` | **63 条：62 passed + 1 已知 flake**（`v2-groups:335` 单跑通过，基线同样偶发；`v5-interaction` 2 条 + `v6-layout` 3 条 + `v7-sidebar` 1 条 + `v10-align` 1 条 + `v4-workspaces` composer 工作区切换 1 条 + `v11-stream-liveness` 3 条 + `v12-network-permission` 1 条） |
 | 启动 E2E | `cd shell && UV_FROZEN=1 npx playwright test -c playwright.start.config.ts` | **14 passed** |
 | 桌面壳单测 | `cd desktop && npm test` | **48 passed / 1 skipped** |
 | Python 格式 / 风格 / 类型 | `UV_FROZEN=1 uv run ruff format --diff src tests` / `ruff check src tests` / `mypy --strict src` | `165 files already formatted` / `All checks passed!` / `Success: no issues found in 61 source files` |
@@ -130,6 +130,20 @@
   外加「rAF 停摆期间仍按 ≤100ms 节奏增长」。`maxGap` 只用来兜主线程不被单次长任务冻住。
 - 证据：`issue-9-longtask-metrics.json`、`issue-9-raf-suspended.json`、
   `issue-9-raf-suspended-after.json`、`issue-9-stream-1440.png` / `issue-9-stream-720.png`。
+
+## 联网权限（移植自 `change/network-permission` @ `d492f07`）
+
+后端三个提交原样 cherry-pick——`d94f1a65`（权限轴 + 停轮）、`502a2130`（壳侧设置与建会话入参）、`d492f07e`（词表计数）——不重写、不另造字段：`network_access` 缺键即开，关闭时只有声明 `requires_network` 的工具在派发前被拒（`NETWORK_DISABLED`），本轮以 `stop_reason=NETWORK_ERROR` 收口；`bash` 不做 OS 级断网（ADR 0070 已写明这条代价）。
+
+壳侧只动 `SettingsPanel`：原分支的 checkbox 换成胶囊开关，默认开，关闭时提示「工具将无法联网」：
+
+| 判据 | 实测（`v12-network-permission`） |
+|---|---|
+| 元素形状 | `button[role=switch]`、36×20、`border-radius: 999px`、`settings-network` 区块里 checkbox 数 **0** |
+| 状态与滑块 | 开：`aria-checked=true` + 滑块右移 16px + 提示「工具可访问网络」；关：`aria-checked=false` + 滑块 0 + 提示「工具将无法联网」 |
+| 持久化 | 关闭后 `shell:settings:1` 出现 `"network_access":false` |
+
+截图：`network-permission-on-1440.png` / `network-permission-off-1440.png` / `network-permission-on-720.png` / `network-permission-off-720.png`。720 下设置浮窗挂在左栏子树里，先用顶栏 `sidebar-toggle` 把左栏叫回来再截图。
 
 ## 未完成 / 待补
 

@@ -36,6 +36,7 @@ const STOP_REASON_TEXT: Record<string, string> = {
   MODEL_COMPLETED: "本轮已完成",
   MAX_STEPS: "本轮已停止：达到步数上限",
   PROVIDER_ERROR: "本轮已停止：模型请求失败",
+  NETWORK_ERROR: "本轮已停止：无法联网",
   ABORTED: "本轮已停止：已取消",
   FENCE_DENIED: "本轮已停止：被围栏拒绝",
   CONTEXT_WINDOW_EXCEEDED: "本轮已停止：上下文超出窗口",

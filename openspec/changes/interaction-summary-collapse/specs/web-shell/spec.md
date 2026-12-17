@@ -127,6 +127,20 @@ goal 续轮注入的 `user/message`（`source.kind == "goal"`）MUST NOT 渲染�
 - **WHEN** 回放一个 `source.kind == "goal"`、`round == 1`、`max_rounds == 1` 的轮次
 - **THEN** 画布出现 `[目标轮 1/1]` 分隔线，不出现用户气泡，也不出现 `[轮 1/1]`
 
+### Requirement: 联网权限以胶囊开关暴露
+
+设置「审批与沙箱」页签 SHALL 提供联网权限开关，形态是胶囊开关（`button[role=switch]` + `aria-checked`），MUST NOT 用 checkbox；默认开启（缺键即开），关闭时 SHALL 显示「工具将无法联网」。该值 SHALL 存进 `shell:settings:1` 的 `defaults.network_access`，并随建会话请求的 `network_access` 传给宿主；工作区默认值可覆盖它。宿主侧语义（工具级拒绝、`NETWORK_DISABLED` / `NETWORK_ERROR`）见 ADR 0070，壳 MUST NOT 自行定义第二套字段。
+
+#### Scenario: 默认开启，关闭时提示无法联网
+
+- **WHEN** 打开设置→审批与沙箱
+- **THEN** 开关是 `role="switch"` 且 `aria-checked="true"`、提示「工具可访问网络」；点一下变 `aria-checked="false"`、提示「工具将无法联网」、滑块归位，`shell:settings:1` 出现 `"network_access":false`
+
+#### Scenario: 关闭后新会话带上 network_access
+
+- **WHEN** `defaults.network_access` 为 `false` 且目标工作区没有覆盖
+- **THEN** `planSessionBody` 的请求体带 `network_access: false`；两边都没给时不出现该键（宿主按开启处理）
+
 ### Requirement: 流式正文按帧合批且不依赖 rAF 回调
 
 壳 SHALL 把 SSE durable 帧先入队、合批落投影，且合批 MUST 有一条墙钟上界（≤100ms），MUST NOT 只依赖 `requestAnimationFrame`。rAF 不回调（窗口被遮挡、标签页在后台、被长任务饿死）时，画布上的流式正文 SHALL 仍按该上界持续增长，MUST NOT 攒到 rAF 恢复或整轮结束才一次性落出来。

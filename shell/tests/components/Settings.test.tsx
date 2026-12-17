@@ -84,6 +84,23 @@ describe("SettingsPanel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("联网权限是胶囊开关：默认开启，关闭后提示无法联网并持久化进新会话默认值", () => {
+    useAppStore.setState({ settings: settingsWith(), health: null });
+    render(<SettingsPanel />);
+
+    fireEvent.click(screen.getByTestId("settings-tab-approval"));
+    const toggle = screen.getByTestId("defaults-network-access");
+    expect(toggle).toHaveAttribute("role", "switch");
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("network-access-hint")).toHaveTextContent("工具可访问网络");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("network-access-hint")).toHaveTextContent("工具将无法联网");
+    expect(useAppStore.getState().settings.defaults.network_access).toBe(false);
+    expect(localStorage.getItem("shell:settings:1")).toContain('"network_access":false');
+  });
+
   it("provider 列表替代旧的档案编辑器：没有 window / reserve 输入，只留添加入口", () => {
     useAppStore.setState({ settings: settingsWith() });
     render(<SettingsPanel />);
