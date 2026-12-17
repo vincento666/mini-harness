@@ -1,0 +1,113 @@
+{
+  "scenario": "u4",
+  "steps": [
+    {
+      "t": 100664,
+      "name": "壳就绪",
+      "detail": {
+        "startDialog": true
+      }
+    },
+    {
+      "t": 101006,
+      "name": "确认下载前状态",
+      "detail": {
+        "status": "发现新版本 0.1.1",
+        "testids": [
+          "updater-panel",
+          "updater-version",
+          "updater-status",
+          "updater-check",
+          "updater-download-update"
+        ],
+        "progressShown": false
+      }
+    },
+    {
+      "t": 108923,
+      "name": "下载进度与完成",
+      "detail": {
+        "progress": {
+          "count": 156,
+          "percentCount": 152,
+          "first": [
+            0,
+            0,
+            0
+          ],
+          "last": [
+            100,
+            100,
+            100
+          ],
+          "monotonic": true,
+          "distinct": [
+            0,
+            28,
+            55,
+            83,
+            100
+          ]
+        },
+        "downloaded": {
+          "status": "新版本 0.1.1 已下载，重启后安装",
+          "installLabel": "重启并安装",
+          "testids": [
+            "updater-panel",
+            "updater-version",
+            "updater-status",
+            "updater-check",
+            "updater-install"
+          ]
+        }
+      }
+    }
+  ],
+  "evidence": {
+    "available": {
+      "status": "发现新版本 0.1.1",
+      "testids": [
+        "updater-panel",
+        "updater-version",
+        "updater-status",
+        "updater-check",
+        "updater-download-update"
+      ],
+      "progressShown": false
+    },
+    "progressSamples": {
+      "count": 156,
+      "percentCount": 152,
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "last": [
+        100,
+        100,
+        100
+      ],
+      "monotonic": true,
+      "distinct": [
+        0,
+        28,
+        55,
+        83,
+        100
+      ]
+    },
+    "downloaded": {
+      "status": "新版本 0.1.1 已下载，重启后安装",
+      "installLabel": "重启并安装",
+      "testids": [
+        "updater-panel",
+        "updater-version",
+        "updater-status",
+        "updater-check",
+        "updater-install"
+      ]
+    }
+  },
+  "ok": true
+}
