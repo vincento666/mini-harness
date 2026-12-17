@@ -246,12 +246,26 @@ _SESSION_STRING_FIELDS = frozenset(
         "append_system_prompt",
         "sandbox",
         "approval",
+        # 思考强度与 CA 路径：由 provider 记录填，形状在装配期与写记录时校验。
+        "reasoning_effort",
+        "ca_bundle",
     }
 )
 _SESSION_INT_FIELDS = frozenset({"max_steps", "window", "reserve"})
-_SESSION_FIELDS = _SESSION_STRING_FIELDS | _SESSION_INT_FIELDS
-# `provider_id` 是宿主层字段（不进 `AssemblyRequest`）：它换成这四项交给装配层。
-_PROVIDER_ENDPOINT_FIELDS = frozenset({"provider", "base_url", "model", "api_key_env"})
+_SESSION_BOOL_FIELDS = frozenset({"allow_insecure_tls"})
+_SESSION_FIELDS = _SESSION_STRING_FIELDS | _SESSION_INT_FIELDS | _SESSION_BOOL_FIELDS
+# `provider_id` 是宿主层字段（不进 `AssemblyRequest`）：它换成这几项交给装配层。
+_PROVIDER_ENDPOINT_FIELDS = frozenset(
+    {
+        "provider",
+        "base_url",
+        "model",
+        "api_key_env",
+        "reasoning_effort",
+        "allow_insecure_tls",
+        "ca_bundle",
+    }
+)
 
 _RequestHandler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
@@ -719,6 +733,8 @@ class HostServer:
             base_url=record.base_url,
             api_key=record.token or LOCAL_TOKEN_PLACEHOLDER,
             proxy=record.proxy or None,
+            allow_insecure_tls=record.allow_insecure_tls,
+            ca_bundle=record.ca_bundle or None,
         )
         if isinstance(fetched, ModelListFailure):
             models = list(static_models(record))
@@ -1207,6 +1223,8 @@ def _session_request(defaults: AssemblyRequest, body: object) -> AssemblyRequest
             return bad(f"设置 {key} 必须是字符串")
         if key in _SESSION_INT_FIELDS and (not isinstance(value, int) or isinstance(value, bool)):
             return bad(f"设置 {key} 必须是整数")
+        if key in _SESSION_BOOL_FIELDS and not isinstance(value, bool):
+            return bad(f"设置 {key} 必须是布尔值")
     return replace(defaults, **body)
 
 
@@ -1250,6 +1268,14 @@ def _bind_provider(
     )
     if record.proxy != "":
         resolved["proxy"] = record.proxy
+    # provider 记录里的思考强度 / TLS 口径只在显式给了的时候覆盖会话默认；
+    # `allow_insecure_tls=False` 与空 CA 都不写键，保持「默认校验证书」。
+    if record.reasoning_effort != "":
+        resolved["reasoning_effort"] = record.reasoning_effort
+    if record.allow_insecure_tls:
+        resolved["allow_insecure_tls"] = True
+    if record.ca_bundle != "":
+        resolved["ca_bundle"] = record.ca_bundle
     return resolved, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
 
 

@@ -30,6 +30,7 @@ from test_cli_host import (
 )
 
 SECRET = "sk-provider-secret-123456"
+TEST_CA = Path(__file__).parent / "fixtures" / "tls" / "server.crt"
 
 
 class _ModelsHandler(BaseHTTPRequestHandler):
@@ -174,6 +175,81 @@ def test_custom_mode_needs_base_url_and_model(client: httpx.Client) -> None:
     assert unknown.status_code == 400
 
 
+def test_custom_tls_and_effort_fields_round_trip(client: httpx.Client) -> None:
+    provider = _custom(
+        client,
+        "http://127.0.0.1:9/v1",
+        allow_insecure_tls=True,
+        ca_bundle=str(TEST_CA),
+        reasoning_effort="low",
+    )
+    assert provider["allow_insecure_tls"] is True
+    assert provider["ca_bundle"] == str(TEST_CA)
+    assert provider["reasoning_effort"] == "low"
+
+    listed = _providers(client)
+    stored = next(item for item in listed["providers"] if item["id"] == provider["id"])
+    assert stored["allow_insecure_tls"] is True
+    assert stored["ca_bundle"] == str(TEST_CA)
+    assert stored["reasoning_effort"] == "low"
+
+    # 不加这三个键时是新默认：校验证书、无 CA、跟随会话默认。
+    plain = _custom(client, "http://127.0.0.1:9/v1")
+    assert plain["allow_insecure_tls"] is False
+    assert plain["ca_bundle"] == ""
+    assert plain["reasoning_effort"] == ""
+
+
+def test_invalid_tls_and_effort_values_are_rejected(client: httpx.Client) -> None:
+    missing_ca = client.post(
+        "/providers",
+        headers=_headers(),
+        json={
+            "mode": "custom",
+            "base_url": "https://127.0.0.1:9/v1",
+            "model": "m",
+            "ca_bundle": "/definitely/not/here.crt",
+        },
+    )
+    assert missing_ca.status_code == 400
+    assert "CA 证书" in missing_ca.json()["error"]["detail"]
+
+    bad_effort = client.post(
+        "/providers",
+        headers=_headers(),
+        json={
+            "mode": "custom",
+            "base_url": "https://127.0.0.1:9/v1",
+            "model": "m",
+            "reasoning_effort": "ultra",
+        },
+    )
+    assert bad_effort.status_code == 400
+    assert "reasoning_effort" in bad_effort.json()["error"]["detail"]
+
+    bad_type = client.post(
+        "/providers",
+        headers=_headers(),
+        json={"mode": "custom", "base_url": "http://x", "model": "m", "allow_insecure_tls": "yes"},
+    )
+    assert bad_type.status_code == 400
+
+
+def test_preset_rejects_insecure_tls_switches(client: httpx.Client) -> None:
+    response = client.post(
+        "/providers",
+        headers=_headers(),
+        json={
+            "mode": "preset",
+            "preset": "openai",
+            "token": SECRET,
+            "allow_insecure_tls": True,
+        },
+    )
+    assert response.status_code == 400
+    assert "预设模式不支持" in response.json()["error"]["detail"]
+
+
 def test_models_uses_stored_token_and_persists_first_model(
     client: httpx.Client, stub_models: str
 ) -> None:
@@ -284,6 +360,38 @@ def test_session_references_stored_provider_without_raw_token(
     assert SECRET not in log
 
 
+def test_session_carries_effort_and_tls_from_record(
+    client: httpx.Client, stub_models: str, host: SimpleNamespace
+) -> None:
+    provider = _custom(
+        client,
+        stub_models,
+        model="m1",
+        reasoning_effort="low",
+        allow_insecure_tls=True,
+        ca_bundle=str(TEST_CA),
+    )
+    response = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={
+            "provider_id": provider["id"],
+            "workspace": str(host.root / "ws"),
+            "sandbox": "workspace-write",
+            "approval": "ask",
+        },
+    )
+    assert response.status_code == 201, response.text
+    session_id = response.json()["session_id"]
+    log = (host.root / "sessions" / f"{session_id}.jsonl").read_text(encoding="utf-8")
+    start = next(
+        json.loads(line) for line in log.splitlines() if json.loads(line)["type"] == "session/start"
+    )
+    # 记录里的思考强度覆盖会话默认并进 session/start；TLS 口径不落日志（它可能含主机路径）。
+    assert start["payload"]["reasoning_effort"] == "low"
+    assert str(TEST_CA) not in log
+
+
 def test_session_rejects_provider_conflicts_and_unknown_id(client: httpx.Client) -> None:
     conflict = client.post(
         "/sessions",
@@ -292,6 +400,22 @@ def test_session_rejects_provider_conflicts_and_unknown_id(client: httpx.Client)
     )
     assert conflict.status_code == 400
     assert "互斥" in conflict.json()["error"]["detail"]
+
+    tls_conflict = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={"provider_id": "x", "allow_insecure_tls": True},
+    )
+    assert tls_conflict.status_code == 400
+    assert "互斥" in tls_conflict.json()["error"]["detail"]
+
+    bad_type = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={"workspace": "/tmp", "allow_insecure_tls": "yes"},
+    )
+    assert bad_type.status_code == 400
+    assert "必须是布尔值" in bad_type.json()["error"]["detail"]
     unknown = client.post("/sessions", headers=_headers(), json={"provider_id": "nope"})
     assert unknown.status_code == 400
     assert "没有 provider" in unknown.json()["error"]["detail"]

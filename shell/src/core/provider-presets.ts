@@ -12,6 +12,8 @@ export interface ProviderPreset {
   base_url: string;
   model: string;
   api_key_env: string;
+  /** 这个预设是否接受 `reasoning_effort`；具体模型仍可能忽略（粗粒度能力位）。 */
+  supports_reasoning_effort: boolean;
 }
 
 export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
@@ -22,6 +24,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     base_url: "https://api.deepseek.com",
     model: "deepseek-chat",
     api_key_env: "DEEPSEEK_API_KEY",
+    // DeepSeek 官方 chat completions 没有 reasoning_effort：思考强度不可调。
+    supports_reasoning_effort: false,
   },
   {
     key: "openrouter",
@@ -30,6 +34,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     base_url: "https://openrouter.ai/api/v1",
     model: "qwen/qwen4-35b-a3b",
     api_key_env: "OPENROUTER_API_KEY",
+    supports_reasoning_effort: true,
   },
   {
     key: "openai",
@@ -38,6 +43,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     base_url: "https://api.openai.com/v1",
     model: "",
     api_key_env: "MINIHNS_API_KEY",
+    supports_reasoning_effort: true,
   },
 ];
 

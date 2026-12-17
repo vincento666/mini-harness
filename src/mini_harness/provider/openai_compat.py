@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import ssl
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
@@ -144,6 +145,31 @@ def validate_base_url(value: str) -> str | None:
     return None
 
 
+def validate_ca_bundle(value: str) -> str | None:
+    """`ca_bundle` 的形状检查：返回 `None` 表示可加载，否则返回一句说明哪里不对。
+
+    在写记录与装配之前先挡一次：CA 加载失败会抛 `OSError` / `ssl.SSLError`，
+    它们不是 `httpx.HTTPError` 的子类——不在这里挡住就会变成未捕获异常（不变量 B）。
+    真正加载一次比只看文件存在更准：路径存在但不是 PEM 也算坏值。
+    """
+    try:
+        ssl.create_default_context(cafile=value)
+    except (OSError, ssl.SSLError, ValueError) as error:
+        return f"CA 证书无法加载：{error}"
+    return None
+
+
+def tls_verify(allow_insecure_tls: bool, ca_bundle: str | None) -> bool | ssl.SSLContext:
+    """TLS 校验口径：有 CA 就用 CA（优先），否则只有显式开关才跳过，默认仍然校验。
+
+    返回 `ssl.SSLContext` 而不是路径：`httpx` 的 `verify=<str>` 已标弃用。
+    `http://` 端点不经过 TLS 层，这三个值都不影响它。
+    """
+    if ca_bundle:
+        return ssl.create_default_context(cafile=ca_bundle)
+    return not allow_insecure_tls
+
+
 MODELS_TIMEOUT_SECONDS = 5.0
 
 
@@ -162,16 +188,31 @@ class ModelListFailure:
 
 
 async def fetch_models(
-    *, base_url: str, api_key: str, proxy: str | None
+    *,
+    base_url: str,
+    api_key: str,
+    proxy: str | None,
+    allow_insecure_tls: bool = False,
+    ca_bundle: str | None = None,
 ) -> ModelList | ModelListFailure:
     """用端点自己的 `/models` 拉可用模型；失败是结果不是异常（不变量 B）。
 
     `trust_env=False`：环境变量里的 `HTTP_PROXY` 对 harness 始终无效，出口只认显式代理。
+    自签名端点与对话请求用同一套 TLS 口径：CA 优先，其次显式跳过，默认仍然校验。
     """
     headers = {"Authorization": f"Bearer {api_key}"}
     try:
+        verify = tls_verify(allow_insecure_tls, ca_bundle)
+        transport = (
+            httpx.AsyncHTTPTransport(proxy=proxy, verify=verify)
+            if proxy is not None or verify is not True
+            else None
+        )
+    except (OSError, ssl.SSLError, ValueError) as error:
+        return ModelListFailure(f"模型列表拉取失败：{error}")
+    try:
         async with httpx.AsyncClient(
-            timeout=MODELS_TIMEOUT_SECONDS, proxy=proxy, trust_env=False
+            transport=transport, timeout=MODELS_TIMEOUT_SECONDS, trust_env=False
         ) as client:
             response = await client.get(f"{base_url}/models", headers=headers)
     except httpx.HTTPError as error:
@@ -446,6 +487,9 @@ class OpenAICompatProvider:
         reasoning_effort: str = "high",
         transport: httpx.AsyncBaseTransport | None = None,
         proxy: str | None = None,
+        # 自签名/内网端点的显式开关：默认仍然校验证书（transport-tls）。
+        allow_insecure_tls: bool = False,
+        ca_bundle: str | None = None,
         timeout_s: float = _TIMEOUT_S,
     ) -> None:
         self._base_url = base_url.rstrip("/")
@@ -454,8 +498,11 @@ class OpenAICompatProvider:
         self._reasoning_effort = reasoning_effort
         self._transport = transport
         # 显式代理只吃一个 URL（design D1）：不做环境解析，所以 `NO_PROXY=[::1]` 那个坑不会回来。
-        # 给了 `transport`（测试注入）就以它为准，代理不参与。
+        # 给了 `transport`（测试注入）就以它为准，代理与 TLS 口径都不参与。
         self._proxy = proxy
+        # 有 CA 时优先用 CA；只有显式开关且没有 CA 才跳过校验。
+        self._allow_insecure_tls = allow_insecure_tls
+        self._ca_bundle = ca_bundle
         self._timeout_s = timeout_s
 
     async def generate(
@@ -491,11 +538,19 @@ class OpenAICompatProvider:
         # 本机实测 `NO_PROXY=localhost,127.0.0.1,::1,[::1]` 会让 httpx 在构造客户端时抛
         # `InvalidURL: Invalid port: ':1]'`——它不是 `httpx.HTTPError` 的子类，会绕过下面
         # 的失败捕获、直接打断进程（违反不变量 B）。见 ADR-0006 的简化清单。
-        # 代理只从显式参数来；transport 每次现建——`AsyncClient.aclose()` 会把它一起关掉，
+        # 代理与 TLS 只从显式参数来；transport 每次现建——`AsyncClient.aclose()` 会把它一起关掉，
         # 复用会撞「transport is closed」（design D2）。
         transport = self._transport
-        if transport is None and self._proxy is not None:
-            transport = httpx.AsyncHTTPTransport(proxy=self._proxy)
+        if transport is None:
+            try:
+                verify = tls_verify(self._allow_insecure_tls, self._ca_bundle)
+                if self._proxy is not None or verify is not True:
+                    transport = httpx.AsyncHTTPTransport(proxy=self._proxy, verify=verify)
+            except (OSError, ssl.SSLError, ValueError) as error:
+                # CA 文件读不了同样是不变量 B 的「失败也是结果」：不抛未捕获异常。
+                return ProviderFailure(
+                    code="PROVIDER_TRANSPORT", detail=str(error), attempts=attempts
+                )
         async with httpx.AsyncClient(
             transport=transport, timeout=self._timeout_s, trust_env=False
         ) as client:

@@ -18,8 +18,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from mini_harness.loop.settings import PROVIDER_PRESETS
-from mini_harness.provider.openai_compat import validate_base_url, validate_proxy
+from mini_harness.loop.settings import PROVIDER_PRESETS, REASONING_EFFORTS
+from mini_harness.provider.openai_compat import (
+    validate_base_url,
+    validate_ca_bundle,
+    validate_proxy,
+)
 from mini_harness.session.assembly import EXIT_INVALID_ARGUMENT, Failure
 
 CONFIG_DIR_ENV = "MINIHNS_CONFIG_DIR"
@@ -57,6 +61,12 @@ class ProviderRecord:
     model: str
     proxy: str
     token: str
+    # 自签名/内网端点的显式开关；只有自定义端点可开，默认仍然校验证书。
+    allow_insecure_tls: bool = False
+    # 自定义 CA 路径；有值时优先用它，而不是跳过校验。
+    ca_bundle: str = ""
+    # 思考强度：空串是「不覆盖会话默认」，否则必须是 REASONING_EFFORTS 里的一档。
+    reasoning_effort: str = ""
 
     def public(self, *, default: bool) -> dict[str, object]:
         return {
@@ -69,6 +79,9 @@ class ProviderRecord:
             "proxy": self.proxy,
             "has_token": self.token != "",
             "default": default,
+            "allow_insecure_tls": self.allow_insecure_tls,
+            "ca_bundle": self.ca_bundle,
+            "reasoning_effort": self.reasoning_effort,
         }
 
 
@@ -100,6 +113,9 @@ def _record_of(value: object) -> ProviderRecord | None:
         model=_text(value.get("model")),
         proxy=_text(value.get("proxy")),
         token=_text(value.get("token")),
+        allow_insecure_tls=value.get("allow_insecure_tls") is True,
+        ca_bundle=_text(value.get("ca_bundle")),
+        reasoning_effort=_text(value.get("reasoning_effort")),
     )
     if record.id == "" or record.mode not in MODES or record.provider == "":
         return None
@@ -158,6 +174,9 @@ class ProviderStore:
                     "model": record.model,
                     "proxy": record.proxy,
                     "token": record.token,
+                    "allow_insecure_tls": record.allow_insecure_tls,
+                    "ca_bundle": record.ca_bundle,
+                    "reasoning_effort": record.reasoning_effort,
                 }
                 for record in records
             ],
@@ -207,12 +226,20 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
         "model",
         "proxy",
         "token",
+        "allow_insecure_tls",
+        "ca_bundle",
+        "reasoning_effort",
     }
     if unknown:
         return _bad(f"请求体里有不认识的字段：{' / '.join(sorted(str(key) for key in unknown))}")
     for key in ("id", "mode", "preset", "base_url", "model", "proxy", "token"):
         if key in body and not isinstance(body[key], str):
             return _bad(f"字段 {key} 必须是字符串")
+    for key in ("ca_bundle", "reasoning_effort"):
+        if key in body and not isinstance(body[key], str):
+            return _bad(f"字段 {key} 必须是字符串")
+    if "allow_insecure_tls" in body and not isinstance(body["allow_insecure_tls"], bool):
+        return _bad("字段 allow_insecure_tls 必须是布尔值")
     mode = body.get("mode")
     if mode not in MODES:
         return _bad(f"mode 只接受 {' / '.join(MODES)}，收到 {mode!r}")
@@ -227,6 +254,18 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
     invalid_proxy = validate_proxy(proxy) if proxy != "" else None
     if invalid_proxy is not None:
         return _bad(invalid_proxy)
+    allow_insecure_tls = body.get("allow_insecure_tls") is True
+    ca_bundle = _text(body.get("ca_bundle")).strip()
+    reasoning_effort = _text(body.get("reasoning_effort")).strip()
+    if reasoning_effort != "" and reasoning_effort not in REASONING_EFFORTS:
+        return _bad(
+            f"reasoning_effort 只接受 {' / '.join(REASONING_EFFORTS)} 或留空，"
+            f"收到 {reasoning_effort!r}"
+        )
+    if ca_bundle != "":
+        invalid_ca = validate_ca_bundle(ca_bundle)
+        if invalid_ca is not None:
+            return _bad(invalid_ca)
     if mode == "preset":
         preset = _text(body.get("preset")).strip()
         if preset not in PRESET_KEYS:
@@ -237,6 +276,8 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
         model = _text(body.get("model")).strip() or _preset_default_model(preset)
         if token == "":
             return _bad("预设模式需要 token：宿主用它拉模型列表并在会话里使用")
+        if allow_insecure_tls or ca_bundle != "":
+            return _bad("预设模式不支持 allow_insecure_tls / ca_bundle：证书校验只对自定义端点可调")
         return ProviderRecord(
             id=raw_id or uuid.uuid4().hex[:12],
             mode=mode,
@@ -246,6 +287,7 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
             model=model,
             proxy=proxy,
             token=token,
+            reasoning_effort=reasoning_effort,
         )
     base_url = _text(body.get("base_url")).strip()
     model = _text(body.get("model")).strip()
@@ -263,6 +305,9 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
         model=model,
         proxy=proxy,
         token=token,
+        allow_insecure_tls=allow_insecure_tls,
+        ca_bundle=ca_bundle,
+        reasoning_effort=reasoning_effort,
     )
 
 

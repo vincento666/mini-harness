@@ -66,6 +66,12 @@ export interface ProviderView {
   proxy: string;
   has_token: boolean;
   default: boolean;
+  /** 自定义端点：显式跳过证书校验；默认 false。 */
+  allow_insecure_tls?: boolean;
+  /** 自定义端点：CA 证书路径；有值时优先用它。 */
+  ca_bundle?: string;
+  /** 思考强度；空串 = 跟随会话默认。 */
+  reasoning_effort?: string;
 }
 
 export interface ProviderList {
@@ -94,6 +100,11 @@ export interface ProviderInput {
   /** 省略或留空 = 沿用宿主里已有的 token，不回显也不重填。 */
   token?: string;
   proxy?: string;
+  /** 只有自定义端点接受这两项；打开即跳过证书校验，CA 有值时优先用 CA。 */
+  allow_insecure_tls?: boolean;
+  ca_bundle?: string;
+  /** 思考强度；省略 = 跟随会话默认。 */
+  reasoning_effort?: string;
 }
 
 export interface CreateSessionResponse {

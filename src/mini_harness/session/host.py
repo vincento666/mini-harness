@@ -499,6 +499,9 @@ def select_model(
         reasoning_effort=current.reasoning_effort,
         fixture=fixture,
         environ=environ,
+        # TLS 口径同样是启动期事实：同一会话内换模型不能恢复默认校验。
+        allow_insecure_tls=handle.allow_insecure_tls,
+        ca_bundle=handle.ca_bundle,
     )
     if isinstance(built, ProviderBuildFailure):
         code = "INVALID_ARGUMENT" if built.kind == "invalid" else "MODEL_UNAVAILABLE"
@@ -623,6 +626,9 @@ class HostSession:
     pending: PendingSelection | None = None
     # 已校验、等下一个轮边界装上的围栏两条轴（design §2）；同上，切换不落事件（ADR-0067）。
     pending_permission: PermissionAxes | None = None
+    # 启动期的 TLS 口径：自签名/内网端点的显式开关与 CA 路径，会话内切模型沿用。
+    allow_insecure_tls: bool = False
+    ca_bundle: str | None = None
 
     @property
     def last_seq(self) -> int:
@@ -714,7 +720,12 @@ def _wire_handle(
 ) -> HostSession:
     """把一个装配好的会话接成 host 句柄：chunk sink、两道门、子会话登记、事件订阅。"""
     handle = HostSession(
-        settings=prepared.settings, log=prepared.log, env=env, created_at=created_at
+        settings=prepared.settings,
+        log=prepared.log,
+        env=env,
+        created_at=created_at,
+        allow_insecure_tls=prepared.allow_insecure_tls,
+        ca_bundle=prepared.ca_bundle,
     )
     handle.stream.attach_durable(
         lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
@@ -769,12 +780,13 @@ def create_session(
     handle = _wire_handle(state, prepared, env, created_at=datetime.now(UTC).isoformat())
     # 标题只给根会话：子会话的标题由派发任务派生（M12）。
     if handle.settings.depth == 0:
-        handle.title_provider = _title_provider(handle.settings, environ)
+        handle.title_provider = _title_provider(handle, environ)
     return handle
 
 
-def _title_provider(settings: SessionSettings, environ: Mapping[str, str]) -> Provider | None:
+def _title_provider(handle: HostSession, environ: Mapping[str, str]) -> Provider | None:
     """标题请求的 provider：与会话同设置、独立实例（mock 的 fixture 计数不与首轮互抢）。"""
+    settings = handle.settings
     endpoint = settings.endpoint
     built = build_provider(
         settings.provider_name,
@@ -785,6 +797,8 @@ def _title_provider(settings: SessionSettings, environ: Mapping[str, str]) -> Pr
         reasoning_effort=settings.reasoning_effort,
         fixture=settings.fixture,
         environ=environ,
+        allow_insecure_tls=handle.allow_insecure_tls,
+        ca_bundle=handle.ca_bundle,
     )
     if isinstance(built, ProviderBuildFailure):
         return None

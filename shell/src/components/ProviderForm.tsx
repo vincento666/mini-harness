@@ -1,6 +1,7 @@
 /** 启动引导与设置共用的模型服务表单：预设（只填 token）/ 自定义两套互斥模式。
  *
  * token 只经请求发给宿主：这里不写 localStorage、不回显、不拼进 URL。
+ * 模型名两种来源（自动 `/models` / 手动填写）只在自定义端点出现；预设沿用既有流程。
  */
 import { useState, type FormEvent } from "react";
 import { PROVIDER_PRESETS, presetByKey } from "../core/provider-presets";
@@ -9,6 +10,7 @@ import { useAppStore } from "../stores/app";
 import Icon from "./icons";
 
 type Mode = "preset" | "custom";
+type ModelMode = "auto" | "manual";
 
 interface Props {
   /** 编辑已有 provider 时传它；token 不回显，留空即沿用宿主里的旧值。 */
@@ -24,6 +26,7 @@ interface Props {
 }
 
 const TOKEN_HINT = "密钥只用于连接模型服务，保存后不会在页面上显示。";
+const INSECURE_TLS_WARNING = "不校验证书，仅用于自签名/内网端点";
 
 /** 宿主错误信封是 `CODE: detail`；表单只显示 detail，读不出来才用兜底文案。 */
 function readableError(message: string | null, fallback: string): string {
@@ -51,8 +54,14 @@ export default function ProviderForm({
   );
   const [baseUrl, setBaseUrl] = useState(provider?.base_url ?? "");
   const [model, setModel] = useState(provider?.model ?? "");
+  const [modelMode, setModelMode] = useState<ModelMode>("auto");
   const [token, setToken] = useState("");
   const [proxy, setProxy] = useState(provider?.proxy ?? "");
+  const [allowInsecureTls, setAllowInsecureTls] = useState(
+    provider?.allow_insecure_tls ?? false,
+  );
+  const [caBundle, setCaBundle] = useState(provider?.ca_bundle ?? "");
+  const [effort, setEffort] = useState(provider?.reasoning_effort ?? "");
   const [hostToken, setHostToken] = useState("");
   const [advanced, setAdvanced] = useState(false);
   const [stage, setStage] = useState<"form" | "models">("form");
@@ -66,6 +75,8 @@ export default function ProviderForm({
 
   const preset = presetByKey(presetKey);
   const keepsToken = token.trim() === "" && saved?.has_token === true;
+  // 自定义端点总是可以透传思考强度；预设按服务商能力位，不支持就只显示说明。
+  const supportsEffort = mode === "custom" || preset.supports_reasoning_effort;
 
   function switchMode(next: Mode) {
     if (next === mode) return;
@@ -78,24 +89,39 @@ export default function ProviderForm({
   }
 
   function inputWith(modelName: string): ProviderInput {
-    if (mode === "preset") {
-      return {
-        id: saved?.id,
-        mode,
-        preset: presetKey,
-        model: modelName === "" ? undefined : modelName,
-        token: token.trim() === "" ? undefined : token.trim(),
-        proxy: proxy.trim() === "" ? undefined : proxy.trim(),
-      };
-    }
-    return {
+    const common: ProviderInput = {
       id: saved?.id,
       mode,
-      base_url: baseUrl.trim(),
-      model: modelName,
       token: token.trim() === "" ? undefined : token.trim(),
       proxy: proxy.trim() === "" ? undefined : proxy.trim(),
     };
+    const effortInput =
+      supportsEffort && effort !== "" ? { reasoning_effort: effort } : undefined;
+    if (mode === "preset") {
+      return {
+        ...common,
+        preset: presetKey,
+        model: modelName === "" ? undefined : modelName,
+        ...effortInput,
+      };
+    }
+    return {
+      ...common,
+      base_url: baseUrl.trim(),
+      model: modelName,
+      allow_insecure_tls: allowInsecureTls,
+      ...(caBundle.trim() === "" ? {} : { ca_bundle: caBundle.trim() }),
+      ...effortInput,
+    };
+  }
+
+  async function finish(created: ProviderView) {
+    const final = makeDefault ? await useProvider(created.id) : created;
+    if (final === null) {
+      setError(readableError(useAppStore.getState().providersError, "设为默认服务失败"));
+      return;
+    }
+    onDone(final);
   }
 
   async function submit(event: FormEvent) {
@@ -125,7 +151,23 @@ export default function ProviderForm({
         return;
       }
       setSaved(created);
+      // 手动填写：保存即完成，MUST NOT 为了「获取列表」再打一次端点。
+      if (created.mode === "custom" && modelMode === "manual") {
+        await finish(created);
+        return;
+      }
       const listed = await fetchProviderModels(created.id);
+      const failed = listed === null || listed.source === "static";
+      if (created.mode === "custom" && failed) {
+        // 自动拉取失败：切手动并保留已填值，保存结果不撤回。
+        setModelMode("manual");
+        setModels([]);
+        setSource("static");
+        setDetail(listed?.detail ?? null);
+        setChosen(created.model);
+        setStage("models");
+        return;
+      }
       const listedModels =
         listed === null ? (created.model === "" ? [] : [created.model]) : listed.models;
       setModels(listedModels);
@@ -150,26 +192,24 @@ export default function ProviderForm({
         setError(readableError(useAppStore.getState().providersError, "保存默认模型失败"));
         return;
       }
-      const final = makeDefault ? await useProvider(persisted.id) : persisted;
-      if (final === null) {
-        setError(readableError(useAppStore.getState().providersError, "设为默认服务失败"));
-        return;
-      }
-      onDone(final);
+      await finish(persisted);
     } finally {
       setBusy(false);
     }
   }
 
   if (stage === "models") {
+    const manualFallback = saved?.mode === "custom" && modelMode === "manual";
     return (
       <div data-testid="provider-models" className="space-y-3">
         <div className="space-y-1">
           <p className="text-xs font-medium text-fg">选择默认模型</p>
           <p data-testid="provider-models-source" className="text-xs text-fg-muted">
-            {source === "remote"
-              ? "已从模型服务获取模型列表"
-              : "暂时无法获取模型列表，已列出常用模型，可直接保存"}
+            {manualFallback
+              ? "自动获取失败，已切换为手动填写，可保留下面的模型名直接保存"
+              : source === "remote"
+                ? "已从模型服务获取模型列表"
+                : "暂时无法获取模型列表，已列出常用模型，可直接保存"}
           </p>
           {detail === null ? null : (
             <p data-testid="provider-models-detail" className="text-xs text-amber-400">
@@ -302,8 +342,34 @@ export default function ProviderForm({
               onChange={(event) => setBaseUrl(event.target.value)}
             />
           </label>
-          <label className="block space-y-1">
-            <span className="text-xs text-fg-secondary">模型名</span>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-fg-secondary">模型名</span>
+              <div className="flex gap-1" role="group" aria-label="模型名获取方式">
+                {(
+                  [
+                    ["auto", "自动获取"],
+                    ["manual", "手动填写"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    data-testid={`provider-model-mode-${value}`}
+                    type="button"
+                    aria-pressed={modelMode === value}
+                    data-active={modelMode === value}
+                    className={`rounded-lg border px-2 py-0.5 text-xs ${
+                      modelMode === value
+                        ? "border-line-strong text-fg"
+                        : "border-line text-fg-muted hover:text-fg"
+                    }`}
+                    onClick={() => setModelMode(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <input
               data-testid="provider-model"
               className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-sm"
@@ -311,7 +377,12 @@ export default function ProviderForm({
               placeholder="例如 deepseek-chat"
               onChange={(event) => setModel(event.target.value)}
             />
-          </label>
+            <p className="text-xs text-fg-muted">
+              {modelMode === "auto"
+                ? "保存后会从服务地址的 /models 获取列表供选择；拉不到时按这里填的模型名保存"
+                : "保存时直接使用这里填的模型名，不请求 /models"}
+            </p>
+          </div>
           <label className="block space-y-1">
             <span className="text-xs text-fg-secondary">API Key（本地可留空）</span>
             <input
@@ -324,7 +395,56 @@ export default function ProviderForm({
               onChange={(event) => setToken(event.target.value)}
             />
           </label>
+          <div className="space-y-1" data-testid="provider-tls">
+            <label className="flex items-start gap-2 text-xs text-fg-secondary">
+              <input
+                data-testid="provider-allow-insecure-tls"
+                type="checkbox"
+                checked={allowInsecureTls}
+                onChange={(event) => setAllowInsecureTls(event.target.checked)}
+              />
+              <span>不校验证书（自签名 / 内网端点）</span>
+            </label>
+            {allowInsecureTls ? (
+              <p data-testid="provider-insecure-warning" className="text-xs text-amber-400">
+                {INSECURE_TLS_WARNING}
+              </p>
+            ) : null}
+            <label className="block space-y-1">
+              <span className="text-xs text-fg-muted">CA 证书路径（可选，有 CA 时优先用 CA）</span>
+              <input
+                data-testid="provider-ca-bundle"
+                className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
+                value={caBundle}
+                placeholder="/etc/ssl/certs/内网-CA.pem"
+                onChange={(event) => setCaBundle(event.target.value)}
+              />
+            </label>
+          </div>
         </>
+      )}
+
+      {supportsEffort ? (
+        <label className="block space-y-1">
+          <span className="text-xs text-fg-secondary">思考强度</span>
+          <select
+            data-testid="provider-reasoning-effort"
+            className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-sm"
+            value={effort}
+            onChange={(event) => setEffort(event.target.value)}
+          >
+            <option value="">跟随会话默认</option>
+            <option value="off">关闭</option>
+            <option value="low">低</option>
+            <option value="high">高</option>
+            <option value="max">最高</option>
+          </select>
+          <span className="text-xs text-fg-muted">由服务商与模型决定是否生效</span>
+        </label>
+      ) : (
+        <p data-testid="provider-reasoning-unsupported" className="text-xs text-fg-muted">
+          当前服务不支持思考强度
+        </p>
       )}
 
       {onHostToken === undefined ? null : (
