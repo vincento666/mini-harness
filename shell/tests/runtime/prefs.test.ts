@@ -13,6 +13,14 @@ describe("settings prefs", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
 
+  it("default_provider_id 只存 id，不存 token", () => {
+    saveSettings({ ...DEFAULT_SETTINGS, default_provider_id: "p-1" });
+    expect(loadSettings().default_provider_id).toBe("p-1");
+    const raw = localStorage.getItem(KEY) ?? "";
+    expect(raw).toContain('"default_provider_id":"p-1"');
+    expect(raw).not.toContain("token");
+  });
+
   it("坏 JSON / 坏类型逐项回落", () => {
     localStorage.setItem(KEY, "{not json");
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
@@ -30,7 +38,7 @@ describe("settings prefs", () => {
       { name: "ok", provider: "openrouter", model: "m", base_url: "", api_key_env: "K", proxy: "" },
     ]);
     expect(settings.defaults).toEqual({ preset: "standard" });
-    expect(settings.display).toEqual({ theme: "system", showCodes: false });
+    expect(settings.display).toEqual({ theme: "dark", showCodes: false });
   });
 
   it("合法值读写往返", () => {

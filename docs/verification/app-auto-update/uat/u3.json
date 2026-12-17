@@ -1,0 +1,43 @@
+{
+  "scenario": "u3",
+  "steps": [
+    {
+      "t": 81817,
+      "name": "壳就绪",
+      "detail": {
+        "startDialog": true
+      }
+    },
+    {
+      "t": 82779,
+      "name": "失败与重试",
+      "detail": {
+        "error": {
+          "status": "检查更新失败：网络不可达",
+          "checkDisabled": false,
+          "installButton": false
+        },
+        "afterClose": {
+          "profileMenu": true,
+          "aboutDialog": false
+        },
+        "retryStatus": "检查更新失败：网络不可达",
+        "retryAfter": "检查更新失败：网络不可达"
+      }
+    }
+  ],
+  "evidence": {
+    "error": {
+      "status": "检查更新失败：网络不可达",
+      "checkDisabled": false,
+      "installButton": false
+    },
+    "afterClose": {
+      "profileMenu": true,
+      "aboutDialog": false
+    },
+    "retryStatus": "检查更新失败：网络不可达",
+    "retryAfter": "检查更新失败：网络不可达"
+  },
+  "ok": true
+}
