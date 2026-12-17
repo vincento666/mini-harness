@@ -105,6 +105,32 @@ describe("SessionCanvas", () => {
     expect(screen.queryAllByTestId("message-time")).toHaveLength(1);
   });
 
+  it("助手消息动作行最右显示本回合 token 消耗，用户消息那排不显示", () => {
+    mount([
+      record("turn/start", 0, { turn_id: "t1" }),
+      record("user/message", 1, { source: { kind: "user" }, content: "问" }),
+      record("step/start", 2, { step_id: "s1" }),
+      record("model/request", 3, { step_id: "s1" }),
+      record("model/response", 4, {
+        step_id: "s1",
+        blocks: [{ type: "text", text: "答" }],
+        usage: { input_tokens: 100, cache_read_tokens: 40, output_tokens: 20 },
+      }),
+      record("step/end", 5, { step_id: "s1", stop_reason: "model_stop" }),
+      record("turn/end", 6, { steps: 1, tool_calls: 0 }),
+    ]);
+
+    const tokens = screen.getByTestId("message-tokens");
+    // 四桶合计：输入 100（未缓存）+ 缓存读 40 + 输出 20。
+    expect(tokens.textContent).toBe("160 tokens");
+    expect(tokens.getAttribute("title")).toContain("含缓存 40");
+    expect(tokens.getAttribute("title")).toContain("输出 20");
+
+    const actions = screen.getAllByTestId("message-actions");
+    expect(actions[0]?.querySelector('[data-testid="message-tokens"]')).toBeNull();
+    expect(actions[1]?.lastElementChild).toBe(tokens);
+  });
+
   function round(): EventRecord[] {
     return [
       record("turn/start", 0, { turn_id: "t1" }),

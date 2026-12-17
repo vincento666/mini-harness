@@ -1013,6 +1013,17 @@ a {
   color: rgb(var(--label-primary));
 }
 
+/* 回合消耗：动作行最右端，只读数字，不抢图标。 */
+.msg-row .message-tokens {
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .turn {
   display: flex;
   flex-direction: column;

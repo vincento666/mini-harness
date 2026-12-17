@@ -421,6 +421,58 @@ export function usageSum(usage: Usage): number {
   return usage.input_uncached + usage.cache_read + usage.cache_write + usage.output;
 }
 
+/** 动作行行尾的消耗文案：千位内原样、万位内带逗号、再大用 k / m。 */
+export function formatTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, "")}m tokens`;
+  if (tokens >= 10_000) return `${(tokens / 1000).toFixed(1).replace(/\.0$/, "")}k tokens`;
+  return `${tokens.toLocaleString("en-US")} tokens`;
+}
+
+export interface TurnUsageRange {
+  /** 轮起点（`turn/start` 的 seq）。 */
+  start: number;
+  /** 轮终点：下一轮 `turn/start` 之前，或最后一条记录。 */
+  end: number;
+  usage: TurnUsage;
+}
+
+/**
+ * 把每轮的 usage 挂到 seq 区间上，供「这条助手消息属于哪一轮」的查找；
+ * 没有 step 的空轮不产出区间（`turnUsage` 已过滤）。
+ */
+export function turnUsageRanges(records: readonly EventRecord[]): TurnUsageRange[] {
+  const turns = turnUsage(records);
+  const byId = new Map(turns.map((turn) => [turn.turn_id, turn]));
+  const ranges: TurnUsageRange[] = [];
+  let current: TurnUsage | null = null;
+  let start = 0;
+  let seen = 0;
+  for (const record of records) {
+    if (record.type !== "turn/start") continue;
+    if (current !== null) ranges.push({ start, end: record.seq - 1, usage: current });
+    seen += 1;
+    const raw = record.payload.turn_id;
+    const turnId = typeof raw === "string" && raw !== "" ? raw : `#${seen}`;
+    current = byId.get(turnId) ?? null;
+    start = record.seq;
+  }
+  if (current !== null) {
+    ranges.push({ start, end: records.at(-1)?.seq ?? start, usage: current });
+  }
+  return ranges;
+}
+
+/** 某条记录（如助手消息）落在哪一轮：用于行尾显示该轮 token 消耗。 */
+export function turnUsageAt(
+  ranges: readonly TurnUsageRange[],
+  seq: number,
+): TurnUsage | null {
+  for (const range of ranges) {
+    if (seq >= range.start && seq <= range.end) return range.usage;
+  }
+  return null;
+}
+
 /** 缓存命中率文案：cache_read / (input_uncached + cache_read + cache_write) × 100，四舍五入保留 1 位小数；分母 0 记 0.0%。 */
 export function cacheHitRateText(total: Usage): string {
   const denominator = total.input_uncached + total.cache_read + total.cache_write;

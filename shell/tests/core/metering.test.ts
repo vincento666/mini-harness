@@ -4,12 +4,15 @@ import type { EventRecord } from "../../src/core/events";
 import {
   cacheHitRateText,
   collectUsage,
+  formatTokens,
   latestRate,
   rateRanges,
   sessionRate,
   stepSpeeds,
   turnCount,
   turnUsage,
+  turnUsageAt,
+  turnUsageRanges,
   usageCsv,
   usageFromResponse,
   usageSum,
@@ -558,6 +561,39 @@ describe("统计行派生（轮计数 / 四桶合计 / 缓存命中率）", () =
 
   it("四桶合计只加四个桶", () => {
     expect(usageSum({ input_uncached: 1, cache_read: 2, cache_write: 3, output: 4 })).toBe(10);
+  });
+
+  it("消耗文案：千位内原样、万位内带逗号、再大用 k/m", () => {
+    expect(formatTokens(0)).toBe("0 tokens");
+    expect(formatTokens(999)).toBe("999 tokens");
+    expect(formatTokens(1234)).toBe("1,234 tokens");
+    expect(formatTokens(9999)).toBe("9,999 tokens");
+    expect(formatTokens(12_300)).toBe("12.3k tokens");
+    expect(formatTokens(20_000)).toBe("20k tokens");
+    expect(formatTokens(1_500_000)).toBe("1.5m tokens");
+  });
+
+  it("轮 usage 挂到 seq 区间：助手消息按所在轮取消耗", () => {
+    const records = [
+      record("turn/start", 0, { turn_id: "t1" }),
+      record("step/start", 1, { step_id: "s1" }),
+      record("model/response", 2, {
+        step_id: "s1",
+        usage: { input_tokens: 10, cache_read_tokens: 5, output_tokens: 7 },
+      }),
+      record("turn/end", 3, { steps: 1, tool_calls: 0 }),
+      record("turn/start", 4, { turn_id: "t2" }),
+      record("step/start", 5, { step_id: "s2" }),
+      record("model/response", 6, { step_id: "s2", usage: { input_tokens: 3, output_tokens: 2 } }),
+    ];
+    const ranges = turnUsageRanges(records);
+    expect(ranges.map((range) => [range.start, range.end])).toEqual([
+      [0, 3],
+      [4, 6],
+    ]);
+    expect(usageSum(turnUsageAt(ranges, 2)!.total)).toBe(22);
+    expect(usageSum(turnUsageAt(ranges, 6)!.total)).toBe(5);
+    expect(turnUsageAt(ranges, -1)).toBeNull();
   });
 
   it("缓存命中率保留 1 位小数，分母为 0 记 0.0%", () => {

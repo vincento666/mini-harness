@@ -11,7 +11,7 @@ import {
 } from "../core/interactions";
 import { derivePhase } from "../core/phases";
 import { groupCanvas, stepKeyOf, type CanvasEntry, type StepGroupRow } from "../core/groups";
-import { rateRanges } from "../core/metering";
+import { rateRanges, turnUsageAt, turnUsageRanges, usageSum } from "../core/metering";
 import { visibleCanvas, type TranscriptRow } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
@@ -304,8 +304,7 @@ export default function SessionCanvas() {
     if (tab !== "trajectory" && replay.active) stopReplay();
   }, [tab, replay.active, stopReplay]);
 
-  const lastSessionId = useRef<string | null>(sessionId);
-  useEffect(() => {
+  const lastSessionId = useRef<string | null>(sessionId);  useEffect(() => {
     // 只在真的换会话时清：首帧的 effect 顺序会把 wasRunning 抹掉，害得收口当不成 defer。
     if (lastSessionId.current === sessionId) return;
     lastSessionId.current = sessionId;
@@ -317,6 +316,22 @@ export default function SessionCanvas() {
     for (const handle of collapseTimers.current.values()) clearTimeout(handle);
     collapseTimers.current.clear();
   }, [sessionId]);
+
+  // 每轮 usage 挂到 seq 区间上：助手消息行尾显示它所在轮的四桶合计。
+  const usageRanges = useMemo(() => turnUsageRanges(shownRecords), [shownRecords]);
+  const tokensOf = (row: TranscriptRow): number | null => {
+    if (row.kind !== "message" || row.role !== "assistant" || row.seq === null) return null;
+    const turn = turnUsageAt(usageRanges, row.seq);
+    return turn === null ? null : usageSum(turn.total);
+  };
+  const tokensTitleOf = (row: TranscriptRow): string | null => {
+    if (row.kind !== "message" || row.role !== "assistant" || row.seq === null) return null;
+    const turn = turnUsageAt(usageRanges, row.seq);
+    if (turn === null) return null;
+    const usage = turn.total;
+    const input = usage.input_uncached + usage.cache_read + usage.cache_write;
+    return `本回合输入 ${input}（含缓存 ${usage.cache_read}）+ 输出 ${usage.output} = ${usageSum(usage)} token`;
+  };
 
   const renderRow = (row: TranscriptRow, index: number, live = false): ReactNode =>
     row.kind === "error" ? (
@@ -401,6 +416,8 @@ export default function SessionCanvas() {
           onJump={jumpToEvent}
           // 时间行只跟用户气泡走：助手正文下方保持原样。
           time={row.role === "user" ? row.ts ?? null : null}
+          tokens={tokensOf(row)}
+          tokensTitle={tokensTitleOf(row)}
         />
       </div>
     );

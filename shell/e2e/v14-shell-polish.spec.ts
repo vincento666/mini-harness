@@ -244,6 +244,26 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   // 交互头本身单独留一张：竖线、统计块与右侧回合速率在同一行。
   await interaction.screenshot({ path: `${OUT}/c16-header-rate-1440.png` });
 
+  // 助手消息动作行最右显示本回合消耗（四桶合计，输入含缓存 + 输出）。
+  const summaryRow = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
+  const tokenBadge = summaryRow.getByTestId("message-tokens");
+  await expect(tokenBadge).toBeVisible();
+  await expect(tokenBadge).toHaveText(/^\d[\d,]*(\.\d+)?(k|m)? tokens$/);
+  const badge = await summaryRow.evaluate((element) => {
+    const actions = element.querySelector<HTMLElement>('[data-testid="message-actions"]');
+    const tokens = element.querySelector<HTMLElement>('[data-testid="message-tokens"]');
+    if (actions === null || tokens === null) return null;
+    return {
+      actionsRight: Math.round(actions.getBoundingClientRect().right),
+      tokensRight: Math.round(tokens.getBoundingClientRect().right),
+      actionsLast: actions.lastElementChild === tokens,
+    };
+  });
+  expect(badge).not.toBeNull();
+  expect(badge!.actionsLast).toBe(true);
+  expect(badge!.actionsRight - badge!.tokensRight).toBeLessThanOrEqual(4);
+  await summaryRow.screenshot({ path: `${OUT}/c16-message-tokens-1440.png` });
+
   // 正文里两个已修改文件名都是可点击链接，没改过的「tasks.md」不在此列。
   const links = page.getByTestId("file-link");
   await expect(links).toHaveCount(2, { timeout: 10_000 });
@@ -275,6 +295,7 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   await page.getByTestId("right-rail-toggle").click();
   await page.setViewportSize({ width: 720, height: 800 });
   await interaction.screenshot({ path: `${OUT}/c16-header-rate-720.png` });
+  await summaryRow.screenshot({ path: `${OUT}/c16-message-tokens-720.png` });
   await page.screenshot({ path: `${OUT}/c16-files-720.png` });
 });
 

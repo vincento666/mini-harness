@@ -46,4 +46,26 @@ describe("MessageActions", () => {
     expect(writeText).toHaveBeenCalledWith("正文");
     expect(screen.getByTestId("copy-feedback")).not.toBeNull();
   });
+
+  it("有回合消耗时排在动作行最末，带四桶拆分的悬停说明", () => {
+    render(
+      <MessageActions
+        text="正文"
+        seq={7}
+        onJump={() => undefined}
+        tokens={1234}
+        tokensTitle="本回合输入 1200（含缓存 1000）+ 输出 34 = 1234 token"
+      />,
+    );
+
+    const bar = screen.getByTestId("message-actions");
+    expect(bar.lastElementChild).toBe(screen.getByTestId("message-tokens"));
+    expect(screen.getByTestId("message-tokens").textContent).toBe("1,234 tokens");
+    expect(screen.getByTestId("message-tokens").getAttribute("title")).toContain("含缓存 1000");
+  });
+
+  it("没有消耗时不占位", () => {
+    render(<MessageActions text="正文" seq={7} onJump={() => undefined} tokens={null} />);
+    expect(screen.queryByTestId("message-tokens")).toBeNull();
+  });
 });
