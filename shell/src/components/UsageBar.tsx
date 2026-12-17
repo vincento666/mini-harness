@@ -10,6 +10,7 @@ import {
 } from "../core/metering";
 import { useAppStore } from "../stores/app";
 import UsageBillPanel from "./UsageBillPanel";
+import Icon from "./icons";
 
 interface Props {
   records: readonly EventRecord[];
@@ -99,50 +100,45 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
         <button
           type="button"
           data-testid="usage-toggle"
-          className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center hover:text-fg-secondary"
+          className="usage-toggle"
           onClick={() => setOpen(true)}
         >
-          <span data-testid="usage-turns">{turns} 轮</span>
-          <span className="sep" aria-hidden="true">
-            ·
+          {/* 三组各带图标：轮/步/速率（时钟）、总量与缓存（数据库）、占用（圆环）。 */}
+          <span data-testid="usage-group-speed" className="usage-group">
+            <Icon name="clock" size={13} />
+            <span data-testid="usage-turns">{turns} 轮</span>
+            <span data-testid="usage-steps">{report.steps.length} 步</span>
+            {rateSpan === null ? null : (
+              <>
+                <span className="sep" aria-hidden="true">
+                  ·
+                </span>
+                {rateSpan}
+              </>
+            )}
           </span>
-          <span data-testid="usage-steps">{report.steps.length} 步</span>
-          {rateSpan === null ? null : (
-            <>
-              <span className="sep" aria-hidden="true">
-                ·
-              </span>
-              {rateSpan}
-            </>
-          )}
-          <span className="sep" aria-hidden="true">
-            ·
-          </span>
-          <span data-testid="usage-total">{usageSum(report.total)} tok</span>
-          <span className="sep" aria-hidden="true">
-            ·
-          </span>
-          <span data-testid="usage-cache-hit">缓存 {cacheHitRateText(report.total)}</span>
-          {occupancy === null || title === undefined ? null : (
-            <>
-              <span className="sep" aria-hidden="true">
-                ·
-              </span>
-              <ContextRing ratio={occupancy.ratio} level={occupancy.level} title={title} />
-            </>
-          )}
-          {occupancy !== null && occupancy.level === "red" ? (
-            <span data-testid="occupancy-risk" className="text-red-400">
-              超窗风险
+          <span data-testid="usage-group-tokens" className="usage-group">
+            <Icon name="database" size={13} />
+            <span data-testid="usage-total">{usageSum(report.total)} tok</span>
+            <span className="sep" aria-hidden="true">
+              ·
             </span>
-          ) : null}
+            <span data-testid="usage-cache-hit">缓存 {cacheHitRateText(report.total)}</span>
+          </span>
+          {occupancy === null || title === undefined ? null : (
+            <span data-testid="usage-group-context" className="usage-group">
+              <ContextRing ratio={occupancy.ratio} level={occupancy.level} title={title} />
+              {occupancy.level === "red" ? (
+                <span data-testid="occupancy-risk" className="text-red-400">
+                  超窗风险
+                </span>
+              ) : null}
+            </span>
+          )}
           {foldedTurns > 0 ? (
-            <>
-              <span className="sep" aria-hidden="true">
-                ·
-              </span>
+            <span data-testid="usage-group-folded" className="usage-group">
               <span data-testid="usage-folded">窗口合计 · 已折叠 {foldedTurns} 轮</span>
-            </>
+            </span>
           ) : null}
         </button>
       )}

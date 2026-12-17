@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import InteractionGroup from "../../src/components/InteractionGroup";
 import type { InteractionView } from "../../src/core/interactions";
 import type { RateSummary } from "../../src/core/metering";
+import type { PhaseView } from "../../src/core/phases";
 
 function view(overrides: Partial<InteractionView> = {}): InteractionView {
   return {
@@ -35,9 +36,16 @@ interface HarnessProps {
   nowMs?: number;
   defaultOpen?: boolean;
   rate?: RateSummary | null;
+  phase?: PhaseView | null;
 }
 
-function Harness({ item, nowMs = 0, defaultOpen = false, rate = null }: HarnessProps) {
+function Harness({
+  item,
+  nowMs = 0,
+  defaultOpen = false,
+  rate = null,
+  phase = null,
+}: HarnessProps) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <InteractionGroup
@@ -45,6 +53,7 @@ function Harness({ item, nowMs = 0, defaultOpen = false, rate = null }: HarnessP
       open={open}
       nowMs={nowMs}
       rate={rate}
+      phase={phase}
       onToggle={() => setOpen((value) => !value)}
     >
       <div data-testid="interaction-child">过程内容</div>
@@ -174,6 +183,7 @@ describe("InteractionGroup 指标与状态", () => {
 
   it("进行中与中断各自有自己的状态字", () => {
     const { rerender } = render(<Harness item={view({ running: true, stopReason: null })} />);
+    // 没有相位事件时回落到「交互进行中」（有相位就写实际动作，见下一条）。
     expect(screen.getByTestId("interaction-title")).toHaveTextContent("交互进行中");
     expect(screen.getByTestId("interaction-group")).toHaveAttribute("data-state", "running");
 
@@ -183,5 +193,26 @@ describe("InteractionGroup 指标与状态", () => {
 
     rerender(<Harness item={view()} />);
     expect(screen.getByTestId("interaction-title")).toHaveTextContent("已完成，用时 9 秒");
+  });
+
+  it("运行中标题写当前动作，秒数在同一行右侧；结束态不再有秒数", () => {
+    const item = view({ running: true, stopReason: null });
+    item.metrics.startedAt = "2026-12-17T00:00:00Z";
+    item.metrics.endedAt = null;
+    const { rerender } = render(
+      <Harness
+        item={item}
+        nowMs={Date.parse("2026-12-17T00:00:07Z")}
+        phase={{ phase: "tool", text: "正在运行命令", detail: "sleep 6", seq: 3 }}
+      />,
+    );
+
+    // 「执行中」那一行已经并进来：标题就是动作，秒数在同一行右侧。
+    expect(screen.getByTestId("interaction-title")).toHaveTextContent("正在运行命令");
+    expect(screen.queryByText("执行中")).toBeNull();
+    expect(screen.getByTestId("interaction-elapsed")).toHaveTextContent("7s");
+
+    rerender(<Harness item={view()} nowMs={0} />);
+    expect(screen.queryByTestId("interaction-elapsed")).toBeNull();
   });
 });

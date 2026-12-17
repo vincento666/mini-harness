@@ -243,7 +243,7 @@ describe("SessionCanvas", () => {
     expect(screen.queryByTestId("fence-card")).toBeNull();
   });
 
-  it("轮展开后先看到步骤标题；步骤默认折叠，正在执行的那一步展开", () => {
+  it("运行中不再出现「执行中」行：总标题写动作，折叠步骤只留正在跑的一行", () => {
     mount([
       record("turn/start", 0, {}),
       record("user/message", 1, { source: { kind: "user" }, content: "问题" }),
@@ -265,15 +265,13 @@ describe("SessionCanvas", () => {
       }),
     ]);
 
-    fireEvent.click(screen.getByTestId("turn-group-title"));
-
-    const steps = screen.getAllByTestId("step-group");
-    expect(steps).toHaveLength(2);
-    // 收尾的步骤折叠，正在执行的那一步默认展开。
-    expect(steps[0]).toHaveAttribute("data-open", "false");
-    expect(steps[1]).toHaveAttribute("data-open", "true");
+    // 轮标题行并入总标题：动作写在总标题上，秒数也在同一行右侧。
+    expect(screen.queryByTestId("turn-group")).toBeNull();
+    expect(screen.getByTestId("interaction-title")).toHaveTextContent("正在读取文件");
+    expect(screen.getByTestId("interaction-elapsed")).toHaveTextContent(/^\d+s$/);
+    // 折叠的步骤只留正在跑的那一行动作。
+    expect(screen.getByTestId("turn-preview")).toBeInTheDocument();
     expect(screen.getAllByTestId("tool-row")).toHaveLength(1);
-    expect(screen.getAllByTestId("step-title")[0]).toHaveTextContent("步骤 1");
   });
 
   it("展开父行后过程行回来，工具卡自身折叠独立", () => {
@@ -325,7 +323,9 @@ describe("SessionCanvas", () => {
     // 会话级任务头与独立状态行已退役：改名保留也会在这里红。
     expect(screen.queryByTestId("task-summary")).toBeNull();
     expect(screen.queryByTestId("status-row")).toBeNull();
-    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("执行中");
+    // 运行中不再另起「执行中」一行：总标题直接写当前动作。
+    expect(screen.getByTestId("interaction-title")).toHaveTextContent("正在思考");
+    expect(screen.queryByTestId("turn-group")).toBeNull();
   });
 
   it("三轮各一个父行，不复用会话级任务头", () => {
@@ -370,11 +370,9 @@ describe("SessionCanvas", () => {
     const hint = screen.getByTestId("status-hint");
     expect(hint.className).toContain("text-fg-muted");
     expect(hint.className).not.toContain("text-amber");
-    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("执行中");
+    expect(screen.getByTestId("interaction-title")).toHaveTextContent("正在等待模型响应");
 
-    fireEvent.click(
-      screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
-    );
+    // 标题行并入总标题后没有可点的轮标题：没有预览行时内容直接摊开。
     expect(screen.getByTestId("attempt-row").className).toContain("text-amber-300");
   });
 
@@ -440,10 +438,7 @@ describe("SessionCanvas", () => {
     expect(bubble?.className).toContain("bubble");
     expect(bubble?.className).not.toContain("rounded-md");
 
-    fireEvent.click(
-      screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
-    );
-
+    // 运行中标题行并入总标题：没有预览行时内容直接摊开。
     for (const testId of ["retry-row", "attempt-row", "command-result"]) {
       const node = screen.getByTestId(testId);
       expect(node.className, testId).not.toMatch(/\bborder\b|\brounded\b/);

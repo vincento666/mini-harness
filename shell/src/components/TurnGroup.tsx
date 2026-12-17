@@ -60,6 +60,8 @@ interface TurnGroupProps {
   phase: PhaseView | null;
   /** 折叠态下仍在跑的最新动作行：step 收起时只留这一行。 */
   preview?: ReactNode;
+  /** 运行中不渲染轮标题：总标题已经写了当前动作与秒数，避免两行重复。 */
+  hideRunningHead?: boolean;
   children?: ReactNode;
 }
 
@@ -74,6 +76,7 @@ export default function TurnGroup({
   nowMs,
   phase,
   preview,
+  hideRunningHead = false,
   children,
 }: TurnGroupProps) {
   const bodyId = useId();
@@ -86,6 +89,7 @@ export default function TurnGroup({
   const meta = running ? `· ${formatElapsed(turnMs ?? 0)}···` : metaOf(view);
   const hint =
     running && phase?.phase === "awaiting" && phaseMs !== null ? waitHint(phaseMs) : null;
+  const showHead = !(running && hideRunningHead);
   const mark = iconOf(view, phase);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -103,90 +107,98 @@ export default function TurnGroup({
       data-state={running ? "running" : "done"}
       onKeyDown={onKeyDown}
     >
-      <div
-        data-testid="turn-group"
-        data-turn={view.turn}
-        data-running={running}
-        data-open={open}
-        className="turn-head min-h-6"
-        onClick={(event) => {
-          if ((event.target as Element).closest("button") !== null) return;
-          onToggle();
-        }}
-      >
-        <span className="turn-label">
-          <span
-            data-testid="turn-group-icon"
-            data-icon={mark.name}
-            aria-hidden="true"
-            className={`turn-mark${mark.brand ? " brand" : ""}`}
-          >
-            {mark.brand ? <KapokIcon running={false} /> : <Icon name={mark.name} size={16} />}
-          </span>
-          <button
-            ref={buttonRef}
-            type="button"
-            aria-expanded={open}
-            aria-controls={bodyId}
-            aria-label={open ? "收起本轮过程" : "展开本轮过程"}
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggle();
-            }}
-            data-testid="turn-group-title"
-            aria-live={running ? "polite" : undefined}
-            className="turn-title"
-          >
-            {title}
-          </button>
-        </span>
-        {running ? (
-          <span
-            data-testid="turn-elapsed"
-            aria-hidden="true"
-            className="shrink-0 text-11 tabular-nums text-fg-muted"
-          >
-            {formatElapsed(turnMs ?? 0)}
-          </span>
-        ) : null}
-        {running && phase !== null ? <span className="sr-only">{phase.text}</span> : null}
-        {/* 运行中的相位已经写在标题里，右侧不再重复；收尾轮次才补收口状态。 */}
-        {running ? null : (
-          <span
-            data-testid="turn-phase"
-            data-stop={view.stopReason ?? ""}
-            className={`turn-phase ${view.blocked === true ? "failed" : "done"}`}
-            aria-hidden="true"
-          >
-            {endLabelOf(view)}
-          </span>
-        )}
-        <span
-          data-testid="turn-group-meta"
-          aria-hidden="true"
-          className="sr-only tabular-nums"
+      {showHead ? (
+        <div
+          data-testid="turn-group"
+          data-turn={view.turn}
+          data-running={running}
+          data-open={open}
+          className="turn-head min-h-6"
+          onClick={(event) => {
+            if ((event.target as Element).closest("button") !== null) return;
+            onToggle();
+          }}
         >
-          {meta}
-        </span>
-        {hint === null ? null : (
-          <span data-testid="status-hint" className="sr-only text-fg-muted">
-            {hint}
+          <span className="turn-label">
+            <span
+              data-testid="turn-group-icon"
+              data-icon={mark.name}
+              aria-hidden="true"
+              className={`turn-mark${mark.brand ? " brand" : ""}`}
+            >
+              {mark.brand ? <KapokIcon running={false} /> : <Icon name={mark.name} size={16} />}
+            </span>
+            <button
+              ref={buttonRef}
+              type="button"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              aria-label={open ? "收起本轮过程" : "展开本轮过程"}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggle();
+              }}
+              data-testid="turn-group-title"
+              aria-live={running ? "polite" : undefined}
+              className="turn-title"
+            >
+              {title}
+            </button>
           </span>
-        )}
-        <span className="turn-chev" aria-hidden="true">
-          <svg
-            viewBox="0 0 16 16"
-            width="12"
-            height="12"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            className={open ? "rotate-90" : ""}
+          {running ? (
+            <span
+              data-testid="turn-elapsed"
+              aria-hidden="true"
+              className="shrink-0 text-11 tabular-nums text-fg-muted"
+            >
+              {formatElapsed(turnMs ?? 0)}
+            </span>
+          ) : null}
+          {running && phase !== null ? <span className="sr-only">{phase.text}</span> : null}
+          {/* 运行中的相位已经写在标题里，右侧不再重复；收尾轮次才补收口状态。 */}
+          {running ? null : (
+            <span
+              data-testid="turn-phase"
+              data-stop={view.stopReason ?? ""}
+              className={`turn-phase ${view.blocked === true ? "failed" : "done"}`}
+              aria-hidden="true"
+            >
+              {endLabelOf(view)}
+            </span>
+          )}
+          <span
+            data-testid="turn-group-meta"
+            aria-hidden="true"
+            className="sr-only tabular-nums"
           >
-            <path d="m4 6 4 4 4-4" />
-          </svg>
+            {meta}
+          </span>
+          {hint === null ? null : (
+            <span data-testid="status-hint" className="sr-only text-fg-muted">
+              {hint}
+            </span>
+          )}
+          <span className="turn-chev" aria-hidden="true">
+            <svg
+              viewBox="0 0 16 16"
+              width="12"
+              height="12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              className={open ? "rotate-90" : ""}
+            >
+              <path d="m4 6 4 4 4-4" />
+            </svg>
+          </span>
+        </div>
+      ) : null}
+      {/* 标题行收起时等待提示仍要留给读屏：只在视觉上省掉重复的那一行。 */}
+      {running && hideRunningHead && hint !== null ? (
+        <span data-testid="status-hint" className="sr-only text-fg-muted">
+          {hint}
         </span>
-      </div>
+      ) : null}
       {!open && running && preview !== undefined ? (
         <div data-testid="turn-preview" className="turn-preview">
           {preview}

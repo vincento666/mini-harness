@@ -70,7 +70,12 @@ test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与�
 
   const interaction = page.getByTestId("interaction-group").last();
   await expect(interaction).toHaveAttribute("data-state", "running", { timeout: 15_000 });
-  await expect(interaction.getByTestId("interaction-title")).toHaveText("交互进行中");
+  // 运行中不再另起「执行中」一行：总标题直接写当前动作，秒数在同一行右侧。
+  await expect(interaction.getByTestId("interaction-title")).toHaveText(/^正在/, {
+    timeout: 15_000,
+  });
+  await expect(interaction.getByTestId("interaction-elapsed")).toHaveText(/^\d+s$/);
+  await expect(interaction.getByTestId("turn-group")).toHaveCount(0);
 
   // UAT-B4：运行中手动开合过总标题，收口后仍然自动收起（手动「看一眼」不算定调）。
   await interaction.getByTestId("interaction-title").click();
@@ -84,10 +89,7 @@ test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与�
     "true",
   );
 
-  // 进行中：总标题展开、逐轮 step 默认折叠，只留一行正在跑的动作。
-  const runningTurn = interaction.getByTestId("turn-group").last();
-  await expect(runningTurn).toHaveAttribute("data-running", "true");
-  await expect(runningTurn).toHaveAttribute("data-open", "false");
+  // 进行中：总标题展开，收起的过程只留一行正在跑的动作（不再有轮标题）。
   const preview = interaction.getByTestId("turn-preview");
   await expect(preview).toHaveCount(1);
   await expect(preview.getByTestId("tool-row-title")).toContainText("正在运行命令", {

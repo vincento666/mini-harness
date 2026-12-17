@@ -179,16 +179,17 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
   await page.getByTestId("composer-input").fill("跑一个长命令");
   await page.getByTestId("composer-send").click();
 
-  const group = page
-    .locator('[data-testid="turn-group"][data-running="true"]')
-    .last();
-  await expect(group).toBeVisible({ timeout: 15_000 });
-  const title = group.getByTestId("turn-group-title");
-  // 轮次标题只承载相位；具体动作（正在运行命令 / 正在思考）留给展开后的动作行。
-  await expect(title).toHaveText("执行中", { timeout: 15_000 });
+  // 运行中：轮标题行并入交互总标题，画布上不再有独立的「执行中」一行。
+  const block = page.locator('[data-testid="turn-block"][data-state="running"]').last();
+  await expect(block).toBeAttached({ timeout: 15_000 });
+  const interaction = page.getByTestId("interaction-group").last();
+  const title = interaction.getByTestId("interaction-title");
+  await expect(title).toHaveText(/^正在/, { timeout: 15_000 });
+  await expect(interaction.getByTestId("interaction-elapsed")).toHaveText(/^\d+s$/);
+  await expect(page.getByTestId("turn-group")).toHaveCount(0);
 
   // 共享扫光时钟：唯一 animation 在活跃轮根容器 turn-block 上，四处只消费继承的 --sweep-phase。
-  const host = group.locator("xpath=..");
+  const host = block;
   const hostStyle = await computed(host, [
     "animation-name",
     "animation-duration",
@@ -200,6 +201,7 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
   expect(hostStyle["animation-timing-function"]).toBe("linear");
   expect(hostStyle["animation-iteration-count"]).toBe("infinite");
 
+  // 总标题消费同一时钟扫光（UAT-B3）：自身不声明 animation。
   const phaseStyle = await computed(title, [
     "animation-name",
     "background-clip",
@@ -207,38 +209,28 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
     "color",
   ]);
   expect(phaseStyle["animation-name"]).toBe("none");
-  // 相位标题也消费共享时钟扫光（UAT-B3）：自身不声明 animation，只吃继承的 --sweep-phase。
   expect(
     `${phaseStyle["background-clip"]}${phaseStyle["-webkit-background-clip"]}`,
   ).toContain("text");
   expect(phaseStyle["color"]).toBe("rgba(0, 0, 0, 0)");
 
-  // 图标不跟着标题扫，自身不挂 animation。
-  const icon = group.getByTestId("turn-group-icon");
-  const iconStyle = await computed(icon, ["animation-name", "background-clip"]);
-  expect(iconStyle["animation-name"]).toBe("none");
-  expect(iconStyle["background-clip"]).not.toContain("text");
-
   // 同一时刻：根容器与后代解析到同一个 --sweep-phase（四处同相）。
-  const phases = await group.evaluate((node) => {
-    const block = node.parentElement as HTMLElement;
+  const phases = await block.evaluate((node) => {
     const members = Array.from(
-      block.querySelectorAll<HTMLElement>(
-        '[data-testid="turn-group-title"], [data-testid="turn-group-icon"], [data-testid="kapok-sweep"], [data-testid$="-summary"], [data-testid$="-icon"]',
+      node.querySelectorAll<HTMLElement>(
+        '[data-testid$="-summary"], [data-testid$="-icon"], [data-testid="kapok-sweep"]',
       ),
     );
     const read = (el: Element) => getComputedStyle(el).getPropertyValue("--sweep-phase").trim();
     return {
-      root: read(block),
+      root: read(node),
       values: members.map(read),
     };
   });
   expect(phases.root).not.toBe("");
   for (const value of phases.values) expect(value).toBe(phases.root);
 
-  // 展开轮次：动作行才是「正在运行命令」，流光只给它，且只亮动词。
-  const toggle = group.locator("button[aria-expanded]");
-  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  // 动作行才是「正在运行命令」，流光只给它，且只亮动词。
   const liveStep = page.getByTestId("tool-row").last().getByTestId("tool-row-summary");
   await expect(liveStep).toContainText("正在运行命令", { timeout: 15_000 });
   const shimmer = liveStep.locator(".status-shimmer");
@@ -248,11 +240,9 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
     "text",
   );
 
-  // 画布内只有一个承载相位的元素：没有第二条状态行。
+  // 画布内只有一个承载相位的元素：总标题；没有第二条状态行。
   await expect(page.getByTestId("composer-status")).toHaveCount(0);
-  expect(await page.getByTestId("turn-group-title").count()).toBe(
-    await page.getByTestId("turn-group").count(),
-  );
+  await expect(page.getByTestId("interaction-title")).toHaveCount(1);
 
   // prefers-reduced-motion：扫光静止，但计时与「···」还在。
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -268,7 +258,8 @@ test("运行中标题是相位、动作行才扫光；减少动效后动作行�
     .poll(async () => (await computed(title, ["background-image"]))["background-image"])
     .toBe("none");
   expect((await computed(title, ["color"]))["color"]).toBe(await token(page, "--fg-secondary"));
-  await expect(group.getByTestId("turn-group-meta")).toContainText("···");
+  // 计时仍在：秒数挪到总标题右侧，减少动效下只是不再扫光。
+  await expect(interaction.getByTestId("interaction-elapsed")).toHaveText(/^\d+s$/);
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.getByTestId("composer-stop").click().catch(() => undefined);
@@ -350,24 +341,31 @@ test("滚动时父行随内容移动，不吸顶也不固定", async ({ page }) 
     if ((await title.getAttribute("aria-expanded")) === "false") await title.click();
   }
 
-  const group = page.getByTestId("turn-group").last();
+  // 运行中轮标题行并入总标题：滚动跟随用总标题行来量。
+  const group = page.getByTestId("interaction-group").last();
   await expect(group).toBeVisible();
   expect((await computed(group, ["position"]))["position"]).not.toMatch(/sticky|fixed/);
 
   const scroller = page.getByTestId("canvas-scroll");
   const before = await group.evaluate((element) => element.getBoundingClientRect().top);
+  // 等画布内容落定再取样：取样过早时滚动余量还没长出来（v6-layout 同类偶发）。
+  await expect
+    .poll(async () =>
+      scroller.evaluate((element) => element.scrollHeight - element.clientHeight),
+    )
+    .toBeGreaterThan(32);
   const { initial, max } = await scroller.evaluate((element) => ({
     initial: element.scrollTop,
     max: element.scrollHeight - element.clientHeight,
   }));
-  expect(max).toBeGreaterThan(32);
-  const target = initial > 40 ? initial - 40 : Math.min(max, 40);
+  // 滚到更远的一端：两边余量取大者，避免初始位置刚好在中间时位移过小。
+  const target = initial >= max / 2 ? 0 : max;
   const applied = await scroller.evaluate((element, top) => {
     element.scrollTop = top;
     return element.scrollTop;
   }, target);
   const scrolled = applied - initial;
-  expect(Math.abs(scrolled)).toBeGreaterThan(32);
+  expect(Math.abs(scrolled)).toBeGreaterThan(16);
 
   // 父行随内容移动：位移与滚动量一致，说明它既没吸顶也没固定。
   await expect

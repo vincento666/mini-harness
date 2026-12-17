@@ -1,5 +1,5 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { formatDuration } from "../core/elapsed";
+import { formatDuration, formatElapsed } from "../core/elapsed";
 import {
   interactionDurationMs,
   interactionMeta,
@@ -7,6 +7,7 @@ import {
   type InteractionView,
 } from "../core/interactions";
 import type { RateSummary } from "../core/metering";
+import type { PhaseView } from "../core/phases";
 import Icon from "./icons";
 
 interface InteractionGroupProps {
@@ -16,6 +17,8 @@ interface InteractionGroupProps {
   nowMs: number;
   /** 本轮平均输出速率；收起态与展开态都显示在同一行最右。 */
   rate?: RateSummary | null;
+  /** 运行中的实际动作（正在运行命令 / 正在思考…）；标题按它显示，不再写「执行中」。 */
+  phase?: PhaseView | null;
   children?: ReactNode;
 }
 
@@ -29,18 +32,23 @@ export default function InteractionGroup({
   onToggle,
   nowMs,
   rate = null,
+  phase = null,
   children,
 }: InteractionGroupProps) {
   const bodyId = useId();
   const titleRef = useRef<HTMLButtonElement>(null);
   const metrics = open ? interactionMeta(view) : interactionSummaryMeta(view);
   const state = view.running ? "running" : view.interrupted ? "interrupted" : "done";
-  // 收起态就是 dsh 的一行内联文字：状态 + 用时，指标只留需求点名的两项。
+  // 运行中标题就是当前动作（相位）；没有相位才回落到「交互进行中」。
   const title = view.running
-    ? "交互进行中"
+    ? (phase?.text ?? "交互进行中")
     : view.interrupted
       ? "交互已中断"
       : `已完成，用时 ${formatDuration(interactionDurationMs(view, nowMs))}`;
+  // 原先「执行中」那一行的秒数挪到这一行右侧。
+  const elapsedText = view.running
+    ? formatElapsed(interactionDurationMs(view, nowMs))
+    : null;
   const rateText =
     rate === null
       ? null
@@ -106,6 +114,11 @@ export default function InteractionGroup({
             title="本轮平均输出速率：输出 token ÷ 生成时长"
           >
             {rateText}
+          </span>
+        )}
+        {elapsedText === null ? null : (
+          <span data-testid="interaction-elapsed" className="interaction-elapsed">
+            {elapsedText}
           </span>
         )}
         <span className="turn-chev" aria-hidden="true">

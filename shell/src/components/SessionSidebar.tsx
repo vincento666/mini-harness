@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { derivePhase } from "../core/phases";
 import { sessionBadge, type SessionTone } from "../core/session-view";
 import { relativeTime } from "../core/time";
 import { groupSessions, planSessionBody, sliceGroup, type Preset } from "../core/workspaces";
+import { loadArchived, saveArchived } from "../runtime/prefs";
 import { useAppStore } from "../stores/app";
 import Dialog from "./Dialog";
-import Icon from "./icons";
+import Icon, { type IconName } from "./icons";
 import IconButton from "./IconButton";
 import KapokIcon from "./KapokIcon";
 import NewWorkspacePanel from "./NewWorkspacePanel";
@@ -30,6 +31,28 @@ const PRESETS: Array<[Preset, string]> = [
 
 const FEEDBACK_URL =
   "https://github.com/vincento666/mini-harness/issues/new?title=%5BUI%5D%20mini-harness%20%E5%8F%8D%E9%A6%88";
+
+type GroupMode = "grouped" | "tree" | "flat";
+type SortMode = "recent" | "manual";
+type ArchiveFilter = "hide" | "all" | "only";
+
+/** 视图菜单三组（图 2）：分组方式 / 排序方式 / 筛选会话。 */
+const GROUP_MODES: Array<[GroupMode, string, IconName]> = [
+  ["grouped", "按工作区", "folder"],
+  ["tree", "按工作区树", "folder-tree"],
+  ["flat", "单列表", "list"],
+];
+
+const SORT_MODES: Array<[SortMode, string, IconName]> = [
+  ["manual", "手动排序", "sort"],
+  ["recent", "最近更新", "clock"],
+];
+
+const ARCHIVE_FILTERS: Array<[ArchiveFilter, string, IconName]> = [
+  ["hide", "隐藏已归档", "archive"],
+  ["all", "全部对话（显示已归档）", "history"],
+  ["only", "仅显示已归档", "archive"],
+];
 
 interface Props {
   /** 窄屏（<900px）下是否以覆盖层展开；宽屏始终常显。 */
@@ -63,8 +86,11 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
-  /** 会话排列：按分组（工作区）或平铺；切换视图从弹层菜单选。 */
-  const [view, setView] = useState<"grouped" | "flat">("grouped");
+  /** 视图菜单：会话怎么分组、怎么排、归档怎么筛；选择立即生效（图 2）。 */
+  const [groupMode, setGroupMode] = useState<GroupMode>("grouped");
+  const [sortMode, setSortMode] = useState<SortMode>("recent");
+  const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>("hide");
+  const [archived, setArchived] = useState<readonly string[]>(() => loadArchived());
   const [viewMenu, setViewMenu] = useState<DOMRect | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -76,7 +102,19 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const [draftPreset, setDraftPreset] = useState<Preset>("standard");
   const [draftModel, setDraftModel] = useState("");
 
-  const groups = groupSessions(sessions, workspaceState);
+  const archivedSet = useMemo(() => new Set(archived), [archived]);
+  /** 宿主没有归档字段：归档是壳侧标记，这里按「显示 / 隐藏 / 只看归档」筛。 */
+  const visibleSessions = useMemo(
+    () =>
+      sessions.filter((session) => {
+        const isArchived = archivedSet.has(session.session_id);
+        if (archiveFilter === "only") return isArchived;
+        if (archiveFilter === "all") return true;
+        return !isArchived;
+      }),
+    [sessions, archivedSet, archiveFilter],
+  );
+  const groups = groupSessions(visibleSessions, workspaceState, sortMode);
   const needle = query.trim().toLowerCase();
   const filtered = useMemo(
     () =>
@@ -127,6 +165,16 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   function createIn(workspaceId: string | null) {
     selectWorkspace(workspaceId);
     void createSessionInWorkspace(workspaceId);
+  }
+
+  function toggleArchive(sessionId: string) {
+    setArchived((current) => {
+      const next = current.includes(sessionId)
+        ? current.filter((id) => id !== sessionId)
+        : [...current, sessionId];
+      saveArchived(next);
+      return next;
+    });
   }
 
   function startRename(id: string) {
@@ -225,7 +273,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             testId="group-view-toggle"
             haspopup="menu"
             expanded={viewMenu !== null}
-            pressed={view === "flat"}
+            pressed={groupMode === "flat"}
             onClick={(event) => {
               const anchor = event.currentTarget.getBoundingClientRect();
               setViewMenu((current) => (current === null ? anchor : null));
@@ -237,32 +285,71 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
               testId="view-menu"
               onClose={() => setViewMenu(null)}
             >
-              <button
-                role="menuitemradio"
-                aria-checked={view === "grouped"}
-                data-testid="view-mode-grouped"
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setView("grouped");
-                  setViewMenu(null);
-                }}
-              >
-                按分组排列
-              </button>
-              <button
-                role="menuitemradio"
-                aria-checked={view === "flat"}
-                data-testid="view-mode-flat"
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  setView("flat");
-                  setViewMenu(null);
-                }}
-              >
-                平铺（不分组）
-              </button>
+              <p className="menu-label">分组方式</p>
+              {GROUP_MODES.map(([value, label, icon]) => (
+                <button
+                  key={value}
+                  role="menuitemradio"
+                  aria-checked={groupMode === value}
+                  data-testid={`view-mode-${value}`}
+                  type="button"
+                  className={`menu-item${groupMode === value ? " selected" : ""}`}
+                  onClick={() => {
+                    setGroupMode(value);
+                    setViewMenu(null);
+                  }}
+                >
+                  <Icon name={icon} size={14} />
+                  <span className="grow">{label}</span>
+                  <span className="check" aria-hidden="true">
+                    <Icon name="check" size={14} />
+                  </span>
+                </button>
+              ))}
+              <div className="menu-sep" />
+              <p className="menu-label">排序方式</p>
+              {SORT_MODES.map(([value, label, icon]) => (
+                <button
+                  key={value}
+                  role="menuitemradio"
+                  aria-checked={sortMode === value}
+                  data-testid={`view-sort-${value}`}
+                  type="button"
+                  className={`menu-item${sortMode === value ? " selected" : ""}`}
+                  onClick={() => {
+                    setSortMode(value);
+                    setViewMenu(null);
+                  }}
+                >
+                  <Icon name={icon} size={14} />
+                  <span className="grow">{label}</span>
+                  <span className="check" aria-hidden="true">
+                    <Icon name="check" size={14} />
+                  </span>
+                </button>
+              ))}
+              <div className="menu-sep" />
+              <p className="menu-label">筛选会话</p>
+              {ARCHIVE_FILTERS.map(([value, label, icon]) => (
+                <button
+                  key={value}
+                  role="menuitemradio"
+                  aria-checked={archiveFilter === value}
+                  data-testid={`view-filter-${value}`}
+                  type="button"
+                  className={`menu-item${archiveFilter === value ? " selected" : ""}`}
+                  onClick={() => {
+                    setArchiveFilter(value);
+                    setViewMenu(null);
+                  }}
+                >
+                  <Icon name={icon} size={14} />
+                  <span className="grow">{label}</span>
+                  <span className="check" aria-hidden="true">
+                    <Icon name="check" size={14} />
+                  </span>
+                </button>
+              ))}
             </Popover>
           )}
         </span>
@@ -301,10 +388,18 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
         </p>
       ) : null}
 
-      <div className={`session-groups${view === "flat" ? " is-flat" : ""}`}>
+      <div
+        className={`session-groups${groupMode === "flat" ? " is-flat" : ""}${
+          groupMode === "tree" ? " is-tree" : ""
+        }`}
+      >
         {filtered.map((group) => {
           const ungrouped = group.key === "ungrouped";
           const isCollapsed = !ungrouped && collapsed.has(group.key);
+          const treeDepth =
+            groupMode === "tree" && group.path !== null
+              ? Math.max(0, group.path.split("/").filter(Boolean).length - 1)
+              : 0;
           const workspace = ungrouped
             ? null
             : (workspaceState.workspaces.find((item) => item.id === group.key) ?? null);
@@ -326,6 +421,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
               data-testid="session-group"
               data-workspace={group.path ?? ""}
               data-ungrouped={ungrouped ? "true" : undefined}
+              data-depth={treeDepth}
+              style={groupMode === "tree" ? ({ "--tree-depth": treeDepth } as CSSProperties) : undefined}
               className={`session-group${isCollapsed ? " is-collapsed" : ""}`}
             >
               <div className="group-head">
@@ -355,6 +452,19 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 </button>
 
                 <span className="group-actions">
+                  {ungrouped ? null : (
+                    <IconButton
+                      dense
+                      label={`在「${group.title}」新建会话`}
+                      title={`在「${group.title}」新建会话`}
+                      icon="plus"
+                      testId={`workspace-new-session-${group.key}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        createIn(group.key);
+                      }}
+                    />
+                  )}
                   {ungrouped ? null : (
                     <IconButton
                       dense
@@ -598,6 +708,18 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                             onClick={() => copySessionId(session.session_id)}
                           >
                             复制会话 ID
+                          </button>
+                          <button
+                            role="menuitem"
+                            data-testid={`session-menu-archive-${session.session_id}`}
+                            type="button"
+                            className="menu-item"
+                            onClick={() => {
+                              setSessionMenu(null);
+                              toggleArchive(session.session_id);
+                            }}
+                          >
+                            {archivedSet.has(session.session_id) ? "取消归档" : "归档会话"}
                           </button>
                           {session.status === "ended" ? null : (
                             <button

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { deriveFileChanges } from "../core/files";
+import { deriveFileChanges, fileChangesInRange } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
 import {
@@ -19,6 +19,7 @@ import CompactionRow from "./CompactionRow";
 import ContextBanner from "./ContextBanner";
 import EventTimeline from "./EventTimeline";
 import FenceCard from "./FenceCard";
+import FileSummaryCard from "./FileSummaryCard";
 import GoalBanner from "./GoalBanner";
 import InteractionGroup from "./InteractionGroup";
 import MarkdownText from "./MarkdownText";
@@ -56,6 +57,7 @@ export default function SessionCanvas() {
   const nowMs = useAppStore((state) => state.nowMs);
   const openRightRail = useAppStore((state) => state.openRightRail);
   const setActiveFile = useAppStore((state) => state.setActiveFile);
+  const setDiffSelection = useAppStore((state) => state.setDiffSelection);
   const commandResults = useAppStore((state) => state.commandResults);
   const replay = useAppStore((state) => state.replay);
   const startReplay = useAppStore((state) => state.startReplay);
@@ -169,9 +171,35 @@ export default function SessionCanvas() {
       return next;
     });
   };
+  // step 收起时只留正在跑的那一行：按轮取最新一个未完成动作。
+  const previewByTurn = useMemo(() => {
+    const previews = new Map<number, TranscriptRow>();
+    let current: number | null = null;
+    for (const row of view.rows) {
+      if (row.kind === "turn-group") {
+        current = row.turn;
+        continue;
+      }
+      if (current === null) continue;
+      const active =
+        (row.kind === "reasoning" && row.running) ||
+        (row.kind === "tool" && row.card.status === "running");
+      if (active) previews.set(current, row);
+    }
+    return previews;
+  }, [view.rows]);
+  // 运行中的轮标题行并入总标题；没有预览行可留时把该轮摊开，避免运行中一片空白。
+  const canvasOpenTurns = useMemo(() => {
+    const next = new Set(openTurns);
+    for (const row of view.rows) {
+      if (row.kind !== "turn-group" || !row.running) continue;
+      if (!previewByTurn.has(row.turn)) next.add(row.turn);
+    }
+    return next;
+  }, [openTurns, view.rows, previewByTurn]);
   const entries = useMemo(
-    () => groupCanvas(view.rows, openTurns, openSteps),
-    [view.rows, openTurns, openSteps],
+    () => groupCanvas(view.rows, canvasOpenTurns, openSteps),
+    [view.rows, canvasOpenTurns, openSteps],
   );
   // 子行与步骤标题由各自的父容器渲染，不进交互分段。
   const segments = useMemo(
@@ -204,6 +232,15 @@ export default function SessionCanvas() {
     });
   };
   const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
+  // 文件汇总卡片与正文内链都用可见记录算，重放时不会提前露出后面的文件。
+  const shownChanges = useMemo(() => deriveFileChanges(shownRecords), [shownRecords]);
+  const interactionFiles = useMemo(
+    () =>
+      interactions.map((item) =>
+        fileChangesInRange(shownRecords, item.startSeq, item.endSeq, shownChanges),
+      ),
+    [interactions, shownRecords, shownChanges],
+  );
   const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
   // 围栏归属与游离判定都只跟记录走：不随每秒时钟或 composer 状态重算。
   const { fencesByCall, detachedFences } = useMemo(() => {
@@ -234,6 +271,14 @@ export default function SessionCanvas() {
       openRightRail("file");
     },
     [setActiveFile, openRightRail],
+  );
+  /** 文件汇总卡片：右栏切到「代码变更」并选中该文件。 */
+  const openDiff = useCallback(
+    (path: string) => {
+      setDiffSelection(path);
+      openRightRail("changes");
+    },
+    [setDiffSelection, openRightRail],
   );
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const phase = useMemo(
@@ -337,14 +382,14 @@ export default function SessionCanvas() {
       >
         {row.role === "user" ? (
           <div className="bubble">
-            <MarkdownText text={row.text} onOpenFile={openFile} />
+            <MarkdownText text={row.text} onOpenFile={openFile} filePaths={shownChanges.order} />
             {row.interrupted ? (
               <span className="pl-2 text-xs text-amber-400">（被打断）</span>
             ) : null}
           </div>
         ) : (
           <div className="msg-body">
-            <MarkdownText text={row.text} onOpenFile={openFile} />
+            <MarkdownText text={row.text} onOpenFile={openFile} filePaths={shownChanges.order} />
             {row.interrupted ? (
               <span className="pl-2 text-xs text-amber-400">（被打断）</span>
             ) : null}
@@ -401,21 +446,6 @@ export default function SessionCanvas() {
       childrenByTurn.set(entry.turn, bucket);
     }
   }
-  // step 收起时只留正在跑的那一行：按轮取最新一个未完成动作。
-  const previewByTurn = new Map<number, TranscriptRow>();
-  let previewTurn: number | null = null;
-  for (const row of view.rows) {
-    if (row.kind === "turn-group") {
-      previewTurn = row.turn;
-      continue;
-    }
-    if (previewTurn === null) continue;
-    const active =
-      (row.kind === "reasoning" && row.running) ||
-      (row.kind === "tool" && row.card.status === "running");
-    if (active) previewByTurn.set(previewTurn, row);
-  }
-
   const nodes = new Map<CanvasEntry, ReactNode>();
   entries.forEach((entry, index) => {
     if (
@@ -435,6 +465,7 @@ export default function SessionCanvas() {
           open={entry.open}
           phase={phase}
           nowMs={nowMs}
+          hideRunningHead
           preview={preview === undefined ? undefined : renderRow(preview, index, true)}
           onToggle={() => toggleTurn(entry.view.turn)}
         >
@@ -458,6 +489,7 @@ export default function SessionCanvas() {
           open={interactionOpen(item)}
           nowMs={nowMs}
           rate={interactionRates[item.index - 1] ?? null}
+          phase={phase}
           onToggle={() => toggleInteraction(item)}
         >
           {segment.body.map((entry) => nodes.get(entry))}
@@ -465,6 +497,19 @@ export default function SessionCanvas() {
       );
     }
     for (const entry of segment.after) rows.push(nodes.get(entry));
+    // 回合收口后把这次交互改过的文件汇总成一张卡片，跟在最终总结后面。
+    if (segment.view !== null && !segment.view.running) {
+      const files = interactionFiles[segment.view.index - 1] ?? [];
+      if (files.length > 0) {
+        rows.push(
+          <FileSummaryCard
+            key={`file-summary-${segment.view.index}`}
+            files={files}
+            onOpen={openDiff}
+          />,
+        );
+      }
+    }
     if (segment.status !== null) {
       rows.push(
         <p

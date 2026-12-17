@@ -299,3 +299,29 @@ export function saveWorkspaces(state: WorkspaceState): void {
     // 持久化失败不影响交互。
   }
 }
+
+const ARCHIVED_KEY = `shell:archived:${SCHEMA}`;
+
+/**
+ * 已归档会话：宿主没有归档字段（协议不动），这里只存壳侧标记；
+ * 侧栏「筛选会话」按它过滤，归档动作在会话行菜单里。
+ */
+export function loadArchived(): string[] {
+  try {
+    const raw = localStorage.getItem(ARCHIVED_KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed.filter((item): item is string => typeof item === "string" && item !== ""))];
+  } catch {
+    return [];
+  }
+}
+
+export function saveArchived(ids: readonly string[]): void {
+  try {
+    localStorage.setItem(ARCHIVED_KEY, JSON.stringify(ids));
+  } catch {
+    // 持久化失败不影响交互。
+  }
+}

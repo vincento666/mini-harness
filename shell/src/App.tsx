@@ -540,18 +540,6 @@ export default function App() {
           ) : (
             <SessionCanvas />
           )}
-          {currentSessionId !== null && !following && unreadRows > 0 ? (
-            <div className="sticky bottom-2 flex justify-end">
-              <button
-                type="button"
-                data-testid="back-to-bottom"
-                className="rounded-full border border-line-strong bg-surface-raised px-3 py-1 text-xs text-neutral-300 shadow-float"
-                onClick={() => requestScrollToBottom()}
-              >
-                ↓ 回到最新{unreadRows > 0 ? `（${unreadRows}）` : ""}
-              </button>
-            </div>
-          ) : null}
           {/* 尾垫：把新用户消息顶到视口上缘后，靠它给下方流式内容留出增长空间。 */}
           {currentSessionId === null ? null : (
             <div ref={tailRef} data-testid="canvas-tail" aria-hidden="true" />
@@ -559,6 +547,21 @@ export default function App() {
           </div>
         </div>
         {currentSessionId === null ? null : <TodoDock />}
+        {currentSessionId !== null && !following ? (
+          <div data-testid="back-to-bottom-row" className="back-to-latest-row">
+            <button
+              type="button"
+              data-testid="back-to-bottom"
+              data-count={unreadRows}
+              aria-label={unreadRows > 0 ? `回到最新（${unreadRows} 条新内容）` : "回到最新"}
+              title={unreadRows > 0 ? `回到最新（${unreadRows} 条新内容）` : "回到最新"}
+              className="back-to-latest"
+              onClick={() => requestScrollToBottom()}
+            >
+              <Icon name="arrow-down" size={14} />
+            </button>
+          </div>
+        ) : null}
         {currentSessionId === null ? null : (
           <div className="composer-dock" ref={dockComposerRef}>
             <div className="composer-inner">

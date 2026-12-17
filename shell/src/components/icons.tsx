@@ -4,6 +4,7 @@ import type { ReactElement, SVGProps } from "react";
 export type IconName =
   | "send"
   | "arrow-up"
+  | "arrow-down"
   | "stop"
   | "copy"
   | "check"
@@ -23,7 +24,15 @@ export type IconName =
   | "brain"
   | "terminal"
   | "file"
-  | "folder-plus";
+  | "folder-plus"
+  | "folder-tree"
+  | "list"
+  | "sort"
+  | "archive"
+  | "clock"
+  | "database"
+  | "history"
+  | "code";
 
 interface IconProps {
   name: IconName;
@@ -35,6 +44,8 @@ const PATHS: Record<IconName, ReactElement> = {
   send: <path d="M2.5 8h9M8.5 4.5 12 8l-3.5 3.5" />,
   // composer 发送：向上（dsh 的发送键是上箭头，不是右箭头）。
   "arrow-up": <path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" />,
+  // 「回到最新」：向下（回到底部）。
+  "arrow-down": <path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" />,
   stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1" />,
   copy: (
     <>
@@ -128,6 +139,53 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <path d="M4 2.5h4.5L12 6v7.5H4z" />
       <path d="M8.5 2.5V6H12" />
+    </>
+  ),
+  // 视图菜单：工作区树（主干 + 两个节点）。
+  "folder-tree": (
+    <>
+      <path d="M3.5 3v9.5M3.5 6h3.5M3.5 10.5h3.5" />
+      <rect x="7.5" y="4.3" width="5.5" height="3.4" rx="1" />
+      <rect x="7.5" y="8.8" width="5.5" height="3.4" rx="1" />
+    </>
+  ),
+  list: <path d="M3 4.5h10M3 8h10M3 11.5h10" />,
+  // 手动排序：上下两枚箭头。
+  sort: (
+    <>
+      <path d="M5.5 3.5v9M3.2 6 5.5 3.6 7.8 6" />
+      <path d="M10.5 12.5v-9M8.2 10 10.5 12.4 12.8 10" />
+    </>
+  ),
+  archive: (
+    <>
+      <rect x="2.5" y="3.5" width="11" height="3" rx="1" />
+      <path d="M3.5 6.5v6h9v-6" />
+      <path d="M6.5 9.5h3" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 4.8V8l2.2 1.4" />
+    </>
+  ),
+  // 底部统计：token 总量（数据库柱）。
+  database: (
+    <>
+      <ellipse cx="8" cy="4" rx="4.5" ry="1.7" />
+      <path d="M3.5 4v8c0 .94 2.02 1.7 4.5 1.7s4.5-.76 4.5-1.7V4" />
+      <path d="M3.5 8c0 .94 2.02 1.7 4.5 1.7s4.5-.76 4.5-1.7" />
+    </>
+  ),
+  // 文件汇总卡片：代码括号。
+  code: <path d="m6 4.5-3.5 3.5L6 11.5M10 4.5 13.5 8 10 11.5" />,
+  // 筛选会话「全部对话」：带回溯箭头的时钟。
+  history: (
+    <>
+      <path d="M3.2 8a4.9 4.9 0 1 0 1.5-3.5" />
+      <path d="M3 2.6v2.7h2.7" />
+      <path d="M8 5.2v3.2l2.1 1.3" />
     </>
   ),
 };

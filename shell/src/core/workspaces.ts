@@ -219,18 +219,20 @@ export function classifyCreateError(message: string): { code: string; human: str
 /**
  * 按 `order` 列出各工作区（含空组），末尾派生「未分组」组（仅当它有会话）。
  * `depth > 0` 的子会话在这里过滤，是唯一落点。
+ * `sort = "recent"`（默认）按最近更新排；`"manual"` 保留工作区顺序与会话创建顺序。
  */
 export function groupSessions<T extends SessionLike>(
   sessions: readonly T[],
   state: WorkspaceState,
+  sort: "recent" | "manual" = "recent",
 ): SessionGroup<T>[] {
   const byPath = new Map<string, T[]>();
   const ungrouped: T[] = [];
-  const ordered = [...state.workspaces].sort((left, right) => {
-    const leftAt = state.order.indexOf(left.id);
-    const rightAt = state.order.indexOf(right.id);
-    return (leftAt < 0 ? Number.MAX_SAFE_INTEGER : leftAt) - (rightAt < 0 ? Number.MAX_SAFE_INTEGER : rightAt);
-  });
+  const declaredOrder = (id: string) => {
+    const at = state.order.indexOf(id);
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
+  let ordered = [...state.workspaces].sort((left, right) => declaredOrder(left.id) - declaredOrder(right.id));
   for (const session of sessions) {
     if (session.depth > 0) continue;
     const owner = workspaceForSession(state, session.workspace);
@@ -243,8 +245,26 @@ export function groupSessions<T extends SessionLike>(
     byPath.set(owner.id, items);
   }
   const newestFirst = (left: T, right: T) => right.created_at.localeCompare(left.created_at);
+  const insertOrder = (left: T, right: T) => left.created_at.localeCompare(right.created_at);
+  if (sort === "recent") {
+    // 最近更新：有会话的组按最新一条会话排，空组保持手动顺序垫底。
+    const latest = (workspaceId: string) =>
+      (byPath.get(workspaceId) ?? []).reduce(
+        (newest, item) => (item.created_at > newest ? item.created_at : newest),
+        "",
+      );
+    ordered = ordered
+      .map((workspace, position) => ({ workspace, position, at: latest(workspace.id) }))
+      .sort((left, right) => {
+        if (left.at === right.at) return left.position - right.position;
+        if (left.at === "") return 1;
+        if (right.at === "") return -1;
+        return right.at.localeCompare(left.at);
+      })
+      .map((entry) => entry.workspace);
+  }
   const groups: SessionGroup<T>[] = ordered.map((workspace) => {
-    const items = (byPath.get(workspace.id) ?? []).sort(newestFirst);
+    const items = (byPath.get(workspace.id) ?? []).sort(sort === "recent" ? newestFirst : insertOrder);
     return {
       key: workspace.id,
       title: workspace.title.trim() === "" ? workspace.path.split("/").filter(Boolean).at(-1) ?? workspace.path : workspace.title,
@@ -253,7 +273,7 @@ export function groupSessions<T extends SessionLike>(
       total: items.length,
     };
   });
-  const items = ungrouped.sort(newestFirst);
+  const items = ungrouped.sort(sort === "recent" ? newestFirst : insertOrder);
   groups.push({ key: "ungrouped", title: "未分组", path: null, items, total: items.length });
   return groups;
 }
