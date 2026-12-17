@@ -14,6 +14,11 @@ export default defineConfig({
     /model-switch\.spec\.ts/,
     /permission-switch\.spec\.ts/,
     /resume-on-open\.spec\.ts/,
+    /start-onboarding\.spec\.ts/,
+    // 视觉审计只产出截图（写 docs/verification），不进默认门禁。
+    /visual-audit\.spec\.ts/,
+    // 反馈弹窗截图用独立 host/home（未配置态要在干净目录上成立），不进默认门禁。
+    /feedback-visual\.spec\.ts/,
   ],
   timeout: 60_000,
   fullyParallel: false,
@@ -32,6 +37,8 @@ export default defineConfig({
         `cp e2e/fixtures/v1-attempt.jsonl ` +
         `.e2e/sessions/feedfacefeedfacefeedfacefeedface.jsonl && ` +
         `MINIHNS_HOST_TOKEN=${HOST_TOKEN} MINIHNS_E2E_KEY=e2e-stub-key ` +
+        `MINIHNS_CONFIG_DIR=.e2e/config MINIHNS_HOME=.e2e/home ` +
+        `MINIHNS_FEEDBACK_API=http://127.0.0.1:19441 ` +
         `uv run --project .. minihns host --http --port ${HOST_PORT} --fixture e2e/fixtures/turns.json ` +
         `--allow-auto-approval --workspace .e2e/ws-default --session-dir .e2e/sessions`,
       url: `http://127.0.0.1:${HOST_PORT}/api/health`,
@@ -42,6 +49,13 @@ export default defineConfig({
       // 会话内切到非 mock provider 的 E2E：本机 OpenAI 兼容桩端点（固定回答「B 的回答」）。
       command: `node e2e/stub-openai.mjs 19431`,
       url: `http://127.0.0.1:19431/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
+      // 意见反馈建单的 E2E：本机 GitHub 桩，门禁不联网。
+      command: `node e2e/stub-github.mjs 19441`,
+      url: `http://127.0.0.1:19441/health`,
       reuseExistingServer: false,
       timeout: 30_000,
     },

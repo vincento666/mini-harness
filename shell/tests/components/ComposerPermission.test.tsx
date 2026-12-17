@@ -252,7 +252,7 @@ describe("composer 权限控件", () => {
     fireEvent.click(await screen.findByTestId("permission-select"));
     const full = screen.getAllByTestId("permission-option")[2]!;
     expect(full).toBeDisabled();
-    expect(full.getAttribute("title")).toContain("--allow-danger-full-access");
+    expect(full.getAttribute("title")).toContain("完全访问未开放");
   });
 
   it("模型与权限控件共用同一个 chip 形态", async () => {
@@ -266,7 +266,7 @@ describe("composer 权限控件", () => {
     const model = await screen.findByTestId("model-select");
     const permission = screen.getByTestId("permission-select");
     expect(permission.className).toBe(model.className);
-    expect(permission.className).toContain("h-7");
+    expect(permission.className).toContain("chip");
     expect(permission.className).not.toContain("border-");
     const icon = permission.querySelector("svg");
     expect(icon).toHaveAttribute("width", "16");

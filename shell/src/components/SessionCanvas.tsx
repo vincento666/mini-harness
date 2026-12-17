@@ -1,9 +1,16 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { deriveFileChanges } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
+import {
+  COLLAPSE_GRACE_MS,
+  collapseAction,
+  deriveInteractions,
+  segmentInteractions,
+  type InteractionView,
+} from "../core/interactions";
 import { derivePhase } from "../core/phases";
-import { groupCanvas } from "../core/groups";
+import { groupCanvas, stepKeyOf, type CanvasEntry, type StepGroupRow } from "../core/groups";
 import { visibleCanvas, type TranscriptRow } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
@@ -12,18 +19,17 @@ import ContextBanner from "./ContextBanner";
 import EventTimeline from "./EventTimeline";
 import FenceCard from "./FenceCard";
 import GoalBanner from "./GoalBanner";
+import InteractionGroup from "./InteractionGroup";
 import MarkdownText from "./MarkdownText";
 import MemoryBadge from "./MemoryBadge";
 import MessageActions from "./MessageActions";
 import ReasoningRow from "./ReasoningRow";
-import SessionHeader from "./SessionHeader";
+import StepGroup from "./StepGroup";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
 import TrajectoryView from "./TrajectoryView";
 import TurnGroup from "./TurnGroup";
 import TurnRoundDivider from "./TurnRoundDivider";
-
-type CanvasTab = "conversation" | "events" | "trajectory";
 
 function endLabel(reason: string | null, code: string | null): string {
   switch (reason) {
@@ -42,7 +48,6 @@ function endLabel(reason: string | null, code: string | null): string {
 
 export default function SessionCanvas() {
   const sessionId = useAppStore((state) => state.currentSessionId);
-  const sessions = useAppStore((state) => state.sessions);
   const projection = useAppStore((state) => state.projection);
   const baseline = useAppStore((state) => state.baseline);
   const connection = useAppStore((state) => state.connection);
@@ -57,12 +62,121 @@ export default function SessionCanvas() {
   const setReplaySpeed = useAppStore((state) => state.setReplaySpeed);
   const selectTool = useAppStore((state) => state.selectTool);
   const showCodes = useAppStore((state) => state.settings.display.showCodes);
-  const shownRecords = replay.active
-    ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
-    : projection.records;
-  const view = visibleCanvas({ ...projection, records: shownRecords }, baseline);
+  const shownRecords = useMemo(
+    () =>
+      replay.active
+        ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
+        : projection.records,
+    [replay.active, replay.cursor, projection.records],
+  );
+  const view = useMemo(
+    () => visibleCanvas({ ...projection, records: shownRecords }, baseline),
+    [projection, shownRecords, baseline],
+  );
+  const interactions = useMemo(
+    () => (view.source === "projection" ? deriveInteractions(shownRecords) : []),
+    [view.source, shownRecords],
+  );
   const [openTurns, setOpenTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
-  const entries = groupCanvas(view.rows, openTurns);
+  // 步骤折叠态：没记过就按默认走（正在执行的那一步展开），记过就是用户手动开合过。
+  const [openSteps, setOpenSteps] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map<string, boolean>(),
+  );
+  // 总标题的展开态：没记过就按默认走（进行中展开、结束态收起），记过就是用户手动开合过。
+  const [openInteractions, setOpenInteractions] = useState<ReadonlyMap<number, boolean>>(
+    () => new Map<number, boolean>(),
+  );
+  const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
+  const wasRunning = useRef<Map<number, boolean>>(new Map());
+  const collapseTimers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+  // 用户手动开合过的交互：自动折叠不再覆盖它，折叠状态在会话内保持。
+  const manualInteractions = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    const previous = wasRunning.current;
+    const next = new Map<number, boolean>();
+    const opened: number[] = [];
+    const kept: number[] = [];
+    const collapsed: number[] = [];
+    for (const item of interactions) {
+      next.set(item.index, item.running);
+      const pending = collapseTimers.current.get(item.index);
+      const action = collapseAction(
+        previous.get(item.index),
+        item.running,
+        pending !== undefined,
+        goal?.phase === "complete",
+      );
+      if (action === "open") {
+        if (pending !== undefined) clearTimeout(pending);
+        collapseTimers.current.delete(item.index);
+        // 新一轮开跑：上一次的手动定调作废，收口时仍按默认折叠。
+        manualInteractions.current.delete(item.index);
+        opened.push(item.index);
+      } else if (action === "defer") {
+        // 收口不当场折叠：先保持展开，500ms 后（或目标完成）再收起。
+        kept.push(item.index);
+        const handle = setTimeout(() => {
+          collapseTimers.current.delete(item.index);
+          if (manualInteractions.current.has(item.index)) return;
+          setOpenInteractions((current) => {
+            const updated = new Map(current);
+            updated.set(item.index, false);
+            return updated;
+          });
+        }, COLLAPSE_GRACE_MS);
+        collapseTimers.current.set(item.index, handle);
+      } else if (action === "collapse") {
+        collapsed.push(item.index);
+      }
+    }
+    wasRunning.current = next;
+    if (opened.length === 0 && kept.length === 0 && collapsed.length === 0) return;
+    setOpenInteractions((current) => {
+      const updated = new Map(current);
+      for (const index of opened) updated.delete(index);
+      // 手动收起过的不被 grace 重新撑开。
+      for (const index of kept) if (!updated.has(index)) updated.set(index, true);
+      for (const index of collapsed) updated.set(index, false);
+      return updated;
+    });
+  }, [interactions, goal]);
+  useEffect(() => {
+    const timers = collapseTimers.current;
+    return () => {
+      for (const handle of timers.values()) clearTimeout(handle);
+      timers.clear();
+    };
+  }, []);
+  const interactionOpen = (item: InteractionView): boolean =>
+    openInteractions.get(item.index) ?? item.running;
+  const toggleInteraction = (item: InteractionView) => {
+    // 运行中的开合只是「看一眼过程」，不算定调：收口时仍自动收起（UAT-B4）。
+    // 结束后的开合才是用户的选择，grace 定时器不再覆盖它。
+    if (!item.running) manualInteractions.current.add(item.index);
+    setOpenInteractions((current) => {
+      const next = new Map(current);
+      next.set(item.index, !(current.get(item.index) ?? item.running));
+      return next;
+    });
+  };
+  const entries = useMemo(
+    () => groupCanvas(view.rows, openTurns, openSteps),
+    [view.rows, openTurns, openSteps],
+  );
+  // 子行与步骤标题由各自的父容器渲染，不进交互分段。
+  const segments = useMemo(
+    () =>
+      segmentInteractions(
+        entries.filter(
+          (entry) =>
+            entry.kind !== "group-child" &&
+            entry.kind !== "step-child" &&
+            entry.kind !== "step-footer",
+        ),
+        interactions,
+      ),
+    [entries, interactions],
+  );
   const toggleTurn = (turn: number) => {
     setOpenTurns((current) => {
       const next = new Set(current);
@@ -71,39 +185,53 @@ export default function SessionCanvas() {
       return next;
     });
   };
+  const toggleStep = (row: StepGroupRow) => {
+    setOpenSteps((current) => {
+      const key = stepKeyOf(row);
+      const next = new Map(current);
+      next.set(key, !(current.get(key) ?? row.running));
+      return next;
+    });
+  };
   const changes = useMemo(() => deriveFileChanges(projection.records), [projection.records]);
   const fences = useMemo(() => deriveFences(projection.records), [projection.records]);
-  const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
-  const fencesByCall = new Map<string, typeof fences>();
-  const orphanFences: typeof fences = [];
-  for (const fence of fences) {
-    if (fence.callId === null) {
-      orphanFences.push(fence);
-      continue;
+  // 围栏归属与游离判定都只跟记录走：不随每秒时钟或 composer 状态重算。
+  const { fencesByCall, detachedFences } = useMemo(() => {
+    const byCall = new Map<string, typeof fences>();
+    const callIds = new Set<string>();
+    for (const record of projection.records) {
+      if (record.type === "tool/call" && typeof record.payload.tool_call_id === "string") {
+        callIds.add(record.payload.tool_call_id);
+      }
     }
-    const bucket = fencesByCall.get(fence.callId) ?? [];
-    bucket.push(fence);
-    fencesByCall.set(fence.callId, bucket);
-  }
-  const openFile = (path: string, line: number | null) => {
-    setActiveFile({ path, line });
-    openRightRail("file");
-  };
-  const knownCallIds = new Set(
-    projection.records.flatMap((record) =>
-      record.type === "tool/call" && typeof record.payload.tool_call_id === "string"
-        ? [record.payload.tool_call_id]
-        : [],
-    ),
-  );
-  // 只有「没有配对的工具卡」才算游离围栏；被轮折叠收起的过程行不是游离。
-  const detachedFences = fences.filter(
-    (fence) => fence.callId === null || !knownCallIds.has(fence.callId),
+    for (const fence of fences) {
+      if (fence.callId === null) continue;
+      const bucket = byCall.get(fence.callId) ?? [];
+      bucket.push(fence);
+      byCall.set(fence.callId, bucket);
+    }
+    // 只有「没有配对的工具卡」才算游离围栏；被轮折叠收起的过程行不是游离。
+    return {
+      fencesByCall: byCall,
+      detachedFences: fences.filter(
+        (fence) => fence.callId === null || !callIds.has(fence.callId),
+      ),
+    };
+  }, [fences, projection.records]);
+  const openFile = useCallback(
+    (path: string, line: number | null) => {
+      setActiveFile({ path, line });
+      openRightRail("file");
+    },
+    [setActiveFile, openRightRail],
   );
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
-  const phase = derivePhase(projection.records, decidedApprovals);
-  const session = sessions.find((item) => item.session_id === sessionId);
-  const [tab, setTab] = useState<CanvasTab>("conversation");
+  const phase = useMemo(
+    () => derivePhase(projection.records, decidedApprovals),
+    [projection.records, decidedApprovals],
+  );
+  const tab = useAppStore((state) => state.canvasTab);
+  const setTab = useAppStore((state) => state.setCanvasTab);
   const [focusSeq, setFocusSeq] = useState<number | null>(null);
 
   const jumpToEvent = (seq: number) => {
@@ -121,11 +249,21 @@ export default function SessionCanvas() {
     if (tab !== "trajectory" && replay.active) stopReplay();
   }, [tab, replay.active, stopReplay]);
 
+  const lastSessionId = useRef<string | null>(sessionId);
   useEffect(() => {
+    // 只在真的换会话时清：首帧的 effect 顺序会把 wasRunning 抹掉，害得收口当不成 defer。
+    if (lastSessionId.current === sessionId) return;
+    lastSessionId.current = sessionId;
     setOpenTurns(new Set<number>());
+    setOpenSteps(new Map<string, boolean>());
+    setOpenInteractions(new Map<number, boolean>());
+    wasRunning.current = new Map();
+    manualInteractions.current = new Set();
+    for (const handle of collapseTimers.current.values()) clearTimeout(handle);
+    collapseTimers.current.clear();
   }, [sessionId]);
 
-  const renderRow = (row: TranscriptRow, index: number): ReactNode =>
+  const renderRow = (row: TranscriptRow, index: number, live = false): ReactNode =>
     row.kind === "error" ? (
       <div
         key={`error-${row.seq}`}
@@ -143,10 +281,11 @@ export default function SessionCanvas() {
         running={row.running}
         seq={row.seq}
         nowMs={nowMs}
+        live={live}
       />
     ) : row.kind === "tool" ? (
       <Fragment key={`tool-${row.seq}`}>
-        <ToolRow card={row.card} diff={changes.byCall.get(row.card.callId)} />
+        <ToolRow card={row.card} diff={changes.byCall.get(row.card.callId)} live={live} />
         {(fencesByCall.get(row.card.callId) ?? []).map((fence) => (
           <FenceCard key={`fence-${fence.seq}`} fence={fence} showCode={showCodes} />
         ))}
@@ -178,62 +317,156 @@ export default function SessionCanvas() {
       <CompactionRow key={`compaction-${row.seq}`} row={row} />
     ) : row.kind === "context-error" ? (
       <ContextBanner key={`context-error-${row.seq}`} code={row.code} detail={row.detail} />
-    ) : row.kind === "turn-group" ? null : (
+    ) : row.kind === "turn-group" || row.kind === "step-group" ? null : (
       <div
         key={`message-${row.seq ?? index}`}
         data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
         data-role={row.role}
         data-seq={row.seq ?? ""}
-        className={`text-sm ${
-          row.role === "user" ? "rounded-xl bg-surface-raised px-4 py-2.5 text-fg" : "text-fg"
-        }`}
+        className={`msg-row ${row.role}`}
       >
-        <MarkdownText text={row.text} onOpenFile={openFile} />
-        {row.interrupted ? (
-          <span className="pl-2 text-xs text-amber-400">（被打断）</span>
-        ) : null}
+        {row.role === "user" ? (
+          <div className="bubble">
+            <MarkdownText text={row.text} onOpenFile={openFile} />
+            {row.interrupted ? (
+              <span className="pl-2 text-xs text-amber-400">（被打断）</span>
+            ) : null}
+          </div>
+        ) : (
+          <div className="msg-body">
+            <MarkdownText text={row.text} onOpenFile={openFile} />
+            {row.interrupted ? (
+              <span className="pl-2 text-xs text-amber-400">（被打断）</span>
+            ) : null}
+          </div>
+        )}
         <MessageActions text={row.text} seq={row.seq} onJump={jumpToEvent} />
       </div>
     );
 
-  // 子行按轮收集，统一放进该轮父行的展开体：消息与围栏保持原位，不随折叠移动。
+  // 每轮只有最新一个仍在执行的动作行带流光：更早的行保持静止。
+  const liveSeqByTurn = new Map<number, number>();
+  for (const entry of entries) {
+    if (entry.kind !== "group-child" && entry.kind !== "step-child") continue;
+    const row = entry.row;
+    const active =
+      (row.kind === "reasoning" && row.running) ||
+      (row.kind === "tool" && row.card.status === "running");
+    if (active) liveSeqByTurn.set(entry.turn, row.seq);
+  }
+  // 步骤的子行先按 (轮, 步) 收集：步骤标题排在它那一步的动作行之前。
+  const stepChildren = new Map<string, ReactNode[]>();
+  for (const entry of entries) {
+    if (entry.kind !== "step-child") continue;
+    const key = `${entry.turn}:${entry.step}`;
+    const bucket = stepChildren.get(key) ?? [];
+    bucket.push(renderRow(entry.row, 0, liveSeqByTurn.get(entry.turn) === entry.row.seq));
+    stepChildren.set(key, bucket);
+  }
+  // 轮的子行按条目顺序收集：步骤块与轮级行（消息、工件）保持时间顺序。
   const childrenByTurn = new Map<number, ReactNode[]>();
-  const canvasRows = entries.map((entry, index) => {
+  for (const entry of entries) {
     if (entry.kind === "group-child") {
       const bucket = childrenByTurn.get(entry.turn) ?? [];
-      bucket.push(renderRow(entry.row, index));
+      bucket.push(renderRow(entry.row, 0, liveSeqByTurn.get(entry.turn) === entry.row.seq));
       childrenByTurn.set(entry.turn, bucket);
-      return null;
+    } else if (entry.kind === "step-footer") {
+      const bucket = childrenByTurn.get(entry.turn) ?? [];
+      bucket.push(
+        <StepGroup
+          key={`step-group-${entry.view.seq}`}
+          view={entry.view}
+          open={entry.open}
+          onToggle={() => toggleStep(entry.view)}
+        >
+          {stepChildren.get(`${entry.turn}:${entry.view.step}`) ?? null}
+        </StepGroup>,
+      );
+      childrenByTurn.set(entry.turn, bucket);
+    }
+  }
+  // step 收起时只留正在跑的那一行：按轮取最新一个未完成动作。
+  const previewByTurn = new Map<number, TranscriptRow>();
+  let previewTurn: number | null = null;
+  for (const row of view.rows) {
+    if (row.kind === "turn-group") {
+      previewTurn = row.turn;
+      continue;
+    }
+    if (previewTurn === null) continue;
+    const active =
+      (row.kind === "reasoning" && row.running) ||
+      (row.kind === "tool" && row.card.status === "running");
+    if (active) previewByTurn.set(previewTurn, row);
+  }
+
+  const nodes = new Map<CanvasEntry, ReactNode>();
+  entries.forEach((entry, index) => {
+    if (
+      entry.kind === "group-child" ||
+      entry.kind === "step-child" ||
+      entry.kind === "step-footer"
+    ) {
+      return;
     }
     if (entry.kind === "group-footer") {
-      return (
+      const preview = entry.open ? undefined : previewByTurn.get(entry.view.turn);
+      nodes.set(
+        entry,
         <TurnGroup
           key={`turn-group-${entry.view.seq}`}
           view={entry.view}
           open={entry.open}
           phase={phase}
           nowMs={nowMs}
+          preview={preview === undefined ? undefined : renderRow(preview, index, true)}
           onToggle={() => toggleTurn(entry.view.turn)}
         >
           {childrenByTurn.get(entry.view.turn) ?? null}
-        </TurnGroup>
+        </TurnGroup>,
+      );
+      return;
+    }
+    nodes.set(entry, renderRow(entry.row, index));
+  });
+
+  // 交互的触发行与最终总结正文留在总标题外面，其余执行内容收进总标题。
+  const canvasRows = segments.flatMap((segment) => {
+    const rows: ReactNode[] = segment.before.map((entry) => nodes.get(entry));
+    if (segment.view !== null) {
+      const item = segment.view;
+      rows.push(
+        <InteractionGroup
+          key={`interaction-${item.index}`}
+          view={item}
+          open={interactionOpen(item)}
+          nowMs={nowMs}
+          onToggle={() => toggleInteraction(item)}
+        >
+          {segment.body.map((entry) => nodes.get(entry))}
+        </InteractionGroup>,
       );
     }
-    return renderRow(entry.row, index);
+    for (const entry of segment.after) rows.push(nodes.get(entry));
+    if (segment.status !== null) {
+      rows.push(
+        <p
+          key={`interaction-status-${segment.view?.index ?? 0}`}
+          data-testid="interaction-status"
+          className="interaction-status"
+        >
+          {segment.status}
+        </p>,
+      );
+    }
+    return rows;
   });
 
   return (
-    <div data-testid="session-canvas" data-session-id={sessionId ?? ""} className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <SessionHeader
-          session={session ?? null}
-          records={projection.records}
-          decidedApprovals={decidedApprovals}
-        />
-        <div className="flex items-center gap-2">
-          <MemoryBadge records={shownRecords} />
-          <SubagentDirectory />
-        </div>
+    <div data-testid="session-canvas" data-session-id={sessionId ?? ""}>
+      <div className="canvas-badges">
+        <MemoryBadge records={shownRecords} />
+        <SubagentDirectory />
       </div>
 
       {connection.status === "reconnecting" ? (
@@ -258,42 +491,6 @@ export default function SessionCanvas() {
         </p>
       ) : null}
 
-      <div role="tablist" className="flex gap-1 border-b border-neutral-800 pb-1">
-        <button
-          data-testid="view-conversation"
-          data-active={tab === "conversation"}
-          type="button"
-          className={`rounded px-2 py-1 text-xs ${
-            tab === "conversation" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
-          }`}
-          onClick={() => setTab("conversation")}
-        >
-          对话
-        </button>
-        <button
-          data-testid="view-events"
-          data-active={tab === "events"}
-          type="button"
-          className={`rounded px-2 py-1 text-xs ${
-            tab === "events" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
-          }`}
-          onClick={() => setTab("events")}
-        >
-          事件
-        </button>
-        <button
-          data-testid="view-trajectory"
-          data-active={tab === "trajectory"}
-          type="button"
-          className={`rounded px-2 py-1 text-xs ${
-            tab === "trajectory" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
-          }`}
-          onClick={() => setTab("trajectory")}
-        >
-          轨迹
-        </button>
-      </div>
-
       {tab === "events" ? (
         <EventTimeline records={projection.records} focusSeq={focusSeq} />
       ) : null}
@@ -308,7 +505,7 @@ export default function SessionCanvas() {
               <button
                 data-testid="replay-stop"
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300"
+                className="rounded border border-line-strong px-2 py-0.5 text-neutral-300"
                 onClick={() => stopReplay()}
               >
                 停止
@@ -317,7 +514,7 @@ export default function SessionCanvas() {
               <button
                 data-testid="replay-start"
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300 disabled:opacity-40"
+                className="rounded border border-line-strong px-2 py-0.5 text-neutral-300 disabled:opacity-40"
                 disabled={projection.records.length === 0}
                 onClick={() => startReplay()}
               >
@@ -331,7 +528,7 @@ export default function SessionCanvas() {
                 data-active={replay.speed === speed}
                 type="button"
                 className={`rounded px-2 py-0.5 ${
-                  replay.speed === speed ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+                  replay.speed === speed ? "bg-neutral-800 text-fg" : "text-neutral-500"
                 }`}
                 onClick={() => setReplaySpeed(speed)}
               >
@@ -352,7 +549,7 @@ export default function SessionCanvas() {
         </p>
       ) : null}
 
-      {tab === "conversation" ? canvasRows : null}
+      {tab === "conversation" ? <div className="messages">{canvasRows}</div> : null}
 
       {tab === "conversation"
         ? detachedFences.map((fence) => (
@@ -383,7 +580,7 @@ export default function SessionCanvas() {
               key={`pending-${message.id}`}
               data-testid="pending-message"
               data-queued={message.queued}
-              className="flex items-center gap-2 rounded bg-neutral-900 px-3 py-2 text-sm text-neutral-200"
+              className="flex items-center gap-2 rounded bg-surface-raised px-3 py-2 text-sm text-neutral-200"
             >
               <span>{message.content}</span>
               {message.queued ? (

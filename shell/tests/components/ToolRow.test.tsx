@@ -41,9 +41,19 @@ describe("ToolRow", () => {
     render(<ToolRow card={card({ status: "running", resultText: null })} />);
     const title = screen.getByTestId("tool-row-title");
     expect(title.textContent).toBe("正在运行命令 · bash · ls");
-    expect(title.className).toContain("status-shimmer");
+    // 流光只落在相位词上：后面的命令内容（工具名与参数）不跟着扫光。
+    expect(title.className).not.toContain("status-shimmer");
+    expect(title.querySelector(".status-shimmer")?.textContent).toBe("正在运行命令");
     expect(screen.getByTestId("tool-row")).toHaveAttribute("data-name", "bash");
     expect(screen.getByTestId("tool-row-icon").className).toContain("icon-sweep");
+  });
+
+  it("不是最新的执行行不带流光，箭头等图标也保持静止", () => {
+    render(<ToolRow card={card({ status: "running", resultText: null })} live={false} />);
+    const title = screen.getByTestId("tool-row-title");
+    expect(title.textContent).toBe("正在运行命令 · bash · ls");
+    expect(title.querySelector(".status-shimmer")).toBeNull();
+    expect(screen.getByTestId("tool-row-icon").className).not.toContain("icon-sweep");
   });
 
   it("定稿标题是结束态标签 · 工具名，参数进展开体", () => {

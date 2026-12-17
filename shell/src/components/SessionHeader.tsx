@@ -16,18 +16,11 @@ const SANDBOX_LABEL: Record<string, string> = {
   "danger-full-access": "完全访问",
 };
 
-const TONE_STYLE: Record<SessionTone, string> = {
-  pending: "border-amber-500/40 text-amber-400",
-  running: "border-sky-500/40 text-sky-400",
-  idle: "border-neutral-700 text-neutral-400",
-  ended: "border-neutral-800 text-neutral-500",
-};
-
-const DOT_STYLE: Record<SessionTone, string> = {
-  pending: "bg-amber-400",
-  running: "bg-sky-400",
-  idle: "bg-neutral-500",
-  ended: "bg-neutral-700",
+const TONE_CLASS: Record<SessionTone, string> = {
+  pending: "pending",
+  running: "running",
+  idle: "idle",
+  ended: "ended",
 };
 
 interface Props {
@@ -43,68 +36,60 @@ function value(input: string | null): string {
 export default function SessionHeader({ session, records, decidedApprovals }: Props) {
   const view = deriveSessionHeader(records, session, decidedApprovals);
   return (
-    <div
-      data-testid="session-header"
-      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs"
-    >
-      <p
-        data-testid="canvas-current"
-        title={view.title}
-        className="min-w-0 max-w-[16rem] truncate text-neutral-200"
-      >
+    <div data-testid="session-header" className="session-head">
+      <div data-testid="canvas-current" title={view.title} className="session-title">
         {view.title}
-      </p>
-      <span
-        data-testid="session-header-id"
-        title={session?.session_id ?? view.shortId}
-        className="shrink-0 font-mono text-neutral-500"
-      >
-        {value(view.shortId)}
-      </span>
-      <span
-        data-testid="session-header-workspace"
-        title={view.workspace ?? "宿主默认目录"}
-        className="min-w-0 max-w-[16rem] truncate text-neutral-500"
-      >
-        {view.workspace ?? "宿主默认目录"}
-      </span>
-      <span data-testid="session-header-model" className="shrink-0 text-neutral-500">
-        {value(view.model)}
-      </span>
-      <span
-        data-testid="session-header-approval"
-        title={`approval=${view.approval ?? ""}`}
-        className="shrink-0 text-neutral-500"
-      >
-        {view.approval === null ? "—" : (APPROVAL_LABEL[view.approval] ?? view.approval)}
-      </span>
-      <span
-        data-testid="session-header-sandbox"
-        title={`sandbox=${view.sandbox ?? ""}`}
-        className="shrink-0 text-neutral-500"
-      >
-        {view.sandbox === null ? "—" : (SANDBOX_LABEL[view.sandbox] ?? view.sandbox)}
-      </span>
-      {view.sandbox === "danger-full-access" ? (
-        <span
-          data-testid="session-header-danger"
-          className="shrink-0 rounded border border-red-500/40 px-1 text-red-400"
-        >
-          完全访问
+      </div>
+      <div data-testid="session-header-meta" className="session-meta">
+        <span title={view.workspace ?? "默认目录"} data-meta-keep="">
+          <code
+            data-testid="session-header-workspace"
+            title={view.workspace ?? "默认目录"}
+          >
+            {view.workspace ?? "默认目录"}
+          </code>
         </span>
-      ) : null}
+        <span data-meta-extra="" data-testid="session-header-id" title={session?.session_id ?? view.shortId}>
+          <code>{value(view.shortId)}</code>
+        </span>
+        <span data-meta-extra="" data-testid="session-header-model">{value(view.model)}</span>
+        <span data-meta-extra="" title={`approval=${view.approval ?? ""}`}>
+          审批{" "}
+          <span
+            data-testid="session-header-approval"
+            title={`approval=${view.approval ?? ""}`}
+          >
+            {view.approval === null ? "—" : (APPROVAL_LABEL[view.approval] ?? view.approval)}
+          </span>
+        </span>
+        <span data-meta-extra="" title={`sandbox=${view.sandbox ?? ""}`}>
+          沙箱{" "}
+          <span
+            data-testid="session-header-sandbox"
+            title={`sandbox=${view.sandbox ?? ""}`}
+          >
+            {view.sandbox === null ? "—" : (SANDBOX_LABEL[view.sandbox] ?? view.sandbox)}
+          </span>
+        </span>
+        {view.sandbox === "danger-full-access" ? (
+          <span
+            data-testid="session-header-danger"
+            className="chip-soft danger"
+          >
+            完全访问
+          </span>
+        ) : null}
+      </div>
       <span
         data-testid="session-header-status"
         data-tone={view.badge.tone}
         title={view.badge.detail ?? view.badge.label}
-        className={`flex shrink-0 items-center gap-1 rounded border px-1 ${
-          TONE_STYLE[view.badge.tone]
-        }`}
+        className={`status ${TONE_CLASS[view.badge.tone]}`}
       >
         <span
           data-testid="session-header-status-dot"
           aria-hidden="true"
-          className={`h-1.5 w-1.5 rounded-full ${DOT_STYLE[view.badge.tone]}`}
+          className="dot"
         />
         {view.badge.label}
       </span>
