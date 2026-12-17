@@ -63,7 +63,9 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [flat, setFlat] = useState(false);
+  /** 会话排列：按分组（工作区）或平铺；切换视图从弹层菜单选。 */
+  const [view, setView] = useState<"grouped" | "flat">("grouped");
+  const [viewMenu, setViewMenu] = useState<DOMRect | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [confirming, setConfirming] = useState<string | null>(null);
   const [limits, setLimits] = useState<Record<string, number>>({});
@@ -221,9 +223,48 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             label="分组视图"
             icon="folder"
             testId="group-view-toggle"
-            pressed={flat}
-            onClick={() => setFlat((value) => !value)}
+            haspopup="menu"
+            expanded={viewMenu !== null}
+            pressed={view === "flat"}
+            onClick={(event) => {
+              const anchor = event.currentTarget.getBoundingClientRect();
+              setViewMenu((current) => (current === null ? anchor : null));
+            }}
           />
+          {viewMenu === null ? null : (
+            <Popover
+              anchor={viewMenu}
+              testId="view-menu"
+              onClose={() => setViewMenu(null)}
+            >
+              <button
+                role="menuitemradio"
+                aria-checked={view === "grouped"}
+                data-testid="view-mode-grouped"
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setView("grouped");
+                  setViewMenu(null);
+                }}
+              >
+                按分组排列
+              </button>
+              <button
+                role="menuitemradio"
+                aria-checked={view === "flat"}
+                data-testid="view-mode-flat"
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setView("flat");
+                  setViewMenu(null);
+                }}
+              >
+                平铺（不分组）
+              </button>
+            </Popover>
+          )}
         </span>
       </div>
 
@@ -260,7 +301,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
         </p>
       ) : null}
 
-      <div className={`session-groups${flat ? " is-flat" : ""}`}>
+      <div className={`session-groups${view === "flat" ? " is-flat" : ""}`}>
         {filtered.map((group) => {
           const ungrouped = group.key === "ungrouped";
           const isCollapsed = !ungrouped && collapsed.has(group.key);

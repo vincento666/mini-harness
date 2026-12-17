@@ -26,3 +26,8 @@ contextBridge.exposeInMainWorld('minihnsUpdater', {
     return () => ipcRenderer.removeListener('updater:state', handler)
   },
 })
+
+/** 原生目录选择器：壳里「新建分组」用它挑项目目录，浏览器打开时没有这个桥。 */
+contextBridge.exposeInMainWorld('minihnsDesktop', {
+  pickDirectory: () => ipcRenderer.invoke('dialog:pick-directory'),
+})

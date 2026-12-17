@@ -153,6 +153,14 @@ function wireIpc() {
   ipcMain.handle('updater:state', () => updater?.snapshot() ?? null)
   ipcMain.handle('updater:check', () => updater?.check() ?? null)
   ipcMain.handle('updater:download', () => updater?.download() ?? false)
+  // 原生目录选择器：新建分组/工作区用它挑目录，取消返回 null。
+  ipcMain.handle('dialog:pick-directory', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: '选择项目目录',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    return canceled || filePaths.length === 0 ? null : filePaths[0]
+  })
   ipcMain.handle('updater:install', async () => {
     if (updater === null) return false
     const state = updater.snapshot()
