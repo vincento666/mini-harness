@@ -2721,6 +2721,34 @@ a {
   border-top: 0.5px solid var(--border-l1);
 }
 
+/* 技能页：一行技能 = 勾选框 + 名字/来源/描述；来源是等宽长路径，靠 ellipsis 收。 */
+.settings-skills {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.skill-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.skill-row input {
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+
+.skill-row-text {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+}
+
+
 @media (max-width: 719px) {
   .settings-dialog {
     width: calc(100vw - 24px);
