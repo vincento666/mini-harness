@@ -3,7 +3,12 @@
  * token 只经请求发给宿主：这里不写 localStorage、不回显、不拼进 URL。
  */
 import { useState, type FormEvent } from "react";
-import { PROVIDER_PRESETS, presetByKey } from "../core/provider-presets";
+import {
+  PROVIDER_PRESETS,
+  presetByKey,
+  presetVision,
+  providerVision,
+} from "../core/provider-presets";
 import type { ProviderInput, ProviderView } from "../runtime/types";
 import { useAppStore } from "../stores/app";
 import Icon from "./icons";
@@ -44,6 +49,7 @@ export default function ProviderForm({
   const saveProvider = useAppStore((state) => state.saveProvider);
   const fetchProviderModels = useAppStore((state) => state.fetchProviderModels);
   const useProvider = useAppStore((state) => state.useProvider);
+  const savedVision = useAppStore((state) => state.settings.providerVision);
 
   const [mode, setMode] = useState<Mode>(provider?.mode ?? "preset");
   const [presetKey, setPresetKey] = useState(
@@ -53,6 +59,12 @@ export default function ProviderForm({
   const [model, setModel] = useState(provider?.model ?? "");
   const [token, setToken] = useState("");
   const [proxy, setProxy] = useState(provider?.proxy ?? "");
+  // 视觉默认按模型能力给（预设各有默认值），编辑已有 provider 时优先读已保存的勾选。
+  const [vision, setVision] = useState(() =>
+    provider === undefined
+      ? presetVision(PROVIDER_PRESETS[0]!.key)
+      : providerVision(provider, savedVision),
+  );
   const [hostToken, setHostToken] = useState("");
   const [advanced, setAdvanced] = useState(false);
   const [stage, setStage] = useState<"form" | "models">("form");
@@ -75,6 +87,8 @@ export default function ProviderForm({
     setToken("");
     setBaseUrl("");
     setModel("");
+    // 自定义端点不知道能力，默认关；切回预设跟随预设默认。
+    setVision(next === "preset" ? presetVision(presetKey) : false);
   }
 
   function inputWith(modelName: string): ProviderInput {
@@ -86,6 +100,7 @@ export default function ProviderForm({
         model: modelName === "" ? undefined : modelName,
         token: token.trim() === "" ? undefined : token.trim(),
         proxy: proxy.trim() === "" ? undefined : proxy.trim(),
+        vision,
       };
     }
     return {
@@ -95,6 +110,7 @@ export default function ProviderForm({
       model: modelName,
       token: token.trim() === "" ? undefined : token.trim(),
       proxy: proxy.trim() === "" ? undefined : proxy.trim(),
+      vision,
     };
   }
 
@@ -264,6 +280,8 @@ export default function ProviderForm({
                 setPresetKey(event.target.value);
                 // 换预设等于换端点：上一个预设的 token 不能留在输入框里。
                 setToken("");
+                // 视觉默认跟着预设的模型能力走，人还可以再改。
+                setVision(presetVision(event.target.value));
                 setError(null);
               }}
             >
@@ -326,6 +344,22 @@ export default function ProviderForm({
           </label>
         </>
       )}
+
+      <label className="flex items-start gap-2 text-xs text-fg-secondary">
+        <input
+          data-testid="provider-vision"
+          type="checkbox"
+          checked={vision}
+          className="mt-0.5"
+          onChange={(event) => setVision(event.target.checked)}
+        />
+        <span>
+          视觉（可发送图片附件）
+          <span className="block text-fg-muted">
+            模型需支持图片输入；未勾选时添加图片会被拦截。
+          </span>
+        </span>
+      </label>
 
       {onHostToken === undefined ? null : (
         <label className="block space-y-1">

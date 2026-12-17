@@ -147,6 +147,97 @@ describe("provider 与新建会话的接线", () => {
     expect(useAppStore.getState().createError).toContain("还没有配置模型服务");
     expect(useAppStore.getState().createError).not.toContain("fixture");
   });
+
+  function providerBody(vision: boolean): Record<string, unknown> {
+    return {
+      id: "p-1",
+      mode: "preset",
+      preset: "openai",
+      provider: "openai",
+      base_url: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      proxy: "",
+      has_token: true,
+      default: true,
+      vision,
+    };
+  }
+
+  it("旧宿主不认 vision：去掉字段重发，勾选仍记在壳侧设置", async () => {
+    const payloads: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/providers") && init?.method === "POST") {
+          payloads.push(String(init.body));
+          if (payloads.length === 1) {
+            return new Response(
+              JSON.stringify({
+                error: { code: "INVALID_ARGUMENT", detail: "请求体里有不认识的字段：vision" },
+              }),
+              { status: 400, headers: { "Content-Type": "application/json" } },
+            );
+          }
+          return new Response(
+            JSON.stringify({ provider: providerBody(false), default_provider_id: "p-1" }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({ providers: [providerBody(false)], default_provider_id: "p-1" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+    useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS) });
+
+    const saved = await useAppStore.getState().saveProvider({
+      mode: "preset",
+      preset: "openai",
+      token: "sk-abc",
+      vision: true,
+    });
+
+    expect(saved?.id).toBe("p-1");
+    expect(payloads).toHaveLength(2);
+    expect(JSON.parse(payloads[0]!)).toMatchObject({ vision: true });
+    expect(JSON.parse(payloads[1]!)).not.toHaveProperty("vision");
+    expect(useAppStore.getState().settings.providerVision).toEqual({ "p-1": true });
+  });
+
+  it("宿主认 vision 时只发一次，勾选随 provider 保存", async () => {
+    const payloads: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/providers") && init?.method === "POST") {
+          payloads.push(String(init.body));
+          return new Response(
+            JSON.stringify({ provider: providerBody(true), default_provider_id: "p-1" }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({ providers: [providerBody(true)], default_provider_id: "p-1" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+    useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS) });
+
+    const saved = await useAppStore.getState().saveProvider({
+      mode: "preset",
+      preset: "openai",
+      token: "sk-abc",
+      vision: true,
+    });
+
+    expect(saved?.vision).toBe(true);
+    expect(payloads).toHaveLength(1);
+    expect(useAppStore.getState().settings.providerVision).toEqual({ "p-1": true });
+  });
 });
 
 describe("会话标题由宿主模型总结", () => {

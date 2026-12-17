@@ -45,6 +45,7 @@ import {
   requestSendMessage,
   requestSwitchModel,
   requestSwitchPermission,
+  requestUploadAttachment,
   saveProvider as saveProviderRequest,
   setProviderDefault,
   type SwitchModelResponse,
@@ -89,6 +90,28 @@ const initialReplay: ReplayState = { active: false, cursor: null, speed: 1 };
 function messageOf(error: unknown): string {
   if (error instanceof ApiError) return `${error.code}: ${error.detail}`;
   return "请求失败";
+}
+
+/**
+ * 保存 provider：内核还没加 `vision` 字段时宿主会按「不认识的字段」400 拒收。
+ * 这种情形去掉该字段重发一次——勾选已经记在壳侧设置里，不能因此整条保存失败。
+ */
+async function saveProviderCompat(
+  input: ProviderInput,
+): Promise<Awaited<ReturnType<typeof saveProviderRequest>>> {
+  try {
+    return await saveProviderRequest(input);
+  } catch (error) {
+    const rejectedVision =
+      input.vision !== undefined &&
+      error instanceof ApiError &&
+      error.code === "INVALID_ARGUMENT" &&
+      error.detail.includes("vision");
+    if (!rejectedVision) throw error;
+    const rest: ProviderInput = { ...input };
+    delete rest.vision;
+    return saveProviderRequest(rest);
+  }
 }
 
 /** 同一时刻只有一条会话连接；换会话或关闭时先中断旧连接。 */
@@ -295,7 +318,12 @@ interface AppState {
   selectSession: (sessionId: string | null) => void;
   createSession: (body: CreateSessionBody) => Promise<boolean>;
   deleteSession: (sessionId: string) => Promise<boolean>;
-  sendMessage: (content: string) => Promise<SendResult>;
+  sendMessage: (content: string, attachmentIds?: readonly string[]) => Promise<SendResult>;
+  /** 上传单个附件：成功给宿主侧 id，失败把原因交回 composer（不退回本地标记）。 */
+  uploadAttachment: (
+    sessionId: string,
+    file: File,
+  ) => Promise<{ id: string } | { error: string }>;
   /** 首条消息之后让宿主总结标题；失败静默，保留派生标题。 */
   generateSessionTitle: (sessionId: string) => Promise<void>;
   setFollowing: (following: boolean) => void;
@@ -733,8 +761,16 @@ export const useAppStore = create<AppState>((set, get) => {
   async saveProvider(input) {
     set({ providersError: null });
     try {
-      const saved = await saveProviderRequest(input);
+      const saved = await saveProviderCompat(input);
       await get().loadProviders();
+      // 视觉勾选随 provider 走：宿主认这个字段就落宿主；旧宿主拒收时仍记在壳侧设置里。
+      if (input.vision !== undefined) {
+        const settings = get().settings;
+        get().updateSettings({
+          ...settings,
+          providerVision: { ...(settings.providerVision ?? {}), [saved.provider.id]: input.vision },
+        });
+      }
       // 第一条 provider 自动成为默认：把 id 记进设置，新建会话就引用它。
       const settings = get().settings;
       if (settings.default_provider_id === undefined && saved.default_provider_id !== null) {
@@ -1002,18 +1038,24 @@ export const useAppStore = create<AppState>((set, get) => {
     }
   },
 
-  async sendMessage(content) {
+  async sendMessage(content, attachmentIds) {
     const trimmed = content.trim();
+    const ids = attachmentIds ?? [];
     const sessionId = get().currentSessionId;
-    if (trimmed === "" || sessionId === null) return "no-session";
+    // 纯附件消息合法：content 空但有附件 id 就照发。
+    if (sessionId === null || (trimmed === "" && ids.length === 0)) return "no-session";
     set({ composerError: null });
     const baselineSeq = get().projection.lastSeq;
     // 首条消息之后让宿主另发一次模型请求总结标题；已有轮次的会话不再打扰模型。
     const known = get().sessions.find((entry) => entry.session_id === sessionId);
     const firstMessage = known === undefined || known.turns === 0;
     try {
-      const accepted = await requestSendMessage(sessionId, trimmed);
+      const accepted = await requestSendMessage(sessionId, trimmed, ids);
       set((state) => {
+        // 纯附件消息没有正文：不造空气泡，只把视口推到最新。
+        if (trimmed === "") {
+          return { anchorRequest: state.anchorRequest + 1 };
+        }
         // 快速一轮可能在 POST 返回前就已落盘 durable user/message；append 后立刻收口一次，
         // 否则乐观气泡会一直留到下一次事件或刷新。
         const pending = reconcilePending(
@@ -1053,6 +1095,19 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       set({ composerError: messageOf(error) });
       return "error";
+    }
+  },
+
+  async uploadAttachment(sessionId, file) {
+    try {
+      return { id: await requestUploadAttachment(sessionId, file) };
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return { error: "访问令牌失效，请重新输入" };
+      }
+      return { error: messageOf(error) };
     }
   },
 

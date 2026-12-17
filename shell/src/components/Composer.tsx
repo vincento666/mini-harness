@@ -1,4 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  extensionOf,
+  formatBytes,
+  MAX_ATTACHMENTS,
+  prepareAttachment,
+  type AttachmentKind,
+} from "../core/attachments";
 import { modelOptions, providerOptions } from "../core/model-menu";
 import {
   currentPermission,
@@ -9,6 +16,7 @@ import {
 } from "../core/permission";
 import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { sessionProgress } from "../core/phases";
+import { providerVision } from "../core/provider-presets";
 import { currentSelection } from "../core/session-view";
 import { normalizePath, PRESET_AXES, type Preset } from "../core/workspaces";
 import { desktopBridge } from "../runtime/desktop";
@@ -32,11 +40,32 @@ function baseNameOf(path: string): string {
   return path.split("/").filter((segment) => segment !== "").at(-1) ?? path;
 }
 
+/** composer 里一条附件：本地校验/压缩通过就进列表，上传在发送时做。 */
+interface ComposerAttachment {
+  localId: string;
+  file: File;
+  /** 展示名：保留原始（可能是中文）文件名；上传头里用 ASCII 安全名。 */
+  displayName: string;
+  kind: AttachmentKind;
+  size: number;
+  status: "ready" | "uploading" | "failed";
+  /** 已上传成功的宿主 id：重试时不再重复上传。 */
+  remoteId?: string;
+  error?: string;
+}
+
+/** tag 第一行是文件名，第二行是「PNG · 6.2 KB」这类类型与大小。 */
+function attachmentMeta(item: ComposerAttachment): string {
+  const ext = extensionOf(item.file.name);
+  return `${ext === "" ? "FILE" : ext.toUpperCase()} · ${formatBytes(item.size)}`;
+}
+
 export default function Composer() {
   const currentSessionId = useAppStore((state) => state.currentSessionId);
   const sessions = useAppStore((state) => state.sessions);
   const createSessionInWorkspace = useAppStore((state) => state.createSessionInWorkspace);
   const sendMessage = useAppStore((state) => state.sendMessage);
+  const uploadAttachment = useAppStore((state) => state.uploadAttachment);
   const runCommand = useAppStore((state) => state.runCommand);
   const cancelTurn = useAppStore((state) => state.cancelTurn);
   const loadCommands = useAppStore((state) => state.loadCommands);
@@ -85,7 +114,10 @@ export default function Composer() {
   } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmChecked, setConfirmChecked] = useState(false);
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const nextAttachmentId = useRef(1);
   const fileRef = useRef<HTMLInputElement>(null);
   const modelOpen = menu?.kind === "model";
   const permissionOpen = menu?.kind === "permission";
@@ -158,6 +190,14 @@ export default function Composer() {
       : shownModel.model === null
         ? shownModel.provider
         : `${shownModel.provider}/${shownModel.model}`;
+  // 视觉开关跟当前会话的 provider 走；会话还没建时看默认 provider。
+  const visionProvider =
+    providers.find((item) => item.provider === shownModel?.provider) ??
+    providers.find((item) => item.id === settings.default_provider_id) ??
+    providers.find((item) => item.default) ??
+    null;
+  const visionEnabled =
+    visionProvider === null ? false : providerVision(visionProvider, settings.providerVision);
   const options = useMemo(
     () => [...providerOptions(providers), ...modelOptions(settings.profiles)],
     [providers, settings.profiles],
@@ -285,18 +325,121 @@ export default function Composer() {
     inputRef.current?.focus();
   }
 
+  /** 选文件与拖拽共用：本地先校验/压缩，不通过就只给提示、不进 tag 行。 */
+  async function addFiles(files: readonly File[]) {
+    if (files.length === 0) return;
+    setAttachmentNotice(null);
+    const accepted: ComposerAttachment[] = [];
+    const problems: string[] = [];
+    const remaining = MAX_ATTACHMENTS - attachments.length;
+    if (remaining <= 0) {
+      setAttachmentNotice(`最多 ${MAX_ATTACHMENTS} 个附件，请先移除一个再添加`);
+      return;
+    }
+    if (files.length > remaining) {
+      problems.push(`最多 ${MAX_ATTACHMENTS} 个附件，已忽略 ${files.length - remaining} 个`);
+    }
+    for (const file of files.slice(0, remaining)) {
+      const displayName = file.name;
+      const prepared = await prepareAttachment(file, { vision: visionEnabled });
+      if (!prepared.ok) {
+        problems.push(prepared.message);
+        continue;
+      }
+      accepted.push({
+        localId: `a${nextAttachmentId.current++}`,
+        file: prepared.attachment.file,
+        displayName,
+        kind: prepared.attachment.kind,
+        size: prepared.attachment.size,
+        status: "ready",
+      });
+    }
+    if (accepted.length > 0) setAttachments((current) => [...current, ...accepted]);
+    if (problems.length > 0) setAttachmentNotice(problems.join("；"));
+  }
+
+  function removeAttachment(localId: string) {
+    setAttachments((current) => current.filter((item) => item.localId !== localId));
+    setAttachmentNotice(null);
+  }
+
+  /** 发送前把没传过的附件逐个上传；任一失败就整体不发送（fail-loud）。 */
+  async function uploadAll(sessionId: string): Promise<string[] | null> {
+    setAttachmentNotice(null);
+    const ids: string[] = [];
+    const failures: string[] = [];
+    for (const item of attachments) {
+      if (item.remoteId !== undefined) {
+        ids.push(item.remoteId);
+        continue;
+      }
+      setAttachments((current) =>
+        current.map((entry) =>
+          entry.localId === item.localId ? { ...entry, status: "uploading" } : entry,
+        ),
+      );
+      const result = await uploadAttachment(sessionId, item.file);
+      if ("error" in result) {
+        failures.push(`${item.file.name}：${result.error}`);
+        setAttachments((current) =>
+          current.map((entry) =>
+            entry.localId === item.localId
+              ? { ...entry, status: "failed", error: result.error }
+              : entry,
+          ),
+        );
+        continue;
+      }
+      ids.push(result.id);
+      setAttachments((current) =>
+        current.map((entry) =>
+          entry.localId === item.localId
+            ? { ...entry, status: "ready", remoteId: result.id, error: undefined }
+            : entry,
+        ),
+      );
+    }
+    if (failures.length > 0) {
+      // 不退回「仅本地标记」：消息不发，附件留在输入框里等重试或移除。
+      setAttachmentNotice(`附件上传失败：${failures.join("；")}`);
+      return null;
+    }
+    return ids;
+  }
+
   async function submit() {
     const text = value.trim();
     setAtDismissed(true);
-    if (text === "" || readonly) return;
+    if (readonly) return;
+    // 纯附件消息合法（内核 content 可为空），但什么都没有就不发。
+    if (text === "" && attachments.length === 0) return;
+    if (attachments.length > 0 && text.startsWith("/")) {
+      setAttachmentNotice("命令消息不支持附件，请先移除附件");
+      return;
+    }
     // 门户占位：没有会话时回车先建一个（走「新建会话」同一条链路），再把这条消息发出去。
     if (currentSessionId === null) {
       if (text.startsWith("/")) return;
-      // 门户里选的工作区就是这条新会话的落点。
-      const created = await createSessionInWorkspace(selectedWorkspaceId, text);
+      // 带附件时不把正文当首条消息交给建会话：先建会话，再上传、再发。
+      const created = await createSessionInWorkspace(
+        selectedWorkspaceId,
+        attachments.length === 0 ? text : undefined,
+      );
       if (!created) return;
-      const result = await useAppStore.getState().sendMessage(text);
-      if (result === "sent" || result === "queued") clearDraft();
+      const sessionId = useAppStore.getState().currentSessionId;
+      if (sessionId === null) return;
+      let ids: string[] = [];
+      if (attachments.length > 0) {
+        const uploaded = await uploadAll(sessionId);
+        if (uploaded === null) return;
+        ids = uploaded;
+      }
+      const result = await useAppStore.getState().sendMessage(text, ids);
+      if (result === "sent" || result === "queued") {
+        clearDraft();
+        setAttachments([]);
+      }
       return;
     }
     if (text.startsWith("/")) {
@@ -307,9 +450,16 @@ export default function Composer() {
       }
       return;
     }
-    const result = await sendMessage(text);
+    let ids: string[] = [];
+    if (attachments.length > 0) {
+      const uploaded = await uploadAll(currentSessionId);
+      if (uploaded === null) return;
+      ids = uploaded;
+    }
+    const result = await sendMessage(text, ids);
     if (result === "sent" || result === "queued") {
       clearDraft();
+      setAttachments([]);
       inputRef.current?.focus();
     }
   }
@@ -544,29 +694,62 @@ export default function Composer() {
       <div
         data-testid="composer-card"
         data-running={running ? "true" : undefined}
+        data-dragover={dragging ? "true" : undefined}
         className="composer-card gap-3 rounded-panel bg-bubble"
+        onDragOver={(event) => {
+          if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={(event) => {
+          // 只在离开整张卡时收起提示，穿过子元素不算。
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setDragging(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          void addFiles(Array.from(event.dataTransfer.files));
+        }}
       >
+        {dragging ? (
+          <div className="attach-drop" data-testid="composer-drop-hint">
+            松开以添加附件
+          </div>
+        ) : null}
+        {attachmentNotice === null ? null : (
+          <p data-testid="composer-attachment-error" className="attach-error" role="alert">
+            {attachmentNotice}
+          </p>
+        )}
         {attachments.length === 0 ? null : (
           <div className="attach-row" data-testid="composer-attachments">
-            {attachments.map((name, index) => (
-              <span key={`${name}-${index}`} className="attach">
-                <span className="icon" aria-hidden="true" style={{ width: 13, height: 13 }}>
-                  <Icon name="folder" size={13} />
+            {attachments.map((item) => (
+              <div
+                key={item.localId}
+                className="attach"
+                data-testid="composer-attachment"
+                data-kind={item.kind}
+                data-state={item.status}
+                title={item.error ?? item.displayName}
+              >
+                <span className="attach-icon" aria-hidden="true">
+                  <Icon name={item.kind === "image" ? "source" : "file"} size={14} />
                 </span>
-                <span>{name}</span>
+                <span className="attach-body">
+                  <span className="attach-name">{item.displayName}</span>
+                  <span className="attach-meta">{attachmentMeta(item)}</span>
+                </span>
                 <button
                   className="attach-x"
                   type="button"
-                  aria-label={`移除附件 ${name}`}
-                  onClick={() =>
-                    setAttachments((current) => current.filter((_, item) => item !== index))
-                  }
+                  aria-label={`移除附件 ${item.displayName}`}
+                  onClick={() => removeAttachment(item.localId)}
                 >
                   <Icon name="close" size={10} />
                 </button>
-              </span>
+              </div>
             ))}
-            <span className="attach-hint">仅本地标记，不上传</span>
           </div>
         )}
         <div className="relative">
@@ -795,7 +978,11 @@ export default function Composer() {
                 data-testid="composer-send"
                 aria-label="发送"
                 title="发送"
-                disabled={replay.active || value.trim() === "" || pending !== null}
+                disabled={
+                  replay.active ||
+                  (value.trim() === "" && attachments.length === 0) ||
+                  pending !== null
+                }
                 className="send h-8 w-8 rounded-full"
                 onClick={() => void submit()}
               >
@@ -1049,8 +1236,7 @@ export default function Composer() {
           multiple
           hidden
           onChange={(event) => {
-            const names = Array.from(event.target.files ?? []).map((file) => file.name);
-            setAttachments((current) => [...current, ...names]);
+            void addFiles(Array.from(event.target.files ?? []));
             event.target.value = "";
           }}
         />

@@ -110,6 +110,8 @@ export interface Settings {
   profiles: Profile[];
   /** 新建会话引用的宿主侧 provider id；provider 的 token 与端点都在宿主，不在这里。 */
   default_provider_id?: string;
+  /** provider id → 视觉勾选：旧宿主不认 `vision` 字段时，壳侧仍要记住人的选择。 */
+  providerVision?: Record<string, boolean>;
   defaults: SettingsDefaults;
   display: SettingsDisplay;
   notifications: SettingsNotifications;
@@ -208,6 +210,13 @@ export function loadSettings(): Settings {
     };
     if (typeof record.default_provider_id === "string" && record.default_provider_id !== "") {
       settings.default_provider_id = record.default_provider_id;
+    }
+    const vision = record.providerVision;
+    if (typeof vision === "object" && vision !== null && !Array.isArray(vision)) {
+      const entries = Object.entries(vision as Record<string, unknown>).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      );
+      if (entries.length > 0) settings.providerVision = Object.fromEntries(entries);
     }
     return settings;
   } catch {

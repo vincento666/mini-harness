@@ -1962,13 +1962,15 @@ a {
   padding: 0 6px 0 8px;
 }
 
+/* 附件 tag：左图标 + 文件名/大小两行，右上角单独删除（贴合参考图）。 */
 .attach {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 5px 0 8px;
-  border-radius: 8px;
+  gap: 7px;
+  max-width: 240px;
+  padding: 5px 22px 5px 6px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
   box-shadow: var(--hairline);
   font-size: 12px;
@@ -1976,13 +1978,51 @@ a {
   color: rgb(var(--label-secondary));
 }
 
-.attach .icon {
+.attach[data-state="failed"] {
+  box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.55);
+}
+
+.attach-icon {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
   color: rgb(var(--label-tertiary));
+  display: grid;
+  place-items: center;
+}
+
+.attach-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attach-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 158px;
+  color: rgb(var(--label-secondary));
+}
+
+.attach-meta {
+  font-size: 11px;
+  line-height: 14px;
+  color: rgb(var(--label-caption));
+}
+
+.attach[data-state="uploading"] .attach-meta::after {
+  content: " · 上传中";
 }
 
 .attach-x {
-  width: 18px;
-  height: 18px;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -1994,6 +2034,29 @@ a {
 .attach-x:hover {
   background: var(--interactive-active);
   color: rgb(var(--label-primary));
+}
+
+.attach-error {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: rgb(248 113 113);
+}
+
+.composer-card[data-dragover="true"] {
+  box-shadow: inset 0 0 0 1px var(--border-l4), var(--elevation-soft);
+}
+
+.attach-drop {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  margin: 0 6px;
+  border: 1px dashed var(--border-l4);
+  border-radius: 10px;
+  font-size: 12px;
+  color: rgb(var(--label-secondary));
 }
 
 .composer-tools {

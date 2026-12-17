@@ -68,6 +68,8 @@ export interface ProviderView {
   proxy: string;
   has_token: boolean;
   default: boolean;
+  /** 视觉：模型能否吃图片附件。旧宿主不返回该字段，壳侧按预设默认兜底。 */
+  vision?: boolean;
 }
 
 export interface ProviderList {
@@ -96,6 +98,16 @@ export interface ProviderInput {
   /** 省略或留空 = 沿用宿主里已有的 token，不回显也不重填。 */
   token?: string;
   proxy?: string;
+  /** 视觉勾选；旧宿主不认识该字段时壳侧仍保存在本地设置里。 */
+  vision?: boolean;
+}
+
+/** 上传附件的 201 响应：`id` 是 sha256 hex，其余三键供壳侧核对。 */
+export interface AttachmentUploadResponse {
+  id: string;
+  name: string;
+  mime: string;
+  bytes: number;
 }
 
 export interface CreateSessionResponse {
