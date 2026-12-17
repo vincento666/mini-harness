@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import type { Preset, Profile, Settings, ThemePreference } from "../runtime/prefs";
+import type { Preset, Settings, ThemePreference } from "../runtime/prefs";
 import {
   notificationPermission,
   requestNotificationPermission,
   type PermissionState,
 } from "../runtime/attention";
+import { presetByKey } from "../core/provider-presets";
 import { useAppStore } from "../stores/app";
+import ProviderForm from "./ProviderForm";
 
 const PRESETS: Array<[Preset, string]> = [
   ["standard", "标准"],
@@ -25,12 +27,14 @@ function Field({
   value,
   onChange,
   type = "text",
+  placeholder,
 }: {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
+  placeholder?: string;
 }) {
   return (
     <label className="block space-y-1">
@@ -39,6 +43,7 @@ function Field({
         data-testid={id}
         type={type}
         value={value}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs focus:border-line-strong"
       />
@@ -46,67 +51,23 @@ function Field({
   );
 }
 
+function providerTitle(mode: string, preset: string): string {
+  return mode === "preset" ? presetByKey(preset).label : "自定义端点";
+}
+
 export default function SettingsPanel() {
   const settings = useAppStore((state) => state.settings);
   const updateSettings = useAppStore((state) => state.updateSettings);
-  const health = useAppStore((state) => state.health);
+  const providers = useAppStore((state) => state.providers);
+  const providersError = useAppStore((state) => state.providersError);
+  const removeProvider = useAppStore((state) => state.removeProvider);
+  const useProvider = useAppStore((state) => state.useProvider);
 
   const save = (next: Settings): void => updateSettings(next);
 
-  const updateProfile = (index: number, patch: Partial<Profile>): void => {
-    save({
-      ...settings,
-      profiles: settings.profiles.map((profile, at) =>
-        at === index ? { ...profile, ...patch } : profile,
-      ),
-    });
-  };
-
-  const setProfileNumber = (index: number, key: "window" | "reserve", raw: string): void => {
-    const profile = settings.profiles[index];
-    if (profile === undefined) return;
-    const parsed = Number(raw);
-    if (raw.trim() !== "" && (!Number.isInteger(parsed) || parsed < 1)) return;
-    save({
-      ...settings,
-      profiles: settings.profiles.map((item, at) => {
-        if (at !== index) return item;
-        const next = { ...item };
-        if (raw.trim() === "") delete next[key];
-        else next[key] = parsed;
-        return next;
-      }),
-    });
-  };
-
-  const addProfile = (): void => {
-    save({
-      ...settings,
-      profiles: [
-        ...settings.profiles,
-        { name: "新档案", provider: "", model: "", base_url: "", api_key_env: "", proxy: "" },
-      ],
-    });
-  };
-
-  const removeProfile = (index: number): void => {
-    save({ ...settings, profiles: settings.profiles.filter((_profile, at) => at !== index) });
-  };
-
-  const setNumber = (key: "max_steps" | "window" | "reserve", raw: string): void => {
-    const defaults = { ...settings.defaults };
-    const parsed = Number(raw);
-    if (raw.trim() === "") delete defaults[key];
-    else if (Number.isInteger(parsed) && parsed > 0) defaults[key] = parsed;
-    else return;
-    save({ ...settings, defaults });
-  };
-
-  const caps = health?.capabilities;
-  const show = (value: unknown): string =>
-    value === undefined || value === null ? "—" : String(value);
-  const approvalTimeout =
-    caps?.approval_timeout_seconds === 0 ? "无限" : show(caps?.approval_timeout_seconds);
+  /** 正在编辑 / 新增的 provider：`"new"` 是新增，`null` 是都收起。 */
+  const [editing, setEditing] = useState<string | "new" | null>(null);
+  const [tab, setTab] = useState<"providers" | "defaults" | "approval">("providers");
 
   const [permission, setPermission] = useState<PermissionState>(() => notificationPermission());
   useEffect(() => {
@@ -141,196 +102,265 @@ export default function SettingsPanel() {
   };
 
   return (
-    <div data-testid="settings-panel" className="space-y-4 text-fg-secondary">
-      <h2 id="settings-title" className="text-sm font-medium">设置</h2>
+    <div data-testid="settings-panel" className="settings-panel text-fg-secondary">
+      <div className="modal-head">
+        <div>
+          <h2 id="settings-title">设置</h2>
+          <p>模型服务、工作目录与审批沙箱偏好</p>
+        </div>
+      </div>
 
-      <section data-testid="settings-profiles" className="space-y-2">
-        <h3 className="text-xs font-medium text-fg-secondary">模型组合档案</h3>
-        {settings.profiles.map((profile, index) => (
-          <div
-            key={`${profile.name}-${index}`}
-            data-testid="profile-row"
-            className="space-y-1 rounded border border-line p-2"
+      <div role="tablist" aria-label="设置分区" className="tabs">
+        {(
+          [
+            ["providers", "模型服务"],
+            ["defaults", "默认工作目录"],
+            ["approval", "审批与沙箱"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            id={`settings-tab-${value}`}
+            data-testid={`settings-tab-${value}`}
+            aria-selected={tab === value}
+            aria-controls={`settings-panel-${value}`}
+            className={`tab${tab === value ? " active" : ""}`}
+            onClick={() => setTab(value)}
           >
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-fg-muted">档案 {index + 1}</span>
-              <button
-                data-testid="profile-remove"
-                type="button"
-                className="text-xs text-red-400"
-                onClick={() => removeProfile(index)}
-              >
-                删除
-              </button>
-            </div>
-            <Field id="profile-name" label="名称" value={profile.name} onChange={(value) => updateProfile(index, { name: value })} />
-            <Field id="profile-provider" label="provider" value={profile.provider} onChange={(value) => updateProfile(index, { provider: value })} />
-            <Field id="profile-model" label="model" value={profile.model} onChange={(value) => updateProfile(index, { model: value })} />
-            <Field id="profile-base-url" label="base_url" value={profile.base_url} onChange={(value) => updateProfile(index, { base_url: value })} />
-            <Field
-              id="profile-api-key-env"
-              label="api_key_env（只填变量名）"
-              value={profile.api_key_env}
-              onChange={(value) => updateProfile(index, { api_key_env: value })}
-            />
-            <Field id="profile-proxy" label="proxy" value={profile.proxy} onChange={(value) => updateProfile(index, { proxy: value })} />
-            <Field
-              id="profile-window"
-              label="window（最大上下文）"
-              value={profile.window === undefined ? "" : String(profile.window)}
-              onChange={(value) => setProfileNumber(index, "window", value)}
-            />
-            <Field
-              id="profile-reserve"
-              label="reserve（保留预算）"
-              value={profile.reserve === undefined ? "" : String(profile.reserve)}
-              onChange={(value) => setProfileNumber(index, "reserve", value)}
-            />
-          </div>
+            {label}
+          </button>
         ))}
-        <button
-          data-testid="profile-add"
-          type="button"
-          className="rounded border border-line-strong px-2 py-1 text-xs text-fg-secondary"
-          onClick={addProfile}
+      </div>
+
+      <div className="modal-body">
+        <section
+          role="tabpanel"
+          id="settings-panel-providers"
+          aria-labelledby="settings-tab-providers"
+          hidden={tab !== "providers"}
+          data-testid="settings-providers"
+          className="tab-panel"
         >
-          添加档案
-        </button>
-      </section>
-
-      <section data-testid="settings-defaults" className="space-y-2">
-        <h3 className="text-xs font-medium text-fg-secondary">新建默认值</h3>
-        <div className="flex gap-1">
-          {PRESETS.map(([value, label]) => (
-            <button
-              key={value}
-              data-testid={`defaults-preset-${value}`}
-              type="button"
-              data-active={settings.defaults.preset === value}
-              className={`rounded border px-2 py-1 text-xs ${
-                settings.defaults.preset === value
-                  ? "border-line-strong text-fg"
-                  : "border-line-strong text-fg-secondary"
-              }`}
-              onClick={() => save({ ...settings, defaults: { ...settings.defaults, preset: value } })}
+          <div>
+            <h3 className="section-title">模型服务</h3>
+            <p className="section-desc">
+              默认模型服务用于新会话；密钥保存后不再显示，编辑时留空则沿用已保存的密钥。
+            </p>
+          </div>
+          {providers.map((provider) => (
+            <div
+              key={provider.id}
+              data-testid="provider-row"
+              className="space-y-2 rounded-xl bg-surface p-3 shadow-soft"
             >
-              {label}
-            </button>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-fg">
+                  {providerTitle(provider.mode, provider.preset)}
+                </span>
+                <span data-testid="provider-token-state" className="text-xs text-fg-muted">
+                  {provider.has_token ? "已保存密钥" : "未填写密钥"}
+                </span>
+              </div>
+              <p className="truncate text-xs text-fg-muted">
+                {provider.base_url} · {provider.model === "" ? "未选模型" : provider.model}
+              </p>
+              <div className="flex items-center gap-2 text-xs">
+                <button
+                  data-testid="provider-default"
+                  type="button"
+                  data-active={provider.default}
+                  className={`btn sm ${provider.default ? "secondary" : "ghost"}`}
+                  onClick={() => void useProvider(provider.id)}
+                >
+                  {provider.default ? "默认" : "设为默认"}
+                </button>
+                <button
+                  data-testid="provider-edit"
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => setEditing(editing === provider.id ? null : provider.id)}
+                >
+                  编辑
+                </button>
+                <button
+                  data-testid="provider-delete"
+                  type="button"
+                  className="text-xs text-red-400"
+                  onClick={() => {
+                    if (editing === provider.id) setEditing(null);
+                    void removeProvider(provider.id);
+                  }}
+                >
+                  删除
+                </button>
+              </div>
+              {editing === provider.id ? (
+                <div className="pt-2">
+                  <ProviderForm
+                    provider={provider}
+                    submitLabel="保存"
+                    makeDefault={false}
+                    onDone={() => setEditing(null)}
+                  />
+                </div>
+              ) : null}
+            </div>
           ))}
-        </div>
-        <Field
-          id="defaults-max-steps"
-          label="max_steps"
-          value={settings.defaults.max_steps === undefined ? "" : String(settings.defaults.max_steps)}
-          onChange={(value) => setNumber("max_steps", value)}
-        />
-        <Field
-          id="defaults-window"
-          label="window"
-          value={settings.defaults.window === undefined ? "" : String(settings.defaults.window)}
-          onChange={(value) => setNumber("window", value)}
-        />
-        <Field
-          id="defaults-reserve"
-          label="reserve"
-          value={settings.defaults.reserve === undefined ? "" : String(settings.defaults.reserve)}
-          onChange={(value) => setNumber("reserve", value)}
-        />
-        <Field
-          id="defaults-workspace"
-          label="workspace"
-          value={settings.defaults.workspace ?? ""}
-          onChange={(value) => {
-            const defaults = { ...settings.defaults };
-            if (value === "") delete defaults.workspace;
-            else defaults.workspace = value;
-            save({ ...settings, defaults });
-          }}
-        />
-      </section>
-
-      <section data-testid="settings-display" className="space-y-2">
-        <h3 className="text-xs font-medium text-fg-secondary">对话显示</h3>
-        <label className="flex items-center gap-2 text-xs">
-          <input
-            data-testid="display-show-codes"
-            type="checkbox"
-            checked={settings.display.showCodes}
-            onChange={(event) =>
-              save({
-                ...settings,
-                display: { ...settings.display, showCodes: event.target.checked },
-              })
-            }
-          />
-          显示原始状态码（调试）
-        </label>
-        <label className="flex items-center gap-2 text-xs">
-          <span className="text-fg-muted">主题</span>
-          <select
-            data-testid="display-theme"
-            value={settings.display.theme}
-            onChange={(event) =>
-              save({
-                ...settings,
-                display: { ...settings.display, theme: event.target.value as ThemePreference },
-              })
-            }
-            className="rounded border border-line-strong bg-surface px-2 py-1 text-xs"
-          >
-            {THEMES.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </section>
-
-      <section data-testid="settings-notifications" className="space-y-2">
-        <h3 className="text-xs font-medium text-fg-secondary">通知</h3>
-        <label className="flex items-center gap-2 text-xs">
-          <input
-            data-testid="notifications-enabled"
-            type="checkbox"
-            checked={notificationsOn}
-            onChange={(event) => void toggleNotifications(event.target.checked)}
-          />
-          桌面通知（页面不在最前时提醒审批、问答与轮结束）
-        </label>
-        <div className="flex items-center gap-2 text-xs text-fg-muted">
-          <span data-testid="notifications-permission">权限：{permissionText}</span>
-          {permission === "default" ? (
+          {providersError === null ? null : (
+            <p data-testid="providers-error" className="text-xs text-red-400">
+              {providersError}
+            </p>
+          )}
+          {editing === "new" ? (
+            <div className="rounded-xl bg-surface p-3 shadow-soft">
+              <ProviderForm submitLabel="保存" makeDefault={false} onDone={() => setEditing(null)} />
+            </div>
+          ) : (
             <button
-              data-testid="notifications-request"
+              data-testid="provider-add"
               type="button"
-              className="rounded border border-line-strong px-2 py-1 text-xs hover:border-line-strong"
-              onClick={() => void askForPermission()}
+              className="btn secondary"
+              onClick={() => setEditing("new")}
             >
-              请求权限
+              添加模型服务
             </button>
-          ) : null}
-        </div>
-        {permission === "denied" ? (
-          <p className="text-xs text-fg-muted">
-            浏览器已拒绝通知；到站点设置里恢复权限后重新打开设置即可。
-          </p>
-        ) : null}
-        {permission === "unsupported" ? (
-          <p className="text-xs text-fg-muted">当前浏览器不支持通知 API。</p>
-        ) : null}
-      </section>
+          )}
+        </section>
 
-      <section data-testid="settings-host" className="space-y-1 text-xs text-fg-muted">
-        <h3 className="text-xs font-medium text-fg-secondary">宿主状态</h3>
-        <div data-testid="host-protocol">protocol: {show(health?.protocol)}</div>
-        <div data-testid="host-features">features: {health?.features === undefined ? "—" : health.features.join(", ") || "—"}</div>
-        <div data-testid="host-max-sessions">max_sessions: {show(caps?.max_sessions)}</div>
-        <div data-testid="host-queue-depth">queue_depth: {show(caps?.queue_depth)}</div>
-        <div data-testid="host-approval-timeout">approval_timeout_seconds: {approvalTimeout}</div>
-        <div data-testid="host-allow-danger">allow_danger_full_access: {show(caps?.allow_danger_full_access)}</div>
-        <div data-testid="host-allow-auto">allow_auto_approval: {show(caps?.allow_auto_approval)}</div>
-      </section>
+        <section
+          role="tabpanel"
+          id="settings-panel-defaults"
+          aria-labelledby="settings-tab-defaults"
+          hidden={tab !== "defaults"}
+          data-testid="settings-defaults"
+          className="tab-panel"
+        >
+          <div>
+            <h3 className="section-title">默认工作目录</h3>
+            <p className="section-desc">新会话默认在这里开工；留空则由宿主自动创建。</p>
+          </div>
+          <Field
+            id="defaults-workspace"
+            label="默认工作目录"
+            placeholder="留空则自动创建"
+            value={settings.defaults.workspace ?? ""}
+            onChange={(value) => {
+              const defaults = { ...settings.defaults };
+              if (value === "") delete defaults.workspace;
+              else defaults.workspace = value;
+              save({ ...settings, defaults });
+            }}
+          />
+
+          <section data-testid="settings-display" className="space-y-2">
+            <h3 className="section-title">对话显示</h3>
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                data-testid="display-show-codes"
+                type="checkbox"
+                checked={settings.display.showCodes}
+                onChange={(event) =>
+                  save({
+                    ...settings,
+                    display: { ...settings.display, showCodes: event.target.checked },
+                  })
+                }
+              />
+              显示原始状态码（调试）
+            </label>
+            <label className="flex items-center justify-between gap-3 text-xs">
+              <span className="text-fg-muted">主题</span>
+              <select
+                data-testid="display-theme"
+                value={settings.display.theme}
+                onChange={(event) =>
+                  save({
+                    ...settings,
+                    display: { ...settings.display, theme: event.target.value as ThemePreference },
+                  })
+                }
+                className="input w-40"
+              >
+                {THEMES.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+        </section>
+
+        <section
+          role="tabpanel"
+          id="settings-panel-approval"
+          aria-labelledby="settings-tab-approval"
+          hidden={tab !== "approval"}
+          data-testid="settings-approval"
+          className="tab-panel"
+        >
+          <div>
+            <h3 className="section-title">审批与沙箱</h3>
+            <p className="section-desc">新会话的默认权限档；完全访问始终需要二次确认。</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {PRESETS.map(([value, label]) => (
+              <button
+                key={value}
+                data-testid={`defaults-preset-${value}`}
+                type="button"
+                data-active={settings.defaults.preset === value}
+                className={`btn sm ${
+                  settings.defaults.preset === value ? "secondary" : "ghost"
+                }`}
+                onClick={() => save({ ...settings, defaults: { ...settings.defaults, preset: value } })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="notice">
+            权限档默认是「询问」：工具调用逐次征求审批，沙箱限制在工作区内；完全访问默认关闭。
+          </div>
+
+          <section data-testid="settings-notifications" className="space-y-2">
+            <h3 className="section-title">通知</h3>
+            <label className="flex items-start gap-2 text-xs">
+              <input
+                data-testid="notifications-enabled"
+                type="checkbox"
+                checked={notificationsOn}
+                onChange={(event) => void toggleNotifications(event.target.checked)}
+                className="mt-0.5"
+              />
+              桌面通知（页面不在最前时提醒审批、问答与轮结束）
+            </label>
+            <div className="flex items-center gap-2 text-xs text-fg-muted">
+              <span data-testid="notifications-permission">权限：{permissionText}</span>
+              {permission === "default" ? (
+                <button
+                  data-testid="notifications-request"
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => void askForPermission()}
+                >
+                  请求权限
+                </button>
+              ) : null}
+            </div>
+            {permission === "denied" ? (
+              <p className="hint">
+                浏览器已拒绝通知；到站点设置里恢复权限后重新打开设置即可。
+              </p>
+            ) : null}
+            {permission === "unsupported" ? (
+              <p className="hint">当前浏览器不支持通知 API。</p>
+            ) : null}
+          </section>
+        </section>
+      </div>
     </div>
   );
 }

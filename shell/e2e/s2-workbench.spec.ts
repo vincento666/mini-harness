@@ -120,7 +120,7 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   const requests: string[] = [];
   page.on("request", (sent) => requests.push(new URL(sent.url()).pathname));
   await page.getByTestId("composer-input").fill("@");
-  await expect(page.getByTestId("at-hint")).toContainText("输入工作区内相对路径，模型会用 read 读取");
+  await expect(page.getByTestId("at-hint")).toContainText("输入工作区内相对路径，模型会读取该文件");
   await page.waitForTimeout(300);
   expect(requests.filter((path) => path.includes("artifacts") || path.includes("projections"))).toEqual([]);
 

@@ -184,27 +184,37 @@ export default function SessionCanvas() {
         data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
         data-role={row.role}
         data-seq={row.seq ?? ""}
-        className={`text-sm ${
-          row.role === "user" ? "rounded-xl bg-surface-raised px-4 py-2.5 text-fg" : "text-fg"
-        }`}
+        className={`msg-row ${row.role}`}
       >
-        <MarkdownText text={row.text} onOpenFile={openFile} />
-        {row.interrupted ? (
-          <span className="pl-2 text-xs text-amber-400">（被打断）</span>
-        ) : null}
+        {row.role === "user" ? (
+          <div className="bubble">
+            <MarkdownText text={row.text} onOpenFile={openFile} />
+            {row.interrupted ? (
+              <span className="pl-2 text-xs text-amber-400">（被打断）</span>
+            ) : null}
+          </div>
+        ) : (
+          <div className="msg-body">
+            <MarkdownText text={row.text} onOpenFile={openFile} />
+            {row.interrupted ? (
+              <span className="pl-2 text-xs text-amber-400">（被打断）</span>
+            ) : null}
+          </div>
+        )}
         <MessageActions text={row.text} seq={row.seq} onJump={jumpToEvent} />
       </div>
     );
 
-  // 子行按轮收集，统一放进该轮父行的展开体：消息与围栏保持原位，不随折叠移动。
+  // 子行先按轮收集，再按条目顺序渲染：标题行在轮首，展开体紧随其后。
   const childrenByTurn = new Map<number, ReactNode[]>();
+  entries.forEach((entry, index) => {
+    if (entry.kind !== "group-child") return;
+    const bucket = childrenByTurn.get(entry.turn) ?? [];
+    bucket.push(renderRow(entry.row, index));
+    childrenByTurn.set(entry.turn, bucket);
+  });
   const canvasRows = entries.map((entry, index) => {
-    if (entry.kind === "group-child") {
-      const bucket = childrenByTurn.get(entry.turn) ?? [];
-      bucket.push(renderRow(entry.row, index));
-      childrenByTurn.set(entry.turn, bucket);
-      return null;
-    }
+    if (entry.kind === "group-child") return null;
     if (entry.kind === "group-footer") {
       return (
         <TurnGroup
@@ -223,17 +233,15 @@ export default function SessionCanvas() {
   });
 
   return (
-    <div data-testid="session-canvas" data-session-id={sessionId ?? ""} className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <SessionHeader
-          session={session ?? null}
-          records={projection.records}
-          decidedApprovals={decidedApprovals}
-        />
-        <div className="flex items-center gap-2">
-          <MemoryBadge records={shownRecords} />
-          <SubagentDirectory />
-        </div>
+    <div data-testid="session-canvas" data-session-id={sessionId ?? ""}>
+      <SessionHeader
+        session={session ?? null}
+        records={projection.records}
+        decidedApprovals={decidedApprovals}
+      />
+      <div className="flex items-center justify-end gap-2 pb-2">
+        <MemoryBadge records={shownRecords} />
+        <SubagentDirectory />
       </div>
 
       {connection.status === "reconnecting" ? (
@@ -258,14 +266,12 @@ export default function SessionCanvas() {
         </p>
       ) : null}
 
-      <div role="tablist" className="flex gap-1 border-b border-neutral-800 pb-1">
+      <div role="tablist" className="segmented mb-3">
         <button
           data-testid="view-conversation"
           data-active={tab === "conversation"}
           type="button"
-          className={`rounded px-2 py-1 text-xs ${
-            tab === "conversation" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
-          }`}
+          className={`segment${tab === "conversation" ? " active" : ""}`}
           onClick={() => setTab("conversation")}
         >
           对话
@@ -274,9 +280,7 @@ export default function SessionCanvas() {
           data-testid="view-events"
           data-active={tab === "events"}
           type="button"
-          className={`rounded px-2 py-1 text-xs ${
-            tab === "events" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
-          }`}
+          className={`segment${tab === "events" ? " active" : ""}`}
           onClick={() => setTab("events")}
         >
           事件
@@ -285,9 +289,7 @@ export default function SessionCanvas() {
           data-testid="view-trajectory"
           data-active={tab === "trajectory"}
           type="button"
-          className={`rounded px-2 py-1 text-xs ${
-            tab === "trajectory" ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
-          }`}
+          className={`segment${tab === "trajectory" ? " active" : ""}`}
           onClick={() => setTab("trajectory")}
         >
           轨迹
@@ -308,7 +310,7 @@ export default function SessionCanvas() {
               <button
                 data-testid="replay-stop"
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300"
+                className="rounded border border-line-strong px-2 py-0.5 text-neutral-300"
                 onClick={() => stopReplay()}
               >
                 停止
@@ -317,7 +319,7 @@ export default function SessionCanvas() {
               <button
                 data-testid="replay-start"
                 type="button"
-                className="rounded border border-neutral-700 px-2 py-0.5 text-neutral-300 disabled:opacity-40"
+                className="rounded border border-line-strong px-2 py-0.5 text-neutral-300 disabled:opacity-40"
                 disabled={projection.records.length === 0}
                 onClick={() => startReplay()}
               >
@@ -331,7 +333,7 @@ export default function SessionCanvas() {
                 data-active={replay.speed === speed}
                 type="button"
                 className={`rounded px-2 py-0.5 ${
-                  replay.speed === speed ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+                  replay.speed === speed ? "bg-neutral-800 text-fg" : "text-neutral-500"
                 }`}
                 onClick={() => setReplaySpeed(speed)}
               >
@@ -352,7 +354,7 @@ export default function SessionCanvas() {
         </p>
       ) : null}
 
-      {tab === "conversation" ? canvasRows : null}
+      {tab === "conversation" ? <div className="messages">{canvasRows}</div> : null}
 
       {tab === "conversation"
         ? detachedFences.map((fence) => (
@@ -383,7 +385,7 @@ export default function SessionCanvas() {
               key={`pending-${message.id}`}
               data-testid="pending-message"
               data-queued={message.queued}
-              className="flex items-center gap-2 rounded bg-neutral-900 px-3 py-2 text-sm text-neutral-200"
+              className="flex items-center gap-2 rounded bg-surface-raised px-3 py-2 text-sm text-neutral-200"
             >
               <span>{message.content}</span>
               {message.queued ? (

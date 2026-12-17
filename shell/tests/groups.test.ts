@@ -150,7 +150,7 @@ describe("metaOf 结束态", () => {
 });
 
 describe("groupCanvas", () => {
-  it("全折叠时只留消息与轮尾父行", () => {
+  it("全折叠时只留消息与轮首父行", () => {
     const first = group({ turn: 1, seq: 0 });
     const second = group({ turn: 2, seq: 4, running: true });
     const entries = groupCanvas(
@@ -159,14 +159,14 @@ describe("groupCanvas", () => {
     );
 
     expect(entries).toEqual([
-      { kind: "row", row: message("答", 2) },
       { kind: "group-footer", view: first, open: false },
-      { kind: "row", row: message("问", 4) },
+      { kind: "row", row: message("答", 2) },
       { kind: "group-footer", view: second, open: false },
+      { kind: "row", row: message("问", 4) },
     ]);
   });
 
-  it("展开一轮只多出该轮子行，消息位置不变", () => {
+  it("展开一轮只多出该轮子行，标题行始终在轮首", () => {
     const first = group({ turn: 1, seq: 0 });
     const second = group({ turn: 2, seq: 4, running: true });
     const entries = groupCanvas(
@@ -175,12 +175,12 @@ describe("groupCanvas", () => {
     );
 
     expect(entries).toEqual([
+      { kind: "group-footer", view: first, open: true },
       { kind: "group-child", row: reasoning(1), turn: 1 },
       { kind: "row", row: message("答", 2) },
       { kind: "group-child", row: retry(3), turn: 1 },
-      { kind: "group-footer", view: first, open: true },
-      { kind: "row", row: message("问", 4) },
       { kind: "group-footer", view: second, open: false },
+      { kind: "row", row: message("问", 4) },
     ]);
   });
 

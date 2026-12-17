@@ -81,6 +81,8 @@ export interface TurnGroupRow {
   counts: Partial<Record<Category, number>>;
   stats: { editedPaths: string[]; readFiles: number; commands: number };
   liveCategory: Category | null;
+  /** 该轮有工具被沙箱/工作区边界拦下：标题行给「被沙箱拦截」。 */
+  blocked?: boolean;
 }
 
 export function categoryOf(toolName: string): Category {
@@ -167,10 +169,26 @@ export function groupCanvas(
 ): CanvasEntry[] {
   const entries: CanvasEntry[] = [];
   let current: TurnGroupRow | null = null;
+  // 一轮的条目先缓冲：标题行在轮首，展开体紧随标题，而不是挂到轮尾。
+  let pending: CanvasEntry[] = [];
   const closeTurn = () => {
     if (current === null) return;
+    // 用户消息在事件流里紧跟 turn/start，但视觉上必须排在轮标题之前。
+    const leading: CanvasEntry[] = [];
+    while (
+      pending.length > 0 &&
+      pending[0]?.kind === "row" &&
+      pending[0].row.kind === "message" &&
+      pending[0].row.role === "user"
+    ) {
+      const head = pending.shift();
+      if (head !== undefined) leading.push(head);
+    }
+    entries.push(...leading);
     entries.push({ kind: "group-footer", view: current, open: open.has(current.turn) });
+    entries.push(...pending);
     current = null;
+    pending = [];
   };
   for (const row of rows) {
     if (row.kind === "turn-group") {
@@ -180,11 +198,12 @@ export function groupCanvas(
     }
     if (current !== null && isChildRow(row)) {
       if (open.has(current.turn)) {
-        entries.push({ kind: "group-child", row, turn: current.turn });
+        pending.push({ kind: "group-child", row, turn: current.turn });
       }
       continue;
     }
-    entries.push({ kind: "row", row });
+    if (current === null) entries.push({ kind: "row", row });
+    else pending.push({ kind: "row", row });
   }
   closeTurn();
   return entries;

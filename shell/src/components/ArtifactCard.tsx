@@ -19,7 +19,7 @@ export default function ArtifactCard({ path, title }: ArtifactCardProps) {
         setActiveArtifact({ path, title });
         openRightRail("artifact");
       }}
-      className="flex w-full flex-col items-start gap-1 rounded border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-xs hover:border-neutral-500"
+      className="flex w-full flex-col items-start gap-1 rounded border border-line-strong bg-surface-raised px-3 py-2 text-left text-xs hover:border-neutral-500"
     >
       <span className="font-medium text-neutral-200">{title}</span>
       <span className="text-neutral-500">{path}</span>
