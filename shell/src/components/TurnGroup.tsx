@@ -30,12 +30,10 @@ function iconOf(view: TurnGroupRow, phase: PhaseView | null): { name: IconName; 
   if (view.running) {
     if (phase?.phase === "approval") return { name: "shield", brand: false };
     if (phase?.phase === "question") return { name: "more", brand: false };
-    if (phase?.phase === "tool" && view.liveCategory !== null) {
-      return { name: CATEGORY_ICONS[view.liveCategory], brand: false };
-    }
-    // 思考 / 规划 / 生成 / 等首 token：都是「深度求索」状态。
+    // 执行相位：系统主题图标（木棉）亮主题副色，对应「执行中」这一行状态。
     return { name: "brain", brand: true };
   }
+  // 其余状态用对应动作的图标；没有工具的分析轮仍回到系统主题图标。
   const category = dominantCategory(view.counts);
   return category === null
     ? { name: "brain", brand: true }
@@ -73,7 +71,7 @@ export default function TurnGroup({
   const meta = running ? `· ${formatElapsed(turnMs ?? 0)}···` : metaOf(view);
   const hint =
     running && phase?.phase === "awaiting" && phaseMs !== null ? waitHint(phaseMs) : null;
-  const phaseText = view.blocked === true ? "被沙箱拦截" : running ? "进行中" : "已完成";
+  const phaseText = view.blocked === true ? "被沙箱拦截" : running ? "执行中" : "已完成";
   const mark = iconOf(view, phase);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -128,6 +126,15 @@ export default function TurnGroup({
             {title}
           </button>
         </span>
+        {running ? (
+          <span
+            data-testid="turn-elapsed"
+            aria-hidden="true"
+            className="shrink-0 text-11 tabular-nums text-fg-muted"
+          >
+            {formatElapsed(turnMs ?? 0)}
+          </span>
+        ) : null}
         <span
           className={`turn-phase ${view.blocked === true ? "failed" : running ? "running" : "done"}`}
           aria-hidden="true"
