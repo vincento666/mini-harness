@@ -1,0 +1,68 @@
+# 临时：只给已发出的 0.1.4 补七段式 fix log（不重打字节，只改 release body）。
+# 用完后删除本文件；常规流程由 desktop-package.yml 的 publish job 负责生成说明。
+name: release-notes-backfill
+
+on:
+  push:
+    branches: ["chore/release-notes"]
+    paths: [".github/workflows/release-notes-backfill.yml"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  backfill:
+    name: 补 0.1.4 的 release body
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: nightly-20261217-c742d2c
+      BUILD_RUN: "50004532570"
+      PREV_TAG: nightly-20261217-fb9ebee
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 取 tag 与产物（只读，不重建）
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          mkdir -p assets
+          gh release download "$TAG" --dir assets --clobber
+          ls -l assets | head
+
+      - name: 收注解与 check-runs（Verification 段的原文来源）
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${BUILD_RUN}/jobs" \
+            --jq '.jobs[].id' > /tmp/job-ids.txt
+          : > /tmp/annotations.jsonl
+          while read -r job_id; do
+            gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${BUILD_RUN}/jobs/${job_id}/annotations" \
+              --jq '.[] | @json' >> /tmp/annotations.jsonl || true
+          done < /tmp/job-ids.txt
+          sha=$(git rev-parse "$TAG^{commit}")
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${sha}/check-runs?per_page=100" \
+            --jq '.check_runs[] | "\(.name) \(.conclusion)"' > /tmp/checks.txt || true
+          echo "annotations=$(wc -l < /tmp/annotations.jsonl) checks=$(wc -l < /tmp/checks.txt)"
+
+      - name: 生成并校验七段
+        run: |
+          set -euo pipefail
+          node scripts/release-notes.mjs --version 0.1.4 --range "${PREV_TAG}..${TAG}" \
+            --artifacts assets --annotations /tmp/annotations.jsonl --checks /tmp/checks.txt \
+            --known-issues docs/release/known-issues.md --out release-notes.md
+          node scripts/release-notes.mjs --check release-notes.md
+          cat release-notes.md
+
+      - name: 更新 release body（不碰资产）
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --notes-file release-notes.md
+          gh release view "$TAG" --json tagName,isPrerelease,isLatest,assets \
+            --jq '"::notice::UPDATED \(.tagName) prerelease=\(.isPrerelease) latest=\(.isLatest) assets=\(.assets|length)"'

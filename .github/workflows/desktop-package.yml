@@ -462,13 +462,62 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # 生成发布说明要跑 git log（现算 Added/Changed/Fixed），浅克隆拿不到提交，必须全量。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 取历史 tag（算「上一个 release」的范围）
+        run: git fetch --tags --force
 
       - uses: actions/download-artifact@v4
         with:
           pattern: mini-harness-*-unsigned
           path: assets
           merge-multiple: true
+
+      # 发布说明的 Verification 段贴的是本 run 的原文，不是人写的总结：
+      # annotations 里就是三端冒烟与更新 E2E 的 `::notice::` 行。
+      - name: 收集本 run 的注解与 check-runs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
+            --jq '.jobs[].id' > /tmp/job-ids.txt
+          : > /tmp/annotations.jsonl
+          while read -r job_id; do
+            gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs/${job_id}/annotations" \
+              --jq '.[] | @json' >> /tmp/annotations.jsonl || true
+          done < /tmp/job-ids.txt
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100" \
+            --jq '.check_runs[] | "\(.name) \(.conclusion)"' > /tmp/checks.txt || true
+          echo "annotations=$(wc -l < /tmp/annotations.jsonl) checks=$(wc -l < /tmp/checks.txt)"
+
+      - name: 生成并校验发布说明（七段式 fix log）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "JSON.parse(require('fs').readFileSync('desktop/package.json', 'utf8')).version")
+          # 上一个 release（含 prerelease）就是这次改动的下界；没有就退到最近 50 个提交。
+          prev=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' || true)
+          if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
+            range="${prev}..HEAD"
+          else
+            range="HEAD~50..HEAD"
+          fi
+          node scripts/release-notes.mjs --version "$version" --range "$range" \
+            --artifacts assets --annotations /tmp/annotations.jsonl --checks /tmp/checks.txt \
+            --known-issues docs/release/known-issues.md --out release-notes.md
+          # 发布门禁：七段齐全、Fixed 带短 SHA、Verification 有原文，否则这一步红，release 不会建。
+          node scripts/release-notes.mjs --check release-notes.md
+          sed -n '1,40p' release-notes.md
 
       - name: 建 release 并上传产物与更新元数据
         shell: bash
@@ -490,6 +539,9 @@ jobs:
           #   UAT 通过之后才允许把它们变成 `latest`。所以分支构建恒发 `--prerelease`；
           #   `--latest` 只有三种来源：main、tag、或人手动勾 promote（或对已存在 tag 跑
           #   promote-release.yml 翻转，翻转不重打字节，UAT 的就是发出去的那份）。
+          #
+          # 正文一律用 `--notes-file release-notes.md`（上一步生成并校验过），不用 `--generate-notes`：
+          # 七段式模板与生成规则见 `docs/release/README.md`，未验证项见 `docs/release/known-issues.md`。
           if [ "${GITHUB_REF}" = "refs/heads/main" ] || [[ "${GITHUB_REF}" == refs/tags/* ]] || [ "${REQUESTED_LATEST}" = "true" ]; then
             release_kind="--latest"
             feed_note="latest"
@@ -498,10 +550,13 @@ jobs:
             feed_note="prerelease（不参与自动更新）"
           fi
           echo "::notice::RELEASE_KIND ${GITHUB_REF_NAME} ${feed_note}"
-          gh release view "$tag" >/dev/null 2>&1 ||
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --notes-file release-notes.md
+          else
             gh release create "$release_kind" "$tag" --target "$GITHUB_SHA" \
               --title "nightly $(date -u +%Y-%m-%d) ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）" \
-              --notes "构建 ref \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA} 的三端未签名产物，通道：${feed_note}。构建与冒烟见 run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}。"
+              --notes-file release-notes.md
+          fi
           # latest*.yml 与安装包、blockmap 同一 release：feed 里的相对文件名按 release 资产解析。
           gh release upload "$tag" assets/* --clobber
           echo "::notice::RELEASE ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${tag}"
