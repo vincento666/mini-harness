@@ -11,6 +11,7 @@ import KapokIcon from "./KapokIcon";
 import NewWorkspacePanel from "./NewWorkspacePanel";
 import Popover from "./Popover";
 import SettingsPanel from "./SettingsPanel";
+import UpdatePanel from "./UpdatePanel";
 
 const TONE_STYLE: Record<SessionTone, string> = {
   pending: "pending bg-amber-400",
@@ -724,6 +725,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             mini-harness 是本地实验版 agent harness：会话、日志与文件都保留在本机；
             模型服务与审批在输入区切换。
           </p>
+          <UpdatePanel />
         </Dialog>
       ) : null}
     </aside>
