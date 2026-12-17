@@ -48,12 +48,14 @@ async def test_sigint_handler_sets_the_cancel_event() -> None:
 
 def test_every_stop_reason_maps_to_an_exit_code() -> None:
     assert set(STOP_REASONS_TO_EXIT_CODES) == set(STOP_REASONS)
-    assert len(STOP_REASONS) == 7
+    assert len(STOP_REASONS) == 8
     assert "FENCE_DENIED" in STOP_REASONS
+    assert "NETWORK_ERROR" in STOP_REASONS
     assert STOP_REASONS_TO_EXIT_CODES["TOOL_CALLS"] == 0
     assert STOP_REASONS_TO_EXIT_CODES["MODEL_COMPLETED"] == 0
     assert STOP_REASONS_TO_EXIT_CODES["MAX_STEPS"] == 0
     assert STOP_REASONS_TO_EXIT_CODES["PROVIDER_ERROR"] == 1
+    assert STOP_REASONS_TO_EXIT_CODES["NETWORK_ERROR"] == 1
     assert STOP_REASONS_TO_EXIT_CODES["FENCE_DENIED"] == 3
     assert STOP_REASONS_TO_EXIT_CODES["ABORTED"] == 5
     # M5 起 4 是可达码：不变量 D 的溢出结果映射到它。
@@ -1145,9 +1147,11 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "sandbox",
         "approval",
         "os_write_deny",
+        "network_access",
         "reasoning_effort",
         "window",
         "reserve",
+        "vision",
         "compaction_threshold_ratio",
         "compaction_headroom_tokens",
         "compaction_retain_ratio",
