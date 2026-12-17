@@ -249,7 +249,8 @@ _SESSION_STRING_FIELDS = frozenset(
     }
 )
 _SESSION_INT_FIELDS = frozenset({"max_steps", "window", "reserve"})
-_SESSION_FIELDS = _SESSION_STRING_FIELDS | _SESSION_INT_FIELDS
+_SESSION_BOOL_FIELDS = frozenset({"network_access"})
+_SESSION_FIELDS = _SESSION_STRING_FIELDS | _SESSION_INT_FIELDS | _SESSION_BOOL_FIELDS
 # `provider_id` 是宿主层字段（不进 `AssemblyRequest`）：它换成这四项交给装配层。
 _PROVIDER_ENDPOINT_FIELDS = frozenset({"provider", "base_url", "model", "api_key_env"})
 
@@ -1207,6 +1208,8 @@ def _session_request(defaults: AssemblyRequest, body: object) -> AssemblyRequest
             return bad(f"设置 {key} 必须是字符串")
         if key in _SESSION_INT_FIELDS and (not isinstance(value, int) or isinstance(value, bool)):
             return bad(f"设置 {key} 必须是整数")
+        if key in _SESSION_BOOL_FIELDS and not isinstance(value, bool):
+            return bad(f"设置 {key} 必须是布尔值")
     return replace(defaults, **body)
 
 
