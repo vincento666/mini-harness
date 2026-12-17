@@ -162,3 +162,127 @@ macOS runner 容量是这个仓库的真实失败面：本轮共触发 5 次才�
 `macos-14` 排队约 3 分钟就被取消。重试只能整条 workflow 重触发（Actions 的 re-run 要登录），
 所以 `desktop-package.yml` 里留了一行 `# 重试轮次: 1（macos-15）` 作为本轮触发点，属于过程痕迹。
 
+
+## 9. 追加（2026-12-17 05:30）：合并 `shell-ui-polish-2` / `app-auto-update`，发 0.1.1 正式 release
+
+两条分支都基于 `649dd2e`（本集成分支当时的 head），按序合入：
+
+| 合并提交 | 来源 | 内容 |
+| --- | --- | --- |
+| `614af14` | `change/shell-ui-polish-2` @ `101130c`（代码 head `4474963`） | 标题条/tab 按 dsh 布局、产品名去流光、步骤回显与执行态 |
+| `34c3e5f` | `change/app-auto-update` @ `2117b10` | electron-updater 更新通道、`electron-builder.config.cjs`、Windows zip 通道、`latest*.yml` 生成、publish 发正式 release、`update-e2e` job |
+| `b24c189` | 本分支 | 版本 `0.1.0` → `0.1.1`（唯一的 release 提交） |
+
+**冲突**：两分支唯一重叠的文件是 `shell/src/components/SessionSidebar.tsx`，git 自动合并成功且两处意图都在
+（polish-2 给设置弹窗加的 `flush` / `cardClassName="settings-dialog"`，app-auto-update 在关于弹窗里追加的
+`<UpdatePanel />`），无需人工取舍；合并后全仓无冲突标记。
+
+**版本**：`pyproject.toml` / `src/mini_harness/__init__.py` / `desktop/package.json` / `shell/package.json`
+四处 + 两个 `package-lock` 根版本 + `uv.lock` 的 editable 包版本一起到 `0.1.1`。`scripts/version.mjs` 的落点
+从三个扩到四个（原来不含 `shell/package.json`），两个 lock 一并遍历。`uv lock` 在本沙箱因
+`aiohttp 4.0.0a0` 被 yank 而无法解析（与本次改动无关），因此 `uv.lock` 里只有那一行手改。
+
+**`update-e2e` 的目标版本改成现算**：该 job 原来写死「升到 0.1.1」，仓库一到 0.1.1 就退化成
+「0.1.1 → 0.1.1」（更新永远不可用，绿红都不再说明线路可用）。现在取 `desktop/package.json` 的当前版本
++ 1 个补丁，断言也全部改成对 `NEW_VERSION` 比对。
+
+### 9.1 本机门禁（measured）
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm ci`（`shell/`） | 安装成功 |
+| `npx tsc --noEmit` | 退出码 0，无输出 |
+| `UV_FROZEN=1 npx vitest run` | `Test Files 78 passed (78)` / `Tests 580 passed (580)`，33.63s |
+| `UV_FROZEN=1 npx playwright test --config playwright.start.config.ts` | `14 passed (26.0s)` |
+| `UV_FROZEN=1 npx playwright test`（主 E2E） | `50 passed (1.3m)` |
+| `cd desktop && npm ci && npm test` | `# tests 48` / `pass 47` / `fail 0` / `skip 1` |
+| `UV_FROZEN=1 uv run pytest -q` | `1532 passed, 29 skipped in 700.88s` |
+
+### 9.2 三端打包、冒烟与发布（CI run 49977198991，提交 `b24c189`）
+
+运行页：<https://github.com/vincento666/mini-harness/actions/runs/49977198991>（6 个 job 全 success）
+正式 release：<https://github.com/vincento666/mini-harness/releases/tag/nightly-20261217-b24c189>
+（`--latest`、非 prerelease；`releases/latest` 已指向它）
+
+| job | 结论 |
+| --- | --- |
+| 打包与冒烟（linux-x64-appimage） | success |
+| 打包与冒烟（macos-arm64-dmg） | success（本轮一次拿到 `macos-15`，无排队取消） |
+| 打包与冒烟（windows-x64-nsis） | success |
+| 发正式 release（GitHub 更新源，匿名可下载） | success |
+| 真机更新一次（ubuntu-latest） | success（0.1.1 → 0.1.2） |
+| 真机更新一次（windows-latest） | success（0.1.1 → 0.1.2） |
+
+冒烟注解原文（运行页匿名可读）：
+
+```text
+SMOKE linux AppImage PASS
+SMOKE linux deb PASS package=mini-harness-desktop
+SMOKE macos dmg PASS
+NSIS PASS index=200 health=200
+NSIS uninstall PASS
+portable PASS index=200 health=200
+portable result: {"version":"0.1.1","index":200,"health":200,"root":"C:\\Users\\runneradmin\\AppData\\Roaming\\mini-harness-desktop\\runtime\\0.1.1","url":"http://127.0.0.1:19420"}
+UPDATE E2E linux PASS old=mini-harness-0.1.1-linux-x86_64-unsigned.AppImage new=mini-harness-0.1.2-linux-x86_64-unsigned.AppImage
+UPDATE E2E windows PASS old=0.1.1 new=0.1.2
+```
+
+### 9.3 七件产物 + 更新元数据（`::notice::ARTIFACT` 原文）
+
+十三份文件全部下载到本地复核：本地 `sha256`、远端 `content-length`、CI 注解三者一致。
+
+| 文件 | 字节 | sha256 |
+| --- | --- | --- |
+| `mini-harness-0.1.1-win-x64-setup-unsigned.exe` | 133643913 | `f30b785da37e05eb4a99671f6be7c7615bb2c7301e8460d07d9422a2fee72ef7` |
+| `mini-harness-0.1.1-win-x64-portable-unsigned.exe` | 120452708 | `5173ec9c1d04465d87a61fbc899b51e19e31de1411063e677b677d990c3455fc` |
+| `mini-harness-0.1.1-win-x64-unsigned.zip` | 169569715 | `040d9bd8bbdc0cc3c61248346852ca9d0e4474ffd36386bb2887cfc4153d3344` |
+| `mini-harness-0.1.1-mac-arm64-unsigned.dmg` | 145235672 | `3661347ea3e9da1d1bea62f1b9f52f2711984d04125b2dfa6b4c8f967056a70e` |
+| `mini-harness-0.1.1-mac-arm64-unsigned.zip` | 141446885 | `80bb0169904a06513bbcb737c954c96e85689318c5949512517cfbfbf4a04997` |
+| `mini-harness-0.1.1-linux-x86_64-unsigned.AppImage` | 162590306 | `8f4615d09f3d3d89e675a87c17781e68791b4cf03eb3f2bf0222965971f5f80c` |
+| `mini-harness-0.1.1-linux-amd64-unsigned.deb` | 129535660 | `a6e381c104908790d35a4f0f3a568f7814b3e341ea2e526911ef9f006012f9a4` |
+| `latest.yml` | 412 | `68c09b5bfa50c174bbddeb86ac20d564c8c40f43b5dcf0df064e43ba7507c120` |
+| `latest-mac.yml` | 601 | `0ecbb5e94f67a94b12106dde73ba22b154d2b5c4a0203d23b76fab5ef2e0587b` |
+| `latest-linux.yml` | 420 | `1ac3e725157ef18998629457dfa9b072536e3f8eeb3a28929f345159a0a54493` |
+| `mini-harness-0.1.1-win-x64-setup-unsigned.exe.blockmap` | 140868 | `981b3d660f4238b39c5d8c79a950d44761cae2def0c0dc64870bfc8d6990b0e0` |
+| `mini-harness-0.1.1-mac-arm64-unsigned.dmg.blockmap` | 152260 | `4c831f2bcb2b89f59e6adcc20c849a82b0959e372bb8f90f0a37c6c2c5a9eddb` |
+| `mini-harness-0.1.1-mac-arm64-unsigned.zip.blockmap` | 150642 | `d79cdcb4316d4cfd67d9687bd8da4caea3e2a57a76437451140f525afc6e3302` |
+
+AppImage 的 blockmap 追加在文件尾部（feed 里是 `blockMapSize: 167542`），不存在独立 `.blockmap` 文件。
+
+### 9.4 0.1.0 → 0.1.1 真实更新（Linux 本机，measured）
+
+取**上一份 latest release**（`nightly-20261217-ad97877`，0.1.0）的 AppImage 当旧版本，不设置任何
+`MINIHNS_UPDATE_URL`，让它走产物里烧进去的 GitHub provider（`releases/latest/download`）：
+
+```text
+updater: checking
+updater: available 0.1.1
+update-e2e: check phase=available version=0.1.1 message=发现新版本 0.1.1
+updater: downloading 0.1.1
+updater: downloaded 0.1.1
+update-e2e: download phase=downloaded message=新版本 0.1.1 已下载，重启后安装
+updater: installing 0.1.1
+Executing: /tmp/update-e2e/mini-harness-0.1.1-linux-x86_64-unsigned.AppImage with args:
+```
+
+新版本自写结果：
+
+```json
+{"version":"0.1.1","index":200,"health":200,"root":"/home/trae/.config/mini-harness-desktop/runtime/0.1.1","url":"http://127.0.0.1:19420"}
+```
+
+- 旧 AppImage 文件被替换为 `mini-harness-0.1.1-linux-x86_64-unsigned.AppImage`，`sha256` 与 release 上的
+  0.1.1 一致：`8f4615d09f3d3d89e675a87c17781e68791b4cf03eb3f2bf0222965971f5f80c`。
+- 更新后的 AppImage 再跑 `--smoke`：`smoke: version=0.1.1` / `smoke: index=200 health=200` / `smoke: PASS`，
+  退出码 0；停掉后 19420 端口回到 `000`。
+- 三份 `latest*.yml` 的 `version` 都是 `0.1.1`，且 `releases/latest/download/latest-linux.yml` 匿名可读。
+
+### 9.5 边界与未验证项
+
+- `main`、`trial/agent-rd` 未动；未 force push；未删除任何远端分支。
+- Windows 的「0.1.0 → 0.1.1」没有在真机跑：CI 的 `update-e2e` 用的是「package 产物 → 本地静态 feed →
+  下一补丁版本」，本轮因此验的是 0.1.1 → 0.1.2（同一代码路径、同一机制）。0.1.0 → 0.1.1 在 Linux 上已实测。
+- macOS 仍是降级通道：`check` 只到 `available`，确认后下载 dmg 由用户拖进「应用程序」，`quitAndInstall` 零调用；
+  产物未签名未公证，首次打开会被 Gatekeeper 拦。
+- `gates`（run 49977198874）与出包无关：发版时它还没跑完（windows 腿一贯最慢），而这条腿历史上红在既有
+  seam ⑥ 用例上（见第 6 节），不为发版放宽门禁。
