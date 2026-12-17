@@ -7,7 +7,6 @@ import {
   hasFinalSummary,
   interactionDurationMs,
   interactionMeta,
-  interactionSummaryMeta,
   segmentInteractions,
   type InteractionView,
 } from "../src/core/interactions";
@@ -214,10 +213,6 @@ describe("deriveInteractions 指标", () => {
       "0 次工具调用",
       "0 个文件",
       "读 0 · 写 0 · 命令 0",
-    ]);
-    expect(interactionSummaryMeta(item).map((metric) => metric.text)).toEqual([
-      "0 次工具调用",
-      "0 个文件",
     ]);
   });
 

@@ -121,15 +121,40 @@ describe("InteractionGroup 折叠与可达性", () => {
 });
 
 describe("InteractionGroup 指标与状态", () => {
-  it("收起态同一行留工具/文件两项统计，轮/步/读写只在展开时出现", () => {
-    render(<Harness item={view()} />);
+  it("收起态只留标题、折叠箭头与回合平均速率，操作统计不露出", () => {
+    render(
+      <Harness
+        item={view()}
+        rate={{ tokensPerSecond: 123, tokens: 120, seconds: 10, steps: 3, running: false }}
+      />,
+    );
 
-    expect(screen.getByTestId("interaction-metric-toolCalls")).toHaveTextContent("4 次工具调用");
-    expect(screen.getByTestId("interaction-metric-files")).toHaveTextContent("1 个文件");
-    expect(screen.queryByTestId("interaction-metric-turns")).toBeNull();
-    expect(screen.queryByTestId("interaction-metric-steps")).toBeNull();
-    expect(screen.queryByTestId("interaction-metric-io")).toBeNull();
     expect(screen.getByTestId("interaction-title")).toHaveTextContent("已完成，用时 9 秒");
+    expect(screen.queryByTestId("interaction-metrics")).toBeNull();
+    expect(screen.queryByTestId("interaction-sep")).toBeNull();
+    expect(screen.queryByTestId("interaction-metric-toolCalls")).toBeNull();
+    expect(screen.queryByTestId("interaction-metric-files")).toBeNull();
+    expect(screen.getByTestId("interaction-rate")).toHaveTextContent("123 token/s");
+  });
+
+  it("展开后才给操作统计：标题 → 竖线 → 统计 → 箭头，行尾仍留速率", () => {
+    render(
+      <Harness
+        item={view()}
+        defaultOpen
+        rate={{ tokensPerSecond: 123, tokens: 120, seconds: 10, steps: 3, running: false }}
+      />,
+    );
+
+    const head = screen.getByTestId("interaction-group").firstElementChild as HTMLElement;
+    const order = Array.from(head.children).map((node) => node.getAttribute("data-testid"));
+    const sepAt = order.indexOf("interaction-sep");
+    expect(sepAt).toBeGreaterThan(order.indexOf("interaction-title"));
+    expect(order[sepAt + 1]).toBe("interaction-metrics");
+    expect(order).toContain("interaction-rate");
+    expect(screen.getByTestId("interaction-sep")).toHaveTextContent("|");
+    expect(screen.getByTestId("interaction-metric-toolCalls")).toHaveTextContent("4 次工具调用");
+    expect(screen.getByTestId("interaction-rate")).toHaveTextContent("123 token/s");
   });
 
   it("展开态给全五项指标，收起态不重复出现 elapsed 指标", () => {
@@ -144,7 +169,7 @@ describe("InteractionGroup 指标与状态", () => {
     expect(screen.getByTestId("interaction-title")).toHaveTextContent("已完成，用时 9 秒");
   });
 
-  it("回合平均速率贴在最右；统计块用竖线并到标题后面、箭头收在统计块末尾", () => {
+  it("回合平均速率贴在最右；收起态标题后面只有箭头", () => {
     render(
       <Harness
         item={view()}
@@ -156,17 +181,10 @@ describe("InteractionGroup 指标与状态", () => {
     expect(rate).toHaveTextContent("123 token/s");
     expect(rate).toHaveAttribute("data-state", "settled");
     const head = screen.getByTestId("interaction-group").firstElementChild as HTMLElement;
-    // 标题 → 竖线 → 统计 → 箭头 → 回合速率（最右）。
+    // 标题 → 箭头 → 回合速率（最右）；统计块不占位。
     const order = Array.from(head.children).map((node) => node.getAttribute("data-testid"));
-    expect(order.slice(1)).toEqual([
-      "interaction-title",
-      "interaction-sep",
-      "interaction-metrics",
-      null,
-      "interaction-rate",
-    ]);
+    expect(order.slice(1)).toEqual(["interaction-title", null, "interaction-rate"]);
     expect(head.lastElementChild).toBe(rate);
-    expect(screen.getByTestId("interaction-sep")).toHaveTextContent("|");
   });
 
   it("速率算不出时流式给省略号、结束后不占位", () => {

@@ -3,7 +3,6 @@ import { formatDuration, formatElapsed } from "../core/elapsed";
 import {
   interactionDurationMs,
   interactionMeta,
-  interactionSummaryMeta,
   type InteractionView,
 } from "../core/interactions";
 import type { RateSummary } from "../core/metering";
@@ -37,7 +36,8 @@ export default function InteractionGroup({
 }: InteractionGroupProps) {
   const bodyId = useId();
   const titleRef = useRef<HTMLButtonElement>(null);
-  const metrics = open ? interactionMeta(view) : interactionSummaryMeta(view);
+  // 收起态只留标题、箭头与行尾的回合平均速率；操作统计（轮/步/工具/文件/读写命令）展开才给。
+  const metrics = open ? interactionMeta(view) : [];
   const state = view.running ? "running" : view.interrupted ? "interrupted" : "done";
   // 运行中标题就是当前动作（相位）；没有相位才回落到「交互进行中」。
   const title = view.running
@@ -130,7 +130,7 @@ export default function InteractionGroup({
             <path d="m4 6 4 4 4-4" />
           </svg>
         </span>
-        {/* 统计与箭头并到标题后面成为一体，最右侧留给回合平均速率。 */}
+        {/* 行尾恒为回合平均速率（收起态唯一的统计信息；展开态与统计块并存）。 */}
         {rateText === null ? null : (
           <span
             data-testid="interaction-rate"

@@ -115,14 +115,12 @@ test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与�
   // 中间过程正文收进总标题，不出来抢注意力。
   await expect(page.locator('[data-testid="message-row"]').filter({ hasText: "先看一下现有笔记" })).toHaveCount(0);
 
-  // 收起态就是一行内联文字（「已完成，用时 …」+ 工具/文件统计 + 箭头）：图标不露。
+  // 收起态就是一行内联文字（「已完成，用时 …」+ 箭头）：图标与操作统计都不露。
   await expect(interaction.getByTestId("interaction-title")).toHaveText(/^已完成，用时 .+$/);
   await expect(interaction.getByTestId("interaction-mark")).toBeHidden();
-  await expect(interaction.getByTestId("interaction-metrics")).toBeVisible();
-  await expect(interaction.getByTestId("interaction-metric-toolCalls")).toHaveText("3 次工具调用");
-  await expect(interaction.getByTestId("interaction-metric-files")).toHaveText("1 个文件");
-  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveCount(0);
-  await expect(interaction.getByTestId("interaction-metric-io")).toHaveCount(0);
+  await expect(interaction.getByTestId("interaction-metrics")).toHaveCount(0);
+  await expect(interaction.getByTestId("interaction-metric-toolCalls")).toHaveCount(0);
+  await expect(interaction.getByTestId("interaction-metric-files")).toHaveCount(0);
   await shoot(page, "02-done-collapsed");
 
   // 键盘可达：焦点在总标题按钮上按 Enter 展开。

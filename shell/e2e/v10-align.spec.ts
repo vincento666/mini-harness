@@ -165,21 +165,18 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
   );
   writeFileSync(`${OUT}/align-geometry.json`, `${JSON.stringify(geometry, null, 2)}\n`);
 
-  // 收起态：一行「已完成，用时 …」+ 工具/文件两项统计 + 右端箭头，没有图标。
+  // 收起态：一行「已完成，用时 …」+ 右端箭头，没有图标、也不露出操作统计。
   expect(geometry.titleText).toMatch(/^已完成，用时 \d+( 分 \d+ 秒| 秒)$/);
   expect(geometry.markDisplay).toBe("none");
-  expect(geometry.metricsDisplay).toBe("flex");
-  expect(geometry.metricsText).toContain("次工具调用");
-  expect(geometry.metricsText).toContain("个文件");
-  expect(geometry.metricsText).not.toContain("轮");
+  expect(geometry.metricsDisplay).toBe("absent");
+  expect(geometry.metricsText).toBe("");
   expect(geometry.titleSize).toBe("13px");
   expect(geometry.titleLine).toBe("20px");
   expect(geometry.titleWeight).toBe("500");
   // 标题与时间用次级灰，不再是主色白（参考图里两处同阶灰）。
   expect(geometry.titleColor).toBe("rgb(207, 211, 214)");
-  // 统计块并到标题后面（竖线隔开），箭头收在统计块末尾；最右留给回合平均速率。
-  expect(geometry.metricsLeft).toBeGreaterThan(geometry.titleRight);
-  expect(geometry.chevronLeft).toBeGreaterThan(geometry.metricsRight);
+  // 箭头紧跟标题；统计块只在展开后出现。
+  expect(geometry.chevronLeft).toBeGreaterThanOrEqual(geometry.titleRight);
   // 箭头是朝下的「⌄」（参考图），展开后才翻上去。
   expect(geometry.chevronTransform).toMatch(/^none$|^matrix\(1, 0, 0, 1, 0, 0\)$/);
   // 整行仍是可点的 32 高矩形，左右内边距各 8，hover 出淡底。

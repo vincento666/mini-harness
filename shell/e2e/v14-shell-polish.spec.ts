@@ -180,8 +180,10 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
     timeout: 20_000,
   });
   const head = interaction.locator(".interaction-head");
-  // 统计与箭头并到「已完成，用时 …」后面、用竖线隔开；最右是回合平均 token/s。
-  await expect(head.getByTestId("interaction-sep")).toHaveText("|");
+  // 收起态只留标题、折叠箭头与行尾的回合平均 token/s，操作统计不露出。
+  await expect(head.getByTestId("interaction-title")).toHaveText(/^已完成，用时/);
+  await expect(head.getByTestId("interaction-metrics")).toHaveCount(0);
+  await expect(head.getByTestId("interaction-sep")).toHaveCount(0);
   await expect(head.getByTestId("interaction-rate")).toHaveText(/^\d+ token\/s$/);
   const layout = await head.evaluate((element) => {
     const edge = (selector: string, side: "left" | "right"): number => {
@@ -191,8 +193,6 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
     return {
       headRight: Math.round(element.getBoundingClientRect().right),
       titleRight: edge('[data-testid="interaction-title"]', "right"),
-      sepLeft: edge('[data-testid="interaction-sep"]', "left"),
-      metricsLeft: edge('[data-testid="interaction-metrics"]', "left"),
       chevronLeft: edge(".turn-chev", "left"),
       rateLeft: edge('[data-testid="interaction-rate"]', "left"),
       rateRight: edge('[data-testid="interaction-rate"]', "right"),
@@ -210,13 +210,22 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
       })(),
     };
   });
-  expect(layout.sepLeft).toBeGreaterThanOrEqual(layout.titleRight);
-  expect(layout.metricsLeft).toBeGreaterThan(layout.sepLeft);
-  expect(layout.chevronLeft).toBeGreaterThan(layout.metricsLeft);
+  expect(layout.chevronLeft).toBeGreaterThanOrEqual(layout.titleRight);
   expect(layout.rateLeft).toBeGreaterThan(layout.chevronLeft);
   expect(layout.headRight - layout.rateRight).toBeLessThanOrEqual(16);
-  // 统计块与速率仍与标题在同一条水平线上。
   expect(Math.abs(layout.rateCenterY - layout.titleCenterY)).toBeLessThanOrEqual(2);
+  // 交互头本身单独留一张：收起态标题、箭头与行尾速率。
+  await interaction.screenshot({ path: `${OUT}/c16-header-rate-1440.png` });
+
+  // 展开后操作统计整块出现（竖线隔开），行尾仍留回合平均速率。
+  await head.getByTestId("interaction-title").click();
+  await expect(head.getByTestId("interaction-sep")).toHaveText("|");
+  await expect(head.getByTestId("interaction-metrics")).toBeVisible();
+  await expect(head.getByTestId("interaction-metric-toolCalls")).toHaveText("3 次工具调用");
+  await expect(head.getByTestId("interaction-rate")).toBeVisible();
+  await interaction.screenshot({ path: `${OUT}/c16-header-expanded-1440.png` });
+  await head.getByTestId("interaction-title").click();
+  await expect(head.getByTestId("interaction-metrics")).toHaveCount(0);
 
   // 底部统计整行居中：内容块的中心与 composer 内容区中心对齐。
   const usage = await page.evaluate(() => {
@@ -385,6 +394,14 @@ test("运行中：总标题写当前动作，秒数在同一行右侧，没有�
   await page.setViewportSize({ width: 720, height: 800 });
   await expect(interaction.getByTestId("interaction-elapsed")).toHaveText(/^\d+s$/);
   await page.screenshot({ path: `${OUT}/c16-running-720.png` });
+
+  // 运行态同一口径：手动收起后计数不露出，标题/箭头/速率仍在。
+  await interaction.getByTestId("interaction-title").click();
+  await expect(interaction.getByTestId("interaction-metrics")).toHaveCount(0);
+  await expect(interaction.getByTestId("interaction-title")).toHaveText(/^正在/);
+  await expect(interaction.getByTestId("interaction-rate")).toHaveText(/^\d+ token\/s$|^…$/);
+  await interaction.getByTestId("interaction-title").click();
+  await expect(interaction.getByTestId("interaction-metrics")).toBeVisible();
 
   await expect(interaction).toHaveAttribute("data-state", "done", { timeout: 30_000 });
 });

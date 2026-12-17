@@ -197,11 +197,6 @@ export function interactionMeta(view: InteractionView): InteractionMetric[] {
   ];
 }
 
-/** 收起态同一行只留需求点名的两项（用时已在标题文案里），避免 720 下折成两行。 */
-export function interactionSummaryMeta(view: InteractionView): InteractionMetric[] {
-  return interactionMeta(view).filter((metric) => metric.key === "toolCalls" || metric.key === "files");
-}
-
 export interface InteractionSegment {
   view: InteractionView | null;
   /** 交互的触发行（人类消息）：始终可见，不进总标题。 */
