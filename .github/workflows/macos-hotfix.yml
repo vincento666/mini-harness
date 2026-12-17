@@ -1,0 +1,179 @@
+# 临时工作流（用完即删）：macOS 0.1.1 dmg 的签名热修。
+#
+# 为什么单独一条：正式 release 的资产只能用 CI 自己的 token 覆盖（本环境没有 API token，
+# Actions artifact 的下载要登录），而 desktop-package.yml 的 publish 现在按「分支发 prerelease」
+# 建新 tag，改不到已经发出去的 0.1.1 正式 release。所以这里只做三件事：
+#   1) 把已发布的坏 dmg 拉下来，逐项诊断（quarantine / 未签名 / 嵌套签名 / dmg 破坏）；
+#   2) 用修好的配置重打 mac dmg + zip，并在 runner 上真挂载、真启动、真跑冒烟；
+#   3) 只把 mac 相关文件 --clobber 到 nightly-20261217-b24c189，Windows/Linux 资产一个不碰。
+name: macos-hotfix
+
+on:
+  push:
+    branches: ["change/macos-dmg-sign"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos-dmg-hotfix:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      TARGET_TAG: nightly-20261217-b24c189
+      BROKEN_URL: https://github.com/vincento666/mini-harness/releases/download/nightly-20261217-b24c189/mini-harness-0.1.1-mac-arm64-unsigned.dmg
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: 诊断已发布的 0.1.1 dmg
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/before && cd /tmp/before
+          curl -sSL -o before.dmg "$BROKEN_URL"
+          echo "::notice::BEFORE_DMG sha256=$(shasum -a 256 before.dmg | cut -d' ' -f1) bytes=$(wc -c < before.dmg | tr -d ' ')"
+          MNT=$(mktemp -d); APP_DIR=$(mktemp -d)
+          hdiutil attach -nobrowse -quiet -mountpoint "$MNT" before.dmg
+          cp -R "$MNT"/*.app "$APP_DIR/"
+          hdiutil detach -quiet "$MNT"
+          APP=$(ls -d "$APP_DIR"/*.app | head -n 1)
+          echo "::notice::BEFORE_APP $APP"
+          echo "::notice::BEFORE_XATTR $(xattr -l "$APP" 2>&1 | tr '\n' '|')"
+          ( codesign -dv --verbose=4 "$APP" 2>&1 || true ) | sed 's/^/::notice::BEFORE_DV /'
+          ( codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 || true; echo "verify_exit=$?" ) \
+            | sed 's/^/::notice::BEFORE_VERIFY /'
+          ( spctl -a -vv --type execute "$APP" 2>&1 || true; echo "spctl_exit=$?" ) \
+            | sed 's/^/::notice::BEFORE_SPCTL /'
+          ( codesign -dv "$APP/Contents/MacOS/mini-harness" 2>&1 || true ) \
+            | sed 's/^/::notice::BEFORE_MAIN_EXE /'
+          ( codesign -dv "$APP/Contents/Resources/runtime/bin/python3.13" 2>&1 || true ) \
+            | sed 's/^/::notice::BEFORE_RUNTIME_PY /'
+          ( codesign -dv "$APP/Contents/Frameworks/Electron Framework.framework/Electron Framework" 2>&1 || true ) \
+            | sed 's/^/::notice::BEFORE_ELECTRON_FW /'
+
+      - name: 构建运行时
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv python install "3.13.5"
+          PY=$(uv python find --managed-python "3.13.5")
+          PYTHON="$PY" ./scripts/portable/build.sh
+          mkdir -p desktop/build
+          tar -xzf dist/*.tar.gz -C desktop/build
+          mv desktop/build/mini-harness-* desktop/build/runtime
+
+      - name: 打 mac dmg + zip（ad-hoc 签名）
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          npm ci
+          npx electron-builder --config electron-builder.config.cjs --mac dmg zip --arm64 --publish never
+          node scripts/build-feed.mjs release
+          ls -l release
+
+      - name: 校验新 dmg（挂载 → 签名链 → spctl → 真启动 → 冒烟）
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::hotfix 校验失败：line $LINENO: $BASH_COMMAND"' ERR
+          DMG=$(ls release/*.dmg | head -n 1)
+          MNT=$(mktemp -d); APP_DIR=$(mktemp -d)
+          hdiutil attach -nobrowse -quiet -mountpoint "$MNT" "$DMG"
+          cp -R "$MNT"/*.app "$APP_DIR/"
+          hdiutil detach -quiet "$MNT"
+          APP=$(ls -d "$APP_DIR"/*.app | head -n 1)
+          xattr -w com.apple.quarantine "0083;$(date +%s);Safari;" "$APP"
+          echo "::notice::AFTER_XATTR $(xattr -l "$APP" | tr '\n' '|')"
+          codesign -dv --verbose=4 "$APP" 2>&1 | sed 's/^/::notice::AFTER_DV /'
+          set +e
+          verify_out=$(codesign --verify --deep --strict --verbose=2 "$APP" 2>&1)
+          verify_code=$?
+          set -e
+          printf '%s\n' "$verify_out" | sed 's/^/::notice::AFTER_VERIFY /'
+          test "$verify_code" -eq 0
+          codesign -dv "$APP" 2>&1 | grep -q 'Signature=adhoc'
+          echo "::notice::AFTER_SIGNATURE adhoc ok"
+          set +e
+          spctl_out=$(spctl -a -vv --type execute "$APP" 2>&1)
+          spctl_code=$?
+          set -e
+          echo "::notice::AFTER_SPCTL code=$spctl_code $(printf '%s' "$spctl_out" | tr '\n' '|')"
+          if printf '%s' "$spctl_out" | grep -qiE 'damaged|not signed at all|invalid signature'; then
+            echo "::error::spctl 仍报签名损坏：$spctl_out"
+            exit 1
+          fi
+          # LaunchServices 路径（Gatekeeper 真正介入的地方），加轮询上限避免无桌面时挂住。
+          open -n "$APP" > /tmp/open.log 2>&1 &
+          open_pid=$!
+          for _ in $(seq 1 45); do
+            kill -0 "$open_pid" 2>/dev/null || break
+            sleep 2
+          done
+          if kill -0 "$open_pid" 2>/dev/null; then
+            kill "$open_pid" 2>/dev/null || true
+            open_code=124
+          else
+            wait "$open_pid"; open_code=$?
+          fi
+          open_out=$(cat /tmp/open.log)
+          echo "::notice::AFTER_OPEN code=$open_code $(printf '%s' "$open_out" | tr '\n' '|')"
+          if printf '%s' "$open_out" | grep -qE 'damaged|已损坏'; then
+            echo "::error::open 仍报「已损坏」"
+            exit 1
+          fi
+          sleep 15
+          if pgrep -f 'mini-harness.app/Contents/MacOS/mini-harness' >/dev/null; then
+            echo "::notice::AFTER_OPEN launched"
+          else
+            echo "::notice::AFTER_OPEN not-launched（无交互桌面时弹窗无人确认，属预期）"
+          fi
+          pkill -f 'mini-harness.app/Contents/MacOS/mini-harness' 2>/dev/null || true
+          for pid in $(lsof -ti :19420 2>/dev/null); do kill "$pid" 2>/dev/null || true; done
+          sleep 2
+          # 冒烟：与正式流程同一条判据。
+          out=$("$APP/Contents/MacOS/mini-harness" --smoke 2>&1)
+          echo "$out"
+          grep -q 'smoke: index=200 health=200' <<<"$out"
+          echo "::notice::AFTER_SMOKE PASS $(printf '%s' "$out" | grep 'smoke:' | tr '\n' '|')"
+
+      - name: 记录产物字节与 sha256
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          : > release/SHA256SUMS-macos-arm64-dmg.txt
+          for f in release/*.dmg release/*.zip release/*.blockmap release/latest-mac.yml; do
+            [ -e "$f" ] || continue
+            size=$(wc -c < "$f" | tr -d ' ')
+            hash=$(shasum -a 256 "$f" | cut -d' ' -f1)
+            echo "::notice::ARTIFACT $(basename "$f") ${size} bytes sha256=${hash}"
+            echo "${hash}  $(basename "$f")" >> release/SHA256SUMS-macos-arm64-dmg.txt
+          done
+
+      - name: 只替换正式 release 的 mac 资产
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view "$TARGET_TAG" --json tagName,isPrerelease --jq '"::notice::RELEASE tagname=\(.tagName) prerelease=\(.isPrerelease)"'
+          shopt -s nullglob
+          files=(desktop/release/*.dmg desktop/release/*.zip desktop/release/*.blockmap \
+                 desktop/release/latest-mac.yml desktop/release/SHA256SUMS-macos-arm64-dmg.txt)
+          echo "::notice::UPLOAD_FILES ${#files[@]} $(basename -a "${files[@]}" | tr '\n' ' ')"
+          gh release upload "$TARGET_TAG" "${files[@]}" --clobber
+          echo "::notice::UPLOADED mac-only -> $TARGET_TAG"
+          curl -sSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TARGET_TAG}/latest-mac.yml" \
+            | sed 's/^/::notice::FEED /'
