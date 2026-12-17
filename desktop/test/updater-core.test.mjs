@@ -6,7 +6,9 @@ import {
   compareVersions,
   feedFileName,
   normalizeFeedUrl,
+  parseAppUpdateYml,
   parseLatestYml,
+  pickMacPayload,
 } from '../src/updater-core.mjs'
 
 test('版本比较按 semver：补丁位、预发布、预发布数字段', () => {
@@ -68,6 +70,31 @@ test('feed 文件名按平台约定', () => {
   assert.equal(feedFileName('win32'), 'latest.yml')
   assert.equal(feedFileName('darwin'), 'latest-mac.yml')
   assert.equal(feedFileName('linux'), 'latest-linux.yml')
+})
+
+test('解析 app-update.yml 的 provider / url / channel', () => {
+  const parsed = parseAppUpdateYml(`provider: generic
+url: https://github.com/o/r/releases/download/update-feed
+channel: latest
+updaterCacheDirName: mini-harness-updater
+`)
+  assert.deepEqual(parsed, {
+    provider: 'generic',
+    url: 'https://github.com/o/r/releases/download/update-feed',
+    channel: 'latest',
+  })
+  assert.deepEqual(parseAppUpdateYml(''), { provider: null, url: null, channel: null })
+})
+
+test('macOS 载荷优先 dmg，没有才退回 zip', () => {
+  const files = [
+    { url: 'a.zip' },
+    { url: 'a.dmg' },
+  ]
+  assert.equal(pickMacPayload(files).url, 'a.dmg')
+  assert.equal(pickMacPayload([{ url: 'a.zip' }]).url, 'a.zip')
+  assert.equal(pickMacPayload([]), null)
+  assert.equal(pickMacPayload(undefined), null)
 })
 
 test('错误分类：校验失败 / 网络 / 无 feed / 其它', () => {

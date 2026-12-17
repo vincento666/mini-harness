@@ -8,7 +8,7 @@
  * 0.1.0 → 0.1.1 真机验证模式（详见 docs/verification/app-auto-update/）。
  */
 
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import electronUpdater from 'electron-updater'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -17,9 +17,14 @@ import { fileURLToPath } from 'node:url'
 import { bundledRuntimeDir, ensureRuntime } from './runtime.mjs'
 import { probeEndpoints, startPortable } from './supervisor.mjs'
 import { createUpdater } from './updater.mjs'
-import { classifyUpdateError, compareVersions, feedFileName, normalizeFeedUrl, parseLatestYml } from './updater-core.mjs'
-
-const { autoUpdater } = electronUpdater
+import {
+  classifyUpdateError,
+  compareVersions,
+  feedFileName,
+  normalizeFeedUrl,
+  parseAppUpdateYml,
+  parseLatestYml,
+} from './updater-core.mjs'
 
 const sourceDir = dirname(fileURLToPath(import.meta.url))
 const smoke = process.argv.includes('--smoke')
@@ -74,12 +79,40 @@ async function stopServices() {
   await current.stop()
 }
 
+/** 更新源：运行时环境变量优先，其次读构建期写进 resources 的 app-update.yml。 */
+function resolveFeedUrl() {
+  const fromEnv = normalizeFeedUrl(process.env.MINIHNS_UPDATE_URL)
+  if (fromEnv !== null) return fromEnv
+  try {
+    const config = parseAppUpdateYml(readFileSync(join(process.resourcesPath, 'app-update.yml'), 'utf8'))
+    return normalizeFeedUrl(config.url)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * macOS 降级通道：未签名/未公证时 Squirrel 自动替换会被 Gatekeeper 拦住，
+ * 所以只检查 + 下载 dmg，再由用户手动覆盖安装。
+ */
+function manualUpdateConfig() {
+  if (process.platform !== 'darwin') return null
+  return {
+    feedUrl: resolveFeedUrl(),
+    dir: join(app.getPath('downloads'), 'mini-harness-updates'),
+    open: (file) => (file === null ? '没有可打开的安装包' : shell.openPath(file)),
+  }
+}
+
 function buildUpdater() {
   const support = updaterSupport()
   const logger = { info: (line) => shellLog(line), error: (line) => shellLog(line) }
+  const manual = manualUpdateConfig()
   const instance = createUpdater({
     app,
-    autoUpdater,
+    // macOS 走降级通道（下载 dmg、人工覆盖），完全不碰 Squirrel 自动替换。
+    autoUpdater: manual === null ? electronUpdater.autoUpdater : null,
+    manual,
     logger,
     supported: support.supported,
     unsupportedReason: support.reason,

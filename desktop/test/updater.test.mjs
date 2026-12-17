@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
 
 import { createUpdater } from '../src/updater.mjs'
@@ -178,4 +183,109 @@ test('启动后延迟自动检查：默认 10 秒，unsupported 不排程', () =
   const unsupported = makeUpdater({ options: { supported: false, unsupportedReason: 'deb', setTimer: (fn, ms) => { scheduled.push(ms); return null } } })
   unsupported.updater.startAutoCheck()
   assert.deepEqual(scheduled, [10_000])
+})
+
+test('macOS 降级通道：检查 → 下载 dmg → 打开安装包，不调用 quitAndInstall', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'minihns-manual-'))
+  const body = Buffer.from('dmg payload')
+  const sha = createHash('sha512').update(body).digest('base64')
+  const yml = `version: 0.1.1
+files:
+  - url: mini-harness-0.1.1-mac-arm64.dmg
+    sha512: ${sha}
+    size: ${body.length}
+`
+  const fetchImpl = async (url) => {
+    if (url.endsWith('latest-mac.yml')) {
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => yml, body: Readable.from([]) }
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: (name) => (name === 'content-length' ? String(body.length) : null) },
+      text: async () => '',
+      body: Readable.from([body]),
+    }
+  }
+  const opened = []
+  const quit = []
+  const updater = createUpdater({
+    app: { getVersion: () => '0.1.0' },
+    autoUpdater: { quitAndInstall: (...args) => quit.push(args) },
+    platform: 'darwin',
+    logger: { info: () => {}, error: () => {} },
+    manual: {
+      feedUrl: 'http://feed',
+      dir,
+      fetchImpl,
+      open: async (file) => {
+        opened.push(file)
+        return ''
+      },
+    },
+  })
+  try {
+    const phases = []
+    updater.subscribe((state) => phases.push(state.phase))
+    await updater.check()
+    const done = updater.snapshot()
+    assert.equal(done.phase, 'downloaded')
+    assert.equal(done.manual, true)
+    assert.ok(done.filePath.endsWith('0.1.1-mini-harness-0.1.1-mac-arm64.dmg'))
+    assert.match(done.message, /手动覆盖安装/)
+    assert.ok(phases.includes('downloading'))
+
+    assert.equal(await updater.install(), true)
+    assert.deepEqual(opened, [done.filePath])
+    assert.match(updater.snapshot().message, /应用程序/)
+    assert.equal(updater.snapshot().canInstall, true)
+    assert.equal(quit.length, 0)
+  } finally {
+    updater.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('macOS 降级通道：feed 不可达 → 网络文案，可重试', async () => {
+  const updater = createUpdater({
+    app: { getVersion: () => '0.1.0' },
+    platform: 'darwin',
+    logger: { info: () => {}, error: () => {} },
+    manual: {
+      feedUrl: 'http://feed',
+      dir: tmpdir(),
+      fetchImpl: async () => {
+        throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' })
+      },
+      open: async () => '',
+    },
+  })
+  await updater.check()
+  assert.equal(updater.snapshot().phase, 'error')
+  assert.equal(updater.snapshot().message, '检查更新失败：网络不可达')
+  assert.equal(updater.snapshot().canCheck, true)
+  updater.dispose()
+})
+
+test('macOS 降级通道：未配置更新源时不发请求', async () => {
+  let calls = 0
+  const updater = createUpdater({
+    app: { getVersion: () => '0.1.0' },
+    platform: 'darwin',
+    logger: { info: () => {}, error: () => {} },
+    manual: {
+      feedUrl: null,
+      dir: tmpdir(),
+      fetchImpl: async () => {
+        calls += 1
+        return null
+      },
+      open: async () => '',
+    },
+  })
+  await updater.check()
+  assert.equal(calls, 0)
+  assert.equal(updater.snapshot().phase, 'error')
+  assert.match(updater.snapshot().message, /更新源未配置/)
+  updater.dispose()
 })

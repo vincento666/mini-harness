@@ -16,6 +16,8 @@ function state(overrides: Partial<UpdaterState> = {}): UpdaterState {
     canCheck: true,
     canInstall: false,
     unsupportedReason: null,
+    manual: false,
+    filePath: null,
     ...overrides,
   };
 }
@@ -102,6 +104,23 @@ describe("UpdatePanel", () => {
     render(<UpdatePanel />);
     fireEvent.click(await screen.findByTestId("updater-check"));
     await waitFor(() => expect(bridge.check).toHaveBeenCalledTimes(1));
+  });
+
+  it("macOS 降级通道：按钮是「打开安装包」，提示手动覆盖与隐私与安全性放行", async () => {
+    installBridge(
+      state({
+        phase: "downloaded",
+        version: "0.1.1",
+        message: "新版本 0.1.1 已下载，打开安装包后手动覆盖安装",
+        canInstall: true,
+        canCheck: false,
+        manual: true,
+        filePath: "/Users/u/Downloads/mini-harness-updates/0.1.1-mini-harness-0.1.1-mac-arm64.dmg",
+      }),
+    );
+    render(<UpdatePanel />);
+    expect(await screen.findByTestId("updater-install")).toHaveTextContent("打开安装包");
+    expect(screen.getByText(/隐私与安全性/)).toBeInTheDocument();
   });
 
   it("portable / deb 显示不支持文案与下载链接，检查按钮禁用", async () => {

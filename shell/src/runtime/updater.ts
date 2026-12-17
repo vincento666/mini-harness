@@ -22,6 +22,9 @@ export interface UpdaterState {
   canCheck: boolean;
   canInstall: boolean;
   unsupportedReason: string | null;
+  /** macOS 降级通道：只下载 dmg，由用户手动覆盖安装。 */
+  manual: boolean;
+  filePath: string | null;
 }
 
 export interface UpdaterBridge {

@@ -110,7 +110,7 @@ export default function UpdatePanel() {
             disabled={busy}
             onClick={() => void run(() => bridge.install())}
           >
-            重启并安装
+            {state?.manual ? "打开安装包" : "重启并安装"}
           </button>
         ) : null}
         {phase === "unsupported" ? (
@@ -125,7 +125,11 @@ export default function UpdatePanel() {
           </a>
         ) : null}
       </div>
-      <p className="hint">更新在后台下载，安装前会先停掉本地服务，重启后自动生效。</p>
+      <p className="hint">
+        {state?.manual
+          ? "macOS 版本不自动替换：下载 dmg 后打开，把 mini-harness 拖进「应用程序」覆盖；未签名包首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」。"
+          : "更新在后台下载，安装前会先停掉本地服务，重启后自动生效。"}
+      </p>
     </section>
   );
 }

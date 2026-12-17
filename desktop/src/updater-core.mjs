@@ -106,6 +106,31 @@ export function feedFileName(platform) {
   return 'latest-linux.yml'
 }
 
+/**
+ * 解析 electron-builder 写进 resources 的 app-update.yml（只取 provider / url / channel）。
+ * macOS 降级通道用它拿构建期内置的更新源，避免在源码里再抄一份 URL。
+ */
+export function parseAppUpdateYml(text) {
+  const result = { provider: null, url: null, channel: null }
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trim()
+    const match = /^(provider|url|channel):\s*(.+)$/.exec(line)
+    if (match === null) continue
+    result[match[1]] = unquote(match[2])
+  }
+  return result
+}
+
+/** macOS 降级通道的载荷：优先 dmg（人要手动挂载覆盖），没有 dmg 才退回 zip。 */
+export function pickMacPayload(files) {
+  const list = Array.isArray(files) ? files : []
+  return (
+    list.find((file) => typeof file?.url === 'string' && file.url.split('?')[0].endsWith('.dmg')) ??
+    list.find((file) => typeof file?.url === 'string' && file.url.split('?')[0].endsWith('.zip')) ??
+    null
+  )
+}
+
 const CHECKSUM = /ERR_UPDATER_INVALID_SIGNATURE|ERR_UPDATER_CHECKSUM|sha512|checksum/i
 const NETWORK = /ENOTFOUND|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EAI_AGAIN|ERR_NETWORK|ERR_CONNECTION|net::/i
 const NO_FEED = /404|ERR_UPDATER_LATEST_VERSION_NOT_FOUND|ERR_UPDATER_CHANNEL_FILE_NOT_FOUND|Cannot find latest/i
