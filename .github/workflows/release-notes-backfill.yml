@@ -63,6 +63,10 @@ jobs:
       - name: 更新 release body（不碰资产）
         run: |
           set -euo pipefail
-          gh release edit "$TAG" --notes-file release-notes.md
-          gh release view "$TAG" --json tagName,isPrerelease,isLatest,assets \
-            --jq '"::notice::UPDATED \(.tagName) prerelease=\(.isPrerelease) latest=\(.isLatest) assets=\(.assets|length)"'
+          # 失败原因要能匿名读到：把 stderr 摊成一条 ::error::，否则只能登录看日志。
+          if ! out=$(gh release edit "$TAG" --repo "$GH_REPO" --notes-file release-notes.md 2>&1); then
+            echo "::error::gh release edit 失败：${out//$'\n'/' | '}"
+            exit 1
+          fi
+          gh release view "$TAG" --json tagName,isPrerelease,assets \
+            --jq '"::notice::UPDATED \(.tagName) prerelease=\(.isPrerelease) assets=\(.assets|length)"'
