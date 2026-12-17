@@ -19,7 +19,7 @@
 - **WHEN** 更新源不可达（`ENOTFOUND` / `ETIMEDOUT` / HTTP 404）
 - **THEN** `phase === "error"`，`message` 为「检查更新失败：网络不可达」或「检查更新失败：更新源没有可用版本」，界面显示该文案与「重试」入口，应用其余功能不受影响
 
-### Requirement: 下载与进度
+### Requirement: 下载与进度（Windows / Linux）
 
 检查到更高版本后 SHALL 自动下载（`autoDownload = true`），并把 `download-progress` 的 `percent` / `transferred` / `total` 推给界面；下载完成后 `phase === "downloaded"`，界面显示「新版本 0.1.1 已下载，重启后安装」与「重启并安装」按钮。下载失败 SHALL 归为 `phase === "error"`，并区分「网络中断」与「更新包校验失败」（sha512 不符或 `ERR_UPDATER_INVALID_SIGNATURE`）；校验失败 MUST NOT 允许安装。
 
@@ -33,14 +33,38 @@
 - **WHEN** 下载完成但 `error` 事件的 `code` 为 `ERR_UPDATER_INVALID_SIGNATURE` 或错误信息含 `sha512`
 - **THEN** `phase === "error"`、`message === "更新包校验失败，已放弃安装"`，「重启并安装」按钮不出现
 
-### Requirement: 重启安装时序
+### Requirement: 重启安装时序（Windows / Linux）
 
-点击「重启并安装」时 SHALL 先停止本地 `minihns` 服务（等待 `stop` 完成），再调用 `autoUpdater.quitAndInstall(false, true)`；`before-quit` 处理 SHALL 在服务已停止时直接返回、不 `preventDefault()`，保证安装与重启不被延迟。安装期间界面 SHALL 显示「正在重启并安装…」，并禁用重复点击。`autoInstallOnAppQuit` SHALL 在 Windows/macOS 为 `true`、在 Linux 为 `false`（AppImageUpdater 在非强制重启分支会同步启动新 AppImage 并阻塞退出）。
+点击「重启并安装」时 SHALL 先停止本地 `minihns` 服务（等待 `stop` 完成），再调用 `autoUpdater.quitAndInstall(false, true)`；`before-quit` 处理 SHALL 在服务已停止时直接返回、不 `preventDefault()`，保证安装与重启不被延迟。安装期间界面 SHALL 显示「正在重启并安装…」，并禁用重复点击。`autoInstallOnAppQuit` SHALL 在 Windows 为 `true`、在 Linux 为 `false`（AppImageUpdater 在非强制重启分支会同步启动新 AppImage 并阻塞退出）。
 
 #### Scenario: 先停服务再安装
 
 - **WHEN** 下载完成且用户点击「重启并安装」
 - **THEN** 主进程先 `await` 停止服务（端口释放），再调用 `quitAndInstall(false, true)`；`before-quit` 因 `services === null` 不阻止退出；新版本启动后 `app.getVersion()` 为 `0.1.1`，`userData/runtime/0.1.1` 存在
+
+### Requirement: macOS 降级通道（下载 dmg，人工覆盖）
+
+macOS SHALL 使用降级通道：`check` 读取 `latest-mac.yml`（相对 URL 以 feed 为基准解析）、比较版本、流式下载 `.dmg`（没有 dmg 才退回 `.zip`）到 `downloads/mini-harness-updates/`，下载过程 SHALL 给出进度并在结束时用 feed 的 `sha512` 校验；校验失败 MUST 删除半成品并归为「更新包校验失败，已放弃安装」。`downloaded` 时 SHALL 显示「打开安装包」按钮，点击后调用系统打开该 dmg，并提示「把 mini-harness 拖进『应用程序』覆盖安装；未签名包首次打开需在『系统设置 → 隐私与安全性』点『仍要打开』」。macOS MUST NOT 调用 `autoUpdater.quitAndInstall` 或 Squirrel 自动替换；签名/公证配置就位后可切回全自动（本 change 只留钩子）。
+
+#### Scenario: macOS 检查到新版本并下载
+
+- **WHEN** 当前 `app.getVersion()` 为 `0.1.0`，`latest-mac.yml` 的 `version: 0.1.1` 且含 dmg 文件与 sha512
+- **THEN** 状态依次为 `checking` → `available` → `downloading`（有 `percent`）→ `downloaded`；`filePath` 以 `0.1.1-` 开头且以 `.dmg` 结尾；`message` 含「手动覆盖安装」
+
+#### Scenario: macOS 下载校验失败
+
+- **WHEN** 下载完成但文件 sha512 与 feed 不符
+- **THEN** `phase === "error"`、`message === "更新包校验失败，已放弃安装"`，`filePath` 对应文件被删除，「打开安装包」按钮不出现
+
+#### Scenario: macOS 打开安装包
+
+- **WHEN** 在 `downloaded` 状态点「打开安装包」
+- **THEN** 调用系统打开该 dmg，状态回到 `downloaded`，文案提示拖进「应用程序」与「隐私与安全性」放行；不退出应用、不调用 `quitAndInstall`
+
+#### Scenario: macOS 无更新源
+
+- **WHEN** 既没有 `MINIHNS_UPDATE_URL`，`resources/app-update.yml` 也不存在或没有 url
+- **THEN** `check()` 不发网络请求，`message` 为「检查更新失败：更新源未配置」，可重试
 
 ### Requirement: 不支持的形态
 

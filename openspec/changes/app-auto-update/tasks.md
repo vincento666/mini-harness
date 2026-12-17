@@ -12,14 +12,15 @@
 - [ ] 2.1 `desktop/src/updater-core.mjs`：`compareVersions` / `parseLatestYml` / `classifyUpdateError` / `feedFileName`；单测先红 → 转绿（prerelease、缺字段、大小写 sha512、404 分类）
 - [ ] 2.2 `desktop/src/updater.mjs`：状态机 + 自动检查延迟 + `install({ beforeInstall })`；单测用假 autoUpdater 覆盖 available / up-to-date / 下载 / 校验失败 / 不支持形态不发请求
 - [ ] 2.3 `desktop/src/main.mjs` + `preload.cjs`：形态判定（portable/deb/未打包）、`MINIHNS_UPDATE_URL`、IPC、安装前停服务、`before-quit` 时序；`--check-update` 与更新 E2E 模式
-- [ ] 2.4 `shell/src/runtime/updater.ts` + `components/UpdatePanel.tsx`：关于弹窗里的版本、检查按钮、进度、错误、重启安装；vitest 覆盖无桥隐藏、进度文案、install 转发
-- [ ] 2.5 `tsc --noEmit`、`vitest run`、start E2E、主 E2E 回归
+- [ ] 2.4 `desktop/src/manual-update.mjs` + `updater.mjs` 的 `manual` 分支：macOS 读 `latest-mac.yml`、下载 dmg、sha512 校验、打开安装包；单测覆盖校验失败删包、feed 不可达、未配置更新源不发请求
+- [ ] 2.5 `shell/src/runtime/updater.ts` + `components/UpdatePanel.tsx`：关于弹窗里的版本、检查按钮、进度、错误、重启安装/打开安装包；vitest 覆盖无桥隐藏、进度文案、install 转发、macOS「打开安装包」文案
+- [ ] 2.6 `tsc --noEmit`、`vitest run`、start E2E、主 E2E 回归
 
 ## C3 macOS 签名公证
 
 - [ ] 3.1 `electron-builder.config.cjs`：五个 secrets 齐全才启用 `identity` / `hardenedRuntime` / `notarize` / entitlements；缺任一项回退未签名并打印缺项
 - [ ] 3.2 `desktop/build/entitlements.mac.plist` + `scripts/portable/build.sh` 的签名身份透传（`MINIHNS_MAC_SIGN_IDENTITY`），嵌套 runtime 同身份签名
-- [ ] 3.3 `docs/verification/app-auto-update/` 记录所需 secrets 与未配置时的「未签名/未公证、更新未验证」标注
+- [ ] 3.3 `docs/verification/app-auto-update/` 记录所需 secrets 与未配置时的「降级、未签名/未公证、自动安装未验证」标注（与 Windows/Linux 分开写）
 
 ## 收尾（change 末尾固定）
 

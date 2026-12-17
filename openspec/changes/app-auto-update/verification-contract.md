@@ -12,7 +12,7 @@
 2. Linux AppImage 从 0.1.0 升到 0.1.1 后 `app.getVersion() === "0.1.1"`、`userData/runtime/0.1.1` 存在、`--smoke` index/health 200（真机）
 3. Windows NSIS 从 0.1.0 升到 0.1.1 一次（CI）
 4. 每个安装包与 `latest*.yml` / `*.blockmap` 有文件名、字节数、sha256（CI annotation + 证据）
-5. 未配置 macOS secrets 时产物标「未签名/未公证、更新未验证」
+5. macOS 走降级通道（下载 dmg、人工覆盖），未配置 secrets 时产物标「降级、未签名/未公证、自动安装未验证」，不与 Windows/Linux 混写
 
 ## 判据（seam 映射 + 证据等级）
 
@@ -22,7 +22,7 @@
 | 2 | AppImage `--check-update` 输出 `feed=0.1.1 current=0.1.0 available=true`；更新后子进程写出 `{"version":"0.1.1",...}`；`ls ~/.config/mini-harness/runtime` 含 `0.1.1`；对更新后的 AppImage 再跑 `--smoke` 得 `smoke: index=200 health=200` | 真实应用复现 |
 | 3 | CI `update-e2e (windows-latest)` job 绿，日志含安装 0.1.0 → 更新 → `version=0.1.1` | 真实应用复现 |
 | 4 | `release/SHA256SUMS-*.txt` 与 annotation 覆盖 6 个安装包 + 3 个 `latest*.yml` + blockmap；证据文档逐行抄录 | 跑到 |
-| 5 | CI macOS 日志无 codesign 调用；证据写「未签名/未公证、自动更新未验证」 | 跑到 |
+| 5 | CI macOS 日志无 codesign 调用；macOS 更新走「打开安装包」而非重启安装（单测断言 `quitAndInstall` 零调用）；证据写「降级、未签名/未公证、自动安装未验证」 | 跑到 |
 
 ## 坏法清单（变异种子）
 

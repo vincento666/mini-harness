@@ -12,7 +12,8 @@
 
 - **C1 构建与发布层**：`electron-updater` 进 `dependencies`（ESM 从默认导出取 `autoUpdater`，命名导出在 Node/Electron 的 CJS 互操作下为 `undefined`，实测）；`publish` 配 `generic`；NSIS 开差分；产出 `latest*.yml` 与 `*.blockmap`；workflow 上传并发布这些元数据；nightly tag 改为 `nightly-<日期>-<短SHA>` 并指向实际构建提交；版本三处（`pyproject.toml`、`src/mini_harness/__init__.py`、`desktop/package.json`）由一个脚本同步。
 - **C2 客户端与 UI**：主进程 updater 模块（启动后延迟自动检查、手动检查、`autoDownload`、`download-progress`、`update-downloaded`、`autoInstallOnAppQuit`、`quitAndInstall`）；安装前先停本地服务再 `quitAndInstall`，避免新版本抢端口；preload 暴露 `window.minihnsUpdater`；壳「关于 mini-harness」里加入口、版本、进度、失败提示与「重启并安装」按钮；无更新/网络失败/校验失败/不支持形态都有明确中文反馈。
-- **C3 macOS 签名公证钩子**：`CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` 存在时启用签名、`hardenedRuntime`、entitlements 与公证；嵌套 Python runtime 由构建脚本同身份签名；未配置时保持 `identity: null` / `notarize: false` 并在证据标注。
+- **macOS 按降级通道（本次人裁）**：macOS SHALL 只「检查 → 下载 dmg → 打开安装包」，由用户把 .app 拖进「应用程序」覆盖，并提示未签名包需在「系统设置 → 隐私与安全性」点「仍要打开」；MUST NOT 走 Squirrel 自动替换。签名/公证钩子保留，证书到位后可切回全自动。Windows NSIS 与 Linux AppImage 保持全自动（后台下载、重启生效、差分、进度、失败回退）。
+- **C3 macOS 签名公证钩子**：`CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID` 存在时启用签名、`hardenedRuntime`、entitlements 与公证；嵌套 Python runtime 由构建脚本同身份签名；未配置时保持 `identity: null` / `notarize: false` 并在证据标注「降级、未签名/未公证、自动安装未验证」。
 
 ## 不做什么
 
@@ -24,7 +25,7 @@
 ## DSH 对照（一手）
 
 - **DSH 这么做**：DSH 桌面层是 Electron 44.11.5 + electron-builder 26.17.0 + electron-updater 6.8.9，`publish: [{ provider: 'generic', url, channel }]`，`nsis.differentialPackage: true`，macOS 有签名时同时出 dmg + zip，Windows 只出 NSIS（见 spike §1，读于 `d87fa15`）。
-- **mini 版故意简化**：只做单通道（固定 feed 目录）、不做灰度与 rollout 服务、不做 Windows 签名；portable/deb 明确不进更新通道。代价：更新不可回滚、未签名包的更新校验只能依赖 sha512 而非发布者签名，`ERR_UPDATER_INVALID_SIGNATURE` 在未签名 NSIS 上不会触发。
+- **mini 版故意简化**：只做单通道（固定 feed 目录）、不做灰度与 rollout 服务、不做 Windows 签名；portable/deb 明确不进更新通道；**macOS 有证书前不走 Squirrel 自动安装**（DSH 在签名/公证就位后才自动替换）。代价：macOS 的更新需要用户两次点击（打开 dmg、拖入 Applications），未签名包首次启用仍被 Gatekeeper 拦；更新不可回滚；未签名包的更新校验只能依赖 sha512 而非发布者签名。
 
 ## 风险与代价
 
