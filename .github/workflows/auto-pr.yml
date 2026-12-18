@@ -1,0 +1,67 @@
+# 分支推送后自动建 draft PR（2026-12-16）：`change/**` 与 `trial/**` 的推送不再触发 gates.yml 的
+# push 面，靠 PR 事件覆盖；这条流水线补上「PR 存在」这一步，省掉每次手敲 `gh pr create`。
+#
+# 只建 draft、只读内容：合并权在用户手里，这里不转 ready、不合并、不改 PR 正文之外的任何东西。
+# `permissions` 显式收窄到 `contents: read` + `pull-requests: write`（默认 token 权限可能更宽）。
+#
+# base 映射：`.github/auto-pr-bases.json` 是扁平 JSON 对象，schema 为 {head 分支前缀: base 分支}，
+# 例如 {"change/foo-": "exp/agent-team-0.1.5"}。按键的字符长度做「最长前缀」匹配，未命中回落
+# `main`；文件缺失、内容为空或不是对象时同样回落 `main`（安全默认）。一次性堆叠的分支不必写入。
+name: auto-pr
+
+on:
+  push:
+    # 故意不含 `main`：主分支的合并已经由人完成，不需要再开 PR 往 main 里合自己。
+    branches: ["change/**", "trial/**"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# 同一分支的新推送取消上一次没跑完的这条：它只做「有没有 PR」这一件事，旧的那次结论已过期。
+concurrency:
+  group: auto-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  auto-pr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # fetch-depth: 0 是必须的：正文要 `git log --oneline origin/main..HEAD`，浅克隆算不出这段区间。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 没有 open 的 PR 就建 draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+
+          # 解析 base：读映射文件，最长前缀优先；缺失 / 空 / 坏 JSON 一律回落 main。
+          mapping='{}'
+          if [ -f .github/auto-pr-bases.json ]; then
+            mapping=$(jq -c 'if type == "object" then . else {} end' .github/auto-pr-bases.json 2>/dev/null || echo '{}')
+          fi
+          BASE=$(printf '%s' "$mapping" | jq -r --arg b "$BRANCH" '
+            to_entries
+            | map(select(.key as $k | $k != "" and ($b | startswith($k)) and (.value | type == "string" and length > 0)))
+            | sort_by(.key | length)
+            | if length > 0 then .[-1].value else "main" end
+          ')
+
+          # 去重只看 head：同一 head 已有 open PR 就不再建，不管它指向哪个 base。
+          existing=$(gh pr list --head "$BRANCH" --state open --json number --jq 'length')
+          if [ "$existing" -gt 0 ]; then
+            echo "已有 open PR（head=${BRANCH}），不重复创建。"
+            exit 0
+          fi
+
+          body=$(
+            printf '推送 `%s` 时自动创建。\n\n提交：\n\n```\n%s\n```\n\nDo not merge; 由用户转 ready 并人审合并\n' \
+              "$BRANCH" "$(git log --oneline origin/main..HEAD)"
+          )
+          gh pr create --draft --base "$BASE" --head "$BRANCH" --title "[auto] $BRANCH" --body "$body"
