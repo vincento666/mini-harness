@@ -28,7 +28,7 @@ export default function CodeBlock({ lang, text }: CodeBlockProps) {
       className="my-3 overflow-hidden rounded-md bg-surface-raised"
     >
       <div className="flex items-center justify-between gap-2 px-3 py-1">
-        <span data-testid="code-lang" className="font-mono text-[11px] text-fg-muted">
+        <span data-testid="code-lang" className="font-mono text-11 text-fg-muted">
           {lang ?? "text"}
         </span>
         <IconButton
@@ -42,7 +42,7 @@ export default function CodeBlock({ lang, text }: CodeBlockProps) {
       <pre
         data-testid="code-body"
         style={{ whiteSpace: "pre" }}
-        className="overflow-x-auto px-3 pb-3 font-mono text-[12px] leading-[18px] text-fg"
+        className="overflow-x-auto px-3 pb-3 font-mono text-code leading-code text-fg"
       >
         <code>{shown}</code>
       </pre>
