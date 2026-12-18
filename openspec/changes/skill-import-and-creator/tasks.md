@@ -18,12 +18,12 @@
 ## 3. 宿主导入端点（⑥）
 
 - [x] 3.1 红：判据「裸字节导入 `.zip` 与 `.skill` 都 201，分别落到用户级与项目级」→ 绿：`POST /skills/import` 收字节 + `X-Skill-Layer`
-- [x] 3.2 红：判据「不看扩展名：无后缀但 ZIP 结构的包也成功；非 ZIP 字节 400」→ 绿：`zipfile` 解析请求体
+- [x] 3.2 红：判据「不看扩展名：无后缀但 ZIP magic 的包也成功；非 ZIP 字节 400」→ 绿：magic bytes 判定
 - [x] 3.3 红：判据「根级 `SKILL.md` 的包自动包成 `<name>/`」→ 绿：形状判定 + 自动加层
 - [x] 3.4 红：判据「缺 `SKILL.md` / frontmatter 非法 / name 非法三个包 400，`detail` 不含内部码且含下一步」→ 绿：接 `skill_package`
-- [x] 3.5 红：判据「同名跨层 409 且零写入；`overwrite: true` 后只在所选层留一份」→ 绿：冲突检测 + 清理同名副本
-- [x] 3.7 红（UAT P2）：「写失败不丢已有技能」——只读目录触发覆盖失败后，两层的旧副本、旧位置与列表计数都还在 → 绿：先写临时目录 → 备份旧副本 → 最后 replace，失败逐份还原
+- [x] 3.5 红：判据「同名跨层 409 且零写入；`overwrite: true` 后只在所选层留一份」→ 绿：冲突检测 + 清理同名副本 + 临时目录替换
 - [x] 3.6 红：判据「8 MiB 上限 413；超 200 文件 / 超 4 MiB 解压 / `..` / 符号链接 400」→ 绿：沿用既有安全判定
+- [x] 3.7 红（UAT P2）：「写失败不丢已有技能」——只读目录触发覆盖失败后，两层的旧副本、旧位置与列表计数都还在 → 绿：先写临时目录 → 备份旧副本 → 最后 replace，失败逐份还原
 
 ## 4. 壳侧（vitest + tsc）
 
@@ -36,3 +36,16 @@
 
 - [x] 5.1 红：`shell/e2e/skill-import.spec.ts` 判据「`.skill`/`.zip` 各导入一次成功、层徽标正确、同名跨层取消后无重复行、三负例文案可操作」→ 绿：真实 host + 构建产物
 - [x] 5.2 会话闭环（本机 OpenAI 兼容桩）：一句「帮我创建一个技能……」→ `skill` 工具加载 `skill-creator` → 创建 → 校验 → 打包 `.zip` → 导入成功；会话日志、终端输出与截图见 `docs/verification/skill-import-and-creator-real-endpoint.md`。**真实 provider 的自动触发记 BLOCKED（本沙箱无密钥）**
+
+## 6. 收尾（固定四项）
+
+- [x] 6.1 真实端点验收记录到 `docs/verification/skill-import-and-creator-real-endpoint.md`
+- [ ] 6.2 UAT 验收：独立代理按 `docs/verification/skill-import-and-creator-uat.md` 跑并独立判决
+- [x] 6.3 变异测试一轮，记录到 `docs/verification/skill-import-and-creator-mutation.md`
+- [x] 6.4 Learning Gate：**NO-PROMOTION**（收件箱已 15 条达上限；本轮信号已被 L-181 值不钉形状、L-182 一条判据一个旋钮、L-183 变异先判 dud 覆盖）
+
+## 7. 门禁
+
+- [x] 7.1 `uv run ruff format --diff src tests`、`ruff check`、`mypy --strict src`、`coverage` 三步全绿
+- [x] 7.2 `shell`: `npm run typecheck`、`npm run build`、`npm run test`、`npx playwright test` 全绿
+- [x] 7.3 `npx --yes @fission-ai/openspec validate skill-import-and-creator --strict` 全绿
