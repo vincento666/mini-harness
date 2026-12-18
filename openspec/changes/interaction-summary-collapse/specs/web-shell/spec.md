@@ -16,8 +16,8 @@
 
 #### Scenario: 未定稿与坏样本剔除
 
-- **WHEN** 某步只有 `model/request` 没有首个 chunk，或首个 chunk 早于请求
-- **THEN** 该步不进样本；没有可用样本时 MUST NOT 显示 TTFT 组，而不是显示 0
+- **WHEN** 某**已定稿**步缺首个 `assistant/chunk`，或首个 chunk 早于 `model/request`（时钟回拨）
+- **THEN** 该步不进样本；若全部已完成步都不可用且没有在跑的请求，TTFT 组整块不出现；有在跑请求时按上一条显示 `…`——两种情况都 MUST NOT 把不可用的步算成 0
 
 ### Requirement: 左侧交互记录时间轴
 
