@@ -32,6 +32,7 @@ interface Call {
   url: string;
   method: string;
   body: unknown;
+  headers: Record<string, string>;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -50,7 +51,13 @@ function stubFetch(handler: (url: string, init: RequestInit) => Response): Call[
       calls.push({
         url: input,
         method: init.method ?? "GET",
-        body: typeof init.body === "string" ? JSON.parse(init.body) : null,
+        body:
+          init.body instanceof File
+            ? init.body
+            : typeof init.body === "string"
+              ? JSON.parse(init.body)
+              : null,
+        headers: Object.fromEntries(new Headers(init.headers).entries()),
       });
       return Promise.resolve(handler(input, init));
     }),
@@ -213,20 +220,72 @@ describe("设置里的技能页", () => {
     expect(calls.filter((call) => call.method === "GET")).toHaveLength(2);
   });
 
-  it("导入按路径发 POST，并把新行插进列表", async () => {
+  it("说明是一句话，且不含内部路径与优先级细节", async () => {
+    stubFetch(() => json({ skills: [] }));
+
+    render(<SettingsPanel />);
+    fireEvent.click(screen.getByTestId("settings-tab-skills"));
+
+    const desc = screen.getByTestId("skills-desc").textContent ?? "";
+    expect(desc).not.toContain("/");
+    expect(desc).not.toContain("~");
+    expect(desc.split("。").filter((part) => part.trim() !== "")).toHaveLength(1);
+    expect(desc.length).toBeLessThanOrEqual(60);
+  });
+
+  it("导入默认用户级：发一次带层级头的 POST，成功后重拉列表", async () => {
+    const imported = {
+      name: "imported",
+      description: "新导入",
+      source: "/home/.mini-harness/skills/imported/SKILL.md",
+      layer: "user",
+      enabled: true,
+    };
+    let listed = [REVIEW];
+    const calls = stubFetch((_url, init) => {
+      if (init.method === "POST") {
+        listed = [imported, REVIEW];
+        return json({ skill: imported }, 201);
+      }
+      return json({ skills: listed });
+    });
+
+    render(<SettingsPanel />);
+    fireEvent.click(screen.getByTestId("settings-tab-skills"));
+    await waitFor(() => expect(screen.getAllByTestId("skill-row")).toHaveLength(1));
+    expect((screen.getByTestId("skill-import-layer") as HTMLSelectElement).value).toBe("user");
+
+    const file = new File(["PK"], "demo.zip", { type: "application/zip" });
+    fireEvent.change(screen.getByTestId("skill-import-file"), { target: { files: [file] } });
+
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[1]).toMatchObject({
+      url: "/api/skills/import",
+      method: "POST",
+      body: file,
+    });
+    expect(calls[1].headers["x-skill-layer"]).toBe("user");
+    expect(calls[1].headers["x-skill-overwrite"]).toBe("false");
+    // 成功后按宿主真源重拉，不在本地追加。
+    expect(calls[2]).toMatchObject({ url: "/api/skills", method: "GET" });
+    await waitFor(() => expect(screen.getByTestId("skill-import-notice")).toHaveTextContent("用户级"));
+    expect(screen.getAllByTestId("skill-name").map((node) => node.textContent)).toEqual([
+      "imported",
+      "review",
+    ]);
+  });
+
+  it("同名冲突弹确认框；取消后不重拉、不新增行", async () => {
     const calls = stubFetch((_url, init) => {
       if (init.method === "POST") {
         return json(
           {
-            skill: {
-              name: "imported",
-              description: "新导入",
-              source: "/home/.mini-harness/skills/imported/SKILL.md",
-              layer: "user",
-              enabled: true,
+            error: {
+              code: "SKILL_EXISTS",
+              detail: "「review」已存在于项目级；覆盖会替换那一份，取消则保持原样。",
             },
           },
-          201,
+          409,
         );
       }
       return json({ skills: [REVIEW] });
@@ -236,23 +295,90 @@ describe("设置里的技能页", () => {
     fireEvent.click(screen.getByTestId("settings-tab-skills"));
     await waitFor(() => expect(screen.getAllByTestId("skill-row")).toHaveLength(1));
 
-    fireEvent.change(screen.getByTestId("skill-import-path"), {
-      target: { value: "/tmp/imported.zip" },
-    });
-    fireEvent.click(screen.getByTestId("skill-import"));
+    const file = new File(["PK"], "review.zip", { type: "application/zip" });
+    fireEvent.change(screen.getByTestId("skill-import-file"), { target: { files: [file] } });
 
-    await waitFor(() => expect(calls).toHaveLength(2));
-    expect(calls[1]).toMatchObject({
-      url: "/api/skills/import",
-      method: "POST",
-      body: { path: "/tmp/imported.zip" },
+    await waitFor(() => expect(screen.getByTestId("skill-conflict")).toBeInTheDocument());
+    expect(screen.getByTestId("skill-conflict-detail")).toHaveTextContent("项目级");
+
+    fireEvent.click(screen.getByTestId("skill-conflict-cancel"));
+
+    expect(screen.queryByTestId("skill-conflict")).toBeNull();
+    expect(screen.getAllByTestId("skill-row")).toHaveLength(1);
+    expect(calls.filter((call) => call.method === "GET")).toHaveLength(1);
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
+  it("覆盖会带 overwrite 头重发，成功后重拉", async () => {
+    const imported = {
+      name: "review",
+      description: "新版",
+      source: "/home/.mini-harness/skills/review/SKILL.md",
+      layer: "user",
+      enabled: true,
+    };
+    let attempts = 0;
+    const calls = stubFetch((_url, init) => {
+      if (init.method === "POST") {
+        attempts += 1;
+        if (attempts === 1) {
+          return json(
+            {
+              error: {
+                code: "SKILL_EXISTS",
+                detail: "「review」已存在于项目级；覆盖会替换那一份，取消则保持原样。",
+              },
+            },
+            409,
+          );
+        }
+        return json({ skill: imported }, 201);
+      }
+      return json({ skills: attempts === 0 ? [REVIEW] : [imported] });
     });
-    await waitFor(() =>
-      expect(screen.getAllByTestId("skill-name").map((node) => node.textContent)).toEqual([
-        "imported",
-        "review",
-      ]),
-    );
-    expect((screen.getByTestId("skill-import-path") as HTMLInputElement).value).toBe("");
+
+    render(<SettingsPanel />);
+    fireEvent.click(screen.getByTestId("settings-tab-skills"));
+    await waitFor(() => expect(screen.getAllByTestId("skill-row")).toHaveLength(1));
+
+    const file = new File(["PK"], "review.zip", { type: "application/zip" });
+    fireEvent.change(screen.getByTestId("skill-import-file"), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByTestId("skill-conflict")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("skill-conflict-ok"));
+
+    await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toHaveLength(2));
+    expect(calls[2]).toMatchObject({ url: "/api/skills/import", method: "POST", body: file });
+    expect(calls[2].headers["x-skill-overwrite"]).toBe("true");
+    await waitFor(() => expect(screen.getByTestId("skill-import-notice")).toHaveTextContent("用户级"));
+  });
+
+  it("导入失败只显示宿主 detail，不拼内部码", async () => {
+    stubFetch((_url, init) => {
+      if (init.method === "POST") {
+        return json(
+          {
+            error: {
+              code: "INVALID_ARGUMENT",
+              detail: "技能包里缺少 SKILL.md；请把 SKILL.md 放在技能目录的第一层后重新打包。",
+            },
+          },
+          400,
+        );
+      }
+      return json({ skills: [REVIEW] });
+    });
+
+    render(<SettingsPanel />);
+    fireEvent.click(screen.getByTestId("settings-tab-skills"));
+    await waitFor(() => expect(screen.getAllByTestId("skill-row")).toHaveLength(1));
+
+    const file = new File(["nope"], "broken.zip", { type: "application/zip" });
+    fireEvent.change(screen.getByTestId("skill-import-file"), { target: { files: [file] } });
+
+    const notice = await screen.findByTestId("skill-import-error");
+    expect(notice).toHaveTextContent("SKILL.md");
+    expect(notice.textContent).not.toContain("INVALID_ARGUMENT");
+    expect(notice.textContent).not.toContain("SKILL_");
   });
 });
