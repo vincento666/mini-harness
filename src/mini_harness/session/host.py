@@ -1327,6 +1327,8 @@ def _reassemble_session(
             "reserve",
             "fixture",
             "vision",
+            # 强度也以「最后一条实际请求」为准：重启后新会话沿用旧档位，不回落到启动配置。
+            "reasoning_effort",
         ):
             value = last_request.payload.get(key)
             if value is not None:

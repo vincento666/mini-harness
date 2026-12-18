@@ -394,3 +394,44 @@ def test_provider_vision_reaches_the_session_snapshot(
         start = next(json.loads(line) for line in log.splitlines() if '"session/start"' in line)
         assert start["payload"]["vision"] is True
         client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_the_effort_is_persisted_and_binds_into_the_next_session(
+    client: httpx.Client, host: SimpleNamespace
+) -> None:
+    """强度跟 provider 记录走：列表/磁盘都留着，创建会话时进 `session/start.payload`。"""
+    saved = _save(client, mode="preset", preset="deepseek", token=SECRET, reasoning_effort="low")
+
+    assert saved["reasoning_effort"] == "low"
+    listed = {item["id"]: item for item in _providers(client)["providers"]}
+    assert listed[saved["id"]]["reasoning_effort"] == "low"
+    stored = json.loads((host.config / "providers.json").read_text(encoding="utf-8"))
+    on_disk = {item["id"]: item for item in stored["providers"]}
+    assert on_disk[saved["id"]]["reasoning_effort"] == "low"
+
+    created = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={"provider_id": saved["id"], "workspace": str(host.root / "ws")},
+    )
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    log = (host.root / "sessions" / f"{session_id}.jsonl").read_text(encoding="utf-8")
+    start = next(json.loads(line) for line in log.splitlines() if '"session/start"' in line)
+    assert start["payload"]["reasoning_effort"] == "low"
+    client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_editing_without_effort_keeps_it_and_garbage_is_rejected(client: httpx.Client) -> None:
+    provider = _save(client, mode="preset", preset="deepseek", token=SECRET, reasoning_effort="max")
+
+    replaced = _save(client, id=provider["id"], mode="preset", preset="deepseek")
+    assert replaced["reasoning_effort"] == "max"
+
+    rejected = client.post(
+        "/providers",
+        headers=_headers(),
+        json={"mode": "preset", "preset": "deepseek", "token": SECRET, "reasoning_effort": "ultra"},
+    )
+    assert rejected.status_code == 400
+    assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"

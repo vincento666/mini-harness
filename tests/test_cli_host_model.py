@@ -614,8 +614,18 @@ def test_an_unsupported_level_is_degraded_and_reported(
         body = switched.json()
         assert body["selection"]["reasoning_effort"] == "high"
         assert body["degraded"] == {"requested": "max", "applied": "high"}
+    finally:
+        client.close()
+        _stop(process)
 
-        # 词表外不是「不支持」而是客户端 bug：400，且不改选择。
+
+def test_a_level_outside_the_vocabulary_is_an_argument_error(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _mock_fixture(tmp_path)
+    client, process = _start(tmp_path)
+    try:
+        session_id = _create_session(client, workspace, fixture)
         rejected = client.post(
             f"/sessions/{session_id}/model",
             headers=_headers(),
@@ -623,6 +633,45 @@ def test_an_unsupported_level_is_degraded_and_reported(
         )
         assert rejected.status_code == 400
         assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"
+    finally:
+        client.close()
+        _stop(process)
+
+
+def test_a_restart_keeps_the_effort_from_the_last_request(tmp_path: Path) -> None:
+    """跨重启：强度取最后一条 `model/request`，不回落到 `session/start` 的创建值。"""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _two_turn_fixture(tmp_path)
+    session_id: str
+    client, process = _start(tmp_path)
+    try:
+        session_id = _create_session(client, workspace, fixture)
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={"reasoning_effort": "max"},
+        )
+        assert switched.status_code == 200, switched.text
+        client.post(
+            f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一句"}
+        )
+        _wait_until_idle(client, session_id)
+    finally:
+        client.close()
+        _stop(process)
+
+    client, process = _start(tmp_path)
+    try:
+        resumed = client.post(f"/sessions/{session_id}/resume", headers=_headers())
+        assert resumed.status_code == 200, resumed.text
+        client.post(
+            f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "重启后"}
+        )
+        _wait_until_idle(client, session_id)
+
+        requests = _requests(tmp_path / "sessions" / f"{session_id}.jsonl")
+        assert [payload["reasoning_effort"] for payload in requests] == ["max", "max"]
     finally:
         client.close()
         _stop(process)
