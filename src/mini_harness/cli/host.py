@@ -52,6 +52,7 @@ from mini_harness.commands import command_catalog, direct_skill
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
+from mini_harness.cli.schedules import make_scheduler
 from mini_harness.provider.openai_compat import ModelListFailure, fetch_models
 from mini_harness.schedule.store import MAX_SCHEDULES
 from mini_harness.session.assembly import (
@@ -1569,6 +1570,8 @@ async def _serve_loop(
         fixed_workspace=fixed_workspace,
         approval_timeout_seconds=float(args.approval_timeout),
     )
+    scheduler = make_scheduler(state, os.environ)
+    state.scheduler = scheduler
     server = HostServer(
         host=args.host,
         port=args.port,
@@ -1588,6 +1591,9 @@ async def _serve_loop(
         )
     scheme = "https" if ssl_context is not None else "http"
     sys.stderr.write(f"host 监听 {scheme}://{server.host}:{server.port}\n")
+    if scheduler.load_error is not None:
+        sys.stderr.write(f"定时任务：{scheduler.load_error}\n")
+    await scheduler.start()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     previous = _install_stop_handlers(stop, loop)
@@ -1595,6 +1601,7 @@ async def _serve_loop(
         await stop.wait()
     finally:
         _restore_stop_handlers(previous)
+        await scheduler.stop()
         await server.close()
         await shutdown(state)
     return 0
