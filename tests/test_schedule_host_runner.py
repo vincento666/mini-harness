@@ -17,10 +17,12 @@ from mini_harness.cli.schedules import (
     permissions_of,
     run_task,
     task_from_body,
+    task_view,
 )
 from mini_harness.events import read_events
 from mini_harness.schedule.model import Permissions, ScheduledTask
-from mini_harness.schedule.runtime import RunResult
+from mini_harness.schedule.runtime import RunResult, Scheduler
+from mini_harness.schedule.store import ScheduleStore
 from mini_harness.session.assembly import AssemblyRequest, Failure
 from mini_harness.session.host import SESSION_ENDED, HostState, create_session
 
@@ -356,6 +358,29 @@ class TestPatchClearsPause:
         assert task.paused_reason is None
         # 只改名字不自动重启：启停是独立动作。
         assert task.enabled is False
+
+
+class TestView:
+    def test_view_carries_next_run_and_last_result(self, tmp_path: Path) -> None:
+
+        async def runner(task: ScheduledTask) -> RunResult:
+            return RunResult.success("s")
+
+        scheduler = Scheduler(
+            store=ScheduleStore(tmp_path / "schedules.json"),
+            runner=runner,
+            clock=lambda: datetime(2026, 12, 18, 0, 0, tzinfo=UTC),
+        )
+        task = stored_task(tmp_path)
+        view = task_view(scheduler, task)
+        assert view["id"] == "t1"
+        assert view["permissions"] == {
+            "danger_full_access": False,
+            "auto_approval": False,
+            "network": False,
+        }
+        assert view["last_run"] is None
+        assert view["next_run_at"] == "2026-12-18T01:00:00+00:00"
 
 
 def providers_at(

@@ -283,6 +283,26 @@ def permissions_of(value: object, state: HostState) -> Permissions | Failure:
     return permissions
 
 
+def task_view(scheduler: Scheduler, task: ScheduledTask) -> dict[str, object]:
+    return {
+        "id": task.id,
+        "name": task.name,
+        "prompt": task.prompt,
+        "kind": task.kind,
+        "expression": task.expression,
+        "timezone": task.timezone,
+        "workspace": task.workspace,
+        "provider_id": task.provider_id,
+        "permissions": task.permissions.payload(),
+        "enabled": task.enabled,
+        "created_at": task.created_at,
+        "next_run_at": scheduler.next_run_at(task),
+        "last_run": None if task.last_run is None else task.last_run.payload(),
+        "consecutive_failures": task.consecutive_failures,
+        "paused_reason": task.paused_reason,
+    }
+
+
 def _fields(body: object) -> dict[str, object] | Failure:
     if not isinstance(body, Mapping):
         return _bad("请求体必须是 JSON 对象")
