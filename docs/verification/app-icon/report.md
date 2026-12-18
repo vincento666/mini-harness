@@ -1,5 +1,9 @@
 # 应用图标（app-icon）验证报告
 
+> **已被 v2 取代（2026-12-18）**：`build/` 下的五件图标资产已换成纯色底 + 射影变形的笑脸，
+> 本文件描述的是 v1（正面平视圆脸）及其验证过程，仅作历史记录；现状与最新证据见
+> [report-v2.md](report-v2.md)。
+
 日期：2026-12-18 · 分支：`change/app-icon`（自 `main@dd45448` 切出，之后合入 `integration/nightly-2026-12-18`@`24db8fe` 以取得 `desktop/`；未 force push）
 范围：只动 `build/`、`desktop/electron-builder.config.cjs`、`docs/verification/app-icon/`；另外为让产物能入库改了 `.gitignore` 的一处规则（理由见 §6）。
 未改 `shell/` 组件与内核源码，未动出货 `appId`。

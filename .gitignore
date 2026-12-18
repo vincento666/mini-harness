@@ -18,6 +18,7 @@ build/*
 !build/icon.icns
 !build/icon.ico
 !build/build-icons.py
+!build/icon-master.py
 *.egg-info/
 
 # 密钥与本地配置
