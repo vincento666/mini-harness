@@ -14,7 +14,7 @@ export default function CodeChangesPanel() {
 
   return (
     <section data-testid="code-changes" className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
-      <p data-testid="code-changes-blind" className="rounded bg-neutral-900 px-2 py-1 text-neutral-500">
+      <p data-testid="code-changes-blind" className="rounded bg-surface-raised px-2 py-1 text-neutral-500">
         bash 修改不计入变更统计
       </p>
       {changes.order.length === 0 ? (
@@ -36,7 +36,7 @@ export default function CodeChangesPanel() {
                     aria-selected={path === currentPath}
                     onClick={() => setDiffSelection(path)}
                     className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left ${
-                      path === currentPath ? "bg-neutral-800 text-neutral-100" : "text-neutral-400"
+                      path === currentPath ? "bg-neutral-800 text-fg" : "text-neutral-400"
                     }`}
                   >
                     <span className="truncate">{path}</span>
