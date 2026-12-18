@@ -189,20 +189,26 @@ def _jpeg_size(data: bytes) -> tuple[int, int] | None:
 
 
 def _webp_size(data: bytes) -> tuple[int, int] | None:
-    if len(data) < 30:
+    if len(data) < 20:
         return None
     chunk = data[12:16]
     if chunk == b"VP8 ":
         # 有损帧头：起始码之后两个 14 位宽的尺寸。
-        if data[23:26] != b"\x9d\x01\x2a":
+        if len(data) < 30 or data[23:26] != b"\x9d\x01\x2a":
             return None
         width = int.from_bytes(data[26:28], "little") & 0x3FFF
         height = int.from_bytes(data[28:30], "little") & 0x3FFF
         return width, height
     if chunk == b"VP8L":
+        # 无损头：1 字节签名之后 14 位宽 + 14 位高（都存「减一」）。
+        if len(data) < 25 or data[20] != 0x2F:
+            return None
         bits = int.from_bytes(data[21:25], "little")
         return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
     if chunk == b"VP8X":
+        # 扩展头：画布宽高各 3 字节，存「减一」。
+        if len(data) < 30:
+            return None
         width = int.from_bytes(data[24:27], "little") + 1
         height = int.from_bytes(data[27:30], "little") + 1
         return width, height

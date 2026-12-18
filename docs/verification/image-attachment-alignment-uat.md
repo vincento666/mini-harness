@@ -42,6 +42,34 @@
 - 观察：后者估算严格更大。
 - 判据：数值差等于公式预期。
 
+## 真实端点
+
+**deferred**（2026-12-18）：本任务环境没有可用的 provider 密钥（只有 `MINIHNS_E2E_KEY` 这类桩值），接不上真实端点，因此「模型真的对 WebP 回 415」这一场没有实测。不冒充通过；接上密钥后按 U5 复跑，并把 `model/retry` 与失败详情原文贴回本表。
+
+替代证据（非验收）：seam ⑤ 的 `test_provider_openai.py` 用 `httpx.MockTransport` 覆盖 415 → 副本 → 200 / 两次 415 → 可见失败 / 后续轮直接副本 / 无副本不重试；判据钉请求体里的 `data:image/png` 与失败详情两句话。
+
+## 如何执行
+
+```bash
+# 壳单测 + 类型 + 构建
+cd shell && UV_NO_SYNC=1 npx vitest run && npx tsc --noEmit && npm run build
+
+# 浏览器验收（U1/U4 与 1440/720 截图；截图落在 docs/verification/image-attachment-alignment-shell/）
+cd shell && UV_NO_SYNC=1 npx playwright test e2e/v15-attachments.spec.ts
+
+# 内核四道门禁
+.venv/bin/python -m ruff format --diff src tests
+.venv/bin/python -m ruff check src tests
+.venv/bin/python -m mypy --strict src
+.venv/bin/python -m coverage erase && .venv/bin/python -m coverage run -m pytest -q \
+  && .venv/bin/python -m coverage combine \
+  && .venv/bin/python -m coverage report --fail-under=94 --show-missing
+```
+
+**环境注意**：本机 `uv run` 的依赖解析在 `python_full_version >= 3.15` 这一支失败（aiohttp 预发布被 yank），所以跑 e2e 与 pre-commit 都要带 `UV_NO_SYNC=1` 复用已装好的 `.venv`；这是环境问题，不是本 change 的改动。
+
+**已知缺口（不判失败，写进 Known Issues）**：跨重启后 `session/host.py::_seed_attachments` 只从日志恢复 `id/name/mime/bytes`，重新引用旧附件时新的 `StoredAttachment` 不带 `width/height/fallback_*`；该文件在本 change 的写域之外（并行写域），因此重发旧附件时预算可能走字节分档、模型拒绝时没有副本可降级（会 fail-loud）。
+
 ## 观察表
 
 | 场次 | 结果 | 证据 | 判决 |

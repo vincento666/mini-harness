@@ -385,6 +385,9 @@ def test_image_tokens_follow_pixels() -> None:
 
     assert image_token_estimate(512, 512) == 350
     assert image_token_estimate(2048, 2048) == 5593
+    # 超过 2048 的图先按长边缩到 2048 再算 tile；Anthropic 那一支此时更大。
+    assert image_token_estimate(4096, 2048) == 11185
+    assert image_token_estimate(0, 100) == 0
     assert estimate_tokens([small]) == 350
     assert estimate_tokens([large]) == 5593
     assert estimate_tokens([large]) > estimate_tokens([small])
