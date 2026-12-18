@@ -1,0 +1,191 @@
+# 真实端点验证：只在手动触发与 `change/**` 推送时跑，不进 PR 门禁。
+#
+# 为什么不照抄「POST /api/providers 保存预设 + token → 调模型列表 → source: remote」：
+# 本分支的 host 路由表里没有 `/api/providers`，也没有模型列表接口（路由只有
+# `/health`、`/sessions`、`/commands` 及其子路径，见 `src/mini_harness/cli/host.py` 的
+# `router.add_*`；`git grep -n "api/providers" src shell` 无命中）。provider 管理面是尚未立项的
+# 能力，不能在 CI 里假装它存在。这里按**现有契约**做等价验证，并显式标出差异：
+#   ① 「保存预设 + token」→ 以启动参数 / 会话请求体固定 provider 预设（provider + model +
+#      base_url + api_key_env），token 只经 secrets → 进程环境，不落盘、不进日志；
+#   ② 「模型列表接口 → source: remote」→ 直接调上游 `<base_url>/models`（真实的远端 HTTP），
+#      证据 JSON 里断言 `source: remote` 且列表非空；
+#   ③ 「建会话确认可用」→ 走宿主既有 `POST /sessions` + `POST /sessions/<id>/messages` +
+#      只读事件回放，断言 `model/response` 非空、没有 `error/model`、`turn/end` 到达。
+# 等 `/api/providers` 与模型列表接口落地后，把 ①② 换成那两个接口即可，③ 不变。
+#
+# 密钥纪律：token 只从 `secrets.*` 注入环境，不 echo、不写文件；脚本对错误信息做打码。
+# 没配任何密钥时 `real-endpoint` job 显式 skipped，`key-check` 在 run summary 写
+# 「真实端点未验证」——不跑假绿。
+name: real-endpoint
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["change/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-endpoint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 单独一个 job 读 secrets：job 级 `if` 不能直接引用 secrets（Actions 的已知限制），
+  # 所以先由这个 job 把「有没有密钥、用哪一个预设」变成 outputs，再让真正的 job 按需 skip。
+  key-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      present: ${{ steps.pick.outputs.present }}
+      provider: ${{ steps.pick.outputs.provider }}
+      base_url: ${{ steps.pick.outputs.base_url }}
+      key_env: ${{ steps.pick.outputs.key_env }}
+      model: ${{ steps.pick.outputs.model }}
+    steps:
+      - id: pick
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          provider=""
+          base_url=""
+          key_env=""
+          model=""
+          if [ -n "${DEEPSEEK_API_KEY:-}" ]; then
+            provider=deepseek
+            base_url=https://api.deepseek.com
+            key_env=DEEPSEEK_API_KEY
+            model=deepseek-chat
+          elif [ -n "${OPENAI_API_KEY:-}" ]; then
+            provider=openai
+            base_url=https://api.openai.com/v1
+            key_env=OPENAI_API_KEY
+            # openai 预设没有默认模型；留空，由脚本从远端列表里挑一个对话模型。
+            model=""
+          elif [ -n "${OPENROUTER_API_KEY:-}" ]; then
+            provider=openrouter
+            base_url=https://openrouter.ai/api/v1
+            key_env=OPENROUTER_API_KEY
+            model=qwen/qwen4-35b-a3b
+          fi
+          {
+            echo "provider=${provider}"
+            echo "base_url=${base_url}"
+            echo "key_env=${key_env}"
+            echo "model=${model}"
+            if [ -n "${provider}" ]; then echo "present=1"; else echo "present=0"; fi
+          } >> "${GITHUB_OUTPUT}"
+          if [ -z "${provider}" ]; then
+            {
+              echo "## 真实端点未验证"
+              echo
+              echo "仓库没有配置 \`DEEPSEEK_API_KEY\` / \`OPENAI_API_KEY\` / \`OPENROUTER_API_KEY\`"
+              echo "中的任何一个；\`real-endpoint\` job 已按设计跳过（不跑假绿）。"
+              echo
+              echo "配好 secret 后重跑本 workflow：\`gh workflow run real-endpoint.yml --ref <branch>\`，"
+              echo "或再次 push 到任一 \`change/*\` 分支。"
+            } >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "使用仓库 secret：\`${key_env}\`（值不打印）。provider=\`${provider}\`、base_url=\`${base_url}\`。" \
+              >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+  real-endpoint:
+    needs: key-check
+    if: needs.key-check.outputs.present == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PROVIDER: ${{ needs.key-check.outputs.provider }}
+      BASE_URL: ${{ needs.key-check.outputs.base_url }}
+      KEY_ENV: ${{ needs.key-check.outputs.key_env }}
+      MODEL: ${{ needs.key-check.outputs.model }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 装依赖（照 uv.lock，不重新解析）
+        run: uv sync --frozen
+
+      # host 与验证放在同一个 step：host token 只活在这个 shell 的环境里，不写 GITHUB_ENV，
+      # 也不跨 step 传播；trap 保证失败时也把 host 收掉并留最后 40 行日志。
+      - name: 启动 host → 远端模型列表 → 建会话 → 回一圈
+        shell: bash
+        # 三个 secret 只挂在这一步：checkout / setup / uv sync 不需要看见它们。
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          token=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+          echo "::add-mask::${token}"
+          export MINIHNS_HOST_TOKEN="${token}"
+          mkdir -p "${RUNNER_TEMP}/ws" "${RUNNER_TEMP}/sessions"
+          uv run --frozen minihns host --http --host 127.0.0.1 --port 19410 \
+            --workspace "${RUNNER_TEMP}/ws" \
+            --session-dir "${RUNNER_TEMP}/sessions" \
+            > "${RUNNER_TEMP}/host.log" 2>&1 &
+          host_pid=$!
+          cleanup() {
+            kill "${host_pid}" 2>/dev/null || true
+            # `uv run` 在部分平台会留一个子进程；按命令行兜底收掉，避免 runner 退出前占着端口。
+            pkill -f "minihns host --http --host 127.0.0.1 --port 19410" 2>/dev/null || true
+            tail -n 40 "${RUNNER_TEMP}/host.log" || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for _ in $(seq 1 60); do
+            if curl -fsS -H "Authorization: Bearer ${token}" \
+              http://127.0.0.1:19410/health > /dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "${ready}" != 1 ]; then
+            echo "host 60s 内没有就绪" >&2
+            exit 1
+          fi
+          model_args=()
+          if [ -n "${MODEL:-}" ]; then
+            model_args+=(--model "${MODEL}")
+          fi
+          python3 scripts/real-endpoint-verify.py \
+            --host-url http://127.0.0.1:19410 \
+            --provider "${PROVIDER}" \
+            --base-url "${BASE_URL}" \
+            --token-env "${KEY_ENV}" \
+            "${model_args[@]}" \
+            --evidence-out "${RUNNER_TEMP}/real-endpoint-evidence.json"
+          python3 - <<'PY' >> "${GITHUB_STEP_SUMMARY}"
+          import json, os
+          path = os.path.join(os.environ["RUNNER_TEMP"], "real-endpoint-evidence.json")
+          with open(path, encoding="utf-8") as handle:
+              evidence = json.load(handle)
+          print("## 真实端点验证通过")
+          print()
+          print(f"- provider / model: `{evidence['provider']}` / `{evidence['model']}`")
+          print(f"- base_url: `{evidence['base_url']}`")
+          print(f"- 模型列表: {evidence['model_count']} 条，`source: {evidence['source']}`")
+          print(f"- 会话: `{evidence['session_id'][:8]}`")
+          print(f"- 回答: `{evidence['response'][:80]}`")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-endpoint-evidence
+          path: ${{ runner.temp }}/real-endpoint-evidence.json
+          if-no-files-found: warn
+          retention-days: 7
