@@ -2089,18 +2089,6 @@ a {
   color: rgb(var(--label-caption));
 }
 
-/* TPOT / TTFT 合成一组：左侧单图标，右侧两行纯标签。 */
-.usage-metrics {
-  align-items: center;
-}
-
-.usage-metric-lines {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 14px;
-}
-
 .usage .sep {
   opacity: 0.45;
 }

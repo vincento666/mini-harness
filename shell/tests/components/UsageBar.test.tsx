@@ -165,7 +165,7 @@ describe("UsageBar", () => {
     expect(screen.getByTestId("usage-tpot")).toHaveTextContent("TPOT 5 tok/s");
   });
 
-  it("TPOT 与 TTFT 合成一组：只用一个左侧图标、两行纯标签、无中文", () => {
+  it("TPOT 与 TTFT 合成一组：只用一个左侧图标、同一行两项、中间一个「·」、无中文", () => {
     render(
       bar([
         record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00.000Z"),
@@ -195,6 +195,12 @@ describe("UsageBar", () => {
     expect(group).toContainElement(screen.getByTestId("usage-ttft"));
     expect(screen.getByTestId("usage-tpot")).toHaveTextContent("TPOT 2 tok/s");
     expect(screen.getByTestId("usage-ttft")).toHaveTextContent("TTFT 250 ms");
+    // 图标在最左，两项按 TPOT → TTFT 顺序在同一行，中间只有一个与其余组相同的「·」。
+    const sep = group.querySelectorAll(".sep");
+    expect(sep).toHaveLength(1);
+    expect(sep[0]).toHaveTextContent("·");
+    expect(sep[0]).toHaveAttribute("aria-hidden", "true");
+    expect(group.textContent).toBe("TPOT 2 tok/s·TTFT 250 ms");
     expect(group.textContent).not.toMatch(/[\u4e00-\u9fff]|均值|会话/);
   });
 
