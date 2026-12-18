@@ -103,12 +103,21 @@ def _environment_block(os_name: str, shell: str) -> str:
 
 
 class Attachment(BaseModel):
-    """一条附件的元数据：日志里只有定位符，字节在旁路存储里。"""
+    """一条附件的元数据：日志里只有定位符，字节在旁路存储里。
+
+    `width` / `height` 与 `fallback_id` / `fallback_mime` 是运行时字段：预算按尺寸估算、
+    provider 在模型拒绝原格式时改读副本。它们 `exclude=True`——`context/assembled` 的
+    既有形状不因它们改变，旧日志缺这些键时按「无尺寸 / 无副本」处理。
+    """
 
     id: str
     name: str
     mime: str
     bytes: int
+    width: int | None = Field(default=None, exclude=True)
+    height: int | None = Field(default=None, exclude=True)
+    fallback_id: str | None = Field(default=None, exclude=True)
+    fallback_mime: str | None = Field(default=None, exclude=True)
 
 
 class Message(BaseModel):
@@ -193,8 +202,17 @@ def _start_facts(
     return [], "", None, False, None, None
 
 
+def _positive_int(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
 def _attachments_of(payload: Mapping[str, Any]) -> list[Attachment]:
-    """`user/message.payload.attachments` 原样挂到消息上；缺键与坏项都按「没有这一项」处理。"""
+    """`user/message.payload.attachments` 原样挂到消息上；缺键与坏项都按「没有这一项」处理。
+
+    尺寸与降级指针也是坏值就当没有：它们只喂预算估算与降级，不值得为一条历史拒绝整轮。
+    """
     raw = payload.get("attachments")
     if not isinstance(raw, list):
         return []
@@ -213,7 +231,20 @@ def _attachments_of(payload: Mapping[str, Any]) -> list[Attachment]:
             and isinstance(size, int)
             and not isinstance(size, bool)
         ):
-            attachments.append(Attachment(id=attachment_id, name=name, mime=mime, bytes=size))
+            fallback_id = item.get("fallback_id")
+            fallback_mime = item.get("fallback_mime")
+            attachments.append(
+                Attachment(
+                    id=attachment_id,
+                    name=name,
+                    mime=mime,
+                    bytes=size,
+                    width=_positive_int(item.get("width")),
+                    height=_positive_int(item.get("height")),
+                    fallback_id=fallback_id if isinstance(fallback_id, str) else None,
+                    fallback_mime=fallback_mime if isinstance(fallback_mime, str) else None,
+                )
+            )
     return attachments
 
 

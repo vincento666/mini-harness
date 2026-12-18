@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import json
 import os
@@ -1326,3 +1327,240 @@ async def test_messages_without_attachments_keep_the_string_shape(tmp_path: Path
     await provider.generate([Message(role="user", content="任务")], [], asyncio.Event())
 
     assert _body(seen[0])["messages"][0]["content"] == "任务"
+
+
+# --- image-attachment-alignment：一次编码 + 拒绝时一次降级（seam ⑤）---
+
+_REJECTION = {"error": {"message": "unsupported image format: image/webp"}}
+
+
+def _image_setup(tmp_path: Path, *, with_fallback: bool = True) -> tuple[Path, Attachment]:
+    """主附件是 WebP、降级副本是 PNG：两种格式的 data URL 前缀不同，判据才分得清。"""
+    store = AttachmentStore(tmp_path / "attachments")
+    stored = store.save(b"RIFF\x00\x00\x00\x00WEBPmain", name="shot.webp", mime="image/webp")
+    fallback_id: str | None = None
+    if with_fallback:
+        copy = store.save(b"\x89PNG\r\n\x1a\ncopy", name="shot.png", mime="image/png")
+        fallback_id = copy.id
+    attachment = Attachment(
+        id=stored.id,
+        name=stored.name,
+        mime=stored.mime,
+        bytes=stored.bytes,
+        width=640,
+        height=480,
+        fallback_id=fallback_id,
+        fallback_mime="image/png" if fallback_id is not None else None,
+    )
+    return store.root, attachment
+
+
+def _vision_provider(
+    root: Path,
+    handler: Callable[[httpx.Request], httpx.Response],
+) -> tuple[OpenAICompatProvider, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return handler(request)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(record),
+        vision=True,
+        attachment_root=root,
+    )
+    return provider, seen
+
+
+def _image_url(request: httpx.Request) -> str:
+    content = _body(request)["messages"][0]["content"]
+    return content[1]["image_url"]["url"]
+
+
+async def test_the_same_attachment_is_encoded_once(tmp_path: Path, monkeypatch: Any) -> None:
+    """同一附件两轮重发只做一次 base64：第二次请求体的 data URL 与第一次相同。"""
+    calls: list[int] = []
+    real = base64.b64encode
+
+    def counting(data: Any) -> bytes:
+        calls.append(len(data))
+        return real(data)
+
+    monkeypatch.setattr(base64, "b64encode", counting)
+    root, attachment = _image_setup(tmp_path)
+    provider, seen = _vision_provider(root, lambda request: httpx.Response(200, json=_OK_BODY))
+    messages = [Message(role="user", content="看图", attachments=[attachment])]
+
+    await provider.generate(messages, [], asyncio.Event())
+    await provider.generate(messages, [], asyncio.Event())
+
+    assert len(calls) == 1
+    assert _image_url(seen[0]) == _image_url(seen[1])
+    assert _image_url(seen[0]).startswith("data:image/webp;base64,")
+
+
+async def test_different_attachments_are_encoded_separately(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    calls: list[int] = []
+    real = base64.b64encode
+
+    def counting(data: Any) -> bytes:
+        calls.append(len(data))
+        return real(data)
+
+    monkeypatch.setattr(base64, "b64encode", counting)
+    store = AttachmentStore(tmp_path / "attachments")
+    first = store.save(b"\x89PNG\r\n\x1a\none", name="a.png", mime="image/png")
+    second = store.save(b"\x89PNG\r\n\x1a\ntwo", name="b.png", mime="image/png")
+    attachments = [
+        Attachment(id=item.id, name=item.name, mime=item.mime, bytes=item.bytes)
+        for item in (first, second)
+    ]
+    provider, seen = _vision_provider(
+        store.root, lambda request: httpx.Response(200, json=_OK_BODY)
+    )
+
+    await provider.generate(
+        [Message(role="user", content="看图", attachments=attachments)],
+        [],
+        asyncio.Event(),
+    )
+
+    content = _body(seen[0])["messages"][0]["content"]
+    assert len(calls) == 2
+    assert content[1]["image_url"]["url"] != content[2]["image_url"]["url"]
+
+
+async def test_image_rejection_retries_once_with_the_fallback_copy(tmp_path: Path) -> None:
+    """415 之后同一次调用内换副本重发：第二次请求里是 `data:image/png`。"""
+    root, attachment = _image_setup(tmp_path)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(415, json=_REJECTION)
+        return httpx.Response(200, json=_OK_BODY)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(handler),
+        vision=True,
+        attachment_root=root,
+    )
+
+    turn = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])], [], asyncio.Event()
+    )
+
+    assert isinstance(turn, AssistantTurn)
+    assert len(seen) == 2
+    assert _image_url(seen[0]).startswith("data:image/webp;base64,")
+    assert _image_url(seen[1]).startswith("data:image/png;base64,")
+
+
+async def test_two_rejections_are_a_visible_failure(tmp_path: Path) -> None:
+    """降级后仍被拒：失败详情同时说明「模型不支持该图片格式」与「已自动降级一次」，最多两次请求。"""
+    root, attachment = _image_setup(tmp_path)
+    provider, seen = _vision_provider(root, lambda request: httpx.Response(415, json=_REJECTION))
+
+    outcome = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])], [], asyncio.Event()
+    )
+
+    assert isinstance(outcome, ProviderFailure)
+    assert "模型不支持该图片格式" in outcome.detail
+    assert "已自动降级一次" in outcome.detail
+    assert len(seen) == 2
+
+
+async def test_later_turns_start_from_the_fallback_copy(tmp_path: Path) -> None:
+    """上一轮降级成功后，下一轮第一次请求就用副本，不再先发原 WebP。"""
+    root, attachment = _image_setup(tmp_path)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        # 原格式一律 415；副本一律 200。
+        if b"image/webp" in request.content:
+            return httpx.Response(415, json=_REJECTION)
+        return httpx.Response(200, json=_OK_BODY)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(handler),
+        vision=True,
+        attachment_root=root,
+    )
+    messages = [Message(role="user", content="看图", attachments=[attachment])]
+
+    first = await provider.generate(messages, [], asyncio.Event())
+    second = await provider.generate(messages, [], asyncio.Event())
+
+    assert isinstance(first, AssistantTurn) and isinstance(second, AssistantTurn)
+    assert len(seen) == 3
+    assert _image_url(seen[2]).startswith("data:image/png;base64,")
+
+
+async def test_without_a_fallback_copy_the_failure_is_immediate(tmp_path: Path) -> None:
+    """没有副本时不发第二次请求，失败详情说明没有可用的降级副本。"""
+    root, attachment = _image_setup(tmp_path, with_fallback=False)
+    provider, seen = _vision_provider(root, lambda request: httpx.Response(415, json=_REJECTION))
+
+    outcome = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])], [], asyncio.Event()
+    )
+
+    assert isinstance(outcome, ProviderFailure)
+    assert "模型不支持该图片格式" in outcome.detail
+    assert "没有可用的降级副本" in outcome.detail
+    assert len(seen) == 1
+
+
+async def test_stream_rejects_the_image_then_retries_with_the_fallback_copy(
+    tmp_path: Path,
+) -> None:
+    """流式路径同样先降级、再考虑 `stream_options` 回退。"""
+    root, attachment = _image_setup(tmp_path)
+    stream = (
+        'data: {"choices":[{"delta":{"content":"好"},"finish_reason":null}]}\n\n'
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+        "data: [DONE]\n\n"
+    )
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(415, json=_REJECTION)
+        return httpx.Response(200, text=stream, headers={"content-type": "text/event-stream"})
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(handler),
+        vision=True,
+        attachment_root=root,
+    )
+
+    turn = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])],
+        [],
+        asyncio.Event(),
+        on_delta=lambda text: asyncio.sleep(0),
+    )
+
+    assert isinstance(turn, AssistantTurn)
+    assert len(seen) == 2
+    assert _image_url(seen[1]).startswith("data:image/png;base64,")
+    assert _body(seen[1])["stream_options"] == {"include_usage": True}

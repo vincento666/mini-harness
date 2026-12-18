@@ -6,9 +6,9 @@ from __future__ import annotations
 from typing import Any
 
 from mini_harness.context.budget import (
-    IMAGE_TOKEN_ESTIMATE,
     budget_reading,
     estimate_tokens,
+    image_token_estimate,
     pressure_budget,
     retain_line,
     shadowed_range,
@@ -367,16 +367,56 @@ def test_the_tail_budget_is_counted_in_tokens_not_characters() -> None:
     assert shadowed_range(events, 9375) is None
 
 
-def test_images_are_counted_by_the_constant() -> None:
-    """四个图片附件让估算值 +4096：只发图片、正文很短的消息也要能触发压缩。"""
-    attachments = [
-        Attachment(id=str(index) * 64, name=f"{index}.png", mime="image/png", bytes=4096)
-        for index in range(4)
-    ]
+def _image(width: int, height: int, *, size: int = 1024, index: int = 0) -> Attachment:
+    return Attachment(
+        id=str(index) * 64,
+        name=f"{index}.png",
+        mime="image/png",
+        bytes=size,
+        width=width,
+        height=height,
+    )
+
+
+def test_image_tokens_follow_pixels() -> None:
+    """估算随尺寸变化：512² 按 Anthropic 口径 350，2048² 是 5593，不是固定常量。"""
+    small = Message(role="user", content="", attachments=[_image(512, 512)])
+    large = Message(role="user", content="", attachments=[_image(2048, 2048)])
+
+    assert image_token_estimate(512, 512) == 350
+    assert image_token_estimate(2048, 2048) == 5593
+    assert estimate_tokens([small]) == 350
+    assert estimate_tokens([large]) == 5593
+    assert estimate_tokens([large]) > estimate_tokens([small])
+    assert estimate_tokens([Message(role="user", content="")]) == 0
+
+
+def test_four_large_images_lift_the_budget() -> None:
+    """四张 2048² 的图让估算值到 22372：只发图片、正文很短的消息也要能触发压缩。"""
+    attachments = [_image(2048, 2048, index=index) for index in range(4)]
     message = Message(role="user", content="", attachments=attachments)
 
-    assert estimate_tokens([message]) == 4 * IMAGE_TOKEN_ESTIMATE == 4096
-    assert estimate_tokens([Message(role="user", content="")]) == 0
+    assert estimate_tokens([message]) == 4 * 5593
+    assert estimate_tokens([message]) > 4096
+
+
+def test_old_attachments_fall_back_to_byte_tiers() -> None:
+    """旧日志没有尺寸：按 64 KiB / 512 KiB / 4 MiB 分档，不再固定 1024。"""
+    cases = [
+        (64 * 1024, 256),
+        (64 * 1024 + 1, 768),
+        (512 * 1024, 768),
+        (512 * 1024 + 1, 1536),
+        (4 * 1024 * 1024, 1536),
+        (4 * 1024 * 1024 + 1, 2560),
+    ]
+    for size, expected in cases:
+        message = Message(
+            role="user",
+            content="",
+            attachments=[Attachment(id="f" * 64, name="old.png", mime="image/png", bytes=size)],
+        )
+        assert estimate_tokens([message]) == expected, size
 
 
 def test_text_attachments_are_counted_by_length() -> None:
