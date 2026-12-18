@@ -2,7 +2,7 @@
 
 **独立执行与判决**：执行者与判决者都不是实现者；本文件由独立代理填写，实现者只准备场次。
 **环境**：真实 `minihns host` + 壳（Playwright Chromium）；图片用仓库内生成的小样本，不依赖外网。
-**证据**：截图落在 `docs/verification/image-attachment-alignment/`，命令输出贴在本表。
+**证据**：截图落在 `docs/verification/image-attachment-alignment-shell/`，命令输出贴在本表。
 
 ## 场次
 
@@ -41,6 +41,20 @@
 - 操作：同一会话分别只发一张 512² 与一张 2048² PNG，读 `context/assembled` 前的预算读数（或 `estimate_tokens` 单测输出）。
 - 观察：后者估算严格更大。
 - 判据：数值差等于公式预期。
+
+## 门禁实测（实现者记录，不是验收判决）
+
+| 门禁 | 命令 | 结果 |
+|---|---|---|
+| 壳单测 | `cd shell && UV_NO_SYNC=1 npx vitest run` | 86 文件 / 729 用例全绿 |
+| 壳类型 | `cd shell && npx tsc --noEmit` | 退出码 0 |
+| 壳构建 | `cd shell && npm run build` | `dist/` 产出，退出码 0 |
+| 壳浏览器 | `cd shell && UV_NO_SYNC=1 npx playwright test e2e/v15-attachments.spec.ts` | 7 passed（含 1440/720 截图） |
+| 内核测试 | `.venv/bin/python -m pytest -q` | 1639 passed, 29 skipped |
+| 覆盖率 | `coverage run -m pytest -q` → `combine` → `report --fail-under=94` | TOTAL **94.08%** |
+| ruff | `ruff format --diff` / `ruff check src tests` | 无差异、All checks passed |
+| mypy | `mypy --strict src` | Success: no issues found in 67 source files |
+| 规格校验 | `openspec validate --all --strict` | **未执行**：本机没有 `openspec` CLI，`uvx openspec` 在索引里也找不到这个包 |
 
 ## 真实端点
 
