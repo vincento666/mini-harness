@@ -244,12 +244,22 @@ export function getSkill(name: string): Promise<SkillDetailResponse> {
   return requestJson<SkillDetailResponse>(`/skills/${encodeURIComponent(name)}`);
 }
 
-/** 按路径导入一个 `.zip` 技能包；宿主只读这个路径，不接收上传的字节。 */
-export function importSkill(path: string): Promise<SkillResponse> {
+/** 导入技能包：请求体是文件字节，层级与覆盖走请求头；宿主按 ZIP magic 识别。 */
+export interface SkillImportInput {
+  file: File;
+  layer: "user" | "project";
+  overwrite?: boolean;
+}
+
+export function importSkill(input: SkillImportInput): Promise<SkillResponse> {
   return requestJson<SkillResponse>("/skills/import", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path }),
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-Skill-Layer": input.layer,
+      "X-Skill-Overwrite": input.overwrite === true ? "true" : "false",
+    },
+    body: input.file,
   });
 }
 
