@@ -25,9 +25,18 @@
 - [x] 3.3 同文件 goal 续轮：一次交互 2 个 kernel turn、`[目标轮 1/1]` 分隔线、goal `user/message` 不出气泡
 - [x] 3.4 `shell/e2e/reveal.ts` 加 `expandInteractions`，既有 52 条主 E2E 与 14 条启动 E2E 按新层级更新并全绿
 - [x] 3.5 1440 / 720 截图四态：`docs/verification/interaction-summary-collapse/01..04-{1440,720}.png`
-- [x] 4.1 步骤层：`transcript` 出 `step-group` 行（编号 / 工具数 / 有正文 / 收尾），`groupCanvas` 在轮内分步
-- [x] 4.2 `StepGroup` 组件与样式（`sgroup-*`）：步骤标题 + 元信息、默认折叠、正在执行的那一步展开、键盘可达
-- [x] 4.3 单测与 E2E 按新层级更新（`620` 单测、`52` 主 E2E、`14` 启动 E2E），补 `05-step-expanded` 截图
+- [x] 4.1 ~~步骤层：`transcript` 出 `step-group` 行（编号 / 工具数 / 有正文 / 收尾），`groupCanvas` 在轮内分步~~（2026-12-18 删除，见「层级合并修订」）
+- [x] 4.2 ~~`StepGroup` 组件与样式（`sgroup-*`）：步骤标题 + 元信息、默认折叠、正在执行的那一步展开、键盘可达~~（同上删除）
+- [x] 4.3 单测与 E2E 按新层级更新（`620` 单测、`52` 主 E2E、`14` 启动 E2E），补 `05-step-expanded` 截图（该截图随步骤层一起作废）
+
+## 层级合并修订（2026-12-18）
+
+- [x] M1 删除 `InteractionGroup` 与 `StepGroup`：画布只剩「轮标题 → 过程行」两层；轮标题是唯一 disclosure
+- [x] M2 统计收口到 `TurnGroupRow`（`steps` / `counts` / `files`），工具调用数按 `counts` 求和、文件数按成功 `write`/`edit` 去重路径
+- [x] M3 展开体恢复 `1 轮 · N 步 · N 次工具调用 · N 个文件` 与回合 token/s（`metering.rateRanges` 复用会话均值同一套步口径）；收起态仍只有图标 + 标题 + 箭头
+- [x] M4 异常收口原因只在展开态补一行（`turn-stop`），正常收口不写「已完成」
+- [x] M5 删除 `.interaction*` / `.sgroup*` 等无消费者样式约 300 行；`transcript.ts` 不再算 `toolCalls` / `stats`
+- [x] M6 规格改为「轮标题与过程行（两层）」8 个 Scenario；proposal 与 design §11 留档说明为什么合并层级
 
 ## UAT-A 框架/布局（0.1.1 UAT 反馈 A 组）
 
