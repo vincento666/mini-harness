@@ -933,6 +933,8 @@ def _request_payload(
         "window": settings.window,
         "reserve": settings.reserve,
         "vision": settings.vision,
+        # 该步实际生效的思考强度：会话内可切，与其余选择同一口径写在请求自己身上。
+        "reasoning_effort": settings.reasoning_effort,
     }
     if settings.fixture is not None:
         payload["fixture"] = settings.fixture

@@ -47,6 +47,7 @@ FROZEN_ROUTES: tuple[tuple[str, str, int, str | None], ...] = (
     ("GET", f"/sessions/{MISSING_ID}/artifacts", 404, "ARTIFACT_NOT_FOUND"),
     ("GET", f"/sessions/{MISSING_ID}/artifacts/", 404, "ARTIFACT_NOT_FOUND"),
     ("GET", "/commands", 200, None),
+    ("GET", "/models/efforts", 200, None),
     ("GET", "/schedules", 200, None),
     ("POST", "/schedules", 400, "INVALID_ARGUMENT"),
     ("PATCH", f"/schedules/{MISSING_ID}", 404, "SCHEDULE_NOT_FOUND"),

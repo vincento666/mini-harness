@@ -53,6 +53,7 @@ from mini_harness.commands import command_catalog, direct_skill
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
+from mini_harness.provider.effort import catalog as effort_catalog
 from mini_harness.provider.openai_compat import ModelListFailure, fetch_models
 from mini_harness.schedule.model import MAX_SCHEDULES
 from mini_harness.session.assembly import (
@@ -116,6 +117,8 @@ COMMANDS_PATH = "/commands"
 PROVIDERS_PATH = "/providers"
 SKILLS_PATH = "/skills"
 SCHEDULES_PATH = "/schedules"
+# 思考强度的只读目录：壳按它渲染「推理等级」列（模型级优先，缺省 provider 级）。
+MODEL_EFFORTS_PATH = "/models/efforts"
 # 技能包导入的上限：压缩包 8 MiB、解压后 4 MiB、最多 200 个文件，防 zip 炸弹与误拖大包。
 SKILL_IMPORT_MAX_BYTES = 8 * 1024 * 1024
 SKILL_IMPORT_MAX_UNCOMPRESSED = 4 * 1024 * 1024
@@ -266,6 +269,8 @@ _SESSION_STRING_FIELDS = frozenset(
         "append_system_prompt",
         "sandbox",
         "approval",
+        # 思考强度（model-reasoning-effort）：缺省按模型默认档，词表外装配期就失败。
+        "reasoning_effort",
     }
 )
 _SESSION_INT_FIELDS = frozenset({"max_steps", "window", "reserve"})
@@ -459,6 +464,7 @@ class HostServer:
         router.add_get(HEALTH_PATH, self._health)
         router.add_get(SESSIONS_PATH, self._list_sessions)
         router.add_get(COMMANDS_PATH, self._list_commands)
+        router.add_get(MODEL_EFFORTS_PATH, self._list_model_efforts)
         router.add_get(PROVIDERS_PATH, self._list_providers)
         router.add_get(SKILLS_PATH, self._list_skills)
         router.add_get(f"{SKILLS_PATH}/{{name}}", self._get_skill)
@@ -888,6 +894,10 @@ class HostServer:
             status=status,
         )
 
+    async def _list_model_efforts(self, request: web.Request) -> web.Response:
+        """思考强度的只读目录：provider 级兜底 + 已实测的模型级覆盖。"""
+        return web.json_response(effort_catalog())
+
     async def _list_providers(self, request: web.Request) -> web.Response:
         records, default_id = self._providers.load()
         return web.json_response(
@@ -1133,6 +1143,14 @@ class HostServer:
                     "window": selected.window,
                     "reserve": selected.reserve,
                     "vision": selected.vision,
+                    "reasoning_effort": selected.reasoning_effort,
+                },
+                # 显式降级：请求的档位不被这个模型支持时，生效值在上面，原值在这里。
+                "degraded": None
+                if selected.degraded_from is None
+                else {
+                    "requested": selected.degraded_from,
+                    "applied": selected.reasoning_effort,
                 },
                 "applies": "next_turn",
                 "cursor": handle.last_seq,
