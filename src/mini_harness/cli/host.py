@@ -47,12 +47,12 @@ from mini_harness.cli.provider_store import (
     replace_record,
     static_models,
 )
+from mini_harness.cli.schedules import make_scheduler
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
-from mini_harness.cli.schedules import make_scheduler
 from mini_harness.provider.openai_compat import ModelListFailure, fetch_models
 from mini_harness.schedule.store import MAX_SCHEDULES
 from mini_harness.session.assembly import (
