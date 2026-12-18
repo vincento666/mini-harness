@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const css = readFileSync(join(process.cwd(), "src", "index.css"), "utf8");
+const shell = readFileSync(join(process.cwd(), "src", "shell.css"), "utf8");
 
 /** 取 `selector` 首次出现处的规则体（组合选择器时取整条规则）。 */
 function ruleBody(selector: string): string {
@@ -59,7 +60,11 @@ describe("状态扫光样式（共享时钟）", () => {
     expect(css).toMatch(
       /@property\s+--sweep-phase\s*\{[^}]*syntax:\s*"<percentage>";[^}]*inherits:\s*true;[^}]*initial-value:\s*100%;/,
     );
-    expect(ruleBody(".sweep-host")).toMatch(/animation:\s*sweep-phase\s+1\.6s\s+linear\s+infinite/);
+    expect(ruleBody(".sweep-host")).toMatch(
+      /animation:\s*sweep-phase\s+var\(--motion-sweep\)\s+linear\s+infinite/,
+    );
+    // 时长本身收在 token 层，时钟仍是 1.6s（改时长只改 index.css 一处）。
+    expect(css).toMatch(/--motion-sweep:\s*1\.6s;/);
     expect(css).toMatch(
       /@keyframes\s+sweep-phase\s*\{\s*from\s*\{\s*--sweep-phase:\s*100%;\s*\}\s*to\s*\{\s*--sweep-phase:\s*-100%;\s*\}\s*\}/,
     );
@@ -104,5 +109,47 @@ describe("状态扫光样式（共享时钟）", () => {
       const value = ratio(rgbOf(vars, token), surface);
       expect(value, `${name} --${token} 只有 ${value.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+const shellRule = (selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*[,{]`).exec(shell);
+  if (match === null) throw new Error(`找不到规则：${selector}`);
+  const open = shell.indexOf("{", match.index);
+  return shell.slice(open + 1, shell.indexOf("}", open));
+};
+
+describe("执行态流光（壳层，UAT-B3/B5）", () => {
+  it("composer 上边框只在执行中跑流光，idle 是静态细线", () => {
+    const idle = shellRule(".composer-card::before");
+    expect(idle).not.toMatch(/animation\s*:/);
+    expect(idle).toContain("var(--border-l2)");
+
+    const running = shellRule('.composer-card[data-running="true"]::before');
+    expect(running).toMatch(/animation:\s*brand-flow\s+4\.6s/);
+    expect(running).toContain("background-size");
+  });
+
+  it("相位信息、步骤标题、交互总标题都与动作行共用同一个扫光时钟", () => {
+    for (const selector of [
+      '.turn[data-state="running"] .turn-title',
+      '.sgroup[data-state="running"] .sgroup-title',
+      '.interaction[data-state="running"] .interaction-title',
+    ]) {
+      const body = shellRule(selector);
+      expect(body, selector).toContain("var(--sweep-phase)");
+      expect(body, selector).toContain("background-clip: text");
+    }
+  });
+
+  it("减少动效时三处标题退回静态、composer 不跑流光", () => {
+    const start = shell.indexOf("@media (prefers-reduced-motion: reduce)");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const reduced = shell.slice(start);
+    expect(reduced).toMatch(
+      /\.turn\[data-state="running"\] \.turn-title[\s\S]*?\.interaction\[data-state="running"\] \.interaction-title\s*\{[^}]*background-image:\s*none/,
+    );
+    expect(reduced).toMatch(/\.composer-card\[data-running="true"\]::before\s*\{[^}]*animation:\s*none/);
   });
 });

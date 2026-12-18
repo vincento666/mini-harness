@@ -13,8 +13,12 @@
 #   3. `coverage combine --keep`：不加 `--keep` 会删掉全部 partial，数量随黑盒子进程增长。
 #      `coverage run -p` 本身不擦旧数据，合并是幂等的，所以不擦也能得到同样的读数。
 #
-# 攒大了怎么办：`.tmp/gates-*` 与 `.coverage.*` 会累积。单独跑一次
-# `uv run coverage erase` 或 `rm -rf .tmp/gates-*`，由人批一次批量确认即可——它们在
+# 目录落在仓库外（`${TMPDIR:-/tmp}`）：技能发现会从会话目录**向上**找项目技能，
+# basetemp 放进仓库时每条用例都会看见仓库自己的 `.minihns/skills/`（harness-feedback），
+# 于是「清单里只有我一个技能」这类判据必红。CI 的默认 basetemp 本来就在 `/tmp`。
+#
+# 攒大了怎么办：`${TMPDIR:-/tmp}/mini-harness-gates-*` 与 `.coverage.*` 会累积。单独跑一次
+# `uv run coverage erase` 或 `rm -rf "${TMPDIR:-/tmp}"/mini-harness-gates-*`，由人批一次批量确认即可——它们在
 # 脚本里没法弹窗，所以只能放在脚本外。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,4 +28,4 @@ uv run ruff check src tests
 uv run mypy --strict src
 
 uv run coverage run -m pytest -q \
-  --basetemp=".tmp/gates-$(date +%Y%m%d-%H%M%S)" -p no:cacheprovider
+  --basetemp="${TMPDIR:-/tmp}/mini-harness-gates-$(date +%Y%m%d-%H%M%S)" -p no:cacheprovider
