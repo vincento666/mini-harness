@@ -77,23 +77,6 @@ export default function SessionCanvas() {
   );
   const [openTurns, setOpenTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
   const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
-  // 折叠态只留正在跑的那一行：按轮取最新一个未完成动作。
-  const previewByTurn = useMemo(() => {
-    const previews = new Map<number, TranscriptRow>();
-    let current: number | null = null;
-    for (const row of view.rows) {
-      if (row.kind === "turn-group") {
-        current = row.turn;
-        continue;
-      }
-      if (current === null) continue;
-      const active =
-        (row.kind === "reasoning" && row.running) ||
-        (row.kind === "tool" && row.card.status === "running");
-      if (active) previews.set(current, row);
-    }
-    return previews;
-  }, [view.rows]);
   // 每轮的平均输出速率：按 turn/start 的 seq 分桶，与底部会话均值同一套步口径。
   const turnRates = useMemo(() => {
     const turns = view.rows.filter((row) => row.kind === "turn-group");
@@ -105,19 +88,8 @@ export default function SessionCanvas() {
     const rates = rateRanges(shownRecords, ranges);
     return new Map(turns.map((row, index) => [row.turn, rates[index]?.tokensPerSecond ?? null]));
   }, [view.rows, shownRecords]);
-  // 运行中的轮没有预览行时把该轮摊开，避免运行中一片空白。
-  const canvasOpenTurns = useMemo(() => {
-    const next = new Set(openTurns);
-    for (const row of view.rows) {
-      if (row.kind !== "turn-group" || !row.running) continue;
-      if (!previewByTurn.has(row.turn)) next.add(row.turn);
-    }
-    return next;
-  }, [openTurns, view.rows, previewByTurn]);
-  const entries = useMemo(
-    () => groupCanvas(view.rows, canvasOpenTurns),
-    [view.rows, canvasOpenTurns],
-  );
+  // 所有轮默认折叠；展开状态只存客户端。折叠态不渲染任何过程行或正文预览。
+  const entries = useMemo(() => groupCanvas(view.rows, openTurns), [view.rows, openTurns]);
   // 过程子行由轮容器渲染，不进交互分段。
   const segments = useMemo(
     () => segmentInteractions(entries.filter((entry) => entry.kind !== "group-child"), interactions),
@@ -338,7 +310,6 @@ export default function SessionCanvas() {
   entries.forEach((entry, index) => {
     if (entry.kind === "group-child") return;
     if (entry.kind === "group-footer") {
-      const preview = entry.open ? undefined : previewByTurn.get(entry.view.turn);
       nodes.set(
         entry,
         <TurnGroup
@@ -349,7 +320,6 @@ export default function SessionCanvas() {
           nowMs={nowMs}
           hasProcess={entry.hasProcess}
           rate={turnRates.get(entry.view.turn) ?? null}
-          preview={preview === undefined ? undefined : renderRow(preview, index, true)}
           onToggle={() => toggleTurn(entry.view.turn)}
         >
           {childrenByTurn.get(entry.view.turn) ?? null}

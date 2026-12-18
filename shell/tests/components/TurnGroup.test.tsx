@@ -98,24 +98,26 @@ describe("TurnGroup 标题行", () => {
     expect(screen.queryByTestId("turn-group-meta")).toBeNull();
     const chev = head.querySelector(".turn-chev");
     expect(chev).not.toBeNull();
-    expect(head.lastElementChild).toBe(chev);
+    // 箭头属于标题按钮：紧跟标题，不挂在行尾。
+    expect(toggle.lastElementChild).toBe(chev);
   });
 
-  it("点图标、箭头或行尾空白都不切换，只有点标题文字才切换", () => {
+  it("点图标或行尾空白不切换；箭头与标题同属一个按钮，点箭头也切换", () => {
     const view = group({ running: false, endedAt: "2026-12-10T00:00:07Z", counts: { commands: 1 } });
     render(<Harness view={view} phase={null} nowMs={0} />);
     const head = screen.getByTestId("turn-group");
     const toggle = screen.getByTestId("turn-title-button");
 
     fireEvent.click(screen.getByTestId("turn-group-icon"));
-    fireEvent.click(head.querySelector(".turn-chev") as HTMLElement);
     // 容器自己（行尾空白）也不响应。
     fireEvent.click(head);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("turn-stats")).toBeNull();
 
-    fireEvent.click(toggle);
+    fireEvent.click(head.querySelector(".turn-chev") as HTMLElement);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
   it("展开后才露本轮统计与回合速率，收起态仍只有标题且没有速率", () => {

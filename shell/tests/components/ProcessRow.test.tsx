@@ -15,6 +15,31 @@ function Harness(props: HarnessProps) {
 describe("ProcessRow", () => {
   afterEach(cleanup);
 
+  it("折叠态只留标题与箭头，计数 meta 展开后才进同一行", () => {
+    render(
+      <Harness
+        testId="demo"
+        summary="命令已执行"
+        toggleLabel="展开命令详情"
+        meta={<span data-testid="demo-meta">+2 −1</span>}
+      >
+        <p>结果正文</p>
+      </Harness>,
+    );
+
+    expect(screen.queryByTestId("demo-meta")).toBeNull();
+    expect(screen.getByTestId("demo-summary").className).toContain("items-center");
+    expect(screen.getByTestId("demo-summary").className).not.toContain("flex-wrap");
+    expect(screen.getByTestId("demo-chevron")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "展开命令详情" }));
+    expect(screen.getByTestId("demo-meta")).toHaveTextContent("+2 −1");
+    // 箭头仍是标题簇的一员，计数排在它后面，同一行不换行。
+    const summary = screen.getByTestId("demo-summary");
+    expect(summary.firstElementChild?.querySelector('[data-testid="demo-chevron"]')).not.toBeNull();
+    expect(summary.className).not.toContain("flex-wrap");
+  });
+
   it("收起时只渲染摘要行，aria-expanded 与 data-expanded 为 false", () => {
     render(
       <Harness

@@ -1,4 +1,5 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import Chevron from "./Chevron";
 
 interface ProcessRowProps {
   testId: string;
@@ -56,13 +57,18 @@ export default function ProcessRow({
     buttonRef.current?.focus();
   };
 
+  // 箭头是标题簇的一员：紧跟标题、间距固定，长标题截断也不会把它推到行尾。
+  // 计数（stat / 计时）只在展开后出现在同一行；折叠态只留标题。
   const summaryLayer = (
     <span
       data-testid={`${testId}-summary`}
-      className="pointer-events-none flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
+      className="pointer-events-none flex min-w-0 flex-1 items-center gap-x-2 overflow-hidden"
     >
-      <span className="step-title">{summary}</span>
-      {meta === undefined ? null : (
+      <span className="step-title-group">
+        <span className="step-title min-w-0 truncate">{summary}</span>
+        {collapsible ? <Chevron open={open} testId={`${testId}-chevron`} /> : null}
+      </span>
+      {meta === undefined || !open ? null : (
         <span className={`step-meta${sweepIcon ? " icon-sweep" : ""}`}>{meta}</span>
       )}
     </span>
@@ -87,7 +93,7 @@ export default function ProcessRow({
       <div className="step-main">
         <div
           data-testid={`${testId}-surface`}
-          className="group/row relative flex min-h-5 items-center gap-2"
+          className="step-surface relative flex min-h-5 items-center gap-2"
         >
           {collapsible ? (
             <button
@@ -97,7 +103,7 @@ export default function ProcessRow({
               aria-controls={children === undefined ? undefined : bodyId}
               aria-label={toggleLabel}
               onClick={() => onToggle?.()}
-              className="absolute inset-0"
+              className="step-hit absolute inset-0"
             />
           ) : null}
           {summaryLayer}
@@ -109,29 +115,9 @@ export default function ProcessRow({
               {actions}
             </span>
           )}
-          {collapsible ? (
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-[transform,opacity] duration-fast motion-reduce:transition-none ${
-                open ? "rotate-90" : ""
-              } ${
-                live
-                  ? "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"
-                  : ""
-              }`}
-            >
-              <path d="M6 3l5 5-5 5" />
-            </svg>
-          ) : null}
         </div>
         {open && collapsible && children !== undefined ? (
-          <div id={bodyId} role="region" className="space-y-0.5 py-1 pl-3">
+          <div id={bodyId} role="region" className="step-body space-y-0.5 py-1 pl-3">
             {children}
           </div>
         ) : null}

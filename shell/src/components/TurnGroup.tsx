@@ -8,6 +8,7 @@ import {
 } from "../core/groups";
 import { waitHint, type PhaseView } from "../core/phases";
 import { usePhaseClock } from "./usePhaseClock";
+import Chevron from "./Chevron";
 import Icon, { type IconName } from "./icons";
 
 /** 轮标题的图标按事件语义取：工具跑什么就显示什么，没有语义就不画图标。 */
@@ -49,17 +50,15 @@ interface TurnGroupProps {
   phase: PhaseView | null;
   /** 该轮是否有过程行（由画布先算好：折叠时子行不在 DOM，不能靠 children 判断）。 */
   hasProcess?: boolean;
-  /** 折叠态下仍在跑的最新动作行：收起时只留这一行。 */
-  preview?: ReactNode;
   /** 本轮平均输出速率；null = 还没有可算的定稿步。 */
   rate?: number | null;
   children?: ReactNode;
 }
 
 /**
- * 轮标题行：只有一个可点区域——标题文字本身；图标、箭头与行尾空白都不响应
- * 悬停与点击。行尾不放用时、速率或次数。折叠只作用于过程行，正文与消息由
- * 画布同级渲染，不进这里。
+ * 轮标题行：唯一可点区域是包着标题文字与箭头的内层 button；图标与行尾空白
+ * 不响应悬停与点击。行尾不放用时、速率或次数。折叠只作用于过程行，正文与
+ * 消息由画布同级渲染，不进这里。
  */
 export default function TurnGroup({
   view,
@@ -68,7 +67,6 @@ export default function TurnGroup({
   nowMs,
   phase,
   hasProcess,
-  preview,
   rate = null,
   children,
 }: TurnGroupProps) {
@@ -142,31 +140,14 @@ export default function TurnGroup({
           >
             {title}
           </span>
+          <Chevron open={open} testId="turn-chevron" className="turn-chev" />
         </button>
-        <span className="turn-chev" aria-hidden="true">
-          <svg
-            viewBox="0 0 16 16"
-            width="12"
-            height="12"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            className={open ? "rotate-90" : ""}
-          >
-            <path d="m4 6 4 4 4-4" />
-          </svg>
-        </span>
       </div>
       {hint === null ? null : (
         <span data-testid="status-hint" className="sr-only text-fg-muted">
           {hint}
         </span>
       )}
-      {!open && running && preview !== undefined ? (
-        <div data-testid="turn-preview" className="turn-preview">
-          {preview}
-        </div>
-      ) : null}
       {open ? (
         <div id={bodyId} role="region" className="turn-body">
           <div data-testid="turn-stats" className="turn-stats">

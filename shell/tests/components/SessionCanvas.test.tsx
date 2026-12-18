@@ -211,7 +211,7 @@ describe("SessionCanvas", () => {
     expect(assistant?.closest('[data-testid="turn-block"]')).toBeNull();
   });
 
-  it("运行中轮标题写事件语义，折叠只留正在跑的一行", () => {
+  it("运行中轮标题写事件语义，折叠态只留标题行", () => {
     mount([
       record("turn/start", 0, {}),
       record("user/message", 1, { source: { kind: "user" }, content: "问题" }),
@@ -235,9 +235,9 @@ describe("SessionCanvas", () => {
 
     expect(screen.getByTestId("turn-group")).toHaveAttribute("data-running", "true");
     expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在读取文件");
-    // 折叠的轮只留正在跑的那一行动作。
-    expect(screen.getByTestId("turn-preview")).toBeInTheDocument();
-    expect(screen.getAllByTestId("tool-row")).toHaveLength(1);
+    // 折叠态不渲染任何过程行或正文预览。
+    expect(screen.queryByTestId("turn-preview")).toBeNull();
+    expect(screen.queryAllByTestId("tool-row")).toHaveLength(0);
   });
 
   it("展开轮标题后过程行回来，工具卡自身折叠独立", () => {
@@ -248,6 +248,11 @@ describe("SessionCanvas", () => {
 
     expect(screen.getByTestId("turn-title-button")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("tool-row")).toHaveTextContent("bash");
+    // 轮展开不会顺带展开思考行：正文仍是折叠态，点开才有。
+    const reasoning = screen.getByTestId("reasoning-row");
+    expect(reasoning).toHaveTextContent("已深度思考");
+    expect(reasoning).not.toHaveTextContent("想");
+    fireEvent.click(reasoning.querySelector("button[aria-expanded]") as HTMLButtonElement);
     expect(screen.getByTestId("reasoning-row")).toHaveTextContent("想");
     expect(screen.getByTestId("fence-card")).toBeInTheDocument();
     // 展开轮不代开工具卡自己的详情：那一层仍是独立折叠块。
@@ -328,7 +333,9 @@ describe("SessionCanvas", () => {
     expect(hint.className).toContain("text-fg-muted");
     expect(hint.className).not.toContain("text-amber");
     expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在分析请求");
-    // 没有预览行时该轮直接摊开。
+    // 折叠态先不渲染尝试行；点开轮标题才进入展开体。
+    expect(screen.queryByTestId("attempt-row")).toBeNull();
+    fireEvent.click(screen.getByTestId("turn-title-button"));
     expect(screen.getByTestId("attempt-row").className).toContain("text-amber-300");
   });
 
@@ -390,7 +397,8 @@ describe("SessionCanvas", () => {
     expect(bubble?.className).toContain("bubble");
     expect(bubble?.className).not.toContain("rounded-md");
 
-    // 运行中标题行并入总标题：没有预览行时内容直接摊开。
+    // 折叠态不渲染过程行；展开后才校验单行状态不带卡片。
+    fireEvent.click(screen.getByTestId("turn-title-button"));
     for (const testId of ["retry-row", "attempt-row", "command-result"]) {
       const node = screen.getByTestId(testId);
       expect(node.className, testId).not.toMatch(/\bborder\b|\brounded\b/);
