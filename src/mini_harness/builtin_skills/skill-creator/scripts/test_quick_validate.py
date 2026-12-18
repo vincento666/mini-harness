@@ -35,12 +35,21 @@ class TestQuickValidate(TestCase):
         valid, message = quick_validate.validate_skill(skill_dir)
         self.assertTrue(valid, message)
 
-    def test_missing_meta_file(self) -> None:
+    def test_meta_file_is_optional(self) -> None:
         skill_dir = self._create_valid_skill("missing-meta")
         (skill_dir / "_meta.json").unlink()
         valid, message = quick_validate.validate_skill(skill_dir)
-        self.assertFalse(valid)
-        self.assertEqual(message, "_meta.json not found")
+        self.assertTrue(valid, message)
+
+    def test_mini_policy_keys_are_accepted(self) -> None:
+        skill_dir = self._create_valid_skill("policy-skill")
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: policy-skill\ndescription: x\n"
+            "user-invocable: false\ndisable-model-invocation: true\n---\n# Demo\n",
+            encoding="utf-8",
+        )
+        valid, message = quick_validate.validate_skill(skill_dir)
+        self.assertTrue(valid, message)
 
     def test_invalid_semver(self) -> None:
         skill_dir = self._create_valid_skill("bad-version")
@@ -50,7 +59,7 @@ class TestQuickValidate(TestCase):
         )
         valid, message = quick_validate.validate_skill(skill_dir)
         self.assertFalse(valid)
-        self.assertIn("not valid semver", message)
+        self.assertIn("语义化版本", message)
 
     def test_directory_name_must_match_frontmatter(self) -> None:
         skill_dir = self._create_valid_skill("folder-name")
@@ -60,7 +69,7 @@ class TestQuickValidate(TestCase):
         )
         valid, message = quick_validate.validate_skill(skill_dir)
         self.assertFalse(valid)
-        self.assertIn("must match frontmatter name", message)
+        self.assertIn("不一致", message)
 
 
 if __name__ == "__main__":

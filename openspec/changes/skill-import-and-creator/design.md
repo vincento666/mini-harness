@@ -26,3 +26,10 @@ def check_skill_directory(root: Path) -> list[PackageIssue]
 
 内置 `skill-creator/scripts/quick_validate.py` 改成薄包装：`validate_skill(path) -> (bool, first_message)`，
 规则全部委托给 `skill_package`。这样「导入拒绝的包」与「创作器自己拒绝的包」是同一套判据。
+
+### `skill-creator` 收口
+
+- `package_skill.py` 输出 `<skill-name>.zip`，归档根是技能目录；`.skill` 只作为历史兼容后缀，不再是交付物。
+- `init_skill.py` 的 `--id` 改为可选：缺省用 `YYYYMMDD-<6 位十六进制>` 本地生成；删掉「先调用 `generate_skill_id` 工具」的说明。
+- `SKILL.md` 同步：阶段 1/3/6、目录契约、完成定义里的 `.skill` 与 `generate_skill_id` 全部改正；写明 `_meta.json` 是创作器元数据、导入不强制。
+- 校验器允许 mini 两个策略键，因此带 `disable-model-invocation` 的合法技能不再被误拒。

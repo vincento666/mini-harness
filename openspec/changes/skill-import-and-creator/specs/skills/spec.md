@@ -37,3 +37,22 @@
 
 - **WHEN** `_meta.json` 的 `version` 是 `v1`
 - **THEN** 导入被拒绝，提示改成 `1.0.0` 这种语义化版本
+
+### Requirement: 内置 skill-creator 的交付物
+
+内置 `skill-creator` 的打包脚本 SHALL 输出 `<name>.zip`，归档根 SHALL 是技能目录且目录名等于 frontmatter `name`。创作脚本 MUST NOT 依赖不存在的工具生成技能 id，缺省 SHALL 本地生成 `<YYYYMMDD>-<6 位十六进制>`。校验脚本 SHALL 与导入共用同一套规则。
+
+#### Scenario: 打包产物可直接导入
+
+- **WHEN** 用 `init_skill.py` 创建技能、`package_skill.py` 打包，再把产物导入
+- **THEN** 产物是 `.zip`，导入返回 201，且落位目录名等于 `name`
+
+#### Scenario: 没有 generate_skill_id 也能创建
+
+- **WHEN** 不传 `--id` 运行 `init_skill.py`
+- **THEN** 命令成功，`_meta.json` 的 `id` 形如 `20261218-a1b2c3`
+
+#### Scenario: 校验器不再误拒
+
+- **WHEN** 一个只有 `SKILL.md`、无 `_meta.json`、带 `disable-model-invocation` 的技能跑校验
+- **THEN** 校验通过
