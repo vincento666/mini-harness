@@ -68,9 +68,9 @@
 - Context: 归并自 L-075 / L-079 / L-083 / L-101 / L-113 / L-139 / L-143 / L-144 / L-165 / L-171 / L-172 / L-176
 - Observation: 判据会绿在「本机恰好没有那个环境变量」上；覆盖率读数会毁在 combine 前跑 report；小窗口压缩任务不先量固定开销就只测到溢出；「应拒绝启动」的用例没超时就会挂住；pty 缺控制终端（`tcgetpgrp == 0`）时 Ctrl-C 只是字节；`--session-dir` 不显式给，日志落回仓库根；手动 Playwright 前不重建 `dist`，测的是旧产物；**E2E 共享宿主的变更限流（120 次/60s）也是环境预算，新增用例先数 POST/DELETE；预算被主套件挤满时给新 spec 独立配置 + 独立端口（`playwright.p15.config.ts`），由门禁串行跑第二遍**。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/gates.sh` 的每次新 basetemp、`scripts/coverage-report.sh`
-- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`、`docs/verification/shell-s6-session-mgmt-uat.md`、`docs/verification/shell-p15-notifications-mutation.md`、`docs/verification/shell-v5-permission-and-layout-mutation.md`（需要 `--allow-danger-full-access` 的 E2E 进独立配置，主配置 `testIgnore`）
+- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`、`docs/verification/shell-s6-session-mgmt-uat.md`、`docs/verification/shell-p15-notifications-mutation.md`、`docs/verification/shell-v5-permission-and-layout-mutation.md`（需要 `--allow-danger-full-access` 的 E2E 进独立配置，主配置 `testIgnore`）、`docs/verification/image-attachment-alignment-uat.md`（本机 `uv run` 在 `python_full_version >= 3.15` 这一支解析失败，e2e 与 pre-commit 都要 `UV_NO_SYNC=1` 复用已装 `.venv`；既有 e2e 判据本来就红时用 `git worktree add <基线 commit>` 跑同一条再下结论）
 - Why not executable: 依赖真实进程、pty、Playwright 与覆盖率工具链，静态脚本不能代跑这些环境。
-- Next use: 判据开头显式构造环境（清真实变量、钉 `--workspace` / `--session-dir`、给子进程超时）；资源上限做成可注入常量再用确定性判据钉机制；门禁输出不要经 `head` / `tail` 截断
+- Next use: 判据开头显式构造环境（清真实变量、钉 `--workspace` / `--session-dir`、给子进程超时）；资源上限做成可注入常量再用确定性判据钉机制；门禁输出不要经 `head` / `tail` 截断；先分清本 change 引入与基线本来就红
 
 ### L-185 真实端点与 UAT 的证据形态
 
