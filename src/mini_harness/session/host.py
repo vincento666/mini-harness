@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from mini_harness.attachments import AttachmentStore, StoredAttachment, default_root
 from mini_harness.commands import RESERVED, execute_command
@@ -47,6 +47,7 @@ from mini_harness.loop import (
 )
 from mini_harness.loop.settings import ApprovalMode, SandboxLevel
 from mini_harness.provider.contract import Provider, ProviderFailure
+from mini_harness.schedule.runtime import Scheduler
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
@@ -346,6 +347,8 @@ class QueuedMessage:
 
     content: str
     attachments: tuple[StoredAttachment, ...] = ()
+    # 定时任务触发的消息带这一项，随出队一起还原（`user/message.payload.trigger`）。
+    trigger: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -701,6 +704,7 @@ class HostState:
         fixed_workspace: Path | None = None,
         approval_timeout_seconds: float = APPROVAL_TIMEOUT_SECONDS,
         attachments: AttachmentStore | None = None,
+        scheduler: Scheduler | None = None,
     ) -> None:
         self.defaults = defaults
         self.allow_danger_full_access = allow_danger_full_access
@@ -715,6 +719,9 @@ class HostState:
         self.attachments = attachments or AttachmentStore(default_root(os.environ))
         self.sessions: dict[str, HostSession] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
+        # 定时任务调度器：只有 `host --http` 启动时装配；独立的 HostState（测试）没有它，
+        # `/schedules` 路由据此回 503，而不是假装支持。
+        self.scheduler = scheduler
 
     def session_count(self) -> int:
         return len(self.sessions)
@@ -987,17 +994,23 @@ def submit_message(
     *,
     title: str | None = None,
     attachments: Sequence[StoredAttachment] = (),
+    trigger: Mapping[str, Any] | None = None,
 ) -> MessageAccepted | Failure:
-    """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。"""
+    """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。
+
+    `trigger` 只由定时任务调度器传：它进 `user/message.payload.trigger`，壳发的消息没有。
+    """
     if handle.status == SESSION_ENDED:
         return Failure("SESSION_NOT_FOUND", "会话已经结束", EXIT_INVALID_ARGUMENT)
     if handle.status == SESSION_RUNNING:
         if handle.queue:
             return Failure("SESSION_BUSY", "会话的待跑队列已满", EXIT_INVALID_ARGUMENT)
-        handle.queue.append(QueuedMessage(content=content, attachments=tuple(attachments)))
+        handle.queue.append(
+            QueuedMessage(content=content, attachments=tuple(attachments), trigger=trigger)
+        )
         _adopt_title(handle, content, title)
         return MessageAccepted(turn_id=None, queued=True)
-    turn_id = _begin_turn(handle, content, attachments=tuple(attachments))
+    turn_id = _begin_turn(handle, content, attachments=tuple(attachments), trigger=trigger)
     _adopt_title(handle, content, title)
     return MessageAccepted(turn_id=turn_id, queued=False)
 
@@ -1044,6 +1057,7 @@ def _begin_turn(
     goal_round: GoalRound | None = None,
     *,
     attachments: Sequence[StoredAttachment] = (),
+    trigger: Mapping[str, Any] | None = None,
 ) -> str:
     _apply_pending(handle)
     handle.turns += 1
@@ -1052,7 +1066,7 @@ def _begin_turn(
     cancel = asyncio.Event()
     handle.cancel = cancel
     handle.task = asyncio.create_task(
-        _run_turn(handle, turn_id, content, cancel, goal_round, attachments)
+        _run_turn(handle, turn_id, content, cancel, goal_round, attachments, trigger)
     )
     return turn_id
 
@@ -1064,6 +1078,7 @@ async def _run_turn(
     cancel: asyncio.Event,
     goal_round: GoalRound | None = None,
     attachments: Sequence[StoredAttachment] = (),
+    trigger: Mapping[str, Any] | None = None,
 ) -> None:
     failed = False
     decision = None
@@ -1077,6 +1092,7 @@ async def _run_turn(
             user_attachments=()
             if goal_round is not None
             else tuple(item.payload() for item in attachments),
+            message_trigger=None if goal_round is not None else trigger,
             goal_round=goal_round,
         )
         handle.steps += turn.steps
@@ -1110,7 +1126,12 @@ async def _run_turn(
             elif handle.queue:
                 # 人话优先：DSH 的 `competingQueued` 让自动轮次让位（design D13）。
                 queued = handle.queue.popleft()
-                _begin_turn(handle, queued.content, attachments=queued.attachments)
+                _begin_turn(
+                    handle,
+                    queued.content,
+                    attachments=queued.attachments,
+                    trigger=queued.trigger,
+                )
             elif decision is not None and decision.kind == "continue":
                 assert decision.goal is not None
                 _begin_turn(
