@@ -10,7 +10,14 @@ venv/
 .coverage.*
 htmlcov/
 dist/
-build/
+build/*
+# 应用图标母版与三端产物要入库（build/ 其余内容是 Python 构建产物）
+!build/icon.svg
+!build/icon-1024.png
+!build/icon.png
+!build/icon.icns
+!build/icon.ico
+!build/build-icons.py
 *.egg-info/
 
 # 密钥与本地配置
