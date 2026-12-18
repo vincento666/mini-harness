@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SchedulesPanel from "../../src/components/SchedulesPanel";
+import SessionSidebar from "../../src/components/SessionSidebar";
 import { useAppStore } from "../../src/stores/app";
 import type { ScheduleTask } from "../../src/core/schedules";
 
@@ -228,5 +229,48 @@ describe("SchedulesPanel", () => {
       expect(screen.getByTestId("schedules-error").textContent).toContain("INTERNAL"),
     );
     expect(screen.getByTestId("schedule-row-t1")).toBeTruthy();
+  });
+});
+
+describe("能力门控", () => {
+  it("capabilities.schedules 缺失时不显示入口", () => {
+    useAppStore.setState({
+      health: {
+        protocol: 1,
+        capabilities: {
+          allow_danger_full_access: false,
+          allow_auto_approval: false,
+          max_sessions: 4,
+          queue_depth: 1,
+          approval_timeout_seconds: 300,
+        },
+      },
+    });
+    render(<SessionSidebar />);
+    expect(screen.queryByTestId("schedules-open")).toBeNull();
+  });
+
+  it("capabilities.schedules 为上限条数时显示入口并打开面板", async () => {
+    stubFetch((url) => {
+      if (url === "/api/schedules") return json({ schedules: [] });
+      return json({}, 404);
+    });
+    useAppStore.setState({
+      health: {
+        protocol: 1,
+        capabilities: {
+          allow_danger_full_access: false,
+          allow_auto_approval: false,
+          max_sessions: 4,
+          queue_depth: 1,
+          approval_timeout_seconds: 300,
+          schedules: 20,
+        },
+      },
+    });
+    render(<SessionSidebar />);
+    fireEvent.click(screen.getByTestId("schedules-open"));
+    await screen.findByTestId("schedules-dialog");
+    await screen.findByTestId("schedules-empty");
   });
 });
