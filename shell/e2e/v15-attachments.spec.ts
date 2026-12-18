@@ -98,6 +98,14 @@ test("文本附件上传后随消息带 id，tag 显示文件名与大小", asyn
       }),
     }),
   );
+  // 上传是假的 id，宿主按内核契约会拒绝非本会话 id；发送也一并接手，否则 tag 永不清空。
+  await page.route("**/api/sessions/*/messages", (route) =>
+    route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ turn_id: "turn-att-1", cursor: 0, queued: false }),
+    }),
+  );
   const messages: unknown[] = [];
   const uploads: { headers: Record<string, string>; finite: boolean }[] = [];
   page.on("request", (sent) => {
