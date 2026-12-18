@@ -597,7 +597,12 @@ class HostServer:
         )
 
     async def _list_sessions(self, request: web.Request) -> web.Response:
+        # 三处来源按同一条 `session_id` 去重：磁盘索引 → 活子会话 → 活根会话。
+        # 活条目覆盖索引，保证刚收尾那一瞬不会把还在跑的条目读成 `ended`。
         sessions = dict(self._state.index)
+        sessions.update(
+            {session_id: entry.view() for session_id, entry in self._state.children.items()}
+        )
         sessions.update(
             {session_id: handle.view() for session_id, handle in self._state.sessions.items()}
         )
@@ -637,10 +642,14 @@ class HostServer:
         handle = self._state.sessions.get(session_id)
         if handle is not None:
             return web.json_response(handle.view())
+        # 运行中的子会话只在活登记表里（Phase 1.1）：它在索引里要等收尾才出现。
+        child = self._state.children.get(session_id)
+        if child is not None:
+            return web.json_response(child.view())
         indexed = self._state.index.get(session_id)
         if indexed is None:
             return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
-        # 子会话只登记在索引里（M12）：它是已结束的一条只读视图。
+        # 已结束的子会话只登记在索引里（M12）：它是只读的一条视图。
         return web.json_response(indexed)
 
     async def _list_commands(self, request: web.Request) -> web.Response:

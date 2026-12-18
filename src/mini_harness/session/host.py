@@ -272,6 +272,104 @@ def register_child_session(state: HostState, env: SessionEnv) -> None:
     )
 
 
+@dataclass
+class ChildEntry:
+    """运行中子会话的活条目（Phase 1.1）：只放读面需要的引用，不持有 `HostSession`。
+
+    不持有句柄是刻意的：活条目不该获得审批门 / 问答门 / 队列 / `stream` / 配额语义。
+    条目只在宿主进程内存里，不落盘、不追加 durable 记录。
+    """
+
+    log: EventLog
+    parent_session_id: str | None
+    parent_tool_call_id: str | None
+    title: str
+    workspace: str
+    created_at: str
+    depth: int
+
+    def view(self) -> dict[str, object]:
+        """`last_seq` 每次现算：列表里的进度要跟着子日志走，不能缓存成登记时的快照。"""
+        entry = _session_entry(
+            session_id=self.log.session_id,
+            title=self.title,
+            status=SESSION_RUNNING,
+            workspace=self.workspace,
+            created_at=self.created_at,
+            last_seq=self.log.last_seq,
+            # 活条目在派发时登记，此刻子日志还没有 `turn/start`；收尾索引会补上真实轮数。
+            turns=0,
+            parent_session_id=self.parent_session_id,
+            depth=self.depth,
+        )
+        # 让壳能把这条子会话挂回父会话里那次 `tool/call`（proposal「读面合并」）。
+        entry["parent_tool_call_id"] = self.parent_tool_call_id
+        return entry
+
+
+def _delegated_task(
+    state: HostState, parent_session_id: str | None, parent_tool_call_id: str | None
+) -> str | None:
+    """从父日志里那次 `tool/call` 取委派任务正文。
+
+    活条目必须在子会话写出 `session/start` 之前就有标题，而那时子日志还是空的；
+    委派任务只出现在父日志的 `tool/call.payload.arguments.task` 里，所以从那里回读。
+    """
+    if parent_session_id is None or parent_tool_call_id is None:
+        return None
+    parent = state.sessions.get(parent_session_id)
+    if parent is None:
+        return None
+    records = read_events(parent.log.path)
+    if isinstance(records, LogReadFailure):
+        return None
+    for record in reversed(records):
+        if record.type != "tool/call" or record.payload.get("tool_call_id") != parent_tool_call_id:
+            continue
+        arguments = record.payload.get("arguments")
+        task = arguments.get("task") if isinstance(arguments, dict) else None
+        return task if isinstance(task, str) else None
+    return None
+
+
+def register_child_started(
+    state: HostState, env: SessionEnv, parent_tool_call_id: str | None
+) -> None:
+    """子会话派发成功即登记（Phase 1.1）：运行中就能从列表与详情查到它。
+
+    登记发生在子会话开跑之前（`subagent` 在 `create_task` 前回调），所以此刻子日志
+    可能还没有 `session/start`，`last_seq` 允许是 `-1`——读面每次现算，不缓存。
+    """
+    title = derive_title(
+        _delegated_task(state, env.settings.parent_session_id, parent_tool_call_id),
+        session_id=env.log.session_id,
+    )
+    state.children[env.log.session_id] = ChildEntry(
+        log=env.log,
+        parent_session_id=env.settings.parent_session_id,
+        parent_tool_call_id=parent_tool_call_id,
+        title=title,
+        workspace=str(env.settings.workspace.resolve()),
+        created_at=datetime.now(UTC).isoformat(),
+        depth=env.settings.depth,
+    )
+
+
+def drop_child(state: HostState, session_id: str) -> None:
+    """移除活条目（幂等）：收尾路径不依赖索引登记是否成功。"""
+    state.children.pop(session_id, None)
+
+
+def register_child_finished(state: HostState, env: SessionEnv) -> None:
+    """收尾：**先**移除活条目、**再**登记索引。
+
+    顺序是判据的一部分：索引读不出子日志时（`register_child_session` 直接返回），
+    活条目也已经被移除，列表里不会残留 `running`。
+    """
+    drop_child(state, env.log.session_id)
+    register_child_session(state, env)
+
+
 @dataclass(frozen=True)
 class CommandResponse:
     """一条命令的结果：给客户端的文本、ok 与执行之后的游标。"""
@@ -689,6 +787,8 @@ class HostState:
         # 审批门超时的启动期快照；`0` 表示无限等待，不做夹值。
         self.approval_timeout_seconds = approval_timeout_seconds
         self.sessions: dict[str, HostSession] = {}
+        # 运行中的子会话（Phase 1.1）：只在本进程内存里，重启后不重建（R-1 已裁）。
+        self.children: dict[str, ChildEntry] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 
     def session_count(self) -> int:
@@ -727,8 +827,12 @@ def _wire_handle(
         question_gate=HostQuestionGate(handle, timeout=timeout),
         stream=handle.stream,
     )
-    # 本会话派生的子代理收尾时登记进列表（M12）；它们不占 `MAX_SESSIONS` 的额度。
-    handle.env.delegation.on_child_finished = lambda child_env: register_child_session(
+    # 本会话派生的子代理：派发成功即登记为运行中，收尾时移除活条目并登记进索引（M12 / Phase 1.1）。
+    # 它们不占 `MAX_SESSIONS` 的额度：配额只看 `state.sessions`。
+    handle.env.delegation.on_child_started = lambda child_env, tool_call_id: register_child_started(
+        state, child_env, tool_call_id
+    )
+    handle.env.delegation.on_child_finished = lambda child_env: register_child_finished(
         state, child_env
     )
     prepared.log.subscribe(handle.publish_event)
