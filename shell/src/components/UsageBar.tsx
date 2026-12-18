@@ -100,16 +100,19 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
         TTFT {ttft.text}
       </span>
     );
-  // TPOT 与 TTFT 合成一组：只用一个左侧图标，内部两行纯标签 + 值。
+  // TPOT 与 TTFT 合成一组：只用一个左侧图标，右侧同一行两项，中间用与其余组相同的「·」。
   // TTFT 不依赖 usage：请求发出、首块未到时它就是流式事实，没有 usage 也要露出来。
   const metricsSpan =
     tpotRow === null && ttftRow === null ? null : (
-      <span data-testid="usage-group-metrics" className="usage-group usage-metrics">
+      <span data-testid="usage-group-metrics" className="usage-group">
         <Icon name="timer" size={13} />
-        <span className="usage-metric-lines">
-          {tpotRow}
-          {ttftRow}
-        </span>
+        {tpotRow}
+        {tpotRow !== null && ttftRow !== null ? (
+          <span className="sep" aria-hidden="true">
+            ·
+          </span>
+        ) : null}
+        {ttftRow}
       </span>
     );
 

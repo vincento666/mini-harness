@@ -42,8 +42,36 @@ test("S5 管账：会话均值速率、占用三元组、按轮账单、CSV 与�
   // TTFT 是请求到首个 assistant chunk 的均值：两轮分别 1s 与 3s，均值 2.0 s。
   await expect(page.getByTestId("usage-ttft")).toHaveText("TTFT 2.0 s");
   await expect(page.getByTestId("usage-ttft")).toHaveAttribute("data-state", "settled");
-  // 两条指标合成一组：只用一个左侧图标。
-  await expect(page.getByTestId("usage-group-metrics").locator("svg")).toHaveCount(1);
+  // 两条指标合成一组：只用一个左侧图标，右侧同一行 TPOT · TTFT，分隔符与其余组一致。
+  const metrics = page.getByTestId("usage-group-metrics");
+  await expect(metrics.locator("svg")).toHaveCount(1);
+  await expect(metrics.locator(".sep")).toHaveCount(1);
+  await expect(metrics.locator(".sep")).toHaveText("·");
+  await expect(metrics).not.toContainText(/[\u4e00-\u9fff]/);
+  // 几何在同一帧内取快照，避免跨调用期间状态栏动画造成抖动。
+  const geo = await metrics.evaluate((el) => {
+    const rect = (testId: string) => {
+      const node = document.querySelector(`[data-testid="${testId}"]`);
+      if (node === null) return null;
+      const box = node.getBoundingClientRect();
+      return { x: box.x, y: box.y, height: box.height };
+    };
+    return {
+      group: (() => {
+        const box = el.getBoundingClientRect();
+        return { x: box.x, y: box.y, height: box.height };
+      })(),
+      speed: rect("usage-group-speed"),
+      tpot: rect("usage-tpot"),
+      ttft: rect("usage-ttft"),
+    };
+  });
+  if (!geo.speed || !geo.tpot || !geo.ttft) throw new Error("统计组未渲染");
+  // 同行：两项纵向起点一致、TTFT 在 TPOT 右侧。
+  expect(Math.abs(geo.tpot.y - geo.ttft.y)).toBeLessThan(1);
+  expect(geo.ttft.x).toBeGreaterThan(geo.tpot.x);
+  // 高度回到单行：与状态栏其余组同高，不再因两行撑高。
+  expect(Math.abs(geo.group.height - geo.speed.height)).toBeLessThan(1);
   // 统计行只留文字：占用百分比在统计行，占用条与 title 三元组在账单内。
   await expect(page.getByTestId("usage-occupancy-percent")).toHaveAttribute(
     "title",
