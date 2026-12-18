@@ -27,6 +27,7 @@ CAPABILITY_KEYS = {
     "max_sessions",
     "queue_depth",
     "approval_timeout_seconds",
+    "schedules",
 }
 
 

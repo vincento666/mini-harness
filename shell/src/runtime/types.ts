@@ -4,12 +4,29 @@ export interface ApiErrorBody {
   error: { code: string; detail: string };
 }
 
+import type { ScheduleTask } from "../core/schedules";
+
 export interface HealthCapabilities {
   allow_danger_full_access: boolean;
   allow_auto_approval: boolean;
   max_sessions: number;
   queue_depth: number;
   approval_timeout_seconds: number;
+  /** 定时任务上限条数；旧宿主没有该键，壳据此不显示入口。 */
+  schedules?: number;
+}
+
+export type {
+  ScheduleDraft,
+  ScheduleKind,
+  ScheduleLastRun,
+  SchedulePermissions,
+  ScheduleRunResult,
+  ScheduleTask,
+} from "../core/schedules";
+
+export interface ScheduleList {
+  schedules: ScheduleTask[];
 }
 
 export interface Health {

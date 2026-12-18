@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { derivePhase } from "../core/phases";
 import { sessionBadge, type SessionTone } from "../core/session-view";
+import { scheduleLimit } from "../core/schedules";
 import { relativeTime } from "../core/time";
 import { groupSessions, planSessionBody, sliceGroup, type Preset } from "../core/workspaces";
 import { loadArchived, saveArchived } from "../runtime/prefs";
@@ -11,6 +12,7 @@ import IconButton from "./IconButton";
 import KapokIcon from "./KapokIcon";
 import NewWorkspacePanel from "./NewWorkspacePanel";
 import Popover from "./Popover";
+import SchedulesPanel from "./SchedulesPanel";
 import SettingsPanel from "./SettingsPanel";
 import UpdatePanel from "./UpdatePanel";
 
@@ -75,6 +77,10 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const workspaceErrors = useAppStore((state) => state.workspaceErrors);
   const settings = useAppStore((state) => state.settings);
   const capabilities = useAppStore((state) => state.health?.capabilities ?? null);
+  const scheduleCapability = scheduleLimit(useAppStore((state) => state.health?.capabilities?.schedules));
+  const schedulesOpen = useAppStore((state) => state.schedulesOpen);
+  const openSchedules = useAppStore((state) => state.openSchedules);
+  const closeSchedules = useAppStore((state) => state.closeSchedules);
   const selectWorkspace = useAppStore((state) => state.selectWorkspace);
   const createSessionInWorkspace = useAppStore((state) => state.createSessionInWorkspace);
   const updateWorkspace = useAppStore((state) => state.updateWorkspace);
@@ -266,6 +272,15 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             testId="new-workspace-open"
             onClick={() => setWorkspacePanelOpen((value) => !value)}
           />
+          {scheduleCapability === 0 ? null : (
+            <IconButton
+              dense
+              label="定时任务"
+              icon="clock"
+              testId="schedules-open"
+              onClick={openSchedules}
+            />
+          )}
           <IconButton
             dense
             label="分组视图"
@@ -868,6 +883,11 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           onClose={() => setWorkspacePanelOpen(false)}
         >
           <NewWorkspacePanel onCreated={() => setWorkspacePanelOpen(false)} />
+        </Dialog>
+      ) : null}
+      {schedulesOpen ? (
+        <Dialog labelId="schedules-title" testId="schedules-dialog" onClose={closeSchedules}>
+          <SchedulesPanel />
         </Dialog>
       ) : null}
       {settingsOpen ? (

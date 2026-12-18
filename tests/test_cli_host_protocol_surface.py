@@ -47,6 +47,10 @@ FROZEN_ROUTES: tuple[tuple[str, str, int, str | None], ...] = (
     ("GET", f"/sessions/{MISSING_ID}/artifacts", 404, "ARTIFACT_NOT_FOUND"),
     ("GET", f"/sessions/{MISSING_ID}/artifacts/", 404, "ARTIFACT_NOT_FOUND"),
     ("GET", "/commands", 200, None),
+    ("GET", "/schedules", 200, None),
+    ("POST", "/schedules", 400, "INVALID_ARGUMENT"),
+    ("PATCH", f"/schedules/{MISSING_ID}", 404, "SCHEDULE_NOT_FOUND"),
+    ("DELETE", f"/schedules/{MISSING_ID}", 404, "SCHEDULE_NOT_FOUND"),
 )
 
 
@@ -175,6 +179,7 @@ def test_health_shape_is_v1(client: httpx.Client) -> None:
         "max_sessions",
         "queue_depth",
         "approval_timeout_seconds",
+        "schedules",
     }
     assert all(type(value) in (bool, int) for value in capabilities.values())
 

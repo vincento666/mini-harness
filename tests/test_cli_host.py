@@ -2582,6 +2582,7 @@ def test_host_starts_and_health_is_public(tmp_path: Path) -> None:
                 "max_sessions": 4,
                 "queue_depth": 1,
                 "approval_timeout_seconds": 300,
+                "schedules": 20,
             },
         }
     finally:
