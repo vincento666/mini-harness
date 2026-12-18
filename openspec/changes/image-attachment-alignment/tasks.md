@@ -33,6 +33,6 @@
 ## 6. 收尾
 
 - [x] 6.1 真实端点验收（无密钥时记录 `deferred` 与原因，不冒充通过）——见 `docs/verification/image-attachment-alignment-uat.md` §真实端点
-- [ ] 6.2 UAT 验收（独立代理跑与独立判决，非实现者；场次手册 `docs/verification/image-attachment-alignment-uat.md`）
+- [x] 6.2 UAT 验收（独立代理跑与独立判决，非实现者；场次手册 `docs/verification/image-attachment-alignment-uat.md`）——2026-12-18 由独立验收方在 `1bbff7cd` 上跑 U1–U6 并判决 **PASS**（观察表与偏差说明见该文件；U5 的「真实厂商端点」那一半仍 deferred）
 - [x] 6.3 变异测试一轮（记录 `docs/verification/image-attachment-alignment-mutation.md`）——7/7 被杀死
 - [x] 6.4 Learning Gate——并入 L-184（环境显式构造：`UV_NO_SYNC` 与基线红绿判别），收件箱保持 15 条不新增

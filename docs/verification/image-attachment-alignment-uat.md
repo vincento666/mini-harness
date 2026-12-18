@@ -56,6 +56,39 @@
 | mypy | `mypy --strict src` | Success: no issues found in 67 source files |
 | 规格校验 | `openspec validate --all --strict` | **未执行**：本机没有 `openspec` CLI，`uvx openspec` 在索引里也找不到这个包 |
 
+## 独立验收复跑（2026-12-18，独立验收方记录；栈 head 见下）
+
+对象：`#84 05419d78`（base `08ed1b75`）、`#85 683620f6`、`#86 1bbff7cd`。三条分支的 `shell/` 树两两零差异，故壳侧读数对三支共用；Python 侧逐支各跑一遍。
+
+| 项 | #84 05419d78 | #85 683620f6 | #86 1bbff7cd |
+|---|---|---|---|
+| pytest 全量 | 1740 passed / 29 skipped / **1 error\*** | **1758 passed / 29 skipped / 0 failed** | 1767 passed / 29 skipped / **1 error\*** |
+| coverage `--fail-under=94` | **94.35%** | **94.44%** | **94.38%** |
+| ruff format / check | 0 / All checks passed | 0 / All checks passed | 0 / All checks passed |
+| mypy `--strict src` | Success, 73 files | Success, 73 files | Success, 73 files |
+| tsc `--noEmit` | 0 | 同（壳树零差异） | 0 |
+| vitest | **735 passed / 91 files** | 同 | 735 passed / 91 files |
+| Playwright 主套件 | **83 passed / 5 skipped**（5 条 skip 是 `E2E_EVIDENCE` 开关的证据用例） | 同 | 同 |
+| Playwright p15 | 6 passed / **2 failed** | 同 | 同 |
+| Playwright resume | **4 passed** | 同 | 同 |
+| `openspec validate image-attachment-alignment --strict` | valid | valid | valid |
+
+\* flaky：`tests/test_cli_web.py::test_user_token_cannot_open_data_plane`（「进程未优雅退出：-15」），单独重跑 1.53s 通过；#84 的 `src/` + `tests/` 与 nightly 逐字节相同（`git diff --name-only 08ed1b75 05419d78 -- src tests` 为空），h85 全量也通过，故判为负载相关 flake，与本次改动无关，记入 Known Issues。
+
+**p15 两例失败是基线既红**，不是本 change 引入：同一配置在 nightly `08ed1b75` 导出副本上重跑得到相同的 2 failed（`permission-switch.spec.ts:126` 期望侧栏头 3 个按钮、实际 4；`permission-switch.spec.ts:218` 设置浮窗）。属 nightly 自身的过期判据，另记问题单。
+
+**openspec 版本口径**：`npx --yes @fission-ai/openspec@1.6.0-beta.1 validate … --strict`（与仓库历史「40 项全绿」的读数一致）通过；latest `2.4.1` 在本 change 上因「Requirement 正文 >500 字符」判失败，但它在 nightly 基线同样是 9 passed / 31 failed，属版本口径差异，不据此判本 change 不合格——版本待钉定。
+
+**独立行为探针**（自写，不复用 change 自带断言，全部 PASS）：内核 36 条（尺寸解析、`~fb-` 拆分、预算口径逐值、字节分档、降级与缓存）+ 流式 3 条（415→副本 200 / 415+415 / 400-unsupported）+ 壳单测 10 条（阈值边界、格式选择、拒绝文案、上传头名 ≤120）+ 真 canvas 浏览器 3 条（U1/U2/U3）。
+
+## 偏差说明（切分相对 `9852c7c`）
+
+- **文件**：`shell/e2e/v15-attachments.spec.ts`。
+- **现象**：`git diff 9852c7c 1bbff7cd -- shell/e2e/v15-attachments.spec.ts` 比 nightly 自身 drift（`git diff 24db8fe 08ed1b75 -- <同文件>`）**多删 8 行**——用例「文本附件上传后随消息带 id」里 `page.route("**/api/sessions/*/messages", …)` 的 202 桩被一并移除。
+- **原因**：nightly 的该用例已改走真实 `POST /sessions/*/attachments` 上传（原先固定的 `att-1` 会被宿主按「附件 id 必须来自本会话真实上传」拒绝）；真实 id 随消息发出后，`/messages` 必须打到真实宿主，留着桩会让这条断言失去意义。
+- **影响**：仅测试侧；主套件 83 passed / 5 skipped 实测通过，产品代码零差异。
+- **其余三个 blob 不同文件**（`Composer.tsx` / `controller.ts` / `stores/app.ts`）的 patch-id 与 nightly drift **完全相同**，差异只来自 rebase 到 `08ed1b75`；本栈 30 个改动文件里其余 26 个 blob 与 `9852c7c` 逐字节相同。
+
 ## 真实端点
 
 **deferred**（2026-12-18）：本任务环境没有可用的 provider 密钥（只有 `MINIHNS_E2E_KEY` 这类桩值），接不上真实端点，因此「模型真的对 WebP 回 415」这一场没有实测。不冒充通过；接上密钥后按 U5 复跑，并把 `model/retry` 与失败详情原文贴回本表。
@@ -88,11 +121,17 @@ cd shell && UV_NO_SYNC=1 npx playwright test e2e/v15-attachments.spec.ts
 
 | 场次 | 结果 | 证据 | 判决 |
 |---|---|---|---|
-| U1 |  |  |  |
-| U2 |  |  |  |
-| U3 |  |  |  |
-| U4 |  |  |  |
-| U5 |  |  |  |
-| U6 |  |  |  |
+| U1 | 640×480 PNG 上传体与源文件**逐字节相同**，`Content-Type: image/png`，未出现二次编码 | 浏览器探针（页面内 canvas 造 640×480 PNG，经 composer 真上传，比较上传体 `base64` 与源字节） | **PASS** |
+| U2 | 4096×2048 `screenshot.png`：主文件 **PNG 2048×1024**；另有 JPEG 2048×1024 副本先上传（PNG→JPEG 降级副本） | 浏览器探针解析上传体 IHDR / SOF0，两次请求依次为副本与主文件 | **PASS** |
+| U3 | 6000×4000 `IMG_0001.jpg`：**单次**上传 JPEG **2048×1365**，照片类无副本 | 浏览器探针解析 SOF0 | **PASS** |
+| U4 | `.bmp` / `.svg` 给「不支持该图片格式：只接受 PNG / JPEG / GIF / WebP」，未落到文本分支、未上传 | 单元探针 `prepareAttachment`（两例）；浏览器级复用主套件 `v15-attachments.spec.ts` 的 vision-off 与 PDF/DOCX 用例（通过）。本场未单独造 `.bmp`/`.svg` 浏览器样本，判据层级记于此 | **PASS**（单元级；浏览器级复用既有 e2e） |
+| U5 | 415→200 时第 2 次请求为 `data:image/png`；415+415 **恰好 2 次请求**且 `detail` 含「模型不支持该图片格式」「已自动降级一次」；无副本 415 只发 1 次；400 `unsupported image` 降级一次；400 `stream_options` 不被误判；降级后下一轮首请求即副本；**流式路径同样成立** | 非流式 6 场 + 流式 3 场 `httpx.MockTransport` 探针。**界面级文案未观**：真实厂商端点仍 deferred，见上节 | **PASS**（seam ⑤；真实那一半 deferred） |
+| U6 | 512²=350、2048²=5593、4096×2048=11185、6000×4000=32000；4×2048²=22372 > 4096；旧附件按 64 KiB / 512 KiB / 4 MiB 分档 256 / 768 / 1536 / 2560；4000 B 文本=1000 | `estimate_tokens` / `image_token_estimate` 探针 10 条，逐值与 `max(ceil(w·h/750), 85+170·tiles)` 相等 | **PASS** |
 
-**总判决**：待执行。
+**总判决：PASS**（U1–U6 全 PASS）。
+
+判决边界（不掩盖）：
+
+- **U5 的真实那一半仍是 deferred**——本环境没有可用厂商密钥，「模型真的对 WebP 回 415」未实测；界面级错误文案同样未观，PASS 只覆盖 seam ⑤ 的请求形状与失败结果。
+- **U4 的浏览器级样本未单独造**（`.bmp`/`.svg`），由单元探针覆盖；PDF/DOCX 的浏览器行为沿用既有 e2e。
+- p15 的 2 例失败与 CLI web 的 1 次 flake 均已归因到基线/环境，见上文。
