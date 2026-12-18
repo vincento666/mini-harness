@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expandTurns } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -74,12 +75,19 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expect(page.getByTestId("todo-item")).toHaveCount(3);
   await expect(page.getByLabel("已完成")).toHaveCount(1);
 
+  // 交付物卡片放在总结正文末尾（UAT-B12b）：交互收起时也看得见，不贴轮次事件。
+  await expect(page.getByTestId("artifact-card")).toContainText("报告");
+
+  // 展开轮标题：工具行在里面（工件卡已不在容器里）。
+  await expandTurns(page);
+
   // 围栏教学卡与工件卡：不出现全局 error-row，也不替换工具卡。
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
 
-  // 展开轮父行后看到 write/edit 工具行与真实 +n −n。
-  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
-  const editRow = page.getByTestId("tool-row").filter({ hasText: "edit" }).last();
+  // 展开轮标题：这一轮的 write/edit 工具行与真实 +n −n 直接出现（没有 step 层）。
+  await expandTurns(page);
+  await expect(page.getByTestId("turn-group")).toHaveAttribute("data-open", "true");
+  const editRow = page.locator('[data-testid="tool-row"][data-name="edit"]').last();
   await expect(editRow).toContainText("+1 −1");
   await editRow.getByTestId("tool-view-changes").click();
 
@@ -104,8 +112,9 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   // 第二轮回放越界写：围栏教学卡与工具卡共存，不弹全局 error-row。
   await page.getByTestId("composer-input").fill("演示越界");
   await page.getByTestId("composer-send").click();
+  await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
+  await expandTurns(page);
   await expect(page.getByTestId("turn-group")).toHaveCount(2, { timeout: 15_000 });
-  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
   await expect(page.getByTestId("fence-card")).toContainText("只能读写会话工作区内的路径", {
     timeout: 15_000,
   });
@@ -120,7 +129,7 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   const requests: string[] = [];
   page.on("request", (sent) => requests.push(new URL(sent.url()).pathname));
   await page.getByTestId("composer-input").fill("@");
-  await expect(page.getByTestId("at-hint")).toContainText("输入工作区内相对路径，模型会用 read 读取");
+  await expect(page.getByTestId("at-hint")).toContainText("输入工作区内相对路径，模型会读取该文件");
   await page.waitForTimeout(300);
   expect(requests.filter((path) => path.includes("artifacts") || path.includes("projections"))).toEqual([]);
 
@@ -133,9 +142,9 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expect(page.getByTestId("composer-ended")).toHaveCount(0);
   await expect(page.getByTestId("composer-resume")).toHaveCount(0);
   await expect(page.getByTestId("readonly-badge")).toHaveCount(0);
+  // 工件卡在总结末尾，收起态也随正文可见；围栏卡仍随所属那一轮收在总标题里。
   await expect(page.getByTestId("artifact-card")).toContainText("报告");
-  // 围栏卡随它所属的那一轮过程一起收在轮父行里。
-  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandTurns(page);
   await expect(page.getByTestId("fence-card")).toContainText("只能读写会话工作区内的路径");
 });
 
@@ -150,7 +159,9 @@ test("S2 目标轮次：分隔线、进度与用尽横幅", async ({ page, reque
   await expect(page.getByTestId("goal-summary")).toContainText("把目标轮跑完");
   await expect(page.getByTestId("goal-progress")).toHaveText("1/1");
 
-  await expect(page.getByTestId("turn-round-divider").last()).toContainText("[轮 1/1]");
+  await expandTurns(page);
+  // goal round 与 kernel turn 是两个层次：分隔线写「目标轮」，不写「轮」。
+  await expect(page.getByTestId("turn-round-divider").last()).toContainText("[目标轮 1/1]");
   await expect(page.getByTestId("goal-banner")).toContainText("已用尽");
   // goal 轮不冒充用户气泡。
   await expect(page.getByTestId("message-row").filter({ hasText: "<goal_round>" })).toHaveCount(0);
