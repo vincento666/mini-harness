@@ -89,4 +89,23 @@ describe("NewWorkspacePanel", () => {
     fireEvent.click(screen.getByTestId("new-workspace-submit"));
     expect(useAppStore.getState().workspaceState.workspaces).toHaveLength(1);
   });
+
+  it("桌面壳里给原生目录选择器，选中即回填；浏览器里没有这个按钮", async () => {
+    const pickDirectory = vi.fn(() => Promise.resolve("/picked/dir"));
+    (window as unknown as { minihnsDesktop?: unknown }).minihnsDesktop = { pickDirectory };
+    try {
+      render(<NewWorkspacePanel />);
+      fireEvent.click(screen.getByTestId("new-workspace-pick"));
+      expect(await screen.findByDisplayValue("/picked/dir")).toBeInTheDocument();
+      expect(pickDirectory).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (window as unknown as { minihnsDesktop?: unknown }).minihnsDesktop;
+    }
+
+    cleanup();
+    render(<NewWorkspacePanel />);
+    expect(screen.queryByTestId("new-workspace-pick")).toBeNull();
+    // 浏览器里仍能手填。
+    expect(screen.getByTestId("new-workspace-path")).toBeInTheDocument();
+  });
 });
