@@ -1,6 +1,6 @@
 ---
 name: skill-creator
-description: 采用工程优先的工作流程创建、重构和投产 Agent Skills。当用户要求创建技能、提升 SKILL.md 质量、添加可复用脚本/参考资料/资源、设置验证和打包、添加测试、评估技能行为，或准备可发布的 .skill 产物时使用。
+description: 采用工程优先的工作流程创建、重构和投产 Agent Skills。当用户要求创建技能、提升 SKILL.md 质量、添加可复用脚本/参考资料/资源、设置验证和打包、添加测试、评估技能行为，或准备可发布的 .zip 产物时使用。
 ---
 
 # 技能创建器（工程版）
@@ -48,7 +48,7 @@ mini 侧的发现契约比本技能自带的更宽松，以下三条要照 mini 
 
 - 发现只认 frontmatter 的 `name` 与 `description`（`name` 必须 kebab-case），`_meta.json` 只是打包元数据，**不参与发现**，缺了也能用。
 - 启用/禁用由宿主的 `~/.mini-harness/skills.json`（`{"version":1,"disabled":[...]}`）管，技能文件里没有开关字段。
-- 脚本不随 harness 导入执行，用 `python3 scripts/quick_validate.py <path>` 这类方式直跑；`scripts/` 里只依赖标准库（`yaml` 是可选项）。
+- 脚本不随 harness 导入执行，用 `python3 scripts/quick_validate.py <path>` 这类方式直跑；`quick_validate.py` 复用 harness 的 `mini_harness.skill_package`，因此校验规则与设置页导入完全一致（需要能 import `mini_harness` 的 Python 环境）。
 
 ## 目录契约
 
@@ -57,7 +57,7 @@ mini 侧的发现契约比本技能自带的更宽松，以下三条要照 mini 
 ```text
 skill-name/
 ├── SKILL.md
-├── _meta.json                # 必填：{"id":"...","version":"..."}
+├── _meta.json                # 可选：{"id":"...","version":"..."}
 ├── scripts/                  # 确定性自动化
 │   ├── init_skill.py         # 可选：脚手架辅助工具
 │   ├── quick_validate.py     # 如果存在自定义约束则必填
@@ -82,7 +82,7 @@ skill-name/
 
 本阶段输出：
 - 最终技能名称（连字符格式，<= 64 字符）
-- 技能 ID（`_meta.json` 的 `id`；没有 ID 生成工具时用 `<YYYYMMDD>-<6 位短串>`）
+- 技能 ID（`_meta.json` 的 `id`；`init_skill.py` 缺省本地生成 `<YYYYMMDD>-<6 位十六进制>`）
 - 带明确触发短语的 frontmatter 描述草稿
 - 初始验收标准列表
 
@@ -97,13 +97,13 @@ skill-name/
 - 将所有"何时使用"的逻辑放在 frontmatter `description` 中。
 - 不要在 `SKILL.md` 和 `references/` 中重复大型文档。
 - 如果工作流程脆弱，提供基于脚本的执行路径。
-- 每个技能必须包含带有 `id` 和 `version` 的 `_meta.json`。
+- 推荐写 `_meta.json`（`id` + `version`）；它只是创作器元数据，导入与发现都不强制。
 
 ### 阶段 3：脚手架与实现
 
 1. 对于新技能，先定下 ID 并保留（写进 `_meta.json` 的 `id`，首次创建后不可变）。
 2. 创建/更新 `SKILL.md` 骨架。
-3. 创建 `_meta.json`：
+3. 创建 `_meta.json`（可选，推荐）：
 
 ```json
 {
@@ -127,7 +127,7 @@ skill-name/
 1. **Frontmatter + 结构验证**
    - **Frontmatter 必须在第一行** - 在 `---` 之前不能有 markdown 标题（`#`）
    - 必填 frontmatter 键：`name`、`description`
-   - 必填 `_meta.json` 键：`id`、`version`
+   - `_meta.json` 可选；存在时需 `id`、`version`
    - 命名、长度和格式检查
    - 资源和路径合理性检查
 
@@ -175,7 +175,7 @@ python scripts/package_skill.py <path/to/skill>
 - 归档干净打开
 - 仅包含预期文件
 - `SKILL.md` frontmatter 与文件夹名称和意图匹配
-- 用户收到最终 `.skill` 产物的路径
+- 用户收到最终 `.zip` 产物的路径（标准 zip，归档根是技能目录）
 
 ## 此技能的工程标准
 
@@ -213,11 +213,11 @@ python scripts/package_skill.py <path/to/skill>
 只有满足以下所有条件时，技能变更才算完成：
 
 - `SKILL.md` 简洁、清晰、触发准确。
-- `_meta.json` 存在且包含有效的 `id` 和语义化 `version`。
+- `_meta.json` 可选；存在时含有效的 `id` 与语义化 `version`。
 - 可复用逻辑在适当情况下外部化为 scripts/references。
 - 验证通过。
 - 脚本测试通过（或用户记录的例外已批准）。
-- 打包成功并产生可用的 `.skill` 文件。
+- 打包成功并产生可用的 `.zip` 文件。
 - 用户面向的摘要包括变更内容、原因以及如何运行各个门槛。
 
 ## 快速执行检查清单
