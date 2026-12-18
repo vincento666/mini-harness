@@ -1,0 +1,10 @@
+{
+  "viewport": {
+    "width": 720,
+    "height": 900
+  },
+  "tokenModal": 0,
+  "startDialog": 1,
+  "appStart": 1,
+  "dialogBackground": "rgba(0, 0, 0, 0.5)"
+}
