@@ -15,7 +15,7 @@
 | 三端图标位指向正确文件 | PASS | 干跑日志 `path resolved … outputFormat=icns/ico/set`（§4.4） |
 | 16px / 32px 可辨认 | PASS | 16px 两眼间 2px 暗缝、弧线每列覆盖 ≥0.52；32px 每列 ≥0.90（§4.3） |
 | electron-builder `--dir` 读取图标 | 部分 | macOS / Linux 通过；Windows 读到 ico 后卡在缺 `wine`（§4.4） |
-| 真实安装包里的图标观感 | **未验证** | 没有 macOS / Windows 桌面可看，见 §5 |
+| 真实安装包在 Dock / 资源管理器 / 桌面的观感、exe 图标嵌入 | **未验证** | 待下次 nightly 构建确认，见 §5 |
 | `file` 命令核对 | 不可用 | 本机无 `file`，改用自写解析器 + Pillow 独立解析（§4.2） |
 
 ## 2. 交付物
@@ -172,8 +172,8 @@ dist/mac/mini-harness.app
 
 ## 5. 未验证与风险
 
-1. **真实安装包里的图标观感**：没有在 macOS Dock / Windows 资源管理器 / Linux 桌面看过实际 .app、.exe、AppImage。
-2. **Windows exe 的图标嵌入**：缺 wine，只验证到「ico 被读取」。
+1. **真实安装包在 Dock / 资源管理器 / 桌面里的观感**：没有在 macOS Dock、Windows 资源管理器、Linux 桌面看过实际 .app、.exe、AppImage 的图标；**待下次 nightly 构建出安装包后再确认**。
+2. **Windows exe 的图标嵌入**：缺 wine，只验证到「ico 被读取」，exe 资源里的图标**待下次 nightly 构建确认**。
 3. **macOS 系统侧效果**：系统对 .icns 的圆角遮罩、Dock 缩放、Squircle 与 Apple 网格的贴合度都未验证；我们的超椭圆是 n=5 的近似（与理想超椭圆最大偏差 0.56px），与 Apple 自家 mask 可能有亚像素级差异。
 4. **Linux 只有 1024 一档 hicolor 图标**，小尺寸由桌面环境缩放。
 5. **打包入口缺失**：`electron-builder.config.cjs` 目前只钉了图标与产物目录，没有 `files`/入口；等 Electron 主进程落地后需要补。
@@ -181,7 +181,12 @@ dist/mac/mini-harness.app
 
 ## 6. 与约束相关的说明
 
-- **`.gitignore` 改了一处（超出「只动 build/ 与打包配置」的字面范围）**：原规则 `build/` 会整目录忽略，产物无法入库。改成 `build/*` + 6 条 `!build/icon*` 例外，其余 `build/` 内容仍被忽略（Python 构建产物照旧不入库）。不这么改就只能 `git add -f`，下一个人 `git add -A` 时会静默丢掉图标。
+- **`.gitignore` 的改动是必需的配套，不是顺手改配置**。原因链：
+  1. `build/` 在 `.gitignore` 里属于 Python 构建产物段（`pip`/`python -m build` 的默认输出目录），这次图标母版与三端产物按需求也放在 `build/`；
+  2. git 的规则是「目录被整体忽略后不再向下递归」，所以只要保留 `build/` 这一条，`!build/icon.svg` 这类反选**不会生效**——产物根本进不了版本库；
+  3. 于是把它改成 `build/*`（内容仍全部忽略，Python 构建产物照旧不入库）再加 6 条 `!build/icon*` 白名单，只放行图标母版、1024 PNG、icns、ico、Linux PNG 与生成脚本；
+  4. 另一条路是 `git add -f` 强行加，但入库后下一个人 `git add -A` / `git add .` 时这些文件仍在忽略规则下，任何重新生成或删除后都会静默丢失，所以不采用。
+  代价是 `build/` 的忽略粒度从「整目录」变成「目录内容」，与原来对 Python 构建产物的效果等价。
 - 没有跑变异测试 / UAT：本次不新增运行时行为，也不改 `src`/`tests`，四道门禁（ruff / mypy / pytest / 覆盖率）不受影响；`build/` 下的 Python 脚本不在门禁扫描范围（AGENTS.md 只扫 `src` 与 `tests`）。
 - 未改动 `shell/`、`src/`、OpenSpec 规格；未合并 main、未 force push。
 
