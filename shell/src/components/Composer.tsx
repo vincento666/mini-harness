@@ -45,6 +45,8 @@ function baseNameOf(path: string): string {
 interface ComposerAttachment {
   localId: string;
   file: File;
+  /** 降级副本（WebP→PNG、PNG→JPEG）：发送时先传它，把 id 写进主文件的上传头。 */
+  fallback?: File;
   /** 展示名：保留原始（可能是中文）文件名；上传头里用 ASCII 安全名。 */
   displayName: string;
   kind: AttachmentKind;
@@ -350,6 +352,7 @@ export default function Composer() {
       accepted.push({
         localId: `a${nextAttachmentId.current++}`,
         file: prepared.attachment.file,
+        fallback: prepared.attachment.fallback,
         displayName,
         kind: prepared.attachment.kind,
         size: prepared.attachment.size,
@@ -380,7 +383,7 @@ export default function Composer() {
           entry.localId === item.localId ? { ...entry, status: "uploading" } : entry,
         ),
       );
-      const result = await uploadAttachment(sessionId, item.file);
+      const result = await uploadAttachment(sessionId, item.file, item.fallback);
       if ("error" in result) {
         failures.push(`${item.file.name}：${result.error}`);
         setAttachments((current) =>

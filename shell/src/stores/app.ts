@@ -342,6 +342,7 @@ interface AppState {
   uploadAttachment: (
     sessionId: string,
     file: File,
+    fallback?: File,
   ) => Promise<{ id: string } | { error: string }>;
   /** 首条消息之后让宿主总结标题；失败静默，保留派生标题。 */
   generateSessionTitle: (sessionId: string) => Promise<void>;
@@ -1199,9 +1200,9 @@ export const useAppStore = create<AppState>((set, get) => {
     }
   },
 
-  async uploadAttachment(sessionId, file) {
+  async uploadAttachment(sessionId, file, fallback) {
     try {
-      return { id: await requestUploadAttachment(sessionId, file) };
+      return { id: await requestUploadAttachment(sessionId, file, fallback) };
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         clearToken();

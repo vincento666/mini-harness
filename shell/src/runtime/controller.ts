@@ -1,3 +1,4 @@
+import { asciiAttachmentName, attachmentHeaderName } from "../core/attachments";
 import {
   backoffSeconds,
   connectionEnded,
@@ -139,13 +140,40 @@ export function requestSendMessage(
  *
  * 契约为裸字节：body 就是文件本身，文件名走必填头 `X-Attachment-Name`（内核取 basename，
  * 不做百分号解码），因此这里发 ASCII 安全名；中文展示名由壳侧自己保留。
+ * 带降级副本时先传副本（失败不阻塞），再把副本 id 写进主文件的头名后缀。
  */
-export async function requestUploadAttachment(sessionId: string, file: File): Promise<string> {
+export async function requestUploadAttachment(
+  sessionId: string,
+  file: File,
+  fallback?: File,
+): Promise<string> {
+  let pointer: { id: string; ext: string } | null = null;
+  if (fallback !== undefined) {
+    try {
+      const id = await postAttachment(sessionId, fallback, asciiAttachmentName(fallback.name));
+      pointer = { id, ext: FALLBACK_EXT[fallback.type] ?? "png" };
+    } catch {
+      // 副本只是模型拒绝时的兜底：传不上去就不带指针，主文件照常上传。
+      pointer = null;
+    }
+  }
+  return postAttachment(sessionId, file, attachmentHeaderName(file.name, pointer));
+}
+
+/** 降级副本的 mime → 头后缀里的扩展名（内核按扩展名还原副本 mime）。 */
+const FALLBACK_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+async function postAttachment(sessionId: string, file: File, headerName: string): Promise<string> {
   const response = await request(`/sessions/${encodeURIComponent(sessionId)}/attachments`, {
     method: "POST",
     headers: {
       "Content-Type": file.type === "" ? "application/octet-stream" : file.type,
-      "X-Attachment-Name": asciiAttachmentName(file.name),
+      "X-Attachment-Name": headerName,
     },
     body: file,
   });
@@ -155,24 +183,6 @@ export async function requestUploadAttachment(sessionId: string, file: File): Pr
     throw new ApiError(200, "ATTACHMENT_INVALID", "上传响应里没有附件 id");
   }
   return body.id;
-}
-
-/** 头的值只能是可见 ASCII：非 ASCII 字符折成 `-`，路径分隔与控制字符一并去掉。 */
-export function asciiAttachmentName(name: string): string {
-  const dot = name.lastIndexOf(".");
-  const hasExt = dot > 0;
-  const stem = (hasExt ? name.slice(0, dot) : name)
-    .replace(/[^A-Za-z0-9._-]/g, "-")
-    .replace(/-{2,}/g, "-")
-    .replace(/^[-.]+|[-.]+$/g, "");
-  const ext = hasExt
-    ? name
-        .slice(dot + 1)
-        .replace(/[^A-Za-z0-9]/g, "")
-        .toLowerCase()
-    : "";
-  const base = stem === "" ? "attachment" : stem;
-  return ext === "" ? base : `${base}.${ext}`;
 }
 
 /** 首条消息之后让宿主用模型总结标题；失败/超时宿主回派生标题（`generated: false`）。 */
