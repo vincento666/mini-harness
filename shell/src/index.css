@@ -8,11 +8,11 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --n-50: 250 250 250;
-  --n-100: 245 245 245;
+  --n-100: 249 250 251; /* #f9fafb（原型 label-primary） */
   --n-200: 229 229 229;
   --n-300: 212 212 212;
-  --n-400: 163 163 163;
-  --n-500: 140 140 140;
+  --n-400: 207 211 214; /* #cfd3d6（原型 label-secondary） */
+  --n-500: 173 178 184; /* #adb2b8（原型 label-tertiary） */
   --n-600: 128 128 128;
   --n-700: 64 64 64;
   --n-800: 38 38 38;
@@ -42,14 +42,24 @@
   --r-950: 69 10 10;
 
   /* 语义角色：组件只认这一层，色阶只在上面一处维护。 */
-  --surface: var(--n-950);
-  --surface-raised: var(--n-900);
-  --surface-hover: 31 31 31;
-  --line: 45 45 45;
-  --line-strong: var(--n-700);
+  /* 暗色画布取 DSH 的蓝灰而非纯灰（DSH 审计 P0，2026-12-16）：
+     base #151517 / raised #1b1b1c / border #2c2c2e 是审计给出的一手值（measured），
+     hover 与 line-strong 是在这三个值之间按既有明度次序推出的（inferred）：
+     hover 取 raised 与 border 之间一档，line-strong 沿用原 n-700 的亮度并加同量蓝偏移。 */
+  --surface: 21 21 23; /* #151517 · --bg-base */
+  --surface-raised: 27 27 28; /* #1b1b1c · --bg-sidebar */
+  --surface-hover: 35 35 36; /* #232324 · --layer-1 */
+  --line: 44 44 46; /* #2c2c2e · --layer-2 */
+  --line-strong: 53 54 56; /* #353638 · --layer-3 */
   --fg: var(--n-100);
   --fg-secondary: var(--n-400);
   --fg-muted: var(--n-500);
+  /* 主行动蓝与第四档文字（DSH 审计 token 表 2026-12-16，一手值）。
+     明暗两主题的 fill / hover 刻意互为反色：深色底用亮蓝做填充、hover 转深蓝，
+     浅色底反过来。--fg-caption 是有意比 --fg-muted 更弱的一档，别拿它当正文。 */
+  --action-fill: 122 170 255; /* #7aaaff */
+  --action-hover: 65 118 230; /* #4176e6 */
+  --fg-caption: 129 133 140; /* #81858c */
 }
 
 :root[data-theme="light"] {
@@ -96,17 +106,164 @@
   --fg: var(--n-100);
   --fg-secondary: var(--n-500);
   --fg-muted: var(--n-600);
+  /* 浅色主题的 action fill / hover 与深色反着来（一手值见 DSH token 表）。 */
+  --action-fill: 65 118 230; /* #4176e6 */
+  --action-hover: 122 170 255; /* #7aaaff */
+  --fg-caption: 173 178 184; /* #adb2b8 */
 }
 
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  /* 等宽族：代码块、路径、命令都读它。缺定义时 `font-family: var(--font-mono)`
+     整条声明失效，元素会掉回继承字体（2026-12-18 与 I-4 同源）。 */
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Cascadia Mono", "PingFang SC",
+    "Microsoft YaHei", monospace;
+}
+
+/* 非颜色 token 层：与主题无关（明暗两套共用一份），是字号 / 阴影 / 层级 / 动效 /
+   浮窗尺寸的唯一真源。每个值都等于收口前 Tailwind 默认阶梯或组件里那个任意值的解析值，
+   所以替换是零视觉变更；新增取值只改这里，组件只写 utility 名。
+   间距与圆角不另设别名：Tailwind 的 4px 间距阶梯与 borderRadius 阶梯（rounded 4px /
+   rounded-lg 8px / rounded-xl 12px）已经是单一真源，且全树没有一处任意圆角值，
+   再套一层别名只会多一跳间接（tests/tokens.test.ts 守门：新增任意字号/阴影/层级即失败）。 */
+:root {
+  /* 字号：xs/sm/lg 仍走 Tailwind（12 / 14 / 18px），这里补原先散落成任意值的三档，
+     外加代码专用的一对（字号只给字号，行高单独一个 token，避免连带改行高） */
+  --text-10: 10px; /* 轨迹页角色徽标 */
+  --text-11: 11px; /* 代码语言标、事件详情、权限说明 */
+  --text-13: 13px; /* chip 与侧栏会话标题（DSH 基号 13px） */
+  --text-code: 12px; /* 代码正文与行内 code 的字号（行高由 --leading-code 单独给） */
+  --leading-code: 18px; /* 代码正文行高；行内 code 不取，保持继承 */
+
+  /* 阴影：三级 elevation，值等于收口前的 shadow / shadow-xl / shadow-2xl */
+  --shadow-float: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-panel: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --shadow-modal: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+
+  /* 层级：local < popover < scrim < drawer < panel < dialog；数字与原 z-10..z-50 一一对应。
+     local 与 popover 同为 10 但含义不同（local 只压住同一行里的全行点击层，popover 是
+     真正浮在内容之上的菜单），刻意分成两个名字，改一个不会误伤另一个。 */
+  --z-local: 10;
+  --z-popover: 10;
+  --z-scrim: 20;
+  --z-drawer: 30;
+  --z-panel: 40;
+  --z-dialog: 50;
+
+  /* 动效：三处时长原先分别硬编码在组件类与下面的 keyframes 里 */
+  --motion-fast: 150ms; /* chevron 旋转等即时反馈 */
+  --motion-sweep: 1.6s; /* 活跃轮共享扫光时钟 */
+  --motion-copy: 1s; /* 复制回显计时（animationend 复位） */
+
+  /* 尺寸：两个自管浮层原先各写一遍同样的 magic 值 */
+  --width-dialog: min(560px, calc(100vw - 32px));
+  --max-h-overlay: 80vh;
+}
+
+/* 原型 token 层（视觉唯一真源：docs/prototype/tokens.css）。
+   颜色一律存三元组，供 Tailwind 的 rgb(var(--x) / <alpha-value>) 消费；
+   发丝、阴影、圆角、动效与品牌色只给 CSS 类用，不进 Tailwind。 */
+:root {
+  --bg-base: var(--surface);
+  --bg-sidebar: var(--surface-raised);
+  --layer-1: 35 35 36; /* #232324 */
+  --layer-2: 44 44 46; /* #2c2c2e */
+  --layer-3: 53 54 56; /* #353638 */
+  --input-major: 44 44 46; /* #2c2c2e */
+  --bubble: 44 44 46; /* #2c2c2e */
+
+  --label-primary: 249 250 251; /* #f9fafb */
+  --label-secondary: 207 211 214; /* #cfd3d6 */
+  --label-tertiary: 173 178 184; /* #adb2b8 */
+  --label-caption: 129 133 140; /* #81858c */
+
+  --border-l1: rgba(255, 255, 255, 0.06);
+  --border-l2: rgba(255, 255, 255, 0.12);
+  --border-l3: rgba(255, 255, 255, 0.16);
+  --border-l4: rgba(255, 255, 255, 0.2);
+  --interactive-hover: rgba(255, 255, 255, 0.08);
+  --interactive-active: rgba(255, 255, 255, 0.14);
+  --ghost-active-fill: rgba(255, 255, 255, 0.08);
+
+  --success: 34 197 94; /* #22c55e */
+  --warn: 245 158 11; /* #f59e0b */
+  --error: 242 90 90; /* #f25a5a */
+  --done: 167 139 250; /* #a78bfa */
+  --menu-fill: rgba(48, 49, 54, 0.9);
+  --mask: rgba(0, 0, 0, 0.5);
+  --skeleton: rgba(255, 255, 255, 0.08);
+
+  --radius-panel: 28px;
+  --radius-pill: 999px;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  --hairline: 0 0 0 0.5px var(--border-l2);
+  --elevation-soft: var(--hairline), 0 4px 16px rgba(0, 0, 0, 0.03), 0 0 24px rgba(0, 0, 0, 0.03);
+  --elevation-prominent: var(--hairline), 0 3px 8px rgba(0, 0, 0, 0.04),
+    0 0 20px rgba(0, 0, 0, 0.05);
+  --shadow-lv2: 0 0 0 0.5px rgba(245, 158, 11, 0.26), 0 4px 12px rgba(0, 0, 0, 0.02),
+    0 2px 8px rgba(0, 0, 0, 0.04);
+
+  /* 过渡时长：壳里 30+ 处 transition 都读这一个 token；缺了它整条 transition
+     声明在计算值阶段失效，会被当成 `all 0s`（2026-12-18 独立验收 I-4）。 */
+  --duration-fast: 100ms;
+  --duration-base: 200ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --brand-kapok: #c8553d;
+  --brand-kapok-soft: #f3e3de;
+  --brand-kapok-strong: #9e3f2d;
+  --brand-wash: rgba(200, 85, 61, 0.14);
+  --brand-gradient: linear-gradient(120deg, #e0805f 0%, #c8553d 48%, #9e3f2d 100%);
+  --brand-motion-duration: 3200ms;
+  --brand-motion-ease: cubic-bezier(0.45, 0, 0.25, 1);
+}
+
+/* 浅色主题也补齐原型 token：壳层只认这一层，不直接读色阶。 */
+:root[data-theme="light"] {
+  --bg-base: 250 250 250;
+  --bg-sidebar: 243 243 244;
+  --layer-1: 238 238 240; /* #eeeeF0 */
+  --layer-2: 228 228 231;
+  --layer-3: 214 214 218;
+  --input-major: 255 255 255;
+  --bubble: 238 238 240;
+
+  --label-primary: 24 24 27;
+  --label-secondary: 63 63 70;
+  --label-tertiary: 82 82 91;
+  --label-caption: 113 113 122;
+
+  --border-l1: rgba(0, 0, 0, 0.06);
+  --border-l2: rgba(0, 0, 0, 0.12);
+  --border-l3: rgba(0, 0, 0, 0.16);
+  --border-l4: rgba(0, 0, 0, 0.2);
+  --interactive-hover: rgba(0, 0, 0, 0.06);
+  --interactive-active: rgba(0, 0, 0, 0.1);
+  --ghost-active-fill: rgba(0, 0, 0, 0.06);
+  --menu-fill: rgba(250, 250, 251, 0.94);
+  --mask: rgba(0, 0, 0, 0.28);
+  --skeleton: rgba(0, 0, 0, 0.07);
+
+  --hairline: 0 0 0 0.5px var(--border-l2);
+  --elevation-soft: var(--hairline), 0 4px 16px rgba(0, 0, 0, 0.04), 0 0 24px rgba(0, 0, 0, 0.03);
+  --elevation-prominent: var(--hairline), 0 3px 8px rgba(0, 0, 0, 0.06),
+    0 0 20px rgba(0, 0, 0, 0.06);
+  --shadow-lv2: 0 0 0 0.5px rgba(245, 158, 11, 0.32), 0 4px 12px rgba(0, 0, 0, 0.04),
+    0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
 body {
   background-color: rgb(var(--surface));
   color: rgb(var(--fg));
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 24px;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -128,7 +285,7 @@ body {
 }
 
 .sweep-host {
-  animation: sweep-phase 1.6s linear infinite;
+  animation: sweep-phase var(--motion-sweep) linear infinite;
 }
 
 @keyframes sweep-phase {
@@ -177,7 +334,7 @@ body {
   height: 1px;
   opacity: 0;
   pointer-events: none;
-  animation: copy-feedback 1s linear;
+  animation: copy-feedback var(--motion-copy) linear;
 }
 
 @keyframes copy-feedback {
