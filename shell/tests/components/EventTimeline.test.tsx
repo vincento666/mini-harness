@@ -30,6 +30,8 @@ describe("EventTimeline", () => {
     const rows = screen.getAllByTestId("event-row");
     expect(rows.map((row) => row.getAttribute("data-seq"))).toEqual(["0", "1", "2"]);
     expect(rows[2]).toHaveAttribute("data-type", "mystery/what");
+    // 折叠态只留「#seq 类型」：payload 是展开后才看的内容，不做预览。
+    expect(rows[2]).not.toHaveTextContent("未注册的类型也要显示");
 
     fireEvent.click(rows[2].querySelector('[data-testid="event-toggle"]') as HTMLElement);
     expect(rows[2]).toHaveAttribute("data-expanded", "true");

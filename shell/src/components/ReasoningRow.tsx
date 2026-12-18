@@ -1,24 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { formatElapsed } from "../core/elapsed";
 import { usePhaseClock } from "./usePhaseClock";
 import Icon from "./icons";
 import ProcessRow from "./ProcessRow";
-
-function lines(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
-}
-
-function firstLine(text: string): string {
-  return lines(text)[0] ?? "";
-}
-
-function latestLine(text: string): string {
-  const all = lines(text);
-  return all.length === 0 ? "" : all[all.length - 1];
-}
 
 interface ReasoningRowProps {
   text: string;
@@ -30,22 +14,13 @@ interface ReasoningRowProps {
 }
 
 /**
- * 思考行三段式：流式跟随最新非空行，展开后停止跟随，定稿后回到首行摘要。
- * 运行中标题带客户端计时（锚在首次见到该行时），图标用大脑（UAT-B9）。
+ * 思考行三段式：折叠态只留标题行（正文不外露，也不做摘要预览），展开后才渲染全文。
+ * 运行中标题带客户端计时，图标用大脑（UAT-B9）。
  */
 export default function ReasoningRow({ text, running, seq, nowMs, live }: ReasoningRowProps) {
   const [expanded, setExpanded] = useState(false);
-  const summaryRef = useRef<HTMLSpanElement>(null);
   const elapsed = usePhaseClock(`reasoning:${seq}`, nowMs);
   const shimmer = live ?? running;
-
-  const summary = running && !expanded ? latestLine(text) : firstLine(text);
-
-  useEffect(() => {
-    if (!running || expanded) return;
-    const element = summaryRef.current;
-    if (element !== null) element.scrollLeft = element.scrollWidth;
-  }, [running, expanded, summary]);
 
   return (
     <ProcessRow
@@ -70,17 +45,12 @@ export default function ReasoningRow({ text, running, seq, nowMs, live }: Reason
             <span
               data-testid="reasoning-row-clock"
               aria-hidden="true"
-              className="shrink-0 text-xs tabular-nums text-fg-muted"
+              className="text-xs tabular-nums text-fg-muted"
             >
               {" · "}
               {formatElapsed(elapsed)}···
             </span>
           ) : null}
-          {expanded ? null : (
-            <span ref={summaryRef} className="min-w-0 flex-1 overflow-hidden whitespace-nowrap">
-              {summary}
-            </span>
-          )}
         </>
       }
     >

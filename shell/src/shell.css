@@ -1058,6 +1058,8 @@ a {
   font-size: 14px;
   line-height: 24px;
   color: rgb(var(--label-secondary));
+  /* 正文里的无空格长串（URL / 长单词）在正文宽度内折行，不顶破画布。 */
+  overflow-wrap: anywhere;
 }
 
 .msg-row .msg-body [data-testid="markdown-body"],

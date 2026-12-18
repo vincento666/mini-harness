@@ -56,12 +56,36 @@ export default function ProcessRow({
     buttonRef.current?.focus();
   };
 
+  // 箭头是左侧标题簇的一员（紧跟标题，间距固定）；不能挂在 flex-1 摘要层之后，
+  // 否则长文本会把它推到行尾。标题单行截断，长参数也撑不破行。
+  const chevron =
+    collapsible === false ? null : (
+      <svg
+        data-testid={`${testId}-chevron`}
+        aria-hidden="true"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-[transform,opacity] duration-fast motion-reduce:transition-none ${
+          open ? "rotate-90" : ""
+        } ${
+          live ? "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100" : ""
+        }`}
+      >
+        <path d="M6 3l5 5-5 5" />
+      </svg>
+    );
+
   const summaryLayer = (
     <span
       data-testid={`${testId}-summary`}
-      className="pointer-events-none flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1"
+      className="pointer-events-none flex min-w-0 flex-1 items-center gap-x-2"
     >
-      <span className="step-title">{summary}</span>
+      <span className="step-title min-w-0 truncate">{summary}</span>
+      {chevron}
       {meta === undefined ? null : (
         <span className={`step-meta${sweepIcon ? " icon-sweep" : ""}`}>{meta}</span>
       )}
@@ -109,26 +133,6 @@ export default function ProcessRow({
               {actions}
             </span>
           )}
-          {collapsible ? (
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-[transform,opacity] duration-fast motion-reduce:transition-none ${
-                open ? "rotate-90" : ""
-              } ${
-                live
-                  ? "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100"
-                  : ""
-              }`}
-            >
-              <path d="M6 3l5 5-5 5" />
-            </svg>
-          ) : null}
         </div>
         {open && collapsible && children !== undefined ? (
           <div id={bodyId} role="region" className="space-y-0.5 py-1 pl-3">

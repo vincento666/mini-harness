@@ -248,7 +248,9 @@ describe("SessionCanvas", () => {
 
     expect(screen.getByTestId("turn-title-button")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("tool-row")).toHaveTextContent("bash");
-    expect(screen.getByTestId("reasoning-row")).toHaveTextContent("想");
+    expect(screen.getByTestId("reasoning-row")).toHaveTextContent("已深度思考");
+    // 思考行自己的折叠态也不露正文：展开轮 ≠ 展开思考行。
+    expect(screen.getByTestId("reasoning-row")).not.toHaveTextContent("想");
     expect(screen.getByTestId("fence-card")).toBeInTheDocument();
     // 展开轮不代开工具卡自己的详情：那一层仍是独立折叠块。
     expect(screen.getByTestId("tool-row").querySelector("pre")).toBeNull();

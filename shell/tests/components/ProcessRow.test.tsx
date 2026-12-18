@@ -15,6 +15,19 @@ function Harness(props: HarnessProps) {
 describe("ProcessRow", () => {
   afterEach(cleanup);
 
+  it("chevron 挂在标题簇里紧随标题，不在行尾", () => {
+    render(
+      <Harness testId="demo" summary="命令已执行" toggleLabel="展开命令详情">
+        <p>结果正文</p>
+      </Harness>,
+    );
+    const cluster = screen.getByTestId("demo-summary");
+    const chevron = screen.getByTestId("demo-chevron");
+    // 箭头是标题簇的一员，紧跟在标题盒之后：长内容把摘要层撑满时也不会漂到行尾。
+    expect(cluster.contains(chevron)).toBe(true);
+    expect(cluster.children[1]).toBe(chevron);
+  });
+
   it("收起时只渲染摘要行，aria-expanded 与 data-expanded 为 false", () => {
     render(
       <Harness

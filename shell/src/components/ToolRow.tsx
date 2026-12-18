@@ -129,13 +129,13 @@ export default function ToolRow({ card, diff, live }: ToolRowProps) {
         )}
         <div>
           <p className="text-fg-muted">参数</p>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-fg-secondary">
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-fg-secondary [overflow-wrap:anywhere]">
             {JSON.stringify(card.args, null, 2)}
           </pre>
         </div>
         <div>
           <p className="text-fg-muted">结果</p>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-fg-secondary">
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-fg-secondary [overflow-wrap:anywhere]">
             {card.resultText ?? (card.status === "running" ? "运行中…" : "（无内容）")}
           </pre>
         </div>

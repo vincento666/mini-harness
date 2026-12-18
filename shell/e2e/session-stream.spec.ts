@@ -243,6 +243,11 @@ test("事件时间线：按 seq 列出 durable、筛选、来源跳转与直播�
     ),
   ).toEqual(new Set(["user/message"]));
   await expect(rows.first()).toHaveAttribute("data-type", "user/message");
+  // 折叠态只留「#seq 类型」，不再预览 payload；展开后才认内容归属。
+  await expect(rows.filter({ hasText: "第一问" })).toHaveCount(0);
+  for (const row of await rows.all()) {
+    await row.getByTestId("event-toggle").click();
+  }
   await expect(rows.filter({ hasText: "第一问" })).toHaveCount(1);
   await page.getByTestId("event-filter").selectOption("");
 

@@ -3,11 +3,6 @@ import type { EventRecord } from "../core/events";
 
 const ALL_TYPES = "";
 
-function summaryOf(record: EventRecord): string {
-  const text = JSON.stringify(record.payload);
-  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
-}
-
 interface Props {
   records: readonly EventRecord[];
   /** 从画布消息跳过来的目标 seq：切到该行并展开。 */
@@ -80,8 +75,7 @@ export default function EventTimeline({ records, focusSeq }: Props) {
             >
               <span className="w-10 shrink-0 text-neutral-500">#{record.seq}</span>
               <span className="shrink-0 text-neutral-300">{record.type}</span>
-              <span className="truncate text-neutral-600">{summaryOf(record)}</span>
-              {/* 展开/折叠指示箭头：与画布里的轮次行同一套视觉（UAT-B12a）。 */}
+              {/* 折叠态只留这一行的身份（序号 + 类型）：payload 是展开后才看的内容。 */}
               <svg
                 aria-hidden="true"
                 data-testid="event-chevron"
@@ -89,7 +83,7 @@ export default function EventTimeline({ records, focusSeq }: Props) {
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="1.7"
-                className={`ml-auto size-3 shrink-0 text-neutral-600 transition-transform ${
+                className={`size-3 shrink-0 text-neutral-600 transition-transform ${
                   open ? "rotate-90" : ""
                 }`}
               >
@@ -99,7 +93,7 @@ export default function EventTimeline({ records, focusSeq }: Props) {
             {open ? (
               <pre
                 data-testid="event-json"
-                className="mt-1 overflow-x-auto whitespace-pre-wrap text-11 text-neutral-400"
+                className="mt-1 whitespace-pre-wrap break-words text-11 text-neutral-400 [overflow-wrap:anywhere]"
               >
                 {JSON.stringify(record, null, 2)}
               </pre>
