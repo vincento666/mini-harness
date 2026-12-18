@@ -8,14 +8,23 @@ HTTP 层由构造入参注入，seam ⑤ 的判据因此不跑网络、不需要
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
 
 import httpx
 
-from mini_harness.events.fold import Message
+from mini_harness.attachments import (
+    TEXT_INLINE_MAX_BYTES,
+    TEXT_INLINE_TOTAL_MAX_BYTES,
+    is_image,
+    read_from_root,
+)
+from mini_harness.events.fold import Attachment, Message
 from mini_harness.provider.contract import (
     AssistantTurn,
     Block,
@@ -31,6 +40,8 @@ from mini_harness.provider.contract import (
     ToolSpec,
     Usage,
 )
+from mini_harness.provider.effort import EffortLevel
+from mini_harness.provider.effort import wire as effort_wire
 
 # 决策 15：模型请求的超时是实现常量 120 秒，`minihns run` 没有改变它的开关。
 _TIMEOUT_S = 120.0
@@ -54,17 +65,83 @@ CONTEXT_OVERFLOW_PHRASES: frozenset[str] = frozenset(get_args(ContextOverflowPhr
 _DETAIL_MAX_CHARS = 200
 
 
-def _wire_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
+# 未开视觉时的稳定占位行：同一附件在重放、换模型与 resume 后都得到同一行（provider 规格）。
+VISION_OFF_TEMPLATE = "[附件 {name}（{mime}, {bytes} 字节）：当前模型未开启视觉，未发送]"
+UNREADABLE_TEMPLATE = "[附件 {name}（{mime}, {bytes} 字节）：附件字节不可读，未发送]"
+TEXT_TOO_LARGE_TEMPLATE = "[附件 {name}：文本过大，未内联]"
+TEXT_BLOCK_TEMPLATE = "--- 附件 {name} ---\n{text}\n---"
+
+
+def _placeholder(template: str, attachment: Attachment) -> str:
+    return template.format(name=attachment.name, mime=attachment.mime, bytes=attachment.bytes)
+
+
+def _user_content(
+    message: Message, *, vision: bool, attachment_root: Path | None
+) -> str | list[dict[str, Any]]:
+    """一条带附件的 user 消息的 `content`：开启视觉且是图片时是 parts 数组，否则是字符串。
+
+    字节每轮从存储读一次、不缓存跨轮；读不到只换占位原因，不让整轮失败。
+    """
+    text_parts: list[str] = []
+    if message.content:
+        text_parts.append(message.content)
+    images: list[dict[str, Any]] = []
+    inline_budget = TEXT_INLINE_TOTAL_MAX_BYTES
+    for attachment in message.attachments:
+        data = read_from_root(attachment_root, attachment.id)
+        if data is None:
+            text_parts.append(_placeholder(UNREADABLE_TEMPLATE, attachment))
+            continue
+        if is_image(attachment.mime):
+            if vision:
+                encoded = base64.b64encode(data).decode("ascii")
+                images.append(
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{attachment.mime};base64,{encoded}"},
+                    }
+                )
+            else:
+                text_parts.append(_placeholder(VISION_OFF_TEMPLATE, attachment))
+            continue
+        if attachment.bytes > TEXT_INLINE_MAX_BYTES or attachment.bytes > inline_budget:
+            text_parts.append(_placeholder(TEXT_TOO_LARGE_TEMPLATE, attachment))
+            continue
+        try:
+            decoded = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text_parts.append(_placeholder(UNREADABLE_TEMPLATE, attachment))
+            continue
+        inline_budget -= len(data)
+        text_parts.append(TEXT_BLOCK_TEMPLATE.format(name=attachment.name, text=decoded))
+    text = "\n\n".join(text_parts)
+    if not images:
+        return text
+    parts: list[dict[str, Any]] = []
+    if text:
+        parts.append({"type": "text", "text": text})
+    parts.extend(images)
+    return parts
+
+
+def _wire_messages(
+    messages: Sequence[Message],
+    *,
+    vision: bool = False,
+    attachment_root: Path | None = None,
+) -> list[dict[str, Any]]:
     """内核的消息形状 → chat completions 的消息形状（`arguments` 在协议里是 JSON 字符串）。
 
     assistant 有 blocks 时按块回传：reasoning 进 `reasoning_content`，text 进 content，
     tool-call 仍走 OpenAI 的 tool_calls 形状；旧消息没有 blocks 时保持原行为。
+    带附件的 user 消息由 `_user_content` 决定是字符串还是 content parts。
     """
     wire: list[dict[str, Any]] = []
     for message in messages:
         reasoning = ""
         tool_calls = message.tool_calls
-        content = message.content
+        content: str | list[dict[str, Any]] = message.content
         if message.blocks:
             reasoning = "".join(
                 str(block.get("text", ""))
@@ -85,6 +162,8 @@ def _wire_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
                 for block in message.blocks
                 if block.get("type") == "tool-call"
             ]
+        if message.attachments and message.role == "user" and not message.blocks:
+            content = _user_content(message, vision=vision, attachment_root=attachment_root)
         entry: dict[str, Any] = {"role": message.role, "content": content}
         if reasoning:
             entry["reasoning_content"] = reasoning
@@ -141,6 +220,59 @@ def validate_base_url(value: str) -> str | None:
     if parts.hostname is None:
         return f"--base-url {value!r} 没有主机名"
     return None
+
+
+MODELS_TIMEOUT_SECONDS = 5.0
+
+
+@dataclass(frozen=True)
+class ModelList:
+    """端点 `/models` 回的真实模型名（去重、保序）。"""
+
+    models: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ModelListFailure:
+    """拉列表失败：`detail` 只写原因，MUST NOT 带密钥或完整响应体。"""
+
+    detail: str
+
+
+async def fetch_models(
+    *, base_url: str, api_key: str, proxy: str | None
+) -> ModelList | ModelListFailure:
+    """用端点自己的 `/models` 拉可用模型；失败是结果不是异常（不变量 B）。
+
+    `trust_env=False`：环境变量里的 `HTTP_PROXY` 对 harness 始终无效，出口只认显式代理。
+    """
+    headers = {"Authorization": f"Bearer {api_key}"}
+    try:
+        async with httpx.AsyncClient(
+            timeout=MODELS_TIMEOUT_SECONDS, proxy=proxy, trust_env=False
+        ) as client:
+            response = await client.get(f"{base_url}/models", headers=headers)
+    except httpx.HTTPError as error:
+        return ModelListFailure(f"模型列表拉取失败：{type(error).__name__}")
+    if response.status_code != 200:
+        return ModelListFailure(f"模型列表拉取失败：HTTP {response.status_code}")
+    try:
+        payload: Any = response.json()
+    except ValueError:
+        return ModelListFailure("模型列表拉取失败：响应不是 JSON")
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        return ModelListFailure("模型列表拉取失败：响应缺少 data 数组")
+    names = tuple(
+        dict.fromkeys(
+            item["id"]
+            for item in data
+            if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"] != ""
+        )
+    )
+    if not names:
+        return ModelListFailure("模型列表拉取失败：端点没有返回任何模型")
+    return ModelList(names)
 
 
 def validate_proxy(value: str) -> str | None:
@@ -389,20 +521,27 @@ class OpenAICompatProvider:
         base_url: str,
         model: str,
         api_key: str | None,
-        reasoning_effort: str = "high",
+        reasoning_effort: EffortLevel | None = "high",
+        provider_name: str = "openai",
         transport: httpx.AsyncBaseTransport | None = None,
         proxy: str | None = None,
         timeout_s: float = _TIMEOUT_S,
+        vision: bool = False,
+        attachment_root: Path | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._model = model
         self._api_key = api_key
-        self._reasoning_effort = reasoning_effort
+        # 强度按 provider 形态落到请求体：不支持的档位在这里就是空字典（一个字段都不发）。
+        self._effort_body = effort_wire(provider_name, model, reasoning_effort)
         self._transport = transport
         # 显式代理只吃一个 URL（design D1）：不做环境解析，所以 `NO_PROXY=[::1]` 那个坑不会回来。
         # 给了 `transport`（测试注入）就以它为准，代理不参与。
         self._proxy = proxy
         self._timeout_s = timeout_s
+        # 该轮的视觉能力与附件存储根：决定图片进 parts 还是占位行（provider 规格）。
+        self._vision = vision
+        self._attachment_root = attachment_root
 
     async def generate(
         self,
@@ -421,13 +560,15 @@ class OpenAICompatProvider:
             headers["authorization"] = f"Bearer {self._api_key}"
         body = {
             "model": self._model,
-            "messages": _wire_messages(messages),
+            "messages": _wire_messages(
+                messages, vision=self._vision, attachment_root=self._attachment_root
+            ),
             "tools": _wire_tools(tools),
             # 决策 23：显式要求允许一轮多个调用，不指望模型的心情。
             "parallel_tool_calls": True,
         }
-        if self._reasoning_effort != "off":
-            body["reasoning_effort"] = self._reasoning_effort
+        if self._effort_body:
+            body.update(self._effort_body)
         if "openrouter.ai" in self._base_url:
             # OpenRouter 只在显式请求时回 `usage.cost`；这是可对账的 provider 账单口径。
             body["usage"] = {"include": True}
