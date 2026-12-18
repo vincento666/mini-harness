@@ -1,5 +1,62 @@
 ## ADDED Requirements
 
+### Requirement: 底部 TTFT 指标
+
+底部统计 SHALL 显示会话级 TTFT 均值，定义为本会话**已完成**回合「`model/request` 发出 → 该步首个 `assistant/chunk` 到达」的墙钟差的算术平均，四舍五入到毫秒。MUST NOT 把未定稿的步计入样本；缺 `model/request` 时刻、缺首个 chunk、或首个 chunk 早于请求（时钟回拨）的步 SHALL 从样本中剔除。文案 SHALL 为千位内 `N ms`、过千 `N.N s`，并与既有指标同一「图标 + 文字」形态。MUST NOT 用日志 `ts` 以外的时刻或客户端锚点重算。
+
+#### Scenario: 已完成回合的均值
+
+- **WHEN** 会话内两个已完成回合的 TTFT 分别是 300ms 与 500ms
+- **THEN** 底部显示 `TTFT 均值 400 ms`
+
+#### Scenario: 流式中独立给占位
+
+- **WHEN** 已发出 `model/request`、首个 `assistant/chunk` 未到，且还没有任何 usage
+- **THEN** 底部仍出现 TTFT 组并显示 `…`（`data-state="running"`），其余统计照旧显示「—」或已有数字
+
+#### Scenario: 未定稿与坏样本剔除
+
+- **WHEN** 某步只有 `model/request` 没有首个 chunk，或首个 chunk 早于请求
+- **THEN** 该步不进样本；没有可用样本时 MUST NOT 显示 TTFT 组，而不是显示 0
+
+### Requirement: 左侧交互记录时间轴
+
+主会话区左缘 SHALL 提供交互记录时间轴：一条用户消息一个刻度，纵向位置按该段用户消息在滚动内容里的相对高度，量不到时退回等距；刻度 MUST NOT 压住消息文本，MUST NOT 出现在「事件 / 轨迹」两屏。刻度 SHALL 有常态 / hover / 选中三档长度，长度关系 MUST 是 选中 > hover > 常态，切换 SHALL 有过渡。气泡 SHALL 只在 hover 时出现：顶部左对齐显示该刻度的本地时间，其下为该段用户消息摘要（正常字重）与 agent 最终回答摘要（更小、更淡）；选中态本身 MUST NOT 弹气泡。键盘聚焦 SHALL 只显示焦点环、MUST NOT 弹气泡。点击刻度 SHALL 把对应用户消息滚到画布上部并记为选中；换会话 SHALL 清掉选中态。
+
+#### Scenario: 一条交互一个刻度
+
+- **WHEN** 会话有两条用户消息，各自带最终回答
+- **THEN** 时间轴上有两个刻度，按消息顺序自上而下排列；没有消息时不画轨道
+
+#### Scenario: 三档长度与过渡
+
+- **WHEN** 依次让刻度处于常态、hover、选中
+- **THEN** 刻度长度严格递增（选中 > hover > 常态），且 `transition-duration` 不为 `0s`
+
+#### Scenario: 气泡只在 hover 出现
+
+- **WHEN** hover 第一个刻度，随后把鼠标移开并点击该刻度
+- **THEN** hover 时气泡出现且含时间、用户摘要、回答摘要；移开后气泡消失；点击后刻度为选中态但气泡不因选中而出现
+
+#### Scenario: 键盘聚焦只给焦点环
+
+- **WHEN** 用 Tab 把焦点移到某个刻度
+- **THEN** 刻度有可见焦点环，且不出现气泡
+
+#### Scenario: 点击刻度定位
+
+- **WHEN** 画布已滚到底部，点击第一个刻度
+- **THEN** 第一条用户消息回到画布上部（与滚动区上缘相差 < 48px），`scrollTop` 变小
+
+### Requirement: 动效时长 token
+
+过渡时长 SHALL 由出货 CSS 里的 token 提供（`--duration-fast` 等），MUST NOT 依赖只在原型里存在的定义；缺定义时整条 `transition` 会按计算值失效成 `all 0s`，壳里所有过渡都会静默消失。
+
+#### Scenario: 过渡真的会动
+
+- **WHEN** 读取 `.timeline-dash` 与 `.turn-chev` 的 `getComputedStyle().transitionDuration`
+- **THEN** 两者都不是 `0s`
+
 ### Requirement: 整页不滚与三栏几何
 
 `html` / `body` / `#root` SHALL 锁死视口高度（`100dvh`）且 `overflow: hidden`，MUST NOT 让整页出现滚动条；滚动只发生在主会话区、会话列表与右栏内容内部。主会话区标题栏 SHALL 在画布滚动区之外：会话标题与「对话 / 事件 / 轨迹」三页签左对齐置顶，标题栏底边给一条发丝线与正文分界；右栏开关 SHALL 位于标题栏最右、与标题同一竖直高度（开/合位置不变），MUST NOT 随正文滚走。窗口变窄时：`≤999px` 右栏改为覆盖层，`≤720px` 左栏收起为覆盖层并保留顶栏开关；composer MUST 常驻视口内。
@@ -42,27 +99,12 @@
 
 ### Requirement: 轮标题与过程行（两层）
 
-壳 SHALL 以轮（kernel `turn/start` → `turn/end`）为主会话区唯一的折叠层级：每条 `turn/start` 产生一个轮标题按钮（`turn-group`），该轮其后的思考行、工具行、被打断尝试行、静态「已重试」行 SHALL 作为过程行按发生顺序直接渲染在轮标题的展开体里；MUST NOT 再出现交互级总标题，MUST NOT 再出现步骤级标题（「步骤 N」）。用户消息与助手回答 MUST NOT 属于展开体、MUST NOT 被折叠，所有 `message-row` SHALL 与轮标题同级可见。只有思考、没有工具的轮 SHALL 保留轮标题，标题写「分析」；既无工具也无过程的纯正文轮 MUST NOT 画折叠行。
-
-轮标题 SHALL 是唯一 disclosure：原生 `button`、`aria-expanded`、`aria-controls` 指向展开体，Enter/Space 开合、Esc 收起并回焦。收起态 SHALL 只有「事件语义图标 + 标题 + 箭头」，整体左对齐；MUST NOT 出现用时、token/s、轮/步/次数、状态词或右侧对齐布局。
-
-展开态 SHALL 在过程行之前给出一条本轮统计：`1 轮`、`N 步`、`N 次工具调用`、`N 个文件`；有可算的定稿步时再给 `回合均值 N token/s`。统计按 kernel 事件算：步数取 `step/start`（缺失时按 `model/request` 兜底），工具调用数取 `tool/call`，文件数取成功的 `write`/`edit` 去重路径；速率按该轮 `seq` 区间内 Σ`model/response.usage.output_tokens` ÷ Σ 每步生成秒数。MUST NOT 在收起态出现统计，MUST NOT 维护交互级第二套指标。异常收口（`MAX_STEPS`、`FENCE_DENIED`、`ABORTED` 等）SHALL 在展开态补一行收口原因；正常收口 MUST NOT 写「已完成」。
-
-轮标题 SHALL 按事件语义聚合：运行中取在跑工具分类（无分类时「正在分析请求」），等待审批/回答写「等待你的审批」/「等待你的回答」；结束态一类取结束标签，两类用 `A和B`（第二个「已」省略），三类并列，超过三类取前三后加「等」；零工具但只有思考写「分析」。图标 SHALL 取主导工具分类的事件语义图标，没有语义时 MUST NOT 画；MUST NOT 用系统主题图标（composer 左上相位除外）。
-
-最终总结正文 SHALL 与轮标题同级、留在展开体外，并且只在末轮 `stop_reason` 为 `MODEL_COMPLETED`（或缺失）时切出；其它收口原因 MUST NOT 硬造总结：最后一段非空正文归入过程内容，总结位置 SHALL 显示「没有最终总结：本轮以「<收口词>」收口」。`error/*` 与 `CONTEXT_WINDOW_EXCEEDED` 横幅 SHALL 留在展开体外，不随过程收起。
-
-新用户消息到达时若上一个交互仍在运行，壳 SHALL 先收口上一段并标「交互已中断」，MUST NOT 把两个交互的 turn 混进同一段。
+壳 SHALL 以轮（kernel `turn/start` → `turn/end`）为主会话区唯一的折叠层级：每条 `turn/start` 产生一个轮标题行（行容器 `turn-group`，持 `data-turn` / `data-running` / `data-open`），该轮其后的思考行、工具行、被打断尝试行、静态「已重试」行 SHALL 作为过程行按发生顺序直接渲染在轮标题的展开体里；MUST NOT 再出现交互级总标题，MUST NOT 再出现步骤级标题（「步骤 N」）。用户消息与助手回答 MUST NOT 属于展开体、MUST NOT 被折叠，所有 `message-row` SHALL 与轮标题同级可见。只有思考、没有工具的轮 SHALL 保留轮标题，标题写「分析」；既无工具也无过程的纯正文轮 MUST NOT 画折叠行。新用户消息到达时若上一个交互仍在运行，壳 SHALL 先收口上一段并标「交互已中断」，MUST NOT 把两个交互的 turn 混进同一段。
 
 #### Scenario: 收起态只有标题与箭头
 
 - **WHEN** 一轮已收口
-- **THEN** 轮标题按钮只有事件语义图标、标题与箭头，整体左对齐；按钮文本里没有用时、token/s、轮/步/次数或「已完成」
-
-#### Scenario: 展开后才露统计与过程行
-
-- **WHEN** 一轮已收口且点开轮标题
-- **THEN** 展开体先出现 `1 轮 · N 步 · N 次工具调用 · N 个文件`；有定稿步时再出现 `回合均值 N token/s`；随后是思考/工具等过程行
+- **THEN** 轮标题行只有事件语义图标、标题文字与箭头，整体左对齐；文本里没有用时、token/s、轮/步/次数或「已完成」
 
 #### Scenario: 没有步骤层
 
@@ -79,25 +121,52 @@
 - **WHEN** 最新一轮已收到 `tool/call`、`turn/end` 未到且轮标题收起
 - **THEN** 只出现一行最新动作（`turn-preview`），只有该行带扫光；其余过程行不在 DOM
 
+#### Scenario: 新一轮打断上一段
+
+- **WHEN** 上一交互的 `turn/end` 尚未落到，用户又发一条消息
+- **THEN** 上一段状态变「交互已中断」并收起，新消息开新段；两批 turn 不同段
+
+### Requirement: 轮标题的可点区域
+
+轮标题行 SHALL 只有一个可点区域——包着标题文字的内层 `button`（`turn-title-button`，持 `aria-expanded` / `aria-controls`，Enter/Space 开合、Esc 收起并回焦）；行容器本身 MUST NOT 可点，图标与箭头 MUST NOT 参与命中（`pointer-events: none`）。收起态 SHALL 只有「事件语义图标 + 标题 + 箭头」，整体左对齐；MUST NOT 出现用时、token/s、轮/步/次数、状态词或右侧对齐布局。悬停只 SHALL 作用于标题文字（文字升色），整行 MUST NOT 出现 hover 底色。
+
+#### Scenario: 只有标题文字响应悬停与点击
+
+- **WHEN** 在轮标题行上分别点图标、点箭头、点行尾空白、悬停整行
+- **THEN** 前三次都不开合、`aria-expanded` 不变；整行底色保持透明，只有悬停标题文字时文字升色，点标题文字才开合
+
+#### Scenario: 键盘可达
+
+- **WHEN** 焦点在轮标题文字按钮上按 Enter 或 Space
+- **THEN** 展开体开合并同步 `aria-expanded`；按 Esc 收起并把焦点还给标题按钮
+
+### Requirement: 轮标题的展开统计
+
+展开态 SHALL 在过程行之前给出一条本轮统计：`N 步`、`N 次工具调用`、`N 个文件`（「1 轮」是常量，MUST NOT 出现）；有可算的定稿步时再给 `回合均值 N token/s`。统计按 kernel 事件算：步数取 `step/start`（缺失时按 `model/request` 兜底），工具调用数取 `tool/call`，文件数取成功的 `write`/`edit` 去重路径；速率按该轮 `seq` 区间内 Σ`model/response.usage.output_tokens` ÷ Σ 每步生成秒数。MUST NOT 在收起态出现统计，MUST NOT 维护交互级第二套指标。
+
+#### Scenario: 展开后才露统计与过程行
+
+- **WHEN** 一轮已收口且点开轮标题文字
+- **THEN** 展开体先出现 `N 步 · N 次工具调用 · N 个文件`（不含常量「1 轮」）；有定稿步时再出现 `回合均值 N token/s`；随后是思考/工具等过程行
+
 #### Scenario: 异常收口在展开态说明原因
 
 - **WHEN** 某轮 `turn/end.stop_reason == "MAX_STEPS"`
 - **THEN** 轮标题收起态不出现「已完成」；展开后统计下方出现「已达步数上限」
 
-#### Scenario: 键盘可达
+### Requirement: 轮标题语义与终段正文
 
-- **WHEN** 焦点在轮标题按钮上按 Enter 或 Space
-- **THEN** 展开体开合并同步 `aria-expanded`；按 Esc 收起并把焦点还给标题按钮
+轮标题 SHALL 按事件语义聚合：运行中取在跑工具分类（无分类时「正在分析请求」），等待审批/回答写「等待你的审批」/「等待你的回答」；结束态一类取结束标签，两类用 `A和B`（第二个「已」省略），三类并列，超过三类取前三后加「等」；零工具但只有思考写「分析」。图标 SHALL 取主导工具分类的事件语义图标，没有语义时 MUST NOT 画；MUST NOT 用系统主题图标（composer 左上相位除外）。最终总结正文 SHALL 与轮标题同级、留在展开体外，并且只在末轮 `stop_reason` 为 `MODEL_COMPLETED`（或缺失）时切出；其它收口原因 MUST NOT 硬造总结。`error/*` 与 `CONTEXT_WINDOW_EXCEEDED` 横幅 SHALL 留在展开体外，不随过程收起。
+
+#### Scenario: 标题按事件语义聚合
+
+- **WHEN** 一轮成功读了文件又搜了内容、且没有运行中动作
+- **THEN** 轮标题为「已读取文件并搜索文件」，图标取主导分类；纯正文轮不画折叠行
 
 #### Scenario: 最终总结与轮标题同级
 
 - **WHEN** 末轮 `stop_reason == "MODEL_COMPLETED"`，最后一段正文为「读完了，也写好了摘要。」
 - **THEN** 该正文作为普通助手消息留在展开体外显示；轮标题收起时它仍可见，展开时也不重复出现
-
-#### Scenario: 新一轮打断上一段
-
-- **WHEN** 上一交互的 `turn/end` 尚未落到，用户又发一条消息
-- **THEN** 上一段状态变「交互已中断」并收起，新消息开新段；两批 turn 不同段
 
 ### Requirement: 轮收口状态与目标轮标记
 
@@ -160,9 +229,9 @@ goal 续轮注入的 `user/message`（`source.kind == "goal"`）MUST NOT 渲染�
 ## MODIFIED Requirements
 ### Requirement: 过程状态行与轮完成折叠
 
-壳 SHALL 以**轮**（kernel `turn/start` → `turn/end`）为过程分组的边界：每条 `turn/start` 产生一个轮标题按钮（`turn-group`），该轮其后的思考行、工具行、被打断尝试行、静态「已重试」行 SHALL 作为过程行按发生顺序渲染；用户消息与助手回答 MUST NOT 属于过程行，MUST NOT 被轮标题折叠；轮标题 MUST NOT 让消息移位。等待行与重试行 MUST NOT 建成画布过程行。画布 MUST NOT 出现会话级任务头，也 MUST NOT 另起一条独立的状态行：**运行中轮的标题本身就是状态行**，标题取当前事件语义，位置在该轮过程之前、左对齐、随内容滚动，MUST NOT 吸顶或固定。本轮统计 SHALL 放在轮标题的展开体里；MUST NOT 再维护交互级总标题或跨轮统计。
+壳 SHALL 以**轮**（kernel `turn/start` → `turn/end`）为过程分组的边界：每条 `turn/start` 产生一个轮标题行（`turn-group`），其中唯一可点的 disclosure 是包着标题文字的内层按钮（`turn-title-button`），该轮其后的思考行、工具行、被打断尝试行、静态「已重试」行 SHALL 作为过程行按发生顺序渲染；用户消息与助手回答 MUST NOT 属于过程行，MUST NOT 被轮标题折叠；轮标题 MUST NOT 让消息移位。等待行与重试行 MUST NOT 建成画布过程行。画布 MUST NOT 出现会话级任务头，也 MUST NOT 另起一条独立的状态行：**运行中轮的标题本身就是状态行**，标题取当前事件语义，位置在该轮过程之前、左对齐、随内容滚动，MUST NOT 吸顶或固定。本轮统计 SHALL 放在轮标题的展开体里；MUST NOT 再维护交互级总标题或跨轮统计。
 
-每个轮级标题（含运行中的最新一轮）SHALL 默认折叠，并 SHALL 提供唯一 disclosure 展开/收起；展开后 SHALL 先显示本轮统计，再按原顺序显示过程行，MUST NOT 顺带展开任何过程行的详情。运行中的轮折叠时 SHALL 额外保留最新一条未完成动作行（`turn-preview`），只有该行扫光；`turn/end` 到达后轮标题 SHALL 就地收为结束态聚合标题并保持折叠，该预览行 SHALL 消失。轮展开状态只存客户端，不写日志；折叠/展开 MUST NOT 改变事件时间线或来源 `seq`；MUST NOT 提供「关闭自动折叠」的用户开关（始终按轮折叠）。
+每个轮级标题（含运行中的最新一轮）SHALL 默认折叠，并 SHALL 提供唯一 disclosure 展开/收起（只响应标题文字：图标、箭头与行尾空白 MUST NOT 响应悬停与点击）；展开后 SHALL 先显示本轮统计，再按原顺序显示过程行，MUST NOT 顺带展开任何过程行的详情。运行中的轮折叠时 SHALL 额外保留最新一条未完成动作行（`turn-preview`），只有该行扫光；`turn/end` 到达后轮标题 SHALL 就地收为结束态聚合标题并保持折叠，该预览行 SHALL 消失。轮展开状态只存客户端，不写日志；折叠/展开 MUST NOT 改变事件时间线或来源 `seq`；MUST NOT 提供「关闭自动折叠」的用户开关（始终按轮折叠）。
 
 标题 SHALL 分两态：运行中取在跑工具的事件语义（与「状态行」是同一个元素，MUST NOT 另渲染一条重复状态行）；结束时按该轮实际发生的工具分类聚合——零工具但只有思考用「分析」，一类用其结束标签，两类用 `A和B`（两个标签都以「已」开头时第二个省略「已」，如 `已执行命令和读取文件`），三类逗号并列，超过三类取前三后加「等」；计数与用时 MUST NOT 出现在收起态标题里。异常收口 SHALL 在展开体补一行原因（见「轮收口状态与目标轮标记」），正常收口 MUST NOT 写「已完成」。
 

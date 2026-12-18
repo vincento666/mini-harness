@@ -24,7 +24,7 @@
 |---|---|---|
 | 类型 | `cd shell && npx tsc --noEmit` | 通过（退出码 0） |
 | 构建 | `cd shell && npm run build` | 通过（退出码 0） |
-| 单测 | `cd shell && UV_FROZEN=1 npx vitest run` | 87 文件 / 694 用例全过 |
+| 单测 | `cd shell && UV_FROZEN=1 npx vitest run` | 87 文件 / 695 用例全过 |
 | e2e | `cd shell && UV_FROZEN=1 npx playwright test -c playwright.config.ts` | 82 passed / 5 skipped；跑完 `git status` 干净，`docs/verification/` 下没有任何文件被重写 |
 
 ### `openspec validate`（本轮装上 CLI 后首次实跑）
@@ -33,6 +33,19 @@
 - `npx --yes @fission-ai/openspec validate interaction-summary-collapse` → **退出码 0**，无 `ERROR`。
 - `npx --yes @fission-ai/openspec validate interaction-summary-collapse --strict` → **退出码 1**，但**没有 `ERROR`**：三条失败全是 `Requirement text is very long (>500 characters)` 的既有告警（全仓 `--all --strict` 同样因这类长度告警有 31 项失败，`spec/bash-tool` 等 8 项通过）。
 - 首次跑出的一条**真 ERROR** 已修：`MODIFIED "过程状态行与轮完成折叠"` 少带了原规格里的场景 `点开父行不解开子行`（上一轮重写时把它改名成「点开轮标题不解开过程行详情」，MODIFIED 整块替换时等于删场景）。已把场景标题改回原名。
+
+## 独立验收 ISSUES 就地修复（2026-12-18，验收结论 ISSUES）
+
+| 编号 | 问题 | 处理 | 判据（可执行） |
+|---|---|---|---|
+| I-1 | 无 usage 时底部只画「—」，TTFT 组整块不出现，「…」是死代码 | TTFT 组提到与 `rateSpan` 同级，无 usage 分支也渲染；`ttft === null` 时才不画（无样本） | `UsageBar.test`「没有 usage 但请求已发出时，TTFT 独立显示 …（流式态可达）」 |
+| I-2 | 规格仍 SHALL 要求统计含「1 轮」、仍把 `turn-group` 写成按钮 | spec 两处 Requirement 改成「行容器 `div` + 内层 `turn-title-button`」与「去掉常量 1 轮」；tasks M3、proposal、design 同步 | `openspec validate interaction-summary-collapse` → `is valid`（无 ERROR） |
+| I-3 | `TTFT` / `时间轴` / `刻度` 在 openspec 里零增量 | 新增 4 条 ADDED Requirement 共 11 个 Scenario：底部 TTFT 指标、左侧交互记录时间轴、动效时长 token、轮标题的可点区域（原「轮标题与过程行」拆成 4 条以过 500 字限制） | 同上；`grep -c TTFT` 在 spec 里非 0 |
+| I-4 | `--duration-fast` 只在 `docs/prototype/tokens.css` 有定义，出货 CSS 38 处过渡实测 `all 0s` | 出货 `shell/src/index.css` 补 `--duration-fast: 100ms` | `v2-groups` 钉 `.turn-chev`、`v18-timeline` 钉 `.timeline-dash` 的 computed `transition-duration` 每段都是 `0.1s` |
+
+- 修完 `--strict` 只剩 2 条 **MODIFIED 的既有**长度告警（`过程状态行与轮完成折叠`、`Goal 目标区与轮次`）；本 change 新增文本已无长度告警。
+- 同一类根因还剩两处**未修**（不在本次 ISSUES 范围）：`--font-mono`（7 处 `font-family: var(--font-mono)` 失效成继承字体）与 `--text-l2` / `--text-l3`（2 处字号失效）。它们都是「token 只在原型里有」，建议下个 change 一并补或删。
+- 过渡恢复后 `v10-align` 里「展开后箭头角度 = 0」会读到中间帧（-82°），已改成 `expect.poll` 等落定。
 
 ## 截图
 
@@ -62,7 +75,7 @@
 8. 单一统计口径：`TurnGroupRow` 只有 `steps` / `counts` / `files`；工具调用数 = `counts` 求和、文件数 = 成功 `write`/`edit` 去重路径（`tests/core/transcript.test.ts`）；`InteractionView` 只剩六个字段，`object keys` 单测钉住不再有 `metrics`。
 9. 启动落在门户：`e2e/v17-portal-start.spec.ts` 进会话 → `page.reload()` → `canvas-empty` 可见、`session-canvas` 计数 0、侧栏会话项仍在，再点进画布仍能打开。
 10. provider 图标：`ProviderIcon` 单测钉四家品牌、16px、`aria-hidden`、`Claude`/`gpt-4.1` 别名、monogram 的稳定性与换名换色、端点数不到名字时取主机名首字母；`e2e/v18-provider-icons.spec.ts` 钉三处投放（下拉每行、设置列表与表单头、自定义走 monogram），`start-onboarding` 钉首次启动预设卡用品牌 mark。
-11. TTFT：`metering.sessionTtft` 取每步 `model/request` → 该步首个 `assistant/chunk` 的墙钟差，**只对已完成（已定稿）的步**求均值，缺任一端或时钟回拨的步不进样本，流式中标 `running` 且显示 `…`；单测钉 300/500ms → 400ms、未定稿步不计 0、无样本 → `null`、文案 999ms → `999 ms` / 1000ms → `1.0 s`；`s5-accounting` 用夹具两轮 1s 与 3s 钉住「TTFT 均值 2.0 s」。
+11. TTFT：`metering.sessionTtft` 取每步 `model/request` → 该步首个 `assistant/chunk` 的墙钟差，**只对已完成（已定稿）的步**求均值，缺任一端或时钟回拨的步不进样本，流式中标 `running` 且显示 `…`（**没有 usage 时也独立可见**，不是只活在 hasUsage 分支里）；单测钉 300/500ms → 400ms、未定稿步不计 0、无样本 → `null`、文案 999ms → `999 ms` / 1000ms → `1.0 s`；`s5-accounting` 用夹具两轮 1s 与 3s 钉住「TTFT 均值 2.0 s」。
 12. 交互记录时间轴：`core/timeline` 一条用户消息一个刻度、回答取该段最后一条助手消息、摘要压平并按 30/50 字截断、无 `seq` 的基线行不进刻度（单测）；`v18-timeline` 钉刻度数、纵向顺序、三档长度（选中 > hover > 常态）、气泡只在 hover 出现且「时间顶部左对齐 + 用户摘要 400 字重 + 回答更小更淡」、选中态不弹气泡、Tab 聚焦只给 `outline` 不弹气泡、点击刻度把该消息滚到画布上部（`scrollTop` 变小且行顶落在 48px 内）。
 
 ## 「启动落在门户」的定位结论
