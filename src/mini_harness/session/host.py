@@ -10,7 +10,7 @@ import asyncio
 import os
 import uuid
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -332,6 +332,35 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
         if goal_round is not None:
             _begin_turn(handle, None, goal_round)
     return CommandResponse(ok=outcome.ok, text=outcome.text, cursor=handle.last_seq)
+
+
+# 会话记录里只有 `api_key_env` 的名字，没有密钥。进程环境缺这个名字时按端点回查
+# provider 仓库：provider 引用型会话的 `/model` 与跨重启 resume 都靠它补 token。
+ProviderTokenLookup = Callable[[str, "str | None", "str | None"], "str | None"]
+
+
+def _with_provider_token(
+    environ: Mapping[str, str],
+    *,
+    lookup: ProviderTokenLookup | None,
+    key_env: object,
+    provider: object,
+    base_url: object,
+    model: object,
+) -> Mapping[str, str]:
+    """`api_key_env` 在环境里缺值时，用端点回查到的 token 补进这份环境。"""
+    if lookup is None or not isinstance(key_env, str) or key_env == "":
+        return environ
+    if key_env in environ or not isinstance(provider, str):
+        return environ
+    token = lookup(
+        provider,
+        base_url if isinstance(base_url, str) else None,
+        model if isinstance(model, str) else None,
+    )
+    if not token:
+        return environ
+    return {**environ, key_env: token}
 
 
 # 会话内模型选择端点只认这八个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
