@@ -53,6 +53,7 @@ from mini_harness.commands import command_catalog, direct_skill
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
+from mini_harness.loop.settings import PROVIDER_PRESETS
 from mini_harness.provider.openai_compat import ModelListFailure, fetch_models
 from mini_harness.schedule.model import MAX_SCHEDULES
 from mini_harness.session.assembly import (
@@ -1121,7 +1122,8 @@ class HostServer:
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         if not isinstance(body, dict):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
-        selected = select_model(self._state, handle, body, _switch_environ(handle, body))
+        resolved, environ = _switch_request(handle, body, self._providers)
+        selected = select_model(self._state, handle, resolved, environ)
         if isinstance(selected, Failure):
             return _failure_response(selected)
         return web.json_response(
@@ -1534,25 +1536,95 @@ def _bind_provider(
     return resolved, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
 
 
-def _switch_environ(handle: HostSession, body: Mapping[str, object]) -> Mapping[str, str]:
-    """会话内切换的凭据环境：进程环境 + 装配这个会话时注入的凭据。
+def _switch_request(
+    handle: HostSession, body: Mapping[str, object], store: ProviderStore
+) -> tuple[dict[str, object], Mapping[str, str]]:
+    """会话内切换的请求体与凭据环境。
+
+    目标端点能在宿主 provider 记录里找到带 token 的那条时，用记录里的 token（与建会话
+    同一条路：`api_key_env=TOKEN_ENV_NAME`）；只有记录没有 token 时才回落到环境变量。
+    记录按目标 provider + `base_url`（再优先 model）匹配，不把本会话端点的凭据带到
+    另一个 provider。
+    """
+    raw_provider = body.get("provider")
+    provider_name = (
+        raw_provider
+        if isinstance(raw_provider, str) and raw_provider
+        else handle.settings.provider_name
+    )
+    if "api_key_env" in body or provider_name not in PROVIDER_PRESETS:
+        return dict(body), _session_environ(handle, body)
+    current = handle.settings.endpoint
+    same_provider = provider_name == handle.settings.provider_name
+    preset = PROVIDER_PRESETS[provider_name]
+    given_base_url = body.get("base_url")
+    base_url = (
+        given_base_url
+        if isinstance(given_base_url, str) and given_base_url
+        else (current.base_url if same_provider and current is not None else preset.base_url)
+    )
+    # 端点没换、会话又不是 provider 记录绑的（自定义 `--api-key-env`）：别拿配置里的记录
+    # 覆盖用户显式指定的密钥来源。
+    switching_endpoint = (
+        not same_provider
+        or (
+            isinstance(given_base_url, str)
+            and current is not None
+            and given_base_url != current.base_url
+        )
+        or (current is not None and current.api_key_env == TOKEN_ENV_NAME)
+    )
+    if not switching_endpoint:
+        return dict(body), _session_environ(handle, body)
+    given_model = body.get("model")
+    model = (
+        given_model
+        if isinstance(given_model, str) and given_model
+        else (current.model if same_provider and current is not None else preset.model)
+    )
+    record = _target_record(store, provider_name, base_url, model)
+    if record is not None:
+        return {**body, "api_key_env": TOKEN_ENV_NAME}, {
+            **os.environ,
+            TOKEN_ENV_NAME: record.token,
+        }
+    return dict(body), _session_environ(handle, body)
+
+
+def _target_record(
+    store: ProviderStore, provider: str, base_url: str | None, model: str | None
+) -> ProviderRecord | None:
+    """宿主配置里与目标端点匹配、且带 token 的那条记录；同 model 的优先。"""
+    records, _ = store.load()
+    candidates = [
+        record
+        for record in records
+        if record.provider == provider and record.base_url == base_url and record.token != ""
+    ]
+    if model is not None:
+        matching = [record for record in candidates if record.model == model]
+        if matching:
+            return matching[0]
+    return candidates[0] if candidates else None
+
+
+def _session_environ(handle: HostSession, body: Mapping[str, object]) -> Mapping[str, str]:
+    """本会话端点自己的凭据：只有目标 provider 与 `base_url` 都没换时才借。
 
     `MINIHNS_PROVIDER_TOKEN` 是「本会话当前端点」的凭据槽，值只在建会话时注入过，
-    `os.environ` 里没有；不沿用就会在切换时报「未设置或为空」。目标 `base_url` 换成
-    另一个端点时不借这个槽，免得把本端点的 token 发到别的端点（跨记录切换需要
-    `/model` 接 `provider_id`，那是另一个缺口）。
+    `os.environ` 里没有；同端点切换不沿用就会报「未设置或为空」。换了 provider 或端点
+    就不借，免得把 A 的 token 发到 B。
     """
     endpoint = handle.settings.endpoint
-    target = body.get("base_url")
-    if (
-        handle.provider_env
-        and endpoint is not None
-        and isinstance(target, str)
-        and target != endpoint.base_url
-        and "api_key_env" not in body
-    ):
-        return os.environ
-    return {**os.environ, **handle.provider_env}
+    target_provider = body.get("provider")
+    target_base_url = body.get("base_url")
+    same_provider = target_provider is None or target_provider == handle.settings.provider_name
+    same_base_url = endpoint is not None and (
+        not isinstance(target_base_url, str) or target_base_url == endpoint.base_url
+    )
+    if handle.provider_env and same_provider and same_base_url and "api_key_env" not in body:
+        return {**os.environ, **handle.provider_env}
+    return os.environ
 
 
 def _report_failure(code: str, detail: str, exit_code: int) -> int:
