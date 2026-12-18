@@ -19,7 +19,7 @@ from mini_harness.cli.provider_store import (
     find,
 )
 from mini_harness.events import LogReadFailure, read_events
-from mini_harness.schedule.expressions import ScheduleError
+from mini_harness.schedule.expressions import ScheduleError, parse_schedule, parse_timezone
 from mini_harness.schedule.model import Permissions, ScheduledTask, build_task
 from mini_harness.schedule.runtime import RunResult, Scheduler
 from mini_harness.schedule.store import ScheduleStore
@@ -178,6 +178,82 @@ def task_from_body(
         return _bad(str(error))
     task.enabled = enabled
     return task
+
+
+def patch_task(
+    state: HostState,
+    environ: Mapping[str, str],
+    task: ScheduledTask,
+    body: object,
+) -> Failure | None:
+    """编辑 / 启停：只改给出的键；任一校验失败时一条字段都不动。"""
+    fields = _fields(body)
+    if isinstance(fields, Failure):
+        return fields
+    if not fields:
+        return _bad("请求体里没有任何要改的字段")
+    candidate = {
+        "name": task.name,
+        "prompt": task.prompt,
+        "kind": task.kind,
+        "expression": task.expression,
+        "timezone": task.timezone,
+        "workspace": task.workspace,
+        "provider_id": task.provider_id,
+    }
+    for key in ("name", "prompt", "kind", "expression", "timezone", "workspace", "provider_id"):
+        if key not in fields:
+            continue
+        value = fields[key]
+        if not isinstance(value, str):
+            return _bad(f"{key} 必须是字符串")
+        candidate[key] = value
+    for key in ("name", "prompt"):
+        if not candidate[key].strip():
+            return _bad(f"{key} 不能为空")
+    enabled = fields.get("enabled", task.enabled)
+    if not isinstance(enabled, bool):
+        return _bad("enabled 必须是布尔值")
+    permissions = task.permissions
+    if "permissions" in fields:
+        checked = permissions_of(fields["permissions"], state)
+        if isinstance(checked, Failure):
+            return checked
+        permissions = checked
+    if "workspace" in fields:
+        workspace = _workspace(state, candidate["workspace"])
+        if isinstance(workspace, Failure):
+            return workspace
+    if "provider_id" in fields:
+        provider = _provider_check(environ, candidate["provider_id"])
+        if isinstance(provider, Failure):
+            return provider
+    try:
+        parse_schedule(candidate["kind"], candidate["expression"])
+        parse_timezone(candidate["timezone"])
+    except ScheduleError as error:
+        return _bad(str(error))
+    rescheduled = (task.kind, task.expression, task.timezone) != (
+        candidate["kind"],
+        candidate["expression"],
+        candidate["timezone"],
+    )
+    task.name = candidate["name"].strip()
+    task.prompt = candidate["prompt"]
+    task.kind = candidate["kind"]
+    task.expression = candidate["expression"]
+    task.timezone = candidate["timezone"]
+    task.workspace = candidate["workspace"]
+    task.provider_id = candidate["provider_id"]
+    task.permissions = permissions
+    task.enabled = enabled
+    if rescheduled:
+        # 换了表达式/时区就从现在起算，不拿旧表达式的计划时刻补跑。
+        task.last_slot = datetime.now(UTC).isoformat()
+    # 任何成功 PATCH 都清零连续失败与暂停原因：改内容就是「重新开始」的信号（host-api spec）。
+    task.consecutive_failures = 0
+    task.paused_reason = None
+    return None
 
 
 def permissions_of(value: object, state: HostState) -> Permissions | Failure:
