@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 import mini_harness.cli.schedules as schedules_module
 from mini_harness.cli.schedules import (
+    patch_task,
     permissions_of,
     run_task,
     task_from_body,
@@ -250,6 +252,110 @@ class TestTaskValidationEdges:
             result = permissions_of(value, state)
             assert isinstance(result, Failure)
             assert needle in result.detail
+
+
+class TestPatch:
+    def test_toggle_and_reset_after_pause(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        task = stored_task(tmp_path)
+        task.enabled = False
+        task.paused_reason = "连续失败 3 次：PROVIDER_ERROR"
+        task.consecutive_failures = 3
+        failure = patch_task(state, ENVIRON, task, {"enabled": True})
+        assert failure is None
+        assert task.enabled is True
+        assert task.paused_reason is None
+        assert task.consecutive_failures == 0
+
+    def test_reschedule_reanchors_last_slot(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        task = stored_task(tmp_path)
+        task.last_slot = "2026-01-01T00:00:00+00:00"
+        failure = patch_task(state, ENVIRON, task, {"expression": "*/30 * * * *"})
+        assert failure is None
+        assert task.expression == "*/30 * * * *"
+        assert task.last_slot != "2026-01-01T00:00:00+00:00"
+        assert datetime.fromisoformat(str(task.last_slot)) > datetime(2026, 1, 2, tzinfo=UTC)
+
+    def test_bad_patch_changes_nothing(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        task = stored_task(tmp_path)
+        failure = patch_task(state, ENVIRON, task, {"expression": "bad", "name": "改名"})
+        assert isinstance(failure, Failure)
+        assert task.expression == "0 9 * * *"
+        assert task.name == "每日简报"
+
+    def test_empty_patch_is_rejected(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        task = stored_task(tmp_path)
+        assert isinstance(patch_task(state, ENVIRON, task, {}), Failure)
+
+
+class TestPatchEdges:
+    def test_permissions_and_workspace_are_updated(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        task = stored_task(tmp_path)
+        other = tmp_path / "ws2"
+        other.mkdir()
+        failure = patch_task(
+            state, ENVIRON, task, {"permissions": {"network": True}, "workspace": str(other)}
+        )
+        assert failure is None
+        assert task.permissions.network is True
+        assert task.workspace == str(other)
+
+    def test_unknown_field(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        assert isinstance(patch_task(state, ENVIRON, stored_task(tmp_path), {"cwd": "/t"}), Failure)
+
+    def test_non_string_field(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = patch_task(state, ENVIRON, stored_task(tmp_path), {"name": 7})
+        assert isinstance(result, Failure) and "必须是字符串" in result.detail
+
+    def test_empty_name(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = patch_task(state, ENVIRON, stored_task(tmp_path), {"name": " "})
+        assert isinstance(result, Failure) and "name 不能为空" in result.detail
+
+    def test_non_bool_enabled(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = patch_task(state, ENVIRON, stored_task(tmp_path), {"enabled": 1})
+        assert isinstance(result, Failure) and "enabled 必须是布尔值" in result.detail
+
+    def test_bad_permissions(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = patch_task(
+            state, ENVIRON, stored_task(tmp_path), {"permissions": {"auto_approval": True}}
+        )
+        assert isinstance(result, Failure) and "--allow-auto-approval" in result.detail
+
+    def test_bad_workspace(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = patch_task(state, ENVIRON, stored_task(tmp_path), {"workspace": "relative"})
+        assert isinstance(result, Failure) and "绝对路径" in result.detail
+
+    def test_bad_provider(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = patch_task(state, ENVIRON, stored_task(tmp_path), {"provider_id": "nope"})
+        assert isinstance(result, Failure) and "没有 provider nope" in result.detail
+
+
+class TestPatchClearsPause:
+    def test_name_only_patch_clears_failures_and_reason(self, tmp_path: Path) -> None:
+        """host-api spec：成功 PATCH 一律清零，不要求同时改表达式或重新启用。"""
+        state = state_at(tmp_path)
+        task = stored_task(tmp_path)
+        task.enabled = False
+        task.consecutive_failures = 3
+        task.paused_reason = "连续失败 3 次：PROVIDER_ERROR"
+        failure = patch_task(state, ENVIRON, task, {"name": "换个名字"})
+        assert failure is None
+        assert task.name == "换个名字"
+        assert task.consecutive_failures == 0
+        assert task.paused_reason is None
+        # 只改名字不自动重启：启停是独立动作。
+        assert task.enabled is False
 
 
 def providers_at(
