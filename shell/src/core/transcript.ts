@@ -12,7 +12,7 @@ import {
 } from "./stream";
 import { applyToolResult, buildToolCard, type ToolCard } from "./tools";
 
-/** 画布行：轮级父行（轮尾）、消息、过程子行与围栏/压缩/目标/工件。 */
+/** 画布行：轮级父行（轮尾）、步骤级父行、消息、过程子行与围栏/压缩/目标/工件。 */
 export type TranscriptRow =
   | TurnGroupRow
   | {
@@ -21,6 +21,8 @@ export type TranscriptRow =
       text: string;
       seq: number | null;
       interrupted: boolean;
+      /** 落盘时间：用户气泡下方的时间行用；快照基线没有时间。 */
+      ts?: string | null;
       /** 只出现在未定稿的流式行上；定稿后移除该字段。 */
       streaming?: boolean;
     }
@@ -92,7 +94,7 @@ export function snapshotRows(messages: readonly unknown[]): TranscriptRow[] {
     const { role, content } = message as Record<string, unknown>;
     if (role !== "user" && role !== "assistant") continue;
     if (typeof content !== "string" || content === "") continue;
-    rows.push({ kind: "message", role, text: content, seq: null, interrupted: false });
+    rows.push({ kind: "message", role, text: content, seq: null, interrupted: false, ts: null });
   }
   return rows;
 }
@@ -156,10 +158,11 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           startedAt: record.ts,
           endedAt: null,
           steps: 0,
-          toolCalls: 0,
           counts: {},
-          stats: { editedPaths: [], readFiles: 0, commands: 0 },
+          files: [],
           liveCategory: null,
+          blocked: false,
+          stopReason: null,
         };
         rows.push(row);
         open = row;
@@ -187,6 +190,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
               text,
               seq: record.seq,
               interrupted: false,
+              ts: record.ts,
               streaming: true,
             };
             rows.push(slot.message);
@@ -216,6 +220,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           text: textOf(record),
           seq: record.seq,
           interrupted: false,
+          ts: record.ts,
         });
         break;
       }
@@ -306,6 +311,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           } else {
             slot.message.text = text;
             slot.message.seq = record.seq;
+            slot.message.ts = record.ts;
             slot.message.interrupted = record.payload.interrupted === true;
             delete slot.message.streaming;
           }
@@ -316,6 +322,7 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
             text,
             seq: record.seq,
             interrupted: record.payload.interrupted === true,
+            ts: record.ts,
           });
         }
         if (typeof stepId === "string") provisional.delete(stepId);
@@ -329,17 +336,12 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
             ? (record.payload.arguments as Record<string, unknown>)
             : {};
         if (open !== null) {
-          open.toolCalls += 1;
           open.counts[category] = (open.counts[category] ?? 0) + 1;
           if (name === "write" || name === "edit") {
             const path = args.file_path ?? args.path;
-            if (typeof path === "string" && !open.stats.editedPaths.includes(path)) {
-              open.stats.editedPaths.push(path);
+            if (typeof path === "string" && path !== "" && !open.files.includes(path)) {
+              open.files.push(path);
             }
-          } else if (name === "read") {
-            open.stats.readFiles += 1;
-          } else if (name === "bash") {
-            open.stats.commands += 1;
           }
         }
         const callId = record.payload.tool_call_id;
@@ -363,6 +365,14 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
         if (open !== null) open.liveCategory = lastLiveCategory(liveCalls);
         const row = toolRows.get(callId);
         if (row !== undefined) applyToolResult(row.card, record);
+        const resultText = row?.card.resultText ?? "";
+        if (
+          open !== null &&
+          row?.card.status === "failed" &&
+          /sandbox|boundary|denied|工作区|边界|沙箱|权限/i.test(resultText)
+        ) {
+          open.blocked = true;
+        }
         break;
       }
       case "approval/response": {
@@ -378,8 +388,8 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           open.endedAt = record.ts;
           open.liveCategory = null;
           if (typeof record.payload.steps === "number") open.steps = record.payload.steps;
-          if (typeof record.payload.tool_calls === "number") {
-            open.toolCalls = record.payload.tool_calls;
+          if (typeof record.payload.stop_reason === "string") {
+            open.stopReason = record.payload.stop_reason;
           }
           open = null;
         }
