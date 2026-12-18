@@ -2,15 +2,16 @@
 """
 Initialize a new skill directory with SKILL.md and _meta.json.
 
-Important:
-- The skill id must come from the `generate_skill_id` tool.
-- Pass that value via --id when running this script.
+The skill id is generated locally (no external tool): `YYYYMMDD-<6 hex>`.
+Pass --id only when you need to pin an existing id (it must stay stable).
 """
 
 import argparse
 import json
 import re
+import secrets
 import sys
+from datetime import datetime
 from pathlib import Path
 
 MAX_SKILL_NAME_LENGTH = 64
@@ -46,6 +47,11 @@ def is_valid_semver(version: str) -> bool:
     return bool(SEMVER_PATTERN.match(version))
 
 
+def generate_skill_id() -> str:
+    """本地生成技能 id：`YYYYMMDD-<6 位十六进制>`，不依赖任何外部工具。"""
+    return f"{datetime.now():%Y%m%d}-{secrets.token_hex(3)}"
+
+
 def write_json(path: Path, payload: dict[str, object]) -> None:
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
@@ -75,9 +81,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--path", required=True, help="Base output directory")
     parser.add_argument(
         "--id",
-        required=True,
         dest="skill_id",
-        help="Skill id from generate_skill_id tool",
+        default=None,
+        help="Stable skill id (default: generated locally as YYYYMMDD-<6 hex>)",
     )
     parser.add_argument(
         "--version",
@@ -101,11 +107,10 @@ def main() -> int:
         )
         return 1
 
-    skill_id = args.skill_id.strip()
+    skill_id = (args.skill_id or "").strip()
     if not skill_id:
-        print("ERROR: --id is required and must be non-empty")
-        print("Hint: call generate_skill_id tool first, then pass the result to --id.")
-        return 1
+        skill_id = generate_skill_id()
+        print(f"Note: generated skill id '{skill_id}' (pass --id to pin it)")
 
     version = args.version.strip()
     if not is_valid_semver(version):
