@@ -74,34 +74,59 @@ def _placeholder(template: str, attachment: Attachment) -> str:
     return template.format(name=attachment.name, mime=attachment.mime, bytes=attachment.bytes)
 
 
-def _user_content(
-    message: Message, *, vision: bool, attachment_root: Path | None
-) -> str | list[dict[str, Any]]:
-    """一条带附件的 user 消息的 `content`：开启视觉且是图片时是 parts 数组，否则是字符串。
+def _data_url(
+    attachment_id: str,
+    mime: str,
+    *,
+    attachment_root: Path | None,
+    cache: dict[tuple[str, str], str],
+) -> str | None:
+    """data URL 只构造一次：缓存键是内容寻址的附件 id 加 mime，历史重发直接复用。
 
-    字节每轮从存储读一次、不缓存跨轮；读不到只换占位原因，不让整轮失败。
+    字节仍每轮按内容寻址读一次（读不到只换占位原因，不让整轮失败）；日志里永远只有定位符。
     """
+    key = (attachment_id, mime)
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    data = read_from_root(attachment_root, attachment_id)
+    if data is None:
+        return None
+    encoded = base64.b64encode(data).decode("ascii")
+    url = f"data:{mime};base64,{encoded}"
+    cache[key] = url
+    return url
+
+
+def _user_content(
+    message: Message,
+    *,
+    vision: bool,
+    attachment_root: Path | None,
+    cache: dict[tuple[str, str], str],
+) -> str | list[dict[str, Any]]:
+    """一条带附件的 user 消息的 `content`：开启视觉且是图片时是 parts 数组，否则是字符串。"""
     text_parts: list[str] = []
     if message.content:
         text_parts.append(message.content)
     images: list[dict[str, Any]] = []
     inline_budget = TEXT_INLINE_TOTAL_MAX_BYTES
     for attachment in message.attachments:
+        if is_image(attachment.mime):
+            if not vision:
+                text_parts.append(_placeholder(VISION_OFF_TEMPLATE, attachment))
+                continue
+            url = _data_url(
+                attachment.id, attachment.mime, attachment_root=attachment_root, cache=cache
+            )
+            if url is None:
+                text_parts.append(_placeholder(UNREADABLE_TEMPLATE, attachment))
+                continue
+            images.append({"type": "image_url", "image_url": {"url": url}})
+            continue
         data = read_from_root(attachment_root, attachment.id)
         if data is None:
             text_parts.append(_placeholder(UNREADABLE_TEMPLATE, attachment))
-            continue
-        if is_image(attachment.mime):
-            if vision:
-                encoded = base64.b64encode(data).decode("ascii")
-                images.append(
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:{attachment.mime};base64,{encoded}"},
-                    }
-                )
-            else:
-                text_parts.append(_placeholder(VISION_OFF_TEMPLATE, attachment))
             continue
         if attachment.bytes > TEXT_INLINE_MAX_BYTES or attachment.bytes > inline_budget:
             text_parts.append(_placeholder(TEXT_TOO_LARGE_TEMPLATE, attachment))
@@ -128,6 +153,7 @@ def _wire_messages(
     *,
     vision: bool = False,
     attachment_root: Path | None = None,
+    cache: dict[tuple[str, str], str] | None = None,
 ) -> list[dict[str, Any]]:
     """内核的消息形状 → chat completions 的消息形状（`arguments` 在协议里是 JSON 字符串）。
 
@@ -135,6 +161,7 @@ def _wire_messages(
     tool-call 仍走 OpenAI 的 tool_calls 形状；旧消息没有 blocks 时保持原行为。
     带附件的 user 消息由 `_user_content` 决定是字符串还是 content parts。
     """
+    urls: dict[tuple[str, str], str] = {} if cache is None else cache
     wire: list[dict[str, Any]] = []
     for message in messages:
         reasoning = ""
@@ -161,7 +188,12 @@ def _wire_messages(
                 if block.get("type") == "tool-call"
             ]
         if message.attachments and message.role == "user" and not message.blocks:
-            content = _user_content(message, vision=vision, attachment_root=attachment_root)
+            content = _user_content(
+                message,
+                vision=vision,
+                attachment_root=attachment_root,
+                cache=urls,
+            )
         entry: dict[str, Any] = {"role": message.role, "content": content}
         if reasoning:
             entry["reasoning_content"] = reasoning
@@ -538,6 +570,32 @@ class OpenAICompatProvider:
         # 该轮的视觉能力与附件存储根：决定图片进 parts 还是占位行（provider 规格）。
         self._vision = vision
         self._attachment_root = attachment_root
+        # data URL 会话内只编码一次：键是内容寻址的 (附件 id, mime)。
+        self._data_urls: dict[tuple[str, str], str] = {}
+
+    def _body(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "model": self._model,
+            "messages": _wire_messages(
+                messages,
+                vision=self._vision,
+                attachment_root=self._attachment_root,
+                cache=self._data_urls,
+            ),
+            "tools": _wire_tools(tools),
+            # 决策 23：显式要求允许一轮多个调用，不指望模型的心情。
+            "parallel_tool_calls": True,
+        }
+        if self._reasoning_effort != "off":
+            body["reasoning_effort"] = self._reasoning_effort
+        if "openrouter.ai" in self._base_url:
+            # OpenRouter 只在显式请求时回 `usage.cost`；这是可对账的 provider 账单口径。
+            body["usage"] = {"include": True}
+        return body
 
     async def generate(
         self,
@@ -554,20 +612,7 @@ class OpenAICompatProvider:
         headers: dict[str, str] = {}
         if self._api_key:
             headers["authorization"] = f"Bearer {self._api_key}"
-        body = {
-            "model": self._model,
-            "messages": _wire_messages(
-                messages, vision=self._vision, attachment_root=self._attachment_root
-            ),
-            "tools": _wire_tools(tools),
-            # 决策 23：显式要求允许一轮多个调用，不指望模型的心情。
-            "parallel_tool_calls": True,
-        }
-        if self._reasoning_effort != "off":
-            body["reasoning_effort"] = self._reasoning_effort
-        if "openrouter.ai" in self._base_url:
-            # OpenRouter 只在显式请求时回 `usage.cost`；这是可对账的 provider 账单口径。
-            body["usage"] = {"include": True}
+        body = self._body(messages, tools)
         attempts: list[ProviderAttempt] = []
 
         # trust_env=False：不继承 HTTP_PROXY / NO_PROXY / netrc。
