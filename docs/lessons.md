@@ -166,16 +166,16 @@
 
 ### L-192 改动卫生：编辑走工具、回滚前看 status、删回落先改夹具
 
-- Seen: 合并自 5 条（2026-10-17 – 2026-12-12）
+- Seen: 合并自 5 条（2026-10-17 – 2026-12-12）；2026-12-17 并入 `app-auto-update` 的 feed 过滤缺口
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-12
-- LastSeen: 2026-12-12
-- Context: 归并自 L-078 / L-137 / L-152 / L-177 / L-180；`shell-v2-process-groups` 的 M19 与 `usePhaseClock` 越层
-- Observation: `old_string` 带尾随换行会把下一行粘上来；`git checkout --` 会连本轮未提交改动一起回滚；删回落/兼容分支前要先 grep 测试里对该分支的注入点，否则「实现删了、测试还绿」；新增可选 flag 后手工造的 `argparse.Namespace` 要同步补字段；删 DOM 节点不补 `queryByTestId(...)` 为 `null` 的断言，「改名保留」的回归只能靠人眼；带 React hook 的文件只能放 `components/`（`runtime` 禁 UI 框架，shell-gates 会红）。
-- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` S1、`tests/test_write_deny.py`
-- Executor: `shell/tests/components/SessionCanvas.test.tsx`
-- Next use: 退役节点在同 change 的组件测试里补 null 断言；删兼容分支先确认旧断言会红；回滚前先 `git status --short`
+- LastSeen: 2026-12-17
+- Context: 归并自 L-078 / L-137 / L-152 / L-177 / L-180；`shell-v2-process-groups` 的 M19 与 `usePhaseClock` 越层；**`app-auto-update` 本地真跑：`release/` 残留 0.1.0 与 0.1.1 两个 AppImage，feed 把两个都列进 `files[]`，updater 选了旧文件名并 404**
+- Observation: `old_string` 带尾随换行会把下一行粘上来；`git checkout --` 会连本轮未提交改动一起回滚；删回落/兼容分支前要先 grep 测试里对该分支的注入点，否则「实现删了、测试还绿」；新增可选 flag 后手工造的 `argparse.Namespace` 要同步补字段；删 DOM 节点不补 `queryByTestId(...)` 为 `null` 的断言，「改名保留」的回归只能靠人眼；带 React hook 的文件只能放 `components/`（`runtime` 禁 UI 框架，shell-gates 会红）；**产物目录会跨版本残留：feed/清单生成器必须只收当前版本（文件名含 `-${version}-`），否则 updater 会选到旧文件名并 404。**
+- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` S1、`tests/test_write_deny.py`、`docs/verification/app-auto-update/linux-feed.txt`
+- Executor: `shell/tests/components/SessionCanvas.test.tsx`、`desktop/test/build-feed.test.mjs`
+- Next use: 退役节点在同 change 的组件测试里补 null 断言；删兼容分支先确认旧断言会红；回滚前先 `git status --short`；本地真跑多版本构建前先清产物目录，或让生成器按当前版本过滤并加一条残留旧包的测试
 
 ### L-193 变异种子必须改变可观察行为；「等价改法」先证伪再用
 

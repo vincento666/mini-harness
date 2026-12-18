@@ -1,0 +1,33 @@
+name: issue-triage
+
+# 只做分流：给 issue 打标签、发一条结构化评论。
+# 没有 contents: write、没有 pull-requests: write；不建分支、不改代码、不合并、不关闭 issue。
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    if: github.event.issue.pull_request == null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 分类并打标
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/feedback/triage_issue.py --event "$GITHUB_EVENT_PATH" --apply

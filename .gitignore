@@ -41,6 +41,9 @@ repowiki/
 # agent 本地状态（记忆笔记等），不进版本库
 .workbuddy/
 
+# 会话附件（截图等运行产物），不入库
+.attachments/
+
 # 壳（shell/）
 shell/node_modules/
 shell/dist/
@@ -48,3 +51,10 @@ shell/test-results/
 shell/playwright-report/
 shell/.e2e/
 shell/.e2e-p15/
+shell/.e2e-start/
+shell/.e2e-visual/
+
+# 桌面壳（desktop/）：依赖、构建产物与打包输出
+desktop/node_modules/
+desktop/build/
+desktop/release/
