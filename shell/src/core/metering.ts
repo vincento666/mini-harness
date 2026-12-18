@@ -383,6 +383,43 @@ export function rateRanges(
   return buckets.map((states) => summarizeRates(states));
 }
 
+export interface TtftSummary {
+  /** 已完成步的 TTFT 均值（毫秒，四舍五入）；没有样本时为 null。 */
+  ms: number | null;
+  /** 参与均值的步数。 */
+  samples: number;
+  /** 还有未定稿的步：均值会随下一帧变化，界面据此显示「…」。 */
+  running: boolean;
+}
+
+/**
+ * 会话内已完成回合的 TTFT 均值：每步从 `model/request` 到该步首个 `assistant/chunk`
+ * 的墙钟差。缺任一端、或首个 chunk 早于请求（时钟回拨）的步不进样本。
+ * 未定稿的步只置 `running`，不把「还没到首块」的空缺算成 0。
+ */
+export function sessionTtft(records: readonly EventRecord[]): TtftSummary {
+  let total = 0;
+  let samples = 0;
+  let running = false;
+  for (const entry of walkSteps(records).values()) {
+    if (!entry.finalized) {
+      running = true;
+      continue;
+    }
+    if (entry.requestTs === null || entry.firstChunkTs === null) continue;
+    const ms = entry.firstChunkTs - entry.requestTs;
+    if (ms < 0) continue;
+    total += ms;
+    samples += 1;
+  }
+  return { ms: samples > 0 ? Math.round(total / samples) : null, samples, running };
+}
+
+/** TTFT 文案：千位内按毫秒，超过 1 秒换秒并保留 1 位小数。 */
+export function ttftText(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+}
+
 export interface TurnUsage {
   turn_id: string;
   /** 1-based，按 `turn/start` 出现顺序。 */

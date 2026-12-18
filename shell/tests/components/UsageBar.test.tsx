@@ -154,6 +154,52 @@ describe("UsageBar", () => {
     expect(screen.getByTestId("usage-rate")).toHaveTextContent("会话均值 5 tok/s");
   });
 
+  it("TTFT 显示已完成回合的均值，和既有指标同一组的图标 + 文字", () => {
+    render(
+      bar([
+        record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00.000Z"),
+        record(
+          "assistant/chunk",
+          2,
+          { step_id: "s1", type: "text-delta", text: "a" },
+          "2026-12-10T00:00:00.250Z",
+        ),
+        record(
+          "model/response",
+          3,
+          { step_id: "s1", usage: { input_tokens: 1, output_tokens: 4 } },
+          "2026-12-10T00:00:01.000Z",
+        ),
+      ]),
+    );
+    expect(screen.getByTestId("usage-ttft")).toHaveTextContent("TTFT 均值 250 ms");
+    expect(screen.getByTestId("usage-ttft")).toHaveAttribute("data-state", "settled");
+    // 图标与文字同组：和其他指标一样「图标 + 文字」并排。
+    const group = screen.getByTestId("usage-group-ttft");
+    expect(group.querySelector("svg")).not.toBeNull();
+    expect(group).toContainElement(screen.getByTestId("usage-ttft"));
+  });
+
+  it("TTFT 只有请求、还没到首块时显示 …；没有步时不渲染该组", () => {
+    const { rerender } = render(
+      bar([
+        record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00.000Z"),
+        record(
+          "model/response",
+          2,
+          { step_id: "s1", usage: { input_tokens: 1, output_tokens: 4 } },
+          "2026-12-10T00:00:01.000Z",
+        ),
+        record("model/request", 3, { step_id: "s2" }, "2026-12-10T00:00:02.000Z"),
+      ]),
+    );
+    expect(screen.getByTestId("usage-ttft")).toHaveTextContent("…");
+    expect(screen.getByTestId("usage-ttft")).toHaveAttribute("data-state", "running");
+
+    rerender(bar([usage(1, { input_tokens: 1, output_tokens: 2 })]));
+    expect(screen.queryByTestId("usage-ttft")).toBeNull();
+  });
+
   it("定稿但无 usage 时不显示速率", () => {
     render(
       bar([
