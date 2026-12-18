@@ -832,13 +832,50 @@ class HostServer:
                 copies.append(flat)
         return copies
 
-    def _remove_skill_copies(self, name: str, workspace: Path) -> None:
-        """覆盖前清掉各层的同名副本，保证新包真的生效、列表只有一份。"""
+    def _stage_skill_removals(
+        self, name: str, workspace: Path, staged: list[tuple[Path, Path]]
+    ) -> None:
+        """把同名副本先挪进各层根下的隐藏备份目录，替换失败时能原地还原。
+
+        备份目录只放一层容器（`<root>/.skill-import-backup-xxx/<name>/`），发现扫描
+        只看根的直接子项，因此备份不会被当成同名技能把新副本遮住。
+        用调用方传入的 `staged` 记账：中途失败时已挪走的副本也能被回滚。
+        """
+        suffix = os.urandom(3).hex()
         for candidate in self._skill_copy_paths(name, workspace):
-            if candidate.is_dir():
-                shutil.rmtree(candidate)
-            else:
-                candidate.unlink()
+            staging = candidate.parent / f".skill-import-backup-{suffix}"
+            staging.mkdir(exist_ok=True)
+            backup = staging / candidate.name
+            os.replace(candidate, backup)
+            staged.append((candidate, backup))
+
+    def _restore_skill_copies(
+        self,
+        target: Path,
+        staged: list[tuple[Path, Path]],
+        temporary: Path,
+        *,
+        installed: bool,
+    ) -> None:
+        """把覆盖前挪走的副本按原位置放回；尽力而为，任何一步失败都不掩盖 500。"""
+        if installed:
+            # 只有新内容真的落到 target 时才删它；否则 target 还是没动过的旧副本。
+            with contextlib.suppress(OSError):
+                if target.exists():
+                    shutil.rmtree(target)
+        for original, backup in staged:
+            with contextlib.suppress(OSError):
+                if backup.exists():
+                    os.replace(backup, original)
+        for _original, backup in staged:
+            with contextlib.suppress(OSError):
+                backup.parent.rmdir()
+        shutil.rmtree(temporary, ignore_errors=True)
+
+    def _drop_staged_copies(self, staged: list[tuple[Path, Path]]) -> None:
+        """覆盖成功的收尾：删掉备份容器。"""
+        for _original, backup in staged:
+            shutil.rmtree(backup.parent, ignore_errors=True)
 
     async def _import_skill(self, request: web.Request) -> web.Response:
         """导入一个技能包（裸字节）：按 zip 结构识别（不看扩展名），校验后落到所选层级。"""
@@ -900,24 +937,35 @@ class HostServer:
                     "SKILL_EXISTS",
                     f"「{resolved}」已存在于{where}；覆盖会替换那一份，取消则保持原样。",
                 )
-        # 覆盖是显式选择：先清掉各层的同名副本，再把新内容写到所选层。
-        if conflicted and overwrite:
-            self._remove_skill_copies(resolved, workspace)
+        # 先把新内容完整写进临时目录：写失败时旧副本一个都还没动。
+        temporary = target.with_name(f"{resolved}.tmp-{os.urandom(3).hex()}")
         try:
+            target.parent.mkdir(parents=True, exist_ok=True)
             for relative, data in files.items():
-                destination = target / relative
+                destination = temporary / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 destination.write_bytes(data)
         except OSError:
-            return _error(500, "INTERNAL", "技能包写入失败；请检查目标目录权限。")
+            shutil.rmtree(temporary, ignore_errors=True)
+            return _error(500, "INTERNAL", "技能包写入失败；已有技能保持不变。")
+        staged: list[tuple[Path, Path]] = []
+        try:
+            if conflicted and overwrite:
+                self._stage_skill_removals(resolved, workspace, staged)
+            os.replace(temporary, target)
+        except OSError:
+            self._restore_skill_copies(target, staged, temporary, installed=False)
+            return _error(500, "INTERNAL", "技能包写入失败；已恢复原有技能。")
         skill = self._find_skill(resolved)
         if skill is None or Path(os.path.abspath(skill.path)) != target / "SKILL.md":
-            shutil.rmtree(target, ignore_errors=True)
+            # 写进去但发现不到（例如包内 SKILL.md 与目录名不一致），恢复原状不留半成品。
+            self._restore_skill_copies(target, staged, temporary, installed=True)
             return _error(
                 400,
                 "INVALID_ARGUMENT",
-                "技能包写入后发现不到这个技能；请确认 name 与目录名一致。",
+                "技能包写入后发现不到这个技能；已恢复原有技能，请确认 name 与目录名一致。",
             )
+        self._drop_staged_copies(staged)
         return web.json_response(
             {"skill": self._skill_entry(skill, load_skill_toggles(os.environ))}, status=201
         )

@@ -73,7 +73,7 @@
 
 ### Requirement: 技能包落位到所选层级
 
-导入 SHALL 接受 `user` 与 `project` 两个层级，缺省 SHALL 是 `user`。用户级 SHALL 写到 `$MINIHNS_HOME/skills/<name>`；项目级 SHALL 写到宿主默认 workspace 的 `.mini-harness/skills/<name>`。写盘失败 SHALL 返回 500；覆盖时先清理其它层的同名副本，再写入所选层。
+导入 SHALL 接受 `user` 与 `project` 两个层级，缺省 SHALL 是 `user`。用户级 SHALL 写到 `$MINIHNS_HOME/skills/<name>`；项目级 SHALL 写到宿主默认 workspace 的 `.mini-harness/skills/<name>`。写盘 SHALL 先落到临时目录再原子替换，失败 MUST NOT 留下半成品。
 
 #### Scenario: 默认用户级
 
