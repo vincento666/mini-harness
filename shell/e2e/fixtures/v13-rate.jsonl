@@ -1,0 +1,21 @@
+{"schema_version": 2, "type": "session/start", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 0, "ts": "2026-12-17T00:00:00Z", "payload": {"entry": "chat", "workspace": "/tmp/v13-rate", "provider": "mock", "model": "mock", "window": 128000, "reserve": 8192, "sandbox": "workspace-write", "approval": "ask", "tools": [], "goal_policy": "v2"}}
+{"schema_version": 2, "type": "turn/start", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 1, "ts": "2026-12-17T00:00:01Z", "payload": {"turn_id": "t1"}}
+{"schema_version": 2, "type": "user/message", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 2, "ts": "2026-12-17T00:00:01Z", "payload": {"blocks": [{"type": "text", "text": "第一轮"}], "source": "user"}}
+{"schema_version": 2, "type": "step/start", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 3, "ts": "2026-12-17T00:00:02Z", "payload": {"step_id": "s1"}}
+{"schema_version": 2, "type": "model/request", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 4, "ts": "2026-12-17T00:00:03Z", "payload": {"step_id": "s1"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 5, "ts": "2026-12-17T00:00:05Z", "payload": {"step_id": "s1", "block_index": 0, "type": "block-start"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 6, "ts": "2026-12-17T00:00:07Z", "payload": {"step_id": "s1", "block_index": 0, "type": "text-delta", "text": "第一轮完成。"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 7, "ts": "2026-12-17T00:00:07Z", "payload": {"step_id": "s1", "block_index": 0, "type": "block-end"}}
+{"schema_version": 2, "type": "model/response", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 8, "ts": "2026-12-17T00:00:07Z", "payload": {"step_id": "s1", "usage": {"input_tokens": 5, "output_tokens": 20}}}
+{"schema_version": 2, "type": "step/end", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 9, "ts": "2026-12-17T00:00:07Z", "payload": {"step_id": "s1", "stop_reason": "model_stop"}}
+{"schema_version": 2, "type": "turn/end", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 10, "ts": "2026-12-17T00:00:08Z", "payload": {"steps": 1, "tool_calls": 0}}
+{"schema_version": 2, "type": "turn/start", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 11, "ts": "2026-12-17T00:00:09Z", "payload": {"turn_id": "t2"}}
+{"schema_version": 2, "type": "user/message", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 12, "ts": "2026-12-17T00:00:09Z", "payload": {"blocks": [{"type": "text", "text": "第二轮"}], "source": "user"}}
+{"schema_version": 2, "type": "step/start", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 13, "ts": "2026-12-17T00:00:10Z", "payload": {"step_id": "s2"}}
+{"schema_version": 2, "type": "model/request", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 14, "ts": "2026-12-17T00:00:11Z", "payload": {"step_id": "s2"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 15, "ts": "2026-12-17T00:00:20Z", "payload": {"step_id": "s2", "block_index": 0, "type": "text-delta", "text": "第二轮完成。"}}
+{"schema_version": 2, "type": "assistant/chunk", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 16, "ts": "2026-12-17T00:00:30Z", "payload": {"step_id": "s2", "block_index": 0, "type": "text-delta", "text": "补充一句。"}}
+{"schema_version": 2, "type": "model/response", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 17, "ts": "2026-12-17T00:00:30Z", "payload": {"step_id": "s2", "usage": {"input_tokens": 5, "output_tokens": 10}}}
+{"schema_version": 2, "type": "step/end", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 18, "ts": "2026-12-17T00:00:30Z", "payload": {"step_id": "s2", "stop_reason": "model_stop"}}
+{"schema_version": 2, "type": "turn/end", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 19, "ts": "2026-12-17T00:00:31Z", "payload": {"steps": 1, "tool_calls": 0}}
+{"schema_version": 2, "type": "session/end", "session_id": "aaaabbbbccccddddeeeeffff00001111", "seq": 20, "ts": "2026-12-17T00:00:32Z", "payload": {}}

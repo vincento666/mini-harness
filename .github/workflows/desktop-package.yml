@@ -1,0 +1,834 @@
+# 桌面分发（未签名内测）：三端打包 + 冒烟。
+# 运行时与启停脚本复用 `scripts/portable/`（build.sh / build-windows.ps1 / start.* / stop.*），
+# Electron 只多做「安装到 userData → 起服务 → 开窗口」这一层；`--smoke` 走同一条路径不建窗口。
+#
+# 冒烟判据（三端一致）：安装/解包 → `--smoke` 启动 → 首页 200 → /api/health 200 → 停止 → 退出 0。
+name: desktop-package
+# 重试轮次: 1（macos-15）
+
+on:
+  # 手动重跑只用于「重打同样的 nightly / RC」，没有任何让这次构建直接变 latest 的开关：
+  # 正式版只能由 promote-release.yml 对通过 UAT 的 RC tag 翻转，不重打字节。
+  workflow_dispatch:
+  push:
+    # `integration/**` 是夜间集成分支：本环境只有 SSH 部署密钥、没有 API token，
+    # `workflow_dispatch` 起不了，所以让集成分支的推送直接触发打包。
+    branches: ["change/**", "integration/**"]
+    paths:
+      - "desktop/**"
+      - "scripts/portable/**"
+      # 发布说明生成器决定 release 正文，改它必须重跑这条流水线（否则门禁的改动谁都看不见）。
+      - "scripts/release-notes.mjs"
+      - "shell/**"
+      - "src/mini_harness/**"
+      - "pyproject.toml"
+      - ".github/workflows/desktop-package.yml"
+
+permissions:
+  # `publish` 要把三端产物与 latest*.yml 挂到正式 release 上：那是本仓库唯一能不登录就下载的入口
+  # （Actions artifact 的下载要登录），也是 electron-updater 的 GitHub 更新源
+  # （`releases/latest/download`），让「字节数 / sha256 / 冒烟输出」可被外部复核。
+  contents: write
+
+jobs:
+  package:
+    name: 打包与冒烟（${{ matrix.artifact }}）
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # secrets 不能直接出现在 if 里：先归一成布尔，签名校验那一步用它分支。
+      HAS_MAC_CERTS: ${{ secrets.CSC_LINK != '' }}
+      # Windows 用 WIN_CSC_LINK 优先（PFX），也兼容 CSC_LINK；缺任一项就未签名构建。
+      HAS_WIN_CERTS: ${{ secrets.WIN_CSC_LINK != '' || secrets.CSC_LINK != '' }}
+    strategy:
+      # 一端红不取消其它端：三端各自是一条独立事实。
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux-x64-appimage
+            python: "3.13.5"
+          # macos-14 / macos-13 在本仓库不可用（2026-12-17 实测 macos-14 排队约 3 分钟就被取消，
+          # 注解同样是「not acquired by Runner of type hosted」），只能用 macos-15（arm64）。
+          # macos-15 是容量抽签：同一天里成功过一次、也连续两次在排队 15–17 分钟后被取消；
+          # 被取消只能重新触发整条 workflow（Actions 的 re-run 要登录，这里用只改注释的提交触发）。
+          - os: macos-15
+            artifact: macos-arm64-dmg
+            python: "3.13.5"
+          - os: windows-latest
+            artifact: windows-x64-nsis
+            python: "3.13.5"
+    steps:
+      - uses: actions/checkout@v4
+
+      # 版本不写死在提交里：nightly 线是 `0.1.5-nightly.<UTC 日期>.<commit 短 SHA>`，这次构建现算。
+      # 提交里留的是基地版本 `0.1.5-nightly.0`，这样本地构建也不会冒充正式版。
+      # RC 线（release/*）例外：版本由人在分支上写成 `0.1.5-rc.N`，CI 不覆盖——产物不可变，
+      # 失败只能 rc.N+1，且修复先在 release 分支做再 cherry-pick 回 nightly。
+      - name: 计算本构建的版本（nightly / RC）
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(node -p "JSON.parse(require('fs').readFileSync('desktop/package.json','utf8')).version")
+          case "$GITHUB_REF" in
+            refs/heads/release/*)
+              echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
+              ;;
+            *)
+              # 日期用 UTC+8 现算，不依赖 runner 的 TZ（Windows 上 `TZ=... date` 不生效，
+              # 三端会算出 20261217 / 20261218 两种版本号，产物名与 feed 就对不上）。
+              day=$(node -e "const d=new Date(Date.now()+8*3600*1000);process.stdout.write(d.toISOString().slice(0,10).replace(/-/g,''))")
+              version="${base%%-*}-nightly.${day}.${GITHUB_SHA:0:7}"
+              node scripts/version.mjs "$version" >/dev/null
+              echo "::notice::VERSION nightly $version"
+              ;;
+          esac
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            shell/package-lock.json
+            desktop/package-lock.json
+
+      - name: 构建便携运行时（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          # macOS 有证书时用同一身份签嵌套 Python 运行时；没有就 ad-hoc（脚本里的 `-`）。
+          MINIHNS_MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          uv python install "${{ matrix.python }}"
+          PY=$(uv python find --managed-python "${{ matrix.python }}")
+          PYTHON="$PY" ./scripts/portable/build.sh
+          mkdir -p desktop/build
+          tar -xzf dist/*.tar.gz -C desktop/build
+          mv desktop/build/mini-harness-* desktop/build/runtime
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} runtime ready"
+
+      - name: 构建便携运行时（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv python install "${{ matrix.python }}"
+          $py = (uv python find --managed-python "${{ matrix.python }}").Trim()
+          ./scripts/portable/build-windows.ps1 -Python $py
+          New-Item -ItemType Directory -Force -Path desktop\build | Out-Null
+          Expand-Archive -Path (Get-ChildItem dist\*.zip).FullName -DestinationPath desktop\build\extract
+          Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
+          Write-Host "::notice::UPDATE_E2E windows runtime ready"
+
+      - name: 桌面壳单测
+        working-directory: desktop
+        run: |
+          npm ci
+          npm test
+
+      - name: 打 Linux AppImage + deb
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          # deb 需要 fpm 的运行时依赖（fakeroot/dpkg）；electron-builder 自带 fpm 二进制。
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fakeroot dpkg rpm
+          npx electron-builder --config electron-builder.config.cjs --linux AppImage deb --x64 --publish never
+
+      - name: 打 macOS dmg + zip（arm64；有 secrets 才签名/公证）
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        env:
+          # 五个都齐全才启用签名与公证；缺任一项配置脚本会打印缺项并降级为未签名。
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_NAME: ${{ secrets.CSC_NAME }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: npx electron-builder --config electron-builder.config.cjs --mac dmg zip --arm64 --publish never
+
+      - name: 校验 macOS 签名（有证书时）
+        if: runner.os == 'macOS' && env.HAS_MAC_CERTS == 'true'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=$(ls -d release/mac*/mini-harness.app | head -n 1)
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl --assess --type execute --verbose=2 "$APP"
+
+      # 未签名构建的门禁：dmg 里的 .app 必须整包 ad-hoc 签过、`--verify --deep --strict` 通过。
+      # 这两条不成立时，用户在 arm64 的 macOS 上看到的是「已损坏，无法打开」，而不是
+      # 「无法验证开发者」——0.1.1 首发就是这么坏的，这里把那条路堵死。
+      - name: 校验 macOS dmg 的签名链（未签名构建走 ad-hoc）
+        if: runner.os == 'macOS' && env.HAS_MAC_CERTS != 'true'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG=$(ls release/*.dmg | head -n 1)
+          MNT=$(mktemp -d)
+          APP_DIR=$(mktemp -d)
+          hdiutil attach -nobrowse -quiet -mountpoint "$MNT" "$DMG"
+          cp -R "$MNT"/*.app "$APP_DIR/"
+          hdiutil detach -quiet "$MNT"
+          APP=$(ls -d "$APP_DIR"/*.app | head -n 1)
+          # 浏览器下载的 dmg 会让里面的 app 带 quarantine；显式打上才等于用户的真实首启。
+          xattr -w com.apple.quarantine "0083;$(date +%s);Safari;" "$APP"
+          echo "::notice::MACOS_XATTR $(xattr -l "$APP" | tr '\n' '|')"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E 'Identifier|flags|Format' \
+            | sed 's/^/::notice::MACOS_APP_SIGNATURE /'
+          # `|| code=$?` 是刻意的：codesign / spctl 的非零是预期结果，不能让它把这一步打断；
+          # 也别用 `set +e` + `trap ERR`——bash 的 ERR trap 不受 errexit 约束，会把「预期 reject」报成 error。
+          verify_code=0
+          verify_out=$(codesign --verify --deep --strict --verbose=2 "$APP" 2>&1) || verify_code=$?
+          echo "::notice::MACOS_VERIFY exit=$verify_code $(printf '%s' "$verify_out" | tr '\n' '|')"
+          if [ "$verify_code" -ne 0 ]; then
+            echo "::error::codesign --verify --deep --strict 失败：dmg 里的签名链不自洽，用户会看到「已损坏」"
+            exit 1
+          fi
+          # 未公证：spctl 预期 reject。拒绝理由必须是「没公证 / 策略不满足」，
+          # 不能是签名本身坏了——后者在用户侧就是「已损坏」。
+          spctl_code=0
+          spctl_out=$(spctl -a -vv --type execute "$APP" 2>&1) || spctl_code=$?
+          echo "::notice::MACOS_SPCTL exit=$spctl_code $(printf '%s' "$spctl_out" | tr '\n' '|')"
+          if printf '%s' "$spctl_out" | grep -qiE 'damaged|not signed at all|invalid signature'; then
+            echo "::error::spctl 的拒绝理由是签名损坏：$spctl_out"
+            exit 1
+          fi
+          # 真走一次 LaunchServices：Gatekeeper 只在 open 这条路径上介入。
+          # 不用 GNU timeout（macOS 默认没有），自己轮询并兜住无桌面时无人点弹窗的情况。
+          open -n "$APP" > /tmp/macos-open.log 2>&1 &
+          open_pid=$!
+          for _ in $(seq 1 45); do
+            kill -0 "$open_pid" 2>/dev/null || break
+            sleep 2
+          done
+          open_code=0
+          if kill -0 "$open_pid" 2>/dev/null; then
+            kill "$open_pid" 2>/dev/null || true
+            open_code=124
+          else
+            wait "$open_pid" || open_code=$?
+          fi
+          sleep 15
+          launched=no
+          if pgrep -f 'mini-harness.app/Contents/MacOS/mini-harness' >/dev/null; then launched=yes; fi
+          echo "::notice::MACOS_OPEN exit=$open_code launched=$launched $(cat /tmp/macos-open.log 2>/dev/null | tr '\n' '|')"
+          if cat /tmp/macos-open.log 2>/dev/null | grep -qE 'damaged|已损坏'; then
+            echo "::error::open 报「已损坏」：$(cat /tmp/macos-open.log)"
+            exit 1
+          fi
+          # 收尾：别让这一步起的服务占着 19420，后面的冒烟还要用。
+          pkill -f 'mini-harness.app/Contents/MacOS/mini-harness' 2>/dev/null || true
+          for pid in $(lsof -ti :19420 2>/dev/null || true); do kill "$pid" 2>/dev/null || true; done
+          # 等端口真的空出来，否则后面的冒烟会因为 19420 被占而红。
+          for _ in $(seq 1 20); do lsof -ti :19420 >/dev/null 2>&1 || break; sleep 2; done
+
+      - name: 打 Windows NSIS 安装器 + portable exe
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        env:
+          # Authenticode：WIN_CSC_LINK 优先，未设置时回退 CSC_LINK；缺密码按未签名构建。
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npx electron-builder --config electron-builder.config.cjs --win nsis portable --x64 --publish never
+
+      - name: 打 Windows zip（单独构建：写入 install-channel=zip，不参与自动更新）
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npx electron-builder --config electron-builder.config.cjs --win zip --x64 --publish never
+
+      - name: 校验 Windows 签名（有证书时）
+        if: runner.os == 'Windows' && env.HAS_WIN_CERTS == 'true'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $files = @(Get-ChildItem release\*setup*.exe) + @(Get-ChildItem release\*portable*.exe)
+          if ($files.Count -eq 0) { throw "没有可校验的 exe" }
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            Write-Host "::notice::WINDOWS_SIGNATURE $($file.Name) status=$($sig.Status) subject=$($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($file.Name) 签名状态 $($sig.Status)，不是 Valid" }
+          }
+
+      - name: 生成更新元数据（latest*.yml）
+        working-directory: desktop
+        shell: bash
+        # electron-builder 只在真正 publish 时写 latest*.yml；这里按同格式补上，
+        # 上传后 publish job 再把 path/url 改写成身份 tag 的绝对地址。
+        run: node scripts/build-feed.mjs release
+
+      - name: 冒烟（Linux AppImage + deb）
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::linux smoke 失败：line $LINENO: $BASH_COMMAND"' ERR
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          APP=$(ls release/*.AppImage | head -n 1)
+          chmod +x "$APP"
+          "$APP" --appimage-extract >/dev/null
+          # 第一段：只验运行时（不碰 Electron），失败说明便携包或 start/stop 脚本坏了。
+          (
+            cd squashfs-root/resources/runtime
+            ./start.sh
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19420/)
+            token=$(cat config/web-token)
+            health=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" http://127.0.0.1:19420/api/health)
+            echo "runtime: index=$code health=$health"
+            test "$code" = "200" && test "$health" = "200"
+            ./stop.sh
+          )
+          # 第二段：Electron 主进程走同一条启动路径但不建窗口。
+          # --no-sandbox：ubuntu-latest 的 AppArmor 限制 unprivileged userns，Chromium 会拒绝起沙箱。
+          out=$(xvfb-run -a ./squashfs-root/AppRun --no-sandbox --disable-gpu --smoke 2>&1)
+          echo "$out"
+          grep -q 'smoke: index=200 health=200' <<<"$out"
+          echo "::notice::SMOKE linux AppImage PASS"
+
+          # deb：真实装进 /opt、跑 Electron 冒烟，再卸载并确认可执行文件消失。
+          DEB=$(ls release/*.deb | head -n 1)
+          PKG=$(dpkg-deb -f "$DEB" Package)
+          sudo apt-get install -y -qq "$PWD/$DEB"
+          EXE=$(dpkg -L "$PKG" | grep -E '^/opt/.*/mini-harness(-desktop)?$' | head -n 1)
+          test -n "$EXE"
+          echo "deb: package=$PKG exe=$EXE"
+          out=$(xvfb-run -a "$EXE" --no-sandbox --disable-gpu --smoke 2>&1)
+          echo "$out"
+          grep -q 'smoke: index=200 health=200' <<<"$out"
+          sudo apt-get remove -y -qq "$PKG"
+          test ! -e "$EXE"
+          echo "::notice::SMOKE linux deb PASS package=$PKG"
+
+      - name: 冒烟（macOS dmg）
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::macos smoke 失败：line $LINENO: $BASH_COMMAND"' ERR
+          DMG=$(ls release/*.dmg | head -n 1)
+          MNT=$(mktemp -d)
+          APP_DIR=$(mktemp -d)
+          hdiutil attach -nobrowse -quiet -mountpoint "$MNT" "$DMG"
+          cp -R "$MNT"/*.app "$APP_DIR/"
+          hdiutil detach -quiet "$MNT"
+          APP=$(ls -d "$APP_DIR"/*.app | head -n 1)
+          # 第一段：只验运行时。
+          (
+            cd "$APP/Contents/Resources/runtime"
+            ./start.sh
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19420/)
+            token=$(cat config/web-token)
+            health=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" http://127.0.0.1:19420/api/health)
+            echo "runtime: index=$code health=$health"
+            test "$code" = "200" && test "$health" = "200"
+            ./stop.sh
+          )
+          # 第二段：Electron 主进程路径。
+          out=$("$APP/Contents/MacOS/mini-harness" --smoke 2>&1)
+          echo "$out"
+          grep -q 'smoke: index=200 health=200' <<<"$out"
+          echo "::notice::SMOKE macos dmg PASS"
+
+      - name: 冒烟（Windows NSIS 安装/卸载 + portable exe）
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Show-Log($path) {
+            if (Test-Path $path) { Get-Content $path | ForEach-Object { Write-Host $_ } }
+          }
+          function Assert-Smoke($log, $label) {
+            if (-not (Test-Path $log)) { throw "$label 没有输出日志：$log" }
+            $text = [string](Get-Content $log -Raw)
+            Write-Host "::notice::${label} output: $($text -replace "`n", ' | ')"
+            $m = [regex]::Match($text, 'smoke: index=(\d+) health=(\d+)')
+            if (-not $m.Success) { throw "$label 输出里没有 smoke 行" }
+            $index = $m.Groups[1].Value
+            $health = $m.Groups[2].Value
+            if ($index -ne '200' -or $health -ne '200') { throw "$label 冒烟失败：index=$index health=$health" }
+            Write-Host "::notice::$label PASS index=$index health=$health"
+          }
+          function Assert-SmokeFile($path, $label) {
+            if (-not (Test-Path $path)) { throw "$label 没有写出冒烟结果：$path" }
+            $result = Get-Content $path -Raw | ConvertFrom-Json
+            Write-Host "::notice::${label} result: $($result | ConvertTo-Json -Compress)"
+            if ($result.index -ne 200 -or $result.health -ne 200) { throw "$label 冒烟失败：index=$($result.index) health=$($result.health)" }
+            Write-Host "::notice::$label PASS index=$($result.index) health=$($result.health)"
+          }
+          function Get-Artifact($pattern, $label) {
+            $item = Get-ChildItem $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $item) {
+              $names = (Get-ChildItem release -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ', '
+              throw "$label 不存在（release 下只有：$names）"
+            }
+            return $item.FullName
+          }
+          try {
+            $setup = Get-Artifact "release\*setup*.exe" "setup.exe"
+            $p = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "安装器退出 $($p.ExitCode)" }
+            $installDir = Join-Path $env:LOCALAPPDATA "Programs\mini-harness"
+            $exe = Join-Path $installDir "mini-harness.exe"
+            if (-not (Test-Path $exe)) { throw "安装后找不到 $exe" }
+            # 第一段：只验运行时（不碰 Electron）。
+            Push-Location (Join-Path $installDir "resources\runtime")
+            try {
+              & cmd.exe /d /c start.cmd
+              if ($LASTEXITCODE -ne 0) { throw "start.cmd 退出 $LASTEXITCODE" }
+              $code = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:19420/).StatusCode
+              $token = (Get-Content config\web-token -Raw).Trim()
+              $health = (Invoke-WebRequest -UseBasicParsing -Headers @{Authorization="Bearer $token"} http://127.0.0.1:19420/api/health).StatusCode
+              Write-Host "runtime: index=$code health=$health"
+              if ($code -ne 200 -or $health -ne 200) { throw "运行时冒烟失败：index=$code health=$health" }
+              & cmd.exe /d /c stop.cmd
+            } finally { Pop-Location }
+            # 第二段：Electron 主进程路径（已安装的 exe）。
+            $nsisOut = Join-Path $PWD "nsis-smoke.out.log"
+            $nsisErr = Join-Path $PWD "nsis-smoke.err.log"
+            $run = Start-Process -FilePath $exe -ArgumentList "--smoke" -Wait -PassThru -RedirectStandardOutput $nsisOut -RedirectStandardError $nsisErr
+            Show-Log $nsisOut
+            Show-Log $nsisErr
+            if ($run.ExitCode -ne 0) { throw "NSIS --smoke 退出 $($run.ExitCode)" }
+            Assert-Smoke $nsisOut "NSIS"
+            # 卸载：/S 静默，等文件真的消失再继续。
+            $uninstallerItem = Get-ChildItem (Join-Path $installDir "Uninstall*.exe") -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $uninstallerItem) { throw "找不到卸载器" }
+            $uninstaller = $uninstallerItem.FullName
+            $u = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
+            if ($u.ExitCode -ne 0) { throw "卸载器退出 $($u.ExitCode)" }
+            $deadline = (Get-Date).AddSeconds(60)
+            while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+            if (Test-Path $exe) { throw "卸载后 $exe 仍存在" }
+            Write-Host "::notice::NSIS uninstall PASS"
+            # portable：先清掉 userData 里由 NSIS 那份装好的运行时，
+            # 证明 portable exe 自带运行时能独立安装并起服务。
+            foreach ($dir in @("mini-harness", "mini-harness-desktop")) {
+              Remove-Item (Join-Path $env:APPDATA $dir) -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            $portable = Get-Artifact "release\*portable*.exe" "portable.exe"
+            Write-Host "::notice::portable exe=$portable"
+            $portableOut = Join-Path $PWD "portable-smoke.out.log"
+            $portableErr = Join-Path $PWD "portable-smoke.err.log"
+            $portableResult = Join-Path $PWD "portable-smoke.json"
+            # portable 的 NSIS 启动器不透传子进程 stdout，用 app 自己写的结果文件取状态码。
+            $env:MINIHNS_SMOKE_RESULT = $portableResult
+            $prun = Start-Process -FilePath $portable -ArgumentList "--smoke" -Wait -PassThru -RedirectStandardOutput $portableOut -RedirectStandardError $portableErr
+            Remove-Item Env:MINIHNS_SMOKE_RESULT
+            Show-Log $portableOut
+            Show-Log $portableErr
+            if ($prun.ExitCode -ne 0) { throw "portable --smoke 退出 $($prun.ExitCode)" }
+            Assert-SmokeFile $portableResult "portable"
+          } catch {
+            Write-Host "::error::windows smoke 失败：$($_.Exception.Message)"
+            Get-ChildItem "$env:LOCALAPPDATA\Programs\mini-harness\resources\runtime\run\*.log" -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Host "::error::log $($_.Name): $((Get-Content $_.FullName -Raw) -replace "`n", ' | ')" }
+            throw
+          }
+
+      - name: 记录产物大小
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 更新元数据（latest*.yml）与差分块（*.blockmap）也要有字节数与 sha256：
+          # 自动更新校验的是 feed 里的 sha512，这里给人一份可复核的旁证。
+          for f in desktop/release/*.AppImage desktop/release/*.deb desktop/release/*.dmg desktop/release/*.zip desktop/release/*.exe desktop/release/latest*.yml desktop/release/*.blockmap; do
+            [ -e "$f" ] || continue
+            size=$(wc -c < "$f")
+            hash=$(sha256sum "$f" | cut -d' ' -f1)
+            # 字节数与 sha256 都发成 annotation：公开运行页上不登录也能读到，
+            # 不必先把 artifact 下下来才能核对。
+            echo "::notice::ARTIFACT $(basename "$f") ${size} bytes sha256=${hash}"
+            echo "${hash}  $(basename "$f")"
+          done | tee "desktop/release/SHA256SUMS-${{ matrix.artifact }}.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mini-harness-${{ matrix.artifact }}-unsigned
+          path: |
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+            desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.exe
+            desktop/release/latest*.yml
+            desktop/release/*.blockmap
+            desktop/release/SHA256SUMS-*.txt
+          if-no-files-found: error
+
+  publish:
+    name: 发布 release（正式 latest 或分支 prerelease）
+    # 更新 E2E 红时不得发 latest：三端产物与更新链路都可信才算这条 release 可交付。
+    needs: [package, update-e2e]
+    if: needs.package.result == 'success' && needs.update-e2e.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # 生成发布说明要跑 git log（现算 Added/Changed/Fixed），浅克隆拿不到提交，必须全量。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 取历史 tag（算「上一个 release」的范围）
+        run: git fetch --tags --force
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mini-harness-*-unsigned
+          path: assets
+          merge-multiple: true
+
+      # 发布说明的 Verification 段贴的是本 run 的原文，不是人写的总结：
+      # annotations 里就是三端冒烟与更新 E2E 的 `::notice::` 行。
+      - name: 收集本 run 的注解与 check-runs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
+            --jq '.jobs[].id' > /tmp/job-ids.txt
+          : > /tmp/annotations.jsonl
+          while read -r job_id; do
+            gh api --paginate \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs/${job_id}/annotations" \
+              --jq '.[] | @json' >> /tmp/annotations.jsonl || true
+          done < /tmp/job-ids.txt
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100" \
+            --jq '.check_runs[] | "\(.name) \(.conclusion)"' > /tmp/checks.txt || true
+          echo "annotations=$(wc -l < /tmp/annotations.jsonl) checks=$(wc -l < /tmp/checks.txt)"
+
+      - name: 生成并校验发布说明（七段式 fix log）
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # 版本以产物里的 latest.yml 为准：publish job 是重新 checkout 的，
+          # desktop/package.json 里只有基地版本，不是这次构建现算出来的那份。
+          version=$(grep -m1 '^version:' assets/latest.yml | awk '{print $2}')
+          echo "::notice::NOTES_VERSION $version"
+          # 上一个 release（含 prerelease）就是这次改动的下界；没有就退到最近 50 个提交。
+          prev=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' || true)
+          if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
+            range="${prev}..HEAD"
+          else
+            range="HEAD~50..HEAD"
+          fi
+          node scripts/release-notes.mjs --version "$version" --range "$range" \
+            --artifacts assets --annotations /tmp/annotations.jsonl --checks /tmp/checks.txt \
+            --known-issues docs/release/known-issues.md --out release-notes.md
+          # 发布门禁：七段齐全、Fixed 带短 SHA、Verification 有原文，否则这一步红，release 不会建。
+          node scripts/release-notes.mjs --check release-notes.md
+          sed -n '1,40p' release-notes.md
+
+      - name: 建 release 并上传产物与更新元数据
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # 渠道口径（用户 2026-12-17 定，之后所有构建照此执行）：
+          #   nightly（`integration/nightly-*`）：版本 `0.1.5-nightly.<日期>.<sha>`，tag `nightly-<日期>-<sha>`，
+          #     **恒定 --prerelease，永不 --latest，永不 promote**；它只喂 nightly 用户，不碰客户端更新源。
+          #   RC（`release/*`）：版本 `0.1.5-rc.N`，tag `v<version>`，同样 --prerelease；
+          #     三端 gates + 独立验收 + UAT + 真实端点/变异/Learning Gate 全过后，由 promote-release.yml
+          #     把**同一批字节**翻转成 `0.1.5` 正式版（stable），再合回 main。
+          #   本 workflow 里没有任何直接发 latest 的分支：`--latest` 只出现在 promote-release.yml。
+          #
+          # 正文一律用 `--notes-file release-notes.md`（上一步生成并校验过），不用 `--generate-notes`：
+          # 七段式模板与生成规则见 `docs/release/README.md`，未验证项见 `docs/release/known-issues.md`。
+          version=$(grep -m1 '^version:' assets/latest.yml | awk '{print $2}')
+          if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            tag="v${version}"
+            title="mini-harness ${version}（RC，${GITHUB_REF_NAME}）"
+            channel="rc"
+          else
+            # 身份 tag 带提交短 SHA：tag ↔ commit 一一对应，不再让「nightly-日期」指向别处。
+            # 日期直接从版本串里取（0.1.5-nightly.<日期>.<sha>），避免 publish 与 package 两步各算一次。
+            day=$(echo "$version" | awk -F. '{print $4}')
+            tag="nightly-${day}-${GITHUB_SHA:0:7}"
+            title="nightly ${day} ${GITHUB_SHA:0:7}（${GITHUB_REF_NAME}）"
+            channel="nightly"
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "::notice::RELEASE_KIND ${GITHUB_REF_NAME} channel=${channel} tag=${tag} version=${version} prerelease"
+          ls -l assets
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --notes-file release-notes.md
+          else
+            gh release create --prerelease "$tag" --target "$GITHUB_SHA" \
+              --title "$title" \
+              --notes-file release-notes.md
+          fi
+          # latest*.yml 与安装包、blockmap 同一 release：feed 里的相对文件名按 release 资产解析。
+          gh release upload "$tag" assets/* --clobber
+          echo "::notice::RELEASE ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${tag}"
+          echo "::notice::UPDATE_FEED ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/latest/download"
+
+
+  update-e2e:
+    name: 真机更新一次（${{ matrix.os }}）
+    needs: package
+    # 旧版本用 package job 的产物，本 job 再升一个补丁版本打包：更新链路必须是「真安装 → 真下载 → 真替换」。
+    # 不依赖 package 全绿：macOS runner 抽风时，Windows/Linux 仍要各自验更新。
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      # 两端各自是一条独立事实，一端红不取消另一端。
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux-x64-appimage
+            python: "3.13.5"
+          - os: windows-latest
+            artifact: windows-x64-nsis
+            python: "3.13.5"
+    steps:
+      - uses: actions/checkout@v4
+
+      # 版本不写死在提交里：nightly 线是 `0.1.5-nightly.<UTC 日期>.<commit 短 SHA>`，这次构建现算。
+      # 提交里留的是基地版本 `0.1.5-nightly.0`，这样本地构建也不会冒充正式版。
+      # RC 线（release/*）例外：版本由人在分支上写成 `0.1.5-rc.N`，CI 不覆盖——产物不可变，
+      # 失败只能 rc.N+1，且修复先在 release 分支做再 cherry-pick 回 nightly。
+      - name: 计算本构建的版本（nightly / RC）
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(node -p "JSON.parse(require('fs').readFileSync('desktop/package.json','utf8')).version")
+          case "$GITHUB_REF" in
+            refs/heads/release/*)
+              echo "::notice::VERSION rc ${base}（沿用 release 分支上的版本，CI 不改写）"
+              ;;
+            *)
+              # 日期用 UTC+8 现算，不依赖 runner 的 TZ（Windows 上 `TZ=... date` 不生效，
+              # 三端会算出 20261217 / 20261218 两种版本号，产物名与 feed 就对不上）。
+              day=$(node -e "const d=new Date(Date.now()+8*3600*1000);process.stdout.write(d.toISOString().slice(0,10).replace(/-/g,''))")
+              version="${base%%-*}-nightly.${day}.${GITHUB_SHA:0:7}"
+              node scripts/version.mjs "$version" >/dev/null
+              echo "::notice::VERSION nightly $version"
+              ;;
+          esac
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            shell/package-lock.json
+            desktop/package-lock.json
+
+      - name: 取旧版本产物
+        uses: actions/download-artifact@v4
+        with:
+          name: mini-harness-${{ matrix.artifact }}-unsigned
+          path: old
+
+      - name: 确认旧版本产物
+        shell: bash
+        run: |
+          ls -l old
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} artifact ready"
+
+      # 目标版本必须跟着仓库版本走：写死 0.1.1 的话，仓库一升到 0.1.1 这条 E2E 就变成
+      # 「0.1.1 → 0.1.1」，更新永远不可用，绿/红都不再说明线路可用。
+      - name: 升版本到下一个补丁
+        shell: bash
+        run: |
+          set -euo pipefail
+          old=$(node -p "require('./desktop/package.json').version")
+          # 只抬 patch、丢掉预发布后缀：nightly 版本是 0.1.5-nightly.<日期>.<sha>，
+          # 直接 split(".") 会拿到 "5-nightly"，Number 之后是 NaN。
+          new=$(node -e 'const m=/^(\d+)\.(\d+)\.(\d+)/.exec(process.argv[1]); console.log(`${m[1]}.${m[2]}.${Number(m[3])+1}`)' "$old")
+          echo "OLD_VERSION=$old" >> "$GITHUB_ENV"
+          echo "NEW_VERSION=$new" >> "$GITHUB_ENV"
+          node scripts/version.mjs "$new"
+          node scripts/version.mjs
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} $old -> $new"
+
+      - name: 构建新版本运行时（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv python install "${{ matrix.python }}"
+          PY=$(uv python find --managed-python "${{ matrix.python }}")
+          PYTHON="$PY" ./scripts/portable/build.sh
+          mkdir -p desktop/build
+          tar -xzf dist/*.tar.gz -C desktop/build
+          mv desktop/build/mini-harness-* desktop/build/runtime
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} runtime ready"
+
+      - name: 构建新版本运行时（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv python install "${{ matrix.python }}"
+          $py = (uv python find --managed-python "${{ matrix.python }}").Trim()
+          ./scripts/portable/build-windows.ps1 -Python $py
+          New-Item -ItemType Directory -Force -Path desktop\build | Out-Null
+          Expand-Archive -Path (Get-ChildItem dist\*.zip).FullName -DestinationPath desktop\build\extract
+          Move-Item (Get-ChildItem desktop\build\extract -Directory).FullName desktop\build\runtime
+          Write-Host "::notice::UPDATE_E2E windows runtime ready"
+
+      - name: 打新版本包
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          node ../scripts/version.mjs
+          npm ci
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            npx electron-builder --config electron-builder.config.cjs --win nsis --x64 --publish never
+          else
+            npx electron-builder --config electron-builder.config.cjs --linux AppImage --x64 --publish never
+          fi
+          node scripts/build-feed.mjs release
+          ls -l release
+          echo "::notice::UPDATE_E2E ${RUNNER_OS} $NEW_VERSION package ready"
+
+      - name: 起静态 feed 并真跑旧版本 → 新版本（Linux AppImage）
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::linux update e2e 失败：line $LINENO: $BASH_COMMAND"' ERR
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          chmod +x ../old/*.AppImage
+          # Xvfb 独立起：xvfb-run 会在旧进程退出时关掉 X，把 updater 拉起的新进程一起带走。
+          Xvfb :99 -screen 0 1280x800x24 > /tmp/xvfb.log 2>&1 &
+          export DISPLAY=:99
+          node scripts/serve-feed.mjs release 8123 > /tmp/feed.log 2>&1 &
+          FEED_PID=$!
+          trap 'kill $FEED_PID 2>/dev/null || true' EXIT
+          sleep 2
+          export MINIHNS_UPDATE_URL=http://127.0.0.1:8123
+          export MINIHNS_UPDATE_E2E_FROM="$OLD_VERSION"
+          export MINIHNS_UPDATE_E2E_RESULT="$PWD/update-result.json"
+          export MINIHNS_NO_SANDBOX=1
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          OLD=$(ls ../old/*.AppImage | head -n 1)
+          # 显式给出 APPIMAGE：extract-and-run 下更新器要靠它定位要替换的文件。
+          APPIMAGE="$(realpath "$OLD")" "$OLD" > /tmp/update-old.log 2>&1 || true
+          cat /tmp/update-old.log
+          for _ in $(seq 1 150); do [ -f "$MINIHNS_UPDATE_E2E_RESULT" ] && break; sleep 2; done
+          cat /tmp/feed.log
+          node -e '
+            const fs = require("node:fs")
+            const path = require("node:path")
+            const expected = process.argv[2]
+            const result = JSON.parse(fs.readFileSync(process.argv[1], "utf8"))
+            console.log("update-result:", JSON.stringify(result))
+            if (result.version !== expected) throw new Error(`version=${result.version} != ${expected}`)
+            if (result.index !== 200 || result.health !== 200) throw new Error(`smoke ${result.index}/${result.health}`)
+            if (path.basename(result.root) !== expected) throw new Error(`runtime=${result.root}`)
+            if (!fs.existsSync(result.root)) throw new Error("runtime 目录不存在")
+          ' "$MINIHNS_UPDATE_E2E_RESULT" "$NEW_VERSION"
+          UPDATED=$(ls ../old/*"$NEW_VERSION"*.AppImage | head -n 1)
+          test -x "$UPDATED"
+          "$UPDATED" --smoke > /tmp/update-new.log 2>&1
+          cat /tmp/update-new.log
+          grep -q 'smoke: index=200 health=200' /tmp/update-new.log
+          echo "::notice::UPDATE E2E linux PASS old=$(basename "$OLD") new=$(basename "$UPDATED")"
+
+      - name: 起静态 feed 并真跑旧版本 → 新版本（Windows NSIS）
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $feed = $null
+          try {
+            Write-Host "::notice::WINDOWS_E2E start"
+            $setup = Get-ChildItem ..\old\*setup*.exe | Select-Object -First 1
+            if (-not $setup) { throw "没有旧版本安装器" }
+            $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "安装旧版本退出 $($install.ExitCode)" }
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
+            if (-not (Test-Path $exe)) { throw "找不到 $exe" }
+            Write-Host "::notice::WINDOWS_E2E installed $($env:OLD_VERSION)"
+            $feed = Start-Process -FilePath "node" -ArgumentList "scripts/serve-feed.mjs","release","8123" -PassThru -RedirectStandardOutput "$PWD\feed.log" -RedirectStandardError "$PWD\feed.err.log"
+            Start-Sleep -Seconds 3
+            $env:MINIHNS_UPDATE_URL = "http://127.0.0.1:8123"
+            $env:MINIHNS_UPDATE_E2E_FROM = $env:OLD_VERSION
+            $env:MINIHNS_UPDATE_E2E_RESULT = "$PWD\update-result.json"
+            $env:MINIHNS_NO_SANDBOX = "1"
+            if (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT) { Remove-Item $env:MINIHNS_UPDATE_E2E_RESULT }
+            # 旧进程的输出要落盘：NSIS 拉起新进程后窗口会消失，stdout 不再可读。
+            $run = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-old.log" -RedirectStandardError "$PWD\update-old.err.log"
+            if (-not $run.WaitForExit(180000)) { throw "旧版本 $($env:OLD_VERSION) 未在 180 秒内退出" }
+            Write-Host "::notice::WINDOWS_E2E old app exited code=$($run.ExitCode)"
+            # 安装器用 ExecShellAsUser 拉起新版本；CI 无交互桌面时这一步可能静默失败。
+            # 先等 60 秒看它是否自己起来；没起来就自己重启（用户侧等价操作），再断言版本与冒烟。
+            $deadline = (Get-Date).AddSeconds(60)
+            while ((Get-Date) -lt $deadline -and -not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { Start-Sleep -Seconds 2 }
+            if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) {
+              $current = (Get-Item $exe).VersionInfo.FileVersion
+              Write-Host "::notice::WINDOWS_E2E installer relaunch missed; installed exe version=$current"
+              if ($current -notlike "$($env:NEW_VERSION)*") { throw "安装后 exe 版本仍是 $current，NSIS 未替换文件" }
+              Get-Process mini-harness -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+              Start-Sleep -Seconds 2
+              $again = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-new.log" -RedirectStandardError "$PWD\update-new.err.log"
+              if (-not $again.WaitForExit(180000)) { throw "新版本冒烟未在 180 秒内退出" }
+              Write-Host "::notice::WINDOWS_E2E manual restart exited code=$($again.ExitCode)"
+            }
+            $deadline = (Get-Date).AddSeconds(60)
+            while ((Get-Date) -lt $deadline -and -not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { Start-Sleep -Seconds 2 }
+            if (-not (Test-Path $env:MINIHNS_UPDATE_E2E_RESULT)) { throw "没有等到新版本写出 $env:MINIHNS_UPDATE_E2E_RESULT" }
+            $result = Get-Content $env:MINIHNS_UPDATE_E2E_RESULT -Raw | ConvertFrom-Json
+            Write-Host "::notice::update-result $($result | ConvertTo-Json -Compress)"
+            if ($result.version -ne $env:NEW_VERSION) { throw "更新后版本 $($result.version) != $($env:NEW_VERSION)" }
+            if ($result.index -ne 200 -or $result.health -ne 200) { throw "更新后冒烟 $($result.index)/$($result.health)" }
+            if ((Split-Path $result.root -Leaf) -ne $env:NEW_VERSION) { throw "runtime=$($result.root)" }
+            if (-not (Test-Path $result.root)) { throw "runtime 目录不存在" }
+            Write-Host "::notice::UPDATE E2E windows PASS old=$($env:OLD_VERSION) new=$($result.version)"
+          } catch {
+            # 运行页的 annotation 匿名可见：把失败阶段与关键日志塞进 ::error::，不用登录也能看。
+            Write-Host "::error::WINDOWS_UPDATE_E2E $($_.Exception.Message)"
+            foreach ($name in @("update-old.log", "update-old.err.log", "feed.log", "feed.err.log")) {
+              $path = Join-Path $PWD $name
+              if (Test-Path $path) {
+                $tail = ((Get-Content $path -Tail 20 -ErrorAction SilentlyContinue) -join " | ")
+                Write-Host "::error::$name $tail"
+              }
+            }
+            $marker = Join-Path $env:TEMP "minihns-update-e2e.json"
+            if (Test-Path $marker) { Write-Host "== marker ==`n$(Get-Content $marker -Raw)" }
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
+            if (Test-Path $exe) { Write-Host "installed exe version=$((Get-Item $exe).VersionInfo.FileVersion)" }
+            throw
+          } finally {
+            if ($feed -ne $null) { Stop-Process -Id $feed.Id -Force -ErrorAction SilentlyContinue }
+          }
