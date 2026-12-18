@@ -231,13 +231,15 @@ describe("planSessionBody", () => {
     });
     expect(plan.body.sandbox).toBe("workspace-write");
     expect(plan.body.approval).toBe("ask");
-    expect(plan.fallbackReason).not.toBeNull();
+    // 文案要指名缺的那个开关，不能只说「服务端未开放」。
+    expect(plan.fallbackReason).toContain("--allow-auto-approval");
+    expect(plan.fallbackReason).not.toContain("--allow-danger-full-access");
   });
 
   it("capabilities 为 null 时完全访问同样回落", () => {
     const plan = planSessionBody(workspace({ defaults: { preset: "full" } }), settings, null);
     expect(plan.body.sandbox).toBe("workspace-write");
-    expect(plan.fallbackReason).not.toBeNull();
+    expect(plan.fallbackReason).toContain("尚未读到");
   });
 
   it("window / reserve 取工作区 → 选中档案 → 全局默认", () => {

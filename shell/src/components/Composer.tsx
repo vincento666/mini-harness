@@ -18,7 +18,12 @@ import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { sessionProgress } from "../core/phases";
 import { providerVision } from "../core/provider-presets";
 import { currentSelection } from "../core/session-view";
-import { normalizePath, PRESET_AXES, type Preset } from "../core/workspaces";
+import {
+  fullAccessUnavailableReason,
+  normalizePath,
+  PRESET_AXES,
+  type Preset,
+} from "../core/workspaces";
 import { desktopBridge } from "../runtime/desktop";
 import { useAppStore } from "../stores/app";
 import Dialog from "./Dialog";
@@ -32,8 +37,6 @@ const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
   { mode: "standard", icon: "edit" },
   { mode: "full", icon: "unlock" },
 ];
-
-const FULL_REASON = "完全访问未开放，需要服务端开启相应权限";
 
 /** 工作区 chip 的文字：优先用分组标题，没有标题就用目录名。 */
 function baseNameOf(path: string): string {
@@ -260,9 +263,7 @@ export default function Composer() {
     shownPermission?.sandbox ?? null,
     shownPermission?.approval ?? null,
   );
-  const fullAllowed =
-    health?.capabilities?.allow_danger_full_access === true &&
-    health?.capabilities?.allow_auto_approval === true;
+  const fullReason = fullAccessUnavailableReason(health?.capabilities ?? null);
   const permissionLocked = replay.active || readonly;
 
   async function pickPermission(mode: Preset) {
@@ -1141,7 +1142,7 @@ export default function Composer() {
             </div>
             {PERMISSION_OPTIONS.map((option) => {
               const active = option.mode === permissionMode;
-              const blocked = option.mode === "full" && !fullAllowed;
+              const blocked = option.mode === "full" && fullReason !== null;
               return (
                 <button
                   key={option.mode}
@@ -1151,7 +1152,7 @@ export default function Composer() {
                   data-mode={option.mode}
                   data-active={active}
                   disabled={blocked}
-                  title={blocked ? FULL_REASON : undefined}
+                  title={blocked ? (fullReason ?? undefined) : undefined}
                   className={`menu-item${active ? " selected" : ""}`}
                   onClick={() => void pickPermission(option.mode)}
                 >
@@ -1164,9 +1165,9 @@ export default function Composer() {
                 </button>
               );
             })}
-            {fullAllowed ? null : (
+            {fullReason === null ? null : (
               <p data-testid="permission-full-reason" className="menu-note">
-                {FULL_REASON}
+                {fullReason}
               </p>
             )}
           </Popover>

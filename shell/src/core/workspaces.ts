@@ -107,7 +107,20 @@ export interface SessionBodyPlan {
   fallbackReason: string | null;
 }
 
-const FALLBACK_REASON = "完全访问未开放，需要服务端开启相应权限";
+/**
+ * 「完全访问」不可用的准确原因：点名缺哪个启动开关，没读到 capabilities 时单独说。
+ * 返回 null 表示能力位已双开、可选。
+ */
+export function fullAccessUnavailableReason(
+  capabilities: PlanCapabilities | null,
+): string | null {
+  if (capabilities === null) return "完全访问未开放：尚未读到宿主的 capabilities";
+  const missing: string[] = [];
+  if (!capabilities.allow_danger_full_access) missing.push("--allow-danger-full-access");
+  if (!capabilities.allow_auto_approval) missing.push("--allow-auto-approval");
+  if (missing.length === 0) return null;
+  return `完全访问未开放：宿主启动时缺少 ${missing.join(" 与 ")}`;
+}
 
 function firstText(...values: Array<string | undefined>): string | undefined {
   for (const value of values) {
@@ -137,11 +150,8 @@ export function planSessionBody(
   const profile =
     settings.profiles.find((item) => item.name === overrides?.profile) ?? settings.profiles[0];
   const preset = overrides?.preset ?? settings.defaults.preset;
-  const fullAllowed =
-    capabilities !== null &&
-    capabilities.allow_danger_full_access &&
-    capabilities.allow_auto_approval;
-  const fallbackReason = preset === "full" && !fullAllowed ? FALLBACK_REASON : null;
+  const fallbackReason =
+    preset === "full" ? fullAccessUnavailableReason(capabilities) : null;
   const axes = PRESET_AXES[fallbackReason === null ? preset : "standard"];
 
   const body: SessionBody = { sandbox: axes.sandbox, approval: axes.approval };
