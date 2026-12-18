@@ -12,10 +12,12 @@ import pytest
 
 import mini_harness.cli.schedules as schedules_module
 from mini_harness.cli.schedules import (
+    permissions_of,
     run_task,
+    task_from_body,
 )
 from mini_harness.events import read_events
-from mini_harness.schedule.model import ScheduledTask
+from mini_harness.schedule.model import Permissions, ScheduledTask
 from mini_harness.schedule.runtime import RunResult
 from mini_harness.session.assembly import AssemblyRequest, Failure
 from mini_harness.session.host import SESSION_ENDED, HostState, create_session
@@ -136,6 +138,118 @@ class TestRunTaskProvider:
         result = await run_task(state, ENVIRON, task)
         assert result.result == "failure"
         assert result.reason == "CONTEXT_WINDOW_EXCEEDED"
+
+
+class TestTaskFromBody:
+    def test_happy_path(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        task = task_from_body(state, ENVIRON, body_at(tmp_path))
+        assert not isinstance(task, Failure)
+        assert task.kind == "cron" and task.expression == "0 9 * * *"
+        assert task.permissions == Permissions()
+        assert task.enabled is True
+        assert task.last_slot is not None
+        assert task.id != ""
+
+    def test_not_enabled_at_creation(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        task = task_from_body(state, ENVIRON, body_at(tmp_path, enabled=False))
+        assert not isinstance(task, Failure)
+        assert task.enabled is False
+
+    @pytest.mark.parametrize(
+        ("overrides", "needle"),
+        [
+            ({"name": "  "}, "name 不能为空"),
+            ({"expression": "bad"}, "cron 要五个字段"),
+            ({"timezone": "Mars/Olympus"}, "不认识的时区"),
+            ({"workspace": "relative"}, "绝对路径"),
+            ({"workspace": "/definitely/not/here"}, "不存在"),
+            ({"kind": "heartbeat"}, "不认识的表达式类型"),
+        ],
+    )
+    def test_rejects_bad_values(
+        self, tmp_path: Path, overrides: dict[str, object], needle: str
+    ) -> None:
+        state = state_at(tmp_path)
+        result = task_from_body(state, ENVIRON, body_at(tmp_path, **overrides))
+        assert isinstance(result, Failure)
+        assert needle in result.detail
+
+    def test_rejects_unknown_field(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = task_from_body(state, ENVIRON, body_at(tmp_path, cwd="/tmp"))
+        assert isinstance(result, Failure)
+        assert "cwd" in result.detail
+
+    def test_danger_needs_host_flag(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = task_from_body(
+            state, ENVIRON, body_at(tmp_path, permissions={"danger_full_access": True})
+        )
+        assert isinstance(result, Failure)
+        assert "--allow-danger-full-access" in result.detail
+
+    def test_auto_approval_needs_host_flag(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = task_from_body(
+            state, ENVIRON, body_at(tmp_path, permissions={"auto_approval": True})
+        )
+        assert isinstance(result, Failure)
+        assert "--allow-auto-approval" in result.detail
+
+    def test_network_is_explicit(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        task = task_from_body(state, ENVIRON, body_at(tmp_path, permissions={"network": True}))
+        assert not isinstance(task, Failure)
+        assert task.permissions.network is True
+
+
+class TestTaskValidationEdges:
+    def test_missing_field(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        body = body_at(tmp_path)
+        body.pop("prompt")
+        result = task_from_body(state, ENVIRON, body)
+        assert isinstance(result, Failure)
+        assert "缺少字段：prompt" in result.detail
+
+    def test_non_string_field(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = task_from_body(state, ENVIRON, body_at(tmp_path, name=5))
+        assert isinstance(result, Failure)
+        assert "name 必须是字符串" in result.detail
+
+    def test_non_bool_enabled(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        result = task_from_body(state, ENVIRON, body_at(tmp_path, enabled="yes"))
+        assert isinstance(result, Failure)
+        assert "enabled 必须是布尔值" in result.detail
+
+    def test_fixed_workspace_must_match(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        state.fixed_workspace = tmp_path / "fixed"
+        result = task_from_body(state, ENVIRON, body_at(tmp_path))
+        assert isinstance(result, Failure)
+        assert "启动期固定" in result.detail
+
+    def test_provider_without_model_is_rejected(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        environ = providers_at(tmp_path, model="")
+        result = task_from_body(state, environ, body_at(tmp_path, provider_id="p1"))
+        assert isinstance(result, Failure)
+        assert "还没有默认模型" in result.detail
+
+    def test_permissions_shape(self, tmp_path: Path) -> None:
+        state = state_at(tmp_path)
+        for value, needle in (
+            ([], "permissions 必须是对象"),
+            ({"read_only": True}, "不认识的键"),
+            ({"network": "yes"}, "必须是布尔值"),
+        ):
+            result = permissions_of(value, state)
+            assert isinstance(result, Failure)
+            assert needle in result.detail
 
 
 def providers_at(
