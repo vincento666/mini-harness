@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { normalizePath, type Preset } from "../core/workspaces";
+import { desktopBridge } from "../runtime/desktop";
 import { useAppStore } from "../stores/app";
 
 const PRESETS: Array<[Preset, string]> = [
@@ -23,6 +24,8 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
   const [preset, setPreset] = useState<Preset>("standard");
   const [profile, setProfile] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** 桌面壳才有原生目录选择器；浏览器里保留手填。 */
+  const picker = desktopBridge();
 
   const known = [
     ...new Set(workspaces.map((item) => normalizePath(item.path) ?? item.path)),
@@ -76,14 +79,30 @@ export default function NewWorkspacePanel({ onCreated }: Props) {
       ) : null}
 
       <label className="block space-y-1">
-        <span className="text-xs text-fg-secondary">绝对路径</span>
-        <input
-          data-testid="new-workspace-path"
-          className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-xs"
-          value={path}
-          placeholder="/path/to/project"
-          onChange={(event) => setPath(event.target.value)}
-        />
+        <span className="text-xs text-fg-secondary">项目目录</span>
+        <div className="flex gap-1">
+          <input
+            data-testid="new-workspace-path"
+            className="min-w-0 flex-1 rounded border border-line-strong bg-surface px-2 py-1 text-xs"
+            value={path}
+            placeholder="/path/to/project"
+            onChange={(event) => setPath(event.target.value)}
+          />
+          {picker === null ? null : (
+            <button
+              data-testid="new-workspace-pick"
+              type="button"
+              className="shrink-0 rounded border border-line-strong px-2 py-1 text-xs text-fg-secondary hover:text-fg"
+              onClick={() => {
+                void picker.pickDirectory().then((picked) => {
+                  if (picked !== null) setPath(picked);
+                });
+              }}
+            >
+              选择目录…
+            </button>
+          )}
+        </div>
       </label>
       <label className="block space-y-1">
         <span className="text-xs text-fg-secondary">标题</span>

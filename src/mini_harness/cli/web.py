@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import hmac
 import os
+import re
 import signal
 import socket
 import sys
@@ -29,6 +30,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 
+from mini_harness.attachments import MAX_ATTACHMENT_BYTES
 from mini_harness.cli.host import (
     AUTH_FAILURE_RATE_LIMIT,
     MIN_TOKEN_LENGTH,
@@ -95,6 +97,8 @@ _RESPONSE_STRIP = frozenset(
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=None, write=None, pool=None)
 # 「变更类」= 会改服务端状态的请求；GET/HEAD/OPTIONS 不计入限流（与 host 同一份词表）。
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+# 附件上传是唯一放行到内核 20 MiB 契约的路由；其余反代面仍在 1 MiB 处 fail-closed（P1-1）。
+_ATTACHMENT_UPLOAD = re.compile(r"/sessions/[^/]+/attachments\Z")
 
 # 静态 UI：路径表与扩展名白名单与 `host-api` 静态节同形（控制面不复用 host 的私有常量，
 # 也不改 host 一行代码）。
@@ -236,6 +240,31 @@ def _has_traversal(raw_path: str) -> bool:
     return any(segment == ".." for segment in unquote(raw_path).split("/"))
 
 
+def _body_limit(method: str, remainder: str) -> int:
+    """附件上传按内核契约放行 20 MiB；其余反代面保持 1 MiB。"""
+    if method == "POST" and _ATTACHMENT_UPLOAD.fullmatch(remainder):
+        return MAX_ATTACHMENT_BYTES
+    return REQUEST_BODY_LIMIT
+
+
+def _too_large(limit: int) -> JSONResponse:
+    return _error(413, "PAYLOAD_TOO_LARGE", f"请求体超过 {limit // (1024 * 1024)} MiB")
+
+
+class _BodyTooLarge(Exception):
+    """流式转发途中越过上限：中止上游请求，客户端拿 413，不落任何半截正文。"""
+
+
+async def _metered_body(request: Request, limit: int) -> AsyncIterator[bytes]:
+    """边转发边计数：超过上限立刻抛错，不把整段正文读进内存再比对。"""
+    seen = 0
+    async for chunk in request.stream():
+        seen += len(chunk)
+        if seen > limit:
+            raise _BodyTooLarge
+        yield chunk
+
+
 def _is_static_path(path: str) -> bool:
     if path in _STATIC_FILES:
         return True
@@ -338,9 +367,17 @@ def create_app(
         if _has_traversal(raw_path):
             return _finish(_error(400, "INVALID_ARGUMENT", "路径不能被反代"), origin)
         remainder = raw_path[len(API_PREFIX) :]
-        body = await request.body()
-        if len(body) > REQUEST_BODY_LIMIT:
-            return _finish(_error(413, "PAYLOAD_TOO_LARGE", "请求体超过 1 MiB"), origin)
+        limit = _body_limit(request.method, remainder)
+        content: bytes | AsyncIterator[bytes]
+        if limit == REQUEST_BODY_LIMIT:
+            content = await request.body()
+            if len(content) > limit:
+                return _finish(_too_large(limit), origin)
+        else:
+            declared = request.headers.get("content-length")
+            if declared is not None and declared.isdigit() and int(declared) > limit:
+                return _finish(_too_large(limit), origin)
+            content = _metered_body(request, limit)
         headers = {
             key: value
             for key, value in request.headers.items()
@@ -352,8 +389,10 @@ def create_app(
         url = f"{upstream}{remainder}" + (f"?{query}" if query else "")
         client: httpx.AsyncClient = request.app.state.client
         try:
-            outgoing = client.build_request(request.method, url, headers=headers, content=body)
+            outgoing = client.build_request(request.method, url, headers=headers, content=content)
             upstream_response = await client.send(outgoing, stream=True)
+        except _BodyTooLarge:
+            return _finish(_too_large(limit), origin)
         except httpx.TransportError as error:
             return _finish(_error(502, "UPSTREAM_UNAVAILABLE", f"上游不可达：{error}"), origin)
         response_headers = {
