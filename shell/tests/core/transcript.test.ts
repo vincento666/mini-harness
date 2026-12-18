@@ -39,14 +39,26 @@ describe("transcript", () => {
         startedAt: "2026-12-10T00:00:00Z",
         endedAt: "2026-12-10T00:00:00Z",
         steps: 0,
-        toolCalls: 0,
         counts: {},
-        stats: { editedPaths: [], readFiles: 0, commands: 0 },
+        files: [],
         liveCategory: null,
+        blocked: false,
+        stopReason: null,
       },
-      { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false },
-      { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false },
+      { kind: "message", role: "user", text: "你好", seq: 1, interrupted: false, ts: "2026-12-10T00:00:00Z" },
+      { kind: "message", role: "assistant", text: "在", seq: 2, interrupted: false, ts: "2026-12-10T00:00:00Z" },
     ]);
+  });
+
+  it("用户消息带落盘时间，快照行没有时间", () => {
+    seq = 0;
+    const rows = transcript([
+      record("turn/start", { turn_id: "t1" }),
+      record("user/message", { content: "你好", source: { kind: "user" } }),
+    ]);
+    const user = rows.find((row) => row.kind === "message");
+    expect(user?.kind === "message" ? user.ts : null).toBe("2026-12-10T00:00:00Z");
+    expect(snapshotRows([{ role: "user", content: "嗨" }])[0]).toMatchObject({ ts: null });
   });
 
   it("过滤 workspace-instructions / skill-catalog 注入消息", () => {
@@ -59,7 +71,7 @@ describe("transcript", () => {
     ]);
 
     expect(rows.filter((row) => row.kind === "message")).toEqual([
-      { kind: "message", role: "user", text: "真人", seq: 3, interrupted: false },
+      { kind: "message", role: "user", text: "真人", seq: 3, interrupted: false, ts: "2026-12-10T00:00:00Z" },
     ]);
   });
 
@@ -93,6 +105,7 @@ describe("transcript", () => {
       text: "半截",
       seq: 2,
       interrupted: true,
+      ts: "2026-12-10T00:00:00Z",
     });
     expect(rows.filter((row) => row.kind === "turn-group")).toEqual([
       expect.objectContaining({ turn: 1, seq: 0, running: false }),
@@ -116,9 +129,8 @@ describe("transcript", () => {
       kind: "turn-group",
       running: true,
       steps: 1,
-      toolCalls: 4,
       counts: { write: 2, read: 1, commands: 1 },
-      stats: { editedPaths: ["a.ts"], readFiles: 1, commands: 1 },
+      files: ["a.ts"],
       liveCategory: "commands",
     });
 
@@ -132,9 +144,40 @@ describe("transcript", () => {
       kind: "turn-group",
       running: false,
       steps: 3,
-      toolCalls: 9,
       liveCategory: null,
       endedAt: "2026-12-10T00:00:00Z",
+    });
+  });
+
+  it("step/start 不再投影成画布行：工具行仍按事件流平铺", () => {
+    seq = 0;
+    const live = transcript([
+      record("turn/start", { turn_id: "t1" }),
+      record("step/start", { step_id: "s1" }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "read", arguments: { path: "a.ts" } }),
+      record("step/end", { step_id: "s1", stop_reason: "TOOL_CALLS" }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c2", name: "bash", arguments: { command: "ls" } }),
+    ]);
+
+    expect(live.map((row) => row.kind)).toEqual(["turn-group", "tool", "tool"]);
+  });
+
+  it("轮统计只有一套口径：steps、counts 与去重后的 files", () => {
+    seq = 0;
+    const rows = transcript([
+      record("turn/start", { turn_id: "t1" }),
+      record("model/request", { step_id: "s1" }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c1", name: "read", arguments: { path: "a.ts" } }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c2", name: "write", arguments: { file_path: "notes.md" } }),
+      record("tool/call", { step_id: "s1", tool_call_id: "c3", name: "edit", arguments: { file_path: "notes.md" } }),
+      record("model/request", { step_id: "s2" }),
+      record("turn/end", { turn_id: "t1", steps: 2 }),
+    ]);
+    const turn = rows.find((row) => row.kind === "turn-group");
+    expect(turn).toMatchObject({
+      steps: 2,
+      counts: { read: 1, write: 1, edit: 1 },
+      files: ["notes.md"],
     });
   });
 
@@ -161,8 +204,8 @@ describe("transcript", () => {
         { role: "user", content: "" },
       ]),
     ).toEqual([
-      { kind: "message", role: "user", text: "问", seq: null, interrupted: false },
-      { kind: "message", role: "assistant", text: "答", seq: null, interrupted: false },
+      { kind: "message", role: "user", text: "问", seq: null, interrupted: false, ts: null },
+      { kind: "message", role: "assistant", text: "答", seq: null, interrupted: false, ts: null },
     ]);
   });
 
