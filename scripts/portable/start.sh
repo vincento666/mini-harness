@@ -127,8 +127,11 @@ rm -f "$RUN_DIR/web.pid" "$RUN_DIR/host.pid"
 : >"$RUN_DIR/host.log"
 : >"$RUN_DIR/web.log"
 
+# 内核支持「完全访问」（danger-full-access + auto）；桌面壳的权限菜单要靠
+# /health.capabilities 事前判断，所以这里必须如实下发两个服务器级许可。
 MINIHNS_HOST_TOKEN="$HOST_TOKEN" nohup "$PYTHON_BIN" -m mini_harness.cli.main host \
     --http --host "$BIND_HOST" --port "$HOST_PORT" \
+    --allow-danger-full-access --allow-auto-approval \
     --session-dir "$DATA_DIR/sessions" \
     >>"$RUN_DIR/host.log" 2>&1 &
 echo $! >"$RUN_DIR/host.pid"

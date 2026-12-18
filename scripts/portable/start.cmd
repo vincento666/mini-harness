@@ -43,7 +43,7 @@ if exist "%ROOT%\run\web.pid" if exist "%ROOT%\run\host.pid" (
 where pwsh >nul 2>nul && set "PS=pwsh" || set "PS=powershell"
 %PS% -NoProfile -ExecutionPolicy Bypass -Command ^
   "$env:MINIHNS_HOST_TOKEN='%HOST_TOKEN%'; $env:MINIHNS_HOME='%MINIHNS_HOME%';" ^
-  "$p = Start-Process -FilePath '%PYTHON_BIN%' -ArgumentList '-m','mini_harness.cli.main','host','--http','--host','%BIND_HOST%','--port','%MINIHNS_HOST_PORT%','--session-dir','%MINIHNS_HOME%\sessions' -RedirectStandardOutput '%ROOT%\run\host.log' -RedirectStandardError '%ROOT%\run\host.err.log' -WindowStyle Hidden -PassThru;" ^
+  "$p = Start-Process -FilePath '%PYTHON_BIN%' -ArgumentList '-m','mini_harness.cli.main','host','--http','--host','%BIND_HOST%','--port','%MINIHNS_HOST_PORT%','--allow-danger-full-access','--allow-auto-approval','--session-dir','%MINIHNS_HOME%\sessions' -RedirectStandardOutput '%ROOT%\run\host.log' -RedirectStandardError '%ROOT%\run\host.err.log' -WindowStyle Hidden -PassThru;" ^
   "Set-Content -Path '%ROOT%\run\host.pid' -Value $p.Id"
 %PS% -NoProfile -ExecutionPolicy Bypass -Command ^
   "$env:MINIHNS_WEB_TOKEN='%WEB_TOKEN%'; $env:MINIHNS_HOST_TOKEN='%HOST_TOKEN%'; $env:MINIHNS_HOME='%MINIHNS_HOME%';" ^
