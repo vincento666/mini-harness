@@ -98,7 +98,7 @@ test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page,
 
   const turn = page.getByTestId("turn-group").last();
   await expect(turn).toHaveAttribute("data-running", "false", { timeout: 20_000 });
-  await expect(turn).toHaveAttribute("aria-expanded", "false");
+  await expect(turn.getByTestId("turn-title-button")).toHaveAttribute("aria-expanded", "false");
 
   const read = (): Promise<Geometry> =>
     turn.evaluate((element): Geometry => {
@@ -240,12 +240,12 @@ test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page,
   await page.mouse.move(4, 4);
   for (const width of [1440, 1024, 720]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: `${OUT}/align-${width}.png`, fullPage: false });
+    await page.screenshot({ path: `${OUT}/align-${width}.png` });
   }
 
   // 展开后箭头翻上去，标题行本身不多出统计文字。
   await page.setViewportSize({ width: 1440, height: 900 });
-  await turn.click();
+  await turn.getByTestId("turn-title-button").click();
   await expect(turn).toHaveAttribute("data-open", "true");
   const expanded = await read();
   expect(expanded.chevronAngle).toBe(0);

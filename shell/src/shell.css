@@ -1040,16 +1040,26 @@ a {
   background: transparent;
   color: rgb(var(--label-tertiary));
   text-align: left;
+  cursor: default;
+}
+
+/* 唯一可点区域是标题文字本身：图标、箭头与行尾空白都不响应悬停与点击。 */
+.turn-title-button {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.turn-label {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
+.turn-mark,
+.turn-chev {
+  pointer-events: none;
 }
 
 /* 轮次标题承载「相位」：执行中跟着共享时钟扫光（UAT-B3），结束态回到静态副色。 */
@@ -1102,11 +1112,11 @@ a {
   text-align: left;
 }
 
-.turn-head:hover .turn-title {
+.turn-title-button:hover .turn-title {
   color: rgb(var(--label-primary));
 }
 
-.turn-head:focus-visible {
+.turn-title-button:focus-visible {
   outline: 1px solid var(--border-l3);
   outline-offset: 2px;
   border-radius: 4px;
@@ -1126,13 +1136,13 @@ a {
     opacity var(--duration-fast) var(--ease-standard);
 }
 
-/* 最新正在执行的轮次：箭头只在 hover / 键盘焦点时露头；已完成的默认带箭头。 */
+/* 最新正在执行的轮次：箭头只在标题 hover / 键盘焦点时露头；已完成的默认带箭头。 */
 .turn[data-state="running"] .turn-chev {
   opacity: 0;
 }
 
-.turn[data-state="running"] .turn-head:hover .turn-chev,
-.turn[data-state="running"] .turn-head:focus-visible .turn-chev {
+.turn[data-state="running"] .turn-title-button:hover ~ .turn-chev,
+.turn[data-state="running"] .turn-title-button:focus-visible ~ .turn-chev {
   opacity: 1;
 }
 
@@ -3200,7 +3210,6 @@ a {
     animation: none;
   }
 
-  .turn[data-state="running"] .turn-label,
   .step.is-live {
     animation: none;
     --sweep-phase: 100%;

@@ -183,7 +183,9 @@ describe("SessionCanvas", () => {
     expect(rows[0]).toHaveAttribute("data-testid", "message-row");
     expect(rows[1]).toHaveAttribute("data-testid", "turn-group");
     expect(rows[1]).toHaveAttribute("data-running", "false");
-    expect(rows[1].tagName).toBe("BUTTON");
+    // 行容器不可点；可点的是包着标题文字的那个按钮。
+    expect(rows[1].tagName).toBe("DIV");
+    expect(rows[1].querySelector("button")).toBe(screen.getByTestId("turn-title-button"));
     expect(screen.getByTestId("turn-group-title")).toHaveTextContent("已执行命令");
     expect(screen.getAllByTestId("message-row")).toHaveLength(2);
     expect(screen.queryByTestId("tool-row")).toBeNull();
@@ -240,11 +242,11 @@ describe("SessionCanvas", () => {
 
   it("展开轮标题后过程行回来，工具卡自身折叠独立", () => {
     mount(round());
-    const toggle = () => fireEvent.click(screen.getByTestId("turn-group"));
+    const toggle = () => fireEvent.click(screen.getByTestId("turn-title-button"));
 
     toggle();
 
-    expect(screen.getByTestId("turn-group")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("turn-title-button")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("tool-row")).toHaveTextContent("bash");
     expect(screen.getByTestId("reasoning-row")).toHaveTextContent("想");
     expect(screen.getByTestId("fence-card")).toBeInTheDocument();
@@ -338,7 +340,7 @@ describe("SessionCanvas", () => {
       },
     });
     mount(round());
-    fireEvent.click(screen.getByTestId("turn-group"));
+    fireEvent.click(screen.getByTestId("turn-title-button"));
 
     // 调试码用中性对调配色，两主题都保持高对比（语义 token `fg` 两主题都等于 n-100）。
     expect(screen.getByTestId("fence-code")).toHaveTextContent("WRITE_WITHOUT_READ");

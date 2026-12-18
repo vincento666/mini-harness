@@ -80,15 +80,17 @@ afterEach(() => {
 });
 
 describe("TurnGroup 标题行", () => {
-  it("标题行只有一个可点区域，箭头与标题同在左侧，行尾没有状态词或统计", () => {
+  it("标题行只有文字可点，箭头与标题同在左侧，行尾没有状态词或统计", () => {
     const view = group({ running: false, endedAt: "2026-12-10T00:00:07Z", counts: { commands: 1 } });
     render(<Harness view={view} phase={null} nowMs={0} />);
 
     const head = screen.getByTestId("turn-group");
-    expect(head.tagName).toBe("BUTTON");
-    // 标题行只有一个可点区域：没有嵌套按钮，也没有行尾的第二个可点元素。
-    expect(head.querySelectorAll("button")).toHaveLength(0);
-    expect(head).toHaveAttribute("aria-expanded", "false");
+    // 行容器本身不再可点：唯一可点区域是包着标题文字的那个按钮。
+    expect(head.tagName).toBe("DIV");
+    expect(head.querySelectorAll("button")).toHaveLength(1);
+    const toggle = screen.getByTestId("turn-title-button");
+    expect(toggle.tagName).toBe("BUTTON");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
     // 行尾不再挂时长、token/s、次数或「已完成」。
     expect(head.textContent).toBe("已执行命令");
     expect(screen.queryByTestId("turn-phase")).toBeNull();
@@ -99,7 +101,24 @@ describe("TurnGroup 标题行", () => {
     expect(head.lastElementChild).toBe(chev);
   });
 
-  it("展开后才露本轮统计与回合速率，收起态仍只有标题", () => {
+  it("点图标、箭头或行尾空白都不切换，只有点标题文字才切换", () => {
+    const view = group({ running: false, endedAt: "2026-12-10T00:00:07Z", counts: { commands: 1 } });
+    render(<Harness view={view} phase={null} nowMs={0} />);
+    const head = screen.getByTestId("turn-group");
+    const toggle = screen.getByTestId("turn-title-button");
+
+    fireEvent.click(screen.getByTestId("turn-group-icon"));
+    fireEvent.click(head.querySelector(".turn-chev") as HTMLElement);
+    // 容器自己（行尾空白）也不响应。
+    fireEvent.click(head);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("turn-stats")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("展开后才露本轮统计与回合速率，收起态仍只有标题且没有速率", () => {
     const view = group({
       running: false,
       endedAt: "2026-12-10T00:00:07Z",
@@ -109,10 +128,16 @@ describe("TurnGroup 标题行", () => {
     });
     render(<Harness view={view} phase={null} nowMs={0} rate={24} />);
 
+    const head = screen.getByTestId("turn-group");
+    // 收起态：行尾没有任何速率文字，也没有「轮」这类常量统计。
+    expect(head).not.toHaveTextContent("token/s");
+    expect(head).not.toHaveTextContent("轮");
+    expect(screen.queryByTestId("turn-rate")).toBeNull();
     expect(screen.queryByTestId("turn-stats")).toBeNull();
-    fireEvent.click(screen.getByTestId("turn-group"));
+    fireEvent.click(screen.getByTestId("turn-title-button"));
     const stats = screen.getByTestId("turn-stats");
-    expect(stats).toHaveTextContent("1 轮");
+    // 「1 轮」是常量：不再占一席。
+    expect(stats).not.toHaveTextContent("轮");
     expect(stats).toHaveTextContent("3 步");
     expect(stats).toHaveTextContent("3 次工具调用");
     expect(stats).toHaveTextContent("1 个文件");
@@ -175,13 +200,13 @@ describe("TurnGroup 标题行", () => {
   it("Esc 收起并回焦到标题按钮", () => {
     const view = group({ running: false, endedAt: "2026-12-10T00:00:07Z", counts: { commands: 1 } });
     render(<Harness view={view} phase={null} nowMs={0} />);
-    const head = screen.getByTestId("turn-group");
-    fireEvent.click(head);
-    expect(head).toHaveAttribute("aria-expanded", "true");
+    const toggle = screen.getByTestId("turn-title-button");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
 
     fireEvent.keyDown(screen.getByTestId("turn-block"), { key: "Escape" });
-    expect(head).toHaveAttribute("aria-expanded", "false");
-    expect(document.activeElement).toBe(head);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(toggle);
   });
 
   it("展开后过程行进入 region，收起后离开 DOM；子行自身折叠独立", () => {
@@ -193,9 +218,9 @@ describe("TurnGroup 标题行", () => {
     );
 
     expect(screen.queryByTestId("tool-row")).toBeNull();
-    fireEvent.click(screen.getByTestId("turn-group"));
+    fireEvent.click(screen.getByTestId("turn-title-button"));
     const region = screen.getByRole("region");
-    expect(region.id).toBe(screen.getByTestId("turn-group").getAttribute("aria-controls"));
+    expect(region.id).toBe(screen.getByTestId("turn-title-button").getAttribute("aria-controls"));
     expect(screen.getByTestId("tool-row")).toHaveAttribute("data-expanded", "false");
 
     fireEvent.click(screen.getByTestId("tool-row").querySelector("button[aria-expanded]") as HTMLButtonElement);
@@ -203,6 +228,6 @@ describe("TurnGroup 标题行", () => {
     fireEvent.keyDown(screen.getByTestId("tool-row").querySelector("button[aria-expanded]") as HTMLButtonElement, {
       key: "Escape",
     });
-    expect(screen.getByTestId("turn-group")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("turn-title-button")).toHaveAttribute("aria-expanded", "true");
   });
 });

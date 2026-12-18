@@ -285,8 +285,8 @@ describe("画布折叠", () => {
     });
     render(<SessionCanvas />);
     expect(screen.queryByTestId("tool-row")).toBeNull();
-    // 轮标题默认收起；直接点它本身（唯一的可点区域）。
-    const head = screen.getByTestId("turn-group");
+    // 轮标题默认收起；直接点标题文字本身（唯一的可点区域）。
+    const head = screen.getByTestId("turn-title-button");
     expect(head.tagName).toBe("BUTTON");
     act(() => {
       fireEvent.click(head);

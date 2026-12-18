@@ -107,20 +107,21 @@ test("轮标题默认折叠：点开后过程行直接出现，没有 step 层",
   await expect(turn).toHaveCount(1);
   await expect(turn).toHaveAttribute("data-running", "false");
   await expect(turn).toHaveAttribute("data-open", "false");
-  await expect(turn).toHaveAttribute("aria-expanded", "false");
-  // 标题是事件语义；按钮里只有标题与箭头，没有用时/速率/次数。
+  await expect(turn.getByTestId("turn-title-button")).toHaveAttribute("aria-expanded", "false");
+  // 标题是事件语义；行里只有标题文字、图标与箭头，没有用时/速率/次数。
   await expect(page.getByTestId("turn-group-title")).toHaveText("已读取文件");
   await expect(page.getByTestId("turn-group-icon")).toHaveAttribute("data-icon", "file");
   await expect(turn).toHaveText("已读取文件");
-  // 唯一 disclosure：按钮自己就是轮标题行，内部没有第二个可点元素。
-  await expect(turn.locator("button")).toHaveCount(0);
+  // 唯一 disclosure：包着标题文字的那个按钮，图标与箭头都不参与命中。
+  await expect(turn.locator("button")).toHaveCount(1);
+  await expect(turn.getByTestId("turn-title-button").locator("button")).toHaveCount(0);
   const chev = turn.locator(".turn-chev");
   await expect(chev).toBeVisible();
   expect(
     await turn.evaluate((element) => element.lastElementChild?.className ?? ""),
   ).toContain("turn-chev");
-  // 箭头紧跟标题（同一行左侧）；按钮是行内宽度，不铺满整行也不右对齐。
-  // （`.turn` 是纵向 flex，按钮横向被拉伸，所以量箭头而不是按钮右缘。）
+  // 箭头紧跟标题（同一行左侧）；标题按钮是行内宽度，不铺满整行也不右对齐。
+  // （`.turn` 是纵向 flex，行容器横向被拉伸，所以量箭头而不是行容器右缘。）
   const line = await turn.evaluate((element) => {
     const title = element.querySelector<HTMLElement>('[data-testid="turn-group-title"]');
     const arrow = element.querySelector<HTMLElement>(".turn-chev");
@@ -168,15 +169,16 @@ test("轮标题默认折叠：点开后过程行直接出现，没有 step 层",
   const assistant = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
   const messageTop = await assistant.evaluate((element) => (element as HTMLElement).offsetTop);
 
-  await turn.click();
+  await page.getByTestId("turn-title-button").click();
 
   // 展开后过程区出现在标题行**之后**，过程行直接挂在里面。
   await expect(turn).toHaveAttribute("data-open", "true");
-  await expect(turn).toHaveAttribute("aria-expanded", "true");
+  await expect(turn.getByTestId("turn-title-button")).toHaveAttribute("aria-expanded", "true");
   expect(await blockOrder(block)).toEqual(["turn-group", "region"]);
   // 展开态才露本轮统计；收起态只有图标 + 标题 + 箭头。
   const stats = block.getByTestId("turn-stats");
-  await expect(stats).toContainText("1 轮");
+  // 「1 轮」是常量，不再出现；只报步数、工具调用次数与文件数。
+  await expect(stats).not.toContainText("轮");
   await expect(stats).toContainText(/\d+ 步/);
   await expect(stats).toContainText(/\d+ 次工具调用/);
   await expect(stats).toContainText(/\d+ 个文件/);
@@ -201,10 +203,84 @@ test("轮标题默认折叠：点开后过程行直接出现，没有 step 层",
   await expect(page.locator('[role="region"] [data-testid="message-row"]')).toHaveCount(0);
   await expect(page.getByTestId("message-row")).toHaveCount(2);
 
-  await turn.click();
+  await page.getByTestId("turn-title-button").click();
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
   await expect(page.getByTestId("message-row")).toHaveCount(2);
+});
+
+test("轮标题只有文字响应：图标、箭头与行尾空白都不开合，整行没有 hover 背景", async ({
+  page,
+  request,
+}) => {
+  const { sessionId } = await seed(request, "ws-v2-groups-hit", "e2e/fixtures/v1-visual.json");
+  await runTurn(request, sessionId);
+  await open(page, sessionId);
+
+  const turn = page.getByTestId("turn-group");
+  const title = page.getByTestId("turn-group-title");
+  const geometry = await turn.evaluate((element) => {
+    const box = (node: Element | null) => {
+      const rect = node?.getBoundingClientRect();
+      return rect === undefined
+        ? null
+        : {
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+            centerX: rect.left + rect.width / 2,
+            centerY: rect.top + rect.height / 2,
+          };
+    };
+    return {
+      head: box(element),
+      icon: box(element.querySelector('[data-testid="turn-group-icon"]')),
+      chev: box(element.querySelector(".turn-chev")),
+      title: box(element.querySelector('[data-testid="turn-group-title"]')),
+    };
+  });
+  const head = geometry.head;
+  const icon = geometry.icon;
+  const chevron = geometry.chev;
+  const titleBox = geometry.title;
+  expect(head).not.toBeNull();
+  expect(icon).not.toBeNull();
+  expect(chevron).not.toBeNull();
+  expect(titleBox).not.toBeNull();
+  if (head === null || icon === null || chevron === null || titleBox === null) return;
+
+  const style = async () =>
+    computed(turn, ["background-color", "cursor"]);
+  const resting = await style();
+  // 行容器本身不可点：默认光标不是手型，底色透明。
+  expect(resting.cursor).toBe("default");
+  expect(resting["background-color"]).toBe("rgba(0, 0, 0, 0)");
+
+  // 行尾空白：悬停与点击都不开合、不出现 hover 背景。
+  const blankX = head.right - 12;
+  await page.mouse.move(blankX, head.centerY);
+  const hoveredBlank = await style();
+  expect(hoveredBlank["background-color"]).toBe("rgba(0, 0, 0, 0)");
+  await page.mouse.click(blankX, head.centerY);
+  await expect(turn).toHaveAttribute("data-open", "false");
+
+  // 图标：不响应。
+  await page.mouse.move(icon.centerX, icon.centerY);
+  await page.mouse.click(icon.centerX, icon.centerY);
+  await expect(turn).toHaveAttribute("data-open", "false");
+
+  // 箭头：不响应。
+  await page.mouse.move(chevron.centerX, chevron.centerY);
+  await page.mouse.click(chevron.centerX, chevron.centerY);
+  await expect(turn).toHaveAttribute("data-open", "false");
+
+  // 标题文字：悬停升色、点击开合；整行仍没有 hover 背景。
+  await page.mouse.move(titleBox.centerX, titleBox.centerY);
+  expect((await style())["background-color"]).toBe("rgba(0, 0, 0, 0)");
+  expect((await computed(title, ["color"]))["color"]).toBe(await token(page, "--fg"));
+  await page.mouse.click(titleBox.centerX, titleBox.centerY);
+  await expect(turn).toHaveAttribute("data-open", "true");
 });
 
 test("运行中标题只说事件语义，过程行才扫光；减少动效后静止且没有行尾统计", async ({

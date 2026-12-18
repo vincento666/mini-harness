@@ -113,7 +113,7 @@ test("收口前后逐像素比对用的定版截图", async ({ page, request }) 
 
   // 4. 过程行展开（24px 摘要行、无引导线）
   await open(page, tools);
-  await page.getByTestId("turn-group").last().click();
+  await page.getByTestId("turn-title-button").last().click();
   await page.mouse.move(0, 0);
   await page.screenshot({ path: `${OUT}/04-process-row.png` });
 

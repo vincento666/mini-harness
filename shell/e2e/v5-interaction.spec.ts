@@ -91,10 +91,11 @@ test("进行中只留预览行、结束后轮标题折叠，展开后过程行�
     await expect(page.getByTestId(id)).toHaveCount(0);
   }
 
-  // 运行中手动开合轮标题：只影响过程行，正文始终留在画布上。
-  await turn.click();
+  // 运行中手动开合轮标题：只影响过程行，正文始终留在画布上。唯一可点区域是标题文字。
+  const titleToggle = turn.getByTestId("turn-title-button");
+  await titleToggle.click();
   await expect(turn).toHaveAttribute("data-open", "true");
-  await turn.click();
+  await titleToggle.click();
   await expect(turn).toHaveAttribute("data-open", "false");
   await expect(page.locator('[role="region"] [data-testid="message-row"]')).toHaveCount(0);
 
@@ -131,10 +132,10 @@ test("进行中只留预览行、结束后轮标题折叠，展开后过程行�
   await expect(page.getByTestId("file-summary-card")).toContainText("已编辑 1 个文件");
   await shoot(page, "02-done-collapsed");
 
-  // 键盘可达：焦点在轮标题按钮上按 Enter 展开。
-  await turn.focus();
+  // 键盘可达：焦点在轮标题文字按钮上按 Enter 展开。
+  await titleToggle.focus();
   await page.keyboard.press("Enter");
-  await expect(turn).toHaveAttribute("aria-expanded", "true");
+  await expect(titleToggle).toHaveAttribute("aria-expanded", "true");
 
   // 展开后三条过程行按时间顺序直接出现，中间没有 step 层。
   await expect(page.getByTestId("tool-row")).toHaveCount(3);

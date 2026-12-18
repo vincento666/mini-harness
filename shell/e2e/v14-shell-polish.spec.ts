@@ -228,12 +228,13 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   await interaction.screenshot({ path: `${OUT}/c16-header-rate-1440.png` });
 
   // 展开后过程行整块出现；标题行不新增任何统计文字。
-  await turn.click();
+  const titleToggle = turn.getByTestId("turn-title-button");
+  await titleToggle.click();
   await expect(turn).toHaveAttribute("data-open", "true");
   await expect(turn).toHaveText("已读取文件、已写入文件和已编辑文件");
   await expect(page.getByTestId("tool-row")).toHaveCount(3);
   await interaction.screenshot({ path: `${OUT}/c16-header-expanded-1440.png` });
-  await turn.click();
+  await titleToggle.click();
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
 
   // 底部统计整行居中：内容块的中心与 composer 内容区中心对齐。
@@ -411,11 +412,11 @@ test("运行中：轮标题只写当前动作，行尾没有统计，也没有�
   await expect(page.getByText("执行中", { exact: true })).toHaveCount(0);
 
   // 运行态同一口径：手动开合只切过程行，收起后只留一行预览，标题与行尾不多出文字。
-  await turn.click();
+  await turn.getByTestId("turn-title-button").click();
   await expect(turn).toHaveAttribute("data-open", "true");
   await expect(page.getByTestId("tool-row")).toHaveCount(1);
   await expect(turn).toHaveText("正在运行命令");
-  await turn.click();
+  await turn.getByTestId("turn-title-button").click();
   await expect(turn).toHaveAttribute("data-open", "false");
   await expect(page.getByTestId("turn-preview")).toHaveCount(1);
   await expect(page.getByTestId("turn-preview").getByTestId("tool-row")).toHaveCount(1);

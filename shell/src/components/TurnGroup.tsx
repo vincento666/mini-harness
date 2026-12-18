@@ -57,8 +57,9 @@ interface TurnGroupProps {
 }
 
 /**
- * 轮标题行：只有一个可点区域（标题 + 箭头），整体左对齐；行尾不放用时、
- * 速率或次数。折叠只作用于过程行，正文与消息由画布同级渲染，不进这里。
+ * 轮标题行：只有一个可点区域——标题文字本身；图标、箭头与行尾空白都不响应
+ * 悬停与点击。行尾不放用时、速率或次数。折叠只作用于过程行，正文与消息由
+ * 画布同级渲染，不进这里。
  */
 export default function TurnGroup({
   view,
@@ -107,17 +108,11 @@ export default function TurnGroup({
       data-state={running ? "running" : "done"}
       onKeyDown={onKeyDown}
     >
-      <button
-        ref={buttonRef}
-        type="button"
+      <div
         data-testid="turn-group"
         data-turn={view.turn}
         data-running={running}
         data-open={open}
-        aria-expanded={open}
-        aria-controls={bodyId}
-        aria-label={open ? "收起本轮过程" : "展开本轮过程"}
-        onClick={onToggle}
         className="turn-head"
       >
         {mark === null ? null : (
@@ -130,13 +125,24 @@ export default function TurnGroup({
             <Icon name={mark} size={16} />
           </span>
         )}
-        <span
-          data-testid="turn-group-title"
-          aria-live={running ? "polite" : undefined}
-          className="turn-title"
+        <button
+          ref={buttonRef}
+          type="button"
+          data-testid="turn-title-button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          aria-label={open ? "收起本轮过程" : "展开本轮过程"}
+          onClick={onToggle}
+          className="turn-title-button"
         >
-          {title}
-        </span>
+          <span
+            data-testid="turn-group-title"
+            aria-live={running ? "polite" : undefined}
+            className="turn-title"
+          >
+            {title}
+          </span>
+        </button>
         <span className="turn-chev" aria-hidden="true">
           <svg
             viewBox="0 0 16 16"
@@ -150,7 +156,7 @@ export default function TurnGroup({
             <path d="m4 6 4 4 4-4" />
           </svg>
         </span>
-      </button>
+      </div>
       {hint === null ? null : (
         <span data-testid="status-hint" className="sr-only text-fg-muted">
           {hint}
@@ -164,8 +170,6 @@ export default function TurnGroup({
       {open ? (
         <div id={bodyId} role="region" className="turn-body">
           <div data-testid="turn-stats" className="turn-stats">
-            <span>1 轮</span>
-            <span aria-hidden="true">·</span>
             <span>{view.steps} 步</span>
             <span aria-hidden="true">·</span>
             <span>{toolCalls} 次工具调用</span>

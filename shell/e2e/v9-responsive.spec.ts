@@ -166,7 +166,7 @@ async function installProbe(page: Page): Promise<void> {
         }
         probe.scrollMoves += 1;
       }
-      const titles = document.querySelectorAll('[data-testid="turn-group"]');
+      const titles = document.querySelectorAll('[data-testid="turn-title-button"]');
       const button = titles[titles.length - 1];
       if (!(button instanceof HTMLElement)) return;
       const before = button.getAttribute("aria-expanded");
