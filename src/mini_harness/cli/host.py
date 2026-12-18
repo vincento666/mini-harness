@@ -53,6 +53,7 @@ from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
 from mini_harness.provider.openai_compat import ModelListFailure, fetch_models
+from mini_harness.schedule.store import MAX_SCHEDULES
 from mini_harness.session.assembly import (
     EXIT_INVALID_ARGUMENT,
     AssemblyRequest,
@@ -411,6 +412,8 @@ def _capabilities(state: HostState) -> dict[str, bool | int]:
         "max_sessions": MAX_SESSIONS,
         "queue_depth": QUEUE_DEPTH,
         "approval_timeout_seconds": int(state.approval_timeout_seconds),
+        # 定时任务支持 = 上限条数；键不存在或不是正整数时壳不显示该入口（ADR-0071）。
+        "schedules": MAX_SCHEDULES,
     }
 
 

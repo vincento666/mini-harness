@@ -1233,6 +1233,7 @@ async def run_turn(
     cancel: asyncio.Event,
     user_message: str | None = None,
     message_source: Mapping[str, Any] | None = None,
+    message_trigger: Mapping[str, Any] | None = None,
     user_attachments: Sequence[Mapping[str, Any]] = (),
     goal_round: GoalRound | None = None,
 ) -> TurnOutcome:
@@ -1276,6 +1277,10 @@ async def run_turn(
             {"kind": "user"} if message_source is None else dict(message_source)
         )
         payload: dict[str, Any] = {"turn_id": turn_id, "content": user_message, "source": source}
+        if message_trigger is not None:
+            # 定时任务触发的这条消息（加法字段）：`{"kind": "schedule", "id": <task_id>}`。
+            # 人在壳里发的消息没有这一项，旧记录缺它仍是合法历史。
+            payload["trigger"] = dict(message_trigger)
         if user_attachments:
             # 只写定位符：字节在旁路存储里，日志里没有 base64、路径或 provider URL。
             payload["attachments"] = [dict(item) for item in user_attachments]
