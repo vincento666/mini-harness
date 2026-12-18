@@ -73,7 +73,7 @@
 
 ### Requirement: 技能包落位到所选层级
 
-导入 SHALL 接受 `user` 与 `project` 两个层级，缺省 SHALL 是 `user`。用户级 SHALL 写到 `$MINIHNS_HOME/skills/<name>`；项目级 SHALL 写到宿主默认 workspace 的 `.mini-harness/skills/<name>`。写盘 SHALL 先落到临时目录再原子替换，失败 MUST NOT 留下半成品。
+导入 SHALL 接受 `user` 与 `project` 两个层级，缺省 SHALL 是 `user`。用户级 SHALL 写到 `$MINIHNS_HOME/skills/<name>`；项目级 SHALL 写到宿主默认 workspace 的 `.mini-harness/skills/<name>`。写盘 SHALL 先把新内容完整落到临时目录、替换前 SHALL 先把同名旧副本备份到同层隐藏容器，最后再替换；失败 MUST NOT 留下半成品，也 MUST NOT 丢已有副本。
 
 #### Scenario: 默认用户级
 
@@ -89,6 +89,11 @@
 
 - **WHEN** 目标目录不可写
 - **THEN** 返回错误，目标位置没有半成品目录
+
+#### Scenario: 目标层不可写时旧副本一个都不丢
+
+- **WHEN** 用户级与项目共享层各有一份同名技能，导入时选「项目级」并要求覆盖，而项目级目标路径建不出来（返回 500）
+- **THEN** 两层的旧副本仍在原位置、内容仍是旧版，`GET /skills` 里该名字的计数仍为 1，且各层根下没有残留的临时目录或备份容器
 
 ### Requirement: 同名冲突与覆盖
 
