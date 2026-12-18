@@ -1132,3 +1132,43 @@ def test_system_prompt_declares_the_code_fence_format() -> None:
     assert "语言标注" in content
     assert "行内反引号" in content
     assert "不要只写一行语言名" in content
+
+
+def test_user_message_attachments_fold_into_the_message() -> None:
+    """`user/message.payload.attachments` 原样挂到 `Message`；正文不变（event-log 规格）。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(
+            1,
+            "user/message",
+            {
+                "turn_id": "s1",
+                "content": "看图",
+                "source": {"kind": "user"},
+                "attachments": [
+                    {"id": "a" * 64, "name": "shot.png", "mime": "image/png", "bytes": 6349}
+                ],
+            },
+        ),
+    ]
+
+    message = fold(events).messages[-1]
+
+    assert message.role == "user"
+    assert message.content == "看图"
+    assert [item.model_dump() for item in message.attachments] == [
+        {"id": "a" * 64, "name": "shot.png", "mime": "image/png", "bytes": 6349}
+    ]
+
+
+def test_old_user_messages_without_attachments_fold_as_empty() -> None:
+    """缺键的旧记录是合法历史：折叠成空表、不报错，`schema_version` 判定不变。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(1, "user/message", {"turn_id": "s1", "content": "旧消息", "source": {"kind": "user"}}),
+    ]
+
+    message = fold(events).messages[-1]
+
+    assert message.content == "旧消息"
+    assert message.attachments == []
