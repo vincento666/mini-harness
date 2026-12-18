@@ -916,6 +916,110 @@ a {
   padding-bottom: 8px;
 }
 
+/* 左侧交互记录时间轴：贴着主会话区左缘的一列刻度，纵向按消息在内容里的相对高度。
+   轨道本身不吃指针事件，只有刻度按钮可点；气泡是纯展示层。 */
+.timeline-rail {
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: min(56vh, 420px);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.timeline-slot {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  transform: translateY(-50%);
+}
+
+.timeline-tick {
+  display: flex;
+  align-items: center;
+  width: 14px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.timeline-tick:focus-visible {
+  outline: 1px solid rgb(var(--label-tertiary));
+  outline-offset: 2px;
+}
+
+/* 三档长度：选中 > hover > 常态；切换走同一个过渡。 */
+.timeline-dash {
+  display: block;
+  width: 5px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgb(var(--label-caption));
+  transition:
+    width var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.timeline-tick:hover .timeline-dash {
+  width: 9px;
+  background: rgb(var(--label-secondary));
+}
+
+.timeline-tick[data-selected="true"] .timeline-dash {
+  width: 13px;
+  background: rgb(var(--label-primary));
+}
+
+/* 预览气泡只在 hover 时出现：时间在左上，用户摘要正常字重，回答摘要弱化。 */
+.timeline-preview {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  width: 232px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--menu-fill);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.32),
+    inset 0 0 0 0.5px var(--border-l2);
+  transform: translateY(-50%);
+  pointer-events: none;
+  animation: fade-in 120ms var(--ease-standard);
+}
+
+.timeline-time {
+  display: block;
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-user {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  color: rgb(var(--label-primary));
+  text-align: left;
+}
+
+.timeline-answer {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  text-align: left;
+}
+
 .msg-row {
   display: flex;
   flex-direction: column;

@@ -11,6 +11,7 @@ import Composer from "./components/Composer";
 import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
 import SessionSidebar from "./components/SessionSidebar";
+import SessionTimeline from "./components/SessionTimeline";
 import SessionTopBar from "./components/SessionTopBar";
 import StartDialog from "./components/StartDialog";
 import TodoDock from "./components/TodoDock";
@@ -83,6 +84,7 @@ export default function App() {
   const watchSessions = useAppStore((state) => state.watchSessions);
   const theme = useAppStore((state) => state.settings.display.theme);
   const rightRailOpen = useAppStore((state) => state.rightRailOpen);
+  const canvasTab = useAppStore((state) => state.canvasTab);
   const toggleRightRail = useAppStore((state) => state.toggleRightRail);
   const scrollRef = useRef<HTMLDivElement>(null);
   /** 门户 composer 的落点：回车发送后新会话的 dock 从这里接手，做一次 FLIP 位移。 */
@@ -546,6 +548,10 @@ export default function App() {
           )}
           </div>
         </div>
+        {/* 交互记录时间轴：只有会话视图有消息行可定位。 */}
+        {currentSessionId !== null && canvasTab === "conversation" ? (
+          <SessionTimeline scrollerRef={scrollRef} />
+        ) : null}
         {currentSessionId === null ? null : <TodoDock />}
         {currentSessionId !== null && !following ? (
           <div data-testid="back-to-bottom-row" className="back-to-latest-row">
