@@ -203,3 +203,88 @@ class TestBusy:
         await scheduler.wait_idle()
 
 
+class TestFailures:
+    async def test_three_failures_pause_the_task(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        runner = FakeRunner(result=RunResult.failure("PROVIDER_ERROR", session_id="s1"))
+        scheduler = scheduler_with(tmp_path, clock, runner)
+        task = task_at(clock)
+        scheduler.add(task)
+        for _ in range(3):
+            await scheduler.tick()
+            await scheduler.wait_idle()
+            clock.advance(days=1)
+        assert runner.calls == 3
+        assert task.consecutive_failures == 3
+        assert task.enabled is False
+        assert task.paused_reason is not None and "连续失败 3 次" in task.paused_reason
+        assert task.paused_reason.endswith("PROVIDER_ERROR")
+        await scheduler.tick()
+        await scheduler.wait_idle()
+        assert runner.calls == 3
+
+    async def test_success_resets_the_counter(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        runner = FakeRunner(result=RunResult.failure("NETWORK_ERROR"))
+        scheduler = scheduler_with(tmp_path, clock, runner)
+        task = task_at(clock)
+        scheduler.add(task)
+        await scheduler.tick()
+        await scheduler.wait_idle()
+        clock.advance(days=1)
+        await scheduler.tick()
+        await scheduler.wait_idle()
+        assert task.consecutive_failures == 2
+        runner.result = None  # 下一次成功
+        clock.advance(days=1)
+        await scheduler.tick()
+        await scheduler.wait_idle()
+        assert task.consecutive_failures == 0
+        assert task.paused_reason is None
+        assert task.enabled is True
+
+    async def test_runner_exception_is_a_failure(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+
+        async def broken(task: ScheduledTask) -> RunResult:
+            raise RuntimeError("boom")
+
+        scheduler = Scheduler(
+            store=ScheduleStore(tmp_path / "schedules.json"), runner=broken, clock=clock
+        )
+        task = task_at(clock)
+        scheduler.add(task)
+        await scheduler.tick()
+        await scheduler.wait_idle()
+        assert task.last_run is not None
+        assert task.last_run.result == "failure"
+        assert task.last_run.reason == "runner_error: RuntimeError"
+
+    async def test_bad_timezone_pauses(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        runner = FakeRunner()
+        scheduler = scheduler_with(tmp_path, clock, runner)
+        task = task_at(clock)
+        task.timezone = "Mars/Olympus"
+        scheduler.add(task)
+        await scheduler.tick()
+        assert task.enabled is False
+        assert task.paused_reason is not None and "Mars/Olympus" in task.paused_reason
+        assert runner.calls == 0
+
+    async def test_enable_resets_pause(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        runner = FakeRunner(result=RunResult.failure("X"))
+        scheduler = scheduler_with(tmp_path, clock, runner)
+        task = task_at(clock)
+        scheduler.add(task)
+        for _ in range(3):
+            await scheduler.tick()
+            await scheduler.wait_idle()
+            clock.advance(days=1)
+        scheduler.set_enabled(task, True)
+        assert task.enabled is True
+        assert task.consecutive_failures == 0
+        assert task.paused_reason is None
+
+
