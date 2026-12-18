@@ -47,12 +47,14 @@ from mini_harness.cli.provider_store import (
     replace_record,
     static_models,
 )
+from mini_harness.cli.schedules import make_scheduler, patch_task, task_from_body, task_view
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
 from mini_harness.provider.openai_compat import ModelListFailure, fetch_models
+from mini_harness.schedule.model import MAX_SCHEDULES
 from mini_harness.session.assembly import (
     EXIT_INVALID_ARGUMENT,
     AssemblyRequest,
@@ -113,6 +115,7 @@ SESSIONS_PATH = "/sessions"
 COMMANDS_PATH = "/commands"
 PROVIDERS_PATH = "/providers"
 SKILLS_PATH = "/skills"
+SCHEDULES_PATH = "/schedules"
 # 技能包导入的上限：压缩包 8 MiB、解压后 4 MiB、最多 200 个文件，防 zip 炸弹与误拖大包。
 SKILL_IMPORT_MAX_BYTES = 8 * 1024 * 1024
 SKILL_IMPORT_MAX_UNCOMPRESSED = 4 * 1024 * 1024
@@ -349,7 +352,7 @@ def _cors_headers(origin: str) -> dict[str, str]:
     return {
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Headers": "Authorization, Content-Type",
-        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
         "Vary": "Origin",
     }
 
@@ -411,6 +414,8 @@ def _capabilities(state: HostState) -> dict[str, bool | int]:
         "max_sessions": MAX_SESSIONS,
         "queue_depth": QUEUE_DEPTH,
         "approval_timeout_seconds": int(state.approval_timeout_seconds),
+        # 定时任务支持 = 上限条数；键不存在或不是正整数时壳不显示该入口（ADR-0071）。
+        "schedules": MAX_SCHEDULES,
     }
 
 
@@ -463,6 +468,10 @@ class HostServer:
         router.add_delete(f"{PROVIDERS_PATH}/{{provider_id}}", self._delete_provider)
         router.add_post(f"{PROVIDERS_PATH}/{{provider_id}}/models", self._provider_models)
         router.add_post(f"{PROVIDERS_PATH}/{{provider_id}}/default", self._set_provider_default)
+        router.add_get(SCHEDULES_PATH, self._list_schedules)
+        router.add_post(SCHEDULES_PATH, self._create_schedule)
+        router.add_patch(f"{SCHEDULES_PATH}/{{task_id}}", self._patch_schedule)
+        router.add_delete(f"{SCHEDULES_PATH}/{{task_id}}", self._delete_schedule)
         router.add_post(SESSIONS_PATH, self._create_session)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}", self._get_session)
         router.add_post(f"{SESSIONS_PATH}/{{session_id}}/messages", self._post_message)
@@ -722,6 +731,59 @@ class HostServer:
                 ]
             }
         )
+
+    def _schedules_unavailable(self) -> web.Response:
+        return _error(503, "SCHEDULES_UNAVAILABLE", "宿主没有装配定时任务调度器")
+
+    async def _list_schedules(self, request: web.Request) -> web.Response:
+        scheduler = self._state.scheduler
+        if scheduler is None:
+            return self._schedules_unavailable()
+        return web.json_response(
+            {"schedules": [task_view(scheduler, task) for task in scheduler.tasks]}
+        )
+
+    async def _create_schedule(self, request: web.Request) -> web.Response:
+        scheduler = self._state.scheduler
+        if scheduler is None:
+            return self._schedules_unavailable()
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        if len(scheduler.tasks) >= MAX_SCHEDULES:
+            return _error(400, "INVALID_ARGUMENT", f"定时任务上限是 {MAX_SCHEDULES} 条")
+        task = task_from_body(self._state, os.environ, body)
+        if isinstance(task, Failure):
+            return _failure_response(task)
+        scheduler.add(task)
+        return web.json_response(task_view(scheduler, task), status=201)
+
+    async def _patch_schedule(self, request: web.Request) -> web.Response:
+        scheduler = self._state.scheduler
+        if scheduler is None:
+            return self._schedules_unavailable()
+        task = scheduler.find(request.match_info["task_id"])
+        if task is None:
+            return _error(404, "SCHEDULE_NOT_FOUND", "没有这条定时任务")
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        failure = patch_task(self._state, os.environ, task, body)
+        if failure is not None:
+            return _failure_response(failure)
+        scheduler.save()
+        return web.json_response(task_view(scheduler, task))
+
+    async def _delete_schedule(self, request: web.Request) -> web.Response:
+        scheduler = self._state.scheduler
+        if scheduler is None:
+            return self._schedules_unavailable()
+        task_id = request.match_info["task_id"]
+        if not scheduler.remove(task_id):
+            return _error(404, "SCHEDULE_NOT_FOUND", "没有这条定时任务")
+        return web.json_response({"id": task_id})
 
     def _skills_workspace(self) -> Path:
         """与装配期同源：宿主默认 workspace，没有就是宿主启动目录。"""
@@ -1566,6 +1628,8 @@ async def _serve_loop(
         fixed_workspace=fixed_workspace,
         approval_timeout_seconds=float(args.approval_timeout),
     )
+    scheduler = make_scheduler(state, os.environ)
+    state.scheduler = scheduler
     server = HostServer(
         host=args.host,
         port=args.port,
@@ -1585,6 +1649,9 @@ async def _serve_loop(
         )
     scheme = "https" if ssl_context is not None else "http"
     sys.stderr.write(f"host 监听 {scheme}://{server.host}:{server.port}\n")
+    if scheduler.load_error is not None:
+        sys.stderr.write(f"定时任务：{scheduler.load_error}\n")
+    await scheduler.start()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     previous = _install_stop_handlers(stop, loop)
@@ -1592,6 +1659,7 @@ async def _serve_loop(
         await stop.wait()
     finally:
         _restore_stop_handlers(previous)
+        await scheduler.stop()
         await server.close()
         await shutdown(state)
     return 0
