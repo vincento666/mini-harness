@@ -48,7 +48,13 @@ describe("StartDialog", () => {
     render(<StartDialog onClose={() => {}} />);
 
     expect(screen.getByTestId("start-dialog")).toBeInTheDocument();
-    expect(screen.getByTestId("provider-preset")).toHaveValue("deepseek");
+    expect(screen.getByTestId("provider-preset-deepseek")).toHaveAttribute("aria-checked", "true");
+    // 预设卡与表单头都用 DeepSeek 品牌 mark，不是系统主题图标。
+    for (const host of ["provider-preset-deepseek", "provider-form-head"]) {
+      const icon = screen.getByTestId(host).querySelector('[data-testid="provider-icon"]');
+      expect(icon).toHaveAttribute("data-brand", "deepseek");
+      expect(icon).toHaveAttribute("data-kind", "brand");
+    }
     expect(screen.getByTestId("provider-token")).toHaveAttribute("type", "password");
     expect(screen.getByTestId("provider-endpoint")).toHaveTextContent("https://api.deepseek.com");
     expect(screen.queryByTestId("provider-model")).toBeNull();
@@ -81,7 +87,7 @@ describe("StartDialog", () => {
     fireEvent.change(screen.getByTestId("provider-token"), { target: { value: "sk-typed" } });
     fireEvent.click(screen.getByTestId("provider-mode-custom"));
 
-    expect(screen.queryByTestId("provider-preset")).toBeNull();
+    expect(screen.queryByTestId("provider-preset-cards")).toBeNull();
     expect(screen.getByTestId("provider-base-url")).toHaveValue("");
     expect(screen.getByTestId("provider-model")).toHaveValue("");
     expect(screen.getByTestId("provider-token")).toHaveValue("");
@@ -115,7 +121,9 @@ describe("StartDialog", () => {
     stubProviderActions(null);
     render(<StartDialog onClose={() => {}} />);
 
-    const options = screen.getByTestId("provider-preset").querySelectorAll("option");
+    const options = screen
+      .getByTestId("provider-preset-cards")
+      .querySelectorAll('[role="radio"]');
     expect(Array.from(options).map((option) => option.textContent)).toEqual([
       "DeepSeek",
       "OpenRouter",
@@ -130,9 +138,7 @@ describe("StartDialog", () => {
     fireEvent.change(screen.getByTestId("provider-token"), {
       target: { value: "sk-draft-typed" },
     });
-    fireEvent.change(screen.getByTestId("provider-preset"), {
-      target: { value: "openrouter" },
-    });
+    fireEvent.click(screen.getByTestId("provider-preset-openrouter"));
 
     expect(screen.getByTestId("provider-token")).toHaveValue("");
     expect(screen.getByTestId("provider-endpoint")).toHaveTextContent("openrouter.ai");
@@ -144,7 +150,7 @@ describe("StartDialog", () => {
 
     // DeepSeek 默认不吃图片；OpenAI / OpenRouter 按视觉处理。
     expect(screen.getByTestId("provider-vision")).not.toBeChecked();
-    fireEvent.change(screen.getByTestId("provider-preset"), { target: { value: "openai" } });
+    fireEvent.click(screen.getByTestId("provider-preset-openai"));
     expect(screen.getByTestId("provider-vision")).toBeChecked();
 
     // 默认值只是建议，人可以改回去。

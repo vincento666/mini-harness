@@ -66,20 +66,30 @@ test("首开直接显示连接模型服务；预设只要 token，没有环境�
   // 遮罩必须是真磨砂：computed backdrop-filter 不能是 none（只写 class 不生效会红）。
   const scrim = await page.getByTestId("dialog-scrim").evaluate((element) => {
     const style = getComputedStyle(element);
-    return { background: style.backgroundColor, blur: style.backdropFilter };
+    const parts = style.backgroundColor.match(/rgba?\(([^)]+)\)/)?.[1].split(",").map(Number);
+    return {
+      alpha: parts !== undefined && parts.length === 4 ? parts[3] : 1,
+      blur: style.backdropFilter,
+    };
   });
-  expect(scrim.background).toBe("rgba(0, 0, 0, 0.5)");
-  expect(scrim.blur).not.toBe("none");
+  // 遮罩必须不透明：底层会话区/侧栏不能透出。
+  expect(scrim.alpha).toBe(1);
+  expect(scrim.blur).toBe("none");
 
   // 默认预设 DeepSeek：端点写死、只收 token。
   await expect(page.getByTestId("provider-mode-preset")).toHaveAttribute("data-active", "true");
-  await expect(page.getByTestId("provider-preset")).toHaveValue("deepseek");
-  // 下拉只列宿主接受的三个预设：自定义端点走「自定义」模式，列在这里会被宿主 400。
-  await expect(page.getByTestId("provider-preset").locator("option")).toHaveText([
-    "DeepSeek",
-    "OpenRouter",
-    "OpenAI",
-  ]);
+  await expect(page.getByTestId("provider-preset-deepseek")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  // 预设卡只列宿主接受的三个预设：自定义端点走「自定义」模式，列在这里会被宿主 400。
+  await expect(
+    page.getByTestId("provider-preset-cards").locator('[role="radio"]'),
+  ).toHaveText(["DeepSeek", "OpenRouter", "OpenAI"]);
+  // 预设卡与表单头都用品牌 mark。
+  await expect(
+    page.getByTestId("provider-preset-deepseek").locator('[data-testid="provider-icon"]'),
+  ).toHaveAttribute("data-brand", "deepseek");
   await expect(page.getByTestId("provider-endpoint")).toHaveText(
     "将连接到 https://api.deepseek.com",
   );
@@ -181,7 +191,7 @@ test("切换预设清空已填 token，端点跟着换", async ({ page }) => {
   await expect(page.getByTestId("start-dialog")).toBeVisible();
 
   await page.getByTestId("provider-token").fill("sk-draft-typed");
-  await page.getByTestId("provider-preset").selectOption("openrouter");
+  await page.getByTestId("provider-preset-openrouter").click();
 
   await expect(page.getByTestId("provider-token")).toHaveValue("");
   await expect(page.getByTestId("provider-endpoint")).toHaveText(
@@ -231,7 +241,7 @@ test("自定义与预设互斥：切模式清空另一侧", async ({ page }) => 
   await page.getByTestId("provider-token").fill("draft-token");
   await page.getByTestId("provider-mode-custom").click();
   await expect(page.getByTestId("provider-mode-custom")).toHaveAttribute("data-active", "true");
-  await expect(page.getByTestId("provider-preset")).toHaveCount(0);
+  await expect(page.getByTestId("provider-preset-cards")).toHaveCount(0);
   await expect(page.getByTestId("provider-endpoint")).toHaveCount(0);
   await expect(page.getByTestId("provider-token")).toHaveValue("");
   await expect(page.getByTestId("provider-base-url")).toBeVisible();

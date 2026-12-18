@@ -1173,6 +1173,21 @@ a {
   color: rgb(var(--warn));
 }
 
+.provider-brand {
+  flex: none;
+}
+
+.provider-monogram {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
 /* 折叠态仍要看见正在跑的那一行：只留最新动作，其余 step 不出 DOM。 */
 .turn-preview {
   padding: 0 0 4px;

@@ -43,6 +43,7 @@ export default function StartDialog({ onClose }: Props) {
 
       <ProviderForm
         submitLabel="保存并开始"
+        presetCards
         onHostToken={needsHostToken ? acceptHostToken : undefined}
         onSkip={onClose}
         onDone={onClose}

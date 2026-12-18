@@ -23,6 +23,7 @@ import { desktopBridge } from "../runtime/desktop";
 import { useAppStore } from "../stores/app";
 import Dialog from "./Dialog";
 import Icon, { type IconName } from "./icons";
+import ProviderIcon from "./ProviderIcon";
 import KapokIcon from "./KapokIcon";
 import Popover from "./Popover";
 import UsageBar from "./UsageBar";
@@ -1216,7 +1217,7 @@ export default function Composer() {
                     void switchModel(option.body);
                   }}
                 >
-                  <Icon name="brain" size={15} />
+                  <ProviderIcon name={option.iconName} preset={option.iconPreset} />
                   <span className="grow">{option.label}</span>
                   <span className="menu-detail">{option.detail}</span>
                   <span className="check">

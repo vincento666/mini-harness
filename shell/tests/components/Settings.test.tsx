@@ -136,12 +136,20 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel />);
 
     expect(screen.getByTestId("provider-row")).toBeInTheDocument();
+    const rowIcon = screen
+      .getByTestId("provider-row")
+      .querySelector('[data-testid="provider-icon"]');
+    expect(rowIcon).toHaveAttribute("data-brand", "deepseek");
+    expect(rowIcon).toHaveAttribute("data-kind", "brand");
     expect(screen.getByTestId("provider-token-state")).toHaveTextContent("已保存密钥");
     expect(screen.queryByTestId("profile-api-key-env")).toBeNull();
     expect(document.querySelectorAll('input[type="password"]')).toHaveLength(0);
     expect(screen.queryByText(/api_key_env/)).toBeNull();
 
     fireEvent.click(screen.getByTestId("provider-edit"));
+    expect(
+      screen.getByTestId("provider-form-head").querySelector('[data-testid="provider-icon"]'),
+    ).toHaveAttribute("data-brand", "deepseek");
     expect(screen.getByTestId("provider-token")).toHaveAttribute("type", "password");
     expect(screen.getByTestId("provider-token")).toHaveAttribute(
       "placeholder",
