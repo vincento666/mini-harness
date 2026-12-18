@@ -1,19 +1,10 @@
-// electron-builder 的自定义 Windows 签名函数（`win.signtoolOptions.sign`）。
-//
-// 为什么必须挂在打包阶段，而不是打完包再签：electron-builder 的 NsisTarget 先
-// `signIf(installerPath)`、再 `createBlockmap(installerPath)`（app-builder-lib
-// 26.17.0 `out/targets/nsis/NsisTarget.js`），`desktop/scripts/build-feed.mjs` 又在打包之后
-// 才按最终字节算 sha512。安装器一旦在 blockmap / latest.yml 生成后再被签名，块索引与 sha512
-// 都会对不上，自动更新必然失败。这个钩子让签名发生在字节定型之前：应用 exe、卸载器、
-// 安装器、portable 逐个签完才进 blockmap 与 feed。
-//
-// 签名走 SignPath 官方 PowerShell 模块（`Submit-SigningRequest -InputArtifactPath ... -WaitForCompletion`，
-// 见 docs/release/signing.md）；token 只从环境变量读，脚本里不出现任何密钥。
+// electron-builder 的自定义 Windows 签名函数（`win.signtoolOptions.sign`），只在 RC / stable 通道启用。
+// 必须挂在打包阶段：NsisTarget 先 `signIf` 再 `createBlockmap`，`build-feed.mjs` 又在打包后按最终字节
+// 算 sha512；先打包再签会让块索引与 sha512 失配，自动更新必失败。凭据只从环境变量读，脚本里不出现密钥。
 const { execFileSync } = require('node:child_process')
 const { copyFileSync, existsSync, rmSync } = require('node:fs')
 const { basename } = require('node:path')
 
-/** 四件齐全才启用；缺任一项按「未签名」处理，不阻断构建（forceCodeSigning 保持 false）。 */
 const REQUIRED_ENV = [
   'SIGNPATH_ORGANIZATION_ID',
   'SIGNPATH_PROJECT_SLUG',
@@ -25,19 +16,12 @@ function missingEnv(env) {
   return REQUIRED_ENV.filter((name) => !env[name])
 }
 
-function isConfigured(env = process.env) {
-  return missingEnv(env).length === 0
-}
-
-/** PowerShell 单引号字面量：路径里可能出现 `'`，按 PS 规则翻倍转义。 */
+/** PowerShell 单引号字面量：路径里的 `'` 要翻倍。 */
 function psLiteral(value) {
   return `'${String(value).replace(/'/g, "''")}'`
 }
 
-/**
- * 生成传给 `pwsh -EncodedCommand` 的脚本。密钥只以 `$env:` 引用；
- * `-Origin` 只在 GitHub Actions 里给（OSS 项目的来源校验需要它）。
- */
+/** 生成 `pwsh -EncodedCommand` 的脚本；`-Origin` 只在 GitHub Actions 里给（OSS 来源校验需要）。 */
 function buildScript(file, output) {
   return `$ErrorActionPreference = 'Stop'
 $params = @{
@@ -68,25 +52,18 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
 }
 Submit-SigningRequest @params
 $sig = Get-AuthenticodeSignature -FilePath ${psLiteral(output)}
-if ($sig.Status -ne 'Valid') {
-  throw "签名校验失败：$($sig.Status) $($sig.StatusMessage)"
-}
+if ($sig.Status -ne 'Valid') { throw "签名校验失败：$($sig.Status) $($sig.StatusMessage)" }
 `
 }
 
-/**
- * `run` 可注入（单测用），默认真起 pwsh；`log` 同理。
- * 返回值和 electron-builder 的约定一致：签了返回 true，未配置返回 false。
- */
+/** `run` / `log` 可注入（单测）；返回值与 electron-builder 的约定一致：签了 true，未配置 false。 */
 function createSigner({ env = process.env, run = null, log = console.log } = {}) {
   const execute =
     run ??
     ((script) =>
-      execFileSync(
-        'pwsh',
-        ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-        { stdio: 'inherit' },
-      ))
+      execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+        stdio: 'inherit',
+      }))
 
   return async function sign(configuration) {
     const missing = missingEnv(env)
@@ -96,10 +73,10 @@ function createSigner({ env = process.env, run = null, log = console.log } = {})
     }
     const file = configuration.path
     const output = `${file}.signed`
+    // 人工审批是预期状态：提交后这一步会停在「等待审批」，不是自动放行。
+    log(`::notice::WINDOWS_SIGNING 已提交 SignPath，等待人工审批：${basename(file)}（Approvers 在 SignPath 界面批准）`)
     execute(buildScript(file, output))
-    if (!existsSync(output)) {
-      throw new Error(`SignPath 没有返回签名产物：${output}`)
-    }
+    if (!existsSync(output)) throw new Error(`SignPath 没有返回签名产物：${output}`)
     copyFileSync(output, file)
     rmSync(output, { force: true })
     log(`::notice::WINDOWS_SIGNING 已签名（SignPath）：${basename(file)}`)
@@ -110,5 +87,4 @@ function createSigner({ env = process.env, run = null, log = console.log } = {})
 module.exports = createSigner()
 module.exports.createSigner = createSigner
 module.exports.buildScript = buildScript
-module.exports.isConfigured = isConfigured
 module.exports.REQUIRED_ENV = REQUIRED_ENV

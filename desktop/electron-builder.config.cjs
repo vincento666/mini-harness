@@ -39,19 +39,24 @@ if (winCscLink && !winSigned) {
 }
 
 /**
- * SignPath（开源免费）：组织 / 项目 / 签名策略 / API token 四件齐全才启用。
+ * SignPath（开源免费）只签 **RC / stable 通道**：workflow 在 `release/*` 的构建里把
+ * `SIGNPATH_ENABLED` 置为 `'true'`，nightly 一律不置，保持未签名现状。
  * 挂的是 `win.signtoolOptions.sign` 自定义签名函数——它在打包阶段被调用（应用 exe、卸载器、
  * 安装器、portable 逐个签），所以 blockmap 与 latest*.yml 都基于签名后的最终字节；
  * 后置签名会让 sha512 与块索引失配，自动更新必失败（见 desktop/scripts/signpath-sign.cjs）。
  */
 const SIGNPATH_ENV = ['SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG', 'SIGNPATH_SIGNING_POLICY_SLUG', 'SIGNPATH_API_TOKEN']
 const signpathMissing = SIGNPATH_ENV.filter((name) => !process.env[name])
-const signpathSigned = signpathMissing.length === 0
+const signpathRequested = process.env.SIGNPATH_ENABLED === 'true'
+const signpathSigned = signpathRequested && signpathMissing.length === 0
 
 if (signpathSigned) {
-  console.log('::notice::WINDOWS_SIGNING SignPath 已配置：在打包阶段签名，安装器与 blockmap 基于签名后字节')
+  console.log('::notice::WINDOWS_SIGNING SignPath 已启用（RC）：打包阶段逐个签 exe，逐个请求需在 SignPath 界面人工审批')
+} else if (!signpathRequested) {
+  // nightly / 本地构建：即便配了 secret 也不签，日志里必须写清未签名（workflow 另有更精确的注解）。
+  console.log('::notice::WINDOWS_SIGNING 未签名：非 RC 通道或本地构建不启用 SignPath（nightly 只发未签名包）')
 } else if (!winSigned) {
-  console.log(`::notice::WINDOWS_SIGNING 未签名：未配置 SignPath（缺 ${signpathMissing.join(' / ')}）或 PFX secrets`)
+  console.log(`::notice::WINDOWS_SIGNING 未签名：RC 构建缺少 ${signpathMissing.join(' / ')} 或 PFX secrets`)
 }
 
 /** 未签名产物名固定带 unsigned；签名成功后去掉。 */
