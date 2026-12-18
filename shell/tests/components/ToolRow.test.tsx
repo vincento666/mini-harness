@@ -37,13 +37,39 @@ describe("ToolRow", () => {
     });
   });
 
-  it("运行中标题是相位词 · 工具名 · 参数首行", () => {
+  it("运行中标题只说具体动作：工具名 · 参数首行", () => {
     render(<ToolRow card={card({ status: "running", resultText: null })} />);
     const title = screen.getByTestId("tool-row-title");
-    expect(title.textContent).toBe("正在运行命令 · bash · ls");
-    expect(title.className).toContain("status-shimmer");
+    expect(title.textContent).toBe("bash · ls");
+    // 相位词与文字流光只在交互总标题上：步骤行不再重复。
+    expect(title.className).not.toContain("status-shimmer");
+    expect(title.querySelector(".status-shimmer")).toBeNull();
     expect(screen.getByTestId("tool-row")).toHaveAttribute("data-name", "bash");
     expect(screen.getByTestId("tool-row-icon").className).toContain("icon-sweep");
+  });
+
+  it("读写文件的运行中标题只写文件名", () => {
+    render(
+      <ToolRow
+        card={card({
+          name: "read",
+          intent: "read",
+          status: "running",
+          resultText: null,
+          detail: null,
+          args: { path: "notes.txt" },
+        })}
+      />,
+    );
+    expect(screen.getByTestId("tool-row-title").textContent).toBe("notes.txt");
+  });
+
+  it("不是最新的执行行不带流光，箭头等图标也保持静止", () => {
+    render(<ToolRow card={card({ status: "running", resultText: null })} live={false} />);
+    const title = screen.getByTestId("tool-row-title");
+    expect(title.textContent).toBe("bash · ls");
+    expect(title.querySelector(".status-shimmer")).toBeNull();
+    expect(screen.getByTestId("tool-row-icon").className).not.toContain("icon-sweep");
   });
 
   it("定稿标题是结束态标签 · 工具名，参数进展开体", () => {
