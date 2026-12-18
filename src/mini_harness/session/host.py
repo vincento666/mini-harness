@@ -404,6 +404,21 @@ class PendingSelection:
     vision: bool
 
 
+@dataclass(frozen=True)
+class HotProviderConfig:
+    """provider 记录在轮边界的样子：与 `/model` 的选择同形，`token` 已换成可用值。
+
+    只由宿主层构造（它才读得到 provider 仓库）；会话层只负责「变了就排进下一轮」。
+    """
+
+    provider: str
+    base_url: str
+    model: str
+    proxy: str
+    token: str
+    vision: bool
+
+
 def _selection_text(body: Mapping[str, object], key: str) -> str | Failure | None:
     """请求体里的一个字符串键：缺省是 `None`（这一层没给），非字符串或空串是坏形状。"""
     value = body.get(key)
@@ -534,6 +549,17 @@ def select_model(
             )
         endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
 
+    # provider 引用型会话的密钥只在仓库里：进程环境缺 `api_key_env` 时按端点回查一次。
+    if endpoint is not None:
+        environ = _with_provider_token(
+            environ,
+            lookup=state.provider_token_for,
+            key_env=endpoint.api_key_env,
+            provider=provider_name,
+            base_url=endpoint.base_url,
+            model=endpoint.model,
+        )
+
     built = build_provider(
         provider_name,
         base_url=None if endpoint is None else endpoint.base_url,
@@ -561,6 +587,14 @@ def select_model(
         fixture=fixture,
         vision=vision,
     )
+    # 显式换到别的 provider / 端点就是脱离 provider 记录：记录之后的改动不再覆盖这次选择。
+    if provider_name != current.provider_name or (
+        current.endpoint is not None
+        and built_endpoint is not None
+        and built_endpoint.base_url != current.endpoint.base_url
+    ):
+        handle.provider_id = None
+        handle.provider_snapshot = None
     return ModelSelection(
         provider=provider_name,
         model=None if built_endpoint is None else built_endpoint.model,
@@ -674,6 +708,12 @@ class HostSession:
     pending: PendingSelection | None = None
     # 已校验、等下一个轮边界装上的围栏两条轴（design §2）；同上，切换不落事件（ADR-0067）。
     pending_permission: PermissionAxes | None = None
+    # 本会话引用的 provider 记录：`provider_id` 只活在宿主进程里（日志与视图都没有）。
+    provider_id: str | None = None
+    # 上一次轮边界装上的记录快照；`None` 表示还没对过，下一个轮边界无条件对齐一次。
+    provider_snapshot: HotProviderConfig | None = None
+    # 轮边界热更新：宿主层注入的闭包（读 provider 仓库 → `apply_provider_config`）。
+    reload_provider: Callable[[], None] | None = None
 
     @property
     def last_seq(self) -> int:
@@ -730,6 +770,7 @@ class HostState:
         fixed_workspace: Path | None = None,
         approval_timeout_seconds: float = APPROVAL_TIMEOUT_SECONDS,
         attachments: AttachmentStore | None = None,
+        provider_token_for: ProviderTokenLookup | None = None,
     ) -> None:
         self.defaults = defaults
         self.allow_danger_full_access = allow_danger_full_access
@@ -742,6 +783,8 @@ class HostState:
         self.approval_timeout_seconds = approval_timeout_seconds
         # 附件字节的旁路存储：默认与 provider 凭据同一个配置目录（`MINIHNS_CONFIG_DIR`）。
         self.attachments = attachments or AttachmentStore(default_root(os.environ))
+        # provider 引用型会话的 token 回查（宿主层注入）：日志里只有环境变量名。
+        self.provider_token_for = provider_token_for
         self.sessions: dict[str, HostSession] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 
@@ -1067,6 +1110,53 @@ def _apply_pending(handle: HostSession) -> None:
     handle.settings = settings
 
 
+def apply_provider_config(
+    handle: HostSession,
+    record: HotProviderConfig,
+    *,
+    environ: Mapping[str, str],
+    attachment_root: Path | None,
+) -> None:
+    """记录变了就排一个「下一轮生效」的替换；没变什么都不做（不落事件）。
+
+    与 `select_model` 共用 `build_provider`：把「解析后的选择」建成 `Provider` 只有这一处。
+    失败只保留上一轮的选择——记录坏了不该把正在用的会话打断。
+    """
+    if handle.provider_snapshot == record:
+        return
+    current = handle.settings
+    endpoint = current.endpoint
+    if endpoint is None or record.provider != current.provider_name:
+        return
+    key_env = endpoint.api_key_env
+    built = build_provider(
+        record.provider,
+        base_url=record.base_url,
+        model=record.model,
+        api_key_env=key_env,
+        # 记录里空串表示「没有代理」：装配层的约定是 `None`，别把空串当代理送进校验。
+        proxy=record.proxy or None,
+        reasoning_effort=current.reasoning_effort,
+        fixture=None,
+        environ={**environ, key_env: record.token},
+        vision=record.vision,
+        attachment_root=attachment_root,
+    )
+    if isinstance(built, ProviderBuildFailure):
+        return
+    provider, new_endpoint = built
+    handle.pending = PendingSelection(
+        provider=provider,
+        provider_name=record.provider,
+        endpoint=new_endpoint,
+        window=current.window,
+        reserve=current.reserve,
+        fixture=None,
+        vision=record.vision,
+    )
+    handle.provider_snapshot = record
+
+
 def _begin_turn(
     handle: HostSession,
     content: str | None,
@@ -1074,6 +1164,9 @@ def _begin_turn(
     *,
     attachments: Sequence[StoredAttachment] = (),
 ) -> str:
+    # 轮边界先对齐 provider 记录，再装上待生效的替换：正在跑的那一轮握着旧 `env`，不受影响。
+    if handle.reload_provider is not None:
+        handle.reload_provider()
     _apply_pending(handle)
     handle.turns += 1
     turn_id = f"s{handle.turns}"
@@ -1309,6 +1402,15 @@ def _reassemble_session(
     # 视觉能力的回落顺序是「最后一条 model/request → session/start → false」：
     # 旧日志两处都缺键时按关处理，不借重启进程的配置文件。
     restored.setdefault("vision", False)
+    # provider 引用型会话的密钥只在仓库里：重启后进程环境没有这个名字，按记录里的端点回查。
+    environ = _with_provider_token(
+        environ,
+        lookup=state.provider_token_for,
+        key_env=restored.get("api_key_env"),
+        provider=restored.get("provider"),
+        base_url=restored.get("base_url"),
+        model=restored.get("model"),
+    )
     prepared = assemble(
         replace(state.defaults, resume=session_id, workspace=workspace, **restored),
         environ,

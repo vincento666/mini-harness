@@ -1,4 +1,6 @@
 /** 模型选择菜单：设置里的档案与宿主侧 provider 都是候选；内置 provider 不作为候选（web-shell §6.1）。 */
+import { providerVision } from "./provider-presets";
+
 export interface ModelMenuProfile {
   name: string;
   provider: string;
@@ -19,6 +21,7 @@ export interface HostProvider {
   model: string;
   has_token: boolean;
   default: boolean;
+  vision?: boolean;
 }
 
 export interface ModelOption {
@@ -61,6 +64,8 @@ export function providerOptions(providers: readonly HostProvider[]): ModelOption
     const body: Record<string, unknown> = { provider: provider.provider };
     if (provider.model !== "") body.model = provider.model;
     if (provider.base_url !== "") body.base_url = provider.base_url;
+    // 视觉随选择一起切：不带它，宿主会沿用会话上一个模型的 `vision`（图片被静默降级）。
+    body.vision = providerVision(provider, undefined);
     return {
       key: `provider:${provider.id}`,
       label: provider.mode === "preset" ? provider.preset : provider.provider,

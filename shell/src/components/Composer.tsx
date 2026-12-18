@@ -4,6 +4,7 @@ import {
   formatBytes,
   MAX_ATTACHMENTS,
   prepareAttachment,
+  VISION_REQUIRED,
   type AttachmentKind,
 } from "../core/attachments";
 import { modelOptions, providerOptions } from "../core/model-menu";
@@ -190,14 +191,24 @@ export default function Composer() {
       : shownModel.model === null
         ? shownModel.provider
         : `${shownModel.provider}/${shownModel.model}`;
-  // 视觉开关跟当前会话的 provider 走；会话还没建时看默认 provider。
+  // 视觉开关按「下一轮会用的 provider」判：先按端点对齐，再退回 provider 名。
+  // 记录里的 vision 就是下一轮热更新后的值，所以这里拦得住即将被降级成占位行的图片。
   const visionProvider =
+    providers.find(
+      (item) =>
+        shownModel !== null &&
+        item.base_url === (shownModel.base_url ?? "") &&
+        item.model === (shownModel.model ?? ""),
+    ) ??
     providers.find((item) => item.provider === shownModel?.provider) ??
     providers.find((item) => item.id === settings.default_provider_id) ??
     providers.find((item) => item.default) ??
     null;
   const visionEnabled =
     visionProvider === null ? false : providerVision(visionProvider, settings.providerVision);
+  const imageAttached = attachments.some((item) => item.kind === "image");
+  // 带图片时视觉被关掉：发送前拦住并说明，不把图片静默换成占位行。
+  const visionBlocked = imageAttached && !visionEnabled;
   const options = useMemo(
     () => [...providerOptions(providers), ...modelOptions(settings.profiles)],
     [providers, settings.profiles],
@@ -416,6 +427,10 @@ export default function Composer() {
     if (text === "" && attachments.length === 0) return;
     if (attachments.length > 0 && text.startsWith("/")) {
       setAttachmentNotice("命令消息不支持附件，请先移除附件");
+      return;
+    }
+    if (visionBlocked) {
+      setAttachmentNotice(VISION_REQUIRED);
       return;
     }
     // 门户占位：没有会话时回车先建一个（走「新建会话」同一条链路），再把这条消息发出去。
@@ -717,7 +732,11 @@ export default function Composer() {
             松开以添加附件
           </div>
         ) : null}
-        {attachmentNotice === null ? null : (
+        {visionBlocked ? (
+          <p data-testid="composer-attachment-hint" className="attach-error">
+            {VISION_REQUIRED}
+          </p>
+        ) : attachmentNotice === null ? null : (
           <p data-testid="composer-attachment-error" className="attach-error" role="alert">
             {attachmentNotice}
           </p>
@@ -981,6 +1000,7 @@ export default function Composer() {
                 disabled={
                   replay.active ||
                   (value.trim() === "" && attachments.length === 0) ||
+                  visionBlocked ||
                   pending !== null
                 }
                 className="send h-8 w-8 rounded-full"

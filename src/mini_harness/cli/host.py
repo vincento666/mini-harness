@@ -63,7 +63,10 @@ from mini_harness.session.host import (
     MAX_SESSIONS,
     QUEUE_DEPTH,
     SESSION_ENDED,
+    HostSession,
     HostState,
+    HotProviderConfig,
+    apply_provider_config,
     cancel_session,
     close_session,
     create_session,
@@ -688,6 +691,15 @@ class HostServer:
         created = create_session(self._state, parsed, environ)
         if isinstance(created, Failure):
             return _failure_response(created)
+        # provider 引用型会话：记住记录 id 与创建时快照，之后每个轮边界热更新（不落事件）。
+        provider_id = body.get("provider_id")
+        if isinstance(provider_id, str):
+            records, _ = self._providers.load()
+            record = find(records, provider_id)
+            if record is not None:
+                created.provider_id = provider_id
+                created.provider_snapshot = _hot_config(record)
+        self._track_provider(created, environ, resolve=False)
         # 工作区走服务器 stderr（design D4）：默认模式下它是会话专属目录，宿主日志里要看得到。
         print(f"工作区 {created.settings.workspace}", file=sys.stderr)
         return web.json_response(
@@ -1077,6 +1089,47 @@ class HostServer:
             }
         )
 
+    def _track_provider(
+        self, handle: HostSession, environ: Mapping[str, str], *, resolve: bool = True
+    ) -> None:
+        """挂上「轮边界热更新」：有 `provider_id` 就按记录对齐，没有就按端点认一次。
+
+        跨重启重装配拿不到进程内的 `provider_id`，这时才用日志里的端点三件套唯一匹配；
+        匹配不唯一就保持旧行为（不热更新），绝不猜是哪条记录。新建会话不猜（`resolve=False`）。
+        """
+        if resolve and handle.provider_id is None:
+            endpoint = handle.settings.endpoint
+            if endpoint is not None:
+                records, _ = self._providers.load()
+                found = [
+                    record
+                    for record in records
+                    if record.provider == handle.settings.provider_name
+                    and record.base_url == endpoint.base_url
+                    and record.model == endpoint.model
+                ]
+                if len(found) == 1:
+                    handle.provider_id = found[0].id
+                    # 重装配用的是日志值；下一个轮边界对齐到记录的最新值。
+                    handle.provider_snapshot = None
+
+        def reload() -> None:
+            provider_id = handle.provider_id
+            if provider_id is None:
+                return
+            records, _ = self._providers.load()
+            record = find(records, provider_id)
+            if record is None:
+                return
+            apply_provider_config(
+                handle,
+                _hot_config(record),
+                environ=environ,
+                attachment_root=self._state.attachments.root,
+            )
+
+        handle.reload_provider = reload
+
     async def _post_permission(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
@@ -1113,6 +1166,8 @@ class HostServer:
         resumed = resume_session(self._state, session_id, os.environ)
         if isinstance(resumed, Failure):
             return _failure_response(resumed)
+        # 恢复的会话也要接上热更新：跨重启的 provider 引用按端点重新认一次。
+        self._track_provider(resumed, os.environ)
         return web.json_response(resumed.view(), status=200)
 
     async def _delete_session(self, request: web.Request) -> web.Response:
@@ -1406,6 +1461,37 @@ class HostServer:
             self._runner = None
 
 
+def _provider_token_lookup(
+    store: ProviderStore,
+) -> Callable[[str, str | None, str | None], str | None]:
+    """按端点回查 provider 仓库里的 token：会话日志里只有环境变量名，没有密钥值。"""
+
+    def lookup(provider: str, base_url: str | None, model: str | None) -> str | None:
+        records, _ = store.load()
+        for record in records:
+            if record.provider != provider or record.base_url != base_url:
+                continue
+            if model is not None and record.model != model:
+                continue
+            if record.token != "":
+                return record.token
+        return None
+
+    return lookup
+
+
+def _hot_config(record: ProviderRecord) -> HotProviderConfig:
+    """仓库记录 → 轮边界热更新的快照；空 token 用占位值（自定义的本地端点没有密钥）。"""
+    return HotProviderConfig(
+        provider=record.provider,
+        base_url=record.base_url,
+        model=record.model,
+        proxy=record.proxy,
+        token=record.token or LOCAL_TOKEN_PLACEHOLDER,
+        vision=record.vision,
+    )
+
+
 def _session_request(defaults: AssemblyRequest, body: object) -> AssemblyRequest | Failure:
     """请求体覆盖服务器默认设置；不认识的键与错类型都是 INVALID_ARGUMENT 的 detail。"""
 
@@ -1565,6 +1651,7 @@ async def _serve_loop(
         write_deny_provider=write_deny_provider,
         fixed_workspace=fixed_workspace,
         approval_timeout_seconds=float(args.approval_timeout),
+        provider_token_for=_provider_token_lookup(ProviderStore.for_environ(os.environ)),
     )
     server = HostServer(
         host=args.host,

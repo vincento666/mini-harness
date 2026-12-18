@@ -700,6 +700,7 @@ describe("执行态与工作区/模型菜单（UAT-B2/B5/B13）", () => {
       provider: "deepseek",
       model: "deepseek-chat",
       base_url: "https://api.deepseek.com",
+      vision: false,
     });
     useAppStore.setState({ switchModel: original });
   });
@@ -908,6 +909,46 @@ describe("Composer 附件", () => {
       "未开启视觉",
     );
     expect(screen.queryByTestId("composer-attachment")).toBeNull();
+  });
+
+  it("图片已在草稿里而视觉被关掉：说明原因并禁止发送", async () => {
+    idleWithProvider(true);
+    const { messages } = stubApi(() => json({ id: "att-1" }));
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => ({ width: 2, height: 2, close: () => {} })),
+    );
+    const proto = HTMLCanvasElement.prototype as unknown as Record<string, unknown>;
+    const originalContext = proto.getContext;
+    const originalToBlob = proto.toBlob;
+    proto.getContext = () => ({ drawImage: () => {} });
+    proto.toBlob = (callback: BlobCallback) => callback(new Blob(["webp"], { type: "image/webp" }));
+    try {
+      render(<Composer />);
+      fireEvent.change(screen.getByTestId("composer-file-input"), {
+        target: { files: [new File(["png"], "shot.png", { type: "image/png" })] },
+      });
+      await screen.findByTestId("composer-attachment");
+
+      // 设置里关掉视觉：下一轮热更新会把它降级成占位行，发送前就拦住。
+      act(() => {
+        useAppStore.setState((state) => ({
+          providers: state.providers.map((item) => ({ ...item, vision: false })),
+        }));
+      });
+      fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "看图" } });
+
+      expect(await screen.findByTestId("composer-attachment-hint")).toHaveTextContent(
+        "未开启视觉",
+      );
+      expect(screen.getByTestId("composer-send")).toBeDisabled();
+      fireEvent.click(screen.getByTestId("composer-send"));
+      await Promise.resolve();
+      expect(messages).toHaveLength(0);
+    } finally {
+      proto.getContext = originalContext;
+      proto.toBlob = originalToBlob;
+    }
   });
 
   it("PDF/DOCX 一律提示不支持", async () => {
