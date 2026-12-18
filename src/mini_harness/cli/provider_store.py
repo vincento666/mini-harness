@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mini_harness.attachments import config_dir
-from mini_harness.loop.settings import PROVIDER_PRESETS
+from mini_harness.loop.settings import PROVIDER_PRESETS, REASONING_EFFORTS
 from mini_harness.provider.openai_compat import validate_base_url, validate_proxy
 from mini_harness.session.assembly import EXIT_INVALID_ARGUMENT, Failure
 
@@ -57,6 +57,8 @@ class ProviderRecord:
     token: str
     # 视觉能力（composer-attachments-vision）：人工声明；旧记录缺键按 `False`。
     vision: bool = False
+    # 选中的思考强度（model-reasoning-effort）：空串是「按模型默认档」，旧记录缺键即空串。
+    reasoning_effort: str = ""
 
     def public(self, *, default: bool) -> dict[str, object]:
         return {
@@ -68,6 +70,7 @@ class ProviderRecord:
             "model": self.model,
             "proxy": self.proxy,
             "vision": self.vision,
+            "reasoning_effort": self.reasoning_effort,
             "has_token": self.token != "",
             "default": default,
         }
@@ -90,6 +93,7 @@ def _record_of(value: object) -> ProviderRecord | None:
         proxy=_text(value.get("proxy")),
         token=_text(value.get("token")),
         vision=value.get("vision") is True,
+        reasoning_effort=_text(value.get("reasoning_effort")),
     )
     if record.id == "" or record.mode not in MODES or record.provider == "":
         return None
@@ -149,6 +153,7 @@ class ProviderStore:
                     "proxy": record.proxy,
                     "token": record.token,
                     "vision": record.vision,
+                    "reasoning_effort": record.reasoning_effort,
                 }
                 for record in records
             ],
@@ -199,10 +204,11 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
         "proxy",
         "token",
         "vision",
+        "reasoning_effort",
     }
     if unknown:
         return _bad(f"请求体里有不认识的字段：{' / '.join(sorted(str(key) for key in unknown))}")
-    for key in ("id", "mode", "preset", "base_url", "model", "proxy", "token"):
+    for key in ("id", "mode", "preset", "base_url", "model", "proxy", "token", "reasoning_effort"):
         if key in body and not isinstance(body[key], str):
             return _bad(f"字段 {key} 必须是字符串")
     if "vision" in body and not isinstance(body["vision"], bool):
@@ -216,6 +222,10 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
         return Failure("PROVIDER_NOT_FOUND", f"没有 provider {raw_id}", EXIT_INVALID_ARGUMENT)
     # 视觉能力缺省沿用同 id 的旧记录；新记录缺省为 `False`（旧客户端不带这个键）。
     vision = body.get("vision", previous.vision if previous is not None else False)
+    # 强度同样缺省沿用旧记录；空串是「按模型默认档」，词表外直接拒（不静默改档）。
+    effort = body.get("reasoning_effort", previous.reasoning_effort if previous is not None else "")
+    if not isinstance(effort, str) or (effort != "" and effort not in REASONING_EFFORTS):
+        return _bad(f"reasoning_effort 只接受 {' / '.join(REASONING_EFFORTS)} 或空串")
     token = _text(body.get("token")).strip()
     if token == "" and previous is not None:
         token = previous.token
@@ -243,6 +253,7 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
             proxy=proxy,
             token=token,
             vision=vision,
+            reasoning_effort=effort,
         )
     base_url = _text(body.get("base_url")).strip()
     model = _text(body.get("model")).strip()
@@ -261,6 +272,7 @@ def build_record(body: object, existing: tuple[ProviderRecord, ...]) -> Provider
         proxy=proxy,
         token=token,
         vision=vision,
+        reasoning_effort=effort,
     )
 
 
