@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>mini-harness 应用图标 · 多尺寸预览</title>
+<style>
+  :root {
+    --paper: #f2efe9;
+    --ink: #1c1712;
+    --ink-2: #6b5d50;
+    --line: #dcd5c9;
+    --card: #fbfaf7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    width: 1440px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 13px/1.65 "Noto Sans CJK SC", "PingFang SC", sans-serif;
+  }
+  header { padding: 26px 40px 20px; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0 0 6px; font-size: 21px; font-weight: 600; }
+  header p { margin: 0 0 12px; color: var(--ink-2); }
+  .meta { display: flex; gap: 30px; font-size: 12px; color: var(--ink-2); }
+  .meta b { color: var(--ink); }
+  section { padding: 26px 40px; border-bottom: 1px solid var(--line); }
+  h2 { margin: 0 0 16px; font-size: 12px; font-weight: 600; letter-spacing: .8px; color: var(--ink-2); }
+  .master { display: flex; gap: 30px; }
+  .master > img { width: 1024px; height: 1024px; display: block; background: #fff; }
+  .side { width: 296px; font-size: 12px; }
+  .side h3 { margin: 0 0 6px; font-size: 12px; color: var(--ink-2); font-weight: 600; }
+  .side ul { margin: 0 0 16px; padding-left: 16px; }
+  .side li { margin-bottom: 3px; }
+  .side li b { font-weight: 600; }
+  .swatches { display: flex; gap: 10px; margin: 4px 0 16px; }
+  .swatch { width: 138px; }
+  .swatch div { height: 40px; border-radius: 5px; border: 1px solid rgba(0,0,0,.08); }
+  .swatch span { display: block; font-size: 11px; color: var(--ink-2); margin-top: 3px; }
+  .ladder { display: flex; align-items: flex-end; gap: 36px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
+  .step { text-align: center; }
+  .step img { display: block; }
+  .step span { display: block; margin-top: 7px; font-size: 11px; color: var(--ink-2); }
+  .caption { margin-left: auto; width: 430px; font-size: 12px; color: var(--ink-2); padding-bottom: 6px; }
+  .dock { display: flex; align-items: center; gap: 26px; background: #1c1c1e; border-radius: 10px; padding: 16px 22px; margin-top: 14px; }
+  .dock .step span { color: #8e8e93; }
+  .dock .hint { margin-left: 12px; font-size: 12px; color: #8e8e93; }
+  .zooms { display: flex; gap: 22px; align-items: flex-end; }
+  .zooms figure { margin: 0; }
+  .zooms img { display: block; image-rendering: pixelated; background: #fff; border: 1px solid var(--line); }
+  .zooms figcaption { font-size: 11px; color: var(--ink-2); margin-top: 6px; }
+  footer { padding: 20px 40px 28px; font-size: 12px; color: var(--ink-2); }
+  footer b { color: var(--ink); }
+  code { font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; color: #4a3a2c; }
+</style>
+
+<header>
+  <h1>mini-harness 应用图标 · 多尺寸预览</h1>
+  <p>三端共用同一张 1024 母版：深棕纯色底 + 暖黄白两点眼睛 + 一条圆头弧线笑，笑脸贴在朝左上方转过去的平面上（射影变形）。</p>
+  <div class="meta">
+    <span>网格 <b>Apple app icon 模板</b>：1024 画布 / 824 内容区 / 四周 100 透明边距</span>
+    <span>圆角 <b>185（超椭圆 n=5）</b></span>
+    <span>底 <b>#2B1D15 纯色</b></span>
+    <span>眼睛与嘴巴 <b>--a-100 = #FEF3C7</b></span>
+  </div>
+</header>
+
+<section>
+  <h2>1024 母版（1:1 显示）</h2>
+  <div class="master">
+    <img src="../../../build/icon-1024.png" alt="1024 母版">
+    <div class="side">
+      <h3>形状</h3>
+      <ul>
+        <li>超椭圆 |x/412|⁵ + |y/412|⁵ = 1</li>
+        <li>16 段三次贝塞尔拟合，最大偏差 &lt; 0.6px</li>
+        <li>圆角 185 = 内容边 824 的 22.5%</li>
+      </ul>
+      <h3>几何</h3>
+      <ul>
+        <li>笑脸在平面上绘制后做射影投影：偏航 −23°、俯仰 −16°、弱透视（相机 4.6 倍边长）</li>
+        <li>投影后按 bbox 等比 1.2× 居中，五官 bbox 386×360（内容区 824 内，四边 ≥148px）</li>
+        <li>眼睛投成椭圆：近眼高宽比 1.037、远眼 1.077（但近侧更大）</li>
+        <li>嘴巴两端等宽为假象：投影后近端 56.99、远端 61.03，圆头端帽随之变形</li>
+        <li>用多边形（眼 96 点 / 嘴 160+ 点）而非 circle/圆弧，因为射影不是仿射</li>
+      </ul>
+      <h3>取色</h3>
+      <div class="swatches">
+        <div class="swatch"><div style="background:#2b1d15"></div><span>#2B1D15 底</span></div>
+        <div class="swatch"><div style="background:#fef3c7"></div><span>#FEF3C7 脸</span></div>
+      </div>
+      <ul>
+        <li>脸取壳 <code>src/index.css</code> 的 <code>--a-100</code>（rgb 254 243 199），与需求 #FFF4CC 差 (1,1,5)</li>
+        <li>棕色无对应 token，直接用需求值；v2 起为纯色，无渐变、无高光、无描边、无投影</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>尺寸阶梯（实际位图，按原像素显示）</h2>
+  <div class="ladder">
+    <div class="step"><img src="assets/256.png" width="256" height="256" alt="256"><span>256</span></div>
+    <div class="step"><img src="assets/64.png" width="64" height="64" alt="64"><span>64</span></div>
+    <div class="step"><img src="assets/32.png" width="32" height="32" alt="32"><span>32</span></div>
+    <div class="step"><img src="assets/16.png" width="16" height="16" alt="16"><span>16</span></div>
+    <div class="caption">
+      16px 下两眼之间仍有 2px 暗缝、弧线连续；32px 已可读成笑脸。
+      这些栅格由 <code>icon.ico</code> 直接解出；与三端产物像素一致，容器字节可能因重编码不同。
+    </div>
+  </div>
+  <div class="dock">
+    <div class="step"><img src="assets/64.png" width="64" height="64" alt="64"></div>
+    <div class="step"><img src="assets/32.png" width="32" height="32" alt="32"></div>
+    <div class="step"><img src="assets/16.png" width="16" height="16" alt="16"></div>
+    <span class="hint">深色 Dock / 任务栏背景下的观感</span>
+  </div>
+</section>
+
+<section>
+  <h2>小尺寸放大检验（最近邻 ×8）</h2>
+  <div class="zooms">
+    <figure><img src="assets/16@8x.png" width="128" height="128" alt="16px ×8"><figcaption>16px → ×8</figcaption></figure>
+    <figure><img src="assets/32@8x.png" width="256" height="256" alt="32px ×8"><figcaption>32px → ×8</figcaption></figure>
+    <figure><img src="assets/48@8x.png" width="384" height="384" alt="48px ×8"><figcaption>48px → ×8</figcaption></figure>
+  </div>
+</section>
+
+<footer>
+  <b>未验证</b>：真实安装后在 macOS Dock / Windows 资源管理器 / Linux 桌面里的观感、
+  macOS 系统遮罩与打包圆角的叠加效果。
+  v2 已在本机确认 exe 的图标资源（RT_ICON 6 项）与 <code>icon.ico</code> 逐项相同。
+  容器内尺寸与解析结果见 <code>check-icons.py</code> 输出及同目录报告。
+</footer>
+</html>
