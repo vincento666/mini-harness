@@ -4,7 +4,7 @@ import { ensureDir, shot } from "./evidence";
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
 const FIXTURE = "e2e/fixtures/turns.json";
-const OUT = "../docs/verification/attachments-shell";
+const OUT = "../docs/verification/image-attachment-alignment-shell";
 
 const active = new Set<string>();
 
@@ -214,6 +214,39 @@ test("拖拽文件入框：提示出现，落下后成为 tag", async ({ page, r
 
   await expect(page.getByTestId("composer-attachment")).toContainText("drop.md");
   await expect(page.getByTestId("composer-drop-hint")).toHaveCount(0);
+});
+
+test("阈值内的 PNG 原样上传：mime、文件名与字节都不变", async ({ page, request }) => {
+  await mockProviders(page, true);
+  await open(page, request, "ws-attach-original");
+  await page.route("**/api/sessions/*/attachments", (route) =>
+    route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ id: "att-3", name: "shot.png", mime: "image/png", bytes: PNG.length }),
+    }),
+  );
+  const uploads: { name: string; type: string; body: Buffer | null }[] = [];
+  page.on("request", (sent) => {
+    if (sent.method() === "POST" && sent.url().includes("/attachments")) {
+      uploads.push({
+        name: sent.headers()["x-attachment-name"] ?? "",
+        type: sent.headers()["content-type"] ?? "",
+        body: sent.postDataBuffer(),
+      });
+    }
+  });
+
+  await attach(page, "shot.png", "image/png", PNG);
+  await expect(page.getByTestId("composer-attachment")).toContainText("shot.png");
+  const input = page.getByTestId("composer-input");
+  await input.fill("原图上传");
+  await input.press("Enter");
+
+  await expect.poll(() => uploads.length, { timeout: 10_000 }).toBe(1);
+  expect(uploads[0]!.name).toBe("shot.png");
+  expect(uploads[0]!.type).toBe("image/png");
+  expect(uploads[0]!.body?.equals(PNG)).toBe(true);
 });
 
 test("截图：1440 / 720 的 tag 行与拒绝提示", async ({ page, request }) => {
