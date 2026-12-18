@@ -15,18 +15,27 @@ import {
   type Snapshot,
 } from "../core/events";
 import type { ApprovalMode, SandboxLevel } from "../core/permission";
-import { request, requestJson, responseError, UnauthorizedError } from "./http";
+import { ApiError, request, requestJson, responseError, UnauthorizedError } from "./http";
 import { readSse } from "./sse";
 import type {
   AcceptedResponse,
+  AttachmentUploadResponse,
   CancelResponse,
   CommandList,
   CommandResponse,
   CreateSessionBody,
   CreateSessionResponse,
+  GenerateTitleResponse,
+  ProviderInput,
+  ProviderList,
+  ProviderModelsResponse,
+  ProviderSaveResponse,
   SendMessageResponse,
   SessionEntry,
   SessionList,
+  SkillDetailResponse,
+  SkillList,
+  SkillResponse,
 } from "./types";
 
 export async function listSessions(): Promise<SessionEntry[]> {
@@ -107,19 +116,141 @@ export function requestSwitchPermission(
 export function requestSendMessage(
   sessionId: string,
   content: string,
+  attachmentIds: readonly string[] = [],
 ): Promise<SendMessageResponse> {
+  const body: Record<string, unknown> = { content };
+  // 只在真有附件时带字段：没有附件的请求体保持原样。
+  if (attachmentIds.length > 0) body.attachments = attachmentIds;
   return requestJson<SendMessageResponse>(
     `/sessions/${encodeURIComponent(sessionId)}/messages`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify(body),
     },
   );
 }
 
+/**
+ * 上传一个附件到宿主，返回宿主侧附件 id（发消息时用它引用）。
+ *
+ * 契约为裸字节：body 就是文件本身，文件名走必填头 `X-Attachment-Name`（内核取 basename，
+ * 不做百分号解码），因此这里发 ASCII 安全名；中文展示名由壳侧自己保留。
+ */
+export async function requestUploadAttachment(sessionId: string, file: File): Promise<string> {
+  const response = await request(`/sessions/${encodeURIComponent(sessionId)}/attachments`, {
+    method: "POST",
+    headers: {
+      "Content-Type": file.type === "" ? "application/octet-stream" : file.type,
+      "X-Attachment-Name": asciiAttachmentName(file.name),
+    },
+    body: file,
+  });
+  if (!response.ok) throw await responseError(response);
+  const body = (await response.json()) as AttachmentUploadResponse;
+  if (typeof body.id !== "string" || body.id === "") {
+    throw new ApiError(200, "ATTACHMENT_INVALID", "上传响应里没有附件 id");
+  }
+  return body.id;
+}
+
+/** 头的值只能是可见 ASCII：非 ASCII 字符折成 `-`，路径分隔与控制字符一并去掉。 */
+export function asciiAttachmentName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  const hasExt = dot > 0;
+  const stem = (hasExt ? name.slice(0, dot) : name)
+    .replace(/[^A-Za-z0-9._-]/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "");
+  const ext = hasExt
+    ? name
+        .slice(dot + 1)
+        .replace(/[^A-Za-z0-9]/g, "")
+        .toLowerCase()
+    : "";
+  const base = stem === "" ? "attachment" : stem;
+  return ext === "" ? base : `${base}.${ext}`;
+}
+
+/** 首条消息之后让宿主用模型总结标题；失败/超时宿主回派生标题（`generated: false`）。 */
+export function requestGenerateTitle(sessionId: string): Promise<GenerateTitleResponse> {
+  return requestJson<GenerateTitleResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/title`,
+    { method: "POST" },
+  );
+}
+
+/** 宿主侧的 provider 面：token 只在宿主，响应只有 `has_token`。 */
+export function listProviders(): Promise<ProviderList> {
+  return requestJson<ProviderList>("/providers");
+}
+
+export function saveProvider(input: ProviderInput): Promise<ProviderSaveResponse> {
+  return requestJson<ProviderSaveResponse>("/providers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function removeProvider(
+  providerId: string,
+): Promise<{ deleted: string; default_provider_id: string | null }> {
+  return requestJson<{ deleted: string; default_provider_id: string | null }>(
+    `/providers/${encodeURIComponent(providerId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function requestProviderModels(providerId: string): Promise<ProviderModelsResponse> {
+  return requestJson<ProviderModelsResponse>(
+    `/providers/${encodeURIComponent(providerId)}/models`,
+    { method: "POST" },
+  );
+}
+
+export function setProviderDefault(
+  providerId: string,
+  model?: string,
+): Promise<ProviderSaveResponse> {
+  return requestJson<ProviderSaveResponse>(
+    `/providers/${encodeURIComponent(providerId)}/default`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(model === undefined ? {} : { model }),
+    },
+  );
+}
 export async function listCommands(sessionId: string): Promise<CommandList> {
   return requestJson<CommandList>(`/commands?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+/** 技能目录：宿主每次调用都重新扫盘，所以「重新扫描」就是再调一次这里。 */
+export function listSkills(): Promise<SkillList> {
+  return requestJson<SkillList>("/skills");
+}
+
+export function patchSkill(name: string, enabled: boolean): Promise<SkillResponse> {
+  return requestJson<SkillResponse>(`/skills/${encodeURIComponent(name)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+/** 单条技能的详情（正文按需拉，不进列表）。 */
+export function getSkill(name: string): Promise<SkillDetailResponse> {
+  return requestJson<SkillDetailResponse>(`/skills/${encodeURIComponent(name)}`);
+}
+
+/** 按路径导入一个 `.zip` 技能包；宿主只读这个路径，不接收上传的字节。 */
+export function importSkill(path: string): Promise<SkillResponse> {
+  return requestJson<SkillResponse>("/skills/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
 }
 
 export function requestCommand(
