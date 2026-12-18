@@ -40,6 +40,9 @@ jobs:
       HAS_MAC_CERTS: ${{ secrets.CSC_LINK != '' }}
       # Windows 用 WIN_CSC_LINK 优先（PFX），也兼容 CSC_LINK；缺任一项就未签名构建。
       HAS_WIN_CERTS: ${{ secrets.WIN_CSC_LINK != '' || secrets.CSC_LINK != '' }}
+      # SignPath（Windows 开源免费签名）：组织 / 项目 / 签名策略 / API token 四件齐全才启用；
+      # 缺任一项按未签名构建，并在日志里打一行「未签名」（不静默通过）。
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_ORGANIZATION_ID != '' && secrets.SIGNPATH_PROJECT_SLUG != '' && secrets.SIGNPATH_SIGNING_POLICY_SLUG != '' && secrets.SIGNPATH_API_TOKEN != '' }}
     strategy:
       # 一端红不取消其它端：三端各自是一条独立事实。
       fail-fast: false
@@ -131,6 +134,21 @@ jobs:
         run: |
           npm ci
           npm test
+
+      # SignPath 官方 PowerShell 模块；只在凭据齐全的 Windows 腿上装，其余平台不碰 PowerShell Gallery。
+      - name: 安装 SignPath 模块（有凭据时）
+        if: runner.os == 'Windows' && env.HAS_SIGNPATH == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Install-Module -Name SignPath -MinimumVersion 4.0.0 -MaximumVersion 4.999.999 -Force -Scope CurrentUser -Confirm:$false
+          Get-Module -ListAvailable SignPath | Select-Object Name, Version | Format-Table | Out-String | Write-Host
+
+      # 没有签名凭据时把「未签名」写成 annotation：公开运行页可见，不能静默通过。
+      - name: 记录 Windows 签名状态
+        if: runner.os == 'Windows' && env.HAS_SIGNPATH != 'true' && env.HAS_WIN_CERTS != 'true'
+        shell: pwsh
+        run: Write-Host "::notice::WINDOWS_SIGNING 未签名：未配置 SignPath 或 PFX secrets（SmartScreen 会提醒）"
 
       - name: 打 Linux AppImage + deb
         if: runner.os == 'Linux'
@@ -242,6 +260,13 @@ jobs:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          # SignPath：四件齐全时 electron-builder 的 win.sign 钩子在打包阶段逐个签 exe，
+          # 因此安装器/portable 的字节在 blockmap 与 latest.yml 生成之前就已定型。
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ secrets.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
         run: npx electron-builder --config electron-builder.config.cjs --win nsis portable --x64 --publish never
 
       - name: 打 Windows zip（单独构建：写入 install-channel=zip，不参与自动更新）
@@ -252,15 +277,22 @@ jobs:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIGURATION_SLUG: ${{ secrets.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
         run: npx electron-builder --config electron-builder.config.cjs --win zip --x64 --publish never
 
-      - name: 校验 Windows 签名（有证书时）
-        if: runner.os == 'Windows' && env.HAS_WIN_CERTS == 'true'
+      - name: 校验 Windows 签名（SignPath 或 PFX）
+        if: runner.os == 'Windows' && (env.HAS_SIGNPATH == 'true' || env.HAS_WIN_CERTS == 'true')
         working-directory: desktop
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $files = @(Get-ChildItem release\*setup*.exe) + @(Get-ChildItem release\*portable*.exe)
+          # 应用 exe 也一起验：SignPath 钩子签的是 appOutDir 里的 exe，安装器只是把它们装进去。
+          $files = @(Get-ChildItem release\*setup*.exe) + @(Get-ChildItem release\*portable*.exe) +
+            @(Get-ChildItem release\win-unpacked\mini-harness.exe -ErrorAction SilentlyContinue)
           if ($files.Count -eq 0) { throw "没有可校验的 exe" }
           foreach ($file in $files) {
             $sig = Get-AuthenticodeSignature $file.FullName
@@ -497,6 +529,41 @@ jobs:
           pattern: mini-harness-*-unsigned
           path: assets
           merge-multiple: true
+
+      # Linux 发布通道（免费）：对所有安装包出一份 sha256 清单，再用 GPG 分离签名。
+      # 清单在同一次 run 里生成并自检，随 release 一起上传；GPG 密钥只从 secret 进临时 GNUPGHOME，
+      # 不进日志、不进仓库。没有 secret 时明确标注「未签名」，不静默通过。
+      - name: 生成 checksums.txt 与 GPG 分离签名
+        shell: bash
+        env:
+          LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+          LINUX_GPG_KEY_ID: ${{ secrets.LINUX_GPG_KEY_ID }}
+          LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          cd assets
+          files=$(ls *.AppImage *.deb *.dmg *.exe *.zip 2>/dev/null | sort || true)
+          if [ -z "$files" ]; then
+            echo "::error::assets 里没有安装包，不生成 checksums.txt"
+            exit 1
+          fi
+          # 只覆盖安装包；latest*.yml / *.blockmap 的摘要由各自的 SHA256SUMS-*.txt 与注解给出。
+          # shellcheck disable=SC2086
+          sha256sum $files > checksums.txt
+          sha256sum -c checksums.txt
+          if [ -z "${LINUX_GPG_PRIVATE_KEY:-}" ]; then
+            echo "::notice::LINUX_SIGNING 未签名：未配置 LINUX_GPG_PRIVATE_KEY，checksums.txt.asc 未生成"
+            exit 0
+          fi
+          export GNUPGHOME=$(mktemp -d)
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$LINUX_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+          args=(--batch --yes --armor --detach-sign)
+          if [ -n "${LINUX_GPG_KEY_ID:-}" ]; then args+=(--local-user "$LINUX_GPG_KEY_ID"); fi
+          if [ -n "${LINUX_GPG_PASSPHRASE:-}" ]; then args+=(--pinentry-mode loopback --passphrase "$LINUX_GPG_PASSPHRASE"); fi
+          gpg "${args[@]}" --output checksums.txt.asc checksums.txt
+          gpg --batch --verify checksums.txt.asc checksums.txt
+          echo "::notice::LINUX_SIGNING 已签名：checksums.txt.asc（GPG 分离签名）"
 
       # 发布说明的 Verification 段贴的是本 run 的原文，不是人写的总结：
       # annotations 里就是三端冒烟与更新 E2E 的 `::notice::` 行。

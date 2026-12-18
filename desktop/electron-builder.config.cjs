@@ -38,8 +38,24 @@ if (winCscLink && !winSigned) {
   console.warn('Windows 签名配置不完整，缺 CSC_KEY_PASSWORD / WIN_CSC_KEY_PASSWORD：本次按未签名构建')
 }
 
+/**
+ * SignPath（开源免费）：组织 / 项目 / 签名策略 / API token 四件齐全才启用。
+ * 挂的是 `win.signtoolOptions.sign` 自定义签名函数——它在打包阶段被调用（应用 exe、卸载器、
+ * 安装器、portable 逐个签），所以 blockmap 与 latest*.yml 都基于签名后的最终字节；
+ * 后置签名会让 sha512 与块索引失配，自动更新必失败（见 desktop/scripts/signpath-sign.cjs）。
+ */
+const SIGNPATH_ENV = ['SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG', 'SIGNPATH_SIGNING_POLICY_SLUG', 'SIGNPATH_API_TOKEN']
+const signpathMissing = SIGNPATH_ENV.filter((name) => !process.env[name])
+const signpathSigned = signpathMissing.length === 0
+
+if (signpathSigned) {
+  console.log('::notice::WINDOWS_SIGNING SignPath 已配置：在打包阶段签名，安装器与 blockmap 基于签名后字节')
+} else if (!winSigned) {
+  console.log(`::notice::WINDOWS_SIGNING 未签名：未配置 SignPath（缺 ${signpathMissing.join(' / ')}）或 PFX secrets`)
+}
+
 /** 未签名产物名固定带 unsigned；签名成功后去掉。 */
-const winSuffix = winSigned ? '' : '-unsigned'
+const winSuffix = winSigned || signpathSigned ? '' : '-unsigned'
 const linuxSuffix = '-unsigned'
 const macSuffix = macSigned ? '' : '-unsigned'
 
@@ -141,6 +157,11 @@ module.exports = {
     // 有证书就签；没有就保持未签名，不阻断构建与其它验证。
     forceCodeSigning: false,
     artifactName: `mini-harness-\${version}-win-\${arch}${winSuffix}.\${ext}`,
+    // SignPath 走自定义签名函数；只配 sha256，避免同一文件被签两遍（SignPath 每次都是一个签名请求）。
+    // 只配 PFX 时不挂这个钩子，让 electron-builder 走自己的 signtool 路径。
+    ...(signpathSigned
+      ? { signtoolOptions: { sign: './scripts/signpath-sign.cjs', signingHashAlgorithms: ['sha256'] } }
+      : {}),
   },
 
   nsis: {

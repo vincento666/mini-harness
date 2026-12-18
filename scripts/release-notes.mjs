@@ -15,7 +15,8 @@
 //   node scripts/release-notes.mjs --check release-notes.md     # 七段齐全 + Fixed 带短 SHA
 //
 // `--annotations` 是 `gh api .../jobs/<id>/annotations` 的输出（每行一个 JSON），
-// 里面 `::notice::` 行就是三端冒烟原文（SMOKE / NSIS / portable / MACOS_* / UPDATE E2E）。
+// 里面 `::notice::` 行就是三端冒烟与签名状态的原文（SMOKE / NSIS / portable / MACOS_* / UPDATE E2E /
+// WINDOWS_SIGNING / LINUX_SIGNING）。
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
@@ -111,7 +112,7 @@ function collectCommits(range) {
 
 function readAnnotations(path) {
   if (!existsSync(path)) return []
-  const keep = /^(SMOKE|NSIS|portable|MACOS_|UPDATE E2E)/
+  const keep = /^(SMOKE|NSIS|portable|MACOS_|UPDATE E2E|WINDOWS_SIGNING|LINUX_SIGNING)/
   const lines = []
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (line.trim() === '') continue
