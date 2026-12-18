@@ -34,15 +34,18 @@ jobs:
   package:
     name: 打包与冒烟（${{ matrix.artifact }}）
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # SignPath 的签名策略要求每个 release 人工审批：签名请求提交后这一步会停在「等待审批」，
+    # 审批人（Approvers 角色）在 SignPath 界面点批准后才继续。上限要容得下这段等待。
+    timeout-minutes: 150
     env:
       # secrets 不能直接出现在 if 里：先归一成布尔，签名校验那一步用它分支。
       HAS_MAC_CERTS: ${{ secrets.CSC_LINK != '' }}
       # Windows 用 WIN_CSC_LINK 优先（PFX），也兼容 CSC_LINK；缺任一项就未签名构建。
       HAS_WIN_CERTS: ${{ secrets.WIN_CSC_LINK != '' || secrets.CSC_LINK != '' }}
-      # SignPath（Windows 开源免费签名）：组织 / 项目 / 签名策略 / API token 四件齐全才启用；
-      # 缺任一项按未签名构建，并在日志里打一行「未签名」（不静默通过）。
-      HAS_SIGNPATH: ${{ secrets.SIGNPATH_ORGANIZATION_ID != '' && secrets.SIGNPATH_PROJECT_SLUG != '' && secrets.SIGNPATH_SIGNING_POLICY_SLUG != '' && secrets.SIGNPATH_API_TOKEN != '' }}
+      # SignPath（Windows 开源免费签名）只签 **RC / stable** 通道：nightly 一律不签，保持现状。
+      # RC 构建来自 `release/*`（stable 由 promote-release 翻转同一批字节，不重打）。
+      IS_RC: ${{ startsWith(github.ref, 'refs/heads/release/') }}
+      SIGNPATH_ENABLED: ${{ startsWith(github.ref, 'refs/heads/release/') && secrets.SIGNPATH_ORGANIZATION_ID != '' && secrets.SIGNPATH_PROJECT_SLUG != '' && secrets.SIGNPATH_SIGNING_POLICY_SLUG != '' && secrets.SIGNPATH_API_TOKEN != '' }}
     strategy:
       # 一端红不取消其它端：三端各自是一条独立事实。
       fail-fast: false
@@ -135,20 +138,25 @@ jobs:
           npm ci
           npm test
 
-      # SignPath 官方 PowerShell 模块；只在凭据齐全的 Windows 腿上装，其余平台不碰 PowerShell Gallery。
-      - name: 安装 SignPath 模块（有凭据时）
-        if: runner.os == 'Windows' && env.HAS_SIGNPATH == 'true'
+      # SignPath 官方 PowerShell 模块；只在「RC 且凭据齐全」的 Windows 腿上装，nightly 不碰 PowerShell Gallery。
+      - name: 安装 SignPath 模块（RC 且有凭据时）
+        if: runner.os == 'Windows' && env.SIGNPATH_ENABLED == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           Install-Module -Name SignPath -MinimumVersion 4.0.0 -MaximumVersion 4.999.999 -Force -Scope CurrentUser -Confirm:$false
           Get-Module -ListAvailable SignPath | Select-Object Name, Version | Format-Table | Out-String | Write-Host
 
-      # 没有签名凭据时把「未签名」写成 annotation：公开运行页可见，不能静默通过。
+      # 未签名时把原因写成 annotation：公开运行页与发布说明的 Verification 段都能看到，不能静默通过。
       - name: 记录 Windows 签名状态
-        if: runner.os == 'Windows' && env.HAS_SIGNPATH != 'true' && env.HAS_WIN_CERTS != 'true'
+        if: runner.os == 'Windows' && env.SIGNPATH_ENABLED != 'true' && env.HAS_WIN_CERTS != 'true'
         shell: pwsh
-        run: Write-Host "::notice::WINDOWS_SIGNING 未签名：未配置 SignPath 或 PFX secrets（SmartScreen 会提醒）"
+        run: |
+          if ($env:IS_RC -eq 'true') {
+            Write-Host "::notice::WINDOWS_SIGNING RC 未签名：未配置 SignPath secrets（SmartScreen 会提示未知发布者）"
+          } else {
+            Write-Host "::notice::WINDOWS_SIGNING nightly 未签名：SignPath 只签 RC/stable 产物，SmartScreen 会提示未知发布者"
+          }
 
       - name: 打 Linux AppImage + deb
         if: runner.os == 'Linux'
@@ -285,7 +293,7 @@ jobs:
         run: npx electron-builder --config electron-builder.config.cjs --win zip --x64 --publish never
 
       - name: 校验 Windows 签名（SignPath 或 PFX）
-        if: runner.os == 'Windows' && (env.HAS_SIGNPATH == 'true' || env.HAS_WIN_CERTS == 'true')
+        if: runner.os == 'Windows' && (env.SIGNPATH_ENABLED == 'true' || env.HAS_WIN_CERTS == 'true')
         working-directory: desktop
         shell: pwsh
         run: |
