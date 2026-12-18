@@ -2,7 +2,7 @@
 
 ### Requirement: 会话列表与状态
 
-`GET /sessions` SHALL 返回本进程持有的会话列表，每项含 `session_id`、`title`、`status`（`idle` / `running` / `ended`）、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id` 与 `depth`；根会话的 `parent_session_id` SHALL 是 `null`、`depth` 是 `0`。列表 SHALL 覆盖三处来源——本进程持有的根会话、磁盘索引里已收尾的会话、**正在运行的子会话**（见「运行中子会话的活登记与配额」）；同一 `session_id` MUST 在列表里只出现一次。`GET /sessions/{id}` SHALL 返回同一形状的一条，按同一来源顺序解析；未知 id SHALL 是 `404`。列表 MUST NOT 返回密钥或 `Authorization` 内容；`title` 是用户内容回显，不属于这条约束的对象。
+`GET /sessions` SHALL 返回本进程持有的会话列表，每项含 `session_id`、`title`、`status`（`idle` / `running` / `ended`）、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id` 与 `depth`；根会话的 `parent_session_id` SHALL 是 `null`、`depth` 是 `0`。列表 SHALL 覆盖三处来源——本进程持有的根会话、磁盘索引里已收尾的会话、**正在运行的子会话**（见「运行中子会话的活登记」与「活登记不占根会话配额」）；同一 `session_id` MUST 在列表里只出现一次。`GET /sessions/{id}` SHALL 返回同一形状的一条，按同一来源顺序解析；未知 id SHALL 是 `404`。列表 MUST NOT 返回密钥或 `Authorization` 内容；`title` 是用户内容回显，不属于这条约束的对象。
 
 `title` MUST 是非空字符串，按以下顺序派生：① 首条**人类** `user/message.payload.content`（`payload.source` 是对象且 `kind == "user"`，或缺少 `source` 的旧日志；`workspace-instructions` / `skill-catalog` 注入与 `source.kind == "goal"` 的目标轮次消息 MUST NOT 参与）；② 若该首条消息是技能命令展开的 `<skill_content …>` 正文，SHALL 改取此前最近一条 `command/run.payload.raw_input`；③ `session/start.payload.prompt`；④ `session_id` 前 8 位。每个候选 SHALL 把任意空白（含换行）折叠为单个空格并去首尾空白，折叠后为空 SHALL 跳过；结果超过 80 个码点 SHALL 截为前 80 个码点并追加 `…`（不保证字素簇完整）。
 
@@ -85,7 +85,9 @@
 
 ### Requirement: 运行中子会话的活登记
 
-宿主 SHALL 在子会话**派发成功**时把它登记进进程内活登记表，登记 MUST 发生在子会话开始跑之前，且 MUST NOT 要求子会话先写出 `session/start`。条目 SHALL 与列表条目同形，并额外带 `parent_tool_call_id`（父会话里那次 `tool/call` 的 id）；`status` 在运行期间恒为 `running`。
+宿主 SHALL 在子会话**派发成功**时把它登记进进程内活登记表，登记 MUST 发生在子会话开始跑之前，且 MUST NOT 要求子会话先写出 `session/start`。条目 SHALL 与列表条目同形（九键，见「会话列表与状态」），`status` 在运行期间恒为 `running`，`turns` 恒为 `0`（1.1 不承诺进度，1.2 再定）。
+
+`parent_tool_call_id`（父会话里那次 `tool/call` 的 id）SHALL 只由宿主**在进程内**持有：1.1 的 `GET /sessions` 与 `GET /sessions/{id}` MUST NOT 返回该字段、MUST NOT 因此新增键（读面仍是九键），客户端可见的形状等 1.2 的直播面再定。
 
 活登记 MUST NOT 落盘、MUST NOT 追加任何 durable 记录、MUST NOT 新增事件类型；查询运行中子会话 MUST NOT 激活它、MUST NOT 写入它的日志，`protocol` SHALL 保持 `1`。
 
@@ -98,6 +100,11 @@
 
 - **WHEN** 对一个运行中子会话连续两次 `GET /sessions/{id}`
 - **THEN** 两次的 `last_seq` 差额只来自子会话自己写的记录，查询本身没有追加任何记录，事件类型集合不变
+
+#### Scenario: 运行中子会话的读面仍是九键
+
+- **WHEN** 一个子会话正在跑，`GET /sessions` 与 `GET /sessions/{id}`
+- **THEN** 列表条目与详情条目的键集合都恰为 `session_id`、`title`、`status`、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id`、`depth` 九个；`parent_tool_call_id` 不在其中（1.1 不新增字段）；`turns` 是 `0`
 
 ### Requirement: 活登记不占根会话配额
 
