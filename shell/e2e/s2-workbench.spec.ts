@@ -88,6 +88,9 @@ test("S2 工作台全链路：Todo、Diff、围栏、工件、内链、右栏与
   await expandTurns(page);
   await expect(page.getByTestId("turn-group")).toHaveAttribute("data-open", "true");
   const editRow = page.locator('[data-testid="tool-row"][data-name="edit"]').last();
+  // 计数细节只在展开后出现；折叠态只留标题。
+  await expect(editRow).not.toContainText("+1 −1");
+  await editRow.locator("button[aria-expanded]").click();
   await expect(editRow).toContainText("+1 −1");
   await editRow.getByTestId("tool-view-changes").click();
 

@@ -243,7 +243,11 @@ test("事件时间线：按 seq 列出 durable、筛选、来源跳转与直播�
     ),
   ).toEqual(new Set(["user/message"]));
   await expect(rows.first()).toHaveAttribute("data-type", "user/message");
-  await expect(rows.filter({ hasText: "第一问" })).toHaveCount(1);
+  // 折叠态只留序号与类型，payload 不进 DOM；展开后才看得到正文。
+  await expect(rows.filter({ hasText: "第一问" })).toHaveCount(0);
+  await rows.first().getByTestId("event-toggle").click();
+  await expect(rows.first().getByTestId("event-json")).toContainText("第一问");
+  await rows.first().getByTestId("event-toggle").click();
   await page.getByTestId("event-filter").selectOption("");
 
   await page.getByTestId("view-conversation").click();

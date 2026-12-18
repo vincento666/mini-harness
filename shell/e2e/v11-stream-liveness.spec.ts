@@ -367,7 +367,10 @@ test("长任务 + 长流式正文：内容增量出现且执行中仍可点开�
 
   const running = page.getByTestId("turn-group").last();
   await expect(running).toHaveAttribute("data-running", "true", { timeout: 30_000 });
-  // 长任务窗口里工具行必须在场（折叠态由预览行承担，展开后落在轮体里）。
+  // 折叠态不渲染正文；探针要量可见增长，先展开本轮。
+  await running.getByTestId("turn-title-button").click();
+  await expect(running).toHaveAttribute("data-open", "true");
+  // 长任务窗口里工具行必须在场（展开后落在轮体里）。
   await expect(page.getByTestId("tool-row")).toHaveCount(1, { timeout: 30_000 });
   // 先把数值落到 stats 再断言：卡死/断流时也要留下这一次的原始证据。
   await expect(running)
@@ -421,6 +424,9 @@ test("rAF 不回调时流式正文仍按时间上界落盘（issue #9）", async
 
   const running = page.getByTestId("turn-group").last();
   await expect(running).toHaveAttribute("data-running", "true", { timeout: 30_000 });
+  // 折叠态不渲染正文；探针按可见正文增长记账，先展开本轮。
+  await running.getByTestId("turn-title-button").click();
+  await expect(running).toHaveAttribute("data-open", "true");
   // 正文开始前有 40 片思考 + `sleep 6`；rAF 停摆期间正文也必须照常往上长。
   await expect
     .poll(async () => assistantLength(page), { timeout: 30_000, intervals: [200] })

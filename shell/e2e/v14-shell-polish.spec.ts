@@ -405,6 +405,9 @@ test("运行中：轮标题只写当前动作，行尾没有统计，也没有�
     await expect(page.getByTestId(id)).toHaveCount(0);
   }
   // 分层：轮标题保留相位词；过程行只说动作；底部状态条报会话进度，不重复相位词。
+  // 运行中的轮默认折叠，先点开标题再校验过程行。
+  await turn.getByTestId("turn-title-button").click();
+  await expect(turn).toHaveAttribute("data-open", "true");
   await expect(page.getByTestId("tool-row-title")).toHaveText("bash · sleep 8");
   await expect(page.getByTestId("tool-row-title")).not.toContainText("正在");
   const live = page.getByTestId("live-latest");
@@ -412,16 +415,11 @@ test("运行中：轮标题只写当前动作，行尾没有统计，也没有�
   await expect(live).not.toContainText("正在");
   await expect(page.getByText("执行中", { exact: true })).toHaveCount(0);
 
-  // 运行态同一口径：手动开合只切过程行，收起后只留一行预览，标题与行尾不多出文字。
-  await turn.getByTestId("turn-title-button").click();
-  await expect(turn).toHaveAttribute("data-open", "true");
-  await expect(page.getByTestId("tool-row")).toHaveCount(1);
-  await expect(turn).toHaveText("正在运行命令");
+  // 收起后过程行全部离开 DOM，只留标题行，没有预览行。
   await turn.getByTestId("turn-title-button").click();
   await expect(turn).toHaveAttribute("data-open", "false");
-  await expect(page.getByTestId("turn-preview")).toHaveCount(1);
-  await expect(page.getByTestId("turn-preview").getByTestId("tool-row")).toHaveCount(1);
-  await expect(page.getByTestId("tool-row")).toHaveCount(1);
+  await expect(page.getByTestId("turn-preview")).toHaveCount(0);
+  await expect(page.getByTestId("tool-row")).toHaveCount(0);
   await expect(turn).toHaveText("正在运行命令");
 
   await shot(page, OUT, `c16-running-1440.png`);

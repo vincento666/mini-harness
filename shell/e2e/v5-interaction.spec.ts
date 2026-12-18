@@ -63,7 +63,7 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("进行中只留预览行、结束后轮标题折叠，展开后过程行直接出现", async ({ page, request }) => {
+test("进行中只留标题行、结束后轮标题折叠，展开后过程行直接出现", async ({ page, request }) => {
   ensureDir(OUT);
   const { sessionId } = await seed(request, "ws-v5-interaction", "e2e/fixtures/v5-interaction.json");
   await open(page, sessionId);
@@ -100,16 +100,9 @@ test("进行中只留预览行、结束后轮标题折叠，展开后过程行�
   await expect(turn).toHaveAttribute("data-open", "false");
   await expect(page.locator('[role="region"] [data-testid="message-row"]')).toHaveCount(0);
 
-  // 折叠的轮只留一行正在跑的动作（预览）。
-  const preview = page.getByTestId("turn-preview");
-  await expect(preview).toHaveCount(1);
-  // 过程行只说具体动作：bash · 命令，不重复相位词、也不扫光。
-  const runningAction = preview.getByTestId("tool-row-title");
-  await expect(runningAction).toContainText("bash", { timeout: 15_000 });
-  await expect(runningAction).not.toContainText("正在");
-  await expect(runningAction.locator(".status-shimmer")).toHaveCount(0);
-  // 折叠的轮不在 DOM 里放其余过程行：预览是唯一一条动作行。
-  await expect(page.getByTestId("tool-row")).toHaveCount(1);
+  // 折叠态只留标题行：过程行与预览都不在 DOM。
+  await expect(page.getByTestId("turn-preview")).toHaveCount(0);
+  await expect(page.getByTestId("tool-row")).toHaveCount(0);
   await shoot(page, "01-running");
 
   // 轮结束：默认仍折叠，标题换成事件语义聚合。

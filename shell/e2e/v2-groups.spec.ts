@@ -112,7 +112,7 @@ test("轮标题默认折叠：点开后过程行直接出现，没有 step 层",
   await expect(page.getByTestId("turn-group-title")).toHaveText("已读取文件");
   await expect(page.getByTestId("turn-group-icon")).toHaveAttribute("data-icon", "file");
   await expect(turn).toHaveText("已读取文件");
-  // 唯一 disclosure：包着标题文字的那个按钮，图标与箭头都不参与命中。
+  // 唯一 disclosure：包着标题文字与箭头的那个按钮；图标不参与命中。
   await expect(turn.locator("button")).toHaveCount(1);
   await expect(turn.getByTestId("turn-title-button").locator("button")).toHaveCount(0);
   const chev = turn.locator(".turn-chev");
@@ -124,7 +124,9 @@ test("轮标题默认折叠：点开后过程行直接出现，没有 step 层",
   )["transition-duration"].split(", ");
   expect(chevDurations.every((value) => value === "0.1s")).toBe(true);
   expect(
-    await turn.evaluate((element) => element.lastElementChild?.className ?? ""),
+    await turn.getByTestId("turn-title-button").evaluate(
+      (element) => element.lastElementChild?.getAttribute("class") ?? "",
+    ),
   ).toContain("turn-chev");
   // 箭头紧跟标题（同一行左侧）；标题按钮是行内宽度，不铺满整行也不右对齐。
   // （`.turn` 是纵向 flex，行容器横向被拉伸，所以量箭头而不是行容器右缘。）
@@ -276,8 +278,10 @@ test("轮标题只有文字响应：图标、箭头与行尾空白都不开合�
   await page.mouse.click(icon.centerX, icon.centerY);
   await expect(turn).toHaveAttribute("data-open", "false");
 
-  // 箭头：不响应。
+  // 箭头与标题同属一个按钮：点箭头也开合，且仍没有 hover 背景。
   await page.mouse.move(chevron.centerX, chevron.centerY);
+  await page.mouse.click(chevron.centerX, chevron.centerY);
+  await expect(turn).toHaveAttribute("data-open", "true");
   await page.mouse.click(chevron.centerX, chevron.centerY);
   await expect(turn).toHaveAttribute("data-open", "false");
 
@@ -367,6 +371,8 @@ test("运行中标题只说事件语义，过程行才扫光；减少动效后�
   for (const value of phases.values) expect(value).toBe(phases.root);
 
   // 分层：相位词只在轮标题；过程行只说具体动作（bash · sleep 20），不重复也不扫光。
+  // 运行中的轮默认折叠，先点开标题再校验过程行。
+  await page.getByTestId("turn-title-button").last().click();
   const liveStep = page.getByTestId("tool-row").last().getByTestId("tool-row-title");
   await expect(liveStep).toContainText("bash", { timeout: 15_000 });
   await expect(liveStep).not.toContainText("正在");
