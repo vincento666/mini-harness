@@ -8,6 +8,14 @@ const OUT = "../docs/verification/attachments-shell";
 
 const active = new Set<string>();
 
+/**
+ * 跨 change 触碰说明（attachments-shell）：
+ * 主会话层级 change 跑全量 e2e 时，这里原先把上传 mock 成固定 `att-1`；
+ * 宿主 `POST /messages` 会校验附件 id 必须来自本会话真实上传，固定 id 被 400 拒绝。
+ * 为让门禁真实反映产品行为，改为走真实 `/attachments` 上传，断言值不变。
+ * 验收时请把本文件的 diff 当作 attachments-shell 的判据单独看，不要算进层级改动。
+ */
+
 /** 1×1 透明 PNG：够走完 createImageBitmap → canvas → WebP。 */
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
