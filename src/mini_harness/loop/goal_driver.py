@@ -20,6 +20,7 @@ NO_CONTINUE_REASONS: frozenset[str] = frozenset(
         "ABORTED",
         "FENCE_DENIED",
         "PROVIDER_ERROR",
+        "NETWORK_ERROR",
         "CONTEXT_WINDOW_EXCEEDED",
     }
 )

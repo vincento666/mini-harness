@@ -56,9 +56,10 @@ def test_the_filesystem_provider_lists_four_roots_and_reads_a_body(tmp_path: Pat
     provider = FilesystemProvider.global_roots(workspace, {"MINIHNS_HOME": str(home)})
     discovery = provider.list()
 
-    assert [skill.name for skill in discovery.skills] == ["tdd"]
+    assert [skill.name for skill in discovery.skills] == ["skill-creator", "tdd"]
     assert discovery.complete
-    assert provider.get(discovery.skills[0]).strip() == "项目内的正文"
+    tdd = next(skill for skill in discovery.skills if skill.name == "tdd")
+    assert provider.get(tdd).strip() == "项目内的正文"
 
 
 def test_the_near_layer_wins_by_name_across_ranks(tmp_path: Path) -> None:
