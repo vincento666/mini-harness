@@ -29,7 +29,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        `rm -rf .e2e && mkdir -p .e2e/ws-default .e2e/sessions && ` +
+        `rm -rf .e2e && mkdir -p .e2e/ws-default .e2e/sessions .e2e/home && ` +
         `cp e2e/fixtures/0123456789abcdef0123456789abcdef.jsonl ` +
         `.e2e/sessions/0123456789abcdef0123456789abcdef.jsonl && ` +
         `cp e2e/fixtures/accounting.jsonl ` +
@@ -39,7 +39,7 @@ export default defineConfig({
         `cp e2e/fixtures/v13-rate.jsonl ` +
         `.e2e/sessions/aaaabbbbccccddddeeeeffff00001111.jsonl && ` +
         `MINIHNS_HOST_TOKEN=${HOST_TOKEN} MINIHNS_E2E_KEY=e2e-stub-key ` +
-        `MINIHNS_CONFIG_DIR=.e2e/config ` +
+        `MINIHNS_CONFIG_DIR=.e2e/config MINIHNS_HOME=.e2e/home ` +
         `uv run --project .. minihns host --http --port ${HOST_PORT} --fixture e2e/fixtures/turns.json ` +
         `--allow-auto-approval --workspace .e2e/ws-default --session-dir .e2e/sessions`,
       url: `http://127.0.0.1:${HOST_PORT}/api/health`,

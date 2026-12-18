@@ -31,3 +31,8 @@
 - [x] 4.2 红：判据「选文件后发一次 POST，体是文件、头带 layer/overwrite」「成功后重拉 GET 且不本地追加」→ 绿：`controller.importSkill` + store `importSkill`
 - [x] 4.3 红：判据「409 弹冲突框，取消零写入、列表行数不变」「覆盖带 `overwrite: true` 重发」→ 绿：`Dialog` + store 结果三态
 - [x] 4.4 红：判据「错误文案不含 `INVALID_ARGUMENT` / `SKILL_EXISTS`，含下一步」→ 绿：错误映射
+
+## 5. 端到端（E2E + 真实端点）
+
+- [x] 5.1 红：`shell/e2e/skill-import.spec.ts` 判据「`.skill`/`.zip` 各导入一次成功、层徽标正确、同名跨层取消后无重复行、三负例文案可操作」→ 绿：真实 host + 构建产物
+- [x] 5.2 会话闭环（本机 OpenAI 兼容桩）：一句「帮我创建一个技能……」→ `skill` 工具加载 `skill-creator` → 创建 → 校验 → 打包 `.zip` → 导入成功；会话日志、终端输出与截图见 `docs/verification/skill-import-and-creator-real-endpoint.md`。**真实 provider 的自动触发记 BLOCKED（本沙箱无密钥）**
