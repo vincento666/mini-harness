@@ -188,6 +188,91 @@ def test_type_is_decided_by_content(client: httpx.Client, session: str) -> None:
     assert archive.json()["error"]["code"] == "ATTACHMENT_TYPE_UNSUPPORTED"
 
 
+def _png(width: int, height: int) -> bytes:
+    """一张真的 24 位 PNG：尺寸解析判据要读 IHDR，占位字节骗不过它。"""
+    import struct
+    import zlib
+
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    raw = b"".join(b"\x00" + b"\x00" * (width * 3) for _ in range(height))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_upload_returns_the_image_size(
+    client: httpx.Client, host: SimpleNamespace, session: str
+) -> None:
+    """上传时解析尺寸：201 响应与 `user/message` 里都带 `width` / `height`。"""
+    image = _png(640, 480)
+
+    response = _upload(client, session, image, name="shot.png")
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["width"], body["height"]) == (640, 480)
+
+    client.post(
+        f"/sessions/{session}/messages",
+        headers=_headers(),
+        json={"content": "看图", "attachments": [body["id"]]},
+    )
+    _wait_until_idle(client, session)
+    log = host.root / "sessions" / f"{session}.jsonl"
+    message = next(item for item in _payloads(log, "user/message") if item["content"] == "看图")
+    assert message["attachments"] == [body]
+
+
+def test_fallback_pointer_becomes_structured_fields(
+    client: httpx.Client, host: SimpleNamespace, session: str
+) -> None:
+    """`~fb-<id>-<ext>` 后缀只活在协议里：落盘前剥掉，换成结构化字段。"""
+    fallback = _upload(client, session, _png(320, 240), name="shot.png").json()
+    webp = b"RIFF" + b"\x00\x00\x00\x00" + b"WEBP"
+
+    response = _upload(
+        client,
+        session,
+        webp,
+        name=f"shot.webp~fb-{fallback['id']}-png",
+        content_type="image/webp",
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["name"] == "shot.webp"
+    assert body["fallback_id"] == fallback["id"]
+    assert body["fallback_mime"] == "image/png"
+
+    client.post(
+        f"/sessions/{session}/messages",
+        headers=_headers(),
+        json={"content": "看图", "attachments": [body["id"]]},
+    )
+    _wait_until_idle(client, session)
+    log = host.root / "sessions" / f"{session}.jsonl"
+    message = next(item for item in _payloads(log, "user/message") if item["content"] == "看图")
+    assert message["attachments"] == [body]
+    assert "~fb-" not in log.read_text(encoding="utf-8")
+
+
+def test_unknown_image_bytes_are_rejected(client: httpx.Client, session: str) -> None:
+    """BMP 之类「像图片」的字节不按文本收下，也不落盘。"""
+    bmp = b"BM" + b"\x00" * 62
+
+    response = _upload(client, session, bmp, name="shot.bmp", content_type="image/bmp")
+
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "ATTACHMENT_TYPE_UNSUPPORTED"
+
+
 def test_bytes_that_are_not_utf8_are_rejected(client: httpx.Client, session: str) -> None:
     response = _upload(client, session, b"\xff\xfe\xfd\xfc", name="broken.txt")
 
