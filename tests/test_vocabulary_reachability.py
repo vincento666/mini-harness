@@ -110,6 +110,13 @@ class _CancelDuringGenerate:
         return AssistantTurn(content="部分回复", finish_reason="stop")
 
 
+class _NetworkFailureProvider:
+    """provider 第一次调用就断网：用来把 `NETWORK_ERROR` 收尾跑出来。"""
+
+    async def generate(self, *args: object, **kwargs: object) -> ProviderFailure:
+        return ProviderFailure("PROVIDER_TRANSPORT", "connection refused")
+
+
 class _Tty(io.StringIO):
     """能回答的流：`isatty()` 为真，`readline()` 取构造时给的内容。"""
 
@@ -226,6 +233,38 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
     observed.add(denied.result.outcome)
     await run("stub", {}, registry=_raising_registry("stub", _raise_timeout))
     await run("stub", {}, registry=_raising_registry("stub", _raise_cancelled))
+
+    async def _network_ok(args: ToolArgs, context: DispatchContext) -> ToolResult:
+        return ToolResult("OK", "不应执行")
+
+    async def _network_fail(args: ToolArgs, context: DispatchContext) -> ToolResult:
+        return ToolResult("NETWORK_ERROR", "无法联网：测试故障")
+
+    network_registry = ToolRegistry(
+        [
+            ToolDefinition(
+                name="network_probe",
+                description="需要联网",
+                args_model=ToolArgs,
+                mutates=False,
+                run=_network_ok,
+                requires_network=True,
+            ),
+            ToolDefinition(
+                name="network_fail",
+                description="执行期断网",
+                args_model=ToolArgs,
+                mutates=False,
+                run=_network_fail,
+            ),
+        ]
+    )
+    disabled = await dispatch_call(
+        workspace, "network_probe", {}, registry=network_registry, network_access=False
+    )
+    observed.add(disabled.result.outcome)
+    failed = await dispatch_call(workspace, "network_fail", {}, registry=network_registry)
+    observed.add(failed.result.outcome)
     assistant_registry = ToolRegistry(
         [*file_tool_definitions(), *assistant_tool_definitions(), *goal_tool_definitions()]
     )
@@ -515,6 +554,13 @@ async def test_every_stop_reason_is_reachable(tmp_path: Path) -> None:
         window=70000,
         reserve=100,
         max_steps=1,
+    )
+    observed |= _stop_reasons(log)
+
+    network = tmp_path / "network"
+    network.mkdir()
+    log, _ = await run_session_fixture(
+        network, "s-network", _NetworkFailureProvider(), registry=ToolRegistry(), max_steps=8
     )
     observed |= _stop_reasons(log)
 
