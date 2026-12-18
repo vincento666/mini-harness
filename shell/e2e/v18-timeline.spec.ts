@@ -1,9 +1,12 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { revealAll } from "./reveal";
+import { shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
 const HEADERS = { Authorization: `Bearer ${WEB_TOKEN}` };
+/** 证据图只在本 change 的目录里，且默认不写盘（见 e2e/evidence.ts）。 */
+const OUT = "../docs/verification/session-hierarchy-dsh";
 const active = new Set<string>();
 
 async function seed(api: APIRequestContext, name: string): Promise<string> {
@@ -94,6 +97,7 @@ test("时间轴一条交互一个刻度：三档长度、hover 气泡、键盘�
   const sessionId = await seed(request, "ws-v18-timeline");
   await send(request, sessionId, "第一条：读一下笔记");
   await send(request, sessionId, "第二条：写一份摘要");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, sessionId);
 
   const rail = page.getByTestId("session-timeline");
@@ -151,6 +155,7 @@ test("时间轴一条交互一个刻度：三档长度、hover 气泡、键盘�
   expect(bubble.user.weight).toBe(400);
   expect(bubble.answer.size).toBeLessThan(bubble.user.size);
   expect(bubble.answer.color).not.toBe(bubble.user.color);
+  await shot(page, OUT, "timeline-hover-1440.png");
 
   // 选中：比 hover 更长，且鼠标移开后不回缩；气泡不因选中而出现。
   await ticks.nth(0).click();
@@ -158,6 +163,8 @@ test("时间轴一条交互一个刻度：三档长度、hover 气泡、键盘�
   await expect(ticks.nth(0)).toHaveAttribute("data-selected", "true");
   await expect(page.getByTestId("timeline-preview")).toHaveCount(0);
   await expect.poll(async () => dashWidth(ticks.nth(0))).toBeGreaterThan(hovered);
+  await page.setViewportSize({ width: 720, height: 900 });
+  await shot(page, OUT, "timeline-selected-720.png");
 
   // 键盘聚焦：只有焦点环，不弹气泡。
   let reached = false;

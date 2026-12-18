@@ -182,7 +182,8 @@ test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page,
     });
 
   const geometry = await read();
-  await turn.hover();
+  // hover 只对标题文字生效：行容器与行尾空白不再响应。
+  await turn.getByTestId("turn-title-button").hover();
   const restColor = geometry.titleColor;
   const hoveredColor = await page
     .getByTestId("turn-group-title")
