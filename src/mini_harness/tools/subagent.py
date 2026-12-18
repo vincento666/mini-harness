@@ -236,6 +236,12 @@ class DefaultSubagentPolicy:
         )
         child_cancel = asyncio.Event()
         delegation.active += 1
+        started = delegation.on_child_started
+        if started is not None:
+            # 登记必须在子会话起跑之前：宿主从派发成功那一刻就该能查到它（design §3）。
+            # 登记失败不能反过来拒绝派发，与 `on_child_finished` 同一口径。
+            with contextlib.suppress(Exception):
+                started(child_env, parent_tool_call_id, request.task)
         task = asyncio.create_task(
             run_session_env(
                 prompt=request.task, entry=ENTRY_SUBAGENT, env=child_env, cancel=child_cancel
