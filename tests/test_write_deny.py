@@ -248,6 +248,11 @@ def test_sbpl_quote_escapes_backslash_and_quote() -> None:
     assert sbpl_quote('a"b\\c') == 'a\\"b\\\\c'
 
 
+# 这条判的是 macOS 专属后端的 profile 形状：`confine` 内部要 `shutil.which("sandbox-exec")`，
+# 别的平台上没有这个可执行文件，报的 `SandboxUnavailable` 是环境事实而不是缺陷。正当的平台跳过
+# （同下面的 `test_seatbelt_allows_workspace_and_temp_writes_and_denies_outside`），
+# 不是用 skip 掩盖交叉平台问题。
+@pytest.mark.skipif(not MACOS, reason="Seatbelt 只在 macOS 上可用")
 def test_seatbelt_profile_lists_exactly_the_writable_roots(tmp_path: Path) -> None:
     provider = MacSeatbeltWriteDeny()
     confined = provider.confine("true", tmp_path)
