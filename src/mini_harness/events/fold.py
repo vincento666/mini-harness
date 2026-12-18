@@ -102,6 +102,24 @@ def _environment_block(os_name: str, shell: str) -> str:
     return f"{head}{_NATIVE_ADVICE}{shell_advice}{_DECODE_NOTE}"
 
 
+class Attachment(BaseModel):
+    """一条附件的元数据：日志里只有定位符，字节在旁路存储里。
+
+    `width` / `height` 与 `fallback_id` / `fallback_mime` 是运行时字段：预算按尺寸估算、
+    provider 在模型拒绝原格式时改读副本。它们 `exclude=True`——`context/assembled` 的
+    既有形状不因它们改变，旧日志缺这些键时按「无尺寸 / 无副本」处理。
+    """
+
+    id: str
+    name: str
+    mime: str
+    bytes: int
+    width: int | None = Field(default=None, exclude=True)
+    height: int | None = Field(default=None, exclude=True)
+    fallback_id: str | None = Field(default=None, exclude=True)
+    fallback_mime: str | None = Field(default=None, exclude=True)
+
+
 class Message(BaseModel):
     """进入模型的一条消息。`blocks` 是可选的有序块；旧日志没有它。"""
 
@@ -110,6 +128,8 @@ class Message(BaseModel):
     tool_call_id: str | None = None
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
     blocks: list[dict[str, Any]] = Field(default_factory=list)
+    # 附件的定位符（`user/message` 才有）；缺键的旧记录按空表处理。
+    attachments: list[Attachment] = Field(default_factory=list)
 
 
 class AssembledContext(BaseModel):
@@ -182,6 +202,52 @@ def _start_facts(
     return [], "", None, False, None, None
 
 
+def _positive_int(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
+def _attachments_of(payload: Mapping[str, Any]) -> list[Attachment]:
+    """`user/message.payload.attachments` 原样挂到消息上；缺键与坏项都按「没有这一项」处理。
+
+    尺寸与降级指针也是坏值就当没有：它们只喂预算估算与降级，不值得为一条历史拒绝整轮。
+    """
+    raw = payload.get("attachments")
+    if not isinstance(raw, list):
+        return []
+    attachments: list[Attachment] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        attachment_id = item.get("id")
+        name = item.get("name")
+        mime = item.get("mime")
+        size = item.get("bytes")
+        if (
+            isinstance(attachment_id, str)
+            and isinstance(name, str)
+            and isinstance(mime, str)
+            and isinstance(size, int)
+            and not isinstance(size, bool)
+        ):
+            fallback_id = item.get("fallback_id")
+            fallback_mime = item.get("fallback_mime")
+            attachments.append(
+                Attachment(
+                    id=attachment_id,
+                    name=name,
+                    mime=mime,
+                    bytes=size,
+                    width=_positive_int(item.get("width")),
+                    height=_positive_int(item.get("height")),
+                    fallback_id=fallback_id if isinstance(fallback_id, str) else None,
+                    fallback_mime=fallback_mime if isinstance(fallback_mime, str) else None,
+                )
+            )
+    return attachments
+
+
 def _body_message(event: EventRecord) -> Message | None:
     if event.type == "session/start":
         prompt = event.payload.get("prompt")
@@ -190,7 +256,11 @@ def _body_message(event: EventRecord) -> Message | None:
         return None
     if event.type == "user/message":
         # REPL 的一条输入：`entry` 为 `chat` 的会话里，人话只住在 `user/message` 里。
-        return Message(role="user", content=str(event.payload.get("content", "")))
+        return Message(
+            role="user",
+            content=str(event.payload.get("content", "")),
+            attachments=_attachments_of(event.payload),
+        )
     if event.type == "memory/loaded":
         # 记忆只在注入时留下这一条；replay 用它重建，不读当前 MEMORY.md。
         return Message(role="user", content=str(event.payload.get("content", "")))

@@ -30,6 +30,8 @@ describe("EventTimeline", () => {
     const rows = screen.getAllByTestId("event-row");
     expect(rows.map((row) => row.getAttribute("data-seq"))).toEqual(["0", "1", "2"]);
     expect(rows[2]).toHaveAttribute("data-type", "mystery/what");
+    // 折叠态只留「#seq 类型」：payload 是展开后才看的内容，不做预览。
+    expect(rows[2]).not.toHaveTextContent("未注册的类型也要显示");
 
     fireEvent.click(rows[2].querySelector('[data-testid="event-toggle"]') as HTMLElement);
     expect(rows[2]).toHaveAttribute("data-expanded", "true");
@@ -56,5 +58,20 @@ describe("EventTimeline", () => {
       .find((item) => item.getAttribute("data-seq") === "2");
     expect(row).toHaveAttribute("data-expanded", "true");
     expect(row?.querySelector('[data-testid="event-json"]')).toBeInTheDocument();
+  });
+
+  it("每行右侧都有展开/折叠指示箭头（UAT-B12a）", () => {
+    render(<EventTimeline records={records} focusSeq={null} />);
+
+    const rows = screen.getAllByTestId("event-row");
+    for (const row of rows) {
+      const chevron = row.querySelector('[data-testid="event-chevron"]');
+      expect(chevron).not.toBeNull();
+      expect(chevron?.getAttribute("class")).not.toContain("rotate-90");
+    }
+    fireEvent.click(rows[0]?.querySelector('[data-testid="event-toggle"]') as HTMLElement);
+    expect(
+      rows[0]?.querySelector('[data-testid="event-chevron"]')?.getAttribute("class"),
+    ).toContain("rotate-90");
   });
 });

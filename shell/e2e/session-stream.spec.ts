@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expandTurns } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -108,7 +109,7 @@ test("活会话两段式：snapshot 基线被无游标全量回放替换且刷�
   await page.route(new RegExp(`/api/sessions/${sessionId}/events(\\?|$)`), async (route) => {
     const url = new URL(route.request().url());
     if (url.searchParams.get("snapshot") === "1") return route.continue();
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
     return route.continue();
   });
 
@@ -116,15 +117,30 @@ test("活会话两段式：snapshot 基线被无游标全量回放替换且刷�
   await page.getByTestId(`session-item-${sessionId}`).click();
 
   await expect(page.getByTestId("canvas-baseline")).toBeVisible();
-  await expect(page.getByTestId("baseline-message")).toHaveCount(2);
+  // snapshot 骨架里也会出现技能目录注入的提醒，这里只认两条真实对话消息。
+  const baselineRows = await page
+    .getByTestId("baseline-message")
+    .evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        role: node.getAttribute("data-role") ?? "",
+        text: node.textContent ?? "",
+      })),
+    );
+  const humanRows = baselineRows.filter(
+    (row) => row.role === "user" && !row.text.includes("<system-reminder>"),
+  );
+  expect(humanRows).toHaveLength(1);
+  expect(humanRows[0]?.text).toContain("你好");
+  expect(baselineRows.filter((row) => row.role === "assistant")).toHaveLength(1);
 
   await expect(page.getByTestId("canvas-baseline")).toHaveCount(0);
   await expect(page.getByTestId("message-row")).toHaveCount(2);
   await expect(page.getByTestId("message-row").first()).toHaveAttribute("data-role", "user");
   await expect(page.getByTestId("message-row").nth(1)).toContainText("mock 回答");
-  // 轮父行恒在轮尾且默认折叠；它本身就是该轮的标记，不再有单独的轮分隔行。
-  await expect(page.getByTestId("turn-group")).toHaveCount(1);
-  await expect(page.getByTestId("turn-group")).toHaveAttribute("data-open", "false");
+  // 这一轮只有正文、没有工具语义：不画轮标题，画布上只有两条消息行。
+  await expandTurns(page);
+  await expect(page.getByTestId("turn-group")).toHaveCount(0);
+  await expect(page.getByTestId("turn-block")).toHaveCount(0);
 
   // 直播连接无游标、首连不带 Last-Event-ID。
   expect(liveRequests).toHaveLength(1);
@@ -143,13 +159,16 @@ test("活会话两段式：snapshot 基线被无游标全量回放替换且刷�
         ),
       );
   const before = await rowKeys();
-  expect(before.length).toBe(3);
+  expect(before.length).toBe(2);
 
   await page.reload();
   await page.getByTestId(`session-item-${sessionId}`).click();
   await expect(page.getByTestId("canvas-baseline")).toHaveCount(0);
   await expect(page.getByTestId("message-row")).toHaveCount(2);
-  // 展开状态只存客户端，刷新后回到默认折叠；行集合不重不漏。
+  // 过程折叠状态只存客户端，刷新后回到默认折叠。
+  await expect(page.getByTestId("turn-group")).toHaveCount(0);
+  await expandTurns(page);
+  // 行集合不重不漏。
   await expect.poll(rowKeys).toEqual(before);
 });
 
@@ -215,8 +234,21 @@ test("事件时间线：按 seq 列出 durable、筛选、来源跳转与直播�
   );
 
   await page.getByTestId("event-filter").selectOption("user/message");
-  await expect(rows).toHaveCount(1);
+  // 筛选只留该类型；技能目录注入的提醒也是 user/message，人发的那条仍有且仅有一条。
+  expect(
+    new Set(
+      await rows.evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("data-type") ?? ""),
+      ),
+    ),
+  ).toEqual(new Set(["user/message"]));
   await expect(rows.first()).toHaveAttribute("data-type", "user/message");
+  // 折叠态只留「#seq 类型」，不再预览 payload；展开后才认内容归属。
+  await expect(rows.filter({ hasText: "第一问" })).toHaveCount(0);
+  for (const row of await rows.all()) {
+    await row.getByTestId("event-toggle").click();
+  }
+  await expect(rows.filter({ hasText: "第一问" })).toHaveCount(1);
   await page.getByTestId("event-filter").selectOption("");
 
   await page.getByTestId("view-conversation").click();

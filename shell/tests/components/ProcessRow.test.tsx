@@ -15,6 +15,19 @@ function Harness(props: HarnessProps) {
 describe("ProcessRow", () => {
   afterEach(cleanup);
 
+  it("chevron 挂在标题簇里紧随标题，不在行尾", () => {
+    render(
+      <Harness testId="demo" summary="命令已执行" toggleLabel="展开命令详情">
+        <p>结果正文</p>
+      </Harness>,
+    );
+    const cluster = screen.getByTestId("demo-summary");
+    const chevron = screen.getByTestId("demo-chevron");
+    // 箭头是标题簇的一员，紧跟在标题盒之后：长内容把摘要层撑满时也不会漂到行尾。
+    expect(cluster.contains(chevron)).toBe(true);
+    expect(cluster.children[1]).toBe(chevron);
+  });
+
   it("收起时只渲染摘要行，aria-expanded 与 data-expanded 为 false", () => {
     render(
       <Harness
@@ -132,15 +145,16 @@ describe("ProcessRow", () => {
       </Harness>,
     );
     const surface = screen.getByTestId("demo-surface");
-    expect(surface.className).toContain("min-h-6");
-    expect(surface.className).toContain("px-2");
+    expect(surface.className).toContain("min-h-5");
     expect(surface.className).not.toContain("rounded-md");
     expect(surface.className).not.toContain("hover:bg-surface-hover");
-    expect(screen.getByTestId("demo-summary").className).toContain("leading-6");
+    expect(screen.getByTestId("demo").className).toContain("step");
+    expect(screen.getByTestId("demo-summary").className).toContain("flex");
     fireEvent.click(screen.getByRole("button", { name: "展开命令详情" }));
     const region = screen.getByRole("region");
-    expect(region.className).toContain("ml-6");
-    expect(region.className).toContain("pl-1");
+    // 只有末端行展开后的内容缩进；行标题本身与非末端层级对齐。
+    expect(region.className).toContain("pl-3");
+    expect(region.className).not.toContain("ml-6");
     expect(region.className).toContain("space-y-0.5");
     expect(region.className).not.toContain("border-l");
   });
