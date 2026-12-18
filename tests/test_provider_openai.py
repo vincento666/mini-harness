@@ -12,7 +12,8 @@ from typing import Any
 
 import httpx
 
-from mini_harness.events.fold import Message
+from mini_harness.attachments import AttachmentStore
+from mini_harness.events.fold import Attachment, Message
 from mini_harness.loop.settings import ProviderEndpoint
 from mini_harness.provider.contract import AssistantTurn, ProviderFailure, ToolSpec
 from mini_harness.provider.openai_compat import OpenAICompatProvider
@@ -1207,3 +1208,121 @@ async def test_an_injected_transport_beats_the_proxy(monkeypatch: Any) -> None:
     await _generate(provider)
 
     assert len(seen) == 1
+
+
+# --- composer-attachments-vision：视觉开关决定图片进请求还是占位行（seam ⑤）---
+
+_PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+
+
+def _attachment_provider(
+    tmp_path: Path, *, vision: bool, root: Path | None = None
+) -> tuple[OpenAICompatProvider, list[httpx.Request], Path, Attachment]:
+    """一个把字节放进临时根目录的 provider：判据读请求体，不读手编的桩数据。"""
+    store = AttachmentStore(tmp_path / "attachments")
+    stored = store.save(_PNG_BYTES, name="shot.png", mime="image/png")
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_OK_BODY)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(record),
+        vision=vision,
+        attachment_root=store.root if root is None else root,
+    )
+    attachment = Attachment(id=stored.id, name=stored.name, mime=stored.mime, bytes=stored.bytes)
+    return provider, seen, store.root, attachment
+
+
+async def test_vision_on_sends_images_as_content_parts(tmp_path: Path) -> None:
+    provider, seen, _, attachment = _attachment_provider(tmp_path, vision=True)
+
+    await provider.generate(
+        [Message(role="user", content="这是什么", attachments=[attachment])],
+        [],
+        asyncio.Event(),
+    )
+
+    content = _body(seen[0])["messages"][0]["content"]
+    assert content[0] == {"type": "text", "text": "这是什么"}
+    assert content[1]["type"] == "image_url"
+    assert content[1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+async def test_vision_off_sends_a_stable_placeholder(tmp_path: Path) -> None:
+    provider, seen, _, attachment = _attachment_provider(tmp_path, vision=False)
+
+    await provider.generate(
+        [Message(role="user", content="这是什么", attachments=[attachment])],
+        [],
+        asyncio.Event(),
+    )
+
+    content = _body(seen[0])["messages"][0]["content"]
+    assert isinstance(content, str)
+    assert "[附件 shot.png（image/png, 24 字节）：当前模型未开启视觉，未发送]" in content
+    assert "base64" not in content and "image_url" not in content
+
+
+async def test_missing_bytes_only_changes_the_reason(tmp_path: Path) -> None:
+    missing_root = tmp_path / "elsewhere"
+    missing_root.mkdir()
+    provider, seen, _, attachment = _attachment_provider(tmp_path, vision=True, root=missing_root)
+
+    turn = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])],
+        [],
+        asyncio.Event(),
+    )
+
+    assert isinstance(turn, AssistantTurn)
+    content = _body(seen[0])["messages"][0]["content"]
+    assert content == "看图\n\n[附件 shot.png（image/png, 24 字节）：附件字节不可读，未发送]"
+
+
+async def test_text_attachments_are_inlined_until_the_cap(tmp_path: Path) -> None:
+    store = AttachmentStore(tmp_path / "attachments")
+    small = store.save(b"a" * 1024, name="small.txt", mime="text/plain; charset=utf-8")
+    huge = store.save(b"b" * (100 * 1024), name="huge.txt", mime="text/plain; charset=utf-8")
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_OK_BODY)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(record),
+        attachment_root=store.root,
+    )
+    attachments = [
+        Attachment(id=item.id, name=item.name, mime=item.mime, bytes=item.bytes)
+        for item in (small, huge)
+    ]
+
+    await provider.generate(
+        [Message(role="user", content="看附件", attachments=attachments)],
+        [],
+        asyncio.Event(),
+    )
+
+    content = _body(seen[0])["messages"][0]["content"]
+    assert isinstance(content, str)
+    assert "--- 附件 small.txt ---" in content
+    assert "[附件 huge.txt：文本过大，未内联]" in content
+    assert "b" * 100 not in content
+
+
+async def test_messages_without_attachments_keep_the_string_shape(tmp_path: Path) -> None:
+    provider, seen, _, _ = _attachment_provider(tmp_path, vision=True)
+
+    await provider.generate([Message(role="user", content="任务")], [], asyncio.Event())
+
+    assert _body(seen[0])["messages"][0]["content"] == "任务"
