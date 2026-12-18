@@ -35,7 +35,7 @@
 改之后（`model/request.vision = false`）：
 
 ```json
-{"role": "user", "content": "看图\n\n[附件 shot.png（image/png, 70 字节）：当前模型未开启视觉，未发送]"}
+{"role": "user", "content": "再看\n\n[附件 shot.png（image/png, 70 字节）：当前模型未开启视觉，未发送]"}
 ```
 
 日志原文（同一条会话）：
@@ -86,8 +86,10 @@ model/request:   {"step_id": "t2", "provider": "openai", "model": "qwen/qwen4-35
 
 ## 门禁
 
-- 内核：`ruff format --diff` / `ruff check` / `mypy --strict` 全绿；`pytest` 全量通过（见下「实测」）。
+- 内核：`ruff format --diff`（176 文件已格式化）/ `ruff check`（全过）/ `mypy --strict`（67 文件）全绿；
+  `pytest` 全量 `1616 passed, 29 skipped`；`coverage report --fail-under=94` → `TOTAL 94.44%`。
 - 壳：`tsc --noEmit`、`vitest`（87 文件 / 721 用例）、`vite build` 全绿。
+- 未改 UI 文案（发送拦截复用既有 `VISION_REQUIRED` 文案），因此没有 1440/720 截图。
 
 ## 与 dsh / 主流 harness 的偏离
 
