@@ -102,6 +102,15 @@ def _environment_block(os_name: str, shell: str) -> str:
     return f"{head}{_NATIVE_ADVICE}{shell_advice}{_DECODE_NOTE}"
 
 
+class Attachment(BaseModel):
+    """一条附件的元数据：日志里只有定位符，字节在旁路存储里。"""
+
+    id: str
+    name: str
+    mime: str
+    bytes: int
+
+
 class Message(BaseModel):
     """进入模型的一条消息。`blocks` 是可选的有序块；旧日志没有它。"""
 
@@ -110,6 +119,8 @@ class Message(BaseModel):
     tool_call_id: str | None = None
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
     blocks: list[dict[str, Any]] = Field(default_factory=list)
+    # 附件的定位符（`user/message` 才有）；缺键的旧记录按空表处理。
+    attachments: list[Attachment] = Field(default_factory=list)
 
 
 class AssembledContext(BaseModel):
@@ -182,6 +193,30 @@ def _start_facts(
     return [], "", None, False, None, None
 
 
+def _attachments_of(payload: Mapping[str, Any]) -> list[Attachment]:
+    """`user/message.payload.attachments` 原样挂到消息上；缺键与坏项都按「没有这一项」处理。"""
+    raw = payload.get("attachments")
+    if not isinstance(raw, list):
+        return []
+    attachments: list[Attachment] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        attachment_id = item.get("id")
+        name = item.get("name")
+        mime = item.get("mime")
+        size = item.get("bytes")
+        if (
+            isinstance(attachment_id, str)
+            and isinstance(name, str)
+            and isinstance(mime, str)
+            and isinstance(size, int)
+            and not isinstance(size, bool)
+        ):
+            attachments.append(Attachment(id=attachment_id, name=name, mime=mime, bytes=size))
+    return attachments
+
+
 def _body_message(event: EventRecord) -> Message | None:
     if event.type == "session/start":
         prompt = event.payload.get("prompt")
@@ -190,7 +225,11 @@ def _body_message(event: EventRecord) -> Message | None:
         return None
     if event.type == "user/message":
         # REPL 的一条输入：`entry` 为 `chat` 的会话里，人话只住在 `user/message` 里。
-        return Message(role="user", content=str(event.payload.get("content", "")))
+        return Message(
+            role="user",
+            content=str(event.payload.get("content", "")),
+            attachments=_attachments_of(event.payload),
+        )
     if event.type == "memory/loaded":
         # 记忆只在注入时留下这一条；replay 用它重建，不读当前 MEMORY.md。
         return Message(role="user", content=str(event.payload.get("content", "")))
