@@ -3,44 +3,39 @@ import {
   dominantCategory,
   stopLabelOf,
   titleOf,
-  type Category,
   type TurnGroupRow,
 } from "../core/groups";
+import { formatDuration } from "../core/elapsed";
 import { waitHint, type PhaseView } from "../core/phases";
 import { usePhaseClock } from "./usePhaseClock";
 import Chevron from "./Chevron";
-import Icon, { type IconName } from "./icons";
+import Icon from "./icons";
 
-/** 轮标题的图标按事件语义取：工具跑什么就显示什么，没有语义就不画图标。 */
-const CATEGORY_ICONS: Record<Category, IconName> = {
-  read: "file",
-  search: "search",
-  write: "edit",
-  edit: "edit",
-  commands: "terminal",
-  subagents: "model",
-  plan: "check",
-  questions: "more",
-  tools: "gear",
-};
-
-function iconOf(view: TurnGroupRow, phase: PhaseView | null): IconName | null {
-  if (view.blocked === true) return "shield";
-  if (view.running) {
-    if (phase?.phase === "approval") return "shield";
-    if (phase?.phase === "question") return "more";
-  }
-  const category = dominantCategory(view.counts) ?? view.liveCategory;
-  return category === null ? null : CATEGORY_ICONS[category];
+function durationOf(view: TurnGroupRow): string | null {
+  if (view.startedAt === null || view.endedAt === null) return null;
+  const started = Date.parse(view.startedAt);
+  const ended = Date.parse(view.endedAt);
+  if (!Number.isFinite(started) || !Number.isFinite(ended)) return null;
+  return formatDuration(Math.max(0, ended - started));
 }
 
-/** 轮标题只说事件语义：工具聚合结果，或运行中的动作；结束态不再补状态词。 */
-function titleOfView(view: TurnGroupRow, phase: PhaseView | null): string {
+/** 轮标题只说事件语义：运行中取相位，结束后统一「已完成，用时 …」。 */
+function titleOfView(
+  view: TurnGroupRow,
+  phase: PhaseView | null,
+  duration: string | null,
+): string {
   if (view.blocked === true) return "被沙箱拦截";
-  if (view.running && phase?.phase === "approval") return "等待你的审批";
-  if (view.running && phase?.phase === "question") return "等待你的回答";
-  return titleOf(view);
+  if (view.running) {
+    if (phase?.phase === "approval") return "等待你的审批";
+    if (phase?.phase === "question") return "等待你的回答";
+    return titleOf(view);
+  }
+  if (view.stopReason === "ABORTED") return "已停止";
+  const label = stopLabelOf(view.stopReason);
+  return duration === null ? label : `${label}，用时 ${duration}`;
 }
+
 
 interface TurnGroupProps {
   view: TurnGroupRow;
@@ -73,22 +68,26 @@ export default function TurnGroup({
   const bodyId = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const running = view.running;
-  const mark = iconOf(view, phase);
-  const title = titleOfView(view, phase);
+  const stopped = !running && view.stopReason === "ABORTED";
+  const duration = durationOf(view);
+  const title = titleOfView(view, phase, duration);
   const toolCalls = Object.values(view.counts).reduce((sum, count) => sum + (count ?? 0), 0);
   // 异常收口只在展开态补一行，收起态仍不出现「已完成」这类状态词。
   const abnormalStop =
     view.stopReason !== null &&
     view.stopReason !== "MODEL_COMPLETED" &&
-    view.stopReason !== "TOOL_CALLS"
+    view.stopReason !== "TOOL_CALLS" &&
+    view.stopReason !== "ABORTED"
       ? stopLabelOf(view.stopReason)
       : null;
   const phaseKey = phase === null ? null : `phase:${phase.phase}:${phase.seq ?? ""}`;
   const phaseMs = usePhaseClock(phaseKey, nowMs);
   const hint =
     running && phase?.phase === "awaiting" && phaseMs !== null ? waitHint(phaseMs) : null;
-  // 没有工具、也没有运行/拦截语义的轮不画折叠行：正文直接摊在画布上。
-  const show = hasProcess ?? (running || view.blocked === true || dominantCategory(view.counts) !== null);
+  // 没有工具、也没有运行/拦截语义的轮不画折叠行：正文直接摊在画布上；已停止必须留标题。
+  const show =
+    stopped ||
+    (hasProcess ?? (running || view.blocked === true || dominantCategory(view.counts) !== null));
   if (!show) return null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -97,6 +96,30 @@ export default function TurnGroup({
     onToggle();
     buttonRef.current?.focus();
   };
+
+  if (stopped) {
+    return (
+      <div
+        data-testid="turn-block"
+        data-turn={view.turn}
+        data-state="stopped"
+        className="turn turn-stopped"
+      >
+        <div
+          data-testid="turn-group"
+          data-turn={view.turn}
+          data-running="false"
+          data-open="false"
+          data-static="true"
+          className="turn-head is-terminal"
+        >
+          <span data-testid="turn-group-title" className="turn-title">
+            已停止
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -111,18 +134,8 @@ export default function TurnGroup({
         data-turn={view.turn}
         data-running={running}
         data-open={open}
-        className="turn-head"
+        className={`turn-head${running ? "" : " is-terminal"}`}
       >
-        {mark === null ? null : (
-          <span
-            data-testid="turn-group-icon"
-            data-icon={mark}
-            aria-hidden="true"
-            className="turn-mark"
-          >
-            <Icon name={mark} size={16} />
-          </span>
-        )}
         <button
           ref={buttonRef}
           type="button"

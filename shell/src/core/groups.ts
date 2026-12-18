@@ -135,7 +135,7 @@ export function titleOf(row: TurnGroupRow): string {
 const STOP_LABEL: Readonly<Record<string, string>> = {
   MAX_STEPS: "已达步数上限",
   FENCE_DENIED: "被围栏拒绝",
-  ABORTED: "已中止",
+  ABORTED: "已停止",
   PROVIDER_ERROR: "模型出错",
   NETWORK_ERROR: "无法联网",
   CONTEXT_WINDOW_EXCEEDED: "上下文超限",

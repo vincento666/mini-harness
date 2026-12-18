@@ -1170,7 +1170,12 @@ a {
   cursor: default;
 }
 
-/* 唯一可点区域是标题文字与紧跟的箭头：图标与行尾空白不响应悬停与点击。 */
+.turn-head.is-terminal {
+  width: 100%;
+  box-shadow: inset 0 -1px 0 rgb(var(--border-l2));
+}
+
+/* 唯一可点区域是标题文字与紧跟的箭头：行尾空白不响应悬停与点击。 */
 .turn-title-button {
   display: inline-flex;
   align-items: center;
@@ -1183,10 +1188,6 @@ a {
   color: inherit;
   text-align: left;
   cursor: pointer;
-}
-
-.turn-mark {
-  pointer-events: none;
 }
 
 /* 轮次标题承载「相位」：执行中跟着共享时钟扫光（UAT-B3），结束态回到静态副色。 */
@@ -1203,23 +1204,6 @@ a {
   background-clip: text;
   color: transparent;
   font-weight: 600;
-}
-
-.turn-mark {
-  width: 16px;
-  height: 16px;
-  display: grid;
-  place-items: center;
-  color: rgb(var(--label-secondary));
-  flex: none;
-}
-
-/* 执行相位用系统主题图标：主题副色（暗色主题是橙黄）。 */
-
-.turn-mark svg {
-  width: 16px;
-  height: 16px;
-  display: block;
 }
 
 .turn[data-state="done"] .turn-title {
@@ -1272,7 +1256,7 @@ a {
   gap: 4px;
   max-width: 100%;
   overflow-x: auto;
-  padding: 0 0 6px 24px;
+  padding: 0 0 6px;
   font-size: var(--text-11);
   line-height: 16px;
   color: rgb(var(--label-caption));
@@ -1291,7 +1275,7 @@ a {
 
 .turn-stop {
   margin: 0;
-  padding: 0 0 6px 24px;
+  padding: 0 0 6px;
   font-size: var(--text-11);
   line-height: 16px;
   color: rgb(var(--warn));
