@@ -2,11 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { EventRecord } from "../src/core/events";
 import type { CanvasEntry } from "../src/core/groups";
 import {
-  collapseAction,
   deriveInteractions,
   hasFinalSummary,
-  interactionDurationMs,
-  interactionMeta,
   segmentInteractions,
   type InteractionView,
 } from "../src/core/interactions";
@@ -30,19 +27,6 @@ function goalTurn(ts = "2026-12-17T00:00:00Z"): EventRecord[] {
   return [record("turn/start", {}, ts), record("user/message", { source: { kind: "goal", round: 1 } }, ts)];
 }
 
-function toolCall(name: string, args: Record<string, unknown> = {}): EventRecord {
-  const callId = `call-${counter}-${name}`;
-  return record("tool/call", { name, tool_call_id: callId, arguments: args });
-}
-
-function toolOk(call: EventRecord): EventRecord {
-  return record("tool/result", {
-    tool_call_id: call.payload.tool_call_id,
-    outcome: "OK",
-    content: "",
-  });
-}
-
 function view(partial: Partial<InteractionView> = {}): InteractionView {
   return {
     index: 1,
@@ -51,17 +35,6 @@ function view(partial: Partial<InteractionView> = {}): InteractionView {
     running: false,
     interrupted: false,
     stopReason: "MODEL_COMPLETED",
-    metrics: {
-      turns: 1,
-      steps: 1,
-      toolCalls: 0,
-      editedFiles: 0,
-      reads: 0,
-      writes: 0,
-      commands: 0,
-      startedAt: "2026-12-17T00:00:00Z",
-      endedAt: "2026-12-17T00:00:05Z",
-    },
     ...partial,
   };
 }
@@ -74,6 +47,7 @@ function turnEntry(turn: number, seq: number): CanvasEntry {
   return {
     kind: "group-footer",
     open: false,
+    hasProcess: false,
     view: {
       kind: "turn-group",
       turn,
@@ -82,9 +56,8 @@ function turnEntry(turn: number, seq: number): CanvasEntry {
       startedAt: "2026-12-17T00:00:00Z",
       endedAt: "2026-12-17T00:00:02Z",
       steps: 1,
-      toolCalls: 0,
       counts: {},
-      stats: { editedPaths: [], readFiles: 0, commands: 0 },
+      files: [],
       liveCategory: null,
       stopReason: null,
     },
@@ -106,9 +79,6 @@ describe("deriveInteractions 交互切分", () => {
     expect(views).toHaveLength(2);
     expect(views[0].index).toBe(1);
     expect(views[1].index).toBe(2);
-    expect(views[0].metrics.turns).toBe(1);
-    expect(views[1].metrics.turns).toBe(1);
-    expect(views[1].metrics.steps).toBe(1);
   });
 
   it("goal 注入轮次并入同一交互，轮数累加", () => {
@@ -123,8 +93,6 @@ describe("deriveInteractions 交互切分", () => {
     ];
     const views = deriveInteractions(records);
     expect(views).toHaveLength(1);
-    expect(views[0].metrics.turns).toBe(2);
-    expect(views[0].metrics.steps).toBe(2);
   });
 
   it("注入的 user/message 不算人类输入", () => {
@@ -140,54 +108,7 @@ describe("deriveInteractions 交互切分", () => {
   });
 });
 
-describe("deriveInteractions 指标", () => {
-  it("轮、步、工具、读写命令都落在交互边界内", () => {
-    counter = 0;
-    const read = toolCall("read", { file_path: "./notes.txt" });
-    const write = toolCall("write", { file_path: "src/a.ts" });
-    const bash = toolCall("bash", { command: "npm test" });
-    const records = [
-      ...humanTurn("2026-12-17T00:00:00Z"),
-      record("step/start", {}),
-      read,
-      toolOk(read),
-      record("step/start", {}),
-      write,
-      toolOk(write),
-      bash,
-      toolOk(bash),
-      record("turn/end", { steps: 2, tool_calls: 3 }, "2026-12-17T00:00:09Z"),
-    ];
-    const [item] = deriveInteractions(records);
-    expect(item.metrics.turns).toBe(1);
-    expect(item.metrics.steps).toBe(2);
-    expect(item.metrics.toolCalls).toBe(3);
-    expect(item.metrics.reads).toBe(1);
-    expect(item.metrics.writes).toBe(1);
-    expect(item.metrics.commands).toBe(1);
-    expect(item.metrics.editedFiles).toBe(1);
-    expect(item.metrics.startedAt).toBe("2026-12-17T00:00:00Z");
-    expect(item.metrics.endedAt).toBe("2026-12-17T00:00:09Z");
-  });
-
-  it("修改文件数按成功写入的路径去重，失败结果不计", () => {
-    counter = 0;
-    const first = toolCall("edit", { file_path: "./src/a.ts" });
-    const again = toolCall("write", { file_path: "src/a.ts" });
-    const failed = toolCall("write", { file_path: "src/b.ts" });
-    const records = [
-      ...humanTurn(),
-      first,
-      toolOk(first),
-      again,
-      toolOk(again),
-      failed,
-      record("tool/result", { tool_call_id: failed.payload.tool_call_id, outcome: "ERROR" }),
-      record("turn/end", { steps: 1, tool_calls: 3 }),
-    ];
-    expect(deriveInteractions(records)[0].metrics.editedFiles).toBe(1);
-  });
-
+describe("deriveInteractions 收口", () => {
   it("未收尾的最后一轮让交互保持进行中，收尾后转结束", () => {
     counter = 0;
     const open = deriveInteractions([...humanTurn(), record("step/start", {})]);
@@ -200,26 +121,17 @@ describe("deriveInteractions 指标", () => {
     expect(closed[0].running).toBe(false);
   });
 
-  it("total 用时按交互首轮起点到最后收尾量", () => {
+  it("交互视图只保留分段与收口字段，不再维护第二套指标", () => {
     counter = 0;
-    const [item] = deriveInteractions([
-      ...humanTurn("2026-12-17T00:00:00Z"),
-      record("turn/end", { steps: 1, tool_calls: 0 }, "2026-12-17T00:00:07Z"),
+    const [item] = deriveInteractions([...humanTurn()]);
+    expect(Object.keys(item).sort()).toEqual([
+      "endSeq",
+      "index",
+      "interrupted",
+      "running",
+      "startSeq",
+      "stopReason",
     ]);
-    expect(interactionDurationMs(item, 0)).toBe(7_000);
-    expect(interactionMeta(item).map((metric) => metric.text)).toEqual([
-      "1 轮",
-      "0 步",
-      "0 次工具调用",
-      "0 个文件",
-      "读 0 · 写 0 · 命令 0",
-    ]);
-  });
-
-  it("进行中的用时按 nowMs 取，不收口", () => {
-    counter = 0;
-    const [item] = deriveInteractions([...humanTurn("2026-12-17T00:00:00Z")]);
-    expect(interactionDurationMs(item, Date.parse("2026-12-17T00:00:04Z"))).toBe(4_000);
   });
 });
 
@@ -350,33 +262,6 @@ describe("deriveInteractions 中断", () => {
     expect(views[0].interrupted).toBe(true);
     expect(views[1].running).toBe(true);
     expect(views[1].interrupted).toBe(false);
-    expect(views[1].metrics.steps).toBe(1);
   });
 });
 
-describe("collapseAction 自动折叠时机", () => {
-  it("还在跑就不折叠", () => {
-    expect(collapseAction(undefined, true, false, false)).toBe("none");
-    expect(collapseAction(true, true, false, false)).toBe("none");
-  });
-
-  it("续轮回来（折叠过之后又开跑）回到展开", () => {
-    expect(collapseAction(false, true, false, false)).toBe("open");
-  });
-
-  it("新一轮开跑回到展开并取消待折叠", () => {
-    expect(collapseAction(false, true, true, false)).toBe("open");
-  });
-
-  it("刚收口延后折叠，等 grace 内的续轮", () => {
-    expect(collapseAction(true, false, false, false)).toBe("defer");
-  });
-
-  it("目标已完成立即折叠", () => {
-    expect(collapseAction(true, false, false, true)).toBe("collapse");
-  });
-
-  it("一开始就是结束态不触发折叠动作", () => {
-    expect(collapseAction(undefined, false, false, false)).toBe("none");
-  });
-});

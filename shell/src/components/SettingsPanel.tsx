@@ -11,6 +11,7 @@ import { desktopBridge } from "../runtime/desktop";
 import { useAppStore } from "../stores/app";
 import Icon, { type IconName } from "./icons";
 import ProviderForm from "./ProviderForm";
+import ProviderIcon from "./ProviderIcon";
 import SkillsSettings from "./SkillsSettings";
 
 const PRESETS: Array<[Preset, string]> = [
@@ -131,7 +132,11 @@ export default function SettingsPanel() {
             {providers.map((provider) => (
               <div key={provider.id} data-testid="provider-row" className="settings-card">
                 <div className="settings-card-head">
-                  <span className="settings-card-title">
+                  <span className="settings-card-title flex items-center gap-2">
+                    <ProviderIcon
+                      name={provider.mode === "preset" ? provider.preset : provider.base_url}
+                      preset={provider.mode === "preset" ? provider.preset : undefined}
+                    />
                     {providerTitle(provider.mode, provider.preset)}
                   </span>
                   <span

@@ -22,8 +22,8 @@ interface ProcessRowProps {
 }
 
 /**
- * 画布里的过程行：24px 标题行 + 34px 缩进（24px 图标槽 + 10px 间距），
- * 展开体是纯缩进列表；步骤之间的竖线由 `.step::before` 画，不套卡片。
+ * 画布里的过程行：24px 标题行 + 24px 缩进（16px 图标槽 + 8px 间距），
+ * 展开体在标题文字左侧再缩进 12px；步骤之间的竖线由 `.step::before` 画，不套卡片。
  */
 export default function ProcessRow({
   testId,
@@ -131,7 +131,7 @@ export default function ProcessRow({
           ) : null}
         </div>
         {open && collapsible && children !== undefined ? (
-          <div id={bodyId} role="region" className="ml-6 space-y-0.5 py-1 pl-1">
+          <div id={bodyId} role="region" className="space-y-0.5 py-1 pl-3">
             {children}
           </div>
         ) : null}

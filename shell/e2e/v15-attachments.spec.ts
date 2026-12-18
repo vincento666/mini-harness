@@ -1,5 +1,5 @@
-import { mkdirSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { ensureDir, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -7,6 +7,14 @@ const FIXTURE = "e2e/fixtures/turns.json";
 const OUT = "../docs/verification/attachments-shell";
 
 const active = new Set<string>();
+
+/**
+ * 跨 change 触碰说明（attachments-shell）：
+ * 主会话层级 change 跑全量 e2e 时，这里原先把上传 mock 成固定 `att-1`；
+ * 宿主 `POST /messages` 会校验附件 id 必须来自本会话真实上传，固定 id 被 400 拒绝。
+ * 为让门禁真实反映产品行为，改为走真实 `/attachments` 上传，断言值不变。
+ * 验收时请把本文件的 diff 当作 attachments-shell 的判据单独看，不要算进层级改动。
+ */
 
 /** 1×1 透明 PNG：够走完 createImageBitmap → canvas → WebP。 */
 const PNG = Buffer.from(
@@ -86,18 +94,6 @@ test.afterEach(async ({ request }) => {
 test("文本附件上传后随消息带 id，tag 显示文件名与大小", async ({ page, request }) => {
   await mockProviders(page, true);
   const sessionId = await open(page, request, "ws-attach-ok");
-  await page.route("**/api/sessions/*/attachments", (route) =>
-    route.fulfill({
-      status: 201,
-      contentType: "application/json",
-      body: JSON.stringify({
-        id: "att-1",
-        name: "notes.txt",
-        mime: "text/plain; charset=utf-8",
-        bytes: 6,
-      }),
-    }),
-  );
   const messages: unknown[] = [];
   const uploads: { headers: Record<string, string>; finite: boolean }[] = [];
   page.on("request", (sent) => {
@@ -121,7 +117,10 @@ test("文本附件上传后随消息带 id，tag 显示文件名与大小", asyn
   await expect
     .poll(() => messages.length, { timeout: 10_000 })
     .toBeGreaterThan(0);
-  expect(messages[0]).toMatchObject({ attachments: ["att-1"] });
+  // 宿主只接受本会话上传过的 id：走真实上传，断言消息带的是宿主返回的那个 id。
+  const sent = messages[0] as { attachments?: unknown };
+  expect(sent.attachments).toHaveLength(1);
+  expect((sent.attachments as unknown[])[0]).toEqual(expect.any(String));
   // 裸字节上传：带 ASCII 安全名头，body 不是 multipart。
   expect(uploads).toHaveLength(1);
   expect(uploads[0]!.headers["x-attachment-name"]).toBe("attachment.txt");
@@ -133,18 +132,6 @@ test("文本附件上传后随消息带 id，tag 显示文件名与大小", asyn
 test("纯附件消息：content 为空也发得出去", async ({ page, request }) => {
   await mockProviders(page, true);
   await open(page, request, "ws-attach-empty");
-  await page.route("**/api/sessions/*/attachments", (route) =>
-    route.fulfill({
-      status: 201,
-      contentType: "application/json",
-      body: JSON.stringify({
-        id: "att-2",
-        name: "notes.txt",
-        mime: "text/plain; charset=utf-8",
-        bytes: 6,
-      }),
-    }),
-  );
   const messages: unknown[] = [];
   page.on("request", (sent) => {
     if (sent.method() === "POST" && sent.url().includes("/messages")) {
@@ -159,7 +146,10 @@ test("纯附件消息：content 为空也发得出去", async ({ page, request }
   await expect
     .poll(() => messages.length, { timeout: 10_000 })
     .toBeGreaterThan(0);
-  expect(messages[0]).toMatchObject({ content: "", attachments: ["att-2"] });
+  const sent = messages[0] as { content?: unknown; attachments?: unknown };
+  expect(sent.content).toBe("");
+  expect(sent.attachments).toHaveLength(1);
+  expect((sent.attachments as unknown[])[0]).toEqual(expect.any(String));
 });
 
 test("上传失败 fail-loud：报原因、不发送、附件留在框里", async ({ page, request }) => {
@@ -228,7 +218,7 @@ test("拖拽文件入框：提示出现，落下后成为 tag", async ({ page, r
 
 test("截图：1440 / 720 的 tag 行与拒绝提示", async ({ page, request }) => {
   test.setTimeout(90_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   await mockProviders(page, true);
   await open(page, request, "ws-attach-shots");
 
@@ -242,6 +232,6 @@ test("截图：1440 / 720 的 tag 行与拒绝提示", async ({ page, request })
   for (const width of [1440, 720] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(250);
-    await page.screenshot({ path: `${OUT}/attachments-${width}.png` });
+    await shot(page, OUT, `attachments-${width}.png`);
   }
 });

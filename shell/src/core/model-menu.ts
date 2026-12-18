@@ -25,6 +25,10 @@ export interface ModelOption {
   key: string;
   label: string;
   detail: string;
+  /** 品牌图标认名：profile 的 provider 或宿主 preset。 */
+  iconName: string;
+  /** 宿主 preset key；自定义 provider 为空。 */
+  iconPreset?: string;
   body: Record<string, unknown>;
 }
 
@@ -45,6 +49,7 @@ export function modelOptions(profiles: readonly ModelMenuProfile[]): ModelOption
     key: `profile:${profile.name}`,
     label: profile.name,
     detail: profile.model === "" ? profile.provider : `${profile.provider}/${profile.model}`,
+    iconName: profile.provider,
     body: profileBody(profile),
   }));
 }
@@ -65,6 +70,8 @@ export function providerOptions(providers: readonly HostProvider[]): ModelOption
       key: `provider:${provider.id}`,
       label: provider.mode === "preset" ? provider.preset : provider.provider,
       detail: `${provider.provider}/${provider.model}`,
+      iconName: provider.mode === "preset" ? provider.preset : provider.base_url || provider.provider,
+      iconPreset: provider.mode === "preset" ? provider.preset : undefined,
       body,
     };
   });

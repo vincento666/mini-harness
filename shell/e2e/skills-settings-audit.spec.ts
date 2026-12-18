@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ensureDir, shot } from "./evidence";
 
 /**
  * 技能页截图（不进默认门禁，`playwright.config.ts` 的 testIgnore 排除）。
@@ -43,7 +44,7 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeEach(async ({ page }) => {
   seedProjectSkill();
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   await page.addInitScript(
     ([key, value]) => localStorage.setItem(key, value),
     [TOKEN_KEY, WEB_TOKEN] as const,
@@ -64,11 +65,17 @@ test("设置 → 技能：层徽标、来源、开关与导入入口", async ({ 
   await expect(page.getByTestId("skill-row").filter({ hasText: "code-review" })).toBeVisible();
   await expect(page.getByTestId("skill-row").filter({ hasText: "skill-creator" })).toBeVisible();
 
-  await page.screenshot({ path: `${OUT}/01-skills.png` });
+  await shot(page, OUT, `01-skills.png`);
 
   // 内置技能的详情：正文按需拉取，展开后是去 frontmatter 的 SKILL.md。
   const creator = page.getByTestId("skill-row").filter({ hasText: "skill-creator" });
   await creator.getByTestId("skill-detail-toggle").click();
   await expect(creator.getByTestId("skill-body")).toContainText("技能创建器");
-  await page.screenshot({ path: `${OUT}/02-skills-detail.png` });
+  // 层徽标与技能正文取 label 梯级（tertiary / secondary）；写成不存在的
+  // `--text-l2` / `--text-l3` 时颜色声明失效，会掉回继承的主色。
+  const colorOf = (testId: string) =>
+    creator.getByTestId(testId).evaluate((element) => getComputedStyle(element).color);
+  expect(await colorOf("skill-layer")).toBe("rgb(173, 178, 184)");
+  expect(await colorOf("skill-body")).toBe("rgb(207, 211, 214)");
+  await shot(page, OUT, `02-skills-detail.png`);
 });

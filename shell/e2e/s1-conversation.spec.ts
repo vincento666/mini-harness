@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { expandInteractions, expandSteps } from "./reveal";
+import { expandTurns } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -62,7 +62,7 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("流式定稿、思考折叠与轮摘要展开", async ({ page, request }) => {
+test("流式定稿：只有思考的轮画一条可折叠的过程行", async ({ page, request }) => {
   const sessionId = await seed(request, "ws-s1-stream", "e2e/fixtures/s1-stream.json");
   await runTurn(request, sessionId);
 
@@ -70,27 +70,25 @@ test("流式定稿、思考折叠与轮摘要展开", async ({ page, request }) 
   await page.getByTestId(`session-item-${sessionId}`).click();
 
   await expect(page.getByTestId("message-row").last()).toContainText("第二段也在这里");
-  await expandInteractions(page);
+  await expandTurns(page);
 
-  // 轮结束后过程默认折叠：轮尾父行在，思考行不在。
-  const summary = page.getByTestId("turn-group");
-  await expect(page.getByTestId("turn-group-title")).toContainText("已完成分析");
-  await expect(summary.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
-
-  await summary.locator("button[aria-expanded]").click();
-  await expandSteps(page);
+  // 只有思考、没有工具：仍然有过程可折，标题用「分析」，思考行展开后才在 DOM。
+  await expect(page.getByTestId("turn-group")).toHaveCount(1);
+  await expect(page.getByTestId("turn-group-title")).toHaveText("分析");
   await expect(page.getByTestId("reasoning-row")).toHaveCount(1);
-  await expect(page.getByTestId("reasoning-row")).toContainText("先确认用户想要流式");
+  await expect(page.getByTestId("message-row")).toHaveCount(2);
+  // 正文直接留在画布上：任何过程容器的 region 里都没有消息行。
+  await expect(page.locator('[role="region"] [data-testid="message-row"]')).toHaveCount(0);
 
-  // 刷新后正文一致，过程重新默认折叠。
+  // 刷新后正文一致，过程行默认收起（折叠状态只存客户端）。
   await page.reload();
   await page.getByTestId(`session-item-${sessionId}`).click();
   await expect(page.getByTestId("message-row").last()).toContainText("第二段也在这里");
   await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
+  await expect(page.getByTestId("turn-group")).toHaveCount(1);
 });
 
-test("前台发消息：流式定稿不重复、轮尾父行换成聚合标题", async ({ page, request }) => {
+test("前台发消息：流式定稿不重复、思考行默认收在轮标题里", async ({ page, request }) => {
   const sessionId = await seed(request, "ws-s1-live", "e2e/fixtures/s1-stream.json");
   await page.goto("/");
   await page.getByTestId(`session-item-${sessionId}`).click();
@@ -102,8 +100,10 @@ test("前台发消息：流式定稿不重复、轮尾父行换成聚合标题",
     timeout: 15_000,
   });
   await expect(page.getByTestId("composer-status")).toHaveCount(0);
-  await expandInteractions(page);
-  await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");
+  await expandTurns(page);
+  // 只有思考没有工具：收口后留一条过程标题，正文仍是两条消息。
+  await expect(page.getByTestId("turn-group")).toHaveCount(1);
+  await expect(page.getByTestId("message-row")).toHaveCount(2);
   await expect(page.getByTestId("pending-message")).toHaveCount(0);
   const bodies = await page
     .getByTestId("message-row")
@@ -129,16 +129,21 @@ test("写文件触发审批，批准后工具卡成功", async ({ page, request 
   await expect(page.getByTestId("approval-bar")).toHaveCount(0);
 
   await expect(page.getByTestId("message-row").last()).toContainText("S1 审批链路通过");
-  await expandInteractions(page);
-  await expect(page.getByTestId("turn-group-meta")).toContainText("已编辑 1 个文件");
-  await page.getByTestId("turn-group").locator("button[aria-expanded]").click();
-  await expandSteps(page);
+  await expandTurns(page);
+  await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");
+  await expect(page.getByTestId("turn-group-title")).toHaveText("已写入文件");
+  // 本轮改过的文件汇总在正文末尾的卡片上，轮标题不再挂「已编辑 N 个文件」。
+  await expect(page.getByTestId("file-summary-card")).toContainText("已编辑 1 个文件");
+  // 按钮里只有标题：行尾没有用时、速率或次数。
+  await expect(page.getByTestId("turn-group")).toHaveText("已写入文件");
 
-  const tool = page.getByTestId("tool-row").filter({ hasText: "write" }).last();
+  // 过程行标题只说事件语义：文件类只写文件名。
+  const tool = page.locator('[data-testid="tool-row"][data-name="write"]').last();
   await expect(tool).toHaveAttribute("data-status", "ok");
-  // 参数留在工具行自己的展开体里，折叠时标题只有「结束态标签 · 工具名」。
+  await expect(tool.getByTestId("tool-row-title")).toHaveText("s1-approved.txt");
+  // 参数留在工具行自己的展开体里。
   await tool.locator("button[aria-expanded]").click();
-  await expect(tool).toContainText("s1-approved.txt");
+  await expect(tool.locator('[role="region"]')).toContainText("hello from s1");
 });
 
 test("拒绝审批后工具失败但轮继续", async ({ page, request }) => {
@@ -152,30 +157,29 @@ test("拒绝审批后工具失败但轮继续", async ({ page, request }) => {
   await page.getByTestId("approval-deny").click();
 
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
-  await expandInteractions(page);
-  const summary = page.getByTestId("turn-group");
-  await expect(summary).toBeVisible({ timeout: 15_000 });
-  await summary.locator("button[aria-expanded]").click();
-  await expandSteps(page);
+  await expandTurns(page);
+  await expect(page.getByTestId("turn-group")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("turn-group")).toHaveAttribute("data-open", "true");
   await expect(
-    page.getByTestId("tool-row").filter({ hasText: "write" }).last(),
+    page.locator('[data-testid="tool-row"][data-name="write"]').last(),
   ).toHaveAttribute("data-status", "failed");
 });
 
-test("失败工具卡不被折叠隐藏", async ({ page, request }) => {
+test("失败工具卡在轮内展开可见，不被折成全局错误", async ({ page, request }) => {
   const sessionId = await seed(request, "ws-s1-failure", "e2e/fixtures/s1-failure.json");
   await runTurn(request, sessionId);
   await page.goto("/");
   await page.getByTestId(`session-item-${sessionId}`).click();
 
   await expect(page.getByTestId("message-row").last()).toContainText("S1 仍把失败当作结果展示");
-  await expandInteractions(page);
-  await page.getByTestId("turn-group").locator("button[aria-expanded]").click();
-  await expandSteps(page);
-  const tool = page.getByTestId("tool-row").filter({ hasText: "read" }).last();
+  await expandTurns(page);
+  await expect(page.getByTestId("turn-group-title")).toHaveText("已读取文件");
+  const tool = page.locator('[data-testid="tool-row"][data-name="read"]').last();
   await expect(tool).toHaveAttribute("data-status", "failed");
   await tool.locator("button[aria-expanded]").click();
   await expect(tool).toContainText("definitely-missing.txt");
+  // 工具失败仍是结果，不另造一条全局错误横幅。
+  await expect(page.getByTestId("error-row")).toHaveCount(0);
 });
 
 test("问答接管后用选项回答", async ({ page, request }) => {
@@ -248,13 +252,11 @@ test("停止正在跑的轮", async ({ page, request }) => {
     )
     .toBe(true);
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
-  await expandInteractions(page);
+  await expandTurns(page);
   // 取消收尾后轮父行退出运行态，不能挂着「正在等待模型响应」。
   await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");
+  await expect(page.getByTestId("turn-group-title")).toHaveText("已执行命令");
   await expect(page.getByTestId("composer-status")).toHaveCount(0);
-
-  await page.getByTestId("turn-group").locator("button[aria-expanded]").click();
-  await expandSteps(page);
   await expect(page.getByTestId("tool-row").last()).toHaveAttribute("data-status", "cancelled");
 });
 

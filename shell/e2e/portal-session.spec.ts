@@ -9,6 +9,23 @@ const MODEL_REPLY = "你好，我是 mock 回答";
 
 const created = new Set<string>();
 
+/** 注入来源（技能目录、工作区契约）不是人发的消息：只数人类发言。 */
+const INJECTED_SOURCES = new Set(["skill-catalog", "workspace-instructions"]);
+
+/** SSE 历史里按事件类型计数；`user/message` 只数人发的那条。 */
+function countEvents(body: string, type: string): number {
+  return body
+    .split("\n")
+    .filter((line) => line.startsWith("data: "))
+    .map((line) => JSON.parse(line.slice(6)) as { type: string; payload?: { source?: unknown } })
+    .filter((event) => {
+      if (event.type !== type) return false;
+      if (type !== "user/message") return true;
+      const source = event.payload?.source;
+      return typeof source !== "string" || !INJECTED_SOURCES.has(source);
+    }).length;
+}
+
 async function createResponse(page: Page): Promise<Response> {
   return page.waitForResponse(
     (item) =>
@@ -73,9 +90,9 @@ test("门户回车：建会话、首条消息上屏、侧栏出现条目并换�
     headers: auth,
   });
   const body = await history.text();
-  expect(body.match(/^event: turn\/start$/gm) ?? []).toHaveLength(1);
-  expect(body.match(/^event: user\/message$/gm) ?? []).toHaveLength(1);
-  expect(body.match(/^event: model\/request$/gm) ?? []).toHaveLength(1);
+  expect(countEvents(body, "turn/start")).toBe(1);
+  expect(countEvents(body, "user/message")).toBe(1);
+  expect(countEvents(body, "model/request")).toBe(1);
 
   // 收尾把会话交回空闲：测试间共享宿主，跑着的会话会占住 4 个活会话额度。
   await expect

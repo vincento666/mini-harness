@@ -56,6 +56,8 @@
 
 ## 5. 折叠时机
 
+> **2026-12-18 起 §5–§9 是合并前的历史设计**：交互总标题、500ms grace、交互级指标与步骤层已删除，现行设计见 §11。
+
 默认展开态 = `running`；用户手动开合过的交互记在组件 state 的 `Map<index, boolean>` 里。
 
 `collapseAction(previousRunning, running, deferred, goalDone)`：
@@ -117,4 +119,14 @@
 - **宽度夹取一处实现**：`core/layout.ts` 的 `clampSidebar` / `clampRail` / `clampLayout` 同时被拖拽与窗口 resize 调用；把手 7px 宽、左右 -3px 负 margin，不占布局宽度。
 - **原生目录选择器按桥降级**：preload 暴露 `minihnsDesktop.pickDirectory`，主进程 `dialog:pick-directory`；浏览器没有桥就不渲染按钮，手填路径保留。
 - **会话目录用 env 不动内核**：`scripts/portable/start.sh|cmd` 认 `MINIHNS_HOME` 覆盖，Electron `serviceEnv()` 传 `~/.mini-harness`。代价：老安装的 `runtime/<version>/data` 不自动迁移。
+
+## 11. 层级合并修订（2026-12-18）
+
+- **删除两处结构**：`InteractionGroup`（交互总标题、500ms grace、交互指标）与 `StepGroup`（轮内「步骤 N」层）。规范改为「轮标题 → 过程行」两层。
+- **为什么**：交互总标题没有独立事件语义；步骤层没有可读标题，只是日志分层。两层叠加导致用户要点两次才能看过程，且中间正文被收进总标题。合并后轮标题是唯一 disclosure，过程行直接挂在展开体里。
+- **统计落点**：`TurnGroupRow` 只保留 `steps`、`counts`、`files` 一份口径；工具调用数 = `counts` 求和，文件数 = 成功 `write`/`edit` 去重路径。展开体显示 `N 步 · N 次工具调用 · N 个文件` 与该轮 token/s；收起态不显示统计。
+- **正文**：`message-row` 不进入 `turn-block` / `region`；轮标题折叠只丢弃过程行。
+- **异常收口**：`stop_reason` 只在展开体补一行原因；正常收口不写「已完成」。
+- **代价**：跨轮（goal 续轮）不再有统一总标题；每轮各自一条标题，轮数多时头部行数增加。
+
 

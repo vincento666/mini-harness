@@ -3,14 +3,11 @@ import { deriveFileChanges, fileChangesInRange } from "../core/files";
 import { deriveFences } from "../core/fences";
 import { deriveGoal } from "../core/goals";
 import {
-  COLLAPSE_GRACE_MS,
-  collapseAction,
   deriveInteractions,
   segmentInteractions,
-  type InteractionView,
 } from "../core/interactions";
 import { derivePhase } from "../core/phases";
-import { groupCanvas, stepKeyOf, type CanvasEntry, type StepGroupRow } from "../core/groups";
+import { groupCanvas, type CanvasEntry } from "../core/groups";
 import { rateRanges, turnUsageAt, turnUsageRanges, usageSum } from "../core/metering";
 import { visibleCanvas, type TranscriptRow } from "../core/transcript";
 import { useAppStore } from "../stores/app";
@@ -21,12 +18,10 @@ import EventTimeline from "./EventTimeline";
 import FenceCard from "./FenceCard";
 import FileSummaryCard from "./FileSummaryCard";
 import GoalBanner from "./GoalBanner";
-import InteractionGroup from "./InteractionGroup";
 import MarkdownText from "./MarkdownText";
 import MemoryBadge from "./MemoryBadge";
 import MessageActions from "./MessageActions";
 import ReasoningRow from "./ReasoningRow";
-import StepGroup from "./StepGroup";
 import SubagentDirectory from "./SubagentDirectory";
 import ToolRow from "./ToolRow";
 import TrajectoryView from "./TrajectoryView";
@@ -80,98 +75,9 @@ export default function SessionCanvas() {
     () => (view.source === "projection" ? deriveInteractions(shownRecords) : []),
     [view.source, shownRecords],
   );
-  // 每次交互的本轮平均速率：复用与底部统计同一套步口径，只是按交互的 seq 区间分桶。
-  const interactionRates = useMemo(
-    () =>
-      rateRanges(
-        shownRecords,
-        interactions.map((item) => ({ start: item.startSeq, end: item.endSeq })),
-      ),
-    [shownRecords, interactions],
-  );
   const [openTurns, setOpenTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
-  // 步骤折叠态：没记过就按默认走（正在执行的那一步展开），记过就是用户手动开合过。
-  const [openSteps, setOpenSteps] = useState<ReadonlyMap<string, boolean>>(
-    () => new Map<string, boolean>(),
-  );
-  // 总标题的展开态：没记过就按默认走（进行中展开、结束态收起），记过就是用户手动开合过。
-  const [openInteractions, setOpenInteractions] = useState<ReadonlyMap<number, boolean>>(
-    () => new Map<number, boolean>(),
-  );
   const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
-  const wasRunning = useRef<Map<number, boolean>>(new Map());
-  const collapseTimers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
-  // 用户手动开合过的交互：自动折叠不再覆盖它，折叠状态在会话内保持。
-  const manualInteractions = useRef<Set<number>>(new Set());
-  useEffect(() => {
-    const previous = wasRunning.current;
-    const next = new Map<number, boolean>();
-    const opened: number[] = [];
-    const kept: number[] = [];
-    const collapsed: number[] = [];
-    for (const item of interactions) {
-      next.set(item.index, item.running);
-      const pending = collapseTimers.current.get(item.index);
-      const action = collapseAction(
-        previous.get(item.index),
-        item.running,
-        pending !== undefined,
-        goal?.phase === "complete",
-      );
-      if (action === "open") {
-        if (pending !== undefined) clearTimeout(pending);
-        collapseTimers.current.delete(item.index);
-        // 新一轮开跑：上一次的手动定调作废，收口时仍按默认折叠。
-        manualInteractions.current.delete(item.index);
-        opened.push(item.index);
-      } else if (action === "defer") {
-        // 收口不当场折叠：先保持展开，500ms 后（或目标完成）再收起。
-        kept.push(item.index);
-        const handle = setTimeout(() => {
-          collapseTimers.current.delete(item.index);
-          if (manualInteractions.current.has(item.index)) return;
-          setOpenInteractions((current) => {
-            const updated = new Map(current);
-            updated.set(item.index, false);
-            return updated;
-          });
-        }, COLLAPSE_GRACE_MS);
-        collapseTimers.current.set(item.index, handle);
-      } else if (action === "collapse") {
-        collapsed.push(item.index);
-      }
-    }
-    wasRunning.current = next;
-    if (opened.length === 0 && kept.length === 0 && collapsed.length === 0) return;
-    setOpenInteractions((current) => {
-      const updated = new Map(current);
-      for (const index of opened) updated.delete(index);
-      // 手动收起过的不被 grace 重新撑开。
-      for (const index of kept) if (!updated.has(index)) updated.set(index, true);
-      for (const index of collapsed) updated.set(index, false);
-      return updated;
-    });
-  }, [interactions, goal]);
-  useEffect(() => {
-    const timers = collapseTimers.current;
-    return () => {
-      for (const handle of timers.values()) clearTimeout(handle);
-      timers.clear();
-    };
-  }, []);
-  const interactionOpen = (item: InteractionView): boolean =>
-    openInteractions.get(item.index) ?? item.running;
-  const toggleInteraction = (item: InteractionView) => {
-    // 运行中的开合只是「看一眼过程」，不算定调：收口时仍自动收起（UAT-B4）。
-    // 结束后的开合才是用户的选择，grace 定时器不再覆盖它。
-    if (!item.running) manualInteractions.current.add(item.index);
-    setOpenInteractions((current) => {
-      const next = new Map(current);
-      next.set(item.index, !(current.get(item.index) ?? item.running));
-      return next;
-    });
-  };
-  // step 收起时只留正在跑的那一行：按轮取最新一个未完成动作。
+  // 折叠态只留正在跑的那一行：按轮取最新一个未完成动作。
   const previewByTurn = useMemo(() => {
     const previews = new Map<number, TranscriptRow>();
     let current: number | null = null;
@@ -188,7 +94,18 @@ export default function SessionCanvas() {
     }
     return previews;
   }, [view.rows]);
-  // 运行中的轮标题行并入总标题；没有预览行可留时把该轮摊开，避免运行中一片空白。
+  // 每轮的平均输出速率：按 turn/start 的 seq 分桶，与底部会话均值同一套步口径。
+  const turnRates = useMemo(() => {
+    const turns = view.rows.filter((row) => row.kind === "turn-group");
+    const lastSeq = shownRecords.at(-1)?.seq;
+    const ranges = turns.map((row, index) => ({
+      start: row.seq,
+      end: turns[index + 1] === undefined ? (lastSeq ?? row.seq) : turns[index + 1]!.seq - 1,
+    }));
+    const rates = rateRanges(shownRecords, ranges);
+    return new Map(turns.map((row, index) => [row.turn, rates[index]?.tokensPerSecond ?? null]));
+  }, [view.rows, shownRecords]);
+  // 运行中的轮没有预览行时把该轮摊开，避免运行中一片空白。
   const canvasOpenTurns = useMemo(() => {
     const next = new Set(openTurns);
     for (const row of view.rows) {
@@ -198,21 +115,12 @@ export default function SessionCanvas() {
     return next;
   }, [openTurns, view.rows, previewByTurn]);
   const entries = useMemo(
-    () => groupCanvas(view.rows, canvasOpenTurns, openSteps),
-    [view.rows, canvasOpenTurns, openSteps],
+    () => groupCanvas(view.rows, canvasOpenTurns),
+    [view.rows, canvasOpenTurns],
   );
-  // 子行与步骤标题由各自的父容器渲染，不进交互分段。
+  // 过程子行由轮容器渲染，不进交互分段。
   const segments = useMemo(
-    () =>
-      segmentInteractions(
-        entries.filter(
-          (entry) =>
-            entry.kind !== "group-child" &&
-            entry.kind !== "step-child" &&
-            entry.kind !== "step-footer",
-        ),
-        interactions,
-      ),
+    () => segmentInteractions(entries.filter((entry) => entry.kind !== "group-child"), interactions),
     [entries, interactions],
   );
   const toggleTurn = (turn: number) => {
@@ -220,14 +128,6 @@ export default function SessionCanvas() {
       const next = new Set(current);
       if (next.has(turn)) next.delete(turn);
       else next.add(turn);
-      return next;
-    });
-  };
-  const toggleStep = (row: StepGroupRow) => {
-    setOpenSteps((current) => {
-      const key = stepKeyOf(row);
-      const next = new Map(current);
-      next.set(key, !(current.get(key) ?? row.running));
       return next;
     });
   };
@@ -305,16 +205,10 @@ export default function SessionCanvas() {
   }, [tab, replay.active, stopReplay]);
 
   const lastSessionId = useRef<string | null>(sessionId);  useEffect(() => {
-    // 只在真的换会话时清：首帧的 effect 顺序会把 wasRunning 抹掉，害得收口当不成 defer。
+    // 只在真的换会话时清：首帧的 effect 顺序会把上一会话的折叠态带进来。
     if (lastSessionId.current === sessionId) return;
     lastSessionId.current = sessionId;
     setOpenTurns(new Set<number>());
-    setOpenSteps(new Map<string, boolean>());
-    setOpenInteractions(new Map<number, boolean>());
-    wasRunning.current = new Map();
-    manualInteractions.current = new Set();
-    for (const handle of collapseTimers.current.values()) clearTimeout(handle);
-    collapseTimers.current.clear();
   }, [sessionId]);
 
   // 每轮 usage 挂到 seq 区间上：助手消息行尾显示它所在轮的四桶合计。
@@ -387,7 +281,7 @@ export default function SessionCanvas() {
       <CompactionRow key={`compaction-${row.seq}`} row={row} />
     ) : row.kind === "context-error" ? (
       <ContextBanner key={`context-error-${row.seq}`} code={row.code} detail={row.detail} />
-    ) : row.kind === "turn-group" || row.kind === "step-group" ? null : (
+    ) : row.kind === "turn-group" ? null : (
       <div
         key={`message-${row.seq ?? index}`}
         data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
@@ -425,53 +319,24 @@ export default function SessionCanvas() {
   // 每轮只有最新一个仍在执行的动作行带流光：更早的行保持静止。
   const liveSeqByTurn = new Map<number, number>();
   for (const entry of entries) {
-    if (entry.kind !== "group-child" && entry.kind !== "step-child") continue;
+    if (entry.kind !== "group-child") continue;
     const row = entry.row;
     const active =
       (row.kind === "reasoning" && row.running) ||
       (row.kind === "tool" && row.card.status === "running");
     if (active) liveSeqByTurn.set(entry.turn, row.seq);
   }
-  // 步骤的子行先按 (轮, 步) 收集：步骤标题排在它那一步的动作行之前。
-  const stepChildren = new Map<string, ReactNode[]>();
-  for (const entry of entries) {
-    if (entry.kind !== "step-child") continue;
-    const key = `${entry.turn}:${entry.step}`;
-    const bucket = stepChildren.get(key) ?? [];
-    bucket.push(renderRow(entry.row, 0, liveSeqByTurn.get(entry.turn) === entry.row.seq));
-    stepChildren.set(key, bucket);
-  }
-  // 轮的子行按条目顺序收集：步骤块与轮级行（消息、工件）保持时间顺序。
+  // 轮的子行按条目顺序收集。
   const childrenByTurn = new Map<number, ReactNode[]>();
   for (const entry of entries) {
-    if (entry.kind === "group-child") {
-      const bucket = childrenByTurn.get(entry.turn) ?? [];
-      bucket.push(renderRow(entry.row, 0, liveSeqByTurn.get(entry.turn) === entry.row.seq));
-      childrenByTurn.set(entry.turn, bucket);
-    } else if (entry.kind === "step-footer") {
-      const bucket = childrenByTurn.get(entry.turn) ?? [];
-      bucket.push(
-        <StepGroup
-          key={`step-group-${entry.view.seq}`}
-          view={entry.view}
-          open={entry.open}
-          onToggle={() => toggleStep(entry.view)}
-        >
-          {stepChildren.get(`${entry.turn}:${entry.view.step}`) ?? null}
-        </StepGroup>,
-      );
-      childrenByTurn.set(entry.turn, bucket);
-    }
+    if (entry.kind !== "group-child") continue;
+    const bucket = childrenByTurn.get(entry.turn) ?? [];
+    bucket.push(renderRow(entry.row, 0, liveSeqByTurn.get(entry.turn) === entry.row.seq));
+    childrenByTurn.set(entry.turn, bucket);
   }
   const nodes = new Map<CanvasEntry, ReactNode>();
   entries.forEach((entry, index) => {
-    if (
-      entry.kind === "group-child" ||
-      entry.kind === "step-child" ||
-      entry.kind === "step-footer"
-    ) {
-      return;
-    }
+    if (entry.kind === "group-child") return;
     if (entry.kind === "group-footer") {
       const preview = entry.open ? undefined : previewByTurn.get(entry.view.turn);
       nodes.set(
@@ -482,7 +347,8 @@ export default function SessionCanvas() {
           open={entry.open}
           phase={phase}
           nowMs={nowMs}
-          hideRunningHead
+          hasProcess={entry.hasProcess}
+          rate={turnRates.get(entry.view.turn) ?? null}
           preview={preview === undefined ? undefined : renderRow(preview, index, true)}
           onToggle={() => toggleTurn(entry.view.turn)}
         >
@@ -494,25 +360,10 @@ export default function SessionCanvas() {
     nodes.set(entry, renderRow(entry.row, index));
   });
 
-  // 交互的触发行与最终总结正文留在总标题外面，其余执行内容收进总标题。
+  // 交互分段只用来挂文件汇总卡与状态行；过程折叠由轮标题承担，正文始终同级可见。
   const canvasRows = segments.flatMap((segment) => {
     const rows: ReactNode[] = segment.before.map((entry) => nodes.get(entry));
-    if (segment.view !== null) {
-      const item = segment.view;
-      rows.push(
-        <InteractionGroup
-          key={`interaction-${item.index}`}
-          view={item}
-          open={interactionOpen(item)}
-          nowMs={nowMs}
-          rate={interactionRates[item.index - 1] ?? null}
-          phase={phase}
-          onToggle={() => toggleInteraction(item)}
-        >
-          {segment.body.map((entry) => nodes.get(entry))}
-        </InteractionGroup>,
-      );
-    }
+    for (const entry of segment.body) rows.push(nodes.get(entry));
     for (const entry of segment.after) rows.push(nodes.get(entry));
     // 回合收口后把这次交互改过的文件汇总成一张卡片，跟在最终总结后面。
     if (segment.view !== null && !segment.view.running) {

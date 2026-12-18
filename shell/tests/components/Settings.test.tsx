@@ -136,12 +136,20 @@ describe("SettingsPanel", () => {
     render(<SettingsPanel />);
 
     expect(screen.getByTestId("provider-row")).toBeInTheDocument();
+    const rowIcon = screen
+      .getByTestId("provider-row")
+      .querySelector('[data-testid="provider-icon"]');
+    expect(rowIcon).toHaveAttribute("data-brand", "deepseek");
+    expect(rowIcon).toHaveAttribute("data-kind", "brand");
     expect(screen.getByTestId("provider-token-state")).toHaveTextContent("已保存密钥");
     expect(screen.queryByTestId("profile-api-key-env")).toBeNull();
     expect(document.querySelectorAll('input[type="password"]')).toHaveLength(0);
     expect(screen.queryByText(/api_key_env/)).toBeNull();
 
     fireEvent.click(screen.getByTestId("provider-edit"));
+    expect(
+      screen.getByTestId("provider-form-head").querySelector('[data-testid="provider-icon"]'),
+    ).toHaveAttribute("data-brand", "deepseek");
     expect(screen.getByTestId("provider-token")).toHaveAttribute("type", "password");
     expect(screen.getByTestId("provider-token")).toHaveAttribute(
       "placeholder",
@@ -277,14 +285,11 @@ describe("画布折叠", () => {
     });
     render(<SessionCanvas />);
     expect(screen.queryByTestId("tool-row")).toBeNull();
-    // 交互总标题默认收起：先展开总标题才看得到轮标题。
-    fireEvent.click(screen.getByTestId("interaction-title"));
-    expect(screen.getByTestId("turn-group")).toBeInTheDocument();
-
+    // 轮标题默认收起；直接点标题文字本身（唯一的可点区域）。
+    const head = screen.getByTestId("turn-title-button");
+    expect(head.tagName).toBe("BUTTON");
     act(() => {
-      fireEvent.click(
-        screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
-      );
+      fireEvent.click(head);
     });
     expect(screen.getByTestId("tool-row")).toBeInTheDocument();
   });

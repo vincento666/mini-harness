@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { expandSteps, revealAll } from "./reveal";
+import { expandTurns, revealAll } from "./reveal";
+import { ensureDir, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -42,7 +43,7 @@ async function send(page: Page, text: string): Promise<void> {
 async function shoot(page: Page, name: string): Promise<void> {
   for (const width of [1440, 720]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: `${OUT}/${name}-${width}.png` });
+    await shot(page, OUT, `${name}-${width}.png`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 }
@@ -62,123 +63,102 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("进行中 steps 折叠只留动作、结束自动收起、展开顺序与指标", async ({ page, request }) => {
-  mkdirSync(OUT, { recursive: true });
+test("进行中只留预览行、结束后轮标题折叠，展开后过程行直接出现", async ({ page, request }) => {
+  ensureDir(OUT);
   const { sessionId } = await seed(request, "ws-v5-interaction", "e2e/fixtures/v5-interaction.json");
   await open(page, sessionId);
   await send(page, "帮我读笔记并写一份摘要");
 
-  const interaction = page.getByTestId("interaction-group").last();
-  await expect(interaction).toHaveAttribute("data-state", "running", { timeout: 15_000 });
-  // 运行中不再另起「执行中」一行：总标题直接写当前动作，秒数在同一行右侧。
-  await expect(interaction.getByTestId("interaction-title")).toHaveText(/^正在/, {
+  // 运行中：轮标题直接写当前动作，画布上没有交互总标题，行尾也没有统计。
+  // 轮结束后 data-state 会变 done，过程内容仍在这块轮容器里。
+  const block = page.getByTestId("turn-block").last();
+  await expect(
+    page.locator('[data-testid="turn-block"][data-state="running"]').last(),
+  ).toBeAttached({ timeout: 15_000 });
+  const turn = page.getByTestId("turn-group").last();
+  await expect(turn).toHaveAttribute("data-running", "true");
+  await expect(page.getByTestId("turn-group-title")).toHaveText(/^正在/, {
     timeout: 15_000,
   });
-  await expect(interaction.getByTestId("interaction-elapsed")).toHaveText(/^\d+s$/);
-  await expect(interaction.getByTestId("turn-group")).toHaveCount(0);
+  await expect(turn).toHaveText(/^正在/);
+  for (const id of [
+    "interaction-group",
+    "interaction-title",
+    "interaction-elapsed",
+    "interaction-rate",
+    "interaction-metrics",
+    "turn-group-meta",
+  ]) {
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  }
 
-  // UAT-B4：运行中手动开合过总标题，收口后仍然自动收起（手动「看一眼」不算定调）。
-  await interaction.getByTestId("interaction-title").click();
-  await expect(interaction.getByTestId("interaction-title")).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-  await interaction.getByTestId("interaction-title").click();
-  await expect(interaction.getByTestId("interaction-title")).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
+  // 运行中手动开合轮标题：只影响过程行，正文始终留在画布上。唯一可点区域是标题文字。
+  const titleToggle = turn.getByTestId("turn-title-button");
+  await titleToggle.click();
+  await expect(turn).toHaveAttribute("data-open", "true");
+  await titleToggle.click();
+  await expect(turn).toHaveAttribute("data-open", "false");
+  await expect(page.locator('[role="region"] [data-testid="message-row"]')).toHaveCount(0);
 
-  // 进行中：总标题展开，收起的过程只留一行正在跑的动作（不再有轮标题）。
-  const preview = interaction.getByTestId("turn-preview");
+  // 折叠的轮只留一行正在跑的动作（预览）。
+  const preview = page.getByTestId("turn-preview");
   await expect(preview).toHaveCount(1);
-  // 步骤行只说具体动作：bash · 命令，不重复相位词、也不扫光。
+  // 过程行只说具体动作：bash · 命令，不重复相位词、也不扫光。
   const runningAction = preview.getByTestId("tool-row-title");
   await expect(runningAction).toContainText("bash", { timeout: 15_000 });
   await expect(runningAction).not.toContainText("正在");
   await expect(runningAction.locator(".status-shimmer")).toHaveCount(0);
-  // 折叠的 step 不在 DOM 里：预览是唯一一条动作行。
-  await expect(interaction.getByTestId("tool-row")).toHaveCount(1);
+  // 折叠的轮不在 DOM 里放其余过程行：预览是唯一一条动作行。
+  await expect(page.getByTestId("tool-row")).toHaveCount(1);
   await shoot(page, "01-running");
 
-  // 交互结束：等 500ms grace 后总标题自动收起，最终总结正文留在外面。
+  // 轮结束：默认仍折叠，标题换成事件语义聚合。
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 30_000 });
-  await expect(interaction).toHaveAttribute("data-state", "done", { timeout: 10_000 });
-  await expect(interaction.getByTestId("interaction-title")).toHaveAttribute(
-    "aria-expanded",
-    "false",
-    { timeout: 10_000 },
+  await expect(turn).toHaveAttribute("data-running", "false", { timeout: 10_000 });
+  await expect(turn).toHaveAttribute("data-open", "false");
+  await expect(page.getByTestId("turn-group-title")).toHaveText(
+    "已读取文件、已写入文件和已执行命令",
   );
-  await expect(interaction.getByTestId("turn-group")).toHaveCount(0);
+  // 按钮里只有标题：没有用时、速率、轮数/步数/次数。
+  await expect(turn).toHaveText("已读取文件、已写入文件和已执行命令");
+  await expect(page.getByTestId("turn-preview")).toHaveCount(0);
   const summary = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
   await expect(summary).toContainText("读完了，也写好了摘要。");
-  // 中间过程正文收进总标题，不出来抢注意力。
-  await expect(page.locator('[data-testid="message-row"]').filter({ hasText: "先看一下现有笔记" })).toHaveCount(0);
-
-  // 收起态就是一行内联文字（「已完成，用时 …」+ 箭头）：图标与操作统计都不露。
-  await expect(interaction.getByTestId("interaction-title")).toHaveText(/^已完成，用时 .+$/);
-  await expect(interaction.getByTestId("interaction-mark")).toBeHidden();
-  await expect(interaction.getByTestId("interaction-metrics")).toHaveCount(0);
-  await expect(interaction.getByTestId("interaction-metric-toolCalls")).toHaveCount(0);
-  await expect(interaction.getByTestId("interaction-metric-files")).toHaveCount(0);
+  // 中间正文不再收进总标题：与最终正文同为画布同级消息行，不进任何过程容器。
+  await expect(
+    page.locator('[data-testid="message-row"]').filter({ hasText: "先看一下现有笔记" }),
+  ).toHaveCount(1);
+  await expect(page.locator('[data-testid="turn-block"] [data-testid="message-row"]')).toHaveCount(0);
+  // 本轮改过的文件汇总在正文末尾的卡片上。
+  await expect(page.getByTestId("file-summary-card")).toContainText("已编辑 1 个文件");
   await shoot(page, "02-done-collapsed");
 
-  // 键盘可达：焦点在总标题按钮上按 Enter 展开。
-  await interaction.getByTestId("interaction-title").focus();
+  // 键盘可达：焦点在轮标题文字按钮上按 Enter 展开。
+  await titleToggle.focus();
   await page.keyboard.press("Enter");
-  await expect(interaction.getByTestId("interaction-title")).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
+  await expect(titleToggle).toHaveAttribute("aria-expanded", "true");
 
-  // 指标按 kernel 事件算：1 轮、4 步、3 次工具调用、1 个文件、读 1 写 1 命令 1。
-  await expect(interaction.getByTestId("interaction-metrics")).toBeVisible();
-  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveText("1 轮");
-  await expect(interaction.getByTestId("interaction-metric-steps")).toHaveText("4 步");
-  await expect(interaction.getByTestId("interaction-metric-toolCalls")).toHaveText("3 次工具调用");
-  await expect(interaction.getByTestId("interaction-metric-files")).toHaveText("1 个文件");
-  await expect(interaction.getByTestId("interaction-metric-io")).toHaveText("读 1 · 写 1 · 命令 1");
-
-  // 展开后按时间顺序：轮标题在前，过程正文紧随其后。
-  const bodyOrder = await interaction.locator('[role="region"]').evaluate((body) =>
-    Array.from(body.children)
-      .map((child) => child.getAttribute("data-testid") ?? "")
-      .filter((id) => id === "turn-block" || id === "message-row"),
-  );
-  expect(bodyOrder).toEqual(["turn-block", "message-row"]);
-  await expect(interaction.getByTestId("message-row")).toContainText("先看一下现有笔记。");
+  // 展开后三条过程行按时间顺序直接出现，中间没有 step 层。
+  await expect(page.getByTestId("tool-row")).toHaveCount(3);
+  expect(
+    await block.locator('[role="region"]').evaluate((body) =>
+      Array.from(body.children).map((child) => child.getAttribute("data-testid") ?? ""),
+    ),
+  ).toEqual(["turn-stats", "tool-row", "tool-row", "tool-row"]);
+  expect(
+    await page
+      .getByTestId("tool-row-title")
+      .evaluateAll((nodes) => nodes.map((node) => node.textContent)),
+  ).toEqual(["notes.txt", "bash · sleep 3", "summary.md"]);
+  for (const id of ["step-group", "step-title", "step-block", "step-meta"]) {
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  }
+  await expect(page.locator('[role="region"] [data-testid="message-row"]')).toHaveCount(0);
   await shoot(page, "03-header-expanded");
-
-  // 轮标题再展开才看到该轮的 step；step 自己默认折叠。
-  await interaction.getByTestId("turn-group-title").last().click();
-  await expect(interaction.getByTestId("turn-group")).toHaveAttribute("data-open", "true");
-  await expect(interaction.getByTestId("step-group")).toHaveCount(4);
-  await expect(interaction.getByTestId("step-title").first()).toHaveText("步骤 1");
-  await expect(interaction.getByTestId("step-title").first()).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
-  await expect(interaction.getByTestId("tool-row")).toHaveCount(0);
-  await shoot(page, "04-turn-expanded");
-
-  // 步骤展开：动作行归到对应 step 下，三个工具分别落在前三步。
-  await expandSteps(page);
-  await expect(interaction.getByTestId("step-group").first()).toHaveAttribute(
-    "data-open",
-    "true",
-  );
-  await expect(interaction.getByTestId("tool-row")).toHaveCount(3);
-  const stepOne = interaction.getByTestId("step-block").first();
-  await expect(stepOne.getByTestId("step-meta")).toHaveText("1 个工具 · 有正文");
-  await expect(stepOne.getByTestId("tool-row")).toHaveCount(1);
-  await expect(interaction.getByTestId("step-block").last().getByTestId("step-meta")).toHaveText(
-    "有正文",
-  );
-  await shoot(page, "05-step-expanded");
 });
 
 test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线", async ({ page, request }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const { sessionId } = await seed(request, "ws-v5-goal", "e2e/fixtures/s2-goal.json");
   const sent = await request.post(`/api/sessions/${sessionId}/messages`, {
     headers: HEADERS,
@@ -200,24 +180,24 @@ test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线
 
   await open(page, sessionId);
 
-  const interaction = page.getByTestId("interaction-group").last();
-  await expect(interaction).toHaveAttribute("data-state", "done");
-  // 最终总结是最后一个 step 的正文，与总标题同级。
+  const turn = page.getByTestId("turn-group").last();
+  await expect(turn).toHaveAttribute("data-running", "false");
+  // 最终总结是画布同级正文。
   await expect(
     page.locator('[data-testid="message-row"][data-role="assistant"]').last(),
   ).toContainText("目标轮一完成。");
   // goal 注入的 user/message 不是用户发言：不出气泡，只有目标轮分隔线。
   await expect(page.locator('[data-testid="message-row"][data-role="user"]')).toHaveCount(1);
 
-  // 收起态只给工具/文件两项，轮数在展开后看。
-  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveCount(0);
-  await interaction.getByTestId("interaction-title").click();
-  await expect(interaction.getByTestId("interaction-metric-turns")).toHaveText("2 轮");
-  await expect(interaction.getByTestId("turn-group")).toHaveCount(2);
-  const divider = interaction.getByTestId("turn-round-divider");
+  // 只有带工具的那一轮画折叠行，纯正文轮不画；轮标题不挂统计。
+  await expect(page.getByTestId("turn-group")).toHaveCount(1);
+  await expect(page.getByTestId("interaction-metric-turns")).toHaveCount(0);
+  await expect(page.getByTestId("interaction-metrics")).toHaveCount(0);
+  await expandTurns(page);
+  await expect(turn).toHaveAttribute("data-open", "true");
+  await expect(turn).toHaveText("已更新计划");
+  const divider = page.getByTestId("turn-round-divider");
   await expect(divider).toHaveText("[目标轮 1/1]");
-  // 轮标题展开 → 该轮 step。
-  await interaction.getByTestId("turn-group-title").first().click();
-  await expandSteps(page);
-  await expect(interaction.getByTestId("tool-row").first()).toContainText("create_goal");
+  // 轮标题展开即见该轮的过程行（没有 step 层）。
+  await expect(page.getByTestId("tool-row").first()).toContainText("create_goal");
 });

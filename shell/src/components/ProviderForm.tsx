@@ -12,6 +12,7 @@ import {
 import type { ProviderInput, ProviderView } from "../runtime/types";
 import { useAppStore } from "../stores/app";
 import Icon from "./icons";
+import ProviderIcon from "./ProviderIcon";
 
 type Mode = "preset" | "custom";
 
@@ -25,6 +26,8 @@ interface Props {
   onHostToken?: (token: string) => Promise<boolean>;
   /** 有次要动作时（如启动引导的「稍后」）与主按钮排在同一行。 */
   onSkip?: () => void;
+  /** 首次启动用预设卡（图标 + 名字）；设置里保持紧凑下拉。 */
+  presetCards?: boolean;
   onDone: (provider: ProviderView) => void;
 }
 
@@ -44,6 +47,7 @@ export default function ProviderForm({
   makeDefault = true,
   onHostToken,
   onSkip,
+  presetCards = false,
   onDone,
 }: Props) {
   const saveProvider = useAppStore((state) => state.saveProvider);
@@ -78,6 +82,15 @@ export default function ProviderForm({
 
   const preset = presetByKey(presetKey);
   const keepsToken = token.trim() === "" && saved?.has_token === true;
+
+  function choosePreset(key: string) {
+    setPresetKey(key);
+    // 换预设等于换端点：上一个预设的 token 不能留在输入框里。
+    setToken("");
+    // 视觉默认跟着预设的模型能力走，人还可以再改。
+    setVision(presetVision(key));
+    setError(null);
+  }
 
   function switchMode(next: Mode) {
     if (next === mode) return;
@@ -243,6 +256,15 @@ export default function ProviderForm({
 
   return (
     <form data-testid="provider-form" className="space-y-3" onSubmit={submit}>
+      <div data-testid="provider-form-head" className="flex items-center gap-2">
+        <ProviderIcon
+          name={mode === "preset" ? preset.label : provider?.provider || baseUrl || "自定义服务"}
+          preset={mode === "preset" ? presetKey : undefined}
+        />
+        <span className="text-xs text-fg-secondary">
+          {mode === "preset" ? preset.label : "自定义服务"}
+        </span>
+      </div>
       <div className="flex gap-1" role="group" aria-label="配置方式">
         {(
           [
@@ -270,28 +292,53 @@ export default function ProviderForm({
 
       {mode === "preset" ? (
         <>
-          <label className="block space-y-1">
-            <span className="text-xs text-fg-secondary">预设</span>
-            <select
-              data-testid="provider-preset"
-              className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-sm"
-              value={presetKey}
-              onChange={(event) => {
-                setPresetKey(event.target.value);
-                // 换预设等于换端点：上一个预设的 token 不能留在输入框里。
-                setToken("");
-                // 视觉默认跟着预设的模型能力走，人还可以再改。
-                setVision(presetVision(event.target.value));
-                setError(null);
-              }}
+          {presetCards ? (
+            <div
+              data-testid="provider-preset-cards"
+              role="radiogroup"
+              aria-label="预设"
+              className="grid grid-cols-3 gap-2"
             >
-              {PROVIDER_PRESETS.map((item) => (
-                <option key={item.key} value={item.key}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              {PROVIDER_PRESETS.map((item) => {
+                const active = presetKey === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    data-testid={`provider-preset-${item.key}`}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-active={active}
+                    className={`flex items-center gap-2 rounded-lg border px-2 py-2 text-xs ${
+                      active
+                        ? "border-line-strong text-fg"
+                        : "border-line text-fg-muted hover:text-fg"
+                    }`}
+                    onClick={() => choosePreset(item.key)}
+                  >
+                    <ProviderIcon name={item.label} preset={item.key} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <label className="block space-y-1">
+              <span className="text-xs text-fg-secondary">预设</span>
+              <select
+                data-testid="provider-preset"
+                className="w-full rounded border border-line-strong bg-surface px-2 py-1 text-sm"
+                value={presetKey}
+                onChange={(event) => choosePreset(event.target.value)}
+              >
+                {PROVIDER_PRESETS.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <p className="text-xs text-fg-muted" data-testid="provider-endpoint">
             将连接到 {preset.base_url}
           </p>

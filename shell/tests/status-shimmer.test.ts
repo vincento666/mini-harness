@@ -131,24 +131,19 @@ describe("执行态流光（壳层，UAT-B3/B5）", () => {
     expect(running).toContain("background-size");
   });
 
-  it("相位信息、步骤标题、交互总标题都与动作行共用同一个扫光时钟", () => {
-    for (const selector of [
-      '.turn[data-state="running"] .turn-title',
-      '.sgroup[data-state="running"] .sgroup-title',
-      '.interaction[data-state="running"] .interaction-title',
-    ]) {
-      const body = shellRule(selector);
-      expect(body, selector).toContain("var(--sweep-phase)");
-      expect(body, selector).toContain("background-clip: text");
-    }
+  it("轮标题与动作行共用同一个扫光时钟", () => {
+    const selector = '.turn[data-state="running"] .turn-title';
+    const body = shellRule(selector);
+    expect(body, selector).toContain("var(--sweep-phase)");
+    expect(body, selector).toContain("background-clip: text");
   });
 
-  it("减少动效时三处标题退回静态、composer 不跑流光", () => {
+  it("减少动效时轮标题退回静态、composer 不跑流光", () => {
     const start = shell.indexOf("@media (prefers-reduced-motion: reduce)");
     expect(start).toBeGreaterThanOrEqual(0);
     const reduced = shell.slice(start);
     expect(reduced).toMatch(
-      /\.turn\[data-state="running"\] \.turn-title[\s\S]*?\.interaction\[data-state="running"\] \.interaction-title\s*\{[^}]*background-image:\s*none/,
+      /\.turn\[data-state="running"\] \.turn-title\s*\{[^}]*background-image:\s*none/,
     );
     expect(reduced).toMatch(/\.composer-card\[data-running="true"\]::before\s*\{[^}]*animation:\s*none/);
   });

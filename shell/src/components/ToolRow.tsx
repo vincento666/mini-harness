@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { FileDiff } from "../core/files";
-import { categoryOf, closedLabel } from "../core/groups";
 import { toolPhase } from "../core/phases";
 import type { ToolCard } from "../core/tools";
 import { useAppStore } from "../stores/app";
@@ -33,8 +32,8 @@ interface ToolRowProps {
 }
 
 /**
- * 工具子行标题：运行中只说具体动作（`bash · sleep 3`，读写文件显示文件名），
- * 相位词与流光只留在交互总标题上。定稿仍是「结束态标签 · 工具名」。
+ * 工具子行标题：只说事件语义——文件类只写文件名，其余「工具名 · 参数首行」；
+ * 运行态与结束态同一口径，不再补「已读取文件」这类状态前缀。
  */
 export default function ToolRow({ card, diff, live }: ToolRowProps) {
   const [expanded, setExpanded] = useState(false);
@@ -48,8 +47,8 @@ export default function ToolRow({ card, diff, live }: ToolRowProps) {
   const phase = toolPhase(card);
   const detail = phase.detail ?? card.detail;
   const titleClass = running ? "" : COLORS[card.status] || "text-fg-muted";
-  /** 运行中的动作文案：文件类只写文件名，其余「工具名 · 参数首行」。 */
-  const runningTitle =
+  /** 事件语义标题：文件类只写文件名，其余「工具名 · 参数首行」。 */
+  const semanticTitle =
     card.name === "read" || card.name === "write" || card.name === "edit"
       ? (detail ?? card.name)
       : detail === null
@@ -71,7 +70,7 @@ export default function ToolRow({ card, diff, live }: ToolRowProps) {
       sweepIcon={shimmer}
       summary={
         <span data-testid="tool-row-title" className={titleClass}>
-          {running ? runningTitle : `${closedLabel(categoryOf(card.name))} · ${card.name}`}
+          {semanticTitle}
         </span>
       }
       meta={showStat ? <span className="shrink-0">{stat}</span> : undefined}

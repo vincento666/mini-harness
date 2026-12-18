@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { revealAll } from "./reveal";
+import { ensureDir, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -95,7 +96,7 @@ async function shoot(page: Page, name: string): Promise<void> {
     await page.setViewportSize({ width, height: 900 });
     // 等下一片正文到达：换宽度后锚点按新视口重算一次。
     await page.waitForTimeout(400);
-    await page.screenshot({ path: `${OUT}/${name}-${width}.png` });
+    await shot(page, OUT, `${name}-${width}.png`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 }
@@ -147,7 +148,7 @@ test.afterEach(async ({ request }) => {
 
 test("新消息停在视口顶部、流式不抢滚动，用户上翻仍能回看历史", async ({ page, request }) => {
   test.setTimeout(180_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeHistoryFixture());
   await fillHistory(request, sessionId);
 
@@ -163,11 +164,9 @@ test("新消息停在视口顶部、流式不抢滚动，用户上翻仍能回�
 
   await page.getByTestId("composer-input").fill("长任务：跑个慢命令，再把结论整段写出来");
   await page.getByTestId("composer-send").click();
-  await expect(page.getByTestId("interaction-group").last()).toHaveAttribute(
-    "data-state",
-    "running",
-    { timeout: 30_000 },
-  );
+  await expect(page.getByTestId("turn-group").last()).toHaveAttribute("data-running", "true", {
+    timeout: 30_000,
+  });
   await page.waitForTimeout(500);
 
   const anchored = await anchorOf(page);
@@ -200,9 +199,9 @@ test("新消息停在视口顶部、流式不抢滚动，用户上翻仍能回�
   expect(afterScroll.followers).toBeGreaterThan(0);
 });
 
-test("总标题行带统计/箭头/本轮速率，底部是整段会话均值", async ({ page }) => {
+test("画布不再挂按轮统计/速率，底部只留整段会话均值", async ({ page }) => {
   test.setTimeout(60_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   // 静态夹具工作区不存在：固定自动恢复失败并回退历史，避免真实 /resume 占宿主限流额度。
   await page.route(`**/api/sessions/${RATE_SESSION}/resume`, async (route) => {
     await route.fulfill({
@@ -217,43 +216,31 @@ test("总标题行带统计/箭头/本轮速率，底部是整段会话均值", 
   await revealAll(page);
   await page.getByTestId(`session-item-${RATE_SESSION}`).click();
 
-  const groups = page.getByTestId("interaction-group");
-  await expect(groups).toHaveCount(2, { timeout: 20_000 });
-  const first = groups.first();
-  const second = groups.nth(1);
-  // 收起态：标题 + 箭头 + 回合速率，同一行；操作统计收进展开态。
-  await expect(first.getByTestId("interaction-title")).toHaveText(/^已完成，用时/);
-  await expect(first.getByTestId("interaction-metrics")).toHaveCount(0);
-  await expect(first.getByTestId("interaction-metric-toolCalls")).toHaveCount(0);
-  await expect(first.getByTestId("interaction-rate")).toHaveText("10 token/s");
-  await expect(second.getByTestId("interaction-rate")).toHaveText("1 token/s");
-  // 底部是整段会话的总平均：30 tok ÷ 12s = 2.5 → 3 tok/s，与按轮的两个值都不同。
-  await expect(page.getByTestId("usage-rate")).toHaveText("会话均值 3 tok/s");
+  // 两轮都是纯正文：不画过程折叠行，两条用户消息直接摊在画布上。
+  await expect(page.getByTestId("message-row")).toHaveCount(2, { timeout: 20_000 });
+  await expect(page.getByTestId("turn-group")).toHaveCount(0);
+  await expect(page.getByTestId("turn-block")).toHaveCount(0);
 
-  const geometry = await first.evaluate((element) => {
-    const head = element.querySelector<HTMLElement>(".interaction-head");
-    const title = element.querySelector<HTMLElement>('[data-testid="interaction-title"]');
-    const rate = element.querySelector<HTMLElement>('[data-testid="interaction-rate"]');
-    const chevron = element.querySelector<HTMLElement>(".turn-chev");
-    const edge = (node: HTMLElement | null, side: "left" | "right"): number =>
-      node === null ? -1 : Math.round(node.getBoundingClientRect()[side]);
-    return {
-      headHeight: head === null ? 0 : Math.round(head.getBoundingClientRect().height),
-      titleRight: edge(title, "right"),
-      chevronLeft: edge(chevron, "left"),
-      rateLeft: edge(rate, "left"),
-      rateRight: edge(rate, "right"),
-      headRight: head === null ? 0 : Math.round(head.getBoundingClientRect().right),
-    };
-  });
-  // 一行放得下：行高 32；箭头紧跟标题，最右是回合平均速率。
-  expect(geometry.headHeight).toBe(32);
-  expect(geometry.chevronLeft).toBeGreaterThanOrEqual(geometry.titleRight);
-  expect(geometry.rateLeft).toBeGreaterThan(geometry.chevronLeft);
-  expect(geometry.headRight - geometry.rateRight).toBeLessThanOrEqual(16);
+  // 已删除的交互总标题一族节点全部不在（速率、用时、统计都不再画在轮上）。
+  for (const id of [
+    "interaction-group",
+    "interaction-title",
+    "interaction-elapsed",
+    "interaction-rate",
+    "interaction-metrics",
+    "interaction-sep",
+    "turn-group-meta",
+    "turn-elapsed",
+  ]) {
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  }
+  // 推送面只剩底部那一条会话均值：画布上没有按轮速率，也没有「用时」字样。
+  await expect(page.getByTestId("usage-rate")).toHaveText("会话均值 3 tok/s");
+  await expect(page.getByText(/token\/s/)).toHaveCount(0);
+  await expect(page.getByText(/用时/)).toHaveCount(0);
 
   for (const width of [1440, 720]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: `${OUT}/rate-scope-${width}.png` });
+    await shot(page, OUT, `rate-scope-${width}.png`);
   }
 });

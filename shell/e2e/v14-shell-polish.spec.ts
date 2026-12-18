@@ -4,6 +4,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { ensureDir, shot, shotOf } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -88,14 +89,14 @@ function writeHistoryFixture(turns = 10): string {
   return path;
 }
 
-/** 长任务：留出观察「运行中」这一行的时间。 */
+/** 长任务：留出观察「运行中」这一行与开合的时间。 */
 function writeSlowFixture(): string {
   const path = `${process.cwd()}/.e2e/v14-slow.json`;
   const entries = [
     {
       content: "",
       deltas: [],
-      tool_calls: [{ id: "c-sleep", name: "bash", arguments: { command: "sleep 3" } }],
+      tool_calls: [{ id: "c-sleep", name: "bash", arguments: { command: "sleep 8" } }],
       finish_reason: "tool_calls",
       usage: { input_tokens: 5, output_tokens: 20 },
     },
@@ -170,62 +171,72 @@ test.afterEach(async ({ request }) => {
 
 test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 diff", async ({ page, request }) => {
   test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeChangeFixture());
   await runTurns(request, sessionId, 1);
   await open(page, sessionId);
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 30_000 });
-  const interaction = page.getByTestId("interaction-group").last();
-  await expect(interaction).toHaveAttribute("data-state", "done", {
+  const interaction = page.getByTestId("turn-block").last();
+  const turn = page.getByTestId("turn-group").last();
+  await expect(turn).toHaveAttribute("data-running", "false", {
     timeout: 20_000,
   });
-  const head = interaction.locator(".interaction-head");
-  // 收起态只留标题、折叠箭头与行尾的回合平均 token/s，操作统计不露出。
-  await expect(head.getByTestId("interaction-title")).toHaveText(/^已完成，用时/);
-  await expect(head.getByTestId("interaction-metrics")).toHaveCount(0);
-  await expect(head.getByTestId("interaction-sep")).toHaveCount(0);
-  await expect(head.getByTestId("interaction-rate")).toHaveText(/^\d+ token\/s$/);
-  const layout = await head.evaluate((element) => {
+  // 轮标题行只有标题与折叠箭头：没有指标块、竖线、速率或用时。
+  await expect(page.getByTestId("turn-group-title")).toHaveText(
+    "已读取文件、已写入文件和已编辑文件",
+  );
+  await expect(turn).toHaveText("已读取文件、已写入文件和已编辑文件");
+  for (const id of [
+    "interaction-title",
+    "interaction-metrics",
+    "interaction-sep",
+    "interaction-rate",
+  ]) {
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  }
+  const layout = await turn.evaluate((element) => {
     const edge = (selector: string, side: "left" | "right"): number => {
       const node = element.querySelector<HTMLElement>(selector);
       return node === null ? -1 : Math.round(node.getBoundingClientRect()[side]);
     };
+    const centerY = (selector: string): number => {
+      const node = element.querySelector<HTMLElement>(selector);
+      if (node === null) return -1;
+      const box = node.getBoundingClientRect();
+      return Math.round(box.top + box.height / 2);
+    };
+    const canvas = element.closest(".messages");
+    const head = element.getBoundingClientRect();
     return {
-      headRight: Math.round(element.getBoundingClientRect().right),
-      titleRight: edge('[data-testid="interaction-title"]', "right"),
+      canvasLeft: canvas === null ? -1 : Math.round(canvas.getBoundingClientRect().left),
+      canvasRight: canvas === null ? -1 : Math.round(canvas.getBoundingClientRect().right),
+      headLeft: Math.round(head.left),
+      headRight: Math.round(head.right),
+      titleRight: edge('[data-testid="turn-group-title"]', "right"),
       chevronLeft: edge(".turn-chev", "left"),
-      rateLeft: edge('[data-testid="interaction-rate"]', "left"),
-      rateRight: edge('[data-testid="interaction-rate"]', "right"),
-      titleCenterY: (() => {
-        const node = element.querySelector<HTMLElement>('[data-testid="interaction-title"]');
-        if (node === null) return -1;
-        const box = node.getBoundingClientRect();
-        return Math.round(box.top + box.height / 2);
-      })(),
-      rateCenterY: (() => {
-        const node = element.querySelector<HTMLElement>('[data-testid="interaction-rate"]');
-        if (node === null) return -1;
-        const box = node.getBoundingClientRect();
-        return Math.round(box.top + box.height / 2);
-      })(),
+      chevronRight: edge(".turn-chev", "right"),
+      titleCenterY: centerY('[data-testid="turn-group-title"]'),
+      chevronCenterY: centerY(".turn-chev"),
     };
   });
+  // 箭头紧跟标题、同一行居中；标题行与画布左缘对齐，箭头不挂到行尾。
   expect(layout.chevronLeft).toBeGreaterThanOrEqual(layout.titleRight);
-  expect(layout.rateLeft).toBeGreaterThan(layout.chevronLeft);
-  expect(layout.headRight - layout.rateRight).toBeLessThanOrEqual(16);
-  expect(Math.abs(layout.rateCenterY - layout.titleCenterY)).toBeLessThanOrEqual(2);
-  // 交互头本身单独留一张：收起态标题、箭头与行尾速率。
-  await interaction.screenshot({ path: `${OUT}/c16-header-rate-1440.png` });
+  expect(layout.chevronLeft - layout.titleRight).toBeLessThanOrEqual(12);
+  expect(Math.abs(layout.chevronCenterY - layout.titleCenterY)).toBeLessThanOrEqual(2);
+  expect(layout.headLeft - layout.canvasLeft).toBeLessThanOrEqual(1);
+  expect(layout.canvasRight - layout.chevronRight).toBeGreaterThan(24);
+  // 轮标题行本身单独留一张：标题 + 箭头。
+  await shotOf(interaction, OUT, `c16-header-rate-1440.png`);
 
-  // 展开后操作统计整块出现（竖线隔开），行尾仍留回合平均速率。
-  await head.getByTestId("interaction-title").click();
-  await expect(head.getByTestId("interaction-sep")).toHaveText("|");
-  await expect(head.getByTestId("interaction-metrics")).toBeVisible();
-  await expect(head.getByTestId("interaction-metric-toolCalls")).toHaveText("3 次工具调用");
-  await expect(head.getByTestId("interaction-rate")).toBeVisible();
-  await interaction.screenshot({ path: `${OUT}/c16-header-expanded-1440.png` });
-  await head.getByTestId("interaction-title").click();
-  await expect(head.getByTestId("interaction-metrics")).toHaveCount(0);
+  // 展开后过程行整块出现；标题行不新增任何统计文字。
+  const titleToggle = turn.getByTestId("turn-title-button");
+  await titleToggle.click();
+  await expect(turn).toHaveAttribute("data-open", "true");
+  await expect(turn).toHaveText("已读取文件、已写入文件和已编辑文件");
+  await expect(page.getByTestId("tool-row")).toHaveCount(3);
+  await shotOf(interaction, OUT, `c16-header-expanded-1440.png`);
+  await titleToggle.click();
+  await expect(page.getByTestId("tool-row")).toHaveCount(0);
 
   // 底部统计整行居中：内容块的中心与 composer 内容区中心对齐。
   const usage = await page.evaluate(() => {
@@ -241,8 +252,6 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   });
   expect(usage).not.toBeNull();
   expect(Math.abs(usage!.toggleCenter - usage!.innerCenter)).toBeLessThanOrEqual(2);
-  // 交互头本身单独留一张：竖线、统计块与右侧回合速率在同一行。
-  await interaction.screenshot({ path: `${OUT}/c16-header-rate-1440.png` });
 
   // 助手消息动作行最右显示本回合消耗（四桶合计，输入含缓存 + 输出）。
   const summaryRow = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
@@ -262,7 +271,7 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   expect(badge).not.toBeNull();
   expect(badge!.actionsLast).toBe(true);
   expect(badge!.actionsRight - badge!.tokensRight).toBeLessThanOrEqual(4);
-  await summaryRow.screenshot({ path: `${OUT}/c16-message-tokens-1440.png` });
+  await shotOf(summaryRow, OUT, `c16-message-tokens-1440.png`);
 
   // 正文里两个已修改文件名都是可点击链接，没改过的「tasks.md」不在此列。
   const links = page.getByTestId("file-link");
@@ -278,7 +287,7 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   await expect(card).toContainText("已编辑 2 个文件");
   await expect(card.getByTestId("file-summary-row")).toHaveCount(2);
   await expect(card.getByTestId("file-summary-total")).toContainText(/^\+\d+/);
-  await page.screenshot({ path: `${OUT}/c16-files-1440.png` });
+  await shot(page, OUT, `c16-files-1440.png`);
 
   // 点卡片一行 → 右栏「代码变更」并选中该文件。
   await card.getByTestId("file-summary-row").last().click();
@@ -294,14 +303,14 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   // 收掉右栏再拍 720：卡片与链接本身不被浮层压住。
   await page.getByTestId("right-rail-toggle").click();
   await page.setViewportSize({ width: 720, height: 800 });
-  await interaction.screenshot({ path: `${OUT}/c16-header-rate-720.png` });
-  await summaryRow.screenshot({ path: `${OUT}/c16-message-tokens-720.png` });
-  await page.screenshot({ path: `${OUT}/c16-files-720.png` });
+  await shotOf(interaction, OUT, `c16-header-rate-720.png`);
+  await shotOf(summaryRow, OUT, `c16-message-tokens-720.png`);
+  await shot(page, OUT, `c16-files-720.png`);
 });
 
 test("回到最新是 composer 正上方居中的圆边框箭头", async ({ page, request }) => {
   test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeHistoryFixture());
   await runTurns(request, sessionId, 10);
   await open(page, sessionId);
@@ -352,84 +361,81 @@ test("回到最新是 composer 正上方居中的圆边框箭头", async ({ page
   expect(wide!.buttonBottom).toBeLessThanOrEqual(wide!.dockTop + 2);
   // 贴近 composer 上沿：只留几像素内边距，不再悬在画布中间。
   expect(wide!.dockTop - wide!.buttonBottom).toBeLessThanOrEqual(4);
-  await page.screenshot({ path: `${OUT}/c16-back-to-latest-1440.png` });
+  await shot(page, OUT, `c16-back-to-latest-1440.png`);
 
   await page.setViewportSize({ width: 720, height: 800 });
   await expect(button).toBeVisible();
   const narrow = await geometry();
   expect(narrow).not.toBeNull();
   expect(Math.abs(narrow!.buttonCenter - narrow!.innerCenter)).toBeLessThanOrEqual(2);
-  await page.screenshot({ path: `${OUT}/c16-back-to-latest-720.png` });
+  await shot(page, OUT, `c16-back-to-latest-720.png`);
 
   await button.click();
   await expect(button).toHaveCount(0);
 });
 
-test("运行中：总标题写当前动作，秒数在同一行右侧，没有第二条「执行中」", async ({
+test("运行中：轮标题只写当前动作，行尾没有统计，也没有第二条「执行中」", async ({
   page,
   request,
 }) => {
   test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeSlowFixture());
   await open(page, sessionId);
 
   await page.getByTestId("composer-input").fill("跑一下 sleep");
   await page.getByTestId("composer-send").click();
-  const interaction = page.getByTestId("interaction-group").last();
-  await expect(interaction).toHaveAttribute("data-state", "running", { timeout: 20_000 });
-  await expect(interaction.getByTestId("interaction-title")).toHaveText(/^正在/, {
+  const block = page.getByTestId("turn-block").last();
+  await expect(block).toHaveAttribute("data-state", "running", { timeout: 20_000 });
+  const turn = page.getByTestId("turn-group").last();
+  await expect(turn).toHaveAttribute("data-running", "true");
+  await expect(page.getByTestId("turn-group-title")).toHaveText("正在运行命令", {
     timeout: 10_000,
   });
-  await expect(interaction.getByTestId("interaction-elapsed")).toHaveText(/^\d+s$/);
-  // 统计整块并到相位文案后面（竖线隔开），且不参与流光。
-  await expect(interaction.getByTestId("interaction-sep")).toHaveText("|");
-  const runningLayout = await interaction.locator(".interaction-head").evaluate((element) => {
-    const edge = (selector: string, side: "left" | "right"): number => {
-      const node = element.querySelector<HTMLElement>(selector);
-      return node === null ? -1 : Math.round(node.getBoundingClientRect()[side]);
-    };
-    const metrics = element.querySelector<HTMLElement>('[data-testid="interaction-metrics"]');
-    return {
-      titleRight: edge('[data-testid="interaction-title"]', "right"),
-      sepLeft: edge('[data-testid="interaction-sep"]', "left"),
-      metricsLeft: edge('[data-testid="interaction-metrics"]', "left"),
-      metricsSweep: metrics === null ? "absent" : getComputedStyle(metrics).backgroundImage,
-    };
-  });
-  expect(runningLayout.sepLeft).toBeGreaterThanOrEqual(runningLayout.titleRight);
-  expect(runningLayout.metricsLeft).toBeGreaterThan(runningLayout.sepLeft);
-  expect(runningLayout.metricsSweep).toBe("none");
-  // 「执行中」那一行已经并入总标题：轮标题不再单独出现。
-  await expect(interaction.getByTestId("turn-group")).toHaveCount(0);
-  // 分层：总标题保留相位词；步骤行只说动作；底部状态条报会话进度，不重复相位词。
-  await expect(interaction.getByTestId("interaction-title")).toHaveText("正在运行命令");
-  await expect(interaction.getByTestId("tool-row-title")).toHaveText("bash · sleep 3");
-  await expect(interaction.getByTestId("tool-row-title")).not.toContainText("正在");
+  // 行尾没有用时、速率与统计块：按钮文本就是标题本身。
+  await expect(turn).toHaveText("正在运行命令");
+  for (const id of [
+    "interaction-title",
+    "interaction-elapsed",
+    "interaction-sep",
+    "interaction-metrics",
+    "interaction-rate",
+    "turn-group-meta",
+  ]) {
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  }
+  // 分层：轮标题保留相位词；过程行只说动作；底部状态条报会话进度，不重复相位词。
+  await expect(page.getByTestId("tool-row-title")).toHaveText("bash · sleep 8");
+  await expect(page.getByTestId("tool-row-title")).not.toContainText("正在");
   const live = page.getByTestId("live-latest");
   await expect(live).toContainText("第 1 轮 · 第 1 步");
   await expect(live).not.toContainText("正在");
   await expect(page.getByText("执行中", { exact: true })).toHaveCount(0);
-  await page.screenshot({ path: `${OUT}/c16-running-1440.png` });
+
+  // 运行态同一口径：手动开合只切过程行，收起后只留一行预览，标题与行尾不多出文字。
+  await turn.getByTestId("turn-title-button").click();
+  await expect(turn).toHaveAttribute("data-open", "true");
+  await expect(page.getByTestId("tool-row")).toHaveCount(1);
+  await expect(turn).toHaveText("正在运行命令");
+  await turn.getByTestId("turn-title-button").click();
+  await expect(turn).toHaveAttribute("data-open", "false");
+  await expect(page.getByTestId("turn-preview")).toHaveCount(1);
+  await expect(page.getByTestId("turn-preview").getByTestId("tool-row")).toHaveCount(1);
+  await expect(page.getByTestId("tool-row")).toHaveCount(1);
+  await expect(turn).toHaveText("正在运行命令");
+
+  await shot(page, OUT, `c16-running-1440.png`);
 
   await page.setViewportSize({ width: 720, height: 800 });
-  await expect(interaction.getByTestId("interaction-elapsed")).toHaveText(/^\d+s$/);
-  await page.screenshot({ path: `${OUT}/c16-running-720.png` });
+  await expect(page.getByTestId("turn-group-title")).toHaveText("正在运行命令");
+  await shot(page, OUT, `c16-running-720.png`);
 
-  // 运行态同一口径：手动收起后计数不露出，标题/箭头/速率仍在。
-  await interaction.getByTestId("interaction-title").click();
-  await expect(interaction.getByTestId("interaction-metrics")).toHaveCount(0);
-  await expect(interaction.getByTestId("interaction-title")).toHaveText(/^正在/);
-  await expect(interaction.getByTestId("interaction-rate")).toHaveText(/^\d+ token\/s$|^…$/);
-  await interaction.getByTestId("interaction-title").click();
-  await expect(interaction.getByTestId("interaction-metrics")).toBeVisible();
-
-  await expect(interaction).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  await expect(block).toHaveAttribute("data-state", "done", { timeout: 30_000 });
 });
 
 test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 hover 出「+」", async ({ page, request }) => {
   test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeHistoryFixture(2));
   await runTurns(request, sessionId, 2);
   await open(page, sessionId);
@@ -444,7 +450,7 @@ test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 h
   await expect(page.getByTestId("view-mode-grouped")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("view-sort-recent")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("view-filter-hide")).toHaveAttribute("aria-checked", "true");
-  await page.screenshot({ path: `${OUT}/c16-view-menu-1440.png` });
+  await shot(page, OUT, `c16-view-menu-1440.png`);
 
   await page.getByTestId("view-mode-flat").click();
   await expect(page.locator(".session-groups")).toHaveClass(/is-flat/);
@@ -474,11 +480,11 @@ test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 h
   await group.getByTestId("workspace-select-w-e2e").hover();
   await expect(plus).toBeVisible();
   await expect(plus).toHaveAttribute("aria-label", /新建会话/);
-  await page.screenshot({ path: `${OUT}/c16-sidebar-1440.png` });
+  await shot(page, OUT, `c16-sidebar-1440.png`);
 
   // 720：左栏是覆盖层，展开后再截侧栏。
   await page.setViewportSize({ width: 720, height: 800 });
   await page.getByTestId("sidebar-toggle").click();
   await expect(page.getByTestId("session-sidebar")).toHaveAttribute("data-open", "true");
-  await page.screenshot({ path: `${OUT}/c16-sidebar-720.png` });
+  await shot(page, OUT, `c16-sidebar-720.png`);
 });

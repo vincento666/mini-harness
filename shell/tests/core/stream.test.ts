@@ -232,10 +232,9 @@ describe("stream projection", () => {
       kind: "turn-group",
       running: false,
       steps: 3,
-      toolCalls: 4,
       endedAt: "2026-12-10T00:00:07Z",
       counts: { write: 2, read: 1, commands: 1 },
-      stats: { editedPaths: ["a.ts"], readFiles: 1, commands: 1 },
+      files: ["a.ts"],
     });
   });
 

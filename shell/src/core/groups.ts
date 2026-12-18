@@ -1,4 +1,3 @@
-import { formatElapsed } from "./elapsed";
 import type { TranscriptRow } from "./transcript";
 
 export type Category =
@@ -77,9 +76,9 @@ export interface TurnGroupRow {
   startedAt: string | null;
   endedAt: string | null;
   steps: number;
-  toolCalls: number;
   counts: Partial<Record<Category, number>>;
-  stats: { editedPaths: string[]; readFiles: number; commands: number };
+  /** 本轮改过的文件（去重）；「N 个文件」只认这一份口径。 */
+  files: string[];
   liveCategory: Category | null;
   /** 该轮有工具被沙箱/工作区边界拦下：标题行给「被沙箱拦截」。 */
   blocked?: boolean;
@@ -87,41 +86,8 @@ export interface TurnGroupRow {
   stopReason: string | null;
 }
 
-/**
- * 步骤级父行：一轮里的一次 `step/start`（内核的一次模型请求 + 一批工具）。
- * 该步的动作行是它的子行；步骤在轮内从 1 起编号。
- */
-export interface StepGroupRow {
-  kind: "step-group";
-  step: number;
-  turn: number;
-  seq: number;
-  running: boolean;
-  toolCalls: number;
-  hasText: boolean;
-}
-
-/** 步骤的折叠键：轮内唯一，跨会话不冲突（`turn:step`）。 */
-export function stepKeyOf(row: { turn: number; step: number }): string {
-  return `${row.turn}:${row.step}`;
-}
-
-/** 步骤标题的元信息：工具数与有无正文，零项省略。 */
-export function stepMetaOf(row: StepGroupRow): string {
-  const parts = [
-    row.toolCalls > 0 ? `${row.toolCalls} 个工具` : null,
-    row.hasText ? "有正文" : null,
-  ].filter((item): item is string => item !== null);
-  return parts.length === 0 ? "无输出" : parts.join(" · ");
-}
-
 export function categoryOf(toolName: string): Category {
   return TOOL_CATEGORY[toolName] ?? "tools";
-}
-
-/** 结束态标签：子行标题（`标签 · 工具名`）与轮级聚合标题共用同一套字符串。 */
-export function closedLabel(category: Category): string {
-  return END_LABEL[category];
 }
 
 function orderedCategories(counts: Partial<Record<Category, number>>): Category[] {
@@ -143,7 +109,7 @@ function withoutLeadingEnded(label: string): string {
 
 function aggregate(counts: Partial<Record<Category, number>>): string {
   const labels = orderedCategories(counts).map((category) => END_LABEL[category]);
-  if (labels.length === 0) return "已完成分析";
+  if (labels.length === 0) return "分析";
   if (labels.length === 1) return labels[0];
   if (labels.length === 2) return `${labels[0]}和${withoutLeadingEnded(labels[1])}`;
   const top = labels.slice(0, 3);
@@ -160,25 +126,6 @@ export function titleOf(row: TurnGroupRow): string {
     return row.liveCategory === null ? "正在分析请求" : RUNNING_LABEL[row.liveCategory];
   }
   return aggregate(row.counts);
-}
-
-/** 轮级父行元信息（结束态）：用时 + 步数 + 工具调用 + 该轮统计（零项省略）。 */
-export function metaOf(row: TurnGroupRow): string {
-  const started = row.startedAt === null ? Number.NaN : Date.parse(row.startedAt);
-  const ended = row.endedAt === null ? Number.NaN : Date.parse(row.endedAt);
-  const duration =
-    Number.isNaN(started) || Number.isNaN(ended) ? 0 : Math.max(0, ended - started);
-  const stats = [
-    row.stats.editedPaths.length > 0 ? `已编辑 ${row.stats.editedPaths.length} 个文件` : null,
-    row.stats.readFiles > 0 ? `已读取 ${row.stats.readFiles} 个文件` : null,
-    row.stats.commands > 0 ? `已执行 ${row.stats.commands} 条命令` : null,
-  ].filter((item): item is string => item !== null);
-  return [
-    `用时 ${formatElapsed(duration)}`,
-    `${row.steps} 步`,
-    `${row.toolCalls} 次工具调用`,
-    ...stats,
-  ].join(" · ");
 }
 
 /**
@@ -199,17 +146,10 @@ export function stopLabelOf(stopReason: string | null): string {
   return STOP_LABEL[stopReason] ?? "已完成";
 }
 
-export function endLabelOf(row: TurnGroupRow): string {
-  if (row.blocked === true) return "被沙箱拦截";
-  return stopLabelOf(row.stopReason);
-}
-
 export type CanvasEntry =
   | { kind: "row"; row: TranscriptRow }
   | { kind: "group-child"; row: TranscriptRow; turn: number }
-  | { kind: "group-footer"; view: TurnGroupRow; open: boolean }
-  | { kind: "step-child"; row: TranscriptRow; turn: number; step: number }
-  | { kind: "step-footer"; view: StepGroupRow; turn: number; open: boolean };
+  | { kind: "group-footer"; view: TurnGroupRow; open: boolean; hasProcess: boolean };
 
 /** 轮的子行：思考、工具、被打断尝试、静态「已重试」。消息与围栏永不折叠。 */
 function isChildRow(row: TranscriptRow): boolean {
@@ -224,42 +164,20 @@ function isChildRow(row: TranscriptRow): boolean {
 /**
  * 画布条目：按输入顺序产出每轮的 `row` 与（展开时的）`group-child`，
  * 该轮最后恒产出一个 `group-footer`。所有轮默认不在 `open` 内。
- *
- * 轮内再按 `step/start` 分一层：`step-footer` 排在它那一步的动作行之前，
- * 步骤折叠时动作行整段丢弃。消息、工件、围栏不归步骤，仍按时间顺序留在轮体里。
  */
 export function groupCanvas(
   rows: readonly TranscriptRow[],
   open: ReadonlySet<number>,
-  stepOverrides: ReadonlyMap<string, boolean> = new Map<string, boolean>(),
 ): CanvasEntry[] {
   const entries: CanvasEntry[] = [];
   let current: TurnGroupRow | null = null;
-  let currentStep: StepGroupRow | null = null;
-  // 一轮的条目先缓冲：标题行在轮首，展开体紧随标题，而不是挂到轮尾；
-  // 步骤同理，标题排在它那一步的子行之前。
+  // 一轮的条目先缓冲：标题行在轮首，展开体紧随标题，而不是挂到轮尾。
   let pending: CanvasEntry[] = [];
-  let stepPending: CanvasEntry[] = [];
-  // 步骤进行中到达的轮级行（消息、工件等）：排在步骤块之后，但不能让工具行掉到轮体里。
-  let stepTail: CanvasEntry[] = [];
+  // 过程行是否存在与是否展开无关：折叠的轮也要留一个可点的标题行。
+  let hasProcess = false;
   const turnOpen = () => current !== null && open.has(current.turn);
-  const closeStep = () => {
-    if (currentStep === null) return;
-    pending.push({
-      kind: "step-footer",
-      view: currentStep,
-      turn: currentStep.turn,
-      open: stepOverrides.get(stepKeyOf(currentStep)) ?? currentStep.running,
-    });
-    pending.push(...stepPending);
-    pending.push(...stepTail);
-    currentStep = null;
-    stepPending = [];
-    stepTail = [];
-  };
   const closeTurn = () => {
     if (current === null) return;
-    closeStep();
     // 用户消息在事件流里紧跟 turn/start，但视觉上必须排在轮标题之前。
     const leading: CanvasEntry[] = [];
     while (
@@ -272,13 +190,11 @@ export function groupCanvas(
       if (head !== undefined) leading.push(head);
     }
     entries.push(...leading);
-    entries.push({ kind: "group-footer", view: current, open: open.has(current.turn) });
+    entries.push({ kind: "group-footer", view: current, open: open.has(current.turn), hasProcess });
     entries.push(...pending);
     current = null;
-    currentStep = null;
     pending = [];
-    stepPending = [];
-    stepTail = [];
+    hasProcess = false;
   };
   for (const row of rows) {
     if (row.kind === "turn-group") {
@@ -286,24 +202,9 @@ export function groupCanvas(
       current = row;
       continue;
     }
-    if (row.kind === "step-group") {
-      if (current === null) {
-        entries.push({ kind: "row", row });
-        continue;
-      }
-      closeStep();
-      if (turnOpen()) currentStep = row;
-      continue;
-    }
     if (current !== null && isChildRow(row)) {
+      hasProcess = true;
       if (!turnOpen()) continue;
-      if (currentStep !== null) {
-        // 步骤默认折叠，正在执行的那一步默认展开；用户手动开合优先。
-        if (stepOverrides.get(stepKeyOf(currentStep)) ?? currentStep.running) {
-          stepPending.push({ kind: "step-child", row, turn: current.turn, step: currentStep.step });
-        }
-        continue;
-      }
       pending.push({ kind: "group-child", row, turn: current.turn });
       continue;
     }
@@ -311,10 +212,7 @@ export function groupCanvas(
       entries.push({ kind: "row", row });
       continue;
     }
-    // 轮体里不属于步骤的行（消息、工件、围栏）：步骤还开着就先挂它后面，
-    // 免得「文本先到、工具后到」时工具行掉到步骤外。
-    if (currentStep !== null) stepTail.push({ kind: "row", row });
-    else pending.push({ kind: "row", row });
+    pending.push({ kind: "row", row });
   }
   closeTurn();
   return entries;

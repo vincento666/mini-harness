@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { ensureDir, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }) => {
  * 默认开启，关闭时写清「工具将无法联网」，选择进 `shell:settings:1`。
  */
 test("设置·审批与沙箱：联网权限是胶囊开关，关闭提示工具将无法联网（1440/720）", async ({ page }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   await page.goto("/");
   await expect(page.getByTestId("app-ready")).toBeVisible();
   await page.getByTestId("profile-menu").click();
@@ -60,7 +60,7 @@ test("设置·审批与沙箱：联网权限是胶囊开关，关闭提示工具
   expect(geometry.checkboxes).toBe(0);
   await expect.poll(knobOffset).toBe(16);
 
-  await page.screenshot({ path: `${OUT}/network-permission-on-1440.png` });
+  await shot(page, OUT, `network-permission-on-1440.png`);
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("network-access-hint")).toHaveText("工具将无法联网");
@@ -68,15 +68,15 @@ test("设置·审批与沙箱：联网权限是胶囊开关，关闭提示工具
   await expect
     .poll(() => page.evaluate((key) => localStorage.getItem(key) ?? "", SETTINGS_KEY))
     .toContain('"network_access":false');
-  await page.screenshot({ path: `${OUT}/network-permission-off-1440.png` });
+  await shot(page, OUT, `network-permission-off-1440.png`);
 
   await page.setViewportSize({ width: 720, height: 900 });
-  // 720 下左栏收起，设置浮窗挂在其子树里：先用顶栏开关把左栏叫回来。
-  await page.getByTestId("sidebar-toggle").click();
+  // 设置浮窗已挂到 body，缩到 720 仍留在视口里，不需要再叫回左栏。
+  await expect(page.getByTestId("settings-dialog")).toBeVisible();
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await page.screenshot({ path: `${OUT}/network-permission-off-720.png` });
+  await shot(page, OUT, `network-permission-off-720.png`);
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
-  await page.screenshot({ path: `${OUT}/network-permission-on-720.png` });
+  await shot(page, OUT, `network-permission-on-720.png`);
 });

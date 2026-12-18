@@ -31,6 +31,7 @@ export type IconName =
   | "sort"
   | "archive"
   | "clock"
+  | "timer"
   | "database"
   | "history"
   | "code";
@@ -175,6 +176,14 @@ const PATHS: Record<IconName, ReactElement> = {
     <>
       <circle cx="8" cy="8" r="5.5" />
       <path d="M8 4.8V8l2.2 1.4" />
+    </>
+  ),
+  // 底部统计：TTFT（请求到首块）的秒表。
+  timer: (
+    <>
+      <circle cx="8" cy="9" r="4.6" />
+      <path d="M8 6.6V9l1.7 1.1" />
+      <path d="M6.4 2.6h3.2" />
     </>
   ),
   // 底部统计：token 总量（数据库柱）。

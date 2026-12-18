@@ -549,7 +549,8 @@ a {
 
 .profile-wrap {
   position: relative;
-  z-index: 70;
+  /* 只在本层之上；模态浮窗（z-dialog）必须盖住它，不能反过来。 */
+  z-index: var(--z-popover);
 }
 
 .profile {
@@ -593,7 +594,7 @@ a {
   left: 0;
   right: 0;
   bottom: calc(100% + 6px);
-  z-index: 55;
+  z-index: var(--z-popover);
   padding: 4px;
   border-radius: 16px;
   background: var(--menu-fill);
@@ -915,6 +916,110 @@ a {
   padding-bottom: 8px;
 }
 
+/* 左侧交互记录时间轴：贴着主会话区左缘的一列刻度，纵向按消息在内容里的相对高度。
+   轨道本身不吃指针事件，只有刻度按钮可点；气泡是纯展示层。 */
+.timeline-rail {
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: min(56vh, 420px);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.timeline-slot {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  transform: translateY(-50%);
+}
+
+.timeline-tick {
+  display: flex;
+  align-items: center;
+  width: 14px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.timeline-tick:focus-visible {
+  outline: 1px solid rgb(var(--label-tertiary));
+  outline-offset: 2px;
+}
+
+/* 三档长度：选中 > hover > 常态；切换走同一个过渡。 */
+.timeline-dash {
+  display: block;
+  width: 5px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgb(var(--label-caption));
+  transition:
+    width var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.timeline-tick:hover .timeline-dash {
+  width: 9px;
+  background: rgb(var(--label-secondary));
+}
+
+.timeline-tick[data-selected="true"] .timeline-dash {
+  width: 13px;
+  background: rgb(var(--label-primary));
+}
+
+/* 预览气泡只在 hover 时出现：时间在左上，用户摘要正常字重，回答摘要弱化。 */
+.timeline-preview {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  width: 232px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--menu-fill);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.32),
+    inset 0 0 0 0.5px var(--border-l2);
+  transform: translateY(-50%);
+  pointer-events: none;
+  animation: fade-in 120ms var(--ease-standard);
+}
+
+.timeline-time {
+  display: block;
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-user {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  color: rgb(var(--label-primary));
+  text-align: left;
+}
+
+.timeline-answer {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  text-align: left;
+}
+
 .msg-row {
   display: flex;
   flex-direction: column;
@@ -1030,23 +1135,35 @@ a {
 }
 
 .turn-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 24px;
-  padding: 2px 0;
-  color: rgb(var(--label-tertiary));
-  text-align: left;
-}
-
-.turn-label {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--label-tertiary));
+  text-align: left;
+  cursor: default;
+}
+
+/* 唯一可点区域是标题文字本身：图标、箭头与行尾空白都不响应悬停与点击。 */
+.turn-title-button {
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.turn-mark,
+.turn-chev {
+  pointer-events: none;
 }
 
 /* 轮次标题承载「相位」：执行中跟着共享时钟扫光（UAT-B3），结束态回到静态副色。 */
@@ -1075,9 +1192,6 @@ a {
 }
 
 /* 执行相位用系统主题图标：主题副色（暗色主题是橙黄）。 */
-.turn-mark.brand {
-  color: var(--brand-kapok);
-}
 
 .turn-mark svg {
   width: 16px;
@@ -1095,55 +1209,21 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  font-family: inherit;
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;
   color: rgb(var(--label-secondary));
   text-align: left;
-  cursor: pointer;
 }
 
-.turn-title:hover {
-  background-image: none;
+.turn-title-button:hover .turn-title {
   color: rgb(var(--label-primary));
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--border-l3);
 }
 
-.turn-title:focus-visible {
+.turn-title-button:focus-visible {
   outline: 1px solid var(--border-l3);
   outline-offset: 2px;
-}
-
-.turn-phase {
-  flex: none;
-  margin-left: auto;
-  font-size: 11px;
-  line-height: 16px;
-  color: rgb(var(--label-caption));
-  font-variant-numeric: tabular-nums;
-}
-
-.turn-phase.running {
-  color: rgb(var(--label-secondary));
-}
-
-.turn-phase.waiting {
-  color: rgb(var(--warn));
-}
-
-.turn-phase.failed {
-  color: #f39a9a;
-}
-
-.turn-phase.done {
-  color: rgb(var(--label-caption));
+  border-radius: 4px;
 }
 
 .turn-chev {
@@ -1152,7 +1232,7 @@ a {
   flex: none;
   width: 16px;
   height: 16px;
-  margin-left: 18px;
+  margin-left: 2px;
   color: rgb(var(--label-caption));
   transform: rotate(-90deg);
   transition:
@@ -1160,13 +1240,13 @@ a {
     opacity var(--duration-fast) var(--ease-standard);
 }
 
-/* 最新正在执行的轮次：箭头只在 hover / 键盘焦点时露头；已完成的默认带箭头。 */
+/* 最新正在执行的轮次：箭头只在标题 hover / 键盘焦点时露头；已完成的默认带箭头。 */
 .turn[data-state="running"] .turn-chev {
   opacity: 0;
 }
 
-.turn[data-state="running"] .turn-head:hover .turn-chev,
-.turn[data-state="running"] .turn-head:focus-within .turn-chev {
+.turn[data-state="running"] .turn-title-button:hover ~ .turn-chev,
+.turn[data-state="running"] .turn-title-button:focus-visible ~ .turn-chev {
   opacity: 1;
 }
 
@@ -1175,212 +1255,82 @@ a {
 }
 
 .turn-body {
-  display: none;
-  padding: 4px 0 6px 8px;
+  padding: 2px 0 6px;
 }
 
 .turn.is-open .turn-body {
-  display: block;
   animation: fade-in 140ms var(--ease-standard);
+}
+
+/* 展开态才露本轮统计：收起态仍只有图标 + 标题 + 箭头。 */
+.turn-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 6px 24px;
+  font-size: var(--text-11);
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-stats > span[aria-hidden="true"] {
+  color: rgb(var(--label-caption) / 0.45);
+}
+
+.turn-stop {
+  margin: 0;
+  padding: 0 0 6px 24px;
+  font-size: var(--text-11);
+  line-height: 16px;
+  color: rgb(var(--warn));
+}
+
+.provider-brand {
+  flex: none;
+}
+
+.provider-monogram {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
 }
 
 /* 折叠态仍要看见正在跑的那一行：只留最新动作，其余 step 不出 DOM。 */
 .turn-preview {
-  padding: 0 0 4px 8px;
+  padding: 0 0 4px;
 }
 
-/* ------------------------------------------------------------ steps */
-.sgroup {
-  display: flex;
-  flex-direction: column;
-}
 
-.sgroup-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 22px;
-  padding: 1px 0;
-  color: rgb(var(--label-tertiary));
-  text-align: left;
-}
 
-.sgroup-title {
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 500;
-  color: rgb(var(--label-secondary));
-  text-align: left;
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-}
 
-.sgroup-title:hover {
-  background-image: none;
-  color: rgb(var(--label-primary));
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--border-l3);
-}
 
-.sgroup-title:focus-visible {
-  outline: 1px solid var(--border-l3);
-  outline-offset: 2px;
-}
 
 /* 正在执行的那一步标题：与轮标题共用同一时钟扫光（UAT-B3）。 */
-.sgroup[data-state="running"] .sgroup-title {
-  background-image: linear-gradient(
-    90deg,
-    rgb(var(--label-tertiary)),
-    rgb(var(--label-primary)) 50%,
-    rgb(var(--label-tertiary))
-  );
-  background-size: 200% 100%;
-  background-position: var(--sweep-phase) 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-weight: 600;
-}
 
-.sgroup-meta {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 11px;
-  line-height: 18px;
-  color: rgb(var(--label-caption));
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-.sgroup-chev {
-  margin-left: auto;
-  display: grid;
-  place-items: center;
-  color: rgb(var(--label-caption));
-  transform: rotate(-90deg);
-  transition: transform 140ms var(--ease-standard);
-}
 
-.sgroup.is-open .sgroup-chev {
-  transform: rotate(0deg);
-}
 
-.sgroup-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 2px 0 4px 10px;
-  animation: fade-in 140ms var(--ease-standard);
-}
 
-/* ------------------------------------------------------------ interactions */
-.interaction {
-  display: flex;
-  flex-direction: column;
-}
 
-.interaction-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  color: rgb(var(--label-tertiary));
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
-}
 
 /* 悬停只升色 + 一层很淡的底：整行都可开合，给一个可点的反馈，不画边框。 */
-.interaction-head:hover,
-.interaction-head:focus-within {
-  background: rgb(var(--surface-hover) / 0.55);
-  color: rgb(var(--label-secondary));
-}
 
-.interaction-head:hover .interaction-title,
-.interaction-head:focus-within .interaction-title {
-  color: rgb(var(--label-primary));
-}
 
-.interaction-head:hover .turn-chev,
-.interaction-head:focus-within .turn-chev {
-  color: rgb(var(--label-secondary));
-}
 
-.interaction-mark {
-  width: 16px;
-  height: 16px;
-  display: grid;
-  place-items: center;
-  color: rgb(var(--label-tertiary));
-  flex: none;
-}
 
-.interaction-mark svg {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
 
-.interaction-title {
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
-  color: rgb(var(--label-secondary));
-  text-align: left;
-  cursor: pointer;
-}
 
-.interaction-title:hover {
-  /* 整行 hover 已经给了反馈：标题不再单独画下划线（对齐 dsh 的行内悬停）。 */
-  background-image: none;
-  text-decoration: none;
-}
 
-.interaction-title:focus-visible {
-  outline: 1px solid var(--border-l3);
-  outline-offset: 2px;
-}
 
 /* 交互总标题在跑：同一时钟扫光（UAT-B3），结束后回到静态主色。 */
-.interaction[data-state="running"] .interaction-title {
-  background-image: linear-gradient(
-    90deg,
-    rgb(var(--label-secondary)),
-    rgb(var(--label-primary)) 50%,
-    rgb(var(--label-secondary))
-  );
-  background-size: 200% 100%;
-  background-position: var(--sweep-phase) 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
 
-.interaction[data-state="interrupted"] .interaction-title {
-  color: rgb(var(--warn));
-}
 
 /* 没有最终总结时的状态行：站在总结的位置说清为什么没有。 */
 .interaction-status {
@@ -1390,59 +1340,15 @@ a {
   color: rgb(var(--warn));
 }
 
-.interaction-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 2px 6px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: rgb(var(--label-caption));
-  font-variant-numeric: tabular-nums;
-}
 
 /* 标题与统计之间的竖线：两者并成一体，不再是「左标题 / 右统计」两端对齐。 */
-.interaction-sep {
-  flex: none;
-  color: rgb(var(--label-tertiary));
-  font-size: 12px;
-  line-height: 16px;
-}
 
-.interaction-metric + .interaction-metric::before {
-  content: "· ";
-  color: rgb(var(--label-tertiary));
-}
 
 /* 回合平均速率：贴在最右（统计块已经并到标题后面），底下统计是整段会话的另一口径。 */
-.interaction-rate {
-  flex: none;
-  margin-left: auto;
-  font-size: 12px;
-  line-height: 16px;
-  color: rgb(var(--label-caption));
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 
 /* 运行中的秒数：并入标题后的统计块尾部，与总标题同一行。 */
-.interaction-elapsed {
-  flex: none;
-  font-size: 12px;
-  line-height: 16px;
-  color: rgb(var(--label-caption));
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 
 /* 统计块只是数字，不参与扫光：流光只留在相位文案上。 */
-.interaction[data-state="running"] .interaction-metrics,
-.interaction[data-state="running"] .interaction-elapsed,
-.interaction[data-state="running"] .interaction-sep {
-  background-image: none;
-  color: rgb(var(--label-caption));
-}
 
 /* 文件汇总卡片：回合收口后列出本次改过的文件与增删行数，点一行看右栏 diff。 */
 .file-summary {
@@ -1567,30 +1473,11 @@ a {
 
 /* 总标题右端的小箭头贴近指标，不要用轮标题那 18px 的间距；颜色跟标题同一阶。
    收起态朝下（dsh 的「已完成，用时 … ⌄」），展开后翻上去。 */
-.interaction-head .turn-chev {
-  margin-left: 8px;
-  color: rgb(var(--label-tertiary));
-  transform: rotate(0deg);
-}
 
-.interaction.is-open .interaction-head .turn-chev {
-  transform: rotate(180deg);
-}
 
 /* 收起态对齐 dsh 的一行内联布局：图标只在展开时出现，指标、本轮速率与箭头留在同一行。 */
-.interaction:not(.is-open) .interaction-mark {
-  display: none;
-}
 
-.interaction-body {
-  display: none;
-  padding: 2px 0 6px 14px;
-}
 
-.interaction.is-open .interaction-body {
-  display: block;
-  animation: fade-in 140ms var(--ease-standard);
-}
 
 /* 交付物卡片：总结正文末尾的一张独立卡片，比过程行更显眼（UAT-B12b）。 */
 .artifact-card {
@@ -1665,7 +1552,7 @@ a {
 
 .step {
   position: relative;
-  padding: 3px 0 5px 34px;
+  padding: 3px 0 5px 24px;
 }
 
 .step.is-standalone {
@@ -1679,11 +1566,11 @@ a {
 .step::before {
   content: "";
   position: absolute;
-  left: 11px;
-  top: 25px;
-  bottom: -3px;
+  left: 8px;
+  top: 19px;
+  bottom: -10px;
   width: 1px;
-  background: var(--border-l2);
+  background: rgb(var(--label-caption) / 0.35);
 }
 
 .step:last-child::before {
@@ -1707,9 +1594,10 @@ a {
 .step-icon {
   position: absolute;
   left: 0;
-  top: 1px;
-  width: 24px;
-  height: 24px;
+  /* 绝对定位参照 padding box：top 已含 .step 的 3px 上内距，再加行盒居中偏移。 */
+  top: 5px;
+  width: 16px;
+  height: 16px;
   border-radius: 0;
   display: grid;
   place-items: center;
@@ -1720,31 +1608,12 @@ a {
 
 /* 行内有 24px 操作按钮时标题行高 24，图标下移 2px 仍与首行文字中心对齐。 */
 .step:has(.step-actions) .step-icon {
-  top: 3px;
+  top: 7px;
 }
 
 .step-icon.reasoning {  color: rgb(var(--label-tertiary));
 }
 
-.step-icon.assistant {
-  background: transparent;
-  box-shadow: none;
-  color: var(--brand-kapok);
-}
-
-.step-icon.assistant svg {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
-
-.step-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 20px;
-  margin-bottom: 1px;
-}
 
 .step-title {
   font-size: 13px;
@@ -3199,7 +3068,7 @@ a {
   border: 0.5px solid var(--border-l1);
   border-radius: 4px;
   padding: 0 4px;
-  color: var(--text-l3);
+  color: rgb(var(--label-tertiary));
   font-size: 11px;
   line-height: 16px;
 }
@@ -3212,7 +3081,7 @@ a {
   word-break: break-word;
   border-top: 0.5px solid var(--border-l1);
   padding-top: 6px;
-  color: var(--text-l2);
+  color: rgb(var(--label-secondary));
   font-size: 12px;
 }
 
@@ -3445,7 +3314,6 @@ a {
     animation: none;
   }
 
-  .turn[data-state="running"] .turn-label,
   .step.is-live {
     animation: none;
     --sweep-phase: 100%;
@@ -3458,9 +3326,7 @@ a {
   }
 
   /* 执行中的相位/动作标题退回静态文字（UAT-B3）。 */
-  .turn[data-state="running"] .turn-title,
-  .sgroup[data-state="running"] .sgroup-title,
-  .interaction[data-state="running"] .interaction-title {
+  .turn[data-state="running"] .turn-title {
     background-image: none;
     color: rgb(var(--label-secondary));
   }

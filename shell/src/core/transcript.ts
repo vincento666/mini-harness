@@ -1,6 +1,6 @@
 import type { EventRecord } from "./events";
 import { compactionSummaries } from "./compaction";
-import { categoryOf, type Category, type StepGroupRow, type TurnGroupRow } from "./groups";
+import { categoryOf, type Category, type TurnGroupRow } from "./groups";
 import type { ProjectionState } from "./reduce";
 import {
   applyChunk,
@@ -15,7 +15,6 @@ import { applyToolResult, buildToolCard, type ToolCard } from "./tools";
 /** 画布行：轮级父行（轮尾）、步骤级父行、消息、过程子行与围栏/压缩/目标/工件。 */
 export type TranscriptRow =
   | TurnGroupRow
-  | StepGroupRow
   | {
       kind: "message";
       role: "user" | "assistant";
@@ -142,9 +141,6 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
   const toolRows = new Map<string, Extract<TranscriptRow, { kind: "tool" }>>();
   const goalCaps = new Map<number, number>();
   let latestGoalCap: number | null = null;
-  /** 轮内步骤序号与 `step_id → 步骤行`：动作行按 `step_id` 归到对应步骤。 */
-  let stepInTurn = 0;
-  const stepRows = new Map<string, StepGroupRow>();
   const compactions = new Map(
     compactionSummaries(records).map((view) => [view.seq, view]),
   );
@@ -154,8 +150,6 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
       case "turn/start": {
         turn += 1;
         liveCalls.clear();
-        stepInTurn = 0;
-        stepRows.clear();
         const row: TurnGroupRow = {
           kind: "turn-group",
           turn,
@@ -164,39 +158,14 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           startedAt: record.ts,
           endedAt: null,
           steps: 0,
-          toolCalls: 0,
           counts: {},
-          stats: { editedPaths: [], readFiles: 0, commands: 0 },
+          files: [],
           liveCategory: null,
           blocked: false,
           stopReason: null,
         };
         rows.push(row);
         open = row;
-        break;
-      }
-      case "step/start": {
-        if (open === null) break;
-        stepInTurn += 1;
-        const row: StepGroupRow = {
-          kind: "step-group",
-          step: stepInTurn,
-          turn: open.turn,
-          seq: record.seq,
-          running: true,
-          toolCalls: 0,
-          hasText: false,
-        };
-        rows.push(row);
-        const stepId = record.payload.step_id;
-        if (typeof stepId === "string") stepRows.set(stepId, row);
-        break;
-      }
-      case "step/end": {
-        const stepId = record.payload.step_id;
-        if (typeof stepId !== "string") break;
-        const row = stepRows.get(stepId);
-        if (row !== undefined) row.running = false;
         break;
       }
       case "assistant/chunk": {
@@ -228,8 +197,6 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           } else {
             slot.message.text = text;
           }
-          const stepRow = stepRows.get(stepId);
-          if (stepRow !== undefined) stepRow.hasText = true;
         }
         provisional.set(stepId, slot);
         break;
@@ -337,10 +304,6 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           rows.push({ kind: "reasoning", text: reasoning, running: false, seq: record.seq });
         }
         const text = textOfBlocks(blocks) || textOf(record);
-        if (typeof stepId === "string" && text !== "") {
-          const stepRow = stepRows.get(stepId);
-          if (stepRow !== undefined) stepRow.hasText = true;
-        }
         if (slot?.message !== undefined) {
           if (text === "") {
             const index = rows.indexOf(slot.message);
@@ -373,28 +336,18 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
             ? (record.payload.arguments as Record<string, unknown>)
             : {};
         if (open !== null) {
-          open.toolCalls += 1;
           open.counts[category] = (open.counts[category] ?? 0) + 1;
           if (name === "write" || name === "edit") {
             const path = args.file_path ?? args.path;
-            if (typeof path === "string" && !open.stats.editedPaths.includes(path)) {
-              open.stats.editedPaths.push(path);
+            if (typeof path === "string" && path !== "" && !open.files.includes(path)) {
+              open.files.push(path);
             }
-          } else if (name === "read") {
-            open.stats.readFiles += 1;
-          } else if (name === "bash") {
-            open.stats.commands += 1;
           }
         }
         const callId = record.payload.tool_call_id;
         if (typeof callId === "string") {
           liveCalls.set(callId, category);
           if (open !== null) open.liveCategory = lastLiveCategory(liveCalls);
-        }
-        const callStep = record.payload.step_id;
-        if (typeof callStep === "string") {
-          const stepRow = stepRows.get(callStep);
-          if (stepRow !== undefined) stepRow.toolCalls += 1;
         }
         const card = buildToolCard(record);
         if (card !== null && typeof callId === "string" && !toolRows.has(callId)) {
@@ -435,15 +388,11 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
           open.endedAt = record.ts;
           open.liveCategory = null;
           if (typeof record.payload.steps === "number") open.steps = record.payload.steps;
-          if (typeof record.payload.tool_calls === "number") {
-            open.toolCalls = record.payload.tool_calls;
-          }
           if (typeof record.payload.stop_reason === "string") {
             open.stopReason = record.payload.stop_reason;
           }
           open = null;
         }
-        for (const stepRow of stepRows.values()) stepRow.running = false;
         liveCalls.clear();
         break;
       }
