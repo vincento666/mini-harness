@@ -5,11 +5,9 @@
 `Status`：`inbox`（待消化）| `active`（每次进入本项目工作都读）| `promoted`（已写进 AGENTS.md）| `rejected`。
 
 **2026-12-12 消化**：收件箱 107 条合并为 12 条（L-181–L-192），原文整段移进 `docs/lessons-archive.md`；条目结构、15 条上限、`可执行` 必须带存在的执行器，都由 `scripts/check-lessons.py` 在归档前静态校验（见下「规则 ↔ 执行器表」）。
-
 ## Active Lessons
 
 现在只有这五条会常驻；其余留在收件箱。
-
 1. **词表类规格必须配「每个值都可达」的测试**。M1 的 `turn/end.stop_reason` 从成功路径倒推，漏了 `TOOL_CALLS`；`ABORTED` 写了却不可达，直到实现才暴露。
 2. **写新 Requirement 时成对检查它跟已有 Requirement 是否互斥**。「每个非零退出都有 `error/*` 事件」与「重放不追加事件」各自正确、合起来不可满足，最后靠 ADR-0001 开一个显式例外收场。
 3. **测试写下即绿就是危险信号**。M1 有约 24 个切片没有红。判据不是测试数量，是变异测试：两轮共 18 个变异、16 个被杀，存活的 `G` 与 `P` 各换回一条判据（`P` 证明当时没有任何 CLI 测试守 `LOG_WRITE_FAILED`）。
@@ -51,11 +49,12 @@
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-12
-- LastSeen: 2026-12-12
+- LastSeen: 2026-12-18
 - Context: 归并自 L-158 / L-168 / L-178 / L-179；`shell-v2-process-groups` 变异 M13（dud）、M18（仅 E2E 杀）、M19（补 null 断言后杀）
-- Observation: 改在不可观察层（收集子行但不渲染）的变异是 dud，不算存活；`pl-1 → pl-3` 这类缩进/对齐/换行，jsdom 全绿而只有 Playwright 量 `getBoundingClientRect` 才变红；布局判据除尺寸区间还要一条相对位置断言。
-- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` M13 / M18 / M19
+- Observation: 改在不可观察层（收集子行但不渲染）的变异是 dud，不算存活；`pl-1 → pl-3` 这类缩进/对齐/换行，jsdom 全绿而只有 Playwright 量 `getBoundingClientRect` 才变红；布局判据除尺寸区间还要一条相对位置断言。同一状态字段被多条路径共享时（调度 `last_slot` 同时守补跑 / 重启 / DST），变异要能同时打红这些路径，否则只是覆盖分支不是覆盖语义。
+- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` M13 / M18 / M19；`docs/verification/scheduled-tasks-mutation.md` M9
 - Executor: `shell/e2e/v2-groups.spec.ts`
+- Reconfirmed: `docs/verification/scheduled-tasks-mutation.md`
 - Next use: 下变异前先问「这个改动在哪一层被观察到」；几何/对齐/换行直接写进 E2E 并量坐标，RTL 只承担类名与数据属性
 
 ### L-184 测试与验收环境要显式构造，不靠本机默认
@@ -171,24 +170,12 @@
 - Class: 可执行
 - Date: 2026-12-12
 - LastSeen: 2026-12-17
-- Context: 归并自 L-078 / L-137 / L-152 / L-177 / L-180；`shell-v2-process-groups` 的 M19 与 `usePhaseClock` 越层；**`app-auto-update` 本地真跑：`release/` 残留 0.1.0 与 0.1.1 两个 AppImage，feed 把两个都列进 `files[]`，updater 选了旧文件名并 404**
+- Context: 归并自 L-078 / L-137 / L-152 / L-177 / L-180；M19 与 `usePhaseClock` 越层；`app-auto-update` feed 收 `release/` 残留旧包，updater 404
 - Observation: `old_string` 带尾随换行会把下一行粘上来；`git checkout --` 会连本轮未提交改动一起回滚；删回落/兼容分支前要先 grep 测试里对该分支的注入点，否则「实现删了、测试还绿」；新增可选 flag 后手工造的 `argparse.Namespace` 要同步补字段；删 DOM 节点不补 `queryByTestId(...)` 为 `null` 的断言，「改名保留」的回归只能靠人眼；带 React hook 的文件只能放 `components/`（`runtime` 禁 UI 框架，shell-gates 会红）；**产物目录会跨版本残留：feed/清单生成器必须只收当前版本（文件名含 `-${version}-`），否则 updater 会选到旧文件名并 404。**
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` S1、`tests/test_write_deny.py`、`docs/verification/app-auto-update/linux-feed.txt`
 - Executor: `shell/tests/components/SessionCanvas.test.tsx`、`desktop/test/build-feed.test.mjs`
+- Reconfirmed: `docs/verification/app-auto-update/real-endpoint.md`
 - Next use: 退役节点在同 change 的组件测试里补 null 断言；删兼容分支先确认旧断言会红；回滚前先 `git status --short`；本地真跑多版本构建前先清产物目录，或让生成器按当前版本过滤并加一条残留旧包的测试
-
-### L-193 变异种子必须改变可观察行为；「等价改法」先证伪再用
-
-- Seen: 1 条（2026-12-12，`shell-v3-message-render` 第二轮复核）
-- Status: inbox
-- Class: 判断
-- Date: 2026-12-12
-- LastSeen: 2026-12-12
-- Context: 正文流式渲染的块 key；复核指出「key 用块序号」在只追加的流式下与 offset key 语义等价
-- Observation: 只追加的列表里，`index` 与「源文本偏移」对已完成块是同一个恒等映射，换 key 不会让任何节点重挂载，`isSameNode` 与 `scrollTop` 都不会红——这种改法是 dud mutant，记成「被杀」等于自欺。能杀的是让 key 依赖「正在增长的块内容」（如文本长度/哈希），它每个 chunk 都换 key，重挂载可观察。
-- Evidence: `openspec/changes/shell-v3-message-render/dsh-review.md` 第二轮结论；`docs/verification/shell-v3-message-render-mutation.md` M6
-- Why not executable: 「两个改法是否语义等价」要读实现与输入分布才能判断，静态检查无法覆盖所有列表/缓存类改法。
-- Next use: 写变异前先问「这条改法在什么输入下会改变 DOM 或返回值」；答不上就换一条；评审复核时把等价改法明确写成 dud。
 
 ### L-194 UAT 场次与运行环境都必须落在代理能力内，环境类场次提前分流
 
@@ -216,6 +203,19 @@
 - Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`、`shell/playwright.resume.config.ts`；`session-model-switch` 主套件 4 条 429；`shell-resume-on-open` 的 s2-workbench 收尾泄漏与 sessions.spec 429（`docs/verification/shell-resume-on-open-real-endpoint.md`）
 - Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`；Reconfirmed: `docs/verification/shell-resume-on-open-mutation.md`
 - Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤；新增变更密集 E2E 默认进独立配置。
+
+### L-197 独立验收先按仓库实况校准「已合入」；共享状态要多路径钉值
+
+- Seen: 1 条（2026-12-18 `scheduled-tasks`）
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-18
+- LastSeen: 2026-12-18
+- Context: 任务单称「v2 栈 20 支已合入 nightly，头 `c25a8cfc`」；该头存在，但树里没有 `schedule/`，20 支只在自身线性栈里；`last_slot` 又同时守补跑 / 重启 / DST。
+- Observation: 头部 hash 对得上只证明两个引用指向同一提交，不证明内容被包含；先跑 `git branch -r --contains <栈顶>`，结果只含自身分支时把验收基线切到包含 change 的提交并记录偏差。机制层同理：共享同一状态字段的多条路径要各有一条钉值判据，变异能同时打红它们才算覆盖语义；只钉一条会绿在「换条路径仍成立」上。
+- Evidence: `docs/verification/scheduled-tasks-mutation.md` 的「基线偏差」与 M9；`docs/verification/scheduled-tasks-uat.md` 的执行基线。
+- Why not executable: 「合入」是引用拓扑判断，「哪些路径共享同一状态」是语义判断；静态脚本无法替代逐栈顶 `--contains` 与路径清点。
+- Next use: 接手「已合入 X」先跑 `git branch -r --contains <commit>`；为空或只含自身分支就先报告，再定验收基线。
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。

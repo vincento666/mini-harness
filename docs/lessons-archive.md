@@ -1987,3 +1987,7 @@ ADR 到 9.2 才提交；已提交的 `tasks.md` 三处引用本分支不存在�
 - **需要额外启动开关的 E2E 必须移出主 Playwright 配置**（原拟 L-197，合并进 L-184）：`permission-switch.spec.ts` 需要宿主双开 `--allow-auto-approval` / `--allow-danger-full-access`；放进主配置会被禁用项挡住而误红。执行器：`shell/playwright.config.ts` 的 `testIgnore` + `playwright.p15.config.ts` 的 `testMatch`。
 - **UAT 场次手册要写清前置与折叠态**（原拟 L-198，合并进 L-194）：初判两项 FAIL 都因手册没写「先新建分组」「围栏卡在收起的轮里」，复核 8/8 PASS，实现未改。
 - **真实端点用小模型时按轮重试、只认本轮产物**（一次性，不留在收件箱）：OpenRouter `qwen/qwen4-35b-a3b` 偶尔只回文本不调工具；脚本改为标记本轮起点、只取本轮新出现的 `tool/result`，其余场次沿用同一写法。
+
+### 2026-12-18 合并进 L-183（scheduled-tasks 收尾）
+
+- **原 L-193「变异种子必须改变可观察行为；『等价改法』先证伪再用」**：只追加列表里 `index` 与「源文本偏移」对已完成块是同一个恒等映射，换 key 是 dud mutant；能杀的是让 key 依赖正在增长的块内容。原文日期 2026-12-12，证据 `docs/verification/shell-v3-message-render-mutation.md` M6。合并理由：与 L-183 的「先判语义等价」同义，保留 L-183 并补入「共享状态多路径」一句，收件箱从 15 条回到 15 条。
