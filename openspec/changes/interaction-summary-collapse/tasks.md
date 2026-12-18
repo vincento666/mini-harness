@@ -42,6 +42,8 @@
 - [x] M9 左侧交互记录时间轴：`core/timeline` 派生刻度、三档长度与过渡、只在 hover 出气泡（时间左上 + 用户摘要正常字重 + 回答摘要弱化）、键盘只给焦点环、点击定位（`v18-timeline`）
 - [x] M10 出货 token 补 `--duration-fast`：此前只在 `docs/prototype/tokens.css` 里有定义，壳里 38 处过渡实测全部失效成 `all 0s`（I-4）
 
+- [x] M11 底部 TPOT 与 TTFT 合并为一组：单一左侧秒表图标、内部两行 `TPOT <值>` / `TTFT <值>`，去掉「会话均值」「TTFT 均值」；组间 18px、组内 6px 与其余项一致，行高 14px
+
 ## UAT-A 框架/布局（0.1.1 UAT 反馈 A 组）
 
 - [x] A1 整页不滚：`html`/`body`/`#root` 锁 `100dvh` + `overflow: hidden`，`.app`/`.main` 改内部滚；`e2e/v6-layout.spec.ts` 钉 1440×900 / 1024×768 / 720×900 的 `scrollHeight`、画布内滚与 composer 底边

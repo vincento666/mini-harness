@@ -29,14 +29,14 @@ interface RateLabel {
 function rateOf(records: readonly EventRecord[]): RateLabel | null {
   const rate = sessionRate(records);
   if (rate.tokensPerSecond === null) return rate.running ? { text: "…", running: true } : null;
-  return { text: `会话均值 ${rate.tokensPerSecond} tok/s`, running: rate.running };
+  return { text: `${rate.tokensPerSecond} tok/s`, running: rate.running };
 }
 
 /** TTFT 也是会话均值：取已完成回合「请求发出 → 首个 chunk」的平均时长。 */
 function ttftOf(records: readonly EventRecord[]): RateLabel | null {
   const ttft = sessionTtft(records);
   if (ttft.ms === null) return ttft.running ? { text: "…", running: true } : null;
-  return { text: `TTFT 均值 ${ttftText(ttft.ms)}`, running: ttft.running };
+  return { text: ttftText(ttft.ms), running: ttft.running };
 }
 
 function levelClass(level: string): string {
@@ -88,19 +88,27 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
       ? undefined
       : `已用 ${occupancy.used} / window ${occupancy.limit} / reserve ${occupancy.reserve} token`;
 
-  const rateSpan =
+  const tpotRow =
     rate === null ? null : (
-      <span data-testid="usage-rate" data-state={rate.running ? "running" : "settled"}>
-        {rate.text}
+      <span data-testid="usage-tpot" data-state={rate.running ? "running" : "settled"}>
+        TPOT {rate.text}
       </span>
     );
-  // TTFT 不依赖 usage：请求发出、首块未到时它就是流式事实，没有 usage 也要露出来。
-  const ttftSpan =
+  const ttftRow =
     ttft === null ? null : (
-      <span data-testid="usage-group-ttft" className="usage-group">
+      <span data-testid="usage-ttft" data-state={ttft.running ? "running" : "settled"}>
+        TTFT {ttft.text}
+      </span>
+    );
+  // TPOT 与 TTFT 合成一组：只用一个左侧图标，内部两行纯标签 + 值。
+  // TTFT 不依赖 usage：请求发出、首块未到时它就是流式事实，没有 usage 也要露出来。
+  const metricsSpan =
+    tpotRow === null && ttftRow === null ? null : (
+      <span data-testid="usage-group-metrics" className="usage-group usage-metrics">
         <Icon name="timer" size={13} />
-        <span data-testid="usage-ttft" data-state={ttft.running ? "running" : "settled"}>
-          {ttft.text}
+        <span className="usage-metric-lines">
+          {tpotRow}
+          {ttftRow}
         </span>
       </span>
     );
@@ -114,8 +122,7 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
       {!report.hasUsage ? (
         <>
           <span data-testid="usage-empty">—</span>
-          {rateSpan}
-          {ttftSpan}
+          {metricsSpan}
         </>
       ) : (
         <button
@@ -124,21 +131,13 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
           className="usage-toggle"
           onClick={() => setOpen(true)}
         >
-          {/* 各组各带图标：轮/步/速率（时钟）、TTFT（秒表）、总量与缓存（数据库）、占用（圆环）。 */}
+          {/* 各组各带图标：轮/步（时钟）、TPOT/TTFT（秒表）、总量与缓存（数据库）、占用（圆环）。 */}
           <span data-testid="usage-group-speed" className="usage-group">
             <Icon name="clock" size={13} />
             <span data-testid="usage-turns">{turns} 轮</span>
             <span data-testid="usage-steps">{report.steps.length} 步</span>
-            {rateSpan === null ? null : (
-              <>
-                <span className="sep" aria-hidden="true">
-                  ·
-                </span>
-                {rateSpan}
-              </>
-            )}
           </span>
-          {ttftSpan}
+          {metricsSpan}
           <span data-testid="usage-group-tokens" className="usage-group">
             <Icon name="database" size={13} />
             <span data-testid="usage-total">{usageSum(report.total)} tok</span>
