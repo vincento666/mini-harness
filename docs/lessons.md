@@ -29,8 +29,9 @@
 - Observation: 判据落在私有 helper 返回值、字段存在或「常见形状能过」上时，改坏真实写入路径仍然全绿；改名后的漏网多是**单位与键不同层**（数据是步的、键还叫轮），mock 抓不到。可选入参要分两层判：schema 能选到 + 选了之后结果真的变。「只 / 仅列 A」是全称约束，判据要同时钉「有什么」和「没有别的」。
 - Evidence: 原文见 `docs/lessons-archive.md`；L-099 的 `usage` 输出与 `model/delta` 帧键集合判据
 - Reconfirmed: `docs/verification/session-model-switch-uat.md`（U9 的「只列档案」判据）
+- Reconfirmed: `docs/verification/subagent-live-registration-mutation.md`（2026-12-18，M5/M6）。「运行中可查」的判据要先等到子日志的稳定窗口（`last_seq >= 6`）再采样，否则「查询不写日志」会因登记早于 `session/start` 而误红；「列表按 id 去重」需要索引与活句柄同 id 的场景（resume 一个已索引子会话），否则 no-dedupe 变异存活。
 - Why not executable: 需要判断「删掉哪一行实现会红」，是语义判断，单一静态检查覆盖不了改名/迁移后的单位错层。
-- Next use: 新判据先问「删掉实现里哪一行它会红」；凡是「改名 / 迁移」收尾，把真实产物当外部数据读一遍，断言键与值同一层
+- Next use: 新判据先问「删掉实现里哪一行它会红」；凡是「改名 / 迁移」收尾，把真实产物当外部数据读一遍，断言键与值同一层；跨来源合并的判据先构造「两个来源都有同一 id」的输入。
 
 ### L-182 一条判据只动一个旋钮，覆盖每条独立路径的不显眼成员
 
@@ -187,6 +188,7 @@
 - Context: 正文流式渲染的块 key；复核指出「key 用块序号」在只追加的流式下与 offset key 语义等价
 - Observation: 只追加的列表里，`index` 与「源文本偏移」对已完成块是同一个恒等映射，换 key 不会让任何节点重挂载，`isSameNode` 与 `scrollTop` 都不会红——这种改法是 dud mutant，记成「被杀」等于自欺。能杀的是让 key 依赖「正在增长的块内容」（如文本长度/哈希），它每个 chunk 都换 key，重挂载可观察。
 - Evidence: `openspec/changes/shell-v3-message-render/dsh-review.md` 第二轮结论；`docs/verification/shell-v3-message-render-mutation.md` M6
+- Reconfirmed: `docs/verification/subagent-live-registration-mutation.md` M1a（2026-12-18）：把回调从 `create_task` 前挪到后是 dud——`create_task` 不 yield，两条路径都在子协程首次运行前执行；可观察的等价变异是删掉通知，它才被 seam⑦ 与黑盒判据杀死。
 - Why not executable: 「两个改法是否语义等价」要读实现与输入分布才能判断，静态检查无法覆盖所有列表/缓存类改法。
 - Next use: 写变异前先问「这条改法在什么输入下会改变 DOM 或返回值」；答不上就换一条；评审复核时把等价改法明确写成 dud。
 
