@@ -27,6 +27,29 @@ def check_skill_directory(root: Path) -> list[PackageIssue]
 内置 `skill-creator/scripts/quick_validate.py` 改成薄包装：`validate_skill(path) -> (bool, first_message)`，
 规则全部委托给 `skill_package`。这样「导入拒绝的包」与「创作器自己拒绝的包」是同一套判据。
 
+### 宿主导入端点
+
+`POST /skills/import` 的请求体从 JSON `{path}` 改为**裸字节上传**，与 `POST /sessions/{id}/attachments` 同形：
+
+| 项 | 值 |
+|---|---|
+| 体 | 压缩包字节，最大 `SKILL_IMPORT_MAX_BYTES`（8 MiB），用 `iter_chunked` 自读 |
+| 头 | `X-Skill-Layer: user \| project`（缺省 `user`）、`X-Skill-Overwrite: true \| false`（缺省 false） |
+| 识别 | **不看扩展名**；用 `zipfile` 解析请求体（校验本地文件头/EOCD），能打开即按 zip 处理，打不开回 400；`.skill` 与 `.zip` 同路 |
+| 成功 | `201 {"skill": {...}}`，`skill.layer` 是实际落位层 |
+| 冲突 | `409 {"error":{"code":"SKILL_EXISTS","detail":"…"}}`，`detail` 写明同名技能在哪一层 |
+| 其它失败 | `400 INVALID_ARGUMENT`（结构 / 校验）、`413 SKILL_TOO_LARGE` |
+
+为什么改请求体：路径导入要求宿主本机绝对路径，浏览器用户与远端宿主做不到（P0-3）。
+技能端点不在 `host-protocol` 的冻结端点清单里（`protocol: 1` 不受影响），因此这是一次端点内契约调整，不是协议破坏。
+
+### 包形状与落盘
+
+1. **单顶层目录**：所有成员路径 ≥ 2 段且同一个顶层目录；顶层名 SHALL 等于 frontmatter `name`。落盘到 `<target>/<name>/…`。
+2. **根级 `SKILL.md`**：成员路径 ≥ 1 段且根上直接有 `SKILL.md`（Claude API 形态）。名字取自 frontmatter，落盘自动包一层 `<target>/<name>/…`；其余条目原样放进该目录。
+3. 解压安全不变：拒绝绝对路径、`..`、空段、符号链接，解压后 > 4 MiB 或 > 200 个文件即拒绝。
+4. 目标目录：`user` → `$MINIHNS_HOME/skills/<name>`；`project` → 宿主默认 workspace 的 `.mini-harness/skills/<name>`。
+
 ### `skill-creator` 收口
 
 - `package_skill.py` 输出 `<skill-name>.zip`，归档根是技能目录；`.skill` 只作为历史兼容后缀，不再是交付物。
