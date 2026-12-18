@@ -125,9 +125,12 @@ def _command(*args: str, workspace: Path | None = None) -> list[str]:
 
 
 def _child_env(env: dict[str, str] | None, home: Path) -> dict[str, str]:
-    child_env = dict(os.environ if env is None else env)
-    # 用户目录落到测试自己的临时目录：默认工作区/技能根/契约都不碰真实家目录。
-    child_env.setdefault("MINIHNS_HOME", str(home))
+    # 底座始终是宿主的 `os.environ`：整体替换会丢掉 `SystemRoot`、`PATH` 这类起进程必需的
+    # 变量——Windows 上缺 `SystemRoot` 直接 `WinError 10106`（WSAStartup 失败）。调用方传入
+    # 的键叠在上面并覆盖同名项。
+    child_env = {**os.environ, "MINIHNS_HOME": str(home)}
+    if env is not None:
+        child_env.update(env)
     # 外层可以用 `COVERAGE_FILE=<dir>/.coverage` 把一次运行的所有 partial 收在同一个目录里，
     # 这样 `coverage combine` 只合并本次的数据，不会把仓库根的历史 partial 一起算进来。
     child_env["COVERAGE_FILE"] = os.environ.get("COVERAGE_FILE", str(REPO_ROOT / ".coverage"))
