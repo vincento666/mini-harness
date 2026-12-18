@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expandTurns, revealAll } from "./reveal";
+import { ensureDir, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -42,7 +43,7 @@ async function send(page: Page, text: string): Promise<void> {
 async function shoot(page: Page, name: string): Promise<void> {
   for (const width of [1440, 720]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: `${OUT}/${name}-${width}.png` });
+    await shot(page, OUT, `${name}-${width}.png`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 }
@@ -63,7 +64,7 @@ test.afterEach(async ({ request }) => {
 });
 
 test("进行中只留预览行、结束后轮标题折叠，展开后过程行直接出现", async ({ page, request }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const { sessionId } = await seed(request, "ws-v5-interaction", "e2e/fixtures/v5-interaction.json");
   await open(page, sessionId);
   await send(page, "帮我读笔记并写一份摘要");
@@ -157,7 +158,7 @@ test("进行中只留预览行、结束后轮标题折叠，展开后过程行�
 });
 
 test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线", async ({ page, request }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const { sessionId } = await seed(request, "ws-v5-goal", "e2e/fixtures/s2-goal.json");
   const sent = await request.post(`/api/sessions/${sessionId}/messages`, {
     headers: HEADERS,

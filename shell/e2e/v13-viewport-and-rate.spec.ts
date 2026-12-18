@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { revealAll } from "./reveal";
+import { ensureDir, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -95,7 +96,7 @@ async function shoot(page: Page, name: string): Promise<void> {
     await page.setViewportSize({ width, height: 900 });
     // 等下一片正文到达：换宽度后锚点按新视口重算一次。
     await page.waitForTimeout(400);
-    await page.screenshot({ path: `${OUT}/${name}-${width}.png` });
+    await shot(page, OUT, `${name}-${width}.png`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 }
@@ -147,7 +148,7 @@ test.afterEach(async ({ request }) => {
 
 test("新消息停在视口顶部、流式不抢滚动，用户上翻仍能回看历史", async ({ page, request }) => {
   test.setTimeout(180_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeHistoryFixture());
   await fillHistory(request, sessionId);
 
@@ -200,7 +201,7 @@ test("新消息停在视口顶部、流式不抢滚动，用户上翻仍能回�
 
 test("画布不再挂按轮统计/速率，底部只留整段会话均值", async ({ page }) => {
   test.setTimeout(60_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   // 静态夹具工作区不存在：固定自动恢复失败并回退历史，避免真实 /resume 占宿主限流额度。
   await page.route(`**/api/sessions/${RATE_SESSION}/resume`, async (route) => {
     await route.fulfill({
@@ -240,6 +241,6 @@ test("画布不再挂按轮统计/速率，底部只留整段会话均值", asyn
 
   for (const width of [1440, 720]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: `${OUT}/rate-scope-${width}.png` });
+    await shot(page, OUT, `rate-scope-${width}.png`);
   }
 });

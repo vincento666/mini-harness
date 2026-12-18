@@ -4,6 +4,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { ensureDir, shot, shotOf } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -170,7 +171,7 @@ test.afterEach(async ({ request }) => {
 
 test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 diff", async ({ page, request }) => {
   test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeChangeFixture());
   await runTurns(request, sessionId, 1);
   await open(page, sessionId);
@@ -225,7 +226,7 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   expect(layout.headLeft - layout.canvasLeft).toBeLessThanOrEqual(1);
   expect(layout.canvasRight - layout.chevronRight).toBeGreaterThan(24);
   // 轮标题行本身单独留一张：标题 + 箭头。
-  await interaction.screenshot({ path: `${OUT}/c16-header-rate-1440.png` });
+  await shotOf(interaction, OUT, `c16-header-rate-1440.png`);
 
   // 展开后过程行整块出现；标题行不新增任何统计文字。
   const titleToggle = turn.getByTestId("turn-title-button");
@@ -233,7 +234,7 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   await expect(turn).toHaveAttribute("data-open", "true");
   await expect(turn).toHaveText("已读取文件、已写入文件和已编辑文件");
   await expect(page.getByTestId("tool-row")).toHaveCount(3);
-  await interaction.screenshot({ path: `${OUT}/c16-header-expanded-1440.png` });
+  await shotOf(interaction, OUT, `c16-header-expanded-1440.png`);
   await titleToggle.click();
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
 
@@ -270,7 +271,7 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   expect(badge).not.toBeNull();
   expect(badge!.actionsLast).toBe(true);
   expect(badge!.actionsRight - badge!.tokensRight).toBeLessThanOrEqual(4);
-  await summaryRow.screenshot({ path: `${OUT}/c16-message-tokens-1440.png` });
+  await shotOf(summaryRow, OUT, `c16-message-tokens-1440.png`);
 
   // 正文里两个已修改文件名都是可点击链接，没改过的「tasks.md」不在此列。
   const links = page.getByTestId("file-link");
@@ -286,7 +287,7 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   await expect(card).toContainText("已编辑 2 个文件");
   await expect(card.getByTestId("file-summary-row")).toHaveCount(2);
   await expect(card.getByTestId("file-summary-total")).toContainText(/^\+\d+/);
-  await page.screenshot({ path: `${OUT}/c16-files-1440.png` });
+  await shot(page, OUT, `c16-files-1440.png`);
 
   // 点卡片一行 → 右栏「代码变更」并选中该文件。
   await card.getByTestId("file-summary-row").last().click();
@@ -302,14 +303,14 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   // 收掉右栏再拍 720：卡片与链接本身不被浮层压住。
   await page.getByTestId("right-rail-toggle").click();
   await page.setViewportSize({ width: 720, height: 800 });
-  await interaction.screenshot({ path: `${OUT}/c16-header-rate-720.png` });
-  await summaryRow.screenshot({ path: `${OUT}/c16-message-tokens-720.png` });
-  await page.screenshot({ path: `${OUT}/c16-files-720.png` });
+  await shotOf(interaction, OUT, `c16-header-rate-720.png`);
+  await shotOf(summaryRow, OUT, `c16-message-tokens-720.png`);
+  await shot(page, OUT, `c16-files-720.png`);
 });
 
 test("回到最新是 composer 正上方居中的圆边框箭头", async ({ page, request }) => {
   test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeHistoryFixture());
   await runTurns(request, sessionId, 10);
   await open(page, sessionId);
@@ -360,14 +361,14 @@ test("回到最新是 composer 正上方居中的圆边框箭头", async ({ page
   expect(wide!.buttonBottom).toBeLessThanOrEqual(wide!.dockTop + 2);
   // 贴近 composer 上沿：只留几像素内边距，不再悬在画布中间。
   expect(wide!.dockTop - wide!.buttonBottom).toBeLessThanOrEqual(4);
-  await page.screenshot({ path: `${OUT}/c16-back-to-latest-1440.png` });
+  await shot(page, OUT, `c16-back-to-latest-1440.png`);
 
   await page.setViewportSize({ width: 720, height: 800 });
   await expect(button).toBeVisible();
   const narrow = await geometry();
   expect(narrow).not.toBeNull();
   expect(Math.abs(narrow!.buttonCenter - narrow!.innerCenter)).toBeLessThanOrEqual(2);
-  await page.screenshot({ path: `${OUT}/c16-back-to-latest-720.png` });
+  await shot(page, OUT, `c16-back-to-latest-720.png`);
 
   await button.click();
   await expect(button).toHaveCount(0);
@@ -378,7 +379,7 @@ test("运行中：轮标题只写当前动作，行尾没有统计，也没有�
   request,
 }) => {
   test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeSlowFixture());
   await open(page, sessionId);
 
@@ -423,18 +424,18 @@ test("运行中：轮标题只写当前动作，行尾没有统计，也没有�
   await expect(page.getByTestId("tool-row")).toHaveCount(1);
   await expect(turn).toHaveText("正在运行命令");
 
-  await page.screenshot({ path: `${OUT}/c16-running-1440.png` });
+  await shot(page, OUT, `c16-running-1440.png`);
 
   await page.setViewportSize({ width: 720, height: 800 });
   await expect(page.getByTestId("turn-group-title")).toHaveText("正在运行命令");
-  await page.screenshot({ path: `${OUT}/c16-running-720.png` });
+  await shot(page, OUT, `c16-running-720.png`);
 
   await expect(block).toHaveAttribute("data-state", "done", { timeout: 30_000 });
 });
 
 test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 hover 出「+」", async ({ page, request }) => {
   test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeHistoryFixture(2));
   await runTurns(request, sessionId, 2);
   await open(page, sessionId);
@@ -449,7 +450,7 @@ test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 h
   await expect(page.getByTestId("view-mode-grouped")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("view-sort-recent")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("view-filter-hide")).toHaveAttribute("aria-checked", "true");
-  await page.screenshot({ path: `${OUT}/c16-view-menu-1440.png` });
+  await shot(page, OUT, `c16-view-menu-1440.png`);
 
   await page.getByTestId("view-mode-flat").click();
   await expect(page.locator(".session-groups")).toHaveClass(/is-flat/);
@@ -479,11 +480,11 @@ test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 h
   await group.getByTestId("workspace-select-w-e2e").hover();
   await expect(plus).toBeVisible();
   await expect(plus).toHaveAttribute("aria-label", /新建会话/);
-  await page.screenshot({ path: `${OUT}/c16-sidebar-1440.png` });
+  await shot(page, OUT, `c16-sidebar-1440.png`);
 
   // 720：左栏是覆盖层，展开后再截侧栏。
   await page.setViewportSize({ width: 720, height: 800 });
   await page.getByTestId("sidebar-toggle").click();
   await expect(page.getByTestId("session-sidebar")).toHaveAttribute("data-open", "true");
-  await page.screenshot({ path: `${OUT}/c16-sidebar-720.png` });
+  await shot(page, OUT, `c16-sidebar-720.png`);
 });

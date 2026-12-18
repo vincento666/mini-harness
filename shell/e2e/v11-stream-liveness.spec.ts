@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { revealAll } from "./reveal";
+import { ensureDir, saveJson, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -351,7 +352,7 @@ test.afterEach(async ({ request }) => {
 
 test("长任务 + 长流式正文：内容增量出现且执行中仍可点开合（issue #9）", async ({ page, request }) => {
   test.setTimeout(180_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const fixture = writeHistoryFixture();
   const sessionId = await seed(request, fixture);
   await fillHistory(request, sessionId);
@@ -373,7 +374,7 @@ test("长任务 + 长流式正文：内容增量出现且执行中仍可点开�
     .toHaveAttribute("data-running", "false", { timeout: 150_000 })
     .catch(() => undefined);
   const stats = statsOf(await readProbe(page));
-  writeFileSync(`${OUT}/issue-9-longtask-metrics.json`, `${JSON.stringify(stats, null, 2)}\n`);
+  saveJson(OUT, `issue-9-longtask-metrics.json`, stats);
   console.log("issue-9 longtask metrics", JSON.stringify(stats));
 
   await expect(running).toHaveAttribute("data-running", "false", { timeout: 10_000 });
@@ -427,14 +428,10 @@ test("rAF 不回调时流式正文仍按时间上界落盘（issue #9）", async
   const before = (await peekProbe(page)).growths.length;
   await page.waitForTimeout(1_500);
   const during = await peekProbe(page);
-  writeFileSync(
-    `${OUT}/issue-9-raf-suspended.json`,
-    `${JSON.stringify(
-      { growthStepsWhileSuspended: during.growths.length - before, firstPaintMs: during.paint - during.start },
-      null,
-      2,
-    )}\n`,
-  );
+  saveJson(OUT, "issue-9-raf-suspended.json", {
+    growthStepsWhileSuspended: during.growths.length - before,
+    firstPaintMs: during.paint - during.start,
+  });
   console.log("issue-9 raf suspended growths", during.growths.length - before);
   // 1.5s 里至少 5 次可见增长：攒到最后一帧才落的话这里是 1（或 0）。
   expect(during.growths.length - before).toBeGreaterThanOrEqual(5);
@@ -442,7 +439,7 @@ test("rAF 不回调时流式正文仍按时间上界落盘（issue #9）", async
   await releaseRaf(page);
   await expect(running).toHaveAttribute("data-running", "false", { timeout: 150_000 });
   const stats = statsOf(await readProbe(page));
-  writeFileSync(`${OUT}/issue-9-raf-suspended-after.json`, `${JSON.stringify(stats, null, 2)}\n`);
+  saveJson(OUT, `issue-9-raf-suspended-after.json`, stats);
   // 恢复之后不许出现「一次落完整段」：最大单次增量不能占掉大半正文。
   expect(stats.maxSharePct).toBeLessThan(60);
   expect(stats.totalChars).toBeGreaterThan(200);
@@ -451,7 +448,7 @@ test("rAF 不回调时流式正文仍按时间上界落盘（issue #9）", async
 /** 流式中的 1440 / 720 截图：正文在长任务之后仍一段段往外长，不糊成一坨。 */
 test("长流式正文证据截图 1440/720", async ({ page, request }) => {
   test.setTimeout(180_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, writeSingleFixture());
 
   await open(page, sessionId);
@@ -465,10 +462,10 @@ test("长流式正文证据截图 1440/720", async ({ page, request }) => {
   await expect
     .poll(async () => assistantLength(page), { timeout: 30_000, intervals: [200] })
     .toBeGreaterThan(200);
-  await page.screenshot({ path: `${OUT}/issue-9-stream-1440.png` });
+  await shot(page, OUT, `issue-9-stream-1440.png`);
   await page.setViewportSize({ width: 720, height: 900 });
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${OUT}/issue-9-stream-720.png` });
+  await shot(page, OUT, `issue-9-stream-720.png`);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await expect(running).toHaveAttribute("data-running", "false", { timeout: 150_000 });

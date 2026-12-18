@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { revealAll } from "./reveal";
+import { ensureDir, shot, shotOf } from "./evidence";
 
 /**
  * 视觉审计截图（不进默认门禁，`playwright.config.ts` 的 testIgnore 排除）。
@@ -90,7 +91,7 @@ test.afterEach(async ({ request }) => {
 });
 
 test("收口前后逐像素比对用的定版截图", async ({ page, request }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
 
   const markdown = await seed(request, "ws-visual-markdown", "e2e/fixtures/v6-markdown.json");
   await runTurn(request, markdown);
@@ -100,27 +101,27 @@ test("收口前后逐像素比对用的定版截图", async ({ page, request }) 
   // 1. 正文排版与消息层级（暗色）
   await open(page, markdown);
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/01-canvas-dark.png` });
+  await shot(page, OUT, `01-canvas-dark.png`);
 
   // 2. 侧栏会话行（静置 + hover 出菜单）
   await page.getByTestId(`session-item-${tools}`).hover();
-  await page.screenshot({ path: `${OUT}/02-sidebar-hover.png` });
+  await shot(page, OUT, `02-sidebar-hover.png`);
 
   // 3. composer 卡与卡下统计行
   const card = page.getByTestId("composer-card");
   await expect(card).toBeVisible();
-  await card.screenshot({ path: `${OUT}/03-composer.png` });
+  await shotOf(card, OUT, `03-composer.png`);
 
   // 4. 过程行展开（24px 摘要行、无引导线）
   await open(page, tools);
   await page.getByTestId("turn-title-button").last().click();
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/04-process-row.png` });
+  await shot(page, OUT, `04-process-row.png`);
 
   // 5. 用量账单面板（z-panel 层与 shadow-panel）
   await page.getByTestId("usage-toggle").click();
   await expect(page.getByTestId("usage-bill")).toBeVisible();
-  await page.screenshot({ path: `${OUT}/05-usage-bill.png` });
+  await shot(page, OUT, `05-usage-bill.png`);
   await page.keyboard.press("Escape");
 
   // 6. 设置浮窗（z-dialog 层与 shadow-modal）
@@ -128,12 +129,12 @@ test("收口前后逐像素比对用的定版截图", async ({ page, request }) 
   await page.getByTestId("settings-open").click();
   await expect(page.getByTestId("settings-dialog")).toBeVisible();
   await page.getByTestId("settings-tab-defaults").click();
-  await page.screenshot({ path: `${OUT}/06-settings.png` });
+  await shot(page, OUT, `06-settings.png`);
 
   // 7. 同一画布切浅色：两套主题的语义 token 必须都等价
   await page.getByTestId("display-theme").selectOption("light");
   await page.keyboard.press("Escape");
   await page.mouse.move(0, 0);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await page.screenshot({ path: `${OUT}/07-canvas-light.png` });
+  await shot(page, OUT, `07-canvas-light.png`);
 });

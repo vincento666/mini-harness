@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { ensureDir, saveJson, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -87,7 +88,7 @@ interface Geometry {
  */
 test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page, request }) => {
   test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, "ws-v10-align", "e2e/fixtures/v5-interaction.json");
   await request.post(`/api/sessions/${sessionId}/messages`, {
     headers: HEADERS,
@@ -186,7 +187,7 @@ test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page,
   const hoveredColor = await page
     .getByTestId("turn-group-title")
     .evaluate((element) => getComputedStyle(element).color);
-  writeFileSync(`${OUT}/align-geometry.json`, `${JSON.stringify(geometry, null, 2)}\n`);
+  saveJson(OUT, `align-geometry.json`, geometry);
 
   // 收起态：一行事件语义标题 + 箭头，行尾没有用时、速率或统计。
   expect(geometry.titleText).toContain("已读取文件");
@@ -240,7 +241,7 @@ test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page,
   await page.mouse.move(4, 4);
   for (const width of [1440, 1024, 720]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: `${OUT}/align-${width}.png` });
+    await shot(page, OUT, `align-${width}.png`);
   }
 
   // 展开后箭头翻上去，标题行本身不多出统计文字。

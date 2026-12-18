@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { revealAll } from "./reveal";
+import { ensureDir, shot } from "./evidence";
 
 /**
  * UAT-A1 / A10 / A11：整页不滚、标题栏、三栏拖拽。
@@ -108,7 +109,7 @@ test.afterEach(async ({ request }) => {
 });
 
 test("整页不滚：只有主会话区内部滚，三档窗口都成立", async ({ page, request }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request);
   await runTurn(request, sessionId);
   await open(page, sessionId);
@@ -121,10 +122,7 @@ test("整页不滚：只有主会话区内部滚，三档窗口都成立", async
     await page.setViewportSize(viewport);
     await expectNoPageScroll(page);
     await expectComposerInViewport(page);
-    await page.screenshot({
-      path: `${OUT}/06-layout-${viewport.width}.png`,
-      fullPage: false,
-    });
+    await shot(page, OUT, `06-layout-${viewport.width}.png`);
   }
 
   // 小窗口按 dsh 自适应：<720 左栏收起成覆盖层，顶栏留开关；主区与 composer 不变。

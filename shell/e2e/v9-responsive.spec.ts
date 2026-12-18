@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { revealAll } from "./reveal";
+import { ensureDir, saveJson } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -214,7 +215,7 @@ test.afterEach(async ({ request }) => {
 
 test("执行中连续滚动与点击仍响应（issue #9）", async ({ page, request }) => {
   test.setTimeout(180_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const fixture = writeLongFixture();
   const sessionId = await seed(request, fixture);
 
@@ -255,7 +256,7 @@ test("执行中连续滚动与点击仍响应（issue #9）", async ({ page, req
     .toHaveAttribute("data-running", "false", { timeout: 90_000 })
     .catch(() => undefined);
   const stats = statsOf(await readProbe(page));
-  writeFileSync(`${OUT}/issue-9-metrics.json`, `${JSON.stringify(stats, null, 2)}\n`);
+  saveJson(OUT, `issue-9-metrics.json`, stats);
   console.log("issue-9 metrics", JSON.stringify(stats));
 
   await expect(running).toHaveAttribute("data-running", "false", { timeout: 10_000 });

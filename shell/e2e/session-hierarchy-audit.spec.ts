@@ -1,13 +1,13 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { mkdirSync } from "node:fs";
 import { expandTurns, revealAll } from "./reveal";
+import { EVIDENCE, ensureDir, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
 const SETTINGS_KEY = "shell:settings:1";
 const HEADERS = { Authorization: `Bearer ${WEB_TOKEN}` };
 const OUT = "../docs/verification/session-hierarchy-dsh";
-const ENABLED = process.env.SESSION_HIERARCHY_AUDIT === "1";
+const ENABLED = EVIDENCE;
 
 const PROFILES = [
   { name: "DeepSeek", provider: "deepseek", model: "deepseek-chat", base_url: "", api_key_env: "" },
@@ -17,7 +17,7 @@ const PROFILES = [
 ];
 
 // 证据截图按需生成：默认门禁不重写 docs/verification，避免每次跑测都留下脏文件。
-test.skip(!ENABLED, "设置 SESSION_HIERARCHY_AUDIT=1 才生成层级与设置截图");
+test.skip(!ENABLED, "设置 E2E_EVIDENCE=1 才生成层级与设置截图");
 
 const active = new Set<string>();
 
@@ -93,7 +93,7 @@ test.afterEach(async ({ request }) => {
 });
 
 test("1440 主会话层级与设置遮罩", async ({ page, request }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, "ws-session-hierarchy-1440");
   await runTurn(request, sessionId);
 
@@ -101,13 +101,13 @@ test("1440 主会话层级与设置遮罩", async ({ page, request }) => {
   await open(page, sessionId);
   await expandTurns(page);
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/hierarchy-1440.png` });
+  await shot(page, OUT, `hierarchy-1440.png`);
 
   await page.getByTestId("profile-menu").click();
   await page.getByTestId("settings-open").click();
   await expect(page.getByTestId("settings-dialog")).toBeVisible();
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/settings-1440.png` });
+  await shot(page, OUT, `settings-1440.png`);
 });
 
 /** 三处投放的宿主 provider：一家预设（品牌 mark）+ 一家自定义端点（monogram）。 */
@@ -150,7 +150,7 @@ async function routeProviders(page: Page, providers: unknown[]): Promise<void> {
 }
 
 test("provider 图标 1440 证据：模型下拉", async ({ page }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   await page.setViewportSize({ width: 1440, height: 900 });
   await routeProviders(page, HOST_PROVIDERS);
   await page.goto("/");
@@ -158,11 +158,11 @@ test("provider 图标 1440 证据：模型下拉", async ({ page }) => {
   await page.locator('button[aria-label^="模型："]').click();
   await expect(page.getByTestId("model-menu")).toBeVisible();
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/provider-icons-1440.png` });
+  await shot(page, OUT, `provider-icons-1440.png`);
 });
 
 test("provider 图标 1440 证据：设置列表与表单头", async ({ page }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   await page.setViewportSize({ width: 1440, height: 900 });
   await routeProviders(page, HOST_PROVIDERS);
   await page.goto("/");
@@ -172,16 +172,16 @@ test("provider 图标 1440 证据：设置列表与表单头", async ({ page }) 
   await expect(page.getByTestId("settings-dialog")).toBeVisible();
   await expect(page.getByTestId("provider-row")).toHaveCount(2);
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/provider-icons-settings-1440.png` });
+  await shot(page, OUT, `provider-icons-settings-1440.png`);
 
   await page.getByTestId("provider-add").click();
   await expect(page.getByTestId("provider-form-head")).toBeVisible();
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/provider-icons-form-1440.png` });
+  await shot(page, OUT, `provider-icons-form-1440.png`);
 });
 
 test("provider 图标 1440 证据：首次启动的预设卡", async ({ page }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   await page.setViewportSize({ width: 1440, height: 900 });
   await routeProviders(page, []);
   // 首次启动态：没有已配 provider（beforeEach 注入的四个 profile 在这里清空）。
@@ -201,11 +201,11 @@ test("provider 图标 1440 证据：首次启动的预设卡", async ({ page }) 
   await expect(page.getByTestId("start-dialog")).toBeVisible();
   await expect(page.getByTestId("provider-preset-deepseek")).toBeVisible();
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/provider-icons-start-1440.png` });
+  await shot(page, OUT, `provider-icons-start-1440.png`);
 });
 
 test("720 主会话层级与设置遮罩", async ({ page, request }) => {
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   const sessionId = await seed(request, "ws-session-hierarchy-720");
   await runTurn(request, sessionId);
 
@@ -215,7 +215,7 @@ test("720 主会话层级与设置遮罩", async ({ page, request }) => {
   // 会话在 1440 打开后再缩到 720：720 下侧栏收进抽屉，点击会话项需要先开抽屉。
   await page.setViewportSize({ width: 720, height: 900 });
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/hierarchy-720.png` });
+  await shot(page, OUT, `hierarchy-720.png`);
 
   // 720 下侧栏收进抽屉：先打开抽屉再进设置。
   await page.getByTestId("sidebar-toggle").click();
@@ -223,5 +223,5 @@ test("720 主会话层级与设置遮罩", async ({ page, request }) => {
   await page.getByTestId("settings-open").click();
   await expect(page.getByTestId("settings-dialog")).toBeVisible();
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: `${OUT}/settings-720.png` });
+  await shot(page, OUT, `settings-720.png`);
 });

@@ -1,5 +1,5 @@
-import { mkdirSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { ensureDir, shot } from "./evidence";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -218,7 +218,7 @@ test("拖拽文件入框：提示出现，落下后成为 tag", async ({ page, r
 
 test("截图：1440 / 720 的 tag 行与拒绝提示", async ({ page, request }) => {
   test.setTimeout(90_000);
-  mkdirSync(OUT, { recursive: true });
+  ensureDir(OUT);
   await mockProviders(page, true);
   await open(page, request, "ws-attach-shots");
 
@@ -232,6 +232,6 @@ test("截图：1440 / 720 的 tag 行与拒绝提示", async ({ page, request })
   for (const width of [1440, 720] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(250);
-    await page.screenshot({ path: `${OUT}/attachments-${width}.png` });
+    await shot(page, OUT, `attachments-${width}.png`);
   }
 });
