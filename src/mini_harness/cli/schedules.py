@@ -20,7 +20,7 @@ from mini_harness.cli.provider_store import (
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.schedule.runtime import RunResult, Scheduler
 from mini_harness.schedule.store import ScheduledTask, ScheduleStore
-from mini_harness.session.assembly import AssemblyRequest, Failure
+from mini_harness.session.assembly import EXIT_INVALID_ARGUMENT, AssemblyRequest, Failure
 from mini_harness.session.host import (
     SESSION_ENDED,
     HostSession,
@@ -113,3 +113,7 @@ def _stop_reason(handle: HostSession) -> str | None:
             value = event.payload.get("stop_reason")
             return value if isinstance(value, str) else None
     return None
+
+
+def _bad(detail: str) -> Failure:
+    return Failure("INVALID_ARGUMENT", detail, EXIT_INVALID_ARGUMENT)
