@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Dialog from "./Dialog";
 import { getSkill } from "../runtime/controller";
 import { useAppStore } from "../stores/app";
 
@@ -12,13 +13,13 @@ function layerLabel(layer: string): string {
   return layer === "" ? "未知" : layer;
 }
 
+type ImportLayer = "user" | "project";
+
 /**
- * 设置里的「技能」页：宿主扫描到的技能、来源路径、启用开关、详情与按路径导入。
+ * 设置里的「技能」页：宿主扫描到的技能、来源路径、启用开关、详情与技能包导入。
  *
- * 独立组件：设置面板只负责把它挂进一个 tabpanel，列表与开关都留在这里，
- * 避免动 `SettingsPanel` 的既有段落（0.1.5 线要改「审批与沙箱」段）。
- * `active` 是「这一页是否被选中」：打开设置不扫盘，切到技能页才拉一次列表，
- * 每次切回来都重新扫描（宿主每次调用都重新扫盘）。
+ * 导入只收选择器里的文件：字节直接上传，层级与覆盖走请求头，不再要求宿主绝对路径。
+ * 冲突由宿主回 409，这里弹确认框让用户选覆盖或取消；成功后重拉列表（宿主是唯一真源）。
  */
 export default function SkillsSettings({ active }: { active: boolean }) {
   const skills = useAppStore((state) => state.skills);
@@ -30,7 +31,15 @@ export default function SkillsSettings({ active }: { active: boolean }) {
   // 正文按需拉：key 是技能名，值是该技能的正文（或错误文本）。
   const [bodies, setBodies] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [archivePath, setArchivePath] = useState("");
+  const [layer, setLayer] = useState<ImportLayer>("user");
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [conflict, setConflict] = useState<{
+    message: string;
+    file: File;
+    layer: ImportLayer;
+  } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!active) return;
@@ -55,16 +64,34 @@ export default function SkillsSettings({ active }: { active: boolean }) {
     }
   }
 
+  async function submit(file: File, targetLayer: ImportLayer, overwrite: boolean): Promise<void> {
+    setPending(true);
+    setNotice(null);
+    try {
+      const result = await importSkill({ file, layer: targetLayer, overwrite });
+      if (result.status === "ok") {
+        setNotice({
+          kind: "ok",
+          text: `已安装「${result.skill.name}」到${layerLabel(result.skill.layer)}级`,
+        });
+        return;
+      }
+      if (result.status === "conflict") {
+        setConflict({ message: result.message, file, layer: targetLayer });
+        return;
+      }
+      setNotice({ kind: "error", text: result.message });
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
     <div className="settings-skills">
       <header className="settings-section-head">
         <h3 className="section-title">技能</h3>
-        <p className="section-desc">
-          把技能文件夹放进下面任一目录即可被发现，放好后点「重新扫描」：
-          用户级 <code>~/.mini-harness/skills/&lt;name&gt;/SKILL.md</code>；项目级从当前目录向上逐级的{" "}
-          <code>.mini-harness/skills/&lt;name&gt;/SKILL.md</code> 与{" "}
-          <code>.minihns/skills/&lt;name&gt;/SKILL.md</code>。同名技能以更近的项目目录为准，内置层最弱；
-          关闭的技能不再进入新会话的上下文。
+        <p data-testid="skills-desc" className="section-desc">
+          导入技能包会自动安装到所选层级，也可以手动放入技能目录后重新扫描。
         </p>
       </header>
 
@@ -85,27 +112,49 @@ export default function SkillsSettings({ active }: { active: boolean }) {
         </div>
 
         <div className="settings-card skill-import">
-          <input
-            data-testid="skill-import-path"
+          <span className="settings-card-meta">安装到</span>
+          <select
+            data-testid="skill-import-layer"
             className="input"
-            placeholder="技能包 .zip 的绝对路径"
-            value={archivePath}
-            onChange={(event) => setArchivePath(event.target.value)}
+            aria-label="安装层级"
+            value={layer}
+            disabled={pending}
+            onChange={(event) => setLayer(event.target.value === "project" ? "project" : "user")}
+          >
+            <option value="user">用户级</option>
+            <option value="project">项目级</option>
+          </select>
+          <input
+            ref={fileRef}
+            data-testid="skill-import-file"
+            type="file"
+            accept=".zip,.skill"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file !== undefined) void submit(file, layer, false);
+            }}
           />
           <button
             data-testid="skill-import"
             type="button"
             className="btn ghost sm"
-            disabled={archivePath.trim() === "" || loading}
-            onClick={() => {
-              void importSkill(archivePath.trim()).then((ok) => {
-                if (ok) setArchivePath("");
-              });
-            }}
+            disabled={pending}
+            onClick={() => fileRef.current?.click()}
           >
-            导入
+            {pending ? "导入中…" : "选择技能包"}
           </button>
         </div>
+
+        {notice === null ? null : (
+          <p
+            data-testid={notice.kind === "ok" ? "skill-import-notice" : "skill-import-error"}
+            className={`text-xs ${notice.kind === "ok" ? "text-fg-secondary" : "text-red-400"}`}
+          >
+            {notice.text}
+          </p>
+        )}
 
         {skills.map((skill) => (
           <div key={skill.name} data-testid="skill-row" className="settings-card skill-row">
@@ -147,7 +196,7 @@ export default function SkillsSettings({ active }: { active: boolean }) {
 
         {!loading && skills.length === 0 ? (
           <p data-testid="skills-empty" className="hint">
-            还没有发现任何技能：把文件夹放进上面任一目录后点「重新扫描」。
+            还没有发现任何技能：导入一个技能包，或把技能目录放好后点「重新扫描」。
           </p>
         ) : null}
 
@@ -157,6 +206,45 @@ export default function SkillsSettings({ active }: { active: boolean }) {
           </p>
         )}
       </div>
+
+      {conflict === null ? null : (
+        <Dialog
+          labelId="skill-conflict-title"
+          testId="skill-conflict"
+          onClose={() => setConflict(null)}
+        >
+          <h2 id="skill-conflict-title" className="text-sm font-medium text-fg">
+            同名技能已存在
+          </h2>
+          <p data-testid="skill-conflict-detail" className="mt-2 text-xs text-fg-secondary">
+            {conflict.message}
+          </p>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              data-testid="skill-conflict-cancel"
+              type="button"
+              className="btn secondary sm"
+              onClick={() => setConflict(null)}
+            >
+              取消
+            </button>
+            <button
+              data-testid="skill-conflict-ok"
+              type="button"
+              className="btn secondary sm"
+              onClick={() => {
+                const pendingConflict = conflict;
+                setConflict(null);
+                if (pendingConflict !== null) {
+                  void submit(pendingConflict.file, pendingConflict.layer, true);
+                }
+              }}
+            >
+              覆盖
+            </button>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

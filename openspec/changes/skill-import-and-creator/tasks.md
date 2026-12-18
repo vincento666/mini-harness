@@ -24,3 +24,10 @@
 - [x] 3.5 红：判据「同名跨层 409 且零写入；`overwrite: true` 后只在所选层留一份」→ 绿：冲突检测 + 清理同名副本
 - [x] 3.7 红（UAT P2）：「写失败不丢已有技能」——只读目录触发覆盖失败后，两层的旧副本、旧位置与列表计数都还在 → 绿：先写临时目录 → 备份旧副本 → 最后 replace，失败逐份还原
 - [x] 3.6 红：判据「8 MiB 上限 413；超 200 文件 / 超 4 MiB 解压 / `..` / 符号链接 400」→ 绿：沿用既有安全判定
+
+## 4. 壳侧（vitest + tsc）
+
+- [x] 4.1 红：`SkillsSettings.test.tsx` 判据「说明是单句、≤ 60 字、无 `/` 与 `~`」「层级默认 user」→ 绿：`SkillsSettings.tsx` 文案与选择器
+- [x] 4.2 红：判据「选文件后发一次 POST，体是文件、头带 layer/overwrite」「成功后重拉 GET 且不本地追加」→ 绿：`controller.importSkill` + store `importSkill`
+- [x] 4.3 红：判据「409 弹冲突框，取消零写入、列表行数不变」「覆盖带 `overwrite: true` 重发」→ 绿：`Dialog` + store 结果三态
+- [x] 4.4 红：判据「错误文案不含 `INVALID_ARGUMENT` / `SKILL_EXISTS`，含下一步」→ 绿：错误映射
