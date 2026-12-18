@@ -196,6 +196,17 @@ test("正文排版节奏、链接点线与用户消息气泡几何", async ({ pa
     expect(inlineCode["border-top-width"]).toBeLessThanOrEqual(1);
     expect(inlineCode["padding-left"]).toBeCloseTo(5, 1);
     expect(inlineCode["border-top-left-radius"]).toBeCloseTo(4, 1);
+    // 行内代码必须等宽：`--font-mono` 缺定义时整条 font-family 失效，会掉回正文的 sans。
+    const codeFont = await body
+      .locator("code")
+      .first()
+      .evaluate((element) => {
+        const computed = getComputedStyle(element);
+        return { family: computed.fontFamily, size: computed.fontSize };
+      });
+    expect(codeFont.family).toContain("monospace");
+    expect(codeFont.family).not.toContain("-apple-system");
+    expect(codeFont.size).toBe("12px");
 
     const link = body.locator("a");
     const resting = await style("a", ["text-decoration-line"]);

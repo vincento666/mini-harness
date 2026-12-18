@@ -115,6 +115,10 @@
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  /* 等宽族：代码块、路径、命令都读它。缺定义时 `font-family: var(--font-mono)`
+     整条声明失效，元素会掉回继承字体（2026-12-18 与 I-4 同源）。 */
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Cascadia Mono", "PingFang SC",
+    "Microsoft YaHei", monospace;
 }
 
 /* 非颜色 token 层：与主题无关（明暗两套共用一份），是字号 / 阴影 / 层级 / 动效 /

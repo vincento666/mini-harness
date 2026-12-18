@@ -71,5 +71,11 @@ test("设置 → 技能：层徽标、来源、开关与导入入口", async ({ 
   const creator = page.getByTestId("skill-row").filter({ hasText: "skill-creator" });
   await creator.getByTestId("skill-detail-toggle").click();
   await expect(creator.getByTestId("skill-body")).toContainText("技能创建器");
+  // 层徽标与技能正文取 label 梯级（tertiary / secondary）；写成不存在的
+  // `--text-l2` / `--text-l3` 时颜色声明失效，会掉回继承的主色。
+  const colorOf = (testId: string) =>
+    creator.getByTestId(testId).evaluate((element) => getComputedStyle(element).color);
+  expect(await colorOf("skill-layer")).toBe("rgb(173, 178, 184)");
+  expect(await colorOf("skill-body")).toBe("rgb(207, 211, 214)");
   await shot(page, OUT, `02-skills-detail.png`);
 });

@@ -24,7 +24,7 @@
 |---|---|---|
 | 类型 | `cd shell && npx tsc --noEmit` | 通过（退出码 0） |
 | 构建 | `cd shell && npm run build` | 通过（退出码 0） |
-| 单测 | `cd shell && UV_FROZEN=1 npx vitest run` | 87 文件 / 695 用例全过 |
+| 单测 | `cd shell && UV_FROZEN=1 npx vitest run` | 88 文件 / 697 用例全过 |
 | e2e | `cd shell && UV_FROZEN=1 npx playwright test -c playwright.config.ts` | 82 passed / 5 skipped；跑完 `git status` 干净，`docs/verification/` 下没有任何文件被重写 |
 
 ### `openspec validate`（本轮装上 CLI 后首次实跑）
@@ -44,8 +44,18 @@
 | I-4 | `--duration-fast` 只在 `docs/prototype/tokens.css` 有定义，出货 CSS 38 处过渡实测 `all 0s` | 出货 `shell/src/index.css` 补 `--duration-fast: 100ms` | `v2-groups` 钉 `.turn-chev`、`v18-timeline` 钉 `.timeline-dash` 的 computed `transition-duration` 每段都是 `0.1s` |
 
 - 修完 `--strict` 只剩 2 条 **MODIFIED 的既有**长度告警（`过程状态行与轮完成折叠`、`Goal 目标区与轮次`）；本 change 新增文本已无长度告警。
-- 同一类根因还剩两处**未修**（不在本次 ISSUES 范围）：`--font-mono`（7 处 `font-family: var(--font-mono)` 失效成继承字体）与 `--text-l2` / `--text-l3`（2 处字号失效）。它们都是「token 只在原型里有」，建议下个 change 一并补或删。
+- 同一类根因另有三处**已在本分支补齐**（见下「token 补齐」）：`--font-mono`、`--text-l2` / `--text-l3`。
 - 过渡恢复后 `v10-align` 里「展开后箭头角度 = 0」会读到中间帧（-82°），已改成 `expect.poll` 等落定。
+
+### token 补齐（同源，2026-12-18 同分支）
+
+- `--font-mono` 补进出货 `shell/src/index.css`，族列表照抄 `docs/prototype/tokens.css`（7 处引用：`.profile-path`、`.session-meta code`、`.msg-body code`、`.artifact-path`、`.step-code`、`.approval-desc code`、`.settings-card-desc`）。
+- `--text-l2` / `--text-l3` 是自造名，原型里也没有；按 label 梯级改成 `rgb(var(--label-secondary))`（`.skill-body`）与 `rgb(var(--label-tertiary))`（`.skill-layer`）。改名而不是新造 token：label 梯级本来就是 l1/l2/l3 的语义。
+- 判据：
+  - 新增 `shell/tests/shell_tokens.test.ts`（**在门禁内**）：shell.css / index.css 里每个 `var(--x)` 必须有定义或兜底值（运行时注入的 `--sidebar-width` / `--tree-depth` 靠兜底值放行），且 `--font-mono` 族列表以 `monospace` 收尾。
+  - `v3-render`：行内 `code` 的 computed `font-family` 含 `monospace`、不含 `-apple-system`，`font-size` 12px（修复前计算值是正文 sans）。
+  - `skills-settings-audit`：`.skill-layer` = `rgb(173, 178, 184)`、`.skill-body` = `rgb(207, 211, 214)`；该 spec 被 `testIgnore` 排除在门禁外，实测时去掉排除跑过一次。
+- 变异验证：删掉 `--font-mono` 定义、把两处颜色改回 `var(--text-l3)` → `shell_tokens.test.ts` 两条全红、`v3-render` 红；还原后全绿。
 
 ## 截图
 
