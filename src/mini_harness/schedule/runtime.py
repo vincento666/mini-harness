@@ -4,11 +4,15 @@
 结果。`last_slot` 与 `now` 之间无论隔了几个计划时刻，都只跑**一次**，跑完把 `last_slot`
 推进到当前（`docs/adr/0071-scheduled-tasks-run-in-host.md`）。
 
+并发规则：同一时刻只允许一个任务在跑。到期时若已有任务在跑，本次记一条 `skipped`
+（`previous_run_running` / `another_task_running`），不排队、不并发。
+
 时钟与执行器都从构造参数注入：判据用假时钟推进，不真等；运行时自己不认识会话。
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,8 +23,17 @@ from mini_harness.schedule.expressions import (
     parse_schedule,
     parse_timezone,
 )
-from mini_harness.schedule.model import RUN_FAILURE, RUN_SUCCESS, LastRun, ScheduledTask
+from mini_harness.schedule.model import (
+    RUN_FAILURE,
+    RUN_SKIPPED,
+    RUN_SUCCESS,
+    LastRun,
+    ScheduledTask,
+)
 from mini_harness.schedule.store import ScheduleStore
+
+SKIP_SAME_TASK = "previous_run_running"
+SKIP_OTHER_TASK = "another_task_running"
 
 Clock = Callable[[], datetime]
 
@@ -46,7 +59,7 @@ Runner = Callable[[ScheduledTask], Awaitable[RunResult]]
 
 
 class Scheduler:
-    """任务表 + 到期判定；`tick` 是唯一的推进入口。"""
+    """任务表 + 到期判定 + 单飞执行；`tick` 是唯一的推进入口。"""
 
     def __init__(
         self,
@@ -61,6 +74,8 @@ class Scheduler:
         tasks, error = store.load()
         self._tasks: list[ScheduledTask] = list(tasks)
         self.load_error = error
+        self._inflight: asyncio.Task[None] | None = None
+        self._busy_id: str | None = None
 
     @property
     def tasks(self) -> tuple[ScheduledTask, ...]:
@@ -99,19 +114,30 @@ class Scheduler:
             return None
 
     async def tick(self, now: datetime | None = None) -> tuple[ScheduledTask, ...]:
-        """看一次表：到期的任务各跑一次。返回本次有动作的任务。"""
+        """看一次表：到期的任务各跑一次；已有任务在跑就记跳过。返回本次有动作的任务。"""
         moment = (now or self._clock()).astimezone(UTC)
         touched: list[ScheduledTask] = []
         for task in self._tasks:
             if not task.enabled or not self._is_due(task, moment):
                 continue
-            # 计划时刻被消费掉：无论跑成什么，都不再补第二次。
+            # 计划时刻被消费掉：成功、失败、跳过都不再补第二次。
             task.last_slot = moment.isoformat()
-            self._record(task, await self._runner(task))
+            if self._inflight is not None:
+                reason = SKIP_SAME_TASK if self._busy_id == task.id else SKIP_OTHER_TASK
+                task.last_run = LastRun(at=moment.isoformat(), result=RUN_SKIPPED, reason=reason)
+                touched.append(task)
+                continue
+            self._busy_id = task.id
+            self._inflight = asyncio.create_task(self._execute(task))
             touched.append(task)
         if touched:
             self._save()
         return tuple(touched)
+
+    async def wait_idle(self) -> None:
+        """等当前在跑的任务收尾（测试与优雅停机用）。"""
+        while self._inflight is not None:
+            await asyncio.shield(self._inflight)
 
     def _is_due(self, task: ScheduledTask, moment: datetime) -> bool:
         if task.last_slot is None:
@@ -125,6 +151,13 @@ class Scheduler:
         except ScheduleError:
             return False
         return upcoming <= moment
+
+    async def _execute(self, task: ScheduledTask) -> None:
+        try:
+            self._record(task, await self._runner(task))
+        finally:
+            self._inflight = None
+            self._busy_id = None
 
     def _record(self, task: ScheduledTask, outcome: RunResult) -> None:
         task.last_run = LastRun(
