@@ -131,7 +131,7 @@ function statsOf(probe: Probe): Stats {
 }
 
 /**
- * 页面内探针：rAF 帧间隔、`longtask`、以及每 120ms 真点一次交互总标题 +
+ * 页面内探针：rAF 帧间隔、`longtask`、以及每 120ms 真点一次轮标题 +
  * 滚一下画布；点击延迟量「点到 `aria-expanded` 翻转」的间隔。
  */
 async function installProbe(page: Page): Promise<void> {
@@ -166,7 +166,7 @@ async function installProbe(page: Page): Promise<void> {
         }
         probe.scrollMoves += 1;
       }
-      const titles = document.querySelectorAll('[data-testid="interaction-title"]');
+      const titles = document.querySelectorAll('[data-testid="turn-group"]');
       const button = titles[titles.length - 1];
       if (!(button instanceof HTMLElement)) return;
       const before = button.getAttribute("aria-expanded");
@@ -247,19 +247,20 @@ test("执行中连续滚动与点击仍响应（issue #9）", async ({ page, req
   await installProbe(page);
   await send(page, "长任务：连读带跑，最后给摘要");
 
-  // 执行中：交互总标题处于 running，探针在这段时间里持续滚动与开合。
-  const running = page.getByTestId("interaction-group").last();
-  await expect(running).toHaveAttribute("data-state", "running", { timeout: 30_000 });
+  // 执行中：轮标题处于运行态，探针在这段时间里持续滚动与开合。
+  const running = page.getByTestId("turn-group").last();
+  await expect(running).toHaveAttribute("data-running", "true", { timeout: 30_000 });
   // 先把指标落盘再断言：卡死/断流时也要留下这一次的原始数值。
   await expect(running)
-    .toHaveAttribute("data-state", "done", { timeout: 90_000 })
+    .toHaveAttribute("data-running", "false", { timeout: 90_000 })
     .catch(() => undefined);
   const stats = statsOf(await readProbe(page));
   writeFileSync(`${OUT}/issue-9-metrics.json`, `${JSON.stringify(stats, null, 2)}\n`);
   console.log("issue-9 metrics", JSON.stringify(stats));
 
-  await expect(running).toHaveAttribute("data-state", "done", { timeout: 10_000 });
-  await expect(page.getByTestId("interaction-group")).toHaveCount(11);
+  await expect(running).toHaveAttribute("data-running", "false", { timeout: 10_000 });
+  // 十轮历史都是纯正文、不画过程行；只有最后这轮带工具，留一个轮标题。
+  await expect(page.getByTestId("turn-group")).toHaveCount(1);
   // 长流式期间连接不得被判成慢消费者而断开。
   await expect(page.getByTestId("stream-end")).toHaveCount(0);
 

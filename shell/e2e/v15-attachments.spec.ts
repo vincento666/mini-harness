@@ -86,18 +86,6 @@ test.afterEach(async ({ request }) => {
 test("文本附件上传后随消息带 id，tag 显示文件名与大小", async ({ page, request }) => {
   await mockProviders(page, true);
   const sessionId = await open(page, request, "ws-attach-ok");
-  await page.route("**/api/sessions/*/attachments", (route) =>
-    route.fulfill({
-      status: 201,
-      contentType: "application/json",
-      body: JSON.stringify({
-        id: "att-1",
-        name: "notes.txt",
-        mime: "text/plain; charset=utf-8",
-        bytes: 6,
-      }),
-    }),
-  );
   const messages: unknown[] = [];
   const uploads: { headers: Record<string, string>; finite: boolean }[] = [];
   page.on("request", (sent) => {
@@ -121,7 +109,10 @@ test("文本附件上传后随消息带 id，tag 显示文件名与大小", asyn
   await expect
     .poll(() => messages.length, { timeout: 10_000 })
     .toBeGreaterThan(0);
-  expect(messages[0]).toMatchObject({ attachments: ["att-1"] });
+  // 宿主只接受本会话上传过的 id：走真实上传，断言消息带的是宿主返回的那个 id。
+  const sent = messages[0] as { attachments?: unknown };
+  expect(sent.attachments).toHaveLength(1);
+  expect((sent.attachments as unknown[])[0]).toEqual(expect.any(String));
   // 裸字节上传：带 ASCII 安全名头，body 不是 multipart。
   expect(uploads).toHaveLength(1);
   expect(uploads[0]!.headers["x-attachment-name"]).toBe("attachment.txt");
@@ -133,18 +124,6 @@ test("文本附件上传后随消息带 id，tag 显示文件名与大小", asyn
 test("纯附件消息：content 为空也发得出去", async ({ page, request }) => {
   await mockProviders(page, true);
   await open(page, request, "ws-attach-empty");
-  await page.route("**/api/sessions/*/attachments", (route) =>
-    route.fulfill({
-      status: 201,
-      contentType: "application/json",
-      body: JSON.stringify({
-        id: "att-2",
-        name: "notes.txt",
-        mime: "text/plain; charset=utf-8",
-        bytes: 6,
-      }),
-    }),
-  );
   const messages: unknown[] = [];
   page.on("request", (sent) => {
     if (sent.method() === "POST" && sent.url().includes("/messages")) {
@@ -159,7 +138,10 @@ test("纯附件消息：content 为空也发得出去", async ({ page, request }
   await expect
     .poll(() => messages.length, { timeout: 10_000 })
     .toBeGreaterThan(0);
-  expect(messages[0]).toMatchObject({ content: "", attachments: ["att-2"] });
+  const sent = messages[0] as { content?: unknown; attachments?: unknown };
+  expect(sent.content).toBe("");
+  expect(sent.attachments).toHaveLength(1);
+  expect((sent.attachments as unknown[])[0]).toEqual(expect.any(String));
 });
 
 test("上传失败 fail-loud：报原因、不发送、附件留在框里", async ({ page, request }) => {

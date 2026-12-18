@@ -14,33 +14,30 @@ export async function revealAll(page: Page): Promise<void> {
 }
 
 /**
- * 轮展开后步骤默认折叠（只有正在执行的那一步展开）。要看动作行的用例先调它：
- * 把当前 DOM 里所有折叠的步骤点开。轮没展开时步骤不在 DOM，调用是空操作。
+ * 轮标题默认折叠（运行中的轮只留一行预览），过程行不在 DOM。要看过程行的用例先调它：
+ * 把所有折叠的 `turn-group` 按钮点开。没有工具语义的轮不画折叠行，调用是空操作。
  */
-export async function expandSteps(page: Page): Promise<void> {
-  const titles = page.getByTestId("step-title");
-  for (let index = 0; index < (await titles.count()); index += 1) {
-    const title = titles.nth(index);
-    if ((await title.getAttribute("aria-expanded")) === "false") await title.click();
-  }
-}
-
-/**
- * 最后一次交互结束后会自动收起总标题，轮标题随之离开 DOM。需要看轮标题的用例
- * 先调它：结束态等自动收起落定再点开，进行中的交互本来就展开，跳过。
- */
-export async function expandInteractions(page: Page): Promise<void> {
-  // 先等回放追平基线：snapshot 骨架上没有交互/轮次结构。
+export async function expandTurns(page: Page): Promise<void> {
+  // 先等回放追平基线：snapshot 骨架上没有轮次结构。
   await expect(page.getByTestId("canvas-baseline")).toHaveCount(0);
-  const groups = page.getByTestId("interaction-group");
-  await expect(groups.first()).toBeVisible({ timeout: 15_000 });
-  // 结束态的自动折叠有 500ms grace：按「状态签名」收敛，签名稳定且都已展开才收手。
+  const buttons = page.getByTestId("turn-group");
+  // 再等画布真的长出内容（消息或轮结构），否则会把「还没回放」当成「没有轮」。
+  await expect
+    .poll(
+      async () =>
+        (await buttons.count()) + (await page.getByTestId("message-row").count()),
+      { timeout: 15_000 },
+    )
+    .toBeGreaterThan(0);
+  if ((await buttons.count()) === 0) return;
+  await expect(buttons.first()).toBeVisible({ timeout: 15_000 });
+  // 运行中的轮会随预览行重渲染：按「状态签名」收敛，签名稳定且都已展开才收手，
+  // 免得在按钮尚未落位时点空。
   const signature = () =>
-    groups.evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const title = node.querySelector('[data-testid="interaction-title"]');
-        return `${node.getAttribute("data-state")}:${title?.getAttribute("aria-expanded")}`;
-      }),
+    buttons.evaluateAll((nodes) =>
+      nodes.map(
+        (node) => `${node.getAttribute("data-running")}:${node.getAttribute("data-open")}`,
+      ),
     );
   let previous = "";
   for (let round = 0; round < 12; round += 1) {
@@ -50,9 +47,9 @@ export async function expandInteractions(page: Page): Promise<void> {
     if (current === previous && collapsed.length === 0) return;
     previous = current;
     for (let index = 0; index < states.length; index += 1) {
-      if (!states[index].endsWith(":false") || states[index].startsWith("running")) continue;
-      await groups.nth(index).getByTestId("interaction-title").click();
+      if (!states[index].endsWith(":false")) continue;
+      await buttons.nth(index).click();
     }
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(200);
   }
 }

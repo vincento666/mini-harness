@@ -277,14 +277,11 @@ describe("画布折叠", () => {
     });
     render(<SessionCanvas />);
     expect(screen.queryByTestId("tool-row")).toBeNull();
-    // 交互总标题默认收起：先展开总标题才看得到轮标题。
-    fireEvent.click(screen.getByTestId("interaction-title"));
-    expect(screen.getByTestId("turn-group")).toBeInTheDocument();
-
+    // 轮标题默认收起；直接点它本身（唯一的可点区域）。
+    const head = screen.getByTestId("turn-group");
+    expect(head.tagName).toBe("BUTTON");
     act(() => {
-      fireEvent.click(
-        screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
-      );
+      fireEvent.click(head);
     });
     expect(screen.getByTestId("tool-row")).toBeInTheDocument();
   });

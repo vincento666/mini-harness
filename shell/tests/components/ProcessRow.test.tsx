@@ -139,8 +139,9 @@ describe("ProcessRow", () => {
     expect(screen.getByTestId("demo-summary").className).toContain("flex");
     fireEvent.click(screen.getByRole("button", { name: "展开命令详情" }));
     const region = screen.getByRole("region");
-    expect(region.className).toContain("ml-6");
-    expect(region.className).toContain("pl-1");
+    // 只有末端行展开后的内容缩进；行标题本身与非末端层级对齐。
+    expect(region.className).toContain("pl-3");
+    expect(region.className).not.toContain("ml-6");
     expect(region.className).toContain("space-y-0.5");
     expect(region.className).not.toContain("border-l");
   });

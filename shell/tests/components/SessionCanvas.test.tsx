@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EventRecord } from "../../src/core/events";
 import { DEFAULT_SETTINGS } from "../../src/runtime/prefs";
@@ -173,103 +173,43 @@ describe("SessionCanvas", () => {
     render(<SessionCanvas />);
   }
 
-  /** 交互总标题默认收起：要看轮标题先展开它。 */
-  function expandInteractions(): void {
-    for (const title of screen.queryAllByTestId("interaction-title")) {
-      if (title.getAttribute("aria-expanded") === "false") fireEvent.click(title);
-    }
-  }
-
-  it("交互收口后等 grace 再自动收起，期间保持展开", () => {
-    vi.useFakeTimers();
-    const records = [
-      record("turn/start", 0, {}),
-      record("user/message", 1, { source: { kind: "user" }, content: "问题" }),
-      record("step/start", 2, {}),
-    ];
-    mount(records);
-    const title = () => screen.getByTestId("interaction-title");
-    expect(title()).toHaveAttribute("aria-expanded", "true");
-
-    // turn/end 落地：不在同一帧收起，留 500ms 给目标续轮。
-    act(() => {
-      useAppStore.setState({
-        projection: {
-          lastSeq: 3,
-          foldedTurns: 0,
-          records: [
-            ...records,
-            record("turn/end", 3, { steps: 1, tool_calls: 0, stop_reason: "MODEL_COMPLETED" }),
-          ],
-        },
-      });
-    });
-    expect(title()).toHaveAttribute("aria-expanded", "true");
-
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-    expect(title()).toHaveAttribute("aria-expanded", "false");
-    vi.useRealTimers();
-  });
-
-  it("运行中手动开合过总标题，收口后仍按默认收起（UAT-B4）", () => {
-    vi.useFakeTimers();
-    const records = [
-      record("turn/start", 0, {}),
-      record("user/message", 1, { source: { kind: "user" }, content: "问题" }),
-      record("step/start", 2, {}),
-    ];
-    mount(records);
-    const title = () => screen.getByTestId("interaction-title");
-    expect(title()).toHaveAttribute("aria-expanded", "true");
-
-    // 运行中开合只是「看一眼过程」，不该把收口后的自动折叠钉死。
-    fireEvent.click(title());
-    expect(title()).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(title());
-    expect(title()).toHaveAttribute("aria-expanded", "true");
-
-    act(() => {
-      useAppStore.setState({
-        projection: {
-          lastSeq: 3,
-          foldedTurns: 0,
-          records: [
-            ...records,
-            record("turn/end", 3, { steps: 1, tool_calls: 0, stop_reason: "MODEL_COMPLETED" }),
-          ],
-        },
-      });
-    });
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-    expect(title()).toHaveAttribute("aria-expanded", "false");
-    vi.useRealTimers();
-  });
-
   it("轮首父行默认折叠，消息与回答仍在原处", () => {
-    const records = round();
-    mount(records);
-    expandInteractions();
+    mount(round());
 
     const rows = screen.getAllByTestId(
       /^(turn-group|message-row|tool-row|reasoning-row|fence-card)$/,
     );
-    // 用户消息与助手正文同级，轮次头只承载思考与工具步骤，因此排在用户消息之后。
+    // 用户消息与助手正文同级，轮标题只承载过程行，因此排在用户消息之后。
     expect(rows[0]).toHaveAttribute("data-testid", "message-row");
     expect(rows[1]).toHaveAttribute("data-testid", "turn-group");
     expect(rows[1]).toHaveAttribute("data-running", "false");
+    expect(rows[1].tagName).toBe("BUTTON");
     expect(screen.getByTestId("turn-group-title")).toHaveTextContent("已执行命令");
     expect(screen.getAllByTestId("message-row")).toHaveLength(2);
     expect(screen.queryByTestId("tool-row")).toBeNull();
     expect(screen.queryByTestId("reasoning-row")).toBeNull();
     // 折叠起来的围栏不是「游离围栏」，不能跑到画布末尾去。
     expect(screen.queryByTestId("fence-card")).toBeNull();
+    // 画布上不再有「步骤 N」这类占位文案，也没有步骤层节点。
+    expect(screen.queryByText(/^步骤\s*\d+/)).toBeNull();
+    expect(document.querySelector('[data-testid^="step-"]')).toBeNull();
+    // 主会话区不出现系统主题图标；只有 composer 左上方的相位显示用它。
+    expect(screen.queryByTestId("kapok-icon")).toBeNull();
   });
 
-  it("运行中不再出现「执行中」行：总标题写动作，折叠步骤只留正在跑的一行", () => {
+  it("正文不在折叠容器内：轮标题收起时最终回复仍然可见", () => {
+    mount(round());
+
+    const assistant = screen
+      .getAllByTestId("message-row")
+      .find((row) => row.getAttribute("data-role") === "assistant");
+    expect(assistant).toBeDefined();
+    expect(assistant).toHaveTextContent("好了");
+    expect(assistant?.closest('[role="region"]')).toBeNull();
+    expect(assistant?.closest('[data-testid="turn-block"]')).toBeNull();
+  });
+
+  it("运行中轮标题写事件语义，折叠只留正在跑的一行", () => {
     mount([
       record("turn/start", 0, {}),
       record("user/message", 1, { source: { kind: "user" }, content: "问题" }),
@@ -291,43 +231,35 @@ describe("SessionCanvas", () => {
       }),
     ]);
 
-    // 轮标题行并入总标题：动作写在总标题上，秒数也在同一行右侧。
-    expect(screen.queryByTestId("turn-group")).toBeNull();
-    expect(screen.getByTestId("interaction-title")).toHaveTextContent("正在读取文件");
-    expect(screen.getByTestId("interaction-elapsed")).toHaveTextContent(/^\d+s$/);
-    // 折叠的步骤只留正在跑的那一行动作。
+    expect(screen.getByTestId("turn-group")).toHaveAttribute("data-running", "true");
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在读取文件");
+    // 折叠的轮只留正在跑的那一行动作。
     expect(screen.getByTestId("turn-preview")).toBeInTheDocument();
     expect(screen.getAllByTestId("tool-row")).toHaveLength(1);
   });
 
-  it("展开父行后过程行回来，工具卡自身折叠独立", () => {
-    const records = round();
-    mount(records);
-    expandInteractions();
-    const toggle = () => {
-      const button = screen.getByTestId("turn-group").querySelector("button[aria-expanded]");
-      expect(button).not.toBeNull();
-      fireEvent.click(button as HTMLButtonElement);
-    };
+  it("展开轮标题后过程行回来，工具卡自身折叠独立", () => {
+    mount(round());
+    const toggle = () => fireEvent.click(screen.getByTestId("turn-group"));
 
     toggle();
 
-    expect(screen.getByTestId("turn-group")).toHaveAttribute("data-open", "true");
+    expect(screen.getByTestId("turn-group")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("tool-row")).toHaveTextContent("bash");
     expect(screen.getByTestId("reasoning-row")).toHaveTextContent("想");
     expect(screen.getByTestId("fence-card")).toBeInTheDocument();
-    // 展开父行不代开工具卡自己的详情：那一层仍是独立折叠块。
+    // 展开轮不代开工具卡自己的详情：那一层仍是独立折叠块。
     expect(screen.getByTestId("tool-row").querySelector("pre")).toBeNull();
     // 默认不显示原始状态码。
     expect(screen.queryByTestId("fence-code")).toBeNull();
 
-    // 收起父行不吞消息。
+    // 收起轮不吞消息。
     toggle();
     expect(screen.queryByTestId("tool-row")).toBeNull();
     expect(screen.getAllByTestId("message-row")).toHaveLength(2);
   });
 
-  it("画布内只有父行承载相位：没有 composer-status", () => {
+  it("画布内只有轮标题承载相位：没有 composer-status", () => {
     const records = [
       record("turn/start", 0, {}),
       record("model/request", 1, { step_id: "s1" }),
@@ -346,15 +278,13 @@ describe("SessionCanvas", () => {
     render(<SessionCanvas />);
 
     expect(screen.queryByTestId("composer-status")).toBeNull();
-    // 会话级任务头与独立状态行已退役：改名保留也会在这里红。
     expect(screen.queryByTestId("task-summary")).toBeNull();
     expect(screen.queryByTestId("status-row")).toBeNull();
-    // 运行中不再另起「执行中」一行：总标题直接写当前动作。
-    expect(screen.getByTestId("interaction-title")).toHaveTextContent("正在思考");
-    expect(screen.queryByTestId("turn-group")).toBeNull();
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在分析请求");
+    expect(screen.queryByTestId("interaction-title")).toBeNull();
   });
 
-  it("三轮各一个父行，不复用会话级任务头", () => {
+  it("纯正文轮不产生折叠行：三个轮只剩三条正文", () => {
     const records: EventRecord[] = [];
     let seq = 0;
     for (const turn of [1, 2, 3]) {
@@ -366,11 +296,10 @@ describe("SessionCanvas", () => {
       records.push(record("turn/end", seq++, { turn_id: `t${turn}`, steps: 1, tool_calls: 0 }));
     }
     mount(records);
-    expandInteractions();
 
-    const groups = screen.getAllByTestId("turn-group");
-    expect(groups).toHaveLength(3);
-    // 父行恒在轮尾：最后一轮之后不再有会话级汇总行。
+    // 正文直接摊开，没有工具语义就不画折叠行。
+    expect(screen.queryAllByTestId("turn-group")).toHaveLength(0);
+    expect(screen.getAllByTestId("message-row").filter((row) => row.getAttribute("data-role") === "assistant")).toHaveLength(3);
     expect(screen.queryByTestId("task-summary")).toBeNull();
   });
 
@@ -396,9 +325,8 @@ describe("SessionCanvas", () => {
     const hint = screen.getByTestId("status-hint");
     expect(hint.className).toContain("text-fg-muted");
     expect(hint.className).not.toContain("text-amber");
-    expect(screen.getByTestId("interaction-title")).toHaveTextContent("正在等待模型响应");
-
-    // 标题行并入总标题后没有可点的轮标题：没有预览行时内容直接摊开。
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("正在分析请求");
+    // 没有预览行时该轮直接摊开。
     expect(screen.getByTestId("attempt-row").className).toContain("text-amber-300");
   });
 
@@ -409,12 +337,8 @@ describe("SessionCanvas", () => {
         display: { ...DEFAULT_SETTINGS.display, showCodes: true },
       },
     });
-    const records = round();
-    mount(records);
-    expandInteractions();
-    fireEvent.click(
-      screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
-    );
+    mount(round());
+    fireEvent.click(screen.getByTestId("turn-group"));
 
     // 调试码用中性对调配色，两主题都保持高对比（语义 token `fg` 两主题都等于 n-100）。
     expect(screen.getByTestId("fence-code")).toHaveTextContent("WRITE_WITHOUT_READ");

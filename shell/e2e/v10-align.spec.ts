@@ -50,17 +50,22 @@ interface Geometry {
   height: number;
   paddingLeft: number;
   paddingRight: number;
-  markDisplay: string;
-  metricsDisplay: string;
-  metricsText: string;
+  iconDisplay: string;
+  iconKind: string | null;
+  hasMetrics: boolean;
+  hasRate: boolean;
+  hasElapsed: boolean;
   titleRight: number;
-  metricsLeft: number;
-  metricsRight: number;
+  titleCenterY: number;
   chevronLeft: number;
   chevronRight: number;
+  chevronCenterY: number;
   chevronColor: string;
-  chevronTransform: string;
+  chevronAngle: number;
+  headLeft: number;
   headRight: number;
+  canvasLeft: number;
+  canvasRight: number;
   headBackground: string;
   headHoverBackground: string;
   bubbleBottom: number;
@@ -77,10 +82,10 @@ interface Geometry {
 }
 
 /**
- * dsh 参考图（ref-0e211ed3）复核：收起态总标题是一行内联文字 + 箭头；气泡下方先时间后复制。
- * 0.1.5 UAT 追加：收起态同一行补工具/文件两项统计与本轮速率（箭头仍在最右）。
+ * dsh 参考图（ref-0e211ed3）复核：轮标题是一行内联文字 + 箭头，行尾不放用时/速率/统计；
+ * 气泡下方先时间后复制。
  */
-test("交互总标题收起态与用户气泡动作按参考图对齐", async ({ page, request }) => {
+test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page, request }) => {
   test.setTimeout(120_000);
   mkdirSync(OUT, { recursive: true });
   const sessionId = await seed(request, "ws-v10-align", "e2e/fixtures/v5-interaction.json");
@@ -91,23 +96,17 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, sessionId);
 
-  const group = page.getByTestId("interaction-group").last();
-  await expect(group).toHaveAttribute("data-state", "done");
-  const head = group.locator(".interaction-head");
-  // 收起态（500ms grace 之后自动收起）：标题按钮 aria-expanded=false，整行仍是可点区域。
-  await expect(group.getByTestId("interaction-title")).toHaveAttribute(
-    "aria-expanded",
-    "false",
-    { timeout: 20_000 },
-  );
+  const turn = page.getByTestId("turn-group").last();
+  await expect(turn).toHaveAttribute("data-running", "false", { timeout: 20_000 });
+  await expect(turn).toHaveAttribute("aria-expanded", "false");
 
   const read = (): Promise<Geometry> =>
-    head.evaluate((element): Geometry => {
+    turn.evaluate((element): Geometry => {
       const headBox = element.getBoundingClientRect();
-      const title = element.querySelector<HTMLElement>('[data-testid="interaction-title"]');
-      const mark = element.querySelector<HTMLElement>('[data-testid="interaction-mark"]');
-      const metrics = element.querySelector<HTMLElement>('[data-testid="interaction-metrics"]');
+      const title = element.querySelector<HTMLElement>('[data-testid="turn-group-title"]');
+      const icon = element.querySelector<HTMLElement>('[data-testid="turn-group-icon"]');
       const chevron = element.querySelector<HTMLElement>(".turn-chev");
+      const canvas = element.closest(".messages");
       const bubble = document.querySelector<HTMLElement>(
         '[data-testid="message-row"][data-role="user"] .bubble',
       );
@@ -119,6 +118,20 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
       const timeStyle = time === null ? null : getComputedStyle(time);
       const rect = (node: HTMLElement | null, edge: "left" | "right"): number =>
         node === null ? -1 : Math.round(node.getBoundingClientRect()[edge]);
+      const centerY = (node: HTMLElement | null): number => {
+        if (node === null) return -1;
+        const box = node.getBoundingClientRect();
+        return Math.round(box.top + box.height / 2);
+      };
+      // 箭头角度：旋转矩阵解出来，避免依赖浮点串。
+      let angle = Number.NaN;
+      if (chevron !== null) {
+        const matrix = getComputedStyle(chevron).transform;
+        if (matrix !== "none") {
+          const [a, b] = matrix.replace(/^matrix\(|\)$/g, "").split(",").map(Number);
+          angle = Math.round((Math.atan2(b, a) * 180) / Math.PI);
+        }
+      }
       return {
         titleText: title?.textContent ?? "",
         titleColor: titleStyle?.color ?? "",
@@ -128,17 +141,26 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
         height: Math.round(headBox.height),
         paddingLeft: Math.round(Number.parseFloat(headStyle.paddingLeft)),
         paddingRight: Math.round(Number.parseFloat(headStyle.paddingRight)),
-        markDisplay: mark === null ? "absent" : getComputedStyle(mark).display,
-        metricsDisplay: metrics === null ? "absent" : getComputedStyle(metrics).display,
-        metricsText: metrics?.textContent ?? "",
+        iconDisplay: icon === null ? "absent" : getComputedStyle(icon).display,
+        iconKind: icon?.getAttribute("data-icon") ?? null,
+        hasMetrics:
+          element.querySelector('[data-testid="interaction-metrics"]') !== null ||
+          element.querySelector('[data-testid="interaction-metric-toolCalls"]') !== null,
+        hasRate: element.querySelector('[data-testid="interaction-rate"]') !== null,
+        hasElapsed:
+          element.querySelector('[data-testid="interaction-elapsed"]') !== null ||
+          element.querySelector('[data-testid="turn-elapsed"]') !== null,
         titleRight: rect(title, "right"),
-        metricsLeft: rect(metrics, "left"),
-        metricsRight: rect(metrics, "right"),
+        titleCenterY: centerY(title),
         chevronLeft: rect(chevron, "left"),
         chevronRight: rect(chevron, "right"),
+        chevronCenterY: centerY(chevron),
         chevronColor: chevron === null ? "" : getComputedStyle(chevron).color,
-        chevronTransform: chevron === null ? "" : getComputedStyle(chevron).transform,
+        chevronAngle: angle,
+        headLeft: Math.round(headBox.left),
         headRight: Math.round(headBox.right),
+        canvasLeft: canvas === null ? -1 : Math.round(canvas.getBoundingClientRect().left),
+        canvasRight: canvas === null ? -1 : Math.round(canvas.getBoundingClientRect().right),
         headBackground: headStyle.backgroundColor,
         headHoverBackground: "",
         bubbleBottom: bubble === null ? -1 : Math.round(bubble.getBoundingClientRect().bottom),
@@ -159,31 +181,47 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
     });
 
   const geometry = await read();
-  await head.hover();
-  geometry.headHoverBackground = await head.evaluate(
-    (element) => getComputedStyle(element).backgroundColor,
-  );
+  await turn.hover();
+  const restColor = geometry.titleColor;
+  const hoveredColor = await page
+    .getByTestId("turn-group-title")
+    .evaluate((element) => getComputedStyle(element).color);
   writeFileSync(`${OUT}/align-geometry.json`, `${JSON.stringify(geometry, null, 2)}\n`);
 
-  // 收起态：一行「已完成，用时 …」+ 右端箭头，没有图标、也不露出操作统计。
-  expect(geometry.titleText).toMatch(/^已完成，用时 \d+( 分 \d+ 秒| 秒)$/);
-  expect(geometry.markDisplay).toBe("none");
-  expect(geometry.metricsDisplay).toBe("absent");
-  expect(geometry.metricsText).toBe("");
+  // 收起态：一行事件语义标题 + 箭头，行尾没有用时、速率或统计。
+  expect(geometry.titleText).toContain("已读取文件");
+  expect(geometry.titleText).not.toContain("用时");
+  expect(geometry.titleText).not.toContain("token/s");
+  expect(geometry.titleText).not.toMatch(/轮|步|次工具调用|\d+ 个文件/);
+  expect(geometry.iconDisplay).not.toBe("none");
+  expect(geometry.iconKind).toBe("file");
+  expect(geometry.hasMetrics).toBe(false);
+  expect(geometry.hasRate).toBe(false);
+  expect(geometry.hasElapsed).toBe(false);
   expect(geometry.titleSize).toBe("13px");
   expect(geometry.titleLine).toBe("20px");
   expect(geometry.titleWeight).toBe("500");
-  // 标题与时间用次级灰，不再是主色白（参考图里两处同阶灰）。
+  // 标题用次级灰，不再是主色白（参考图里两处同阶灰）。
   expect(geometry.titleColor).toBe("rgb(207, 211, 214)");
-  // 箭头紧跟标题；统计块只在展开后出现。
-  expect(geometry.chevronLeft).toBeGreaterThanOrEqual(geometry.titleRight);
   // 箭头是朝下的「⌄」（参考图），展开后才翻上去。
-  expect(geometry.chevronTransform).toMatch(/^none$|^matrix\(1, 0, 0, 1, 0, 0\)$/);
-  // 整行仍是可点的 32 高矩形，左右内边距各 8，hover 出淡底。
-  expect(geometry.height).toBeGreaterThanOrEqual(32);
-  expect(geometry.paddingLeft).toBe(8);
-  expect(geometry.paddingRight).toBe(8);
-  expect(geometry.headHoverBackground).not.toBe(geometry.headBackground);
+  expect(geometry.chevronAngle).toBe(-90);
+  // 标题行 24 高、左右无内边距。
+  expect(geometry.height).toBeGreaterThanOrEqual(24);
+  expect(geometry.height).toBeLessThanOrEqual(25);
+  expect(geometry.paddingLeft).toBe(0);
+  expect(geometry.paddingRight).toBe(0);
+  // 箭头紧跟标题、同一行居中；标题行与画布左缘对齐。
+  expect(geometry.chevronLeft).toBeGreaterThanOrEqual(geometry.titleRight);
+  expect(geometry.chevronLeft - geometry.titleRight).toBeLessThanOrEqual(12);
+  expect(Math.abs(geometry.chevronCenterY - geometry.titleCenterY)).toBeLessThanOrEqual(2);
+  expect(geometry.headLeft - geometry.canvasLeft).toBeLessThanOrEqual(1);
+  // 箭头不挂到行尾：它离画布右缘还有大段距离（不是整行右对齐）。
+  expect(geometry.canvasRight - geometry.chevronRight).toBeGreaterThan(24);
+  // hover 只提亮标题，不铺底色。
+  expect(hoveredColor).not.toBe(restColor);
+  expect(
+    await turn.evaluate((element) => getComputedStyle(element).backgroundColor),
+  ).toBe(geometry.headBackground);
 
   // 用户气泡下方：时间在前、复制在后，右缘与气泡右缘对齐，间距不超过 8。
   expect(geometry.actionsChildren.slice(0, 2)).toEqual(["message-time", "message-copy"]);
@@ -205,10 +243,13 @@ test("交互总标题收起态与用户气泡动作按参考图对齐", async ({
     await page.screenshot({ path: `${OUT}/align-${width}.png`, fullPage: false });
   }
 
-  // 展开后箭头翻上去（180 度），指标行重新出现。
+  // 展开后箭头翻上去，标题行本身不多出统计文字。
   await page.setViewportSize({ width: 1440, height: 900 });
-  await group.getByTestId("interaction-title").click();
+  await turn.click();
+  await expect(turn).toHaveAttribute("data-open", "true");
   const expanded = await read();
-  expect(expanded.chevronTransform).toBe("matrix(-1, 0, 0, -1, 0, 0)");
-  expect(expanded.metricsDisplay).not.toBe("none");
+  expect(expanded.chevronAngle).toBe(0);
+  expect(expanded.titleText).toBe(geometry.titleText);
+  expect(expanded.hasMetrics).toBe(false);
+  await expect(page.getByTestId("tool-row")).toHaveCount(3);
 });

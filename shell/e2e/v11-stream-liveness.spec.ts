@@ -205,8 +205,14 @@ async function installProbe(page: Page): Promise<void> {
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) probe.longTasks.push(entry.duration);
     }).observe({ entryTypes: ["longtask"] });
-    const bodyOf = (): Element | null =>
-      document.querySelector('[data-testid="interaction-body"]');
+    const bodyOf = (): Element | null => {
+      // 运行中的轮默认折叠：过程内容要么在预览行里，要么在展开后的轮体里。
+      const preview = document.querySelectorAll('[data-testid="turn-preview"]');
+      const inline = preview[preview.length - 1];
+      if (inline !== undefined) return inline;
+      const bodies = document.querySelectorAll('[data-testid="turn-block"] [role="region"]');
+      return bodies[bodies.length - 1] ?? null;
+    };
     const lastAssistantRow = (): Element | null => {
       const rows = document.querySelectorAll('[data-testid="message-row"][data-role="assistant"]');
       return rows[rows.length - 1] ?? null;
@@ -358,19 +364,19 @@ test("长任务 + 长流式正文：内容增量出现且执行中仍可点开�
   await input.press("Enter");
   await expect(input).toHaveValue("", { timeout: 15_000 });
 
-  const running = page.getByTestId("interaction-group").last();
-  await expect(running).toHaveAttribute("data-state", "running", { timeout: 30_000 });
-  // 长任务窗口里工具行必须在场（收口折叠后它会随交互体一起收起）。
+  const running = page.getByTestId("turn-group").last();
+  await expect(running).toHaveAttribute("data-running", "true", { timeout: 30_000 });
+  // 长任务窗口里工具行必须在场（折叠态由预览行承担，展开后落在轮体里）。
   await expect(page.getByTestId("tool-row")).toHaveCount(1, { timeout: 30_000 });
   // 先把数值落到 stats 再断言：卡死/断流时也要留下这一次的原始证据。
   await expect(running)
-    .toHaveAttribute("data-state", "done", { timeout: 150_000 })
+    .toHaveAttribute("data-running", "false", { timeout: 150_000 })
     .catch(() => undefined);
   const stats = statsOf(await readProbe(page));
   writeFileSync(`${OUT}/issue-9-longtask-metrics.json`, `${JSON.stringify(stats, null, 2)}\n`);
   console.log("issue-9 longtask metrics", JSON.stringify(stats));
 
-  await expect(running).toHaveAttribute("data-state", "done", { timeout: 10_000 });
+  await expect(running).toHaveAttribute("data-running", "false", { timeout: 10_000 });
   // 400 片正文必须全部落到画布上：断流或丢帧时这里先红。
   await expect(page.locator('[data-testid="message-row"][data-role="assistant"]').last()).toContainText(
     "第 400 句流式正文",
@@ -412,8 +418,8 @@ test("rAF 不回调时流式正文仍按时间上界落盘（issue #9）", async
   await input.press("Enter");
   await expect(input).toHaveValue("", { timeout: 15_000 });
 
-  const running = page.getByTestId("interaction-group").last();
-  await expect(running).toHaveAttribute("data-state", "running", { timeout: 30_000 });
+  const running = page.getByTestId("turn-group").last();
+  await expect(running).toHaveAttribute("data-running", "true", { timeout: 30_000 });
   // 正文开始前有 40 片思考 + `sleep 6`；rAF 停摆期间正文也必须照常往上长。
   await expect
     .poll(async () => assistantLength(page), { timeout: 30_000, intervals: [200] })
@@ -434,7 +440,7 @@ test("rAF 不回调时流式正文仍按时间上界落盘（issue #9）", async
   expect(during.growths.length - before).toBeGreaterThanOrEqual(5);
 
   await releaseRaf(page);
-  await expect(running).toHaveAttribute("data-state", "done", { timeout: 150_000 });
+  await expect(running).toHaveAttribute("data-running", "false", { timeout: 150_000 });
   const stats = statsOf(await readProbe(page));
   writeFileSync(`${OUT}/issue-9-raf-suspended-after.json`, `${JSON.stringify(stats, null, 2)}\n`);
   // 恢复之后不许出现「一次落完整段」：最大单次增量不能占掉大半正文。
@@ -454,8 +460,8 @@ test("长流式正文证据截图 1440/720", async ({ page, request }) => {
   await input.press("Enter");
   await expect(input).toHaveValue("", { timeout: 15_000 });
 
-  const running = page.getByTestId("interaction-group").last();
-  await expect(running).toHaveAttribute("data-state", "running", { timeout: 30_000 });
+  const running = page.getByTestId("turn-group").last();
+  await expect(running).toHaveAttribute("data-running", "true", { timeout: 30_000 });
   await expect
     .poll(async () => assistantLength(page), { timeout: 30_000, intervals: [200] })
     .toBeGreaterThan(200);
@@ -465,5 +471,5 @@ test("长流式正文证据截图 1440/720", async ({ page, request }) => {
   await page.screenshot({ path: `${OUT}/issue-9-stream-720.png` });
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  await expect(running).toHaveAttribute("data-state", "done", { timeout: 150_000 });
+  await expect(running).toHaveAttribute("data-running", "false", { timeout: 150_000 });
 });

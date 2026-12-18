@@ -217,10 +217,8 @@ export function hasFinalSummary(view: InteractionView): boolean {
 function seqOf(entry: CanvasEntry): number | null {
   switch (entry.kind) {
     case "group-footer":
-    case "step-footer":
       return entry.view.seq;
     case "group-child":
-    case "step-child":
     case "row":
       return entry.row.seq;
   }

@@ -74,6 +74,7 @@ function turnEntry(turn: number, seq: number): CanvasEntry {
   return {
     kind: "group-footer",
     open: false,
+    hasProcess: false,
     view: {
       kind: "turn-group",
       turn,

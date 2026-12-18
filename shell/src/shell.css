@@ -1030,14 +1030,16 @@ a {
 }
 
 .turn-head {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
   min-height: 24px;
   padding: 2px 0;
+  border: 0;
+  background: transparent;
   color: rgb(var(--label-tertiary));
   text-align: left;
+  cursor: pointer;
 }
 
 .turn-label {
@@ -1095,55 +1097,21 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  font-family: inherit;
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;
   color: rgb(var(--label-secondary));
   text-align: left;
-  cursor: pointer;
 }
 
-.turn-title:hover {
-  background-image: none;
+.turn-head:hover .turn-title {
   color: rgb(var(--label-primary));
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--border-l3);
 }
 
-.turn-title:focus-visible {
+.turn-head:focus-visible {
   outline: 1px solid var(--border-l3);
   outline-offset: 2px;
-}
-
-.turn-phase {
-  flex: none;
-  margin-left: auto;
-  font-size: 11px;
-  line-height: 16px;
-  color: rgb(var(--label-caption));
-  font-variant-numeric: tabular-nums;
-}
-
-.turn-phase.running {
-  color: rgb(var(--label-secondary));
-}
-
-.turn-phase.waiting {
-  color: rgb(var(--warn));
-}
-
-.turn-phase.failed {
-  color: #f39a9a;
-}
-
-.turn-phase.done {
-  color: rgb(var(--label-caption));
+  border-radius: 4px;
 }
 
 .turn-chev {
@@ -1152,7 +1120,7 @@ a {
   flex: none;
   width: 16px;
   height: 16px;
-  margin-left: 18px;
+  margin-left: 2px;
   color: rgb(var(--label-caption));
   transform: rotate(-90deg);
   transition:
@@ -1166,7 +1134,7 @@ a {
 }
 
 .turn[data-state="running"] .turn-head:hover .turn-chev,
-.turn[data-state="running"] .turn-head:focus-within .turn-chev {
+.turn[data-state="running"] .turn-head:focus-visible .turn-chev {
   opacity: 1;
 }
 
@@ -1175,18 +1143,16 @@ a {
 }
 
 .turn-body {
-  display: none;
-  padding: 4px 0 6px 8px;
+  padding: 2px 0 6px;
 }
 
 .turn.is-open .turn-body {
-  display: block;
   animation: fade-in 140ms var(--ease-standard);
 }
 
 /* 折叠态仍要看见正在跑的那一行：只留最新动作，其余 step 不出 DOM。 */
 .turn-preview {
-  padding: 0 0 4px 8px;
+  padding: 0 0 4px;
 }
 
 /* ------------------------------------------------------------ steps */
@@ -1665,7 +1631,7 @@ a {
 
 .step {
   position: relative;
-  padding: 3px 0 5px 34px;
+  padding: 3px 0 5px 24px;
 }
 
 .step.is-standalone {
@@ -1679,11 +1645,11 @@ a {
 .step::before {
   content: "";
   position: absolute;
-  left: 11px;
-  top: 25px;
-  bottom: -3px;
+  left: 8px;
+  top: 19px;
+  bottom: -10px;
   width: 1px;
-  background: var(--border-l2);
+  background: rgb(var(--label-caption) / 0.35);
 }
 
 .step:last-child::before {
@@ -1707,9 +1673,10 @@ a {
 .step-icon {
   position: absolute;
   left: 0;
-  top: 1px;
-  width: 24px;
-  height: 24px;
+  /* 绝对定位参照 padding box：top 已含 .step 的 3px 上内距，再加行盒居中偏移。 */
+  top: 5px;
+  width: 16px;
+  height: 16px;
   border-radius: 0;
   display: grid;
   place-items: center;
@@ -1720,22 +1687,10 @@ a {
 
 /* 行内有 24px 操作按钮时标题行高 24，图标下移 2px 仍与首行文字中心对齐。 */
 .step:has(.step-actions) .step-icon {
-  top: 3px;
+  top: 7px;
 }
 
 .step-icon.reasoning {  color: rgb(var(--label-tertiary));
-}
-
-.step-icon.assistant {
-  background: transparent;
-  box-shadow: none;
-  color: var(--brand-kapok);
-}
-
-.step-icon.assistant svg {
-  width: 16px;
-  height: 16px;
-  display: block;
 }
 
 .step-head {
