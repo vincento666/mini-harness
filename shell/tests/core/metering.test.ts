@@ -8,6 +8,8 @@ import {
   latestRate,
   rateRanges,
   sessionRate,
+  sessionTtft,
+  ttftText,
   stepSpeeds,
   turnCount,
   turnUsage,
@@ -403,6 +405,53 @@ describe("sessionRate / rateRanges", () => {
     ];
     expect(sessionRate(records)).toMatchObject({ tokensPerSecond: null, running: false });
     expect(sessionRate([])).toMatchObject({ tokensPerSecond: null, steps: 0 });
+  });
+});
+
+describe("sessionTtft", () => {
+  function chunk(seq: number, stepId: string, ts: string, text = "x"): EventRecord {
+    return record("assistant/chunk", seq, { step_id: stepId, type: "text-delta", text }, ts);
+  }
+
+  it("取已完成回合的均值：请求到首个 chunk 的墙钟差", () => {
+    const records = [
+      // s1：首块 300ms 到；后一块与响应更晚，但不影响 TTFT。
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00.000Z"),
+      chunk(2, "s1", "2026-12-10T00:00:00.300Z"),
+      chunk(3, "s1", "2026-12-10T00:00:02.000Z"),
+      response(4, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:02.000Z"),
+      // s2：首块 500ms 到。
+      record("model/request", 5, { step_id: "s2" }, "2026-12-10T00:00:03.000Z"),
+      chunk(6, "s2", "2026-12-10T00:00:03.500Z"),
+      response(7, "s2", { input_tokens: 1, output_tokens: 10 }, {}, "2026-12-10T00:00:05.000Z"),
+    ];
+    expect(sessionTtft(records)).toEqual({ ms: 400, samples: 2, running: false });
+  });
+
+  it("未定稿的步只标 running，不把「首块还没到」算成 0", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00.000Z"),
+      chunk(2, "s1", "2026-12-10T00:00:00.800Z"),
+      response(3, "s1", { input_tokens: 1, output_tokens: 5 }, {}, "2026-12-10T00:00:01.000Z"),
+      record("model/request", 4, { step_id: "s2" }, "2026-12-10T00:00:02.000Z"),
+    ];
+    expect(sessionTtft(records)).toEqual({ ms: 800, samples: 1, running: true });
+  });
+
+  it("缺请求时刻的步不进样本；没有样本时 ms 为 null", () => {
+    const orphan = [
+      chunk(1, "s1", "2026-12-10T00:00:00.500Z"),
+      response(2, "s1", { input_tokens: 1, output_tokens: 5 }, {}, "2026-12-10T00:00:01.000Z"),
+    ];
+    expect(sessionTtft(orphan)).toEqual({ ms: null, samples: 0, running: false });
+    expect(sessionTtft([])).toEqual({ ms: null, samples: 0, running: false });
+  });
+
+  it("文案：千位内按毫秒，过千换秒保留一位小数", () => {
+    expect(ttftText(0)).toBe("0 ms");
+    expect(ttftText(999)).toBe("999 ms");
+    expect(ttftText(1000)).toBe("1.0 s");
+    expect(ttftText(12_340)).toBe("12.3 s");
   });
 });
 

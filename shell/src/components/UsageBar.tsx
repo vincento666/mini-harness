@@ -4,6 +4,8 @@ import {
   cacheHitRateText,
   collectUsage,
   sessionRate,
+  sessionTtft,
+  ttftText,
   turnCount,
   usageSum,
   windowOccupancy,
@@ -28,6 +30,13 @@ function rateOf(records: readonly EventRecord[]): RateLabel | null {
   const rate = sessionRate(records);
   if (rate.tokensPerSecond === null) return rate.running ? { text: "…", running: true } : null;
   return { text: `会话均值 ${rate.tokensPerSecond} tok/s`, running: rate.running };
+}
+
+/** TTFT 也是会话均值：取已完成回合「请求发出 → 首个 chunk」的平均时长。 */
+function ttftOf(records: readonly EventRecord[]): RateLabel | null {
+  const ttft = sessionTtft(records);
+  if (ttft.ms === null) return ttft.running ? { text: "…", running: true } : null;
+  return { text: `TTFT 均值 ${ttftText(ttft.ms)}`, running: ttft.running };
 }
 
 function levelClass(level: string): string {
@@ -70,6 +79,7 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
   const occupancy = useMemo(() => windowOccupancy(records), [records]);
   const turns = useMemo(() => turnCount(records), [records]);
   const rate = useMemo(() => rateOf(records), [records]);
+  const ttft = useMemo(() => ttftOf(records), [records]);
   const exportEventLog = useAppStore((state) => state.exportEventLog);
   const [open, setOpen] = useState(false);
 
@@ -103,7 +113,7 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
           className="usage-toggle"
           onClick={() => setOpen(true)}
         >
-          {/* 三组各带图标：轮/步/速率（时钟）、总量与缓存（数据库）、占用（圆环）。 */}
+          {/* 各组各带图标：轮/步/速率（时钟）、TTFT（秒表）、总量与缓存（数据库）、占用（圆环）。 */}
           <span data-testid="usage-group-speed" className="usage-group">
             <Icon name="clock" size={13} />
             <span data-testid="usage-turns">{turns} 轮</span>
@@ -117,6 +127,14 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
               </>
             )}
           </span>
+          {ttft === null ? null : (
+            <span data-testid="usage-group-ttft" className="usage-group">
+              <Icon name="timer" size={13} />
+              <span data-testid="usage-ttft" data-state={ttft.running ? "running" : "settled"}>
+                {ttft.text}
+              </span>
+            </span>
+          )}
           <span data-testid="usage-group-tokens" className="usage-group">
             <Icon name="database" size={13} />
             <span data-testid="usage-total">{usageSum(report.total)} tok</span>
