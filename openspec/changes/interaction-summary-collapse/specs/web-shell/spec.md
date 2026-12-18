@@ -180,7 +180,7 @@ goal 续轮注入的 `user/message`（`source.kind == "goal"`）MUST NOT 渲染�
 - **WHEN** 最新一轮已收到 `model/request` 与 `tool/call`，`turn/end` 未到
 - **THEN** 该 `turn-group` 默认折叠（过程行不在 DOM），仍有唯一 disclosure 可展开；折叠态只多一行最新动作；标题带扫光
 
-#### Scenario: 点开轮标题不解开过程行详情
+#### Scenario: 点开父行不解开子行
 
 - **WHEN** 点击任一轮标题展开
 - **THEN** 统计与过程行出现，但每条工具过程行的 `aria-expanded` 仍为 `false` 且无 `role="region"`
