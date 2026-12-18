@@ -71,6 +71,44 @@
 - **WHEN** 上传超过 8 MiB 的压缩包
 - **THEN** 返回 413，提示删掉不必要的大文件后重试
 
+### Requirement: 技能包落位到所选层级
+
+导入 SHALL 接受 `user` 与 `project` 两个层级，缺省 SHALL 是 `user`。用户级 SHALL 写到 `$MINIHNS_HOME/skills/<name>`；项目级 SHALL 写到宿主默认 workspace 的 `.mini-harness/skills/<name>`。写盘失败 SHALL 返回 500；覆盖时先清理其它层的同名副本，再写入所选层。
+
+#### Scenario: 默认用户级
+
+- **WHEN** 请求不带层级字段导入一个合法包
+- **THEN** 技能出现在用户级，`GET /skills` 的 `layer` 是 `user`
+
+#### Scenario: 项目级
+
+- **WHEN** 请求指定 `project` 导入一个合法包
+- **THEN** 技能落在 `<workspace>/.mini-harness/skills/<name>`，`layer` 是 `project`
+
+#### Scenario: 写盘失败不留残骸
+
+- **WHEN** 目标目录不可写
+- **THEN** 返回错误，目标位置没有半成品目录
+
+### Requirement: 同名冲突与覆盖
+
+导入前 SHALL 检查目标名字是否已存在于任一层或目标目录。已存在且请求未要求覆盖时 SHALL 返回 409 并零写入；要求覆盖时 SHALL 在所选层级写入并删除其它层的同名副本，保证列表只剩一份。同名目标是内置层时 SHALL 拒绝覆盖。
+
+#### Scenario: 同名跨层取消
+
+- **WHEN** 项目级已有 `shadow-demo`，用户以默认用户级导入同名包且不覆盖
+- **THEN** 返回 409，用户级目录不被创建，列表仍只有一行 `shadow-demo`
+
+#### Scenario: 覆盖后只剩所选层
+
+- **WHEN** 上一场景改为要求覆盖
+- **THEN** 包落在用户级，项目级同名副本被删除，列表一行且 `layer` 是 `user`
+
+#### Scenario: 内置层不可覆盖
+
+- **WHEN** 导入一个名为 `skill-creator` 的包并选择覆盖
+- **THEN** 返回 409，包内内置目录不被改动
+
 ### Requirement: 内置 skill-creator 的交付物
 
 内置 `skill-creator` 的打包脚本 SHALL 输出 `<name>.zip`，归档根 SHALL 是技能目录且目录名等于 frontmatter `name`。创作脚本 MUST NOT 依赖不存在的工具生成技能 id，缺省 SHALL 本地生成 `<YYYYMMDD>-<6 位十六进制>`。校验脚本 SHALL 与导入共用同一套规则。

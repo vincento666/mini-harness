@@ -80,9 +80,15 @@ from mini_harness.session.host import (
     submit_message,
     visible_skills,
 )
-from mini_harness.skill_package import read_skill_name
+from mini_harness.skill_package import (
+    check_meta_json,
+    check_skill_text,
+    missing_skill_md_issue,
+    read_skill_name,
+)
 from mini_harness.skills import (
     KEBAB_CASE,
+    PROJECT_SKILL_DIRS,
     Skill,
     SkillToggles,
     discover_skills,
@@ -90,6 +96,7 @@ from mini_harness.skills import (
     load_skill_toggles,
     read_skill_body,
     save_skill_toggles,
+    skill_roots,
 )
 from mini_harness.tools.command_runner import SandboxUnavailable
 from mini_harness.tools.write_deny import WriteDenyProvider, write_deny_provider_for
@@ -289,6 +296,16 @@ def _rate_limited(retry_after: int) -> web.Response:
 
 class _ImportRejected(Exception):
     """技能包不合法：只描述为什么，不带包内绝对路径（可能含用户目录）。"""
+
+
+def _layer_label(source: str) -> str:
+    """冲突提示里的层名：用户能读懂的「x 级」，不是内部 source 值。"""
+    return {
+        "user": "用户级",
+        "project": "项目级",
+        "project-shared": "项目共享层",
+        "bundled": "内置层",
+    }.get(source, "其它层")
 
 
 def _archive_files(data: bytes) -> tuple[str | None, dict[Path, bytes]]:
@@ -793,8 +810,47 @@ class HostServer:
         save_skill_toggles(toggles, os.environ)
         return web.json_response({"skill": self._skill_entry(skill, toggles)})
 
+    def _skill_target_dir(self, name: str, layer: str) -> Path:
+        """所选层里这个名字的落盘目录；`project` 锚宿主默认 workspace。"""
+        if layer == "project":
+            root = self._skills_workspace() / PROJECT_SKILL_DIRS[0] / "skills"
+        else:
+            root = home_dir(os.environ) / "skills"
+        return Path(os.path.abspath(root / name))
+
+    def _skill_copy_paths(self, name: str, workspace: Path) -> list[Path]:
+        """各层（内置除外）里同名技能的落盘路径；目录式与扁平 `.md` 都算。"""
+        copies: list[Path] = []
+        for _rank, root, source in skill_roots(workspace, os.environ):
+            if source == "bundled":
+                continue
+            directory = root / name
+            if directory.is_dir():
+                copies.append(directory)
+            flat = root / f"{name}.md"
+            if flat.is_file():
+                copies.append(flat)
+        return copies
+
+    def _remove_skill_copies(self, name: str, workspace: Path) -> None:
+        """覆盖前清掉各层的同名副本，保证新包真的生效、列表只有一份。"""
+        for candidate in self._skill_copy_paths(name, workspace):
+            if candidate.is_dir():
+                shutil.rmtree(candidate)
+            else:
+                candidate.unlink()
+
     async def _import_skill(self, request: web.Request) -> web.Response:
-        """导入一个技能包（裸字节）：按 zip 结构识别（不看扩展名），落在用户级。"""
+        """导入一个技能包（裸字节）：按 zip 结构识别（不看扩展名），校验后落到所选层级。"""
+        layer = request.headers.get("X-Skill-Layer", "user").strip() or "user"
+        if layer not in {"user", "project"}:
+            return _error(
+                400, "INVALID_ARGUMENT", "层级只能是 user 或 project；请重新选择后再导入。"
+            )
+        overwrite = request.headers.get("X-Skill-Overwrite", "false").strip().lower() in {
+            "true",
+            "1",
+        }
         payload = bytearray()
         async for chunk in request.content.iter_chunked(64 * 1024):
             payload.extend(chunk)
@@ -812,37 +868,55 @@ class HostServer:
             return _error(400, "INVALID_ARGUMENT", str(error))
         skill_md = files.get(Path("SKILL.md"))
         if skill_md is None:
-            return _error(
-                400,
-                "INVALID_ARGUMENT",
-                "技能包里缺少 SKILL.md；请把 SKILL.md 放在技能目录的第一层。",
-            )
+            return _error(400, "INVALID_ARGUMENT", missing_skill_md_issue().message)
         try:
             text = skill_md.decode("utf-8")
         except UnicodeDecodeError:
             return _error(
                 400, "INVALID_ARGUMENT", "SKILL.md 不是 UTF-8 文本；请另存为 UTF-8 后重新打包。"
             )
+        issues = check_skill_text(text, name)
+        issues += check_meta_json(files.get(Path("_meta.json")))
+        if issues:
+            return _error(400, "INVALID_ARGUMENT", issues[0].message)
         resolved = name if name is not None else read_skill_name(text)
         if resolved is None:
-            return _error(
-                400, "INVALID_ARGUMENT", "压缩包里没有可用的技能名；请在 frontmatter 补 name。"
-            )
-        target = home_dir(os.environ) / "skills" / resolved
-        if target.exists():
-            return _error(409, "SKILL_EXISTS", f"已存在同名技能：{resolved}")
-        for relative, data in files.items():
-            destination = target / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(data)
+            return _error(400, "INVALID_ARGUMENT", missing_skill_md_issue().message)
+        workspace = self._skills_workspace()
+        existing = self._find_skill(resolved)
+        target = self._skill_target_dir(resolved, layer)
+        conflicted = existing is not None or target.exists()
+        if conflicted:
+            if existing is not None and existing.source == "bundled":
+                return _error(
+                    409,
+                    "SKILL_EXISTS",
+                    f"「{resolved}」是内置技能，不能被覆盖；请换一个名字再导入。",
+                )
+            if not overwrite:
+                where = _layer_label(existing.source) if existing is not None else "所选层级"
+                return _error(
+                    409,
+                    "SKILL_EXISTS",
+                    f"「{resolved}」已存在于{where}；覆盖会替换那一份，取消则保持原样。",
+                )
+        # 覆盖是显式选择：先清掉各层的同名副本，再把新内容写到所选层。
+        if conflicted and overwrite:
+            self._remove_skill_copies(resolved, workspace)
+        try:
+            for relative, data in files.items():
+                destination = target / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(data)
+        except OSError:
+            return _error(500, "INTERNAL", "技能包写入失败；请检查目标目录权限。")
         skill = self._find_skill(resolved)
-        if skill is None:
-            # 包里的 SKILL.md 过不了发现，就把刚写的目录撤掉，不留半成品。
+        if skill is None or Path(os.path.abspath(skill.path)) != target / "SKILL.md":
             shutil.rmtree(target, ignore_errors=True)
             return _error(
                 400,
                 "INVALID_ARGUMENT",
-                "包里的 SKILL.md 不合法（缺 name/description 或名字不合规）",
+                "技能包写入后发现不到这个技能；请确认 name 与目录名一致。",
             )
         return web.json_response(
             {"skill": self._skill_entry(skill, load_skill_toggles(os.environ))}, status=201

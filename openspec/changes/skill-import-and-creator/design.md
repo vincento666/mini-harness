@@ -50,6 +50,14 @@ def check_skill_directory(root: Path) -> list[PackageIssue]
 3. 解压安全不变：拒绝绝对路径、`..`、空段、符号链接，解压后 > 4 MiB 或 > 200 个文件即拒绝。
 4. 目标目录：`user` → `$MINIHNS_HOME/skills/<name>`；`project` → 宿主默认 workspace 的 `.mini-harness/skills/<name>`。
 
+### 同名冲突与覆盖
+
+- **冲突检测**：目标名字已出现在 `discover_skills` 的任一胜出层，或目标目录已存在。
+- **不覆盖**（缺省）：零写入，回 409。界面弹确认框，「取消」即保持不变。
+- **覆盖**：在**所选层级**安装，并清掉其它层的同名副本（目录式 `<root>/<name>/` 或扁平 `<root>/<name>.md`），保证新包真的生效且列表只有一份。清理是删除操作，只发生在覆盖被显式确认之后。
+- **内置层**：同名目标是 `bundled` 时拒绝覆盖（只读包内目录），提示换名。
+- 覆盖是显式选择后的破坏性动作，对话框文案必须点名「会替换哪一层」。
+
 ### `skill-creator` 收口
 
 - `package_skill.py` 输出 `<skill-name>.zip`，归档根是技能目录；`.skill` 只作为历史兼容后缀，不再是交付物。
