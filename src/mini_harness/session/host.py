@@ -7,14 +7,16 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from mini_harness.attachments import AttachmentStore, StoredAttachment, default_root
 from mini_harness.commands import RESERVED, execute_command
 from mini_harness.components import with_approval
 from mini_harness.events import (
@@ -24,6 +26,7 @@ from mini_harness.events import (
     LogWriteFailure,
     read_events,
 )
+from mini_harness.events.fold import Message
 from mini_harness.goals import GoalRound
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -43,7 +46,7 @@ from mini_harness.loop import (
     start_session,
 )
 from mini_harness.loop.settings import ApprovalMode, SandboxLevel
-from mini_harness.provider.contract import Provider
+from mini_harness.provider.contract import Provider, ProviderFailure
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
@@ -80,6 +83,18 @@ SESSION_ENDED: SessionStatus = "ended"
 
 SESSION_TITLE_LIMIT = 80
 TITLE_ELLIPSIS = "…"
+# 标题的模型总结（A③ 的补充）：另发一次请求，5 s 内没有可用结果就保持派生标题。
+TITLE_TIMEOUT_SECONDS = 5.0
+# 壳等标题的上限：比 `TITLE_TIMEOUT_SECONDS` 多一格，让任务先自己收口再回。
+TITLE_WAIT_SECONDS = 6.0
+# 标题不进日志：持久化在 `<日志>.title`，启动扫描优先读它（A③ 仍以日志为事件真源）。
+TITLE_FILE_SUFFIX = ".title"
+TITLE_SYSTEM_PROMPT = (
+    "用不超过 20 个字概括用户要解决的问题，只输出标题本身，不要引号、句号或任何解释。"
+)
+# 模型爱加的中英文引号与句末标点：用码点写，避免 ruff 把全角符号当成混淆字符（RUF001）。
+_TITLE_WRAPPERS = "\"'\u201c\u201d\u2018\u2019\u300c\u300d\u300e\u300f\u300a\u300b"
+_TITLE_TRAILERS = ".\u3002!\uff01?\uff1f"
 
 
 def derive_title(*candidates: object, session_id: str) -> str:
@@ -106,25 +121,71 @@ def _is_human_message(record: EventRecord) -> bool:
     return isinstance(source, dict) and source.get("kind") == "user"
 
 
-def _title_from_records(records: Sequence[EventRecord], *, session_id: str) -> str:
-    """从日志派生标题：首条人类消息（技能展开体回取 `command/run.raw_input`）→ prompt → id。"""
-    start = next((record for record in records if record.type == "session/start"), None)
-    prompt = start.payload.get("prompt") if start is not None else None
+def _first_human_message_text(records: Sequence[EventRecord]) -> str | None:
+    """首条人类消息的正文；技能命令回取 `command/run.raw_input`（与派生标题同一个源）。"""
     for position, record in enumerate(records):
         if not _is_human_message(record):
             continue
         content = record.payload.get("content")
-        if isinstance(content, str):
-            command = next(
-                (prior for prior in reversed(records[:position]) if prior.type == "command/run"),
-                None,
-            )
-            if command is not None:
-                name = command.payload.get("name")
-                if isinstance(name, str) and content.startswith(f'<skill_content name="{name}">'):
-                    return derive_title(command.payload.get("raw_input"), session_id=session_id)
-        return derive_title(content, prompt, session_id=session_id)
-    return derive_title(prompt, session_id=session_id)
+        if not isinstance(content, str):
+            return None
+        command = next(
+            (prior for prior in reversed(records[:position]) if prior.type == "command/run"),
+            None,
+        )
+        if command is not None:
+            name = command.payload.get("name")
+            raw = command.payload.get("raw_input")
+            if (
+                isinstance(name, str)
+                and isinstance(raw, str)
+                and content.startswith(f'<skill_content name="{name}">')
+            ):
+                return raw
+        return content
+    return None
+
+
+def _title_from_records(records: Sequence[EventRecord], *, session_id: str) -> str:
+    """从日志派生标题：首条人类消息（技能展开体回取 `command/run.raw_input`）→ prompt → id。"""
+    start = next((record for record in records if record.type == "session/start"), None)
+    prompt = start.payload.get("prompt") if start is not None else None
+    return derive_title(_first_human_message_text(records), prompt, session_id=session_id)
+
+
+def _title_file(log_path: Path) -> Path:
+    return log_path.with_name(log_path.name + TITLE_FILE_SUFFIX)
+
+
+def _stored_title(log_path: Path) -> str | None:
+    """模型总结出来的标题（sidecar）；读不出或为空按没有处理，回落派生标题。"""
+    try:
+        title = _title_file(log_path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return title or None
+
+
+def _store_title(log_path: Path, title: str) -> None:
+    """标题不进日志：另写 `<日志>.title`；写不进去只丢持久化，不影响会话（A③）。"""
+    try:
+        _title_file(log_path).write_text(title, encoding="utf-8")
+    except OSError:
+        return
+
+
+def _clean_generated_title(raw: str) -> str | None:
+    """模型的回答收拾成一行标题：去引号与句末标点，超长按派生标题的同一条上限截断。"""
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not lines:
+        return None
+    text = " ".join(lines[0].split()).strip(_TITLE_WRAPPERS)
+    text = text.rstrip(_TITLE_TRAILERS)
+    if not text:
+        return None
+    if len(text) <= SESSION_TITLE_LIMIT:
+        return text
+    return text[:SESSION_TITLE_LIMIT] + TITLE_ELLIPSIS
 
 
 def _session_entry(
@@ -179,7 +240,7 @@ def _scan_session_index(defaults: AssemblyRequest) -> dict[str, dict[str, object
         turns = sum(1 for record in records if record.type == "turn/start")
         index[session_id] = _session_entry(
             session_id=session_id,
-            title=_title_from_records(records, session_id=session_id),
+            title=_stored_title(path) or _title_from_records(records, session_id=session_id),
             status=SESSION_ENDED,
             workspace=str(start.payload.get("workspace", "")),
             created_at=start.ts,
@@ -273,10 +334,47 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
     return CommandResponse(ok=outcome.ok, text=outcome.text, cursor=handle.last_seq)
 
 
-# 会话内模型选择端点只认这七个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
+# 会话记录里只有 `api_key_env` 的名字，没有密钥。进程环境缺这个名字时按端点回查
+# provider 仓库：provider 引用型会话的 `/model` 与跨重启 resume 都靠它补 token。
+ProviderTokenLookup = Callable[[str, "str | None", "str | None"], "str | None"]
+
+
+def _with_provider_token(
+    environ: Mapping[str, str],
+    *,
+    lookup: ProviderTokenLookup | None,
+    key_env: object,
+    provider: object,
+    base_url: object,
+    model: object,
+) -> Mapping[str, str]:
+    """`api_key_env` 在环境里缺值时，用端点回查到的 token 补进这份环境。"""
+    if lookup is None or not isinstance(key_env, str) or key_env == "":
+        return environ
+    if key_env in environ or not isinstance(provider, str):
+        return environ
+    token = lookup(
+        provider,
+        base_url if isinstance(base_url, str) else None,
+        model if isinstance(model, str) else None,
+    )
+    if not token:
+        return environ
+    return {**environ, key_env: token}
+
+
+# 会话内模型选择端点只认这八个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
 MODEL_SELECTION_KEYS = frozenset(
-    {"provider", "model", "base_url", "api_key_env", "window", "reserve", "fixture"}
+    {"provider", "model", "base_url", "api_key_env", "window", "reserve", "fixture", "vision"}
 )
+
+
+@dataclass(frozen=True)
+class QueuedMessage:
+    """队列里的一条人类消息：正文与附件定位符一起排队，出队时逐字段还原。"""
+
+    content: str
+    attachments: tuple[StoredAttachment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -290,6 +388,7 @@ class ModelSelection:
     window: int
     reserve: int
     fixture: str | None
+    vision: bool
 
 
 @dataclass(frozen=True)
@@ -302,6 +401,22 @@ class PendingSelection:
     window: int
     reserve: int
     fixture: str | None
+    vision: bool
+
+
+@dataclass(frozen=True)
+class HotProviderConfig:
+    """provider 记录在轮边界的样子：与 `/model` 的选择同形，`token` 已换成可用值。
+
+    只由宿主层构造（它才读得到 provider 仓库）；会话层只负责「变了就排进下一轮」。
+    """
+
+    provider: str
+    base_url: str
+    model: str
+    proxy: str
+    token: str
+    vision: bool
 
 
 def _selection_text(body: Mapping[str, object], key: str) -> str | Failure | None:
@@ -371,6 +486,10 @@ def select_model(
     reserve = _selection_window(body, "reserve", current.reserve)
     if isinstance(reserve, Failure):
         return reserve
+    raw_vision = body.get("vision")
+    if raw_vision is not None and not isinstance(raw_vision, bool):
+        return Failure("INVALID_ARGUMENT", "vision 必须是布尔值", EXIT_INVALID_ARGUMENT)
+    vision = current.vision if raw_vision is None else raw_vision
     if window <= reserve:
         return Failure(
             "INVALID_ARGUMENT",
@@ -430,6 +549,17 @@ def select_model(
             )
         endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
 
+    # provider 引用型会话的密钥只在仓库里：进程环境缺 `api_key_env` 时按端点回查一次。
+    if endpoint is not None:
+        environ = _with_provider_token(
+            environ,
+            lookup=state.provider_token_for,
+            key_env=endpoint.api_key_env,
+            provider=provider_name,
+            base_url=endpoint.base_url,
+            model=endpoint.model,
+        )
+
     built = build_provider(
         provider_name,
         base_url=None if endpoint is None else endpoint.base_url,
@@ -440,6 +570,8 @@ def select_model(
         reasoning_effort=current.reasoning_effort,
         fixture=fixture,
         environ=environ,
+        vision=vision,
+        attachment_root=state.attachments.root,
     )
     if isinstance(built, ProviderBuildFailure):
         code = "INVALID_ARGUMENT" if built.kind == "invalid" else "MODEL_UNAVAILABLE"
@@ -453,7 +585,16 @@ def select_model(
         window=window,
         reserve=reserve,
         fixture=fixture,
+        vision=vision,
     )
+    # 显式换到别的 provider / 端点就是脱离 provider 记录：记录之后的改动不再覆盖这次选择。
+    if provider_name != current.provider_name or (
+        current.endpoint is not None
+        and built_endpoint is not None
+        and built_endpoint.base_url != current.endpoint.base_url
+    ):
+        handle.provider_id = None
+        handle.provider_snapshot = None
     return ModelSelection(
         provider=provider_name,
         model=None if built_endpoint is None else built_endpoint.model,
@@ -462,6 +603,7 @@ def select_model(
         window=window,
         reserve=reserve,
         fixture=fixture,
+        vision=vision,
     )
 
 
@@ -536,7 +678,9 @@ class HostSession:
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: SessionStatus = SESSION_IDLE
     stream_ended: bool = False
-    queue: deque[str] = field(default_factory=deque)
+    queue: deque[QueuedMessage] = field(default_factory=deque)
+    # 本会话上传过的附件（id → 元数据）：消息里只接受这些 id（不区分「别处的」与「不存在」）。
+    attachments: dict[str, StoredAttachment] = field(default_factory=dict)
     cancel: asyncio.Event | None = None
     approvals: dict[str, asyncio.Future[bool | None]] = field(default_factory=dict)
     questions: dict[str, asyncio.Future[str | None]] = field(default_factory=dict)
@@ -553,10 +697,23 @@ class HostSession:
     steps: int = 0
     # 首条消息被接受后固定（A③）；`None` 时 `view()` 回落 id 前 8 位。
     title: str | None = None
+    # 模型总结标题：独立 provider 实例（只根会话建），请求不进日志、不占轮次。
+    title_provider: Provider | None = None
+    title_task: asyncio.Task[None] | None = None
+    # 只尝试一次：失败/超时之后保持派生标题，不在每条消息后重试。
+    title_attempted: bool = False
+    # 当前标题是否来自模型总结（`POST /sessions/{id}/title` 的 `generated`）。
+    title_generated: bool = False
     # 已建好、等下一个轮边界装上的模型选择（design §2）；切换不落事件（ADR-0065）。
     pending: PendingSelection | None = None
     # 已校验、等下一个轮边界装上的围栏两条轴（design §2）；同上，切换不落事件（ADR-0067）。
     pending_permission: PermissionAxes | None = None
+    # 本会话引用的 provider 记录：`provider_id` 只活在宿主进程里（日志与视图都没有）。
+    provider_id: str | None = None
+    # 上一次轮边界装上的记录快照；`None` 表示还没对过，下一个轮边界无条件对齐一次。
+    provider_snapshot: HotProviderConfig | None = None
+    # 轮边界热更新：宿主层注入的闭包（读 provider 仓库 → `apply_provider_config`）。
+    reload_provider: Callable[[], None] | None = None
 
     @property
     def last_seq(self) -> int:
@@ -612,6 +769,8 @@ class HostState:
         write_deny_provider: WriteDenyProvider | None = None,
         fixed_workspace: Path | None = None,
         approval_timeout_seconds: float = APPROVAL_TIMEOUT_SECONDS,
+        attachments: AttachmentStore | None = None,
+        provider_token_for: ProviderTokenLookup | None = None,
     ) -> None:
         self.defaults = defaults
         self.allow_danger_full_access = allow_danger_full_access
@@ -622,6 +781,10 @@ class HostState:
         self.fixed_workspace = fixed_workspace
         # 审批门超时的启动期快照；`0` 表示无限等待，不做夹值。
         self.approval_timeout_seconds = approval_timeout_seconds
+        # 附件字节的旁路存储：默认与 provider 凭据同一个配置目录（`MINIHNS_CONFIG_DIR`）。
+        self.attachments = attachments or AttachmentStore(default_root(os.environ))
+        # provider 引用型会话的 token 回查（宿主层注入）：日志里只有环境变量名。
+        self.provider_token_for = provider_token_for
         self.sessions: dict[str, HostSession] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 
@@ -689,6 +852,7 @@ def create_session(
         allow_danger_full_access=state.allow_danger_full_access,
         allow_auto_approval=state.allow_auto_approval,
         write_deny_provider=state.write_deny_provider,
+        attachment_root=state.attachments.root,
     )
     if isinstance(prepared, Failure):
         return prepared
@@ -700,7 +864,79 @@ def create_session(
             started.detail,
             EXIT_INTERNAL_ERROR,
         )
-    return _wire_handle(state, prepared, env, created_at=datetime.now(UTC).isoformat())
+    handle = _wire_handle(state, prepared, env, created_at=datetime.now(UTC).isoformat())
+    # 标题只给根会话：子会话的标题由派发任务派生（M12）。
+    if handle.settings.depth == 0:
+        handle.title_provider = _title_provider(handle.settings, environ)
+    return handle
+
+
+def _title_provider(settings: SessionSettings, environ: Mapping[str, str]) -> Provider | None:
+    """标题请求的 provider：与会话同设置、独立实例（mock 的 fixture 计数不与首轮互抢）。"""
+    endpoint = settings.endpoint
+    built = build_provider(
+        settings.provider_name,
+        base_url=None if endpoint is None else endpoint.base_url,
+        model=None if endpoint is None else endpoint.model,
+        api_key_env=None if endpoint is None else endpoint.api_key_env,
+        proxy=settings.proxy,
+        reasoning_effort=settings.reasoning_effort,
+        fixture=settings.fixture,
+        environ=environ,
+    )
+    if isinstance(built, ProviderBuildFailure):
+        return None
+    return built[0]
+
+
+async def _generate_title(handle: HostSession, content: str) -> None:
+    """用首条消息另发一次模型请求；失败、超时、空文本都保持派生标题，日志一个字不写。"""
+    provider = handle.title_provider
+    if provider is None:
+        return
+    messages = [
+        Message(role="system", content=TITLE_SYSTEM_PROMPT),
+        Message(role="user", content=content),
+    ]
+    try:
+        generated = await asyncio.wait_for(
+            provider.generate(messages, [], asyncio.Event()),
+            timeout=TITLE_TIMEOUT_SECONDS,
+        )
+    except Exception:
+        # 标题是锦上添花：超时与适配器的意外异常都回落派生标题，不把会话拖垮。
+        return
+    if isinstance(generated, ProviderFailure):
+        return
+    title = _clean_generated_title(generated.content)
+    if title is None:
+        return
+    handle.title = title
+    handle.title_generated = True
+    _store_title(handle.log.path, title)
+
+
+def _start_title(handle: HostSession) -> None:
+    """首条人类消息已在日志里才起任务；只试一次，之后的调用只等已起的那个。"""
+    if handle.title_attempted or handle.title_task is not None or handle.title_provider is None:
+        return
+    records = read_events(handle.log.path)
+    if isinstance(records, LogReadFailure):
+        return
+    content = _first_human_message_text(records)
+    if content is None:
+        return
+    handle.title_attempted = True
+    handle.title_task = asyncio.create_task(_generate_title(handle, content))
+
+
+async def request_title(handle: HostSession, *, timeout: float = TITLE_WAIT_SECONDS) -> None:
+    """壳在首条消息之后调用：按需启动并等待标题请求（超时只放弃等待，不取消任务）。"""
+    _start_title(handle)
+    task = handle.title_task
+    if task is None:
+        return
+    await asyncio.wait({task}, timeout=timeout)
 
 
 class HostApprovalGate:
@@ -818,7 +1054,11 @@ def expand_skill_command(
 
 
 def submit_message(
-    handle: HostSession, content: str, *, title: str | None = None
+    handle: HostSession,
+    content: str,
+    *,
+    title: str | None = None,
+    attachments: Sequence[StoredAttachment] = (),
 ) -> MessageAccepted | Failure:
     """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。"""
     if handle.status == SESSION_ENDED:
@@ -826,10 +1066,10 @@ def submit_message(
     if handle.status == SESSION_RUNNING:
         if handle.queue:
             return Failure("SESSION_BUSY", "会话的待跑队列已满", EXIT_INVALID_ARGUMENT)
-        handle.queue.append(content)
+        handle.queue.append(QueuedMessage(content=content, attachments=tuple(attachments)))
         _adopt_title(handle, content, title)
         return MessageAccepted(turn_id=None, queued=True)
-    turn_id = _begin_turn(handle, content)
+    turn_id = _begin_turn(handle, content, attachments=tuple(attachments))
     _adopt_title(handle, content, title)
     return MessageAccepted(turn_id=turn_id, queued=False)
 
@@ -860,6 +1100,7 @@ def _apply_pending(handle: HostSession) -> None:
             window=pending.window,
             reserve=pending.reserve,
             fixture=pending.fixture,
+            vision=pending.vision,
         )
         env = replace(env, provider=pending.provider, settings=settings)
     if permission is not None:
@@ -869,18 +1110,72 @@ def _apply_pending(handle: HostSession) -> None:
     handle.settings = settings
 
 
+def apply_provider_config(
+    handle: HostSession,
+    record: HotProviderConfig,
+    *,
+    environ: Mapping[str, str],
+    attachment_root: Path | None,
+) -> None:
+    """记录变了就排一个「下一轮生效」的替换；没变什么都不做（不落事件）。
+
+    与 `select_model` 共用 `build_provider`：把「解析后的选择」建成 `Provider` 只有这一处。
+    失败只保留上一轮的选择——记录坏了不该把正在用的会话打断。
+    """
+    if handle.provider_snapshot == record:
+        return
+    current = handle.settings
+    endpoint = current.endpoint
+    if endpoint is None or record.provider != current.provider_name:
+        return
+    key_env = endpoint.api_key_env
+    built = build_provider(
+        record.provider,
+        base_url=record.base_url,
+        model=record.model,
+        api_key_env=key_env,
+        # 记录里空串表示「没有代理」：装配层的约定是 `None`，别把空串当代理送进校验。
+        proxy=record.proxy or None,
+        reasoning_effort=current.reasoning_effort,
+        fixture=None,
+        environ={**environ, key_env: record.token},
+        vision=record.vision,
+        attachment_root=attachment_root,
+    )
+    if isinstance(built, ProviderBuildFailure):
+        return
+    provider, new_endpoint = built
+    handle.pending = PendingSelection(
+        provider=provider,
+        provider_name=record.provider,
+        endpoint=new_endpoint,
+        window=current.window,
+        reserve=current.reserve,
+        fixture=None,
+        vision=record.vision,
+    )
+    handle.provider_snapshot = record
+
+
 def _begin_turn(
     handle: HostSession,
     content: str | None,
     goal_round: GoalRound | None = None,
+    *,
+    attachments: Sequence[StoredAttachment] = (),
 ) -> str:
+    # 轮边界先对齐 provider 记录，再装上待生效的替换：正在跑的那一轮握着旧 `env`，不受影响。
+    if handle.reload_provider is not None:
+        handle.reload_provider()
     _apply_pending(handle)
     handle.turns += 1
     turn_id = f"s{handle.turns}"
     handle.status = SESSION_RUNNING
     cancel = asyncio.Event()
     handle.cancel = cancel
-    handle.task = asyncio.create_task(_run_turn(handle, turn_id, content, cancel, goal_round))
+    handle.task = asyncio.create_task(
+        _run_turn(handle, turn_id, content, cancel, goal_round, attachments)
+    )
     return turn_id
 
 
@@ -890,6 +1185,7 @@ async def _run_turn(
     content: str | None,
     cancel: asyncio.Event,
     goal_round: GoalRound | None = None,
+    attachments: Sequence[StoredAttachment] = (),
 ) -> None:
     failed = False
     decision = None
@@ -900,6 +1196,9 @@ async def _run_turn(
             first_step_index=handle.steps + 1,
             cancel=cancel,
             user_message=None if goal_round is not None else content,
+            user_attachments=()
+            if goal_round is not None
+            else tuple(item.payload() for item in attachments),
             goal_round=goal_round,
         )
         handle.steps += turn.steps
@@ -932,7 +1231,8 @@ async def _run_turn(
                 handle.queue.clear()
             elif handle.queue:
                 # 人话优先：DSH 的 `competingQueued` 让自动轮次让位（design D13）。
-                _begin_turn(handle, handle.queue.popleft())
+                queued = handle.queue.popleft()
+                _begin_turn(handle, queued.content, attachments=queued.attachments)
             elif decision is not None and decision.kind == "continue":
                 assert decision.goal is not None
                 _begin_turn(
@@ -997,6 +1297,7 @@ _RESUME_SETTING_FIELDS = (
     "approval",
     "reasoning_effort",
     "os_write_deny",
+    "vision",
 )
 
 
@@ -1079,6 +1380,7 @@ def _reassemble_session(
             "window",
             "reserve",
             "fixture",
+            "vision",
         ):
             value = last_request.payload.get(key)
             if value is not None:
@@ -1097,6 +1399,18 @@ def _reassemble_session(
             value = last_turn.payload.get(key)
             if value is not None:
                 restored[key] = value
+    # 视觉能力的回落顺序是「最后一条 model/request → session/start → false」：
+    # 旧日志两处都缺键时按关处理，不借重启进程的配置文件。
+    restored.setdefault("vision", False)
+    # provider 引用型会话的密钥只在仓库里：重启后进程环境没有这个名字，按记录里的端点回查。
+    environ = _with_provider_token(
+        environ,
+        lookup=state.provider_token_for,
+        key_env=restored.get("api_key_env"),
+        provider=restored.get("provider"),
+        base_url=restored.get("base_url"),
+        model=restored.get("model"),
+    )
     prepared = assemble(
         replace(state.defaults, resume=session_id, workspace=workspace, **restored),
         environ,
@@ -1104,6 +1418,7 @@ def _reassemble_session(
         allow_danger_full_access=state.allow_danger_full_access,
         allow_auto_approval=state.allow_auto_approval,
         write_deny_provider=state.write_deny_provider,
+        attachment_root=state.attachments.root,
     )
     if isinstance(prepared, Failure):
         return prepared
@@ -1111,8 +1426,39 @@ def _reassemble_session(
     # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
     handle.turns = sum(1 for record in records if record.type == "turn/start")
     handle.steps = sum(1 for record in records if record.type == "step/start")
-    handle.title = _title_from_records(records, session_id=session_id)
+    _seed_attachments(handle, records)
+    handle.title = _stored_title(handle.log.path) or _title_from_records(
+        records, session_id=session_id
+    )
     return handle
+
+
+def _seed_attachments(handle: HostSession, records: Sequence[EventRecord]) -> None:
+    """跨重启恢复「本会话上传过的附件」：日志里出现过的定位符重新登记，旧记录缺键就跳过。"""
+    for record in records:
+        if record.type != "user/message":
+            continue
+        raw = record.payload.get("attachments")
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            attachment_id = item.get("id")
+            name = item.get("name")
+            mime = item.get("mime")
+            size = item.get("bytes")
+            if (
+                isinstance(attachment_id, str)
+                and isinstance(name, str)
+                and isinstance(mime, str)
+                and isinstance(size, int)
+                and not isinstance(size, bool)
+            ):
+                handle.attachments.setdefault(
+                    attachment_id,
+                    StoredAttachment(id=attachment_id, name=name, mime=mime, bytes=size),
+                )
 
 
 async def shutdown(state: HostState) -> None:
@@ -1131,6 +1477,12 @@ async def shutdown(state: HostState) -> None:
     tasks = [handle.task for handle in handles if handle.task is not None]
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
+    # 标题请求不写日志，退出时直接取消：不必等网络超时把进程拖住。
+    title_tasks = [handle.title_task for handle in handles if handle.title_task is not None]
+    for task in title_tasks:
+        task.cancel()
+    if title_tasks:
+        await asyncio.gather(*title_tasks, return_exceptions=True)
     for handle in handles:
         if handle.status == SESSION_RUNNING:
             # 轮没有在取消后收尾（极端情况）：不让它留成半条，直接补 `session/end`。

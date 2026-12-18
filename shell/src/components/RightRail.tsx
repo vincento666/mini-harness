@@ -44,6 +44,8 @@ export default function RightRail() {
   const selectTool = useAppStore((state) => state.selectTool);
   const activeFile = useAppStore((state) => state.activeFile);
   const activeArtifact = useAppStore((state) => state.activeArtifact);
+  /** 会话激活时开关在会话标题栏里；门户（无会话）才由右栏自己给悬浮开关。 */
+  const inSession = useAppStore((state) => state.currentSessionId !== null);
 
   const goal = useMemo(() => deriveGoal(projection.records), [projection.records]);
   const cards = useMemo(() => toolCards(projection.records), [projection.records]);
@@ -54,18 +56,21 @@ export default function RightRail() {
     <aside
       data-testid="right-rail"
       data-collapsed={!open}
-      className={`flex shrink-0 flex-col border-l border-neutral-800 bg-neutral-950 p-2 ${
+      style={open ? { width: "var(--rail-width, 320px)" } : undefined}
+      className={
         open
-          ? "w-80 max-[999px]:absolute max-[999px]:inset-y-0 max-[999px]:right-0 max-[999px]:z-30 max-[999px]:shadow-xl"
-          : "w-10"
-      }`}
+          ? "flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-line bg-surface p-2 shadow-panel max-[999px]:fixed max-[999px]:inset-y-0 max-[999px]:right-0 max-[999px]:z-drawer"
+          : "fixed right-2 top-10 z-local flex shrink-0 flex-col"
+      }
     >
-      <IconButton
-        testId="right-rail-toggle"
-        label={open ? "收起右栏" : "展开右栏"}
-        icon="panel-right"
-        onClick={() => toggleRightRail()}
-      />
+      {inSession ? null : (
+        <IconButton
+          testId="right-rail-toggle"
+          label={open ? "收起右栏" : "展开右栏"}
+          icon="panel-right"
+          onClick={() => toggleRightRail()}
+        />
+      )}
       {open ? (
         <>
           {goal === null ? null : <GoalSummary goal={goal} />}
@@ -78,7 +83,7 @@ export default function RightRail() {
                 aria-selected={tab === item}
                 onClick={() => setRightRailTab(item)}
                 className={`rounded px-2 py-0.5 text-xs ${
-                  tab === item ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+                  tab === item ? "bg-neutral-800 text-fg" : "text-neutral-500"
                 }`}
               >
                 {TAB_LABELS[item]}
@@ -128,7 +133,7 @@ export default function RightRail() {
                         data-testid={`tool-tab-${item}`}
                         aria-selected={detailTab === item}
                         className={`rounded px-2 py-0.5 text-xs ${
-                          detailTab === item ? "bg-neutral-800 text-neutral-100" : "text-neutral-500"
+                          detailTab === item ? "bg-neutral-800 text-fg" : "text-neutral-500"
                         }`}
                         onClick={() => setDetailTab(item)}
                       >

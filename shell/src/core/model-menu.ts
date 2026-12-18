@@ -1,4 +1,6 @@
-/** 模型选择菜单：只有设置里的档案是候选；内置 provider 不作为候选（web-shell §6.1）。 */
+/** 模型选择菜单：设置里的档案与宿主侧 provider 都是候选；内置 provider 不作为候选（web-shell §6.1）。 */
+import { providerVision } from "./provider-presets";
+
 export interface ModelMenuProfile {
   name: string;
   provider: string;
@@ -7,6 +9,19 @@ export interface ModelMenuProfile {
   api_key_env: string;
   window?: number;
   reserve?: number;
+}
+
+/** 宿主侧 provider（`GET /providers` 的公开视图）：token 只在宿主里，壳侧不持有。 */
+export interface HostProvider {
+  id: string;
+  mode: "preset" | "custom";
+  preset: string;
+  provider: string;
+  base_url: string;
+  model: string;
+  has_token: boolean;
+  default: boolean;
+  vision?: boolean;
 }
 
 export interface ModelOption {
@@ -35,4 +50,27 @@ export function modelOptions(profiles: readonly ModelMenuProfile[]): ModelOption
     detail: profile.model === "" ? profile.provider : `${profile.provider}/${profile.model}`,
     body: profileBody(profile),
   }));
+}
+
+/**
+ * 宿主侧 provider 的候选：设置里加过的服务要能在会话里直接切（UAT-B13）。
+ *
+ * 端点与模型照记录填，**不带 `api_key_env`**：token 只在宿主里，壳侧拿不到环境变量名；
+ * 同 provider 的切换沿用会话当前的密钥槽。跨 provider 的密钥注入需要宿主在
+ * `/sessions/{id}/model` 接 `provider_id`，那颗缺口由变更文档记着，不在壳侧伪造。
+ */
+export function providerOptions(providers: readonly HostProvider[]): ModelOption[] {
+  return providers.map((provider) => {
+    const body: Record<string, unknown> = { provider: provider.provider };
+    if (provider.model !== "") body.model = provider.model;
+    if (provider.base_url !== "") body.base_url = provider.base_url;
+    // 视觉随选择一起切：不带它，宿主会沿用会话上一个模型的 `vision`（图片被静默降级）。
+    body.vision = providerVision(provider, undefined);
+    return {
+      key: `provider:${provider.id}`,
+      label: provider.mode === "preset" ? provider.preset : provider.provider,
+      detail: `${provider.provider}/${provider.model}`,
+      body,
+    };
+  });
 }
