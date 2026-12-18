@@ -93,6 +93,17 @@ async def dispatch_tool_call(
             )
         )
 
+    if definition.requires_network and not context.network_access:
+        # 联网权限关闭：网络类工具在派发前拒绝，不执行、不重试，也不走审批。
+        return finished(
+            DispatchOutcome(
+                ToolResult(
+                    outcome="NETWORK_DISABLED",
+                    content="无法联网：当前会话已关闭联网权限",
+                )
+            )
+        )
+
     mutates = definition.mutates and args.mutates()
     if (
         context.plan_active

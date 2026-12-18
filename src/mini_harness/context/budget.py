@@ -11,7 +11,7 @@ import json
 from collections.abc import Sequence
 from decimal import ROUND_FLOOR, Decimal
 
-from mini_harness.events.fold import PURPOSE_COMPACTION, Message, shadowed_seqs
+from mini_harness.events.fold import PURPOSE_COMPACTION, Attachment, Message, shadowed_seqs
 from mini_harness.events.record import EventRecord
 
 # 触发线公式里的 headroom：照 DSH `dsh-compaction-basic` 的 `headroomTokens ?? 65536`。
@@ -19,6 +19,9 @@ CONTEXT_HEADROOM_TOKENS = 65536
 
 # 估算的换算：四个字符算一个 token，逐条向上取整再相加。
 CHARS_PER_TOKEN = 4
+
+# 每个图片附件的估算常量（P7 人裁）：真实计费按像素，这里只保证「图片不是 0」。
+IMAGE_TOKEN_ESTIMATE = 1024
 
 # 触发线公式里的窗口比例：`W * 0.8`。
 TRIGGER_RATIO_NUMERATOR = 4
@@ -93,13 +96,26 @@ def _tool_calls_chars(tool_calls: object) -> int:
     return len(json.dumps(tool_calls, ensure_ascii=False))
 
 
+def _attachment_tokens(attachments: Sequence[Attachment]) -> int:
+    """附件的估算：图片按常量，文本按字节长度除以 4 向上取整；不随正文一起摊。"""
+    total = 0
+    for attachment in attachments:
+        if attachment.mime.startswith("image/"):
+            total += IMAGE_TOKEN_ESTIMATE
+        else:
+            total += _tokens(attachment.bytes)
+    return total
+
+
 def estimate_tokens(messages: Sequence[Message]) -> int:
     """逐条估算：`content` 加 `tool_calls` 的 JSON 文本长度，除以 4 向上取整，再相加。
 
     上下文里最贵的常是模型请求的 `write` 参数——只算 `content` 会把它算成 0。
+    附件按 `_attachment_tokens` 另计：只发图片、正文很短的消息也要能触发压缩。
     """
     return sum(
         _tokens(len(message.content) + _tool_calls_chars(message.tool_calls))
+        + _attachment_tokens(message.attachments)
         for message in messages
     )
 
