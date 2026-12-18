@@ -288,3 +288,89 @@ class TestFailures:
         assert task.paused_reason is None
 
 
+class TestPersistence:
+    async def test_last_slot_survives_restart(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        runner = FakeRunner()
+        scheduler = scheduler_with(tmp_path, clock, runner)
+        task = task_at(clock)
+        scheduler.add(task)
+        await scheduler.tick()
+        await scheduler.wait_idle()
+        # 重启：同一文件、同一时刻，不再跑一次。
+        clock.moment += timedelta(seconds=5)
+        restarted = Scheduler(
+            store=ScheduleStore(tmp_path / "schedules.json"), runner=runner, clock=clock
+        )
+        await restarted.tick()
+        await restarted.wait_idle()
+        assert runner.calls == 1
+        assert restarted.tasks[0].last_run is not None
+        assert restarted.tasks[0].last_run.result == "success"
+
+
+class TestDst:
+    async def test_fall_back_does_not_double_run(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-11-01T05:30:30+00:00")
+        runner = FakeRunner()
+        scheduler = scheduler_with(tmp_path, clock, runner)
+        task = task_at(
+            clock,
+            expression="30 1 * * *",
+            timezone_name="America/New_York",
+            last_slot="2026-11-01T04:00:00+00:00",
+        )
+        scheduler.add(task)
+        await scheduler.tick()
+        await scheduler.wait_idle()
+        assert runner.calls == 1
+        # 回拨后同一个墙钟 01:30 再出现一次：不重跑，下一次是次日 06:30Z。
+        clock.moment = datetime.fromisoformat("2026-11-01T06:30:30+00:00")
+        await scheduler.tick()
+        await scheduler.wait_idle()
+        assert runner.calls == 1
+        assert scheduler.next_run_at(task) == "2026-11-02T06:30:00+00:00"
+
+
+class TestCancel:
+    async def test_cancelled_run_records_nothing(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        blocker = asyncio.Event()
+        scheduler = scheduler_with(tmp_path, clock, FakeRunner(block=blocker))
+        task = task_at(clock)
+        scheduler.add(task)
+        await scheduler.tick()
+        await asyncio.sleep(0)
+        inflight = scheduler._inflight
+        assert inflight is not None
+        inflight.cancel()
+        await asyncio.gather(inflight, return_exceptions=True)
+        assert task.last_run is None
+
+
+class TestLoop:
+    async def test_poll_survives_a_failing_tick(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        scheduler = Scheduler(
+            store=ScheduleStore(tmp_path / "schedules.json"),
+            runner=FakeRunner(),
+            clock=clock,
+            tick_seconds=0.01,
+        )
+        done = asyncio.Event()
+        calls = 0
+
+        async def flaky(now: datetime | None = None) -> tuple[ScheduledTask, ...]:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ValueError("boom")
+            done.set()
+            await asyncio.sleep(3600)
+            return ()
+
+        scheduler.tick = flaky  # type: ignore[method-assign]
+        await scheduler.start()
+        await asyncio.wait_for(done.wait(), timeout=2)
+        await scheduler.stop()
+        assert calls >= 2

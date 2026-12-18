@@ -1,12 +1,14 @@
-"""调度运行时：到期判定与「错过只补一次」。
+"""调度运行时：到期判定、一次只跑一个、跳过与连续失败暂停。
 
-`last_slot` 是**已消费的最近计划时刻**，用来判断「错过了没有」；`last_run` 是最近一次的
-结果。`last_slot` 与 `now` 之间无论隔了几个计划时刻，都只跑**一次**，跑完把 `last_slot`
-推进到当前（`docs/adr/0071-scheduled-tasks-run-in-host.md`）。
+三个状态都落在任务定义上（同一条 JSON 记录）：`last_slot` 是**已消费的最近计划时刻**，
+用来判断「错过了没有」；`last_run` 是最近一次的结果（成功 / 失败 / 跳过）；连续失败达到
+阈值就 `enabled=False` 并写 `paused_reason`。
+
+补跑规则：`last_slot` 与 `now` 之间无论隔了几个计划时刻，都只跑**一次**，跑完把
+`last_slot` 设成 `now`（`docs/adr/0071-scheduled-tasks-run-in-host.md`）。
 
 并发规则：同一时刻只允许一个任务在跑。到期时若已有任务在跑，本次记一条 `skipped`
-（`previous_run_running` / `another_task_running`），不排队、不并发。连续失败达到阈值就
-`enabled=False` 并写 `paused_reason`。
+（`previous_run_running` / `another_task_running`），不排队、不并发。
 
 时钟与执行器都从构造参数注入：判据用假时钟推进，不真等；运行时自己不认识会话。
 """
@@ -14,6 +16,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -33,8 +36,10 @@ from mini_harness.schedule.model import (
 )
 from mini_harness.schedule.store import ScheduleStore
 
+# 轮询间隔：20 秒。它不是精度承诺（判定看墙钟），只是「多久看一次表」。
 # 连续失败到这个数就自动暂停并留下原因；改任务或手动启停才清零。
 MAX_CONSECUTIVE_FAILURES = 3
+TICK_SECONDS = 20.0
 SKIP_SAME_TASK = "previous_run_running"
 SKIP_OTHER_TASK = "another_task_running"
 
@@ -70,17 +75,20 @@ class Scheduler:
         store: ScheduleStore,
         runner: Runner,
         clock: Clock,
+        tick_seconds: float = TICK_SECONDS,
         max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
     ) -> None:
         self._store = store
         self._runner = runner
         self._clock = clock
+        self._tick_seconds = tick_seconds
         self._max_failures = max_consecutive_failures
         tasks, error = store.load()
         self._tasks: list[ScheduledTask] = list(tasks)
         self.load_error = error
         self._inflight: asyncio.Task[None] | None = None
         self._busy_id: str | None = None
+        self._loop: asyncio.Task[None] | None = None
 
     @property
     def tasks(self) -> tuple[ScheduledTask, ...]:
@@ -144,9 +152,35 @@ class Scheduler:
         return tuple(touched)
 
     async def wait_idle(self) -> None:
-        """等当前在跑的任务收尾（测试与优雅停机用）。"""
+        """等当前在跑的任务收尾（测试与优雅停机用；调度循环仍在跑）。"""
         while self._inflight is not None:
             await asyncio.shield(self._inflight)
+
+    async def start(self) -> None:
+        """启动后台循环；已在跑就什么也不做。"""
+        if self._loop is not None:
+            return
+        self._loop = asyncio.create_task(self._poll())
+
+    async def stop(self) -> None:
+        """停循环并等在跑的任务收尾：停机不留下半条结果。"""
+        loop, self._loop = self._loop, None
+        if loop is not None:
+            loop.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await loop
+        await self.wait_idle()
+
+    async def _poll(self) -> None:
+        while True:
+            try:
+                await self.tick()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # 一次 tick 的意外不能杀死循环：下一轮照常看表（失败会落到任务的 last_run 上）。
+                pass
+            await asyncio.sleep(self._tick_seconds)
 
     def _is_due(self, task: ScheduledTask, moment: datetime) -> bool:
         if task.last_slot is None:
