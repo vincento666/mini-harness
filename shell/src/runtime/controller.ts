@@ -30,6 +30,9 @@ import type {
   ProviderList,
   ProviderModelsResponse,
   ProviderSaveResponse,
+  ScheduleDraft,
+  ScheduleList,
+  ScheduleTask,
   SendMessageResponse,
   SessionEntry,
   SessionList,
@@ -522,4 +525,33 @@ export function watchSessions(run: () => void, intervalMs = 5000): () => void {
     if (!document.hidden) run();
   }, intervalMs);
   return () => window.clearInterval(timer);
+}
+
+export async function listSchedules(): Promise<ScheduleTask[]> {
+  const body = await requestJson<ScheduleList>("/schedules");
+  return Array.isArray(body.schedules) ? body.schedules : [];
+}
+
+export function createSchedule(draft: ScheduleDraft): Promise<ScheduleTask> {
+  return requestJson<ScheduleTask>("/schedules", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(draft),
+  });
+}
+
+export function patchSchedule(
+  id: string,
+  patch: Partial<ScheduleDraft> & { enabled?: boolean },
+): Promise<ScheduleTask> {
+  return requestJson<ScheduleTask>(`/schedules/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteSchedule(id: string): Promise<void> {
+  const response = await request(`/schedules/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) throw await responseError(response);
 }
