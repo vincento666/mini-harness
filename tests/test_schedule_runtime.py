@@ -10,10 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-
 from mini_harness.schedule.runtime import (
-    SKIP_OTHER_TASK,
-    SKIP_SAME_TASK,
     RunResult,
     Scheduler,
     build_task,
