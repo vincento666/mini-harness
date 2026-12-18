@@ -22,6 +22,6 @@
 
 ## 结论
 
-- **PASS 7 场（U1 为模拟旧宿主、U2–U5、U7–U9）**，**BLOCKED 1 场（U6）**。
+- **PASS 8 场（U1 为模拟旧宿主 + U2–U5 + U7–U9）**，**BLOCKED 1 场（U6）**。
 - 无 FAIL、无 PASS WITH FINDINGS。
 - U6 不能以 U8 的 mock 触发冒充；真实端点通过前，`tasks.md` 7.1 保持未勾、本 change 不满足归档条件。
