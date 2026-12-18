@@ -46,6 +46,10 @@ import {
   requestSwitchModel,
   requestSwitchPermission,
   requestUploadAttachment,
+  createSchedule as createScheduleRequest,
+  deleteSchedule as deleteScheduleRequest,
+  listSchedules,
+  patchSchedule as patchScheduleRequest,
   saveProvider as saveProviderRequest,
   setProviderDefault,
   type SwitchModelResponse,
@@ -70,6 +74,8 @@ import type {
   ProviderInput,
   ProviderModelsResponse,
   ProviderView,
+  ScheduleDraft,
+  ScheduleTask,
   SessionEntry,
   SkillView,
 } from "../runtime/types";
@@ -230,6 +236,19 @@ interface AppState {
   skills: SkillView[];
   skillsLoading: boolean;
   skillsError: string | null;
+  /** 定时任务：只在打开面板时拉（能力键缺失时入口都不显示）。 */
+  schedules: ScheduleTask[];
+  schedulesError: string | null;
+  schedulesOpen: boolean;
+  openSchedules: () => void;
+  closeSchedules: () => void;
+  loadSchedules: () => Promise<void>;
+  createSchedule: (draft: ScheduleDraft) => Promise<boolean>;
+  patchSchedule: (
+    id: string,
+    patch: Partial<ScheduleDraft> & { enabled?: boolean },
+  ) => Promise<boolean>;
+  removeSchedule: (id: string) => Promise<boolean>;
   currentSessionId: string | null;
   createError: string | null;
   projection: ProjectionState;
@@ -571,6 +590,9 @@ export const useAppStore = create<AppState>((set, get) => {
   skills: [],
   skillsLoading: false,
   skillsError: null,
+  schedules: [],
+  schedulesError: null,
+  schedulesOpen: false,
   currentSessionId: null,
   createError: null,
   projection: initialProjection,
@@ -733,6 +755,85 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       // 开关失败保留原状态：只有错误文本变，行不改。
       set({ skillsError: messageOf(error) });
+      return false;
+    }
+  },
+
+  openSchedules() {
+    // 拉取由面板挂载时的 effect 负责：打开一次只发一次 GET，不在入口预取。
+    set({ schedulesOpen: true });
+  },
+
+  closeSchedules() {
+    set({ schedulesOpen: false });
+  },
+
+  async loadSchedules() {
+    try {
+      const schedules = await listSchedules();
+      set({ schedules, schedulesError: null });
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      // 刷新失败不清空已渲染列表，只在面板顶部提示（与 /sessions 同一口径）。
+      set({ schedulesError: messageOf(error) });
+    }
+  },
+
+  async createSchedule(draft) {
+    try {
+      const created = await createScheduleRequest(draft);
+      set({ schedules: [...get().schedules, created], schedulesError: null });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ schedulesError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async patchSchedule(id, patch) {
+    try {
+      const updated = await patchScheduleRequest(id, patch);
+      // 只替换这一行：不重拉整表，切走再切回也只有一个在途请求的语义由调用方保证。
+      set({
+        schedules: get().schedules.map((task) => (task.id === id ? updated : task)),
+        schedulesError: null,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ schedulesError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async removeSchedule(id) {
+    try {
+      await deleteScheduleRequest(id);
+      set({
+        schedules: get().schedules.filter((task) => task.id !== id),
+        schedulesError: null,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ schedulesError: messageOf(error) });
       return false;
     }
   },
