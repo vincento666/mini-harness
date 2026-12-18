@@ -116,6 +116,48 @@ def test_the_switch_echoes_the_resolved_axes(tmp_path: Path) -> None:
         _stop(process)
 
 
+def test_network_access_travels_from_the_request_into_session_start(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    client, process = _start(tmp_path)
+    try:
+        session_id = _create_session(
+            client, workspace, _mock_fixture(tmp_path), network_access=False
+        )
+        start = next(
+            entry["payload"]
+            for entry in _entries(tmp_path / "sessions" / f"{session_id}.jsonl")
+            if entry["type"] == "session/start"
+        )
+        assert start["network_access"] is False
+    finally:
+        client.close()
+        _stop(process)
+
+
+def test_network_access_must_be_a_boolean(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    client, process = _start(tmp_path)
+    try:
+        response = client.post(
+            "/sessions",
+            headers=_headers(),
+            json={
+                "workspace": str(workspace),
+                "provider": "mock",
+                "fixture": str(_mock_fixture(tmp_path)),
+                "network_access": "no",
+            },
+        )
+        assert response.status_code == 400, response.text
+        assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
+        assert "network_access" in response.json()["error"]["detail"]
+    finally:
+        client.close()
+        _stop(process)
+
+
 def test_the_permission_route_has_no_get(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()

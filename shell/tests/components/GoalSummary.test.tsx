@@ -45,6 +45,6 @@ describe("Goal components", () => {
 
   it("轮次分隔线格式", () => {
     render(<TurnRoundDivider round={4} cap={8} />);
-    expect(screen.getByTestId("turn-round-divider")).toHaveTextContent("[轮 4/8]");
+    expect(screen.getByTestId("turn-round-divider")).toHaveTextContent("[目标轮 4/8]");
   });
 });
