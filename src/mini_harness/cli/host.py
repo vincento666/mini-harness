@@ -65,6 +65,7 @@ from mini_harness.session.host import (
     MAX_SESSIONS,
     QUEUE_DEPTH,
     SESSION_ENDED,
+    HostSession,
     HostState,
     cancel_session,
     close_session,
@@ -1120,7 +1121,7 @@ class HostServer:
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         if not isinstance(body, dict):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
-        selected = select_model(self._state, handle, body, os.environ)
+        selected = select_model(self._state, handle, body, _switch_environ(handle, body))
         if isinstance(selected, Failure):
             return _failure_response(selected)
         return web.json_response(
@@ -1531,6 +1532,27 @@ def _bind_provider(
     if record.proxy != "":
         resolved["proxy"] = record.proxy
     return resolved, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
+
+
+def _switch_environ(handle: HostSession, body: Mapping[str, object]) -> Mapping[str, str]:
+    """会话内切换的凭据环境：进程环境 + 装配这个会话时注入的凭据。
+
+    `MINIHNS_PROVIDER_TOKEN` 是「本会话当前端点」的凭据槽，值只在建会话时注入过，
+    `os.environ` 里没有；不沿用就会在切换时报「未设置或为空」。目标 `base_url` 换成
+    另一个端点时不借这个槽，免得把本端点的 token 发到别的端点（跨记录切换需要
+    `/model` 接 `provider_id`，那是另一个缺口）。
+    """
+    endpoint = handle.settings.endpoint
+    target = body.get("base_url")
+    if (
+        handle.provider_env
+        and endpoint is not None
+        and isinstance(target, str)
+        and target != endpoint.base_url
+        and "api_key_env" not in body
+    ):
+        return os.environ
+    return {**os.environ, **handle.provider_env}
 
 
 def _report_failure(code: str, detail: str, exit_code: int) -> int:

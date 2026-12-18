@@ -284,6 +284,67 @@ def test_session_references_stored_provider_without_raw_token(
     assert SECRET not in log
 
 
+def test_session_switches_model_with_the_stored_provider_token(
+    client: httpx.Client, stub_models: str, host: SimpleNamespace
+) -> None:
+    """provider 记录建的会话切模型：沿用建会话时注入的 token，不要求进程环境里有它。"""
+    provider = _custom(client, stub_models, model="m1")
+    workspace = host.root / "switch-ws"
+    workspace.mkdir()
+    created = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={"provider_id": provider["id"], "workspace": str(workspace), "approval": "auto"},
+    )
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    try:
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={"provider": "openai", "model": "m2", "base_url": stub_models},
+        )
+
+        assert switched.status_code == 200, switched.text
+        assert switched.json()["selection"]["model"] == "m2"
+        assert switched.json()["selection"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
+        assert SECRET not in switched.text
+    finally:
+        client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_switching_to_another_base_url_does_not_borrow_the_stored_token(
+    client: httpx.Client, stub_models: str, host: SimpleNamespace
+) -> None:
+    """跨端点切换不借本会话的 token：只给了新 base_url 时按缺密钥拒绝，不发出去。"""
+    provider = _custom(client, stub_models, model="m1")
+    workspace = host.root / "borrow-ws"
+    workspace.mkdir()
+    created = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={"provider_id": provider["id"], "workspace": str(workspace), "approval": "auto"},
+    )
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    try:
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={
+                "provider": "openai",
+                "model": "m2",
+                "base_url": "http://127.0.0.1:9/other/v1",
+            },
+        )
+
+        assert switched.status_code == 400, switched.text
+        assert switched.json()["error"]["code"] == "MODEL_UNAVAILABLE"
+        assert SECRET not in switched.text
+    finally:
+        client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
 def test_session_rejects_provider_conflicts_and_unknown_id(client: httpx.Client) -> None:
     conflict = client.post(
         "/sessions",
