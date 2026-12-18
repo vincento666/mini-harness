@@ -549,7 +549,8 @@ a {
 
 .profile-wrap {
   position: relative;
-  z-index: 70;
+  /* 只在本层之上；模态浮窗（z-dialog）必须盖住它，不能反过来。 */
+  z-index: var(--z-popover);
 }
 
 .profile {
@@ -593,7 +594,7 @@ a {
   left: 0;
   right: 0;
   bottom: calc(100% + 6px);
-  z-index: 55;
+  z-index: var(--z-popover);
   padding: 4px;
   border-radius: 16px;
   background: var(--menu-fill);

@@ -1,5 +1,6 @@
 /** 居中浮窗：遮罩 + 卡片、Esc / 遮罩 / 关闭按钮关闭、打开时焦点进卡片。 */
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import IconButton from "./IconButton";
 
 interface DialogProps {
@@ -44,10 +45,10 @@ export default function Dialog({
     };
   }, []);
 
-  return (
+  return createPortal(
     <div
       data-testid="dialog-scrim"
-      className="fixed inset-0 z-dialog flex items-center justify-center bg-black/50 backdrop-blur-md"
+      className="fixed inset-0 z-dialog flex items-center justify-center bg-bg-base"
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;
         // 阻止指针默认把焦点移到 body，让卸载清理能把焦点还原给打开前触发器。
@@ -104,6 +105,7 @@ export default function Dialog({
           ) : null}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

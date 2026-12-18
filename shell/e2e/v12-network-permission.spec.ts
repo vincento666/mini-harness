@@ -71,8 +71,8 @@ test("设置·审批与沙箱：联网权限是胶囊开关，关闭提示工具
   await page.screenshot({ path: `${OUT}/network-permission-off-1440.png` });
 
   await page.setViewportSize({ width: 720, height: 900 });
-  // 720 下左栏收起，设置浮窗挂在其子树里：先用顶栏开关把左栏叫回来。
-  await page.getByTestId("sidebar-toggle").click();
+  // 设置浮窗已挂到 body，缩到 720 仍留在视口里，不需要再叫回左栏。
+  await expect(page.getByTestId("settings-dialog")).toBeVisible();
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await page.screenshot({ path: `${OUT}/network-permission-off-720.png` });
