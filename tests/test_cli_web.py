@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import socket
@@ -745,6 +746,176 @@ def test_body_limit_boundary(tmp_path: Path) -> None:
             assert len(upstream.requests) == 1
         finally:
             _stop(web)
+
+
+# 1.11b 附件上传：控制面只对这一条路由放行内核的 20 MiB；其余仍在 1 MiB。
+
+_NO_SESSION = "0" * 32
+
+
+def _stored_attachments(config: Path) -> set[Path]:
+    root = config / "attachments"
+    return {path for path in root.rglob("*") if path.is_file()} if root.is_dir() else set()
+
+
+@pytest.fixture
+def upload_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[int, int, Path]]:
+    """真 host + 真 web；存储根落在 tmp，用来判「超限不留半截文件」。"""
+    config = tmp_path / "config"
+    monkeypatch.setenv("MINIHNS_CONFIG_DIR", str(config))
+    host_port = _free_port()
+    web_port = _free_port()
+    host = _start_host(tmp_path, host_port)
+    web = _start_web(tmp_path, web_port, f"http://127.0.0.1:{host_port}")
+    try:
+        _wait_for_port(host_port)
+        _wait_for_port(web_port)
+        yield host_port, web_port, config
+    finally:
+        _stop(web)
+        _stop(host)
+
+
+def _create_session_via_web(web_port: int, tmp_path: Path) -> str:
+    workspace = tmp_path / "upload-ws"
+    workspace.mkdir()
+    fixture = _mock_fixture(tmp_path)
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        created = client.post(
+            f"http://127.0.0.1:{web_port}/api/sessions",
+            headers=_user_headers(),
+            json={"workspace": str(workspace), "provider": "mock", "fixture": str(fixture)},
+        )
+    assert created.status_code == 201, created.text
+    return str(created.json()["session_id"])
+
+
+def _attachment_headers() -> dict[str, str]:
+    return _user_headers({"X-Attachment-Name": "big.txt", "Content-Type": "text/plain"})
+
+
+def test_attachment_route_accepts_19_mib(
+    upload_stack: tuple[int, int, Path], tmp_path: Path
+) -> None:
+    _, web_port, config = upload_stack
+    session_id = _create_session_via_web(web_port, tmp_path)
+    data = b"x" * (19 * 1024 * 1024)
+    with httpx.Client(trust_env=False, timeout=120) as client:
+        response = client.post(
+            f"http://127.0.0.1:{web_port}/api/sessions/{session_id}/attachments",
+            headers=_attachment_headers(),
+            content=data,
+        )
+    assert response.status_code == 201, response.text
+    stored = response.json()
+    assert stored["bytes"] == len(data)
+    assert stored["id"] == hashlib.sha256(data).hexdigest()
+    assert _stored_attachments(config) == {config / "attachments" / stored["id"][:2] / stored["id"]}
+
+
+def test_attachment_route_rejects_over_20_mib_without_a_file(
+    upload_stack: tuple[int, int, Path], tmp_path: Path
+) -> None:
+    _, web_port, config = upload_stack
+    session_id = _create_session_via_web(web_port, tmp_path)
+    before = _stored_attachments(config)
+    data = b"x" * (20 * 1024 * 1024 + 1)
+    with httpx.Client(trust_env=False, timeout=120) as client:
+        response = client.post(
+            f"http://127.0.0.1:{web_port}/api/sessions/{session_id}/attachments",
+            headers=_attachment_headers(),
+            content=data,
+        )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+    assert _stored_attachments(config) == before
+
+
+def _chunked_upload(port: int, path: str, data: bytes) -> tuple[int, bytes]:
+    """只发 chunked 正文、不发结束块：边读边计数的实现会先回 413，读全量的会卡住。"""
+    lines = [
+        f"POST {path} HTTP/1.1",
+        f"Host: 127.0.0.1:{port}",
+        "Transfer-Encoding: chunked",
+        "Connection: close",
+    ]
+    lines += [f"{key}: {value}" for key, value in _attachment_headers().items()]
+    lines += ["", ""]
+    received = b""
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
+        sock.sendall("\r\n".join(lines).encode("latin-1"))
+        for start in range(0, len(data), 256 * 1024):
+            piece = data[start : start + 256 * 1024]
+            sock.settimeout(10)
+            sock.sendall(f"{len(piece):x}\r\n".encode() + piece + b"\r\n")
+            sock.settimeout(0.001)
+            try:
+                seen = sock.recv(65536)
+            except (BlockingIOError, TimeoutError):
+                continue
+            if seen:
+                received += seen
+                break
+        sock.settimeout(10)
+        while True:
+            try:
+                seen = sock.recv(65536)
+            except (BlockingIOError, TimeoutError):
+                break
+            if not seen:
+                break
+            received += seen
+    status = int(received.split(b" ", 2)[1])
+    return status, received
+
+
+def test_attachment_route_counts_chunked_uploads_while_streaming(
+    upload_stack: tuple[int, int, Path], tmp_path: Path
+) -> None:
+    _, web_port, config = upload_stack
+    session_id = _create_session_via_web(web_port, tmp_path)
+    before = _stored_attachments(config)
+    status, _ = _chunked_upload(
+        web_port,
+        f"/api/sessions/{session_id}/attachments",
+        b"x" * (20 * 1024 * 1024 + 1),
+    )
+    assert status == 413
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and not _stored_attachments(config):
+        time.sleep(0.05)
+    assert _stored_attachments(config) == before
+
+
+def test_attachment_allowance_does_not_leak_to_other_routes(
+    upload_stack: tuple[int, int, Path], tmp_path: Path
+) -> None:
+    _, web_port, _ = upload_stack
+    session_id = _create_session_via_web(web_port, tmp_path)
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        response = client.post(
+            f"http://127.0.0.1:{web_port}/api/sessions/{session_id}/messages",
+            headers=_user_headers(),
+            content=b"x" * (2 * 1024 * 1024),
+        )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+
+
+def test_attachment_session_not_found_passes_through(
+    upload_stack: tuple[int, int, Path],
+) -> None:
+    _, web_port, _ = upload_stack
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        response = client.post(
+            f"http://127.0.0.1:{web_port}/api/sessions/{_NO_SESSION}/attachments",
+            headers=_attachment_headers(),
+            content=b"hi",
+        )
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "SESSION_NOT_FOUND"
 
 
 def test_encoded_path_traversal_is_rejected(tmp_path: Path) -> None:
