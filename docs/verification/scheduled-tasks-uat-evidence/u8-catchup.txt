@@ -1,0 +1,27 @@
+# U8 补一次原始输出
+
+命令（脚本见同目录 `u8.sh`；停宿主 190 秒后重启）：
+
+```bash
+UAT_TOKEN=$UAT_TOKEN bash docs/verification/scheduled-tasks-uat-evidence/u8.sh
+```
+
+输出：
+
+```text
+created_at=2026-12-18T16:27:54+08:00 sessions_before=0
+{"id": "a78ee65b", "name": "U8 \u8865\u4e00\u6b21", "prompt": "\u8865\u8dd1\u9a8c\u8bc1", "kind": "interval", "expression": "1m", "timezone": "Asia/Shanghai", "workspace": "/tmp/uat-sched/u8/ws", "provider_id": "", "permissions": {"danger_full_access": false, "auto_approval": false, "network": false}, "enabled": true, "created_at": "2026-12-18T08:27:54.354433+00:00", "next_run_at": "2026-12-18T08:28:54.354433+00:00", "last_run": null, "consecutive_failures": 0, "paused_reason": null}
+stopped_at=2026-12-18T16:27:54+08:00
+restart_at=2026-12-18T16:31:04+08:00
+sessions_after_restart=1
+{"schedules": [{"id": "a78ee65b", "name": "U8 \u8865\u4e00\u6b21", "prompt": "\u8865\u8dd1\u9a8c\u8bc1", "kind": "interval", "expression": "1m", "timezone": "Asia/Shanghai", "workspace": "/tmp/uat-sched/u8/ws", "provider_id": "", "permissions": {"danger_full_access": false, "auto_approval": false, "network": false}, "enabled": true, "created_at": "2026-12-18T08:27:54.354433+00:00", "next_run_at": "2026-12-18T08:32:05.160613+00:00", "last_run": {"at": "2026-12-18T08:31:05.187731+00:00", "result": "success", "reason": "", "session_id": "b17e846ee9e142829dbc9c239b740908"}, "consecutive_failures": 0, "paused_reason": null}]}
+sessions_after_next_tick=1
+session_ids={"sessions": [{"session_id": "b17e846ee9e142829dbc9c239b740908", "title": "\u8865\u8dd1\u9a8c\u8bc1", "status": "ended", "workspace": "/tmp/uat-sched/u8/ws", "created_at": "2026-12-18T08:31:05.171003+00:00", "last_seq": 10, "turns": 1, "parent_session_id": null, "depth": 0}]}
+DONE
+```
+
+同一次运行的会话日志（证明 trigger 落点，mock provider）：
+
+```text
+"trigger": {"kind": "schedule", "id": "a78ee65b"}
+```

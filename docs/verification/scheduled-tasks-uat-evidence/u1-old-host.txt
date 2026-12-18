@@ -1,0 +1,19 @@
+# U1 能力门控（模拟旧宿主）原始输出
+
+命令（在 `shell/` 下，脚本见同目录 `uat-u1.mjs`）：
+
+```bash
+UAT_BASE=http://127.0.0.1:19420 UAT_TOKEN=$UAT_TOKEN node docs/verification/scheduled-tasks-uat-evidence/uat-u1.mjs
+```
+
+模拟方式：Playwright 拦截 `/api/health`，把 `capabilities.schedules` 键删掉，其余响应仍回真实宿主；判决栏已标注「模拟旧宿主」。
+
+输出：
+
+```text
+health schedules key: {"allow_danger_full_access":true,"allow_auto_approval":true,"max_sessions":4,"queue_depth":1,"approval_timeout_seconds":300}
+U1 schedules-open count: 0
+U1 /api/schedules requests: []
+```
+
+截图：`u1-old-host.png`（左栏无时钟图标）。

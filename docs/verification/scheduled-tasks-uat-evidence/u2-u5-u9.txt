@@ -1,0 +1,31 @@
+# U2 / U3 / U4 / U5 / U9 原始输出
+
+命令（在 `shell/` 下，脚本见同目录 `uat-ui.mjs`）：
+
+```bash
+UAT_BASE=http://127.0.0.1:19420 UAT_TOKEN=$UAT_TOKEN UAT_WORKSPACE=/tmp/uat-sched/ws node docs/verification/scheduled-tasks-uat-evidence/uat-ui.mjs
+```
+
+输出：
+
+```text
+U1-ish schedule icon before panel: 1
+U9 notice: 应用运行时执行；睡眠或关掉应用期间错过的时刻，唤醒后只补一次。
+U2 GET /api/schedules after open: 1
+U2 POST status: 201 id: 33369aa2 permissions: {"danger_full_access":false,"auto_approval":false,"network":false}
+U2 GET after create (should stay 1): 1
+U2 row text: UAT 每日简报 |  | cron 0 9 * * * · Asia/Shanghai |  | 下次运行：2026/12/19 09:00:00 |  | 最近一次：还没有运行过
+U3 next: 下次运行：2026/12/19 09:00:00
+U3 result: 最近一次：还没有运行过
+U4 PATCH1 status: 200
+U4 PATCH2 status: 200
+U4 PATCH count: 2 GET count: 1
+U4 toggle checked: true
+U5 warnings: ["完全访问：任务可越过工作目录读写文件，只在信任任务内容时打开。","自动批准：无人值守时不再询问，工具调用会被直接执行。"]
+U5 POST after cancel (unchanged): true
+FINAL CALLS: [{"method":"GET","path":"/"},{"method":"GET","path":"/assets/index-DISjsK7X.js"},{"method":"GET","path":"/assets/index-DfhgJsi9.css"},{"method":"GET","path":"/api/health"},{"method":"GET","path":"/api/sessions"},{"method":"GET","path":"/api/providers"},{"method":"GET","path":"/api/schedules"},{"method":"POST","path":"/api/schedules"},{"method":"PATCH","path":"/api/schedules/33369aa2"},{"method":"PATCH","path":"/api/schedules/33369aa2"}]
+```
+
+截图：`u2-created.png`（列表行）、`u5-warnings.png`（两条警示 + 两个勾选）、`u9-panel.png`（说明文案）。
+
+注：U2 的 GET 计数在打开面板时为 1，创建后仍为 1；`FINAL CALLS` 里只有一次 `GET /api/schedules`。
