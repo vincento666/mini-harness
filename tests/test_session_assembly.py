@@ -87,7 +87,7 @@ def test_assemble_builds_one_registry_behind_the_settings_snapshot(tmp_path: Pat
     assert isinstance(prepared, Prepared)
     assert prepared.components.skill.info.id == "skill/filesystem"
     assert prepared.components.skill.snapshot().skills == prepared.settings.skills
-    assert [skill.name for skill in prepared.settings.skills] == ["tdd"]
+    assert [skill.name for skill in prepared.settings.skills] == ["skill-creator", "tdd"]
 
 
 def test_assemble_records_the_skill_catalog_before_the_subagent_in_the_manifest(
