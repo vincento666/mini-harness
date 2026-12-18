@@ -76,28 +76,14 @@ export interface TurnGroupRow {
   startedAt: string | null;
   endedAt: string | null;
   steps: number;
-  toolCalls: number;
   counts: Partial<Record<Category, number>>;
-  stats: { editedPaths: string[]; readFiles: number; commands: number };
+  /** 本轮改过的文件（去重）；「N 个文件」只认这一份口径。 */
+  files: string[];
   liveCategory: Category | null;
   /** 该轮有工具被沙箱/工作区边界拦下：标题行给「被沙箱拦截」。 */
   blocked?: boolean;
   /** 内核 `turn/end.stop_reason`：收口状态不止「完成」一种。 */
   stopReason: string | null;
-}
-
-/**
- * 步骤级父行：一轮里的一次 `step/start`（内核的一次模型请求 + 一批工具）。
- * 该步的动作行是它的子行；步骤在轮内从 1 起编号。
- */
-export interface StepGroupRow {
-  kind: "step-group";
-  step: number;
-  turn: number;
-  seq: number;
-  running: boolean;
-  toolCalls: number;
-  hasText: boolean;
 }
 
 export function categoryOf(toolName: string): Category {
@@ -178,9 +164,6 @@ function isChildRow(row: TranscriptRow): boolean {
 /**
  * 画布条目：按输入顺序产出每轮的 `row` 与（展开时的）`group-child`，
  * 该轮最后恒产出一个 `group-footer`。所有轮默认不在 `open` 内。
- *
- * `step/start` 只在内核日志里分层，画布不再为它单起一行：步骤行没有独立语义，
- * 直接摊平成轮过程里的动作行，折扣由轮标题承担。
  */
 export function groupCanvas(
   rows: readonly TranscriptRow[],
@@ -219,7 +202,6 @@ export function groupCanvas(
       current = row;
       continue;
     }
-    if (row.kind === "step-group") continue;
     if (current !== null && isChildRow(row)) {
       hasProcess = true;
       if (!turnOpen()) continue;

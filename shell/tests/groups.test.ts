@@ -16,9 +16,8 @@ function group(partial: Partial<TurnGroupRow> = {}): TurnGroupRow {
     startedAt: "2026-12-10T00:00:00Z",
     endedAt: "2026-12-10T00:00:07Z",
     steps: 3,
-    toolCalls: 4,
     counts: {},
-    stats: { editedPaths: [], readFiles: 0, commands: 0 },
+    files: [],
     liveCategory: null,
     stopReason: null,
     ...partial,
@@ -155,33 +154,6 @@ describe("groupCanvas", () => {
       { kind: "row", row: reasoning(1) },
       { kind: "group-footer", view: group({ turn: 1, seq: 2 }), open: false, hasProcess: false },
     ]);
-  });
-
-  it("step/start 不再产出层级条目：过程行直接平铺进轮体", () => {
-    const first = group({ turn: 1, seq: 0 });
-    const stepRow: TranscriptRow = {
-      kind: "step-group",
-      step: 1,
-      turn: 1,
-      seq: 1,
-      running: false,
-      toolCalls: 1,
-      hasText: false,
-    };
-    const entries = groupCanvas(
-      [first, stepRow, reasoning(2), retry(3), message("答", 4), stepRow, reasoning(5)],
-      new Set([1]),
-    );
-
-    expect(entries).toEqual([
-      { kind: "group-footer", view: first, open: true, hasProcess: true },
-      { kind: "group-child", row: reasoning(2), turn: 1 },
-      { kind: "group-child", row: retry(3), turn: 1 },
-      { kind: "row", row: message("答", 4) },
-      { kind: "group-child", row: reasoning(5), turn: 1 },
-    ]);
-    // 任何条目都不再出现 step 层。
-    expect(entries.some((entry) => entry.kind.startsWith("step"))).toBe(false);
   });
 
   it("轮折叠时轮内过程行不进条目，消息仍留在画布上", () => {

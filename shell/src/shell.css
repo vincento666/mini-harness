@@ -1078,9 +1078,6 @@ a {
 }
 
 /* 执行相位用系统主题图标：主题副色（暗色主题是橙黄）。 */
-.turn-mark.brand {
-  color: var(--brand-kapok);
-}
 
 .turn-mark svg {
   width: 16px;
@@ -1151,203 +1148,60 @@ a {
   animation: fade-in 140ms var(--ease-standard);
 }
 
+/* 展开态才露本轮统计：收起态仍只有图标 + 标题 + 箭头。 */
+.turn-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 6px 24px;
+  font-size: var(--text-11);
+  line-height: 16px;
+  color: rgb(var(--label-caption));
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-stats > span[aria-hidden="true"] {
+  color: rgb(var(--label-caption) / 0.45);
+}
+
+.turn-stop {
+  margin: 0;
+  padding: 0 0 6px 24px;
+  font-size: var(--text-11);
+  line-height: 16px;
+  color: rgb(var(--warn));
+}
+
 /* 折叠态仍要看见正在跑的那一行：只留最新动作，其余 step 不出 DOM。 */
 .turn-preview {
   padding: 0 0 4px;
 }
 
-/* ------------------------------------------------------------ steps */
-.sgroup {
-  display: flex;
-  flex-direction: column;
-}
 
-.sgroup-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 22px;
-  padding: 1px 0;
-  color: rgb(var(--label-tertiary));
-  text-align: left;
-}
 
-.sgroup-title {
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 500;
-  color: rgb(var(--label-secondary));
-  text-align: left;
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-}
 
-.sgroup-title:hover {
-  background-image: none;
-  color: rgb(var(--label-primary));
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--border-l3);
-}
 
-.sgroup-title:focus-visible {
-  outline: 1px solid var(--border-l3);
-  outline-offset: 2px;
-}
 
 /* 正在执行的那一步标题：与轮标题共用同一时钟扫光（UAT-B3）。 */
-.sgroup[data-state="running"] .sgroup-title {
-  background-image: linear-gradient(
-    90deg,
-    rgb(var(--label-tertiary)),
-    rgb(var(--label-primary)) 50%,
-    rgb(var(--label-tertiary))
-  );
-  background-size: 200% 100%;
-  background-position: var(--sweep-phase) 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-weight: 600;
-}
 
-.sgroup-meta {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 11px;
-  line-height: 18px;
-  color: rgb(var(--label-caption));
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-.sgroup-chev {
-  margin-left: auto;
-  display: grid;
-  place-items: center;
-  color: rgb(var(--label-caption));
-  transform: rotate(-90deg);
-  transition: transform 140ms var(--ease-standard);
-}
 
-.sgroup.is-open .sgroup-chev {
-  transform: rotate(0deg);
-}
 
-.sgroup-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 2px 0 4px 10px;
-  animation: fade-in 140ms var(--ease-standard);
-}
 
-/* ------------------------------------------------------------ interactions */
-.interaction {
-  display: flex;
-  flex-direction: column;
-}
 
-.interaction-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  color: rgb(var(--label-tertiary));
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
-}
 
 /* 悬停只升色 + 一层很淡的底：整行都可开合，给一个可点的反馈，不画边框。 */
-.interaction-head:hover,
-.interaction-head:focus-within {
-  background: rgb(var(--surface-hover) / 0.55);
-  color: rgb(var(--label-secondary));
-}
 
-.interaction-head:hover .interaction-title,
-.interaction-head:focus-within .interaction-title {
-  color: rgb(var(--label-primary));
-}
 
-.interaction-head:hover .turn-chev,
-.interaction-head:focus-within .turn-chev {
-  color: rgb(var(--label-secondary));
-}
 
-.interaction-mark {
-  width: 16px;
-  height: 16px;
-  display: grid;
-  place-items: center;
-  color: rgb(var(--label-tertiary));
-  flex: none;
-}
 
-.interaction-mark svg {
-  width: 16px;
-  height: 16px;
-  display: block;
-}
 
-.interaction-title {
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
-  color: rgb(var(--label-secondary));
-  text-align: left;
-  cursor: pointer;
-}
 
-.interaction-title:hover {
-  /* 整行 hover 已经给了反馈：标题不再单独画下划线（对齐 dsh 的行内悬停）。 */
-  background-image: none;
-  text-decoration: none;
-}
 
-.interaction-title:focus-visible {
-  outline: 1px solid var(--border-l3);
-  outline-offset: 2px;
-}
 
 /* 交互总标题在跑：同一时钟扫光（UAT-B3），结束后回到静态主色。 */
-.interaction[data-state="running"] .interaction-title {
-  background-image: linear-gradient(
-    90deg,
-    rgb(var(--label-secondary)),
-    rgb(var(--label-primary)) 50%,
-    rgb(var(--label-secondary))
-  );
-  background-size: 200% 100%;
-  background-position: var(--sweep-phase) 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
 
-.interaction[data-state="interrupted"] .interaction-title {
-  color: rgb(var(--warn));
-}
 
 /* 没有最终总结时的状态行：站在总结的位置说清为什么没有。 */
 .interaction-status {
@@ -1357,59 +1211,15 @@ a {
   color: rgb(var(--warn));
 }
 
-.interaction-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 2px 6px;
-  min-width: 0;
-  font-size: 12px;
-  line-height: 16px;
-  color: rgb(var(--label-caption));
-  font-variant-numeric: tabular-nums;
-}
 
 /* 标题与统计之间的竖线：两者并成一体，不再是「左标题 / 右统计」两端对齐。 */
-.interaction-sep {
-  flex: none;
-  color: rgb(var(--label-tertiary));
-  font-size: 12px;
-  line-height: 16px;
-}
 
-.interaction-metric + .interaction-metric::before {
-  content: "· ";
-  color: rgb(var(--label-tertiary));
-}
 
 /* 回合平均速率：贴在最右（统计块已经并到标题后面），底下统计是整段会话的另一口径。 */
-.interaction-rate {
-  flex: none;
-  margin-left: auto;
-  font-size: 12px;
-  line-height: 16px;
-  color: rgb(var(--label-caption));
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 
 /* 运行中的秒数：并入标题后的统计块尾部，与总标题同一行。 */
-.interaction-elapsed {
-  flex: none;
-  font-size: 12px;
-  line-height: 16px;
-  color: rgb(var(--label-caption));
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 
 /* 统计块只是数字，不参与扫光：流光只留在相位文案上。 */
-.interaction[data-state="running"] .interaction-metrics,
-.interaction[data-state="running"] .interaction-elapsed,
-.interaction[data-state="running"] .interaction-sep {
-  background-image: none;
-  color: rgb(var(--label-caption));
-}
 
 /* 文件汇总卡片：回合收口后列出本次改过的文件与增删行数，点一行看右栏 diff。 */
 .file-summary {
@@ -1534,30 +1344,11 @@ a {
 
 /* 总标题右端的小箭头贴近指标，不要用轮标题那 18px 的间距；颜色跟标题同一阶。
    收起态朝下（dsh 的「已完成，用时 … ⌄」），展开后翻上去。 */
-.interaction-head .turn-chev {
-  margin-left: 8px;
-  color: rgb(var(--label-tertiary));
-  transform: rotate(0deg);
-}
 
-.interaction.is-open .interaction-head .turn-chev {
-  transform: rotate(180deg);
-}
 
 /* 收起态对齐 dsh 的一行内联布局：图标只在展开时出现，指标、本轮速率与箭头留在同一行。 */
-.interaction:not(.is-open) .interaction-mark {
-  display: none;
-}
 
-.interaction-body {
-  display: none;
-  padding: 2px 0 6px 14px;
-}
 
-.interaction.is-open .interaction-body {
-  display: block;
-  animation: fade-in 140ms var(--ease-standard);
-}
 
 /* 交付物卡片：总结正文末尾的一张独立卡片，比过程行更显眼（UAT-B12b）。 */
 .artifact-card {
@@ -1694,13 +1485,6 @@ a {
 .step-icon.reasoning {  color: rgb(var(--label-tertiary));
 }
 
-.step-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 20px;
-  margin-bottom: 1px;
-}
 
 .step-title {
   font-size: 13px;
@@ -3414,9 +3198,7 @@ a {
   }
 
   /* 执行中的相位/动作标题退回静态文字（UAT-B3）。 */
-  .turn[data-state="running"] .turn-title,
-  .sgroup[data-state="running"] .sgroup-title,
-  .interaction[data-state="running"] .interaction-title {
+  .turn[data-state="running"] .turn-title {
     background-image: none;
     color: rgb(var(--label-secondary));
   }

@@ -142,7 +142,7 @@ test("进行中只留预览行、结束后轮标题折叠，展开后过程行�
     await block.locator('[role="region"]').evaluate((body) =>
       Array.from(body.children).map((child) => child.getAttribute("data-testid") ?? ""),
     ),
-  ).toEqual(["tool-row", "tool-row", "tool-row"]);
+  ).toEqual(["turn-stats", "tool-row", "tool-row", "tool-row"]);
   expect(
     await page
       .getByTestId("tool-row-title")

@@ -147,7 +147,8 @@ test("轮标题默认折叠：点开后过程行直接出现，没有 step 层",
   expect(line.headLeft - line.canvasLeft).toBeLessThanOrEqual(1);
   expect(line.canvasRight - line.chevRight).toBeGreaterThan(24);
 
-  // 折叠态：过程行不在 DOM。
+  // 折叠态：过程行与统计都不在 DOM，只剩标题行。
+  await expect(page.getByTestId("turn-stats")).toHaveCount(0);
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
   await expect(page.getByTestId("step-group")).toHaveCount(0);
@@ -173,12 +174,18 @@ test("轮标题默认折叠：点开后过程行直接出现，没有 step 层",
   await expect(turn).toHaveAttribute("data-open", "true");
   await expect(turn).toHaveAttribute("aria-expanded", "true");
   expect(await blockOrder(block)).toEqual(["turn-group", "region"]);
+  // 展开态才露本轮统计；收起态只有图标 + 标题 + 箭头。
+  const stats = block.getByTestId("turn-stats");
+  await expect(stats).toContainText("1 轮");
+  await expect(stats).toContainText(/\d+ 步/);
+  await expect(stats).toContainText(/\d+ 次工具调用/);
+  await expect(stats).toContainText(/\d+ 个文件/);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(1);
   await expect(page.getByTestId("tool-row")).toHaveCount(1);
   const bodyOrder = await block.locator('[role="region"]').evaluate((body) => {
     return Array.from(body.children).map((child) => child.getAttribute("data-testid") ?? "");
   });
-  expect(bodyOrder).toEqual(["reasoning-row", "tool-row"]);
+  expect(bodyOrder).toEqual(["turn-stats", "reasoning-row", "tool-row"]);
 
   // 展开父行不代开子行：工具行自己仍是收起的，也没有 region。
   const toolToggle = page.getByTestId("tool-row").locator("button[aria-expanded]");
@@ -330,7 +337,7 @@ test("过程行图标对齐同一条竖轴，展开体无边框卡片", async ({
     await region.evaluate((body) =>
       Array.from(body.children).map((child) => child.getAttribute("data-testid") ?? ""),
     ),
-  ).toEqual(["reasoning-row", "tool-row"]);
+  ).toEqual(["turn-stats", "reasoning-row", "tool-row"]);
 
   const icons = block.locator('[data-testid$="-row-icon"]');
   expect(await icons.count()).toBeGreaterThanOrEqual(2);

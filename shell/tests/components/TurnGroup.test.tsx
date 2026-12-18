@@ -17,9 +17,8 @@ function group(overrides: Partial<TurnGroupRow> = {}): TurnGroupRow {
     startedAt: "2026-12-10T00:00:00Z",
     endedAt: null,
     steps: 1,
-    toolCalls: 1,
     counts: {},
-    stats: { editedPaths: [], readFiles: 0, commands: 0 },
+    files: [],
     liveCategory: null,
     stopReason: null,
     ...overrides,
@@ -55,10 +54,11 @@ interface HarnessProps {
   view: TurnGroupRow;
   phase: PhaseView | null;
   nowMs: number;
+  rate?: number | null;
   children?: ReactNode;
 }
 
-function Harness({ view, phase: current, nowMs, children }: HarnessProps) {
+function Harness({ view, phase: current, nowMs, rate, children }: HarnessProps) {
   const [open, setOpen] = useState(false);
   return (
     <TurnGroup
@@ -66,6 +66,7 @@ function Harness({ view, phase: current, nowMs, children }: HarnessProps) {
       open={open}
       phase={current}
       nowMs={nowMs}
+      rate={rate}
       onToggle={() => setOpen((value) => !value)}
     >
       {children}
@@ -96,6 +97,26 @@ describe("TurnGroup 标题行", () => {
     const chev = head.querySelector(".turn-chev");
     expect(chev).not.toBeNull();
     expect(head.lastElementChild).toBe(chev);
+  });
+
+  it("展开后才露本轮统计与回合速率，收起态仍只有标题", () => {
+    const view = group({
+      running: false,
+      endedAt: "2026-12-10T00:00:07Z",
+      steps: 3,
+      counts: { commands: 2, read: 1 },
+      files: ["notes.md"],
+    });
+    render(<Harness view={view} phase={null} nowMs={0} rate={24} />);
+
+    expect(screen.queryByTestId("turn-stats")).toBeNull();
+    fireEvent.click(screen.getByTestId("turn-group"));
+    const stats = screen.getByTestId("turn-stats");
+    expect(stats).toHaveTextContent("1 轮");
+    expect(stats).toHaveTextContent("3 步");
+    expect(stats).toHaveTextContent("3 次工具调用");
+    expect(stats).toHaveTextContent("1 个文件");
+    expect(screen.getByTestId("turn-rate")).toHaveTextContent("回合均值 24 token/s");
   });
 
   it("没有工具语义的收尾轮不画折叠行，正文直接留在画布上", () => {

@@ -1,6 +1,7 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import {
   dominantCategory,
+  stopLabelOf,
   titleOf,
   type Category,
   type TurnGroupRow,
@@ -50,6 +51,8 @@ interface TurnGroupProps {
   hasProcess?: boolean;
   /** 折叠态下仍在跑的最新动作行：收起时只留这一行。 */
   preview?: ReactNode;
+  /** 本轮平均输出速率；null = 还没有可算的定稿步。 */
+  rate?: number | null;
   children?: ReactNode;
 }
 
@@ -65,6 +68,7 @@ export default function TurnGroup({
   phase,
   hasProcess,
   preview,
+  rate = null,
   children,
 }: TurnGroupProps) {
   const bodyId = useId();
@@ -72,6 +76,14 @@ export default function TurnGroup({
   const running = view.running;
   const mark = iconOf(view, phase);
   const title = titleOfView(view, phase);
+  const toolCalls = Object.values(view.counts).reduce((sum, count) => sum + (count ?? 0), 0);
+  // 异常收口只在展开态补一行，收起态仍不出现「已完成」这类状态词。
+  const abnormalStop =
+    view.stopReason !== null &&
+    view.stopReason !== "MODEL_COMPLETED" &&
+    view.stopReason !== "TOOL_CALLS"
+      ? stopLabelOf(view.stopReason)
+      : null;
   const phaseKey = phase === null ? null : `phase:${phase.phase}:${phase.seq ?? ""}`;
   const phaseMs = usePhaseClock(phaseKey, nowMs);
   const hint =
@@ -151,6 +163,26 @@ export default function TurnGroup({
       ) : null}
       {open ? (
         <div id={bodyId} role="region" className="turn-body">
+          <div data-testid="turn-stats" className="turn-stats">
+            <span>1 轮</span>
+            <span aria-hidden="true">·</span>
+            <span>{view.steps} 步</span>
+            <span aria-hidden="true">·</span>
+            <span>{toolCalls} 次工具调用</span>
+            <span aria-hidden="true">·</span>
+            <span>{view.files.length} 个文件</span>
+            {rate === null ? null : (
+              <>
+                <span aria-hidden="true">·</span>
+                <span data-testid="turn-rate">回合均值 {rate} token/s</span>
+              </>
+            )}
+          </div>
+          {abnormalStop === null ? null : (
+            <p data-testid="turn-stop" className="turn-stop">
+              {abnormalStop}
+            </p>
+          )}
           {view.blocked === true ? (
             <div data-testid="sandbox-restricted" className="restricted">
               <div className="restricted-badge" aria-hidden="true">

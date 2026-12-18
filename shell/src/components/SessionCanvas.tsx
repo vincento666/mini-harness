@@ -8,7 +8,7 @@ import {
 } from "../core/interactions";
 import { derivePhase } from "../core/phases";
 import { groupCanvas, type CanvasEntry } from "../core/groups";
-import { turnUsageAt, turnUsageRanges, usageSum } from "../core/metering";
+import { rateRanges, turnUsageAt, turnUsageRanges, usageSum } from "../core/metering";
 import { visibleCanvas, type TranscriptRow } from "../core/transcript";
 import { useAppStore } from "../stores/app";
 import ArtifactCard from "./ArtifactCard";
@@ -94,6 +94,17 @@ export default function SessionCanvas() {
     }
     return previews;
   }, [view.rows]);
+  // 每轮的平均输出速率：按 turn/start 的 seq 分桶，与底部会话均值同一套步口径。
+  const turnRates = useMemo(() => {
+    const turns = view.rows.filter((row) => row.kind === "turn-group");
+    const lastSeq = shownRecords.at(-1)?.seq;
+    const ranges = turns.map((row, index) => ({
+      start: row.seq,
+      end: turns[index + 1] === undefined ? (lastSeq ?? row.seq) : turns[index + 1]!.seq - 1,
+    }));
+    const rates = rateRanges(shownRecords, ranges);
+    return new Map(turns.map((row, index) => [row.turn, rates[index]?.tokensPerSecond ?? null]));
+  }, [view.rows, shownRecords]);
   // 运行中的轮没有预览行时把该轮摊开，避免运行中一片空白。
   const canvasOpenTurns = useMemo(() => {
     const next = new Set(openTurns);
@@ -270,7 +281,7 @@ export default function SessionCanvas() {
       <CompactionRow key={`compaction-${row.seq}`} row={row} />
     ) : row.kind === "context-error" ? (
       <ContextBanner key={`context-error-${row.seq}`} code={row.code} detail={row.detail} />
-    ) : row.kind === "turn-group" || row.kind === "step-group" ? null : (
+    ) : row.kind === "turn-group" ? null : (
       <div
         key={`message-${row.seq ?? index}`}
         data-testid={view.source === "snapshot" ? "baseline-message" : "message-row"}
@@ -337,6 +348,7 @@ export default function SessionCanvas() {
           phase={phase}
           nowMs={nowMs}
           hasProcess={entry.hasProcess}
+          rate={turnRates.get(entry.view.turn) ?? null}
           preview={preview === undefined ? undefined : renderRow(preview, index, true)}
           onToggle={() => toggleTurn(entry.view.turn)}
         >
