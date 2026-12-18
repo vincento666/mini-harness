@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>多尺寸预览</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    width: 1160px;
+    background: #f2efe9;
+    color: #1c1712;
+    font: 13px/1.6 "Noto Sans CJK SC", "PingFang SC", sans-serif;
+  }
+  .board { padding: 28px; }
+  h1 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+  .sub { margin: 0 0 20px; color: #6b5d50; font-size: 12px; }
+  .big { display: flex; align-items: flex-end; gap: 18px; }
+  .big img { display: block; }
+  .big span { font-size: 12px; color: #6b5d50; }
+  .row {
+    display: flex; align-items: flex-end; gap: 30px; margin-top: 24px;
+    background: #fbfaf7; border: 1px solid #dcd5c9; border-radius: 10px; padding: 18px 20px;
+  }
+  .step { text-align: center; }
+  .step img { display: block; }
+  .step span { display: block; margin-top: 6px; font-size: 11px; color: #6b5d50; }
+  .note { margin-left: auto; width: 420px; font-size: 12px; color: #6b5d50; padding-bottom: 4px; }
+</style>
+<div class="board">
+  <h1>mini-harness 图标 · 多尺寸预览</h1>
+  <p class="sub">1024 母版 + 256 / 64 / 32 / 16 实际位图（取自 icon.ico），浅色背景。透明边距 100px 为 Apple 网格留白。</p>
+  <div class="big">
+    <img src="../../../build/icon-1024.png" width="1024" height="1024" alt="1024">
+    <span>1024（1:1）</span>
+  </div>
+  <div class="row">
+    <div class="step"><img src="assets/256.png" width="256" height="256" alt="256"><span>256</span></div>
+    <div class="step"><img src="assets/64.png" width="64" height="64" alt="64"><span>64</span></div>
+    <div class="step"><img src="assets/32.png" width="32" height="32" alt="32"><span>32</span></div>
+    <div class="step"><img src="assets/16.png" width="16" height="16" alt="16"><span>16</span></div>
+    <div class="note">16px 下两眼之间仍有 2px 暗缝、弧线不断线；32px 可读成笑脸。</div>
+  </div>
+</div>
+</html>
