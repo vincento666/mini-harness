@@ -88,7 +88,7 @@ class EventLog:
             payload=payload,
         )
         try:
-            with self.path.open("a", encoding="utf-8") as handle:
+            with self.path.open("a", encoding="utf-8", newline="\n") as handle:
                 handle.write(json.dumps(record.model_dump(mode="json"), ensure_ascii=False) + "\n")
         except OSError as exc:
             return LogWriteFailure(path=self.path, detail=f"{self.path}: {exc}")
