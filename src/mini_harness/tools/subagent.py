@@ -236,6 +236,12 @@ class DefaultSubagentPolicy:
         )
         child_cancel = asyncio.Event()
         delegation.active += 1
+        started = delegation.on_child_started
+        if started is not None:
+            # 活登记在子会话开跑前通知宿主：放 create_task 之后就会漏掉
+            # 「已开跑但宿主还不知道」的窗口。登记失败不拦派发（与收尾回调同一个 suppress 口径）。
+            with contextlib.suppress(Exception):
+                started(child_env, parent_tool_call_id)
         task = asyncio.create_task(
             run_session_env(
                 prompt=request.task, entry=ENTRY_SUBAGENT, env=child_env, cancel=child_cancel

@@ -18,7 +18,13 @@ MAX_ACTIVE_SUBAGENTS = 8
 
 @dataclass
 class DelegationState:
-    """一个会话的委派额度，外加「子会话收尾了」的宿主回调（根会话没有回调）。"""
+    """一个会话的委派额度，外加「子会话派发成功 / 收尾了」这对宿主回调（根会话没有回调）。
+
+    两个回调都只是通知：`on_child_started` 在子会话开跑前给出子 `SessionEnv` 与父的
+    `tool_call_id`，`on_child_finished` 在收尾后给出同一个 `SessionEnv`。宿主据此做运行中
+    登记（Phase 1.1）；回调抛异常由派发侧吞掉，不得打断父轮。
+    """
 
     active: int = 0
     on_child_finished: Callable[[SessionEnv], None] | None = None
+    on_child_started: Callable[[SessionEnv, str | None], None] | None = None

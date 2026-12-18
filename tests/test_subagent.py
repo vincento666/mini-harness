@@ -21,7 +21,7 @@ from mini_harness.components import (
 from mini_harness.config import build_registry, build_subagent_policy
 from mini_harness.events import read_events
 from mini_harness.events.fold import Message
-from mini_harness.loop import RunOutcome
+from mini_harness.loop import RunOutcome, SessionEnv
 from mini_harness.memory import MemoryDocument
 from mini_harness.provider import FixtureProvider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
@@ -292,6 +292,142 @@ async def test_activation_limit_is_a_result(tmp_path: Path) -> None:
     # 被拒的调用既不动额度，也不建子日志。
     assert env.delegation.active == MAX_ACTIVE_SUBAGENTS
     assert [path.name for path in tmp_path.glob("*.jsonl")] == ["s-parent.jsonl"]
+
+
+async def test_spawn_notifies_the_host_before_the_child_starts(tmp_path: Path) -> None:
+    """活登记在 `create_task` 之前：回调拿到的子日志还是空的（Phase 1.1 task 1.1）。"""
+    _, env = build_session_env(
+        tmp_path,
+        "s-parent",
+        FixtureProvider(entries=[{"content": "子完成", "finish_reason": "stop"}]),
+    )
+    started: list[tuple[str, str | None, object]] = []
+    finished: list[str] = []
+
+    def on_started(child_env: SessionEnv, tool_call_id: str | None) -> None:
+        started.append((child_env.log.session_id, tool_call_id, read_events(child_env.log.path)))
+
+    env.delegation.on_child_started = on_started
+    env.delegation.on_child_finished = lambda child_env: finished.append(child_env.log.session_id)
+
+    outcome = await dispatch_call(
+        tmp_path,
+        "subagent",
+        {"task": "只做一件事"},
+        registry=delegation_registry(),
+        session=env,
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert outcome.result.content == "子完成"
+    assert len(started) == 1
+    child_id, tool_call_id, records = started[0]
+    assert tool_call_id == "c1"
+    # 回调时子日志还是空的：子会话还没被 `create_task` 放出去跑。
+    assert records == []
+    assert finished == [child_id]
+
+
+async def test_a_failing_start_callback_does_not_block_the_dispatch(tmp_path: Path) -> None:
+    """登记失败是宿主的事：父轮照常拿到子会话结果，不因为回调抛异常而失败。"""
+    _, env = build_session_env(
+        tmp_path,
+        "s-parent",
+        FixtureProvider(entries=[{"content": "子完成", "finish_reason": "stop"}]),
+    )
+
+    def on_started(child_env: SessionEnv, tool_call_id: str | None) -> None:
+        raise RuntimeError("活登记坏了")
+
+    env.delegation.on_child_started = on_started
+
+    outcome = await dispatch_call(
+        tmp_path,
+        "subagent",
+        {"task": "只做一件事"},
+        registry=delegation_registry(),
+        session=env,
+    )
+
+    assert outcome.result.outcome == "OK"
+    assert outcome.result.content == "子完成"
+
+
+class _FailingProvider:
+    """子会话的模型调用失败：收尾走内核失败那条路，`finally` 仍要成对。"""
+
+    async def generate(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+        signal: asyncio.Event,
+        on_delta: DeltaSink | None = None,
+        on_reasoning: object = None,
+        on_tool_delta: object = None,
+    ) -> ProviderFailure:
+        return ProviderFailure("PROVIDER_ERROR", "测试里故意让子会话失败")
+
+
+async def test_a_failed_child_still_fires_the_callback_pair(tmp_path: Path) -> None:
+    """子会话失败也是收尾：started 与 finished 各一次，计数相等。"""
+    _, env = build_session_env(tmp_path, "s-parent", _FailingProvider())
+    started: list[str] = []
+    finished: list[str] = []
+    env.delegation.on_child_started = lambda child_env, _: started.append(child_env.log.session_id)
+    env.delegation.on_child_finished = lambda child_env: finished.append(child_env.log.session_id)
+
+    outcome = await dispatch_call(
+        tmp_path,
+        "subagent",
+        {"task": "只做一件事"},
+        registry=delegation_registry(),
+        session=env,
+    )
+
+    assert outcome.result.outcome == "TOOL_IO_FAILED"
+    assert started == finished
+    assert len(started) == 1
+
+
+async def test_a_cancelled_child_still_fires_the_callback_pair(tmp_path: Path) -> None:
+    """父轮取消也走同一个 `finally`：started 与 finished 各一次，不留孤儿。"""
+
+    async def respond(index: int, messages: Sequence[Message]) -> AssistantTurn:
+        return _turn(
+            "先跑一条慢命令",
+            calls=[
+                ToolCall(
+                    id="c2", name="bash", arguments={"command": "sleep 5", "timeout_seconds": 5}
+                )
+            ],
+        )
+
+    provider = _ScriptedProvider(respond)
+    _, env = build_session_env(tmp_path, "s-parent", provider, registry=delegation_registry())
+    started: list[str] = []
+    finished: list[str] = []
+    env.delegation.on_child_started = lambda child_env, _: started.append(child_env.log.session_id)
+    env.delegation.on_child_finished = lambda child_env: finished.append(child_env.log.session_id)
+
+    task = asyncio.create_task(
+        dispatch_call(
+            tmp_path,
+            "subagent",
+            {"task": "长任务"},
+            registry=delegation_registry(),
+            session=env,
+        )
+    )
+    await asyncio.sleep(0.2)
+    # 派发已经发出去了：取消落在子会话还在跑的时候。
+    assert len(started) == 1
+    task.cancel()
+    outcome = await task
+
+    # 取消是结果词（ADR-0007），但两条回调仍然成对：没有孤儿、没有残留活条目。
+    assert outcome.result.outcome == "TOOL_CANCELLED"
+    assert started == finished
+    assert len(started) == 1
 
 
 class _RecordingGate:
