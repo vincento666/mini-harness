@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { revealAll } from "./reveal";
+import { expandInteractions, expandSteps, revealAll } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -99,12 +99,14 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("过程行：24px 摘要行、hover 只升文字无底色、展开体无引导线", async ({ page, request }) => {
+test("过程行：20px 摘要行、hover 只升文字无底色、展开体无引导线", async ({ page, request }) => {
   const { sessionId } = await seed(request, "ws-v1-visual");
   await runTurn(request, sessionId);
   await open(page, sessionId);
-  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandInteractions(page);
   // 展开把子行插到父行之前，指针可能正落在新出现的行上；静置态从移开指针开始量。
+  await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await page.mouse.move(0, 0);
 
   const toolSurface = page.getByTestId("tool-row-surface").last();
@@ -112,10 +114,12 @@ test("过程行：24px 摘要行、hover 只升文字无底色、展开体无引
   await expect(toolSurface).toBeVisible();
   await expect(reasoningSurface).toBeVisible();
 
-  // 静置无卡片：高度 24±1、四边无边框、无阴影、0 圆角、透明底。
+  // 静置无卡片：思考行 20px；带 24px「详情」按钮的工具行 24px。四边无边框、无阴影、0 圆角、透明底。
+  expect(await height(reasoningSurface)).toBeGreaterThanOrEqual(19);
+  expect(await height(reasoningSurface)).toBeLessThanOrEqual(21);
+  expect(await height(toolSurface)).toBeGreaterThanOrEqual(23);
+  expect(await height(toolSurface)).toBeLessThanOrEqual(25);
   for (const surface of [toolSurface, reasoningSurface]) {
-    expect(await height(surface)).toBeGreaterThanOrEqual(23);
-    expect(await height(surface)).toBeLessThanOrEqual(25);
     const style = await computed(surface, [
       "border-top-width",
       "border-right-width",
@@ -134,20 +138,30 @@ test("过程行：24px 摘要行、hover 只升文字无底色、展开体无引
     expect(style["background-color"]).toBe("rgba(0, 0, 0, 0)");
   }
 
-  const summary = page.getByTestId("tool-row-summary").last();
-  const icon = toolSurface.locator('span[aria-hidden="true"]').first();
-  const fg = await token(page, "--fg");
-  const secondary = await token(page, "--fg-secondary");
+  // 步骤图标与首行文字中心对齐（±1px）：行高不同（20 / 24）也不许偏。
+  for (const testId of ["tool-row", "reasoning-row"]) {
+    const iconBox = await page.getByTestId(`${testId}-icon`).last().boundingBox();
+    const titleBox = await page.getByTestId(`${testId}-title`).last().boundingBox();
+    expect(iconBox, `${testId} 图标`).not.toBeNull();
+    expect(titleBox, `${testId} 标题`).not.toBeNull();
+    const delta = Math.abs(
+      iconBox!.y + iconBox!.height / 2 - (titleBox!.y + titleBox!.height / 2),
+    );
+    expect(delta, `${testId} 中心差`).toBeLessThanOrEqual(1);
+  }
 
-  // hover 只升一档：底色保持透明，摘要升到 --fg，图标同色。
+  const summary = page.getByTestId("tool-row-summary").last();
+  const icon = page.getByTestId("tool-row-icon").last();
+  const fg = await token(page, "--fg");
+  const tertiary = await token(page, "--fg-muted");
+
+  // 步骤标题常驻 label-primary；hover 只加下划线，不铺底色。
   await toolSurface.hover();
   await expect
     .poll(async () => (await computed(toolSurface, ["background-color"]))["background-color"])
     .toBe("rgba(0, 0, 0, 0)");
-  await expect.poll(async () => (await computed(summary, ["color"]))["color"]).toBe(fg);
-  expect((await computed(icon, ["color"]))["color"]).toBe(
-    (await computed(summary, ["color"]))["color"],
-  );
+  expect((await computed(summary, ["color"]))["color"]).toBe(fg);
+  expect((await computed(icon, ["color"]))["color"]).toBe(tertiary);
 
   // 展开体用 24px 缩进、4px 内距与 2px 子行间距，无引导线、不套卡片。
   const toolRow = page.getByTestId("tool-row").last();
@@ -182,11 +196,11 @@ test("过程行：24px 摘要行、hover 只升文字无底色、展开体无引
   });
   expect(childGap).toBe("2px");
 
-  // 反向：悬停展开体不得把摘要提亮。
+  // 反向：悬停展开体不得改变摘要颜色。
   await region.hover();
   await expect
     .poll(async () => (await computed(summary, ["color"]))["color"])
-    .toBe(secondary);
+    .toBe(fg);
   await expect
     .poll(async () => (await computed(toolSurface, ["background-color"]))["background-color"])
     .toBe("rgba(0, 0, 0, 0)");
@@ -209,14 +223,18 @@ test("正文层级：动作按钮不展开、命中区 ≥24px", async ({ page, 
   const { sessionId } = await seed(request, "ws-v1-visual-static");
   await runTurn(request, sessionId);
   await open(page, sessionId);
+  await expandInteractions(page);
   await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandSteps(page);
 
   // 时间用等宽数字：轮尾父行的元信息。
   const timing = await computed(page.getByTestId("turn-group-meta"), ["font-variant-numeric"]);
   expect(timing["font-variant-numeric"]).toContain("tabular-nums");
 
   // 助手正文直接排在画布上；用户消息是一块单一底色。
-  const assistant = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
+  const assistant = page
+    .locator('[data-testid="message-row"][data-role="assistant"] .msg-body')
+    .last();
   const user = page.locator('[data-testid="message-row"][data-role="user"]').last();
   const body = await computed(assistant, [
     "background-color",
@@ -229,8 +247,9 @@ test("正文层级：动作按钮不展开、命中区 ≥24px", async ({ page, 
   expect(body["border-top-width"]).toBe("0px");
   expect(body["border-left-width"]).toBe("0px");
   expect(body["border-radius"]).toBe("0px");
-  expect(body["color"]).toBe(await token(page, "--fg"));
-  const userStyle = await computed(user, [
+  expect(body["color"]).toBe(await token(page, "--label-secondary"));
+  const bubble = user.locator(".bubble");
+  const userStyle = await computed(bubble, [
     "background-color",
     "border-radius",
     "padding-top",
@@ -238,10 +257,10 @@ test("正文层级：动作按钮不展开、命中区 ≥24px", async ({ page, 
     "border-top-width",
     "border-left-width",
   ]);
-  expect(userStyle["background-color"]).toBe(await token(page, "--surface-raised"));
-  expect(userStyle["border-radius"]).toBe("12px");
-  expect(userStyle["padding-top"]).toBe("10px");
-  expect(userStyle["padding-left"]).toBe("16px");
+  expect(userStyle["background-color"]).toBe(await token(page, "--bubble"));
+  expect(userStyle["border-radius"]).toBe("20px");
+  expect(userStyle["padding-top"]).toBe("8px");
+  expect(userStyle["padding-left"]).toBe("12px");
   expect(userStyle["border-top-width"]).toBe("0px");
   expect(userStyle["border-left-width"]).toBe("0px");
 
@@ -279,7 +298,9 @@ test("正文层级：动作按钮不展开、命中区 ≥24px", async ({ page, 
 
 test("重试与被打断尝试不套卡片，琥珀文字保留", async ({ page }) => {
   await open(page, "feedfacefeedfacefeedfacefeedface");
+  await expandInteractions(page);
   await page.getByTestId("turn-group").last().locator("button[aria-expanded]").click();
+  await expandSteps(page);
 
   for (const testId of ["retry-row", "attempt-row"]) {
     const node = page.getByTestId(testId);

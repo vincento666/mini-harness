@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from mini_harness.context.budget import (
+    IMAGE_TOKEN_ESTIMATE,
     budget_reading,
     estimate_tokens,
     pressure_budget,
@@ -14,7 +15,7 @@ from mini_harness.context.budget import (
     trigger_line,
 )
 from mini_harness.events import EventRecord
-from mini_harness.events.fold import Message
+from mini_harness.events.fold import Attachment, Message
 
 _SESSION_ID = "s-budget"
 
@@ -364,3 +365,22 @@ def test_the_tail_budget_is_counted_in_tokens_not_characters() -> None:
 
     assert retain_line(9375) == 1500
     assert shadowed_range(events, 9375) is None
+
+
+def test_images_are_counted_by_the_constant() -> None:
+    """四个图片附件让估算值 +4096：只发图片、正文很短的消息也要能触发压缩。"""
+    attachments = [
+        Attachment(id=str(index) * 64, name=f"{index}.png", mime="image/png", bytes=4096)
+        for index in range(4)
+    ]
+    message = Message(role="user", content="", attachments=attachments)
+
+    assert estimate_tokens([message]) == 4 * IMAGE_TOKEN_ESTIMATE == 4096
+    assert estimate_tokens([Message(role="user", content="")]) == 0
+
+
+def test_text_attachments_are_counted_by_length() -> None:
+    attachment = Attachment(id="a" * 64, name="note.txt", mime="text/plain", bytes=4000)
+    message = Message(role="user", content="abcd", attachments=[attachment])
+
+    assert estimate_tokens([message]) == 1 + 1000
