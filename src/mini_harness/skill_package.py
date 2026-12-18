@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from mini_harness.skills import KEBAB_CASE
 
@@ -26,6 +29,7 @@ ALLOWED_FRONTMATTER_KEYS = frozenset(
     }
 )
 POLICY_KEYS = ("user-invocable", "disable-model-invocation")
+SEMVER_PATTERN = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:[-+][0-9A-Za-z.-]+)?$")
 _TRUE_WORDS = frozenset({"true", "yes", "on", "1"})
 _FALSE_WORDS = frozenset({"false", "no", "off", "0"})
 _ALLOWED_KEYS_TEXT = "、".join(sorted(ALLOWED_FRONTMATTER_KEYS))
@@ -85,6 +89,14 @@ def _bad_frontmatter() -> PackageIssue:
         "BAD_FRONTMATTER",
         "SKILL.md 的 frontmatter 无法解析：请在文件第一行写 `---`，"
         "补全 name 与 description 后再用 `---` 闭合。",
+    )
+
+
+def missing_skill_md_issue() -> PackageIssue:
+    """结构校验的「缺 SKILL.md」：导入端点与目录校验共用同一句提示。"""
+    return PackageIssue(
+        "MISSING_SKILL_MD",
+        "技能包里缺少 SKILL.md；请把 SKILL.md 放在技能目录的第一层后重新打包。",
     )
 
 
@@ -181,3 +193,79 @@ def check_skill_text(text: str, directory_name: str | None) -> list[PackageIssue
                 )
             )
     return issues
+
+
+def check_meta_json(raw: bytes | None) -> list[PackageIssue]:
+    """`_meta.json` 可选；存在时要求 JSON 对象 + 非空 id + 语义化 version。"""
+    if raw is None:
+        return []
+    try:
+        payload: object = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return [
+            PackageIssue(
+                "BAD_META",
+                "_meta.json 不是合法的 UTF-8 JSON；请修正它，或删掉这个可选文件后重新打包。",
+            )
+        ]
+    if not isinstance(payload, dict):
+        return [
+            PackageIssue(
+                "BAD_META",
+                '_meta.json 必须是 JSON 对象；请改成形如 {"id": "...", "version": "1.0.0"}。',
+            )
+        ]
+    skill_id = payload.get("id")
+    if not isinstance(skill_id, str) or not skill_id.strip():
+        return [
+            PackageIssue(
+                "BAD_META",
+                "_meta.json 缺非空 id；请补一个稳定 id，或删掉这个可选文件后重新打包。",
+            )
+        ]
+    version = payload.get("version")
+    if not isinstance(version, str) or SEMVER_PATTERN.match(version.strip()) is None:
+        return [
+            PackageIssue(
+                "BAD_META",
+                "_meta.json 的 version 必须是语义化版本，例如 1.0.0；请改正后重新打包。",
+            )
+        ]
+    return []
+
+
+def check_skill_directory(root: Path) -> list[PackageIssue]:
+    """校验一个技能目录（`quick_validate.py` 的入口）。"""
+    if not root.is_dir():
+        return [
+            PackageIssue(
+                "MISSING_SKILL_MD",
+                f"找不到技能目录「{root.name}」；请传入包含 SKILL.md 的技能目录。",
+            )
+        ]
+    skill_md = root / "SKILL.md"
+    if not skill_md.is_file():
+        return [missing_skill_md_issue()]
+    try:
+        text = skill_md.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return [
+            PackageIssue(
+                "MISSING_SKILL_MD",
+                "SKILL.md 读不出或不是 UTF-8 文本；请另存为 UTF-8 后重试。",
+            )
+        ]
+    issues = check_skill_text(text, root.name)
+    meta_path = root / "_meta.json"
+    meta_raw: bytes | None = None
+    if meta_path.exists():
+        try:
+            meta_raw = meta_path.read_bytes()
+        except OSError:
+            return [
+                PackageIssue(
+                    "BAD_META",
+                    "_meta.json 读不出；请修正权限，或删掉这个可选文件后重试。",
+                )
+            ]
+    return issues + check_meta_json(meta_raw)
