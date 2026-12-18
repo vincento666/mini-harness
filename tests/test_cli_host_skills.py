@@ -451,3 +451,56 @@ def test_layer_labels_are_user_facing() -> None:
     assert _layer_label("project") == "项目级"
     assert _layer_label("bundled") == "内置层"
     assert _layer_label("preset:abc") == "其它层"
+
+
+def _seed_copy(directory: Path, name: str, description: str) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "SKILL.md").write_text(
+        f"---\nname: {name}\ndescription: {description}\n---\n正文\n", encoding="utf-8"
+    )
+
+
+def test_a_failed_overwrite_keeps_every_existing_copy(host: SimpleNamespace) -> None:
+    """P2：写临时目录失败时（项目级目录只读），用户级与项目级旧副本都必须还在。"""
+    name = "atomic-demo"
+    user_dir = host.home / "skills" / name
+    project_dir = host.root / ".mini-harness" / "skills" / name
+    _seed_copy(user_dir, name, "用户级旧版")
+    _seed_copy(project_dir, name, "项目级旧版")
+    archive = _package(name, {"SKILL.md": f"---\nname: {name}\ndescription: 新版\n---\n新\n"})
+    project_root = host.root / ".mini-harness" / "skills"
+    os.chmod(project_root, 0o555)
+    try:
+        response = _import(host.port, archive, layer="project", overwrite=True)
+    finally:
+        os.chmod(project_root, 0o755)
+
+    assert response.status_code == 500
+    assert (user_dir / "SKILL.md").is_file()
+    assert (project_dir / "SKILL.md").is_file()
+    listed = [item for item in _list_skills(host.port) if item["name"] == name]
+    assert len(listed) == 1
+    assert "旧版" in (project_dir / "SKILL.md").read_text(encoding="utf-8")
+
+
+def test_a_failed_stage_restores_the_overwritten_target(host: SimpleNamespace) -> None:
+    """覆盖时先挪目标、再挪别层；别层挪不动要回滚，不能只剩临时目录。"""
+    name = "rollback-demo"
+    user_dir = host.home / "skills" / name
+    project_dir = host.root / ".mini-harness" / "skills" / name
+    _seed_copy(user_dir, name, "用户级旧版")
+    _seed_copy(project_dir, name, "项目级旧版")
+    archive = _package(name, {"SKILL.md": f"---\nname: {name}\ndescription: 新版\n---\n新\n"})
+    user_root = host.home / "skills"
+    os.chmod(user_root, 0o555)
+    try:
+        response = _import(host.port, archive, layer="project", overwrite=True)
+    finally:
+        os.chmod(user_root, 0o755)
+
+    assert response.status_code == 500
+    assert "旧版" in (user_dir / "SKILL.md").read_text(encoding="utf-8")
+    assert "旧版" in (project_dir / "SKILL.md").read_text(encoding="utf-8")
+    assert not list(project_dir.parent.glob(f"{name}.tmp-*"))
+    assert not list(project_dir.parent.glob(".skill-import-backup-*"))
+    assert not list(user_dir.parent.glob(".skill-import-backup-*"))
