@@ -18,7 +18,7 @@
 ## 3. 宿主导入端点（⑥）
 
 - [x] 3.1 红：判据「裸字节导入 `.zip` 与 `.skill` 都 201，分别落到用户级与项目级」→ 绿：`POST /skills/import` 收字节 + `X-Skill-Layer`
-- [x] 3.2 红：判据「不看扩展名：无后缀但 ZIP magic 的包也成功；非 ZIP 字节 400」→ 绿：magic bytes 判定
+- [x] 3.2 红：判据「不看扩展名：无后缀但确实是 zip 的包也成功；非 ZIP 字节 400」→ 绿：`zipfile` 解析请求体（不看扩展名）
 - [x] 3.3 红：判据「根级 `SKILL.md` 的包自动包成 `<name>/`」→ 绿：形状判定 + 自动加层
 - [x] 3.4 红：判据「缺 `SKILL.md` / frontmatter 非法 / name 非法三个包 400，`detail` 不含内部码且含下一步」→ 绿：接 `skill_package`
 - [x] 3.5 红：判据「同名跨层 409 且零写入；`overwrite: true` 后只在所选层留一份」→ 绿：冲突检测 + 清理同名副本 + 临时目录替换
@@ -27,7 +27,7 @@
 
 ## 4. 壳侧（vitest + tsc）
 
-- [x] 4.1 红：`SkillsSettings.test.tsx` 判据「说明是单句、≤ 60 字、无 `/` 与 `~`」「层级默认 user」→ 绿：`SkillsSettings.tsx` 文案与选择器
+- [x] 4.1 红：`SkillsSettings.test.tsx` 判据「说明是单句、≤ 60 字、无 `/` 与 `~`，且同含『自动安装到所选层级』『手动』『重新扫描』三个语义要点」「层级默认 user」→ 绿：`SkillsSettings.tsx` 文案与选择器
 - [x] 4.2 红：判据「选文件后发一次 POST，体是文件、头带 layer/overwrite」「成功后重拉 GET 且不本地追加」→ 绿：`controller.importSkill` + store `importSkill`
 - [x] 4.3 红：判据「409 弹冲突框，取消零写入、列表行数不变」「覆盖带 `overwrite: true` 重发」→ 绿：`Dialog` + store 结果三态
 - [x] 4.4 红：判据「错误文案不含 `INVALID_ARGUMENT` / `SKILL_EXISTS`，含下一步」→ 绿：错误映射
@@ -40,9 +40,9 @@
 ## 6. 收尾（固定四项）
 
 - [x] 6.1 真实端点验收记录到 `docs/verification/skill-import-and-creator-real-endpoint.md`
-- [ ] 6.2 UAT 验收：独立代理按 `docs/verification/skill-import-and-creator-uat.md` 跑并独立判决
+- [x] 6.2 UAT 验收：独立代理按 `docs/verification/skill-import-and-creator-uat.md` 跑并独立判决；P2 修复后复判 U1–U7，总判决 PASS
 - [x] 6.3 变异测试一轮，记录到 `docs/verification/skill-import-and-creator-mutation.md`
-- [x] 6.4 Learning Gate：**NO-PROMOTION**（收件箱已 15 条达上限；本轮信号已被 L-181 值不钉形状、L-182 一条判据一个旋钮、L-183 变异先判 dud 覆盖）
+- [x] 6.4 Learning Gate：本轮晋升 `docs/lessons.md` 的 L-199（破坏性覆盖先备份后替换；Executor=`tests/test_cli_host_skills.py` 的两条回滚判据），非 NO-PROMOTION
 
 ## 7. 门禁
 

@@ -8,7 +8,7 @@
 
 ## 可观察行为
 
-1. 设置 →「技能」的说明是一句话（≤ 60 字），不含内部路径与优先级细节。
+1. 设置 →「技能」的说明是一句话（≤ 60 字），不含内部路径与优先级细节，且必须含「自动安装到所选层级」「手动」「重新扫描」三个语义要点。
 2. 选择 `.zip` / `.skill` 包并选层级后点导入：文件字节上传到宿主，包落到所选层级，列表刷新后层徽标正确；默认层级是用户级。
 3. 缺 `SKILL.md`、frontmatter 非法、`name` 非法的三个包被拒，界面给可操作中文提示且不含内部错误码。
 4. 目标名字已在另一层时出现显式冲突框；取消后列表无重复行、磁盘零写入；确认覆盖后只在所选层留一份。
@@ -18,7 +18,7 @@
 
 | 行为 | 判据 | 证据等级 |
 |---|---|---|
-| 1 | `shell/tests/components/SkillsSettings.test.tsx` 断言 `skills-desc` 文本无 `/`、无 `~`、按句号切分只有一句且长度 ≤ 60；`shell/e2e/skill-import.spec.ts` 在真实页面上重复同一断言 | 跑到 |
+| 1 | `shell/tests/components/SkillsSettings.test.tsx` 断言 `skills-desc` 文本无 `/`、无 `~`、按句号切分只有一句且长度 ≤ 60，并同时含「自动安装到所选层级」「手动」「重新扫描」（换一句同长度但不同义的文案必须红）；`shell/e2e/skill-import.spec.ts` 在真实页面上重复同一断言 | 跑到 |
 | 2 | `tests/test_cli_host_skills.py`：`.zip` 落用户级、`.skill` 落项目级、默认层是 user；E2E 断言层徽标与成功提示；`GET /skills` 的 `source` 指向目标目录 | 跑到 |
 | 3 | `tests/test_cli_host_skills.py` + `tests/test_skill_package.py`：三个负例 400、`detail` 不含 `INVALID_ARGUMENT` 且含下一步；E2E 断言 `skill-import-error` 文本 | 跑到 |
 | 4 | `tests/test_cli_host_skills.py`：409 零写入、`overwrite` 后旧副本消失；E2E 冲突框出现、取消后同名行数仍为 1 | 跑到 |
