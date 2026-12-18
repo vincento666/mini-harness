@@ -119,7 +119,7 @@ ICO  reserved=0 type=1 count=6，每项用 PIL 打开 → 16/32/48/64/128/256，
 
 ### 4.3 16px / 32px 可辨认
 
-从 `icon.ico` 直接解出 16/32/48 px 位图（与三端实际使用的字节一致），用两个与阈值无关的判据：
+从 `icon.ico` 直接解出 16/32/48 px 位图（像素与三端一致，容器字节可能不同），用两个与阈值无关的判据：
 
 | 尺寸 | 眼睛 | 两眼之间的暗缝 | 嘴部形状 | 4-连通分量（覆盖度 ≥0.3） |
 |---|---|---|---|---|
@@ -157,7 +157,7 @@ linux: { icon: 'icon.png',  ... },
 
 `--appimage-extract` 后：
 
-- `usr/share/icons/hicolor/1024x1024/apps/mini-harness-desktop.png`，sha256 与 `build/icon.png` 相同（`1f9c69c0cea5…`）；
+- `usr/share/icons/hicolor/1024x1024/apps/mini-harness-desktop.png`，解码后与 `build/icon.png` 逐像素一致（本地这次容器 sha256 也相同：`1f9c69c0cea5…`）；
 - `.DirIcon` 符号链接指向该文件；`.desktop` 的 `Icon=` 同名；
 - hicolor 仍只有 1024 一档（单张 png 的既有行为）。
 
@@ -169,7 +169,7 @@ linux: { icon: 'icon.png',  ... },
 ```
 
 - 中断点在配置里「未签名时整包 ad-hoc 签」的 `afterPack`（`xattr`/`codesign` 只在 macOS 有），与图标无关；
-- 该步骤之前 `.app` 已生成：`release/mac/mini-harness.app/Contents/Resources/icon.icns`，sha256 与 `build/icon.icns` 相同（`ce5168d12117…`，110,717 B）；`Info.plist` 的 `CFBundleIconFile = icon.icns`；
+- 该步骤之前 `.app` 已生成：`release/mac/mini-harness.app/Contents/Resources/icon.icns`，解码后与 `build/icon.icns` 逐像素一致（本地这次容器 sha256 也相同：`ce5168d12117…`，110,717 B）；`Info.plist` 的 `CFBundleIconFile = icon.icns`；
 - 完整 dmg/签名仍需 macOS 机器。
 
 **Windows `--dir --win` → 通过（这一版不再需要 wine）**
@@ -196,8 +196,8 @@ RT_GROUP_ICON groups: 1
 
 **像素一致 vs 字节一致**
 
-- 本次三条路径的解码像素一致，容器字节也一致（sha256 相同）；
-- 但**不能把「字节一致」当结论**：electron-builder 会把图标交给 app-builder 的图标管线（日志 `outputFormat=icns/ico/set`），在 macOS / CI 上可能重编码成「像素相同、字节不同」的产物（PNG 重编码）。初版报告写「逐字节一致」是过度断言，已改为以**解码后逐像素一致**为判据。
+- 本次三条路径的解码像素一致；容器字节不保证一致——同一张 16/32/48/64/256 图在重编码前后分别是 484/521、984/1036、1511/1546、1890/1951、8053/8084 字节，解码后像素相同；
+- 因此初版报告写的「逐字节一致」是过度断言，判据改为**解码后逐像素一致**。electron-builder 会把图标交给 app-builder 的图标管线（日志 `outputFormat=icns/ico/set`），在 macOS / CI 上重编码属于预期行为。
 
 ## 5. 未验证与风险
 
