@@ -12,6 +12,8 @@ from pathlib import Path
 
 from mini_harness.schedule.model import Permissions, ScheduledTask, build_task
 from mini_harness.schedule.runtime import (
+    SKIP_OTHER_TASK,
+    SKIP_SAME_TASK,
     RunResult,
     Scheduler,
 )
@@ -84,6 +86,7 @@ class TestDueAndCatchUp:
         task = task_at(clock, last_slot=None)
         scheduler.add(task)
         await scheduler.tick()
+        await scheduler.wait_idle()
         assert runner.calls == 0
         assert task.last_slot == "2026-12-18T08:00:00+00:00"
 
@@ -94,6 +97,7 @@ class TestDueAndCatchUp:
         task = task_at(clock)
         scheduler.add(task)
         await scheduler.tick()
+        await scheduler.wait_idle()
         assert runner.calls == 1
         assert task.last_run is not None
         assert task.last_run.result == "success"
@@ -107,6 +111,7 @@ class TestDueAndCatchUp:
         task = task_at(clock, last_slot="2026-12-15T09:00:00+00:00")
         scheduler.add(task)
         await scheduler.tick()
+        await scheduler.wait_idle()
         assert runner.calls == 1
         assert scheduler.next_run_at(task) == "2026-12-19T09:00:00+00:00"
 
@@ -119,6 +124,7 @@ class TestDueAndCatchUp:
         )
         scheduler.add(task)
         await scheduler.tick()
+        await scheduler.wait_idle()
         assert runner.calls == 1
         assert scheduler.next_run_at(task) == "2026-12-18T12:15:00+00:00"
 
@@ -129,6 +135,7 @@ class TestDueAndCatchUp:
         task = task_at(clock)
         scheduler.add(task)
         await scheduler.tick()
+        await scheduler.wait_idle()
         assert runner.calls == 0
 
     async def test_next_run_at_returns_none_for_bad_task(self, tmp_path: Path) -> None:
@@ -137,5 +144,62 @@ class TestDueAndCatchUp:
         task = task_at(clock)
         task.timezone = "Mars/Olympus"
         assert scheduler.next_run_at(task) is None
+
+
+class TestBusy:
+    async def test_same_task_skips_while_running(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        blocker = asyncio.Event()
+        runner = FakeRunner(block=blocker)
+        scheduler = scheduler_with(tmp_path, clock, runner)
+        task = task_at(clock, kind="interval", expression="1h")
+        scheduler.add(task)
+        await scheduler.tick()
+        await asyncio.sleep(0)
+        clock.advance(hours=1)
+        await scheduler.tick()
+        assert task.last_run is not None
+        assert task.last_run.result == "skipped"
+        assert task.last_run.reason == SKIP_SAME_TASK
+        assert runner.calls == 1
+        blocker.set()
+        await scheduler.wait_idle()
+        assert task.last_run.result == "success"
+        assert task.consecutive_failures == 0
+
+    async def test_other_task_skips_while_running(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        blocker = asyncio.Event()
+        runner = FakeRunner(block=blocker)
+        scheduler = scheduler_with(tmp_path, clock, runner)
+        first = task_at(clock)
+        second = task_at(clock)
+        second.id = "second"
+        scheduler.add(first)
+        scheduler.add(second)
+        await scheduler.tick()
+        await asyncio.sleep(0)
+        assert second.last_run is not None
+        assert second.last_run.reason == SKIP_OTHER_TASK
+        assert second.last_run.result == "skipped"
+        assert runner.calls == 1
+        blocker.set()
+        await scheduler.wait_idle()
+
+    async def test_skip_does_not_count_as_failure(self, tmp_path: Path) -> None:
+        clock = FakeClock("2026-12-18T09:00:10+00:00")
+        blocker = asyncio.Event()
+        runner = FakeRunner(block=blocker)
+        scheduler = scheduler_with(tmp_path, clock, runner)
+        task = task_at(clock, kind="interval", expression="1h")
+        scheduler.add(task)
+        await scheduler.tick()
+        await asyncio.sleep(0)
+        clock.advance(hours=1)
+        await scheduler.tick()
+        assert task.consecutive_failures == 0
+        assert task.enabled is True
+        blocker.set()
+        await scheduler.wait_idle()
 
 
