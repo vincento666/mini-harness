@@ -1,0 +1,29 @@
+{
+  "name": "mini-harness-desktop",
+  "version": "0.1.5-nightly.0",
+  "private": true,
+  "description": "Electron 外壳：把 minihns 的本地 web 服务装进一个窗口，并支持应用内自动更新",
+  "author": {
+    "name": "mini-harness",
+    "email": "dev@minihns.local"
+  },
+  "homepage": "https://github.com/vincento666/mini-harness",
+  "main": "src/main.mjs",
+  "type": "module",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "version:check": "node ../scripts/version.mjs",
+    "dist:win": "electron-builder --config electron-builder.config.cjs --win nsis portable --x64 --publish never",
+    "dist:linux": "electron-builder --config electron-builder.config.cjs --linux AppImage deb --x64 --publish never",
+    "dist:mac": "electron-builder --config electron-builder.config.cjs --mac dmg zip --arm64 --publish never",
+    "dist:dir": "electron-builder --config electron-builder.config.cjs --dir"
+  },
+  "devDependencies": {
+    "electron": "^44.11.5",
+    "electron-builder": "^26.17.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
