@@ -23,7 +23,7 @@ from mini_harness.events import read_events
 from mini_harness.events.fold import Message
 from mini_harness.loop import RunOutcome
 from mini_harness.memory import MemoryDocument
-from mini_harness.provider import FixtureProvider
+from mini_harness.provider import FixtureProvider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
 from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS
 from mini_harness.tools import ToolRegistry
@@ -603,6 +603,68 @@ async def test_a_child_model_failure_is_a_failure(tmp_path: Path) -> None:
     assert result.payload["outcome"] == "TOOL_IO_FAILED"
     assert "模型调用失败" in result.payload["content"]
     assert "PROVIDER_EXHAUSTED" in result.payload["content"]
+
+
+async def test_subagent_is_denied_before_spawn_when_network_access_is_off(
+    tmp_path: Path,
+) -> None:
+    entries = [tool_call_entry("subagent", "c1", task="干点活"), DONE]
+
+    log, outcome = await run_fixture_session(
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=delegation_registry(),
+        prompt="父任务",
+        network_access=False,
+    )
+
+    assert outcome.stop_reason == "NETWORK_ERROR"
+    assert outcome.steps == 1
+    assert _child_paths(tmp_path) == []
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "NETWORK_DISABLED"
+    assert result.payload["content"] == "无法联网：当前会话已关闭联网权限"
+
+
+class _ChildNetworkFailureProvider:
+    """父的第一步照常派发 subagent，子会话的模型调用立刻断网。"""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def generate(
+        self, messages: Sequence[Message], tools: Sequence[ToolSpec], signal: Any, **kwargs: Any
+    ) -> AssistantTurn | ProviderFailure:
+        self.calls += 1
+        if self.calls == 1:
+            return AssistantTurn(
+                content="",
+                finish_reason="tool_calls",
+                tool_calls=[ToolCall(id="c1", name="subagent", arguments={"task": "干点活"})],
+            )
+        return ProviderFailure("PROVIDER_TRANSPORT", "connection refused")
+
+
+async def test_a_child_network_failure_stops_the_parent_turn(tmp_path: Path) -> None:
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-parent",
+        _ChildNetworkFailureProvider(),
+        registry=delegation_registry(),
+        prompt="父任务",
+        max_steps=4,
+    )
+
+    assert outcome.stop_reason == "NETWORK_ERROR"
+    assert outcome.steps == 1
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "NETWORK_ERROR"
+    assert result.payload["content"].startswith("无法联网：")
+    child = read_events(_child_paths(tmp_path)[0])
+    assert [record.payload["stop_reason"] for record in child if record.type == "turn/end"] == [
+        "NETWORK_ERROR"
+    ]
 
 
 async def test_no_preset_inherits_the_parent_tools(tmp_path: Path) -> None:

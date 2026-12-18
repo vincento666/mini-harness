@@ -244,15 +244,27 @@ describe("composer 权限控件", () => {
     });
   });
 
-  it("宿主未双开时完全访问项禁用并给原因", async () => {
+  it("宿主未双开时完全访问项禁用并点名缺的启动开关", async () => {
     stubFetch(() => permissionOk("workspace-write", "ask", 1));
-    ready([start()]);
+    ready([start()], { danger: true, auto: false });
 
     render(<Composer />);
     fireEvent.click(await screen.findByTestId("permission-select"));
     const full = screen.getAllByTestId("permission-option")[2]!;
     expect(full).toBeDisabled();
-    expect(full.getAttribute("title")).toContain("--allow-danger-full-access");
+    expect(full.getAttribute("title")).toContain("--allow-auto-approval");
+    expect(full.getAttribute("title")).not.toContain("--allow-danger-full-access");
+    expect(screen.getByTestId("permission-full-reason")).toHaveTextContent("--allow-auto-approval");
+  });
+
+  it("宿主双开时完全访问项可选", async () => {
+    stubFetch(() => permissionOk("workspace-write", "ask", 1));
+    ready([start()], { danger: true, auto: true });
+
+    render(<Composer />);
+    fireEvent.click(await screen.findByTestId("permission-select"));
+    expect(screen.getAllByTestId("permission-option")[2]!).not.toBeDisabled();
+    expect(screen.queryByTestId("permission-full-reason")).not.toBeInTheDocument();
   });
 
   it("模型与权限控件共用同一个 chip 形态", async () => {
@@ -266,7 +278,7 @@ describe("composer 权限控件", () => {
     const model = await screen.findByTestId("model-select");
     const permission = screen.getByTestId("permission-select");
     expect(permission.className).toBe(model.className);
-    expect(permission.className).toContain("h-7");
+    expect(permission.className).toContain("chip");
     expect(permission.className).not.toContain("border-");
     const icon = permission.querySelector("svg");
     expect(icon).toHaveAttribute("width", "16");

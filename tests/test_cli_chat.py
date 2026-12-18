@@ -29,6 +29,17 @@ from mini_harness.events import EventLog
 from paths import REPO_ROOT, WRITE_OUTSIDE_SCENARIO
 
 
+def _without_catalog(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """内置技能让每个会话都带一条 `skill-catalog` 用户消息；这些判据只看真实输入。"""
+    return [
+        record
+        for record in records
+        if not (
+            record["type"] == "user/message" and record["payload"].get("source") == "skill-catalog"
+        )
+    ]
+
+
 def _log_files(cwd: Path) -> list[Path]:
     session_dir = cwd / "sessions"
     if not session_dir.is_dir():
@@ -130,7 +141,7 @@ def test_two_inputs_make_one_log_two_turns_and_two_user_messages(tmp_path: Path)
     result = _chat("--fixture", fixture, cwd=tmp_path, stdin_text="第一条\n第二条\n")
 
     assert result.returncode == 0
-    records = _records(tmp_path)
+    records = _without_catalog(_records(tmp_path))
     types = [str(record["type"]) for record in records]
     assert types.count("session/start") == 1
     assert types.count("session/end") == 1
@@ -172,7 +183,7 @@ def test_blank_input_writes_no_record_and_opens_no_turn(tmp_path: Path) -> None:
     result = _chat("--fixture", fixture, cwd=tmp_path, stdin_text="   \n第一条\n\n第二条\n")
 
     assert result.returncode == 0
-    records = _records(tmp_path)
+    records = _without_catalog(_records(tmp_path))
     assert [str(record["type"]) for record in records].count("turn/start") == 2
     messages = [record["payload"] for record in records if record["type"] == "user/message"]
     assert [message["content"] for message in messages] == ["第一条", "第二条"]
@@ -1065,7 +1076,7 @@ def test_chat_resume_appends_to_the_same_log(tmp_path: Path) -> None:
     )
 
     assert second.returncode == 0
-    records = _records(tmp_path)
+    records = _without_catalog(_records(tmp_path))
     assert sum(1 for record in records if record["type"] == "session/start") == 1
     assert sum(1 for record in records if record["type"] == "user/message") == 2
     assert "第一次" in first.stdout

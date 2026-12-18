@@ -130,7 +130,7 @@ describe("planSessionBody", () => {
     allow_auto_approval: true,
   };
 
-  it("目标为 null 时不出现 workspace 键，字段来自全局默认", () => {
+  it("目标为 null 且未配默认目录时没有 workspace 键，字段来自全局默认", () => {
     const plan = planSessionBody(null, settings, bothAllowed);
     expect(plan.body).toEqual({
       sandbox: "workspace-write",
@@ -145,6 +145,28 @@ describe("planSessionBody", () => {
     });
     expect("workspace" in plan.body).toBe(false);
     expect(plan.fallbackReason).toBeNull();
+  });
+
+  it("联网权限来自全局默认，工作区可覆盖；都没给时不传键", () => {
+    expect("network_access" in planSessionBody(null, settings, bothAllowed).body).toBe(false);
+
+    const withNetwork: PlanSettings = {
+      ...settings,
+      defaults: { ...settings.defaults, network_access: false },
+    };
+    expect(planSessionBody(null, withNetwork, bothAllowed).body.network_access).toBe(false);
+
+    const target = workspace({ defaults: { preset: "standard", network_access: true } });
+    expect(planSessionBody(target, withNetwork, bothAllowed).body.network_access).toBe(true);
+  });
+
+  it("目标为 null 时用 settings.defaults.workspace（未分组默认目录生效）", () => {
+    const withDefault: PlanSettings = {
+      ...settings,
+      defaults: { ...settings.defaults, workspace: "  /w/default/  " },
+    };
+    const plan = planSessionBody(null, withDefault, bothAllowed);
+    expect(plan.body.workspace).toBe("/w/default");
   });
 
   it("工作区覆盖全局默认，缺键回落", () => {
@@ -209,13 +231,15 @@ describe("planSessionBody", () => {
     });
     expect(plan.body.sandbox).toBe("workspace-write");
     expect(plan.body.approval).toBe("ask");
-    expect(plan.fallbackReason).not.toBeNull();
+    // 文案要指名缺的那个开关，不能只说「服务端未开放」。
+    expect(plan.fallbackReason).toContain("--allow-auto-approval");
+    expect(plan.fallbackReason).not.toContain("--allow-danger-full-access");
   });
 
   it("capabilities 为 null 时完全访问同样回落", () => {
     const plan = planSessionBody(workspace({ defaults: { preset: "full" } }), settings, null);
     expect(plan.body.sandbox).toBe("workspace-write");
-    expect(plan.fallbackReason).not.toBeNull();
+    expect(plan.fallbackReason).toContain("尚未读到");
   });
 
   it("window / reserve 取工作区 → 选中档案 → 全局默认", () => {
@@ -272,6 +296,33 @@ describe("planSessionBody", () => {
     expect(plan.body.sandbox).toBe("danger-full-access");
     expect(plan.body.approval).toBe("auto");
     expect(plan.fallbackReason).toBeNull();
+  });
+
+  it("有宿主 provider 时只传 provider_id，不再传端点四项", () => {
+    const plan = planSessionBody(
+      null,
+      {
+        profiles: [
+          {
+            name: "旧档案",
+            provider: "deepseek",
+            model: "old-model",
+            base_url: "https://old",
+            api_key_env: "OLD_KEY",
+            proxy: "http://proxy",
+          },
+        ],
+        default_provider_id: "p-1",
+        defaults: { preset: "standard" },
+      },
+      bothAllowed,
+    );
+    expect(plan.body.provider_id).toBe("p-1");
+    expect(plan.body.provider).toBeUndefined();
+    expect(plan.body.model).toBeUndefined();
+    expect(plan.body.base_url).toBeUndefined();
+    expect(plan.body.api_key_env).toBeUndefined();
+    expect(plan.body.proxy).toBeUndefined();
   });
 });
 

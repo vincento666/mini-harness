@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const TOKEN_KEY = "minihns.web.token";
 
-test("首访无令牌：显示弹窗且零 /api 请求", async ({ page }) => {
+test("首访无令牌：先显示 provider 引导，不叠令牌窗且零 /api 请求", async ({ page }) => {
   const calls: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -11,8 +11,13 @@ test("首访无令牌：显示弹窗且零 /api 请求", async ({ page }) => {
 
   await page.goto("/");
 
-  await expect(page.getByTestId("token-modal")).toBeVisible();
+  await expect(page.getByTestId("start-dialog")).toBeVisible();
+  await expect(page.getByTestId("token-modal")).toHaveCount(0);
   expect(calls).toEqual([]);
+
+  await page.getByTestId("start-skip").click();
+  await expect(page.getByTestId("token-modal")).toBeVisible();
+  await expect(page.getByTestId("start-dialog")).toHaveCount(0);
 });
 
 test("错令牌：401 回到弹窗，令牌不出现在 URL 与正文", async ({ page }) => {

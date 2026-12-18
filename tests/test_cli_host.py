@@ -26,6 +26,15 @@ from mini_harness.events.fold import fold
 HOST_TOKEN = "h1-test-token-" + "x" * 32
 
 
+def _user_messages(records: list[dict[str, object]]) -> list[str]:
+    """真实用户输入；内置技能在会话开头注入的 `skill-catalog` 消息不算。"""
+    return [
+        str(record["payload"]["content"])  # type: ignore[index]
+        for record in records
+        if record["type"] == "user/message" and record["payload"].get("source") != "skill-catalog"  # type: ignore[union-attr]
+    ]
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -211,9 +220,7 @@ def test_a_full_queue_is_rejected(tmp_path: Path) -> None:
             _wait_until_idle(client, session_id)
 
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-        messages = [
-            record["payload"]["content"] for record in records if record["type"] == "user/message"
-        ]
+        messages = _user_messages(records)
         assert messages == ["第一句", "第二句"]
     finally:
         _stop(process)
@@ -2073,9 +2080,7 @@ def test_cancel_ends_only_the_turn(tmp_path: Path) -> None:
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         types = [record["type"] for record in records]
         ends = [record["payload"] for record in records if record["type"] == "turn/end"]
-        messages = [
-            record["payload"]["content"] for record in records if record["type"] == "user/message"
-        ]
+        messages = _user_messages(records)
         assert "error/abort" in types
         assert [end["stop_reason"] for end in ends] == [
             "ABORTED",
@@ -2233,9 +2238,7 @@ def test_a_second_message_queues_and_runs_after_the_first(tmp_path: Path) -> Non
         ends = [
             record["payload"]["stop_reason"] for record in records if record["type"] == "turn/end"
         ]
-        messages = [
-            record["payload"]["content"] for record in records if record["type"] == "user/message"
-        ]
+        messages = _user_messages(records)
         types = [record["type"] for record in records]
         first_end = types.index("turn/end")
         second_start = types.index("turn/start", first_end)
@@ -2628,7 +2631,7 @@ def test_host_resume_uses_existing_session(tmp_path: Path) -> None:
         log = session_dir / f"{session_id}.jsonl"
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         assert sum(1 for record in records if record["type"] == "session/start") == 1
-        assert sum(1 for record in records if record["type"] == "user/message") == 2
+        assert len(_user_messages(records)) == 2
     finally:
         _stop(process)
 
