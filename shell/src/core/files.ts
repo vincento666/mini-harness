@@ -27,6 +27,13 @@ export interface DerivedChanges {
   byCall: Map<string, FileDiff>;
 }
 
+/** 一次交互（回合）内改过的文件：文件汇总卡片一行。 */
+export interface FileChangeSummary {
+  path: string;
+  added: number;
+  removed: number;
+}
+
 const CAPPED_MARK = "(Output capped.";
 const LINE_TRUNCATED_MARK = "(line truncated to ";
 const MAX_DIFF_LINES = 2000;
@@ -234,4 +241,45 @@ export function deriveFileChanges(records: readonly EventRecord[]): DerivedChang
     byPath.set(path, buildFileDiff(path, firstBefore.get(path) ?? null, current.get(path) ?? ""));
   }
   return { order, byPath, byCall };
+}
+
+/**
+ * 某段 seq 区间（一次交互）内被 write/edit 改过的文件。
+ * 增删行数取聚合 diff（与右栏「代码变更」同口径），顺序取文件首次变更的先后。
+ */
+export function fileChangesInRange(
+  records: readonly EventRecord[],
+  start: number,
+  end: number,
+  changes: DerivedChanges = deriveFileChanges(records),
+): FileChangeSummary[] {
+  const calls = new Map<string, { name: string; args: Record<string, unknown> }>();
+  const touched = new Set<string>();
+  for (const record of records) {
+    if (record.type === "tool/call") {
+      const callId = record.payload.tool_call_id;
+      const name = record.payload.name;
+      if (typeof callId === "string" && typeof name === "string") {
+        calls.set(callId, { name, args: argsOf(record) });
+      }
+      continue;
+    }
+    if (record.type !== "tool/result") continue;
+    if (record.seq < start || record.seq > end) continue;
+    if (record.payload.outcome !== "OK") continue;
+    const callId = record.payload.tool_call_id;
+    if (typeof callId !== "string") continue;
+    const call = calls.get(callId);
+    if (call === undefined || (call.name !== "write" && call.name !== "edit")) continue;
+    const path = argPath(call.args);
+    if (path !== null) touched.add(path);
+  }
+  const summaries: FileChangeSummary[] = [];
+  for (const path of changes.order) {
+    if (!touched.has(path)) continue;
+    const diff = changes.byPath.get(path);
+    if (diff === undefined) continue;
+    summaries.push({ path, added: diff.added, removed: diff.removed });
+  }
+  return summaries;
 }

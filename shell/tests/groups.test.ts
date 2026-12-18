@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   categoryOf,
-  closedLabel,
   groupCanvas,
-  metaOf,
   titleOf,
   type TurnGroupRow,
 } from "../src/core/groups";
@@ -18,10 +16,10 @@ function group(partial: Partial<TurnGroupRow> = {}): TurnGroupRow {
     startedAt: "2026-12-10T00:00:00Z",
     endedAt: "2026-12-10T00:00:07Z",
     steps: 3,
-    toolCalls: 4,
     counts: {},
-    stats: { editedPaths: [], readFiles: 0, commands: 0 },
+    files: [],
     liveCategory: null,
+    stopReason: null,
     ...partial,
   };
 }
@@ -59,17 +57,12 @@ describe("categoryOf", () => {
     expect(categoryOf("skill")).toBe("tools");
     expect(categoryOf("never-registered")).toBe("tools");
   });
-
-  it("结束态标签按分类查表，子行标题与聚合标题共用一套字符串", () => {
-    expect(closedLabel("commands")).toBe("已执行命令");
-    expect(closedLabel("edit")).toBe("已编辑文件");
-    expect(closedLabel("tools")).toBe("已调用工具");
-  });
 });
 
 describe("titleOf 结束态聚合", () => {
-  it("零分类为已完成分析", () => {
-    expect(titleOf(group())).toBe("已完成分析");
+  it("零分类不再用「已完成」这类状态词", () => {
+    expect(titleOf(group())).toBe("分析");
+    expect(titleOf(group())).not.toContain("已完成");
   });
 
   it("一类取结束标签", () => {
@@ -120,37 +113,8 @@ describe("titleOf 运行态", () => {
   });
 });
 
-describe("metaOf 结束态", () => {
-  const startedAt = "2026-12-10T00:00:00Z";
-
-  it("给用时、步数、工具调用与该轮统计", () => {
-    const row = group({
-      startedAt,
-      endedAt: "2026-12-10T00:00:07Z",
-      steps: 3,
-      toolCalls: 4,
-      stats: { editedPaths: ["a.ts"], readFiles: 1, commands: 1 },
-    });
-    expect(metaOf(row)).toBe(
-      "用时 7s · 3 步 · 4 次工具调用 · 已编辑 1 个文件 · 已读取 1 个文件 · 已执行 1 条命令",
-    );
-  });
-
-  it("零项省略：只读一次不提命令与编辑", () => {
-    const row = group({ stats: { editedPaths: [], readFiles: 1, commands: 0 } });
-    const meta = metaOf(row);
-    expect(meta).toContain("已读取 1 个文件");
-    expect(meta).not.toContain("已执行");
-    expect(meta).not.toContain("已编辑");
-  });
-
-  it("格式匹配元信息判据", () => {
-    expect(metaOf(group())).toMatch(/用时 \d+s · \d+ 步 · \d+ 次工具调用/);
-  });
-});
-
 describe("groupCanvas", () => {
-  it("全折叠时只留消息与轮尾父行", () => {
+  it("全折叠时只留消息与轮首父行", () => {
     const first = group({ turn: 1, seq: 0 });
     const second = group({ turn: 2, seq: 4, running: true });
     const entries = groupCanvas(
@@ -159,14 +123,14 @@ describe("groupCanvas", () => {
     );
 
     expect(entries).toEqual([
+      { kind: "group-footer", view: first, open: false, hasProcess: true },
       { kind: "row", row: message("答", 2) },
-      { kind: "group-footer", view: first, open: false },
+      { kind: "group-footer", view: second, open: false, hasProcess: false },
       { kind: "row", row: message("问", 4) },
-      { kind: "group-footer", view: second, open: false },
     ]);
   });
 
-  it("展开一轮只多出该轮子行，消息位置不变", () => {
+  it("展开一轮只多出该轮子行，标题行始终在轮首", () => {
     const first = group({ turn: 1, seq: 0 });
     const second = group({ turn: 2, seq: 4, running: true });
     const entries = groupCanvas(
@@ -175,12 +139,12 @@ describe("groupCanvas", () => {
     );
 
     expect(entries).toEqual([
+      { kind: "group-footer", view: first, open: true, hasProcess: true },
       { kind: "group-child", row: reasoning(1), turn: 1 },
       { kind: "row", row: message("答", 2) },
       { kind: "group-child", row: retry(3), turn: 1 },
-      { kind: "group-footer", view: first, open: true },
+      { kind: "group-footer", view: second, open: false, hasProcess: false },
       { kind: "row", row: message("问", 4) },
-      { kind: "group-footer", view: second, open: false },
     ]);
   });
 
@@ -188,7 +152,16 @@ describe("groupCanvas", () => {
     const entries = groupCanvas([reasoning(1), group({ turn: 1, seq: 2 })], new Set<number>());
     expect(entries).toEqual([
       { kind: "row", row: reasoning(1) },
-      { kind: "group-footer", view: group({ turn: 1, seq: 2 }), open: false },
+      { kind: "group-footer", view: group({ turn: 1, seq: 2 }), open: false, hasProcess: false },
+    ]);
+  });
+
+  it("轮折叠时轮内过程行不进条目，消息仍留在画布上", () => {
+    const first = group({ turn: 1, seq: 0 });
+    const rows = [first, reasoning(2), message("答", 3)];
+    expect(groupCanvas(rows, new Set<number>())).toEqual([
+      { kind: "group-footer", view: first, open: false, hasProcess: true },
+      { kind: "row", row: message("答", 3) },
     ]);
   });
 });
