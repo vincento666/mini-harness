@@ -1,7 +1,7 @@
 # scheduled-tasks：变异测试（一轮）
 
 - 时间：2026-12-18（Asia/Shanghai）
-- 被测基线：调度栈顶 `783bef32`（20 支 `change/scheduler-0.1.5-v2-*` 线性栈顶；见文末「基线偏差」）
+- 被测基线：调度栈顶 `783bef32`（20 支 `change/scheduler-0.1.5-v2-*` 线性栈顶）；该栈已于 2026-12-18 16:12 由双亲 merge `08ed1b75` 合入 nightly（见文末「基线时间差」）。
 - 判据命令：`uv run --no-sync pytest -q --tb=no <对应测试文件>`
 - 环境：Python 3.13.5、uv 0.12.5；`UV_DEFAULT_INDEX=https://pypi.org/simple uv sync --all-groups` 装依赖；未改仓库配置。
 - 结果：**15/15 全杀，无存活变异**。每个变异后 `git checkout -- <file>` 还原，`git status --short` 回到干净。
@@ -34,6 +34,23 @@
 - **trigger 是外部可观察值**：M13 不靠内部字段，直接命中会话日志 `user/message.payload.trigger` 的 `KeyError`。
 - 未发现语义等价的存活变异；本轮无需写「为什么等价」。M9 的 5 条红里有 1 条在输出尾部被 `tail` 截断，表中按失败计数记为「等 5 条」。
 
-## 基线偏差（必须记录）
+## 基线时间差（已核实，栈已在 nightly 内）
 
-任务单写「v2 栈 20 支已合入 nightly，nightly 头 `c25a8cfc`」。仓库实况：`origin/integration/nightly-2026-12-18` 头确为 `c25a8cfc`，但其树里不含 `src/mini_harness/schedule/**`、`openspec/changes/scheduled-tasks/**` 与 `docs/verification/scheduled-tasks-uat.md`；20 支 `scheduler-0.1.5-v2-*` 是一个从 `a2a3435` 到 `783bef32` 的线性栈，**没有任何集成分支包含它**（`git branch -r --contains c674136` 只列出栈内分支）。因此本轮以栈顶 `783bef32` 为被测基线切出 `verify/scheduled-tasks-gates`，而不是从 `c25a8cfc` 直接切出（后者跑不了这些判据）。归档前需先把 20 支栈合入 nightly，验收才对本 change 生效。
+取基线时（约 16:12 前）`origin/integration/nightly-2026-12-18` 头是 `c25a8cfc`，树里确实还没有 `schedule/`；之后 16:12 的 merge 提交 `08ed1b75` 把栈合了进来。现在的仓库实况：
+
+```text
+$ git log -1 --format='%H %P %s' 08ed1b75
+08ed1b75... c25a8cfc... 783bef32... merge: scheduled-tasks 的 20 支 v2 栈合入 nightly
+$ git branch -r --contains 783bef32
+  origin/change/scheduler-0.1.5-v2-shell-entry
+  origin/integration/nightly-2026-12-18
+$ git merge-base --is-ancestor 783bef32 08ed1b75 && echo YES
+YES
+$ git diff --name-only c25a8cfc..08ed1b75 | wc -l
+39
+$ git ls-tree -r 08ed1b75 --name-only | grep -E '^src/mini_harness/schedule/|^openspec/changes/scheduled-tasks/'
+openspec/changes/scheduled-tasks/...（8 个文件）
+src/mini_harness/schedule/{__init__,expressions,model,runtime,store}.py
+```
+
+结论：**栈已包含在 nightly `08ed1b75` 中**。本轮验收分支从栈顶 `783bef32` 切出，`783bef32` 是 `08ed1b75` 的祖先，验收所依据的代码与 nightly 中的该栈一致；分支未重开，差异只是 nightly 里其它无关变更。归档不再需要「先合栈」这一步。

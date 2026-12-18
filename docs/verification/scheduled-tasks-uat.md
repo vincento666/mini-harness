@@ -4,7 +4,7 @@
 
 环境准备：`MINIHNS_CONFIG_DIR` 指向临时目录，`minihns host --http` + `minihns web` 各起一个，壳用 `shell` 构建产物；真实 provider 用 OpenRouter（`qwen/qwen3.8-27b`），token 走环境变量。
 
-**本轮执行基线**：调度栈顶 `783bef32`（20 支 `scheduler-0.1.5-v2-*` 线性栈），不是任务单写的 `c25a8cfc`；后者树里没有 `schedule/`，偏差与理由见 `docs/verification/scheduled-tasks-mutation.md` 的「基线偏差」。壳为 `npm run build` 产物，宿主用 mock provider + 临时配置目录，`minihns web` 把 `/api` 反代到宿主；所有命令与原始输出在 `docs/verification/scheduled-tasks-uat-evidence/`。
+**本轮执行基线**：调度栈顶 `783bef32`（20 支 `scheduler-0.1.5-v2-*` 线性栈）。取基线时 nightly 头 `c25a8cfc` 尚未合并；2026-12-18 16:12 的双亲 merge `08ed1b75`（父 `c25a8cfc` 与栈头 `783bef32`）已将其合入 nightly，`git merge-base --is-ancestor 783bef32 08ed1b75` 为真；因此验收所依据的代码与 nightly 中的该栈一致，未重开分支。壳为 `npm run build` 产物，宿主用 mock provider + 临时配置目录，`minihns web` 把 `/api` 反代到宿主；所有命令与原始输出在 `docs/verification/scheduled-tasks-uat-evidence/`。
 
 | # | 场次 | 操作 | 观察点 | 原始证据 | 判决 |
 |---|---|---|---|---|---|

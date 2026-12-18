@@ -211,10 +211,10 @@
 - Class: 判断
 - Date: 2026-12-18
 - LastSeen: 2026-12-18
-- Context: 任务单称「v2 栈 20 支已合入 nightly，头 `c25a8cfc`」；该头存在，但树里没有 `schedule/`，20 支只在自身线性栈里；`last_slot` 又同时守补跑 / 重启 / DST。
-- Observation: 头部 hash 对得上只证明两个引用指向同一提交，不证明内容被包含；先跑 `git branch -r --contains <栈顶>`，结果只含自身分支时把验收基线切到包含 change 的提交并记录偏差。机制层同理：共享同一状态字段的多条路径要各有一条钉值判据，变异能同时打红它们才算覆盖语义；只钉一条会绿在「换条路径仍成立」上。
-- Evidence: `docs/verification/scheduled-tasks-mutation.md` 的「基线偏差」与 M9；`docs/verification/scheduled-tasks-uat.md` 的执行基线。
-- Why not executable: 「合入」是引用拓扑判断，「哪些路径共享同一状态」是语义判断；静态脚本无法替代逐栈顶 `--contains` 与路径清点。
+- Context: 任务单称「v2 栈已合入 nightly，头 `c25a8cfc`」；取基线时 nightly 尚未 merge，合并后头为 `08ed1b75`，栈已包含；`last_slot` 又同时守补跑 / 重启 / DST。
+- Observation: 引用拓扑会随时间变化：取基线时 `--contains` 为空，可能只是合并在几分钟后落地。报告前重取一次远端头并跑 `git branch -r --contains <栈顶>`；若已出现双亲 merge（`08ed1b75` 的父为旧头与栈头），用 `merge-base --is-ancestor` 证明等价并更新文档，不要沿用旧快照写「未合入」。机制层同理：共享同一状态字段的多条路径要各有一条钉值判据，变异能同时打红它们才算覆盖语义。
+- Evidence: `docs/verification/scheduled-tasks-mutation.md` 的「基线时间差」与 M9；`docs/verification/scheduled-tasks-uat.md` 的执行基线。
+- Why not executable: 「合入」是随时间变化的引用拓扑判断，「哪些路径共享同一状态」是语义判断；静态脚本无法替代重取远端头与路径清点。
 - Next use: 接手「已合入 X」先跑 `git branch -r --contains <commit>`；为空或只含自身分支就先报告，再定验收基线。
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
