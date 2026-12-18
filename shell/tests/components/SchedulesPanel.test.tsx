@@ -109,6 +109,64 @@ describe("SchedulesPanel", () => {
     );
   });
 
+  it("新建走表单校验与 POST，权限默认全关", async () => {
+    const calls = stubFetch((url, init) => {
+      if (url === "/api/schedules" && (init.method ?? "GET") === "GET") {
+        return json({ schedules: [] });
+      }
+      if (url === "/api/schedules" && init.method === "POST") {
+        return json({ ...TASK, id: "t2", name: "新任务" }, 201);
+      }
+      return json({}, 404);
+    });
+    render(<SchedulesPanel />);
+    await screen.findByTestId("schedules-empty");
+
+    fireEvent.click(screen.getByTestId("schedule-new"));
+    fireEvent.change(screen.getByTestId("schedule-name"), { target: { value: "新任务" } });
+    fireEvent.change(screen.getByTestId("schedule-prompt"), { target: { value: "跑一下" } });
+    fireEvent.change(screen.getByTestId("schedule-workspace"), { target: { value: "/w" } });
+    fireEvent.change(screen.getByTestId("schedule-kind"), { target: { value: "interval" } });
+    fireEvent.change(screen.getByTestId("schedule-expression"), { target: { value: "15m" } });
+    fireEvent.click(screen.getByTestId("schedule-save"));
+
+    await waitFor(() => expect(calls.some((call) => call.method === "POST")).toBe(true));
+    const post = calls.find((call) => call.method === "POST");
+    expect(post?.body).toMatchObject({
+      name: "新任务",
+      prompt: "跑一下",
+      kind: "interval",
+      expression: "15m",
+      workspace: "/w",
+      permissions: { danger_full_access: false, auto_approval: false, network: false },
+    });
+    await screen.findByTestId("schedule-row-t2");
+  });
+
+  it("编辑回填表单并只发一次 PATCH", async () => {
+    const calls = stubFetch((url, init) => {
+      if (url === "/api/schedules" && (init.method ?? "GET") === "GET") {
+        return json({ schedules: [TASK] });
+      }
+      if (url === "/api/schedules/t1" && init.method === "PATCH") {
+        return json({ ...TASK, name: "改名后的任务" });
+      }
+      return json({}, 404);
+    });
+    render(<SchedulesPanel />);
+    fireEvent.click(await screen.findByTestId("schedule-edit-t1"));
+    expect((screen.getByTestId("schedule-name") as HTMLInputElement).value).toBe("每日简报");
+    fireEvent.change(screen.getByTestId("schedule-name"), { target: { value: "改名后的任务" } });
+    fireEvent.click(screen.getByTestId("schedule-save"));
+
+    await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
+    const patch = calls.find((call) => call.method === "PATCH");
+    expect(patch?.url).toBe("/api/schedules/t1");
+    expect(patch?.body).toMatchObject({ name: "改名后的任务", expression: "0 9 * * *" });
+    await screen.findByText("改名后的任务");
+    expect(screen.queryByTestId("schedule-form")).toBeNull();
+  });
+
   it("删除只发一次 DELETE 并移除该行", async () => {
     const calls = stubFetch((url, init) => {
       if (url === "/api/schedules" && (init.method ?? "GET") === "GET") {
@@ -123,6 +181,35 @@ describe("SchedulesPanel", () => {
     fireEvent.click(await screen.findByTestId("schedule-delete-t1"));
     await waitFor(() => expect(screen.queryByTestId("schedule-row-t1")).toBeNull());
     expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("必填缺失时不发请求", async () => {
+    const calls = stubFetch((url) => {
+      if (url === "/api/schedules") return json({ schedules: [] });
+      return json({}, 404);
+    });
+    render(<SchedulesPanel />);
+    await screen.findByTestId("schedules-empty");
+    fireEvent.click(screen.getByTestId("schedule-new"));
+    fireEvent.click(screen.getByTestId("schedule-save"));
+    expect(screen.getByTestId("schedule-form-error").textContent).toBe("名称不能为空");
+    expect(calls.filter((call) => call.method === "POST")).toHaveLength(0);
+  });
+
+  it("打开危险权限显示明确警示", async () => {
+    stubFetch((url) => {
+      if (url === "/api/schedules") return json({ schedules: [] });
+      return json({}, 404);
+    });
+    render(<SchedulesPanel />);
+    await screen.findByTestId("schedules-empty");
+    fireEvent.click(screen.getByTestId("schedule-new"));
+    fireEvent.click(screen.getByTestId("schedule-permission-danger_full_access"));
+    fireEvent.click(screen.getByTestId("schedule-permission-auto_approval"));
+    const warnings = screen.getAllByTestId("schedule-warning").map((node) => node.textContent);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain("完全访问");
+    expect(warnings[1]).toContain("自动批准");
   });
 
   it("宿主报错时显示 schedules-error 且保留列表", async () => {
