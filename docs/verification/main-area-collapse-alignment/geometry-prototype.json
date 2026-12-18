@@ -1,0 +1,29 @@
+{
+  "collapsed": {
+    "width": 12,
+    "height": 12,
+    "color": "rgb(173, 178, 184)",
+    "angle": 0,
+    "gap": 8,
+    "titleRight": 617.140625,
+    "rowRight": 1227
+  },
+  "hover": {
+    "width": 12,
+    "height": 12,
+    "color": "rgb(249, 250, 251)",
+    "angle": 0,
+    "gap": 8,
+    "titleRight": 617.140625,
+    "rowRight": 1227
+  },
+  "expanded": {
+    "width": 12,
+    "height": 12,
+    "color": "rgb(249, 250, 251)",
+    "angle": 90,
+    "gap": 8,
+    "titleRight": 617.140625,
+    "rowRight": 1227
+  }
+}

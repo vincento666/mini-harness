@@ -9,5 +9,5 @@
 - [x] 1.7 同步 `docs/prototype` 完成轮标题与箭头/hover 规则
 - [ ] 1.8 真实端点：接真实 provider 回放一轮含思考 + 工具 + 压缩的会话，确认折叠/展开/悬停与 mock 一致（待端点环境）
 - [ ] 1.9 UAT：独立代理按 `docs/verification/main-area-collapse-alignment/README.md` 的截图与几何判据复判
-- [ ] 1.10 变异一轮：分别改坏箭头角度、计数显示条件、`overflow-wrap`、hover 颜色，确认至少一条测试变红；记录到 `docs/verification/main-area-collapse-alignment/mutation.md`
-- [ ] 1.11 Learning Gate：把本轮可复用教训写入 `docs/lessons.md` 收件箱，无则写 `NO-PROMOTION`
+- [x] 1.10 变异一轮：分别改坏箭头角度、计数显示条件、`overflow-wrap`、hover 颜色，确认至少一条测试变红；记录到 `docs/verification/main-area-collapse-alignment/mutation.md`
+- [x] 1.11 Learning Gate：把本轮可复用教训写入 `docs/lessons.md` 收件箱，无则写 `NO-PROMOTION`
