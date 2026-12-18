@@ -87,7 +87,9 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const removeWorkspace = useAppStore((state) => state.removeWorkspace);
 
   const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // 设置对话框的开合进 store：composer 菜单底部的「进入模型设置」也要能打开它。
+  const settingsOpen = useAppStore((state) => state.settingsOpen);
+  const setSettingsOpen = useAppStore((state) => state.setSettingsOpen);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);

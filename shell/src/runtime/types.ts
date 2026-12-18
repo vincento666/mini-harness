@@ -87,7 +87,12 @@ export interface ProviderView {
   default: boolean;
   /** 视觉：模型能否吃图片附件。旧宿主不返回该字段，壳侧按预设默认兜底。 */
   vision?: boolean;
+  /** 该 provider 记录里选中的思考强度；空串/缺省是「按模型默认档」。 */
+  reasoning_effort?: string;
 }
+
+/** `GET /models/efforts`：provider 级兜底 + 模型级实测覆盖（形状定义在 core，runtime 只搬运）。 */
+export type { EffortLevels, ModelEffortCatalog } from "../core/model-menu";
 
 export interface ProviderList {
   providers: ProviderView[];
@@ -117,6 +122,8 @@ export interface ProviderInput {
   proxy?: string;
   /** 视觉勾选；旧宿主不认识该字段时壳侧仍保存在本地设置里。 */
   vision?: boolean;
+  /** 思考强度：空串是「按模型默认档」；旧宿主不认识该字段会 400，壳侧按兼容路径重发。 */
+  reasoning_effort?: string;
 }
 
 /** 上传附件的 201 响应：`id` 是 sha256 hex，其余三键供壳侧核对。 */

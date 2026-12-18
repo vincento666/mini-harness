@@ -6,7 +6,7 @@ import {
   prepareAttachment,
   type AttachmentKind,
 } from "../core/attachments";
-import { modelOptions, providerOptions } from "../core/model-menu";
+import { effortLabel, effortLevelsFor, modelOptions, providerOptions } from "../core/model-menu";
 import {
   currentPermission,
   modeOf,
@@ -96,7 +96,12 @@ export default function Composer() {
   const settings = useAppStore((state) => state.settings);
   const modelSwitch = useAppStore((state) => state.modelSwitch);
   const modelError = useAppStore((state) => state.modelError);
+  const modelNotice = useAppStore((state) => state.modelNotice);
   const switchModel = useAppStore((state) => state.switchModel);
+  const effortCatalog = useAppStore((state) => state.effortCatalog);
+  const loadEfforts = useAppStore((state) => state.loadEfforts);
+  const saveProviderEffort = useAppStore((state) => state.saveProviderEffort);
+  const setSettingsOpen = useAppStore((state) => state.setSettingsOpen);
   const permissionSwitch = useAppStore((state) => state.permissionSwitch);
   const permissionError = useAppStore((state) => state.permissionError);
   const switchPermission = useAppStore((state) => state.switchPermission);
@@ -121,6 +126,8 @@ export default function Composer() {
   const nextAttachmentId = useRef(1);
   const fileRef = useRef<HTMLInputElement>(null);
   const modelOpen = menu?.kind === "model";
+  /** 「推理等级」展开态：只在模型菜单里用，随菜单一起关闭。 */
+  const [effortOpen, setEffortOpen] = useState(false);
   const permissionOpen = menu?.kind === "permission";
   const moreOpen = menu?.kind === "more";
   const workspaceOpen = menu?.kind === "workspace";
@@ -204,6 +211,32 @@ export default function Composer() {
     [providers, settings.profiles],
   );
   const hasModelOptions = providers.length > 0 || settings.profiles.length > 0;
+  // 推理等级：候选来自宿主目录（模型级实测优先），档位与显示名由同一份表给出。
+  const effortSupport = effortLevelsFor(effortCatalog, shownModel?.provider ?? "", shownModel?.model ?? null);
+  const currentEffort = shownModel?.reasoning_effort ?? null;
+  /** 当前选择对应的宿主 provider 记录：选强度后要把值写回它（重启后仍然保留）。 */
+  const activeProviderId =
+    providers.find(
+      (item) =>
+        item.provider === shownModel?.provider &&
+        item.model === (shownModel?.model ?? "") &&
+        item.base_url === (shownModel?.base_url ?? ""),
+    )?.id ?? null;
+
+  /** 切模型/切强度都走同一条：成功后把生效档位写回 provider 记录。 */
+  async function applyModel(body: Record<string, unknown>, providerId: string | null) {
+    setMenu(null);
+    setEffortOpen(false);
+    const result = await switchModel(body);
+    if (result !== "ok" || providerId === null) return;
+    const applied = useAppStore.getState().modelSwitch?.selection.reasoning_effort ?? "";
+    if (applied !== "") await saveProviderEffort(providerId, applied);
+  }
+
+  useEffect(() => {
+    // 菜单每次打开都问一次目录：它是只读的静态表，便宜且不会让设置面卡死。
+    if (menu?.kind === "model") void loadEfforts();
+  }, [menu, loadEfforts]);
 
   // 工作区：会话工作区在宿主建会话时固定，composer 的切换只决定下一段会话落在哪。
   const sessionWorkspacePath = normalizePath(sessionEntry?.workspace ?? "");
@@ -1213,8 +1246,10 @@ export default function Composer() {
                   data-active={active}
                   className={`menu-item${active ? " selected" : ""}`}
                   onClick={() => {
-                    setMenu(null);
-                    void switchModel(option.body);
+                    const providerId = option.key.startsWith("provider:")
+                      ? option.key.slice("provider:".length)
+                      : null;
+                    void applyModel(option.body, providerId);
                   }}
                 >
                   <ProviderIcon name={option.iconName} preset={option.iconPreset} />
@@ -1227,7 +1262,60 @@ export default function Composer() {
               );
             })}
             <div className="menu-sep" />
-            <div className="menu-foot">在设置中管理模型服务</div>
+            {effortSupport.levels.length === 0 ? (
+              <p data-testid="model-effort-unsupported" className="menu-note">
+                这个模型没有可调的思考强度
+              </p>
+            ) : (
+              <button
+                type="button"
+                data-testid="model-effort"
+                data-effort={currentEffort ?? ""}
+                aria-expanded={effortOpen}
+                className="menu-item"
+                onClick={() => setEffortOpen((open) => !open)}
+              >
+                <span className="grow">推理等级</span>
+                <span className="menu-detail">{effortLabel(currentEffort)}</span>
+                <Icon name="chevron" size={12} className={effortOpen ? "rotate-90" : ""} />
+              </button>
+            )}
+            {effortOpen
+              ? effortSupport.levels.map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    role="menuitem"
+                    data-testid="model-effort-option"
+                    data-level={level}
+                    data-active={level === currentEffort}
+                    className={`menu-item${level === currentEffort ? " selected" : ""}`}
+                    onClick={() => void applyModel({ reasoning_effort: level }, activeProviderId)}
+                  >
+                    <span className="grow">{effortLabel(level)}</span>
+                    <span className="check">
+                      <Icon name="check" size={13} />
+                    </span>
+                  </button>
+                ))
+              : null}
+            {modelNotice === null ? null : (
+              <p data-testid="model-notice" className="menu-note">
+                {modelNotice}
+              </p>
+            )}
+            <div className="menu-sep" />
+            <button
+              type="button"
+              data-testid="model-settings"
+              className="menu-item"
+              onClick={() => {
+                setMenu(null);
+                setSettingsOpen(true);
+              }}
+            >
+              <span className="grow">进入模型设置</span>
+            </button>
           </Popover>
         ) : null}
         <input

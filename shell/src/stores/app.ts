@@ -26,6 +26,7 @@ import {
   fetchHistoryRecords,
   listCommands,
   importSkill as importSkillRequest,
+  listModelEfforts,
   listProviders,
   listSessions,
   listSkills,
@@ -71,6 +72,7 @@ import type {
   CommandEntry,
   CreateSessionBody,
   Health,
+  ModelEffortCatalog,
   ProviderInput,
   ProviderModelsResponse,
   ProviderView,
@@ -283,6 +285,16 @@ interface AppState {
     sinceSeq: number;
   } | null;
   modelError: string | null;
+  /** 强度被降级时的那句说明（不是错误：宿主已按模型默认档生效）。 */
+  modelNotice: string | null;
+  /** 强度候选（`GET /models/efforts`）；旧宿主没有该端点时保持 null，菜单按内核词表兜底。 */
+  effortCatalog: ModelEffortCatalog | null;
+  loadEfforts: () => Promise<void>;
+  /** 把选中的强度写回 provider 记录（重启后仍然保留）。 */
+  saveProviderEffort: (providerId: string, effort: string) => Promise<void>;
+  /** 设置对话框开合：侧栏与 composer 共用（菜单底部「进入模型设置」）。 */
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
   /** 已受理、等下一个轮边界生效的权限；`sinceSeq` 之后出现 `turn/start` 即视为已生效。 */
   permissionSwitch: {
     sessionId: string;
@@ -553,6 +565,7 @@ export const useAppStore = create<AppState>((set, get) => {
       composerError: null,
       modelSwitch: null,
       modelError: null,
+      modelNotice: null,
       permissionSwitch: null,
       permissionError: null,
       decidedApprovals: new Set<string>(),
@@ -619,6 +632,9 @@ export const useAppStore = create<AppState>((set, get) => {
   composerError: null,
   modelSwitch: null,
   modelError: null,
+  modelNotice: null,
+  effortCatalog: null,
+  settingsOpen: false,
   permissionSwitch: null,
   permissionError: null,
   rightRailOpen: false,
@@ -958,6 +974,7 @@ export const useAppStore = create<AppState>((set, get) => {
       composerError: null,
       modelSwitch: null,
       modelError: null,
+      modelNotice: null,
       permissionSwitch: null,
       permissionError: null,
       decidedApprovals: new Set<string>(),
@@ -1234,15 +1251,21 @@ export const useAppStore = create<AppState>((set, get) => {
   async switchModel(body) {
     const sessionId = get().currentSessionId;
     if (sessionId === null) return "no-session";
-    set({ modelError: null });
+    set({ modelError: null, modelNotice: null });
     try {
       const accepted = await requestSwitchModel(sessionId, body);
+      // 旧宿主不返回 degraded：按「没有降级」处理，不拿 undefined 当对象读。
+      const degraded = accepted.degraded ?? null;
       set({
         modelSwitch: {
           sessionId,
           selection: accepted.selection,
           sinceSeq: accepted.cursor,
         },
+        modelNotice:
+          degraded === null
+            ? null
+            : `${degraded.requested} 不被这个模型支持，已按 ${degraded.applied ?? "默认档"} 生效`,
       });
       return "ok";
     } catch (error) {
@@ -1254,6 +1277,39 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ modelError: messageOf(error) });
       return "error";
     }
+  },
+
+  async loadEfforts() {
+    try {
+      set({ effortCatalog: await listModelEfforts() });
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      // 旧宿主没有这个端点：菜单按内核同一份词表兜底，不把设置面卡死。
+      set({ effortCatalog: null });
+    }
+  },
+
+  async saveProviderEffort(providerId, effort) {
+    const record = get().providers.find((item) => item.id === providerId);
+    if (record === undefined) return;
+    await get().saveProvider({
+      id: record.id,
+      mode: record.mode,
+      preset: record.preset,
+      base_url: record.base_url,
+      model: record.model,
+      proxy: record.proxy,
+      vision: record.vision ?? false,
+      reasoning_effort: effort,
+    });
+  },
+
+  setSettingsOpen(open) {
+    set({ settingsOpen: open });
   },
 
   async switchPermission(body) {

@@ -939,3 +939,155 @@ describe("Composer 附件", () => {
     expect(screen.queryByTestId("composer-drop-hint")).toBeNull();
   });
 });
+
+describe("模型菜单的推理等级", () => {
+  const json = (body: unknown): Response =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  const catalog = {
+    providers: {
+      deepseek: { levels: ["off", "low", "high", "max"], default: "high", source: "provider" },
+      openrouter: { levels: ["low", "high"], default: "high", source: "provider" },
+    },
+    models: [{ provider: "openrouter", model: "deepseek/deepseek-chat", levels: [], default: null }],
+  };
+
+  /** 一条已生效的 provider 记录：菜单里的候选与「当前选择」指向同一行。 */
+  function withProvider(provider: string, model: string, baseUrl: string): void {
+    ready([
+      event(0, "session/start", { provider }),
+      event(1, "model/request", {
+        step_id: "t1",
+        provider,
+        model,
+        base_url: baseUrl,
+        window: 128000,
+        reserve: 8192,
+        reasoning_effort: "high",
+      }),
+    ]);
+    useAppStore.setState({
+      providers: [
+        {
+          id: "p1",
+          mode: "preset",
+          preset: provider,
+          provider,
+          base_url: baseUrl,
+          model,
+          proxy: "",
+          has_token: true,
+          default: true,
+        },
+      ],
+      sessions: useAppStore.getState().sessions.map((entry) => ({ ...entry, status: "idle" })),
+    });
+  }
+
+  function stubMenuApi(): { posted: string[] } {
+    const posted: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/commands?")) return Promise.resolve(json({ commands: [] }));
+        if (url.endsWith("/models/efforts")) return Promise.resolve(json(catalog));
+        if (url.endsWith("/model")) {
+          posted.push(String(init?.body ?? ""));
+          return Promise.resolve(
+            json({
+              selection: {
+                provider: "deepseek",
+                model: "deepseek-chat",
+                base_url: "https://api.deepseek.com",
+                api_key_env: "DEEPSEEK_API_KEY",
+                window: 128000,
+                reserve: 8192,
+                reasoning_effort: "low",
+              },
+              degraded: null,
+              applies: "next_turn",
+              cursor: 2,
+            }),
+          );
+        }
+        if (url.endsWith("/providers")) {
+          const record = {
+            id: "p1",
+            mode: "preset",
+            preset: "deepseek",
+            provider: "deepseek",
+            base_url: "https://api.deepseek.com",
+            model: "deepseek-chat",
+            has_token: true,
+            default: true,
+            reasoning_effort: "low",
+          };
+          return Promise.resolve(json({ provider: record, default_provider_id: "p1" }));
+        }
+        return Promise.resolve(json({ providers: [], default_provider_id: null }));
+      }),
+    );
+    return { posted };
+  }
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    useAppStore.setState({
+      providers: [],
+      effortCatalog: null,
+      modelSwitch: null,
+      modelError: null,
+      modelNotice: null,
+      settingsOpen: false,
+    });
+  });
+
+  it("推理等级一行列出该模型的档位，选中后立刻提交强度", async () => {
+    const api = stubMenuApi();
+    withProvider("deepseek", "deepseek-chat", "https://api.deepseek.com");
+
+    render(<Composer />);
+    fireEvent.click(await screen.findByTestId("model-select"));
+
+    const effort = await screen.findByTestId("model-effort");
+    expect(effort).toHaveTextContent("推理等级");
+    // 目录里 deepseek 的默认档是 high：当前选择取的是记录上的生效值。
+    expect(effort).toHaveAttribute("data-effort", "high");
+
+    fireEvent.click(effort);
+    const levels = screen.getAllByTestId("model-effort-option");
+    expect(levels.map((item) => item.getAttribute("data-level"))).toEqual([
+      "off",
+      "low",
+      "high",
+      "max",
+    ]);
+    fireEvent.click(levels[1]!);
+
+    await waitFor(() => expect(api.posted).toHaveLength(1));
+    expect(JSON.parse(api.posted[0]!)).toEqual({ reasoning_effort: "low" });
+    await waitFor(() =>
+      expect(useAppStore.getState().modelSwitch?.selection.reasoning_effort).toBe("low"),
+    );
+  });
+
+  it("菜单底部是进入模型设置的按钮，不再是一句说明文字", async () => {
+    stubMenuApi();
+    withProvider("deepseek", "deepseek-chat", "https://api.deepseek.com");
+
+    render(<Composer />);
+    fireEvent.click(await screen.findByTestId("model-select"));
+
+    const entry = await screen.findByTestId("model-settings");
+    expect(entry).toHaveTextContent("进入模型设置");
+    fireEvent.click(entry);
+
+    expect(useAppStore.getState().settingsOpen).toBe(true);
+    expect(screen.queryByTestId("model-menu")).toBeNull();
+  });
+});

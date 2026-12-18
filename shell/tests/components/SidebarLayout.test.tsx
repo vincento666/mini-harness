@@ -41,6 +41,8 @@ function seed(): void {
     selectedWorkspaceId: null,
     workspaceErrors: {},
     createError: null,
+    // 设置对话框的开合已经进 store：每个用例都从「关」开始，别把上一个用例的浮窗带进来。
+    settingsOpen: false,
   });
 }
 

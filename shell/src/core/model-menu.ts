@@ -7,6 +7,8 @@ export interface ModelMenuProfile {
   api_key_env: string;
   window?: number;
   reserve?: number;
+  /** 该档案选中的思考强度；缺省按模型默认档。 */
+  reasoning_effort?: string;
 }
 
 /** 宿主侧 provider（`GET /providers` 的公开视图）：token 只在宿主里，壳侧不持有。 */
@@ -19,6 +21,20 @@ export interface HostProvider {
   model: string;
   has_token: boolean;
   default: boolean;
+  /** 记录里选中的思考强度；空串/缺省是「按模型默认档」。 */
+  reasoning_effort?: string;
+}
+
+/** 一组强度档位（`GET /models/efforts`）：`levels` 为空表示这个模型没有开关。 */
+export interface EffortLevels {
+  levels: string[];
+  default: string | null;
+}
+
+/** 强度目录：provider 级兜底 + 模型级实测覆盖。 */
+export interface ModelEffortCatalog {
+  providers: Record<string, EffortLevels>;
+  models: Array<{ provider: string; model: string } & EffortLevels>;
 }
 
 export interface ModelOption {
@@ -41,6 +57,9 @@ function profileBody(profile: ModelMenuProfile): Record<string, unknown> {
   if (profile.api_key_env !== "") body.api_key_env = profile.api_key_env;
   if (profile["window"] !== undefined) body["window"] = profile["window"];
   if (profile.reserve !== undefined) body.reserve = profile.reserve;
+  if (profile.reasoning_effort !== undefined && profile.reasoning_effort !== "") {
+    body.reasoning_effort = profile.reasoning_effort;
+  }
   return body;
 }
 
@@ -66,6 +85,9 @@ export function providerOptions(providers: readonly HostProvider[]): ModelOption
     const body: Record<string, unknown> = { provider: provider.provider };
     if (provider.model !== "") body.model = provider.model;
     if (provider.base_url !== "") body.base_url = provider.base_url;
+    // 记录里选过强度就带上：菜单切换沿用同一档，没选过则不传（按模型默认档）。
+    const effort = provider.reasoning_effort ?? "";
+    if (effort !== "") body.reasoning_effort = effort;
     return {
       key: `provider:${provider.id}`,
       label: provider.mode === "preset" ? provider.preset : provider.provider,
@@ -75,4 +97,35 @@ export function providerOptions(providers: readonly HostProvider[]): ModelOption
       body,
     };
   });
+}
+
+/** 强度的显示名：与 DSH 菜单一致用英文档位名（标签仍是中文「推理等级」）。 */
+export const EFFORT_LABELS: Record<string, string> = {
+  off: "Off",
+  low: "Low",
+  high: "High",
+  max: "Max",
+};
+
+export function effortLabel(level: string | null): string {
+  if (level === null || level === "") return "不支持";
+  return EFFORT_LABELS[level] ?? level;
+}
+
+/** 强度候选：模型级实测覆盖 → provider 级兜底 → 空（这个模型没有强度开关）。 */
+export function effortLevelsFor(
+  catalog: ModelEffortCatalog | null,
+  provider: string,
+  model: string | null,
+): { levels: string[]; default: string | null } {
+  if (catalog !== null) {
+    const exact = catalog.models.find(
+      (item) => item.provider === provider && item.model === (model ?? ""),
+    );
+    if (exact !== undefined) return { levels: exact.levels, default: exact.default };
+    const fallback = catalog.providers[provider];
+    if (fallback !== undefined) return { levels: fallback.levels, default: fallback.default };
+  }
+  // 目录还没回来（或旧宿主没有这个端点）：先按内核同一份词表兜底，选完由宿主说了算。
+  return { levels: ["off", "low", "high", "max"], default: "high" };
 }
