@@ -9,6 +9,8 @@
 | B | 计数只在展开后出现 | `ProcessRow` 的 `meta === undefined \|\| !open` → `meta === undefined` | `collapse-rows` 2 passed（该 spec 没有带 `+N −N` 的工具行），`ProcessRow.test.tsx` 1 failed（折叠态出现 meta）→ 被单测杀死；e2e 对工具计数是覆盖缺口，已记入下方 |
 | C | 长串不横向溢出 | 去掉工具结果 `<pre>` 的 `[overflow-wrap:anywhere]` | `collapse-rows` 1 failed（`overflowWrap` 期望 `anywhere`，实测 `break-word`；长 URL 下 `scrollWidth > clientWidth`）→ 杀死 |
 | D | hover 文字与箭头一起变亮 | 从 `.step-surface:hover` 选择器里删掉 `.collapse-chev` | `collapse-rows` 1 failed（箭头颜色仍是 `label-tertiary`，与标题的 `label-primary` 不等）→ 杀死 |
+| E | 完成态标题恢复用时 | `titleOfView` 的完成分支改回 `titleOf(view)`（聚合标题） | `collapse-rows` 2 failed（标题期望 `/^已完成，用时 /`，实测 `已读取文件`）→ 杀死 |
+| F | 已停止为静态行 | `const stopped = !running && stopReason === "ABORTED"` → `const stopped = false` | `TurnGroup.test.tsx` 1 failed（「已停止」渲染出按钮/箭头）→ 杀死 |
 
 ## 覆盖缺口
 
