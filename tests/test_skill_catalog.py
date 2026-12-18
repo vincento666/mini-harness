@@ -40,6 +40,13 @@ def _catalog_messages(log: EventLog) -> list[dict[str, object]]:
     ]
 
 
+def _local(discovery: SkillDiscovery) -> SkillDiscovery:
+    """本模块只看项目/用户层：内置层随包发布，「空目录」这类判据要还能成立。"""
+    return SkillDiscovery(
+        tuple(skill for skill in discovery.skills if skill.source != "bundled"), discovery.complete
+    )
+
+
 def _env(tmp_path: Path, load=None) -> object:  # type: ignore[no-untyped-def]
     """一个带全局注册表的会话环境；`load` 覆盖发现，用来演「中途多/少/不完整」。"""
     workspace = tmp_path / "ws"
@@ -48,7 +55,7 @@ def _env(tmp_path: Path, load=None) -> object:  # type: ignore[no-untyped-def]
         tmp_path, "s-catalog", FixtureProvider(entries=[]), workspace=workspace
     )
     provider = FilesystemProvider(
-        "filesystem", (lambda: discover_skills(workspace, {})) if load is None else load
+        "filesystem", (lambda: _local(discover_skills(workspace, {}))) if load is None else load
     )
     return replace(
         env,
