@@ -5,7 +5,8 @@
 推进到当前（`docs/adr/0071-scheduled-tasks-run-in-host.md`）。
 
 并发规则：同一时刻只允许一个任务在跑。到期时若已有任务在跑，本次记一条 `skipped`
-（`previous_run_running` / `another_task_running`），不排队、不并发。
+（`previous_run_running` / `another_task_running`），不排队、不并发。连续失败达到阈值就
+`enabled=False` 并写 `paused_reason`。
 
 时钟与执行器都从构造参数注入：判据用假时钟推进，不真等；运行时自己不认识会话。
 """
@@ -32,6 +33,8 @@ from mini_harness.schedule.model import (
 )
 from mini_harness.schedule.store import ScheduleStore
 
+# 连续失败到这个数就自动暂停并留下原因；改任务或手动启停才清零。
+MAX_CONSECUTIVE_FAILURES = 3
 SKIP_SAME_TASK = "previous_run_running"
 SKIP_OTHER_TASK = "another_task_running"
 
@@ -67,10 +70,12 @@ class Scheduler:
         store: ScheduleStore,
         runner: Runner,
         clock: Clock,
+        max_consecutive_failures: int = MAX_CONSECUTIVE_FAILURES,
     ) -> None:
         self._store = store
         self._runner = runner
         self._clock = clock
+        self._max_failures = max_consecutive_failures
         tasks, error = store.load()
         self._tasks: list[ScheduledTask] = list(tasks)
         self.load_error = error
@@ -101,7 +106,11 @@ class Scheduler:
         return True
 
     def set_enabled(self, task: ScheduledTask, enabled: bool) -> None:
+        """手动启停；重新启用时清掉暂停原因与连续失败（否则一直处于暂停边缘）。"""
         task.enabled = enabled
+        if enabled:
+            task.paused_reason = None
+            task.consecutive_failures = 0
         self._save()
 
     def next_run_at(self, task: ScheduledTask) -> str | None:
@@ -148,13 +157,22 @@ class Scheduler:
         try:
             spec = parse_schedule(task.kind, task.expression)
             upcoming = next_run(spec, _parse_time(task.last_slot), parse_timezone(task.timezone))
-        except ScheduleError:
+        except ScheduleError as error:
+            task.enabled = False
+            task.paused_reason = f"表达式或时区不可用：{error}"
+            self._save()
             return False
         return upcoming <= moment
 
     async def _execute(self, task: ScheduledTask) -> None:
         try:
-            self._record(task, await self._runner(task))
+            try:
+                outcome = await self._runner(task)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:  # 执行器的意外也是结果，不能让调度器崩
+                outcome = RunResult.failure(f"runner_error: {type(error).__name__}")
+            self._record(task, outcome)
         finally:
             self._inflight = None
             self._busy_id = None
@@ -166,6 +184,16 @@ class Scheduler:
             reason=outcome.reason,
             session_id=outcome.session_id,
         )
+        if outcome.result == RUN_SUCCESS:
+            task.consecutive_failures = 0
+            task.paused_reason = None
+        else:
+            task.consecutive_failures += 1
+            if task.consecutive_failures >= self._max_failures:
+                task.enabled = False
+                task.paused_reason = (
+                    f"连续失败 {task.consecutive_failures} 次：{outcome.reason or '未知原因'}"
+                )
         self._save()
 
     def _save(self) -> None:
