@@ -14,3 +14,12 @@
 - [x] 2.2 红：判据「`package_skill.py` 产物是 `<name>.zip`，归档根是技能目录」→ 绿：改输出后缀
 - [x] 2.3 红：判据「`init_skill.py` 不给 `--id` 也成功且 id 形如 `YYYYMMDD-xxxxxx`」→ 绿：本地生成 id，删除 `generate_skill_id` 提示
 - [x] 2.4 绿：`SKILL.md` 全文去掉 `.skill` 唯一交付物与 `generate_skill_id` 的表述，写明可选 `_meta.json`
+
+## 3. 宿主导入端点（⑥）
+
+- [x] 3.1 红：判据「裸字节导入 `.zip` 成功且落到用户级」→ 绿：`POST /skills/import` 收字节
+- [x] 3.2 红：判据「不看扩展名：无后缀但 ZIP 结构的包也成功；非 ZIP 字节 400」→ 绿：`zipfile` 解析请求体
+- [x] 3.3 红：判据「根级 `SKILL.md` 的包自动包成 `<name>/`」→ 绿：形状判定 + 自动加层
+- [ ] 3.4 红：判据「缺 `SKILL.md` / frontmatter 非法 / name 非法三个包 400，`detail` 不含内部码且含下一步」→ 绿：接 `skill_package`
+- [ ] 3.5 红：判据「同名跨层 409 且零写入；`overwrite: true` 后只在所选层留一份」→ 绿：冲突检测 + 清理同名副本
+- [x] 3.6 红：判据「8 MiB 上限 413；超 200 文件 / 超 4 MiB 解压 / `..` / 符号链接 400」→ 绿：沿用既有安全判定
