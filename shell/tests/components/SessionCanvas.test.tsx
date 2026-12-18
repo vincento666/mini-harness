@@ -186,7 +186,7 @@ describe("SessionCanvas", () => {
     // 行容器不可点；可点的是包着标题文字的那个按钮。
     expect(rows[1].tagName).toBe("DIV");
     expect(rows[1].querySelector("button")).toBe(screen.getByTestId("turn-title-button"));
-    expect(screen.getByTestId("turn-group-title")).toHaveTextContent("已执行命令");
+    expect(screen.getByTestId("turn-group-title")).toHaveTextContent(/已完成，用时/);
     expect(screen.getAllByTestId("message-row")).toHaveLength(2);
     expect(screen.queryByTestId("tool-row")).toBeNull();
     expect(screen.queryByTestId("reasoning-row")).toBeNull();
