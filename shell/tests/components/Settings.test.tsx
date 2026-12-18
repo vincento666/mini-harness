@@ -2,11 +2,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
-import NewSessionPanel from "../../src/components/NewSessionPanel";
 import SessionCanvas from "../../src/components/SessionCanvas";
 import SettingsPanel from "../../src/components/SettingsPanel";
 import type { EventRecord } from "../../src/core/events";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from "../../src/runtime/prefs";
+import type { ProviderInput } from "../../src/runtime/types";
 import { useAppStore } from "../../src/stores/app";
 
 function settingsWith(overrides: Partial<Settings> = {}): Settings {
@@ -37,10 +37,10 @@ describe("SettingsPanel", () => {
     cleanup();
     localStorage.clear();
     vi.unstubAllGlobals();
-    useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS) });
+    useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), providers: [] });
   });
 
-  it("四组齐全；宿主状态缺字段为 —，approval_timeout_seconds=0 显示无限", () => {
+  it("长期配置三组齐全；不再有宿主/会话状态组", () => {
     useAppStore.setState({
       settings: settingsWith(),
       health: {
@@ -56,13 +56,16 @@ describe("SettingsPanel", () => {
       },
     });
     render(<SettingsPanel />);
-    expect(screen.getByTestId("settings-profiles")).toBeInTheDocument();
+    expect(screen.getByTestId("settings-providers")).toBeInTheDocument();
     expect(screen.getByTestId("settings-defaults")).toBeInTheDocument();
     expect(screen.getByTestId("settings-display")).toBeInTheDocument();
-    expect(screen.getByTestId("host-protocol")).toHaveTextContent("1");
-    expect(screen.getByTestId("host-features")).toHaveTextContent("http-stream");
-    expect(screen.getByTestId("host-approval-timeout")).toHaveTextContent("无限");
-    expect(screen.getByTestId("host-max-sessions")).toHaveTextContent("4");
+    expect(screen.getByTestId("settings-notifications")).toBeInTheDocument();
+    expect(screen.queryByTestId("settings-host")).toBeNull();
+    expect(screen.queryByTestId("settings-profiles")).toBeNull();
+    expect(screen.queryByTestId("host-protocol")).toBeNull();
+    expect(screen.queryByTestId("defaults-max-steps")).toBeNull();
+    expect(screen.queryByTestId("defaults-window")).toBeNull();
+    expect(screen.queryByTestId("defaults-reserve")).toBeNull();
   });
 
   it("主题切换只写 localStorage，不发请求", () => {
@@ -82,29 +85,115 @@ describe("SettingsPanel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("档案可填 window / reserve，空值与坏值不写入", () => {
-    useAppStore.setState({ settings: settingsWith() });
+  it("联网权限是胶囊开关：默认开启，关闭后提示无法联网并持久化进新会话默认值", () => {
+    useAppStore.setState({ settings: settingsWith(), health: null });
     render(<SettingsPanel />);
 
-    fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "32000" } });
-    expect(useAppStore.getState().settings.profiles[0]?.window).toBe(32000);
-    fireEvent.change(screen.getByTestId("profile-reserve"), { target: { value: "2048" } });
-    expect(useAppStore.getState().settings.profiles[0]?.reserve).toBe(2048);
-    expect(localStorage.getItem("shell:settings:1")).toContain('"window":32000');
+    fireEvent.click(screen.getByTestId("settings-tab-approval"));
+    const toggle = screen.getByTestId("defaults-network-access");
+    expect(toggle).toHaveAttribute("role", "switch");
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("network-access-hint")).toHaveTextContent("工具可访问网络");
 
-    fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "0" } });
-    expect(useAppStore.getState().settings.profiles[0]?.window).toBe(32000);
-    fireEvent.change(screen.getByTestId("profile-window"), { target: { value: "" } });
-    expect(useAppStore.getState().settings.profiles[0]?.window).toBeUndefined();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("network-access-hint")).toHaveTextContent("工具将无法联网");
+    expect(useAppStore.getState().settings.defaults.network_access).toBe(false);
+    expect(localStorage.getItem("shell:settings:1")).toContain('"network_access":false');
   });
 
-  it("不存在密钥值输入控件，api_key_env 只接收变量名", () => {
+  it("provider 列表替代旧的档案编辑器：没有 window / reserve 输入，只留添加入口", () => {
     useAppStore.setState({ settings: settingsWith() });
     render(<SettingsPanel />);
-    const inputs = Array.from(document.querySelectorAll("input"));
-    expect(inputs.some((input) => input.type === "password")).toBe(false);
-    expect(screen.getByTestId("profile-api-key-env")).toHaveValue("OPENROUTER_API_KEY");
-    expect(inputs.some((input) => /sk-/.test(input.value))).toBe(false);
+
+    expect(screen.queryByTestId("profile-window")).toBeNull();
+    expect(screen.queryByTestId("profile-reserve")).toBeNull();
+    expect(screen.getByTestId("provider-add")).toBeInTheDocument();
+  });
+
+  it("provider 只读展示 has_token，不暴露环境变量名；编辑后才出现 token 输入", () => {
+    const removeProvider = vi.fn(async () => true);
+    const useProvider = vi.fn(async () => null);
+    useAppStore.setState({
+      settings: settingsWith(),
+      providers: [
+        {
+          id: "p-1",
+          mode: "preset",
+          preset: "deepseek",
+          provider: "deepseek",
+          base_url: "https://api.deepseek.com",
+          model: "deepseek-chat",
+          proxy: "",
+          has_token: true,
+          default: true,
+        },
+      ],
+      providersError: null,
+      removeProvider,
+      useProvider,
+    });
+    render(<SettingsPanel />);
+
+    expect(screen.getByTestId("provider-row")).toBeInTheDocument();
+    const rowIcon = screen
+      .getByTestId("provider-row")
+      .querySelector('[data-testid="provider-icon"]');
+    expect(rowIcon).toHaveAttribute("data-brand", "deepseek");
+    expect(rowIcon).toHaveAttribute("data-kind", "brand");
+    expect(screen.getByTestId("provider-token-state")).toHaveTextContent("已保存密钥");
+    expect(screen.queryByTestId("profile-api-key-env")).toBeNull();
+    expect(document.querySelectorAll('input[type="password"]')).toHaveLength(0);
+    expect(screen.queryByText(/api_key_env/)).toBeNull();
+
+    fireEvent.click(screen.getByTestId("provider-edit"));
+    expect(
+      screen.getByTestId("provider-form-head").querySelector('[data-testid="provider-icon"]'),
+    ).toHaveAttribute("data-brand", "deepseek");
+    expect(screen.getByTestId("provider-token")).toHaveAttribute("type", "password");
+    expect(screen.getByTestId("provider-token")).toHaveAttribute(
+      "placeholder",
+      "已保存密钥，留空则继续使用",
+    );
+
+    fireEvent.click(screen.getByTestId("provider-delete"));
+    expect(removeProvider).toHaveBeenCalledWith("p-1");
+  });
+
+  it("设置里的 provider 编辑：视觉开关读出已保存值，改动随保存提交", async () => {
+    const provider = {
+      id: "p-1",
+      mode: "preset" as const,
+      preset: "openai",
+      provider: "openai",
+      base_url: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      proxy: "",
+      has_token: true,
+      default: true,
+      vision: true,
+    };
+    const saveProvider = vi.fn(async (_input: ProviderInput) => provider);
+    const fetchProviderModels = vi.fn(async () => null);
+    useAppStore.setState({
+      settings: settingsWith(),
+      providers: [provider],
+      providersError: null,
+      saveProvider,
+      fetchProviderModels,
+    });
+    render(<SettingsPanel />);
+
+    fireEvent.click(screen.getByTestId("provider-edit"));
+    const vision = screen.getByTestId("provider-vision");
+    expect(vision).toBeChecked();
+
+    fireEvent.click(vision);
+    expect(vision).not.toBeChecked();
+    fireEvent.click(screen.getByTestId("provider-submit"));
+
+    await waitFor(() => expect(saveProvider).toHaveBeenCalled());
+    expect(saveProvider.mock.calls[0]?.[0]).toMatchObject({ id: "p-1", vision: false });
   });
 
   describe("通知", () => {
@@ -175,23 +264,11 @@ describe("SettingsPanel", () => {
   });
 });
 
-describe("新建面板预填与自动折叠", () => {
+describe("画布折叠", () => {
   afterEach(() => {
     cleanup();
     localStorage.clear();
     useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), currentSessionId: null });
-  });
-
-  it("无工作区时按全局默认 settings 预填", () => {
-    useAppStore.setState({ settings: settingsWith() });
-    render(<NewSessionPanel onClose={() => {}} />);
-    expect(screen.getByTestId("field-provider")).toHaveValue("openrouter");
-    expect(screen.getByTestId("field-model")).toHaveValue("qwen/q");
-    expect(screen.getByTestId("field-base_url")).toHaveValue("https://openrouter.ai/api/v1");
-    expect(screen.getByTestId("field-api_key_env")).toHaveValue("OPENROUTER_API_KEY");
-    expect(screen.getByTestId("field-workspace")).toHaveValue("/w");
-    expect(screen.getByTestId("field-window")).toHaveValue("128000");
-    expect(screen.getByTestId("preset-readonly")).toHaveAttribute("data-active", "true");
   });
 
   it("画布按轮折叠，与设置里的显示偏好无关", () => {
@@ -208,12 +285,11 @@ describe("新建面板预填与自动折叠", () => {
     });
     render(<SessionCanvas />);
     expect(screen.queryByTestId("tool-row")).toBeNull();
-    expect(screen.getByTestId("turn-group")).toBeInTheDocument();
-
+    // 轮标题默认收起；直接点标题文字本身（唯一的可点区域）。
+    const head = screen.getByTestId("turn-title-button");
+    expect(head.tagName).toBe("BUTTON");
     act(() => {
-      fireEvent.click(
-        screen.getByTestId("turn-group").querySelector("button[aria-expanded]") as HTMLButtonElement,
-      );
+      fireEvent.click(head);
     });
     expect(screen.getByTestId("tool-row")).toBeInTheDocument();
   });
@@ -225,6 +301,30 @@ describe("App 主题施加", () => {
     localStorage.clear();
     vi.unstubAllGlobals();
     useAppStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), phase: "checking" });
+  });
+
+  it("设置里的默认工作目录也能用原生目录选择器（UAT-B2）", async () => {
+    const pickDirectory = vi.fn(() => Promise.resolve("/home/u/projects/demo"));
+    (window as unknown as { minihnsDesktop?: unknown }).minihnsDesktop = { pickDirectory };
+    useAppStore.setState({ settings: settingsWith(), health: null });
+    try {
+      render(<SettingsPanel />);
+      fireEvent.click(screen.getByTestId("defaults-workspace-pick"));
+      await waitFor(() =>
+        expect(screen.getByTestId("defaults-workspace")).toHaveValue(
+          "/home/u/projects/demo",
+        ),
+      );
+      expect(pickDirectory).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (window as unknown as { minihnsDesktop?: unknown }).minihnsDesktop;
+    }
+
+    // 浏览器里没有桥：只保留手填输入框。
+    cleanup();
+    render(<SettingsPanel />);
+    expect(screen.queryByTestId("defaults-workspace-pick")).toBeNull();
+    expect(screen.getByTestId("defaults-workspace")).toBeInTheDocument();
   });
 
   it("设置变化即时施加到根元素且不发请求", async () => {

@@ -72,6 +72,17 @@ def test_a_settings_shaped_config_validates() -> None:
     assert validate_config({"max_steps": 3, "tools": ["read", "bash"]}) is None
 
 
+def test_network_access_defaults_open_and_the_config_can_close_it() -> None:
+    assert layer_settings(argparse.Namespace(), {}, {}).network_access is True
+    assert (
+        layer_settings(argparse.Namespace(), {"network_access": False}, {}).network_access is False
+    )
+    assert validate_config({"network_access": False}) is None
+    assert validate_config({"network_access": "no"}) == ConfigFailure(
+        "CONFIG_INVALID_VALUE", "键 network_access 的值类型不对：str"
+    )
+
+
 def test_an_integer_ratio_is_normalized_to_float() -> None:
     effective = layer_settings(
         argparse.Namespace(),
@@ -124,4 +135,14 @@ def test_proxy_comes_from_the_config_and_the_flag_wins() -> None:
 def test_a_non_string_proxy_is_a_config_error() -> None:
     assert validate_config({"proxy": 7897}) == ConfigFailure(
         "CONFIG_INVALID_VALUE", "键 proxy 的值类型不对：int"
+    )
+
+
+def test_vision_defaults_off_and_the_config_can_turn_it_on() -> None:
+    """视觉是配置文件可写的布尔位；旧配置缺键按关（不回退到任何探测）。"""
+    assert layer_settings(argparse.Namespace(), {}, {}).vision is False
+    assert layer_settings(argparse.Namespace(), {"vision": True}, {}).vision is True
+    assert validate_config({"vision": True}) is None
+    assert validate_config({"vision": "yes"}) == ConfigFailure(
+        "CONFIG_INVALID_VALUE", "键 vision 的值类型不对：str"
     )
