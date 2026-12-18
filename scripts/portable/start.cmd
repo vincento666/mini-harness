@@ -41,9 +41,11 @@ if exist "%ROOT%\run\web.pid" if exist "%ROOT%\run\host.pid" (
 )
 
 where pwsh >nul 2>nul && set "PS=pwsh" || set "PS=powershell"
+rem 桌面壳的「完全访问」要靠 /health.capabilities 事前判断是否可选；许可只由启动方显式给，
+rem 所以这里如实下发两个服务器级开关。宿主仍只绑 127.0.0.1，不触发远程可达的禁令。
 %PS% -NoProfile -ExecutionPolicy Bypass -Command ^
   "$env:MINIHNS_HOST_TOKEN='%HOST_TOKEN%'; $env:MINIHNS_HOME='%MINIHNS_HOME%';" ^
-  "$p = Start-Process -FilePath '%PYTHON_BIN%' -ArgumentList '-m','mini_harness.cli.main','host','--http','--host','%BIND_HOST%','--port','%MINIHNS_HOST_PORT%','--session-dir','%MINIHNS_HOME%\sessions' -RedirectStandardOutput '%ROOT%\run\host.log' -RedirectStandardError '%ROOT%\run\host.err.log' -WindowStyle Hidden -PassThru;" ^
+  "$p = Start-Process -FilePath '%PYTHON_BIN%' -ArgumentList '-m','mini_harness.cli.main','host','--http','--host','%BIND_HOST%','--port','%MINIHNS_HOST_PORT%','--allow-danger-full-access','--allow-auto-approval','--session-dir','%MINIHNS_HOME%\sessions' -RedirectStandardOutput '%ROOT%\run\host.log' -RedirectStandardError '%ROOT%\run\host.err.log' -WindowStyle Hidden -PassThru;" ^
   "Set-Content -Path '%ROOT%\run\host.pid' -Value $p.Id"
 %PS% -NoProfile -ExecutionPolicy Bypass -Command ^
   "$env:MINIHNS_WEB_TOKEN='%WEB_TOKEN%'; $env:MINIHNS_HOST_TOKEN='%HOST_TOKEN%'; $env:MINIHNS_HOME='%MINIHNS_HOME%';" ^

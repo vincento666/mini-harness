@@ -92,6 +92,31 @@ def _write_fixture(tmp_path: Path) -> Path:
     return fixture
 
 
+def _outside_write_fixture(tmp_path: Path, target: Path) -> Path:
+    fixture = tmp_path / "permission-outside-write.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "content": "写工作区外的文件",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {
+                            "id": "call-1",
+                            "name": "write",
+                            "arguments": {"file_path": str(target), "content": "outside\n"},
+                        }
+                    ],
+                },
+                {"content": "写完了", "finish_reason": "stop"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return fixture
+
+
 def test_the_switch_echoes_the_resolved_axes(tmp_path: Path) -> None:
     """成功回显两条轴与`next_turn`，`cursor` 是当前 `last_seq`，切换本身不落记录。"""
     workspace = tmp_path / "workspace"
@@ -373,6 +398,35 @@ def test_switching_to_auto_skips_the_approval(tmp_path: Path) -> None:
         assert results[-1]["outcome"] == "OK"
         assert not any(entry["type"].startswith("approval") for entry in entries)
         assert (workspace / "notes.md").read_text(encoding="utf-8") == "hello\n"
+    finally:
+        client.close()
+        _stop(process)
+
+
+def test_full_access_writes_outside_the_workspace_without_approval(tmp_path: Path) -> None:
+    """两个许可都给了时「完全访问」是真的放行：工作区外写落地、无审批、两轴进轮记录。"""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside" / "proof.txt"
+    outside.parent.mkdir()
+    client, process = _start(tmp_path, "--allow-danger-full-access", "--allow-auto-approval")
+    try:
+        session_id = _create_session(
+            client,
+            workspace,
+            _outside_write_fixture(tmp_path, outside),
+            sandbox="danger-full-access",
+            approval="auto",
+        )
+        _send(client, session_id)
+
+        entries = _entries(tmp_path / "sessions" / f"{session_id}.jsonl")
+        results = [entry["payload"] for entry in entries if entry["type"] == "tool/result"]
+        turns = [entry["payload"] for entry in entries if entry["type"] == "turn/start"]
+        assert (turns[-1]["sandbox"], turns[-1]["approval"]) == ("danger-full-access", "auto")
+        assert results[-1]["outcome"] == "OK"
+        assert outside.read_text(encoding="utf-8") == "outside\n"
+        assert not any(entry["type"].startswith("approval") for entry in entries)
     finally:
         client.close()
         _stop(process)

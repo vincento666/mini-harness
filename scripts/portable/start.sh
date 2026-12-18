@@ -127,8 +127,12 @@ rm -f "$RUN_DIR/web.pid" "$RUN_DIR/host.pid"
 : >"$RUN_DIR/host.log"
 : >"$RUN_DIR/web.log"
 
+# 桌面壳的「完全访问」要靠 /health.capabilities 事前判断是否可选；许可只由启动方显式给，
+# 所以这里如实下发两个服务器级开关。宿主仍只绑 127.0.0.1，不触发远程可达的禁令。
+# 它们只是许可：新会话仍按请求体的两轴装配，缺省仍是 workspace-write + ask。
 MINIHNS_HOST_TOKEN="$HOST_TOKEN" nohup "$PYTHON_BIN" -m mini_harness.cli.main host \
     --http --host "$BIND_HOST" --port "$HOST_PORT" \
+    --allow-danger-full-access --allow-auto-approval \
     --session-dir "$DATA_DIR/sessions" \
     >>"$RUN_DIR/host.log" 2>&1 &
 echo $! >"$RUN_DIR/host.pid"
