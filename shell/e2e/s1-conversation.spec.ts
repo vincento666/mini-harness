@@ -72,9 +72,9 @@ test("流式定稿：只有思考的轮画一条可折叠的过程行", async ({
   await expect(page.getByTestId("message-row").last()).toContainText("第二段也在这里");
   await expandTurns(page);
 
-  // 只有思考、没有工具：仍然有过程可折，标题用「分析」，思考行展开后才在 DOM。
+  // 只有思考、没有工具：仍然有过程可折，标题是结束态「已完成，用时 …」，思考行展开后才在 DOM。
   await expect(page.getByTestId("turn-group")).toHaveCount(1);
-  await expect(page.getByTestId("turn-group-title")).toHaveText("分析");
+  await expect(page.getByTestId("turn-group-title")).toHaveText(/^已完成，用时 /);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(1);
   await expect(page.getByTestId("message-row")).toHaveCount(2);
   // 正文直接留在画布上：任何过程容器的 region 里都没有消息行。
@@ -131,11 +131,11 @@ test("写文件触发审批，批准后工具卡成功", async ({ page, request 
   await expect(page.getByTestId("message-row").last()).toContainText("S1 审批链路通过");
   await expandTurns(page);
   await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");
-  await expect(page.getByTestId("turn-group-title")).toHaveText("已写入文件");
+  await expect(page.getByTestId("turn-group-title")).toHaveText(/^已完成，用时 /);
   // 本轮改过的文件汇总在正文末尾的卡片上，轮标题不再挂「已编辑 N 个文件」。
   await expect(page.getByTestId("file-summary-card")).toContainText("已编辑 1 个文件");
   // 按钮里只有标题：行尾没有用时、速率或次数。
-  await expect(page.getByTestId("turn-group")).toHaveText("已写入文件");
+  await expect(page.getByTestId("turn-group")).toHaveText(/^已完成，用时 /);
 
   // 过程行标题只说事件语义：文件类只写文件名。
   const tool = page.locator('[data-testid="tool-row"][data-name="write"]').last();
@@ -173,7 +173,7 @@ test("失败工具卡在轮内展开可见，不被折成全局错误", async ({
 
   await expect(page.getByTestId("message-row").last()).toContainText("S1 仍把失败当作结果展示");
   await expandTurns(page);
-  await expect(page.getByTestId("turn-group-title")).toHaveText("已读取文件");
+  await expect(page.getByTestId("turn-group-title")).toHaveText(/^已完成，用时 /);
   const tool = page.locator('[data-testid="tool-row"][data-name="read"]').last();
   await expect(tool).toHaveAttribute("data-status", "failed");
   await tool.locator("button[aria-expanded]").click();
@@ -252,12 +252,19 @@ test("停止正在跑的轮", async ({ page, request }) => {
     )
     .toBe(true);
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
-  await expandTurns(page);
   // 取消收尾后轮父行退出运行态，不能挂着「正在等待模型响应」。
   await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");
-  await expect(page.getByTestId("turn-group-title")).toHaveText("已执行命令");
+  const stoppedTitle = page.getByTestId("turn-group-title");
+  await expect(stoppedTitle).toHaveText(/^(已完成，用时 .+|已停止)$/);
+  if ((await stoppedTitle.textContent()) === "已停止") {
+    // 已停止是不可点静态行：没有箭头、没有展开体，也就不再展开找工具行。
+    await expect(page.getByTestId("turn-title-button")).toHaveCount(0);
+    await expect(page.getByTestId("turn-chevron")).toHaveCount(0);
+  } else {
+    await expandTurns(page);
+    await expect(page.getByTestId("tool-row").last()).toHaveAttribute("data-status", "cancelled");
+  }
   await expect(page.getByTestId("composer-status")).toHaveCount(0);
-  await expect(page.getByTestId("tool-row").last()).toHaveAttribute("data-status", "cancelled");
 });
 
 test("队列满保留草稿", async ({ page, request }) => {

@@ -105,19 +105,19 @@ test("进行中只留标题行、结束后轮标题折叠，展开后过程行�
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
   await shoot(page, "01-running");
 
-  // 轮结束：默认仍折叠，标题换成事件语义聚合。
+  // 轮结束：默认仍折叠，标题换成「已完成，用时 …」。
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 30_000 });
   await expect(turn).toHaveAttribute("data-running", "false", { timeout: 10_000 });
   await expect(turn).toHaveAttribute("data-open", "false");
   await expect(page.getByTestId("turn-group-title")).toHaveText(
-    "已读取文件、已写入文件和已执行命令",
+    /^已完成，用时 /,
   );
   // 按钮里只有标题：没有用时、速率、轮数/步数/次数。
-  await expect(turn).toHaveText("已读取文件、已写入文件和已执行命令");
+  await expect(turn).toHaveText(/^已完成，用时 /);
   await expect(page.getByTestId("turn-preview")).toHaveCount(0);
   const summary = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
   await expect(summary).toContainText("读完了，也写好了摘要。");
-  // 中间正文不再收进总标题：与最终正文同为画布同级消息行，不进任何过程容器。
+  // 中间正文不再收进轮标题：与最终正文同为画布同级消息行，不进任何过程容器。
   await expect(
     page.locator('[data-testid="message-row"]').filter({ hasText: "先看一下现有笔记" }),
   ).toHaveCount(1);
@@ -188,7 +188,7 @@ test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线
   await expect(page.getByTestId("interaction-metrics")).toHaveCount(0);
   await expandTurns(page);
   await expect(turn).toHaveAttribute("data-open", "true");
-  await expect(turn).toHaveText("已更新计划");
+  await expect(turn).toHaveText(/^已完成，用时 /);
   const divider = page.getByTestId("turn-round-divider");
   await expect(divider).toHaveText("[目标轮 1/1]");
   // 轮标题展开即见该轮的过程行（没有 step 层）。

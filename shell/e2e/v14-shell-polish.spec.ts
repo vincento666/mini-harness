@@ -181,11 +181,11 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   await expect(turn).toHaveAttribute("data-running", "false", {
     timeout: 20_000,
   });
-  // 轮标题行只有标题与折叠箭头：没有指标块、竖线、速率或用时。
+  // 轮标题行只有「已完成，用时 …」与折叠箭头：没有指标块、竖线或速率。
   await expect(page.getByTestId("turn-group-title")).toHaveText(
-    "已读取文件、已写入文件和已编辑文件",
+    /^已完成，用时 /,
   );
-  await expect(turn).toHaveText("已读取文件、已写入文件和已编辑文件");
+  await expect(turn).toHaveText(/^已完成，用时 /);
   for (const id of [
     "interaction-title",
     "interaction-metrics",
@@ -232,7 +232,7 @@ test("正文文件名可点、回合结束有文件汇总卡片，点开右栏 d
   const titleToggle = turn.getByTestId("turn-title-button");
   await titleToggle.click();
   await expect(turn).toHaveAttribute("data-open", "true");
-  await expect(turn).toHaveText("已读取文件、已写入文件和已编辑文件");
+  await expect(turn).toHaveText(/^已完成，用时 /);
   await expect(page.getByTestId("tool-row")).toHaveCount(3);
   await shotOf(interaction, OUT, `c16-header-expanded-1440.png`);
   await titleToggle.click();

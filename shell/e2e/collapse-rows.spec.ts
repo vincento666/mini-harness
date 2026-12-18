@@ -137,7 +137,7 @@ test("分析块：折叠只有标题，展开才露正文与计时，箭头贴�
 
   const turn = page.getByTestId("turn-group").first();
   const block = page.getByTestId("turn-block").first();
-  await expect(turn.getByTestId("turn-group-title")).toHaveText("分析");
+  await expect(turn.getByTestId("turn-group-title")).toHaveText(/^已完成，用时 /);
   await expect(turn).toHaveAttribute("data-open", "false");
   // 折叠态：正文、思考行、统计都不在 DOM。
   await expect(page.getByTestId("turn-stats")).toHaveCount(0);
@@ -241,7 +241,7 @@ test("完成块：折叠态没有计数与过程行，展开后计数同一行�
   const block = page.getByTestId("turn-block").last();
   await expect(turn).toHaveAttribute("data-running", "false");
   await expect(turn).toHaveAttribute("data-open", "false");
-  await expect(turn.getByTestId("turn-group-title")).toHaveText("已读取文件");
+  await expect(turn.getByTestId("turn-group-title")).toHaveText(/^已完成，用时 /);
   await expect(turn.getByTestId("turn-stats")).toHaveCount(0);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
