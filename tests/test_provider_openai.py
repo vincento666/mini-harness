@@ -1434,3 +1434,240 @@ async def test_different_attachments_are_encoded_separately(
     content = _body(seen[0])["messages"][0]["content"]
     assert len(calls) == 2
     assert content[1]["image_url"]["url"] != content[2]["image_url"]["url"]
+
+
+async def test_image_rejection_retries_once_with_the_fallback_copy(tmp_path: Path) -> None:
+    """415 之后同一次调用内换副本重发：第二次请求里是 `data:image/png`。"""
+    root, attachment = _image_setup(tmp_path)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(415, json=_REJECTION)
+        return httpx.Response(200, json=_OK_BODY)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(handler),
+        vision=True,
+        attachment_root=root,
+    )
+
+    turn = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])], [], asyncio.Event()
+    )
+
+    assert isinstance(turn, AssistantTurn)
+    assert len(seen) == 2
+    assert _image_url(seen[0]).startswith("data:image/webp;base64,")
+    assert _image_url(seen[1]).startswith("data:image/png;base64,")
+
+
+async def test_two_rejections_are_a_visible_failure(tmp_path: Path) -> None:
+    """降级后仍被拒：失败详情同时说明「模型不支持该图片格式」与「已自动降级一次」，最多两次请求。"""
+    root, attachment = _image_setup(tmp_path)
+    provider, seen = _vision_provider(root, lambda request: httpx.Response(415, json=_REJECTION))
+
+    outcome = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])], [], asyncio.Event()
+    )
+
+    assert isinstance(outcome, ProviderFailure)
+    assert "模型不支持该图片格式" in outcome.detail
+    assert "已自动降级一次" in outcome.detail
+    assert len(seen) == 2
+
+
+async def test_later_turns_start_from_the_fallback_copy(tmp_path: Path) -> None:
+    """上一轮降级成功后，下一轮第一次请求就用副本，不再先发原 WebP。"""
+    root, attachment = _image_setup(tmp_path)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        # 原格式一律 415；副本一律 200。
+        if b"image/webp" in request.content:
+            return httpx.Response(415, json=_REJECTION)
+        return httpx.Response(200, json=_OK_BODY)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(handler),
+        vision=True,
+        attachment_root=root,
+    )
+    messages = [Message(role="user", content="看图", attachments=[attachment])]
+
+    first = await provider.generate(messages, [], asyncio.Event())
+    second = await provider.generate(messages, [], asyncio.Event())
+
+    assert isinstance(first, AssistantTurn) and isinstance(second, AssistantTurn)
+    assert len(seen) == 3
+    assert _image_url(seen[2]).startswith("data:image/png;base64,")
+
+
+async def test_without_a_fallback_copy_the_failure_is_immediate(tmp_path: Path) -> None:
+    """没有副本时不发第二次请求，失败详情说明没有可用的降级副本。"""
+    root, attachment = _image_setup(tmp_path, with_fallback=False)
+    provider, seen = _vision_provider(root, lambda request: httpx.Response(415, json=_REJECTION))
+
+    outcome = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])], [], asyncio.Event()
+    )
+
+    assert isinstance(outcome, ProviderFailure)
+    assert "模型不支持该图片格式" in outcome.detail
+    assert "没有可用的降级副本" in outcome.detail
+    assert len(seen) == 1
+
+
+async def test_stream_rejects_the_image_then_retries_with_the_fallback_copy(
+    tmp_path: Path,
+) -> None:
+    """流式路径同样先降级、再考虑 `stream_options` 回退。"""
+    root, attachment = _image_setup(tmp_path)
+    stream = (
+        'data: {"choices":[{"delta":{"content":"好"},"finish_reason":null}]}\n\n'
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+        "data: [DONE]\n\n"
+    )
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(415, json=_REJECTION)
+        return httpx.Response(200, text=stream, headers={"content-type": "text/event-stream"})
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(handler),
+        vision=True,
+        attachment_root=root,
+    )
+
+    turn = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])],
+        [],
+        asyncio.Event(),
+        on_delta=lambda text: asyncio.sleep(0),
+    )
+
+    assert isinstance(turn, AssistantTurn)
+    assert len(seen) == 2
+    assert _image_url(seen[1]).startswith("data:image/png;base64,")
+    assert _body(seen[1])["stream_options"] == {"include_usage": True}
+
+
+async def test_cancelling_before_the_downgrade_sends_nothing_more(tmp_path: Path) -> None:
+    """第一次请求被拒时若取消信号已置位，降级请求不能再发出（规格：取消后不再发新请求）。"""
+    root, attachment = _image_setup(tmp_path)
+    signal = asyncio.Event()
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        signal.set()
+        return httpx.Response(415, json=_REJECTION)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(handler),
+        vision=True,
+        attachment_root=root,
+    )
+
+    outcome = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])], [], signal
+    )
+
+    assert isinstance(outcome, ProviderFailure)
+    assert outcome.code == "PROVIDER_ABORTED"
+    assert len(seen) == 1
+
+
+async def test_a_transport_error_during_the_downgrade_is_a_result(tmp_path: Path) -> None:
+    """降级请求本身传输失败时把失败交回调用方，不抛、不无限重试。"""
+    root, attachment = _image_setup(tmp_path)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(415, json=_REJECTION)
+        raise httpx.ConnectError("boom", request=request)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(handler),
+        vision=True,
+        attachment_root=root,
+    )
+
+    outcome = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])], [], asyncio.Event()
+    )
+
+    assert isinstance(outcome, ProviderFailure)
+    assert outcome.code == "PROVIDER_TRANSPORT"
+    assert len(seen) == 2
+
+
+async def test_stream_without_a_fallback_fails_visibly(tmp_path: Path) -> None:
+    """流式路径没有副本时也把「模型不支持该图片格式」交回调用方。"""
+    root, attachment = _image_setup(tmp_path, with_fallback=False)
+    provider, seen = _vision_provider(root, lambda request: httpx.Response(415, json=_REJECTION))
+
+    outcome = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])],
+        [],
+        asyncio.Event(),
+        on_delta=lambda text: asyncio.sleep(0),
+    )
+
+    assert isinstance(outcome, ProviderFailure)
+    assert "模型不支持该图片格式" in outcome.detail
+    assert "没有可用的降级副本" in outcome.detail
+    assert len(seen) == 1
+
+
+async def test_cancelling_before_a_stream_downgrade_sends_nothing_more(tmp_path: Path) -> None:
+    root, attachment = _image_setup(tmp_path)
+    signal = asyncio.Event()
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        signal.set()
+        return httpx.Response(415, json=_REJECTION)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(handler),
+        vision=True,
+        attachment_root=root,
+    )
+
+    outcome = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])],
+        [],
+        signal,
+        on_delta=lambda text: asyncio.sleep(0),
+    )
+
+    assert isinstance(outcome, ProviderFailure)
+    assert outcome.code == "PROVIDER_ABORTED"
+    assert len(seen) == 1
