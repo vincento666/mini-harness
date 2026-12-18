@@ -89,6 +89,10 @@ module.exports = {
 
   directories: {
     output: 'release',
+    // 图标在仓库根 build/（母版 icon.svg + 三端产物，由 build/build-icons.py 生成）。
+    // 不改这里的话 electron-builder 会回落找 desktop/build/icon.*，那里只有便携包 runtime 与
+    // 占位图标，三端会拿到错误图标。buildResources 相对本目录（desktop/）解析。
+    buildResources: '../build',
   },
 
   files: ['src/**/*', 'package.json'],
@@ -138,6 +142,7 @@ module.exports = {
 
   win: {
     target: ['nsis', 'portable', 'zip'],
+    icon: 'icon.ico',
     // 有证书就签；没有就保持未签名，不阻断构建与其它验证。
     forceCodeSigning: false,
     artifactName: `mini-harness-\${version}-win-\${arch}${winSuffix}.\${ext}`,
@@ -160,12 +165,14 @@ module.exports = {
 
   mac: {
     target: ['dmg', 'zip'],
+    icon: 'icon.icns',
     category: 'public.app-category.developer-tools',
     artifactName: `mini-harness-\${version}-mac-\${arch}${macSuffix}.\${ext}`,
     ...macSigning,
   },
 
   linux: {
+    icon: 'icon.png',
     category: 'Development',
     target: ['AppImage', 'deb'],
     artifactName: `mini-harness-\${version}-linux-\${arch}${linuxSuffix}.\${ext}`,

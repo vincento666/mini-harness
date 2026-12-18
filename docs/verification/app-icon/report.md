@@ -1,8 +1,18 @@
 # 应用图标（app-icon）验证报告
 
-日期：2026-12-18 · 分支：`change/app-icon`（自 `main@dd45448` 切出，未合并、未 force push）
-范围：只动 `build/`、`electron-builder.config.cjs`、`docs/verification/app-icon/`；另外为让产物能入库改了 `.gitignore` 的一处规则（理由见 §6）。
-未改 `shell/` 组件与内核源码。
+日期：2026-12-18 · 分支：`change/app-icon`（自 `main@dd45448` 切出，之后合入 `integration/nightly-2026-12-18`@`24db8fe` 以取得 `desktop/`；未 force push）
+范围：只动 `build/`、`desktop/electron-builder.config.cjs`、`docs/verification/app-icon/`；另外为让产物能入库改了 `.gitignore` 的一处规则（理由见 §6）。
+未改 `shell/` 组件与内核源码，未动出货 `appId`。
+
+**复审修复（ISSUES 回单）**
+
+| 项 | 处理 |
+|---|---|
+| 图标没接到出货配置 | `desktop/electron-builder.config.cjs` 加 `buildResources: '../build'` 与三端 `icon`；`appId: com.minihns.desktop` 原样（§4.4） |
+| 根级孤立配置 | 已删除；全仓库无调用方，`desktop/` 与 CI 指向的都是 `desktop/electron-builder.config.cjs` |
+| B-1「逐字节一致」过度断言 | 改为以「解码后逐像素一致」为判据，并说明 app-builder 图标管线可能重编码（§4.4 末） |
+| B-2 覆盖率数值不可复现 | 删除 0.52 / 0.90 等具体数值，保留可复现口径（覆盖度公式 + 阈值 0.3 + 4-连通分量数）（§4.3） |
+| `.DS_Store` 既有问题 | 只记录不处理（§6） |
 
 ## 1. 结论速览
 
@@ -12,10 +22,10 @@
 | `icon.icns` 含 16–1024 | PASS | 11 个槽位全部解出且尺寸相符（§4.1） |
 | `icon.ico` 含 16/32/48/64/128/256 | PASS | 6 项声明尺寸与实际 PNG 全部相符（§4.1） |
 | `icon.png`（Linux） | PASS | 1024×1024 |
-| 三端图标位指向正确文件 | PASS | 干跑日志 `path resolved … outputFormat=icns/ico/set`（§4.4） |
-| 16px / 32px 可辨认 | PASS | 16px 两眼间 2px 暗缝、弧线每列覆盖 ≥0.52；32px 每列 ≥0.90（§4.3） |
-| electron-builder `--dir` 读取图标 | 部分 | macOS / Linux 通过；Windows 读到 ico 后卡在缺 `wine`（§4.4） |
-| 真实安装包在 Dock / 资源管理器 / 桌面的观感、exe 图标嵌入 | **未验证** | 待下次 nightly 构建确认，见 §5 |
+| 三端图标位指向正确文件 | PASS | `desktop/electron-builder.config.cjs` 的 `buildResources: '../build'` + 三端 `icon`；出货配置真实打包取证（§4.4） |
+| `electron-builder` 出货配置打包 | PASS | Linux AppImage / Windows `--dir` 通过；macOS `.app` 图标已落盘，构建止于 afterPack 的 ad-hoc 签名（Linux 无 `xattr`）（§4.4） |
+| 16px / 32px 可辨认 | PASS | 16px 两眼间 2px 暗缝、嘴部单块；16/32/48 均为 3 个 4-连通分量（§4.3） |
+| 真实安装包在 Dock / 资源管理器 / 桌面的观感 | **未验证** | 待下次 nightly 构建确认，见 §5 |
 | `file` 命令核对 | 不可用 | 本机无 `file`，改用自写解析器 + Pillow 独立解析（§4.2） |
 
 ## 2. 交付物
@@ -28,7 +38,7 @@
 | `build/icon.icns` | 110,717 B：`icp4`16 `icp5`32 `icp6`64 `ic07`128 `ic08`256 `ic09`512 `ic10`1024，另含 `ic11`32 `ic12`64 `ic13`256 `ic14`512 视网膜槽位 |
 | `build/icon.ico` | 17,203 B：16 / 32 / 48 / 64 / 128 / 256，32bpp，每项内嵌 PNG |
 | `build/build-icons.py` | 可重跑：SVG → 各尺寸 PNG → 组装 icns/ico（只用 Chrome + 标准库，不依赖 iconutil / ImageMagick） |
-| `electron-builder.config.cjs` | mac/win/linux 图标位与产物目录 |
+| `desktop/electron-builder.config.cjs` | 出货配置：新增 `buildResources: '../build'` 与 mac/win/linux 三处 `icon`（`appId` 未动） |
 | `docs/verification/app-icon/preview.html` + `preview-1440.png` | 1440 宽预览页与其截图（1440×2338） |
 | `docs/verification/app-icon/icon-sizes.png` | 多尺寸预览板：1024（1:1）+ 256 / 64 / 32 / 16 |
 | `docs/verification/app-icon/assets/` | 从 `icon.ico` 解出的 16/32/48/64/256 与 ×8 放大图（预览页引用） |
@@ -109,75 +119,93 @@ ICO  reserved=0 type=1 count=6，每项用 PIL 打开 → 16/32/48/64/128/256，
 
 ### 4.3 16px / 32px 可辨认
 
-从 `icon.ico` 直接解出 16/32 px 位图（与三端实际使用的字节一致），按「像素与底色的距离 / 脸与底色的距离」算覆盖度：
+从 `icon.ico` 直接解出 16/32/48 px 位图（与三端实际使用的字节一致），用两个与阈值无关的判据：
 
-| 尺寸 | 眼睛 | 眼睛之间的暗缝 | 嘴巴横跨列 | 每列最低覆盖 | 4-连通分量（阈值 0.3） |
-|---|---|---|---|---|---|
-| 16px | 列 5–6、9–10（各 2×2） | 列 7–8（2px） | 列 5–10 | 0.516 | 3 个（嘴 8px + 眼 4px + 眼 4px） |
-| 32px | 列 9–13、18–22 | 列 14–17（4px） | 列 10–21 | 0.899 | 3 个（嘴 28px + 眼 17px + 眼 17px） |
-| 48px | — | — | — | — | 3 个 |
+| 尺寸 | 眼睛 | 两眼之间的暗缝 | 嘴部形状 | 4-连通分量（覆盖度 ≥0.3） |
+|---|---|---|---|---|
+| 16px | 列 5–6、9–10（各 2×2） | 列 7–8（2px） | 单块，无列断口 | 3 个 |
+| 32px | 列 9–13、18–22 | 列 14–17（4px） | 单块 | 3 个 |
+| 48px | — | — | 单块 | 3 个 |
 
-- 16px：嘴巴横跨的每一列都有 ≥0.52 覆盖，**没有列断口**，弧线不断线；严格阈值 0.5 做 4-连通时会因为弧线跨行是斜向相邻而分段（`[4,4,4,1,1]`），这属于栅格阶梯，不是可见断裂，放大图 `assets/16@8x.png` 可直接肉眼确认。
-- 32px：三个阈值下都是 3 个连通分量，形状完整。
-- 证据图：`icon-sizes.png`（尺寸阶梯 + 深色 Dock 观感）、`preview-1440.png`（含 16/32/48 的 ×8 放大）。
+口径（可复现）：`覆盖度 = min(1, ‖像素RGB−底色‖ / ‖脸RGB−底色‖) × alpha`，底色 #2B1D15、脸 #FEF3C7；二值化阈值 0.3，4-连通计分量。
+
+初版报告里的「每列最低覆盖 0.516 / 0.899」已删除：按列取最大值、沿弧线法向采样两种口径会给出不同数字（复审视作 0.81 / ≥1.0），单个数字不可复现，故只保留二值分量数这个无歧义判据。补充说明：16px 弧线在极严格阈值（≥0.5）下会因跨行斜接被 4-连通切成多段，属栅格阶梯；放大图 `assets/16@8x.png` 肉眼可确认弧线连续。
 
 首版参数（眼睛 r=70、嘴巴线宽 46）在 16px 下是 5 个连通分量（弧线碎成 3 段），据此才把眼睛放大到 144、线宽加到 60。
 
-### 4.4 electron-builder 干跑
+### 4.4 用出货配置真实打包（`desktop/electron-builder.config.cjs`）
 
-仓库里**还没有 Electron 主进程**，直接在仓库跑 `electron-builder` 只会报找不到入口。所以干跑用 `/tmp/eb-app` 里的最小 staging app（`package.json` + 3 行 `main.js`，`electron@33.4.11`、`electron-builder@25.1.8`），**配置与图标直接复制自本仓库**，用 `--config electron-builder.config.cjs` 显式加载：
+出货链路是 `desktop/package.json` 的 `dist:*` 脚本与 CI `working-directory: desktop`；该配置原有 `appId: 'com.minihns.desktop'`、`directories.output: 'release'`，没有 icon 也没有 buildResources 覆盖（于是会回落找 `desktop/build/icon.*`）。本次只加图标接线，`appId` 未动：
 
-**macOS（`--dir --mac`）→ 通过**
-
-```
-• path resolved   path=/tmp/eb-app/build/icon.icns outputFormat=icns
-• skipped macOS application code signing  reason=supported only on macOS
-dist/mac/mini-harness.app
-```
-
-- `Contents/Resources/icon.icns` 与 `build/icon.icns` **逐字节一致**（`cmp` 通过）；
-- `Info.plist` 里 `CFBundleIconFile = icon.icns`；
-- 应用名变成 `mini-harness.app`，说明配置里的 `productName` 生效（即配置确实被加载，不是回落到默认值）。
-
-**Linux（`--linux AppImage`）→ 通过**
-
-```
-• building        target=AppImage arch=x64 file=dist/mini-harness-0.0.0.AppImage
-• path resolved   path=/tmp/eb-app/build/icon.png outputFormat=set
+```js
+directories: { output: 'release', buildResources: '../build' },
+mac:   { icon: 'icon.icns', ... },
+win:   { icon: 'icon.ico',  ... },
+linux: { icon: 'icon.png',  ... },
 ```
 
-- 解包后 `usr/share/icons/hicolor/1024x1024/apps/*.png` 与 `build/icon.png` **逐字节一致**，`.DirIcon` 指向它，`.desktop` 里 `Icon=` 同名；
-- 注：hicolor 里只有 1024 一档（electron-builder 对单张 png 只生成源尺寸）。桌面环境会自行缩放，未在真实桌面验证。
+`buildResources` 相对 `desktop/` 解析，`../build` 即仓库根 `build/`。
 
-**Linux（`--linux deb`）→ 环境缺 `ar`，未完成**
+以下三条都在 `desktop/` 下执行（electron 44.13.0、electron-builder 26.18.0）：
 
-日志里能看到映射关系，但打包器在最后一步失败：
-
-```
-/tmp/eb-app/build/icon.png=/usr/share/icons/hicolor/1024x1024/apps/minihns-icon-dryrun.png
-⨯ Need executable 'ar' to convert dir to deb
-```
-
-**Windows（`--dir --win`）→ 图标读到了，exe 生成失败**
+**Linux AppImage → 通过**
 
 ```
-• path resolved   path=/tmp/eb-app/build/icon.ico outputFormat=ico
-• wine version check result  error=exec: "wine": executable file not found in $PATH
-⨯ wine is required, please see https://electron.build/multi-platform-build#linux
+• loaded configuration  file=.../desktop/electron-builder.config.cjs
+• building        target=AppImage arch=x64 file=release/mini-harness-0.1.5-nightly.0-linux-x86_64-unsigned.AppImage
 ```
 
-即：ico 被解析并归一化成功，但把图标写进 exe 资源需要 wine，本机没有。**exe 图标嵌入属未验证**。
+`--appimage-extract` 后：
 
-**`--dir` 与 Linux 图标**：`--linux --dir` 只产出 `linux-unpacked/`，里面没有图标文件（图标只在 AppImage/deb 这类安装产物里），所以 Linux 一侧用 AppImage 取证。
+- `usr/share/icons/hicolor/1024x1024/apps/mini-harness-desktop.png`，sha256 与 `build/icon.png` 相同（`1f9c69c0cea5…`）；
+- `.DirIcon` 符号链接指向该文件；`.desktop` 的 `Icon=` 同名；
+- hicolor 仍只有 1024 一档（单张 png 的既有行为）。
+
+**macOS `--dir --mac` → 图标已落盘，构建在 afterPack 中断（Linux 无 xattr/codesign）**
+
+```
+• packaging       platform=darwin arch=x64 appOutDir=release/mac
+⨯ spawnSync xattr ENOENT  failedTask=build
+```
+
+- 中断点在配置里「未签名时整包 ad-hoc 签」的 `afterPack`（`xattr`/`codesign` 只在 macOS 有），与图标无关；
+- 该步骤之前 `.app` 已生成：`release/mac/mini-harness.app/Contents/Resources/icon.icns`，sha256 与 `build/icon.icns` 相同（`ce5168d12117…`，110,717 B）；`Info.plist` 的 `CFBundleIconFile = icon.icns`；
+- 完整 dmg/签名仍需 macOS 机器。
+
+**Windows `--dir --win` → 通过（这一版不再需要 wine）**
+
+```
+• packaging       platform=win32 arch=x64 appOutDir=release/win-unpacked
+• no code signing certificate configured, signing is skipped  path=release/win-unpacked/mini-harness.exe
+```
+
+用 `pefile` 解析 `mini-harness.exe` 的资源段：
+
+```
+RT_ICON count: 6
+  id 1 bytes 521  decoded (16, 16)
+  id 2 bytes 1036 decoded (32, 32)
+  id 3 bytes 1546 decoded (48, 48)
+  id 4 bytes 1951 decoded (64, 64)
+  id 5 bytes 3963 decoded (128, 128)
+  id 6 bytes 8084 decoded (256, 256)
+RT_GROUP_ICON groups: 1
+```
+
+六个 `RT_ICON` 的字节数与 `build/icon.ico` 内嵌的六张 PNG 逐项相同（521/1036/1546/1951/3963/8084），且用 `exe.find(payload)` 逐项命中。早期用 electron-builder 25 的 staging 尝试时，这一步报「wine is required」；26 的图标管线不再依赖 wine。
+
+**像素一致 vs 字节一致**
+
+- 本次三条路径的解码像素一致，容器字节也一致（sha256 相同）；
+- 但**不能把「字节一致」当结论**：electron-builder 会把图标交给 app-builder 的图标管线（日志 `outputFormat=icns/ico/set`），在 macOS / CI 上可能重编码成「像素相同、字节不同」的产物（PNG 重编码）。初版报告写「逐字节一致」是过度断言，已改为以**解码后逐像素一致**为判据。
 
 ## 5. 未验证与风险
 
 1. **真实安装包在 Dock / 资源管理器 / 桌面里的观感**：没有在 macOS Dock、Windows 资源管理器、Linux 桌面看过实际 .app、.exe、AppImage 的图标；**待下次 nightly 构建出安装包后再确认**。
-2. **Windows exe 的图标嵌入**：缺 wine，只验证到「ico 被读取」，exe 资源里的图标**待下次 nightly 构建确认**。
-3. **macOS 系统侧效果**：系统对 .icns 的圆角遮罩、Dock 缩放、Squircle 与 Apple 网格的贴合度都未验证；我们的超椭圆是 n=5 的近似（与理想超椭圆最大偏差 0.56px），与 Apple 自家 mask 可能有亚像素级差异。
+2. **Windows 在真实 Windows 上的显示**：exe 资源段已确认含 6 档 `RT_ICON` + 1 组 `RT_GROUP_ICON`（§4.4），但没在 Windows 上肉眼确认资源管理器/任务栏的渲染；**待下次 nightly 构建确认**。
+3. **macOS 系统侧效果**：系统对 .icns 的圆角遮罩、Dock 缩放、Squircle 与 Apple 网格的贴合度都未验证；我们的超椭圆是 n=5 的近似（与理想超椭圆最大偏差 0.56px），与 Apple 自家 mask 可能有亚像素级差异。完整 dmg 与签名/公证需 macOS 机器（本机 `afterPack` 的 ad-hoc 签名因缺 `xattr` 中断，图标在此之前已落盘）。
 4. **Linux 只有 1024 一档 hicolor 图标**，小尺寸由桌面环境缩放。
-5. **打包入口缺失**：`electron-builder.config.cjs` 目前只钉了图标与产物目录，没有 `files`/入口；等 Electron 主进程落地后需要补。
-6. 图标在浅色 Dock / 浅色主题下的对比度未做量化（深棕对白底足够，未测）。
+5. 图标在浅色 Dock / 浅色主题下的对比度未做量化（深棕对白底足够，未测）。
 
 ## 6. 与约束相关的说明
 
@@ -186,15 +214,18 @@ dist/mac/mini-harness.app
   2. git 的规则是「目录被整体忽略后不再向下递归」，所以只要保留 `build/` 这一条，`!build/icon.svg` 这类反选**不会生效**——产物根本进不了版本库；
   3. 于是把它改成 `build/*`（内容仍全部忽略，Python 构建产物照旧不入库）再加 6 条 `!build/icon*` 白名单，只放行图标母版、1024 PNG、icns、ico、Linux PNG 与生成脚本；
   4. 另一条路是 `git add -f` 强行加，但入库后下一个人 `git add -A` / `git add .` 时这些文件仍在忽略规则下，任何重新生成或删除后都会静默丢失，所以不采用。
-  代价是 `build/` 的忽略粒度从「整目录」变成「目录内容」，与原来对 Python 构建产物的效果等价。
+  代价是 `build/` 的忽略粒度从「整目录」变成「目录内容」，与原来对 Python 构建产物的效果等价；合并 nightly 后该文件还带着 `desktop/build/`，两处互不影响。
+- **`.DS_Store` 是既有问题，不是本 change 引入**：仓库根 `.DS_Store` 在 `main` 上已被跟踪（`git ls-tree main --name-only | grep DS_Store` 有记录，`dd45448` 就在）。本支**不顺手删**——删它会变成与图标无关的全仓库噪声，留给专门的清理 change。
+- 根级 `electron-builder.config.cjs` 已删除：全仓库没有调用方（`grep -rn "electron-builder.config"` 只命中 `desktop/` 与 CI），留着会与出货配置混淆。
+- 本支为拿到 `desktop/` 把 `integration/nightly-2026-12-18`（`24db8fe`）合并进来：`main@dd45448` 上根本没有 `desktop/`，而出货配置只存在于 nightly 线上。合并无冲突，非 force。
 - 没有跑变异测试 / UAT：本次不新增运行时行为，也不改 `src`/`tests`，四道门禁（ruff / mypy / pytest / 覆盖率）不受影响；`build/` 下的 Python 脚本不在门禁扫描范围（AGENTS.md 只扫 `src` 与 `tests`）。
 - 未改动 `shell/`、`src/`、OpenSpec 规格；未合并 main、未 force push。
 
 ## 7. 复现
 
 ```bash
-python3 build/build-icons.py                     # 重新生成 5 个产物（需要本机 Chrome）
-python3 docs/verification/app-icon/check-icons.py # 容器与尺寸断言
+python3 build/build-icons.py                       # 重新生成 5 个产物（需要本机 Chrome）
+python3 docs/verification/app-icon/check-icons.py   # 容器与尺寸断言
 ```
 
 预览图（需要 Chrome；1440 宽页面）：
@@ -204,7 +235,27 @@ chrome --headless=new --window-size=1440,3000 --hide-scrollbars \
   --screenshot=preview-1440.png docs/verification/app-icon/preview.html
 ```
 
-打包干跑：把 `electron-builder.config.cjs` 与 `build/icon.*` 复制进一个带 `main.js` 的最小 Electron 工程，`npx electron-builder --dir --mac --config electron-builder.config.cjs`。
+出货配置真实打包（在 `desktop/` 下，README 同款命令）：
+
+```bash
+cd desktop && npm install
+npx electron-builder --config electron-builder.config.cjs --linux AppImage --x64 --publish never
+npx electron-builder --config electron-builder.config.cjs --dir --win
+npx electron-builder --config electron-builder.config.cjs --dir --mac   # macOS 上跑完整；Linux 会停在 afterPack
+```
+
+产物核对：
+
+```bash
+# Linux：解包 AppImage，比较 hicolor 图标
+./release/*.AppImage --appimage-extract && sha256sum squashfs-root/usr/share/icons/hicolor/*/apps/*.png build/icon.png
+# macOS：.app 里的 icns
+sha256sum release/mac/mini-harness.app/Contents/Resources/icon.icns build/icon.icns
+# Windows：exe 资源段里的 RT_ICON（需 pip install pefile）
+python -c "import pefile; pe=pefile.PE('release/win-unpacked/mini-harness.exe'); pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_RESOURCE']]); print([(e.id, [(i.id) for i in e.directory.entries]) for e in pe.DIRECTORY_ENTRY_RESOURCE.entries if e.id in (3,14)])"
+```
+
+注意 `extraResources: from 'build/runtime'`（`desktop/build/runtime`）需存在，否则打包先报找不到资源；空目录加占位文件即可跑干跑。
 
 ## 8. 回滚
 
