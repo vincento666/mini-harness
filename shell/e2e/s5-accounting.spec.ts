@@ -30,15 +30,18 @@ async function openSession(page: Page): Promise<void> {
   await expect(page.getByTestId("usage-rate")).toBeVisible();
 }
 
-test("S5 管账：速率分列、占用三元组、按轮账单、CSV 与事件日志", async ({ page }) => {
+test("S5 管账：会话均值速率、占用三元组、按轮账单、CSV 与事件日志", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
 
   await openSession(page);
 
-  // 最近定稿步：output=10、reasoning=4，思考 1s、正文 2s。
-  await expect(page.getByTestId("usage-rate")).toHaveText("思考 4 tok/s · 正文 3 tok/s");
+  // 底部是整段会话的总平均：(20 + 10) tok ÷ (7s + 4s) ≈ 3 tok/s。
+  await expect(page.getByTestId("usage-rate")).toHaveText("会话均值 3 tok/s");
   await expect(page.getByTestId("usage-rate")).toHaveAttribute("data-state", "settled");
+  // TTFT 是请求到首个 assistant chunk 的均值：两轮分别 1s 与 3s，均值 2.0 s。
+  await expect(page.getByTestId("usage-ttft")).toHaveText("TTFT 均值 2.0 s");
+  await expect(page.getByTestId("usage-ttft")).toHaveAttribute("data-state", "settled");
   // 统计行只留文字：占用百分比在统计行，占用条与 title 三元组在账单内。
   await expect(page.getByTestId("usage-occupancy-percent")).toHaveAttribute(
     "title",
