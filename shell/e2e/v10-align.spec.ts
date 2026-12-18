@@ -249,8 +249,12 @@ test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page,
   await page.setViewportSize({ width: 1440, height: 900 });
   await turn.getByTestId("turn-title-button").click();
   await expect(turn).toHaveAttribute("data-open", "true");
+  // 展开后箭头翻上去，标题行本身不多出统计文字。箭头翻转是过渡（100ms），
+  // 等它落定再量，否则会读到中间角度。
+  await expect
+    .poll(async () => (await read()).chevronAngle, { timeout: 2_000 })
+    .toBe(0);
   const expanded = await read();
-  expect(expanded.chevronAngle).toBe(0);
   expect(expanded.titleText).toBe(geometry.titleText);
   expect(expanded.hasMetrics).toBe(false);
   await expect(page.getByTestId("tool-row")).toHaveCount(3);

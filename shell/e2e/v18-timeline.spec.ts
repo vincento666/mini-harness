@@ -117,6 +117,13 @@ test("时间轴一条交互一个刻度：三档长度、hover 气泡、键盘�
   // 常态没气泡：只有 hover 才出。
   await expect(page.getByTestId("timeline-preview")).toHaveCount(0);
 
+  // 三档长度靠过渡切换：出货 token 必须真的给了时长，缺定义会静默变成 all 0s。
+  const dashDuration = await ticks
+    .nth(0)
+    .locator(".timeline-dash")
+    .evaluate((element) => getComputedStyle(element).transitionDuration);
+  expect(dashDuration.split(", ").every((value) => value === "0.1s")).toBe(true);
+
   const resting = await dashWidth(ticks.nth(0));
   await ticks.nth(0).hover();
   await expect

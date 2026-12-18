@@ -117,6 +117,12 @@ test("轮标题默认折叠：点开后过程行直接出现，没有 step 层",
   await expect(turn.getByTestId("turn-title-button").locator("button")).toHaveCount(0);
   const chev = turn.locator(".turn-chev");
   await expect(chev).toBeVisible();
+  // 箭头的旋转靠过渡：出货 token（--duration-fast）必须真的存在，否则整条
+  // transition 会按计算值失效成 `all 0s`（独立验收 I-4）。
+  const chevDurations = (
+    await computed(chev, ["transition-duration", "transition-property"])
+  )["transition-duration"].split(", ");
+  expect(chevDurations.every((value) => value === "0.1s")).toBe(true);
   expect(
     await turn.evaluate((element) => element.lastElementChild?.className ?? ""),
   ).toContain("turn-chev");

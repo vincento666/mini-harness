@@ -34,6 +34,15 @@ describe("UsageBar", () => {
     expect(screen.queryByTestId("usage-folded")).toBeNull();
   });
 
+  it("没有 usage 但请求已发出时，TTFT 独立显示 …（流式态可达）", () => {
+    render(bar([record("model/request", 1, { step_id: "s1" })]));
+    // 统计总量还没有，但「等首块」是当下事实：TTFT 组照常出现。
+    expect(screen.getByTestId("usage-empty")).toHaveTextContent("—");
+    expect(screen.getByTestId("usage-ttft")).toHaveTextContent("…");
+    expect(screen.getByTestId("usage-ttft")).toHaveAttribute("data-state", "running");
+    expect(screen.getByTestId("usage-group-ttft").querySelector("svg")).not.toBeNull();
+  });
+
   it("统计行显示轮/步/合计/缓存命中率，四桶在账单内", async () => {
     render(
       bar([

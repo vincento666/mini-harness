@@ -205,6 +205,9 @@
   --shadow-lv2: 0 0 0 0.5px rgba(245, 158, 11, 0.26), 0 4px 12px rgba(0, 0, 0, 0.02),
     0 2px 8px rgba(0, 0, 0, 0.04);
 
+  /* 过渡时长：壳里 30+ 处 transition 都读这一个 token；缺了它整条 transition
+     声明在计算值阶段失效，会被当成 `all 0s`（2026-12-18 独立验收 I-4）。 */
+  --duration-fast: 100ms;
   --duration-base: 200ms;
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 

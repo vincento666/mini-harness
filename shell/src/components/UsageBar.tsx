@@ -94,6 +94,16 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
         {rate.text}
       </span>
     );
+  // TTFT 不依赖 usage：请求发出、首块未到时它就是流式事实，没有 usage 也要露出来。
+  const ttftSpan =
+    ttft === null ? null : (
+      <span data-testid="usage-group-ttft" className="usage-group">
+        <Icon name="timer" size={13} />
+        <span data-testid="usage-ttft" data-state={ttft.running ? "running" : "settled"}>
+          {ttft.text}
+        </span>
+      </span>
+    );
 
   return (
     <div
@@ -105,6 +115,7 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
         <>
           <span data-testid="usage-empty">—</span>
           {rateSpan}
+          {ttftSpan}
         </>
       ) : (
         <button
@@ -127,14 +138,7 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
               </>
             )}
           </span>
-          {ttft === null ? null : (
-            <span data-testid="usage-group-ttft" className="usage-group">
-              <Icon name="timer" size={13} />
-              <span data-testid="usage-ttft" data-state={ttft.running ? "running" : "settled"}>
-                {ttft.text}
-              </span>
-            </span>
-          )}
+          {ttftSpan}
           <span data-testid="usage-group-tokens" className="usage-group">
             <Icon name="database" size={13} />
             <span data-testid="usage-total">{usageSum(report.total)} tok</span>
