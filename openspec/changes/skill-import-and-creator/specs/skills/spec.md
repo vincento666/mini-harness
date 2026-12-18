@@ -23,3 +23,17 @@
 
 - **WHEN** frontmatter 含 `colors: blue`
 - **THEN** 导入被拒绝，并列出允许的键
+
+### Requirement: 打包元数据可选
+
+`_meta.json` SHALL 是可选文件：缺失时导入照常通过；存在时 SHALL 是 JSON 对象且含非空 `id` 与非空语义化 `version`，否则导入被拒绝。
+
+#### Scenario: 没有 _meta.json 的合法技能
+
+- **WHEN** 包里只有 `SKILL.md` 与普通文件，没有 `_meta.json`
+- **THEN** 导入成功
+
+#### Scenario: 坏的 _meta.json
+
+- **WHEN** `_meta.json` 的 `version` 是 `v1`
+- **THEN** 导入被拒绝，提示改成 `1.0.0` 这种语义化版本
