@@ -85,6 +85,7 @@ StopReason = Literal[
     "TOOL_CALLS",
     "MAX_STEPS",
     "PROVIDER_ERROR",
+    "NETWORK_ERROR",
     "ABORTED",
     "FENCE_DENIED",
     "CONTEXT_WINDOW_EXCEEDED",
@@ -94,6 +95,7 @@ STOP_MODEL_COMPLETED = "MODEL_COMPLETED"
 STOP_TOOL_CALLS = "TOOL_CALLS"
 STOP_MAX_STEPS = "MAX_STEPS"
 STOP_PROVIDER_ERROR = "PROVIDER_ERROR"
+STOP_NETWORK_ERROR = "NETWORK_ERROR"
 STOP_ABORTED = "ABORTED"
 STOP_FENCE_DENIED = "FENCE_DENIED"
 STOP_CONTEXT_WINDOW_EXCEEDED = "CONTEXT_WINDOW_EXCEEDED"
@@ -117,6 +119,12 @@ def capabilities_for_entry(entry: SessionEntry) -> frozenset[str]:
 
 # provider 失败码里只有这一种触发请求级压缩与一次重试（ADR-0019）。
 PROVIDER_CONTEXT_OVERFLOW = "PROVIDER_CONTEXT_OVERFLOW"
+
+# 这两类是「无法联网」：请求根本没走通，不是上游返回了错误状态。命中即停轮，不续步。
+NETWORK_FAILURE_CODES: frozenset[str] = frozenset({"PROVIDER_TRANSPORT", "PROVIDER_TIMEOUT"})
+
+# 工具结果里表示网络不可用的两个词：权限拒绝与执行期网络故障。命中即停轮。
+NETWORK_TOOL_OUTCOMES: frozenset[str] = frozenset({"NETWORK_DISABLED", "NETWORK_ERROR"})
 
 # 同一步里同时在跑的只读调用上限；会改动文件的调用不吃这个额度，它们串行。
 MAX_PARALLEL_TOOLS = DEFAULT_MAX_PARALLEL_TOOLS
@@ -267,6 +275,10 @@ class _BatchOutcome:
     failure: LogWriteFailure | LogReadFailure | InternalFailure | None = None
     denial_code: str | None = None
     denial_detail: str = ""
+    # 网络类结果：第一个命中就是本轮的停机理由（`NETWORK_DISABLED` / `NETWORK_ERROR`）。
+    network_code: str | None = None
+    network_detail: str = ""
+    network_call_id: str | None = None
     # 真正派发出去、产出了结果的调用数。取消与「未派发」不算动作（D14）。
     tool_calls: int = 0
 
@@ -523,6 +535,14 @@ async def _dispatch_batch(
         if failure is not None:
             outcome.failure = failure
             stop.set()
+            return
+        if dispatched.result.outcome in NETWORK_TOOL_OUTCOMES:
+            # 网络不可用是轮的停机理由：不把余下的调用继续跑完，也不让模型下一步再试。
+            stop.set()
+            if outcome.network_code is None:
+                outcome.network_code = dispatched.result.outcome
+                outcome.network_detail = dispatched.result.content
+                outcome.network_call_id = call.id
             return
         if dispatched.fence_code is not None:
             stop.set()
@@ -813,22 +833,25 @@ async def _provider_error(
         if partial_blocks
         else []
     )
+    network = failure.code in NETWORK_FAILURE_CODES
+    detail = f"无法联网：{failure.detail}" if network else failure.detail
+    stop_reason = STOP_NETWORK_ERROR if network else STOP_PROVIDER_ERROR
     written = _append_all(
         log,
         [
             *retry_events,
             *attempt,
-            ("error/model", {"step_id": step_id, "code": failure.code, "detail": failure.detail}),
-            ("step/end", {"step_id": step_id, "stop_reason": STOP_PROVIDER_ERROR}),
+            ("error/model", {"step_id": step_id, "code": failure.code, "detail": detail}),
+            ("step/end", {"step_id": step_id, "stop_reason": stop_reason}),
         ],
     )
     if written is not None:
         return _turn_failure(written, steps)
     return TurnOutcome(
-        stop_reason=STOP_PROVIDER_ERROR,
+        stop_reason=stop_reason,
         steps=steps,
         failure_code=failure.code,
-        detail=failure.detail,
+        detail=detail,
     )
 
 
@@ -909,6 +932,7 @@ def _request_payload(
         "api_key_env": None if endpoint is None else endpoint.api_key_env,
         "window": settings.window,
         "reserve": settings.reserve,
+        "vision": settings.vision,
     }
     if settings.fixture is not None:
         payload["fixture"] = settings.fixture
@@ -1131,10 +1155,14 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "approval": settings.approval,
         # 开关请求值（m15b）：`danger-full-access` 会绕过 OS 层，所以它不代表每次调用都套了。
         "os_write_deny": settings.os_write_deny,
+        # 工具联网权限：只约束网络类工具，不改变 provider 自己的端点连接。
+        "network_access": settings.network_access,
         "components": env.components.payload(),
         "reasoning_effort": settings.reasoning_effort,
         "window": settings.window,
         "reserve": settings.reserve,
+        # 视觉能力是创建时快照；会话内替换只改 `model/request` 与下一轮（session 规格）。
+        "vision": settings.vision,
         "compaction_threshold_ratio": settings.compaction_threshold_ratio,
         "compaction_headroom_tokens": settings.compaction_headroom_tokens,
         "compaction_retain_ratio": settings.compaction_retain_ratio,
@@ -1205,6 +1233,7 @@ async def run_turn(
     cancel: asyncio.Event,
     user_message: str | None = None,
     message_source: Mapping[str, Any] | None = None,
+    user_attachments: Sequence[Mapping[str, Any]] = (),
     goal_round: GoalRound | None = None,
 ) -> TurnOutcome:
     """跑一轮：一条输入展开的那串往返。轮内上限是 `max_steps`，会话级没有上限。
@@ -1246,9 +1275,11 @@ async def run_turn(
         source: dict[str, Any] = (
             {"kind": "user"} if message_source is None else dict(message_source)
         )
-        opening.append(
-            ("user/message", {"turn_id": turn_id, "content": user_message, "source": source})
-        )
+        payload: dict[str, Any] = {"turn_id": turn_id, "content": user_message, "source": source}
+        if user_attachments:
+            # 只写定位符：字节在旁路存储里，日志里没有 base64、路径或 provider URL。
+            payload["attachments"] = [dict(item) for item in user_attachments]
+        opening.append(("user/message", payload))
     failure = _append_all(env.log, opening)
     if failure is not None:
         return _turn_failure(failure, 0)
@@ -1701,6 +1732,31 @@ async def _run_steps(
         if batch.failure is not None:
             return _turn_failure(batch.failure, steps)
         tool_calls += batch.tool_calls
+        if batch.network_code is not None:
+            written = _append_all(
+                log,
+                [
+                    (
+                        "error/network",
+                        {
+                            "step_id": step_id,
+                            "tool_call_id": batch.network_call_id,
+                            "code": batch.network_code,
+                            "detail": batch.network_detail,
+                        },
+                    ),
+                    ("step/end", {"step_id": step_id, "stop_reason": STOP_NETWORK_ERROR}),
+                ],
+            )
+            if written is not None:
+                return _turn_failure(written, steps)
+            return TurnOutcome(
+                stop_reason=STOP_NETWORK_ERROR,
+                steps=steps,
+                failure_code=batch.network_code,
+                detail=batch.network_detail,
+                tool_calls=tool_calls,
+            )
         if batch.denial_code is not None:
             fence_denied = True
             denial_code = batch.denial_code
