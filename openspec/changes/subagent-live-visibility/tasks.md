@@ -28,7 +28,7 @@
 
 - [ ] 4.1 真实端点验收（记录 `docs/verification/subagent-live-visibility-real-endpoint.md`）：接真实端点跑一次「父派子、运行中打开子会话看它写、收尾收敛」；mock 全绿不算完成（本机缺 key 时标 BLOCKED，等用户给）
 - [ ] 4.2 UAT 验收（记录 `docs/verification/subagent-live-visibility-uat.md`，独立代理跑与独立判决，非实现者；场次骨架已随 propose 落盘）
-- [ ] 4.3 变异测试一轮（记录 `docs/verification/subagent-live-visibility-mutation.md`）：按 design §5 的七个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
-- [ ] 4.4 Learning Gate：把本轮可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱（收件箱满 15 条时先折进既有条目），没有就写 `NO-PROMOTION`
-- [ ] 4.5 对齐复核（`docs/verification/subagent-live-visibility-dsh-review.md`）：按 `docs/process/devops-loop.md` §0.4 的六项 + DSH 十项逐条对上 `9e7a0955` 的一手文件；结论只用 `aligned / simplified / deferred`
+- [x] 4.3 变异测试一轮（`docs/verification/subagent-live-visibility-mutation.md`）：M1–M7 逐个改坏，6 个被杀、1 个 dud（与 M3 同轴），还原后复跑基线
+- [x] 4.4 Learning Gate：两条判断折进既有条目（L-187 收口类判据、L-189 同一派生量同一算法），收件箱 15/15、全文 260/260，`scripts/check-lessons.py` EXIT=0
+- [x] 4.5 DSH 对齐复核（`docs/verification/subagent-live-visibility-dsh-review.md`）：catalog/descriptor 形状、activity 是观察值、收尾后语义、`turns` 现算、壳嵌套与打开五面逐条对一手源码；结论 `aligned ×1 + simplified ×4 + deferred ×1`
 - [ ] 4.6 归档时 sync delta 进主规格：**先**确认 1.1 已 sync（`openspec/specs/host-api` 有「运行中子会话的活登记」），再 sync 本 change 的两条 MODIFY；`openspec validate --all --strict` 全绿后归档；本机无 `openspec` CLI 时不得手改主规格假绿
