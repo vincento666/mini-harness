@@ -41,6 +41,7 @@ class HostApp:
 | `src/mini_harness/cli/host.py:1169` | 根会话收尾发 `stream/end{session_ended}` | 子会话收尾也发同一个 `reason`；触发点由 `child_finished`（`session/host.py:332-339`）调一个新钩子 |
 | `src/mini_harness/session/host.py:332-339`（`child_finished`） | 先 `drop_child` 再 `register_child_session` | 在同处（摘条目**之后**）通知宿主「这个子会话收尾了」，让在连流收口；顺序不能反，否则客户端可能在收尾帧之后再读到一条 `running` |
 | `src/mini_harness/session/host.py:269-282`（`ChildEntry.view`） | `turns=0` | `turns=` 子日志 `turn/start` 条数 |
+| `src/mini_harness/session/host.py:261-288`（`ChildEntry.created_at`） | 活条目用 `datetime.now()`、索引登记读 `records[0].ts`，同一子会话 running → ended 漂移约 3.5 ms（UAT O1） | `created_at` 单一来源＝子日志首条记录的 `ts`：`started_at()` 在首条记录写出后换成它并记住（之前用登记时刻兜底），索引登记本就用 `records[0].ts` |
 | `src/mini_harness/session/host.py:800-803`（`_wire_handle` 里挂回调处） | 只挂 `on_child_started` / `on_child_finished` | 不改；收口钩子从 `child_finished` 内部走，避免多一条回调签名 |
 | `shell/src/stores/app.ts:346-357` | `depth > 0` 一律只读回放 | 运行中（`status == "running"`）走 `/events?snapshot=1` 直播；`ended` 仍回放 |
 | `shell/src/core/workspaces.ts:237` | `depth > 0` 整行过滤 | 改为「不进工作区分组，但作为父会话的子行渲染」 |

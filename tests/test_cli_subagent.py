@@ -147,7 +147,7 @@ def test_session_views_carry_parent_and_depth(tmp_path: Path) -> None:
 
 
 def test_a_running_child_streams_its_own_durable_records(tmp_path: Path) -> None:
-    """运行中子会话的 `/events` 是 200 的只读 durable 直播：snapshot 说 running，随后是它自己的记录。"""
+    """运行中子会话的 `/events`：200 的只读 durable 直播，snapshot 说 running 后送它自己的记录。"""
     session_dir = tmp_path / "sessions"
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -191,6 +191,45 @@ def test_a_running_child_streams_its_own_durable_records(tmp_path: Path) -> None
                     assert record["session_id"] == child_id
                     assert int(frame["id"]) == record["seq"] == expected
                     expected += 1
+    finally:
+        _stop(process)
+
+
+def test_a_childs_created_at_does_not_move_when_it_ends(tmp_path: Path) -> None:
+    """UAT O1：同一子会话的 `created_at` 在 running → ended 之间不变（公开排序键）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=15.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            log = session_dir / f"{child_id}.jsonl"
+            # 等子日志写出首条记录：那之后 `created_at` 就该与索引登记同源。
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                if log.is_file() and log.read_text(encoding="utf-8").count("\n") >= 1:
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("子会话没有写出任何记录")
+            first_ts = json.loads(log.read_text(encoding="utf-8").splitlines()[0])["ts"]
+            running = _session_state(client, child_id)
+            assert running["created_at"] == first_ts
+            _wait_until_idle(client, root)
+            ended = next(item for item in _entries(client) if item["session_id"] == child_id)
+            assert ended["status"] == "ended"
+            assert ended["created_at"] == running["created_at"]
     finally:
         _stop(process)
 
@@ -337,15 +376,18 @@ def test_a_running_child_is_listed_before_its_parent_turn_ends(tmp_path: Path) -
             assert child["title"] == "慢任务"
             # 父轮还没结束：这条不是收尾登记的产物。
             assert _session_state(client, root)["status"] == "running"
-            # 1.1 的中间态（design §7 F5）：只做会话读面，事件流与历史仍只认根句柄。
-            for path in ("events", "history/events"):
-                stream = client.get(f"/sessions/{child_id}/{path}", headers=_headers())
-                assert stream.status_code == 404
-                assert stream.json()["error"]["code"] == "SESSION_NOT_FOUND"
-            # 详情与列表逐项相同（`last_seq` 是活的，单独判）。
+            # 1.2 起：`/events` 对运行中子会话是只读直播（200），`/history/events` 仍是 404。
+            history = client.get(f"/sessions/{child_id}/history/events", headers=_headers())
+            assert history.status_code == 404
+            assert history.json()["error"]["code"] == "SESSION_NOT_FOUND"
+            with client.stream("GET", f"/sessions/{child_id}/events", headers=_headers()) as live:
+                assert live.status_code == 200
+            # 详情与列表逐项相同（`last_seq` 是活的，单独判）。列表重新取一次：
+            # 子日志写出首条记录后 `created_at` 会一次性对齐到该记录的 `ts`（1.2 的 O1 修）。
+            live_entry = next(item for item in _entries(client) if item["session_id"] == child_id)
             detail = _session_state(client, child_id)
             assert {key: value for key, value in detail.items() if key != "last_seq"} == {
-                key: value for key, value in child.items() if key != "last_seq"
+                key: value for key, value in live_entry.items() if key != "last_seq"
             }
 
             log = session_dir / f"{child_id}.jsonl"

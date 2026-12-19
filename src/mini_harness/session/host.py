@@ -265,6 +265,18 @@ class ChildEntry:
     workspace: str
     created_at: str
     depth: int
+    # 子日志写出首条记录后，`created_at` 换成与收尾登记同源的 `records[0].ts`
+    # （UAT O1：它是公开排序键，running → ended 不能漂）。在此之前用登记时刻兜底。
+    stamped: bool = False
+
+    def started_at(self) -> str:
+        """`created_at` 的单一来源：子日志首条记录的 `ts`；日志还空时用登记时刻。"""
+        if not self.stamped:
+            records = read_events(self.log.path)
+            if not isinstance(records, LogReadFailure) and records:
+                self.created_at = records[0].ts
+                self.stamped = True
+        return self.created_at
 
     def view(self) -> dict[str, object]:
         """与 `HostSession.view()` 同形；`last_seq` 每次现算，查询不写任何记录。"""
@@ -273,7 +285,7 @@ class ChildEntry:
             title=self.title,
             status=SESSION_RUNNING,
             workspace=self.workspace,
-            created_at=self.created_at,
+            created_at=self.started_at(),
             last_seq=self.log.last_seq,
             # 运行中的轮数不进读面：活条目只承诺 `last_seq` 是活的（design §2.1）。
             turns=0,

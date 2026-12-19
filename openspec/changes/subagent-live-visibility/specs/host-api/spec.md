@@ -55,6 +55,13 @@
 
 `turns` SHALL 是该会话日志里 `turn/start` 记录的条数，现算：运行中的子会话 MUST NOT 恒为 `0`，它 SHALL 随着子会话开新一轮而增长；同一会话在运行中与收尾后的取值口径 SHALL 相同（都按同一日志计数，收尾不清零）。
 
+子会话的 `created_at` SHALL 在运行中与收尾后取**同一个值**（UAT O1：它是公开排序键）：来源是子日志首条记录的 `ts`；首条记录尚未写出时 SHALL 用派发时刻兜底，写出之后 MUST 改用该记录的 `ts`，索引登记 MUST 用同一来源。
+
+#### Scenario: 子会话 running 与 ended 的 created_at 相同
+
+- **WHEN** 一个子会话已经写出首条记录，先 `GET /sessions/{id}` 采样，收尾后再 `GET /sessions` / `GET /sessions/{id}`
+- **THEN** 两次的 `created_at` 相等，且等于子日志首条记录的 `ts`
+
 #### Scenario: 列表能看见刚开的会话
 
 - **WHEN** 创建两个会话后 `GET /sessions`
