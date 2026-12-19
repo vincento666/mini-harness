@@ -24,6 +24,6 @@
 
 - [ ] 4.1 真实端点验收（记录 `docs/verification/subagent-live-registration-real-endpoint.md`）：接真实端点跑一次「父派一个子会话，运行中查到、收尾后收敛」；mock 全绿不算完成
 - [ ] 4.2 UAT 验收（记录 `docs/verification/subagent-live-registration-uat.md`，独立代理跑与独立判决，非实现者；需人的场次先问人）
-- [ ] 4.3 变异测试一轮（记录 `docs/verification/subagent-live-registration-mutation.md`）：按 design §5 的七个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
-- [ ] 4.4 Learning Gate：把本轮可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`
+- [x] 4.3 变异测试一轮（记录 `docs/verification/subagent-live-registration-mutation.md`）：按 design §5 的七个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
+- [x] 4.4 Learning Gate：把本轮可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`
 - [ ] 4.5 归档时 sync delta 进主规格：`openspec/specs/host-api/spec.md` 仍是基线（「在收尾时出现」），本机无 `openspec` CLI，`validate --all --strict` 与 sync 待归档时在有 CLI 的环境执行；在那之前**不手改主规格**
