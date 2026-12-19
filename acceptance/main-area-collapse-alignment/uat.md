@@ -1,70 +1,77 @@
 # main-area-collapse-alignment：独立 UAT 复判（1.9）
 
-- **结论：ISSUES**（2 项明确偏差 + 1 项待裁决观察项；真实端点另见 `main-area-collapse-alignment-real-endpoint.md`，状态 BLOCKED）
-- 被执行分支：`change/collapse-evidence` `88358a2`（栈：`collapse-e2e` `a0176f6` → `collapse-core` `f34d1e8`；base `integration/nightly-2026-12-18` `ce4544c`）
-- 执行与判决：测试工程师独立会话（非实现者）；未采信实现者自述，全部判据由本轮实测 DOM / 计算样式 / 几何 / 截图得出
+- **本轮结论：PASS（折叠块修复复验）**
+  - D1 完成 / 停止行底部发丝线：**已修复**
+  - D2 事件行箭头到标题间距：**已修复（6px）**
+  - D3 事件行底色 / 边框：**已修复（透明、四边 0）**
+- **整体 change 仍未满足归档条件**：1.8 真实端点仍 `BLOCKED`（无 `OPENROUTER_API_KEY`），见 `main-area-collapse-alignment-real-endpoint.md`；是否作为合并豁免由人裁决。
+- 复验 head：`change/collapse-core` `38d63c8`、`change/collapse-e2e` `d2edbea`（证据分支 merge 后 `f30af01`）
+- 首轮 head：`collapse-core` `f34d1e8` / `collapse-e2e` `a0176f6` / `collapse-evidence` `88358a2`（首轮结论 ISSUES，见文末「首轮问题 → 处置」）
+- 执行与判决：测试工程师独立会话（非实现者）；未采信实现者自述，判据全部来自本轮实测 DOM / 计算样式 / 几何 / 截图
 - 栈：`minihns host` 19451 + `minihns web` 19461 + 重建后的 `shell/dist`；Playwright Chromium 1440×900、`reducedMotion: reduce`
-- 夹具：本轮自行构造的 4 份日志（`independent/fixtures/`），覆盖 ABORTED、工具增删 diff、compaction、长 URL / 无空格长串；不复用实现者的 E2E 断言作为判决依据
-- 原始数值：[results.json](main-area-collapse-alignment/independent/results.json)；用例与夹具：[independent/](main-area-collapse-alignment/independent/README.md)
+- 夹具：本轮自行构造的 4 份日志（`main-area-collapse-alignment/independent/fixtures/`），覆盖 ABORTED、工具增删 diff、compaction、长 URL / 长串
+- 原始数值：`main-area-collapse-alignment/independent/results.json`（round 2）与 `independent/round2/`（日志、截图）
 
-## 门禁实测（本分支，2026-12-19）
+## 门禁实测（d2edbea，2026-12-19）
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
 | 类型 | `npx tsc --noEmit` | 退出 0 |
 | 单测 | `npx vitest run` | **737 passed / 737**，91 files |
-| 折叠 E2E | `npx playwright test e2e/collapse-rows.spec.ts` | **2 passed** |
-| 全量 E2E | `npx playwright test` | **85 passed / 5 skipped / 0 failed**（5 条为 `session-hierarchy-audit` 在未设 `E2E_EVIDENCE=1` 时的既有条件跳过） |
+| 折叠 E2E | `npx playwright test e2e/collapse-rows.spec.ts` | **4 passed**（新增完成 / 已停止发丝线、事件行无底色无边框 6px 三条断言） |
+| 全量 E2E | `npx playwright test` | **87 passed / 5 skipped / 0 failed**（5 条为 `session-hierarchy-audit` 在未设 `E2E_EVIDENCE=1` 时的既有条件跳过） |
 | 范围 | `git diff --name-only origin/integration/nightly-2026-12-18...HEAD -- src/` | 0 行；`src/mini_harness` 零改动 |
 
-> 环境说明：首次 `vitest` 有 1 例 `kernel-diff` 失败，原因是本机默认 Python 3.13 + 镜像源缺 `aiohttp 3.14.5`，`uv` 解析失败；改用 Python 3.12 + 官方 PyPI 按 `uv.lock` 同步、并设 `UV_NO_SYNC=1` 后同一用例通过。属环境/镜像问题，不计产品缺陷。
+> 环境说明（与首轮相同）：默认 Python 3.13 + 镜像源缺 `aiohttp 3.14.5` 会让 `uv` 解析失败；改用 Python 3.12 + 官方 PyPI 按 `uv.lock` 同步、并设 `UV_NO_SYNC=1` 后通过。属环境/镜像问题，不计产品缺陷。
 
-## 场次与判决
+## 重点逐项判决（round 2）
 
-| 场 | 用户重点 | 观察（实测值） | 判决 |
+| 场 | 用户重点 | 实测值 | 判决 |
 |---|---|---|---|
-| U1 | 折叠态正文不进 DOM | 轮折叠：`turn-stats=0`、`reasoning-row=0`、`tool-row=0`；工具折叠：`+N −N` 不在 DOM；压缩折叠：`compaction-count` / `compaction-summary` 均不在 DOM，行文本仅「已压缩」；事件折叠：`event-json=0` | PASS |
-| U2 | 统计只在展开态且单行 | 轮展开后 `turn-stats`：子项 top 去重 `lines=1`、`white-space: nowrap`、`flex-wrap: nowrap`、`scrollWidth=clientWidth=774`；工具展开后 `.step-meta` 与标题中心同高（差 ≤1px），`+4 −1` 单行 | PASS |
-| U3 | 箭头 12×12 / stroke 1.7 / 距标题 6px / 折叠 0° 展开 90° | 轮 / 思考 / 工具 / 压缩：`12×12`、`stroke-width=1.7px`、`color=rgb(173,178,184)`、折叠 0°、展开 90°、**间距均 6px**；**事件行间距实测 8px** | **ISSUES（事件行间距）** |
-| U4 | hover 与 focus 只提亮文字与箭头（无底色、无下划线） | 轮 / 工具 / 压缩 / 事件：hover 与键盘 focus 后标题与箭头同为 `rgb(249,250,251)`，`background=rgba(0,0,0,0)`，`underline=none`；键盘 focus 环 `outline: 2px solid rgb(173,178,184)`、offset 1px | PASS |
-| U5 | 「已完成，用时 …」已恢复 | 轮标题实测 `已完成，用时 13 秒`；无「已读取文件」聚合标题 | PASS |
-| U6 | 「已停止」静态行不可点 | `data-static=true`；块内 `buttons=0`、`chevrons=0`、`role=region=0`；hover 前后标题色 / 底色不变；点击后仍无展开体。**但底部发丝线未渲染**（见 D1） | **ISSUES（发丝线）** |
-| U7 | 长串与 URL 断行不溢出 | 思考正文、工具 diff 三处 `<pre>`、压缩摘要、事件 JSON 均 `scrollWidth <= clientWidth` 且 `overflow-wrap: anywhere`；画布 `scrollWidth=clientWidth=774`，无横向滚动 | PASS |
-| U8 | 标题前无图标、助手消息头纯文本、左缘对齐 | 轮标题与助手消息头 `svg/img=0`；助手 `.msg-body` `background=rgba(0,0,0,0)`、`border=0px`、`radius=0px`；轮标题左缘 453.5 = 助手正文左缘 453.5 = 画布内容左缘 | PASS |
+| U1 | 折叠态正文不进 DOM | 轮折叠：`turn-stats=0`、`reasoning-row=0`、`tool-row=0`；工具折叠：`+N −N` 不在 DOM；压缩折叠：计数 / 摘要不在 DOM；事件折叠：`event-json=0` | PASS |
+| U2 | 统计只在展开态且单行 | `turn-stats` `lines=1`、`white-space/flex-wrap: nowrap`、`scrollWidth=clientWidth=774`；工具 `.step-meta` 与标题中心同高、`+4 −1` 单行 | PASS |
+| U3 | 箭头 12×12 / stroke 1.7 / 距标题 6px / 折叠 0° 展开 90° | 轮 / 思考 / 工具 / 压缩 / **事件** 均 `12×12`、`1.7px`、折叠 0°、展开 90°、间距 **6px** | PASS |
+| U4 | hover / focus 只提亮文字与箭头 | 轮 / 工具 / 压缩 / 事件：标题与箭头同升 `rgb(249,250,251)`，`background=rgba(0,0,0,0)`，`underline=none`；键盘 focus 环 `2px solid rgb(173,178,184)`、offset 1px | PASS |
+| U5 | 「已完成，用时 …」 | 实测 `已完成，用时 13 秒`；无聚合标题 | PASS |
+| U6 | 「已停止」静态行不可点 | `data-static=true`、`buttons=0`、`chevrons=0`、`region=0`；hover 前后标题色 / 底色不变；点击无展开；底部发丝线 `box-shadow` 已渲染 | PASS |
+| U7 | 长串与 URL 断行不溢出 | 思考正文、工具 diff 三处 `<pre>`、压缩摘要、事件 JSON 均 `scrollWidth <= clientWidth` + `overflow-wrap: anywhere`；画布无横向滚动 | PASS |
+| U8 | 标题前无图标、助手消息头纯文本、左缘对齐 | 轮标题 / 助手消息头 `svg/img=0`；助手正文透明、边框 0、圆角 0；标题与正文左缘同为 453.5px | PASS |
 
-## 缺陷与观察
+## D1 / D2 / D3 关闭证据
 
-### D1（明确偏差，中）「已完成 / 已停止」底部发丝线没有渲染
+### D1 完成 / 停止行底部发丝线 — 已修复
 
-- 位置：`shell/src/shell.css:1175`
-  `.turn-head.is-terminal { box-shadow: inset 0 -1px 0 rgb(var(--border-l2)); }`
-- 原因：`--border-l2` 是完整颜色值（`rgba(255,255,255,0.12)` / `rgba(0,0,0,0.12)`，见 `shell/src/index.css:182`、`:243`），再包一层 `rgb(...)` 后声明非法，计算值退化为 `none`。
-- 实测：完成轮 `boxShadow="none"`；停止轮 `boxShadow="none"`（`independent/results.json` 的 `T1.before.boxShadow`、`T2.turnBoxShadow`）。
-- 对照：原型 `docs/prototype/app.css:187` 写的是 `box-shadow: inset 0 -1px 0 var(--border-l2)`，原型截图可见该线。
-- 影响：违反本 change「已停止与已完成同构 + 底部发丝分割线」的 Requirement；两张证据截图 `independent/stopped-row.png`、`independent/done-expanded.png` 均看不到标题下分割线。
-- 建议修法：去掉 `rgb()` 包装，改为 `var(--border-l2)`；并补一条计算样式断言（`box-shadow` 含 `inset`）防回归。
+- 代码：`shell/src/shell.css:1175` 已改为 `box-shadow: inset 0 -1px 0 var(--border-l2);`
+- 实测完成轮：`rgba(255, 255, 255, 0.12) 0px -1px 0px 0px inset`
+- 实测停止轮：`rgba(255, 255, 255, 0.12) 0px -1px 0px 0px inset`
+- 回归断言：`collapse-rows.spec.ts` 的 `expectHairline` 覆盖完成行与「已停止」行；本轮 **4/4 passed**
+- 截图：`independent/round2/stopped-row.png`、`independent/round2/done-expanded.png`
 
-### D2（明确偏差，低）事件回显箭头距标题 8px，未与过程行统一为 6px
+### D2 事件行箭头间距 — 已修复
 
-- 位置：`shell/src/components/EventTimeline.tsx:67` 的 `event-toggle` 使用 `gap-2`（8px）；轮标题、思考行、工具行、压缩行均为 6px。
-- 实测：`eventGap.gap=8`；其余四处均 `6`（`independent/results.json` 的 `T2`/`T3`）。
-- 影响：与本 change 任务 1.4「箭头与过程行同款」及本轮验收口径「距标题 6px」不一致。
-- 建议修法：把序号、类型、箭头包进 6px 的标题组，或单独给箭头 `margin-left` 调到 6px；补一条事件行几何断言。
+- 代码：`shell/src/components/EventTimeline.tsx:67` 的 `event-toggle` 由 `gap-2` 改为 `gap-1.5`（6px）
+- 实测：`eventGap.gap=6`，箭头 `12×12`、`stroke 1.7px`、折叠 0°、展开 90°
+- 回归断言：`collapse-rows.spec.ts` 事件行用例本轮通过
 
-### D3（观察，待裁决）事件回显行仍是带底色的卡片
+### D3 事件行底色 / 边框 — 已修复
 
-- 实测：`.event-row` 计算底色 `rgba(21,21,23,0.6)`、`border-left: 1px`、`border-radius: 4px`；hover 前后底色不变。
-- 该卡片样式是 change 之前就有的；hover / focus 本身只升文字与箭头（U4 PASS）。若把规格里的「行底色保持透明」严格套到事件回显行，则此处也不满足；若只约束 hover 不新增底色，则通过。请人裁决是否纳入本 change。
+- 代码：`shell/src/components/EventTimeline.tsx:61` 去掉 `rounded border ... bg-surface/60`
+- 实测：`background=rgba(0, 0, 0, 0)`、四边 `0px`、`border-radius=0px`；hover 后底色仍透明、无下划线，标题与箭头同升 `label-primary`
+- 回归断言：`collapse-rows.spec.ts` 事件行用例本轮通过
 
-### D4（证据质量）实现者 README 的截图链接不可移植
+## 首轮问题 → 处置
 
-- `docs/verification/main-area-collapse-alignment/README.md` 中所有截图链接指向 `/workspace/mini-harness-a2la4vn3/...`（实现者沙箱），其他环境无法打开。
-- 建议改为仓库相对链接；本轮截图见 `independent/`，与本报告一并提交。
+| 首轮问题 | 处置 | 本轮判决 |
+|---|---|---|
+| D1 发丝线未渲染（`rgb(var(--border-l2))` 非法） | `38d63c8` 改为 `var(--border-l2)` | 关闭，PASS |
+| D2 事件行箭头间距 8px | `38d63c8` 改 `gap-1.5` | 关闭，PASS |
+| D3 事件行常驻底色 + 边框 | `38d63c8` 去掉卡片类 | 关闭，PASS |
+| D4 实现者证据链接指向别的沙箱 | 本报告与 `independent/` 作为可复核替代；建议后续把 README 改成相对链接 | 观察项，未阻断 |
 
-## 覆盖缺口
+## 覆盖缺口（未阻断本轮）
 
-- 实现者 `mutation.md` 已记录：变异 B（工具计数折叠不可见）只被组件单测杀死，`collapse-rows.spec.ts` 没有 `+N −N` 工具行夹具。
-- 本轮用独立夹具补测通过（工具折叠时 `+\d+ −\d+` 不在 DOM，展开后同一行），但该断言只存在于本轮证据脚本，未进仓库门禁；建议后续把它补进 `collapse-rows.spec.ts`，否则删掉 `ProcessRow.test.tsx` 那条后变异 B 会存活。
+- 首轮记录的工具计数变异 B 覆盖缺口，本轮用独立夹具复测通过（工具折叠时 `+\d+ −\d+` 不在 DOM、展开后同一行），但该断言仍只在本轮证据脚本中，未进仓库门禁；建议后续补进 `collapse-rows.spec.ts`。
+- 1.8 真实端点未跑（无凭据），本轮无法替代。
 
 ## 复跑
 
