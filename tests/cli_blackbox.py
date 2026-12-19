@@ -26,10 +26,9 @@ __all__ = [
     "_send_ctrl_c",
 ]
 
-# Windows 的控制台常量：`CREATE_NEW_CONSOLE` 与 `CREATE_NEW_PROCESS_GROUP` 是
-# `subprocess` 的同名值，`ATTACH_PARENT_PROCESS` 是 `AttachConsole` 的「接回父进程的控制台」。
+# Windows 的控制台常量：`CREATE_NEW_CONSOLE` 是 `subprocess` 的同名值，
+# `ATTACH_PARENT_PROCESS` 是 `AttachConsole` 的「接回父进程的控制台」。
 CREATE_NEW_CONSOLE = 0x00000010
-CREATE_NEW_PROCESS_GROUP = 0x00000200
 ATTACH_PARENT_PROCESS = 0xFFFFFFFF
 CTRL_C_EVENT = 0
 
@@ -125,7 +124,13 @@ def _command(*args: str, workspace: Path | None = None) -> list[str]:
 
 
 def _child_env(env: dict[str, str] | None, home: Path) -> dict[str, str]:
-    child_env = dict(os.environ if env is None else env)
+    """子进程的环境：外层环境打底，调用方给的变量覆盖上去。
+
+    不能拿 `env` 直接当子进程的全部环境：Windows 上缺 `SystemRoot` / `windir` 时 winsock 初始化
+    失败，`import asyncio` 当场炸在 `_overlapped` 上（`OSError: [WinError 10106]`）。`env` 的语义
+    一直是「追加几个变量」（token、`MINIHNS_HOME`），不是「换掉整个环境」。
+    """
+    child_env = {**os.environ, **(env or {})}
     # 用户目录落到测试自己的临时目录：默认工作区/技能根/契约都不碰真实家目录。
     child_env.setdefault("MINIHNS_HOME", str(home))
     # 外层可以用 `COVERAGE_FILE=<dir>/.coverage` 把一次运行的所有 partial 收在同一个目录里，
@@ -194,12 +199,12 @@ def _cli_process(
 def _cli_console_process(
     *args: str, cwd: Path, keep_stdin_open: bool = False
 ) -> subprocess.Popen[str]:
-    """Windows 的 Ctrl-C 黑盒：子进程有自己的真实控制台、在新的进程组里。
+    """Windows 的 Ctrl-C 黑盒：子进程有自己的真实控制台。
 
-    本机实测（2026-10-23）：只带 `CREATE_NEW_PROCESS_GROUP` 时 `GenerateConsoleCtrlEvent` 返回成功、
-    子进程却收不到（`os.kill` 不报错，进程照常跑完）；先 `AttachConsole` 到子进程自己新开的那个
-    控制台才送得进去——同一条路线在 M2 的 approval 冒烟脚手架上用过（`WriteConsoleInput` 那一版）。
-    控制台是新开的，std 三条句柄仍是管道，所以 tty 检测与别的黑盒一致。
+    不给 `CREATE_NEW_PROCESS_GROUP`：文档写明带这个 flag 起的进程组里 Ctrl-C 默认关闭
+    （`CreateProcessW` 的 creation flags 一节），投进去也收不到。独立控制台就够隔离了——那上面
+    只有它和它的后代，信号按整个控制台投（见 `_send_ctrl_c`）。std 三条句柄仍是管道，所以 tty
+    检测与别的黑盒一致。
     """
     return subprocess.Popen(
         _command(*args, workspace=_target(cwd, _CWD)),
@@ -210,28 +215,36 @@ def _cli_console_process(
         encoding="utf-8",
         env=_child_env(None, cwd / ".minihns-home"),
         stdin=subprocess.PIPE if keep_stdin_open else subprocess.DEVNULL,
-        creationflags=CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP,
+        creationflags=CREATE_NEW_CONSOLE,
     )
 
 
 def _send_ctrl_c(pid: int) -> None:
-    """把 Ctrl-C 只发给那一个进程组；发完把控制台接回父进程。"""
+    """把 Ctrl-C 投给那个子进程的控制台；投完把控制台接回父进程。
+
+    `GenerateConsoleCtrlEvent` 不能把 `CTRL_C_EVENT` 定向到进程组（文档：组号非零时函数成功、
+    组内进程收不到），所以先 `AttachConsole` 到子进程自己那个控制台，再按「整个控制台」投
+    （组号 0）。投的那一刻调用方自己也挂在那张控制台上，先用自己的 Ctrl-C 忽略开关摘出去。
+    """
     kernel32 = ctypes.windll.kernel32
-    kernel32.FreeConsole()
-    if not kernel32.AttachConsole(pid):
-        error = kernel32.GetLastError()
-        kernel32.FreeConsole()
-        kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
-        raise RuntimeError(f"AttachConsole({pid}) 失败：win32 error {error}")
+    kernel32.SetConsoleCtrlHandler(None, True)
     try:
-        if not kernel32.GenerateConsoleCtrlEvent(CTRL_C_EVENT, pid):
-            raise RuntimeError(
-                f"GenerateConsoleCtrlEvent(CTRL_C_EVENT, {pid}) 失败："
-                f"win32 error {kernel32.GetLastError()}"
-            )
-    finally:
         kernel32.FreeConsole()
-        kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
+        if not kernel32.AttachConsole(pid):
+            error = kernel32.GetLastError()
+            kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
+            raise RuntimeError(f"AttachConsole({pid}) 失败：win32 error {error}")
+        try:
+            if not kernel32.GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0):
+                raise RuntimeError(
+                    f"GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) 失败："
+                    f"win32 error {kernel32.GetLastError()}"
+                )
+        finally:
+            kernel32.FreeConsole()
+            kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
+    finally:
+        kernel32.SetConsoleCtrlHandler(None, False)
 
 
 class _LiveStreams:
