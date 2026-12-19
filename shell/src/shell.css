@@ -1172,7 +1172,7 @@ a {
 
 .turn-head.is-terminal {
   width: 100%;
-  box-shadow: inset 0 -1px 0 rgb(var(--border-l2));
+  box-shadow: inset 0 -1px 0 var(--border-l2);
 }
 
 /* 唯一可点区域是标题文字与紧跟的箭头：行尾空白不响应悬停与点击。 */
