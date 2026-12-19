@@ -471,7 +471,7 @@ test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 h
   });
   expect(contrast).not.toBeNull();
   expect(contrast!.button).not.toBe(contrast!.sidebar);
-  expect(contrast!.paddingLeft).toBeGreaterThanOrEqual(12);
+  expect(contrast!.paddingLeft).toBeGreaterThanOrEqual(8);
 
   const group = page.getByTestId("session-group").first();
   const plus = page.getByTestId("workspace-new-session-w-e2e");

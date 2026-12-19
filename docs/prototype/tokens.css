@@ -39,6 +39,10 @@
   --mask: rgba(0, 0, 0, 0.5);
   --skeleton: rgba(255, 255, 255, 0.08);
   --ghost-active-fill: rgba(255, 255, 255, 0.08);
+  /* 中性按钮层（DSH button-elevated / floating-hover / selector） */
+  --button-elevated-fill: #43454a;
+  --button-floating-hover: #353638;
+  --selector-fill: #353638;
 
   /* 圆角 */
   --radius-xs: 4px;

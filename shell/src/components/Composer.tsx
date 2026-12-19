@@ -885,7 +885,7 @@ export default function Composer() {
             }
           />
         </div>
-        <div className="composer-tools justify-between gap-2">
+        <div className="composer-tools justify-between gap-3">
           <div className="tools-left">
             <button
               data-testid="composer-more"

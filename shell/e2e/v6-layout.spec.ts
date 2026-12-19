@@ -157,14 +157,14 @@ test("标题栏：标题与三页签左对齐置顶，右栏开关同属标题�
   }
   const titleBox = (await title.boundingBox())!;
   const tabsBox = (await tabs.boundingBox())!;
-  expect(Math.abs(titleBox.x - tabsBox.x)).toBeLessThanOrEqual(1);
+  expect(tabsBox.x).toBeCloseTo(titleBox.x - 2, 0); // DSH：行内距 +8、按压盒 -10
   expect(tabsBox.y).toBeGreaterThan(titleBox.y);
 
   // 右栏开关与标题同一竖直高度（与折叠/展开无关）。
   const toggleBox = (await railToggle.boundingBox())!;
-  const inTitleBand =
-    toggleBox.y >= titleBox.y - 2 && toggleBox.y + toggleBox.height <= tabsBox.y + tabsBox.height;
-  expect(inTitleBand).toBe(true);
+  const titleMid = titleBox.y + titleBox.height / 2;
+  const toggleMid = toggleBox.y + toggleBox.height / 2;
+  expect(Math.abs(titleMid - toggleMid)).toBeLessThanOrEqual(2);
 
   // 标题栏底边有发丝线，正文在它下面滚。
   const border = await topbar.evaluate((element) => getComputedStyle(element).borderBottomWidth);

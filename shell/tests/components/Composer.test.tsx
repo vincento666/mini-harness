@@ -561,7 +561,7 @@ describe("Composer 输入卡与底行", () => {
     const tools = card.querySelector(".composer-tools");
     expect(tools).not.toBeNull();
     expect(tools?.className).toContain("justify-between");
-    expect(tools?.className).toContain("gap-2");
+    expect(tools?.className).toContain("gap-3");
 
     const permission = screen.getByTestId("permission-select");
     const model = screen.getByTestId("model-select");
