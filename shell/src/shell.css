@@ -340,14 +340,16 @@ a {
   line-height: 18px;
 }
 
-.group-toggle:hover {
+/* 用户口径：hover 时标题、折叠箭头与文件夹图标作为整体一起提亮，不改底色、不加下划线。
+   触发范围是整行组头（`.group-head`），所以鼠标落在右侧「+」/菜单区时也一起变亮；
+   挂在按钮上只覆盖左半行，右侧那块会漏。DSH 原版 `.head:hover` 只让箭头出现、标题不变色，
+   此处按用户口径覆盖。 */
+.group-head:hover .group-toggle {
   color: rgb(var(--label-primary));
 }
 
-/* 用户口径：hover 时标题、折叠箭头与文件夹图标作为整体一起提亮，不改底色、不加下划线。
-   DSH 原版 `.head:hover` 只让箭头出现、标题不变色；此处按用户口径覆盖。 */
-.group-toggle:hover .group-chev,
-.group-toggle:hover .group-icon {
+.group-head:hover .group-toggle .group-chev,
+.group-head:hover .group-toggle .group-icon {
   color: rgb(var(--label-primary));
 }
 
