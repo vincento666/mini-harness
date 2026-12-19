@@ -344,6 +344,13 @@ a {
   color: rgb(var(--label-primary));
 }
 
+/* 用户口径：hover 时标题、折叠箭头与文件夹图标作为整体一起提亮，不改底色、不加下划线。
+   DSH 原版 `.head:hover` 只让箭头出现、标题不变色；此处按用户口径覆盖。 */
+.group-toggle:hover .group-chev,
+.group-toggle:hover .group-icon {
+  color: rgb(var(--label-primary));
+}
+
 .group-chev {
   display: grid;
   place-items: center;
@@ -779,6 +786,8 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* 对齐 DSH `.crumb{padding:4px 8px}`：文字左缘与首个页签同一条竖线。 */
+  padding: 4px 8px;
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
@@ -2066,7 +2075,8 @@ a {
   gap: 4px;
   height: 28px;
   max-width: 230px;
-  padding: 0 8px;
+  /* DSH `.select{padding:0 20px 0 8px}` + chevron `right 4px`：箭头距右 4、文字距右 20。 */
+  padding: 0 4px 0 8px;
   border: 0;
   border-radius: 8px;
   background: transparent;

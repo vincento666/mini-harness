@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { revealAll } from "./reveal";
 import { ensureDir, shot } from "./evidence";
@@ -155,9 +155,18 @@ test("标题栏：标题与三页签左对齐置顶，右栏开关同属标题�
     await expect(element).toBeVisible();
     expect(await topbar.evaluate((bar, node) => bar.contains(node), await element.elementHandle())).toBe(true);
   }
+  // 判据钉文字左缘（不是盒子）：标题按 DSH `.crumb{padding:4px 8px}`、首个页签按
+  // `.tabs` 的 +8 与 `.tab` 的 -10/+10，两处文字必须落在同一条竖线上；只比盒子会漏掉内距差。
+  const textLeft = async (locator: Locator): Promise<number> =>
+    locator.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect().left;
+    });
+  expect(Math.abs((await textLeft(title)) - (await textLeft(tabs)))).toBeLessThanOrEqual(1);
+
   const titleBox = (await title.boundingBox())!;
   const tabsBox = (await tabs.boundingBox())!;
-  expect(tabsBox.x).toBeCloseTo(titleBox.x - 2, 0); // DSH：行内距 +8、按压盒 -10
   expect(tabsBox.y).toBeGreaterThan(titleBox.y);
 
   // 右栏开关与标题同一竖直高度（与折叠/展开无关）。

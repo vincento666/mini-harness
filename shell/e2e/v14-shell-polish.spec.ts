@@ -478,6 +478,28 @@ test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 h
   await group.getByTestId("workspace-select-w-e2e").hover();
   await expect(plus).toBeVisible();
   await expect(plus).toHaveAttribute("aria-label", /新建会话/);
+
+  // 组头 hover：标题、文件夹图标与折叠箭头作为整体一起提亮；底色与下划线都不变。
+  const head = await group.getByTestId("workspace-select-w-e2e").evaluate((node) => {
+    const read = (selector: string) => {
+      const element = node.querySelector<HTMLElement>(selector);
+      return element === null ? null : getComputedStyle(element).color;
+    };
+    const toggle = getComputedStyle(node);
+    return {
+      name: read(".group-name"),
+      icon: read(".group-icon"),
+      chev: read(".group-chev"),
+      background: toggle.backgroundColor,
+      decoration: toggle.textDecorationLine,
+    };
+  });
+  expect(head.chev).not.toBeNull();
+  expect(head.icon).toBe(head.name);
+  expect(head.chev).toBe(head.name);
+  expect(head.background).toBe("rgba(0, 0, 0, 0)");
+  expect(head.decoration).toBe("none");
+
   await shot(page, OUT, `c16-sidebar-1440.png`);
 
   // 720：左栏是覆盖层，展开后再截侧栏。
