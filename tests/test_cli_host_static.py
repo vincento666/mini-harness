@@ -23,8 +23,12 @@ def _static_root(base: Path) -> Path:
     root = base / "static"
     (root / "assets" / "langs").mkdir(parents=True)
     (root / "index.html").write_text("<html>shell-fixture</html>", encoding="utf-8")
-    (root / "assets" / "app.js").write_text("console.log('ok')\n", encoding="utf-8")
-    (root / "assets" / "langs" / "zh.js").write_text("console.log('zh')\n", encoding="utf-8")
+    # 结尾带 `\n` 的资产一律 `newline="\n"`：Windows 的文本模式会写成 CRLF，
+    # 而静态端点回的是磁盘字节，判据就会多出一个 `\r`。
+    (root / "assets" / "app.js").write_text("console.log('ok')\n", encoding="utf-8", newline="\n")
+    (root / "assets" / "langs" / "zh.js").write_text(
+        "console.log('zh')\n", encoding="utf-8", newline="\n"
+    )
     (root / "assets" / "x.bin").write_bytes(b"BINARY")
     (root / "favicon.svg").write_text("<svg/>", encoding="utf-8")
     (root / "manifest.webmanifest").write_text('{"name":"fixture"}', encoding="utf-8")

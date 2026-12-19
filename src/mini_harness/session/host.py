@@ -24,6 +24,7 @@ from mini_harness.events import (
     LogWriteFailure,
     read_events,
 )
+from mini_harness.events.fold import Message
 from mini_harness.goals import GoalRound
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -43,7 +44,7 @@ from mini_harness.loop import (
     start_session,
 )
 from mini_harness.loop.settings import ApprovalMode, SandboxLevel
-from mini_harness.provider.contract import Provider
+from mini_harness.provider.contract import Provider, ProviderFailure
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
@@ -80,6 +81,18 @@ SESSION_ENDED: SessionStatus = "ended"
 
 SESSION_TITLE_LIMIT = 80
 TITLE_ELLIPSIS = "…"
+# 标题的模型总结（A③ 的补充）：另发一次请求，5 s 内没有可用结果就保持派生标题。
+TITLE_TIMEOUT_SECONDS = 5.0
+# 壳等标题的上限：比 `TITLE_TIMEOUT_SECONDS` 多一格，让任务先自己收口再回。
+TITLE_WAIT_SECONDS = 6.0
+# 标题不进日志：持久化在 `<日志>.title`，启动扫描优先读它（A③ 仍以日志为事件真源）。
+TITLE_FILE_SUFFIX = ".title"
+TITLE_SYSTEM_PROMPT = (
+    "用不超过 20 个字概括用户要解决的问题，只输出标题本身，不要引号、句号或任何解释。"
+)
+# 模型爱加的中英文引号与句末标点：用码点写，避免 ruff 把全角符号当成混淆字符（RUF001）。
+_TITLE_WRAPPERS = "\"'\u201c\u201d\u2018\u2019\u300c\u300d\u300e\u300f\u300a\u300b"
+_TITLE_TRAILERS = ".\u3002!\uff01?\uff1f"
 
 
 def derive_title(*candidates: object, session_id: str) -> str:
@@ -106,25 +119,71 @@ def _is_human_message(record: EventRecord) -> bool:
     return isinstance(source, dict) and source.get("kind") == "user"
 
 
-def _title_from_records(records: Sequence[EventRecord], *, session_id: str) -> str:
-    """从日志派生标题：首条人类消息（技能展开体回取 `command/run.raw_input`）→ prompt → id。"""
-    start = next((record for record in records if record.type == "session/start"), None)
-    prompt = start.payload.get("prompt") if start is not None else None
+def _first_human_message_text(records: Sequence[EventRecord]) -> str | None:
+    """首条人类消息的正文；技能命令回取 `command/run.raw_input`（与派生标题同一个源）。"""
     for position, record in enumerate(records):
         if not _is_human_message(record):
             continue
         content = record.payload.get("content")
-        if isinstance(content, str):
-            command = next(
-                (prior for prior in reversed(records[:position]) if prior.type == "command/run"),
-                None,
-            )
-            if command is not None:
-                name = command.payload.get("name")
-                if isinstance(name, str) and content.startswith(f'<skill_content name="{name}">'):
-                    return derive_title(command.payload.get("raw_input"), session_id=session_id)
-        return derive_title(content, prompt, session_id=session_id)
-    return derive_title(prompt, session_id=session_id)
+        if not isinstance(content, str):
+            return None
+        command = next(
+            (prior for prior in reversed(records[:position]) if prior.type == "command/run"),
+            None,
+        )
+        if command is not None:
+            name = command.payload.get("name")
+            raw = command.payload.get("raw_input")
+            if (
+                isinstance(name, str)
+                and isinstance(raw, str)
+                and content.startswith(f'<skill_content name="{name}">')
+            ):
+                return raw
+        return content
+    return None
+
+
+def _title_from_records(records: Sequence[EventRecord], *, session_id: str) -> str:
+    """从日志派生标题：首条人类消息（技能展开体回取 `command/run.raw_input`）→ prompt → id。"""
+    start = next((record for record in records if record.type == "session/start"), None)
+    prompt = start.payload.get("prompt") if start is not None else None
+    return derive_title(_first_human_message_text(records), prompt, session_id=session_id)
+
+
+def _title_file(log_path: Path) -> Path:
+    return log_path.with_name(log_path.name + TITLE_FILE_SUFFIX)
+
+
+def _stored_title(log_path: Path) -> str | None:
+    """模型总结出来的标题（sidecar）；读不出或为空按没有处理，回落派生标题。"""
+    try:
+        title = _title_file(log_path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return title or None
+
+
+def _store_title(log_path: Path, title: str) -> None:
+    """标题不进日志：另写 `<日志>.title`；写不进去只丢持久化，不影响会话（A③）。"""
+    try:
+        _title_file(log_path).write_text(title, encoding="utf-8")
+    except OSError:
+        return
+
+
+def _clean_generated_title(raw: str) -> str | None:
+    """模型的回答收拾成一行标题：去引号与句末标点，超长按派生标题的同一条上限截断。"""
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not lines:
+        return None
+    text = " ".join(lines[0].split()).strip(_TITLE_WRAPPERS)
+    text = text.rstrip(_TITLE_TRAILERS)
+    if not text:
+        return None
+    if len(text) <= SESSION_TITLE_LIMIT:
+        return text
+    return text[:SESSION_TITLE_LIMIT] + TITLE_ELLIPSIS
 
 
 def _session_entry(
@@ -179,7 +238,7 @@ def _scan_session_index(defaults: AssemblyRequest) -> dict[str, dict[str, object
         turns = sum(1 for record in records if record.type == "turn/start")
         index[session_id] = _session_entry(
             session_id=session_id,
-            title=_title_from_records(records, session_id=session_id),
+            title=_stored_title(path) or _title_from_records(records, session_id=session_id),
             status=SESSION_ENDED,
             workspace=str(start.payload.get("workspace", "")),
             created_at=start.ts,
@@ -189,6 +248,63 @@ def _scan_session_index(defaults: AssemblyRequest) -> dict[str, dict[str, object
             depth=int(start.payload.get("depth", 0)),
         )
     return index
+
+
+@dataclass
+class ChildEntry:
+    """一个正在跑的子会话（进程内，不落盘）：只放读面需要的引用，不放 `HostSession`。
+
+    放进 `state.sessions` 会让子会话意外获得审批门 / 队列 / `stream` 与根配额语义
+    （design §7 F2），所以这里只留 `EventLog` 与派生标题。
+    """
+
+    log: EventLog
+    parent_session_id: str | None
+    parent_tool_call_id: str | None
+    title: str
+    workspace: str
+    created_at: str
+    depth: int
+
+    def view(self) -> dict[str, object]:
+        """与 `HostSession.view()` 同形；`last_seq` 每次现算，查询不写任何记录。"""
+        return _session_entry(
+            session_id=self.log.session_id,
+            title=self.title,
+            status=SESSION_RUNNING,
+            workspace=self.workspace,
+            created_at=self.created_at,
+            last_seq=self.log.last_seq,
+            # 运行中的轮数不进读面：活条目只承诺 `last_seq` 是活的（design §2.1）。
+            turns=0,
+            parent_session_id=self.parent_session_id,
+            depth=self.depth,
+        )
+
+
+def register_child_started(
+    state: HostState, env: SessionEnv, parent_tool_call_id: str | None, task: str
+) -> None:
+    """子会话派发成功即登记（M12 design D7 的起点）：不要求它先写出 `session/start`。
+
+    条目只在进程内存里：不落盘、不追加事件、不改协议。标题与收尾登记同一条
+    `derive_title` 口径，来源是委派任务正文（那时子日志还是空的）。
+    """
+    session_id = env.log.session_id
+    state.children[session_id] = ChildEntry(
+        log=env.log,
+        parent_session_id=env.settings.parent_session_id,
+        parent_tool_call_id=parent_tool_call_id,
+        title=derive_title(task, session_id=session_id),
+        workspace=str(env.settings.workspace.resolve()),
+        created_at=datetime.now(UTC).isoformat(),
+        depth=env.settings.depth,
+    )
+
+
+def drop_child(state: HostState, session_id: str) -> None:
+    """从活登记表移除（幂等）：收尾后残留 `running` 比少一条更糟。"""
+    state.children.pop(session_id, None)
 
 
 def register_child_session(state: HostState, env: SessionEnv) -> None:
@@ -211,6 +327,16 @@ def register_child_session(state: HostState, env: SessionEnv) -> None:
         parent_session_id=env.settings.parent_session_id,
         depth=env.settings.depth,
     )
+
+
+def child_finished(state: HostState, env: SessionEnv) -> None:
+    """子会话收尾：先摘活条目，再由既有路径写索引（`ended`）；顺序不能反。
+
+    索引登记读日志失败时（`register_child_session` 提前返回）活条目也必须已经消失，
+    所以移除不放在登记成功之后。
+    """
+    drop_child(state, env.log.session_id)
+    register_child_session(state, env)
 
 
 @dataclass(frozen=True)
@@ -553,6 +679,13 @@ class HostSession:
     steps: int = 0
     # 首条消息被接受后固定（A③）；`None` 时 `view()` 回落 id 前 8 位。
     title: str | None = None
+    # 模型总结标题：独立 provider 实例（只根会话建），请求不进日志、不占轮次。
+    title_provider: Provider | None = None
+    title_task: asyncio.Task[None] | None = None
+    # 只尝试一次：失败/超时之后保持派生标题，不在每条消息后重试。
+    title_attempted: bool = False
+    # 当前标题是否来自模型总结（`POST /sessions/{id}/title` 的 `generated`）。
+    title_generated: bool = False
     # 已建好、等下一个轮边界装上的模型选择（design §2）；切换不落事件（ADR-0065）。
     pending: PendingSelection | None = None
     # 已校验、等下一个轮边界装上的围栏两条轴（design §2）；同上，切换不落事件（ADR-0067）。
@@ -623,6 +756,8 @@ class HostState:
         # 审批门超时的启动期快照；`0` 表示无限等待，不做夹值。
         self.approval_timeout_seconds = approval_timeout_seconds
         self.sessions: dict[str, HostSession] = {}
+        # 正在跑的子会话（M12）：进程内存里的活登记表，不落盘、不占 `MAX_SESSIONS`。
+        self.children: dict[str, ChildEntry] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 
     def session_count(self) -> int:
@@ -661,10 +796,11 @@ def _wire_handle(
         question_gate=HostQuestionGate(handle, timeout=timeout),
         stream=handle.stream,
     )
-    # 本会话派生的子代理收尾时登记进列表（M12）；它们不占 `MAX_SESSIONS` 的额度。
-    handle.env.delegation.on_child_finished = lambda child_env: register_child_session(
-        state, child_env
+    # 本会话派生的子代理：起跑即登记、收尾即摘条目并写索引（M12）；两者都不占根配额。
+    handle.env.delegation.on_child_started = lambda child_env, tool_call_id, task: (
+        register_child_started(state, child_env, tool_call_id, task)
     )
+    handle.env.delegation.on_child_finished = lambda child_env: child_finished(state, child_env)
     prepared.log.subscribe(handle.publish_event)
     state.sessions[prepared.log.session_id] = handle
     return handle
@@ -700,7 +836,79 @@ def create_session(
             started.detail,
             EXIT_INTERNAL_ERROR,
         )
-    return _wire_handle(state, prepared, env, created_at=datetime.now(UTC).isoformat())
+    handle = _wire_handle(state, prepared, env, created_at=datetime.now(UTC).isoformat())
+    # 标题只给根会话：子会话的标题由派发任务派生（M12）。
+    if handle.settings.depth == 0:
+        handle.title_provider = _title_provider(handle.settings, environ)
+    return handle
+
+
+def _title_provider(settings: SessionSettings, environ: Mapping[str, str]) -> Provider | None:
+    """标题请求的 provider：与会话同设置、独立实例（mock 的 fixture 计数不与首轮互抢）。"""
+    endpoint = settings.endpoint
+    built = build_provider(
+        settings.provider_name,
+        base_url=None if endpoint is None else endpoint.base_url,
+        model=None if endpoint is None else endpoint.model,
+        api_key_env=None if endpoint is None else endpoint.api_key_env,
+        proxy=settings.proxy,
+        reasoning_effort=settings.reasoning_effort,
+        fixture=settings.fixture,
+        environ=environ,
+    )
+    if isinstance(built, ProviderBuildFailure):
+        return None
+    return built[0]
+
+
+async def _generate_title(handle: HostSession, content: str) -> None:
+    """用首条消息另发一次模型请求；失败、超时、空文本都保持派生标题，日志一个字不写。"""
+    provider = handle.title_provider
+    if provider is None:
+        return
+    messages = [
+        Message(role="system", content=TITLE_SYSTEM_PROMPT),
+        Message(role="user", content=content),
+    ]
+    try:
+        generated = await asyncio.wait_for(
+            provider.generate(messages, [], asyncio.Event()),
+            timeout=TITLE_TIMEOUT_SECONDS,
+        )
+    except Exception:
+        # 标题是锦上添花：超时与适配器的意外异常都回落派生标题，不把会话拖垮。
+        return
+    if isinstance(generated, ProviderFailure):
+        return
+    title = _clean_generated_title(generated.content)
+    if title is None:
+        return
+    handle.title = title
+    handle.title_generated = True
+    _store_title(handle.log.path, title)
+
+
+def _start_title(handle: HostSession) -> None:
+    """首条人类消息已在日志里才起任务；只试一次，之后的调用只等已起的那个。"""
+    if handle.title_attempted or handle.title_task is not None or handle.title_provider is None:
+        return
+    records = read_events(handle.log.path)
+    if isinstance(records, LogReadFailure):
+        return
+    content = _first_human_message_text(records)
+    if content is None:
+        return
+    handle.title_attempted = True
+    handle.title_task = asyncio.create_task(_generate_title(handle, content))
+
+
+async def request_title(handle: HostSession, *, timeout: float = TITLE_WAIT_SECONDS) -> None:
+    """壳在首条消息之后调用：按需启动并等待标题请求（超时只放弃等待，不取消任务）。"""
+    _start_title(handle)
+    task = handle.title_task
+    if task is None:
+        return
+    await asyncio.wait({task}, timeout=timeout)
 
 
 class HostApprovalGate:
@@ -1111,7 +1319,9 @@ def _reassemble_session(
     # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
     handle.turns = sum(1 for record in records if record.type == "turn/start")
     handle.steps = sum(1 for record in records if record.type == "step/start")
-    handle.title = _title_from_records(records, session_id=session_id)
+    handle.title = _stored_title(handle.log.path) or _title_from_records(
+        records, session_id=session_id
+    )
     return handle
 
 
@@ -1131,6 +1341,12 @@ async def shutdown(state: HostState) -> None:
     tasks = [handle.task for handle in handles if handle.task is not None]
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
+    # 标题请求不写日志，退出时直接取消：不必等网络超时把进程拖住。
+    title_tasks = [handle.title_task for handle in handles if handle.title_task is not None]
+    for task in title_tasks:
+        task.cancel()
+    if title_tasks:
+        await asyncio.gather(*title_tasks, return_exceptions=True)
     for handle in handles:
         if handle.status == SESSION_RUNNING:
             # 轮没有在取消后收尾（极端情况）：不让它留成半条，直接补 `session/end`。

@@ -6,6 +6,7 @@ import {
   type WorkspaceDefaults,
   type WorkspaceState,
 } from "../core/workspaces";
+import { LAYOUT_DEFAULT, parseLayout, type LayoutWidths } from "../core/layout";
 
 export type RightRailTab = "file" | "changes" | "artifact" | "tool";
 
@@ -50,8 +51,28 @@ export function saveRightRail(sessionId: string, prefs: RightRailPrefs): void {
   }
 }
 
-export type Preset = "standard" | "readonly" | "full";
-export type ThemePreference = "system" | "light" | "dark";
+const LAYOUT_KEY = `shell:layout:${SCHEMA}`;
+
+/** 三栏宽度：全局一份，不随会话变。 */
+export function loadLayout(): LayoutWidths {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    if (raw === null) return { ...LAYOUT_DEFAULT };
+    return parseLayout(JSON.parse(raw));
+  } catch {
+    return { ...LAYOUT_DEFAULT };
+  }
+}
+
+export function saveLayout(widths: LayoutWidths): void {
+  try {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(widths));
+  } catch {
+    // 持久化失败不影响交互。
+  }
+}
+
+export type Preset = "standard" | "readonly" | "full";export type ThemePreference = "system" | "light" | "dark";
 
 export interface Profile {
   name: string;
@@ -71,6 +92,8 @@ export interface SettingsDefaults {
   window?: number;
   reserve?: number;
   workspace?: string;
+  /** 工具联网权限：缺键即开启（旧设置与新会话的默认）。 */
+  network_access?: boolean;
 }
 
 export interface SettingsDisplay {
@@ -85,6 +108,8 @@ export interface SettingsNotifications {
 
 export interface Settings {
   profiles: Profile[];
+  /** 新建会话引用的宿主侧 provider id；provider 的 token 与端点都在宿主，不在这里。 */
+  default_provider_id?: string;
   defaults: SettingsDefaults;
   display: SettingsDisplay;
   notifications: SettingsNotifications;
@@ -93,7 +118,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   profiles: [],
   defaults: { preset: "standard" },
-  display: { theme: "system", showCodes: false },
+  display: { theme: "dark", showCodes: false },
   notifications: { enabled: true },
 };
 
@@ -144,6 +169,7 @@ function defaultsOf(value: unknown): SettingsDefaults {
   if (window !== undefined) defaults.window = window;
   if (reserve !== undefined) defaults.reserve = reserve;
   if (typeof record.workspace === "string" && record.workspace !== "") defaults.workspace = record.workspace;
+  if (typeof record.network_access === "boolean") defaults.network_access = record.network_access;
   return defaults;
 }
 
@@ -151,7 +177,7 @@ function displayOf(value: unknown): SettingsDisplay {
   const record = typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
   const theme = typeof record.theme === "string" && (THEMES as string[]).includes(record.theme)
     ? (record.theme as ThemePreference)
-    : "system";
+    : "dark";
   return {
     theme,
     showCodes: record.showCodes === true,
@@ -174,12 +200,16 @@ export function loadSettings(): Settings {
     const profiles = Array.isArray(record.profiles)
       ? record.profiles.map(profileOf).filter((profile): profile is Profile => profile !== null)
       : [];
-    return {
+    const settings: Settings = {
       profiles,
       defaults: defaultsOf(record.defaults),
       display: displayOf(record.display),
       notifications: notificationsOf(record.notifications),
     };
+    if (typeof record.default_provider_id === "string" && record.default_provider_id !== "") {
+      settings.default_provider_id = record.default_provider_id;
+    }
+    return settings;
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }
@@ -208,6 +238,7 @@ function workspaceDefaultsOf(value: unknown): WorkspaceDefaults | null {
     const value = positiveInt(record[key]);
     if (value !== undefined) defaults[key] = value;
   }
+  if (typeof record.network_access === "boolean") defaults.network_access = record.network_access;
   return defaults;
 }
 
@@ -264,6 +295,32 @@ export function loadWorkspaces(): WorkspaceState {
 export function saveWorkspaces(state: WorkspaceState): void {
   try {
     localStorage.setItem(WORKSPACES_KEY, JSON.stringify(state));
+  } catch {
+    // 持久化失败不影响交互。
+  }
+}
+
+const ARCHIVED_KEY = `shell:archived:${SCHEMA}`;
+
+/**
+ * 已归档会话：宿主没有归档字段（协议不动），这里只存壳侧标记；
+ * 侧栏「筛选会话」按它过滤，归档动作在会话行菜单里。
+ */
+export function loadArchived(): string[] {
+  try {
+    const raw = localStorage.getItem(ARCHIVED_KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed.filter((item): item is string => typeof item === "string" && item !== ""))];
+  } catch {
+    return [];
+  }
+}
+
+export function saveArchived(ids: readonly string[]): void {
+  try {
+    localStorage.setItem(ARCHIVED_KEY, JSON.stringify(ids));
   } catch {
     // 持久化失败不影响交互。
   }
