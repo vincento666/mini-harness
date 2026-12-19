@@ -5,19 +5,19 @@
 - 日期：2026-12-20。环境：Linux、Chromium（Playwright `chromium_headless_shell-1255`）、1440×900（窄断点另测 720 / 600）、`prefers-reduced-motion: reduce`、暗色为主题主场景。
 - 方法：**同一份测量脚本**分别在父提交 `f82b35e` 与 head `2f5398d` 的独立 git worktree 各跑一遍（各自 `npm ci`），取值不引用开发方自述；I-3 的官方取值直接从 npm 拉取 `@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.2` 的 `src/styles/design-platform.css` 逐条比对，ΔE00 用 CIEDE2000 独立实现计算。
 
-## 0. 结论：**ISSUES**（两处文档不一致；运行期无回归）
+## 0. 最终判决：**PASS**（`f116fac` 文档修正后；`2f5398d` 初次复验为 ISSUES，见 §12）
 
 | 验收项 | 结论 | 关键实测 |
 |---|---|---|
 | I-3 浅色 label token ΔE00 | **PASS** | 浅色 secondary / tertiary / caption / primary 在组头标题·图标·页签·时间·caption·标题条的 computed 色与官方包逐字节相同，**ΔE00 = 0.0000（16/16 个消费点）**；修复前同组为 2.30–21.77 |
 | 暗色 16 项零回归 | **PASS** | 16 项 computed `color`/底色/字号逐项与父提交相同；全量 334 个节点的 `color`/`background-color`/`text-decoration-line` **扫描 0 差异** |
 | O-1 组头整行 hover | **PASS** | 指针停在右侧「+」、菜单「⋯」或组头右侧空白（均不在 `.group-toggle` 上，`toggleHovered=false`）时，标题 / 文件夹图标 / 折叠箭头三者一起变为 `rgb(249,250,251)`；组头底色 `rgba(0,0,0,0)`、`text-decoration-line: none`；「+」/菜单按钮自身 hover 前后与父提交一致 |
-| O-2 设计文档 §2.4/§2.5「mini 现值」 | **ISSUES** | 两节共 14 行逐项核对，12 行一致、**2 行不一致**：§2.4 空列表写 `12/18`（实际 `12/16`）、§2.5 窄屏写「（240），无遮罩」（<720 时实际宽度会夹到 `200`，且遮罩 `sidebar-backdrop` 可见） |
+| O-2 设计文档 §2.4/§2.5「mini 现值」 | **PASS**（`f116fac` 修正后） | `2f5398d` 时两节 14 行有 2 行不符；`f116fac` 按实测改为 `12/16` 与「720→fixed 240 无遮罩；600→夹到 200 + `rgba(0,0,0,0.4)` 遮罩」，与 §5 实测逐项一致（复核见 §12） |
 | 回归（I-1 / I-2 / I-4、页签、composer、会话行） | **PASS** | 逐字段比对：I-1 三者同色、I-2 `269 / 269`、I-4 三 chip `79.81 / 176.56 / 79.06`（箭头距右 4、文字距右 20），其余差异仅 fixture 路径长度与 TTFT 抖动 |
 | 门禁（tsc / vitest / 定向 e2e） | **PASS** | `tsc --noEmit` 0；vitest **746 passed / 91 files**（较父提交 +2）；`composer + v14 + v6` e2e **10 passed** |
 | 判据有效性（放回 `f82b35e`） | **PASS** | 新 token 判据在父提交 **红**（`expected '24 24 27' to be '15 17 21'`）；新 v14 hover 判据在父提交 **红**（`Expected "rgb(24,24,27)" / Received "rgb(63,63,70)"`） |
 
-> 两条 ISSUES 均为**文档文字**与实现不符，不影响运行期行为，也不推翻 I-3/O-1/回归的门禁结论；按流程需在合并前改文档（见 §4）。
+> `2f5398d` 的两条 ISSUES 均为**文档文字**与实现不符，不影响运行期行为；已由 `f116fac` 按本轮实测修正并通过复核（§12）。
 
 ## 1. 门禁实测（我这边重跑，原始输出见 `gate-after.txt`）
 
@@ -99,7 +99,7 @@
 
 ## 5. O-2 设计文档 §2.4 / §2.5 逐条核对
 
-文档：`docs/design/dsh-alignment-mini-signature.md` L219–L245（head 版）。
+文档：`docs/design/dsh-alignment-mini-signature.md` L219–L245。**本节是 `2f5398d` 的快照**；`f116fac` 已修正两条不一致，复核见 §12。
 
 > 两条不一致的行都在 `2f5398d` 本次被改写的范围内（`git diff f82b35e 2f5398d -- docs/design/dsh-alignment-mini-signature.md` 可见），属本轮回填时写错，不是更早的历史残留。
 
@@ -115,7 +115,7 @@
 | 分组标题 | 12/18 500、`label-secondary`、`0 6`（组头 24 高，含 16 高计数徽标） | 12/18 500、`rgb(207,211,214)`；组头 `224×24`、padding `0 6`；计数徽标 `16.13×16`、11/16 | 一致 |
 | **空列表** | `暂无会话` / `正在加载会话…`（**12/18**、`fg-muted`） | **12/16**、`fg-muted`（`text-xs` = `0.75rem/1rem`） | **不一致** |
 
-**ISSUE-D1（文档）**：§2.4 空列表行写 `12/18`，实现是 `12/16`。
+**ISSUE-D1（文档；已由 `f116fac` 关闭，见 §12）**：§2.4 空列表行写 `12/18`，实现是 `12/16`。
 证据：组件类名 `px-3 py-2 text-xs text-fg-muted`（`SessionSidebar.tsx` / `App.tsx`），构建产物 `dist/assets/index-*.css` 里 `.text-xs{font-size:.75rem;line-height:1rem}`。
 为排除「只在真实空态才不同」的可能，另起一个**空 session 目录的真实宿主 + web** 打开页面实测：
 
@@ -138,7 +138,7 @@
 | 底部账户/设置 | `.profile` 行（r12、`6 9`、名 14/20 500 + 说明 12/18 + 12px 箭头），设置入口在 profile 菜单内 | `.profile` r12、`padding 6 9`；名 14/20 500；说明 12/18；箭头 `12×12`；打开菜单后 `settings-open` 存在（文案「设置」） | 一致 |
 | **窄屏** | **≤720 收为 fixed 覆盖层（240），无遮罩** | 720：fixed、`240×900`、`backdrop display:none`；**600：fixed、`200×900`、`backdrop display:block` `rgba(0,0,0,0.4)`** | **不一致** |
 
-**ISSUE-D2（文档）**：§2.5 窄屏行「≤720 …（240），无遮罩」不成立。
+**ISSUE-D2（文档；已由 `f116fac` 关闭，见 §12）**：§2.5 窄屏行「≤720 …（240），无遮罩」不成立。
 - 「无遮罩」只在恰好 720 宽成立；`sidebar-backdrop`（`fixed inset-0 z-scrim hidden bg-black/40 max-[719px]:block`）在 <720 时 `display:block`，实测 600 宽 `rgba(0,0,0,0.4)`、`z-index 20`。
 - 宽度 240 只是默认值：窗口缩到 600 后 `clampLayout` 把左栏夹到 `SIDEBAR_MIN=200`，实测 `width: 200px`。
 证据截图：[720](computer:///workspace/mini-harness-pjpnh6e4/docs/verification/ui-dsh-residual-alignment/independent-r3/after/r3-narrow-720-dark.png) / [600](computer:///workspace/mini-harness-pjpnh6e4/docs/verification/ui-dsh-residual-alignment/independent-r3/after/r3-narrow-600-dark.png)；原始值 `after/narrow.json`。
@@ -213,3 +213,31 @@ UV_FROZEN=1 ACCEPT_OUT=<repo>/…/independent-r3/before \
 - 本轮证据与结论留在工作区，路径：`/workspace/mini-harness-pjpnh6e4/docs/verification/ui-dsh-residual-alignment/independent-r3/`（未提交、未推送）。
 - 沙箱**无 GitHub 写入凭据**（`gh` 未登录、https remote 无凭据），无法把结论留到 PR；请由有推送通道的会话把本目录（或整份报告）带到 `change/ui-dsh-residual-alignment` / PR 评论。
 - 产品代码零改动；两个临时 worktree（`/tmp/mh-head`、`/tmp/mh-parent`）与本轮临时 spec 已清理，仓库未被切到 detached HEAD。
+
+## 12. 最终复核：`f116fac` 文档修正（2026-12-20 追加）
+
+远端 `change/ui-dsh-residual-alignment` head 已推进到 **`f116fac`**（父提交正是 `2f5398d`），标题「docs(design): §2.4 空列表行高与 §2.5 窄屏按实测改写」。
+
+### 12.1 只动文档、未动产品代码
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 改动文件 | `git diff --name-only 2f5398d f116fac` | 仅 `docs/design/dsh-alignment-mini-signature.md` |
+| 非 `docs/design` 改动 | `git diff --name-only 2f5398d f116fac -- ':!docs/design'` | **空** |
+| 产品代码树 | `git diff --quiet 2f5398d f116fac -- shell src tests pyproject.toml uv.lock` | 退出码 **0**（完全未变） |
+| 体量 | `git diff --stat 2f5398d f116fac` | 1 file changed，**+2 −2** |
+
+→ 该提交**只改设计文档**，不触碰 `shell/`、`src/`、`tests/`、依赖或锁文件；本轮已验证过的 I-3 / O-1 / 回归 / 门禁结论对 `f116fac` 继续成立，无需重跑。
+
+### 12.2 两行与实测逐项对照
+
+| 行 | `f116fac` 新文字 | 我的实测（§5 原始值） | 结论 |
+|---|---|---|---|
+| §2.4 空列表 | `12/16`、`fg-muted`，暗色实测 `rgb(173,178,184)` | 真实空态：`font-size 12px`、`line-height 16px`、`color rgb(173,178,184)`、类名 `text-xs text-fg-muted` | **一致** |
+| §2.5 窄屏 | 720 为 fixed 覆盖层（240）、无遮罩；600 时 `clampLayout` 把栏宽夹到 200，并出 `sidebar-backdrop`（`rgba(0,0,0,0.4)`，`fixed inset-0`，仅 <720 且抽屉展开时） | 720：`position fixed`、`240×900`、backdrop `display:none`；600：`width 200px`、backdrop `display:block` `rgba(0,0,0,0.4)`、类 `fixed inset-0 z-scrim hidden … max-[719px]:block`；backdrop 仅在 `sidebarOpen` 时渲染 | **一致** |
+
+补充（非阻塞、不影响判决）：`clampLayout` 只在 `resize` 时执行（`App.tsx` 的 resize effect，无挂载时夹取）。因此 600 宽的**冷启动**会先沿用 `loadLayout()` 的默认 240，待窗口再变化才夹到 200。文档句子把 200 归因于 `clampLayout`，与实测的 resize 路径一致；若希望覆盖冷启动场景，可再加一句「冷启动按存储/默认宽度渲染」，但这属措辞精度，不构成实现不一致。
+
+### 12.3 判决
+
+**PASS**。`f116fac` 已把 `2f5398d` 的两条 ISSUES 按实测改对，且提交范围严格限定在 `docs/design`；I-3、O-1、暗色零回归、回归项与门禁结论全部维持原判。原始输出：`gate-f116fac-doc-only.txt`。
