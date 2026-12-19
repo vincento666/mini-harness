@@ -49,7 +49,6 @@ def check_skill_directory(root: Path) -> list[PackageIssue]
 2. **根级 `SKILL.md`**：成员路径 ≥ 1 段且根上直接有 `SKILL.md`（Claude API 形态）。名字取自 frontmatter，落盘自动包一层 `<target>/<name>/…`；其余条目原样放进该目录。
 3. 解压安全不变：拒绝绝对路径、`..`、空段、符号链接，解压后 > 4 MiB 或 > 200 个文件即拒绝。
 4. 目标目录：`user` → `$MINIHNS_HOME/skills/<name>`；`project` → 宿主默认 workspace 的 `.mini-harness/skills/<name>`。
-
 5. 落盘顺序：先把新内容完整写进 `<target>.tmp-<random>` → 再把同名旧副本挪进各层根下的隐藏备份容器 → 最后 `os.replace` 成目标目录。任何一步失败都按备份还原并删临时目录；成功后才清备份，写失败不留半成品、也不丢已有技能。
 
 ### 同名冲突与覆盖
@@ -76,3 +75,39 @@ def check_skill_directory(root: Path) -> list[PackageIssue]
 - `init_skill.py` 的 `--id` 改为可选：缺省用 `YYYYMMDD-<6 位十六进制>` 本地生成；删掉「先调用 `generate_skill_id` 工具」的说明。
 - `SKILL.md` 同步：阶段 1/3/6、目录契约、完成定义里的 `.skill` 与 `generate_skill_id` 全部改正；写明 `_meta.json` 是创作器元数据、导入不强制。
 - 校验器允许 mini 两个策略键，因此带 `disable-model-invocation` 的合法技能不再被误拒。
+
+## 机制
+
+1. 用户点「选择技能包」→ 浏览器把字节交给壳 → 壳带 `X-Skill-Layer` / `X-Skill-Overwrite` 发 `POST /skills/import`。
+2. 宿主先判 bytes 与 zip 结构，再跑 `skill_package` 校验，再判冲突；全部通过才写盘。
+3. 写盘用临时目录 + `os.replace`；随后重新发现一次，确认胜出者就是刚写的路径，否则回滚并报错。
+4. 壳拿到 201 后重拉 `GET /skills`，列表以宿主发现结果为准（不再本地追加），从根上消掉重复行。
+5. 冲突时壳弹框；用户点「覆盖」→ 同一请求带 `overwrite: true` 重发；点「取消」→ 请求结束，列表不变。
+
+## 语义边界
+
+- `layer` 缺省 = `user`；未知值 400。
+- `overwrite` 缺省 = false；只认 `true`/`1`（大小写不敏感）。
+- 包内 `SKILL.md` 不是 UTF-8 → 400，提示重新保存为 UTF-8。
+- 同名但大小写不同（`Demo` vs `demo`）不合并：`name` 校验只接受小写，`Demo` 在校验阶段就被拒。
+- 导入后禁用名单不清理：同名覆盖沿用既有 `skills.json`；本 change 不改开关语义（删除后残留是另一条 P1）。
+- 设置页说明只讲「导入会装到所选层级」与「手动放目录后重新扫描」，不承诺目录路径与优先级。
+
+## seam 与测试策略
+
+| 层 | 判据位置 |
+|---|---|
+| ③ 文件工具契约之外的包校验 | `tests/test_skill_package.py`（纯函数：三负例、策略键、根级/目录形态、`_meta.json` 可选） |
+| ⑥ CLI 黑盒 | `tests/test_cli_host_skills.py`（真实 host 子进程：`.zip`/`.skill`、两层落位、三负例、冲突/覆盖/取消、8 MiB 上限） |
+| 壳单测 | `shell/tests/components/SkillsSettings.test.tsx`（默认用户级、POST 头与体、冲突框、取消零写入、成功后重拉、文案无内部码） |
+| 壳 E2E | `shell/e2e/skill-import.spec.ts`（真实 host + 构建产物：说明单句、两层导入、冲突取消无重复行、错误文案） |
+
+覆盖率：新模块计入 `src` 分母，纯函数判据覆盖每条问题分支；导入端点沿用 `test_cli_host_skills.py` 的真实子进程。
+
+## 顺序与依赖
+
+1. `skill_package` 纯函数 + 单测（红 → 绿）。
+2. `skill-creator` 脚本切到同一规则、产物改 `.zip`、`init_skill` 去掉 `generate_skill_id`。
+3. 宿主端点上传统一（`.zip` / `.skill` / 根级形态 / 层级 / 冲突）。
+4. 壳 store + 组件 + vitest。
+5. E2E + 真实端点 + UAT + 变异。
