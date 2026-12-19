@@ -60,6 +60,8 @@ from mini_harness.session.host import (
     MAX_SESSIONS,
     QUEUE_DEPTH,
     SESSION_ENDED,
+    SESSION_RUNNING,
+    ChildEntry,
     HostState,
     cancel_session,
     close_session,
@@ -1035,11 +1037,15 @@ class HostServer:
     async def _events(self, request: web.Request) -> web.StreamResponse:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
-        if handle is None:
+        child = self._state.children.get(session_id) if handle is None else None
+        if handle is None and child is None:
             return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
         cursor = _cursor(request)
         if cursor is None:
             return _error(400, "INVALID_ARGUMENT", "游标必须是非负整数")
+        if child is not None:
+            return await self._child_events(request, child, cursor)
+        assert handle is not None
         if not self._acquire_stream(session_id):
             return _error(429, "TOO_MANY_STREAMS", "事件流连接数超过上限")
         events: asyncio.Queue[Any] | None = None
@@ -1177,6 +1183,84 @@ class HostServer:
                 handle.unsubscribe_events(events)
             if pump is not None:
                 pump.close()
+            self._release_stream(session_id)
+
+    async def _child_events(
+        self, request: web.Request, child: ChildEntry, cursor: int
+    ) -> web.StreamResponse:
+        """运行中子会话的只读 durable 直播（design §3）。
+
+        帧集只有子日志里的 durable 记录：子会话不装 `SessionStream`，所以没有
+        `model/delta` / `assistant/chunk`；查询不追加记录、不激活子会话。
+        收尾收口与 `turns` 现算在后续切片（1.3 / 2.1）落。
+        """
+        session_id = child.log.session_id
+        if not self._acquire_stream(session_id):
+            return _error(429, "TOO_MANY_STREAMS", "事件流连接数超过上限")
+        events: asyncio.Queue[Any] = asyncio.Queue()
+        unsubscribe = child.log.subscribe(events.put_nowait)
+        try:
+            snapshot = request.query.get("snapshot") == "1"
+            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            origin = request.headers.get("Origin")
+            if origin is not None:
+                response.headers.update(_cors_headers(origin))
+            after = cursor
+            if snapshot:
+                records = read_events(child.log.path)
+                if isinstance(records, LogReadFailure):
+                    return _error(500, "INTERNAL", records.detail)
+                last_seq = records[-1].seq if records else -1
+                context = fold(records)
+                await response.prepare(request)
+                await _write_frame(
+                    response,
+                    _snapshot_frame(
+                        {
+                            "session_id": session_id,
+                            "status": SESSION_RUNNING,
+                            "last_seq": last_seq,
+                            "messages": [
+                                message.model_dump(mode="json") for message in context.messages
+                            ],
+                        }
+                    ),
+                )
+                after = last_seq
+            else:
+                await response.prepare(request)
+            backlog = read_events(child.log.path)
+            if isinstance(backlog, LogReadFailure):
+                await _write_frame(
+                    response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                )
+                return response
+            for record in backlog:
+                if record.seq > after:
+                    await _write_frame(response, sse_frame(record))
+                    after = record.seq
+            loop = asyncio.get_running_loop()
+            last_write = loop.time()
+            while True:
+                transport = request.transport
+                if transport is None or transport.is_closing():
+                    return response
+                try:
+                    while not events.empty():
+                        record = events.get_nowait()
+                        if record.seq <= after:
+                            continue
+                        await _write_frame(response, sse_frame(record))
+                        after = record.seq
+                        last_write = loop.time()
+                    if loop.time() - last_write >= HEARTBEAT_SECONDS:
+                        await _write_frame(response, HEARTBEAT_FRAME)
+                        last_write = loop.time()
+                except (ConnectionResetError, TimeoutError):
+                    return response
+                await asyncio.sleep(EVENTS_POLL_SECONDS)
+        finally:
+            unsubscribe()
             self._release_stream(session_id)
 
     async def bind(self) -> str | None:

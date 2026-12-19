@@ -85,12 +85,13 @@ class HostApp:
 
 **坏法清单（变异种子）**：① 子会话分支也订阅 `handle.stream`（出现 delta/chunk 帧）；② 先订阅后读 backlog（漏掉首帧或重复帧）；③ 收尾不发 `stream/end`（客户端挂着不结束）；④ 收尾后 `/events` 仍 200 但不再发帧（F3 选错会让人以为流断了）；⑤ `turns` 缓存成 0（S4 两次采样相同）；⑥ 子会话分支复用 `handle.view()` 路径导致 `status` 写成 `ended`；⑦ 壳对 `running` 子会话仍走 `/history/events`（S6 的请求路径断言）。
 
-## 6. 分叉（等人裁）
+## 6. 已裁（2026-12-19，人裁；原「分叉」）
 
-- **F2 `turns` 现算**（见 proposal）：推荐改；代价是 1.1 的 `turns == 0` 判据一起改。
-- **F3 收尾后 `/events` 的语义**：推荐「404 + `/history/events`」，少一条状态机。
-- **F4 壳的落点范围**：侧栏一层嵌套 + 目录行打开；不做面包屑切换器（DSH 有，mini 一层深不需要）。
-- **F5 子会话能否被 `POST /messages`**：**不做**（1.4 的范围）。本 change 只读，`POST /sessions/{child}/messages` 继续 404。
+- **F1 不上线 `parent_tool_call_id`**：九键冻结面不动（`ChildEntry` 仍进程内持有，仅不吐给客户端）。
+- **F2 `turns` 现算**（见 §2.3 与 §4）：1.1 的 `turns == 0` 判据随本 change 改成「随 `turn/start` 增长」。
+- **F3 收尾即 `stream/end` 并回落 404**：§3 第 5 步按此实现。
+- **F4 壳只做侧栏一层嵌套 + 目录行打开**：不做面包屑切换器 / hover card 度量 / fold 隐藏。
+- **F5 子会话仍不可写**：`POST /messages` 等变更端点对运行中子会话继续 404（1.4 的范围）。
 
 ## 7. 回滚
 

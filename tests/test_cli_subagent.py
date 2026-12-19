@@ -146,6 +146,55 @@ def test_session_views_carry_parent_and_depth(tmp_path: Path) -> None:
         _stop(process)
 
 
+def test_a_running_child_streams_its_own_durable_records(tmp_path: Path) -> None:
+    """运行中子会话的 `/events` 是 200 的只读 durable 直播：snapshot 说 running，随后是它自己的记录。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=15.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            response = client.post(
+                f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            assert response.status_code == 202, response.text
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            # 父轮还没结束：这条子会话只在活登记表里。
+            assert _session_state(client, root)["status"] == "running"
+
+            with client.stream(
+                "GET", f"/sessions/{child_id}/events?snapshot=1", headers=_headers()
+            ) as stream:
+                assert stream.status_code == 200
+                lines = stream.iter_lines()
+                first = _next_frame(lines)
+                assert first["event"] == "snapshot"
+                snapshot = json.loads(first["data"])
+                assert snapshot["session_id"] == child_id
+                assert snapshot["status"] == "running"
+                assert snapshot["last_seq"] >= 0
+                # 随后是子会话自己的 durable 帧，从 snapshot 的 last_seq + 1 续上。
+                expected = int(snapshot["last_seq"]) + 1
+                for _ in range(3):
+                    frame = _next_frame(lines)
+                    assert "id" in frame
+                    record = json.loads(frame["data"])
+                    assert record["session_id"] == child_id
+                    assert int(frame["id"]) == record["seq"] == expected
+                    expected += 1
+    finally:
+        _stop(process)
+
+
 def test_the_parent_stream_does_not_forward_child_events(tmp_path: Path) -> None:
     session_dir = tmp_path / "sessions"
     workspace = tmp_path / "workspace"

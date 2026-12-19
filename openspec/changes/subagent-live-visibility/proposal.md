@@ -1,6 +1,6 @@
 # subagent-live-visibility：proposal
 
-> 基线 `exp/agent-team-0.1.5@24040a3d`（含已合入的 Phase 1.1 `subagent-live-registration`）。结构决策见 ADR-0071（**accepted**）；路线出处 `docs/agent-team-phase0-2026-12-18.md`（Phase 1.2）。**状态（2026-12-19）**：propose 草案，**待人审**；DSH 一手调研已做（§DSH 对齐，commit `9e7a0955`），逐条复核留 apply 前的 `-dsh-review.md`。
+> 基线 `exp/agent-team-0.1.5@24040a3d`（含已合入的 Phase 1.1 `subagent-live-registration`）。结构决策见 ADR-0071（**accepted**）；路线出处 `docs/agent-team-phase0-2026-12-18.md`（Phase 1.2）。**状态（2026-12-19）**：propose 草案；**四条分叉已由人裁（见 §已裁）**；DSH 一手调研已做（§DSH 对齐，commit `9e7a0955`），逐条复核留 apply 前的 `-dsh-review.md`。
 
 ## 术语
 
@@ -52,12 +52,12 @@ DSH 的分工正好是这两层：**成员关系**是父日志里的 durable 目
 | D6 | 子会话在界面上是可寻址会话：面包屑「Session hierarchy / Switch subagent: <label>」、会话面板子代理行一行一条（label 主文本，hover card `completed · continuable` + `Name:`）、树里给每行状态与度量；打开不等于运行（断言 `agents.get(childId)` 仍 undefined） | `apps/web/tests/subagent-conversation.e2e.ts:446-530`、`snapshots/web/subagent-conversation/{tree,ui,sidebar}.expected.md` | **simplified**：mini 只做「侧栏一层嵌套 + 目录行点开 + 只读」；不做面包屑切换器、hover card 度量、fold 隐藏 |
 | D7 | 已结束子会话可被发现、打开或继续读的是父级投影；查询不会激活 Session | `README.zh.md:147`、`:91` | **deferred**：mini 的「继续」需要 durable 目录 + 续聊端点，属 Phase 1.4 / 协议 +1 |
 
-## 分叉（等人裁）
+## 已裁（2026-12-19，人裁；原「分叉」）
 
-- **F1 `parent_tool_call_id` 是否上线**：1.1 只在进程内持有、读面九键不变，并写明「字段形状等 1.2 定」。**推荐：仍不上线**——DSH 的目录行没有这个字段，父子关系用 `parent_session_id` 足够；加到九键里会改协议形状且壳的冻结断言要跟着改。若人裁要「点工具调用滚到子会话」，再单独加一个只读子资源端点。
-- **F2 `turns` 现算**：把 1.1 的「恒 0」改成子日志 `turn/start` 条数。**推荐：改**，否则壳上运行中子会话没有任何进度量；代价是 1.1 的九键判据里 `turns == 0` 那条要一起改成「随日志增长」。
-- **F3 收尾后 `/events` 的后续语义**：收尾即 `stream/end` 并回落 404（**推荐**，与「已结束会话只走 `/history/events`」一致），还是保留 200 并只发 `stream/end`。前者少一条状态机，后者省一次客户端重连。
-- **F4 壳的侧栏嵌套范围**：只嵌一层子行（**推荐**），还是同时把子行从「子代理目录」里也保留一份（重复展示）。DSH 是「树 + 面板行」两处都在，mini 先只做树。
+- **F1 `parent_tool_call_id` 不上线**：父子关系用 `parent_session_id`，九键冻结面不动；「点工具调用滚到子会话」不在本 change。
+- **F2 `turns` 现算**：子日志 `turn/start` 条数，运行中不再恒 `0`；1.1 那条 `turns == 0` 判据随本 change 一起改（已记进 delta 的「活登记」与「会话列表与状态」）。
+- **F3 收尾即 `stream/end`、之后回落 404**：客户端收尾后改用 `/history/events`，不为「读已结束子会话的活流」再留一条状态机。
+- **F4 壳只做侧栏一层嵌套 + 目录行打开**：面包屑切换器、hover card 度量、fold 隐藏都不做。
 
 ## 规格影响
 
