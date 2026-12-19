@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a validated skill directory into a .skill archive."""
+"""Package a validated skill directory into a .zip archive（zip 就是交付格式）。"""
 
 import fnmatch
 import sys
@@ -41,7 +41,7 @@ def package_skill(
 
     destination = Path(output_dir).resolve() if output_dir else Path.cwd()
     destination.mkdir(parents=True, exist_ok=True)
-    archive = destination / f"{root.name}.skill"
+    archive = destination / f"{root.name}.zip"
 
     try:
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_handle:
@@ -61,7 +61,7 @@ def package_skill(
         print(f"ERROR: failed to package skill: {exc}")
         return None
 
-    print(f"OK: packaged skill at {archive}")
+    print(f"OK: packaged skill at {archive}（标准 zip，归档根是技能目录）")
     return archive
 
 
