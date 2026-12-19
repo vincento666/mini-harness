@@ -8,14 +8,23 @@ HTTP 层由构造入参注入，seam ⑤ 的判据因此不跑网络、不需要
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
 
 import httpx
 
-from mini_harness.events.fold import Message
+from mini_harness.attachments import (
+    TEXT_INLINE_MAX_BYTES,
+    TEXT_INLINE_TOTAL_MAX_BYTES,
+    is_image,
+    read_from_root,
+)
+from mini_harness.events.fold import Attachment, Message
 from mini_harness.provider.contract import (
     AssistantTurn,
     Block,
@@ -31,6 +40,8 @@ from mini_harness.provider.contract import (
     ToolSpec,
     Usage,
 )
+from mini_harness.provider.effort import EffortLevel
+from mini_harness.provider.effort import wire as effort_wire
 
 # 决策 15：模型请求的超时是实现常量 120 秒，`minihns run` 没有改变它的开关。
 _TIMEOUT_S = 120.0
@@ -54,17 +65,122 @@ CONTEXT_OVERFLOW_PHRASES: frozenset[str] = frozenset(get_args(ContextOverflowPhr
 _DETAIL_MAX_CHARS = 200
 
 
-def _wire_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
+# 未开视觉时的稳定占位行：同一附件在重放、换模型与 resume 后都得到同一行（provider 规格）。
+VISION_OFF_TEMPLATE = "[附件 {name}（{mime}, {bytes} 字节）：当前模型未开启视觉，未发送]"
+UNREADABLE_TEMPLATE = "[附件 {name}（{mime}, {bytes} 字节）：附件字节不可读，未发送]"
+TEXT_TOO_LARGE_TEMPLATE = "[附件 {name}：文本过大，未内联]"
+TEXT_BLOCK_TEMPLATE = "--- 附件 {name} ---\n{text}\n---"
+
+
+def _placeholder(template: str, attachment: Attachment) -> str:
+    return template.format(name=attachment.name, mime=attachment.mime, bytes=attachment.bytes)
+
+
+def _image_source(attachment: Attachment, fallback_ids: frozenset[str]) -> tuple[str, str]:
+    """这一轮该发哪个字节：在降级集合里且带副本时用副本，否则用原图。"""
+    if (
+        attachment.id in fallback_ids
+        and attachment.fallback_id is not None
+        and attachment.fallback_mime is not None
+    ):
+        return attachment.fallback_id, attachment.fallback_mime
+    return attachment.id, attachment.mime
+
+
+def _data_url(
+    attachment_id: str,
+    mime: str,
+    *,
+    attachment_root: Path | None,
+    cache: dict[tuple[str, str], str],
+) -> str | None:
+    """data URL 只构造一次：缓存键是内容寻址的附件 id 加 mime，历史重发直接复用。
+
+    字节仍每轮按内容寻址读一次（读不到只换占位原因，不让整轮失败）；日志里永远只有定位符。
+    """
+    key = (attachment_id, mime)
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    data = read_from_root(attachment_root, attachment_id)
+    if data is None:
+        return None
+    encoded = base64.b64encode(data).decode("ascii")
+    url = f"data:{mime};base64,{encoded}"
+    cache[key] = url
+    return url
+
+
+def _user_content(
+    message: Message,
+    *,
+    vision: bool,
+    attachment_root: Path | None,
+    fallback_ids: frozenset[str],
+    cache: dict[tuple[str, str], str],
+) -> str | list[dict[str, Any]]:
+    """一条带附件的 user 消息的 `content`：开启视觉且是图片时是 parts 数组，否则是字符串。"""
+    text_parts: list[str] = []
+    if message.content:
+        text_parts.append(message.content)
+    images: list[dict[str, Any]] = []
+    inline_budget = TEXT_INLINE_TOTAL_MAX_BYTES
+    for attachment in message.attachments:
+        if is_image(attachment.mime):
+            if not vision:
+                text_parts.append(_placeholder(VISION_OFF_TEMPLATE, attachment))
+                continue
+            attachment_id, mime = _image_source(attachment, fallback_ids)
+            url = _data_url(attachment_id, mime, attachment_root=attachment_root, cache=cache)
+            if url is None:
+                text_parts.append(_placeholder(UNREADABLE_TEMPLATE, attachment))
+                continue
+            images.append({"type": "image_url", "image_url": {"url": url}})
+            continue
+        data = read_from_root(attachment_root, attachment.id)
+        if data is None:
+            text_parts.append(_placeholder(UNREADABLE_TEMPLATE, attachment))
+            continue
+        if attachment.bytes > TEXT_INLINE_MAX_BYTES or attachment.bytes > inline_budget:
+            text_parts.append(_placeholder(TEXT_TOO_LARGE_TEMPLATE, attachment))
+            continue
+        try:
+            decoded = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text_parts.append(_placeholder(UNREADABLE_TEMPLATE, attachment))
+            continue
+        inline_budget -= len(data)
+        text_parts.append(TEXT_BLOCK_TEMPLATE.format(name=attachment.name, text=decoded))
+    text = "\n\n".join(text_parts)
+    if not images:
+        return text
+    parts: list[dict[str, Any]] = []
+    if text:
+        parts.append({"type": "text", "text": text})
+    parts.extend(images)
+    return parts
+
+
+def _wire_messages(
+    messages: Sequence[Message],
+    *,
+    vision: bool = False,
+    attachment_root: Path | None = None,
+    fallback_ids: frozenset[str] = frozenset(),
+    cache: dict[tuple[str, str], str] | None = None,
+) -> list[dict[str, Any]]:
     """内核的消息形状 → chat completions 的消息形状（`arguments` 在协议里是 JSON 字符串）。
 
     assistant 有 blocks 时按块回传：reasoning 进 `reasoning_content`，text 进 content，
     tool-call 仍走 OpenAI 的 tool_calls 形状；旧消息没有 blocks 时保持原行为。
+    带附件的 user 消息由 `_user_content` 决定是字符串还是 content parts。
     """
+    urls: dict[tuple[str, str], str] = {} if cache is None else cache
     wire: list[dict[str, Any]] = []
     for message in messages:
         reasoning = ""
         tool_calls = message.tool_calls
-        content = message.content
+        content: str | list[dict[str, Any]] = message.content
         if message.blocks:
             reasoning = "".join(
                 str(block.get("text", ""))
@@ -85,6 +201,14 @@ def _wire_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
                 for block in message.blocks
                 if block.get("type") == "tool-call"
             ]
+        if message.attachments and message.role == "user" and not message.blocks:
+            content = _user_content(
+                message,
+                vision=vision,
+                attachment_root=attachment_root,
+                fallback_ids=fallback_ids,
+                cache=urls,
+            )
         entry: dict[str, Any] = {"role": message.role, "content": content}
         if reasoning:
             entry["reasoning_content"] = reasoning
@@ -141,6 +265,59 @@ def validate_base_url(value: str) -> str | None:
     if parts.hostname is None:
         return f"--base-url {value!r} 没有主机名"
     return None
+
+
+MODELS_TIMEOUT_SECONDS = 5.0
+
+
+@dataclass(frozen=True)
+class ModelList:
+    """端点 `/models` 回的真实模型名（去重、保序）。"""
+
+    models: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ModelListFailure:
+    """拉列表失败：`detail` 只写原因，MUST NOT 带密钥或完整响应体。"""
+
+    detail: str
+
+
+async def fetch_models(
+    *, base_url: str, api_key: str, proxy: str | None
+) -> ModelList | ModelListFailure:
+    """用端点自己的 `/models` 拉可用模型；失败是结果不是异常（不变量 B）。
+
+    `trust_env=False`：环境变量里的 `HTTP_PROXY` 对 harness 始终无效，出口只认显式代理。
+    """
+    headers = {"Authorization": f"Bearer {api_key}"}
+    try:
+        async with httpx.AsyncClient(
+            timeout=MODELS_TIMEOUT_SECONDS, proxy=proxy, trust_env=False
+        ) as client:
+            response = await client.get(f"{base_url}/models", headers=headers)
+    except httpx.HTTPError as error:
+        return ModelListFailure(f"模型列表拉取失败：{type(error).__name__}")
+    if response.status_code != 200:
+        return ModelListFailure(f"模型列表拉取失败：HTTP {response.status_code}")
+    try:
+        payload: Any = response.json()
+    except ValueError:
+        return ModelListFailure("模型列表拉取失败：响应不是 JSON")
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        return ModelListFailure("模型列表拉取失败：响应缺少 data 数组")
+    names = tuple(
+        dict.fromkeys(
+            item["id"]
+            for item in data
+            if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"] != ""
+        )
+    )
+    if not names:
+        return ModelListFailure("模型列表拉取失败：端点没有返回任何模型")
+    return ModelList(names)
 
 
 def validate_proxy(value: str) -> str | None:
@@ -212,6 +389,61 @@ def _failure_detail(response: httpx.Response) -> str:
     if not summary:
         return prefix
     return f"{prefix}：{summary[: _DETAIL_MAX_CHARS - len(prefix) - 1]}"
+
+
+# provider 明确拒绝图片时的措辞：415 一律算，400 还要正文里有这些线索之一。
+# `stream_options` 的 400 回退在流式路径里排在降级之后，所以这里把它排除掉，别把
+# 「不认这个参数」误判成「不认这个图片格式」。
+_IMAGE_REJECTION_PHRASES = (
+    "unsupported image",
+    "invalid image",
+    "image too large",
+    "image format",
+    "image type",
+    "image_url",
+)
+
+UNSUPPORTED_IMAGE_DETAIL = "模型不支持该图片格式"
+
+
+def _rejection_sentence(response: httpx.Response) -> str:
+    try:
+        payload: Any = response.json()
+    except ValueError:
+        payload = None
+    return " ".join((_error_sentence(payload) or response.text).split()).lower()
+
+
+def _rejects_image(response: httpx.Response) -> bool:
+    """这次失败是不是「模型不接受这个图片 mime」：415，或带图片线索的 400。"""
+    if response.status_code == 415:
+        return True
+    if response.status_code != 400:
+        return False
+    sentence = _rejection_sentence(response)
+    if "stream" in sentence and "option" in sentence:
+        return False
+    return "unsupported" in sentence or any(
+        phrase in sentence for phrase in _IMAGE_REJECTION_PHRASES
+    )
+
+
+def _unsupported_image_failure(
+    response: httpx.Response,
+    *,
+    degraded: bool,
+    attempts: Sequence[ProviderAttempt],
+) -> ProviderFailure:
+    """模型始终不接受图片：说得出来、看得出来，不静默删图。
+
+    有副本时 `degraded` 为真（已经换过副本仍被拒）；没有副本时明说没有兜底。
+    """
+    suffix = "（已自动降级一次仍失败）" if degraded else "（没有可用的降级副本）"
+    return ProviderFailure(
+        code="PROVIDER_HTTP_STATUS",
+        detail=f"{UNSUPPORTED_IMAGE_DETAIL}{suffix}：{_failure_detail(response)}",
+        attempts=attempts,
+    )
 
 
 def _reports_context_overflow(response: httpx.Response) -> bool:
@@ -389,20 +621,86 @@ class OpenAICompatProvider:
         base_url: str,
         model: str,
         api_key: str | None,
-        reasoning_effort: str = "high",
+        reasoning_effort: EffortLevel | None = "high",
+        provider_name: str = "openai",
         transport: httpx.AsyncBaseTransport | None = None,
         proxy: str | None = None,
         timeout_s: float = _TIMEOUT_S,
+        vision: bool = False,
+        attachment_root: Path | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._model = model
         self._api_key = api_key
-        self._reasoning_effort = reasoning_effort
+        # 强度按 provider 形态落到请求体：不支持的档位在这里就是空字典（一个字段都不发）。
+        self._effort_body = effort_wire(provider_name, model, reasoning_effort)
         self._transport = transport
         # 显式代理只吃一个 URL（design D1）：不做环境解析，所以 `NO_PROXY=[::1]` 那个坑不会回来。
         # 给了 `transport`（测试注入）就以它为准，代理不参与。
         self._proxy = proxy
         self._timeout_s = timeout_s
+        # 该轮的视觉能力与附件存储根：决定图片进 parts 还是占位行（provider 规格）。
+        self._vision = vision
+        self._attachment_root = attachment_root
+        # data URL 会话内只编码一次：键是内容寻址的 (附件 id, mime)。
+        self._data_urls: dict[tuple[str, str], str] = {}
+        # 已经被模型拒绝过原格式的附件 id：后续轮次第一次请求就用降级副本。
+        self._degraded: set[str] = set()
+
+    def _body(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+        fallback_ids: frozenset[str],
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "model": self._model,
+            "messages": _wire_messages(
+                messages,
+                vision=self._vision,
+                attachment_root=self._attachment_root,
+                fallback_ids=fallback_ids,
+                cache=self._data_urls,
+            ),
+            "tools": _wire_tools(tools),
+            # 决策 23：显式要求允许一轮多个调用，不指望模型的心情。
+            "parallel_tool_calls": True,
+        }
+        if self._effort_body:
+            body.update(self._effort_body)
+        if "openrouter.ai" in self._base_url:
+            # OpenRouter 只在显式请求时回 `usage.cost`；这是可对账的 provider 账单口径。
+            body["usage"] = {"include": True}
+        return body
+
+    def _bodies(
+        self, messages: Sequence[Message], tools: Sequence[ToolSpec]
+    ) -> tuple[dict[str, Any], Callable[[], dict[str, Any]] | None, frozenset[str], bool]:
+        """本次调用的请求体：初始体、降级体的惰性构造器、降级涉及哪些 id、有没有图片。
+
+        初始体已经对「上一轮被拒过的附件」用副本；降级体把所有带副本的附件都换成副本，
+        供同一次调用内在 415 / 400-unsupported 之后重发一次。降级体只在真被拒时才构造：
+        没被拒时连副本的 base64 都不该做。
+        """
+        images = [
+            attachment
+            for message in messages
+            if message.role == "user"
+            for attachment in message.attachments
+            if is_image(attachment.mime)
+        ]
+        available = frozenset(
+            attachment.id
+            for attachment in images
+            if attachment.fallback_id is not None and attachment.fallback_mime is not None
+        )
+        if not self._vision:
+            return self._body(messages, tools, frozenset()), None, available, bool(images)
+        initial = available & self._degraded
+        remaining = available - initial
+        body = self._body(messages, tools, initial)
+        fallback = (lambda: self._body(messages, tools, available)) if remaining else None
+        return body, fallback, available, bool(images)
 
     async def generate(
         self,
@@ -419,18 +717,8 @@ class OpenAICompatProvider:
         headers: dict[str, str] = {}
         if self._api_key:
             headers["authorization"] = f"Bearer {self._api_key}"
-        body = {
-            "model": self._model,
-            "messages": _wire_messages(messages),
-            "tools": _wire_tools(tools),
-            # 决策 23：显式要求允许一轮多个调用，不指望模型的心情。
-            "parallel_tool_calls": True,
-        }
-        if self._reasoning_effort != "off":
-            body["reasoning_effort"] = self._reasoning_effort
-        if "openrouter.ai" in self._base_url:
-            # OpenRouter 只在显式请求时回 `usage.cost`；这是可对账的 provider 账单口径。
-            body["usage"] = {"include": True}
+        body, fallback_factory, image_ids, has_images = self._bodies(messages, tools)
+        already_degraded = fallback_factory is None and bool(image_ids & self._degraded)
         attempts: list[ProviderAttempt] = []
 
         # trust_env=False：不继承 HTTP_PROXY / NO_PROXY / netrc。
@@ -455,11 +743,37 @@ class OpenAICompatProvider:
                     on_delta,
                     on_reasoning,
                     on_tool_delta,
+                    fallback_body=fallback_factory,
+                    degrade_ids=image_ids,
+                    already_degraded=already_degraded,
+                    image_present=has_images,
                 )
             first = await _post(client, self._base_url, body, headers, attempts)
             if isinstance(first, ProviderFailure):
                 return first
             response = first
+            active = body
+            if has_images and fallback_factory is not None and _rejects_image(response):
+                # 模型不认这个图片格式：同一次调用内换副本重发一次，不占重试额度。
+                if signal.is_set():
+                    return ProviderFailure(
+                        code="PROVIDER_ABORTED",
+                        detail="取消信号已置位，降级请求未发出",
+                        attempts=attempts,
+                    )
+                self._degraded.update(image_ids)
+                active = fallback_factory()
+                downgraded = await _post(client, self._base_url, active, headers, attempts)
+                if isinstance(downgraded, ProviderFailure):
+                    return downgraded
+                if _rejects_image(downgraded):
+                    return _unsupported_image_failure(downgraded, degraded=True, attempts=attempts)
+                response = downgraded
+                already_degraded = True
+            elif has_images and _rejects_image(response):
+                return _unsupported_image_failure(
+                    response, degraded=already_degraded, attempts=attempts
+                )
             if _retryable(response.status_code):
                 attempts.append(ProviderAttempt(attempt=1, status=response.status_code))
                 if signal.is_set():
@@ -469,7 +783,7 @@ class OpenAICompatProvider:
                         detail="取消信号已置位，重试未发出",
                         attempts=attempts,
                     )
-                second = await _post(client, self._base_url, body, headers, attempts)
+                second = await _post(client, self._base_url, active, headers, attempts)
                 if isinstance(second, ProviderFailure):
                     return second
                 response = second
@@ -498,8 +812,17 @@ class OpenAICompatProvider:
         on_tool_delta: ToolDeltaSink | None = None,
         *,
         include_usage: bool = True,
+        fallback_body: Callable[[], dict[str, Any]] | None = None,
+        degrade_ids: frozenset[str] = frozenset(),
+        already_degraded: bool = False,
+        image_present: bool = False,
     ) -> AssistantTurn | ProviderFailure:
-        """流式正文：增量只交给 sink；最终 `AssistantTurn.content` 是拼接结果。"""
+        """流式正文：增量只交给 sink；最终 `AssistantTurn.content` 是拼接结果。
+
+        图片被拒（415 / 400-unsupported）时先换降级副本重发一次，再考虑 `stream_options`
+        的回退——两者的 400 措辞可能撞车，顺序写死在这里（`_rejects_image` 也会排除
+        `stream_options` 那一类）。
+        """
         stream_body = {**body, "stream": True}
         if include_usage:
             stream_body["stream_options"] = {"include_usage": True}
@@ -507,10 +830,36 @@ class OpenAICompatProvider:
             async with client.stream(
                 "POST", f"{self._base_url}/chat/completions", json=stream_body, headers=headers
             ) as response:
+                if response.status_code >= 400:
+                    await response.aread()
+                    if image_present and _rejects_image(response):
+                        if fallback_body is None:
+                            return _unsupported_image_failure(
+                                response, degraded=already_degraded, attempts=attempts
+                            )
+                        if signal.is_set():
+                            return ProviderFailure(
+                                code="PROVIDER_ABORTED",
+                                detail="取消信号已置位，降级请求未发出",
+                                attempts=attempts,
+                            )
+                        self._degraded.update(degrade_ids)
+                        return await self._stream_generate(
+                            client,
+                            fallback_body(),
+                            headers,
+                            attempts,
+                            signal,
+                            on_delta,
+                            on_reasoning,
+                            on_tool_delta,
+                            include_usage=include_usage,
+                            already_degraded=True,
+                            image_present=image_present,
+                        )
                 if response.status_code == 400 and include_usage:
                     # 兼容端点可能不认 `stream_options`：丢掉它再试一次；这不是 provider 重试，
                     # 不写 `model/retry`，也不改变 usage 可缺的语义。
-                    await response.aread()
                     if signal.is_set():
                         return ProviderFailure(
                             code="PROVIDER_ABORTED",
@@ -527,9 +876,12 @@ class OpenAICompatProvider:
                         on_reasoning,
                         on_tool_delta,
                         include_usage=False,
+                        fallback_body=fallback_body,
+                        degrade_ids=degrade_ids,
+                        already_degraded=already_degraded,
+                        image_present=image_present,
                     )
                 if response.status_code >= 400:
-                    await response.aread()
                     if _retryable(response.status_code) and not attempts:
                         if signal.is_set():
                             return ProviderFailure(
@@ -547,6 +899,10 @@ class OpenAICompatProvider:
                             on_reasoning,
                             on_tool_delta,
                             include_usage=include_usage,
+                            fallback_body=fallback_body,
+                            degrade_ids=degrade_ids,
+                            already_degraded=already_degraded,
+                            image_present=image_present,
                         )
                     failure = _status_failure(response, attempts)
                     assert failure is not None

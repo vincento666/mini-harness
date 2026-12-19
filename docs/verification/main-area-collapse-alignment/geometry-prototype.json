@@ -1,0 +1,51 @@
+{
+  "collapsed": {
+    "width": 12,
+    "height": 12,
+    "color": "rgb(173, 178, 184)",
+    "angle": 0,
+    "gap": 8,
+    "titleLeft": 453,
+    "headLeft": 453,
+    "markCount": 0,
+    "assistantIconCount": 0,
+    "assistantHeadLeft": 453,
+    "assistantLeft": 453,
+    "messageMetaText": "mini-harness· 14:32"
+  },
+  "hover": {
+    "width": 12,
+    "height": 12,
+    "color": "rgb(249, 250, 251)",
+    "angle": 0,
+    "gap": 8,
+    "titleLeft": 453,
+    "headLeft": 453,
+    "markCount": 0,
+    "assistantIconCount": 0,
+    "assistantHeadLeft": 453,
+    "assistantLeft": 453,
+    "messageMetaText": "mini-harness· 14:32"
+  },
+  "expanded": {
+    "width": 12,
+    "height": 12,
+    "color": "rgb(249, 250, 251)",
+    "angle": 90,
+    "gap": 8,
+    "titleLeft": 453,
+    "headLeft": 453,
+    "markCount": 0,
+    "assistantIconCount": 0,
+    "assistantHeadLeft": 453,
+    "assistantLeft": 453,
+    "messageMetaText": "mini-harness· 14:32"
+  },
+  "stopped": {
+    "text": "已停止",
+    "buttons": 0,
+    "chevrons": 0,
+    "titleLeft": 453,
+    "headLeft": 453
+  }
+}

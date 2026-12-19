@@ -1,0 +1,10 @@
+{
+  "viewport": {
+    "width": 720,
+    "height": 900
+  },
+  "scrollWidth": 706,
+  "clientWidth": 705,
+  "headerButtons": 3,
+  "startDialog": 0
+}

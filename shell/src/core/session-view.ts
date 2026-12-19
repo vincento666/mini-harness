@@ -46,6 +46,8 @@ export interface ModelSelection {
   window: number | null;
   reserve: number | null;
   fixture: string | null;
+  /** 该轮实际生效的思考强度；旧日志没有这个键时是 null（按未知处理，不猜）。 */
+  reasoning_effort: string | null;
 }
 
 /**
@@ -68,6 +70,7 @@ export function currentSelection(records: readonly EventRecord[]): ModelSelectio
       window: whole(record.payload.window),
       reserve: whole(record.payload.reserve),
       fixture: text(record.payload.fixture),
+      reasoning_effort: text(record.payload.reasoning_effort),
     };
   }
   const start = records.find((item) => item.type === "session/start") ?? null;
@@ -82,6 +85,7 @@ export function currentSelection(records: readonly EventRecord[]): ModelSelectio
     window: whole(payload.window),
     reserve: whole(payload.reserve),
     fixture: null,
+    reasoning_effort: text(payload.reasoning_effort),
   };
 }
 
