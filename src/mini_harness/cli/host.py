@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import contextlib
 import hmac
+import io
 import json
 import os
 import re
@@ -81,6 +82,7 @@ from mini_harness.session.host import (
     submit_message,
     visible_skills,
 )
+from mini_harness.skill_package import read_skill_name
 from mini_harness.skills import (
     KEBAB_CASE,
     Skill,
@@ -292,40 +294,53 @@ class _ImportRejected(Exception):
     """技能包不合法：只描述为什么，不带包内绝对路径（可能含用户目录）。"""
 
 
-def _archive_files(archive: Path) -> tuple[str, dict[Path, bytes]]:
+def _archive_files(data: bytes) -> tuple[str | None, dict[Path, bytes]]:
     """校验一个技能包并返回 (技能名, 相对路径 → 字节)。
 
-    只接受「一个 kebab-case 顶层目录 + 里面至少有 SKILL.md」的形状；绝对路径、`..`、
-    符号链接、超限的体量一律拒绝——包是从外部来的，落盘前必须先把形状钉死。
+    只认两种形状：单个 kebab-case 顶层目录（名字即技能名），或根级直接给 `SKILL.md`
+    （技能名取自 frontmatter，落盘时自动补一层目录）。绝对路径、`..`、空段、符号链接、
+    超限的体量一律拒绝——包是从外部来的，落盘前必须先把形状钉死。
     """
-    with zipfile.ZipFile(archive) as bundle:
-        members = [info for info in bundle.infolist() if not info.is_dir()]
-        if not members:
-            raise _ImportRejected("压缩包是空的")
-        if len(members) > SKILL_IMPORT_MAX_FILES:
-            raise _ImportRejected(f"压缩包文件数超过 {SKILL_IMPORT_MAX_FILES}")
-        tops: set[str] = set()
+    try:
+        bundle = zipfile.ZipFile(io.BytesIO(data))
+    except (zipfile.BadZipFile, OSError) as error:
+        raise _ImportRejected("这不是有效的 zip 压缩包；请用标准 zip 重新打包后再导入。") from error
+    with bundle:
+        infos = [info for info in bundle.infolist() if not info.is_dir()]
+        if not infos:
+            raise _ImportRejected("压缩包是空的；请把技能目录打进去后重试。")
+        if len(infos) > SKILL_IMPORT_MAX_FILES:
+            raise _ImportRejected(f"压缩包文件数超过 {SKILL_IMPORT_MAX_FILES}；请精简后重试。")
+        paths: list[tuple[PurePosixPath, zipfile.ZipInfo]] = []
+        for info in infos:
+            pure = PurePosixPath(info.filename)
+            if pure.is_absolute() or ".." in pure.parts or "" in pure.parts:
+                raise _ImportRejected("包内路径不安全；请在技能目录里重新打包后再导入。")
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                raise _ImportRejected("包里不能有符号链接；请改成普通文件后重新打包。")
+            paths.append((pure, info))
+        root_shape = PurePosixPath("SKILL.md") in {pure for pure, _info in paths}
+        tops = {pure.parts[0] for pure, _info in paths if len(pure.parts) >= 2}
+        if root_shape:
+            name: str | None = None
+            offset = 0
+        else:
+            if len(tops) != 1:
+                raise _ImportRejected("压缩包必须只有一个顶层技能目录；请重新打包。")
+            name = next(iter(tops))
+            if KEBAB_CASE.fullmatch(name) is None:
+                raise _ImportRejected(
+                    "顶层目录名必须是 kebab-case（小写字母、数字与连字符）；请改名后重新打包。"
+                )
+            offset = 1
         files: dict[Path, bytes] = {}
         total = 0
-        for info in members:
-            pure = PurePosixPath(info.filename)
-            if pure.is_absolute() or ".." in pure.parts or len(pure.parts) < 2:
-                raise _ImportRejected(f"包内路径不安全或不在技能目录里：{info.filename}")
-            if (info.external_attr >> 16) & 0o170000 == 0o120000:
-                raise _ImportRejected(f"包里不能有符号链接：{info.filename}")
-            tops.add(pure.parts[0])
-            data = bundle.read(info)
-            total += len(data)
+        for pure, info in paths:
+            payload = bundle.read(info)
+            total += len(payload)
             if total > SKILL_IMPORT_MAX_UNCOMPRESSED:
-                raise _ImportRejected("解压后体积超过 4 MiB")
-            files[Path(*pure.parts[1:])] = data
-    if len(tops) != 1:
-        raise _ImportRejected("压缩包必须只有一个顶层技能目录")
-    name = next(iter(tops))
-    if KEBAB_CASE.fullmatch(name) is None:
-        raise _ImportRejected(f"技能目录名不是 kebab-case：{name}")
-    if Path("SKILL.md") not in files:
-        raise _ImportRejected(f"压缩包里没有 {name}/SKILL.md")
+                raise _ImportRejected("解压后体积超过 4 MiB；请精简包里的文件后重试。")
+            files[Path(*pure.parts[offset:])] = payload
     return name, files
 
 
@@ -841,30 +856,48 @@ class HostServer:
         return web.json_response({"skill": self._skill_entry(skill, toggles)})
 
     async def _import_skill(self, request: web.Request) -> web.Response:
-        """按路径导入一个 `.skill` / `.zip` 包到用户级目录（不覆盖同名）。"""
+        """导入一个技能包（裸字节）：按 zip 结构识别（不看扩展名），落在用户级。"""
+        payload = bytearray()
+        async for chunk in request.content.iter_chunked(64 * 1024):
+            payload.extend(chunk)
+            if len(payload) > SKILL_IMPORT_MAX_BYTES:
+                return _error(
+                    413,
+                    "SKILL_TOO_LARGE",
+                    "技能包超过 8 MiB；请删掉不必要的大文件后重新打包。",
+                )
+        if not payload:
+            return _error(400, "INVALID_ARGUMENT", "没有收到技能包；请重新选择文件后再导入。")
         try:
-            body = await request.json()
-        except (ValueError, TypeError, web.HTTPBadRequest):
-            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
-        if not isinstance(body, dict) or not isinstance(body.get("path"), str):
-            return _error(400, "INVALID_ARGUMENT", "请求体需要字符串字段 path")
-        archive = Path(body["path"]).expanduser()
-        if not archive.is_file() or archive.suffix.lower() != ".zip":
-            return _error(400, "INVALID_ARGUMENT", f"不是 .zip 文件：{archive}")
-        if archive.stat().st_size > SKILL_IMPORT_MAX_BYTES:
-            return _error(400, "INVALID_ARGUMENT", "压缩包超过 8 MiB")
-        try:
-            name, files = _archive_files(archive)
+            name, files = _archive_files(bytes(payload))
         except _ImportRejected as error:
             return _error(400, "INVALID_ARGUMENT", str(error))
-        target = home_dir(os.environ) / "skills" / name
+        skill_md = files.get(Path("SKILL.md"))
+        if skill_md is None:
+            return _error(
+                400,
+                "INVALID_ARGUMENT",
+                "技能包里缺少 SKILL.md；请把 SKILL.md 放在技能目录的第一层。",
+            )
+        try:
+            text = skill_md.decode("utf-8")
+        except UnicodeDecodeError:
+            return _error(
+                400, "INVALID_ARGUMENT", "SKILL.md 不是 UTF-8 文本；请另存为 UTF-8 后重新打包。"
+            )
+        resolved = name if name is not None else read_skill_name(text)
+        if resolved is None:
+            return _error(
+                400, "INVALID_ARGUMENT", "压缩包里没有可用的技能名；请在 frontmatter 补 name。"
+            )
+        target = home_dir(os.environ) / "skills" / resolved
         if target.exists():
-            return _error(409, "SKILL_EXISTS", f"已存在同名技能：{name}")
+            return _error(409, "SKILL_EXISTS", f"已存在同名技能：{resolved}")
         for relative, data in files.items():
             destination = target / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(data)
-        skill = self._find_skill(name)
+        skill = self._find_skill(resolved)
         if skill is None:
             # 包里的 SKILL.md 过不了发现，就把刚写的目录撤掉，不留半成品。
             shutil.rmtree(target, ignore_errors=True)

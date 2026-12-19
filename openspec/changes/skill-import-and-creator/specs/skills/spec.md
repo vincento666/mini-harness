@@ -1,5 +1,19 @@
 ## ADDED Requirements
 
+### Requirement: 技能包结构校验
+
+系统 SHALL 在导入前校验包形状：包内必须存在 `SKILL.md`。压缩包 SHALL 支持两种形态：单顶层技能目录（所有成员在同一目录下，目录名等于 frontmatter `name`），或根级 `SKILL.md`（由 `name` 自动补出同名目录，其余条目原样放进该目录）。空包、路径含绝对路径或 `..` 或空段、含符号链接、超过 200 个文件或解压后超过 4 MiB 的包 SHALL 被拒绝。
+
+#### Scenario: 缺 SKILL.md
+
+- **WHEN** 导入一个只有 `notes.txt` 的压缩包
+- **THEN** 导入被拒绝，提示「缺少 SKILL.md」并说明应把 `SKILL.md` 放在技能目录第一层
+
+#### Scenario: 根级 SKILL.md 自动包一层
+
+- **WHEN** 压缩包根级直接是 `SKILL.md` 与 `scripts/run.py`，frontmatter 的 `name` 是 `demo`
+- **THEN** 落盘结果是 `<目标>/demo/SKILL.md` 与 `<目标>/demo/scripts/run.py`
+
 ### Requirement: 技能包 frontmatter 与命名校验
 
 `SKILL.md` SHALL 在文件第一行以 `---` 开始、以 `---` 结束，内容 SHALL 能被 `key: value` 子集解析。`name` SHALL 非空、匹配 kebab-case、长度不超过 64；`description` SHALL 非空、不超过 1024 字符、不含尖括号。frontmatter 允许的键 SHALL 是 `name`、`description`、`license`、`allowed-tools`、`metadata`、`compatibility`、`user-invocable`、`disable-model-invocation`；出现其它键 SHALL 被拒绝。
@@ -37,6 +51,25 @@
 
 - **WHEN** `_meta.json` 的 `version` 是 `v1`
 - **THEN** 导入被拒绝，提示改成 `1.0.0` 这种语义化版本
+
+### Requirement: 技能包导入按 ZIP 结构识别
+
+导入 SHALL 用 `zipfile` 解析请求体、以压缩包结构是否可打开判定是不是 zip，MUST NOT 依据文件扩展名决定收不收。`.zip` 与 `.skill` SHALL 走同一条路径；不能按 zip 打开的字节 SHALL 被拒绝。单次上传体积 SHALL 不超过 8 MiB。
+
+#### Scenario: .skill 兼容别名
+
+- **WHEN** 把一个合法 zip 改名为 `demo.skill` 后导入
+- **THEN** 导入成功，落位与 `.zip` 相同
+
+#### Scenario: 扩展名说谎
+
+- **WHEN** 一个 `.zip` 文件里实际是纯文本
+- **THEN** 导入被拒绝，提示重新打包成 zip
+
+#### Scenario: 超限
+
+- **WHEN** 上传超过 8 MiB 的压缩包
+- **THEN** 返回 413，提示删掉不必要的大文件后重试
 
 ### Requirement: 内置 skill-creator 的交付物
 
