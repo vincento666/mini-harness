@@ -324,6 +324,27 @@ async def test_a_broken_child_log_does_not_fail_the_delegation(tmp_path: Path) -
     assert (broken["subagent"]["turns"], broken["subagent"]["steps"]) == (-1, -1)
 
 
+async def test_a_successful_delegation_speaks_in_fixed_segments(tmp_path: Path) -> None:
+    """2.1 S5：成功时 `content` 第一行是摘要、第二段是最终文本，且没有诊断段。"""
+    entries = [
+        tool_call_entry("subagent", "c1", task="读 a.md 并总结"),
+        {"content": "子会话的最终答案", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    log, _ = await _run(tmp_path, entries)
+
+    content = next(
+        record.payload["content"] for record in read_events(log) if record.type == "tool/result"
+    )
+    child_id = _child_paths(tmp_path)[0].stem
+    assert str(content).splitlines() == [
+        f"子会话 {child_id} 结束（MODEL_COMPLETED）",
+        "子会话最后的文本：",
+        "子会话的最终答案",
+    ]
+
+
 async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Path) -> None:
     """派发成功即通知宿主：回调时子日志还是空的，父子字段与档位边界都取自子 settings。"""
     observed: list[dict[str, object]] = []
@@ -356,7 +377,8 @@ async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Pa
     assert outcome.stop_reason == "MODEL_COMPLETED"
     # 父轮结果不变：登记只是通知（ADR-0071）。
     result = next(record for record in read_events(log.path) if record.type == "tool/result")
-    assert (result.payload["outcome"], result.payload["content"]) == ("OK", "子完成")
+    assert result.payload["outcome"] == "OK"
+    assert str(result.payload["content"]).endswith("子完成")
     assert len(observed) == 1
     started = observed[0]
     assert started["session_id"] == _child_paths(tmp_path)[0].stem
@@ -393,7 +415,8 @@ async def test_a_raising_child_started_callback_does_not_block_spawn(tmp_path: P
     assert outcome.stop_reason == "MODEL_COMPLETED"
     assert called == [_child_paths(tmp_path)[0].stem]
     result = next(record for record in read_events(log.path) if record.type == "tool/result")
-    assert (result.payload["outcome"], result.payload["content"]) == ("OK", "子完成")
+    assert result.payload["outcome"] == "OK"
+    assert str(result.payload["content"]).endswith("子完成")
     assert len(_child_paths(tmp_path)) == 1
 
 
@@ -588,7 +611,7 @@ async def test_subagent_result_is_the_final_text_not_the_child_log(tmp_path: Pat
     log_path, _ = await _run(tmp_path, entries)
 
     result = next(record for record in read_events(log_path) if record.type == "tool/result")
-    assert result.payload["content"] == "子会话的结论：内容两个字"
+    assert result.payload["content"].endswith("子会话最后的文本：\n子会话的结论：内容两个字")
     assert "session/start" not in str(result.payload["content"])
     assert "tool_call_id" not in str(result.payload["content"])
 
@@ -782,9 +805,10 @@ async def test_two_subagents_run_in_parallel(tmp_path: Path) -> None:
     assert abs(starts["子任务甲"] - starts["子任务乙"]) < 0.1
     assert elapsed < 1.0
     results = [record.payload for record in read_events(log_path) if record.type == "tool/result"]
-    assert [(result["tool_call_id"], result["content"]) for result in results] == [
-        ("c1", "子任务甲做完了"),
-        ("c2", "子任务乙做完了"),
+    assert [result["tool_call_id"] for result in results] == ["c1", "c2"]
+    assert [str(result["content"]).splitlines()[-1] for result in results] == [
+        "子任务甲做完了",
+        "子任务乙做完了",
     ]
 
 
@@ -865,7 +889,7 @@ async def test_a_completed_child_result_survives_parent_cancel(tmp_path: Path) -
         if record.type == "tool/result"
     }
     assert results["c1"]["outcome"] == "OK"
-    assert results["c1"]["content"] == "快任务完成"
+    assert str(results["c1"]["content"]).endswith("快任务完成")
     assert results["c2"]["outcome"] == "TOOL_CANCELLED"
 
 
@@ -899,8 +923,8 @@ async def test_a_child_without_final_text_still_returns_a_result(tmp_path: Path)
 
     assert outcome.stop_reason == "MODEL_COMPLETED"
     result = next(record for record in read_events(log.path) if record.type == "tool/result")
-    assert "没有最终文本" in result.payload["content"]
-    assert "MAX_STEPS" in result.payload["content"]
+    assert result.payload["content"].splitlines()[1:] == ["它没有留下收尾文本。"]
+    assert "MAX_STEPS" in str(result.payload["content"])
 
 
 async def test_the_tool_needs_a_session_runtime(tmp_path: Path) -> None:
@@ -1364,7 +1388,7 @@ async def test_a_fake_policy_changes_the_delegation_result(tmp_path: Path) -> No
     assert outcome.stop_reason == "MODEL_COMPLETED"
     result = next(record for record in read_events(log_path) if record.type == "tool/result")
     assert result.payload["outcome"] == "OK"
-    assert result.payload["content"] == "哨兵结论"
+    assert result.payload["content"].endswith("子会话最后的文本：\n哨兵结论")
     assert _child_paths(tmp_path) == []
 
 
@@ -1397,5 +1421,5 @@ async def test_a_fake_ok_without_text_keeps_the_stop_reason(tmp_path: Path) -> N
 
     result = next(record for record in read_events(log_path) if record.type == "tool/result")
     assert result.payload["outcome"] == "OK"
-    assert "MAX_STEPS" in result.payload["content"]
-    assert "没有最终文本" in result.payload["content"]
+    assert "MAX_STEPS" in str(result.payload["content"])
+    assert "它没有留下收尾文本。" in str(result.payload["content"])

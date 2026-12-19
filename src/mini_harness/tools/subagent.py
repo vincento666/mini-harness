@@ -391,13 +391,17 @@ def _to_tool_result(
 ) -> ToolResult:
     meta = _receipt(outcome, parent_log_path, started_at)
     if outcome.status == "ok":
-        if outcome.final_text:
-            return ToolResult("OK", outcome.final_text, meta=meta)
-        return ToolResult(
-            "OK",
-            f"子会话 {outcome.session_id} 结束（{outcome.stop_reason}），没有最终文本",
-            meta=meta,
+        summary = (
+            f"子会话 {outcome.session_id} 结束（{outcome.stop_reason}）"
+            if outcome.session_id
+            else f"子会话结束（{outcome.stop_reason}）"
         )
+        closing = (
+            f"子会话最后的文本：\n{outcome.final_text}"
+            if outcome.final_text
+            else "它没有留下收尾文本。"
+        )
+        return ToolResult("OK", f"{summary}\n{closing}", meta=meta)
     content = outcome.detail
     if outcome.status in ("denied_by_approval", "denied_by_fence") and outcome.final_text:
         content += f"\n子会话最后的文本：{outcome.final_text}"
