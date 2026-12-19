@@ -1,0 +1,539 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { writeFileSync } from "node:fs";
+
+const WEB_TOKEN = "uat-web-token-0123456789abcdef0123";
+const TOKEN_KEY = "minihns.web.token";
+const OUT = "/tmp/uat-collapse/results.json";
+const results: Record<string, unknown> = {};
+
+const SID_ABORTED = "ababababababababababababababab01";
+const SID_TOOL = "d00d0000000000000000000000000002";
+const SID_COMPACT = "c0c0c0c0c0c0c0c0c0c0c0c0c0c00003";
+const SID_LONG = "10a910a910a910a910a910a910a91004";
+
+test.beforeEach(async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [TOKEN_KEY, WEB_TOKEN] as const,
+  );
+});
+
+async function open(page: Page, sid: string): Promise<void> {
+  await page.goto("/");
+  const item = page.getByTestId(`session-item-${sid}`);
+  await expect(item).toBeVisible({ timeout: 20_000 });
+  await item.click();
+  await expect(page.getByTestId("session-canvas")).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        (await page.getByTestId("turn-group").count()) + (await page.getByTestId("message-row").count()),
+      {
+        timeout: 20_000,
+      },
+    )
+    .toBeGreaterThan(0);
+  await page.waitForTimeout(2500);
+}
+
+async function chevron(scope: Locator, selector = ".collapse-chev") {
+  return scope.evaluate((element, sel) => {
+    const node = element.querySelector<SVGSVGElement>(sel);
+    if (node === null) return null;
+    const box = node.getBoundingClientRect();
+    const target = node.closest("button");
+    const top = node.parentElement as HTMLElement | null;
+    const matrix = getComputedStyle(node).transform;
+    let angle = 0;
+    if (matrix !== "none") {
+      const [a, b] = matrix.replace(/^matrix\(|\)$/g, "").split(",").map(Number);
+      angle = Math.round((Math.atan2(b, a) * 180) / Math.PI);
+    }
+    return {
+      width: Math.round(box.width * 100) / 100,
+      height: Math.round(box.height * 100) / 100,
+      attrStroke: node.getAttribute("stroke-width"),
+      computedStroke: getComputedStyle(node).strokeWidth,
+      color: getComputedStyle(node).color,
+      angle,
+      left: box.left,
+      right: box.right,
+      centerY: box.top + box.height / 2,
+      parentTag: top?.tagName ?? null,
+      button: target === null ? null : target.getAttribute("data-testid") ?? target.className,
+    };
+  }, selector);
+}
+
+async function gapTo(scope: Locator, chevSelector: string, titleSelector: string) {
+  return scope.evaluate(
+    (element, [chev, title]) => {
+      const c = element.querySelector<SVGElement>(chev);
+      const t = element.querySelector<HTMLElement>(title);
+      if (c === null || t === null) return null;
+      const cb = c.getBoundingClientRect();
+      const tb = t.getBoundingClientRect();
+      return {
+        gap: Math.round((cb.left - tb.right) * 100) / 100,
+        chevronCenterY: Math.round((cb.top + cb.height / 2) * 100) / 100,
+        titleCenterY: Math.round((tb.top + tb.height / 2) * 100) / 100,
+        rowRight: element.getBoundingClientRect().right,
+        chevronRight: cb.right,
+      };
+    },
+    [chevSelector, titleSelector] as const,
+  );
+}
+
+async function colors(scope: Locator, surfaceSelector: string, titleSelector: string) {
+  return scope.evaluate(
+    (element, [surfaceSel, titleSel]) => {
+      const surface = element.matches(surfaceSel) ? (element as HTMLElement) : element.querySelector<HTMLElement>(surfaceSel);
+      const title = element.querySelector<HTMLElement>(titleSel);
+      const chev = element.querySelector<SVGElement>(".collapse-chev");
+      if (surface === null || title === null || chev === null) return null;
+      return {
+        title: getComputedStyle(title).color,
+        chevron: getComputedStyle(chev).color,
+        background: getComputedStyle(surface).backgroundColor,
+        underline: getComputedStyle(title).textDecorationLine,
+        outline: getComputedStyle(chev.closest("button") ?? element).outline,
+        focusVisible: (chev.closest("button") as HTMLElement | null)?.matches(":focus-visible") ?? null,
+      };
+    },
+    [surfaceSelector, titleSelector] as const,
+  );
+}
+
+async function focusByTab(page: Page, testid: string): Promise<boolean> {
+  await page.locator("body").click({ position: { x: 2, y: 2 } });
+  for (let index = 0; index < 400; index += 1) {
+    await page.keyboard.press("Tab");
+    const found = await page.evaluate((id) => {
+      const active = document.activeElement;
+      if (active === null) return false;
+      return active.getAttribute("data-testid") === id;
+    }, testid);
+    if (found) return true;
+  }
+  return false;
+}
+
+async function tabTo(
+  page: Page,
+  predicate: (active: Element) => boolean,
+): Promise<boolean> {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  for (let index = 0; index < 800; index += 1) {
+    await page.keyboard.press("Tab");
+    const matched = await page.evaluate((source) => {
+      const active = document.activeElement;
+      if (active === null) return false;
+      const fn = new Function("a", `return (${source})(a);`) as (a: Element) => boolean;
+      return fn(active);
+    }, predicate.toString());
+    if (matched) return true;
+  }
+  return false;
+}
+
+test("T1 已停止：静态行、无按钮箭头、无 hover 与展开", async ({ page }) => {
+  await open(page, SID_ABORTED);
+  const group = page.getByTestId("turn-group").first();
+  const block = page.getByTestId("turn-block").first();
+  await expect(block).toHaveAttribute("data-state", "stopped");
+  await expect(group).toHaveAttribute("data-static", "true");
+  await expect(group.getByTestId("turn-group-title")).toHaveText("已停止");
+  const before = await block.evaluate((element) => {
+    const head = element.querySelector<HTMLElement>(".turn-head");
+    const title = element.querySelector<HTMLElement>("[data-testid=turn-group-title]");
+    if (head === null || title === null) throw new Error("head missing");
+    return {
+      buttons: element.querySelectorAll("button").length,
+      chevrons: element.querySelectorAll(".collapse-chev").length,
+      regions: element.querySelectorAll('[role=region]').length,
+      reasoning: element.querySelectorAll('[data-testid=reasoning-row]').length,
+      tools: element.querySelectorAll('[data-testid=tool-row]').length,
+      titleColor: getComputedStyle(title).color,
+      background: getComputedStyle(head).backgroundColor,
+      boxShadow: getComputedStyle(head).boxShadow,
+      headClass: head.className,
+      cursor: getComputedStyle(head).cursor,
+      height: head.getBoundingClientRect().height,
+      text: element.textContent,
+    };
+  });
+  await block.hover();
+  await page.waitForTimeout(200);
+  const after = await block.evaluate((element) => {
+    const head = element.querySelector<HTMLElement>(".turn-head");
+    const title = element.querySelector<HTMLElement>("[data-testid=turn-group-title]");
+    return {
+      titleColor: title === null ? "" : getComputedStyle(title).color,
+      background: head === null ? "" : getComputedStyle(head).backgroundColor,
+      underline: title === null ? "" : getComputedStyle(title).textDecorationLine,
+    };
+  });
+  await block.click({ position: { x: 20, y: 8 } }).catch(() => undefined);
+  const afterClick = await block.evaluate((element) => ({
+    buttons: element.querySelectorAll("button").length,
+    regions: element.querySelectorAll('[role=region]').length,
+    stats: element.querySelectorAll("[data-testid=turn-stats]").length,
+  }));
+  results.T1 = { before, after, afterClick };
+  expect(before.buttons).toBe(0);
+  expect(before.chevrons).toBe(0);
+  expect(before.regions).toBe(0);
+  expect(before.reasoning).toBe(0);
+  expect(before.tools).toBe(0);
+  expect(after.titleColor).toBe(before.titleColor);
+  expect(after.background).toBe(before.background);
+  expect(after.underline).toBe("none");
+  expect(afterClick.regions).toBe(0);
+  expect(afterClick.stats).toBe(0);
+});
+
+test("T2 工具增删计数：折叠不进 DOM，展开同一行；长 URL 不溢出；hover/focus 只升色", async ({ page }) => {
+  await open(page, SID_TOOL);
+  const turn = page.getByTestId("turn-group").first();
+  await expect(turn).toHaveAttribute("data-open", "false");
+  await expect(turn.getByTestId("turn-group-title")).toHaveText("已完成，用时 13 秒");
+  expect(await page.getByTestId("tool-row").count()).toBe(0);
+  expect(await page.getByTestId("reasoning-row").count()).toBe(0);
+  expect(await page.getByTestId("turn-stats").count()).toBe(0);
+  const collapsedText = await turn.textContent();
+  expect(collapsedText).not.toContain("+2 −1");
+  expect(collapsedText).not.toContain("先看 https://example.com");
+
+  const turnChev = await chevron(turn, ".turn-chev");
+  const turnGap = await gapTo(turn, ".turn-chev", "[data-testid=turn-group-title]");
+  expect(turnChev?.width).toBe(12);
+  expect(turnChev?.height).toBe(12);
+  expect(turnChev?.computedStroke).toBe("1.7px");
+  expect(turnChev?.angle).toBe(0);
+  expect(turnGap?.gap).toBe(6);
+
+  const turnSurfaceColors = await colors(turn, ".turn-head", "[data-testid=turn-group-title]");
+  const turnBoxShadow = await turn.evaluate((element) => getComputedStyle(element).boxShadow);
+  await page.getByTestId("turn-title-button").hover();
+  await page.waitForTimeout(350);
+  const turnHover = await colors(turn, ".turn-head", "[data-testid=turn-group-title]");
+  expect(turnHover?.title).not.toBe(turnSurfaceColors?.title);
+  expect(turnHover?.chevron).toBe(turnHover?.title);
+  expect(turnHover?.background).toBe("rgba(0, 0, 0, 0)");
+  expect(turnHover?.underline).toBe("none");
+
+  await page.getByTestId("turn-title-button").click();
+  await expect(turn).toHaveAttribute("data-open", "true");
+  expect((await chevron(turn, ".turn-chev"))?.angle).toBe(90);
+
+  const stats = page.getByTestId("turn-stats");
+  await expect(stats).toBeVisible();
+  const statsLayout = await stats.evaluate((element) => {
+    const children = Array.from(element.children) as HTMLElement[];
+    return {
+      lines: new Set(children.map((child) => Math.round(child.getBoundingClientRect().top))).size,
+      whiteSpace: getComputedStyle(element).whiteSpace,
+      wrap: getComputedStyle(element).flexWrap,
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+      text: element.textContent,
+    };
+  });
+  expect(statsLayout.lines).toBe(1);
+  expect(statsLayout.whiteSpace).toBe("nowrap");
+  expect(statsLayout.wrap).toBe("nowrap");
+  expect(statsLayout.scrollWidth).toBeLessThanOrEqual(statsLayout.clientWidth + 1);
+  expect(statsLayout.text).toContain("2 次工具调用");
+
+  const reasoning = page.getByTestId("reasoning-row");
+  await expect(reasoning).toHaveAttribute("data-expanded", "false");
+  const reasoningText = await reasoning.textContent();
+  expect(reasoningText).not.toContain("https://example.com");
+  const reasoningChev = await chevron(reasoning);
+  const reasoningGap = await gapTo(reasoning, ".collapse-chev", "[data-testid=reasoning-row-title]");
+  expect(reasoningChev?.width).toBe(12);
+  expect(reasoningChev?.computedStroke).toBe("1.7px");
+  expect(reasoningChev?.angle).toBe(0);
+  expect(reasoningGap?.gap).toBe(6);
+
+  const tools = page.getByTestId("tool-row");
+  await expect(tools).toHaveCount(2);
+  const write = tools.nth(1);
+  await expect(write.getByTestId("tool-row-title")).toHaveText("notes.txt");
+  expect(await write.textContent()).not.toMatch(/\+\d+ −\d+/);
+  const toolChev = await chevron(write);
+  const toolGap = await gapTo(write, ".collapse-chev", "[data-testid=tool-row-title]");
+  expect(toolChev?.width).toBe(12);
+  expect(toolChev?.height).toBe(12);
+  expect(toolChev?.computedStroke).toBe("1.7px");
+  expect(toolChev?.angle).toBe(0);
+  expect(toolGap?.gap).toBe(6);
+
+  const toolButton = write.locator("button[aria-expanded]");
+  const toolRest = await colors(write, "[data-testid=tool-row-surface]", "[data-testid=tool-row-title]");
+  await toolButton.click();
+  await expect(write).toHaveAttribute("data-expanded", "true");
+  expect((await chevron(write))?.angle).toBe(90);
+  const meta = write.locator(".step-meta");
+  await expect(meta).toHaveText(/^\+\d+ −\d+$/);
+  const metaLayout = await write.evaluate((element) => {
+    const title = element.querySelector<HTMLElement>("[data-testid=tool-row-title]");
+    const m = element.querySelector<HTMLElement>(".step-meta");
+    if (title === null || m === null) throw new Error("meta missing");
+    return {
+      sameLine: Math.abs(
+        (title.getBoundingClientRect().top + title.getBoundingClientRect().height / 2) -
+          (m.getBoundingClientRect().top + m.getBoundingClientRect().height / 2),
+      ) <= 1,
+      whiteSpace: getComputedStyle(m).whiteSpace,
+      summaryScroll: (m.parentElement as HTMLElement).scrollWidth,
+      summaryClient: (m.parentElement as HTMLElement).clientWidth,
+    };
+  });
+  expect(metaLayout.sameLine).toBe(true);
+  expect(metaLayout.whiteSpace).toBe("nowrap");
+
+  const region = write.locator('[role=region]');
+  await expect(region).toBeVisible();
+  const longWrap = await region.evaluate((element) => {
+    const pres = Array.from(element.querySelectorAll("pre")) as HTMLElement[];
+    return {
+      pres: pres.map((pre) => ({
+        scrollWidth: pre.scrollWidth,
+        clientWidth: pre.clientWidth,
+        overflowWrap: getComputedStyle(pre).overflowWrap,
+      })),
+      regionScroll: element.scrollWidth,
+      regionClient: element.clientWidth,
+      canvas: (() => {
+        const canvas = document.querySelector<HTMLElement>("[data-testid=session-canvas]");
+        return canvas === null
+          ? null
+          : { scrollWidth: canvas.scrollWidth, clientWidth: canvas.clientWidth };
+      })(),
+    };
+  });
+  for (const pre of longWrap.pres) {
+    expect(pre.scrollWidth).toBeLessThanOrEqual(pre.clientWidth + 1);
+    expect(pre.overflowWrap).toBe("anywhere");
+  }
+  expect(longWrap.regionScroll).toBeLessThanOrEqual(longWrap.regionClient + 1);
+  expect(longWrap.canvas?.scrollWidth ?? 0).toBeLessThanOrEqual((longWrap.canvas?.clientWidth ?? 0) + 1);
+
+  const keyboardTool = await tabTo(page, (a) => a.getAttribute("aria-label") === "收起工具详情");
+  const toolFocus = await colors(write, "[data-testid=tool-row-surface]", "[data-testid=tool-row-title]");
+  const toolActive = await page.evaluate(() => {
+    const active = document.activeElement as HTMLElement | null;
+    return active === null
+      ? null
+      : {
+          label: active.getAttribute("aria-label"),
+          focusVisible: active.matches(":focus-visible"),
+          outline: getComputedStyle(active).outline,
+        };
+  });
+  const keyboardFocused = await focusByTab(page, "turn-title-button");
+  const turnFocus = await colors(turn, ".turn-head", "[data-testid=turn-group-title]");
+  results.T2 = {
+    turnChev,
+    turnGap,
+    turnBoxShadow,
+    turnHover,
+    statsLayout,
+    reasoningChev,
+    reasoningGap,
+    toolChev,
+    toolGap,
+    toolRest,
+    toolFocus,
+    keyboardTool,
+    toolActive,
+    keyboardFocused,
+    turnFocus,
+    metaLayout,
+    longWrap,
+  };
+  expect(turnFocus?.focusVisible).toBe(true);
+  expect(turnFocus?.chevron).toBe(turnFocus?.title);
+  expect(turnFocus?.background).toBe("rgba(0, 0, 0, 0)");
+  expect(turnFocus?.underline).toBe("none");
+  expect(turnFocus?.outline).toContain("2px");
+});
+
+test("T3 压缩行：折叠不渲染条数/token/摘要，展开同一行，长摘要不溢出", async ({ page }) => {
+  await open(page, SID_COMPACT);
+  const row = page.getByTestId("compaction-row").first();
+  await expect(row).toHaveAttribute("data-expandable", "true");
+  expect(await row.getByTestId("compaction-summary").count()).toBe(0);
+  expect(await row.getByTestId("compaction-count").count()).toBe(0);
+  const collapsedText = await row.textContent();
+  expect(collapsedText?.trim()).toBe("已压缩");
+  const chev = await chevron(row, ".collapse-chev");
+  const gap = await gapTo(row, ".collapse-chev", ".compaction-title");
+  expect(chev?.width).toBe(12);
+  expect(chev?.height).toBe(12);
+  expect(chev?.computedStroke).toBe("1.7px");
+  expect(chev?.angle).toBe(0);
+  expect(gap?.gap).toBe(6);
+
+  const header = row.getByTestId("compaction-header");
+  const rest = await colors(row, ".compaction-header", ".compaction-title");
+  await header.hover();
+  await page.waitForTimeout(350);
+  const hover = await colors(row, ".compaction-header", ".compaction-title");
+  expect(hover?.chevron).toBe(hover?.title);
+  expect(hover?.title).not.toBe(rest?.title);
+  expect(hover?.underline).toBe("none");
+
+  await header.click();
+  expect((await chevron(row, ".collapse-chev"))?.angle).toBe(90);
+  const count = row.locator(".compaction-count");
+  await expect(count).toBeVisible();
+  await expect(count).toHaveText(/^\d+ 条 · \d+ → \d+ token$/);
+  const countLayout = await row.evaluate((element) => {
+    const title = element.querySelector<HTMLElement>(".compaction-title");
+    const c = element.querySelector<HTMLElement>(".compaction-count");
+    if (title === null || c === null) throw new Error("count missing");
+    return {
+      sameLine: Math.abs(title.getBoundingClientRect().top - c.getBoundingClientRect().top) <= 1,
+      whiteSpace: getComputedStyle(c).whiteSpace,
+      text: c.textContent,
+      titleText: title.textContent,
+    };
+  });
+  expect(countLayout.sameLine).toBe(true);
+  expect(countLayout.whiteSpace).toBe("nowrap");
+  await expect(row.getByTestId("compaction-summary")).toHaveText("压缩摘要正文");
+
+  const compactionKeyboard = await tabTo(page, (a) => a.getAttribute("data-testid") === "compaction-header");
+  const compactionFocus = await colors(row, ".compaction-header", ".compaction-title");
+  const compactionActive = await page.evaluate(() => {
+    const active = document.activeElement as HTMLElement | null;
+    return active === null
+      ? null
+      : {
+          focusVisible: active.matches(":focus-visible"),
+          outline: getComputedStyle(active).outline,
+        };
+  });
+
+  await page.getByTestId("view-events").click();
+  await expect(page.getByTestId("event-row").first()).toBeVisible();
+  expect(await page.getByTestId("event-json").count()).toBe(0);
+  const eventRow = page.getByTestId("event-row").filter({ hasText: "compaction/summary" }).first();
+  const eventChev = await chevron(eventRow, ".collapse-chev");
+  const eventGap = await gapTo(eventRow, ".collapse-chev", ".event-type");
+  const eventRest = await colors(eventRow, ".event-toggle", ".event-type");
+  const eventRowBgRest = await eventRow.evaluate((element) => ({
+    self: getComputedStyle(element).backgroundColor,
+    borderLeft: getComputedStyle(element).borderLeftWidth,
+    radius: getComputedStyle(element).borderTopLeftRadius,
+  }));
+  await eventRow.getByTestId("event-toggle").hover();
+  const eventHover = await colors(eventRow, ".event-toggle", ".event-type");
+  const eventRowBgHover = await eventRow.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await eventRow.getByTestId("event-toggle").click();
+  await expect(eventRow.getByTestId("event-json")).toBeVisible();
+  const eventKeyboard = await tabTo(page, (a) => {
+    const row = a.closest('[data-testid="event-row"]');
+    return row !== null && row.getAttribute("data-seq") === "15" && a.getAttribute("data-testid") === "event-toggle";
+  });
+  const eventFocus = await colors(eventRow, ".event-toggle", ".event-type");
+  const eventActive = await page.evaluate(() => {
+    const active = document.activeElement as HTMLElement | null;
+    return active === null
+      ? null
+      : {
+          focusVisible: active.matches(":focus-visible"),
+          outline: getComputedStyle(active).outline,
+        };
+  });
+  const eventWrap = await eventRow.getByTestId("event-json").evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+    overflowWrap: getComputedStyle(element).overflowWrap,
+    whiteSpace: getComputedStyle(element).whiteSpace,
+  }));
+  expect(eventWrap.scrollWidth).toBeLessThanOrEqual(eventWrap.clientWidth + 1);
+  expect(eventWrap.overflowWrap).toBe("anywhere");
+
+  results.T3 = { chev, gap, rest, hover, countLayout, compactionKeyboard, compactionFocus, compactionActive, eventChev, eventGap, eventRest, eventRowBgRest, eventRowBgHover, eventHover, eventKeyboard, eventFocus, eventActive, eventWrap };
+});
+
+test("T4 长摘要：压缩展开体与事件 payload 断行不溢出", async ({ page }) => {
+  await open(page, SID_LONG);
+  const row = page.getByTestId("compaction-row").first();
+  await row.getByTestId("compaction-header").click();
+  const summary = row.getByTestId("compaction-summary");
+  await expect(summary).toBeVisible();
+  const wrap = await summary.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+    overflowWrap: getComputedStyle(element).overflowWrap,
+  }));
+  expect(wrap.scrollWidth).toBeLessThanOrEqual(wrap.clientWidth + 1);
+  expect(wrap.overflowWrap).toBe("anywhere");
+  await page.getByTestId("view-events").click();
+  const eventRow = page.getByTestId("event-row").filter({ hasText: "compaction/summary" }).first();
+  await eventRow.getByTestId("event-toggle").click();
+  const json = eventRow.getByTestId("event-json");
+  const jsonWrap = await json.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+    overflowWrap: getComputedStyle(element).overflowWrap,
+  }));
+  expect(jsonWrap.scrollWidth).toBeLessThanOrEqual(jsonWrap.clientWidth + 1);
+  results.T4 = { wrap, jsonWrap };
+});
+
+test("T5 助手消息头纯文本、左缘对齐、无图标", async ({ page }) => {
+  await open(page, SID_TOOL);
+  const canvas = page.getByTestId("session-canvas");
+  const turnTitle = page.getByTestId("turn-group-title").first();
+  const assistant = page.locator('[data-testid=message-row][data-role=assistant]').first();
+  await expect(assistant).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLElement>("[data-testid=session-canvas]");
+    const title = document.querySelector<HTMLElement>("[data-testid=turn-group-title]");
+    const assistant = document.querySelector<HTMLElement>(
+      "[data-testid=message-row][data-role=assistant]",
+    );
+    const body = assistant?.querySelector<HTMLElement>(".msg-body");
+    if (canvas === null || title === null || assistant === null || body === null) {
+      throw new Error("missing nodes");
+    }
+    const cr = canvas.getBoundingClientRect();
+    const tr = title.getBoundingClientRect();
+    const ar = body.getBoundingClientRect();
+    const cs = getComputedStyle(body);
+    return {
+      canvasLeft: cr.left,
+      canvasContentLeft: cr.left + parseFloat(getComputedStyle(canvas).paddingLeft),
+      titleLeft: tr.left,
+      assistantLeft: ar.left,
+      assistantIcons: body.querySelectorAll("svg,img").length,
+      messageRowIcons: assistant.querySelectorAll(":scope > svg, :scope > img").length,
+      background: cs.backgroundColor,
+      border: cs.borderTopWidth,
+      radius: cs.borderTopLeftRadius,
+      titleIcons: title.querySelectorAll("svg,img").length,
+      titleText: title.textContent,
+      assistantText: body.textContent,
+    };
+  });
+  results.T5 = layout;
+  expect(layout.assistantIcons).toBe(0);
+  expect(layout.messageRowIcons).toBe(0);
+  expect(layout.titleIcons).toBe(0);
+  expect(layout.background).toBe("rgba(0, 0, 0, 0)");
+  expect(layout.border).toBe("0px");
+  expect(layout.radius).toBe("0px");
+  expect(Math.abs(layout.titleLeft - layout.assistantLeft)).toBeLessThanOrEqual(1);
+});
+
+test.afterAll(() => {
+  writeFileSync(OUT, JSON.stringify(results, null, 2));
+});
