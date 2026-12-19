@@ -257,7 +257,7 @@ export function getSkill(name: string): Promise<SkillDetailResponse> {
   return requestJson<SkillDetailResponse>(`/skills/${encodeURIComponent(name)}`);
 }
 
-/** 导入技能包：请求体是文件字节，层级与覆盖走请求头；宿主按 ZIP magic 识别。 */
+/** 导入技能包：请求体是文件字节，层级与覆盖走请求头；宿主按 zip 结构识别（不看扩展名）。 */
 export interface SkillImportInput {
   file: File;
   layer: "user" | "project";

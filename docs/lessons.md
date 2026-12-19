@@ -138,19 +138,6 @@
 - Why not executable: 需要判断多写一致性的身份键与孤儿策略，属于数据语义判断。
 - Next use: 跨目录聚合前先列出真实数据的身份键取值；派生文件与源日志用哈希对齐；缓存 key 带内容指纹，不用「同 seq 形状」
 
-### L-190 实验对照与外部基准：success 同读、样本量、可追溯
-
-- Seen: 合并自 13 条（2026-12-01 – 2026-12-03）
-- Status: inbox
-- Class: 判断
-- Date: 2026-12-12
-- LastSeen: 2026-12-12
-- Context: 归并自 L-111 / L-118 / L-120 / L-121 / L-122 / L-124 / L-125 / L-126 / L-127 / L-128 / L-129 / L-130 / L-131
-- Observation: 「更快/更省」单独判赢前先看 `success`，截断会制造「更优」假象；CI 不含 0 只在小样本内成立，必须同时输出推荐样本量与 `underpowered`；上限（`timeout_s` / `max_concurrency`）与观测值分字段；实验开关（坏开关、故障注入、fixture 选型）要落进报告的自描述字段；资源倍率至少 3 trial 并同看 `infra_error`；外部任务先跑一次最长轨迹量步数，预算不足会伪装成 `premature_termination`；gated 数据区分 401 与 403；provider 403 会伪装成「1 步空输出」，批量跑前先确认额度；安全评测的 benign 与 under-attack 要两次运行；可复制任务目录的 check 只从环境变量拿仓库路径。
-- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/e1-{budget-cost,repeat-statistics,harness-criteria-tasks,container-resources}-uat-evidence/`
-- Why not executable: 需要判断实验对照的 success/样本量/可追溯性，涉及统计与外部基准。
-- Next use: 比较报告在归因旁显式提示 `success` 不一致；生成任务改运行参数前先看 `run_args` 追加顺序（CLI → 任务 `meta.json` → `bad_args`）
-
 ### L-191 开关与配置：值进日志 + 改变执行路径，两侧都要钉
 
 - Seen: 合并自 10 条（2026-11-20 – 2026-12-11）
@@ -216,7 +203,6 @@
 - Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`、`shell/playwright.resume.config.ts`；`session-model-switch` 主套件 4 条 429；`shell-resume-on-open` 的 s2-workbench 收尾泄漏与 sessions.spec 429（`docs/verification/shell-resume-on-open-real-endpoint.md`）
 - Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`；Reconfirmed: `docs/verification/shell-resume-on-open-mutation.md`
 - Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤；新增变更密集 E2E 默认进独立配置。
-
 ### L-184 折叠类 UI 的「折叠态不进 DOM」要按块各钉一条
 
 - Seen: 1（2026-12-18）
@@ -229,6 +215,19 @@
 - Evidence: `docs/verification/main-area-collapse-alignment/mutation.md` 变异 B
 - Executor: `shell/tests/components/ProcessRow.test.tsx`（折叠态 meta 不进 DOM）
 - Next use: 新增可折叠块时，为「折叠态正文/计数不在 DOM」各写一条最小夹具断言；E2E 证据 spec 按块分组，不用一个轮统计代表全部。
+
+### L-199 破坏性覆盖先备份后替换
+
+- Seen: 1 条（2026-12-18，`skill-import-and-creator` P2）
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-18
+- LastSeen: 2026-12-18
+- Context: 覆盖导入先删旧副本再写临时目录；目标层只读时 500，两层旧副本都丢了。
+- Observation: 「覆盖」的删除必须晚于新内容落成；旧副本先挪进同层隐藏备份容器，替换失败逐份还原，成功后才清。判据要构造写不进去的只读目录，断言旧内容、旧位置与列表计数都还在，不只看状态码。
+- Evidence: `docs/verification/skill-import-and-creator-uat.md` Attention 1；`tests/test_cli_host_skills.py` 的两条写失败回滚用例
+- Executor: `tests/test_cli_host_skills.py`（两条写失败回滚用例）；`scripts/gates.sh`
+- Next use: 「先删后写」的覆盖/迁移先改成「临时目录 + 备份容器 + 最后 replace」，并补只读目录触发的回滚判据。
 
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
