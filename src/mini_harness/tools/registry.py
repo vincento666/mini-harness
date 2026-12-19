@@ -53,6 +53,8 @@ ToolOutcome = Literal[
     "MEMORY_INDEX_MODE",
     "TOOL_TIMEOUT",
     "TOOL_CANCELLED",
+    "NETWORK_DISABLED",
+    "NETWORK_ERROR",
     "ABORTED_BEFORE_DISPATCH",
     "TOOL_OUTCOME_UNKNOWN",
     "DENIED_BY_PLAN",
@@ -100,6 +102,8 @@ class ToolDefinition:
     concurrency: ConcurrencyClass | None = None
     # 宿主能力：None 表示任何入口都能用；有值时只在入口声明了该能力时注册。
     capability: Capability | None = None
+    # 网络能力：会在执行期访问外网的工具有此标记，联网权限关闭时派发前即拒。
+    requires_network: bool = False
 
     def __post_init__(self) -> None:
         """没显式声明时按 `mutates` 推导；显式声明优先。"""

@@ -40,6 +40,8 @@ export interface SessionList {
 export interface CreateSessionBody {
   workspace?: string;
   provider?: string;
+  /** 引用宿主存的 provider（token 与端点都在宿主侧）；与端点四项互斥。 */
+  provider_id?: string;
   fixture?: string;
   base_url?: string;
   model?: string;
@@ -51,6 +53,49 @@ export interface CreateSessionBody {
   max_steps?: number;
   window?: number;
   reserve?: number;
+  /** 工具联网权限：不传时宿主按开启处理。 */
+  network_access?: boolean;
+}
+
+/** 宿主侧的一条 provider：token 永远只有 `has_token`，没有原文。 */
+export interface ProviderView {
+  id: string;
+  mode: "preset" | "custom";
+  preset: string;
+  provider: string;
+  base_url: string;
+  model: string;
+  proxy: string;
+  has_token: boolean;
+  default: boolean;
+}
+
+export interface ProviderList {
+  providers: ProviderView[];
+  default_provider_id: string | null;
+}
+
+export interface ProviderSaveResponse {
+  provider: ProviderView;
+  default_provider_id: string | null;
+}
+
+export interface ProviderModelsResponse {
+  provider: ProviderView;
+  models: string[];
+  source: "remote" | "static";
+  detail: string | null;
+}
+
+export interface ProviderInput {
+  id?: string;
+  mode: "preset" | "custom";
+  preset?: string;
+  base_url?: string;
+  model?: string;
+  /** 省略或留空 = 沿用宿主里已有的 token，不回显也不重填。 */
+  token?: string;
+  proxy?: string;
 }
 
 export interface CreateSessionResponse {
@@ -62,6 +107,12 @@ export interface SendMessageResponse {
   turn_id: string | null;
   cursor: number;
   queued: boolean;
+}
+
+/** 宿主用首条消息另发一次模型请求总结标题；失败时回派生标题（`generated: false`）。 */
+export interface GenerateTitleResponse {
+  title: string;
+  generated: boolean;
 }
 
 export interface CommandEntry {
