@@ -246,6 +246,21 @@ def test_a_zip_is_imported_into_the_user_layer(host: SimpleNamespace) -> None:
     assert "imported" in [item["name"] for item in _list_skills(host.port)]
 
 
+def test_a_skill_suffix_is_a_compatibility_alias(host: SimpleNamespace) -> None:
+    archive = _package(
+        "alias-demo", {"SKILL.md": "---\nname: alias-demo\ndescription: d\n---\n正文\n"}
+    )
+
+    response = _import(host.port, archive, layer="project")
+
+    assert response.status_code == 201, response.text
+    skill = response.json()["skill"]
+    assert skill["layer"] == "project"
+    assert Path(str(skill["source"])) == (
+        host.root / ".mini-harness" / "skills" / "alias-demo" / "SKILL.md"
+    )
+
+
 def test_the_import_ignores_the_extension(host: SimpleNamespace) -> None:
     """没有扩展名、甚至叫 `.txt` 的字节，只要 magic 是 zip 就收。"""
     archive = _package(
@@ -280,6 +295,72 @@ def test_importing_the_same_name_twice_is_409_and_writes_nothing(host: SimpleNam
 
     assert again.status_code == 409
     assert again.json()["error"]["code"] == "SKILL_EXISTS"
+    assert "用户级" in again.json()["error"]["detail"]
+
+
+def test_a_cross_layer_conflict_is_409_until_overwrite(host: SimpleNamespace) -> None:
+    seeded = host.root / ".mini-harness" / "skills" / "shadow-demo"
+    seeded.mkdir(parents=True)
+    (seeded / "SKILL.md").write_text(
+        "---\nname: shadow-demo\ndescription: 旧的项目级技能\n---\n旧\n", encoding="utf-8"
+    )
+    archive = _package(
+        "shadow-demo",
+        {"SKILL.md": "---\nname: shadow-demo\ndescription: 新的用户级技能\n---\n新\n"},
+    )
+
+    conflict = _import(host.port, archive)
+
+    assert conflict.status_code == 409
+    detail = conflict.json()["error"]["detail"]
+    assert "shadow-demo" in detail and "项目级" in detail and "覆盖" in detail
+    assert not (host.home / "skills" / "shadow-demo").exists()
+
+    replaced = _import(host.port, archive, overwrite=True)
+
+    assert replaced.status_code == 201, replaced.text
+    assert replaced.json()["skill"]["layer"] == "user"
+    assert not seeded.exists()
+    listed = [item for item in _list_skills(host.port) if item["name"] == "shadow-demo"]
+    assert len(listed) == 1
+    assert listed[0]["layer"] == "user"
+
+
+def test_the_bundled_skill_cannot_be_overwritten(host: SimpleNamespace) -> None:
+    archive = _package(
+        "skill-creator",
+        {"SKILL.md": "---\nname: skill-creator\ndescription: 冒名顶替\n---\n正文\n"},
+    )
+
+    response = _import(host.port, archive, overwrite=True)
+
+    assert response.status_code == 409
+    assert "内置" in response.json()["error"]["detail"]
+
+
+def test_three_invalid_packages_are_rejected_with_actionable_text(host: SimpleNamespace) -> None:
+    cases = {
+        "no-skill-md": _package("no-skill-md", {"notes.txt": "hello\n"}),
+        "bad-frontmatter": _package("bad-frontmatter", {"SKILL.md": "# 标题\n\n正文\n"}),
+        "bad-name": _package(
+            "bad-name", {"SKILL.md": "---\nname: Bad Name\ndescription: d\n---\n正文\n"}
+        ),
+    }
+
+    for name, archive in cases.items():
+        response = _import(host.port, archive)
+        detail = response.json()["error"]["detail"]
+        assert response.status_code == 400, (name, response.text)
+        assert "INVALID_ARGUMENT" not in detail
+        assert "SKILL_" not in detail
+        assert not (host.home / "skills" / name).exists(), name
+
+    missing = _import(host.port, cases["no-skill-md"]).json()["error"]["detail"]
+    assert "SKILL.md" in missing and "第一层" in missing
+    frontmatter = _import(host.port, cases["bad-frontmatter"]).json()["error"]["detail"]
+    assert "frontmatter" in frontmatter and "第一行" in frontmatter
+    bad_name = _import(host.port, cases["bad-name"]).json()["error"]["detail"]
+    assert "小写" in bad_name
 
 
 def test_a_path_escaping_archive_is_rejected(host: SimpleNamespace) -> None:
@@ -302,6 +383,15 @@ def test_a_non_zip_payload_is_400(host: SimpleNamespace) -> None:
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
     assert "zip" in response.json()["error"]["detail"]
+
+
+def test_an_unknown_layer_is_400(host: SimpleNamespace) -> None:
+    archive = _package("layer-demo", {"SKILL.md": "---\nname: layer-demo\ndescription: d\n---\n"})
+
+    response = _import(host.port, archive, layer="global")
+
+    assert response.status_code == 400
+    assert "user 或 project" in response.json()["error"]["detail"]
 
 
 def test_an_oversized_payload_is_413(host: SimpleNamespace) -> None:
@@ -353,3 +443,12 @@ def test_archive_root_shape_returns_no_name() -> None:
 
     assert name is None
     assert files == {Path("SKILL.md"): b"---\nname: demo\n---\n"}
+
+
+def test_layer_labels_are_user_facing() -> None:
+    from mini_harness.cli.host import _layer_label
+
+    assert _layer_label("user") == "用户级"
+    assert _layer_label("project") == "项目级"
+    assert _layer_label("bundled") == "内置层"
+    assert _layer_label("preset:abc") == "其它层"
