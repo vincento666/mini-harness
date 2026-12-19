@@ -64,9 +64,9 @@ def _receipt(outcome: SubagentOutcome, env: SessionEnv, started_at: float) -> di
 ## 4. 语义
 
 - **模型可见文本的顺序**（照 DSH 的 `createSettlementMessage`）：
-  1. 摘要句：成功 `子会话 <id> 完成（completed）`、取消 `… 被取消（aborted）`、失败 `… 失败（<code>）`；
+  1. 摘要句：成功 `子会话 <id> 结束（<stop_reason>）`、失败 `子会话 <id> 失败（<failure_code>）`、派发前被拒（没有子会话 id）`子会话没有派出（<status>）`；
   2. 最终文本段：非空则 `子会话最后的文本：\n<text>`，空则 `它没有留下收尾文本。`（与 DSH 的 `It left no closing message.` 对齐）；
-  3. 诊断段：**仅**非 `completed` 时出现，内容是既有 `detail`（已经过脱敏），与第 2 段分开。
+  3. 诊断段：仅当 `stop_reason` 不是 `MODEL_COMPLETED` **且** `detail` 非空时出现（成功委派不带空诊断行），内容是既有 `detail`（已经过脱敏），与第 2 段分开。
 - **结果词不变**：`_RESULT_WORDS[outcome.status]` 仍是 `OK` / `NETWORK_ERROR` / 失败词（不变量 B：失败也是结果）。网络失败仍以 `无法联网：` 前缀进入 `NETWORK_ERROR`。
 - **不含敏感信息**：回执里只有 id、词、计数、毫秒——没有工具入参、文件内容、环境变量、凭据（照 DSH `diagnostic` 的约束，`types.ts:253-260`）。`detail` 的脱敏沿用既有实现。
 - **长度上限**：回执是定长小对象（约 120 字节，id 32 字符）；`content` 不受本 change 影响（仍是最终文本 + 两行）。

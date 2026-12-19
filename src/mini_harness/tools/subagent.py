@@ -390,21 +390,23 @@ def _to_tool_result(
     outcome: SubagentOutcome, parent_log_path: FilePath, started_at: float
 ) -> ToolResult:
     meta = _receipt(outcome, parent_log_path, started_at)
-    if outcome.status == "ok":
-        summary = (
-            f"子会话 {outcome.session_id} 结束（{outcome.stop_reason}）"
-            if outcome.session_id
-            else f"子会话结束（{outcome.stop_reason}）"
-        )
-        closing = (
-            f"子会话最后的文本：\n{outcome.final_text}"
-            if outcome.final_text
-            else "它没有留下收尾文本。"
-        )
-        return ToolResult("OK", f"{summary}\n{closing}", meta=meta)
-    content = outcome.detail
-    if outcome.status in ("denied_by_approval", "denied_by_fence") and outcome.final_text:
-        content += f"\n子会话最后的文本：{outcome.final_text}"
+    code = outcome.failure_code or outcome.stop_reason or outcome.status
+    if outcome.session_id:
+        verb = "结束" if outcome.status == "ok" else "失败"
+        summary = f"子会话 {outcome.session_id} {verb}（{code}）"
+    else:
+        # 派发前就被拒（深度 / 容量 / preset）：没有子会话可指，摘要只说没派出去。
+        summary = f"子会话没有派出（{code}）"
+    closing = (
+        f"子会话最后的文本：\n{outcome.final_text}"
+        if outcome.final_text
+        else "它没有留下收尾文本。"
+    )
+    segments = [summary, closing]
+    # 诊断段只在「没正常收尾」且确有诊断时出现：成功的委派不该带一行空诊断。
+    if outcome.stop_reason != "MODEL_COMPLETED" and outcome.detail:
+        segments.append(outcome.detail)
+    content = "\n".join(segments)
     if outcome.failure_code in NETWORK_FAILURE_CODES or outcome.failure_code == STOP_NETWORK_ERROR:
         # 子会话的模型调用断网：父拿到网络结果词，步循环据此直接停轮。
         return ToolResult("NETWORK_ERROR", f"无法联网：{content}", meta=meta)

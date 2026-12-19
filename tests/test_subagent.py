@@ -345,6 +345,25 @@ async def test_a_successful_delegation_speaks_in_fixed_segments(tmp_path: Path) 
     ]
 
 
+async def test_a_failed_delegation_puts_its_diagnosis_on_its_own_line(tmp_path: Path) -> None:
+    """2.2 S5：失败时摘要 / 最终文本段 / 诊断段各占独立行，诊断不与正文混排。"""
+    entries = [tool_call_entry("subagent", "c1", task="干点活")]
+
+    log, _ = await _run(tmp_path, entries)
+
+    content = next(
+        record.payload["content"] for record in read_events(log) if record.type == "tool/result"
+    )
+    child_id = _child_paths(tmp_path)[0].stem
+    lines = str(content).splitlines()
+    assert lines[:2] == [
+        f"子会话 {child_id} 失败（PROVIDER_EXHAUSTED）",
+        "它没有留下收尾文本。",
+    ]
+    assert lines[2].startswith(f"子会话 {child_id} 的模型调用失败（PROVIDER_EXHAUSTED）：")
+    assert len(lines) == 3
+
+
 async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Path) -> None:
     """派发成功即通知宿主：回调时子日志还是空的，父子字段与档位边界都取自子 settings。"""
     observed: list[dict[str, object]] = []
@@ -724,6 +743,16 @@ async def test_a_child_approval_is_unavailable(tmp_path: Path) -> None:
     assert receipt["stop_reason"] == "FENCE_DENIED"
     assert receipt["failure_code"] == "APPROVAL_UNAVAILABLE"
     assert receipt["child_session_id"] == _child_paths(tmp_path)[0].stem
+    # 失败时三段分行：摘要、子会话的收尾文本、诊断各占一行（2.2）。
+    child_id = _child_paths(tmp_path)[0].stem
+    lines = str(parent_result.payload["content"]).splitlines()
+    assert lines[:3] == [
+        f"子会话 {child_id} 失败（APPROVAL_UNAVAILABLE）",
+        "子会话最后的文本：",
+        "调用 write",
+    ]
+    assert lines[3].startswith(f"子会话 {child_id} 被围栏拒绝（APPROVAL_UNAVAILABLE）：")
+    assert len(lines) == 4
 
 
 Respond = Callable[[int, Sequence[Message]], Awaitable[AssistantTurn]]
@@ -1395,6 +1424,7 @@ async def test_a_fake_policy_changes_the_delegation_result(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("status", "word"),
     [
+        ("ok", "OK"),
         ("invalid_args", "TOOL_ARGS_INVALID"),
         ("denied_by_approval", "DENIED_BY_APPROVAL"),
         ("denied_by_fence", "DENIED_BY_FENCE"),
@@ -1406,6 +1436,7 @@ async def test_a_fake_policy_changes_the_delegation_result(tmp_path: Path) -> No
 async def test_outcome_status_maps_to_existing_result_words(
     tmp_path: Path, status: SubagentStatus, word: str
 ) -> None:
+    """2.3 S5：`status → 结果词` 的表逐项判；网络失败那条由网络用例钉 `NETWORK_ERROR`。"""
     log_path, _ = await _run_with_policy(tmp_path, _FixedPolicy(status=status, detail="说明"))
 
     result = next(record for record in read_events(log_path) if record.type == "tool/result")
