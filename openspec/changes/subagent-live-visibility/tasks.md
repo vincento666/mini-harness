@@ -6,7 +6,7 @@
 
 ## 1. 子会话直播面（seam ⑥ CLI 黑盒）
 
-- [ ] 1.1 `GET /sessions/{id}/events` 对运行中子会话返回 200，首帧（`?snapshot=1`）`status` 是 `running`、`last_seq` 与列表一致，随后送 `id == data.seq` 的 durable 帧（判据：慢子会话在跑时连流，收到子会话的 `session/start` 与至少一条后续记录）；先红 → 转绿
+- [x] 1.1 `GET /sessions/{id}/events` 对运行中子会话返回 200，首帧（`?snapshot=1`）`status` 是 `running`、`last_seq` 与列表一致，随后送 `id == data.seq` 的 durable 帧（判据：慢子会话在跑时连流，收到子会话的 `session/start` 与至少一条后续记录）；先红 → 转绿
 - [ ] 1.2 这条流**没有** `model/delta` / `reasoning/delta` / `assistant/chunk` 帧，子日志里也没有 `assistant/chunk`（判据：整条流的 `event` 集合是 durable 类型子集）；先红 → 转绿
 - [ ] 1.3 收尾收口：子会话写完 `session/end` 后流以 `stream/end{reason:"session_ended"}` 结束；随后同 id `/events` 是 404、`/history/events?from=0` 能读全量（判据：收尾前后两次请求的状态码与帧尾）；先红 → 转绿
 - [ ] 1.4 边界：未知 id 仍 404；运行中子会话的 `/history/events` 与 `/projections/*` 仍 404 `SESSION_NOT_FOUND`；子日志写坏时流以 `stream/end{reason:"error",code:"LOG_UNREADABLE"}` 结束（判据：三种路径各自的码）；先红 → 转绿
@@ -16,6 +16,7 @@
 
 - [ ] 2.1 运行中子会话的 `turns` 现算：两次采样随子日志 `turn/start` 增长，且等于条数（判据：值相等而不是「大于 0」）；先红 → 转绿（替换 1.1 的 `turns == 0` 判据）
 - [ ] 2.2 已收尾子会话的 `turns` 与运行中口径一致（同一日志同一算法，不清零）；先红 → 转绿
+- [ ] 2.3 **UAT 观察项 O1**：同一子会话的 `created_at` 在 `running` → `ended` 之间 MUST NOT 变值（统一取子日志首条记录的 `ts`，活条目与索引登记同源）；判据：运行中采样一次、收尾后再采样一次，两次相等（先红：现实现活条目用 `datetime.now()`、索引读 `records[0].ts`，实测漂移约 3.5 ms）
 
 ## 3. 壳（seam ⑥ 黑盒；不新增缝）
 
