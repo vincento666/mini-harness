@@ -216,6 +216,20 @@
 - Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`、`shell/playwright.resume.config.ts`；`session-model-switch` 主套件 4 条 429；`shell-resume-on-open` 的 s2-workbench 收尾泄漏与 sessions.spec 429（`docs/verification/shell-resume-on-open-real-endpoint.md`）
 - Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`；Reconfirmed: `docs/verification/shell-resume-on-open-mutation.md`
 - Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤；新增变更密集 E2E 默认进独立配置。
+
+### L-184 折叠类 UI 的「折叠态不进 DOM」要按块各钉一条
+
+- Seen: 1（2026-12-18）
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-18
+- LastSeen: 2026-12-18
+- Context: `main-area-collapse-alignment` 的变异 B（去掉 `meta` 的 `!open` 门控）在新增的 `collapse-rows` E2E 里存活，因为该 spec 只验了轮统计、没有带 `+N −N` 的工具行。
+- Observation: 折叠口径按「块」定义（轮标题 / 思考行 / 工具行 / 事件 / 压缩 / 消息内结果），任一块的折叠断言都不能由另一块的断言代偿；E2E 只钉了轮统计时，工具行计数回归会全绿。
+- Evidence: `docs/verification/main-area-collapse-alignment/mutation.md` 变异 B
+- Executor: `shell/tests/components/ProcessRow.test.tsx`（折叠态 meta 不进 DOM）
+- Next use: 新增可折叠块时，为「折叠态正文/计数不在 DOM」各写一条最小夹具断言；E2E 证据 spec 按块分组，不用一个轮统计代表全部。
+
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。
