@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -192,18 +193,55 @@ def _cli_process(
     )
 
 
+# 中转进程：它自己拥有一张真实控制台（由调用方用 `CREATE_NEW_CONSOLE` 起），把 CLI 跑成它的
+# 子进程，收到哨兵文件就在那张控制台上按「整个控制台」投 Ctrl-C。它先用
+# `SetConsoleCtrlHandler(NULL, TRUE)` 把自己摘出去，所以每次投递只打到 CLI 那棵树。
+#
+# 为什么不让 pytest 自己投：`GenerateConsoleCtrlEvent` 不能把 CTRL_C_EVENT 定向到进程组
+# （文档：组号非零时函数成功、组内收不到），只能接上目标控制台按组号 0 广播；而接上去的进程
+# 自己也会被打到，`SetConsoleCtrlHandler(NULL, TRUE)` 压不住 Python 自己的 SIGINT 处理器——
+# pytest 正在用它，实测直接以 130 死掉（run 50448114229）。
+#
+# 为什么不再用「一次性 helper + AttachConsole」：外挂上去的进程收到的广播不覆盖目标控制台的
+# 进程树，run 50452859968 上两条判据都没等到信号（chat 那条 turn 1 靠 bash 30 秒超时走完）。
+# 由控制台的**拥有者**来广播才是真实终端的形状：CLI 从出生起就和投递者共享那张控制台。
+_CTRL_C_WRAPPER = """
+import ctypes
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+sentinel = os.path.join(tempfile.gettempdir(), f"minihns-ctrl-c-{os.getpid()}.flag")
+ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
+child = subprocess.Popen(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
+while child.poll() is None:
+    if os.path.exists(sentinel):
+        os.remove(sentinel)
+        ctypes.windll.kernel32.GenerateConsoleCtrlEvent(0, 0)
+    time.sleep(0.02)
+sys.exit(child.returncode)
+"""
+
+
+def _ctrl_c_sentinel(pid: int) -> Path:
+    """投递口：中转进程按自己的 pid 推同一个路径，pytest 写文件就等于按一次 Ctrl-C。"""
+    return Path(tempfile.gettempdir()) / f"minihns-ctrl-c-{pid}.flag"
+
+
 def _cli_console_process(
     *args: str, cwd: Path, keep_stdin_open: bool = False
 ) -> subprocess.Popen[str]:
-    """Windows 的 Ctrl-C 黑盒：子进程有自己的真实控制台。
+    """Windows 的 Ctrl-C 黑盒：子进程跑在一张独立控制台的中转进程下面。
 
     不给 `CREATE_NEW_PROCESS_GROUP`：文档写明带这个 flag 起的进程组里 Ctrl-C 默认关闭
-    （`CreateProcessW` 的 creation flags 一节），投进去也收不到。独立控制台就够隔离了——那上面
-    只有它和它的后代，信号按整个控制台投（见 `_send_ctrl_c`）。std 三条句柄仍是管道，所以 tty
-    检测与别的黑盒一致。
+    （`CreateProcessW` 的 creation flags 一节）。独立控制台就够隔离了——那上面只有中转进程与
+    CLI 那棵树（见 `_CTRL_C_WRAPPER`）。std 三条句柄照旧是管道（中转进程原样透传），所以 tty
+    检测与别的黑盒一致；`Popen` 的 pid 是中转进程，`returncode` 也是 CLI 的退出码。
     """
     return subprocess.Popen(
-        _command(*args, workspace=_target(cwd, _CWD)),
+        [sys.executable, "-c", _CTRL_C_WRAPPER, *_command(*args, workspace=_target(cwd, _CWD))],
         cwd=str(cwd),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -215,50 +253,14 @@ def _cli_console_process(
     )
 
 
-_HELPER_NO_CONSOLE = 2
-_HELPER_NO_EVENT = 3
-
-# 一次性投递器：接上目标控制台，按整个控制台投 Ctrl-C，然后退出（自己多半会被这信号带走，
-# 这正是它存在的意义）。退出码 2 / 3 区分两种失败，调用方据此报错。
-_CTRL_C_HELPER = """
-import ctypes
-import sys
-
-kernel32 = ctypes.windll.kernel32
-kernel32.FreeConsole()
-if not kernel32.AttachConsole(int(sys.argv[1])):
-    sys.exit(2)
-kernel32.SetConsoleCtrlHandler(None, True)
-if not kernel32.GenerateConsoleCtrlEvent(0, 0):
-    sys.exit(3)
-"""
-
-
 def _send_ctrl_c(pid: int) -> None:
-    """把 Ctrl-C 投给那个子进程的控制台。
+    """请那个中转进程在它那张控制台上投一次 Ctrl-C。
 
-    三条约束决定了写法，缺一条都会踩坑：
-
-    1. `GenerateConsoleCtrlEvent` 不能把 `CTRL_C_EVENT` 定向到进程组（文档：组号非零时函数成功、
-       组内进程收不到），所以只能先接上目标控制台再按「整个控制台」投（组号 0）；
-    2. 接上那张控制台的进程自己也会被投到。`SetConsoleCtrlHandler(NULL, TRUE)` 只压得住默认
-       处理器，压不住 Python 自己注册的 SIGINT 处理器——pytest 正在用它，实测直接以 130 死掉
-       （gates run 50448114229：windows job 第 66 条用例刚起就被打断，一条 FAILED 都没有）；
-    3. 所以投递必须交给一次性子进程：它挂上去、投完就死，pytest 始终留在自己的控制台上。
-
-    返回前命令已经投出；helper 自己是否被信号带走不影响结论。
+    写哨兵文件而不是自己调 `GenerateConsoleCtrlEvent`：投递者必须是控制台的拥有者，见
+    `_CTRL_C_WRAPPER`。每次写完文件中转进程都会删掉再投一次，所以连着调用就是连着投；
+    中转进程已经退出时什么也不会发生。
     """
-    result = subprocess.run(
-        [sys.executable, "-c", _CTRL_C_HELPER, str(pid)],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode == _HELPER_NO_CONSOLE:
-        raise RuntimeError(f"AttachConsole({pid}) 失败：{result.stderr.strip()}")
-    if result.returncode == _HELPER_NO_EVENT:
-        raise RuntimeError(
-            f"GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) 失败：{result.stderr.strip()}"
-        )
+    _ctrl_c_sentinel(pid).touch()
 
 
 class _LiveStreams:

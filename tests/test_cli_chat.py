@@ -928,10 +928,7 @@ def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(tmp_path: Path)
     for _ in range(40):
         if process.poll() is not None or '"session/end"' in _log_text(tmp_path):
             break
-        try:
-            _send_ctrl_c(process.pid)
-        except RuntimeError:
-            break
+        _send_ctrl_c(process.pid)
 
     returncode, chat_stdout, chat_stderr = streams.finish()
 
