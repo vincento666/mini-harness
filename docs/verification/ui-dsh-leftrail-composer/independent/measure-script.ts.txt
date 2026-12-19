@@ -1,0 +1,382 @@
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { expandTurns, revealAll } from "./reveal";
+
+/**
+ * 独立验收测量脚本（测试工程师侧，不属于产品代码）：只采集不判定。
+ * 主题经 localStorage 的 settings 注入，避免每条用例都走设置浮窗。
+ */
+
+const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
+const TOKEN_KEY = "minihns.web.token";
+const SETTINGS_KEY = "shell:settings:1";
+const HEADERS = { Authorization: `Bearer ${WEB_TOKEN}` };
+const OUT = "../docs/verification/ui-dsh-leftrail-composer/independent";
+
+const PROPS = [
+  "font-size", "line-height", "font-weight", "letter-spacing", "color", "background-color",
+  "border-radius", "padding-top", "padding-right", "padding-bottom", "padding-left",
+  "margin-top", "margin-right", "margin-bottom", "margin-left", "gap", "min-height", "height",
+  "width", "border-top-width", "border-bottom-width", "border-bottom-color",
+  "border-bottom-style", "text-decoration-line", "box-shadow", "opacity",
+] as const;
+
+const live = new Set<string>();
+
+async function seed(api: APIRequestContext, name: string, fixture: string, extra: Record<string, unknown> = {}): Promise<string> {
+  const workspace = `${process.cwd()}/.e2e-accept/${name}`;
+  mkdirSync(workspace, { recursive: true });
+  const response = await api.post("/api/sessions", {
+    headers: HEADERS,
+    data: { provider: "mock", fixture, workspace, approval: "auto", ...extra },
+  });
+  expect(response.status()).toBe(201);
+  const body = (await response.json()) as { session_id: string };
+  live.add(body.session_id);
+  return body.session_id;
+}
+
+async function runTurn(api: APIRequestContext, sessionId: string, text = "开始"): Promise<void> {
+  const sent = await api.post(`/api/sessions/${sessionId}/messages`, {
+    headers: HEADERS,
+    data: { content: text },
+  });
+  expect(sent.status()).toBe(202);
+  await expect
+    .poll(async () => {
+      const response = await api.get("/api/sessions", { headers: HEADERS });
+      const body = (await response.json()) as { sessions: Array<{ session_id: string; status: string }> };
+      return body.sessions.find((item) => item.session_id === sessionId)?.status ?? "missing";
+    }, { timeout: 40_000 })
+    .toBe("idle");
+}
+
+const snap = (locator: Locator): Promise<Record<string, unknown>> =>
+  locator.evaluate((element, props) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const values: Record<string, string> = {};
+    for (const prop of props) values[prop] = style.getPropertyValue(prop);
+    return {
+      rect: {
+        x: Math.round(box.x * 100) / 100,
+        y: Math.round(box.y * 100) / 100,
+        w: Math.round(box.width * 100) / 100,
+        h: Math.round(box.height * 100) / 100,
+      },
+      style: values,
+      text: (element.textContent ?? "").trim().slice(0, 40),
+    };
+  }, PROPS as unknown as string[]);
+
+async function maybe(locator: Locator): Promise<Record<string, unknown>> {
+  if ((await locator.count()) === 0) return { missing: true };
+  return snap(locator.first());
+}
+
+const pseudo = (locator: Locator, which: "::after" | "::before"): Promise<Record<string, string>> =>
+  locator.evaluate((element, args) => {
+    const style = getComputedStyle(element, args.which);
+    const out: Record<string, string> = {};
+    for (const prop of ["content", "height", "background-color", "border-radius", "left", "right", "bottom"]) {
+      out[prop] = style.getPropertyValue(prop);
+    }
+    return out;
+  }, { which });
+
+const shot = async (page: Page, file: string): Promise<void> => {
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: `${OUT}/${file}` });
+};
+
+const shotOf = async (locator: Locator, file: string): Promise<void> => {
+  mkdirSync(OUT, { recursive: true });
+  await locator.screenshot({ path: `${OUT}/${file}` });
+};
+
+async function boot(page: Page, theme: "dark" | "light"): Promise<void> {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(
+    ([tokenKey, token, settingsKey, settings]) => {
+      if (localStorage.getItem(tokenKey) === token) return;
+      localStorage.setItem(tokenKey, token);
+      localStorage.setItem(settingsKey, settings);
+    },
+    [TOKEN_KEY, WEB_TOKEN, SETTINGS_KEY, JSON.stringify({
+      profiles: [],
+      defaults: { preset: "standard" },
+      display: { theme, showCodes: false },
+      notifications: { enabled: true },
+    })] as const,
+  );
+}
+
+async function open(page: Page, sessionId?: string): Promise<void> {
+  await page.goto("/");
+  const sidebar = page.getByTestId("session-sidebar");
+  if (!(await sidebar.isVisible())) {
+    await page.getByTestId("sidebar-toggle").click();
+    await expect(sidebar).toBeVisible();
+  }
+  await revealAll(page);
+  if (sessionId !== undefined) {
+    await page.getByTestId(`session-item-${sessionId}`).click();
+    await expect(page.getByTestId("canvas-current")).toBeVisible();
+  }
+  await page.mouse.move(2, 2);
+}
+
+async function regions(page: Page): Promise<Record<string, Record<string, unknown>>> {
+  const q = (selector: string): Locator => page.locator(selector).first();
+  return {
+    sidebar: {
+      container: await maybe(q(".sidebar")),
+      brand: await maybe(q(".brand")),
+      newSession: await maybe(q(".new-session-btn")),
+      sectionHead: await maybe(q(".side-head")),
+      sectionTitle: await maybe(q(".side-title")),
+      sectionIconButton: await maybe(page.getByTestId("sessions-search-open")),
+      groupHead: await maybe(q(".group-head")),
+      groupToggle: await maybe(q(".group-toggle")),
+      groupChevPresence: { count: await page.locator(".group-chev").count() },
+      groupIcon: await maybe(q(".group-icon")),
+      groupName: await maybe(q(".group-name")),
+      groupCount: await maybe(q(".group-count")),
+      sessionRow: await maybe(q(".side-row")),
+      sessionName: await maybe(q(".s-name")),
+      sessionTime: await maybe(q(".s-time")),
+      profile: await maybe(q(".profile")),
+      profileName: await maybe(q(".profile-name")),
+      profileCaption: await maybe(q(".profile .caption")),
+      disclaimer: await maybe(q(".disclaimer")),
+    },
+    composer: {
+      card: await maybe(page.getByTestId("composer-card")),
+      input: await maybe(page.getByTestId("composer-input")),
+      more: await maybe(page.getByTestId("composer-more")),
+      workspaceChip: await maybe(page.getByTestId("workspace-select")),
+      permissionChip: await maybe(page.getByTestId("permission-select")),
+      modelChip: await maybe(page.getByTestId("model-select")),
+      chipChev: await maybe(page.locator(".chip .chev").first()),
+      send: await maybe(page.getByTestId("composer-send")),
+      usage: await maybe(q(".usage")),
+      toolsLeft: await maybe(q(".tools-left")),
+      toolsRight: await maybe(q(".tools-right")),
+    },
+    topbar: {
+      header: await maybe(page.getByTestId("session-topbar")),
+      titleRow: await maybe(page.getByTestId("session-header")),
+      title: await maybe(page.getByTestId("canvas-current")),
+      meta: await maybe(page.getByTestId("session-header-meta")),
+      metaCode: await maybe(page.getByTestId("session-header-id")),
+      badge: await maybe(page.getByTestId("session-header-status")),
+      tabs: await maybe(q(".canvas-tabs")),
+      tab: await maybe(page.getByTestId("view-events")),
+      activeTab: await maybe(page.locator(".canvas-tabs .segment.active").first()),
+      activeTabAfter: await pseudo(page.locator(".canvas-tabs .segment.active").first(), "::after"),
+      railToggle: await maybe(page.getByTestId("right-rail-toggle")),
+    },
+  };
+}
+
+test.afterEach(async ({ request }) => {
+  for (const id of [...live]) {
+    await request.delete(`/api/sessions/${id}`, { headers: HEADERS }).catch(() => undefined);
+    live.delete(id);
+  }
+});
+
+test("暗色 1440：三区域 computed style + hover/active", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await boot(page, "dark");
+  const rich = await seed(request, "ws-accept-rich", "e2e/fixtures/v1-visual.json");
+  await runTurn(request, rich);
+
+  await open(page, rich);
+  await expandTurns(page);
+  await shot(page, "s02-conv-1440-dark.png");
+  await shotOf(page.locator(".sidebar").first(), "s02-sidebar-dark.png");
+  await shotOf(page.getByTestId("composer-card"), "s02-composer-dark.png");
+  await shotOf(page.getByTestId("session-topbar"), "s02-topbar-dark.png");
+  const dark = await regions(page);
+
+  const settle = () => page.waitForTimeout(320);
+  const hover: Record<string, Record<string, unknown>> = {};
+
+  const row = page.locator(".side-row").first();
+  hover.rowIdle = await maybe(row);
+  await row.hover();
+  await settle();
+  hover.sessionRow = await maybe(row);
+  hover.sessionRowName = await maybe(page.locator(".side-row .s-name").first());
+  hover.sessionTime = await maybe(page.locator(".side-row .s-time").first());
+  await shotOf(page.locator(".sidebar").first(), "s02-sidebar-row-hover.png");
+
+  const groupHead = page.locator(".group-head").first();
+  hover.groupIdle = {
+    head: await maybe(groupHead),
+    toggle: await maybe(groupHead.locator(".group-toggle")),
+    name: await maybe(groupHead.locator(".group-name")),
+    chev: await maybe(groupHead.locator(".group-chev")),
+    icon: await maybe(groupHead.locator(".group-icon")),
+    count: await maybe(groupHead.locator(".group-count")),
+  };
+  await shotOf(groupHead, "s02-group-head-idle.png");
+  await groupHead.locator(".group-toggle").hover();
+  await settle();
+  hover.groupHover = {
+    head: await maybe(groupHead),
+    toggle: await maybe(groupHead.locator(".group-toggle")),
+    name: await maybe(groupHead.locator(".group-name")),
+    chev: await maybe(groupHead.locator(".group-chev")),
+    icon: await maybe(groupHead.locator(".group-icon")),
+    count: await maybe(groupHead.locator(".group-count")),
+  };
+  await shotOf(groupHead, "s02-group-head-hover.png");
+
+  const newSession = page.locator(".new-session-btn").first();
+  hover.newSessionIdle = await maybe(newSession);
+  await newSession.hover();
+  await settle();
+  hover.newSession = await maybe(newSession);
+  await shotOf(newSession, "s02-new-session-hover.png");
+
+  const more = page.getByTestId("composer-more");
+  hover.moreIdle = await maybe(more);
+  await more.hover();
+  await settle();
+  hover.more = await maybe(more);
+  await shotOf(page.getByTestId("composer-card"), "s02-more-hover.png");
+
+  const chip = page.getByTestId("permission-select");
+  hover.chipIdle = await maybe(chip);
+  await chip.hover();
+  await settle();
+  hover.permissionChip = await maybe(chip);
+
+  const tab = page.getByTestId("view-events");
+  hover.tabIdle = await maybe(tab);
+  await tab.hover();
+  await settle();
+  hover.tab = await maybe(tab);
+  hover.tabAfter = await pseudo(tab, "::after");
+  await shotOf(page.getByTestId("session-topbar"), "s02-tab-hover.png");
+
+  await tab.click();
+  await expect(page.getByTestId("view-events")).toHaveAttribute("data-active", "true");
+  await settle();
+  const afterClick = {
+    clickedTab: await maybe(page.getByTestId("view-events")),
+    clickedTabAfter: await pseudo(page.getByTestId("view-events"), "::after"),
+    otherTab: await maybe(page.getByTestId("view-conversation")),
+    otherTabAfter: await pseudo(page.getByTestId("view-conversation"), "::after"),
+  };
+  await page.getByTestId("view-conversation").click();
+  await settle();
+  const rowBefore = await maybe(page.locator(".side-row").first());
+  await page.locator(".side-row").first().click();
+  await page.mouse.move(2, 2);
+  await settle();
+  const rowAfter = await maybe(page.locator(".side-row").first());
+
+  writeFileSync(`${OUT}/computed-dark.json`, JSON.stringify({ dark, hover, afterClick, rowBefore, rowAfter }, null, 1));
+});
+
+test("浅色 1440：三区域 computed style", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  await boot(page, "light");
+  const rich = await seed(request, "ws-accept-light", "e2e/fixtures/v1-visual.json");
+  await runTurn(request, rich);
+  await open(page, rich);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await shot(page, "s02-conv-1440-light.png");
+  await shotOf(page.locator(".sidebar").first(), "s02-sidebar-light.png");
+  await shotOf(page.getByTestId("composer-card"), "s02-composer-light.png");
+  await shotOf(page.getByTestId("session-topbar"), "s02-topbar-light.png");
+  writeFileSync(`${OUT}/computed-light.json`, JSON.stringify({ light: await regions(page) }, null, 1));
+});
+
+test("场景截图：空态/工具展开/轨迹/设置/720/460/1364", async ({ page, request }) => {
+  test.setTimeout(300_000);
+  await boot(page, "dark");
+  const rich = await seed(request, "ws-accept-scene", "e2e/fixtures/v1-visual.json");
+  await runTurn(request, rich);
+  const plain = await seed(request, "ws-accept-plain", "e2e/fixtures/v6-markdown.json");
+  await runTurn(request, plain);
+
+  await open(page);
+  await shot(page, "s01-empty-1440-dark.png");
+
+  await open(page, rich);
+  await expandTurns(page);
+  const tool = page.locator('[data-testid="tool-row"]').last();
+  if ((await tool.count()) > 0) {
+    const expander = tool.locator("button[aria-expanded]");
+    if ((await expander.count()) > 0) await expander.first().click();
+  }
+  await page.mouse.move(2, 2);
+  await shot(page, "s03-tool-expanded-1440-dark.png");
+
+  await page.getByTestId("view-trajectory").click();
+  await page.mouse.move(2, 2);
+  await shot(page, "s04-trajectory-1440-dark.png");
+  await page.getByTestId("view-conversation").click();
+
+  await page.getByTestId("profile-menu").click();
+  await page.getByTestId("settings-open").click();
+  await expect(page.getByTestId("settings-dialog")).toBeVisible();
+  await shot(page, "s05-settings-1440-dark.png");
+  await page.keyboard.press("Escape");
+
+  await page.setViewportSize({ width: 720, height: 900 });
+  await open(page, rich);
+  await shot(page, "s09-conv-720-dark.png");
+
+  await page.setViewportSize({ width: 460, height: 900 });
+  await open(page, rich);
+  await shot(page, "s11-conv-460-dark.png");
+
+  await page.setViewportSize({ width: 1364, height: 980 });
+  await open(page, plain);
+  await shot(page, "s12-conv-1364x980-dark.png");
+});
+
+test("场景 7：审批待决", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const id = await seed(request, "ws-accept-approval", "e2e/fixtures/permission-write.json", {
+    approval: "ask",
+    sandbox: "workspace-write",
+  });
+  await boot(page, "dark");
+  await open(page, id);
+  const input = page.getByTestId("composer-input");
+  await input.fill("写一个文件");
+  await input.press("Enter");
+  await expect(page.getByTestId("approval-bar")).toBeVisible({ timeout: 30_000 });
+  await page.mouse.move(2, 2);
+  await shot(page, "s07-approval-1440-dark.png");
+});
+
+test("场景 6/8：失败工具行与发送中", async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const failed = await seed(request, "ws-accept-failure", "e2e/fixtures/s1-failure.json");
+  await runTurn(request, failed);
+  await boot(page, "dark");
+  await open(page, failed);
+  await expandTurns(page);
+  await page.mouse.move(2, 2);
+  await shot(page, "s06-failure-1440-dark.png");
+
+  const slow = await seed(request, "ws-accept-running", "e2e/fixtures/s1-cancel-long.json", { approval: "auto" });
+  await open(page, slow);
+  await page.getByTestId("composer-input").fill("跑一个长命令");
+  await page.getByTestId("composer-send").click();
+  await page.waitForTimeout(400);
+  writeFileSync(`${OUT}/running.json`, JSON.stringify({
+    stop: await maybe(page.getByTestId("composer-stop")),
+    card: await maybe(page.getByTestId("composer-card")),
+  }, null, 1));
+  await shot(page, "s08-running-1440-dark.png");
+  await page.getByTestId("composer-stop").click().catch(() => undefined);
+});
