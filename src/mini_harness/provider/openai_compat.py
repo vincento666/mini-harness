@@ -40,6 +40,8 @@ from mini_harness.provider.contract import (
     ToolSpec,
     Usage,
 )
+from mini_harness.provider.effort import EffortLevel
+from mini_harness.provider.effort import wire as effort_wire
 
 # 决策 15：模型请求的超时是实现常量 120 秒，`minihns run` 没有改变它的开关。
 _TIMEOUT_S = 120.0
@@ -619,7 +621,8 @@ class OpenAICompatProvider:
         base_url: str,
         model: str,
         api_key: str | None,
-        reasoning_effort: str = "high",
+        reasoning_effort: EffortLevel | None = "high",
+        provider_name: str = "openai",
         transport: httpx.AsyncBaseTransport | None = None,
         proxy: str | None = None,
         timeout_s: float = _TIMEOUT_S,
@@ -629,7 +632,8 @@ class OpenAICompatProvider:
         self._base_url = base_url.rstrip("/")
         self._model = model
         self._api_key = api_key
-        self._reasoning_effort = reasoning_effort
+        # 强度按 provider 形态落到请求体：不支持的档位在这里就是空字典（一个字段都不发）。
+        self._effort_body = effort_wire(provider_name, model, reasoning_effort)
         self._transport = transport
         # 显式代理只吃一个 URL（design D1）：不做环境解析，所以 `NO_PROXY=[::1]` 那个坑不会回来。
         # 给了 `transport`（测试注入）就以它为准，代理不参与。
@@ -662,8 +666,8 @@ class OpenAICompatProvider:
             # 决策 23：显式要求允许一轮多个调用，不指望模型的心情。
             "parallel_tool_calls": True,
         }
-        if self._reasoning_effort != "off":
-            body["reasoning_effort"] = self._reasoning_effort
+        if self._effort_body:
+            body.update(self._effort_body)
         if "openrouter.ai" in self._base_url:
             # OpenRouter 只在显式请求时回 `usage.cost`；这是可对账的 provider 账单口径。
             body["usage"] = {"include": True}

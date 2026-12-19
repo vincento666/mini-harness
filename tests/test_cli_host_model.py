@@ -63,7 +63,9 @@ def test_the_switch_returns_the_resolved_selection(
             "window": 128000,
             "reserve": 8192,
             "vision": False,
+            "reasoning_effort": "high",
         }
+        assert body["degraded"] is None
         assert body["applies"] == "next_turn"
         assert (
             body["cursor"]
@@ -543,6 +545,84 @@ def test_resume_restores_vision_from_the_last_request(tmp_path: Path) -> None:
 
         requests = _requests(tmp_path / "sessions" / f"{session_id}.jsonl")
         assert [payload["vision"] for payload in requests] == [True, True]
+    finally:
+        client.close()
+        _stop(process)
+
+
+# --- model-reasoning-effort：会话内切换强度、显式降级与跨重启保留 ---
+
+
+def test_the_switched_effort_reaches_the_next_request(tmp_path: Path) -> None:
+    """强度与模型同一口径：写在每一条 `model/request` 上，切换本身不落记录。"""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _two_turn_fixture(tmp_path)
+    client, process = _start(tmp_path)
+    try:
+        session_id = _create_session(client, workspace, fixture)
+        client.post(
+            f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一句"}
+        )
+        _wait_until_idle(client, session_id)
+
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={"reasoning_effort": "low"},
+        )
+        assert switched.status_code == 200, switched.text
+        assert switched.json()["selection"]["reasoning_effort"] == "low"
+        assert switched.json()["degraded"] is None
+
+        client.post(
+            f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二句"}
+        )
+        _wait_until_idle(client, session_id)
+
+        requests = _requests(tmp_path / "sessions" / f"{session_id}.jsonl")
+        assert [payload["reasoning_effort"] for payload in requests] == ["high", "low"]
+    finally:
+        client.close()
+        _stop(process)
+
+
+def test_an_unsupported_level_is_degraded_and_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """模型不支持这一档：不 400，落到它的默认档，并在响应里显式说明降级。"""
+    monkeypatch.setenv("MINIHNS_MODEL_EFFORT_KEY", "test-key-not-a-real-secret")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _mock_fixture(tmp_path)
+    client, process = _start(tmp_path)
+    try:
+        session_id = _create_session(client, workspace, fixture)
+        # openai 的逐模型可用性端点不返回：保守只承诺 low / high，`max` 必须降级。
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={
+                "provider": "openai",
+                "model": "gpt-5",
+                "api_key_env": "MINIHNS_MODEL_EFFORT_KEY",
+                "reasoning_effort": "max",
+            },
+        )
+
+        assert switched.status_code == 200, switched.text
+        body = switched.json()
+        assert body["selection"]["reasoning_effort"] == "high"
+        assert body["degraded"] == {"requested": "max", "applied": "high"}
+
+        # 词表外不是「不支持」而是客户端 bug：400，且不改选择。
+        rejected = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={"reasoning_effort": "ultra"},
+        )
+        assert rejected.status_code == 400
+        assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"
     finally:
         client.close()
         _stop(process)

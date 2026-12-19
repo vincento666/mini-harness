@@ -33,6 +33,7 @@ from mini_harness.loop import (
     ENTRY_HOST,
     PROVIDER_NAMES,
     PROVIDER_PRESETS,
+    REASONING_EFFORTS,
     SANDBOX_LEVELS,
     STOP_MODEL_COMPLETED,
     STOP_REASONS,
@@ -45,8 +46,14 @@ from mini_harness.loop import (
     settle_turn,
     start_session,
 )
-from mini_harness.loop.settings import ApprovalMode, SandboxLevel
+from mini_harness.loop.settings import (
+    DEFAULT_REASONING_EFFORT,
+    ApprovalMode,
+    SandboxLevel,
+)
 from mini_harness.provider.contract import Provider, ProviderFailure
+from mini_harness.provider.effort import EffortLevel
+from mini_harness.provider.effort import resolve as resolve_effort
 from mini_harness.schedule.runtime import Scheduler
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
@@ -337,7 +344,17 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
 
 # 会话内模型选择端点只认这八个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
 MODEL_SELECTION_KEYS = frozenset(
-    {"provider", "model", "base_url", "api_key_env", "window", "reserve", "fixture", "vision"}
+    {
+        "provider",
+        "model",
+        "base_url",
+        "api_key_env",
+        "window",
+        "reserve",
+        "fixture",
+        "vision",
+        "reasoning_effort",
+    }
 )
 
 
@@ -363,6 +380,10 @@ class ModelSelection:
     reserve: int
     fixture: str | None
     vision: bool
+    # 生效的思考强度；`None` 是「这个模型没有强度开关」，一个字段都不发。
+    reasoning_effort: EffortLevel | None
+    # 被降级掉的原档位（请求值或沿用值）；`None` 表示没降级。
+    degraded_from: EffortLevel | None = None
 
 
 @dataclass(frozen=True)
@@ -376,6 +397,8 @@ class PendingSelection:
     reserve: int
     fixture: str | None
     vision: bool
+    # 生效档位；`None` 是「这个模型没有强度开关」，装上后记 `off`（不发任何字段）。
+    reasoning_effort: EffortLevel | None
 
 
 def _selection_text(body: Mapping[str, object], key: str) -> str | Failure | None:
@@ -449,6 +472,17 @@ def select_model(
     if raw_vision is not None and not isinstance(raw_vision, bool):
         return Failure("INVALID_ARGUMENT", "vision 必须是布尔值", EXIT_INVALID_ARGUMENT)
     vision = current.vision if raw_vision is None else raw_vision
+    # 词表外是客户端 bug（400）；「模型不支持这一档」不是错误，按下面的规则降级。
+    requested_effort: EffortLevel | None = None
+    raw_effort = body.get("reasoning_effort")
+    if raw_effort is not None:
+        if raw_effort not in REASONING_EFFORTS:
+            return Failure(
+                "INVALID_ARGUMENT",
+                f"reasoning_effort 只接受 {' / '.join(REASONING_EFFORTS)}",
+                EXIT_INVALID_ARGUMENT,
+            )
+        requested_effort = raw_effort
     if window <= reserve:
         return Failure(
             "INVALID_ARGUMENT",
@@ -508,6 +542,14 @@ def select_model(
             )
         endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
 
+    # 强度：请求值 → 当前值（同 provider）→ 该模型默认档；不被支持就显式降级。
+    effort, degraded_from = resolve_effort(
+        provider_name,
+        None if endpoint is None else endpoint.model,
+        requested_effort,
+        current.reasoning_effort if same_provider else DEFAULT_REASONING_EFFORT,
+    )
+
     built = build_provider(
         provider_name,
         base_url=None if endpoint is None else endpoint.base_url,
@@ -515,7 +557,7 @@ def select_model(
         api_key_env=None if endpoint is None else endpoint.api_key_env,
         # 出口是启动期事实：切换沿用会话的代理，请求体不能改它。
         proxy=current.proxy,
-        reasoning_effort=current.reasoning_effort,
+        reasoning_effort=effort,
         fixture=fixture,
         environ=environ,
         vision=vision,
@@ -534,6 +576,7 @@ def select_model(
         reserve=reserve,
         fixture=fixture,
         vision=vision,
+        reasoning_effort=effort,
     )
     return ModelSelection(
         provider=provider_name,
@@ -544,6 +587,8 @@ def select_model(
         reserve=reserve,
         fixture=fixture,
         vision=vision,
+        reasoning_effort=effort,
+        degraded_from=degraded_from,
     )
 
 
@@ -1065,6 +1110,8 @@ def _apply_pending(handle: HostSession) -> None:
             reserve=pending.reserve,
             fixture=pending.fixture,
             vision=pending.vision,
+            # 没有强度开关的模型落成 `off`：`model/request` 记的是这一轮实际生效的档位。
+            reasoning_effort=pending.reasoning_effort or "off",
         )
         env = replace(env, provider=pending.provider, settings=settings)
     if permission is not None:

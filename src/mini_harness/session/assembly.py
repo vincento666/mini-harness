@@ -172,7 +172,7 @@ def build_provider(
     model: str | None,
     api_key_env: str | None,
     proxy: str | None,
-    reasoning_effort: ReasoningEffort,
+    reasoning_effort: ReasoningEffort | None,
     fixture: str | None,
     environ: Mapping[str, str],
     vision: bool = False,
@@ -223,6 +223,8 @@ def build_provider(
             api_key=api_key,
             proxy=proxy,
             reasoning_effort=reasoning_effort,
+            # 强度的线上形态按 provider 分流：`off` 在 DeepSeek / OpenRouter 上要发 `none`。
+            provider_name=provider_name,
             vision=vision,
             attachment_root=attachment_root,
         )
