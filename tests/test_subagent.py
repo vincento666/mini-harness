@@ -19,11 +19,11 @@ from mini_harness.components import (
     SubagentStatus,
 )
 from mini_harness.config import build_registry, build_subagent_policy
-from mini_harness.events import read_events
+from mini_harness.events import EventLog, read_events
 from mini_harness.events.fold import Message
-from mini_harness.loop import RunOutcome
+from mini_harness.loop import ENTRY_RUN, RunOutcome, SessionEnv, run_session_env
 from mini_harness.memory import MemoryDocument
-from mini_harness.provider import FixtureProvider, ProviderFailure
+from mini_harness.provider import FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
 from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS
 from mini_harness.tools import ToolRegistry
@@ -119,6 +119,203 @@ async def _run(tmp_path: Path, entries: list[dict[str, object]]) -> tuple[Path, 
 
 def _child_paths(tmp_path: Path) -> list[Path]:
     return [path for path in sorted(tmp_path.glob("*.jsonl")) if path.stem != "s-parent"]
+
+
+async def _run_with_child_callbacks(
+    tmp_path: Path,
+    provider: Provider,
+    *,
+    on_started: Callable[[SessionEnv, str | None, str], None] | None = None,
+    on_finished: Callable[[SessionEnv], None] | None = None,
+    cancel: asyncio.Event | None = None,
+) -> tuple[EventLog, RunOutcome]:
+    """seam ⑦：在父 `SessionEnv` 上装宿主侧的两个通知，再跑完一整段。"""
+    log, env = build_session_env(tmp_path, "s-parent", provider, registry=delegation_registry())
+    if on_started is not None:
+        env.delegation.on_child_started = on_started
+    if on_finished is not None:
+        env.delegation.on_child_finished = on_finished
+    # 直接走 `run_session_env`：`run_session` 会另建一个 `SessionEnv`，把回调丢掉。
+    outcome = await run_session_env(
+        prompt="父任务",
+        entry=ENTRY_RUN,
+        env=env,
+        cancel=asyncio.Event() if cancel is None else cancel,
+    )
+    return log, outcome
+
+
+class _CallbackLog:
+    """按发生顺序记 started / finished：成对判据只看顺序、次数与 id。"""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, str]] = []
+
+    def started(self, child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+        self.events.append(("started", child_env.log.session_id))
+
+    def finished(self, child_env: SessionEnv) -> None:
+        self.events.append(("finished", child_env.log.session_id))
+
+    def kinds(self) -> list[str]:
+        return [kind for kind, _ in self.events]
+
+    def session_ids(self) -> set[str]:
+        return {session_id for _, session_id in self.events}
+
+
+async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Path) -> None:
+    """派发成功即通知宿主：回调时子日志还是空的，父子字段与档位边界都取自子 settings。"""
+    observed: list[dict[str, object]] = []
+
+    def on_started(child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+        observed.append(
+            {
+                "session_id": child_env.log.session_id,
+                "tool_call_id": tool_call_id,
+                "task": task,
+                "last_seq": child_env.log.last_seq,
+                "parent_session_id": child_env.settings.parent_session_id,
+                "parent_tool_call_id": child_env.settings.parent_tool_call_id,
+                "depth": child_env.settings.depth,
+                "sandbox": child_env.settings.sandbox,
+                "capabilities": child_env.settings.capabilities,
+            }
+        )
+
+    entries = [
+        tool_call_entry("subagent", "c1", task="子任务"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    log, outcome = await _run_with_child_callbacks(
+        tmp_path, FixtureProvider(entries=entries), on_started=on_started
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    # 父轮结果不变：登记只是通知（ADR-0071）。
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert (result.payload["outcome"], result.payload["content"]) == ("OK", "子完成")
+    assert len(observed) == 1
+    started = observed[0]
+    assert started["session_id"] == _child_paths(tmp_path)[0].stem
+    assert started["tool_call_id"] == "c1"
+    assert started["task"] == "子任务"
+    # 登记不要求子会话先写出 `session/start`：回调时日志一条记录都没有。
+    assert started["last_seq"] == -1
+    # 父子字段与档位都从子 settings 取，与收尾登记同源。
+    assert started["parent_session_id"] == "s-parent"
+    assert started["parent_tool_call_id"] == "c1"
+    assert started["depth"] == 1
+    assert started["sandbox"] == "workspace-write"
+    assert started["capabilities"] == frozenset()
+
+
+async def test_a_raising_child_started_callback_does_not_block_spawn(tmp_path: Path) -> None:
+    """宿主登记抛异常被吞：派发照常，父轮结果与子日志都不受影响。"""
+    called: list[str] = []
+
+    def on_started(child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+        called.append(child_env.log.session_id)
+        raise RuntimeError("宿主登记坏了")
+
+    entries = [
+        tool_call_entry("subagent", "c1", task="子任务"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    log, outcome = await _run_with_child_callbacks(
+        tmp_path, FixtureProvider(entries=entries), on_started=on_started
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert called == [_child_paths(tmp_path)[0].stem]
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert (result.payload["outcome"], result.payload["content"]) == ("OK", "子完成")
+    assert len(_child_paths(tmp_path)) == 1
+
+
+async def test_started_and_finished_pair_on_a_normal_end(tmp_path: Path) -> None:
+    """正常收尾：一次 started、一次 finished，指向同一个子会话。"""
+    calls = _CallbackLog()
+    entries = [
+        tool_call_entry("subagent", "c1", task="子任务"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    _, outcome = await _run_with_child_callbacks(
+        tmp_path,
+        FixtureProvider(entries=entries),
+        on_started=calls.started,
+        on_finished=calls.finished,
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert calls.kinds() == ["started", "finished"]
+    assert calls.session_ids() == {_child_paths(tmp_path)[0].stem}
+
+
+async def test_started_and_finished_pair_when_the_child_fails(tmp_path: Path) -> None:
+    """子会话起跑后第一次模型调用就没有回复：失败收尾也走同一个 finally。"""
+    calls = _CallbackLog()
+    # fixture 只有父那条声明：子会话的第一次生成就没有条目可用。
+    entries = [tool_call_entry("subagent", "c1", task="子任务")]
+
+    _, outcome = await _run_with_child_callbacks(
+        tmp_path,
+        FixtureProvider(entries=entries),
+        on_started=calls.started,
+        on_finished=calls.finished,
+    )
+
+    assert outcome.stop_reason != "MODEL_COMPLETED"
+    assert calls.kinds() == ["started", "finished"]
+    assert read_events(_child_paths(tmp_path)[0])[-1].type == "session/end"
+
+
+async def test_started_and_finished_pair_when_the_parent_cancels(tmp_path: Path) -> None:
+    """父轮取消：子会话按 ABORTED 收尾，两个回调仍然各一次。"""
+    calls = _CallbackLog()
+
+    async def respond(index: int, messages: Sequence[Message]) -> AssistantTurn:
+        if index == 1:
+            return _turn(
+                "派一个",
+                calls=[ToolCall(id="c1", name="subagent", arguments={"task": "长任务"})],
+            )
+        if index == 2:
+            return _turn(
+                "先跑一条慢命令",
+                calls=[
+                    ToolCall(
+                        id="c2",
+                        name="bash",
+                        arguments={"command": "sleep 5", "timeout_seconds": 5},
+                    )
+                ],
+            )
+        return _turn("不该走到这里")
+
+    cancel = asyncio.Event()
+    watcher = asyncio.create_task(cancel_after(cancel, 0.2))
+
+    _, outcome = await _run_with_child_callbacks(
+        tmp_path,
+        _ScriptedProvider(respond),
+        on_started=calls.started,
+        on_finished=calls.finished,
+        cancel=cancel,
+    )
+    await watcher
+
+    assert outcome.stop_reason == "ABORTED"
+    assert calls.kinds() == ["started", "finished"]
+    child = read_events(_child_paths(tmp_path)[0])
+    end = next(record for record in child if record.type == "session/end")
+    assert end.payload["stop_reason"] == "ABORTED"
 
 
 class _ParentRunner:

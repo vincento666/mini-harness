@@ -250,6 +250,63 @@ def _scan_session_index(defaults: AssemblyRequest) -> dict[str, dict[str, object
     return index
 
 
+@dataclass
+class ChildEntry:
+    """一个正在跑的子会话（进程内，不落盘）：只放读面需要的引用，不放 `HostSession`。
+
+    放进 `state.sessions` 会让子会话意外获得审批门 / 队列 / `stream` 与根配额语义
+    （design §7 F2），所以这里只留 `EventLog` 与派生标题。
+    """
+
+    log: EventLog
+    parent_session_id: str | None
+    parent_tool_call_id: str | None
+    title: str
+    workspace: str
+    created_at: str
+    depth: int
+
+    def view(self) -> dict[str, object]:
+        """与 `HostSession.view()` 同形；`last_seq` 每次现算，查询不写任何记录。"""
+        return _session_entry(
+            session_id=self.log.session_id,
+            title=self.title,
+            status=SESSION_RUNNING,
+            workspace=self.workspace,
+            created_at=self.created_at,
+            last_seq=self.log.last_seq,
+            # 运行中的轮数不进读面：活条目只承诺 `last_seq` 是活的（design §2.1）。
+            turns=0,
+            parent_session_id=self.parent_session_id,
+            depth=self.depth,
+        )
+
+
+def register_child_started(
+    state: HostState, env: SessionEnv, parent_tool_call_id: str | None, task: str
+) -> None:
+    """子会话派发成功即登记（M12 design D7 的起点）：不要求它先写出 `session/start`。
+
+    条目只在进程内存里：不落盘、不追加事件、不改协议。标题与收尾登记同一条
+    `derive_title` 口径，来源是委派任务正文（那时子日志还是空的）。
+    """
+    session_id = env.log.session_id
+    state.children[session_id] = ChildEntry(
+        log=env.log,
+        parent_session_id=env.settings.parent_session_id,
+        parent_tool_call_id=parent_tool_call_id,
+        title=derive_title(task, session_id=session_id),
+        workspace=str(env.settings.workspace.resolve()),
+        created_at=datetime.now(UTC).isoformat(),
+        depth=env.settings.depth,
+    )
+
+
+def drop_child(state: HostState, session_id: str) -> None:
+    """从活登记表移除（幂等）：收尾后残留 `running` 比少一条更糟。"""
+    state.children.pop(session_id, None)
+
+
 def register_child_session(state: HostState, env: SessionEnv) -> None:
     """子会话收尾时登记进列表（M12 design D7）：它已经结束，只读，单独一条日志。
 
@@ -270,6 +327,16 @@ def register_child_session(state: HostState, env: SessionEnv) -> None:
         parent_session_id=env.settings.parent_session_id,
         depth=env.settings.depth,
     )
+
+
+def child_finished(state: HostState, env: SessionEnv) -> None:
+    """子会话收尾：先摘活条目，再由既有路径写索引（`ended`）；顺序不能反。
+
+    索引登记读日志失败时（`register_child_session` 提前返回）活条目也必须已经消失，
+    所以移除不放在登记成功之后。
+    """
+    drop_child(state, env.log.session_id)
+    register_child_session(state, env)
 
 
 @dataclass(frozen=True)
@@ -689,6 +756,8 @@ class HostState:
         # 审批门超时的启动期快照；`0` 表示无限等待，不做夹值。
         self.approval_timeout_seconds = approval_timeout_seconds
         self.sessions: dict[str, HostSession] = {}
+        # 正在跑的子会话（M12）：进程内存里的活登记表，不落盘、不占 `MAX_SESSIONS`。
+        self.children: dict[str, ChildEntry] = {}
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 
     def session_count(self) -> int:
@@ -727,10 +796,11 @@ def _wire_handle(
         question_gate=HostQuestionGate(handle, timeout=timeout),
         stream=handle.stream,
     )
-    # 本会话派生的子代理收尾时登记进列表（M12）；它们不占 `MAX_SESSIONS` 的额度。
-    handle.env.delegation.on_child_finished = lambda child_env: register_child_session(
-        state, child_env
+    # 本会话派生的子代理：起跑即登记、收尾即摘条目并写索引（M12）；两者都不占根配额。
+    handle.env.delegation.on_child_started = lambda child_env, tool_call_id, task: (
+        register_child_started(state, child_env, tool_call_id, task)
     )
+    handle.env.delegation.on_child_finished = lambda child_env: child_finished(state, child_env)
     prepared.log.subscribe(handle.publish_event)
     state.sessions[prepared.log.session_id] = handle
     return handle
