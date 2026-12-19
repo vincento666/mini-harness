@@ -1256,6 +1256,11 @@ class HostServer:
                     if loop.time() - last_write >= HEARTBEAT_SECONDS:
                         await _write_frame(response, HEARTBEAT_FRAME)
                         last_write = loop.time()
+                    if session_id not in self._state.children:
+                        # 收尾即收口（design §3 第 5 步）：先冲完队列里的记录再发终止帧，
+                        # 之后同 id 的 `/events` 回落 404，客户端改用 `/history/events`。
+                        await _write_frame(response, stream_end_frame({"reason": "session_ended"}))
+                        return response
                 except (ConnectionResetError, TimeoutError):
                     return response
                 await asyncio.sleep(EVENTS_POLL_SECONDS)

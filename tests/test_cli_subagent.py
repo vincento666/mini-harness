@@ -233,6 +233,49 @@ def test_a_running_child_stream_carries_no_delta_frames(tmp_path: Path) -> None:
         _stop(process)
 
 
+def test_a_child_stream_ends_when_the_child_finishes(tmp_path: Path) -> None:
+    """子会话收尾：在连流以 `stream/end{session_ended}` 收口，之后 `/events` 回落 404（1.3）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            with client.stream(
+                "GET", f"/sessions/{child_id}/events", headers=_headers()
+            ) as stream:
+                assert stream.status_code == 200
+                frames = _frames_until(stream.iter_lines(), "stream/end")
+            end = frames[-1]
+            assert end["event"] == "stream/end"
+            assert json.loads(end["data"])["reason"] == "session_ended"
+            # 收口后：活流回落 404，历史回放能读到整份日志（含 session/end）。
+            assert client.get(f"/sessions/{child_id}/events", headers=_headers()).status_code == 404
+            log = (session_dir / f"{child_id}.jsonl").read_text(encoding="utf-8").splitlines()
+            assert json.loads(log[-1])["type"] == "session/end"
+            with client.stream(
+                "GET", f"/sessions/{child_id}/history/events?from=0", headers=_headers()
+            ) as replay:
+                assert replay.status_code == 200
+                replayed = _frames_until(replay.iter_lines(), "stream/end")
+            assert len(replayed) - 1 == len(log)
+            ended = next(item for item in _entries(client) if item["session_id"] == child_id)
+            assert ended["status"] == "ended"
+    finally:
+        _stop(process)
+
+
 def test_a_childs_created_at_does_not_move_when_it_ends(tmp_path: Path) -> None:
     """UAT O1：同一子会话的 `created_at` 在 running → ended 之间不变（公开排序键）。"""
     session_dir = tmp_path / "sessions"
