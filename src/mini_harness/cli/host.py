@@ -1192,7 +1192,9 @@ class HostServer:
 
         帧集只有子日志里的 durable 记录：子会话不装 `SessionStream`，所以没有
         `model/delta` / `assistant/chunk`；查询不追加记录、不激活子会话。
-        收尾收口与 `turns` 现算在后续切片（1.3 / 2.1）落。
+        子会话收尾后先冲完队列里的记录，再发 `stream/end{session_ended}` 并结束响应，
+        此后同 id 的 `/events` 回落 404（客户端改用 `/history/events`）；`turns` 由
+        `ChildEntry.live_turns()` 现算，与收尾登记同一算法。
         """
         session_id = child.log.session_id
         if not self._acquire_stream(session_id):

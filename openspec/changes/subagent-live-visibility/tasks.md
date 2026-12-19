@@ -7,10 +7,10 @@
 ## 1. 子会话直播面（seam ⑥ CLI 黑盒）
 
 - [x] 1.1 `GET /sessions/{id}/events` 对运行中子会话返回 200，首帧（`?snapshot=1`）`status` 是 `running`、`last_seq` 与列表一致，随后送 `id == data.seq` 的 durable 帧（判据：慢子会话在跑时连流，收到子会话的 `session/start` 与至少一条后续记录）；先红 → 转绿
-- [ ] 1.2 这条流**没有** `model/delta` / `reasoning/delta` / `assistant/chunk` 帧，子日志里也没有 `assistant/chunk`（判据：整条流的 `event` 集合是 durable 类型子集）；先红 → 转绿
-- [ ] 1.3 收尾收口：子会话写完 `session/end` 后流以 `stream/end{reason:"session_ended"}` 结束；随后同 id `/events` 是 404、`/history/events?from=0` 能读全量（判据：收尾前后两次请求的状态码与帧尾）；先红 → 转绿
-- [ ] 1.4 边界：未知 id 仍 404；运行中子会话的 `/history/events` 与 `/projections/*` 仍 404 `SESSION_NOT_FOUND`；子日志写坏时流以 `stream/end{reason:"error",code:"LOG_UNREADABLE"}` 结束（判据：三种路径各自的码）；先红 → 转绿
-- [ ] 1.5 查询不写：连流前后子日志字节相同、`last_seq` 只因写入方增长、`protocol` 仍是 `1`（判据：字节相等 + health 三元不动）；先红 → 转绿
+- [x] 1.2 这条流**没有** `model/delta` / `reasoning/delta` / `assistant/chunk` 帧，子日志里也没有 `assistant/chunk`（判据：整条流的 `event` 集合是 durable 类型子集）；先红 → 转绿
+- [x] 1.3 收尾收口：子会话写完 `session/end` 后流以 `stream/end{reason:"session_ended"}` 结束；随后同 id `/events` 是 404、`/history/events?from=0` 能读全量（判据：收尾前后两次请求的状态码与帧尾）；先红 → 转绿
+- [x] 1.4 边界：未知 id 仍 404；运行中子会话的 `/history/events` 与 `/projections/*` 仍 404 `SESSION_NOT_FOUND`；子日志写坏时流以 `stream/end{reason:"error",code:"LOG_UNREADABLE"}` 结束（判据：三种路径各自的码）；先红 → 转绿
+- [x] 1.5 查询不写：连流前后子日志字节相同、`last_seq` 只因写入方增长、`protocol` 仍是 `1`（判据：字节相等 + health 三元不动）；先红 → 转绿
 
 ## 2. 进度量（seam ⑥）
 
@@ -32,3 +32,18 @@
 - [x] 4.4 Learning Gate：两条判断折进既有条目（L-187 收口类判据、L-189 同一派生量同一算法），收件箱 15/15、全文 260/260，`scripts/check-lessons.py` EXIT=0
 - [x] 4.5 DSH 对齐复核（`docs/verification/subagent-live-visibility-dsh-review.md`）：catalog/descriptor 形状、activity 是观察值、收尾后语义、`turns` 现算、壳嵌套与打开五面逐条对一手源码；结论 `aligned ×1 + simplified ×4 + deferred ×1`
 - [ ] 4.6 归档时 sync delta 进主规格：**先**确认 1.1 已 sync（`openspec/specs/host-api` 有「运行中子会话的活登记」），再 sync 本 change 的两条 MODIFY；`openspec validate --all --strict` 全绿后归档；本机无 `openspec` CLI 时不得手改主规格假绿
+
+## 切片 → 提交对照（2026-12-19 回填）
+
+| 切片 | 提交 |
+| --- | --- |
+| 1.2 无增量帧（含 O2 骨架修正） | `d39a012d` |
+| 1.3 收尾收口 | `c3ee3294` |
+| 1.4 四条边界 | `35ed595c` |
+| 1.5 查询不写 | `62aa933a`（同一文件内，与 2.1 判据一同落地） |
+
+## UAT 观测项（2026-12-19，独立代理提出，暂不处理）
+
+- **R3**：打开子会话时壳会请求 `/api/commands?session_id=<child>` 并拿到 `404`。不影响阅读（命令清单与子会话无关），但会多一条失败请求；等壳侧把该请求限定在根会话时再修。
+- **R5**：`stream/end{reason:"error", code:"LOG_UNREADABLE"}` 这条路径在 UAT 里**未被独立复现**（只有单测覆盖），记备查；真实端点场次（4.1）一并看。
+- 两条都**不改判据**：R3 属壳的请求范围，R5 属证据缺口。
