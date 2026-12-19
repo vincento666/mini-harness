@@ -819,6 +819,8 @@ async def test_parent_cancel_cancels_the_child(tmp_path: Path) -> None:
     assert outcome.stop_reason == "ABORTED"
     parent_result = next(record for record in read_events(log_path) if record.type == "tool/result")
     assert parent_result.payload["outcome"] == "TOOL_CANCELLED"
+    # 取消的父结果由 `dispatch.py` 兜底构造，没有回执落点（人裁 A，2026-12-20）。
+    assert "subagent" not in parent_result.payload
     child = read_events(_child_paths(tmp_path)[0])
     end = next(record for record in child if record.type == "session/end")
     assert end.payload["stop_reason"] == "ABORTED"

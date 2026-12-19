@@ -8,6 +8,8 @@
 
 模型可见的 `content` SHALL 按固定顺序分三段：结束摘要一句、最终文本（非空时前置 `子会话最后的文本：`，空时固定句「它没有留下收尾文本。」）、诊断（仅当 `stop_reason` 不是 `completed` 时出现，且 MUST 与最终文本段分属不同行）。结果词（`OK` / `NETWORK_ERROR` / 既有失败词）MUST NOT 因本回执而改变。
 
+**取消的父结果由取消兜底产生、不带回执**：父轮取消时那条 `tool/result` 由 `tools/dispatch.py` 的 `CancelledError` 兜底构造（`TOOL_CANCELLED`），`subagent` 工具没有机会产出回执；子会话的收尾原因（`aborted`）只留在子日志里，MUST NOT 为了补回执去改 `dispatch.py` 或回合主循环。
+
 #### Scenario: 父日志没有子过程
 
 - **WHEN** 子会话内部调用了两次工具并产生两条 `model/response`
@@ -32,3 +34,8 @@
 
 - **WHEN** 子会话因 provider 报错或围栏拒绝收尾，且它留下过最终文本
 - **THEN** `content` 里「子会话最后的文本：」这一段与诊断段分属不同行，且诊断段只在非 `completed` 时出现
+
+#### Scenario: 取消的父结果不带回执
+
+- **WHEN** 父轮在子会话执行期间取消
+- **THEN** 父日志那条 `tool/result` 的 `outcome` 是 `TOOL_CANCELLED` 且没有 `subagent` 键，子会话日志以 `aborted` 收尾

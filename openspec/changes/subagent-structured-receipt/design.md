@@ -73,6 +73,7 @@ def _receipt(outcome: SubagentOutcome, env: SessionEnv, started_at: float) -> di
 - **错误**：
   - 子日志读不出 → `turns` / `steps` 记 `-1`，**不抛**（回执不许把一次成功的委派变成失败）。
   - 派发前失败（深度/容量/preset）→ `child_session_id` 空串、`stop_reason` 为 `null`、计数为 `-1`：回执仍然存在，壳可以据此区分「没派出去」与「派出去了但失败」。
+  - **取消**（2026-12-20 人裁 A）→ 父那条 `tool/result` 由 `tools/dispatch.py` 的 `CancelledError` 兜底构造，**不带回执**；子会话的 `aborted` 收尾只在子日志里。不为补回执去动 `dispatch.py` 或回合主循环。
 - **兼容**：旧日志没有 `meta.subagent`；读取方按「缺失即未知」处理，不做默认值填充。
 
 ## 5. seam 与测试策略（先坏后好，一次一片）
@@ -80,7 +81,7 @@ def _receipt(outcome: SubagentOutcome, env: SessionEnv, started_at: float) -> di
 | # | seam | 判据（外部可观察值） | 测试文件 |
 | --- | --- | --- | --- |
 | S1 | ② 工具注册与管线 | 成功委派后父日志 `tool/result` 的 `subagent` 键集合恰为八键、`receipt == 1`、`child_session_id` 等于子日志的 `session_id`、`stop_reason == "completed"`、`turns`/`steps` 与子日志 `turn/start`/`step/start` 条数相等 | `tests/test_subagent.py` |
-| S2 | ② | 失败路径（provider 报错 / 围栏拒绝 / 取消）各自：`status` 与既有结果词一致、`stop_reason` 非空、`failure_code` 按路径给出、`content` 里诊断段与最终文本段**分属不同行** | `tests/test_subagent.py` |
+| S2 | ② | 失败路径（provider 报错 / 围栏拒绝）各自：`status` 与既有结果词一致、`stop_reason` 非空、`failure_code` 按路径给出、`content` 里诊断段与最终文本段**分属不同行** | `tests/test_subagent.py` |
 | S3 | ② | 派发前失败（超深度 / 超容量 / 未知 preset）：回执存在、`child_session_id == ""`、`stop_reason is None`、计数 `-1` | `tests/test_subagent.py` |
 | S4 | ② | 子日志坏掉：委派本身仍按原词表返回，回执 `turns`/`steps` 为 `-1`，**不抛** | `tests/test_subagent.py` |
 | S5 | ⑥ CLI 黑盒 | 真实 host 子进程跑一次单子会话委派，`GET /sessions/{id}/history/events` 里能找到该 `tool/result`，`subagent.child_session_id` 与列表里的子会话 id 一致 | `tests/test_cli_subagent.py` |

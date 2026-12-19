@@ -54,13 +54,8 @@
 
 B 案（回执不带 `child_session_id`、只靠 `tool_call_id` 关联）**不采用**：`parent_tool_call_id` 只在进程内持有，落盘后关联会断。
 
-## 未决（2026-12-19）：取消路径的回执（待人裁）
+## 已裁（2026-12-20）：取消不带回执（A 案）
 
-`tasks.md` 1.2 与 design S2 把「取消」列进回执的失败路径，但现状里**没有可写回执的落点**：父轮取消时，父日志那条 `tool/result` 由 `tools/dispatch.py` 的 `CancelledError` 兜底直接构造（`TOOL_CANCELLED`，无 `meta`），`subagent` 的 `spawn` 只是等子会话按 `ABORTED` 收尾后把取消重新抛出——工具的 `SubagentOutcome` 根本走不到 `_to_tool_result`。子会话自己的 `ABORTED` 收尾完整地留在子日志里，但不转发给父。
+`tasks.md` 1.2 与 design S2 原先也把「取消」列进回执的失败路径，但现状里**没有可写回执的落点**：父轮取消时，父日志那条 `tool/result` 由 `tools/dispatch.py` 的 `CancelledError` 兜底直接构造（`TOOL_CANCELLED`，无 `meta`），`subagent` 的 `spawn` 只是等子会话按 `ABORTED` 收尾后把取消重新抛出——工具的 `SubagentOutcome` 根本走不到 `_to_tool_result`。
 
-两种读法，请人裁：
-
-- **A（推荐）**：把「取消」从回执判据里去掉。取消维持现状（`TOOL_CANCELLED`、无回执），spec 里写明「取消的父结果由取消兜底产生、不带回执；子会话的收尾原因只在子日志里」。理由：回执是**工具结果**的附属物，而取消结果不是工具产出的；为此动 `dispatch.py` 会把本 change 扩到回合主循环。
-- **B**：让 `subagent` 捕获 `CancelledError`、等子会话以 `ABORTED` 收尾后**返回**一条带 `meta` 的 `TOOL_CANCELLED`（不再重新抛出）。代价：工具层吞掉取消传播；`content` 从「工具 subagent 的执行被打断」变成三段文本；要复核 `_race_with_cancel` 与 `tool/cancelled` 的时序，并补一条「取消后父日志仍有 `tool/cancelled`」的判据。
-
-未裁前 1.2 不勾；1.3 / 1.4 与本条无关，已按判据落地。
+**人裁 A**：取消从回执判据里去掉，取消维持现状（`TOOL_CANCELLED`、无回执）；spec 写明「取消的父结果由取消兜底产生、不带回执，子会话的收尾原因只在子日志里」，并明确**不为补回执去改 `dispatch.py` 或回合主循环**。B 案（让 `subagent` 吞掉 `CancelledError`、返回带 `meta` 的 `TOOL_CANCELLED`）不采用：工具层吞取消传播、`content` 语义改变，还得复核 `_race_with_cancel` 与 `tool/cancelled` 的时序，成本与本 change「只动工具面」的边界不符。
