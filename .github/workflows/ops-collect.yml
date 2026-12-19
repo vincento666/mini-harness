@@ -1,0 +1,54 @@
+# 一次性运维脚手架：push 到 ops/collect 时，用 runner 自带的 GITHUB_TOKEN 对目标 ref 触发
+# gates.yml，等它跑完，把结论与完整日志推到 ops/report 分支。用完即删。
+name: ops-collect
+
+on:
+  push:
+    branches: [ops/collect]
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: dispatch, wait, collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: change/win-baseline-green
+        run: |
+          set -x
+          gh workflow run gates.yml --ref "$REF" || exit 11
+          sleep 20
+          RUN=""
+          for i in $(seq 1 30); do
+            RUN=$(gh run list --workflow=gates.yml --branch="$REF" --limit=1 --json databaseId,status --jq '.[0].databaseId')
+            if [ -n "$RUN" ]; then break; fi
+            sleep 10
+          done
+          [ -z "$RUN" ] && exit 12
+          echo "RUN=$RUN" > report-run.txt
+          gh run watch "$RUN" --exit-status || true
+          mkdir -p report
+          gh run view "$RUN" --json conclusion,headSha,status,url > report/summary.json
+          gh api "repos/${{ github.repository }}/actions/runs/$RUN/jobs" \
+            > report/jobs.json || true
+          # `gh api .../jobs/$id/logs` 返回 302，不带 -L 只会拿到空文件（run #833 的教训）。
+          # `gh run view --log` 直接下整个 run 的完整日志，一步到位，不再只有注解前 5 条。
+          gh run view "$RUN" --log > report/run.log || true
+          for id in $(gh api "repos/${{ github.repository }}/actions/runs/$RUN/jobs" --jq '.jobs[].id'); do
+            gh api "repos/${{ github.repository }}/actions/check-runs/$id/annotations" \
+              > "report/ann-$id.json" || true
+          done
+          echo "$RUN" > report/run.txt
+          git config user.name ops
+          git config user.email ops@local
+          git checkout -B ops/report
+          git add -A report
+          git commit -m "report $RUN" || true
+          git push origin ops/report --force
