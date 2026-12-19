@@ -20,9 +20,9 @@
 
 ## 3. 壳（seam ⑥ 黑盒；不新增缝）
 
-- [ ] 3.1 打开运行中子会话走直播：请求 `/events?snapshot=1`（不是 `/history/events`），画布出现子会话记录，composer 只读，不发 `POST /messages` / `POST /resume`；先红 → 转绿
-- [ ] 3.2 子会话收尾后同一条目变 `ended`、点开回落只读回放（`/history/events`），不再有 1.1 的「`running` 行点开 404」中间态；先红 → 转绿
-- [ ] 3.3 侧栏父子关系：父会话行下有它的子会话行（一层），子行不进工作区分组；先红 → 转绿
+- [x] 3.1 打开运行中子会话走直播：请求 `/events?snapshot=1`（不是 `/history/events`），画布出现子会话记录，composer 只读，不发 `POST /messages` / `POST /resume`；先红 → 转绿
+- [x] 3.2 子会话收尾后同一条目变 `ended`、点开回落只读回放（`/history/events`），不再有 1.1 的「`running` 行点开 404」中间态；先红 → 转绿
+- [x] 3.3 侧栏父子关系：父会话行下有它的子会话行（一层），子行不进工作区分组；先红 → 转绿
 
 ## 4. 收尾
 

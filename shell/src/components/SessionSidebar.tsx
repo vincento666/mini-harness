@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { derivePhase } from "../core/phases";
 import { sessionBadge, type SessionTone } from "../core/session-view";
 import { relativeTime } from "../core/time";
@@ -131,6 +131,21 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       })),
     [groups, needle],
   );
+
+  // 子代理子会话按父会话归拢（1.2，design F4）：只嵌一层，不进工作区分组。
+  const childrenOf = useMemo(() => {
+    const map = new Map<string, (typeof sessions)[number][]>();
+    for (const session of visibleSessions) {
+      if (session.depth <= 0 || session.parent_session_id === null) continue;
+      const list = map.get(session.parent_session_id) ?? [];
+      list.push(session);
+      map.set(session.parent_session_id, list);
+    }
+    for (const list of map.values()) {
+      list.sort((left, right) => left.created_at.localeCompare(right.created_at));
+    }
+    return map;
+  }, [visibleSessions]);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -618,7 +633,14 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                   );
                   const label = session.title || session.session_id;
                   const openMenu = sessionMenu?.id === session.session_id;
+                  const kids = (childrenOf.get(session.session_id) ?? []).filter(
+                    (child) =>
+                      needle === "" ||
+                      child.title.toLowerCase().includes(needle) ||
+                      child.session_id.toLowerCase().includes(needle),
+                  );
                   return (
+                    <Fragment key={session.session_id}>
                     <div
                       key={session.session_id}
                       data-session-menu-root={session.session_id}
@@ -765,6 +787,31 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                         </div>
                       ) : null}
                     </div>
+                    {kids.map((child) => {
+                      const childLabel = child.title || child.session_id;
+                      const childCurrent = child.session_id === currentSessionId;
+                      return (
+                        <button
+                          key={child.session_id}
+                          type="button"
+                          data-testid={`session-item-${child.session_id}`}
+                          data-session-id={child.session_id}
+                          data-status={child.status}
+                          data-subagent="true"
+                          data-selected={childCurrent}
+                          title={`${child.status} · ${childLabel}`}
+                          className={`side-row subagent-row${childCurrent ? " selected" : ""}`}
+                          onClick={() => {
+                            selectSession(child.session_id);
+                            onSelect?.();
+                          }}
+                        >
+                          <span className="dot" aria-hidden="true" />
+                          <span className="s-name">{childLabel}</span>
+                        </button>
+                      );
+                    })}
+                    </Fragment>
                   );
                 })}
               </div>
