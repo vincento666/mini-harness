@@ -276,6 +276,49 @@ def test_a_child_stream_ends_when_the_child_finishes(tmp_path: Path) -> None:
         _stop(process)
 
 
+def test_a_child_stream_boundaries(tmp_path: Path) -> None:
+    """1.4：未知 id / 非法游标 / 投影 / 坏日志——各自的码与收口帧。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            unknown = client.get(f"/sessions/{'0' * 32}/events", headers=_headers())
+            assert unknown.status_code == 404
+            assert unknown.json()["error"]["code"] == "SESSION_NOT_FOUND"
+            assert client.get(
+                f"/sessions/{child_id}/events?from=-1", headers=_headers()
+            ).status_code == 400
+            assert client.get(
+                f"/sessions/{child_id}/projections/todos", headers=_headers()
+            ).status_code == 404
+            # 坏日志：新建的连接不猜，直接以 LOG_UNREADABLE 收口。
+            with (session_dir / f"{child_id}.jsonl").open("a", encoding="utf-8") as handle:
+                handle.write("这一行不是 JSON\n")
+            with client.stream(
+                "GET", f"/sessions/{child_id}/events", headers=_headers()
+            ) as stream:
+                assert stream.status_code == 200
+                frames = _frames_until(stream.iter_lines(), "stream/end")
+            broken = json.loads(frames[-1]["data"])
+            assert broken["reason"] == "error"
+            assert broken["code"] == "LOG_UNREADABLE"
+    finally:
+        _stop(process)
+
+
 def test_a_childs_created_at_does_not_move_when_it_ends(tmp_path: Path) -> None:
     """UAT O1：同一子会话的 `created_at` 在 running → ended 之间不变（公开排序键）。"""
     session_dir = tmp_path / "sessions"
