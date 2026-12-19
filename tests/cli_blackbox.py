@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import subprocess
@@ -26,11 +25,8 @@ __all__ = [
     "_send_ctrl_c",
 ]
 
-# Windows 的控制台常量：`CREATE_NEW_CONSOLE` 是 `subprocess` 的同名值，
-# `ATTACH_PARENT_PROCESS` 是 `AttachConsole` 的「接回父进程的控制台」。
+# Windows 的控制台常量：`CREATE_NEW_CONSOLE` 是 `subprocess` 的同名值。
 CREATE_NEW_CONSOLE = 0x00000010
-ATTACH_PARENT_PROCESS = 0xFFFFFFFF
-CTRL_C_EVENT = 0
 
 
 class _FakeEndpoint:
@@ -219,32 +215,50 @@ def _cli_console_process(
     )
 
 
-def _send_ctrl_c(pid: int) -> None:
-    """把 Ctrl-C 投给那个子进程的控制台；投完把控制台接回父进程。
+_HELPER_NO_CONSOLE = 2
+_HELPER_NO_EVENT = 3
 
-    `GenerateConsoleCtrlEvent` 不能把 `CTRL_C_EVENT` 定向到进程组（文档：组号非零时函数成功、
-    组内进程收不到），所以先 `AttachConsole` 到子进程自己那个控制台，再按「整个控制台」投
-    （组号 0）。投的那一刻调用方自己也挂在那张控制台上，先用自己的 Ctrl-C 忽略开关摘出去。
+# 一次性投递器：接上目标控制台，按整个控制台投 Ctrl-C，然后退出（自己多半会被这信号带走，
+# 这正是它存在的意义）。退出码 2 / 3 区分两种失败，调用方据此报错。
+_CTRL_C_HELPER = """
+import ctypes
+import sys
+
+kernel32 = ctypes.windll.kernel32
+kernel32.FreeConsole()
+if not kernel32.AttachConsole(int(sys.argv[1])):
+    sys.exit(2)
+kernel32.SetConsoleCtrlHandler(None, True)
+if not kernel32.GenerateConsoleCtrlEvent(0, 0):
+    sys.exit(3)
+"""
+
+
+def _send_ctrl_c(pid: int) -> None:
+    """把 Ctrl-C 投给那个子进程的控制台。
+
+    三条约束决定了写法，缺一条都会踩坑：
+
+    1. `GenerateConsoleCtrlEvent` 不能把 `CTRL_C_EVENT` 定向到进程组（文档：组号非零时函数成功、
+       组内进程收不到），所以只能先接上目标控制台再按「整个控制台」投（组号 0）；
+    2. 接上那张控制台的进程自己也会被投到。`SetConsoleCtrlHandler(NULL, TRUE)` 只压得住默认
+       处理器，压不住 Python 自己注册的 SIGINT 处理器——pytest 正在用它，实测直接以 130 死掉
+       （gates run 50448114229：windows job 第 66 条用例刚起就被打断，一条 FAILED 都没有）；
+    3. 所以投递必须交给一次性子进程：它挂上去、投完就死，pytest 始终留在自己的控制台上。
+
+    返回前命令已经投出；helper 自己是否被信号带走不影响结论。
     """
-    kernel32 = ctypes.windll.kernel32
-    kernel32.SetConsoleCtrlHandler(None, True)
-    try:
-        kernel32.FreeConsole()
-        if not kernel32.AttachConsole(pid):
-            error = kernel32.GetLastError()
-            kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
-            raise RuntimeError(f"AttachConsole({pid}) 失败：win32 error {error}")
-        try:
-            if not kernel32.GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0):
-                raise RuntimeError(
-                    f"GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) 失败："
-                    f"win32 error {kernel32.GetLastError()}"
-                )
-        finally:
-            kernel32.FreeConsole()
-            kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
-    finally:
-        kernel32.SetConsoleCtrlHandler(None, False)
+    result = subprocess.run(
+        [sys.executable, "-c", _CTRL_C_HELPER, str(pid)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode == _HELPER_NO_CONSOLE:
+        raise RuntimeError(f"AttachConsole({pid}) 失败：{result.stderr.strip()}")
+    if result.returncode == _HELPER_NO_EVENT:
+        raise RuntimeError(
+            f"GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) 失败：{result.stderr.strip()}"
+        )
 
 
 class _LiveStreams:
