@@ -15,7 +15,7 @@ uv run minihns host --http --host 127.0.0.1 --port 7801 \
   --session-dir /tmp/live-reg-uat/sessions --workspace /tmp/live-reg-uat/ws
 ```
 
-`TOKEN` 取自宿主启动输出；所有请求带 `Authorization: Bearer $TOKEN`。
+`TOKEN` 取自宿主的环境变量 `MINIHNS_HOST_TOKEN`（至少 32 字符）；所有请求带 `Authorization: Bearer $TOKEN`。
 
 ## 场次
 

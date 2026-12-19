@@ -195,6 +195,44 @@ def test_a_running_child_streams_its_own_durable_records(tmp_path: Path) -> None
         _stop(process)
 
 
+def test_a_running_child_stream_carries_no_delta_frames(tmp_path: Path) -> None:
+    """子会话没有 `SessionStream`：运行中直播只有 durable 帧，没有 delta / chunk（1.2）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=15.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            kinds: list[str] = []
+            with client.stream(
+                "GET", f"/sessions/{child_id}/events", headers=_headers()
+            ) as stream:
+                assert stream.status_code == 200
+                lines = stream.iter_lines()
+                for _ in range(6):
+                    frame = _next_frame(lines)
+                    kinds.append(frame["event"])
+                    if "id" in frame:
+                        assert int(frame["id"]) == json.loads(frame["data"])["seq"]
+            # 六个帧全是 durable 类型：delta / chunk 一个都不许出现。
+            assert not (set(kinds) & {"model/delta", "reasoning/delta", "assistant/chunk"})
+            log = (session_dir / f"{child_id}.jsonl").read_text(encoding="utf-8")
+            assert '"assistant/chunk"' not in log
+    finally:
+        _stop(process)
+
+
 def test_a_childs_created_at_does_not_move_when_it_ends(tmp_path: Path) -> None:
     """UAT O1：同一子会话的 `created_at` 在 running → ended 之间不变（公开排序键）。"""
     session_dir = tmp_path / "sessions"
