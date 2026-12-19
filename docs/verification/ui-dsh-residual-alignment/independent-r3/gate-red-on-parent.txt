@@ -1,0 +1,22 @@
+## 新 token 判据在父提交 f82b35e 上
+[31m   [31m×[31m 原型 token（docs/prototype/tokens.css）[2m > [22m浅色四档 label 与官方包 theme token 一致[90m 7[2mms[22m[31m[39m
+[31m     → expected '24 24 27' to be '15 17 21' // Object.is equality[39m
+[31m⎯⎯⎯⎯⎯⎯⎯[1m[7m Failed Tests 1 [27m[22m⎯⎯⎯⎯⎯⎯⎯[39m
+[31m[1mAssertionError[22m: expected '24 24 27' to be '15 17 21' // Object.is equality[39m
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m26 passed[39m[22m[90m (27)[39m
+exit=1
+
+## 新 v14 hover 判据在父提交 f82b35e 上
+Running 1 test using 1 worker
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: "rgb(24, 24, 27)"
+    Received: "rgb(63, 63, 70)"
+      529 |   expect(idle.name).not.toBe(primary); // 静置不是提亮色，判据在修复前为红
+      530 |   expect(fromActions.toggleHovered).toBe(false); // 指针确实不在按钮上
+    > 531 |   expect(fromActions.name).toBe(primary);
+      532 |   expect(fromActions.icon).toBe(primary);
+      533 |   expect(fromActions.chev).toBe(primary);
+      534 |   expect(fromActions.background).toBe("rgba(0, 0, 0, 0)");
+  1 failed
+exit=1

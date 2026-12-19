@@ -1,0 +1,12 @@
+{
+ "nodes": [
+  {
+   "text": "暂无会话",
+   "classes": "px-3 py-2 text-xs text-fg-muted",
+   "fontSize": "12px",
+   "lineHeight": "16px",
+   "color": "rgb(173, 178, 184)",
+   "padding": "8px 12px 8px 12px"
+  }
+ ]
+}

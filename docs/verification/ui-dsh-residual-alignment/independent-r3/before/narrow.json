@@ -1,0 +1,64 @@
+{
+ "600": {
+  "sidebar": {
+   "display": "flex",
+   "position": "fixed",
+   "width": "200px",
+   "zIndex": "30",
+   "rect": {
+    "x": 0,
+    "y": 0,
+    "w": 200,
+    "h": 900
+   }
+  },
+  "backdrop": {
+   "display": "block",
+   "background": "rgba(0, 0, 0, 0.4)",
+   "zIndex": "20"
+  },
+  "masks": [
+   {
+    "tag": "button",
+    "cls": "fixed inset-0 z-scrim hidden bg-black/40 max-[719px]:block",
+    "testid": "sidebar-backdrop",
+    "display": "block"
+   }
+  ],
+  "doc": {
+   "scrollWidth": 600,
+   "innerWidth": 600
+  }
+ },
+ "720": {
+  "sidebar": {
+   "display": "flex",
+   "position": "fixed",
+   "width": "240px",
+   "zIndex": "30",
+   "rect": {
+    "x": 0,
+    "y": 0,
+    "w": 240,
+    "h": 900
+   }
+  },
+  "backdrop": {
+   "display": "none",
+   "background": "rgba(0, 0, 0, 0.4)",
+   "zIndex": "20"
+  },
+  "masks": [
+   {
+    "tag": "button",
+    "cls": "fixed inset-0 z-scrim hidden bg-black/40 max-[719px]:block",
+    "testid": "sidebar-backdrop",
+    "display": "none"
+   }
+  ],
+  "doc": {
+   "scrollWidth": 720,
+   "innerWidth": 720
+  }
+ }
+}

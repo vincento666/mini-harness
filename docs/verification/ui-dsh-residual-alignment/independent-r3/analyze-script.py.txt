@@ -1,0 +1,139 @@
+import json, math, re
+
+def srgb_to_lab(rgb):
+    def f(c):
+        c = c / 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = [f(c) for c in rgb]
+    X = r * 0.4124564 + g * 0.3575761 + b * 0.1804375
+    Y = r * 0.2126729 + g * 0.7151522 + b * 0.0721750
+    Z = r * 0.0193339 + g * 0.1191920 + b * 0.9503041
+    Xn, Yn, Zn = 0.95047, 1.0, 1.08883
+    def fx(t):
+        return t ** (1/3) if t > 216/24389 else (841/108) * t + 4/29
+    fx_, fy_, fz_ = fx(X/Xn), fx(Y/Yn), fx(Z/Zn)
+    return (116*fy_ - 16, 500*(fx_-fy_), 200*(fy_-fz_))
+
+def ciede2000(lab1, lab2):
+    L1,a1,b1 = lab1; L2,a2,b2 = lab2
+    C1 = math.hypot(a1,b1); C2 = math.hypot(a2,b2)
+    Cbar = (C1+C2)/2
+    G = 0.5*(1 - math.sqrt(Cbar**7/(Cbar**7 + 25**7))) if Cbar>0 else 0.5
+    a1p = (1+G)*a1; a2p = (1+G)*a2
+    C1p = math.hypot(a1p,b1); C2p = math.hypot(a2p,b2)
+    h1p = math.degrees(math.atan2(b1,a1p)) % 360 if (abs(a1p)+abs(b1))>0 else 0
+    h2p = math.degrees(math.atan2(b2,a2p)) % 360 if (abs(a2p)+abs(b2))>0 else 0
+    dLp = L2-L1; dCp = C2p-C1p
+    if C1p*C2p == 0:
+        dhp = 0
+    elif abs(h2p-h1p) <= 180:
+        dhp = h2p-h1p
+    elif h2p-h1p > 180:
+        dhp = h2p-h1p-360
+    else:
+        dhp = h2p-h1p+360
+    dHp = 2*math.sqrt(C1p*C2p)*math.sin(math.radians(dhp/2))
+    Lbarp = (L1+L2)/2; Cbarp = (C1p+C2p)/2
+    if C1p*C2p == 0:
+        hbarp = h1p+h2p
+    elif abs(h1p-h2p) <= 180:
+        hbarp = (h1p+h2p)/2
+    elif h1p+h2p < 360:
+        hbarp = (h1p+h2p+360)/2
+    else:
+        hbarp = (h1p+h2p-360)/2
+    T = (1 - 0.17*math.cos(math.radians(hbarp-30)) + 0.24*math.cos(math.radians(2*hbarp))
+         + 0.32*math.cos(math.radians(3*hbarp+6)) - 0.20*math.cos(math.radians(4*hbarp-63)))
+    dtheta = 30*math.exp(-(((hbarp-275)/25)**2))
+    Rc = 2*math.sqrt(Cbarp**7/(Cbarp**7+25**7)) if Cbarp>0 else 0
+    Sl = 1 + (0.015*(Lbarp-50)**2)/math.sqrt(20+(Lbarp-50)**2)
+    Sc = 1 + 0.045*Cbarp
+    Sh = 1 + 0.015*Cbarp*T
+    Rt = -math.sin(math.radians(2*dtheta))*Rc
+    return math.sqrt((dLp/Sl)**2 + (dCp/Sc)**2 + (dHp/Sh)**2 + Rt*(dCp/Sc)*(dHp/Sh))
+
+def parse_rgb(s):
+    m = re.match(r"rgba?\(([^)]+)\)", s or "")
+    if not m: return None
+    parts = [float(x) for x in m.group(1).replace('/', ' ').replace(',', ' ').split()]
+    return tuple(int(round(p)) for p in parts[:3])
+
+# 官方包 @deepseek-ai/dsh-client-ui-theme@0.3.0-rc.2 · design-platform.css
+OFFICIAL = {
+    "light": {"primary": (15,17,21), "secondary": (97,102,107), "tertiary": (129,133,140), "caption": (173,178,184)},
+    "dark":  {"primary": (249,250,251), "secondary": (207,211,214), "tertiary": (173,178,184), "caption": (129,133,140)},
+}
+
+base = "/workspace/mini-harness-pjpnh6e4/docs/verification/ui-dsh-residual-alignment/independent-r3"
+
+print("=== I-3 浅色消费点 ΔE00（对官方包） ===")
+for side in ("before", "after"):
+    data = json.load(open(f"{base}/{side}/computed-light.json"))
+    print(f"-- {side} --")
+    for key, item in data["items"].items():
+        rgb = parse_rgb(item.get("style", {}).get("color"))
+        role = item["role"]
+        target = OFFICIAL["light"][role]
+        if rgb is None:
+            print(f"  {key:18s} MISSING"); continue
+        de = ciede2000(srgb_to_lab(rgb), srgb_to_lab(target))
+        print(f"  {key:18s} role={role:9s} got={rgb} official={target} ΔE00={de:.4f}")
+
+print()
+print("=== 暗色 16 项 head vs parent 逐项比对 ===")
+h = json.load(open(f"{base}/after/computed-dark.json"))
+p = json.load(open(f"{base}/before/computed-dark.json"))
+print("tokens equal:", h["tokens"] == p["tokens"], h["tokens"])
+diffs = []
+for key in h["items"]:
+    a = h["items"][key]; b = p["items"][key]
+    for path, va, vb in (("color", a["style"]["color"], b["style"]["color"]),
+                         ("bg", a["style"]["background-color"], b["style"]["background-color"]),
+                         ("font", f'{a["style"]["font-size"]}/{a["style"]["line-height"]} {a["style"]["font-weight"]}',
+                                  f'{b["style"]["font-size"]}/{b["style"]["line-height"]} {b["style"]["font-weight"]}'),
+                         ("rect", a.get("rect"), b.get("rect"))):
+        if va != vb:
+            diffs.append((key, path, vb, va))
+    print(f"  {key:18s} {a['style']['color']:22s} {'OK' if a['style']['color']==b['style']['color'] else 'DIFF'}")
+print("item diffs:", len(diffs))
+for d in diffs: print("   ", d)
+
+print()
+print("=== 暗色全量配色扫描 ===")
+sa, sb = h["sweep"], p["sweep"]
+print("node counts:", len(sa), len(sb))
+sd = []
+for i, (x, y) in enumerate(zip(sa, sb)):
+    for k in ("color", "bg", "deco"):
+        if x[k] != y[k]:
+            sd.append((i, x.get("tag"), x.get("cls")[:60], k, y[k], x[k]))
+print("sweep diffs:", len(sd))
+for d in sd[:40]: print("   ", d)
+
+print()
+print("=== 浅色全量配色扫描（仅看 token 消费面是否成对变化） ===")
+la = json.load(open(f"{base}/after/computed-light.json"))
+lp = json.load(open(f"{base}/before/computed-light.json"))
+la_s, lp_s = la["sweep"], lp["sweep"]
+print("node counts:", len(la_s), len(lp_s))
+cnt = {}
+for x, y in zip(la_s, lp_s):
+    for k in ("color", "bg", "deco"):
+        if x[k] != y[k]:
+            cnt[(x.get("tag"), x.get("cls")[:70], k)] = cnt.get((x.get("tag"), x.get("cls")[:70], k), 0) + 1
+for k, v in sorted(cnt.items(), key=lambda kv: -kv[1])[:25]:
+    print(f"   {v:3d} {k}")
+print("distinct changed nodes(keys):", len(cnt))
+
+print()
+print("=== O-1 ===")
+for side in ("before", "after"):
+    d = json.load(open(f"{base}/{side}/computed-dark.json"))
+    o = d["o1"]
+    print(f"-- {side} --")
+    for state in ("idle", "hoverPlus", "hoverRightBlank", "hoverToggle"):
+        s = o[state]
+        print(f"  {state:18s} name={s['name']['style']['color']} icon={s['icon']['style']['color']} chev={s['chev']['style']['color']}"
+              f" toggleHover={s['toggleHovered']} plusHover={s['plusHovered']} headBg={s['head']['style']['background-color']}"
+              f" deco={s['toggle']['style']['text-decoration-line']}"
+              f" plusBg={s['plus']['style']['background-color']} plusColor={s['plus']['style']['color']}")

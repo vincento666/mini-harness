@@ -1,0 +1,35 @@
+{
+ "listed": 7,
+ "deleted": [
+  {
+   "id": "0123456789abcdef0123456789abcdef",
+   "status": 404
+  },
+  {
+   "id": "aaaabbbbccccddddeeeeffff00001111",
+   "status": 404
+  },
+  {
+   "id": "fedcba9876543210fedcba9876543210",
+   "status": 404
+  },
+  {
+   "id": "feedfacefeedfacefeedfacefeedface",
+   "status": 404
+  },
+  {
+   "id": "159554bc14e348d2b06665785c5ef041",
+   "status": 404
+  },
+  {
+   "id": "47dca9c00f33457b805bb532da2a1a17",
+   "status": 404
+  },
+  {
+   "id": "e9dee2c014b64b22b9a61d548073fc43",
+   "status": 404
+  }
+ ],
+ "sidebarText": "mini-harness\n新建会话\n会话\nalpha\n3\n已结束\n开始\n刚刚\n已结束\n开始\n刚刚\n已结束\n开始\n刚刚\n未分组\n4\n已结束\naaaabbbb\n2 天前\n已结束\n01234567\n9 天前\n已结束\nfedcba98\n9 天前\n已结束\nfeedface\n9 天前\nM\n本地环境\n仅在此设备运行\n内容由 AI 生成，请核实重要信息 · mini-harness",
+ "count": 0
+}
