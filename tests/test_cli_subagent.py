@@ -25,6 +25,7 @@ from test_cli_host import (
     _wait_for_health,
     _wait_until_idle,
 )
+from test_cli_host_history import _all_frames
 
 
 def _delegating_fixture(tmp_path: Path) -> Path:
@@ -199,6 +200,47 @@ def test_the_parent_stream_does_not_forward_child_events(tmp_path: Path) -> None
         assert [receipt["child_session_id"] for receipt in receipts] == [child_id]
     finally:
         _stop(process)
+
+
+def test_the_receipt_reaches_the_parent_history(tmp_path: Path) -> None:
+    """3.1 S6：真实 host 子进程里回执进 `/history/events`，子会话 id 与列表里那条一致。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _delegating_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir))
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture)
+            response = client.post(
+                f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            assert response.status_code == 202, response.text
+            _wait_until_idle(client, root)
+            with client.stream(
+                "GET", f"/sessions/{root}/history/events", headers=_headers()
+            ) as stream:
+                frames = _all_frames(stream)
+            listed = client.get("/sessions", headers=_headers()).json()["sessions"]
+    finally:
+        _stop(process)
+
+    # 耐久帧带 `id`；末帧 `stream/end` 不带。
+    records = [json.loads(frame["data"]) for frame in frames if "id" in frame]
+    result = next(
+        record
+        for record in records
+        if record["type"] == "tool/result" and "subagent" in record["payload"]
+    )
+    child = next(item for item in listed if item.get("parent_session_id") == root)
+    receipt = result["payload"]["subagent"]
+    assert receipt["receipt"] == 1
+    assert receipt["status"] == "ok"
+    assert receipt["child_session_id"] == child["session_id"]
 
 
 def test_a_cancelled_child_is_still_listed(tmp_path: Path) -> None:

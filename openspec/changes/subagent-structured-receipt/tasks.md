@@ -18,8 +18,9 @@
 
 ## 3. 黑盒与冻结面（seam ⑥）
 
-- [ ] 3.1 真实 host 子进程跑一次单子会话委派：`/history/events` 里能找到该 `tool/result`，`subagent.child_session_id` 与 `GET /sessions` 里的子会话 id 一致；先红 → 转绿
-- [ ] 3.2 冻结面：`protocol` 仍 `1`、`features` 仍 `["delta","chunks"]`、`capabilities` 仍五键、`GET /sessions` 九键不动（同路径错方法仍 405、未知路径仍 404）；先红 → 转绿（既有判据复用，零改动）
+- [x] 3.1 真实 host 子进程跑一次单子会话委派：`/history/events` 里能找到该 `tool/result`，`subagent.child_session_id` 与 `GET /sessions` 里的子会话 id 一致；先红 → 转绿
+- [x] 3.2 冻结面：`protocol` 仍 `1`、`features` 仍 `["delta","chunks"]`、`capabilities` 仍五键、`GET /sessions` 九键不动（同路径错方法仍 405、未知路径仍 404）；先红 → 转绿（既有判据复用，零改动）
+  - 3.2 的 27 条既有判据原样跑绿（`tests/test_cli_host_protocol_surface.py`），回执只进日志、未触碰 HTTP 冻结面。
 
 ## 4. 收尾
 
