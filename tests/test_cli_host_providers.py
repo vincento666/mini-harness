@@ -11,6 +11,7 @@ import json
 import os
 import stat
 import threading
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,7 @@ from test_cli_host import (
     _start_host,
     _stop,
     _wait_for_health,
+    _wait_until_idle,
 )
 
 SECRET = "sk-provider-secret-123456"
@@ -61,6 +63,61 @@ def stub_models() -> str:
     yield f"http://127.0.0.1:{server.server_address[1]}/v1"
     server.shutdown()
     server.server_close()
+
+
+class _ChatHandler(BaseHTTPRequestHandler):
+    """最小 `/v1/chat/completions`：记下 Authorization 与 model，回一条回答。"""
+
+    seen: ClassVar[list[tuple[str, str]]] = []
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length)
+        body = json.loads(raw) if raw else {}
+        _ChatHandler.seen.append(
+            (self.headers.get("Authorization", ""), str(body.get("model", "")))
+        )
+        if body.get("stream") is True:
+            chunk = {
+                "id": "s1",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": body.get("model", ""),
+                "choices": [{"index": 0, "delta": {"content": "B 的回答"}, "finish_reason": None}],
+            }
+            stop = {
+                "id": "s1",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": body.get("model", ""),
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            }
+            payload = (
+                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                f"data: {json.dumps(stop, ensure_ascii=False)}\n\n"
+                "data: [DONE]\n\n"
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    def log_message(self, *_args: object) -> None:
+        return
+
+
+@pytest.fixture
+def chat_stub() -> Iterator[str]:
+    _ChatHandler.seen = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _ChatHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/v1"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.fixture(scope="module")
@@ -282,6 +339,201 @@ def test_session_references_stored_provider_without_raw_token(
     assert start["payload"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
     # 原始 token 既不进请求体也不进日志。
     assert SECRET not in log
+
+
+def test_session_switches_model_with_the_stored_provider_token(
+    client: httpx.Client, stub_models: str, host: SimpleNamespace
+) -> None:
+    """provider 记录建的会话切模型：沿用建会话时注入的 token，不要求进程环境里有它。"""
+    provider = _custom(client, stub_models, model="m1")
+    workspace = host.root / "switch-ws"
+    workspace.mkdir()
+    created = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={"provider_id": provider["id"], "workspace": str(workspace), "approval": "auto"},
+    )
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    try:
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={"provider": "openai", "model": "m2", "base_url": stub_models},
+        )
+
+        assert switched.status_code == 200, switched.text
+        assert switched.json()["selection"]["model"] == "m2"
+        assert switched.json()["selection"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
+        assert SECRET not in switched.text
+    finally:
+        client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_switching_to_another_base_url_does_not_borrow_the_stored_token(
+    client: httpx.Client, stub_models: str, host: SimpleNamespace
+) -> None:
+    """跨端点切换不借本会话的 token：只给了新 base_url 时按缺密钥拒绝，不发出去。"""
+    provider = _custom(client, stub_models, model="m1")
+    workspace = host.root / "borrow-ws"
+    workspace.mkdir()
+    created = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={"provider_id": provider["id"], "workspace": str(workspace), "approval": "auto"},
+    )
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    try:
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={
+                "provider": "openai",
+                "model": "m2",
+                "base_url": "http://127.0.0.1:9/other/v1",
+            },
+        )
+
+        assert switched.status_code == 400, switched.text
+        assert switched.json()["error"]["code"] == "MODEL_UNAVAILABLE"
+        assert SECRET not in switched.text
+    finally:
+        client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_switching_to_a_preset_provider_uses_the_saved_token(
+    client: httpx.Client, host: SimpleNamespace
+) -> None:
+    """跨到预设 provider（openrouter）：记录里有 token 就用它，不再要求进程环境变量。"""
+    provider = _save(client, mode="preset", preset="openrouter", token=SECRET)
+    fixture = host.root / "openrouter-turns.json"
+    fixture.write_text(
+        json.dumps([{"content": "好", "finish_reason": "stop"}], ensure_ascii=False),
+        encoding="utf-8",
+    )
+    workspace = host.root / "openrouter-ws"
+    workspace.mkdir()
+    created = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={
+            "provider": "mock",
+            "fixture": str(fixture),
+            "workspace": str(workspace),
+            "approval": "auto",
+        },
+    )
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    try:
+        switched = client.post(
+            f"/sessions/{session_id}/model",
+            headers=_headers(),
+            json={
+                "provider": "openrouter",
+                "model": provider["model"],
+                "base_url": "https://openrouter.ai/api/v1",
+            },
+        )
+
+        assert switched.status_code == 200, switched.text
+        assert switched.json()["selection"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
+        assert SECRET not in switched.text
+    finally:
+        client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_cross_provider_switch_sends_the_target_record_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chat_stub: str
+) -> None:
+    """跨 provider 换端点：下一轮带的是目标记录的 token，不是原 provider 的。"""
+    token_a = "sk-token-a-not-the-target"
+    token_b = "sk-token-b-target"
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "providers.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "default_id": "recA",
+                "providers": [
+                    {
+                        "id": "recA",
+                        "mode": "custom",
+                        "preset": "",
+                        "provider": "openai",
+                        "base_url": "http://127.0.0.1:9/v1",
+                        "model": "model-a",
+                        "proxy": "",
+                        "token": token_a,
+                    },
+                    {
+                        "id": "recB",
+                        "mode": "preset",
+                        "preset": "openrouter",
+                        "provider": "openrouter",
+                        "base_url": chat_stub,
+                        "model": "model-b",
+                        "proxy": "",
+                        "token": token_b,
+                    },
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MINIHNS_CONFIG_DIR", str(config))
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    port = _free_port()
+    process = _start_host(
+        tmp_path,
+        port,
+        HOST_TOKEN,
+        "--session-dir",
+        str(tmp_path / "sessions"),
+        "--allow-auto-approval",
+    )
+    _wait_for_health(port)
+    try:
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            created = client.post(
+                "/sessions",
+                headers=_headers(),
+                json={
+                    "provider_id": "recA",
+                    "workspace": str(workspace),
+                    "approval": "auto",
+                },
+            )
+            assert created.status_code == 201, created.text
+            session_id = created.json()["session_id"]
+            switched = client.post(
+                f"/sessions/{session_id}/model",
+                headers=_headers(),
+                json={"provider": "openrouter", "model": "model-b", "base_url": chat_stub},
+            )
+            assert switched.status_code == 200, switched.text
+            assert switched.json()["selection"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
+            assert token_a not in switched.text and token_b not in switched.text
+
+            client.post(
+                f"/sessions/{session_id}/messages",
+                headers=_headers(),
+                json={"content": "切过去问一句"},
+            )
+            _wait_until_idle(client, session_id)
+
+            assert _ChatHandler.seen == [(f"Bearer {token_b}", "model-b")]
+            log = (tmp_path / "sessions" / f"{session_id}.jsonl").read_text(encoding="utf-8")
+            assert token_a not in log
+            assert token_b not in log
+    finally:
+        _stop(process)
 
 
 def test_session_rejects_provider_conflicts_and_unknown_id(client: httpx.Client) -> None:

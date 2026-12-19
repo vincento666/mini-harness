@@ -615,6 +615,9 @@ class HostSession:
     settings: SessionSettings
     log: EventLog
     env: SessionEnv
+    # 装配期由宿主注入、进程环境里没有的凭据（`MINIHNS_PROVIDER_TOKEN` → provider 记录的
+    # token）。会话内切换沿用这一份：只读 `os.environ` 会找不到只在建会话时注入的 token。
+    provider_env: Mapping[str, str]
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: SessionStatus = SESSION_IDLE
     stream_ended: bool = False
@@ -741,12 +744,30 @@ def _session_env(prepared: Prepared) -> SessionEnv:
     )
 
 
+def _injected_credentials(environ: Mapping[str, str]) -> dict[str, str]:
+    """装配期注入、与进程环境不同的那几项：只有它们该跟着会话走。
+
+    `_bind_provider` 把 provider 记录的 token 写进 `TOKEN_ENV_NAME` 再交给装配层，
+    这份值不在 `os.environ` 里；其余键仍以进程环境为准（运行期 export 的密钥照常生效）。
+    """
+    return {key: value for key, value in environ.items() if os.environ.get(key) != value}
+
+
 def _wire_handle(
-    state: HostState, prepared: Prepared, env: SessionEnv, *, created_at: str
+    state: HostState,
+    prepared: Prepared,
+    env: SessionEnv,
+    *,
+    created_at: str,
+    environ: Mapping[str, str],
 ) -> HostSession:
     """把一个装配好的会话接成 host 句柄：chunk sink、两道门、子会话登记、事件订阅。"""
     handle = HostSession(
-        settings=prepared.settings, log=prepared.log, env=env, created_at=created_at
+        settings=prepared.settings,
+        log=prepared.log,
+        env=env,
+        provider_env=_injected_credentials(environ),
+        created_at=created_at,
     )
     handle.stream.attach_durable(
         lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
@@ -799,7 +820,9 @@ def create_session(
             started.detail,
             EXIT_INTERNAL_ERROR,
         )
-    handle = _wire_handle(state, prepared, env, created_at=datetime.now(UTC).isoformat())
+    handle = _wire_handle(
+        state, prepared, env, created_at=datetime.now(UTC).isoformat(), environ=environ
+    )
     # 标题只给根会话：子会话的标题由派发任务派生（M12）。
     if handle.settings.depth == 0:
         handle.title_provider = _title_provider(handle.settings, environ)
@@ -1312,7 +1335,9 @@ def _reassemble_session(
     )
     if isinstance(prepared, Failure):
         return prepared
-    handle = _wire_handle(state, prepared, _session_env(prepared), created_at=start.ts)
+    handle = _wire_handle(
+        state, prepared, _session_env(prepared), created_at=start.ts, environ=environ
+    )
     # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
     handle.turns = sum(1 for record in records if record.type == "turn/start")
     handle.steps = sum(1 for record in records if record.type == "step/start")
