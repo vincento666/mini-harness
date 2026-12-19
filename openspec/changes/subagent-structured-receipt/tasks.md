@@ -6,8 +6,9 @@
 
 - [x] 1.1 成功委派：`tool/result.subagent` 恰为八键、`receipt == 1`、`child_session_id` 等于子日志 `session_id`、`stop_reason == "completed"`、`turns` / `steps` 与子日志条数相等（判据钉值，不钉「键存在」）；先红 → 转绿
 - [ ] 1.2 失败路径逐条：provider 报错 / 围栏拒绝 / 取消，`status` 与既有结果词一致、`stop_reason` 非空、`failure_code` 按路径给出（异常族用不显眼的成员，不用 `ERROR`）；先红 → 转绿
-- [ ] 1.3 派发前失败（超深度 / 超容量 / 未知 preset）：回执存在、`child_session_id == ""`、`stop_reason is None`、计数 `-1`；先红 → 转绿
-- [ ] 1.4 子日志坏掉：委派仍按原词表返回、计数 `-1`、不抛（判据用「坏日志」夹具，前后各取一次 `tool/result`）；先红 → 转绿
+  - 2026-12-19：provider 报错与围栏拒绝两条判据已落（`test_a_failed_delegation_still_carries_a_receipt_with_its_reason`、`test_a_child_approval_is_unavailable`），且各自有「去掉 `stop_reason` 即红」的实测；**取消路径未覆盖**——父的取消结果由 `dispatch.py` 的取消兜底产生，工具没有机会带 `meta`，要不要补需人裁（见 proposal「未决」）。
+- [x] 1.3 派发前失败（超深度 / 超容量 / 未知 preset）：回执存在、`child_session_id == ""`、`stop_reason is None`、计数 `-1`；先红 → 转绿
+- [x] 1.4 子日志坏掉：委派仍按原词表返回、计数 `-1`、不抛（判据用「坏日志」夹具，前后各取一次 `tool/result`）；先红 → 转绿
 
 ## 2. 模型可见分段（seam ②）
 

@@ -428,6 +428,7 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
         return SubagentOutcome(
             status="io_failed",
             session_id=session_id,
+            stop_reason=outcome.stop_reason,
             failure_code=code,
             detail=f"子会话 {session_id} 的模型调用断网（{code}）：{reason}",
         )
@@ -435,6 +436,7 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
         return SubagentOutcome(
             status="io_failed",
             session_id=session_id,
+            stop_reason=outcome.stop_reason,
             failure_code=outcome.failure_code,
             detail=(
                 f"子会话 {session_id} 的模型调用失败（{outcome.failure_code}）：{outcome.detail}"
@@ -451,6 +453,7 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
             status=status,
             session_id=session_id,
             final_text=_final_text(env.log.path),
+            stop_reason=outcome.stop_reason,
             failure_code=code,
             detail=f"子会话 {session_id} 被围栏拒绝（{code}）：{outcome.detail or code}",
         )
@@ -458,6 +461,7 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
         return SubagentOutcome(
             status="io_failed",
             session_id=session_id,
+            stop_reason=outcome.stop_reason,
             failure_code=outcome.failure_code,
             detail=f"子会话 {session_id} 内核失败（{outcome.stop_reason}）：{outcome.detail}",
         )

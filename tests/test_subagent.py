@@ -25,7 +25,7 @@ from mini_harness.loop import ENTRY_RUN, RunOutcome, SessionEnv, run_session_env
 from mini_harness.memory import MemoryDocument
 from mini_harness.provider import FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
-from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS
+from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.fences import ApprovalDecision
@@ -203,6 +203,125 @@ async def test_a_successful_delegation_carries_a_structured_receipt(tmp_path: Pa
     assert isinstance(receipt["duration_ms"], int)
     assert receipt["duration_ms"] >= 0
     assert receipt["failure_code"] is None
+
+
+async def test_a_failed_delegation_still_carries_a_receipt_with_its_reason(
+    tmp_path: Path,
+) -> None:
+    """1.3 S2：子会话跑挂时回执仍在，`stop_reason` 取子会话的收尾原因而不是 `null`。"""
+    entries = [tool_call_entry("subagent", "c1", task="子任务")]
+
+    parent_path, outcome = await _run(tmp_path, entries)
+
+    assert outcome.stop_reason != "MODEL_COMPLETED"
+    child = read_events(_child_paths(tmp_path)[0])
+    last_end = next(record for record in reversed(child) if record.type == "turn/end")
+    receipt = next(
+        record.payload["subagent"]
+        for record in read_events(parent_path)
+        if record.type == "tool/result"
+    )
+    assert receipt["status"] == "io_failed"
+    assert receipt["stop_reason"] == last_end.payload["stop_reason"]
+    assert receipt["stop_reason"] is not None
+    assert receipt["failure_code"] == "PROVIDER_EXHAUSTED"
+    assert receipt["child_session_id"] == _child_paths(tmp_path)[0].stem
+
+
+async def test_a_dispatch_rejected_before_spawn_carries_an_empty_receipt(tmp_path: Path) -> None:
+    """1.3 S3：派发前失败也有回执——空子 id、无停止原因、计数 -1（区别于「派出去了但失败」）。"""
+    _, env = build_session_env(tmp_path, "s-parent-deep", FixtureProvider(entries=[]))
+    too_deep = await dispatch_call(
+        tmp_path,
+        "subagent",
+        {"task": "再派一个"},
+        registry=delegation_registry(),
+        session=replace(env, settings=replace(env.settings, depth=MAX_DEPTH)),
+    )
+
+    _, busy = build_session_env(tmp_path, "s-parent-busy", FixtureProvider(entries=[]))
+    busy.delegation.active = MAX_ACTIVE_SUBAGENTS
+    over_capacity = await dispatch_call(
+        tmp_path, "subagent", {"task": "再来一个"}, registry=delegation_registry(), session=busy
+    )
+
+    ghost = DefaultSubagentPolicy(allowed=("ghost",), registries={})
+    ghost_registry = ToolRegistry(
+        [*file_tool_definitions(), *bash_tool_definitions(), *subagent_tool_definitions(ghost)]
+    )
+    _, ghost_env = build_session_env(
+        tmp_path,
+        "s-parent-ghost",
+        FixtureProvider(entries=[]),
+        registry=ghost_registry,
+        components=replace(DEFAULT_TEST_COMPONENTS, subagent=ghost),
+    )
+    unknown_preset = await dispatch_call(
+        tmp_path,
+        "subagent",
+        {"task": "干点活", "agent_preset": "ghost"},
+        registry=ghost_registry,
+        session=ghost_env,
+    )
+
+    cases = [
+        (too_deep, "DEPTH_EXCEEDED", "depth_exceeded"),
+        (over_capacity, "ACTIVATION_LIMIT_REACHED", "activation_limit"),
+        (unknown_preset, "TOOL_ARGS_INVALID", "invalid_args"),
+    ]
+    for dispatched, word, status in cases:
+        assert dispatched.result.outcome == word
+        meta = dispatched.result.meta
+        assert meta is not None
+        receipt = meta["subagent"]
+        assert receipt["status"] == status
+        assert receipt["child_session_id"] == ""
+        assert receipt["stop_reason"] is None
+        assert (receipt["turns"], receipt["steps"]) == (-1, -1)
+    # 三次被拒都没有建出子日志：回执不靠「先建日志再失败」。
+    assert sorted(path.stem for path in tmp_path.glob("*.jsonl")) == [
+        "s-parent-busy",
+        "s-parent-deep",
+        "s-parent-ghost",
+    ]
+
+
+async def test_a_broken_child_log_does_not_fail_the_delegation(tmp_path: Path) -> None:
+    """1.4 S4：子日志坏掉前后各取一次 `tool/result`——形状不变，只有计数退成 -1，且不抛。"""
+    entries = [
+        tool_call_entry("subagent", "c1", task="子任务"),
+        {"content": "子会话说完就收尾", "finish_reason": "stop"},
+        DONE,
+    ]
+    healthy_dir = tmp_path / "healthy"
+    healthy_dir.mkdir()
+    healthy_log, _ = await _run_with_child_callbacks(healthy_dir, FixtureProvider(entries=entries))
+    healthy = next(
+        record.payload for record in read_events(healthy_log.path) if record.type == "tool/result"
+    )
+
+    broken_dir = tmp_path / "broken"
+    broken_dir.mkdir()
+
+    def on_finished(child_env: SessionEnv) -> None:
+        child_env.log.path.write_text("不是 JSON 的坏行\n", encoding="utf-8")
+
+    log, outcome = await _run_with_child_callbacks(
+        broken_dir, FixtureProvider(entries=entries), on_finished=on_finished
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    broken = next(
+        record.payload for record in read_events(log.path) if record.type == "tool/result"
+    )
+    assert "Traceback" not in broken["content"]
+    # 前后两次同形：回执存在、状态相同，只有计数退化。
+    assert set(broken["subagent"]) == set(healthy["subagent"])
+    assert broken["outcome"] == healthy["outcome"] == "OK"
+    assert broken["subagent"]["status"] == healthy["subagent"]["status"] == "ok"
+    assert healthy["subagent"]["turns"] > 0
+    # -1 不是 0：0 会被读成「一轮都没跑」。
+    assert (broken["subagent"]["turns"], broken["subagent"]["steps"]) == (-1, -1)
 
 
 async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Path) -> None:
@@ -576,6 +695,12 @@ async def test_a_child_approval_is_unavailable(tmp_path: Path) -> None:
     parent_result = next(record for record in read_events(log.path) if record.type == "tool/result")
     assert parent_result.payload["outcome"] == "DENIED_BY_APPROVAL"
     assert "APPROVAL_UNAVAILABLE" in parent_result.payload["content"]
+    # 失败路径的回执与成功路径同形：状态、停止原因、失败码都取子会话自己的收尾。
+    receipt = parent_result.payload["subagent"]
+    assert receipt["status"] == "denied_by_approval"
+    assert receipt["stop_reason"] == "FENCE_DENIED"
+    assert receipt["failure_code"] == "APPROVAL_UNAVAILABLE"
+    assert receipt["child_session_id"] == _child_paths(tmp_path)[0].stem
 
 
 Respond = Callable[[int, Sequence[Message]], Awaitable[AssistantTurn]]
