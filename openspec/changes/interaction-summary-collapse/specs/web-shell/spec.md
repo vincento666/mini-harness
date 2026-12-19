@@ -2,22 +2,22 @@
 
 ### Requirement: 底部 TTFT 指标
 
-底部统计 SHALL 显示会话级 TTFT 均值，定义为本会话**已完成**回合「`model/request` 发出 → 该步首个 `assistant/chunk` 到达」的墙钟差的算术平均，四舍五入到毫秒。MUST NOT 把未定稿的步计入样本；缺 `model/request` 时刻、缺首个 chunk、或首个 chunk 早于请求（时钟回拨）的步 SHALL 从样本中剔除。文案 SHALL 为千位内 `N ms`、过千 `N.N s`，并与既有指标同一「图标 + 文字」形态。MUST NOT 用日志 `ts` 以外的时刻或客户端锚点重算。
+底部统计 SHALL 显示会话级 TTFT 均值，定义为本会话**已完成**回合「`model/request` 发出 → 该步首个 `assistant/chunk` 到达」的墙钟差的算术平均，四舍五入到毫秒。MUST NOT 把未定稿的步计入样本；缺 `model/request` 时刻、缺首个 chunk、或首个 chunk 早于请求（时钟回拨）的步 SHALL 从样本中剔除。文案 SHALL 为千位内 `N ms`、过千 `N.N s`。TTFT SHALL 与会话平均输出速率合成一组：组内只有一个左侧图标，右侧同一行依次为 `TPOT <值>`、`·`、`TTFT <值>`；分隔符 SHALL 与状态栏其余组同款（`.sep` 的 `·`），组间距 18px、图标与文字间距 6px SHALL 与其余组一致，状态栏 SHALL 保持单行高度。MUST NOT 出现中文标签或「均值」字样。MUST NOT 用日志 `ts` 以外的时刻或客户端锚点重算。
 
 #### Scenario: 已完成回合的均值
 
 - **WHEN** 会话内两个已完成回合的 TTFT 分别是 300ms 与 500ms
-- **THEN** 底部显示 `TTFT 均值 400 ms`
+- **THEN** 底部组合内同一行显示 `TPOT <值> · TTFT 400 ms`，TPOT 在左、TTFT 在右
 
 #### Scenario: 流式中独立给占位
 
 - **WHEN** 已发出 `model/request`、首个 `assistant/chunk` 未到，且还没有任何 usage
-- **THEN** 底部仍出现 TTFT 组并显示 `…`（`data-state="running"`），其余统计照旧显示「—」或已有数字
+- **THEN** 底部组合仍出现，同一行的 TPOT 与 TTFT 各为 `TPOT …` / `TTFT …`（`data-state="running"`），其余统计照旧显示「—」或已有数字
 
 #### Scenario: 未定稿与坏样本剔除
 
 - **WHEN** 某**已定稿**步缺首个 `assistant/chunk`，或首个 chunk 早于 `model/request`（时钟回拨）
-- **THEN** 该步不进样本；若全部已完成步都不可用且没有在跑的请求，TTFT 组整块不出现；有在跑请求时按上一条显示 `…`——两种情况都 MUST NOT 把不可用的步算成 0
+- **THEN** 该步不进样本；若全部已完成步都不可用且没有在跑的请求，组合内 TTFT 项不出现（TPOT 项按自身口径照常，此时也没有分隔符）；有在跑请求时按上一条显示 `…`——两种情况都 MUST NOT 把不可用的步算成 0
 
 ### Requirement: 左侧交互记录时间轴
 

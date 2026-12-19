@@ -235,7 +235,7 @@ test("画布不再挂按轮统计/速率，底部只留整段会话均值", asyn
     await expect(page.getByTestId(id)).toHaveCount(0);
   }
   // 推送面只剩底部那一条会话均值：画布上没有按轮速率，也没有「用时」字样。
-  await expect(page.getByTestId("usage-rate")).toHaveText("会话均值 3 tok/s");
+  await expect(page.getByTestId("usage-tpot")).toHaveText("TPOT 3 tok/s");
   await expect(page.getByText(/token\/s/)).toHaveCount(0);
   await expect(page.getByText(/用时/)).toHaveCount(0);
 
