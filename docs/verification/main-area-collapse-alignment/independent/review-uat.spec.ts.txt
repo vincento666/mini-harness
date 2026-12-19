@@ -193,6 +193,10 @@ test("T1 已停止：静态行、无按钮箭头、无 hover 与展开", async (
   expect(after.underline).toBe("none");
   expect(afterClick.regions).toBe(0);
   expect(afterClick.stats).toBe(0);
+  // 修复后新增：停止行底部发丝线必须真的画出来。
+  expect(before.boxShadow).not.toBe("none");
+  expect(before.boxShadow).toContain("inset");
+  expect(before.boxShadow).toContain("-1px");
 });
 
 test("T2 工具增删计数：折叠不进 DOM，展开同一行；长 URL 不溢出；hover/focus 只升色", async ({ page }) => {
@@ -217,6 +221,9 @@ test("T2 工具增删计数：折叠不进 DOM，展开同一行；长 URL 不�
 
   const turnSurfaceColors = await colors(turn, ".turn-head", "[data-testid=turn-group-title]");
   const turnBoxShadow = await turn.evaluate((element) => getComputedStyle(element).boxShadow);
+  expect(turnBoxShadow).not.toBe("none");
+  expect(turnBoxShadow).toContain("inset");
+  expect(turnBoxShadow).toContain("-1px");
   await page.getByTestId("turn-title-button").hover();
   await page.waitForTimeout(350);
   const turnHover = await colors(turn, ".turn-head", "[data-testid=turn-group-title]");
@@ -427,14 +434,24 @@ test("T3 压缩行：折叠不渲染条数/token/摘要，展开同一行，长�
   const eventChev = await chevron(eventRow, ".collapse-chev");
   const eventGap = await gapTo(eventRow, ".collapse-chev", ".event-type");
   const eventRest = await colors(eventRow, ".event-toggle", ".event-type");
-  const eventRowBgRest = await eventRow.evaluate((element) => ({
-    self: getComputedStyle(element).backgroundColor,
-    borderLeft: getComputedStyle(element).borderLeftWidth,
-    radius: getComputedStyle(element).borderTopLeftRadius,
-  }));
+  const eventRowBgRest = await eventRow.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      self: style.backgroundColor,
+      borders: [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth],
+      radius: style.borderTopLeftRadius,
+    };
+  });
   await eventRow.getByTestId("event-toggle").hover();
   const eventHover = await colors(eventRow, ".event-toggle", ".event-type");
   const eventRowBgHover = await eventRow.evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(eventGap?.gap).toBe(6);
+  expect(eventRowBgRest.self).toBe("rgba(0, 0, 0, 0)");
+  expect(eventRowBgRest.borders).toEqual(["0px", "0px", "0px", "0px"]);
+  expect(eventRowBgRest.radius).toBe("0px");
+  expect(eventRowBgHover).toBe("rgba(0, 0, 0, 0)");
+  expect(eventHover?.background).toBe("rgba(0, 0, 0, 0)");
+  expect(eventHover?.underline).toBe("none");
   await eventRow.getByTestId("event-toggle").click();
   await expect(eventRow.getByTestId("event-json")).toBeVisible();
   const eventKeyboard = await tabTo(page, (a) => {

@@ -1,0 +1,120 @@
+{
+  "T3": {
+    "chev": {
+      "width": 12,
+      "height": 12,
+      "attrStroke": "1.7",
+      "computedStroke": "1.7px",
+      "color": "rgb(173, 178, 184)",
+      "angle": 0,
+      "left": 508.5,
+      "right": 520.5,
+      "centerY": 400,
+      "parentTag": "SPAN",
+      "button": "compaction-header"
+    },
+    "gap": {
+      "gap": 6,
+      "chevronCenterY": 400,
+      "titleCenterY": 400,
+      "rowRight": 1227.5,
+      "chevronRight": 520.5
+    },
+    "rest": {
+      "title": "rgb(173, 178, 184)",
+      "chevron": "rgb(173, 178, 184)",
+      "background": "rgba(0, 0, 0, 0)",
+      "underline": "none",
+      "outline": "3px none rgb(173, 178, 184)",
+      "focusVisible": false
+    },
+    "hover": {
+      "title": "rgb(249, 250, 251)",
+      "chevron": "rgb(249, 250, 251)",
+      "background": "rgba(0, 0, 0, 0)",
+      "underline": "none",
+      "outline": "3px none rgb(173, 178, 184)",
+      "focusVisible": false
+    },
+    "countLayout": {
+      "sameLine": true,
+      "whiteSpace": "nowrap",
+      "text": "6 条 · 1000 → 220 token",
+      "titleText": "已压缩"
+    },
+    "compactionKeyboard": true,
+    "compactionFocus": {
+      "title": "rgb(249, 250, 251)",
+      "chevron": "rgb(249, 250, 251)",
+      "background": "rgba(0, 0, 0, 0)",
+      "underline": "none",
+      "outline": "2px solid rgb(173, 178, 184)",
+      "focusVisible": true
+    },
+    "compactionActive": {
+      "focusVisible": true,
+      "outline": "2px solid rgb(173, 178, 184)"
+    },
+    "eventChev": {
+      "width": 12,
+      "height": 12,
+      "attrStroke": "1.7",
+      "computedStroke": "1.7px",
+      "color": "rgb(173, 178, 184)",
+      "angle": 0,
+      "left": 632.546875,
+      "right": 644.546875,
+      "centerY": 610,
+      "parentTag": "BUTTON",
+      "button": "event-toggle"
+    },
+    "eventGap": {
+      "gap": 8,
+      "chevronCenterY": 610,
+      "titleCenterY": 610,
+      "rowRight": 1227.5,
+      "chevronRight": 644.546875
+    },
+    "eventRest": {
+      "title": "rgb(212, 212, 212)",
+      "chevron": "rgb(173, 178, 184)",
+      "background": "rgba(0, 0, 0, 0)",
+      "underline": "none",
+      "outline": "3px none rgb(249, 250, 251)",
+      "focusVisible": false
+    },
+    "eventRowBgRest": {
+      "self": "rgba(21, 21, 23, 0.6)",
+      "borderLeft": "1px",
+      "radius": "4px"
+    },
+    "eventRowBgHover": "rgba(21, 21, 23, 0.6)",
+    "eventHover": {
+      "title": "rgb(249, 250, 251)",
+      "chevron": "rgb(249, 250, 251)",
+      "background": "rgba(0, 0, 0, 0)",
+      "underline": "none",
+      "outline": "3px none rgb(249, 250, 251)",
+      "focusVisible": false
+    },
+    "eventKeyboard": true,
+    "eventFocus": {
+      "title": "rgb(249, 250, 251)",
+      "chevron": "rgb(249, 250, 251)",
+      "background": "rgba(0, 0, 0, 0)",
+      "underline": "none",
+      "outline": "2px solid rgb(173, 178, 184)",
+      "focusVisible": true
+    },
+    "eventActive": {
+      "focusVisible": true,
+      "outline": "2px solid rgb(173, 178, 184)"
+    },
+    "eventWrap": {
+      "scrollWidth": 756,
+      "clientWidth": 756,
+      "overflowWrap": "anywhere",
+      "whiteSpace": "pre-wrap"
+    }
+  }
+}

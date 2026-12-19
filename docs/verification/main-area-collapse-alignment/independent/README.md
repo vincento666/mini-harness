@@ -43,3 +43,11 @@ npx playwright test -c playwright.review.config.ts
 ## 原始数值
 
 `results.json` 的 `T1`–`T5` 对应：已停止、工具计数/长串/hover/focus、压缩与事件、长摘要、助手消息头。
+
+
+## 2026-12-19 round 2（修复后复验）
+
+- 复验 head：`change/collapse-core` `38d63c8`、`change/collapse-e2e` `d2edbea`（证据分支 merge 后 `f30af01`）。
+- 独立脚本新增断言：完成行与「已停止」行 `box-shadow` 含 `inset/-1px`；事件行 `background=rgba(0,0,0,0)`、四边 `0px`、圆角 `0px`、箭头到标题 `6px`、hover 无底色无下划线。
+- 结果：独立用例 **5/5 passed**；`collapse-rows.spec.ts` **4/4 passed**；全量 Playwright **87 passed / 5 skipped**；vitest **737 passed**。
+- 原始结果与截图：`results.json`、`round2/`（`gates.txt`、四张截图、四个日志）。

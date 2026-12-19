@@ -31,3 +31,8 @@
 ## 与 1.9 的关系
 
 1.9 的独立 UAT 已在 mock 日志栈上完成并给出 `ISSUES`（见 `main-area-collapse-alignment-uat.md`）；真实端点这一半未跑，因此本 change 不满足「真实端点 + UAT」两半都通过的归档条件。
+
+## 2026-12-19 复验（d2edbea）再次确认
+
+- 新 head 复验时环境仍未提供 `OPENROUTER_API_KEY`，`~/.config/minihns/openrouter.env` 仍不存在；`minihns run --provider openrouter ...` 仍退出 2。
+- 折叠块修复的 UAT 已在 mock 日志栈复判 PASS（见 `main-area-collapse-alignment-uat.md`），但 1.8 这一半仍未完成；本 change 不满足「真实端点 + UAT」两半都通过的归档条件。
