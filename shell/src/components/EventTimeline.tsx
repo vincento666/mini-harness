@@ -58,13 +58,13 @@ export default function EventTimeline({ records, focusSeq }: Props) {
             data-seq={record.seq}
             data-type={record.type}
             data-expanded={open}
-            className="rounded border border-neutral-900 bg-surface/60 px-2 py-1 text-xs"
+            className="px-2 py-1 text-xs"
           >
             <button
               data-testid="event-toggle"
               type="button"
               aria-expanded={open}
-              className="event-toggle flex w-full items-center gap-2 text-left"
+              className="event-toggle flex w-full items-center gap-1.5 text-left"
               onClick={() => {
                 setExpanded((current) => {
                   const next = new Set(current);

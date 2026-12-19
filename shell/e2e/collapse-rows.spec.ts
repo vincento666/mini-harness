@@ -107,6 +107,14 @@ async function chevronGeometry(scope: Locator): Promise<ChevronGeometry> {
   });
 }
 
+/** 轮标题行底部发丝线必须真的画出来：非法声明会整条作废，计算值退化成 none。 */
+async function expectHairline(row: Locator): Promise<void> {
+  const shadow = await row.evaluate((element) => getComputedStyle(element).boxShadow);
+  expect(shadow).not.toBe("none");
+  expect(shadow).toContain("inset");
+  expect(shadow).toContain("-1px");
+}
+
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -255,6 +263,10 @@ test("完成块：折叠态没有计数与过程行，展开后计数同一行�
   // 完成态与「已深度思考」的箭头完全同款。
   const turnColor = collapsedGeometry.color;
 
+  // 完成行底部发丝线必须真的画出来：`--border-l2` 本身是 rgba(...)，
+  // 套 rgb(var(...)) 会让整条 box-shadow 声明作废，计算值退化成 none。
+  await expectHairline(turn);
+
   await turn.getByTestId("turn-title-button").click();
   await expect(turn).toHaveAttribute("data-open", "true");
   const stats = page.getByTestId("turn-stats");
@@ -342,4 +354,102 @@ test("完成块：折叠态没有计数与过程行，展开后计数同一行�
     result,
     turnHover,
   });
+});
+
+test("已停止行：静态标题行同样真的画出底部发丝线", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const sessionId = await seed(
+    request,
+    "ws-collapse-stopped",
+    "e2e/fixtures/s1-cancel-long.json",
+    "notes\n",
+  );
+  await open(page, sessionId);
+
+  await page.getByTestId("composer-input").fill("跑一个长命令");
+  await page.getByTestId("composer-send").click();
+  await expect(page.getByTestId("composer-stop")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("composer-stop").click();
+
+  const turn = page.getByTestId("turn-group");
+  await expect(turn.getByTestId("turn-group-title")).toHaveText("已停止", { timeout: 30_000 });
+  await expect(turn).toHaveAttribute("data-static", "true");
+  await expectHairline(turn);
+});
+
+test("事件回显行：无底色无边框，箭头距标题 6px，hover 只提亮文字与箭头", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const sessionId = await seed(
+    request,
+    "ws-collapse-events",
+    "e2e/fixtures/s1-stream.json",
+    "notes\n",
+  );
+  await runTurn(request, sessionId);
+  await open(page, sessionId);
+
+  await page.getByTestId("view-events").click();
+  const row = page.getByTestId("event-row").first();
+  await expect(row).toBeVisible();
+
+  const rest = await row.evaluate((element) => {
+    const toggle = element.querySelector<HTMLElement>('[data-testid="event-toggle"]');
+    const type = element.querySelector<HTMLElement>(".event-type");
+    const chevron = element.querySelector<SVGSVGElement>(".collapse-chev");
+    if (toggle === null || type === null || chevron === null) throw new Error("事件行结构缺失");
+    const style = getComputedStyle(element);
+    return {
+      background: style.backgroundColor,
+      borders: [
+        style.borderTopWidth,
+        style.borderRightWidth,
+        style.borderBottomWidth,
+        style.borderLeftWidth,
+      ],
+      typeColor: getComputedStyle(type).color,
+      underline: getComputedStyle(type).textDecorationLine,
+      // 箭头左边缘到标题右边缘：flex gap 的实际渲染值。
+      gap: chevron.getBoundingClientRect().left - type.getBoundingClientRect().right,
+    };
+  });
+  // 事件回显行是纯文本行：常驻底色与边框都不该有；箭头到标题 6px，与其它 disclosure 一致。
+  expect({
+    background: rest.background,
+    borders: rest.borders,
+    gap: Math.round(rest.gap),
+    underline: rest.underline,
+  }).toEqual({
+    background: "rgba(0, 0, 0, 0)",
+    borders: ["0px", "0px", "0px", "0px"],
+    gap: 6,
+    underline: "none",
+  });
+
+  await row.getByTestId("event-toggle").hover();
+  await expect
+    .poll(
+      async () =>
+        row.evaluate(
+          (element) => getComputedStyle(element.querySelector(".event-type") as HTMLElement).color,
+        ),
+      { timeout: 2_000 },
+    )
+    .not.toBe(rest.typeColor);
+  const hover = await row.evaluate((element) => {
+    const type = element.querySelector<HTMLElement>(".event-type");
+    const chevron = element.querySelector<SVGSVGElement>(".collapse-chev");
+    if (type === null || chevron === null) throw new Error("事件行结构缺失");
+    return {
+      background: getComputedStyle(element).backgroundColor,
+      typeColor: getComputedStyle(type).color,
+      chevronColor: getComputedStyle(chevron).color,
+      underline: getComputedStyle(type).textDecorationLine,
+    };
+  });
+  expect(hover.background).toBe("rgba(0, 0, 0, 0)");
+  expect(hover.chevronColor).toBe(hover.typeColor);
+  expect(hover.underline).toBe("none");
 });
