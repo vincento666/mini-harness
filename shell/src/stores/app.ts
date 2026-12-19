@@ -52,6 +52,7 @@ import {
   patchSchedule as patchScheduleRequest,
   saveProvider as saveProviderRequest,
   setProviderDefault,
+  type SkillImportInput,
   type SwitchModelResponse,
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
@@ -84,6 +85,12 @@ export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "err
 
 export type SendResult = "sent" | "queued" | "busy" | "error" | "no-session";
 
+/** 技能导入的三态：成功带回实际落位，冲突单列，错误带用户文案。 */
+export type SkillImportResult =
+  | { status: "ok"; skill: SkillView }
+  | { status: "conflict"; message: string }
+  | { status: "error"; message: string };
+
 export interface ReplayState {
   active: boolean;
   /** 当前重演到的 seq（含）；未开始时为 null。 */
@@ -96,6 +103,17 @@ const initialReplay: ReplayState = { active: false, cursor: null, speed: 1 };
 function messageOf(error: unknown): string {
   if (error instanceof ApiError) return `${error.code}: ${error.detail}`;
   return "请求失败";
+}
+
+/** 导入失败的用户文案：内部码只做分支，绝不拼进展示文本。 */
+function skillImportMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "SKILL_TOO_LARGE") {
+      return "技能包超过 8 MiB；请删掉不必要的大文件后重试。";
+    }
+    return error.detail;
+  }
+  return "导入失败，请重试。";
 }
 
 /**
@@ -328,8 +346,8 @@ interface AppState {
   loadSkills: () => Promise<void>;
   /** 切换一个技能的启用态：成功后只替换该行，不重拉整表。 */
   setSkillEnabled: (name: string, enabled: boolean) => Promise<boolean>;
-  /** 按路径导入技能包：成功后把新行插进列表（不重拉整表）。 */
-  importSkill: (path: string) => Promise<boolean>;
+  /** 导入技能包：成功后按宿主真源重拉列表；冲突与错误交给界面。 */
+  importSkill: (input: SkillImportInput) => Promise<SkillImportResult>;
   saveProvider: (input: ProviderInput) => Promise<ProviderView | null>;
   removeProvider: (providerId: string) => Promise<boolean>;
   fetchProviderModels: (providerId: string) => Promise<ProviderModelsResponse | null>;
@@ -839,24 +857,22 @@ export const useAppStore = create<AppState>((set, get) => {
     }
   },
 
-  async importSkill(path) {
+  async importSkill(input) {
     try {
-      const response = await importSkillRequest(path);
-      set({
-        skills: [...get().skills, response.skill].sort((left, right) =>
-          left.name.localeCompare(right.name),
-        ),
-        skillsError: null,
-      });
-      return true;
+      const response = await importSkillRequest(input);
+      // 以宿主发现结果为真源：本地追加会造出同名重复行（跨层导入的旧缺口）。
+      await get().loadSkills();
+      return { status: "ok", skill: response.skill };
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         clearToken();
         set({ phase: "no-token", tokenInvalid: true });
-        return false;
+        return { status: "error", message: "访问令牌已失效，请重新输入。" };
       }
-      set({ skillsError: messageOf(error) });
-      return false;
+      if (error instanceof ApiError && error.code === "SKILL_EXISTS") {
+        return { status: "conflict", message: error.detail };
+      }
+      return { status: "error", message: skillImportMessage(error) };
     }
   },
 

@@ -60,6 +60,16 @@ def check_skill_directory(root: Path) -> list[PackageIssue]
 - **内置层**：同名目标是 `bundled` 时拒绝覆盖（只读包内目录），提示换名。
 - 覆盖是显式选择后的破坏性动作，对话框文案必须点名「会替换哪一层」。
 
+### 壳侧
+
+`SkillsSettings.tsx`：
+
+- 说明段替换成单句 `data-testid="skills-desc"`（≤ 60 字，无 `/`、`~`、层名、优先级）。
+- 导入区：`<input type="file" accept=".zip,.skill" hidden>` + 「选择技能包」按钮 + 层级 `<select data-testid="skill-import-layer">`（`user` 默认 / `project`）。
+- 选择文件后直接 `POST` 裸字节，不读 base64、不做前端解压。
+- 结果三态：成功 → 提示「已安装「x」到用户级/项目级」并 `GET /skills` 刷新；冲突 → `Dialog`（`skill-conflict`）让用户选覆盖或取消；失败 → `skill-import-error` 显示用户文案。
+- 错误文案映射放在 store：只把 `ApiError.code` 当作分支键，展示层不用 `code: detail`。已知码（`SKILL_TOO_LARGE`、`SKILL_EXISTS`）映射到固定话术，其余用宿主 `detail`（宿主 `detail` 本身是中文、无内部路径）。
+
 ### `skill-creator` 收口
 
 - `package_skill.py` 输出 `<skill-name>.zip`，归档根是技能目录；`.skill` 只作为历史兼容后缀，不再是交付物。
