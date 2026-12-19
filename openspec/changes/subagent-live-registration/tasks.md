@@ -1,23 +1,23 @@
 # subagent-live-registration：tasks（草案）
 
-> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**本清单未开工**：D1/D8 拍板 + 对齐复核通过后才进 apply。
+> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-18）**：用户拍板启动 Phase 1，1–3 已实施且 mock 判据绿；4 待独立验收（真实端点 / UAT / 变异 / Learning Gate）。**DSH 对齐复核（`subagent-live-registration-dsh-review.md`）仍未落盘**，是本 change 归档前的欠项。
 
 ## 1. 回调成对（seam ⑦ 委派）
 
-- [ ] 1.1 `DelegationState` 加 `on_child_started`；`spawn` 在 `create_task` 之前调用它，参数是子 `SessionEnv` 与父 `tool_call_id`；回调抛异常被吞、派发照常（判据：正常派生一次 → 收到一次回调，父轮结果不变）；先红 → 转绿
-- [ ] 1.2 `finally` 里按「`drop_child` → `on_child_finished`」顺序成对发生；正常收尾、子会话失败、父轮取消三条路径都各收到一次 started 与一次 finished（判据：两种回调计数相等，且取消路径子日志仍是 ABORTED 收尾）；先红 → 转绿
+- [x] 1.1 `DelegationState` 加 `on_child_started`；`spawn` 在 `create_task` 之前调用它，参数是子 `SessionEnv`、父 `tool_call_id` 与委派任务正文（活登记表要用它派生标题，见 design §4）；回调抛异常被吞、派发照常（判据：正常派生一次 → 收到一次回调，父轮结果不变）；先红 → 转绿
+- [x] 1.2 `finally` 里按「`drop_child` → `on_child_finished`」顺序成对发生；正常收尾、子会话失败、父轮取消三条路径都各收到一次 started 与一次 finished（判据：两种回调计数相等，且取消路径子日志仍是 ABORTED 收尾）；先红 → 转绿
 
 ## 2. 运行中可查（seam ⑥ CLI 黑盒，真实 host 子进程）
 
-- [ ] 2.1 `GET /sessions` 在父轮结束前就能列出该子会话：`status == "running"`、`parent_session_id` 是父、`depth == 1`、`title` 是委派任务正文的折叠截断；父轮结束后同一条变 `ended` 且只出现一次；先红 → 转绿
-- [ ] 2.2 `GET /sessions/{id}` 对运行中子会话返回与列表逐项相同的一条（含 `title`）；`last_seq` 随子日志增长（两次采样不同），且查询本身不写任何记录；先红 → 转绿
-- [ ] 2.3 反例：未被派发的随机 id 仍是 404 `SESSION_NOT_FOUND`；子会话收尾且索引登记失败时 `running` 不得残留（用坏日志夹具构造）；先红 → 转绿
+- [x] 2.1 `GET /sessions` 在父轮结束前就能列出该子会话：`status == "running"`、`parent_session_id` 是父、`depth == 1`、`title` 是委派任务正文的折叠截断；父轮结束后同一条变 `ended` 且只出现一次；先红 → 转绿
+- [x] 2.2 `GET /sessions/{id}` 对运行中子会话返回与列表逐项相同的一条（含 `title`）；`last_seq` 随子日志增长（两次采样不同），且查询本身不写任何记录；先红 → 转绿
+- [x] 2.3 反例：未被派发的随机 id 仍是 404 `SESSION_NOT_FOUND`；子会话收尾且索引登记失败时 `running` 不得残留（用坏日志夹具构造）；先红 → 转绿
 
 ## 3. 配额、取消与冻结面（seam ⑥）
 
-- [ ] 3.1 4 个根会话都在跑、各自带一个活子会话时：`GET /sessions` 条数大于 4、第 5 个 `POST /sessions` 仍是 429 `TOO_MANY_SESSIONS`、`/health` 的 `capabilities.max_sessions` 仍是 4；先红 → 转绿
-- [ ] 3.2 父会话 `POST /cancel` 后：不残留 `running` 子条目、`ended` 条目在、子日志尾部是 `session/end`；先红 → 转绿
-- [ ] 3.3 冻结面：父会话 `/events` 帧序列与基线逐帧一致（子 `session_id` 与子 `session/start` 一次都不出现）；`protocol` 仍 `1`、`features` 仍是 `["delta","chunks"]`、`capabilities` 仍五键；独立端点清单不新增路径（同路径错方法仍 405、未知路径仍 route-missing 404）；先红 → 转绿
+- [x] 3.1 4 个根会话都在跑、各自带一个活子会话时：`GET /sessions` 条数大于 4、第 5 个 `POST /sessions` 仍是 429 `TOO_MANY_SESSIONS`、`/health` 的 `capabilities.max_sessions` 仍是 4；先红 → 转绿
+- [x] 3.2 父会话 `POST /cancel` 后：不残留 `running` 子条目、`ended` 条目在、子日志尾部是 `session/end`；先红 → 转绿
+- [x] 3.3 冻结面：父会话 `/events` 帧序列与基线逐帧一致（子 `session_id` 与子 `session/start` 一次都不出现）；`protocol` 仍 `1`、`features` 仍是 `["delta","chunks"]`、`capabilities` 仍五键；独立端点清单不新增路径（同路径错方法仍 405、未知路径仍 route-missing 404）；先红 → 转绿（既有判据复用，零改动）
 
 ## 4. 收尾
 
