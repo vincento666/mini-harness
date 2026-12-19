@@ -1,0 +1,166 @@
+{
+  "host_port": 19471,
+  "web_port": 19481,
+  "child_sleep": 45,
+  "host_health": {
+    "protocol": 1,
+    "sessions": 0,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "web_health": {
+    "protocol": 1,
+    "sessions": 0,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "create_status": 201,
+  "steps": {
+    "sidebar_visible": true,
+    "child_row_visible": true
+  },
+  "post_status": 202,
+  "child_at_discovery": {
+    "session_id": "3e220a6986d442a09ae2ecb9771cac39",
+    "title": "慢任务",
+    "status": "running",
+    "workspace": "/tmp/uat-run/ui-state/ws",
+    "created_at": "2026-12-19T15:10:02.353250+00:00",
+    "last_seq": -1,
+    "turns": 0,
+    "parent_session_id": "719ae0bdd44047a3948c019988651bd5",
+    "depth": 1
+  },
+  "child_id": "3e220a6986d442a09ae2ecb9771cac39",
+  "u5_geometry": {
+    "parent": {
+      "x": 30,
+      "y": 156,
+      "w": 196
+    },
+    "child": {
+      "x": 30,
+      "y": 185,
+      "w": 196
+    },
+    "parent_name_x": 50,
+    "child_name_x": 66,
+    "child_padding_left": "22px",
+    "parent_padding_left": "6px",
+    "same_group": true,
+    "group_header_text": "未分组\n1",
+    "child_attributes": {
+      "subagent": "true",
+      "status": "running",
+      "title": "running · 慢任务"
+    },
+    "group_workspace": "",
+    "child_inside_group_items": true,
+    "sibling_count_in_group": 2,
+    "parent_row_count": 1
+  },
+  "u1_requests": [
+    "GET /api/sessions/3e220a6986d442a09ae2ecb9771cac39/events?snapshot=1",
+    "GET /api/commands?session_id=3e220a6986d442a09ae2ecb9771cac39",
+    "GET /api/commands?session_id=3e220a6986d442a09ae2ecb9771cac39",
+    "GET /api/sessions/3e220a6986d442a09ae2ecb9771cac39/events"
+  ],
+  "u1": {
+    "asked_snapshot": true,
+    "asked_live_events": true,
+    "asked_history": false,
+    "post_messages": 0,
+    "post_resume": 0,
+    "composer_placeholder": "子代理会话（只读查看）",
+    "composer_disabled": true,
+    "approval_bar": 0,
+    "question_bar": 0,
+    "header_approval": 1,
+    "canvas_has_child_text": true,
+    "canvas_has_child_answer": false,
+    "body_text_excerpt": "慢任务\n/tmp/uat-run/ui-state/ws\n3e220a69\nmock\n审批 自动\n沙箱 工作区可写\n运行中\n对话\n事件\n轨迹\n正在运行命令\n|\n1 轮\n1 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 1\n8s\nbash · sleep 45\n详情\n\n先跑一条慢命令\n\n0 tokens\nmini-harness\n第 1 轮 · 第 1 步\n刚刚\nws\n工作区可写 · 自动批准\nmock\n1 轮\n1 步\n0 tok\n·\n缓存 0.0%\n0%"
+  },
+  "u2_child_status_after_open": "running",
+  "u2_parent_status": "running",
+  "u1_status_line": "mini-harness\n新建会话\n会话\n未分组\n1\n运行中\n任务\n刚刚\n慢任务\nM\n本地环境\n仅在此设备运行\n内容由 AI 生成，请核实重要信息 · mini-harness\n慢任务\n/tmp/uat-run/ui-state/ws\n3e220a69\nmock\n审批 自动\n沙箱 工作区可写\n运行中\n对话\n事件\n轨迹\n正在运行命令\n|\n1 轮\n1 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 1\n8s\nbash · sleep 45\n详情\n\n先跑一条慢命令\n\n0 tokens\nmini-harness\n第 1 轮 · 第 1 步\n刚刚\nws\n工作区可写 · 自动批准\nmock\n1 轮\n1 步\n0 tok\n·\n缓存 0.0%\n0%",
+  "u4_row_status": "ended",
+  "u4_row_became_ended_at": "2026-12-19T15:10:52.334Z",
+  "u4_connection_text": "mini-harness\n新建会话\n会话\n未分组\n1\n空闲\n任务\n刚刚\n慢任务\nM\n本地环境\n仅在此设备运行\n内容由 AI 生成，请核实重要信息 · mini-harness\n慢任务\n/tmp/uat-run/ui-state/ws\n3e220a69\nmock\n审批 自动\n沙箱 工作区可写\n已结束\n对话\n事件\n轨迹\n\n会话已结束\n\n已完成，用时 45 秒\n\n子会话的答案\n\n0 tokens\nws\n工作区可写 · 自动批准\nmock\n1 轮\n2 步\n0 tok\n·\n缓存 0.0%\n0%",
+  "u4_switching_to_parent_requests": [
+    "GET /api/sessions/719ae0bdd44047a3948c019988651bd5/events?snapshot=1",
+    "GET /api/commands?session_id=719ae0bdd44047a3948c019988651bd5",
+    "GET /api/sessions/719ae0bdd44047a3948c019988651bd5/events"
+  ],
+  "u4_requests": [
+    "GET /api/sessions/3e220a6986d442a09ae2ecb9771cac39/history/events?from=0",
+    "GET /api/commands?session_id=3e220a6986d442a09ae2ecb9771cac39"
+  ],
+  "u4": {
+    "asked_history": true,
+    "asked_live_events": false,
+    "post_resume": 0,
+    "canvas_has_child_answer": true,
+    "composer_placeholder": "子代理会话（只读查看）"
+  },
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "http_errors": [
+    {
+      "status": 404,
+      "url": "http://127.0.0.1:19481/api/commands?session_id=3e220a6986d442a09ae2ecb9771cac39"
+    },
+    {
+      "status": 404,
+      "url": "http://127.0.0.1:19481/api/commands?session_id=3e220a6986d442a09ae2ecb9771cac39"
+    },
+    {
+      "status": 404,
+      "url": "http://127.0.0.1:19481/api/commands?session_id=3e220a6986d442a09ae2ecb9771cac39"
+    }
+  ],
+  "all_requests": [
+    "GET /api/health",
+    "GET /api/sessions",
+    "GET /api/providers",
+    "GET /api/sessions",
+    "GET /api/sessions/3e220a6986d442a09ae2ecb9771cac39/events?snapshot=1",
+    "GET /api/commands?session_id=3e220a6986d442a09ae2ecb9771cac39",
+    "GET /api/commands?session_id=3e220a6986d442a09ae2ecb9771cac39",
+    "GET /api/sessions/3e220a6986d442a09ae2ecb9771cac39/events",
+    "GET /api/sessions",
+    "GET /api/sessions",
+    "GET /api/sessions",
+    "GET /api/sessions",
+    "GET /api/sessions",
+    "GET /api/sessions",
+    "GET /api/sessions",
+    "GET /api/sessions",
+    "GET /api/sessions",
+    "GET /api/sessions/719ae0bdd44047a3948c019988651bd5/events?snapshot=1",
+    "GET /api/commands?session_id=719ae0bdd44047a3948c019988651bd5",
+    "GET /api/sessions/719ae0bdd44047a3948c019988651bd5/events",
+    "GET /api/sessions/3e220a6986d442a09ae2ecb9771cac39/history/events?from=0",
+    "GET /api/commands?session_id=3e220a6986d442a09ae2ecb9771cac39"
+  ]
+}

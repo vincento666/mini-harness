@@ -1,0 +1,634 @@
+{
+  "port": 38665,
+  "child_sleep_seconds": 20,
+  "branch": "8c7f9f3f95256f401eba2fe5f2915f7b42c8bed3",
+  "health": {
+    "protocol": 1,
+    "sessions": 0,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "create_status": 201,
+  "root_id": "d46e3d5aaa9948b2833a1856629fdfec",
+  "post_message_status": 202,
+  "child_id": "2d850f1bbfec491ca06d22168b597dd0",
+  "discovery_timeline": [
+    {
+      "ms": 20.4,
+      "turns": 0,
+      "last_seq": -1,
+      "status": "running",
+      "created_at": "2026-12-19T15:11:30.734848+00:00"
+    },
+    {
+      "ms": 53.8,
+      "turns": 1,
+      "last_seq": 6,
+      "status": "running",
+      "created_at": "2026-12-19T15:11:30.739164+00:00"
+    }
+  ],
+  "running_view": {
+    "status": 200,
+    "body": {
+      "session_id": "2d850f1bbfec491ca06d22168b597dd0",
+      "title": "慢任务",
+      "status": "running",
+      "workspace": "/tmp/uat-run/state/ws",
+      "created_at": "2026-12-19T15:11:30.739164+00:00",
+      "last_seq": 6,
+      "turns": 1,
+      "parent_session_id": "d46e3d5aaa9948b2833a1856629fdfec",
+      "depth": 1
+    }
+  },
+  "running_keys": [
+    "created_at",
+    "depth",
+    "last_seq",
+    "parent_session_id",
+    "session_id",
+    "status",
+    "title",
+    "turns",
+    "workspace"
+  ],
+  "parent_status_while_child_running": "running",
+  "history_events_on_running_child": 404,
+  "projection_on_running_child": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "SESSION_NOT_FOUND",
+        "detail": "没有会话 2d850f1bbfec491ca06d22168b597dd0"
+      }
+    }
+  },
+  "unknown_events": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "SESSION_NOT_FOUND",
+        "detail": "没有会话 00000000000000000000000000000000"
+      }
+    }
+  },
+  "turn_starts_in_child_log_now": 1,
+  "double_connect": [
+    {
+      "status": 200,
+      "first_frame": [
+        "id: 1",
+        "event: turn/start",
+        "data: {\"schema_version\": 2, \"type\": \"turn/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 1, \"ts\": \"2026-12-19T15:11:30.739494+00:00\", \"payload\": {\"turn_id\": \"s1\", \"sandbox\": \"workspace-write\", \"approval\": \"auto\"}}"
+      ]
+    },
+    {
+      "status": 200,
+      "first_frame": [
+        "id: 1",
+        "event: turn/start",
+        "data: {\"schema_version\": 2, \"type\": \"turn/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 1, \"ts\": \"2026-12-19T15:11:30.739494+00:00\", \"payload\": {\"turn_id\": \"s1\", \"sandbox\": \"workspace-write\", \"approval\": \"auto\"}}"
+      ]
+    }
+  ],
+  "log_bytes_unchanged_by_queries": {
+    "before": "14eebba8076a1e42e7fcadfb9e6452f54e015b9afd23e2d491c8adea0dbf1b11",
+    "after": "14eebba8076a1e42e7fcadfb9e6452f54e015b9afd23e2d491c8adea0dbf1b11",
+    "before_size": 6670,
+    "after_size": 6670,
+    "equal": true
+  },
+  "child_stream_A_from0_status": null,
+  "child_stream_B_snapshot_status": null,
+  "child_stream_A_from0": {
+    "status": 200,
+    "duration_s": 20.002,
+    "frames": [
+      {
+        "id": "0",
+        "event": "session/start",
+        "data": "{\"schema_version\": 2, \"type\": \"session/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 0, \"ts\": \"2026-12-19T15:11:30.739164+00:00\", \"payload\": {\"entry\": \"subagent\", \"workspace\": \"/tmp/uat-run/state/ws\", \"provider\": \"mock\", \"max_steps\": 8, \"append_system_prompt\": \"\", \"goal_policy\": \"v3\", \"prompt\": \"慢任务\", \"sandbox\": \"workspace-write\", \"approval\": \"auto\", \"os_write_deny\": false, \"network_access\": true, \"components\": [{\"id\": \"provider/mock\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"approval/unavailable\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"tool/default\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"context/default\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"compaction/default\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"failure/default\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"memory/file\", \"version\": \"1.0.0\", \"config_hash\": \"715a86e7d038\"}, {\"id\": \"skill/filesystem\", \"version\": \"1.0.0\", \"config_hash\": \"946dd7807fa7\"}, {\"id\": \"subagent/inherit\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"runner/posix\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}], \"reasoning_effort\": \"high\", \"window\": 128000, \"reserve\": 8192, \"compaction_threshold_ratio\": 0.8, \"compaction_headroom_tokens\": 65536, \"compaction_retain_ratio\": 0.16, \"compaction_retain_tokens\": 0, \"tools\": [\"read\", \"write\", \"edit\", \"glob\", \"grep\", \"bash\", \"subagent\", \"skill\", \"exit_plan_mode\", \"todo\", \"get_todos\", \"get_goal\", \"create_goal\", \"update_goal\", \"memory\", \"memory_write_topic\"], \"capabilities\": [], \"project_root\": \"/tmp/uat-run/state/ws\", \"platform\": {\"os\": \"posix\", \"shell\": \"/bin/sh -c\"}, \"parent_session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"depth\": 1, \"delegated\": true, \"parent_tool_call_id\": \"c1\"}}",
+        "t": 0.0
+      },
+      {
+        "id": "1",
+        "event": "turn/start",
+        "data": "{\"schema_version\": 2, \"type\": \"turn/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 1, \"ts\": \"2026-12-19T15:11:30.739494+00:00\", \"payload\": {\"turn_id\": \"s1\", \"sandbox\": \"workspace-write\", \"approval\": \"auto\"}}",
+        "t": 0.0
+      },
+      {
+        "id": "2",
+        "event": "step/start",
+        "data": "{\"schema_version\": 2, \"type\": \"step/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 2, \"ts\": \"2026-12-19T15:11:30.742701+00:00\", \"payload\": {\"step_id\": \"t1\"}}",
+        "t": 0.0
+      },
+      {
+        "id": "3",
+        "event": "context/assembled",
+        "data": "{\"schema_version\": 2, \"type\": \"context/assembled\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 3, \"ts\": \"2026-12-19T15:11:30.748478+00:00\", \"payload\": {\"step_id\": \"t1\", \"messages\": [{\"role\": \"system\", \"content\": \"你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\\n\\n可用工具：\\nread\\nwrite\\nedit\\nglob\\ngrep\\nbash\\nsubagent\\nskill\\nexit_plan_mode\\ntodo\\nget_todos\\nget_goal\\ncreate_goal\\nupdate_goal\\nmemory\\nmemory_write_topic\\n\\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\\n\\n你是被委派的子代理：权限范围在启动时已固定，不能在本会话里放宽——需要审批的操作会被自动拒绝。这个任务需要超出该范围的访问时，不要重试被拒绝的操作；把这个限制写进你的回复，让发起委派的代理去处理。\\n\\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"user\", \"content\": \"慢任务\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}], \"header_fingerprint\": \"cdb8e43c5e00c92748bc259c294113274cb6977fed15b3f871a7ca928d044923\"}}",
+        "t": 0.0
+      },
+      {
+        "id": "4",
+        "event": "model/request",
+        "data": "{\"schema_version\": 2, \"type\": \"model/request\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 4, \"ts\": \"2026-12-19T15:11:30.748789+00:00\", \"payload\": {\"step_id\": \"t1\", \"tools\": [\"read\", \"write\", \"edit\", \"glob\", \"grep\", \"bash\", \"subagent\", \"skill\", \"exit_plan_mode\", \"todo\", \"get_todos\", \"get_goal\", \"create_goal\", \"update_goal\", \"memory\", \"memory_write_topic\"], \"provider\": \"mock\", \"model\": null, \"base_url\": null, \"api_key_env\": null, \"window\": 128000, \"reserve\": 8192, \"fixture\": \"/tmp/uat-run/state/slow-child.json\"}}",
+        "t": 0.0
+      },
+      {
+        "id": "5",
+        "event": "model/response",
+        "data": "{\"schema_version\": 2, \"type\": \"model/response\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 5, \"ts\": \"2026-12-19T15:11:30.752357+00:00\", \"payload\": {\"step_id\": \"t1\", \"content\": \"先跑一条慢命令\", \"blocks\": [{\"type\": \"text\", \"text\": \"先跑一条慢命令\"}, {\"type\": \"tool-call\", \"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}], \"tool_calls\": [{\"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}], \"usage\": {\"input_tokens\": 0, \"cache_read_tokens\": 0, \"cache_write_tokens\": 0, \"output_tokens\": 0, \"reasoning_tokens\": 0, \"cost_usd\": null}, \"finish_reason\": \"tool_calls\", \"streamed\": false, \"first_token_ms\": null}}",
+        "t": 0.0
+      },
+      {
+        "id": "6",
+        "event": "tool/call",
+        "data": "{\"schema_version\": 2, \"type\": \"tool/call\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 6, \"ts\": \"2026-12-19T15:11:30.753113+00:00\", \"payload\": {\"step_id\": \"t1\", \"tool_call_id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}}",
+        "t": 0.0
+      },
+      {
+        "comment": ": keepalive",
+        "t": 15.001
+      },
+      {
+        "id": "7",
+        "event": "tool/result",
+        "data": "{\"schema_version\": 2, \"type\": \"tool/result\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 7, \"ts\": \"2026-12-19T15:11:50.770648+00:00\", \"payload\": {\"step_id\": \"t1\", \"tool_call_id\": \"c2\", \"outcome\": \"OK\", \"content\": \"退出码 0\\n\"}}",
+        "t": 20.002
+      },
+      {
+        "id": "8",
+        "event": "step/end",
+        "data": "{\"schema_version\": 2, \"type\": \"step/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 8, \"ts\": \"2026-12-19T15:11:50.771515+00:00\", \"payload\": {\"step_id\": \"t1\", \"stop_reason\": \"TOOL_CALLS\"}}",
+        "t": 20.002
+      },
+      {
+        "id": "9",
+        "event": "step/start",
+        "data": "{\"schema_version\": 2, \"type\": \"step/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 9, \"ts\": \"2026-12-19T15:11:50.775400+00:00\", \"payload\": {\"step_id\": \"t2\"}}",
+        "t": 20.002
+      },
+      {
+        "id": "10",
+        "event": "context/assembled",
+        "data": "{\"schema_version\": 2, \"type\": \"context/assembled\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 10, \"ts\": \"2026-12-19T15:11:50.782379+00:00\", \"payload\": {\"step_id\": \"t2\", \"messages\": [{\"role\": \"system\", \"content\": \"你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\\n\\n可用工具：\\nread\\nwrite\\nedit\\nglob\\ngrep\\nbash\\nsubagent\\nskill\\nexit_plan_mode\\ntodo\\nget_todos\\nget_goal\\ncreate_goal\\nupdate_goal\\nmemory\\nmemory_write_topic\\n\\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\\n\\n你是被委派的子代理：权限范围在启动时已固定，不能在本会话里放宽——需要审批的操作会被自动拒绝。这个任务需要超出该范围的访问时，不要重试被拒绝的操作；把这个限制写进你的回复，让发起委派的代理去处理。\\n\\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"user\", \"content\": \"慢任务\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"assistant\", \"content\": \"先跑一条慢命令\", \"tool_call_id\": null, \"tool_calls\": [{\"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}], \"blocks\": [{\"type\": \"text\", \"text\": \"先跑一条慢命令\"}, {\"type\": \"tool-call\", \"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}]}, {\"role\": \"tool\", \"content\": \"退出码 0\\n\", \"tool_call_id\": \"c2\", \"tool_calls\": [], \"blocks\": []}], \"header_fingerprint\": \"cdb8e43c5e00c92748bc259c294113274cb6977fed15b3f871a7ca928d044923\"}}",
+        "t": 20.002
+      },
+      {
+        "id": "11",
+        "event": "model/request",
+        "data": "{\"schema_version\": 2, \"type\": \"model/request\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 11, \"ts\": \"2026-12-19T15:11:50.782729+00:00\", \"payload\": {\"step_id\": \"t2\", \"tools\": [\"read\", \"write\", \"edit\", \"glob\", \"grep\", \"bash\", \"subagent\", \"skill\", \"exit_plan_mode\", \"todo\", \"get_todos\", \"get_goal\", \"create_goal\", \"update_goal\", \"memory\", \"memory_write_topic\"], \"provider\": \"mock\", \"model\": null, \"base_url\": null, \"api_key_env\": null, \"window\": 128000, \"reserve\": 8192, \"fixture\": \"/tmp/uat-run/state/slow-child.json\"}}",
+        "t": 20.002
+      },
+      {
+        "id": "12",
+        "event": "model/response",
+        "data": "{\"schema_version\": 2, \"type\": \"model/response\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 12, \"ts\": \"2026-12-19T15:11:50.786308+00:00\", \"payload\": {\"step_id\": \"t2\", \"content\": \"子会话的答案\", \"blocks\": [{\"type\": \"text\", \"text\": \"子会话的答案\"}], \"tool_calls\": [], \"usage\": {\"input_tokens\": 0, \"cache_read_tokens\": 0, \"cache_write_tokens\": 0, \"output_tokens\": 0, \"reasoning_tokens\": 0, \"cost_usd\": null}, \"finish_reason\": \"stop\", \"streamed\": false, \"first_token_ms\": null}}",
+        "t": 20.002
+      },
+      {
+        "id": "13",
+        "event": "step/end",
+        "data": "{\"schema_version\": 2, \"type\": \"step/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 13, \"ts\": \"2026-12-19T15:11:50.787061+00:00\", \"payload\": {\"step_id\": \"t2\", \"stop_reason\": \"MODEL_COMPLETED\"}}",
+        "t": 20.002
+      },
+      {
+        "id": "14",
+        "event": "turn/end",
+        "data": "{\"schema_version\": 2, \"type\": \"turn/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 14, \"ts\": \"2026-12-19T15:11:50.787357+00:00\", \"payload\": {\"turn_id\": \"s1\", \"stop_reason\": \"MODEL_COMPLETED\", \"steps\": 2, \"tool_calls\": 1}}",
+        "t": 20.002
+      },
+      {
+        "id": "15",
+        "event": "session/end",
+        "data": "{\"schema_version\": 2, \"type\": \"session/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 15, \"ts\": \"2026-12-19T15:11:50.787994+00:00\", \"payload\": {\"stop_reason\": \"MODEL_COMPLETED\", \"steps\": 2}}",
+        "t": 20.002
+      },
+      {
+        "event": "stream/end",
+        "data": "{\"reason\": \"session_ended\"}",
+        "t": 20.002
+      }
+    ]
+  },
+  "child_stream_B_snapshot": {
+    "status": 200,
+    "duration_s": 20.007,
+    "frames": [
+      {
+        "event": "snapshot",
+        "data": "{\"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"status\": \"running\", \"last_seq\": 6, \"messages\": [{\"role\": \"system\", \"content\": \"你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\\n\\n可用工具：\\nread\\nwrite\\nedit\\nglob\\ngrep\\nbash\\nsubagent\\nskill\\nexit_plan_mode\\ntodo\\nget_todos\\nget_goal\\ncreate_goal\\nupdate_goal\\nmemory\\nmemory_write_topic\\n\\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\\n\\n你是被委派的子代理：权限范围在启动时已固定，不能在本会话里放宽——需要审批的操作会被自动拒绝。这个任务需要超出该范围的访问时，不要重试被拒绝的操作；把这个限制写进你的回复，让发起委派的代理去处理。\\n\\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"user\", \"content\": \"慢任务\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"assistant\", \"content\": \"先跑一条慢命令\", \"tool_call_id\": null, \"tool_calls\": [{\"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}], \"blocks\": [{\"type\": \"text\", \"text\": \"先跑一条慢命令\"}, {\"type\": \"tool-call\", \"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}]}, {\"role\": \"tool\", \"content\": \"TOOL_OUTCOME_UNKNOWN\", \"tool_call_id\": \"c2\", \"tool_calls\": [], \"blocks\": []}]}",
+        "t": 0.0
+      },
+      {
+        "comment": ": keepalive",
+        "t": 15.002
+      },
+      {
+        "id": "7",
+        "event": "tool/result",
+        "data": "{\"schema_version\": 2, \"type\": \"tool/result\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 7, \"ts\": \"2026-12-19T15:11:50.770648+00:00\", \"payload\": {\"step_id\": \"t1\", \"tool_call_id\": \"c2\", \"outcome\": \"OK\", \"content\": \"退出码 0\\n\"}}",
+        "t": 20.007
+      },
+      {
+        "id": "8",
+        "event": "step/end",
+        "data": "{\"schema_version\": 2, \"type\": \"step/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 8, \"ts\": \"2026-12-19T15:11:50.771515+00:00\", \"payload\": {\"step_id\": \"t1\", \"stop_reason\": \"TOOL_CALLS\"}}",
+        "t": 20.007
+      },
+      {
+        "id": "9",
+        "event": "step/start",
+        "data": "{\"schema_version\": 2, \"type\": \"step/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 9, \"ts\": \"2026-12-19T15:11:50.775400+00:00\", \"payload\": {\"step_id\": \"t2\"}}",
+        "t": 20.007
+      },
+      {
+        "id": "10",
+        "event": "context/assembled",
+        "data": "{\"schema_version\": 2, \"type\": \"context/assembled\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 10, \"ts\": \"2026-12-19T15:11:50.782379+00:00\", \"payload\": {\"step_id\": \"t2\", \"messages\": [{\"role\": \"system\", \"content\": \"你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\\n\\n可用工具：\\nread\\nwrite\\nedit\\nglob\\ngrep\\nbash\\nsubagent\\nskill\\nexit_plan_mode\\ntodo\\nget_todos\\nget_goal\\ncreate_goal\\nupdate_goal\\nmemory\\nmemory_write_topic\\n\\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\\n\\n你是被委派的子代理：权限范围在启动时已固定，不能在本会话里放宽——需要审批的操作会被自动拒绝。这个任务需要超出该范围的访问时，不要重试被拒绝的操作；把这个限制写进你的回复，让发起委派的代理去处理。\\n\\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"user\", \"content\": \"慢任务\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"assistant\", \"content\": \"先跑一条慢命令\", \"tool_call_id\": null, \"tool_calls\": [{\"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}], \"blocks\": [{\"type\": \"text\", \"text\": \"先跑一条慢命令\"}, {\"type\": \"tool-call\", \"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}]}, {\"role\": \"tool\", \"content\": \"退出码 0\\n\", \"tool_call_id\": \"c2\", \"tool_calls\": [], \"blocks\": []}], \"header_fingerprint\": \"cdb8e43c5e00c92748bc259c294113274cb6977fed15b3f871a7ca928d044923\"}}",
+        "t": 20.007
+      },
+      {
+        "id": "11",
+        "event": "model/request",
+        "data": "{\"schema_version\": 2, \"type\": \"model/request\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 11, \"ts\": \"2026-12-19T15:11:50.782729+00:00\", \"payload\": {\"step_id\": \"t2\", \"tools\": [\"read\", \"write\", \"edit\", \"glob\", \"grep\", \"bash\", \"subagent\", \"skill\", \"exit_plan_mode\", \"todo\", \"get_todos\", \"get_goal\", \"create_goal\", \"update_goal\", \"memory\", \"memory_write_topic\"], \"provider\": \"mock\", \"model\": null, \"base_url\": null, \"api_key_env\": null, \"window\": 128000, \"reserve\": 8192, \"fixture\": \"/tmp/uat-run/state/slow-child.json\"}}",
+        "t": 20.007
+      },
+      {
+        "id": "12",
+        "event": "model/response",
+        "data": "{\"schema_version\": 2, \"type\": \"model/response\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 12, \"ts\": \"2026-12-19T15:11:50.786308+00:00\", \"payload\": {\"step_id\": \"t2\", \"content\": \"子会话的答案\", \"blocks\": [{\"type\": \"text\", \"text\": \"子会话的答案\"}], \"tool_calls\": [], \"usage\": {\"input_tokens\": 0, \"cache_read_tokens\": 0, \"cache_write_tokens\": 0, \"output_tokens\": 0, \"reasoning_tokens\": 0, \"cost_usd\": null}, \"finish_reason\": \"stop\", \"streamed\": false, \"first_token_ms\": null}}",
+        "t": 20.007
+      },
+      {
+        "id": "13",
+        "event": "step/end",
+        "data": "{\"schema_version\": 2, \"type\": \"step/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 13, \"ts\": \"2026-12-19T15:11:50.787061+00:00\", \"payload\": {\"step_id\": \"t2\", \"stop_reason\": \"MODEL_COMPLETED\"}}",
+        "t": 20.007
+      },
+      {
+        "id": "14",
+        "event": "turn/end",
+        "data": "{\"schema_version\": 2, \"type\": \"turn/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 14, \"ts\": \"2026-12-19T15:11:50.787357+00:00\", \"payload\": {\"turn_id\": \"s1\", \"stop_reason\": \"MODEL_COMPLETED\", \"steps\": 2, \"tool_calls\": 1}}",
+        "t": 20.007
+      },
+      {
+        "id": "15",
+        "event": "session/end",
+        "data": "{\"schema_version\": 2, \"type\": \"session/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 15, \"ts\": \"2026-12-19T15:11:50.787994+00:00\", \"payload\": {\"stop_reason\": \"MODEL_COMPLETED\", \"steps\": 2}}",
+        "t": 20.007
+      },
+      {
+        "event": "stream/end",
+        "data": "{\"reason\": \"session_ended\"}",
+        "t": 20.007
+      }
+    ]
+  },
+  "t_after_stream_end_ms": 20079.4,
+  "ended_view": {
+    "status": 200,
+    "body": {
+      "session_id": "2d850f1bbfec491ca06d22168b597dd0",
+      "title": "慢任务",
+      "status": "ended",
+      "workspace": "/tmp/uat-run/state/ws",
+      "created_at": "2026-12-19T15:11:30.739164+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": "d46e3d5aaa9948b2833a1856629fdfec",
+      "depth": 1
+    }
+  },
+  "events_after_end": {
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "SESSION_NOT_FOUND",
+        "detail": "没有会话 2d850f1bbfec491ca06d22168b597dd0"
+      }
+    }
+  },
+  "t_events_404_ms": 20092.5,
+  "history_after_end_status": 200,
+  "history_frames": [
+    {
+      "id": "0",
+      "event": "session/start",
+      "data": "{\"schema_version\": 2, \"type\": \"session/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 0, \"ts\": \"2026-12-19T15:11:30.739164+00:00\", \"payload\": {\"entry\": \"subagent\", \"workspace\": \"/tmp/uat-run/state/ws\", \"provider\": \"mock\", \"max_steps\": 8, \"append_system_prompt\": \"\", \"goal_policy\": \"v3\", \"prompt\": \"慢任务\", \"sandbox\": \"workspace-write\", \"approval\": \"auto\", \"os_write_deny\": false, \"network_access\": true, \"components\": [{\"id\": \"provider/mock\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"approval/unavailable\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"tool/default\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"context/default\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"compaction/default\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"failure/default\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"memory/file\", \"version\": \"1.0.0\", \"config_hash\": \"715a86e7d038\"}, {\"id\": \"skill/filesystem\", \"version\": \"1.0.0\", \"config_hash\": \"946dd7807fa7\"}, {\"id\": \"subagent/inherit\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}, {\"id\": \"runner/posix\", \"version\": \"1.0.0\", \"config_hash\": \"44136fa355b3\"}], \"reasoning_effort\": \"high\", \"window\": 128000, \"reserve\": 8192, \"compaction_threshold_ratio\": 0.8, \"compaction_headroom_tokens\": 65536, \"compaction_retain_ratio\": 0.16, \"compaction_retain_tokens\": 0, \"tools\": [\"read\", \"write\", \"edit\", \"glob\", \"grep\", \"bash\", \"subagent\", \"skill\", \"exit_plan_mode\", \"todo\", \"get_todos\", \"get_goal\", \"create_goal\", \"update_goal\", \"memory\", \"memory_write_topic\"], \"capabilities\": [], \"project_root\": \"/tmp/uat-run/state/ws\", \"platform\": {\"os\": \"posix\", \"shell\": \"/bin/sh -c\"}, \"parent_session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"depth\": 1, \"delegated\": true, \"parent_tool_call_id\": \"c1\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "1",
+      "event": "turn/start",
+      "data": "{\"schema_version\": 2, \"type\": \"turn/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 1, \"ts\": \"2026-12-19T15:11:30.739494+00:00\", \"payload\": {\"turn_id\": \"s1\", \"sandbox\": \"workspace-write\", \"approval\": \"auto\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "2",
+      "event": "step/start",
+      "data": "{\"schema_version\": 2, \"type\": \"step/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 2, \"ts\": \"2026-12-19T15:11:30.742701+00:00\", \"payload\": {\"step_id\": \"t1\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "3",
+      "event": "context/assembled",
+      "data": "{\"schema_version\": 2, \"type\": \"context/assembled\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 3, \"ts\": \"2026-12-19T15:11:30.748478+00:00\", \"payload\": {\"step_id\": \"t1\", \"messages\": [{\"role\": \"system\", \"content\": \"你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\\n\\n可用工具：\\nread\\nwrite\\nedit\\nglob\\ngrep\\nbash\\nsubagent\\nskill\\nexit_plan_mode\\ntodo\\nget_todos\\nget_goal\\ncreate_goal\\nupdate_goal\\nmemory\\nmemory_write_topic\\n\\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\\n\\n你是被委派的子代理：权限范围在启动时已固定，不能在本会话里放宽——需要审批的操作会被自动拒绝。这个任务需要超出该范围的访问时，不要重试被拒绝的操作；把这个限制写进你的回复，让发起委派的代理去处理。\\n\\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"user\", \"content\": \"慢任务\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}], \"header_fingerprint\": \"cdb8e43c5e00c92748bc259c294113274cb6977fed15b3f871a7ca928d044923\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "4",
+      "event": "model/request",
+      "data": "{\"schema_version\": 2, \"type\": \"model/request\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 4, \"ts\": \"2026-12-19T15:11:30.748789+00:00\", \"payload\": {\"step_id\": \"t1\", \"tools\": [\"read\", \"write\", \"edit\", \"glob\", \"grep\", \"bash\", \"subagent\", \"skill\", \"exit_plan_mode\", \"todo\", \"get_todos\", \"get_goal\", \"create_goal\", \"update_goal\", \"memory\", \"memory_write_topic\"], \"provider\": \"mock\", \"model\": null, \"base_url\": null, \"api_key_env\": null, \"window\": 128000, \"reserve\": 8192, \"fixture\": \"/tmp/uat-run/state/slow-child.json\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "5",
+      "event": "model/response",
+      "data": "{\"schema_version\": 2, \"type\": \"model/response\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 5, \"ts\": \"2026-12-19T15:11:30.752357+00:00\", \"payload\": {\"step_id\": \"t1\", \"content\": \"先跑一条慢命令\", \"blocks\": [{\"type\": \"text\", \"text\": \"先跑一条慢命令\"}, {\"type\": \"tool-call\", \"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}], \"tool_calls\": [{\"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}], \"usage\": {\"input_tokens\": 0, \"cache_read_tokens\": 0, \"cache_write_tokens\": 0, \"output_tokens\": 0, \"reasoning_tokens\": 0, \"cost_usd\": null}, \"finish_reason\": \"tool_calls\", \"streamed\": false, \"first_token_ms\": null}}",
+      "t": 0.001
+    },
+    {
+      "id": "6",
+      "event": "tool/call",
+      "data": "{\"schema_version\": 2, \"type\": \"tool/call\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 6, \"ts\": \"2026-12-19T15:11:30.753113+00:00\", \"payload\": {\"step_id\": \"t1\", \"tool_call_id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}}",
+      "t": 0.001
+    },
+    {
+      "id": "7",
+      "event": "tool/result",
+      "data": "{\"schema_version\": 2, \"type\": \"tool/result\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 7, \"ts\": \"2026-12-19T15:11:50.770648+00:00\", \"payload\": {\"step_id\": \"t1\", \"tool_call_id\": \"c2\", \"outcome\": \"OK\", \"content\": \"退出码 0\\n\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "8",
+      "event": "step/end",
+      "data": "{\"schema_version\": 2, \"type\": \"step/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 8, \"ts\": \"2026-12-19T15:11:50.771515+00:00\", \"payload\": {\"step_id\": \"t1\", \"stop_reason\": \"TOOL_CALLS\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "9",
+      "event": "step/start",
+      "data": "{\"schema_version\": 2, \"type\": \"step/start\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 9, \"ts\": \"2026-12-19T15:11:50.775400+00:00\", \"payload\": {\"step_id\": \"t2\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "10",
+      "event": "context/assembled",
+      "data": "{\"schema_version\": 2, \"type\": \"context/assembled\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 10, \"ts\": \"2026-12-19T15:11:50.782379+00:00\", \"payload\": {\"step_id\": \"t2\", \"messages\": [{\"role\": \"system\", \"content\": \"你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\\n\\n可用工具：\\nread\\nwrite\\nedit\\nglob\\ngrep\\nbash\\nsubagent\\nskill\\nexit_plan_mode\\ntodo\\nget_todos\\nget_goal\\ncreate_goal\\nupdate_goal\\nmemory\\nmemory_write_topic\\n\\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\\n\\n你是被委派的子代理：权限范围在启动时已固定，不能在本会话里放宽——需要审批的操作会被自动拒绝。这个任务需要超出该范围的访问时，不要重试被拒绝的操作；把这个限制写进你的回复，让发起委派的代理去处理。\\n\\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"user\", \"content\": \"慢任务\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"assistant\", \"content\": \"先跑一条慢命令\", \"tool_call_id\": null, \"tool_calls\": [{\"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}], \"blocks\": [{\"type\": \"text\", \"text\": \"先跑一条慢命令\"}, {\"type\": \"tool-call\", \"id\": \"c2\", \"name\": \"bash\", \"arguments\": {\"command\": \"sleep 20\", \"timeout_seconds\": 40}}]}, {\"role\": \"tool\", \"content\": \"退出码 0\\n\", \"tool_call_id\": \"c2\", \"tool_calls\": [], \"blocks\": []}], \"header_fingerprint\": \"cdb8e43c5e00c92748bc259c294113274cb6977fed15b3f871a7ca928d044923\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "11",
+      "event": "model/request",
+      "data": "{\"schema_version\": 2, \"type\": \"model/request\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 11, \"ts\": \"2026-12-19T15:11:50.782729+00:00\", \"payload\": {\"step_id\": \"t2\", \"tools\": [\"read\", \"write\", \"edit\", \"glob\", \"grep\", \"bash\", \"subagent\", \"skill\", \"exit_plan_mode\", \"todo\", \"get_todos\", \"get_goal\", \"create_goal\", \"update_goal\", \"memory\", \"memory_write_topic\"], \"provider\": \"mock\", \"model\": null, \"base_url\": null, \"api_key_env\": null, \"window\": 128000, \"reserve\": 8192, \"fixture\": \"/tmp/uat-run/state/slow-child.json\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "12",
+      "event": "model/response",
+      "data": "{\"schema_version\": 2, \"type\": \"model/response\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 12, \"ts\": \"2026-12-19T15:11:50.786308+00:00\", \"payload\": {\"step_id\": \"t2\", \"content\": \"子会话的答案\", \"blocks\": [{\"type\": \"text\", \"text\": \"子会话的答案\"}], \"tool_calls\": [], \"usage\": {\"input_tokens\": 0, \"cache_read_tokens\": 0, \"cache_write_tokens\": 0, \"output_tokens\": 0, \"reasoning_tokens\": 0, \"cost_usd\": null}, \"finish_reason\": \"stop\", \"streamed\": false, \"first_token_ms\": null}}",
+      "t": 0.001
+    },
+    {
+      "id": "13",
+      "event": "step/end",
+      "data": "{\"schema_version\": 2, \"type\": \"step/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 13, \"ts\": \"2026-12-19T15:11:50.787061+00:00\", \"payload\": {\"step_id\": \"t2\", \"stop_reason\": \"MODEL_COMPLETED\"}}",
+      "t": 0.001
+    },
+    {
+      "id": "14",
+      "event": "turn/end",
+      "data": "{\"schema_version\": 2, \"type\": \"turn/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 14, \"ts\": \"2026-12-19T15:11:50.787357+00:00\", \"payload\": {\"turn_id\": \"s1\", \"stop_reason\": \"MODEL_COMPLETED\", \"steps\": 2, \"tool_calls\": 1}}",
+      "t": 0.001
+    },
+    {
+      "id": "15",
+      "event": "session/end",
+      "data": "{\"schema_version\": 2, \"type\": \"session/end\", \"session_id\": \"2d850f1bbfec491ca06d22168b597dd0\", \"seq\": 15, \"ts\": \"2026-12-19T15:11:50.787994+00:00\", \"payload\": {\"stop_reason\": \"MODEL_COMPLETED\", \"steps\": 2}}",
+      "t": 0.001
+    },
+    {
+      "event": "stream/end",
+      "data": "{\"reason\": \"history_complete\"}",
+      "t": 0.001
+    }
+  ],
+  "child_log_records": 16,
+  "child_log_types": [
+    "session/start",
+    "turn/start",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "tool/call",
+    "tool/result",
+    "step/end",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "step/end",
+    "turn/end",
+    "session/end"
+  ],
+  "child_log_turn_starts": 1,
+  "listing_after_end": [
+    {
+      "session_id": "2d850f1bbfec491ca06d22168b597dd0",
+      "title": "慢任务",
+      "status": "ended",
+      "workspace": "/tmp/uat-run/state/ws",
+      "created_at": "2026-12-19T15:11:30.739164+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": "d46e3d5aaa9948b2833a1856629fdfec",
+      "depth": 1
+    }
+  ],
+  "listing_duplicate_child_ids": 1,
+  "child_log_sha_after_end": "f98308aca212b2700cd150d6861b9bdf4b872fe26131b79f67d382aaa2e155e6",
+  "parent_stream_status": 200,
+  "parent_stream_error": null,
+  "parent_frames": [
+    {
+      "id": "1",
+      "event": "turn/start",
+      "data": "{\"schema_version\": 2, \"type\": \"turn/start\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 1, \"ts\": \"2026-12-19T15:11:30.715014+00:00\", \"payload\": {\"turn_id\": \"s1\", \"sandbox\": \"workspace-write\", \"approval\": \"auto\"}}",
+      "t": 0.316
+    },
+    {
+      "id": "2",
+      "event": "user/message",
+      "data": "{\"schema_version\": 2, \"type\": \"user/message\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 2, \"ts\": \"2026-12-19T15:11:30.716230+00:00\", \"payload\": {\"turn_id\": \"s1\", \"content\": \"任务\", \"source\": {\"kind\": \"user\"}}}",
+      "t": 0.316
+    },
+    {
+      "id": "3",
+      "event": "step/start",
+      "data": "{\"schema_version\": 2, \"type\": \"step/start\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 3, \"ts\": \"2026-12-19T15:11:30.720755+00:00\", \"payload\": {\"step_id\": \"t1\"}}",
+      "t": 0.316
+    },
+    {
+      "id": "4",
+      "event": "context/assembled",
+      "data": "{\"schema_version\": 2, \"type\": \"context/assembled\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 4, \"ts\": \"2026-12-19T15:11:30.727163+00:00\", \"payload\": {\"step_id\": \"t1\", \"messages\": [{\"role\": \"system\", \"content\": \"你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\\n\\n可用工具：\\nread\\nwrite\\nedit\\nglob\\ngrep\\nbash\\nsubagent\\nskill\\nexit_plan_mode\\npresent\\nask_user\\ntodo\\nget_todos\\nget_goal\\ncreate_goal\\nupdate_goal\\nmemory\\nmemory_write_topic\\n\\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\\n\\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"user\", \"content\": \"任务\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}], \"header_fingerprint\": \"8e2e83f0d3ecff1064fe7bcaf68742ac7fb233e6bf00fc6c168b21933943adae\"}}",
+      "t": 0.316
+    },
+    {
+      "id": "5",
+      "event": "model/request",
+      "data": "{\"schema_version\": 2, \"type\": \"model/request\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 5, \"ts\": \"2026-12-19T15:11:30.727509+00:00\", \"payload\": {\"step_id\": \"t1\", \"tools\": [\"read\", \"write\", \"edit\", \"glob\", \"grep\", \"bash\", \"subagent\", \"skill\", \"exit_plan_mode\", \"present\", \"ask_user\", \"todo\", \"get_todos\", \"get_goal\", \"create_goal\", \"update_goal\", \"memory\", \"memory_write_topic\"], \"provider\": \"mock\", \"model\": null, \"base_url\": null, \"api_key_env\": null, \"window\": 128000, \"reserve\": 8192, \"fixture\": \"/tmp/uat-run/state/slow-child.json\"}}",
+      "t": 0.317
+    },
+    {
+      "id": "6",
+      "event": "model/response",
+      "data": "{\"schema_version\": 2, \"type\": \"model/response\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 6, \"ts\": \"2026-12-19T15:11:30.731430+00:00\", \"payload\": {\"step_id\": \"t1\", \"content\": \"派一个子代理\", \"blocks\": [{\"type\": \"text\", \"text\": \"派一个子代理\"}, {\"type\": \"tool-call\", \"id\": \"c1\", \"name\": \"subagent\", \"arguments\": {\"task\": \"慢任务\"}}], \"tool_calls\": [{\"id\": \"c1\", \"name\": \"subagent\", \"arguments\": {\"task\": \"慢任务\"}}], \"usage\": {\"input_tokens\": 0, \"cache_read_tokens\": 0, \"cache_write_tokens\": 0, \"output_tokens\": 0, \"reasoning_tokens\": 0, \"cost_usd\": null}, \"finish_reason\": \"tool_calls\", \"streamed\": false, \"first_token_ms\": null}}",
+      "t": 0.317
+    },
+    {
+      "id": "7",
+      "event": "tool/call",
+      "data": "{\"schema_version\": 2, \"type\": \"tool/call\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 7, \"ts\": \"2026-12-19T15:11:30.732252+00:00\", \"payload\": {\"step_id\": \"t1\", \"tool_call_id\": \"c1\", \"name\": \"subagent\", \"arguments\": {\"task\": \"慢任务\"}}}",
+      "t": 0.317
+    },
+    {
+      "comment": ": keepalive",
+      "t": 15.325
+    },
+    {
+      "id": "8",
+      "event": "tool/result",
+      "data": "{\"schema_version\": 2, \"type\": \"tool/result\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 8, \"ts\": \"2026-12-19T15:11:50.790708+00:00\", \"payload\": {\"step_id\": \"t1\", \"tool_call_id\": \"c1\", \"outcome\": \"OK\", \"content\": \"子会话的答案\"}}",
+      "t": 20.391
+    },
+    {
+      "id": "9",
+      "event": "step/end",
+      "data": "{\"schema_version\": 2, \"type\": \"step/end\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 9, \"ts\": \"2026-12-19T15:11:50.791084+00:00\", \"payload\": {\"step_id\": \"t1\", \"stop_reason\": \"TOOL_CALLS\"}}",
+      "t": 20.391
+    },
+    {
+      "id": "10",
+      "event": "step/start",
+      "data": "{\"schema_version\": 2, \"type\": \"step/start\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 10, \"ts\": \"2026-12-19T15:11:50.794772+00:00\", \"payload\": {\"step_id\": \"t2\"}}",
+      "t": 20.391
+    },
+    {
+      "id": "11",
+      "event": "context/assembled",
+      "data": "{\"schema_version\": 2, \"type\": \"context/assembled\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 11, \"ts\": \"2026-12-19T15:11:50.799530+00:00\", \"payload\": {\"step_id\": \"t2\", \"messages\": [{\"role\": \"system\", \"content\": \"你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\\n\\n可用工具：\\nread\\nwrite\\nedit\\nglob\\ngrep\\nbash\\nsubagent\\nskill\\nexit_plan_mode\\npresent\\nask_user\\ntodo\\nget_todos\\nget_goal\\ncreate_goal\\nupdate_goal\\nmemory\\nmemory_write_topic\\n\\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\\n\\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"user\", \"content\": \"任务\", \"tool_call_id\": null, \"tool_calls\": [], \"blocks\": []}, {\"role\": \"assistant\", \"content\": \"派一个子代理\", \"tool_call_id\": null, \"tool_calls\": [{\"id\": \"c1\", \"name\": \"subagent\", \"arguments\": {\"task\": \"慢任务\"}}], \"blocks\": [{\"type\": \"text\", \"text\": \"派一个子代理\"}, {\"type\": \"tool-call\", \"id\": \"c1\", \"name\": \"subagent\", \"arguments\": {\"task\": \"慢任务\"}}]}, {\"role\": \"tool\", \"content\": \"子会话的答案\", \"tool_call_id\": \"c1\", \"tool_calls\": [], \"blocks\": []}], \"header_fingerprint\": \"8e2e83f0d3ecff1064fe7bcaf68742ac7fb233e6bf00fc6c168b21933943adae\"}}",
+      "t": 20.391
+    },
+    {
+      "id": "12",
+      "event": "model/request",
+      "data": "{\"schema_version\": 2, \"type\": \"model/request\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 12, \"ts\": \"2026-12-19T15:11:50.799900+00:00\", \"payload\": {\"step_id\": \"t2\", \"tools\": [\"read\", \"write\", \"edit\", \"glob\", \"grep\", \"bash\", \"subagent\", \"skill\", \"exit_plan_mode\", \"present\", \"ask_user\", \"todo\", \"get_todos\", \"get_goal\", \"create_goal\", \"update_goal\", \"memory\", \"memory_write_topic\"], \"provider\": \"mock\", \"model\": null, \"base_url\": null, \"api_key_env\": null, \"window\": 128000, \"reserve\": 8192, \"fixture\": \"/tmp/uat-run/state/slow-child.json\"}}",
+      "t": 20.391
+    },
+    {
+      "event": "model/delta",
+      "data": "{\"step_id\": \"t2\", \"index\": 0, \"text\": \"父\"}",
+      "t": 20.391
+    },
+    {
+      "event": "model/delta",
+      "data": "{\"step_id\": \"t2\", \"index\": 1, \"text\": \"结束\"}",
+      "t": 20.391
+    },
+    {
+      "id": "13",
+      "event": "assistant/chunk",
+      "data": "{\"schema_version\": 2, \"type\": \"assistant/chunk\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 13, \"ts\": \"2026-12-19T15:11:50.803385+00:00\", \"payload\": {\"type\": \"block-start\", \"step_id\": \"t2\", \"block_index\": 0, \"kind\": \"text\"}}",
+      "t": 20.391
+    },
+    {
+      "id": "14",
+      "event": "assistant/chunk",
+      "data": "{\"schema_version\": 2, \"type\": \"assistant/chunk\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 14, \"ts\": \"2026-12-19T15:11:50.803696+00:00\", \"payload\": {\"type\": \"text-delta\", \"step_id\": \"t2\", \"block_index\": 0, \"text\": \"父\"}}",
+      "t": 20.391
+    },
+    {
+      "id": "15",
+      "event": "assistant/chunk",
+      "data": "{\"schema_version\": 2, \"type\": \"assistant/chunk\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 15, \"ts\": \"2026-12-19T15:11:50.803944+00:00\", \"payload\": {\"type\": \"text-delta\", \"step_id\": \"t2\", \"block_index\": 0, \"text\": \"结束\"}}",
+      "t": 20.391
+    },
+    {
+      "id": "16",
+      "event": "assistant/chunk",
+      "data": "{\"schema_version\": 2, \"type\": \"assistant/chunk\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 16, \"ts\": \"2026-12-19T15:11:50.804195+00:00\", \"payload\": {\"type\": \"block-end\", \"step_id\": \"t2\", \"block_index\": 0}}",
+      "t": 20.391
+    },
+    {
+      "id": "17",
+      "event": "model/response",
+      "data": "{\"schema_version\": 2, \"type\": \"model/response\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 17, \"ts\": \"2026-12-19T15:11:50.804450+00:00\", \"payload\": {\"step_id\": \"t2\", \"content\": \"父结束\", \"blocks\": [{\"type\": \"text\", \"text\": \"父结束\"}], \"tool_calls\": [], \"usage\": {\"input_tokens\": 0, \"cache_read_tokens\": 0, \"cache_write_tokens\": 0, \"output_tokens\": 0, \"reasoning_tokens\": 0, \"cost_usd\": null}, \"finish_reason\": \"stop\", \"streamed\": true, \"first_token_ms\": 3.2}}",
+      "t": 20.391
+    },
+    {
+      "id": "18",
+      "event": "step/end",
+      "data": "{\"schema_version\": 2, \"type\": \"step/end\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 18, \"ts\": \"2026-12-19T15:11:50.805207+00:00\", \"payload\": {\"step_id\": \"t2\", \"stop_reason\": \"MODEL_COMPLETED\"}}",
+      "t": 20.391
+    },
+    {
+      "id": "19",
+      "event": "turn/end",
+      "data": "{\"schema_version\": 2, \"type\": \"turn/end\", \"session_id\": \"d46e3d5aaa9948b2833a1856629fdfec\", \"seq\": 19, \"ts\": \"2026-12-19T15:11:50.805542+00:00\", \"payload\": {\"turn_id\": \"s1\", \"stop_reason\": \"MODEL_COMPLETED\", \"steps\": 2, \"tool_calls\": 1}}",
+      "t": 20.391
+    },
+    {
+      "comment": ": keepalive",
+      "t": 35.403
+    },
+    {
+      "comment": ": keepalive",
+      "t": 50.414
+    }
+  ],
+  "parent_forwarded_child_records": [],
+  "parent_child_id_inside_payload": [],
+  "checks": {
+    "A1_child_live_no_delta_or_chunk_frames": true,
+    "A2_child_live_all_frames_are_durable": true,
+    "A3_child_live_id_equals_seq": true,
+    "A4_child_live_single_session_id": true,
+    "A5_child_log_has_no_chunk_record": true,
+    "B1_snapshot_first_frame_has_no_id": true,
+    "B2_snapshot_status_running": true,
+    "B3_snapshot_last_seq_matches_view": true,
+    "B4_stream_end_last_frame": true,
+    "B5_events_404_after_end": true,
+    "B6_history_reads_whole_log": true,
+    "B7_listing_ended_not_duplicated": true,
+    "C1_turns_running_equals_log": true,
+    "C2_turns_ended_equals_log": true,
+    "C3_turns_never_zeroed": true,
+    "C4_turns_grew_while_running": true,
+    "C5_created_at_stable": true,
+    "C6_nine_keys": true,
+    "D1_query_does_not_write": true,
+    "D2_history_and_projection_404_while_running": true,
+    "D3_unknown_id_404": true,
+    "E1_parent_forwards_no_child_record": true,
+    "E2_frozen_surface": true,
+    "F1_protocol_still_1_after_children": true,
+    "G1_instrument_sees_delta_on_root": true,
+    "G2_root_log_has_chunk_records": true,
+    "G3_child_log_has_no_chunk_records": true
+  },
+  "host_exit_code": null
+}
