@@ -1,12 +1,8 @@
 import { useEffect, useState } from "react";
 import type { EventRecord } from "../core/events";
+import Chevron from "./Chevron";
 
 const ALL_TYPES = "";
-
-function summaryOf(record: EventRecord): string {
-  const text = JSON.stringify(record.payload);
-  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
-}
 
 interface Props {
   records: readonly EventRecord[];
@@ -36,7 +32,7 @@ export default function EventTimeline({ records, focusSeq }: Props) {
           data-testid="event-filter"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
-          className="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-200"
+          className="rounded border border-line-strong bg-surface px-2 py-1 text-xs text-neutral-200"
         >
           <option value={ALL_TYPES}>全部</option>
           {types.map((type) => (
@@ -62,12 +58,13 @@ export default function EventTimeline({ records, focusSeq }: Props) {
             data-seq={record.seq}
             data-type={record.type}
             data-expanded={open}
-            className="rounded border border-neutral-900 bg-neutral-950/60 px-2 py-1 text-xs"
+            className="px-2 py-1 text-xs"
           >
             <button
               data-testid="event-toggle"
               type="button"
-              className="flex w-full items-center gap-2 text-left"
+              aria-expanded={open}
+              className="event-toggle flex w-full items-center gap-1.5 text-left"
               onClick={() => {
                 setExpanded((current) => {
                   const next = new Set(current);
@@ -78,13 +75,14 @@ export default function EventTimeline({ records, focusSeq }: Props) {
               }}
             >
               <span className="w-10 shrink-0 text-neutral-500">#{record.seq}</span>
-              <span className="shrink-0 text-neutral-300">{record.type}</span>
-              <span className="truncate text-neutral-600">{summaryOf(record)}</span>
+              <span className="event-type shrink-0 text-neutral-300">{record.type}</span>
+              {/* 折叠态只留这一行的身份（序号 + 类型）：payload 是展开后才看的内容。 */}
+              <Chevron open={open} testId="event-chevron" />
             </button>
             {open ? (
               <pre
                 data-testid="event-json"
-                className="mt-1 overflow-x-auto whitespace-pre-wrap text-[11px] text-neutral-400"
+                className="mt-1 whitespace-pre-wrap break-words text-11 text-neutral-400 [overflow-wrap:anywhere]"
               >
                 {JSON.stringify(record, null, 2)}
               </pre>

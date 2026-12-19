@@ -10,7 +10,15 @@ venv/
 .coverage.*
 htmlcov/
 dist/
-build/
+build/*
+# 应用图标母版与三端产物要入库（build/ 其余内容是 Python 构建产物）
+!build/icon.svg
+!build/icon-1024.png
+!build/icon.png
+!build/icon.icns
+!build/icon.ico
+!build/build-icons.py
+!build/icon-master.py
 *.egg-info/
 
 # 密钥与本地配置
@@ -34,6 +42,9 @@ repowiki/
 # agent 本地状态（记忆笔记等），不进版本库
 .workbuddy/
 
+# 会话附件（截图等运行产物），不入库
+.attachments/
+
 # 壳（shell/）
 shell/node_modules/
 shell/dist/
@@ -41,3 +52,10 @@ shell/test-results/
 shell/playwright-report/
 shell/.e2e/
 shell/.e2e-p15/
+shell/.e2e-start/
+shell/.e2e-visual/
+
+# 桌面壳（desktop/）：依赖、构建产物与打包输出
+desktop/node_modules/
+desktop/build/
+desktop/release/

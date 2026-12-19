@@ -16,7 +16,7 @@ export default function GoalSummary({ goal }: GoalSummaryProps) {
         data-testid="goal-summary-toggle"
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
-        className="flex w-full items-center gap-2 text-left text-neutral-300 hover:text-neutral-100"
+        className="flex w-full items-center gap-2 text-left text-neutral-300 hover:text-fg"
       >
         <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
         <span className="min-w-0 flex-1 truncate">{goal.objective}</span>
