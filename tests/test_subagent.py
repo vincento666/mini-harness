@@ -164,6 +164,47 @@ class _CallbackLog:
         return {session_id for _, session_id in self.events}
 
 
+async def test_a_successful_delegation_carries_a_structured_receipt(tmp_path: Path) -> None:
+    """1.3 S1：`tool/result.subagent` 是八键回执，每个值都能对回子日志。"""
+    entries = [
+        tool_call_entry("subagent", "c1", task="读 a.md 并总结"),
+        {"content": "子会话的最终答案", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    parent_path, outcome = await _run(tmp_path, entries)
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    child = read_events(_child_paths(tmp_path)[0])
+    receipt = next(
+        record.payload["subagent"]
+        for record in read_events(parent_path)
+        if record.type == "tool/result"
+    )
+    assert set(receipt) == {
+        "receipt",
+        "child_session_id",
+        "status",
+        "stop_reason",
+        "turns",
+        "steps",
+        "duration_ms",
+        "failure_code",
+    }
+    assert receipt["receipt"] == 1
+    assert receipt["child_session_id"] == _child_paths(tmp_path)[0].stem
+    assert receipt["status"] == "ok"
+    # 停止原因取子会话自己的收尾，不另造词：与子日志最后一条 `turn/end` 同值。
+    last_end = next(record for record in reversed(child) if record.type == "turn/end")
+    assert receipt["stop_reason"] == last_end.payload["stop_reason"]
+    assert receipt["turns"] == sum(1 for record in child if record.type == "turn/start")
+    assert receipt["steps"] == sum(1 for record in child if record.type == "step/start")
+    assert receipt["steps"] > 0
+    assert isinstance(receipt["duration_ms"], int)
+    assert receipt["duration_ms"] >= 0
+    assert receipt["failure_code"] is None
+
+
 async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Path) -> None:
     """派发成功即通知宿主：回调时子日志还是空的，父子字段与档位边界都取自子 settings。"""
     observed: list[dict[str, object]] = []

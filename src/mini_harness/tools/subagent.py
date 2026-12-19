@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path as FilePath
@@ -320,10 +321,11 @@ def subagent_tool_definitions(policy: SubagentPolicy | None = None) -> list[Tool
             return ToolResult(
                 "TOOL_IO_FAILED", "当前派发上下文没有会话运行时：subagent 只能在会话里调用"
             )
+        started_at = time.monotonic()
         outcome = await session.components.subagent.spawn(
             _to_request(args), session, parent_tool_call_id=context.tool_call_id
         )
-        return _to_tool_result(outcome)
+        return _to_tool_result(outcome, session.log.path, started_at)
 
     return [
         ToolDefinition(
@@ -349,21 +351,60 @@ def _to_request(args: SubagentArgs) -> SubagentRequest:
     )
 
 
-def _to_tool_result(outcome: SubagentOutcome) -> ToolResult:
+RECEIPT_VERSION = 1
+
+
+def _child_counts(child_session_id: str, parent_log_path: FilePath) -> tuple[int, int]:
+    """子日志里的轮/步数；读不出或没派发过就 `-1`（`0` 会被读成「一轮都没跑」）。"""
+    if not child_session_id:
+        return -1, -1
+    records = read_events(parent_log_path.with_name(f"{child_session_id}.jsonl"))
+    if isinstance(records, LogReadFailure):
+        return -1, -1
+    return (
+        sum(1 for record in records if record.type == "turn/start"),
+        sum(1 for record in records if record.type == "step/start"),
+    )
+
+
+def _receipt(
+    outcome: SubagentOutcome, parent_log_path: FilePath, started_at: float
+) -> dict[str, Any]:
+    """结构化回执（ADR-0074）：id、词、计数、毫秒；不含入参、文件内容与环境值。"""
+    turns, steps = _child_counts(outcome.session_id, parent_log_path)
+    return {
+        "subagent": {
+            "receipt": RECEIPT_VERSION,
+            "child_session_id": outcome.session_id,
+            "status": outcome.status,
+            "stop_reason": outcome.stop_reason,
+            "turns": turns,
+            "steps": steps,
+            "duration_ms": int((time.monotonic() - started_at) * 1000),
+            "failure_code": outcome.failure_code,
+        }
+    }
+
+
+def _to_tool_result(
+    outcome: SubagentOutcome, parent_log_path: FilePath, started_at: float
+) -> ToolResult:
+    meta = _receipt(outcome, parent_log_path, started_at)
     if outcome.status == "ok":
         if outcome.final_text:
-            return ToolResult("OK", outcome.final_text)
+            return ToolResult("OK", outcome.final_text, meta=meta)
         return ToolResult(
             "OK",
             f"子会话 {outcome.session_id} 结束（{outcome.stop_reason}），没有最终文本",
+            meta=meta,
         )
     content = outcome.detail
     if outcome.status in ("denied_by_approval", "denied_by_fence") and outcome.final_text:
         content += f"\n子会话最后的文本：{outcome.final_text}"
     if outcome.failure_code in NETWORK_FAILURE_CODES or outcome.failure_code == STOP_NETWORK_ERROR:
         # 子会话的模型调用断网：父拿到网络结果词，步循环据此直接停轮。
-        return ToolResult("NETWORK_ERROR", f"无法联网：{content}")
-    return ToolResult(_RESULT_WORDS[outcome.status], content)
+        return ToolResult("NETWORK_ERROR", f"无法联网：{content}", meta=meta)
+    return ToolResult(_RESULT_WORDS[outcome.status], content, meta=meta)
 
 
 def _final_text(log_path: FilePath) -> str:

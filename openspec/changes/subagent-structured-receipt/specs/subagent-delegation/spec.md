@@ -16,7 +16,7 @@
 #### Scenario: 成功委派的回执与子日志对得上
 
 - **WHEN** 一次 `subagent` 调用成功收尾
-- **THEN** `tool/result.subagent` 恰为八键、`receipt == 1`，`child_session_id` 等于子日志 `session/start` 的 `session_id`，`stop_reason == "completed"`，`turns` / `steps` 分别等于子日志里 `turn/start` / `step/start` 的条数
+- **THEN** `tool/result.subagent` 恰为八键、`receipt == 1`，`child_session_id` 等于子日志 `session/start` 的 `session_id`，`stop_reason` 等于子日志最后一条 `turn/end` 的 `stop_reason`，`turns` / `steps` 分别等于子日志里 `turn/start` / `step/start` 的条数
 
 #### Scenario: 派发前失败也有回执
 

@@ -4,7 +4,7 @@
 
 ## 1. 回执形状（seam ② 工具注册与管线）
 
-- [ ] 1.1 成功委派：`tool/result.subagent` 恰为八键、`receipt == 1`、`child_session_id` 等于子日志 `session_id`、`stop_reason == "completed"`、`turns` / `steps` 与子日志条数相等（判据钉值，不钉「键存在」）；先红 → 转绿
+- [x] 1.1 成功委派：`tool/result.subagent` 恰为八键、`receipt == 1`、`child_session_id` 等于子日志 `session_id`、`stop_reason == "completed"`、`turns` / `steps` 与子日志条数相等（判据钉值，不钉「键存在」）；先红 → 转绿
 - [ ] 1.2 失败路径逐条：provider 报错 / 围栏拒绝 / 取消，`status` 与既有结果词一致、`stop_reason` 非空、`failure_code` 按路径给出（异常族用不显眼的成员，不用 `ERROR`）；先红 → 转绿
 - [ ] 1.3 派发前失败（超深度 / 超容量 / 未知 preset）：回执存在、`child_session_id == ""`、`stop_reason is None`、计数 `-1`；先红 → 转绿
 - [ ] 1.4 子日志坏掉：委派仍按原词表返回、计数 `-1`、不抛（判据用「坏日志」夹具，前后各取一次 `tool/result`）；先红 → 转绿

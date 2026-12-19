@@ -88,12 +88,12 @@ def _receipt(outcome: SubagentOutcome, env: SessionEnv, started_at: float) -> di
 
 **坏法清单（变异种子）**：① `child_session_id` 写成父会话 id；② `turns`/`steps` 互换；③ 坏日志时抛异常（把成功委派变失败）；④ 诊断段与最终文本段合并回一段；⑤ `receipt` 版本位漏写；⑥ 派发前失败也填一个假的 `child_session_id`；⑦ 回执塞进 `content`（污染模型可见文本）。
 
-## 6. 已裁 / 待裁
+## 6. 已裁（2026-12-19，人裁）
 
-- **F1 回执放哪**：`ToolResult.meta`（推荐，已落进 `tool/result` 且不进上下文）vs 新增 `subagent/receipt` 事件。后者要动事件词表与折叠/投影，成本远超收益。
-- **F2 模型可见文本是否拆段**：推荐**拆**（与 DSH 结算通知同序），代价是父上下文多两行；备选是保持一段、只加回执。
-- **F3 `status` 还是 `result_word`**：推荐 `status`（`SubagentOutcome.status` 的既有词表），不引入第二套词；结果词仍留在 `outcome` 字段。
-- **F4 是否写 ADR**：回执是 durable 形状（写进日志后不能改语义）。三条判据（难回退 / 无上下文会困惑 / 真实取舍）里前两条成立，**推荐写一条 ADR** 记「为什么回执进 `meta` 而不是新事件、为什么带版本位」。请人裁。
+- **F1 已裁：回执放哪**：`ToolResult.meta`（推荐，已落进 `tool/result` 且不进上下文）vs 新增 `subagent/receipt` 事件。后者要动事件词表与折叠/投影，成本远超收益。
+- **F2 已裁：模型可见文本拆段**：推荐**拆**（与 DSH 结算通知同序），代价是父上下文多两行；备选是保持一段、只加回执。
+- **F3 已裁：用 `status`**：推荐 `status`（`SubagentOutcome.status` 的既有词表），不引入第二套词；结果词仍留在 `outcome` 字段。
+- **F4 已裁：写 ADR**（`docs/adr/0074-subagent-receipt-in-tool-result-meta.md`）：回执是 durable 形状（写进日志后不能改语义）。三条判据（难回退 / 无上下文会困惑 / 真实取舍）里前两条成立，**推荐写一条 ADR** 记「为什么回执进 `meta` 而不是新事件、为什么带版本位」。请人裁。
 
 ## 7. 回滚
 
