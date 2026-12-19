@@ -31,7 +31,7 @@
 
 ## 参照（DSH 一手，详见 §5）
 
-- 结算通知的形状：`createSettlementMessage`（`continuation-messages.ts:132-176`）——摘要句、closing message、`Structured result: <JSON>`、诊断四段，空文本用固定句替换。
+- 结算通知的形状：`createSettlementMessage`（`continuation-messages.ts:141-176`）——摘要句、closing message、`Structured result: <JSON>`、诊断四段，空文本用固定句替换。
 - 终态结构：`SubagentResult { output, structured?, diagnostic?, stopReason }`（`types.ts:236-263`）。
 - 停止原因词表：`completed | aborted | error | max-tokens | refusal`（`types.ts:217-231`）。
 - 结构化结果只在**请求了 `outputSchema` 且 provider 校验通过**时出现（`types.ts:244-252`）。
@@ -44,7 +44,7 @@
 
 ## 判据变更（2026-12-19，人裁 A）
 
-`tests/test_cli_subagent.py::test_the_parent_stream_does_not_forward_child_events` 原来按**子串**判：`child["session_id"] not in streamed`。回执把 `child_session_id` 写进父自己的 `tool/result` 之后这条判据红，但**冻结面的原意是「不转发子过程」，不是「子 id 不能出现在父日志」**——DSH 的 `createSettlementMessage` 本来就把 `source.senderSessionId` 放进父的结算消息（`continuation-messages.ts:132-176`）。
+`tests/test_cli_subagent.py::test_the_parent_stream_does_not_forward_child_events` 原来按**子串**判：`child["session_id"] not in streamed`。回执把 `child_session_id` 写进父自己的 `tool/result` 之后这条判据红，但**冻结面的原意是「不转发子过程」，不是「子 id 不能出现在父日志」**——DSH 的 `createSettlementMessage` 本来就把 `source.senderSessionId` 放进父的结算消息（`continuation-messages.ts:141-176`）。
 
 改成按**归属**判，三段各自钉一件事：
 

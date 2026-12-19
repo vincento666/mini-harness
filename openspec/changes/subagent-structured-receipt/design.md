@@ -121,7 +121,7 @@ export interface SubagentResult {
 
 ### 8.2 模型可见的呈现（谁消费、怎么拼）
 
-`packages/subagent/subagent/src/continuation-messages.ts:132-176` 的 `createSettlementMessage` 是唯一组装点，顺序固定：
+`packages/subagent/subagent/src/continuation-messages.ts:141-176` 的 `createSettlementMessage` 是唯一组装点，顺序固定：
 
 1. `summary`（由 `stopReason` + 是否可继续生成的一句话，如 `Background subagent reviewer finished and will do no further work unless you send it more.`）；
 2. closing message：非空取 `output` 里的 `text` 块，前面加 `Its closing message:`；空则 `It left no closing message.`；「子会话临收尾前刚给父发过消息」时替换为 `It sent you a message just before finishing, so its closing message is omitted.`；

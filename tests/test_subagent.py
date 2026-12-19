@@ -166,8 +166,10 @@ class _CallbackLog:
 
 async def test_a_successful_delegation_carries_a_structured_receipt(tmp_path: Path) -> None:
     """1.3 S1：`tool/result.subagent` 是八键回执，每个值都能对回子日志。"""
+    (tmp_path / "a.md").write_text("内容\n", encoding="utf-8")
     entries = [
         tool_call_entry("subagent", "c1", task="读 a.md 并总结"),
+        tool_call_entry("read", "c2", file_path="a.md"),
         {"content": "子会话的最终答案", "finish_reason": "stop"},
         DONE,
     ]
@@ -199,7 +201,9 @@ async def test_a_successful_delegation_carries_a_structured_receipt(tmp_path: Pa
     assert receipt["stop_reason"] == last_end.payload["stop_reason"]
     assert receipt["turns"] == sum(1 for record in child if record.type == "turn/start")
     assert receipt["steps"] == sum(1 for record in child if record.type == "step/start")
-    assert receipt["steps"] > 0
+    # 钉值：一次委派是「一轮两步」，两个计数互换就会被这两行逮到。
+    assert receipt["turns"] == 1
+    assert receipt["steps"] == 2
     assert isinstance(receipt["duration_ms"], int)
     assert receipt["duration_ms"] >= 0
     assert receipt["failure_code"] is None

@@ -25,8 +25,12 @@
 ## 4. 收尾
 
 - [ ] 4.1 真实端点验收（`docs/verification/subagent-structured-receipt-real-endpoint.md`）：接真实端点跑一次「父派子、子会话成功 + 一次失败」两条回执；mock 全绿不算完成（缺 key 时记 BLOCKED）
+  - 2026-12-20：**BLOCKED（本沙箱无 provider 密钥）**；场次表 R1–R3 已写进文档，拿到 key 后跑完才勾，1.2 的勾选与它一起补。
 - [ ] 4.2 UAT 验收（`docs/verification/subagent-structured-receipt-uat.md`，独立代理跑与独立判决，非实现者；场次骨架 propose 时立）
-- [ ] 4.3 变异测试一轮（`docs/verification/subagent-structured-receipt-mutation.md`）：design §5 的七个种子逐个改坏，确认每个都被至少一条判据杀死；还原前先看 `git status`
-- [ ] 4.4 Learning Gate：可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱（满 15 条时先折进既有条目），没有就写 `NO-PROMOTION`
-- [ ] 4.5 DSH 对齐复核（`docs/verification/subagent-structured-receipt-dsh-review.md`）：结算通知四段、`SubagentResult` 四字段、`stopReason` 词表、`structured` 的出现条件逐条对一手源码
+  - 2026-12-20：骨架已立；需要独立代理执行与判决（实现者不得自判），待派单。
+- [x] 4.3 变异测试一轮（`docs/verification/subagent-structured-receipt-mutation.md`）：design §5 的七个种子逐个改坏，确认每个都被至少一条判据杀死；还原前先看 `git status`
+- [x] 4.4 Learning Gate：可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱（满 15 条时先折进既有条目），没有就写 `NO-PROMOTION`
+  - 收件箱 15/15 不新增：判断类折进 L-181（同构计数的夹具要让取值不同）；可执行类无新增（补的那条判据本身就是执行器）；一次性项已固化进 spec（取消不带回执）。
+- [x] 4.5 DSH 对齐复核（`docs/verification/subagent-structured-receipt-dsh-review.md`）：结算通知四段、`SubagentResult` 四字段、`stopReason` 词表、`structured` 的出现条件逐条对一手源码
 - [ ] 4.6 归档时 sync delta 进主规格：先确认 1.1 / 1.2 的 delta 已 sync，再 sync 本 change 的 `subagent-delegation` MODIFY；`openspec validate --all --strict` 全绿后归档（本机无 `openspec` CLI 时不得手改主规格假绿）
+  - 2026-12-20：本机仍无 `openspec` CLI（`command -v openspec` 为空），且 1.1 / 1.2 的 delta 尚未 sync——归档受阻，不得手改主规格。

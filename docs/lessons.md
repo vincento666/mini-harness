@@ -24,13 +24,13 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
-- LastSeen: 2026-12-19
+- LastSeen: 2026-12-20
 - Context: 归并自 L-074（已晋升，仅留引用）/ L-084 / L-098 / L-099 / L-136 / L-138 / L-162；2026-12-14 加 UAT U9 的内置候选漏网（规格写「只显示当前模型 + 提示」，实现却多列了四个候选）
 - Observation: 判据落在私有 helper 返回值、字段存在或「常见形状能过」上时，改坏真实写入路径仍然全绿；改名后的漏网多是**单位与键不同层**（数据是步的、键还叫轮），mock 抓不到。可选入参要分两层判：schema 能选到 + 选了之后结果真的变。「只 / 仅列 A」是全称约束，判据要同时钉「有什么」和「没有别的」。
 - Evidence: 原文见 `docs/lessons-archive.md`；L-099 的 `usage` 输出与 `model/delta` 帧键集合判据
-- Reconfirmed: `docs/verification/session-model-switch-uat.md`（U9 的「只列档案」判据）、`docs/verification/subagent-live-registration-mutation.md`（M4 存活 → 配额判据补「未达上限仍放行」）
+- Reconfirmed: `docs/verification/session-model-switch-uat.md`（U9 的「只列档案」判据）、`docs/verification/subagent-live-registration-mutation.md`（M4 存活 → 配额判据补「未达上限仍放行」）、`docs/verification/subagent-structured-receipt-mutation.md`（M2 存活 → 同构计数要在取值可区分的夹具上判）
 - Why not executable: 需要判断「删掉哪一行实现会红」，是语义判断，单一静态检查覆盖不了改名/迁移后的单位错层。
-- Next use: 新判据先问「删掉实现里哪一行它会红」；上界类判据双向判（达上限拒、未达上限仍放行）；「改名 / 迁移」收尾把真实产物当外部数据读一遍，断言键与值同层；「不得出现 X」按归属判，不按子串判
+- Next use: 新判据先问「删掉实现里哪一行它会红」；上界类判据双向判；改名/迁移收尾用真实产物断言键与值同层；「不得出现 X」按归属判；同构计数的夹具要让取值不同
 
 ### L-182 一条判据只动一个旋钮，覆盖每条独立路径的不显眼成员
 
