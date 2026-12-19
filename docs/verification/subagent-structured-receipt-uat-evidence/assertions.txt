@@ -1,0 +1,29 @@
+[PASS] U1 八键: ['child_session_id', 'duration_ms', 'failure_code', 'receipt', 'status', 'steps', 'stop_reason', 'turns']
+[PASS] U1 receipt==1: 1
+[PASS] U1 子 id 三处一致: 49af164f8b2245f09cfd016704c2384a
+[PASS] U1 stop_reason==子日志 turn/end: MODEL_COMPLETED
+[PASS] U1 turns/steps==子日志计数: 1/2
+[PASS] U1 content 三行: ['子会话 49af164f8b2245f09cfd016704c2384a 结束（MODEL_COMPLETED）', '子会话最后的文本：', '子会话的答案']
+[PASS] U1 duration_ms 整数且非负: 46
+[PASS] U1 failure_code 为 null: None
+[PASS] U1 子会话 ended/depth1: {'session_id': '49af164f8b2245f09cfd016704c2384a', 'title': '写一个文件并回答', 'status': 'ended', 'workspace': '/tmp/uat-runs/U1/workspace', 'created_at': '2026-12-19T18:06:14.389819+00:00', 'last_seq': 15, 'turns': 1, 'parent_session_id': '1bdafbbced174a00b31890652cc84a10', 'depth': 1}
+[PASS] U1 父历史只有根归属: {'1bdafbbced174a00b31890652cc84a10'}
+[PASS] U1 父 start 只有 host: ok
+[PASS] U2 两计数不相等（有区分力）: 1/2
+[PASS] U2 两计数==子日志: 1/2
+[PASS] U3 outcome 保持既有失败词: TOOL_IO_FAILED
+[PASS] U3 stop_reason 非空且==子日志: PROVIDER_ERROR
+[PASS] U3 failure_code 是 induce 的码: 'PROVIDER_EXHAUSTED'
+[PASS] U3 content 三行且诊断独占一行: ['子会话 565491a88834476f96092546c392969d 失败（PROVIDER_EXHAUSTED）', '它没有留下收尾文本。', '子会话 565491a88834476f96092546c392969d 的模型调用失败（PROVIDER_EXHAUSTED）：fixture 只有 1 条条目，第 2 次调用没有回复可用']
+[PASS] U4 outcome 是 TOOL_ARGS_INVALID: TOOL_ARGS_INVALID
+[PASS] U4 child_session_id 空串: ''
+[PASS] U4 stop_reason 为 null: None
+[PASS] U4 计数为 -1: -1/-1
+[PASS] U4 无子会话条目: sessions=1
+[PASS] U4 content 首行说明没派出: 子会话没有派出（invalid_args）
+[PASS] U5 固定句: ['子会话 305a1e16424a4c6fa4853492113a23f5 结束（MODEL_COMPLETED）', '它没有留下收尾文本。']
+[PASS] U5 turns>=1 且==子日志: 1
+[PASS] U6 两次读面哈希一致: 1978c307a0bfcd4aebc9f8c31f37481313a5b2aac6a8afc2bb2c8e779ccee23d
+[PASS] U6 两次回执逐字段一致: ok
+
+ALL PASS
