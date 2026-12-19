@@ -93,6 +93,9 @@ def _run(
     )
 
 
+# spy 的 argv 固定是 POSIX 的 `/bin/sh -c`；Windows 上没有这个可执行文件（WinError 2）。
+# 这条判的是 `PosixCommandRunner` 走不走包装，平台专属跳过；win32 的 runner 另有自己的判据。
+@pytest.mark.skipif(sys.platform == "win32", reason="PosixCommandRunner 起的是 /bin/sh")
 def test_workspace_write_with_the_switch_wraps_the_command(tmp_path: Path) -> None:
     spy = _SpyProvider()
     command = "print('hi')"

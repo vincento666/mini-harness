@@ -1353,6 +1353,9 @@ def test_the_first_delta_is_visible_before_the_turn_ends(tmp_path: Path) -> None
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
+        # 子进程的 stdout 是管道：Windows 默认按本地代码页编码，写「你」会先抛 UnicodeEncodeError，
+        # 判据就看不到 FIRST。显式让子进程也走 UTF-8（父进程已在 text=True 上指定同一编码）。
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     try:
         assert process.stderr is not None
