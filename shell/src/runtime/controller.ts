@@ -27,6 +27,7 @@ import type {
   CreateSessionBody,
   CreateSessionResponse,
   GenerateTitleResponse,
+  ModelEffortCatalog,
   ProviderInput,
   ProviderList,
   ProviderModelsResponse,
@@ -77,7 +78,11 @@ export interface SwitchModelResponse {
     api_key_env: string | null;
     window: number;
     reserve: number;
+    /** 生效的思考强度；null 是「这个模型没有强度开关」。 */
+    reasoning_effort: string | null;
   };
+  /** 请求的档位不被模型支持时，宿主在这里显式说明降级（不静默吞掉）。 */
+  degraded: { requested: string; applied: string | null } | null;
   applies: "next_turn";
   cursor: number;
 }
@@ -94,6 +99,11 @@ export function requestSwitchModel(
       body: JSON.stringify(body),
     },
   );
+}
+
+/** 思考强度的只读目录：菜单按它渲染「推理等级」列（模型级优先）。 */
+export function listModelEfforts(): Promise<ModelEffortCatalog> {
+  return requestJson<ModelEffortCatalog>("/models/efforts");
 }
 
 /** 会话内切换围栏两条轴：生效在下一个轮边界（`applies`）。 */

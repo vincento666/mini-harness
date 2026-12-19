@@ -2293,15 +2293,6 @@ a {
   color: rgb(var(--label-caption));
 }
 
-.menu-foot {
-  margin-top: 4px;
-  padding: 6px 8px;
-  border-top: 0.5px solid var(--border-l1);
-  font-size: 11px;
-  line-height: 16px;
-  color: rgb(var(--label-caption));
-}
-
 .skeleton {
   height: 12px;
   border-radius: 6px;
