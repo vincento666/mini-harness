@@ -17,7 +17,8 @@
 | 行为 | 判据 |
 |---|---|
 | 1 | seam ⑥：`GET /sessions` 里出现 `status=running`、`parent_session_id`=父、`depth=1`、`title`=任务正文；`GET /sessions/{id}` 与列表逐项相同 |
-| 1 | seam ⑦：`on_child_started` 在 `create_task` 之前被调用一次，参数是子 `SessionEnv` 与父 `tool_call_id` |
+| 1 | seam ⑦：`on_child_started` 在 `create_task` 之前被调用一次，参数是子 `SessionEnv`、父 `tool_call_id` 与委派任务正文（三参：登记早于 `session/start`，标题只能由任务正文派生；`parent_tool_call_id` 只在进程内持有） |
+| 1 | seam ⑥：运行中子会话在列表与详情里的键集合都恰为九键（`session_id`/`title`/`status`/`workspace`/`created_at`/`last_seq`/`turns`/`parent_session_id`/`depth`），不含 `parent_tool_call_id`，`turns == 0`（1.1 不加字段、不承诺进度） |
 | 2 | seam ⑦：三路收尾各收到一次 started + 一次 finished（计数相等） |
 | 2 | seam ⑥：收尾后同一 `session_id` 只有一条且 `status=ended`；父取消后 `running` 为 0 条，子日志尾部是 `session/end` |
 | 3 | seam ⑥：4 个根 + 活子会话时列表条数 > 4、第 5 个 `POST /sessions` 仍 429、`capabilities.max_sessions` 仍 4；`/health` 的 `protocol=1`、`features=["delta","chunks"]`、`capabilities` 仍五键 |
@@ -31,6 +32,7 @@
 4. 把活子会话塞进 `state.sessions`：`active_session_count` 变 8，第 5 个根会话被误拒（或第 1 个就被误拒）。
 5. 列表不做去重：同一 `session_id` 两条。
 6. 把 `last_seq` 缓成登记时的快照：运行中两次采样相同，壳看到的进度是死的。
+7. `ChildEntry.view()` 多吐 `parent_tool_call_id`：1.1 的读面从九键变十键（判据直接按键集合红）。
 
 ## 不验什么
 

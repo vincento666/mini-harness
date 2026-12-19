@@ -1,6 +1,6 @@
 # subagent-live-registration：proposal
 
-> 基线 `change/turn-viewport-and-rate@c3cf1ce`（0.1.5 线；实验分支自该提交切出，不走 `main@dd45448`）。路线出处见 `docs/agent-team-phase0-2026-12-18.md`（Phase 1.1）；结构决策见 ADR-0071。**本 proposal 是草案**：D1/D8 未最终拍板前不进 apply；DSH 对齐复核（一手逐条核对）未做，见 §DSH 对齐末行。
+> 基线 `change/turn-viewport-and-rate@c3cf1ce`（0.1.5 线；实验分支自该提交切出，不走 `main@dd45448`）。路线出处见 `docs/agent-team-phase0-2026-12-18.md`（Phase 1.1）；结构决策见 ADR-0071（**status: accepted**）。**状态（2026-12-18）**：R-1 已裁（见 §已知代价）；DSH 一手对齐复核已落盘 `docs/verification/subagent-live-registration-dsh-review.md`；`parent_tool_call_id` 按「进程内持有」降级——1.1 的 HTTP 读面仍是九键，直播面再暴露（§What Changes 与 delta spec 同口径）。
 
 ## 术语
 
@@ -21,7 +21,7 @@ Web 壳的会话树因此无法表达「正在跑」。这是 Phase 1 的第一�
 ## What Changes
 
 - **回调成对**：`DelegationState` 补 `on_child_started`（与既有 `on_child_finished` 成对，ADR-0071）。`DefaultSubagentPolicy.spawn` 在子日志建好、`create_task` 之前通知宿主；`finally` 里保证「移除活条目 → 登记索引」成对发生。
-- **活登记表**：`HostState.children: dict[str, dict[str, object]]`，条目复用 `_session_entry` 形状，另加 `parent_tool_call_id`；`status` 恒为 `running`，`title` 由委派任务正文按既有 `derive_title` 派生，`last_seq` 取该子日志当前值（可能为 `-1`）。
+- **活登记表**：`HostState.children: dict[str, ChildEntry]`，条目复用 `_session_entry` 的**九键**形状（`session_id` / `title` / `status` / `workspace` / `created_at` / `last_seq` / `turns` / `parent_session_id` / `depth`）；`status` 恒为 `running`，`turns` 恒为 `0`（1.1 不承诺进度，1.2 再定），`title` 由委派任务正文按既有 `derive_title` 派生，`last_seq` 取该子日志当前值（可能为 `-1`）。`parent_tool_call_id` **只在进程内**留在 `ChildEntry` 上，**1.1 的 `GET /sessions` 与 `GET /sessions/{id}` 不加该字段**（不新增键）；到 1.2 直播面再暴露给客户端。
 - **读面合并**：`GET /sessions` 与 `GET /sessions/{id}` 依次查「活根会话 → 磁盘索引 → 活子会话」，同一 `session_id` 只出现一次；子会话收尾后由既有 `register_child_session` 写索引并从 `children` 移除。
 - **配额口径**：活子会话 MUST NOT 计入 `MAX_SESSIONS`；每父活跃上限仍是 `SubagentPolicy.max_active`（8），深度仍是 `MAX_DEPTH`（1），`ACTIVATION_LIMIT_REACHED` / `DEPTH_EXCEEDED` 结果词不变。`capabilities` 五键与 `protocol: 1` 不动。
 - **清理口径**：正常收尾、异常收尾、父轮取消（`asyncio.shield` + `child_cancel`）三条路径走同一个 `finally`；活条目 MUST 在任何登记失败下也被移除，`running` 不得残留。
@@ -33,6 +33,7 @@ Web 壳的会话树因此无法表达「正在跑」。这是 Phase 1 的第一�
 - 不做结构化回执（`subagent-structured-receipt`）。
 - 不做对子会话的 `cancel` / `DELETE`（停止仍只靠父轮取消传播）。
 - 不做 `/events`、`/history/events`、`/projections/*` 对**运行中**子会话的支持（1.2 定）。
+- 不在 1.1 的会话读面新增任何字段：`parent_tool_call_id` 不进列表、不进详情（`protocol: 1` 的九键形状不动），直播面到 1.2 再暴露。
 - 不做宿主重启后的成员关系重建（需新 durable 事实 → 协议 +1，见 §已知代价）。
 - 不加宿主级子会话总配额（当前上界 4×8=32，不可达，见 design §6）。
 - 不改 `turn_loop`、不改 `subagent` 的同步等待与结果形状、不改 `session/start` 字段。
@@ -45,8 +46,8 @@ Web 壳的会话树因此无法表达「正在跑」。这是 Phase 1 的第一�
 - **simplified**：DSH 把成员关系写成**父日志里的 durable 事实**（"本地创建成功后……都会向父 Session 追加 `subagent/catalog` 事实"，且"目录仅在创建时记录一次成员关系，不携带执行状态"），所以重启后仍可发现；mini 不用新事件，只在进程内登记 → **重启后不可发现**，这条代价已裁（见 §已知代价）。
 - **simplified**：DSH 的 `listDescendants()` 递归读每个可达 Session 并"报告不可读分支而不激活 Agent"；mini 只有一层（`MAX_DEPTH = 1`），只做平表合并。
 - **deferred**：DSH 要求"宿主必须在释放根句柄前等待 `drainDescendants([root])`"；mini 无等价物，见 §实施说明。
-- **无对照（主动加法）**：`parent_tool_call_id` 进会话条目，让壳能把子会话挂回那次 `tool/call`；一手 README 未提 catalog 是否带对应字段。
-- **未做**：本文引用均来自一手 README 的转述，**逐条对齐复核（`subagent-live-registration-dsh-review.md`）未做**，是 apply 前的阻塞项（见 `docs/process/devops-loop.md` §0.4）。
+- **无对照（主动加法）**：`ChildEntry` 在进程内多持一个 `parent_tool_call_id`，让 1.2 的直播面能把子会话挂回那次 `tool/call`；一手 README 的 catalog 载荷清单（v0–v3：`mode` 与子级名称）未载该字段，故不作「已对齐」记账。**1.1 不把它写进 HTTP 读面**（九键不变），字段形状等 1.2 定。
+- **已复核**：`docs/verification/subagent-live-registration-dsh-review.md` 按十项逐条对上一手 README（`packages/subagent/subagent/README.zh.md` @ `fcc0ad46`），结论只用 `aligned / simplified / deferred`；apply 前置项已消除。
 
 ## 已知代价与实施说明
 

@@ -18,7 +18,9 @@
 class DelegationState:
     active: int = 0
     on_child_finished: Callable[[SessionEnv], None] | None = None
-    on_child_started: Callable[[SessionEnv, str | None], None] | None = None  # 新增，第二参是父的 tool_call_id
+    # 三参：子 SessionEnv、父的 tool_call_id、委派任务正文。
+    # 登记发生在子日志写出 session/start 之前，标题只能由任务正文派生（§4）。
+    on_child_started: Callable[[SessionEnv, str | None, str], None] | None = None
 ```
 
 ```python
@@ -32,21 +34,21 @@ class HostState:
 class ChildEntry:
     log: EventLog                 # 读 last_seq 用；EventLog 不反向引用 state，无环
     parent_session_id: str | None
-    parent_tool_call_id: str | None
+    parent_tool_call_id: str | None   # 只在进程内持有：view() 不吐它（1.1 读面九键）
     title: str
     workspace: str
     created_at: str
     depth: int
 ```
 
-`ChildEntry.view()` 每次现算 `last_seq = log.last_seq`，不缓存（见 §5 S3）。
+`ChildEntry.view()` 每次现算 `last_seq = log.last_seq`，不缓存（见 §5 S3）；返回的仍是 `_session_entry` 的**九键**，`turns` 恒 `0`、不含 `parent_tool_call_id`（见 §4）。
 
 ### 2.2 接口
 
-- `register_child_started(state, env, parent_tool_call_id: str | None) -> None`：写 `state.children[env.log.session_id]`。
+- `register_child_started(state, env, parent_tool_call_id: str | None, task: str) -> None`：写 `state.children[env.log.session_id]`，`title` 由 `task` 派生。
 - `drop_child(state, session_id: str) -> None`：从 `children` 移除（幂等）。
 - `_wire_handle` 里与 `on_child_finished` 并列挂上 `on_child_started`。
-- 读面：`_list_sessions` / `_get_session` 依次查 `state.sessions` → `state.children` → `state.index`，按 `session_id` 去重（`children` 优先于 `index` 的理由见 §7 F3）。
+- 读面：`_get_session` 依次查 `state.sessions` → `state.children` → `state.index`；`_list_sessions` 用 dict 覆盖合并 `index` → `sessions` → `children`（`children` 最高优先，理由见 §7 F3）。同一 `session_id` 只出一条。
 
 ### 2.3 落点（现状代码位置）
 
@@ -78,7 +80,8 @@ class ChildEntry:
 - **边界**：
   - 子会话 `parent_session_id` 取 `env.settings.parent_session_id`，`depth` 取 `env.settings.depth`（与 `register_child_session` 同源，避免父子字段两处口径）。
   - `title` 用 `derive_title(request.task, session_id=...)`；子日志写出 `session/start` 之后不改标题（与「首条消息后固定」口径一致）。
-  - `parent_tool_call_id` 来自 `spawn` 的入参；`subagent` 之外没有调用方，所以恒非空，但类型仍留 `None`（与 `SubagentPolicy.spawn` 签名一致）。
+  - `parent_tool_call_id` 来自 `spawn` 的入参；`subagent` 之外没有调用方，所以恒非空，但类型仍留 `None`（与 `SubagentPolicy.spawn` 签名一致）。它**只在进程内**持有，`ChildEntry.view()` 不吐该键——1.1 的读面仍是九键（`protocol: 1` 不动），直播面到 1.2 再暴露。
+  - `turns` 恒 `0`：活条目只承诺 `last_seq` 是活的；1.1 **不承诺进度**，真实轮数等 1.2 的直播面再定（不缓存、不猜测）。
 - **错误**：
   - 回调抛异常 → `suppress(Exception)` 吞掉，派发照常（与 `on_child_finished` 现状一致）。宿主 MUST NOT 因为登记失败而拒绝派发。
   - 子日志建不出来 → 不回调、不登记，`TOOL_IO_FAILED` 照旧。
@@ -95,8 +98,9 @@ class ChildEntry:
 | S4 | ⑥ CLI 黑盒 | 4 个根会话都在跑、各自带活子会话时：`GET /sessions` 条数 > 4、`active_session_count` 仍是 4、第 5 个 `POST /sessions` 仍是 429 `TOO_MANY_SESSIONS` | `tests/test_cli_host.py` |
 | S5 | ⑥ CLI 黑盒 | 父会话取消后子会话收尾：`GET /sessions` 不再有该子会话的 `running` 条目，`ended` 条目在 | `tests/test_cli_subagent.py` |
 | S6 | ⑥ 冻结面 | 父会话 SSE 帧序列与基线逐帧一致（`session_id` 与子 `session/start` 一次都不出现）；`protocol` 仍 `1`、`capabilities` 仍五键 | `tests/test_cli_host_protocol_surface.py` |
+| S7 | ⑥ 冻结读面 | 运行中子会话的列表条目与详情条目**恰为九键**（`session_id` / `title` / `status` / `workspace` / `created_at` / `last_seq` / `turns` / `parent_session_id` / `depth`），**不含** `parent_tool_call_id`，`turns == 0` | `tests/test_cli_subagent.py` |
 
-**坏法清单（变异种子）**：① 回调放在 `create_task` 之后（S1/S2 应红）；② `finally` 只 `drop_child` 不 `on_child_finished`（S2 收尾后查不到 ended）；③ `finally` 只 `on_child_finished` 不 `drop_child`（S2/S5 出现重复条目或残留 `running`）；④ 把活子会话塞进 `state.sessions`（S4 的 `active_session_count` 变 8）；⑤ 列表不去重（同一 id 两条）；⑥ `last_seq` 缓存成快照（S3 两次采样相同）。
+**坏法清单（变异种子）**：① 回调放在 `create_task` 之后（S1/S2 应红）；② `finally` 只 `drop_child` 不 `on_child_finished`（S2 收尾后查不到 ended）；③ `finally` 只 `on_child_finished` 不 `drop_child`（S2/S5 出现重复条目或残留 `running`）；④ 把活子会话塞进 `state.sessions`（S4 的 `active_session_count` 变 8）；⑤ 列表不去重（同一 id 两条）；⑥ `last_seq` 缓存成快照（S3 两次采样相同）；⑦ `ChildEntry.view()` 多吐 `parent_tool_call_id`（S7 键集合变十）。
 
 ## 6. 配额账
 
@@ -107,9 +111,9 @@ class ChildEntry:
 
 ## 7. 分叉（等人裁）
 
-- **F1 回调签名**：`(env, tool_call_id)`（推荐，最小）vs 复用 `SubagentOutcome` 之类对象（否：它带终态语义，用在起点上会误导）。
+- **F1 回调签名（已定：三参）**：`(env, parent_tool_call_id, task)`。第二参给 1.2 的直播面把子会话挂回那次 `tool/call`（1.1 只在进程内持有，不进读面）；第三参是必需的——登记发生在子日志写出 `session/start` 之前，标题只能由委派任务正文派生。不复用 `SubagentOutcome` 之类对象：它带终态语义，用在起点上会误导。
 - **F2 活条目存哪**：`HostState.children` 平表（推荐）vs 把子 `SessionEnv` 包成 `HostSession` 放进 `state.sessions`。后者会同时获得审批门/问答门/队列/`stream`/`pending` 配额语义，并让 `_events`、`_cancel`、`_delete` 意外接受子会话——那是 1.2 的范围，且会污染 `active_session_count`。
-- **F3 合并顺序**：`sessions` → `index` → `children`（推荐）。同一 id 同时出现在 `children` 与 `index` 的窗口极短（`drop` 在 `register` 之前），`index` 优先会让「刚收尾」的条目短暂显示 `ended` 而活表还留着；推荐 `children` 优先以保证 `running` 不被覆盖。
+- **F3 合并顺序（已定）**：`sessions` → `children` → `index`（详情逐层查；列表用 dict 覆盖合并、`children` 最后写，因此 `children` 最高优先）。同一 id 同时出现在 `children` 与 `index` 的窗口极短（`drop` 在 `register` 之前），若 `index` 优先，刚收尾的条目会短暂显示 `ended` 而活表还留着；`children` 优先保证 `running` 不被旧快照覆盖。
 - **F4 收尾读日志失败**：保持基线（不登记索引）vs 用活条目最后的快照补一条 `ended`。后者更友好但引入第二份状态，推荐前者并记缺口。
 - **F5 旧壳中间态**：`SubagentDirectory` 按 `parent_session_id` 平铺并直接渲染 `status`（`shell/src/components/SubagentDirectory.tsx:12,42`），所以 1.1 合入后旧壳会多出 `running` 行，点开走 `selectSession` → `GET /sessions/{id}/events` 返回 404 `SESSION_NOT_FOUND`（`cli/host.py:1027-1031`）。推荐：**1.1 不改壳**，接受降级并在 1.2 一起做；若人裁要求无中间态，把「目录过滤非 `ended`」并进 1.1（+1 条壳判据，+1 个前端文件）。
 - **F6 是否加 capabilities 键**：推荐不加。子会话的「正在跑」由条目自身 `status` 自描述，旧壳按未知条目忽略即可；加键要改 `host-protocol` 的「capabilities 五键」，收益不足以抵消冻结面改动。

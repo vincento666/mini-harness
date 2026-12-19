@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted（2026-12-18，Phase 1.1 `subagent-live-registration` 按此实施：成对宿主回调 + 进程内活登记，`protocol` 仍 1）
 ---
 
 # 共享委派底座，两套策略面

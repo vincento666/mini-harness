@@ -343,6 +343,51 @@ def test_a_running_child_is_listed_before_its_parent_turn_ends(tmp_path: Path) -
         _stop(process)
 
 
+def test_a_running_child_view_stays_nine_keys(tmp_path: Path) -> None:
+    """1.1 的读面不加字段：运行中子会话仍是九键，`parent_tool_call_id` 只留在进程内。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            response = client.post(
+                f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            assert response.status_code == 202, response.text
+            child = _wait_for_child(client, root)
+            detail = _session_state(client, str(child["session_id"]))
+        # 九键就是「会话列表与状态」列的那九个：多一个就是给 1.1 的冻结面加字段。
+        nine = {
+            "session_id",
+            "title",
+            "status",
+            "workspace",
+            "created_at",
+            "last_seq",
+            "turns",
+            "parent_session_id",
+            "depth",
+        }
+        assert set(child) == nine
+        assert set(detail) == nine
+        assert "parent_tool_call_id" not in child
+        assert "parent_tool_call_id" not in detail
+        # 1.1 不承诺进度：运行中的轮数恒 0（1.2 直播面再定）。
+        assert child["turns"] == 0
+        assert detail["turns"] == 0
+    finally:
+        _stop(process)
+
+
 def test_a_child_whose_log_becomes_unreadable_leaves_no_running_entry(tmp_path: Path) -> None:
     """收尾登记读不出日志时活条目也必须已被摘掉：`running` 不得残留。"""
     session_dir = tmp_path / "sessions"

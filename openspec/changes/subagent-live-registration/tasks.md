@@ -1,6 +1,6 @@
-# subagent-live-registration：tasks（草案）
+# subagent-live-registration：tasks
 
-> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-18）**：用户拍板启动 Phase 1，1–3 已实施且 mock 判据绿；4 待独立验收（真实端点 / UAT / 变异 / Learning Gate）。**DSH 对齐复核（`subagent-live-registration-dsh-review.md`）仍未落盘**，是本 change 归档前的欠项。
+> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-18）**：用户拍板启动 Phase 1，1–3 已实施且 mock 判据绿；**DSH 一手对齐复核已落盘** `docs/verification/subagent-live-registration-dsh-review.md`；4 待独立验收（真实端点 / UAT / 变异 / Learning Gate）。**主规格 sync 未做**：本机没有 `openspec` CLI，`openspec/specs/host-api/spec.md` 仍是基线（「在收尾时出现」），delta 只在 change 目录里；按仓库流程在归档时 `sync delta` 进主规格并跑 `openspec validate --all --strict`，**不手改主规格假绿**。
 
 ## 1. 回调成对（seam ⑦ 委派）
 
@@ -12,6 +12,7 @@
 - [x] 2.1 `GET /sessions` 在父轮结束前就能列出该子会话：`status == "running"`、`parent_session_id` 是父、`depth == 1`、`title` 是委派任务正文的折叠截断；父轮结束后同一条变 `ended` 且只出现一次；先红 → 转绿
 - [x] 2.2 `GET /sessions/{id}` 对运行中子会话返回与列表逐项相同的一条（含 `title`）；`last_seq` 随子日志增长（两次采样不同），且查询本身不写任何记录；先红 → 转绿
 - [x] 2.3 反例：未被派发的随机 id 仍是 404 `SESSION_NOT_FOUND`；子会话收尾且索引登记失败时 `running` 不得残留（用坏日志夹具构造）；先红 → 转绿
+- [x] 2.4 冻结读面：运行中子会话的列表条目与详情条目**恰为九键**、不含 `parent_tool_call_id`、`turns == 0`（1.1 不加字段，字段形状留 1.2）；先红 → 转绿
 
 ## 3. 配额、取消与冻结面（seam ⑥）
 
@@ -23,5 +24,6 @@
 
 - [ ] 4.1 真实端点验收（记录 `docs/verification/subagent-live-registration-real-endpoint.md`）：接真实端点跑一次「父派一个子会话，运行中查到、收尾后收敛」；mock 全绿不算完成
 - [ ] 4.2 UAT 验收（记录 `docs/verification/subagent-live-registration-uat.md`，独立代理跑与独立判决，非实现者；需人的场次先问人）
-- [ ] 4.3 变异测试一轮（记录 `docs/verification/subagent-live-registration-mutation.md`）：按 design §5 的六个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
+- [ ] 4.3 变异测试一轮（记录 `docs/verification/subagent-live-registration-mutation.md`）：按 design §5 的七个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
 - [ ] 4.4 Learning Gate：把本轮可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`
+- [ ] 4.5 归档时 sync delta 进主规格：`openspec/specs/host-api/spec.md` 仍是基线（「在收尾时出现」），本机无 `openspec` CLI，`validate --all --strict` 与 sync 待归档时在有 CLI 的环境执行；在那之前**不手改主规格**
