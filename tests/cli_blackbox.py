@@ -194,7 +194,8 @@ def _cli_process(
 
 
 # 中转进程：它自己拥有一张真实控制台（由调用方用 `CREATE_NEW_CONSOLE` 起），把 CLI 跑成它的
-# 子进程，收到哨兵文件就在那张控制台上按「整个控制台」投 Ctrl-C。它先用
+# 子进程；收到哨兵文件就往**那张控制台的输入缓冲区**注入一对 Ctrl-C 键记录，让 conhost 按
+# 「用户按下 Ctrl-C」的正常路径把 CTRL_C_EVENT 送给该控制台上的进程组。它先用
 # `SetConsoleCtrlHandler(NULL, TRUE)` 把自己摘出去，所以每次投递只打到 CLI 那棵树。
 #
 # 为什么不让 pytest 自己投：`GenerateConsoleCtrlEvent` 不能把 CTRL_C_EVENT 定向到进程组
@@ -202,24 +203,99 @@ def _cli_process(
 # 自己也会被打到，`SetConsoleCtrlHandler(NULL, TRUE)` 压不住 Python 自己的 SIGINT 处理器——
 # pytest 正在用它，实测直接以 130 死掉（run 50448114229）。
 #
-# 为什么不再用「一次性 helper + AttachConsole」：外挂上去的进程收到的广播不覆盖目标控制台的
-# 进程树，run 50452859968 上两条判据都没等到信号（chat 那条 turn 1 靠 bash 30 秒超时走完）。
-# 由控制台的**拥有者**来广播才是真实终端的形状：CLI 从出生起就和投递者共享那张控制台。
+# 为什么前两种投递都放弃：一次性 helper 外挂 `AttachConsole` 再广播（run 50452859968）与
+# 「控制台拥有者自己广播」（#838）都没把信号送进 CLI 那棵树——chat 那条的 turn 1 两次都是靠
+# bash 的 30 秒超时走完，serve 那条两次都是 `communicate` 超时。注入输入记录走 conhost 的按键
+# 翻译路径，不依赖广播的组语义；CLI 从出生起就和投递者共享那张控制台。
 _CTRL_C_WRAPPER = """
 import ctypes
+import ctypes.wintypes as wt
 import os
 import subprocess
 import sys
 import tempfile
 import time
 
+GENERIC_READ_WRITE = 0xC0000000
+FILE_SHARE_ALL = 0x7
+OPEN_EXISTING = 3
+KEY_EVENT = 0x0001
+VK_C = 0x43
+VK_C_SCAN = 0x2E
+LEFT_CTRL_PRESSED = 0x0008
+INVALID_HANDLE = wt.HANDLE(-1).value
+
+
+class _Char(ctypes.Union):
+    _fields_ = [("UnicodeChar", wt.WCHAR), ("AsciiChar", wt.CHAR)]
+
+
+class _KeyEvent(ctypes.Structure):
+    _fields_ = [
+        ("bKeyDown", wt.BOOL),
+        ("wRepeatCount", wt.WORD),
+        ("wVirtualKeyCode", wt.WORD),
+        ("wVirtualScanCode", wt.WORD),
+        ("uChar", _Char),
+        ("dwControlKeyState", wt.DWORD),
+    ]
+
+
+class _Event(ctypes.Union):
+    _fields_ = [("KeyEvent", _KeyEvent)]
+
+
+class _InputRecord(ctypes.Structure):
+    _fields_ = [("EventType", wt.WORD), ("Event", _Event)]
+
+
+def _ctrl_c_records():
+    records = (_InputRecord * 2)()
+    for index, down in enumerate((True, False)):
+        records[index].EventType = KEY_EVENT
+        key = records[index].Event.KeyEvent
+        key.bKeyDown = down
+        key.wRepeatCount = 1
+        key.wVirtualKeyCode = VK_C
+        key.wVirtualScanCode = VK_C_SCAN
+        key.uChar.UnicodeChar = "\\x03"
+        key.dwControlKeyState = LEFT_CTRL_PRESSED
+    return records
+
+
+kernel32 = ctypes.windll.kernel32
+create = kernel32.CreateFileW
+create.restype = wt.HANDLE
+create.argtypes = [
+    wt.LPCWSTR,
+    wt.DWORD,
+    wt.DWORD,
+    wt.LPVOID,
+    wt.DWORD,
+    wt.DWORD,
+    wt.HANDLE,
+]
+write = kernel32.WriteConsoleInputW
+write.argtypes = [
+    wt.HANDLE,
+    ctypes.POINTER(_InputRecord),
+    wt.DWORD,
+    ctypes.POINTER(wt.DWORD),
+]
+kernel32.SetConsoleCtrlHandler(None, True)
+
+console_input = create("CONIN$", GENERIC_READ_WRITE, FILE_SHARE_ALL, None, OPEN_EXISTING, 0, None)
+if console_input == INVALID_HANDLE:
+    print("[ctrl-c] 打不开 CONIN$：注入通道不可用", file=sys.stderr, flush=True)
+
 sentinel = os.path.join(tempfile.gettempdir(), f"minihns-ctrl-c-{os.getpid()}.flag")
-ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
 child = subprocess.Popen(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
 while child.poll() is None:
     if os.path.exists(sentinel):
         os.remove(sentinel)
-        ctypes.windll.kernel32.GenerateConsoleCtrlEvent(0, 0)
+        written = wt.DWORD(0)
+        if not write(console_input, _ctrl_c_records(), 2, ctypes.byref(written)):
+            print("[ctrl-c] WriteConsoleInputW 失败", file=sys.stderr, flush=True)
     time.sleep(0.02)
 sys.exit(child.returncode)
 """
