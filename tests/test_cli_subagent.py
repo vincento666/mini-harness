@@ -215,9 +215,7 @@ def test_a_running_child_stream_carries_no_delta_frames(tmp_path: Path) -> None:
             child = _wait_for_child(client, root)
             child_id = str(child["session_id"])
             kinds: list[str] = []
-            with client.stream(
-                "GET", f"/sessions/{child_id}/events", headers=_headers()
-            ) as stream:
+            with client.stream("GET", f"/sessions/{child_id}/events", headers=_headers()) as stream:
                 assert stream.status_code == 200
                 lines = stream.iter_lines()
                 for _ in range(6):
@@ -252,9 +250,7 @@ def test_a_child_stream_ends_when_the_child_finishes(tmp_path: Path) -> None:
             client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
             child = _wait_for_child(client, root)
             child_id = str(child["session_id"])
-            with client.stream(
-                "GET", f"/sessions/{child_id}/events", headers=_headers()
-            ) as stream:
+            with client.stream("GET", f"/sessions/{child_id}/events", headers=_headers()) as stream:
                 assert stream.status_code == 200
                 frames = _frames_until(stream.iter_lines(), "stream/end")
             end = frames[-1]
@@ -298,18 +294,20 @@ def test_a_child_stream_boundaries(tmp_path: Path) -> None:
             unknown = client.get(f"/sessions/{'0' * 32}/events", headers=_headers())
             assert unknown.status_code == 404
             assert unknown.json()["error"]["code"] == "SESSION_NOT_FOUND"
-            assert client.get(
-                f"/sessions/{child_id}/events?from=-1", headers=_headers()
-            ).status_code == 400
-            assert client.get(
-                f"/sessions/{child_id}/projections/todos", headers=_headers()
-            ).status_code == 404
+            assert (
+                client.get(f"/sessions/{child_id}/events?from=-1", headers=_headers()).status_code
+                == 400
+            )
+            assert (
+                client.get(
+                    f"/sessions/{child_id}/projections/todos", headers=_headers()
+                ).status_code
+                == 404
+            )
             # 坏日志：新建的连接不猜，直接以 LOG_UNREADABLE 收口。
             with (session_dir / f"{child_id}.jsonl").open("a", encoding="utf-8") as handle:
                 handle.write("这一行不是 JSON\n")
-            with client.stream(
-                "GET", f"/sessions/{child_id}/events", headers=_headers()
-            ) as stream:
+            with client.stream("GET", f"/sessions/{child_id}/events", headers=_headers()) as stream:
                 assert stream.status_code == 200
                 frames = _frames_until(stream.iter_lines(), "stream/end")
             broken = json.loads(frames[-1]["data"])
