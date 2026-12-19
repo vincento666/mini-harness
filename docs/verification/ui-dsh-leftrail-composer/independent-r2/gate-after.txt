@@ -1,0 +1,12 @@
+# 门禁复跑（head f82b35e）
+
+## tsc
+$ cd shell && npx tsc --noEmit
+exit 0
+
+## vitest
+
+## 定向 e2e
+
+  10 passed (34.0s)
+E2E_EXIT=0

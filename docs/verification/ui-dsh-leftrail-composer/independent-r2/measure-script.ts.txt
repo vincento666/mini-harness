@@ -1,0 +1,451 @@
+import { test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { expandTurns, revealAll } from "./reveal";
+
+/**
+ * 独立复验测量脚本（测试工程师侧，不属于产品代码）：只采集，不在用例里下 PASS/FAIL 判决。
+ * 同一份脚本分别在修复前（父提交）与修复后（本轮 head）各跑一次，输出两份 JSON 供对照。
+ * 输出目录用 ACCEPT_OUT 指定，默认落在 docs/verification/ui-dsh-leftrail-composer/independent-r2/after。
+ */
+
+const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
+const TOKEN_KEY = "minihns.web.token";
+const SETTINGS_KEY = "shell:settings:1";
+const WORKSPACES_KEY = "shell:workspaces:1";
+const HEADERS = { Authorization: `Bearer ${WEB_TOKEN}` };
+const OUT = process.env.ACCEPT_OUT ?? "../docs/verification/ui-dsh-leftrail-composer/independent-r2/after";
+const WORKSPACE = `${process.cwd()}/.e2e-accept-r2/ws-alpha`;
+
+const PROPS = [
+  "font-size", "line-height", "font-weight", "letter-spacing", "color", "background-color",
+  "border-radius", "padding-top", "padding-right", "padding-bottom", "padding-left",
+  "margin-top", "margin-right", "margin-bottom", "margin-left", "gap", "min-height", "height",
+  "border-top-width", "border-bottom-width", "border-bottom-color", "border-bottom-style",
+  "text-decoration-line", "box-shadow", "opacity",
+] as const;
+
+const live = new Set<string>();
+
+async function seed(api: APIRequestContext, name: string, fixture: string): Promise<string> {
+  const workspace = `${process.cwd()}/.e2e-accept-r2/${name}`;
+  mkdirSync(workspace, { recursive: true });
+  const response = await api.post("/api/sessions", {
+    headers: HEADERS,
+    data: { provider: "mock", fixture, workspace, approval: "auto" },
+  });
+  if (response.status() !== 201) throw new Error(`seed failed: ${response.status()}`);
+  const body = (await response.json()) as { session_id: string };
+  live.add(body.session_id);
+  return body.session_id;
+}
+
+async function runTurn(api: APIRequestContext, sessionId: string): Promise<void> {
+  const sent = await api.post(`/api/sessions/${sessionId}/messages`, {
+    headers: HEADERS,
+    data: { content: "开始" },
+  });
+  if (sent.status() !== 202) throw new Error(`send failed: ${sent.status()}`);
+  for (let round = 0; round < 120; round += 1) {
+    const response = await api.get("/api/sessions", { headers: HEADERS });
+    const body = (await response.json()) as {
+      sessions: Array<{ session_id: string; status: string }>;
+    };
+    if (body.sessions.find((item) => item.session_id === sessionId)?.status === "idle") return;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error("turn did not settle");
+}
+
+const snap = (locator: Locator): Promise<Record<string, unknown>> =>
+  locator.evaluate((element, props) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    const values: Record<string, string> = {};
+    for (const prop of props as string[]) values[prop] = style.getPropertyValue(prop);
+    return {
+      rect: { x: box.x, y: box.y, w: box.width, h: box.height, right: box.right, bottom: box.bottom },
+      style: values,
+      text: (element.textContent ?? "").trim().slice(0, 40),
+    };
+  }, PROPS as unknown as string[]);
+
+async function maybe(locator: Locator): Promise<Record<string, unknown>> {
+  if ((await locator.count()) === 0) return { missing: true };
+  const raw = await snap(locator.first());
+  const rect = raw.rect as Record<string, number>;
+  const rounded: Record<string, number> = {};
+  for (const [key, value] of Object.entries(rect)) rounded[key] = Math.round(value * 100) / 100;
+  return { ...raw, rect: rounded };
+}
+
+/** 文字左/右缘：用 Range 量首末字符，而不是量盒子（盒子含内距，会漏掉 8px 的差）。 */
+const textEdges = (locator: Locator): Promise<Record<string, number>> =>
+  locator.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const box = range.getBoundingClientRect();
+    return { left: Math.round(box.left * 100) / 100, right: Math.round(box.right * 100) / 100 };
+  });
+
+const pseudo = (locator: Locator, which: "::after" | "::before"): Promise<Record<string, string>> =>
+  locator.evaluate((element, args) => {
+    const style = getComputedStyle(element, args.which);
+    const out: Record<string, string> = {};
+    for (const prop of ["content", "height", "background-color", "border-radius", "left", "right", "bottom"]) {
+      out[prop] = style.getPropertyValue(prop);
+    }
+    return out;
+  }, { which });
+
+const shot = async (page: Page, file: string): Promise<void> => {
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: `${OUT}/${file}` });
+};
+
+const shotOf = async (locator: Locator, file: string): Promise<void> => {
+  mkdirSync(OUT, { recursive: true });
+  await locator.screenshot({ path: `${OUT}/${file}` });
+};
+
+async function boot(page: Page, theme: "dark" | "light"): Promise<void> {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(
+    ([tokenKey, token, settingsKey, settings, workspacesKey, workspaces]) => {
+      localStorage.setItem(tokenKey, token);
+      localStorage.setItem(settingsKey, settings);
+      localStorage.setItem(workspacesKey, workspaces);
+    },
+    [
+      TOKEN_KEY,
+      WEB_TOKEN,
+      SETTINGS_KEY,
+      JSON.stringify({
+        profiles: [],
+        defaults: { preset: "standard" },
+        display: { theme, showCodes: false },
+        notifications: { enabled: false },
+      }),
+      WORKSPACES_KEY,
+      JSON.stringify({
+        version: 1,
+        workspaces: [
+          {
+            id: "w-alpha",
+            path: WORKSPACE,
+            title: "alpha",
+            defaults: { preset: "standard" },
+            createdAt: "2026-12-20T00:00:00.000Z",
+          },
+        ],
+        order: ["w-alpha"],
+      }),
+    ] as const,
+  );
+}
+
+async function open(page: Page, sessionId?: string): Promise<void> {
+  await page.goto("/");
+  const sidebar = page.getByTestId("session-sidebar");
+  // 首屏异步挂载：先等侧栏出现，再决定要不要点抽屉开关（>=1000 宽没有可点的开关）。
+  await sidebar.waitFor({ state: "visible", timeout: 15_000 }).catch(() => undefined);
+  if (!(await sidebar.isVisible())) {
+    await page.getByTestId("sidebar-toggle").click();
+  }
+  await revealAll(page);
+  if (sessionId !== undefined) {
+    await page.getByTestId(`session-item-${sessionId}`).click();
+    await page.getByTestId("canvas-current").waitFor({ state: "visible" });
+  }
+  await page.mouse.move(2, 2);
+}
+
+async function linger(page: Page): Promise<void> {
+  await page.waitForTimeout(320);
+}
+
+/** 一个 chip 的右侧留白：文字右缘、箭头右缘各自到 chip 右缘的距离。 */
+const chipBox = (locator: Locator): Promise<Record<string, unknown>> =>
+  locator.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    const label = node.querySelector<HTMLElement>(".chip-label");
+    const chev = node.querySelector<SVGElement>("svg.chev");
+    const lead = node.querySelector<SVGElement>("svg:not(.chev)");
+    const labelBox = label?.getBoundingClientRect();
+    const chevBox = chev?.getBoundingClientRect();
+    const leadBox = lead?.getBoundingClientRect();
+    const r = (value: number): number => Math.round(value * 100) / 100;
+    return {
+      rect: { x: r(box.x), w: r(box.width), h: r(box.height), right: r(box.right) },
+      style: {
+        padding: `${style.paddingTop} ${style.paddingRight} ${style.paddingBottom} ${style.paddingLeft}`,
+        gap: style.gap,
+        height: style.height,
+        radius: style.borderRadius,
+        font: `${style.fontSize}/${style.lineHeight} ${style.fontWeight}`,
+        color: style.color,
+      },
+      label: labelBox === undefined ? null : { x: r(labelBox.x), right: r(labelBox.right), text: label?.textContent ?? "" },
+      chev: chevBox === undefined ? null : { x: r(chevBox.x), right: r(chevBox.right), w: r(chevBox.width) },
+      leadIcon: leadBox === undefined ? null : { right: r(leadBox.right), w: r(leadBox.width) },
+      derived: {
+        chevToRight: chevBox === undefined ? null : r(box.right - chevBox.right),
+        labelToRight: labelBox === undefined ? null : r(box.right - labelBox.right),
+        labelToChev: labelBox === undefined || chevBox === undefined ? null : r(chevBox.x - labelBox.right),
+        leadToLabel: leadBox === undefined || labelBox === undefined ? null : r(labelBox.x - leadBox.right),
+      },
+      // 去掉右内距后的理论宽（用于核对「比修复前窄 4px」：DSH padding-right 20 对应 mini 4）。
+    };
+  });
+
+test.afterEach(async ({ request }) => {
+  for (const id of [...live]) {
+    await request.delete(`/api/sessions/${id}`, { headers: HEADERS }).catch(() => undefined);
+    live.delete(id);
+  }
+});
+
+test("暗色 1440：I-1 / I-2 / I-4 与回归项 computed 值", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await boot(page, "dark");
+  const rich = await seed(request, "ws-alpha", "e2e/fixtures/v1-visual.json");
+  await runTurn(request, rich);
+
+  await open(page, rich);
+  await expandTurns(page);
+  await shot(page, "r2-conv-1440-dark.png");
+  await shotOf(page.locator(".sidebar").first(), "r2-sidebar-1440-dark.png");
+  await shotOf(page.getByTestId("composer-card"), "r2-composer-1440-dark.png");
+  await shotOf(page.getByTestId("session-topbar"), "r2-topbar-1440-dark.png");
+
+  const out: Record<string, unknown> = {};
+
+  // ── I-2 标题 / 首个页签的文字左缘（Range 量文字，不量盒子） ──
+  const title = page.getByTestId("canvas-current");
+  const firstTab = page.getByTestId("view-conversation");
+  const tabsRow = page.locator(".canvas-tabs").first();
+  out.i2 = {
+    titleBox: await maybe(title),
+    titleText: await textEdges(title),
+    firstTabBox: await maybe(firstTab),
+    firstTabText: await textEdges(firstTab),
+    tabsRow: await maybe(tabsRow),
+    meta: await maybe(page.getByTestId("session-header-meta")),
+    badge: await maybe(page.getByTestId("session-header-status")),
+  };
+  await shotOf(title, "r2-title-crop.png");
+  await shotOf(tabsRow, "r2-tabs-crop.png");
+
+  // ── I-4 三个 chip ──
+  out.i4 = {
+    workspace: await chipBox(page.getByTestId("workspace-select")),
+    permission: await chipBox(page.getByTestId("permission-select")),
+    model: await chipBox(page.getByTestId("model-select")),
+  };
+  const toolsRight = page.locator(".tools-right").first();
+  if ((await toolsRight.count()) > 0) {
+    out.i4Row = await maybe(toolsRight);
+  }
+  await shotOf(page.getByTestId("composer-card"), "r2-composer-chips-crop.png");
+
+  // ── I-1 分组头 hover / 点击 ──
+  const group = page.locator('[data-testid="session-group"]:not([data-ungrouped="true"])').first();
+  const toggle = group.locator(".group-toggle").first();
+  const headRead = async (): Promise<Record<string, unknown>> => ({
+    group: await maybe(group),
+    head: await maybe(group.locator(".group-head").first()),
+    toggle: await maybe(toggle),
+    name: await maybe(toggle.locator(".group-name")),
+    icon: await maybe(toggle.locator(".group-icon")),
+    chev: await maybe(toggle.locator(".group-chev")),
+    iconSvg: await maybe(toggle.locator(".group-icon svg")),
+    chevSvg: await maybe(toggle.locator(".group-chev svg")),
+    count: await maybe(toggle.locator(".group-count")),
+    toggleId: await toggle.getAttribute("data-testid"),
+    chevCount: await group.locator(".group-chev").count(),
+  });
+  await page.mouse.move(2, 2);
+  await linger(page);
+  const idle = await headRead();
+  await shotOf(group.locator(".group-head").first(), "r2-group-head-idle.png");
+
+  await toggle.hover();
+  await linger(page);
+  const hover = await headRead();
+  await shotOf(group.locator(".group-head").first(), "r2-group-head-hover.png");
+
+  // hover 已亮起时点击：折叠 + 选中，检查底色与下划线。
+  await toggle.click();
+  await linger(page);
+  const afterClick = await headRead();
+  await shotOf(group.locator(".group-head").first(), "r2-group-head-clicked.png");
+  await toggle.click();
+  await linger(page);
+
+  // 组头右侧（+ / 菜单）区域 hover：只作范围观察，不当作判据。
+  await group.locator(".group-head").first().hover({ position: { x: 210, y: 12 } });
+  await linger(page);
+  const hoverRightEdge = await headRead();
+  await page.mouse.move(2, 2);
+  await linger(page);
+
+  out.i1 = { idle, hover, afterClick, hoverRightEdge };
+
+  // ── 回归：左栏 ──
+  const hoverStates: Record<string, unknown> = {};
+  const row = page.locator(".side-row").first();
+  await linger(page);
+  hoverStates.rowIdle = await maybe(row);
+  await row.hover();
+  await linger(page);
+  hoverStates.rowHover = await maybe(row);
+  hoverStates.rowHoverName = await maybe(page.locator(".side-row .s-name").first());
+  await shotOf(page.locator(".sidebar").first(), "r2-sidebar-row-hover.png");
+
+  const newSession = page.locator(".new-session-btn").first();
+  hoverStates.newSessionIdle = await maybe(newSession);
+  await newSession.hover();
+  await linger(page);
+  hoverStates.newSessionHover = await maybe(newSession);
+  await shotOf(newSession, "r2-new-session-hover.png");
+
+  out.sidebar = {
+    container: await maybe(page.locator(".sidebar").first()),
+    brand: await maybe(page.locator(".brand").first()),
+    sectionHead: await maybe(page.locator(".side-head").first()),
+    sectionTitle: await maybe(page.locator(".side-title").first()),
+    sectionIconButton: await maybe(page.getByTestId("sessions-search-open")),
+    sessionRow: hoverStates.rowIdle,
+    sessionName: await maybe(page.locator(".side-row .s-name").first()),
+    sessionTime: await maybe(page.locator(".side-row .s-time").first()),
+    profile: await maybe(page.locator(".profile").first()),
+    profileName: await maybe(page.locator(".profile-name").first()),
+    profileCaption: await maybe(page.locator(".profile .caption").first()),
+  };
+  out.hoverSidebar = hoverStates;
+
+  // ── 回归：composer ──
+  const chip = page.getByTestId("permission-select");
+  const chipIdle = await maybe(chip);
+  await chip.hover();
+  await linger(page);
+  const chipHover = await maybe(chip);
+  await page.mouse.move(2, 2);
+  await linger(page);
+  const more = page.getByTestId("composer-more");
+  const moreIdle = await maybe(more);
+  await more.hover();
+  await linger(page);
+  const moreHover = await maybe(more);
+  await page.mouse.move(2, 2);
+  await linger(page);
+
+  out.composer = {
+    card: await maybe(page.getByTestId("composer-card")),
+    input: await maybe(page.getByTestId("composer-input")),
+    more: moreIdle,
+    send: await maybe(page.getByTestId("composer-send")),
+    usage: await maybe(page.locator(".usage").first()),
+  };
+  out.hoverComposer = { chipIdle, chipHover, moreIdle, moreHover };
+
+  // ── 回归：顶部 + 页签 hover / 点击 ──
+  const tabIdle = await maybe(page.getByTestId("view-events"));
+  await page.getByTestId("view-events").hover();
+  await linger(page);
+  const tabHover = await maybe(page.getByTestId("view-events"));
+  const tabHoverAfter = await pseudo(page.getByTestId("view-events"), "::after");
+  await shotOf(page.getByTestId("session-topbar"), "r2-topbar-tab-hover.png");
+  await page.getByTestId("view-events").click();
+  await linger(page);
+  const tabClicked = await maybe(page.getByTestId("view-events"));
+  const tabClickedAfter = await pseudo(page.getByTestId("view-events"), "::after");
+  const otherTab = await maybe(page.getByTestId("view-conversation"));
+  await page.getByTestId("view-conversation").click();
+  await linger(page);
+
+  out.topbar = {
+    header: await maybe(page.getByTestId("session-topbar")),
+    titleRow: await maybe(page.getByTestId("session-header")),
+    tabsRow: await maybe(tabsRow),
+    tab: tabIdle,
+    activeTab: await maybe(page.locator(".canvas-tabs .segment.active").first()),
+    activeTabAfter: await pseudo(page.locator(".canvas-tabs .segment.active").first(), "::after"),
+    railToggle: await maybe(page.getByTestId("right-rail-toggle")),
+  };
+  out.hoverTopbar = { tabIdle, tabHover, tabHoverAfter, tabClicked, tabClickedAfter, otherTab };
+
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(`${OUT}/computed-dark.json`, JSON.stringify(out, null, 1));
+});
+
+test("浅色 1440：三区域只采值（本轮不判定）", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  await boot(page, "light");
+  const rich = await seed(request, "ws-alpha", "e2e/fixtures/v1-visual.json");
+  await runTurn(request, rich);
+  await open(page, rich);
+  await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+  await shot(page, "r2-conv-1440-light.png");
+  await shotOf(page.getByTestId("composer-card"), "r2-composer-1440-light.png");
+  await shotOf(page.getByTestId("session-topbar"), "r2-topbar-1440-light.png");
+  const title = page.getByTestId("canvas-current");
+  const firstTab = page.getByTestId("view-conversation");
+  writeFileSync(
+    `${OUT}/computed-light.json`,
+    JSON.stringify(
+      {
+        i2: {
+          titleBox: await maybe(title),
+          titleText: await textEdges(title),
+          firstTabBox: await maybe(firstTab),
+          firstTabText: await textEdges(firstTab),
+        },
+        i4: {
+          workspace: await chipBox(page.getByTestId("workspace-select")),
+          permission: await chipBox(page.getByTestId("permission-select")),
+          model: await chipBox(page.getByTestId("model-select")),
+        },
+        sidebar: {
+          groupName: await maybe(page.locator(".group-name").first()),
+          groupIcon: await maybe(page.locator(".group-icon").first()),
+          groupChev: await maybe(page.locator(".group-chev").first()),
+        },
+      },
+      null,
+      1,
+    ),
+  );
+});
+
+test("窄断点 720 / 460：composer 与 chip 不裁切", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await boot(page, "dark");
+  const rich = await seed(request, "ws-alpha", "e2e/fixtures/v1-visual.json");
+  await runTurn(request, rich);
+
+  const report: Record<string, unknown> = {};
+  for (const width of [720, 460]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, rich);
+    const card = await maybe(page.getByTestId("composer-card"));
+    const doc = (await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }))) as { scrollWidth: number; innerWidth: number };
+    report[String(width)] = {
+      card,
+      doc,
+      chips: {
+        workspace: await chipBox(page.getByTestId("workspace-select")),
+        permission: await chipBox(page.getByTestId("permission-select")),
+        model: await chipBox(page.getByTestId("model-select")),
+      },
+      send: await maybe(page.getByTestId("composer-send")),
+    };
+    await shot(page, `r2-conv-${width}-dark.png`);
+  }
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(`${OUT}/narrow.json`, JSON.stringify(report, null, 1));
+});

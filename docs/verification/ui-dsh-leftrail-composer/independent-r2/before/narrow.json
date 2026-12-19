@@ -1,0 +1,386 @@
+{
+ "460": {
+  "card": {
+   "rect": {
+    "x": 12,
+    "y": 747,
+    "w": 436,
+    "h": 123,
+    "right": 448,
+    "bottom": 870
+   },
+   "style": {
+    "font-size": "14px",
+    "line-height": "24px",
+    "font-weight": "400",
+    "letter-spacing": "normal",
+    "color": "rgb(249, 250, 251)",
+    "background-color": "rgb(44, 44, 46)",
+    "border-radius": "28px",
+    "padding-top": "8px",
+    "padding-right": "0px",
+    "padding-bottom": "0px",
+    "padding-left": "0px",
+    "margin-top": "0px",
+    "margin-right": "0px",
+    "margin-bottom": "0px",
+    "margin-left": "0px",
+    "gap": "12px",
+    "min-height": "0px",
+    "height": "123px",
+    "border-top-width": "0px",
+    "border-bottom-width": "0px",
+    "border-bottom-color": "rgb(229, 231, 235)",
+    "border-bottom-style": "solid",
+    "text-decoration-line": "none",
+    "box-shadow": "rgba(255, 255, 255, 0.14) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.035) 0px 4px 16px 0px, rgba(0, 0, 0, 0.024) 0px 0px 18.3219px 0px",
+    "opacity": "1"
+   },
+   "text": "alpha工作区可写 · 自动批准mock"
+  },
+  "doc": {
+   "scrollWidth": 460,
+   "innerWidth": 460
+  },
+  "chips": {
+   "workspace": {
+    "rect": {
+     "x": 64,
+     "w": 48,
+     "h": 28,
+     "right": 112
+    },
+    "style": {
+     "padding": "0px 8px 0px 8px",
+     "gap": "4px",
+     "height": "28px",
+     "radius": "8px",
+     "font": "13px/20px 500",
+     "color": "rgb(207, 211, 214)"
+    },
+    "label": {
+     "x": 0,
+     "right": 0,
+     "text": "alpha"
+    },
+    "chev": {
+     "x": 92,
+     "right": 104,
+     "w": 12
+    },
+    "leadIcon": {
+     "right": 88,
+     "w": 16
+    },
+    "derived": {
+     "chevToRight": 8,
+     "labelToRight": 112,
+     "labelToChev": 92,
+     "leadToLabel": -88
+    }
+   },
+   "permission": {
+    "rect": {
+     "x": 288,
+     "w": 48,
+     "h": 28,
+     "right": 336
+    },
+    "style": {
+     "padding": "0px 8px 0px 8px",
+     "gap": "4px",
+     "height": "28px",
+     "radius": "8px",
+     "font": "13px/20px 500",
+     "color": "rgb(207, 211, 214)"
+    },
+    "label": {
+     "x": 0,
+     "right": 0,
+     "text": "工作区可写 · 自动批准"
+    },
+    "chev": {
+     "x": 316,
+     "right": 328,
+     "w": 12
+    },
+    "leadIcon": {
+     "right": 312,
+     "w": 16
+    },
+    "derived": {
+     "chevToRight": 8,
+     "labelToRight": 336,
+     "labelToChev": 316,
+     "leadToLabel": -312
+    }
+   },
+   "model": {
+    "rect": {
+     "x": 348,
+     "w": 48,
+     "h": 28,
+     "right": 396
+    },
+    "style": {
+     "padding": "0px 8px 0px 8px",
+     "gap": "4px",
+     "height": "28px",
+     "radius": "8px",
+     "font": "13px/20px 500",
+     "color": "rgb(207, 211, 214)"
+    },
+    "label": {
+     "x": 0,
+     "right": 0,
+     "text": "mock"
+    },
+    "chev": {
+     "x": 376,
+     "right": 388,
+     "w": 12
+    },
+    "leadIcon": {
+     "right": 372,
+     "w": 16
+    },
+    "derived": {
+     "chevToRight": 8,
+     "labelToRight": 396,
+     "labelToChev": 376,
+     "leadToLabel": -372
+    }
+   }
+  },
+  "send": {
+   "rect": {
+    "x": 408,
+    "y": 830,
+    "w": 32,
+    "h": 32,
+    "right": 440,
+    "bottom": 862
+   },
+   "style": {
+    "font-size": "14px",
+    "line-height": "24px",
+    "font-weight": "400",
+    "letter-spacing": "normal",
+    "color": "rgb(255, 255, 255)",
+    "background-color": "rgb(122, 170, 255)",
+    "border-radius": "50%",
+    "padding-top": "0px",
+    "padding-right": "0px",
+    "padding-bottom": "0px",
+    "padding-left": "0px",
+    "margin-top": "0px",
+    "margin-right": "0px",
+    "margin-bottom": "0px",
+    "margin-left": "0px",
+    "gap": "normal",
+    "min-height": "auto",
+    "height": "32px",
+    "border-top-width": "0px",
+    "border-bottom-width": "0px",
+    "border-bottom-color": "rgb(255, 255, 255)",
+    "border-bottom-style": "none",
+    "text-decoration-line": "none",
+    "box-shadow": "none",
+    "opacity": "0.4"
+   },
+   "text": ""
+  }
+ },
+ "720": {
+  "card": {
+   "rect": {
+    "x": 12,
+    "y": 747,
+    "w": 696,
+    "h": 123,
+    "right": 708,
+    "bottom": 870
+   },
+   "style": {
+    "font-size": "14px",
+    "line-height": "24px",
+    "font-weight": "400",
+    "letter-spacing": "normal",
+    "color": "rgb(249, 250, 251)",
+    "background-color": "rgb(44, 44, 46)",
+    "border-radius": "28px",
+    "padding-top": "8px",
+    "padding-right": "0px",
+    "padding-bottom": "0px",
+    "padding-left": "0px",
+    "margin-top": "0px",
+    "margin-right": "0px",
+    "margin-bottom": "0px",
+    "margin-left": "0px",
+    "gap": "12px",
+    "min-height": "0px",
+    "height": "123px",
+    "border-top-width": "0px",
+    "border-bottom-width": "0px",
+    "border-bottom-color": "rgb(229, 231, 235)",
+    "border-bottom-style": "solid",
+    "text-decoration-line": "none",
+    "box-shadow": "rgba(255, 255, 255, 0.173) 0px 0px 0px 0.5px, rgba(0, 0, 0, 0.043) 0px 4px 16px 0px, rgba(0, 0, 0, 0.01) 0px 0px 8.48316px 0px",
+    "opacity": "1"
+   },
+   "text": "alpha工作区可写 · 自动批准mock"
+  },
+  "doc": {
+   "scrollWidth": 720,
+   "innerWidth": 720
+  },
+  "chips": {
+   "workspace": {
+    "rect": {
+     "x": 64,
+     "w": 83.81,
+     "h": 28,
+     "right": 147.81
+    },
+    "style": {
+     "padding": "0px 8px 0px 8px",
+     "gap": "4px",
+     "height": "28px",
+     "radius": "8px",
+     "font": "13px/20px 500",
+     "color": "rgb(207, 211, 214)"
+    },
+    "label": {
+     "x": 92,
+     "right": 123.81,
+     "text": "alpha"
+    },
+    "chev": {
+     "x": 127.81,
+     "right": 139.81,
+     "w": 12
+    },
+    "leadIcon": {
+     "right": 88,
+     "w": 16
+    },
+    "derived": {
+     "chevToRight": 8,
+     "labelToRight": 24,
+     "labelToChev": 4,
+     "leadToLabel": 4
+    }
+   },
+   "permission": {
+    "rect": {
+     "x": 380.38,
+     "w": 180.56,
+     "h": 28,
+     "right": 560.94
+    },
+    "style": {
+     "padding": "0px 8px 0px 8px",
+     "gap": "4px",
+     "height": "28px",
+     "radius": "8px",
+     "font": "13px/20px 500",
+     "color": "rgb(207, 211, 214)"
+    },
+    "label": {
+     "x": 408.38,
+     "right": 536.94,
+     "text": "工作区可写 · 自动批准"
+    },
+    "chev": {
+     "x": 540.94,
+     "right": 552.94,
+     "w": 12
+    },
+    "leadIcon": {
+     "right": 404.38,
+     "w": 16
+    },
+    "derived": {
+     "chevToRight": 8,
+     "labelToRight": 24,
+     "labelToChev": 4,
+     "leadToLabel": 4
+    }
+   },
+   "model": {
+    "rect": {
+     "x": 572.94,
+     "w": 83.06,
+     "h": 28,
+     "right": 656
+    },
+    "style": {
+     "padding": "0px 8px 0px 8px",
+     "gap": "4px",
+     "height": "28px",
+     "radius": "8px",
+     "font": "13px/20px 500",
+     "color": "rgb(207, 211, 214)"
+    },
+    "label": {
+     "x": 600.94,
+     "right": 632,
+     "text": "mock"
+    },
+    "chev": {
+     "x": 636,
+     "right": 648,
+     "w": 12
+    },
+    "leadIcon": {
+     "right": 596.94,
+     "w": 16
+    },
+    "derived": {
+     "chevToRight": 8,
+     "labelToRight": 24,
+     "labelToChev": 4,
+     "leadToLabel": 4
+    }
+   }
+  },
+  "send": {
+   "rect": {
+    "x": 668,
+    "y": 830,
+    "w": 32,
+    "h": 32,
+    "right": 700,
+    "bottom": 862
+   },
+   "style": {
+    "font-size": "14px",
+    "line-height": "24px",
+    "font-weight": "400",
+    "letter-spacing": "normal",
+    "color": "rgb(255, 255, 255)",
+    "background-color": "rgb(122, 170, 255)",
+    "border-radius": "50%",
+    "padding-top": "0px",
+    "padding-right": "0px",
+    "padding-bottom": "0px",
+    "padding-left": "0px",
+    "margin-top": "0px",
+    "margin-right": "0px",
+    "margin-bottom": "0px",
+    "margin-left": "0px",
+    "gap": "normal",
+    "min-height": "auto",
+    "height": "32px",
+    "border-top-width": "0px",
+    "border-bottom-width": "0px",
+    "border-bottom-color": "rgb(255, 255, 255)",
+    "border-bottom-style": "none",
+    "text-decoration-line": "none",
+    "box-shadow": "none",
+    "opacity": "0.4"
+   },
+   "text": ""
+  }
+ }
+}

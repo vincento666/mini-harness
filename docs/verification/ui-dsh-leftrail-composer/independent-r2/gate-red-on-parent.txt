@@ -1,0 +1,12 @@
+    Expected: "rgb(24, 24, 27)"
+    Received: "rgb(82, 82, 91)"
+      497 |   expect(head.chev).not.toBeNull();
+    > 498 |   expect(head.icon).toBe(head.name);
+      499 |   expect(head.chev).toBe(head.name);
+      500 |   expect(head.background).toBe("rgba(0, 0, 0, 0)");
+      501 |   expect(head.decoration).toBe("none");
+    Error: expect(received).toBeLessThanOrEqual(expected)
+    Expected: <= 1
+    Received:    8
+    > 166 |   expect(Math.abs((await textLeft(title)) - (await textLeft(tabs)))).toBeLessThanOrEqual(1);
+  2 failed
