@@ -597,9 +597,13 @@ class HostServer:
         )
 
     async def _list_sessions(self, request: web.Request) -> web.Response:
+        # 三处来源：磁盘索引（已收尾）→ 活根句柄 → 活子会话；后写覆盖先写，同一 id 只一条。
         sessions = dict(self._state.index)
         sessions.update(
             {session_id: handle.view() for session_id, handle in self._state.sessions.items()}
+        )
+        sessions.update(
+            {session_id: child.view() for session_id, child in self._state.children.items()}
         )
         return web.json_response({"sessions": list(sessions.values())})
 
@@ -637,6 +641,10 @@ class HostServer:
         handle = self._state.sessions.get(session_id)
         if handle is not None:
             return web.json_response(handle.view())
+        child = self._state.children.get(session_id)
+        if child is not None:
+            # 运行中的子会话只在这一层可见：`/events` 仍只认活根句柄（design §7 F5/1.2）。
+            return web.json_response(child.view())
         indexed = self._state.index.get(session_id)
         if indexed is None:
             return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
