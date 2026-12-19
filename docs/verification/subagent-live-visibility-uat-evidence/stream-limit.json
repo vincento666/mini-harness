@@ -1,0 +1,15 @@
+{
+  "port": 58503,
+  "child": "089e1ccb37ab4e2eab6677d12d308aa2",
+  "concurrent_statuses": [
+    200,
+    200,
+    200,
+    200,
+    429
+  ],
+  "status_after_release": 200,
+  "release_recovery_seconds": 8.09,
+  "child_running": "running",
+  "protocol": 1
+}
