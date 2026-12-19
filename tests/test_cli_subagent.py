@@ -171,15 +171,32 @@ def test_the_parent_stream_does_not_forward_child_events(tmp_path: Path) -> None
             listed = client.get("/sessions", headers=_headers()).json()["sessions"]
             child = next(item for item in listed if item.get("parent_session_id") == root)
 
-        streamed = "\n".join(frame["data"] for frame in frames)
-        # 父流里只有父自己的记录：子会话的 id 与它的 session/start 一次都不出现。
-        assert child["session_id"] not in streamed
-        starts = [
-            json.loads(frame["data"])["payload"]
-            for frame in frames
-            if frame["event"] == "session/start"
-        ]
+        streamed = [json.loads(frame["data"]) for frame in frames]
+        child_id = str(child["session_id"])
+        # 冻结面的原意是「不转发子过程」，按**归属**判、不按子串出现判：
+        # 父流里不得有归属子会话的记录，也不得出现子会话产生的过程记录。
+        # 父自己的 `tool/result` 里允许带 `meta.subagent.child_session_id`（那是父的工具结果）。
+        assert [
+            record["session_id"] for record in streamed if record["session_id"] == child_id
+        ] == []
+        # 也不得把子会话的过程记录改写成父的记录转发（除父自己的 `tool/result` 回执）。
+        assert [
+            record
+            for record in streamed
+            if record["type"].startswith(("session/", "model/", "tool/"))
+            and record["type"] != "tool/result"
+            and child_id in json.dumps(record["payload"], ensure_ascii=False)
+        ] == []
+        # 子会话自己的 `session/start` 一次都不出现（父流里只有一个 `entry=host` 的 start）。
+        starts = [record["payload"] for record in streamed if record["type"] == "session/start"]
         assert [payload["entry"] for payload in starts] == ["host"]
+        # 回执只出现在父自己的 `tool/result` 里，且带的是子会话 id。
+        receipts = [
+            record["payload"]["subagent"]
+            for record in streamed
+            if record["type"] == "tool/result" and "subagent" in record["payload"]
+        ]
+        assert [receipt["child_session_id"] for receipt in receipts] == [child_id]
     finally:
         _stop(process)
 

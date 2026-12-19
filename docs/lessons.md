@@ -30,7 +30,7 @@
 - Evidence: 原文见 `docs/lessons-archive.md`；L-099 的 `usage` 输出与 `model/delta` 帧键集合判据
 - Reconfirmed: `docs/verification/session-model-switch-uat.md`（U9 的「只列档案」判据）、`docs/verification/subagent-live-registration-mutation.md`（M4 存活 → 配额判据补「未达上限仍放行」）
 - Why not executable: 需要判断「删掉哪一行实现会红」，是语义判断，单一静态检查覆盖不了改名/迁移后的单位错层。
-- Next use: 新判据先问「删掉实现里哪一行它会红」；上界类判据双向判（达上限拒、未达上限仍放行）；「改名 / 迁移」收尾把真实产物当外部数据读一遍，断言键与值同层
+- Next use: 新判据先问「删掉实现里哪一行它会红」；上界类判据双向判（达上限拒、未达上限仍放行）；「改名 / 迁移」收尾把真实产物当外部数据读一遍，断言键与值同层；「不得出现 X」按归属判，不按子串判
 
 ### L-182 一条判据只动一个旋钮，覆盖每条独立路径的不显眼成员
 

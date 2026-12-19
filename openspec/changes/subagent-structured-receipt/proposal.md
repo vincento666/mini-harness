@@ -41,3 +41,15 @@
 - `tool/result` 的载荷变宽（每个 `subagent` 调用多约 120 字节），日志体积略增；回放与折叠不读它，上下文成本为零。
 - 回执一旦写入就是**durable 形状**：字段语义此后只能加、不能改（`receipt: 1` 是版本位）。**是否需要 ADR** 交人裁（见 design §7 F4）。
 - 模型可见文本从「一段」变「三段」，父会话的 token 成本略升（约一行摘要 + 一行段标题）；换来的是「它说了什么」与「它为什么停」可分辨。
+
+## 判据变更（2026-12-19，人裁 A）
+
+`tests/test_cli_subagent.py::test_the_parent_stream_does_not_forward_child_events` 原来按**子串**判：`child["session_id"] not in streamed`。回执把 `child_session_id` 写进父自己的 `tool/result` 之后这条判据红，但**冻结面的原意是「不转发子过程」，不是「子 id 不能出现在父日志」**——DSH 的 `createSettlementMessage` 本来就把 `source.senderSessionId` 放进父的结算消息（`continuation-messages.ts:132-176`）。
+
+改成按**归属**判，三段各自钉一件事：
+
+1. 父流里不得有 `session_id == child` 的记录（归属）；
+2. 不得把子会话的过程记录改写成父的记录转发（除父自己的 `tool/result`）；
+3. 父自己的 `tool/result.payload.subagent.child_session_id` 允许存在，且必须等于该子会话 id（回执是父的工具结果，不是子过程）。
+
+B 案（回执不带 `child_session_id`、只靠 `tool_call_id` 关联）**不采用**：`parent_tool_call_id` 只在进程内持有，落盘后关联会断。
