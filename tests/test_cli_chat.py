@@ -340,15 +340,26 @@ _WINDOWS_CTRL_C_REASON = (
 )
 
 
-def _wait_until_log_contains(tmp_path: Path, process: Any, marker: str, what: str) -> None:
-    """等子进程把某个标记写进日志：黑盒里的「等到它真跑到那儿」。"""
-    for _ in range(200):
+def _wait_until_log_contains(
+    tmp_path: Path, process: Any, marker: str, what: str, timeout: float = 20.0
+) -> None:
+    """等子进程把某个标记写进日志：黑盒里的「等到它真跑到那儿」。
+
+    `timeout` 要给过「那件事最迟何时发生」：Windows 的控制台取消事件要等阻塞中的工具调用
+    返回才会被主线程消费，而取消那两条 fixture 的工具超时是 30 秒，所以屏障用 60 秒——
+    有界，但不跟 30 秒的固定工具超时抢跑。
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         logs = _log_files(tmp_path)
         if logs and marker in logs[0].read_text(encoding="utf-8"):
             return
+        if process.poll() is not None:
+            break
         time.sleep(0.1)
+    code = process.poll()
     process.kill()
-    pytest.fail(f"子进程没有{what}")
+    pytest.fail(f"子进程没有{what}（退出码 {code}）")
 
 
 async def test_the_chat_handler_cancels_the_running_turn() -> None:
@@ -865,7 +876,7 @@ def test_ctrl_c_mid_turn_prints_the_aborted_note(tmp_path: Path) -> None:
 
     _wait_until_log_contains(tmp_path, process, '"tool/call"', "进入工具执行段")
     _send_ctrl_c(process.pid)
-    _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界")
+    _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界", timeout=60.0)
 
     assert process.poll() is None, "取消当前段之后进程不该退出"
     process.stdin.write("第二条\n")
@@ -917,10 +928,7 @@ def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(tmp_path: Path)
     for _ in range(40):
         if process.poll() is not None or '"session/end"' in _log_text(tmp_path):
             break
-        try:
-            _send_ctrl_c(process.pid)
-        except RuntimeError:
-            break
+        _send_ctrl_c(process.pid)
 
     returncode, chat_stdout, chat_stderr = streams.finish()
 
@@ -1342,14 +1350,30 @@ def test_the_first_delta_is_visible_before_the_turn_ends(tmp_path: Path) -> None
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
+        # 这段脚本直接跑渲染器、不经过 `main()` 的 `_reconfigure_streams()`：Windows 上
+        # 管道默认按 ANSI 代码页编码，中文首帧写 stdout 时抛 UnicodeEncodeError，
+        # `FIRST` 就永远打不出来。显式钉住子进程三条流的编码。
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     try:
         assert process.stderr is not None
         assert process.stdout is not None
-        # stderr 头两行内必须见到 FIRST：第一行可能是 `[answer]` 头行（标记自带换行），
-        # FIRST 必须在轮末之前可达（tasks 2.2 的实时性判据）。
-        head = [process.stderr.readline(), process.stderr.readline()]
-        assert any("FIRST" in line for line in head)
+
+        # 屏障：脚本写完首帧之后才打 `FIRST`，看到它就说明首帧已经 flush 进管道。
+        # 用后台线程收 stderr，避免 `readline()` 在子进程出错时无限等。
+        stderr_lines: list[str] = []
+
+        def pump_stderr() -> None:
+            for line in process.stderr:
+                stderr_lines.append(line)
+
+        stderr_reader = threading.Thread(target=pump_stderr, daemon=True)
+        stderr_reader.start()
+        deadline = time.monotonic() + 10
+        while "FIRST" not in "".join(stderr_lines):
+            assert process.poll() is None, f"子进程在首帧之前就退出了：{''.join(stderr_lines)!r}"
+            assert time.monotonic() < deadline, f"子进程没有走到首帧之后：{''.join(stderr_lines)!r}"
+            time.sleep(0.02)
 
         seen: dict[str, str] = {}
 
@@ -1358,6 +1382,7 @@ def test_the_first_delta_is_visible_before_the_turn_ends(tmp_path: Path) -> None
 
         reader = threading.Thread(target=read_one, daemon=True)
         reader.start()
+        # 屏障之后脚本还要睡 3 秒：首帧必须在这段睡眠之内可读，窗口给 0.5 秒即可。
         reader.join(timeout=0.5)
 
         assert seen.get("char") == "你", f"首帧在轮末前不可读：{seen!r}"
@@ -1491,7 +1516,10 @@ def test_stream_cancel_keeps_partial_text_without_reprinting_final(
     process.stdin.flush()
     _wait_until_log_contains(tmp_path, process, '"tool/call"', "进入工具执行段")
     process.send_signal(signal.SIGINT)
-    stdout, _ = process.communicate(timeout=30)
+    # 先等段边界落盘再收流：`communicate` 的 30 秒会跟 fixture 的 30 秒工具超时同时到点，
+    # 取消稍慢一点就变成 TimeoutExpired。屏障与重试窗口都留到 60 秒（有界）。
+    _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界", timeout=60.0)
+    stdout, _ = process.communicate(timeout=60)
 
     assert process.returncode == 0
     assert stdout.count("半") == 1

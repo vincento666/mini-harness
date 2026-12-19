@@ -22,8 +22,10 @@ from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.command_runner import (
     CommandResult,
+    CommandRunner,
     PosixCommandRunner,
     SandboxUnavailable,
+    default_command_runner,
 )
 from mini_harness.tools.write_deny import (
     ConfinedCommand,
@@ -75,7 +77,7 @@ class _RaisingProvider:
 
 
 def _run(
-    runner: PosixCommandRunner,
+    runner: CommandRunner,
     command: str,
     workspace: Path,
     *,
@@ -96,8 +98,10 @@ def _run(
 def test_workspace_write_with_the_switch_wraps_the_command(tmp_path: Path) -> None:
     spy = _SpyProvider()
     command = "print('hi')"
+    # 真跑命令的用例用本平台的适配器：Windows 的进程树没有 POSIX 进程组，塞 `PosixCommandRunner`
+    # 会跑到 `os.killpg` 上去（那是收尾时按 `runner.platform` 分的支）。
     result = _run(
-        PosixCommandRunner(write_deny=spy),
+        default_command_runner(write_deny=spy),
         command,
         tmp_path,
         sandbox="workspace-write",
@@ -112,7 +116,7 @@ def test_workspace_write_with_the_switch_wraps_the_command(tmp_path: Path) -> No
 def test_danger_full_access_bypasses_the_layer(tmp_path: Path) -> None:
     spy = _SpyProvider()
     result = _run(
-        PosixCommandRunner(write_deny=spy),
+        default_command_runner(write_deny=spy),
         "echo hi",
         tmp_path,
         sandbox="danger-full-access",
@@ -126,7 +130,7 @@ def test_danger_full_access_bypasses_the_layer(tmp_path: Path) -> None:
 def test_the_switch_off_never_wraps(tmp_path: Path) -> None:
     spy = _SpyProvider()
     _run(
-        PosixCommandRunner(write_deny=spy),
+        default_command_runner(write_deny=spy),
         "echo hi",
         tmp_path,
         sandbox="workspace-write",
