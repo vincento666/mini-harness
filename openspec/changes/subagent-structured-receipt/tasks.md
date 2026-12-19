@@ -25,9 +25,9 @@
 ## 4. 收尾
 
 - [ ] 4.1 真实端点验收（`docs/verification/subagent-structured-receipt-real-endpoint.md`）：接真实端点跑一次「父派子、子会话成功 + 一次失败」两条回执；mock 全绿不算完成（缺 key 时记 BLOCKED）
-  - 2026-12-20：**BLOCKED（本沙箱无 provider 密钥）**；场次表 R1–R3 已写进文档，拿到 key 后跑完才勾，1.2 的勾选与它一起补。
-- [ ] 4.2 UAT 验收（`docs/verification/subagent-structured-receipt-uat.md`，独立代理跑与独立判决，非实现者；场次骨架 propose 时立）
-  - 2026-12-20：骨架已立；需要独立代理执行与判决（实现者不得自判），待派单。
+  - 2026-12-20：**BLOCKED（本沙箱无 provider 密钥）**，记 **Known Issue**，不阻断 exp；场次表 R1–R3 已写进文档，拿到 key 后跑完才勾，1.2 的勾选与它一起补。
+- [x] 4.2 UAT 验收（`docs/verification/subagent-structured-receipt-uat.md`，独立代理跑与独立判决，非实现者；场次骨架 propose 时立）
+  - 2026-12-20：独立代理执行并独立判决 **PASS**（场次 6/6、0 ISSUES）；证据提交 `8609f82`（`docs/verification/subagent-structured-receipt-uat-evidence/`）。
 - [x] 4.3 变异测试一轮（`docs/verification/subagent-structured-receipt-mutation.md`）：design §5 的七个种子逐个改坏，确认每个都被至少一条判据杀死；还原前先看 `git status`
 - [x] 4.4 Learning Gate：可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱（满 15 条时先折进既有条目），没有就写 `NO-PROMOTION`
   - 收件箱 15/15 不新增：判断类折进 L-181（同构计数的夹具要让取值不同）；可执行类无新增（补的那条判据本身就是执行器）；一次性项已固化进 spec（取消不带回执）。
