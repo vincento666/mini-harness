@@ -63,9 +63,9 @@
 | `S2.json` | S2：收尾后同 id 计数、列表 ↔ 详情逐字段 diff、键集合、`last_seq` 两次采样、子日志尾部 |
 | `S3.json` | S3：4 根 + 4 活子的列表全量、三次 `/health` 采样、第五个 `POST /sessions` 的 429 原文 |
 | `S4.json` | S4：取消前后条目、子日志全序列与尾部 `session/end(ABORTED)`、残留 `running` 清单 |
-| `real-endpoint-attempt.log` | R1 的阻塞证据：`scripts/real-endpoint-verify.py` 输出与 `EXIT=2` |
+| `real-endpoint-attempt.txt` | R1 的阻塞证据：`scripts/real-endpoint-verify.py` 输出与 `EXIT=2` |
 | `env.txt` | 基线 commit、解释器与 httpx/uv 版本、密钥存在性检查（只打印 SET/UNSET）、provider 档案目录 |
 | `driver.py` | 本轮执行器全文（可复跑：`python driver.py S1 <out.json>`，S2/S3/S4 同理） |
-| `tests-targeted.log` | R4 定向测试的原始输出 |
+| `tests-targeted.txt` | R4 定向测试的原始输出 |
 
 每份 JSON 的 `commands.host` 是真实 `argv`，`host_stderr` 是宿主自己的启动横幅，可据此独立复现。
