@@ -288,7 +288,9 @@ _SESSION_INT_FIELDS = frozenset({"max_steps", "window", "reserve"})
 _SESSION_BOOL_FIELDS = frozenset({"network_access", "vision"})
 _SESSION_FIELDS = _SESSION_STRING_FIELDS | _SESSION_INT_FIELDS | _SESSION_BOOL_FIELDS
 # `provider_id` 是宿主层字段（不进 `AssemblyRequest`）：它换成这四项交给装配层。
-_PROVIDER_ENDPOINT_FIELDS = frozenset({"provider", "base_url", "model", "api_key_env"})
+_PROVIDER_ENDPOINT_FIELDS = frozenset(
+    {"provider", "base_url", "model", "api_key_env", "reasoning_effort"}
+)
 
 _RequestHandler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
@@ -1706,6 +1708,9 @@ def _bind_provider(
     )
     if record.proxy != "":
         resolved["proxy"] = record.proxy
+    # 强度跟着 provider 记录走：记录里选了就带上，没选就按模型默认档（装配期不猜）。
+    if record.reasoning_effort != "":
+        resolved["reasoning_effort"] = record.reasoning_effort
     return resolved, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
 
 
