@@ -1,0 +1,19 @@
+{
+  "samples": 932,
+  "longTasks": 0,
+  "clicks": 7,
+  "scrollMoves": 0,
+  "firstPaintMs": 139.9,
+  "firstTextMs": 7099.5,
+  "growthSteps": 381,
+  "streamWindowMs": 8099.1,
+  "updatesPerSecond": 47,
+  "totalChars": 8692,
+  "maxStallMs": 50.4,
+  "maxSharePct": 0.5,
+  "maxGapMs": 16.8,
+  "p95GapMs": 16.8,
+  "gapsOver200": 0,
+  "maxLongTaskMs": 0,
+  "maxClickMs": 1.2
+}

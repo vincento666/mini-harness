@@ -30,7 +30,9 @@ from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_
 from mini_harness.loop.settings import SandboxLevel, SessionSettings
 from mini_harness.loop.turn_loop import (
     ENTRY_SUBAGENT,
+    NETWORK_FAILURE_CODES,
     STOP_FENCE_DENIED,
+    STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
     STOP_REASONS,
     RunOutcome,
@@ -234,6 +236,12 @@ class DefaultSubagentPolicy:
         )
         child_cancel = asyncio.Event()
         delegation.active += 1
+        started = delegation.on_child_started
+        if started is not None:
+            # 登记必须在子会话起跑之前：宿主从派发成功那一刻就该能查到它（design §3）。
+            # 登记失败不能反过来拒绝派发，与 `on_child_finished` 同一口径。
+            with contextlib.suppress(Exception):
+                started(child_env, parent_tool_call_id, request.task)
         task = asyncio.create_task(
             run_session_env(
                 prompt=request.task, entry=ENTRY_SUBAGENT, env=child_env, cancel=child_cancel
@@ -328,6 +336,7 @@ def subagent_tool_definitions(policy: SubagentPolicy | None = None) -> list[Tool
             mutates=False,
             run=run,
             concurrency="parallel",
+            requires_network=True,
         )
     ]
 
@@ -351,6 +360,9 @@ def _to_tool_result(outcome: SubagentOutcome) -> ToolResult:
     content = outcome.detail
     if outcome.status in ("denied_by_approval", "denied_by_fence") and outcome.final_text:
         content += f"\n子会话最后的文本：{outcome.final_text}"
+    if outcome.failure_code in NETWORK_FAILURE_CODES or outcome.failure_code == STOP_NETWORK_ERROR:
+        # 子会话的模型调用断网：父拿到网络结果词，步循环据此直接停轮。
+        return ToolResult("NETWORK_ERROR", f"无法联网：{content}")
     return ToolResult(_RESULT_WORDS[outcome.status], content)
 
 
@@ -369,6 +381,15 @@ def _final_text(log_path: FilePath) -> str:
 def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
     """子会话收尾 → 父的结果。内核失败与模型失败都是失败，不能读成「成功了但没说话」。"""
     session_id = env.log.session_id
+    if outcome.stop_reason == STOP_NETWORK_ERROR:
+        code = outcome.failure_code or STOP_NETWORK_ERROR
+        reason = outcome.detail.removeprefix("无法联网：")
+        return SubagentOutcome(
+            status="io_failed",
+            session_id=session_id,
+            failure_code=code,
+            detail=f"子会话 {session_id} 的模型调用断网（{code}）：{reason}",
+        )
     if outcome.stop_reason == STOP_PROVIDER_ERROR:
         return SubagentOutcome(
             status="io_failed",

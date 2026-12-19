@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import httpx
+import pytest
 
 from test_cli_host import (
     HOST_TOKEN,
@@ -47,6 +48,57 @@ def _delegating_fixture(tmp_path: Path) -> Path:
         encoding="utf-8",
     )
     return fixture
+
+
+def _slow_child_fixture(tmp_path: Path) -> Path:
+    """父派一个子会话，子会话跑一条慢命令：父轮结束前有足够长的可见窗口。"""
+    fixture = tmp_path / "slow-child.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "content": "派一个子代理",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": "c1", "name": "subagent", "arguments": {"task": "慢任务"}}
+                    ],
+                },
+                {
+                    "content": "先跑一条慢命令",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {
+                            "id": "c2",
+                            "name": "bash",
+                            "arguments": {"command": "sleep 5", "timeout_seconds": 5},
+                        }
+                    ],
+                },
+                {"content": "子会话的答案", "finish_reason": "stop"},
+                {"content": "父结束", "finish_reason": "stop"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return fixture
+
+
+def _entries(client: httpx.Client) -> list[dict[str, object]]:
+    return list(client.get("/sessions", headers=_headers()).json()["sessions"])
+
+
+def _wait_for_child(
+    client: httpx.Client, parent: str, status: str = "running", timeout: float = 25.0
+) -> dict[str, object]:
+    """等父会话名下的子条目出现（这就是「派发成功即可见」的可观察值）。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for item in _entries(client):
+            if item.get("parent_session_id") == parent and item.get("status") == status:
+                return item
+        time.sleep(0.05)
+    pytest.fail(f"父会话 {parent} 名下没有出现 {status} 的子会话")
 
 
 def _frames_until(lines: Iterable[str], event: str) -> list[dict[str, str]]:
@@ -90,6 +142,335 @@ def test_session_views_carry_parent_and_depth(tmp_path: Path) -> None:
             root_view = _session_state(client, root)
             assert root_view["parent_session_id"] is None
             assert root_view["depth"] == 0
+    finally:
+        _stop(process)
+
+
+def test_a_running_child_streams_its_own_durable_records(tmp_path: Path) -> None:
+    """运行中子会话的 `/events`：200 的只读 durable 直播，snapshot 说 running 后送它自己的记录。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=15.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            response = client.post(
+                f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            assert response.status_code == 202, response.text
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            # 父轮还没结束：这条子会话只在活登记表里。
+            assert _session_state(client, root)["status"] == "running"
+
+            with client.stream(
+                "GET", f"/sessions/{child_id}/events?snapshot=1", headers=_headers()
+            ) as stream:
+                assert stream.status_code == 200
+                lines = stream.iter_lines()
+                first = _next_frame(lines)
+                assert first["event"] == "snapshot"
+                snapshot = json.loads(first["data"])
+                assert snapshot["session_id"] == child_id
+                assert snapshot["status"] == "running"
+                assert snapshot["last_seq"] >= 0
+                # 随后是子会话自己的 durable 帧，从 snapshot 的 last_seq + 1 续上。
+                expected = int(snapshot["last_seq"]) + 1
+                for _ in range(3):
+                    frame = _next_frame(lines)
+                    assert "id" in frame
+                    record = json.loads(frame["data"])
+                    assert record["session_id"] == child_id
+                    assert int(frame["id"]) == record["seq"] == expected
+                    expected += 1
+    finally:
+        _stop(process)
+
+
+def test_a_running_child_stream_carries_no_delta_frames(tmp_path: Path) -> None:
+    """子会话没有 `SessionStream`：运行中直播只有 durable 帧，没有 delta / chunk（1.2）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=15.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            kinds: list[str] = []
+            with client.stream("GET", f"/sessions/{child_id}/events", headers=_headers()) as stream:
+                assert stream.status_code == 200
+                lines = stream.iter_lines()
+                for _ in range(6):
+                    frame = _next_frame(lines)
+                    kinds.append(frame["event"])
+                    if "id" in frame:
+                        assert int(frame["id"]) == json.loads(frame["data"])["seq"]
+            # 六个帧全是 durable 类型：delta / chunk 一个都不许出现。
+            assert not (set(kinds) & {"model/delta", "reasoning/delta", "assistant/chunk"})
+            log = (session_dir / f"{child_id}.jsonl").read_text(encoding="utf-8")
+            assert '"assistant/chunk"' not in log
+    finally:
+        _stop(process)
+
+
+def test_a_child_stream_ends_when_the_child_finishes(tmp_path: Path) -> None:
+    """子会话收尾：在连流以 `stream/end{session_ended}` 收口，之后 `/events` 回落 404（1.3）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            with client.stream("GET", f"/sessions/{child_id}/events", headers=_headers()) as stream:
+                assert stream.status_code == 200
+                frames = _frames_until(stream.iter_lines(), "stream/end")
+            end = frames[-1]
+            assert end["event"] == "stream/end"
+            assert json.loads(end["data"])["reason"] == "session_ended"
+            # 收口后：活流回落 404，历史回放能读到整份日志（含 session/end）。
+            assert client.get(f"/sessions/{child_id}/events", headers=_headers()).status_code == 404
+            log = (session_dir / f"{child_id}.jsonl").read_text(encoding="utf-8").splitlines()
+            assert json.loads(log[-1])["type"] == "session/end"
+            with client.stream(
+                "GET", f"/sessions/{child_id}/history/events?from=0", headers=_headers()
+            ) as replay:
+                assert replay.status_code == 200
+                replayed = _frames_until(replay.iter_lines(), "stream/end")
+            assert len(replayed) - 1 == len(log)
+            ended = next(item for item in _entries(client) if item["session_id"] == child_id)
+            assert ended["status"] == "ended"
+    finally:
+        _stop(process)
+
+
+def test_a_child_stream_boundaries(tmp_path: Path) -> None:
+    """1.4：未知 id / 非法游标 / 投影 / 坏日志——各自的码与收口帧。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            unknown = client.get(f"/sessions/{'0' * 32}/events", headers=_headers())
+            assert unknown.status_code == 404
+            assert unknown.json()["error"]["code"] == "SESSION_NOT_FOUND"
+            assert (
+                client.get(f"/sessions/{child_id}/events?from=-1", headers=_headers()).status_code
+                == 400
+            )
+            assert (
+                client.get(
+                    f"/sessions/{child_id}/projections/todos", headers=_headers()
+                ).status_code
+                == 404
+            )
+            # 坏日志：新建的连接不猜，直接以 LOG_UNREADABLE 收口。
+            with (session_dir / f"{child_id}.jsonl").open("a", encoding="utf-8") as handle:
+                handle.write("这一行不是 JSON\n")
+            with client.stream("GET", f"/sessions/{child_id}/events", headers=_headers()) as stream:
+                assert stream.status_code == 200
+                frames = _frames_until(stream.iter_lines(), "stream/end")
+            broken = json.loads(frames[-1]["data"])
+            assert broken["reason"] == "error"
+            assert broken["code"] == "LOG_UNREADABLE"
+    finally:
+        _stop(process)
+
+
+def test_reading_a_child_stream_does_not_write(tmp_path: Path) -> None:
+    """1.5：读子会话直播不追加记录、不推高 `last_seq`，`protocol` 仍是 1。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            # 等子会话进入静默窗口（它正阻塞在 sleep 里），这时才谈得上「读不写」。
+            deadline = time.monotonic() + 15.0
+            last_seq = -1
+            stable_since = time.monotonic()
+            while time.monotonic() < deadline:
+                current = _session_state(client, child_id)["last_seq"]
+                if current != last_seq:
+                    last_seq, stable_since = current, time.monotonic()
+                elif time.monotonic() - stable_since > 0.4:
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("子会话没有进入静默窗口")
+            log = session_dir / f"{child_id}.jsonl"
+            before = log.read_bytes()
+            for _ in range(2):
+                with client.stream(
+                    "GET", f"/sessions/{child_id}/events", headers=_headers()
+                ) as stream:
+                    assert stream.status_code == 200
+                    _next_frame(stream.iter_lines())
+            assert log.read_bytes() == before
+            assert _session_state(client, child_id)["last_seq"] == last_seq
+            health = client.get("/health").json()
+            assert health["protocol"] == 1
+            assert health["features"] == ["delta", "chunks"]
+    finally:
+        _stop(process)
+
+
+def test_a_running_childs_turns_follow_its_log(tmp_path: Path) -> None:
+    """2.1：运行中子会话的 `turns` 现算（子日志 `turn/start` 条数），不再恒 0。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            log = session_dir / f"{child_id}.jsonl"
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                text = log.read_text(encoding="utf-8") if log.is_file() else ""
+                if '"turn/start"' in text:
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("子会话没有写 turn/start")
+            running = _session_state(client, child_id)
+            assert running["status"] == "running"
+            assert running["turns"] == 1
+            assert running["last_seq"] >= 1
+    finally:
+        _stop(process)
+
+
+def test_a_childs_turns_do_not_reset_when_it_ends(tmp_path: Path) -> None:
+    """2.2：收尾口径与运行中相同（同一日志同一算法，不清零）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=15.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            log = session_dir / f"{child_id}.jsonl"
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                if log.is_file() and '"turn/start"' in log.read_text(encoding="utf-8"):
+                    break
+                time.sleep(0.05)
+            running = _session_state(client, child_id)
+            _wait_until_idle(client, root)
+            ended = next(item for item in _entries(client) if item["session_id"] == child_id)
+            assert ended["status"] == "ended"
+            assert ended["turns"] == running["turns"] == 1
+    finally:
+        _stop(process)
+
+
+def test_a_childs_created_at_does_not_move_when_it_ends(tmp_path: Path) -> None:
+    """UAT O1：同一子会话的 `created_at` 在 running → ended 之间不变（公开排序键）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=15.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            log = session_dir / f"{child_id}.jsonl"
+            # 等子日志写出首条记录：那之后 `created_at` 就该与索引登记同源。
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                if log.is_file() and log.read_text(encoding="utf-8").count("\n") >= 1:
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("子会话没有写出任何记录")
+            first_ts = json.loads(log.read_text(encoding="utf-8").splitlines()[0])["ts"]
+            running = _session_state(client, child_id)
+            assert running["created_at"] == first_ts
+            _wait_until_idle(client, root)
+            ended = next(item for item in _entries(client) if item["session_id"] == child_id)
+            assert ended["status"] == "ended"
+            assert ended["created_at"] == running["created_at"]
     finally:
         _stop(process)
 
@@ -193,7 +574,9 @@ def test_a_cancelled_child_is_still_listed(tmp_path: Path) -> None:
             _wait_until_idle(client, root)
 
             listed = client.get("/sessions", headers=_headers()).json()["sessions"]
-            child = next(item for item in listed if item["session_id"] == child_id)
+            matches = [item for item in listed if item["session_id"] == child_id]
+        assert len(matches) == 1
+        child = matches[0]
         assert child["parent_session_id"] == root
         assert child["status"] == "ended"
         records = [
@@ -202,5 +585,178 @@ def test_a_cancelled_child_is_still_listed(tmp_path: Path) -> None:
         ]
         assert records[-1]["type"] == "session/end"
         assert records[-1]["payload"]["stop_reason"] == "ABORTED"
+    finally:
+        _stop(process)
+
+
+def test_a_running_child_is_listed_before_its_parent_turn_ends(tmp_path: Path) -> None:
+    """派发成功即可见：父轮还在跑时就能查到子会话，收尾后同一条变 `ended` 且只出现一次。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            response = client.post(
+                f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            assert response.status_code == 202, response.text
+
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            assert child["parent_session_id"] == root
+            assert child["depth"] == 1
+            assert child["title"] == "慢任务"
+            # 父轮还没结束：这条不是收尾登记的产物。
+            assert _session_state(client, root)["status"] == "running"
+            # 1.2 起：`/events` 对运行中子会话是只读直播（200），`/history/events` 仍是 404。
+            history = client.get(f"/sessions/{child_id}/history/events", headers=_headers())
+            assert history.status_code == 404
+            assert history.json()["error"]["code"] == "SESSION_NOT_FOUND"
+            with client.stream("GET", f"/sessions/{child_id}/events", headers=_headers()) as live:
+                assert live.status_code == 200
+            # 详情与列表逐项相同（`last_seq` 是活的，单独判）。列表重新取一次：
+            # 子日志写出首条记录后 `created_at` 会一次性对齐到该记录的 `ts`（1.2 的 O1 修）。
+            live_entry = next(item for item in _entries(client) if item["session_id"] == child_id)
+            detail = _session_state(client, child_id)
+            assert {key: value for key, value in detail.items() if key != "last_seq"} == {
+                key: value for key, value in live_entry.items() if key != "last_seq"
+            }
+
+            log = session_dir / f"{child_id}.jsonl"
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                if log.is_file() and '"bash"' in log.read_text(encoding="utf-8"):
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("子会话没有跑到慢命令")
+
+            # 查询不写日志：子会话正卡在 sleep 上，40 次 GET 前后日志一字不长。
+            before = log.read_bytes()
+            for _ in range(20):
+                assert client.get("/sessions", headers=_headers()).status_code == 200
+                assert client.get(f"/sessions/{child_id}", headers=_headers()).status_code == 200
+            assert log.read_bytes() == before
+            assert _session_state(client, child_id)["last_seq"] == before.count(b"\n") - 1
+
+            # `last_seq` 跟着子日志长：慢命令结束之后两次采样不同。
+            first = detail["last_seq"]
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                latest = _session_state(client, child_id)["last_seq"]
+                if latest != first:
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("运行中子会话的 last_seq 没有跟着日志增长")
+            assert latest > first
+
+            _wait_until_idle(client, root)
+            matches = [item for item in _entries(client) if item["session_id"] == child_id]
+            assert len(matches) == 1
+            assert matches[0]["status"] == "ended"
+            assert matches[0]["title"] == "慢任务"
+            assert _session_state(client, child_id) == matches[0]
+
+            # 反例：从没被派发过的 id 仍是既有 404。
+            missing = client.get(f"/sessions/{'0' * 32}", headers=_headers())
+            assert missing.status_code == 404
+            assert missing.json()["error"]["code"] == "SESSION_NOT_FOUND"
+    finally:
+        _stop(process)
+
+
+def test_a_running_child_view_stays_nine_keys(tmp_path: Path) -> None:
+    """1.1 的读面不加字段：运行中子会话仍是九键，`parent_tool_call_id` 只留在进程内。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            response = client.post(
+                f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            assert response.status_code == 202, response.text
+            child = _wait_for_child(client, root)
+            # 等子会话开轮（之后它阻塞在 sleep 里），两次采样才在同一稳态窗口内。
+            child_log = session_dir / f"{child['session_id']}.jsonl"
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                if child_log.is_file() and '"turn/start"' in child_log.read_text(encoding="utf-8"):
+                    break
+                time.sleep(0.05)
+            child = next(
+                item for item in _entries(client) if item["session_id"] == child["session_id"]
+            )
+            detail = _session_state(client, str(child["session_id"]))
+        # 九键就是「会话列表与状态」列的那九个：多一个就是给 1.1 的冻结面加字段。
+        nine = {
+            "session_id",
+            "title",
+            "status",
+            "workspace",
+            "created_at",
+            "last_seq",
+            "turns",
+            "parent_session_id",
+            "depth",
+        }
+        assert set(child) == nine
+        assert set(detail) == nine
+        assert "parent_tool_call_id" not in child
+        assert "parent_tool_call_id" not in detail
+        # 1.2 起 `turns` 现算：这里只钉「两处同值、且是 0 或 1 的合法轮数」，
+        # 精确映射（有 `turn/start` 就是 1）由 2.1 的判据负责——日志比两次采样晚一刻，
+        # 在这条用例里读日志会与采样竞态。
+        assert child["turns"] == detail["turns"]
+        assert child["turns"] in (0, 1)
+    finally:
+        _stop(process)
+
+
+def test_a_child_whose_log_becomes_unreadable_leaves_no_running_entry(tmp_path: Path) -> None:
+    """收尾登记读不出日志时活条目也必须已被摘掉：`running` 不得残留。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            # 人为写坏一行：收尾登记会读不出这份日志，活条目仍必须消失。
+            with (session_dir / f"{child_id}.jsonl").open("a", encoding="utf-8") as handle:
+                handle.write("这一行不是 JSON\n")
+
+            _wait_until_idle(client, root)
+            listed = _entries(client)
+        assert [item for item in listed if item["session_id"] == child_id] == []
     finally:
         _stop(process)
