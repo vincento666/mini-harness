@@ -99,7 +99,10 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("层级缩进：轮标题与过程行标题同左缘，只有末端展开体缩进", async ({ page, request }) => {
+test("层级缩进：轮标题自然左对齐，过程行标题从图标右侧起排，只有末端展开体缩进", async ({
+  page,
+  request,
+}) => {
   const { sessionId } = await seed(request, "ws-v1-indent");
   await runTurn(request, sessionId);
   await open(page, sessionId);
@@ -112,13 +115,14 @@ test("层级缩进：轮标题与过程行标题同左缘，只有末端展开�
     return box!.x;
   };
 
-  // 非末端层级（轮标题、思考行、工具行）标题同一条左缘，没有多余缩进。
+  // 轮标题删掉系统图标后从画布左缘起排；过程行标题仍从 16px 图标 + 8px 间距右侧起排。
+  const blockX = await left(page.getByTestId("turn-block").last());
   const headX = await left(turn.getByTestId("turn-group-title"));
-  expect(await left(turn.getByTestId("reasoning-row-title").last())).toBeCloseTo(headX, 0);
-  expect(await left(turn.getByTestId("tool-row-title").last())).toBeCloseTo(headX, 0);
+  expect(headX).toBeCloseTo(blockX, 0);
+  expect(await left(turn.getByTestId("reasoning-row-title").last())).toBeGreaterThan(headX + 8);
+  expect(await left(turn.getByTestId("tool-row-title").last())).toBeGreaterThan(headX + 8);
 
   // 轮体与过程行容器不再引入额外左缩进。
-  const blockX = await left(page.getByTestId("turn-block").last());
   const bodyBox = await turn.locator('[role="region"]').boundingBox();
   expect(bodyBox).not.toBeNull();
   expect(bodyBox!.x).toBeCloseTo(blockX, 0);

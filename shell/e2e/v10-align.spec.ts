@@ -190,13 +190,12 @@ test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page,
     .evaluate((element) => getComputedStyle(element).color);
   saveJson(OUT, `align-geometry.json`, geometry);
 
-  // 收起态：一行事件语义标题 + 箭头，行尾没有用时、速率或统计。
-  expect(geometry.titleText).toContain("已读取文件");
-  expect(geometry.titleText).not.toContain("用时");
+  // 收起态：「已完成，用时 …」+ 箭头，没有系统图标、速率或统计。
+  expect(geometry.titleText).toMatch(/^已完成，用时 /);
   expect(geometry.titleText).not.toContain("token/s");
   expect(geometry.titleText).not.toMatch(/轮|步|次工具调用|\d+ 个文件/);
-  expect(geometry.iconDisplay).not.toBe("none");
-  expect(geometry.iconKind).toBe("file");
+  expect(geometry.iconDisplay).toBe("absent");
+  expect(geometry.iconKind).toBeNull();
   expect(geometry.hasMetrics).toBe(false);
   expect(geometry.hasRate).toBe(false);
   expect(geometry.hasElapsed).toBe(false);
@@ -205,8 +204,8 @@ test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page,
   expect(geometry.titleWeight).toBe("500");
   // 标题用次级灰，不再是主色白（参考图里两处同阶灰）。
   expect(geometry.titleColor).toBe("rgb(207, 211, 214)");
-  // 箭头是朝下的「⌄」（参考图），展开后才翻上去。
-  expect(geometry.chevronAngle).toBe(-90);
+  // 收起态箭头朝右（›）；展开后转 90° 朝下（⌄），不出现左向或向上箭头。
+  expect(geometry.chevronAngle).toBe(0);
   // 标题行 24 高、左右无内边距。
   expect(geometry.height).toBeGreaterThanOrEqual(24);
   expect(geometry.height).toBeLessThanOrEqual(25);
@@ -249,11 +248,11 @@ test("轮标题收起态与用户气泡动作按参考图对齐", async ({ page,
   await page.setViewportSize({ width: 1440, height: 900 });
   await turn.getByTestId("turn-title-button").click();
   await expect(turn).toHaveAttribute("data-open", "true");
-  // 展开后箭头翻上去，标题行本身不多出统计文字。箭头翻转是过渡（100ms），
+  // 展开后箭头转 90° 朝下，标题行本身不多出统计文字。箭头翻转是过渡（100ms），
   // 等它落定再量，否则会读到中间角度。
   await expect
     .poll(async () => (await read()).chevronAngle, { timeout: 2_000 })
-    .toBe(0);
+    .toBe(90);
   const expanded = await read();
   expect(expanded.titleText).toBe(geometry.titleText);
   expect(expanded.hasMetrics).toBe(false);

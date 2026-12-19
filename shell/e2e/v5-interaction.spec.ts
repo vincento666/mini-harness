@@ -63,7 +63,7 @@ test.afterEach(async ({ request }) => {
   }
 });
 
-test("进行中只留预览行、结束后轮标题折叠，展开后过程行直接出现", async ({ page, request }) => {
+test("进行中只留标题行、结束后轮标题折叠，展开后过程行直接出现", async ({ page, request }) => {
   ensureDir(OUT);
   const { sessionId } = await seed(request, "ws-v5-interaction", "e2e/fixtures/v5-interaction.json");
   await open(page, sessionId);
@@ -100,31 +100,24 @@ test("进行中只留预览行、结束后轮标题折叠，展开后过程行�
   await expect(turn).toHaveAttribute("data-open", "false");
   await expect(page.locator('[role="region"] [data-testid="message-row"]')).toHaveCount(0);
 
-  // 折叠的轮只留一行正在跑的动作（预览）。
-  const preview = page.getByTestId("turn-preview");
-  await expect(preview).toHaveCount(1);
-  // 过程行只说具体动作：bash · 命令，不重复相位词、也不扫光。
-  const runningAction = preview.getByTestId("tool-row-title");
-  await expect(runningAction).toContainText("bash", { timeout: 15_000 });
-  await expect(runningAction).not.toContainText("正在");
-  await expect(runningAction.locator(".status-shimmer")).toHaveCount(0);
-  // 折叠的轮不在 DOM 里放其余过程行：预览是唯一一条动作行。
-  await expect(page.getByTestId("tool-row")).toHaveCount(1);
+  // 折叠态只留标题行：过程行与预览都不在 DOM。
+  await expect(page.getByTestId("turn-preview")).toHaveCount(0);
+  await expect(page.getByTestId("tool-row")).toHaveCount(0);
   await shoot(page, "01-running");
 
-  // 轮结束：默认仍折叠，标题换成事件语义聚合。
+  // 轮结束：默认仍折叠，标题换成「已完成，用时 …」。
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 30_000 });
   await expect(turn).toHaveAttribute("data-running", "false", { timeout: 10_000 });
   await expect(turn).toHaveAttribute("data-open", "false");
   await expect(page.getByTestId("turn-group-title")).toHaveText(
-    "已读取文件、已写入文件和已执行命令",
+    /^已完成，用时 /,
   );
   // 按钮里只有标题：没有用时、速率、轮数/步数/次数。
-  await expect(turn).toHaveText("已读取文件、已写入文件和已执行命令");
+  await expect(turn).toHaveText(/^已完成，用时 /);
   await expect(page.getByTestId("turn-preview")).toHaveCount(0);
   const summary = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
   await expect(summary).toContainText("读完了，也写好了摘要。");
-  // 中间正文不再收进总标题：与最终正文同为画布同级消息行，不进任何过程容器。
+  // 中间正文不再收进轮标题：与最终正文同为画布同级消息行，不进任何过程容器。
   await expect(
     page.locator('[data-testid="message-row"]').filter({ hasText: "先看一下现有笔记" }),
   ).toHaveCount(1);
@@ -195,7 +188,7 @@ test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线
   await expect(page.getByTestId("interaction-metrics")).toHaveCount(0);
   await expandTurns(page);
   await expect(turn).toHaveAttribute("data-open", "true");
-  await expect(turn).toHaveText("已更新计划");
+  await expect(turn).toHaveText(/^已完成，用时 /);
   const divider = page.getByTestId("turn-round-divider");
   await expect(divider).toHaveText("[目标轮 1/1]");
   // 轮标题展开即见该轮的过程行（没有 step 层）。

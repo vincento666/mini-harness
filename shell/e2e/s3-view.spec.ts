@@ -74,9 +74,10 @@ test("S3 只读会话：记忆、计量、压缩、context、轨迹与回放", a
 
   // 压缩行不替换 transcript，可展开摘要；context 为专用横幅且无通用 error-row。
   await expect(page.getByTestId("compaction-row")).toBeVisible();
+  await expect(page.getByTestId("compaction-header")).toHaveText("已压缩");
+  await page.getByTestId("compaction-header").click();
   await expect(page.getByTestId("compaction-header")).toContainText("6 条");
   await expect(page.getByTestId("compaction-header")).toContainText("1000 → 220 token");
-  await page.getByTestId("compaction-header").click();
   await expect(page.getByTestId("compaction-summary")).toContainText("压缩摘要正文");
   await expect(page.getByTestId("context-banner")).toContainText("上下文超出窗口预算");
   await expect(page.getByTestId("error-row")).toHaveCount(0);
