@@ -63,6 +63,7 @@ from mini_harness.session.host import (
     SESSION_RUNNING,
     ChildEntry,
     HostState,
+    cancel_child,
     cancel_session,
     close_session,
     create_session,
@@ -898,11 +899,19 @@ class HostServer:
     async def _cancel_session(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
-        if handle is None:
-            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
-        if cancel_session(handle):
+        if handle is not None:
+            # 根会话口径一字不改：running 202、空闲 200（C-02 只多一条子会话分支）。
+            if cancel_session(handle):
+                return web.json_response({"cancelled": True}, status=202)
+            return web.json_response({"cancelled": False}, status=200)
+        # 运行中的子会话：只置位它自己的取消事件，立即接受、不等它静止（C-02 design §3）。
+        if cancel_child(self._state, session_id):
             return web.json_response({"cancelled": True}, status=202)
-        return web.json_response({"cancelled": False}, status=200)
+        indexed = self._state.index.get(session_id)
+        if indexed is not None and indexed.get("parent_session_id"):
+            # 读面认得这条已收尾的子会话（`GET` 是 200），取消面就不该说「不存在」。
+            return web.json_response({"cancelled": False}, status=200)
+        return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
 
     async def _resume_session(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]

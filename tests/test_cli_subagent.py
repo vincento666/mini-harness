@@ -89,6 +89,27 @@ def _entries(client: httpx.Client) -> list[dict[str, object]]:
     return list(client.get("/sessions", headers=_headers()).json()["sessions"])
 
 
+def _log_records(path: Path) -> list[dict[str, object]]:
+    """一份日志的全部记录：`C-02` 的判据要钉收尾顺序，不能只看最后一条。"""
+    if not path.is_file():
+        return []
+    return [
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]
+
+
+def _wait_for_child_log(path: Path, stop_reason: str = "ABORTED", timeout: float = 25.0) -> None:
+    """等子日志闭合（取消只发信号，收尾在这一侧稍后才发生）。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        records = _log_records(path)
+        if records and records[-1].get("type") == "session/end":
+            assert records[-1]["payload"]["stop_reason"] == stop_reason
+            return
+        time.sleep(0.05)
+    pytest.fail(f"子会话日志没有在超时内以 {stop_reason} 闭合")
+
+
 def _wait_for_child(
     client: httpx.Client, parent: str, status: str = "running", timeout: float = 25.0
 ) -> dict[str, object]:
@@ -817,5 +838,183 @@ def test_a_child_whose_log_becomes_unreadable_leaves_no_running_entry(tmp_path: 
             _wait_until_idle(client, root)
             listed = _entries(client)
         assert [item for item in listed if item["session_id"] == child_id] == []
+    finally:
+        _stop(process)
+
+
+def _cancellable_child_fixture(tmp_path: Path) -> Path:
+    """父派一个子会话、子会话跑一条慢命令：取消有足够长的窗口；父之后还能再跑一轮。"""
+    fixture = tmp_path / "cancellable-child.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "content": "派一个子代理",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": "c1", "name": "subagent", "arguments": {"task": "慢任务"}}
+                    ],
+                },
+                {
+                    "content": "先跑一条慢命令",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {
+                            "id": "c2",
+                            "name": "bash",
+                            "arguments": {"command": "sleep 5", "timeout_seconds": 5},
+                        }
+                    ],
+                },
+                {"content": "父结束", "finish_reason": "stop"},
+                {"content": "父再来一轮", "finish_reason": "stop"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return fixture
+
+
+def _wait_for_turn_ends(
+    path: Path, count: int = 2, timeout: float = 25.0
+) -> list[dict[str, object]]:
+    """等父日志攒够 `count` 条 `turn/end`：父轮是否照常跑完只看这一侧。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        ends = [record for record in _log_records(path) if record["type"] == "turn/end"]
+        if len(ends) >= count:
+            return ends
+        time.sleep(0.05)
+    pytest.fail(f"父日志没有攒够 {count} 条 turn/end")
+
+
+def test_cancelling_a_running_child_aborts_only_that_child(tmp_path: Path) -> None:
+    """C-02 2.1/2.2/2.3：宿主取消活子会话 → 202，子日志 ABORTED 闭合，父轮照常跑完还能再来一轮。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _cancellable_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            posted = client.post(
+                f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            assert posted.status_code == 202, posted.text
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            child_log = session_dir / f"{child_id}.jsonl"
+
+            first = client.post(f"/sessions/{child_id}/cancel", headers=_headers())
+            assert first.status_code == 202, first.text
+            assert first.json() == {"cancelled": True}
+            # 接受即返回：202 到手时子会话还卡在慢命令上，日志尚未闭合（不等静止）。
+            assert _log_records(child_log)[-1]["type"] != "session/end"
+            # 第二次取消与子会话的收尾赛跑：仍命中活条目就是 202，已经收尾则按三态口径给
+            # 200 —— 两种都合法（design §4「幂等」只在条目还活着时成立），都不许多写记录。
+            second = client.post(f"/sessions/{child_id}/cancel", headers=_headers())
+            assert second.status_code in (200, 202), second.text
+            assert second.json() == (
+                {"cancelled": True} if second.status_code == 202 else {"cancelled": False}
+            )
+
+            _wait_for_child_log(child_log)
+            _wait_until_idle(client, root)
+            listed = [item for item in _entries(client) if item["session_id"] == child_id]
+
+            again = client.post(
+                f"/sessions/{root}/messages", headers=_headers(), json={"content": "再来"}
+            )
+            assert again.status_code == 202, again.text
+            turn_ends = _wait_for_turn_ends(session_dir / f"{root}.jsonl")
+
+        # 2.2 收尾收敛：列表里只有一条、已收尾、父子关系不变。
+        assert len(listed) == 1
+        assert listed[0]["status"] == "ended"
+        assert listed[0]["parent_session_id"] == root
+        assert listed[0]["depth"] == 1
+
+        # 子日志按既有取消收尾路径闭合，且重复取消没有多写记录。
+        child_records = _log_records(child_log)
+        kinds = [record["type"] for record in child_records]
+        assert kinds[-4:] == ["error/abort", "step/end", "turn/end", "session/end"]
+        assert kinds.count("error/abort") == 1
+        assert kinds.count("session/end") == 1
+
+        # 2.3 父轮不取消：两轮都是 MODEL_COMPLETED，父日志没有 error/abort。
+        assert [record["payload"]["stop_reason"] for record in turn_ends] == [
+            "MODEL_COMPLETED",
+            "MODEL_COMPLETED",
+        ]
+        parent_records = _log_records(session_dir / f"{root}.jsonl")
+        assert "error/abort" not in [record["type"] for record in parent_records]
+        results = [
+            record["payload"] for record in parent_records if record["type"] == "tool/result"
+        ]
+        assert len(results) == 1
+        assert results[0]["outcome"] == "OK"
+        assert "subagent" not in results[0]
+        assert f"子会话 {child_id} 结束（ABORTED）" in str(results[0]["content"])
+    finally:
+        _stop(process)
+
+
+def test_cancel_answers_three_states(tmp_path: Path) -> None:
+    """C-02 2.4：活子 202、已收尾子 200 false、空闲根 200 false、未知 id 404。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _cancellable_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            # 空闲根：现状口径，200 且不写记录。
+            idle_root = client.post(f"/sessions/{root}/cancel", headers=_headers())
+            assert idle_root.status_code == 200
+            assert idle_root.json() == {"cancelled": False}
+            # 未知 id：仍是既有 404。
+            unknown = client.post(f"/sessions/{'0' * 32}/cancel", headers=_headers())
+            assert unknown.status_code == 404
+            assert unknown.json()["error"]["code"] == "SESSION_NOT_FOUND"
+
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            running = client.post(f"/sessions/{child_id}/cancel", headers=_headers())
+            assert running.status_code == 202
+            assert running.json() == {"cancelled": True}
+
+            child_log = session_dir / f"{child_id}.jsonl"
+            _wait_for_child_log(child_log)
+            _wait_until_idle(client, root)
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                matches = [item for item in _entries(client) if item["session_id"] == child_id]
+                if matches and matches[0]["status"] == "ended":
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("已收尾的子会话没有出现在列表里")
+            before = child_log.read_bytes()
+            # 已收尾子会话：读面认得它（200），取消面就不说「不存在」，也不写任何记录。
+            ended = client.post(f"/sessions/{child_id}/cancel", headers=_headers())
+            assert ended.status_code == 200
+            assert ended.json() == {"cancelled": False}
+            assert child_log.read_bytes() == before
     finally:
         _stop(process)
