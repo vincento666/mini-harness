@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from mini_harness.events import EventLog
 from test_cli_host import (
     HOST_TOKEN,
     _create_session,
@@ -695,6 +696,8 @@ def test_a_running_child_is_listed_before_its_parent_turn_ends(tmp_path: Path) -
             assert child["parent_session_id"] == root
             assert child["depth"] == 1
             assert child["title"] == "慢任务"
+            # C-03：发起这次委派的父 `tool/call` id 在运行期间就读得到。
+            assert child["parent_tool_call_id"] == "c1"
             # 父轮还没结束：这条不是收尾登记的产物。
             assert _session_state(client, root)["status"] == "running"
             # 1.2 起：`/events` 对运行中子会话是只读直播（200），`/history/events` 仍是 404。
@@ -745,6 +748,8 @@ def test_a_running_child_is_listed_before_its_parent_turn_ends(tmp_path: Path) -
             assert len(matches) == 1
             assert matches[0]["status"] == "ended"
             assert matches[0]["title"] == "慢任务"
+            # 收尾之后这两个字段都还在：标题与 `parent_tool_call_id` 不随收尾丢失。
+            assert matches[0]["parent_tool_call_id"] == "c1"
             assert _session_state(client, child_id) == matches[0]
 
             # 反例：从没被派发过的 id 仍是既有 404。
@@ -755,8 +760,8 @@ def test_a_running_child_is_listed_before_its_parent_turn_ends(tmp_path: Path) -
         _stop(process)
 
 
-def test_a_running_child_view_stays_nine_keys(tmp_path: Path) -> None:
-    """1.1 的读面不加字段：运行中子会话仍是九键，`parent_tool_call_id` 只留在进程内。"""
+def test_a_running_child_view_carries_the_entry_shape(tmp_path: Path) -> None:
+    """C-03 的读面十键：新增 `parent_tool_call_id`，既有九键与值一字不改（旧壳照常渲染）。"""
     session_dir = tmp_path / "sessions"
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -787,8 +792,9 @@ def test_a_running_child_view_stays_nine_keys(tmp_path: Path) -> None:
                 item for item in _entries(client) if item["session_id"] == child["session_id"]
             )
             detail = _session_state(client, str(child["session_id"]))
-        # 九键就是「会话列表与状态」列的那九个：多一个就是给 1.1 的冻结面加字段。
-        nine = {
+            root_entry = _session_state(client, root)
+        # 旧壳只读这九个键；新增键是加字段，既有九个键一个不少、值也不改（②）。
+        old_nine = {
             "session_id",
             "title",
             "status",
@@ -799,15 +805,71 @@ def test_a_running_child_view_stays_nine_keys(tmp_path: Path) -> None:
             "parent_session_id",
             "depth",
         }
-        assert set(child) == nine
-        assert set(detail) == nine
-        assert "parent_tool_call_id" not in child
-        assert "parent_tool_call_id" not in detail
+        ten = old_nine | {"parent_tool_call_id"}
+        assert set(child) == ten
+        assert set(detail) == ten
+        assert child["parent_tool_call_id"] == "c1"
+        assert detail["parent_tool_call_id"] == "c1"
+        # 旧壳真正消费的那几个值逐点不变：拿掉新键之后仍是 1.1 的形状。
+        assert {
+            "title": child["title"],
+            "status": child["status"],
+            "workspace": child["workspace"],
+            "parent_session_id": child["parent_session_id"],
+            "depth": child["depth"],
+        } == {
+            "title": "慢任务",
+            "status": "running",
+            "workspace": str(workspace.resolve()),
+            "parent_session_id": root,
+            "depth": 1,
+        }
+        # 根会话同形：`parent_tool_call_id` 是 `null`，与 `parent_session_id` 同口径。
+        assert set(root_entry) == ten
+        assert root_entry["parent_tool_call_id"] is None
         # 1.2 起 `turns` 现算：这里只钉「两处同值、且是 0 或 1 的合法轮数」，
         # 精确映射（有 `turn/start` 就是 1）由 2.1 的判据负责——日志比两次采样晚一刻，
         # 在这条用例里读日志会与采样竞态。
         assert child["turns"] == detail["turns"]
         assert child["turns"] in (0, 1)
+    finally:
+        _stop(process)
+
+
+def test_a_restarted_list_keeps_the_parent_tool_call_id(tmp_path: Path) -> None:
+    """重启后子会话条目的 `parent_tool_call_id` 从子日志 `session/start` 重建，不随进程丢。"""
+    session_dir = tmp_path / "sessions"
+    child = EventLog.create(session_dir=session_dir, session_id="s-child")
+    child.append(
+        "session/start",
+        {
+            "workspace": str(tmp_path),
+            "prompt": "子任务",
+            "provider": "mock",
+            "entry": "subagent",
+            "parent_session_id": "s-parent",
+            "depth": 1,
+            "parent_tool_call_id": "c1",
+        },
+    )
+    child.append("turn/start", {"turn_id": "t1"})
+    child.append("turn/end", {"turn_id": "t1", "stop_reason": "MODEL_COMPLETED", "steps": 0})
+    child.append("session/end", {"stop_reason": "MODEL_COMPLETED", "steps": 0})
+
+    port = _free_port()
+    process = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir))
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            items = _entries(client)
+        entry = next(item for item in items if item["session_id"] == "s-child")
+        assert entry["status"] == "ended"
+        assert entry["parent_session_id"] == "s-parent"
+        assert entry["depth"] == 1
+        assert entry["parent_tool_call_id"] == "c1"
+        assert entry["title"] == "子任务"
     finally:
         _stop(process)
 

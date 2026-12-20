@@ -197,8 +197,13 @@ def _session_entry(
     turns: int,
     parent_session_id: str | None,
     depth: int,
+    parent_tool_call_id: str | None,
 ) -> dict[str, object]:
-    """列表与详情共用的一条形状（M12 加父子字段）：启动扫描、子会话登记、活句柄都用它。"""
+    """列表与详情共用的一条形状（C-03 的十键）：启动扫描、子会话登记、活句柄都用它。
+
+    `parent_tool_call_id` 是父会话里那条 `tool/call` 的 id，根会话是 `None`；它是
+    加字段——既有九键的名称与语义不变，只读九键的旧壳照常渲染（C-03）。
+    """
     return {
         "session_id": session_id,
         "title": title,
@@ -209,6 +214,7 @@ def _session_entry(
         "turns": turns,
         "parent_session_id": parent_session_id,
         "depth": depth,
+        "parent_tool_call_id": parent_tool_call_id,
     }
 
 
@@ -246,6 +252,7 @@ def _scan_session_index(defaults: AssemblyRequest) -> dict[str, dict[str, object
             turns=turns,
             parent_session_id=start.payload.get("parent_session_id"),
             depth=int(start.payload.get("depth", 0)),
+            parent_tool_call_id=start.payload.get("parent_tool_call_id"),
         )
     return index
 
@@ -306,6 +313,7 @@ class ChildEntry:
             turns=self.live_turns(),
             parent_session_id=self.parent_session_id,
             depth=self.depth,
+            parent_tool_call_id=self.parent_tool_call_id,
         )
 
 
@@ -372,6 +380,7 @@ def register_child_session(state: HostState, env: SessionEnv) -> None:
         turns=sum(1 for record in records if record.type == "turn/start"),
         parent_session_id=env.settings.parent_session_id,
         depth=env.settings.depth,
+        parent_tool_call_id=env.settings.parent_tool_call_id,
     )
 
 
@@ -764,7 +773,8 @@ class HostSession:
     def view(self) -> dict[str, object]:
         """`GET /sessions` / `GET /sessions/{id}` 的一条：不返回密钥或 Authorization。
 
-        `parent_session_id` / `depth` 是 M12 的父子字段：根会话是 `None` 与 0。
+        `parent_session_id` / `depth` / `parent_tool_call_id` 是父子字段：根会话是
+        `None` / 0 / `None`。
         """
         return _session_entry(
             session_id=self.log.session_id,
@@ -776,6 +786,7 @@ class HostSession:
             turns=self.turns,
             parent_session_id=self.settings.parent_session_id,
             depth=self.settings.depth,
+            parent_tool_call_id=self.settings.parent_tool_call_id,
         )
 
 
