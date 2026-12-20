@@ -35,9 +35,11 @@ LOCK_TIMEOUT_SECONDS = 5.0
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-# 受管文件按 `mtime_ns + size` 缓存解析结果：`build_provider` 每条请求都会调一次，
-# 但文件没变时不该每次重解析。写方先 `os.replace` 再让读方看，整份替换保证看到整份。
-_MANAGED_CACHE: dict[str, tuple[int, int, dict[str, str]]] = {}
+# 受管文件按 `mtime_ns + size + ino` 缓存解析结果：`build_provider` 每条请求都会调一次，
+# 但文件没变时不该每次重解析。`mtime_ns` 在某些文件系统上只有毫秒级粒度，同长度紧邻重写
+# 会撞键；`ino` 是原子写（临时文件 + `os.replace`）的换代数，跨进程也能看见。写成功后
+# 另外显式失效本进程的缓存，不靠 stat 是否撞键。
+_MANAGED_CACHE: dict[str, tuple[int, int, int, dict[str, str]]] = {}
 
 
 @dataclass(frozen=True)
@@ -371,7 +373,7 @@ class Credentials:
                 )
             return _Lock(fd, self.lock_path)
 
-    def _stat_managed(self) -> tuple[int, int] | CredentialFailure | None:
+    def _stat_managed(self) -> tuple[int, int, int] | CredentialFailure | None:
         try:
             info = self.path.stat()
         except FileNotFoundError:
@@ -386,7 +388,7 @@ class Credentials:
                 CREDENTIALS_UNAVAILABLE,
                 f"受管凭据文件 {self.path} 的权限是 {mode:03o}：请运行 chmod 600 {self.path}",
             )
-        return info.st_mtime_ns, info.st_size
+        return info.st_mtime_ns, info.st_size, info.st_ino
 
     def _managed_refs(self) -> dict[str, str] | CredentialFailure:
         stat = self._stat_managed()
@@ -394,15 +396,15 @@ class Credentials:
             return stat
         if stat is None:
             return {}
-        mtime_ns, size = stat
+        mtime_ns, size, ino = stat
         cached = _MANAGED_CACHE.get(str(self.path))
-        if cached is not None and cached[0] == mtime_ns and cached[1] == size:
-            return dict(cached[2])
+        if cached is not None and cached[:3] == (mtime_ns, size, ino):
+            return dict(cached[3])
         parsed = self._read_managed()
         if isinstance(parsed, CredentialFailure):
             return parsed
         refs, _extras = parsed
-        _MANAGED_CACHE[str(self.path)] = (mtime_ns, size, dict(refs))
+        _MANAGED_CACHE[str(self.path)] = (mtime_ns, size, ino, dict(refs))
         return refs
 
     def _read_managed(self) -> tuple[dict[str, str], list[str]] | CredentialFailure:
@@ -446,6 +448,7 @@ class Credentials:
             return _failure(
                 CREDENTIALS_WRITE_FAILED, f"凭据文件 {self.path} 无法替换：{error.strerror}"
             )
+        _MANAGED_CACHE.pop(str(self.path), None)
         return None
 
     def _keychain_value(self, name: str) -> str | None:

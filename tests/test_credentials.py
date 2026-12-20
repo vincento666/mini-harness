@@ -30,6 +30,13 @@ NAME = "DEEPSEEK_API_KEY"
 OTHER_NAME = "OPENAI_API_KEY"
 SECRET = "sk-managed-0123456789abcdef"
 OTHER_SECRET = "sk-other-0123456789abcdef"
+# 与 SECRET 等长：紧邻重写后文件大小不变，只有内容变。
+SAME_SIZE_SECRET = "sk-managed-fedcba9876543210"
+# 等长的键名与值：delete + put 后整份文件回到缓存时的字节数。
+SHORT_NAME = "AAA_KEY"
+OTHER_SHORT_NAME = "BBB_KEY"
+SHORT_SECRET = "sk-aaa-0123456789"
+OTHER_SHORT_SECRET = "sk-bbb-0123456789"
 
 POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="POSIX 权限位只在这里可判")
 
@@ -330,6 +337,59 @@ def test_resolve_rereads_after_file_changes(tmp_path: Path) -> None:
     assert _cred(home).put(NAME, OTHER_SECRET) is None
 
     assert _cred(home).resolve(NAME) == OTHER_SECRET
+
+
+def test_put_reads_new_value_after_same_size_rewrite(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    credentials = _cred(home)
+    assert credentials.put(NAME, SECRET) is None
+    assert credentials.resolve(NAME) == SECRET
+
+    path = home / CREDENTIALS_FILENAME
+    before = path.stat()
+    assert credentials.put(NAME, SAME_SIZE_SECRET) is None
+    # 钉住 mtime 粒度：紧邻重写的 mtime_ns 与 size 都与缓存命中时相同。
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert path.stat().st_size == before.st_size
+
+    assert credentials.resolve(NAME) == SAME_SIZE_SECRET
+
+
+def test_delete_invalidates_cache_when_size_returns_to_cached_value(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    credentials = _cred(home)
+    assert credentials.put(SHORT_NAME, SHORT_SECRET) is None
+    assert credentials.resolve(SHORT_NAME) == SHORT_SECRET
+
+    path = home / CREDENTIALS_FILENAME
+    before = path.stat()
+    assert credentials.delete(SHORT_NAME) is None
+    assert credentials.put(OTHER_SHORT_NAME, OTHER_SHORT_SECRET) is None
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert path.stat().st_size == before.st_size
+
+    assert credentials.resolve(SHORT_NAME) is None
+    assert credentials.resolve(OTHER_SHORT_NAME) == OTHER_SHORT_SECRET
+
+
+def test_reader_sees_a_write_from_another_process_with_same_stat(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert _cred(home).put(NAME, SECRET) is None
+    assert _cred(home).resolve(NAME) == SECRET
+
+    path = home / CREDENTIALS_FILENAME
+    before = path.stat()
+    child = subprocess.run(
+        [sys.executable, "-c", _CHILD_PUT, str(home), NAME, SAME_SIZE_SECRET, "5"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert child.returncode == 0, child.stderr
+    assert path.stat().st_size == before.st_size
+
+    assert _cred(home).resolve(NAME) == SAME_SIZE_SECRET
 
 
 def test_delete_removes_only_that_key(tmp_path: Path) -> None:

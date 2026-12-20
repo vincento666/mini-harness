@@ -9,12 +9,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from mini_harness.credentials import CREDENTIALS_FILENAME, CREDENTIALS_UNAVAILABLE
+from mini_harness.credentials import CREDENTIALS_FILENAME, CREDENTIALS_UNAVAILABLE, Credentials
 from mini_harness.session.assembly import ProviderBuildFailure, build_provider
 
 NAME = "DEEPSEEK_API_KEY"
 SECRET = "sk-first-0123456789abcdef"
 SECOND = "sk-second-0123456789abcdef"
+# 与 SECOND 等长：紧邻重写后文件大小不变，只有内容变。
+SAME_SIZE_SECOND = "sk-second-fedcba9876543210"
 
 
 def _build(
@@ -78,6 +80,22 @@ def test_each_call_resolves_again(tmp_path: Path) -> None:
 
     assert _managed_key(first) == SECRET
     assert _managed_key(second) == SECOND
+
+
+def test_each_build_resolves_after_same_size_rewrite(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert Credentials(environ={}, home=home).put(NAME, SECOND) is None
+    first = _build(home)
+    assert _managed_key(first) == SECOND
+
+    path = home / CREDENTIALS_FILENAME
+    before = path.stat()
+    assert Credentials(environ={}, home=home).put(NAME, SAME_SIZE_SECOND) is None
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert path.stat().st_size == before.st_size
+    second = _build(home)
+
+    assert _managed_key(second) == SAME_SIZE_SECOND
 
 
 def test_missing_key_names_the_three_layers(tmp_path: Path) -> None:
