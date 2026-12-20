@@ -99,6 +99,25 @@ export interface SessionBody {
   network_access?: boolean;
   /** 只在目标工作区非 null 时出现，恒等于 `workspace.path`。 */
   workspace?: string;
+  /** 思考强度：缺省按模型默认档。 */
+  reasoning_effort?: string;
+}
+
+/** 门户 composer 的显式选择：给 `provider_id` 或端点四项，二选一。 */
+export interface SessionProviderOverride {
+  provider_id?: string;
+  provider?: string;
+  model?: string;
+  base_url?: string;
+  api_key_env?: string;
+  window?: number;
+  reserve?: number;
+  reasoning_effort?: string;
+}
+
+export interface SessionOverrides {
+  provider?: SessionProviderOverride;
+  permission?: { sandbox: SessionBody["sandbox"]; approval: SessionBody["approval"] };
 }
 
 export interface SessionBodyPlan {
@@ -132,8 +151,10 @@ export function planSessionBody(
   workspace: Workspace | null,
   settings: PlanSettings,
   capabilities: PlanCapabilities | null,
+  selection: SessionOverrides | null = null,
 ): SessionBodyPlan {
   const overrides = workspace?.defaults;
+  const chosen = selection?.provider;
   const profile =
     settings.profiles.find((item) => item.name === overrides?.profile) ?? settings.profiles[0];
   const preset = overrides?.preset ?? settings.defaults.preset;
@@ -141,34 +162,61 @@ export function planSessionBody(
     capabilities !== null &&
     capabilities.allow_danger_full_access &&
     capabilities.allow_auto_approval;
-  const fallbackReason = preset === "full" && !fullAllowed ? FALLBACK_REASON : null;
-  const axes = PRESET_AXES[fallbackReason === null ? preset : "standard"];
+  // 门户显式选了权限就不再按预设回落：它本来就是人刚刚点的结果。
+  const fallbackReason =
+    selection?.permission === undefined && preset === "full" && !fullAllowed
+      ? FALLBACK_REASON
+      : null;
+  const axes =
+    selection?.permission ?? PRESET_AXES[fallbackReason === null ? preset : "standard"];
 
   const body: SessionBody = { sandbox: axes.sandbox, approval: axes.approval };
-  const providerId = firstText(settings.default_provider_id);
-  const provider = firstText(overrides?.provider, profile?.provider);
-  const model = firstText(overrides?.model, profile?.model);
-  const baseUrl = firstText(overrides?.base_url, profile?.base_url);
-  const apiKeyEnv = firstText(overrides?.api_key_env, profile?.api_key_env);
-  const proxy = firstText(overrides?.proxy, profile?.proxy);
+  if (chosen !== undefined && chosen.provider_id !== undefined) {
+    // 宿主侧 provider：端点与 token 只从记录读，请求体不再带这四项（互斥）。
+    body.provider_id = chosen.provider_id;
+  } else if (chosen !== undefined) {
+    if (chosen.provider !== undefined) body.provider = chosen.provider;
+    if (chosen.model !== undefined) body.model = chosen.model;
+    if (chosen.base_url !== undefined) body.base_url = chosen.base_url;
+    if (chosen.api_key_env !== undefined) body.api_key_env = chosen.api_key_env;
+    if (chosen.reasoning_effort !== undefined) {
+      body.reasoning_effort = chosen.reasoning_effort;
+    }
+  } else {
+    const providerId = firstText(settings.default_provider_id);
+    const provider = firstText(overrides?.provider, profile?.provider);
+    const model = firstText(overrides?.model, profile?.model);
+    const baseUrl = firstText(overrides?.base_url, profile?.base_url);
+    const apiKeyEnv = firstText(overrides?.api_key_env, profile?.api_key_env);
+    const proxy = firstText(overrides?.proxy, profile?.proxy);
+    if (providerId !== undefined) {
+      body.provider_id = providerId;
+    } else {
+      if (provider !== undefined) body.provider = provider;
+      if (model !== undefined) body.model = model;
+      if (baseUrl !== undefined) body.base_url = baseUrl;
+      if (apiKeyEnv !== undefined) body.api_key_env = apiKeyEnv;
+      if (proxy !== undefined) body.proxy = proxy;
+    }
+  }
   const fixture = firstText(overrides?.fixture);
   const append = firstText(overrides?.append_system_prompt);
-  if (providerId !== undefined) {
-    // 宿主侧 provider：端点与 token 只从记录读，请求体不再带这四项（互斥）。
-    body.provider_id = providerId;
-  } else {
-    if (provider !== undefined) body.provider = provider;
-    if (model !== undefined) body.model = model;
-    if (baseUrl !== undefined) body.base_url = baseUrl;
-    if (apiKeyEnv !== undefined) body.api_key_env = apiKeyEnv;
-    if (proxy !== undefined) body.proxy = proxy;
-  }
   if (fixture !== undefined) body.fixture = fixture;
   if (append !== undefined) body.append_system_prompt = append;
   const maxSteps = firstNumber(overrides?.max_steps, settings.defaults.max_steps);
-  // 窗口是模型配置的一部分：工作区 → 选中档案 → 全局默认（design §7.1）。
-  const windowSize = firstNumber(overrides?.window, profile?.window, settings.defaults.window);
-  const reserve = firstNumber(overrides?.reserve, profile?.reserve, settings.defaults.reserve);
+  // 窗口是模型配置的一部分：门户选择 → 工作区 → 选中档案 → 全局默认（design §7.1）。
+  const windowSize = firstNumber(
+    chosen?.window,
+    overrides?.window,
+    profile?.window,
+    settings.defaults.window,
+  );
+  const reserve = firstNumber(
+    chosen?.reserve,
+    overrides?.reserve,
+    profile?.reserve,
+    settings.defaults.reserve,
+  );
   if (maxSteps !== undefined) body.max_steps = maxSteps;
   if (windowSize !== undefined) body["window"] = windowSize;
   if (reserve !== undefined) body.reserve = reserve;

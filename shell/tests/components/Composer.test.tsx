@@ -70,6 +70,7 @@ describe("Composer takeover", () => {
       resumeError: null,
       modelSwitch: null,
       modelError: null,
+      providers: [],
     });
   });
 
@@ -667,6 +668,63 @@ describe("执行态与工作区/模型菜单（UAT-B2/B5/B13）", () => {
     fireEvent.click(screen.getByTestId("workspace-select"));
     fireEvent.click(screen.getByTestId("workspace-option"));
     expect(useAppStore.getState().workspaceState.lastSelectedWorkspaceId).toBe("w1");
+  });
+
+  it("门户里选模型：芯片立刻显示选择，重开菜单有勾选", () => {
+    ready([]);
+    useAppStore.setState({
+      currentSessionId: null,
+      projection: { ...initialProjection, records: [], lastSeq: -1 },
+      providers: [
+        {
+          id: "p1",
+          mode: "preset",
+          preset: "deepseek",
+          provider: "deepseek",
+          base_url: "https://api.deepseek.com",
+          model: "deepseek-chat",
+          proxy: "",
+          has_token: true,
+          default: true,
+        },
+      ],
+      settings: { ...useAppStore.getState().settings, profiles: [] },
+    });
+    render(<Composer />);
+
+    expect(screen.getByTestId("model-label")).toHaveTextContent("选择模型");
+    fireEvent.click(screen.getByTestId("model-select"));
+    fireEvent.click(screen.getByTestId("model-option"));
+
+    expect(screen.getByTestId("model-label")).toHaveTextContent("deepseek/deepseek-chat");
+    fireEvent.click(screen.getByTestId("model-select"));
+    const option = screen.getByTestId("model-option");
+    expect(option).toHaveAttribute("data-active", "true");
+    expect(option).toHaveClass("selected");
+  });
+
+  it("门户里选权限：芯片立刻显示模式，重开菜单有勾选", () => {
+    ready([]);
+    useAppStore.setState({
+      currentSessionId: null,
+      projection: { ...initialProjection, records: [], lastSeq: -1 },
+    });
+    render(<Composer />);
+
+    expect(screen.getByTestId("permission-label")).toHaveTextContent("—");
+    fireEvent.click(screen.getByTestId("permission-select"));
+    fireEvent.click(
+      screen.getAllByTestId("permission-option").find((item) => item.dataset.mode === "readonly")!,
+    );
+
+    expect(screen.getByTestId("permission-label")).toHaveTextContent("只读");
+    fireEvent.click(screen.getByTestId("permission-select"));
+    const active = screen
+      .getAllByTestId("permission-option")
+      .filter((item) => item.getAttribute("data-active") === "true");
+    expect(active).toHaveLength(1);
+    expect(active[0]).toHaveAttribute("data-mode", "readonly");
+    expect(active[0]).toHaveClass("selected");
   });
 
   it("设置里加过的宿主 provider 出现在模型菜单并可切换", () => {

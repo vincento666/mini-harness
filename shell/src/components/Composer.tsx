@@ -6,7 +6,13 @@ import {
   prepareAttachment,
   type AttachmentKind,
 } from "../core/attachments";
-import { effortLabel, effortLevelsFor, modelOptions, providerOptions } from "../core/model-menu";
+import {
+  effortLabel,
+  effortLevelsFor,
+  modelOptions,
+  providerOptions,
+  type ModelOption,
+} from "../core/model-menu";
 import {
   currentPermission,
   modeOf,
@@ -17,8 +23,14 @@ import {
 import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { sessionProgress } from "../core/phases";
 import { providerVision } from "../core/provider-presets";
-import { currentSelection } from "../core/session-view";
-import { normalizePath, PRESET_AXES, type Preset } from "../core/workspaces";
+import { currentSelection, type ModelSelection } from "../core/session-view";
+import {
+  normalizePath,
+  PRESET_AXES,
+  type Preset,
+  type SessionOverrides,
+  type SessionProviderOverride,
+} from "../core/workspaces";
 import { desktopBridge } from "../runtime/desktop";
 import { useAppStore } from "../stores/app";
 import Dialog from "./Dialog";
@@ -61,6 +73,28 @@ interface ComposerAttachment {
 function attachmentMeta(item: ComposerAttachment): string {
   const ext = extensionOf(item.file.name);
   return `${ext === "" ? "FILE" : ext.toUpperCase()} · ${formatBytes(item.size)}`;
+}
+
+/** 门户还没建会话：模型选择先存在本地，建会话时随请求体交给宿主。 */
+interface PortalModelChoice {
+  body: Record<string, unknown>;
+  /** 宿主 provider 记录的 id；设置档案的选择为 null。 */
+  providerId: string | null;
+}
+
+function portalProviderOverride(choice: PortalModelChoice): SessionProviderOverride {
+  if (choice.providerId !== null) return { provider_id: choice.providerId };
+  const body = choice.body;
+  return {
+    provider: typeof body.provider === "string" ? body.provider : "",
+    model: typeof body.model === "string" ? body.model : undefined,
+    base_url: typeof body.base_url === "string" ? body.base_url : undefined,
+    api_key_env: typeof body.api_key_env === "string" ? body.api_key_env : undefined,
+    window: typeof body.window === "number" ? body.window : undefined,
+    reserve: typeof body.reserve === "number" ? body.reserve : undefined,
+    reasoning_effort:
+      typeof body.reasoning_effort === "string" ? body.reasoning_effort : undefined,
+  };
 }
 
 export default function Composer() {
@@ -122,6 +156,9 @@ export default function Composer() {
   } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmChecked, setConfirmChecked] = useState(false);
+  /** 门户还没有会话：模型与权限先落在本地，建会话时一并交给宿主。 */
+  const [portalModel, setPortalModel] = useState<PortalModelChoice | null>(null);
+  const [portalPermission, setPortalPermission] = useState<Preset | null>(null);
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -193,7 +230,31 @@ export default function Composer() {
     projection.records.some(
       (record) => record.type === "model/request" && record.seq > pendingModel.sinceSeq,
     );
-  const shownModel = pendingModel !== null && !modelApplied ? pendingModel.selection : appliedSelection;
+  // 门户选择只活在本地：没有 durable 记录可读，等建会话时再交给宿主。
+  const portalSelection: ModelSelection | null =
+    portalModel === null
+      ? null
+      : {
+          provider:
+            typeof portalModel.body.provider === "string" ? portalModel.body.provider : "",
+          model: typeof portalModel.body.model === "string" ? portalModel.body.model : null,
+          base_url:
+            typeof portalModel.body.base_url === "string" ? portalModel.body.base_url : null,
+          api_key_env: null,
+          window: null,
+          reserve: null,
+          fixture: null,
+          reasoning_effort:
+            typeof portalModel.body.reasoning_effort === "string"
+              ? portalModel.body.reasoning_effort
+              : null,
+        };
+  const shownModel =
+    currentSessionId === null
+      ? portalSelection
+      : pendingModel !== null && !modelApplied
+        ? pendingModel.selection
+        : appliedSelection;
   const modelLabel =
     shownModel === null
       ? "选择模型"
@@ -233,6 +294,33 @@ export default function Composer() {
     if (result !== "ok" || providerId === null) return;
     const applied = useAppStore.getState().modelSwitch?.selection.reasoning_effort ?? "";
     if (applied !== "") await saveProviderEffort(providerId, applied);
+  }
+
+  function pickModel(option: ModelOption) {
+    const providerId = option.key.startsWith("provider:")
+      ? option.key.slice("provider:".length)
+      : null;
+    if (currentSessionId !== null) {
+      void applyModel(option.body, providerId);
+      return;
+    }
+    setPortalModel({ body: option.body, providerId });
+    setMenu(null);
+    setEffortOpen(false);
+  }
+
+  function pickEffort(level: string) {
+    if (currentSessionId !== null) {
+      void applyModel({ reasoning_effort: level }, activeProviderId);
+      return;
+    }
+    setPortalModel((current) =>
+      current === null
+        ? current
+        : { ...current, body: { ...current.body, reasoning_effort: level } },
+    );
+    setMenu(null);
+    setEffortOpen(false);
   }
 
   useEffect(() => {
@@ -289,9 +377,13 @@ export default function Composer() {
       (record) => record.type === "turn/start" && record.seq > pendingPermission.sinceSeq,
     );
   const shownPermission: PermissionAxes | null =
-    pendingPermission !== null && !permissionApplied
-      ? pendingPermission.permission
-      : appliedPermission;
+    currentSessionId === null
+      ? portalPermission === null
+        ? null
+        : PRESET_AXES[portalPermission]
+      : pendingPermission !== null && !permissionApplied
+        ? pendingPermission.permission
+        : appliedPermission;
   const permissionMode = modeOf(
     shownPermission?.sandbox ?? null,
     shownPermission?.approval ?? null,
@@ -309,11 +401,19 @@ export default function Composer() {
       setConfirmOpen(true);
       return;
     }
+    if (currentSessionId === null) {
+      setPortalPermission(mode);
+      return;
+    }
     await switchPermission(PRESET_AXES[mode]);
   }
 
   async function confirmFullAccess() {
     setConfirmOpen(false);
+    if (currentSessionId === null) {
+      setPortalPermission("full");
+      return;
+    }
     await switchPermission(PRESET_AXES.full);
   }
 
@@ -459,9 +559,14 @@ export default function Composer() {
     if (currentSessionId === null) {
       if (text.startsWith("/")) return;
       // 带附件时不把正文当首条消息交给建会话：先建会话，再上传、再发。
+      const selection: SessionOverrides = {
+        provider: portalModel === null ? undefined : portalProviderOverride(portalModel),
+        permission: portalPermission === null ? undefined : PRESET_AXES[portalPermission],
+      };
       const created = await createSessionInWorkspace(
         selectedWorkspaceId,
         attachments.length === 0 ? text : undefined,
+        selection,
       );
       if (!created) return;
       const sessionId = useAppStore.getState().currentSessionId;
@@ -1248,12 +1353,7 @@ export default function Composer() {
                   data-key={option.key}
                   data-active={active}
                   className={`menu-item${active ? " selected" : ""}`}
-                  onClick={() => {
-                    const providerId = option.key.startsWith("provider:")
-                      ? option.key.slice("provider:".length)
-                      : null;
-                    void applyModel(option.body, providerId);
-                  }}
+                  onClick={() => pickModel(option)}
                 >
                   <ProviderIcon name={option.iconName} preset={option.iconPreset} />
                   <span className="grow">{option.label}</span>
@@ -1293,7 +1393,7 @@ export default function Composer() {
                     data-level={level}
                     data-active={level === currentEffort}
                     className={`menu-item${level === currentEffort ? " selected" : ""}`}
-                    onClick={() => void applyModel({ reasoning_effort: level }, activeProviderId)}
+                    onClick={() => pickEffort(level)}
                   >
                     <span className="grow">{effortLabel(level)}</span>
                     <span className="check">

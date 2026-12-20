@@ -219,6 +219,72 @@ describe("createSessionInWorkspace", () => {
     expect(body.workspace).toBe("/w/default");
   });
 
+  it("门户显式选宿主 provider 与权限：覆盖工作区默认，端点键不进请求体", async () => {
+    const store = await freshStore();
+    store.setState({
+      settings: {
+        profiles: [],
+        defaults: { preset: "standard", max_steps: 8 },
+        display: { theme: "system", showCodes: false },
+        notifications: { enabled: true },
+      },
+      health: { protocol: 1 },
+    });
+
+    await store.getState().createSessionInWorkspace("w1", undefined, {
+      provider: { provider_id: "p1" },
+      permission: { sandbox: "read-only", approval: "ask" },
+    });
+
+    expect(spies.requestCreateSession).toHaveBeenCalledWith({
+      sandbox: "read-only",
+      approval: "ask",
+      max_steps: 3,
+      provider_id: "p1",
+      workspace: "/w/a",
+    });
+  });
+
+  it("门户显式选档案：端点四项与强度进请求体，不带 provider_id", async () => {
+    const store = await freshStore();
+    store.setState({
+      settings: {
+        profiles: [],
+        defaults: { preset: "standard", max_steps: 8 },
+        display: { theme: "system", showCodes: false },
+        notifications: { enabled: true },
+      },
+      health: { protocol: 1 },
+    });
+
+    await store.getState().createSessionInWorkspace("w1", undefined, {
+      provider: {
+        provider: "deepseek",
+        model: "deepseek-chat",
+        base_url: "https://api.deepseek.com",
+        api_key_env: "DEEPSEEK_API_KEY",
+        window: 32000,
+        reserve: 2048,
+        reasoning_effort: "high",
+      },
+      permission: { sandbox: "workspace-write", approval: "ask" },
+    });
+
+    expect(spies.requestCreateSession).toHaveBeenCalledWith({
+      sandbox: "workspace-write",
+      approval: "ask",
+      max_steps: 3,
+      provider: "deepseek",
+      model: "deepseek-chat",
+      base_url: "https://api.deepseek.com",
+      api_key_env: "DEEPSEEK_API_KEY",
+      window: 32000,
+      reserve: 2048,
+      reasoning_effort: "high",
+      workspace: "/w/a",
+    });
+  });
+
   it("成功后 focusComposerNonce 递增", async () => {
     const store = await freshStore();
     const before = store.getState().focusComposerNonce;

@@ -16,6 +16,7 @@ import {
   removeWorkspace as removeWorkspaceFromState,
   upsertWorkspace,
   type Preset,
+  type SessionOverrides,
   type Workspace,
   type WorkspaceDefaults,
   type WorkspaceState,
@@ -348,7 +349,11 @@ interface AppState {
   ) => void;
   removeWorkspace: (id: string) => void;
   selectWorkspace: (id: string | null) => void;
-  createSessionInWorkspace: (workspaceId: string | null, draft?: string) => Promise<boolean>;
+  createSessionInWorkspace: (
+    workspaceId: string | null,
+    draft?: string,
+    selection?: SessionOverrides,
+  ) => Promise<boolean>;
   bootstrap: () => Promise<void>;
   submitToken: (token: string) => Promise<void>;
   loadSessions: () => Promise<void>;
@@ -1071,7 +1076,7 @@ export const useAppStore = create<AppState>((set, get) => {
     commitWorkspaces({ ...get().workspaceState, lastSelectedWorkspaceId: id ?? undefined });
   },
 
-  async createSessionInWorkspace(workspaceId, draft) {
+  async createSessionInWorkspace(workspaceId, draft, selection) {
     const key = workspaceId ?? "ungrouped";
     set((state) => {
       const errors = { ...state.workspaceErrors };
@@ -1082,7 +1087,12 @@ export const useAppStore = create<AppState>((set, get) => {
       workspaceId === null
         ? null
         : get().workspaceState.workspaces.find((item) => item.id === workspaceId) ?? null;
-    const plan = planSessionBody(workspace, get().settings, get().health?.capabilities ?? null);
+    const plan = planSessionBody(
+      workspace,
+      get().settings,
+      get().health?.capabilities ?? null,
+      selection ?? null,
+    );
     // 请求体里没有任何 provider：宿主的默认 provider 是 mock，缺 fixture 时会回
     // `--provider mock 需要 --fixture` 这类技术错误。失败原因换成可读的引导，
     // 但请求照发——宿主也可能用启动参数配好了默认 provider。
