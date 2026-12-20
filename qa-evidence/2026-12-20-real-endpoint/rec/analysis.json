@@ -1,0 +1,524 @@
+[
+  {
+    "scene_dir": "/tmp/qa/runs/rec/R1",
+    "logs": [
+      {
+        "path": "/tmp/qa/runs/rec/R1/sessions/357d657589e54101973b6eeba36a5610.jsonl",
+        "session_id": "357d657589e54101973b6eeba36a5610",
+        "role": "child",
+        "parent_session_id": "a7f9e0493c5642debdf05164fca3acd1",
+        "depth": 1,
+        "provider": "openrouter",
+        "model": "qwen/qwen4-35b-a3b",
+        "base_url": "https://openrouter.ai/api/v1",
+        "turn_starts": 1,
+        "step_starts": 2,
+        "model_responses": 2,
+        "subagent": [],
+        "end": {
+          "stop_reason": "MODEL_COMPLETED",
+          "steps": 2
+        },
+        "types": [
+          "session/start",
+          "turn/start",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "tool/call",
+          "tool/result",
+          "step/end",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "step/end",
+          "turn/end",
+          "session/end"
+        ]
+      },
+      {
+        "path": "/tmp/qa/runs/rec/R1/sessions/a7f9e0493c5642debdf05164fca3acd1.jsonl",
+        "session_id": "a7f9e0493c5642debdf05164fca3acd1",
+        "role": "parent",
+        "parent_session_id": null,
+        "depth": null,
+        "provider": "openrouter",
+        "model": "qwen/qwen4-35b-a3b",
+        "base_url": "https://openrouter.ai/api/v1",
+        "turn_starts": 1,
+        "step_starts": 2,
+        "model_responses": 2,
+        "subagent": [
+          {
+            "call": {
+              "task": "读取工作区中的文件 inbox.md，并用一句话总结它的内容。只需返回这一句总结即可。"
+            }
+          },
+          {
+            "outcome": "OK",
+            "content": "子会话 357d657589e54101973b6eeba36a5610 结束（MODEL_COMPLETED）\n子会话最后的文本：\n`inbox.md` 是一个收件箱记录，包含三条待办：修复 1.2 真实端点、补充 1.1 归档证据、撰写周报。",
+            "content_lines": [
+              "子会话 357d657589e54101973b6eeba36a5610 结束（MODEL_COMPLETED）",
+              "子会话最后的文本：",
+              "`inbox.md` 是一个收件箱记录，包含三条待办：修复 1.2 真实端点、补充 1.1 归档证据、撰写周报。"
+            ],
+            "receipt": {
+              "receipt": 1,
+              "child_session_id": "357d657589e54101973b6eeba36a5610",
+              "status": "ok",
+              "stop_reason": "MODEL_COMPLETED",
+              "turns": 1,
+              "steps": 2,
+              "duration_ms": 5872,
+              "failure_code": null
+            },
+            "receipt_keys": [
+              "child_session_id",
+              "duration_ms",
+              "failure_code",
+              "receipt",
+              "status",
+              "steps",
+              "stop_reason",
+              "turns"
+            ],
+            "keys_exact": true
+          }
+        ],
+        "end": {
+          "stop_reason": "MODEL_COMPLETED",
+          "steps": 2
+        },
+        "types": [
+          "session/start",
+          "turn/start",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "tool/call",
+          "tool/result",
+          "step/end",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "step/end",
+          "turn/end",
+          "session/end"
+        ]
+      }
+    ],
+    "parent": {
+      "path": "/tmp/qa/runs/rec/R1/sessions/a7f9e0493c5642debdf05164fca3acd1.jsonl",
+      "session_id": "a7f9e0493c5642debdf05164fca3acd1",
+      "role": "parent",
+      "parent_session_id": null,
+      "depth": null,
+      "provider": "openrouter",
+      "model": "qwen/qwen4-35b-a3b",
+      "base_url": "https://openrouter.ai/api/v1",
+      "turn_starts": 1,
+      "step_starts": 2,
+      "model_responses": 2,
+      "subagent": [
+        {
+          "call": {
+            "task": "读取工作区中的文件 inbox.md，并用一句话总结它的内容。只需返回这一句总结即可。"
+          }
+        },
+        {
+          "outcome": "OK",
+          "content": "子会话 357d657589e54101973b6eeba36a5610 结束（MODEL_COMPLETED）\n子会话最后的文本：\n`inbox.md` 是一个收件箱记录，包含三条待办：修复 1.2 真实端点、补充 1.1 归档证据、撰写周报。",
+          "content_lines": [
+            "子会话 357d657589e54101973b6eeba36a5610 结束（MODEL_COMPLETED）",
+            "子会话最后的文本：",
+            "`inbox.md` 是一个收件箱记录，包含三条待办：修复 1.2 真实端点、补充 1.1 归档证据、撰写周报。"
+          ],
+          "receipt": {
+            "receipt": 1,
+            "child_session_id": "357d657589e54101973b6eeba36a5610",
+            "status": "ok",
+            "stop_reason": "MODEL_COMPLETED",
+            "turns": 1,
+            "steps": 2,
+            "duration_ms": 5872,
+            "failure_code": null
+          },
+          "receipt_keys": [
+            "child_session_id",
+            "duration_ms",
+            "failure_code",
+            "receipt",
+            "status",
+            "steps",
+            "stop_reason",
+            "turns"
+          ],
+          "keys_exact": true
+        }
+      ],
+      "end": {
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 2
+      },
+      "types": [
+        "session/start",
+        "turn/start",
+        "step/start",
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "tool/call",
+        "tool/result",
+        "step/end",
+        "step/start",
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "step/end",
+        "turn/end",
+        "session/end"
+      ]
+    },
+    "children": [
+      {
+        "path": "/tmp/qa/runs/rec/R1/sessions/357d657589e54101973b6eeba36a5610.jsonl",
+        "session_id": "357d657589e54101973b6eeba36a5610",
+        "role": "child",
+        "parent_session_id": "a7f9e0493c5642debdf05164fca3acd1",
+        "depth": 1,
+        "provider": "openrouter",
+        "model": "qwen/qwen4-35b-a3b",
+        "base_url": "https://openrouter.ai/api/v1",
+        "turn_starts": 1,
+        "step_starts": 2,
+        "model_responses": 2,
+        "subagent": [],
+        "end": {
+          "stop_reason": "MODEL_COMPLETED",
+          "steps": 2
+        },
+        "types": [
+          "session/start",
+          "turn/start",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "tool/call",
+          "tool/result",
+          "step/end",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "step/end",
+          "turn/end",
+          "session/end"
+        ]
+      }
+    ]
+  },
+  {
+    "scene_dir": "/tmp/qa/runs/rec/R2",
+    "logs": [
+      {
+        "path": "/tmp/qa/runs/rec/R2/sessions/10ae64acc49c4fef80be525e64490530.jsonl",
+        "session_id": "10ae64acc49c4fef80be525e64490530",
+        "role": "parent",
+        "parent_session_id": null,
+        "depth": null,
+        "provider": "openrouter",
+        "model": "qwen/qwen4-35b-a3b",
+        "base_url": "https://openrouter.ai/api/v1",
+        "turn_starts": 1,
+        "step_starts": 2,
+        "model_responses": 2,
+        "subagent": [
+          {
+            "call": {
+              "task": "读取工作区里的 missing-inbox.md 文件（用 read 工具）。该文件预期不存在；如果读取失败，把失败信息原样记录即可。读完后不要再做别的事，直接结束并返回结果。"
+            }
+          },
+          {
+            "outcome": "OK",
+            "content": "子会话 18e0ecd27b4d411e9cd3842f7014eb30 结束（MODEL_COMPLETED）\n子会话最后的文本：\n读取失败，按要求原样记录失败信息：\n\n```\n路径不存在：/tmp/qa/runs/rec/R2/ws/missing-inbox.md\n```\n\n文件 `missing-inbox.md` 确实不存在，与预期一致。任务结束，不再做其他操作。",
+            "content_lines": [
+              "子会话 18e0ecd27b4d411e9cd3842f7014eb30 结束（MODEL_COMPLETED）",
+              "子会话最后的文本：",
+              "读取失败，按要求原样记录失败信息：",
+              "",
+              "```",
+              "路径不存在：/tmp/qa/runs/rec/R2/ws/missing-inbox.md",
+              "```",
+              "",
+              "文件 `missing-inbox.md` 确实不存在，与预期一致。任务结束，不再做其他操作。"
+            ],
+            "receipt": {
+              "receipt": 1,
+              "child_session_id": "18e0ecd27b4d411e9cd3842f7014eb30",
+              "status": "ok",
+              "stop_reason": "MODEL_COMPLETED",
+              "turns": 1,
+              "steps": 2,
+              "duration_ms": 5452,
+              "failure_code": null
+            },
+            "receipt_keys": [
+              "child_session_id",
+              "duration_ms",
+              "failure_code",
+              "receipt",
+              "status",
+              "steps",
+              "stop_reason",
+              "turns"
+            ],
+            "keys_exact": true
+          }
+        ],
+        "end": {
+          "stop_reason": "MODEL_COMPLETED",
+          "steps": 2
+        },
+        "types": [
+          "session/start",
+          "turn/start",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "tool/call",
+          "tool/result",
+          "step/end",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "step/end",
+          "turn/end",
+          "session/end"
+        ]
+      },
+      {
+        "path": "/tmp/qa/runs/rec/R2/sessions/18e0ecd27b4d411e9cd3842f7014eb30.jsonl",
+        "session_id": "18e0ecd27b4d411e9cd3842f7014eb30",
+        "role": "child",
+        "parent_session_id": "10ae64acc49c4fef80be525e64490530",
+        "depth": 1,
+        "provider": "openrouter",
+        "model": "qwen/qwen4-35b-a3b",
+        "base_url": "https://openrouter.ai/api/v1",
+        "turn_starts": 1,
+        "step_starts": 2,
+        "model_responses": 2,
+        "subagent": [],
+        "end": {
+          "stop_reason": "MODEL_COMPLETED",
+          "steps": 2
+        },
+        "types": [
+          "session/start",
+          "turn/start",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "tool/call",
+          "tool/result",
+          "step/end",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "step/end",
+          "turn/end",
+          "session/end"
+        ]
+      }
+    ],
+    "parent": {
+      "path": "/tmp/qa/runs/rec/R2/sessions/10ae64acc49c4fef80be525e64490530.jsonl",
+      "session_id": "10ae64acc49c4fef80be525e64490530",
+      "role": "parent",
+      "parent_session_id": null,
+      "depth": null,
+      "provider": "openrouter",
+      "model": "qwen/qwen4-35b-a3b",
+      "base_url": "https://openrouter.ai/api/v1",
+      "turn_starts": 1,
+      "step_starts": 2,
+      "model_responses": 2,
+      "subagent": [
+        {
+          "call": {
+            "task": "读取工作区里的 missing-inbox.md 文件（用 read 工具）。该文件预期不存在；如果读取失败，把失败信息原样记录即可。读完后不要再做别的事，直接结束并返回结果。"
+          }
+        },
+        {
+          "outcome": "OK",
+          "content": "子会话 18e0ecd27b4d411e9cd3842f7014eb30 结束（MODEL_COMPLETED）\n子会话最后的文本：\n读取失败，按要求原样记录失败信息：\n\n```\n路径不存在：/tmp/qa/runs/rec/R2/ws/missing-inbox.md\n```\n\n文件 `missing-inbox.md` 确实不存在，与预期一致。任务结束，不再做其他操作。",
+          "content_lines": [
+            "子会话 18e0ecd27b4d411e9cd3842f7014eb30 结束（MODEL_COMPLETED）",
+            "子会话最后的文本：",
+            "读取失败，按要求原样记录失败信息：",
+            "",
+            "```",
+            "路径不存在：/tmp/qa/runs/rec/R2/ws/missing-inbox.md",
+            "```",
+            "",
+            "文件 `missing-inbox.md` 确实不存在，与预期一致。任务结束，不再做其他操作。"
+          ],
+          "receipt": {
+            "receipt": 1,
+            "child_session_id": "18e0ecd27b4d411e9cd3842f7014eb30",
+            "status": "ok",
+            "stop_reason": "MODEL_COMPLETED",
+            "turns": 1,
+            "steps": 2,
+            "duration_ms": 5452,
+            "failure_code": null
+          },
+          "receipt_keys": [
+            "child_session_id",
+            "duration_ms",
+            "failure_code",
+            "receipt",
+            "status",
+            "steps",
+            "stop_reason",
+            "turns"
+          ],
+          "keys_exact": true
+        }
+      ],
+      "end": {
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 2
+      },
+      "types": [
+        "session/start",
+        "turn/start",
+        "step/start",
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "tool/call",
+        "tool/result",
+        "step/end",
+        "step/start",
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "step/end",
+        "turn/end",
+        "session/end"
+      ]
+    },
+    "children": [
+      {
+        "path": "/tmp/qa/runs/rec/R2/sessions/18e0ecd27b4d411e9cd3842f7014eb30.jsonl",
+        "session_id": "18e0ecd27b4d411e9cd3842f7014eb30",
+        "role": "child",
+        "parent_session_id": "10ae64acc49c4fef80be525e64490530",
+        "depth": 1,
+        "provider": "openrouter",
+        "model": "qwen/qwen4-35b-a3b",
+        "base_url": "https://openrouter.ai/api/v1",
+        "turn_starts": 1,
+        "step_starts": 2,
+        "model_responses": 2,
+        "subagent": [],
+        "end": {
+          "stop_reason": "MODEL_COMPLETED",
+          "steps": 2
+        },
+        "types": [
+          "session/start",
+          "turn/start",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "tool/call",
+          "tool/result",
+          "step/end",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "step/end",
+          "turn/end",
+          "session/end"
+        ]
+      }
+    ]
+  },
+  {
+    "scene_dir": "/tmp/qa/runs/rec/R3",
+    "logs": [
+      {
+        "path": "/tmp/qa/runs/rec/R3/sessions/3a1754132f6d4b2fb5f45d4ba5d57777.jsonl",
+        "session_id": "3a1754132f6d4b2fb5f45d4ba5d57777",
+        "role": "parent",
+        "parent_session_id": null,
+        "depth": null,
+        "provider": "openrouter",
+        "model": "qwen/qwen4-35b-a3b",
+        "base_url": "https://openrouter.ai/api/v1",
+        "turn_starts": 1,
+        "step_starts": 1,
+        "model_responses": 1,
+        "subagent": [],
+        "end": {
+          "stop_reason": "MODEL_COMPLETED",
+          "steps": 1
+        },
+        "types": [
+          "session/start",
+          "turn/start",
+          "step/start",
+          "context/assembled",
+          "model/request",
+          "model/response",
+          "step/end",
+          "turn/end",
+          "session/end"
+        ]
+      }
+    ],
+    "parent": {
+      "path": "/tmp/qa/runs/rec/R3/sessions/3a1754132f6d4b2fb5f45d4ba5d57777.jsonl",
+      "session_id": "3a1754132f6d4b2fb5f45d4ba5d57777",
+      "role": "parent",
+      "parent_session_id": null,
+      "depth": null,
+      "provider": "openrouter",
+      "model": "qwen/qwen4-35b-a3b",
+      "base_url": "https://openrouter.ai/api/v1",
+      "turn_starts": 1,
+      "step_starts": 1,
+      "model_responses": 1,
+      "subagent": [],
+      "end": {
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 1
+      },
+      "types": [
+        "session/start",
+        "turn/start",
+        "step/start",
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "step/end",
+        "turn/end",
+        "session/end"
+      ]
+    },
+    "children": []
+  }
+]

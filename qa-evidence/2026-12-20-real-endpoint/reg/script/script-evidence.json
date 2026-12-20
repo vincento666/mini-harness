@@ -1,0 +1,32 @@
+{
+  "source": "remote",
+  "provider": "openrouter",
+  "base_url": "https://openrouter.ai/api/v1",
+  "key_env": "OPENROUTER_API_KEY",
+  "model": "qwen/qwen4-35b-a3b",
+  "model_count": 448,
+  "models_sample": [
+    "prime-intellect/intellect-4",
+    "prime-intellect/intellect-4:free",
+    "meta/muse-glimmer-1.5",
+    "~google/gemini-helium-latest",
+    "google/gemini-helium",
+    "google/gemini-helium:batch",
+    "mistralai/mistral-5-flash",
+    "mistralai/mistral-5-nano",
+    "nex-agi/nex-ic",
+    "google/lyria-4",
+    "juice/juice-1",
+    "scaledown/toolcall-fast:free",
+    "deepseek/deepseek-v4.1-flash-1214",
+    "deepseek/deepseek-v4.1-flash-1214:batch",
+    "deepseek/deepseek-v4.1-flash-1214:tee",
+    "openai/gpt-6.3-astra",
+    "openai/gpt-6.3-astra:batch",
+    "google/gemini-nano-banana-3",
+    "meta/muse-ember-1.1",
+    "qwen/qwen4-35b-a3b"
+  ],
+  "session_id": "fcb276da33044659808e40be0103c723",
+  "response": "可用"
+}

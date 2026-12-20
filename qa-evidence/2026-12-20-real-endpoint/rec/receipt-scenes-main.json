@@ -1,0 +1,162 @@
+[
+  {
+    "scene": "R1",
+    "command": "/tmp/qa/rec/.venv/bin/minihns run --provider openrouter --proxy <proxy> --max-steps 12 --yes -p 请调用 subagent 工具（必须真的调用，不要自己读文件）：把任务「读取 inbox.md，并用一句话总结它的内容」交给子会话。拿到子会话结果后，用一句话告诉我它说了什么。 --workspace /tmp/qa/runs/rec/R1/ws --session-dir /tmp/qa/runs/rec/R1/sessions",
+    "exit_code": 0,
+    "elapsed_s": 13.2,
+    "stdout": [
+      "a7f9e0493c5642debdf05164fca3acd1"
+    ],
+    "stderr": [
+      "工作区 /tmp/qa/runs/rec/R1/ws"
+    ],
+    "logs": [
+      "/tmp/qa/runs/rec/R1/sessions/357d657589e54101973b6eeba36a5610.jsonl",
+      "/tmp/qa/runs/rec/R1/sessions/a7f9e0493c5642debdf05164fca3acd1.jsonl"
+    ],
+    "parent": {
+      "log": "/tmp/qa/runs/rec/R1/sessions/357d657589e54101973b6eeba36a5610.jsonl",
+      "records": 16,
+      "types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "tool_results_subagent": [],
+      "session_end": {
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 2
+      }
+    },
+    "children": {
+      "children": [
+        {
+          "path": "/tmp/qa/runs/rec/R1/sessions/a7f9e0493c5642debdf05164fca3acd1.jsonl",
+          "session_id": "a7f9e0493c5642debdf05164fca3acd1",
+          "parent_session_id": null,
+          "depth": null,
+          "turns": 1,
+          "steps": 2,
+          "model_responses": [
+            "",
+            "子会话返回：`inbox.md` 是一个收件箱记录，包含三条待办——修复 1.2 真实端点、补充 1.1 归档证据、撰写周报。"
+          ],
+          "tool_results": [
+            null
+          ],
+          "end": {
+            "stop_reason": "MODEL_COMPLETED",
+            "steps": 2
+          }
+        }
+      ]
+    }
+  },
+  {
+    "scene": "R2",
+    "command": "/tmp/qa/rec/.venv/bin/minihns run --provider openrouter --proxy <proxy> --max-steps 12 --yes -p 请调用 subagent 工具（必须真的调用），把任务「读取 missing-inbox.md（它不存在），读完之后不要再做别的事，直接结束」交给子会话，然后把子会话的结果告诉我。 --workspace /tmp/qa/runs/rec/R2/ws --session-dir /tmp/qa/runs/rec/R2/sessions",
+    "exit_code": 0,
+    "elapsed_s": 11.1,
+    "stdout": [
+      "10ae64acc49c4fef80be525e64490530"
+    ],
+    "stderr": [
+      "工作区 /tmp/qa/runs/rec/R2/ws"
+    ],
+    "logs": [
+      "/tmp/qa/runs/rec/R2/sessions/10ae64acc49c4fef80be525e64490530.jsonl",
+      "/tmp/qa/runs/rec/R2/sessions/18e0ecd27b4d411e9cd3842f7014eb30.jsonl"
+    ],
+    "parent": {
+      "log": "/tmp/qa/runs/rec/R2/sessions/10ae64acc49c4fef80be525e64490530.jsonl",
+      "records": 16,
+      "types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "tool_results_subagent": [],
+      "session_end": {
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 2
+      }
+    },
+    "children": {
+      "children": [
+        {
+          "path": "/tmp/qa/runs/rec/R2/sessions/18e0ecd27b4d411e9cd3842f7014eb30.jsonl",
+          "session_id": "18e0ecd27b4d411e9cd3842f7014eb30",
+          "parent_session_id": "10ae64acc49c4fef80be525e64490530",
+          "depth": 1,
+          "turns": 1,
+          "steps": 2,
+          "model_responses": [
+            "",
+            "读取失败，按要求原样记录失败信息：\n\n```\n路径不存在：/tmp/qa/runs/rec/R2/ws/missing-inbox.md\n```\n\n文件 `missing-inbox.md` 确实不存在，与预期一致。任务结束，不再做其他操作。"
+          ],
+          "tool_results": [
+            null
+          ],
+          "end": {
+            "stop_reason": "MODEL_COMPLETED",
+            "steps": 2
+          }
+        }
+      ]
+    }
+  },
+  {
+    "scene": "R3",
+    "command": "/tmp/qa/rec/.venv/bin/minihns run --provider openrouter --proxy <proxy> --max-steps 12 --yes -p 不要派子代理，直接用一个词回答：ok --workspace /tmp/qa/runs/rec/R3/ws --session-dir /tmp/qa/runs/rec/R3/sessions",
+    "exit_code": 0,
+    "elapsed_s": 2.2,
+    "stdout": [
+      "3a1754132f6d4b2fb5f45d4ba5d57777"
+    ],
+    "stderr": [
+      "工作区 /tmp/qa/runs/rec/R3/ws"
+    ],
+    "logs": [
+      "/tmp/qa/runs/rec/R3/sessions/3a1754132f6d4b2fb5f45d4ba5d57777.jsonl"
+    ],
+    "parent": {
+      "log": "/tmp/qa/runs/rec/R3/sessions/3a1754132f6d4b2fb5f45d4ba5d57777.jsonl",
+      "records": 9,
+      "types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "turn/end",
+        "turn/start"
+      ],
+      "tool_results_subagent": [],
+      "session_end": {
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 1
+      }
+    },
+    "children": {
+      "children": []
+    }
+  }
+]
