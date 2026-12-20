@@ -25,7 +25,7 @@
 ## 4. 收尾
 
 - [ ] 4.1 真实端点验收（记录 `docs/verification/subagent-live-control-real-endpoint.md`）：接真实端点跑一次「父派一个子会话 → 宿主取消它 → 父轮正常跑完、子日志 `ABORTED` 闭合」；mock 全绿不算完成
-- [ ] 4.2 UAT 验收（记录 `docs/verification/subagent-live-control-uat.md`，独立代理跑与独立判决，非实现者；需人的场次先问人）
+- [ ] 4.2 UAT 验收（记录 `docs/verification/subagent-live-control-uat.md`，实现阶段落盘；独立代理跑与独立判决，非实现者；需人的场次先问人。场次骨架作为独立后续素材，不随本 propose 提交）
 - [ ] 4.3 变异测试一轮（记录 `docs/verification/subagent-live-control-mutation.md`）：按 design §5 的八个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
 - [ ] 4.4 Learning Gate：把本轮可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱（design §8 第 2 条「`ABORTED` → `OK` 的语义欠账」至少要进判断类），没有就写 `NO-PROMOTION`
 - [ ] 4.5 归档时 sync delta 进主规格：`openspec/specs/host-api`（「取消只结束当前轮」MODIFIED + 四条 ADDED）与 `openspec/specs/subagent-delegation`（两条 ADDED）；本 change 本身在 `openspec 2.4.1` 下 `validate --strict` 已是 valid，但 `--all --strict` 全量仍红（既有规格的 >500 字警告与占位 Purpose），归档时要在能跑 CLI 的环境把 sync 后的全量重跑到全绿；在那之前**不手改主规格**
