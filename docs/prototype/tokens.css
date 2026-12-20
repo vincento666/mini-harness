@@ -1,0 +1,84 @@
+/* mini-harness · DSH 对齐 + mini 签名层（暗色）
+   取值来源：docs/design/dsh-alignment-mini-signature.md（分支 trae/agent-e0b209dd282dd40b）
+   规则：品牌红只用于 logo / 插画 / 扫光 / 选中指示点；不得替代语义色与正文色。 */
+:root {
+  color-scheme: dark;
+
+  /* 表面 */
+  --bg-base: #151517;
+  --bg-sidebar: #1b1b1c;
+  --layer-1: #232324;
+  --layer-2: #2c2c2e;
+  --layer-3: #353638;
+  --input-major: #2c2c2e;
+  --bubble: #2c2c2e;
+
+  /* 文字四档 */
+  --label-primary: #f9fafb;
+  --label-secondary: #cfd3d6;
+  --label-tertiary: #adb2b8;
+  --label-caption: #81858c;
+
+  /* 描边与交互叠加 */
+  --border-l1: rgba(255, 255, 255, 0.06);
+  --border-l2: rgba(255, 255, 255, 0.12);
+  --border-l3: rgba(255, 255, 255, 0.16);
+  --border-l4: rgba(255, 255, 255, 0.2);
+  --interactive-hover: rgba(255, 255, 255, 0.08);
+  --interactive-active: rgba(255, 255, 255, 0.14);
+
+  /* 语义色 */
+  --action-fill: #5b8def;
+  --action-hover: #4176e6;
+  --action-foreground: #ffffff;
+  --success: #22c55e;
+  --warn: #f59e0b;
+  --error: #f25a5a;
+  --done: #a78bfa;
+  --menu-fill: rgba(48, 49, 54, 0.9);
+  --mask: rgba(0, 0, 0, 0.5);
+  --skeleton: rgba(255, 255, 255, 0.08);
+  --ghost-active-fill: rgba(255, 255, 255, 0.08);
+  /* 中性按钮层（DSH button-elevated / floating-hover / selector） */
+  --button-elevated-fill: #43454a;
+  --button-floating-hover: #353638;
+  --selector-fill: #353638;
+
+  /* 圆角 */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-panel: 28px;
+  --radius-pill: 999px;
+
+  /* 字体 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Cascadia Mono", "PingFang SC",
+    "Microsoft YaHei", monospace;
+
+  /* 阴影：发丝 + 软抬升，不产生黑晕 */
+  --hairline: 0 0 0 0.5px var(--border-l2);
+  --elevation-soft: var(--hairline), 0 4px 16px rgba(0, 0, 0, 0.03), 0 0 24px rgba(0, 0, 0, 0.03);
+  --elevation-prominent: var(--hairline), 0 3px 8px rgba(0, 0, 0, 0.04),
+    0 0 20px rgba(0, 0, 0, 0.05);
+  --shadow-lv2: 0 0 0 0.5px rgba(245, 158, 11, 0.26), 0 4px 12px rgba(0, 0, 0, 0.02),
+    0 2px 8px rgba(0, 0, 0, 0.04);
+
+  /* 动效 */
+  --duration-fast: 100ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* mini 签名层（木棉） */
+  --brand-kapok: #c8553d;
+  --brand-kapok-soft: #f3e3de;
+  --brand-kapok-strong: #9e3f2d;
+  --brand-wash: rgba(200, 85, 61, 0.14);
+  --brand-gradient: linear-gradient(120deg, #e0805f 0%, #c8553d 48%, #9e3f2d 100%);
+  --brand-motion-duration: 3200ms;
+  --brand-motion-ease: cubic-bezier(0.45, 0, 0.25, 1);
+}

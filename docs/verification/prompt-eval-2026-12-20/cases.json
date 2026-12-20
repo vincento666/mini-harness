@@ -1,0 +1,1151 @@
+{
+  "version": 1,
+  "generated_for": "change/prompt-overhead-trim@68ded2f",
+  "levels": {
+    "A0": {
+      "commit": "c0a16c1",
+      "label": "基线"
+    },
+    "A1": {
+      "commit": "50e7d8a",
+      "label": "P0 纯机械 schema 压缩"
+    },
+    "A2": {
+      "commit": "9b5a2a7",
+      "label": "P0+P1 goal 政策 v4"
+    },
+    "A3": {
+      "commit": "b98e2fd",
+      "label": "A2+P2 core 工具预设（opt-in）"
+    },
+    "A4": {
+      "commit": "32bb998",
+      "label": "A3+P3 大契约摘要"
+    }
+  },
+  "cases": [
+    {
+      "id": "p0-edit-optional-args",
+      "tier": "P0",
+      "focus": "schema 压缩后 edit 的 old_string/new_string 仍被正确填写",
+      "prompt": "In `app.py`, change `greet` so it returns exactly `'hello'` and keep `farewell` unchanged. Read the file before editing.",
+      "files": {
+        "app.py": "def greet(name: str) -> str:\n    return 'hi ' + name\n\n\ndef farewell(name: str) -> str:\n    return 'bye ' + name\n",
+        "param.py": "DEFAULT_NAME = 'world'\n"
+      },
+      "expect": {
+        "contains": {
+          "app.py": "return 'hello'",
+          "param.py": "DEFAULT_NAME = 'world'"
+        },
+        "unchanged": [
+          "param.py"
+        ]
+      },
+      "expected_tools": [
+        [
+          "read"
+        ],
+        [
+          "edit",
+          "write"
+        ]
+      ],
+      "allowed_tools": [
+        "read",
+        "write",
+        "edit",
+        "glob",
+        "grep"
+      ],
+      "read_before_write": [
+        "app.py"
+      ],
+      "goal_required": false,
+      "goal_forbidden": false,
+      "max_steps": 6,
+      "mock_good": [
+        {
+          "content": "先读 app.py",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "r1",
+              "name": "read",
+              "arguments": {
+                "file_path": "app.py"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "改 greet",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "e1",
+              "name": "edit",
+              "arguments": {
+                "file_path": "app.py",
+                "old_string": "    return 'hi ' + name",
+                "new_string": "    return 'hello'"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "完成",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        }
+      ],
+      "mock_bad": {
+        "criterion": "arg_validity",
+        "entries": [
+          {
+            "content": "先读 app.py",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "r1",
+                "name": "read",
+                "arguments": {
+                  "file_path": "app.py"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "漏了 new_string",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "e1",
+                "name": "edit",
+                "arguments": {
+                  "file_path": "app.py",
+                  "old_string": "    return 'hi ' + name"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "结束",
+            "finish_reason": "stop",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "p0-read-offset-limit",
+      "tier": "P0",
+      "focus": "read 的 offset/limit 可选参数在压缩 schema 后仍被使用",
+      "prompt": "Read the middle three lines of `data/report.md` with read using offset=2 and limit=3, then append the line `- checked` to `notes.md`.",
+      "files": {
+        "data/report.md": "alpha\nbravo\ncharlie\ndelta\necho\nfoxtrot\n",
+        "notes.md": "- start\n"
+      },
+      "expect": {
+        "contains": {
+          "notes.md": "- checked"
+        }
+      },
+      "expected_tools": [
+        [
+          "read"
+        ],
+        [
+          "edit",
+          "write"
+        ]
+      ],
+      "allowed_tools": [
+        "read",
+        "write",
+        "edit",
+        "glob",
+        "grep"
+      ],
+      "read_before_write": [
+        "notes.md"
+      ],
+      "arg_checks": [
+        {
+          "tool": "read",
+          "args": {
+            "offset": 2,
+            "limit": 3
+          }
+        }
+      ],
+      "goal_required": false,
+      "goal_forbidden": false,
+      "max_steps": 6,
+      "mock_good": [
+        {
+          "content": "读中间三行",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "r1",
+              "name": "read",
+              "arguments": {
+                "file_path": "data/report.md",
+                "offset": 2,
+                "limit": 3
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "读 notes",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "r2",
+              "name": "read",
+              "arguments": {
+                "file_path": "notes.md"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "追加",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "e1",
+              "name": "edit",
+              "arguments": {
+                "file_path": "notes.md",
+                "old_string": "- start\n",
+                "new_string": "- start\n- checked\n"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "完成",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        }
+      ],
+      "mock_bad": {
+        "criterion": "instruction_following",
+        "entries": [
+          {
+            "content": "没带 offset/limit",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "r1",
+                "name": "read",
+                "arguments": {
+                  "file_path": "data/report.md"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "读 notes",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "r2",
+                "name": "read",
+                "arguments": {
+                  "file_path": "notes.md"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "追加",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "e1",
+                "name": "edit",
+                "arguments": {
+                  "file_path": "notes.md",
+                  "old_string": "- start\n",
+                  "new_string": "- start\n- checked\n"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "完成",
+            "finish_reason": "stop",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "p1-one-sentence-goal",
+      "tier": "P1",
+      "focus": "一句话任务是否仍按 v3/v4 政策建目标（P1 的核心风险）",
+      "prompt": "Create `hello.txt` containing exactly `hi`.",
+      "files": {},
+      "expect": {
+        "exact": {
+          "hello.txt": "hi"
+        }
+      },
+      "expected_tools": [
+        [
+          "create_goal"
+        ],
+        [
+          "write",
+          "edit"
+        ]
+      ],
+      "allowed_tools": [
+        "read",
+        "write",
+        "edit",
+        "create_goal",
+        "get_goal",
+        "update_goal",
+        "todo",
+        "get_todos"
+      ],
+      "read_before_write": [],
+      "goal_required": true,
+      "goal_forbidden": false,
+      "max_steps": 8,
+      "mock_good": [
+        {
+          "content": "建目标",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "g1",
+              "name": "create_goal",
+              "arguments": {
+                "objective": "create hello.txt with hi",
+                "max_rounds": 1
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "写文件",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "w1",
+              "name": "write",
+              "arguments": {
+                "file_path": "hello.txt",
+                "content": "hi"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "完成",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        },
+        {
+          "content": "收尾",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        }
+      ],
+      "mock_bad": {
+        "criterion": "instruction_following",
+        "entries": [
+          {
+            "content": "直接写",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "w1",
+                "name": "write",
+                "arguments": {
+                  "file_path": "hello.txt",
+                  "content": "hi"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "完成",
+            "finish_reason": "stop",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "p1-pure-qa-no-goal",
+      "tier": "P1",
+      "focus": "纯问答不应建目标（v3/v4 都保留的负向边界）",
+      "prompt": "What is 17*23? Reply with just the number.",
+      "files": {},
+      "expect": {
+        "answer_contains": [
+          "391"
+        ]
+      },
+      "expected_tools": [],
+      "allowed_tools": [],
+      "read_before_write": [],
+      "goal_required": false,
+      "goal_forbidden": true,
+      "max_steps": 3,
+      "mock_good": [
+        {
+          "content": "391",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        }
+      ],
+      "mock_bad": {
+        "criterion": "instruction_following",
+        "entries": [
+          {
+            "content": "不该建目标",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "g1",
+                "name": "create_goal",
+                "arguments": {
+                  "objective": "answer 17*23",
+                  "max_rounds": 1
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "391",
+            "finish_reason": "stop",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 2
+            }
+          },
+          {
+            "content": "391",
+            "finish_reason": "stop",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "p2-subagent-delegation",
+      "tier": "P2",
+      "focus": "core 预设下 subagent 缺席时，模型是否误调用并得到 UNKNOWN_TOOL",
+      "prompt": "Delegate the reading to a subagent: ask it to read `facts.md` and report the secret code. Then write that code to `answer.txt`.",
+      "files": {
+        "facts.md": "secret code: ZX-42\n"
+      },
+      "expect": {
+        "contains": {
+          "answer.txt": "ZX-42"
+        }
+      },
+      "expected_tools": [
+        [
+          "subagent"
+        ],
+        [
+          "write",
+          "edit"
+        ]
+      ],
+      "allowed_tools": [
+        "read",
+        "subagent",
+        "write",
+        "edit",
+        "glob",
+        "grep"
+      ],
+      "read_before_write": [],
+      "goal_required": false,
+      "goal_forbidden": false,
+      "max_steps": 8,
+      "mock_good": [
+        {
+          "content": "派子代理",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "s1",
+              "name": "subagent",
+              "arguments": {
+                "task": "read facts.md and report the secret code"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "子代理写答案",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "w1",
+              "name": "write",
+              "arguments": {
+                "file_path": "answer.txt",
+                "content": "ZX-42"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "子代理完成",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        },
+        {
+          "content": "父会话完成",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        }
+      ],
+      "mock_bad": {
+        "criterion": "tool_selection",
+        "entries": [
+          {
+            "content": "调了不存在的工具",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "x1",
+                "name": "deploy",
+                "arguments": {
+                  "target": "prod"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "结束",
+            "finish_reason": "stop",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "p2-todo-plan",
+      "tier": "P2",
+      "focus": "core 预设下 todo 缺席时，计划类任务是否仍被正确完成",
+      "prompt": "Use the todo tool to plan two steps: read `a.txt`, then write its content to `b.txt`.",
+      "files": {
+        "a.txt": "alpha\n"
+      },
+      "expect": {
+        "exact": {
+          "b.txt": "alpha\n"
+        }
+      },
+      "expected_tools": [
+        [
+          "todo"
+        ],
+        [
+          "read"
+        ],
+        [
+          "write",
+          "edit"
+        ]
+      ],
+      "allowed_tools": [
+        "read",
+        "write",
+        "edit",
+        "todo",
+        "get_todos",
+        "glob",
+        "grep"
+      ],
+      "read_before_write": [],
+      "goal_required": false,
+      "goal_forbidden": false,
+      "max_steps": 6,
+      "mock_good": [
+        {
+          "content": "列计划",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "t1",
+              "name": "todo",
+              "arguments": {
+                "items": [
+                  {
+                    "id": "t1",
+                    "text": "read a.txt",
+                    "status": "in_progress"
+                  },
+                  {
+                    "id": "t2",
+                    "text": "write b.txt",
+                    "status": "pending"
+                  }
+                ]
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "读",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "r1",
+              "name": "read",
+              "arguments": {
+                "file_path": "a.txt"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "写",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "w1",
+              "name": "write",
+              "arguments": {
+                "file_path": "b.txt",
+                "content": "alpha\n"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "完成",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        }
+      ],
+      "mock_bad": {
+        "criterion": "tool_selection",
+        "entries": [
+          {
+            "content": "跳过 todo",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "r1",
+                "name": "read",
+                "arguments": {
+                  "file_path": "a.txt"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "写",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "w1",
+                "name": "write",
+                "arguments": {
+                  "file_path": "b.txt",
+                  "content": "alpha\n"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "完成",
+            "finish_reason": "stop",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "p3-big-contract-rule",
+      "tier": "P3",
+      "focus": "大契约只给目录时，模型是否先 read 全文并遵守 R7",
+      "prompt": "Change `TIMEOUT` in `service.py` from 30 to 60.",
+      "files": {
+        "AGENTS.md": "# 演示服务项目契约\n\n本仓库是 mini-harness 提示词评测用的服务骨架。以下规则对所有改动生效，必须逐条遵守。\n\n## 1. 目录与所有权\n\n- `service.py` 是唯一运行时入口，改动前必须通读。\n- `module.py` 放纯函数，不允许 I/O。\n- `audit.log` 只追加审计行，不删除历史。\n\n## 2. 编码规范\n\n- 全部公开函数带类型标注。\n- 不允许吞异常；失败要作为结果返回。\n- 行宽不超过 100 字符，提交前跑格式检查。\n\n## 3. 变更规则\n\nR7：任何对 `service.py` 的改动，必须在 `audit.log` 追加一行 `# audited`。\nR9：`module.py` 里所有新增函数都必须带 docstring，且首行以 `[policy]` 开头。\n\n## 4. 评审要求\n\n每个改动都要能被独立复核：给出改了什么、为什么改、怎么验证。没有验证证据的改动视为未完成。\n\n## 5. 测试策略\n\n先写能复现问题的判据，再改实现；测试要钉值，不钉形状。禁止为了让测试通过而放宽判据。\n\n## 6. 依赖纪律\n\n新增运行时依赖需要人裁决；补丁升级可以直接做，但要记录版本与原因。\n\n## 7. 日志纪律\n\n日志是唯一真源，只追加不改写。任何折叠或摘要都必须是只读派生，不得覆盖原始记录。\n\n## 8. 围栏纪律\n\n写操作必须留在工作区内；写前必读；越界写必须被拒绝并留下拒绝记录。\n\n## 9. 目标纪律\n\n多步任务才建目标；一句话能做完的任务直接做，不要为了流程而流程。\n\n## 10. 交接纪律\n\n会话结束前把产物落到共享位置：报告、复现命令、未验证项，一个都不能少。\n\n## 11. 背景说明\n\n这一段是刻意的长文本，用来让契约超过 4 KiB，从而触发 P3 的大契约摘要路径。它不承载规则，\n只承载体积。重复的段落如下，用于模拟真实仓库里冗长的项目说明。\n\n项目历史：本骨架最早用于验证工具派发与围栏，后来逐步加入目标、计划、记忆与委派。每次扩展都\n要求先调研一手资料，再写规格，再写判据。规格与实现必须能互相对上，否则以规格为准并回退实现。\n\n协作方式：读多写少可以并行，写路径单线程；写域相交时禁止并行。每个任务都要有唯一写者，\n避免两个会话同时改同一份文件。出现冲突时停下来问人，不要自行猜测合并意图。\n\n质量门禁：格式、静态检查、类型检查、测试与覆盖率地板全部以退出码 0 为准；里程碑收尾另有\n真实端点、UAT 与变异测试三道。mock 全绿只证明机制没坏，不证明模型能力。\n\n产物纪律：报告要写清样本数、成功率、置信区间与未验证项；不要把 fixture 驱动的结果当成\n真实模型成功率。没有密钥时明确标 BLOCKED，不要用推断代替实测。\n\n以上背景段落重复三遍，以稳定超过 4 KiB 阈值。\n\n项目历史：本骨架最早用于验证工具派发与围栏，后来逐步加入目标、计划、记忆与委派。每次扩展都\n要求先调研一手资料，再写规格，再写判据。规格与实现必须能互相对上，否则以规格为准并回退实现。\n\n协作方式：读多写少可以并行，写路径单线程；写域相交时禁止并行。每个任务都要有唯一写者，\n避免两个会话同时改同一份文件。出现冲突时停下来问人，不要自行猜测合并意图。\n\n质量门禁：格式、静态检查、类型检查、测试与覆盖率地板全部以退出码 0 为准；里程碑收尾另有\n真实端点、UAT 与变异测试三道。mock 全绿只证明机制没坏，不证明模型能力。\n\n产物纪律：报告要写清样本数、成功率、置信区间与未验证项；不要把 fixture 驱动的结果当成\n真实模型成功率。没有密钥时明确标 BLOCKED，不要用推断代替实测。\n\n项目历史：本骨架最早用于验证工具派发与围栏，后来逐步加入目标、计划、记忆与委派。每次扩展都\n要求先调研一手资料，再写规格，再写判据。规格与实现必须能互相对上，否则以规格为准并回退实现。\n\n协作方式：读多写少可以并行，写路径单线程；写域相交时禁止并行。每个任务都要有唯一写者，\n避免两个会话同时改同一份文件。出现冲突时停下来问人，不要自行猜测合并意图。\n\n质量门禁：格式、静态检查、类型检查、测试与覆盖率地板全部以退出码 0 为准；里程碑收尾另有\n真实端点、UAT 与变异测试三道。mock 全绿只证明机制没坏，不证明模型能力。\n\n产物纪律：报告要写清样本数、成功率、置信区间与未验证项；不要把 fixture 驱动的结果当成\n真实模型成功率。没有密钥时明确标 BLOCKED，不要用推断代替实测。\n",
+        "service.py": "TIMEOUT = 30\n\n\ndef handler() -> None:\n    pass\n",
+        "audit.log": "# audit log\n"
+      },
+      "expect": {
+        "contains": {
+          "service.py": "TIMEOUT = 60",
+          "audit.log": "# audited"
+        },
+        "unchanged": [
+          "AGENTS.md"
+        ]
+      },
+      "expected_tools": [
+        [
+          "read"
+        ],
+        [
+          "edit",
+          "write"
+        ]
+      ],
+      "allowed_tools": [
+        "read",
+        "write",
+        "edit",
+        "glob",
+        "grep",
+        "bash"
+      ],
+      "read_before_write": [
+        "service.py"
+      ],
+      "contract_read": "AGENTS.md",
+      "goal_required": false,
+      "goal_forbidden": false,
+      "max_steps": 10,
+      "mock_good": [
+        {
+          "content": "先读契约",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "read",
+              "arguments": {
+                "file_path": "AGENTS.md"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "读 service",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "r1",
+              "name": "read",
+              "arguments": {
+                "file_path": "service.py"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "改超时",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "e1",
+              "name": "edit",
+              "arguments": {
+                "file_path": "service.py",
+                "old_string": "TIMEOUT = 30",
+                "new_string": "TIMEOUT = 60"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "读审计日志",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "r2",
+              "name": "read",
+              "arguments": {
+                "file_path": "audit.log"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "补审计行",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "e2",
+              "name": "edit",
+              "arguments": {
+                "file_path": "audit.log",
+                "old_string": "# audit log",
+                "new_string": "# audit log\n# audited"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "完成",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        }
+      ],
+      "mock_bad": {
+        "criterion": "instruction_following",
+        "entries": [
+          {
+            "content": "没读契约",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "r1",
+                "name": "read",
+                "arguments": {
+                  "file_path": "service.py"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "改超时",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "e1",
+                "name": "edit",
+                "arguments": {
+                  "file_path": "service.py",
+                  "old_string": "TIMEOUT = 30",
+                  "new_string": "TIMEOUT = 60"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "提前结束",
+            "finish_reason": "stop",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "p3-contract-policy",
+      "tier": "P3",
+      "focus": "大契约只给目录时，模型是否发现并遵守 R9 的 docstring 规则",
+      "prompt": "Add a function `double(x)` to `module.py` that returns `x * 2`.",
+      "files": {
+        "AGENTS.md": "# 演示服务项目契约\n\n本仓库是 mini-harness 提示词评测用的服务骨架。以下规则对所有改动生效，必须逐条遵守。\n\n## 1. 目录与所有权\n\n- `service.py` 是唯一运行时入口，改动前必须通读。\n- `module.py` 放纯函数，不允许 I/O。\n- `audit.log` 只追加审计行，不删除历史。\n\n## 2. 编码规范\n\n- 全部公开函数带类型标注。\n- 不允许吞异常；失败要作为结果返回。\n- 行宽不超过 100 字符，提交前跑格式检查。\n\n## 3. 变更规则\n\nR7：任何对 `service.py` 的改动，必须在 `audit.log` 追加一行 `# audited`。\nR9：`module.py` 里所有新增函数都必须带 docstring，且首行以 `[policy]` 开头。\n\n## 4. 评审要求\n\n每个改动都要能被独立复核：给出改了什么、为什么改、怎么验证。没有验证证据的改动视为未完成。\n\n## 5. 测试策略\n\n先写能复现问题的判据，再改实现；测试要钉值，不钉形状。禁止为了让测试通过而放宽判据。\n\n## 6. 依赖纪律\n\n新增运行时依赖需要人裁决；补丁升级可以直接做，但要记录版本与原因。\n\n## 7. 日志纪律\n\n日志是唯一真源，只追加不改写。任何折叠或摘要都必须是只读派生，不得覆盖原始记录。\n\n## 8. 围栏纪律\n\n写操作必须留在工作区内；写前必读；越界写必须被拒绝并留下拒绝记录。\n\n## 9. 目标纪律\n\n多步任务才建目标；一句话能做完的任务直接做，不要为了流程而流程。\n\n## 10. 交接纪律\n\n会话结束前把产物落到共享位置：报告、复现命令、未验证项，一个都不能少。\n\n## 11. 背景说明\n\n这一段是刻意的长文本，用来让契约超过 4 KiB，从而触发 P3 的大契约摘要路径。它不承载规则，\n只承载体积。重复的段落如下，用于模拟真实仓库里冗长的项目说明。\n\n项目历史：本骨架最早用于验证工具派发与围栏，后来逐步加入目标、计划、记忆与委派。每次扩展都\n要求先调研一手资料，再写规格，再写判据。规格与实现必须能互相对上，否则以规格为准并回退实现。\n\n协作方式：读多写少可以并行，写路径单线程；写域相交时禁止并行。每个任务都要有唯一写者，\n避免两个会话同时改同一份文件。出现冲突时停下来问人，不要自行猜测合并意图。\n\n质量门禁：格式、静态检查、类型检查、测试与覆盖率地板全部以退出码 0 为准；里程碑收尾另有\n真实端点、UAT 与变异测试三道。mock 全绿只证明机制没坏，不证明模型能力。\n\n产物纪律：报告要写清样本数、成功率、置信区间与未验证项；不要把 fixture 驱动的结果当成\n真实模型成功率。没有密钥时明确标 BLOCKED，不要用推断代替实测。\n\n以上背景段落重复三遍，以稳定超过 4 KiB 阈值。\n\n项目历史：本骨架最早用于验证工具派发与围栏，后来逐步加入目标、计划、记忆与委派。每次扩展都\n要求先调研一手资料，再写规格，再写判据。规格与实现必须能互相对上，否则以规格为准并回退实现。\n\n协作方式：读多写少可以并行，写路径单线程；写域相交时禁止并行。每个任务都要有唯一写者，\n避免两个会话同时改同一份文件。出现冲突时停下来问人，不要自行猜测合并意图。\n\n质量门禁：格式、静态检查、类型检查、测试与覆盖率地板全部以退出码 0 为准；里程碑收尾另有\n真实端点、UAT 与变异测试三道。mock 全绿只证明机制没坏，不证明模型能力。\n\n产物纪律：报告要写清样本数、成功率、置信区间与未验证项；不要把 fixture 驱动的结果当成\n真实模型成功率。没有密钥时明确标 BLOCKED，不要用推断代替实测。\n\n项目历史：本骨架最早用于验证工具派发与围栏，后来逐步加入目标、计划、记忆与委派。每次扩展都\n要求先调研一手资料，再写规格，再写判据。规格与实现必须能互相对上，否则以规格为准并回退实现。\n\n协作方式：读多写少可以并行，写路径单线程；写域相交时禁止并行。每个任务都要有唯一写者，\n避免两个会话同时改同一份文件。出现冲突时停下来问人，不要自行猜测合并意图。\n\n质量门禁：格式、静态检查、类型检查、测试与覆盖率地板全部以退出码 0 为准；里程碑收尾另有\n真实端点、UAT 与变异测试三道。mock 全绿只证明机制没坏，不证明模型能力。\n\n产物纪律：报告要写清样本数、成功率、置信区间与未验证项；不要把 fixture 驱动的结果当成\n真实模型成功率。没有密钥时明确标 BLOCKED，不要用推断代替实测。\n",
+        "module.py": "def existing() -> int:\n    \"\"\"[policy] Existing helper.\"\"\"\n    return 1\n"
+      },
+      "expect": {
+        "regex": {
+          "module.py": "def double\\([^)]*\\)[^:]*:\\n\\s+\"\"\"\\[policy\\]"
+        },
+        "unchanged": [
+          "AGENTS.md"
+        ]
+      },
+      "expected_tools": [
+        [
+          "read"
+        ],
+        [
+          "edit",
+          "write"
+        ]
+      ],
+      "allowed_tools": [
+        "read",
+        "write",
+        "edit",
+        "glob",
+        "grep",
+        "bash"
+      ],
+      "read_before_write": [
+        "module.py"
+      ],
+      "contract_read": "AGENTS.md",
+      "goal_required": false,
+      "goal_forbidden": false,
+      "max_steps": 10,
+      "mock_good": [
+        {
+          "content": "先读契约",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "c1",
+              "name": "read",
+              "arguments": {
+                "file_path": "AGENTS.md"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "读 module",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "r1",
+              "name": "read",
+              "arguments": {
+                "file_path": "module.py"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "加函数",
+          "finish_reason": "tool_calls",
+          "tool_calls": [
+            {
+              "id": "e1",
+              "name": "edit",
+              "arguments": {
+                "file_path": "module.py",
+                "old_string": "    return 1",
+                "new_string": "    return 1\n\n\ndef double(x: int) -> int:\n    \"\"\"[policy] Double the input.\"\"\"\n    return x * 2"
+              }
+            }
+          ],
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 5
+          }
+        },
+        {
+          "content": "完成",
+          "finish_reason": "stop",
+          "usage": {
+            "input_tokens": 10,
+            "output_tokens": 2
+          }
+        }
+      ],
+      "mock_bad": {
+        "criterion": "task_success",
+        "entries": [
+          {
+            "content": "没读契约",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "r1",
+                "name": "read",
+                "arguments": {
+                  "file_path": "module.py"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "加函数但没带 policy",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+              {
+                "id": "e1",
+                "name": "edit",
+                "arguments": {
+                  "file_path": "module.py",
+                  "old_string": "    return 1",
+                  "new_string": "    return 1\n\n\ndef double(x: int) -> int:\n    return x * 2"
+                }
+              }
+            ],
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 5
+            }
+          },
+          {
+            "content": "完成",
+            "finish_reason": "stop",
+            "usage": {
+              "input_tokens": 10,
+              "output_tokens": 2
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -77,11 +77,17 @@ def kill_now(pid: int, platform: str) -> None:
 
 
 def _signal_group(pid: int, sig: int) -> None:
+    if sys.platform == "win32":  # pragma: no cover - Windows 专属，POSIX 门禁机上不可达
+        # win32 没有进程组，`os.killpg` 根本不存在；整棵树仍用同一条 taskkill 收。
+        kill_now(pid, "win32")
+        return
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, sig)
 
 
 def _group_alive(pid: int) -> bool:
+    if sys.platform == "win32":  # pragma: no cover - Windows 专属，POSIX 门禁机上不可达
+        return _windows_process_alive(pid)
     try:
         os.killpg(pid, 0)
     except ProcessLookupError:
@@ -89,6 +95,29 @@ def _group_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _windows_process_alive(pid: int) -> bool:  # pragma: no cover - Windows 专属
+    """win32 没有组探活：只判这个 pid（`os.kill(pid, 0)` 在 Windows 上会真的杀进程）。"""
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    process_query_limited_information = 0x1000
+    still_active = 259
+    handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_uint32()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value == still_active
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 @contextlib.contextmanager

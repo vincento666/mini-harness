@@ -2,30 +2,41 @@
 
 形状照 DSH 的 `dsh-agent-instructions`：`<system-reminder>` 框、`Instructions from:` 分段、
 用户全局在前项目在后。mini 只做两步 scope，不做逐层链与本地 overlay。
+
+小文件整份注入；超过 `INLINE_BODY_LIMIT` 的只注入标题目录、字节数与路径，正文按需 read
+（审计 2026-12-20：真实仓库的 `AGENTS.md` 每轮 4.3k tok，是工具块的 1.2 倍）。
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 HOME_ENV = "MINIHNS_HOME"
 HOME_DIR = ".mini-harness"
 GLOBAL_DISPLAY = "~/.mini-harness/AGENTS.md"
 PROJECT_DISPLAY = "AGENTS.md"
-# 整条消息的字节上限；超了先整份丢用户全局，再截断项目那份。
-CONTRACT_BUDGET = 16 * 1024
+# 正文超过这个字节数就只给标题目录；低于它整份注入，与改动前完全一致。
+INLINE_BODY_LIMIT = 4 * 1024
+# 目录最多列这么多条标题，每条截到这个长度。
+OUTLINE_LIMIT = 40
+OUTLINE_LINE_CHARS = 80
 # 单个源文件读入前的上限，超了按 unavailable 处理。
 MAX_SOURCE_BYTES = 1024 * 1024
 _CLOSING = "</system-reminder>"
+_HEADING = re.compile(r"^(#{1,6})\s+(.+)$")
 
 
 @dataclass(frozen=True)
 class ContractScope:
-    """一段契约的来源与渲染结果；`bytes` 是写进消息的字节数。"""
+    """一段契约的来源与渲染结果；`bytes` 是写进消息的字节数。
+
+    `truncated` 沿用旧名，语义是「正文没整份注入、只给了标题目录」。
+    """
 
     scope: str
     path: str
@@ -84,9 +95,41 @@ def _candidates(workspace: Path, home: Path) -> list[tuple[str, str, str]]:
     return entries
 
 
-def _render(
-    entries: list[tuple[str, str, str]], notice: str = ""
-) -> tuple[str, tuple[ContractScope, ...]]:
+def _outline(content: str) -> list[str]:
+    """标题目录：按出现顺序取 `#` 开头的行；不解析正文，也不猜哪一节更重要。"""
+    lines: list[str] = []
+    for raw in content.splitlines():
+        match = _HEADING.match(raw.strip())
+        if match is None:
+            continue
+        title = match.group(2).strip().rstrip("#").strip()
+        if not title:
+            continue
+        if len(title) > OUTLINE_LINE_CHARS:
+            title = title[:OUTLINE_LINE_CHARS] + "…"
+        lines.append(f"- {title}")
+        if len(lines) >= OUTLINE_LIMIT:
+            break
+    return lines
+
+
+def _summary(scope: str, display: str, body: str) -> str:
+    """大文件的替身：字节数、行数、路径与标题目录，正文留给按需 read。"""
+    size = len(body.encode("utf-8"))
+    lines = len(body.splitlines())
+    head = f"（{size} 字节 / {lines} 行，超过 {INLINE_BODY_LIMIT} 字节，正文未注入）"
+    if scope == "project":
+        hint = f"动手改文件或跑会改变状态的命令前，先 read {display} 读全文。"
+    else:
+        hint = "这是工作区外的用户全局文件，read 读不到；需要细节时请人贴出相关段落。"
+    outline = _outline(body)
+    parts = [head, hint]
+    if outline:
+        parts += ["", *outline]
+    return "\n".join(parts)
+
+
+def _render(entries: list[tuple[str, str, str]]) -> tuple[str, tuple[ContractScope, ...]]:
     if not entries:
         return "", ()
     parts = [
@@ -99,52 +142,20 @@ def _render(
     scopes: list[ContractScope] = []
     for scope, display, content in entries:
         body = _escape(content.strip())
-        parts += ["", f"Instructions from: {display}", "", body]
+        too_large = len(body.encode("utf-8")) > INLINE_BODY_LIMIT
+        rendered = _summary(scope, display, body) if too_large else body
+        parts += ["", f"Instructions from: {display}", "", rendered]
         scopes.append(
             ContractScope(
-                scope=scope, path=display, digest=_digest(content.strip()), bytes=len(body)
+                scope=scope,
+                path=display,
+                digest=_digest(content.strip()),
+                bytes=len(rendered),
+                truncated=too_large,
             )
         )
-    if notice:
-        parts += ["", notice]
     parts.append(_CLOSING)
     return "\n".join(parts), tuple(scopes)
-
-
-def _notice(omitted: list[str], truncated: str, truncated_bytes: int) -> str:
-    parts: list[str] = []
-    if omitted:
-        parts.append(f"omitted {', '.join(omitted)}")
-    if truncated:
-        parts.append(f"truncated {truncated} to {truncated_bytes} bytes")
-    return "Workspace instruction budget: " + "; ".join(parts) + "."
-
-
-def _fits(text: str) -> bool:
-    return len(text.encode("utf-8")) <= CONTRACT_BUDGET
-
-
-def _truncate(
-    entry: tuple[str, str, str], omitted: list[str]
-) -> tuple[str, tuple[ContractScope, ...]]:
-    """把项目那段截到预算内；通知里的字节数取最终放进消息的字节数。"""
-    scope, display, content = entry
-    raw = _escape(content.strip()).encode("utf-8")
-    # 先用最宽的数字占位，二分出能放下的最长前缀；换回真实数字只会更短。
-    widest = _notice(omitted, display, CONTRACT_BUDGET)
-    low, high = 0, len(raw)
-    while low < high:
-        mid = (low + high + 1) // 2
-        body = raw[:mid].decode("utf-8", "ignore")
-        text, _ = _render([(scope, display, body)], widest)
-        if _fits(text):
-            low = mid
-        else:
-            high = mid - 1
-    body = raw[:low].decode("utf-8", "ignore")
-    notice = _notice(omitted, display, len(body.encode("utf-8")))
-    text, scopes = _render([(scope, display, body)], notice)
-    return text, tuple(replace(item, truncated=True) for item in scopes)
 
 
 def render_removed(paths: Sequence[str]) -> str:
@@ -159,15 +170,8 @@ def render_removed(paths: Sequence[str]) -> str:
 
 
 def load_contracts(workspace: Path, home: Path) -> ContractRender:
-    """读两层契约并渲染；超预算先丢用户全局，再截断项目。"""
-    entries = _candidates(workspace, home)
-    text, scopes = _render(entries)
-    if entries and not _fits(text):
-        omitted = [entries[0][1]] if len(entries) == 2 else []
-        rest = entries[1:] if len(entries) == 2 else entries
-        text, scopes = _render(rest, _notice(omitted, "", 0))
-        if rest and not _fits(text):
-            text, scopes = _truncate(rest[-1], omitted)
+    """读两层契约并渲染；大文件只给标题目录与路径，小文件整份注入。"""
+    text, scopes = _render(_candidates(workspace, home))
     return ContractRender(text=text, digest=_render_digest(text, scopes), scopes=scopes)
 
 

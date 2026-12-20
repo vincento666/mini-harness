@@ -91,19 +91,21 @@ def test_absolute_paths_never_reach_the_text(tmp_path: Path) -> None:
     assert str(tmp_path) not in render.text
 
 
-def test_over_budget_drops_the_global_turn_before_truncating(tmp_path: Path) -> None:
+def test_a_large_project_contract_renders_an_outline_and_a_read_hint(tmp_path: Path) -> None:
+    """超过 4 KiB 的契约只注入字节数、标题目录与路径；正文留给按需 read（审计 P3）。"""
     workspace = tmp_path / "ws"
     workspace.mkdir()
-    _write(_home(tmp_path) / "AGENTS.md", "全局约定 " * 50)
-    _write(workspace / "AGENTS.md", "项目约定\n" * 3000)
+    body = "# 项目约定\n\n## 命令\n\n" + "长的正文 " * 2000 + "\n"
+    _write(workspace / "AGENTS.md", body)
 
     render = load_contracts(workspace, _home(tmp_path))
 
-    assert len(render.text.encode("utf-8")) <= 16 * 1024
-    assert "Workspace instruction budget:" in render.text
-    assert "omitted ~/.mini-harness/AGENTS.md" in render.text
-    assert "truncated AGENTS.md" in render.text
-    assert [scope.scope for scope in render.scopes] == ["project"]
+    assert len(render.text.encode("utf-8")) <= 2048
+    assert "正文未注入" in render.text
+    assert "- 项目约定" in render.text
+    assert "- 命令" in render.text
+    assert "先 read AGENTS.md 读全文" in render.text
+    assert "长的正文" not in render.text
     assert render.scopes[0].truncated is True
 
 

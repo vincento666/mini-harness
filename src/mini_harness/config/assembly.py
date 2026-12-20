@@ -36,6 +36,18 @@ _PRESET_SKILL_KEYS = frozenset({"kind", "dirs"})
 SKILL_KINDS = frozenset({"filesystem"})
 _MEMORY_KEYS = frozenset({"recall"})
 
+#: `tools` 的预设名：只留核心六件与 `skill`。可选组（目标/计划/记忆/委派/宿主）按组常驻，
+#: 占工具块 76%（审计 2026-12-20）；要它们就显式给白名单或 `None`（全开）。
+CORE_TOOL_NAMES: tuple[str, ...] = (
+    "read",
+    "write",
+    "edit",
+    "glob",
+    "grep",
+    "bash",
+    "skill",
+)
+
 
 @dataclass(frozen=True)
 class MemoryOptions:
@@ -269,7 +281,7 @@ def build_goal_policy(raw: Mapping[str, Any] | None) -> GoalPolicy | ConfigFailu
 
 
 def build_registry(
-    whitelist: Sequence[str] | None,
+    whitelist: Sequence[str] | str | None,
     subagent: Mapping[str, Any] | None = None,
     skills: Sequence[Skill] = (),
     *,
@@ -277,14 +289,22 @@ def build_registry(
     recall_enabled: bool = False,
     capabilities: frozenset[str] | None = None,
 ) -> ToolRegistry | ConfigFailure:
-    """内置定义；`None` 是全开，给了白名单就按内置顺序筛。
+    """内置定义；`None` 是全开，给了白名单就按内置顺序筛，给了预设名就按预设展开。
 
     白名单里的未知名是一条配置失败：工具表不会悄悄少一个，也不会悄悄多一个。
+    `"core"` 是唯一的预设名，见 `CORE_TOOL_NAMES`；别的字符串同样是一条配置失败。
     `subagent` 是 `[subagent]` 节：给了就编译成 preset 表并挂到 `subagent` 工具上；
     装配路径可以传已构建的 `subagent_policy`，两条路径共享同一份 `_known_tools`。
     `recall_enabled` 只控制 `recall` 是否进目录：关闭时白名单与 preset 引用它都是
     `UNKNOWN_TOOL_NAME`。`capabilities` 为 None 时不裁宿主工具；装配路径传入口声明的集合。
     """
+    if isinstance(whitelist, str):
+        if whitelist != "core":
+            return ConfigFailure(
+                "CONFIG_INVALID_VALUE",
+                f"tools 预设只接受 core，收到 {whitelist!r}",
+            )
+        whitelist = CORE_TOOL_NAMES
     policy = subagent_policy
     if policy is None and subagent is not None:
         parsed = build_subagent_policy(subagent, skills, recall_enabled=recall_enabled)

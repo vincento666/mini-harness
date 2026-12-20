@@ -1,4 +1,5 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import Chevron from "./Chevron";
 
 interface ProcessRowProps {
   testId: string;
@@ -6,6 +7,10 @@ interface ProcessRowProps {
   icon?: ReactNode;
   /** 字符图标运行中扫光；木棉图标自带 `.kapok-sweep`，不要再叠这一层遮罩。 */
   sweepIcon?: boolean;
+  /** 图标槽的类型，决定底色与颜色（reasoning / tool）。 */
+  iconKind?: "reasoning" | "tool";
+  /** 运行中整行扫光（原型 step.is-live）。 */
+  live?: boolean;
   summary: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
@@ -18,14 +23,16 @@ interface ProcessRowProps {
 }
 
 /**
- * 画布里唯一的过程行结构：24px 摘要行（无圆角、无 hover 底色）+ 纯缩进展开体（无引导线）。
- * 透明覆盖按钮承载整行点击与键盘，动作按钮浮在它之上且不改变展开态。
+ * 画布里的过程行：24px 标题行 + 24px 缩进（16px 图标槽 + 8px 间距），
+ * 展开体在标题文字左侧再缩进 12px；步骤之间的竖线由 `.step::before` 画，不套卡片。
  */
 export default function ProcessRow({
   testId,
   data,
   icon,
   sweepIcon = false,
+  iconKind = "tool",
+  live = false,
   summary,
   meta,
   actions,
@@ -50,83 +57,71 @@ export default function ProcessRow({
     buttonRef.current?.focus();
   };
 
+  // 箭头是标题簇的一员：紧跟标题、间距固定，长标题截断也不会把它推到行尾。
+  // 计数（stat / 计时）只在展开后出现在同一行；折叠态只留标题。
   const summaryLayer = (
     <span
       data-testid={`${testId}-summary`}
-      className="pointer-events-none flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-6 text-fg-secondary group-hover/row:text-fg"
+      className="pointer-events-none flex min-w-0 flex-1 items-center gap-x-2 overflow-hidden"
+    >
+      <span className="step-title-group">
+        <span className="step-title min-w-0 truncate">{summary}</span>
+        {collapsible ? <Chevron open={open} testId={`${testId}-chevron`} /> : null}
+      </span>
+      {meta === undefined || !open ? null : (
+        <span className={`step-meta${sweepIcon ? " icon-sweep" : ""}`}>{meta}</span>
+      )}
+    </span>
+  );
+
+  return (
+    <div
+      data-testid={testId}
+      {...attrs}
+      className={`step${collapsible ? "" : " is-standalone"}${live ? " is-live" : ""}`}
+      onKeyDown={onKeyDown}
     >
       {icon === undefined ? null : (
         <span
           data-testid={`${testId}-icon`}
           aria-hidden="true"
-          className={`size-4 shrink-0${sweepIcon ? " icon-sweep" : ""}`}
+          className={`step-icon ${iconKind}${sweepIcon ? " icon-sweep" : ""}`}
         >
           {icon}
         </span>
       )}
-      {summary}
-      {meta === undefined ? null : (
-        <span className="flex min-w-0 shrink items-center gap-2 text-xs tabular-nums text-fg-muted">
-          {meta}
-        </span>
-      )}
-    </span>
-  );
-
-  if (!collapsible) {
-    return (
-      <div data-testid={testId} {...attrs}>
-        <div data-testid={`${testId}-surface`} className="flex min-h-6 items-center px-2">
-          {summaryLayer}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div data-testid={testId} {...attrs} onKeyDown={onKeyDown}>
-      <div
-        data-testid={`${testId}-surface`}
-        className="group/row relative flex min-h-6 items-center px-2"
-      >
-        <button
-          ref={buttonRef}
-          type="button"
-          aria-expanded={open}
-          aria-controls={children === undefined ? undefined : bodyId}
-          aria-label={toggleLabel}
-          onClick={() => onToggle?.()}
-          className="absolute inset-0"
-        />
-        {summaryLayer}
-        {actions === undefined ? null : (
-          <span
-            className="relative z-10 flex items-center gap-1"
-            onClick={(event) => event.stopPropagation()}
-          >
-            {actions}
-          </span>
-        )}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className={`pointer-events-none size-3 shrink-0 text-fg-muted transition-transform duration-150 motion-reduce:transition-none ${
-            open ? "rotate-90" : ""
-          }`}
+      <div className="step-main">
+        <div
+          data-testid={`${testId}-surface`}
+          className="step-surface relative flex min-h-5 items-center gap-2"
         >
-          <path d="M6 3l5 5-5 5" />
-        </svg>
-      </div>
-      {open && children !== undefined ? (
-        <div id={bodyId} role="region" className="ml-6 space-y-0.5 py-1 pl-1">
-          {children}
+          {collapsible ? (
+            <button
+              ref={buttonRef}
+              type="button"
+              aria-expanded={open}
+              aria-controls={children === undefined ? undefined : bodyId}
+              aria-label={toggleLabel}
+              onClick={() => onToggle?.()}
+              className="step-hit absolute inset-0"
+            />
+          ) : null}
+          {summaryLayer}
+          {actions === undefined ? null : (
+            <span
+              className="step-actions relative z-local flex items-center gap-1"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {actions}
+            </span>
+          )}
         </div>
-      ) : null}
+        {open && collapsible && children !== undefined ? (
+          <div id={bodyId} role="region" className="step-body space-y-0.5 py-1 pl-3">
+            {children}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -188,6 +188,7 @@ def goal_tool_definitions() -> list[ToolDefinition]:
                 "任务要写文件、改代码、跑命令验证或查多处资料时用它——哪怕用户只说了一句话，"
                 "也别等用户吩咐流程；objective 复述用户要的结果。建完就结束本轮、"
                 "只做本轮计划（todo 列出分轮步骤），正式内容从目标轮 1 开始；"
+                "每个目标轮只推进一块可验收的工作，收尾用 todo 记一句进度；"
                 "建完若发现一步能收尾，当轮标 complete。纯问答或寒暄不要用它。"
             ),
             args_model=CreateGoalArgs,

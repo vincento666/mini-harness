@@ -25,7 +25,7 @@ SYSTEM_PROMPT = (
 #
 # 文本里的续跑条件是 `loop/goal_driver.next_round` 的自然语言摘要，不是第二份判定：
 # 那个函数才是唯一真源，这里只要求「不承诺无条件续跑」。改判定要回来看这段还准不准。
-GOAL_POLICY_VERSION = "v3"
+GOAL_POLICY_VERSION = "v4"
 GOAL_POLICY_VERSIONS: dict[str, str] = {
     # v1：2026-11-25 首版。真实端点的会话日志按它重算，文本不可改——要继续留在表里。
     "v1": (
@@ -60,6 +60,16 @@ GOAL_POLICY_VERSIONS: dict[str, str] = {
         "不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。"
         "建完若发现一步就能收尾，当轮用 update_goal 标 complete。"
         "纯问答、寒暄或一步能做完的小改动不要建目标。\n"
+        "若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。"
+    ),
+    # v4：只留轮/步语义与续跑条件；「什么时候建目标、建完那轮只做计划」归 create_goal
+    # 的描述（职责归位：操作流程跟着工具走，不跟系统提示走）。
+    "v4": (
+        "你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\n"
+        "写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、"
+        "已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，"
+        "结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\n"
+        "人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\n"
         "若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。"
     ),
 }
@@ -102,6 +112,24 @@ def _environment_block(os_name: str, shell: str) -> str:
     return f"{head}{_NATIVE_ADVICE}{shell_advice}{_DECODE_NOTE}"
 
 
+class Attachment(BaseModel):
+    """一条附件的元数据：日志里只有定位符，字节在旁路存储里。
+
+    `width` / `height` 与 `fallback_id` / `fallback_mime` 是运行时字段：预算按尺寸估算、
+    provider 在模型拒绝原格式时改读副本。它们 `exclude=True`——`context/assembled` 的
+    既有形状不因它们改变，旧日志缺这些键时按「无尺寸 / 无副本」处理。
+    """
+
+    id: str
+    name: str
+    mime: str
+    bytes: int
+    width: int | None = Field(default=None, exclude=True)
+    height: int | None = Field(default=None, exclude=True)
+    fallback_id: str | None = Field(default=None, exclude=True)
+    fallback_mime: str | None = Field(default=None, exclude=True)
+
+
 class Message(BaseModel):
     """进入模型的一条消息。`blocks` 是可选的有序块；旧日志没有它。"""
 
@@ -110,6 +138,8 @@ class Message(BaseModel):
     tool_call_id: str | None = None
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
     blocks: list[dict[str, Any]] = Field(default_factory=list)
+    # 附件的定位符（`user/message` 才有）；缺键的旧记录按空表处理。
+    attachments: list[Attachment] = Field(default_factory=list)
 
 
 class AssembledContext(BaseModel):
@@ -122,18 +152,18 @@ class AssembledContext(BaseModel):
 def protected_header(
     *,
     append_system_prompt: str = "",
-    tool_names: Sequence[str] = (),
     platform: Mapping[str, str] | None = None,
     delegated: bool = False,
     persona: str | None = None,
     goal_policy: str | None = None,
 ) -> list[Message]:
-    """受保护头部：内置常量在前，只能追加不能替换。"""
+    """受保护头部：内置常量在前，只能追加不能替换。
+
+    工具名清单不在这儿：`tools` 数组已经是唯一真源（ADR-0030）。
+    """
     parts = [SYSTEM_PROMPT]
     if persona:
         parts.append(persona)
-    if tool_names:
-        parts.append("可用工具：\n" + "\n".join(tool_names))
     if platform is not None:
         parts.append(
             _environment_block(str(platform.get("os", "")), str(platform.get("shell", "")))
@@ -150,18 +180,15 @@ def protected_header(
 
 def _start_facts(
     events: Sequence[EventRecord],
-) -> tuple[list[str], str, dict[str, str] | None, bool, str | None, str | None]:
-    """头部里的工具块、追加段、平台事实与政策版本取自日志里的 `session/start`，不取自进程内注册表。
+) -> tuple[str, dict[str, str] | None, bool, str | None, str | None]:
+    """头部里的追加段、平台事实与政策版本取自日志里的 `session/start`，不取自进程内注册表。
 
-    这样实时装配与回放折叠的是同一份事实：注册表在回放时根本不存在。
+    这样实时装配与回放折叠的是同一份事实：注册表在回放时根本不存在。工具名不参与头部——
+    `tools` 数组是唯一真源，抄一份进系统提示只会多一处漂移点。
     """
     for event in events:
         if event.type != "session/start":
             continue
-        raw_tools = event.payload.get("tools")
-        names: list[str] = []
-        if isinstance(raw_tools, list):
-            names = [name for name in raw_tools if isinstance(name, str)]
         appended = event.payload.get("append_system_prompt")
         raw_platform = event.payload.get("platform")
         platform = (
@@ -172,14 +199,59 @@ def _start_facts(
         persona = event.payload.get("preset_persona")
         policy = event.payload.get("goal_policy")
         return (
-            names,
             appended if isinstance(appended, str) else "",
             platform,
             event.payload.get("delegated") is True,
             persona if isinstance(persona, str) and persona else None,
             policy if isinstance(policy, str) and policy else None,
         )
-    return [], "", None, False, None, None
+    return "", None, False, None, None
+
+
+def _positive_int(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
+def _attachments_of(payload: Mapping[str, Any]) -> list[Attachment]:
+    """`user/message.payload.attachments` 原样挂到消息上；缺键与坏项都按「没有这一项」处理。
+
+    尺寸与降级指针也是坏值就当没有：它们只喂预算估算与降级，不值得为一条历史拒绝整轮。
+    """
+    raw = payload.get("attachments")
+    if not isinstance(raw, list):
+        return []
+    attachments: list[Attachment] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        attachment_id = item.get("id")
+        name = item.get("name")
+        mime = item.get("mime")
+        size = item.get("bytes")
+        if (
+            isinstance(attachment_id, str)
+            and isinstance(name, str)
+            and isinstance(mime, str)
+            and isinstance(size, int)
+            and not isinstance(size, bool)
+        ):
+            fallback_id = item.get("fallback_id")
+            fallback_mime = item.get("fallback_mime")
+            attachments.append(
+                Attachment(
+                    id=attachment_id,
+                    name=name,
+                    mime=mime,
+                    bytes=size,
+                    width=_positive_int(item.get("width")),
+                    height=_positive_int(item.get("height")),
+                    fallback_id=fallback_id if isinstance(fallback_id, str) else None,
+                    fallback_mime=fallback_mime if isinstance(fallback_mime, str) else None,
+                )
+            )
+    return attachments
 
 
 def _body_message(event: EventRecord) -> Message | None:
@@ -190,7 +262,11 @@ def _body_message(event: EventRecord) -> Message | None:
         return None
     if event.type == "user/message":
         # REPL 的一条输入：`entry` 为 `chat` 的会话里，人话只住在 `user/message` 里。
-        return Message(role="user", content=str(event.payload.get("content", "")))
+        return Message(
+            role="user",
+            content=str(event.payload.get("content", "")),
+            attachments=_attachments_of(event.payload),
+        )
     if event.type == "memory/loaded":
         # 记忆只在注入时留下这一条；replay 用它重建，不读当前 MEMORY.md。
         return Message(role="user", content=str(event.payload.get("content", "")))
@@ -300,12 +376,9 @@ def fold(events: Sequence[EventRecord]) -> AssembledContext:
     cached = _FOLD_CACHE.get(key)
     if isinstance(cached, AssembledContext):
         return cached.model_copy(deep=True)
-    tool_names, append_system_prompt, platform, delegated, persona, goal_policy = _start_facts(
-        events
-    )
+    append_system_prompt, platform, delegated, persona, goal_policy = _start_facts(events)
     header = protected_header(
         append_system_prompt=append_system_prompt,
-        tool_names=tool_names,
         platform=platform,
         delegated=delegated,
         persona=persona,

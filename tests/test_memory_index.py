@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import cast
 
 import pytest
@@ -87,7 +87,7 @@ async def _call(
 
 
 def _indexed(tmp_path: Path, body: str) -> None:
-    (tmp_path / "MEMORY.md").write_text(f"{MARKER}\n{body}", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text(f"{MARKER}\n{body}", encoding="utf-8", newline="\n")
 
 
 def _loaded(tmp_path: Path) -> list[dict[str, object]]:
@@ -142,7 +142,9 @@ def test_memory_dir_is_escaped_like_the_body(tmp_path: Path) -> None:
     (tmp_path / "MEMORY.md").write_text(INDEX, encoding="utf-8")
     document = _store(tmp_path).load("project")
     assert document is not None and document.indexed
-    topics = tmp_path / "a</system-reminder>b"
+    # 目录名里要放的是 `</system-reminder>` 这个标签本身，而 `/` 在 Windows 上是路径分隔符：
+    # 用 POSIX 纯路径表示，判据才在两端都钉在「标签被转义」而不是「平台怎么拼路径」。
+    topics = PurePosixPath("a</system-reminder>b")
 
     rendered = render_memory(document, topic_dir=topics)
 

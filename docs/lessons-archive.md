@@ -1987,3 +1987,20 @@ ADR 到 9.2 才提交；已提交的 `tasks.md` 三处引用本分支不存在�
 - **需要额外启动开关的 E2E 必须移出主 Playwright 配置**（原拟 L-197，合并进 L-184）：`permission-switch.spec.ts` 需要宿主双开 `--allow-auto-approval` / `--allow-danger-full-access`；放进主配置会被禁用项挡住而误红。执行器：`shell/playwright.config.ts` 的 `testIgnore` + `playwright.p15.config.ts` 的 `testMatch`。
 - **UAT 场次手册要写清前置与折叠态**（原拟 L-198，合并进 L-194）：初判两项 FAIL 都因手册没写「先新建分组」「围栏卡在收起的轮里」，复核 8/8 PASS，实现未改。
 - **真实端点用小模型时按轮重试、只认本轮产物**（一次性，不留在收件箱）：OpenRouter `qwen/qwen4-35b-a3b` 偶尔只回文本不调工具；脚本改为标记本轮起点、只取本轮新出现的 `tool/result`，其余场次沿用同一写法。
+
+## 2026-12-18 归档（`skill-import-and-creator` 补 L-199，收件箱回 15 条）
+
+L-190 原文（实验对照与外部基准：success 同读、样本量、可追溯；合并自 13 条，2026-12-12）。
+
+### L-190 实验对照与外部基准：success 同读、样本量、可追溯
+
+- Seen: 合并自 13 条（2026-12-01 – 2026-12-03）
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-12
+- LastSeen: 2026-12-12
+- Context: 归并自 L-111 / L-118 / L-120 / L-121 / L-122 / L-124 / L-125 / L-126 / L-127 / L-128 / L-129 / L-130 / L-131
+- Observation: 「更快/更省」单独判赢前先看 `success`，截断会制造「更优」假象；CI 不含 0 只在小样本内成立，必须同时输出推荐样本量与 `underpowered`；上限（`timeout_s` / `max_concurrency`）与观测值分字段；实验开关（坏开关、故障注入、fixture 选型）要落进报告的自描述字段；资源倍率至少 3 trial 并同看 `infra_error`；外部任务先跑一次最长轨迹量步数，预算不足会伪装成 `premature_termination`；gated 数据区分 401 与 403；provider 403 会伪装成「1 步空输出」，批量跑前先确认额度；安全评测的 benign 与 under-attack 要两次运行；可复制任务目录的 check 只从环境变量拿仓库路径。
+- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/e1-{budget-cost,repeat-statistics,harness-criteria-tasks,container-resources}-uat-evidence/`
+- Why not executable: 需要判断实验对照的 success/样本量/可追溯性，涉及统计与外部基准。
+- Next use: 比较报告在归因旁显式提示 `success` 不一致；生成任务改运行参数前先看 `run_args` 追加顺序（CLI → 任务 `meta.json` → `bad_args`）

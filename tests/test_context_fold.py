@@ -72,7 +72,7 @@ def _one_turn_events(
 
 
 def test_the_header_carries_a_runtime_environment_block() -> None:
-    """受保护头部多一块运行环境，位置在工具块之后、追加文本之前（ADR-0029）。"""
+    """受保护头部多一块运行环境，位置在追加文本之前（ADR-0029）。"""
     events = _one_turn_events(
         tools=("read", "bash"),
         append_system_prompt="额外规则",
@@ -81,14 +81,13 @@ def test_the_header_carries_a_runtime_environment_block() -> None:
 
     header = fold(events).messages[0].content
 
-    assert "可用工具" in header
     assert "运行环境" in header
-    assert header.index("可用工具") < header.index("运行环境") < header.index("额外规则")
+    assert header.index("运行环境") < header.index("额外规则")
     assert "nt" in header
     assert "cmd.exe /c" in header
     assert (
         fold(events).header_fingerprint
-        != fold(_one_turn_events(tools=("read", "bash"))).header_fingerprint
+        != fold(_one_turn_events(append_system_prompt="额外规则")).header_fingerprint
     )
 
 
@@ -108,12 +107,11 @@ def test_the_advice_follows_the_recorded_platform() -> None:
 
 
 def test_a_log_without_the_platform_facts_keeps_the_old_header() -> None:
-    """没有 `platform` 的日志：头部只有内置常量、工具块与追加文本，不填猜测值（ADR-0029）。"""
+    """没有 `platform` 的日志：头部只有内置常量与追加文本，不填猜测值（ADR-0029）。"""
     folded = fold(_one_turn_events(tools=("read",), append_system_prompt="额外规则"))
 
     content = folded.messages[0].content
     assert content.startswith(SYSTEM_PROMPT)
-    assert "可用工具" in content
     assert "额外规则" in content
     assert "运行环境" not in content
     assert "dir" not in content
@@ -191,19 +189,18 @@ def test_an_old_v1_log_still_injects_the_old_text() -> None:
 
 
 def test_the_one_line_ux_policy_teaches_round_pacing_without_user_prompts() -> None:
-    """v3：一句话任务也要有分轮依据——建目标那轮只计划、每轮一块、简单问答不建目标。
+    """v4：政策段只留轮/步语义与续跑条件，流程话术归 `create_goal` 的描述（职责归位）。
 
-    这四条是「用户只说一句话」时的唯一依据（场次 3 证明提示词管不住，见 change
-    `goal-ux-one-line`）。缺任一条，等于把流程又推回给用户。
+    判据钉的是「同一句话只有一处」：政策段再说一遍「第一步就建目标」就是第二份真源，
+    两处措辞一旦漂移，模型收到的是两条互相打架的命令（change `goal-ux-one-line`）。
     """
     content = GOAL_POLICY_VERSIONS[GOAL_POLICY_VERSION]
 
-    assert GOAL_POLICY_VERSION == "v3"
-    assert "要写文件" in content
-    assert "第一步就建目标" in content
-    assert "建目标的那一轮只做计划" in content
-    assert "每个目标轮只推进一块" in content
-    assert "纯问答" in content
+    assert GOAL_POLICY_VERSION == "v4"
+    assert "写满步数上限" in content
+    assert "自动开始下一目标轮" in content
+    for moved in ("第一步就建目标", "建目标的那一轮只做计划", "每个目标轮只推进一块", "纯问答"):
+        assert moved not in content
 
 
 def test_the_older_policy_versions_do_not_gain_the_new_sentences() -> None:
@@ -255,15 +252,14 @@ def test_the_environment_block_says_how_command_output_is_decoded() -> None:
     assert "替换字符" in header
 
 
-def test_the_tool_block_in_the_header_comes_from_session_start() -> None:
+def test_the_header_does_not_duplicate_the_tool_names() -> None:
+    """工具名不进系统提示：`tools` 数组是唯一真源（ADR-0030），抄一份只是第二处漂移点。"""
     from_log = fold(_one_turn_events(tools=("read", "grep")))
     without = fold(_one_turn_events())
 
-    assert "可用工具" in from_log.messages[0].content
-    assert "read" in from_log.messages[0].content
-    assert "grep" in from_log.messages[0].content
-    assert "可用工具" not in without.messages[0].content
-    assert from_log.header_fingerprint != without.header_fingerprint
+    assert "可用工具" not in from_log.messages[0].content
+    assert "read" not in from_log.messages[0].content
+    assert from_log.header_fingerprint == without.header_fingerprint
 
 
 def test_header_fingerprint_tracks_the_header_not_the_conversation() -> None:
@@ -1110,8 +1106,8 @@ def test_a_delegated_session_carries_the_scope_declaration() -> None:
     content = delegated.messages[0].content
     assert "被委派的子代理" in content
     assert "不要重试被拒绝的操作" in content
-    # 位置：工具块之后、追加文本之前；根会话一个字都没有。
-    assert content.index("可用工具") < content.index("被委派的子代理")
+    # 位置：内置身份句之后、追加文本之前；根会话一个字都没有。
+    assert content.index("被委派的子代理") > content.index(SYSTEM_PROMPT)
     assert "被委派的子代理" not in root.messages[0].content
     assert delegated.header_fingerprint != root.header_fingerprint
 
@@ -1132,3 +1128,107 @@ def test_system_prompt_declares_the_code_fence_format() -> None:
     assert "语言标注" in content
     assert "行内反引号" in content
     assert "不要只写一行语言名" in content
+
+
+def test_user_message_attachments_fold_into_the_message() -> None:
+    """`user/message.payload.attachments` 原样挂到 `Message`；正文不变（event-log 规格）。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(
+            1,
+            "user/message",
+            {
+                "turn_id": "s1",
+                "content": "看图",
+                "source": {"kind": "user"},
+                "attachments": [
+                    {"id": "a" * 64, "name": "shot.png", "mime": "image/png", "bytes": 6349}
+                ],
+            },
+        ),
+    ]
+
+    message = fold(events).messages[-1]
+
+    assert message.role == "user"
+    assert message.content == "看图"
+    assert [item.model_dump() for item in message.attachments] == [
+        {"id": "a" * 64, "name": "shot.png", "mime": "image/png", "bytes": 6349}
+    ]
+
+
+def test_old_user_messages_without_attachments_fold_as_empty() -> None:
+    """缺键的旧记录是合法历史：折叠成空表、不报错，`schema_version` 判定不变。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(1, "user/message", {"turn_id": "s1", "content": "旧消息", "source": {"kind": "user"}}),
+    ]
+
+    message = fold(events).messages[-1]
+
+    assert message.content == "旧消息"
+    assert message.attachments == []
+
+
+def test_attachment_size_and_fallback_fold_without_changing_the_dump() -> None:
+    """尺寸与降级指针进内存对象（预算与 provider 要读），但不改 `context/assembled` 的形状。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(
+            1,
+            "user/message",
+            {
+                "turn_id": "s1",
+                "content": "看图",
+                "source": {"kind": "user"},
+                "attachments": [
+                    {
+                        "id": "a" * 64,
+                        "name": "shot.webp",
+                        "mime": "image/webp",
+                        "bytes": 2048,
+                        "width": 640,
+                        "height": 480,
+                        "fallback_id": "b" * 64,
+                        "fallback_mime": "image/png",
+                    }
+                ],
+            },
+        ),
+    ]
+
+    attachment = fold(events).messages[-1].attachments[0]
+
+    assert (attachment.width, attachment.height) == (640, 480)
+    assert (attachment.fallback_id, attachment.fallback_mime) == ("b" * 64, "image/png")
+    # 既有字段的 dump 形状不变：新字段是运行时字段，不进 durable 形状。
+    assert attachment.model_dump() == {
+        "id": "a" * 64,
+        "name": "shot.webp",
+        "mime": "image/webp",
+        "bytes": 2048,
+    }
+
+
+def test_old_attachment_payloads_fold_without_size_or_fallback() -> None:
+    """旧日志没有新字段：按「无尺寸 / 无降级副本」处理，不因此丢整条历史。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(
+            1,
+            "user/message",
+            {
+                "turn_id": "s1",
+                "content": "旧图",
+                "source": {"kind": "user"},
+                "attachments": [
+                    {"id": "c" * 64, "name": "old.png", "mime": "image/png", "bytes": 4096}
+                ],
+            },
+        ),
+    ]
+
+    attachment = fold(events).messages[-1].attachments[0]
+
+    assert attachment.width is None and attachment.height is None
+    assert attachment.fallback_id is None and attachment.fallback_mime is None

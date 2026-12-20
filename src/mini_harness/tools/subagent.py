@@ -30,7 +30,9 @@ from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_
 from mini_harness.loop.settings import SandboxLevel, SessionSettings
 from mini_harness.loop.turn_loop import (
     ENTRY_SUBAGENT,
+    NETWORK_FAILURE_CODES,
     STOP_FENCE_DENIED,
+    STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
     STOP_REASONS,
     RunOutcome,
@@ -260,11 +262,6 @@ class DefaultSubagentPolicy:
 
 
 class SubagentArgs(ToolArgs):
-    """`subagent` 的入参：`task` 必须自足（spawn 不继承父会话的历史）。
-
-    `agent_preset` 只在部署配了白名单时由 `_args_model` 动态加上；没有任意工具名列表。
-    """
-
     model_config = ConfigDict(extra="forbid")
 
     task: str = Field(description="自足的任务提示词：子会话看不到父会话的历史")
@@ -328,6 +325,7 @@ def subagent_tool_definitions(policy: SubagentPolicy | None = None) -> list[Tool
             mutates=False,
             run=run,
             concurrency="parallel",
+            requires_network=True,
         )
     ]
 
@@ -351,6 +349,9 @@ def _to_tool_result(outcome: SubagentOutcome) -> ToolResult:
     content = outcome.detail
     if outcome.status in ("denied_by_approval", "denied_by_fence") and outcome.final_text:
         content += f"\n子会话最后的文本：{outcome.final_text}"
+    if outcome.failure_code in NETWORK_FAILURE_CODES or outcome.failure_code == STOP_NETWORK_ERROR:
+        # 子会话的模型调用断网：父拿到网络结果词，步循环据此直接停轮。
+        return ToolResult("NETWORK_ERROR", f"无法联网：{content}")
     return ToolResult(_RESULT_WORDS[outcome.status], content)
 
 
@@ -369,6 +370,15 @@ def _final_text(log_path: FilePath) -> str:
 def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
     """子会话收尾 → 父的结果。内核失败与模型失败都是失败，不能读成「成功了但没说话」。"""
     session_id = env.log.session_id
+    if outcome.stop_reason == STOP_NETWORK_ERROR:
+        code = outcome.failure_code or STOP_NETWORK_ERROR
+        reason = outcome.detail.removeprefix("无法联网：")
+        return SubagentOutcome(
+            status="io_failed",
+            session_id=session_id,
+            failure_code=code,
+            detail=f"子会话 {session_id} 的模型调用断网（{code}）：{reason}",
+        )
     if outcome.stop_reason == STOP_PROVIDER_ERROR:
         return SubagentOutcome(
             status="io_failed",
