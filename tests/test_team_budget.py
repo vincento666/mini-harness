@@ -169,6 +169,37 @@ def test_team_budget_zero_means_unlimited_per_dimension() -> None:
     assert TeamBudget(max_tokens=0, max_wall_seconds=0, max_steps=7).enabled is True
 
 
+async def test_a_completing_step_still_gets_the_budget_word(tmp_path: Path) -> None:
+    """硬上限优先于「这一步本来要收尾」：模型自己停手也改不掉超限的事实。"""
+    provider = FixtureProvider(entries=[_usage(dict(DONE), input_tokens=90, output_tokens=10)])
+
+    log, outcome = await run_session_fixture(
+        tmp_path, "s-c08-complete", provider, team_budget=TeamBudget(max_tokens=50)
+    )
+
+    assert _stop_reasons(_records(log), "step/end") == [BUDGET]
+    assert outcome.stop_reason == BUDGET
+
+
+async def test_the_token_reading_sums_all_four_usage_buckets(tmp_path: Path) -> None:
+    """四桶都进总账：缓存命中与写入这两桶漏掉就会少算（`reasoning` 是 output 的子集，不再加）。"""
+    usage = {
+        "input_tokens": 5,
+        "cache_read_tokens": 60,
+        "cache_write_tokens": 5,
+        "output_tokens": 5,
+        "reasoning_tokens": 4,
+    }
+    provider = FixtureProvider(entries=[{**dict(DONE), "usage": usage}])
+
+    log, outcome = await run_session_fixture(
+        tmp_path, "s-c08-buckets", provider, team_budget=TeamBudget(max_tokens=50)
+    )
+
+    assert outcome.stop_reason == BUDGET
+    assert _stop_reasons(_records(log), "step/end") == [BUDGET]
+
+
 async def test_going_over_the_token_limit_cuts_the_step_with_the_budget_word(
     tmp_path: Path,
 ) -> None:
