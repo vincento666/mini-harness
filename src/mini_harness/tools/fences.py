@@ -73,6 +73,8 @@ class DispatchContext:
     approval: ApprovalMode
     # OS 写拒绝的会话级开关（m15b）：`bash` 在执行层读它，围栏判定不读。
     os_write_deny: bool = False
+    # 工具联网权限：派发前由 `requires_network` 的工具读它。
+    network_access: bool = True
     reads: Mapping[str, PriorRead] = field(default_factory=dict)
     session: SessionEnv | None = None
     tool_call_id: str | None = None
@@ -110,6 +112,7 @@ class DispatchContext:
             sandbox=settings.sandbox,
             approval=settings.approval,
             os_write_deny=settings.os_write_deny,
+            network_access=settings.network_access,
             reads=reads or {},
             session=session,
             plan_active=plan_active,
