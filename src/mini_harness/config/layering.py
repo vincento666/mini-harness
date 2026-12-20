@@ -95,7 +95,7 @@ class EffectiveSettings:
     network_access: bool
     vision: bool
     reasoning_effort: str
-    tools: list[str] | None
+    tools: list[str] | str | None
     subagent: dict[str, Any] | None
     goal: dict[str, Any] | None
     memory: dict[str, Any] | None

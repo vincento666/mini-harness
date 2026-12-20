@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 from mini_harness.config import ConfigFailure, build_registry
+from mini_harness.config.assembly import CORE_TOOL_NAMES
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.fences import ApprovalDecision, DispatchContext, path_key
 from mini_harness.tools.file_tools import file_tool_definitions
@@ -111,6 +112,24 @@ def test_the_parameter_schema_a_model_sees_comes_from_the_dispatch_side_model() 
         assert parameters["type"] == "object"
         assert parameters["properties"]
         assert tool.name in {"read", "write", "edit", "glob", "grep"}
+
+
+def test_the_core_profile_keeps_only_the_core_tools_and_skill() -> None:
+    """`tools = "core"` 是唯一的预设名：可选组不常驻，发现入口 `skill` 留在里面。"""
+    registry = build_registry("core")
+
+    assert isinstance(registry, ToolRegistry)
+    assert [tool.name for tool in registry.definitions()] == list(CORE_TOOL_NAMES)
+    assert "skill" in CORE_TOOL_NAMES
+    assert "create_goal" not in CORE_TOOL_NAMES
+
+
+def test_an_unknown_tool_profile_is_a_config_failure() -> None:
+    """拼错的预设名不能静默退化成全开：它和未知工具名同形，是一条配置失败。"""
+    failure = build_registry("cor")
+
+    assert isinstance(failure, ConfigFailure)
+    assert failure.code == "CONFIG_INVALID_VALUE"
 
 
 def test_developer_only_docstrings_do_not_reach_the_model_facing_schema() -> None:

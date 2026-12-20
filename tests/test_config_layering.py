@@ -138,6 +138,15 @@ def test_a_non_string_proxy_is_a_config_error() -> None:
     )
 
 
+def test_tools_accepts_a_preset_name_and_still_rejects_other_types() -> None:
+    """`tools` 两种形状：白名单数组或预设名；数字/布尔仍是类型不对。"""
+    assert validate_config({"tools": "core"}) is None
+    assert layer_settings(argparse.Namespace(), {"tools": "core"}, {}).tools == "core"
+    assert validate_config({"tools": 3}) == ConfigFailure(
+        "CONFIG_INVALID_VALUE", "键 tools 的值类型不对：int"
+    )
+
+
 def test_vision_defaults_off_and_the_config_can_turn_it_on() -> None:
     """视觉是配置文件可写的布尔位；旧配置缺键按关（不回退到任何探测）。"""
     assert layer_settings(argparse.Namespace(), {}, {}).vision is False
