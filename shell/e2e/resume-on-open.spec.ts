@@ -112,7 +112,10 @@ test("打开已结束会话自动恢复：无需按钮直接续聊", async ({ pa
   ).toHaveLength(1);
 });
 
-test("自动恢复失败按 code 显示文案并回退历史，重试成功后可用", async ({ page, request }) => {
+test("自动恢复失败按 code 显示文案并回退历史，输入仍可用且发送时自动续接", async ({
+  page,
+  request,
+}) => {
   const sessionId = await seed(request, `${process.cwd()}/.e2e-resume/ws-fail`);
   await runTurn(request, sessionId, "失败前的问题");
   await close(request, sessionId);
@@ -143,16 +146,23 @@ test("自动恢复失败按 code 显示文案并回退历史，重试成功后�
   // 失败回退历史：内容仍可见，但不再显示「回放完成」终态与旧只读 UI。
   await expect(page.getByTestId("message-row").filter({ hasText: "失败前的问题" })).toBeVisible();
   await expect(page.getByTestId("stream-end")).toHaveCount(0);
-  await expect(page.getByTestId("composer-input")).toBeDisabled();
-  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "会话已结束");
+  // 「已结束」不再是产品闸门：输入框与发送按钮都在，续接交给发送路径。
+  await expect(page.getByTestId("composer-input")).toBeEnabled();
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", /输入消息/);
+  await expect(page.getByTestId("composer-send")).toBeVisible();
   await expect(page.getByTestId("readonly-badge")).toHaveCount(0);
   await expect(page.getByTestId("composer-ended")).toHaveCount(0);
   await expect(page.getByTestId("composer-resume")).toHaveCount(0);
   expect(resumeCalls).toEqual(["POST"]);
 
   fail = false;
-  await page.getByTestId("resume-retry").click();
-  await expect(page.getByTestId("composer-input")).toBeEnabled({ timeout: 15_000 });
+  // 不点「重试」，直接输入并发送：发送路径自己续接，回答落在会话流里。
+  await page.getByTestId("composer-input").fill("续接后的问题");
+  await page.getByTestId("composer-send").click();
+  await expect(page.getByTestId("message-row")).toHaveCount(3, { timeout: 30_000 });
+  await expect(
+    page.getByTestId("message-row").filter({ hasText: "续接后的问题" }),
+  ).toBeVisible();
   await expect(page.getByTestId("resume-error")).toHaveCount(0);
   expect(resumeCalls).toEqual(["POST", "POST"]);
 });
@@ -222,8 +232,10 @@ test("自动恢复返回 SESSION_NOT_FOUND：显示找不到、画布为空且�
   });
   await expect(page.getByTestId("message-row")).toHaveCount(0);
   await expect(page.getByTestId("canvas-current")).toBeVisible();
-  await expect(page.getByTestId("composer-input")).toBeDisabled();
-  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", "会话已结束");
+  // 找不到日志也不把 composer 锁死：错误在横幅上，输入与发送仍在。
+  await expect(page.getByTestId("composer-input")).toBeEnabled();
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", /输入消息/);
+  await expect(page.getByTestId("composer-send")).toBeVisible();
   await expect(page.getByTestId("resume-retry")).toBeVisible();
   await expect(page.getByTestId("readonly-badge")).toHaveCount(0);
   await expect(page.getByTestId("composer-ended")).toHaveCount(0);

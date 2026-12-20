@@ -122,7 +122,7 @@ describe("会话状态语义", () => {
     expect(screen.getByTestId(`session-status-label-${"a".repeat(32)}`)).toHaveTextContent("等待审批");
   });
 
-  it("已结束优先于待决", () => {
+  it("已结束优先于待决，文案为可继续", () => {
     useAppStore.setState({
       sessions: [entry({ session_id: "a".repeat(32), status: "ended" })],
       sessionsLoaded: true,
@@ -138,6 +138,7 @@ describe("会话状态语义", () => {
       "data-tone",
       "ended",
     );
+    expect(screen.getByTestId(`session-status-label-${"a".repeat(32)}`)).toHaveTextContent("可继续");
   });
 
   it("非当前会话不推断待决", () => {
@@ -283,7 +284,7 @@ describe("SessionSidebar 列表信息", () => {
 });
 
 describe("工作区分组与组头", () => {
-  it("按 order 列出工作区，「未分组」恒在末，组内倒序", () => {
+  it("默认「最近更新」：分组按最新会话排，「未分组」恒在末，组内倒序", () => {
     seedWorkspaces();
     useAppStore.setState({
       sessions: [
@@ -298,15 +299,83 @@ describe("工作区分组与组头", () => {
     render(<SessionSidebar />);
 
     const groups = screen.getAllByTestId("session-group");
+    // 最近更新：/w/b 的最新会话比 /w/a 新；「未分组」恒在末。
     expect(groups.map((group) => group.getAttribute("data-workspace"))).toEqual([
-      "/w/a",
       "/w/b",
+      "/w/a",
       "",
     ]);
     expect(groups[0]?.hasAttribute("data-ungrouped")).toBe(false);
     expect(groups[2]?.getAttribute("data-ungrouped")).toBe("true");
-    const aItems = within(groups[0]!).getAllByTestId(/^session-item-/);
+    const aItems = within(groups[1]!).getAllByTestId(/^session-item-/);
     expect(aItems.map((item) => item.getAttribute("data-session-id"))).toEqual(["a2", "a1"]);
+  });
+
+  it("视图菜单：分组方式、排序方式与归档筛选都真的生效", () => {
+    seedWorkspaces();
+    useAppStore.setState({
+      sessions: [
+        entry({ session_id: "a1", workspace: "/w/a", created_at: "2026-12-13T01:00:00Z" }),
+        entry({ session_id: "a2", workspace: "/w/a", created_at: "2026-12-13T02:00:00Z" }),
+        entry({ session_id: "b1", workspace: "/w/b", created_at: "2026-12-13T03:00:00Z" }),
+      ],
+      sessionsLoaded: true,
+    });
+    render(<SessionSidebar />);
+
+    const openMenu = () => fireEvent.click(screen.getByTestId("group-view-toggle"));
+    const workspaces = () =>
+      screen.getAllByTestId("session-group").map((group) => group.getAttribute("data-workspace"));
+
+    // 默认与图 2 一致：按工作区 / 最近更新 / 隐藏已归档。
+    openMenu();
+    expect(screen.getByTestId("view-mode-grouped")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("view-sort-recent")).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("view-filter-hide")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByTestId("view-sort-manual"));
+
+    // 手动排序：分组回到工作区顺序，组内按创建先后。
+    expect(workspaces()).toEqual(["/w/a", "/w/b", ""]);
+    const first = within(screen.getAllByTestId("session-group")[0]!).getAllByTestId(/^session-item-/);
+    expect(first.map((item) => item.getAttribute("data-session-id"))).toEqual(["a1", "a2"]);
+
+    openMenu();
+    fireEvent.click(screen.getByTestId("view-mode-flat"));
+    expect(document.querySelector(".session-groups")).toHaveClass("is-flat");
+
+    openMenu();
+    fireEvent.click(screen.getByTestId("view-mode-tree"));
+    expect(document.querySelector(".session-groups")).toHaveClass("is-tree");
+    expect(screen.getAllByTestId("session-group")[0]?.getAttribute("data-depth")).toBe("1");
+
+    // 归档是壳侧标记：归档后默认隐藏，「全部对话」看得到，「仅显示已归档」只剩它。
+    fireEvent.click(screen.getByTestId("session-menu-a1"));
+    fireEvent.click(screen.getByTestId("session-menu-archive-a1"));
+    expect(screen.queryByTestId("session-item-a1")).toBeNull();
+
+    openMenu();
+    fireEvent.click(screen.getByTestId("view-filter-all"));
+    expect(screen.queryByTestId("session-item-a1")).not.toBeNull();
+
+    openMenu();
+    fireEvent.click(screen.getByTestId("view-filter-only"));
+    expect(screen.queryByTestId("session-item-a1")).not.toBeNull();
+    expect(screen.queryByTestId("session-item-a2")).toBeNull();
+
+    localStorage.removeItem("shell:archived:1");
+  });
+
+  it("非「未分组」的组头带新建会话「+」", () => {
+    seedWorkspaces();
+    useAppStore.setState({
+      sessions: [entry({ session_id: "u1", workspace: "/elsewhere" })],
+      sessionsLoaded: true,
+    });
+    render(<SessionSidebar />);
+
+    expect(screen.queryByTestId("workspace-new-session-ungrouped")).toBeNull();
+    fireEvent.click(screen.getByTestId("workspace-new-session-w1"));
+    expect(spies.requestCreateSession).toHaveBeenCalled();
   });
 
   it("组头 data-selected 随点选变化；点「未分组」清空选中", () => {
@@ -347,14 +416,12 @@ describe("工作区分组与组头", () => {
     expect(header).not.toHaveAttribute("aria-expanded");
   });
 
-  it("工作区组头有「＋」与「…」，可访问名与 title 非空", () => {
+  it("工作区组头只有「…」菜单，可访问名与 title 非空", () => {
     seedWorkspaces();
     useAppStore.setState({ sessions: [], sessionsLoaded: true });
     render(<SessionSidebar />);
 
-    const add = screen.getByTestId("new-session-in-w1");
-    expect(add.getAttribute("aria-label")).toBeTruthy();
-    expect(add.getAttribute("title")).toBe(add.getAttribute("aria-label"));
+    expect(screen.queryByTestId("new-session-in-w1")).toBeNull();
     const menu = screen.getByTestId("workspace-menu-w1");
     expect(menu.getAttribute("aria-label")).toBeTruthy();
     expect(menu.getAttribute("title")).toBe(menu.getAttribute("aria-label"));
@@ -362,9 +429,13 @@ describe("工作区分组与组头", () => {
 });
 
 describe("零表单新建与显示更多", () => {
-  it("顶部「新会话」未选中工作区时请求体无 workspace", async () => {
+  it("顶部「新会话」未选中工作区且未配默认目录时请求体无 workspace", async () => {
     seedWorkspaces();
-    useAppStore.setState({ sessions: [], sessionsLoaded: true });
+    useAppStore.setState({
+      sessions: [],
+      sessionsLoaded: true,
+      settings: { ...useAppStore.getState().settings, defaults: { preset: "standard" } },
+    });
     render(<SessionSidebar />);
 
     fireEvent.click(screen.getByTestId("new-session-open"));
@@ -373,6 +444,33 @@ describe("零表单新建与显示更多", () => {
     const body = spies.requestCreateSession.mock.calls[0]?.[0] as Record<string, unknown>;
     expect("workspace" in body).toBe(false);
     expect(screen.queryByTestId("new-session-panel")).toBeNull();
+  });
+
+  it("未分组新建使用 settings.defaults.workspace", async () => {
+    seedWorkspaces();
+    useAppStore.setState({
+      sessions: [],
+      sessionsLoaded: true,
+      settings: {
+        ...useAppStore.getState().settings,
+        defaults: { preset: "standard", workspace: "/w/default" },
+      },
+    });
+    render(<SessionSidebar />);
+
+    fireEvent.click(screen.getByTestId("new-session-open"));
+
+    await waitFor(() => expect(spies.requestCreateSession).toHaveBeenCalledTimes(1));
+    const body = spies.requestCreateSession.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(body.workspace).toBe("/w/default");
+  });
+
+  it("新建失败在标题行下显示 create-error", async () => {
+    seedWorkspaces();
+    useAppStore.setState({ sessions: [], sessionsLoaded: true, createError: "INVALID_ARGUMENT: 不行" });
+    render(<SessionSidebar />);
+
+    expect(screen.getByTestId("create-error")).toHaveTextContent("INVALID_ARGUMENT");
   });
 
   it("顶部「新会话」选中有工作区时 body 含 workspace=<path>", async () => {
@@ -387,12 +485,14 @@ describe("零表单新建与显示更多", () => {
     expect(body.workspace).toBe("/w/b");
   });
 
-  it("组头「＋」新建该工作区会话并把选中态切过去", async () => {
+  it("新建会话只有顶部唯一入口，组头不再有「＋」", async () => {
     seedWorkspaces();
     useAppStore.setState({ sessions: [], sessionsLoaded: true });
     render(<SessionSidebar />);
 
-    fireEvent.click(screen.getByTestId("new-session-in-w1"));
+    expect(screen.queryByTestId("new-session-in-w1")).toBeNull();
+    fireEvent.click(screen.getByTestId("workspace-select-w1"));
+    fireEvent.click(screen.getByTestId("new-session-open"));
 
     await waitFor(() => expect(spies.requestCreateSession).toHaveBeenCalledTimes(1));
     const body = spies.requestCreateSession.mock.calls[0]?.[0] as Record<string, unknown>;
@@ -482,7 +582,7 @@ describe("工作区菜单与角标", () => {
     render(<SessionSidebar />);
 
     const badge = screen.getByTestId("workspace-fallback-w1");
-    expect(badge.getAttribute("title")).toContain("--allow-danger-full-access");
+    expect(badge.getAttribute("title")).toContain("完全访问未开放");
   });
 
   it("workspaceErrors 挂在组头且 title 给原因", () => {

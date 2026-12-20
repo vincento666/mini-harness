@@ -20,13 +20,20 @@ const ROW = {
 describe("CompactionRow", () => {
   afterEach(cleanup);
 
-  it("头行显示条数与 token 前后，展开显示摘要", async () => {
+  it("折叠态只有「已压缩」，展开后才给条数、token 与摘要", async () => {
     render(<CompactionRow row={ROW} />);
-    expect(screen.getByTestId("compaction-header")).toHaveTextContent("已压缩");
-    expect(screen.getByTestId("compaction-header")).toHaveTextContent("10 条");
-    expect(screen.getByTestId("compaction-header")).toHaveTextContent("1000 → 220 token");
-    await userEvent.click(screen.getByTestId("compaction-header"));
+    const header = screen.getByTestId("compaction-header");
+    expect(header).toHaveTextContent("已压缩");
+    expect(header).not.toHaveTextContent("10 条");
+    expect(header).not.toHaveTextContent("1000 → 220 token");
+    expect(screen.queryByTestId("compaction-summary")).toBeNull();
+    expect(screen.getByTestId("compaction-chevron").getAttribute("class")).not.toContain("is-open");
+
+    await userEvent.click(header);
+    expect(header).toHaveTextContent("10 条");
+    expect(header).toHaveTextContent("1000 → 220 token");
     expect(screen.getByTestId("compaction-summary")).toHaveTextContent("摘要正文");
+    expect(screen.getByTestId("compaction-chevron").getAttribute("class")).toContain("is-open");
   });
 
   it("非法区间只显示「已压缩」且禁止展开", async () => {

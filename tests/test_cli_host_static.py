@@ -2,6 +2,9 @@
 
 真子进程 + 真 HTTP 或裸 socket。裸 socket 用于三件 httpx 会替我们「修正」的事：
 重复斜杠、编码斜杠、HEAD 的 wire 上是否有 body。
+
+静态文件按**原字节**服务，所以夹具一律 `newline="\\n"` 写、断言的读侧把 CRLF 归一成 `\\n`：
+`content-length` 那一条仍钉死字节数（LF 三字节的假设没有放宽）。
 """
 
 from __future__ import annotations
@@ -22,13 +25,15 @@ from test_cli_host import HOST_TOKEN, _free_port, _headers, _start_host, _stop, 
 def _static_root(base: Path) -> Path:
     root = base / "static"
     (root / "assets" / "langs").mkdir(parents=True)
-    (root / "index.html").write_text("<html>shell-fixture</html>", encoding="utf-8")
-    (root / "assets" / "app.js").write_text("console.log('ok')\n", encoding="utf-8")
-    (root / "assets" / "langs" / "zh.js").write_text("console.log('zh')\n", encoding="utf-8")
+    (root / "index.html").write_text("<html>shell-fixture</html>", encoding="utf-8", newline="\n")
+    (root / "assets" / "app.js").write_text("console.log('ok')\n", encoding="utf-8", newline="\n")
+    (root / "assets" / "langs" / "zh.js").write_text(
+        "console.log('zh')\n", encoding="utf-8", newline="\n"
+    )
     (root / "assets" / "x.bin").write_bytes(b"BINARY")
-    (root / "favicon.svg").write_text("<svg/>", encoding="utf-8")
-    (root / "manifest.webmanifest").write_text('{"name":"fixture"}', encoding="utf-8")
-    (base / "secret.txt").write_text("TOPSECRET", encoding="utf-8")
+    (root / "favicon.svg").write_text("<svg/>", encoding="utf-8", newline="\n")
+    (root / "manifest.webmanifest").write_text('{"name":"fixture"}', encoding="utf-8", newline="\n")
+    (base / "secret.txt").write_text("TOPSECRET", encoding="utf-8", newline="\n")
     return root
 
 
@@ -112,7 +117,7 @@ def test_static_assets_are_served_without_a_token(tmp_path: Path) -> None:
             script = client.get("/assets/app.js")
             assert script.status_code == 200
             assert script.headers["content-type"] == "text/javascript; charset=utf-8"
-            assert script.text == "console.log('ok')\n"
+            assert script.text.replace("\r\n", "\n") == "console.log('ok')\n"
 
             nested = client.get("/assets/langs/zh.js")
             assert nested.status_code == 200

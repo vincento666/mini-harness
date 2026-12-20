@@ -97,7 +97,7 @@ describe("Composer takeover", () => {
     expect(screen.getByTestId("approval-bar")).toHaveTextContent("bash");
     expect(screen.getByTestId("approval-bar")).toHaveTextContent("pytest -q");
     expect(screen.getByTestId("approval-timer")).toHaveTextContent(/剩余 [56]s/);
-    expect(screen.queryByTestId("composer-input")).not.toBeInTheDocument();
+    expect(screen.getByTestId("composer-input")).toBeDisabled();
   });
 
   it("提交遇 404 优雅退场，不弹错误横幅", async () => {
@@ -172,7 +172,7 @@ describe("Composer takeover", () => {
     await waitFor(() => expect(screen.queryByTestId("approval-bar")).not.toBeInTheDocument());
   });
 
-  it("已结束会话不再有只读条与继续按钮；失败原因可重试", async () => {
+  it("已结束会话输入可用、无只读条；失败原因可重试", async () => {
     const resume = vi.fn().mockResolvedValue("busy");
     ready([]);
     useAppStore.setState({
@@ -198,13 +198,20 @@ describe("Composer takeover", () => {
     expect(screen.queryByTestId("composer-ended")).toBeNull();
     expect(screen.queryByTestId("composer-resume")).toBeNull();
     expect(screen.queryByText("会话已结束（只读）")).toBeNull();
-    expect(screen.getByTestId("composer-input")).toBeDisabled();
-    expect(screen.getByTestId("composer-input")).toHaveAttribute("placeholder", "会话已结束");
+    // 「已结束」不再是产品闸门：输入与发送都在，续接交给发送路径。
+    expect(screen.getByTestId("composer-input")).toBeEnabled();
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).placeholder).toMatch(
+      /输入消息/,
+    );
+    expect(screen.getByTestId("composer-send")).toBeVisible();
 
     act(() => {
       useAppStore.setState({ resuming: true });
     });
-    expect(screen.getByTestId("composer-input")).toHaveAttribute("placeholder", "正在恢复会话…");
+    expect(screen.getByTestId("composer-input")).toBeEnabled();
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).placeholder).toMatch(
+      /输入消息/,
+    );
 
     act(() => {
       useAppStore.setState({ resuming: false, resumeError: "会话仍在运行，无法恢复" });
@@ -404,7 +411,7 @@ describe("Composer takeover", () => {
     expect(screen.queryByTestId("model-pending")).not.toBeInTheDocument();
   });
 
-  it("没有模型档案时给设置提示；已结束会话禁用控件", async () => {
+  it("没有模型档案时给设置提示；已结束会话不禁用模型控件", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -425,7 +432,7 @@ describe("Composer takeover", () => {
     render(<Composer />);
     fireEvent.click(await screen.findByTestId("model-select"));
     expect(screen.getByTestId("model-current")).toHaveTextContent("mock");
-    expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里添加模型配置");
+    expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里配置模型服务");
     expect(screen.queryAllByTestId("model-option")).toHaveLength(0);
 
     cleanup();
@@ -434,8 +441,8 @@ describe("Composer takeover", () => {
     }));
     render(<Composer />);
     const model = screen.getByTestId("model-select");
-    expect(model).toBeDisabled();
-    expect(model).toHaveAttribute("title", "会话已结束：无法切换模型（模型：mock）");
+    expect(model).toBeEnabled();
+    expect(model).toHaveAttribute("title", "模型：mock");
   });
 
   it("子代理子会话按 depth 只读：占位与模型/权限控件禁用", () => {
@@ -545,10 +552,9 @@ describe("Composer 输入卡与底行", () => {
     render(<Composer />);
 
     const card = screen.getByTestId("composer-card");
-    expect(card.className).toContain("rounded-lg");
-    expect(card.className).toContain("border-line");
-    expect(card.className).toContain("bg-surface");
-    expect(card.className).toContain("pt-2");
+    expect(card.className).toContain("composer-card");
+    expect(card.className).toContain("rounded-panel");
+    expect(card.className).toContain("bg-bubble");
     expect(card.className).toContain("gap-3");
     expect(card.className).not.toContain("overflow-hidden");
 
@@ -562,7 +568,7 @@ describe("Composer 输入卡与底行", () => {
     const tools = card.querySelector(".composer-tools");
     expect(tools).not.toBeNull();
     expect(tools?.className).toContain("justify-between");
-    expect(tools?.className).toContain("gap-2");
+    expect(tools?.className).toContain("gap-3");
 
     const permission = screen.getByTestId("permission-select");
     const model = screen.getByTestId("model-select");
@@ -607,7 +613,7 @@ describe("Composer 输入卡与底行", () => {
     expect(screen.getByTestId("model-select")).toHaveAttribute("aria-label", "模型：mock/mock");
   });
 
-  it("接管态原位替换输入卡，统计行仍在接管条下方", () => {
+  it("接管态审批卡片在 composer 上方，输入卡保留但禁用", () => {
     ready([
       event(0, "session/start", { window: 1000, reserve: 100 }),
       event(1, "approval/request", {
@@ -619,9 +625,476 @@ describe("Composer 输入卡与底行", () => {
     ]);
     render(<Composer />);
     const bar = screen.getByTestId("approval-bar");
-    expect(screen.queryByTestId("composer-card")).toBeNull();
-    expect(screen.queryByTestId("composer-input")).toBeNull();
+    const card = screen.getByTestId("composer-card");
+    expect(screen.getByTestId("composer-input")).toBeDisabled();
+    expect(bar.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const usageBar = screen.getByTestId("usage-bar");
     expect(bar.compareDocumentPosition(usageBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("执行态与工作区/模型菜单（UAT-B2/B5/B13）", () => {
+  afterEach(cleanup);
+
+  it("上边框流光只在执行中挂 data-running", () => {
+    ready([event(0, "session/start", {}), event(1, "turn/start", { turn_id: "t1" })]);
+    render(<Composer />);
+    expect(screen.getByTestId("composer-card")).toHaveAttribute("data-running", "true");
+
+    cleanup();
+    const session = useAppStore.getState().sessions[0]!;
+    useAppStore.setState({ sessions: [{ ...session, status: "idle" }] });
+    render(<Composer />);
+    expect(screen.getByTestId("composer-card")).not.toHaveAttribute("data-running");
+  });
+
+  it("门户里选分组：下一条消息就建在该工作区", () => {
+    ready([]);
+    useAppStore.setState({
+      currentSessionId: null,
+      projection: { ...initialProjection, records: [], lastSeq: -1 },
+      workspaceState: {
+        version: 1,
+        workspaces: [
+          {
+            id: "w1",
+            path: "/tmp/demo",
+            title: "演示",
+            defaults: { preset: "standard" },
+            createdAt: "2026-12-17T00:00:00Z",
+          },
+        ],
+        order: ["w1"],
+      },
+      selectedWorkspaceId: null,
+    });
+    render(<Composer />);
+    expect(screen.getByTestId("workspace-label")).toHaveTextContent("默认目录");
+
+    fireEvent.click(screen.getByTestId("workspace-select"));
+    fireEvent.click(screen.getByTestId("workspace-option"));
+    expect(useAppStore.getState().workspaceState.lastSelectedWorkspaceId).toBe("w1");
+  });
+
+  it("设置里加过的宿主 provider 出现在模型菜单并可切换", () => {
+    ready([event(0, "session/start", { provider: "mock" })]);
+    const original = useAppStore.getState().switchModel;
+    const switchModel = vi.fn().mockResolvedValue("ok");
+    useAppStore.setState({
+      switchModel,
+      providers: [
+        {
+          id: "p1",
+          mode: "preset",
+          preset: "deepseek",
+          provider: "deepseek",
+          base_url: "https://api.deepseek.com",
+          model: "deepseek-chat",
+          proxy: "",
+          has_token: true,
+          default: true,
+        },
+      ],
+    });
+    render(<Composer />);
+
+    fireEvent.click(screen.getByTestId("model-select"));
+    const option = screen.getByTestId("model-option");
+    expect(option).toHaveAttribute("data-key", "provider:p1");
+    expect(option).toHaveTextContent("deepseek/deepseek-chat");
+    fireEvent.click(option);
+    expect(switchModel).toHaveBeenCalledWith({
+      provider: "deepseek",
+      model: "deepseek-chat",
+      base_url: "https://api.deepseek.com",
+    });
+    useAppStore.setState({ switchModel: original });
+  });
+});
+
+describe("Composer 附件", () => {
+  /** jsdom 的 File 没有 arrayBuffer；补上读法，其余仍是真 File（FormData 需要 Blob）。 */
+  function textFile(name: string, content: string, type = "text/plain"): File {
+    const bytes = new TextEncoder().encode(content);
+    const file = new File([bytes], name, { type });
+    Object.defineProperty(file, "arrayBuffer", {
+      value: async () => bytes.buffer.slice(0, bytes.byteLength),
+    });
+    return file;
+  }
+
+  function json(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  /** 会话 idle 才能发；附件端点与消息端点都记下来供断言。 */
+  function idleWithProvider(vision: boolean): void {
+    ready([event(0, "session/start", { provider: "mock" })]);
+    useAppStore.setState((state) => ({
+      sessions: state.sessions.map((entry) => ({ ...entry, status: "idle" as const, turns: 1 })),
+      providers: [
+        {
+          id: "p1",
+          mode: "custom",
+          preset: "",
+          provider: "mock",
+          base_url: "",
+          model: "mock",
+          proxy: "",
+          has_token: false,
+          default: true,
+          vision,
+        },
+      ],
+    }));
+  }
+
+  function stubApi(upload: () => Response) {
+    const messages: { url: string; body: string }[] = [];
+    const uploads: { headers: Headers; body: BodyInit | null | undefined }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/commands?")) return json({ commands: [] });
+        if (url.includes("/attachments")) {
+          uploads.push({ headers: new Headers(init?.headers), body: init?.body });
+          return upload();
+        }
+        if (url.includes("/messages")) {
+          messages.push({ url, body: String(init?.body ?? "") });
+          return json({ turn_id: "t1", cursor: 2, queued: false });
+        }
+        if (url.includes("/sessions")) return json({ sessions: [] });
+        return json({});
+      }),
+    );
+    return { messages, uploads };
+  }
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    useAppStore.setState({ providers: [] });
+  });
+
+  it("选中的文件成为 tag：文件名 + 类型 · 大小，可单独删除", async () => {
+    idleWithProvider(true);
+    stubApi(() => json({ id: "att-1" }));
+    render(<Composer />);
+
+    const input = screen.getByTestId("composer-file-input");
+    fireEvent.change(input, {
+      target: { files: [textFile("notes.txt", "hello\n")] },
+    });
+
+    const tag = await screen.findByTestId("composer-attachment");
+    expect(tag).toHaveTextContent("notes.txt");
+    expect(tag).toHaveTextContent("TXT · 6 B");
+
+    fireEvent.click(screen.getByLabelText("移除附件 notes.txt"));
+    expect(screen.queryByTestId("composer-attachment")).toBeNull();
+  });
+
+  it("发送时上传附件并把 id 带进消息请求体", async () => {
+    idleWithProvider(true);
+    const { messages } = stubApi(() => json({ id: "att-1" }));
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: { files: [textFile("notes.txt", "hello\n")] },
+    });
+    await screen.findByTestId("composer-attachment");
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "看下附件" } });
+    fireEvent.click(screen.getByTestId("composer-send"));
+
+    await waitFor(() => expect(messages).toHaveLength(1));
+    expect(JSON.parse(messages[0]!.body)).toEqual({
+      content: "看下附件",
+      attachments: ["att-1"],
+    });
+    await waitFor(() => expect(screen.queryByTestId("composer-attachment")).toBeNull());
+  });
+
+  it("上传发裸字节 + X-Attachment-Name，中文展示名保留在 tag 上", async () => {
+    idleWithProvider(true);
+    const { uploads } = stubApi(() =>
+      json({ id: "sha-1", name: "design.txt", mime: "text/plain", bytes: 6 }, 201),
+    );
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: { files: [textFile("设计稿.txt", "hello\n")] },
+    });
+    const tag = await screen.findByTestId("composer-attachment");
+    expect(tag).toHaveTextContent("设计稿.txt");
+
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "发一下" } });
+    fireEvent.click(screen.getByTestId("composer-send"));
+
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    // 裸字节：body 就是文件本身，不是 multipart。
+    expect(uploads[0]!.body).toBeInstanceOf(File);
+    expect(uploads[0]!.body).not.toBeInstanceOf(FormData);
+    const name = uploads[0]!.headers.get("X-Attachment-Name") ?? "";
+    expect(name).toMatch(/^[\x20-\x7E]+$/);
+    expect(name).toBe("attachment.txt");
+    expect(name).not.toContain("设计稿");
+  });
+
+  it("最多 4 个附件：第 5 个被忽略并给提示", async () => {
+    idleWithProvider(true);
+    stubApi(() => json({ id: "att-1" }));
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: {
+        files: ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"].map((name) =>
+          textFile(name, "x"),
+        ),
+      },
+    });
+
+    await waitFor(() => expect(screen.getAllByTestId("composer-attachment")).toHaveLength(4));
+    expect(screen.getByTestId("composer-attachment-error")).toHaveTextContent("最多 4 个附件");
+  });
+
+  it("纯附件消息：content 为空也照发，不造空气泡", async () => {
+    idleWithProvider(true);
+    const { messages } = stubApi(() => json({ id: "att-1" }));
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: { files: [textFile("notes.txt", "hello\n")] },
+    });
+    await screen.findByTestId("composer-attachment");
+    expect(screen.getByTestId("composer-send")).toBeEnabled();
+    fireEvent.click(screen.getByTestId("composer-send"));
+
+    await waitFor(() => expect(messages).toHaveLength(1));
+    expect(JSON.parse(messages[0]!.body)).toEqual({ content: "", attachments: ["att-1"] });
+    expect(screen.queryByTestId("pending-message")).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("composer-attachment")).toBeNull());
+  });
+
+  it("上传失败 fail-loud：报原因、不发送、附件留在框里", async () => {
+    idleWithProvider(true);
+    const { messages } = stubApi(() =>
+      json({ error: { code: "ATTACHMENT_TOO_LARGE", detail: "超过上限" } }, 413),
+    );
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: { files: [textFile("notes.txt", "hello\n")] },
+    });
+    await screen.findByTestId("composer-attachment");
+    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "看下附件" } });
+    fireEvent.click(screen.getByTestId("composer-send"));
+
+    const notice = await screen.findByTestId("composer-attachment-error");
+    expect(notice).toHaveTextContent("附件上传失败");
+    expect(notice).toHaveTextContent("超过上限");
+    expect(messages).toHaveLength(0);
+    expect(screen.getByTestId("composer-attachment")).toHaveAttribute("data-state", "failed");
+    expect(screen.getByTestId("composer-input")).toHaveValue("看下附件");
+  });
+
+  it("视觉未开启时图片被拦截，不进 tag 行", async () => {
+    idleWithProvider(false);
+    stubApi(() => json({ id: "att-1" }));
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: { files: [new File(["png"], "shot.png", { type: "image/png" })] },
+    });
+
+    expect(await screen.findByTestId("composer-attachment-error")).toHaveTextContent(
+      "未开启视觉",
+    );
+    expect(screen.queryByTestId("composer-attachment")).toBeNull();
+  });
+
+  it("PDF/DOCX 一律提示不支持", async () => {
+    idleWithProvider(true);
+    stubApi(() => json({ id: "att-1" }));
+    render(<Composer />);
+
+    fireEvent.change(screen.getByTestId("composer-file-input"), {
+      target: { files: [new File(["%PDF"], "spec.pdf", { type: "application/pdf" })] },
+    });
+
+    expect(await screen.findByTestId("composer-attachment-error")).toHaveTextContent(
+      "不支持 PDF / DOCX",
+    );
+  });
+
+  it("拖拽文件入框同样走校验与 tag 行", async () => {
+    idleWithProvider(true);
+    stubApi(() => json({ id: "att-1" }));
+    render(<Composer />);
+
+    const card = screen.getByTestId("composer-card");
+    const file = textFile("drag.md", "drag\n", "text/markdown");
+    fireEvent.dragOver(card, { dataTransfer: { types: ["Files"] } });
+    expect(screen.getByTestId("composer-drop-hint")).toBeInTheDocument();
+    fireEvent.drop(card, { dataTransfer: { files: [file] } });
+
+    await waitFor(() => expect(screen.getByTestId("composer-attachment")).toHaveTextContent("drag.md"));
+    expect(screen.queryByTestId("composer-drop-hint")).toBeNull();
+  });
+});
+
+describe("模型菜单的推理等级", () => {
+  const json = (body: unknown): Response =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  const catalog = {
+    providers: {
+      deepseek: { levels: ["off", "low", "high", "max"], default: "high", source: "provider" },
+      openrouter: { levels: ["low", "high"], default: "high", source: "provider" },
+    },
+    models: [{ provider: "openrouter", model: "deepseek/deepseek-chat", levels: [], default: null }],
+  };
+
+  /** 一条已生效的 provider 记录：菜单里的候选与「当前选择」指向同一行。 */
+  function withProvider(provider: string, model: string, baseUrl: string): void {
+    ready([
+      event(0, "session/start", { provider }),
+      event(1, "model/request", {
+        step_id: "t1",
+        provider,
+        model,
+        base_url: baseUrl,
+        window: 128000,
+        reserve: 8192,
+        reasoning_effort: "high",
+      }),
+    ]);
+    useAppStore.setState({
+      providers: [
+        {
+          id: "p1",
+          mode: "preset",
+          preset: provider,
+          provider,
+          base_url: baseUrl,
+          model,
+          proxy: "",
+          has_token: true,
+          default: true,
+        },
+      ],
+      sessions: useAppStore.getState().sessions.map((entry) => ({ ...entry, status: "idle" })),
+    });
+  }
+
+  function stubMenuApi(): { posted: string[] } {
+    const posted: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/commands?")) return Promise.resolve(json({ commands: [] }));
+        if (url.endsWith("/models/efforts")) return Promise.resolve(json(catalog));
+        if (url.endsWith("/model")) {
+          posted.push(String(init?.body ?? ""));
+          return Promise.resolve(
+            json({
+              selection: {
+                provider: "deepseek",
+                model: "deepseek-chat",
+                base_url: "https://api.deepseek.com",
+                api_key_env: "DEEPSEEK_API_KEY",
+                window: 128000,
+                reserve: 8192,
+                reasoning_effort: "low",
+              },
+              degraded: null,
+              applies: "next_turn",
+              cursor: 2,
+            }),
+          );
+        }
+        if (url.endsWith("/providers")) {
+          const record = {
+            id: "p1",
+            mode: "preset",
+            preset: "deepseek",
+            provider: "deepseek",
+            base_url: "https://api.deepseek.com",
+            model: "deepseek-chat",
+            has_token: true,
+            default: true,
+            reasoning_effort: "low",
+          };
+          return Promise.resolve(json({ provider: record, default_provider_id: "p1" }));
+        }
+        return Promise.resolve(json({ providers: [], default_provider_id: null }));
+      }),
+    );
+    return { posted };
+  }
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    useAppStore.setState({
+      providers: [],
+      effortCatalog: null,
+      modelSwitch: null,
+      modelError: null,
+      modelNotice: null,
+      settingsOpen: false,
+    });
+  });
+
+  it("推理等级一行列出该模型的档位，选中后立刻提交强度", async () => {
+    const api = stubMenuApi();
+    withProvider("deepseek", "deepseek-chat", "https://api.deepseek.com");
+
+    render(<Composer />);
+    fireEvent.click(await screen.findByTestId("model-select"));
+
+    const effort = await screen.findByTestId("model-effort");
+    expect(effort).toHaveTextContent("推理等级");
+    // 目录里 deepseek 的默认档是 high：当前选择取的是记录上的生效值。
+    expect(effort).toHaveAttribute("data-effort", "high");
+
+    fireEvent.click(effort);
+    const levels = screen.getAllByTestId("model-effort-option");
+    expect(levels.map((item) => item.getAttribute("data-level"))).toEqual([
+      "off",
+      "low",
+      "high",
+      "max",
+    ]);
+    fireEvent.click(levels[1]!);
+
+    await waitFor(() => expect(api.posted).toHaveLength(1));
+    expect(JSON.parse(api.posted[0]!)).toEqual({ reasoning_effort: "low" });
+    await waitFor(() =>
+      expect(useAppStore.getState().modelSwitch?.selection.reasoning_effort).toBe("low"),
+    );
+  });
+
+  it("菜单底部是进入模型设置的按钮，不再是一句说明文字", async () => {
+    stubMenuApi();
+    withProvider("deepseek", "deepseek-chat", "https://api.deepseek.com");
+
+    render(<Composer />);
+    fireEvent.click(await screen.findByTestId("model-select"));
+
+    const entry = await screen.findByTestId("model-settings");
+    expect(entry).toHaveTextContent("进入模型设置");
+    fireEvent.click(entry);
+
+    expect(useAppStore.getState().settingsOpen).toBe(true);
+    expect(screen.queryByTestId("model-menu")).toBeNull();
   });
 });

@@ -30,7 +30,9 @@ from mini_harness.tools.write_deny import (
     LinuxBwrapWriteDeny,
     MacSeatbeltWriteDeny,
     UnavailableWriteDeny,
+    macos_seatbelt_profile,
     sbpl_quote,
+    writable_roots,
     write_deny_provider_for,
 )
 from tool_harness import dispatch_call, run_fixture_session
@@ -44,7 +46,11 @@ OUTSIDE_BASE = Path("/private/var/tmp") if MACOS else Path("/var/tmp")
 
 @dataclass
 class _SpyProvider:
-    """记录 confine 的调用；返回的 argv 仍是能真跑的那条 shell。"""
+    """记录 confine 的调用；返回的 argv 是能真跑的那条解释器命令。
+
+    argv 必须平台中性：Windows 上没有 `/bin/sh`，所以用当前解释器执行同一段 Python 片段
+    （`test_workspace_write_with_the_switch_wraps_the_command` 传的就是片段而不是 shell 命令）。
+    """
 
     calls: list[tuple[str, Path]] | None = None
 
@@ -57,7 +63,7 @@ class _SpyProvider:
     def confine(self, command: str, workspace: Path) -> ConfinedCommand:
         assert self.calls is not None
         self.calls.append((command, workspace))
-        return ConfinedCommand(argv=["/bin/sh", "-c", command])
+        return ConfinedCommand(argv=[sys.executable, "-c", command])
 
 
 class _RaisingProvider:
@@ -87,17 +93,21 @@ def _run(
     )
 
 
+# spy 的 argv 固定是 POSIX 的 `/bin/sh -c`；Windows 上没有这个可执行文件（WinError 2）。
+# 这条判的是 `PosixCommandRunner` 走不走包装，平台专属跳过；win32 的 runner 另有自己的判据。
+@pytest.mark.skipif(sys.platform == "win32", reason="PosixCommandRunner 起的是 /bin/sh")
 def test_workspace_write_with_the_switch_wraps_the_command(tmp_path: Path) -> None:
     spy = _SpyProvider()
+    command = "print('hi')"
     result = _run(
         PosixCommandRunner(write_deny=spy),
-        "echo hi",
+        command,
         tmp_path,
         sandbox="workspace-write",
         os_write_deny=True,
     )
 
-    assert spy.calls == [("echo hi", tmp_path)]
+    assert spy.calls == [(command, tmp_path)]
     assert result.exit_code == 0
     assert "hi" in result.output
 
@@ -248,16 +258,33 @@ def test_sbpl_quote_escapes_backslash_and_quote() -> None:
     assert sbpl_quote('a"b\\c') == 'a\\"b\\\\c'
 
 
-def test_seatbelt_profile_lists_exactly_the_writable_roots(tmp_path: Path) -> None:
-    provider = MacSeatbeltWriteDeny()
-    confined = provider.confine("true", tmp_path)
+def test_seatbelt_profile_lists_exactly_the_writable_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # profile 文本由纯函数生成，不查 `sandbox-exec`、不起进程：文本判据在任何平台都能跑。
+    profile = macos_seatbelt_profile(tmp_path)
+    # argv 组装面把 `which` 钉成固定路径；真正调 `sandbox-exec` 由下面两条 macOS 实跑用例覆盖。
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/sandbox-exec")
+    confined = MacSeatbeltWriteDeny().confine("true", tmp_path)
 
-    assert Path(confined.argv[0]).name == "sandbox-exec"
-    assert confined.argv[1] == "-p"
-    profile = confined.argv[2]
-    roots = [os.path.realpath(tmp_path), os.path.realpath(tempfile.gettempdir())]
-    for root in roots:
+    assert confined.argv[:2] == ["/usr/bin/sandbox-exec", "-p"]
+    assert confined.argv[2] == profile
+    # 三个根全部钉住：工作区、系统临时目录、`/tmp` 的真实路径（macOS 上是 /private/tmp）。
+    # 期望值按「每个候选先 realpath、再按出现顺序去重」独立重算，不直接把 writable_roots 抄一遍：
+    # 只钉前两个根时，「漏了 /tmp」这种改法仍然绿，而那时 shell 写 /tmp 会被 deny。
+    expected: list[str] = []
+    for candidate in (tmp_path, Path(tempfile.gettempdir()), Path("/tmp")):
+        resolved = os.path.realpath(candidate)
+        if resolved not in expected:
+            expected.append(resolved)
+    assert writable_roots(tmp_path) == expected
+    for root in expected:
         assert f'(subpath "{sbpl_quote(root)}")' in profile
+    # 边界：`OUTSIDE_BASE`（macOS 上是 /private/var/tmp）不是、也不能被当成可写根——
+    # 它一旦进 profile，「工作区之外被拒」的那几条用例就变成假绿。
+    outside = os.path.realpath(OUTSIDE_BASE)
+    assert outside not in expected
+    assert f'(subpath "{sbpl_quote(outside)}")' not in profile
     assert '(literal "/dev/null")' in profile
     assert "(deny file-write*)" in profile
     assert confined.argv[-3:] == ["/bin/sh", "-c", "true"]

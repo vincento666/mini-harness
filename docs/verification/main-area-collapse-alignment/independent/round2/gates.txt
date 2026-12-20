@@ -1,0 +1,10 @@
+== tsc ==
+== vitest ==
+[2m Test Files [22m [1m[32m91 passed[39m[22m[90m (91)[39m
+[2m      Tests [22m [1m[32m737 passed[39m[22m[90m (737)[39m
+== collapse-rows ==
+Running 4 tests using 1 worker
+  4 passed (17.7s)
+== full playwright ==
+  5 skipped
+  87 passed (3.6m)

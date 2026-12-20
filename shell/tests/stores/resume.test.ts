@@ -8,6 +8,8 @@ const spies = vi.hoisted(() => ({
   connectLiveSession: vi.fn(),
   replayHistory: vi.fn(),
   requestResume: vi.fn(),
+  requestSendMessage: vi.fn(),
+  listSessions: vi.fn(),
 }));
 
 vi.mock("../../src/runtime/controller", async (importOriginal) => {
@@ -39,6 +41,8 @@ function entry(
 
 beforeEach(() => {
   spies.requestResume.mockReset();
+  spies.requestSendMessage.mockReset();
+  spies.listSessions.mockReset().mockResolvedValue([]);
   spies.loadSnapshot.mockReset().mockResolvedValue(null);
   spies.connectLiveSession.mockReset().mockResolvedValue(undefined);
   useAppStore.setState({
@@ -299,5 +303,54 @@ describe("打开已结束会话", () => {
     );
     expect(spies.requestResume).toHaveBeenCalledTimes(1);
     expect(spies.replayHistory).not.toHaveBeenCalled();
+  });
+});
+
+describe("已结束会话发送续接", () => {
+  beforeEach(() => {
+    spies.requestSendMessage
+      .mockReset()
+      .mockResolvedValue({ turn_id: "t1", cursor: 4, queued: false });
+    spies.requestResume.mockReset();
+    spies.replayHistory.mockReset().mockResolvedValue(undefined);
+    useAppStore.setState({
+      currentSessionId: ID,
+      sessions: [entry("ended")],
+      resuming: false,
+      resumeError: null,
+      composerError: null,
+    });
+  });
+
+  it("发送前先续接，成功后再落消息", async () => {
+    spies.requestResume.mockResolvedValue(entry("idle"));
+
+    expect(await useAppStore.getState().sendMessage("继续")).toBe("sent");
+    expect(spies.requestResume).toHaveBeenCalledTimes(1);
+    expect(spies.requestSendMessage).toHaveBeenCalledTimes(1);
+    expect(spies.requestSendMessage).toHaveBeenCalledWith(ID, "继续", []);
+    expect(useAppStore.getState().resumeError).toBeNull();
+  });
+
+  it("续接失败不发消息，原因留在恢复横幅", async () => {
+    spies.requestResume.mockRejectedValue(
+      new ApiError(400, "INVALID_ARGUMENT", "缺少密钥"),
+    );
+
+    expect(await useAppStore.getState().sendMessage("继续")).toBe("error");
+    expect(spies.requestSendMessage).not.toHaveBeenCalled();
+    expect(useAppStore.getState().resumeError).toBe("INVALID_ARGUMENT: 缺少密钥");
+  });
+
+  it("条目状态过期（宿主回 SESSION_NOT_FOUND）时续接后重试一次", async () => {
+    useAppStore.setState({ sessions: [entry("idle")] });
+    spies.requestResume.mockResolvedValue(entry("idle"));
+    spies.requestSendMessage
+      .mockRejectedValueOnce(new ApiError(404, "SESSION_NOT_FOUND", "没有会话"))
+      .mockResolvedValueOnce({ turn_id: "t1", cursor: 9, queued: false });
+
+    expect(await useAppStore.getState().sendMessage("继续")).toBe("sent");
+    expect(spies.requestSendMessage).toHaveBeenCalledTimes(2);
+    expect(spies.requestResume).toHaveBeenCalledTimes(1);
   });
 });

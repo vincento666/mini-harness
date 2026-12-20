@@ -46,6 +46,8 @@ export interface ModelSelection {
   window: number | null;
   reserve: number | null;
   fixture: string | null;
+  /** 该轮实际生效的思考强度；旧日志没有这个键时是 null（按未知处理，不猜）。 */
+  reasoning_effort: string | null;
 }
 
 /**
@@ -68,6 +70,7 @@ export function currentSelection(records: readonly EventRecord[]): ModelSelectio
       window: whole(record.payload.window),
       reserve: whole(record.payload.reserve),
       fixture: text(record.payload.fixture),
+      reasoning_effort: text(record.payload.reasoning_effort),
     };
   }
   const start = records.find((item) => item.type === "session/start") ?? null;
@@ -82,6 +85,7 @@ export function currentSelection(records: readonly EventRecord[]): ModelSelectio
     window: whole(payload.window),
     reserve: whole(payload.reserve),
     fixture: null,
+    reasoning_effort: text(payload.reasoning_effort),
   };
 }
 
@@ -96,9 +100,10 @@ export function selectionLabel(selection: ModelSelection | null): string | null 
 /**
  * 侧栏与会话头共用的状态分类。
  * ended 最高；待决审批/问答压过运行中；其余按宿主 status。
+ * `ended` 是宿主事实，但产品上始终可继续，所以文案不写终态措辞。
  */
 export function sessionBadge(status: string, phase: PhaseView | null): SessionBadge {
-  if (status === "ended") return { tone: "ended", label: "已结束", detail: null };
+  if (status === "ended") return { tone: "ended", label: "可继续", detail: null };
   if (phase?.phase === "approval") {
     return { tone: "pending", label: "等待审批", detail: phase.detail };
   }

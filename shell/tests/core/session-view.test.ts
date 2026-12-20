@@ -54,7 +54,7 @@ describe("sessionBadge", () => {
   it("已结束优先于任何待决相位", () => {
     expect(sessionBadge("ended", phase("approval", "write /tmp/a.txt"))).toEqual({
       tone: "ended",
-      label: "已结束",
+      label: "可继续",
       detail: null,
     });
   });
@@ -162,6 +162,8 @@ describe("currentSelection", () => {
       window: 32000,
       reserve: 2048,
       fixture: null,
+      // 旧日志没有强度字段：读成 null（未知），不猜一个默认档。
+      reasoning_effort: null,
     });
   });
 
@@ -170,7 +172,7 @@ describe("currentSelection", () => {
       record("session/start", 0, { ...selection, sandbox: "workspace-write" }),
       record("model/request", 1, { step_id: "t1", tools: [] }),
     ];
-    expect(currentSelection(records)).toEqual({ ...selection, fixture: null });
+    expect(currentSelection(records)).toEqual({ ...selection, fixture: null, reasoning_effort: null });
   });
 
   it("两者都没有时返回 null", () => {
