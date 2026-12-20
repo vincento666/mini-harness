@@ -1,6 +1,6 @@
 # credentials-provider：proposal
 
-> 基线 `exp/agent-team-0.1.5@edba530`（`edba530b5b6b0c3eacb03fe1c286aec8949b8ded`）。本 change 只落 OpenSpec 文档，不动 `src/`、`tests/`、`shell/`。**人裁（2026-12-20）已定方向**：照 DSH 的 credentials provider 做受管凭据文件；keychain 只作可选兄弟；解析顺序为继承 env（最高）> 受管文件 > `.env`；`build_provider` 每次调用重新解析。**该顺序与 DSH 相反**（DSH 是受管文件 > 继承 env），代价见 §已知代价。
+> 基线 `exp/agent-team-0.1.5@edba530`（`edba530b5b6b0c3eacb03fe1c286aec8949b8ded`）。本 change 只落 OpenSpec 文档，不动 `src/`、`tests/`、`shell/`。**人裁（2026-12-20）已定方向**：照 DSH 的 credentials provider 做受管凭据文件；keychain 只作可选兄弟；解析顺序为继承 env（只读，最高）> 受管文件 > `.env`；`build_provider` 每次调用重新解析。该顺序与 dsh 一手证据一致（2026-12-20 按一手证据纠正此前「与 DSH 相反」的误读）；同名 env 存在时受管文件里的键不生效，代价见 §已知代价。
 
 ## 术语
 
@@ -44,13 +44,13 @@
 来源：`@deepseek-ai/dsh-credentials-local@0.3.0-rc.4` 的 `README.zh.md` 与 `lib/index.js`（`npm pack` 取得），以及 `@deepseek-ai/dsh-atomic-write@latest` 的 `README.zh.md`。
 
 - **aligned**：`$DSH_HOME/.credentials.yaml`；`version: 1` + `refs`（键就是环境变量名）；POSIX 0600 且拒绝 group/other 可读，Windows 跳过 mode 检查；同目录临时文件 + 原子替换；跨进程写锁；空值等于不存在（写入空串被拒）；诊断只带错误码与位置，绝不引用值；未知顶层键保留但不解析；同 UID 的工具进程能读该文件。
-- **simplified（人裁）**：优先级与 DSH 相反——mini 的继承 env 最高，DSH 的受管文件最高。代价：在环境里 export 了同名变量时，壳里保存的新 key 不会生效，必须 unset 或重启。记 ADR。
+- **aligned**：优先级同 DSH 的一手实现——继承 env（只读）最高 > 受管文件 > `.env`（2026-12-20 按一手证据纠正此前误读，原稿曾写成「与 DSH 相反」）。代价在 mini 与 DSH 同形：在环境里 export 了同名变量时，壳里保存的新 key 不生效，必须 unset 或重启。记 ADR。
 - **simplified**：不做 watcher/热重载，改为每次 `build_provider` 检查 mtime/size 后按需重读；不做注释保形的行级补丁（整份重渲染）；不做 `records`/`grant`/`describe`/掩码预览；只读 `$MINIHNS_HOME/.env`，不读项目根 `.env`；YAML 只支持本文件需要的扁平子集。
 - **deferred**：OS keychain 真实后端（DSH README 自己把它列为延后项）；`records` 与 OAuth grant。
 
 ## 已知代价与人裁记录
 
-- **优先级反转（人裁 2026-12-20）**：选「继承 env 最高」是为了 CI/容器注入的密钥始终压过磁盘；代价是壳保存后若环境同名变量仍在，用户会看到「保存了却不生效」。错误信息必须点名是 env 赢了。
+- **同名 env 压过受管文件（人裁 2026-12-20，同日按 dsh 一手证据纠正此前顺序误读）**：继承 env 最高，好处是 CI/容器注入的密钥始终压过磁盘；代价是壳保存后若环境同名变量仍在，用户会看到「保存了却不生效」。错误信息必须点名是 env 赢了。
 - **迁移是单向的**：迁移完成后旧二进制读不到 token；回滚窗口与 `providers.json.bak` 的生命周期见 design §10 / F1。
 - **文件不是 agent 边界**：bash 工具同 UID 可读；本 change 只保证不打印、不落日志、不回显。
 - **待人裁**：F1 迁移/回滚、F2 自定义 provider 的键名、F4 是否让运行中会话立即失效、F5 keychain 是否本 change 落地、F6 YAML 子集 vs 新增 PyYAML。

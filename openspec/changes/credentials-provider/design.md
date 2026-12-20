@@ -44,6 +44,8 @@ refs:
 2. 受管文件 `refs[api_key_env]`（可写；keychain 可用时它是同一层的后端）。
 3. 密钥文件：`api_key_file` 显式路径，否则 `$MINIHNS_HOME/.env`（只读，最低）。
 
+这个顺序与 dsh 一手证据一致（2026-12-20 纠正此前「与 DSH 相反」的误读），所以第 1 层命中时第 2、3 层都不参与。
+
 - 继承 env 的值为空串：视为「没有」，继续查第 2 层。目的是让 `export KEY=` 能主动让位给磁盘，而不是把空串发给端点。
 - 受管文件存在但读不出、不是合法文档、POSIX 上 group/other 可读：`CREDENTIALS_UNAVAILABLE`。若第 1 层已经命中，不读文件，也不因文件坏了而失败（env 是最高层）。
 - 显式 `--api-key-file` 不存在/不可读/坏格式：`CREDENTIALS_UNAVAILABLE`。默认 `$MINIHNS_HOME/.env` 不存在：正常，继续报「没有密钥」。
