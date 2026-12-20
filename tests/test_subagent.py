@@ -25,7 +25,9 @@ from mini_harness.loop import ENTRY_RUN, RunOutcome, SessionEnv, run_session_env
 from mini_harness.memory import MemoryDocument
 from mini_harness.provider import FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
+from mini_harness.session.assembly import AssemblyRequest
 from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH
+from mini_harness.session.host import HostState, child_finished, register_child_started
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.fences import ApprovalDecision
@@ -419,6 +421,33 @@ async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Pa
     assert started["depth"] == 1
     assert started["sandbox"] == "workspace-write"
     assert started["capabilities"] == frozenset()
+
+
+def test_the_finished_entry_keeps_the_spawn_title(tmp_path: Path) -> None:
+    """seam ⑦：收尾登记的标题取自 spawn 入参，MUST NOT 从子日志重算（C-03）。
+
+    子日志里另写一份提示与首条人类消息，派生会得到别的标题；收尾后仍必须是
+    派发那一刻定下的标题，且 `parent_tool_call_id` 一并保留。
+    """
+    log, env = build_session_env(tmp_path, "s-child", FixtureProvider(entries=[]))
+    env = replace(
+        env,
+        settings=replace(
+            env.settings, parent_session_id="s-parent", parent_tool_call_id="c1", depth=1
+        ),
+    )
+    state = HostState(defaults=AssemblyRequest(workspace=str(tmp_path), session_dir=str(tmp_path)))
+    register_child_started(state, env, "c1", "spawn 传的任务", asyncio.Event())
+    log.append("session/start", {"prompt": "日志里另写的提示", "entry": "subagent"})
+    log.append("user/message", {"content": "日志里另写的任务"})
+
+    child_finished(state, env)
+
+    entry = state.index["s-child"]
+    assert entry["title"] == "spawn 传的任务"
+    assert entry["parent_tool_call_id"] == "c1"
+    assert entry["parent_session_id"] == "s-parent"
+    assert "s-child" not in state.children
 
 
 async def test_a_raising_child_started_callback_does_not_block_spawn(tmp_path: Path) -> None:

@@ -326,9 +326,9 @@ def register_child_started(
 ) -> None:
     """子会话派发成功即登记（M12 design D7 的起点）：不要求它先写出 `session/start`。
 
-    条目只在进程内存里：不落盘、不追加事件、不改协议。标题与收尾登记同一条
-    `derive_title` 口径，来源是委派任务正文（那时子日志还是空的）。取消句柄与条目
-    同一次写入：读面看见它的那一刻，取消面就能命中它（C-02）。
+    条目只在进程内存里：不落盘、不追加事件、不改协议。标题在这里**一次定下**，来源
+    是委派任务正文（spawn 入参；那时子日志还是空的），收尾登记沿用它、不再重算
+    （C-03）。取消句柄与条目同一次写入：读面看见它的那一刻，取消面就能命中它（C-02）。
     """
     session_id = env.log.session_id
     state.children[session_id] = ChildEntry(
@@ -361,8 +361,12 @@ def drop_child(state: HostState, session_id: str) -> None:
     state.children.pop(session_id, None)
 
 
-def register_child_session(state: HostState, env: SessionEnv) -> None:
+def register_child_session(state: HostState, env: SessionEnv, *, title: str | None = None) -> None:
     """子会话收尾时登记进列表（M12 design D7）：它已经结束，只读，单独一条日志。
+
+    `title` 是派发时刻由 spawn 入参定下的标题（C-03）：给了就用它，MUST NOT 从日志
+    重算——同一条子会话收尾前后的标题必须逐字相同。只有拿不到活条目时（派发期登记
+    抛异常被吞）才回落到日志派生。
 
     父 SSE 流不转发子流：这里只登记列表条目，不订阅事件、也不进父会话的队列。
     读不出日志就登记不了——那也不该把父轮拖垮（调用方吞掉异常）。
@@ -370,9 +374,13 @@ def register_child_session(state: HostState, env: SessionEnv) -> None:
     records = read_events(env.log.path)
     if isinstance(records, LogReadFailure) or not records:
         return
+    # 正常路径不重算标题：只有拿不到活条目时才走日志派生。
+    resolved = (
+        title if title is not None else _title_from_records(records, session_id=env.log.session_id)
+    )
     state.index[env.log.session_id] = _session_entry(
         session_id=env.log.session_id,
-        title=_title_from_records(records, session_id=env.log.session_id),
+        title=resolved,
         status=SESSION_ENDED,
         workspace=str(env.settings.workspace.resolve()),
         created_at=records[0].ts,
@@ -385,13 +393,15 @@ def register_child_session(state: HostState, env: SessionEnv) -> None:
 
 
 def child_finished(state: HostState, env: SessionEnv) -> None:
-    """子会话收尾：先摘活条目，再由既有路径写索引（`ended`）；顺序不能反。
+    """子会话收尾：先取活条目的标题、摘活条目，再由既有路径写索引（`ended`）；顺序不能反。
 
-    索引登记读日志失败时（`register_child_session` 提前返回）活条目也必须已经消失，
-    所以移除不放在登记成功之后。
+    标题在这里交接（C-03）：活条目是派发时刻 spawn 入参的派生结果，收尾登记沿用它，
+    不再从日志重算。索引登记读日志失败时（`register_child_session` 提前返回）活条目
+    也必须已经消失，所以移除不放在登记成功之后。
     """
+    entry = state.children.get(env.log.session_id)
     drop_child(state, env.log.session_id)
-    register_child_session(state, env)
+    register_child_session(state, env, title=None if entry is None else entry.title)
 
 
 @dataclass(frozen=True)
