@@ -22,12 +22,16 @@ import httpx
 import pytest
 
 from cli_blackbox import _cli_process
+from mini_harness.cli.host import _bind_provider
 from mini_harness.cli.provider_store import (
+    TOKEN_ENV_NAME,
     ProviderRecord,
     ProviderStore,
     api_key_env_for,
+    migrate,
     static_models,
 )
+from mini_harness.credentials import Credentials
 from test_cli_host import (
     HOST_TOKEN,
     _free_port,
@@ -239,9 +243,9 @@ def test_preset_static_list_is_the_preset_models() -> None:
 
 def test_broken_store_reads_as_empty(tmp_path: Path) -> None:
     store = ProviderStore(tmp_path)
-    assert store.load() == ((), None)
+    assert store.load() == ((), None, 2)
     store.path.write_text("{not json", encoding="utf-8")
-    assert store.load() == ((), None)
+    assert store.load() == ((), None, 2)
 
 
 def test_set_default_model(client: httpx.Client, stub_models: str) -> None:
@@ -352,6 +356,59 @@ def test_the_store_keeps_keys_and_references(client: httpx.Client, host: SimpleN
     assert "DEEPSEEK_API_KEY" not in managed.read_text(encoding="utf-8")
 
 
+def _v1(base_url: str) -> dict[str, object]:
+    record = {
+        "id": "p1",
+        "mode": "custom",
+        "preset": "",
+        "provider": "openai",
+        "base_url": base_url,
+    }
+    record |= {"model": "m1", "proxy": "", "token": SECRET}
+    return {"version": 1, "default_id": "p1", "providers": [record]}
+
+
+def _credentials(home: Path) -> Credentials:
+    return Credentials(environ={"MINIHNS_HOME": str(home)})
+
+
+def test_a_v1_store_migrates_to_v2_with_a_backup(tmp_path: Path) -> None:
+    store = ProviderStore(tmp_path)
+    store.path.write_text(json.dumps(_v1("http://127.0.0.1:9/v1")), encoding="utf-8")
+
+    assert migrate(store, _credentials(tmp_path / "home")) is None
+
+    stored = json.loads(store.path.read_text(encoding="utf-8"))
+    assert stored["version"] == 2
+    assert stored["providers"][0]["api_key_env"] == "MINIHNS_PROVIDER_P1_API_KEY"
+    assert SECRET not in store.path.read_text(encoding="utf-8")
+    managed = tmp_path / "home" / MANAGED
+    assert f'MINIHNS_PROVIDER_P1_API_KEY: "{SECRET}"' in managed.read_text(encoding="utf-8")
+    # F1 的回滚窗口：迁移写出 v1 的整份副本，两者都 0600。
+    assert json.loads(store.backup_path.read_text(encoding="utf-8"))["version"] == 1
+    if os.name == "posix":
+        assert stat.S_IMODE(managed.stat().st_mode) == 0o600
+        assert stat.S_IMODE(store.backup_path.stat().st_mode) == 0o600
+
+
+def test_a_failed_migration_keeps_v1_and_the_legacy_binding(tmp_path: Path) -> None:
+    store = ProviderStore(tmp_path)
+    store.path.write_text(json.dumps(_v1("http://127.0.0.1:9/v1")), encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / MANAGED).write_text("version: 9\n", encoding="utf-8")
+    (home / MANAGED).chmod(0o600)
+
+    detail = migrate(store, _credentials(home))
+
+    assert detail is not None and SECRET not in detail
+    assert json.loads(store.path.read_text(encoding="utf-8"))["version"] == 1
+    assert not store.backup_path.exists()
+    # 本次启动仍按旧口径服务：把遗留 token 注入进程内环境变量。
+    bound = _bind_provider({"provider_id": "p1"}, store, {})
+    assert isinstance(bound, tuple) and bound[1][TOKEN_ENV_NAME] == SECRET
+
+
 @contextmanager
 def _isolated(root: Path, extra_env: dict[str, str] | None = None) -> Iterator[SimpleNamespace]:
     """独立宿主进程：自己的 config 与 `MINIHNS_HOME`，能预置 v2 库、坏凭据与锁。"""
@@ -385,6 +442,21 @@ def _session(client: httpx.Client, provider_id: str, root: Path) -> httpx.Respon
         sandbox="workspace-write",
         approval="ask",
     )
+
+
+def test_a_v2_start_drops_the_backup_and_serves(tmp_path: Path, stub_models: str) -> None:
+    """F1：迁移那次启动保留 `.bak`；下一次以 v2 成功启动即删，记录能直接建会话。"""
+    (tmp_path / "config").mkdir()
+    store = ProviderStore(tmp_path / "config")
+    store.path.write_text(json.dumps(_v1(stub_models)), encoding="utf-8")
+    assert migrate(store, _credentials(tmp_path / "home")) is None
+    assert store.backup_path.exists()
+
+    with _isolated(tmp_path) as host:
+        assert not store.backup_path.exists()
+        listed = host.client.get("/providers", headers=_headers()).json()
+        assert listed["providers"][0]["has_token"] is True
+        assert _session(host.client, "p1", host.root).status_code == 201
 
 
 def test_credentials_failures_are_500_and_keep_records(tmp_path: Path) -> None:
