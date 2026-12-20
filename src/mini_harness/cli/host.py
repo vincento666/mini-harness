@@ -35,12 +35,14 @@ from mini_harness.cli.host_trust import (
 )
 from mini_harness.cli.provider_store import (
     LOCAL_TOKEN_PLACEHOLDER,
+    STORE_VERSION,
     TOKEN_ENV_NAME,
     ProviderRecord,
     ProviderStore,
     build_record,
     find,
     has_token,
+    migrate,
     remove_record,
     replace_record,
     static_models,
@@ -392,6 +394,7 @@ class HostServer:
         # provider 凭据只在这里落地：`providers.json` 只留键名，值在 0600 凭据文件。
         self._providers = ProviderStore.for_environ(os.environ)
         self._credentials = Credentials(environ=os.environ)
+        self._migrate_providers()
         self._active_streams = 0
         self._session_streams: dict[str, int] = {}
         self._application = web.Application(
@@ -437,6 +440,20 @@ class HostServer:
             router.add_get("/favicon.svg", self._static_file)
             router.add_get("/manifest.webmanifest", self._static_file)
         self._runner: web.AppRunner | None = None
+
+    def _migrate_providers(self) -> None:
+        """v1 → v2 在启动期做一次；失败只告警（不含值），本次启动继续用旧 token（design §6）。"""
+        detail = migrate(self._providers, self._credentials)
+        if detail is not None:
+            sys.stderr.write(f"providers.json 未迁移：{detail}；本次启动继续用旧 token\n")
+
+    def confirm_startup(self) -> None:
+        """v2 首次成功启动后删 `.bak`（F1）：绑定成功即回滚窗口结束。"""
+        _, _, version = self._providers.load()
+        if version < STORE_VERSION:
+            return
+        with contextlib.suppress(OSError):
+            self._providers.backup_path.unlink()
 
     def _authorized(self, request: web.Request) -> bool:
         header = request.headers.get("Authorization", "")
@@ -694,7 +711,7 @@ class HostServer:
         )
 
     async def _list_providers(self, request: web.Request) -> web.Response:
-        records, default_id = self._providers.load()
+        records, default_id, _ = self._providers.load()
         return web.json_response(
             {
                 "providers": [
@@ -713,7 +730,7 @@ class HostServer:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
-        records, default_id = self._providers.load()
+        records, default_id, _ = self._providers.load()
         built = build_record(body, records)
         if isinstance(built, Failure):
             return _failure_response(built)
@@ -739,7 +756,7 @@ class HostServer:
     async def _delete_provider(self, request: web.Request) -> web.Response:
         """删记录与凭据；同一 `api_key_env` 仍被别的记录引用时不删凭据。"""
         provider_id = request.match_info["provider_id"]
-        records, default_id = self._providers.load()
+        records, default_id, _ = self._providers.load()
         record = find(records, provider_id)
         if record is None:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
@@ -756,7 +773,7 @@ class HostServer:
     async def _provider_models(self, request: web.Request) -> web.Response:
         """用宿主侧解析到的密钥拉 `/models`；拉不到回落静态列表（200，不阻断保存）。"""
         provider_id = request.match_info["provider_id"]
-        records, default_id = self._providers.load()
+        records, default_id, _ = self._providers.load()
         record = find(records, provider_id)
         if record is None:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
@@ -803,7 +820,7 @@ class HostServer:
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         if not isinstance(body, dict):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
-        records, _ = self._providers.load()
+        records, _, _ = self._providers.load()
         record = find(records, provider_id)
         if record is None:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
@@ -1285,7 +1302,7 @@ def _bind_provider(
             f"provider_id 与 {' / '.join(conflicts)} 互斥：端点只从 provider 记录读",
             EXIT_INVALID_ARGUMENT,
         )
-    records, _ = store.load()
+    records, _, _ = store.load()
     record = find(records, provider_id)
     if record is None:
         return Failure("INVALID_ARGUMENT", f"没有 provider {provider_id}", EXIT_INVALID_ARGUMENT)
@@ -1425,6 +1442,7 @@ async def _serve_loop(
         )
     scheme = "https" if ssl_context is not None else "http"
     sys.stderr.write(f"host 监听 {scheme}://{server.host}:{server.port}\n")
+    server.confirm_startup()
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     previous = _install_stop_handlers(stop, loop)
