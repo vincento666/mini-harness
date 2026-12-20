@@ -179,10 +179,11 @@ export default function Composer() {
   const sessionEntry = sessions.find((session) => session.session_id === currentSessionId);
   const status = sessionEntry?.status;
   const running = status === "running";
-  const ended = status === "ended";
   const childReadOnly = (sessionEntry?.depth ?? 0) > 0;
-  const readonly = ended || childReadOnly;
-  const readonlyReason = childReadOnly ? "子代理会话（只读查看）" : "会话已结束";
+  // 「已结束」不再是产品闸门：顶层会话输入始终可用，发送时由 store 先续接再落消息。
+  // 子代理子会话是只读视图（没有可写入的会话面），仍按 depth 只读。
+  const readonly = childReadOnly;
+  const readonlyReason = "子代理会话（只读查看）";
 
   // 当前选择来自 durable 记录；已受理未落地的那一条盖在上面，并标注「待下一轮生效」。
   const appliedSelection = currentSelection(projection.records);
@@ -875,13 +876,9 @@ export default function Composer() {
                 ? "回放中"
                 : childReadOnly
                   ? "子代理会话（只读查看）"
-                  : ended
-                    ? resuming
-                      ? "正在恢复会话…"
-                      : "会话已结束"
-                    : pending !== null
-                      ? "审批完成后可继续输入（草稿已保留）"
-                      : "输入消息，Enter 发送，Shift + Enter 换行，/ 唤起命令"
+                  : pending !== null
+                    ? "审批完成后可继续输入（草稿已保留）"
+                    : "输入消息，Enter 发送，Shift + Enter 换行，/ 唤起命令"
             }
           />
         </div>

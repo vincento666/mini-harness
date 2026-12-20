@@ -31,7 +31,8 @@ import TurnRoundDivider from "./TurnRoundDivider";
 function endLabel(reason: string | null, code: string | null): string {
   switch (reason) {
     case "session_ended":
-      return "会话已结束";
+      // 已结束不再是终态：连接断开后发送消息会自动续接，这里不写「会话已结束」。
+      return "连接已断开";
     case "slow_consumer":
       return "服务器因消费过慢断开";
     case "history_complete":

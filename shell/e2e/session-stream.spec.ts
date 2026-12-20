@@ -285,7 +285,7 @@ test("error/* 渲染为画布错误横幅", async ({ page, request }) => {
   await expect(page.getByTestId("error-row")).toContainText("没有回复可用");
 });
 
-test("session_ended 后显示终态且不再重连", async ({ page, request }) => {
+test("session_ended 后显示连接断开且不再重连", async ({ page, request }) => {
   const sessionId = await seed(request, "ws-ended-stream");
   const liveRequests = watchLiveRequests(page, sessionId);
 
@@ -301,7 +301,7 @@ test("session_ended 后显示终态且不再重连", async ({ page, request }) =
   await opened;
 
   await close(request, sessionId);
-  await expect(page.getByTestId("stream-end")).toContainText("会话已结束");
+  await expect(page.getByTestId("stream-end")).toContainText("连接已断开");
   expect(liveRequests).toHaveLength(1);
 
   await page.waitForTimeout(3000);

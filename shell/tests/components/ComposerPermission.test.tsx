@@ -133,7 +133,7 @@ describe("composer 权限控件", () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/permission"))).toBe(false);
   });
 
-  it("已结束会话禁用控件并给出原因", () => {
+  it("已结束会话不禁用权限控件（续接交给发送路径）", () => {
     stubFetch(() => permissionOk("workspace-write", "ask", 1));
     ready([start()]);
     useAppStore.setState((state) => ({
@@ -142,11 +142,8 @@ describe("composer 权限控件", () => {
 
     render(<Composer />);
     const control = screen.getByTestId("permission-select");
-    expect(control).toBeDisabled();
-    expect(control).toHaveAttribute(
-      "title",
-      "会话已结束：无法切换权限（权限：工作区可写）",
-    );
+    expect(control).toBeEnabled();
+    expect(control).toHaveAttribute("title", "权限：工作区可写");
   });
 
   it("切换到只读发出两条轴，并在新 turn/start 之前标待生效", async () => {

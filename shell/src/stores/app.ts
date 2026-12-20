@@ -608,6 +608,27 @@ export const useAppStore = create<AppState>((set, get) => {
 
   const storedWorkspaces = loadWorkspaces();
 
+  /**
+   * 已结束会话的写路径续接：宿主回 `SESSION_NOT_FOUND` 时先 `resume`，成功后再重试一次。
+   * 续接失败不改变输入可用性，只把 resume 的原因抛给调用方显示的横幅。
+   */
+  async function withContinuation<T>(sessionId: string, action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== "SESSION_NOT_FOUND") throw error;
+      // 子代理子会话是只读视图：resume 也不会给它写入面。
+      if ((get().sessions.find((item) => item.session_id === sessionId)?.depth ?? 0) > 0) {
+        throw error;
+      }
+      const resumed = await get().resumeSession(sessionId);
+      if (resumed !== "ok" && resumed !== "busy") {
+        throw new Error(get().resumeError ?? "会话续接失败");
+      }
+      return action();
+    }
+  }
+
   return {
   phase: "checking",
   health: null,
@@ -1180,12 +1201,19 @@ export const useAppStore = create<AppState>((set, get) => {
     // 纯附件消息合法：content 空但有附件 id 就照发。
     if (sessionId === null || (trimmed === "" && ids.length === 0)) return "no-session";
     set({ composerError: null });
-    const baselineSeq = get().projection.lastSeq;
     // 首条消息之后让宿主另发一次模型请求总结标题；已有轮次的会话不再打扰模型。
     const known = get().sessions.find((entry) => entry.session_id === sessionId);
+    // 已结束的顶层会话：发送前先续接。失败只留恢复横幅，消息不落，草稿仍在输入框。
+    if (known?.status === "ended" && (known.depth ?? 0) === 0) {
+      const resumed = await get().resumeSession(sessionId);
+      if (resumed !== "ok" && resumed !== "busy") return "error";
+    }
+    const baselineSeq = get().projection.lastSeq;
     const firstMessage = known === undefined || known.turns === 0;
     try {
-      const accepted = await requestSendMessage(sessionId, trimmed, ids);
+      const accepted = await withContinuation(sessionId, () =>
+        requestSendMessage(sessionId, trimmed, ids),
+      );
       set((state) => {
         // 纯附件消息没有正文：不造空气泡，只把视口推到最新。
         if (trimmed === "") {
@@ -1235,7 +1263,10 @@ export const useAppStore = create<AppState>((set, get) => {
 
   async uploadAttachment(sessionId, file, fallback) {
     try {
-      return { id: await requestUploadAttachment(sessionId, file, fallback) };
+      const id = await withContinuation(sessionId, () =>
+        requestUploadAttachment(sessionId, file, fallback),
+      );
+      return { id };
     } catch (error) {
       if (error instanceof UnauthorizedError) {
         clearToken();
@@ -1270,7 +1301,7 @@ export const useAppStore = create<AppState>((set, get) => {
     if (sessionId === null) return "no-session";
     set({ modelError: null, modelNotice: null });
     try {
-      const accepted = await requestSwitchModel(sessionId, body);
+      const accepted = await withContinuation(sessionId, () => requestSwitchModel(sessionId, body));
       // 旧宿主不返回 degraded：按「没有降级」处理，不拿 undefined 当对象读。
       const degraded = accepted.degraded ?? null;
       set({
@@ -1334,7 +1365,9 @@ export const useAppStore = create<AppState>((set, get) => {
     if (sessionId === null) return "no-session";
     set({ permissionError: null });
     try {
-      const accepted = await requestSwitchPermission(sessionId, body);
+      const accepted = await withContinuation(sessionId, () =>
+        requestSwitchPermission(sessionId, body),
+      );
       set({
         permissionSwitch: {
           sessionId,
@@ -1401,7 +1434,9 @@ export const useAppStore = create<AppState>((set, get) => {
     }
     set({ composerError: null });
     try {
-      const accepted = await requestCommand(sessionId, name, args);
+      const accepted = await withContinuation(sessionId, () =>
+        requestCommand(sessionId, name, args),
+      );
       if (accepted.queued === true) return "queued";
       set((state) => ({
         commandResults: [

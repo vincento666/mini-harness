@@ -172,7 +172,7 @@ describe("Composer takeover", () => {
     await waitFor(() => expect(screen.queryByTestId("approval-bar")).not.toBeInTheDocument());
   });
 
-  it("已结束会话不再有只读条与继续按钮；失败原因可重试", async () => {
+  it("已结束会话输入可用、无只读条；失败原因可重试", async () => {
     const resume = vi.fn().mockResolvedValue("busy");
     ready([]);
     useAppStore.setState({
@@ -198,13 +198,20 @@ describe("Composer takeover", () => {
     expect(screen.queryByTestId("composer-ended")).toBeNull();
     expect(screen.queryByTestId("composer-resume")).toBeNull();
     expect(screen.queryByText("会话已结束（只读）")).toBeNull();
-    expect(screen.getByTestId("composer-input")).toBeDisabled();
-    expect(screen.getByTestId("composer-input")).toHaveAttribute("placeholder", "会话已结束");
+    // 「已结束」不再是产品闸门：输入与发送都在，续接交给发送路径。
+    expect(screen.getByTestId("composer-input")).toBeEnabled();
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).placeholder).toMatch(
+      /输入消息/,
+    );
+    expect(screen.getByTestId("composer-send")).toBeVisible();
 
     act(() => {
       useAppStore.setState({ resuming: true });
     });
-    expect(screen.getByTestId("composer-input")).toHaveAttribute("placeholder", "正在恢复会话…");
+    expect(screen.getByTestId("composer-input")).toBeEnabled();
+    expect((screen.getByTestId("composer-input") as HTMLTextAreaElement).placeholder).toMatch(
+      /输入消息/,
+    );
 
     act(() => {
       useAppStore.setState({ resuming: false, resumeError: "会话仍在运行，无法恢复" });
@@ -404,7 +411,7 @@ describe("Composer takeover", () => {
     expect(screen.queryByTestId("model-pending")).not.toBeInTheDocument();
   });
 
-  it("没有模型档案时给设置提示；已结束会话禁用控件", async () => {
+  it("没有模型档案时给设置提示；已结束会话不禁用模型控件", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -434,8 +441,8 @@ describe("Composer takeover", () => {
     }));
     render(<Composer />);
     const model = screen.getByTestId("model-select");
-    expect(model).toBeDisabled();
-    expect(model).toHaveAttribute("title", "会话已结束：无法切换模型（模型：mock）");
+    expect(model).toBeEnabled();
+    expect(model).toHaveAttribute("title", "模型：mock");
   });
 
   it("子代理子会话按 depth 只读：占位与模型/权限控件禁用", () => {
