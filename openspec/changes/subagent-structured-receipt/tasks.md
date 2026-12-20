@@ -7,6 +7,7 @@
 - [x] 1.1 成功委派：`tool/result.subagent` 恰为八键、`receipt == 1`、`child_session_id` 等于子日志 `session_id`、`stop_reason == "completed"`、`turns` / `steps` 与子日志条数相等（判据钉值，不钉「键存在」）；先红 → 转绿
 - [ ] 1.2 失败路径逐条：provider 报错 / 围栏拒绝，`status` 与既有结果词一致、`stop_reason` 非空、`failure_code` 按路径给出（异常族用不显眼的成员，不用 `ERROR`）；先红 → 转绿
   - 2026-12-20 人裁 A：**取消已从回执判据里去掉**（父的取消结果由 `dispatch.py` 兜底产生，没有回执落点；不为回执动 `dispatch.py` 与回合主循环），spec 已写明「取消的父结果不带回执」。provider / 围栏两条判据已落且有「去掉 `stop_reason` 即红」的实测；**勾选等 4.1 真实端点有 key 时一起补**。
+  - 2026-12-20 第二轮真实端点：围栏那条已实测（`denied_by_approval` / `FENCE_DENIED` / `APPROVAL_UNAVAILABLE`，计数与子日志相等）；provider 报错那条仍缺（需故障注入），所以本条继续不勾，缺口与 4.1 同一条。
 - [x] 1.3 派发前失败（超深度 / 超容量 / 未知 preset）：回执存在、`child_session_id == ""`、`stop_reason is None`、计数 `-1`；先红 → 转绿
 - [x] 1.4 子日志坏掉：委派仍按原词表返回、计数 `-1`、不抛（判据用「坏日志」夹具，前后各取一次 `tool/result`）；先红 → 转绿
 
@@ -24,8 +25,9 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 真实端点验收（`docs/verification/subagent-structured-receipt-real-endpoint.md`）：接真实端点跑一次「父派子、子会话成功 + 一次失败」两条回执；mock 全绿不算完成（缺 key 时记 BLOCKED）
-  - 2026-12-20：**BLOCKED（本沙箱无 provider 密钥）**，记 **Known Issue**，不阻断 exp；场次表 R1–R3 已写进文档，拿到 key 后跑完才勾，1.2 的勾选与它一起补。
+- [x] 4.1 真实端点验收（`docs/verification/subagent-structured-receipt-real-endpoint.md`）：接真实端点跑一次「父派子、子会话成功 + 一次失败」两条回执；mock 全绿不算完成（缺 key 时记 BLOCKED）
+  - 2026-12-20（首轮）：**BLOCKED（本沙箱无 provider 密钥）**，记 **Known Issue**，不阻断 exp；场次表 R1–R3 已写进文档，拿到 key 后跑完才勾，1.2 的勾选与它一起补。
+  - 2026-12-20（第二轮，有 key）：**部分完成**——R1 成功回执、R3 不派子代理、三条真实非成功路径（`invalid_args` / `MAX_STEPS` / `APPROVAL_UNAVAILABLE`）实测 PASS（OpenRouter `qwen/qwen4-35b-a3b`）。**缺口：`PROVIDER_ERROR` 需故障注入、未验证**（`subagent` 入参没有 model / base-url / proxy 覆盖，父级 `--proxy` 无法只作用于子会话），故 1.2 的 provider 那条仍不勾。
 - [x] 4.2 UAT 验收（`docs/verification/subagent-structured-receipt-uat.md`，独立代理跑与独立判决，非实现者；场次骨架 propose 时立）
   - 2026-12-20：独立代理执行并独立判决 **PASS**（场次 6/6、0 ISSUES）；证据提交 `8609f82`（`docs/verification/subagent-structured-receipt-uat-evidence/`）。
 - [x] 4.3 变异测试一轮（`docs/verification/subagent-structured-receipt-mutation.md`）：design §5 的七个种子逐个改坏，确认每个都被至少一条判据杀死；还原前先看 `git status`
