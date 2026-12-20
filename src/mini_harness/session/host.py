@@ -265,6 +265,10 @@ class ChildEntry:
     workspace: str
     created_at: str
     depth: int
+    # 子会话自己的取消事件：`spawn` 传给 `run_session_env(cancel=…)` 的同一个对象。
+    # 只在进程内持有，不进 `view()`（读面仍是九键）；取消的唯一真相仍是子日志里的
+    # `error/abort` 与 `session/end(ABORTED)`（C-02 design §2.1）。
+    cancel: asyncio.Event
     # 子日志写出首条记录后，`created_at` 换成与收尾登记同源的 `records[0].ts`
     # （UAT O1：它是公开排序键，running → ended 不能漂）。在此之前用登记时刻兜底。
     stamped: bool = False
@@ -306,12 +310,17 @@ class ChildEntry:
 
 
 def register_child_started(
-    state: HostState, env: SessionEnv, parent_tool_call_id: str | None, task: str
+    state: HostState,
+    env: SessionEnv,
+    parent_tool_call_id: str | None,
+    task: str,
+    cancel: asyncio.Event,
 ) -> None:
     """子会话派发成功即登记（M12 design D7 的起点）：不要求它先写出 `session/start`。
 
     条目只在进程内存里：不落盘、不追加事件、不改协议。标题与收尾登记同一条
-    `derive_title` 口径，来源是委派任务正文（那时子日志还是空的）。
+    `derive_title` 口径，来源是委派任务正文（那时子日志还是空的）。取消句柄与条目
+    同一次写入：读面看见它的那一刻，取消面就能命中它（C-02）。
     """
     session_id = env.log.session_id
     state.children[session_id] = ChildEntry(
@@ -322,7 +331,21 @@ def register_child_started(
         workspace=str(env.settings.workspace.resolve()),
         created_at=datetime.now(UTC).isoformat(),
         depth=env.settings.depth,
+        cancel=cancel,
     )
+
+
+def cancel_child(state: HostState, session_id: str) -> bool:
+    """取消一个**运行中**的子会话：命中活登记就置位并返回 True，否则 False（不写记录）。
+
+    只发信号：不等收尾、不摘条目、不碰父会话。收尾仍走子会话自己的取消路径
+    （`error/abort` → `step/end` → `turn/end` → `session/end`）。
+    """
+    entry = state.children.get(session_id)
+    if entry is None:
+        return False
+    entry.cancel.set()
+    return True
 
 
 def drop_child(state: HostState, session_id: str) -> None:
@@ -820,8 +843,8 @@ def _wire_handle(
         stream=handle.stream,
     )
     # 本会话派生的子代理：起跑即登记、收尾即摘条目并写索引（M12）；两者都不占根配额。
-    handle.env.delegation.on_child_started = lambda child_env, tool_call_id, task: (
-        register_child_started(state, child_env, tool_call_id, task)
+    handle.env.delegation.on_child_started = lambda child_env, tool_call_id, task, cancel: (
+        register_child_started(state, child_env, tool_call_id, task, cancel)
     )
     handle.env.delegation.on_child_finished = lambda child_env: child_finished(state, child_env)
     prepared.log.subscribe(handle.publish_event)

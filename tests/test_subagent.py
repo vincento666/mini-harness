@@ -125,7 +125,7 @@ async def _run_with_child_callbacks(
     tmp_path: Path,
     provider: Provider,
     *,
-    on_started: Callable[[SessionEnv, str | None, str], None] | None = None,
+    on_started: Callable[[SessionEnv, str | None, str, asyncio.Event], None] | None = None,
     on_finished: Callable[[SessionEnv], None] | None = None,
     cancel: asyncio.Event | None = None,
 ) -> tuple[EventLog, RunOutcome]:
@@ -151,7 +151,9 @@ class _CallbackLog:
     def __init__(self) -> None:
         self.events: list[tuple[str, str]] = []
 
-    def started(self, child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+    def started(
+        self, child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
         self.events.append(("started", child_env.log.session_id))
 
     def finished(self, child_env: SessionEnv) -> None:
@@ -372,7 +374,9 @@ async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Pa
     """派发成功即通知宿主：回调时子日志还是空的，父子字段与档位边界都取自子 settings。"""
     observed: list[dict[str, object]] = []
 
-    def on_started(child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+    def on_started(
+        child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
         observed.append(
             {
                 "session_id": child_env.log.session_id,
@@ -421,7 +425,9 @@ async def test_a_raising_child_started_callback_does_not_block_spawn(tmp_path: P
     """宿主登记抛异常被吞：派发照常，父轮结果与子日志都不受影响。"""
     called: list[str] = []
 
-    def on_started(child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+    def on_started(
+        child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
         called.append(child_env.log.session_id)
         raise RuntimeError("宿主登记坏了")
 
@@ -522,6 +528,105 @@ async def test_started_and_finished_pair_when_the_parent_cancels(tmp_path: Path)
     child = read_events(_child_paths(tmp_path)[0])
     end = next(record for record in child if record.type == "session/end")
     assert end.payload["stop_reason"] == "ABORTED"
+
+
+async def test_the_started_callback_hands_over_the_handle_the_child_waits_on(
+    tmp_path: Path,
+) -> None:
+    """C-02 S1：起跑回调第四参就是子会话在等的那个 `asyncio.Event`。
+
+    在回调里立刻 `set()` 一次（子会话还没写出任何记录）：它仍按自己的取消收尾路径
+    闭合（`session/start` … `error/abort` → `step/end` → `turn/end` → `session/end`），
+    两个回调仍各一次——「派发后立刻取消」也不留半截日志。
+    """
+    calls = _CallbackLog()
+    handled: list[asyncio.Event] = []
+
+    def on_started(
+        child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
+        calls.started(child_env, tool_call_id, task, cancel)
+        handled.append(cancel)
+        cancel.set()
+
+    # 取消在子会话第一次模型调用前后都可能落地：多垫两条收尾条目，父轮总有话可说。
+    entries = [tool_call_entry("subagent", "c1", task="子任务"), DONE, DONE, DONE]
+
+    _, outcome = await _run_with_child_callbacks(
+        tmp_path,
+        FixtureProvider(entries=entries),
+        on_started=on_started,
+        on_finished=calls.finished,
+    )
+
+    # 取消只作用于子会话：父轮照常收尾。
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert len(handled) == 1
+    assert isinstance(handled[0], asyncio.Event)
+    assert calls.kinds() == ["started", "finished"]
+    child = read_events(_child_paths(tmp_path)[0])
+    assert child[0].type == "session/start"
+    assert [record.type for record in child[-4:]] == [
+        "error/abort",
+        "step/end",
+        "turn/end",
+        "session/end",
+    ]
+    assert child[-1].payload["stop_reason"] == "ABORTED"
+
+
+async def test_a_cancelled_child_leaves_the_parent_result_without_a_receipt(
+    tmp_path: Path,
+) -> None:
+    """C-02 S2：子会话被取消后父结果仍是 `OK`，但**不带**结构化回执。
+
+    取消只让子会话在自己的边界收尾：父那条 `tool/result` 没有 `subagent` 键，
+    摘要句里带 `（ABORTED）`，父轮继续跑完。
+    """
+    handles: list[asyncio.Event] = []
+    watchers: list[asyncio.Task[None]] = []
+
+    def on_started(
+        child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
+        handles.append(cancel)
+        watchers.append(asyncio.create_task(cancel_after(cancel, 0.3)))
+
+    async def respond(index: int, messages: Sequence[Message]) -> AssistantTurn:
+        if index == 1:
+            return _turn(
+                "派一个",
+                calls=[ToolCall(id="c1", name="subagent", arguments={"task": "长任务"})],
+            )
+        if index == 2:
+            return _turn(
+                "先跑一条慢命令",
+                calls=[
+                    ToolCall(
+                        id="c2",
+                        name="bash",
+                        arguments={"command": "sleep 5", "timeout_seconds": 5},
+                    )
+                ],
+            )
+        return _turn("父结束")
+
+    log, outcome = await _run_with_child_callbacks(
+        tmp_path, _ScriptedProvider(respond), on_started=on_started
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert len(handles) == 1
+    await asyncio.gather(*watchers)
+    child_id = _child_paths(tmp_path)[0].stem
+    child = read_events(_child_paths(tmp_path)[0])
+    assert child[-1].payload["stop_reason"] == "ABORTED"
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "OK"
+    assert "subagent" not in result.payload
+    assert f"子会话 {child_id} 结束（ABORTED）" in str(result.payload["content"])
+    # 父日志里没有 `error/abort`：取消没有波及父轮。
+    assert [record.type for record in read_events(log.path)].count("error/abort") == 0
 
 
 class _ParentRunner:

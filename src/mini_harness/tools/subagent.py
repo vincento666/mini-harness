@@ -32,6 +32,7 @@ from mini_harness.loop.settings import SandboxLevel, SessionSettings
 from mini_harness.loop.turn_loop import (
     ENTRY_SUBAGENT,
     NETWORK_FAILURE_CODES,
+    STOP_ABORTED,
     STOP_FENCE_DENIED,
     STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
@@ -240,9 +241,10 @@ class DefaultSubagentPolicy:
         started = delegation.on_child_started
         if started is not None:
             # 登记必须在子会话起跑之前：宿主从派发成功那一刻就该能查到它（design §3）。
+            # 取消句柄与条目同一次交出：否则宿主可能「列表看得见、取消却 404」（C-02）。
             # 登记失败不能反过来拒绝派发，与 `on_child_finished` 同一口径。
             with contextlib.suppress(Exception):
-                started(child_env, parent_tool_call_id, request.task)
+                started(child_env, parent_tool_call_id, request.task, child_cancel)
         task = asyncio.create_task(
             run_session_env(
                 prompt=request.task, entry=ENTRY_SUBAGENT, env=child_env, cancel=child_cancel
@@ -389,7 +391,12 @@ def _receipt(
 def _to_tool_result(
     outcome: SubagentOutcome, parent_log_path: FilePath, started_at: float
 ) -> ToolResult:
-    meta = _receipt(outcome, parent_log_path, started_at)
+    # 被取消的子会话不带结构化回执：收尾原因只住在子日志里，父结果词沿用既有映射（C-02）。
+    meta = (
+        None
+        if outcome.stop_reason == STOP_ABORTED
+        else _receipt(outcome, parent_log_path, started_at)
+    )
     code = outcome.failure_code or outcome.stop_reason or outcome.status
     if outcome.session_id:
         verb = "结束" if outcome.status == "ok" else "失败"

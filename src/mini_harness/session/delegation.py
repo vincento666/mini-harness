@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -24,4 +25,6 @@ class DelegationState:
     on_child_finished: Callable[[SessionEnv], None] | None = None
     # 起跑回调的第二参是父会话里那次 `tool/call` 的 id；第三参是委派任务正文——登记发生在
     # 子会话写出 `session/start` 之前，标题只能由它派生（ADR-0071：两者只是通知）。
-    on_child_started: Callable[[SessionEnv, str | None, str], None] | None = None
+    # 第四参是子会话自己的取消事件：登记与句柄在同一次调用里交出去，宿主因此不存在
+    # 「列表可见、取消却 404」的窗口（C-02 design §3）。
+    on_child_started: Callable[[SessionEnv, str | None, str, asyncio.Event], None] | None = None
