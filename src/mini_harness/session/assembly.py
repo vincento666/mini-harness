@@ -23,6 +23,7 @@ from mini_harness.config import (
     build_registry,
     build_subagent_policy,
     build_team_budget,
+    build_team_enabled,
     discover_config,
     layer_settings,
     load_config,
@@ -93,6 +94,10 @@ class AssemblyRequest:
     os_write_deny: bool = False
     # 工具联网权限：`None` 是「这一层没给」，落到配置文件或内置默认（开）。
     network_access: bool | None = None
+    # Team 面（C-07 / D2）：`None` 是「这一层没给」，落到 `[team] enabled`（缺省关）。
+    # 置 True 的会话才挂通道与四个 Team 工具；宿主测试与造场脚本走这一条。
+    # 字段名不能叫 `team`——那是配置层的节名，`layer_settings` 按属性名取值会撞车。
+    team_enabled: bool | None = None
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -360,6 +365,11 @@ def assemble(
     team_budget = build_team_budget(layered.team)
     if isinstance(team_budget, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_budget.detail, EXIT_INVALID_ARGUMENT)
+    team_enabled = build_team_enabled(layered.team)
+    if isinstance(team_enabled, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_enabled.detail, EXIT_INVALID_ARGUMENT)
+    if request.team_enabled is not None:
+        team_enabled = request.team_enabled
     if provider_name not in PROVIDER_NAMES:
         return Failure(
             "UNKNOWN_PROVIDER",
@@ -513,6 +523,7 @@ def assemble(
         capabilities=capabilities,
         goal=goal_policy,
         team_budget=team_budget,
+        team_enabled=team_enabled,
     )
     return Prepared(
         provider=provider,

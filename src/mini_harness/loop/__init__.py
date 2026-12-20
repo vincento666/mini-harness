@@ -43,6 +43,7 @@ from mini_harness.loop.turn_loop import (
     run_turn,
     settle_turn,
     start_session,
+    take_team_message,
 )
 
 __all__ = [
@@ -86,4 +87,5 @@ __all__ = [
     "run_turn",
     "settle_turn",
     "start_session",
+    "take_team_message",
 ]
