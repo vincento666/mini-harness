@@ -127,4 +127,3 @@ class Inbox:
 - **`wait_agent` 的「收尾」判据**：根会话看 `status`，成员看子日志末条；末条是 `session/end` 也算收尾（读面三态在那一格仍按 `running` 兜底，那是收尾竞态的保护，不是「还在跑」）。
 
 **`Inbox` 的位置**：`HostState.inboxes`（按接收方 id，上限 64），不在 `HostSession` 上——成员不是 `HostSession`，而根会话与成员必须共用同一份队列语义。`TeamChannel.take` 是唯一取件口，因此「只在步/轮边界投递」这条纪律只有一个落点。
-
