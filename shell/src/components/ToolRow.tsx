@@ -1,17 +1,17 @@
 import { useState } from "react";
 import type { FileDiff } from "../core/files";
-import { categoryOf, closedLabel } from "../core/groups";
 import { toolPhase } from "../core/phases";
 import type { ToolCard } from "../core/tools";
 import { useAppStore } from "../stores/app";
+import Icon, { type IconName } from "./icons";
 import ProcessRow from "./ProcessRow";
 
-const ICONS: Record<ToolCard["intent"], string> = {
-  terminal: "$",
-  read: "▤",
-  diff: "±",
-  search: "⌕",
-  generic: "•",
+const ICONS: Record<ToolCard["intent"], IconName> = {
+  terminal: "terminal",
+  read: "file",
+  diff: "edit",
+  search: "search",
+  generic: "gear",
 };
 
 const COLORS: Record<ToolCard["status"], string> = {
@@ -27,13 +27,15 @@ const ACTION =
 interface ToolRowProps {
   card: ToolCard;
   diff?: FileDiff;
+  /** 是否是最新正在执行的动作行：只有它带流光，其余运行中行保持静止。 */
+  live?: boolean;
 }
 
 /**
- * 工具子行标题：运行中「相位词 · 工具名 · 参数首行」，定稿「结束态标签 · 工具名」。
- * 参数原文留在展开体；`data-name` 恒为工具名，不当标题用。
+ * 工具子行标题：只说事件语义——文件类只写文件名，其余「工具名 · 参数首行」；
+ * 运行态与结束态同一口径，不再补「已读取文件」这类状态前缀。
  */
-export default function ToolRow({ card, diff }: ToolRowProps) {
+export default function ToolRow({ card, diff, live }: ToolRowProps) {
   const [expanded, setExpanded] = useState(false);
   const selectTool = useAppStore((state) => state.selectTool);
   const openRightRail = useAppStore((state) => state.openRightRail);
@@ -41,14 +43,17 @@ export default function ToolRow({ card, diff }: ToolRowProps) {
   const stat = diff === undefined ? card.stat : `+${diff.added} −${diff.removed}`;
   const showStat = stat !== null && stat !== "+0 −0";
   const running = card.status === "running";
+  const shimmer = live ?? running;
   const phase = toolPhase(card);
   const detail = phase.detail ?? card.detail;
-  const title = running
-    ? [phase.text, card.name, detail]
-        .filter((part): part is string => part !== null)
-        .join(" · ")
-    : `${closedLabel(categoryOf(card.name))} · ${card.name}`;
-  const titleClass = running ? "status-shimmer" : COLORS[card.status] || "text-fg-muted";
+  const titleClass = running ? "" : COLORS[card.status] || "text-fg-muted";
+  /** 事件语义标题：文件类只写文件名，其余「工具名 · 参数首行」。 */
+  const semanticTitle =
+    card.name === "read" || card.name === "write" || card.name === "edit"
+      ? (detail ?? card.name)
+      : detail === null
+        ? card.name
+        : `${card.name} · ${detail}`;
 
   return (
     <ProcessRow
@@ -59,11 +64,13 @@ export default function ToolRow({ card, diff }: ToolRowProps) {
         "call-id": card.callId,
         subagent: card.name === "subagent",
       }}
-      icon={ICONS[card.intent]}
-      sweepIcon={running}
+      icon={<Icon name={ICONS[card.intent]} size={16} />}
+      iconKind="tool"
+      live={false}
+      sweepIcon={shimmer}
       summary={
         <span data-testid="tool-row-title" className={titleClass}>
-          {title}
+          {semanticTitle}
         </span>
       }
       meta={showStat ? <span className="shrink-0">{stat}</span> : undefined}
@@ -112,7 +119,7 @@ export default function ToolRow({ card, diff }: ToolRowProps) {
                 没有读取基线，无法比较
               </p>
             ) : null}
-            <pre className="max-h-40 overflow-auto font-mono text-fg-secondary">
+            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-fg-secondary [overflow-wrap:anywhere]">
               {diff.rows
                 .slice(0, 60)
                 .map((row) => `${row.type === "add" ? "+" : row.type === "del" ? "−" : " "}${row.text}`)
@@ -122,13 +129,13 @@ export default function ToolRow({ card, diff }: ToolRowProps) {
         )}
         <div>
           <p className="text-fg-muted">参数</p>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-fg-secondary">
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-fg-secondary [overflow-wrap:anywhere]">
             {JSON.stringify(card.args, null, 2)}
           </pre>
         </div>
         <div>
           <p className="text-fg-muted">结果</p>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-fg-secondary">
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-fg-secondary [overflow-wrap:anywhere]">
             {card.resultText ?? (card.status === "running" ? "运行中…" : "（无内容）")}
           </pre>
         </div>

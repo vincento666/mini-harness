@@ -49,6 +49,7 @@ from mini_harness.provider.openai_compat import (
     validate_proxy,
 )
 from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
+from mini_harness.skills import load_skill_toggles
 from mini_harness.tools.bash_tools import platform_facts
 from mini_harness.tools.command_runner import SandboxUnavailable
 from mini_harness.tools.write_deny import (
@@ -90,6 +91,10 @@ class AssemblyRequest:
     resume: str | None = None
     # OS 写拒绝开关（m15b）：CLI 的 `--os-write-deny`，默认关。
     os_write_deny: bool = False
+    # 工具联网权限：`None` 是「这一层没给」，落到配置文件或内置默认（开）。
+    network_access: bool | None = None
+    # 视觉能力（composer-attachments-vision）：`None` 是「这一层没给」，落到配置文件或 `False`。
+    vision: bool | None = None
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -117,6 +122,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         auto_approve=auto_approve,
         resume=getattr(args, "resume", None),
         os_write_deny=getattr(args, "os_write_deny", False),
+        network_access=getattr(args, "network_access", None),
     )
 
 
@@ -166,13 +172,16 @@ def build_provider(
     model: str | None,
     api_key_env: str | None,
     proxy: str | None,
-    reasoning_effort: ReasoningEffort,
+    reasoning_effort: ReasoningEffort | None,
     fixture: str | None,
     environ: Mapping[str, str],
+    vision: bool = False,
+    attachment_root: Path | None = None,
 ) -> tuple[Provider, ProviderEndpoint | None] | ProviderBuildFailure:
     """按解析好的值建一个 provider：装配期与会话内切换共用这一条（design §2）。
 
     `provider_name` 的词表判定由调用方做（装配期在更早处判过，切换期自己判）。
+    `vision` 与 `attachment_root` 只对 openai 兼容适配器有意义：mock 不回图，也不读附件。
     """
     if provider_name != "mock":
         if fixture is not None:
@@ -214,6 +223,10 @@ def build_provider(
             api_key=api_key,
             proxy=proxy,
             reasoning_effort=reasoning_effort,
+            # 强度的线上形态按 provider 分流：`off` 在 DeepSeek / OpenRouter 上要发 `none`。
+            provider_name=provider_name,
+            vision=vision,
+            attachment_root=attachment_root,
         )
         return provider, endpoint
     if fixture is None:
@@ -303,6 +316,7 @@ def assemble(
     allow_danger_full_access: bool = True,
     allow_auto_approval: bool = True,
     write_deny_provider: WriteDenyProvider | None = None,
+    attachment_root: Path | None = None,
 ) -> Prepared | Failure:
     """参数校验 → 配置层叠 → 装配 → 开日志。
 
@@ -420,8 +434,10 @@ def assemble(
         Path(os.path.abspath(layered.workspace)) if layered.workspace is not None else Path.cwd()
     )
     # 全局 provider + 分层技能目录：目录消息、命令面与 tool 都从组件快照取。
+    # 启用开关（`~/.mini-harness/skills.json`）在目录组件里过滤，装配期读一次。
     skill_catalog = FilesystemSkillCatalog(
-        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ))
+        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ)),
+        disabled=load_skill_toggles(environ).disabled,
     )
     discovery = skill_catalog.snapshot()
     skills = discovery.skills
@@ -454,6 +470,8 @@ def assemble(
         reasoning_effort=layered.reasoning_effort,
         fixture=request.fixture,
         environ=environ,
+        vision=layered.vision,
+        attachment_root=attachment_root,
     )
     if isinstance(built, ProviderBuildFailure):
         return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
@@ -487,6 +505,7 @@ def assemble(
         sandbox=layered.sandbox,
         approval=approval,
         os_write_deny=layered.os_write_deny,
+        network_access=layered.network_access,
         reasoning_effort=layered.reasoning_effort,
         append_system_prompt=layered.append_system_prompt,
         window=layered.window,
@@ -496,6 +515,7 @@ def assemble(
         compaction_retain_ratio=layered.compaction_retain_ratio,
         compaction_retain_tokens=layered.compaction_retain_tokens,
         endpoint=endpoint,
+        vision=layered.vision,
         # mock 的 fixture 只给 `model/request.fixture` 与 resume 取，不进 session/start。
         fixture=request.fixture if provider_name == "mock" else None,
         proxy=layered.proxy,

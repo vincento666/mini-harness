@@ -15,6 +15,31 @@ function Harness(props: HarnessProps) {
 describe("ProcessRow", () => {
   afterEach(cleanup);
 
+  it("折叠态只留标题与箭头，计数 meta 展开后才进同一行", () => {
+    render(
+      <Harness
+        testId="demo"
+        summary="命令已执行"
+        toggleLabel="展开命令详情"
+        meta={<span data-testid="demo-meta">+2 −1</span>}
+      >
+        <p>结果正文</p>
+      </Harness>,
+    );
+
+    expect(screen.queryByTestId("demo-meta")).toBeNull();
+    expect(screen.getByTestId("demo-summary").className).toContain("items-center");
+    expect(screen.getByTestId("demo-summary").className).not.toContain("flex-wrap");
+    expect(screen.getByTestId("demo-chevron")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "展开命令详情" }));
+    expect(screen.getByTestId("demo-meta")).toHaveTextContent("+2 −1");
+    // 箭头仍是标题簇的一员，计数排在它后面，同一行不换行。
+    const summary = screen.getByTestId("demo-summary");
+    expect(summary.firstElementChild?.querySelector('[data-testid="demo-chevron"]')).not.toBeNull();
+    expect(summary.className).not.toContain("flex-wrap");
+  });
+
   it("收起时只渲染摘要行，aria-expanded 与 data-expanded 为 false", () => {
     render(
       <Harness
@@ -132,15 +157,16 @@ describe("ProcessRow", () => {
       </Harness>,
     );
     const surface = screen.getByTestId("demo-surface");
-    expect(surface.className).toContain("min-h-6");
-    expect(surface.className).toContain("px-2");
+    expect(surface.className).toContain("min-h-5");
     expect(surface.className).not.toContain("rounded-md");
     expect(surface.className).not.toContain("hover:bg-surface-hover");
-    expect(screen.getByTestId("demo-summary").className).toContain("leading-6");
+    expect(screen.getByTestId("demo").className).toContain("step");
+    expect(screen.getByTestId("demo-summary").className).toContain("flex");
     fireEvent.click(screen.getByRole("button", { name: "展开命令详情" }));
     const region = screen.getByRole("region");
-    expect(region.className).toContain("ml-6");
-    expect(region.className).toContain("pl-1");
+    // 只有末端行展开后的内容缩进；行标题本身与非末端层级对齐。
+    expect(region.className).toContain("pl-3");
+    expect(region.className).not.toContain("ml-6");
     expect(region.className).toContain("space-y-0.5");
     expect(region.className).not.toContain("border-l");
   });
