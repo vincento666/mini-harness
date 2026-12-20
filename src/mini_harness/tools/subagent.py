@@ -262,11 +262,6 @@ class DefaultSubagentPolicy:
 
 
 class SubagentArgs(ToolArgs):
-    """`subagent` 的入参：`task` 必须自足（spawn 不继承父会话的历史）。
-
-    `agent_preset` 只在部署配了白名单时由 `_args_model` 动态加上；没有任意工具名列表。
-    """
-
     model_config = ConfigDict(extra="forbid")
 
     task: str = Field(description="自足的任务提示词：子会话看不到父会话的历史")

@@ -72,7 +72,7 @@ def _one_turn_events(
 
 
 def test_the_header_carries_a_runtime_environment_block() -> None:
-    """受保护头部多一块运行环境，位置在工具块之后、追加文本之前（ADR-0029）。"""
+    """受保护头部多一块运行环境，位置在追加文本之前（ADR-0029）。"""
     events = _one_turn_events(
         tools=("read", "bash"),
         append_system_prompt="额外规则",
@@ -81,14 +81,13 @@ def test_the_header_carries_a_runtime_environment_block() -> None:
 
     header = fold(events).messages[0].content
 
-    assert "可用工具" in header
     assert "运行环境" in header
-    assert header.index("可用工具") < header.index("运行环境") < header.index("额外规则")
+    assert header.index("运行环境") < header.index("额外规则")
     assert "nt" in header
     assert "cmd.exe /c" in header
     assert (
         fold(events).header_fingerprint
-        != fold(_one_turn_events(tools=("read", "bash"))).header_fingerprint
+        != fold(_one_turn_events(append_system_prompt="额外规则")).header_fingerprint
     )
 
 
@@ -108,12 +107,11 @@ def test_the_advice_follows_the_recorded_platform() -> None:
 
 
 def test_a_log_without_the_platform_facts_keeps_the_old_header() -> None:
-    """没有 `platform` 的日志：头部只有内置常量、工具块与追加文本，不填猜测值（ADR-0029）。"""
+    """没有 `platform` 的日志：头部只有内置常量与追加文本，不填猜测值（ADR-0029）。"""
     folded = fold(_one_turn_events(tools=("read",), append_system_prompt="额外规则"))
 
     content = folded.messages[0].content
     assert content.startswith(SYSTEM_PROMPT)
-    assert "可用工具" in content
     assert "额外规则" in content
     assert "运行环境" not in content
     assert "dir" not in content
@@ -255,15 +253,14 @@ def test_the_environment_block_says_how_command_output_is_decoded() -> None:
     assert "替换字符" in header
 
 
-def test_the_tool_block_in_the_header_comes_from_session_start() -> None:
+def test_the_header_does_not_duplicate_the_tool_names() -> None:
+    """工具名不进系统提示：`tools` 数组是唯一真源（ADR-0030），抄一份只是第二处漂移点。"""
     from_log = fold(_one_turn_events(tools=("read", "grep")))
     without = fold(_one_turn_events())
 
-    assert "可用工具" in from_log.messages[0].content
-    assert "read" in from_log.messages[0].content
-    assert "grep" in from_log.messages[0].content
-    assert "可用工具" not in without.messages[0].content
-    assert from_log.header_fingerprint != without.header_fingerprint
+    assert "可用工具" not in from_log.messages[0].content
+    assert "read" not in from_log.messages[0].content
+    assert from_log.header_fingerprint == without.header_fingerprint
 
 
 def test_header_fingerprint_tracks_the_header_not_the_conversation() -> None:
@@ -1110,8 +1107,8 @@ def test_a_delegated_session_carries_the_scope_declaration() -> None:
     content = delegated.messages[0].content
     assert "被委派的子代理" in content
     assert "不要重试被拒绝的操作" in content
-    # 位置：工具块之后、追加文本之前；根会话一个字都没有。
-    assert content.index("可用工具") < content.index("被委派的子代理")
+    # 位置：内置身份句之后、追加文本之前；根会话一个字都没有。
+    assert content.index("被委派的子代理") > content.index(SYSTEM_PROMPT)
     assert "被委派的子代理" not in root.messages[0].content
     assert delegated.header_fingerprint != root.header_fingerprint
 

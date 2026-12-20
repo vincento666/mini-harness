@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from pathlib import Path
 from typing import Any, get_args
@@ -110,6 +111,16 @@ def test_the_parameter_schema_a_model_sees_comes_from_the_dispatch_side_model() 
         assert parameters["type"] == "object"
         assert parameters["properties"]
         assert tool.name in {"read", "write", "edit", "glob", "grep"}
+
+
+def test_developer_only_docstrings_do_not_reach_the_model_facing_schema() -> None:
+    """类 docstring 只给人读；它会变成 `parameters.description`，所以不能写实现细节。"""
+    registry = build_registry(None)
+    assert isinstance(registry, ToolRegistry)
+
+    rendered = json.dumps([spec.parameters for spec in registry.specs()], ensure_ascii=False)
+    for leaked in ("_args_model", "required` 会显式列出", "照 DSH", "whole-list replacement"):
+        assert leaked not in rendered
 
 
 def test_the_outcome_vocabulary_has_thirty_six_values_and_no_not_implemented() -> None:

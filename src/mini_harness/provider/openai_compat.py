@@ -230,6 +230,30 @@ def _wire_messages(
     return wire
 
 
+def _compress_schema(value: Any) -> Any:
+    """去掉 wire 上没人读的 JSON Schema 噪声：`title` / `default` 与 `X | None` 的 anyOf 包装。
+
+    校验仍由 pydantic 做，模型侧只留参数名、类型与 `description`。语义不变：`title`/`default`
+    不参与解析，`anyOf:[X,{"type":"null"}]` 与 `X` 在 OpenAI 兼容端点里等价。
+    """
+    if isinstance(value, list):
+        return [_compress_schema(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    branches = value.get("anyOf")
+    if isinstance(branches, list) and len(branches) == 2:
+        nullable = [item for item in branches if item == {"type": "null"}]
+        if len(nullable) == 1:
+            other = next(item for item in branches if item is not nullable[0])
+            if isinstance(other, dict):
+                return _compress_schema(other)
+    return {
+        key: _compress_schema(item)
+        for key, item in value.items()
+        if key not in ("title", "default")
+    }
+
+
 def _wire_tools(tools: Sequence[ToolSpec]) -> list[dict[str, Any]]:
     return [
         {
@@ -237,7 +261,7 @@ def _wire_tools(tools: Sequence[ToolSpec]) -> list[dict[str, Any]]:
             "function": {
                 "name": tool.name,
                 "description": tool.description,
-                "parameters": tool.parameters,
+                "parameters": _compress_schema(tool.parameters),
             },
         }
         for tool in tools

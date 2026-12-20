@@ -142,18 +142,18 @@ class AssembledContext(BaseModel):
 def protected_header(
     *,
     append_system_prompt: str = "",
-    tool_names: Sequence[str] = (),
     platform: Mapping[str, str] | None = None,
     delegated: bool = False,
     persona: str | None = None,
     goal_policy: str | None = None,
 ) -> list[Message]:
-    """受保护头部：内置常量在前，只能追加不能替换。"""
+    """受保护头部：内置常量在前，只能追加不能替换。
+
+    工具名清单不在这儿：`tools` 数组已经是唯一真源（ADR-0030）。
+    """
     parts = [SYSTEM_PROMPT]
     if persona:
         parts.append(persona)
-    if tool_names:
-        parts.append("可用工具：\n" + "\n".join(tool_names))
     if platform is not None:
         parts.append(
             _environment_block(str(platform.get("os", "")), str(platform.get("shell", "")))
@@ -170,18 +170,15 @@ def protected_header(
 
 def _start_facts(
     events: Sequence[EventRecord],
-) -> tuple[list[str], str, dict[str, str] | None, bool, str | None, str | None]:
-    """头部里的工具块、追加段、平台事实与政策版本取自日志里的 `session/start`，不取自进程内注册表。
+) -> tuple[str, dict[str, str] | None, bool, str | None, str | None]:
+    """头部里的追加段、平台事实与政策版本取自日志里的 `session/start`，不取自进程内注册表。
 
-    这样实时装配与回放折叠的是同一份事实：注册表在回放时根本不存在。
+    这样实时装配与回放折叠的是同一份事实：注册表在回放时根本不存在。工具名不参与头部——
+    `tools` 数组是唯一真源，抄一份进系统提示只会多一处漂移点。
     """
     for event in events:
         if event.type != "session/start":
             continue
-        raw_tools = event.payload.get("tools")
-        names: list[str] = []
-        if isinstance(raw_tools, list):
-            names = [name for name in raw_tools if isinstance(name, str)]
         appended = event.payload.get("append_system_prompt")
         raw_platform = event.payload.get("platform")
         platform = (
@@ -192,14 +189,13 @@ def _start_facts(
         persona = event.payload.get("preset_persona")
         policy = event.payload.get("goal_policy")
         return (
-            names,
             appended if isinstance(appended, str) else "",
             platform,
             event.payload.get("delegated") is True,
             persona if isinstance(persona, str) and persona else None,
             policy if isinstance(policy, str) and policy else None,
         )
-    return [], "", None, False, None, None
+    return "", None, False, None, None
 
 
 def _positive_int(value: object) -> int | None:
@@ -370,12 +366,9 @@ def fold(events: Sequence[EventRecord]) -> AssembledContext:
     cached = _FOLD_CACHE.get(key)
     if isinstance(cached, AssembledContext):
         return cached.model_copy(deep=True)
-    tool_names, append_system_prompt, platform, delegated, persona, goal_policy = _start_facts(
-        events
-    )
+    append_system_prompt, platform, delegated, persona, goal_policy = _start_facts(events)
     header = protected_header(
         append_system_prompt=append_system_prompt,
-        tool_names=tool_names,
         platform=platform,
         delegated=delegated,
         persona=persona,

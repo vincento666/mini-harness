@@ -92,8 +92,6 @@ class TodoItem(BaseModel):
 
 
 class TodoArgs(ToolArgs):
-    """整张待办表；每次调用都提交完整列表（照 DSH 的 whole-list replacement）。"""
-
     items: list[TodoItem] = Field(description="完整待办列表，按顺序")
 
 

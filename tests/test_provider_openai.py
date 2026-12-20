@@ -669,6 +669,42 @@ async def test_the_request_body_carries_model_messages_and_tools_with_schemas() 
     ]
 
 
+async def test_the_wire_schema_drops_title_default_and_nullable_anyof() -> None:
+    """wire 上只留模型真正要读的：`title`/`default` 不参与解析，`X | null` 折成 `X`。"""
+    tool = ToolSpec(
+        name="demo",
+        description="演示",
+        parameters={
+            "title": "DemoArgs",
+            "type": "object",
+            "properties": {
+                "path": {"title": "Path", "type": "string"},
+                "limit": {"default": 3, "title": "Limit", "type": "integer"},
+                "note": {
+                    "anyOf": [{"type": "string"}, {"type": "null"}],
+                    "default": None,
+                    "title": "Note",
+                },
+                "tags": {
+                    "items": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "type": "array",
+                },
+            },
+            "required": ["path"],
+        },
+    )
+    provider, seen = _provider(handler=lambda request: httpx.Response(200, json=_OK_BODY))
+
+    await provider.generate([], [tool], asyncio.Event())
+
+    parameters = _body(seen[0])["tools"][0]["function"]["parameters"]
+    assert "title" not in parameters
+    assert parameters["properties"]["path"] == {"type": "string"}
+    assert parameters["properties"]["limit"] == {"type": "integer"}
+    assert parameters["properties"]["note"] == {"type": "string"}
+    assert parameters["properties"]["tags"]["items"] == {"type": "string"}
+
+
 async def test_the_authorization_header_is_present_only_when_a_key_is_given() -> None:
     anonymous, seen_anonymous = _provider(
         handler=lambda request: httpx.Response(200, json=_OK_BODY)

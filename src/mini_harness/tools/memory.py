@@ -155,8 +155,6 @@ class MemoryArgs(ToolArgs):
 
 
 class WriteTopicArgs(ToolArgs):
-    """topic 写入的窄契约：五个字段全必填，schema 的 `required` 会显式列出它们。"""
-
     scope: Literal["project", "user"] = Field(description="project 或 user")
     topic: str = Field(description="topic 的 slug，^[a-z0-9][a-z0-9-]{0,47}$")
     title: str = Field(description="索引标题：非空、单行、≤60 字符、不含 []()")
