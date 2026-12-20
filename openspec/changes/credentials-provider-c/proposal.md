@@ -13,7 +13,7 @@
 1. `ProviderForm` 在第一次 `POST /providers` 成功返回后立即清空 API Key 与宿主访问令牌输入；失败保留输入以便重试。
 2. 渲染宿主错误 detail 与模型列表 detail 前，把本次输入过的值替换成 `***`；不回显、不写 localStorage/sessionStorage、不进 URL/日志（现状已满足，补判据）。
 3. 只显示存在性：设置页维持「已保存密钥 / 未填写密钥」，编辑时输入留空并提示「已保存密钥，留空则继续使用」。
-4. 规格：`web-shell` 新增 Requirement「密钥输入只写不读」，与父 change 的 web-shell delta 不冲突。
+4. 规格：`web-shell` 新增 Requirement「密钥 detail 的壳侧遮蔽」——只补渲染兜底；清空、存储禁令与编辑不回显引用父 change 的同名口径「密钥输入只写不读且提交即清」，不另立一条重叠要求。
 5. 测试：组件测试用 mock 的 store action 判「第二次保存不带 token」「失败保留且遮蔽」「浏览器存储与正文无值」。
 
 ## 明确不做

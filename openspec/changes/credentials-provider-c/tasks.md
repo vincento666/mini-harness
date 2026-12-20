@@ -7,6 +7,8 @@
 - [x] 1.1 `ProviderForm` 保存成功后立即清空 `token` 与 `hostToken`；失败保留；第二次保存（选模型）请求体不带 token；先红（`StartDialog.test.tsx` 断言第二次调用 token 为 undefined）→ 转绿
 - [x] 1.2 错误 detail 与模型列表 detail 渲染前用本次输入值遮蔽为 `***`；先红（错误行含密钥）→ 转绿
 - [x] 1.3 存储与正文判据：`localStorage` / `sessionStorage` / `document.body` / 所有 `input.value` 都不含该密钥；既有「编辑不回显」「列表只显示存在性」用例保持绿
+- [x] 1.4 验收修复 C-01：选模型阶段的第二次保存 / 设为默认失败也遮蔽；`secrets` 用 ref 活到模型确认结束，成功后清 ref；输入框仍在成功时清空；先红（错误行含 `sk-second-save`）→ 转绿
+- [x] 1.5 验收修复 C-02：C 的 spec delta 收窄为「密钥 detail 的壳侧遮蔽」，清空/存储/编辑语义改为引用父 change 的「密钥输入只写不读且提交即清」，不改父 change 文本
 
 ## 2. 门禁（壳）
 

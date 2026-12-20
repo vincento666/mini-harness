@@ -2,7 +2,7 @@
  *
  * token 只经请求发给宿主：这里不写 localStorage、不回显、不拼进 URL。
  */
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { PROVIDER_PRESETS, presetByKey } from "../core/provider-presets";
 import type { ProviderInput, ProviderView } from "../runtime/types";
 import { useAppStore } from "../stores/app";
@@ -71,6 +71,8 @@ export default function ProviderForm({
   const [saved, setSaved] = useState<ProviderView | null>(provider ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** 本次提交过的值，只活到模型确认结束；用于遮蔽选模型阶段的宿主 detail。 */
+  const submittedSecrets = useRef<string[]>([]);
 
   const preset = presetByKey(presetKey);
   const keepsToken = token.trim() === "" && saved?.has_token === true;
@@ -117,8 +119,9 @@ export default function ProviderForm({
       setError("请填写服务地址与模型名（本地服务没有密钥可留空）");
       return;
     }
-    // 只用于本次提交的遮蔽判据；成功后立刻随输入一起丢掉，不落任何存储。
+    // 只用于本次提交的遮蔽判据；输入框随后清空，值只活到模型确认结束。
     const secrets = [token.trim(), hostToken.trim()];
+    submittedSecrets.current = secrets;
     setBusy(true);
     try {
       if (onHostToken !== undefined) {
@@ -165,18 +168,30 @@ export default function ProviderForm({
 
   async function confirmModel() {
     if (saved === null) return;
+    const secrets = submittedSecrets.current;
     setBusy(true);
     try {
       const persisted = await saveProvider(inputWith(chosen.trim()));
       if (persisted === null) {
-        setError(readableError(useAppStore.getState().providersError, "保存默认模型失败"));
+        setError(
+          redactSecrets(
+            readableError(useAppStore.getState().providersError, "保存默认模型失败"),
+            secrets,
+          ),
+        );
         return;
       }
       const final = makeDefault ? await useProvider(persisted.id) : persisted;
       if (final === null) {
-        setError(readableError(useAppStore.getState().providersError, "设为默认服务失败"));
+        setError(
+          redactSecrets(
+            readableError(useAppStore.getState().providersError, "设为默认服务失败"),
+            secrets,
+          ),
+        );
         return;
       }
+      submittedSecrets.current = [];
       onDone(final);
     } finally {
       setBusy(false);

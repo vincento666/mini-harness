@@ -16,6 +16,7 @@
 
 - `token`：API Key 输入（`type="password"`、`autoComplete="off"`）。
 - `hostToken`：首次引导的宿主访问令牌输入。
+- `submittedSecrets`（ref）：本次提交过的值，`submit` 写入、`confirmModel` 读取，成功 `onDone` 前清空；不落存储。
 
 新增纯函数：
 
@@ -31,14 +32,15 @@ function redactSecrets(text: string, secrets: readonly string[]): string
 `submit` 的固定顺序：
 
 1. 本地校验（预设缺 key / 自定义缺端点或模型）不读宿主、不清输入。
-2. 取 `secrets = [token.trim(), hostToken.trim()]`，只活到本次 `submit` 结束。
+2. 取 `secrets = [token.trim(), hostToken.trim()]`，存进 `submittedSecrets` ref；输入框随后清空，ref 只活到模型确认结束，不落任何存储。
 3. 需要时先 `onHostToken(hostToken.trim())`；身份失败保留输入、显示既有文案。
 4. `saveProvider(inputWith(...))`：
    - 返回 `null`：错误 detail 去 `CODE:` 前缀后用 `secrets` 遮蔽，再进 `provider-error`；输入保留。
    - 返回记录：**先** `setToken("")`、`setHostToken("")`，再 `setSaved(created)`，然后拉模型列表。
 5. 模型列表的 `detail` 也用同一 `secrets` 遮蔽后再渲染；`已回落静态列表` 的既有去噪保留。
+6. 选模型后的 `confirmModel` 从 ref 取同一组 `secrets`：第二次 `saveProvider` 失败与设为默认失败的两处 `provider-error` 都先遮蔽；成功 `onDone` 前清空 ref。
 
-为什么先清再拉列表：写路径已经成功，密钥的使命结束；后面的 `POST /providers/{id}/models` 与 `POST /providers/{id}/default` 都由宿主用已保存的记录完成，不需要壳再持有 key。
+为什么先清再拉列表：写路径已经成功，输入框里的密钥使命结束；后面的 `POST /providers/{id}/models` 与 `POST /providers/{id}/default` 都由宿主用已保存的记录完成，不需要壳在 state / DOM 里继续持有 key。ref 只留一份用于遮蔽宿主 detail 的字面值，随模型确认结束或组件卸载消失。
 
 ## 4. 语义与边界
 
@@ -59,9 +61,10 @@ A2 的 `POST /providers` 仍把 token 内联在 `providers.json` v1；「密钥�
 
 - **保存成功后不再上送**：第一次保存带 `token`；选模型触发第二次 `saveProvider` 时 `token` 为 `undefined`；`localStorage` / `sessionStorage` / `document.body` / 所有 `input.value` 都不含该值。
 - **失败保留并遮蔽**：`saveProvider` 返回 `null` 且 `providersError` 回显密钥时，密码框仍保留原值，`provider-error` 显示 detail 但密钥变 `***`。
+- **第二次保存失败也遮蔽**：首次保存成功、选模型后第二次保存失败且 detail 回显密钥时，`provider-error` 含 `***`、不含密钥；存储仍无值。
 - 既有「切换模式/预设清空」「编辑不回显」「响应只有 has_token」用例保持绿。
 
-红证：两条新用例在实现前分别红于「第二次保存仍带 token」与「错误行含密钥」。
+红证：三条新用例在实现前分别红于「第二次保存仍带 token」「首次失败错误行含密钥」「第二次失败错误行含密钥」。
 
 ## 7. 不验什么
 

@@ -253,6 +253,43 @@ describe("StartDialog", () => {
     expect(screen.getByTestId("provider-error")).toHaveTextContent("***");
   });
 
+  it("选模型阶段第二次保存失败，也遮蔽本次输入过的 key", async () => {
+    const secret = "sk-second-save";
+    let saves = 0;
+    useAppStore.setState({
+      phase: "ready",
+      providersError: null,
+      saveProvider: vi.fn(async (_input: ProviderInput) => {
+        saves += 1;
+        if (saves === 1) return VIEW;
+        useAppStore.setState({
+          providersError: `CREDENTIALS_WRITE_FAILED: 模型保存 ${secret} 失败`,
+        });
+        return null;
+      }),
+      fetchProviderModels: vi.fn(async () => ({
+        provider: { ...VIEW, model: "m1" },
+        models: ["m1"],
+        source: "remote" as const,
+        detail: null,
+      })),
+      useProvider: vi.fn(async () => VIEW),
+    });
+    render(<StartDialog onClose={() => {}} />);
+
+    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: secret } });
+    fireEvent.click(screen.getByTestId("provider-submit"));
+    await waitFor(() => expect(screen.getByTestId("provider-model-use")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("provider-model-use"));
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-error")).toHaveTextContent("模型保存"),
+    );
+    expect(screen.getByTestId("provider-error")).not.toHaveTextContent(secret);
+    expect(screen.getByTestId("provider-error")).toHaveTextContent("***");
+    expect(localStorage.getItem("shell:settings:1") ?? "").not.toContain(secret);
+  });
+
   it("拉取失败时列出常用模型并提示，不阻断保存", async () => {
     stubProviderActions({
       provider: { ...VIEW, model: "deepseek-chat" },
