@@ -43,7 +43,7 @@ Phase 2 的并发上限（8 个成员）已经钉定（C-06），但刹车被排
 
 ## 改动白名单（唯一写者）
 
-本分支只写 `openspec/changes/agent-team-budget-and-limits/**` 与 `docs/verification/agent-team-budget-and-limits-uat.md`。
+本分支只写 `openspec/changes/agent-team-budget-and-limits/**` 与 `docs/verification/agent-team-budget-and-limits-uat.md`。apply 期伸到两行壳映射（`shell/src/core/groups.ts`、`shell/src/core/notify.ts` 与它们的两条判据），经人裁后**只加两行、不改壳的结构**（2026-12-21 裁定，见「明确不做」）。
 
 apply 阶段的落地面（另立分支）：`src/mini_harness/loop/turn_loop.py`（词表与步末判定）、`src/mini_harness/loop/goal_driver.py`（`NO_CONTINUE_REASONS`）、`src/mini_harness/config/`（`[team.budget]` 校验）、`src/mini_harness/tools/subagent.py`（父结果映射）、`shell/src/core/groups.ts` 与 `shell/src/core/notify.ts`（各一行显示映射）、`tests/test_team_budget.py`、`shell/tests/groups.test.ts`、`shell/tests/core/notify.test.ts`。
 

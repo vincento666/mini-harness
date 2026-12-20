@@ -75,10 +75,36 @@ uv run --frozen minihns run -p "说一句你好" --provider openrouter --max-ste
 
 判定：没有 `[team.budget]` 时收尾词与退出码与改动前一致（`MODEL_COMPLETED` / 0），日志里没有多出来的判定痕迹。**PASS**。
 
+## R4 · 墙钟上限（真实端点）
+
+```bash
+uv run --frozen minihns run -p "说一句你好" --provider openrouter --max-steps 2 --yes \
+  --proxy "$HTTP_PROXY" --config /tmp/ub/wall.toml --workspace /tmp/ub/ws --session-dir /tmp/ub/s_wall
+# wall.toml: [team.budget] max_wall_seconds = 1
+```
+
+实测（会话 `370fc40082644913a878ed09b28256fe`，整条命令 3.672s）：
+
+```
+6 step/end    {'stop_reason': 'TEAM_BUDGET_EXCEEDED'}
+7 turn/end    {'stop_reason': 'TEAM_BUDGET_EXCEEDED'}
+8 session/end {'stop_reason': 'TEAM_BUDGET_EXCEEDED'}
+退出码 6；stderr: TEAM_BUDGET_EXCEEDED: 墙钟 2.9s 超过上限 1s
+```
+
+判定：上限 1s、实测读数 2.9s、三处同词、退出码 6；无 `error/fence`、无 `error/context`。**PASS**。
+墙钟读数取自 `time.monotonic()`（`BudgetRuntime`），与日志 `ts` 无关——这一点是**推断（读实现）+ 单元判据**，不是本轮独立实测。
+
+## misses（三条没做到的事）
+
+1. **R1–R4 的会话日志没随分支归档**：`.jsonl` 在沙箱 `/tmp/c08-real/`、`/tmp/ub/`，回收即丢；本文件只留抄回的字段原文，重跑命令都在各节里。
+2. **`chat` 入口无真实端点**：只有子进程判据 `::test_a_real_chat_process_ends_the_session_on_the_budget_word`（mock provider），没在 OpenRouter 上跑 `minihns chat`。
+3. **成员数 8 没跑真实 9 并发**：上限判据是 mock（`::test_the_member_cap_is_still_eight_even_with_a_budget`）；真实端点 R2 只起 1 个成员，没验第 9 个被拒。
+
 ## 状态与未覆盖
 
-- R1、R2、R3 **已跑**，证据如上（会话 id 与字段原文）。
-- R3 见上（`MODEL_COMPLETED` / 退出码 0）。其余端到端场次（U1–U5）见 `docs/verification/agent-team-budget-and-limits-uat.md`（UAT 交独立代理执行与判决）。
+- R1、R2、R3、R4 **已跑**，证据如上（会话 id 与字段原文）。
+- 端到端场次（U1–U5）见 `docs/verification/agent-team-budget-and-limits-uat.md`；判决由独立代理下（2026-12-21 PASS）。
 - **壳显示**（原缺口，2026-12-21 补）：`shell/src/core/groups.ts` 的 `STOP_LABEL` 与 `shell/src/core/notify.ts`
   的 `STOP_REASON_TEXT` 各加一条「团队预算超限」；判据 `shell/tests/groups.test.ts::熔断轮显示失败态，不是已完成`
   与 `notify.test.ts` 文案表该行。红证：删掉 `STOP_LABEL` 那一行后该判据变红（`1 failed | 24 passed`），加回即绿。
