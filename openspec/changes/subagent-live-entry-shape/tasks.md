@@ -25,6 +25,6 @@
 
 ## 4. 收尾（本 change 只到门禁，其余转交 C-06）
 
-- [ ] 4.1 四道门禁：`uv run ruff format --diff src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0；`coverage erase/run/combine/report --fail-under=94.2`（高于 `pyproject.toml` 的 94 地板）
-- [ ] 4.2 真实端点、UAT、变异一轮、Learning Gate：**转交 C-06 主 change**（本 change 是前置形状切片，只改读面键与标题来源，无新端点、无新事件、无写路径）；本 change 归档时须由人确认这条转交成立
-- [ ] 4.3 交付：沙箱无推送凭据，导出 `git format-patch` 到共享盘 `<root>/agv2_51d3dbc68d74e271f017a523ead8732776018c3d/c03-entry-shape-20261221/`，附 `MANIFEST.md` 与 `SHA256SUMS`，报告 head 与绝对路径
+- [x] 4.1 四道门禁（2026-12-21 实测，`uv 0.x` + `uv sync --frozen`）：`ruff format --diff src tests` 退出 0（165 文件已格式化）、`ruff check src tests` 退出 0、`mypy --strict src` 退出 0（61 文件）、`coverage erase/run/combine/report --fail-under=94.2` 退出 0——**1573 passed / 29 skipped**，`TOTAL 94.23%`（8789 条语句 / 507 未覆盖；`session/host.py` 91.84%、`session/delegation.py` 100%、`tools/subagent.py` 98.90%）
+- [x] 4.2 真实端点、UAT、变异一轮、Learning Gate：**已按此转交 C-06 主 change**（本 change 是前置形状切片，只改读面键与标题来源，无新端点、无新事件、无写路径）；归档时须由人确认这条转交成立
+- [x] 4.3 交付：沙箱无推送凭据，已导出 `git format-patch e952e1d..HEAD` 到 `/trae/shared/agv2_51d3dbc68d74e271f017a523ead8732776018c3d/c03-entry-shape-20261221/`（附 `MANIFEST.md` 与 `SHA256SUMS`）；各 patch 在 `e952e1d` 的干净树上串行 `git apply --check` 全过，重建出的 `src/`、`tests/` 与工作树逐字节相同
