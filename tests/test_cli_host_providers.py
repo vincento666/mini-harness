@@ -25,6 +25,7 @@ from cli_blackbox import _cli_process
 from mini_harness.cli.provider_store import (
     ProviderRecord,
     ProviderStore,
+    api_key_env_for,
     static_models,
 )
 from test_cli_host import (
@@ -162,6 +163,7 @@ def test_replacing_without_token_keeps_it_and_delete_clears_it(
     client: httpx.Client, host: SimpleNamespace, stub_models: str
 ) -> None:
     provider = _custom(client, stub_models)
+    key = f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
     replaced = _save(client, id=provider["id"], mode="custom", base_url=stub_models, model="m2")
     assert replaced["id"] == provider["id"]
     assert replaced["has_token"] is True
@@ -172,6 +174,9 @@ def test_replacing_without_token_keeps_it_and_delete_clears_it(
     assert deleted.json()["deleted"] == provider["id"]
     remaining = _providers(client)
     assert provider["id"] not in {item["id"] for item in remaining["providers"]}
+    managed = (host.home / ".credentials.yaml").read_text(encoding="utf-8")
+    assert key not in managed
+    assert SECRET not in (host.config / "providers.json").read_text(encoding="utf-8")
 
 
 def test_custom_mode_needs_base_url_and_model(client: httpx.Client) -> None:
@@ -289,7 +294,7 @@ def test_session_references_stored_provider_without_raw_token(
     assert start["payload"]["base_url"] == stub_models
     assert start["payload"]["model"] == "m1"
     # 日志里只出现键名（F2 派生的自定义键），没有密钥值。
-    assert start["payload"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
+    assert start["payload"]["api_key_env"] == f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
     # 原始 token 既不进请求体也不进日志。
     assert SECRET not in log
 
@@ -311,8 +316,33 @@ def _post(client: httpx.Client, path: str = "/providers", **body: object) -> htt
     return client.post(path, headers=_headers(), json=body)
 
 
+def test_the_host_re_resolves_the_key_on_every_call(
+    client: httpx.Client, host: SimpleNamespace, stub_models: str
+) -> None:
+    """热更新回归：改受管文件后，下一次宿主侧调用用新值（已建实例不换 key 见 seam ⑤）。"""
+    provider = _custom(client, stub_models, model="m1")
+    key = f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
+    _ModelsHandler.seen.clear()
+    _post(client, f"/providers/{provider['id']}/models")
+    managed = host.home / MANAGED
+    text = managed.read_text(encoding="utf-8").replace(f'{key}: "{SECRET}"', f'{key}: "sk-new"')
+    managed.write_text(text, encoding="utf-8")
+    managed.chmod(0o600)
+
+    _post(client, f"/providers/{provider['id']}/models")
+
+    assert _ModelsHandler.seen == [f"Bearer {SECRET}", "Bearer sk-new"]
+    # F2 的键名只由 id 派生：非法字符转 `_`、转大写。
+    assert api_key_env_for("a-b.c") == "MINIHNS_PROVIDER_A_B_C_API_KEY"
+
+
 def test_the_store_keeps_keys_and_references(client: httpx.Client, host: SimpleNamespace) -> None:
-    """删除只清没有其它记录引用的键。"""
+    """自定义记录的键名由 id 派生并落盘；删除只清没有其它记录引用的键。"""
+    url = "http://127.0.0.1:9/v1"
+    saved = _post(client, mode="custom", base_url=url, model="m", token=SECRET).json()["provider"]
+    key = f"MINIHNS_PROVIDER_{saved['id'].upper()}_API_KEY"
+    stored = json.loads((host.config / "providers.json").read_text(encoding="utf-8"))
+    assert next(i for i in stored["providers"] if i["id"] == saved["id"])["api_key_env"] == key
     first = _post(client, mode="preset", preset="deepseek", token=f"{SECRET}-1").json()["provider"]
     second = _post(client, mode="preset", preset="deepseek", token=f"{SECRET}-2").json()["provider"]
     managed = host.home / MANAGED
@@ -357,10 +387,11 @@ def _session(client: httpx.Client, provider_id: str, root: Path) -> httpx.Respon
     )
 
 
-def test_credentials_failures_are_400_and_keep_records(tmp_path: Path) -> None:
-    """失败面：凭据失败在 B1a 是 400 INVALID_ARGUMENT、响应不含值、记录不变。"""
+def test_credentials_failures_are_500_and_keep_records(tmp_path: Path) -> None:
+    """失败面：锁超时与坏文件都是 500、响应不含值、记录不变；`has_token` 只问存在性。"""
+    url = "http://127.0.0.1:9/v1"
     with _isolated(tmp_path, {"DEEPSEEK_API_KEY": ""}) as host:
-        saved = _post(host.client, mode="preset", preset="deepseek", token=SECRET).json()[
+        saved = _post(host.client, mode="custom", base_url=url, model="m", token=SECRET).json()[
             "provider"
         ]
         before = (host.config / "providers.json").read_text(encoding="utf-8")
@@ -375,21 +406,21 @@ def test_credentials_failures_are_400_and_keep_records(tmp_path: Path) -> None:
         )
         refused = _post(host.client, id=saved["id"], mode="preset", preset="deepseek")
 
-        assert locked.status_code == 400
-        assert locked.json()["error"]["code"] == "INVALID_ARGUMENT"
+        assert locked.status_code == 500
+        assert locked.json()["error"]["code"] == "CREDENTIALS_WRITE_FAILED"
         assert listed["has_token"] is False
-        # 预设记录不再允许没有密钥。
+        # 预设记录不再允许没有密钥：这是 400，不是 500。
         assert refused.status_code == 400 and "token" in refused.json()["error"]["detail"]
         assert (host.config / "providers.json").read_text(encoding="utf-8") == before
 
         managed.write_text("version: 9\n", encoding="utf-8")
         managed.chmod(0o600)
         created = _session(host.client, saved["id"], host.root)
-        broken = _post(host.client, mode="preset", preset="deepseek", token=f"{SECRET}-y")
+        broken = _post(host.client, mode="custom", base_url=url, model="m", token=f"{SECRET}-y")
 
-        assert created.status_code == 400
-        assert created.json()["error"]["code"] == "INVALID_ARGUMENT"
-        assert broken.status_code == 400
-        assert broken.json()["error"]["code"] == "INVALID_ARGUMENT"
+        assert created.status_code == 500
+        assert created.json()["error"]["code"] == "CREDENTIALS_UNAVAILABLE"
+        assert broken.status_code == 500
+        assert broken.json()["error"]["code"] == "CREDENTIALS_UNAVAILABLE"
         assert SECRET not in created.text + broken.text
         assert (host.config / "providers.json").read_text(encoding="utf-8") == before

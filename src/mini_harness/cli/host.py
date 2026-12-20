@@ -280,6 +280,8 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
+    "CREDENTIALS_UNAVAILABLE": (500, "CREDENTIALS_UNAVAILABLE"),
+    "CREDENTIALS_WRITE_FAILED": (500, "CREDENTIALS_WRITE_FAILED"),
     "INTERNAL": (500, "INTERNAL"),
 }
 
@@ -675,7 +677,7 @@ class HostServer:
         return has_token(record, self._credentials)
 
     def _credential_response(self, failure: CredentialFailure) -> web.Response:
-        """凭据失败的信封：B1a 先按 400 INVALID_ARGUMENT 回（500 映射在 B1b）。"""
+        """`CREDENTIALS_*` 一律 500：它是宿主侧存储问题，不是请求形状问题（design §9）。"""
         return _failure_response(Failure(failure.code, failure.detail, EXIT_INVALID_ARGUMENT))
 
     def _provider_response(

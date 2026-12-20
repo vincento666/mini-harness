@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import uuid
 from collections.abc import Mapping
@@ -208,6 +209,11 @@ def _preset_default_model(preset: str) -> str:
     return STATIC_MODELS.get(preset, ("",))[0]
 
 
+def api_key_env_for(provider_id: str) -> str:
+    """自定义记录的键名（F2）：宿主派生、壳不暴露、跨重启稳定。"""
+    return f"MINIHNS_PROVIDER_{re.sub(r'[^A-Za-z0-9]', '_', provider_id).upper()}_API_KEY"
+
+
 def has_token(record: ProviderRecord, credentials: Credentials) -> bool:
     """只回答存在性：v2 问三层解析，未迁移的 v1 看遗留明文 token。"""
     if record.token != "":
@@ -243,8 +249,6 @@ def build_record(
     if raw_id != "" and previous is None:
         return Failure("PROVIDER_NOT_FOUND", f"没有 provider {raw_id}", EXIT_INVALID_ARGUMENT)
     token = _text(body.get("token")).strip()
-    if token == "" and previous is not None:
-        token = previous.token
     proxy = _text(body.get("proxy")).strip()
     invalid_proxy = validate_proxy(proxy) if proxy != "" else None
     if invalid_proxy is not None:
@@ -287,10 +291,9 @@ def build_record(
             base_url=base_url,
             model=model,
             proxy=proxy,
-            api_key_env="",
-            token=token,
+            api_key_env=api_key_env_for(record_id),
         ),
-        "",
+        token,
     )
 
 
