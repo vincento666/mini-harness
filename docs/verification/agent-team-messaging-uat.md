@@ -1,6 +1,6 @@
 # agent-team-messaging（C-07）UAT 场次
 
-**状态**：**已跑一轮（独立代理判 ISSUES）**。第一轮判出的四条已修（D1 / D2 / D6 / D7），D3 / D5 记为已知限制并留在 `tasks.md`；下表是**修复后重跑**的实测值，复跑命令见上，判决栏留待独立代理复核。
+**状态**：**复核 PASS**。第一轮由独立代理判 ISSUES（D1 / D2 / D6 / D7），四条修复后**复核代理确认通过**（2026-12-21，测试工程师，独立会话）；D3 / D5 按裁定记为已知限制并留在 `tasks.md`。下表是修复后重跑的实测值，判决栏为复核终值。
 
 **判据来源**：`openspec/changes/agent-team-messaging/specs/{subagent-delegation,goal,memory}/spec.md`；基线 `change/team-budget-and-limits@7ff88a3`，本 change 在 `change/team-messaging`。
 
@@ -86,11 +86,11 @@ uv run --frozen pytest -q tests/test_event_vocabulary.py tests/test_cli_host_pro
 
 | # | 场次 | 观察值 | 判决 |
 | --- | --- | --- | --- |
-| 1 | U1 | `U1_member_turns=["s1","s2"]`；`U1_member_messages[0].turn_id="s2"`、`content="请报告 src 的文件数"`、`source={"kind":"agent","from_session_id":"<lead_id>"}`（与报告 `lead_id` 相同）；`minihns replay` 两条都 `exit=0` | 通过（待复核） |
-| 2 | U2 | `U2_delivery={"outcome":"OK","meta":{"queued":true,"depth":1}}`；`U2_log_before_run=""`（投递那一刻接收方日志零字节） | 通过（待复核） |
-| 3 | U3 | `U1_member_tool_outcomes=["GOAL_AUTHORITY_REQUIRED"]`、`U3_goal_updated_count=0`；`pytest -k memory_evidence` 2 passed（`MEMORY_CONSOLIDATION_REJECTED` 且 `MEMORY.md` 未变） | 通过（待复核） |
-| 4 | U4 | `U4_human_first_queued=false`、`U4_human_second_queued=true`、`U4_human_third="SESSION_BUSY"`；`U4_overflow="TEAM_QUEUE_FULL"`、`U4_queue_depth_kept=64`；顺序 `[收尾通知(agent), 人的第一句(user), 人的第二句(user), 队友 0(agent), 队友 1(agent), 队友 2(agent)]` | 通过（待复核） |
-| 5 | U5 | `U5_member_seq_sequential=true`、`U5_lead_seq_sequential=true`；`U5_lead_types` = `context/assembled, model/request, model/response, session/start, step/end, step/start, turn/end, turn/start, user/message`（既有九类，无新类型）；`pytest tests/test_event_vocabulary.py tests/test_cli_host_protocol_surface.py` 全绿 | 通过（待复核） |
+| 1 | U1 | `U1_member_turns=["s1","s2"]`；`U1_member_messages[0].turn_id="s2"`、`content="请报告 src 的文件数"`、`source={"kind":"agent","from_session_id":"<lead_id>"}`（与报告 `lead_id` 相同）；`minihns replay` 两条都 `exit=0` | **PASS** |
+| 2 | U2 | `U2_delivery={"outcome":"OK","meta":{"queued":true,"depth":1}}`；`U2_log_before_run=""`（投递那一刻接收方日志零字节） | **PASS** |
+| 3 | U3 | `U1_member_tool_outcomes=["GOAL_AUTHORITY_REQUIRED"]`、`U3_goal_updated_count=0`；`pytest -k memory_evidence` 2 passed（`MEMORY_CONSOLIDATION_REJECTED` 且 `MEMORY.md` 未变） | **PASS** |
+| 4 | U4 | `U4_human_first_queued=false`、`U4_human_second_queued=true`、`U4_human_third="SESSION_BUSY"`；`U4_overflow="TEAM_QUEUE_FULL"`、`U4_queue_depth_kept=64`；顺序 `[收尾通知(agent), 人的第一句(user), 人的第二句(user), 队友 0(agent), 队友 1(agent), 队友 2(agent)]` | **PASS** |
+| 5 | U5 | `U5_member_seq_sequential=true`、`U5_lead_seq_sequential=true`；`U5_lead_types` = `context/assembled, model/request, model/response, session/start, step/end, step/start, turn/end, turn/start, user/message`（既有九类，无新类型）；`pytest tests/test_event_vocabulary.py tests/test_cli_host_protocol_surface.py` 全绿 | **PASS** |
 
 **第一轮 ISSUES 的处置**（见 `tasks.md` 4.2 与本文件顶部状态）：
 
@@ -101,3 +101,7 @@ uv run --frozen pytest -q tests/test_event_vocabulary.py tests/test_cli_host_pro
 - **D3 / D5（不修）**：根会话系统提示与工具表的漂移、`goal edit` 无独立判据——记进 `tasks.md` 的已知限制，留给 C-10 / C-09。
 
 **判决口径**：只认命令输出与日志值，不接受实现者自述；任一场次不通过即 `ISSUES`，写清观察值与期望值的差。
+
+**复核记录**：2026-12-21 · 测试工程师（独立 UAT 代理，与本 change 实现者不同会话）· 结论 **PASS**（五场全部通过；第一轮四条 ISSUES 的修复经复核，剩一条文档问题——变异表 M8 的杀死数——已在 `docs/verification/agent-team-messaging-mutation.md` 按实测改为 2 条）。
+
+**未在真实端点验的两处（D3 已知限制的一部分）**：Team preset 打开后，`session/start.tools` 记 18 项而同一会话 `model/request` 的 `tools` 是 22 项——`session/start` 在 `_wire_handle` 接上 Team 面之前写出，因此少报那四个工具。这是根会话「系统提示与工具表漂移」的同一族问题，归 C-10（与提示词收敛一起处理），本 change 不修。

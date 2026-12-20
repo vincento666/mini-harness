@@ -37,8 +37,8 @@
 ## 4. 收尾
 
 - [x] 4.1 真实端点验收（`docs/verification/agent-team-messaging-real-endpoint.md`）：DeepSeek 下 Lead + 1 成员互发两条消息、成员收尾通知回 Lead、两侧 `replay` 相等、`human_driven=False`
-- [x] 4.2 UAT 验收（`docs/verification/agent-team-messaging-uat.md`）：第一轮由独立代理判 **ISSUES**（D1/D2/D6/D7），四条已修；观察表按修复后重跑的实测值回填，等复核。场次手册与造场脚本（`agent-team-messaging-uat-scene.py`）可复跑，无人的专场次
-  - **已知限制（本轮不修，随任务书裁定）**：**D3** 根会话的系统提示与工具表在 Team preset 打开后仍有漂移（提示词没提四个工具）→ 归 C-10 与提示词收敛；**D5** `goal edit` 走的是与 `pause/resume` 同一个 `human_driven` 闸门，没有独立判据 → 归 C-09
+- [x] 4.2 UAT 验收（`docs/verification/agent-team-messaging-uat.md`）：第一轮由独立代理判 **ISSUES**（D1/D2/D6/D7），四条已修并经**复核 PASS**（2026-12-21，测试工程师，独立会话）；观察表按修复后重跑的实测值回填，判决栏为复核终值。场次手册与造场脚本（`agent-team-messaging-uat-scene.py`）可复跑，无人的专场次
+  - **已知限制（本轮不修，随任务书裁定）**：**D3** 根会话的系统提示与工具表在 Team preset 打开后仍有漂移（提示词没提四个工具；`session/start.tools` 记 18 项而同一会话 `model/request` 的 `tools` 是 22 项，因为 `start` 在 `_wire_handle` 接上 Team 面之前写出）→ 归 C-10 与提示词收敛；**D5** `goal edit` 走的是与 `pause/resume` 同一个 `human_driven` 闸门，没有独立判据 → 归 C-09
 - [x] 4.3 变异测试一轮（`docs/verification/agent-team-messaging-mutation.md`）：design §5 的七个种子逐个改坏，全部被杀死，还原后回到基线
 - [x] 4.4 Learning Gate：见 `docs/lessons.md` 收件箱（2026-12-21 那一条）
 - [ ] 4.5 归档时 sync delta 进主规格：`subagent-delegation`（三条 ADDED）、`goal`（一条 MODIFIED + 一条 ADDED）、`memory`（一条 ADDED），`openspec validate --all --strict` 全量重跑——按约束本 change **不合 main**，留给归档动作
