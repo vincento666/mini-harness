@@ -17,6 +17,7 @@ from typing import Literal
 
 from mini_harness.commands import RESERVED, execute_command
 from mini_harness.components import with_approval
+from mini_harness.credentials import CREDENTIALS_UNAVAILABLE
 from mini_harness.events import (
     EventLog,
     EventRecord,
@@ -566,8 +567,12 @@ def select_model(
         reasoning_effort=current.reasoning_effort,
         fixture=fixture,
         environ=environ,
+        api_key_file=current.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
+        # 凭据失败有自己的码（500）：它既不是「形状不对」也不是「模型不可用」。
+        if built.code == CREDENTIALS_UNAVAILABLE:
+            return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
         code = "INVALID_ARGUMENT" if built.kind == "invalid" else "MODEL_UNAVAILABLE"
         return Failure(code, built.detail, EXIT_INVALID_ARGUMENT)
     provider, built_endpoint = built
@@ -855,6 +860,7 @@ def _title_provider(settings: SessionSettings, environ: Mapping[str, str]) -> Pr
         reasoning_effort=settings.reasoning_effort,
         fixture=settings.fixture,
         environ=environ,
+        api_key_file=settings.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
         return None

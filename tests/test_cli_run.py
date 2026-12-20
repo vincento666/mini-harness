@@ -659,6 +659,7 @@ _RUN_SWITCHES = {
     "--base-url",
     "--model",
     "--api-key-env",
+    "--api-key-file",
     "--proxy",
     "--max-steps",
     "--window",

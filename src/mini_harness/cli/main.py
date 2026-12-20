@@ -184,6 +184,14 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--api-key-file",
+        default=None,
+        help=(
+            "dotenv 格式的密钥文件（NAME=VALUE、# 注释、可选 export 与引号）。"
+            "不读进程环境代理变量；没给时读 $MINIHNS_HOME/.env，不存在是正常情况。"
+        ),
+    )
+    parser.add_argument(
         "--proxy",
         default=None,
         help=(

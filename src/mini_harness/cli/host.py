@@ -46,6 +46,7 @@ from mini_harness.cli.provider_store import (
 )
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
+from mini_harness.credentials import Credentials
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
@@ -278,6 +279,8 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
+    "CREDENTIALS_UNAVAILABLE": (500, "CREDENTIALS_UNAVAILABLE"),
+    "CREDENTIALS_WRITE_FAILED": (500, "CREDENTIALS_WRITE_FAILED"),
     "INTERNAL": (500, "INTERNAL"),
 }
 
@@ -673,7 +676,10 @@ class HostServer:
     ) -> web.Response:
         return web.json_response(
             {
-                "provider": record.public(default=record.id == default_id),
+                "provider": record.public(
+                    default=record.id == default_id,
+                    has_token=self._providers.has_token(record),
+                ),
                 "default_provider_id": default_id,
             },
             status=status,
@@ -683,38 +689,66 @@ class HostServer:
         records, default_id = self._providers.load()
         return web.json_response(
             {
-                "providers": [record.public(default=record.id == default_id) for record in records],
+                "providers": [
+                    record.public(
+                        default=record.id == default_id,
+                        has_token=self._providers.has_token(record),
+                    )
+                    for record in records
+                ],
                 "default_provider_id": default_id,
             }
         )
 
     async def _save_provider(self, request: web.Request) -> web.Response:
-        """保存或替换一条 provider；`id` 省略是新增，给了就覆盖同 id（旧 token 一起换掉）。"""
+        """保存或替换一条 provider；token 写进受管凭据文件，记录里只留变量名。"""
         try:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         records, default_id = self._providers.load()
-        built = build_record(body, records)
+        built = build_record(body, records, has_credential=self._providers.has_credential)
         if isinstance(built, Failure):
             return _failure_response(built)
-        updated = replace_record(records, built)
+        previous = find(records, built.id)
+        stored = replace(built, token="")
+        updated = replace_record(records, stored)
         # 第一条即默认：还没有默认时，新存的这条成为默认。
-        next_default = default_id if find(updated, default_id or "") is not None else built.id
-        self._providers.write(updated, next_default)
+        next_default = default_id if find(updated, default_id or "") is not None else stored.id
+        failure = self._providers.persist(
+            updated, next_default, secret=built.token, secret_name=built.api_key_env
+        )
+        if failure is not None:
+            return _error(500, failure.code, failure.detail)
+        # 换了预设（密钥名跟着换）时，旧键若不再被任何记录引用就不能留在磁盘上。
+        if (
+            previous is not None
+            and previous.api_key_env != stored.api_key_env
+            and not any(item.api_key_env == previous.api_key_env for item in updated)
+        ):
+            orphan = self._providers.credentials.delete(previous.api_key_env)
+            if orphan is not None:
+                return _error(500, orphan.code, orphan.detail)
         created = (
             not isinstance(body, dict) or not isinstance(body.get("id"), str) or body["id"] == ""
         )
-        return self._provider_response(built, next_default, 201 if created else 200)
+        return self._provider_response(stored, next_default, 201 if created else 200)
 
     async def _delete_provider(self, request: web.Request) -> web.Response:
-        """删除一条 provider：记录与 token 一起消失；删的是默认则默认清空。"""
+        """删除一条 provider：记录消失；同一密钥名不再被别的记录引用时一并删凭据。"""
         provider_id = request.match_info["provider_id"]
         records, default_id = self._providers.load()
-        if find(records, provider_id) is None:
+        removed = find(records, provider_id)
+        if removed is None:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
         next_default = None if default_id == provider_id else default_id
-        self._providers.write(remove_record(records, provider_id), next_default)
+        remaining = remove_record(records, provider_id)
+        # 两条记录共享同一个密钥名时不能连带删掉另一条还在用的凭据。
+        if not any(item.api_key_env == removed.api_key_env for item in remaining):
+            failure = self._providers.credentials.delete(removed.api_key_env)
+            if failure is not None:
+                return _error(500, failure.code, failure.detail)
+        self._providers.write(remaining, next_default)
         return web.json_response({"deleted": provider_id, "default_provider_id": next_default})
 
     async def _provider_models(self, request: web.Request) -> web.Response:
@@ -726,7 +760,7 @@ class HostServer:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
         fetched = await fetch_models(
             base_url=record.base_url,
-            api_key=record.token or LOCAL_TOKEN_PLACEHOLDER,
+            api_key=self._providers.credential_value(record) or LOCAL_TOKEN_PLACEHOLDER,
             proxy=record.proxy or None,
         )
         if isinstance(fetched, ModelListFailure):
@@ -743,7 +777,10 @@ class HostServer:
             self._providers.write(replace_record(records, record), default_id)
         return web.json_response(
             {
-                "provider": record.public(default=record.id == default_id),
+                "provider": record.public(
+                    default=record.id == default_id,
+                    has_token=self._providers.has_token(record),
+                ),
                 "models": models,
                 "source": source,
                 "detail": detail,
@@ -1224,10 +1261,11 @@ def _session_request(defaults: AssemblyRequest, body: object) -> AssemblyRequest
 def _bind_provider(
     body: dict[str, object], store: ProviderStore, environ: Mapping[str, str]
 ) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
-    """`provider_id` → 具体端点 + 进程内密钥：请求体不必也不许再给原始 token。
+    """`provider_id` → 具体端点 + 密钥来源：请求体不必也不许再给原始 token。
 
-    端点四件套只从宿主存的记录读（与 `provider_id` 同时给是互斥错误），密钥经
-    `TOKEN_ENV_NAME` 传进装配层，不落日志、不进响应。
+    端点四件套只从宿主存的记录读（与 `provider_id` 同时给是互斥错误）。v2 记录用
+    `api_key_env` 让装配层自己按三层解析，密钥不进进程环境；只有 v1 未迁移的记录还带着
+    内联 token，仍走 `TOKEN_ENV_NAME` 的进程内口径，行为与加这个能力之前一致。
     """
     provider_id = body.get("provider_id")
     if provider_id is None:
@@ -1257,11 +1295,15 @@ def _bind_provider(
         provider=record.provider,
         base_url=record.base_url,
         model=record.model,
-        api_key_env=TOKEN_ENV_NAME,
+        api_key_env=record.api_key_env if record.token == "" else TOKEN_ENV_NAME,
     )
     if record.proxy != "":
         resolved["proxy"] = record.proxy
-    return resolved, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
+    if record.token == "":
+        # v2 记录：装配层按记录里的变量名自己解析，密钥不进进程环境。
+        return resolved, environ
+    # v1 未迁移的记录：沿用进程内口径（一批发 token 副本），行为与加这个能力之前一致。
+    return resolved, {**environ, TOKEN_ENV_NAME: record.token}
 
 
 def _report_failure(code: str, detail: str, exit_code: int) -> int:
@@ -1399,6 +1441,14 @@ def host_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None
     invalid = _validate_startup(args)
     if invalid is not None:
         return _report_failure("INVALID_ARGUMENT", invalid, EXIT_INVALID_ARGUMENT)
+    # 显式 `--api-key-file` 读不出：启动前就以自己的码退出，不建日志、不绑端口。
+    key_file_failure = Credentials(
+        environ=source, api_key_file=getattr(args, "api_key_file", None)
+    ).check_key_file()
+    if key_file_failure is not None:
+        return _report_failure(
+            key_file_failure.code, key_file_failure.detail, EXIT_INVALID_ARGUMENT
+        )
     static_root, static_detail = prepare_static_root(getattr(args, "static_dir", None))
     if static_detail is not None:
         return _report_failure("INVALID_ARGUMENT", static_detail, EXIT_INVALID_ARGUMENT)

@@ -108,6 +108,8 @@ class SessionSettings:
     compaction_retain_tokens: int = DEFAULT_COMPACTION_RETAIN_TOKENS
     # 端点三条结伴出现：payload 里那三个字段由这一个对象派生。
     endpoint: ProviderEndpoint | None = None
+    # 密钥文件路径（`--api-key-file`）：会话内切换模型时按同一条再解析一次密钥。
+    api_key_file: str | None = None
     # mock 的 fixture 路径：只给 `model/request.fixture` 与 resume 取，不进 `session/start`。
     fixture: str | None = None
     # 出口是启动期事实（ADR-0006）：会话内切模型沿用同一条代理，请求体不能改它。
