@@ -1,6 +1,6 @@
 # subagent-live-control（Agent Team C-02）：proposal
 
-> 基线 `exp/agent-team-0.1.5@edba530`（1.1 活登记与 1.3 结构化回执均已合入该提交）。单写线分支 `change/subagent-live-control` 自该提交切出，不走 `main`；本 change 只写规格与 UAT 骨架，**不含产品代码**。
+> 基线 `exp/agent-team-0.1.5@edba530`（1.1 活登记与 1.3 结构化回执均已合入该提交）。单写线分支 `change/subagent-live-control` 自该提交切出，不走 `main`；本 change 只写规格（proposal / design / tasks 与两个 spec delta），**不含产品代码**；UAT 骨架作为独立后续素材，**不随本 propose 提交**。
 
 ## 术语
 
@@ -37,7 +37,7 @@
 
 ## 改动白名单（唯一写者）
 
-本分支（propose）只写 `openspec/changes/subagent-live-control/**` 与 `docs/verification/subagent-live-control-uat.md`；`src/**`、`openspec/specs/**`、`turn_loop.py`、`main` 一律不碰。
+本分支（propose）只写 `openspec/changes/subagent-live-control/**`（UAT 骨架作为独立后续素材，不随本 propose 提交）；`src/**`、`openspec/specs/**`、`turn_loop.py`、`main` 一律不碰。
 
 apply 阶段的落地面（另立分支，列出来供人审范围）：`src/mini_harness/session/host.py`、`src/mini_harness/cli/host.py`、`src/mini_harness/session/delegation.py`、`src/mini_harness/tools/subagent.py`、`tests/test_subagent.py`、`tests/test_cli_subagent.py`。本分支是该 change 目录的**唯一写者**，其它并行轨不得改这些文件。
 
