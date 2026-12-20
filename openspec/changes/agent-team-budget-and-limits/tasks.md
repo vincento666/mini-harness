@@ -1,37 +1,38 @@
 # agent-team-budget-and-limits：tasks
 
-> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-20）**：propose 已落盘，**未开工**；等 C-06 合入、F1–F4 裁定与人审后再 apply。`openspec` 不在 PATH，用 `npx -y @fission-ai/openspec@2.4.1` 代跑。
+> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-21）**：1.1–3.3 已 apply（分支 `change/team-budget-and-limits`，基线 `change/team-member-surface@bc98637`）；4.1 / 4.3 已跑，4.2 交独立代理，4.4 已落，4.5 属归档。`openspec` 不在 PATH，用 `npx -y @fission-ai/openspec@2.4.1` 代跑。
 
 ## 0. 开工前置
 
-- [ ] 0.1 C-06 已合入（成员上限 8 的口径在，本 change 只在其上装预算）
-- [ ] 0.2 F1–F4 裁定落盘；`docs/agent-team/03-decisions-and-risks.md` 的 D11 与本 design 一致
-- [ ] 0.3 归档序复核：按当时的 `openspec/specs/turn-loop/spec.md` 复核 delta（`停止判定写在 step/end` 是否已被别的 change 改过）
+- [x] 0.1 C-06 已合入（成员上限 8 的口径在，本 change 只在其上装预算）—— 基线 `bc98637` 的 `MAX_MEMBERS == MAX_ACTIVE_SUBAGENTS == 8` 与 `DefaultSubagentPolicy.max_active` 同源
+- [x] 0.2 F1–F4 裁定落盘 —— 取 design 的推荐值（三维都做 / `io_failed` / 一个词 / 只在步末），理由与代价记在 design §6、§7；`docs/agent-team/03-decisions-and-risks.md` 的 D11 在 propose 分支上，本分支白名单不含它
+- [x] 0.3 归档序复核 —— 主规格 `turn-loop` 的「停止判定写在 step/end」仍是七词表（缺 `NETWORK_ERROR`，落后代码一个词）；delta 已按实况补成九词表并在 design 顶部记明
 
 ## 1. 词表与配置（seam ① 回合循环）
 
-- [ ] 1.1 `StopReason` 加 `TEAM_BUDGET_EXCEEDED`，`STOP_REASONS` 同源跟随；`NO_CONTINUE_REASONS` 加同词（判据：`STOP_REASONS` 含该值、`NO_CONTINUE_REASONS` 含该值；事件词表快照只多这一个取值）；先红 → 转绿
-- [ ] 1.2 `[team.budget]` 三个字段与装配期校验（判据：负数/非整数在 session 开始前失败；缺省即关闭）；先红 → 转绿
-- [ ] 1.3 关闭时零回归：未配置预算时预算检查整段不执行（判据：既有 `MAX_STEPS` 收尾词不变、全量既有判据全绿）；先红 → 转绿
+- [x] 1.1 `StopReason` 加 `TEAM_BUDGET_EXCEEDED`，`STOP_REASONS` 同源跟随；`NO_CONTINUE_REASONS` 加同词 —— 判据 `tests/test_team_budget.py::test_the_stop_reason_vocabulary_gains_exactly_one_value`（九词表逐字钉死）、`::test_a_budget_cut_round_does_not_start_another_round`
+- [x] 1.2 `[team.budget]` 三个字段与装配期校验 —— 判据 `::test_a_bad_budget_value_is_a_config_failure_before_the_session_starts`（负数 / `bool` / 字符串 / 小数 / 未知键）、`::test_the_config_file_accepts_the_team_section`、`::test_the_budget_defaults_are_closed_in_the_layer_stack`
+- [x] 1.3 关闭时零回归：未配置预算时预算检查整段跳过 —— 判据 `::test_the_team_step_cap_wins_over_max_steps_at_the_same_step` 的对照组（预算关掉时收尾词仍是 `MAX_STEPS`）+ 全量既有判据一行未改、全绿
 
 ## 2. 熔断（seam ①）
 
-- [ ] 2.1 token 维度：步末按 `usage` 四桶之和比较上限（判据：超限那步 `stop_reason == "TEAM_BUDGET_EXCEEDED"`，本轮无下一步）；先红 → 转绿
-- [ ] 2.2 墙钟维度：用运行起点到边界的单调时钟差（判据：超限三处同词；不读 `ts`）；先红 → 转绿
-- [ ] 2.3 步数维度：团队预算开启时优先于 `MAX_STEPS`（判据：两者同一步都成立时收尾词是 `TEAM_BUDGET_EXCEEDED`）；先红 → 转绿
-- [ ] 2.4 不续轮：熔断后 `rounds_started` 不增、目标 phase 不变（判据：有 active 目标也不开下一轮）；先红 → 转绿
-- [ ] 2.5 不串轴：不写 `error/fence` / `error/context`、不改 `turn/start` 权限事实、不改沙箱/审批/工具表；先红 → 转绿
+- [x] 2.1 token 维度 —— 判据 `::test_going_over_the_token_limit_cuts_the_step_with_the_budget_word`（第一步 60 不超 100、第二步累到 120 熔断；`step/end` / `turn/end` / `session/end` 三处同词、无第三步）
+- [x] 2.2 墙钟维度 —— 判据 `::test_going_over_the_wall_clock_limit_cuts_the_step_with_the_budget_word`（慢的一步 1.1s > 1s 收尾）；`::test_the_wall_clock_comes_from_the_run_not_from_the_log_timestamps`（把 `session/start.ts` 改成两年前不误熔断：读的是单调时钟）
+- [x] 2.3 步数维度优先于 `MAX_STEPS` —— 判据 `::test_the_team_step_cap_wins_over_max_steps_at_the_same_step`
+- [x] 2.4 不续轮 —— 判据 `::test_a_budget_cut_round_starts_no_next_round_even_with_an_active_goal`（有 active 目标 + 已武装，仍只有 1 个 `turn/start`、`rounds_started` 不动、`phase` 仍 `active`）、`::test_settle_turn_disarms_the_goal_without_changing_its_phase`
+- [x] 2.5 不串轴 —— 判据 `::test_a_budget_cut_does_not_touch_the_other_axes`（无 `error/fence`、无 `error/context`、无 `error/abort`；`turn/start` 的 `sandbox`/`approval` 不变；事件类型集不越界）
 
 ## 3. 父结果与冻结面（seam ⑦ / ⑥）
 
-- [ ] 3.1 子会话熔断的父结果：`outcome != "OK"`、`meta.subagent.stop_reason == "TEAM_BUDGET_EXCEEDED"`、`status` 在既有 `SubagentStatus` 内（F2 裁定值）；先红 → 转绿
-- [ ] 3.2 普通 subagent 零回归：未开团队预算时成功 / 失败 / 派发前失败三类结果与文本逐字不变；先红 → 转绿
-- [ ] 3.3 冻结面：`protocol=1`、九键、无新端点、无新事件类型；先红 → 转绿
+- [x] 3.1 子会话熔断的父结果 —— 判据 `::test_a_budget_cut_member_is_not_a_success_in_the_parent_result`（`outcome == TOOL_IO_FAILED`、`subagent.stop_reason == TEAM_BUDGET_EXCEEDED`、`status == io_failed` 在旧词表内；父轮照常跑第二步）
+- [x] 3.2 普通 subagent 零回归 —— 既有 `tests/test_subagent.py` 全绿，一行未改
+- [x] 3.3 冻结面 —— `protocol` 仍 `1`、读面九键未动、无新端点、无新事件类型（`::test_a_budget_cut_does_not_touch_the_other_axes` 的事件类型集 + `tests/test_event_vocabulary.py` 全绿）；成员数上限仍是 8（`::test_the_member_cap_is_still_eight_even_with_a_budget`）
+- [x] 3.4 运行级收尾（proposal 没编号，属 2.3 之后发现的落地面）—— 判据 `::test_the_host_ends_the_whole_run_with_the_budget_word`（`status == ended`、`session/end` 同词、再投消息是 404 语义）；`::test_the_cli_maps_the_budget_word_to_its_own_exit_code`（退出码 6，不复用 3/4）；`::test_a_real_run_process_exits_6_and_writes_the_word` 与 `::test_a_real_chat_process_ends_the_session_on_the_budget_word`（真子进程）
 
 ## 4. 收尾
 
-- [ ] 4.1 真实端点验收（记录 `docs/verification/agent-team-budget-and-limits-real-endpoint.md`）：真实端点下把 token 上限设到刚好超一次，跑一次根会话 + 1 成员，确认三处同词且父结果不是完成；mock 全绿不算完成
-- [ ] 4.2 UAT 验收（记录 `docs/verification/agent-team-budget-and-limits-uat.md`；独立代理跑与判决，非实现者；需人的场次先问人）
-- [ ] 4.3 变异测试一轮（记录 `docs/verification/agent-team-budget-and-limits-mutation.md`）：按 design §5 的七个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
-- [ ] 4.4 Learning Gate：把本轮可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱（「新增 `stop_reason` 必须复核 `_child_outcome` 的映射」至少进可执行类，落成一条测试），没有就写 `NO-PROMOTION`
-- [ ] 4.5 归档时 sync delta 进主规格：`turn-loop`（一条 MODIFIED + 一条 ADDED）、`subagent-delegation`（一条 ADDED），`openspec validate --all --strict` 全量重跑；不手改主规格假绿
+- [x] 4.1 真实端点验收 —— `docs/verification/agent-team-budget-and-limits-real-endpoint.md`
+- [ ] 4.2 UAT 验收 —— 骨架与可达性写在 `docs/verification/agent-team-budget-and-limits-uat.md`，**由独立代理执行与判决**，本分支不含判决
+- [x] 4.3 变异测试一轮 —— `docs/verification/agent-team-budget-and-limits-mutation.md`
+- [x] 4.4 Learning Gate —— `docs/lessons.md` 收件箱三条（可执行两条 + 判断一条）
+- [ ] 4.5 归档时 sync delta 进主规格：`turn-loop`（一条 MODIFIED + 一条 ADDED）、`subagent-delegation`（一条 ADDED），`openspec validate --all --strict` 全量重跑；不手改主规格假绿 —— **属归档，本任务书不做**

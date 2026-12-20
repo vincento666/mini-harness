@@ -17,6 +17,7 @@ from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.events.fold import Message, fold
 from mini_harness.goals import GoalPolicy
 from mini_harness.loop import STOP_REASONS
+from mini_harness.loop.settings import TeamBudget
 from mini_harness.memory import PROJECT_CHAR_LIMIT, FileMemoryStore, MemoryState
 from mini_harness.provider import (
     AssistantTurn,
@@ -561,6 +562,17 @@ async def test_every_stop_reason_is_reachable(tmp_path: Path) -> None:
     network.mkdir()
     log, _ = await run_session_fixture(
         network, "s-network", _NetworkFailureProvider(), registry=ToolRegistry(), max_steps=8
+    )
+    observed |= _stop_reasons(log)
+
+    budget = tmp_path / "budget"
+    budget.mkdir()
+    log, _ = await run_fixture_session(
+        budget,
+        "s-budget",
+        [{"content": "算完", "finish_reason": "stop", "usage": {"input_tokens": 10}}],
+        registry=ToolRegistry(),
+        team_budget=TeamBudget(max_tokens=1),
     )
     observed |= _stop_reasons(log)
 
