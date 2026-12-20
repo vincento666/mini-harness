@@ -25,6 +25,7 @@ from test_cli_host import (
     _wait_for_health,
     _wait_until_idle,
 )
+from test_cli_host_history import _all_frames
 
 
 def _delegating_fixture(tmp_path: Path) -> Path:
@@ -500,17 +501,75 @@ def test_the_parent_stream_does_not_forward_child_events(tmp_path: Path) -> None
             listed = client.get("/sessions", headers=_headers()).json()["sessions"]
             child = next(item for item in listed if item.get("parent_session_id") == root)
 
-        streamed = "\n".join(frame["data"] for frame in frames)
-        # 父流里只有父自己的记录：子会话的 id 与它的 session/start 一次都不出现。
-        assert child["session_id"] not in streamed
-        starts = [
-            json.loads(frame["data"])["payload"]
-            for frame in frames
-            if frame["event"] == "session/start"
-        ]
+        streamed = [json.loads(frame["data"]) for frame in frames]
+        child_id = str(child["session_id"])
+        # 冻结面的原意是「不转发子过程」，按**归属**判、不按子串出现判：
+        # 父流里不得有归属子会话的记录，也不得出现子会话产生的过程记录。
+        # 父自己的 `tool/result` 里允许带 `meta.subagent.child_session_id`（那是父的工具结果）。
+        assert [
+            record["session_id"] for record in streamed if record["session_id"] == child_id
+        ] == []
+        # 也不得把子会话的过程记录改写成父的记录转发（除父自己的 `tool/result` 回执）。
+        assert [
+            record
+            for record in streamed
+            if record["type"].startswith(("session/", "model/", "tool/"))
+            and record["type"] != "tool/result"
+            and child_id in json.dumps(record["payload"], ensure_ascii=False)
+        ] == []
+        # 子会话自己的 `session/start` 一次都不出现（父流里只有一个 `entry=host` 的 start）。
+        starts = [record["payload"] for record in streamed if record["type"] == "session/start"]
         assert [payload["entry"] for payload in starts] == ["host"]
+        # 回执只出现在父自己的 `tool/result` 里，且带的是子会话 id。
+        receipts = [
+            record["payload"]["subagent"]
+            for record in streamed
+            if record["type"] == "tool/result" and "subagent" in record["payload"]
+        ]
+        assert [receipt["child_session_id"] for receipt in receipts] == [child_id]
     finally:
         _stop(process)
+
+
+def test_the_receipt_reaches_the_parent_history(tmp_path: Path) -> None:
+    """3.1 S6：真实 host 子进程里回执进 `/history/events`，子会话 id 与列表里那条一致。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _delegating_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir))
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            root = _create_session(client, workspace, fixture)
+            response = client.post(
+                f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            assert response.status_code == 202, response.text
+            _wait_until_idle(client, root)
+            with client.stream(
+                "GET", f"/sessions/{root}/history/events", headers=_headers()
+            ) as stream:
+                frames = _all_frames(stream)
+            listed = client.get("/sessions", headers=_headers()).json()["sessions"]
+    finally:
+        _stop(process)
+
+    # 耐久帧带 `id`；末帧 `stream/end` 不带。
+    records = [json.loads(frame["data"]) for frame in frames if "id" in frame]
+    result = next(
+        record
+        for record in records
+        if record["type"] == "tool/result" and "subagent" in record["payload"]
+    )
+    child = next(item for item in listed if item.get("parent_session_id") == root)
+    receipt = result["payload"]["subagent"]
+    assert receipt["receipt"] == 1
+    assert receipt["status"] == "ok"
+    assert receipt["child_session_id"] == child["session_id"]
 
 
 def test_a_cancelled_child_is_still_listed(tmp_path: Path) -> None:

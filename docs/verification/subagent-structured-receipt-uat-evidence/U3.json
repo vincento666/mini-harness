@@ -1,0 +1,216 @@
+{
+  "scenario": "U3",
+  "port": 45033,
+  "create_status": 201,
+  "root_session_id": "be6d4c633ba146d8b47074614daac43b",
+  "message_status": 202,
+  "root_state": {
+    "session_id": "be6d4c633ba146d8b47074614daac43b",
+    "title": "任务",
+    "status": "idle",
+    "workspace": "/tmp/uat-runs/U3/workspace",
+    "created_at": "2026-12-19T18:06:16.047145+00:00",
+    "last_seq": 15,
+    "turns": 1,
+    "parent_session_id": null,
+    "depth": 0
+  },
+  "sessions": [
+    {
+      "session_id": "565491a88834476f96092546c392969d",
+      "title": "会撞 provider",
+      "status": "ended",
+      "workspace": "/tmp/uat-runs/U3/workspace",
+      "created_at": "2026-12-19T18:06:16.073665+00:00",
+      "last_seq": 8,
+      "turns": 1,
+      "parent_session_id": "be6d4c633ba146d8b47074614daac43b",
+      "depth": 1
+    },
+    {
+      "session_id": "be6d4c633ba146d8b47074614daac43b",
+      "title": "任务",
+      "status": "idle",
+      "workspace": "/tmp/uat-runs/U3/workspace",
+      "created_at": "2026-12-19T18:06:16.047145+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": null,
+      "depth": 0
+    }
+  ],
+  "history_first_equals_second": true,
+  "record_types": [
+    "session/start",
+    "turn/start",
+    "user/message",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "tool/call",
+    "tool/result",
+    "step/end",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "error/model",
+    "step/end",
+    "turn/end"
+  ],
+  "subagent_tool_results": [
+    {
+      "step_id": "t1",
+      "tool_call_id": "c1",
+      "outcome": "TOOL_IO_FAILED",
+      "content": "子会话 565491a88834476f96092546c392969d 失败（PROVIDER_EXHAUSTED）\n它没有留下收尾文本。\n子会话 565491a88834476f96092546c392969d 的模型调用失败（PROVIDER_EXHAUSTED）：fixture 只有 1 条条目，第 2 次调用没有回复可用",
+      "subagent": {
+        "receipt": 1,
+        "child_session_id": "565491a88834476f96092546c392969d",
+        "status": "io_failed",
+        "stop_reason": "PROVIDER_ERROR",
+        "turns": 1,
+        "steps": 1,
+        "duration_ms": 24,
+        "failure_code": "PROVIDER_EXHAUSTED"
+      }
+    }
+  ],
+  "tool_calls": [
+    "subagent"
+  ],
+  "child": {
+    "child_session_id": "565491a88834476f96092546c392969d",
+    "listed": {
+      "session_id": "565491a88834476f96092546c392969d",
+      "title": "会撞 provider",
+      "status": "ended",
+      "workspace": "/tmp/uat-runs/U3/workspace",
+      "created_at": "2026-12-19T18:06:16.073665+00:00",
+      "last_seq": 8,
+      "turns": 1,
+      "parent_session_id": "be6d4c633ba146d8b47074614daac43b",
+      "depth": 1
+    },
+    "log": "/tmp/uat-runs/U3/sessions/565491a88834476f96092546c392969d.jsonl",
+    "readable": true,
+    "log_record_session_id": "565491a88834476f96092546c392969d",
+    "log_session_start": {
+      "entry": "subagent",
+      "workspace": "/tmp/uat-runs/U3/workspace",
+      "provider": "mock",
+      "max_steps": 8,
+      "append_system_prompt": "",
+      "goal_policy": "v3",
+      "prompt": "会撞 provider",
+      "sandbox": "workspace-write",
+      "approval": "auto",
+      "os_write_deny": false,
+      "network_access": true,
+      "components": [
+        {
+          "id": "provider/mock",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "approval/unavailable",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "tool/default",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "context/default",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "compaction/default",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "failure/default",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "memory/file",
+          "version": "1.0.0",
+          "config_hash": "715a86e7d038"
+        },
+        {
+          "id": "skill/filesystem",
+          "version": "1.0.0",
+          "config_hash": "946dd7807fa7"
+        },
+        {
+          "id": "subagent/inherit",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "runner/posix",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        }
+      ],
+      "reasoning_effort": "high",
+      "window": 128000,
+      "reserve": 8192,
+      "compaction_threshold_ratio": 0.8,
+      "compaction_headroom_tokens": 65536,
+      "compaction_retain_ratio": 0.16,
+      "compaction_retain_tokens": 0,
+      "tools": [
+        "read",
+        "write",
+        "edit",
+        "glob",
+        "grep",
+        "bash",
+        "subagent",
+        "skill",
+        "exit_plan_mode",
+        "todo",
+        "get_todos",
+        "get_goal",
+        "create_goal",
+        "update_goal",
+        "memory",
+        "memory_write_topic"
+      ],
+      "capabilities": [],
+      "project_root": "/tmp/uat-runs/U3/workspace",
+      "platform": {
+        "os": "posix",
+        "shell": "/bin/sh -c"
+      },
+      "parent_session_id": "be6d4c633ba146d8b47074614daac43b",
+      "depth": 1,
+      "delegated": true,
+      "parent_tool_call_id": "c1"
+    },
+    "turns": 1,
+    "steps": 1,
+    "last_turn_end_stop_reason": "PROVIDER_ERROR",
+    "types_tail": [
+      "context/assembled",
+      "model/request",
+      "error/model",
+      "step/end",
+      "turn/end",
+      "session/end"
+    ]
+  },
+  "workspace_files": [],
+  "hashes": {
+    "first": "948a8300d5510ec18aefc9ef9618c280a04412ec8d0ee412dd98a0debca189d0",
+    "second": "948a8300d5510ec18aefc9ef9618c280a04412ec8d0ee412dd98a0debca189d0"
+  },
+  "host_exit": 0
+}
