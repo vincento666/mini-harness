@@ -4,23 +4,23 @@
 
 ## 1. 取消句柄（seam ⑦ 委派）
 
-- [ ] 1.1 `DelegationState.on_child_started` 加第四参（子会话的 `asyncio.Event`），`spawn` 把 `child_cancel` 一起交出去（判据：起跑回调收到的句柄被 `set()` 一次后，子日志最后一条是 `session/end` 且 `stop_reason == "ABORTED"`；回调仍只来一次）；先红 → 转绿
-- [ ] 1.2 宿主侧登记：`ChildEntry.cancel` + `register_child_started` 收第五参并写入条目（判据：登记完成那一刻起，从 `state.children[sid]` 取到的句柄就是子会话在等的那个；`view()` 仍是九键、不含 `cancel`）；先红 → 转绿
-- [ ] 1.3 父结果不带回执：`stop_reason == "ABORTED"` 时 `tool/result` 没有 `subagent` 键（判据：`payload` 键集合不含 `subagent`、`outcome == "OK"`、`content` 含 `（ABORTED）`；成功委派的八键回执逐字不变）；先红 → 转绿
+- [x] 1.1 `DelegationState.on_child_started` 加第四参（子会话的 `asyncio.Event`），`spawn` 把 `child_cancel` 一起交出去（判据：起跑回调收到的句柄被 `set()` 一次后，子日志最后一条是 `session/end` 且 `stop_reason == "ABORTED"`；回调仍只来一次）；先红 → 转绿
+- [x] 1.2 宿主侧登记：`ChildEntry.cancel` + `register_child_started` 收第五参并写入条目（判据：登记完成那一刻起，从 `state.children[sid]` 取到的句柄就是子会话在等的那个；`view()` 仍是九键、不含 `cancel`）；先红 → 转绿
+- [x] 1.3 父结果不带回执：`stop_reason == "ABORTED"` 时 `tool/result` 没有 `subagent` 键（判据：`payload` 键集合不含 `subagent`、`outcome == "OK"`、`content` 含 `（ABORTED）`；成功委派的八键回执逐字不变）；先红 → 转绿
 
 ## 2. 宿主取消通道（seam ⑥ CLI 黑盒，真实 host 子进程）
 
-- [ ] 2.1 `POST /sessions/{child}/cancel` 命中活子会话 → `set()` + `202 {"cancelled": true}`，**不等**子日志闭合（判据：慢 fixture 下响应先回、子日志后闭合；响应体恰为 `{"cancelled": true}`、无新字段）；先红 → 转绿
-- [ ] 2.2 收尾收敛：取消后 `GET /sessions` 里该 `session_id` 只有一条且 `status == "ended"`、无 `running` 残留；子日志尾是 `session/end(ABORTED)`；索引条目 `parent_session_id` 仍是父、`depth == 1`；先红 → 转绿
-- [ ] 2.3 父轮不取消：取消子会话后父 `turn/end.stop_reason == "MODEL_COMPLETED"`、父日志没有 `error/abort`、父会话还能继续 `POST /messages` 跑下一轮；先红 → 转绿
-- [ ] 2.4 三态：运行中子 `202`、已收尾子 `200 {"cancelled": false}`、空闲根 `200 {"cancelled": false}`（现状不变）、未知 id `404 SESSION_NOT_FOUND`；先红 → 转绿
+- [x] 2.1 `POST /sessions/{child}/cancel` 命中活子会话 → `set()` + `202 {"cancelled": true}`，**不等**子日志闭合（判据：慢 fixture 下响应先回、子日志后闭合；响应体恰为 `{"cancelled": true}`、无新字段）；先红 → 转绿
+- [x] 2.2 收尾收敛：取消后 `GET /sessions` 里该 `session_id` 只有一条且 `status == "ended"`、无 `running` 残留；子日志尾是 `session/end(ABORTED)`；索引条目 `parent_session_id` 仍是父、`depth == 1`；先红 → 转绿
+- [x] 2.3 父轮不取消：取消子会话后父 `turn/end.stop_reason == "MODEL_COMPLETED"`、父日志没有 `error/abort`、父会话还能继续 `POST /messages` 跑下一轮；先红 → 转绿
+- [x] 2.4 三态：运行中子 `202`、已收尾子 `200 {"cancelled": false}`、空闲根 `200 {"cancelled": false}`（现状不变）、未知 id `404 SESSION_NOT_FOUND`；先红 → 转绿
 
 ## 3. 边界与冻结面（seam ⑥ / ⑦）
 
-- [ ] 3.1 派发后立刻取消（子会话还没写出 `session/start`）：子日志仍闭合（`session/start` … `session/end(ABORTED)`）、列表无 `running` 残留、`on_child_started` 与 `on_child_finished` 计数相等；先红 → 转绿
-- [ ] 3.2 重复取消同一个仍活着的子会话：两次都 `202`，子日志不因此多出记录（前后 `last_seq` 只被子会话自己的收尾推进）；先红 → 转绿
-- [ ] 3.3 冻结面：`protocol` 仍 `1`、`features` 仍 `["delta","chunks"]`、`capabilities` 仍五键、`GET /sessions` 九键、独立端点清单不新增路径、父 SSE 帧序列与基线逐帧一致（复用既有判据，零改动）；先红 → 转绿
-- [ ] 3.4 普通 subagent 零回归：不调取消时，成功 / 失败 / 派发前失败三类委派的 `tool/result` 与三段文本逐字不变，父子日志形状与基线一致；先红 → 转绿
+- [x] 3.1 派发后立刻取消（子会话还没写出 `session/start`）：子日志仍闭合（`session/start` … `session/end(ABORTED)`）、列表无 `running` 残留、`on_child_started` 与 `on_child_finished` 计数相等；先红 → 转绿
+- [x] 3.2 重复取消同一个仍活着的子会话：两次都 `202`，子日志不因此多出记录（前后 `last_seq` 只被子会话自己的收尾推进）；先红 → 转绿
+- [x] 3.3 冻结面：`protocol` 仍 `1`、`features` 仍 `["delta","chunks"]`、`capabilities` 仍五键、`GET /sessions` 九键、独立端点清单不新增路径、父 SSE 帧序列与基线逐帧一致（复用既有判据，零改动）；先红 → 转绿
+- [x] 3.4 普通 subagent 零回归：不调取消时，成功 / 失败 / 派发前失败三类委派的 `tool/result` 与三段文本逐字不变，父子日志形状与基线一致；先红 → 转绿
 
 ## 4. 收尾
 
