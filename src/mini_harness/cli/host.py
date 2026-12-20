@@ -40,12 +40,14 @@ from mini_harness.cli.provider_store import (
     ProviderStore,
     build_record,
     find,
+    has_token,
     remove_record,
     replace_record,
     static_models,
 )
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
+from mini_harness.credentials import CredentialFailure, Credentials
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
@@ -385,8 +387,9 @@ class HostServer:
         ).resolve()
         self._mutating = SlidingWindow(MUTATING_RATE_LIMIT, RATE_WINDOW_SECONDS)
         self._auth_failures = SlidingWindow(AUTH_FAILURE_RATE_LIMIT, RATE_WINDOW_SECONDS)
-        # provider 凭据只在这里落地：0600 文件或内存，token 不进任何响应。
+        # provider 凭据只在这里落地：`providers.json` 只留键名，值在 0600 凭据文件。
         self._providers = ProviderStore.for_environ(os.environ)
+        self._credentials = Credentials(environ=os.environ)
         self._active_streams = 0
         self._session_streams: dict[str, int] = {}
         self._application = web.Application(
@@ -668,12 +671,21 @@ class HostServer:
             }
         )
 
+    def _has_token(self, record: ProviderRecord) -> bool:
+        return has_token(record, self._credentials)
+
+    def _credential_response(self, failure: CredentialFailure) -> web.Response:
+        """凭据失败的信封：B1a 先按 400 INVALID_ARGUMENT 回（500 映射在 B1b）。"""
+        return _failure_response(Failure(failure.code, failure.detail, EXIT_INVALID_ARGUMENT))
+
     def _provider_response(
         self, record: ProviderRecord, default_id: str | None, status: int = 200
     ) -> web.Response:
         return web.json_response(
             {
-                "provider": record.public(default=record.id == default_id),
+                "provider": record.public(
+                    default=record.id == default_id, has_token=self._has_token(record)
+                ),
                 "default_provider_id": default_id,
             },
             status=status,
@@ -683,13 +695,18 @@ class HostServer:
         records, default_id = self._providers.load()
         return web.json_response(
             {
-                "providers": [record.public(default=record.id == default_id) for record in records],
+                "providers": [
+                    record.public(
+                        default=record.id == default_id, has_token=self._has_token(record)
+                    )
+                    for record in records
+                ],
                 "default_provider_id": default_id,
             }
         )
 
     async def _save_provider(self, request: web.Request) -> web.Response:
-        """保存或替换一条 provider；`id` 省略是新增，给了就覆盖同 id（旧 token 一起换掉）。"""
+        """保存或替换一条 provider：记录只留 `api_key_env`，token 写进受管凭据文件。"""
         try:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
@@ -698,35 +715,58 @@ class HostServer:
         built = build_record(body, records)
         if isinstance(built, Failure):
             return _failure_response(built)
-        updated = replace_record(records, built)
+        record, token = built
+        # 预设首次保存仍要求有密钥：没给新 token 时，这一层（env / 文件）得已经有一个。
+        if token == "" and record.mode == "preset" and not self._has_token(record):
+            return _error(
+                400, "INVALID_ARGUMENT", "预设模式需要 token：宿主用它拉模型列表并在会话里使用"
+            )
+        if token != "":
+            failure = self._credentials.put(record.api_key_env, token)
+            if failure is not None:
+                return self._credential_response(failure)
+        updated = replace_record(records, record)
         # 第一条即默认：还没有默认时，新存的这条成为默认。
-        next_default = default_id if find(updated, default_id or "") is not None else built.id
+        next_default = default_id if find(updated, default_id or "") is not None else record.id
         self._providers.write(updated, next_default)
         created = (
             not isinstance(body, dict) or not isinstance(body.get("id"), str) or body["id"] == ""
         )
-        return self._provider_response(built, next_default, 201 if created else 200)
+        return self._provider_response(record, next_default, 201 if created else 200)
 
     async def _delete_provider(self, request: web.Request) -> web.Response:
-        """删除一条 provider：记录与 token 一起消失；删的是默认则默认清空。"""
-        provider_id = request.match_info["provider_id"]
-        records, default_id = self._providers.load()
-        if find(records, provider_id) is None:
-            return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
-        next_default = None if default_id == provider_id else default_id
-        self._providers.write(remove_record(records, provider_id), next_default)
-        return web.json_response({"deleted": provider_id, "default_provider_id": next_default})
-
-    async def _provider_models(self, request: web.Request) -> web.Response:
-        """用宿主存的 token 拉 `/models`；拉不到回落静态列表（200，不阻断保存）。"""
+        """删记录与凭据；同一 `api_key_env` 仍被别的记录引用时不删凭据。"""
         provider_id = request.match_info["provider_id"]
         records, default_id = self._providers.load()
         record = find(records, provider_id)
         if record is None:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
+        remaining = remove_record(records, provider_id)
+        key = record.api_key_env
+        if key != "" and all(item.api_key_env != key for item in remaining):
+            failure = self._credentials.delete(key)
+            if failure is not None:
+                return self._credential_response(failure)
+        next_default = None if default_id == provider_id else default_id
+        self._providers.write(remaining, next_default)
+        return web.json_response({"deleted": provider_id, "default_provider_id": next_default})
+
+    async def _provider_models(self, request: web.Request) -> web.Response:
+        """用宿主侧解析到的密钥拉 `/models`；拉不到回落静态列表（200，不阻断保存）。"""
+        provider_id = request.match_info["provider_id"]
+        records, default_id = self._providers.load()
+        record = find(records, provider_id)
+        if record is None:
+            return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
+        if record.api_key_env != "":
+            api_key = self._credentials.resolve(record.api_key_env)
+            if isinstance(api_key, CredentialFailure):
+                return self._credential_response(api_key)
+        else:
+            api_key = record.token
         fetched = await fetch_models(
             base_url=record.base_url,
-            api_key=record.token or LOCAL_TOKEN_PLACEHOLDER,
+            api_key=api_key or LOCAL_TOKEN_PLACEHOLDER,
             proxy=record.proxy or None,
         )
         if isinstance(fetched, ModelListFailure):
@@ -743,7 +783,9 @@ class HostServer:
             self._providers.write(replace_record(records, record), default_id)
         return web.json_response(
             {
-                "provider": record.public(default=record.id == default_id),
+                "provider": record.public(
+                    default=record.id == default_id, has_token=self._has_token(record)
+                ),
                 "models": models,
                 "source": source,
                 "detail": detail,
@@ -1257,10 +1299,13 @@ def _bind_provider(
         provider=record.provider,
         base_url=record.base_url,
         model=record.model,
-        api_key_env=TOKEN_ENV_NAME,
+        api_key_env=record.api_key_env or TOKEN_ENV_NAME,
     )
     if record.proxy != "":
         resolved["proxy"] = record.proxy
+    if record.api_key_env != "":
+        # v2：键名指向受管凭据，`build_provider` 每次重新解析；不再往环境里塞副本。
+        return resolved, environ
     return resolved, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
 
 
