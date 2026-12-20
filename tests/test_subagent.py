@@ -26,7 +26,7 @@ from mini_harness.memory import MemoryDocument
 from mini_harness.provider import FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
 from mini_harness.session.assembly import AssemblyRequest
-from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH
+from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH, MAX_MEMBERS
 from mini_harness.session.host import (
     HostState,
     child_finished,
@@ -1778,3 +1778,37 @@ def test_a_member_name_is_reusable_after_it_ends(tmp_path: Path) -> None:
     roster = roster_of(state, "s-parent")
     assert [member.session_id for member in roster] == ["s-new"]
     assert [member.name for member in roster] == ["builder"]
+
+
+def test_max_members_is_the_delegation_limit(tmp_path: Path) -> None:
+    """C-06 3.1：`maxMembers` 引用 `MAX_ACTIVE_SUBAGENTS`，不另抄一份常量。"""
+    assert MAX_MEMBERS == MAX_ACTIVE_SUBAGENTS == 8
+    # 委派策略的默认额度就是它：成员与普通子代理共用一份账，没有第二个计数器。
+    assert DefaultSubagentPolicy().max_active == MAX_MEMBERS
+
+
+async def test_the_ninth_member_is_refused_without_an_entry(tmp_path: Path) -> None:
+    """C-06 3.2：额度用满时第 9 个派发吃 `ACTIVATION_LIMIT_REACHED`，不产生条目。"""
+    _, env = build_session_env(tmp_path, "s-parent", FixtureProvider(entries=[]))
+    state = _host_state(tmp_path)
+    for index in range(MAX_MEMBERS):
+        _, member = _member_env(tmp_path, f"s-m{index}")
+        assert (
+            register_child_started(
+                state, member, f"c{index}", "任务", asyncio.Event(), name=f"m{index}"
+            )
+            is True
+        )
+    # 这 8 个成员占的就是委派那一份额度（成员没有独立计数器）。
+    env.delegation.active = MAX_MEMBERS
+
+    refused = await dispatch_call(
+        tmp_path, "subagent", {"task": "再来一个"}, registry=delegation_registry(), session=env
+    )
+
+    assert refused.result.outcome == "ACTIVATION_LIMIT_REACHED"
+    assert str(MAX_MEMBERS) in refused.result.content
+    # 额度没被多扣，roster 仍是 8 个，目录里没有第 9 份子日志。
+    assert env.delegation.active == MAX_MEMBERS
+    assert len(roster_of(state, "s-parent")) == MAX_MEMBERS
+    assert len(list(tmp_path.glob("*.jsonl"))) == MAX_MEMBERS + 1

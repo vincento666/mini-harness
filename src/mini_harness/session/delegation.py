@@ -15,6 +15,9 @@ if TYPE_CHECKING:
 MAX_DEPTH = 1
 # DSH 的 `maxActiveSubagents` 默认 8：每个父会话同时活着的子代理上限。
 MAX_ACTIVE_SUBAGENTS = 8
+# Team 的成员上限（C-06）：就是委派这一份额度——引用而不是另抄一份，也不加独立计数器
+# （用户 2026-12-20 裁定不突破 ADR-0036 的默认值）。
+MAX_MEMBERS = MAX_ACTIVE_SUBAGENTS
 
 
 @dataclass
