@@ -46,7 +46,7 @@ from mini_harness.goals import (
     render_goal_round,
 )
 from mini_harness.loop.goal_driver import NO_CONTINUE_REASONS, RoundDecision, next_round
-from mini_harness.loop.settings import SessionSettings
+from mini_harness.loop.settings import SessionSettings, TeamBudget
 from mini_harness.memory import SCOPES, MemoryState, render_memory
 from mini_harness.provider.contract import (
     AssistantTurn,
@@ -59,6 +59,7 @@ from mini_harness.provider.contract import (
     TextBlock,
     ToolCall,
     ToolDeltaSink,
+    Usage,
 )
 from mini_harness.session.delegation import DelegationState
 from mini_harness.session.stream import ChunkProducer, SessionStream
@@ -170,6 +171,45 @@ class QuestionRuntime:
     pending: str | None = None
 
 
+@dataclass
+class BudgetRuntime:
+    """团队预算的运行级读数（C-08 / D11）：token、已完成步数、运行起点。
+
+    唯一的写者是步末（每步加该步 `usage` 的四桶、步数 +1），读者是同一步末的预算判定；
+    `started_at` 在**第一次开轮**时打点（不是进程启动、也不是 `ts`），所以宿主里人机之间的
+    空闲不计入墙钟。它不落盘：日志里的 `step/end.stop_reason` 已经是结论，`replay` 不重算。
+    """
+
+    started_at: float | None = None
+    tokens: int = 0
+    steps: int = 0
+
+    def mark_started(self, now: float) -> None:
+        if self.started_at is None:
+            self.started_at = now
+
+    def consume(self, usage: Usage) -> None:
+        """一步的用量进总账：四桶相加，`reasoning` 是 `output` 的子集，不再加一次。"""
+        self.tokens += (
+            usage.input_tokens
+            + usage.cache_read_tokens
+            + usage.cache_write_tokens
+            + usage.output_tokens
+        )
+
+    def exceeded(self, limits: TeamBudget, *, now: float) -> str | None:
+        """超限的维度说明（`token` / `墙钟` / `步数`），没超返回 `None`。"""
+        if limits.max_tokens and self.tokens > limits.max_tokens:
+            return f"token {self.tokens} 超过上限 {limits.max_tokens}"
+        if limits.max_wall_seconds and self.started_at is not None:
+            elapsed = now - self.started_at
+            if elapsed > limits.max_wall_seconds:
+                return f"墙钟 {elapsed:.1f}s 超过上限 {limits.max_wall_seconds}s"
+        if limits.max_steps and self.steps >= limits.max_steps:
+            return f"步数 {self.steps} 达到上限 {limits.max_steps}"
+        return None
+
+
 # 步末钩子：`(step_id, content)`。入口用它补打在流式里没有增量的那一步（chat 的渲染器）；
 # host 与 `--no-stream` 不装——前者由 SSE 的 durable 帧承载，后者由轮末投影打印。
 StepEndSink = Callable[[str, str], None]
@@ -206,6 +246,8 @@ class SessionEnv:
     # 本轮里最后一个没有答案的问题（`ask_user` 的 `QUESTION_UNAVAILABLE`）。
     # 轮首清零；轮尾还在就是「等人回答」，驱动据此不再自动续跑（design D11）。
     questions: QuestionRuntime = field(default_factory=QuestionRuntime)
+    # 团队预算的运行级读数（C-08）：一个会话一份，跨轮累积；缺省全关时不参与判定。
+    budget: BudgetRuntime = field(default_factory=BudgetRuntime)
 
 
 @dataclass(frozen=True)
@@ -1249,6 +1291,8 @@ async def run_turn(
     """
     # 轮首清空：上一轮没答完的问题不带进新轮（与 `todos` 的轮作用域同一条边界）。
     env.questions.pending = None
+    # 团队预算的墙钟从**第一次开轮**算起：进程启动与宿主里人机之间的空闲都不计入。
+    env.budget.mark_started(time.monotonic())
     if goal_round is not None:
         if user_message is not None or message_source is not None:
             raise ValueError("goal_round 与 user_message / message_source 不能同时给")
@@ -1758,10 +1802,22 @@ async def _run_steps(
             denial_code = batch.denial_code
             denial_detail = batch.denial_detail
 
+        # 步末预算读数（C-08）：本步用量进总账、已完成步数 +1，再按部署上限判定。
+        # 三个维度全关时整段跳过——不拿 0 当上限，也不改任何既有判定。
+        budget_detail: str | None = None
+        if settings.team_budget.enabled:
+            env.budget.consume(generated.usage)
+            env.budget.steps += 1
+            budget_detail = env.budget.exceeded(settings.team_budget, now=time.monotonic())
+
         if cancel.is_set():
             stop_reason = STOP_ABORTED
         elif fence_denied:
             stop_reason = STOP_FENCE_DENIED
+        elif budget_detail is not None:
+            # 预算优先于 `MAX_STEPS`（轮内软上限）与「模型自己收尾」：超限是部署声明的硬上限，
+            # 这一步必须以预算词显式收尾，不能被读成「这一步正常完成」。
+            stop_reason = STOP_TEAM_BUDGET_EXCEEDED
         elif not generated.tool_calls:
             stop_reason = STOP_MODEL_COMPLETED
         elif steps == settings.max_steps:
@@ -1792,6 +1848,7 @@ async def _run_steps(
         if (
             cancel.is_set()
             or fence_denied
+            or budget_detail is not None
             or not generated.tool_calls
             or steps == settings.max_steps
         ):
@@ -1801,7 +1858,7 @@ async def _run_steps(
         stop_reason=stop_reason,
         steps=steps,
         failure_code=denial_code,
-        detail=denial_detail,
+        detail=budget_detail or denial_detail,
         tool_calls=tool_calls,
     )
 

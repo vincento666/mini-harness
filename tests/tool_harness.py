@@ -20,7 +20,7 @@ from mini_harness.loop import (
     SessionSettings,
     run_session,
 )
-from mini_harness.loop.settings import ApprovalMode, ProviderEndpoint, SandboxLevel
+from mini_harness.loop.settings import ApprovalMode, ProviderEndpoint, SandboxLevel, TeamBudget
 from mini_harness.loop.turn_loop import StepEndSink
 from mini_harness.provider import FixtureProvider, Provider
 from mini_harness.provider.contract import ToolCall
@@ -310,6 +310,7 @@ def build_session_env(
     stream: SessionStream | None = None,
     on_step_end: StepEndSink | None = None,
     goal: GoalPolicy | None = None,
+    team_budget: TeamBudget | None = None,
     components: SessionComponents = DEFAULT_TEST_COMPONENTS,
 ) -> tuple[EventLog, SessionEnv]:
     """seam ① 的「一个会话的冻结环境」形状：建日志、建设置、冻成 `SessionEnv`。
@@ -331,6 +332,7 @@ def build_session_env(
         endpoint=endpoint,
         fixture=fixture,
         goal=GoalPolicy() if goal is None else goal,
+        team_budget=TeamBudget() if team_budget is None else team_budget,
     )
     env = SessionEnv(
         provider=provider,
@@ -368,6 +370,7 @@ async def run_session_fixture(
     on_step_end: StepEndSink | None = None,
     cancel: asyncio.Event | None = None,
     entry: SessionEntry = ENTRY_RUN,
+    team_budget: TeamBudget | None = None,
     components: SessionComponents = DEFAULT_TEST_COMPONENTS,
 ) -> tuple[EventLog, RunOutcome]:
     """seam ① 唯一的「跑完一整段 session」形状：建环境、调 `run_session`。
@@ -394,6 +397,7 @@ async def run_session_fixture(
         approval_gate=approval_gate,
         stream=stream,
         on_step_end=on_step_end,
+        team_budget=team_budget,
         components=components,
     )
     outcome = await run_session(

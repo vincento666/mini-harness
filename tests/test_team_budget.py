@@ -6,18 +6,61 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 from argparse import Namespace
+from collections.abc import Sequence
 from pathlib import Path
 
 from mini_harness.config.assembly import build_team_budget
 from mini_harness.config.layering import layer_settings
 from mini_harness.config.load import ConfigFailure, validate_config
+from mini_harness.events import EventLog, EventRecord, read_events
+from mini_harness.events.reader import LogReadFailure
 from mini_harness.goals import GoalSnapshot
-from mini_harness.loop import STOP_REASONS
+from mini_harness.loop import STOP_REASONS, run_session_env, start_session
 from mini_harness.loop.goal_driver import NO_CONTINUE_REASONS, next_round
 from mini_harness.loop.settings import SessionSettings, TeamBudget
+from mini_harness.loop.turn_loop import TurnOutcome, settle_turn
+from mini_harness.provider import FixtureProvider
+from tool_harness import (
+    DONE,
+    build_session_env,
+    run_session_fixture,
+    timed_registry,
+    tool_call,
+    turn_entry,
+)
 
 OBJECTIVE = "把这次运行跑完"
+BUDGET = "TEAM_BUDGET_EXCEEDED"
+
+
+def _records(log: EventLog) -> Sequence[EventRecord]:
+    records = read_events(log.path)
+    if isinstance(records, LogReadFailure):
+        raise AssertionError(records.detail)
+    return records
+
+
+def _records_path(tmp_path: Path, session_id: str) -> Sequence[EventRecord]:
+    """子会话的日志按 id 命名，落在父日志同一个目录里。"""
+    records = read_events(tmp_path / f"{session_id}.jsonl")
+    if isinstance(records, LogReadFailure):
+        raise AssertionError(records.detail)
+    return records
+
+
+def _stop_reasons(records: Sequence[EventRecord], event_type: str) -> list[str]:
+    return [str(record.payload["stop_reason"]) for record in records if record.type == event_type]
+
+
+def _usage(entry: dict[str, object], *, input_tokens: int, output_tokens: int) -> dict[str, object]:
+    """一步的用量：四桶里只给两桶，另外两桶缺省 0（`usage` 的四桶按缺失补 0）。"""
+    return {
+        **entry,
+        "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
+    }
 
 
 def test_the_stop_reason_vocabulary_gains_exactly_one_value() -> None:
@@ -104,3 +147,223 @@ def test_the_budget_defaults_are_closed_in_the_layer_stack() -> None:
 def test_team_budget_zero_means_unlimited_per_dimension() -> None:
     assert TeamBudget().enabled is False
     assert TeamBudget(max_tokens=0, max_wall_seconds=0, max_steps=7).enabled is True
+
+
+async def test_going_over_the_token_limit_cuts_the_step_with_the_budget_word(
+    tmp_path: Path,
+) -> None:
+    """token 是**运行级**累计：第一步 60 不超 100，第二步累到 120 就熔断。"""
+    (tmp_path / "a.md").write_text("hello\n", encoding="utf-8")
+    provider = FixtureProvider(
+        entries=[
+            _usage(
+                turn_entry(tool_call("read", "c1", file_path="a.md")),
+                input_tokens=50,
+                output_tokens=10,
+            ),
+            _usage(
+                turn_entry(tool_call("read", "c2", file_path="a.md")),
+                input_tokens=50,
+                output_tokens=10,
+            ),
+            DONE,
+        ]
+    )
+
+    log, outcome = await run_session_fixture(
+        tmp_path, "s-c08-token", provider, team_budget=TeamBudget(max_tokens=100)
+    )
+    records = _records(log)
+
+    assert outcome.stop_reason == BUDGET
+    assert outcome.steps == 2
+    # 超限的第二步收尾词是预算词；三处同词，且没有第三步。
+    assert _stop_reasons(records, "step/end") == ["TOOL_CALLS", BUDGET]
+    assert _stop_reasons(records, "turn/end") == [BUDGET]
+    assert _stop_reasons(records, "session/end") == [BUDGET]
+    assert [record.type for record in records].count("step/start") == 2
+
+
+async def test_going_over_the_wall_clock_limit_cuts_the_step_with_the_budget_word(
+    tmp_path: Path,
+) -> None:
+    """墙钟在步末按运行起点到边界的单调时钟差比较：慢的一步跑完就熔断。"""
+    (tmp_path / "a.md").write_text("hello\n", encoding="utf-8")
+    observed: list[tuple[str, float, float]] = []
+    provider = FixtureProvider(
+        entries=[turn_entry(tool_call("read", "c1", file_path="a.md")), DONE]
+    )
+
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-c08-wall",
+        provider,
+        registry=timed_registry(observed, {"a.md": 1.1}),
+        team_budget=TeamBudget(max_wall_seconds=1),
+    )
+    records = _records(log)
+
+    assert outcome.stop_reason == BUDGET
+    assert _stop_reasons(records, "step/end") == [BUDGET]
+    assert _stop_reasons(records, "session/end") == [BUDGET]
+
+
+async def test_the_wall_clock_comes_from_the_run_not_from_the_log_timestamps(
+    tmp_path: Path,
+) -> None:
+    """日志里的 `ts` 来自更早的会话时不该误熔断：时长读的是单调时钟，不是 `ts` 差。"""
+    (tmp_path / "a.md").write_text("hello\n", encoding="utf-8")
+    provider = FixtureProvider(entries=[DONE])
+    log, env = build_session_env(
+        tmp_path, "s-c08-wall-ts", provider, team_budget=TeamBudget(max_wall_seconds=1)
+    )
+    started = start_session(prompt="任务", entry="run", env=env)
+    assert started is None
+    # 把 `session/start` 的 `ts` 改成两年前：`seq` 不动，日志仍是合法记录。
+    lines = log.path.read_text(encoding="utf-8").splitlines()
+    first = json.loads(lines[0])
+    assert first["type"] == "session/start"
+    first["ts"] = "2024-01-01T00:00:00+00:00"
+    log.path.write_text(
+        "\n".join([json.dumps(first, ensure_ascii=False), *lines[1:]]) + "\n", encoding="utf-8"
+    )
+
+    outcome = await run_session_env(prompt="任务", entry="run", env=env, cancel=asyncio.Event())
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+
+
+async def test_the_team_step_cap_wins_over_max_steps_at_the_same_step(tmp_path: Path) -> None:
+    """同一步两者都成立时记预算词；预算关掉才是 `MAX_STEPS`（零回归的对照）。"""
+    (tmp_path / "a.md").write_text("hello\n", encoding="utf-8")
+    entries = [
+        turn_entry(tool_call("read", "c1", file_path="a.md")),
+        turn_entry(tool_call("read", "c2", file_path="a.md")),
+        DONE,
+    ]
+
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-c08-steps",
+        FixtureProvider(entries=list(entries)),
+        max_steps=2,
+        team_budget=TeamBudget(max_steps=2),
+    )
+    assert _stop_reasons(_records(log), "step/end") == ["TOOL_CALLS", BUDGET]
+    assert outcome.stop_reason == BUDGET
+
+    plain, control = await run_session_fixture(
+        tmp_path / "off",
+        "s-c08-steps-off",
+        FixtureProvider(entries=list(entries)),
+        max_steps=2,
+    )
+    assert _stop_reasons(_records(plain), "step/end") == ["TOOL_CALLS", "MAX_STEPS"]
+    assert control.stop_reason == "MAX_STEPS"
+
+
+async def test_a_budget_cut_round_starts_no_next_round_even_with_an_active_goal(
+    tmp_path: Path,
+) -> None:
+    """有 active 目标且已武装也不续轮：轮数与目标相位都不动。"""
+    (tmp_path / "a.md").write_text("hello\n", encoding="utf-8")
+    log, env = build_session_env(
+        tmp_path,
+        "s-c08-no-continue",
+        FixtureProvider(
+            entries=[
+                _usage(
+                    turn_entry(tool_call("read", "c1", file_path="a.md")),
+                    input_tokens=90,
+                    output_tokens=10,
+                )
+            ]
+        ),
+        team_budget=TeamBudget(max_tokens=10),
+    )
+    snapshot = GoalSnapshot(
+        id="g1", revision=1, objective=OBJECTIVE, phase="active", max_rounds=3, rounds_started=0
+    )
+    written = log.append("goal/updated", {"goal": snapshot.model_dump(exclude_none=True)})
+    assert isinstance(written, EventRecord), written
+    env.goal_runtime.armed = True
+
+    outcome = await run_session_env(prompt="任务", entry="run", env=env, cancel=asyncio.Event())
+    records = _records(log)
+
+    assert outcome.stop_reason == BUDGET
+    assert [record.type for record in records].count("turn/start") == 1
+    goals = [record.payload["goal"] for record in records if record.type == "goal/updated"]
+    assert goals[-1]["rounds_started"] == 0
+    assert goals[-1]["phase"] == "active"
+
+
+def test_settle_turn_disarms_the_goal_without_changing_its_phase(tmp_path: Path) -> None:
+    """收尾判定只解除武装：熔断不是目标失败，`phase` 留在 `active`（人 `/goal resume` 可续）。"""
+    _log, env = build_session_env(
+        tmp_path,
+        "s-c08-settle",
+        FixtureProvider(entries=[DONE]),
+        team_budget=TeamBudget(max_steps=1),
+    )
+    env.goal_runtime.armed = True
+
+    settled = settle_turn(
+        env=env, turn=TurnOutcome(stop_reason=BUDGET, steps=1), steps=1, goal_round=True
+    )
+
+    assert settled.failure is None
+    assert settled.decision.kind == "stop"
+    assert env.goal_runtime.armed is False
+
+
+async def test_a_budget_cut_does_not_touch_the_other_axes(tmp_path: Path) -> None:
+    """熔断不串轴：没有 `error/fence` / `error/context`，轮首的 sandbox / approval 不变。"""
+    (tmp_path / "a.md").write_text("hello\n", encoding="utf-8")
+    provider = FixtureProvider(
+        entries=[
+            _usage(
+                turn_entry(tool_call("read", "c1", file_path="a.md")),
+                input_tokens=90,
+                output_tokens=10,
+            )
+        ]
+    )
+
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-c08-axes",
+        provider,
+        sandbox="workspace-write",
+        approval="ask",
+        team_budget=TeamBudget(max_tokens=10),
+    )
+    records = _records(log)
+    types = [record.type for record in records]
+
+    assert outcome.stop_reason == BUDGET
+    assert "error/fence" not in types
+    assert "error/context" not in types
+    assert "error/abort" not in types
+    turn_start = next(record for record in records if record.type == "turn/start")
+    assert (turn_start.payload["sandbox"], turn_start.payload["approval"]) == (
+        "workspace-write",
+        "ask",
+    )
+    outcomes = [record.payload["outcome"] for record in records if record.type == "tool/result"]
+    assert all(word.startswith("DENIED_") is False for word in outcomes)
+    # 事件类型只可能是既有集合：熔断不新增事件类型。
+    assert set(types) <= {
+        "session/start",
+        "turn/start",
+        "user/message",
+        "step/start",
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "tool/call",
+        "tool/result",
+        "step/end",
+        "turn/end",
+        "session/end",
+    }
