@@ -14,7 +14,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -321,7 +321,13 @@ def secret_env_names(environ: Mapping[str, str]) -> frozenset[str]:
     return frozenset(names)
 
 
-def sanitized_environ(environ: Mapping[str, str]) -> dict[str, str]:
-    """bash 子进程的环境：去掉已知的密钥名，其余原样传下去（不是换掉整个环境）。"""
-    secret_names = secret_env_names(environ)
+def sanitized_environ(
+    environ: Mapping[str, str], extra_names: Iterable[str] = ()
+) -> dict[str, str]:
+    """bash 子进程的环境：去掉已知的密钥名，其余原样传下去（不是换掉整个环境）。
+
+    `extra_names` 是这一跑自己配置的 `api_key_env` 名（CLI `--api-key-env`、配置文件、
+    宿主记录）——预设名与受管文件键之外，自定义名字同样不能在子进程里出现（O4）。
+    """
+    secret_names = secret_env_names(environ) | set(extra_names)
     return {name: value for name, value in environ.items() if name not in secret_names}

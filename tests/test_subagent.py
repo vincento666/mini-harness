@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -541,6 +541,7 @@ class _ParentRunner:
         timeout_seconds: int,
         sandbox: str,
         os_write_deny: bool = False,
+        secret_names: Collection[str] = (),
     ) -> Any:
         raise AssertionError(f"子会话不应真的执行命令：{command}")
 

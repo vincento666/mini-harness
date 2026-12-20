@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -47,6 +48,8 @@ class CommandRunner(Protocol):
         timeout_seconds: int,
         sandbox: str,
         os_write_deny: bool = False,
+        # 这一跑配置的 `api_key_env` 名（自定义 provider / `--api-key-env`）：子进程 env 里要去掉。
+        secret_names: Collection[str] = (),
     ) -> CommandResult: ...
 
 
@@ -75,12 +78,13 @@ class _SubprocessRunner:
         timeout_seconds: int,
         sandbox: str,
         os_write_deny: bool = False,
+        secret_names: Collection[str] = (),
     ) -> CommandResult:
         if self.platform == "win32":
             install_kill_on_close_job()
         shell_kwargs: dict[str, Any] = {}
-        # 密钥只属于宿主：子进程环境里去掉已知的 api_key_env 名（预设默认名 + 受管文件里的键）。
-        child_env = sanitized_environ(os.environ)
+        # 密钥只属于宿主：子进程环境里去掉已知名（预设默认名 + 受管文件键 + 这一跑的自定义名）。
+        child_env = sanitized_environ(os.environ, extra_names=secret_names)
         if self.platform != "win32":
             shell_kwargs["start_new_session"] = True
         if os_write_deny and sandbox == "workspace-write":

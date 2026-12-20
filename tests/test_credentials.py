@@ -241,6 +241,12 @@ def test_sanitized_environ_drops_known_key_names(tmp_path: Path) -> None:
     assert "DEEPSEEK_API_KEY" not in sanitized
     assert "MINIHNS_PROVIDER_CUSTOM_API_KEY" not in sanitized
     assert sanitized["PATH"] == "/usr/bin"
+    # O4：自定义 `--api-key-env` 名不在预设表、也不在受管文件里，靠调用方把自己那一跑的名字传进来。
+    custom = sanitized_environ(
+        {"MINIHNS_TEST_KEY": "sk-custom", "PATH": "/usr/bin"}, ["MINIHNS_TEST_KEY"]
+    )
+    assert "MINIHNS_TEST_KEY" not in custom
+    assert custom["PATH"] == "/usr/bin"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows 的 shell 引号方言不同，另有一层判定")
@@ -273,3 +279,42 @@ async def test_bash_child_does_not_inherit_known_secrets(
     assert "DEEPSEEK_API_KEY=<absent>" in result.output
     assert "MINIHNS_PROVIDER_CUSTOM_API_KEY=<absent>" in result.output
     assert f"PATH={os.environ.get('PATH', '')}" in result.output
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows 的 shell 引号方言不同，另有一层判定")
+async def test_a_custom_api_key_env_never_reaches_a_bash_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O4：`--api-key-env MINIHNS_TEST_KEY` 这种自定义名字也要在 bash 子进程里消失（PATH 不动）。"""
+    from types import SimpleNamespace
+
+    from mini_harness.loop.settings import ProviderEndpoint
+    from mini_harness.tools.bash_tools import BashArgs, run_bash
+    from mini_harness.tools.command_runner import PosixCommandRunner
+    from mini_harness.tools.fences import DispatchContext
+
+    custom = "sk-custom-5555"
+    monkeypatch.setenv("MINIHNS_TEST_KEY", custom)
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "probe.py").write_text(
+        "import os\n"
+        "print('KEY=' + os.environ.get('MINIHNS_TEST_KEY', '<absent>'))\n"
+        "print('PATH=' + os.environ.get('PATH', '<absent>'))\n",
+        encoding="utf-8",
+    )
+    session = SimpleNamespace(
+        settings=SimpleNamespace(
+            endpoint=ProviderEndpoint("https://example.invalid/v1", "m", "MINIHNS_TEST_KEY")
+        ),
+        components=SimpleNamespace(runner=PosixCommandRunner()),
+    )
+    context = DispatchContext(
+        workspace=workspace, sandbox="workspace-write", approval="auto", session=session
+    )
+
+    result = await run_bash(BashArgs(command=f"{sys.executable} probe.py"), context)
+
+    assert "KEY=<absent>" in result.content
+    assert f"PATH={os.environ.get('PATH', '')}" in result.content
+    assert custom not in result.content
