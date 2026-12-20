@@ -1,6 +1,6 @@
 # credentials-provider-b2：proposal
 
-> 切片 B 的第二支（stacked），自 `change/credentials-provider-b1b@937bc21` 切出。落 umbrella `credentials-provider` 的 4.2：v1→v2 迁移与 `.bak` 回滚窗口（F1 已裁：v2 首次成功启动后删）。
+> 切片 B 的第二支（stacked），自 `change/credentials-provider-b1b@937bc21` 切出。落 umbrella `credentials-provider` 的 4.2：v1→v2 迁移与 `.bak` 回滚窗口（F1 已裁：迁移那次启动绑定成功后删）。
 
 ## Why
 

@@ -21,7 +21,7 @@
 ## 4. 宿主 provider 存储与迁移（seam ⑥）
 
 - [ ] 4.1 `providers.json` v2：记录带 `api_key_env`、不带 token；保存写凭据文件；`has_token` 只看存在性；删除只删未被引用的键；`GET /providers` 九键不变；先红 → 转绿
-- [ ] 4.2 v1→v2 迁移：先写凭据并读回确认，再原子替换；失败保留 v1 并用旧 token 服务；`.bak` 0600；v2 首次成功启动后删；先红 → 转绿
+- [ ] 4.2 v1→v2 迁移：先写凭据并读回确认，再原子替换；失败保留 v1 并用旧 token 服务；`.bak` 0600；迁移那次启动绑定成功后删；先红 → 转绿
 - [ ] 4.3 失败面：凭据文件损坏/权限过宽 → 500 `CREDENTIALS_UNAVAILABLE`；写锁超时 → 500 `CREDENTIALS_WRITE_FAILED`；response 与 stderr 都不含密钥值；先红 → 转绿
 
 ## 5. 壳的 key 输入（组件 + e2e）

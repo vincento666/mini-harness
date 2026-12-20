@@ -446,6 +446,40 @@ def test_a_write_after_a_failed_migration_keeps_v1_and_retries(
         assert listed["p1"]["has_token"] is True
 
 
+def test_editing_a_legacy_custom_record_without_a_token_keeps_the_key(
+    tmp_path: Path, stub_models: str
+) -> None:
+    """F-1 残留：迁移失败期间不带 token 改写已有 custom 记录，必须保旧 token、库仍是 v1。"""
+    config, home = tmp_path / "config", tmp_path / "home"
+    config.mkdir()
+    home.mkdir()
+    (config / "providers.json").write_text(json.dumps(_v1(stub_models)), encoding="utf-8")
+    (home / MANAGED).write_text("version: 9\n", encoding="utf-8")
+    (home / MANAGED).chmod(0o600)
+
+    with _isolated(tmp_path) as host:
+        edited = _post(host.client, id="p1", mode="custom", base_url=stub_models, model="m2")
+        assert edited.status_code == 200
+        assert edited.json()["provider"]["has_token"] is True
+        stored = json.loads((config / "providers.json").read_text(encoding="utf-8"))
+        assert stored["version"] == 1
+        record = next(item for item in stored["providers"] if item["id"] == "p1")
+        assert record["token"] == SECRET and record["model"] == "m2"
+        # 仍带明文 token 的记录保持 v1 形状：键名留空，解析走旧口径。
+        assert record["api_key_env"] == ""
+        assert _session(host.client, "p1", host.root).status_code == 201
+
+    (home / MANAGED).write_text("version: 1\nrefs:\n", encoding="utf-8")
+    (home / MANAGED).chmod(0o600)
+    with _isolated(tmp_path) as host:
+        stored = json.loads((config / "providers.json").read_text(encoding="utf-8"))
+        assert stored["version"] == 2 and "token" not in json.dumps(stored)
+        managed = (home / MANAGED).read_text(encoding="utf-8")
+        assert f'MINIHNS_PROVIDER_P1_API_KEY: "{SECRET}"' in managed
+        assert not (config / "providers.json.bak").exists()
+        assert _session(host.client, "p1", host.root).status_code == 201
+
+
 def test_two_v1_records_with_the_same_key_and_different_tokens_do_not_merge(
     tmp_path: Path,
 ) -> None:

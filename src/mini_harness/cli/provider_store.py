@@ -300,7 +300,11 @@ def migrate(store: ProviderStore, credentials: Credentials) -> str | None:
 def build_record(
     body: object, existing: tuple[ProviderRecord, ...]
 ) -> tuple[ProviderRecord, str] | Failure:
-    """请求体 →（可存记录, 待写凭据）；token 缺省时返回空串，表示「不动已有凭据」。"""
+    """请求体 →（可存记录, 待写凭据）。
+
+    不带 token 时不动凭据；若同 id 的旧记录还带明文 token（迁移没成功），把它原样带回记录，
+    改写才不会丢 key。带了新 token 就只走 `put`，记录里不再留旧明文。
+    """
     if not isinstance(body, dict):
         return _bad("请求体必须是 JSON 对象")
     unknown = set(body) - {
@@ -325,6 +329,9 @@ def build_record(
     if raw_id != "" and previous is None:
         return Failure("PROVIDER_NOT_FOUND", f"没有 provider {raw_id}", EXIT_INVALID_ARGUMENT)
     token = _text(body.get("token")).strip()
+    inherited = "" if token != "" else (previous.token if previous is not None else "")
+    # 还带着明文 token 的记录保持 v1 形状（`api_key_env` 空）：解析走旧口径，迁移成功后才换成引用。
+    legacy = inherited != ""
     proxy = _text(body.get("proxy")).strip()
     invalid_proxy = validate_proxy(proxy) if proxy != "" else None
     if invalid_proxy is not None:
@@ -347,7 +354,8 @@ def build_record(
                 base_url=base_url,
                 model=model,
                 proxy=proxy,
-                api_key_env=PROVIDER_PRESETS[preset].api_key_env or "",
+                api_key_env="" if legacy else (PROVIDER_PRESETS[preset].api_key_env or ""),
+                token=inherited,
             ),
             token,
         )
@@ -367,7 +375,8 @@ def build_record(
             base_url=base_url,
             model=model,
             proxy=proxy,
-            api_key_env=api_key_env_for(record_id),
+            api_key_env="" if legacy else api_key_env_for(record_id),
+            token=inherited,
         ),
         token,
     )
