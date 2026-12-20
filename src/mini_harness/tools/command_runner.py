@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from mini_harness.credentials import sanitized_environ
 from mini_harness.tools.process_containment import (
     REGISTRY,
     install_kill_on_close_job,
@@ -77,6 +79,8 @@ class _SubprocessRunner:
         if self.platform == "win32":
             install_kill_on_close_job()
         shell_kwargs: dict[str, Any] = {}
+        # 密钥只属于宿主：子进程环境里去掉已知的 api_key_env 名（预设默认名 + 受管文件里的键）。
+        child_env = sanitized_environ(os.environ)
         if self.platform != "win32":
             shell_kwargs["start_new_session"] = True
         if os_write_deny and sandbox == "workspace-write":
@@ -87,6 +91,7 @@ class _SubprocessRunner:
             process = await asyncio.create_subprocess_exec(
                 *confined.argv,
                 cwd=str(cwd),
+                env=child_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 **shell_kwargs,
@@ -95,6 +100,7 @@ class _SubprocessRunner:
             process = await asyncio.create_subprocess_shell(
                 command,
                 cwd=str(cwd),
+                env=child_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 **shell_kwargs,

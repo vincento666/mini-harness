@@ -659,6 +659,8 @@ _RUN_SWITCHES = {
     "--base-url",
     "--model",
     "--api-key-env",
+    # credentials-provider：密钥文件是规格里的一层来源，不是给实现常量开的开关。
+    "--api-key-file",
     "--proxy",
     "--max-steps",
     "--window",

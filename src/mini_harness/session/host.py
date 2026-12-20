@@ -566,6 +566,8 @@ def select_model(
         reasoning_effort=current.reasoning_effort,
         fixture=fixture,
         environ=environ,
+        # 热更新点：每次切模型都按当前三层重新解析密钥，与宿主启动期的密钥文件同一条。
+        api_key_file=state.defaults.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
         code = "INVALID_ARGUMENT" if built.kind == "invalid" else "MODEL_UNAVAILABLE"
@@ -839,11 +841,15 @@ def create_session(
     handle = _wire_handle(state, prepared, env, created_at=datetime.now(UTC).isoformat())
     # 标题只给根会话：子会话的标题由派发任务派生（M12）。
     if handle.settings.depth == 0:
-        handle.title_provider = _title_provider(handle.settings, environ)
+        handle.title_provider = _title_provider(
+            handle.settings, environ, state.defaults.api_key_file
+        )
     return handle
 
 
-def _title_provider(settings: SessionSettings, environ: Mapping[str, str]) -> Provider | None:
+def _title_provider(
+    settings: SessionSettings, environ: Mapping[str, str], api_key_file: str | None = None
+) -> Provider | None:
     """标题请求的 provider：与会话同设置、独立实例（mock 的 fixture 计数不与首轮互抢）。"""
     endpoint = settings.endpoint
     built = build_provider(
@@ -855,6 +861,7 @@ def _title_provider(settings: SessionSettings, environ: Mapping[str, str]) -> Pr
         reasoning_effort=settings.reasoning_effort,
         fixture=settings.fixture,
         environ=environ,
+        api_key_file=api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
         return None
