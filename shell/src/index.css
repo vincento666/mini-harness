@@ -60,6 +60,11 @@
   --action-fill: 122 170 255; /* #7aaaff */
   --action-hover: 65 118 230; /* #4176e6 */
   --fg-caption: 129 133 140; /* #81858c */
+  /* 中性按钮层（DSH button-elevated / floating-hover / selector）：
+     新会话条与 composer 的「+」读这三个值，明暗两套成对出现。 */
+  --button-elevated-fill: 67 69 74; /* #43454a · bluish-750 */
+  --button-floating-hover: 53 54 56; /* #353638 · bluish-800 */
+  --selector-fill: 53 54 56; /* #353638 · bluish-800 */
 }
 
 :root[data-theme="light"] {
@@ -110,6 +115,9 @@
   --action-fill: 65 118 230; /* #4176e6 */
   --action-hover: 122 170 255; /* #7aaaff */
   --fg-caption: 173 178 184; /* #adb2b8 */
+  --button-elevated-fill: 255 255 255; /* #ffffff */
+  --button-floating-hover: 241 243 245; /* #f1f3f5 · bluish-75 */
+  --selector-fill: 249 250 251; /* #f9fafb · bluish-60 */
 }
 
 :root {

@@ -160,7 +160,7 @@ test("空白不发，Enter 发送，Shift+Enter 换行", async ({ page, request 
     (cardBox?.y ?? 0) + (cardBox?.height ?? 0) - 2,
   );
   expect(
-    Math.abs((inputBox?.width ?? 0) - ((cardBox?.width ?? 0) - 16)),
+    Math.abs((inputBox?.width ?? 0) - (cardBox?.width ?? 0)),
   ).toBeLessThanOrEqual(2);
 
   // 底行顺序：权限在左、模型在中、发送在右；发送是 32×32 圆形。

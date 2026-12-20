@@ -265,6 +265,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             label="搜索会话"
             icon="search"
             testId="sessions-search-open"
+            className="sidebar-head-btn"
             onClick={() => setSearchOpen((value) => !value)}
           />
           <IconButton
@@ -272,6 +273,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             label="新建分组"
             icon="folder-plus"
             testId="new-workspace-open"
+            className="sidebar-head-btn"
             onClick={() => setWorkspacePanelOpen((value) => !value)}
           />
           {scheduleCapability === 0 ? null : (
@@ -280,6 +282,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
               label="定时任务"
               icon="clock"
               testId="schedules-open"
+              className="sidebar-head-btn"
               onClick={openSchedules}
             />
           )}
@@ -288,6 +291,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             label="分组视图"
             icon="folder"
             testId="group-view-toggle"
+            className="sidebar-head-btn"
             haspopup="menu"
             expanded={viewMenu !== null}
             pressed={groupMode === "flat"}
@@ -819,7 +823,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             <span className="avatar">M</span>
             <span className="grow">
               <span className="profile-name">本地环境</span>
-              <span className="caption" style={{ display: "block", fontSize: 11 }}>
+              <span className="caption" style={{ display: "block" }}>
                 仅在此设备运行
               </span>
             </span>
