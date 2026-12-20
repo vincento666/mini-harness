@@ -80,12 +80,12 @@ describe("SessionHeader", () => {
     expect(screen.getByTestId("session-header-sandbox")).toHaveTextContent("完全访问");
   });
 
-  it("已结束会话不显示只读徽标，状态仍为已结束", () => {
+  it("已结束会话不显示只读徽标，状态文案为可继续", () => {
     render(<SessionHeader session={{ ...session, status: "ended" }} records={[start()]} />);
     expect(screen.queryByTestId("readonly-badge")).toBeNull();
     expect(screen.queryByText("只读回放")).toBeNull();
     expect(screen.getByTestId("session-header-status")).toHaveAttribute("data-tone", "ended");
-    expect(screen.getByTestId("session-header-status")).toHaveTextContent("已结束");
+    expect(screen.getByTestId("session-header-status")).toHaveTextContent("可继续");
   });
 
   it("标题为空时回退到 id 前 8 位", () => {

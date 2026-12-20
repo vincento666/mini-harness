@@ -24,7 +24,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 
 ### Requirement: 会话列表、新建与关闭
 
-壳 SHALL 用 `GET /api/sessions` 渲染左栏，分两段：**各工作区**（按 `order`）与末尾的**「未分组」组**。工作区 SHALL 是壳侧持久实体「一个目录 + 它自己的新建会话默认值」（见「工作区与工作区默认值」）；「未分组」组 SHALL 由会话的 `workspace` 字段不匹配任何工作区 `path` 的会话（含没有该字段的会话）派生，标题恒为「未分组」、恒排最后；它 MUST NOT 有**任何按钮**（没有「＋」、没有「…」菜单），MUST NOT 作为实体出现在 `workspaceState.workspaces[]` / `order[]` 里；点它的组头 SHALL 等价于「取消选中工作区」。两段组内均按 `created_at` 倒序；每项 SHALL 显示 `title` 与状态点，状态点与状态文案按「待决交互 ＞ 运行中 ＞ 空闲/已结束」分类：当前会话 SHALL 由 durable 投影里的未闭合 `approval/request` 与 `question/asked` 判出「等待审批」/「等待回答」（琥珀，传与画布同一 `decidedApprovals` 乐观集合），否则 `status === "running"` 为「运行中」（蓝），`idle` / `ended` 为灰；`status === "ended"` SHALL 优先于任何待决相位。**非当前会话没有 durable 投影，SHALL 只按宿主 `status` 分类，MUST NOT 伪造或推断其它会话的待决状态。** 状态文案 SHALL 进入行的 `title` 与读屏可访问名，状态点在两种状态间切换时 MUST NOT 改变行布局高度。`depth > 0` 的子会话 MUST NOT 出现在左栏（父会话目录属 S1），过滤 SHALL 发生在分组函数内（唯一落点）。页面可见时 SHALL 定期刷新列表（间隔不超过 10 秒），刷新失败 MUST NOT 清空已渲染列表。每组 SHALL 首屏最多显示 5 条并提供「显示更多」入口（每次增加 5 条），该展开状态 MUST NOT 持久化。
+壳 SHALL 用 `GET /api/sessions` 渲染左栏，分两段：**各工作区**（按 `order`）与末尾的**「未分组」组**。工作区 SHALL 是壳侧持久实体「一个目录 + 它自己的新建会话默认值」（见「工作区与工作区默认值」）；「未分组」组 SHALL 由会话的 `workspace` 字段不匹配任何工作区 `path` 的会话（含没有该字段的会话）派生，标题恒为「未分组」、恒排最后；它 MUST NOT 有**任何按钮**（没有「＋」、没有「…」菜单），MUST NOT 作为实体出现在 `workspaceState.workspaces[]` / `order[]` 里；点它的组头 SHALL 等价于「取消选中工作区」。两段组内均按 `created_at` 倒序；每项 SHALL 显示 `title` 与状态点，状态点与状态文案按「待决交互 ＞ 运行中 ＞ 空闲/已结束」分类（`ended` 的文案 SHALL 为「可继续」，不使用终态措辞）：当前会话 SHALL 由 durable 投影里的未闭合 `approval/request` 与 `question/asked` 判出「等待审批」/「等待回答」（琥珀，传与画布同一 `decidedApprovals` 乐观集合），否则 `status === "running"` 为「运行中」（蓝），`idle` / `ended` 为灰；`status === "ended"` SHALL 优先于任何待决相位。**非当前会话没有 durable 投影，SHALL 只按宿主 `status` 分类，MUST NOT 伪造或推断其它会话的待决状态。** 状态文案 SHALL 进入行的 `title` 与读屏可访问名，状态点在两种状态间切换时 MUST NOT 改变行布局高度。`depth > 0` 的子会话 MUST NOT 出现在左栏（父会话目录属 S1），过滤 SHALL 发生在分组函数内（唯一落点）。页面可见时 SHALL 定期刷新列表（间隔不超过 10 秒），刷新失败 MUST NOT 清空已渲染列表。每组 SHALL 首屏最多显示 5 条并提供「显示更多」入口（每次增加 5 条），该展开状态 MUST NOT 持久化。
 
 工作区组头 SHALL 是「文件夹图标 + 标题」（标题为空时取 `path` 末段），SHALL 可点选并带 `data-selected`；组头 MUST NOT 可折叠或展开（MUST NOT 渲染 chevron，MUST NOT 持有 collapse 状态）。组头右侧 SHALL 在 hover 时只出现「…」菜单（「改分组名」「改分组默认值」「设为默认分组」「移除」），MUST NOT 再有「＋」新建按钮；菜单按钮 SHALL 复用既有 `IconButton` 并同时提供 `aria-label` 与 `title`，MUST NOT 新造图标按钮组件。
 
@@ -42,7 +42,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 #### Scenario: 已结束会话仍可见
 
 - **WHEN** 工作区 A 下有一个 `status=ended` 的会话
-- **THEN** 它仍显示在 A 组内，状态点为 ended，不是因为「已结束」被隐藏
+- **THEN** 它仍显示在 A 组内，状态点为 ended（灰），文案「可继续」，不是因为已结束被隐藏
 
 #### Scenario: 「未分组」组没有任何按钮且点组头即取消选中
 
@@ -107,7 +107,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 #### Scenario: 待决问答与已结束优先
 
 - **WHEN** 当前会话有未闭合的 `question/asked`；另一个已结束会话的日志里留着未闭合的 `approval/request`
-- **THEN** 前者显示琥珀「等待回答」；后者显示灰「已结束」，不显示待决
+- **THEN** 前者显示琥珀「等待回答」；后者显示灰「可继续」，不显示待决
 
 #### Scenario: 非当前会话不推断待决
 
@@ -208,7 +208,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 #### Scenario: 已结束会话不显示只读徽标
 
 - **WHEN** 打开任一 `status === "ended"` 的会话（顶层或子代理子会话）
-- **THEN** 会话头不出现 `readonly-badge`；状态徽标仍按 `ended` 显示「已结束」
+- **THEN** 会话头不出现 `readonly-badge`；状态徽标仍按 `ended` 显示「可继续」
 
 ### Requirement: 首屏两段式与幂等投影
 
@@ -279,7 +279,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 
 ### Requirement: 活会话发送与排队
 
-Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions/{id}/messages` 或 `/commands`）。非空普通发送 SHALL 走 `POST /api/sessions/{id}/messages`：`202` 且无 `queued` 时立即显示乐观用户气泡；`202` 且 `queued: true` 时 SHALL 显示「已排队」并保留草稿可见性；`409 SESSION_BUSY` 时 SHALL 显示「上一条还在跑」并保留草稿，MUST NOT 清空输入。durable `user/message` 到达后 SHALL 按 `seq` 收口，乐观气泡不得最终重复。Enter SHALL 发送、Shift+Enter SHALL 换行、Cmd/Ctrl+Enter SHALL 与 Enter 等价。草稿 SHALL 按会话保留并在切换会话、审批/问答接管后恢复。会话 `ended`（自动恢复中、恢复失败）、子代理子会话（`depth > 0`，只读查看）或轨迹回放时 Composer SHALL 禁用并把原因写进 placeholder（自动恢复中「正在恢复会话…」、恢复失败「会话已结束」、子代理只读查看「子代理会话（只读查看）」、轨迹回放「回放中」）；审批/问答接管期间 SHALL 复用禁用姿态并把原因写进 placeholder，MUST NOT 用弹窗报错。已结束会话的自动恢复与错误提示见「已结束会话打开即自动恢复」。会话 `running` 时 SHALL 显示停止按钮（语义见「取消、跨会话草稿与命令面板」）。
+Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions/{id}/messages` 或 `/commands`）。非空普通发送 SHALL 走 `POST /api/sessions/{id}/messages`：`202` 且无 `queued` 时立即显示乐观用户气泡；`202` 且 `queued: true` 时 SHALL 显示「已排队」并保留草稿可见性；`409 SESSION_BUSY` 时 SHALL 显示「上一条还在跑」并保留草稿，MUST NOT 清空输入。durable `user/message` 到达后 SHALL 按 `seq` 收口，乐观气泡不得最终重复。Enter SHALL 发送、Shift+Enter SHALL 换行、Cmd/Ctrl+Enter SHALL 与 Enter 等价。草稿 SHALL 按会话保留并在切换会话、审批/问答接管后恢复。顶层会话（`idle` / `running` / `ended`）Composer SHALL 始终可输入与发送，MUST NOT 因 `ended`（自动恢复中或恢复失败）禁用或改写 placeholder；发送、附件上传、模型/权限切换与命令执行在宿主回 `SESSION_NOT_FOUND` 时 SHALL 先 `POST /api/sessions/{id}/resume` 再重试一次，续接失败 SHALL 只更新 `resume-error`，MUST NOT 锁死输入。子代理子会话（`depth > 0`，只读查看）或轨迹回放时 Composer SHALL 禁用并把原因写进 placeholder（子代理只读查看「子代理会话（只读查看）」、轨迹回放「回放中」）；审批/问答接管期间 SHALL 复用禁用姿态并把原因写进 placeholder，MUST NOT 用弹窗报错。已结束会话的自动恢复与错误提示见「已结束会话打开即自动恢复」。会话 `running` 时 SHALL 显示停止按钮（语义见「取消、跨会话草稿与命令面板」）。
 
 #### Scenario: 空白不发
 
@@ -298,12 +298,12 @@ Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions
 
 #### Scenario: 只读与失败态占位说明禁用原因
 
-- **WHEN** 当前会话为子代理子会话（`depth > 0`，无论 `status`），或自动恢复在途 / 恢复失败的顶层已结束会话
-- **THEN** `composer-input` 禁用且 placeholder 分别为「子代理会话（只读查看）」「正在恢复会话…」「会话已结束」；不出现 `composer-ended` 只读条或 `composer-resume` 按钮；无选中会话时不渲染 Composer（空态由 `canvas-empty` 表达）
+- **WHEN** 当前会话为子代理子会话（`depth > 0`，无论 `status`），或轨迹回放中
+- **THEN** `composer-input` 禁用且 placeholder 分别为「子代理会话（只读查看）」「回放中」；顶层会话（含自动恢复在途/恢复失败的 `ended`）`composer-input` 与 `composer-send` SHALL 可用、placeholder 为「输入消息…」；不出现 `composer-ended` 只读条或 `composer-resume` 按钮；无选中会话时不渲染 Composer（空态由 `canvas-empty` 表达）
 
 ### Requirement: 断线重连与终止语义
 
-活会话的 durable 连接中断时，壳 SHALL 保留 `lastSeq` 并指数退避重连（1s / 2s / 4s … 上限 30s），重连 SHALL 带 `Last-Event-ID: <lastSeq>`，且 URL MUST NOT 带 `from` 查询（宿主 `?from` 会覆盖 `Last-Event-ID`，导致整日志从头重放）；期间 SHALL 显示「连接中断，正在恢复…」。收到 `stream/end` 后壳 MUST NOT 自动重连；SHALL 按 `reason` 显示终态：`session_ended` = 会话已结束、`error` = 连接终止并显示 `code`、`slow_consumer` = 服务器因消费过慢断开、`history_complete` = 回放完成。重连恢复后消息 MUST NOT 重复或丢失（以 `seq` 去重）。页面卸载 MUST NOT 触发 `DELETE`。
+活会话的 durable 连接中断时，壳 SHALL 保留 `lastSeq` 并指数退避重连（1s / 2s / 4s … 上限 30s），重连 SHALL 带 `Last-Event-ID: <lastSeq>`，且 URL MUST NOT 带 `from` 查询（宿主 `?from` 会覆盖 `Last-Event-ID`，导致整日志从头重放）；期间 SHALL 显示「连接中断，正在恢复…」。收到 `stream/end` 后壳 MUST NOT 自动重连；SHALL 按 `reason` 显示：`session_ended` = 「连接已断开」（不是终态，发送时先续接）、`error` = 连接终止并显示 `code`、`slow_consumer` = 服务器因消费过慢断开、`history_complete` = 回放完成。重连恢复后消息 MUST NOT 重复或丢失（以 `seq` 去重）。页面卸载 MUST NOT 触发 `DELETE`。
 
 #### Scenario: 断线后从游标续读
 
@@ -313,7 +313,7 @@ Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions
 #### Scenario: session_ended 不重连
 
 - **WHEN** 壳收到 `stream/end` 且 `reason` 为 `session_ended`
-- **THEN** 画布显示「会话已结束」终态，3 秒内不再发起新的 `/events` 请求
+- **THEN** 画布显示「连接已断开」，3 秒内不再发起新的 `/events` 请求；此后从 composer 发送 SHALL 先 `POST /resume` 再续聊，MUST NOT 把该会话当终态
 
 #### Scenario: 慢消费者终态
 
@@ -491,7 +491,7 @@ Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions
 
 ### Requirement: 取消、跨会话草稿与命令面板
 
-Composer SHALL 在会话 `running` 时显示停止按钮，点击走 `POST /api/sessions/{id}/cancel`：`202 {cancelled: true}` 后显示取消中，`200 {cancelled: false}` 时恢复空闲姿态；MUST NOT 在会话 `ended` / 轨迹回放 / 审批或问答接管期间提供发送（`ended` 的自动恢复与只读查看见「已结束会话打开即自动恢复」）。草稿 SHALL 按会话保存在客户端 store，切换会话或审批/问答接管后恢复原文本与光标；发送成功后焦点留在 composer（清空但不 blur）。
+Composer SHALL 在会话 `running` 时显示停止按钮，点击走 `POST /api/sessions/{id}/cancel`：`202 {cancelled: true}` 后显示取消中，`200 {cancelled: false}` 时恢复空闲姿态；MUST NOT 在轨迹回放 / 审批或问答接管 / 子代理子会话期间提供发送；会话 `ended` SHALL 仍提供发送，发送前自动续接（见「已结束会话打开即自动恢复」）。草稿 SHALL 按会话保存在客户端 store，切换会话或审批/问答接管后恢复原文本与光标；发送成功后焦点留在 composer（清空但不 blur）。
 
 输入以 `/` 开头且不是空白时 SHALL 打开命令面板，数据源为 `GET /api/commands?session_id=<id>`，只列宿主目录中的命令（名称 + 描述）。选中命令 SHALL 在 composer 插入 `/<name> ` 并保持焦点；按 Enter 时，若首 token 命中目录内命令，壳 SHALL 走 `POST /api/sessions/{id}/commands`（`name` + 剩余文本作 `arguments`），`202` 按排队消息处理、`200` 显示命令输出；若首 token 不在目录内，壳 MUST NOT 发送该行，SHALL 显示「未知命令」并保留草稿。普通文本 Enter 仍走 `POST /messages`；Shift+Enter 换行。
 
@@ -1101,7 +1101,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 历史会话续聊（resume）
 
-壳 SHALL 在打开 `status === "ended"` 且 `depth === 0` 的会话时自动发起 `POST /sessions/{id}/resume`（无请求体；触发时机与只读态移除见「已结束会话打开即自动恢复」），成功时以响应中的 `SessionEntry` 替换列表条目、状态转 `idle`，并**按与打开 idle 会话完全相同的路径重开连接**（snapshot 基线 → 无游标全量 durable 回放）。壳 MUST NOT 为 resume 特化连接逻辑，MUST NOT 在 resume 成功后继续走 `/history/events`。resume 失败 SHALL 在 `resume-error` 显示明确原因且不得静默：`SESSION_BUSY` → 「会话仍在运行，无法恢复」；`SESSION_NOT_FOUND` → 「宿主里找不到这个会话」；其余 → `${code}: ${detail}`（按 `code` 不按 HTTP 状态码分类）。同一次恢复只能有一个在途请求：`resuming` 期间重入（含连点 `resume-retry`）MUST NOT 发出第二个请求、MUST NOT 改变列表条目状态；`resume-retry` 在 `resuming` 时 `disabled`。切换会话 SHALL 清空上一次的恢复错误与进行中状态。恢复请求的响应到达时，若当前会话已切换到其它会话：成功 SHALL 仍更新列表条目但 MUST NOT 把旧会话的流接回当前画布、MUST NOT 覆盖新会话的 `resuming`；失败 MUST NOT 把 `resumeError` 或 `resuming` 写到新会话。自动恢复失败且当前会话未切走时，壳 SHALL 回退用 `/history/events?from=0` 加载历史（见「已结束会话打开即自动恢复」）；此时壳 MUST NOT 发送 `/messages`、`/cancel`、审批或问答请求。
+壳 SHALL 在打开 `status === "ended"` 且 `depth === 0` 的会话时自动发起 `POST /sessions/{id}/resume`（无请求体；触发时机与只读态移除见「已结束会话打开即自动恢复」），成功时以响应中的 `SessionEntry` 替换列表条目、状态转 `idle`，并**按与打开 idle 会话完全相同的路径重开连接**（snapshot 基线 → 无游标全量 durable 回放）。壳 MUST NOT 为 resume 特化连接逻辑，MUST NOT 在 resume 成功后继续走 `/history/events`。resume 失败 SHALL 在 `resume-error` 显示明确原因且不得静默：`SESSION_BUSY` → 「会话仍在运行，无法恢复」；`SESSION_NOT_FOUND` → 「宿主里找不到这个会话」；其余 → `${code}: ${detail}`（按 `code` 不按 HTTP 状态码分类）。同一次恢复只能有一个在途请求：`resuming` 期间重入（含连点 `resume-retry`）MUST NOT 发出第二个请求、MUST NOT 改变列表条目状态；`resume-retry` 在 `resuming` 时 `disabled`。切换会话 SHALL 清空上一次的恢复错误与进行中状态。恢复请求的响应到达时，若当前会话已切换到其它会话：成功 SHALL 仍更新列表条目但 MUST NOT 把旧会话的流接回当前画布、MUST NOT 覆盖新会话的 `resuming`；失败 MUST NOT 把 `resumeError` 或 `resuming` 写到新会话。自动恢复失败且当前会话未切走时，壳 SHALL 回退用 `/history/events?from=0` 加载历史（见「已结束会话打开即自动恢复」）；回退期间壳 MUST NOT 自动发起 `/messages`、`/cancel`、审批或问答请求；用户发送 SHALL 由 Composer 触发：先 `POST /resume`，成功后按活会话两段式重开连接并重试一次发送，续接失败只更新 `resume-error`，MUST NOT 禁用 Composer。
 
 #### Scenario: 同进程已结束会话续聊
 
@@ -1141,7 +1141,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 #### Scenario: 恢复失败态不越权
 
 - **WHEN** 会话自动恢复失败且未重试成功
-- **THEN** composer 不可输入、不出现发送/停止按钮，壳不发送任何变更类请求
+- **THEN** composer 保持可输入并显示发送按钮，壳不自动发送任何变更类请求；用户发送 SHALL 先 resume 再重试，失败只更新 `resume-error`
 
 #### Scenario: 等待期间切走会话
 
@@ -1682,7 +1682,7 @@ composer SHALL 显示当前会话的模型选择，并提供切换入口。显�
 
 切换入口 SHALL 是 composer 工具行里的模型控件（`data-testid="model-select"`），下拉项来自 `Settings.profiles`；当前选择命中某条档案（`provider` 与 `model` 相等）时该项高亮。没有任何档案时，下拉 SHALL 只显示当前模型并给出「到设置里添加模型配置」的提示，MUST NOT 伪造候选或回落到宿主默认。选中档案后壳 SHALL 发 `POST /api/sessions/{id}/model`，请求体带该档案的 `provider` / `model` / `base_url` / `api_key_env` / `window` / `reserve`，空值 MUST NOT 出现，`proxy` MUST NOT 出现（出口是宿主启动期事实）。切换 MUST NOT 发 `POST /api/sessions`、MUST NOT 新建或重建会话、MUST NOT 清空画布、草稿或回放状态、MUST NOT 改写工作区默认值。
 
-请求成功（2xx）后，控件 SHALL 显示「<新模型> · 待生效」（`data-testid="model-pending"`），直到该会话出现一条带新 `provider` 与 `model` 的 `model/request` 才去掉；MUST NOT 在请求返回时把新模型当作已生效。请求失败（`MODEL_UNAVAILABLE` / `INVALID_ARGUMENT`）SHALL 显示人话错误、保留原选择，MUST NOT 回落、MUST NOT 自动重试、MUST NOT 修改本地档案。`status === "ended"` 的会话（自动恢复中、恢复失败）或子代理子会话（`depth > 0`，只读查看）SHALL 禁用该控件；顶层已结束会话 `title` 写「会话已结束：无法切换模型（模型：<全名>）」，子代理子会话 `title` 写「子代理会话（只读查看）：无法切换模型（模型：<全名>）」。会话 `running` 时控件 SHALL 保持可用（切换在下一轮生效），MUST NOT 因此取消当前轮。
+请求成功（2xx）后，控件 SHALL 显示「<新模型> · 待生效」（`data-testid="model-pending"`），直到该会话出现一条带新 `provider` 与 `model` 的 `model/request` 才去掉；MUST NOT 在请求返回时把新模型当作已生效。请求失败（`MODEL_UNAVAILABLE` / `INVALID_ARGUMENT`）SHALL 显示人话错误、保留原选择，MUST NOT 回落、MUST NOT 自动重试、MUST NOT 修改本地档案。只有子代理子会话（`depth > 0`，只读查看）SHALL 禁用该控件，`title` 写「子代理会话（只读查看）：无法切换模型（模型：<全名>）」；顶层会话（含 `ended`）SHALL 保持可用，切换请求若因宿主会话为 `ended` 或不在内存回 `SESSION_NOT_FOUND`，壳 SHALL 先 `POST /api/sessions/{id}/resume` 再重试一次。会话 `running` 时控件 SHALL 保持可用（切换在下一轮生效），MUST NOT 因此取消当前轮。
 
 #### Scenario: 切换后下一轮生效
 
@@ -1694,10 +1694,15 @@ composer SHALL 显示当前会话的模型选择，并提供切换入口。显�
 - **WHEN** 会话 `status=running` 时用户选择另一条档案
 - **THEN** 控件可用且发出一次 `POST .../model`；当前轮不停、画布不重置；下一轮生效
 
-#### Scenario: 已结束会话禁用
+#### Scenario: 子代理子会话禁用
 
-- **WHEN** 当前会话 `status=ended`（自动恢复中、恢复失败）或子代理子会话（`depth > 0`，只读查看）
-- **THEN** 模型控件禁用，`title` 含「会话已结束」/「子代理会话（只读查看）」与模型全名；点击不发出任何请求
+- **WHEN** 当前会话为子代理子会话（`depth > 0`，只读查看）
+- **THEN** 模型控件禁用，`title` 含「子代理会话（只读查看）」与模型全名；点击不发出任何请求
+
+#### Scenario: 已结束会话仍可切换
+
+- **WHEN** 当前会话 `status=ended`（自动恢复中、恢复失败），用户选择另一条档案
+- **THEN** 控件可用并发出一次 `POST .../model`；宿主回 `SESSION_NOT_FOUND` 时壳先 `POST .../resume` 再重试一次，成功后显示「待生效」
 
 #### Scenario: 刷新后从日志重建
 
@@ -1749,7 +1754,7 @@ composer SHALL 在输入卡底行左侧提供权限控件（`data-testid="permis
 
 响应 2xx 后控件 SHALL 显示「待生效」（`data-testid="permission-pending"`），直到该会话出现一条 `seq` 大于响应 `cursor` 的 `turn/start` 才去掉；MUST NOT 在响应返回时把新模式当作已生效。响应失败（`PERMISSION_UNAVAILABLE` / `INVALID_ARGUMENT` / `SESSION_NOT_FOUND`）SHALL 显示人话错误、保留切换前的模式、MUST NOT 渲染「待生效」、MUST NOT 回落、MUST NOT 自动重试（同一次操作只发一次请求）。
 
-「完全访问」项 SHALL 只在 `GET /health` 的 `capabilities.allow_danger_full_access` 与 `allow_auto_approval` 同时为 `true` 时可选；任一为 `false` 或缺失时该项 SHALL `disabled` 并给出 `title` 与行内说明指出缺哪个启动开关，点击 MUST NOT 发请求。`status === "ended"` 的会话（自动恢复中、恢复失败）或子代理子会话（`depth > 0`，只读查看）SHALL 禁用触发器；顶层已结束会话 `title` 写「会话已结束：无法切换权限（权限：<全名>）」，子代理子会话 `title` 写「子代理会话（只读查看）：无法切换权限（权限：<全名>）」，点击 MUST NOT 展开下拉或发请求。会话 `running` 时控件 SHALL 保持可用（切换在下一轮生效），MUST NOT 因此取消当前轮。
+「完全访问」项 SHALL 只在 `GET /health` 的 `capabilities.allow_danger_full_access` 与 `allow_auto_approval` 同时为 `true` 时可选；任一为 `false` 或缺失时该项 SHALL `disabled` 并给出 `title` 与行内说明指出缺哪个启动开关，点击 MUST NOT 发请求。只有子代理子会话（`depth > 0`，只读查看）SHALL 禁用触发器，`title` 写「子代理会话（只读查看）：无法切换权限（权限：<全名>）」，点击 MUST NOT 展开下拉或发请求；顶层会话（含 `ended`）SHALL 保持可用，请求因宿主会话为 `ended` 或不在内存回 `SESSION_NOT_FOUND` 时壳 SHALL 先 `POST /api/sessions/{id}/resume` 再重试一次。会话 `running` 时控件 SHALL 保持可用（切换在下一轮生效），MUST NOT 因此取消当前轮。
 
 本控件及其下拉、风险确认浮窗 SHALL 只用语义 token（`surface` / `surface-raised` / `surface-hover` / `line` / `line-strong` / `fg` / `fg-secondary` / `fg-muted`）与既有 CSS 变量取色，与「语义 token 与字体基线」同一口径，MUST NOT 引入一次性色值或新增 CSS 变量；危险项与风险提示 SHALL 用既有语义色阶（red），MUST NOT 硬编码十六进制色值。
 
@@ -1783,10 +1788,15 @@ composer SHALL 在输入卡底行左侧提供权限控件（`data-testid="permis
 - **WHEN** 会话 `status=running` 时用户选「只读」
 - **THEN** 触发器可用且发出一次 `POST .../permission`；当前轮不取消、画布不重置；下一轮 `turn/start.sandbox` 是 `"read-only"`
 
-#### Scenario: 已结束会话禁用
+#### Scenario: 子代理子会话禁用
 
-- **WHEN** 当前会话 `status=ended`（自动恢复中、恢复失败）或子代理子会话（`depth > 0`，只读查看）
-- **THEN** 触发器 `disabled`、`title` 含「会话已结束」/「子代理会话（只读查看）」与权限全名；点击不展开下拉、不发任何请求
+- **WHEN** 当前会话为子代理子会话（`depth > 0`，只读查看）
+- **THEN** 触发器 `disabled`、`title` 含「子代理会话（只读查看）」与权限全名；点击不展开下拉、不发任何请求
+
+#### Scenario: 已结束会话仍可切换
+
+- **WHEN** 当前会话 `status=ended`（自动恢复中、恢复失败），用户选「只读」
+- **THEN** 触发器可用并发出一次 `POST .../permission`；宿主回 `SESSION_NOT_FOUND` 时壳先 `POST .../resume` 再重试一次
 
 #### Scenario: 完全访问要勾选后才能确认
 
@@ -1859,7 +1869,7 @@ composer 区域 SHALL 在既有提示 / 错误行之后渲染输入卡（`data-t
 
 ### Requirement: 已结束会话打开即自动恢复
 
-打开 `status === "ended"` 且 `depth === 0` 的顶层会话时，壳 SHALL 自动发起一次 `POST /api/sessions/{id}/resume`（无请求体），MUST NOT 等待用户点击任何按钮；成功后以响应中的 `SessionEntry` 替换列表条目（状态转 `idle`）并**按与打开 idle 会话完全相同的路径重开连接**（snapshot 基线 → 无游标全量 durable 回放），MUST NOT 为 resume 特化连接逻辑，MUST NOT 在成功路径上先走或继续走 `/history/events`。打开已结束会话 SHALL NOT 渲染 `readonly-badge`「只读回放」徽标、`composer-ended` 只读说明条与 `composer-resume`「继续此会话」按钮。恢复在途时 composer SHALL 保持禁用、placeholder 为「正在恢复会话…」；恢复成功后恢复可输入；恢复失败 SHALL 显示 `resume-error` 与 `resume-retry`（文案「重试」，`resuming` 时 `disabled`，且恢复中的重试保留 `resume-error` 可见），并尝试用 `GET /api/sessions/{id}/history/events?from=0` 回退加载历史记录（只喂投影，不置 `history_complete` 终态、不显示「回放完成」）；该回退端点也失败时（如 `SESSION_NOT_FOUND` 时宿主同样 404）壳 SHALL 忽略回退错误、画布保持为空，只显示 `resume-error` 与 `resume-retry`，不得抛错或改错文案。失败态 composer 保持禁用、placeholder 为「会话已结束」。`depth > 0` 的子代理子会话 MUST NOT 自动 `/resume`（见「子代理呈现与父会话目录」）。恢复错误分类、并发去重与切换会话的清场见「历史会话续聊（resume）」。
+打开 `status === "ended"` 且 `depth === 0` 的顶层会话时，壳 SHALL 自动发起一次 `POST /api/sessions/{id}/resume`（无请求体），MUST NOT 等待用户点击任何按钮；成功后以响应中的 `SessionEntry` 替换列表条目（状态转 `idle`）并**按与打开 idle 会话完全相同的路径重开连接**（snapshot 基线 → 无游标全量 durable 回放），MUST NOT 为 resume 特化连接逻辑，MUST NOT 在成功路径上先走或继续走 `/history/events`。打开已结束会话 SHALL NOT 渲染 `readonly-badge`「只读回放」徽标、`composer-ended` 只读说明条与 `composer-resume`「继续此会话」按钮。恢复在途与恢复失败时 composer SHALL 保持可输入（placeholder 保持「输入消息…」，MUST NOT 改写为恢复中或终态措辞）；恢复失败 SHALL 显示 `resume-error` 与 `resume-retry`（文案「重试」，`resuming` 时 `disabled`，且恢复中的重试保留 `resume-error` 可见），并尝试用 `GET /api/sessions/{id}/history/events?from=0` 回退加载历史记录（只喂投影，不置 `history_complete` 终态、不显示「回放完成」）；该回退端点也失败时（如 `SESSION_NOT_FOUND` 时宿主同样 404）壳 SHALL 忽略回退错误、画布保持为空，只显示 `resume-error` 与 `resume-retry`，不得抛错或改错文案。恢复失败后用户直接发送 SHALL 在发送路径里重新 `POST /resume`（成功则按活会话两段式重开连接并重试发送一次，失败只更新 `resume-error`），MUST NOT 把 composer 锁死。`depth > 0` 的子代理子会话 MUST NOT 自动 `/resume`（见「子代理呈现与父会话目录」）。恢复错误分类、并发去重与切换会话的清场见「历史会话续聊（resume）」。
 
 #### Scenario: 顶层已结束会话打开即恢复
 
@@ -1869,12 +1879,12 @@ composer 区域 SHALL 在既有提示 / 错误行之后渲染输入卡（`data-t
 #### Scenario: 恢复失败仍有历史且可重试
 
 - **WHEN** 自动恢复返回 `409 WORKSPACE_MISSING`，宿主仍保有该会话历史
-- **THEN** `resume-error` 显示 `WORKSPACE_MISSING: <detail>`；画布经 `/history/events?from=0` 显示历史消息且没有 `stream-end[data-reason="history_complete"]`；`composer-input` 仍禁用、placeholder 为「会话已结束」；`readonly-badge` / `composer-ended` / `composer-resume` 均不存在；`resume-retry` 可点，重试成功后该会话恢复可输入且 `resume-error` 消失
+- **THEN** `resume-error` 显示 `WORKSPACE_MISSING: <detail>`；画布经 `/history/events?from=0` 显示历史消息且没有 `stream-end[data-reason="history_complete"]`；`composer-input` 仍可用、placeholder 为「输入消息…」；`readonly-badge` / `composer-ended` / `composer-resume` 均不存在；`resume-retry` 可点，重试成功后该会话恢复可输入且 `resume-error` 消失；不点重试直接发送时 SHALL 先 `POST /resume` 再重试发送并收到回答
 
 #### Scenario: 恢复失败且没有历史可回退
 
 - **WHEN** 自动恢复返回 `SESSION_NOT_FOUND`（`/history/events?from=0` 同样 404）
-- **THEN** `resume-error` 显示「宿主里找不到这个会话」；画布为空但不崩溃，无 `readonly-badge` / `composer-ended` / `composer-resume`；`composer-input` 禁用、placeholder 为「会话已结束」；`resume-retry` 可点
+- **THEN** `resume-error` 显示「宿主里找不到这个会话」；画布为空但不崩溃，无 `readonly-badge` / `composer-ended` / `composer-resume`；`composer-input` 仍可用、placeholder 为「输入消息…」；`resume-retry` 可点
 
 #### Scenario: 恢复期间不重复提交
 

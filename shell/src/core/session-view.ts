@@ -100,9 +100,10 @@ export function selectionLabel(selection: ModelSelection | null): string | null 
 /**
  * 侧栏与会话头共用的状态分类。
  * ended 最高；待决审批/问答压过运行中；其余按宿主 status。
+ * `ended` 是宿主事实，但产品上始终可继续，所以文案不写终态措辞。
  */
 export function sessionBadge(status: string, phase: PhaseView | null): SessionBadge {
-  if (status === "ended") return { tone: "ended", label: "已结束", detail: null };
+  if (status === "ended") return { tone: "ended", label: "可继续", detail: null };
   if (phase?.phase === "approval") {
     return { tone: "pending", label: "等待审批", detail: phase.detail };
   }

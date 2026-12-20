@@ -122,7 +122,7 @@ describe("会话状态语义", () => {
     expect(screen.getByTestId(`session-status-label-${"a".repeat(32)}`)).toHaveTextContent("等待审批");
   });
 
-  it("已结束优先于待决", () => {
+  it("已结束优先于待决，文案为可继续", () => {
     useAppStore.setState({
       sessions: [entry({ session_id: "a".repeat(32), status: "ended" })],
       sessionsLoaded: true,
@@ -138,6 +138,7 @@ describe("会话状态语义", () => {
       "data-tone",
       "ended",
     );
+    expect(screen.getByTestId(`session-status-label-${"a".repeat(32)}`)).toHaveTextContent("可继续");
   });
 
   it("非当前会话不推断待决", () => {

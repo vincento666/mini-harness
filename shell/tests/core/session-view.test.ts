@@ -54,7 +54,7 @@ describe("sessionBadge", () => {
   it("已结束优先于任何待决相位", () => {
     expect(sessionBadge("ended", phase("approval", "write /tmp/a.txt"))).toEqual({
       tone: "ended",
-      label: "已结束",
+      label: "可继续",
       detail: null,
     });
   });

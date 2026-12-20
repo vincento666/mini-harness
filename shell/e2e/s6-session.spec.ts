@@ -90,9 +90,13 @@ test("静态会话的会话头字段与已结束行菜单", async ({ page }) => 
   );
   await expect(page.getByTestId("session-header-sandbox")).toHaveText("工作区可写");
   await expect(page.getByTestId("session-header-status")).toHaveAttribute("data-tone", "ended");
+  await expect(page.getByTestId("session-header-status")).toHaveText("可继续");
   await expect(page.getByTestId("readonly-badge")).toHaveCount(0);
   await expect(page.getByTestId("resume-error")).toContainText("WORKSPACE_MISSING");
-  await expect(page.getByTestId("composer-input")).toBeDisabled();
+  // 「已结束」不再是终态：恢复失败仍可输入，续接交给发送路径。
+  await expect(page.getByTestId("composer-input")).toBeEnabled();
+  await expect(page.getByTestId("composer-input")).toHaveAttribute("placeholder", /输入消息/);
+  await expect(page.getByTestId("composer-send")).toBeVisible();
   await expect(page.getByTestId("session-header-danger")).toHaveCount(0);
 
   await page.getByTestId(`session-item-${ACCOUNTING_SESSION}`).hover();
