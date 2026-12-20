@@ -450,6 +450,13 @@ a {
   color: rgb(var(--label-primary));
 }
 
+/* 子代理子会话行：一层缩进，只读（1.2，design F4）。 */
+.side-row.subagent-row {
+  padding-left: 22px;
+  color: var(--label-secondary);
+  font-size: 12px;
+}
+
 .side-row.selected::before {
   content: "";
   position: absolute;

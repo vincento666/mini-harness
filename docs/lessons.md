@@ -110,7 +110,7 @@
 - Observation: 命令有副作用时 `command/run` 必须早于后果事件，未知命令靠白名单预检而不是靠执行返回；改名要连单位与消费该常量的判定表一起改（`MAX_TURNS → MAX_STEPS` 让「写满一轮」被当成任务失败）；进系统提示/工具 description 的文本是行为变更，不是文案变更；交换型改名用占位符分步落位，schema 兼容放读取侧上迁；「已结束日志」要钉尾部闭合，JSON 契约里的整数用 `type is int` 判。
 - Evidence: 原文见 `docs/lessons-archive.md`；`align-turn-step-naming` 的金样本 `replay` 红/绿两次实跑
 - Why not executable: 需要判断事件因果与改名后的单位/键是否同层，静态脚本无法替代语义审查。
-- Next use: 新事件先画因果顺序再定名字；改名时逐条列出消费该常量的判定表并问「新单位下结论还成立吗」；模型可见文本不在改名范围
+- Next use: 新事件先画因果顺序再定名字；改名时逐条列出消费该常量的判定表并问「新单位下结论还成立吗」；模型可见文本不在改名范围；收口类判据钉客户端收到终止帧，不钉服务端 200
 
 ### L-188 工具契约：回执路径模型可用、必填按 action 点名、提示要活过剪枝
 
@@ -136,7 +136,7 @@
 - Observation: 多文件写没有事务时用「失败可重试且能被发现」的孤儿代替回滚，顺序由「读者会不会被死链误导」决定；派生值（哈希/指纹/统计）不进手写配置，放运行侧现算并带上 `source_sha256`；聚合键少一维会把不同实验并成一组、或把同一次运行计多次。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/eval/history.py::_config_identity`、`docs/verification/e1-history-dashboard-real-endpoint.md`（105 → 103 trial、2 → 9 config）
 - Why not executable: 需要判断多写一致性的身份键与孤儿策略，属于数据语义判断。
-- Next use: 跨目录聚合前先列出真实数据的身份键取值；派生文件与源日志用哈希对齐；缓存 key 带内容指纹，不用「同 seq 形状」
+- Next use: 跨目录聚合前先列出真实数据的身份键取值；派生文件与源日志用哈希对齐；缓存 key 带内容指纹，不用「同 seq 形状」；同一派生量（如 turns）在两个入口用同一算法
 
 ### L-190 实验对照与外部基准：success 同读、样本量、可追溯
 
