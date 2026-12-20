@@ -92,7 +92,7 @@ uv run --frozen minihns host --http --host 127.0.0.1 --port 7811 \
 
 ## 判决
 
-**PASS**（2026-12-20，独立代理）。U1–U6 的 17 个观察项全部成立，两轮独立宿主复跑同结论；壳侧与真实端点两场旁证同向，未发现 `ISSUES`。证据：`docs/verification/subagent-live-control-uat-evidence/`（`mock/run-a`、`mock/run-b`、`mock/baseline`、`web/`、`real/`、`scripts/`，清单与复跑方式见该目录 `README.md`）。
+**PASS**（2026-12-20，独立代理）。U1–U6 的 18 个观察项全部成立，两轮独立宿主复跑同结论；壳侧与真实端点两场旁证同向，未发现 `ISSUES`。证据：`docs/verification/subagent-live-control-uat-evidence/`（`mock/run-a`、`mock/run-b`、`mock/baseline`、`web/`、`real/`、`scripts/`，清单与复跑方式见该目录 `README.md`）。
 
 **证据标注**：上表所有「实测」均为 measured（命令输出 / durable 日志 / HTTP 响应 / DOM `data-status` / 截图）。两处 inferred 不参与判决：①壳侧工具卡默认折叠，`（ABORTED）` 摘要句需展开步骤才可见（壳既有折叠行为，非本 change 面）；②U4 的 200 分支本轮未在赛跑中抽到，由 U3 已收尾子同路径覆盖。
 
