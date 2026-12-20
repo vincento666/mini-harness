@@ -1,7 +1,7 @@
-"""seam ⑤：受管凭据的读路径——三层解析、扁平 YAML / dotenv 解析与权限判定。
+"""seam ⑤：受管凭据的读路径与写路径——三层解析、YAML 子集、dotenv、权限、原子写与锁。
 
 判据钉值不钉形状：三层各给一个不同的值，看解析到的是哪一个；失败只看错误码、行号与
-「detail 里没有密钥」，不看文案。写路径（原子写、锁、put/delete）的判据在 `a3` 追加。
+「detail 里没有密钥」，不看文案。
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ import pytest
 
 from mini_harness.credentials import (
     CREDENTIALS_UNAVAILABLE,
+    CREDENTIALS_WRITE_FAILED,
+    LOCK_FILENAME,
     MANAGED_FILENAME,
     CredentialFailure,
     Credentials,
@@ -116,6 +118,50 @@ def test_an_illegal_name_is_a_failure(tmp_path: Path) -> None:
     result = _creds(_home(tmp_path)).resolve("BAD-NAME")
 
     assert isinstance(result, CredentialFailure) and result.code == CREDENTIALS_UNAVAILABLE
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows 上 chmod 只影响只读位")
+def test_put_writes_a_private_file_and_keeps_unknown_keys(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    _seed(home, 'version: 1\nfuture:\n  keep: "yes"\nrefs:\n  OTHER_KEY: "sk-other"\n')
+
+    assert _creds(home).put(_KEY, _MANAGED) is None
+
+    assert (home / MANAGED_FILENAME).stat().st_mode & 0o777 == 0o600
+    assert home.stat().st_mode & 0o777 == 0o700
+    assert list(home.glob("*.tmp")) == []
+    text = (home / MANAGED_FILENAME).read_text(encoding="utf-8")
+    assert 'keep: "yes"' in text
+    assert _creds(home).resolve("OTHER_KEY") == "sk-other"
+    assert _creds(home).has(_KEY) is True
+
+
+def test_write_and_delete_boundaries(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(DEEPSEEK_API_KEY=_MANAGED, OTHER_KEY="sk-other"))
+
+    empty = _creds(home).put(_KEY, "  ")
+    illegal = _creds(home).put("BAD-NAME", _MANAGED)
+
+    assert isinstance(empty, CredentialFailure) and empty.code == CREDENTIALS_WRITE_FAILED
+    assert isinstance(illegal, CredentialFailure) and illegal.code == CREDENTIALS_WRITE_FAILED
+    assert _creds(home).delete(_KEY) is None
+    assert _creds(home).resolve(_KEY) is None
+    assert _creds(home).resolve("OTHER_KEY") == "sk-other"
+
+
+def test_write_lock_timeout_keeps_the_file_untouched(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(DEEPSEEK_API_KEY=_MANAGED))
+    (home / LOCK_FILENAME).write_text("被别人持有", encoding="utf-8")
+
+    result = Credentials(environ={"MINIHNS_HOME": str(home)}, lock_timeout=0.05).put(
+        "OTHER_KEY", "sk-other"
+    )
+
+    assert isinstance(result, CredentialFailure) and result.code == CREDENTIALS_WRITE_FAILED
+    assert _creds(home).resolve("OTHER_KEY") is None
+    assert list(home.glob("*.tmp")) == []
 
 
 def test_dotenv_syntax_and_explicit_file(tmp_path: Path) -> None:

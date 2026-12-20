@@ -1,17 +1,21 @@
-"""受管凭据的读路径：三层解析（继承 env > 受管文件 > `.env`）与权限判定。
+"""受管凭据：三层解析（继承 env > 受管文件 > `.env`）、0600 原子写、跨进程锁。
 
 形状照 dsh 的 `dsh-credentials-local`：`$MINIHNS_HOME/.credentials.yaml` 是 `version: 1` +
 `refs`（键就是 `api_key_env` 名）；解析顺序见 config-layering 的「密钥的来源与解析优先级」。
 失败是结果不是异常（不变量 B）：`CredentialFailure` 只带错误码与「名字 / 路径 / 行号」，
-绝不引用文件内容——那一行就是密钥。写路径（原子写与跨进程锁）是下一支 `a3`。
+绝不引用文件内容——那一行就是密钥。
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import re
 import sys
-from collections.abc import Mapping
+import time
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,9 +23,13 @@ from mini_harness.contracts import contract_home
 
 MANAGED_FILENAME = ".credentials.yaml"
 ENV_FILENAME = ".env"
+LOCK_FILENAME = ".credentials.lock"
+# 等锁上限：写一方崩在锁里时，另一方的等待必须有个尽头；锁本身绝不自动删（见 design §4）。
+LOCK_TIMEOUT_SECONDS = 5.0
 DOC_VERSION = 1
 
 CREDENTIALS_UNAVAILABLE = "CREDENTIALS_UNAVAILABLE"
+CREDENTIALS_WRITE_FAILED = "CREDENTIALS_WRITE_FAILED"
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _COMMENT_AT = " #"
@@ -47,9 +55,19 @@ def _unavailable(detail: str) -> CredentialFailure:
     return CredentialFailure(CREDENTIALS_UNAVAILABLE, detail)
 
 
+def _write_failed(detail: str) -> CredentialFailure:
+    return CredentialFailure(CREDENTIALS_WRITE_FAILED, detail)
+
+
 def _reason(error: OSError) -> str:
     """OSError 只取错误名：`str(error)` 在少数平台会带上被操作的内容。"""
     return error.strerror or type(error).__name__
+
+
+def _restrict(path: Path, mode: int) -> None:
+    """权限是尽力而为：平台或文件系统不认 mode 时保持默认（判据只在 POSIX 上断）。"""
+    with contextlib.suppress(OSError):
+        path.chmod(mode)
 
 
 def _scalar(raw: str, *, where: str) -> str | CredentialFailure:
@@ -110,6 +128,15 @@ def parse_managed(text: str, *, path: str) -> ManagedFile | CredentialFailure:
     return ManagedFile(refs=refs, extra=tuple(extra))
 
 
+def render_managed(document: ManagedFile) -> str:
+    """整份重渲染（不做注释保形的行级补丁）：值用 JSON 转义后加双引号。"""
+    entries = [
+        f"  {name}: {json.dumps(value, ensure_ascii=False)}"
+        for name, value in sorted(document.refs.items())
+    ]
+    return "\n".join([f"version: {DOC_VERSION}", "refs:", *entries, *document.extra]) + "\n"
+
+
 def parse_dotenv(text: str, *, path: str) -> dict[str, str] | CredentialFailure:
     """`NAME=VALUE` 每行一条，`#` 注释，可选 `export `，值可单/双引号。"""
     values: dict[str, str] = {}
@@ -134,10 +161,17 @@ def parse_dotenv(text: str, *, path: str) -> dict[str, str] | CredentialFailure:
 class Credentials:
     """按名解析、写入、删除；三层的顺序与失败结果都只在这里判。"""
 
-    def __init__(self, *, environ: Mapping[str, str], api_key_file: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        environ: Mapping[str, str],
+        api_key_file: str | None = None,
+        lock_timeout: float = LOCK_TIMEOUT_SECONDS,
+    ) -> None:
         self._environ = environ
         self.home = contract_home(environ)
         self.api_key_file = api_key_file
+        self.lock_timeout = lock_timeout
 
     @property
     def managed_path(self) -> Path:
@@ -171,6 +205,33 @@ class Credentials:
         found = self.resolve(name)
         return isinstance(found, str) and found != ""
 
+    def put(self, name: str, secret: str) -> CredentialFailure | None:
+        if not _NAME.match(name) or secret.strip() == "":
+            return _write_failed(f"{name}：键名必须是环境变量名，值不能为空")
+        with self._locked() as failure:
+            if failure is not None:
+                return failure
+            loaded = self._load()
+            if isinstance(loaded, CredentialFailure):
+                return loaded
+            refs = dict(loaded.refs)
+            refs[name] = secret
+            return self._write(ManagedFile(refs=refs, extra=loaded.extra))
+
+    def delete(self, name: str) -> CredentialFailure | None:
+        if not _NAME.match(name):
+            return _write_failed(f"{name} 不是合法的环境变量名")
+        with self._locked() as failure:
+            if failure is not None:
+                return failure
+            loaded = self._load()
+            if isinstance(loaded, CredentialFailure):
+                return loaded
+            if name not in loaded.refs:
+                return None
+            refs = {key: value for key, value in loaded.refs.items() if key != name}
+            return self._write(ManagedFile(refs=refs, extra=loaded.extra))
+
     def _load(self) -> ManagedFile | CredentialFailure:
         path = self.managed_path
         try:
@@ -197,3 +258,48 @@ class Credentials:
         if isinstance(values, CredentialFailure):
             return values
         return values.get(name) or None
+
+    def _write(self, document: ManagedFile) -> CredentialFailure | None:
+        # 惰性 import：`memory` 经 `components` 反向依赖 `tools.command_runner`，模块级会成环。
+        from mini_harness.memory import atomic_write_text
+
+        try:
+            self.home.mkdir(parents=True, exist_ok=True)
+            _restrict(self.home, 0o700)
+            atomic_write_text(self.managed_path, render_managed(document))
+        except OSError as error:
+            return _write_failed(f"{self.managed_path} 写不进去：{_reason(error)}")
+        return None
+
+    @contextmanager
+    def _locked(self) -> Iterator[CredentialFailure | None]:
+        """`O_EXCL` 跨进程锁：等不到就失败，绝不删别人的锁。"""
+        lock = self.home / LOCK_FILENAME
+        try:
+            self.home.mkdir(parents=True, exist_ok=True)
+            _restrict(self.home, 0o700)
+        except OSError as error:
+            yield _write_failed(f"{self.home} 建不出来：{_reason(error)}")
+            return
+        deadline = time.monotonic() + self.lock_timeout
+        delay = 0.01
+        while True:
+            try:
+                descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                if time.monotonic() >= deadline:
+                    yield _write_failed(f"{lock} 被占用超过 {self.lock_timeout} 秒：不自动删锁")
+                    return
+                time.sleep(delay)
+                delay = min(delay * 2, 0.2)
+                continue
+            except OSError as error:
+                yield _write_failed(f"{lock} 建不出来：{_reason(error)}")
+                return
+            try:
+                yield None
+            finally:
+                os.close(descriptor)
+                with contextlib.suppress(OSError):
+                    lock.unlink()
+            return
