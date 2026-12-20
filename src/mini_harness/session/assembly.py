@@ -27,6 +27,7 @@ from mini_harness.config import (
     load_config,
 )
 from mini_harness.context.budget import pressure_budget
+from mini_harness.credentials import CredentialFailure, Credentials
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -76,6 +77,8 @@ class AssemblyRequest:
     base_url: str | None = None
     model: str | None = None
     api_key_env: str | None = None
+    # 密钥文件（`--api-key-file`）：`None` 是没给，落到 `$MINIHNS_HOME/.env`；显式给了就必须能读。
+    api_key_file: str | None = None
     # 显式 HTTP 代理（`add-http-proxy`）：`None` 是直连，与加这个字段之前一致。
     proxy: str | None = None
     max_steps: int | None = None
@@ -90,6 +93,8 @@ class AssemblyRequest:
     resume: str | None = None
     # OS 写拒绝开关（m15b）：CLI 的 `--os-write-deny`，默认关。
     os_write_deny: bool = False
+    # 工具联网权限：`None` 是「这一层没给」，落到配置文件或内置默认（开）。
+    network_access: bool | None = None
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -106,6 +111,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         base_url=args.base_url,
         model=args.model,
         api_key_env=args.api_key_env,
+        api_key_file=getattr(args, "api_key_file", None),
         proxy=getattr(args, "proxy", None),
         max_steps=args.max_steps,
         window=args.window,
@@ -117,6 +123,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         auto_approve=auto_approve,
         resume=getattr(args, "resume", None),
         os_write_deny=getattr(args, "os_write_deny", False),
+        network_access=getattr(args, "network_access", None),
     )
 
 
@@ -169,6 +176,7 @@ def build_provider(
     reasoning_effort: ReasoningEffort,
     fixture: str | None,
     environ: Mapping[str, str],
+    api_key_file: str | None = None,
 ) -> tuple[Provider, ProviderEndpoint | None] | ProviderBuildFailure:
     """按解析好的值建一个 provider：装配期与会话内切换共用这一条（design §2）。
 
@@ -193,14 +201,20 @@ def build_provider(
             invalid_proxy = validate_proxy(proxy)
             if invalid_proxy is not None:
                 return ProviderBuildFailure("invalid", "INVALID_ARGUMENT", invalid_proxy)
-        # 密钥是装配的必需项：未设或空串都在这里当场失败，一个请求都不发。
-        api_key = environ.get(api_key_env)
-        if not api_key:
+        # 密钥是装配的必需项：三层里都没有、或受管文件坏了，都在这里当场失败，一个请求都不发。
+        credentials = Credentials(environ=environ, api_key_file=api_key_file)
+        resolved = credentials.resolve(api_key_env)
+        if isinstance(resolved, CredentialFailure):
+            return ProviderBuildFailure("invalid", resolved.code, resolved.detail)
+        if resolved is None:
             return ProviderBuildFailure(
                 "unavailable",
                 "INVALID_ARGUMENT",
-                f"环境变量 {api_key_env} 未设置或为空：--provider {provider_name} 需要密钥",
+                f"环境变量 {api_key_env} 未设置或为空：--provider {provider_name} 需要密钥"
+                f"（已查继承环境、受管凭据文件 {credentials.path}、"
+                f"密钥文件 {credentials.env_path}）",
             )
+        api_key = resolved
         if model is None:
             return ProviderBuildFailure(
                 "unavailable",
@@ -444,7 +458,13 @@ def assemble(
         return Failure("INVALID_ARGUMENT", registry.detail, EXIT_INVALID_ARGUMENT)
 
     # 建 provider 的一条路：装配期与会话内切换共用（design §2）。密钥只从 `api_key_env`
-    # 指定的环境变量读，它不进 argv、不进日志、不进 payload。
+    # 指定的名字解析（继承 env > 受管凭据文件 > 密钥文件），它不进 argv、不进日志、不进 payload。
+    # 显式 `--api-key-file` 读不出是装配期失败：先于日志、先于任何请求判掉。
+    key_file_failure = Credentials(
+        environ=environ, api_key_file=request.api_key_file
+    ).check_key_file()
+    if key_file_failure is not None:
+        return Failure(key_file_failure.code, key_file_failure.detail, EXIT_INVALID_ARGUMENT)
     built = build_provider(
         provider_name,
         base_url=layered.base_url,
@@ -454,6 +474,7 @@ def assemble(
         reasoning_effort=layered.reasoning_effort,
         fixture=request.fixture,
         environ=environ,
+        api_key_file=request.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
         return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
@@ -487,6 +508,7 @@ def assemble(
         sandbox=layered.sandbox,
         approval=approval,
         os_write_deny=layered.os_write_deny,
+        network_access=layered.network_access,
         reasoning_effort=layered.reasoning_effort,
         append_system_prompt=layered.append_system_prompt,
         window=layered.window,
@@ -496,6 +518,8 @@ def assemble(
         compaction_retain_ratio=layered.compaction_retain_ratio,
         compaction_retain_tokens=layered.compaction_retain_tokens,
         endpoint=endpoint,
+        # 密钥文件路径是启动期事实：会话内切换模型时沿用同一条（`build_provider` 的入参）。
+        api_key_file=request.api_key_file,
         # mock 的 fixture 只给 `model/request.fixture` 与 resume 取，不进 session/start。
         fixture=request.fixture if provider_name == "mock" else None,
         proxy=layered.proxy,

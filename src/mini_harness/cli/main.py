@@ -49,6 +49,7 @@ from mini_harness.loop import (
     STOP_FENCE_DENIED,
     STOP_MAX_STEPS,
     STOP_MODEL_COMPLETED,
+    STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
     STOP_REASONS,
     STOP_TOOL_CALLS,
@@ -98,6 +99,7 @@ STOP_REASONS_TO_EXIT_CODES: dict[str, int] = {
     STOP_TOOL_CALLS: EXIT_OK,
     STOP_MAX_STEPS: EXIT_OK,
     STOP_PROVIDER_ERROR: EXIT_INTERNAL_ERROR,
+    STOP_NETWORK_ERROR: EXIT_INTERNAL_ERROR,
     STOP_FENCE_DENIED: EXIT_FENCE_DENIED,
     STOP_CONTEXT_WINDOW_EXCEEDED: EXIT_CONTEXT_WINDOW_EXCEEDED,
     STOP_ABORTED: EXIT_ABORTED,
@@ -179,6 +181,14 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
         help=(
             "密钥所在环境变量的名字。没给时随 provider："
             "openai 读 MINIHNS_API_KEY，deepseek 读 DEEPSEEK_API_KEY。"
+        ),
+    )
+    parser.add_argument(
+        "--api-key-file",
+        default=None,
+        help=(
+            "dotenv 格式的密钥文件（NAME=VALUE、# 注释、可选 export 与引号）。"
+            "不读进程环境代理变量；没给时读 $MINIHNS_HOME/.env，不存在是正常情况。"
         ),
     )
     parser.add_argument(
