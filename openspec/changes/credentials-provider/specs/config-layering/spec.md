@@ -2,7 +2,7 @@
 
 ### Requirement: 密钥的来源与解析优先级
 
-系统 SHALL 按 `api_key_env` 名解析密钥，优先级固定为：继承环境（只读，最高）> 受管凭据文件（可写）> 密钥文件（只读）。继承环境中的空串 SHALL 视为未设置并继续向下解析；受管文件中的空值 SHALL 是加载错误。受管凭据文件 SHALL 位于 `$MINIHNS_HOME/.credentials.yaml`（`MINIHNS_HOME` 未设时 `~/.mini-harness`）。密钥文件 SHALL 是 dotenv 格式：`--api-key-file` 显式给出时只读它，否则读 `$MINIHNS_HOME/.env`；两者都不存在 SHALL 是正常情况。每次 `build_provider` SHALL 重新解析；已建 provider 实例 MUST NOT 被热替换。
+系统 SHALL 按 `api_key_env` 名解析密钥，优先级固定为：继承环境（只读，最高）> 受管凭据文件（可写）> 密钥文件（只读）。继承环境中的空串 SHALL 视为未设置并继续向下解析；受管文件中的空值 SHALL 是加载错误。受管凭据文件 SHALL 位于 `$MINIHNS_HOME/.credentials.yaml`（`MINIHNS_HOME` 未设时 `~/.mini-harness`）。密钥文件 SHALL 是 dotenv 格式：`--api-key-file` 显式给出时只读它，否则读 `$MINIHNS_HOME/.env`；未被显式给出且默认文件不存在 SHALL 是正常情况。每次 `build_provider` SHALL 重新解析；已建 provider 实例 MUST NOT 被热替换。
 #### Scenario: 继承环境最高
 - **WHEN** 继承环境里 `DEEPSEEK_API_KEY=env-value`，受管文件与 `.env` 里也各有一个不同的值
 - **THEN** 请求使用 `env-value`，受管文件与 `.env` 都不参与
