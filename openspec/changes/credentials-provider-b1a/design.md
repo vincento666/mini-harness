@@ -15,4 +15,4 @@
 
 ## 测试缝与代价
 
-seam ⑥。代价：自定义 provider 仍会把 token 写进 `providers.json`，直到 B1b 把它换成引用。
+seam ⑥。**本片是中间态，不可单独发布 / 合入**：自定义 provider 仍会把 token 写进 `providers.json`（B1b 换成引用），凭据失败仍是 400（B1b 升 500）。

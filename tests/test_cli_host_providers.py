@@ -409,6 +409,102 @@ def test_a_failed_migration_keeps_v1_and_the_legacy_binding(tmp_path: Path) -> N
     assert isinstance(bound, tuple) and bound[1][TOKEN_ENV_NAME] == SECRET
 
 
+def test_a_write_after_a_failed_migration_keeps_v1_and_retries(
+    tmp_path: Path, stub_models: str
+) -> None:
+    """F-1：迁移失败后任意写路径都不得把库改成 `version: 2` + 明文 token；修好后重启要重试。"""
+    config, home = tmp_path / "config", tmp_path / "home"
+    config.mkdir()
+    home.mkdir()
+    (config / "providers.json").write_text(json.dumps(_v1(stub_models)), encoding="utf-8")
+    (home / MANAGED).write_text("version: 9\n", encoding="utf-8")
+    (home / MANAGED).chmod(0o600)
+    url = "http://127.0.0.1:9/v1"
+
+    with _isolated(tmp_path) as host:
+        created = _post(host.client, mode="custom", base_url=url, model="m")
+        assert created.status_code == 201
+        stored = json.loads((config / "providers.json").read_text(encoding="utf-8"))
+        # 写路径没有把 v1 库改成 v2，也没有丢掉/新增明文 token。
+        assert stored["version"] == 1
+        first = next(item for item in stored["providers"] if item["id"] == "p1")
+        assert first["token"] == SECRET
+        new = next(item for item in stored["providers"] if item["id"] != "p1")
+        assert new["api_key_env"] and "token" not in new
+        assert _session(host.client, "p1", host.root).status_code == 201
+
+    (home / MANAGED).write_text("version: 1\nrefs:\n", encoding="utf-8")
+    (home / MANAGED).chmod(0o600)
+    with _isolated(tmp_path) as host:
+        stored = json.loads((config / "providers.json").read_text(encoding="utf-8"))
+        assert stored["version"] == 2
+        assert "token" not in json.dumps(stored)
+        managed = (home / MANAGED).read_text(encoding="utf-8")
+        assert f'MINIHNS_PROVIDER_P1_API_KEY: "{SECRET}"' in managed
+        assert not (config / "providers.json.bak").exists()
+        listed = {item["id"]: item for item in _providers(host.client)["providers"]}
+        assert listed["p1"]["has_token"] is True
+
+
+def test_two_v1_records_with_the_same_key_and_different_tokens_do_not_merge(
+    tmp_path: Path,
+) -> None:
+    """F-2：同 preset 两条记录不同 token 时安全失败，v1 与 `.bak` 都留下，提示不含值。"""
+
+    def record(provider_id: str, token: str) -> dict[str, object]:
+        return {
+            "id": provider_id,
+            "mode": "preset",
+            "preset": "deepseek",
+            "provider": "deepseek",
+            "base_url": "https://api.deepseek.com",
+            "model": "deepseek-chat",
+            "proxy": "",
+            "token": token,
+        }
+
+    (tmp_path / "config").mkdir()
+    store = ProviderStore(tmp_path / "config")
+    fields = {"version": 1, "default_id": "d1"}
+    fields["providers"] = [record("d1", f"{SECRET}-1"), record("d2", f"{SECRET}-2")]
+    store.path.write_text(json.dumps(fields), encoding="utf-8")
+
+    detail = migrate(store, _credentials(tmp_path / "home"))
+
+    assert detail is not None and detail.startswith("CREDENTIALS_MIGRATION_CONFLICT")
+    assert f"{SECRET}-1" not in detail and f"{SECRET}-2" not in detail
+    assert json.loads(store.path.read_text(encoding="utf-8"))["version"] == 1
+    backup = json.loads(store.backup_path.read_text(encoding="utf-8"))
+    assert backup["version"] == 1 and len(backup["providers"]) == 2
+    managed = tmp_path / "home" / MANAGED
+    text = managed.read_text(encoding="utf-8") if managed.exists() else ""
+    assert f"{SECRET}-1" not in text and f"{SECRET}-2" not in text
+
+    with _isolated(tmp_path) as host:
+        listed = _providers(host.client)["providers"]
+        assert {item["id"] for item in listed} == {"d1", "d2"}
+        assert all(item["has_token"] is True for item in listed)
+        assert _session(host.client, "d1", host.root).status_code == 201
+
+    # `confirm_startup` 只在 v2 时才删；冲突仍是 v1，`.bak` 必须留着。
+    assert store.backup_path.exists()
+
+
+def test_a_v1_start_migrates_and_drops_the_backup(tmp_path: Path, stub_models: str) -> None:
+    """F1：从 v1 启动的那次（迁移 + 绑定成功）就删 `.bak`，不留到下一次。"""
+    (tmp_path / "config").mkdir()
+    store = ProviderStore(tmp_path / "config")
+    store.path.write_text(json.dumps(_v1(stub_models)), encoding="utf-8")
+
+    with _isolated(tmp_path) as host:
+        stored = json.loads(store.path.read_text(encoding="utf-8"))
+        assert stored["version"] == 2 and "token" not in json.dumps(stored)
+        assert not store.backup_path.exists()
+        assert _session(host.client, "p1", host.root).status_code == 201
+
+    assert not store.backup_path.exists()
+
+
 @contextmanager
 def _isolated(root: Path, extra_env: dict[str, str] | None = None) -> Iterator[SimpleNamespace]:
     """独立宿主进程：自己的 config 与 `MINIHNS_HOME`，能预置 v2 库、坏凭据与锁。"""
@@ -445,7 +541,7 @@ def _session(client: httpx.Client, provider_id: str, root: Path) -> httpx.Respon
 
 
 def test_a_v2_start_drops_the_backup_and_serves(tmp_path: Path, stub_models: str) -> None:
-    """F1：迁移那次启动保留 `.bak`；下一次以 v2 成功启动即删，记录能直接建会话。"""
+    """F1：迁移在宿主外完成后，第一次以 v2 启动（绑定成功）即删 `.bak`；迁移那次启动同理。"""
     (tmp_path / "config").mkdir()
     store = ProviderStore(tmp_path / "config")
     store.path.write_text(json.dumps(_v1(stub_models)), encoding="utf-8")

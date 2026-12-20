@@ -11,6 +11,7 @@ v1 文件的明文 `token` 只作为未迁移记录的原样字段出现（迁�
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -158,11 +159,15 @@ class ProviderStore:
         )
 
     def write(self, records: tuple[ProviderRecord, ...], default_id: str | None) -> None:
-        """原子写：临时文件先 0600，再 `os.replace`；目录 0700。"""
+        """原子写：临时文件先 0600，再 `os.replace`；目录 0700。
+
+        只要还有记录带明文 token（迁移没成功），就保持 `version: 1`：v2 声明里不许出现
+        明文 token（F-1），版本留在 1 才能让下次启动重新迁移。
+        """
         self.root.mkdir(parents=True, exist_ok=True)
         _chmod(self.root, 0o700)
         payload = {
-            "version": STORE_VERSION,
+            "version": 1 if any(record.token != "" for record in records) else STORE_VERSION,
             "default_id": default_id,
             "providers": [_stored(record) for record in records],
         }
@@ -257,6 +262,23 @@ def migrate(store: ProviderStore, credentials: Credentials) -> str | None:
     records, default_id, version = store.load()
     if version >= STORE_VERSION or not store.path.exists():
         return None
+    # 同一个键对应不同 token 时不能静默合并（会丢一份 key）：安全失败，v1 与 `.bak` 都留下。
+    owners: dict[str, tuple[str, str]] = {}
+    for record in records:
+        if record.token == "":
+            continue
+        name = record_env_name(record)
+        seen = owners.get(name)
+        if seen is not None and seen[1] != record.token:
+            # 备份写不出不影响「v1 不动」；下次启动会重试。
+            with contextlib.suppress(OSError):
+                store.write_backup()
+            return (
+                "CREDENTIALS_MIGRATION_CONFLICT: "
+                f"{seen[0]} 与 {record.id} 指向同一个键 {name} 但 token 不同；"
+                "保留 v1，改动其中一条后重启重试"
+            )
+        owners[name] = (record.id, record.token)
     migrated = []
     for record in records:
         name = record_env_name(record)
