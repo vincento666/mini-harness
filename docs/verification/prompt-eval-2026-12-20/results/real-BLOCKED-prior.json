@@ -1,0 +1,6 @@
+{
+  "status": "BLOCKED",
+  "reason": "环境里没有 OPENROUTER_API_KEY 或 DEEPSEEK_API_KEY",
+  "measured": false,
+  "note": "真实模型成功率未测；mock 结果不得当成功率。"
+}
