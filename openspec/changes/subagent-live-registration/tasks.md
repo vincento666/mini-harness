@@ -1,6 +1,6 @@
 # subagent-live-registration：tasks
 
-> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-18）**：用户拍板启动 Phase 1，1–3 已实施且 mock 判据绿；**DSH 一手对齐复核已落盘** `docs/verification/subagent-live-registration-dsh-review.md`；4 待独立验收（真实端点 / UAT / 变异 / Learning Gate）。**主规格 sync 未做**：本机没有 `openspec` CLI，`openspec/specs/host-api/spec.md` 仍是基线（「在收尾时出现」），delta 只在 change 目录里；按仓库流程在归档时 `sync delta` 进主规格并跑 `openspec validate --all --strict`，**不手改主规格假绿**。
+> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-21，C-09 收口后）**：1–3 已实施且 mock 判据绿；`-dsh-review.md` / `-code-review.md` / `-real-endpoint.md` 三份记录均已落盘并带「按 `cc714f1` 重核」；**4.1 真实端点已 PASS（2026-12-21 补跑）**，4.2 UAT 的观察表待回填，4.5 主规格 sync 待做。**主规格 sync 未做**：`openspec/specs/host-api/spec.md` 仍是基线（「在收尾时出现」），delta 只在 change 目录里；按仓库流程在 1.1 自己的分支上 `sync delta` 并跑 `openspec validate --all --strict`（`npx -y @fission-ai/openspec@2.4.1` 可用），**不手改主规格假绿**。
 
 ## 1. 回调成对（seam ⑦ 委派）
 
@@ -22,8 +22,8 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 真实端点验收（记录 `docs/verification/subagent-live-registration-real-endpoint.md`）：接真实端点跑一次「父派一个子会话，运行中查到、收尾后收敛」；mock 全绿不算完成
-- [ ] 4.2 UAT 验收（记录 `docs/verification/subagent-live-registration-uat.md`，独立代理跑与独立判决，非实现者；需人的场次先问人）
+- [x] 4.1 真实端点验收（记录 `docs/verification/subagent-live-registration-real-endpoint.md`）：接真实端点跑一次「父派一个子会话，运行中查到、收尾后收敛」；mock 全绿不算完成。**2026-12-21 由 C-09 补跑：DeepSeek 真实端点 PASS**——脚本退出码 0 + R1–R3 十五项判据全 PASS（原文与证据 JSON 在该记录里）
+- [ ] 4.2 UAT 验收（记录 `docs/verification/subagent-live-registration-uat.md`，独立代理跑与独立判决，非实现者；需人的场次先问人）。**2026-12-21 状态：4 场 mock 已由独立代理跑并判 PASS，但证据在 `evidence/subagent-live-registration-uat@afe73fc` 独立分支，仓库内观察表仍是骨架——归档前必须回填或在该 PR 正文给出分支链接**
 - [x] 4.3 变异测试一轮（记录 `docs/verification/subagent-live-registration-mutation.md`）：按 design §5 的七个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
 - [x] 4.4 Learning Gate：把本轮可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`
-- [ ] 4.5 归档时 sync delta 进主规格：`openspec/specs/host-api/spec.md` 仍是基线（「在收尾时出现」），本机无 `openspec` CLI，`validate --all --strict` 与 sync 待归档时在有 CLI 的环境执行；在那之前**不手改主规格**
+- [ ] 4.5 归档时 sync delta 进主规格：`openspec/specs/host-api/spec.md` 仍是基线（「在收尾时出现」），delta 只在 change 目录；`openspec` CLI 可用（`npx @fission-ai/openspec@2.4.1`），但 sync 与 `validate --all --strict` 必须在 1.1 自己的分支上做，**不手改主规格假绿**；C-09 的收口判决见 `docs/verification/agent-team-dsh-parity-review.md` §4

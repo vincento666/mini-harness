@@ -102,7 +102,7 @@
 
 ## 6. 开工 Definition of Ready
 
-**现状（2026-12-20）**：Phase 1.1 已落地但**未归档**（真实端点 BLOCKED、缺 `-dsh-review.md` 与两轴 `-code-review.md`），所以 Phase 2 尚未满足本节 DoR；补齐路径就是 C-09（评审 B-06 / C-09）。**2026-12-20 已按用户裁定落盘**：D3 / D7 / D9 / D11 拍板，ADR-0072 转 `accepted`，`maxMembers` 保持 8（不突破 ADR-0036 默认），预算/熔断结果词进 `stop_reason` 词表。
+**现状（2026-12-21）**：Phase 1.1 已落地但**未归档**——三份记录已补齐、真实端点已 PASS；仍差 4.5 主规格 sync、UAT 观察表回填与独立验收人审（C-09 的判决见 `docs/verification/agent-team-dsh-parity-review.md` §4）。**2026-12-20 已按用户裁定落盘**：D3 / D7 / D9 / D11 拍板，ADR-0072 转 `accepted`，`maxMembers` 保持 8（不突破 ADR-0036 默认），预算/熔断结果词进 `stop_reason` 词表。
 
 - **Phase 1 可开工**：D1 拍板；确认「Phase 1 不动协议、不新增事件」；写出 `subagent-live-registration` / `subagent-live-visibility` / `subagent-structured-receipt` 三个 OpenSpec 提案中的第一个；确认运行中子会话注册不占根会话槽的配额测试口径。
 - **Phase 2 可开工**：D3/D7/D9/D11 拍板（已满足）；Phase 1 已归档（**未满足**，由 C-09 补）；team 配置默认关、扁平 roster、`maxMembers = 8`、消息限额初值（`maxPendingMessagesPerMember 64` / `maxMessageBytes 64K`）、消息载体 spec 评审通过。

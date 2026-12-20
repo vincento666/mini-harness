@@ -184,4 +184,15 @@ flowchart TB
 - 不把 `todo`、`goal` 改造成跨轮任务账本；不在 Phase 1–2 新增 durable 事件。
 - 不做模型 router/fallback/自动档位；不把权限和模型绑定。
 - 不首版做 worktree、fork、嵌套团队、多用户/分布式、热插拔或插件热加载。
-- 不把 DSH 的 experimental Agent Team 配置/UI 原样复制；只取共同内核形状（共享底座、扁平 roster、消息在边界、任务板投影）。
+- 不把 DSH 的 experimental Agent Team 配置/UI 原样复制；**凡指不到 DSH 一手赋值点的形状，一律标为 mini 设计选择**，不写成 aligned（判据见下表与 `docs/verification/agent-team-dsh-parity-review.md`）。
+
+### §12.1 三形状的一手归属（`fcc0ad46`）
+
+| 形状 | DSH 一手（URL @ `fcc0ad46`） | mini（Phase 2） | 结论 |
+| --- | --- | --- | --- |
+| 共享底座（不建 `TeamSession` / `TeamLoop`） | `.agents/notes/implemented/architecture/2026-10-15-agent-teams-as-subagents.zh.md`：队友复用 subagent 运行时的身份、容量、冷恢复与结算，「独立 Team 成员列表重复了身份、创建恢复和释放职责」；Team 只提供任务工具与任务策略 | 同一 `AgentSession` / `SessionEnv` / `EventLog`，Team 是 opt-in 策略 | aligned（结构同向） |
+| 扁平 roster | 没有独立名册：现行成员由 subagent 目录与 `listDescendants()` 派生，`TeamMemberSnapshot` 只供历史解码，历史名册不授予权限；`maxMembers` 配置项已被移除（`packages/team/agent-team/README.zh.md`） | 宿主进程内扁平 roster，「只读投影」，不跨重启 | simplified（**mini 设计选择**：DSH 已删独立名册；mini 保留一份只读投影，代价是不跨重启、重启后成员随 1.1 R-1 消失） |
+| 消息在边界 | `docs/subsystems/subagent.zh.md`：成员消息写接收方的 `user/message`，只加 `source.kind='agent-message'` / `form:'relay'` / `senderSessionId`；运行中目标收 Steer，消息 durable | 复用 `user/message` + `source.kind='agent'`；只在轮边界投递，队列只在进程内 | 载体 aligned / 时机与持久性 simplified（**mini 设计选择**：不做 mid-step steer，代价是运行中无法改向、跨重启丢队列） |
+| 任务板投影 | `docs/subsystems/agent-team.zh.md`：`TeamTaskSnapshot` 持久任务 DAG（`revision` CAS、`blockedBy`、`writeScopes`），根 Session 的 `agentTeam` 投影；`packages/team/agent-team/README.zh.md`：「Lead 日志拥有任务和子级目录事实」 | 会话树只读派生，没有任务实体、不新增 `task/*` 事件 | deferred（**mini 设计选择**：DSH 走 A 案，mini 走 B 案；触发条件与进入判据见 ADR-0073） |
+
+口径：1.1 的 `-dsh-review.md` 已按同一标准重判——凡无一手赋值点的行写「mini 设计选择」，不再用 `aligned` 兜底。

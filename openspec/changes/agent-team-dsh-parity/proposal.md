@@ -30,14 +30,14 @@
 
 | 项 | 状态 | 处置 |
 | --- | --- | --- |
-| 1.1 三份记录（dsh-review / code-review / real-endpoint） | **已落盘（2026-12-20 重建稿）** | 本 change 只做 2. 里的口径修正与真实端点收口 |
-| 一手 DSH 仓库（`fcc0ad46`）可达 | 需联网 | 不可达时：把每条归属降级为「mini 自定」并在记录里写明「未复核」，不得保留无依据的 `aligned` |
-| ADR-0072 | 已于 2026-12-20 `accepted` | 只对读、不改结论 |
-| C-06 / C-07 / C-08 | 与本 change 并行 | 只读：本 change 产出结论后回写它们的 DSH 段；不改它们的规格 |
+| 1.1 三份记录（dsh-review / code-review / real-endpoint） | **已落盘（2026-12-20 重建稿）** | 本 change 已补口径修正与真实端点收口 |
+| 一手 DSH 仓库（`fcc0ad46`）可达 | **可达（2026-12-21 实测）** | 已按 `docs/subsystems/agent-team.zh.md`、`.agents/notes/implemented/**/2026-10-1*-team-*.zh.md`、`packages/team/*/README.zh.md` 逐条复核；原「一手不在可复核范围」的降级不再适用 |
+| ADR-0072 | 已于 2026-12-20 `accepted` | 只对读、不改结论（只加一行复核） |
+| C-06 / C-07 / C-08 | 与本 change 并行 | 只读：本 change 已回写它们的 DSH 段；不改规格 |
 
 ## 改动白名单（唯一写者）
 
-`docs/verification/subagent-live-registration-real-endpoint.md`、`docs/verification/agent-team-dsh-parity-review.md`、`docs/agent-team/**`、`docs/adr/0071*.md`、`docs/adr/0073*.md`、`openspec/changes/agent-team-{dsh-parity,team-member-surface,agent-team-messaging,agent-team-budget-and-limits}/**`（仅 DSH 段）。`src/**`、`shell/**`、`tests/**`、`openspec/specs/**` 一律不碰。
+`docs/verification/subagent-live-registration-{dsh-review,code-review,real-endpoint}.md`、`docs/verification/agent-team-dsh-parity-review.md`、`docs/agent-team/**`、`docs/adr/0071*.md`、`docs/adr/0072*.md`（只加复核行，不改结论）、`docs/adr/0073*.md`、`openspec/changes/agent-team-{dsh-parity,team-member-surface,agent-team-messaging,agent-team-budget-and-limits}/**`（DSH 段）、`openspec/changes/subagent-live-registration/tasks.md`（只改 4.1 / 4.2 / 4.5 的状态）。`src/**`、`shell/**`、`tests/**`、`openspec/specs/**` 一律不碰。
 
 ## 可执行验收
 
@@ -46,7 +46,7 @@
 | A1 | 真实端点一栏是 PASS（含命令与输出原文）或 BLOCKED + 恢复路径；不存在无证据的 PASS | 人读 `subagent-live-registration-real-endpoint.md` |
 | A2 | `02` §12 不再出现「只取共同内核形状」这类无限定说法；三形状表每条都有 URL + commit 或「无一手依据」 | `grep -n "共同内核形状\|无一手依据" docs/agent-team/02-architecture-and-boundaries.md` |
 | A3 | ADR-0071 / 0073 每条 DSH 归属可点开验证；`aligned` 条数 = 带 URL 且有 commit 的条数 | `grep -c "commit" docs/adr/0071-*.md docs/adr/0073-*.md` + 人读 |
-| A4 | C-06 / C-07 / C-08 的 proposal 里不再有「属 C-09」的待办转述，且结论与本 change 的记录一致 | `grep -rn "属 C-09" openspec/changes/` 无命中 |
+| A4 | C-06 / C-07 / C-08 的 proposal 里不再有「属 C-09」的待办转述，且结论与本 change 的记录一致 | `grep -rn "属 C-09" openspec/changes/ \| grep -v agent-team-dsh-parity` 无命中（本 change 自己的描述除外） |
 | A5 | `agent-team-dsh-parity-review.md` 有一句 1.1 归档判决（可否 + 差什么） | `ls` + 人读 |
 
 ## 回滚

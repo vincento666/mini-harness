@@ -94,4 +94,4 @@ StopReason = Literal[
 
 ## 9. DSH 对齐
 
-同 proposal：一条 `aligned`、两条 `simplified`、一条 `deferred`；一手复核属 C-09。
+同 proposal（一手 `fcc0ad46`）：两条 `aligned`（超限是显式结果词、容量按树且不累计）、两条 `simplified`（无预留、限额不分维度）、一条 `deferred`（逐成员 / 按目标预算）；逐条出处见 `docs/verification/agent-team-dsh-parity-review.md`。

@@ -109,4 +109,4 @@ class ChildEntry:
 
 ## 9. DSH 对齐
 
-同 proposal 的 DSH 段：两条 `aligned`（名字可寻址、两层状态）、两条 `simplified`（无 descriptor、单份额度）、一条 `deferred`（`idle` 回收）。一手复核属 C-09；本 change 的 design 不把二手索引升级成一手结论。
+同 proposal 的 DSH 段（一手 `fcc0ad46`）：三条 `aligned`（名字可寻址且不授权、两层状态、单份额度）、一条 `simplified`（无 descriptor）、一条 `deferred`（`idle` 回收与 `wait_agent`）。逐条出处见 `docs/verification/agent-team-dsh-parity-review.md`。

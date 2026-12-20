@@ -20,7 +20,7 @@
 
 ## 当前状态（2026-12-20）
 
-- **Phase 1.1 `subagent-live-registration` 已落地、未归档**：代码在 `change/subagent-live-registration@b273797`（基线 `exp/agent-team-0.1.5`）。mock 四道门禁、独立 UAT（12 项观察全 PASS）、变异 6 种子（5 杀 1 dud）已完成；**真实端点 BLOCKED（缺 provider 密钥）**，且缺 `-dsh-review.md` 与两轴 `-code-review.md`，按仓库门禁不得归档、不得合入 `main`——补齐这三份记录就是 C-09。
+- **Phase 1.1 `subagent-live-registration` 已落地、未归档**：代码在 `change/subagent-live-registration@b273797`（基线 `exp/agent-team-0.1.5`）。mock 四道门禁、独立 UAT（12 项观察全 PASS）、变异 6 种子（5 杀 1 dud）、三份记录（`-dsh-review` / `-code-review` / `-real-endpoint`）均已完成；**真实端点 2026-12-21 由 C-09 补跑 PASS**（DeepSeek，脚本 + R1–R3）。仍差：4.5 主规格 sync、UAT 观察表回填（证据在 `evidence/subagent-live-registration-uat@afe73fc`）、独立验收人审——详见 `docs/verification/agent-team-dsh-parity-review.md` §4。
 - **Phase 0 的三份 ADR**：`docs/adr/0071`（proposed）、`0072`（**accepted，2026-12-20**）、`0073`（proposed）；`0074` 是 1.3 回执的 accepted ADR。
 - **Phase 2 的 propose 状态（2026-12-20）**：C-06 / C-07 / C-08 的 proposal / design / tasks / spec delta 已落盘（基线 `change/subagent-live-control-impl@1cd6063`），C-09 以流程任务清单立项；C-10 / C-11 只记录已批准范围，**本轮不 propose**。全部待在分支上人审，未合入 `main`。
 - **已拍板的五个 L3 裁定**：① 新增 C-10 / C-11，2.3 不并进 C-06；② `maxMembers` 保持 8，不突破 ADR-0036 默认；③ 预算/熔断结果词允许进入 `stop_reason` 词表（D11）；④ 补 D11；⑤ ADR-0072 转 `accepted`。
@@ -39,7 +39,7 @@
 | C-06 | `team-member-surface` | code | `ChildEntry` → 可控成员条目（三态 / 名字 / `cancel` / roster 归属）+ `maxMembers = 8` 口径 | C-02、D3/D7 | **阻塞 Phase 2 全部** | **propose 已落盘**（2026-12-20） |
 | C-07 | `agent-team-messaging`（原 2.2，范围修订） | code + ADR | ADR-0072 修订（消费者 / 权威 / 单写者 / 队列仲裁）+ 轮边界投递 | C-06、C-05、D9 | 阻塞 2.2 收尾、Phase 3 通知 | **propose 已落盘**（2026-12-20） |
 | C-08 | `agent-team-budget-and-limits` | code | 运行级预算/熔断 + 结果词（D11）；成员并发上限不抬（仍 8，口径由 C-06 定） | C-06、D11 | 不阻塞 2.1；**阻塞 Phase 3** | **propose 已落盘**（2026-12-20） |
-| C-09 | `agent-team-dsh-parity` | 流程 | 1.1 补 dsh-review + 两轴 code-review + 真实端点；0071–0073 与 2.x 三形状逐条一手复核 | — | **阻塞 1.1 归档与 2.x propose** | **propose 已落盘**（2026-12-20） |
+| C-09 | `agent-team-dsh-parity` | 流程 | 1.1 补 dsh-review + 两轴 code-review + 真实端点；0071–0073 与 2.x 三形状逐条一手复核 | — | 已收口（1.1 仍差 sync / UAT 回填 / 人审） | **完成（2026-12-21）**：真实端点 PASS，6 行改判，11 处标 mini 设计选择，见 `docs/verification/agent-team-dsh-parity-review.md` |
 | C-10 | `agent-team-policy-and-roster` | code + config | Team profile（默认关）+ 扁平 roster + `team_*` 工具面 + 成员生命周期（跨轮存活、`idle` 回收）；消费 C-06 的条目与 roster | C-06、D3/D7 | **阻塞 2.1 与 C-11** | 已批准范围，**本轮不展开 propose** |
 | C-11 | `shell-agent-team-mvp` | code + shell | Web 壳 Team 面板 + 轻任务板（会话树派生）+ 打开成员会话 + 打断；只投影宿主已有真相 | C-04、C-10 | 不阻塞内核；阻塞「壳上有团队」 | 已批准范围，**本轮不展开 propose** |
 
