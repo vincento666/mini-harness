@@ -55,6 +55,8 @@ def test_create_goal_description_teaches_when_to_use_it_and_to_stop() -> None:
     assert "要写文件" in definition.description
     assert "结束本轮" in definition.description
     assert "只做本轮计划" in definition.description
+    assert "每个目标轮只推进一块" in definition.description
+    assert "todo 记一句进度" in definition.description
     assert "一次做完" not in definition.description
 
 

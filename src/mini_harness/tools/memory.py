@@ -33,17 +33,15 @@ if TYPE_CHECKING:
     from mini_harness.loop.turn_loop import SessionEnv
 
 DESCRIPTION = (
-    "跨会话记忆：add 追加一条；replace 换唯一出现的 old_string；remove 删唯一出现的 old_string；"
-    "consolidate 一次提交 1-32 项整理，整批原子。"
-    "consolidate 的每一项都要带 evidence（当前会话里用户消息或工具结果的原文摘录，"
-    "至少 12 个码点且只出现一次）与 reason；摘录不成立时整批拒绝。"
+    "跨会话记忆：add 追加一条；replace / remove 换或删唯一出现的 old_string；"
+    "consolidate 一次提交 1-32 项整理，整批原子；每项的 evidence 是当前会话里用户消息或工具结果的"
+    "原文摘录（≥12 码点、只出现一次），不成立时整批拒绝。"
     "scope=project 写项目根 MEMORY.md，user 写 ~/.mini-harness/MEMORY.md。"
-    "首行是 <!-- mini-memory-index v1 --> 时进入索引模式：用 memory_write_topic 写 topic、用 "
-    "delete_topic 维护索引，按注入的 Memory dir: 用文件工具读 topic，topic 正文不进上下文；此时 "
-    "add / replace / remove / consolidate 不可用。"
-    "只记跨会话仍有用的一行事实，不记临时状态与密钥。仅在用户明确要求记住，或确定是跨会话仍需的"
-    "事实且当下没有更合适落点时写；一次会话只写必要的条目，不要每轮追加。用户说「记住…」时立即写入。"
-    "上限 project 2200 / user 1375 字符。"
+    "首行是 <!-- mini-memory-index v1 --> 时进入索引模式：用 memory_write_topic / delete_topic，"
+    "按注入的 Memory dir: 用 read 读 topic，正文不进上下文；此时 add / replace / remove / "
+    "consolidate 不可用。"
+    "仅在用户明确要求、或确定是跨会话仍需要的事实时写，一次会话只写必要条目，不要每轮追加；"
+    "用户说「记住…」时立即写入。不记临时状态与密钥。"
 )
 
 WRITE_TOPIC_DESCRIPTION = (

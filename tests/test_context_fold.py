@@ -189,19 +189,18 @@ def test_an_old_v1_log_still_injects_the_old_text() -> None:
 
 
 def test_the_one_line_ux_policy_teaches_round_pacing_without_user_prompts() -> None:
-    """v3：一句话任务也要有分轮依据——建目标那轮只计划、每轮一块、简单问答不建目标。
+    """v4：政策段只留轮/步语义与续跑条件，流程话术归 `create_goal` 的描述（职责归位）。
 
-    这四条是「用户只说一句话」时的唯一依据（场次 3 证明提示词管不住，见 change
-    `goal-ux-one-line`）。缺任一条，等于把流程又推回给用户。
+    判据钉的是「同一句话只有一处」：政策段再说一遍「第一步就建目标」就是第二份真源，
+    两处措辞一旦漂移，模型收到的是两条互相打架的命令（change `goal-ux-one-line`）。
     """
     content = GOAL_POLICY_VERSIONS[GOAL_POLICY_VERSION]
 
-    assert GOAL_POLICY_VERSION == "v3"
-    assert "要写文件" in content
-    assert "第一步就建目标" in content
-    assert "建目标的那一轮只做计划" in content
-    assert "每个目标轮只推进一块" in content
-    assert "纯问答" in content
+    assert GOAL_POLICY_VERSION == "v4"
+    assert "写满步数上限" in content
+    assert "自动开始下一目标轮" in content
+    for moved in ("第一步就建目标", "建目标的那一轮只做计划", "每个目标轮只推进一块", "纯问答"):
+        assert moved not in content
 
 
 def test_the_older_policy_versions_do_not_gain_the_new_sentences() -> None:
