@@ -136,7 +136,7 @@ async def test_evidence_from_user_message_allows_the_batch(tmp_path: Path) -> No
 @pytest.mark.asyncio
 async def test_evidence_from_tool_result_counts(tmp_path: Path) -> None:
     env = _env(tmp_path)
-    (tmp_path / "MEMORY.md").write_text("- 旧发布脚本\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 旧发布脚本\n", encoding="utf-8", newline="\n")
     _seed_tool_result(env, E_RELEASE)
 
     outcome = await _consolidate(
@@ -332,7 +332,7 @@ async def test_operations_apply_in_order(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_batch_remove_whole_line_leaves_no_blank(tmp_path: Path) -> None:
     env = _env(tmp_path)
-    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8", newline="\n")
     _seed(env, E_DEPENDENCY)
 
     outcome = await _consolidate(env, [_op("remove", old_string="- 乙", evidence=E_DEPENDENCY)])
@@ -344,7 +344,7 @@ async def test_batch_remove_whole_line_leaves_no_blank(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_duplicate_add_rejects_the_whole_batch(tmp_path: Path) -> None:
     env = _env(tmp_path)
-    (tmp_path / "MEMORY.md").write_text("- 已有一条\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 已有一条\n", encoding="utf-8", newline="\n")
     _seed(env, E_DEPENDENCY)
 
     outcome = await _consolidate(env, [_op("add", content="- 已有一条\n", evidence=E_DEPENDENCY)])
@@ -493,7 +493,7 @@ class _Gate:
 async def test_success_appends_one_audit_line_with_digests(tmp_path: Path) -> None:
     env = _env(tmp_path)
     original = "- 项目用 npm\n- 旧发布脚本\n"
-    (tmp_path / "MEMORY.md").write_text(original, encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text(original, encoding="utf-8", newline="\n")
     _seed(env, E_DEPENDENCY)
     _seed_tool_result(env, E_RELEASE)
     before = [record.model_dump() for record in read_events(env.log.path)]
