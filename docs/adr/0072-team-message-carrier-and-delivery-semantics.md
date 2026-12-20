@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted（2026-12-20，Phase 2 `agent-team-messaging` 按此实施：消费者清单与单写者/边界落账两条纪律由该 change 的规格钉住）
 ---
 
 # 团队消息复用 `user/message`，在步边界投递
