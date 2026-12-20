@@ -34,6 +34,7 @@ from mini_harness.loop import (
     SANDBOX_LEVELS,
     STOP_MODEL_COMPLETED,
     STOP_REASONS,
+    STOP_TEAM_BUDGET_EXCEEDED,
     ProviderEndpoint,
     SessionEnv,
     SessionSettings,
@@ -1259,6 +1260,7 @@ async def _run_turn(
     goal_round: GoalRound | None = None,
 ) -> None:
     failed = False
+    budget_cut = False
     decision = None
     try:
         turn = await run_turn(
@@ -1270,6 +1272,9 @@ async def _run_turn(
             goal_round=goal_round,
         )
         handle.steps += turn.steps
+        # 团队预算熔断是**这次运行**的收尾（C-08）：会话以同词 `session/end` 结束，
+        # 不回到 idle，也不再开轮——预算已经花掉，再跑一步只会立刻再熔断一次。
+        budget_cut = turn.stop_reason == STOP_TEAM_BUDGET_EXCEEDED
         # 词表外才是内核失败；FENCE_DENIED / CONTEXT_WINDOW_EXCEEDED 也带 failure_code，
         # 但它们只停轮、会话仍可用（ADR-0019 / design D6）。
         failed = turn.stop_reason not in STOP_REASONS
@@ -1288,7 +1293,15 @@ async def _run_turn(
     finally:
         handle.cancel = None
         handle.task = None
-        if failed:
+        if budget_cut:
+            handle.queue.clear()
+            ended = end_session(
+                env=handle.env, stop_reason=STOP_TEAM_BUDGET_EXCEEDED, steps=handle.steps
+            )
+            handle.status = SESSION_ENDED
+            handle.stream_ended = True
+            handle.ended_by_failure = ended is not None
+        elif failed:
             handle.status = SESSION_ENDED
             handle.stream_ended = True
             handle.ended_by_failure = True

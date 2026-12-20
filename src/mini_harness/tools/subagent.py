@@ -37,6 +37,7 @@ from mini_harness.loop.turn_loop import (
     STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
     STOP_REASONS,
+    STOP_TEAM_BUDGET_EXCEEDED,
     RunOutcome,
     SessionEnv,
     run_session_env,
@@ -235,6 +236,10 @@ class DefaultSubagentPolicy:
             components=child_components,
             approval_gate=UNAVAILABLE_APPROVAL_GATE,
             memory_state=MemoryState(),
+            # 预算读数按会话各记一份（C-08）：子会话继承同一份 `[team.budget]` 上限，
+            # 但它自己的 token / 墙钟 / 步数不记在父的读数上——否则子会话一被熔断，
+            # 父轮的那一步也会被判超限，父轮就无从「拿到结果再决定下一步」
+            # （`subagent-delegation` delta 的「父轮继续」场景）。
         )
         child_cancel = asyncio.Event()
         delegation.active += 1
@@ -469,6 +474,17 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
             stop_reason=outcome.stop_reason,
             failure_code=code,
             detail=f"子会话 {session_id} 被围栏拒绝（{code}）：{outcome.detail or code}",
+        )
+    if outcome.stop_reason == STOP_TEAM_BUDGET_EXCEEDED:
+        # 子会话被团队预算熔断：父拿到的必须是失败语义，不能读成「成功了但没说话」
+        # （C-08 / F2 裁定：复用既有 `io_failed`，不新造状态词）。
+        detail = outcome.detail or STOP_TEAM_BUDGET_EXCEEDED
+        return SubagentOutcome(
+            status="io_failed",
+            session_id=session_id,
+            stop_reason=outcome.stop_reason,
+            failure_code=outcome.failure_code or STOP_TEAM_BUDGET_EXCEEDED,
+            detail=f"子会话 {session_id} 被团队预算熔断（{detail}）",
         )
     if outcome.stop_reason not in STOP_REASONS:
         return SubagentOutcome(

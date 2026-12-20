@@ -52,6 +52,7 @@ from mini_harness.loop import (
     STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
     STOP_REASONS,
+    STOP_TEAM_BUDGET_EXCEEDED,
     STOP_TOOL_CALLS,
     RunOutcome,
     SessionEntry,
@@ -93,6 +94,8 @@ EXIT_OK = 0
 EXIT_FENCE_DENIED = 3
 EXIT_CONTEXT_WINDOW_EXCEEDED = 4
 EXIT_ABORTED = 5
+# 团队预算熔断（C-08）：超限是显式失败，不复用围栏（3）或上下文溢出（4）的退出码。
+EXIT_TEAM_BUDGET_EXCEEDED = 6
 
 STOP_REASONS_TO_EXIT_CODES: dict[str, int] = {
     STOP_MODEL_COMPLETED: EXIT_OK,
@@ -103,6 +106,7 @@ STOP_REASONS_TO_EXIT_CODES: dict[str, int] = {
     STOP_FENCE_DENIED: EXIT_FENCE_DENIED,
     STOP_CONTEXT_WINDOW_EXCEEDED: EXIT_CONTEXT_WINDOW_EXCEEDED,
     STOP_ABORTED: EXIT_ABORTED,
+    STOP_TEAM_BUDGET_EXCEEDED: EXIT_TEAM_BUDGET_EXCEEDED,
 }
 
 
@@ -1085,7 +1089,12 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         `OSError: Signal 2 ignored due to race condition`。
         """
         signal.signal(signal.SIGINT, _suppress_sigint)
-        return end_session(env=env, stop_reason=STOP_MODEL_COMPLETED, steps=turn_index - 1)
+        return end_session(env=env, stop_reason=session_stop_reason, steps=turn_index - 1)
+
+    # 团队预算熔断（C-08）：这次运行以预算词收尾——`session/end` 与最后一轮同词，
+    # 退出码另算（不是 0，见 `STOP_REASONS_TO_EXIT_CODES`）。
+    session_stop_reason = STOP_MODEL_COMPLETED
+    budget_cut = False
 
     try:
         try:
@@ -1221,10 +1230,18 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
                             file=sys.stderr,
                         )
                         break
+                    # 团队预算熔断：这一轮之后不再回到提示符——预算已经花掉，再说一句话就会
+                    # 立刻再熔断一次。整个会话以同词收尾（C-08）。
+                    budget_cut = turn.stop_reason == STOP_TEAM_BUDGET_EXCEEDED
+                    if budget_cut:
+                        session_stop_reason = STOP_TEAM_BUDGET_EXCEEDED
+                        break
                     if decision.kind == "stop":
                         break
                     assert decision.goal is not None
                     goal_round = GoalRound(goal=decision.goal, round=decision.round)
+                if budget_cut:
+                    break
                 # 一轮（或一串自动轮）处理完：回到等待状态，提示符要回来。
                 prompt_due = True
         except KeyboardInterrupt:
@@ -1238,6 +1255,8 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         return _report_failure(
             ended.failure_code or ended.stop_reason, ended.detail, EXIT_INTERNAL_ERROR
         )
+    if budget_cut:
+        return EXIT_TEAM_BUDGET_EXCEEDED
     return EXIT_OK
 
 

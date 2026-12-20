@@ -12,23 +12,43 @@ from argparse import Namespace
 from collections.abc import Sequence
 from pathlib import Path
 
+from cli_blackbox import _cli
+from mini_harness.cli.main import (
+    EXIT_TEAM_BUDGET_EXCEEDED,
+    exit_code_for,
+)
 from mini_harness.config.assembly import build_team_budget
 from mini_harness.config.layering import layer_settings
 from mini_harness.config.load import ConfigFailure, validate_config
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.events.reader import LogReadFailure
 from mini_harness.goals import GoalSnapshot
-from mini_harness.loop import STOP_REASONS, run_session_env, start_session
+from mini_harness.loop import STOP_REASONS, RunOutcome, run_session_env, start_session
 from mini_harness.loop.goal_driver import NO_CONTINUE_REASONS, next_round
 from mini_harness.loop.settings import SessionSettings, TeamBudget
 from mini_harness.loop.turn_loop import TurnOutcome, settle_turn
 from mini_harness.provider import FixtureProvider
+from mini_harness.session.assembly import AssemblyRequest, Failure
+from mini_harness.session.delegation import MAX_MEMBERS
+from mini_harness.session.host import (
+    HostSession,
+    HostState,
+    MessageAccepted,
+    create_session,
+    submit_message,
+)
+from mini_harness.tools import ToolRegistry
+from mini_harness.tools.bash_tools import bash_tool_definitions
+from mini_harness.tools.file_tools import file_tool_definitions
+from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
 from tool_harness import (
     DONE,
     build_session_env,
+    run_fixture_session,
     run_session_fixture,
     timed_registry,
     tool_call,
+    tool_call_entry,
     turn_entry,
 )
 
@@ -367,3 +387,203 @@ async def test_a_budget_cut_does_not_touch_the_other_axes(tmp_path: Path) -> Non
         "turn/end",
         "session/end",
     }
+
+
+def _delegation_registry() -> ToolRegistry:
+    """父会话的工具表：文件工具、`bash` 与 `subagent`（与 seam ⑦ 的用例同形）。"""
+    return ToolRegistry(
+        [*file_tool_definitions(), *bash_tool_definitions(), *subagent_tool_definitions()]
+    )
+
+
+async def test_a_budget_cut_member_is_not_a_success_in_the_parent_result(tmp_path: Path) -> None:
+    """成员的熔断在父结果里必须是失败：`outcome != OK`、`stop_reason` 是预算词、状态在旧词表内。"""
+    (tmp_path / "a.md").write_text("内容\n", encoding="utf-8")
+    entries = [
+        tool_call_entry("subagent", "c1", task="读一遍"),
+        _usage(
+            turn_entry(tool_call("read", "c2", file_path="a.md")), input_tokens=90, output_tokens=10
+        ),
+        DONE,
+    ]
+
+    log, outcome = await run_fixture_session(
+        tmp_path,
+        "s-c08-parent",
+        entries,
+        registry=_delegation_registry(),
+        prompt="父任务",
+        team_budget=TeamBudget(max_tokens=50),
+    )
+    records = _records(log)
+    result = next(record for record in records if record.type == "tool/result")
+    # `meta` 的键在 `tool/result` 顶层展开（结构化回执，ADR-0074）。
+    subagent_meta = result.payload["subagent"]
+
+    assert result.payload["outcome"] != "OK"
+    assert subagent_meta["stop_reason"] == BUDGET
+    # 复用既有状态词表：新增枚举值会让第二套词表出现（design F2）。
+    assert subagent_meta["status"] in {
+        "ok",
+        "invalid_args",
+        "denied_by_approval",
+        "denied_by_fence",
+        "io_failed",
+        "depth_exceeded",
+        "activation_limit",
+    }
+    # 子会话自己的日志以预算词收尾；父轮拿到结果后照常跑下一步（父的读数不受牵连）。
+    child = _records_path(tmp_path, subagent_meta["child_session_id"])
+    assert _stop_reasons(child, "session/end") == [BUDGET]
+    assert "error/abort" not in [record.type for record in records]
+    assert [record.type for record in records].count("step/start") == 2
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+
+
+def test_the_member_cap_is_still_eight_even_with_a_budget() -> None:
+    """成员数是第四类上限：预算不抬它，第 9 个仍然 `ACTIVATION_LIMIT_REACHED`（C-06）。"""
+    assert DefaultSubagentPolicy().max_active == MAX_MEMBERS == 8
+    # 预算表里没有「成员数」这一键：写了就是未知键，部署改不了 8 这个默认。
+    failure = build_team_budget({"budget": {"max_members": 16}})
+    assert isinstance(failure, ConfigFailure)
+    assert failure.code == "CONFIG_UNKNOWN_KEY"
+
+
+def _budget_config(tmp_path: Path, **limits: int) -> Path:
+    body = "\n".join(f"{name} = {value}" for name, value in limits.items())
+    path = tmp_path / "mini.config.toml"
+    path.write_text(f"[team.budget]\n{body}\n", encoding="utf-8")
+    return path
+
+
+async def _drain(handle: HostSession, timeout: float = 10.0) -> None:
+    """等轮链自己走完：每轮收尾可能起下一轮，所以要循环等到非 running。"""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while handle.status == "running":
+        task = handle.task
+        if task is None:
+            await asyncio.sleep(0.01)
+            continue
+        await asyncio.wait_for(asyncio.shield(task), timeout=deadline - loop.time())
+
+
+async def test_the_host_ends_the_whole_run_with_the_budget_word(tmp_path: Path) -> None:
+    """宿主里熔断是整次运行的收尾：`status` 变 `ended`、`session/end` 同词、不再开轮。"""
+    (tmp_path / "workspace").mkdir()
+    (tmp_path / "workspace" / "a.md").write_text("内容\n", encoding="utf-8")
+    fixture = tmp_path / "turns.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                _usage(
+                    turn_entry(tool_call("read", "c1", file_path="a.md")),
+                    input_tokens=90,
+                    output_tokens=10,
+                ),
+                DONE,
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    state = HostState(
+        defaults=AssemblyRequest(
+            workspace=str(tmp_path / "workspace"),
+            provider="mock",
+            fixture=str(fixture),
+            session_dir=str(tmp_path / "sessions"),
+            config=str(_budget_config(tmp_path, max_tokens=10)),
+            approval="auto",
+        ),
+        allow_auto_approval=True,
+    )
+    handle = create_session(state, state.defaults, {})
+    assert isinstance(handle, HostSession)
+
+    assert isinstance(submit_message(handle, "任务"), MessageAccepted)
+    await _drain(handle)
+
+    records = _records(handle.log)
+    assert handle.status == "ended"
+    assert handle.view()["status"] == "ended"
+    assert _stop_reasons(records, "session/end") == [BUDGET]
+    assert [record.type for record in records].count("turn/start") == 1
+    # 队列不续：会话已经结束，再投一条是 404 语义的结果。
+    assert isinstance(submit_message(handle, "再来一句"), Failure)
+
+
+def test_the_cli_maps_the_budget_word_to_its_own_exit_code() -> None:
+    outcome = RunOutcome(session_id="s", stop_reason=BUDGET, steps=1)
+
+    assert exit_code_for(outcome) == EXIT_TEAM_BUDGET_EXCEEDED == 6
+    # 不复用围栏/上下文溢出的码：三条轴各走各的。
+    assert exit_code_for(RunOutcome(session_id="s", stop_reason="FENCE_DENIED", steps=1)) == 3
+    assert (
+        exit_code_for(RunOutcome(session_id="s", stop_reason="CONTEXT_WINDOW_EXCEEDED", steps=1))
+        == 4
+    )
+
+
+def _budget_blackbox_args(tmp_path: Path) -> list[str]:
+    (tmp_path / "ws").mkdir(exist_ok=True)
+    (tmp_path / "ws" / "a.md").write_text("内容\n", encoding="utf-8")
+    fixture = tmp_path / "bb.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                _usage(
+                    turn_entry(tool_call("read", "c1", file_path="a.md")),
+                    input_tokens=90,
+                    output_tokens=10,
+                ),
+                DONE,
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return [
+        "--provider",
+        "mock",
+        "--fixture",
+        str(fixture),
+        "--config",
+        str(_budget_config(tmp_path, max_tokens=10)),
+        "--session-dir",
+        str(tmp_path / "sessions"),
+        "--workspace",
+        str(tmp_path / "ws"),
+    ]
+
+
+def test_a_real_run_process_exits_6_and_writes_the_word(tmp_path: Path) -> None:
+    """seam ⑥：真实子进程里熔断 = 退出码 6 + `session/end` 同词（壳读的失败态就是这条事实）。"""
+    args = _budget_blackbox_args(tmp_path)
+
+    result = _cli("run", "-p", "任务", *args, cwd=tmp_path)
+
+    assert result.returncode == EXIT_TEAM_BUDGET_EXCEEDED
+    logs = list((tmp_path / "sessions").glob("*.jsonl"))
+    assert len(logs) == 1
+    records = read_events(logs[0])
+    assert not isinstance(records, LogReadFailure)
+    assert [
+        record.payload["stop_reason"] for record in records if record.type == "session/end"
+    ] == [BUDGET]
+
+
+def test_a_real_chat_process_ends_the_session_on_the_budget_word(tmp_path: Path) -> None:
+    """chat 里熔断也不回提示符：会话以同词收尾，进程以 6 退出。"""
+    args = _budget_blackbox_args(tmp_path)
+
+    result = _cli("chat", *args, cwd=tmp_path, stdin_text="任务\n")
+
+    assert result.returncode == EXIT_TEAM_BUDGET_EXCEEDED
+    logs = list((tmp_path / "sessions").glob("*.jsonl"))
+    assert len(logs) == 1
+    records = read_events(logs[0])
+    assert not isinstance(records, LogReadFailure)
+    assert [
+        record.payload["stop_reason"] for record in records if record.type == "session/end"
+    ] == [BUDGET]
