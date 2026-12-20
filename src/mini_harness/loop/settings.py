@@ -152,3 +152,6 @@ class SessionSettings:
     goal: GoalPolicy = field(default_factory=GoalPolicy)
     # 团队预算（C-08）：`[team.budget]` 节的三条上限；缺省全关。
     team_budget: TeamBudget = field(default_factory=TeamBudget)
+    # Team 面（C-07 / D2）：`[team] enabled` 或显式请求才把通道与四件套挂到会话上。
+    # 缺省关——Team 是 opt-in 的 preset，不是所有宿主会话的默认能力。
+    team_enabled: bool = False

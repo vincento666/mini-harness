@@ -29,7 +29,7 @@
 - [x] 3.1 人优先：人在跑一轮时三条 agent 消息入队，人的下一条仍按 `QUEUE_DEPTH=1` 放行，且排在队友消息之前——`::test_a_human_message_keeps_its_slot_ahead_of_team_messages`
 - [x] 3.2 队列满：第 65 条得到 `TEAM_QUEUE_FULL`，不丢已有消息——`::test_the_sixty_fifth_message_is_refused_without_dropping_anything`
 - [x] 3.3 未知目标：不存在的名字/id 返回 `TEAM_TARGET_UNKNOWN`，不写任何日志——`::test_an_unknown_target_writes_nothing`、`::test_the_tools_reject_blank_args_and_unknown_targets`
-- [x] 3.4 工具面：四个 Team 工具只由 `with_team` 并进会话工具面；没有通道的父交出的子会话工具表不变；普通 subagent 一行不变——`::test_team_tools_appear_only_with_a_channel`
+- [x] 3.4 工具面：四个 Team 工具只由 `with_team` 并进会话工具面，且**只有 `[team] enabled` / `team_enabled` 的会话才调 `with_team`**（D2 修正）——`::test_team_tools_appear_only_with_a_channel`、`::test_a_session_without_the_team_preset_has_no_team_tools`、`::test_a_plain_subagent_never_sees_the_team_tools`、`tests/test_team_budget.py::test_the_team_preset_switch_is_a_bool_and_defaults_off`
 - [x] 3.5 证据池：`agent` 来源的消息不进记忆证据——`::test_agent_messages_are_not_memory_evidence`（对照组 `::test_human_messages_are_still_memory_evidence`）
 - [x] 3.6 冻结面：`protocol=1`、九键、无新端点、事件词表快照不变——`tests/test_event_vocabulary.py`、`tests/test_cli_host_protocol_surface.py` 全绿；`::test_the_catalog_does_not_know_team_tools` 钉住「不进配置目录」
   - 偏差：`ToolOutcome` 词表从 36 增到 38（`TEAM_QUEUE_FULL` / `TEAM_TARGET_UNKNOWN`），因此 `tests/test_tool_registry.py` 的计数与 `tests/test_vocabulary_reachability.py` 的可达性各加了两条——这是 F2/F3 的直接后果，不是事件词表变化
@@ -37,7 +37,8 @@
 ## 4. 收尾
 
 - [x] 4.1 真实端点验收（`docs/verification/agent-team-messaging-real-endpoint.md`）：DeepSeek 下 Lead + 1 成员互发两条消息、成员收尾通知回 Lead、两侧 `replay` 相等、`human_driven=False`
-- [ ] 4.2 UAT 验收（`docs/verification/agent-team-messaging-uat.md`）：**待独立代理执行与判决**；场次手册已写成可跑的造场脚本（`docs/verification/agent-team-messaging-uat-scene.py`），本 change 无人的专场次
+- [x] 4.2 UAT 验收（`docs/verification/agent-team-messaging-uat.md`）：第一轮由独立代理判 **ISSUES**（D1/D2/D6/D7），四条已修；观察表按修复后重跑的实测值回填，等复核。场次手册与造场脚本（`agent-team-messaging-uat-scene.py`）可复跑，无人的专场次
+  - **已知限制（本轮不修，随任务书裁定）**：**D3** 根会话的系统提示与工具表在 Team preset 打开后仍有漂移（提示词没提四个工具）→ 归 C-10 与提示词收敛；**D5** `goal edit` 走的是与 `pause/resume` 同一个 `human_driven` 闸门，没有独立判据 → 归 C-09
 - [x] 4.3 变异测试一轮（`docs/verification/agent-team-messaging-mutation.md`）：design §5 的七个种子逐个改坏，全部被杀死，还原后回到基线
 - [x] 4.4 Learning Gate：见 `docs/lessons.md` 收件箱（2026-12-21 那一条）
 - [ ] 4.5 归档时 sync delta 进主规格：`subagent-delegation`（三条 ADDED）、`goal`（一条 MODIFIED + 一条 ADDED）、`memory`（一条 ADDED），`openspec validate --all --strict` 全量重跑——按约束本 change **不合 main**，留给归档动作

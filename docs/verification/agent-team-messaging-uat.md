@@ -1,6 +1,6 @@
 # agent-team-messaging（C-07）UAT 场次
 
-**状态**：**待独立代理执行与判决**。执行者与判决者都不是本 change 的实现者。
+**状态**：**已跑一轮（独立代理判 ISSUES）**。第一轮判出的四条已修（D1 / D2 / D6 / D7），D3 / D5 记为已知限制并留在 `tasks.md`；下表是**修复后重跑**的实测值，复跑命令见上，判决栏留待独立代理复核。
 
 **判据来源**：`openspec/changes/agent-team-messaging/specs/{subagent-delegation,goal,memory}/spec.md`；基线 `change/team-budget-and-limits@7ff88a3`，本 change 在 `change/team-messaging`。
 
@@ -82,12 +82,22 @@ uv run --frozen pytest -q tests/test_event_vocabulary.py tests/test_cli_host_pro
 
 ## 观察表
 
+复跑：`rm -rf /tmp/team-msg-uat && uv run --frozen python docs/verification/agent-team-messaging-uat-scene.py /tmp/team-msg-uat`，读数取自它打印的 JSON（`/tmp/team-msg-uat/report.json`）。
+
 | # | 场次 | 观察值 | 判决 |
 | --- | --- | --- | --- |
-| 1 | U1 | | |
-| 2 | U2 | | |
-| 3 | U3 | | |
-| 4 | U4 | | |
-| 5 | U5 | | |
+| 1 | U1 | `U1_member_turns=["s1","s2"]`；`U1_member_messages[0].turn_id="s2"`、`content="请报告 src 的文件数"`、`source={"kind":"agent","from_session_id":"<lead_id>"}`（与报告 `lead_id` 相同）；`minihns replay` 两条都 `exit=0` | 通过（待复核） |
+| 2 | U2 | `U2_delivery={"outcome":"OK","meta":{"queued":true,"depth":1}}`；`U2_log_before_run=""`（投递那一刻接收方日志零字节） | 通过（待复核） |
+| 3 | U3 | `U1_member_tool_outcomes=["GOAL_AUTHORITY_REQUIRED"]`、`U3_goal_updated_count=0`；`pytest -k memory_evidence` 2 passed（`MEMORY_CONSOLIDATION_REJECTED` 且 `MEMORY.md` 未变） | 通过（待复核） |
+| 4 | U4 | `U4_human_first_queued=false`、`U4_human_second_queued=true`、`U4_human_third="SESSION_BUSY"`；`U4_overflow="TEAM_QUEUE_FULL"`、`U4_queue_depth_kept=64`；顺序 `[收尾通知(agent), 人的第一句(user), 人的第二句(user), 队友 0(agent), 队友 1(agent), 队友 2(agent)]` | 通过（待复核） |
+| 5 | U5 | `U5_member_seq_sequential=true`、`U5_lead_seq_sequential=true`；`U5_lead_types` = `context/assembled, model/request, model/response, session/start, step/end, step/start, turn/end, turn/start, user/message`（既有九类，无新类型）；`pytest tests/test_event_vocabulary.py tests/test_cli_host_protocol_surface.py` 全绿 | 通过（待复核） |
+
+**第一轮 ISSUES 的处置**（见 `tasks.md` 4.2 与本文件顶部状态）：
+
+- **D2（已修）**：Team 四件套原本对所有宿主会话无条件暴露。现在只有 `[team] enabled = true` / 显式 `team_enabled` 的会话才挂通道与四个工具，普通会话派生的 subagent 的 `session/start.tools` 里没有它们；判据 `test_a_session_without_the_team_preset_has_no_team_tools`、`test_a_plain_subagent_never_sees_the_team_tools`。
+- **D1（已修）**：ADR-0072 转 `accepted`（附实施记录）。
+- **D6（已修）**：真实端点表里原本混列的 A4 行改成 mock 来源标注，A6 同办。
+- **D7（本条）**：观察表按实测值回填。
+- **D3 / D5（不修）**：根会话系统提示与工具表的漂移、`goal edit` 无独立判据——记进 `tasks.md` 的已知限制，留给 C-10 / C-09。
 
 **判决口径**：只认命令输出与日志值，不接受实现者自述；任一场次不通过即 `ISSUES`，写清观察值与期望值的差。

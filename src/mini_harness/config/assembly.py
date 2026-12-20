@@ -226,6 +226,21 @@ def build_memory_options(raw: Mapping[str, Any] | None) -> MemoryOptions | Confi
     return MemoryOptions(recall=recall)
 
 
+def build_team_enabled(raw: Mapping[str, Any] | None) -> bool | ConfigFailure:
+    """`[team] enabled`：本会话是不是团队 Lead（C-07 的 Team preset 开关）。
+
+    缺省 `false`：不写这一节就没有 Team 通道，也没有 `send_message` / `list_agents` /
+    `wait_agent` / `interrupt_agent` 四个工具（D2：Team 面是 opt-in，不是所有宿主会话的
+    默认能力）。只认布尔——`1` 是类型不对，不是 `true`。
+    """
+    if raw is None:
+        return False
+    value = raw.get("enabled", False)
+    if not isinstance(value, bool):
+        return _invalid("[team] enabled 必须是 true 或 false")
+    return value
+
+
 def build_team_budget(raw: Mapping[str, Any] | None) -> TeamBudget | ConfigFailure:
     """`[team.budget]` 节 → `TeamBudget`；未知键与非负整数以外的值都是配置失败。
 
@@ -235,7 +250,7 @@ def build_team_budget(raw: Mapping[str, Any] | None) -> TeamBudget | ConfigFailu
     """
     if raw is None:
         return TeamBudget()
-    unknown = sorted(set(raw) - {"budget"})
+    unknown = sorted(set(raw) - {"budget", "enabled"})
     if unknown:
         return _invalid(f"[team] 里有未知的键：{_names_joined(unknown)}", "CONFIG_UNKNOWN_KEY")
     section = raw.get("budget", {})

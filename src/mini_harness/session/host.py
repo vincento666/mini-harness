@@ -1216,9 +1216,12 @@ def _wire_handle(
     timeout = None if state.approval_timeout_seconds == 0 else state.approval_timeout_seconds
     handle.env = replace(
         env,
-        # Team 面（C-07）：接上通道的同时把四个 Team 工具并进工具面；子会话从
-        # `parent.components` 继承通道，因此成员也能向 Lead 与队友说话。
-        components=with_team(env.components, state.team),
+        # Team 面（C-07）：只有 Team preset 的会话才接通道、把四个工具并进工具面
+        # （D2 —— 不是所有宿主会话的默认能力）。子会话从 `parent.components` 继承
+        # 通道，因此成员也能向 Lead 与队友说话；普通会话的子代理工具表一行不变。
+        components=(
+            with_team(env.components, state.team) if env.settings.team_enabled else env.components
+        ),
         approval_gate=HostApprovalGate(handle, timeout=timeout),
         question_gate=HostQuestionGate(handle, timeout=timeout),
         stream=handle.stream,
