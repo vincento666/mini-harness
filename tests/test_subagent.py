@@ -1592,3 +1592,54 @@ async def test_a_fake_ok_without_text_keeps_the_stop_reason(tmp_path: Path) -> N
     assert result.payload["outcome"] == "OK"
     assert "MAX_STEPS" in str(result.payload["content"])
     assert "它没有留下收尾文本。" in str(result.payload["content"])
+
+
+# —— C-06 team-member-surface：成员条目（seam ⑦ 委派 / ④ 日志） ——
+
+_ENTRY_KEYS = {
+    "session_id",
+    "title",
+    "status",
+    "workspace",
+    "created_at",
+    "last_seq",
+    "turns",
+    "parent_session_id",
+    "depth",
+    "parent_tool_call_id",
+}
+
+
+def _host_state(tmp_path: Path) -> HostState:
+    return HostState(defaults=AssemblyRequest(workspace=str(tmp_path), session_dir=str(tmp_path)))
+
+
+def _member_env(
+    tmp_path: Path, session_id: str, *, parent: str = "s-parent", depth: int = 1
+) -> tuple[EventLog, SessionEnv]:
+    """一个子会话的冻结环境：父子字段与深度按委派口径填（子日志还没写出任何记录）。"""
+    log, env = build_session_env(tmp_path, session_id, FixtureProvider(entries=[]))
+    return log, replace(
+        env,
+        settings=replace(env.settings, parent_session_id=parent, depth=depth),
+    )
+
+
+def test_a_member_entry_keeps_its_name_preset_and_roster_root(tmp_path: Path) -> None:
+    """C-06 1.1：成员身份三样只在活条目里，读面仍是十键（名字不进 `view()`）。"""
+    _, env = _member_env(tmp_path, "s-child")
+    state = _host_state(tmp_path)
+
+    registered = register_child_started(
+        state, env, "c1", "任务", asyncio.Event(), name="builder", preset="reviewer"
+    )
+
+    assert registered is True
+    entry = state.children["s-child"]
+    assert (entry.name, entry.preset, entry.roster_root) == ("builder", "reviewer", "s-parent")
+    assert set(entry.view()) == _ENTRY_KEYS
+    # 不取名就是普通 subagent：三样都不成立，登记照旧成功。
+    _, plain = _member_env(tmp_path, "s-plain")
+    assert register_child_started(state, plain, "c2", "任务", asyncio.Event()) is True
+    other = state.children["s-plain"]
+    assert (other.name, other.preset, other.roster_root) == (None, None, None)

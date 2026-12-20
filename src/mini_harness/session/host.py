@@ -276,6 +276,11 @@ class ChildEntry:
     # 只在进程内持有，不进 `view()`（读面仍是九键）；取消的唯一真相仍是子日志里的
     # `error/abort` 与 `session/end(ABORTED)`（C-02 design §2.1）。
     cancel: asyncio.Event
+    # 成员身份（C-06）：只在进程内，不进 `view()`、不落盘。`name` 为空表示这不是成员
+    # （普通 subagent）；`roster_root` 是所属根会话 id（深度上限是 1，父就是根）。
+    name: str | None = None
+    preset: str | None = None
+    roster_root: str | None = None
     # 子日志写出首条记录后，`created_at` 换成与收尾登记同源的 `records[0].ts`
     # （UAT O1：它是公开排序键，running → ended 不能漂）。在此之前用登记时刻兜底。
     stamped: bool = False
@@ -323,14 +328,26 @@ def register_child_started(
     parent_tool_call_id: str | None,
     task: str,
     cancel: asyncio.Event,
-) -> None:
+    *,
+    name: str | None = None,
+    preset: str | None = None,
+) -> bool:
     """子会话派发成功即登记（M12 design D7 的起点）：不要求它先写出 `session/start`。
 
     条目只在进程内存里：不落盘、不追加事件、不改协议。标题在这里**一次定下**，来源
     是委派任务正文（spawn 入参；那时子日志还是空的），收尾登记沿用它、不再重算
     （C-03）。取消句柄与条目同一次写入：读面看见它的那一刻，取消面就能命中它（C-02）。
+
+    `name` / `preset` 非空时这条是成员（C-06）：`roster_root` 取父会话 id。同一 roster
+    内重名不登记、返回 `False`（查重与写入在同一次同步调用里，没有两个同名都成功的
+    窗口）；结果词由调用方给，宿主不持词表（C-06 design F3）。
     """
     session_id = env.log.session_id
+    roster_root = env.settings.parent_session_id if name is not None else None
+    if name is not None and any(
+        entry.name == name and entry.roster_root == roster_root for entry in state.children.values()
+    ):
+        return False
     state.children[session_id] = ChildEntry(
         log=env.log,
         parent_session_id=env.settings.parent_session_id,
@@ -340,7 +357,11 @@ def register_child_started(
         created_at=datetime.now(UTC).isoformat(),
         depth=env.settings.depth,
         cancel=cancel,
+        name=name,
+        preset=preset,
+        roster_root=roster_root,
     )
+    return True
 
 
 def cancel_child(state: HostState, session_id: str) -> bool:
@@ -863,10 +884,18 @@ def _wire_handle(
         question_gate=HostQuestionGate(handle, timeout=timeout),
         stream=handle.stream,
     )
+
     # 本会话派生的子代理：起跑即登记、收尾即摘条目并写索引（M12）；两者都不占根配额。
-    handle.env.delegation.on_child_started = lambda child_env, tool_call_id, task, cancel: (
+    def on_child_started(
+        child_env: SessionEnv,
+        tool_call_id: str | None,
+        task: str,
+        cancel: asyncio.Event,
+    ) -> None:
+        # 登记失败（同 roster 重名）只对 Team 策略有意义：普通 subagent 不带名字，永远成功。
         register_child_started(state, child_env, tool_call_id, task, cancel)
-    )
+
+    handle.env.delegation.on_child_started = on_child_started
     handle.env.delegation.on_child_finished = lambda child_env: child_finished(state, child_env)
     prepared.log.subscribe(handle.publish_event)
     state.sessions[prepared.log.session_id] = handle
