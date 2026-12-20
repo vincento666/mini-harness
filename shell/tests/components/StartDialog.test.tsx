@@ -290,6 +290,68 @@ describe("StartDialog", () => {
     expect(localStorage.getItem("shell:settings:1") ?? "").not.toContain(secret);
   });
 
+  it("模型列表 detail 回显本次 key 时渲染为 ***", async () => {
+    const secret = "sk-models-detail";
+    stubProviderActions({
+      provider: { ...VIEW, model: "m1" },
+      models: ["m1"],
+      source: "remote",
+      detail: `模型列表失败 ${secret}`,
+    });
+    render(<StartDialog onClose={() => {}} />);
+    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: secret } });
+    fireEvent.click(screen.getByTestId("provider-submit"));
+    await waitFor(() => expect(screen.getByTestId("provider-models-detail")).toBeInTheDocument());
+    expect(screen.getByTestId("provider-models-detail")).toHaveTextContent("***");
+    expect(screen.getByTestId("provider-models-detail")).not.toHaveTextContent(secret);
+  });
+
+  it("设为默认失败时错误行遮蔽本次 key", async () => {
+    const secret = "sk-default-fail";
+    stubProviderActions({
+      provider: { ...VIEW, model: "m1" },
+      models: ["m1"],
+      source: "remote",
+      detail: null,
+    });
+    useAppStore.setState({
+      useProvider: vi.fn(async () => {
+        useAppStore.setState({ providersError: `CREDENTIALS_WRITE_FAILED: 默认 ${secret} 失败` });
+        return null;
+      }),
+    });
+    render(<StartDialog onClose={() => {}} />);
+    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: secret } });
+    fireEvent.click(screen.getByTestId("provider-submit"));
+    await waitFor(() => expect(screen.getByTestId("provider-model-use")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("provider-model-use"));
+    await waitFor(() => expect(screen.getByTestId("provider-error")).toHaveTextContent("默认"));
+    expect(screen.getByTestId("provider-error")).toHaveTextContent("***");
+    expect(screen.getByTestId("provider-error")).not.toHaveTextContent(secret);
+  });
+
+  it("首开宿主令牌失败时错误行遮蔽宿主令牌", async () => {
+    const hostSecret = "host-token-secret";
+    useAppStore.setState({
+      phase: "no-token",
+      providersError: null,
+      submitToken: vi.fn(async () => {
+        useAppStore.setState({ phase: "ready" });
+      }),
+      saveProvider: vi.fn(async (_input: ProviderInput) => {
+        useAppStore.setState({ providersError: `CREDENTIALS_UNAVAILABLE: 令牌 ${hostSecret} 被拒` });
+        return null;
+      }),
+    });
+    render(<StartDialog onClose={() => {}} />);
+    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: "sk-any" } });
+    fireEvent.change(screen.getByTestId("provider-host-token"), { target: { value: hostSecret } });
+    fireEvent.click(screen.getByTestId("provider-submit"));
+    await waitFor(() => expect(screen.getByTestId("provider-error")).toHaveTextContent("被拒"));
+    expect(screen.getByTestId("provider-error")).toHaveTextContent("***");
+    expect(screen.getByTestId("provider-error")).not.toHaveTextContent(hostSecret);
+  });
+
   it("拉取失败时列出常用模型并提示，不阻断保存", async () => {
     stubProviderActions({
       provider: { ...VIEW, model: "deepseek-chat" },
