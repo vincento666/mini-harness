@@ -350,6 +350,41 @@ def derive_member_status(entry: ChildEntry) -> SessionStatus:
     return entry.status_cache
 
 
+@dataclass(frozen=True)
+class MemberView:
+    """roster 的一条只读投影（C-06）：只给进程内消费者（C-07 的 `list_agents`、C-10 的策略、
+    C-11 将来的加法端点），MUST NOT 直接进任何现有响应——读面九键与端点清单不动。
+    """
+
+    name: str
+    session_id: str
+    status: SessionStatus
+    preset: str | None
+    last_seq: int
+    started_at: str
+
+
+def roster_of(state: HostState, root_session_id: str) -> list[MemberView]:
+    """某个根会话名下**活着的**成员的只读投影（C-06）：扁平、只投影、不写记录。
+
+    roster 的唯一真相是活登记表（`state.children`），Team 策略、工具与壳 MUST NOT 另存
+    一份。扁平靠「成员的 `roster_root` 是根而不是成员」：深度上限是 1，成员不能再派，
+    所以拿成员自己的 id 来查只会得到空集合（不抛异常）。
+    """
+    return [
+        MemberView(
+            name=entry.name,
+            session_id=session_id,
+            status=derive_member_status(entry),
+            preset=entry.preset,
+            last_seq=entry.log.last_seq,
+            started_at=entry.started_at(),
+        )
+        for session_id, entry in state.children.items()
+        if entry.name is not None and entry.roster_root == root_session_id
+    ]
+
+
 def register_child_started(
     state: HostState,
     env: SessionEnv,

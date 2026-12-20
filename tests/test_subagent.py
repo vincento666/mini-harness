@@ -32,6 +32,7 @@ from mini_harness.session.host import (
     child_finished,
     derive_member_status,
     register_child_started,
+    roster_of,
 )
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
@@ -1706,3 +1707,74 @@ def test_a_member_view_reports_running_then_idle_then_ended(tmp_path: Path) -> N
     # 读面合并与 `_list_sessions` 同序（索引 → 活句柄 → 活子会话）：只剩一条 `ended`。
     merged = {**state.index, **{key: item.view() for key, item in state.children.items()}}
     assert [item["status"] for item in merged.values()] == ["ended"]
+
+
+def test_a_roster_projects_only_that_roots_live_members(tmp_path: Path) -> None:
+    """C-06 2.1/2.4：roster 是宿主投影，只含该根名下活着的成员；成员自己不能当根。"""
+    state = _host_state(tmp_path)
+    _, builder_env = _member_env(tmp_path, "s-builder")
+    _, reviewer_env = _member_env(tmp_path, "s-reviewer")
+    _, other_env = _member_env(tmp_path, "s-other", parent="s-other-root")
+    register_child_started(
+        state, builder_env, "c1", "建", asyncio.Event(), name="builder", preset="dev"
+    )
+    register_child_started(state, reviewer_env, "c2", "审", asyncio.Event(), name="reviewer")
+    register_child_started(state, other_env, "c3", "别根", asyncio.Event(), name="builder")
+    logs = [builder_env.log.path, reviewer_env.log.path, other_env.log.path]
+    logs_before = [path.read_bytes() for path in logs]
+
+    roster = roster_of(state, "s-parent")
+
+    assert [member.name for member in roster] == ["builder", "reviewer"]
+    assert [member.session_id for member in roster] == ["s-builder", "s-reviewer"]
+    assert [member.status for member in roster] == ["running", "running"]
+    assert (roster[0].preset, roster[1].preset) == ("dev", None)
+    assert [member.last_seq for member in roster] == [-1, -1]
+    assert roster[0].started_at == state.children["s-builder"].created_at
+    # 投影是只读的：三份子日志逐字节不变。
+    roots = (builder_env.log, reviewer_env.log, other_env.log)
+    assert [root.path.read_bytes() for root in roots] == logs_before
+    # 扁平：成员不是 roster 根（返回空集合而不是报错），未知 id 同。
+    assert roster_of(state, "s-builder") == []
+    assert roster_of(state, "s-nobody") == []
+
+
+def test_a_duplicate_member_name_is_refused_within_one_roster(tmp_path: Path) -> None:
+    """C-06 2.2：同 roster 重名不登记、不影响第一个；跨根同名互不影响。"""
+    state = _host_state(tmp_path)
+    _, first = _member_env(tmp_path, "s-first")
+    _, second = _member_env(tmp_path, "s-second")
+    assert register_child_started(state, first, "c1", "建", asyncio.Event(), name="builder") is True
+    first_entry = state.children["s-first"]
+
+    refused = register_child_started(state, second, "c2", "建", asyncio.Event(), name="builder")
+
+    assert refused is False
+    # 不产生条目，也不碰第一个：状态、日志水位、对象本身都不变。
+    assert list(state.children) == ["s-first"]
+    assert state.children["s-first"] is first_entry
+    assert first_entry.view()["status"] == "running"
+    assert first_entry.log.last_seq == -1
+    # 跨根同名是两份独立的 roster，互不影响。
+    _, other = _member_env(tmp_path, "s-other", parent="s-other-root")
+    assert register_child_started(state, other, "c3", "建", asyncio.Event(), name="builder") is True
+    assert [member.session_id for member in roster_of(state, "s-other-root")] == ["s-other"]
+
+
+def test_a_member_name_is_reusable_after_it_ends(tmp_path: Path) -> None:
+    """C-06 2.3：成员 `ended` 之后同名可再登记，新旧 `session_id` 不同。"""
+    state = _host_state(tmp_path)
+    old_log, old_env = _member_env(tmp_path, "s-old")
+    register_child_started(state, old_env, "c1", "建", asyncio.Event(), name="builder")
+    old_log.append("session/start", {"prompt": "", "entry": "subagent"})
+    old_log.append("session/end", {"stop_reason": "MODEL_COMPLETED", "steps": 0})
+    child_finished(state, old_env)
+    assert state.index["s-old"]["status"] == "ended"
+
+    _, new_env = _member_env(tmp_path, "s-new")
+    reused = register_child_started(state, new_env, "c2", "建", asyncio.Event(), name="builder")
+
+    assert reused is True
+    roster = roster_of(state, "s-parent")
+    assert [member.session_id for member in roster] == ["s-new"]
+    assert [member.name for member in roster] == ["builder"]
