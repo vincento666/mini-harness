@@ -12,12 +12,14 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import sys
 import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 from mini_harness.contracts import contract_home
 
@@ -158,6 +160,42 @@ def parse_dotenv(text: str, *, path: str) -> dict[str, str] | CredentialFailure:
     return values
 
 
+KEYCHAIN_EXECUTABLES = {"darwin": "security", "linux": "secret-tool"}
+
+
+class CredentialBackend(Protocol):
+    """密钥来源的兄弟后端（seam）：只回答这一层有没有值，失败由解析方吞掉。"""
+
+    def read(self, name: str) -> str | None: ...
+
+
+@dataclass(frozen=True)
+class KeychainBackend:
+    """OS keychain 兄弟后端：本 change 只落探测与 seam，读取/写入留到 F5。"""
+
+    executable: str
+
+    def read(self, name: str) -> str | None:
+        return None
+
+
+def detect_keychain(
+    *, platform: str | None = None, which: Callable[[str], str | None] = shutil.which
+) -> KeychainBackend | None:
+    """按平台探测可选后端：只有 macOS `security` 与 Linux `secret-tool`，Windows 没有。
+
+    探测是尽力而为：平台不认识、命令不在 PATH、`which` 自己抛错，都只表示「没有这个后端」。
+    """
+    executable = KEYCHAIN_EXECUTABLES.get(platform or sys.platform)
+    if executable is None:
+        return None
+    try:
+        found = which(executable)
+    except Exception:  # 探测失败不能阻塞解析：没有后端就回落文件
+        return None
+    return KeychainBackend(executable) if found else None
+
+
 class Credentials:
     """按名解析、写入、删除；三层的顺序与失败结果都只在这里判。"""
 
@@ -167,11 +205,17 @@ class Credentials:
         environ: Mapping[str, str],
         api_key_file: str | None = None,
         lock_timeout: float = LOCK_TIMEOUT_SECONDS,
+        keychain: CredentialBackend | None = None,
     ) -> None:
         self._environ = environ
         self.home = contract_home(environ)
         self.api_key_file = api_key_file
         self.lock_timeout = lock_timeout
+        # `keychain` 缺省是「自动探测」；探测或后端自身抛错都只表示「这次没有兄弟后端」。
+        try:
+            self._keychain = keychain if keychain is not None else detect_keychain()
+        except Exception:  # 可选后端不得让任何请求失败
+            self._keychain = None
 
     @property
     def managed_path(self) -> Path:
@@ -191,6 +235,10 @@ class Credentials:
         inherited = self._environ.get(name, "")
         if inherited:
             return inherited
+        # 兄弟后端与受管文件同属第二层：keychain 先答，没有或失败就落回文件。
+        from_keychain = self._from_keychain(name)
+        if from_keychain is not None:
+            return from_keychain
         # 继承 env 命中时连文件都不读：文件坏了也不该让已经生效的密钥失败。
         loaded = self._load()
         if isinstance(loaded, CredentialFailure):
@@ -231,6 +279,16 @@ class Credentials:
                 return None
             refs = {key: value for key, value in loaded.refs.items() if key != name}
             return self._write(ManagedFile(refs=refs, extra=loaded.extra))
+
+    def _from_keychain(self, name: str) -> str | None:
+        """兄弟后端只答「有值 / 没有」：任何异常都当作没有，绝不把错误或值带进 detail。"""
+        if self._keychain is None:
+            return None
+        try:
+            value = self._keychain.read(name)
+        except Exception:  # 可选后端失败不阻塞请求
+            return None
+        return value or None
 
     def _load(self) -> ManagedFile | CredentialFailure:
         path = self.managed_path

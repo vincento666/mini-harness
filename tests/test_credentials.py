@@ -19,6 +19,8 @@ from mini_harness.credentials import (
     MANAGED_FILENAME,
     CredentialFailure,
     Credentials,
+    KeychainBackend,
+    detect_keychain,
     sanitized_environ,
 )
 from mini_harness.session.assembly import ProviderBuildFailure, build_provider
@@ -318,3 +320,123 @@ async def test_a_custom_api_key_env_never_reaches_a_bash_child(
     assert "KEY=<absent>" in result.content
     assert f"PATH={os.environ.get('PATH', '')}" in result.content
     assert custom not in result.content
+
+
+class _FakeKeychain:
+    """注入的兄弟后端：只实现 seam 的 `read`，不碰真实钥匙串（F5 之前也不读真值）。"""
+
+    def __init__(self, value: str | None = None, error: Exception | None = None) -> None:
+        self.value = value
+        self.error = error
+
+    def read(self, name: str) -> str | None:
+        if self.error is not None:
+            raise self.error
+        return self.value
+
+
+def test_keychain_detection_is_platform_scoped() -> None:
+    found = detect_keychain(platform="darwin", which=lambda name: f"/usr/bin/{name}")
+    assert isinstance(found, KeychainBackend)
+    assert found.executable == "security"
+
+    found = detect_keychain(platform="linux", which=lambda name: f"/usr/bin/{name}")
+    assert isinstance(found, KeychainBackend)
+    assert found.executable == "secret-tool"
+
+    assert detect_keychain(platform="win32", which=lambda name: "x") is None
+    assert detect_keychain(platform="darwin", which=lambda name: None) is None
+
+    def broken(name: str) -> str | None:
+        raise OSError("探测不可用")
+
+    assert detect_keychain(platform="linux", which=broken) is None
+
+
+def test_keychain_backend_reads_nothing_until_f5() -> None:
+    backend = KeychainBackend("security")
+
+    assert backend.read(_KEY) is None
+
+
+def test_a_keychain_value_wins_within_the_managed_layer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(DEEPSEEK_API_KEY=_MANAGED))
+    monkeypatch.setattr(
+        "mini_harness.credentials.detect_keychain", lambda: _FakeKeychain("sk-keychain-9999")
+    )
+
+    assert _creds(home).resolve(_KEY) == "sk-keychain-9999"
+    # 继承 env 仍是最高层：keychain 可用也不改变顺序。
+    assert _creds(home, {_KEY: _ENV}).resolve(_KEY) == _ENV
+
+
+def test_keychain_failure_falls_back_to_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(DEEPSEEK_API_KEY=_MANAGED))
+    monkeypatch.setattr(
+        "mini_harness.credentials.detect_keychain",
+        lambda: _FakeKeychain(error=RuntimeError("sk-leak-8888 拒绝")),
+    )
+
+    assert _creds(home).resolve(_KEY) == _MANAGED
+
+
+def test_an_empty_keychain_value_falls_back_to_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(DEEPSEEK_API_KEY=_MANAGED))
+    monkeypatch.setattr("mini_harness.credentials.detect_keychain", lambda: _FakeKeychain(""))
+
+    assert _creds(home).resolve(_KEY) == _MANAGED
+
+
+def test_keychain_detection_failure_falls_back_to_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(DEEPSEEK_API_KEY=_MANAGED))
+
+    def broken() -> KeychainBackend:
+        raise RuntimeError("dbus 拒绝")
+
+    monkeypatch.setattr("mini_harness.credentials.detect_keychain", broken)
+
+    assert _creds(home).resolve(_KEY) == _MANAGED
+
+
+def test_the_file_remains_the_default_without_a_keychain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(DEEPSEEK_API_KEY=_MANAGED))
+    (home / ".env").write_text(f"{_KEY}={_DOTENV}\n", encoding="utf-8")
+    monkeypatch.setattr("mini_harness.credentials.detect_keychain", lambda: None)
+
+    assert _creds(home).resolve(_KEY) == _MANAGED
+    (home / MANAGED_FILENAME).unlink()
+    assert _creds(home).resolve(_KEY) == _DOTENV
+
+
+def test_hot_update_survives_an_available_keychain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(DEEPSEEK_API_KEY=_MANAGED))
+    monkeypatch.setattr(
+        "mini_harness.credentials.detect_keychain", lambda: KeychainBackend("security")
+    )
+
+    first = _build(home)
+    assert not isinstance(first, ProviderBuildFailure)
+    _seed(home, _refs(DEEPSEEK_API_KEY="sk-rotated-7777"))
+    second = _build(home)
+
+    assert not isinstance(second, ProviderBuildFailure)
+    assert first[0]._api_key == _MANAGED
+    assert second[0]._api_key == "sk-rotated-7777"
