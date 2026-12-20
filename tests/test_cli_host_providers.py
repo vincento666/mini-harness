@@ -480,6 +480,51 @@ def test_editing_a_legacy_custom_record_without_a_token_keeps_the_key(
         assert _session(host.client, "p1", host.root).status_code == 201
 
 
+def test_other_write_paths_keep_v1_while_migration_failed(tmp_path: Path, stub_models: str) -> None:
+    """迁移失败期间设默认 / 拉模型 / 删记录都保持 `version: 1` 与原有明文 token。"""
+
+    def record(provider_id: str, token: str) -> dict[str, object]:
+        return {
+            "id": provider_id,
+            "mode": "custom",
+            "preset": "",
+            "provider": "openai",
+            "base_url": stub_models,
+            "model": "m0",
+            "proxy": "",
+            "token": token,
+        }
+
+    config, home = tmp_path / "config", tmp_path / "home"
+    config.mkdir()
+    home.mkdir()
+    fields = {"version": 1, "default_id": "p1"}
+    fields["providers"] = [record("p1", f"{SECRET}-1"), record("p2", f"{SECRET}-2")]
+    (config / "providers.json").write_text(json.dumps(fields), encoding="utf-8")
+    (home / MANAGED).write_text("version: 9\n", encoding="utf-8")
+    (home / MANAGED).chmod(0o600)
+
+    def tokens() -> dict[str, object]:
+        stored = json.loads((config / "providers.json").read_text(encoding="utf-8"))
+        assert stored["version"] == 1
+        return {item["id"]: item.get("token") for item in stored["providers"]}
+
+    with _isolated(tmp_path) as host:
+        defaulted = _post(host.client, "/providers/p1/default", model="m9")
+        assert defaulted.status_code == 200 and tokens() == {
+            "p1": f"{SECRET}-1",
+            "p2": f"{SECRET}-2",
+        }
+        assert _post(host.client, "/providers/p1/models").status_code == 200
+        assert tokens() == {"p1": f"{SECRET}-1", "p2": f"{SECRET}-2"}
+        assert host.client.delete("/providers/p2", headers=_headers()).status_code == 200
+        assert tokens() == {"p1": f"{SECRET}-1"}
+        # 删掉最后一条带明文 token 的记录后，库里没有明文了，这时才允许 v2。
+        assert host.client.delete("/providers/p1", headers=_headers()).status_code == 200
+        stored = json.loads((config / "providers.json").read_text(encoding="utf-8"))
+        assert stored["version"] == 2 and "token" not in json.dumps(stored)
+
+
 def test_two_v1_records_with_the_same_key_and_different_tokens_do_not_merge(
     tmp_path: Path,
 ) -> None:
