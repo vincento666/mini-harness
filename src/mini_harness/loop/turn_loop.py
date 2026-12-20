@@ -79,6 +79,7 @@ from mini_harness.tools.registry import (
     ToolCatalog,
     ToolResult,
 )
+from mini_harness.tools.team_messaging import AgentMessage
 
 # `turn/end.stop_reason` 的词表：常量与 `Literal` 同源，加一个值只改这一处。
 StopReason = Literal[
@@ -2009,6 +2010,16 @@ def close_failed_round(*, env: SessionEnv, turn: TurnOutcome) -> TurnOutcome | N
     return None
 
 
+def take_team_message(env: SessionEnv) -> AgentMessage | None:
+    """轮边界的团队消息取件（C-07）：没有 Team 面的会话恒为 `None`。
+
+    取件口只有 `TeamChannel.take` 一个：它因此同时是「只在步/轮边界投递」那条纪律的落点
+    （ADR-0072）。消息由接收方自己的 `EventLog` 在下一轮轮首落账，`seq` 单点分配。
+    """
+    channel = env.components.team
+    return None if channel is None else channel.take(env.log.session_id)
+
+
 async def run_session_env(
     *, prompt: str, entry: SessionEntry, env: SessionEnv, cancel: asyncio.Event
 ) -> RunOutcome:
@@ -2019,7 +2030,8 @@ async def run_session_env(
 
     轮数由目标决定（design D3）：没有可续跑的目标时恰一轮；目标 `active` 且已武装时，
     每个 `turn/end` 之后按 `next_round` 判定，续跑就再开一轮。驱动不另起协程：判定与
-    开轮在同一个协程里顺序做完，写日志成功即准入。
+    开轮在同一个协程里顺序做完，写日志成功即准入。团队消息是**同一个循环**里的第三种
+    「再开一轮」的理由（C-07）：停轮之后 Inbox 还有消息就再开一轮，不新增第二条循环。
     """
     log = env.log
     started = start_session(prompt=prompt, entry=entry, env=env)
@@ -2042,9 +2054,27 @@ async def run_session_env(
             return _run_outcome(log, settlement.failure)
         decision = settlement.decision
         if decision.kind != "continue":
-            # `stop` / `exhausted` / `awaiting_input` / `stalled` 都回到入口：
-            # 一次性入口没有人可等，问题未决时直接收会话（目标保持 active，下次 resume 再续）。
-            break
+            # 团队消息在**轮边界**取件（C-07）：停轮判定之后先看 Inbox，再决定收会话。
+            # 取消已置位时不取——被打断的会话要按取消路径收尾，不能被消息续命。
+            message = None if cancel.is_set() else take_team_message(env)
+            if message is None:
+                # `stop` / `exhausted` / `awaiting_input` / `stalled` 都回到入口：
+                # 一次性入口没有人可等，问题未决时直接收会话（目标保持 active，下次 resume 再续）。
+                break
+            turn = await run_turn(
+                env=env,
+                turn_id=f"s{turns + 1}",
+                first_step_index=steps + 1,
+                cancel=cancel,
+                user_message=message.content,
+                message_source=message.source(),
+            )
+            # 这一轮由队友消息开启，不是目标的自动续轮：空转计数按「有人参与」清零
+            # （`settle_turn(goal_round=False)` 的那条分支），否则上一段的 goal_round
+            # 会把它的零工具调用记到目标头上。
+            goal_round = None
+            continue
+
         assert decision.goal is not None
         goal_round = GoalRound(goal=decision.goal, round=decision.round)
         turn = await run_turn(

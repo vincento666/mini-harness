@@ -13,10 +13,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from mini_harness.commands import RESERVED, execute_command
-from mini_harness.components import with_approval
+from mini_harness.components import with_approval, with_team
 from mini_harness.events import (
     EventLog,
     EventRecord,
@@ -43,6 +43,7 @@ from mini_harness.loop import (
     run_turn,
     settle_turn,
     start_session,
+    take_team_message,
 )
 from mini_harness.loop.settings import ApprovalMode, SandboxLevel
 from mini_harness.provider.contract import Provider, ProviderFailure
@@ -60,6 +61,14 @@ from mini_harness.session.stream import SessionStream
 from mini_harness.skill_providers import skills_view
 from mini_harness.skills import Skill, skill_content_body
 from mini_harness.tools.fences import ApprovalDecision
+from mini_harness.tools.team_messaging import (
+    AGENT_INBOX_DEPTH,
+    TEAM_QUEUE_FULL,
+    TEAM_TARGET_UNKNOWN,
+    AgentMember,
+    AgentMessage,
+    TeamDelivery,
+)
 from mini_harness.tools.write_deny import WriteDenyProvider
 
 # 同时在跑的会话上限（H1 spec：默认 4）。
@@ -72,6 +81,8 @@ QUEUE_DEPTH = 1
 # 每个 SSE 连接的 durable 事件订阅队列上限（host-single-user-remote）：
 # 超过就断开该读者，不反压日志追加。
 EVENT_QUEUE_MAX = 1024
+# `wait_agent` 的轮询间隔：等的是「队友本轮收尾」，不造事件、不订阅（C-07 design §4）。
+WAIT_POLL_SECONDS = 0.02
 
 # 会话状态：只有这三个值（H1 spec）。
 SessionStatus = Literal["idle", "running", "ended"]
@@ -386,6 +397,103 @@ def roster_of(state: HostState, root_session_id: str) -> list[MemberView]:
     ]
 
 
+def _agent_name(state: HostState, session_id: str) -> str | None:
+    """发送方的 roster 名字：只有成员有名字，根会话（Lead）没有。"""
+    entry = state.children.get(session_id)
+    return None if entry is None else entry.name
+
+
+def _team_root(state: HostState, session_id: str) -> str | None:
+    """发送方所属的团队根：成员取 `roster_root`，根会话取它自己。
+
+    普通 subagent（没有名字）与不在任何表里的会话都返回 `None`——它们没有 Team 面，
+    因此既发不出消息也收不到可寻址的消息。
+    """
+    entry = state.children.get(session_id)
+    if entry is not None:
+        return entry.roster_root
+    return session_id if session_id in state.sessions else None
+
+
+@dataclass(frozen=True)
+class _Target:
+    """一个解析后的收件人：`session_id` 是唯一寻址键，`name` 只用于回执文案。"""
+
+    session_id: str
+    name: str | None
+
+
+def _resolve_target(state: HostState, sender_id: str, target: str) -> _Target | None:
+    """按 roster 名字（同一 roster 内唯一，C-06）或 `session_id` 解析收件人。
+
+    可寻址集合是**同一团队**：根会话（Lead）的成员，以及成员眼里的 Lead 与队友。
+    跨团队、普通 subagent、已收尾的成员都解析不到，由调用方回 `TEAM_TARGET_UNKNOWN`。
+    """
+    root = _team_root(state, sender_id)
+    if root is None:
+        return None
+    if target == root:
+        return _Target(root, None)
+    members = roster_of(state, root)
+    for member in members:
+        if member.name == target:
+            return _Target(member.session_id, member.name)
+    for member in members:
+        if member.session_id == target:
+            return _Target(member.session_id, member.name)
+    return None
+
+
+def _target_busy(state: HostState, session_id: str) -> bool:
+    """目标是否还在跑：根会话看 `status`，成员看子日志末条。
+
+    比读面的三态窄一格：`session/end` 之后读面仍按 `running` 兜底（收尾竞态的条目尚未摘掉），
+    但 `wait_agent` 等的是「收尾」这件事，它已经发生了。
+    """
+    handle = state.sessions.get(session_id)
+    if handle is not None:
+        return handle.status == SESSION_RUNNING
+    entry = state.children.get(session_id)
+    if entry is None:
+        return False
+    records = read_events(entry.log.path)
+    if isinstance(records, LogReadFailure):
+        return True
+    return bool(records) and records[-1].type not in {"turn/end", "session/end"}
+
+
+def deliver_to_session(state: HostState, session_id: str, message: AgentMessage) -> TeamDelivery:
+    """把一条团队消息放进接收方的 Inbox，**不写任何日志**（单写者，ADR-0072）。
+
+    接收方在轮边界经它自己的 `run_turn` 落账：空闲的根会话立刻被唤醒开新轮；正在跑的
+    接收方留队到本轮收尾。队列满时显式失败，不静默丢、不覆盖已有消息。
+    """
+    handle = state.sessions.get(session_id)
+    if handle is not None and handle.status == SESSION_ENDED:
+        return TeamDelivery(TEAM_TARGET_UNKNOWN, f"目标会话 {session_id} 已经结束")
+    if handle is None and session_id not in state.children:
+        return TeamDelivery(TEAM_TARGET_UNKNOWN, f"团队里没有可投递的目标：{session_id}")
+    inbox = state.inbox(session_id)
+    if len(inbox) >= AGENT_INBOX_DEPTH:
+        return TeamDelivery(
+            TEAM_QUEUE_FULL,
+            f"{message.from_name or message.from_session_id} 的消息没有投递："
+            f"{session_id} 的团队消息队列已满 {AGENT_INBOX_DEPTH} 条",
+        )
+    inbox.append(message)
+    woke = handle is not None and handle.status == SESSION_IDLE
+    if woke and handle is not None:
+        # 空闲的根会话立刻开新轮：消息就是这一轮的开启输入（源码仍是投递者）。
+        opening = inbox.popleft()
+        _begin_turn(handle, opening.content, message_source=opening.source())
+    depth = len(inbox)
+    return TeamDelivery(
+        "OK",
+        f"已投递给 {session_id}（{'已开新轮' if woke else '等它本轮收尾'}，队列 {depth} 条）",
+        meta={"to_session_id": session_id, "queued": not woke, "depth": depth},
+    )
+
+
 def register_child_started(
     state: HostState,
     env: SessionEnv,
@@ -442,8 +550,12 @@ def cancel_child(state: HostState, session_id: str) -> bool:
 
 
 def drop_child(state: HostState, session_id: str) -> None:
-    """从活登记表移除（幂等）：收尾后残留 `running` 比少一条更糟。"""
+    """从活登记表移除（幂等）：收尾后残留 `running` 比少一条更糟。
+
+    它的 Inbox 一起丢掉（C-07）：目标已经不可寻址，留着只会在内存里堆孤儿消息。
+    """
     state.children.pop(session_id, None)
+    state.inboxes.pop(session_id, None)
 
 
 def register_child_session(state: HostState, env: SessionEnv, *, title: str | None = None) -> None:
@@ -483,10 +595,55 @@ def child_finished(state: HostState, env: SessionEnv) -> None:
     标题在这里交接（C-03）：活条目是派发时刻 spawn 入参的派生结果，收尾登记沿用它，
     不再从日志重算。索引登记读日志失败时（`register_child_session` 提前返回）活条目
     也必须已经消失，所以移除不放在登记成功之后。
+
+    成员收尾给它的 Lead 发一条完成通知（C-07 2.5）：同一条 `user/message(agent)` 通道，
+    因此通知也要在摘条目之前发——寻址与 `from_name` 都取自活条目。
     """
     entry = state.children.get(env.log.session_id)
+    if entry is not None and entry.name is not None and entry.roster_root is not None:
+        notify_lead(state, env, name=entry.name, roster_root=entry.roster_root)
     drop_child(state, env.log.session_id)
     register_child_session(state, env, title=None if entry is None else entry.title)
+
+
+#: 完成通知里正文的上限：Lead 需要「收尾了、做成了什么」，不需要队友的整段过程。
+NOTICE_SUMMARY_LIMIT = 600
+
+
+def _member_receipt(records: Sequence[EventRecord]) -> tuple[str, str]:
+    """收尾词与最后一段正文：宿主侧能读到的那份「结构化回执」（ADR-0074 的 status/summary）。"""
+    stop_reason = ""
+    for record in records:
+        if record.type in {"turn/end", "session/end"}:
+            reason = record.payload.get("stop_reason")
+            if isinstance(reason, str):
+                stop_reason = reason
+    summary = ""
+    for record in reversed(records):
+        if record.type == "model/response" and record.payload.get("purpose") is None:
+            content = record.payload.get("content")
+            if isinstance(content, str):
+                summary = content
+                break
+    return ("ok" if stop_reason == STOP_MODEL_COMPLETED else "failed"), summary
+
+
+def notify_lead(state: HostState, env: SessionEnv, *, name: str, roster_root: str) -> None:
+    """成员收尾 → 给 Lead 一条完成通知（ADR-0072 的同一载体），Lead 不必轮询。"""
+    records = read_events(env.log.path)
+    if isinstance(records, LogReadFailure) or not records:
+        return
+    status, summary = _member_receipt(records)
+    text = summary[:NOTICE_SUMMARY_LIMIT] or "它没有留下收尾文本。"
+    deliver_to_session(
+        state,
+        roster_root,
+        AgentMessage(
+            content=f"成员 {name} 收尾：status={status}；{text}",
+            from_session_id=env.log.session_id,
+            from_name=name,
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -910,7 +1067,19 @@ class HostState:
         self.sessions: dict[str, HostSession] = {}
         # 正在跑的子会话（M12）：进程内存里的活登记表，不落盘、不占 `MAX_SESSIONS`。
         self.children: dict[str, ChildEntry] = {}
+        # 团队消息的收件箱（C-07）：每接收方一条，进程内、不落盘、跨重启不恢复。
+        self.inboxes: dict[str, deque[AgentMessage]] = {}
+        # Team 投递面：所有接线会话共用一份，寻址与排队都读上面两张表（不另存副本）。
+        self.team = HostTeamChannel(self)
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
+
+    def inbox(self, session_id: str) -> deque[AgentMessage]:
+        """接收方的团队消息队列（按需建，上限 `AGENT_INBOX_DEPTH`）。"""
+        inbox = self.inboxes.get(session_id)
+        if inbox is None:
+            inbox = deque()
+            self.inboxes[session_id] = inbox
+        return inbox
 
     def session_count(self) -> int:
         return len(self.sessions)
@@ -918,6 +1087,109 @@ class HostState:
     def active_session_count(self) -> int:
         """上限只数还在跑的会话；`ended` 留着给列表读，不占额度。"""
         return sum(1 for handle in self.sessions.values() if handle.status != SESSION_ENDED)
+
+
+class HostTeamChannel:
+    """宿主实现的 Team 投递面（C-07）：寻址、排队、唤醒与打断都只在宿主进程内存里。
+
+    唯一真相是 `HostState` 的会话表与活登记表；本类不另存 roster、不写日志——消息由
+    接收方自己的 `run_turn` 落账（`seq` 单点分配，ADR-0072 的单写者纪律）。
+    """
+
+    def __init__(self, state: HostState) -> None:
+        self._state = state
+
+    def take(self, session_id: str) -> AgentMessage | None:
+        """轮边界的唯一取件口：内核在 `turn/end` 之后问一次，有消息就再开一轮。"""
+        inbox = self._state.inboxes.get(session_id)
+        if not inbox:
+            return None
+        return inbox.popleft()
+
+    def roster(self, sender: SessionEnv) -> list[AgentMember]:
+        """发送方以外的那几位：Lead 看队友，成员看 Lead 与队友；不含任务正文。
+
+        不含发送方自己——它不需要从名单里认识自己；`from_session_id` 由消息随身带。
+        """
+        state = self._state
+        sender_id = sender.log.session_id
+        root = _team_root(state, sender_id)
+        if root is None:
+            return []
+        listed: list[AgentMember] = []
+        lead = state.sessions.get(root)
+        if lead is not None and root != sender_id:
+            listed.append(
+                AgentMember(
+                    name=None,
+                    session_id=root,
+                    role="lead",
+                    status=lead.status,
+                    preset=None,
+                    turns=lead.turns,
+                )
+            )
+        for member in roster_of(state, root):
+            if member.session_id == sender_id:
+                continue
+            entry = state.children.get(member.session_id)
+            listed.append(
+                AgentMember(
+                    name=member.name,
+                    session_id=member.session_id,
+                    role="member",
+                    status=member.status,
+                    preset=member.preset,
+                    turns=0 if entry is None else entry.live_turns(),
+                )
+            )
+        return listed
+
+    def deliver(self, *, sender: SessionEnv, target: str, content: str) -> TeamDelivery:
+        sender_id = sender.log.session_id
+        resolved = _resolve_target(self._state, sender_id, target)
+        if resolved is None:
+            return TeamDelivery(TEAM_TARGET_UNKNOWN, f"团队里没有可寻址的目标：{target}")
+        message = AgentMessage(
+            content=content,
+            from_session_id=sender_id,
+            from_name=_agent_name(self._state, sender_id),
+        )
+        return deliver_to_session(self._state, resolved.session_id, message)
+
+    async def wait(self, *, sender: SessionEnv, target: str, timeout: float) -> TeamDelivery:
+        """等目标本轮收尾：只读派生状态，不写记录、不占队列（design §4）。"""
+        resolved = _resolve_target(self._state, sender.log.session_id, target)
+        if resolved is None:
+            return TeamDelivery(TEAM_TARGET_UNKNOWN, f"团队里没有可等待的目标：{target}")
+        try:
+            async with asyncio.timeout(timeout):
+                while _target_busy(self._state, resolved.session_id):
+                    await asyncio.sleep(WAIT_POLL_SECONDS)
+        except TimeoutError:
+            return TeamDelivery("TOOL_TIMEOUT", f"等了 {timeout:g} s，{target} 这一轮还没收尾")
+        return TeamDelivery("OK", f"{target} 已经收尾", meta={"to_session_id": resolved.session_id})
+
+    def interrupt(self, *, sender: SessionEnv, target: str) -> TeamDelivery:
+        """只发取消信号（C-02 的通道）：不等收尾、不摘条目，收尾走被取消者自己的路径。
+
+        可打断集合是**发送方名下的 roster**：成员查自己的 id 得到空集，所以队友打断
+        Lead 的请求按「没有可打断的目标」拒绝（v1 的权限面，权限表留 C-10）。
+        """
+        session_id: str | None = None
+        for member in roster_of(self._state, sender.log.session_id):
+            if member.name == target or member.session_id == target:
+                session_id = member.session_id
+                break
+        if session_id is None:
+            return TeamDelivery(TEAM_TARGET_UNKNOWN, f"没有可打断的队友：{target}")
+        if not cancel_child(self._state, session_id):
+            return TeamDelivery("TOOL_IO_FAILED", f"{target} 已经收尾：没有可取消的轮")
+        return TeamDelivery(
+            "OK",
+            f"已给 {target} 发取消信号；它按取消路径自己收尾，不销毁会话",
+            meta={"to_session_id": session_id},
+        )
 
 
 def _session_env(prepared: Prepared) -> SessionEnv:
@@ -944,6 +1216,9 @@ def _wire_handle(
     timeout = None if state.approval_timeout_seconds == 0 else state.approval_timeout_seconds
     handle.env = replace(
         env,
+        # Team 面（C-07）：接上通道的同时把四个 Team 工具并进工具面；子会话从
+        # `parent.components` 继承通道，因此成员也能向 Lead 与队友说话。
+        components=with_team(env.components, state.team),
         approval_gate=HostApprovalGate(handle, timeout=timeout),
         question_gate=HostQuestionGate(handle, timeout=timeout),
         stream=handle.stream,
@@ -1241,14 +1516,22 @@ def _begin_turn(
     handle: HostSession,
     content: str | None,
     goal_round: GoalRound | None = None,
+    *,
+    message_source: Mapping[str, Any] | None = None,
 ) -> str:
+    """开一轮。`message_source` 只由团队消息给（`{"kind": "agent", …}`），人话是缺省。
+
+    两者不会同时给：goal 轮次的来源由 `goal_round` 自己派生（`run_turn` 里判）。
+    """
     _apply_pending(handle)
     handle.turns += 1
     turn_id = f"s{handle.turns}"
     handle.status = SESSION_RUNNING
     cancel = asyncio.Event()
     handle.cancel = cancel
-    handle.task = asyncio.create_task(_run_turn(handle, turn_id, content, cancel, goal_round))
+    handle.task = asyncio.create_task(
+        _run_turn(handle, turn_id, content, cancel, goal_round, message_source)
+    )
     return turn_id
 
 
@@ -1258,6 +1541,7 @@ async def _run_turn(
     content: str | None,
     cancel: asyncio.Event,
     goal_round: GoalRound | None = None,
+    message_source: Mapping[str, Any] | None = None,
 ) -> None:
     failed = False
     budget_cut = False
@@ -1270,6 +1554,8 @@ async def _run_turn(
             cancel=cancel,
             user_message=None if goal_round is not None else content,
             goal_round=goal_round,
+            # 团队消息开启的轮：来源随轮首那条 `user/message` 一起落账（C-07）。
+            message_source=message_source,
         )
         handle.steps += turn.steps
         # 团队预算熔断是**这次运行**的收尾（C-08）：会话以同词 `session/end` 结束，
@@ -1313,6 +1599,9 @@ async def _run_turn(
             elif handle.queue:
                 # 人话优先：DSH 的 `competingQueued` 让自动轮次让位（design D13）。
                 _begin_turn(handle, handle.queue.popleft())
+            elif (team_message := take_team_message(handle.env)) is not None:
+                # 队友的消息在轮边界开新轮，也压过目标的自动续轮（同一份「人优先」口径）。
+                _begin_turn(handle, team_message.content, message_source=team_message.source())
             elif decision is not None and decision.kind == "continue":
                 assert decision.goal is not None
                 _begin_turn(
