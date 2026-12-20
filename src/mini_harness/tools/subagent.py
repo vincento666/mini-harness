@@ -47,6 +47,7 @@ from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH, Del
 from mini_harness.skills import Skill
 from mini_harness.tools.fences import UNAVAILABLE_APPROVAL_GATE, DispatchContext
 from mini_harness.tools.registry import (
+    CAPABILITY_TEAM,
     ToolArgs,
     ToolDefinition,
     ToolOutcome,
@@ -201,8 +202,13 @@ class DefaultSubagentPolicy:
             with_approval(parent.components, "unavailable"), skill=child_catalog
         )
         # 子会话没有壳：无论有没有 preset，`present` / `ask_user` 都不得继承父的工具面。
+        # Team 工具是唯一按「父会话有没有投递通道」继承的一类（C-07）：普通 subagent
+        # 的工具表因此一行不变，团队成员才能向 Lead 与队友说话。
+        child_capabilities = (
+            frozenset({CAPABILITY_TEAM}) if parent.components.team is not None else frozenset()
+        )
         child_components = replace(
-            child_components, tool=parent.components.tool.filtered(frozenset())
+            child_components, tool=parent.components.tool.filtered(child_capabilities)
         )
         if preset is not None:
             # preset 决定工具面：从部署 preset 编译好的表里取，不导入父的局部工具限制。
