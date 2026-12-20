@@ -130,7 +130,7 @@ async def test_add_appends_without_prior_read(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_add_exact_duplicate_is_rejected(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
-    (tmp_path / "MEMORY.md").write_text("- 项目用 pnpm\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 项目用 pnpm\n", encoding="utf-8", newline="\n")
 
     outcome = await _call(
         tmp_path, env, {"action": "add", "scope": "project", "content": "- 项目用 pnpm\n"}
@@ -215,7 +215,7 @@ async def test_replace_with_empty_new_string_is_allowed(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_remove_deletes_the_unique_substring(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
-    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8", newline="\n")
 
     outcome = await _call(
         tmp_path,
@@ -230,7 +230,7 @@ async def test_remove_deletes_the_unique_substring(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_remove_whole_line_without_newline_leaves_no_blank(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
-    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8", newline="\n")
 
     outcome = await _call(
         tmp_path,
@@ -245,7 +245,7 @@ async def test_remove_whole_line_without_newline_leaves_no_blank(tmp_path: Path)
 @pytest.mark.asyncio
 async def test_remove_only_line_leaves_empty_file(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
-    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8", newline="\n")
 
     outcome = await _call(
         tmp_path,

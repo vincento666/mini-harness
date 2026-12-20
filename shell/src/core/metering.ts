@@ -319,6 +319,70 @@ export function latestRate(records: readonly EventRecord[]): RateView | null {
   return { output, reasoning, text, running: false, step_id: stepId };
 }
 
+export interface RateSummary {
+  /** 已定稿步的 output 之和 ÷ 各步生成秒数之和；不可算时为 null。 */
+  tokensPerSecond: number | null;
+  tokens: number;
+  seconds: number;
+  /** 参与计算的定稿步数。 */
+  steps: number;
+  /** 还有未定稿的步：速率可能随下一帧变大，界面据此决定显示「…」。 */
+  running: boolean;
+}
+
+function summarizeRates(states: Iterable<StepState>): RateSummary {
+  let tokens = 0;
+  let seconds = 0;
+  let steps = 0;
+  let running = false;
+  for (const entry of states) {
+    if (!entry.finalized) {
+      running = true;
+      continue;
+    }
+    if (entry.output <= 0) continue;
+    const span = secondsBetween(
+      entry.firstChunkTs ?? entry.requestTs,
+      entry.lastChunkTs ?? entry.responseTs,
+    );
+    if (span <= 0) continue;
+    tokens += entry.output;
+    seconds += span;
+    steps += 1;
+  }
+  return {
+    tokensPerSecond: tokens > 0 && seconds > 0 ? Math.round(tokens / seconds) : null,
+    tokens,
+    seconds,
+    steps,
+    running,
+  };
+}
+
+/**
+ * 整个会话的总平均输出速率：各定稿步 output 之和 ÷ 各步生成秒数之和。
+ * 与 `latestRate`（最近一步）是两个口径；工具等待与步间空隙不进分母，
+ * 否则长任务会把速率稀释成「看起来变慢」。
+ */
+export function sessionRate(records: readonly EventRecord[]): RateSummary {
+  return summarizeRates(walkSteps(records).values());
+}
+
+/** 按 seq 区间（一次交互）汇总速率：步按最后一个记录落在哪个区间归档。 */
+export function rateRanges(
+  records: readonly EventRecord[],
+  ranges: readonly { start: number; end: number }[],
+): RateSummary[] {
+  const buckets: StepState[][] = ranges.map(() => []);
+  for (const entry of walkSteps(records).values()) {
+    const index = ranges.findIndex(
+      (range) => entry.lastSeq >= range.start && entry.lastSeq <= range.end,
+    );
+    if (index >= 0) buckets[index].push(entry);
+  }
+  return buckets.map((states) => summarizeRates(states));
+}
+
 export interface TurnUsage {
   turn_id: string;
   /** 1-based，按 `turn/start` 出现顺序。 */
@@ -355,6 +419,58 @@ export function turnCount(records: readonly EventRecord[]): number {
 /** 四桶合计（token）：输入未缓存 + 缓存读 + 缓存写 + 输出。 */
 export function usageSum(usage: Usage): number {
   return usage.input_uncached + usage.cache_read + usage.cache_write + usage.output;
+}
+
+/** 动作行行尾的消耗文案：千位内原样、万位内带逗号、再大用 k / m。 */
+export function formatTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, "")}m tokens`;
+  if (tokens >= 10_000) return `${(tokens / 1000).toFixed(1).replace(/\.0$/, "")}k tokens`;
+  return `${tokens.toLocaleString("en-US")} tokens`;
+}
+
+export interface TurnUsageRange {
+  /** 轮起点（`turn/start` 的 seq）。 */
+  start: number;
+  /** 轮终点：下一轮 `turn/start` 之前，或最后一条记录。 */
+  end: number;
+  usage: TurnUsage;
+}
+
+/**
+ * 把每轮的 usage 挂到 seq 区间上，供「这条助手消息属于哪一轮」的查找；
+ * 没有 step 的空轮不产出区间（`turnUsage` 已过滤）。
+ */
+export function turnUsageRanges(records: readonly EventRecord[]): TurnUsageRange[] {
+  const turns = turnUsage(records);
+  const byId = new Map(turns.map((turn) => [turn.turn_id, turn]));
+  const ranges: TurnUsageRange[] = [];
+  let current: TurnUsage | null = null;
+  let start = 0;
+  let seen = 0;
+  for (const record of records) {
+    if (record.type !== "turn/start") continue;
+    if (current !== null) ranges.push({ start, end: record.seq - 1, usage: current });
+    seen += 1;
+    const raw = record.payload.turn_id;
+    const turnId = typeof raw === "string" && raw !== "" ? raw : `#${seen}`;
+    current = byId.get(turnId) ?? null;
+    start = record.seq;
+  }
+  if (current !== null) {
+    ranges.push({ start, end: records.at(-1)?.seq ?? start, usage: current });
+  }
+  return ranges;
+}
+
+/** 某条记录（如助手消息）落在哪一轮：用于行尾显示该轮 token 消耗。 */
+export function turnUsageAt(
+  ranges: readonly TurnUsageRange[],
+  seq: number,
+): TurnUsage | null {
+  for (const range of ranges) {
+    if (seq >= range.start && seq <= range.end) return range.usage;
+  }
+  return null;
 }
 
 /** 缓存命中率文案：cache_read / (input_uncached + cache_read + cache_write) × 100，四舍五入保留 1 位小数；分母 0 记 0.0%。 */
