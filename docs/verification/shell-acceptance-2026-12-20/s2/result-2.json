@@ -1,0 +1,53 @@
+{
+  "results": [
+    {
+      "id": "T1",
+      "desc": "门户首轮结束后出现「已完成，用时 …」静态标题",
+      "ok": true,
+      "detail": "title=\"已完成，用时 1 秒\""
+    },
+    {
+      "id": "T2",
+      "desc": "该标题静态不可点：无 turn-title-button",
+      "ok": true,
+      "detail": "static=1 buttons=0"
+    },
+    {
+      "id": "T3",
+      "desc": "首条消息距内容原点 10px",
+      "ok": true,
+      "detail": "firstGaps={\"firstInset\":10,\"pinnedGap\":10,\"scrollTop\":0}"
+    },
+    {
+      "id": "T4",
+      "desc": "新消息置顶的上间距等于首条消息上边距",
+      "ok": true,
+      "detail": "firstInset=10 pinnedGap=10 scrollTop=195"
+    },
+    {
+      "id": "T5",
+      "desc": "两轮均产生完成标题（静态）",
+      "ok": true,
+      "detail": "static=2"
+    },
+    {
+      "id": "T6",
+      "desc": "两轮回复都在会话流里",
+      "ok": true,
+      "detail": "first=true second=true"
+    }
+  ],
+  "evidence": {
+    "sessionId": "7de091d2abf2457a9076e72360cd8dde",
+    "firstGaps": {
+      "firstInset": 10,
+      "pinnedGap": 10,
+      "scrollTop": 0
+    },
+    "anchored": {
+      "firstInset": 10,
+      "pinnedGap": 10,
+      "scrollTop": 195
+    }
+  }
+}

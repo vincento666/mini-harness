@@ -1,0 +1,101 @@
+{
+  "results": [
+    {
+      "id": "A1",
+      "desc": "旧会话打开后页面无「会话已结束」",
+      "ok": true,
+      "detail": "body包含? false"
+    },
+    {
+      "id": "A2",
+      "desc": "composer 可用且发送按钮可见",
+      "ok": true,
+      "detail": "enabled=true sendVisible=true"
+    },
+    {
+      "id": "A3",
+      "desc": "输入框占位为可输入文案",
+      "ok": true,
+      "detail": "placeholder=输入消息，Enter 发送，Shift + Enter 换行，/ 唤起命令"
+    },
+    {
+      "id": "A4",
+      "desc": "旧会话历史消息已呈现",
+      "ok": true,
+      "detail": "rows=2"
+    },
+    {
+      "id": "A5",
+      "desc": "已结束态侧栏/会话头显示「可继续」（非终态措辞）",
+      "ok": true,
+      "detail": "itemBefore=\"可继续\\n过去的问题\\n刚刚\" headerEarly=\"空闲\""
+    },
+    {
+      "id": "A5b",
+      "desc": "自动恢复成功后状态按规格转「空闲」",
+      "ok": true,
+      "detail": "headerLate=\"空闲\" itemLate=\"空闲\\n过去的问题\""
+    },
+    {
+      "id": "A6",
+      "desc": "自动 resume 恰好一次、未走只读回放",
+      "ok": true,
+      "detail": "[\"POST /api/sessions/68f6fe0ad0c54052b70fff29a0d54d48/resume\",\"GET /api/sessions/68f6fe0ad0c54052b70fff29a0d54d48/events?snapshot=1\",\"GET /api/sessions/68f6fe0ad0c54052b70fff29a0d54d48/events\"]"
+    },
+    {
+      "id": "A7",
+      "desc": "续聊消息收到回复并进入会话流",
+      "ok": true,
+      "detail": "rows=4"
+    },
+    {
+      "id": "C1",
+      "desc": "子代理会话可打开并看到历史",
+      "ok": true,
+      "detail": "childVisible=true"
+    },
+    {
+      "id": "C2",
+      "desc": "子代理 depth>0 只读：输入禁用、占位为只读文案",
+      "ok": true,
+      "detail": "enabled=false placeholder=子代理会话（只读查看） sendVisible=false"
+    },
+    {
+      "id": "C3",
+      "desc": "子代理不发 resume / 活流",
+      "ok": true,
+      "detail": "[\"GET /api/sessions/abcdef0123456789abcdef0123456789/history/events?from=0\"]"
+    }
+  ],
+  "evidence": {
+    "A": {
+      "id": "68f6fe0ad0c54052b70fff29a0d54d48",
+      "itemBefore": "可继续\n过去的问题\n刚刚",
+      "headerEarly": "空闲",
+      "itemEarly": "空闲\n过去的问题",
+      "headerLate": "空闲",
+      "itemLate": "空闲\n过去的问题",
+      "calls": [
+        "POST /api/sessions/68f6fe0ad0c54052b70fff29a0d54d48/resume",
+        "GET /api/sessions/68f6fe0ad0c54052b70fff29a0d54d48/events?snapshot=1",
+        "GET /api/sessions/68f6fe0ad0c54052b70fff29a0d54d48/events",
+        "POST /api/sessions/68f6fe0ad0c54052b70fff29a0d54d48/messages"
+      ],
+      "rowsAfter": 4,
+      "replyOk": true
+    },
+    "C": {
+      "enabled": false,
+      "placeholder": "子代理会话（只读查看）",
+      "sendVisible": false,
+      "childCalls": [
+        "GET /api/sessions/abcdef0123456789abcdef0123456789/history/events?from=0"
+      ]
+    },
+    "BPrepared": {
+      "id": "dbbb0a4f360b4e4b94ca2cd424148959",
+      "apiKeyEnv": "ACC_MISSING_KEY",
+      "provider": "deepseek"
+    }
+  }
+}

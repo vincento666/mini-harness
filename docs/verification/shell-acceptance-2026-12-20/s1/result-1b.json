@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "id": "B1",
+      "desc": "provider 缺密钥时显示恢复横幅（含错误码与缺失变量）",
+      "ok": true,
+      "detail": "banner=\"INVALID_ARGUMENT: 环境变量 ACC_MISSING_KEY 未设置或为空：--provider deepseek 需要密钥\""
+    },
+    {
+      "id": "B2",
+      "desc": "缺密钥只锁恢复、不锁输入：输入可用且有发送按钮",
+      "ok": true,
+      "detail": "enabled=true sendVisible=true placeholder=输入消息，Enter 发送，Shift + Enter 换行，/ 唤起命令"
+    },
+    {
+      "id": "B3",
+      "desc": "缺密钥时不出现「会话已结束」/旧只读条",
+      "ok": true,
+      "detail": "containsEnded=false readonlyBadge=0"
+    },
+    {
+      "id": "B4",
+      "desc": "缺密钥的已结束会话侧栏/会话头显示「可继续」",
+      "ok": true,
+      "detail": "header=\"可继续\" item=\"可继续\\n失败前的问题\""
+    },
+    {
+      "id": "B5",
+      "desc": "resume 确实发生",
+      "ok": true,
+      "detail": "[\"POST /api/sessions/c6a731d7ac1b4fa4836c46020c80c5c1/resume\",\"GET /api/sessions/c6a731d7ac1b4fa4836c46020c80c5c1/history/events?from=0\"]"
+    }
+  ],
+  "evidence": {}
+}

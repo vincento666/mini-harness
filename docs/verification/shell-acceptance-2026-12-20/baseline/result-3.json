@@ -1,0 +1,117 @@
+{
+  "results": [
+    {
+      "id": "S1",
+      "desc": "门户选模型：芯片文案立即更新",
+      "ok": false,
+      "detail": "before=\"选择模型\" after=\"选择模型\""
+    },
+    {
+      "id": "S2",
+      "desc": "门户模型菜单勾选态：data-active / selected / check 可见",
+      "ok": false,
+      "detail": "active=false class=\"menu-item\" checkOpacity=0"
+    },
+    {
+      "id": "S3",
+      "desc": "门户选权限：芯片文案立即更新为「只读」",
+      "ok": false,
+      "detail": "label=\"—\""
+    },
+    {
+      "id": "S4",
+      "desc": "门户权限菜单勾选态：data-active / selected / check 可见",
+      "ok": false,
+      "detail": "active=false class=\"menu-item\" checkOpacity=0"
+    },
+    {
+      "id": "S5",
+      "desc": "门户选择只存在本地：未发会话内 /model 或 /permission",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "id": "S6",
+      "desc": "建会话 payload 带 provider_id 且不带端点四项",
+      "ok": false,
+      "detail": "{\"sandbox\":\"workspace-write\",\"approval\":\"ask\",\"provider\":\"openai\",\"model\":\"gpt-4o\",\"base_url\":\"https://api.example.com/v1\",\"api_key_env\":\"ACC_KEY\"}"
+    },
+    {
+      "id": "S7",
+      "desc": "建会话 payload 携带权限两轴（read-only / ask）",
+      "ok": false,
+      "detail": "{\"sandbox\":\"workspace-write\",\"approval\":\"ask\",\"provider\":\"openai\",\"model\":\"gpt-4o\",\"base_url\":\"https://api.example.com/v1\",\"api_key_env\":\"ACC_KEY\"}"
+    },
+    {
+      "id": "S8",
+      "desc": "门户选择过程无控制台错误",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "id": "S9",
+      "desc": "档案选择后芯片文案更新",
+      "ok": false,
+      "detail": "label=\"选择模型\""
+    },
+    {
+      "id": "S10",
+      "desc": "权限芯片更新为「工作区可写」",
+      "ok": false,
+      "detail": "label=\"—\""
+    },
+    {
+      "id": "S11",
+      "desc": "建会话 payload 带所选档案端点四项（provider/model/base_url/api_key_env）",
+      "ok": false,
+      "detail": "{\"sandbox\":\"workspace-write\",\"approval\":\"ask\",\"provider\":\"openai\",\"model\":\"gpt-4o\",\"base_url\":\"https://api.example.com/v1\",\"api_key_env\":\"ACC_KEY\"}"
+    },
+    {
+      "id": "S12",
+      "desc": "建会话 payload 携带权限两轴（workspace-write / ask）",
+      "ok": true,
+      "detail": "{\"sandbox\":\"workspace-write\",\"approval\":\"ask\",\"provider\":\"openai\",\"model\":\"gpt-4o\",\"base_url\":\"https://api.example.com/v1\",\"api_key_env\":\"ACC_KEY\"}"
+    },
+    {
+      "id": "S13",
+      "desc": "档案路径不带 provider_id",
+      "ok": true,
+      "detail": "{\"sandbox\":\"workspace-write\",\"approval\":\"ask\",\"provider\":\"openai\",\"model\":\"gpt-4o\",\"base_url\":\"https://api.example.com/v1\",\"api_key_env\":\"ACC_KEY\"}"
+    }
+  ],
+  "evidence": {
+    "providerId": "1329e4a8aec5",
+    "providerFlow": {
+      "modelLabelBefore": "选择模型",
+      "modelLabelAfter": "选择模型",
+      "modelActive": "false",
+      "modelCheckOpacity": "0",
+      "permissionLabel": "—",
+      "permissionActive": "false",
+      "selectionRequests": [],
+      "payload": {
+        "sandbox": "workspace-write",
+        "approval": "ask",
+        "provider": "openai",
+        "model": "gpt-4o",
+        "base_url": "https://api.example.com/v1",
+        "api_key_env": "ACC_KEY"
+      },
+      "consoleErrors": [
+        "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+      ]
+    },
+    "profileFlow": {
+      "profileLabel": "选择模型",
+      "standardLabel": "—",
+      "payload": {
+        "sandbox": "workspace-write",
+        "approval": "ask",
+        "provider": "openai",
+        "model": "gpt-4o",
+        "base_url": "https://api.example.com/v1",
+        "api_key_env": "ACC_KEY"
+      }
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "results": [
+    {
+      "id": "T1",
+      "desc": "门户首轮结束后出现「已完成，用时 …」静态标题",
+      "ok": false,
+      "detail": "title=\"\""
+    },
+    {
+      "id": "T2",
+      "desc": "该标题静态不可点：无 turn-title-button",
+      "ok": false,
+      "detail": "static=0 buttons=0"
+    },
+    {
+      "id": "T3",
+      "desc": "首条消息距内容原点 10px",
+      "ok": true,
+      "detail": "firstGaps={\"firstInset\":10,\"pinnedGap\":10,\"scrollTop\":0}"
+    },
+    {
+      "id": "T4",
+      "desc": "新消息置顶的上间距等于首条消息上边距",
+      "ok": false,
+      "detail": "firstInset=10 pinnedGap=0 scrollTop=175"
+    },
+    {
+      "id": "T5",
+      "desc": "两轮均产生完成标题（静态）",
+      "ok": false,
+      "detail": "static=0"
+    },
+    {
+      "id": "T6",
+      "desc": "两轮回复都在会话流里",
+      "ok": true,
+      "detail": "first=true second=true"
+    }
+  ],
+  "evidence": {
+    "sessionId": "e0b4b094aa684428a2d7860a57289b4f",
+    "titleError": "Error: timeout waiting for 首轮完成标题 (last=false)",
+    "firstGaps": {
+      "firstInset": 10,
+      "pinnedGap": 10,
+      "scrollTop": 0
+    },
+    "gapError": "Error: timeout waiting for 置顶间距 (last=false)",
+    "anchored": {
+      "firstInset": 10,
+      "pinnedGap": 0,
+      "scrollTop": 175
+    }
+  }
+}
