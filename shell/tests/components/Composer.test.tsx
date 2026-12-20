@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Composer from "../../src/components/Composer";
 import type { EventRecord } from "../../src/core/events";
 import { initialProjection } from "../../src/core/reduce";
+import type { ProviderView } from "../../src/runtime/types";
 import { useAppStore } from "../../src/stores/app";
 
 function event(seq: number, type: string, payload: Record<string, unknown>): EventRecord {
@@ -1089,5 +1090,51 @@ describe("模型菜单的推理等级", () => {
 
     expect(useAppStore.getState().settingsOpen).toBe(true);
     expect(screen.queryByTestId("model-menu")).toBeNull();
+  });
+
+  it("还没有会话时选强度写回默认 provider 记录：新建会话由宿主按记录注入该档", async () => {
+    const patches: string[] = [];
+    const record: ProviderView = {
+      id: "p1",
+      mode: "preset",
+      preset: "deepseek",
+      provider: "deepseek",
+      base_url: "https://api.deepseek.com",
+      model: "deepseek-chat",
+      proxy: "",
+      has_token: true,
+      default: true,
+      reasoning_effort: "high",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/models/efforts")) return Promise.resolve(json(catalog));
+        if (url.endsWith("/providers") && init?.method === "POST") {
+          patches.push(String(init.body ?? ""));
+          return Promise.resolve(
+            json({ provider: { ...record, reasoning_effort: "low" }, default_provider_id: "p1" }),
+          );
+        }
+        return Promise.resolve(json({ providers: [], default_provider_id: null }));
+      }),
+    );
+    useAppStore.setState({
+      phase: "ready",
+      sessions: [],
+      currentSessionId: null,
+      projection: initialProjection,
+      providers: [record],
+      settings: { ...useAppStore.getState().settings, default_provider_id: "p1" },
+    });
+
+    render(<Composer />);
+    fireEvent.click(await screen.findByTestId("model-select"));
+    fireEvent.click(await screen.findByTestId("model-effort"));
+    fireEvent.click(screen.getAllByTestId("model-effort-option")[1]!);
+
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(JSON.parse(patches[0]!)).toMatchObject({ id: "p1", reasoning_effort: "low" });
   });
 });

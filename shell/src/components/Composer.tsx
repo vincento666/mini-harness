@@ -230,6 +230,20 @@ export default function Composer() {
     setMenu(null);
     setEffortOpen(false);
     const result = await switchModel(body);
+    if (result === "no-session") {
+      // 还没有会话：强度只能随 provider 记录走（建会话时 `provider_id` 与
+      // `reasoning_effort` 互斥，宿主按记录注入），先把这次选择落到默认记录上。
+      const effort = body.reasoning_effort;
+      const target =
+        providerId ??
+        settings.default_provider_id ??
+        providers.find((item) => item.default)?.id ??
+        null;
+      if (typeof effort === "string" && effort !== "" && target !== null) {
+        await saveProviderEffort(target, effort);
+      }
+      return;
+    }
     if (result !== "ok" || providerId === null) return;
     const applied = useAppStore.getState().modelSwitch?.selection.reasoning_effort ?? "";
     if (applied !== "") await saveProviderEffort(providerId, applied);
