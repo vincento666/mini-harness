@@ -29,7 +29,7 @@ Phase 2 的并发上限（8 个成员）已经钉定（C-06），但刹车被排
 - 成本/金额上限（`[pricing]` 只用于事后估算，不做熔断依据）。
 - 逐成员独立预算（v1 只有根/团队级一条总账；成员是它的消费者）。
 - 把 `maxMembers` 抬到 8 以上、改 ADR-0036 的默认值。
-- 新增 durable 事件、改 `protocol`、改壳。
+- 新增 durable 事件、改 `protocol`、改壳的结构（布局、交互、状态词）——**只加两行显示映射**：`shell/src/core/groups.ts` 的 `STOP_LABEL` 与 `shell/src/core/notify.ts` 的 `STOP_REASON_TEXT` 各加一条，词是「团队预算超限」。不做这两行，未知词会回落成「已完成」，熔断轮在壳里被读成完成。
 - 自动重试、降级、换模型（不变量与 ADR-0065 都禁止）。
 
 ## 依赖与阻塞
@@ -45,7 +45,7 @@ Phase 2 的并发上限（8 个成员）已经钉定（C-06），但刹车被排
 
 本分支只写 `openspec/changes/agent-team-budget-and-limits/**` 与 `docs/verification/agent-team-budget-and-limits-uat.md`。
 
-apply 阶段的落地面（另立分支）：`src/mini_harness/loop/turn_loop.py`（词表与步末判定）、`src/mini_harness/loop/goal_driver.py`（`NO_CONTINUE_REASONS`）、`src/mini_harness/config/`（`[team.budget]` 校验）、`src/mini_harness/tools/subagent.py`（父结果映射）、`tests/test_team_budget.py`。
+apply 阶段的落地面（另立分支）：`src/mini_harness/loop/turn_loop.py`（词表与步末判定）、`src/mini_harness/loop/goal_driver.py`（`NO_CONTINUE_REASONS`）、`src/mini_harness/config/`（`[team.budget]` 校验）、`src/mini_harness/tools/subagent.py`（父结果映射）、`shell/src/core/groups.ts` 与 `shell/src/core/notify.ts`（各一行显示映射）、`tests/test_team_budget.py`、`shell/tests/groups.test.ts`、`shell/tests/core/notify.test.ts`。
 
 ## 可执行验收
 
@@ -57,6 +57,7 @@ apply 阶段的落地面（另立分支）：`src/mini_harness/loop/turn_loop.py
 | A4 | 步数超限：沿用 `max_steps`，但收尾词仍是 `TEAM_BUDGET_EXCEEDED`（不是 `MAX_STEPS`）——仅在团队预算开启时 | 同上 `-k steps` |
 | A5 | 不被读成完成：被熔断的子会话，父 `tool/result.outcome` ≠ `OK`，`meta.subagent.stop_reason == "TEAM_BUDGET_EXCEEDED"` | 同上 `-k parent_result` |
 | A6 | 不串轴：熔断不改沙箱/审批/工具表；不写 `error/fence`、不写 `error/context`；`protocol=1`、事件词表只多一个 `stop_reason` 取值 | `uv run pytest tests/test_event_vocabulary.py tests/test_turn_loop.py` |
+| A7 | 壳投影为失败态：熔断轮的轮组收尾标签与通知文案都不是「已完成」 | `pnpm -C shell vitest run tests/groups.test.ts tests/core/notify.test.ts` |
 
 ## 回滚
 

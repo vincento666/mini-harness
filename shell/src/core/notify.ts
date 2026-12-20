@@ -40,6 +40,7 @@ const STOP_REASON_TEXT: Record<string, string> = {
   ABORTED: "本轮已停止：已取消",
   FENCE_DENIED: "本轮已停止：被围栏拒绝",
   CONTEXT_WINDOW_EXCEEDED: "本轮已停止：上下文超出窗口",
+  TEAM_BUDGET_EXCEEDED: "本轮已停止：团队预算超限",
 };
 
 function firstLine(text: string): string {

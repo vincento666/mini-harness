@@ -79,5 +79,7 @@ uv run --frozen minihns run -p "说一句你好" --provider openrouter --max-ste
 
 - R1、R2、R3 **已跑**，证据如上（会话 id 与字段原文）。
 - R3 见上（`MODEL_COMPLETED` / 退出码 0）。其余端到端场次（U1–U5）见 `docs/verification/agent-team-budget-and-limits-uat.md`（UAT 交独立代理执行与判决）。
-- **壳显示**未验：`shell/src/core/groups.ts` 的 `STOP_LABEL` 与 `shell/src/core/notify.ts` 的 `STOP_REASON_TEXT`
-  没有这个新词，未知词回落成「已完成」。壳不在 C-08 白名单内（proposal 明写「不改壳」），需人裁是否另立小 change。
+- **壳显示**（原缺口，2026-12-21 补）：`shell/src/core/groups.ts` 的 `STOP_LABEL` 与 `shell/src/core/notify.ts`
+  的 `STOP_REASON_TEXT` 各加一条「团队预算超限」；判据 `shell/tests/groups.test.ts::熔断轮显示失败态，不是已完成`
+  与 `notify.test.ts` 文案表该行。红证：删掉 `STOP_LABEL` 那一行后该判据变红（`1 failed | 24 passed`），加回即绿。
+  `npm run typecheck`（tsc）exit 0；`npx vitest run` 84 文件 / 688 条全绿。**壳侧不做真实端点**：它读的是同一条日志，判据在 reducer 层。

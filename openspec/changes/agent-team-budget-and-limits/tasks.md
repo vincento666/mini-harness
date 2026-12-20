@@ -28,6 +28,7 @@
 - [x] 3.2 普通 subagent 零回归 —— 既有 `tests/test_subagent.py` 全绿，一行未改
 - [x] 3.3 冻结面 —— `protocol` 仍 `1`、读面九键未动、无新端点、无新事件类型（`::test_a_budget_cut_does_not_touch_the_other_axes` 的事件类型集 + `tests/test_event_vocabulary.py` 全绿）；成员数上限仍是 8（`::test_the_member_cap_is_still_eight_even_with_a_budget`）
 - [x] 3.4 运行级收尾（proposal 没编号，属 2.3 之后发现的落地面）—— 判据 `::test_the_host_ends_the_whole_run_with_the_budget_word`（`status == ended`、`session/end` 同词、再投消息是 404 语义）；`::test_the_cli_maps_the_budget_word_to_its_own_exit_code`（退出码 6，不复用 3/4）；`::test_a_real_run_process_exits_6_and_writes_the_word` 与 `::test_a_real_chat_process_ends_the_session_on_the_budget_word`（真子进程）
+- [x] 3.5 壳投影为失败态（A7，原 proposal 写「不改壳」，按 apply 期修正为只加两行映射）—— `shell/src/core/groups.ts` 的 `STOP_LABEL` 与 `shell/src/core/notify.ts` 的 `STOP_REASON_TEXT` 各加一条；判据 `shell/tests/groups.test.ts::熔断轮显示失败态，不是已完成` 与 `shell/tests/core/notify.test.ts` 文案表的该行；`tsc` + 壳 `vitest` 全绿
 
 ## 4. 收尾
 

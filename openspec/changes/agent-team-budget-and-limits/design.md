@@ -62,6 +62,7 @@ StopReason = Literal[
 - **父结果**：子会话被熔断时，父 `tool/result.outcome` MUST NOT 是 `OK`；`meta.subagent.status` MUST 取自既有 `SubagentStatus`（`components.py:219-227`）的失败值，MUST NOT 新增枚举值（避免第二套词表）。具体取哪个失败值见 F2。
 - **可审计**：超限是「到某步为止」的事实——`usage` 记录与 `step/end` 的步数足以复算当时读数；本 change MUST NOT 新增预算计数事件。
 - **不自动续轮、不自动重试**：熔断后不换模型、不降级、不重跑。
+- **壳只加两行映射**（apply 期修正，原写「不改壳」）：壳对未知 `stop_reason` 回落成「已完成」（`shell/src/core/groups.ts:199`、`shell/src/core/notify.ts:118`），不补映射就等于把熔断轮显示成完成。所以 `STOP_LABEL` 与 `STOP_REASON_TEXT` 各加一条，词是「团队预算超限」；布局、交互、状态词结构一概不动——这也让 C-08 成为本 change 唯一触碰 `shell/src` 的改动面（两行 + 两条判据）。
 
 ## 5. seam 与测试策略（先坏后好，一次一片）
 
@@ -73,6 +74,7 @@ StopReason = Literal[
 | S4 | ⑦ 委派 | 父结果：`outcome != "OK"`、`meta.subagent.stop_reason == "TEAM_BUDGET_EXCEEDED"`、`status` 在既有 `SubagentStatus` 内 | 同上 |
 | S5 | ② 工具管线 / ⑥ 冻结面 | 不串轴：无 `error/fence`、无 `error/context`；`protocol=1`；事件词表只多一个 `stop_reason` 取值（无新事件类型） | `tests/test_event_vocabulary.py` |
 | S6 | ① 回合循环 | 关闭时零回归：缺省配置下所有既有判据不改、全绿；`replay` 逐点相等 | 四道门禁 |
+| S7 | 壳（`shell/src/core`） | 熔断轮显示失败态：`endLabelOf` 给出「团队预算超限」（不是「已完成」），通知文案同理 | `shell/tests/groups.test.ts`、`shell/tests/core/notify.test.ts` |
 
 **坏法清单（变异种子）**：① 只在 `turn/end` 写词、`step/end` 仍写 `MODEL_COMPLETED` → S1 红；② 熔断后仍起下一步 → S1 红；③ 不把词加进 `NO_CONTINUE_REASONS` → S2 红；④ 父结果仍落 `status="ok"` → S4 红；⑤ 熔断走 `FENCE_DENIED` 分支 → S5 红；⑥ 预算检查在关闭时也执行（用 0 当上限）→ S6 红；⑦ 墙钟用 `ts` 差 → S2 在回放/慢时钟场景红。
 

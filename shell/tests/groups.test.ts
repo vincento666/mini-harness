@@ -182,6 +182,12 @@ describe("endLabelOf 收口状态", () => {
     expect(endLabelOf(group({ stopReason: "CONTEXT_WINDOW_EXCEEDED" }))).toBe("上下文超限");
   });
 
+  it("熔断轮显示失败态，不是已完成", () => {
+    const label = endLabelOf(group({ stopReason: "TEAM_BUDGET_EXCEEDED" }));
+    expect(label).toBe("团队预算超限");
+    expect(label).not.toBe("已完成");
+  });
+
   it("沙箱拦截优先于 stop_reason", () => {
     expect(endLabelOf(group({ stopReason: "FENCE_DENIED", blocked: true }))).toBe("被沙箱拦截");
   });
