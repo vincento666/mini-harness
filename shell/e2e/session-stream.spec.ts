@@ -137,10 +137,11 @@ test("活会话两段式：snapshot 基线被无游标全量回放替换且刷�
   await expect(page.getByTestId("message-row")).toHaveCount(2);
   await expect(page.getByTestId("message-row").first()).toHaveAttribute("data-role", "user");
   await expect(page.getByTestId("message-row").nth(1)).toContainText("mock 回答");
-  // 这一轮只有正文、没有工具语义：不画轮标题，画布上只有两条消息行。
+  // 这一轮只有正文、没有过程行：标题是静态完成行，画布上仍只有两条消息行。
   await expandTurns(page);
-  await expect(page.getByTestId("turn-group")).toHaveCount(0);
-  await expect(page.getByTestId("turn-block")).toHaveCount(0);
+  await expect(page.getByTestId("turn-group")).toHaveCount(1);
+  await expect(page.getByTestId("turn-block")).toHaveCount(1);
+  await expect(page.locator('[data-testid="turn-group"][data-static="true"]')).toHaveCount(1);
 
   // 直播连接无游标、首连不带 Last-Event-ID。
   expect(liveRequests).toHaveLength(1);
@@ -159,14 +160,15 @@ test("活会话两段式：snapshot 基线被无游标全量回放替换且刷�
         ),
       );
   const before = await rowKeys();
-  expect(before.length).toBe(2);
+  // 两条消息 + 一行静态完成标题。
+  expect(before.length).toBe(3);
 
   await page.reload();
   await page.getByTestId(`session-item-${sessionId}`).click();
   await expect(page.getByTestId("canvas-baseline")).toHaveCount(0);
   await expect(page.getByTestId("message-row")).toHaveCount(2);
-  // 过程折叠状态只存客户端，刷新后回到默认折叠。
-  await expect(page.getByTestId("turn-group")).toHaveCount(0);
+  // 过程折叠状态只存客户端，刷新后回到默认折叠；静态标题仍在。
+  await expect(page.getByTestId("turn-group")).toHaveCount(1);
   await expandTurns(page);
   // 行集合不重不漏。
   await expect.poll(rowKeys).toEqual(before);

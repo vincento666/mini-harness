@@ -260,8 +260,9 @@ test("执行中连续滚动与点击仍响应（issue #9）", async ({ page, req
   console.log("issue-9 metrics", JSON.stringify(stats));
 
   await expect(running).toHaveAttribute("data-running", "false", { timeout: 10_000 });
-  // 十轮历史都是纯正文、不画过程行；只有最后这轮带工具，留一个轮标题。
-  await expect(page.getByTestId("turn-group")).toHaveCount(1);
+  // 十轮历史都是纯正文、只留静态完成标题；最后这轮带工具，留一个可折叠标题。
+  await expect(page.getByTestId("turn-group")).toHaveCount(11);
+  await expect(page.locator('[data-testid="turn-group"][data-static="true"]')).toHaveCount(10);
   // 长流式期间连接不得被判成慢消费者而断开。
   await expect(page.getByTestId("stream-end")).toHaveCount(0);
 

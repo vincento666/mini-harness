@@ -199,6 +199,72 @@ test("新消息停在视口顶部、流式不抢滚动，用户上翻仍能回�
   expect(afterScroll.followers).toBeGreaterThan(0);
 });
 
+test("新消息置顶时上边距与首条消息对齐", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const sessionId = await seed(request, "e2e/fixtures/two-turns.json");
+  await page.goto("/");
+  await revealAll(page);
+  await page.getByTestId(`session-item-${sessionId}`).click();
+  const input = page.getByTestId("composer-input");
+  await expect(input).toBeEnabled();
+  await input.fill("第一句");
+  await input.press("Enter");
+  await expect(page.getByTestId("message-row").filter({ hasText: "第一答" })).toHaveCount(1, {
+    timeout: 20_000,
+  });
+  // 等第一轮真正收尾：状态与标题渲染无关，间距判据不依赖另一处修复。
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get("/api/sessions", { headers: HEADERS });
+        const body = (await response.json()) as {
+          sessions: Array<{ session_id: string; status: string }>;
+        };
+        return body.sessions.find((item) => item.session_id === sessionId)?.status ?? "missing";
+      },
+      { timeout: 20_000 },
+    )
+    .toBe("idle");
+
+  /** 首条消息距内容原点的间距，与最后一条用户消息距视口上缘的间距。 */
+  const gaps = () =>
+    page.getByTestId("canvas-scroll").evaluate((element) => {
+      const containerTop = element.getBoundingClientRect().top;
+      const messages = element.querySelector<HTMLElement>(".messages");
+      const users = element.querySelectorAll<HTMLElement>(
+        '[data-testid="message-row"][data-role="user"]',
+      );
+      const last = users[users.length - 1];
+      return {
+        firstInset:
+          messages === null
+            ? Number.NaN
+            : Math.round(messages.getBoundingClientRect().top - containerTop + element.scrollTop),
+        pinnedGap:
+          last === undefined
+            ? Number.NaN
+            : Math.round(last.getBoundingClientRect().top - containerTop),
+      };
+    });
+
+  await input.fill("第二句");
+  await input.press("Enter");
+  await expect
+    .poll(
+      async () => {
+        const value = await gaps();
+        return Math.abs(value.pinnedGap - value.firstInset);
+      },
+      { timeout: 10_000 },
+    )
+    .toBeLessThanOrEqual(1);
+
+  // 钉值：首条消息距内容原点 10px（`.canvas-badges` 上内距），置顶消息保持同一间距。
+  const anchored = await gaps();
+  expect(anchored.firstInset).toBe(10);
+  expect(anchored.pinnedGap).toBe(anchored.firstInset);
+});
+
 test("画布不再挂按轮统计/速率，底部只留整段会话均值", async ({ page }) => {
   test.setTimeout(60_000);
   ensureDir(OUT);
@@ -216,10 +282,11 @@ test("画布不再挂按轮统计/速率，底部只留整段会话均值", asyn
   await revealAll(page);
   await page.getByTestId(`session-item-${RATE_SESSION}`).click();
 
-  // 两轮都是纯正文：不画过程折叠行，两条用户消息直接摊在画布上。
+  // 两轮都是纯正文：不画可折叠的过程行，但每轮仍留一行静态「已完成」标题。
   await expect(page.getByTestId("message-row")).toHaveCount(2, { timeout: 20_000 });
-  await expect(page.getByTestId("turn-group")).toHaveCount(0);
-  await expect(page.getByTestId("turn-block")).toHaveCount(0);
+  await expect(page.getByTestId("turn-group")).toHaveCount(2);
+  await expect(page.getByTestId("turn-block")).toHaveCount(2);
+  await expect(page.locator('[data-testid="turn-group"][data-static="true"]')).toHaveCount(2);
 
   // 已删除的交互总标题一族节点全部不在（速率、用时、统计都不再画在轮上）。
   for (const id of [
@@ -234,10 +301,10 @@ test("画布不再挂按轮统计/速率，底部只留整段会话均值", asyn
   ]) {
     await expect(page.getByTestId(id)).toHaveCount(0);
   }
-  // 推送面只剩底部那一条会话均值：画布上没有按轮速率，也没有「用时」字样。
+  // 推送面只剩底部那一条会话均值：画布上没有按轮速率；「用时」只进轮标题。
   await expect(page.getByTestId("usage-tpot")).toHaveText("TPOT 3 tok/s");
   await expect(page.getByText(/token\/s/)).toHaveCount(0);
-  await expect(page.getByText(/用时/)).toHaveCount(0);
+  await expect(page.getByText(/用时/)).toHaveCount(2);
 
   for (const width of [1440, 720]) {
     await page.setViewportSize({ width, height: 900 });

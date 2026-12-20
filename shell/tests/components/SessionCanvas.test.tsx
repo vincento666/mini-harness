@@ -291,7 +291,7 @@ describe("SessionCanvas", () => {
     expect(screen.queryByTestId("interaction-title")).toBeNull();
   });
 
-  it("纯正文轮不产生折叠行：三个轮只剩三条正文", () => {
+  it("纯正文轮不折叠正文，但每轮都留一行静态完成标题", () => {
     const records: EventRecord[] = [];
     let seq = 0;
     for (const turn of [1, 2, 3]) {
@@ -304,8 +304,14 @@ describe("SessionCanvas", () => {
     }
     mount(records);
 
-    // 正文直接摊开，没有工具语义就不画折叠行。
-    expect(screen.queryAllByTestId("turn-group")).toHaveLength(0);
+    // 正文直接摊开；没有工具语义就不画可折叠行，但收尾标题仍要在。
+    const heads = screen.getAllByTestId("turn-group");
+    expect(heads).toHaveLength(3);
+    for (const head of heads) {
+      expect(head).toHaveAttribute("data-static", "true");
+      expect(head.querySelectorAll("button")).toHaveLength(0);
+      expect(head.textContent).toMatch(/^已完成/);
+    }
     expect(screen.getAllByTestId("message-row").filter((row) => row.getAttribute("data-role") === "assistant")).toHaveLength(3);
     expect(screen.queryByTestId("task-summary")).toBeNull();
   });

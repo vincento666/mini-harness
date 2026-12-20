@@ -145,10 +145,18 @@ describe("TurnGroup 标题行", () => {
     expect(screen.getByTestId("turn-rate")).toHaveTextContent("回合均值 24 token/s");
   });
 
-  it("没有工具语义的收尾轮不画折叠行，正文直接留在画布上", () => {
+  it("没有工具语义的收尾轮仍留一行静态完成标题：不可点、无箭头、无展开体", () => {
     render(<Harness view={group({ running: false, endedAt: "2026-12-10T00:00:01Z" })} phase={null} nowMs={0} />);
-    expect(screen.queryByTestId("turn-block")).toBeNull();
-    expect(screen.queryByTestId("turn-group")).toBeNull();
+    const head = screen.getByTestId("turn-group");
+    expect(screen.getByTestId("turn-group-title").textContent).toBe("已完成，用时 1 秒");
+    expect(head).toHaveAttribute("data-static", "true");
+    expect(head).toHaveClass("is-terminal");
+    // 没有可折叠的过程：不造按钮、箭头、统计或空展开体。
+    expect(head.querySelectorAll("button")).toHaveLength(0);
+    expect(head.querySelector(".turn-chev")).toBeNull();
+    expect(screen.queryByTestId("turn-title-button")).toBeNull();
+    expect(screen.queryByTestId("turn-stats")).toBeNull();
+    expect(screen.queryByRole("region")).toBeNull();
   });
 
   it("运行中标题写事件语义，等待类相位写等待，行尾不重复", () => {

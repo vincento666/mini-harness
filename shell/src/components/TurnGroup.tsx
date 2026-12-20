@@ -84,11 +84,13 @@ export default function TurnGroup({
   const phaseMs = usePhaseClock(phaseKey, nowMs);
   const hint =
     running && phase?.phase === "awaiting" && phaseMs !== null ? waitHint(phaseMs) : null;
-  // 没有工具、也没有运行/拦截语义的轮不画折叠行：正文直接摊在画布上；已停止必须留标题。
-  const show =
-    stopped ||
+  // 有思考/工具/拦截语义的轮才画可点的折叠行；没有过程行的轮不折叠正文。
+  const collapsible =
+    !stopped &&
     (hasProcess ?? (running || view.blocked === true || dominantCategory(view.counts) !== null));
-  if (!show) return null;
+  // 运行中还没有过程行时不画标题（正文自己会长出来）；收尾后恒留标题，否则门户首条
+  // 消息这类只回正文的轮结束后读不到「已完成，用时 …」，看不出这一轮已经结束。
+  if (running && !collapsible) return null;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || !open) return;
@@ -115,6 +117,26 @@ export default function TurnGroup({
         >
           <span data-testid="turn-group-title" className="turn-title">
             已停止
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  // 无过程行的收尾轮：标题可读但不可折叠，不造空展开体与假箭头。
+  if (!collapsible) {
+    return (
+      <div data-testid="turn-block" data-turn={view.turn} data-state="done" className="turn">
+        <div
+          data-testid="turn-group"
+          data-turn={view.turn}
+          data-running="false"
+          data-open="false"
+          data-static="true"
+          className="turn-head is-terminal"
+        >
+          <span data-testid="turn-group-title" className="turn-title">
+            {title}
           </span>
         </div>
       </div>

@@ -81,6 +81,13 @@ test("门户回车：建会话、首条消息上屏、侧栏出现条目并换�
     .filter({ hasText: "请帮我修复登录崩溃" });
   await expect(firstMessage).toHaveCount(1);
 
+  // 门户首轮只回正文（没有思考/工具）也要有回合收尾标题；没有过程可折，标题是静态行。
+  await expect(page.getByTestId("turn-group-title")).toHaveText(/^已完成，用时 /, {
+    timeout: 20_000,
+  });
+  await expect(page.getByTestId("turn-group")).toHaveAttribute("data-static", "true");
+  await expect(page.getByTestId("turn-title-button")).toHaveCount(0);
+
   // 标题来自模型总结（不是首条消息截断），侧栏条目跟着换。
   await expect(item).toContainText(MODEL_REPLY, { timeout: 15_000 });
   await expect(item).not.toContainText("请帮我修复登录崩溃");

@@ -173,7 +173,7 @@ test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线
 
   await open(page, sessionId);
 
-  const turn = page.getByTestId("turn-group").last();
+  const turn = page.locator('[data-testid="turn-group"]:not([data-static="true"])').last();
   await expect(turn).toHaveAttribute("data-running", "false");
   // 最终总结是画布同级正文。
   await expect(
@@ -182,8 +182,9 @@ test("goal 续轮：一次交互两个 kernel turn，目标轮用单独分隔线
   // goal 注入的 user/message 不是用户发言：不出气泡，只有目标轮分隔线。
   await expect(page.locator('[data-testid="message-row"][data-role="user"]')).toHaveCount(1);
 
-  // 只有带工具的那一轮画折叠行，纯正文轮不画；轮标题不挂统计。
-  await expect(page.getByTestId("turn-group")).toHaveCount(1);
+  // 带工具的那一轮画可折叠行，纯正文轮只留静态完成标题；轮标题不挂统计。
+  await expect(page.getByTestId("turn-group")).toHaveCount(2);
+  await expect(page.locator('[data-testid="turn-group"][data-static="true"]')).toHaveCount(1);
   await expect(page.getByTestId("interaction-metric-turns")).toHaveCount(0);
   await expect(page.getByTestId("interaction-metrics")).toHaveCount(0);
   await expandTurns(page);

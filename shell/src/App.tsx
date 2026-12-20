@@ -252,14 +252,21 @@ export default function App() {
     );
     const target = rows[rows.length - 1];
     if (target === undefined) return;
-    const top =
-      target.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+    const containerTop = element.getBoundingClientRect().top;
+    const top = target.getBoundingClientRect().top - containerTop + element.scrollTop;
+    // 置顶时保留会话第一条消息的上边距：钉在内容原点会让新消息贴着标题条，
+    // 与首条消息的位置不一致。首条消息之前的内容（徽标行等）高度由实测给出。
+    const messages = element.querySelector<HTMLElement>(".messages");
+    const inset =
+      messages === null
+        ? 0
+        : messages.getBoundingClientRect().top - containerTop + element.scrollTop;
     const tail = tailRef.current;
     const tailHeight = tail?.offsetHeight ?? 0;
     const content = element.scrollHeight - tailHeight;
-    const needed = Math.max(0, Math.ceil(top + element.clientHeight - content));
+    const goal = Math.max(0, Math.round(top - inset));
+    const needed = Math.max(0, Math.ceil(goal + element.clientHeight - content));
     if (tail !== null && Math.abs(needed - tailHeight) > 0.5) tail.style.height = `${needed}px`;
-    const goal = Math.max(0, Math.round(top));
     anchorTop.current = goal;
     if (Math.abs(element.scrollTop - goal) > 1) {
       element.scrollTop = goal;

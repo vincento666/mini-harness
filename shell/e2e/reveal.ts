@@ -15,42 +15,44 @@ export async function revealAll(page: Page): Promise<void> {
 
 /**
  * 轮标题默认折叠（运行中的轮只留一行预览），过程行不在 DOM。要看过程行的用例先调它：
- * 把所有折叠的轮标题点开（唯一可点区域是标题文字按钮）。没有工具语义的轮不画折叠行，
- * 调用是空操作。
+ * 把所有折叠的轮标题点开（唯一可点区域是标题文字按钮）。没有过程行的收尾轮是静态标题，
+ * 没有按钮，自然跳过。
  */
 export async function expandTurns(page: Page): Promise<void> {
   // 先等回放追平基线：snapshot 骨架上没有轮次结构。
   await expect(page.getByTestId("canvas-baseline")).toHaveCount(0);
-  const buttons = page.getByTestId("turn-group");
+  const groups = page.getByTestId("turn-group");
   // 再等画布真的长出内容（消息或轮结构），否则会把「还没回放」当成「没有轮」。
   await expect
     .poll(
       async () =>
-        (await buttons.count()) + (await page.getByTestId("message-row").count()),
+        (await groups.count()) + (await page.getByTestId("message-row").count()),
       { timeout: 15_000 },
     )
     .toBeGreaterThan(0);
-  if ((await buttons.count()) === 0) return;
-  await expect(buttons.first()).toBeVisible({ timeout: 15_000 });
+  if ((await groups.count()) === 0) return;
+  await expect(groups.first()).toBeVisible({ timeout: 15_000 });
   // 运行中的轮会随预览行重渲染：按「状态签名」收敛，签名稳定且都已展开才收手，
-  // 免得在按钮尚未落位时点空。
+  // 免得在按钮尚未落位时点空。静态标题没有按钮，签名里记为 `static`。
   const signature = () =>
-    buttons.evaluateAll((nodes) =>
-      nodes.map(
-        (node) => `${node.getAttribute("data-running")}:${node.getAttribute("data-open")}`,
-      ),
+    groups.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const button = node.querySelector<HTMLElement>('[data-testid="turn-title-button"]');
+        const expanded = button === null ? "static" : button.getAttribute("aria-expanded");
+        return `${node.getAttribute("data-running")}:${expanded}`;
+      }),
     );
-  const toggles = page.getByTestId("turn-title-button");
   let previous = "";
   for (let round = 0; round < 12; round += 1) {
     const states = await signature();
     const current = states.join("|");
-    const collapsed = states.filter((value) => value.endsWith(":false"));
-    if (current === previous && collapsed.length === 0) return;
+    const collapsed = states.filter((value) => value.endsWith(":false")).length;
+    if (current === previous && collapsed === 0) return;
     previous = current;
-    for (let index = 0; index < states.length; index += 1) {
-      if (!states[index].endsWith(":false")) continue;
-      await toggles.nth(index).click();
+    const pending = page.locator('[data-testid="turn-title-button"][aria-expanded="false"]');
+    // 倒序点：每点开一个，它就从待点集合里消失，前面的索引不受影响。
+    for (let index = (await pending.count()) - 1; index >= 0; index -= 1) {
+      await pending.nth(index).click();
     }
     await page.waitForTimeout(200);
   }
