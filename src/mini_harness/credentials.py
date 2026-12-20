@@ -303,3 +303,25 @@ class Credentials:
                 with contextlib.suppress(OSError):
                     lock.unlink()
             return
+
+
+def secret_env_names(environ: Mapping[str, str]) -> frozenset[str]:
+    """已知可能装着密钥的变量名：预设的默认名 + 受管文件里的键。
+
+    受管文件坏了只丢这一份键名单，不影响清洗——预设名照样剔除。
+    """
+    # 惰性 import：本模块被 `tools.command_runner` 依赖，而 `loop.settings` 会顺着
+    # `loop.__init__` 拉起 turn_loop → components → tools，模块级 import 会成环。
+    from mini_harness.loop.settings import PROVIDER_PRESETS
+
+    names = {preset.api_key_env for preset in PROVIDER_PRESETS.values() if preset.api_key_env}
+    loaded = Credentials(environ=environ)._load()
+    if not isinstance(loaded, CredentialFailure):
+        names |= set(loaded.refs)
+    return frozenset(names)
+
+
+def sanitized_environ(environ: Mapping[str, str]) -> dict[str, str]:
+    """bash 子进程的环境：去掉已知的密钥名，其余原样传下去（不是换掉整个环境）。"""
+    secret_names = secret_env_names(environ)
+    return {name: value for name, value in environ.items() if name not in secret_names}

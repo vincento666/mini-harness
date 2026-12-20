@@ -184,6 +184,16 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--api-key-file",
+        default=None,
+        metavar="PATH",
+        help=(
+            "dotenv 格式的密钥文件（NAME=VALUE、# 注释、可选 export）。"
+            "优先级最低：继承环境 > $MINIHNS_HOME/.credentials.yaml > 这个文件。"
+            "不给时读 $MINIHNS_HOME/.env；显式给出的路径不存在或格式坏是错误。"
+        ),
+    )
+    parser.add_argument(
         "--proxy",
         default=None,
         help=(

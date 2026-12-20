@@ -1,4 +1,4 @@
-"""seam ⑤：受管凭据的读路径与写路径——三层解析、YAML 子集、dotenv、权限、原子写与锁。
+"""seam ⑤：受管凭据的读路径与写路径，以及它接进 `build_provider` 与 bash 后的边界。
 
 判据钉值不钉形状：三层各给一个不同的值，看解析到的是哪一个；失败只看错误码、行号与
 「detail 里没有密钥」，不看文案。
@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -18,7 +19,9 @@ from mini_harness.credentials import (
     MANAGED_FILENAME,
     CredentialFailure,
     Credentials,
+    sanitized_environ,
 )
+from mini_harness.session.assembly import ProviderBuildFailure, build_provider
 
 _KEY = "DEEPSEEK_API_KEY"
 _ENV = "sk-env-1111"
@@ -180,3 +183,93 @@ def test_dotenv_syntax_and_explicit_file(tmp_path: Path) -> None:
     broken.write_text("不是键值\n", encoding="utf-8")
     malformed = _creds(home, api_key_file=str(broken)).resolve(_KEY)
     assert isinstance(malformed, CredentialFailure) and malformed.code == CREDENTIALS_UNAVAILABLE
+
+
+def _build(home: Path) -> object:
+    return build_provider(
+        "openai",
+        base_url="https://example.invalid/v1",
+        model="m",
+        api_key_env=_KEY,
+        proxy=None,
+        reasoning_effort="off",
+        fixture=None,
+        environ={"MINIHNS_HOME": str(home)},
+    )
+
+
+def test_build_provider_resolves_every_call_and_keeps_built_instances(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(DEEPSEEK_API_KEY=_MANAGED))
+
+    first = _build(home)
+    assert not isinstance(first, ProviderBuildFailure)
+    provider, _ = first
+    _seed(home, _refs(DEEPSEEK_API_KEY="sk-rotated-4444"))
+
+    second = _build(home)
+
+    assert not isinstance(second, ProviderBuildFailure)
+    assert provider._api_key == _MANAGED  # 已建实例不中途换 key（F4）
+    assert second[0]._api_key == "sk-rotated-4444"
+
+
+def test_missing_key_names_the_three_sources(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+
+    result = _build(home)
+
+    assert isinstance(result, ProviderBuildFailure)
+    assert result.code == "INVALID_ARGUMENT"
+    assert _KEY in result.detail
+    assert str(home / MANAGED_FILENAME) in result.detail
+    assert str(home / ".env") in result.detail
+
+
+def test_sanitized_environ_drops_known_key_names(tmp_path: Path) -> None:
+    home = _home(tmp_path)
+    _seed(home, _refs(MINIHNS_PROVIDER_CUSTOM_API_KEY="sk-custom"))
+    environ = {
+        "MINIHNS_HOME": str(home),
+        "DEEPSEEK_API_KEY": _MANAGED,
+        "MINIHNS_PROVIDER_CUSTOM_API_KEY": "sk-custom",
+        "PATH": "/usr/bin",
+    }
+
+    sanitized = sanitized_environ(environ)
+
+    assert "DEEPSEEK_API_KEY" not in sanitized
+    assert "MINIHNS_PROVIDER_CUSTOM_API_KEY" not in sanitized
+    assert sanitized["PATH"] == "/usr/bin"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows 的 shell 引号方言不同，另有一层判定")
+async def test_bash_child_does_not_inherit_known_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mini_harness.tools.command_runner import PosixCommandRunner
+
+    home = _home(tmp_path)
+    _seed(home, _refs(MINIHNS_PROVIDER_CUSTOM_API_KEY="sk-custom"))
+    monkeypatch.setenv("MINIHNS_HOME", str(home))
+    monkeypatch.setenv("DEEPSEEK_API_KEY", _MANAGED)
+    monkeypatch.setenv("MINIHNS_PROVIDER_CUSTOM_API_KEY", "sk-custom")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "probe.py").write_text(
+        "import os\n"
+        "for name in ('DEEPSEEK_API_KEY', 'MINIHNS_PROVIDER_CUSTOM_API_KEY', 'PATH'):\n"
+        "    print(f'{name}={os.environ.get(name, \"<absent>\")}')\n",
+        encoding="utf-8",
+    )
+
+    result = await PosixCommandRunner().run(
+        f"{sys.executable} probe.py",
+        cwd=workspace,
+        timeout_seconds=30,
+        sandbox="workspace-write",
+    )
+
+    assert "DEEPSEEK_API_KEY=<absent>" in result.output
+    assert "MINIHNS_PROVIDER_CUSTOM_API_KEY=<absent>" in result.output
+    assert f"PATH={os.environ.get('PATH', '')}" in result.output
