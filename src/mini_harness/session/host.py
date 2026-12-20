@@ -1220,9 +1220,7 @@ def _wire_handle(
         # （D2 —— 不是所有宿主会话的默认能力）。子会话从 `parent.components` 继承
         # 通道，因此成员也能向 Lead 与队友说话；普通会话的子代理工具表一行不变。
         components=(
-            with_team(env.components, state.team)
-            if env.settings.team_enabled
-            else env.components
+            with_team(env.components, state.team) if env.settings.team_enabled else env.components
         ),
         approval_gate=HostApprovalGate(handle, timeout=timeout),
         question_gate=HostQuestionGate(handle, timeout=timeout),
