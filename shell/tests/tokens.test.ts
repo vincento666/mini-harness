@@ -148,6 +148,31 @@ describe("原型 token（docs/prototype/tokens.css）", () => {
     return match[1].trim();
   };
 
+  /** 同名 token 的第二处定义。label-* 在文件里出现两次：先暗色块、后浅色块。 */
+  const rawLast = (name: string): string => {
+    const all = [...css.matchAll(new RegExp(`--${name}:\\s*([^;]+);`, "g"))];
+    if (all.length === 0) throw new Error(`缺 --${name}`);
+    return all[all.length - 1][1].trim();
+  };
+
+  /** 四档 label 与官方包的 bluish 阶逐项对应（浅色块在文件末尾，故取最后一处）。 */
+  it("浅色四档 label 与官方包 theme token 一致", () => {
+    // @deepseek-ai/dsh-client-ui-theme@0.3.0-rc.2 · src/styles/design-platform.css 浅色 body 块：
+    // label-primary/secondary/tertiary/caption = bluish-1000/700/600/400。
+    expect(rawLast("label-primary")).toBe("15 17 21"); // #0f1115
+    expect(rawLast("label-secondary")).toBe("97 102 107"); // #61666b
+    expect(rawLast("label-tertiary")).toBe("129 133 140"); // #81858c
+    expect(rawLast("label-caption")).toBe("173 178 184"); // #adb2b8
+  });
+
+  it("暗色四档 label 不随浅色对齐回归", () => {
+    // 同一官方包暗色块：bluish-50/300/400/600。
+    expect(raw("label-primary")).toBe("249 250 251");
+    expect(raw("label-secondary")).toBe("207 211 214");
+    expect(raw("label-tertiary")).toBe("173 178 184");
+    expect(raw("label-caption")).toBe("129 133 140");
+  });
+
   it("暗色关键取值与原型一致", () => {
     const dark = theme(':root[data-theme="dark"]');
     expect(dark.rgb("surface")).toEqual([21, 21, 23]); // --bg-base #151517

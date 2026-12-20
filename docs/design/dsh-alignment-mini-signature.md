@@ -220,25 +220,25 @@
 
 | 状态 | DSH | mini 现值 | 对齐要求 |
 |---|---|---|---|
-| default | 32px、radius 12、14/20、`label-primary`、`0 8`（起始 9） | 28px、radius 0、13/19.5、`fg-secondary` | 高 32；radius 12；14/20 |
-| hover | `interactive-hover` 底（radius 12），标题保持 `label-primary` | 仅文字变色，无底色 | 加底色 |
-| active/current | `interactive-bg-active` 底 + `label-primary` | `bg-surface-hover` 文本高亮 | 用 active 档 |
-| focus-visible | 2px ring inset（行内不溢出） | 全局 outline（可能溢出） | 改为 `outline-offset:-2px` |
-| menu（时间↔菜单同槽） | hover/focus 时菜单替换时间，100ms；触屏常显 | 统一 hover 显示 | 100ms 淡入；`@media (hover:none)` 常显 |
-| 分组标题 | 13/20、`label-caption`、`6 6` | 有分组，字号 12 | 13/20 + caption |
-| 空列表 | 无（有会话历史） | `sessions-empty` 文案 | 保持，签名层可加插画 |
+| default | 32px、radius 12、14/20、`label-primary`、`0 8`（起始 9） | `32px`、radius 12、14/20、`label-primary`、`0 8`（起始 9）、`gap 0` | —（已对齐） |
+| hover | `interactive-hover` 底（radius 12），标题保持 `label-primary` | `interactive-hover` 底（radius 12），标题保持 `label-primary` | —（已对齐） |
+| active/current | `interactive-bg-active` 底 + `label-primary` | `interactive-hover` 底（同 hover）+ 左缘 2px 品牌色条 | 用 active 档 |
+| focus-visible | 2px ring inset（行内不溢出） | 全局 2px ring、`outline-offset:1px` | 改为 `outline-offset:-2px` |
+| menu（时间↔菜单同槽） | hover/focus 时菜单替换时间，100ms；触屏常显 | hover/focus 时间淡出、菜单淡入（100ms）；触屏未常显 | 补 `@media (hover:none)` 常显 |
+| 分组标题 | 13/20、`label-caption`、`6 6` | 12/18 500、`label-secondary`、`0 6`（组头 24 高，含 16 高计数徽标） | 13/20 + caption |
+| 空列表 | 无（有会话历史） | `暂无会话` / `正在加载会话…`（12/16、`fg-muted`，暗色实测 `rgb(173,178,184)`） | 保持，签名层可加插画 |
 
 ### 2.5 侧栏（SB + APP）
 
 | 项 | DSH | mini 现值 | 对齐要求 |
 |---|---|---|---|
-| 宽 | 280 | 240 | 280（T-Geo ±1） |
-| 底/描边 | `#1b1b1c` / `#f9fafb`；右侧无硬线（靠色差） | 与画布同色 + `border-line` | 改底色；去掉右侧硬线 |
-| 容器内距 | `6 8` | 行内各自 padding | 统一容器内距 |
-| 顶部品牌区 | 18px + 品牌图标 + 折叠按钮 | header 33px 仅图标 | 见 §4 wordmark |
-| 新建会话 | `38px`、radius 12、`8 12`、14/22 500、`button-elevated-fill` + 0.5px l3 | 图标按钮 + 文字按钮 | 38 高、radius 12、14/22 |
-| 底部账户/设置 | 40px 行 + 菜单 | 设置图标 | 保持，hover/active 对齐 |
-| 窄屏 | 720 收为抽屉（280），遮罩 `mask`，300ms | <720 抽屉，720 仍内联 | 断点 720 + 300ms + 遮罩 |
+| 宽 | 280 | 240（`--sidebar-width`） | 280（T-Geo ±1） |
+| 底/描边 | `#1b1b1c` / `#f9fafb`；右侧无硬线（靠色差） | `bg-sidebar`（深 `#1b1b1c` / 浅 `#f3f3f4`）；右侧无硬线 | 浅色底改 `#f9fafb` |
+| 容器内距 | `6 8` | `6 8` | —（已对齐） |
+| 顶部品牌区 | 18px + 品牌图标 + 折叠按钮 | 品牌行 24 高（图标 20 + wordmark 13/20 650）；无折叠按钮，区块头另带 28×28 图标钮 | 见 §4 wordmark |
+| 新建会话 | `38px`、radius 12、`8 12`、14/22 500、`button-elevated-fill` + 0.5px l3 | `38px`、radius 12、`8 12`、14/22 500、`button-elevated-fill` + 0.5px l3；hover `button-floating-hover` | —（已对齐） |
+| 底部账户/设置 | 40px 行 + 菜单 | `.profile` 行（r12、`6 9`、名 14/20 500 + 说明 12/18 + 12px 箭头），设置入口在 profile 菜单内 | 保持，hover/active 对齐 |
+| 窄屏 | 720 收为抽屉（280），遮罩 `mask`，300ms | 720 为 fixed 覆盖层（240）、无遮罩；600 时 `clampLayout` 把栏宽夹到 200，并出 `sidebar-backdrop`（`rgba(0,0,0,0.4)`，`fixed inset-0`，仅 <720 且抽屉展开时） | 断点 720 + 300ms + 遮罩 |
 
 > **行高/半径的区别**：旧文写的 `28px / radius 8` 是 `ui-session-panel` 的**通用 panel 行**（会话面板内的列表行），
 > 不是左栏这两处。按官方包：左栏会话行是 `ui-workspace` 的 `.sessionRow{height:32px;border-radius:var(--dsw-radius-md)}`，

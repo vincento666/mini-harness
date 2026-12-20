@@ -242,10 +242,15 @@
   --input-major: 255 255 255;
   --bubble: 238 238 240;
 
-  --label-primary: 24 24 27;
-  --label-secondary: 63 63 70;
-  --label-tertiary: 82 82 91;
-  --label-caption: 113 113 122;
+  /* 四档对齐官方包 bluish 阶（@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.2
+     → src/styles/design-platform.css 浅色 body 块）：
+     primary=bluish-1000、secondary=bluish-700、tertiary=bluish-600、caption=bluish-400。
+     此前误用中性灰阶 #18181b/#3f3f46/#52525b/#71717a，比 DSH 整体暗两档且缺蓝调；
+     修在 token 层，组件不各自打补丁。暗色块是同一份官方包的 bluish 50/300/400/600，未动。 */
+  --label-primary: 15 17 21; /* #0f1115 · bluish-1000 */
+  --label-secondary: 97 102 107; /* #61666b · bluish-700 */
+  --label-tertiary: 129 133 140; /* #81858c · bluish-600 */
+  --label-caption: 173 178 184; /* #adb2b8 · bluish-400 */
 
   --border-l1: rgba(0, 0, 0, 0.06);
   --border-l2: rgba(0, 0, 0, 0.12);

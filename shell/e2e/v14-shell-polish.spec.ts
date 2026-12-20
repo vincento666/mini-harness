@@ -500,6 +500,40 @@ test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 h
   expect(head.background).toBe("rgba(0, 0, 0, 0)");
   expect(head.decoration).toBe("none");
 
+  // 触发范围是整行组头：鼠标停在右侧「+」区（不在 .group-toggle 内）时三者同样提亮。
+  await page.mouse.move(2, 2);
+  const readHead = (): Promise<{ name: string | null; icon: string | null; chev: string | null; toggleHovered: boolean; background: string; decoration: string }> =>
+    group.locator(".group-head").first().evaluate((node) => {
+      const read = (selector: string) => {
+        const element = node.querySelector<HTMLElement>(selector);
+        return element === null ? null : getComputedStyle(element).color;
+      };
+      const toggle = node.querySelector<HTMLElement>(".group-toggle");
+      const head = getComputedStyle(node);
+      return {
+        name: read(".group-name"),
+        icon: read(".group-icon"),
+        chev: read(".group-chev"),
+        toggleHovered: toggle?.matches(":hover") ?? false,
+        background: head.backgroundColor,
+        decoration: toggle === null ? "none" : getComputedStyle(toggle).textDecorationLine,
+      };
+    });
+  const idle = await readHead();
+  await plus.hover();
+  const fromActions = await readHead();
+  const primary = await page.evaluate(() => {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue("--label-primary").trim();
+    return `rgb(${raw.split(/\s+/).join(", ")})`;
+  });
+  expect(idle.name).not.toBe(primary); // 静置不是提亮色，判据在修复前为红
+  expect(fromActions.toggleHovered).toBe(false); // 指针确实不在按钮上
+  expect(fromActions.name).toBe(primary);
+  expect(fromActions.icon).toBe(primary);
+  expect(fromActions.chev).toBe(primary);
+  expect(fromActions.background).toBe("rgba(0, 0, 0, 0)");
+  expect(fromActions.decoration).toBe("none");
+
   await shot(page, OUT, `c16-sidebar-1440.png`);
 
   // 720：左栏是覆盖层，展开后再截侧栏。
