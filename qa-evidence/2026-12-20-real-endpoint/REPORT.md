@@ -162,6 +162,7 @@ CLI：`.venv/bin/minihns run --provider openrouter --proxy <proxy> --max-steps 1
 1. **1.2 壳侧场次未跑**：`subagent-live-visibility-uat.md` 的 U1（画布出现子会话记录、composer 只读）与 U5（侧栏一层嵌套）是浏览器壳的观感场次，本轮任务范围是真实 provider 的服务端半，没有起壳（无 `shell/` 构建与浏览器会话）。这两条仍需 UAT 独立代理覆盖。
 2. **1.1 的 UAT 骨架仍空**：`subagent-live-registration-uat.md` 的 S1–S4 是 mock 场次（含配额与取消），本轮只跑真实端点 R1–R3，没有回填那张观察表。
 3. **1.3 R2 场次需改写**（见 §3 R2）。建议改成两类：①「子会话遇到工具失败但正常收尾」保留为成功路径的反例；②失败路径用 R2d 那种「无审批 → `APPROVAL_UNAVAILABLE`」或 R2b「派发前失败」，并把 `provider` 报错标成需要故障注入的 PWF 项。
+   - **已按此处理（2026-12-20）**：`change/subagent-structured-receipt` 上提交 `0c69a21`，把 `docs/verification/subagent-structured-receipt-real-endpoint.md` 的 R2 替换为三条真实非成功路径（`invalid_args` / `MAX_STEPS` / `APPROVAL_UNAVAILABLE`），原「读不存在文件」记为已废弃场次，`PROVIDER_ERROR` 标「需故障注入、未验证」；`tasks.md` 的 4.1 勾为**部分完成**并注明该缺口，1.2 的 provider 那条继续不勾。未推送、未改产品代码；改动副本在 `updated-docs/`。
 4. **`turns` 语义的两个口径并存**：1.1 线上运行中 `turns` 恒 0（文档已写），1.2 线上现算。1.1 归档材料里如果引用「运行中 `turns` 有进度」会与实测矛盾——归档时按 1.1 规格写。
 5. **记录一致性备注**：1.1 文档把 `scripts/real-endpoint-verify.py` 记为唯一入口；该脚本本身不传 proxy，只靠 Python 的 urllib 环境代理去访问远端，而宿主侧仍需 `--proxy`。这条不算失败，但换到「环境无 `HTTP(S)_PROXY`」的机器上跑时，脚本里这条路径会变成直连。
 
