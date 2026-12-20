@@ -126,4 +126,6 @@ class Inbox:
 - **打断权限面**：`interrupt_agent` 的可打断集合是**发送方名下的 roster**。成员查自己的 id 得到空集（C-06 的 roster 语义），所以「队友打断 Lead」按 `TEAM_TARGET_UNKNOWN` 拒绝，不新增第三个词；完整权限表留 C-10。
 - **`wait_agent` 的「收尾」判据**：根会话看 `status`，成员看子日志末条；末条是 `session/end` 也算收尾（读面三态在那一格仍按 `running` 兜底，那是收尾竞态的保护，不是「还在跑」）。
 
+**D2 修正（UAT 第一轮判 ISSUES）**：`with_team` 原本在 `_wire_handle` 里无条件执行，于是普通宿主会话（及其 subagent）也拿到四个工具，与 §2.3「只在 Team preset 出现」冲突。现在加一道**显式开关**：`[team] enabled = true`（配置）或 `AssemblyRequest.team_enabled=True`（宿主/测试）才接通道与工具；缺省关。`[team] enabled` 与 `[team.budget]` 互不影响（只配预算不打开 Team 面，反之亦然）。字段名不能叫 `team`——那是配置层的节名，`layer_settings` 按属性名取值会撞车。判据：`test_a_session_without_the_team_preset_has_no_team_tools`（工具表）、`test_a_plain_subagent_never_sees_the_team_tools`（子会话 `session/start.tools`）、`test_the_team_preset_switch_is_a_bool_and_defaults_off`（配置层）。
+
 **`Inbox` 的位置**：`HostState.inboxes`（按接收方 id，上限 64），不在 `HostSession` 上——成员不是 `HostSession`，而根会话与成员必须共用同一份队列语义。`TeamChannel.take` 是唯一取件口，因此「只在步/轮边界投递」这条纪律只有一个落点。

@@ -17,7 +17,7 @@ from mini_harness.cli.main import (
     EXIT_TEAM_BUDGET_EXCEEDED,
     exit_code_for,
 )
-from mini_harness.config.assembly import build_team_budget
+from mini_harness.config.assembly import build_team_budget, build_team_enabled
 from mini_harness.config.layering import layer_settings
 from mini_harness.config.load import ConfigFailure, validate_config
 from mini_harness.events import EventLog, EventRecord, read_events
@@ -623,3 +623,18 @@ def test_a_real_chat_process_ends_the_session_on_the_budget_word(tmp_path: Path)
     assert [
         record.payload["stop_reason"] for record in records if record.type == "session/end"
     ] == [BUDGET]
+
+
+def test_the_team_preset_switch_is_a_bool_and_defaults_off() -> None:
+    """`[team] enabled`（C-07 / D2）：Team 面是 opt-in，缺省关；非布尔是配置失败。"""
+    assert build_team_enabled(None) is False
+    assert build_team_enabled({}) is False
+    assert build_team_enabled({"enabled": True}) is True
+    # 与预算互不影响：只配预算不打开 Team 面，只打开 Team 面也不产生预算。
+    assert build_team_enabled({"budget": {"max_steps": 8}}) is False
+    assert build_team_budget({"enabled": True}).enabled is False
+
+    for bad in (1, "true", None):
+        failure = build_team_enabled({"enabled": bad})
+        assert isinstance(failure, ConfigFailure), bad
+        assert failure.code == "CONFIG_INVALID_VALUE"

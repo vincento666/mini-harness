@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted（2026-12-21，C-07 `agent-team-messaging` 按此实施：消息写接收方日志的既有 `user/message` + `source.kind="agent"`，轮边界投递，无新事件、`protocol` 仍 1；真实端点与 UAT 证据见 `docs/verification/agent-team-messaging-*.md`）
 ---
 
 # 团队消息复用 `user/message`，在步边界投递

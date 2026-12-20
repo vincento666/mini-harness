@@ -98,6 +98,7 @@ async def main() -> int:
             approval="auto",
             sandbox="workspace-write",
             max_steps=6,
+            team_enabled=True,
             proxy=os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"),
         ),
         allow_auto_approval=True,

@@ -81,8 +81,13 @@ def _fixture(tmp_path: Path, entries: Sequence[dict[str, Any]]) -> Path:
     return path
 
 
-def _lead(tmp_path: Path, entries: Sequence[dict[str, Any]]) -> tuple[HostState, HostSession]:
-    """一个已接线的宿主会话（Lead）：`_wire_handle` 挂上 Team 通道与四个工具。"""
+def _lead(
+    tmp_path: Path, entries: Sequence[dict[str, Any]], *, team: bool = True
+) -> tuple[HostState, HostSession]:
+    """一个已接线的宿主会话（Lead）：`team=True` 时挂上 Team 通道与四个工具。
+
+    `team=False` 是「没选 Team preset 的普通宿主会话」——D2 要求它拿不到那四个工具。
+    """
     state = HostState(
         defaults=AssemblyRequest(
             workspace=str(tmp_path / "workspace"),
@@ -90,6 +95,7 @@ def _lead(tmp_path: Path, entries: Sequence[dict[str, Any]]) -> tuple[HostState,
             fixture=str(_fixture(tmp_path, entries)),
             session_dir=str(tmp_path / "sessions"),
             approval="auto",
+            team_enabled=team,
         ),
         allow_auto_approval=True,
     )
@@ -146,6 +152,12 @@ async def _drain(handle: HostSession, timeout: float = 10.0) -> None:
             await asyncio.sleep(0.01)
             continue
         await asyncio.wait_for(asyncio.shield(task), timeout=deadline - loop.time())
+
+
+def _records_at(path: Path) -> list[EventRecord]:
+    got = read_events(path)
+    assert isinstance(got, list), got
+    return got
 
 
 def _records(log: EventLog) -> list[EventRecord]:
@@ -876,6 +888,58 @@ async def test_the_four_tools_say_so_when_there_is_no_channel(tmp_path: Path) ->
     # 连会话都没有的调用方（内核之外的工具测试）走同一条回落。
     detached = await _call(None, "list_agents", {})
     assert detached.result.outcome == "TOOL_IO_FAILED"
+
+
+# --- D2：Team 面是 opt-in，不是所有宿主会话的默认能力 ------------------------
+
+
+def _tool_names(env: SessionEnv) -> set[str]:
+    registry = env.components.tool.registry
+    assert registry is not None
+    return {definition.name for definition in registry.definitions()}
+
+
+TEAM_TOOLS = {"send_message", "list_agents", "wait_agent", "interrupt_agent"}
+
+
+@pytest.mark.asyncio
+async def test_a_session_without_the_team_preset_has_no_team_tools(tmp_path: Path) -> None:
+    """没选 Team preset 的宿主会话：通道是空的，工具表里没有那四个工具。"""
+    (tmp_path / "preset").mkdir()
+    plain_state, plain = _lead(tmp_path, [DONE], team=False)
+    preset_state, preset = _lead(tmp_path / "preset", [DONE])
+
+    assert plain.env.components.team is None
+    assert _tool_names(plain.env) & TEAM_TOOLS == set()
+    assert preset.env.components.team is not None
+    assert _tool_names(preset.env) >= TEAM_TOOLS
+    # 普通会话仍然可以有自己的 roster（空的），但发不出消息。
+    assert plain_state.team.roster(plain.env) == []
+    assert preset_state.team.roster(preset.env) == []
+
+
+@pytest.mark.asyncio
+async def test_a_plain_subagent_never_sees_the_team_tools(tmp_path: Path) -> None:
+    """D2 的探针：普通会话派生的 subagent，`session/start` 的工具表里没有 Team 四件套。"""
+    state, plain = _lead(tmp_path, [DONE], team=False)
+    outcome = await dispatch_call(
+        plain.env.settings.workspace,
+        "subagent",
+        {"task": "试着给队友发消息"},
+        registry=ToolRegistry([*team_tool_definitions(), *subagent_tool_definitions()]),
+        session=plain.env,
+    )
+    assert outcome.result.outcome == "OK"
+
+    child_tables = [
+        set(start.payload.get("tools") or [])
+        for path in (tmp_path / "sessions").glob("*.jsonl")
+        for start in [next((r for r in _records_at(path) if r.type == "session/start"), None)]
+        if start is not None and start.payload.get("parent_session_id") == plain.log.session_id
+    ]
+    assert child_tables, "没找到子会话的 session/start"
+    assert all(table & TEAM_TOOLS == set() for table in child_tables)
+    assert state.children == {}
 
 
 # --- ADR-0072 的另外两处消费者：标题派生与召回 ------------------------------

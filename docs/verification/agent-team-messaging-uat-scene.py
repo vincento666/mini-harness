@@ -108,6 +108,7 @@ async def main() -> int:
             fixture=write_fixture("lead.json", [{"content": "好的", "finish_reason": "stop"}] * 8),
             session_dir=str(ROOT / "sessions"),
             approval="auto",
+            team_enabled=True,
         ),
         allow_auto_approval=True,
     )
