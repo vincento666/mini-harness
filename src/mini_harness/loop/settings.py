@@ -81,6 +81,25 @@ class ProviderEndpoint:
 
 
 @dataclass(frozen=True)
+class TeamBudget:
+    """`[team.budget]` 节：根/团队一次运行的三条上限（C-08 / D11）。
+
+    `0` 表示该维度关闭（缺省三个都是 `0`），因此「没配这一节」与「配成全 0」同义：
+    关闭时步末的预算判定整段不执行，行为与加这个机制之前逐点等价。
+    成员数上限**不在**这里：它是 `MAX_MEMBERS`（C-06），部署改不了。
+    """
+
+    max_tokens: int = 0
+    max_wall_seconds: int = 0
+    max_steps: int = 0
+
+    @property
+    def enabled(self) -> bool:
+        """三个维度全关时为假；调用点据此跳过整段预算判定。"""
+        return self.max_tokens > 0 or self.max_wall_seconds > 0 or self.max_steps > 0
+
+
+@dataclass(frozen=True)
 class SessionSettings:
     """一次运行的全部设置（不含 prompt：prompt 是这一轮的内容，不是设置）。"""
 
@@ -131,3 +150,5 @@ class SessionSettings:
     capabilities: frozenset[str] = frozenset()
     # 目标轮次策略（M13）：`[goal]` 节的三键，工具与驱动共用。
     goal: GoalPolicy = field(default_factory=GoalPolicy)
+    # 团队预算（C-08）：`[team.budget]` 节的三条上限；缺省全关。
+    team_budget: TeamBudget = field(default_factory=TeamBudget)

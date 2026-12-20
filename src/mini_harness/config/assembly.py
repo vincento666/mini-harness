@@ -18,6 +18,7 @@ from mini_harness.goals import (
     DEFAULT_STALL_ROUNDS,
     GoalPolicy,
 )
+from mini_harness.loop.settings import TeamBudget
 from mini_harness.skills import Skill
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.assistant import assistant_tool_definitions
@@ -35,6 +36,8 @@ _PRESET_KEYS = frozenset({"tools", "persona", "skills"})
 _PRESET_SKILL_KEYS = frozenset({"kind", "dirs"})
 SKILL_KINDS = frozenset({"filesystem"})
 _MEMORY_KEYS = frozenset({"recall"})
+# `[team.budget]` 的三个上限：0 一律表示该维度关闭（C-08）。
+_TEAM_BUDGET_KEYS: tuple[str, ...] = ("max_tokens", "max_wall_seconds", "max_steps")
 
 
 @dataclass(frozen=True)
@@ -221,6 +224,35 @@ def build_memory_options(raw: Mapping[str, Any] | None) -> MemoryOptions | Confi
     if not isinstance(recall, bool):
         return _invalid("[memory] recall 必须是布尔值")
     return MemoryOptions(recall=recall)
+
+
+def build_team_budget(raw: Mapping[str, Any] | None) -> TeamBudget | ConfigFailure:
+    """`[team.budget]` 节 → `TeamBudget`；未知键与非负整数以外的值都是配置失败。
+
+    三个上限缺省都是 `0`（该维度关闭）。负数与 `bool` 在这里拒掉——`bool` 是 `int`
+    的子类，`max_tokens = true` 是类型不对，不是「1 个 token」。成员数上限不在这张表里：
+    它是 C-06 的 `MAX_MEMBERS`，部署改不了（ADR-0036 的默认 8）。
+    """
+    if raw is None:
+        return TeamBudget()
+    unknown = sorted(set(raw) - {"budget"})
+    if unknown:
+        return _invalid(f"[team] 里有未知的键：{_names_joined(unknown)}", "CONFIG_UNKNOWN_KEY")
+    section = raw.get("budget", {})
+    if not isinstance(section, Mapping):
+        return _invalid("[team.budget] 必须是一张表")
+    unknown = sorted(set(section) - set(_TEAM_BUDGET_KEYS))
+    if unknown:
+        return _invalid(
+            f"[team.budget] 里有未知的键：{_names_joined(unknown)}", "CONFIG_UNKNOWN_KEY"
+        )
+    values: dict[str, int] = {}
+    for name in _TEAM_BUDGET_KEYS:
+        value = section.get(name, 0)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return _invalid(f"[team.budget] {name} 必须是 0 或正整数（0 表示关闭）")
+        values[name] = value
+    return TeamBudget(**values)
 
 
 def build_goal_policy(raw: Mapping[str, Any] | None) -> GoalPolicy | ConfigFailure:

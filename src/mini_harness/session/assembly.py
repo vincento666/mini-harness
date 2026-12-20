@@ -22,6 +22,7 @@ from mini_harness.config import (
     build_memory_options,
     build_registry,
     build_subagent_policy,
+    build_team_budget,
     discover_config,
     layer_settings,
     load_config,
@@ -356,6 +357,9 @@ def assemble(
     memory_options = build_memory_options(layered.memory)
     if isinstance(memory_options, ConfigFailure):
         return Failure("INVALID_ARGUMENT", memory_options.detail, EXIT_INVALID_ARGUMENT)
+    team_budget = build_team_budget(layered.team)
+    if isinstance(team_budget, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_budget.detail, EXIT_INVALID_ARGUMENT)
     if provider_name not in PROVIDER_NAMES:
         return Failure(
             "UNKNOWN_PROVIDER",
@@ -508,6 +512,7 @@ def assemble(
         skills_complete=discovery.complete,
         capabilities=capabilities,
         goal=goal_policy,
+        team_budget=team_budget,
     )
     return Prepared(
         provider=provider,
