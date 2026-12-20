@@ -286,6 +286,10 @@ class ChildEntry:
     stamped: bool = False
     turns: int = 0
     turns_seq: int = -1
+    # 派生状态的水位与缓存（C-06）：`status_seq` 是算这段状态时的 `last_seq`，
+    # 只有日志前进才重算，与 `turns_seq` 同一套打折办法。
+    status_seq: int = -1
+    status_cache: SessionStatus = SESSION_RUNNING
 
     def live_turns(self) -> int:
         """`turns` 与收尾登记同一口径：数子日志里的 `turn/start`；只在日志前进时重算。"""
@@ -320,6 +324,26 @@ class ChildEntry:
             depth=self.depth,
             parent_tool_call_id=self.parent_tool_call_id,
         )
+
+
+def derive_member_status(entry: ChildEntry) -> SessionStatus:
+    """成员三态的单一算法（C-06）：只读子日志末条，按 `last_seq` 折扣重算。
+
+    末条是 `turn/end` → `idle`（轮收尾但条目还活着）；其它（含还没有任何记录、
+    或收尾竞态下已写出 `session/end` 而条目尚未摘掉）→ `running`。谓词是「末条」而不是
+    「出现过」：`turn/end` 之后若又开了新轮，状态要回到 `running`。查询不写记录、
+    不改 `last_seq`，所以 `replay` 与日志逐字节都不受影响；读不出日志时按 `running`
+    读（1.1 的既有缺口），也不写缓存水位，下次查询仍会重试。
+    """
+    if entry.status_seq != entry.log.last_seq:
+        records = read_events(entry.log.path)
+        if isinstance(records, LogReadFailure):
+            return SESSION_RUNNING
+        entry.status_cache = (
+            SESSION_IDLE if records and records[-1].type == "turn/end" else SESSION_RUNNING
+        )
+        entry.status_seq = entry.log.last_seq
+    return entry.status_cache
 
 
 def register_child_started(

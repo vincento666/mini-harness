@@ -27,7 +27,12 @@ from mini_harness.provider import FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
 from mini_harness.session.assembly import AssemblyRequest
 from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH
-from mini_harness.session.host import HostState, child_finished, register_child_started
+from mini_harness.session.host import (
+    HostState,
+    child_finished,
+    derive_member_status,
+    register_child_started,
+)
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.fences import ApprovalDecision
@@ -1643,3 +1648,36 @@ def test_a_member_entry_keeps_its_name_preset_and_roster_root(tmp_path: Path) ->
     assert register_child_started(state, plain, "c2", "任务", asyncio.Event()) is True
     other = state.children["s-plain"]
     assert (other.name, other.preset, other.roster_root) == (None, None, None)
+
+
+def test_member_status_reads_the_child_log_tail(tmp_path: Path) -> None:
+    """C-06 1.2：末条 `turn/end` → `idle`，其它 → `running`；是纯读，同一前缀重算结果相同。"""
+    log, env = _member_env(tmp_path, "s-child")
+    state = _host_state(tmp_path)
+    register_child_started(state, env, "c1", "任务", asyncio.Event(), name="builder")
+    entry = state.children["s-child"]
+
+    # 登记发生在子会话写出任何记录之前：空日志按 running 读。
+    assert derive_member_status(entry) == "running"
+    log.append("session/start", {"prompt": "", "entry": "subagent"})
+    log.append("turn/start", {"turn_id": "s1"})
+    assert derive_member_status(entry) == "running"
+    log.append("turn/end", {"turn_id": "s1", "stop_reason": "MODEL_COMPLETED", "steps": 0})
+    before = log.path.read_bytes()
+
+    assert derive_member_status(entry) == "idle"
+    assert derive_member_status(entry) == "idle"
+    # 派生不追加记录、不改 last_seq：日志逐字节不变。
+    assert log.path.read_bytes() == before
+
+
+def test_an_unreadable_child_log_reads_as_running(tmp_path: Path) -> None:
+    """C-06 1.2：子日志读不出时按 `running` 读并保留条目，不把父进程拖垮。"""
+    log, env = _member_env(tmp_path, "s-child")
+    state = _host_state(tmp_path)
+    register_child_started(state, env, "c1", "任务", asyncio.Event(), name="builder")
+
+    log.path.write_text("不是 JSON 的坏行\n", encoding="utf-8")
+
+    assert derive_member_status(state.children["s-child"]) == "running"
+    assert "s-child" in state.children
