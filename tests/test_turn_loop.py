@@ -610,6 +610,118 @@ async def test_provider_failure_is_recorded_as_error_model_and_provider_error(
     assert outcome.failure_code == "PROVIDER_EXHAUSTED"
 
 
+class _NetworkFailureProvider:
+    """第一次调用就断网：用于判「网络错误不耗尽步数」。"""
+
+    async def generate(self, *args: object, **kwargs: object) -> ProviderFailure:
+        return ProviderFailure("PROVIDER_TRANSPORT", "connection refused")
+
+
+async def test_a_provider_network_failure_stops_the_turn_on_the_first_step(
+    tmp_path: Path,
+) -> None:
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-network-provider",
+        _NetworkFailureProvider(),
+        registry=ToolRegistry(),
+        max_steps=8,
+    )
+
+    records = read_events(log.path)
+    assert outcome.stop_reason == "NETWORK_ERROR"
+    assert outcome.steps == 1
+    assert outcome.failure_code == "PROVIDER_TRANSPORT"
+    assert outcome.detail.startswith("无法联网：")
+    assert [record.type for record in records].count("step/start") == 1
+    assert [record.payload["stop_reason"] for record in records if record.type == "step/end"] == [
+        "NETWORK_ERROR"
+    ]
+    error = next(record for record in records if record.type == "error/model")
+    assert error.payload["code"] == "PROVIDER_TRANSPORT"
+    assert error.payload["detail"].startswith("无法联网：")
+
+
+async def test_an_unreachable_provider_endpoint_stops_the_turn_on_the_first_step(
+    tmp_path: Path,
+) -> None:
+    provider = OpenAICompatProvider(
+        base_url="http://127.0.0.1:1/v1",
+        model="m",
+        api_key="k",
+        timeout_s=1.0,
+    )
+
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-unreachable",
+        provider,
+        registry=ToolRegistry(),
+        max_steps=8,
+    )
+
+    assert outcome.stop_reason == "NETWORK_ERROR"
+    assert outcome.steps == 1
+    assert outcome.failure_code in {"PROVIDER_TRANSPORT", "PROVIDER_TIMEOUT"}
+    assert outcome.detail.startswith("无法联网：")
+    assert [record.type for record in read_events(log.path)].count("step/start") == 1
+
+
+async def test_network_disabled_tool_is_denied_and_stops_the_turn_before_max_steps(
+    tmp_path: Path,
+) -> None:
+    executed: list[str] = []
+
+    async def run(args: ToolArgs, context: DispatchContext) -> ToolResult:
+        executed.append("called")
+        return ToolResult("OK", "不应执行")
+
+    network_tool = ToolDefinition(
+        name="network_tool",
+        description="需要联网的工具",
+        args_model=ToolArgs,
+        mutates=False,
+        run=run,
+        requires_network=True,
+    )
+    provider = FixtureProvider(
+        entries=[
+            {
+                "content": "调用网络工具",
+                "finish_reason": "tool_calls",
+                "tool_calls": [
+                    {"id": "c1", "name": "network_tool", "arguments": {}},
+                ],
+            }
+        ]
+        * 5
+    )
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-network-tool",
+        provider,
+        registry=ToolRegistry([network_tool]),
+        network_access=False,
+        max_steps=5,
+    )
+
+    records = read_events(log.path)
+    results = [record.payload for record in records if record.type == "tool/result"]
+    assert len(results) == 1
+    assert results[0]["outcome"] == "NETWORK_DISABLED"
+    assert results[0]["content"] == "无法联网：当前会话已关闭联网权限"
+    assert executed == []
+    assert outcome.stop_reason == "NETWORK_ERROR"
+    assert outcome.steps == 1
+    assert outcome.failure_code == "NETWORK_DISABLED"
+    assert [record.type for record in records].count("step/start") == 1
+    assert [record.payload["stop_reason"] for record in records if record.type == "step/end"] == [
+        "NETWORK_ERROR"
+    ]
+    network_error = next(record for record in records if record.type == "error/network")
+    assert network_error.payload["detail"] == "无法联网：当前会话已关闭联网权限"
+
+
 class _SpyProvider:
     """记录循环对 Provider 的每一次调用。"""
 
@@ -992,8 +1104,9 @@ async def test_a_timeout_is_a_provider_timeout_result(tmp_path: Path) -> None:
     types = [record.type for record in records]
 
     assert "model/retry" not in types
-    assert outcome.stop_reason == "PROVIDER_ERROR"
+    assert outcome.stop_reason == "NETWORK_ERROR"
     assert outcome.failure_code == "PROVIDER_TIMEOUT"
+    assert outcome.detail.startswith("无法联网：")
 
 
 _FORGED_STOP: dict[str, object] = {

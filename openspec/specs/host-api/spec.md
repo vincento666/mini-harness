@@ -19,7 +19,7 @@
 
 ### Requirement: 创建会话记录宿主入口
 
-`POST /sessions` SHALL 用请求体里的设置创建会话，写一条 `session/start`，其 `entry` 为 `host`、`prompt` 为空串，并返回 `201` 与 `{session_id, cursor}`；设置非法、缺必需项或配置失败 SHALL 是 `400` 且不创建日志，鉴权失败 SHALL 是 `401`。
+`POST /sessions` SHALL 用请求体里的设置创建会话，写一条 `session/start`，其 `entry` 为 `host`、`prompt` 为空串，并返回 `201` 与 `{session_id, cursor}`；设置非法、缺必需项或配置失败 SHALL 是 `400` 且不创建日志，鉴权失败 SHALL 是 `401`。请求体 SHALL 只接受 `workspace` / `provider_id` / `provider` / `fixture` / `base_url` / `model` / `api_key_env` / `proxy` / `append_system_prompt` / `sandbox` / `approval` / `max_steps` / `window` / `reserve` 这些键；`provider_id` 引用宿主侧 provider 记录（见「模型服务与 token 由宿主持有」），与 `provider` / `base_url` / `model` / `api_key_env` 同时出现 SHALL 是 `400`；`session_id` 与其它未知键 SHALL 是 `400 INVALID_ARGUMENT`、`detail` 指出该键，且 MUST NOT 创建日志——会话 id 只由宿主生成，客户端 MUST NOT 指定。
 
 #### Scenario: 创建一个空闲会话
 
@@ -30,6 +30,45 @@
 
 - **WHEN** 请求体选 `deepseek` 且 `DEEPSEEK_API_KEY` 未设
 - **THEN** 返回 400，`error.code` 为 `INVALID_ARGUMENT`，会话目录里没有新日志
+
+#### Scenario: 客户端不能指定 session_id
+
+- **WHEN** 带 Bearer token 向 `POST /sessions` 发送 `{"session_id": "<32 位十六进制>"}`
+- **THEN** 返回 400，`error.code` 为 `INVALID_ARGUMENT`，`detail` 指出 `session_id` 不是可接受的设置；会话目录里没有新日志，`GET /health` 的 `protocol` 仍是 `1`
+
+### Requirement: 模型服务与 token 由宿主持有
+
+宿主 SHALL 提供 `GET /providers`、`POST /providers`、`DELETE /providers/{id}`、`POST /providers/{id}/models`、`POST /providers/{id}/default`，全部与 `protocol` 1 的既有端点同源同鉴权；它们是 `protocol` 1 的**追加**能力，MUST NOT 改变既有端点形状。`GET /providers` SHALL 返回 `{providers, default_provider_id}`，每条只含 `id` / `mode` / `preset` / `provider` / `base_url` / `model` / `proxy` / `has_token` / `default`，MUST NOT 出现 token 或任何派生物。`POST /providers` SHALL 接受 `mode` 为 `preset` 或 `custom`：预设只认 `deepseek` / `openai` / `openrouter` 且 `base_url` 由宿主写死；自定义要求非空 `base_url` 与 `model`；未知键或非法值 SHALL 是 `400 INVALID_ARGUMENT`。`id` 省略是新增、给了就同 id 覆盖且旧 token 随之被替换（请求体没有再给 token 时 SHALL 沿用同 id 的旧值）。记录 SHALL 只落宿主配置目录的 `providers.json`（POSIX `~/.config/minihns/`、Windows `%APPDATA%/minihns`，`MINIHNS_CONFIG_DIR` 可覆盖），文件 SHALL 是 0600、目录 0700；token MUST NOT 进日志、MUST NOT 进任何响应。`DELETE` SHALL 连记录与 token 一起删掉，删的是默认时 `default_provider_id` 清空，未知 id 是 `404 PROVIDER_NOT_FOUND`。`POST /providers/{id}/models` SHALL 用记录里的 token 拉 `{base_url}/models`：成功回端点模型列表且 `source` 为 `remote`（当前模型不在列表里时 SHALL 改成列表第一条）；失败 SHALL 回静态列表、`source` 为 `static`、`detail` 说明原因，状态仍是 `200`，MUST NOT 阻断保存。`POST /providers/{id}/default` SHALL 把该记录设为默认，带 `model` 时同时改它的默认模型。创建会话时 `provider_id` SHALL 由宿主解析成记录并用记录里的端点与 token 装配（token 经进程内环境变量交给适配器），请求体与日志里 MUST NOT 出现原始 token。
+
+#### Scenario: 预设保存 token 只在宿主
+
+- **WHEN** `POST /providers` 发 `{"mode":"preset","preset":"deepseek","token":"sk-x"}`
+- **THEN** 返回 201，`provider.has_token` 为 `true` 且响应里没有 token；`providers.json` 权限 0600 且含该 token
+
+#### Scenario: 模型列表用宿主 token
+
+- **WHEN** 对一条自定义 provider 调 `POST /providers/{id}/models`
+- **THEN** 宿主带记录里的 token 请求 `{base_url}/models`，响应 `source` 为 `remote`、`models` 是端点返回的名字
+
+#### Scenario: 拉不到列表回落静态
+
+- **WHEN** 端点的 `/models` 超时或回非 200
+- **THEN** 仍是 200，`source` 为 `static`、`models` 非空、`detail` 说明原因；记录本身不变
+
+#### Scenario: 删除清掉凭据
+
+- **WHEN** `DELETE /providers/{id}` 删一条有 token 的记录
+- **THEN** 返回 200，`providers.json` 里不再有该记录与 token；再 `GET /providers` 看不到它
+
+#### Scenario: 会话引用 provider 不带原始 token
+
+- **WHEN** `POST /sessions` 的请求体是 `{"provider_id": "<id>", ...}`
+- **THEN** 返回 201，日志与响应里都没有记录里的 token；请求体同时给 `provider` / `base_url` 等字段时是 400
+
+#### Scenario: 未知 provider 是 404
+
+- **WHEN** 对不存在的 id 调 `DELETE`、`/models` 或 `/default`，或创建会话时引用它
+- **THEN** 分别是 `404 PROVIDER_NOT_FOUND`；创建会话是 400 `INVALID_ARGUMENT` 且不建日志
 
 ### Requirement: danger-full-access 要服务器显式允许
 
@@ -168,7 +207,7 @@
 #### Scenario: 父流不转发子流
 
 - **WHEN** 订阅父会话的事件流，同时它的子代理在跑
-- **THEN** 流里只有父会话自己的记录，子会话的 `session_id` 与 `session/start` 一次都不出现
+- **THEN** 流里只有父会话自己的记录（只镜像父日志）：没有子会话的 `session/start`，没有任何子会话的事件帧；父自身的帧可以携带 `child_session_id` 引用（父 `tool/result` 的内容与结构化回执、`context/assembled`、父模型对子会话的复述都算父的记录），MUST NOT 据此判为转发子流
 
 #### Scenario: 新会话的标题是 id 前 8 位
 

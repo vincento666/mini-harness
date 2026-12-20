@@ -112,10 +112,10 @@ def test_the_parameter_schema_a_model_sees_comes_from_the_dispatch_side_model() 
         assert tool.name in {"read", "write", "edit", "glob", "grep"}
 
 
-def test_the_outcome_vocabulary_has_thirty_four_values_and_no_not_implemented() -> None:
+def test_the_outcome_vocabulary_has_thirty_eight_values_and_no_not_implemented() -> None:
     outcomes = set(get_args(ToolOutcome))
 
-    assert len(outcomes) == 34
+    assert len(outcomes) == 38
     assert "NOT_IMPLEMENTED" not in outcomes
     required = {
         "DENIED_BY_FENCE",
@@ -131,6 +131,11 @@ def test_the_outcome_vocabulary_has_thirty_four_values_and_no_not_implemented() 
         "NOT_A_DIRECTORY",
         "ABORTED_BEFORE_DISPATCH",
         "TOOL_OUTCOME_UNKNOWN",
+        "NETWORK_DISABLED",
+        "NETWORK_ERROR",
+        # C-07 的两个 Team 消息结果词：目标不可达、队列已满（不静默丢）。
+        "TEAM_TARGET_UNKNOWN",
+        "TEAM_QUEUE_FULL",
     }
     assert required <= outcomes
 

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from mini_harness.components import MemoryStore
 from mini_harness.events import EventRecord, LogReadFailure, read_events
+from mini_harness.goals import message_source_of
 from mini_harness.memory import (
     CHAR_LIMITS,
     TOPIC_BYTE_LIMIT,
@@ -249,10 +250,17 @@ def _is_duplicate(content: str, needle: str) -> bool:
 
 
 def _evidence_texts(records: list[EventRecord]) -> list[str]:
-    """证据池只含用户消息与工具结果的正文；模型自己的回复不能自证。"""
+    """证据池只含人类消息与工具结果的正文；模型自己的回复不能自证。
+
+    `source.kind` 不是 `user` 的 `user/message` 也不算证据（C-07）：`agent`（队友消息）
+    与 `goal`（目标轮次注入）都不是「人说过的话」。缺 `source` 的旧日志仍按人读。
+    """
     texts: list[str] = []
     for record in records:
-        if record.type not in {"user/message", "tool/result"}:
+        if record.type == "user/message":
+            if str(message_source_of(record.payload)["kind"]) != "user":
+                continue
+        elif record.type != "tool/result":
             continue
         content = record.payload.get("content")
         if isinstance(content, str):
