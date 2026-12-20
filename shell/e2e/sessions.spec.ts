@@ -38,7 +38,7 @@ test.afterEach(async ({ request }) => {
   for (const sessionId of [...active]) await close(request, sessionId);
 });
 
-test("左栏按 workspace 分组、状态点、已结束可见、子会话不出现", async ({ page, request }) => {
+test("左栏按 workspace 分组、状态点、已结束可见、子会话挂在父行下", async ({ page, request }) => {
   const workspaceA = `${process.cwd()}/.e2e/ws-list-a`;
   const workspaceB = `${process.cwd()}/.e2e/ws-list-b`;
   await page.addInitScript(
@@ -114,26 +114,38 @@ test("左栏按 workspace 分组、状态点、已结束可见、子会话不出
     "data-status",
     "idle",
   );
-  await expect(page.getByTestId(`session-item-${CHILD_ID}`)).toHaveCount(0);
+  // 1.2 切片 3.3：子会话挂成父行下一层（只读、不进工作区分组）。
+  const childRow = page.getByTestId(`session-item-${CHILD_ID}`);
+  await expect(childRow).toHaveAttribute("data-subagent", "true");
+  await expect(childRow).toHaveAttribute("data-status", "idle");
+  await expect(childRow).toHaveText("子会话");
+  expect(
+    await page
+      .getByTestId(`session-item-${first}`)
+      .evaluate((row) => row.nextElementSibling?.getAttribute("data-session-id") ?? null),
+  ).toBe(CHILD_ID);
 });
 
-test("新建面板空字段不发送，成功后进入该会话", async ({ page }) => {
+test("顶部新建是唯一入口：一次点击直接建会话，并带上默认目录", async ({ page }) => {
+  const workspace = `${process.cwd()}/.e2e/ws-default`;
   await page.addInitScript(
     ([key, value]) => localStorage.setItem(key, value),
     [
-      "shell:workspaces:1",
+      "shell:settings:1",
       JSON.stringify({
-        version: 1,
-        workspaces: [
+        profiles: [
           {
-            id: "w-panel",
-            path: `${process.cwd()}/.e2e/ws-panel`,
-            title: "面板",
-            defaults: { preset: "standard" },
-            createdAt: "2026-12-13T00:00:00.000Z",
+            name: "默认",
+            provider: "mock",
+            model: "",
+            base_url: "",
+            api_key_env: "",
+            proxy: "",
           },
         ],
-        order: ["w-panel"],
+        defaults: { preset: "standard", workspace },
+        display: { theme: "system", showCodes: false },
+        notifications: { enabled: true },
       }),
     ] as const,
   );
@@ -154,10 +166,7 @@ test("新建面板空字段不发送，成功后进入该会话", async ({ page 
   );
 
   await page.goto("/");
-  await page.getByTestId("new-session-custom").click();
-  await page.getByTestId("field-provider").fill("mock");
-  await page.getByTestId("field-fixture").fill(FIXTURE);
-  await page.getByTestId("new-session-submit").click();
+  await page.getByTestId("new-session-open").click();
 
   const sessionId = ((await (await created).json()) as { session_id: string }).session_id;
   active.add(sessionId);
@@ -166,9 +175,10 @@ test("新建面板空字段不发送，成功后进入该会话", async ({ page 
     sandbox: "workspace-write",
     approval: "ask",
     provider: "mock",
-    fixture: FIXTURE,
+    workspace,
   });
   await expect(page.getByTestId("new-session-panel")).toHaveCount(0);
+  await expect(page.getByTestId("new-session-dialog")).toHaveCount(0);
   await expect(page.getByTestId(`session-item-${sessionId}`)).toHaveAttribute(
     "data-selected",
     "true",
@@ -179,53 +189,25 @@ test("新建面板空字段不发送，成功后进入该会话", async ({ page 
   );
 });
 
-test("能力未允许时完全访问预设禁用并说明原因", async ({ page }) => {
+test("顶部新建 400 在左栏显示 create-error", async ({ page }) => {
   await page.addInitScript(
     ([key, value]) => localStorage.setItem(key, value),
     [
-      "shell:workspaces:1",
+      "shell:settings:1",
       JSON.stringify({
-        version: 1,
-        workspaces: [
+        profiles: [
           {
-            id: "w-panel",
-            path: `${process.cwd()}/.e2e/ws-panel`,
-            title: "面板",
-            defaults: { preset: "standard" },
-            createdAt: "2026-12-13T00:00:00.000Z",
+            name: "默认",
+            provider: "mock",
+            model: "",
+            base_url: "",
+            api_key_env: "",
+            proxy: "",
           },
         ],
-        order: ["w-panel"],
-      }),
-    ] as const,
-  );
-  await page.goto("/");
-  await page.getByTestId("new-session-custom").click();
-
-  await expect(page.getByTestId("preset-standard")).toBeEnabled();
-  await expect(page.getByTestId("preset-full")).toBeDisabled();
-  await expect(page.getByTestId("preset-full-reason")).toContainText(
-    "--allow-danger-full-access",
-  );
-});
-
-test("400 信封在面板内显示", async ({ page }) => {
-  await page.addInitScript(
-    ([key, value]) => localStorage.setItem(key, value),
-    [
-      "shell:workspaces:1",
-      JSON.stringify({
-        version: 1,
-        workspaces: [
-          {
-            id: "w-panel",
-            path: `${process.cwd()}/.e2e/ws-panel`,
-            title: "面板",
-            defaults: { preset: "standard" },
-            createdAt: "2026-12-13T00:00:00.000Z",
-          },
-        ],
-        order: ["w-panel"],
+        defaults: { preset: "standard" },
+        display: { theme: "system", showCodes: false },
+        notifications: { enabled: true },
       }),
     ] as const,
   );
@@ -241,13 +223,10 @@ test("400 信封在面板内显示", async ({ page }) => {
   });
 
   await page.goto("/");
-  await page.getByTestId("new-session-custom").click();
-  await page.getByTestId("field-provider").fill("mock");
-  await page.getByTestId("field-fixture").fill(FIXTURE);
-  await page.getByTestId("new-session-submit").click();
+  await page.getByTestId("new-session-open").click();
 
-  await expect(page.getByTestId("new-session-api-error")).toContainText("INVALID_ARGUMENT");
-  await expect(page.getByTestId("new-session-api-error")).toContainText("bogus");
+  await expect(page.getByTestId("create-error")).toContainText("宿主拒绝");
+  await expect(page.getByTestId("create-error")).toContainText("bogus");
 });
 
 test("删除需二次确认，成功后列表项仍在且转 ended、选中回空态", async ({
