@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -19,13 +19,13 @@ from mini_harness.components import (
     SubagentStatus,
 )
 from mini_harness.config import build_registry, build_subagent_policy
-from mini_harness.events import read_events
+from mini_harness.events import EventLog, read_events
 from mini_harness.events.fold import Message
-from mini_harness.loop import RunOutcome
+from mini_harness.loop import ENTRY_RUN, RunOutcome, SessionEnv, run_session_env
 from mini_harness.memory import MemoryDocument
-from mini_harness.provider import FixtureProvider
+from mini_harness.provider import FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
-from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS
+from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.fences import ApprovalDecision
@@ -121,6 +121,409 @@ def _child_paths(tmp_path: Path) -> list[Path]:
     return [path for path in sorted(tmp_path.glob("*.jsonl")) if path.stem != "s-parent"]
 
 
+async def _run_with_child_callbacks(
+    tmp_path: Path,
+    provider: Provider,
+    *,
+    on_started: Callable[[SessionEnv, str | None, str], None] | None = None,
+    on_finished: Callable[[SessionEnv], None] | None = None,
+    cancel: asyncio.Event | None = None,
+) -> tuple[EventLog, RunOutcome]:
+    """seam ⑦：在父 `SessionEnv` 上装宿主侧的两个通知，再跑完一整段。"""
+    log, env = build_session_env(tmp_path, "s-parent", provider, registry=delegation_registry())
+    if on_started is not None:
+        env.delegation.on_child_started = on_started
+    if on_finished is not None:
+        env.delegation.on_child_finished = on_finished
+    # 直接走 `run_session_env`：`run_session` 会另建一个 `SessionEnv`，把回调丢掉。
+    outcome = await run_session_env(
+        prompt="父任务",
+        entry=ENTRY_RUN,
+        env=env,
+        cancel=asyncio.Event() if cancel is None else cancel,
+    )
+    return log, outcome
+
+
+class _CallbackLog:
+    """按发生顺序记 started / finished：成对判据只看顺序、次数与 id。"""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, str]] = []
+
+    def started(self, child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+        self.events.append(("started", child_env.log.session_id))
+
+    def finished(self, child_env: SessionEnv) -> None:
+        self.events.append(("finished", child_env.log.session_id))
+
+    def kinds(self) -> list[str]:
+        return [kind for kind, _ in self.events]
+
+    def session_ids(self) -> set[str]:
+        return {session_id for _, session_id in self.events}
+
+
+async def test_a_successful_delegation_carries_a_structured_receipt(tmp_path: Path) -> None:
+    """1.3 S1：`tool/result.subagent` 是八键回执，每个值都能对回子日志。"""
+    (tmp_path / "a.md").write_text("内容\n", encoding="utf-8")
+    entries = [
+        tool_call_entry("subagent", "c1", task="读 a.md 并总结"),
+        tool_call_entry("read", "c2", file_path="a.md"),
+        {"content": "子会话的最终答案", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    parent_path, outcome = await _run(tmp_path, entries)
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    child = read_events(_child_paths(tmp_path)[0])
+    receipt = next(
+        record.payload["subagent"]
+        for record in read_events(parent_path)
+        if record.type == "tool/result"
+    )
+    assert set(receipt) == {
+        "receipt",
+        "child_session_id",
+        "status",
+        "stop_reason",
+        "turns",
+        "steps",
+        "duration_ms",
+        "failure_code",
+    }
+    assert receipt["receipt"] == 1
+    assert receipt["child_session_id"] == _child_paths(tmp_path)[0].stem
+    assert receipt["status"] == "ok"
+    # 停止原因取子会话自己的收尾，不另造词：与子日志最后一条 `turn/end` 同值。
+    last_end = next(record for record in reversed(child) if record.type == "turn/end")
+    assert receipt["stop_reason"] == last_end.payload["stop_reason"]
+    assert receipt["turns"] == sum(1 for record in child if record.type == "turn/start")
+    assert receipt["steps"] == sum(1 for record in child if record.type == "step/start")
+    # 钉值：一次委派是「一轮两步」，两个计数互换就会被这两行逮到。
+    assert receipt["turns"] == 1
+    assert receipt["steps"] == 2
+    assert isinstance(receipt["duration_ms"], int)
+    assert receipt["duration_ms"] >= 0
+    assert receipt["failure_code"] is None
+
+
+async def test_a_failed_delegation_still_carries_a_receipt_with_its_reason(
+    tmp_path: Path,
+) -> None:
+    """1.3 S2：子会话跑挂时回执仍在，`stop_reason` 取子会话的收尾原因而不是 `null`。"""
+    entries = [tool_call_entry("subagent", "c1", task="子任务")]
+
+    parent_path, outcome = await _run(tmp_path, entries)
+
+    assert outcome.stop_reason != "MODEL_COMPLETED"
+    child = read_events(_child_paths(tmp_path)[0])
+    last_end = next(record for record in reversed(child) if record.type == "turn/end")
+    receipt = next(
+        record.payload["subagent"]
+        for record in read_events(parent_path)
+        if record.type == "tool/result"
+    )
+    assert receipt["status"] == "io_failed"
+    assert receipt["stop_reason"] == last_end.payload["stop_reason"]
+    assert receipt["stop_reason"] is not None
+    assert receipt["failure_code"] == "PROVIDER_EXHAUSTED"
+    assert receipt["child_session_id"] == _child_paths(tmp_path)[0].stem
+
+
+async def test_a_dispatch_rejected_before_spawn_carries_an_empty_receipt(tmp_path: Path) -> None:
+    """1.3 S3：派发前失败也有回执——空子 id、无停止原因、计数 -1（区别于「派出去了但失败」）。"""
+    _, env = build_session_env(tmp_path, "s-parent-deep", FixtureProvider(entries=[]))
+    too_deep = await dispatch_call(
+        tmp_path,
+        "subagent",
+        {"task": "再派一个"},
+        registry=delegation_registry(),
+        session=replace(env, settings=replace(env.settings, depth=MAX_DEPTH)),
+    )
+
+    _, busy = build_session_env(tmp_path, "s-parent-busy", FixtureProvider(entries=[]))
+    busy.delegation.active = MAX_ACTIVE_SUBAGENTS
+    over_capacity = await dispatch_call(
+        tmp_path, "subagent", {"task": "再来一个"}, registry=delegation_registry(), session=busy
+    )
+
+    ghost = DefaultSubagentPolicy(allowed=("ghost",), registries={})
+    ghost_registry = ToolRegistry(
+        [*file_tool_definitions(), *bash_tool_definitions(), *subagent_tool_definitions(ghost)]
+    )
+    _, ghost_env = build_session_env(
+        tmp_path,
+        "s-parent-ghost",
+        FixtureProvider(entries=[]),
+        registry=ghost_registry,
+        components=replace(DEFAULT_TEST_COMPONENTS, subagent=ghost),
+    )
+    unknown_preset = await dispatch_call(
+        tmp_path,
+        "subagent",
+        {"task": "干点活", "agent_preset": "ghost"},
+        registry=ghost_registry,
+        session=ghost_env,
+    )
+
+    cases = [
+        (too_deep, "DEPTH_EXCEEDED", "depth_exceeded"),
+        (over_capacity, "ACTIVATION_LIMIT_REACHED", "activation_limit"),
+        (unknown_preset, "TOOL_ARGS_INVALID", "invalid_args"),
+    ]
+    for dispatched, word, status in cases:
+        assert dispatched.result.outcome == word
+        meta = dispatched.result.meta
+        assert meta is not None
+        receipt = meta["subagent"]
+        assert receipt["status"] == status
+        assert receipt["child_session_id"] == ""
+        assert receipt["stop_reason"] is None
+        assert (receipt["turns"], receipt["steps"]) == (-1, -1)
+    # 三次被拒都没有建出子日志：回执不靠「先建日志再失败」。
+    assert sorted(path.stem for path in tmp_path.glob("*.jsonl")) == [
+        "s-parent-busy",
+        "s-parent-deep",
+        "s-parent-ghost",
+    ]
+
+
+async def test_a_broken_child_log_does_not_fail_the_delegation(tmp_path: Path) -> None:
+    """1.4 S4：子日志坏掉前后各取一次 `tool/result`——形状不变，只有计数退成 -1，且不抛。"""
+    entries = [
+        tool_call_entry("subagent", "c1", task="子任务"),
+        {"content": "子会话说完就收尾", "finish_reason": "stop"},
+        DONE,
+    ]
+    healthy_dir = tmp_path / "healthy"
+    healthy_dir.mkdir()
+    healthy_log, _ = await _run_with_child_callbacks(healthy_dir, FixtureProvider(entries=entries))
+    healthy = next(
+        record.payload for record in read_events(healthy_log.path) if record.type == "tool/result"
+    )
+
+    broken_dir = tmp_path / "broken"
+    broken_dir.mkdir()
+
+    def on_finished(child_env: SessionEnv) -> None:
+        child_env.log.path.write_text("不是 JSON 的坏行\n", encoding="utf-8")
+
+    log, outcome = await _run_with_child_callbacks(
+        broken_dir, FixtureProvider(entries=entries), on_finished=on_finished
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    broken = next(
+        record.payload for record in read_events(log.path) if record.type == "tool/result"
+    )
+    assert "Traceback" not in broken["content"]
+    # 前后两次同形：回执存在、状态相同，只有计数退化。
+    assert set(broken["subagent"]) == set(healthy["subagent"])
+    assert broken["outcome"] == healthy["outcome"] == "OK"
+    assert broken["subagent"]["status"] == healthy["subagent"]["status"] == "ok"
+    assert healthy["subagent"]["turns"] > 0
+    # -1 不是 0：0 会被读成「一轮都没跑」。
+    assert (broken["subagent"]["turns"], broken["subagent"]["steps"]) == (-1, -1)
+
+
+async def test_a_successful_delegation_speaks_in_fixed_segments(tmp_path: Path) -> None:
+    """2.1 S5：成功时 `content` 第一行是摘要、第二段是最终文本，且没有诊断段。"""
+    entries = [
+        tool_call_entry("subagent", "c1", task="读 a.md 并总结"),
+        {"content": "子会话的最终答案", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    log, _ = await _run(tmp_path, entries)
+
+    content = next(
+        record.payload["content"] for record in read_events(log) if record.type == "tool/result"
+    )
+    child_id = _child_paths(tmp_path)[0].stem
+    assert str(content).splitlines() == [
+        f"子会话 {child_id} 结束（MODEL_COMPLETED）",
+        "子会话最后的文本：",
+        "子会话的最终答案",
+    ]
+
+
+async def test_a_failed_delegation_puts_its_diagnosis_on_its_own_line(tmp_path: Path) -> None:
+    """2.2 S5：失败时摘要 / 最终文本段 / 诊断段各占独立行，诊断不与正文混排。"""
+    entries = [tool_call_entry("subagent", "c1", task="干点活")]
+
+    log, _ = await _run(tmp_path, entries)
+
+    content = next(
+        record.payload["content"] for record in read_events(log) if record.type == "tool/result"
+    )
+    child_id = _child_paths(tmp_path)[0].stem
+    lines = str(content).splitlines()
+    assert lines[:2] == [
+        f"子会话 {child_id} 失败（PROVIDER_EXHAUSTED）",
+        "它没有留下收尾文本。",
+    ]
+    assert lines[2].startswith(f"子会话 {child_id} 的模型调用失败（PROVIDER_EXHAUSTED）：")
+    assert len(lines) == 3
+
+
+async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Path) -> None:
+    """派发成功即通知宿主：回调时子日志还是空的，父子字段与档位边界都取自子 settings。"""
+    observed: list[dict[str, object]] = []
+
+    def on_started(child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+        observed.append(
+            {
+                "session_id": child_env.log.session_id,
+                "tool_call_id": tool_call_id,
+                "task": task,
+                "last_seq": child_env.log.last_seq,
+                "parent_session_id": child_env.settings.parent_session_id,
+                "parent_tool_call_id": child_env.settings.parent_tool_call_id,
+                "depth": child_env.settings.depth,
+                "sandbox": child_env.settings.sandbox,
+                "capabilities": child_env.settings.capabilities,
+            }
+        )
+
+    entries = [
+        tool_call_entry("subagent", "c1", task="子任务"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    log, outcome = await _run_with_child_callbacks(
+        tmp_path, FixtureProvider(entries=entries), on_started=on_started
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    # 父轮结果不变：登记只是通知（ADR-0071）。
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "OK"
+    assert str(result.payload["content"]).endswith("子完成")
+    assert len(observed) == 1
+    started = observed[0]
+    assert started["session_id"] == _child_paths(tmp_path)[0].stem
+    assert started["tool_call_id"] == "c1"
+    assert started["task"] == "子任务"
+    # 登记不要求子会话先写出 `session/start`：回调时日志一条记录都没有。
+    assert started["last_seq"] == -1
+    # 父子字段与档位都从子 settings 取，与收尾登记同源。
+    assert started["parent_session_id"] == "s-parent"
+    assert started["parent_tool_call_id"] == "c1"
+    assert started["depth"] == 1
+    assert started["sandbox"] == "workspace-write"
+    assert started["capabilities"] == frozenset()
+
+
+async def test_a_raising_child_started_callback_does_not_block_spawn(tmp_path: Path) -> None:
+    """宿主登记抛异常被吞：派发照常，父轮结果与子日志都不受影响。"""
+    called: list[str] = []
+
+    def on_started(child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+        called.append(child_env.log.session_id)
+        raise RuntimeError("宿主登记坏了")
+
+    entries = [
+        tool_call_entry("subagent", "c1", task="子任务"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    log, outcome = await _run_with_child_callbacks(
+        tmp_path, FixtureProvider(entries=entries), on_started=on_started
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert called == [_child_paths(tmp_path)[0].stem]
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "OK"
+    assert str(result.payload["content"]).endswith("子完成")
+    assert len(_child_paths(tmp_path)) == 1
+
+
+async def test_started_and_finished_pair_on_a_normal_end(tmp_path: Path) -> None:
+    """正常收尾：一次 started、一次 finished，指向同一个子会话。"""
+    calls = _CallbackLog()
+    entries = [
+        tool_call_entry("subagent", "c1", task="子任务"),
+        {"content": "子完成", "finish_reason": "stop"},
+        DONE,
+    ]
+
+    _, outcome = await _run_with_child_callbacks(
+        tmp_path,
+        FixtureProvider(entries=entries),
+        on_started=calls.started,
+        on_finished=calls.finished,
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert calls.kinds() == ["started", "finished"]
+    assert calls.session_ids() == {_child_paths(tmp_path)[0].stem}
+
+
+async def test_started_and_finished_pair_when_the_child_fails(tmp_path: Path) -> None:
+    """子会话起跑后第一次模型调用就没有回复：失败收尾也走同一个 finally。"""
+    calls = _CallbackLog()
+    # fixture 只有父那条声明：子会话的第一次生成就没有条目可用。
+    entries = [tool_call_entry("subagent", "c1", task="子任务")]
+
+    _, outcome = await _run_with_child_callbacks(
+        tmp_path,
+        FixtureProvider(entries=entries),
+        on_started=calls.started,
+        on_finished=calls.finished,
+    )
+
+    assert outcome.stop_reason != "MODEL_COMPLETED"
+    assert calls.kinds() == ["started", "finished"]
+    assert read_events(_child_paths(tmp_path)[0])[-1].type == "session/end"
+
+
+async def test_started_and_finished_pair_when_the_parent_cancels(tmp_path: Path) -> None:
+    """父轮取消：子会话按 ABORTED 收尾，两个回调仍然各一次。"""
+    calls = _CallbackLog()
+
+    async def respond(index: int, messages: Sequence[Message]) -> AssistantTurn:
+        if index == 1:
+            return _turn(
+                "派一个",
+                calls=[ToolCall(id="c1", name="subagent", arguments={"task": "长任务"})],
+            )
+        if index == 2:
+            return _turn(
+                "先跑一条慢命令",
+                calls=[
+                    ToolCall(
+                        id="c2",
+                        name="bash",
+                        arguments={"command": "sleep 5", "timeout_seconds": 5},
+                    )
+                ],
+            )
+        return _turn("不该走到这里")
+
+    cancel = asyncio.Event()
+    watcher = asyncio.create_task(cancel_after(cancel, 0.2))
+
+    _, outcome = await _run_with_child_callbacks(
+        tmp_path,
+        _ScriptedProvider(respond),
+        on_started=calls.started,
+        on_finished=calls.finished,
+        cancel=cancel,
+    )
+    await watcher
+
+    assert outcome.stop_reason == "ABORTED"
+    assert calls.kinds() == ["started", "finished"]
+    child = read_events(_child_paths(tmp_path)[0])
+    end = next(record for record in child if record.type == "session/end")
+    assert end.payload["stop_reason"] == "ABORTED"
+
+
 class _ParentRunner:
     """只在子会话清单里露身份的父 runner；子会话不应真的执行命令。"""
 
@@ -138,6 +541,7 @@ class _ParentRunner:
         timeout_seconds: int,
         sandbox: str,
         os_write_deny: bool = False,
+        secret_names: Collection[str] = (),
     ) -> Any:
         raise AssertionError(f"子会话不应真的执行命令：{command}")
 
@@ -231,7 +635,7 @@ async def test_subagent_result_is_the_final_text_not_the_child_log(tmp_path: Pat
     log_path, _ = await _run(tmp_path, entries)
 
     result = next(record for record in read_events(log_path) if record.type == "tool/result")
-    assert result.payload["content"] == "子会话的结论：内容两个字"
+    assert result.payload["content"].endswith("子会话最后的文本：\n子会话的结论：内容两个字")
     assert "session/start" not in str(result.payload["content"])
     assert "tool_call_id" not in str(result.payload["content"])
 
@@ -338,6 +742,22 @@ async def test_a_child_approval_is_unavailable(tmp_path: Path) -> None:
     parent_result = next(record for record in read_events(log.path) if record.type == "tool/result")
     assert parent_result.payload["outcome"] == "DENIED_BY_APPROVAL"
     assert "APPROVAL_UNAVAILABLE" in parent_result.payload["content"]
+    # 失败路径的回执与成功路径同形：状态、停止原因、失败码都取子会话自己的收尾。
+    receipt = parent_result.payload["subagent"]
+    assert receipt["status"] == "denied_by_approval"
+    assert receipt["stop_reason"] == "FENCE_DENIED"
+    assert receipt["failure_code"] == "APPROVAL_UNAVAILABLE"
+    assert receipt["child_session_id"] == _child_paths(tmp_path)[0].stem
+    # 失败时三段分行：摘要、子会话的收尾文本、诊断各占一行（2.2）。
+    child_id = _child_paths(tmp_path)[0].stem
+    lines = str(parent_result.payload["content"]).splitlines()
+    assert lines[:3] == [
+        f"子会话 {child_id} 失败（APPROVAL_UNAVAILABLE）",
+        "子会话最后的文本：",
+        "调用 write",
+    ]
+    assert lines[3].startswith(f"子会话 {child_id} 被围栏拒绝（APPROVAL_UNAVAILABLE）：")
+    assert len(lines) == 4
 
 
 Respond = Callable[[int, Sequence[Message]], Awaitable[AssistantTurn]]
@@ -419,9 +839,10 @@ async def test_two_subagents_run_in_parallel(tmp_path: Path) -> None:
     assert abs(starts["子任务甲"] - starts["子任务乙"]) < 0.1
     assert elapsed < 1.0
     results = [record.payload for record in read_events(log_path) if record.type == "tool/result"]
-    assert [(result["tool_call_id"], result["content"]) for result in results] == [
-        ("c1", "子任务甲做完了"),
-        ("c2", "子任务乙做完了"),
+    assert [result["tool_call_id"] for result in results] == ["c1", "c2"]
+    assert [str(result["content"]).splitlines()[-1] for result in results] == [
+        "子任务甲做完了",
+        "子任务乙做完了",
     ]
 
 
@@ -456,6 +877,8 @@ async def test_parent_cancel_cancels_the_child(tmp_path: Path) -> None:
     assert outcome.stop_reason == "ABORTED"
     parent_result = next(record for record in read_events(log_path) if record.type == "tool/result")
     assert parent_result.payload["outcome"] == "TOOL_CANCELLED"
+    # 取消的父结果由 `dispatch.py` 兜底构造，没有回执落点（人裁 A，2026-12-20）。
+    assert "subagent" not in parent_result.payload
     child = read_events(_child_paths(tmp_path)[0])
     end = next(record for record in child if record.type == "session/end")
     assert end.payload["stop_reason"] == "ABORTED"
@@ -500,7 +923,7 @@ async def test_a_completed_child_result_survives_parent_cancel(tmp_path: Path) -
         if record.type == "tool/result"
     }
     assert results["c1"]["outcome"] == "OK"
-    assert results["c1"]["content"] == "快任务完成"
+    assert str(results["c1"]["content"]).endswith("快任务完成")
     assert results["c2"]["outcome"] == "TOOL_CANCELLED"
 
 
@@ -534,8 +957,8 @@ async def test_a_child_without_final_text_still_returns_a_result(tmp_path: Path)
 
     assert outcome.stop_reason == "MODEL_COMPLETED"
     result = next(record for record in read_events(log.path) if record.type == "tool/result")
-    assert "没有最终文本" in result.payload["content"]
-    assert "MAX_STEPS" in result.payload["content"]
+    assert result.payload["content"].splitlines()[1:] == ["它没有留下收尾文本。"]
+    assert "MAX_STEPS" in str(result.payload["content"])
 
 
 async def test_the_tool_needs_a_session_runtime(tmp_path: Path) -> None:
@@ -603,6 +1026,68 @@ async def test_a_child_model_failure_is_a_failure(tmp_path: Path) -> None:
     assert result.payload["outcome"] == "TOOL_IO_FAILED"
     assert "模型调用失败" in result.payload["content"]
     assert "PROVIDER_EXHAUSTED" in result.payload["content"]
+
+
+async def test_subagent_is_denied_before_spawn_when_network_access_is_off(
+    tmp_path: Path,
+) -> None:
+    entries = [tool_call_entry("subagent", "c1", task="干点活"), DONE]
+
+    log, outcome = await run_fixture_session(
+        tmp_path,
+        "s-parent",
+        entries,
+        registry=delegation_registry(),
+        prompt="父任务",
+        network_access=False,
+    )
+
+    assert outcome.stop_reason == "NETWORK_ERROR"
+    assert outcome.steps == 1
+    assert _child_paths(tmp_path) == []
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "NETWORK_DISABLED"
+    assert result.payload["content"] == "无法联网：当前会话已关闭联网权限"
+
+
+class _ChildNetworkFailureProvider:
+    """父的第一步照常派发 subagent，子会话的模型调用立刻断网。"""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def generate(
+        self, messages: Sequence[Message], tools: Sequence[ToolSpec], signal: Any, **kwargs: Any
+    ) -> AssistantTurn | ProviderFailure:
+        self.calls += 1
+        if self.calls == 1:
+            return AssistantTurn(
+                content="",
+                finish_reason="tool_calls",
+                tool_calls=[ToolCall(id="c1", name="subagent", arguments={"task": "干点活"})],
+            )
+        return ProviderFailure("PROVIDER_TRANSPORT", "connection refused")
+
+
+async def test_a_child_network_failure_stops_the_parent_turn(tmp_path: Path) -> None:
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-parent",
+        _ChildNetworkFailureProvider(),
+        registry=delegation_registry(),
+        prompt="父任务",
+        max_steps=4,
+    )
+
+    assert outcome.stop_reason == "NETWORK_ERROR"
+    assert outcome.steps == 1
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "NETWORK_ERROR"
+    assert result.payload["content"].startswith("无法联网：")
+    child = read_events(_child_paths(tmp_path)[0])
+    assert [record.payload["stop_reason"] for record in child if record.type == "turn/end"] == [
+        "NETWORK_ERROR"
+    ]
 
 
 async def test_no_preset_inherits_the_parent_tools(tmp_path: Path) -> None:
@@ -937,13 +1422,14 @@ async def test_a_fake_policy_changes_the_delegation_result(tmp_path: Path) -> No
     assert outcome.stop_reason == "MODEL_COMPLETED"
     result = next(record for record in read_events(log_path) if record.type == "tool/result")
     assert result.payload["outcome"] == "OK"
-    assert result.payload["content"] == "哨兵结论"
+    assert result.payload["content"].endswith("子会话最后的文本：\n哨兵结论")
     assert _child_paths(tmp_path) == []
 
 
 @pytest.mark.parametrize(
     ("status", "word"),
     [
+        ("ok", "OK"),
         ("invalid_args", "TOOL_ARGS_INVALID"),
         ("denied_by_approval", "DENIED_BY_APPROVAL"),
         ("denied_by_fence", "DENIED_BY_FENCE"),
@@ -955,6 +1441,7 @@ async def test_a_fake_policy_changes_the_delegation_result(tmp_path: Path) -> No
 async def test_outcome_status_maps_to_existing_result_words(
     tmp_path: Path, status: SubagentStatus, word: str
 ) -> None:
+    """2.3 S5：`status → 结果词` 的表逐项判；网络失败那条由网络用例钉 `NETWORK_ERROR`。"""
     log_path, _ = await _run_with_policy(tmp_path, _FixedPolicy(status=status, detail="说明"))
 
     result = next(record for record in read_events(log_path) if record.type == "tool/result")
@@ -970,5 +1457,5 @@ async def test_a_fake_ok_without_text_keeps_the_stop_reason(tmp_path: Path) -> N
 
     result = next(record for record in read_events(log_path) if record.type == "tool/result")
     assert result.payload["outcome"] == "OK"
-    assert "MAX_STEPS" in result.payload["content"]
-    assert "没有最终文本" in result.payload["content"]
+    assert "MAX_STEPS" in str(result.payload["content"])
+    assert "它没有留下收尾文本。" in str(result.payload["content"])

@@ -27,6 +27,7 @@ from mini_harness.config import (
     load_config,
 )
 from mini_harness.context.budget import pressure_budget
+from mini_harness.credentials import CredentialFailure, Credentials
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -76,6 +77,8 @@ class AssemblyRequest:
     base_url: str | None = None
     model: str | None = None
     api_key_env: str | None = None
+    # 最低优先级的密钥文件（credentials-provider F3）：`None` 时读 `$MINIHNS_HOME/.env`。
+    api_key_file: str | None = None
     # 显式 HTTP 代理（`add-http-proxy`）：`None` 是直连，与加这个字段之前一致。
     proxy: str | None = None
     max_steps: int | None = None
@@ -90,6 +93,8 @@ class AssemblyRequest:
     resume: str | None = None
     # OS 写拒绝开关（m15b）：CLI 的 `--os-write-deny`，默认关。
     os_write_deny: bool = False
+    # 工具联网权限：`None` 是「这一层没给」，落到配置文件或内置默认（开）。
+    network_access: bool | None = None
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -106,6 +111,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         base_url=args.base_url,
         model=args.model,
         api_key_env=args.api_key_env,
+        api_key_file=getattr(args, "api_key_file", None),
         proxy=getattr(args, "proxy", None),
         max_steps=args.max_steps,
         window=args.window,
@@ -117,6 +123,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         auto_approve=auto_approve,
         resume=getattr(args, "resume", None),
         os_write_deny=getattr(args, "os_write_deny", False),
+        network_access=getattr(args, "network_access", None),
     )
 
 
@@ -169,6 +176,7 @@ def build_provider(
     reasoning_effort: ReasoningEffort,
     fixture: str | None,
     environ: Mapping[str, str],
+    api_key_file: str | None = None,
 ) -> tuple[Provider, ProviderEndpoint | None] | ProviderBuildFailure:
     """按解析好的值建一个 provider：装配期与会话内切换共用这一条（design §2）。
 
@@ -193,13 +201,19 @@ def build_provider(
             invalid_proxy = validate_proxy(proxy)
             if invalid_proxy is not None:
                 return ProviderBuildFailure("invalid", "INVALID_ARGUMENT", invalid_proxy)
-        # 密钥是装配的必需项：未设或空串都在这里当场失败，一个请求都不发。
-        api_key = environ.get(api_key_env)
+        # 密钥是装配的必需项：每次建 provider 都重新解析三层（继承 env > 受管文件 > .env），
+        # 所以「改文件 → 切模型 / 新会话」当场生效；已建实例不中途换 key（F4）。
+        credentials = Credentials(environ=environ, api_key_file=api_key_file)
+        api_key = credentials.resolve(api_key_env)
+        if isinstance(api_key, CredentialFailure):
+            return ProviderBuildFailure("invalid", api_key.code, api_key.detail)
         if not api_key:
             return ProviderBuildFailure(
                 "unavailable",
                 "INVALID_ARGUMENT",
-                f"环境变量 {api_key_env} 未设置或为空：--provider {provider_name} 需要密钥",
+                f"{api_key_env} 在三层来源里都没有非空值（继承环境 / "
+                f"{credentials.managed_path} / {credentials.env_path}）："
+                f"--provider {provider_name} 需要密钥",
             )
         if model is None:
             return ProviderBuildFailure(
@@ -454,6 +468,7 @@ def assemble(
         reasoning_effort=layered.reasoning_effort,
         fixture=request.fixture,
         environ=environ,
+        api_key_file=request.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
         return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
@@ -487,6 +502,7 @@ def assemble(
         sandbox=layered.sandbox,
         approval=approval,
         os_write_deny=layered.os_write_deny,
+        network_access=layered.network_access,
         reasoning_effort=layered.reasoning_effort,
         append_system_prompt=layered.append_system_prompt,
         window=layered.window,

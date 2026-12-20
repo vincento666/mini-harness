@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Composer from "../../src/components/Composer";
 import SessionCanvas from "../../src/components/SessionCanvas";
+import SessionTopBar from "../../src/components/SessionTopBar";
 import type { EventRecord } from "../../src/core/events";
 import { useAppStore } from "../../src/stores/app";
 
@@ -60,7 +61,9 @@ describe("回放", () => {
   it("按非 chunk 节拍推进、切速度、停止后清掉定时器", () => {
     reset(seed());
     render(<SessionCanvas />);
-    fireEvent.click(screen.getByTestId("view-trajectory"));
+    act(() => {
+      useAppStore.getState().setCanvasTab("trajectory");
+    });
     fireEvent.click(screen.getByTestId("replay-start"));
     expect(useAppStore.getState().replay).toMatchObject({ active: true, cursor: -1, speed: 1 });
 
@@ -85,7 +88,9 @@ describe("回放", () => {
   it("切换会话与卸载都停止回放，不留下待触发 tick", () => {
     reset(seed());
     const { unmount } = render(<SessionCanvas />);
-    fireEvent.click(screen.getByTestId("view-trajectory"));
+    act(() => {
+      useAppStore.getState().setCanvasTab("trajectory");
+    });
     fireEvent.click(screen.getByTestId("replay-start"));
     expect(vi.getTimerCount()).toBe(1);
 
@@ -99,7 +104,9 @@ describe("回放", () => {
       currentSessionId: "s",
       projection: { lastSeq: 5, records: seed(), foldedTurns: 0 },
     });
-    fireEvent.click(screen.getByTestId("view-trajectory"));
+    act(() => {
+      useAppStore.getState().setCanvasTab("trajectory");
+    });
     fireEvent.click(screen.getByTestId("replay-start"));
     expect(vi.getTimerCount()).toBe(1);
     unmount();
@@ -111,7 +118,9 @@ describe("回放", () => {
     const records = seed();
     reset(records);
     render(<SessionCanvas />);
-    fireEvent.click(screen.getByTestId("view-trajectory"));
+    act(() => {
+      useAppStore.getState().setCanvasTab("trajectory");
+    });
     fireEvent.click(screen.getByTestId("replay-start"));
 
     act(() => {
@@ -148,8 +157,15 @@ describe("回放", () => {
       record("approval/request", 6, { tool_call_id: "c1", name: "write", args: {} }),
     ];
     reset(records);
-    render(<SessionCanvas />);
-    fireEvent.click(screen.getByTestId("view-trajectory"));
+    render(
+      <>
+        <SessionTopBar />
+        <SessionCanvas />
+      </>,
+    );
+    act(() => {
+      useAppStore.getState().setCanvasTab("trajectory");
+    });
     act(() => {
       useAppStore.setState({ replay: { active: true, cursor: 4, speed: 1 } });
     });
