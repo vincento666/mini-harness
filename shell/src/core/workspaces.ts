@@ -29,6 +29,8 @@ export interface WorkspaceDefaults {
   max_steps?: number;
   window?: number;
   reserve?: number;
+  /** 工具联网权限：缺键即开启。 */
+  network_access?: boolean;
 }
 
 export interface Workspace {
@@ -61,12 +63,15 @@ export interface PlanProfile {
 
 export interface PlanSettings {
   profiles: PlanProfile[];
+  /** 宿主侧 provider id：给了就只传它，端点四项由宿主按记录填。 */
+  default_provider_id?: string;
   defaults: {
     preset: Preset;
     max_steps?: number;
     window?: number;
     reserve?: number;
     workspace?: string;
+    network_access?: boolean;
   };
 }
 
@@ -80,6 +85,7 @@ export interface SessionBody {
   sandbox: "read-only" | "workspace-write" | "danger-full-access";
   approval: "ask" | "auto";
   provider?: string;
+  provider_id?: string;
   model?: string;
   base_url?: string;
   api_key_env?: string;
@@ -89,8 +95,29 @@ export interface SessionBody {
   max_steps?: number;
   window?: number;
   reserve?: number;
+  /** 工具联网权限：不传时宿主按开启处理。 */
+  network_access?: boolean;
   /** 只在目标工作区非 null 时出现，恒等于 `workspace.path`。 */
   workspace?: string;
+  /** 思考强度：缺省按模型默认档。 */
+  reasoning_effort?: string;
+}
+
+/** 门户 composer 的显式选择：给 `provider_id` 或端点四项，二选一。 */
+export interface SessionProviderOverride {
+  provider_id?: string;
+  provider?: string;
+  model?: string;
+  base_url?: string;
+  api_key_env?: string;
+  window?: number;
+  reserve?: number;
+  reasoning_effort?: string;
+}
+
+export interface SessionOverrides {
+  provider?: SessionProviderOverride;
+  permission?: { sandbox: SessionBody["sandbox"]; approval: SessionBody["approval"] };
 }
 
 export interface SessionBodyPlan {
@@ -99,8 +126,7 @@ export interface SessionBodyPlan {
   fallbackReason: string | null;
 }
 
-const FALLBACK_REASON =
-  "完全访问需要宿主启动 --allow-danger-full-access 与 --allow-auto-approval";
+const FALLBACK_REASON = "完全访问未开放，需要服务端开启相应权限";
 
 function firstText(...values: Array<string | undefined>): string | undefined {
   for (const value of values) {
@@ -118,14 +144,17 @@ function firstNumber(...values: Array<number | undefined>): number | undefined {
 
 /**
  * 两级解析：工作区 `defaults` → 全局默认 `Settings` → 宿主默认（不传键）。
- * 目标为 null（「未分组」）时不生成 `workspace` 键。
+ * 目标为 null（「未分组」）时用 `settings.defaults.workspace`；它也没配才不生成
+ * `workspace` 键（宿主按会话自动生成目录）。
  */
 export function planSessionBody(
   workspace: Workspace | null,
   settings: PlanSettings,
   capabilities: PlanCapabilities | null,
+  selection: SessionOverrides | null = null,
 ): SessionBodyPlan {
   const overrides = workspace?.defaults;
+  const chosen = selection?.provider;
   const profile =
     settings.profiles.find((item) => item.name === overrides?.profile) ?? settings.profiles[0];
   const preset = overrides?.preset ?? settings.defaults.preset;
@@ -133,32 +162,73 @@ export function planSessionBody(
     capabilities !== null &&
     capabilities.allow_danger_full_access &&
     capabilities.allow_auto_approval;
-  const fallbackReason = preset === "full" && !fullAllowed ? FALLBACK_REASON : null;
-  const axes = PRESET_AXES[fallbackReason === null ? preset : "standard"];
+  // 门户显式选了权限就不再按预设回落：它本来就是人刚刚点的结果。
+  const fallbackReason =
+    selection?.permission === undefined && preset === "full" && !fullAllowed
+      ? FALLBACK_REASON
+      : null;
+  const axes =
+    selection?.permission ?? PRESET_AXES[fallbackReason === null ? preset : "standard"];
 
   const body: SessionBody = { sandbox: axes.sandbox, approval: axes.approval };
-  const provider = firstText(overrides?.provider, profile?.provider);
-  const model = firstText(overrides?.model, profile?.model);
-  const baseUrl = firstText(overrides?.base_url, profile?.base_url);
-  const apiKeyEnv = firstText(overrides?.api_key_env, profile?.api_key_env);
-  const proxy = firstText(overrides?.proxy, profile?.proxy);
+  if (chosen !== undefined && chosen.provider_id !== undefined) {
+    // 宿主侧 provider：端点与 token 只从记录读，请求体不再带这四项（互斥）。
+    body.provider_id = chosen.provider_id;
+  } else if (chosen !== undefined) {
+    if (chosen.provider !== undefined) body.provider = chosen.provider;
+    if (chosen.model !== undefined) body.model = chosen.model;
+    if (chosen.base_url !== undefined) body.base_url = chosen.base_url;
+    if (chosen.api_key_env !== undefined) body.api_key_env = chosen.api_key_env;
+    if (chosen.reasoning_effort !== undefined) {
+      body.reasoning_effort = chosen.reasoning_effort;
+    }
+  } else {
+    const providerId = firstText(settings.default_provider_id);
+    const provider = firstText(overrides?.provider, profile?.provider);
+    const model = firstText(overrides?.model, profile?.model);
+    const baseUrl = firstText(overrides?.base_url, profile?.base_url);
+    const apiKeyEnv = firstText(overrides?.api_key_env, profile?.api_key_env);
+    const proxy = firstText(overrides?.proxy, profile?.proxy);
+    if (providerId !== undefined) {
+      body.provider_id = providerId;
+    } else {
+      if (provider !== undefined) body.provider = provider;
+      if (model !== undefined) body.model = model;
+      if (baseUrl !== undefined) body.base_url = baseUrl;
+      if (apiKeyEnv !== undefined) body.api_key_env = apiKeyEnv;
+      if (proxy !== undefined) body.proxy = proxy;
+    }
+  }
   const fixture = firstText(overrides?.fixture);
   const append = firstText(overrides?.append_system_prompt);
-  if (provider !== undefined) body.provider = provider;
-  if (model !== undefined) body.model = model;
-  if (baseUrl !== undefined) body.base_url = baseUrl;
-  if (apiKeyEnv !== undefined) body.api_key_env = apiKeyEnv;
-  if (proxy !== undefined) body.proxy = proxy;
   if (fixture !== undefined) body.fixture = fixture;
   if (append !== undefined) body.append_system_prompt = append;
   const maxSteps = firstNumber(overrides?.max_steps, settings.defaults.max_steps);
-  // 窗口是模型配置的一部分：工作区 → 选中档案 → 全局默认（design §7.1）。
-  const windowSize = firstNumber(overrides?.window, profile?.window, settings.defaults.window);
-  const reserve = firstNumber(overrides?.reserve, profile?.reserve, settings.defaults.reserve);
+  // 窗口是模型配置的一部分：门户选择 → 工作区 → 选中档案 → 全局默认（design §7.1）。
+  const windowSize = firstNumber(
+    chosen?.window,
+    overrides?.window,
+    profile?.window,
+    settings.defaults.window,
+  );
+  const reserve = firstNumber(
+    chosen?.reserve,
+    overrides?.reserve,
+    profile?.reserve,
+    settings.defaults.reserve,
+  );
   if (maxSteps !== undefined) body.max_steps = maxSteps;
   if (windowSize !== undefined) body["window"] = windowSize;
   if (reserve !== undefined) body.reserve = reserve;
-  if (workspace !== null) body.workspace = workspace.path;
+  // 工作区覆盖全局默认；两者都没给时不传键，宿主按开启处理。
+  const networkAccess = overrides?.network_access ?? settings.defaults.network_access;
+  if (networkAccess !== undefined) body.network_access = networkAccess;
+  if (workspace !== null) {
+    body.workspace = workspace.path;
+  } else {
+    const fallback = normalizePath(settings.defaults.workspace ?? "");
+    if (fallback !== null) body.workspace = fallback;
+  }
   return { body, fallbackReason };
 }
 
@@ -197,18 +267,20 @@ export function classifyCreateError(message: string): { code: string; human: str
 /**
  * 按 `order` 列出各工作区（含空组），末尾派生「未分组」组（仅当它有会话）。
  * `depth > 0` 的子会话在这里过滤，是唯一落点。
+ * `sort = "recent"`（默认）按最近更新排；`"manual"` 保留工作区顺序与会话创建顺序。
  */
 export function groupSessions<T extends SessionLike>(
   sessions: readonly T[],
   state: WorkspaceState,
+  sort: "recent" | "manual" = "recent",
 ): SessionGroup<T>[] {
   const byPath = new Map<string, T[]>();
   const ungrouped: T[] = [];
-  const ordered = [...state.workspaces].sort((left, right) => {
-    const leftAt = state.order.indexOf(left.id);
-    const rightAt = state.order.indexOf(right.id);
-    return (leftAt < 0 ? Number.MAX_SAFE_INTEGER : leftAt) - (rightAt < 0 ? Number.MAX_SAFE_INTEGER : rightAt);
-  });
+  const declaredOrder = (id: string) => {
+    const at = state.order.indexOf(id);
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
+  let ordered = [...state.workspaces].sort((left, right) => declaredOrder(left.id) - declaredOrder(right.id));
   for (const session of sessions) {
     if (session.depth > 0) continue;
     const owner = workspaceForSession(state, session.workspace);
@@ -221,8 +293,26 @@ export function groupSessions<T extends SessionLike>(
     byPath.set(owner.id, items);
   }
   const newestFirst = (left: T, right: T) => right.created_at.localeCompare(left.created_at);
+  const insertOrder = (left: T, right: T) => left.created_at.localeCompare(right.created_at);
+  if (sort === "recent") {
+    // 最近更新：有会话的组按最新一条会话排，空组保持手动顺序垫底。
+    const latest = (workspaceId: string) =>
+      (byPath.get(workspaceId) ?? []).reduce(
+        (newest, item) => (item.created_at > newest ? item.created_at : newest),
+        "",
+      );
+    ordered = ordered
+      .map((workspace, position) => ({ workspace, position, at: latest(workspace.id) }))
+      .sort((left, right) => {
+        if (left.at === right.at) return left.position - right.position;
+        if (left.at === "") return 1;
+        if (right.at === "") return -1;
+        return right.at.localeCompare(left.at);
+      })
+      .map((entry) => entry.workspace);
+  }
   const groups: SessionGroup<T>[] = ordered.map((workspace) => {
-    const items = (byPath.get(workspace.id) ?? []).sort(newestFirst);
+    const items = (byPath.get(workspace.id) ?? []).sort(sort === "recent" ? newestFirst : insertOrder);
     return {
       key: workspace.id,
       title: workspace.title.trim() === "" ? workspace.path.split("/").filter(Boolean).at(-1) ?? workspace.path : workspace.title,
@@ -231,7 +321,7 @@ export function groupSessions<T extends SessionLike>(
       total: items.length,
     };
   });
-  const items = ungrouped.sort(newestFirst);
+  const items = ungrouped.sort(sort === "recent" ? newestFirst : insertOrder);
   groups.push({ key: "ungrouped", title: "未分组", path: null, items, total: items.length });
   return groups;
 }

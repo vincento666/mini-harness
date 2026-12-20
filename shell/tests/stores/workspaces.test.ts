@@ -190,7 +190,7 @@ describe("createSessionInWorkspace", () => {
     expect(store.getState().workspaceErrors).toEqual({});
   });
 
-  it("目标为 null 时请求体没有 workspace 键", async () => {
+  it("目标为 null 且无默认目录时请求体没有 workspace 键", async () => {
     const store = await freshStore();
     store.setState({ settings: { profiles: [], defaults: { preset: "standard" }, display: { theme: "system", showCodes: false }, notifications: { enabled: true } }, health: { protocol: 1 } });
 
@@ -199,6 +199,90 @@ describe("createSessionInWorkspace", () => {
     const body = spies.requestCreateSession.mock.calls[0]?.[0] as Record<string, unknown>;
     expect("workspace" in body).toBe(false);
     expect(body).toEqual({ sandbox: "workspace-write", approval: "ask" });
+  });
+
+  it("目标为 null 时把 settings.defaults.workspace 带进请求体", async () => {
+    const store = await freshStore();
+    store.setState({
+      settings: {
+        profiles: [],
+        defaults: { preset: "standard", workspace: "/w/default" },
+        display: { theme: "system", showCodes: false },
+        notifications: { enabled: true },
+      },
+      health: { protocol: 1 },
+    });
+
+    await store.getState().createSessionInWorkspace(null);
+
+    const body = spies.requestCreateSession.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(body.workspace).toBe("/w/default");
+  });
+
+  it("门户显式选宿主 provider 与权限：覆盖工作区默认，端点键不进请求体", async () => {
+    const store = await freshStore();
+    store.setState({
+      settings: {
+        profiles: [],
+        defaults: { preset: "standard", max_steps: 8 },
+        display: { theme: "system", showCodes: false },
+        notifications: { enabled: true },
+      },
+      health: { protocol: 1 },
+    });
+
+    await store.getState().createSessionInWorkspace("w1", undefined, {
+      provider: { provider_id: "p1" },
+      permission: { sandbox: "read-only", approval: "ask" },
+    });
+
+    expect(spies.requestCreateSession).toHaveBeenCalledWith({
+      sandbox: "read-only",
+      approval: "ask",
+      max_steps: 3,
+      provider_id: "p1",
+      workspace: "/w/a",
+    });
+  });
+
+  it("门户显式选档案：端点四项与强度进请求体，不带 provider_id", async () => {
+    const store = await freshStore();
+    store.setState({
+      settings: {
+        profiles: [],
+        defaults: { preset: "standard", max_steps: 8 },
+        display: { theme: "system", showCodes: false },
+        notifications: { enabled: true },
+      },
+      health: { protocol: 1 },
+    });
+
+    await store.getState().createSessionInWorkspace("w1", undefined, {
+      provider: {
+        provider: "deepseek",
+        model: "deepseek-chat",
+        base_url: "https://api.deepseek.com",
+        api_key_env: "DEEPSEEK_API_KEY",
+        window: 32000,
+        reserve: 2048,
+        reasoning_effort: "high",
+      },
+      permission: { sandbox: "workspace-write", approval: "ask" },
+    });
+
+    expect(spies.requestCreateSession).toHaveBeenCalledWith({
+      sandbox: "workspace-write",
+      approval: "ask",
+      max_steps: 3,
+      provider: "deepseek",
+      model: "deepseek-chat",
+      base_url: "https://api.deepseek.com",
+      api_key_env: "DEEPSEEK_API_KEY",
+      window: 32000,
+      reserve: 2048,
+      reasoning_effort: "high",
+      workspace: "/w/a",
+    });
   });
 
   it("成功后 focusComposerNonce 递增", async () => {
@@ -223,7 +307,7 @@ describe("createSessionInWorkspace", () => {
     expect(store.getState().workspaceErrors.w1).toContain("workspace 已被宿主固定");
   });
 
-  it("未分组失败写到 ungrouped 键", async () => {
+  it("未分组失败写 createError（未分组组没有行内错误位）", async () => {
     const store = await freshStore();
     const { ApiError: RuntimeApiError } = await import("../../src/runtime/http");
     spies.requestCreateSession.mockRejectedValueOnce(
@@ -232,6 +316,7 @@ describe("createSessionInWorkspace", () => {
 
     await store.getState().createSessionInWorkspace(null);
 
-    expect(store.getState().workspaceErrors.ungrouped).toBeTruthy();
+    expect(store.getState().createError).toContain("不行");
+    expect(store.getState().workspaceErrors.ungrouped).toBeUndefined();
   });
 });

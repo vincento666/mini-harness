@@ -1,0 +1,39 @@
+{
+  "turn": {
+    "width": 12,
+    "height": 12,
+    "strokeWidth": "1.7",
+    "color": "rgb(173, 178, 184)",
+    "angle": 0,
+    "left": 564.96875,
+    "right": 576.96875,
+    "centerY": 174,
+    "titleRight": 558.96875,
+    "titleCenterY": 174,
+    "rowRight": 1227.5
+  },
+  "reasoning": {
+    "width": 12,
+    "height": 12,
+    "strokeWidth": "1.7",
+    "color": "rgb(173, 178, 184)",
+    "angle": 0,
+    "left": 548.5,
+    "right": 560.5,
+    "centerY": 223,
+    "titleRight": 542.5,
+    "titleCenterY": 222.5,
+    "rowRight": 1227.5
+  },
+  "hover": {
+    "titleColor": "rgb(249, 250, 251)",
+    "chevronColor": "rgb(249, 250, 251)",
+    "background": "rgba(0, 0, 0, 0)",
+    "underline": "none"
+  },
+  "body": {
+    "scrollWidth": 750,
+    "clientWidth": 750,
+    "overflowWrap": "anywhere"
+  }
+}

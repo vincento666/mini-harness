@@ -66,7 +66,12 @@ async def _drain(handle: HostSession, timeout: float = 10.0) -> None:
 def _messages(handle: HostSession) -> list[dict[str, Any]]:
     records = read_events(handle.log.path)
     assert isinstance(records, list)
-    return [record.payload for record in records if record.type == "user/message"]
+    # 内置技能让每个会话都带一条 `skill-catalog` 用户消息：它不是人输入，剔掉再判。
+    return [
+        record.payload
+        for record in records
+        if record.type == "user/message" and record.payload.get("source") != "skill-catalog"
+    ]
 
 
 def _turns(handle: HostSession) -> list[str]:
