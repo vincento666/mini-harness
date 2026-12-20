@@ -2069,6 +2069,10 @@ async def run_session_env(
                 user_message=message.content,
                 message_source=message.source(),
             )
+            # 这一轮由队友消息开启，不是目标的自动续轮：空转计数按「有人参与」清零
+            # （`settle_turn(goal_round=False)` 的那条分支），否则上一段的 goal_round
+            # 会把它的零工具调用记到目标头上。
+            goal_round = None
             continue
 
         assert decision.goal is not None
