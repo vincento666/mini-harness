@@ -97,4 +97,3 @@ uv run --frozen minihns host --http --host 127.0.0.1 --port 7811 \
 **证据标注**：上表所有「实测」均为 measured（命令输出 / durable 日志 / HTTP 响应 / DOM `data-status` / 截图）。两处 inferred 不参与判决：①壳侧工具卡默认折叠，`（ABORTED）` 摘要句需展开步骤才可见（壳既有折叠行为，非本 change 面）；②U4 的 200 分支本轮未在赛跑中抽到，由 U3 已收尾子同路径覆盖。
 
 **未触碰**：`src/**`、`tests/**`、`main`、合并动作。
-

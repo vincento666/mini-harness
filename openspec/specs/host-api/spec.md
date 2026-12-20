@@ -207,7 +207,7 @@
 #### Scenario: 父流不转发子流
 
 - **WHEN** 订阅父会话的事件流，同时它的子代理在跑
-- **THEN** 流里只有父会话自己的记录，子会话的 `session_id` 与 `session/start` 一次都不出现
+- **THEN** 流里只有父会话自己的记录（只镜像父日志）：没有子会话的 `session/start`，没有任何子会话的事件帧；父自身的帧可以携带 `child_session_id` 引用（父 `tool/result` 的内容与结构化回执、`context/assembled`、父模型对子会话的复述都算父的记录），MUST NOT 据此判为转发子流
 
 #### Scenario: 新会话的标题是 id 前 8 位
 

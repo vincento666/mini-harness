@@ -5,6 +5,8 @@
 
 **结论（先行）**：U1–U6 六场 **全部 PASS**；改动白名单 **PASS**（产品代码只动 `tools/subagent.py`，`tools/dispatch.py` 与回合主循环零改动）。**真实端点 4.1 仍 BLOCKED（本沙箱无 provider 密钥）**——本表按 mock 端点判，不能替代 4.1，所以本 change 目前不具备归档 / 合入 `main` 的完整条件。
 
+> **补记（2026-12-20，第二轮真实端点；只补记录，不改本场实测）**：U3 的 `PROVIDER_ERROR` 走的是 mock fixture 耗尽路径，**真实端点的 `PROVIDER_ERROR` 未验证**——`subagent` 入参没有 model / base_url / proxy 覆盖，父级 `--proxy` 无法只作用于子会话，需要子会话级端点 / 代理注入或可控断网窗口才能稳定触达。该轮真实端点只补到 `invalid_args` / `MAX_STEPS` / `APPROVAL_UNAVAILABLE` 三条（见 `subagent-structured-receipt-real-endpoint.md`），`PROVIDER_ERROR` 不得在 1.3 验收里记成通过。
+
 ## 0. 环境
 
 | 项 | 值 |
@@ -59,6 +61,7 @@ git diff --stat 24040a3d b36a4655 -- src/mini_harness/tools/dispatch.py src/mini
 - **U1–U6 全部 `PASS`**。按本表口径，本 change 的 UAT 通过；mock 侧门禁四道（测试 / 覆盖率地板 / `mypy --strict` / ruff）独立复跑全绿。
 - `duration_ms` 只判「整数且 ≥ 0」，不判具体值（机器相关）；U1/U2/U3/U5/U6 实测均为非负整数。
 - **不能据此放行归档**：真实端点那一半（`docs/verification/subagent-structured-receipt-real-endpoint.md`，4.1）为 **BLOCKED（缺 provider 密钥）**，按 AGENTS.md 不得推定通过；本表不能替代它。
+- **真实端点 `PROVIDER_ERROR` 未验证**：U3 的 PASS 只覆盖 mock 的 fixture 耗尽路径；真实端点因无子会话级端点 / 代理注入，该路径未跑，1.3 验收里必须写「未验证」，不得写成通过。
 
 ## 3. 偏离与限制（如实记录，不判 ISSUES）
 
