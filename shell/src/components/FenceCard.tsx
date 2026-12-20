@@ -19,7 +19,7 @@ export default function FenceCard({ fence, showCode = false }: FenceCardProps) {
         {showCode ? (
           <code
             data-testid="fence-code"
-            className="rounded bg-neutral-900 px-1 font-mono text-neutral-100"
+            className="rounded bg-surface-raised px-1 font-mono text-fg"
           >
             {fence.code}
           </code>
