@@ -287,16 +287,21 @@ async def test_the_wall_clock_comes_from_the_run_not_from_the_log_timestamps(
 async def test_the_team_step_cap_wins_over_max_steps_at_the_same_step(tmp_path: Path) -> None:
     """同一步两者都成立时记预算词；预算关掉才是 `MAX_STEPS`（零回归的对照）。"""
     (tmp_path / "a.md").write_text("hello\n", encoding="utf-8")
-    entries = [
-        turn_entry(tool_call("read", "c1", file_path="a.md")),
-        turn_entry(tool_call("read", "c2", file_path="a.md")),
-        DONE,
+    # 两侧都带用量：关闭预算时这些 token 一个都不该被当成上限（0 = 不限，不是 0 = 立刻熔断），
+    # 开启后 token 这一维仍是 0（关），只有步数这一维会在第二步达到上限。
+    used = [
+        _usage(entry, input_tokens=50, output_tokens=10)
+        for entry in (
+            turn_entry(tool_call("read", "c1", file_path="a.md")),
+            turn_entry(tool_call("read", "c2", file_path="a.md")),
+            DONE,
+        )
     ]
 
     log, outcome = await run_session_fixture(
         tmp_path,
         "s-c08-steps",
-        FixtureProvider(entries=list(entries)),
+        FixtureProvider(entries=list(used)),
         max_steps=2,
         team_budget=TeamBudget(max_steps=2),
     )
@@ -306,7 +311,7 @@ async def test_the_team_step_cap_wins_over_max_steps_at_the_same_step(tmp_path: 
     plain, control = await run_session_fixture(
         tmp_path / "off",
         "s-c08-steps-off",
-        FixtureProvider(entries=list(entries)),
+        FixtureProvider(entries=list(used)),
         max_steps=2,
     )
     assert _stop_reasons(_records(plain), "step/end") == ["TOOL_CALLS", "MAX_STEPS"]

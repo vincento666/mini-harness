@@ -30,7 +30,7 @@
 - Evidence: 原文见 `docs/lessons-archive.md`；L-099 的 `usage` 输出与 `model/delta` 帧键集合判据
 - Reconfirmed: `docs/verification/session-model-switch-uat.md`（U9 的「只列档案」判据）、`docs/verification/subagent-live-registration-mutation.md`（M4 存活 → 配额判据补「未达上限仍放行」）、`docs/verification/subagent-structured-receipt-mutation.md`（M2 存活 → 同构计数要在取值可区分的夹具上判）
 - Why not executable: 需要判断「删掉哪一行实现会红」，是语义判断，单一静态检查覆盖不了改名/迁移后的单位错层。
-- Next use: 新判据先问「删掉实现里哪一行它会红」；上界类判据双向判；改名/迁移收尾用真实产物断言键与值同层；「不得出现 X」按归属判；同构计数的夹具要让取值不同
+- Next use: 新判据先问「删掉哪行实现会红」；上界类双向判；改名/迁移用真实产物钉键值同层；「不得出现 X」按归属判；真源优先级是 spec scenario > design 散文——两者互斥时按 scenario 实现，并把散文改写进「已知代价」
 
 ### L-182 一条判据只动一个旋钮，覆盖每条独立路径的不显眼成员
 
@@ -56,7 +56,7 @@
 - Observation: 改在不可观察层（收集子行但不渲染）的变异是 dud，不算存活；只追加列表里 `index` 与「源文本偏移」是恒等映射，换 key 不重挂载，也是 dud；`pl-1 → pl-3` 这类缩进/对齐/换行，jsdom 全绿而只有 Playwright 量 `getBoundingClientRect` 才变红；布局判据除尺寸区间还要一条相对位置断言。
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` M13 / M18 / M19
 - Executor: `shell/e2e/v2-groups.spec.ts`
-- Next use: 下变异前先问「这个改动在哪一层被观察到」；答不上就换一条并把等价改法写成 dud，别记「被杀」；两步之间没有 await 点的顺序挪动是 dud，顺序判据要让间距可观察；几何/对齐/换行写进 E2E 量坐标
+- Next use: 下变异前先问「改动在哪一层被观察到」，答不上就换一条并记 dud；顺序挪动要可观察；几何/对齐走 E2E；同一处有两条独立守卫时改一条也是 dud——要各改一次（C-08：`enabled` 守卫与「0 是假值」各判一回）
 
 ### L-184 测试与验收环境要显式构造，不靠本机默认
 
@@ -68,7 +68,7 @@
 - Context: 归并自 L-075 / L-079 / L-083 / L-101 / L-113 / L-139 / L-143 / L-144 / L-165 / L-171 / L-172 / L-176
 - Observation: 判据会绿在「本机恰好没有那个环境变量」上；覆盖率读数会毁在 combine 前跑 report；小窗口压缩任务不先量固定开销就只测到溢出；「应拒绝启动」的用例没超时就会挂住；pty 缺控制终端（`tcgetpgrp == 0`）时 Ctrl-C 只是字节；`--session-dir` 不显式给，日志落回仓库根；手动 Playwright 前不重建 `dist`，测的是旧产物；**E2E 共享宿主的变更限流（120 次/60s）也是环境预算，新增用例先数 POST/DELETE；预算被主套件挤满时给新 spec 独立配置 + 独立端口（`playwright.p15.config.ts`），由门禁串行跑第二遍**。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/gates.sh` 的每次新 basetemp、`scripts/coverage-report.sh`
-- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`、`docs/verification/shell-s6-session-mgmt-uat.md`、`docs/verification/shell-p15-notifications-mutation.md`、`docs/verification/shell-v5-permission-and-layout-mutation.md`（需要 `--allow-danger-full-access` 的 E2E 进独立配置，主配置 `testIgnore`）
+- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`、`docs/verification/shell-s6-session-mgmt-uat.md`、`docs/verification/shell-p15-notifications-mutation.md`、`docs/verification/shell-v5-permission-and-layout-mutation.md`（需要 `--allow-danger-full-access` 的 E2E 进独立配置，主配置 `testIgnore`）、`docs/verification/agent-team-budget-and-limits-real-endpoint.md`（**真实端点必须显式 `--proxy`**：harness 按 ADR-0006 不读环境 `HTTP(S)_PROXY`，不传就 120s `PROVIDER_TIMEOUT`，会被误读成端点故障）
 - Why not executable: 依赖真实进程、pty、Playwright 与覆盖率工具链，静态脚本不能代跑这些环境。
 - Next use: 判据开头显式构造环境（清真实变量、钉 `--workspace` / `--session-dir`、给子进程超时）；资源上限做成可注入常量再用确定性判据钉机制；门禁输出不要经 `head` / `tail` 截断
 

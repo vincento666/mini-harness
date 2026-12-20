@@ -34,5 +34,5 @@
 - [x] 4.1 真实端点验收 —— `docs/verification/agent-team-budget-and-limits-real-endpoint.md`
 - [ ] 4.2 UAT 验收 —— 骨架与可达性写在 `docs/verification/agent-team-budget-and-limits-uat.md`，**由独立代理执行与判决**，本分支不含判决
 - [x] 4.3 变异测试一轮 —— `docs/verification/agent-team-budget-and-limits-mutation.md`
-- [x] 4.4 Learning Gate —— `docs/lessons.md` 收件箱三条（可执行两条 + 判断一条）
+- [x] 4.4 Learning Gate —— 收件箱当时已满 15/15（行预算 260/260），按「先消化」并进既有条目：可执行两条进 L-183（两条独立守卫时各改一次）与 L-184（真实端点必须显式 `--proxy`），判断一条进 L-181（真源优先级：spec scenario > design 散文）；`scripts/check-lessons.py` 通过
 - [ ] 4.5 归档时 sync delta 进主规格：`turn-loop`（一条 MODIFIED + 一条 ADDED）、`subagent-delegation`（一条 ADDED），`openspec validate --all --strict` 全量重跑；不手改主规格假绿 —— **属归档，本任务书不做**
