@@ -18,14 +18,14 @@
 ## 3. 边界与冻结面（seam ⑥ / ⑦）
 
 - [x] 3.1 派发后立刻取消（子会话还没写出 `session/start`）：子日志仍闭合（`session/start` … `session/end(ABORTED)`）、列表无 `running` 残留、`on_child_started` 与 `on_child_finished` 计数相等；先红 → 转绿
-- [x] 3.2 重复取消同一个仍活着的子会话：两次都 `202`，子日志不因此多出记录（前后 `last_seq` 只被子会话自己的收尾推进）；先红 → 转绿
+- [x] 3.2 重复取消同一个子会话：仍命中活条目则 `202`、已收尾则 `200 {"cancelled": false}`，两者都不多写记录（子日志恰一条 `error/abort` 与 `session/end`）；先红 → 转绿
 - [x] 3.3 冻结面：`protocol` 仍 `1`、`features` 仍 `["delta","chunks"]`、`capabilities` 仍五键、`GET /sessions` 九键、独立端点清单不新增路径、父 SSE 帧序列与基线逐帧一致（复用既有判据，零改动）；先红 → 转绿
 - [x] 3.4 普通 subagent 零回归：不调取消时，成功 / 失败 / 派发前失败三类委派的 `tool/result` 与三段文本逐字不变，父子日志形状与基线一致；先红 → 转绿
 
 ## 4. 收尾
 
-- [ ] 4.1 真实端点验收（记录 `docs/verification/subagent-live-control-real-endpoint.md`）：接真实端点跑一次「父派一个子会话 → 宿主取消它 → 父轮正常跑完、子日志 `ABORTED` 闭合」；mock 全绿不算完成
+- [x] 4.1 真实端点验收（记录 `docs/verification/subagent-live-control-real-endpoint.md`）：接真实端点跑一次「父派一个子会话 → 宿主取消它 → 父轮正常跑完、子日志 `ABORTED` 闭合」；mock 全绿不算完成
 - [ ] 4.2 UAT 验收（记录 `docs/verification/subagent-live-control-uat.md`，实现阶段落盘；独立代理跑与独立判决，非实现者；需人的场次先问人。场次骨架作为独立后续素材，不随本 propose 提交）
-- [ ] 4.3 变异测试一轮（记录 `docs/verification/subagent-live-control-mutation.md`）：按 design §5 的八个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
-- [ ] 4.4 Learning Gate：把本轮可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱（design §8 第 2 条「`ABORTED` → `OK` 的语义欠账」至少要进判断类），没有就写 `NO-PROMOTION`
+- [x] 4.3 变异测试一轮（记录 `docs/verification/subagent-live-control-mutation.md`）：按 design §5 的八个种子逐个改坏，确认每个都至少被一条测试杀死；还原前先看 `git status`
+- [x] 4.4 Learning Gate：把本轮可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱（design §8 第 2 条「`ABORTED` → `OK` 的语义欠账」至少要进判断类），没有就写 `NO-PROMOTION`
 - [ ] 4.5 归档时 sync delta 进主规格：`openspec/specs/host-api`（「取消只结束当前轮」MODIFIED + 四条 ADDED）与 `openspec/specs/subagent-delegation`（两条 ADDED）；本 change 本身在 `openspec 2.4.1` 下 `validate --strict` 已是 valid，但 `--all --strict` 全量仍红（既有规格的 >500 字警告与占位 Purpose），归档时要在能跑 CLI 的环境把 sync 后的全量重跑到全绿；在那之前**不手改主规格**

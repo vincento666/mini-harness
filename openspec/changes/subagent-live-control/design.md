@@ -81,7 +81,7 @@ on_child_started: Callable[[SessionEnv, str | None, str, asyncio.Event], None] |
   - 根命中 → 现状（running `202` / idle `200 {"cancelled": false}`）。
   - 子 id 已收尾（在 `index` 且 `parent_session_id` 非空）→ `200 {"cancelled": false}`：读面认得它（`GET /sessions/{id}` 是 200），取消面就不该说「不存在」。
   - 未知 id → `404 SESSION_NOT_FOUND`（现状不变）。
-- **幂等**：重复取消仍 `202`；`Event.set()` 幂等，不写额外记录。
+- **幂等**：活子会话重复取消仍 `202`；**已收尾**的子会话按三态回 `200 {"cancelled": false}`——两者都不多写记录。`Event.set()` 幂等，「取消了几次」不是可观察事实，日志里「恰一条 `error/abort` 与 `session/end`」才是判据。
 - **延迟**：不承诺瞬时。取消在最近的边界生效：正在进行的模型调用由 provider 按其取消语义收尾，在跑的工具调用被塌成子日志里的 `TOOL_CANCELLED`。与根会话 cancel 同一口径。
 - **错误**：
   - `set()` 失败不可能（`asyncio.Event` 无失败路径）；`cancel_child` 只返回布尔。
