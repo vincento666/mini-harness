@@ -41,6 +41,8 @@ function seed(): void {
     selectedWorkspaceId: null,
     workspaceErrors: {},
     createError: null,
+    // 设置对话框的开合已经进 store：每个用例都从「关」开始，别把上一个用例的浮窗带进来。
+    settingsOpen: false,
   });
 }
 
@@ -50,23 +52,24 @@ afterEach(() => {
 });
 
 describe("侧栏标题行与浮窗", () => {
-  it("标题行恰有四个图标按钮，底部不再有文字入口", () => {
+  it("标题行恰有三个图标按钮，新建会话是整行主按钮", () => {
     seed();
     render(<SessionSidebar />);
 
     const header = screen.getByTestId("sidebar-header");
     const buttons = within(header).getAllByRole("button");
-    expect(buttons).toHaveLength(4);
-    for (const testId of [
-      "new-session-open",
-      "new-session-custom",
-      "new-workspace-open",
-      "settings-open",
-    ]) {
+    expect(buttons).toHaveLength(3);
+    for (const testId of ["sessions-search-open", "new-workspace-open", "group-view-toggle"]) {
       const button = within(header).getByTestId(testId);
       expect(button.getAttribute("aria-label")).toBeTruthy();
       expect(button.getAttribute("title")).toBeTruthy();
     }
+    const create = screen.getByTestId("new-session-open");
+    expect(create.getAttribute("aria-label")).toBe("新建会话");
+    expect(create).toHaveTextContent("新建会话");
+    expect(create.className).toContain("new-session-btn");
+    expect(create.nextElementSibling).toBe(header);
+    expect(within(header).queryByTestId("new-session-custom")).toBeNull();
     expect(screen.queryByText("新建工作区")).toBeNull();
     expect(screen.queryByText("设置")).toBeNull();
   });
@@ -74,6 +77,7 @@ describe("侧栏标题行与浮窗", () => {
   it("点遮罩关闭设置后焦点回 settings-open", () => {
     seed();
     render(<SessionSidebar />);
+    fireEvent.click(screen.getByTestId("profile-menu"));
     const opener = screen.getByTestId("settings-open");
     opener.focus();
     fireEvent.click(opener);
@@ -89,6 +93,7 @@ describe("侧栏标题行与浮窗", () => {
     seed();
     render(<SessionSidebar />);
 
+    fireEvent.click(screen.getByTestId("profile-menu"));
     const opener = screen.getByTestId("settings-open");
     opener.focus();
     fireEvent.click(opener);
@@ -106,15 +111,16 @@ describe("侧栏标题行与浮窗", () => {
 
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByTestId("settings-open"));
+    expect(document.activeElement).toBe(opener);
   });
 
   it("设置入口是带内圆的齿轮图标，内容面不带第二层外框", () => {
     seed();
     render(<SessionSidebar />);
+    fireEvent.click(screen.getByTestId("profile-menu"));
     const svg = screen.getByTestId("settings-open").querySelector("svg");
-    expect(svg?.getAttribute("width")).toBe("16");
-    expect(svg?.getAttribute("height")).toBe("16");
+    expect(svg?.getAttribute("width")).toBe("14");
+    expect(svg?.getAttribute("height")).toBe("14");
     expect(svg?.getAttribute("viewBox")).toBe("0 0 16 16");
     expect(svg?.getAttribute("stroke")).toBe("currentColor");
     expect(svg?.getAttribute("stroke-width")).toBe("1.5");
@@ -127,22 +133,11 @@ describe("侧栏标题行与浮窗", () => {
     expect(panel.className).not.toContain("p-1");
     const dialog = screen.getByTestId("settings-dialog");
     expect(within(dialog).getAllByTestId("dialog-close")).toHaveLength(1);
-    expect(Object.keys(within(dialog).getAllByRole("button").filter(b => b.getAttribute("data-testid") === "settings-close"))).toHaveLength(0);
   });
 
-  it("自定义新建与新建分组都进浮窗", () => {
+  it("新建分组进浮窗", () => {
     seed();
     render(<SessionSidebar />);
-
-    fireEvent.click(screen.getByTestId("new-session-custom"));
-    expect(
-      within(screen.getByRole("dialog")).getByTestId("new-session-panel"),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByTestId("new-session-dialog")).toBe(screen.getByRole("dialog"));
-    expect(screen.getByTestId("new-session-panel").className).toBe("space-y-3");
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(screen.getByTestId("new-workspace-open"));
     expect(
@@ -151,6 +146,29 @@ describe("侧栏标题行与浮窗", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(screen.getByTestId("new-workspace-dialog")).toBe(screen.getByRole("dialog"));
     expect(screen.getByTestId("new-workspace-panel").className).toBe("space-y-2");
+  });
+
+  it("切换视图弹菜单，选平铺后分组头收起、选回来恢复", () => {
+    seed();
+    render(<SessionSidebar />);
+
+    const toggle = screen.getByTestId("group-view-toggle");
+    expect(toggle).toHaveAttribute("aria-haspopup", "menu");
+    expect(screen.queryByTestId("view-menu")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("view-menu")).toBeInTheDocument();
+    expect(screen.getByTestId("view-mode-grouped")).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(screen.getByTestId("view-mode-flat"));
+    expect(screen.queryByTestId("view-menu")).toBeNull();
+    expect(document.querySelector(".session-groups")).toHaveClass("is-flat");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("view-mode-flat")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByTestId("view-mode-grouped"));
+    expect(document.querySelector(".session-groups")).not.toHaveClass("is-flat");
   });
 });
 

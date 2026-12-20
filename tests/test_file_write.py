@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -202,12 +203,18 @@ def test_a_new_file_keeps_the_given_spelling_while_existing_parents_fold(tmp_pat
 
     key = path_key(tmp_path, "notes/NewFile.txt")
 
-    if folds:
-        assert key.endswith("Notes/NewFile.txt")
+    if os.name == "nt":
+        # Win32 的文件名大小写不敏感：路径键整体 normcase，父目录与新文件名都折叠成磁盘写法，
+        # 「新文件保持调用给的写法」在这里没有可分离的语义。
+        assert key.endswith("notes\\newfile.txt")
+        assert path_key(tmp_path, "notes/newfile.txt") == path_key(tmp_path, "notes/NewFile.txt")
     else:
-        assert key.endswith("notes/NewFile.txt")
-    # 新文件名还不存在、没有磁盘写法可言：两种写法仍是两个键（「新文件不需要先读」不变）
-    assert path_key(tmp_path, "notes/newfile.txt") != path_key(tmp_path, "notes/NewFile.txt")
+        if folds:
+            assert key.endswith("Notes/NewFile.txt")
+        else:
+            assert key.endswith("notes/NewFile.txt")
+        # 新文件名还不存在、没有磁盘写法可言：两种写法仍是两个键（「新文件不需要先读」不变）
+        assert path_key(tmp_path, "notes/newfile.txt") != path_key(tmp_path, "notes/NewFile.txt")
 
 
 def test_a_second_path_key_for_the_same_directories_hits_the_cache(
@@ -229,5 +236,9 @@ def test_a_second_path_key_for_the_same_directories_hits_the_cache(
     first = calls
     path_key(tmp_path, "Notes/Plan.MD")
 
-    assert first >= 1
+    if os.name == "nt":
+        # Win32 的键由 normcase 得到，一次目录都不列举：这里判「不列举」，缓存那条路径不适用。
+        assert first == 0
+    else:
+        assert first >= 1
     assert calls == first

@@ -85,14 +85,14 @@ test("空白不发，Enter 发送，Shift+Enter 换行", async ({ page, request 
       overflowY: computed.overflowY,
     };
   });
-  const surface = await page.evaluate(() => {
-    const raw = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+  const bubble = await page.evaluate(() => {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue("--bubble").trim();
     const [r, g, b] = raw.split(/\s+/).map(Number);
     return `rgb(${r}, ${g}, ${b})`;
   });
-  expect(cardStyle.radius).toBe("8px");
-  expect(cardStyle.borderTop).toBe("1px");
-  expect(cardStyle.background).toBe(surface);
+  expect(cardStyle.radius).toBe("28px");
+  expect(cardStyle.borderTop).toBe("0px");
+  expect(cardStyle.background).toBe(bubble);
   expect(cardStyle.paddingTop).toBe("8px");
   expect(cardStyle.rowGap).toBe("12px");
   expect(cardStyle.overflowX).not.toBe("hidden");
@@ -140,7 +140,7 @@ test("空白不发，Enter 发送，Shift+Enter 换行", async ({ page, request 
     };
   });
   expect(toolsStyle.justifyContent).toBe("space-between");
-  expect(toolsStyle.gap).toBe("8px");
+  expect(toolsStyle.gap).toBe("12px");
   expect(toolsStyle.paddingTop).toBe("4px");
   expect(toolsStyle.paddingRight).toBe("8px");
   expect(toolsStyle.paddingBottom).toBe("8px");
@@ -159,7 +159,9 @@ test("空白不发，Enter 发送，Shift+Enter 换行", async ({ page, request 
   expect((usageBox?.y ?? 0) + 1).toBeGreaterThanOrEqual(
     (cardBox?.y ?? 0) + (cardBox?.height ?? 0) - 2,
   );
-  expect(Math.abs((inputBox?.width ?? 0) - ((cardBox?.width ?? 0) - 2))).toBeLessThanOrEqual(2);
+  expect(
+    Math.abs((inputBox?.width ?? 0) - (cardBox?.width ?? 0)),
+  ).toBeLessThanOrEqual(2);
 
   // 底行顺序：权限在左、模型在中、发送在右；发送是 32×32 圆形。
   const permission = await page.getByTestId("permission-select").boundingBox();

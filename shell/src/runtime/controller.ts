@@ -1,3 +1,4 @@
+import { asciiAttachmentName, attachmentHeaderName } from "../core/attachments";
 import {
   backoffSeconds,
   connectionEnded,
@@ -15,18 +16,31 @@ import {
   type Snapshot,
 } from "../core/events";
 import type { ApprovalMode, SandboxLevel } from "../core/permission";
-import { request, requestJson, responseError, UnauthorizedError } from "./http";
+import { ApiError, request, requestJson, responseError, UnauthorizedError } from "./http";
 import { readSse } from "./sse";
 import type {
   AcceptedResponse,
+  AttachmentUploadResponse,
   CancelResponse,
   CommandList,
   CommandResponse,
   CreateSessionBody,
   CreateSessionResponse,
+  GenerateTitleResponse,
+  ModelEffortCatalog,
+  ProviderInput,
+  ProviderList,
+  ProviderModelsResponse,
+  ProviderSaveResponse,
+  ScheduleDraft,
+  ScheduleList,
+  ScheduleTask,
   SendMessageResponse,
   SessionEntry,
   SessionList,
+  SkillDetailResponse,
+  SkillList,
+  SkillResponse,
 } from "./types";
 
 export async function listSessions(): Promise<SessionEntry[]> {
@@ -64,7 +78,11 @@ export interface SwitchModelResponse {
     api_key_env: string | null;
     window: number;
     reserve: number;
+    /** 生效的思考强度；null 是「这个模型没有强度开关」。 */
+    reasoning_effort: string | null;
   };
+  /** 请求的档位不被模型支持时，宿主在这里显式说明降级（不静默吞掉）。 */
+  degraded: { requested: string; applied: string | null } | null;
   applies: "next_turn";
   cursor: number;
 }
@@ -81,6 +99,11 @@ export function requestSwitchModel(
       body: JSON.stringify(body),
     },
   );
+}
+
+/** 思考强度的只读目录：菜单按它渲染「推理等级」列（模型级优先）。 */
+export function listModelEfforts(): Promise<ModelEffortCatalog> {
+  return requestJson<ModelEffortCatalog>("/models/efforts");
 }
 
 /** 会话内切换围栏两条轴：生效在下一个轮边界（`applies`）。 */
@@ -107,19 +130,160 @@ export function requestSwitchPermission(
 export function requestSendMessage(
   sessionId: string,
   content: string,
+  attachmentIds: readonly string[] = [],
 ): Promise<SendMessageResponse> {
+  const body: Record<string, unknown> = { content };
+  // 只在真有附件时带字段：没有附件的请求体保持原样。
+  if (attachmentIds.length > 0) body.attachments = attachmentIds;
   return requestJson<SendMessageResponse>(
     `/sessions/${encodeURIComponent(sessionId)}/messages`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify(body),
     },
   );
 }
 
+/**
+ * 上传一个附件到宿主，返回宿主侧附件 id（发消息时用它引用）。
+ *
+ * 契约为裸字节：body 就是文件本身，文件名走必填头 `X-Attachment-Name`（内核取 basename，
+ * 不做百分号解码），因此这里发 ASCII 安全名；中文展示名由壳侧自己保留。
+ * 带降级副本时先传副本（失败不阻塞），再把副本 id 写进主文件的头名后缀。
+ */
+export async function requestUploadAttachment(
+  sessionId: string,
+  file: File,
+  fallback?: File,
+): Promise<string> {
+  let pointer: { id: string; ext: string } | null = null;
+  if (fallback !== undefined) {
+    try {
+      const id = await postAttachment(sessionId, fallback, asciiAttachmentName(fallback.name));
+      pointer = { id, ext: FALLBACK_EXT[fallback.type] ?? "png" };
+    } catch {
+      // 副本只是模型拒绝时的兜底：传不上去就不带指针，主文件照常上传。
+      pointer = null;
+    }
+  }
+  return postAttachment(sessionId, file, attachmentHeaderName(file.name, pointer));
+}
+
+/** 降级副本的 mime → 头后缀里的扩展名（内核按扩展名还原副本 mime）。 */
+const FALLBACK_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+async function postAttachment(sessionId: string, file: File, headerName: string): Promise<string> {
+  const response = await request(`/sessions/${encodeURIComponent(sessionId)}/attachments`, {
+    method: "POST",
+    headers: {
+      "Content-Type": file.type === "" ? "application/octet-stream" : file.type,
+      "X-Attachment-Name": headerName,
+    },
+    body: file,
+  });
+  if (!response.ok) throw await responseError(response);
+  const body = (await response.json()) as AttachmentUploadResponse;
+  if (typeof body.id !== "string" || body.id === "") {
+    throw new ApiError(200, "ATTACHMENT_INVALID", "上传响应里没有附件 id");
+  }
+  return body.id;
+}
+
+/** 首条消息之后让宿主用模型总结标题；失败/超时宿主回派生标题（`generated: false`）。 */
+export function requestGenerateTitle(sessionId: string): Promise<GenerateTitleResponse> {
+  return requestJson<GenerateTitleResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/title`,
+    { method: "POST" },
+  );
+}
+
+/** 宿主侧的 provider 面：token 只在宿主，响应只有 `has_token`。 */
+export function listProviders(): Promise<ProviderList> {
+  return requestJson<ProviderList>("/providers");
+}
+
+export function saveProvider(input: ProviderInput): Promise<ProviderSaveResponse> {
+  return requestJson<ProviderSaveResponse>("/providers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function removeProvider(
+  providerId: string,
+): Promise<{ deleted: string; default_provider_id: string | null }> {
+  return requestJson<{ deleted: string; default_provider_id: string | null }>(
+    `/providers/${encodeURIComponent(providerId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function requestProviderModels(providerId: string): Promise<ProviderModelsResponse> {
+  return requestJson<ProviderModelsResponse>(
+    `/providers/${encodeURIComponent(providerId)}/models`,
+    { method: "POST" },
+  );
+}
+
+export function setProviderDefault(
+  providerId: string,
+  model?: string,
+): Promise<ProviderSaveResponse> {
+  return requestJson<ProviderSaveResponse>(
+    `/providers/${encodeURIComponent(providerId)}/default`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(model === undefined ? {} : { model }),
+    },
+  );
+}
 export async function listCommands(sessionId: string): Promise<CommandList> {
   return requestJson<CommandList>(`/commands?session_id=${encodeURIComponent(sessionId)}`);
+}
+
+/** 技能目录：宿主每次调用都重新扫盘，所以「重新扫描」就是再调一次这里。 */
+export function listSkills(): Promise<SkillList> {
+  return requestJson<SkillList>("/skills");
+}
+
+export function patchSkill(name: string, enabled: boolean): Promise<SkillResponse> {
+  return requestJson<SkillResponse>(`/skills/${encodeURIComponent(name)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+/** 单条技能的详情（正文按需拉，不进列表）。 */
+export function getSkill(name: string): Promise<SkillDetailResponse> {
+  return requestJson<SkillDetailResponse>(`/skills/${encodeURIComponent(name)}`);
+}
+
+/** 导入技能包：请求体是文件字节，层级与覆盖走请求头；宿主按 zip 结构识别（不看扩展名）。 */
+export interface SkillImportInput {
+  file: File;
+  layer: "user" | "project";
+  overwrite?: boolean;
+}
+
+export function importSkill(input: SkillImportInput): Promise<SkillResponse> {
+  return requestJson<SkillResponse>("/skills/import", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-Skill-Layer": input.layer,
+      "X-Skill-Overwrite": input.overwrite === true ? "true" : "false",
+    },
+    body: input.file,
+  });
 }
 
 export function requestCommand(
@@ -391,4 +555,33 @@ export function watchSessions(run: () => void, intervalMs = 5000): () => void {
     if (!document.hidden) run();
   }, intervalMs);
   return () => window.clearInterval(timer);
+}
+
+export async function listSchedules(): Promise<ScheduleTask[]> {
+  const body = await requestJson<ScheduleList>("/schedules");
+  return Array.isArray(body.schedules) ? body.schedules : [];
+}
+
+export function createSchedule(draft: ScheduleDraft): Promise<ScheduleTask> {
+  return requestJson<ScheduleTask>("/schedules", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(draft),
+  });
+}
+
+export function patchSchedule(
+  id: string,
+  patch: Partial<ScheduleDraft> & { enabled?: boolean },
+): Promise<ScheduleTask> {
+  return requestJson<ScheduleTask>(`/schedules/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteSchedule(id: string): Promise<void> {
+  const response = await request(`/schedules/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) throw await responseError(response);
 }

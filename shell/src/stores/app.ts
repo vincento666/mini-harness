@@ -7,7 +7,7 @@ import type { EventRecord, Frame } from "../core/events";
 import { attentionEvents, attentionSnapshot, type AttentionSnapshot } from "../core/notify";
 import { reconcilePending, type PendingMessage } from "../core/pending";
 import type { ApprovalMode, PermissionAxes, SandboxLevel } from "../core/permission";
-import { initialProjection, reduce, type ProjectionState } from "../core/reduce";
+import { initialProjection, reduceMany, type ProjectionState } from "../core/reduce";
 import { snapshotRows, type Baseline } from "../core/transcript";
 import {
   classifyCreateError,
@@ -20,12 +20,19 @@ import {
   type WorkspaceDefaults,
   type WorkspaceState,
 } from "../core/workspaces";
+import { isProviderConfigured } from "../core/provider-presets";
 import {
   connectLiveSession,
   fetchHistoryRecords,
   listCommands,
+  importSkill as importSkillRequest,
+  listModelEfforts,
+  listProviders,
   listSessions,
+  listSkills,
   loadSnapshot,
+  patchSkill,
+  removeProvider as removeProviderRequest,
   replayHistory,
   requestAnswer,
   requestApproval,
@@ -33,10 +40,20 @@ import {
   requestCommand,
   requestCreateSession,
   requestDeleteSession,
+  requestGenerateTitle,
+  requestProviderModels,
   requestResume,
   requestSendMessage,
   requestSwitchModel,
   requestSwitchPermission,
+  requestUploadAttachment,
+  createSchedule as createScheduleRequest,
+  deleteSchedule as deleteScheduleRequest,
+  listSchedules,
+  patchSchedule as patchScheduleRequest,
+  saveProvider as saveProviderRequest,
+  setProviderDefault,
+  type SkillImportInput,
   type SwitchModelResponse,
   watchSessions as watchSessionPolling,
 } from "../runtime/controller";
@@ -52,11 +69,29 @@ import {
   writeToken,
 } from "../runtime/http";
 import { loadRightRail, loadSettings, loadWorkspaces, saveRightRail, saveSettings, saveWorkspaces, type RightRailTab, type Settings } from "../runtime/prefs";
-import type { CommandEntry, CreateSessionBody, Health, SessionEntry } from "../runtime/types";
+import type {
+  CommandEntry,
+  CreateSessionBody,
+  Health,
+  ModelEffortCatalog,
+  ProviderInput,
+  ProviderModelsResponse,
+  ProviderView,
+  ScheduleDraft,
+  ScheduleTask,
+  SessionEntry,
+  SkillView,
+} from "../runtime/types";
 
 export type AppPhase = "checking" | "no-token" | "ready" | "incompatible" | "error";
 
 export type SendResult = "sent" | "queued" | "busy" | "error" | "no-session";
+
+/** 技能导入的三态：成功带回实际落位，冲突单列，错误带用户文案。 */
+export type SkillImportResult =
+  | { status: "ok"; skill: SkillView }
+  | { status: "conflict"; message: string }
+  | { status: "error"; message: string };
 
 export interface ReplayState {
   active: boolean;
@@ -72,6 +107,39 @@ function messageOf(error: unknown): string {
   return "请求失败";
 }
 
+/** 导入失败的用户文案：内部码只做分支，绝不拼进展示文本。 */
+function skillImportMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "SKILL_TOO_LARGE") {
+      return "技能包超过 8 MiB；请删掉不必要的大文件后重试。";
+    }
+    return error.detail;
+  }
+  return "导入失败，请重试。";
+}
+
+/**
+ * 保存 provider：内核还没加 `vision` 字段时宿主会按「不认识的字段」400 拒收。
+ * 这种情形去掉该字段重发一次——勾选已经记在壳侧设置里，不能因此整条保存失败。
+ */
+async function saveProviderCompat(
+  input: ProviderInput,
+): Promise<Awaited<ReturnType<typeof saveProviderRequest>>> {
+  try {
+    return await saveProviderRequest(input);
+  } catch (error) {
+    const rejectedVision =
+      input.vision !== undefined &&
+      error instanceof ApiError &&
+      error.code === "INVALID_ARGUMENT" &&
+      error.detail.includes("vision");
+    if (!rejectedVision) throw error;
+    const rest: ProviderInput = { ...input };
+    delete rest.vision;
+    return saveProviderRequest(rest);
+  }
+}
+
 /** 同一时刻只有一条会话连接；换会话或关闭时先中断旧连接。 */
 let activeStream: AbortController | null = null;
 let stopClock: (() => void) | null = null;
@@ -85,6 +153,8 @@ type ResumeResult = "ok" | "busy" | "not-found" | "error" | "no-session";
 let notifyBaselineSeq: number | null = null;
 /** 上一次已读的关注状态；用于对新帧做差量，避免历史重放成新通知。 */
 let attentionSeen: AttentionSnapshot | null = null;
+/** 本页由壳自己新建的会话：标题请求只替这些会话发，不给历史/外部会话添模型调用。 */
+const shellCreatedSessions = new Set<string>();
 
 /** 只有这几类 durable 帧会改变待决/轮尾，避免每个 assistant/chunk 全量重扫。 */
 const ATTENTION_FRAME_TYPES = new Set([
@@ -101,7 +171,73 @@ function stopStream(): void {
   activeStream = null;
   stopClock?.();
   stopClock = null;
+  discardQueuedFrames();
 }
+
+/**
+ * 流式帧合并（UAT-Bug9）：一次长思考会落下成百上千条 `assistant/chunk`，
+ * 逐帧落投影会让画布每来一条就整棵重算、整表重渲，主线程被钉死。
+ * 这里先把帧攒起来，按动画帧（浏览器）或立即（无 rAF 的测试环境）合批落一次。
+ *
+ * 只挂 rAF 不够：窗口被遮挡或标签页在后台时 rAF 不回调，帧会一路攒到恢复那一刻
+ * 一次性落出来（用户看到的是「卡死然后突然整段输出」）。所以再加一道墙钟上界。
+ */
+const FLUSH_MAX_DELAY_MS = 100;
+
+let frameQueue: Frame[] = [];
+let frameQueueOwner: AbortController | null = null;
+let frameFlushHandle: number | null = null;
+let frameFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function runFrameFlush(): void {
+  if (frameFlushHandle !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(frameFlushHandle);
+  }
+  frameFlushHandle = null;
+  if (frameFlushTimer !== null) {
+    clearTimeout(frameFlushTimer);
+    frameFlushTimer = null;
+  }
+  const frames = frameQueue;
+  frameQueue = [];
+  if (frames.length > 0) useAppStore.getState().applyFrames(frames);
+}
+
+function scheduleFrameFlush(): void {
+  if (frameFlushHandle !== null || frameFlushTimer !== null) return;
+  if (typeof requestAnimationFrame !== "function") {
+    runFrameFlush();
+    return;
+  }
+  frameFlushHandle = requestAnimationFrame(runFrameFlush);
+  frameFlushTimer = setTimeout(runFrameFlush, FLUSH_MAX_DELAY_MS);
+}
+
+function enqueueFrame(owner: AbortController, frame: Frame): void {
+  if (frameQueueOwner !== owner) {
+    frameQueue = [];
+    frameQueueOwner = owner;
+  }
+  frameQueue.push(frame);
+  scheduleFrameFlush();
+}
+
+/** 换会话/断流：队列里属于旧连接的帧一律作废，不得落到新会话的投影上。 */
+function discardQueuedFrames(): void {
+  if (frameFlushHandle !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(frameFlushHandle);
+  }
+  frameFlushHandle = null;
+  if (frameFlushTimer !== null) {
+    clearTimeout(frameFlushTimer);
+    frameFlushTimer = null;
+  }
+  frameQueue = [];
+  frameQueueOwner = null;
+}
+
+/** 主会话区三个页签：标题栏（画布外）与画布共用同一份状态。 */
+export type CanvasTab = "conversation" | "events" | "trajectory";
 
 interface AppState {
   phase: AppPhase;
@@ -112,6 +248,27 @@ interface AppState {
   /** 首次列表请求是否已有结果（成功或失败）；用于区分「加载中」与「确实为空」。 */
   sessionsLoaded: boolean;
   sessionsError: string | null;
+  /** 宿主侧 provider（token 只有 `has_token`）；启动引导与设置都读这一份。 */
+  providers: ProviderView[];
+  providersLoaded: boolean;
+  providersError: string | null;
+  /** 宿主发现到的技能（含禁用项）；设置里的「技能」页读这一份。 */
+  skills: SkillView[];
+  skillsLoading: boolean;
+  skillsError: string | null;
+  /** 定时任务：只在打开面板时拉（能力键缺失时入口都不显示）。 */
+  schedules: ScheduleTask[];
+  schedulesError: string | null;
+  schedulesOpen: boolean;
+  openSchedules: () => void;
+  closeSchedules: () => void;
+  loadSchedules: () => Promise<void>;
+  createSchedule: (draft: ScheduleDraft) => Promise<boolean>;
+  patchSchedule: (
+    id: string,
+    patch: Partial<ScheduleDraft> & { enabled?: boolean },
+  ) => Promise<boolean>;
+  removeSchedule: (id: string) => Promise<boolean>;
   currentSessionId: string | null;
   createError: string | null;
   projection: ProjectionState;
@@ -123,6 +280,8 @@ interface AppState {
   following: boolean;
   unreadRows: number;
   scrollRequest: number;
+  /** 自增即请求把最新一条用户消息顶到视口上缘；App 只认变化。 */
+  anchorRequest: number;
   drafts: Record<string, { text: string; start: number; end: number }>;
   commands: CommandEntry[];
   commandsError: string | null;
@@ -144,6 +303,16 @@ interface AppState {
     sinceSeq: number;
   } | null;
   modelError: string | null;
+  /** 强度被降级时的那句说明（不是错误：宿主已按模型默认档生效）。 */
+  modelNotice: string | null;
+  /** 强度候选（`GET /models/efforts`）；旧宿主没有该端点时保持 null，菜单按内核词表兜底。 */
+  effortCatalog: ModelEffortCatalog | null;
+  loadEfforts: () => Promise<void>;
+  /** 把选中的强度写回 provider 记录（重启后仍然保留）。 */
+  saveProviderEffort: (providerId: string, effort: string) => Promise<void>;
+  /** 设置对话框开合：侧栏与 composer 共用（菜单底部「进入模型设置」）。 */
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
   /** 已受理、等下一个轮边界生效的权限；`sinceSeq` 之后出现 `turn/start` 即视为已生效。 */
   permissionSwitch: {
     sessionId: string;
@@ -153,6 +322,8 @@ interface AppState {
   permissionError: string | null;
   rightRailOpen: boolean;
   rightRailTab: RightRailTab;
+  /** 主会话区页签：标题栏与画布共用（标题栏在画布外，切页不随滚动跑掉）。 */
+  canvasTab: CanvasTab;
   replay: ReplayState;
   settings: Settings;
   activeArtifact: { path: string; title: string } | null;
@@ -177,15 +348,34 @@ interface AppState {
   ) => void;
   removeWorkspace: (id: string) => void;
   selectWorkspace: (id: string | null) => void;
-  createSessionInWorkspace: (workspaceId: string | null) => Promise<boolean>;
+  createSessionInWorkspace: (workspaceId: string | null, draft?: string) => Promise<boolean>;
   bootstrap: () => Promise<void>;
   submitToken: (token: string) => Promise<void>;
   loadSessions: () => Promise<void>;
   watchSessions: () => () => void;
+  loadProviders: () => Promise<void>;
+  /** 重新扫描技能目录（宿主每次调用都重新扫盘）。 */
+  loadSkills: () => Promise<void>;
+  /** 切换一个技能的启用态：成功后只替换该行，不重拉整表。 */
+  setSkillEnabled: (name: string, enabled: boolean) => Promise<boolean>;
+  /** 导入技能包：成功后按宿主真源重拉列表；冲突与错误交给界面。 */
+  importSkill: (input: SkillImportInput) => Promise<SkillImportResult>;
+  saveProvider: (input: ProviderInput) => Promise<ProviderView | null>;
+  removeProvider: (providerId: string) => Promise<boolean>;
+  fetchProviderModels: (providerId: string) => Promise<ProviderModelsResponse | null>;
+  useProvider: (providerId: string, model?: string) => Promise<ProviderView | null>;
   selectSession: (sessionId: string | null) => void;
   createSession: (body: CreateSessionBody) => Promise<boolean>;
   deleteSession: (sessionId: string) => Promise<boolean>;
-  sendMessage: (content: string) => Promise<SendResult>;
+  sendMessage: (content: string, attachmentIds?: readonly string[]) => Promise<SendResult>;
+  /** 上传单个附件：成功给宿主侧 id，失败把原因交回 composer（不退回本地标记）。 */
+  uploadAttachment: (
+    sessionId: string,
+    file: File,
+    fallback?: File,
+  ) => Promise<{ id: string } | { error: string }>;
+  /** 首条消息之后让宿主总结标题；失败静默，保留派生标题。 */
+  generateSessionTitle: (sessionId: string) => Promise<void>;
   setFollowing: (following: boolean) => void;
   requestScrollToBottom: () => void;
   setDraft: (sessionId: string, draft: { text: string; start: number; end: number }) => void;
@@ -207,9 +397,11 @@ interface AppState {
   decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
   answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
   applyFrame: (frame: Frame) => void;
+  applyFrames: (frames: readonly Frame[]) => void;
   toggleRightRail: () => void;
   openRightRail: (tab: RightRailTab) => void;
   setRightRailTab: (tab: RightRailTab) => void;
+  setCanvasTab: (tab: CanvasTab) => void;
   setActiveArtifact: (artifact: { path: string; title: string } | null) => void;
   setActiveFile: (file: { path: string; line: number | null } | null) => void;
   setDiffSelection: (path: string | null) => void;
@@ -228,10 +420,13 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ connection: initialConnection });
 
     const onFrame = (frame: Frame) => {
-      if (!controller.signal.aborted) get().applyFrame(frame);
+      if (!controller.signal.aborted) enqueueFrame(controller, frame);
     };
     const onConnection = (connection: ConnectionState) => {
-      if (!controller.signal.aborted) set({ connection });
+      if (controller.signal.aborted) return;
+      // 终态前把队列里剩下的帧落下去，别让最后几条记录留在缓冲里。
+      if (connection.status === "ended") runFrameFlush();
+      set({ connection });
     };
     const onUnauthorized = () => {
       stopStream();
@@ -389,6 +584,7 @@ export const useAppStore = create<AppState>((set, get) => {
       composerError: null,
       modelSwitch: null,
       modelError: null,
+      modelNotice: null,
       permissionSwitch: null,
       permissionError: null,
       decidedApprovals: new Set<string>(),
@@ -420,6 +616,15 @@ export const useAppStore = create<AppState>((set, get) => {
   sessions: [],
   sessionsLoaded: false,
   sessionsError: null,
+  providers: [],
+  providersLoaded: false,
+  providersError: null,
+  skills: [],
+  skillsLoading: false,
+  skillsError: null,
+  schedules: [],
+  schedulesError: null,
+  schedulesOpen: false,
   currentSessionId: null,
   createError: null,
   projection: initialProjection,
@@ -430,6 +635,7 @@ export const useAppStore = create<AppState>((set, get) => {
   following: true,
   unreadRows: 0,
   scrollRequest: 0,
+  anchorRequest: 0,
   drafts: {},
   commands: [],
   commandsError: null,
@@ -445,10 +651,14 @@ export const useAppStore = create<AppState>((set, get) => {
   composerError: null,
   modelSwitch: null,
   modelError: null,
+  modelNotice: null,
+  effortCatalog: null,
+  settingsOpen: false,
   permissionSwitch: null,
   permissionError: null,
   rightRailOpen: false,
   rightRailTab: "file",
+  canvasTab: "conversation",
   activeArtifact: null,
   activeFile: null,
   diffSelection: null,
@@ -515,6 +725,258 @@ export const useAppStore = create<AppState>((set, get) => {
     return watchSessionPolling(() => void get().loadSessions());
   },
 
+  async loadProviders() {
+    try {
+      const listed = await listProviders();
+      set({
+        providers: Array.isArray(listed.providers) ? listed.providers : [],
+        providersLoaded: true,
+        providersError: null,
+      });
+      // 换浏览器 / 清缓存后 localStorage 里没有默认 provider：宿主有默认记录就吸收它，
+      // 否则新建会话不带 provider_id，会落到宿主的 mock 默认并返回技术性 400。
+      const settings = get().settings;
+      if (
+        settings.default_provider_id === undefined &&
+        !isProviderConfigured(settings.profiles) &&
+        listed.default_provider_id !== null
+      ) {
+        get().updateSettings({ ...settings, default_provider_id: listed.default_provider_id });
+      }
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      set({ providersLoaded: true, providersError: messageOf(error) });
+    }
+  },
+
+  async loadSkills() {
+    set({ skillsLoading: true, skillsError: null });
+    try {
+      const listed = await listSkills();
+      set({
+        skills: Array.isArray(listed.skills) ? listed.skills : [],
+        skillsLoading: false,
+        skillsError: null,
+      });
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      set({ skillsLoading: false, skillsError: messageOf(error) });
+    }
+  },
+
+  async setSkillEnabled(name, enabled) {
+    try {
+      const response = await patchSkill(name, enabled);
+      set({
+        skills: get().skills.map((skill) =>
+          skill.name === name ? response.skill : skill,
+        ),
+        skillsError: null,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      // 开关失败保留原状态：只有错误文本变，行不改。
+      set({ skillsError: messageOf(error) });
+      return false;
+    }
+  },
+
+  openSchedules() {
+    // 拉取由面板挂载时的 effect 负责：打开一次只发一次 GET，不在入口预取。
+    set({ schedulesOpen: true });
+  },
+
+  closeSchedules() {
+    set({ schedulesOpen: false });
+  },
+
+  async loadSchedules() {
+    try {
+      const schedules = await listSchedules();
+      set({ schedules, schedulesError: null });
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      // 刷新失败不清空已渲染列表，只在面板顶部提示（与 /sessions 同一口径）。
+      set({ schedulesError: messageOf(error) });
+    }
+  },
+
+  async createSchedule(draft) {
+    try {
+      const created = await createScheduleRequest(draft);
+      set({ schedules: [...get().schedules, created], schedulesError: null });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ schedulesError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async patchSchedule(id, patch) {
+    try {
+      const updated = await patchScheduleRequest(id, patch);
+      // 只替换这一行：不重拉整表，切走再切回也只有一个在途请求的语义由调用方保证。
+      set({
+        schedules: get().schedules.map((task) => (task.id === id ? updated : task)),
+        schedulesError: null,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ schedulesError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async removeSchedule(id) {
+    try {
+      await deleteScheduleRequest(id);
+      set({
+        schedules: get().schedules.filter((task) => task.id !== id),
+        schedulesError: null,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ schedulesError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async importSkill(input) {
+    try {
+      const response = await importSkillRequest(input);
+      // 以宿主发现结果为真源：本地追加会造出同名重复行（跨层导入的旧缺口）。
+      await get().loadSkills();
+      return { status: "ok", skill: response.skill };
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return { status: "error", message: "访问令牌已失效，请重新输入。" };
+      }
+      if (error instanceof ApiError && error.code === "SKILL_EXISTS") {
+        return { status: "conflict", message: error.detail };
+      }
+      return { status: "error", message: skillImportMessage(error) };
+    }
+  },
+
+  async saveProvider(input) {
+    set({ providersError: null });
+    try {
+      const saved = await saveProviderCompat(input);
+      await get().loadProviders();
+      // 视觉勾选随 provider 走：宿主认这个字段就落宿主；旧宿主拒收时仍记在壳侧设置里。
+      if (input.vision !== undefined) {
+        const settings = get().settings;
+        get().updateSettings({
+          ...settings,
+          providerVision: { ...(settings.providerVision ?? {}), [saved.provider.id]: input.vision },
+        });
+      }
+      // 第一条 provider 自动成为默认：把 id 记进设置，新建会话就引用它。
+      const settings = get().settings;
+      if (settings.default_provider_id === undefined && saved.default_provider_id !== null) {
+        get().updateSettings({ ...settings, default_provider_id: saved.default_provider_id });
+      }
+      return saved.provider;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return null;
+      }
+      set({ providersError: messageOf(error) });
+      return null;
+    }
+  },
+
+  async removeProvider(providerId) {
+    try {
+      await removeProviderRequest(providerId);
+      const settings = get().settings;
+      if (settings.default_provider_id === providerId) {
+        const next: Settings = { ...settings };
+        delete next.default_provider_id;
+        get().updateSettings(next);
+      }
+      await get().loadProviders();
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return false;
+      }
+      set({ providersError: messageOf(error) });
+      return false;
+    }
+  },
+
+  async fetchProviderModels(providerId) {
+    try {
+      const listed = await requestProviderModels(providerId);
+      await get().loadProviders();
+      return listed;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return null;
+      }
+      set({ providersError: messageOf(error) });
+      return null;
+    }
+  },
+
+  async useProvider(providerId, model) {
+    try {
+      const saved = await setProviderDefault(providerId, model);
+      get().updateSettings({ ...get().settings, default_provider_id: providerId });
+      await get().loadProviders();
+      return saved.provider;
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return null;
+      }
+      set({ providersError: messageOf(error) });
+      return null;
+    }
+  },
+
   selectSession(sessionId) {
     if (sessionId === get().currentSessionId) return;
     stopStream();
@@ -529,6 +991,7 @@ export const useAppStore = create<AppState>((set, get) => {
       composerError: null,
       modelSwitch: null,
       modelError: null,
+      modelNotice: null,
       permissionSwitch: null,
       permissionError: null,
       decidedApprovals: new Set<string>(),
@@ -557,6 +1020,7 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ createError: null });
     try {
       const created = await requestCreateSession(body);
+      shellCreatedSessions.add(created.session_id);
       enterCreatedSession(created.session_id);
       await get().loadSessions();
       void get().loadCommands();
@@ -607,20 +1071,36 @@ export const useAppStore = create<AppState>((set, get) => {
     commitWorkspaces({ ...get().workspaceState, lastSelectedWorkspaceId: id ?? undefined });
   },
 
-  async createSessionInWorkspace(workspaceId) {
+  async createSessionInWorkspace(workspaceId, draft) {
     const key = workspaceId ?? "ungrouped";
     set((state) => {
       const errors = { ...state.workspaceErrors };
       delete errors[key];
-      return { workspaceErrors: errors };
+      return { workspaceErrors: errors, createError: null };
     });
     const workspace =
       workspaceId === null
         ? null
         : get().workspaceState.workspaces.find((item) => item.id === workspaceId) ?? null;
     const plan = planSessionBody(workspace, get().settings, get().health?.capabilities ?? null);
+    // 请求体里没有任何 provider：宿主的默认 provider 是 mock，缺 fixture 时会回
+    // `--provider mock 需要 --fixture` 这类技术错误。失败原因换成可读的引导，
+    // 但请求照发——宿主也可能用启动参数配好了默认 provider。
+    const planHasProvider =
+      plan.body.provider_id !== undefined || plan.body.provider !== undefined;
     try {
       const created = await requestCreateSession(plan.body);
+      shellCreatedSessions.add(created.session_id);
+      // 门户带进来的首条消息先落成新会话的草稿：dock 里的输入卡挂载后能接着改，
+      // 发送失败也不丢人刚打的字（成功路径由 Composer 自己清草稿）。
+      if (draft !== undefined) {
+        set((state) => ({
+          drafts: {
+            ...state.drafts,
+            [created.session_id]: { text: draft, start: draft.length, end: draft.length },
+          },
+        }));
+      }
       enterCreatedSession(created.session_id);
       await get().loadSessions();
       void get().loadCommands();
@@ -633,12 +1113,23 @@ export const useAppStore = create<AppState>((set, get) => {
         return false;
       }
       const classified = classifyCreateError(messageOf(error));
+      const raw = messageOf(error);
+      // 请求体里没有任何 provider 且宿主回的是 mock 缺 fixture：这是「还没配模型服务」，
+      // 不该把 `--provider mock 需要 --fixture` 原样抛给用户，换成能行动的引导。
+      const human =
+        !planHasProvider && /--provider mock 需要 --fixture/.test(raw)
+          ? "还没有配置模型服务：先点「配置模型服务」添加一个模型服务"
+          : classified.human;
       if (classified.code === "INVALID_ARGUMENT") {
-        set((state) => ({
-          workspaceErrors: { ...state.workspaceErrors, [key]: classified.human },
-        }));
+        if (workspaceId === null) {
+          set({ createError: human });
+        } else {
+          set((state) => ({
+            workspaceErrors: { ...state.workspaceErrors, [key]: human },
+          }));
+        }
       } else {
-        set({ createError: classified.human });
+        set({ createError: human });
       }
       return false;
     }
@@ -682,15 +1173,24 @@ export const useAppStore = create<AppState>((set, get) => {
     }
   },
 
-  async sendMessage(content) {
+  async sendMessage(content, attachmentIds) {
     const trimmed = content.trim();
+    const ids = attachmentIds ?? [];
     const sessionId = get().currentSessionId;
-    if (trimmed === "" || sessionId === null) return "no-session";
+    // 纯附件消息合法：content 空但有附件 id 就照发。
+    if (sessionId === null || (trimmed === "" && ids.length === 0)) return "no-session";
     set({ composerError: null });
     const baselineSeq = get().projection.lastSeq;
+    // 首条消息之后让宿主另发一次模型请求总结标题；已有轮次的会话不再打扰模型。
+    const known = get().sessions.find((entry) => entry.session_id === sessionId);
+    const firstMessage = known === undefined || known.turns === 0;
     try {
-      const accepted = await requestSendMessage(sessionId, trimmed);
+      const accepted = await requestSendMessage(sessionId, trimmed, ids);
       set((state) => {
+        // 纯附件消息没有正文：不造空气泡，只把视口推到最新。
+        if (trimmed === "") {
+          return { anchorRequest: state.anchorRequest + 1 };
+        }
         // 快速一轮可能在 POST 返回前就已落盘 durable user/message；append 后立刻收口一次，
         // 否则乐观气泡会一直留到下一次事件或刷新。
         const pending = reconcilePending(
@@ -705,9 +1205,18 @@ export const useAppStore = create<AppState>((set, get) => {
           ],
           state.projection.records,
         );
-        return { pending, nextPendingId: state.nextPendingId + 1 };
+        return {
+          pending,
+          nextPendingId: state.nextPendingId + 1,
+          anchorRequest: state.anchorRequest + 1,
+        };
       });
       void get().loadSessions();
+      // 首条消息之后让宿主另发一次模型请求总结标题；只替壳自己新建的会话发，
+      // 历史会话（已有标题）与外部建的会话不在这里添模型调用。
+      if (firstMessage && shellCreatedSessions.has(sessionId)) {
+        void get().generateSessionTitle(sessionId);
+      }
       return accepted.queued ? "queued" : "sent";
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -724,18 +1233,56 @@ export const useAppStore = create<AppState>((set, get) => {
     }
   },
 
+  async uploadAttachment(sessionId, file, fallback) {
+    try {
+      return { id: await requestUploadAttachment(sessionId, file, fallback) };
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return { error: "访问令牌失效，请重新输入" };
+      }
+      return { error: messageOf(error) };
+    }
+  },
+
+  async generateSessionTitle(sessionId) {
+    try {
+      const result = await requestGenerateTitle(sessionId);
+      if (!result.generated) return;
+      set((state) => ({
+        sessions: state.sessions.map((entry) =>
+          entry.session_id === sessionId ? { ...entry, title: result.title } : entry,
+        ),
+      }));
+      void get().loadSessions();
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+      }
+      // 标题失败沿用派生标题：不把技术错误抛给会话主区。
+    }
+  },
+
   async switchModel(body) {
     const sessionId = get().currentSessionId;
     if (sessionId === null) return "no-session";
-    set({ modelError: null });
+    set({ modelError: null, modelNotice: null });
     try {
       const accepted = await requestSwitchModel(sessionId, body);
+      // 旧宿主不返回 degraded：按「没有降级」处理，不拿 undefined 当对象读。
+      const degraded = accepted.degraded ?? null;
       set({
         modelSwitch: {
           sessionId,
           selection: accepted.selection,
           sinceSeq: accepted.cursor,
         },
+        modelNotice:
+          degraded === null
+            ? null
+            : `${degraded.requested} 不被这个模型支持，已按 ${degraded.applied ?? "默认档"} 生效`,
       });
       return "ok";
     } catch (error) {
@@ -747,6 +1294,39 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ modelError: messageOf(error) });
       return "error";
     }
+  },
+
+  async loadEfforts() {
+    try {
+      set({ effortCatalog: await listModelEfforts() });
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return;
+      }
+      // 旧宿主没有这个端点：菜单按内核同一份词表兜底，不把设置面卡死。
+      set({ effortCatalog: null });
+    }
+  },
+
+  async saveProviderEffort(providerId, effort) {
+    const record = get().providers.find((item) => item.id === providerId);
+    if (record === undefined) return;
+    await get().saveProvider({
+      id: record.id,
+      mode: record.mode,
+      preset: record.preset,
+      base_url: record.base_url,
+      model: record.model,
+      proxy: record.proxy,
+      vision: record.vision ?? false,
+      reasoning_effort: effort,
+    });
+  },
+
+  setSettingsOpen(open) {
+    set({ settingsOpen: open });
   },
 
   async switchPermission(body) {
@@ -1015,10 +1595,15 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   applyFrame(frame) {
-    const beforeRecords = get().projection.records;
-    const projection = reduce(get().projection, frame);
-    if (projection === get().projection) return;
-    const closed = frame.type === "turn/end";
+    get().applyFrames([frame]);
+  },
+
+  applyFrames(frames) {
+    if (frames.length === 0) return;
+    const before = get().projection;
+    const projection = reduceMany(before, frames);
+    if (projection === before) return;
+    const closed = frames.some((frame) => frame.type === "turn/end");
     set({
       projection,
       pending: reconcilePending(get().pending, projection.records),
@@ -1027,7 +1612,7 @@ export const useAppStore = create<AppState>((set, get) => {
       // 「上一条还在跑」是上一轮的瞬时结论：轮一收尾就作废，不能留成常驻错误。
       composerError: closed ? null : get().composerError,
     });
-    maybeNotify(frame, beforeRecords);
+    for (const frame of frames) maybeNotify(frame, before.records);
   },
 
   toggleRightRail() {
@@ -1047,6 +1632,10 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ rightRailTab: tab });
     const sessionId = get().currentSessionId;
     if (sessionId !== null) saveRightRail(sessionId, { open: get().rightRailOpen, tab });
+  },
+
+  setCanvasTab(tab) {
+    set({ canvasTab: tab });
   },
 
   setActiveArtifact(artifact) {
