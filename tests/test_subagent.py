@@ -1681,3 +1681,28 @@ def test_an_unreadable_child_log_reads_as_running(tmp_path: Path) -> None:
 
     assert derive_member_status(state.children["s-child"]) == "running"
     assert "s-child" in state.children
+
+
+def test_a_member_view_reports_running_then_idle_then_ended(tmp_path: Path) -> None:
+    """C-06 1.3：`view().status` 取派生值；收尾后活条目消失、索引里那条是 `ended`。"""
+    log, env = _member_env(tmp_path, "s-child")
+    state = _host_state(tmp_path)
+    register_child_started(state, env, "c1", "任务", asyncio.Event(), name="builder")
+    entry = state.children["s-child"]
+    log.append("session/start", {"prompt": "", "entry": "subagent"})
+    log.append("turn/start", {"turn_id": "s1"})
+    assert entry.view()["status"] == "running"
+
+    log.append("turn/end", {"turn_id": "s1", "stop_reason": "MODEL_COMPLETED", "steps": 0})
+    assert entry.view()["status"] == "idle"
+
+    log.append("session/end", {"stop_reason": "MODEL_COMPLETED", "steps": 0})
+    # 收尾竞态：条目还在、末条却是 `session/end` 时读 `running`，不承诺这一瞬（design §4）。
+    assert entry.view()["status"] == "running"
+
+    child_finished(state, env)
+
+    assert "s-child" not in state.children
+    # 读面合并与 `_list_sessions` 同序（索引 → 活句柄 → 活子会话）：只剩一条 `ended`。
+    merged = {**state.index, **{key: item.view() for key, item in state.children.items()}}
+    assert [item["status"] for item in merged.values()] == ["ended"]

@@ -310,11 +310,15 @@ class ChildEntry:
         return self.created_at
 
     def view(self) -> dict[str, object]:
-        """与 `HostSession.view()` 同形；`last_seq` 每次现算，查询不写任何记录。"""
+        """与 `HostSession.view()` 同形；`last_seq` 每次现算，查询不写任何记录。
+
+        `status` 取派生值（C-06）：活条目只可能是 `running` / `idle`；`ended` 永远来自
+        索引（条目已被摘掉），所以这条路径不需要它。
+        """
         return _session_entry(
             session_id=self.log.session_id,
             title=self.title,
-            status=SESSION_RUNNING,
+            status=derive_member_status(self),
             workspace=self.workspace,
             created_at=self.started_at(),
             last_seq=self.log.last_seq,
