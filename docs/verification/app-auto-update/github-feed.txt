@@ -1,0 +1,37 @@
+== latest.yml
+version: 0.1.0
+files:
+  - url: mini-harness-0.1.0-win-x64-setup-unsigned.exe
+    sha512: lMYlqft5qlFmplTTJHJADwFL6A7tvJ21XUAoGZmObSQyyWbJH4UnOC/rHL5mDqGWyRZ9/m9ez8pMxCO6/zsXug==
+    size: 133640656
+    blockMapSize: 140924
+path: mini-harness-0.1.0-win-x64-setup-unsigned.exe
+sha512: lMYlqft5qlFmplTTJHJADwFL6A7tvJ21XUAoGZmObSQyyWbJH4UnOC/rHL5mDqGWyRZ9/m9ez8pMxCO6/zsXug==
+releaseDate: '2026-12-17T04:03:32.429Z'
+
+== latest-linux.yml
+version: 0.1.0
+files:
+  - url: mini-harness-0.1.0-linux-x86_64-unsigned.AppImage
+    sha512: 0aTbBVbJSNsmp8aKZYffXM3hqk2yb+IZdSJwItbrgW+O4UbhrCTbddEwckARt2OyMhyzdikrqW/7+0SU34iHgg==
+    size: 162590370
+    blockMapSize: 167606
+path: mini-harness-0.1.0-linux-x86_64-unsigned.AppImage
+sha512: 0aTbBVbJSNsmp8aKZYffXM3hqk2yb+IZdSJwItbrgW+O4UbhrCTbddEwckARt2OyMhyzdikrqW/7+0SU34iHgg==
+releaseDate: '2026-12-17T03:58:04.624Z'
+
+== latest-mac.yml
+version: 0.1.0
+files:
+  - url: mini-harness-0.1.0-mac-arm64-unsigned.zip
+    sha512: NbwJRnMuHCWkKVRqAfaqgWz9I0/x0mTVGBRnghXmhyGL/5i0eweXxa7nJU/f6fJBm0F+VwSgRjWhrOAWRXlhrQ==
+    size: 141443264
+    blockMapSize: 150710
+  - url: mini-harness-0.1.0-mac-arm64-unsigned.dmg
+    sha512: j4sdXnFFdig8Yb2LY0pivGH9/tBEobLrMe2CO0uaRm4mOfGPj2m/357gdry8TODluFPe6M1apPiuElp9AFD1qQ==
+    size: 145240651
+    blockMapSize: 151771
+path: mini-harness-0.1.0-mac-arm64-unsigned.zip
+sha512: NbwJRnMuHCWkKVRqAfaqgWz9I0/x0mTVGBRnghXmhyGL/5i0eweXxa7nJU/f6fJBm0F+VwSgRjWhrOAWRXlhrQ==
+releaseDate: '2026-12-17T03:58:38.433Z'
+

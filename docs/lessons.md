@@ -24,13 +24,13 @@
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
-- LastSeen: 2026-12-14
+- LastSeen: 2026-12-20
 - Context: 归并自 L-074（已晋升，仅留引用）/ L-084 / L-098 / L-099 / L-136 / L-138 / L-162；2026-12-14 加 UAT U9 的内置候选漏网（规格写「只显示当前模型 + 提示」，实现却多列了四个候选）
 - Observation: 判据落在私有 helper 返回值、字段存在或「常见形状能过」上时，改坏真实写入路径仍然全绿；改名后的漏网多是**单位与键不同层**（数据是步的、键还叫轮），mock 抓不到。可选入参要分两层判：schema 能选到 + 选了之后结果真的变。「只 / 仅列 A」是全称约束，判据要同时钉「有什么」和「没有别的」。
 - Evidence: 原文见 `docs/lessons-archive.md`；L-099 的 `usage` 输出与 `model/delta` 帧键集合判据
-- Reconfirmed: `docs/verification/session-model-switch-uat.md`（U9 的「只列档案」判据）
+- Reconfirmed: `docs/verification/session-model-switch-uat.md`（U9 的「只列档案」判据）、`docs/verification/subagent-live-registration-mutation.md`（M4 存活 → 配额判据补「未达上限仍放行」）、`docs/verification/subagent-structured-receipt-mutation.md`（M2 存活 → 同构计数要在取值可区分的夹具上判）
 - Why not executable: 需要判断「删掉哪一行实现会红」，是语义判断，单一静态检查覆盖不了改名/迁移后的单位错层。
-- Next use: 新判据先问「删掉实现里哪一行它会红」；凡是「改名 / 迁移」收尾，把真实产物当外部数据读一遍，断言键与值同一层
+- Next use: 新判据先问「删掉实现里哪一行它会红」；上界类判据双向判；改名/迁移收尾用真实产物断言键与值同层；「不得出现 X」按归属判；同构计数的夹具要让取值不同
 
 ### L-182 一条判据只动一个旋钮，覆盖每条独立路径的不显眼成员
 
@@ -47,16 +47,16 @@
 
 ### L-183 变异先判语义等价；几何与布局判据只有 E2E 能杀
 
-- Seen: 合并自 4 条（2026-12-11 – 2026-12-12）
+- Seen: 合并自 5 条（2026-12-11 – 2026-12-12）
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-12
 - LastSeen: 2026-12-12
-- Context: 归并自 L-158 / L-168 / L-178 / L-179；`shell-v2-process-groups` 变异 M13（dud）、M18（仅 E2E 杀）、M19（补 null 断言后杀）
-- Observation: 改在不可观察层（收集子行但不渲染）的变异是 dud，不算存活；`pl-1 → pl-3` 这类缩进/对齐/换行，jsdom 全绿而只有 Playwright 量 `getBoundingClientRect` 才变红；布局判据除尺寸区间还要一条相对位置断言。
+- Context: 归并自 L-158 / L-168 / L-178 / L-179 / L-193（等价改法先证伪）；`shell-v2-process-groups` 变异 M13（dud）、M18（仅 E2E 杀）、M19（补 null 断言后杀）
+- Observation: 改在不可观察层（收集子行但不渲染）的变异是 dud，不算存活；只追加列表里 `index` 与「源文本偏移」是恒等映射，换 key 不重挂载，也是 dud；`pl-1 → pl-3` 这类缩进/对齐/换行，jsdom 全绿而只有 Playwright 量 `getBoundingClientRect` 才变红；布局判据除尺寸区间还要一条相对位置断言。
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` M13 / M18 / M19
 - Executor: `shell/e2e/v2-groups.spec.ts`
-- Next use: 下变异前先问「这个改动在哪一层被观察到」；几何/对齐/换行直接写进 E2E 并量坐标，RTL 只承担类名与数据属性
+- Next use: 下变异前先问「这个改动在哪一层被观察到」；答不上就换一条并把等价改法写成 dud，别记「被杀」；两步之间没有 await 点的顺序挪动是 dud，顺序判据要让间距可观察；几何/对齐/换行写进 E2E 量坐标
 
 ### L-184 测试与验收环境要显式构造，不靠本机默认
 
@@ -110,7 +110,7 @@
 - Observation: 命令有副作用时 `command/run` 必须早于后果事件，未知命令靠白名单预检而不是靠执行返回；改名要连单位与消费该常量的判定表一起改（`MAX_TURNS → MAX_STEPS` 让「写满一轮」被当成任务失败）；进系统提示/工具 description 的文本是行为变更，不是文案变更；交换型改名用占位符分步落位，schema 兼容放读取侧上迁；「已结束日志」要钉尾部闭合，JSON 契约里的整数用 `type is int` 判。
 - Evidence: 原文见 `docs/lessons-archive.md`；`align-turn-step-naming` 的金样本 `replay` 红/绿两次实跑
 - Why not executable: 需要判断事件因果与改名后的单位/键是否同层，静态脚本无法替代语义审查。
-- Next use: 新事件先画因果顺序再定名字；改名时逐条列出消费该常量的判定表并问「新单位下结论还成立吗」；模型可见文本不在改名范围
+- Next use: 新事件先画因果顺序再定名字；改名时逐条列出消费该常量的判定表并问「新单位下结论还成立吗」；模型可见文本不在改名范围；收口类判据钉客户端收到终止帧，不钉服务端 200
 
 ### L-188 工具契约：回执路径模型可用、必填按 action 点名、提示要活过剪枝
 
@@ -136,7 +136,7 @@
 - Observation: 多文件写没有事务时用「失败可重试且能被发现」的孤儿代替回滚，顺序由「读者会不会被死链误导」决定；派生值（哈希/指纹/统计）不进手写配置，放运行侧现算并带上 `source_sha256`；聚合键少一维会把不同实验并成一组、或把同一次运行计多次。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/eval/history.py::_config_identity`、`docs/verification/e1-history-dashboard-real-endpoint.md`（105 → 103 trial、2 → 9 config）
 - Why not executable: 需要判断多写一致性的身份键与孤儿策略，属于数据语义判断。
-- Next use: 跨目录聚合前先列出真实数据的身份键取值；派生文件与源日志用哈希对齐；缓存 key 带内容指纹，不用「同 seq 形状」
+- Next use: 跨目录聚合前先列出真实数据的身份键取值；派生文件与源日志用哈希对齐；缓存 key 带内容指纹，不用「同 seq 形状」；同一派生量（如 turns）在两个入口用同一算法
 
 ### L-190 实验对照与外部基准：success 同读、样本量、可追溯
 
@@ -166,30 +166,17 @@
 
 ### L-192 改动卫生：编辑走工具、回滚前看 status、删回落先改夹具
 
-- Seen: 合并自 5 条（2026-10-17 – 2026-12-12）
+- Seen: 合并自 5 条（2026-10-17 – 2026-12-12）；2026-12-17 并入 `app-auto-update` 的 feed 过滤缺口
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-12
-- LastSeen: 2026-12-12
-- Context: 归并自 L-078 / L-137 / L-152 / L-177 / L-180；`shell-v2-process-groups` 的 M19 与 `usePhaseClock` 越层
-- Observation: `old_string` 带尾随换行会把下一行粘上来；`git checkout --` 会连本轮未提交改动一起回滚；删回落/兼容分支前要先 grep 测试里对该分支的注入点，否则「实现删了、测试还绿」；新增可选 flag 后手工造的 `argparse.Namespace` 要同步补字段；删 DOM 节点不补 `queryByTestId(...)` 为 `null` 的断言，「改名保留」的回归只能靠人眼；带 React hook 的文件只能放 `components/`（`runtime` 禁 UI 框架，shell-gates 会红）。
-- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` S1、`tests/test_write_deny.py`
-- Executor: `shell/tests/components/SessionCanvas.test.tsx`
-- Next use: 退役节点在同 change 的组件测试里补 null 断言；删兼容分支先确认旧断言会红；回滚前先 `git status --short`
-
-### L-193 变异种子必须改变可观察行为；「等价改法」先证伪再用
-
-- Seen: 1 条（2026-12-12，`shell-v3-message-render` 第二轮复核）
-- Status: inbox
-- Class: 判断
-- Date: 2026-12-12
-- LastSeen: 2026-12-12
-- Context: 正文流式渲染的块 key；复核指出「key 用块序号」在只追加的流式下与 offset key 语义等价
-- Observation: 只追加的列表里，`index` 与「源文本偏移」对已完成块是同一个恒等映射，换 key 不会让任何节点重挂载，`isSameNode` 与 `scrollTop` 都不会红——这种改法是 dud mutant，记成「被杀」等于自欺。能杀的是让 key 依赖「正在增长的块内容」（如文本长度/哈希），它每个 chunk 都换 key，重挂载可观察。
-- Evidence: `openspec/changes/shell-v3-message-render/dsh-review.md` 第二轮结论；`docs/verification/shell-v3-message-render-mutation.md` M6
-- Why not executable: 「两个改法是否语义等价」要读实现与输入分布才能判断，静态检查无法覆盖所有列表/缓存类改法。
-- Next use: 写变异前先问「这条改法在什么输入下会改变 DOM 或返回值」；答不上就换一条；评审复核时把等价改法明确写成 dud。
-
+- LastSeen: 2026-12-17
+- Context: 归并自 L-078 / L-137 / L-152 / L-177 / L-180；`app-auto-update` feed 残留旧版本包（详见 Evidence）
+- Observation: `old_string` 带尾随换行会把下一行粘上来；`git checkout --` 会连本轮未提交改动一起回滚；删回落/兼容分支前要先 grep 测试里对该分支的注入点，否则「实现删了、测试还绿」；新增可选 flag 后手工造的 `argparse.Namespace` 要同步补字段；删 DOM 节点不补 `queryByTestId(...)` 为 `null` 的断言，「改名保留」的回归只能靠人眼；带 React hook 的文件只能放 `components/`（`runtime` 禁 UI 框架，shell-gates 会红）；**产物目录会跨版本残留：feed/清单生成器必须只收当前版本（文件名含 `-${version}-`），否则 updater 会选到旧文件名并 404。**
+- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` S1、`tests/test_write_deny.py`、`docs/verification/app-auto-update/linux-feed.txt`
+- Executor: `shell/tests/components/SessionCanvas.test.tsx`、`desktop/test/build-feed.test.mjs`
+- Next use: 退役节点在同 change 的组件测试里补 null 断言；删兼容分支先确认旧断言会红；回滚前先 `git status --short`；本地真跑多版本构建前先清产物目录，或让生成器按当前版本过滤并加一条残留旧包的测试
+- Reconfirmed: `docs/verification/app-auto-update/linux-feed.txt`（产物目录残留 0.1.0 与 0.1.1，feed 两个都列、updater 选旧包 404）
 ### L-194 UAT 场次与运行环境都必须落在代理能力内，环境类场次提前分流
 
 - Seen: 2 条（2026-12-12 `shell-v3-message-render`；2026-12-13 `shell-v4-workspaces`）
@@ -216,6 +203,19 @@
 - Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`、`shell/playwright.resume.config.ts`；`session-model-switch` 主套件 4 条 429；`shell-resume-on-open` 的 s2-workbench 收尾泄漏与 sessions.spec 429（`docs/verification/shell-resume-on-open-real-endpoint.md`）
 - Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`；Reconfirmed: `docs/verification/shell-resume-on-open-mutation.md`
 - Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤；新增变更密集 E2E 默认进独立配置。
+
+### L-197 取消/幂等类判据钉状态转移与记录数，不钉同一状态码
+
+- Seen: 1 条（2026-12-20，`subagent-live-control` 全量门禁）
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-20
+- LastSeen: 2026-12-20
+- Context: `POST /sessions/{id}/cancel` 的幂等判据先写成「连发两次都 202」；全量跑里第二次落在子会话已收尾之后，按三态口径合法地回了 `200 {"cancelled": false}`
+- Observation: 取消只是置位同一个事件，子会话收尾在毫秒级完成，「两次都 202」依赖测试控制不了的时序；判据该钉「首答 202 + 子日志恰一条 `error/abort` 与 `session/end`」，第二个请求 202/200 都算合法——幂等的可观察事实是「不多写记录」，不是状态码相同。
+- Evidence: `tests/test_cli_subagent.py::test_cancelling_a_running_child_aborts_only_that_child`（首版红在 `assert 200 == 202`）；同轮 `docs/verification/subagent-live-control-mutation.md`
+- Executor: `tests/test_cli_subagent.py`
+- Next use: 写「重复操作仍返回同一码」的判据前，先问该状态是否由另一条异步路径收尾；是就改钉记录数与状态转移，并在测试注释里写明两种码都合法的理由。
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。
