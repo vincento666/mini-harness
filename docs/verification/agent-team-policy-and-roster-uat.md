@@ -2,7 +2,7 @@
 
 **状态**：**待独立代理执行与判决**（骨架在 propose 时立，ADR-0025 / ADR-0050）。执行者与判决者都不得是实现者。
 **判据来源**：`openspec/changes/agent-team-policy-and-roster/specs/{subagent-delegation,config-layering,assistant-tools}/spec.md`。
-**前置**：C-06 / C-07 / C-08 已在同一基线；`[team] enabled = true` 且至少两个 preset。
+**前置**：C-06 / C-07 / C-08 已在同一基线；`[team] enabled = true` 且 `[subagent]` 里有 `allowed_presets`（成员 preset 复用这份白名单，不建 `[team.presets]`）。
 **承接**：C-06 的 U1（`idle`）、U3（命名与查重）、U4（额度）三场在 C-06 的端点上不可达，**在本 change 补齐**；C-06 不重复跑。
 
 ## 人专场次
@@ -17,9 +17,11 @@ rm -rf /tmp/team-policy-uat && mkdir -p /tmp/team-policy-uat/sessions /tmp/team-
 cat > /tmp/team-policy-uat/mini.config.toml <<'TOML'
 [team]
 enabled = true
-[team.presets.explorer]
+[subagent]
+allowed_presets = ["explorer", "implementer"]
+[subagent.presets.explorer]
 tools = ["read", "glob", "grep"]
-[team.presets.implementer]
+[subagent.presets.implementer]
 tools = ["read", "write", "edit", "bash"]
 TOML
 export MINIHNS_HOST_TOKEN="uat-$(python3 -c 'import secrets;print(secrets.token_hex(16))')"

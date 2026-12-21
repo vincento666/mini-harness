@@ -1,6 +1,6 @@
 # agent-team-policy-and-roster（Agent Team C-10）：proposal
 
-> 基线 `exp/agent-team-0.1.5@7f23008`（原 `change/agent-team-c09-dsh-parity@6deba49`，已 rebase 到 exp）。**本分支已含 C-06 / C-07 / C-08 的代码**（`MAX_MEMBERS`、`Inbox`、`TEAM_BUDGET_EXCEEDED` 都在，各自的 `openspec/changes/<id>` 未归档、主规格未 sync），因此本 change 直接消费它们。**只写规格，不含产品代码**；UAT 场次骨架见 `docs/verification/agent-team-policy-and-roster-uat.md`。
+> 基线 `exp/agent-team-0.1.5@65fd9d98`（原 `change/agent-team-c09-dsh-parity@6deba49`，已 rebase 到 exp）。**本分支已含 C-06 / C-07 / C-08 的代码**（`MAX_MEMBERS`、`Inbox`、`TEAM_BUDGET_EXCEEDED` 都在，各自的 `openspec/changes/<id>` 未归档、主规格未 sync），因此本 change 直接消费它们。**只写规格，不含产品代码**；UAT 场次骨架见 `docs/verification/agent-team-policy-and-roster-uat.md`。
 > 范围取 `docs/agent-team/README.md` 的 C-10 行与 `01-roadmap.md` 2.1 的 2026-12-20 拆分：条目形状与 roster 归 C-06，**Team 开关 / preset / `team_*` 工具 / 跨轮存活 / `idle` 回收归本 change**。
 
 ## 术语
@@ -22,7 +22,7 @@ C-06 与 C-07 已经把「成员数据结构」与「消息通道」交出来了
 
 ## What Changes
 
-1. **Team profile 开关**：消费 `[team] enabled`（默认 `false`），关闭时与基线逐点等价；`[team.presets.<name>]` 定义工具面与 persona（`model` 归 Phase 3 的 `team-model-tiering`）。
+1. **Team profile 开关**：消费 `[team] enabled`（默认 `false`），关闭时与基线逐点等价；成员的 preset 与 persona **复用既有的 `[subagent].presets` + `allowed_presets`**（不新增 `[team.presets]` 第二张表；`model` 归 Phase 3 的 `team-model-tiering`）。
 2. **`team_spawn(name, task, preset?)`**：成员的唯一创建入口。**spawn 前用宿主 roster 查重**；同时**消费 `register_child_started` 的返回值**——登记失败时 SHALL 取消该子会话并等它收尾，结果词 `TEAM_NAME_TAKEN`，MUST NOT 留下未登记的 `running` 子会话。
 3. **成员额度消费 `MAX_MEMBERS`**：`team_spawn` 读这个常量（不抄字面量），第 9 个返回既有 `ACTIVATION_LIMIT_REACHED`；roster 投影与壳的上限显示同源。MUST NOT 新增 `[team] max_members`。
 4. **成员存活与回收**：成员在一轮收尾后 SHALL 停在 `idle`（活条目仍在、子日志末条 `turn/end`），等 Inbox 消息再开新轮；`team_stop(name)` 显式收尾；**根会话收尾时 MUST 取消并等其 roster 内全部成员收尾**（无孤儿）。v1 MUST NOT 有自动回收定时器。
@@ -53,7 +53,7 @@ C-06 与 C-07 已经把「成员数据结构」与「消息通道」交出来了
 
 本分支只写 `openspec/changes/agent-team-policy-and-roster/**` 与 `docs/verification/agent-team-policy-and-roster-uat.md`。`src/**`、`shell/**`、`tests/**`、`openspec/specs/**`、`main` 一律不碰。
 
-apply 阶段的落地面（另立分支）：`src/mini_harness/tools/team_spawn.py`（新增：两个工具定义）、`src/mini_harness/components.py`（`with_team` 挂 preset 表与创建面）、`src/mini_harness/session/host.py`（`register_child_started` 返回值的消费点、`roster_root` 回收）、`src/mini_harness/loop/turn_loop.py`（成员在轮边界的阻塞等消息，同一循环）、`src/mini_harness/config/assembly.py`（`[team]` 校验）、`tests/test_team_policy_roster.py`。
+apply 阶段的落地面（另立分支）：`src/mini_harness/tools/team_messaging.py`（两个成员工具，与四个消息工具同一处，避免模块环）、`src/mini_harness/tools/subagent.py`（`spawn_member` 与登记返回值消费）、`src/mini_harness/session/host.py`（`register_child_started` 返回值的消费点、`stop_members` 回收）、`src/mini_harness/loop/turn_loop.py`（成员在轮边界阻塞等消息，同一循环）、`src/mini_harness/loop/settings.py`（`team_member_name` 进程内字段）、`tests/test_team_policy_roster.py`。
 
 ## 可执行验收
 
