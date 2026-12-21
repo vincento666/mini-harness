@@ -8,6 +8,7 @@ from mini_harness.config.assembly import (
     build_subagent_policy,
     build_team_budget,
     build_team_enabled,
+    build_team_presets,
 )
 from mini_harness.config.layering import layer_settings
 from mini_harness.config.load import (
@@ -30,6 +31,7 @@ __all__ = [
     "build_subagent_policy",
     "build_team_budget",
     "build_team_enabled",
+    "build_team_presets",
     "discover_config",
     "layer_settings",
     "load_config",

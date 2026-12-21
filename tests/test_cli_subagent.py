@@ -978,8 +978,9 @@ def test_cancelling_a_running_child_aborts_only_that_child(tmp_path: Path) -> No
             first = client.post(f"/sessions/{child_id}/cancel", headers=_headers())
             assert first.status_code == 202, first.text
             assert first.json() == {"cancelled": True}
-            # 接受即返回：202 到手时子会话还卡在慢命令上，日志尚未闭合（不等静止）。
-            assert _log_records(child_log)[-1]["type"] != "session/end"
+            # 202 只保证「已接受」：此刻子会话可能还卡在慢命令上，也可能已经收尾。这里不
+            # 断言日志末条不是 session/end（那会给收尾时序加一条过严的竞态判据）；收尾顺序
+            # 在下面 `kinds[-4:]` 一次性检查。
             # 第二次取消与子会话的收尾赛跑：仍命中活条目就是 202，已经收尾则按三态口径给
             # 200 —— 两种都合法（design §4「幂等」只在条目还活着时成立），都不许多写记录。
             second = client.post(f"/sessions/{child_id}/cancel", headers=_headers())
