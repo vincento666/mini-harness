@@ -36,7 +36,7 @@
 
 ## 5. 收尾（change 末尾固定四项）
 
-- [ ] 5.1 真实端点验收：**未跑**——本沙箱 `env` 里没有 `DEEPSEEK_API_KEY` / `OPENROUTER_API_KEY`（实测无匹配），也没有显式 `--proxy`。留给有密钥的会话，场次与判据见 `verification-contract.md` §1 的 I1 / I4。
-- [ ] 5.2 UAT 验收：**待独立代理**跑并判（骨架已立：`docs/verification/agent-team-idle-reclaim-uat.md` 的 U1–U7）；执行者与判决者都不得是实现者。
+- [x] 5.1 真实端点验收：**已由独立验收会话补做**（UAT 场次 U8）——`[team] idle_timeout_seconds = 2.0`，DeepSeek `deepseek-chat`（显式 `--proxy http://127.0.0.1:18080`）真回「收到」（`usage.input_tokens=231`、`cache_read_tokens=5120`、`error/model` 0 条）；从真实 `idle` 到回收**实测 2.03 s**（配置 2.0）、`session/end` 恰 1 条且 `stop_reason == MODEL_COMPLETED`（= 末轮 `turn/end` 词）、`GET /sessions` 为 `ended`、`delegation.active = 0`、Lead 通知 1 条。证据 `evidence/u8-real.json`（`/trae/shared/agv2_f0ca96fb…/bl03-qa-20261222/`）。注：实现沙箱无密钥、直连超时，故由验收方经代理跑，不属实现者自证。
+- [x] 5.2 UAT 验收：**独立代理（测试工程师 `agv2_f0ca96fb…`，2026-12-22）跑并判：总判 `PASS WITH FINDINGS`，U1–U8 共 8 场全 PASS，无 FAIL / BLOCKED**。观察表已摘进 `docs/verification/agent-team-idle-reclaim-uat.md`；三处与实现者叙述的差异（① 逐文件行数明细 → 已按 F1 修正；② U2 的等价改成跨树归一化比对；③ 真实端点由验收方补做）都不改变结论；两条覆盖缺口（「死线与消息同时到达」不可确定性复现；「读面不区分回收与自结束」是明示取舍）判为不影响。
 - [x] 5.3 变异测试一轮：**3/3 全杀，存活 0**（忽略 `timeout` → I1/I4 红；默认值改成正数 → I2/I6 + BL-05 既有反例红；超时写专用词 + 二次收尾 → I4/I5a/I5b + 词表可达性红）。记录 `docs/verification/agent-team-idle-reclaim-mutation.md`；三轮均 `git checkout --` 还原，还原后最终树全量 `1687 passed`、`TOTAL 94.36%`。
 - [x] 5.4 Learning Gate：`NO-PROMOTION`（收件箱 15/15 已到顶）。两条判断类候选（「默认关机制先找既有默认态反例」与本沙箱 `--basetemp` 不可用的环境事实）留在 `-mutation.md` 的 Learning Gate 一节。

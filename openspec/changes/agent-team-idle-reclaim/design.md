@@ -134,11 +134,11 @@
 | 文件 | 实际改动行 |
 |---|---|
 | `src/mini_harness/config/__init__.py` | +2 |
-| `src/mini_harness/config/assembly.py` | +19 −1 |
-| `src/mini_harness/loop/settings.py` | +3 |
+| `src/mini_harness/config/assembly.py` | +18 −1 |
+| `src/mini_harness/loop/settings.py` | +2 |
 | `src/mini_harness/loop/turn_loop.py` | +13 −3 |
 | `src/mini_harness/session/assembly.py` | +5 |
-| `tests/test_team_idle_reclaim.py` | +354 |
+| `tests/test_team_idle_reclaim.py` | +356 |
 | `openspec/changes/agent-team-idle-reclaim/**` 与 `docs/verification/agent-team-idle-reclaim-{uat,mutation}.md` | 另计（不进代码预算） |
 
 **代码 + 测试 = 396 insertions + 4 deletions = 400 改动行 / 6 个文件**（全部 13 个文件），正好落在单 PR ≤400 改动行、≤20 文件的上限上，不拆段。为进这个预算，判据文件与两处注释做过一轮收缩：删掉只用一次的助手、把两行注释压成一行——断言一条没减。
