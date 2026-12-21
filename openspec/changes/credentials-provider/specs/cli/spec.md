@@ -2,13 +2,16 @@
 
 ### Requirement: `--api-key-file` 密钥文件
 
-`run`、`chat`、`serve`、`host` SHALL 接受 `--api-key-file <path>`：路径指向 dotenv 格式文件（`NAME=VALUE` 每行一条，`#` 注释，可选 `export ` 前缀，值可用单/双引号）。给出时它 SHALL 取代 `$MINIHNS_HOME/.env` 作为最低优先级来源；未给出时读 `$MINIHNS_HOME/.env`。显式路径不存在、不可读或格式不合法 SHALL 以退出码 2 结束、stderr 含 `CREDENTIALS_UNAVAILABLE`，且 MUST NOT 创建会话日志、MUST NOT 发出请求。默认 `.env` 不存在 SHALL 是正常情况。文件里的值 MUST NOT 出现在日志、错误或 payload。
+`run`、`chat`、`serve`、`host` SHALL 接受 `--api-key-file <path>`：路径指向 dotenv 格式文件（`NAME=VALUE` 每行一条，`#` 注释，可选 `export ` 前缀，值可用单/双引号）。给出时它 SHALL 取代 `$MINIHNS_HOME/.env` 作为最低优先级来源；未给出时读 `$MINIHNS_HOME/.env`。显式路径不存在、不可读或格式不合法 SHALL 以退出码 2 结束、stderr 含 `CREDENTIALS_UNAVAILABLE`，且 MUST NOT 创建会话日志、MUST NOT 发出请求——即使继承环境里已有同名密钥。默认 `.env` 不存在 SHALL 是正常情况。文件里的值 MUST NOT 出现在日志、错误或 payload。
 #### Scenario: 显式文件提供密钥
 - **WHEN** 继承环境与受管文件都没有该变量，`--api-key-file` 指向 `KEY=sk-test` 的文件，执行一次真实 provider 的 `run`
 - **THEN** 装配成功，请求带上该密钥，stdout、stderr 与该会话日志都不含它
 #### Scenario: 显式文件不存在
 - **WHEN** `--api-key-file` 指向一个不存在的路径
 - **THEN** 退出码为 2，stderr 含 `CREDENTIALS_UNAVAILABLE`，且没有创建会话日志
+#### Scenario: 显式文件缺失时环境命中也不放过
+- **WHEN** `--api-key-file` 指向不存在的路径，同时继承环境里有同名非空密钥
+- **THEN** 退出码仍为 2，stderr 含 `CREDENTIALS_UNAVAILABLE` 与该路径，且没有创建会话日志
 #### Scenario: 显式文件格式坏
 - **WHEN** `--api-key-file` 指向的文件有一行不是 `NAME=VALUE`
 - **THEN** 退出码为 2，stderr 含 `CREDENTIALS_UNAVAILABLE`，且没有创建会话日志

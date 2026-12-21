@@ -1,23 +1,30 @@
 ## ADDED Requirements
 
-### Requirement: 凭据的存放与迁移
+### Requirement: 凭据的存放
 
-provider 的 token SHALL 存放在受管凭据文件的 `refs` 下，键为该记录的 `api_key_env`；`providers.json` SHALL 只存非机密字段（`version: 2`），MUST NOT 含 token。预设记录的键 SHALL 是预设的默认环境变量名；自定义记录的键 SHALL 是宿主派生的 `MINIHNS_PROVIDER_<ID>_API_KEY`。保存带 token 的 provider SHALL 在同一把跨进程锁下写凭据文件；响应 SHALL 只有 `has_token`。删除记录 SHALL 同时删除其凭据，但同一键仍被其它记录引用时 MUST NOT 删除。启动时读到 `version: 1` 的 `providers.json` SHALL 先写凭据并读回确认，再改写为 `version: 2`；迁移失败 MUST NOT 改写原文件，并 SHALL 继续用旧 token 服务本次启动。
+provider 的 token SHALL 存放在受管凭据文件的 `refs` 下，键为该记录的 `api_key_env`；`providers.json` SHALL 只存非机密字段（`version: 2`），MUST NOT 含 token。预设记录的键 SHALL 是预设的默认环境变量名；自定义记录的键 SHALL 是宿主派生的 `MINIHNS_PROVIDER_<ID>_API_KEY`。保存带 token 的 provider SHALL 在同一把跨进程锁下写凭据文件；响应 SHALL 只有 `has_token`。删除记录 SHALL 同时删除其凭据，但同一键仍被其它记录引用时 MUST NOT 删除。
 #### Scenario: 保存写进受管文件
 - **WHEN** `POST /providers` 发 `{"mode":"preset","preset":"deepseek","token":"sk-x"}`
 - **THEN** 返回 201 且 `has_token` 为 `true`；`$MINIHNS_HOME/.credentials.yaml` 的 `refs.DEEPSEEK_API_KEY` 是 `sk-x`，`providers.json` 里没有 token，响应里也没有 token
 #### Scenario: 删除不误删共享键
 - **WHEN** 两条记录都用 `DEEPSEEK_API_KEY`，删除其中一条
 - **THEN** 记录消失，但受管文件里的 `DEEPSEEK_API_KEY` 仍在；删除最后一条引用者时才删除该键
-#### Scenario: v1 迁移
-- **WHEN** 启动时 `providers.json` 是含 `token` 的 `version: 1`
-- **THEN** 凭据文件出现对应键，`providers.json` 变成不含 token 的 `version: 2`；该 provider 可直接创建会话
-#### Scenario: 迁移失败保留旧路径
-- **WHEN** 写凭据文件失败（锁超时或磁盘错误）
-- **THEN** `providers.json` 仍是原 v1，本次启动仍能用旧 token 创建会话，stderr 只有一条不含值的告警
 #### Scenario: 自定义记录的键名稳定
 - **WHEN** 保存一条自定义 provider，重启宿主后再创建会话
 - **THEN** 记录的 `api_key_env` 不变，凭据仍能被解析到
+
+### Requirement: v1 → v2 迁移
+
+启动时读到 `version: 1` 的 `providers.json` SHALL 先写凭据并读回确认，再把它复制为同目录 `providers.json.bak`（`0600`，永久保留）并改写为 `version: 2`；同一 `api_key_env` 出现两个不同 token 时 MUST NOT 自动迁移。迁移失败 MUST NOT 改写原文件，并 SHALL 继续用旧 token 服务本次启动。
+#### Scenario: 迁移留下 0600 的 .bak
+- **WHEN** 启动时 `providers.json` 是含 token 的 `version: 1`
+- **THEN** 凭据文件出现对应键，`providers.json` 变成不含 token 的 `version: 2`，同目录 `providers.json.bak` 仍是 v1、权限 `0600`、含原 token
+#### Scenario: 同键不同 token 不迁移
+- **WHEN** v1 里两条记录共用同一个 `api_key_env` 但 token 不同
+- **THEN** 不写凭据、不生成 `.bak`、`providers.json` 保持 v1，stderr 只有一条不含值的告警
+#### Scenario: 迁移失败保留旧路径
+- **WHEN** 写凭据文件失败（锁超时或磁盘错误）
+- **THEN** `providers.json` 仍是原 v1，本次启动仍能用旧 token 创建会话，stderr 只有一条不含值的告警
 
 ### Requirement: 凭据读写失败的结果
 
@@ -55,3 +62,6 @@ provider 的 token SHALL 存放在受管凭据文件的 `refs` 下，键为该�
 #### Scenario: 未知 provider 是 404
 - **WHEN** 对不存在的 id 调 `DELETE`、`/models` 或 `/default`，或创建会话时引用它
 - **THEN** 分别是 `404 PROVIDER_NOT_FOUND`；创建会话是 400 `INVALID_ARGUMENT` 且不建日志
+#### Scenario: 自定义记录没有 token 时用占位值
+- **WHEN** 一条 `mode: custom` 的记录从未保存过 token（本地端点），用它创建会话
+- **THEN** 会话创建成功，模型请求的 `Authorization` 是占位值 `local`；预设记录缺密钥仍是 400 `INVALID_ARGUMENT`
