@@ -25,6 +25,7 @@ from mini_harness.loop import ENTRY_RUN, RunOutcome, SessionEnv, run_session_env
 from mini_harness.memory import MemoryDocument
 from mini_harness.provider import FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
+from mini_harness.session import delegation as delegation_module
 from mini_harness.session.assembly import AssemblyRequest
 from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH, MAX_MEMBERS
 from mini_harness.session.host import (
@@ -36,7 +37,7 @@ from mini_harness.session.host import (
 )
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
-from mini_harness.tools.fences import ApprovalDecision
+from mini_harness.tools.fences import ApprovalDecision, path_key
 from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
 from tool_harness import (
@@ -47,6 +48,7 @@ from tool_harness import (
     dispatch_call,
     run_fixture_session,
     run_session_fixture,
+    timed_registry,
     tool_call_entry,
 )
 
@@ -1812,3 +1814,67 @@ async def test_the_ninth_member_is_refused_without_an_entry(tmp_path: Path) -> N
     assert env.delegation.active == MAX_MEMBERS
     assert len(roster_of(state, "s-parent")) == MAX_MEMBERS
     assert len(list(tmp_path.glob("*.jsonl"))) == MAX_MEMBERS + 1
+
+
+# —— BL-01 team-write-scope-lease：会话树共用一张租约表（seam ⑦） ——
+
+
+async def test_a_child_write_sees_the_parents_lease_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2.1：父持有同路径的租约时，子的写得到 `DENIED_BY_FENCE`（不是各写各的）。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    entries = [tool_call_entry("write", "c-child", file_path="a.md", content="子\n"), DONE]
+    _, parent = build_session_env(
+        tmp_path,
+        "s-parent",
+        FixtureProvider(entries=entries),
+        registry=timed_registry([], {"a.md": 0.2}),
+    )
+    held = await parent.delegation.leases.acquire(
+        path=path_key(tmp_path, "a.md"), owner="s-parent", parent=None, tool="write"
+    )
+    assert held is None
+
+    outcome = await parent.components.subagent.spawn(
+        SubagentRequest(task="写 a.md"), parent, parent_tool_call_id="c1"
+    )
+
+    assert outcome.status == "ok"
+    child = read_events(_child_paths(tmp_path)[0])
+    assert [record.payload["outcome"] for record in child if record.type == "tool/result"] == [
+        "DENIED_BY_FENCE"
+    ]
+
+
+async def test_two_children_of_one_parent_share_one_lease_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2.2：同一父下两个子会话并发写同一路径——一次 OK、一次 `DENIED_BY_FENCE`。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    entries = [
+        tool_call_entry("write", "c1", file_path="a.md", content="甲\n"),
+        tool_call_entry("write", "c2", file_path="a.md", content="乙\n"),
+        DONE,
+        DONE,
+    ]
+    _, parent = build_session_env(
+        tmp_path,
+        "s-parent",
+        FixtureProvider(entries=entries),
+        registry=timed_registry([], {"a.md": 0.2}),
+    )
+    request = SubagentRequest(task="写 a.md")
+
+    await asyncio.gather(
+        parent.components.subagent.spawn(request, parent, parent_tool_call_id="c1"),
+        parent.components.subagent.spawn(request, parent, parent_tool_call_id="c2"),
+    )
+
+    outcomes = [
+        record.payload["outcome"]
+        for path in _child_paths(tmp_path)
+        for record in read_events(path)
+        if record.type == "tool/result"
+    ]
+    assert sorted(outcomes) == ["DENIED_BY_FENCE", "OK"]

@@ -253,6 +253,8 @@ class DefaultSubagentPolicy:
             components=child_components,
             approval_gate=UNAVAILABLE_APPROVAL_GATE,
             memory_state=MemoryState(),
+            # 写作用域租约（BL-01）：同一会话树共用父的那张表；活跃额度仍是每父一份。
+            delegation=DelegationState(leases=parent.delegation.leases),
             # 预算读数按会话各记一份（C-08）：子会话继承同一份 `[team.budget]` 上限，
             # 但它自己的 token / 墙钟 / 步数不记在父的读数上——否则子会话一被熔断，
             # 父轮的那一步也会被判超限，父轮就无从「拿到结果再决定下一步」
