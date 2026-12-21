@@ -264,6 +264,15 @@ async def test_a_finished_member_cancels_as_not_running_and_resumes_as_a_root(
             None,
         )
         assert set(view) == TEN_KEYS
+        # 同一条 GET 也要给出根视图（读面与 resume 响应同源）。
+        detail = await client.get(f"/sessions/{member_id}", headers=_headers())
+        assert detail.status == 200
+        reread = await detail.json()
+        assert (reread["depth"], reread["parent_session_id"], reread["parent_tool_call_id"]) == (
+            0,
+            None,
+            None,
+        )
 
         after = await client.post(
             f"/sessions/{member_id}/messages", json={"content": "在吗"}, headers=_headers()

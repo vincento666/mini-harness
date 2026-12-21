@@ -6,8 +6,8 @@
 
 #### Scenario: 重启后 roster 为空
 
-- **WHEN** 根会话带 2 个已收尾成员，宿主重启后查询该根会话的 roster，并 `GET /sessions` 读列表
-- **THEN** roster 为空；两条成员条目仍是 `status == "ended"`，父链三键不变
+- **WHEN** 根会话带已收尾成员，宿主重启后查询该根会话的 roster，并 `GET /sessions` 读列表
+- **THEN** roster 为空；成员条目仍是 `status == "ended"`，父链三键不变
 
 #### Scenario: 重启后 list_agents 是空表但上限仍在
 

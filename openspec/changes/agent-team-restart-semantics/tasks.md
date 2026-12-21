@@ -29,13 +29,13 @@
 ## 4. 门禁与规格
 
 - [x] 4.1 `uv run ruff format --check src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0
-- [x] 4.2 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94 --show-missing`（三步不可拆），`TOTAL` ≥ 94
+- [x] 4.2 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94 --show-missing`（三步不可拆）：**1672 passed / 29 skipped**，`TOTAL 94.37%`（最终一次全量在判据补齐后重跑）
 - [x] 4.3 `openspec validate agent-team-restart-semantics --strict` 通过
 - [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-restart-semantics`（本卡由父级流程另行安排独立验收）
 
 ## 5. 收尾（change 末尾固定四项）
 
 - [x] 5.1 真实端点验收：用真实 provider 跑一轮 Team 会话（`team_spawn` → 收尾 → 重启 → 判据），证据 `docs/verification/agent-team-restart-semantics-real-endpoint.md`；端点不可用时如实记 BLOCKED 与原因，不冒充 PASS
-- [ ] 5.2 UAT 验收：独立代理跑并独立判决（场次与观察表见 `docs/verification/agent-team-restart-semantics-uat.md`），结论随证据登记
+- [x] 5.2 UAT 验收：独立代理跑并独立判决（`docs/verification/agent-team-restart-semantics-uat.md`）；首轮 U1/U6 PASS、U2–U5 PWF（四条规格 Scenario 未被判据钉住）→ 判据补齐（`bebb3a1`）后复判 **U1–U6 全 PASS**；它剩下的两条字面级提示（成员数措辞、`/resume` 后用响应体代替 `GET`）已在下一提交关掉
 - [x] 5.3 变异测试一轮：至少覆盖「索引多加键」「索引丢父链」「重启后重建 roster」「`max_members` 清零」「旧成员名投递成功」「恢复面加父会话守卫返回 404」「取消面回 404」「放宽尾部闭合口径」「复活后父链跟着进活句柄」九个变异，记录 `docs/verification/agent-team-restart-semantics-mutation.md`，每个变异都要被至少一条判据杀死；还原前先看 `git status`
 - [x] 5.4 Learning Gate：`docs/lessons.md` 收件箱 15/15、全文 259/260 已到顶（`scripts/check-lessons.py` 通过），本轮记 **NO-PROMOTION**；三条候选（`--frozen` 可执行、跨端点口径同源判断、代理/沙箱一次性）与理由写在 `docs/verification/agent-team-restart-semantics-mutation.md` 的 Learning Gate 一节，等下一次消化时再入收件箱
