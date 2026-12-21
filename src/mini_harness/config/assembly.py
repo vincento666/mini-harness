@@ -31,7 +31,7 @@ from mini_harness.tools.skill import skill_tool_definitions
 from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
 
 _SUBAGENT_KEYS = frozenset({"preset", "allowed_presets", "presets"})
-# `model` 是本 change 加的一位：preset 的静态模型绑定。**preset 表即白名单**——
+# `model` 只属于成员表 `[team.presets.*]`（O1 的规范名）：**preset 表即白名单**——
 # 写进来的模型名就是被授权的集合，不另立第二处白名单键；`tier` / `auto` 仍是未知键。
 _PRESET_KEYS = frozenset({"tools", "persona", "skills", "model"})
 # preset 的 skills 是一张挂 provider 的表；现在只有 filesystem 一种（ADR-0040）。
