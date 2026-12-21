@@ -37,7 +37,7 @@
 ## 依赖
 
 - **BL-04 不必先做**：BL-01 只需要两个既有事实——会话身份（`SessionEnv.log.session_id` 与 `SessionSettings.parent_session_id`，深度上限 `MAX_DEPTH = 1`）与派发时点（`dispatch_tool_call` 的执行段）。二者与 BL-04 的产物无关；即使 BL-04 改成员记录或消息路由，也不改变「谁在写哪个文件」的判定输入。
-- 唯一需要核对的是 BL-04 原文是否**反向声明**了「BL-01 依赖 BL-04」；本沙箱缺该文件，列为 propose 人审第一项。
+- 唯一需要核对的是 BL-04 原文是否**反向声明**了「BL-01 依赖 BL-04」；本沙箱缺该文件，列为 propose 人审第一项。**apply 重核（2026-12-21）**：本沙箱与共享盘仍无 `exp-bottom-layer-backlog.md`，无法取证；结论保持不变并标注「未取证」，不改判。
 
 ## 风险与代价
 

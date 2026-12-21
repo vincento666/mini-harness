@@ -26,7 +26,7 @@
 
 ### 3.1 键与粒度
 
-- 键 = `path_key(context.workspace, raw_path)`（`tools/fences.py:140`），即 realpath + 大小写折叠后的绝对路径。文件级；目录不租（`write` 建目录时目录本身不持有租约）。
+- 键 = `path_key(context.workspace, raw_path)`（`tools/fences.py:143`），即 realpath + 大小写折叠后的绝对路径。文件级；目录不租（`write` 建目录时目录本身不持有租约）。
 - 复用 `path_key` 而不是 `resolve_target`：前者解析符号链接与 `..`，两种写法指向同一文件时必是同一把锁。
 
 ### 3.2 租约记录
@@ -76,28 +76,30 @@ class WriteLease:
 
 ### 3.6 错误语义
 
-- 拒绝时产出 `ToolResult(outcome="DENIED_BY_FENCE", content=...)`，`fence_code` 保持 `None`。`loop/turn_loop.py:507` 只在 `fence_code is not None` 时写 `error/fence` 并 `stop`，因此：**没有 `error/fence`、不终止回合、退出码不变（不是 3）**。
+- 拒绝时产出 `ToolResult(outcome="DENIED_BY_FENCE", content=...)`，`fence_code` 保持 `None`。`loop/turn_loop.py:564` 与 `:592` 只在 `fence_code is not None` 时写 `error/fence` 并 `stop`，因此：**没有 `error/fence`、不终止回合、退出码不变（不是 3）**。
 - 文案（模型看得到）：`文件 {相对路径} 正被会话 {owner 前 8 位} 写入，等待 {n} 秒后仍未释放；稍后重试或换别的文件。`（抢占不产生文案——抢占是获准。）
-- 词表：`ToolOutcome`（`tools/registry.py:37`）与 `FenceCode`（`tools/fences.py:22`）都**零新增**。语义分叉（同一个词两种收尾）写进 `docs/adr/0068-write-scope-lease-in-process.md` 与 fences 的 MODIFIED delta。
+- 词表：`ToolOutcome`（`tools/registry.py:39`）与 `FenceCode`（`tools/fences.py:22`）都**零新增**。语义分叉（同一个词两种收尾）写进 `docs/adr/0068-write-scope-lease-in-process.md` 与 fences 的 MODIFIED delta。
 
-## 4. 接线点（文件:行 + 符号，行号以 `main@dd45448` 为准）
+## 4. 接线点（文件:行 + 符号，行号以 `exp/agent-team-0.1.5@7df16aa` 为准）
 
-| 文件 | 位置 | 改动 | 行数量级 |
+> **重锚记录（tasks 0.2）**：propose 时行号写在 `main@dd45448` 上；apply 前已在 `exp/agent-team-0.1.5@7df16aa` 上按符号逐处重定位。基线漂移两处，均不改变定案：① `tools/subagent.py` 把 `child_env = SessionEnv(...)` 收进了 `_prepare`（`spawn` 与 `spawn_member` 共用），表格按 `_prepare` 记；② `session/host.py` 的 `_session_env(prepared)` 只有一个入参，两个调用点（新建 `:1339`、恢复 `:1855`）都要把宿主那张表传进去。
+
+| 文件 | 位置（exp 基线） | 改动 | 行数量级 |
 |---|---|---|---|
-| `src/mini_harness/session/delegation.py` | `:19-24` `DelegationState` | 加字段 `leases: WriteLeaseTable = field(default_factory=WriteLeaseTable)`；新增 `WriteLease`、`WriteLeaseTable`（`acquire` / `release` / 两个常量） | +70 |
-| `src/mini_harness/tools/fences.py` | `:62-122` `DispatchContext` / `from_settings` | 加字段 `leases: WriteLeaseTable \| None = None`；`from_settings` 里从 `session.delegation.leases` 取值 | +8 |
-| `src/mini_harness/tools/dispatch.py` | `:138` `stages("guard")` 之后、`:179-182` `stages("execute")` / `definition.run` 之前 | 获取：仅当 `mutates and args.target_path() is not None and context.leases is not None`；拒绝即 `finished(DispatchOutcome(ToolResult("DENIED_BY_FENCE", 文案)))` | +12 |
-| `src/mini_harness/tools/dispatch.py` | `:179-220` 执行段（含 5 个 `except`） | `try/finally` 包住 `definition.run`，`finally` 里释放 | +6 |
-| `src/mini_harness/tools/subagent.py` | `:227-234` `child_env = SessionEnv(...)` | 传 `delegation=DelegationState(leases=parent.delegation.leases)` | +1 |
-| `src/mini_harness/session/host.py` | `:603-626` `HostState.__init__` | `self.leases = WriteLeaseTable()` | +2 |
-| `src/mini_harness/session/host.py` | `:636-643` `_session_env` | `delegation=DelegationState(leases=state.leases)` | +1 |
-| `src/mini_harness/loop/turn_loop.py` | `:187`、`:373-383` | **零改动**：`DelegationState` 已是 `SessionEnv` 字段，`from_settings(session=session)` 已把会话传进来 | 0 |
-| `src/mini_harness/tools/file_tools.py` | `:139-153` `write_file`、`:156-190` `edit_file` | **零改动**：必须持租的写路径由管线保证，工具不感知租约 | 0 |
-| `src/mini_harness/tools/registry.py` `:37-72`、`tools/fences.py:22-28` | `ToolOutcome` / `FenceCode` | **零改动**（复用 `DENIED_BY_FENCE`） | 0 |
+| `src/mini_harness/session/delegation.py` | `:23-38` `DelegationState` | 加字段 `leases: WriteLeaseTable = field(default_factory=WriteLeaseTable)`；新增 `WriteLease`、`WriteLeaseTable`（`acquire` / `release` / 两个常量） | +70 |
+| `src/mini_harness/tools/fences.py` | `:62-125` `DispatchContext` / `from_settings` | 加字段 `leases: WriteLeaseTable \| None = None`；`from_settings` 里从 `session.delegation.leases` 取值 | +8 |
+| `src/mini_harness/tools/dispatch.py` | `:149` `stages("guard")` 之后、`:190` `stages("execute")` 之前（approval 段 `:161-188` 之后） | 获取：仅当 `mutates and args.target_path() is not None and context.leases is not None`；拒绝即 `finished(DispatchOutcome(ToolResult("DENIED_BY_FENCE", 文案)))` | +12 |
+| `src/mini_harness/tools/dispatch.py` | `:190-238` 执行段（含 5 个 `except`） | `try/finally` 包住 `definition.run`，`finally` 里释放 | +6 |
+| `src/mini_harness/tools/subagent.py` | `:193` 取父账本；`:249-260` `child_env = SessionEnv(...)`（在 `_prepare` 内） | 传 `delegation=DelegationState(leases=parent.delegation.leases)` | +1 |
+| `src/mini_harness/session/host.py` | `:1078-1104` `HostState.__init__` | `self.leases = WriteLeaseTable()` | +2 |
+| `src/mini_harness/session/host.py` | `:1251-1258` `_session_env`、调用点 `:1339` / `:1855` | `delegation=DelegationState(leases=state.leases)` | +3 |
+| `src/mini_harness/loop/turn_loop.py` | `:238` `SessionEnv.delegation`、`:430` `DispatchContext.from_settings(...)` | **零改动**：`DelegationState` 已是 `SessionEnv` 字段，`from_settings(session=session)` 已把会话传进来 | 0 |
+| `src/mini_harness/tools/file_tools.py` | `:139-153` `write_file`、`:156-190` `edit_file`、`:284-299` 两个定义 | **零改动**：必须持租的写路径由管线保证，工具不感知租约 | 0 |
+| `src/mini_harness/tools/registry.py` `:39`、`tools/fences.py:22-28` | `ToolOutcome` / `FenceCode` | **零改动**（复用 `DENIED_BY_FENCE`） | 0 |
 
 **哪些写路径必须持租**：`write` 与 `edit`——它们是仅有的「带 `target_path()` 且 `mutates()` 为真」的内置工具（`file_tools.py:284-299`）。`read`/`glob`/`grep` 的 `mutates=False`，不取锁；`bash` 的 `target_path()` 返回 `None`，跳过；`memory` / `memory_write_topic` / `goal` / `todo` / `present` 的目标不是工作区路径（或 `target_path()` 为 `None`），跳过。
 
-`dispatch.py:96` 的 `mutates = definition.mutates and args.mutates()` 已是唯一「这次调用会不会改动」的判据，租约直接用它的结果，不另造判据。
+`dispatch.py:107` 的 `mutates = definition.mutates and args.mutates()` 已是唯一「这次调用会不会改动」的判据，租约直接用它的结果，不另造判据。
 
 ## 5. seam 与测试策略
 
