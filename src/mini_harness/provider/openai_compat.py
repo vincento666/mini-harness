@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
 
@@ -141,6 +142,59 @@ def validate_base_url(value: str) -> str | None:
     if parts.hostname is None:
         return f"--base-url {value!r} 没有主机名"
     return None
+
+
+MODELS_TIMEOUT_SECONDS = 5.0
+
+
+@dataclass(frozen=True)
+class ModelList:
+    """端点 `/models` 回的真实模型名（去重、保序）。"""
+
+    models: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ModelListFailure:
+    """拉列表失败：`detail` 只写原因，MUST NOT 带密钥或完整响应体。"""
+
+    detail: str
+
+
+async def fetch_models(
+    *, base_url: str, api_key: str, proxy: str | None
+) -> ModelList | ModelListFailure:
+    """用端点自己的 `/models` 拉可用模型；失败是结果不是异常（不变量 B）。
+
+    `trust_env=False`：环境变量里的 `HTTP_PROXY` 对 harness 始终无效，出口只认显式代理。
+    """
+    headers = {"Authorization": f"Bearer {api_key}"}
+    try:
+        async with httpx.AsyncClient(
+            timeout=MODELS_TIMEOUT_SECONDS, proxy=proxy, trust_env=False
+        ) as client:
+            response = await client.get(f"{base_url}/models", headers=headers)
+    except httpx.HTTPError as error:
+        return ModelListFailure(f"模型列表拉取失败：{type(error).__name__}")
+    if response.status_code != 200:
+        return ModelListFailure(f"模型列表拉取失败：HTTP {response.status_code}")
+    try:
+        payload: Any = response.json()
+    except ValueError:
+        return ModelListFailure("模型列表拉取失败：响应不是 JSON")
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, list):
+        return ModelListFailure("模型列表拉取失败：响应缺少 data 数组")
+    names = tuple(
+        dict.fromkeys(
+            item["id"]
+            for item in data
+            if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"] != ""
+        )
+    )
+    if not names:
+        return ModelListFailure("模型列表拉取失败：端点没有返回任何模型")
+    return ModelList(names)
 
 
 def validate_proxy(value: str) -> str | None:
@@ -380,6 +434,10 @@ def _stream_tool_calls(
     return calls
 
 
+# 密钥来源：固定值（启动期解析一次），或一个每次请求都调用的解析函数（F4 热换 key）。
+ApiKeySource = Callable[[], str | None]
+
+
 class OpenAICompatProvider:
     """模型层的第二个实现：与 mock 同一个 `generate` 契约，步循环不得因 provider 而改变。"""
 
@@ -388,7 +446,7 @@ class OpenAICompatProvider:
         *,
         base_url: str,
         model: str,
-        api_key: str | None,
+        api_key: str | ApiKeySource | None,
         reasoning_effort: str = "high",
         transport: httpx.AsyncBaseTransport | None = None,
         proxy: str | None = None,
@@ -404,6 +462,17 @@ class OpenAICompatProvider:
         self._proxy = proxy
         self._timeout_s = timeout_s
 
+    def _authorization(self) -> str | None:
+        """每次请求现取密钥（F4）：已建会话也热换 key，解析结果不在实例里缓存。
+
+        传进来的是 `str` 时就是启动期的固定值；传 `ApiKeySource` 时每条请求重新解析，
+        解析不到就不带 `Authorization`（端点会回 401，而不是拿旧值冒充新值）。
+        """
+        key = self._api_key
+        if callable(key):
+            key = key()
+        return f"Bearer {key}" if key else None
+
     async def generate(
         self,
         messages: Sequence[Message],
@@ -417,8 +486,9 @@ class OpenAICompatProvider:
             return ProviderFailure(code="PROVIDER_ABORTED", detail="取消信号已置位，未发出请求")
 
         headers: dict[str, str] = {}
-        if self._api_key:
-            headers["authorization"] = f"Bearer {self._api_key}"
+        authorization = self._authorization()
+        if authorization is not None:
+            headers["authorization"] = authorization
         body = {
             "model": self._model,
             "messages": _wire_messages(messages),
