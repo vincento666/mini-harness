@@ -1,0 +1,249 @@
+{
+  "session": "S3",
+  "commands": {
+    "host": [
+      "/workspace/uat-24040a3d/.venv/bin/python",
+      "-m",
+      "mini_harness.cli.main",
+      "host",
+      "--http",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "44373",
+      "--provider",
+      "mock",
+      "--fixture",
+      "/tmp/uat-out/fixture-s3.json",
+      "--session-dir",
+      "/tmp/uat-out/s3/sessions",
+      "--workspace",
+      "/tmp/uat-out/s3/ws",
+      "--allow-auto-approval"
+    ]
+  },
+  "health_before": {
+    "protocol": 1,
+    "sessions": 0,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "roots": [
+    {
+      "index": 0,
+      "status": 201,
+      "session_id": "52a26fc28efd4164ae5901451c2424ed"
+    },
+    {
+      "index": 1,
+      "status": 201,
+      "session_id": "83142393609f40cab08455d92e6b73c7"
+    },
+    {
+      "index": 2,
+      "status": 201,
+      "session_id": "f08d544b0285457a9131c041e7ed57be"
+    },
+    {
+      "index": 3,
+      "status": 201,
+      "session_id": "a2c060a5192e4ec8bef70c18181015f5"
+    }
+  ],
+  "post_messages": [
+    {
+      "session_id": "52a26fc28efd4164ae5901451c2424ed",
+      "status": 202
+    },
+    {
+      "session_id": "83142393609f40cab08455d92e6b73c7",
+      "status": 202
+    },
+    {
+      "session_id": "f08d544b0285457a9131c041e7ed57be",
+      "status": 202
+    },
+    {
+      "session_id": "a2c060a5192e4ec8bef70c18181015f5",
+      "status": 202
+    }
+  ],
+  "running_children": [
+    {
+      "session_id": "f1ca8ccf2b244cea9bef3e3707070c80",
+      "title": "四个并发的慢子任务",
+      "status": "running",
+      "workspace": "/tmp/uat-out/s3/ws",
+      "created_at": "2026-12-19T13:25:37.055859+00:00",
+      "last_seq": 6,
+      "turns": 0,
+      "parent_session_id": "52a26fc28efd4164ae5901451c2424ed",
+      "depth": 1
+    },
+    {
+      "session_id": "31a1a38dcebd419f913ae711c1a148fb",
+      "title": "四个并发的慢子任务",
+      "status": "running",
+      "workspace": "/tmp/uat-out/s3/ws",
+      "created_at": "2026-12-19T13:25:37.081155+00:00",
+      "last_seq": 6,
+      "turns": 0,
+      "parent_session_id": "83142393609f40cab08455d92e6b73c7",
+      "depth": 1
+    },
+    {
+      "session_id": "61e6a5ab49144d96873262c5c6938d5c",
+      "title": "四个并发的慢子任务",
+      "status": "running",
+      "workspace": "/tmp/uat-out/s3/ws",
+      "created_at": "2026-12-19T13:25:37.113675+00:00",
+      "last_seq": 6,
+      "turns": 0,
+      "parent_session_id": "f08d544b0285457a9131c041e7ed57be",
+      "depth": 1
+    },
+    {
+      "session_id": "fd58e26d20ba41e7a462238dbe1c20f4",
+      "title": "四个并发的慢子任务",
+      "status": "running",
+      "workspace": "/tmp/uat-out/s3/ws",
+      "created_at": "2026-12-19T13:25:37.141779+00:00",
+      "last_seq": -1,
+      "turns": 0,
+      "parent_session_id": "a2c060a5192e4ec8bef70c18181015f5",
+      "depth": 1
+    }
+  ],
+  "distinct_parents_with_running_child": 4,
+  "list_count": 8,
+  "list_entries_compact": [
+    {
+      "session_id": "52a26fc28efd4164ae5901451c2424ed",
+      "status": "running",
+      "depth": 0,
+      "parent_session_id": null,
+      "title": "任务",
+      "last_seq": 7,
+      "turns": 1
+    },
+    {
+      "session_id": "83142393609f40cab08455d92e6b73c7",
+      "status": "running",
+      "depth": 0,
+      "parent_session_id": null,
+      "title": "任务",
+      "last_seq": 7,
+      "turns": 1
+    },
+    {
+      "session_id": "f08d544b0285457a9131c041e7ed57be",
+      "status": "running",
+      "depth": 0,
+      "parent_session_id": null,
+      "title": "任务",
+      "last_seq": 7,
+      "turns": 1
+    },
+    {
+      "session_id": "a2c060a5192e4ec8bef70c18181015f5",
+      "status": "running",
+      "depth": 0,
+      "parent_session_id": null,
+      "title": "任务",
+      "last_seq": 7,
+      "turns": 1
+    },
+    {
+      "session_id": "f1ca8ccf2b244cea9bef3e3707070c80",
+      "status": "running",
+      "depth": 1,
+      "parent_session_id": "52a26fc28efd4164ae5901451c2424ed",
+      "title": "四个并发的慢子任务",
+      "last_seq": 6,
+      "turns": 0
+    },
+    {
+      "session_id": "31a1a38dcebd419f913ae711c1a148fb",
+      "status": "running",
+      "depth": 1,
+      "parent_session_id": "83142393609f40cab08455d92e6b73c7",
+      "title": "四个并发的慢子任务",
+      "last_seq": 6,
+      "turns": 0
+    },
+    {
+      "session_id": "61e6a5ab49144d96873262c5c6938d5c",
+      "status": "running",
+      "depth": 1,
+      "parent_session_id": "f08d544b0285457a9131c041e7ed57be",
+      "title": "四个并发的慢子任务",
+      "last_seq": 6,
+      "turns": 0
+    },
+    {
+      "session_id": "fd58e26d20ba41e7a462238dbe1c20f4",
+      "status": "running",
+      "depth": 1,
+      "parent_session_id": "a2c060a5192e4ec8bef70c18181015f5",
+      "title": "四个并发的慢子任务",
+      "last_seq": 6,
+      "turns": 0
+    }
+  ],
+  "health_during": {
+    "protocol": 1,
+    "sessions": 4,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "fifth_create": {
+    "status": 429,
+    "body": {
+      "error": {
+        "code": "TOO_MANY_SESSIONS",
+        "detail": "同时在跑的会话上限是 4"
+      }
+    }
+  },
+  "health_after": {
+    "protocol": 1,
+    "sessions": 4,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "parent_final_status": [
+    "idle",
+    "idle",
+    "idle",
+    "idle"
+  ],
+  "host_exit": 0,
+  "host_stderr": "host 监听 http://127.0.0.1:44373\n工作区 /tmp/uat-out/s3/ws\n工作区 /tmp/uat-out/s3/ws\n工作区 /tmp/uat-out/s3/ws\n工作区 /tmp/uat-out/s3/ws\n"
+}

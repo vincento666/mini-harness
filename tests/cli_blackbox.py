@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,12 +26,8 @@ __all__ = [
     "_send_ctrl_c",
 ]
 
-# Windows 的控制台常量：`CREATE_NEW_CONSOLE` 与 `CREATE_NEW_PROCESS_GROUP` 是
-# `subprocess` 的同名值，`ATTACH_PARENT_PROCESS` 是 `AttachConsole` 的「接回父进程的控制台」。
+# Windows 的控制台常量：`CREATE_NEW_CONSOLE` 是 `subprocess` 的同名值。
 CREATE_NEW_CONSOLE = 0x00000010
-CREATE_NEW_PROCESS_GROUP = 0x00000200
-ATTACH_PARENT_PROCESS = 0xFFFFFFFF
-CTRL_C_EVENT = 0
 
 
 class _FakeEndpoint:
@@ -125,7 +121,13 @@ def _command(*args: str, workspace: Path | None = None) -> list[str]:
 
 
 def _child_env(env: dict[str, str] | None, home: Path) -> dict[str, str]:
-    child_env = dict(os.environ if env is None else env)
+    """子进程的环境：外层环境打底，调用方给的变量覆盖上去。
+
+    不能拿 `env` 直接当子进程的全部环境：Windows 上缺 `SystemRoot` / `windir` 时 winsock 初始化
+    失败，`import asyncio` 当场炸在 `_overlapped` 上（`OSError: [WinError 10106]`）。`env` 的语义
+    一直是「追加几个变量」（token、`MINIHNS_HOME`），不是「换掉整个环境」。
+    """
+    child_env = {**os.environ, **(env or {})}
     # 用户目录落到测试自己的临时目录：默认工作区/技能根/契约都不碰真实家目录。
     child_env.setdefault("MINIHNS_HOME", str(home))
     # 外层可以用 `COVERAGE_FILE=<dir>/.coverage` 把一次运行的所有 partial 收在同一个目录里，
@@ -191,18 +193,131 @@ def _cli_process(
     )
 
 
+# 中转进程：它自己拥有一张真实控制台（由调用方用 `CREATE_NEW_CONSOLE` 起），把 CLI 跑成它的
+# 子进程；收到哨兵文件就往**那张控制台的输入缓冲区**注入一对 Ctrl-C 键记录，让 conhost 按
+# 「用户按下 Ctrl-C」的正常路径把 CTRL_C_EVENT 送给该控制台上的进程组。它先用
+# `SetConsoleCtrlHandler(NULL, TRUE)` 把自己摘出去，所以每次投递只打到 CLI 那棵树。
+#
+# 为什么不让 pytest 自己投：`GenerateConsoleCtrlEvent` 不能把 CTRL_C_EVENT 定向到进程组
+# （文档：组号非零时函数成功、组内收不到），只能接上目标控制台按组号 0 广播；而接上去的进程
+# 自己也会被打到，`SetConsoleCtrlHandler(NULL, TRUE)` 压不住 Python 自己的 SIGINT 处理器——
+# pytest 正在用它，实测直接以 130 死掉（run 50448114229）。
+#
+# 为什么前两种投递都放弃：一次性 helper 外挂 `AttachConsole` 再广播（run 50452859968）与
+# 「控制台拥有者自己广播」（#838）都没把信号送进 CLI 那棵树——chat 那条的 turn 1 两次都是靠
+# bash 的 30 秒超时走完，serve 那条两次都是 `communicate` 超时。注入输入记录走 conhost 的按键
+# 翻译路径，不依赖广播的组语义；CLI 从出生起就和投递者共享那张控制台。
+_CTRL_C_WRAPPER = """
+import ctypes
+import ctypes.wintypes as wt
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+GENERIC_READ_WRITE = 0xC0000000
+FILE_SHARE_ALL = 0x7
+OPEN_EXISTING = 3
+KEY_EVENT = 0x0001
+VK_C = 0x43
+VK_C_SCAN = 0x2E
+LEFT_CTRL_PRESSED = 0x0008
+INVALID_HANDLE = wt.HANDLE(-1).value
+
+
+class _Char(ctypes.Union):
+    _fields_ = [("UnicodeChar", wt.WCHAR), ("AsciiChar", wt.CHAR)]
+
+
+class _KeyEvent(ctypes.Structure):
+    _fields_ = [
+        ("bKeyDown", wt.BOOL),
+        ("wRepeatCount", wt.WORD),
+        ("wVirtualKeyCode", wt.WORD),
+        ("wVirtualScanCode", wt.WORD),
+        ("uChar", _Char),
+        ("dwControlKeyState", wt.DWORD),
+    ]
+
+
+class _Event(ctypes.Union):
+    _fields_ = [("KeyEvent", _KeyEvent)]
+
+
+class _InputRecord(ctypes.Structure):
+    _fields_ = [("EventType", wt.WORD), ("Event", _Event)]
+
+
+def _ctrl_c_records():
+    records = (_InputRecord * 2)()
+    for index, down in enumerate((True, False)):
+        records[index].EventType = KEY_EVENT
+        key = records[index].Event.KeyEvent
+        key.bKeyDown = down
+        key.wRepeatCount = 1
+        key.wVirtualKeyCode = VK_C
+        key.wVirtualScanCode = VK_C_SCAN
+        key.uChar.UnicodeChar = "\\x03"
+        key.dwControlKeyState = LEFT_CTRL_PRESSED
+    return records
+
+
+kernel32 = ctypes.windll.kernel32
+create = kernel32.CreateFileW
+create.restype = wt.HANDLE
+create.argtypes = [
+    wt.LPCWSTR,
+    wt.DWORD,
+    wt.DWORD,
+    wt.LPVOID,
+    wt.DWORD,
+    wt.DWORD,
+    wt.HANDLE,
+]
+write = kernel32.WriteConsoleInputW
+write.argtypes = [
+    wt.HANDLE,
+    ctypes.POINTER(_InputRecord),
+    wt.DWORD,
+    ctypes.POINTER(wt.DWORD),
+]
+kernel32.SetConsoleCtrlHandler(None, True)
+
+console_input = create("CONIN$", GENERIC_READ_WRITE, FILE_SHARE_ALL, None, OPEN_EXISTING, 0, None)
+if console_input == INVALID_HANDLE:
+    print("[ctrl-c] 打不开 CONIN$：注入通道不可用", file=sys.stderr, flush=True)
+
+sentinel = os.path.join(tempfile.gettempdir(), f"minihns-ctrl-c-{os.getpid()}.flag")
+child = subprocess.Popen(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
+while child.poll() is None:
+    if os.path.exists(sentinel):
+        os.remove(sentinel)
+        written = wt.DWORD(0)
+        if not write(console_input, _ctrl_c_records(), 2, ctypes.byref(written)):
+            print("[ctrl-c] WriteConsoleInputW 失败", file=sys.stderr, flush=True)
+    time.sleep(0.02)
+sys.exit(child.returncode)
+"""
+
+
+def _ctrl_c_sentinel(pid: int) -> Path:
+    """投递口：中转进程按自己的 pid 推同一个路径，pytest 写文件就等于按一次 Ctrl-C。"""
+    return Path(tempfile.gettempdir()) / f"minihns-ctrl-c-{pid}.flag"
+
+
 def _cli_console_process(
     *args: str, cwd: Path, keep_stdin_open: bool = False
 ) -> subprocess.Popen[str]:
-    """Windows 的 Ctrl-C 黑盒：子进程有自己的真实控制台、在新的进程组里。
+    """Windows 的 Ctrl-C 黑盒：子进程跑在一张独立控制台的中转进程下面。
 
-    本机实测（2026-10-23）：只带 `CREATE_NEW_PROCESS_GROUP` 时 `GenerateConsoleCtrlEvent` 返回成功、
-    子进程却收不到（`os.kill` 不报错，进程照常跑完）；先 `AttachConsole` 到子进程自己新开的那个
-    控制台才送得进去——同一条路线在 M2 的 approval 冒烟脚手架上用过（`WriteConsoleInput` 那一版）。
-    控制台是新开的，std 三条句柄仍是管道，所以 tty 检测与别的黑盒一致。
+    不给 `CREATE_NEW_PROCESS_GROUP`：文档写明带这个 flag 起的进程组里 Ctrl-C 默认关闭
+    （`CreateProcessW` 的 creation flags 一节）。独立控制台就够隔离了——那上面只有中转进程与
+    CLI 那棵树（见 `_CTRL_C_WRAPPER`）。std 三条句柄照旧是管道（中转进程原样透传），所以 tty
+    检测与别的黑盒一致；`Popen` 的 pid 是中转进程，`returncode` 也是 CLI 的退出码。
     """
     return subprocess.Popen(
-        _command(*args, workspace=_target(cwd, _CWD)),
+        [sys.executable, "-c", _CTRL_C_WRAPPER, *_command(*args, workspace=_target(cwd, _CWD))],
         cwd=str(cwd),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -210,28 +325,18 @@ def _cli_console_process(
         encoding="utf-8",
         env=_child_env(None, cwd / ".minihns-home"),
         stdin=subprocess.PIPE if keep_stdin_open else subprocess.DEVNULL,
-        creationflags=CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP,
+        creationflags=CREATE_NEW_CONSOLE,
     )
 
 
 def _send_ctrl_c(pid: int) -> None:
-    """把 Ctrl-C 只发给那一个进程组；发完把控制台接回父进程。"""
-    kernel32 = ctypes.windll.kernel32
-    kernel32.FreeConsole()
-    if not kernel32.AttachConsole(pid):
-        error = kernel32.GetLastError()
-        kernel32.FreeConsole()
-        kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
-        raise RuntimeError(f"AttachConsole({pid}) 失败：win32 error {error}")
-    try:
-        if not kernel32.GenerateConsoleCtrlEvent(CTRL_C_EVENT, pid):
-            raise RuntimeError(
-                f"GenerateConsoleCtrlEvent(CTRL_C_EVENT, {pid}) 失败："
-                f"win32 error {kernel32.GetLastError()}"
-            )
-    finally:
-        kernel32.FreeConsole()
-        kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
+    """请那个中转进程在它那张控制台上投一次 Ctrl-C。
+
+    写哨兵文件而不是自己调 `GenerateConsoleCtrlEvent`：投递者必须是控制台的拥有者，见
+    `_CTRL_C_WRAPPER`。每次写完文件中转进程都会删掉再投一次，所以连着调用就是连着投；
+    中转进程已经退出时什么也不会发生。
+    """
+    _ctrl_c_sentinel(pid).touch()
 
 
 class _LiveStreams:

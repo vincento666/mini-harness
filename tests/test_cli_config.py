@@ -736,3 +736,46 @@ def test_recall_in_a_preset_requires_the_switch(tmp_path: Path) -> None:
     assert "INVALID_ARGUMENT" in result.stderr
     assert "recall" in result.stderr
     assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def test_a_team_presets_table_is_an_accepted_config_section(tmp_path: Path) -> None:
+    """O1：`[team.presets.*]` 不再是未知键，装配照常起得来（退出码 0）。"""
+    result = _run_with_config(
+        tmp_path,
+        '[team]\nenabled = true\n\n[team.presets.explorer]\ntools = ["read"]\n',
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_team_preset_entry_with_an_unknown_key_is_an_argument_error(tmp_path: Path) -> None:
+    """基线没有 `model` 字段：写它是 `CONFIG_UNKNOWN_KEY`，不是静默丢弃。"""
+    result = _run_with_config(
+        tmp_path,
+        "[team]\nenabled = true\n\n[team.presets.explorer]\n"
+        'tools = ["read"]\nmodel = "deepseek-chat"\n',
+    )
+
+    assert result.returncode == 2
+    # 装配层把配置码映射成 `INVALID_ARGUMENT`；键路径与原因在 detail 里。
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "未知的键" in result.stderr
+    assert "model" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def test_a_bad_team_preset_tool_name_carries_the_key_path(tmp_path: Path) -> None:
+    """UAT ISSUE-3：坏工具名与未知键同形——detail 带 `[team.presets].<id>.tools` 键路径。"""
+    result = _run_with_config(
+        tmp_path,
+        '[team]\nenabled = true\n\n[team.presets.explorer]\ntools = ["read", "nope"]\n',
+    )
+
+    assert result.returncode == 2
+    # I2 的分工：CLI 参数面只给 INVALID_ARGUMENT（detail 带键路径、exit 2、不建日志）；
+    # CONFIG_* 是内核与 reload rejected 行的码，不在这层出现。
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "CONFIG_INVALID_VALUE" not in result.stderr
+    assert "[team.presets].explorer.tools" in result.stderr
+    assert "nope" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
