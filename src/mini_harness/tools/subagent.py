@@ -73,12 +73,51 @@ _RESULT_WORDS: dict[SubagentStatus, ToolOutcome] = {
 
 
 @dataclass(frozen=True)
+class TeamPresetEntry:
+    """一条成员 preset 的编译结果：派生时整体取自一次快照，派生后不再回读。"""
+
+    tools: tuple[str, ...]
+    persona: str | None
+    skill_dirs: tuple[str, ...]
+    registry: ToolRegistry
+
+    def facts(self) -> dict[str, Any]:
+        """进内容哈希的部署事实：只列会被派生消费的字段。"""
+        return {
+            "tools": list(self.tools),
+            "persona": self.persona,
+            "skills": list(self.skill_dirs),
+        }
+
+
+@dataclass(frozen=True)
+class TeamPresetTable:
+    """整张 `[team.presets.*]` 的编译结果（O1 的规范源）。
+
+    `revision` 是这张表的规范内容哈希：整表交换的单位就是它，已派生成员只持有派生时的
+    快照事实与 revision，不持有这张对象。
+    """
+
+    revision: str
+    entries: Mapping[str, TeamPresetEntry]
+
+    def ids(self) -> tuple[str, ...]:
+        return tuple(sorted(self.entries))
+
+    def facts(self) -> dict[str, Any]:
+        return {preset_id: entry.facts() for preset_id, entry in sorted(self.entries.items())}
+
+
+@dataclass(frozen=True)
 class DefaultSubagentPolicy:
     """部署定义的子会话 preset 与 spawn 生命周期。
 
     `registries` 里存的是**已编译好的**子工具表（从内置目录按 preset 的名字组合），
     spawn 时只按 id 取用；这是「组合」，不是授权。它持有可变映射：装配期先建空表，
     再用含 `subagent` 定义的目录回填，递归 preset 因此也能建出。
+
+    `team_presets` 是成员派生消费的那张 Team 表（O1）：普通 `subagent` 不读它，
+    没有 `[team.presets.*]` 时它是 `None`，成员回落到 `[subagent]` 的映射（C-10 口径）。
     """
 
     default: str | None = None
@@ -86,13 +125,18 @@ class DefaultSubagentPolicy:
     registries: Mapping[str, ToolRegistry] = field(default_factory=dict)
     personas: Mapping[str, str] = field(default_factory=dict)
     skill_dirs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    team_presets: TeamPresetTable | None = None
+    # 派生快照的清单覆盖：子会话的 `subagent` 组件信息固定成这次派生的 revision。
+    snapshot_info: ComponentInfo | None = None
     max_depth: int = MAX_DEPTH
     # 委派与成员共用同一份额度（C-10）：默认值直接取 `MAX_MEMBERS`，不再另抄一个字面量。
     max_active: int = MAX_MEMBERS
 
     @property
     def info(self) -> ComponentInfo:
-        if self.default is not None or self.allowed or self.registries:
+        if self.snapshot_info is not None:
+            return self.snapshot_info
+        if self.default is not None or self.allowed or self.registries or self.team_presets:
             return ComponentInfo(
                 "subagent/presets", COMPONENT_VERSION, config_hash(self._deploy_facts())
             )
@@ -102,8 +146,8 @@ class DefaultSubagentPolicy:
         return self.allowed
 
     def _deploy_facts(self) -> dict[str, Any]:
-        """只覆盖部署事实：默认档、白名单、每档工具名、persona、技能目录。"""
-        return {
+        """只覆盖部署事实：默认档、白名单、每档工具名、persona、技能目录、Team 表。"""
+        facts: dict[str, Any] = {
             "default": self.default,
             "allowed": list(self.allowed),
             "presets": {
@@ -115,6 +159,9 @@ class DefaultSubagentPolicy:
                 for preset_id, registry in sorted(self.registries.items())
             },
         }
+        if self.team_presets is not None:
+            facts["team_presets"] = self.team_presets.facts()
+        return facts
 
     def _skill_directories(self, preset: str | None, workspace: FilePath) -> list[FilePath]:
         if preset is None:
@@ -199,11 +246,28 @@ class DefaultSubagentPolicy:
                     f"第 {delegation.active + 1} 个被拒绝"
                 ),
             )
-        preset = request.preset or self.default
-        if request.name is not None and preset is not None and preset not in self.allowed:
+        # 成员的预设源是 `[team.presets.*]`（O1）；普通 subagent 仍读 `[subagent]`。
+        table = self.team_presets if request.name is not None else None
+        preset = request.preset
+        if preset is None and table is None:
+            preset = self.default
+        allowed = self.allowed if table is None else table.ids()
+        if request.name is not None and preset is not None and preset not in allowed:
             return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
-        persona = None if preset is None else self.personas.get(preset)
-        directories = self._skill_directories(preset, settings.workspace)
+        entry = None if table is None or preset is None else table.entries.get(preset)
+        if table is not None and preset is not None and entry is None:
+            return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
+        if entry is not None:
+            persona: str | None = entry.persona
+            directories = [
+                FilePath(directory)
+                if FilePath(directory).is_absolute()
+                else settings.workspace / directory
+                for directory in entry.skill_dirs
+            ]
+        else:
+            persona = None if preset is None else self.personas.get(preset)
+            directories = self._skill_directories(preset, settings.workspace)
         child_catalog = parent.components.skill
         if directories:
             child_catalog = child_catalog.scoped(directories, f"preset:{preset}")
@@ -222,11 +286,22 @@ class DefaultSubagentPolicy:
             child_components, tool=parent.components.tool.filtered(child_capabilities)
         )
         if preset is not None:
-            # preset 决定工具面：从部署 preset 编译好的表里取，不导入父的局部工具限制。
-            registry = self.registries.get(preset)
+            # preset 决定工具面：从编译好的表里取，不导入父的局部工具限制。
+            registry = entry.registry if entry is not None else self.registries.get(preset)
             if registry is None:
                 return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
             child_components = bind_tool(child_components, registry)
+            if table is not None:
+                # 子会话的清单记派生快照的 revision：重载前后两个成员的 config_hash 不同。
+                child_components = replace(
+                    child_components,
+                    subagent=replace(
+                        self,
+                        snapshot_info=ComponentInfo(
+                            "subagent/presets", COMPONENT_VERSION, table.revision
+                        ),
+                    ),
+                )
         child_settings = self._child_settings(
             settings,
             request,

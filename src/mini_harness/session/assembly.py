@@ -24,6 +24,7 @@ from mini_harness.config import (
     build_subagent_policy,
     build_team_budget,
     build_team_enabled,
+    build_team_presets,
     discover_config,
     layer_settings,
     load_config,
@@ -445,8 +446,15 @@ def assemble(
     # 工具表从装配来：内置定义按配置的白名单筛，未知名与别的配置失败同形；
     # 再按入口声明的宿主能力裁掉 present / ask_user（host-tool-gating）。
     capabilities = capabilities_for_entry(entry)
+    # 成员 preset 的规范源（O1）：`[team.presets.*]`；没有这张表时特性关闭、行为逐点同 C-10。
+    team_presets = build_team_presets(layered.team, skills, recall_enabled=memory_options.recall)
+    if isinstance(team_presets, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_presets.detail, EXIT_INVALID_ARGUMENT)
     subagent_policy = build_subagent_policy(
-        layered.subagent, skills, recall_enabled=memory_options.recall
+        layered.subagent,
+        skills,
+        recall_enabled=memory_options.recall,
+        team_presets=team_presets,
     )
     if isinstance(subagent_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)

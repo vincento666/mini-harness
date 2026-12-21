@@ -736,3 +736,27 @@ def test_recall_in_a_preset_requires_the_switch(tmp_path: Path) -> None:
     assert "INVALID_ARGUMENT" in result.stderr
     assert "recall" in result.stderr
     assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def test_a_team_presets_table_is_an_accepted_config_section(tmp_path: Path) -> None:
+    """O1：`[team.presets.*]` 不再是未知键，装配照常起得来（退出码 0）。"""
+    result = _run_with_config(
+        tmp_path,
+        '[team]\nenabled = true\n\n[team.presets.explorer]\ntools = ["read"]\n',
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_team_preset_entry_with_an_unknown_key_is_an_argument_error(tmp_path: Path) -> None:
+    """基线没有 `model` 字段：写它是 `CONFIG_UNKNOWN_KEY`，不是静默丢弃。"""
+    result = _run_with_config(
+        tmp_path,
+        "[team]\nenabled = true\n\n[team.presets.explorer]\n"
+        'tools = ["read"]\nmodel = "deepseek-chat"\n',
+    )
+
+    assert result.returncode == 2
+    assert "CONFIG_UNKNOWN_KEY" in result.stderr
+    assert "model" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
