@@ -12,30 +12,30 @@
 
 判据文件 `tests/test_team_restart_semantics.py`（新）。
 
-- [ ] 1.1 A1：根 + 1 成员跑完 → 新建 `HostState`（= 重启）→ `GET /sessions`。成员条目 `status=="ended"`、`parent_session_id==<root id>`、`depth==1`、`parent_tool_call_id` 与建立时一致、键集合与根条目**完全相同**（十键）。先红（文件不存在）→ 转绿
-- [ ] 1.2 A2：`GET /sessions/<root>` 的 roster 为空（`roster_of == []`）；对复活根的 `list_agents` 是 `{"agents": [], "max_members": 8}`；`send_message(to=<旧成员名>)` 的结果词是 `TEAM_TARGET_UNKNOWN`。先红 → 转绿
-- [ ] 1.3 A6：`session/start` payload 键集合是 23 键字面量；`GET /health` 的 `capabilities` 仍五键；重启夹具里出现的日志事件类型都在词表内、且没有 `team/*` 命名空间。先红 → 转绿
+- [x] 1.1 A1：根 + 1 成员跑完 → 新建 `HostState`（= 重启）→ `GET /sessions`。成员条目 `status=="ended"`、`parent_session_id==<root id>`、`depth==1`、`parent_tool_call_id` 与建立时一致、键集合与根条目**完全相同**（十键）。先红（文件不存在）→ 转绿
+- [x] 1.2 A2：`GET /sessions/<root>` 的 roster 为空（`roster_of == []`）；对复活根的 `list_agents` 是 `{"agents": [], "max_members": 8}`；`send_message(to=<旧成员名>)` 的结果词是 `TEAM_TARGET_UNKNOWN`。先红 → 转绿
+- [x] 1.3 A6：`session/start` payload 键集合是 23 键字面量；`GET /health` 的 `capabilities` 仍五键；重启夹具里出现的日志事件类型都在词表内、且没有 `team/*` 命名空间。先红 → 转绿
 
 ## 2. seam ⑥ + ⑦：恢复面、取消面、硬杀
 
-- [ ] 2.1 A4 取消面：重启后对已收尾成员 `POST /cancel` → **同时**断言 `status == 200` 与 `body == {"cancelled": false}`（不是 404）。先红 → 转绿
-- [ ] 2.2 A4 恢复面：`POST /resume` → 200；视图 `status=="idle"`、`depth==0`、`parent_session_id is None`、`parent_tool_call_id is None`；同一条 `GET /sessions/<member>` 变为该根视图；未恢复前 `POST /messages` 是 404（既有口径），`/resume` 之后 `POST /messages` 是 202。先红 → 转绿
-- [ ] 2.3 A3 硬杀：把成员日志末条 `session/end` 截掉 → 新建 `HostState` → 该成员不在 `GET /sessions`、`GET /sessions/<member>` 是 404 `SESSION_NOT_FOUND`、`POST /cancel` 是 404。先红 → 转绿
+- [x] 2.1 A4 取消面：重启后对已收尾成员 `POST /cancel` → **同时**断言 `status == 200` 与 `body == {"cancelled": false}`（不是 404）。先红 → 转绿
+- [x] 2.2 A4 恢复面：`POST /resume` → 200；视图 `status=="idle"`、`depth==0`、`parent_session_id is None`、`parent_tool_call_id is None`；同一条 `GET /sessions/<member>` 变为该根视图；未恢复前 `POST /messages` 是 404（既有口径），`/resume` 之后 `POST /messages` 是 202。先红 → 转绿
+- [x] 2.3 A3 硬杀：把成员日志末条 `session/end` 截掉 → 新建 `HostState` → 该成员不在 `GET /sessions`、`GET /sessions/<member>` 是 404 `SESSION_NOT_FOUND`、`POST /cancel` 是 404。先红 → 转绿
 
 ## 3. 写侧注释（seam 无关，0 行行为）
 
-- [ ] 3.1 `session/host.py::resume_session` 与 `_reassemble_session` 各补一段注释：索引命中的已收尾成员允许重装配、父链只作历史事实、复活后是根、与取消面 200 同口径、禁止在此加父会话守卫（需新错误码，属 L3）。**不改任何语句**
+- [x] 3.1 `session/host.py::resume_session` 与 `_reassemble_session` 各补一段注释：索引命中的已收尾成员允许重装配、父链只作历史事实、复活后是根、与取消面 200 同口径、禁止在此加父会话守卫（需新错误码，属 L3）。**不改任何语句**
 
 ## 4. 门禁与规格
 
-- [ ] 4.1 `uv run ruff format --check src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0
-- [ ] 4.2 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94 --show-missing`（三步不可拆），`TOTAL` ≥ 94
-- [ ] 4.3 `openspec validate agent-team-restart-semantics --strict` 通过
+- [x] 4.1 `uv run ruff format --check src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0
+- [x] 4.2 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94 --show-missing`（三步不可拆），`TOTAL` ≥ 94
+- [x] 4.3 `openspec validate agent-team-restart-semantics --strict` 通过
 - [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-restart-semantics`（本卡由父级流程另行安排独立验收）
 
 ## 5. 收尾（change 末尾固定四项）
 
-- [ ] 5.1 真实端点验收：用真实 provider 跑一轮 Team 会话（`team_spawn` → 收尾 → 重启 → 判据），证据 `docs/verification/agent-team-restart-semantics-real-endpoint.md`；端点不可用时如实记 BLOCKED 与原因，不冒充 PASS
+- [x] 5.1 真实端点验收：用真实 provider 跑一轮 Team 会话（`team_spawn` → 收尾 → 重启 → 判据），证据 `docs/verification/agent-team-restart-semantics-real-endpoint.md`；端点不可用时如实记 BLOCKED 与原因，不冒充 PASS
 - [ ] 5.2 UAT 验收：独立代理跑并独立判决（场次与观察表见 `docs/verification/agent-team-restart-semantics-uat.md`），结论随证据登记
-- [ ] 5.3 变异测试一轮：至少覆盖「索引多加键」「索引丢父链」「重启后重建 roster」「`max_members` 清零」「旧成员名投递成功」「恢复面加父会话守卫返回 404」「取消面回 404」「放宽尾部闭合口径」「复活后父链跟着进活句柄」九个变异，记录 `docs/verification/agent-team-restart-semantics-mutation.md`，每个变异都要被至少一条判据杀死；还原前先看 `git status`
-- [ ] 5.4 Learning Gate：可执行 / 判断 / 一次性三类写进 `docs/lessons.md` 收件箱，无则 `NO-PROMOTION`
+- [x] 5.3 变异测试一轮：至少覆盖「索引多加键」「索引丢父链」「重启后重建 roster」「`max_members` 清零」「旧成员名投递成功」「恢复面加父会话守卫返回 404」「取消面回 404」「放宽尾部闭合口径」「复活后父链跟着进活句柄」九个变异，记录 `docs/verification/agent-team-restart-semantics-mutation.md`，每个变异都要被至少一条判据杀死；还原前先看 `git status`
+- [x] 5.4 Learning Gate：`docs/lessons.md` 收件箱 15/15、全文 259/260 已到顶（`scripts/check-lessons.py` 通过），本轮记 **NO-PROMOTION**；三条候选（`--frozen` 可执行、跨端点口径同源判断、代理/沙箱一次性）与理由写在 `docs/verification/agent-team-restart-semantics-mutation.md` 的 Learning Gate 一节，等下一次消化时再入收件箱

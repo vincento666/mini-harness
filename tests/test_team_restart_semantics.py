@@ -127,7 +127,13 @@ async def _finished_team(tmp_path: Path) -> tuple[HostState, HostSession, str, s
     parent_tool_call_id = entry.parent_tool_call_id
     stopped = await _call(lead.env, "team_stop", {"name": "scout"})
     assert stopped.result.outcome == "OK"
-    assert close_session(lead) is None
+    # 成员收尾会通知 Lead，可能把它唤醒成一轮；先等它静止，再收根会话（否则 SESSION_BUSY）。
+    for _ in range(3):
+        await _drain(lead)
+        closed = close_session(lead)
+        if closed is None:
+            break
+    assert closed is None, closed
     return state, lead, lead.log.session_id, member_id, parent_tool_call_id
 
 
