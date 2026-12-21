@@ -7,12 +7,16 @@ preset 的校验与编译只发生在装配期：名字、引用、`allowed_pres
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import hashlib
+import json
+import sys
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from mini_harness.components import config_hash
-from mini_harness.config.load import ConfigCode, ConfigFailure
+from mini_harness.config.load import ConfigCode, ConfigFailure, load_config
 from mini_harness.goals import (
     DEFAULT_BLOCKED_AFTER,
     DEFAULT_MAX_ROUNDS,
@@ -295,6 +299,136 @@ def build_team_presets(
         revision=config_hash({preset_id: entry.facts() for preset_id, entry in entries.items()}),
         entries=entries,
     )
+
+
+def _stderr_event(event: dict[str, Any]) -> None:
+    """进程级结构化日志：一行 JSON 到 stderr；不写 session 日志、不新增 durable 事件。"""
+    print(json.dumps(event, ensure_ascii=False), file=sys.stderr)
+
+
+class TeamPresetCatalog:
+    """一个 Lead 会话一份的 Team 预设表：成员派生门上的懒检查（design §4）。
+
+    `snapshot()` 是同步的（无 `await`），所以单事件循环里两个派生不会在它内部交错：
+    先到的完成整表交换，后到的直接读新表。交换点只有 `_table` 这一处赋值，旧表事后
+    不被修改；授权集合 `allowed`（装配期可选 id）不随重载变化。版本判据是**字节哈希**，
+    不看 stat（UAT I3：mtime 精度不足以区分同尺寸快改）。
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        allowed: tuple[str, ...],
+        table: TeamPresetTable,
+        skills: Sequence[Skill] = (),
+        recall_enabled: bool = False,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        self._path = path
+        self._allowed = allowed
+        self._table = table
+        self._skills = skills
+        self._recall_enabled = recall_enabled
+        self._on_event = _stderr_event if on_event is None else on_event
+        self._digest: str | None = None
+        # 已记过的事件键（内容哈希或 missing/unreadable）：同一版本只记一行。
+        self._reported: set[str] = set()
+
+    @property
+    def allowed(self) -> tuple[str, ...]:
+        return self._allowed
+
+    @property
+    def revision(self) -> str:
+        return self._table.revision
+
+    def facts(self) -> dict[str, Any]:
+        return self._table.facts()
+
+    def snapshot(self) -> TeamPresetTable:
+        """当前表；字节内容版本变了才重新校验，失败保持旧表并只记一行。
+
+        版本判据只看字节哈希，**不看 stat**：同尺寸、间隔极短（mtime 精度不足）的原地
+        改写会得到相同的 `(mtime_ns, size, ino)`，用 stat 做短路会漏掉换表（UAT I3）。
+        文件都很小，「每次派生读一次字节」比漏检便宜。
+        """
+        try:
+            raw = self._path.read_bytes()
+        except FileNotFoundError:
+            return self._reject(
+                "missing",
+                ConfigFailure("CONFIG_NOT_FOUND", f"读不到配置文件：{self._path}"),
+            )
+        except OSError as error:
+            return self._reject(
+                "unreadable",
+                ConfigFailure("CONFIG_NOT_FOUND", f"读不到配置文件：{self._path}（{error}）"),
+            )
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest == self._digest:
+            # 同一份字节：不重新校验、不重复记（touch 不改内容就是零行）。
+            return self._table
+        self._digest = digest
+        candidate = self._candidate()
+        if isinstance(candidate, ConfigFailure):
+            return self._reject(digest, candidate)
+        if candidate.revision == self._table.revision:
+            # 字节变了但整表逐点相同（如只调换条目顺序）：不交换、不记，报告没有变化。
+            return self._table
+        previous = self._table
+        self._table = candidate
+        self._emit(
+            {
+                "event": "team.presets.reload",
+                "outcome": "applied",
+                "old_revision": previous.revision,
+                "new_revision": candidate.revision,
+                "presets": len(candidate.entries),
+                "candidate_hash": digest,
+            }
+        )
+        return candidate
+
+    def _candidate(self) -> TeamPresetTable | ConfigFailure:
+        """整表候选：TOML + `[team]` 段 + 整张 preset 表，全部通过才返回。"""
+        values = load_config(self._path)
+        if isinstance(values, ConfigFailure):
+            return values
+        team = values.get("team")
+        if team is not None and not isinstance(team, Mapping):
+            return _invalid("[team] 必须是一张表")
+        # 与装配期同一把尺：未知键、坏 budget、坏 preset 都在这里被判掉。
+        budget = build_team_budget(team)
+        if isinstance(budget, ConfigFailure):
+            return budget
+        table = build_team_presets(team, self._skills, recall_enabled=self._recall_enabled)
+        if isinstance(table, ConfigFailure):
+            return table
+        if table is None:
+            return _invalid("[team] presets 表在重载候选里消失了：保持旧表")
+        missing = [preset_id for preset_id in self._allowed if preset_id not in table.entries]
+        if missing:
+            return _invalid(f"重载候选删掉了装配期已授权的 preset：{_names_joined(missing)}")
+        return table
+
+    def _reject(self, key: str, failure: ConfigFailure) -> TeamPresetTable:
+        if key not in self._reported:
+            self._reported.add(key)
+            self._emit(
+                {
+                    "event": "team.presets.reload",
+                    "outcome": "rejected",
+                    "code": failure.code,
+                    "detail": failure.detail,
+                    "active_revision": self._table.revision,
+                    "candidate_hash": key,
+                }
+            )
+        return self._table
+
+    def _emit(self, event: dict[str, Any]) -> None:
+        self._on_event(event)
 
 
 def build_memory_options(raw: Mapping[str, Any] | None) -> MemoryOptions | ConfigFailure:
