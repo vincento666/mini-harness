@@ -11,7 +11,7 @@ uv run --frozen pytest tests/test_team_restart_semantics.py -q
 
 判据文件 5 条用例（A1 / A2 / A3 / A4 / A6）。运行器 `/tmp/mutate_bl04.py` 逐条施加、跑测、用
 `git checkout -- <文件>` 还原，并在每条之后检查 `git status --short` 为空（避免把未提交改动
-一起回滚）。九个变异全部**被至少一条判据杀死**，存活 0。
+一起回滚）。九个变异全部**被至少一条判据杀死**，存活 0。UAT 指出的四条规格覆盖缺口补齐后（提交 `bebb3a1`），同一运行器又跑了一遍，仍是 **9/9 全杀、存活 0**。
 
 ## 结果
 
