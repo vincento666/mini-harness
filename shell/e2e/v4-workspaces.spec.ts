@@ -57,26 +57,27 @@ test("工作区零表单新建、选中态刷新保留、移除只解绑", async
   await page.goto("/");
   await expect(page.getByTestId("app-ready")).toBeVisible();
 
-  // 建工作区：零工作区时面板内联「先建工作区」。
-  await page.getByTestId("new-session-custom").click();
+  // 建工作区：标题行「新建分组」浮窗，零工作区也能直接建。
+  await page.getByTestId("new-workspace-open").click();
   await expect(page.getByTestId("new-workspace-panel")).toBeVisible();
   await page.getByTestId("new-workspace-path").fill(workspace);
   await page.getByTestId("new-workspace-title").fill("工作区A");
   await page.getByTestId("new-workspace-submit").click();
-  await page.getByTestId("new-session-panel").getByText("取消").click();
+  await expect(page.getByTestId("new-workspace-dialog")).toHaveCount(0);
 
   const group = page
     .getByTestId("session-group")
     .filter({ has: page.getByTitle(workspace) });
   await expect(group).toBeVisible();
 
-  // 组头「＋」零输入新建：请求体带 workspace，进入会话且 composer 获得焦点。
+  // 唯一入口：先选工作区，再点顶部「新建会话」，请求体带 workspace。
+  await group.getByTitle(workspace).click();
   const first = await createdAfter(page, async () => {
-    await group.hover();
-    await group.locator('[data-testid^="new-session-in-"]').click();
+    await page.getByTestId("new-session-open").click();
   });
   expect(bodies.at(-1)?.workspace).toBe(workspace);
   await expect(page.getByTestId("composer-input")).toBeFocused();
+  await expect(group.locator('[data-testid^="new-session-in-"]')).toHaveCount(0);
 
   // 选中态跨刷新保留（点组头已把 lastSelectedWorkspaceId 落盘）。
   await group.getByTitle(workspace).click();
@@ -105,4 +106,55 @@ test("工作区零表单新建、选中态刷新保留、移除只解绑", async
   await expect(ungrouped.getByTestId(`session-item-${first}`)).toBeVisible();
   await expect(ungrouped.getByTestId(`session-item-${second}`)).toBeVisible();
   expect(deletes).toEqual([]);
+});
+
+test("composer 工作区切换：门户里选的分组就是落点，会话里切换会开新会话（UAT-B2）", async ({
+  page,
+  request,
+}) => {
+  const workspace = `${process.cwd()}/.e2e/ws-b2-composer`;
+  const bodies: Array<Record<string, unknown>> = [];
+  page.on("request", (sent) => {
+    if (sent.method() === "POST" && new URL(sent.url()).pathname === "/api/sessions") {
+      bodies.push(sent.postDataJSON() as Record<string, unknown>);
+    }
+  });
+
+  await page.goto("/");
+  await expect(page.getByTestId("app-ready")).toBeVisible();
+  await page.getByTestId("new-workspace-open").click();
+  await page.getByTestId("new-workspace-path").fill(workspace);
+  await page.getByTestId("new-workspace-title").fill("工作区B2");
+  await page.getByTestId("new-workspace-submit").click();
+
+  // 门户：composer 里选分组，下一条消息建出来的会话就落在该工作区。
+  await expect(page.getByTestId("workspace-select")).toBeVisible();
+  await page.getByTestId("workspace-select").click();
+  await page.getByTestId("workspace-option").filter({ hasText: "工作区B2" }).click();
+  await expect(page.getByTestId("workspace-label")).toHaveText("工作区B2");
+
+  const first = await createdAfter(page, async () => {
+    await page.getByTestId("composer-input").fill("在工作区里跑");
+    await page.getByTestId("composer-send").click();
+  });
+  expect(bodies.at(-1)?.workspace).toBe(workspace);
+
+  // 会话里：切换分组 = 在该分组开一个新会话（宿主的工作区在建会话时固定）。
+  await expect(page.getByTestId(`session-item-${first}`)).toHaveAttribute("data-selected", "true");
+  await page.getByTestId("workspace-select").click();
+  const current = page.getByTestId("workspace-option").filter({ hasText: "工作区B2" });
+  await expect(current).toHaveAttribute("data-active", "true");
+  const second = await createdAfter(page, async () => {
+    await page.getByTestId("workspace-option-ungrouped").click();
+  });
+  expect("workspace" in (bodies.at(-1) ?? {})).toBe(false);
+
+  for (const sessionId of [first, second]) {
+    await request
+      .delete(`/api/sessions/${sessionId}`, {
+        headers: { Authorization: `Bearer ${WEB_TOKEN}` },
+      })
+      .catch(() => undefined);
+    active.delete(sessionId);
+  }
 });
