@@ -650,20 +650,29 @@ def notify_lead(state: HostState, env: SessionEnv, *, name: str, roster_root: st
     )
 
 
+def cancel_members(state: HostState, *, root_session_id: str) -> None:
+    """置位一个根会话 roster 内全部成员的取消位（BL-05）：只发信号，不等收尾、不写记录。
+
+    「谁是我名下的成员」只有这一个谓词：活登记表里 `entry.roster_root` 等于根会话 id。
+    取消面（`cancel_session` 的级联）与收尾面（`stop_members`）共用它——放宽成「全部
+    `children`」会把别的根的成员一起停掉，收紧成别的条件会漏掉 teammate。
+    """
+    for session_id, entry in list(state.children.items()):
+        if entry.roster_root == root_session_id:
+            cancel_child(state, session_id)
+
+
 async def stop_members(state: HostState, *, root_session_id: str) -> None:
     """根会话收尾：取消并等它 roster 内的全部成员收尾（C-10；v1 没有自动回收定时器）。
 
     成员的后台任务句柄在 Lead 的 `DelegationState.member_tasks` 里；先置取消位（成员自己
     走取消路径写 `session/end`），再等任务结束。超时只影响等待——任务被强制取消，
     不让根收尾被一个卡死的 provider 永久挂住。
+
+    根句柄缺失时（HTTP 的 `DELETE` 走不到这里，判据走单元级）没有任务可等：置位之后
+    立即返回，**不进等待**——等一份不存在的账本只会白等到超时。
     """
-    member_ids = [
-        session_id
-        for session_id, entry in state.children.items()
-        if entry.roster_root == root_session_id
-    ]
-    for session_id in member_ids:
-        cancel_child(state, session_id)
+    cancel_members(state, root_session_id=root_session_id)
     handle = state.sessions.get(root_session_id)
     tasks = [] if handle is None else list(handle.env.delegation.member_tasks.values())
     if not tasks:
@@ -1698,10 +1707,17 @@ def cancel_session(handle: HostSession) -> bool:
     """只取消当前轮；没有轮在跑返回 False（一条记录都不写）。
 
     轮如果停在 approval 上，未决的 future 塌成 `UNAVAILABLE`（design D7），门不默认批准。
+
+    取消会级联到 roster 内的成员（BL-05 人裁 A 案）：人按「停止」时不该有队友留在后台
+    继续烧 token。级联**只置取消位**（`cancel_members`），不等待、不摘条目——`202` 必须
+    在成员收尾之前返回，成员的 `session/end` 仍由它自己的取消路径写。根空闲时在下面
+    第一句就返回 `False`，所以那个分支一个成员都不碰。
     """
     if handle.status != SESSION_RUNNING or handle.cancel is None:
         return False
     handle.cancel.set()
+    if handle.state is not None:
+        cancel_members(handle.state, root_session_id=handle.log.session_id)
     for pending in handle.questions.values():
         if not pending.done():
             pending.set_result(None)
