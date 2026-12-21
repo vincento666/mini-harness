@@ -20,10 +20,16 @@ from mini_harness.provider.contract import ToolCall
 from mini_harness.session import delegation as delegation_module
 from mini_harness.session.delegation import DelegationState, WriteLeaseTable
 from mini_harness.tools import ToolRegistry
+from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.dispatch import DispatchOutcome, dispatch_tool_call
-from mini_harness.tools.fences import UNAVAILABLE_APPROVAL_GATE, PriorRead, path_key
+from mini_harness.tools.fences import (
+    UNAVAILABLE_APPROVAL_GATE,
+    ApprovalDecision,
+    PriorRead,
+    path_key,
+)
 from mini_harness.tools.file_tools import file_tool_definitions
-from mini_harness.tools.registry import ToolDefinition
+from mini_harness.tools.registry import ToolDefinition, ToolResult
 from tool_harness import (
     DONE,
     build_session_env,
@@ -157,7 +163,7 @@ async def test_a_cancelled_write_still_releases_the_lease(
     await asyncio.sleep(0.02)
     task.cancel()
     cancelled = await task
-    after = await _write(second, "b.md", call_id="c2")
+    after = await _write(second, "a.md", call_id="c2")
 
     assert cancelled.result.outcome == "TOOL_CANCELLED"
     assert after.result.outcome == "OK"
@@ -434,3 +440,125 @@ def _raising_registry() -> ToolRegistry:
         return replace(definition, run=run)
 
     return ToolRegistry([wrap(definition) for definition in file_tool_definitions()])
+
+
+class _Approve:
+    """假 approval 门：记录被问过谁，固定返回批准。"""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def request(self, *, tool_call_id: str, tool_name: str, detail: str) -> ApprovalDecision:
+        self.asked.append(tool_name)
+        return "APPROVED"
+
+
+async def test_an_approved_write_blocked_by_a_lease_still_gets_its_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """W1：批准过的写撞上租约冲突——`approval/request` 必须有配对的 `approval/response`。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    env = _env(tmp_path, "s-run", table)
+    holder = await table.acquire(
+        path=path_key(tmp_path, "a.md"), owner="s-holder", parent=None, tool="write"
+    )
+    assert holder is None
+    gate = _Approve()
+    env = replace(
+        env,
+        provider=FixtureProvider(
+            entries=[
+                tool_call_entry("write", "c1", file_path="a.md", content="冲突\n"),
+                DONE,
+            ]
+        ),
+        settings=replace(env.settings, approval="ask"),
+        approval_gate=gate,
+    )
+
+    outcome = await run_session_env(prompt="任务", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+
+    records = read_events(env.log.path)
+    requests = [record for record in records if record.type == "approval/request"]
+    responses = [record for record in records if record.type == "approval/response"]
+    results = {
+        str(record.payload["tool_call_id"]): record.payload
+        for record in records
+        if record.type == "tool/result"
+    }
+    assert gate.asked == ["write"]
+    assert len(requests) == 1
+    assert len(responses) == 1
+    assert responses[0].payload["tool_call_id"] == requests[0].payload["tool_call_id"]
+    assert responses[0].payload["decision"] == "APPROVED"
+    assert results["c1"]["outcome"] == "DENIED_BY_FENCE"
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert [record for record in records if record.type == "error/fence"] == []
+
+
+async def test_a_raising_stage_observer_still_releases_the_lease(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """W3：`stages("execute")` 在 `try` 内——观测钩子抛异常时租约仍被释放。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-first", table)
+    second = _env(tmp_path, "s-second", table)
+
+    def boom(stage: str) -> None:
+        if stage == "execute":
+            raise RuntimeError("观测钩子坏了")
+
+    with pytest.raises(RuntimeError):
+        await dispatch_tool_call(
+            ToolCall(id="c1", name="write", arguments={"file_path": "a.md", "content": "x\n"}),
+            ToolRegistry(file_tool_definitions()),
+            dispatch_context(first.settings.workspace, session=first),
+            UNAVAILABLE_APPROVAL_GATE,
+            on_stage=boom,
+        )
+
+    after = await _write(second, "a.md", call_id="c2")
+
+    assert after.result.outcome == "OK"
+
+
+async def test_dispatch_without_a_session_takes_no_lease(tmp_path: Path) -> None:
+    """无 `SessionEnv` 的派发不取租：结果与加租约之前逐点一致。"""
+    table = WriteLeaseTable()
+    await table.acquire(
+        path=path_key(tmp_path, "a.md"), owner="s-holder", parent=None, tool="write"
+    )
+
+    outcome = await dispatch_tool_call(
+        ToolCall(id="c1", name="write", arguments={"file_path": "a.md", "content": "无会话\n"}),
+        ToolRegistry(file_tool_definitions()),
+        dispatch_context(tmp_path),
+        UNAVAILABLE_APPROVAL_GATE,
+    )
+
+    assert outcome.result.outcome == "OK"
+
+
+async def test_bash_does_not_take_a_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`bash` 的 `target_path()` 为空：同路径的租约不挡它。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    env = _env(tmp_path, "s-bash", table)
+    await table.acquire(
+        path=path_key(tmp_path, "a.md"), owner="s-holder", parent=None, tool="write"
+    )
+
+    async def fake_run(args: object, context: object) -> ToolResult:
+        return ToolResult(outcome="OK", content="假 bash")
+
+    definition = replace(bash_tool_definitions()[0], run=fake_run)
+    outcome = await dispatch_tool_call(
+        ToolCall(id="c1", name="bash", arguments={"command": "touch a.md"}),
+        ToolRegistry([definition]),
+        dispatch_context(tmp_path, session=env),
+        UNAVAILABLE_APPROVAL_GATE,
+    )
+
+    assert outcome.result.outcome == "OK"
