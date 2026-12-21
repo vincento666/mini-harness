@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 四道门禁（跑完四道 + 全量测试）。覆盖率读数在 `scripts/coverage-report.sh`。
+# 四道门禁 + 规格结构 fail-on-new（跑完四道 + 全量测试）。覆盖率读数在 `scripts/coverage-report.sh`。
 #
 # 为什么拆成两条命令：沙箱的 sitecustomize 会拦 `shutil.rmtree` 与批量删除，按
 # **单条命令累计删除的文件数**计数（阈值 50）。一次全量 pytest 自己的临时目录清理
@@ -22,6 +22,9 @@ cd "$(dirname "$0")/.."
 uv run ruff format --diff src tests
 uv run ruff check src tests
 uv run mypy --strict src
+
+# 规格结构只判新增（ADR-0075）：存量违规在基线里，发布仍另跑 validate --all --strict。
+scripts/check-openspec.sh
 
 uv run coverage run -m pytest -q \
   --basetemp=".tmp/gates-$(date +%Y%m%d-%H%M%S)" -p no:cacheprovider
