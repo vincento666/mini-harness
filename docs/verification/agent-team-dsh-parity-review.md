@@ -61,6 +61,8 @@
 2. **UAT 记录回填**：把独立分支的观察表填回仓库那份文件，或在 PR 正文给出该分支链接与判决，不得把骨架当已跑。
 3. **独立验收人审**：本文件的复核与 1.1 的 dsh-review 都由实现者同一上下文重建，不满足「复核者与撰写者不共享上下文」。
 
+> **后续注记（2026-12-21，1.1 归档包 `a8df7d5`，rebase 到 exp `7f23008`）**：上表第 1、2 项已在 1.1 归档包完成——`openspec/specs/host-api/spec.md` 已含 1.1 的 delta（含「父 SSE 只镜像父日志」），`validate --all --strict` 失败集合无新增；`docs/verification/subagent-live-registration-uat.md` 已按 `evidence/subagent-live-registration-uat@afe73fc` 回填观察表。所以「还差三项」现只剩第 3 项（独立验收人审）待办，本节的旧结论以本注记为准。
+
 ## 5. 门禁与校验
 
 - `npx -y @fission-ai/openspec@2.4.1 validate --all --strict`：本分支重建前 `12 passed / 33 failed（45 items）`，重建后 `13 passed / 33 failed（46 items）`，**失败集合逐项相同**（多出的 1 个 item 是本 change 自己，`skip_specs: true`，判 ✓）。本 change 只改 `docs/**` 与 `openspec/changes/**` 的正文。
