@@ -12,7 +12,7 @@
 
 判据文件 `tests/test_write_scope_lease.py`（新）。
 
-- [x] 1.1 两个共享一张表的 `DispatchContext` 同一时刻各 `write` 同一路径（执行段停 0.2 s，等待上限钉 `0.05`，否则默认 5 s 内持有者已释放、两写都 `OK`）→ 恰一次 `OK`、一次 `DENIED_BY_FENCE`，文件内容等于成功那次；先红（现两写都 `OK`）→ 转绿
+- [x] 1.1 两个共享一张表的 `DispatchContext` 同一时刻各 `write` 同一路径（执行段停 0.2 s；用例把等待上限钉 `0.05` 只为加速并制造确定性，**不改变 5 s 默认**——默认下 0.2 s 的持有会在等待期内释放、两写都 `OK`）→ 恰一次 `OK`、一次 `DENIED_BY_FENCE`，文件内容等于成功那次；先红（现两写都 `OK`）→ 转绿
 - [x] 1.2 释放：同会话顺序两次写同一文件都 `OK`；一次 `write` 在执行段抛 `OSError`（注入一个抛错的 `run`）后另一会话立刻写同路径得 `OK`；取消一次在飞的写后同路径可写；先红 → 转绿
 - [x] 1.3 键：`a.md` 与 `./sub/../a.md` 互斥、`a.md` 与 `b.md` 并发都 `OK`、同路径一读一写时 `read` 不等待不失败；先红 → 转绿
 - [x] 1.4 冲突结果：把 `LEASE_WAIT_SECONDS` 钉成 `0.05` 并让持有者停住 → 后到者 `DENIED_BY_FENCE`、文案含持有者会话前 8 位、日志无 `error/fence`、同一步后续调用照常派发、`stop_reason` 不是 `FENCE_DENIED`；先红（现在会写 `error/fence` 并终止）→ 转绿
