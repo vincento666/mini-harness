@@ -79,6 +79,8 @@ class TeamPresetEntry:
     tools: tuple[str, ...]
     persona: str | None
     skill_dirs: tuple[str, ...]
+    # 静态模型绑定（D4）：缺省 = 继承父端点模型；preset 表即白名单。
+    model: str | None
     registry: ToolRegistry
 
     def facts(self) -> dict[str, Any]:
@@ -87,6 +89,8 @@ class TeamPresetEntry:
             "tools": list(self.tools),
             "persona": self.persona,
             "skills": list(self.skill_dirs),
+            # 模型绑定是组合事实：只改它也要换 revision / config_hash。
+            "model": self.model,
         }
 
 
@@ -197,6 +201,7 @@ class DefaultSubagentPolicy:
         parent_tool_call_id: str | None,
         preset: str | None,
         persona: str | None,
+        model: str | None,
         skills: tuple[Skill, ...],
         skills_complete: bool,
     ) -> SessionSettings | SubagentOutcome:
@@ -205,6 +210,7 @@ class DefaultSubagentPolicy:
         模式（`auto` 钉定）是档位的一部分，随会话继承；一次性的「放行」不继承——
         子会话真要问人时只会得到不可用，不会由父代答、也不会自动放行。
         `sandbox` 参数只能把档位收窄：放宽容许子会话绕过服务器级的许可（ADR-0036）。
+        `model` 来自派生快照的 preset 绑定：只替换 `endpoint.model`，另两条端点事实随父。
         """
         sandbox: SandboxLevel = parent.sandbox
         if request.sandbox is not None:
@@ -216,10 +222,17 @@ class DefaultSubagentPolicy:
                     ),
                 )
             sandbox = request.sandbox  # type: ignore[assignment]
+        # 装配期已拒掉「mock + model」，所以有绑定就必然有父端点——这一条是断言，
+        # 不是第二条运行期分支。
+        endpoint = parent.endpoint
+        if model is not None:
+            assert parent.endpoint is not None
+            endpoint = replace(parent.endpoint, model=model)
         return replace(
             parent,
             max_steps=parent.max_steps if request.max_steps is None else request.max_steps,
             sandbox=sandbox,
+            endpoint=endpoint,
             depth=depth,
             parent_session_id=parent_session_id,
             parent_tool_call_id=parent_tool_call_id,
@@ -277,6 +290,7 @@ class DefaultSubagentPolicy:
             return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
         if entry is not None:
             persona: str | None = entry.persona
+            model: str | None = entry.model
             directories = [
                 FilePath(directory)
                 if FilePath(directory).is_absolute()
@@ -285,6 +299,8 @@ class DefaultSubagentPolicy:
             ]
         else:
             persona = None if preset is None else self.personas.get(preset)
+            # 回落 `[subagent].presets`（没有 Team 表时的旧键映射）没有模型位。
+            model = None
             directories = self._skill_directories(preset, settings.workspace)
         child_catalog = parent.components.skill
         if directories:
@@ -329,6 +345,7 @@ class DefaultSubagentPolicy:
             parent_tool_call_id=parent_tool_call_id,
             preset=preset,
             persona=persona,
+            model=model,
             skills=snapshot.skills,
             skills_complete=snapshot.complete,
         )

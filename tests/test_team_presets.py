@@ -15,7 +15,13 @@ from typing import Any
 
 import pytest
 
-from mini_harness.config import ConfigFailure, build_team_budget, build_team_presets
+from cli_blackbox import _cli
+from mini_harness.config import (
+    ConfigFailure,
+    build_subagent_policy,
+    build_team_budget,
+    build_team_presets,
+)
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.loop.settings import TeamBudget
 from mini_harness.session.assembly import AssemblyRequest
@@ -23,6 +29,7 @@ from mini_harness.session.host import HostSession, HostState, create_session, st
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.subagent import TeamPresetTable
 from mini_harness.tools.team_messaging import team_tool_definitions
+from paths import HELLO_SCENARIO
 from tool_harness import dispatch_call
 
 DONE: dict[str, Any] = {"content": "算了", "finish_reason": "stop"}
@@ -126,15 +133,106 @@ def test_no_team_presets_table_keeps_the_feature_off() -> None:
     assert build_team_presets({"enabled": True}) is None
 
 
-def test_a_model_field_is_refused_until_d4_lands() -> None:
-    """基线没有 `model` 字段：写它是明确拒绝，不静默丢弃（D4 落地后按同一条快照规则补）。"""
-    result = build_team_presets(
+def test_a_model_field_is_compiled_into_the_team_table() -> None:
+    """D4：成员表的 `model` 是静态绑定；只改它也换 revision（快照事实变了）。"""
+    table = build_team_presets(
+        {"presets": {"explorer": {"tools": ["read"], "model": "deepseek-chat"}}}
+    )
+
+    assert isinstance(table, TeamPresetTable)
+    assert table.entries["explorer"].model == "deepseek-chat"
+    assert table.facts()["explorer"]["model"] == "deepseek-chat"
+    other = build_team_presets(
+        {"presets": {"explorer": {"tools": ["read"], "model": "deepseek-reasoner"}}}
+    )
+    assert isinstance(other, TeamPresetTable)
+    assert other.revision != table.revision
+
+
+def test_a_model_field_under_subagent_presets_is_a_migration_hint() -> None:
+    """旧键不静默丢弃：模型位只属于成员表，写在 `[subagent.presets]` 是迁移提示。"""
+    result = build_subagent_policy(
         {"presets": {"explorer": {"tools": ["read"], "model": "deepseek-chat"}}}
     )
 
     assert isinstance(result, ConfigFailure)
-    assert result.code == "CONFIG_UNKNOWN_KEY"
-    assert "model" in result.detail
+    assert result.code == "CONFIG_INVALID_VALUE"
+    assert "[team.presets.explorer]" in result.detail
+
+
+def test_a_team_model_must_be_a_non_blank_string() -> None:
+    """空串、纯空白、非字符串都是 `CONFIG_INVALID_VALUE`，`detail` 点名那一档 preset。"""
+    for bad in ("", "   ", 3, ["deepseek-chat"]):
+        failure = build_team_presets(
+            {"presets": {"explorer": {"tools": ["read"], "model": bad}}}, provider="deepseek"
+        )
+
+        assert isinstance(failure, ConfigFailure), bad
+        assert failure.code == "CONFIG_INVALID_VALUE", bad
+        assert "explorer" in failure.detail, bad
+
+
+def test_a_team_model_binding_under_mock_is_a_config_failure() -> None:
+    """mock 没有端点，模型名在那里没有意义：直接失败，MUST NOT 静默忽略。"""
+    config = {"presets": {"explorer": {"tools": ["read"], "model": "deepseek-chat"}}}
+
+    failure = build_team_presets(config, provider="mock")
+
+    assert isinstance(failure, ConfigFailure)
+    assert failure.code == "CONFIG_INVALID_VALUE"
+    assert "explorer" in failure.detail
+    # 同一份配置换个真 provider 就合法：这条判据钉的是「mock 才失败」。
+    assert isinstance(build_team_presets(config, provider="deepseek"), TeamPresetTable)
+
+
+def test_the_cli_refuses_a_team_model_under_mock(tmp_path: Path) -> None:
+    """装配期失败：退出码 2、`INVALID_ARGUMENT` 面上、`sessions/` 里没有新日志。"""
+    (tmp_path / "mini.config.toml").write_text(
+        '[team]\nenabled = true\n\n[team.presets.explorer]\ntools = ["read"]\n'
+        'model = "deepseek-chat"\n',
+        encoding="utf-8",
+    )
+
+    result = _cli(
+        "run",
+        "-p",
+        "任务",
+        "--provider",
+        "mock",
+        "--fixture",
+        str(HELLO_SCENARIO),
+        "--yes",
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == 2, result.stderr
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "mock" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def test_the_cli_points_a_subagent_model_at_the_team_table(tmp_path: Path) -> None:
+    """旧键不是未知键：`[subagent.presets].model` 的失败理由必须是迁移提示。"""
+    (tmp_path / "mini.config.toml").write_text(
+        '[subagent.presets.explorer]\ntools = ["read"]\nmodel = "deepseek-chat"\n',
+        encoding="utf-8",
+    )
+
+    result = _cli(
+        "run",
+        "-p",
+        "任务",
+        "--provider",
+        "mock",
+        "--fixture",
+        str(HELLO_SCENARIO),
+        "--yes",
+        cwd=tmp_path,
+    )
+
+    assert result.returncode == 2, result.stderr
+    assert "[team.presets.explorer]" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) == []
 
 
 # --- 2. 成员派生（seam ⑦） -------------------------------------------------

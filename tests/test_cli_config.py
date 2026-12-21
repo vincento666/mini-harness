@@ -749,18 +749,17 @@ def test_a_team_presets_table_is_an_accepted_config_section(tmp_path: Path) -> N
 
 
 def test_a_team_preset_entry_with_an_unknown_key_is_an_argument_error(tmp_path: Path) -> None:
-    """基线没有 `model` 字段：写它是 `CONFIG_UNKNOWN_KEY`，不是静默丢弃。"""
+    """`model` 之外的表项仍是未知键：写它是 `CONFIG_UNKNOWN_KEY`，不是静默丢弃。"""
     result = _run_with_config(
         tmp_path,
-        "[team]\nenabled = true\n\n[team.presets.explorer]\n"
-        'tools = ["read"]\nmodel = "deepseek-chat"\n',
+        '[team]\nenabled = true\n\n[team.presets.explorer]\ntools = ["read"]\ntier = "fast"\n',
     )
 
     assert result.returncode == 2
     # 装配层把配置码映射成 `INVALID_ARGUMENT`；键路径与原因在 detail 里。
     assert "INVALID_ARGUMENT" in result.stderr
     assert "未知的键" in result.stderr
-    assert "model" in result.stderr
+    assert "tier" in result.stderr
     assert list((tmp_path / "sessions").glob("*.jsonl")) == []
 
 

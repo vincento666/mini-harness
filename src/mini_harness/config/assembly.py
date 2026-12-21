@@ -43,7 +43,9 @@ from mini_harness.tools.subagent import (
 
 _SUBAGENT_KEYS = frozenset({"preset", "allowed_presets", "presets"})
 _TEAM_KEYS = frozenset({"enabled", "budget", "presets"})
-_PRESET_KEYS = frozenset({"tools", "persona", "skills"})
+# `model` 只属于成员表 `[team.presets.*]`（D4）：**preset 表即白名单**——写进来的模型名
+# 就是被授权的集合，不另立 `[team] allowed_models`；`[subagent.presets.*].model` 是迁移提示。
+_PRESET_KEYS = frozenset({"tools", "persona", "skills", "model"})
 # preset 的 skills 是一张挂 provider 的表；现在只有 filesystem 一种（ADR-0040）。
 _PRESET_SKILL_KEYS = frozenset({"kind", "dirs"})
 SKILL_KINDS = frozenset({"filesystem"})
@@ -98,15 +100,26 @@ def _preset_entries(
     known_tools: frozenset[str],
     *,
     section: str,
-) -> tuple[dict[str, tuple[str, ...]], dict[str, str], dict[str, tuple[str, ...]]] | ConfigFailure:
-    """一张 preset 表 → 工具名 / persona / 技能目录；两处 preset 表共用同一套校验。
+    models_allowed: bool = False,
+) -> (
+    tuple[
+        dict[str, tuple[str, ...]],
+        dict[str, str],
+        dict[str, tuple[str, ...]],
+        dict[str, str],
+    ]
+    | ConfigFailure
+):
+    """一张 preset 表 → 工具名 / persona / 技能目录 / 模型；两处 preset 表共用同一套校验。
 
     `section` 只影响错误里的键路径（`[subagent.presets]` 或 `[team.presets]`）：两处
-    不允许出现第二套规则，否则同一个坏表在两个入口会给出不同的判据。
+    不允许出现第二套规则，否则同一个坏表在两个入口会给出不同的判据。`models_allowed`
+    是唯一的表间差异：模型位只在成员表上成立，写在 `[subagent.presets]` 是迁移提示。
     """
     tool_names: dict[str, tuple[str, ...]] = {}
     personas: dict[str, str] = {}
     skill_dirs: dict[str, tuple[str, ...]] = {}
+    models: dict[str, str] = {}
     for preset_id, spec in raw_presets.items():
         if not isinstance(preset_id, str) or not preset_id:
             return _invalid(f"{section} 的 id 必须是非空字符串")
@@ -160,8 +173,20 @@ def _preset_entries(
             return _invalid(f"{section}.{preset_id}.persona 必须是字符串")
         if isinstance(persona, str) and persona:
             personas[preset_id] = persona
+        model = spec.get("model")
+        if model is not None:
+            if not models_allowed:
+                # 旧键不静默丢弃：模型位从 `[subagent.presets]` 迁到成员表（O1）。
+                return _invalid(
+                    f"{section}.{preset_id} 不接受 model：成员模型写在 "
+                    f"[team.presets.{preset_id}].model，[subagent.presets] 只服务普通 subagent"
+                )
+            if not isinstance(model, str) or not model.strip():
+                # 空串 / 纯空白与 `persona` 不同：模型名没有「留空即不配」的语义。
+                return _invalid(f"{section}.{preset_id}.model 必须是非空字符串")
+            models[preset_id] = model
         tool_names[preset_id] = tuple(tools)
-    return tool_names, personas, skill_dirs
+    return tool_names, personas, skill_dirs, models
 
 
 def _presets(
@@ -197,7 +222,7 @@ def _presets(
     parsed = _preset_entries(raw_presets, known_tools, section="[subagent.presets]")
     if isinstance(parsed, ConfigFailure):
         return parsed
-    tool_names, personas, skill_dirs = parsed
+    tool_names, personas, skill_dirs, _ = parsed
 
     if default is not None and default not in tool_names:
         return _invalid(f"[subagent] preset {default} 不在 presets 里")
@@ -263,11 +288,16 @@ def build_team_presets(
     skills: Sequence[Skill] = (),
     *,
     recall_enabled: bool = False,
+    provider: str | None = None,
 ) -> TeamPresetTable | ConfigFailure | None:
     """`[team]` 节里的 `presets` → 已编译的 Team 预设表；没有这张表时返回 `None`。
 
-    校验与 `[subagent].presets` 共用 `_preset_entries`（同一个校验器）；表的内容哈希
-    `revision` 是这张表的规范身份，不影响工具面。
+    校验与 `[subagent].presets` 共用 `_preset_entries`（同一个校验器）；`model` 只在这张
+    成员表上成立。表的内容哈希 `revision` 是这张表的规范身份，也覆盖每条 preset 的模型：
+    只改模型也要换 hash，新派生用新模型、已派生成员不变。
+
+    `provider` 是父会话的端点事实：`mock` 没有端点，模型名在那里没有可替换的对象，
+    因此写了 `model` 是配置失败（不是静默忽略）。为 `None` 表示调用方没有这份事实，不判。
     """
     if raw is None:
         return None
@@ -280,10 +310,17 @@ def build_team_presets(
         raw_presets,
         _known_tools(skills, recall_enabled=recall_enabled),
         section="[team.presets]",
+        models_allowed=True,
     )
     if isinstance(parsed, ConfigFailure):
         return parsed
-    tool_names, personas, skill_dirs = parsed
+    tool_names, personas, skill_dirs, models = parsed
+    if models and provider == "mock":
+        # mock 的端点恒为 `None`（`session/assembly.build_provider`），模型名无处生效。
+        return _invalid(
+            f"[team.presets] 不能在 provider=mock 下绑定模型："
+            f"{_names_joined(sorted(models))} 的 model 没有可生效的端点"
+        )
     # 成员的工具面也从内置目录编译：子会话没有壳，宿主能力一律按空集裁。
     catalog = _catalog(skills, recall_enabled=recall_enabled)
     entries = {
@@ -291,6 +328,7 @@ def build_team_presets(
             tools=names,
             persona=personas.get(preset_id),
             skill_dirs=skill_dirs.get(preset_id, ()),
+            model=models.get(preset_id),
             registry=ToolRegistry([tool for tool in catalog if tool.name in names]),
         )
         for preset_id, names in tool_names.items()
@@ -324,6 +362,7 @@ class TeamPresetCatalog:
         table: TeamPresetTable,
         skills: Sequence[Skill] = (),
         recall_enabled: bool = False,
+        provider: str | None = None,
         on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._path = path
@@ -331,6 +370,8 @@ class TeamPresetCatalog:
         self._table = table
         self._skills = skills
         self._recall_enabled = recall_enabled
+        # 重载候选与装配期用同一份 provider 事实：mock 下写 `model` 在两边都失败。
+        self._provider = provider
         self._on_event = _stderr_event if on_event is None else on_event
         self._digest: str | None = None
         # 已记过的事件键（内容哈希或 missing/unreadable）：同一版本只记一行。
@@ -403,7 +444,12 @@ class TeamPresetCatalog:
         budget = build_team_budget(team)
         if isinstance(budget, ConfigFailure):
             return budget
-        table = build_team_presets(team, self._skills, recall_enabled=self._recall_enabled)
+        table = build_team_presets(
+            team,
+            self._skills,
+            recall_enabled=self._recall_enabled,
+            provider=self._provider,
+        )
         if isinstance(table, ConfigFailure):
             return table
         if table is None:
