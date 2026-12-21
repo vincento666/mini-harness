@@ -1,13 +1,11 @@
 """BL-05 `agent-team-cancel-propagation`：停根轮时成员一起收尾（A 案）。
 
 判据钉值：`POST /cancel` 的状态码与正文、成员子日志末条的 `type` 与 `stop_reason`、
-活登记表的残留条数、`GET /sessions` 的 `status`、根该轮的 `turn/end`、以及三条反例
-（根空闲不级联 / 别的根的成员不受牵连 / `interrupt_agent` 只命中单目标）。
-seam ⑥（宿主 HTTP 面）与 seam ⑦（委派与目标）。
+活登记表的残留条数、`GET /sessions` 的 `status`、根该轮的 `turn/end`，以及三条反例
+（根空闲不级联 / 别的根的成员不受牵连 / `interrupt_agent` 只命中单目标）。seam ⑥ 与 ⑦。
 
-口径（design §3，2026-12-21 人裁 A 案）：取消面只**置位**、不等待——`202` 在成员
-写出 `session/end` 之前返回；成员的收尾仍走它自己的取消路径。等待类判据一律带硬上限
-（`MEMBER_STOP_TIMEOUT_SECONDS`），不用 `sleep` 猜时间。
+口径（design §3，2026-12-21 人裁 A 案）：取消面只**置位**、不等待；成员的 `session/end`
+由它自己的取消路径写。等待类判据一律带硬上限（`MEMBER_STOP_TIMEOUT_SECONDS`）。
 """
 
 from __future__ import annotations
@@ -63,21 +61,17 @@ def _slow_turn() -> dict[str, Any]:
 
 
 def _entries(*, slow: int, done: int = 0) -> list[dict[str, Any]]:
-    """根与成员**共用同一个 `Provider` 实例**（`tools/subagent.py:250`），所以条目按到达顺序发。
-
-    成员的收尾通知会唤醒根再开一轮（既有行为），`done` 是留给这些通知轮的余量。
-    """
+    """根与成员**共用同一个 `Provider` 实例**（`tools/subagent.py:250`）；`done` 是通知轮的余量。"""
     return [_slow_turn() for _ in range(slow)] + [DONE for _ in range(done)]
 
 
-def _workspace(tmp_path: Path) -> Path:
+def _workspace(tmp_path: Path) -> None:
     """根与成员共用的工作区；慢命令落在它里面，cwd 就是这里。"""
     workspace = tmp_path / "workspace"
     workspace.mkdir(parents=True, exist_ok=True)
     (workspace / "slow.py").write_text(
         f"import time\n\ntime.sleep({SLOW_SECONDS})\n", encoding="utf-8"
     )
-    return workspace
 
 
 async def _serve(state: HostState) -> TestClient:
@@ -106,11 +100,6 @@ def _records(log: EventLog) -> list[EventRecord]:
 
 def _types(log: EventLog) -> list[str]:
     return [record.type for record in _records(log)]
-
-
-def _last_record(log: EventLog) -> EventRecord | None:
-    records = _records(log)
-    return records[-1] if records else None
 
 
 async def _wait_until(
@@ -153,12 +142,6 @@ async def _start_root_turn(client: TestClient, session_id: str) -> None:
     assert response.status == 202
 
 
-def _turn_ends(log: EventLog) -> list[str]:
-    return [
-        str(record.payload["stop_reason"]) for record in _records(log) if record.type == "turn/end"
-    ]
-
-
 # --- C1：取消根轮带走运行中的成员（本 change 主判据） ------------------------
 
 
@@ -167,7 +150,7 @@ async def test_cancelling_the_root_turn_takes_running_members_with_it(tmp_path: 
     state, lead = _lead(tmp_path, _entries(slow=3, done=3))
     root_id = lead.log.session_id
     member_ids = await _ready_members(state, lead, ("scout", "probe"))
-    # 摘条目之后 `state.children` 里就没有它们了，日志句柄要先留住（EventLog 自带路径）。
+    # 摘条目之后 `state.children` 里就没有它们了：日志句柄先留住。
     member_logs = {session_id: state.children[session_id].log for session_id in member_ids}
 
     client = await _serve(state)
@@ -181,14 +164,10 @@ async def test_cancelling_the_root_turn_takes_running_members_with_it(tmp_path: 
 
         for session_id, log in member_logs.items():
             await _wait_until(
-                lambda log=log: (
-                    _last_record(log) is not None and _last_record(log).type == "session/end"
-                ),
+                lambda log=log: bool(_records(log)) and _records(log)[-1].type == "session/end",
                 what=f"成员 {session_id} 写出 session/end",
             )
-            last = _last_record(log)
-            assert last is not None
-            assert last.payload["stop_reason"] == "ABORTED"
+            assert _records(log)[-1].payload["stop_reason"] == "ABORTED"
 
         # 收尾后条目摘掉：不留 running 残留。
         await _wait_until(lambda: _member_entries(state, root_id) == [], what="根名下成员条目归零")
@@ -200,7 +179,8 @@ async def test_cancelling_the_root_turn_takes_running_members_with_it(tmp_path: 
             assert entries[session_id]["status"] == "ended"
 
         # 根会话自己：**被取消的那一轮**以 ABORTED 收尾，会话回 idle 而不是 ended。
-        assert _turn_ends(lead.log)[0] == "ABORTED"
+        first_end = next(r for r in _records(lead.log) if r.type == "turn/end")
+        assert first_end.payload["stop_reason"] == "ABORTED"
         await _wait_until(lambda: lead.status == "idle", what="根回到 idle")
         assert lead.status == "idle"
     finally:
@@ -230,8 +210,7 @@ async def test_cancelling_one_root_leaves_the_other_roots_member_alone(tmp_path:
         response = await client.post(f"/sessions/{root_a}/cancel", headers=_headers())
         assert response.status == 202
 
-        # 级联只置位（同步）：根 A 的成员收到信号，根 B 的成员一个都不收——**调用一返回就核**，
-        # 不等任何收尾，避免「等 A 收尾」的那段时间里 B 的慢命令自己跑完，把结论变成时间赛跑。
+        # 级联只置位（同步）：调用一返回就核，不等收尾（否则 B 的慢命令会自己跑完，结论变赛跑）。
         assert state.children[_member_entries(state, root_a)[0]].cancel.is_set()
         entry = state.children[member_b]
         assert not entry.cancel.is_set()
@@ -261,7 +240,7 @@ async def test_cancelling_an_idle_root_leaves_its_idle_member_alone(tmp_path: Pa
     member_id = _member_entries(state, root_id)[0]
     entry = state.children[member_id]
     await _wait_until(
-        lambda: _last_record(entry.log) is not None and _last_record(entry.log).type == "turn/end",
+        lambda: bool(_records(entry.log)) and _records(entry.log)[-1].type == "turn/end",
         what="成员跑完一轮停在 idle",
     )
     before_seq = entry.log.last_seq
