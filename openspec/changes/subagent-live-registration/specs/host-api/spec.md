@@ -8,7 +8,7 @@
 
 活会话在首条消息被接受前 SHALL 回落兜底值（`session_id` 前 8 位），首条消息被接受后 SHALL 固定为该消息（或技能命令 `raw_input`）的派生标题且此后 MUST NOT 改变；被拒绝的消息 MUST NOT 改变标题或占用首条消息名额。已结束会话与子会话的标题 SHALL 在索引扫描 / 子会话登记时从日志派生，同一日志重算结果 SHALL 相同。标题 MUST NOT 写入日志、新增事件或落盘。`title` SHALL 出现在所有复用会话视图的响应中，包括列表、详情、resume 与 delete。
 
-由 `subagent` 创建的子会话 SHALL 在**派发成功后即刻**出现在列表里（`status` 为 `running`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`），MUST NOT 等它收尾才出现；收尾（正常 / 失败 / 父轮取消）之后同一条 SHALL 变为 `status == "ended"` 且 MUST NOT 在列表里重复出现。`GET /sessions/{id}` SHALL 能查到运行中与已收尾的子会话。父会话的 `GET /sessions/{id}/events` MUST NOT 转发子会话的事件。
+由 `subagent` 创建的子会话 SHALL 在**派发成功后即刻**出现在列表里（`status` 为 `running`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`），MUST NOT 等它收尾才出现；收尾（正常 / 失败 / 父轮取消）之后同一条 SHALL 变为 `status == "ended"` 且 MUST NOT 在列表里重复出现。`GET /sessions/{id}` SHALL 能查到运行中与已收尾的子会话。父会话的 `GET /sessions/{id}/events` SHALL 只镜像父日志：帧集 MUST 只含父日志自己的 durable 记录，MUST NOT 转发子会话的事件或帧；父自己的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id 不算转发。
 
 #### Scenario: 列表能看见刚开的会话
 
@@ -29,6 +29,11 @@
 
 - **WHEN** 订阅父会话的事件流，同时它的子代理在跑
 - **THEN** 流里只有父会话自己的记录（只镜像父日志）：没有子会话的 `session/start`，没有任何子会话的事件帧；父自身的帧可以携带 `child_session_id` 引用（父 `tool/result` 的内容与结构化回执、`context/assembled`、父模型对子会话的复述都算父的记录），MUST NOT 据此判为转发子流
+
+#### Scenario: 父日志正文含子 id 不算转发
+
+- **WHEN** 父会话的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id，同时它的子代理在跑，订阅父会话事件流
+- **THEN** 这些帧照常出现（它们属于父日志）；流里仍没有 `session_id` 等于子会话的帧或记录
 
 #### Scenario: 新会话的标题是 id 前 8 位
 

@@ -186,13 +186,13 @@
 
 ### Requirement: 会话列表与状态
 
-`GET /sessions` SHALL 返回本进程持有的会话列表，每项含 `session_id`、`title`、`status`（`idle` / `running` / `ended`）、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id` 与 `depth`；根会话的 `parent_session_id` SHALL 是 `null`、`depth` 是 `0`。`GET /sessions/{id}` SHALL 返回同一形状的一条；未知 id SHALL 是 `404`。列表 MUST NOT 返回密钥或 `Authorization` 内容；`title` 是用户内容回显，不属于这条约束的对象。
+`GET /sessions` SHALL 返回本进程持有的会话列表，每项含 `session_id`、`title`、`status`（`idle` / `running` / `ended`）、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id` 与 `depth`；根会话的 `parent_session_id` SHALL 是 `null`、`depth` 是 `0`。列表 SHALL 覆盖三处来源——本进程持有的根会话、磁盘索引里已收尾的会话、**正在运行的子会话**（见「运行中子会话的活登记」与「活登记不占根会话配额」）；同一 `session_id` MUST 在列表里只出现一次。`GET /sessions/{id}` SHALL 返回同一形状的一条，按同一来源顺序解析；未知 id SHALL 是 `404`。列表 MUST NOT 返回密钥或 `Authorization` 内容；`title` 是用户内容回显，不属于这条约束的对象。
 
 `title` MUST 是非空字符串，按以下顺序派生：① 首条**人类** `user/message.payload.content`（`payload.source` 是对象且 `kind == "user"`，或缺少 `source` 的旧日志；`workspace-instructions` / `skill-catalog` 注入与 `source.kind == "goal"` 的目标轮次消息 MUST NOT 参与）；② 若该首条消息是技能命令展开的 `<skill_content …>` 正文，SHALL 改取此前最近一条 `command/run.payload.raw_input`；③ `session/start.payload.prompt`；④ `session_id` 前 8 位。每个候选 SHALL 把任意空白（含换行）折叠为单个空格并去首尾空白，折叠后为空 SHALL 跳过；结果超过 80 个码点 SHALL 截为前 80 个码点并追加 `…`（不保证字素簇完整）。
 
 活会话在首条消息被接受前 SHALL 回落兜底值（`session_id` 前 8 位），首条消息被接受后 SHALL 固定为该消息（或技能命令 `raw_input`）的派生标题且此后 MUST NOT 改变；被拒绝的消息 MUST NOT 改变标题或占用首条消息名额。已结束会话与子会话的标题 SHALL 在索引扫描 / 子会话登记时从日志派生，同一日志重算结果 SHALL 相同。标题 MUST NOT 写入日志、新增事件或落盘。`title` SHALL 出现在所有复用会话视图的响应中，包括列表、详情、resume 与 delete。
 
-由 `subagent` 创建的子会话 SHALL 在收尾时出现在列表里（`status` 为 `ended`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`），`GET /sessions/{id}` SHALL 能查到它。父会话的 `GET /sessions/{id}/events` MUST NOT 转发子会话的事件。
+由 `subagent` 创建的子会话 SHALL 在**派发成功后即刻**出现在列表里（`status` 为 `running`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`），MUST NOT 等它收尾才出现；收尾（正常 / 失败 / 父轮取消）之后同一条 SHALL 变为 `status == "ended"` 且 MUST NOT 在列表里重复出现。`GET /sessions/{id}` SHALL 能查到运行中与已收尾的子会话。父会话的 `GET /sessions/{id}/events` SHALL 只镜像父日志：帧集 MUST 只含父日志自己的 durable 记录，MUST NOT 转发子会话的事件或帧；父自己的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id 不算转发。
 
 #### Scenario: 列表能看见刚开的会话
 
@@ -204,10 +204,20 @@
 - **WHEN** 一个子代理完成（或被取消）之后 `GET /sessions`
 - **THEN** 列表里有那条子会话，`parent_session_id` 是父会话 id、`depth` 是 `1`、`status` 是 `ended`
 
+#### Scenario: 子会话运行中就在列表里
+
+- **WHEN** 父会话派发了一个仍在跑的子会话，父轮尚未结束，`GET /sessions`
+- **THEN** 列表里已有那条子会话，`status` 是 `running`、`parent_session_id` 是父、`depth` 是 `1`；父轮结束后同一条变 `ended`，`session_id` 在列表里只出现一次
+
 #### Scenario: 父流不转发子流
 
 - **WHEN** 订阅父会话的事件流，同时它的子代理在跑
 - **THEN** 流里只有父会话自己的记录（只镜像父日志）：没有子会话的 `session/start`，没有任何子会话的事件帧；父自身的帧可以携带 `child_session_id` 引用（父 `tool/result` 的内容与结构化回执、`context/assembled`、父模型对子会话的复述都算父的记录），MUST NOT 据此判为转发子流
+
+#### Scenario: 父日志正文含子 id 不算转发
+
+- **WHEN** 父会话的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id，同时它的子代理在跑，订阅父会话事件流
+- **THEN** 这些帧照常出现（它们属于父日志）；流里仍没有 `session_id` 等于子会话的帧或记录
 
 #### Scenario: 新会话的标题是 id 前 8 位
 
@@ -252,13 +262,71 @@
 
 #### Scenario: 子会话标题是委派任务
 
-- **WHEN** 子代理完成并出现在 `GET /sessions`
+- **WHEN** 子代理正在运行或已完成，出现在 `GET /sessions`
 - **THEN** 该子会话的 `title` 等于委派任务正文的折叠截断结果，不是 `session_id` 前 8 位
 
 #### Scenario: 列表与详情标题一致
 
 - **WHEN** 对同一会话分别请求 `GET /sessions` 与 `GET /sessions/{id}`
 - **THEN** 两处的 `title` 相等，其余八个字段与改动前逐点相同
+
+### Requirement: 运行中子会话的活登记
+
+宿主 SHALL 在子会话**派发成功**时把它登记进进程内活登记表，登记 MUST 发生在子会话开始跑之前，且 MUST NOT 要求子会话先写出 `session/start`。条目 SHALL 与列表条目同形（九键，见「会话列表与状态」），`status` 在运行期间恒为 `running`，`turns` 恒为 `0`（1.1 不承诺进度，1.2 再定）。
+
+`parent_tool_call_id`（父会话里那次 `tool/call` 的 id）SHALL 只由宿主**在进程内**持有：1.1 的 `GET /sessions` 与 `GET /sessions/{id}` MUST NOT 返回该字段、MUST NOT 因此新增键（读面仍是九键），客户端可见的形状等 1.2 的直播面再定。
+
+活登记 MUST NOT 落盘、MUST NOT 追加任何 durable 记录、MUST NOT 新增事件类型；查询运行中子会话 MUST NOT 激活它、MUST NOT 写入它的日志，`protocol` SHALL 保持 `1`。
+
+#### Scenario: 派发后未写出 session/start 也可查
+
+- **WHEN** 子会话已派发但尚未写出 `session/start`，立刻 `GET /sessions/{id}`
+- **THEN** 返回 200，`status` 是 `running`、`title` 是委派任务正文的折叠截断、`last_seq` 是 `-1` 或该子日志当前值
+
+#### Scenario: 查询不写日志
+
+- **WHEN** 对一个运行中子会话连续两次 `GET /sessions/{id}`
+- **THEN** 两次的 `last_seq` 差额只来自子会话自己写的记录，查询本身没有追加任何记录，事件类型集合不变
+
+#### Scenario: 运行中子会话的读面仍是九键
+
+- **WHEN** 一个子会话正在跑，`GET /sessions` 与 `GET /sessions/{id}`
+- **THEN** 列表条目与详情条目的键集合都恰为 `session_id`、`title`、`status`、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id`、`depth` 九个；`parent_tool_call_id` 不在其中（1.1 不新增字段）；`turns` 是 `0`
+
+### Requirement: 活登记不占根会话配额
+
+运行中子会话 MUST NOT 计入 `MAX_SESSIONS`：该上限只数宿主自己创建的根会话，`/health` 的 `capabilities.max_sessions` SHALL 仍是同一数值。每父会话的活跃子代理上限与深度上限 SHALL 仍由 `SubagentPolicy` 判（默认 8 与 1），超限结果词 SHALL 仍是 `ACTIVATION_LIMIT_REACHED` / `DEPTH_EXCEEDED`；本 change MUST NOT 新增宿主级子会话总配额。
+
+#### Scenario: 四个根带活子会话仍是四
+
+- **WHEN** 四个根会话都在跑且各自派生了一个仍在跑的子会话，`GET /sessions` 与 `POST /sessions`
+- **THEN** 列表条数大于 4 且含这些 `running` 子会话；第五个 `POST /sessions` 仍是 429 `TOO_MANY_SESSIONS`；`capabilities.max_sessions` 仍是 4
+
+#### Scenario: 冻结面不动
+
+- **WHEN** 请求 `GET /health`
+- **THEN** `protocol` 为 `1`、`features` 为 `["delta","chunks"]`、`capabilities` 恰为原有五键
+
+### Requirement: 子会话收尾的清理
+
+子会话收尾（正常结束、内核失败、父轮取消）后，宿主 SHALL 从活登记表移除该条目，并由既有收尾路径写入磁盘索引（`status` 为 `ended`）。移除 MUST 与收尾回调成对发生，任何登记失败或索引读取失败都 MUST NOT 让条目以 `running` 残留在列表里。
+
+宿主重启后 MUST NOT 凭内存重建活登记表：运行中被中断的子会话不在列表里（其日志尾部不闭合），这是已知边界。
+
+#### Scenario: 收尾后只剩 ended 一条
+
+- **WHEN** 一个运行中的子会话写完了 `session/end`
+- **THEN** `GET /sessions` 里该 `session_id` 只有一条、`status` 是 `ended`；`GET /sessions/{id}` 与列表逐项相同
+
+#### Scenario: 父轮取消不留 running
+
+- **WHEN** 子会话运行期间父会话收到 `POST /cancel`
+- **THEN** 子会话按 `ABORTED` 收尾，列表里没有该 `session_id` 的 `running` 条目，`ended` 条目在
+
+#### Scenario: 重启后不伪造运行中
+
+- **WHEN** 宿主在子会话运行期间被硬杀，随后用同一 `--session-dir` 重启并 `GET /sessions`
+- **THEN** 列表里没有该子会话的 `running` 条目（尾部未闭合的子日志不被索引），宿主不报错、不崩溃
 
 ### Requirement: 关闭会话
 
