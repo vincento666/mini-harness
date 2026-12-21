@@ -85,9 +85,11 @@ apply 阶段的落地面（另立分支）：`src/mini_harness/goals.py`（`mess
 
 ## DSH 对齐
 
-一手资料在本沙箱不可达，以下按 `docs/dsh-reference/` 的二手索引标注，逐条复核属 C-09：
+一手出处均为 `fcc0ad46`，逐条对照见 `docs/verification/agent-team-dsh-parity-review.md`：
 
-- **aligned**：成员间消息是**给接收方的输入**而不是广播；发送方只在 AST/工具层留痕（二手：`send_message` 工具语义）。
-- **simplified**：DSH 的 interrupt/message 是模型可见工具 + 按名字寻址 + 成员权限校验；mini v1 只有名字寻址与「仅 Lead 可打断」，权限校验表留到 C-10。
-- **simplified**：DSH 的消息与工具调用同源在一条 transcript；mini 用接收方日志的 `user/message`，因此**只在轮边界**可见（不做 mid-step steer）。
+- **aligned**：成员间消息是**给接收方的输入**而不是广播——`docs/subsystems/subagent.zh.md` 把 agent 消息记到接收方的既有消息槽，只加 `source: {kind:'agent-message', form:'relay', senderSessionId}`（`user/message` 是 `source` 的必经槽，运行中注入另有 `agent/inbox/spliced`），发送方归属 durable。
+- **aligned**：不新增 `message/*` durable 事件——DSH 同样复用既有消息事件（历史 `team-message` source 只解码、不再投递），`protocol` 不变。
+- **simplified**：投递时机——DSH 的运行中目标接收 Steer（`agent/inbox/spliced`），mini v1 只在轮边界投递、不做 mid-step steer；代价是运行中无法改向，只能等边界或打断。
+- **simplified**：持久性——DSH 的消息随 `user/message` 落目标日志、冷恢复仍可读；mini 的队列只在宿主进程内，跨重启丢。
+- **simplified**：权限面——DSH 按 Session id 授权、名字解析不授权（`resolveName()`），`interrupt_agent` 只认祖先且自身 / 同级 / 过期调用报错；mini v1 只有名字寻址与「仅 Lead 可打断」，权限表留到 C-10。
 - **deferred**：跨重启的消息恢复与队列持久化（本 change 明确不承诺）。

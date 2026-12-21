@@ -80,9 +80,10 @@ apply 阶段的落地面（另立分支）：`src/mini_harness/loop/turn_loop.py
 
 ## DSH 对齐
 
-一手资料在本沙箱不可达，以下按 `docs/dsh-reference/` 的二手索引标注，逐条复核属 C-09：
+一手出处均为 `fcc0ad46`，逐条对照见 `docs/verification/agent-team-dsh-parity-review.md`：
 
-- **aligned**：预算/限额是**运行级**事实，超限是显式结果而不是静默截断（二手：容量预留与归还、`maxActiveSubagents` 的超限行为）。
-- **simplified**：DSH 有按目标/子树的容量预留与归还；mini 只有根/团队一条总账，没有预留。
-- **simplified**：DSH 的限额词表更细（按维度分）；mini 只加一个词 `TEAM_BUDGET_EXCEEDED`，维度靠既有 `usage` 记录解释。
+- **aligned**：预算 / 限额是**运行级**事实，超限是显式结果而不是静默截断——`packages/subagent/subagent/README.zh.md`：容量耗尽以 `ACTIVATION_LIMIT_REACHED` 拒绝且不排队；`packages/team/agent-team/README.zh.md`：任务数超出 `maxTasks` 报类型化错误。
+- **aligned**：容量按树计、不累计历史——DSH「名额仅存在于当前进程，不限制累计 Session 历史或 token 用量」。
+- **simplified**：DSH 的新建与冷恢复「在让出执行前预留」名额、释放后归还；mini 只有根 / 团队一条总账，没有预留。
+- **simplified**：DSH 的限额按维度分（每树成员数、任务数、消息体量、单次 activation 的 `maxTokens`）；mini 只加一个词 `TEAM_BUDGET_EXCEEDED`，维度靠既有 `usage` 记录解释。
 - **deferred**：逐成员预算与按目标预算（Phase 3 之后若有真实需求）。

@@ -83,10 +83,10 @@ apply 阶段的落地面（另立分支，列出来供人审范围）：`src/min
 
 ## DSH 对齐
 
-一手资料在本沙箱不可达，以下按 `docs/dsh-reference/` 的二手索引标注，逐条复核属 C-09：
+一手出处均为 `fcc0ad46`，逐条对照见 `docs/verification/agent-team-dsh-parity-review.md`：
 
-- **aligned**：成员有名字、可按名字寻址、可打断（二手索引：`tool-subagent-control` 的 self / sibling / stale 寻址）→ mini 把名字放在**成员条目**上，不进读面九键。
-- **aligned**：成员状态由「是否活着」与「过程状态」两层构成（二手：`subagent/catalog` + 活句柄）→ mini 的 `running` / `idle` 由活登记表 + 子日志末条联合判定，`ended` 走索引。
-- **simplified**：DSH 的 `subagent/descriptor` 记录冷恢复所需组合；mini 没有这个 durable 事实（ADR-0071 的已知代价），成员只活在宿主进程内，`ended` 之后不可恢复。
-- **simplified**：DSH 的 `maxActiveSubagents` 与团队容量是两套账；mini 只有一套（8），`maxMembers` 是它的 Team 视图，**不独立计数**（用户 2026-12-20 已裁定不突破 ADR-0036 默认）。
-- **deferred**：成员的 `idle` 回收与 `wait_agent` 语义（C-10 / C-07）。
+- **aligned**：成员有名字、可按名字寻址、可打断——`packages/subagent/tool-subagent-control/README.zh.md`：`send_message` / `interrupt_agent` 把 `agent` 解析成 Session id，且「该映射不授予权限」；名字在同一创建者的子级间唯一、`lead` 保留。mini 把名字放在**成员条目**上，不进读面九键。
+- **aligned**：成员状态分「是否活着」与「过程状态」两层——`docs/subsystems/subagent.zh.md` 的 `list_agents` 用 `running` / `inactive`，任务完成另算；mini 的 `running` / `idle` / `ended` 由活登记表 + 子日志末条 + 索引判定。
+- **simplified**：`packages/subagent/subagent/src/descriptor.ts`（v3）记录冷恢复所需的组合；mini 没有这个 durable 事实（ADR-0071 的已知代价），成员只活在宿主进程内，`ended` 之后不可恢复。
+- **aligned**：容量只有一套账——`maxActiveSubagents` 每树 8、根不占名额，`maxMembers` 配置项在 DSH 已移除；mini 的 `maxMembers` 就是这 8 的 Team 视图，不独立计数（用户 2026-12-20 已裁定不突破 ADR-0036 默认）。
+- **deferred**：成员的 `idle` 回收与 `wait_agent` 语义（C-10 / C-07）；DSH 的 `wait_agent` 等的是调用者收件箱，任务变更不结束等待。

@@ -1,6 +1,6 @@
 # subagent-live-registration 代码审查（两轴）
 
-**日期**：2026-12-20（重建稿）。**范围**：`edba530` 上 1.1 的实现与既有验收记录（`session/delegation.py`、`session/host.py`、`tools/subagent.py`、`cli/host.py`、`tests/test_subagent.py`、`tests/test_cli_subagent.py`、`design.md`、`mutation.md`）。**重建说明**：原提交 `17ab62b` 在本 sandbox 已丢失，本文件从 `edba530` 重建，不冒充原提交；原审查结论按同一范围重新落盘。
+**日期**：2026-12-20（重建稿）。**按 `cc714f1` 重核**：2026-12-21（C-09）。**范围**：`edba530` 上 1.1 的实现与既有验收记录（`session/delegation.py`、`session/host.py`、`tools/subagent.py`、`cli/host.py`、`tests/test_subagent.py`、`tests/test_cli_subagent.py`、`design.md`、`mutation.md`）。**重建说明**：原提交 `17ab62b` 在本 sandbox 已丢失，本文件从 `edba530` 重建，不冒充原提交；原审查结论按同一范围重新落盘。
 
 **裁决**：`PASS WITH FINDINGS`。四条 finding 均不改变 1.1 的运行时行为；两条是设计 / 规格文字与判据缺口，两条是命名与派生字段的一致性。
 
@@ -23,6 +23,23 @@
 - **Standards**：命名、错误处理、回调成对性、`suppress(Exception)` 口径与既有 `on_child_finished` 一致；`ruff` / `mypy --strict` 未在本轮重跑，代码审查只针对可读性与一致性。两条 minor 都是记账项，不要求改实现。
 - **Spec**：十项对照与 verification-contract 的判据映射完整；S1 是 design 文字与变异结论冲突，S2 是判据缺口。两条都不推翻 1.1 的行为，但 S1 必须改文字、S2 必须在归档说明里保留为缺口，不能写成「已覆盖」。
 - **复跑证据**：`uv run --frozen pytest -q tests/test_subagent.py tests/test_cli_subagent.py` → `57 passed in 21.12s`（本重建环境，2026-12-20）。该结果只证明当前代码与既有判据绿，不证明真实端点或 UAT。
+
+## 按 `cc714f1` 重核（2026-12-21）
+
+四条 finding 全部仍成立，只有引用位置与一处判据口径变化：
+
+| # | 重核结论 | `cc714f1` 上的位置 |
+| --- | --- | --- |
+| C1 | 仍成立：`started_at()` 在子日志写出首条记录后把 `created_at` 换成 `records[0].ts`，`register_child_started` 用 `datetime.now(UTC)`，两个来源仍在 | `src/mini_harness/session/host.py:288-294`（原稿 `:324`）、`:332`（原稿 `:300`） |
+| C2 | 仍成立：两处 docstring 仍写 `M12 design D7` | `src/mini_harness/session/host.py:319`、`:357` |
+| S1 | 仍成立：design 的因果句未改 | `openspec/changes/subagent-live-registration/design.md:75` |
+| S2 | 仍成立：`children` 是内存字典、`_scan_session_index` 只收尾部闭合日志，且 `tests/` 里没有「运行中子会话 + 宿主硬杀 + 重启 + 断言不出现 `running`」的用例 | `src/mini_harness/session/host.py:806`（原稿 `:760`）、`:219`；`tests/cli_blackbox.py:390` 的 `kill()` 是夹具清理，不是重启判据 |
+
+**新增一条口径变化（不影响上述结论）**：1.2 的 `62aa933` 把运行中 `turns` 从常量 `0` 改成 `live_turns()` 现算（`host.py:276-282`），所以「`turns == 0`」不再是当前基线的行为；1.1 的九键判据改为「两处同值且是合法轮数」，在 1.2 的 tasks 里记账。C1 的 `created_at` 漂移与这条无关。
+
+**复跑证据（2026-12-21，本基线）**：`uv run --frozen pytest -q tests/test_subagent.py tests/test_cli_subagent.py` → `80 passed in 56.93s`。只证明当前代码与既有判据绿，不证明真实端点或 UAT；真实端点另见 `docs/verification/subagent-live-registration-real-endpoint.md`。
+
+**在 `exp/agent-team-0.1.5@6ad2b75` 上的行号差异**（结论不变，引用仍以 `cc714f1` 为准）：`live_turns()` 在 `host.py:306`、`started_at()` 在 `:315`、两处 `M12 design D7` docstring 在 `:507` / `:562`、`_scan_session_index` 在 `:237`、活登记表 `state.children` 在 `:382` 起；该分支已含 C-07 的消息实现，行号整体下移。
 
 ## 结论
 

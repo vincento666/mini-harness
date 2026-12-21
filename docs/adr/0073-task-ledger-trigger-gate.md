@@ -13,3 +13,5 @@ Phase 2 的任务板保持「会话树只读派生」（方案 B）：每个委�
 **Considered Options**：① 现在就做 A —— 否，没有触发证据就付协议债，成本大于收益；② 现在就做 C —— 否，与「日志即真相」冲突，一致性与恢复都要另造；③ 保持 B —— 是，零协议变更、零新事件，与「会话树」产品模型一致；④ 把 `todo` 或 `goal` 改造成账本 —— 否，前者是轮作用域、后者是单目标（ADR-0042）。
 
 **Consequences**：Phase 2 的「任务」生命周期依附会话，会话结束任务即只读；看板不能自由建/领/重开，这是刻意留白而非未完成。代价是上面四类真实需求来临时要新开 change 并可能付协议 +1，收益是 Phase 2 不动兼容面；判据钉的是「何时允许开始」而不是「选哪个」，选型权留给触发之后的 ADR。
+
+**一手复核（2026-12-21，C-09，更正依据）**：DSH 有持久任务账本，**不是**会话派生投影——`docs/subsystems/agent-team.zh.md` @ `fcc0ad46` 的 `TeamTaskSnapshot`（每次变更 `revision` +1 的 CAS、`blockedBy` DAG、`writeScopes` 提示性路径）与根 Session 的 `agentTeam` 投影，`packages/team/agent-team/README.zh.md` 写明「Lead 日志拥有任务和子级目录事实」「所有变更均采用比较并交换」。因此本 ADR 的 B 案（会话派生视图）是 **mini 设计选择 + 相对 DSH 的 deferred**，原 1.1 复核里「一手资料没有任务实体 / 没有 `task/*` 事件」的表述作废；代价是跨轮任务、依赖、CAS 归属、任务验收都与 DSH 不同，触发条件与进入判据仍以本 ADR 正文为准。逐条表见 `docs/verification/agent-team-dsh-parity-review.md`。
