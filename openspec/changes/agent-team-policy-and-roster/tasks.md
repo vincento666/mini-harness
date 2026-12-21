@@ -1,6 +1,6 @@
 # agent-team-policy-and-roster（C-10）tasks
 
-> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-21）**：0.1–0.3、1.1–1.4、2.1–2.5、3.1–3.5 已实现；4.1 真实端点与 4.3 变异见 `docs/verification/`；4.2 UAT 待独立代理；4.4 Learning Gate 因收件箱满 15 条未落盘；4.5 归档未做。
+> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-21 收口）**：0.1–0.3、1.1–1.4、2.1–2.5、3.1–3.5、4.1–4.5 全部完成；UAT 独立判决 PASS，全量变异已补跑，Learning Gate 已落 L-200 / L-201，delta 已 sync 进主规格。
 
 ## 0. 开工前置
 
@@ -34,7 +34,7 @@
 ## 4. 收尾
 
 - [x] 4.1 真实端点验收（记录 `docs/verification/agent-team-policy-and-roster-real-endpoint.md`）：真实端点下建成员、观察 `running → idle`、再 `team_stop` 到 `ended`
-- [ ] 4.2 UAT 验收（记录 `docs/verification/agent-team-policy-and-roster-uat.md`；独立代理跑与判决，非实现者）
-- [x] 4.3 变异测试一轮（记录 `docs/verification/agent-team-policy-and-roster-mutation.md`）：design §5 的八个种子逐个改坏
-- [ ] 4.4 Learning Gate：两条候选（「`bool` 被丢弃」「常量无消费者」）已识别，但 `docs/lessons.md` 收件箱恰好 15/15、全文 260/260 行，按预算规则必须先消化再入；留给归档前的 digest，不静默超限
-- [ ] 4.5 归档时 sync delta 进主规格（`config-layering` / `subagent-delegation` / `assistant-tools`），并把 `team` 并进「配置文件只承载设置类字段」的允许键表；`openspec validate --all --strict` 全量重跑
+- [x] 4.2 UAT 验收（记录 `docs/verification/agent-team-policy-and-roster-uat.md`；独立代理跑与判决，非实现者）：2026-12-21 PASS，U1–U7 全过，报告与产物在共享盘 `c10-uat-independent-20261221/`
+- [x] 4.3 变异测试一轮（记录 `docs/verification/agent-team-policy-and-roster-mutation.md`）：八种子全杀；2026-12-21 收口补跑**全量**（每个变异跑全量 pytest），见该文件「全量复跑」
+- [x] 4.4 Learning Gate：先消化收件箱（L-196 / L-197 原文移进 `docs/lessons-archive.md`，预算 15/15、259/260 行），再把两条候选写成 L-200（回调返回值必须被消费）与 L-201（常量必须有消费者、上限要同时钉拒绝点与读面）；`scripts/check-lessons.py` 通过
+- [x] 4.5 归档 sync：C-10 的 delta 已同步进 `openspec/specs/{subagent-delegation,config-layering,assistant-tools}/spec.md`，`team` 已并入「配置文件只承载设置类字段」的允许键表；`openspec validate --all --strict` 前后 ERROR 均为 0、失败集合逐项相同（19 passed / 30 failed / 49 items，均为既有 WARNING）

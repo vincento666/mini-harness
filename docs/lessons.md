@@ -191,31 +191,30 @@
 - Reconfirmed: `docs/verification/shell-v4-workspaces-uat.md`、`docs/verification/shell-v5-permission-and-layout-uat.md`（初判两项 FAIL 都是观察方式错：在无按钮的「未分组」组头找菜单、没展开收起的轮就找围栏卡——手册要写前置与展开动作；`docs/verification/shell-v6-visual-alignment-uat.md`（首轮 3 FAIL 均为独立代理实测抓到的实现缺陷——遮罩关闭回焦、chip 全名 title、嵌套子行 Esc 冒泡，修后各落组件/E2E 判据）
 - Next use: propose 时给每个 UAT 场次标执行者；跑之前先自测一条「零表单新建」的 201，再开始计判决；手册把「先建分组 / 先展开本轮过程」写成可机械执行的步骤。
 
-### L-196 折叠列表会让旧会话从 E2E 视野里消失，定位旧会话前必须先展开
+### L-200 公共回调的返回值必须被调用方消费，失败路径才不会退化成时序
 
-- Seen: 1 条（2026-12-13，`shell-v4-workspaces`）
+- Seen: 1 条（2026-12-21，C-10 重名登记）
 - Status: inbox
-- Class: 可执行
-- Date: 2026-12-13
-- LastSeen: 2026-12-13
-- Context: 侧栏「每组首屏 5 条 + 显示更多」上线后，沿用 fixture 的旧会话在「未分组」里被挤出首屏，s3/v1/v2 三条 E2E 同时等不到 `session-item-<id>`
-- Observation: 只要列表有折叠语义，E2E 里「按 id 找旧条目」就不再是稳定前提；判据应把「展开到目标可见」写成可复用步骤。同理，主套件所有 spec 共用一个 host 时共享 `MUTATING_RATE_LIMIT=120/60s` 与 `MAX_SESSIONS=4` 两个环境预算：新增切换/提交类 E2E 会把变更窗口打满，现象是「创建会话 429 但没有任何活跃会话」；**自动恢复把 DELETE 关闭过的会话重新注册成活句柄**，收尾若把它从 active 集合去掉，现象变成「没有活会话却 429 TOO_MANY_SESSIONS」——此时都应挪进独立 host 配置（并让真实 resume 的会话留在收尾 DELETE 里），而不是调大上限。
-- Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`、`shell/playwright.resume.config.ts`；`session-model-switch` 主套件 4 条 429；`shell-resume-on-open` 的 s2-workbench 收尾泄漏与 sessions.spec 429（`docs/verification/shell-resume-on-open-real-endpoint.md`）
-- Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`；Reconfirmed: `docs/verification/shell-resume-on-open-mutation.md`
-- Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤；新增变更密集 E2E 默认进独立配置。
+- Class: 判断
+- Date: 2026-12-21
+- LastSeen: 2026-12-21
+- Context: C-06 的 `on_child_started` 返回 bool，C-10 之前没人看它；重名时子会话照跑、不在 roster、不可取消
+- Observation: 只把回调「调了」当接线，等于把「登记失败」交给时序——子会话可能已写出 `session/start` 才被拒。契约里带返回值的回调，判据要同时钉「调用发生」与「返回值改变结果」：C-10 把 `False` 变成 `TEAM_NAME_TAKEN` 并回滚空日志与额度，另有一条判据把登记函数替成恒假走兜底路径。
+- Why not executable: 需要判断某个返回值是否是契约的一部分、忽略它会不会留下可观察的半状态，静态检查覆盖不了。
+- Next use: 接回调时先问「返回值谁消费、不消费会留下什么」；带返回值的契约补一条兜底路径判据；「调用成功」与「结果被采用」分开断言
 
-### L-197 取消/幂等类判据钉状态转移与记录数，不钉同一状态码
+### L-201 常量没有消费者就是没接线；上限类要求要同时钉拒绝点与读面
 
-- Seen: 1 条（2026-12-20，`subagent-live-control` 全量门禁）
+- Seen: 1 条（2026-12-21，C-10 `MAX_MEMBERS`）
 - Status: inbox
-- Class: 可执行
-- Date: 2026-12-20
-- LastSeen: 2026-12-20
-- Context: `POST /sessions/{id}/cancel` 的幂等判据先写成「连发两次都 202」；全量跑里第二次落在子会话已收尾之后，按三态口径合法地回了 `200 {"cancelled": false}`
-- Observation: 取消只是置位同一个事件，子会话收尾在毫秒级完成，「两次都 202」依赖测试控制不了的时序；判据该钉「首答 202 + 子日志恰一条 `error/abort` 与 `session/end`」，第二个请求 202/200 都算合法——幂等的可观察事实是「不多写记录」，不是状态码相同。
-- Evidence: `tests/test_cli_subagent.py::test_cancelling_a_running_child_aborts_only_that_child`（首版红在 `assert 200 == 202`）；同轮 `docs/verification/subagent-live-control-mutation.md`
-- Executor: `tests/test_cli_subagent.py`
-- Next use: 写「重复操作仍返回同一码」的判据前，先问该状态是否由另一条异步路径收尾；是就改钉记录数与状态转移，并在测试注释里写明两种码都合法的理由。
+- Class: 判断
+- Date: 2026-12-21
+- LastSeen: 2026-12-21
+- Context: `MAX_MEMBERS` 与 `MAX_ACTIVE_SUBAGENTS` 早就在，C-10 之前没有产品路径读它，规格写了「8 个」却没人执行
+- Observation: 「定义了常量」与「上限真的生效」是两件事。上限类要求至少要有两个消费者：拒绝点（第 9 个 → `ACTIVATION_LIMIT_REACHED`）与读面（`list_agents.max_members`），并且与既有额度同源，不能另抄字面量。判据要能区分「改常量产品跟着变」与「实现里硬编码了一个恰好相同的数」——注入小上限（2）比只断言默认值 8 更能杀字面量。
+- Why not executable: 「这个常量有没有被产品读」要沿调用链判断，静态扫描只看到引用，分不清读面展示还是死代码。
+- Next use: 规格写死一个上限时先找拒绝点与读面两个消费者；默认值直接引用唯一常量；判据注入小上限，别只断言默认值
+
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。
