@@ -1,0 +1,19 @@
+{
+  "canvas_session_id": "dea59439d4304566803fb32dcdb274cf",
+  "canvas_title": "慢任务",
+  "header_id_title": "dea59439d4304566803fb32dcdb274cf",
+  "header_status": "运行中",
+  "header_status_tone": "running",
+  "header_approval": "自动",
+  "live_text": "第 1 轮 · 第 1 步",
+  "live_state": "running",
+  "composer_placeholder": "子代理会话（只读查看）",
+  "composer_disabled": true,
+  "approval_bars": 0,
+  "question_bars": 0,
+  "approval_words": false,
+  "stream_end": null,
+  "replay_note": 0,
+  "canvas_text": "正在运行命令\n|\n1 轮\n1 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 1\n2s\nbash · sleep 35\n详情\n\n先跑第一条慢命令\n\n0 tokens",
+  "body_text": "mini-harness\n新建会话\n会话\nUAT 工作区\n1\n运行中\n任务\n刚刚\n慢任务\n未分组\n0\nM\n本地环境\n仅在此设备运行\n内容由 AI 生成，请核实重要信息 · mini-harness\n慢任务\n/tmp/uat-u1u5-LPeIkt/state/ws\ndea59439\nmock\n审批 自动\n沙箱 工作区可写\n运行中\n对话\n事件\n轨迹\n正在运行命令\n|\n1 轮\n1 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 1\n2s\nbash · sleep 35\n详情\n\n先跑第一条慢命令\n\n0 tokens\nmini-harness\n第 1 轮 · 第 1 步\n刚刚\nUAT 工作区\n工作区可写 · 自动批准\nmock\n1 轮\n1 步\n0 tok\n·\n缓存 0.0%\n0%"
+}

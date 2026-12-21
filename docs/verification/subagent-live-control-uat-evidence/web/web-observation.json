@@ -1,0 +1,151 @@
+{
+  "started_at": "2026-12-20T15:13:56.689Z",
+  "root": "/tmp/c02-web-OCtyL0",
+  "steps": {
+    "web_health": true,
+    "sidebar": true,
+    "ui_send": true
+  },
+  "facts": {},
+  "host_port": 42219,
+  "web_port": 36483,
+  "host_token_len": 49,
+  "web_token_len": 48,
+  "health": {
+    "protocol": 1,
+    "sessions": 0,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "parent_id": "5be38a5e238b40918b55a5ad7e4d10ee",
+  "browser": "159.0.8154.6",
+  "ui_send": {
+    "status": 202,
+    "url": "http://127.0.0.1:36483/api/sessions/5be38a5e238b40918b55a5ad7e4d10ee/messages"
+  },
+  "child_id": "e111d6ddb8e841d9ba4c7a67f07dce41",
+  "child_entry": {
+    "session_id": "e111d6ddb8e841d9ba4c7a67f07dce41",
+    "title": "慢任务",
+    "status": "running",
+    "workspace": "/tmp/c02-web-OCtyL0/ws",
+    "created_at": "2026-12-20T15:13:58.227553+00:00",
+    "last_seq": 6,
+    "turns": 1,
+    "parent_session_id": "5be38a5e238b40918b55a5ad7e4d10ee",
+    "depth": 1
+  },
+  "dom_running": {
+    "row_text": "慢任务",
+    "data_status": "running",
+    "canvas_status": null
+  },
+  "cancel": {
+    "status": 202,
+    "body": {
+      "cancelled": true
+    }
+  },
+  "child_after": {
+    "session_id": "e111d6ddb8e841d9ba4c7a67f07dce41",
+    "title": "慢任务",
+    "status": "ended",
+    "workspace": "/tmp/c02-web-OCtyL0/ws",
+    "created_at": "2026-12-20T15:13:58.227553+00:00",
+    "last_seq": 12,
+    "turns": 1,
+    "parent_session_id": "5be38a5e238b40918b55a5ad7e4d10ee",
+    "depth": 1
+  },
+  "dom_ended": {
+    "row_text": "慢任务",
+    "data_status": "ended"
+  },
+  "parent": {
+    "turn_ends": [
+      {
+        "turn_id": "s1",
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 2,
+        "tool_calls": 1
+      }
+    ],
+    "abort_records": 0,
+    "tool_results": [
+      {
+        "step_id": "t1",
+        "tool_call_id": "c1",
+        "outcome": "OK",
+        "content": "子会话 e111d6ddb8e841d9ba4c7a67f07dce41 结束（ABORTED）\n子会话最后的文本：\n先跑一条慢命令"
+      }
+    ]
+  },
+  "child": {
+    "tail": [
+      {
+        "type": "tool/cancelled",
+        "stop_reason": null
+      },
+      {
+        "type": "error/abort",
+        "stop_reason": null
+      },
+      {
+        "type": "step/end",
+        "stop_reason": "ABORTED"
+      },
+      {
+        "type": "turn/end",
+        "stop_reason": "ABORTED"
+      },
+      {
+        "type": "session/end",
+        "stop_reason": "ABORTED"
+      }
+    ],
+    "types": [
+      "session/start",
+      "turn/start",
+      "step/start",
+      "context/assembled",
+      "model/request",
+      "model/response",
+      "tool/call",
+      "tool/result",
+      "tool/cancelled",
+      "error/abort",
+      "step/end",
+      "turn/end",
+      "session/end"
+    ]
+  },
+  "dom_expand_available": true,
+  "dom_parent": {
+    "has_aborted_summary": false,
+    "has_child_id": false,
+    "excerpt": "子代理（1）\n\n任务\n\n12 月 20 日 23:13\n已完成，用时 1 秒\n|\n1 轮\n2 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 0\n已协调子代理\n已完成\n用时 1s · 2 步 · 1 次工具调用\n步骤 1\n1 个工具 · 有正文\n步骤 2\n有正文\n\n派一个子代理\n\n0 tokens\n\n父结束\n\n0 tokens"
+  },
+  "verdict": {
+    "child_running_seen": true,
+    "cancel_202": true,
+    "child_ended_in_list": true,
+    "sidebar_shows_ended": true,
+    "child_tail_aborted": true,
+    "parent_model_completed": true,
+    "parent_no_abort": true,
+    "parent_result_no_receipt": true
+  },
+  "notes": {
+    "dom_aborted_summary_visible_after_expand": false,
+    "dom_canvas_excerpt": "子代理（1）\n\n任务\n\n12 月 20 日 23:13\n已完成，用时 1 秒\n|\n1 轮\n2 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 0\n已协调子代理\n已完成\n用时 1s · 2 步 · 1 次工具调用\n步骤 1\n1 个工具 · 有正文\n步骤 2\n有正文\n\n派一个子代理\n\n0 tokens\n\n父结束\n\n0 tokens"
+  }
+}

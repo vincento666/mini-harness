@@ -1,0 +1,158 @@
+{
+  "session": "S1",
+  "commands": {
+    "host": [
+      "/workspace/uat-24040a3d/.venv/bin/python",
+      "-m",
+      "mini_harness.cli.main",
+      "host",
+      "--http",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "41623",
+      "--provider",
+      "mock",
+      "--fixture",
+      "/tmp/uat-out/fixture-s1.json",
+      "--session-dir",
+      "/tmp/uat-out/s1/sessions",
+      "--workspace",
+      "/tmp/uat-out/s1/ws",
+      "--allow-auto-approval"
+    ]
+  },
+  "health": {
+    "protocol": 1,
+    "sessions": 0,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "create": {
+    "status": 201,
+    "body": {
+      "session_id": "b014c681ebe647719d9793a6860230e3",
+      "cursor": 0
+    }
+  },
+  "list_before": [
+    {
+      "session_id": "b014c681ebe647719d9793a6860230e3",
+      "title": "b014c681",
+      "status": "idle",
+      "workspace": "/tmp/uat-out/s1/ws",
+      "created_at": "2026-12-19T13:25:01.113672+00:00",
+      "last_seq": 0,
+      "turns": 0,
+      "parent_session_id": null,
+      "depth": 0
+    }
+  ],
+  "post_message": 202,
+  "child_first_seen": {
+    "session_id": "7e18bd1353be48dc98b127b9261b52fc",
+    "title": "把仓库里的慢接口重命名",
+    "status": "running",
+    "workspace": "/tmp/uat-out/s1/ws",
+    "created_at": "2026-12-19T13:25:01.127800+00:00",
+    "last_seq": -1,
+    "turns": 0,
+    "parent_session_id": "b014c681ebe647719d9793a6860230e3",
+    "depth": 1
+  },
+  "child_first_seen_after_seconds": 0.013,
+  "parent_status_at_first_seen": "running",
+  "list_at_first_seen": [
+    {
+      "session_id": "b014c681ebe647719d9793a6860230e3",
+      "title": "任务",
+      "status": "running",
+      "workspace": "/tmp/uat-out/s1/ws",
+      "created_at": "2026-12-19T13:25:01.113672+00:00",
+      "last_seq": 7,
+      "turns": 1,
+      "parent_session_id": null,
+      "depth": 0
+    },
+    {
+      "session_id": "7e18bd1353be48dc98b127b9261b52fc",
+      "title": "把仓库里的慢接口重命名",
+      "status": "running",
+      "workspace": "/tmp/uat-out/s1/ws",
+      "created_at": "2026-12-19T13:25:01.127800+00:00",
+      "last_seq": 6,
+      "turns": 0,
+      "parent_session_id": "b014c681ebe647719d9793a6860230e3",
+      "depth": 1
+    }
+  ],
+  "detail_while_running": {
+    "session_id": "7e18bd1353be48dc98b127b9261b52fc",
+    "title": "把仓库里的慢接口重命名",
+    "status": "running",
+    "workspace": "/tmp/uat-out/s1/ws",
+    "created_at": "2026-12-19T13:25:01.127800+00:00",
+    "last_seq": 6,
+    "turns": 0,
+    "parent_session_id": "b014c681ebe647719d9793a6860230e3",
+    "depth": 1
+  },
+  "child_log_existed_at_first_seen": true,
+  "child_log_records_at_first_seen": [
+    "session/start",
+    "turn/start",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "tool/call"
+  ],
+  "parent_final_status": "idle",
+  "list_after": [
+    {
+      "session_id": "7e18bd1353be48dc98b127b9261b52fc",
+      "title": "把仓库里的慢接口重命名",
+      "status": "ended",
+      "workspace": "/tmp/uat-out/s1/ws",
+      "created_at": "2026-12-19T13:25:01.131375+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": "b014c681ebe647719d9793a6860230e3",
+      "depth": 1
+    },
+    {
+      "session_id": "b014c681ebe647719d9793a6860230e3",
+      "title": "任务",
+      "status": "idle",
+      "workspace": "/tmp/uat-out/s1/ws",
+      "created_at": "2026-12-19T13:25:01.113672+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": null,
+      "depth": 0
+    }
+  ],
+  "detail_after": {
+    "session_id": "7e18bd1353be48dc98b127b9261b52fc",
+    "title": "把仓库里的慢接口重命名",
+    "status": "ended",
+    "workspace": "/tmp/uat-out/s1/ws",
+    "created_at": "2026-12-19T13:25:01.131375+00:00",
+    "last_seq": 15,
+    "turns": 1,
+    "parent_session_id": "b014c681ebe647719d9793a6860230e3",
+    "depth": 1
+  },
+  "stdout_head": "",
+  "host_exit": 0,
+  "host_stderr": "host 监听 http://127.0.0.1:41623\n工作区 /tmp/uat-out/s1/ws\n"
+}
