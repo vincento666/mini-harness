@@ -57,6 +57,7 @@ from mini_harness.session.assembly import (
     assemble,
     build_provider,
 )
+from mini_harness.session.delegation import DelegationState, WriteLeaseTable
 from mini_harness.session.stream import SessionStream
 from mini_harness.skill_providers import skills_view
 from mini_harness.skills import Skill, skill_content_body
@@ -1101,6 +1102,8 @@ class HostState:
         self.inboxes: dict[str, deque[AgentMessage]] = {}
         # Team 投递面：所有接线会话共用一份，寻址与排队都读上面两张表（不另存副本）。
         self.team = HostTeamChannel(self)
+        # 写作用域租约（BL-01）：所有根会话共用一张表，跨会话互斥；子会话继承父的那张。
+        self.leases = WriteLeaseTable()
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
 
     def inbox(self, session_id: str) -> deque[AgentMessage]:
@@ -1248,13 +1251,17 @@ class HostTeamChannel:
         return TeamDelivery("OK", f"成员 {target} 已经收尾", meta={"to_session_id": session_id})
 
 
-def _session_env(prepared: Prepared) -> SessionEnv:
-    """装配结果 + host 的 approval 组件 → 一次会话的运行时环境。"""
+def _session_env(prepared: Prepared, *, leases: WriteLeaseTable) -> SessionEnv:
+    """装配结果 + host 的 approval 组件 → 一次会话的运行时环境。
+
+    租约表由宿主注入：同一宿主的所有根会话共用一张（BL-01），子会话再继承父的那张。
+    """
     return SessionEnv(
         provider=prepared.provider,
         log=prepared.log,
         settings=prepared.settings,
         components=with_approval(prepared.components, "host"),
+        delegation=DelegationState(leases=leases),
     )
 
 
@@ -1336,7 +1343,7 @@ def create_session(
     )
     if isinstance(prepared, Failure):
         return prepared
-    env = _session_env(prepared)
+    env = _session_env(prepared, leases=state.leases)
     started = start_session(prompt="", entry=ENTRY_HOST, env=env)
     if started is not None:
         return Failure(
@@ -1852,7 +1859,9 @@ def _reassemble_session(
     )
     if isinstance(prepared, Failure):
         return prepared
-    handle = _wire_handle(state, prepared, _session_env(prepared), created_at=start.ts)
+    handle = _wire_handle(
+        state, prepared, _session_env(prepared, leases=state.leases), created_at=start.ts
+    )
     # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
     handle.turns = sum(1 for record in records if record.type == "turn/start")
     handle.steps = sum(1 for record in records if record.type == "step/start")
