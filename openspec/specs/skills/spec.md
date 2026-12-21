@@ -1,7 +1,8 @@
 # skills Specification
 
 ## Purpose
-TBD - created by archiving change m14-skills-and-commands. Update Purpose after archive.
+技能与命令面：按四级根与优先级发现技能、按需读正文、按策略调用并把命令展开成消息，让指令不必全写进系统提示。
+
 ## Requirements
 ### Requirement: 技能发现按四级根与优先级
 

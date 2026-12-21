@@ -153,6 +153,7 @@ marker（`truncated: true`），MUST NOT 省略 marker 静默截断；marker MUS
 #### Scenario: 只读档位拒绝巩固
 
 - **WHEN** `--sandbox read-only` 下调用 `memory` 的 `consolidate`
+- **THEN** 结果是 `DENIED_BY_FENCE`，`error/fence.code` 是 `SANDBOX_DENIES_WRITE`，记忆文件不变
 
 ### Requirement: 完全相同的追加被拒
 

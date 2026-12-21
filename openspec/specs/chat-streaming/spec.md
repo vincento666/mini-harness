@@ -1,7 +1,8 @@
 # chat-streaming Specification
 
 ## Purpose
-TBD - created by archiving change restore-chat-streaming. Update Purpose after archive.
+`chat` 的流式外壳行为：正文增量写 stdout、按步去重与无 delta 回退、按轮收尾，让目标多轮不粘连。
+
 ## Requirements
 ### Requirement: chat 的 `--stream` 是默认的 shell 模式
 

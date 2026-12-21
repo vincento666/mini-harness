@@ -1,7 +1,8 @@
 # web-shell Specification
 
 ## Purpose
-TBD - created by archiving change shell-s0-skeleton. Update Purpose after archive.
+Web 外壳的可观察行为：令牌门禁、会话与事件流投影、正文渲染、composer 与围栏接管、设置与主题。壳只读 durable 事件并派生界面。
+
 ## Requirements
 ### Requirement: 令牌门禁与协议 fail-loud
 
@@ -26,13 +27,11 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 
 壳 SHALL 用 `GET /api/sessions` 渲染左栏，分两段：**各工作区**（按 `order`）与末尾的**「未分组」组**。工作区 SHALL 是壳侧持久实体「一个目录 + 它自己的新建会话默认值」（见「工作区与工作区默认值」）；「未分组」组 SHALL 由会话的 `workspace` 字段不匹配任何工作区 `path` 的会话（含没有该字段的会话）派生，标题恒为「未分组」、恒排最后；它 MUST NOT 有**任何按钮**（没有「＋」、没有「…」菜单），MUST NOT 作为实体出现在 `workspaceState.workspaces[]` / `order[]` 里；点它的组头 SHALL 等价于「取消选中工作区」。两段组内均按 `created_at` 倒序；每项 SHALL 显示 `title` 与状态点，状态点与状态文案按「待决交互 ＞ 运行中 ＞ 空闲/已结束」分类：当前会话 SHALL 由 durable 投影里的未闭合 `approval/request` 与 `question/asked` 判出「等待审批」/「等待回答」（琥珀，传与画布同一 `decidedApprovals` 乐观集合），否则 `status === "running"` 为「运行中」（蓝），`idle` / `ended` 为灰；`status === "ended"` SHALL 优先于任何待决相位。**非当前会话没有 durable 投影，SHALL 只按宿主 `status` 分类，MUST NOT 伪造或推断其它会话的待决状态。** 状态文案 SHALL 进入行的 `title` 与读屏可访问名，状态点在两种状态间切换时 MUST NOT 改变行布局高度。`depth > 0` 的子会话 MUST NOT 出现在左栏（父会话目录属 S1），过滤 SHALL 发生在分组函数内（唯一落点）。页面可见时 SHALL 定期刷新列表（间隔不超过 10 秒），刷新失败 MUST NOT 清空已渲染列表。每组 SHALL 首屏最多显示 5 条并提供「显示更多」入口（每次增加 5 条），该展开状态 MUST NOT 持久化。
 
-工作区组头 SHALL 是「文件夹图标 + 标题」（标题为空时取 `path` 末段），SHALL 可点选并带 `data-selected`；组头 MUST NOT 可折叠或展开（MUST NOT 渲染 chevron，MUST NOT 持有 collapse 状态）。组头右侧 SHALL 在 hover 时出现「＋」（`data-testid="new-session-in-<id>"`）与「…」菜单（「改分组名」「改分组默认值」「设为默认分组」「移除」）；这些图标按钮 SHALL 复用既有 `IconButton` 并同时提供 `aria-label` 与 `title`，MUST NOT 新造图标按钮组件。
+工作区组头 SHALL 是「文件夹图标 + 标题」（标题为空时取 `path` 末段），SHALL 可点选并带 `data-selected`；组头 MUST NOT 可折叠或展开（MUST NOT 渲染 chevron，MUST NOT 持有 collapse 状态）。组头右侧 SHALL 在 hover 时只出现「…」菜单（「改分组名」「改分组默认值」「设为默认分组」「移除」），MUST NOT 再有「＋」新建按钮；菜单按钮 SHALL 复用既有 `IconButton` 并同时提供 `aria-label` 与 `title`，MUST NOT 新造图标按钮组件。
 
-左栏顶部 SHALL 是标题行（`data-testid="sidebar-header"`）：左侧标题文案为「会话」，右侧**恰有四个纯图标按钮**——`new-session-open`（`plus`）、`new-session-custom`（`edit`）、`new-workspace-open`（`folder-plus`）、`settings-open`（`gear`）；四个按钮 SHALL 复用既有 `IconButton`，各自同时提供 `aria-label` 与 `title`（依次为「新建会话」「自定义新建会话」「新建分组」「设置」），命中区 ≥ 24×24。左栏 MUST NOT 再有底部动作区——没有「新建工作区」「设置」两个文字按钮，也没有它们的占位容器。点 `new-session-open` SHALL **零表单**创建会话，落点为**最后一次选中的工作区**；选中态 SHALL 跨刷新保留（`workspaceState.lastSelectedWorkspaceId`，与工作区清单同一份持久化状态）。没有任何自建工作区、或从未选中过任何工作区时，落点 SHALL 是「未分组」组，此时请求体 MUST NOT 携带 `workspace` 键（宿主落到用户目录下的会话目录）。工作区组头的「＋」SHALL 等价于「选中该工作区 + 点 `new-session-open`」，请求体带 `workspace = workspace.path`（见「工作区内新建会话」）。
+左栏顶部 SHALL 是标题行（`data-testid="sidebar-header"`）：左侧标题文案为「会话」，右侧**恰有三个纯图标按钮**——`new-session-open`（`plus`）、`new-workspace-open`（`folder-plus`）、`settings-open`（`gear`）；三个按钮 SHALL 复用既有 `IconButton`，各自同时提供 `aria-label` 与 `title`（依次为「新建会话」「新建分组」「设置」），命中区 ≥ 24×24。左栏 MUST NOT 再有底部动作区——没有「新建工作区」「设置」两个文字按钮，也没有它们的占位容器。**新建会话只有 `new-session-open` 这一个入口**，MUST NOT 有 `new-session-custom`、任何多字段「自定义新建」面板，或工作区组头「＋」等第二个创建入口。点 `new-session-open` SHALL **零表单**创建会话，落点为**最后一次选中的工作区**；选中态 SHALL 跨刷新保留（`workspaceState.lastSelectedWorkspaceId`，与工作区清单同一份持久化状态）。没有任何自建工作区、或从未选中过任何工作区时，落点 SHALL 是「未分组」组：`settings.defaults.workspace` 已配时请求体 SHALL 带规范化后的该路径，未配时 MUST NOT 携带 `workspace` 键（宿主按会话自动生成目录）。要在某个工作区里新建，用户 SHALL 先点该工作区组头选中，再点 `new-session-open`，请求体带 `workspace = workspace.path`（见「工作区内新建会话」）。
 
-`new-session-custom` SHALL 打开既有「新建」面板（`data-testid="new-session-panel"`），且该面板 SHALL 渲染在**居中浮窗**里（`role="dialog"` + `aria-modal="true"`；浮窗的遮罩、关闭、焦点与滚动约束见「设置面板与主题」），MUST NOT 以行内或文档流内展开的方式出现、MUST NOT 撑开左栏。面板是唯一能覆盖全部请求体字段的入口（`provider` / `model` / `base_url` / `api_key_env` / `proxy` / `fixture` / `workspace` / `sandbox` / `approval` / `max_steps` / `window` / `reserve` / `append_system_prompt`），其目标工作区初始值 SHALL 是当前选中工作区（无选中时为「未分组」），字段按「工作区默认值 → 全局默认 `Settings`」的顺序预填，覆盖值 MUST NOT 写回工作区默认值。面板在没有任何工作区时 SHALL 在浮窗内联「先建分组」区块（含绝对路径与预设），MUST NOT 在未确定目标目录的情况下发出创建请求。空字段 SHALL 视为交给宿主默认。权限预设 SHALL 映射双轴：标准 = `workspace-write` + `ask`、只读 = `read-only` + `ask`、完全访问 = `danger-full-access` + `auto`；`health.capabilities` 未允许的档位 SHALL 禁用并写明原因，MUST NOT 仅靠 400 事后报错；工作区默认值里存了未获允许的档位时，新建 SHALL 回落「标准」，并在工作区组头显示回落角标（`title` 给原因）且面板顶部显示原因。
-
-`new-workspace-open` SHALL 在同一个居中浮窗里打开新建分组表单（`data-testid="new-workspace-panel"`）：字段仍是 `path` / `title` / `preset` / `profile`，MUST NOT 增加目录选择器或其它字段；`path` 必须是绝对路径，提交后按「同路径复用 + 按键合并」写回 `shell:workspaces:1`（见「工作区与工作区默认值」），MUST NOT 发出 `POST /api/sessions`。三个浮窗面（设置、新建会话自定义、新建分组）SHALL 共用同一套浮窗外壳与关闭/焦点语义。
+`new-workspace-open` SHALL 在同一个居中浮窗里打开新建分组表单（`data-testid="new-workspace-panel"`）：字段仍是 `path` / `title` / `preset` / `profile`，MUST NOT 增加目录选择器或其它字段；`path` 必须是绝对路径，提交后按「同路径复用 + 按键合并」写回 `shell:workspaces:1`（见「工作区与工作区默认值」），MUST NOT 发出 `POST /api/sessions`。两个浮窗面（设置、新建分组）SHALL 共用同一套浮窗外壳与关闭/焦点语义。
 
 每个会话行 SHALL 是单行 28px（最小高度 28px、`padding: 0 6px`、圆角 4px、默认底色透明，hover / `focus-within` / 菜单打开时底色 `--surface-hover`）：状态点 + 标题（单行 `truncate`）+ trailing 槽位（相对时间 `text-xs --fg-muted tabular-nums`，`data-testid="session-time-<id>"`）。会话行 MUST NOT 再渲染 `turns` 计数徽标（`session-turns-*` 锚点移除；轮 / 步计数只在 composer 卡下统计行展示，见「计量、窗口预算与压缩呈现」）。trailing 槽位 SHALL 以同一网格单元叠放时间与图标化的会话项菜单触发器（`IconButton`，`icon="more"`，命中区 ≥ 24px，`aria-label` 与 `title` 均为「<标题>」会话菜单，标题为空时用 `session_id` 前 8 位，`data-testid="session-menu-<id>"`）：静置只显示时间、触发器不可见（`visibility: hidden`）；hover / `focus-within` / 菜单打开时 SHALL 隐藏时间（`visibility: hidden`，占位不塌缩）并在同一槽位显示触发器。MUST NOT 再渲染行内文字「关闭」按钮；菜单触发器所在行容器 SHALL 用 `focus-within` 保证键盘可达。分组菜单与会话项菜单 SHALL 都是**锚定浮层**：根节点 `position: fixed`、`role="menu"`，不参与文档流，MUST NOT 在列表里展开出一块行内容器、MUST NOT 挤压或推移相邻行；打开时触发器 SHALL `aria-expanded="true"` 并保持高亮底，关闭时 `aria-expanded="false"`；关闭方式 SHALL 是 Esc、点击浮层与触发器之外的区域、侧栏滚动、再次点触发器；打开与关闭 MUST NOT 改变左栏的高度、`scrollHeight` 或 `scrollTop`。菜单项 SHALL 是 `role="menuitem"`。菜单 SHALL 含「复制会话 ID」（写剪贴板；成功或失败都关闭菜单，失败静默、MUST NOT 阻塞或弹错）与「关闭会话」；「关闭会话」SHALL 只在 `status !== "ended"` 时出现。关闭会话 SHALL 先二次确认，文案写明「日志仍留在磁盘」。关闭走 `DELETE /api/sessions/{id}`，它只写 `session/end` 并保留句柄与日志：成功后壳 SHALL 刷新列表，该会话仍可见但状态为 `ended`（不得假定它会消失），若为当前会话则选中态回到空态。移除工作区 SHALL 只解除归属，MUST NOT 发送任何 `DELETE`、MUST NOT 删除目录、MUST NOT 影响该工作区下的会话（它们 SHALL 回到「未分组」组）。
 
@@ -61,15 +60,15 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 - **WHEN** 某工作区下已有 7 个会话
 - **THEN** 首屏只显示最近 5 个，点击「显示更多」后显示 7 个；刷新页面后回到 5 个
 
-#### Scenario: 标题行四个图标入口
+#### Scenario: 标题行三个图标入口且没有自定义新建
 
 - **WHEN** 渲染左栏
-- **THEN** 标题行文本是「会话」，右侧恰有四个纯图标按钮，`data-testid` 依次为 `new-session-open`、`new-session-custom`、`new-workspace-open`、`settings-open`，每个按钮的 `aria-label` 与 `title` 都非空、命中区都不小于 24×24；左栏里没有「新建工作区」或「设置」的文字按钮
+- **THEN** 标题行文本是「会话」，右侧恰有三个纯图标按钮，`data-testid` 依次为 `new-session-open`、`new-workspace-open`、`settings-open`，每个按钮的 `aria-label` 与 `title` 都非空、命中区都不小于 24×24；不存在 `new-session-custom`，左栏里没有「新建工作区」或「设置」的文字按钮
 
-#### Scenario: 标题行新会话在未选中工作区时落「未分组」
+#### Scenario: 标题行新会话在未选中工作区时落「未分组」并带默认目录
 
-- **WHEN** 没有任何自建工作区（或点选「未分组」组头取消了选中），用户点击标题行的 `new-session-open`
-- **THEN** 发出 `POST /api/sessions`，请求体不含 `workspace` 键，创建一个「未分组」组会话，不展开任何表单与浮窗
+- **WHEN** 没有任何自建工作区（或点选「未分组」组头取消了选中），`settings.defaults.workspace` 为 `/w/default`，用户点击标题行的 `new-session-open`
+- **THEN** 只发出一次 `POST /api/sessions`，请求体的 `workspace` 是 `/w/default`，不展开任何表单与浮窗；`settings.defaults.workspace` 未配时请求体不含 `workspace` 键
 
 #### Scenario: 标题行新会话落到最后一次选中的工作区且刷新后保留
 
@@ -86,16 +85,6 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 - **WHEN** 分组菜单打开时滚动左栏
 - **THEN** 菜单关闭且触发器 `aria-expanded` 变回 `false`；该次滚动不选中任何会话、不发请求
 
-#### Scenario: 缺省字段交给宿主
-
-- **WHEN** 自定义面板只填 `provider: "mock"` 与 `fixture`，其余留空后创建
-- **THEN** 壳发出的请求体不含空字段，`POST /api/sessions` 返回 `201` 后进入该会话
-
-#### Scenario: 自定义新建在浮窗里
-
-- **WHEN** 点击 `new-session-custom`
-- **THEN** `new-session-panel` 的最近 `role="dialog"` 祖先存在且 `aria-modal="true"`、遮罩可见；左栏 `scrollHeight` 与点击前相同；关闭浮窗后焦点回到 `new-session-custom`
-
 #### Scenario: 新建分组表单在浮窗里
 
 - **WHEN** 点击 `new-workspace-open`，在浮窗里填 `path=/w/a`、`title=甲`、`preset=standard` 后提交
@@ -104,11 +93,11 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 #### Scenario: 能力未允许时预设禁用
 
 - **WHEN** `health.capabilities.allow_danger_full_access` 为 `false`
-- **THEN**「完全访问」预设不可选，并显示需要宿主启动 flag 的原因
+- **THEN** 会话内权限菜单里的「完全访问」不可选，并显示服务端未开放该权限的原因
 
 #### Scenario: 工作区默认预设不可用时回落
 
-- **WHEN** 某工作区默认 `preset` 为「完全访问」，而宿主 capabilities 未双开，用户点击该工作区组头「＋」
+- **WHEN** 某工作区默认 `preset` 为「完全访问」，而宿主 capabilities 未双开，用户选中该工作区后点 `new-session-open`
 - **THEN** 请求体是 `sandbox=workspace-write` + `approval=ask`，该工作区组头出现回落角标且 `title` 说明原因
 
 #### Scenario: 待决审批压过运行中
@@ -170,7 +159,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 
 中栏画布顶部、视图 tab 之上 SHALL 常驻当前会话的会话头，取代既有「会话 <title>」那一行；标题元素 SHALL 继续带 `data-testid="canvas-current"`；`status === "ended"` 时 MUST NOT 渲染 `readonly-badge`「只读回放」徽标（顶层已结束会话打开即自动恢复，子代理只读查看也不显示该徽标）。`currentSessionId === null` 时 MUST NOT 渲染会话头（空态仍只由 `canvas-empty` 表达）。会话头数据只来自 `projection.records`（MUST NOT 用按回放游标裁剪的记录）与 `GET /api/sessions` 条目，MUST NOT 因渲染会话头发起任何网络请求。
 
-会话头 SHALL 显示：标题（会话条目 `title` → `session_id` 前 8 位 → 「会话」）、`session_id` 短形（前 8 位，等宽，`title` 给完整 id）、工作区（`session/start.payload.workspace` → 会话条目 `workspace` → 「宿主默认目录」）、模型组合（最后一条带 `provider` 的 `model/request` 的 `provider` / `model` → `session/start.payload` 的 `provider` / `model`；`model` 非空显示 `provider/model`，为空时只显示 `provider`）、权限（**最后一条带 `approval` 的 `turn/start`** 的 `sandbox` / `approval` → `session/start.payload` 的同名字段；审批显示 `ask`→「询问」/`auto`→「自动」，沙箱三值照原文）、状态徽标（与左栏同一 `SessionBadge` 分类，传同一 `decidedApprovals` 乐观集合）。字段缺失 SHALL 渲染 `—`（工作区缺失渲染「宿主默认目录」），MUST NOT 用默认值、当前设置或其它会话的值补齐。**同上来源**的 `sandbox === "danger-full-access"` 时 SHALL 另渲染常驻红色「完全访问」徽标（与状态徽标分离，`data-testid="session-header-danger"`）；权限切回非危险档后该徽标 SHALL 消失。每个字段的 `title` SHALL 给出原始值或全文（标题、路径、`approval=` / `sandbox=` 原文），保证界面可追溯到日志。子代理只读查看与恢复失败的已结束会话 SHALL 同样按历史投影里最后一条带选择的 `model/request`、最后一条带 `approval` 的 `turn/start` → `session/start` 渲染；这些记录不在已加载窗口内时按缺失处理。切换会话时头部 SHALL 随会话重算，MUST NOT 重建画布与 composer 的 DOM 身份。
+会话头 SHALL 显示：标题（会话条目 `title` → `session_id` 前 8 位 → 「会话」）、`session_id` 短形（前 8 位，等宽，`title` 给完整 id）、工作区（`session/start.payload.workspace` → 会话条目 `workspace` → 「默认目录」）、模型组合（最后一条带 `provider` 的 `model/request` 的 `provider` / `model` → `session/start.payload` 的 `provider` / `model`；`model` 非空显示 `provider/model`，为空时只显示 `provider`）、权限（**最后一条带 `approval` 的 `turn/start`** 的 `sandbox` / `approval` → `session/start.payload` 的同名字段；审批显示 `ask`→「询问」/`auto`→「自动」，沙箱三值照原文）、状态徽标（与左栏同一 `SessionBadge` 分类，传同一 `decidedApprovals` 乐观集合）。字段缺失 SHALL 渲染 `—`（工作区缺失渲染「默认目录」），MUST NOT 用默认值、当前设置或其它会话的值补齐。**同上来源**的 `sandbox === "danger-full-access"` 时 SHALL 另渲染常驻红色「完全访问」徽标（与状态徽标分离，`data-testid="session-header-danger"`）；权限切回非危险档后该徽标 SHALL 消失。每个字段的 `title` SHALL 给出原始值或全文（标题、路径、`approval=` / `sandbox=` 原文），保证界面可追溯到日志。子代理只读查看与恢复失败的已结束会话 SHALL 同样按历史投影里最后一条带选择的 `model/request`、最后一条带 `approval` 的 `turn/start` → `session/start` 渲染；这些记录不在已加载窗口内时按缺失处理。切换会话时头部 SHALL 随会话重算，MUST NOT 重建画布与 composer 的 DOM 身份。
 
 #### Scenario: 会话头显示会话事实
 
@@ -190,7 +179,7 @@ TBD - created by archiving change shell-s0-skeleton. Update Purpose after archiv
 #### Scenario: 缺字段不猜
 
 - **WHEN** 会话日志的已加载窗口里没有 `session/start`，只有消息与工具事件
-- **THEN** 头部仍显示会话条目里的标题与状态，工作区按条目 `workspace` 或「宿主默认目录」，模型/审批/沙箱显示 `—`，不发起补拉请求
+- **THEN** 头部仍显示会话条目里的标题与状态，工作区按条目 `workspace` 或「默认目录」，模型/审批/沙箱显示 `—`，不发起补拉请求
 
 #### Scenario: 状态徽标与侧栏同源
 
@@ -379,7 +368,7 @@ Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions
 
 ### Requirement: 投影可追溯与安全渲染
 
-壳的所有可见对话内容 SHALL 只由 durable 事件经纯函数 reducer 派生；MUST NOT 由组件私下 fetch 补状态或维护第二真源。assistant 正文与用户消息 SHALL 按「正文 Markdown 子集与流式渲染」渲染；其余事件 payload——过程行摘要与展开体、工具参数与结果、事件视图 JSON、命令结果、错误行与围栏文本、attempt 文本——SHALL 按纯文本渲染。**上述清单之外的任何 payload SHALL 默认按纯文本渲染**（白名单之外没有 Markdown）。任何路径 MUST NOT 使用 `dangerouslySetInnerHTML` / `innerHTML`：Markdown 解析结果 SHALL 是纯数据节点树，由组件映射为 React 节点。Markdown 源里的原始 HTML MUST 作为字面文本显示，MUST NOT 进入 DOM 解析、MUST NOT 成为可执行内容。令牌 MUST NOT 出现在任何渲染文本、错误正文或控制台输出里。
+壳的所有可见对话内容 SHALL 只由 durable 事件经纯函数 reducer 派生；MUST NOT 由组件私下 fetch 补状态或维护第二真源。assistant 正文与用户消息 SHALL 按「正文 Markdown 子集」渲染；其余事件 payload——过程行摘要与展开体、工具参数与结果、事件视图 JSON、命令结果、错误行与围栏文本、attempt 文本——SHALL 按纯文本渲染。**上述清单之外的任何 payload SHALL 默认按纯文本渲染**（白名单之外没有 Markdown）。任何路径 MUST NOT 使用 `dangerouslySetInnerHTML` / `innerHTML`：Markdown 解析结果 SHALL 是纯数据节点树，由组件映射为 React 节点。Markdown 源里的原始 HTML MUST 作为字面文本显示，MUST NOT 进入 DOM 解析、MUST NOT 成为可执行内容。令牌 MUST NOT 出现在任何渲染文本、错误正文或控制台输出里。
 
 #### Scenario: 无第二真源
 
@@ -755,7 +744,7 @@ Composer SHALL 在会话 `running` 时显示停止按钮，点击走 `POST /api/
 
 ### Requirement: `@` 路径提示
 
-composer 在光标前的 token 以 `@` 开头时 SHALL 弹出说明浮层：「输入工作区内相对路径，模型会用 read 读取」。提示 SHALL 只做说明与高亮，MUST NOT 发起文件列举请求、MUST NOT 插入补全项；继续输入或按 Escape SHALL 关闭浮层且不清空草稿。
+composer 在光标前的 token 以 `@` 开头时 SHALL 弹出说明浮层：「输入工作区内相对路径，模型会读取该文件」。提示 SHALL 只做说明与高亮，MUST NOT 发起文件列举请求、MUST NOT 插入补全项；继续输入或按 Escape SHALL 关闭浮层且不清空草稿。
 
 #### Scenario: 输入 @ 只提示
 
@@ -1000,7 +989,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 设置面板与主题
 
-壳 SHALL 在左栏标题行的「设置」图标按钮（`data-testid="settings-open"`，`gear`）提供设置入口，打开**居中浮窗**（`data-testid="settings-dialog"`：`role="dialog"` + `aria-modal="true"` + `aria-labelledby="settings-title"`）：浮窗语义（`role` / `aria-modal` / `aria-labelledby`）、覆盖整个视口的遮罩、Esc、点击遮罩、右上角唯一的关闭图标按钮（`data-testid="dialog-close"`，`aria-label` 与 `title` 为「关闭」）、焦点陷阱、打开入焦与关闭回焦 SHALL 全部由统一的 `Dialog` 外壳拥有；壳内四个使用 `Dialog` 的浮窗（设置、自定义新建、新建分组、完全访问风险确认）SHALL 共用同一套 `Dialog` 外壳与语义。内容面（含 `data-testid="settings-panel"`）MUST NOT 再挂 `role="dialog"` / `aria-modal` / `aria-labelledby`、MUST NOT 自带关闭图标按钮（表单动作按钮「取消」「确认」不算关闭控件、保留既有行为）、MUST NOT 再套第二层外框 / 底色 / 外内距（根节点四边 padding 为 0）。打开时焦点 SHALL 落在 `dialog-close`，关闭后 SHALL 还给 `settings-open`；Tab SHALL 在浮窗内首尾回绕，MUST NOT 跑出到侧栏或画布；内容超出时 SHALL 在浮窗内部滚动。打开与关闭 MUST NOT 改变左栏的高度、`scrollHeight` 或 `scrollTop`。浮窗至少包含四组：模型组合档案（`provider` / `model` / `base_url` / `api_key_env` / `proxy` / `window` / `reserve` 的具名组合，其中 `window` 是该模型的最大上下文、`reserve` 是保留预算）、新建默认值（审批预设、`max_steps`、`window`、`reserve`、workspace）、对话显示（主题）、宿主状态（`GET /health` 的 `protocol` / `features` / `capabilities`）。档案与默认值 SHALL 只存客户端 localStorage，且必须经 `runtime/prefs.ts`，`stores` MUST NOT 直接访问 localStorage。设置面板 MUST NOT 出现任何密钥值输入控件；`api_key_env` 只允许变量名。档案里的 `window` / `reserve` 坏值（非正整数、`window <= reserve`）SHALL 在读取时丢弃该键、保留档案其余字段，MUST NOT 阻塞加载。设置 MUST NOT 修改 host 启动参数；新建任务面板 SHALL 用选中档案与默认值预填，且允许逐次覆盖。宿主状态 SHALL 如实显示 `capabilities`；缺失字段显示 `—`，`approval_timeout_seconds == 0` 显示「无限」。「流式回到底部」偏好不在本 change（deferred）。
+壳 SHALL 在左栏标题行的「设置」图标按钮（`data-testid="settings-open"`，`gear`）提供设置入口，打开**居中浮窗**（`data-testid="settings-dialog"`：`role="dialog"` + `aria-modal="true"` + `aria-labelledby="settings-title"`）：浮窗语义（`role` / `aria-modal` / `aria-labelledby`）、覆盖整个视口且半透明黑底 + 背景模糊（computed `backdrop-filter` 不为 `none`）的遮罩、Esc、点击遮罩、右上角唯一的关闭图标按钮（`data-testid="dialog-close"`，`aria-label` 与 `title` 为「关闭」）、焦点陷阱、打开入焦与关闭回焦 SHALL 全部由统一的 `Dialog` 外壳拥有；壳内使用 `Dialog` 的浮窗（设置、启动引导、新建分组、完全访问风险确认）SHALL 共用同一套 `Dialog` 外壳与语义。内容面（含 `data-testid="settings-panel"`）MUST NOT 再挂 `role="dialog"` / `aria-modal` / `aria-labelledby`、MUST NOT 自带关闭图标按钮（表单动作按钮「取消」「确认」不算关闭控件、保留既有行为）、MUST NOT 再套第二层外框 / 底色 / 外内距（根节点四边 padding 为 0）。打开时焦点 SHALL 落在 `dialog-close`，关闭后 SHALL 还给 `settings-open`；Tab SHALL 在浮窗内首尾回绕，MUST NOT 跑出到侧栏或画布；内容超出时 SHALL 在浮窗内部滚动。打开与关闭 MUST NOT 改变左栏的高度、`scrollHeight` 或 `scrollTop`。浮窗 SHALL 只保留**长期配置**四组：模型服务（宿主侧 provider 列表：每条显示名称、端点与模型与「已保存 token / 未保存 token」，可编辑、删除、设为默认、新增；编辑与新增复用启动引导的两模式表单；token 不回显，编辑时留空即沿用宿主旧值）、新会话默认值（审批预设、workspace；workspace 留空表示宿主按会话自动生成）、对话显示（主题）、通知。设置 MUST NOT 出现某次会话的运行态信息（会话 id / 状态 / `max_sessions` / `queue_depth` / `approval_timeout_seconds` / `features` 等宿主状态），也 MUST NOT 出现环境变量名或任何以密钥值为初值的输入；`api_key_env` 只作为宿主侧兼容字段保留，MUST NOT 在启动引导与设置 UI 里暴露。默认 provider 与应用偏好 SHALL 只存客户端 localStorage，且必须经 `runtime/prefs.ts`，`stores` MUST NOT 直接访问 localStorage；provider 的端点与 token 只存宿主。旧 `settings.profiles` 档案只作为兼容输入保留（会话内模型下拉与 `api_key_env` 口径），读取时 `window` / `reserve` 坏值 SHALL 丢弃该键、保留其余字段，MUST NOT 阻塞加载。设置 MUST NOT 修改 host 启动参数；新建会话 SHALL 引用 `settings.default_provider_id`（没有时回落到旧档案），允许在工作区默认值里逐项覆盖。
 
 主题 SHALL 支持 `system` / `light` / `dark`，默认 `system`；`system` SHALL 通过 `prefers-color-scheme` 解析并在系统变化时实时响应；解析结果 SHALL 施加到根元素（`data-theme` 与 `color-scheme`），且 SHALL 持久化。坏值或缺键 SHALL 回落默认。主题切换 MUST NOT 写会话日志、MUST NOT 发请求。
 
@@ -1015,8 +1004,8 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 #### Scenario: 单层 dialog 与唯一关闭控件
 
-- **WHEN** 分别打开设置、自定义新建、新建分组与完全访问风险确认四个浮窗
-- **THEN** 每个浮窗中 `role="dialog"` 节点只有一个且是 `Dialog` 卡片（`settings-dialog` / `new-session-dialog` / `new-workspace-dialog` / `permission-confirm`），内容面（`settings-panel` / `new-session-panel` / `new-workspace-panel`）MUST NOT 带 `role="dialog"` 或 `aria-modal`；关闭图标控件只有 `dialog-close` 一个，不存在 `settings-close` 文字按钮（表单动作「取消」「确认」不算关闭控件）
+- **WHEN** 分别打开设置、启动引导、新建分组与完全访问风险确认四个浮窗
+- **THEN** 每个浮窗中 `role="dialog"` 节点只有一个且是 `Dialog` 卡片（`settings-dialog` / `start-dialog` / `new-workspace-dialog` / `permission-confirm`），内容面（`settings-panel` / `start-panel` / `new-workspace-panel`）MUST NOT 带 `role="dialog"` 或 `aria-modal`；关闭图标控件只有 `dialog-close` 一个，不存在 `settings-close` 文字按钮（表单动作「取消」「确认」不算关闭控件）
 
 #### Scenario: 遮罩与关闭图标都能关且不发请求
 
@@ -1028,20 +1017,15 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 - **WHEN** 设置浮窗打开时连续按 Tab
 - **THEN** 焦点在浮窗内首尾回绕，不落到侧栏按钮或画布输入框
 
-#### Scenario: 无密钥值控件
+#### Scenario: token 不回显
 
-- **WHEN** 打开设置面板并遍历所有输入控件
-- **THEN** 不存在任何以密钥值为初值或提交目标的输入；`api_key_env` 只接收变量名
+- **WHEN** 打开设置面板，或点某条 provider 的「编辑」
+- **THEN** 收起态没有任何密码输入；编辑态的 token 输入为空且占位文案说明「已保存密钥，留空则继续使用」；`GET /api/providers` 只回 `has_token`，localStorage 与页面正文里都没有 token 值
 
-#### Scenario: 档案带最大上下文
+#### Scenario: 单入口新建请求体引用默认 provider
 
-- **WHEN** 在设置里保存一条档案，`window` 填 `128000`、`reserve` 填 `4096`，随后新建或切换会话
-- **THEN** 新建请求体与 `POST .../model` 请求体都带这两个值；刷新后档案仍保留它们
-
-#### Scenario: 档案预填新建面板
-
-- **WHEN** 在设置中保存档案「验证端点 qwen」并新建任务
-- **THEN** 新建面板的 provider/model/base_url/api_key_env/proxy 预填该档案值
+- **WHEN** 设置里的默认 provider 是宿主侧的一条记录，且没有选中工作区
+- **THEN** 点 `new-session-open` 发出的请求体带该记录的 `provider_id`，MUST NOT 带 `provider` / `model` / `base_url` / `api_key_env` 原始字段，不弹任何表单
 
 #### Scenario: 跟随系统
 
@@ -1058,10 +1042,63 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 - **WHEN** 打开设置面板的「对话显示」组
 - **THEN** 只有主题选项，没有「对话流节点自动折叠」开关；localStorage 里不存在该偏好键
 
-#### Scenario: 宿主状态只读
+#### Scenario: 设置不含会话运行态
 
-- **WHEN** 打开设置面板查看宿主状态
-- **THEN** 数值来自 `GET /health`；缺失字段显示 `—`；`approval_timeout_seconds` 为 0 时显示「无限」；面板内没有修改 host 参数的控件
+- **WHEN** 打开设置面板并遍历内容
+- **THEN** 没有会话 id / 状态、`max_sessions`、`queue_depth`、`approval_timeout_seconds`、`features` 等宿主或会话运行态信息；只有模型服务、新会话默认值、对话显示与通知四组长期配置
+
+### Requirement: 首次启动的 provider 引导
+
+壳 SHALL 在**首次启动**且宿主 `GET /api/providers` 为空、localStorage 也没有旧的 `api_key_env` 档案时先渲染 `start-dialog`（`role="dialog"` + `aria-modal="true"` + `aria-labelledby="start-title"`）：没有访问令牌时 SHALL 在 `app-start` 的静态应用骨架上显示引导，MUST NOT 先显示 `token-modal`，也 MUST NOT 让两个浮窗同时出现；此时宿主访问令牌 SHALL 在同一张卡片内补（`provider-host-token`），MUST NOT 叠第二个窗口。只有引导关闭后仍无令牌时才 SHALL 显示 `token-modal`。有令牌且列表加载完成、没有任何会话时，SHALL 在 `app-ready` 之上渲染同一引导。静态骨架 SHALL 按真实三栏（侧栏 / 画布 / 右栏）铺满视口，侧栏标题行高度与真壳相同，MUST NOT 因骨架宽度或行高与真壳不同而在引导关闭时跳变。背景 SHALL 沿用既有 `Dialog` 的压暗 + 背景模糊遮罩，MUST NOT 把首屏做成白底整页表单。
+
+引导 SHALL 提供两套**互斥**模式（`provider-mode-preset` / `provider-mode-custom`）：**预设**只收 token（`provider-token`）与预设（`provider-preset`：DeepSeek / OpenAI / OpenRouter），`base_url` 写死为官方地址，界面 MUST NOT 提供可编辑的 base_url / model / 环境变量名（`provider-endpoint` 只展示端点）；**自定义**收 `base_url` / `model` / `token`（本地端点可空）/ `proxy`。切换模式 SHALL 清空另一侧已填的值；切换预设 SHALL 清空已填 token（端点跟着换，旧 token 不得留下）。token SHALL 以 `type="password"` 只提交给宿主，MUST NOT 写 localStorage、MUST NOT 回显、MUST NOT 进日志或 URL。折叠的「高级」（`provider-advanced-toggle`）SHALL 用内联 SVG chevron（16px、`stroke-width` 1.5、`aria-expanded` 同步、展开时 100ms 旋转 90°），只放 `proxy`。MUST NOT 出现 `session_id` 输入。关闭图标 SHALL 是 24×24、radius 8 的纯图标按钮，hover 有底色、键盘 focus 有 2px 描边。
+
+提交 SHALL 先 `POST /api/providers` 保存 provider：预设模式缺 token、自定义模式缺 `base_url` / `model` 时 MUST NOT 提交，并在 `provider-error` 说明。保存失败 SHALL 在 `provider-error` 显示宿主错误信封里的 `detail`（去掉 `CODE:` 前缀），MUST NOT 只写「保存失败」或把错误码原样丢给用户。保存成功后 SHALL 用返回的 `id` 调 `POST /api/providers/{id}/models`：成功时在 `provider-models` 列出端点返回的模型（`provider-models-source` 说明来源 `remote`），失败 SHALL 回落静态列表并把原因写进 `provider-models-detail`，MUST NOT 阻断保存。人选完模型后 SHALL 调 `POST /api/providers/{id}/default` 设为默认、把 `provider_id` 写进 `settings.default_provider_id` 并关闭引导；此后启动 MUST NOT 再显示引导，设置面板可继续修改。点「稍后」或关闭图标 SHALL 仅关闭本次引导，MUST NOT 写设置；关闭后的空壳 SHALL 保留轻量的「配置模型服务」入口（`configure-provider`），点击复用同一张引导。宿主有 provider 记录而壳 localStorage 没有 `default_provider_id` 时，壳 SHALL 在 `loadProviders` 吸收宿主的默认 id；没有可用 provider 导致创建被宿主以 `--provider mock 需要 --fixture` 拒绝时，`create-error` SHALL 显示可读的配置引导，MUST NOT 原样显示该技术错误。
+
+#### Scenario: 首次启动显示引导
+
+- **WHEN** 首次打开壳、宿主没有任何 provider、localStorage 也没有旧档案
+- **THEN** `start-dialog` 可见，默认预设是 DeepSeek 且只收 token；没有 session id 输入、没有 `api_key_env` 输入
+
+#### Scenario: 无令牌时引导先于令牌窗
+
+- **WHEN** 首次打开壳、localStorage 没有令牌且宿主没有 provider
+- **THEN** `app-start` 上只有 `start-dialog` 可见，`token-modal` 数量为 0；引导里补完宿主令牌后仍在同一张卡片里继续拉模型、选默认模型，两个浮窗不同时存在
+
+#### Scenario: 预设只填 token
+
+- **WHEN** 选 DeepSeek、填 token 并提交
+- **THEN** 请求体只有 `mode` / `preset` / `token`（外加可选的 `proxy`），端点取官方地址；模型列表页出现后选一条，`settings.default_provider_id` 指向该 provider，刷新后不再出现引导
+
+#### Scenario: 自定义与预设互斥
+
+- **WHEN** 在预设模式填了 token 后切到自定义，再切回预设
+- **THEN** 切过去时 token 清空、出现 `base_url` / `model` 输入；切回来时 `base_url` / `model` 清空，只剩预设与 token
+
+#### Scenario: 预设之间切换清空 token
+
+- **WHEN** 预设选 DeepSeek 并填了 token，再切到 OpenRouter
+- **THEN** token 输入为空，`provider-endpoint` 变成 `将连接到 https://openrouter.ai/api/v1`
+
+#### Scenario: 引导关闭后的空壳仍有配置入口
+
+- **WHEN** 点「稍后」关掉首次引导，且壳里仍没有默认 provider
+- **THEN** 画布空态出现 `configure-provider`；点它重新出现同一张 `start-dialog`；点 `+` 的失败文案是可读的「还没有配置模型服务…」，不含 `--provider mock 需要 --fixture`
+
+#### Scenario: 模型列表拉不到不阻断保存
+
+- **WHEN** provider 的 `/models` 拉取失败
+- **THEN** `provider-models` 仍出现，`provider-models-source` 说明暂未获取到列表、已列出常用模型、`provider-models-detail` 说明原因；人选一条仍可保存
+
+#### Scenario: token 不回显也不落壳
+
+- **WHEN** 完成一次引导保存后查看页面与存储
+- **THEN** `GET /api/providers` 只有 `has_token`，localStorage 与页面正文里都没有 token 值；宿主的 0600 文件里有
+
+#### Scenario: 自定义缺项时拒绝
+
+- **WHEN** 切到自定义、`base_url` 或 `model` 为空就提交
+- **THEN** 引导不关闭，`provider-error` 说明缺项，宿主里没有新增 provider
 
 ### Requirement: 历史会话续聊（resume）
 
@@ -1452,30 +1489,32 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 - **WHEN** 以两套主题分别解析 `--fg-muted` / `--fg-secondary` 与 `--surface`
 - **THEN** 两个端点对画布底的对比度均 ≥ 4.5:1
 
-### Requirement: 正文 Markdown 子集与流式渲染
+### Requirement: 正文 Markdown 子集
 
 壳 SHALL 只对 assistant 正文与用户消息启用 Markdown，且 SHALL 支持以下子集：段落与硬换行、ATX 标题（`#` 到 `####`，视觉最多两级字号）、有序与无序列表（解析器输出扁平列表，不产生嵌套）、粗体/斜体/删除线、行内代码、围栏代码块、引用块、水平线、表格、链接。壳 MUST NOT 支持原始 HTML、数学公式、脚注与任务列表勾选交互。标题 MUST 保留语义层级（`h1`–`h4`），字号 SHALL 降级为最多两级。
-
-链接 SHALL 沿用「正文内链」Requirement 的识别与打开语义（既有白名单已含 `vbscript:` 与 `blob:`）；裸路径 MUST NOT 自动变成链接。
-
-流式到达的正文 SHALL 可渲染未闭合围栏：未闭合时 SHALL 按已开代码块显示（含头部），其后收到闭合围栏时 MUST 复用同一代码块实例，MUST NOT 重挂载、MUST NOT 改变画布 `scrollTop`。增量到达 SHALL 重新解析整段文本，MUST NOT 引入客户端定时合并。解析抛错时整条消息 SHALL 回落为保留原文的纯文本显示，MUST NOT 吞内容或显示半截。
-
-正文排版节奏 SHALL 按 DSH 一手值：段落 `margin: 16px 0`；h1–h3 `margin: 32px 0 16px`，h4 `margin: 16px 0`；标题字号仍最多两级（h1/h2 同字号、h3/h4 同字号，两组字号不同）；`ul`/`ol` `margin: 16px 0`、`padding-left: 18px`、相邻 `li` 之间 `margin-top: 6px`；引用块 `border-left: 2px solid --line`、`padding-left: 14px`、`margin: 16px 0 0`；`hr` 高 `0.5px`、`margin: 32px 0`、无边框、底色 `--line`；行内代码 `border: 0.5px solid --line`、`padding: 0 5px`、`border-radius: 4px`；链接默认 `text-decoration: none`，hover 与 `focus-visible` 时 `text-decoration-line: underline`、`text-decoration-style: dotted`、`text-underline-offset: 3px`。表格样式不变。
 
 #### Scenario: 子集渲染
 
 - **WHEN** 一条 assistant 消息含 `## 标题`、`- 项目`、`**粗体**`、`` `inline` `` 与一个 ```ts 围栏
 - **THEN** 画布出现 `h2`、`li`、`strong`、`code`（行内）与一个带 `ts` 语言标签的代码块，且不出现字面的 `##`、`**` 或反引号
 
-#### Scenario: 未闭合围栏稳定
+### Requirement: 正文链接的识别与打开
 
-- **WHEN** 流式中先收到一个未闭合的 ``` 围栏，随后同一 `step_id` 的 chunk 把它闭合
-- **THEN** 两态下都是代码块；闭合前后画布 `scrollTop` 不变，已完成的段落与标题节点不被重挂载
+链接 SHALL 沿用「正文内链」Requirement 的识别与打开语义（既有白名单已含 `vbscript:` 与 `blob:`）；裸路径 MUST NOT 自动变成链接。
 
 #### Scenario: 危险链接不建锚点
 
 - **WHEN** 正文含 `[x](javascript:alert(1))` 与 `[y](data:text/html,hi)`
 - **THEN** 两处都按原文显示，画布内没有对应 `a` 元素
+
+### Requirement: 流式正文的增量渲染
+
+流式到达的正文 SHALL 可渲染未闭合围栏：未闭合时 SHALL 按已开代码块显示（含头部），其后收到闭合围栏时 MUST 复用同一代码块实例，MUST NOT 重挂载、MUST NOT 改变画布 `scrollTop`。增量到达 SHALL 重新解析整段文本，MUST NOT 引入客户端定时合并。解析抛错时整条消息 SHALL 回落为保留原文的纯文本显示，MUST NOT 吞内容或显示半截。
+
+#### Scenario: 未闭合围栏稳定
+
+- **WHEN** 流式中先收到一个未闭合的 ``` 围栏，随后同一 `step_id` 的 chunk 把它闭合
+- **THEN** 两态下都是代码块；闭合前后画布 `scrollTop` 不变，已完成的段落与标题节点不被重挂载
 
 #### Scenario: 解析失败回落原文
 
@@ -1487,10 +1526,18 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 - **WHEN** 同一段含列表与代码块的文本分别经 snapshot 基线、durable 回放、刷新后呈现
 - **THEN** 三种路径的 DOM 结构（块数与标签序列）一致
 
+### Requirement: 正文排版节奏的块级子句
+
+正文的块级排版 SHALL 按 DSH 一手值：段落 SHALL `margin: 16px 0`；h1–h3 SHALL `margin: 32px 0 16px`，h4 SHALL `margin: 16px 0`；标题字号 SHALL 仍最多两级（h1/h2 同字号、h3/h4 同字号，两组字号不同）；`ul`/`ol` SHALL `margin: 16px 0`、`padding-left: 18px`，相邻 `li` 之间 SHALL `margin-top: 6px`；引用块 SHALL `border-left: 2px solid --line`、`padding-left: 14px`、`margin: 16px 0 0`；`hr` SHALL 高 `0.5px`、`margin: 32px 0`、无边框、底色 `--line`。表格样式 MUST 不变。
+
 #### Scenario: 正文排版节奏
 
 - **WHEN** 渲染含段落、h2、h3、h4、无序列表、引用、`hr` 与行内代码的正文并读取计算样式
 - **THEN** 段落 `margin-top` / `margin-bottom` 为 16px；h2 与 h3 的 `margin-top` 32px、`margin-bottom` 16px；h4 上下各 16px；`ul` 上下 16px、`padding-left` 18px、相邻 `li` 的 `margin-top` 6px；`blockquote` `border-left-width` 2px、`padding-left` 14px、`margin-top` 16px；`hr` `height` 0.5px、上下 32px、无边框；行内 `code` `border-width` 0.5px、左右内距 5px、圆角 4px；h1/h2 与 h3/h4 仍只两组字号
+
+### Requirement: 正文排版节奏的行内与链接子句
+
+行内代码 SHALL `border: 0.5px solid --line`、`padding: 0 5px`、`border-radius: 4px`。链接默认 SHALL `text-decoration: none`，hover 与 `focus-visible` 时 SHALL `text-decoration-line: underline`、`text-decoration-style: dotted`、`text-underline-offset: 3px`。
 
 #### Scenario: 链接默认无下划线悬停与焦点出点线
 
@@ -1563,7 +1610,7 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 新建会话的字段解析 SHALL 是两级 + 宿主兜底：**工作区 `defaults` → 全局默认 `Settings`（`profiles[]` 与 `defaults`，持久化键 `shell:settings:1`）→ 宿主默认**，逐键取第一个有值者；`window` / `reserve` 在全局默认之前插入**选中 profile 的同名字段**（工作区 `defaults` → 选中 profile → `settings.defaults` → 宿主默认）。MUST NOT 把「工作区里没写」当作「清空」，工作区删键 SHALL 回落到全局默认。全局默认 SHALL 只是配置层，MUST NOT 在侧栏占工作区位置、MUST NOT 被当作可选中工作区或拥有「＋」。
 
-选中态 SHALL 持久化：`lastSelectedWorkspaceId` 与工作区清单存在同一份 `WorkspaceState` 里，任一时刻的选中变化（点选组头、点工作区组头「＋」、菜单「设为默认工作区」）SHALL 写回该字段；取消选中（点「未分组」组头）SHALL 删除该键。刷新后 SHALL 回到 `lastSelectedWorkspaceId`；没有该键、或它指向已不存在的工作区时，刷新后 SHALL 是没有选中工作区（顶部「新会话」落「未分组」）。
+选中态 SHALL 持久化：`lastSelectedWorkspaceId` 与工作区清单存在同一份 `WorkspaceState` 里，任一时刻的选中变化（点选组头、菜单「设为默认工作区」）SHALL 写回该字段；取消选中（点「未分组」组头）SHALL 删除该键。刷新后 SHALL 回到 `lastSelectedWorkspaceId`；没有该键、或它指向已不存在的工作区时，刷新后 SHALL 是没有选中工作区（顶部「新会话」落「未分组」）。
 
 `id` 由 `stores` 生成（`crypto.randomUUID()`）并在调用 `core` 时作为入参注入（`core` 不取时钟、不取随机数）。`upsertWorkspace` 的合并语义 SHALL 是**按键合并**：入参中出现的键覆盖，未出现的键保留原值（建工作区表单只带 `path/title/preset/profile`，MUST NOT 清空已有的 `max_steps` 等字段）。
 
@@ -1616,13 +1663,13 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 
 ### Requirement: 工作区内新建会话
 
-顶部「新会话」与工作区组头「＋」SHALL 直接创建会话：请求体 = 目标工作区 `defaults` 覆盖全局默认后展开的字段（`preset` 展开为 `sandbox` + `approval` 两轴）；目标为工作区时 MUST 带 `workspace = workspace.path`，目标为「未分组」（无选中工作区）时 MUST NOT 出现 `workspace` 键；空值字段 MUST NOT 出现在请求体里。创建成功后壳 SHALL 进入该会话的空态并把焦点交给 composer，MUST NOT 再展开表单。
+`new-session-open` SHALL 直接创建会话：请求体 = 目标工作区 `defaults` 覆盖全局默认后展开的字段（`preset` 展开为 `sandbox` + `approval` 两轴）；目标为工作区时 MUST 带 `workspace = workspace.path`，目标为「未分组」（无选中工作区）时 `settings.defaults.workspace` 已配则带该路径、否则 MUST NOT 出现 `workspace` 键；空值字段 MUST NOT 出现在请求体里。创建成功后壳 SHALL 进入该会话的空态并把焦点交给 composer，MUST NOT 再展开表单。
 
 新建失败时 SHALL 复用既有错误呈现；当错误码为 `INVALID_ARGUMENT`（例如远程形态下宿主固定工作区、请求体换路径被拒）时，SHALL 显示该错误的人话文案并把该工作区（「未分组」按 `"ungrouped"` 键）在本次会话内标记为不可用（仅内存，不写盘、不自动重试）。
 
 #### Scenario: 零输入新建
 
-- **WHEN** 工作区 B 默认 `preset=标准`、`provider=mock`、`fixture=a.json`，用户点击 B 组头的「＋」
+- **WHEN** 工作区 B 默认 `preset=标准`、`provider=mock`、`fixture=a.json`，用户选中 B 组头后点 `new-session-open`
 - **THEN** 发出的请求体恰为 `{sandbox:"workspace-write", approval:"ask", provider:"mock", fixture:"a.json", workspace:<B.path>}`，没有弹出任何表单，进入新会话空态且 composer 获得焦点
 
 #### Scenario: 「未分组」新建不传 workspace
