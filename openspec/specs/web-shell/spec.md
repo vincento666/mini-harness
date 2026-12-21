@@ -1,7 +1,8 @@
 # web-shell Specification
 
 ## Purpose
-TBD - created by archiving change shell-s0-skeleton. Update Purpose after archive.
+Web 外壳的可观察行为：令牌门禁、会话与事件流投影、正文渲染、composer 与围栏接管、设置与主题。壳只读 durable 事件并派生界面。
+
 ## Requirements
 ### Requirement: 令牌门禁与协议 fail-loud
 

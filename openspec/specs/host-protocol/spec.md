@@ -1,7 +1,8 @@
 # host-protocol Specification
 
 ## Purpose
-TBD - created by archiving change host-protocol-freeze. Update Purpose after archive.
+宿主协议 v1 的冻结面：端点与方法、SSE 帧、状态码与错误码、兼容开关，以及什么算加法变化、什么必须加版本。
+
 ## Requirements
 ### Requirement: 宿主协议 v1 冻结的会话与写入端点
 

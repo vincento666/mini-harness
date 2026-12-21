@@ -1,7 +1,8 @@
 # workspace-contract Specification
 
 ## Purpose
-TBD - created by archiving change m14a-workspace-contract. Update Purpose after archive.
+工作区契约的发现、渲染、注入与退休：契约以什么顺序进入上下文与回放，以及刷新、退休的边界与判据各是什么。
+
 ## Requirements
 ### Requirement: 工作区契约的发现、渲染与注入
 

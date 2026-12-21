@@ -1,7 +1,8 @@
 # web-control-plane Specification
 
 ## Purpose
-TBD - created by archiving change web-control-plane-skeleton. Update Purpose after archive.
+浏览器控制面入口：启动校验、用户鉴权与静态豁免、上游请求改写与退出；浏览器面的职责在这里终结，壳只面对控制面。
+
 ## Requirements
 ### Requirement: 控制面入口与启动校验
 

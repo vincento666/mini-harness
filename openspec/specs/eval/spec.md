@@ -1,7 +1,8 @@
 # eval Specification
 
 ## Purpose
-TBD - created by archiving change e1-eval-runner. Update Purpose after archive.
+E1 评测 runner：可复现的任务定义、结构化报告与 mock/真实双模式；跑在四道门禁之外，只做评测不替代验收。
+
 ## Requirements
 ### Requirement: 评测 runner 在门禁之外
 

@@ -1,7 +1,8 @@
 # subagent-delegation Specification
 
 ## Purpose
-TBD - created by archiving change m12-subagent-delegation. Update Purpose after archive.
+子代理委派：spawn 工具、父子日志只通过 tool 结果相连、深度与容量是结果词、子会话不继承 approval 放行。
+
 ## Requirements
 ### Requirement: subagent 是 spawn 工具
 

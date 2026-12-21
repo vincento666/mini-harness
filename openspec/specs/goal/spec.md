@@ -1,7 +1,8 @@
 # goal Specification
 
 ## Purpose
-TBD - created by archiving change m13-goal-rounds. Update Purpose after archive.
+会话级目标：单值快照与 revision、goal 工具的权威与相位、轮次驱动与上限、武装位，让一次人类批准的目标能自动续轮并在该停的地方停。
+
 ## Requirements
 ### Requirement: 目标是会话里的单值状态
 
