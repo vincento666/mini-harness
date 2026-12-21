@@ -1,0 +1,1026 @@
+{
+  "U8": {
+    "construct": "一个 HostState 里 create_session 两次",
+    "first_session": "5c499facced2401c99d5795148c87583",
+    "second_session": "691efb6750284c2e882c481cc9ab6095",
+    "lease_table_is_same_object": true,
+    "table_is_host_table": true
+  },
+  "U1": {
+    "construct": "两个会话共用一张 WriteLeaseTable；holder 对 a.md 的 write 执行段注入 6.5 s",
+    "holder": {
+      "session_id": "uat-u1-holder",
+      "log": "sessions/U1/uat-u1-holder.jsonl",
+      "results": [
+        {
+          "tool_call_id": "h1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: 旧内容",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "h2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（7 个字符）",
+          "elapsed_s": 6.505
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 6.548
+    },
+    "waiter": {
+      "session_id": "uat-u1-waiter",
+      "log": "sessions/U1/uat-u1-waiter.jsonl",
+      "results": [
+        {
+          "tool_call_id": "w1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: 旧内容",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "w2",
+          "tool": "write",
+          "outcome": "DENIED_BY_FENCE",
+          "content": "文件 a.md 正被会话 uat-u1-h 的 write 写入，等待 5 秒后仍未释放；稍后重试或换别的文件。",
+          "elapsed_s": 5.002
+        },
+        {
+          "tool_call_id": "w3",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 b.md（5 个字符）",
+          "elapsed_s": 0.002
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 4,
+        "model/request": 4,
+        "model/response": 4,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 4,
+        "step/start": 4,
+        "tool/call": 3,
+        "tool/result": 3,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 5.059
+    },
+    "file_a": "holder\n",
+    "file_b": "后续调用\n"
+  },
+  "U2a": {
+    "construct": "父子共用一张表（child.parent_session_id=父 id）；只给子的 write 注入 0.3 s",
+    "parent": {
+      "session_id": "uat-u2-parent",
+      "log": "sessions/U2a/uat-u2-parent.jsonl",
+      "results": [
+        {
+          "tool_call_id": "p1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "p2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（7 个字符）",
+          "elapsed_s": 0.001
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.037
+    },
+    "child": {
+      "session_id": "uat-u2-child",
+      "log": "sessions/U2a/uat-u2-child.jsonl",
+      "results": [
+        {
+          "tool_call_id": "c1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "c2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（6 个字符）",
+          "elapsed_s": 0.303
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.339
+    },
+    "file_a": "child\n"
+  },
+  "U2b": {
+    "construct": "父先持 0.3 s（只给父注入），子 0.1 s 后到同一键",
+    "parent": {
+      "session_id": "uat-u2b-parent",
+      "log": "sessions/U2b/uat-u2b-parent.jsonl",
+      "results": [
+        {
+          "tool_call_id": "p1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "p2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（7 个字符）",
+          "elapsed_s": 0.302
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.338
+    },
+    "child": {
+      "session_id": "uat-u2b-child",
+      "log": "sessions/U2b/uat-u2b-child.jsonl",
+      "results": [
+        {
+          "tool_call_id": "c1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.0
+        },
+        {
+          "tool_call_id": "c2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（6 个字符）",
+          "elapsed_s": 0.203
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.249
+    },
+    "file_a": "child\n"
+  },
+  "U2c": {
+    "construct": "同一父下的两个子会话，共用一张表；只给兄的 write 注入 0.3 s",
+    "first": {
+      "session_id": "uat-u2c-first",
+      "log": "sessions/U2c/uat-u2c-first.jsonl",
+      "results": [
+        {
+          "tool_call_id": "x1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "x2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（6 个字符）",
+          "elapsed_s": 0.303
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.341
+    },
+    "second": {
+      "session_id": "uat-u2c-second",
+      "log": "sessions/U2c/uat-u2c-second.jsonl",
+      "results": [
+        {
+          "tool_call_id": "y1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.0
+        },
+        {
+          "tool_call_id": "y2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（7 个字符）",
+          "elapsed_s": 0.202
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.253
+    },
+    "file_a": "second\n"
+  },
+  "U3": {
+    "construct": "LEASE_HOLD_SECONDS 钉 1.0 s（模块常量，脚本内临时改），holder 执行段 3 s（远超持有上限），waiter 0.1 s 后到",
+    "holder": {
+      "session_id": "uat-u3-holder",
+      "log": "sessions/U3/uat-u3-holder.jsonl",
+      "results": [
+        {
+          "tool_call_id": "h1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "h2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（7 个字符）",
+          "elapsed_s": 3.005
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 3.044
+    },
+    "waiter": {
+      "session_id": "uat-u3-waiter",
+      "log": "sessions/U3/uat-u3-waiter.jsonl",
+      "results": [
+        {
+          "tool_call_id": "w1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "w2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（7 个字符）",
+          "elapsed_s": 0.904
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.943
+    },
+    "file_a": "holder\n"
+  },
+  "U4": {
+    "construct": "write 持 0.3 s（只给 writer 注入）；edit 在 0.15 s 时到达同一键",
+    "writer": {
+      "session_id": "uat-u4-writer",
+      "log": "sessions/U4/uat-u4-writer.jsonl",
+      "results": [
+        {
+          "tool_call_id": "k1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "k2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（5 个字符）",
+          "elapsed_s": 0.303
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.339
+    },
+    "editor": {
+      "session_id": "uat-u4-editor",
+      "log": "sessions/U4/uat-u4-editor.jsonl",
+      "results": [
+        {
+          "tool_call_id": "e1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "e2",
+          "tool": "edit",
+          "outcome": "OK",
+          "content": "替换了 1 处：a.md",
+          "elapsed_s": 0.152
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.203
+    },
+    "file_a": "edited\n"
+  },
+  "U5": {
+    "construct": "write 持租 3 s；bash 在 0.2 s 时追加同一文件",
+    "holder": {
+      "session_id": "uat-u5-holder",
+      "log": "sessions/U5/uat-u5-holder.jsonl",
+      "results": [
+        {
+          "tool_call_id": "h1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "h2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（11 个字符）",
+          "elapsed_s": 3.006
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 3.046
+    },
+    "basher": {
+      "session_id": "uat-u5-bash",
+      "log": "sessions/U5/uat-u5-bash.jsonl",
+      "results": [
+        {
+          "tool_call_id": "b1",
+          "tool": "bash",
+          "outcome": "OK",
+          "content": "退出码 0\n",
+          "elapsed_s": 0.005
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 2,
+        "model/request": 2,
+        "model/response": 2,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 2,
+        "step/start": 2,
+        "tool/call": 1,
+        "tool/result": 1,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.029
+    },
+    "file_a": "write-wins\n"
+  },
+  "U6": {
+    "construct": "write 持租 0.6 s；memory add 在 0.1 s 时到达",
+    "holder": {
+      "session_id": "uat-u6-holder",
+      "log": "sessions/U6/uat-u6-holder.jsonl",
+      "results": [
+        {
+          "tool_call_id": "h1",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（7 个字符）",
+          "elapsed_s": 0.602
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 2,
+        "model/request": 2,
+        "model/response": 2,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 2,
+        "step/start": 2,
+        "tool/call": 1,
+        "tool/result": 1,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.627
+    },
+    "memorizer": {
+      "session_id": "uat-u6-memory",
+      "log": "sessions/U6/uat-u6-memory.jsonl",
+      "results": [
+        {
+          "tool_call_id": "m1",
+          "tool": "memory",
+          "outcome": "OK",
+          "content": "已写入 MEMORY.md：9/2200 字符（0%）",
+          "elapsed_s": 0.002
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 2,
+        "model/request": 2,
+        "model/response": 2,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 2,
+        "step/start": 2,
+        "tool/call": 1,
+        "tool/result": 1,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.026
+    },
+    "memory_file": "UAT 记忆条目\n"
+  },
+  "U7": {
+    "construct": "approval=ask + 门恒批准；a.md 被另一会话持租 6.5 s",
+    "asked": [
+      [
+        "a2",
+        "write"
+      ],
+      [
+        "a3",
+        "write"
+      ]
+    ],
+    "holder": {
+      "session_id": "uat-u7-holder",
+      "log": "sessions/U7/uat-u7-holder.jsonl",
+      "results": [
+        {
+          "tool_call_id": "h1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "h2",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（7 个字符）",
+          "elapsed_s": 6.504
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 6.543
+    },
+    "approved": {
+      "session_id": "uat-u7-approved",
+      "log": "sessions/U7/uat-u7-approved.jsonl",
+      "results": [
+        {
+          "tool_call_id": "a1",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: base",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "a2",
+          "tool": "write",
+          "outcome": "DENIED_BY_FENCE",
+          "content": "文件 a.md 正被会话 uat-u7-h 的 write 写入，等待 5 秒后仍未释放；稍后重试或换别的文件。",
+          "elapsed_s": 5.003
+        },
+        {
+          "tool_call_id": "a3",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 c.md（6 个字符）",
+          "elapsed_s": 0.002
+        }
+      ],
+      "approvals": [
+        {
+          "kind": "approval/request",
+          "tool_call_id": "a2"
+        },
+        {
+          "kind": "approval/response",
+          "tool_call_id": "a2",
+          "decision": "APPROVED"
+        },
+        {
+          "kind": "approval/request",
+          "tool_call_id": "a3"
+        },
+        {
+          "kind": "approval/response",
+          "tool_call_id": "a3",
+          "decision": "APPROVED"
+        }
+      ],
+      "event_types": [
+        "approval/request",
+        "approval/response",
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "approval/request": 2,
+        "approval/response": 2,
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 3,
+        "tool/result": 3,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 5.046
+    },
+    "file_c": "同一步后续\n"
+  },
+  "U10": {
+    "construct": "同一会话在同一步声明两次 write 到 a.md（执行段各 0.2 s），重入不互相等待",
+    "session": {
+      "session_id": "uat-u10-solo",
+      "log": "sessions/U10/uat-u10-solo.jsonl",
+      "results": [
+        {
+          "tool_call_id": "s1",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 a.md（4 个字符）",
+          "elapsed_s": 0.202
+        },
+        {
+          "tool_call_id": "s2",
+          "tool": "write",
+          "outcome": "WRITE_WITHOUT_READ",
+          "content": "覆盖已存在的文件之前没有读过它：/workspace/mini-harness-ulsgcviy/docs/verification/team-write-scope-lease-uat-evidence/workspaces/U10/a.md",
+          "elapsed_s": 0.202
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 2,
+        "model/request": 2,
+        "model/response": 2,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 2,
+        "step/start": 2,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 0.428
+    },
+    "file_a": "第一笔\n"
+  }
+}
