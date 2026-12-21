@@ -31,7 +31,7 @@
 - [x] 4.1 `uv run ruff format --check src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0
 - [x] 4.2 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94 --show-missing`（三步不可拆）：**1672 passed / 29 skipped**，`TOTAL 94.37%`（最终一次全量在判据补齐后重跑）
 - [x] 4.3 `openspec validate agent-team-restart-semantics --strict` 通过
-- [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-restart-semantics`（本卡由父级流程另行安排独立验收）
+- [x] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-restart-semantics`（本卡由父级流程另行安排独立验收）
 
 ## 5. 收尾（change 末尾固定四项）
 
