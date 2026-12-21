@@ -565,6 +565,38 @@ describe("工作区菜单与角标", () => {
     expect(updated?.id).toBe("w2");
   });
 
+  it("父会话行下挂它的子会话行（一层、只读、不进工作区分组）", async () => {
+    seedWorkspaces();
+    const root = entry({ session_id: "c".repeat(32), title: "父会话", workspace: "/w/a" });
+    const child = {
+      ...entry({
+        session_id: "d".repeat(32),
+        title: "慢任务",
+        workspace: "/w/a",
+        status: "running",
+      }),
+      depth: 1,
+      parent_session_id: root.session_id,
+    };
+    useAppStore.setState({ sessions: [root, child], currentSessionId: null });
+
+    render(<SessionSidebar open />);
+
+    const parentRow = screen.getByTestId(`session-item-${root.session_id}`);
+    const childRow = screen.getByTestId(`session-item-${child.session_id}`);
+    expect(childRow.dataset.subagent).toBe("true");
+    expect(childRow.dataset.status).toBe("running");
+    expect(childRow.textContent).toContain("慢任务");
+    // 同一组内、紧跟在父行之后；分组计数只数根会话。
+    const group = parentRow.closest('[data-testid="session-group"]') as HTMLElement;
+    expect(group.contains(childRow)).toBe(true);
+    expect(parentRow.nextElementSibling).toBe(childRow);
+    expect(within(group).getByText("1")).toBeTruthy();
+
+    fireEvent.click(childRow);
+    await waitFor(() => expect(useAppStore.getState().currentSessionId).toBe(child.session_id));
+  });
+
   it("宿主未允许完全访问时组头出现回落角标", () => {
     useAppStore.setState({
       workspaceState: {

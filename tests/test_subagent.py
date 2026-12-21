@@ -25,7 +25,15 @@ from mini_harness.loop import ENTRY_RUN, RunOutcome, SessionEnv, run_session_env
 from mini_harness.memory import MemoryDocument
 from mini_harness.provider import FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
-from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH
+from mini_harness.session.assembly import AssemblyRequest
+from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH, MAX_MEMBERS
+from mini_harness.session.host import (
+    HostState,
+    child_finished,
+    derive_member_status,
+    register_child_started,
+    roster_of,
+)
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.fences import ApprovalDecision
@@ -125,7 +133,7 @@ async def _run_with_child_callbacks(
     tmp_path: Path,
     provider: Provider,
     *,
-    on_started: Callable[[SessionEnv, str | None, str], None] | None = None,
+    on_started: Callable[[SessionEnv, str | None, str, asyncio.Event], None] | None = None,
     on_finished: Callable[[SessionEnv], None] | None = None,
     cancel: asyncio.Event | None = None,
 ) -> tuple[EventLog, RunOutcome]:
@@ -151,7 +159,9 @@ class _CallbackLog:
     def __init__(self) -> None:
         self.events: list[tuple[str, str]] = []
 
-    def started(self, child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+    def started(
+        self, child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
         self.events.append(("started", child_env.log.session_id))
 
     def finished(self, child_env: SessionEnv) -> None:
@@ -372,7 +382,9 @@ async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Pa
     """派发成功即通知宿主：回调时子日志还是空的，父子字段与档位边界都取自子 settings。"""
     observed: list[dict[str, object]] = []
 
-    def on_started(child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+    def on_started(
+        child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
         observed.append(
             {
                 "session_id": child_env.log.session_id,
@@ -417,11 +429,40 @@ async def test_child_started_fires_before_the_child_writes_anything(tmp_path: Pa
     assert started["capabilities"] == frozenset()
 
 
+def test_the_finished_entry_keeps_the_spawn_title(tmp_path: Path) -> None:
+    """seam ⑦：收尾登记的标题取自 spawn 入参，MUST NOT 从子日志重算（C-03）。
+
+    子日志里另写一份提示与首条人类消息，派生会得到别的标题；收尾后仍必须是
+    派发那一刻定下的标题，且 `parent_tool_call_id` 一并保留。
+    """
+    log, env = build_session_env(tmp_path, "s-child", FixtureProvider(entries=[]))
+    env = replace(
+        env,
+        settings=replace(
+            env.settings, parent_session_id="s-parent", parent_tool_call_id="c1", depth=1
+        ),
+    )
+    state = HostState(defaults=AssemblyRequest(workspace=str(tmp_path), session_dir=str(tmp_path)))
+    register_child_started(state, env, "c1", "spawn 传的任务", asyncio.Event())
+    log.append("session/start", {"prompt": "日志里另写的提示", "entry": "subagent"})
+    log.append("user/message", {"content": "日志里另写的任务"})
+
+    child_finished(state, env)
+
+    entry = state.index["s-child"]
+    assert entry["title"] == "spawn 传的任务"
+    assert entry["parent_tool_call_id"] == "c1"
+    assert entry["parent_session_id"] == "s-parent"
+    assert "s-child" not in state.children
+
+
 async def test_a_raising_child_started_callback_does_not_block_spawn(tmp_path: Path) -> None:
     """宿主登记抛异常被吞：派发照常，父轮结果与子日志都不受影响。"""
     called: list[str] = []
 
-    def on_started(child_env: SessionEnv, tool_call_id: str | None, task: str) -> None:
+    def on_started(
+        child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
         called.append(child_env.log.session_id)
         raise RuntimeError("宿主登记坏了")
 
@@ -522,6 +563,105 @@ async def test_started_and_finished_pair_when_the_parent_cancels(tmp_path: Path)
     child = read_events(_child_paths(tmp_path)[0])
     end = next(record for record in child if record.type == "session/end")
     assert end.payload["stop_reason"] == "ABORTED"
+
+
+async def test_the_started_callback_hands_over_the_handle_the_child_waits_on(
+    tmp_path: Path,
+) -> None:
+    """C-02 S1：起跑回调第四参就是子会话在等的那个 `asyncio.Event`。
+
+    在回调里立刻 `set()` 一次（子会话还没写出任何记录）：它仍按自己的取消收尾路径
+    闭合（`session/start` … `error/abort` → `step/end` → `turn/end` → `session/end`），
+    两个回调仍各一次——「派发后立刻取消」也不留半截日志。
+    """
+    calls = _CallbackLog()
+    handled: list[asyncio.Event] = []
+
+    def on_started(
+        child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
+        calls.started(child_env, tool_call_id, task, cancel)
+        handled.append(cancel)
+        cancel.set()
+
+    # 取消在子会话第一次模型调用前后都可能落地：多垫两条收尾条目，父轮总有话可说。
+    entries = [tool_call_entry("subagent", "c1", task="子任务"), DONE, DONE, DONE]
+
+    _, outcome = await _run_with_child_callbacks(
+        tmp_path,
+        FixtureProvider(entries=entries),
+        on_started=on_started,
+        on_finished=calls.finished,
+    )
+
+    # 取消只作用于子会话：父轮照常收尾。
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert len(handled) == 1
+    assert isinstance(handled[0], asyncio.Event)
+    assert calls.kinds() == ["started", "finished"]
+    child = read_events(_child_paths(tmp_path)[0])
+    assert child[0].type == "session/start"
+    assert [record.type for record in child[-4:]] == [
+        "error/abort",
+        "step/end",
+        "turn/end",
+        "session/end",
+    ]
+    assert child[-1].payload["stop_reason"] == "ABORTED"
+
+
+async def test_a_cancelled_child_leaves_the_parent_result_without_a_receipt(
+    tmp_path: Path,
+) -> None:
+    """C-02 S2：子会话被取消后父结果仍是 `OK`，但**不带**结构化回执。
+
+    取消只让子会话在自己的边界收尾：父那条 `tool/result` 没有 `subagent` 键，
+    摘要句里带 `（ABORTED）`，父轮继续跑完。
+    """
+    handles: list[asyncio.Event] = []
+    watchers: list[asyncio.Task[None]] = []
+
+    def on_started(
+        child_env: SessionEnv, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> None:
+        handles.append(cancel)
+        watchers.append(asyncio.create_task(cancel_after(cancel, 0.3)))
+
+    async def respond(index: int, messages: Sequence[Message]) -> AssistantTurn:
+        if index == 1:
+            return _turn(
+                "派一个",
+                calls=[ToolCall(id="c1", name="subagent", arguments={"task": "长任务"})],
+            )
+        if index == 2:
+            return _turn(
+                "先跑一条慢命令",
+                calls=[
+                    ToolCall(
+                        id="c2",
+                        name="bash",
+                        arguments={"command": "sleep 5", "timeout_seconds": 5},
+                    )
+                ],
+            )
+        return _turn("父结束")
+
+    log, outcome = await _run_with_child_callbacks(
+        tmp_path, _ScriptedProvider(respond), on_started=on_started
+    )
+
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert len(handles) == 1
+    await asyncio.gather(*watchers)
+    child_id = _child_paths(tmp_path)[0].stem
+    child = read_events(_child_paths(tmp_path)[0])
+    assert child[-1].payload["stop_reason"] == "ABORTED"
+    result = next(record for record in read_events(log.path) if record.type == "tool/result")
+    assert result.payload["outcome"] == "OK"
+    assert "subagent" not in result.payload
+    assert f"子会话 {child_id} 结束（ABORTED）" in str(result.payload["content"])
+    # 父日志里没有 `error/abort`：取消没有波及父轮。
+    assert [record.type for record in read_events(log.path)].count("error/abort") == 0
 
 
 class _ParentRunner:
@@ -1458,3 +1598,217 @@ async def test_a_fake_ok_without_text_keeps_the_stop_reason(tmp_path: Path) -> N
     assert result.payload["outcome"] == "OK"
     assert "MAX_STEPS" in str(result.payload["content"])
     assert "它没有留下收尾文本。" in str(result.payload["content"])
+
+
+# —— C-06 team-member-surface：成员条目（seam ⑦ 委派 / ④ 日志） ——
+
+_ENTRY_KEYS = {
+    "session_id",
+    "title",
+    "status",
+    "workspace",
+    "created_at",
+    "last_seq",
+    "turns",
+    "parent_session_id",
+    "depth",
+    "parent_tool_call_id",
+}
+
+
+def _host_state(tmp_path: Path) -> HostState:
+    return HostState(defaults=AssemblyRequest(workspace=str(tmp_path), session_dir=str(tmp_path)))
+
+
+def _member_env(
+    tmp_path: Path, session_id: str, *, parent: str = "s-parent", depth: int = 1
+) -> tuple[EventLog, SessionEnv]:
+    """一个子会话的冻结环境：父子字段与深度按委派口径填（子日志还没写出任何记录）。"""
+    log, env = build_session_env(tmp_path, session_id, FixtureProvider(entries=[]))
+    return log, replace(
+        env,
+        settings=replace(env.settings, parent_session_id=parent, depth=depth),
+    )
+
+
+def test_a_member_entry_keeps_its_name_preset_and_roster_root(tmp_path: Path) -> None:
+    """C-06 1.1：成员身份三样只在活条目里，读面仍是十键（名字不进 `view()`）。"""
+    _, env = _member_env(tmp_path, "s-child")
+    state = _host_state(tmp_path)
+
+    registered = register_child_started(
+        state, env, "c1", "任务", asyncio.Event(), name="builder", preset="reviewer"
+    )
+
+    assert registered is True
+    entry = state.children["s-child"]
+    assert (entry.name, entry.preset, entry.roster_root) == ("builder", "reviewer", "s-parent")
+    assert set(entry.view()) == _ENTRY_KEYS
+    # 不取名就是普通 subagent：三样都不成立，登记照旧成功。
+    _, plain = _member_env(tmp_path, "s-plain")
+    assert register_child_started(state, plain, "c2", "任务", asyncio.Event()) is True
+    other = state.children["s-plain"]
+    assert (other.name, other.preset, other.roster_root) == (None, None, None)
+
+
+def test_member_status_reads_the_child_log_tail(tmp_path: Path) -> None:
+    """C-06 1.2：末条 `turn/end` → `idle`，其它 → `running`；是纯读，同一前缀重算结果相同。"""
+    log, env = _member_env(tmp_path, "s-child")
+    state = _host_state(tmp_path)
+    register_child_started(state, env, "c1", "任务", asyncio.Event(), name="builder")
+    entry = state.children["s-child"]
+
+    # 登记发生在子会话写出任何记录之前：空日志按 running 读。
+    assert derive_member_status(entry) == "running"
+    log.append("session/start", {"prompt": "", "entry": "subagent"})
+    log.append("turn/start", {"turn_id": "s1"})
+    assert derive_member_status(entry) == "running"
+    log.append("turn/end", {"turn_id": "s1", "stop_reason": "MODEL_COMPLETED", "steps": 0})
+    before = log.path.read_bytes()
+
+    assert derive_member_status(entry) == "idle"
+    assert derive_member_status(entry) == "idle"
+    # 派生不追加记录、不改 last_seq：日志逐字节不变。
+    assert log.path.read_bytes() == before
+
+
+def test_an_unreadable_child_log_reads_as_running(tmp_path: Path) -> None:
+    """C-06 1.2：子日志读不出时按 `running` 读并保留条目，不把父进程拖垮。"""
+    log, env = _member_env(tmp_path, "s-child")
+    state = _host_state(tmp_path)
+    register_child_started(state, env, "c1", "任务", asyncio.Event(), name="builder")
+
+    log.path.write_text("不是 JSON 的坏行\n", encoding="utf-8")
+
+    assert derive_member_status(state.children["s-child"]) == "running"
+    assert "s-child" in state.children
+
+
+def test_a_member_view_reports_running_then_idle_then_ended(tmp_path: Path) -> None:
+    """C-06 1.3：`view().status` 取派生值；收尾后活条目消失、索引里那条是 `ended`。"""
+    log, env = _member_env(tmp_path, "s-child")
+    state = _host_state(tmp_path)
+    register_child_started(state, env, "c1", "任务", asyncio.Event(), name="builder")
+    entry = state.children["s-child"]
+    log.append("session/start", {"prompt": "", "entry": "subagent"})
+    log.append("turn/start", {"turn_id": "s1"})
+    assert entry.view()["status"] == "running"
+
+    log.append("turn/end", {"turn_id": "s1", "stop_reason": "MODEL_COMPLETED", "steps": 0})
+    assert entry.view()["status"] == "idle"
+
+    log.append("session/end", {"stop_reason": "MODEL_COMPLETED", "steps": 0})
+    # 收尾竞态：条目还在、末条却是 `session/end` 时读 `running`，不承诺这一瞬（design §4）。
+    assert entry.view()["status"] == "running"
+
+    child_finished(state, env)
+
+    assert "s-child" not in state.children
+    # 读面合并与 `_list_sessions` 同序（索引 → 活句柄 → 活子会话）：只剩一条 `ended`。
+    merged = {**state.index, **{key: item.view() for key, item in state.children.items()}}
+    assert [item["status"] for item in merged.values()] == ["ended"]
+
+
+def test_a_roster_projects_only_that_roots_live_members(tmp_path: Path) -> None:
+    """C-06 2.1/2.4：roster 是宿主投影，只含该根名下活着的成员；成员自己不能当根。"""
+    state = _host_state(tmp_path)
+    _, builder_env = _member_env(tmp_path, "s-builder")
+    _, reviewer_env = _member_env(tmp_path, "s-reviewer")
+    _, other_env = _member_env(tmp_path, "s-other", parent="s-other-root")
+    register_child_started(
+        state, builder_env, "c1", "建", asyncio.Event(), name="builder", preset="dev"
+    )
+    register_child_started(state, reviewer_env, "c2", "审", asyncio.Event(), name="reviewer")
+    register_child_started(state, other_env, "c3", "别根", asyncio.Event(), name="builder")
+    logs = [builder_env.log.path, reviewer_env.log.path, other_env.log.path]
+    logs_before = [path.read_bytes() for path in logs]
+
+    roster = roster_of(state, "s-parent")
+
+    assert [member.name for member in roster] == ["builder", "reviewer"]
+    assert [member.session_id for member in roster] == ["s-builder", "s-reviewer"]
+    assert [member.status for member in roster] == ["running", "running"]
+    assert (roster[0].preset, roster[1].preset) == ("dev", None)
+    assert [member.last_seq for member in roster] == [-1, -1]
+    assert roster[0].started_at == state.children["s-builder"].created_at
+    # 投影是只读的：三份子日志逐字节不变。
+    roots = (builder_env.log, reviewer_env.log, other_env.log)
+    assert [root.path.read_bytes() for root in roots] == logs_before
+    # 扁平：成员不是 roster 根（返回空集合而不是报错），未知 id 同。
+    assert roster_of(state, "s-builder") == []
+    assert roster_of(state, "s-nobody") == []
+
+
+def test_a_duplicate_member_name_is_refused_within_one_roster(tmp_path: Path) -> None:
+    """C-06 2.2：同 roster 重名不登记、不影响第一个；跨根同名互不影响。"""
+    state = _host_state(tmp_path)
+    _, first = _member_env(tmp_path, "s-first")
+    _, second = _member_env(tmp_path, "s-second")
+    assert register_child_started(state, first, "c1", "建", asyncio.Event(), name="builder") is True
+    first_entry = state.children["s-first"]
+
+    refused = register_child_started(state, second, "c2", "建", asyncio.Event(), name="builder")
+
+    assert refused is False
+    # 不产生条目，也不碰第一个：状态、日志水位、对象本身都不变。
+    assert list(state.children) == ["s-first"]
+    assert state.children["s-first"] is first_entry
+    assert first_entry.view()["status"] == "running"
+    assert first_entry.log.last_seq == -1
+    # 跨根同名是两份独立的 roster，互不影响。
+    _, other = _member_env(tmp_path, "s-other", parent="s-other-root")
+    assert register_child_started(state, other, "c3", "建", asyncio.Event(), name="builder") is True
+    assert [member.session_id for member in roster_of(state, "s-other-root")] == ["s-other"]
+
+
+def test_a_member_name_is_reusable_after_it_ends(tmp_path: Path) -> None:
+    """C-06 2.3：成员 `ended` 之后同名可再登记，新旧 `session_id` 不同。"""
+    state = _host_state(tmp_path)
+    old_log, old_env = _member_env(tmp_path, "s-old")
+    register_child_started(state, old_env, "c1", "建", asyncio.Event(), name="builder")
+    old_log.append("session/start", {"prompt": "", "entry": "subagent"})
+    old_log.append("session/end", {"stop_reason": "MODEL_COMPLETED", "steps": 0})
+    child_finished(state, old_env)
+    assert state.index["s-old"]["status"] == "ended"
+
+    _, new_env = _member_env(tmp_path, "s-new")
+    reused = register_child_started(state, new_env, "c2", "建", asyncio.Event(), name="builder")
+
+    assert reused is True
+    roster = roster_of(state, "s-parent")
+    assert [member.session_id for member in roster] == ["s-new"]
+    assert [member.name for member in roster] == ["builder"]
+
+
+def test_max_members_is_the_delegation_limit(tmp_path: Path) -> None:
+    """C-06 3.1：`maxMembers` 引用 `MAX_ACTIVE_SUBAGENTS`，不另抄一份常量。"""
+    assert MAX_MEMBERS == MAX_ACTIVE_SUBAGENTS == 8
+    # 委派策略的默认额度就是它：成员与普通子代理共用一份账，没有第二个计数器。
+    assert DefaultSubagentPolicy().max_active == MAX_MEMBERS
+
+
+async def test_the_ninth_member_is_refused_without_an_entry(tmp_path: Path) -> None:
+    """C-06 3.2：额度用满时第 9 个派发吃 `ACTIVATION_LIMIT_REACHED`，不产生条目。"""
+    _, env = build_session_env(tmp_path, "s-parent", FixtureProvider(entries=[]))
+    state = _host_state(tmp_path)
+    for index in range(MAX_MEMBERS):
+        _, member = _member_env(tmp_path, f"s-m{index}")
+        assert (
+            register_child_started(
+                state, member, f"c{index}", "任务", asyncio.Event(), name=f"m{index}"
+            )
+            is True
+        )
+    # 这 8 个成员占的就是委派那一份额度（成员没有独立计数器）。
+    env.delegation.active = MAX_MEMBERS
+
+    refused = await dispatch_call(
+        tmp_path, "subagent", {"task": "再来一个"}, registry=delegation_registry(), session=env
+    )
+
+    assert refused.result.outcome == "ACTIVATION_LIMIT_REACHED"
+    assert str(MAX_MEMBERS) in refused.result.content
+    # 额度没被多扣，roster 仍是 8 个，目录里没有第 9 份子日志。
+    assert env.delegation.active == MAX_MEMBERS
+    assert len(roster_of(state, "s-parent")) == MAX_MEMBERS
+    assert len(list(tmp_path.glob("*.jsonl"))) == MAX_MEMBERS + 1

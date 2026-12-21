@@ -30,9 +30,11 @@ class ToolArgs(BaseModel):
         return True
 
 
-Capability = Literal["present", "ask_user"]
+Capability = Literal["present", "ask_user", "team"]
 CAPABILITY_PRESENT: Capability = "present"
 CAPABILITY_ASK_USER: Capability = "ask_user"
+#: Team 能力由**组合**给（宿主挂上投递通道时），不由入口声明：见 `components.with_team`。
+CAPABILITY_TEAM: Capability = "team"
 
 ToolOutcome = Literal[
     "OK",
@@ -71,6 +73,9 @@ ToolOutcome = Literal[
     "DENIED_BY_APPROVAL",
     "DEPTH_EXCEEDED",
     "ACTIVATION_LIMIT_REACHED",
+    "TEAM_TARGET_UNKNOWN",
+    "TEAM_QUEUE_FULL",
+    "TEAM_NAME_TAKEN",
 ]
 
 

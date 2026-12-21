@@ -192,6 +192,7 @@ const STOP_LABEL: Readonly<Record<string, string>> = {
   PROVIDER_ERROR: "模型出错",
   NETWORK_ERROR: "无法联网",
   CONTEXT_WINDOW_EXCEEDED: "上下文超限",
+  TEAM_BUDGET_EXCEEDED: "团队预算超限",
 };
 
 export function stopLabelOf(stopReason: string | null): string {

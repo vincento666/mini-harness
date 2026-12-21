@@ -61,7 +61,10 @@ from mini_harness.session.host import (
     MAX_SESSIONS,
     QUEUE_DEPTH,
     SESSION_ENDED,
+    SESSION_RUNNING,
+    ChildEntry,
     HostState,
+    cancel_child,
     cancel_session,
     close_session,
     create_session,
@@ -74,6 +77,7 @@ from mini_harness.session.host import (
     select_model,
     select_permission,
     shutdown,
+    stop_members,
     submit_message,
     visible_skills,
 )
@@ -935,11 +939,19 @@ class HostServer:
     async def _cancel_session(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
-        if handle is None:
-            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
-        if cancel_session(handle):
+        if handle is not None:
+            # 根会话口径一字不改：running 202、空闲 200（C-02 只多一条子会话分支）。
+            if cancel_session(handle):
+                return web.json_response({"cancelled": True}, status=202)
+            return web.json_response({"cancelled": False}, status=200)
+        # 运行中的子会话：只置位它自己的取消事件，立即接受、不等它静止（C-02 design §3）。
+        if cancel_child(self._state, session_id):
             return web.json_response({"cancelled": True}, status=202)
-        return web.json_response({"cancelled": False}, status=200)
+        indexed = self._state.index.get(session_id)
+        if indexed is not None and indexed.get("parent_session_id"):
+            # 读面认得这条已收尾的子会话（`GET` 是 200），取消面就不该说「不存在」。
+            return web.json_response({"cancelled": False}, status=200)
+        return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
 
     async def _resume_session(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
@@ -956,6 +968,8 @@ class HostServer:
         failure = close_session(handle)
         if failure is not None:
             return _failure_response(failure)
+        # 根会话收尾连带它的 roster（C-10）：成员全部取消并等收尾后才回 200。
+        await stop_members(self._state, root_session_id=session_id)
         return web.json_response(handle.view(), status=200)
 
     async def _post_approval(self, request: web.Request) -> web.Response:
@@ -1074,11 +1088,15 @@ class HostServer:
     async def _events(self, request: web.Request) -> web.StreamResponse:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
-        if handle is None:
+        child = self._state.children.get(session_id) if handle is None else None
+        if handle is None and child is None:
             return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
         cursor = _cursor(request)
         if cursor is None:
             return _error(400, "INVALID_ARGUMENT", "游标必须是非负整数")
+        if child is not None:
+            return await self._child_events(request, child, cursor)
+        assert handle is not None
         if not self._acquire_stream(session_id):
             return _error(429, "TOO_MANY_STREAMS", "事件流连接数超过上限")
         events: asyncio.Queue[Any] | None = None
@@ -1095,7 +1113,12 @@ class HostServer:
             if snapshot:
                 records = read_events(handle.log.path)
                 if isinstance(records, LogReadFailure):
-                    return _error(500, "INTERNAL", records.detail)
+                    # 与裸 `/events` 同一收口语义：先建 SSE 再发终止帧，不把读失败伪装成 500。
+                    await response.prepare(request)
+                    await _write_frame(
+                        response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                    )
+                    return response
                 last_seq = records[-1].seq if records else -1
                 context = fold(records)
                 await response.prepare(request)
@@ -1216,6 +1239,96 @@ class HostServer:
                 handle.unsubscribe_events(events)
             if pump is not None:
                 pump.close()
+            self._release_stream(session_id)
+
+    async def _child_events(
+        self, request: web.Request, child: ChildEntry, cursor: int
+    ) -> web.StreamResponse:
+        """运行中子会话的只读 durable 直播（design §3）。
+
+        帧集只有子日志里的 durable 记录：子会话不装 `SessionStream`，所以没有
+        `model/delta` / `assistant/chunk`；查询不追加记录、不激活子会话。
+        子会话收尾后先冲完队列里的记录，再发 `stream/end{session_ended}` 并结束响应，
+        此后同 id 的 `/events` 回落 404（客户端改用 `/history/events`）；`turns` 由
+        `ChildEntry.live_turns()` 现算，与收尾登记同一算法。
+        """
+        session_id = child.log.session_id
+        if not self._acquire_stream(session_id):
+            return _error(429, "TOO_MANY_STREAMS", "事件流连接数超过上限")
+        events: asyncio.Queue[Any] = asyncio.Queue()
+        unsubscribe = child.log.subscribe(events.put_nowait)
+        try:
+            snapshot = request.query.get("snapshot") == "1"
+            response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+            origin = request.headers.get("Origin")
+            if origin is not None:
+                response.headers.update(_cors_headers(origin))
+            after = cursor
+            if snapshot:
+                records = read_events(child.log.path)
+                if isinstance(records, LogReadFailure):
+                    # 子会话与根会话同口径：坏日志是 SSE 终止帧，不是 500。
+                    await response.prepare(request)
+                    await _write_frame(
+                        response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                    )
+                    return response
+                last_seq = records[-1].seq if records else -1
+                context = fold(records)
+                await response.prepare(request)
+                await _write_frame(
+                    response,
+                    _snapshot_frame(
+                        {
+                            "session_id": session_id,
+                            "status": SESSION_RUNNING,
+                            "last_seq": last_seq,
+                            "messages": [
+                                message.model_dump(mode="json") for message in context.messages
+                            ],
+                        }
+                    ),
+                )
+                after = last_seq
+            else:
+                await response.prepare(request)
+            backlog = read_events(child.log.path)
+            if isinstance(backlog, LogReadFailure):
+                await _write_frame(
+                    response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                )
+                return response
+            for record in backlog:
+                if record.seq > after:
+                    await _write_frame(response, sse_frame(record))
+                    after = record.seq
+            loop = asyncio.get_running_loop()
+            last_write = loop.time()
+            while True:
+                transport = request.transport
+                if transport is None or transport.is_closing():
+                    return response
+                try:
+                    while not events.empty():
+                        record = events.get_nowait()
+                        if record.seq <= after:
+                            continue
+                        await _write_frame(response, sse_frame(record))
+                        after = record.seq
+                        last_write = loop.time()
+                    if loop.time() - last_write >= HEARTBEAT_SECONDS:
+                        await _write_frame(response, HEARTBEAT_FRAME)
+                        last_write = loop.time()
+                    if session_id not in self._state.children:
+                        # 收尾即收口（design §3 第 5 步）：先冲完队列里的记录再发终止帧，
+                        # 之后同 id 的 `/events` 回落 404，客户端改用 `/history/events`。
+                        await _write_frame(response, stream_end_frame({"reason": "session_ended"}))
+                        return response
+                except (ConnectionResetError, TimeoutError):
+                    return response
+                await asyncio.sleep(EVENTS_POLL_SECONDS)
+        finally:
+            unsubscribe()
             self._release_stream(session_id)
 
     async def bind(self) -> str | None:

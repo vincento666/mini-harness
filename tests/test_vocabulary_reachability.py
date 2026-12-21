@@ -10,14 +10,16 @@ import io
 from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 import httpx
 
+from mini_harness.components import with_team
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.events.fold import Message, fold
 from mini_harness.goals import GoalPolicy
 from mini_harness.loop import STOP_REASONS
+from mini_harness.loop.settings import TeamBudget
 from mini_harness.memory import PROJECT_CHAR_LIMIT, FileMemoryStore, MemoryState
 from mini_harness.provider import (
     AssistantTurn,
@@ -30,7 +32,9 @@ from mini_harness.provider.openai_compat import (
     ContextOverflowPhrase,
     OpenAICompatProvider,
 )
+from mini_harness.session.assembly import AssemblyRequest
 from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS
+from mini_harness.session.host import HostSession, HostState, register_child_started
 from mini_harness.tools import DispatchOutcome, ToolRegistry
 from mini_harness.tools.assistant import assistant_tool_definitions
 from mini_harness.tools.bash_tools import bash_tool_definitions
@@ -52,6 +56,11 @@ from mini_harness.tools.registry import (
     ToolResult,
 )
 from mini_harness.tools.subagent import subagent_tool_definitions
+from mini_harness.tools.team_messaging import (
+    AGENT_INBOX_DEPTH,
+    AgentMessage,
+    team_tool_definitions,
+)
 from paths import COMPACTION_SCENARIO
 from tool_harness import (
     DONE,
@@ -159,6 +168,53 @@ def _stop_reasons(log: EventLog) -> set[str]:
 
 class _NoArgs(ToolArgs):
     """桩工具没有入参。"""
+
+
+async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) -> None:
+    """Team 的三个结果词：目标不可达（C-07）、队列满（C-07）、成员重名（C-10）。"""
+    state = HostState(
+        defaults=AssemblyRequest(
+            workspace=str(workspace), session_dir=str(tmp_path / "s-reach-team-sessions")
+        )
+    )
+    _, sender = build_session_env(tmp_path, "s-reach-team", FixtureProvider(entries=[]))
+    sender = replace(sender, components=with_team(sender.components, state.team))
+    state.sessions["s-reach-team"] = HostSession(
+        settings=sender.settings, log=sender.log, env=sender
+    )
+    registry = ToolRegistry(team_tool_definitions())
+    await run(
+        "send_message", {"to": "nobody", "content": "有人吗"}, registry=registry, session=sender
+    )  # type: ignore[operator]
+
+    _, member = build_session_env(tmp_path, "s-reach-member", FixtureProvider(entries=[]))
+    member = replace(
+        member, settings=replace(member.settings, parent_session_id="s-reach-team", depth=1)
+    )
+    register_child_started(state, member, "c1", "任务", asyncio.Event(), name="builder")
+    inbox = state.inbox("s-reach-member")
+    for index in range(AGENT_INBOX_DEPTH):
+        inbox.append(AgentMessage(content=f"占位 {index}", from_session_id="s-reach-team"))
+    await run(
+        "send_message", {"to": "builder", "content": "第 65 条"}, registry=registry, session=sender
+    )  # type: ignore[operator]
+
+    # seam ⑦：成员重名——`TEAM_NAME_TAKEN` 只在登记函数返回假时产出（C-10）。
+    def on_child_started(
+        child_env: Any, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> bool:
+        return register_child_started(
+            state,
+            child_env,
+            tool_call_id,
+            task,
+            cancel,
+            name=child_env.settings.team_member_name,
+            preset=child_env.settings.subagent_preset,
+        )
+
+    sender.delegation.on_child_started = on_child_started  # type: ignore[assignment]
+    await run("team_spawn", {"name": "builder", "task": "重名"}, registry=registry, session=sender)  # type: ignore[operator]
 
 
 async def _raise_timeout(args: ToolArgs, context: DispatchContext) -> ToolResult:
@@ -434,6 +490,9 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
     delegation_env.delegation.active = MAX_ACTIVE_SUBAGENTS
     await run("subagent", {"task": "再来一个"}, registry=delegating, session=delegation_env)
 
+    # seam ②⑦：Team 消息的两个结果词——目标不可达与队列已满（C-07）。
+    await _run_team_message_words(run, tmp_path, workspace)
+
     vocabulary = set(get_args(ToolOutcome))
     assert observed == vocabulary, f"missing={vocabulary - observed} extra={observed - vocabulary}"
 
@@ -563,6 +622,17 @@ async def test_every_stop_reason_is_reachable(tmp_path: Path) -> None:
     network.mkdir()
     log, _ = await run_session_fixture(
         network, "s-network", _NetworkFailureProvider(), registry=ToolRegistry(), max_steps=8
+    )
+    observed |= _stop_reasons(log)
+
+    budget = tmp_path / "budget"
+    budget.mkdir()
+    log, _ = await run_fixture_session(
+        budget,
+        "s-budget",
+        [{"content": "算完", "finish_reason": "stop", "usage": {"input_tokens": 10}}],
+        registry=ToolRegistry(),
+        team_budget=TeamBudget(max_tokens=1),
     )
     observed |= _stop_reasons(log)
 

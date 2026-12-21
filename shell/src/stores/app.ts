@@ -343,8 +343,9 @@ export const useAppStore = create<AppState>((set, get) => {
     };
 
     const entry = get().sessions.find((item) => item.session_id === sessionId);
-    if ((entry?.depth ?? 0) > 0) {
-      // 子代理子会话：只读查看（不按 status 分流），不自动 /resume。
+    if ((entry?.depth ?? 0) > 0 && entry?.status !== "running") {
+      // 子代理子会话：只读查看，不自动 /resume。运行中的那条走直播（1.2 起
+      // `/events` 对运行中子会话是只读 durable 流），已收尾的走只读回放。
       void (async () => {
         try {
           await replayHistory(sessionId, { signal: controller.signal, onFrame, onConnection });

@@ -38,7 +38,7 @@ test.afterEach(async ({ request }) => {
   for (const sessionId of [...active]) await close(request, sessionId);
 });
 
-test("左栏按 workspace 分组、状态点、已结束可见、子会话不出现", async ({ page, request }) => {
+test("左栏按 workspace 分组、状态点、已结束可见、子会话挂在父行下", async ({ page, request }) => {
   const workspaceA = `${process.cwd()}/.e2e/ws-list-a`;
   const workspaceB = `${process.cwd()}/.e2e/ws-list-b`;
   await page.addInitScript(
@@ -114,7 +114,16 @@ test("左栏按 workspace 分组、状态点、已结束可见、子会话不出
     "data-status",
     "idle",
   );
-  await expect(page.getByTestId(`session-item-${CHILD_ID}`)).toHaveCount(0);
+  // 1.2 切片 3.3：子会话挂成父行下一层（只读、不进工作区分组）。
+  const childRow = page.getByTestId(`session-item-${CHILD_ID}`);
+  await expect(childRow).toHaveAttribute("data-subagent", "true");
+  await expect(childRow).toHaveAttribute("data-status", "idle");
+  await expect(childRow).toHaveText("子会话");
+  expect(
+    await page
+      .getByTestId(`session-item-${first}`)
+      .evaluate((row) => row.nextElementSibling?.getAttribute("data-session-id") ?? null),
+  ).toBe(CHILD_ID);
 });
 
 test("顶部新建是唯一入口：一次点击直接建会话，并带上默认目录", async ({ page }) => {

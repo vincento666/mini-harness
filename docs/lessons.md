@@ -30,7 +30,7 @@
 - Evidence: 原文见 `docs/lessons-archive.md`；L-099 的 `usage` 输出与 `model/delta` 帧键集合判据
 - Reconfirmed: `docs/verification/session-model-switch-uat.md`（U9 的「只列档案」判据）、`docs/verification/subagent-live-registration-mutation.md`（M4 存活 → 配额判据补「未达上限仍放行」）、`docs/verification/subagent-structured-receipt-mutation.md`（M2 存活 → 同构计数要在取值可区分的夹具上判）
 - Why not executable: 需要判断「删掉哪一行实现会红」，是语义判断，单一静态检查覆盖不了改名/迁移后的单位错层。
-- Next use: 新判据先问「删掉实现里哪一行它会红」；上界类判据双向判；改名/迁移收尾用真实产物断言键与值同层；「不得出现 X」按归属判；同构计数的夹具要让取值不同
+- Next use: 新判据先问「删掉哪行实现会红」；上界类双向判；改名/迁移用真实产物钉键值同层；「不得出现 X」按归属判；真源优先级是 spec scenario > design 散文——两者互斥时按 scenario 实现，并把散文改写进「已知代价」
 
 ### L-182 一条判据只动一个旋钮，覆盖每条独立路径的不显眼成员
 
@@ -47,16 +47,16 @@
 
 ### L-183 变异先判语义等价；几何与布局判据只有 E2E 能杀
 
-- Seen: 合并自 4 条（2026-12-11 – 2026-12-12）
+- Seen: 合并自 5 条（2026-12-11 – 2026-12-12）
 - Status: inbox
 - Class: 可执行
 - Date: 2026-12-12
 - LastSeen: 2026-12-12
-- Context: 归并自 L-158 / L-168 / L-178 / L-179；`shell-v2-process-groups` 变异 M13（dud）、M18（仅 E2E 杀）、M19（补 null 断言后杀）
-- Observation: 改在不可观察层（收集子行但不渲染）的变异是 dud，不算存活；`pl-1 → pl-3` 这类缩进/对齐/换行，jsdom 全绿而只有 Playwright 量 `getBoundingClientRect` 才变红；布局判据除尺寸区间还要一条相对位置断言。
+- Context: 归并自 L-158 / L-168 / L-178 / L-179 / L-193（等价改法先证伪）；`shell-v2-process-groups` 变异 M13（dud）、M18（仅 E2E 杀）、M19（补 null 断言后杀）
+- Observation: 改在不可观察层（收集子行但不渲染）的变异是 dud，不算存活；只追加列表里 `index` 与「源文本偏移」是恒等映射，换 key 不重挂载，也是 dud；`pl-1 → pl-3` 这类缩进/对齐/换行，jsdom 全绿而只有 Playwright 量 `getBoundingClientRect` 才变红；布局判据除尺寸区间还要一条相对位置断言。
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` M13 / M18 / M19
 - Executor: `shell/e2e/v2-groups.spec.ts`
-- Next use: 下变异前先问「这个改动在哪一层被观察到」；两步之间没有 await 点的顺序挪动是 dud，顺序判据要让间距可观察；几何/对齐/换行写进 E2E 量坐标
+- Next use: 下变异前先问「改动在哪一层被观察到」，答不上就换一条并记 dud；顺序挪动要可观察；几何/对齐走 E2E；同一处有两条独立守卫时改一条也是 dud——要各改一次（C-08：`enabled` 守卫与「0 是假值」各判一回）
 
 ### L-184 测试与验收环境要显式构造，不靠本机默认
 
@@ -68,7 +68,7 @@
 - Context: 归并自 L-075 / L-079 / L-083 / L-101 / L-113 / L-139 / L-143 / L-144 / L-165 / L-171 / L-172 / L-176
 - Observation: 判据会绿在「本机恰好没有那个环境变量」上；覆盖率读数会毁在 combine 前跑 report；小窗口压缩任务不先量固定开销就只测到溢出；「应拒绝启动」的用例没超时就会挂住；pty 缺控制终端（`tcgetpgrp == 0`）时 Ctrl-C 只是字节；`--session-dir` 不显式给，日志落回仓库根；手动 Playwright 前不重建 `dist`，测的是旧产物；**E2E 共享宿主的变更限流（120 次/60s）也是环境预算，新增用例先数 POST/DELETE；预算被主套件挤满时给新 spec 独立配置 + 独立端口（`playwright.p15.config.ts`），由门禁串行跑第二遍**。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/gates.sh` 的每次新 basetemp、`scripts/coverage-report.sh`
-- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`、`docs/verification/shell-s6-session-mgmt-uat.md`、`docs/verification/shell-p15-notifications-mutation.md`、`docs/verification/shell-v5-permission-and-layout-mutation.md`（需要 `--allow-danger-full-access` 的 E2E 进独立配置，主配置 `testIgnore`）
+- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`、`docs/verification/shell-s6-session-mgmt-uat.md`、`docs/verification/shell-p15-notifications-mutation.md`、`docs/verification/shell-v5-permission-and-layout-mutation.md`（需要 `--allow-danger-full-access` 的 E2E 进独立配置，主配置 `testIgnore`）、`docs/verification/agent-team-budget-and-limits-real-endpoint.md`（**真实端点必须显式 `--proxy`**：harness 按 ADR-0006 不读环境 `HTTP(S)_PROXY`，不传就 120s `PROVIDER_TIMEOUT`，会被误读成端点故障）
 - Why not executable: 依赖真实进程、pty、Playwright 与覆盖率工具链，静态脚本不能代跑这些环境。
 - Next use: 判据开头显式构造环境（清真实变量、钉 `--workspace` / `--session-dir`、给子进程超时）；资源上限做成可注入常量再用确定性判据钉机制；门禁输出不要经 `head` / `tail` 截断
 
@@ -101,16 +101,16 @@
 
 ### L-187 事件顺序即因果；序列化的单位与键要同层；改名走读取侧上迁
 
-- Seen: 合并自 11 条（2026-11-01 – 2026-12-11）
+- Seen: 合并自 12 条（2026-11-01 – 2026-12-21）
 - Status: inbox
 - Class: 判断
 - Date: 2026-12-12
 - LastSeen: 2026-12-12
 - Context: 归并自 L-067 / L-068 / L-089 / L-095 / L-097 / L-103 / L-140 / L-147 / L-148 / L-160 / L-164
-- Observation: 命令有副作用时 `command/run` 必须早于后果事件，未知命令靠白名单预检而不是靠执行返回；改名要连单位与消费该常量的判定表一起改（`MAX_TURNS → MAX_STEPS` 让「写满一轮」被当成任务失败）；进系统提示/工具 description 的文本是行为变更，不是文案变更；交换型改名用占位符分步落位，schema 兼容放读取侧上迁；「已结束日志」要钉尾部闭合，JSON 契约里的整数用 `type is int` 判。
-- Evidence: 原文见 `docs/lessons-archive.md`；`align-turn-step-naming` 的金样本 `replay` 红/绿两次实跑
+- Observation: 命令有副作用时 `command/run` 必须早于后果事件，未知命令靠白名单预检而不是靠执行返回；改名要连单位与消费该常量的判定表一起改（`MAX_TURNS → MAX_STEPS` 让「写满一轮」被当成任务失败）；进系统提示/工具 description 的文本是行为变更，不是文案变更；交换型改名用占位符分步落位，schema 兼容放读取侧上迁；**兼容回落也是读取侧契约：新增来源/枚举值时「缺字段或认不出 → 按老值读」会把新实体读成老实体**（C-07 的 `agent` 消息若不认领就被读成人类消息，目标权威与记忆证据一起开错），所以新值要与回落规则成对写判据：新值原样返回 + 未知值仍回落；「已结束日志」要钉尾部闭合，JSON 契约里的整数用 `type is int` 判。
+- Evidence: 原文见 `docs/lessons-archive.md`；`align-turn-step-naming` 的金样本 `replay` 红/绿两次实跑；C-07 的再确认见 `docs/verification/agent-team-messaging-real-endpoint.md`（成员首轮仍读成人类来源，是回落规则未变的实证）
 - Why not executable: 需要判断事件因果与改名后的单位/键是否同层，静态脚本无法替代语义审查。
-- Next use: 新事件先画因果顺序再定名字；改名时逐条列出消费该常量的判定表并问「新单位下结论还成立吗」；模型可见文本不在改名范围
+- Next use: 新事件先画因果顺序再定名字；改名时逐条列出消费该常量的判定表并问「新单位下结论还成立吗」；新增来源/枚举值先问「回落会不会把它读成老值」；模型可见文本不在改名范围；收口类判据钉客户端收到终止帧，不钉服务端 200
 
 ### L-188 工具契约：回执路径模型可用、必填按 action 点名、提示要活过剪枝
 
@@ -136,7 +136,7 @@
 - Observation: 多文件写没有事务时用「失败可重试且能被发现」的孤儿代替回滚，顺序由「读者会不会被死链误导」决定；派生值（哈希/指纹/统计）不进手写配置，放运行侧现算并带上 `source_sha256`；聚合键少一维会把不同实验并成一组、或把同一次运行计多次。
 - Evidence: 原文见 `docs/lessons-archive.md`；`scripts/eval/history.py::_config_identity`、`docs/verification/e1-history-dashboard-real-endpoint.md`（105 → 103 trial、2 → 9 config）
 - Why not executable: 需要判断多写一致性的身份键与孤儿策略，属于数据语义判断。
-- Next use: 跨目录聚合前先列出真实数据的身份键取值；派生文件与源日志用哈希对齐；缓存 key 带内容指纹，不用「同 seq 形状」
+- Next use: 跨目录聚合前先列出真实数据的身份键取值；派生文件与源日志用哈希对齐；缓存 key 带内容指纹，不用「同 seq 形状」；同一派生量（如 turns）在两个入口用同一算法
 
 ### L-190 实验对照与外部基准：success 同读、样本量、可追溯
 
@@ -177,19 +177,6 @@
 - Executor: `shell/tests/components/SessionCanvas.test.tsx`、`desktop/test/build-feed.test.mjs`
 - Next use: 退役节点在同 change 的组件测试里补 null 断言；删兼容分支先确认旧断言会红；回滚前先 `git status --short`；本地真跑多版本构建前先清产物目录，或让生成器按当前版本过滤并加一条残留旧包的测试
 - Reconfirmed: `docs/verification/app-auto-update/linux-feed.txt`（产物目录残留 0.1.0 与 0.1.1，feed 两个都列、updater 选旧包 404）
-### L-193 变异种子必须改变可观察行为；「等价改法」先证伪再用
-
-- Seen: 1 条（2026-12-12，`shell-v3-message-render` 第二轮复核）
-- Status: inbox
-- Class: 判断
-- Date: 2026-12-12
-- LastSeen: 2026-12-12
-- Context: 正文流式渲染的块 key；复核指出「key 用块序号」在只追加的流式下与 offset key 语义等价
-- Observation: 只追加的列表里，`index` 与「源文本偏移」对已完成块是同一个恒等映射，换 key 不会让任何节点重挂载，`isSameNode` 与 `scrollTop` 都不会红——这种改法是 dud mutant，记成「被杀」等于自欺。能杀的是让 key 依赖「正在增长的块内容」（如文本长度/哈希），它每个 chunk 都换 key，重挂载可观察。
-- Evidence: `openspec/changes/shell-v3-message-render/dsh-review.md` 第二轮结论；`docs/verification/shell-v3-message-render-mutation.md` M6
-- Why not executable: 「两个改法是否语义等价」要读实现与输入分布才能判断，静态检查无法覆盖所有列表/缓存类改法。
-- Next use: 写变异前先问「这条改法在什么输入下会改变 DOM 或返回值」；答不上就换一条；评审复核时把等价改法明确写成 dud。
-
 ### L-194 UAT 场次与运行环境都必须落在代理能力内，环境类场次提前分流
 
 - Seen: 2 条（2026-12-12 `shell-v3-message-render`；2026-12-13 `shell-v4-workspaces`）
@@ -204,18 +191,30 @@
 - Reconfirmed: `docs/verification/shell-v4-workspaces-uat.md`、`docs/verification/shell-v5-permission-and-layout-uat.md`（初判两项 FAIL 都是观察方式错：在无按钮的「未分组」组头找菜单、没展开收起的轮就找围栏卡——手册要写前置与展开动作；`docs/verification/shell-v6-visual-alignment-uat.md`（首轮 3 FAIL 均为独立代理实测抓到的实现缺陷——遮罩关闭回焦、chip 全名 title、嵌套子行 Esc 冒泡，修后各落组件/E2E 判据）
 - Next use: propose 时给每个 UAT 场次标执行者；跑之前先自测一条「零表单新建」的 201，再开始计判决；手册把「先建分组 / 先展开本轮过程」写成可机械执行的步骤。
 
-### L-196 折叠列表会让旧会话从 E2E 视野里消失，定位旧会话前必须先展开
+### L-200 公共回调的返回值必须被调用方消费，失败路径才不会退化成时序
 
-- Seen: 1 条（2026-12-13，`shell-v4-workspaces`）
+- Seen: 1 条（2026-12-21，C-10 重名登记）
 - Status: inbox
-- Class: 可执行
-- Date: 2026-12-13
-- LastSeen: 2026-12-13
-- Context: 侧栏「每组首屏 5 条 + 显示更多」上线后，沿用 fixture 的旧会话在「未分组」里被挤出首屏，s3/v1/v2 三条 E2E 同时等不到 `session-item-<id>`
-- Observation: 只要列表有折叠语义，E2E 里「按 id 找旧条目」就不再是稳定前提；判据应把「展开到目标可见」写成可复用步骤。同理，主套件所有 spec 共用一个 host 时共享 `MUTATING_RATE_LIMIT=120/60s` 与 `MAX_SESSIONS=4` 两个环境预算：新增切换/提交类 E2E 会把变更窗口打满，现象是「创建会话 429 但没有任何活跃会话」；**自动恢复把 DELETE 关闭过的会话重新注册成活句柄**，收尾若把它从 active 集合去掉，现象变成「没有活会话却 429 TOO_MANY_SESSIONS」——此时都应挪进独立 host 配置（并让真实 resume 的会话留在收尾 DELETE 里），而不是调大上限。
-- Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`、`shell/playwright.resume.config.ts`；`session-model-switch` 主套件 4 条 429；`shell-resume-on-open` 的 s2-workbench 收尾泄漏与 sessions.spec 429（`docs/verification/shell-resume-on-open-real-endpoint.md`）
-- Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`；Reconfirmed: `docs/verification/shell-resume-on-open-mutation.md`
-- Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤；新增变更密集 E2E 默认进独立配置。
+- Class: 判断
+- Date: 2026-12-21
+- LastSeen: 2026-12-21
+- Context: C-06 的 `on_child_started` 返回 bool，C-10 之前没人看它；重名时子会话照跑、不在 roster、不可取消
+- Observation: 只把回调「调了」当接线，等于把「登记失败」交给时序——子会话可能已写出 `session/start` 才被拒。契约里带返回值的回调，判据要同时钉「调用发生」与「返回值改变结果」：C-10 把 `False` 变成 `TEAM_NAME_TAKEN` 并回滚空日志与额度，另有一条判据把登记函数替成恒假走兜底路径。
+- Why not executable: 需要判断某个返回值是否是契约的一部分、忽略它会不会留下可观察的半状态，静态检查覆盖不了。
+- Next use: 接回调时先问「返回值谁消费、不消费会留下什么」；带返回值的契约补一条兜底路径判据；「调用成功」与「结果被采用」分开断言
+
+### L-201 常量没有消费者就是没接线；上限类要求要同时钉拒绝点与读面
+
+- Seen: 1 条（2026-12-21，C-10 `MAX_MEMBERS`）
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-21
+- LastSeen: 2026-12-21
+- Context: `MAX_MEMBERS` 与 `MAX_ACTIVE_SUBAGENTS` 早就在，C-10 之前没有产品路径读它，规格写了「8 个」却没人执行
+- Observation: 「定义了常量」与「上限真的生效」是两件事。上限类要求至少要有两个消费者：拒绝点（第 9 个 → `ACTIVATION_LIMIT_REACHED`）与读面（`list_agents.max_members`），并且与既有额度同源，不能另抄字面量。判据要能区分「改常量产品跟着变」与「实现里硬编码了一个恰好相同的数」——注入小上限（2）比只断言默认值 8 更能杀字面量。
+- Why not executable: 「这个常量有没有被产品读」要沿调用链判断，静态扫描只看到引用，分不清读面展示还是死代码。
+- Next use: 规格写死一个上限时先找拒绝点与读面两个消费者；默认值直接引用唯一常量；判据注入小上限，别只断言默认值
+
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。

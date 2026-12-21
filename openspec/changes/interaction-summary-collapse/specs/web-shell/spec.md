@@ -54,6 +54,11 @@
 
 新用户消息到达时若上一个交互仍在运行，壳 SHALL 先收口上一个容器并标「交互已中断」，MUST NOT 把两个交互的 turn 混进同一容器。
 
+#### Scenario: 交互容器不包住最终总结
+
+- **WHEN** 一次交互以 `MODEL_COMPLETED` 收尾，末轮留下最终总结正文
+- **THEN** 交互容器里只有该次交互各轮的标题与过程正文，最终总结正文渲染在容器外与容器标题同级的位置；容器标题行是可开合的 disclosure（原生 `button`，`aria-expanded` 随开合翻转、`aria-controls` 指向展开体）
+
 ### Requirement: 步骤标题与折叠
 
 步骤标题 SHALL 是与轮标题同类的 disclosure：原生 `button`、`aria-expanded`、`aria-controls` 指向步骤体，Enter/Space 开合、Esc 收起并回焦。标题 SHALL 给出该步的工具数（`tool/call` 数）与有无正文（该步出过非空 `model/response` 或流式正文）；两项都为零时写「无输出」。步骤默认折叠，正在执行的那一步 SHALL 默认展开（用户手动开合并优先）；步骤折叠时其动作行 MUST NOT 进 DOM。轮折叠时步骤标题 MUST NOT 进 DOM。步骤折叠态只存客户端，切换会话 SHALL 回到默认。步数指标仍按 `step/start` 计，MUST NOT 用动作行数代替。

@@ -32,19 +32,22 @@ from mini_harness.loop.settings import SandboxLevel, SessionSettings
 from mini_harness.loop.turn_loop import (
     ENTRY_SUBAGENT,
     NETWORK_FAILURE_CODES,
+    STOP_ABORTED,
     STOP_FENCE_DENIED,
     STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
     STOP_REASONS,
+    STOP_TEAM_BUDGET_EXCEEDED,
     RunOutcome,
     SessionEnv,
     run_session_env,
 )
 from mini_harness.memory import MemoryState
-from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH, DelegationState
+from mini_harness.session.delegation import MAX_DEPTH, MAX_MEMBERS, DelegationState
 from mini_harness.skills import Skill
 from mini_harness.tools.fences import UNAVAILABLE_APPROVAL_GATE, DispatchContext
 from mini_harness.tools.registry import (
+    CAPABILITY_TEAM,
     ToolArgs,
     ToolDefinition,
     ToolOutcome,
@@ -64,6 +67,8 @@ _RESULT_WORDS: dict[SubagentStatus, ToolOutcome] = {
     "io_failed": "TOOL_IO_FAILED",
     "depth_exceeded": "DEPTH_EXCEEDED",
     "activation_limit": "ACTIVATION_LIMIT_REACHED",
+    # C-10：同 roster 重名是结果词，不是异常；子会话在起跑前就被回滚。
+    "name_taken": "TEAM_NAME_TAKEN",
 }
 
 
@@ -82,7 +87,8 @@ class DefaultSubagentPolicy:
     personas: Mapping[str, str] = field(default_factory=dict)
     skill_dirs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     max_depth: int = MAX_DEPTH
-    max_active: int = MAX_ACTIVE_SUBAGENTS
+    # 委派与成员共用同一份额度（C-10）：默认值直接取 `MAX_MEMBERS`，不再另抄一个字面量。
+    max_active: int = MAX_MEMBERS
 
     @property
     def info(self) -> ComponentInfo:
@@ -159,16 +165,22 @@ class DefaultSubagentPolicy:
             skills=skills,
             skills_complete=skills_complete,
             capabilities=frozenset(),
+            # 成员身份只取委派入参这一个来源（C-10）：普通 subagent 恒为 None。
+            team_member_name=request.name,
         )
 
-    async def spawn(
+    def _prepare(
         self,
         request: SubagentRequest,
         parent: SessionEnv,
         *,
         parent_tool_call_id: str | None,
-    ) -> SubagentOutcome:
-        """深度与容量都是结果词；子会话的日志/过程只留在子会话自己那里。"""
+    ) -> tuple[SessionEnv, asyncio.Event, DelegationState] | SubagentOutcome:
+        """深度、额度、preset、组件与登记：spawn 与 spawn_member 共用的创建序列。
+
+        登记在子会话起跑之前；登记函数返回 `False`（同一 roster 重名）时回滚刚建出的
+        空日志与额度，**不启动**子会话——这是「重名不产生任何东西」的那道闸（C-10）。
+        """
         settings = parent.settings
         depth = settings.depth + 1
         if depth > self.max_depth:
@@ -188,6 +200,8 @@ class DefaultSubagentPolicy:
                 ),
             )
         preset = request.preset or self.default
+        if request.name is not None and preset is not None and preset not in self.allowed:
+            return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
         persona = None if preset is None else self.personas.get(preset)
         directories = self._skill_directories(preset, settings.workspace)
         child_catalog = parent.components.skill
@@ -199,8 +213,13 @@ class DefaultSubagentPolicy:
             with_approval(parent.components, "unavailable"), skill=child_catalog
         )
         # 子会话没有壳：无论有没有 preset，`present` / `ask_user` 都不得继承父的工具面。
+        # Team 工具是唯一按「父会话有没有投递通道」继承的一类（C-07）：普通 subagent
+        # 的工具表因此一行不变，团队成员才能向 Lead 与队友说话。
+        child_capabilities = (
+            frozenset({CAPABILITY_TEAM}) if parent.components.team is not None else frozenset()
+        )
         child_components = replace(
-            child_components, tool=parent.components.tool.filtered(frozenset())
+            child_components, tool=parent.components.tool.filtered(child_capabilities)
         )
         if preset is not None:
             # preset 决定工具面：从部署 preset 编译好的表里取，不导入父的局部工具限制。
@@ -234,15 +253,44 @@ class DefaultSubagentPolicy:
             components=child_components,
             approval_gate=UNAVAILABLE_APPROVAL_GATE,
             memory_state=MemoryState(),
+            # 预算读数按会话各记一份（C-08）：子会话继承同一份 `[team.budget]` 上限，
+            # 但它自己的 token / 墙钟 / 步数不记在父的读数上——否则子会话一被熔断，
+            # 父轮的那一步也会被判超限，父轮就无从「拿到结果再决定下一步」
+            # （`subagent-delegation` delta 的「父轮继续」场景）。
         )
         child_cancel = asyncio.Event()
         delegation.active += 1
         started = delegation.on_child_started
+        registered = True
         if started is not None:
             # 登记必须在子会话起跑之前：宿主从派发成功那一刻就该能查到它（design §3）。
-            # 登记失败不能反过来拒绝派发，与 `on_child_finished` 同一口径。
+            # 取消句柄与条目同一次交出：否则宿主可能「列表看得见、取消却 404」（C-02）。
+            # 登记返回 `False` 是重名的结果词来源（C-10）；异常仍按「不改判派发」吞掉。
             with contextlib.suppress(Exception):
-                started(child_env, parent_tool_call_id, request.task)
+                registered = (
+                    started(child_env, parent_tool_call_id, request.task, child_cancel) is not False
+                )
+        if not registered:
+            # 重名：条目没有登记，这条子会话绝不能起跑。空日志与额度一起回滚。
+            delegation.active -= 1
+            child_log.path.unlink(missing_ok=True)
+            return SubagentOutcome(
+                status="name_taken", detail=f"成员名字 {request.name} 已经被占用"
+            )
+        return child_env, child_cancel, delegation
+
+    async def spawn(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome:
+        """深度与容量都是结果词；子会话的日志/过程只留在子会话自己那里。"""
+        prepared = self._prepare(request, parent, parent_tool_call_id=parent_tool_call_id)
+        if isinstance(prepared, SubagentOutcome):
+            return prepared
+        child_env, child_cancel, delegation = prepared
         task = asyncio.create_task(
             run_session_env(
                 prompt=request.task, entry=ENTRY_SUBAGENT, env=child_env, cancel=child_cancel
@@ -266,6 +314,48 @@ class DefaultSubagentPolicy:
                 with contextlib.suppress(Exception):
                     finished(child_env)
         return _child_outcome(child_env, outcome)
+
+    def spawn_member(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome:
+        """建一个成员并立刻返回（C-10）：成员在后台跨轮存活，不占住 Lead 的这次工具调用。
+
+        句柄存进父会话的 `DelegationState.member_tasks`：根会话收尾时按它取消并等收尾，
+        任务本身也因此有一个强引用（否则可能被 GC 在半路回收）。
+        """
+        if request.name is None:
+            return SubagentOutcome(status="invalid_args", detail="成员必须有名字")
+        prepared = self._prepare(request, parent, parent_tool_call_id=parent_tool_call_id)
+        if isinstance(prepared, SubagentOutcome):
+            return prepared
+        child_env, child_cancel, delegation = prepared
+        session_id = child_env.log.session_id
+        delegation.member_tasks[session_id] = asyncio.create_task(
+            self._run_member(request, child_env, child_cancel, delegation)
+        )
+        return SubagentOutcome(status="ok", session_id=session_id)
+
+    async def _run_member(
+        self,
+        request: SubagentRequest,
+        env: SessionEnv,
+        cancel: asyncio.Event,
+        delegation: DelegationState,
+    ) -> None:
+        """成员的后台生命周期：跑完自己的一轮串，收尾时还回额度并摘句柄。"""
+        try:
+            await run_session_env(prompt=request.task, entry=ENTRY_SUBAGENT, env=env, cancel=cancel)
+        finally:
+            delegation.active -= 1
+            delegation.member_tasks.pop(env.log.session_id, None)
+            finished = delegation.on_child_finished
+            if finished is not None:
+                with contextlib.suppress(Exception):
+                    finished(env)
 
 
 class SubagentArgs(ToolArgs):
@@ -389,7 +479,12 @@ def _receipt(
 def _to_tool_result(
     outcome: SubagentOutcome, parent_log_path: FilePath, started_at: float
 ) -> ToolResult:
-    meta = _receipt(outcome, parent_log_path, started_at)
+    # 被取消的子会话不带结构化回执：收尾原因只住在子日志里，父结果词沿用既有映射（C-02）。
+    meta = (
+        None
+        if outcome.stop_reason == STOP_ABORTED
+        else _receipt(outcome, parent_log_path, started_at)
+    )
     code = outcome.failure_code or outcome.stop_reason or outcome.status
     if outcome.session_id:
         verb = "结束" if outcome.status == "ok" else "失败"
@@ -462,6 +557,17 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
             stop_reason=outcome.stop_reason,
             failure_code=code,
             detail=f"子会话 {session_id} 被围栏拒绝（{code}）：{outcome.detail or code}",
+        )
+    if outcome.stop_reason == STOP_TEAM_BUDGET_EXCEEDED:
+        # 子会话被团队预算熔断：父拿到的必须是失败语义，不能读成「成功了但没说话」
+        # （C-08 / F2 裁定：复用既有 `io_failed`，不新造状态词）。
+        detail = outcome.detail or STOP_TEAM_BUDGET_EXCEEDED
+        return SubagentOutcome(
+            status="io_failed",
+            session_id=session_id,
+            stop_reason=outcome.stop_reason,
+            failure_code=outcome.failure_code or STOP_TEAM_BUDGET_EXCEEDED,
+            detail=f"子会话 {session_id} 被团队预算熔断（{detail}）",
         )
     if outcome.stop_reason not in STOP_REASONS:
         return SubagentOutcome(

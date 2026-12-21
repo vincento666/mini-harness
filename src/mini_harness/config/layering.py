@@ -55,6 +55,8 @@ BUILTIN_DEFAULTS: dict[str, Any] = {
     "subagent": None,
     # 目标轮次策略同样只有配置文件一个来源。
     "goal": None,
+    # 团队预算（C-08）同上：只有配置文件一个来源，`None` 等价于三个维度全关。
+    "team": None,
     # 记忆开关：只有配置文件一个来源；`None` 等价于 `recall = false`。
     "memory": None,
     "session_dir": None,
@@ -95,6 +97,7 @@ class EffectiveSettings:
     tools: list[str] | None
     subagent: dict[str, Any] | None
     goal: dict[str, Any] | None
+    team: dict[str, Any] | None
     memory: dict[str, Any] | None
     session_dir: str | None
     workspace: str | None

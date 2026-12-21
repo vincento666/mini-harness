@@ -3,7 +3,9 @@
 > 执行者与判决者都**不是实现者**。证据栏写「命令 + 退出码 + 产物路径」，判决栏只写 `PASS` / `FAIL` / `PWF`（platform-worked-fine 之外无法观察）。
 > 身份与口令：宿主进程用环境变量 `MINIHNS_HOST_TOKEN`（**≥32 字符**）注入，不是从启动输出里抄。
 
-**结论（先行）**：U1–U6 六场 **全部 PASS**；改动白名单 **PASS**（产品代码只动 `tools/subagent.py`，`tools/dispatch.py` 与回合主循环零改动）。**真实端点 4.1 仍 BLOCKED（本沙箱无 provider 密钥）**——本表按 mock 端点判，不能替代 4.1，所以本 change 目前不具备归档 / 合入 `main` 的完整条件。
+**结论（先行）**：U1–U6 六场 **全部 PASS**；改动白名单 **PASS**（产品代码只动 `tools/subagent.py`，`tools/dispatch.py` 与回合主循环零改动）。本表按 mock 端点判，不能替代 4.1。真实端点 4.1 的实际时序：**首轮 BLOCKED（跑本表时本沙箱无 provider 密钥）→ 2026-12-20 第二轮拿到真实密钥后补跑，`invalid_args` / `MAX_STEPS` / `APPROVAL_UNAVAILABLE` 三条 PASS，`PROVIDER_ERROR` 仍未验证**（见 `subagent-structured-receipt-real-endpoint.md`）；因此本 change 目前不具备归档 / 合入 `main` 的完整条件。
+
+> **补记（2026-12-20，第二轮真实端点；只补记录，不改本场实测）**：U3 的 `PROVIDER_ERROR` 走的是 mock fixture 耗尽路径，**真实端点的 `PROVIDER_ERROR` 未验证**——`subagent` 入参没有 model / base_url / proxy 覆盖，父级 `--proxy` 无法只作用于子会话，需要子会话级端点 / 代理注入或可控断网窗口才能稳定触达。`PROVIDER_ERROR` 不得在 1.3 验收里记成通过。
 
 ## 0. 环境
 
@@ -58,7 +60,7 @@ git diff --stat 24040a3d b36a4655 -- src/mini_harness/tools/dispatch.py src/mini
 
 - **U1–U6 全部 `PASS`**。按本表口径，本 change 的 UAT 通过；mock 侧门禁四道（测试 / 覆盖率地板 / `mypy --strict` / ruff）独立复跑全绿。
 - `duration_ms` 只判「整数且 ≥ 0」，不判具体值（机器相关）；U1/U2/U3/U5/U6 实测均为非负整数。
-- **不能据此放行归档**：真实端点那一半（`docs/verification/subagent-structured-receipt-real-endpoint.md`，4.1）为 **BLOCKED（缺 provider 密钥）**，按 AGENTS.md 不得推定通过；本表不能替代它。
+- **不能据此放行归档**：真实端点 4.1 首轮 **BLOCKED（缺 provider 密钥）**、第二轮补跑到三条 PASS，**真实端点 `PROVIDER_ERROR` 仍未验证**（无子会话级端点 / 代理注入；U3 的 PASS 只覆盖 mock 的 fixture 耗尽路径），按 AGENTS.md 不得推定通过，本表不能替代它。
 
 ## 3. 偏离与限制（如实记录，不判 ISSUES）
 
@@ -74,3 +76,10 @@ git diff --stat 24040a3d b36a4655 -- src/mini_harness/tools/dispatch.py src/mini
 - 每场父日志：`U1-history.json` … `U6-history.json`（`/history/events?from=0` 的完整耐久记录）。
 - 宿主启动输出：`U1-host.log` … `U6-host.log`（只有监听地址与工作区；被全局 gitignore 的 `*.log` 排除，不入库，判据不依赖它）。
 - 本轮原始运行目录：`/tmp/uat-runs/<场次>/`（`sessions/*.jsonl` 为真实子日志，临时目录，不随仓库保留）。
+
+## 5. 归档 sync 记录（2026-12-21，只补记录，不改本场实测）
+
+- **主规格 sync（tasks 4.6）已完成**：`openspec/specs/subagent-delegation/spec.md` 的「父子日志只通过 tool 结果相连」已按 delta 落地（八键回执、`receipt=1`、派发前失败的空 id / `null` / `-1`、坏日志 `-1`、`content` 三段、取消不带回执 + 五个新 Scenario）。`npx -y @fission-ai/openspec@2.4.1 validate --all --strict` 由 18 passed / 31 failed（49 items）变 **19 passed / 30 failed（49 items）**，失败集合只少本 change 一行。
+- **归档模拟（临时副本）**：单独 `archive subagent-structured-receipt --yes`、以及「1.1 → 1.2 → 1.3」连做三次，均报「Specs already in sync; no files changed」，`host-api` 与 `subagent-delegation` 两份主规格逐字节不动。
+- **仍未验证（不得写成 PASS）**：真实端点 `PROVIDER_ERROR` 一条（见 `subagent-structured-receipt-real-endpoint.md` §未验证）。本 change 因此**不具备归档 / 合入 `main` 的完整条件**，4.6 的完成不等于验收通过。
+- **观察项 O1（跨 Requirement 措辞冲突，本轮不改）**：主规格「spawn 生命周期由 SubagentPolicy 拥有」里仍写着 `ok` 无最终文本时文案「…结束（{stop_reason}），没有最终文本」，而本 change 同步进来的句子是固定句「它没有留下收尾文本。」（实现与 `tests/test_subagent.py` 也都是后者）。两句都带 MUST、分属两条 Requirement，改任一句等于改判据，故本轮只记录、不动手；需要人裁后另开 change 收敛，否则归档复核时「规格 ↔ 实现」这一轴会看到自相矛盾。
