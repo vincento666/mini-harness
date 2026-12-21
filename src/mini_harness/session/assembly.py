@@ -464,7 +464,11 @@ def assemble(
     # 再按入口声明的宿主能力裁掉 present / ask_user（host-tool-gating）。
     capabilities = capabilities_for_entry(entry)
     subagent_policy = build_subagent_policy(
-        layered.subagent, skills, recall_enabled=memory_options.recall
+        layered.subagent,
+        skills,
+        recall_enabled=memory_options.recall,
+        # preset 的模型绑定在 mock 下无处生效：装配期就拒，不等派发期。
+        provider=provider_name,
     )
     if isinstance(subagent_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)

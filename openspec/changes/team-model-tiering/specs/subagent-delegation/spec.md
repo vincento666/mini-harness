@@ -35,9 +35,9 @@
 
 ### Requirement: 模型不改变工具与权限
 
-改 preset 的 `model` MUST NOT 改变该 preset 的工具表、沙箱子档、审批模式、`max_steps` 或预算上限；模型与权限/工具是两条独立轴，MUST NOT 出现「模型越强、权限越大」的绑定。
+改 preset 的 `model` MUST NOT 改变该 preset 的工具表、沙箱子档、审批模式、`max_steps` 或预算上限；模型与权限/工具是两条独立轴，MUST NOT 出现「模型越强、权限越大」的绑定。模型绑定 SHALL 进部署组合事实（`SubagentPolicy.info` 的 `config_hash`）：只改 `model` 也换 hash。
 
 #### Scenario: 模型不改变权限与工具
 
 - **WHEN** 只把 `implementer` 的 `model` 从 `a` 改成 `b`，其它配置不动
-- **THEN** 子会话的 `session/start.tools`、`turn/start.sandbox` / `approval`、`max_steps` 与改前逐字相同，只有 `model/request.model` 变
+- **THEN** 子会话的 `session/start.tools`、`turn/start.sandbox` / `approval`、`max_steps` 与改前逐字相同，只有 `model/request.model` 与 `config_hash` 变

@@ -28,7 +28,7 @@ from mini_harness.components import (
     with_approval,
 )
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
-from mini_harness.loop.settings import SandboxLevel, SessionSettings
+from mini_harness.loop.settings import ProviderEndpoint, SandboxLevel, SessionSettings
 from mini_harness.loop.turn_loop import (
     ENTRY_SUBAGENT,
     NETWORK_FAILURE_CODES,
@@ -86,6 +86,8 @@ class DefaultSubagentPolicy:
     registries: Mapping[str, ToolRegistry] = field(default_factory=dict)
     personas: Mapping[str, str] = field(default_factory=dict)
     skill_dirs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # preset → 静态模型绑定（Phase 3）。缺键 = 继承父端点模型；preset 表即白名单。
+    models: Mapping[str, str] = field(default_factory=dict)
     max_depth: int = MAX_DEPTH
     # 委派与成员共用同一份额度（C-10）：默认值直接取 `MAX_MEMBERS`，不再另抄一个字面量。
     max_active: int = MAX_MEMBERS
@@ -102,7 +104,7 @@ class DefaultSubagentPolicy:
         return self.allowed
 
     def _deploy_facts(self) -> dict[str, Any]:
-        """只覆盖部署事实：默认档、白名单、每档工具名、persona、技能目录。"""
+        """只覆盖部署事实：默认档、白名单、每档工具名、persona、技能目录、模型绑定。"""
         return {
             "default": self.default,
             "allowed": list(self.allowed),
@@ -111,6 +113,8 @@ class DefaultSubagentPolicy:
                     "tools": [definition.name for definition in registry.definitions()],
                     "persona": self.personas.get(preset_id, ""),
                     "skills": list(self.skill_dirs.get(preset_id, ())),
+                    # 绑定模型是组合事实：只改它也要换 `config_hash`。
+                    "model": self.models.get(preset_id, ""),
                 }
                 for preset_id, registry in sorted(self.registries.items())
             },
@@ -153,10 +157,19 @@ class DefaultSubagentPolicy:
                     ),
                 )
             sandbox = request.sandbox  # type: ignore[assignment]
+        # 模型分层只有一个来源：preset 绑了 `model` 就只替换端点里的模型名，其余两条
+        # （`base_url` / `api_key_env`）与父逐字相同。装配期已拒掉「mock + model」，
+        # 所以有绑定就必然有父端点——这一条是断言，不是第二条运行期分支。
+        endpoint: ProviderEndpoint | None = parent.endpoint
+        bound_model = None if preset is None else self.models.get(preset)
+        if bound_model is not None:
+            assert parent.endpoint is not None
+            endpoint = replace(parent.endpoint, model=bound_model)
         return replace(
             parent,
             max_steps=parent.max_steps if request.max_steps is None else request.max_steps,
             sandbox=sandbox,
+            endpoint=endpoint,
             depth=depth,
             parent_session_id=parent_session_id,
             parent_tool_call_id=parent_tool_call_id,
