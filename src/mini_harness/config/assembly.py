@@ -31,7 +31,9 @@ from mini_harness.tools.skill import skill_tool_definitions
 from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
 
 _SUBAGENT_KEYS = frozenset({"preset", "allowed_presets", "presets"})
-_PRESET_KEYS = frozenset({"tools", "persona", "skills"})
+# `model` 是本 change 加的一位：preset 的静态模型绑定。**preset 表即白名单**——
+# 写进来的模型名就是被授权的集合，不另立第二处白名单键；`tier` / `auto` 仍是未知键。
+_PRESET_KEYS = frozenset({"tools", "persona", "skills", "model"})
 # preset 的 skills 是一张挂 provider 的表；现在只有 filesystem 一种（ADR-0040）。
 _PRESET_SKILL_KEYS = frozenset({"kind", "dirs"})
 SKILL_KINDS = frozenset({"filesystem"})
@@ -87,6 +89,7 @@ def _presets(
     skills: Sequence[Skill],
     *,
     recall_enabled: bool,
+    provider: str | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 已编译的 preset 表；任何形状/引用错误都是配置失败。"""
     unknown = sorted(set(value) - _SUBAGENT_KEYS)
@@ -113,6 +116,7 @@ def _presets(
     tool_names: dict[str, tuple[str, ...]] = {}
     personas: dict[str, str] = {}
     skill_dirs: dict[str, tuple[str, ...]] = {}
+    models: dict[str, str] = {}
     for preset_id, spec in raw_presets.items():
         if not isinstance(preset_id, str) or not preset_id:
             return _invalid("[subagent.presets] 的 id 必须是非空字符串")
@@ -159,7 +163,22 @@ def _presets(
             return _invalid(f"[subagent.presets.{preset_id}].persona 必须是字符串")
         if isinstance(persona, str) and persona:
             personas[preset_id] = persona
+        model = spec.get("model")
+        if model is not None:
+            # 空串 / 纯空白与 `persona` 不同：模型名没有「留空即不配」的语义，
+            # 静默当没写会让「配了却没生效」不可观察，所以它是一个配置失败。
+            if not isinstance(model, str) or not model.strip():
+                return _invalid(f"[subagent.presets.{preset_id}].model 必须是非空字符串")
+            models[preset_id] = model
         tool_names[preset_id] = tuple(tools)
+
+    if models and provider == "mock":
+        # mock 没有端点（`session/assembly.build_provider` 只对它返回端点 `None`），
+        # 模型名在那里没有可替换的对象；静默忽略等于让分层配置看起来生效了。
+        return _invalid(
+            f"[subagent.presets] 不能在 provider=mock 下绑定模型："
+            f"{_names_joined(sorted(models))} 的 model 没有可生效的端点"
+        )
 
     if default is not None and default not in tool_names:
         return _invalid(f"[subagent] preset {default} 不在 presets 里")
@@ -179,6 +198,7 @@ def _presets(
         registries=registries,
         personas=personas,
         skill_dirs=skill_dirs,
+        models=models,
     )
     # preset registry 是给子会话编译的：子会话没有壳，宿主能力一律按空集裁。
     catalog = _catalog(
@@ -201,8 +221,13 @@ def build_subagent_policy(
     skills: Sequence[Skill] = (),
     *,
     recall_enabled: bool = False,
+    provider: str | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
-    """`[subagent]` 节 → 子代理策略；未配置时是「继承父组合」的默认策略。"""
+    """`[subagent]` 节 → 子代理策略；未配置时是「继承父组合」的默认策略。
+
+    `provider` 是父会话的端点事实：`mock` 没有端点，preset 里写 `model` 在那里没有可替换的
+    对象，因此那一档是配置失败（不是静默忽略）。为 `None` 表示调用方没有这份事实，不判。
+    """
     if raw is None:
         return DefaultSubagentPolicy()
     return _presets(
@@ -210,6 +235,7 @@ def build_subagent_policy(
         _known_tools(skills, recall_enabled=recall_enabled),
         skills,
         recall_enabled=recall_enabled,
+        provider=provider,
     )
 
 
