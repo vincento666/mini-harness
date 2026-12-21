@@ -38,7 +38,7 @@ class DispatchOutcome:
 
 
 PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset(
-    {"write", "edit", "bash", "subagent", "memory", "memory_write_topic"}
+    {"write", "edit", "bash", "subagent", "memory", "memory_write_topic", "team_spawn", "team_stop"}
 )
 
 # 「要问人」的落盘钩子：提问之前先写 `approval/request`，写不进去就不问人（ADR-0002 第 9 条）。

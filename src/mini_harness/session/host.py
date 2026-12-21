@@ -83,6 +83,9 @@ QUEUE_DEPTH = 1
 EVENT_QUEUE_MAX = 1024
 # `wait_agent` 的轮询间隔：等的是「队友本轮收尾」，不造事件、不订阅（C-07 design §4）。
 WAIT_POLL_SECONDS = 0.02
+# 成员收尾的等待上限（C-10）：取消已置位时它在一个轮询间隔内就收尾；超过上限就强制
+# 取消后台任务，避免根收尾被一个卡死的 provider 永久挂住。
+MEMBER_STOP_TIMEOUT_SECONDS = 30.0
 
 # 会话状态：只有这三个值（H1 spec）。
 SessionStatus = Literal["idle", "running", "ended"]
@@ -646,6 +649,30 @@ def notify_lead(state: HostState, env: SessionEnv, *, name: str, roster_root: st
     )
 
 
+async def stop_members(state: HostState, *, root_session_id: str) -> None:
+    """根会话收尾：取消并等它 roster 内的全部成员收尾（C-10；v1 没有自动回收定时器）。
+
+    成员的后台任务句柄在 Lead 的 `DelegationState.member_tasks` 里；先置取消位（成员自己
+    走取消路径写 `session/end`），再等任务结束。超时只影响等待——任务被强制取消，
+    不让根收尾被一个卡死的 provider 永久挂住。
+    """
+    member_ids = [
+        session_id
+        for session_id, entry in state.children.items()
+        if entry.roster_root == root_session_id
+    ]
+    for session_id in member_ids:
+        cancel_child(state, session_id)
+    handle = state.sessions.get(root_session_id)
+    tasks = [] if handle is None else list(handle.env.delegation.member_tasks.values())
+    if not tasks:
+        return
+    _, pending = await asyncio.wait(tasks, timeout=MEMBER_STOP_TIMEOUT_SECONDS)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
 @dataclass(frozen=True)
 class CommandResponse:
     """一条命令的结果：给客户端的文本、ok 与执行之后的游标。"""
@@ -997,6 +1024,9 @@ class HostSession:
     pending: PendingSelection | None = None
     # 已校验、等下一个轮边界装上的围栏两条轴（design §2）；同上，切换不落事件（ADR-0067）。
     pending_permission: PermissionAxes | None = None
+    # 宿主状态的反向引用（C-10）：根会话收尾要连带它的 roster，成员表在 `HostState` 上。
+    # 只给进程内使用，不进 `view()`、不落盘。
+    state: HostState | None = None
 
     @property
     def last_seq(self) -> int:
@@ -1191,6 +1221,32 @@ class HostTeamChannel:
             meta={"to_session_id": session_id},
         )
 
+    async def stop(self, *, sender: SessionEnv, target: str) -> TeamDelivery:
+        """取消一个成员并等它收尾（C-10）：返回时条目已摘掉，状态已经收敛到 `ended`。
+
+        可停止集合与可打断集合同一份（发送方名下的 roster）；根会话不在其中，成员也
+        停不了自己。等待复用 `wait_agent` 的轮询间隔，不新增第二条真相。
+        """
+        state = self._state
+        resolved = _resolve_target(state, sender.log.session_id, target)
+        if resolved is None:
+            return TeamDelivery(TEAM_TARGET_UNKNOWN, f"团队里没有可停止的成员：{target}")
+        session_id = resolved.session_id
+        if session_id not in {item.session_id for item in roster_of(state, sender.log.session_id)}:
+            return TeamDelivery(TEAM_TARGET_UNKNOWN, f"没有可停止的成员：{target}")
+        if not cancel_child(state, session_id):
+            return TeamDelivery(TEAM_TARGET_UNKNOWN, f"{target} 已经收尾：没有可停止的成员")
+        try:
+            async with asyncio.timeout(MEMBER_STOP_TIMEOUT_SECONDS):
+                while session_id in state.children:
+                    await asyncio.sleep(WAIT_POLL_SECONDS)
+        except TimeoutError:
+            return TeamDelivery(
+                "TOOL_TIMEOUT",
+                f"等了 {MEMBER_STOP_TIMEOUT_SECONDS:g} s，{target} 这一轮还没收尾",
+            )
+        return TeamDelivery("OK", f"成员 {target} 已经收尾", meta={"to_session_id": session_id})
+
 
 def _session_env(prepared: Prepared) -> SessionEnv:
     """装配结果 + host 的 approval 组件 → 一次会话的运行时环境。"""
@@ -1207,7 +1263,11 @@ def _wire_handle(
 ) -> HostSession:
     """把一个装配好的会话接成 host 句柄：chunk sink、两道门、子会话登记、事件订阅。"""
     handle = HostSession(
-        settings=prepared.settings, log=prepared.log, env=env, created_at=created_at
+        settings=prepared.settings,
+        log=prepared.log,
+        env=env,
+        created_at=created_at,
+        state=state,
     )
     handle.stream.attach_durable(
         lambda chunk: prepared.log.append("assistant/chunk", chunk.payload())
@@ -1233,9 +1293,19 @@ def _wire_handle(
         tool_call_id: str | None,
         task: str,
         cancel: asyncio.Event,
-    ) -> None:
-        # 登记失败（同 roster 重名）只对 Team 策略有意义：普通 subagent 不带名字，永远成功。
-        register_child_started(state, child_env, tool_call_id, task, cancel)
+    ) -> bool:
+        # 成员身份取子会话设置里的一个来源（C-10）：`team_spawn` 填了名字，普通 subagent
+        # 没有。登记返回的布尔必须回传给策略——它据此回滚重名的那条子会话。
+        settings = child_env.settings
+        return register_child_started(
+            state,
+            child_env,
+            tool_call_id,
+            task,
+            cancel,
+            name=settings.team_member_name,
+            preset=settings.subagent_preset,
+        )
 
     handle.env.delegation.on_child_started = on_child_started
     handle.env.delegation.on_child_finished = lambda child_env: child_finished(state, child_env)
@@ -1612,6 +1682,9 @@ async def _run_turn(
                     None,
                     GoalRound(goal=decision.goal, round=decision.round),
                 )
+        if handle.status == SESSION_ENDED and handle.state is not None:
+            # 根会话收尾连带它的 roster（C-10）：成员是进程内资产，不能留成孤儿。
+            await stop_members(handle.state, root_session_id=handle.log.session_id)
 
 
 def cancel_session(handle: HostSession) -> bool:
@@ -1825,3 +1898,5 @@ async def shutdown(state: HostState) -> None:
             handle.ended_by_failure = False
         elif handle.status == SESSION_IDLE:
             close_session(handle)
+        # 服务退出也是 v1 的三条回收路径之一（C-10）：每个根会话名下的成员一起收尾。
+        await stop_members(state, root_session_id=handle.log.session_id)

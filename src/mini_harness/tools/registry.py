@@ -75,6 +75,7 @@ ToolOutcome = Literal[
     "ACTIVATION_LIMIT_REACHED",
     "TEAM_TARGET_UNKNOWN",
     "TEAM_QUEUE_FULL",
+    "TEAM_NAME_TAKEN",
 ]
 
 

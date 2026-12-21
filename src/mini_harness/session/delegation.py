@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -30,4 +30,9 @@ class DelegationState:
     # 子会话写出 `session/start` 之前，标题只能由它派生（ADR-0071：两者只是通知）。
     # 第四参是子会话自己的取消事件：登记与句柄在同一次调用里交出去，宿主因此不存在
     # 「列表可见、取消却 404」的窗口（C-02 design §3）。
-    on_child_started: Callable[[SessionEnv, str | None, str, asyncio.Event], None] | None = None
+    # 返回值是登记结果（C-10）：`False` 表示同一 roster 重名、条目没有登记，调用方必须
+    # 取消并回滚这条子会话，不能留下「在跑但不在 roster」的半登记。
+    on_child_started: Callable[[SessionEnv, str | None, str, asyncio.Event], bool] | None = None
+    # 成员的后台任务（C-10）：`team_spawn` 建完成员立刻返回，任务要活过这次工具调用；
+    # 句柄放在父会话的账本里，根会话收尾时按它取消并等收尾（不另起定时器）。
+    member_tasks: dict[str, asyncio.Task[None]] = field(default_factory=dict)
