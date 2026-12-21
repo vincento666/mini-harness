@@ -213,12 +213,13 @@ async def dispatch_tool_call(
                             f"{conflict.tool} 写入，等待 {conflict.waited:g} 秒后仍未释放；"
                             "稍后重试或换别的文件。"
                         ),
-                    )
+                    ),
+                    approval=approval,
                 )
             )
 
-    stages("execute")
     try:
+        stages("execute")
         # 每次调用都带上自己的身份：子会话的 `session/start` 靠它与父结果对上（M12）。
         result = await definition.run(args, replace(context, tool_call_id=call.id))
     except TimeoutError as exc:
