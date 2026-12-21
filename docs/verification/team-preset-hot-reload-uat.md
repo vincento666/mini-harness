@@ -4,7 +4,8 @@
 > 与 `specs/subagent-delegation/spec.md`。执行者与判决者 MUST 不是实现者（ADR-0025 / ADR-0050）；
 > 只有 tty 交互、屏幕观感等真正需要人的场次才升级，先问人「继续代跑还是人来跑」。
 >
-> 基线 `exp/agent-team-0.1.5@3c2d436`。本 change 未 apply 前本文件只是骨架；apply 后才填观察表。
+> 实现基线 `exp/agent-team-0.1.5@7df16aa`（实现分支 `change/team-preset-hot-reload-impl`）。
+> 本文件仍是骨架：UAT 须由独立代理执行与判决，实现会话不自证通过。
 
 ## 前置
 
