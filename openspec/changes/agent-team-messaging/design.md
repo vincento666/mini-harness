@@ -101,7 +101,7 @@ class Inbox:
 
 ## 9. DSH 对齐
 
-同 proposal：两条 `aligned` / 两条 `simplified` / 一条 `deferred`，一手复核属 C-09。
+同 proposal（一手 `fcc0ad46`）：三条 `aligned`（消息是接收方输入、复用既有消息事件、发送方归属 durable）、三条 `simplified`（轮边界投递、进程内队列、权限面）、一条 `deferred`（跨重启恢复）；逐条出处见 `docs/verification/agent-team-dsh-parity-review.md`。
 
 ---
 
