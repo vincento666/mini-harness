@@ -406,6 +406,21 @@ async def test_a_zero_wait_limit_conflicts_without_waiting(
     assert conflict.waited == 0.0
 
 
+async def test_a_queued_waiter_takes_over_an_expired_lease_immediately(tmp_path: Path) -> None:
+    """已入队的等待者不会睡满上限：租约一过期就接管（`LEASE_WAIT_SECONDS` 保持默认 5 s）。"""
+    key = path_key(tmp_path, "a.md")
+    table = WriteLeaseTable()
+    assert await table.acquire(path=key, owner="s-holder", parent=None, tool="write") is None
+    waiter = asyncio.create_task(table.acquire(path=key, owner="s-next", parent=None, tool="write"))
+    await asyncio.sleep(0.02)  # 让它真正入队等待
+    # 只把这一条租约的到期时刻拨到过去；`LEASE_HOLD_SECONDS` / `LEASE_WAIT_SECONDS` 保持默认。
+    table._leases[key].expires_at = time.monotonic() - 1.0
+
+    conflict = await asyncio.wait_for(waiter, timeout=1.0)
+
+    assert conflict is None, "等待者在租约过期后应立刻接管，而不是睡满 5 s 才被拒"
+
+
 def _raising_registry() -> ToolRegistry:
     """只有 `write` 会在执行段抛 `OSError`；其余工具原样。"""
 

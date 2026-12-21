@@ -24,6 +24,9 @@ MAX_MEMBERS = MAX_ACTIVE_SUBAGENTS
 # 不开 CLI / 配置开关——不加没被要求过的可配置性（design §3.4）。
 LEASE_WAIT_SECONDS = 5.0
 LEASE_HOLD_SECONDS = 60.0
+# 等待时的轮询分片：每个分片重判一次租约是否已过期，保证排队者不会睡满等待上限
+# 才看到「过期可接管」。内部常量，不开 CLI / 配置（design §3.3）。
+_LEASE_POLL_SECONDS = 0.05
 
 
 @dataclass
@@ -87,9 +90,10 @@ class WriteLeaseTable:
             if remaining <= 0:
                 return LeaseConflict(holder=lease.owner, tool=lease.tool, waited=LEASE_WAIT_SECONDS)
             try:
-                await asyncio.wait_for(lease.released.wait(), remaining)
+                await asyncio.wait_for(lease.released.wait(), min(remaining, _LEASE_POLL_SECONDS))
             except TimeoutError:
-                return LeaseConflict(holder=lease.owner, tool=lease.tool, waited=LEASE_WAIT_SECONDS)
+                # 分片到期只是回到循环重判：持有者可能已经过期，过期即可接管。
+                continue
 
     def release(self, *, path: str, owner: str) -> None:
         """只释放自己持有的那一条；别人的不动（防误放）。"""
