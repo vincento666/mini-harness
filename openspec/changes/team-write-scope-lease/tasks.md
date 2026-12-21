@@ -34,7 +34,7 @@
 - [x] 4.1 `uv run ruff format --diff src tests`、`uv run ruff check src tests`、`uv run mypy --strict src` 退出码 0
 - [x] 4.2 `uv run coverage erase && uv run coverage run -m pytest -q && uv run coverage combine && uv run coverage report --fail-under=94 --show-missing`（三步不可拆），`TOTAL` ≥ 94
 - [x] 4.3 `openspec validate team-write-scope-lease --strict` 通过；`openspec validate --all --strict` 为 20 passed / 30 failed，**30 项均为基线既有账、本 change 不在失败集合**（propose 在 main 上是 27 项；exp 基线本身多 3 项）；`git diff --name-only 7df16aa -- src/mini_harness/loop/ src/mini_harness/tools/file_tools.py src/mini_harness/tools/registry.py` 为空（内核零改动；任务书写的 `main...HEAD` 在 exp 基线上会把整条 exp 差异算进来，改按基线提交比）
-- [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh team-write-scope-lease`
+- [x] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh team-write-scope-lease`
 
 ## 5. 收尾（change 末尾固定四项）
 
