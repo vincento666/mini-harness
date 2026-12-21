@@ -1,0 +1,53 @@
+From 1fc2c3fa8d7ce78127a2845565210e9bf29bdc58 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?=E6=B5=8B=E8=AF=95=E5=B7=A5=E7=A8=8B=E5=B8=88?= <qa@local>
+Date: Mon, 21 Dec 2026 08:24:58 +0800
+Subject: [PATCH] =?UTF-8?q?docs(verification):=20=E5=9B=9E=E5=A1=AB=20C-06?=
+ =?UTF-8?q?=20UAT=20=E8=A7=82=E5=AF=9F=E8=A1=A8=EF=BC=88U1=E2=80=93U5=20?=
+ =?UTF-8?q?=E7=8B=AC=E7=AB=8B=E5=88=A4=E5=86=B3=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- U1 PASS：mock 端点下子条目 22 次采样 running×21 → ended，收尾后仅 1 条且 running 残留 0；
+  idle 端到端无生产者（one-shot），记未验证并单列函数级读数
+- U2 PASS：列表与详情均恰十键、无 name/preset/roster_root；与基线 cc33c62 观测 diff 为空
+- U3 未验证：无 team_spawn，spawn 不接收 name，命名入口转 C-10
+- U4 PASS（可观察半）：8 个真并发子代理占满额度、第 9 个 activation_limit 且无第 9 份日志；
+  「7 普通 + 2 成员」端点不可达，记未验证
+- U5 PASS：父 tool/result 与 SSE 16 帧序列与基线逐字节相同；protocol=1、features 两项、capabilities 五键
+- 只动 docs/verification/team-member-surface-uat.md；src/ tests/ shell/ 零改动；不 force、不合 main
+---
+ docs/verification/team-member-surface-uat.md | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/docs/verification/team-member-surface-uat.md b/docs/verification/team-member-surface-uat.md
+index a7064222..2c76ef13 100644
+--- a/docs/verification/team-member-surface-uat.md
++++ b/docs/verification/team-member-surface-uat.md
+@@ -1,6 +1,6 @@
+ # team-member-surface（C-06）UAT 场次
+ 
+-**状态**：**待独立代理执行与判决**（骨架在 propose 时立，ADR-0025 / ADR-0050）。执行者与判决者都不得是实现者：本文件的「场次」与「观察表」由独立代理在独立会话里跑并填，实现者只补证据指针与可达性分析。
++**状态**：**已由独立代理执行并判决**（2026-12-21，被测头 `066b27db`，内含 C-06 全部提交 `f802144`→`bc98637`）。骨架在 propose 时立，ADR-0025 / ADR-0050：执行者与判决者都不得是实现者，本轮两者均为独立代理；实现者只补证据指针与可达性分析。观察表已回填，其中 U1 的 `idle`、U3、U4 的「7 普通 + 2 成员」前置不可达，按「未验证」记录（转 C-10）。
+ 
+ **判据来源**：`openspec/changes/team-member-surface/specs/subagent-delegation/spec.md`（四条 ADDED Requirement）；基线为 C-06 的 apply 分支 `change/team-member-surface`（自 `cc33c62` 切出）。
+ 
+@@ -75,8 +75,10 @@ uv run --frozen minihns host --http --host 127.0.0.1 --port 7813 \
+ 
+ | # | 场次 | 观察值 | 判决 |
+ | --- | --- | --- | --- |
+-| 1 | U1 | | |
+-| 2 | U2 | | |
+-| 3 | U3 | | |
+-| 4 | U4 | | |
+-| 5 | U5 | | |
++| 1 | U1 | 本地 `minihns host --http`（`--provider mock` + 父轮派一个 `subagent` 的 fixture）：子条目 22 次采样里 21 次 `running`、收尾后 1 次 `ended`；收尾后列表该 id 仅 1 条、`status=ended`、`running` 残留 0；子日志末条 `session/end`（`stop_reason=MODEL_COMPLETED`）；**`idle` 端到端未出现**（one-shot，`turn/end` 与 `session/end` 之间没有 await）→ `idle` 记未验证，其函数级读数见下「读数口径」 | PASS（`running → ended`）；`idle` 未验证 |
++| 2 | U2 | `GET /sessions` 与 `GET /sessions/{id}` 均恰十键：`created_at`、`depth`、`last_seq`、`parent_session_id`、`parent_tool_call_id`、`session_id`、`status`、`title`、`turns`、`workspace`；详情与列表逐项相同（`last_seq` 除外）；任何响应里没有 `name` / `preset` / `roster_root`；与基线 `cc33c62` 的同一脚本观测 `diff` 为空（逐字节相同） | PASS |
++| 3 | U3 | **端点不可达**：C-06 没有 `team_spawn`，`DefaultSubagentPolicy.spawn` 不接收 `name`、宿主 `on_child_started` 也不传，带名字成员在端点上没有生产者；只有函数级判据 `tests/test_subagent.py::test_a_duplicate_member_name_is_refused_within_one_roster`（同根拒绝、跨根独立、`ended` 后可复用） | 未验证（转 C-10） |
++| 4 | U4 | `MAX_MEMBERS == MAX_ACTIVE_SUBAGENTS == DefaultSubagentPolicy().max_active == 8`；用阻塞 provider 造 8 个**真实并发**子代理 → `delegation.active == 8`、8 份子日志；第 9 个派发返回 `activation_limit`（工具层映射 `ACTIVATION_LIMIT_REACHED`）、不抛异常、无第 9 份子日志、`active` 仍 8（不多扣、不截断）。端点侧「HTTP 连派 9 个」与「7 普通 + 2 成员」不可达（父轮串行、成员无生产者） | PASS（可观察半）；「7 + 2」未验证 |
++| 5 | U5 | 与基线 `cc33c62` 同一脚本差分 `diff` 为空：父 `tool/result`（`payload` 五键、`receipt` 八键、`status=ok`、`stop_reason=MODEL_COMPLETED`、`turns=1`、`receipt=1`、content 文本逐字相同）、父 SSE 16 帧记录序列 + 末帧 `stream/end`；`protocol=1`、`features=["chunks","delta"]`、`capabilities` 五键 | PASS |
++
++**读数口径**：U1 / U2 / U5 跑在本机 loopback 的 `minihns host --http` 上（mock fixture，**不是**真实 provider；真实端点的 `running → ended` 证据见 `team-member-surface-real-endpoint.md`）。U5 的「逐字相同」是同一脚本分别在 `cc33c62` 与 `066b27db` 上各跑一次、再 `diff` 两份观测 JSON（状态采样、十键、`tool/result`、SSE 帧序列）退出 0。U1 的 `idle` 只有函数级读数：20 次连续查询 `view()["status"]` 恒为 `idle`、子日志逐字节不变、`last_seq` 仍 2、`turns` 仍 1、活条目仍在；追加 `turn/start` 后回到 `running`。U3 / U4 的成员半同为函数级（阻塞 provider + 真并发），不经端点。判决只覆盖本表列出的观察值。
+-- 
+2.47.3
+
