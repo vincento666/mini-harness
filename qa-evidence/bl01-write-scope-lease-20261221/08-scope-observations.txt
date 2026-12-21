@@ -1,0 +1,5 @@
+[无会话] 同路径两次并发写 -> OK / OK
+[bash] outcome=OK fence_code=None elapsed=0.005s content='退出码 0\n'
+[memory] outcome=MEMORY_INDEX_MODE fence_code=None
+[常量] LEASE_WAIT_SECONDS=5.0 LEASE_HOLD_SECONDS=60.0
+[不同工作区] 同一张表 ws1 持租时 ws2 同相对路径 -> OK elapsed=0.001s held=LeaseConflict(holder='s-holder-zzzz', tool='write', waited=5.0)

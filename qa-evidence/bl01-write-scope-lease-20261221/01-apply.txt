@@ -1,0 +1,83 @@
+### 基线：7df16aa3af6a44b6445040aef1b7b59545e55761  merge: docs/c10-closeout（C-10 记录欠项收口：UAT、Learning Gate、delta sync、变异全量复跑）进 exp/agent-team-0.1.5
+### 校验和（impl 目录）
+./apply-docs-reanchor.patch: OK
+./diffstat-on-propose.txt: OK
+./diffstat-S1.txt: OK
+./diffstat-S2.txt: OK
+./gates.txt: OK
+./HEAD.txt: OK
+./impl-test-lines.txt: OK
+./kernel-zero-diff.txt: OK
+./MANIFEST.md: OK
+./S1-table-and-dispatch.patch: OK
+./S2-tree-and-host.patch: OK
+./series/0001-feat-tools-BL-01-tasks-1.1-1.5.patch: OK
+./series/0002-feat-subagent-BL-01-tasks-2.1-2.2.patch: OK
+./series/0003-feat-host-BL-01-task-3.1.patch: OK
+./series/0004-docs-openspec-apply-exp-BL-01-tasks-0.2-0.3-4.x.patch: OK
+./series/0005-docs-openspec-1-WHEN-BL-01.patch: OK
+./series/0006-docs-openspec-tasks-1.1-5-s.patch: OK
+./series-list.txt: OK
+./team-write-scope-lease-impl.patch: OK
+./team-write-scope-lease-on-exp-baseline.patch: OK
+### 校验和（propose 目录）
+diffstat.txt: OK
+MANIFEST.md: OK
+openspec-validate-all-after-change.txt: OK
+openspec-validate-all-before-main-dd45448.txt: OK
+openspec-validate-change.txt: OK
+patch-apply-check.txt: OK
+team-write-scope-lease-propose.patch: OK
+### 1) propose（git am）
+应用：docs(openspec): propose team-write-scope-lease (BL-01 写作用域租约)
+### 2) S1（git apply --check + apply）
+正在检查补丁 src/mini_harness/session/delegation.py...
+正在检查补丁 src/mini_harness/tools/dispatch.py...
+正在检查补丁 src/mini_harness/tools/fences.py...
+正在检查补丁 tests/test_write_scope_lease.py...
+### 3) S2
+正在检查补丁 src/mini_harness/session/host.py...
+正在检查补丁 src/mini_harness/tools/subagent.py...
+正在检查补丁 tests/test_host_tool_gating.py...
+正在检查补丁 tests/test_subagent.py...
+正在检查补丁 tests/test_write_scope_lease.py...
+### 4) docs 重锚
+正在检查补丁 openspec/changes/team-write-scope-lease/design.md...
+正在检查补丁 openspec/changes/team-write-scope-lease/proposal.md...
+正在检查补丁 openspec/changes/team-write-scope-lease/specs/write-scope-lease/spec.md...
+正在检查补丁 openspec/changes/team-write-scope-lease/tasks.md...
+### 应用后工作区状态
+ M openspec/changes/team-write-scope-lease/design.md
+ M openspec/changes/team-write-scope-lease/proposal.md
+ M openspec/changes/team-write-scope-lease/specs/write-scope-lease/spec.md
+ M openspec/changes/team-write-scope-lease/tasks.md
+ M src/mini_harness/session/delegation.py
+ M src/mini_harness/session/host.py
+ M src/mini_harness/tools/dispatch.py
+ M src/mini_harness/tools/fences.py
+ M src/mini_harness/tools/subagent.py
+ M tests/test_host_tool_gating.py
+ M tests/test_subagent.py
+?? tests/test_write_scope_lease.py
+### 最终树
+3cb1c881ede241c16f945fc844f0e3c2626acc8d
+### 内核零 diff
+字节数：0
+### 总 diffstat
+ docs/adr/0068-write-scope-lease-in-process.md      |  23 ++
+ docs/verification/team-write-scope-lease-uat.md    |  40 ++
+ openspec/changes/team-write-scope-lease/design.md  | 163 ++++++++
+ .../changes/team-write-scope-lease/proposal.md     |  50 +++
+ .../team-write-scope-lease/specs/fences/spec.md    |  33 ++
+ .../specs/write-scope-lease/spec.md                | 115 ++++++
+ openspec/changes/team-write-scope-lease/tasks.md   |  44 +++
+ .../verification-contract.md                       |  87 +++++
+ src/mini_harness/session/delegation.py             |  91 +++++
+ src/mini_harness/session/host.py                   |  17 +-
+ src/mini_harness/tools/dispatch.py                 |  34 ++
+ src/mini_harness/tools/fences.py                   |   4 +
+ src/mini_harness/tools/subagent.py                 |   2 +
+ tests/test_host_tool_gating.py                     |  92 ++++-
+ tests/test_subagent.py                             |  68 +++-
+ tests/test_write_scope_lease.py                    | 421 +++++++++++++++++++++
+ 16 files changed, 1277 insertions(+), 7 deletions(-)

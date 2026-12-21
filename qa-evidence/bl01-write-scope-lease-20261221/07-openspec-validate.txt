@@ -1,0 +1,2 @@
+Change 'team-write-scope-lease' is valid
+EXIT=0

@@ -1,0 +1,3 @@
+默认常量（未 monkeypatch）：
+hold=0.2s wait_limit=5.0s hold_limit=60.0s -> holder=OK waiter=OK waiter_elapsed=0.384s fence_code=None
+hold=6.5s wait_limit=5.0s hold_limit=60.0s -> holder=OK waiter=DENIED_BY_FENCE waiter_elapsed=5.006s fence_code=None

@@ -1,0 +1,63 @@
+### A（propose + S1 + S2 + docs，按序 git am/git apply）write-tree: 3cb1c881ede241c16f945fc844f0e3c2626acc8d
+### B（propose + series/0001..0006，全 git am）HEAD^{tree}: 3cb1c881ede241c16f945fc844f0e3c2626acc8d
+### C（propose + team-write-scope-lease-impl.patch 单文件版）write-tree: 3cb1c881ede241c16f945fc844f0e3c2626acc8d
+
+### 逐文件内容哈希（git ls-files 全量，A vs B vs C）
+/tmp/bl01-a  541085b8edae493510ebf00ced6ffd3a998615920a3d875e121ca3eef174a1a6  -
+/tmp/bl01-b  541085b8edae493510ebf00ced6ffd3a998615920a3d875e121ca3eef174a1a6  -
+/tmp/bl01-c  541085b8edae493510ebf00ced6ffd3a998615920a3d875e121ca3eef174a1a6  -
+
+### 三个 worktree 里被改动/新增文件的新 blob sha（应与补丁 index 行新侧一致）
+100644 1d750eca9ad97ae51ccc42beee984ae1b8bf64db 0	src/mini_harness/session/delegation.py
+100644 11b324c7b1b1334b88898661918a3a8a88d4b407 0	src/mini_harness/session/host.py
+100644 6967a00aa9c3b98a6c19647ded900f29ed2d93b1 0	src/mini_harness/tools/dispatch.py
+100644 a98923992e0990fe73babd65f0b237fe150b35d6 0	src/mini_harness/tools/fences.py
+100644 32e6c8cf178c0bc7105aaec49c17d7db726030d8 0	src/mini_harness/tools/subagent.py
+100644 6dbd10ee53b14a4469128e5cff5be1f19c213a75 0	tests/test_host_tool_gating.py
+100644 3a511ebc0d96062aa93542b68fe5039ea1fc68eb 0	tests/test_subagent.py
+100644 ab491ad78e4ed8d38c365856c5fda0401af856ea 0	tests/test_write_scope_lease.py
+
+### 补丁 index 行（旧侧应等于基线 7df16aa 的 blob）
+index 3da1d21..1d750ec 100644
+index 9971c83..6967a00 100644
+index eb9225f..a989239 100644
+index 0000000..8efab33
+index 6cad911..11b324c 100644
+index 71fd62e..32e6c8c 100644
+index 9969b65..6dbd10e 100644
+index e7ca12a..3a511eb 100644
+index 8efab33..ab491ad 100644
+
+### 基线里对应的 blob（旧侧对照）
+100644 blob 3da1d21102b1d5759ee4c1aaac7ad5aa12215183	src/mini_harness/session/delegation.py
+100644 blob 6cad91189360eb70d5562bb994b0c67306a89f63	src/mini_harness/session/host.py
+100644 blob 9971c83c17a3475a67678a84b32e3e510dcd4afa	src/mini_harness/tools/dispatch.py
+100644 blob eb9225fa396b64c6c078218e10129c73abcff749	src/mini_harness/tools/fences.py
+100644 blob 71fd62edef1ab8431c9609cdc5ebc51c3c99bcde	src/mini_harness/tools/subagent.py
+100644 blob 9969b657ee2473640a3eb425a2db8f50b6eac1d1	tests/test_host_tool_gating.py
+100644 blob e7ca12a862b56506b7fe7f4174859d2c973f7f3b	tests/test_subagent.py
+
+### 直接对 5da6977 取证（origin 上存在 change/team-write-scope-lease-impl）
+git fetch origin 5da6977c2a39d3e987b037d62037acc05bb3b754  -> ok
+5da6977^{tree} = 3cb1c881ede241c16f945fc844f0e3c2626acc8d
+重建树 A/B/C   = 3cb1c881ede241c16f945fc844f0e3c2626acc8d
+git diff 5da6977 3cb1c88 | wc -l = 0
+
+### 提交链（与 series/ 各 patch 的 From 头逐一对上）
+5da6977 7980ced docs(openspec): tasks 1.1 明记短等待只为加速、不改变 5 s 默认
+7980ced 1d15a35 docs(openspec): 场景 1 的 WHEN 改为持有超过等待上限（BL-01 裁决）
+1d15a35 2e9756b docs(openspec): apply 重锚 exp 基线与门禁读数（BL-01 tasks 0.2/0.3/4.x）
+2e9756b 2f514fb feat(host): 宿主给根会话注入同一张租约表（BL-01 task 3.1）
+2f514fb da2f2ec feat(subagent): 子会话共享父的写作用域租约表（BL-01 tasks 2.1-2.2）
+da2f2ec 709ba0f feat(tools): 写作用域租约表与执行期互斥（BL-01 tasks 1.1-1.5）
+709ba0f 7df16aa docs(openspec): propose team-write-scope-lease (BL-01 写作用域租约)
+7df16aa 3c2d436 9276243 merge: docs/c10-closeout（C-10 记录欠项收口：UAT、Learning Gate、delta sync、变异全量复跑）进 exp/agent-team-0.1.5
+
+### origin 上的相关分支（与 MANIFEST §7.4「未推送任何分支」不符）
+091b410528229662b4fb0d99cb45b575b813aecc	refs/heads/change/team-write-scope-lease
+5da6977c2a39d3e987b037d62037acc05bb3b754	refs/heads/change/team-write-scope-lease-impl
+### propose 有两个提交对象、内容相同但基线不同
+091b410  parent=dd45448（propose 分支，基 main）  tree=8b54125d00baf6c61ee8341d7699457f688488ae
+709ba0f  parent=7df16aa（impl 分支父提交，基 exp）  tree=742f720cd08119c6b5c823f165e213802e9c6b67
+本地按 propose patch 重放（bl01-b 的 3f1a824）tree=742f720cd08119c6b5c823f165e213802e9c6b67 -> 与 709ba0f 一致
+本地最终树 write-tree=3cb1c881ede241c16f945fc844f0e3c2626acc8d -> 与 5da6977^{tree} 一致
