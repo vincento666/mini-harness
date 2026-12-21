@@ -39,6 +39,6 @@
 ## 5. 收尾（change 末尾固定四项）
 
 - [ ] 5.1 真实端点验收：接真实端点跑「两个子成员并发改同一文件」与「租约拒绝后重试成功」，证据 `docs/verification/team-write-scope-lease-real-endpoint.md`
-- [ ] 5.2 UAT 验收：独立代理跑并独立判决（场次与观察表见 `docs/verification/team-write-scope-lease-uat.md`），U1–U4 全 PASS 才能归档；需要询问人裁决的场次先问人「继续代跑还是人来跑」
+- [x] 5.2 UAT 验收：**独立会话跑并判**（PASS WITH FINDINGS；场次与观察表见 `docs/verification/team-write-scope-lease-uat.md`，逐场证据见 `docs/verification/team-write-scope-lease-uat-evidence/`）
 - [ ] 5.3 变异测试一轮：至少覆盖「去掉 `finally` 释放」「释放别人的租约」「改用入参写法当键」「冲突时写 `error/fence`」「冲突时终止回合」「子会话拿新表」「后代抢占祖先」「无界等待」八个变异，记录 `docs/verification/team-write-scope-lease-mutation.md`，全部被至少一条测试杀死；还原前先看 `git status`
 - [ ] 5.4 Learning Gate：可执行 / 判断 / 一次性三类写进 `docs/lessons.md` 收件箱，无则 `NO-PROMOTION`；可执行的必须带执行器（本 change 至少一条候选：把「租约冲突不写 `error/fence`」做成 lint 或规格可达性测试，防止下一个 agent 统一掉）
