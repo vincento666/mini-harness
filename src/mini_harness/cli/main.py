@@ -186,9 +186,12 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--api-key-file",
         default=None,
+        metavar="PATH",
         help=(
             "dotenv 格式的密钥文件（NAME=VALUE、# 注释、可选 export 与引号）。"
             "不读进程环境代理变量；没给时读 $MINIHNS_HOME/.env，不存在是正常情况。"
+            "显式给出但读不出（不存在 / 不可读 / 坏格式）是无条件失败，"
+            "哪怕继承环境里已有同名密钥。"
         ),
     )
     parser.add_argument(

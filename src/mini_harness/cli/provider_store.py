@@ -15,13 +15,18 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from mini_harness.credentials import CredentialFailure, Credentials
+from mini_harness.credentials import (
+    CREDENTIALS_WRITE_FAILED,
+    CredentialFailure,
+    Credentials,
+)
 from mini_harness.loop.settings import PROVIDER_PRESETS
 from mini_harness.provider.openai_compat import validate_base_url, validate_proxy
 from mini_harness.session.assembly import EXIT_INVALID_ARGUMENT, Failure
@@ -29,6 +34,8 @@ from mini_harness.session.assembly import EXIT_INVALID_ARGUMENT, Failure
 CONFIG_DIR_ENV = "MINIHNS_CONFIG_DIR"
 CONFIG_DIR_NAME = "minihns"
 PROVIDERS_FILE = "providers.json"
+# 迁移前的 v1 原样备份（0600）：回滚窗口，人裁「保留 .bak」（design §10）。
+PROVIDERS_BACKUP = f"{PROVIDERS_FILE}.bak"
 STORE_VERSION = 2
 
 # 会话装配时 token 经这个进程内环境变量交给适配器；它不落盘、不进日志。
@@ -210,6 +217,59 @@ class ProviderStore:
             if failure is not None:
                 return failure
         self.write(records, default_id)
+        return None
+
+    def migrate(self) -> CredentialFailure | None:
+        """启动期把 v1 的内联 token 搬进受管文件，再把记录改写成 v2（tasks 4.2）。
+
+        先写凭据并读回确认，再把 v1 原样复制成 `providers.json.bak`（0600），最后原子写 v2。
+        任一步失败都**不碰** `providers.json`：本次启动继续用旧 token 服务，下次再试。
+        """
+        try:
+            raw: object = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(raw, dict) or raw.get("version") != 1:
+            return None
+        items = raw.get("providers")
+        if not isinstance(items, list):
+            return None
+        records = tuple(
+            record for record in (_record_of(item) for item in items) if record is not None
+        )
+        # 同一键名出现两个不同 token 时不猜：谁都别覆盖谁，整个迁移留给人工处理。
+        pending: dict[str, str] = {}
+        for record in records:
+            if record.token == "":
+                continue
+            previous = pending.get(record.api_key_env)
+            if previous is not None and previous != record.token:
+                return CredentialFailure(
+                    CREDENTIALS_WRITE_FAILED,
+                    f"旧记录共用 {record.api_key_env} 但 token 不同：不自动迁移",
+                )
+            pending[record.api_key_env] = record.token
+        if not pending:
+            return None
+        for name, secret in pending.items():
+            failure = self.credentials.put(name, secret)
+            if failure is not None:
+                return failure
+        if not all(self.credentials.has(name) for name in pending):
+            return CredentialFailure(CREDENTIALS_WRITE_FAILED, "凭据写入后读不回来：不迁移旧记录")
+        backup = self.path.with_name(PROVIDERS_BACKUP)
+        try:
+            shutil.copyfile(self.path, backup)
+            _chmod(backup, 0o600)
+        except OSError as error:
+            return CredentialFailure(
+                CREDENTIALS_WRITE_FAILED, f"备份 {backup} 写不出来：{error.strerror or 'OSError'}"
+            )
+        default_id = raw.get("default_id")
+        self.write(
+            tuple(replace(record, token="") for record in records),
+            default_id if isinstance(default_id, str) else None,
+        )
         return None
 
 

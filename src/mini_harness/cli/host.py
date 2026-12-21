@@ -46,7 +46,7 @@ from mini_harness.cli.provider_store import (
 )
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
-from mini_harness.credentials import Credentials
+from mini_harness.credentials import CredentialFailure, Credentials, detect_keychain
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
@@ -616,7 +616,9 @@ class HostServer:
         except (ValueError, TypeError, web.HTTPBadRequest):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         bound = (
-            _bind_provider(body, self._providers, os.environ)
+            _bind_provider(
+                body, self._providers, os.environ, api_key_file=self._state.defaults.api_key_file
+            )
             if isinstance(body, dict)
             else (body, os.environ)
         )
@@ -1259,7 +1261,11 @@ def _session_request(defaults: AssemblyRequest, body: object) -> AssemblyRequest
 
 
 def _bind_provider(
-    body: dict[str, object], store: ProviderStore, environ: Mapping[str, str]
+    body: dict[str, object],
+    store: ProviderStore,
+    environ: Mapping[str, str],
+    *,
+    api_key_file: str | None = None,
 ) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
     """`provider_id` → 具体端点 + 密钥来源：请求体不必也不许再给原始 token。
 
@@ -1299,11 +1305,25 @@ def _bind_provider(
     )
     if record.proxy != "":
         resolved["proxy"] = record.proxy
-    if record.token == "":
+    if record.token != "":
+        # v1 未迁移的记录：沿用进程内口径（一批发 token 副本），行为与加这个能力之前一致。
+        return resolved, {**environ, TOKEN_ENV_NAME: record.token}
+    current = Credentials(
+        environ=environ, api_key_file=api_key_file, keychain=detect_keychain()
+    ).resolve(record.api_key_env)
+    if isinstance(current, CredentialFailure):
+        # 凭据文件坏了/权限过宽：建会话当场 500，不拿占位值掩盖。
+        return Failure(current.code, current.detail, EXIT_INVALID_ARGUMENT)
+    if isinstance(current, str):
         # v2 记录：装配层按记录里的变量名自己解析，密钥不进进程环境。
         return resolved, environ
-    # v1 未迁移的记录：沿用进程内口径（一批发 token 副本），行为与加这个能力之前一致。
-    return resolved, {**environ, TOKEN_ENV_NAME: record.token}
+    if record.mode == "custom":
+        # 自定义本地端点（ollama / llama.cpp 一类）本来就没有密钥：占位值只满足适配器的
+        # 形状要求，端点自己不看它（回归：v2 曾把这条兜底丢掉，建会话直接报缺密钥）。
+        resolved["api_key_env"] = TOKEN_ENV_NAME
+        return resolved, {**environ, TOKEN_ENV_NAME: LOCAL_TOKEN_PLACEHOLDER}
+    # 预设记录没有密钥：不兜底，让装配层按「缺密钥」报参数错误，而不是拿占位值换 401。
+    return resolved, environ
 
 
 def _report_failure(code: str, detail: str, exit_code: int) -> int:
@@ -1448,6 +1468,12 @@ def host_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None
     if key_file_failure is not None:
         return _report_failure(
             key_file_failure.code, key_file_failure.detail, EXIT_INVALID_ARGUMENT
+        )
+    # v1 → v2 迁移在 bind 之前做：失败不阻断启动，本次继续用旧的内联 token（tasks 4.2）。
+    migration = ProviderStore.for_environ(source).migrate()
+    if migration is not None:
+        sys.stderr.write(
+            f"{migration.code}: 凭据迁移未完成，本次启动继续用旧记录（{migration.detail}）\n"
         )
     static_root, static_detail = prepare_static_root(getattr(args, "static_dir", None))
     if static_detail is not None:
