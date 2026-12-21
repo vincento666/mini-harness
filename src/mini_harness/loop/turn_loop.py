@@ -1210,6 +1210,9 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         start_payload["base_url"] = settings.endpoint.base_url
         start_payload["model"] = settings.endpoint.model
         start_payload["api_key_env"] = settings.endpoint.api_key_env
+    if settings.api_key_file is not None:
+        # 显式 `--api-key-file` 的路径（不是值）：跨重启 resume 靠它恢复「显式给出」这条事实。
+        start_payload["api_key_file"] = settings.api_key_file
 
     failure = _append_all(
         env.log,

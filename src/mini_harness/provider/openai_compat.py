@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
@@ -434,6 +434,10 @@ def _stream_tool_calls(
     return calls
 
 
+# 密钥来源：固定值（启动期解析一次），或一个每次请求都调用的解析函数（F4 热换 key）。
+ApiKeySource = Callable[[], str | None]
+
+
 class OpenAICompatProvider:
     """模型层的第二个实现：与 mock 同一个 `generate` 契约，步循环不得因 provider 而改变。"""
 
@@ -442,7 +446,7 @@ class OpenAICompatProvider:
         *,
         base_url: str,
         model: str,
-        api_key: str | None,
+        api_key: str | ApiKeySource | None,
         reasoning_effort: str = "high",
         transport: httpx.AsyncBaseTransport | None = None,
         proxy: str | None = None,
@@ -458,6 +462,17 @@ class OpenAICompatProvider:
         self._proxy = proxy
         self._timeout_s = timeout_s
 
+    def _authorization(self) -> str | None:
+        """每次请求现取密钥（F4）：已建会话也热换 key，解析结果不在实例里缓存。
+
+        传进来的是 `str` 时就是启动期的固定值；传 `ApiKeySource` 时每条请求重新解析，
+        解析不到就不带 `Authorization`（端点会回 401，而不是拿旧值冒充新值）。
+        """
+        key = self._api_key
+        if callable(key):
+            key = key()
+        return f"Bearer {key}" if key else None
+
     async def generate(
         self,
         messages: Sequence[Message],
@@ -471,8 +486,9 @@ class OpenAICompatProvider:
             return ProviderFailure(code="PROVIDER_ABORTED", detail="取消信号已置位，未发出请求")
 
         headers: dict[str, str] = {}
-        if self._api_key:
-            headers["authorization"] = f"Bearer {self._api_key}"
+        authorization = self._authorization()
+        if authorization is not None:
+            headers["authorization"] = authorization
         body = {
             "model": self._model,
             "messages": _wire_messages(messages),

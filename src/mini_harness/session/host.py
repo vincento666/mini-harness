@@ -1203,6 +1203,8 @@ _RESUME_SETTING_FIELDS = (
     "base_url",
     "model",
     "api_key_env",
+    # 跨重启 resume 也要恢复「显式给了密钥文件」这条事实，否则回落 `.env`（V7 回归）。
+    "api_key_file",
     "max_steps",
     "window",
     "reserve",

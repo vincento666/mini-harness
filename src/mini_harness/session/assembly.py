@@ -27,7 +27,7 @@ from mini_harness.config import (
     load_config,
 )
 from mini_harness.context.budget import pressure_budget
-from mini_harness.credentials import CredentialFailure, Credentials
+from mini_harness.credentials import CredentialFailure, Credentials, detect_keychain
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -202,7 +202,9 @@ def build_provider(
             if invalid_proxy is not None:
                 return ProviderBuildFailure("invalid", "INVALID_ARGUMENT", invalid_proxy)
         # 密钥是装配的必需项：三层里都没有、或受管文件坏了，都在这里当场失败，一个请求都不发。
-        credentials = Credentials(environ=environ, api_key_file=api_key_file)
+        credentials = Credentials(
+            environ=environ, api_key_file=api_key_file, keychain=detect_keychain()
+        )
         resolved = credentials.resolve(api_key_env)
         if isinstance(resolved, CredentialFailure):
             return ProviderBuildFailure("invalid", resolved.code, resolved.detail)
@@ -214,18 +216,23 @@ def build_provider(
                 f"（已查继承环境、受管凭据文件 {credentials.path}、"
                 f"密钥文件 {credentials.env_path}）",
             )
-        api_key = resolved
         if model is None:
             return ProviderBuildFailure(
                 "unavailable",
                 "INVALID_ARGUMENT",
                 f"--provider {provider_name} 需要 --model：{provider_name} 预设不给 model 默认",
             )
+
+        def current_key() -> str | None:
+            """每次请求重新解析（F4）：已建会话也换 key；解析不到就不带 Authorization。"""
+            value = credentials.resolve(api_key_env)
+            return value if isinstance(value, str) else None
+
         endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
         provider = OpenAICompatProvider(
             base_url=endpoint.base_url,
             model=endpoint.model,
-            api_key=api_key,
+            api_key=current_key,
             proxy=proxy,
             reasoning_effort=reasoning_effort,
         )

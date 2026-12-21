@@ -37,11 +37,36 @@ def _build(
     )
 
 
-def _managed_key(built: object) -> str:
+def _managed_key(built: object) -> object:
     assert isinstance(built, tuple)
     key = getattr(built[0], "_api_key", None)
-    assert isinstance(key, str)
-    return key
+    # 建出来的实例拿的是「每次请求解析」的来源（F4），不是启动期快照。
+    return key() if callable(key) else key
+
+
+def test_the_built_provider_resolves_the_key_per_request(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    _write_managed(home, SECRET)
+    built = _build(home)
+    assert isinstance(built, tuple)
+    source = built[0]._api_key
+    assert callable(source)
+
+    _write_managed(home, SECOND)
+
+    assert source() == SECOND
+
+
+def test_the_built_provider_stops_sending_a_key_that_disappeared(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    _write_managed(home, SECRET)
+    built = _build(home)
+    assert isinstance(built, tuple)
+    source = built[0]._api_key
+
+    (home / CREDENTIALS_FILENAME).unlink()
+
+    assert source() is None
 
 
 def _write_managed(home: Path, secret: str) -> None:
@@ -76,10 +101,10 @@ def test_each_call_resolves_again(tmp_path: Path) -> None:
     first = _build(home)
 
     _write_managed(home, SECOND)
-    second = _build(home)
 
-    assert _managed_key(first) == SECRET
-    assert _managed_key(second) == SECOND
+    # 已建实例也读新值（F4）：解析发生在请求时，不发生在构造时。
+    assert _managed_key(first) == SECOND
+    assert _managed_key(_build(home)) == SECOND
 
 
 def test_each_build_resolves_after_same_size_rewrite(tmp_path: Path) -> None:
@@ -93,9 +118,9 @@ def test_each_build_resolves_after_same_size_rewrite(tmp_path: Path) -> None:
     assert Credentials(environ={}, home=home).put(NAME, SAME_SIZE_SECOND) is None
     os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
     assert path.stat().st_size == before.st_size
-    second = _build(home)
 
-    assert _managed_key(second) == SAME_SIZE_SECOND
+    # 同长度紧邻重写也换代：先失效缓存再解析，旧实例同样看到新值。
+    assert _managed_key(first) == SAME_SIZE_SECOND
 
 
 def test_missing_key_names_the_three_layers(tmp_path: Path) -> None:
