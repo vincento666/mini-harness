@@ -2,6 +2,10 @@
 
 > propose 时立骨架，apply 后由**独立代理**跑并独立判决（执行者与判决者都不是实现者）；只有 tty 交互、屏幕观感等真正需要人的场次才升级给人。表没填完这个 change 不得归档、不得合入 `main`。
 
+**回填（2026-12-21）**：观察表的 U2 / U3 / U4 / U6 四行按 **2026-12-20 同一轮已验收证据**（`subagent-live-visibility-uat-evidence-2026-12-20/u1-u5.json`）逐项回填，只搬运读数、不重新跑、不改任何数值。**判决归属要说清**：该轮独立代理的判决只覆盖 U1 与 U5（U1/U5 **PASS**）；U2/U3/U4/U6 的读数出自同一轮的证据 JSON，**没有**被独立代理按场单独判决，故记「PASS（读数回填，非该场单独委派判决）」。U3 的「`turns` 单调增长」子项在本轮读数里没有出现（子会话只开了一轮，`turns` 恒为 `1`），记「未验证（场次缺口）」。
+
+**总判决**：**不能记为整体 PASS**——U1 / U5 独立判决 PASS，U2 / U3（除 `turns` 子项）/ U4 / U6 读数回填 PASS，U3 的 `turns` 子项**未验证（场次缺口）**，真实端点 4.1 仍 **BLOCKED**（本沙箱无 provider 密钥，且无 `-real-endpoint.md`）。本 change 目前不具备归档条件；本轮只做 4.5 主规格 sync。
+
 **前置**：宿主已用 `--session-dir <dir> --allow-auto-approval` 起好，壳连上；mock provider 能跑「父派一个慢子会话」的 fixture；真实端点场次另记在 `-real-endpoint.md`。
 
 ## 场次与观察表
@@ -9,11 +13,11 @@
 | # | 场次 | 操作 | 观察点 | 原始证据（命令 + 退出码 + 产物路径） | 判决 |
 |---|---|---|---|---|---|
 | U1 | 运行中子会话可打开 | 父会话派一个慢子会话，父轮未结束时点开该子行 | 画布出现子会话自己的记录；composer 只读；无审批/问答控件 | 见下 §本轮执行记录 U1；`subagent-live-visibility-uat-evidence-2026-12-20/`（`u1-u5.json`、`u1-dom-running.json`、`u1-child-open-running.png`、`u1-child-step2.png`、`child-sse.jsonl`、`progress.log`） | **PASS**（2026-12-20，独立代理） |
-| U2 | 打开不等于运行 | 同上，打开子会话后 `GET /sessions/{id}` | 子会话状态仍是 `running`；壳没有发出 `POST /messages` / `POST /resume` | 本轮未委派、未跑 | — |
-| U3 | 直播跟着写 | 子会话仍在跑时继续观察 | 新记录到达后画布追加；`turns` / `last_seq` 单调增长 | 本轮未委派、未跑（U1 采样顺带见到 `last_seq` 6→13，未按本场独立判决） | — |
-| U4 | 收尾收敛 | 等子会话结束 | 流以 `stream/end` 收口（不是断线），行状态变 `ended`，再点开是只读回放 | 本轮未委派、未跑（U1 收尾观察顺带见到 `stream/end` 与 `ended`，未按本场独立判决） | — |
+| U2 | 打开不等于运行 | 同上，打开子会话后 `GET /sessions/{id}` | 子会话状态仍是 `running`；壳没有发出 `POST /messages` / `POST /resume` | **读数回填（2026-12-21）**：`u1-u5.json` → `u1_child_detail_after_open.body.status = "running"`（`last_seq=6`）；`u1_requests_on_open` 恰三条全 GET（`/events?snapshot=1`、`/commands?session_id=<child>`、`/events`）；全轮 `requests` 41 条里唯一的 POST 是开子会话**之前**的父 `POST /api/sessions/<parent>/messages`，无 `POST /messages`、无 `POST /resume` | **PASS（读数回填，非该场单独委派判决）** |
+| U3 | 直播跟着写 | 子会话仍在跑时继续观察 | 新记录到达后画布追加；`turns` / `last_seq` 单调增长 | **读数回填（2026-12-21）**：`u1_sample1`（第一条慢命令运行中）`api_last_seq=6`、DOM「第 1 轮 · 第 1 步」→ `u1_sample2`（第二条慢命令运行中）`api_last_seq=13`、DOM「第 1 轮 · 第 2 步」，两次 `match=true`；子日志 `step/start` 1→2 条、`max_seq` 6→13。**`turns` 两次都是 `1`**：子会话只开了**一轮**（`turn/start=1`），故「`turns` 随新一轮增长」这条子项在本轮读数里无法观察 | **PASS（`last_seq` 与画布追加，读数回填）**；`turns` 单调增长子项 **未验证（场次缺口）** |
+| U4 | 收尾收敛 | 等子会话结束 | 流以 `stream/end` 收口（不是断线），行状态变 `ended`，再点开是只读回放 | **读数回填（2026-12-21）**：`child_sse_summary.end = {"reason":"session_ended"}`（20 帧，最后一帧是 `stream/end`）；`u1_row_status_after_end = "ended"`；收尾后点开发 `GET /api/sessions/<child>/history/events?from=0`（`u5_replay_requests`），`u5_replay_dom.header_status = "已结束"`、`stream_end = "history_complete"`、composer 仍只读 | **PASS（读数回填，非该场单独委派判决）** |
 | U5 | 侧栏父子关系 | 看侧栏 | 父行下有子行（一层）；子行不参与工作区分组 | 见下 §本轮执行记录 U5；`subagent-live-visibility-uat-evidence-2026-12-20/`（`u5-sidebar-dom-running.json`、`u5-sidebar-dom-ended.json`、`u5-sidebar-child-nested.png`、`u5-child-replay.png`、`u1-u5.json`） | **PASS**（2026-12-20，独立代理） |
-| U6 | 父流不受污染 | 同时订阅父会话 | 父流里没有子会话的 `session_id` / `session/start` | 本轮未委派、未跑（U1 父流隔离取样见 §本轮执行记录 U1） | — |
+| U6 | 父流不受污染 | 同时订阅父会话 | 父流里没有子会话的 `session_id` / `session/start` | **读数回填（2026-12-21）**：`parent_sse_summary` = 12 帧、`session_ids` 只有父会话、`child_session_id_seen=false`、`child_session_start_seen=false`；`u1_parent_canvas_has_child_id=false`、`u1_parent_leaks_child_answer=false`、`u1_parent_leaks_child_command=false` | **PASS（读数回填，非该场单独委派判决）** |
 
 ## 本轮执行记录（2026-12-20，独立代理；仅 U1 / U5）
 
@@ -57,3 +61,13 @@
 - 每条只写 `PASS` / `FAIL` / `PWF`（平台无法观察）；`PASS` 必须附原始证据，没有证据等于未验证。
 - `PWF` 要写清「哪一环无法观察」以及「由哪条单测/黑盒判据覆盖正向」。
 - 出现 `FAIL` 时不回写实现者的自证：新开委派，修完重跑受影响场次。
+
+## 回填记录与未验证项（2026-12-21）
+
+- **读数来源**：`docs/verification/subagent-live-visibility-uat-evidence-2026-12-20/u1-u5.json`（2026-12-20 那一轮的原件，未改一个数值）；逐项搬进 §场次与观察表 的 U2 / U3 / U4 / U6 行。**未补造任何没记录过的观测**。
+- **判决归属**：2026-12-20 的独立代理只判了 U1 与 U5；本轮回填的四行是**同一轮证据里的读数**，不是该轮的独立判决结论，因此判决栏写「PASS（读数回填，非该场单独委派判决）」。要做成严格意义的六场独立判决，需另开委派重跑 U2 / U3 / U4 / U6。
+- **仍未验证**：
+  1. **U3 的 `turns` 单调增长子项**：场次缺口——本轮子会话只开一轮，`turns` 恒 `1`；要观察它须造一个「子会话中途开第二轮」的 fixture。
+  2. **真实端点 4.1**：**BLOCKED**——本沙箱无 provider 密钥，`docs/verification/subagent-live-visibility-real-endpoint.md` 不存在。mock 场次全绿不算真实端点，本表不替代它。
+  3. **R5（`LOG_UNREADABLE`）**：`stream/end{reason:"error", code:"LOG_UNREADABLE"}` 只有单测覆盖，UAT 未独立复现，沿用 `tasks.md` 的备查记录。
+- **本轮回填不做的事**：不改任何判据、不把 mock 读数写成真实端点结论、不动 `src/` / `tests/` / `shell/`。

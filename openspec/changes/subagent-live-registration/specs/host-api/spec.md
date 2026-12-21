@@ -10,6 +10,15 @@
 
 由 `subagent` 创建的子会话 SHALL 在**派发成功后即刻**出现在列表里（`status` 为 `running`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`），MUST NOT 等它收尾才出现；收尾（正常 / 失败 / 父轮取消）之后同一条 SHALL 变为 `status == "ended"` 且 MUST NOT 在列表里重复出现。`GET /sessions/{id}` SHALL 能查到运行中与已收尾的子会话。父会话的 `GET /sessions/{id}/events` SHALL 只镜像父日志：帧集 MUST 只含父日志自己的 durable 记录，MUST NOT 转发子会话的事件或帧；父自己的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id 不算转发。
 
+`turns` SHALL 是该会话日志里 `turn/start` 记录的条数，现算：运行中的子会话 MUST NOT 恒为 `0`，它 SHALL 随着子会话开新一轮而增长；同一会话在运行中与收尾后的取值口径 SHALL 相同（都按同一日志计数，收尾不清零）。
+
+子会话的 `created_at` SHALL 在运行中与收尾后取**同一个值**（UAT O1：它是公开排序键）：来源是子日志首条记录的 `ts`；首条记录尚未写出时 SHALL 用派发时刻兜底，写出之后 MUST 改用该记录的 `ts`，索引登记 MUST 用同一来源。
+
+#### Scenario: 子会话 running 与 ended 的 created_at 相同
+
+- **WHEN** 一个子会话已经写出首条记录，先 `GET /sessions/{id}` 采样，收尾后再 `GET /sessions` / `GET /sessions/{id}`
+- **THEN** 两次的 `created_at` 相等，且等于子日志首条记录的 `ts`
+
 #### Scenario: 列表能看见刚开的会话
 
 - **WHEN** 创建两个会话后 `GET /sessions`
@@ -34,6 +43,11 @@
 
 - **WHEN** 父会话的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id，同时它的子代理在跑，订阅父会话事件流
 - **THEN** 这些帧照常出现（它们属于父日志）；流里仍没有 `session_id` 等于子会话的帧或记录
+
+#### Scenario: 运行中子会话的 turns 是活的
+
+- **WHEN** 一个运行中子会话开了新一轮，前后两次 `GET /sessions/{id}`
+- **THEN** 后一次的 `turns` 大于前一次，且等于该子日志里 `turn/start` 的条数；`last_seq` 同样只被子会话自己的写入推高
 
 #### Scenario: 新会话的标题是 id 前 8 位
 
@@ -90,16 +104,16 @@
 
 ### Requirement: 运行中子会话的活登记
 
-宿主 SHALL 在子会话**派发成功**时把它登记进进程内活登记表，登记 MUST 发生在子会话开始跑之前，且 MUST NOT 要求子会话先写出 `session/start`。条目 SHALL 与列表条目同形（九键，见「会话列表与状态」），`status` 在运行期间恒为 `running`，`turns` 恒为 `0`（1.1 不承诺进度，1.2 再定）。
+宿主 SHALL 在子会话**派发成功**时把它登记进进程内活登记表，登记 MUST 发生在子会话开始跑之前，且 MUST NOT 要求子会话先写出 `session/start`。条目 SHALL 与列表条目同形（九键，见「会话列表与状态」），`status` 在运行期间恒为 `running`，`turns` SHALL 按「会话列表与状态」的现算口径给出（不再恒 `0`），`last_seq` SHALL 现算。
 
-`parent_tool_call_id`（父会话里那次 `tool/call` 的 id）SHALL 只由宿主**在进程内**持有：1.1 的 `GET /sessions` 与 `GET /sessions/{id}` MUST NOT 返回该字段、MUST NOT 因此新增键（读面仍是九键），客户端可见的形状等 1.2 的直播面再定。
+`parent_tool_call_id`（父会话里那次 `tool/call` 的 id）SHALL 只由宿主**在进程内**持有，`GET /sessions` 与 `GET /sessions/{id}` MUST NOT 返回该字段、MUST NOT 因此新增键（读面仍是九键）。
 
 活登记 MUST NOT 落盘、MUST NOT 追加任何 durable 记录、MUST NOT 新增事件类型；查询运行中子会话 MUST NOT 激活它、MUST NOT 写入它的日志，`protocol` SHALL 保持 `1`。
 
 #### Scenario: 派发后未写出 session/start 也可查
 
 - **WHEN** 子会话已派发但尚未写出 `session/start`，立刻 `GET /sessions/{id}`
-- **THEN** 返回 200，`status` 是 `running`、`title` 是委派任务正文的折叠截断、`last_seq` 是 `-1` 或该子日志当前值
+- **THEN** 返回 200，`status` 是 `running`、`title` 是委派任务正文的折叠截断、`last_seq` 是 `-1`、`turns` 是 `0`
 
 #### Scenario: 查询不写日志
 
@@ -109,7 +123,7 @@
 #### Scenario: 运行中子会话的读面仍是九键
 
 - **WHEN** 一个子会话正在跑，`GET /sessions` 与 `GET /sessions/{id}`
-- **THEN** 列表条目与详情条目的键集合都恰为 `session_id`、`title`、`status`、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id`、`depth` 九个；`parent_tool_call_id` 不在其中（1.1 不新增字段）；`turns` 是 `0`
+- **THEN** 列表条目与详情条目的键集合都恰为 `session_id`、`title`、`status`、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id`、`depth` 九个；`parent_tool_call_id` 不在其中
 
 ### Requirement: 活登记不占根会话配额
 

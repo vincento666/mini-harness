@@ -1,6 +1,6 @@
 # subagent-structured-receipt：tasks
 
-> 每个任务是一个 red → green 单切片（括号里是它测的 seam）；一个红绿循环一次提交，一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-19）**：草案，待人审 proposal / design / specs 后再 apply。
+> 每个任务是一个 red → green 单切片（括号里是它测的 seam）；一个红绿循环一次提交，一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-21，归档 sync 后）**：1.1 / 1.3 / 1.4 与 2.x / 3.x 已实施且判据绿；**1.2 的 provider 报错那条不勾**（真实端点 `PROVIDER_ERROR` 未验证）；4.2–4.6 完成。**本 change 仍未具备归档条件**：缺 `PROVIDER_ERROR` 真实端点证据。
 
 ## 1. 回执形状（seam ② 工具注册与管线）
 
@@ -34,5 +34,7 @@
 - [x] 4.4 Learning Gate：可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱（满 15 条时先折进既有条目），没有就写 `NO-PROMOTION`
   - 收件箱 15/15 不新增：判断类折进 L-181（同构计数的夹具要让取值不同）；可执行类无新增（补的那条判据本身就是执行器）；一次性项已固化进 spec（取消不带回执）。
 - [x] 4.5 DSH 对齐复核（`docs/verification/subagent-structured-receipt-dsh-review.md`）：结算通知四段、`SubagentResult` 四字段、`stopReason` 词表、`structured` 的出现条件逐条对一手源码
-- [ ] 4.6 归档时 sync delta 进主规格：先确认 1.1 / 1.2 的 delta 已 sync，再 sync 本 change 的 `subagent-delegation` MODIFY；`openspec validate --all --strict` 全绿后归档（本机无 `openspec` CLI 时不得手改主规格假绿）
+- [x] 4.6 归档时 sync delta 进主规格：先确认 1.1 / 1.2 的 delta 已 sync，再 sync 本 change 的 `subagent-delegation` MODIFY；`openspec validate --all --strict` 全绿后归档（本机无 `openspec` CLI 时不得手改主规格假绿）
   - 2026-12-20：本机仍无 `openspec` CLI（`command -v openspec` 为空），且 1.1 / 1.2 的 delta 尚未 sync——归档受阻，不得手改主规格。
+  - 2026-12-21：**已 sync**（`npx -y @fission-ai/openspec@2.4.1`；1.1 与 1.2 已于同日先 sync）。`openspec/specs/subagent-delegation/spec.md` 的「父子日志只通过 tool 结果相连」已按 delta 落地——结构化回执八键、`receipt` 版本位、派发前失败的空 id / `null` / `-1`、坏日志 `-1` 不让委派失败、`content` 三段、取消不带回执，加五个新 Scenario。`validate --all --strict` 由 **18 passed / 31 failed（49 items）** 变 **19 passed / 30 failed（49 items）**，失败集合逐项比对只少 `change/subagent-structured-receipt` 一行，**无新增失败**；1.1 / 1.2 仍绿。归档模拟（临时副本）：单独 `archive subagent-structured-receipt --yes` 与「1.1 → 1.2 → 1.3」连做三次均报「Specs already in sync; no files changed」，两份主规格逐字节不动。change 目录仍在 `changes/`，移入 `archive/` 留给合入步骤。
+  - **仍未验证（不改判据）**：真实端点 `PROVIDER_ERROR` 一条（见 4.1 与 `-real-endpoint.md`）——本 change 不因 4.6 完成而具备归档条件；主规格「spawn 生命周期由 SubagentPolicy 拥有」里仍留着旧句「…没有最终文本」，与本 change 的固定句「它没有留下收尾文本。」并存，属**跨 Requirement 的措辞冲突**，改它等于改判据，留给下一 change 或人裁。

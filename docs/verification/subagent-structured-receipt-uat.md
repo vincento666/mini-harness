@@ -76,3 +76,10 @@ git diff --stat 24040a3d b36a4655 -- src/mini_harness/tools/dispatch.py src/mini
 - 每场父日志：`U1-history.json` … `U6-history.json`（`/history/events?from=0` 的完整耐久记录）。
 - 宿主启动输出：`U1-host.log` … `U6-host.log`（只有监听地址与工作区；被全局 gitignore 的 `*.log` 排除，不入库，判据不依赖它）。
 - 本轮原始运行目录：`/tmp/uat-runs/<场次>/`（`sessions/*.jsonl` 为真实子日志，临时目录，不随仓库保留）。
+
+## 5. 归档 sync 记录（2026-12-21，只补记录，不改本场实测）
+
+- **主规格 sync（tasks 4.6）已完成**：`openspec/specs/subagent-delegation/spec.md` 的「父子日志只通过 tool 结果相连」已按 delta 落地（八键回执、`receipt=1`、派发前失败的空 id / `null` / `-1`、坏日志 `-1`、`content` 三段、取消不带回执 + 五个新 Scenario）。`npx -y @fission-ai/openspec@2.4.1 validate --all --strict` 由 18 passed / 31 failed（49 items）变 **19 passed / 30 failed（49 items）**，失败集合只少本 change 一行。
+- **归档模拟（临时副本）**：单独 `archive subagent-structured-receipt --yes`、以及「1.1 → 1.2 → 1.3」连做三次，均报「Specs already in sync; no files changed」，`host-api` 与 `subagent-delegation` 两份主规格逐字节不动。
+- **仍未验证（不得写成 PASS）**：真实端点 `PROVIDER_ERROR` 一条（见 `subagent-structured-receipt-real-endpoint.md` §未验证）。本 change 因此**不具备归档 / 合入 `main` 的完整条件**，4.6 的完成不等于验收通过。
+- **观察项 O1（跨 Requirement 措辞冲突，本轮不改）**：主规格「spawn 生命周期由 SubagentPolicy 拥有」里仍写着 `ok` 无最终文本时文案「…结束（{stop_reason}），没有最终文本」，而本 change 同步进来的句子是固定句「它没有留下收尾文本。」（实现与 `tests/test_subagent.py` 也都是后者）。两句都带 MUST、分属两条 Requirement，改任一句等于改判据，故本轮只记录、不动手；需要人裁后另开 change 收敛，否则归档复核时「规格 ↔ 实现」这一轴会看到自相矛盾。
