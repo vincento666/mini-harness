@@ -37,6 +37,6 @@
 ## 5. 收尾（change 末尾固定四项）
 
 - [x] 5.1 真实端点验收：DeepSeek `deepseek-chat`（显式代理），真实 Lead + 成员各自跑长命令 → `POST /cancel` `202 {"cancelled": true}` → 成员子日志末条 `session/end` 且 `stop_reason=="ABORTED"`、`children` 归零、列表 `ended`、根该轮 `ABORTED`；证据 `docs/verification/agent-team-cancel-propagation-real-endpoint.md`、`evidence/bl05-real.json`
-- [ ] 5.2 UAT 验收：独立代理跑并独立判决（`docs/verification/agent-team-cancel-propagation-uat.md`），场次 U1–U6
-- [x] 5.3 变异测试一轮：**7/7 全杀，存活 0**（删级联 / 放宽成全部 `children` / 根空闲也级联 / 只停一个 / 退化路径跳过置位 / `interrupt_agent` 也级联 / 成员收尾词写成 `MODEL_COMPLETED`）；M3 首轮存活 → C2 补静默窗口后转红；记录 `docs/verification/agent-team-cancel-propagation-mutation.md`，还原后 `git status` 干净、基线复跑全绿
+- [x] 5.2 UAT 验收：独立代理（`agv2_dc7d3d02…`，2026-12-22）跑并判，场次 U1–U6 = **5 PASS + 1 PWF，无 FAIL/BLOCKED**；PWF 指 C1 缺「不等待 / 不摘条目」的时刻判据，已在 `65abd09` 补上并以 M8 验证有牙。记录 `docs/verification/agent-team-cancel-propagation-uat.md`
+- [x] 5.3 变异测试一轮：**8/8 全杀，存活 0**（删级联 / 放宽成全部 `children` / 根空闲也级联 / 只停一个 / 退化路径跳过置位 / `interrupt_agent` 也级联 / 成员收尾词写成 `MODEL_COMPLETED` / 取消面改成同步等待）；M3 首轮存活 → C2 补静默窗口后转红；M8 由 UAT 的 PWF 催生；记录 `docs/verification/agent-team-cancel-propagation-mutation.md`，还原后 `git status` 干净、基线复跑全绿
 - [x] 5.4 Learning Gate：`NO-PROMOTION`（收件箱 15/15 已到顶）。两条「可执行」教训（**判「没发生」要带静默窗口**、**失败路径也要清理后台任务**）已当场落进本 change 的判据（`7db157e` / `1a61491`）；「判断」与「一次性」两条写在 `-mutation.md` 的 Learning Gate 一节
