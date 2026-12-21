@@ -10,7 +10,7 @@
 
 活会话在首条消息被接受前 SHALL 回落兜底值（`session_id` 前 8 位），首条消息被接受后 SHALL 固定为该消息（或技能命令 `raw_input`）的派生标题且此后 MUST NOT 改变；被拒绝的消息 MUST NOT 改变标题或占用首条消息名额。子会话的 `title` SHALL 在**派发时刻**取自 spawn 入参 `request.task`（委派任务正文），用同一条折叠截断规则；收尾登记 MUST NOT 从子日志重新派生标题，同一条子会话在运行中与收尾后的 `title` MUST 逐字相同。宿主重启后，子会话的 `title` SHALL 从子日志 `session/start.payload.prompt`（同一个 `task`）派生，结果 SHALL 与派发时相同。已结束的根会话 `title` SHALL 在索引扫描时从日志派生，同一日志重算结果 SHALL 相同。标题 MUST NOT 写入日志、新增事件或落盘。`title` SHALL 出现在所有复用会话视图的响应中，包括列表、详情、resume 与 delete。
 
-由 `subagent` 创建的子会话 SHALL 在**派发成功后即刻**出现在列表里（`status` 为 `running`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`、`parent_tool_call_id` 是那次父 `tool/call` 的 id），MUST NOT 等它收尾才出现；收尾（正常 / 失败 / 父轮取消）之后同一条 SHALL 变为 `status == "ended"`，`title` 与 `parent_tool_call_id` MUST NOT 改变、MUST NOT 丢失，且 MUST NOT 在列表里重复出现。`GET /sessions/{id}` SHALL 能查到运行中与已收尾的子会话。父会话的 `GET /sessions/{id}/events` MUST NOT 转发子会话的事件。
+由 `subagent` 创建的子会话 SHALL 在**派发成功后即刻**出现在列表里（`status` 为 `running`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`、`parent_tool_call_id` 是那次父 `tool/call` 的 id），MUST NOT 等它收尾才出现；收尾（正常 / 失败 / 父轮取消）之后同一条 SHALL 变为 `status == "ended"`，`title` 与 `parent_tool_call_id` MUST NOT 改变、MUST NOT 丢失，且 MUST NOT 在列表里重复出现。`GET /sessions/{id}` SHALL 能查到运行中与已收尾的子会话。父会话的 `GET /sessions/{id}/events` SHALL 只镜像父日志：帧集 MUST 只含父日志自己的 durable 记录，MUST NOT 转发子会话的事件或帧；父自己的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id 不算转发。
 
 `turns` SHALL 是该会话日志里 `turn/start` 记录的条数，现算：运行中的子会话 MUST NOT 恒为 `0`，它 SHALL 随着子会话开新一轮而增长；同一会话在运行中与收尾后的取值口径 SHALL 相同（都按同一日志计数，收尾不清零）。
 
@@ -60,6 +60,16 @@
 
 - **WHEN** 订阅父会话的事件流，同时它的子代理在跑
 - **THEN** 流里只有父会话自己的记录（只镜像父日志）：没有子会话的 `session/start`，没有任何子会话的事件帧；父自身的帧可以携带 `child_session_id` 引用（父 `tool/result` 的内容与结构化回执、`context/assembled`、父模型对子会话的复述都算父的记录），MUST NOT 据此判为转发子流
+
+#### Scenario: 父日志正文含子 id 不算转发
+
+- **WHEN** 父会话的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id，同时它的子代理在跑，订阅父会话事件流
+- **THEN** 这些帧照常出现（它们属于父日志）；流里仍没有 `session_id` 等于子会话的帧或记录
+
+#### Scenario: 运行中子会话的 turns 是活的
+
+- **WHEN** 一个运行中子会话开了新一轮，前后两次 `GET /sessions/{id}`
+- **THEN** 后一次的 `turns` 大于前一次，且等于该子日志里 `turn/start` 的条数；`last_seq` 同样只被子会话自己的写入推高
 
 #### Scenario: 新会话的标题是 id 前 8 位
 
@@ -121,7 +131,7 @@
 
 宿主 SHALL 在子会话**派发成功**时把它登记进进程内活登记表，登记 MUST 发生在子会话开始跑之前，且 MUST NOT 要求子会话先写出 `session/start`。条目 SHALL 与列表条目同形（十键，见「会话列表与状态」），`status` 在运行期间恒为 `running`，`turns` SHALL 按「会话列表与状态」的现算口径给出（不再恒 `0`），`last_seq` SHALL 现算。
 
-`parent_tool_call_id`（父会话里那次 `tool/call` 的 id）SHALL 由宿主在进程内持有并**在 `GET /sessions` 与 `GET /sessions/{id}` 上返回**（本 change 起读面是十键）；收尾时同一条 SHALL 从活登记表交接到磁盘索引条目，`title` 与 `parent_tool_call_id` MUST NOT 在这一步丢失或被重算。
+`parent_tool_call_id`（父会话里那次 `tool/call` 的 id）SHALL 由宿主在进程内持有并**在 `GET /sessions` 与 `GET /sessions/{id}` 上返回**（本 change 起读面是十键，根会话该键为 `null`）；收尾时同一条 SHALL 从活登记表交接到磁盘索引条目，`title` 与 `parent_tool_call_id` MUST NOT 在这一步丢失或被重算。
 
 活登记 MUST NOT 落盘、MUST NOT 追加任何 durable 记录、MUST NOT 新增事件类型；查询运行中子会话 MUST NOT 激活它、MUST NOT 写入它的日志，`protocol` SHALL 保持 `1`。
 
