@@ -1,7 +1,8 @@
 # usage-metering Specification
 
 ## Purpose
-TBD - created by archiving change m14b-context-economy-and-metering. Update Purpose after archive.
+用量与成本：步与会话的 token 四桶计量、配置驱动的成本估算，以及 `minihns usage` 的输出形状。
+
 ## Requirements
 ### Requirement: 步与会话的 token 四桶计量
 

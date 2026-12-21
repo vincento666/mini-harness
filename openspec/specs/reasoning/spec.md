@@ -1,7 +1,8 @@
 # reasoning Specification
 
 ## Purpose
-TBD - created by archiving change merge-reasoning-stream. Update Purpose after archive.
+推理内容与 assistant message 的结构：reasoning 只以 ephemeral delta 实时输出，成功与失败 attempt 分开落账，取消写中断锚点。
+
 ## Requirements
 ### Requirement: assistant message 是有序 content blocks
 

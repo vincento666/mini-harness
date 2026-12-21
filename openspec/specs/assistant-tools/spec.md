@@ -1,7 +1,8 @@
 # assistant-tools Specification
 
 ## Purpose
-TBD - created by archiving change m14c-personal-assistant-tools. Update Purpose after archive.
+个人助理工具面：会话待办、plan 模式与精确批准、向用户提问、交付产物，让模型在多轮任务里把计划与产物交到人手上。
+
 ## Requirements
 ### Requirement: `todo` 工具维护会话待办
 

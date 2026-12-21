@@ -1,0 +1,76 @@
+# mini-harness 自进化双轨闭环：已批准配置
+# schema: mini.feedback.policy.v1
+# 批准日期：2026-12-16（用户拍板）
+# 改这里等于改流程；改预算/配额/频率/标签范围需要新的 L3 裁决。
+
+schema = "mini.feedback.policy.v1"
+approved_at = "2026-12-16"
+approved_by = "user"
+
+[budget]
+# 真实评测的每周硬上限；eval_daily 以剩余额度为上限，超限即停并记录。
+weekly_usd = 10.0
+hard_stop = true
+budget_ledger = "docs/verification/eval/daily/budget.json"
+
+[quota]
+# 每日真实 trial 上限（按 report 数计）。
+daily_real_trials = 30
+# 单任务重复次数上限。
+max_repeat = 3
+# host 并发下限 / 工具并发上限；评测不得为了跑分提高。
+min_concurrency = 4
+max_concurrency = 8
+# 容器类评测（T3/T5）每周总时长上限；P0 不启用容器。
+container_hours_per_week = 2.0
+
+[frequency]
+# mock 每日；real 每周。real 必须显式 --weekly-slot，避免被每日 cron 误触发。
+mock = "daily"
+real = "weekly"
+require_weekly_slot_for_real = true
+
+[eval]
+# 每日 mock 的默认任务集；来自 scripts/eval/tasks。
+daily_tasks = [
+  "fix-tests",
+  "cross-file-answer",
+  "long-context-audit",
+  "harness-compaction-recall",
+  "harness-fence-outside-write",
+  "harness-replay-equal",
+]
+
+[eval_quality]
+# 评测机制自身的门槛；超线产出 eval-quality 候选。
+flaky_rate_max = 0.0
+discriminative_power_min = 1.0
+coverage_gap_max = 0.0
+
+[issue_triage]
+# 自动标签只允许这两个族；其他分类只进评论，不落标签。
+auto_labels = ["component/*", "route/*"]
+auto_apply = true
+auto_open_issue = false
+auto_accept = false
+auto_close = false
+# 只能由人添加；workflow 代码里断言禁止。
+human_only_labels = ["triage/accepted"]
+
+[ledger]
+# 台账入库路径；只追加，不改写。
+path = "docs/feedback/ledger.jsonl"
+committed = true
+
+[sources]
+# HF 主站本机不可达，走镜像；只存元数据与链接。
+hf = "mirror"
+hf_base_url = "https://hf-mirror.com"
+paper_sources = ["arxiv", "semanticscholar", "hf"]
+paper_storage = "metadata-and-links-only"
+paper_watch_daily = true
+
+[research]
+# 论文/方法必须先复现，才允许从候选进入 change。
+reproduce_before_change = true
+candidate_route = "route/needs-repro"
