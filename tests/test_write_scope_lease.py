@@ -399,13 +399,15 @@ async def test_an_expired_lease_can_be_taken_over(
 async def test_a_zero_wait_limit_conflicts_without_waiting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """等待上限为 0 时直接冲突，不进入 `wait_for`（有界等待的边界）。"""
+    """等待上限为 0 时直接冲突；`wait_for` 兜住「无界等待」这类改坏（1 s 内必须出结果词）。"""
     monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.0)
     key = path_key(tmp_path, "a.md")
     table = WriteLeaseTable()
     await table.acquire(path=key, owner="s-holder", parent=None, tool="write")
 
-    conflict = await table.acquire(path=key, owner="s-other", parent=None, tool="write")
+    conflict = await asyncio.wait_for(
+        table.acquire(path=key, owner="s-other", parent=None, tool="write"), timeout=1.0
+    )
 
     assert conflict is not None
     assert conflict.holder == "s-holder"
@@ -546,28 +548,38 @@ async def test_dispatch_without_a_session_takes_no_lease(
 
 
 async def test_bash_does_not_take_a_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`bash` 的 `target_path()` 为空：同路径的租约不挡它。"""
+    """两路 `bash` 并发：都不取租，因此互不等待（只看结果词，不钉表内结构）。"""
     monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
     table = WriteLeaseTable()
-    env = _env(tmp_path, "s-bash", table)
-    await table.acquire(
-        path=path_key(tmp_path, "a.md"), owner="s-holder", parent=None, tool="write"
+    first = _env(tmp_path, "s-bash-1", table)
+    second = _env(tmp_path, "s-bash-2", table)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_run(args: object, context: object) -> ToolResult:
+        started.set()
+        await release.wait()
+        return ToolResult(outcome="OK", content="慢 bash")
+
+    async def fast_run(args: object, context: object) -> ToolResult:
+        return ToolResult(outcome="OK", content="快 bash")
+
+    first_task = asyncio.create_task(
+        dispatch_tool_call(
+            ToolCall(id="c1", name="bash", arguments={"command": "sleep 0.3"}),
+            ToolRegistry([replace(bash_tool_definitions()[0], run=slow_run)]),
+            dispatch_context(tmp_path, session=first),
+            UNAVAILABLE_APPROVAL_GATE,
+        )
     )
-
-    seen: list[set[str]] = []
-
-    async def fake_run(args: object, context: object) -> ToolResult:
-        seen.append(set(table._leases))
-        return ToolResult(outcome="OK", content="假 bash")
-
-    definition = replace(bash_tool_definitions()[0], run=fake_run)
-    outcome = await dispatch_tool_call(
-        ToolCall(id="c1", name="bash", arguments={"command": "touch a.md"}),
-        ToolRegistry([definition]),
-        dispatch_context(tmp_path, session=env),
+    await started.wait()
+    second_outcome = await dispatch_tool_call(
+        ToolCall(id="c2", name="bash", arguments={"command": "true"}),
+        ToolRegistry([replace(bash_tool_definitions()[0], run=fast_run)]),
+        dispatch_context(tmp_path, session=second),
         UNAVAILABLE_APPROVAL_GATE,
     )
+    release.set()
+    first_outcome = await first_task
 
-    assert outcome.result.outcome == "OK"
-    # 执行段内表里只有预持的那条 a.md；工作区根（"." 的键）不得因 bash 出现。
-    assert seen == [{path_key(tmp_path, "a.md")}]
+    assert (first_outcome.result.outcome, second_outcome.result.outcome) == ("OK", "OK")
