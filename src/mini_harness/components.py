@@ -24,13 +24,15 @@ from mini_harness.events.record import EventRecord
 from mini_harness.provider.contract import ProviderFailure, ToolSpec
 from mini_harness.skills import SkillDiscovery
 from mini_harness.tools.command_runner import CommandRunner, default_command_runner
+from mini_harness.tools.registry import ToolRegistry
+from mini_harness.tools.team_messaging import TeamChannel, team_tool_definitions
 from mini_harness.tools.write_deny import WriteDenyProvider
 
 if TYPE_CHECKING:
     from mini_harness.loop.settings import SessionSettings
     from mini_harness.loop.turn_loop import SessionEnv
     from mini_harness.memory import MemoryDocument
-    from mini_harness.tools.registry import ConcurrencyClass, ToolDefinition, ToolRegistry
+    from mini_harness.tools.registry import ConcurrencyClass, ToolDefinition
 
 SUMMARY_INSTRUCTION = (
     "把上面的对话压缩成一段摘要：任务是什么、已经做了什么、下一步是什么；保留文件路径与关键结论。"
@@ -111,6 +113,9 @@ class ToolPolicy(Protocol):
     def bind(self, registry: ToolRegistry) -> ToolPolicy: ...
 
     def filtered(self, capabilities: frozenset[str]) -> ToolPolicy: ...
+
+    @property
+    def registry(self) -> ToolRegistry | None: ...
 
     def specs(self) -> list[ToolSpec]: ...
 
@@ -214,6 +219,9 @@ class SubagentRequest:
     max_steps: int | None = None
     sandbox: str | None = None
     preset: str | None = None
+    # Team 成员的名字（C-10）：非空表示这是一个成员，由 `team_spawn` 传入。
+    # 名字的唯一性与「成员」身份都只取这一个来源（普通 `subagent` 恒为 `None`）。
+    name: str | None = None
 
 
 SubagentStatus = Literal[
@@ -224,6 +232,7 @@ SubagentStatus = Literal[
     "io_failed",
     "depth_exceeded",
     "activation_limit",
+    "name_taken",
 ]
 
 
@@ -255,6 +264,16 @@ class SubagentPolicy(Protocol):
         parent_tool_call_id: str | None,
     ) -> SubagentOutcome: ...
 
+    def spawn_member(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome:
+        """建一个成员并立刻返回；成员在后台跨轮存活，直到 `team_stop` / 根收尾（C-10）。"""
+        ...
+
 
 @dataclass(frozen=True)
 class NullSubagentPolicy:
@@ -266,6 +285,15 @@ class NullSubagentPolicy:
         return ()
 
     async def spawn(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome:
+        return SubagentOutcome(status="io_failed", detail="未装配子代理策略")
+
+    def spawn_member(
         self,
         request: SubagentRequest,
         parent: SessionEnv,
@@ -403,6 +431,10 @@ class SessionComponents:
     skill: SkillCatalog
     subagent: SubagentPolicy
     runner: CommandRunner
+    # Team 投递通道（C-07）：宿主装配时挂上，缺省 `None` 表示这个会话没有 Team 面。
+    # 它不进 `payload()`：通道是进程内能力，不是可寻址的组件事实，加进去会改
+    # `session/start.components` 的形状（冻结面）。
+    team: TeamChannel | None = None
 
     def payload(self) -> list[dict[str, str]]:
         return [
@@ -472,4 +504,23 @@ def with_approval(components: SessionComponents, approval_id: str) -> SessionCom
     return replace(
         components,
         approval=ComponentInfo(f"approval/{approval_id}", COMPONENT_VERSION, config_hash({})),
+    )
+
+
+def with_team(components: SessionComponents, channel: TeamChannel) -> SessionComponents:
+    """Team opt-in（ADR-0071）：挂上投递通道，并把四个 Team 工具并进会话工具面。
+
+    只在宿主给会话接线时调用；没接线的会话（含普通 `subagent` 与没有宿主的 CLI 入口）
+    工具面一行不变。工具带 `team` 能力标记，因此子会话只有父会话有通道时才继承它们
+    （`tools/subagent.py` 的 `filtered` 口径）。
+    """
+    registry = components.tool.registry
+    if registry is None:  # 还没绑定 registry 的组合：通道照挂，工具面等 bind_tool
+        return replace(components, team=channel)
+    known = {definition.name for definition in registry.definitions()}
+    extra = [definition for definition in team_tool_definitions() if definition.name not in known]
+    return replace(
+        components,
+        team=channel,
+        tool=components.tool.bind(ToolRegistry([*registry.definitions(), *extra])),
     )
