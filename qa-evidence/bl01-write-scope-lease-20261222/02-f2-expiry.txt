@@ -1,0 +1,11 @@
+===== 新实现 7cf9069 =====
+[fast] 默认常量 LEASE_WAIT_SECONDS=5.0 LEASE_HOLD_SECONDS=60.0；持有者取租结果=None
+[fast] 等待者在 0.030s 返回 None
+[real] 默认常量 LEASE_WAIT_SECONDS=5.0 LEASE_HOLD_SECONDS=60.0；持有者取租结果=None
+[real] 租约在 ~60.0s 过期，等待者在 59.9s 到达：结果=None 等待耗时=0.101s
+
+===== 旧实现 5da6977（对照） =====
+[fast] 默认常量 LEASE_WAIT_SECONDS=5.0 LEASE_HOLD_SECONDS=60.0；持有者取租结果=None
+[fast] 等待者 1.0s 仍被挡（等满 5.0s 才会被拒）
+[real] 默认常量 LEASE_WAIT_SECONDS=5.0 LEASE_HOLD_SECONDS=60.0；持有者取租结果=None
+[real] 租约在 ~60.0s 过期，等待者在 59.9s 到达：结果=LeaseConflict(holder='s-holder', tool='write', waited=5.0) 等待耗时=5.006s

@@ -1,0 +1,59 @@
+### 基线 7df16aa3af6a44b6445040aef1b7b59545e55761
+### 校验和
+./apply-docs-reanchor.patch: OK
+./diffstat-on-propose.txt: OK
+./diffstat-S1.txt: OK
+./diffstat-S2.txt: OK
+./gates.txt: OK
+./HEAD.txt: OK
+./impl-test-lines.txt: OK
+./kernel-zero-diff.txt: OK
+./MANIFEST.md: OK
+./S1-table-and-dispatch.patch: OK
+./S2-tree-and-host.patch: OK
+./series/0001-feat-tools-BL-01-tasks-1.1-1.5.patch: OK
+./series/0002-feat-subagent-BL-01-tasks-2.1-2.2.patch: OK
+./series/0003-feat-host-BL-01-task-3.1.patch: OK
+./series/0004-docs-openspec-apply-exp-BL-01-tasks-0.2-0.3-4.x.patch: OK
+./series/0005-docs-openspec-1-WHEN-BL-01.patch: OK
+./series/0006-docs-openspec-tasks-1.1-5-s.patch: OK
+./series/0007-fix-lease-F2.patch: OK
+./series/0008-docs-openspec-F1-F3-F4-AC1-ADR-0075.patch: OK
+./series/0009-docs-adr-ADR-0076-0075-nightly-docs.patch: OK
+./series-list.txt: OK
+./team-write-scope-lease-impl.patch: OK
+./team-write-scope-lease-on-exp-baseline.patch: OK
+### 1) propose
+应用：docs(openspec): propose team-write-scope-lease (BL-01 写作用域租约)
+ok
+### 2) S1
+ok
+### 3) S2
+ok
+### 4) docs
+ok
+### S1/S2 规模
+ 4 files changed, 381 insertions(+)
+added 381 deleted 0 total 381
+ 5 files changed, 360 insertions(+), 7 deletions(-)
+added 360 deleted 7 total 367
+### status
+ D docs/adr/0068-write-scope-lease-in-process.md
+ M openspec/changes/team-write-scope-lease/design.md
+ M openspec/changes/team-write-scope-lease/proposal.md
+ M openspec/changes/team-write-scope-lease/specs/write-scope-lease/spec.md
+ M openspec/changes/team-write-scope-lease/tasks.md
+ M openspec/changes/team-write-scope-lease/verification-contract.md
+ M src/mini_harness/session/delegation.py
+ M src/mini_harness/session/host.py
+ M src/mini_harness/tools/dispatch.py
+ M src/mini_harness/tools/fences.py
+ M src/mini_harness/tools/subagent.py
+ M tests/test_host_tool_gating.py
+ M tests/test_subagent.py
+?? docs/adr/0076-write-scope-lease-in-process.md
+?? tests/test_write_scope_lease.py
+### 重建树 ad499df0dca9813061f95dc739a4d9068f2ea4de
+### 7cf9069^{tree} ad499df0dca9813061f95dc739a4d9068f2ea4de
+### git diff 7cf9069 <重建树> 行数：0
+### 内核 0 字节：0

@@ -1,0 +1,17 @@
+### ruff format --check src tests
+170 files already formatted
+EXIT=0
+### ruff check src tests
+All checks passed!
+EXIT=0
+### mypy --strict src
+Success: no issues found in 62 source files
+EXIT=0
+### openspec validate team-write-scope-lease --strict
+Change 'team-write-scope-lease' is valid
+EXIT=0
+### openspec validate --all --strict
+  ⚠ [WARNING] requirements[0]: Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.
+Totals: 20 passed, 30 failed (50 items)
+Details: openspec validate app-auto-update --type change
+EXIT=0
