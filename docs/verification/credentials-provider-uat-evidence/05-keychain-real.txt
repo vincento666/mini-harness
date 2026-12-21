@@ -1,0 +1,27 @@
+[S5] DBUS_SESSION_BUS_ADDRESS → unix:path=/tmp/dbus-otaBWNxAUZ,guid=c454de38a4021722f25b7e4a6b28d29f
+[S5] detect_keychain() → SecretToolKeychain(name='keychain/secret-tool', service='minihns', runner=<function _run_command at 0x7f3d03d944a0>)
+[S5] put → None
+[S5] 写入后 .credentials.yaml → version: 1
+refs:
+  UAT_REAL_KEY: "sk-real-via-put"
+[S5] secret-tool 里真实读回 → sk-real-via-put
+[S5] 文件与钥匙串值不同时 resolve → sk-real-via-put
+[S5] 删除 → None
+[S5] 删除后 secret-tool lookup rc → 1 | stdout → ''
+[S5] 删除后 resolve（文件里也没有）→ None
+[S5] 实际调用过的 argv（值不应出现）→
+    ('secret-tool', 'store', '--label', 'minihns', 'service', 'minihns', 'name', 'UAT_REAL_KEY')
+    ('secret-tool', 'lookup', 'service', 'minihns', 'name', 'UAT_REAL_KEY')
+    ('secret-tool', 'clear', 'service', 'minihns', 'name', 'UAT_REAL_KEY')
+    ('secret-tool', 'lookup', 'service', 'minihns', 'name', 'UAT_REAL_KEY')
+[S5] 任一 argv 含密钥值 → False
+[S5] rc=127 时 resolve → sk-from-managed-file
+[S5] rc=127 后后端被关掉（实例内）→ True
+[S5] rc=127 时 put → None
+[S5] rc=127 put 后文件 → version: 1
+refs:
+  FALLBACK_KEY: "sk-from-managed-file"
+  FALLBACK_KEY2: "sk-written-to-file"
+[S5] 未找到（rc=1）时 resolve → sk-from-managed-file
+[S5] 未找到后后端仍可用 → True
+[S5] sys.platform → linux （darwin 分支本机无法验证）

@@ -1,0 +1,33 @@
+[S3] 假端点: http://127.0.0.1:45527/v1
+[M1] 迁移前 ↓
+[M1][前] providers.json → {"version": 1, "default_id": "legacy001", "providers": [{"id": "legacy001", "mode": "custom", "preset": "", "provider": "openai", "base_url": "http://127.0.0.1:45527/v1", "model": "uat-model", "proxy": "", "api_key_env": "MINIHNS_PROVIDER_LEGACY001_API_KEY", "token": "sk-v1-legacy-token"}]}
+[M1][前] providers.json.bak 存在 → False | 权限 → -
+[M1][前] .credentials.yaml 存在 → False | 权限 → -
+[M1] ready: True
+[M1] GET /providers → 200 {"providers": [{"id": "legacy001", "mode": "custom", "preset": "", "provider": "openai", "base_url": "http://127.0.0.1:45527/v1", "model": "uat-model", "proxy": "", "has_token": true, "default": true}], "default_provider_id": "legacy001"}
+[M1] 建会话 → 201 {"session_id": "5bcc921072b442999a54827c008ed40e", "cursor": 0}
+[M1] 消息（迁移后是否仍用旧 token）→ 202 {"path": "/v1/chat/completions", "authorization": "Bearer sk-v1-legacy-token", "model": "uat-model", "stream": true}
+[M1][后] providers.json → {"version": 2, "default_id": "legacy001", "providers": [{"id": "legacy001", "mode": "custom", "preset": "", "provider": "openai", "base_url": "http://127.0.0.1:45527/v1", "model": "uat-model", "proxy": "", "api_key_env": "MINIHNS_PROVIDER_LEGACY001_API_KEY"}]}
+[M1][后] providers.json.bak 存在 → True | 权限 → 0o600
+[M1][后] .credentials.yaml 存在 → True | 权限 → 0o600
+[M1][后] .credentials.yaml ↓
+version: 1
+refs:
+  MINIHNS_PROVIDER_LEGACY001_API_KEY: "sk-v1-legacy-token"
+
+[M2] ready: True
+[M2] 建会话 → 201 {"session_id": "711f40a3beb84da789e8b038be96f09c", "cursor": 0}
+[M2] 消息 → 202 {"path": "/v1/chat/completions", "authorization": "Bearer sk-token-A", "model": "uat-model", "stream": true}
+[M2] host stderr 里与迁移相关的行 → ['CREDENTIALS_WRITE_FAILED: 凭据迁移未完成，本次启动继续用旧记录（旧记录共用 DEEPSEEK_API_KEY 但 token 不同：不自动迁移）']
+[M2] providers.json 未被改写 → True
+[M2] providers.json → {"version": 1, "default_id": "p001", "providers": [{"id": "p001", "mode": "preset", "preset": "deepseek", "provider": "deepseek", "base_url": "http://127.0.0.1:45527/v1", "model": "uat-model", "proxy": "", "api_key_env": "DEEPSEEK_API_KEY", "token": "sk-token-A"}, {"id": "p002", "mode": "preset", "preset": "deepseek", "provider": "deepseek", "base_url": "http://127.0.0.1:45527/v1", "model": "uat-model", "proxy": "", "api_key_env": "DEEPSEEK_API_KEY", "token": "sk-token-B"}]}
+[M2] providers.json.bak 存在 → False | 权限 → -
+[M2] .credentials.yaml 存在 → False | 权限 → -
+[M3] ready: True
+[M3] 建会话（v1 内联 token 仍可用）→ 201 {"session_id": "131923cc52cf43c5abec08755f64d8a0", "cursor": 0}
+[M3] 消息 → 202 {"path": "/v1/chat/completions", "authorization": "Bearer sk-v1-untouched-token", "model": "uat-model", "stream": true}
+[M3] host stderr 里与迁移相关的行 → ['CREDENTIALS_UNAVAILABLE: 凭据迁移未完成，本次启动继续用旧记录（受管凭据文件 /tmp/uat-m3-xvvnj9in/home/.credentials.yaml 的权限是 644：请运行 chmod 600 /tmp/uat-m3-xvvnj9in/home/.credentials.yaml）']
+[M3] providers.json 未被改写 → True
+[M3] .bak 存在 → False
+[M3] .credentials.yaml 权限仍 → 0o644 | 内容 → version: 1
+refs: {}

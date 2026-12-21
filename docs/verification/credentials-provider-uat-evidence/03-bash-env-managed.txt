@@ -1,0 +1,3 @@
+[S2b] 宿主 env 里存在： {'DEEPSEEK_API_KEY': True, 'OPENROUTER_API_KEY': True, 'CUSTOM_RUN_KEY': True, 'MANAGED_ONLY_KEY': True, 'CONTROL_VISIBLE': True}
+[S2b] secret_env_names 命中的名字： ['DEEPSEEK_API_KEY', 'MANAGED_ONLY_KEY', 'OPENROUTER_API_KEY']
+[S2b] 子进程 env 同名行： ['CONTROL_VISIBLE=control-ok']

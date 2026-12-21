@@ -1,0 +1,4 @@
+[S2] 宿主 env 里这些名字的值是否存在： {'DEEPSEEK_API_KEY': True, 'OPENROUTER_API_KEY': True, 'CUSTOM_RUN_KEY': True, 'MANAGED_ONLY_KEY': False, 'CONTROL_VISIBLE': True}
+[S2] 子进程 env 里同名行： ['CONTROL_VISIBLE=control-ok']
+   泄露值 → CONTROL_VISIBLE=control-ok
+[S2] 非密钥变量仍传递 → 'control-ok' exit 0

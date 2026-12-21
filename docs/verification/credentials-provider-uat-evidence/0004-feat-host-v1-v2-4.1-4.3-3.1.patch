@@ -1,0 +1,470 @@
+From 08dfc78fffc75b16d4226543758cac88ca115089 Mon Sep 17 00:00:00 2001
+From: trae-agent <trae-agent@local>
+Date: Mon, 21 Dec 2026 14:34:08 +0800
+Subject: =?UTF-8?q?feat(host):=20v1=E2=86=92v2=20=E5=90=AF=E5=8A=A8?=
+ =?UTF-8?q?=E6=9C=9F=E8=BF=81=E7=A7=BB=E3=80=81=E5=8D=A0=E4=BD=8D=E5=85=9C?=
+ =?UTF-8?q?=E5=BA=95=E4=B8=8E=E8=84=8F=E5=87=AD=E6=8D=AE=E9=94=99=E8=AF=AF?=
+ =?UTF-8?q?=E9=9D=A2=20(4.1-4.3,=203.1)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- ProviderStore.migrate：先写凭据并读回确认，再复制 providers.json.bak（0600，永久保留）+ 原子写 v2；同键不同 token 不迁移；失败不碰 v1，stderr 只报不含值的告警
+- 启动时在 bind 前迁移；失败继续用旧 token 服务本次启动
+- 自定义记录没有 token 时回落占位值 local（本地端点），预设记录缺密钥仍是 400
+- 凭据文件坏/权限过宽在建会话时返回 500，不再被占位值掩盖
+- --api-key-file 帮助文案写明「显式缺失无条件失败」
+---
+ src/mini_harness/cli/host.py           |  38 +++-
+ src/mini_harness/cli/main.py           |   3 +
+ src/mini_harness/cli/provider_store.py |  64 ++++++-
+ tests/test_cli_host_providers.py       | 246 +++++++++++++++++++++++++
+ 4 files changed, 343 insertions(+), 8 deletions(-)
+
+diff --git a/src/mini_harness/cli/host.py b/src/mini_harness/cli/host.py
+index 2950b62..f752b7f 100644
+--- a/src/mini_harness/cli/host.py
++++ b/src/mini_harness/cli/host.py
+@@ -46,7 +46,7 @@ from mini_harness.cli.provider_store import (
+ )
+ from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
+ from mini_harness.commands import command_catalog, direct_skill
+-from mini_harness.credentials import Credentials
++from mini_harness.credentials import CredentialFailure, Credentials, detect_keychain
+ from mini_harness.events import LogReadFailure, read_events
+ from mini_harness.events.fold import fold
+ from mini_harness.events.projection import UNITS, project
+@@ -616,7 +616,9 @@ class HostServer:
+         except (ValueError, TypeError, web.HTTPBadRequest):
+             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+         bound = (
+-            _bind_provider(body, self._providers, os.environ)
++            _bind_provider(
++                body, self._providers, os.environ, api_key_file=self._state.defaults.api_key_file
++            )
+             if isinstance(body, dict)
+             else (body, os.environ)
+         )
+@@ -1259,7 +1261,11 @@ def _session_request(defaults: AssemblyRequest, body: object) -> AssemblyRequest
+ 
+ 
+ def _bind_provider(
+-    body: dict[str, object], store: ProviderStore, environ: Mapping[str, str]
++    body: dict[str, object],
++    store: ProviderStore,
++    environ: Mapping[str, str],
++    *,
++    api_key_file: str | None = None,
+ ) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
+     """`provider_id` → 具体端点 + 密钥来源：请求体不必也不许再给原始 token。
+ 
+@@ -1299,11 +1305,25 @@ def _bind_provider(
+     )
+     if record.proxy != "":
+         resolved["proxy"] = record.proxy
+-    if record.token == "":
++    if record.token != "":
++        # v1 未迁移的记录：沿用进程内口径（一批发 token 副本），行为与加这个能力之前一致。
++        return resolved, {**environ, TOKEN_ENV_NAME: record.token}
++    current = Credentials(
++        environ=environ, api_key_file=api_key_file, keychain=detect_keychain()
++    ).resolve(record.api_key_env)
++    if isinstance(current, CredentialFailure):
++        # 凭据文件坏了/权限过宽：建会话当场 500，不拿占位值掩盖。
++        return Failure(current.code, current.detail, EXIT_INVALID_ARGUMENT)
++    if isinstance(current, str):
+         # v2 记录：装配层按记录里的变量名自己解析，密钥不进进程环境。
+         return resolved, environ
+-    # v1 未迁移的记录：沿用进程内口径（一批发 token 副本），行为与加这个能力之前一致。
+-    return resolved, {**environ, TOKEN_ENV_NAME: record.token}
++    if record.mode == "custom":
++        # 自定义本地端点（ollama / llama.cpp 一类）本来就没有密钥：占位值只满足适配器的
++        # 形状要求，端点自己不看它（回归：v2 曾把这条兜底丢掉，建会话直接报缺密钥）。
++        resolved["api_key_env"] = TOKEN_ENV_NAME
++        return resolved, {**environ, TOKEN_ENV_NAME: LOCAL_TOKEN_PLACEHOLDER}
++    # 预设记录没有密钥：不兜底，让装配层按「缺密钥」报参数错误，而不是拿占位值换 401。
++    return resolved, environ
+ 
+ 
+ def _report_failure(code: str, detail: str, exit_code: int) -> int:
+@@ -1449,6 +1469,12 @@ def host_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None
+         return _report_failure(
+             key_file_failure.code, key_file_failure.detail, EXIT_INVALID_ARGUMENT
+         )
++    # v1 → v2 迁移在 bind 之前做：失败不阻断启动，本次继续用旧的内联 token（tasks 4.2）。
++    migration = ProviderStore.for_environ(source).migrate()
++    if migration is not None:
++        sys.stderr.write(
++            f"{migration.code}: 凭据迁移未完成，本次启动继续用旧记录（{migration.detail}）\n"
++        )
+     static_root, static_detail = prepare_static_root(getattr(args, "static_dir", None))
+     if static_detail is not None:
+         return _report_failure("INVALID_ARGUMENT", static_detail, EXIT_INVALID_ARGUMENT)
+diff --git a/src/mini_harness/cli/main.py b/src/mini_harness/cli/main.py
+index 0eb576b..6903d83 100644
+--- a/src/mini_harness/cli/main.py
++++ b/src/mini_harness/cli/main.py
+@@ -186,9 +186,12 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
+     parser.add_argument(
+         "--api-key-file",
+         default=None,
++        metavar="PATH",
+         help=(
+             "dotenv 格式的密钥文件（NAME=VALUE、# 注释、可选 export 与引号）。"
+             "不读进程环境代理变量；没给时读 $MINIHNS_HOME/.env，不存在是正常情况。"
++            "显式给出但读不出（不存在 / 不可读 / 坏格式）是无条件失败，"
++            "哪怕继承环境里已有同名密钥。"
+         ),
+     )
+     parser.add_argument(
+diff --git a/src/mini_harness/cli/provider_store.py b/src/mini_harness/cli/provider_store.py
+index a35d66e..146bdb1 100644
+--- a/src/mini_harness/cli/provider_store.py
++++ b/src/mini_harness/cli/provider_store.py
+@@ -15,13 +15,18 @@ from __future__ import annotations
+ import json
+ import os
+ import re
++import shutil
+ import sys
+ import uuid
+ from collections.abc import Callable, Mapping
+-from dataclasses import dataclass
++from dataclasses import dataclass, replace
+ from pathlib import Path
+ 
+-from mini_harness.credentials import CredentialFailure, Credentials
++from mini_harness.credentials import (
++    CREDENTIALS_WRITE_FAILED,
++    CredentialFailure,
++    Credentials,
++)
+ from mini_harness.loop.settings import PROVIDER_PRESETS
+ from mini_harness.provider.openai_compat import validate_base_url, validate_proxy
+ from mini_harness.session.assembly import EXIT_INVALID_ARGUMENT, Failure
+@@ -29,6 +34,8 @@ from mini_harness.session.assembly import EXIT_INVALID_ARGUMENT, Failure
+ CONFIG_DIR_ENV = "MINIHNS_CONFIG_DIR"
+ CONFIG_DIR_NAME = "minihns"
+ PROVIDERS_FILE = "providers.json"
++# 迁移前的 v1 原样备份（0600）：回滚窗口，人裁「保留 .bak」（design §10）。
++PROVIDERS_BACKUP = f"{PROVIDERS_FILE}.bak"
+ STORE_VERSION = 2
+ 
+ # 会话装配时 token 经这个进程内环境变量交给适配器；它不落盘、不进日志。
+@@ -212,6 +219,59 @@ class ProviderStore:
+         self.write(records, default_id)
+         return None
+ 
++    def migrate(self) -> CredentialFailure | None:
++        """启动期把 v1 的内联 token 搬进受管文件，再把记录改写成 v2（tasks 4.2）。
++
++        先写凭据并读回确认，再把 v1 原样复制成 `providers.json.bak`（0600），最后原子写 v2。
++        任一步失败都**不碰** `providers.json`：本次启动继续用旧 token 服务，下次再试。
++        """
++        try:
++            raw: object = json.loads(self.path.read_text(encoding="utf-8"))
++        except (OSError, ValueError):
++            return None
++        if not isinstance(raw, dict) or raw.get("version") != 1:
++            return None
++        items = raw.get("providers")
++        if not isinstance(items, list):
++            return None
++        records = tuple(
++            record for record in (_record_of(item) for item in items) if record is not None
++        )
++        # 同一键名出现两个不同 token 时不猜：谁都别覆盖谁，整个迁移留给人工处理。
++        pending: dict[str, str] = {}
++        for record in records:
++            if record.token == "":
++                continue
++            previous = pending.get(record.api_key_env)
++            if previous is not None and previous != record.token:
++                return CredentialFailure(
++                    CREDENTIALS_WRITE_FAILED,
++                    f"旧记录共用 {record.api_key_env} 但 token 不同：不自动迁移",
++                )
++            pending[record.api_key_env] = record.token
++        if not pending:
++            return None
++        for name, secret in pending.items():
++            failure = self.credentials.put(name, secret)
++            if failure is not None:
++                return failure
++        if not all(self.credentials.has(name) for name in pending):
++            return CredentialFailure(CREDENTIALS_WRITE_FAILED, "凭据写入后读不回来：不迁移旧记录")
++        backup = self.path.with_name(PROVIDERS_BACKUP)
++        try:
++            shutil.copyfile(self.path, backup)
++            _chmod(backup, 0o600)
++        except OSError as error:
++            return CredentialFailure(
++                CREDENTIALS_WRITE_FAILED, f"备份 {backup} 写不出来：{error.strerror or 'OSError'}"
++            )
++        default_id = raw.get("default_id")
++        self.write(
++            tuple(replace(record, token="") for record in records),
++            default_id if isinstance(default_id, str) else None,
++        )
++        return None
++
+ 
+ def _wire_record(record: ProviderRecord) -> dict[str, str]:
+     """v2 只写非机密字段；v1 记录还带着 token 时原样保留，等它下一次保存时迁移。"""
+diff --git a/tests/test_cli_host_providers.py b/tests/test_cli_host_providers.py
+index baeaf2f..bfc3d2f 100644
+--- a/tests/test_cli_host_providers.py
++++ b/tests/test_cli_host_providers.py
+@@ -566,3 +566,249 @@ def test_session_rejects_provider_conflicts_and_unknown_id(client: httpx.Client)
+     unknown = client.post("/sessions", headers=_headers(), json={"provider_id": "nope"})
+     assert unknown.status_code == 400
+     assert "没有 provider" in unknown.json()["error"]["detail"]
++
++
++def _write_v1_store(config: Path, records: list[dict[str, object]]) -> None:
++    config.mkdir(parents=True, exist_ok=True)
++    (config / PROVIDERS_FILE).write_text(
++        json.dumps({"version": 1, "default_id": records[0]["id"], "providers": records}),
++        encoding="utf-8",
++    )
++
++
++def _v1_record(provider_id: str, base_url: str, **overrides: object) -> dict[str, object]:
++    record: dict[str, object] = {
++        "id": provider_id,
++        "mode": "custom",
++        "preset": "",
++        "provider": "openai",
++        "base_url": base_url,
++        "model": "m1",
++        "proxy": "",
++        "token": SECRET,
++    }
++    record.update(overrides)
++    return record
++
++
++def test_migration_moves_tokens_and_keeps_a_backup(tmp_path: Path) -> None:
++    config = tmp_path / "config"
++    home = tmp_path / "home"
++    _write_v1_store(config, [_v1_record("p1", "http://127.0.0.1:9/v1")])
++    store = ProviderStore(config, Credentials(environ={"MINIHNS_HOME": str(home)}))
++
++    assert store.migrate() is None
++
++    raw = json.loads((config / PROVIDERS_FILE).read_text(encoding="utf-8"))
++    assert raw["version"] == 2
++    assert all("token" not in item for item in raw["providers"])
++    backup = json.loads((config / "providers.json.bak").read_text(encoding="utf-8"))
++    assert backup["version"] == 1
++    assert backup["providers"][0]["token"] == SECRET
++    if os.name == "posix":
++        assert stat.S_IMODE((config / "providers.json.bak").stat().st_mode) == 0o600
++    records, _ = store.load()
++    assert store.has_token(records[0]) is True
++    assert store.credential_value(records[0]) == SECRET
++    # 第二次启动已经是 v2：不再碰文件，也不重写 .bak。
++    assert store.migrate() is None
++
++
++def test_migration_conflict_leaves_v1_untouched(tmp_path: Path) -> None:
++    config = tmp_path / "config"
++    home = tmp_path / "home"
++    _write_v1_store(
++        config,
++        [
++            _v1_record("p1", "http://127.0.0.1:9/v1", api_key_env="SHARED_KEY", token=SECRET),
++            _v1_record(
++                "p2", "http://127.0.0.1:9/v1", api_key_env="SHARED_KEY", token=SECOND_SECRET
++            ),
++        ],
++    )
++    store = ProviderStore(config, Credentials(environ={"MINIHNS_HOME": str(home)}))
++
++    failure = store.migrate()
++
++    assert failure is not None
++    assert failure.code == "CREDENTIALS_WRITE_FAILED"
++    assert SECRET not in failure.detail
++    assert json.loads((config / PROVIDERS_FILE).read_text(encoding="utf-8"))["version"] == 1
++    assert not (config / "providers.json.bak").exists()
++    assert not (home / ".credentials.yaml").exists()
++
++
++def test_migration_write_failure_leaves_v1_untouched(tmp_path: Path) -> None:
++    config = tmp_path / "config"
++    _write_v1_store(config, [_v1_record("p1", "http://127.0.0.1:9/v1")])
++    blocked_home = tmp_path / "home"
++    blocked_home.write_text("不是目录", encoding="utf-8")
++    store = ProviderStore(config, Credentials(environ={"MINIHNS_HOME": str(blocked_home)}))
++
++    failure = store.migrate()
++
++    assert failure is not None
++    assert failure.code == "CREDENTIALS_WRITE_FAILED"
++    assert json.loads((config / PROVIDERS_FILE).read_text(encoding="utf-8"))["version"] == 1
++    assert not (config / "providers.json.bak").exists()
++
++
++def test_host_startup_migrates_v1_and_serves_the_migrated_record(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_chat: str
++) -> None:
++    config = tmp_path / "config"
++    _write_v1_store(config, [_v1_record("p1", stub_chat)])
++    monkeypatch.setenv("MINIHNS_CONFIG_DIR", str(config))
++    (tmp_path / "ws").mkdir()
++    port = _free_port()
++    process = _start_host(
++        tmp_path,
++        port,
++        HOST_TOKEN,
++        "--session-dir",
++        str(tmp_path / "sessions"),
++        "--allow-auto-approval",
++    )
++    try:
++        _wait_for_health(port)
++        raw = json.loads((config / PROVIDERS_FILE).read_text(encoding="utf-8"))
++        assert raw["version"] == 2
++        assert all("token" not in item for item in raw["providers"])
++        assert (config / "providers.json.bak").exists()
++        with httpx.Client(
++            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
++        ) as isolated:
++            created = isolated.post(
++                "/sessions",
++                headers=_headers(),
++                json={
++                    "provider_id": "p1",
++                    "workspace": str(tmp_path / "ws"),
++                    "sandbox": "workspace-write",
++                    "approval": "ask",
++                },
++            )
++            assert created.status_code == 201, created.text
++    finally:
++        _stop(process)
++
++
++def test_custom_provider_without_a_token_uses_the_local_placeholder(
++    client: httpx.Client, stub_chat: str, host: SimpleNamespace
++) -> None:
++    provider = _custom(client, stub_chat, model="m1", token="")
++
++    created = client.post(
++        "/sessions",
++        headers=_headers(),
++        json={
++            "provider_id": provider["id"],
++            "workspace": str(host.root / "ws"),
++            "sandbox": "workspace-write",
++            "approval": "ask",
++        },
++    )
++
++    assert created.status_code == 201, created.text
++    session_id = created.json()["session_id"]
++    _ChatHandler.seen.clear()
++    client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "你好"})
++    _wait_until_idle(client, session_id)
++    assert _ChatHandler.seen[-1] == "Bearer local"
++
++
++def test_an_existing_session_picks_up_a_new_key_without_switching_model(
++    client: httpx.Client, stub_chat: str, host: SimpleNamespace
++) -> None:
++    provider = _custom(client, stub_chat, model="m1", token=SECRET)
++    created = client.post(
++        "/sessions",
++        headers=_headers(),
++        json={
++            "provider_id": provider["id"],
++            "workspace": str(host.root / "ws"),
++            "sandbox": "workspace-write",
++            "approval": "ask",
++        },
++    )
++    assert created.status_code == 201, created.text
++    session_id = created.json()["session_id"]
++    _ChatHandler.seen.clear()
++    client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一条"})
++    _wait_until_idle(client, session_id)
++    assert _ChatHandler.seen[-1] == f"Bearer {SECRET}"
++
++    # 不切模型、不重启：只改受管凭据文件，下一条请求就用新值（F4）。
++    name = f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
++    home = host.root / ".minihns-home"
++    assert Credentials(environ={"MINIHNS_HOME": str(home)}).put(name, SECOND_SECRET) is None
++
++    _ChatHandler.seen.clear()
++    client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二条"})
++    _wait_until_idle(client, session_id)
++    assert _ChatHandler.seen[-1] == f"Bearer {SECOND_SECRET}"
++
++
++def test_resume_keeps_an_explicit_key_file(
++    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_chat: str
++) -> None:
++    config = tmp_path / "config"
++    config.mkdir()
++    monkeypatch.setenv("MINIHNS_CONFIG_DIR", str(config))
++    key_file = tmp_path / "keys.env"
++    key_file.write_text("", encoding="utf-8")
++    (tmp_path / "ws").mkdir()
++    sessions = tmp_path / "sessions"
++    port = _free_port()
++    first = _start_host(
++        tmp_path, port, HOST_TOKEN, "--session-dir", str(sessions), "--api-key-file", str(key_file)
++    )
++    try:
++        _wait_for_health(port)
++        with httpx.Client(
++            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
++        ) as opened:
++            provider = _custom(opened, stub_chat, model="m1", token="")
++            name = f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
++            key_file.write_text(f"{name}={SECOND_SECRET}\n", encoding="utf-8")
++            created = opened.post(
++                "/sessions",
++                headers=_headers(),
++                json={
++                    "provider_id": provider["id"],
++                    "workspace": str(tmp_path / "ws"),
++                    "sandbox": "workspace-write",
++                    "approval": "ask",
++                },
++            )
++            assert created.status_code == 201, created.text
++            session_id = created.json()["session_id"]
++            _ChatHandler.seen.clear()
++            opened.post(
++                f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一条"}
++            )
++            _wait_until_idle(opened, session_id)
++            assert _ChatHandler.seen[-1] == f"Bearer {SECOND_SECRET}"
++            closed = opened.delete(f"/sessions/{session_id}", headers=_headers())
++            assert closed.status_code == 200, closed.text
++    finally:
++        _stop(first)
++
++    # 重启时不带 `--api-key-file`：resume 必须从日志恢复这条事实（V7 回归）。
++    port = _free_port()
++    second = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(sessions))
++    try:
++        _wait_for_health(port)
++        with httpx.Client(
++            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
++        ) as opened:
++            resumed = opened.post(f"/sessions/{session_id}/resume", headers=_headers())
++            assert resumed.status_code == 200, resumed.text
++            _ChatHandler.seen.clear()
++            opened.post(
++                f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二条"}
++            )
++            _wait_until_idle(opened, session_id)
++            assert _ChatHandler.seen[-1] == f"Bearer {SECOND_SECRET}"
++    finally:
++        _stop(second)
+-- 
+2.47.3
+

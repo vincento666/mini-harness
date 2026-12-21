@@ -1,0 +1,20 @@
+[R-] 假端点: http://127.0.0.1:40149/v1
+[R1] ready: True
+[R1] 建 provider（无 token）→ 201 {"provider": {"id": "75080134b802", "mode": "custom", "preset": "", "provider": "openai", "base_url": "http://127.0.0.1:40149/v1", "model": "uat-model", "proxy": "", "has_token": false, "default": true}, "default_provider_id": "75080134b802"}
+[R1] 建会话 → 201 {"session_id": "ef9948c1c3c8494cbfdc71d58a014b69", "cursor": 0}
+[R1] 消息 → 202 {"path": "/v1/chat/completions", "authorization": "Bearer local", "model": "uat-model", "stream": true}
+[R1] host stderr: ['host 监听 http://127.0.0.1:45793', '工作区 /tmp/uat-r1-v6p3up53/home/workspaces/ef9948c1c3c8494cbfdc71d58a014b69']
+[R2] ready: True
+[R2] 建会话 → 400 {"error": {"code": "INVALID_ARGUMENT", "detail": "\u73af\u5883\u53d8\u91cf DEEPSEEK_API_KEY \u672a\u8bbe\u7f6e\u6216\u4e3a\u7a7a\uff1a--provider deepseek \u9700\u8981\u5bc6\u94a5\uff08\u5df2\u67e5\u7ee7\u627f\u73af\u5883\u3001\u53d7\u7ba1\u51ed\u636e\u6587\u4ef6 /tmp/uat-r2-_ttvmt1y/home/.credentials.yaml\u3001\u5bc6\u94a5\u6587\u4ef6 /tmp/uat-r2-_ttvmt1y/home/.env\uff09"}}
+[R2] 是否建了会话日志 → 无 sessions 目录
+[R3] ready: True
+[R3] 建会话（带 --api-key-file）→ 201 {"session_id": "a72c7abd342442c5b833038b11c95c0c", "cursor": 0}
+[R3] 第 1 条消息 → 202 {"path": "/v1/chat/completions", "authorization": "Bearer sk-file-KEY-123456", "model": "uat-model", "stream": true}
+[R3] host#1 已停
+[R3] host#2 ready（不带 --api-key-file）: True
+[R3] resume → 200 {"session_id": "a72c7abd342442c5b833038b11c95c0c", "title": "ping \u4e00", "status": "idle", "workspace": "/tmp/uat-r3-bhq1hl1x/home/workspaces/a72c7abd342442c5b833038b11c95c0c", "created_at": "2026-12-21T07:16:45.909004+00:00", "last_seq": 14, "turns": 1, "parent_session_id": null, "depth": 0}
+[R3] resume 后消息 → 202 {"path": "/v1/chat/completions", "authorization": "Bearer sk-file-KEY-123456", "model": "uat-model", "stream": true}
+[R4] run exit → 2
+[R4] stderr → CREDENTIALS_UNAVAILABLE: 密钥文件 /nonexistent-uat-keys 不存在
+[R4] 是否建了会话日志 → 无 sessions 目录
+[R4] host exit → 2 | stderr → INVALID_ARGUMENT: --port 只接受 1 至 65535 的整数，收到 0

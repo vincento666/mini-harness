@@ -1,0 +1,5 @@
+[S5] platform → linux
+[S5] DBUS_SESSION_BUS_ADDRESS → <未设置>
+[S5] XDG_RUNTIME_DIR → /run/trae-bot/user
+[S5] _session_bus_available() → False
+[S5] detect_keychain() → None

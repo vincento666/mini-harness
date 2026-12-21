@@ -1,0 +1,2 @@
+coverage run -m pytest -q -> chain exit 0
+coverage report --fail-under=94 -> TOTAL 94.27%

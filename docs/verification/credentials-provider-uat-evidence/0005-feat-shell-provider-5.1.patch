@@ -1,0 +1,315 @@
+From e0866ee2b55802287f2df67c65606a501cb918c8 Mon Sep 17 00:00:00 2001
+From: trae-agent <trae-agent@local>
+Date: Mon, 21 Dec 2026 14:34:08 +0800
+Subject: =?UTF-8?q?feat(shell):=20provider=20=E8=A1=A8=E5=8D=95=E5=8F=AA?=
+ =?UTF-8?q?=E5=86=99=E4=B8=8D=E8=AF=BB=E5=AF=86=E9=92=A5=20(5.1)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 提交成功后清空 token 与 host token 输入框；失败保留输入
+- 密码框保持 type=password / autoComplete=off；localStorage 与页面正文不出现值
+- 组件测试补齐成功清空、失败保留与不回显三条判据
+---
+ shell/src/components/ProviderForm.tsx       |  47 +++++-
+ shell/tests/components/StartDialog.test.tsx | 158 +++++++++++++++++++-
+ 2 files changed, 198 insertions(+), 7 deletions(-)
+
+diff --git a/shell/src/components/ProviderForm.tsx b/shell/src/components/ProviderForm.tsx
+index 0a103e6..c8cf519 100644
+--- a/shell/src/components/ProviderForm.tsx
++++ b/shell/src/components/ProviderForm.tsx
+@@ -2,7 +2,7 @@
+  *
+  * token 只经请求发给宿主：这里不写 localStorage、不回显、不拼进 URL。
+  */
+-import { useState, type FormEvent } from "react";
++import { useRef, useState, type FormEvent } from "react";
+ import { PROVIDER_PRESETS, presetByKey } from "../core/provider-presets";
+ import type { ProviderInput, ProviderView } from "../runtime/types";
+ import { useAppStore } from "../stores/app";
+@@ -33,6 +33,14 @@ function readableError(message: string | null, fallback: string): string {
+   return detail === "" ? fallback : detail;
+ }
+ 
++/** 壳是最后一道渲染边界：宿主 detail 若回显本次输入过的值，渲染前换成 `***`。 */
++function redactSecrets(text: string, secrets: readonly string[]): string {
++  return secrets.reduce(
++    (current, secret) => (secret === "" ? current : current.split(secret).join("***")),
++    text,
++  );
++}
++
+ export default function ProviderForm({
+   provider,
+   submitLabel,
+@@ -63,6 +71,8 @@ export default function ProviderForm({
+   const [saved, setSaved] = useState<ProviderView | null>(provider ?? null);
+   const [error, setError] = useState<string | null>(null);
+   const [busy, setBusy] = useState(false);
++  /** 本次提交过的值，只活到模型确认结束；用于遮蔽选模型阶段的宿主 detail。 */
++  const submittedSecrets = useRef<string[]>([]);
+ 
+   const preset = presetByKey(presetKey);
+   const keepsToken = token.trim() === "" && saved?.has_token === true;
+@@ -109,6 +119,9 @@ export default function ProviderForm({
+       setError("请填写服务地址与模型名（本地服务没有密钥可留空）");
+       return;
+     }
++    // 只用于本次提交的遮蔽判据；输入框随后清空，值只活到模型确认结束。
++    const secrets = [token.trim(), hostToken.trim()];
++    submittedSecrets.current = secrets;
+     setBusy(true);
+     try {
+       if (onHostToken !== undefined) {
+@@ -121,9 +134,17 @@ export default function ProviderForm({
+       const created = await saveProvider(inputWith(model.trim()));
+       if (created === null) {
+         // 失败原因由 store 落进 providersError；这里读最新值，别用渲染时的旧闭包。
+-        setError(readableError(useAppStore.getState().providersError, "保存失败，请重试"));
++        setError(
++          redactSecrets(
++            readableError(useAppStore.getState().providersError, "保存失败，请重试"),
++            secrets,
++          ),
++        );
+         return;
+       }
++      // 写路径已成功：密钥与宿主访问令牌都不再留在组件状态与输入框里。
++      setToken("");
++      setHostToken("");
+       setSaved(created);
+       const listed = await fetchProviderModels(created.id);
+       const listedModels =
+@@ -133,7 +154,11 @@ export default function ProviderForm({
+       const rawDetail =
+         listed?.detail ?? (listed === null ? "暂时无法获取模型列表，已列出常用模型" : null);
+       // 宿主的失败原因里带「已回落静态列表」这类实现说明；来源行已经讲过，界面只留原因。
+-      setDetail(rawDetail === null ? null : rawDetail.replace(/，?已回落静态列表/g, ""));
++      setDetail(
++        rawDetail === null
++          ? null
++          : redactSecrets(rawDetail, secrets).replace(/，?已回落静态列表/g, ""),
++      );
+       setChosen(listed?.provider.model ?? created.model);
+       setStage("models");
+     } finally {
+@@ -143,18 +168,30 @@ export default function ProviderForm({
+ 
+   async function confirmModel() {
+     if (saved === null) return;
++    const secrets = submittedSecrets.current;
+     setBusy(true);
+     try {
+       const persisted = await saveProvider(inputWith(chosen.trim()));
+       if (persisted === null) {
+-        setError(readableError(useAppStore.getState().providersError, "保存默认模型失败"));
++        setError(
++          redactSecrets(
++            readableError(useAppStore.getState().providersError, "保存默认模型失败"),
++            secrets,
++          ),
++        );
+         return;
+       }
+       const final = makeDefault ? await useProvider(persisted.id) : persisted;
+       if (final === null) {
+-        setError(readableError(useAppStore.getState().providersError, "设为默认服务失败"));
++        setError(
++          redactSecrets(
++            readableError(useAppStore.getState().providersError, "设为默认服务失败"),
++            secrets,
++          ),
++        );
+         return;
+       }
++      submittedSecrets.current = [];
+       onDone(final);
+     } finally {
+       setBusy(false);
+diff --git a/shell/tests/components/StartDialog.test.tsx b/shell/tests/components/StartDialog.test.tsx
+index ea73911..5cf1c0a 100644
+--- a/shell/tests/components/StartDialog.test.tsx
++++ b/shell/tests/components/StartDialog.test.tsx
+@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import StartDialog from "../../src/components/StartDialog";
+ import { DEFAULT_SETTINGS } from "../../src/runtime/prefs";
+-import type { ProviderModelsResponse, ProviderView } from "../../src/runtime/types";
++import type { ProviderInput, ProviderModelsResponse, ProviderView } from "../../src/runtime/types";
+ import { useAppStore } from "../../src/stores/app";
+ 
+ const VIEW: ProviderView = {
+@@ -19,7 +19,7 @@ const VIEW: ProviderView = {
+ };
+ 
+ function stubProviderActions(listed: ProviderModelsResponse | null) {
+-  const saveProvider = vi.fn(async () => VIEW);
++  const saveProvider = vi.fn(async (_input: ProviderInput) => VIEW);
+   const fetchProviderModels = vi.fn(async () => listed);
+   const useProvider = vi.fn(async () => VIEW);
+   useAppStore.setState({
+@@ -198,6 +198,160 @@ describe("StartDialog", () => {
+     expect(localStorage.getItem("shell:settings:1") ?? "").not.toContain("sk-abc");
+   });
+ 
++  it("保存成功后立即清空输入：第二次保存不带 token，浏览器存储与正文无值", async () => {
++    const actions = stubProviderActions({
++      provider: { ...VIEW, model: "m1" },
++      models: ["m1", "m2"],
++      source: "remote",
++      detail: null,
++    });
++    render(<StartDialog onClose={() => {}} />);
++    const secret = "sk-clear-after-save";
++
++    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: secret } });
++    fireEvent.click(screen.getByTestId("provider-submit"));
++    await waitFor(() => expect(screen.getByTestId("provider-model-select")).toBeInTheDocument());
++
++    // 第一次保存把密钥交给宿主；输入框已随模型步骤消失，组件也不再持有它。
++    expect(actions.saveProvider.mock.calls[0]![0].token).toBe(secret);
++    expect(screen.queryByTestId("provider-token")).toBeNull();
++
++    fireEvent.change(screen.getByTestId("provider-model-select"), { target: { value: "m2" } });
++    fireEvent.click(screen.getByTestId("provider-model-use"));
++    await waitFor(() => expect(actions.useProvider).toHaveBeenCalled());
++
++    expect(actions.saveProvider.mock.calls[1]![0].token).toBeUndefined();
++    expect(localStorage.getItem("shell:settings:1") ?? "").not.toContain(secret);
++    expect(sessionStorage.getItem("shell:settings:1") ?? "").not.toContain(secret);
++    expect(document.body.innerHTML).not.toContain(secret);
++    const values = Array.from(document.querySelectorAll("input")).map(
++      (node) => (node as HTMLInputElement).value,
++    );
++    expect(values).not.toContain(secret);
++  });
++
++  it("保存失败保留输入，且回显 detail 里的密钥被遮蔽", async () => {
++    const secret = "sk-must-not-render";
++    useAppStore.setState({
++      phase: "ready",
++      providersError: null,
++      saveProvider: vi.fn(async () => {
++        useAppStore.setState({
++          providersError: `CREDENTIALS_WRITE_FAILED: 写入 ${secret} 失败`,
++        });
++        return null;
++      }),
++    });
++    render(<StartDialog onClose={() => {}} />);
++
++    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: secret } });
++    fireEvent.click(screen.getByTestId("provider-submit"));
++
++    await waitFor(() => expect(screen.getByTestId("provider-error")).toHaveTextContent("写入"));
++    expect(screen.getByTestId("provider-token")).toHaveValue(secret);
++    expect(screen.getByTestId("provider-error")).not.toHaveTextContent(secret);
++    expect(screen.getByTestId("provider-error")).toHaveTextContent("***");
++  });
++
++  it("选模型阶段第二次保存失败，也遮蔽本次输入过的 key", async () => {
++    const secret = "sk-second-save";
++    let saves = 0;
++    useAppStore.setState({
++      phase: "ready",
++      providersError: null,
++      saveProvider: vi.fn(async (_input: ProviderInput) => {
++        saves += 1;
++        if (saves === 1) return VIEW;
++        useAppStore.setState({
++          providersError: `CREDENTIALS_WRITE_FAILED: 模型保存 ${secret} 失败`,
++        });
++        return null;
++      }),
++      fetchProviderModels: vi.fn(async () => ({
++        provider: { ...VIEW, model: "m1" },
++        models: ["m1"],
++        source: "remote" as const,
++        detail: null,
++      })),
++      useProvider: vi.fn(async () => VIEW),
++    });
++    render(<StartDialog onClose={() => {}} />);
++
++    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: secret } });
++    fireEvent.click(screen.getByTestId("provider-submit"));
++    await waitFor(() => expect(screen.getByTestId("provider-model-use")).toBeInTheDocument());
++
++    fireEvent.click(screen.getByTestId("provider-model-use"));
++    await waitFor(() =>
++      expect(screen.getByTestId("provider-error")).toHaveTextContent("模型保存"),
++    );
++    expect(screen.getByTestId("provider-error")).not.toHaveTextContent(secret);
++    expect(screen.getByTestId("provider-error")).toHaveTextContent("***");
++    expect(localStorage.getItem("shell:settings:1") ?? "").not.toContain(secret);
++  });
++
++  it("模型列表 detail 回显本次 key 时渲染为 ***", async () => {
++    const secret = "sk-models-detail";
++    stubProviderActions({
++      provider: { ...VIEW, model: "m1" },
++      models: ["m1"],
++      source: "remote",
++      detail: `模型列表失败 ${secret}`,
++    });
++    render(<StartDialog onClose={() => {}} />);
++    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: secret } });
++    fireEvent.click(screen.getByTestId("provider-submit"));
++    await waitFor(() => expect(screen.getByTestId("provider-models-detail")).toBeInTheDocument());
++    expect(screen.getByTestId("provider-models-detail")).toHaveTextContent("***");
++    expect(screen.getByTestId("provider-models-detail")).not.toHaveTextContent(secret);
++  });
++
++  it("设为默认失败时错误行遮蔽本次 key", async () => {
++    const secret = "sk-default-fail";
++    stubProviderActions({
++      provider: { ...VIEW, model: "m1" },
++      models: ["m1"],
++      source: "remote",
++      detail: null,
++    });
++    useAppStore.setState({
++      useProvider: vi.fn(async () => {
++        useAppStore.setState({ providersError: `CREDENTIALS_WRITE_FAILED: 默认 ${secret} 失败` });
++        return null;
++      }),
++    });
++    render(<StartDialog onClose={() => {}} />);
++    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: secret } });
++    fireEvent.click(screen.getByTestId("provider-submit"));
++    await waitFor(() => expect(screen.getByTestId("provider-model-use")).toBeInTheDocument());
++    fireEvent.click(screen.getByTestId("provider-model-use"));
++    await waitFor(() => expect(screen.getByTestId("provider-error")).toHaveTextContent("默认"));
++    expect(screen.getByTestId("provider-error")).toHaveTextContent("***");
++    expect(screen.getByTestId("provider-error")).not.toHaveTextContent(secret);
++  });
++
++  it("首开宿主令牌失败时错误行遮蔽宿主令牌", async () => {
++    const hostSecret = "host-token-secret";
++    useAppStore.setState({
++      phase: "no-token",
++      providersError: null,
++      submitToken: vi.fn(async () => {
++        useAppStore.setState({ phase: "ready" });
++      }),
++      saveProvider: vi.fn(async (_input: ProviderInput) => {
++        useAppStore.setState({ providersError: `CREDENTIALS_UNAVAILABLE: 令牌 ${hostSecret} 被拒` });
++        return null;
++      }),
++    });
++    render(<StartDialog onClose={() => {}} />);
++    fireEvent.change(screen.getByTestId("provider-token"), { target: { value: "sk-any" } });
++    fireEvent.change(screen.getByTestId("provider-host-token"), { target: { value: hostSecret } });
++    fireEvent.click(screen.getByTestId("provider-submit"));
++    await waitFor(() => expect(screen.getByTestId("provider-error")).toHaveTextContent("被拒"));
++    expect(screen.getByTestId("provider-error")).toHaveTextContent("***");
++    expect(screen.getByTestId("provider-error")).not.toHaveTextContent(hostSecret);
++  });
++
+   it("拉取失败时列出常用模型并提示，不阻断保存", async () => {
+     stubProviderActions({
+       provider: { ...VIEW, model: "deepseek-chat" },
+-- 
+2.47.3
+

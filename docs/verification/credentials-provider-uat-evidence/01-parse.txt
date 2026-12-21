@@ -1,0 +1,20 @@
+[P1] 未知顶层块 + refs 可用密钥 → 'sk-live'
+[P1] 其它 refs → {'QUOTED_HASH': 'ab#cd', 'BARE_HASH': 'ab#cd', 'SINGLE_QUOTED': 'x # y'}
+[P1] put 返回 → None
+[P1] put 后磁盘全文 ↓
+version: 1
+refs:
+  BARE_HASH: "ab#cd"
+  DEEPSEEK_API_KEY: "sk-live"
+  OPENROUTER_API_KEY: "sk-or-new"
+  QUOTED_HASH: "ab#cd"
+  SINGLE_QUOTED: "x # y"
+keychain:
+  backend: secret-tool
+  priority: 1
+
+[P1] 权限 → 0o600 目录 0o700
+[P3] put('   ') → CredentialFailure(code='CREDENTIALS_WRITE_FAILED', detail='凭据 WHITESPACE_KEY 的值不能为空')
+[P3] 文件未改写 → True
+[P3] 空目录 put('   ') → CredentialFailure(code='CREDENTIALS_WRITE_FAILED', detail='凭据 WHITESPACE_KEY 的值不能为空') | 文件存在: False
+[P3] 目录里残留 → []
