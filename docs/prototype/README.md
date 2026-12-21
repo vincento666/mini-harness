@@ -4,7 +4,7 @@
 - 打开方式：浏览器直接打开 `index.html`。
 - 本目录只做静态演示，页面顶部始终标注「静态原型，非真实运行」；数值、日志与连接状态均为示例。
 
-## 场景页（17 个，全部保留）
+## 场景页（16 个）
 
 | # | 页面 | 场景 |
 |---|---|---|
@@ -24,9 +24,32 @@
 | 14 | [context-usage.html](scenes/14-context-usage.html) | 上下文与用量 |
 | 15 | [connection-error.html](scenes/15-connection-error.html) | 连接错误 |
 | 16 | [restricted-access.html](scenes/16-restricted-access.html) | 完全访问受限 |
-| 17 | [new-session-panel.html](scenes/17-new-session-panel.html) | 新建会话浮窗 |
 
-17 个页面都被 [index.html](index.html) 与页面顶部的场景切换器引用；没有历史版本页，也没有无入口页面，因此本轮页面零删除。
+16 个页面都被 [index.html](index.html) 与页面顶部的场景切换器引用。
+
+## 逐页核对：壳里有没有实现
+
+主产品只有三组界面：**初次启动选模型**、**主会话**、**设置**。下表按 `shell/src` 的组件逐页核对；「无实现」的页面已删除。
+
+| # | 页面 | 壳内对应实现 | 结论 |
+|---|---|---|---|
+| 01 | 首次启动 · 预设 | `StartDialog.tsx` + `ProviderForm.tsx`（`provider-presets`） | 有实现 |
+| 02 | 首次启动 · 自定义 | `ProviderForm.tsx`（端点 / 模型 / 凭据） | 有实现 |
+| 03 | 首次启动 · 高级 | `ProviderForm.tsx` 的 `provider-advanced-toggle` / `provider-proxy`；页内的请求头与超时字段壳里没有 | 有实现（请求头 / 超时为缺口） |
+| 04 | 访问令牌弹窗 | `TokenModal.tsx`（`token-dialog`） | 有实现 |
+| 05 | 开始页 · 无会话 | `SessionCanvas.tsx` 空态 + `SessionSidebar.tsx` | 有实现 |
+| 06 | 开始页 · 窄屏 | `shell.css` 响应式（≤720 侧栏转覆盖层） | 有实现 |
+| 07 | 消息流 | `SessionCanvas.tsx` / `TurnGroup.tsx` / `UsageBar.tsx` | 有实现 |
+| 08 | 思考与工具运行 | `ReasoningRow.tsx` / `ProcessRow.tsx` / `ToolRow.tsx` / `Composer.tsx` 附件 | 有实现 |
+| 09 | 工具失败折叠 | `ToolRow.tsx` 失败态与折叠 | 有实现 |
+| 10 | 审批与沙箱 | `Composer.tsx` 审批接管（`approval-*`） | 有实现 |
+| 11 | 会话列表状态 | `SessionSidebar.tsx` 状态点、行菜单、锚定浮层 | 有实现 |
+| 12 | 设置 · 模型服务 | `SettingsPanel.tsx`（providers / defaults / approval / skills） | 有实现 |
+| 13 | 模型列表三态 | `Composer.tsx` 的 `model-select` 与模型菜单三态 | 有实现 |
+| 14 | 上下文与用量 | `UsageBar.tsx` + `UsageBillPanel.tsx` + `ContextBanner.tsx` | 有实现 |
+| 15 | 连接错误 | `ContextBanner.tsx` / `runtime/connection.ts` | 有实现 |
+| 16 | 完全访问受限 | `Composer.tsx` 的 `FULL_REASON` + `workspaces.ts` 的 capabilities 回落 | 有实现 |
+| 17 | 新建会话浮窗（目标分组 / 目录 / 预设） | 无。壳的「新建会话」是**零表单**（`new-session-open`），规格明文 MUST NOT 再有 `new-session-custom` 或多字段「自定义新建」面板；`NewWorkspacePanel.tsx` 是「新建分组」浮窗，不是本页 | **无实现，已删除** |
 
 ## 与 signature §5.1 的 12 场景验收矩阵
 
@@ -47,11 +70,11 @@
 | 11 460 空态 + 会话 | 05、06 | 无 460×900 截图（缺口） |
 | 12 1364 桌面空态 | 05 | 无 1364×980 截图（缺口） |
 
-与 12 场景矩阵的差集是 7 个页面：01、02、03、04、11、16、17。它们都有入口、都是现行场景，不属于「历史版本」或「无引用」，所以按本轮规则保留；其未被引用的整页截图按截图规则删除。
+与 12 场景矩阵的差集是 6 个页面：01、02、03、04、11、16。它们都有入口、都是现行场景且有壳内实现，按本轮规则保留（17 已因无实现删除）。
 
 当前树里没有 `scenario-acceptance-12/` 目录；仓库已拉取分支与共享盘均未找到同名目录，因此本包无法收录该套件。这一点需要在后续补齐或由人确认。
 
-## 截图证据（22 张）
+## 截图证据（21 张）
 
 | 文件 | 用途 |
 |---|---|
@@ -76,21 +99,23 @@
 | [14-bottom-bar.png](screenshots/14-bottom-bar.png) | 输入卡下统计行近景 |
 | [14-context-ring.png](screenshots/14-context-ring.png) | 上下文占用环 |
 | [15-connection-error.png](screenshots/15-connection-error.png) | 连接错误（1440） |
-| [17-new-session-panel.png](screenshots/17-new-session-panel.png) | 新建会话浮窗（1440） |
 
-## 统计行与 tok/s 现状（只记录，未改动）
+## 统计行速率口径（2026-12-21 已同步）
 
-- 8 个场景页的底部 `.usage` 硬编码了「思考 12 tok/s · 正文 43 tok/s」：07、08、09、10、12、13、14、16。它是静态示例文案，不是按日志计算的值。
-- 壳内实现的可比值在 `shell/src/components/UsageBar.tsx`：底部显示 `TPOT <N> tok/s` 与 `TTFT <时长>`，由 `shell/src/core/metering.ts` 的 `sessionRate` 与 `sessionTtft` 从 durable 日志计算；轨迹页每步另有 `tok/s`。
-- [14-bottom-bar.png](screenshots/14-bottom-bar.png) 是当前统计行近景，保留作对照证据。
+- 八个页面（07、08、09、10、12、13、14、16）底部的 `.usage` 原为静态「思考 12 tok/s · 正文 43 tok/s」，现改为 `TPOT 43 tok/s · TTFT 820 ms`，与壳一致。
+- 壳内口径（`shell/src/components/UsageBar.tsx`）：`usage-tpot` 显示 `TPOT <N> tok/s`（`metering.ts` 的 `sessionRate`，会话内已定稿步 `output` 之和 ÷ 生成秒数之和），`usage-ttft` 显示 `TTFT <值>`（`sessionTtft`，已完成步「请求 → 首个 chunk」均值）；两项同组、只有一个 timer 图标。轨迹页每步只有总数（`TrajectoryView.tsx` 的 `step-speed`）。
+- 规格侧的改动走 change `statusbar-ttft-tpot-only`（delta 修 `web-shell` 的计量需求），PRD F12 同步，ADR-0063 由 ADR-0072 取代。
 
-## 精简记录
+## 本轮删页记录（2026-12-21）
+
+- 删除 1 个场景页：`scenes/17-new-session-panel.html`（新建会话浮窗）——壳里没有多字段新建会话面板，规格明文禁止。
+- 删除其专属截图 1 张：`screenshots/17-new-session-panel.png`。
+- 同步清理：`index.html` 的快捷入口卡与画廊卡、16 个页面场景切换器里的 `17` 选项、上表与截图索引、`N / 17` 计数改为 `N / 16`。
+- 保留组内页面不动：初次启动选模型（01–03）、主会话（05–11、13–16）、设置（12）。
+
+## 上一轮精简记录（同日，截图）
 
 - 精简前：71 个文件，3,923,064 字节。
-- 精简后：45 个文件（含本 README），2,471,808 字节（约 2.4 MiB）。
-- 删除 27 张截图，分四类：
-  - 精确重复：`05-portal-1440.png`、`06-portal-760.png`、`07-collapsed.png`。
-  - 被取代的旧命名/旧裁切：`07-message-flow.png`、`17-new-session-dialog.png`、`12-profile.png`、`05-flat.png`、`05-sidebar.png`、`05-portal-closeup.png`。
-  - 无引用的细节裁切：`07-fold-arrow.png`、`07-more-menu.png`、`07-session-head-right.png`、`07-top-right.png`、`07-turn-collapsed.png`、`07-turn-expanded.png`、`08-running-collapsed.png`、`08-running-label.png`、`08-running-row.png`、`10-approval-closeup.png`。
-  - 12 场景矩阵外的整页截图：`01-first-run-preset.png`、`02-first-run-custom.png`、`03-first-run-advanced.png`、`04-access-token-modal.png`、`11-session-list-states.png`、`16-restricted-access.png`；以及矩阵外的视口变体 `05-portal-760.png`、`06-portal-1440.png`。
+- 上一轮后：45 个文件，2,471,795 字节；删 27 张截图（精确重复 / 被取代的旧命名 / 无引用细节裁切 / 12 场景矩阵外的整页截图）。
+- 本轮后：43 个文件，2,322,951 字节（页 16、截图 21、共享资源 5 个、README 1 个）。
 - 共享资源 `app.css`、`app.js`、`tokens.css`、`tokens.json` 保留；前三个被所有页面引用，`tokens.json` 是 token 源文件。
