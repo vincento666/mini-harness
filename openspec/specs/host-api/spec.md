@@ -194,6 +194,15 @@
 
 由 `subagent` 创建的子会话 SHALL 在**派发成功后即刻**出现在列表里（`status` 为 `running`、`parent_session_id` 是父会话、`depth` 是父的 `depth + 1`），MUST NOT 等它收尾才出现；收尾（正常 / 失败 / 父轮取消）之后同一条 SHALL 变为 `status == "ended"` 且 MUST NOT 在列表里重复出现。`GET /sessions/{id}` SHALL 能查到运行中与已收尾的子会话。父会话的 `GET /sessions/{id}/events` SHALL 只镜像父日志：帧集 MUST 只含父日志自己的 durable 记录，MUST NOT 转发子会话的事件或帧；父自己的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id 不算转发。
 
+`turns` SHALL 是该会话日志里 `turn/start` 记录的条数，现算：运行中的子会话 MUST NOT 恒为 `0`，它 SHALL 随着子会话开新一轮而增长；同一会话在运行中与收尾后的取值口径 SHALL 相同（都按同一日志计数，收尾不清零）。
+
+子会话的 `created_at` SHALL 在运行中与收尾后取**同一个值**（UAT O1：它是公开排序键）：来源是子日志首条记录的 `ts`；首条记录尚未写出时 SHALL 用派发时刻兜底，写出之后 MUST 改用该记录的 `ts`，索引登记 MUST 用同一来源。
+
+#### Scenario: 子会话 running 与 ended 的 created_at 相同
+
+- **WHEN** 一个子会话已经写出首条记录，先 `GET /sessions/{id}` 采样，收尾后再 `GET /sessions` / `GET /sessions/{id}`
+- **THEN** 两次的 `created_at` 相等，且等于子日志首条记录的 `ts`
+
 #### Scenario: 列表能看见刚开的会话
 
 - **WHEN** 创建两个会话后 `GET /sessions`
@@ -218,6 +227,11 @@
 
 - **WHEN** 父会话的 `tool/result` 正文或 `context/assembled` 载荷里出现子会话 id，同时它的子代理在跑，订阅父会话事件流
 - **THEN** 这些帧照常出现（它们属于父日志）；流里仍没有 `session_id` 等于子会话的帧或记录
+
+#### Scenario: 运行中子会话的 turns 是活的
+
+- **WHEN** 一个运行中子会话开了新一轮，前后两次 `GET /sessions/{id}`
+- **THEN** 后一次的 `turns` 大于前一次，且等于该子日志里 `turn/start` 的条数；`last_seq` 同样只被子会话自己的写入推高
 
 #### Scenario: 新会话的标题是 id 前 8 位
 
@@ -272,16 +286,16 @@
 
 ### Requirement: 运行中子会话的活登记
 
-宿主 SHALL 在子会话**派发成功**时把它登记进进程内活登记表，登记 MUST 发生在子会话开始跑之前，且 MUST NOT 要求子会话先写出 `session/start`。条目 SHALL 与列表条目同形（九键，见「会话列表与状态」），`status` 在运行期间恒为 `running`，`turns` 恒为 `0`（1.1 不承诺进度，1.2 再定）。
+宿主 SHALL 在子会话**派发成功**时把它登记进进程内活登记表，登记 MUST 发生在子会话开始跑之前，且 MUST NOT 要求子会话先写出 `session/start`。条目 SHALL 与列表条目同形（九键，见「会话列表与状态」），`status` 在运行期间恒为 `running`，`turns` SHALL 按「会话列表与状态」的现算口径给出（不再恒 `0`），`last_seq` SHALL 现算。
 
-`parent_tool_call_id`（父会话里那次 `tool/call` 的 id）SHALL 只由宿主**在进程内**持有：1.1 的 `GET /sessions` 与 `GET /sessions/{id}` MUST NOT 返回该字段、MUST NOT 因此新增键（读面仍是九键），客户端可见的形状等 1.2 的直播面再定。
+`parent_tool_call_id`（父会话里那次 `tool/call` 的 id）SHALL 只由宿主**在进程内**持有，`GET /sessions` 与 `GET /sessions/{id}` MUST NOT 返回该字段、MUST NOT 因此新增键（读面仍是九键）。
 
 活登记 MUST NOT 落盘、MUST NOT 追加任何 durable 记录、MUST NOT 新增事件类型；查询运行中子会话 MUST NOT 激活它、MUST NOT 写入它的日志，`protocol` SHALL 保持 `1`。
 
 #### Scenario: 派发后未写出 session/start 也可查
 
 - **WHEN** 子会话已派发但尚未写出 `session/start`，立刻 `GET /sessions/{id}`
-- **THEN** 返回 200，`status` 是 `running`、`title` 是委派任务正文的折叠截断、`last_seq` 是 `-1` 或该子日志当前值
+- **THEN** 返回 200，`status` 是 `running`、`title` 是委派任务正文的折叠截断、`last_seq` 是 `-1`、`turns` 是 `0`
 
 #### Scenario: 查询不写日志
 
@@ -291,7 +305,7 @@
 #### Scenario: 运行中子会话的读面仍是九键
 
 - **WHEN** 一个子会话正在跑，`GET /sessions` 与 `GET /sessions/{id}`
-- **THEN** 列表条目与详情条目的键集合都恰为 `session_id`、`title`、`status`、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id`、`depth` 九个；`parent_tool_call_id` 不在其中（1.1 不新增字段）；`turns` 是 `0`
+- **THEN** 列表条目与详情条目的键集合都恰为 `session_id`、`title`、`status`、`workspace`、`created_at`、`last_seq`、`turns`、`parent_session_id`、`depth` 九个；`parent_tool_call_id` 不在其中
 
 ### Requirement: 活登记不占根会话配额
 
@@ -348,6 +362,8 @@
 
 增量的单位是**步**（一次模型往返），不是轮：`step_id` 与同一步 durable `model/response` 载荷里的 `step_id` 同值。旧键 `turn_id` MUST NOT 再出现。
 
+**运行中子会话**：`GET /sessions/{id}/events` SHALL 对**正在运行的子会话**返回 `200` 的 SSE，帧集 MUST 只含该子会话日志里的 durable 记录（`id` = `seq`、`data` = 整行 JSON），游标与 `?snapshot=1` 语义与根会话相同（`snapshot` 帧的 `status` SHALL 是 `running`）。这条流 MUST NOT 送 `model/delta`、`reasoning/delta` 或 `assistant/chunk`（子会话不装 `SessionStream`），MUST NOT 追加任何记录、MUST NOT 激活子会话。子会话收尾（正常 / 内核失败 / 父轮取消）后，宿主 SHALL 向该子会话的在连流发 `stream/end`，`data.reason` SHALL 是 `session_ended`；此后同 id 的 `GET /sessions/{id}/events` SHALL 回到 `404`，客户端 SHALL 改用 `GET /sessions/{id}/history/events`。子日志读不出时 SHALL 发 `stream/end{reason:"error", code:"LOG_UNREADABLE"}`。`GET /sessions/{id}/history/events` 与 `GET /sessions/{id}/projections/*` 对运行中子会话 SHALL 仍返回 `404 SESSION_NOT_FOUND`。
+
 #### Scenario: 帧与日志逐字段相等
 
 - **WHEN** 一次流式 host 会话跑完，客户端从 0 读到收尾
@@ -362,6 +378,26 @@
 
 - **WHEN** 客户端收到 `model/delta` 或 `reasoning/delta`
 - **THEN** 帧不带 `id`，日志里没有对应记录
+
+#### Scenario: 运行中子会话可以直播
+
+- **WHEN** 父轮还在跑、子会话已写出若干记录，`GET /sessions/{id}/events?snapshot=1`
+- **THEN** 首帧是 `snapshot` 且 `status` 是 `running`、`last_seq` 与该子会话日志一致；随后收到子会话的 durable 帧，每帧 `id` 等于 `data.seq`、`data.session_id` 等于子会话 id
+
+#### Scenario: 子会话直播没有增量帧
+
+- **WHEN** 订阅一个运行中子会话直到它收尾
+- **THEN** 流里没有 `model/delta`、`reasoning/delta`、`assistant/chunk` 帧；该子日志里也没有 `assistant/chunk` 记录
+
+#### Scenario: 收尾以 stream/end 收口
+
+- **WHEN** 在连的客户端等到子会话写完 `session/end`
+- **THEN** 收到 `stream/end` 且 `data.reason` 是 `session_ended`；随后 `GET /sessions/{id}/events` 是 404，`GET /sessions/{id}/history/events?from=0` 能读到整份日志，`GET /sessions` 里同一条是 `ended`
+
+#### Scenario: 查询不激活也不写子日志
+
+- **WHEN** 对运行中子会话连续建立两次 `/events` 连接
+- **THEN** 子日志字节在查询前后不变，`last_seq` 的增长只来自子会话自己写的记录，`protocol` 仍 `1`
 
 ### Requirement: 鉴权是 Bearer token
 
