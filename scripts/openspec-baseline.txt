@@ -1,0 +1,30 @@
+# openspec 2.4.1 存量违规基线：只许缩不许长（ADR-0075）。
+# 每行：<type>/<id> <kind>=<n>；kind 取 long / overview / scenario / other。
+# 收紧用 scripts/check-openspec.sh --update，新增违规请修掉而不是加进来。
+change/app-auto-update long=1
+change/interaction-summary-collapse long=3
+change/subagent-live-entry-shape long=2
+spec/chat-streaming long=3
+spec/chat-tool-events long=1
+spec/cli long=3
+spec/config-layering long=2
+spec/context-budget long=1
+spec/context-projection long=3
+spec/eval long=3
+spec/event-log long=3
+spec/event-stream long=2
+spec/fences long=1
+spec/goal long=3
+spec/host-api long=14
+spec/host-protocol long=1
+spec/memory long=6
+spec/provider long=1
+spec/session long=7
+spec/session-resume long=1
+spec/skills long=3
+spec/subagent-delegation long=4
+spec/tool-pipeline long=1
+spec/turn-loop long=3
+spec/web-control-plane long=4
+spec/web-shell long=34
+spec/workspace-contract long=1

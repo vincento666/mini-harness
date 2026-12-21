@@ -1,7 +1,8 @@
 # session Specification
 
 ## Purpose
-TBD - created by archiving change e2-component-seams. Update Purpose after archive.
+会话级组件组合与清单：四个入口消费同一条 ephemeral 流，host 与 serve 共用同一套帧与账。
+
 ## Requirements
 ### Requirement: 会话级组件组合与清单
 

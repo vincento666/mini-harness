@@ -141,6 +141,9 @@ propose 后、每个切片提交后、三半收尾后、归档前。每次三行
 - **读量**：唯一真源是 `AGENTS.md` 的「先读这三样」节，本文不重复。`CURRENT-history.md` 与 `lessons-archive.md` 不读。
 - **归并即删**：lessons 合并后原文进 `docs/lessons-archive.md`，退役规则进 `docs/lessons-retired.md` 并留证据；收件箱与规则表预算由 `check-lessons.py` 校验。
 - **流程文档净增 ≤0**：单次提交对 `docs/process/` 的净增行数为 0 或负；要净增必须走 §1.1 第 3 类，由人批准。理由是一次性决定不该长成常驻规则（见 rationale §3）。
+- **归档禁 `--no-validate`**：`openspec archive <id>` MUST NOT 带 `--no-validate`；跳过校验的归档视为没校验，该 change 不得进 `main`。
+- **历史 delta 不重写**：`openspec/changes/archive/` 与已归档 change 的 delta MUST 保持只读；规格改写一律新开 change 走 MODIFIED / RENAMED，MUST NOT 回头改旧 delta 让校验变绿。
+- **归档后按 name-map 校验**：归档后 MUST 逐条核对 delta 的 Requirement 名 ↔ 主规格 header（含 RENAMED 的 FROM→TO），对不上就停下修，MUST NOT 让 sync 静默丢条目或改名。
 
 ## 6. 定时 loop（L0/L1，只报告不改代码）
 
