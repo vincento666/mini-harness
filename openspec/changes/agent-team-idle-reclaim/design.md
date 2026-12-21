@@ -55,7 +55,7 @@
 | 死线与「取消」同时 | 循环条件 `while not cancel.is_set()` 在取件之前判 → **取消优先**；两条路都返回 `None`，终态词都取最后一轮 `stop_reason`，`session/end` 只写一次 |
 | `TEAM_BUDGET_EXCEEDED` | 在 `:2077-2079` 就已经 `break`，不进等待，回收不参与 |
 | 成员在 `running`（有轮在跑） | 死线不参与：`wait_team_message` 只在轮边界被调用 |
-| `timeout` 为负数 | 配置层拒掉（`CONFIG_INVALID_VALUE`），运行期把 `<= 0` 一律当关闭 |
+| `timeout` 为负数或非有限值（`nan` / `inf`） | 配置层拒掉（`CONFIG_INVALID_VALUE`）：`nan` 会让 `timeout <= 0` 与死线比较都为假，死线永不成立 → 功能静默退化成关闭，所以它是配置错误而不是「跑着看」；运行期把 `<= 0` 一律当关闭 |
 
 ### 3.4 错误语义
 
@@ -123,7 +123,7 @@
 | 默认值从 `0` 改成任意正数 | I2（默认态 3 s 静默窗口内出现 `session/end` / `last_seq` 变化） |
 | 超时路径写「回收专用」`stop_reason` | I4（词 ≠ 最后一轮 `turn/end` 的词）、I5（与 `team_stop` 路径不同形） |
 | 超时后来一次额外 `end_session`（二次收尾） | I5（`session/end` 恰一条） |
-| 死线判定放到取件之前，把「恰好到达的消息」丢掉 | I3（消息到达后仍应开新轮） |
+| 死线判定放到取件之前，把「恰好到达的消息」丢掉 | **无判据**：I3 的消息在死线之前 0.4 s 到达，把判定挪到取件之前仍全绿；靠审阅 + UAT 记录的覆盖缺口（本 change 的 UAT 缺口记录（不可确定性验证））兜住，不假装被杀死 |
 | 死线按轮询次数推算（`poll * 15`）而不是单调时钟 | 判据不直接钉（时间抖动下等价），列为可接受简化 |
 | 用后台定时器扫 `state.children` 回收 | I1 的「Lead 收到恰一条收尾通知」与 I2 的「默认态零变化」共同钉住（定时器实现要么不通知、要么在默认态也动） |
 | 把 `team_idle_seconds` 写进 `session/start` | I7 形状判据（根 `session/start` 键集合 == `ROOT_START_KEYS`） |

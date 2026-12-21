@@ -7,6 +7,7 @@ preset 的校验与编译只发生在装配期：名字、引用、`allowed_pres
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -38,8 +39,7 @@ SKILL_KINDS = frozenset({"filesystem"})
 _MEMORY_KEYS = frozenset({"recall"})
 # `[team.budget]` 的三个上限：0 一律表示该维度关闭（C-08）。
 _TEAM_BUDGET_KEYS: tuple[str, ...] = ("max_tokens", "max_wall_seconds", "max_steps")
-# `[team]` 允许的键：未知键闸门住在 `build_team_budget` 里（历史位置，C-08），
-# 所以新键必须在这张表里登记一次——否则功能在真实配置下以 `CONFIG_UNKNOWN_KEY` 失败。
+# `[team]` 允许的键：未知键闸门在 `build_team_budget` 里（历史位置，C-08），新键必须登记。
 _TEAM_KEYS = frozenset({"enabled", "budget", "idle_timeout_seconds"})
 
 
@@ -282,7 +282,8 @@ def build_team_idle_timeout(raw: Mapping[str, Any] | None) -> float | ConfigFail
     if raw is None:
         return 0.0
     value = raw.get("idle_timeout_seconds", 0.0)
-    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+    numeric = not isinstance(value, bool) and isinstance(value, int | float)
+    if not numeric or not math.isfinite(value) or value < 0:
         return _invalid("[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）")
     return float(value)
 

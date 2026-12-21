@@ -26,7 +26,7 @@
 | I3 | 超时前收到消息 | 消息到达后 ≤5N：`turn/start` 计数 +1；此刻子日志**没有** `session/end`；`status` 不为 `ended`、条目仍在（未被误回收） | 跑到（race 护栏） |
 | I4 | 回收后的终态词 | `session/end.stop_reason` == 该成员**最后一轮** `turn/end.stop_reason`（取实际值比对）；`session/end` payload 键集合 == `["steps", "stop_reason"]`；全事件类型都在词表内、无 `team/*` | 跑到（钉「不新增词」） |
 | I5 | 取消优先 + 收尾唯一 | `N` 极小（0.05 s）、成员 `idle` 时置取消位：≤1 s 内收尾（远早于任何等待上限）；`session/end` **恰 1 条**；其 `stop_reason` == 最后一轮 `turn/end.stop_reason`，且与 `team_stop` 路径产生的逐字段同形 | 跑到（收尾唯一性 + 不新增词） |
-| I6 | 配置取值域 | 缺省 / 缺键 → `0.0`；`0` / `0.5` / 整数 `2` → 对应浮点；`-1` / `true` / `"1"` → `CONFIG_INVALID_VALUE`；`[team] max_members = 2` 仍 `CONFIG_UNKNOWN_KEY`（闸门没被放宽） | 跑到 |
+| I6 | 配置取值域 | 缺省 / 缺键 → `0.0`；`0` / `0.5` / 整数 `2` → 对应浮点；`-1` / `true` / `"1"` / `nan` / `inf` / `-inf` → `CONFIG_INVALID_VALUE`（非有限值不得静默退化成关闭）；`[team] max_members = 2` 仍 `CONFIG_UNKNOWN_KEY`（闸门没被放宽）；负数与非有限值都在会话开始前失败且不建日志 | 跑到 |
 | I7 | 无形状漂移 | 根 `session/start` 键集合 == `ROOT_START_KEYS`（`tests/test_team_restart_semantics.py`）；`team_idle_seconds` 不出现在 payload 任何位置 | 跑到 |
 | I8 | 不回归 | 四道门禁全绿（`ruff format --check` / `ruff check src tests` / `mypy --strict src` / `coverage report --fail-under=94`）；`pytest -q` ≥1678 passed | measured（基线 1678 passed / 94.37%） |
 
@@ -83,5 +83,6 @@
 - **UAT**：**待独立代理**（骨架 U1–U7 已立）；实现者未自我判定。
 - **变异**：3/3 全杀、存活 0，记录 `docs/verification/agent-team-idle-reclaim-mutation.md`；三轮还原后最终树全量复跑回到 `1687 passed` / `TOTAL 94.36%`。
 - **有没有为了让判据变绿而放宽 AC 措辞**：有**两处按实测改口径**、一处加强，均已记在 design §7：① I5 的终态词从任务卡的 `ABORTED` 改成「== 最后一轮 `turn/end.stop_reason`，且 `session/end` 恰 1 条」（实测基线对 `idle` 成员写 `MODEL_COMPLETED`；照抄卡上措辞只能靠改 BL-04/05 冻结语义或新增词）；② D-1 必须动 `build_team_budget` 的一行字面量（否则新键在真实配置下不可用）；③ 加强项：I1 的「Lead 收到恰 1 条通知」钉在 Lead 日志的 `user/message(source.kind=agent)` 上，而不是卡上写的「Inbox 深度 1」——后者在 Lead 空闲时会被立刻消费（`deliver_to_session` 的唤醒路径），钉不住。
+- **code-review 收口（2026-12-22，父级另派，判 PASS）**：B1 真漏洞——`nan` / `inf` 曾能穿过 `build_team_idle_timeout`（`timeout <= 0` 与死线比较对 `nan` 都为假 → 死线永不成立、功能静默退化成关闭），已改用 `math.isfinite` 拦截并把判据补进 I6；A2 规格矛盾——BL-05 delta 的 `session/end(ABORTED)` 原措辞覆盖了 `idle` 成员，已限定成「正在跑一轮的成员」并在同一句写明 `idle` 成员沿用最后一轮词（不改实现）；A1 文档账——design §8 原把「取件先于死线」记成被 I3 杀死，实际 I3 的消息在死线之前到达、挪序仍全绿，已改成「无判据，靠审阅 + UAT 缺口记录」。
 - **回滚有牙**：删 `[team] idle_timeout_seconds` 即关闭；变异 M1 就是「实现侧回滚」，它让 I1 / I4 变红而 I2 仍绿，与 §4 的回滚判据一致。
 

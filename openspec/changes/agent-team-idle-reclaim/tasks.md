@@ -30,9 +30,9 @@
 ## 4. 门禁与规格
 
 - [x] 4.1 `ruff format --diff src tests` → `173 files already formatted`（退出码 0）；`ruff check src tests` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`
-- [x] 4.2 最终树（`97e7650`）`coverage run -m pytest -q` → `1687 passed, 29 skipped in 824.42s`（退出码 0）；`coverage combine --keep` → `Combined 488 files`；`coverage report --fail-under=94` 退出码 0，`TOTAL 9391 条语句 / 530 未覆盖 / 94.36%`（地板 94；基线 1678 passed / 94.37%。收缩前那轮读数是 527 / 94.39%，两轮都过线）
+- [x] 4.2 `coverage erase` → `coverage run -m pytest -q` → `1687 passed, 29 skipped in 836.29s`（退出码 0）→ `coverage combine --keep`（`Combined 396 files`）→ `coverage report --fail-under=94` 退出码 0，`TOTAL 9393 条语句 / 530 未覆盖 / 94.36%`（地板 94；基线 1678 passed / 94.37%）。本读数是 code-review 三条收口（B1 / A1 / A2）之后的最终树读数
 - [x] 4.3 `openspec validate agent-team-idle-reclaim --strict` → `Change 'agent-team-idle-reclaim' is valid`
-- [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-idle-reclaim`：**留给归档前的独立流程**（本会话按任务卡只跑到「其余全过、只差 4.4 与 5.1/5.2」）
+- [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-idle-reclaim`：**复选框按父级指令留给归档流程勾**。code-review 已由父级另派并判 **PASS**，三条收口已落：**B1**（`build_team_idle_timeout` 加 `math.isfinite`，`nan` / `inf` / `-inf` 一律 `CONFIG_INVALID_VALUE` 且不建日志，判据补进 I6 与「失败在会话开始前」那条）；**A2**（BL-05 delta `specs/host-api/spec.md` 的 `ABORTED` 收尾限定成「正在跑一轮的成员」，注明 `idle` 成员沿用最后一轮词）；**A1**（design §8 的坏法表把「死线判定放到取件之前」改成「无判据，靠审阅 + UAT 缺口记录」）。`scripts/check-change.sh` 的唯一红项就是本复选框本身。
 
 ## 5. 收尾（change 末尾固定四项）
 

@@ -9,7 +9,7 @@ MUST NOT 新增 `[team.presets]` 或第二个 preset 表。`[team]` 段 SHALL �
 未知 preset id SHALL 是 `TOOL_ARGS_INVALID` 结果词，不是配置失败。
 
 `idle_timeout_seconds` 的类型口径与 `[team.budget]` 的数字一致：`bool` MUST NOT 被当成数字，
-负数 SHALL 是 `CONFIG_INVALID_VALUE`；`int` SHALL 被接受并读成等值的浮点数。
+负数与非有限值（`nan` / `inf`）SHALL 是 `CONFIG_INVALID_VALUE`，`int` SHALL 被接受并读成等值浮点。
 
 #### Scenario: preset 来自既有白名单
 
@@ -30,4 +30,4 @@ MUST NOT 新增 `[team.presets]` 或第二个 preset 表。`[team]` 段 SHALL �
 #### Scenario: 空闲上限是唯一的存活配置项
 
 - **WHEN** 配置里写 `[team] idle_timeout_seconds = 2`
-- **THEN** 会话正常开始，成员在轮边界等消息超过 2 s 后按最后一轮 `stop_reason` 收尾；写成负数或 `true` 则 `CONFIG_INVALID_VALUE`、退出码 2、不创建日志
+- **THEN** 会话正常开始，成员在轮边界等消息超过 2 s 后按最后一轮 `stop_reason` 收尾；写成负数、`true`、`nan` 或 `inf` 则 `CONFIG_INVALID_VALUE`、退出码 2、不创建日志（非有限值必须在配置期拒：`nan` 会让上限比较恒假、功能静默退化成关闭）

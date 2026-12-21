@@ -2,8 +2,8 @@
 
 判据钉值：默认 `0` 关闭时的静默窗口、超时后 `session/end` 与它的 `stop_reason`、
 `GET /sessions` 的 `status`、活表与 `DelegationState` 的收敛、Lead 的完成通知条数、
-取消优先时的「收尾唯一」。`N = 0.3 s`；判「发生了」用轮询 + 硬上限（≤5N），判
-「没发生」用静默窗口（10N = 3 s，20 ms 采样）。
+取消优先时的「收尾唯一」。`N = 0.3 s`；判「发生了」用轮询 + 硬上限（≤5N），判「没发生」用
+静默窗口（10N = 3 s，20 ms 采样）。
 """
 
 from __future__ import annotations
@@ -328,10 +328,9 @@ def test_the_idle_timeout_config_domain() -> None:
     assert build_team_idle_timeout({"idle_timeout_seconds": 0.5}) == 0.5
     # 整数被接受并读成等值浮点（`[team.budget]` 的数字口径同一套）。
     integer = build_team_idle_timeout({"idle_timeout_seconds": 2})
-    assert integer == 2.0
-    assert isinstance(integer, float)
+    assert integer == 2.0 and isinstance(integer, float)
 
-    for bad in (-1, -0.5, True, "1", [1]):
+    for bad in (-1, -0.5, True, "1", [1], float("nan"), float("inf"), float("-inf")):
         failure = build_team_idle_timeout({"idle_timeout_seconds": bad})
         assert isinstance(failure, ConfigFailure), (bad, failure)
         assert failure.code == "CONFIG_INVALID_VALUE"
@@ -348,9 +347,10 @@ def test_the_team_key_gate_admits_only_the_named_keys() -> None:
         assert failure.code == "CONFIG_UNKNOWN_KEY"
 
 
-def test_a_negative_idle_timeout_fails_before_any_log(tmp_path: Path) -> None:
-    prepared = assemble(_request(tmp_path, idle=-1.0), {})
-    assert isinstance(prepared, Failure)
-    assert prepared.code == "INVALID_ARGUMENT"
-    assert "idle_timeout_seconds" in prepared.detail
+def test_a_negative_or_non_finite_idle_timeout_fails_before_any_log(tmp_path: Path) -> None:
+    for bad in (-1.0, float("nan"), float("inf")):
+        prepared = assemble(_request(tmp_path, idle=bad), {})
+        assert isinstance(prepared, Failure), bad
+        assert prepared.code == "INVALID_ARGUMENT"
+        assert "idle_timeout_seconds" in prepared.detail
     assert not (tmp_path / "sessions").exists() or not list((tmp_path / "sessions").glob("*.jsonl"))
