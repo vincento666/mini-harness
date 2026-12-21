@@ -186,3 +186,18 @@ def test_managed_key_never_reaches_bash_subprocess_env(tmp_path: Path) -> None:
     assert f"{KEY_NAME}=" not in log
     assert SECRET not in result.stdout
     assert SECRET not in result.stderr
+
+
+def test_inherited_env_key_never_reaches_bash_subprocess_env(tmp_path: Path) -> None:
+    # 密钥只在继承环境里（不在受管文件里）：自定义 `--api-key-env` 名同样要从子进程剔除。
+    with _FakeEndpoint(status=200, body=_BASH_BODY) as endpoint:
+        result = _run(tmp_path, endpoint.base_url, env={KEY_NAME: ENV_SECRET})
+
+    assert result.returncode == 0, result.stderr
+    assert endpoint.requests[0]["authorization"] == f"Bearer {ENV_SECRET}"
+    log = _log_text(tmp_path)
+    assert "bash" in log
+    assert f"{KEY_NAME}=" not in log
+    assert ENV_SECRET not in log
+    assert ENV_SECRET not in result.stdout
+    assert ENV_SECRET not in result.stderr
