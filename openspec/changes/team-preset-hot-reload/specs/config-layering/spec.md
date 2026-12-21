@@ -2,7 +2,7 @@
 
 ### Requirement: Team 预设表的热重载是整表校验、整表交换
 
-Team 成员派生消费的预设表 SHALL 来自部署配置 `[team.presets.<name>]`；`[team] enabled` 缺省 `false`，没有该表时本特性关闭，行为与基线逐点相同。运行期重载 MUST 先读取并校验整张表（所有条目、装配期可选 id 的覆盖关系、若基线含 D4 则每个 `model` 在装配期白名单内）；任一错误 MUST 保持旧表继续生效、MUST NOT 应用任何一条合法条目，并 MUST 只记录一条错误（同一文件内容版本不重复记录）。校验通过后 MUST 以一次不可变对象的整体替换发布新表，MUST NOT 就地修改旧表。重载 MUST NOT 改变已派生成员或当前会话组件的任何事实；它只影响下一次成员派生。重载 MUST NOT 新增 durable 事件、MUST NOT 改 `protocol`、MUST NOT 写 session 日志。
+Team 成员派生消费的预设表 SHALL 来自部署配置 `[team.presets.<name>]`；`[team] enabled` 缺省 `false`，没有该表时本特性关闭，行为与基线逐点相同。运行期重载 MUST 先读取并校验整张表（所有条目、装配期可选 id 的覆盖关系、若基线含 D4 则每个 `model` 在装配期白名单内）；任一错误 MUST 保持旧表继续生效、MUST NOT 应用任何一条合法条目，并 MUST 只记录一条错误（同一文件内容版本不重复记录）。校验通过后 MUST 以一次不可变对象的整体替换发布新表，MUST NOT 就地修改旧表。重载 MUST NOT 改变已派生成员的任何事实，也 MUST NOT 替换当前会话的组件实例或工具 schema；它只影响下一次成员派生。重载 MUST NOT 新增 durable 事件、MUST NOT 改 `protocol`、MUST NOT 写 session 日志。
 
 #### Scenario: 合法改一条 preset 只影响下一次派生
 
