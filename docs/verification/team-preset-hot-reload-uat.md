@@ -4,7 +4,9 @@
 > 与 `specs/subagent-delegation/spec.md`。执行者与判决者 MUST 不是实现者（ADR-0025 / ADR-0050）；
 > 只有 tty 交互、屏幕观感等真正需要人的场次才升级，先问人「继续代跑还是人来跑」。
 >
-> 基线 `exp/agent-team-0.1.5@3c2d436`。本 change 未 apply 前本文件只是骨架；apply 后才填观察表。
+> 实现基线 `exp/agent-team-0.1.5@7df16aa`，实现按 PR 体积拆成五支并依次叠加：
+> `-o1-config` → `-o1-bind` → `-catalog` → `-wiring` → `-docs`（propose 文档在更早三段）。
+> 本文件仍是骨架：UAT 须由独立代理执行与判决，实现会话不自证通过。
 
 ## 前置
 
@@ -71,6 +73,16 @@
 
 **观察**：行为与基线逐点相同；没有 preset 重载日志；`team_*` 工具不出现。
 
+### U9 旧键仍生效且不覆盖新表（ISSUE-1 判据）
+
+1. 配置只写 `[subagent].presets` + `allowed_presets`（C-10 落地形态），不写 `[team.presets.*]`；
+   用其中一个 id `team_spawn` 建成员 A。
+2. 在同一个文件里加 `[team.presets.<同一 id>]`，tools 与旧键措辞不同；新开一个 Lead 会话
+   用同一个 id 建成员 B。
+
+**观察**：第 1 步按旧键派生成功，且**没有**任何 `team.presets.reload` 行（旧键静默映射、不额外提示，
+ISSUE-1 维持 design §6.4）；第 2 步的 B 只取 `[team.presets.*]` 的工具面，旧键不覆盖新表。
+
 ## 观察表
 
 | # | 场次 | 判据 | 实测 | 判决（PASS / FAIL / BLOCKED） | 证据 |
@@ -83,6 +95,7 @@
 | U6 | 运行中不动 | 工具/persona/技能/模型全冻结，含 idle 唤醒 | 未跑 | 未判 | — |
 | U7 | 可观测 | hash 变、无新事件、protocol=1 | 未跑 | 未判 | — |
 | U8 | 默认关 | 零回归、无重载日志 | 未跑 | 未判 | — |
+| U9 | 旧键映射 | 旧键仍生效且零日志；写了新表后旧键不覆盖新表 | 未跑 | 未判 | — |
 
 ## 判决记录
 

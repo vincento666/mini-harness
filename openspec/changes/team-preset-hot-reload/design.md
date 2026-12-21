@@ -1,12 +1,12 @@
 # team-preset-hot-reload：design
 
-> 基线 `exp/agent-team-0.1.5@3c2d436`；行号以该提交为准。**本文件只给形状、机制、语义与分叉，
-> 不写产品代码**。分叉处的推荐待人裁；未裁项不得进入 apply（见 §7、§10）。
+> 基线 `exp/agent-team-0.1.5@3c2d436`；行号以该提交为准（实现分支基线 `7df16aa`，只多 docs）。
+> **本文件只给形状、机制、语义与分叉，不写产品代码**。分叉处已按 §13 的裁定落定。
 >
 > 前置阅读：C-10 的 design §2.1（成员 preset 复用）与
-> `team-model-tiering` 的 D4 五条硬边界。**O1 未裁前本 change 不 apply**：C-10 落地版把
-> 成员 preset 指向 `[subagent].presets`，与本 proposal 按用户裁定采用的
-> `[team.presets.*]` 冲突。
+> `team-model-tiering` 的 D4 五条硬边界。**O1 已裁**：C-10 落地版把成员 preset 指向
+> `[subagent].presets`，本 change 按用户裁定统一到 `[team.presets.*]`（C-10 的 delta / design
+> 与主规格已同步修正，见 §3.3）。
 
 ## 1. 目标与非目标
 
@@ -50,10 +50,14 @@ model = "deepseek-chat"        # 可选；仅当 D4 / team-model-tiering 已在�
 ```
 
 - 条目字段与 C-10 的成员 preset 同形；`model` 的语义归 D4/`team-model-tiering`，本 change
-  只把它当作「条目里的一个已有字段」随快照冻结。
-- **白名单不在本 change 定义**：装配期可选 preset id 集合记作 `A0`，模型白名单记作 `M0`
-  （若基线含 D4）。它们由 C-10/D4 定义，本 change 只消费、不重载。
-- 没有 `[team.presets.*]`：本特性关闭；`team_spawn` 的 preset 行为与 C-10 落地版逐点相同。
+  只把它当作「条目里的一个已有字段」随快照冻结。**基线 `7df16aa` 没有这个字段**：本实现
+  只接受 `tools` / `persona` / `skills`，写 `model` 是 `CONFIG_UNKNOWN_KEY`（明确拒绝，
+  不静默丢弃）；`model` 的冻结判据随 D4 落地后按同一条快照规则补验。
+- **白名单不在本 change 定义**：装配期可选 preset id 集合记作 `A0`（本实现里就是装配那一刻
+  `[team.presets.*]` 的 id 集合），模型白名单记作 `M0`（D4 才存在）。它们由 C-10/D4 定义，
+  本 change 只消费、不重载。
+- 没有 `[team.presets.*]`：本特性关闭；`team_spawn` 的 preset 行为与 C-10 落地版逐点相同
+  （成员 preset 映射 `[subagent].presets` + `allowed_presets`，见 §6.4 的迁移口径）。
 - `[team] enabled` 不是重载单元：运行中的 Lead 不会因为文件把它改成 `false` 而关闭通道或
   清空表；这类改动要新 Lead 会话生效。
 
@@ -76,8 +80,19 @@ class TeamPresetTable:
 
 class TeamPresetCatalog:
     """一个 Lead 会话一份；由会话装配时创建并注入，不是模块全局。"""
-    def snapshot(self, *, allowed: tuple[str, ...], allowed_models: frozenset[str]) -> TeamPresetTable: ...
-    # 同步：stat/读/解析/整表校验/一次替换；无 await
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        allowed: tuple[str, ...],       # 装配期 A0，构造时冻结
+        table: TeamPresetTable,         # 装配期编译的当前表
+        skills: Sequence[Skill] = (),
+        recall_enabled: bool = False,
+    ) -> None: ...
+
+    def snapshot(self) -> TeamPresetTable: ...
+    # 同步：stat/内容哈希/解析/整表校验/一次替换；无 await
 ```
 
 - **一个 Lead 会话一份 catalog**：装配该会话时创建，随会话结束回收。同一进程里的多个 Lead
@@ -99,7 +114,7 @@ class TeamPresetCatalog:
 | `src/mini_harness/config/load.py:87-120` | `load_config` 读 TOML、校验顶层键/类型 | 复用；catalog 需要「路径 + 原始字节哈希 + 解析结果」 |
 | `src/mini_harness/config/assembly.py:84-197` | `_presets` 校验并编译 `[subagent.presets]` | 抽出**同一个**「Team preset 表 → 编译表」入口，启动与重载共用一个校验器 |
 | `src/mini_harness/config/assembly.py:229-270` | `[team]` 只接受 `enabled` / `budget` | 接受 `presets` 表；未知子键仍是 `CONFIG_UNKNOWN_KEY` |
-| `src/mini_harness/tools/subagent.py:172-260` | `_prepare` 先深度/额度，再按 id 取冻结表 | 在深度/额度之后、取 preset 之前调用一次 `catalog.snapshot(...)`；其余顺序不变 |
+| `src/mini_harness/tools/subagent.py:172-260` | `_prepare` 先深度/额度，再按 id 取冻结表 | 在深度/额度之后、取 preset 之前调用一次 `catalog.snapshot()`；其余顺序不变 |
 | `src/mini_harness/tools/subagent.py:127-170` | `_child_settings` 复制父设置并填 preset 相关字段 | 字段来自快照；`model` 若存在则只替换 `endpoint.model`（D4 的语义，本 change 不新增） |
 | `src/mini_harness/components.py:45-60` | `config_hash` + `ComponentInfo` | 子会话的 subagent 组件信息按快照 revision 固定 |
 | `src/mini_harness/loop/turn_loop.py:1204` | `session/start` 写 `env.components.payload()` | **不改**；子组件若已按快照固定，这里自然正确 |
@@ -109,13 +124,17 @@ class TeamPresetCatalog:
 ### 4.1 触发
 
 **推荐 T1：派生门懒检查。** 每次 `_prepare` 在深度/额度判定之后、preset 解析之前调用
-`catalog.snapshot(...)`：
+`catalog.snapshot()`：
 
-1. `stat` 配置路径（`mtime_ns`、`size`、`inode` 任一变化才继续；同版本直接返回当前表）。
-2. 读原始字节，算内容哈希；与「上次已处理的字节哈希」相同 → 直接返回当前表（不重复读/不重复记）。
-3. 解析 + 整表校验（§4.2）。
-4. 成功 → 构造新表、算 revision、一次赋值发布；记一行 applied。
-5. 失败 → 保持旧表；若这是该字节哈希第一次失败，记一行 rejected；否则不记。
+1. 读配置路径的原始字节，算内容哈希；与「上次已处理的字节哈希」相同 → 直接返回当前表
+   （不重新校验、不重复记）。**版本判据是字节哈希，不是 `stat`**：同尺寸、间隔极短的
+   原地改写会得到相同的 `(mtime_ns, size, inode)`，用 stat 短路会静默漏检（UAT I3：
+   0 ms 间隔漏 35/40，2 ms 漏 28/40，5 ms 起才稳定检出）。文件是 KB 级，「每次派生读
+   一次字节」比漏检便宜；touch 不改内容仍是同一哈希、零行。
+2. 解析 + 整表校验（§4.2）。
+3. 成功 → 构造新表、算 revision、一次赋值发布；记一行 applied。新表 revision 与当前表相同
+   （字节变了但整表逐点相同，如只调换条目顺序）时**不交换、不记**：没有可观察变化。
+4. 失败 → 保持旧表；若这是该字节哈希第一次失败，记一行 rejected；否则不记。
 
 不在派生门以外做重载：没有派生就没有消费者，提前换表只会增加竞态面。
 
@@ -230,11 +249,19 @@ class TeamPresetCatalog:
 本 change MUST NOT 新增结果词，MUST NOT 把配置错误写成 `PROVIDER_ERROR`，MUST NOT 让
 reload 失败改变一次本来可以成功的派生。
 
+**错误码的两层分工（UAT I2）**：CLI / 参数面保持既有的 `INVALID_ARGUMENT` —— detail 里带
+`[team.presets].<id>.tools` 键路径、退出码 2、不建日志；`CONFIG_*`（`CONFIG_INVALID_VALUE`、
+`CONFIG_UNKNOWN_KEY` 等）只出现在内核装配失败与 reload 的 `rejected` 行里。两层的判据分开
+断言（CLI 断言 `INVALID_ARGUMENT` 且不出现 `CONFIG_*`；内核 / `rejected` 断言 `CONFIG_*`），
+不拿一层的结果替代另一层。
+
 ### 6.4 默认关与零回归
 
 - 不写 `[team]`：无 Team 通道、无成员工具、无 catalog，行为与基线逐点相同。
 - `[team] enabled = true` 但没有 `[team.presets.*]`：没有可重载表，preset 解析照 C-10 落地版；
-  改动前后逐点相同。
+  改动前后逐点相同。**旧键迁移口径（不静默）**：这时成员 preset 仍是 `[subagent].presets`
+  与 `allowed_presets` 的映射，与 C-10 逐点相同；一旦写了 `[team.presets.*]`，它就是成员
+  preset 的唯一来源，`[subagent].presets` 只继续服务普通 `subagent`。
 - `[team.presets.*]` 在装配期不存在、运行期才出现：**不激活**。当前 Lead 没有这张表的装配期
   基线与 `A0`；要用新表必须新 Lead 会话。这是「不动态改工具面/授权面」的直接代价。
 - 普通 `subagent` 的 preset 表不参与本 change；它的 `agent_preset` schema 枚举不变。
@@ -339,19 +366,18 @@ V1 的边界要说清：TOML 语法与顶层字段类型是全文件的；`[team
 7. **同一坏版本可能按会话各记一行**：catalog 是会话级的（授权 `A0` / `M0` 也是会话级），
    同进程多个 Lead 不共享去重；换来的是每个会话的授权冻结不被别的会话的重载影响。
 
-## 10. ADR 欠账（apply 前必须落）
+## 10. ADR（已落：ADR-0075）
 
 ADR-0051 说「组件组合是会话级的，不是 HMR；运行中的会话不替换、不监听文件、不重载包」。
 本 change **不**替换组件实例、不重载包、不改已派生成员，但确实新增了「部署预设表可整表
-热交换」的进程级事实。apply 前必须由人裁并落一份 ADR（`docs/adr/` 下扫最大编号 +1），至少写清：
+热交换」的进程级事实。**ADR-0075 已按此边界落盘**（`docs/adr/0075-team-preset-table-is-swappable-not-hmr.md`），
+写清了：
 
 - 允许热交换的对象只有 `[team.presets.*]` 的编译产物，不是组件图、不是工具 schema、不是包；
 - 已派生成员与当前 Lead 的组件仍冻结；重载只在下一次成员派生被观测到；
-- 授权（`A0` / `M0`）不随重载变化；
+- 授权（`A0`）不随重载变化；
 - 代价：新增一个会话级 catalog 与文件版本检查；ADR-0051 的「不监听文件」
   改为「只在派生门做一次版本检查」。
-
-未落这份 ADR 之前，本 change 不得 apply。
 
 ## 11. 回滚
 
@@ -380,15 +406,13 @@ ADR-0051 说「组件组合是会话级的，不是 HMR；运行中的会话不�
 
 ## 13. 待拍板开放项
 
-| # | 开放项 | 选项 | 推荐 | 阻塞 apply？ |
+| # | 开放项 | 选项 | 裁定 / 推荐 | 阻塞 apply？ |
 | --- | --- | --- | --- | --- |
-| O1 | 配置源与 C-10 落地形态冲突 | (a) 按用户裁定统一到 `[team.presets.*]`，修正 C-10 的 spec/实现；(b) 保留 C-10 的 `[subagent].presets`，本 change 改规范名 | (a) | **是** |
-| O2 | ADR-0051 边界 | 新增一份 ADR（见 §10）vs 不立 | 新增 | **是** |
-| O3 | 授权是否随重载 | A1 冻结 `A0` / `M0`（新增 id 当前 Lead 不可选、删除 `A0` id 整表拒绝）vs A2 授权也热重载 | A1 | 是（决定语义） |
-| O4 | 校验范围 | V1 TOML + `[team]` 段 + 整张 preset 表 vs V3 全文件所有段深度校验 | V1 | 否（可后续加严） |
-| O5 | 触发器 | T1 派生门懒检查 vs T3 CLI/HTTP 显式 reload（T2/T4 已不推荐） | T1 | 是（决定形状） |
-| O6 | 可观测面 | O1 进程日志 + 子 `config_hash` vs O3 宿主只读状态端点 | O1；O3 留后续 | 否 |
-| O7 | 运行中文件缺失 | 拒绝并保持旧表 vs 视为空表 | 拒绝 | 否（已按推荐写死，可推翻） |
-| O8 | D4 时序 | 本 change 先做 tools/persona/skills，`model` 随 D4 补验 vs 等 D4 一起 apply | 先做非模型部分、`model` 判据随 D4 | 否 |
-
-O1 与 O2 未落之前，本 change 只停在 propose；O3–O8 在 apply 前写回本 design 的对应小节。
+| O1 | 配置源与 C-10 落地形态冲突 | (a) 按用户裁定统一到 `[team.presets.*]`，修正 C-10 的 spec/实现；(b) 保留 C-10 的 `[subagent].presets`，本 change 改规范名 | **(a) 已裁**（2026-12-21，用户） | 已解除 |
+| O2 | ADR-0051 边界 | 新增一份 ADR（见 §10）vs 不立 | **新增，已落 ADR-0075** | 已解除 |
+| O3 | 授权是否随重载 | A1 冻结 `A0` / `M0`（新增 id 当前 Lead 不可选、删除 `A0` id 整表拒绝）vs A2 授权也热重载 | A1（实现按此） | 是（决定语义） |
+| O4 | 校验范围 | V1 TOML + `[team]` 段 + 整张 preset 表 vs V3 全文件所有段深度校验 | V1（实现按此） | 否（可后续加严） |
+| O5 | 触发器 | T1 派生门懒检查 vs T3 CLI/HTTP 显式 reload（T2/T4 已不推荐） | T1（实现按此） | 是（决定形状） |
+| O6 | 可观测面 | O1 进程日志 + 子 `config_hash` vs O3 宿主只读状态端点 | O1（实现按此）；O3 留后续 | 否 |
+| O7 | 运行中文件缺失 | 拒绝并保持旧表 vs 视为空表 | 拒绝（实现按此） | 否 |
+| O8 | D4 时序 | 本 change 先做 tools/persona/skills，`model` 随 D4 补验 vs 等 D4 一起 apply | 先做非模型部分、`model` 判据随 D4（实现按此：基线无 `model`，写它即 `CONFIG_UNKNOWN_KEY`） | 否 |
