@@ -21,10 +21,41 @@ TBD - created by archiving change m12-subagent-delegation. Update Purpose after 
 
 父日志 SHALL 只有该调用的 `tool/call` 与 `tool/result`；MUST NOT 写入子会话的 `model/*`、`tool/*` 或 delta。子 `session/start` SHALL 带 `entry=subagent`、`parent_session_id`、`depth`；父结果 SHALL 能通过 `tool_call_id` 与子会话对上。
 
+父结果 SHALL 另带一个**结构化回执**，落在同一条 `tool/result` 载荷的 `subagent` 键下（MUST NOT 新增事件类型、MUST NOT 进 `content`）。回执 SHALL 恰为八键：`receipt`、`child_session_id`、`status`、`stop_reason`、`turns`、`steps`、`duration_ms`、`failure_code`。`receipt` SHALL 恒为整数版本位（本版 `1`），只在加字段时递增，既有字段的语义 MUST NOT 改变。`child_session_id` SHALL 等于子日志 `session/start` 的 `session_id`；派发前即失败（深度 / 容量 / preset）时 SHALL 是空串、`stop_reason` SHALL 是 `null`。`turns` / `steps` SHALL 与子日志里 `turn/start` / `step/start` 的条数相等（与宿主两个里程表同一算法）；子日志读不出时两者 SHALL 是 `-1`，且委派本身 MUST NOT 因为回执而失败。回执 MUST NOT 包含工具入参、文件内容、环境变量或凭据。
+
+模型可见的 `content` SHALL 按固定顺序分三段：结束摘要一句、最终文本（非空时前置 `子会话最后的文本：`，空时固定句「它没有留下收尾文本。」）、诊断（仅当 `stop_reason` 不是 `MODEL_COMPLETED` 且诊断非空时出现，且 MUST 与最终文本段分属不同行）。结果词（`OK` / `NETWORK_ERROR` / 既有失败词）MUST NOT 因本回执而改变。
+
+**取消的父结果由取消兜底产生、不带回执**：父轮取消时那条 `tool/result` 由 `tools/dispatch.py` 的 `CancelledError` 兜底构造（`TOOL_CANCELLED`），`subagent` 工具没有机会产出回执；子会话的收尾原因（`aborted`）只留在子日志里，MUST NOT 为了补回执去改 `dispatch.py` 或回合主循环。
+
 #### Scenario: 父日志没有子过程
 
 - **WHEN** 子会话内部调用了两次工具并产生两条 `model/response`
 - **THEN** 父日志仍只有一条 `subagent` 的 `tool/call` 和一条 `tool/result`
+
+#### Scenario: 成功委派的回执与子日志对得上
+
+- **WHEN** 一次 `subagent` 调用成功收尾
+- **THEN** `tool/result.subagent` 恰为八键、`receipt == 1`，`child_session_id` 等于子日志 `session/start` 的 `session_id`，`stop_reason` 等于子日志最后一条 `turn/end` 的 `stop_reason`，`turns` / `steps` 分别等于子日志里 `turn/start` / `step/start` 的条数
+
+#### Scenario: 派发前失败也有回执
+
+- **WHEN** 调用因为超深度、超容量或未知 preset 在 `spawn` 之前被拒
+- **THEN** `tool/result.subagent` 仍在，`child_session_id` 是空串、`stop_reason` 是 `null`、`turns` 与 `steps` 是 `-1`，`status` 与既有结果词一致
+
+#### Scenario: 回执不因坏日志而失败
+
+- **WHEN** 子会话跑完后子日志不可读
+- **THEN** 委派仍按原结果词返回，回执的 `turns` 与 `steps` 是 `-1`，`content` 里没有异常栈
+
+#### Scenario: 失败时诊断与最终文本分段
+
+- **WHEN** 子会话因 provider 报错或围栏拒绝收尾，且它留下过最终文本
+- **THEN** `content` 里「子会话最后的文本：」这一段与诊断段分属不同行，且诊断段只在非 `MODEL_COMPLETED` 时出现
+
+#### Scenario: 取消的父结果不带回执
+
+- **WHEN** 父轮在子会话执行期间取消
+- **THEN** 父日志那条 `tool/result` 的 `outcome` 是 `TOOL_CANCELLED` 且没有 `subagent` 键，子会话日志以 `aborted` 收尾
 
 ### Requirement: 深度与容量是结果词
 
@@ -168,4 +199,91 @@ preset 可选带一段 `persona`（字符串）。选中的 preset 有 persona �
 
 - **WHEN** 裸测试组合使用 `DEFAULT_COMPONENTS`（`subagent/none`）调用 `subagent`
 - **THEN** 结果是 `TOOL_IO_FAILED`，不创建子日志
+
+### Requirement: Team 成员只由 Lead 经 team_spawn 创建
+
+Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, task, preset?)` 创建；`preset` SHALL 取既有的 `[subagent]` 部署白名单（`allowed_presets`）里的 id，`name` SHALL 匹配 `^[a-z][a-z0-9_-]{0,31}$`。创建 SHALL 在 spawn 之前对同一 `roster_root` 的活条目查重，并 SHALL 消费宿主登记函数的返回值：登记失败时 MUST 取消该子会话并等其收尾，结果词 `TEAM_NAME_TAKEN`，MUST NOT 留下「未登记而仍在运行」的子会话。`team_spawn` MUST NOT 接受模型、工具名或沙箱参数。
+
+#### Scenario: 建成一个可见成员
+
+- **WHEN** Lead 调 `team_spawn(name="scout", task="读 AGENTS.md 首段", preset="explorer")`
+- **THEN** 该调用返回成功，`GET /sessions` 立刻有一条 `status == "running"`、`depth == 1`、`parent_session_id` 是 Lead 的条目，`list_agents` 能按名字列出它
+
+#### Scenario: 重名不产生任何东西
+
+- **WHEN** 同一 roster 里已有 `scout`，再 `team_spawn(name="scout", …)`
+- **THEN** 结果是 `TEAM_NAME_TAKEN`，没有新的子会话日志、没有新条目、第一个成员的状态与日志都不变
+
+#### Scenario: 登记兜底不留半登记
+
+- **WHEN** 宿主登记函数在 spawn 之后返回假（竞态兜底路径）
+- **THEN** 该子会话被取消并收尾，`team_spawn` 返回 `TEAM_NAME_TAKEN`，列表里没有 `running` 残留
+
+#### Scenario: 成员不能建成员
+
+- **WHEN** 一个成员在自己的轮里调 `team_spawn`
+- **THEN** 结果是 `DEPTH_EXCEEDED`，不创建子日志
+
+### Requirement: 成员额度消费委派上限
+
+`team_spawn` 与 roster 读面 SHALL 以 `MAX_MEMBERS` 为成员上限，该常量 MUST 引用 `MAX_ACTIVE_SUBAGENTS` 而不是字面量；成员 SHALL 计入同一份活跃计数，`list_agents` SHALL 报告同一个 `max_members`。第 9 个并发成员 SHALL 返回既有 `ACTIVATION_LIMIT_REACHED`，MUST NOT 产生条目、MUST NOT 留下 `running` 残留。本要求 MUST NOT 新增 `[team] max_members` 配置项、MUST NOT 新增独立于委派额度的计数器、MUST NOT 抬高 ADR-0036 的默认值。
+
+#### Scenario: 第 9 个成员被拒
+
+- **WHEN** 同一 Lead 已有 8 个并发成员，再调 `team_spawn`
+- **THEN** 结果是 `ACTIVATION_LIMIT_REACHED`，不产生条目，列表里没有第 9 个 `running`
+
+#### Scenario: 上限是同一个数
+
+- **WHEN** 把 `MAX_ACTIVE_SUBAGENTS` 改成 2（测试注入）后连派 3 个成员
+- **THEN** 第 3 个被拒，`MAX_MEMBERS` 跟着变，证明产品读的是常量而不是字面量
+
+#### Scenario: 两套入口共用额度
+
+- **WHEN** 一个 Lead 已有 7 个并发普通 subagent，再派 2 个成员
+- **THEN** 第 8 个成功、第 9 个返回 `ACTIVATION_LIMIT_REACHED`
+
+#### Scenario: 读面报告同一个上限
+
+- **WHEN** Lead 调 `list_agents`
+- **THEN** 结果的 `meta.max_members` 等于 `MAX_MEMBERS`（与策略的 `max_active` 同一个数）
+
+### Requirement: 成员在轮之间停在 idle 并等消息
+
+成员一轮收尾后 SHALL 留在活条目里、`status` 为 `idle`，并在轮边界阻塞等待 Inbox 消息；收到消息 SHALL 开新轮并回到 `running`。等待 MUST 发生在轮边界（MUST NOT 在工具执行中插入消息），`cancel` 已置位时 MUST NOT 等待。`TEAM_BUDGET_EXCEEDED` MUST 按停轮理由收尾，MUST NOT 被当成「还能等下一条消息」。`team_stop(name)` SHALL 取消该成员并等其 `session/end` 后返回。`wait_agent` 对 `idle` 成员 SHALL 立即返回。
+
+#### Scenario: idle 可观察
+
+- **WHEN** 成员的一轮收尾而 Inbox 为空
+- **THEN** `GET /sessions` 里该成员 `status == "idle"`，条目仍在，日志末条是 `turn/end`
+
+#### Scenario: 消息把成员唤醒
+
+- **WHEN** 一个 `idle` 成员收到一条团队消息
+- **THEN** 它开新轮、`status` 回到 `running`，`turns` 比之前多 1，消息在 `turn/start` 之后落账
+
+#### Scenario: 预算熔断不被存活循环吞掉
+
+- **WHEN** 成员因 `TEAM_BUDGET_EXCEEDED` 收尾
+- **THEN** 它不再开新轮（`turns` 不增），会话以同词 `session/end` 收尾
+
+#### Scenario: 显式停止后状态收敛
+
+- **WHEN** 对一个 `idle` 成员调 `team_stop`
+- **THEN** 返回时该成员已是 `ended`（活条目消失、索引里有），没有 `running` 残留
+
+### Requirement: 根会话收尾回收其 roster
+
+根会话 `session/end` 时，宿主 SHALL 取消其 `roster_root` 名下仍活着的全部成员并等它们收尾，MUST NOT 留下 `running` 残留或孤儿任务。v1 的回收路径 SHALL 只有三条：`team_stop`、根会话收尾、宿主退出；系统 MUST NOT 用定时器自动回收 `idle` 成员。
+
+#### Scenario: 根收尾带走成员
+
+- **WHEN** Lead 带着 2 个 `idle` 成员收尾
+- **THEN** 这两个成员都变 `ended`，列表里没有 `running` 残留
+
+#### Scenario: 空闲不随时间改变状态
+
+- **WHEN** 一个成员停在 `idle`，两次查询之间没有消息、没有停止调用
+- **THEN** 两次查询的 `status` 都是 `idle`、条目数相同、子日志没有新增记录
+
 

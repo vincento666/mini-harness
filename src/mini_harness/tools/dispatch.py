@@ -38,7 +38,7 @@ class DispatchOutcome:
 
 
 PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset(
-    {"write", "edit", "bash", "subagent", "memory", "memory_write_topic"}
+    {"write", "edit", "bash", "subagent", "memory", "memory_write_topic", "team_spawn", "team_stop"}
 )
 
 # 「要问人」的落盘钩子：提问之前先写 `approval/request`，写不进去就不问人（ADR-0002 第 9 条）。
@@ -89,6 +89,17 @@ async def dispatch_tool_call(
             DispatchOutcome(
                 ToolResult(
                     outcome="TOOL_ARGS_INVALID", content=f"工具 {call.name} 的入参不合法：{exc}"
+                )
+            )
+        )
+
+    if definition.requires_network and not context.network_access:
+        # 联网权限关闭：网络类工具在派发前拒绝，不执行、不重试，也不走审批。
+        return finished(
+            DispatchOutcome(
+                ToolResult(
+                    outcome="NETWORK_DISABLED",
+                    content="无法联网：当前会话已关闭联网权限",
                 )
             )
         )
