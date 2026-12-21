@@ -4,6 +4,10 @@
 
 **总判决：PASS WITH FINDINGS**（判据全过；四处证据强度限制与一处规格空白见「发现」）。逐场证据见下表与 `team-write-scope-lease-uat-evidence/`。
 
+| 项 | 值 |
+|---|---|
+| 总判决 | PASS WITH FINDINGS |
+
 ## 0. 被测树与环境（实测）
 
 | 项 | 值 |
