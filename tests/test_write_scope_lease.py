@@ -524,17 +524,21 @@ async def test_a_raising_stage_observer_still_releases_the_lease(
     assert after.result.outcome == "OK"
 
 
-async def test_dispatch_without_a_session_takes_no_lease(tmp_path: Path) -> None:
-    """无 `SessionEnv` 的派发不取租：结果与加租约之前逐点一致。"""
+async def test_dispatch_without_a_session_takes_no_lease(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """无 `SessionEnv` 的派发不取租：即使上下文里带着一张有主的表，也不取租。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
     table = WriteLeaseTable()
     await table.acquire(
         path=path_key(tmp_path, "a.md"), owner="s-holder", parent=None, tool="write"
     )
+    context = replace(dispatch_context(tmp_path), leases=table)
 
     outcome = await dispatch_tool_call(
         ToolCall(id="c1", name="write", arguments={"file_path": "a.md", "content": "无会话\n"}),
         ToolRegistry(file_tool_definitions()),
-        dispatch_context(tmp_path),
+        context,
         UNAVAILABLE_APPROVAL_GATE,
     )
 
@@ -550,7 +554,10 @@ async def test_bash_does_not_take_a_lease(tmp_path: Path, monkeypatch: pytest.Mo
         path=path_key(tmp_path, "a.md"), owner="s-holder", parent=None, tool="write"
     )
 
+    seen: list[set[str]] = []
+
     async def fake_run(args: object, context: object) -> ToolResult:
+        seen.append(set(table._leases))
         return ToolResult(outcome="OK", content="假 bash")
 
     definition = replace(bash_tool_definitions()[0], run=fake_run)
@@ -562,3 +569,5 @@ async def test_bash_does_not_take_a_lease(tmp_path: Path, monkeypatch: pytest.Mo
     )
 
     assert outcome.result.outcome == "OK"
+    # 执行段内表里只有预持的那条 a.md；工作区根（"." 的键）不得因 bash 出现。
+    assert seen == [{path_key(tmp_path, "a.md")}]
