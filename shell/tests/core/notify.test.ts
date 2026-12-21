@@ -142,6 +142,7 @@ describe("attentionEvents", () => {
       ["MAX_STEPS", "本轮已停止：达到步数上限"],
       ["FENCE_DENIED", "本轮已停止：被围栏拒绝"],
       ["CONTEXT_WINDOW_EXCEEDED", "本轮已停止：上下文超出窗口"],
+      ["TEAM_BUDGET_EXCEEDED", "本轮已停止：团队预算超限"],
       [null, "本轮已停止"],
     ];
     for (const [reason, body] of cases) {
