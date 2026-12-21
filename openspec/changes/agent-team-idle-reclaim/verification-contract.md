@@ -77,4 +77,11 @@
 
 ## Attention（交付前证据审计，apply 收尾填）
 
-propose 阶段无交付证据；apply 收尾时在此写：门禁四道读数、真实端点可用性与判决来源、UAT 执行者与判词、变异存活情况、以及「有没有为了让判据变绿而放宽 AC 措辞」的结论。
+- **门禁读数（原文，退出码全 0）**：`ruff format --diff src tests` → `173 files already formatted`；`ruff check src tests` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`；`coverage report --fail-under=94` → `TOTAL 9391 527 94.39%`（全量 `1687 passed, 29 skipped in 810.77s`，基线 1678 / 94.37%）。`openspec validate agent-team-idle-reclaim --strict` → valid。
+- **跑法偏差**：本沙箱 `uv run` 不带 `--frozen` 会重解析依赖并失败（`aiohttp>=3.14.5` 与锁文件口径冲突），所有命令前缀改成 `UV_FROZEN=1`；与 CI 用同一份锁，不改仓库脚本。`--basetemp=.tmp/…` 在本沙箱不可用（父目录不存在，1313 条 ERROR），全量跑用默认 basetemp。
+- **真实端点**：**未跑**——`env` 里没有 `DEEPSEEK_API_KEY` / `OPENROUTER_API_KEY`，也没有显式 `--proxy`。I1 / I4 的判据在 mock 与 HTTP 面上已过，真实端点留给有密钥的会话。
+- **UAT**：**待独立代理**（骨架 U1–U7 已立）；实现者未自我判定。
+- **变异**：3/3 全杀、存活 0，记录 `docs/verification/agent-team-idle-reclaim-mutation.md`；三轮还原后全量复跑回到 `1687 passed` / `TOTAL 94.39%`。
+- **有没有为了让判据变绿而放宽 AC 措辞**：有**两处按实测改口径**、一处加强，均已记在 design §7：① I5 的终态词从任务卡的 `ABORTED` 改成「== 最后一轮 `turn/end.stop_reason`，且 `session/end` 恰 1 条」（实测基线对 `idle` 成员写 `MODEL_COMPLETED`；照抄卡上措辞只能靠改 BL-04/05 冻结语义或新增词）；② D-1 必须动 `build_team_budget` 的一行字面量（否则新键在真实配置下不可用）；③ 加强项：I1 的「Lead 收到恰 1 条通知」钉在 Lead 日志的 `user/message(source.kind=agent)` 上，而不是卡上写的「Inbox 深度 1」——后者在 Lead 空闲时会被立刻消费（`deliver_to_session` 的唤醒路径），钉不住。
+- **回滚有牙**：删 `[team] idle_timeout_seconds` 即关闭；变异 M1 就是「实现侧回滚」，它让 I1 / I4 变红而 I2 仍绿，与 §4 的回滚判据一致。
+

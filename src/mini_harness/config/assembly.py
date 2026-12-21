@@ -276,9 +276,8 @@ def build_team_budget(raw: Mapping[str, Any] | None) -> TeamBudget | ConfigFailu
 def build_team_idle_timeout(raw: Mapping[str, Any] | None) -> float | ConfigFailure:
     """`[team] idle_timeout_seconds` → 成员在轮边界等消息的存活上限（秒）。
 
-    缺省 `0.0` = 关闭：等待退化成「直到消息、取消或预算熔断」，与加这个上限之前逐点
-    等价（判据 I2 钉住这条等价性）。数字口径与 `[team.budget]` 同一套：`bool` 是 `int`
-    的子类，所以 `true` 是类型不对，不是 1 秒；负数不是「关得更早」而是配置错误。
+    缺省 `0.0` = 关闭（等待退化成「直到消息、取消或预算熔断」，判据 I2 钉住逐点等价）。
+    数字口径照 `[team.budget]`：`bool` 是 `int` 的子类，`true` 是类型不对，不是 1 秒。
     """
     if raw is None:
         return 0.0

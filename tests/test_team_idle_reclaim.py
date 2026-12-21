@@ -1,11 +1,9 @@
 """BL-03 `agent-team-idle-reclaim`：成员的空闲上限（seam ②、⑥、⑦）。
 
-判据钉值：默认 `0` = 关闭时的静默窗口、超时后子日志末条 `session/end` 与它的
-`stop_reason`、`GET /sessions` 的 `status`、活登记表与 `DelegationState` 的收敛、
-Lead 收到的完成通知条数、以及取消优先时的「收尾唯一」。
-
-`N = 0.3 s` 是时间预算；判「发生了」一律轮询 + 硬上限（≤5N），判「没发生」一律用
-静默窗口（10N = 3 s，每 20 ms 采样），不用固定 `sleep` 猜时刻。
+判据钉值：默认 `0` 关闭时的静默窗口、超时后 `session/end` 与它的 `stop_reason`、
+`GET /sessions` 的 `status`、活表与 `DelegationState` 的收敛、Lead 的完成通知条数、
+取消优先时的「收尾唯一」。`N = 0.3 s`；判「发生了」用轮询 + 硬上限（≤5N），判
+「没发生」用静默窗口（10N = 3 s，20 ms 采样）。
 """
 
 from __future__ import annotations
@@ -43,7 +41,7 @@ HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 
 
 def _config(tmp_path: Path, *, idle: float | None) -> str:
-    """写一份 `mini.config.toml`：`idle` 为 `None` 时**不写**那个键（= 默认关闭）。"""
+    """写一份 `mini.config.toml`；`idle` 为 `None` 时**不写**那个键（默认关闭）。"""
     lines = ["[team]", "enabled = true"]
     if idle is not None:
         lines.append(f"idle_timeout_seconds = {idle}")
@@ -151,10 +149,6 @@ def _agent_notices(lead: HostSession) -> list[dict[str, Any]]:
     ]
 
 
-def _stop_reason(record: EventRecord) -> str:
-    return str(record.payload["stop_reason"])
-
-
 # --- I1：超时真的回收（主判据） --------------------------------------------
 
 
@@ -162,8 +156,7 @@ async def test_the_idle_timeout_reclaims_the_member_and_returns_the_quota(
     tmp_path: Path,
 ) -> None:
     state, lead = _lead(tmp_path, idle=N)
-    # 配置确实落到了设置里（不是测试自己造的值）。
-    assert lead.env.settings.team_idle_seconds == N
+    assert lead.env.settings.team_idle_seconds == N  # 配置真的落到了设置里
     client = await _serve(state)
     try:
         session_id = await _idle_member(state, lead)
@@ -259,7 +252,7 @@ async def test_the_reclaim_reuses_the_last_turn_stop_reason(tmp_path: Path) -> N
         ends = [record for record in records if record.type == "session/end"]
         assert len(ends) == 1
         # 取实际值比对：回收不写新词，只沿用这条会话最后一轮自己的那个词。
-        assert _stop_reason(ends[0]) == _stop_reason(last_turn_end)
+        assert ends[0].payload["stop_reason"] == last_turn_end.payload["stop_reason"]
         assert set(ends[0].payload) == {"steps", "stop_reason"}
         observed = {record.type for record in records}
         assert all(is_known_type(event_type) for event_type in observed)
@@ -294,7 +287,7 @@ async def test_cancelling_an_idle_member_around_the_deadline_ends_it_once(
         ends = [record for record in records if record.type == "session/end"]
         assert len(ends) == 1
         last_turn_end = [record for record in records if record.type == "turn/end"][-1]
-        assert _stop_reason(ends[0]) == _stop_reason(last_turn_end)
+        assert ends[0].payload["stop_reason"] == last_turn_end.payload["stop_reason"]
     finally:
         await _cleanup(state, lead)
 
@@ -319,7 +312,7 @@ async def test_cancelling_does_not_wait_out_a_long_deadline(tmp_path: Path) -> N
         # 与 `team_stop` 对 idle 成员的收尾逐字段同形（同词、同键集合）。
         assert set(ends[0].payload) == {"steps", "stop_reason"}
         last_turn_end = [record for record in records if record.type == "turn/end"][-1]
-        assert _stop_reason(ends[0]) == _stop_reason(last_turn_end)
+        assert ends[0].payload["stop_reason"] == last_turn_end.payload["stop_reason"]
     finally:
         await _cleanup(state, lead)
 

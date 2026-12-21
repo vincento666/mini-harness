@@ -2032,10 +2032,10 @@ async def wait_team_message(
     等待仍走 `take_team_message` 这一个取件口，所以「只在轮边界投递」的纪律不变；
     消息到达后由接收方自己开新轮并落账（单写者，ADR-0072）。
 
-    `timeout`（BL-03）是空闲上限的秒数：`0` 或负数表示关闭，循环与加这个上限之前逐点
-    等价；正数时按**单调时钟**的死线判定，到点返回 `None`——调用点因此不需要新分支，
-    成员照既有 `break` → `session/end` 收尾，终态词仍是它最后一轮自己的 `stop_reason`。
-    取件先于死线判定（恰在死线到达的消息必须被取走），取消位先于两者判定（取消优先）。
+    `timeout`（BL-03）是空闲上限的秒数：`0` 或负数表示关闭、与加这个上限之前逐点等价；
+    正数时按**单调时钟**的死线判定，到点返回 `None`——调用点因此不需要新分支，成员照既有
+    `break` → `session/end` 收尾，终态词仍是它最后一轮自己的 `stop_reason`。取件先于死线
+    判定（恰在死线到达的消息必须被取走），取消位先于两者判定（取消优先）。
     """
     deadline = None if timeout <= 0 else time.monotonic() + timeout
     while not cancel.is_set():

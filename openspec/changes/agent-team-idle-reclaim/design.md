@@ -129,19 +129,20 @@
 | 把 `team_idle_seconds` 写进 `session/start` | I7 形状判据（根 `session/start` 键集合 == `ROOT_START_KEYS`） |
 | 顺手放宽 `[team]` 的未知键闸门 | 配置判据（`[team] max_members = 2` 仍 `CONFIG_UNKNOWN_KEY`） |
 
-## 9. 规模估算
+## 9. 规模（实测，`git diff --numstat 7b8e3eb -- src tests`）
 
-| 文件 | 预估改动行 |
+| 文件 | 实际改动行 |
 |---|---|
-| `src/mini_harness/config/assembly.py` | +22 |
-| `src/mini_harness/loop/turn_loop.py` | +14 −4 |
-| `src/mini_harness/loop/settings.py` | +4 |
-| `src/mini_harness/session/assembly.py` | +4 |
-| `tests/test_team_idle_reclaim.py` | +230 |
-| `openspec/changes/agent-team-idle-reclaim/**` | +330 |
-| `docs/verification/agent-team-idle-reclaim-{uat,mutation}.md` | +90 |
+| `src/mini_harness/config/__init__.py` | +2 |
+| `src/mini_harness/config/assembly.py` | +19 −1 |
+| `src/mini_harness/loop/settings.py` | +3 |
+| `src/mini_harness/loop/turn_loop.py` | +13 −3 |
+| `src/mini_harness/session/assembly.py` | +5 |
+| `tests/test_team_idle_reclaim.py` | +354 |
+| `openspec/changes/agent-team-idle-reclaim/**` 与 `docs/verification/agent-team-idle-reclaim-{uat,mutation}.md` | 另计（不进代码预算） |
 
-代码 + 测试约 280 行、9 个文件，单 PR 成立，不拆段。
+**代码 + 测试 = 396 insertions + 4 deletions = 400 改动行 / 6 个文件**（全部 13 个文件），正好落在单 PR ≤400 改动行、≤20 文件的上限上，不拆段。为进这个预算，判据文件与两处注释做过一轮收缩：删掉只用一次的助手、把两行注释压成一行——断言一条没减。
+
 
 ## 10. 与既有规格的关系
 

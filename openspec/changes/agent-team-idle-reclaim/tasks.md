@@ -1,42 +1,42 @@
 # agent-team-idle-reclaim：tasks
 
-一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。分支 `change/agent-team-idle-reclaim`（自 `exp/agent-team-0.1.5@7b8e3eb` 切出）。
+一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。分支 `change/agent-team-idle-reclaim`（自 `exp/agent-team-0.1.5@7b8e3eb` 切出），三个提交：`dc98bcb`（propose 文档）/ `1991fbc`（判据）/ `fa0191f`（实现）。
 
 ## 0. 落码之前（不进代码）
 
-- [ ] 0.1 基线核实：`7b8e3eb` = `origin/change/agent-team-cancel-propagation`（BL-05）的 head，与本 change 任务卡写的一致；`git status --short` 干净；`scripts/branch-inventory.sh` 记未归档 change 账。
-- [ ] 0.2 现状测量（design §2）：读 `loop/turn_loop.py:2024-2038` / `:2063` / `:2082-2114`、`loop/settings.py:154-160`、`tools/subagent.py:156-170` / `:352-360`、`session/host.py:596-610`、`config/assembly.py:229-270`、`session/assembly.py:365-372` / `:499-527`；**实跑** probe 确认 `idle` 成员被取消后的 `session/end.stop_reason` 是最后一轮的词（契约缺口 D-2）。
-- [ ] 0.3 口径与冲突记录（design §6 / §7）：与 `subagent-delegation` 三条既有 Requirement、`config-layering` 的 `[team]` 键表逐条核对；D-1（必须动 `build_team_budget` 一行字面量）与 D-2（I5 的 `ABORTED` 与实测矛盾）写进 design 并存进任务卡，上报人裁。
+- [x] 0.1 基线核实：`7b8e3eb` = `origin/change/agent-team-cancel-propagation`（BL-05）的 head（`git ls-remote --heads` 核过）；自 `main@dd45448` 切出的工作分支上 `git status --short` 为空，`git checkout -b change/agent-team-idle-reclaim 7b8e3eb` 起分支；`scripts/branch-inventory.sh` 记下 **19 个未归档 change**（本 change 之前既有账，不处置）。
+- [x] 0.2 现状测量（design §2）：读 `loop/turn_loop.py:2024-2038` / `:2063` / `:2082-2114`、`loop/settings.py:154-160`、`tools/subagent.py:156-170` / `:352-360`、`session/host.py:596-610`、`config/assembly.py:229-270`、`session/assembly.py:365-372` / `:499-527`；**实跑 probe**（`/tmp/probe_idle_cancel.py`）确认 `idle` 成员被置取消位后 `session/end.stop_reason == "MODEL_COMPLETED"`（最后一轮的词），不是 `ABORTED` → 契约缺口 D-2。
+- [x] 0.3 口径与冲突记录（design §6 / §7）：与 `subagent-delegation` 三条既有 Requirement、`config-layering` 的 `[team]` 键表逐条核对；**D-1**（`[team]` 未知键闸门住在 `build_team_budget` 的 `:253`，新键必须在那张字面量里登记）与 **D-2**（I5 的 `ABORTED` 与实测矛盾）写进 design §7，按实测语义实施并上报人裁。
 
 ## 1. 配置面（seam ② 的装配期）
 
-- [ ] 1.1 I6：`build_team_idle_timeout` 的取值域（缺省 / 缺键 → `0.0`；`0` / `0.5` / `2` 接受；`-1` / `true` / `"1"` → `CONFIG_INVALID_VALUE`）；`[team] max_members = 2` 仍 `CONFIG_UNKNOWN_KEY`，而 `[team] idle_timeout_seconds = 0.3` 被接受。先红 → 转绿
-- [ ] 1.2 `config/assembly.py` 新增 `build_team_idle_timeout`（紧随 `build_team_budget`），并把 `"idle_timeout_seconds"` 加进 `[team]` 的已知键字面量（D-1）。
-- [ ] 1.3 `loop/settings.py` 新增 `team_idle_seconds: float = 0.0`；`session/assembly.py` 的装配点调用新 builder 并填进 `SessionSettings`。
+- [x] 1.1 I6：`build_team_idle_timeout` 取值域（缺省 / 缺键 → `0.0`；`0` / `0.5` / `2` 接受且整数读成浮点；`-1` / `true` / `"1"` / `[1]` → `CONFIG_INVALID_VALUE`）；`[team] idle_timeout_seconds` 被闸门接受、`[team] max_members = 2` / `maxTokens` / `presets` 仍 `CONFIG_UNKNOWN_KEY`；负数配置在会话开始前失败且不建日志。先红（`ImportError: cannot import name 'build_team_idle_timeout'`）→ 转绿
+- [x] 1.2 `config/assembly.py` 新增 `build_team_idle_timeout`；`[team]` 的已知键抽成 `_TEAM_KEYS` 并加上 `idle_timeout_seconds`（D-1，只动字面量）。
+- [x] 1.3 `loop/settings.py` 新增 `team_idle_seconds: float = 0.0`；`session/assembly.py` 的装配点调用新 builder 并填进 `SessionSettings`；`config/__init__.py` 导出。
 
 ## 2. 等待面（seam ⑦ 的成员等待）
 
-- [ ] 2.1 I1：配了 `idle_timeout_seconds = N`、成员收尾后不再发消息 → ≤5N 内子日志末条 `session/end`、`GET /sessions` 为 `ended`、`children` 不含它、`delegation.active == 0`、`member_tasks == {}`、Lead 恰 1 条 agent 来源 `user/message`。先红（今日永不收尾，等 5N 超时）→ 转绿
-- [ ] 2.2 I2：默认（不写该键）→ 10N 静默窗口内仍 `idle`、`last_seq` 不变、无 `session/end`、条目仍在。先绿（基线行为），变异 M2 后必须变红
-- [ ] 2.3 I3：超时前收到消息 → `turn/start` 计数 +1、无 `session/end`、条目仍在。先红 → 转绿
-- [ ] 2.4 I4 / I5：回收终态词 == 最后一轮 `turn/end.stop_reason`、`session/end` 键集合 `["steps","stop_reason"]`、全事件在词表内且无 `team/*`；取消优先时 `session/end` 恰 1 条。先红 → 转绿
-- [ ] 2.5 `loop/turn_loop.py`：`wait_team_message` 加 `timeout` 与单调时钟死线（`<= 0` 不建死线）；`:2085` 传 `env.settings.team_idle_seconds`。
+- [x] 2.1 I1：配了 `idle_timeout_seconds = N`、成员收尾后不再发消息 → ≤5N 内子日志末条 `session/end`、`GET /sessions` 为 `ended`、`children` 不含它、`delegation.active == 0`、`member_tasks == {}`、Lead 恰 1 条 agent 来源 `user/message`。先红 → 转绿
+- [x] 2.2 I2：默认（不写该键）→ 10N（3 s）静默窗口内仍 `idle`、`last_seq` 不变、无 `session/end`、日志字节全等、条目仍在。先绿（基线行为），变异 M2 后变红（见 `-mutation.md`）
+- [x] 2.3 I3：超时前收到消息 → `turn/start` 计数 +1、此刻无 `session/end`、条目仍在。先红 → 转绿
+- [x] 2.4 I4 / I5：回收终态词 == 最后一轮 `turn/end.stop_reason`、`session/end` 键集合 `["steps","stop_reason"]`、全事件在词表内且无 `team/*`；`N` 极小与 `N = 5 s` 两场都证明取消优先（1 s 内收尾）且 `session/end` 恰 1 条。先红 → 转绿
+- [x] 2.5 `loop/turn_loop.py`：`wait_team_message` 加 `timeout` 与单调时钟死线（`<= 0` 不建死线、取件先于死线、取消先于两者）；`:2085` 传 `env.settings.team_idle_seconds`。
 
 ## 3. 形状与不回归
 
-- [ ] 3.1 I7：根 `session/start` 键集合 == `ROOT_START_KEYS`；`team_idle_seconds` 不出现在 payload。
-- [ ] 3.2 既有 Team 判据不回归：`pytest tests/test_team_budget.py tests/test_team_messaging.py tests/test_team_cancel_propagation.py tests/test_team_restart_semantics.py tests/test_team_policy_roster.py -q`
+- [x] 3.1 I7：根 `session/start` 键集合 == `ROOT_START_KEYS`；`team_idle_seconds` 不出现在任何记录的 payload。
+- [x] 3.2 既有 Team / 配置判据不回归：`pytest tests/test_team_budget.py tests/test_team_messaging.py tests/test_team_cancel_propagation.py tests/test_team_restart_semantics.py tests/test_team_policy_roster.py tests/test_config_layering.py tests/test_cli_config.py tests/test_team_idle_reclaim.py -q` → `129 passed in 58.93s`
 
 ## 4. 门禁与规格
 
-- [ ] 4.1 `uv run --frozen ruff format --check src tests`、`ruff check src tests`、`mypy --strict src` 退出码 0
-- [ ] 4.2 `coverage erase && coverage run -m pytest -q && coverage combine && coverage report --fail-under=94`：全绿且 `TOTAL` ≥ 94%（基线 1678 passed / 94.37%）
-- [ ] 4.3 `openspec validate agent-team-idle-reclaim --strict` 通过
-- [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-idle-reclaim`
+- [x] 4.1 `ruff format --diff src tests` → `173 files already formatted`（退出码 0）；`ruff check src tests` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`
+- [x] 4.2 `coverage run -m pytest -q` → `1687 passed, 29 skipped in 810.77s`；`coverage combine --keep` → `Combined 487 files`；`coverage report --fail-under=94` 退出码 0，`TOTAL 9391 条语句 / 527 未覆盖 / 94.39%`（地板 94；基线 1678 passed / 94.37%）
+- [x] 4.3 `openspec validate agent-team-idle-reclaim --strict` → `Change 'agent-team-idle-reclaim' is valid`
+- [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-idle-reclaim`：**留给归档前的独立流程**（本会话按任务卡只跑到「其余全过、只差 4.4 与 5.1/5.2」）
 
 ## 5. 收尾（change 末尾固定四项）
 
-- [ ] 5.1 真实端点验收：本沙箱无 `DEEPSEEK_API_KEY` / `OPENROUTER_API_KEY`（实测 `env` 无匹配），未跑；留给有密钥的独立会话，场次与判据见 verification-contract §1（I1 / I4）。
-- [ ] 5.2 UAT 验收：独立代理跑并判（`docs/verification/agent-team-idle-reclaim-uat.md` 骨架已在 propose 立）；执行者与判决者都不是实现者。
-- [ ] 5.3 变异测试一轮：三条必跑种子（忽略 `timeout` / 默认值改成正数 / 超时路径写专用词或二次收尾）+ 可选第四条；记录 `docs/verification/agent-team-idle-reclaim-mutation.md`，还原后确认回到基线。
-- [ ] 5.4 Learning Gate：可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`。
+- [ ] 5.1 真实端点验收：**未跑**——本沙箱 `env` 里没有 `DEEPSEEK_API_KEY` / `OPENROUTER_API_KEY`（实测无匹配），也没有显式 `--proxy`。留给有密钥的会话，场次与判据见 `verification-contract.md` §1 的 I1 / I4。
+- [ ] 5.2 UAT 验收：**待独立代理**跑并判（骨架已立：`docs/verification/agent-team-idle-reclaim-uat.md` 的 U1–U7）；执行者与判决者都不得是实现者。
+- [x] 5.3 变异测试一轮：**3/3 全杀，存活 0**（忽略 `timeout` → I1/I4 红；默认值改成正数 → I2/I6 + BL-05 既有反例红；超时写专用词 + 二次收尾 → I4/I5a/I5b + 词表可达性红）。记录 `docs/verification/agent-team-idle-reclaim-mutation.md`；三轮均 `git checkout --` 还原，还原后全量 `1687 passed`、`TOTAL 94.39%`。
+- [x] 5.4 Learning Gate：`NO-PROMOTION`（收件箱 15/15 已到顶）。两条判断类候选（「默认关机制先找既有默认态反例」与本沙箱 `--basetemp` 不可用的环境事实）留在 `-mutation.md` 的 Learning Gate 一节。

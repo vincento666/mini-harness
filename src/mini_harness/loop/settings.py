@@ -152,8 +152,7 @@ class SessionSettings:
     goal: GoalPolicy = field(default_factory=GoalPolicy)
     # 团队预算（C-08）：`[team.budget]` 节的三条上限；缺省全关。
     team_budget: TeamBudget = field(default_factory=TeamBudget)
-    # 成员的空闲上限（BL-03）：`[team] idle_timeout_seconds`，`0`（默认）= 关闭。
-    # 进程内事实、不进 `session/start`；成员经 `replace(parent, …)` 继承父的这一项。
+    # 成员的空闲上限（BL-03）：`[team] idle_timeout_seconds`，`0`（默认）= 关闭；不进 payload。
     team_idle_seconds: float = 0.0
     # Team 面（C-07 / D2）：`[team] enabled` 或显式请求才把通道与四件套挂到会话上。
     # 缺省关——Team 是 opt-in 的 preset，不是所有宿主会话的默认能力。
