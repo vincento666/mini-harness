@@ -7,6 +7,7 @@ preset 的校验与编译只发生在装配期：名字、引用、`allowed_pres
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -38,6 +39,8 @@ SKILL_KINDS = frozenset({"filesystem"})
 _MEMORY_KEYS = frozenset({"recall"})
 # `[team.budget]` 的三个上限：0 一律表示该维度关闭（C-08）。
 _TEAM_BUDGET_KEYS: tuple[str, ...] = ("max_tokens", "max_wall_seconds", "max_steps")
+# `[team]` 允许的键：未知键闸门在 `build_team_budget` 里（历史位置，C-08），新键必须登记。
+_TEAM_KEYS = frozenset({"enabled", "budget", "idle_timeout_seconds"})
 
 
 @dataclass(frozen=True)
@@ -250,7 +253,7 @@ def build_team_budget(raw: Mapping[str, Any] | None) -> TeamBudget | ConfigFailu
     """
     if raw is None:
         return TeamBudget()
-    unknown = sorted(set(raw) - {"budget", "enabled"})
+    unknown = sorted(set(raw) - _TEAM_KEYS)
     if unknown:
         return _invalid(f"[team] 里有未知的键：{_names_joined(unknown)}", "CONFIG_UNKNOWN_KEY")
     section = raw.get("budget", {})
@@ -268,6 +271,21 @@ def build_team_budget(raw: Mapping[str, Any] | None) -> TeamBudget | ConfigFailu
             return _invalid(f"[team.budget] {name} 必须是 0 或正整数（0 表示关闭）")
         values[name] = value
     return TeamBudget(**values)
+
+
+def build_team_idle_timeout(raw: Mapping[str, Any] | None) -> float | ConfigFailure:
+    """`[team] idle_timeout_seconds` → 成员在轮边界等消息的存活上限（秒）。
+
+    缺省 `0.0` = 关闭（等待退化成「直到消息、取消或预算熔断」，判据 I2 钉住逐点等价）。
+    数字口径照 `[team.budget]`：`bool` 是 `int` 的子类，`true` 是类型不对，不是 1 秒。
+    """
+    if raw is None:
+        return 0.0
+    value = raw.get("idle_timeout_seconds", 0.0)
+    numeric = not isinstance(value, bool) and isinstance(value, int | float)
+    if not numeric or not math.isfinite(value) or value < 0:
+        return _invalid("[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）")
+    return float(value)
 
 
 def build_goal_policy(raw: Mapping[str, Any] | None) -> GoalPolicy | ConfigFailure:
