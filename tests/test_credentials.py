@@ -22,8 +22,9 @@ from mini_harness.credentials import (
     DEFAULT_ENV_FILENAME,
     CredentialFailure,
     Credentials,
+    SecretToolKeychain,
     detect_keychain,
-    home_dir,
+    sanitized_environ,
 )
 
 NAME = "DEEPSEEK_API_KEY"
@@ -433,13 +434,27 @@ def test_has_reports_existence_only(tmp_path: Path) -> None:
     assert _cred(home).has(OTHER_NAME) is False
 
 
-def test_detect_keychain_has_no_real_backend() -> None:
+def test_detect_keychain_follows_the_platform_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("mini_harness.credentials.shutil.which", lambda _name: None)
     assert detect_keychain() is None
 
+    monkeypatch.setattr("mini_harness.credentials.shutil.which", lambda _name: "/usr/bin/tool")
+    monkeypatch.setattr("mini_harness.credentials.sys.platform", "linux")
+    # 没有 D-Bus 会话总线时 `secret-tool` 每次调用都会挂到超时，视为没有后端。
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "no-bus"))
+    assert detect_keychain() is None
 
-def test_home_dir_follows_minihns_home(tmp_path: Path) -> None:
-    assert home_dir({"MINIHNS_HOME": str(tmp_path / "h")}) == tmp_path / "h"
-    assert home_dir({}).name == ".mini-harness"
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/bus")
+    assert isinstance(detect_keychain(), SecretToolKeychain)
+
+
+def test_home_follows_minihns_home(tmp_path: Path) -> None:
+    home = tmp_path / "h"
+    assert Credentials(environ={"MINIHNS_HOME": str(home)}).home == home
+    assert Credentials(environ={}).home.name == ".mini-harness"
 
 
 def _assert_unavailable(home: Path, text: str, *, needle: str = "") -> CredentialFailure:
@@ -640,6 +655,138 @@ def test_replace_failure_keeps_original_and_leaves_no_temp(
     assert failure.code == CREDENTIALS_WRITE_FAILED
     assert OTHER_SECRET not in (home / CREDENTIALS_FILENAME).read_text(encoding="utf-8")
     assert list(home.glob("*.tmp")) == []
+
+
+def test_unknown_top_level_block_is_preserved_with_its_nested_content(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    _write_managed(
+        home,
+        "version: 1\n"
+        "refs:\n"
+        f'  {NAME}: "{SECRET}"\n'
+        "keychain:\n"
+        "  enabled: true\n"
+        "  backends:\n"
+        "    - secret-tool\n",
+    )
+
+    assert _cred(home).resolve(NAME) == SECRET
+    assert _cred(home).put(OTHER_NAME, OTHER_SECRET) is None
+
+    text = (home / CREDENTIALS_FILENAME).read_text(encoding="utf-8")
+    assert "keychain:\n  enabled: true\n  backends:\n    - secret-tool" in text
+    assert _cred(home).resolve(NAME) == SECRET
+
+
+def test_indented_content_under_version_is_still_a_bad_document(tmp_path: Path) -> None:
+    failure = _assert_unavailable(
+        tmp_path / "home", "version: 1\n  nested: true\nrefs: {}\n", needle="version"
+    )
+    assert "nested" not in failure.detail
+
+
+def test_leading_indented_line_is_still_a_bad_document(tmp_path: Path) -> None:
+    failure = _assert_unavailable(
+        tmp_path / "home", f"  {NAME}: {SECRET}\nversion: 1\nrefs:\n", needle="缩进"
+    )
+    assert SECRET not in failure.detail
+
+
+def test_bare_scalar_strips_a_trailing_comment(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    _write_managed(
+        home,
+        "version: 1\n"
+        "refs:\n"
+        f"  {NAME}: sk-bare # rotated 2026-12-20\n"
+        f'  {OTHER_NAME}: "sk-quoted # not-a-comment"\n',
+    )
+
+    assert _cred(home).resolve(NAME) == "sk-bare"
+    # 引号里的 `#` 是值的一部分；没有空格分隔的 `#` 也不是注释。
+    assert _cred(home).resolve(OTHER_NAME) == "sk-quoted # not-a-comment"
+
+    _write_managed(home, f"version: 1\nrefs:\n  {NAME}: sk-bare#literal\n")
+    assert _cred(home).resolve(NAME) == "sk-bare#literal"
+
+
+def test_put_rejects_a_whitespace_only_secret(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+
+    failure = _cred(home).put(NAME, "   ")
+
+    assert isinstance(failure, CredentialFailure)
+    assert failure.code == CREDENTIALS_WRITE_FAILED
+    assert not (home / CREDENTIALS_FILENAME).exists()
+
+
+def test_explicit_key_file_missing_fails_even_when_env_hits(tmp_path: Path) -> None:
+    missing = tmp_path / "nope.env"
+    credentials = _cred(tmp_path / "home", environ={NAME: "sk-from-env"}, api_key_file=str(missing))
+
+    resolved = credentials.resolve(NAME)
+
+    assert isinstance(resolved, CredentialFailure)
+    assert resolved.code == CREDENTIALS_UNAVAILABLE
+    assert str(missing) in resolved.detail
+    assert credentials.check_key_file() is not None
+
+
+def test_secret_tool_keychain_maps_to_the_cli_with_the_value_on_stdin() -> None:
+    calls: list[tuple[tuple[str, ...], str | None]] = []
+
+    def runner(argv: tuple[str, ...], stdin: str | None) -> tuple[int, str, str]:
+        calls.append((argv, stdin))
+        return (0, "sk-from-keychain\n", "") if "lookup" in argv else (0, "", "")
+
+    keychain = SecretToolKeychain(runner=runner)
+
+    assert keychain.get(NAME) == "sk-from-keychain"
+    assert keychain.set(NAME, SECRET) is True
+    assert keychain.delete(NAME) is True
+    # 值只走 stdin：argv 里绝不出现它（design §8）。
+    assert calls[1][1] == SECRET
+    assert all(SECRET not in " ".join(argv) for argv, _ in calls)
+    assert calls[0][0][:2] == ("secret-tool", "lookup")
+    assert calls[2][0][:2] == ("secret-tool", "clear")
+
+
+def test_secret_tool_keychain_failure_is_a_fallback_not_a_crash(tmp_path: Path) -> None:
+    def missing(argv: tuple[str, ...], stdin: str | None) -> tuple[int, str, str]:
+        return 127, "", ""
+
+    keychain = SecretToolKeychain(runner=missing)
+    home = tmp_path / "home"
+
+    assert _cred(home, keychain=keychain).put(NAME, SECRET) is None
+    # 钥匙串读不到时透明回落受管文件，装配不会因为钥匙串不可用而失败。
+    assert _cred(home, keychain=keychain).resolve(NAME) == SECRET
+    assert _cred(home, keychain=keychain).delete(NAME) is None
+    assert _cred(home).resolve(NAME) is None
+
+
+def test_sanitized_environ_drops_preset_managed_and_extra_names(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    assert _cred(home).put("MANAGED_ONLY_KEY", SECRET) is None
+    environ = {
+        "PATH": "/bin",
+        "DEEPSEEK_API_KEY": "preset-value",
+        "MANAGED_ONLY_KEY": SECRET,
+        "CUSTOM_KEY": "custom-value",
+        "MINIHNS_HOME": str(home),
+    }
+
+    cleaned = sanitized_environ(environ, extra_names=["CUSTOM_KEY", ""])
+
+    assert cleaned == {"PATH": "/bin", "MINIHNS_HOME": str(home)}
+
+
+def test_sanitized_environ_keeps_working_with_a_corrupt_managed_file(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    _write_managed(home, "refs:\n  坏行\n")
+    environ = {"PATH": "/bin", "DEEPSEEK_API_KEY": "preset-value", "MINIHNS_HOME": str(home)}
+
+    assert sanitized_environ(environ) == {"PATH": "/bin", "MINIHNS_HOME": str(home)}
 
 
 _CHILD_PUT = """

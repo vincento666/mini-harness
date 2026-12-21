@@ -1,8 +1,11 @@
 """受管凭据：按名解析密钥（继承 env > 受管文件 > dotenv），写入只落一个 0600 文件。
 
-形状与语义照 DSH 的 credentials provider（`version: 1` + `refs`），刻意简化三处：不做加密、
-不做注释保形的行级补丁、不做 OS 钥匙串的真实后端（只留 seam 与探测）。YAML 只覆盖本文件
-需要的扁平子集：顶层 `version` / `refs` 与 `refs` 下的 `NAME: "值"`。
+形状与语义照 DSH 的 credentials provider（`version: 1` + `refs`），刻意简化两处：不做加密、
+不做注释保形的行级补丁。YAML 只覆盖本文件需要的扁平子集：顶层 `version` / `refs` 与
+`refs` 下的 `NAME: "值"`；其它顶层块（含它们的缩进内容）原样保留在磁盘上、解析时忽略。
+
+系统钥匙串是同一层的兄弟后端：Linux 有 `secret-tool` 时用它，值只走 stdin；读/写失败
+透明回落受管文件（design §3 / F5）。
 
 失败是结果不是异常（不变量 B）：`resolve` / `put` / `delete` 都返回 `CredentialFailure`。
 诊断只带名字、路径、行列与错误码，绝不引用值——那一行本身就是密钥。
@@ -14,16 +17,18 @@ import contextlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-HOME_ENV = "MINIHNS_HOME"
-HOME_DIR = ".mini-harness"
+from mini_harness.contracts import contract_home
+
 CREDENTIALS_FILENAME = ".credentials.yaml"
 DEFAULT_ENV_FILENAME = ".env"
 LOCK_FILENAME = ".credentials.lock"
@@ -32,6 +37,8 @@ CREDENTIALS_WRITE_FAILED = "CREDENTIALS_WRITE_FAILED"
 
 # 等锁上限：DSH 的 atomic-write 同一条；超时是写入失败，绝不移除别人的锁。
 LOCK_TIMEOUT_SECONDS = 5.0
+# 钥匙串 CLI 的超时：钥匙串慢等于不可用，回落文件，绝不卡住一条请求。
+KEYCHAIN_TIMEOUT_SECONDS = 2.0
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -51,7 +58,7 @@ class CredentialFailure:
 
 
 class Keychain(Protocol):
-    """钥匙串兄弟后端的缝：本 change 只注入测试实现，真实后端延后（design §5 F5）。"""
+    """钥匙串兄弟后端：读写失败透明回落受管文件，不把凭据故障升级成装配失败。"""
 
     name: str
 
@@ -62,23 +69,127 @@ class Keychain(Protocol):
     def delete(self, name: str) -> bool: ...
 
 
+# 钥匙串 CLI 的一次调用：`(argv, stdin) -> (退出码, stdout, stderr)`。注入它就能测真实后端。
+KeychainRunner = Callable[[tuple[str, ...], str | None], tuple[int, str, str]]
+
+
+def _run_command(argv: tuple[str, ...], stdin: str | None) -> tuple[int, str, str]:
+    """跑一次钥匙串命令；不可用、超时都塌成退出码 127（调用方按失败回落文件）。"""
+    try:
+        completed = subprocess.run(
+            argv,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=KEYCHAIN_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return 127, "", ""
+    return completed.returncode, completed.stdout, completed.stderr
+
+
+@dataclass
+class SecretToolKeychain:
+    """Linux Secret Service（`secret-tool`）：值只经 stdin，绝不进 argv。"""
+
+    name: str = "keychain/secret-tool"
+    service: str = "minihns"
+    runner: KeychainRunner = field(default=_run_command)
+
+    def get(self, name: str) -> str | None:
+        code, out, _ = self.runner(
+            ("secret-tool", "lookup", "service", self.service, "name", name), None
+        )
+        if code == 127:
+            # 不可用（没装 / 超时 / D-Bus 没起来）：抛出去让解析层关掉这个后端，别每条请求都等。
+            raise OSError("secret-tool 不可用")
+        if code != 0:
+            return None
+        value = out.rstrip("\n")
+        return value or None
+
+    def set(self, name: str, secret: str) -> bool:
+        argv = (
+            "secret-tool",
+            "store",
+            "--label",
+            self.service,
+            "service",
+            self.service,
+            "name",
+            name,
+        )
+        code, _, _ = self.runner(argv, secret)
+        return code == 0
+
+    def delete(self, name: str) -> bool:
+        code, _, _ = self.runner(
+            ("secret-tool", "clear", "service", self.service, "name", name), None
+        )
+        return code == 0
+
+
+def _session_bus_available() -> bool:
+    """`secret-tool` 走 D-Bus：没有会话总线时每次调用都会挂到超时，等于没有后端。"""
+    if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return True
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    return runtime is not None and (Path(runtime) / "bus").exists()
+
+
 def detect_keychain() -> Keychain | None:
-    """自动探测可用钥匙串：没有可用后端时返回 `None`，解析透明回落受管文件。"""
-    return None
+    """自动探测可用钥匙串：没有可用后端时返回 `None`，解析透明回落受管文件。
 
-
-def home_dir(environ: Mapping[str, str]) -> Path:
-    """用户目录：`MINIHNS_HOME` 未设时与工作区默认同一处（`~/.mini-harness`）。"""
-    raw = environ.get(HOME_ENV)
-    return Path(raw) if raw else Path.home() / HOME_DIR
+    只有 Linux 的 `secret-tool`：它的写路径从 stdin 读值。macOS 的 `security` 没有
+    stdin 通道，写值只能进 argv，与 design §8「值不进 argv」相抵，所以那一路保持
+    `deferred`（design §12 F5）。
+    """
+    if not sys.platform.startswith("linux"):
+        return None
+    if shutil.which("secret-tool") is None or not _session_bus_available():
+        return None
+    return SecretToolKeychain()
 
 
 def _failure(code: str, detail: str) -> CredentialFailure:
     return CredentialFailure(code, detail)
 
 
+def secret_env_names(environ: Mapping[str, str]) -> frozenset[str]:
+    """已知可能装着密钥的变量名：预设的默认名 + 受管文件里的键。
+
+    受管文件坏了只丢这一份键名单，不影响清洗——预设名照样剔除。
+    """
+    # 惰性 import：本模块被 `tools.command_runner` 依赖，而 `loop.settings` 会顺着
+    # `loop.__init__` 拉起 turn_loop → components → tools，模块级 import 会成环。
+    from mini_harness.loop.settings import PROVIDER_PRESETS
+
+    names = {preset.api_key_env for preset in PROVIDER_PRESETS.values() if preset.api_key_env}
+    loaded = Credentials(environ=environ)._managed_refs()
+    if not isinstance(loaded, CredentialFailure):
+        names |= set(loaded)
+    return frozenset(names)
+
+
+def sanitized_environ(
+    environ: Mapping[str, str], extra_names: Iterable[str] = ()
+) -> dict[str, str]:
+    """bash 子进程的环境：去掉已知的密钥名，其余原样传下去（不是换掉整个环境）。
+
+    `extra_names` 是这一跑自己配置的 `api_key_env` 名（CLI `--api-key-env`、配置文件、
+    宿主记录）：预设名与受管文件键之外，自定义名字同样不能在子进程里出现（O4）。
+    """
+    secret_names = secret_env_names(environ) | {name for name in extra_names if name}
+    return {name: value for name, value in environ.items() if name not in secret_names}
+
+
 def _unquote(text: str, path: Path, lineno: int) -> str | CredentialFailure:
-    """去掉成对的单/双引号；双引号按 JSON 字符串解转义（写方就是这么转义的）。"""
+    """去掉成对的单/双引号；双引号按 JSON 字符串解转义（写方就是这么转义的）。
+
+    裸标量剥行进尾的 ` #` 注释（design §2「读文件支持 `#` 注释」）；引号里的 `#` 是值的一部分。
+    """
     if text.startswith('"'):
         if len(text) < 2 or not text.endswith('"'):
             return _failure(CREDENTIALS_UNAVAILABLE, f"{path} 第 {lineno} 行：双引号没有闭合")
@@ -94,8 +205,8 @@ def _unquote(text: str, path: Path, lineno: int) -> str | CredentialFailure:
     if text.startswith("'"):
         if len(text) < 2 or not text.endswith("'"):
             return _failure(CREDENTIALS_UNAVAILABLE, f"{path} 第 {lineno} 行：单引号没有闭合")
-        return text[1:-1]
-    return text
+        return text[1:-1].replace("''", "'")
+    return text.split(" #", 1)[0].strip()
 
 
 def _parse_ref(text: str, path: Path, lineno: int) -> tuple[str, str] | CredentialFailure:
@@ -112,40 +223,51 @@ def _parse_ref(text: str, path: Path, lineno: int) -> tuple[str, str] | Credenti
 
 
 def _parse_managed(text: str, path: Path) -> tuple[dict[str, str], list[str]] | CredentialFailure:
-    """受管文件 → `(refs, 未知顶层键的原文行)`；坏形状只报行列，不报内容。"""
+    """受管文件 → `(refs, 未知顶层键的原文行)`；坏形状只报行列，不报内容。
+
+    未知顶层块（如将来加 `keychain:`）连同它的缩进内容原样保留：删掉它们会改坏别人的文档，
+    整体报错会一次性打死存量凭据。缩进内容只在 `refs` 下有意义；`version` 下或文件开头的
+    缩进仍是坏文档。
+    """
     refs: dict[str, str] = {}
     extras: list[str] = []
     version: str | None = None
-    in_refs = False
+    block = ""
     for lineno, raw in enumerate(text.splitlines(), start=1):
         line = raw.rstrip()
         stripped = line.strip()
         if stripped == "" or stripped.startswith("#"):
             continue
         if line[0] in " \t":
-            if not in_refs:
+            if block == "refs":
+                parsed = _parse_ref(stripped, path, lineno)
+                if isinstance(parsed, CredentialFailure):
+                    return parsed
+                name, value = parsed
+                if value == "":
+                    return _failure(
+                        CREDENTIALS_UNAVAILABLE, f"{path} 第 {lineno} 行：refs 的值不能为空"
+                    )
+                refs[name] = value
+                continue
+            if block == "":
                 return _failure(
-                    CREDENTIALS_UNAVAILABLE, f"{path} 第 {lineno} 行：缩进内容不在 refs 下"
+                    CREDENTIALS_UNAVAILABLE, f"{path} 第 {lineno} 行：缩进内容不在顶层键下"
                 )
-            parsed = _parse_ref(stripped, path, lineno)
-            if isinstance(parsed, CredentialFailure):
-                return parsed
-            name, value = parsed
-            if value == "":
+            if block == "version":
                 return _failure(
-                    CREDENTIALS_UNAVAILABLE, f"{path} 第 {lineno} 行：refs 的值不能为空"
+                    CREDENTIALS_UNAVAILABLE, f"{path} 第 {lineno} 行：version 不能有缩进内容"
                 )
-            refs[name] = value
+            extras.append(line)
             continue
-        in_refs = False
         key, separator, raw_value = line.partition(":")
         key = key.strip()
-        if separator == "":
+        if separator == "" or key == "":
             return _failure(CREDENTIALS_UNAVAILABLE, f"{path} 第 {lineno} 行：不是「键: 值」形状")
+        block = key
         if key == "refs":
             if raw_value.strip() != "":
                 return _failure(CREDENTIALS_UNAVAILABLE, f"{path} 第 {lineno} 行：refs 必须是映射")
-            in_refs = True
         elif key == "version":
             version = raw_value.strip()
         else:
@@ -234,7 +356,7 @@ class Credentials:
         keychain: Keychain | None = None,
         lock_timeout: float = LOCK_TIMEOUT_SECONDS,
     ) -> None:
-        self.home = home_dir(environ) if home is None else Path(home)
+        self.home = contract_home(environ) if home is None else Path(home)
         self.path = self.home / CREDENTIALS_FILENAME
         self.lock_path = self.home / LOCK_FILENAME
         # 显式 `--api-key-file` 只读它；没给时读 `$MINIHNS_HOME/.env`，缺失是正常情况。
@@ -286,7 +408,7 @@ class Credentials:
         """读-改-写都在同一把锁下；成功时目录 0700、文件 0600、整份原子替换。"""
         if _NAME.match(name) is None:
             return _failure(CREDENTIALS_WRITE_FAILED, f"凭据名不合法：{name}")
-        if secret == "":
+        if secret.strip() == "":
             return _failure(CREDENTIALS_WRITE_FAILED, f"凭据 {name} 的值不能为空")
         prepared = self._prepare_home()
         if prepared is not None:
@@ -457,6 +579,8 @@ class Credentials:
         try:
             value = self._keychain.get(name)
         except Exception:
+            # 一次失败就在本实例内关掉这个后端：慢或坏的钥匙串等于不可用，别每条请求都等。
+            self._keychain = None
             return None
         return value if value else None
 
