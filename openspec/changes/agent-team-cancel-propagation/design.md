@@ -110,14 +110,16 @@
 
 ## 9. 规模估算与切段
 
-| 文件 | 估算改动行 |
+| 文件 | 实际改动行 |
 |---|---|
-| `src/mini_harness/session/host.py` | 约 +45（含注释） |
-| `tests/test_team_cancel_propagation.py` | 约 +240 |
-| `openspec/changes/agent-team-cancel-propagation/**` | 约 +320 |
-| `docs/verification/agent-team-cancel-propagation-*.md` | 约 +90 |
+| `src/mini_harness/session/host.py` | +23 −7（含注释） |
+| `tests/test_team_cancel_propagation.py` | +370 |
+| `openspec/changes/agent-team-cancel-propagation/**` | +345 |
+| `docs/verification/agent-team-cancel-propagation-*.md` | +116（含 UAT 骨架） |
 
-代码与测试合计约 285 行，在「单 PR ≤400 改动行且 ≤20 文件」之内（文件数 10），不拆段。
+**代码与测试合计 400 行**（23+7+370），正好落在「单 PR ≤400 改动行且 ≤20 文件」的上限上（文件数 11），不拆段。
+判据文件为了进这个预算做过两轮收缩：去掉只用一次的助手、把两行注释压成一行、把请求头收成一个常量——断言一条没减。
+收尾时为了杀死 M3（根空闲也级联）与消除「失败路径让 pytest 收尾干等」，C2 加静默窗口、收尾统一走 `_cleanup`，这两处是**判据强度**的净增，不是放宽。
 
 ## 10. 与既有规格的关系
 
