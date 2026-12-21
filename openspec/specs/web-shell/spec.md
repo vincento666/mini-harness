@@ -367,7 +367,7 @@ Composer SHALL 在输入为空时拒绝发送（MUST NOT 发 `POST /api/sessions
 
 ### Requirement: 投影可追溯与安全渲染
 
-壳的所有可见对话内容 SHALL 只由 durable 事件经纯函数 reducer 派生；MUST NOT 由组件私下 fetch 补状态或维护第二真源。assistant 正文与用户消息 SHALL 按「正文 Markdown 子集与流式渲染」渲染；其余事件 payload——过程行摘要与展开体、工具参数与结果、事件视图 JSON、命令结果、错误行与围栏文本、attempt 文本——SHALL 按纯文本渲染。**上述清单之外的任何 payload SHALL 默认按纯文本渲染**（白名单之外没有 Markdown）。任何路径 MUST NOT 使用 `dangerouslySetInnerHTML` / `innerHTML`：Markdown 解析结果 SHALL 是纯数据节点树，由组件映射为 React 节点。Markdown 源里的原始 HTML MUST 作为字面文本显示，MUST NOT 进入 DOM 解析、MUST NOT 成为可执行内容。令牌 MUST NOT 出现在任何渲染文本、错误正文或控制台输出里。
+壳的所有可见对话内容 SHALL 只由 durable 事件经纯函数 reducer 派生；MUST NOT 由组件私下 fetch 补状态或维护第二真源。assistant 正文与用户消息 SHALL 按「正文 Markdown 子集」渲染；其余事件 payload——过程行摘要与展开体、工具参数与结果、事件视图 JSON、命令结果、错误行与围栏文本、attempt 文本——SHALL 按纯文本渲染。**上述清单之外的任何 payload SHALL 默认按纯文本渲染**（白名单之外没有 Markdown）。任何路径 MUST NOT 使用 `dangerouslySetInnerHTML` / `innerHTML`：Markdown 解析结果 SHALL 是纯数据节点树，由组件映射为 React 节点。Markdown 源里的原始 HTML MUST 作为字面文本显示，MUST NOT 进入 DOM 解析、MUST NOT 成为可执行内容。令牌 MUST NOT 出现在任何渲染文本、错误正文或控制台输出里。
 
 #### Scenario: 无第二真源
 
@@ -1488,30 +1488,32 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 - **WHEN** 以两套主题分别解析 `--fg-muted` / `--fg-secondary` 与 `--surface`
 - **THEN** 两个端点对画布底的对比度均 ≥ 4.5:1
 
-### Requirement: 正文 Markdown 子集与流式渲染
+### Requirement: 正文 Markdown 子集
 
 壳 SHALL 只对 assistant 正文与用户消息启用 Markdown，且 SHALL 支持以下子集：段落与硬换行、ATX 标题（`#` 到 `####`，视觉最多两级字号）、有序与无序列表（解析器输出扁平列表，不产生嵌套）、粗体/斜体/删除线、行内代码、围栏代码块、引用块、水平线、表格、链接。壳 MUST NOT 支持原始 HTML、数学公式、脚注与任务列表勾选交互。标题 MUST 保留语义层级（`h1`–`h4`），字号 SHALL 降级为最多两级。
-
-链接 SHALL 沿用「正文内链」Requirement 的识别与打开语义（既有白名单已含 `vbscript:` 与 `blob:`）；裸路径 MUST NOT 自动变成链接。
-
-流式到达的正文 SHALL 可渲染未闭合围栏：未闭合时 SHALL 按已开代码块显示（含头部），其后收到闭合围栏时 MUST 复用同一代码块实例，MUST NOT 重挂载、MUST NOT 改变画布 `scrollTop`。增量到达 SHALL 重新解析整段文本，MUST NOT 引入客户端定时合并。解析抛错时整条消息 SHALL 回落为保留原文的纯文本显示，MUST NOT 吞内容或显示半截。
-
-正文排版节奏 SHALL 按 DSH 一手值：段落 `margin: 16px 0`；h1–h3 `margin: 32px 0 16px`，h4 `margin: 16px 0`；标题字号仍最多两级（h1/h2 同字号、h3/h4 同字号，两组字号不同）；`ul`/`ol` `margin: 16px 0`、`padding-left: 18px`、相邻 `li` 之间 `margin-top: 6px`；引用块 `border-left: 2px solid --line`、`padding-left: 14px`、`margin: 16px 0 0`；`hr` 高 `0.5px`、`margin: 32px 0`、无边框、底色 `--line`；行内代码 `border: 0.5px solid --line`、`padding: 0 5px`、`border-radius: 4px`；链接默认 `text-decoration: none`，hover 与 `focus-visible` 时 `text-decoration-line: underline`、`text-decoration-style: dotted`、`text-underline-offset: 3px`。表格样式不变。
 
 #### Scenario: 子集渲染
 
 - **WHEN** 一条 assistant 消息含 `## 标题`、`- 项目`、`**粗体**`、`` `inline` `` 与一个 ```ts 围栏
 - **THEN** 画布出现 `h2`、`li`、`strong`、`code`（行内）与一个带 `ts` 语言标签的代码块，且不出现字面的 `##`、`**` 或反引号
 
-#### Scenario: 未闭合围栏稳定
+### Requirement: 正文链接的识别与打开
 
-- **WHEN** 流式中先收到一个未闭合的 ``` 围栏，随后同一 `step_id` 的 chunk 把它闭合
-- **THEN** 两态下都是代码块；闭合前后画布 `scrollTop` 不变，已完成的段落与标题节点不被重挂载
+链接 SHALL 沿用「正文内链」Requirement 的识别与打开语义（既有白名单已含 `vbscript:` 与 `blob:`）；裸路径 MUST NOT 自动变成链接。
 
 #### Scenario: 危险链接不建锚点
 
 - **WHEN** 正文含 `[x](javascript:alert(1))` 与 `[y](data:text/html,hi)`
 - **THEN** 两处都按原文显示，画布内没有对应 `a` 元素
+
+### Requirement: 流式正文的增量渲染
+
+流式到达的正文 SHALL 可渲染未闭合围栏：未闭合时 SHALL 按已开代码块显示（含头部），其后收到闭合围栏时 MUST 复用同一代码块实例，MUST NOT 重挂载、MUST NOT 改变画布 `scrollTop`。增量到达 SHALL 重新解析整段文本，MUST NOT 引入客户端定时合并。解析抛错时整条消息 SHALL 回落为保留原文的纯文本显示，MUST NOT 吞内容或显示半截。
+
+#### Scenario: 未闭合围栏稳定
+
+- **WHEN** 流式中先收到一个未闭合的 ``` 围栏，随后同一 `step_id` 的 chunk 把它闭合
+- **THEN** 两态下都是代码块；闭合前后画布 `scrollTop` 不变，已完成的段落与标题节点不被重挂载
 
 #### Scenario: 解析失败回落原文
 
@@ -1523,10 +1525,18 @@ CSV 导出 SHALL 在客户端生成（`Blob` + `URL.createObjectURL`）并下载
 - **WHEN** 同一段含列表与代码块的文本分别经 snapshot 基线、durable 回放、刷新后呈现
 - **THEN** 三种路径的 DOM 结构（块数与标签序列）一致
 
+### Requirement: 正文排版节奏的块级子句
+
+正文的块级排版 SHALL 按 DSH 一手值：段落 SHALL `margin: 16px 0`；h1–h3 SHALL `margin: 32px 0 16px`，h4 SHALL `margin: 16px 0`；标题字号 SHALL 仍最多两级（h1/h2 同字号、h3/h4 同字号，两组字号不同）；`ul`/`ol` SHALL `margin: 16px 0`、`padding-left: 18px`，相邻 `li` 之间 SHALL `margin-top: 6px`；引用块 SHALL `border-left: 2px solid --line`、`padding-left: 14px`、`margin: 16px 0 0`；`hr` SHALL 高 `0.5px`、`margin: 32px 0`、无边框、底色 `--line`。表格样式 MUST 不变。
+
 #### Scenario: 正文排版节奏
 
 - **WHEN** 渲染含段落、h2、h3、h4、无序列表、引用、`hr` 与行内代码的正文并读取计算样式
 - **THEN** 段落 `margin-top` / `margin-bottom` 为 16px；h2 与 h3 的 `margin-top` 32px、`margin-bottom` 16px；h4 上下各 16px；`ul` 上下 16px、`padding-left` 18px、相邻 `li` 的 `margin-top` 6px；`blockquote` `border-left-width` 2px、`padding-left` 14px、`margin-top` 16px；`hr` `height` 0.5px、上下 32px、无边框；行内 `code` `border-width` 0.5px、左右内距 5px、圆角 4px；h1/h2 与 h3/h4 仍只两组字号
+
+### Requirement: 正文排版节奏的行内与链接子句
+
+行内代码 SHALL `border: 0.5px solid --line`、`padding: 0 5px`、`border-radius: 4px`。链接默认 SHALL `text-decoration: none`，hover 与 `focus-visible` 时 SHALL `text-decoration-line: underline`、`text-decoration-style: dotted`、`text-underline-offset: 3px`。
 
 #### Scenario: 链接默认无下划线悬停与焦点出点线
 

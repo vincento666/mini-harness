@@ -31,30 +31,112 @@ TBD - created by archiving change m13-goal-rounds. Update Purpose after archive.
 - **WHEN** `/goal clear` 执行
 - **THEN** 日志新增 `goal/updated {goal: null}`；`get_goal()` 返回 `null`；之前的历史快照仍在日志里
 
-### Requirement: goal 工具及其权威
+### Requirement: goal 工具面与结果形状
 
 系统 SHALL 提供 `get_goal()`、`create_goal(objective, max_rounds?)`、`update_goal(goal_id, revision, action, objective?, max_rounds?, blocked_reason?)` 三个工具，`action` 取 `edit` / `pause` / `resume` / `complete` / `blocked`。所有工具结果 SHALL 是同一份紧凑 JSON：无目标时 `{"goal": null}`，否则含快照与 `armed`。
 
+#### Scenario: 无目标时结果恰为 null
+
+- **WHEN** 会话里还没有任何 `goal/updated`，模型调用 `get_goal()`
+- **THEN** 结果是 `{"goal": null}`，不带 `armed` 字段，日志不新增事件
+
+#### Scenario: 工具结果与 get_goal 同形
+
+- **WHEN** 模型调用 `update_goal(goal_id, revision, action="edit", objective="新正文")` 并成功
+- **THEN** 结果与同一时刻的 `get_goal()` 同形（含快照与 `armed`），且快照是落盘后的值
+
+### Requirement: goal 工具描述的分轮边界
+
 `create_goal` 的**工具描述** MUST 写成条件句并说明分轮边界：任务要写文件、改代码、跑命令验证或查多处资料时（哪怕用户只给一句话）使用它、`objective` 复述用户目标；建完 MUST 结束本轮、只做计划，正式内容从目标轮 1 开始；纯问答或寒暄不该用它；建完若发现一步能收尾，当轮标 complete。描述 MUST NOT 承诺「创建后自动把任务做完」。
-
-`create`、`edit`、`pause`、`resume` MUST 只在本轮由人类来源的 `user/message` 开启时成立；`entry == "subagent"` 的会话 MUST NOT 具备该权威，返回 `GOAL_AUTHORITY_REQUIRED`。
-
-`create` 在存在非 `complete` 目标时 MUST 返回 `GOAL_ALREADY_ACTIVE`；上一个目标已 `complete` 时 SHALL 允许创建**新**目标（新 `id`、`revision == 1`、`rounds_started == 0`）。
-
-`update_goal` 的 `goal_id` 或 `revision` 与当前值不符时 MUST 返回 `GOAL_REF_STALE` 且不落事件。
-
-`edit` SHALL 是部分替换：至少一个有效字段（`objective` 非空串、`max_rounds` 为正整数），空串与 `0` 视为省略；其它 `action` MUST 忽略这两个字段。`create_goal` 与 `edit` 的 `max_rounds` SHALL 以部署策略的 `max_rounds` 为**硬顶**：请求值大于它时按它落，MUST NOT 让模型用一个大数字绕开预算；要跑更多轮只能改部署配置。
-
-`resume` SHALL：对 `active` 且未武装的目标置真；对 `blocked` 的目标置 `active`、清空 `blocked_reason`、置真；对 `paused` 的目标 MUST 返回 `GOAL_RESUME_BY_TOOL_DENIED`（该转换只由 `/goal resume` 完成）。
-
-`complete` SHALL 把非 `complete` 目标置 `complete` 并解除武装；`blocked` SHALL 按「阻塞需要轮数门槛」Requirement 判定。
-
-相位不允许该动作时 MUST 返回 `GOAL_INVALID_TRANSITION` 且不落事件：`pause` 只在 `active`，`complete` 只在非 `complete`，`blocked` 只在 `active`，`resume` 在 `complete` 或轮次已用尽时拒绝（`paused` 归人，见 `GOAL_RESUME_BY_TOOL_DENIED`）。
 
 #### Scenario: 工具描述说明建完就停
 
 - **WHEN** 读取 `create_goal` 的工具描述
 - **THEN** 描述含「要写文件」这一使用条件、含「结束本轮」与「只做计划」的分轮边界，且不含「一次做完」这类承诺
+
+### Requirement: goal 控制面动作的权威来自人类
+
+`create`、`edit`、`pause`、`resume` MUST 只在本轮由人类来源的 `user/message` 开启时成立；`entry == "subagent"` 的会话 MUST NOT 具备该权威，返回 `GOAL_AUTHORITY_REQUIRED`。
+
+#### Scenario: 子代理会话没有 goal 权威
+
+- **WHEN** `entry == "subagent"` 的会话里模型调用 `create_goal(objective="写完这份报告")`
+- **THEN** 结果是 `GOAL_AUTHORITY_REQUIRED`，日志不新增 `goal/updated`，`get_goal()` 仍返回 `{"goal": null}`
+
+#### Scenario: 人类轮里可以改目标
+
+- **WHEN** 一轮由人类来源的 `user/message` 开启，模型在该轮调用 `update_goal(action="edit", objective="新正文")`
+- **THEN** 调用成功并落一条 `goal/updated`，`revision` 递增
+
+### Requirement: goal 创建的唯一性
+
+`create` 在存在非 `complete` 目标时 MUST 返回 `GOAL_ALREADY_ACTIVE`；上一个目标已 `complete` 时 SHALL 允许创建**新**目标（新 `id`、`revision == 1`、`rounds_started == 0`）。
+
+#### Scenario: 有活跃目标时再建被拒
+
+- **WHEN** 会话里已有 `phase == "active"` 的目标，模型再调用 `create_goal`
+- **THEN** 结果是 `GOAL_ALREADY_ACTIVE`，日志不新增 `goal/updated`，原快照的 `id` 与 `revision` 不变
+
+#### Scenario: 上一个目标完成后可建新目标
+
+- **WHEN** 上一个目标已是 `phase == "complete"`，模型调用 `create_goal(objective="下一件事")`
+- **THEN** 落一条 `goal/updated`：`id` 是新的、`revision == 1`、`rounds_started == 0`
+
+### Requirement: goal 引用必须新鲜
+
+`update_goal` 的 `goal_id` 或 `revision` 与当前值不符时 MUST 返回 `GOAL_REF_STALE` 且不落事件。
+
+#### Scenario: 旧 revision 被拒
+
+- **WHEN** 当前快照 `revision == 3`，模型用 `revision == 2` 调 `update_goal(action="edit", objective="B")`
+- **THEN** 结果是 `GOAL_REF_STALE`，日志不新增 `goal/updated`，快照保持 `revision == 3`
+
+### Requirement: goal 动作的相位表
+
+相位不允许该动作时 MUST 返回 `GOAL_INVALID_TRANSITION` 且不落事件：`pause` 只在 `active`，`complete` 只在非 `complete`，`blocked` 只在 `active`，`resume` 在 `complete` 或轮次已用尽时拒绝（`paused` 归人，见 `GOAL_RESUME_BY_TOOL_DENIED`）。
+
+#### Scenario: 已完成的目标拒绝工具 resume
+
+- **WHEN** 目标 `phase == "complete"`，模型调用 `update_goal(action="resume")`
+- **THEN** 结果是 `GOAL_INVALID_TRANSITION`，`phase` 仍为 `complete`，日志不新增 `goal/updated`
+
+### Requirement: goal 编辑与轮次上限硬顶
+
+`edit` SHALL 是部分替换：至少一个有效字段（`objective` 非空串、`max_rounds` 为正整数），空串与 `0` 视为省略；其它 `action` MUST 忽略这两个字段。`create_goal` 与 `edit` 的 `max_rounds` SHALL 以部署策略的 `max_rounds` 为**硬顶**：请求值大于它时按它落，MUST NOT 让模型用一个大数字绕开预算；要跑更多轮只能改部署配置。
+
+#### Scenario: 只给 objective 的部分替换
+
+- **WHEN** 目标 `objective` 为「A」、`max_rounds` 为 3，模型调用 `update_goal(action="edit", objective="B")`
+- **THEN** 快照 `objective == "B"`、`max_rounds` 仍为 3、`revision` 递增
+
+#### Scenario: 其它动作忽略改写字段
+
+- **WHEN** 模型调用 `update_goal(action="pause", objective="B", max_rounds=5)`
+- **THEN** 快照的 `objective` 与 `max_rounds` 都不变，`phase` 变为 `paused`
+
+#### Scenario: edit 的上限被部署上限截住
+
+- **WHEN** 部署 `[goal] max_rounds = 32`，模型调用 `update_goal(action="edit", max_rounds=100)`
+- **THEN** 落盘快照的 `max_rounds == 32`
+
+### Requirement: goal 的恢复与完成转换
+
+`resume` SHALL：对 `active` 且未武装的目标置真；对 `blocked` 的目标置 `active`、清空 `blocked_reason`、置真；对 `paused` 的目标 MUST 返回 `GOAL_RESUME_BY_TOOL_DENIED`（该转换只由 `/goal resume` 完成）。`complete` SHALL 把非 `complete` 目标置 `complete` 并解除武装；`blocked` SHALL 按「阻塞需要轮数门槛」Requirement 判定。
+
+#### Scenario: 工具 resume 武装活跃目标
+
+- **WHEN** 目标 `phase == "active"` 且未武装，模型调用 `update_goal(action="resume")`
+- **THEN** `armed` 为真、`phase` 仍为 `active`、`revision` 递增
+
+#### Scenario: paused 只能由人恢复
+
+- **WHEN** 目标 `phase == "paused"`，模型调用 `update_goal(action="resume")`
+- **THEN** 结果是 `GOAL_RESUME_BY_TOOL_DENIED`，`phase` 仍为 `paused`，日志不新增 `goal/updated`
+
+#### Scenario: complete 解除武装
+
+- **WHEN** 已武装的 `active` 目标被 `update_goal(action="complete")`
+- **THEN** 落一条 `goal/updated`：`phase == "complete"`，`armed` 为假，此后不再开新轮
 
 ### Requirement: 轮次是 goal 来源的用户消息
 
