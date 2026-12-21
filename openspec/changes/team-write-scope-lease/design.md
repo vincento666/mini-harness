@@ -79,7 +79,7 @@ class WriteLease:
 
 - 拒绝时产出 `ToolResult(outcome="DENIED_BY_FENCE", content=...)`，`fence_code` 保持 `None`。`loop/turn_loop.py:564` 与 `:592` 只在 `fence_code is not None` 时写 `error/fence` 并 `stop`，因此：**没有 `error/fence`、不终止回合、退出码不变（不是 3）**。
 - 文案（模型看得到）：`文件 {相对路径} 正被会话 {owner 前 8 位} 写入，等待 {n} 秒后仍未释放；稍后重试或换别的文件。`（抢占不产生文案——抢占是获准。）
-- 词表：`ToolOutcome`（`tools/registry.py:39`）与 `FenceCode`（`tools/fences.py:22`）都**零新增**。语义分叉（同一个词两种收尾）写进 `docs/adr/0075-write-scope-lease-in-process.md` 与 fences 的 MODIFIED delta。
+- 词表：`ToolOutcome`（`tools/registry.py:39`）与 `FenceCode`（`tools/fences.py:22`）都**零新增**。语义分叉（同一个词两种收尾）写进 `docs/adr/0076-write-scope-lease-in-process.md` 与 fences 的 MODIFIED delta。
 
 ## 4. 接线点（文件:行 + 符号，行号以 `exp/agent-team-0.1.5@7df16aa` 为准）
 
