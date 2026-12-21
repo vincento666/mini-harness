@@ -800,3 +800,38 @@ credentials = Credentials(environ={}, home=home, lock_timeout=float(sys.argv[4])
 result = credentials.put(sys.argv[2], sys.argv[3])
 raise SystemExit(0 if result is None else 3)
 """
+
+
+def test_secret_tool_treats_a_missing_entry_as_absent() -> None:
+    keychain = SecretToolKeychain(runner=lambda argv, stdin: (1, "", ""))
+
+    assert keychain.get(NAME) is None
+
+
+def test_secret_tool_runs_a_real_command_and_returns_its_stdout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Completed:
+        returncode = 0
+        stdout = "sk-from-store\n"
+        stderr = ""
+
+    monkeypatch.setattr(
+        "mini_harness.credentials.subprocess.run", lambda *args, **kwargs: _Completed()
+    )
+
+    assert SecretToolKeychain().get(NAME) == "sk-from-store"
+
+
+def test_secret_tool_command_that_cannot_run_falls_back_to_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(*args: object, **kwargs: object) -> None:
+        raise FileNotFoundError("secret-tool")
+
+    monkeypatch.setattr("mini_harness.credentials.subprocess.run", missing)
+    keychain = SecretToolKeychain()
+    home = tmp_path / "home"
+
+    assert _cred(home, keychain=keychain).put(NAME, SECRET) is None
+    assert _cred(home, keychain=keychain).resolve(NAME) == SECRET
