@@ -1,0 +1,63 @@
+{
+  "present": true,
+  "parent": {
+    "rect": {
+      "x": 30,
+      "y": 156,
+      "width": 196,
+      "height": 28
+    },
+    "name_x": 50,
+    "padding_left": "6px",
+    "status": "idle",
+    "selected": "false",
+    "testid": "session-item-a65c354a96884210ad04c15e306eb960"
+  },
+  "child": {
+    "rect": {
+      "x": 30,
+      "y": 185,
+      "width": 196,
+      "height": 28
+    },
+    "name_x": 66,
+    "padding_left": "22px",
+    "status": "ended",
+    "subagent": "true",
+    "selected": "true",
+    "title": "ended · 慢任务",
+    "tag": "BUTTON",
+    "class": "side-row subagent-row selected",
+    "testid": "session-item-dea59439d4304566803fb32dcdb274cf"
+  },
+  "same_group": true,
+  "parent_group_workspace": "/tmp/uat-u1u5-LPeIkt/state/ws",
+  "group_head": "UAT 工作区\n1",
+  "child_is_direct_sibling": true,
+  "child_count_in_document": 1,
+  "groups": [
+    {
+      "workspace": "/tmp/uat-u1u5-LPeIkt/state/ws",
+      "head": "UAT 工作区\n1",
+      "items": [
+        {
+          "testid": "session-item-a65c354a96884210ad04c15e306eb960",
+          "subagent": null,
+          "status": "idle"
+        },
+        {
+          "testid": "session-item-dea59439d4304566803fb32dcdb274cf",
+          "subagent": "true",
+          "status": "ended"
+        }
+      ]
+    },
+    {
+      "workspace": "",
+      "head": "未分组\n0",
+      "items": []
+    }
+  ],
+  "child_y_below_parent": true,
+  "child_indent_px": 16
+}

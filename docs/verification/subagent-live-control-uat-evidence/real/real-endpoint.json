@@ -1,0 +1,303 @@
+{
+  "model": "qwen/qwen3.8-27b",
+  "proxy": "http://127.0.0.1:18080",
+  "port": 57689,
+  "health": {
+    "protocol": 1,
+    "sessions": 0,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "parent": "82ef244f9ff7476a90aa97e23d328627",
+  "child": "b93746ad9e94409bb6530737af44993b",
+  "child_entry": {
+    "session_id": "b93746ad9e94409bb6530737af44993b",
+    "title": "用 bash 工具运行命令 sleep 60（timeout_seconds 填 90），命令返回后只回答 done。",
+    "status": "running",
+    "workspace": "/tmp/c02-real/ws",
+    "created_at": "2026-12-20T15:14:39.969952+00:00",
+    "last_seq": 4,
+    "turns": 1,
+    "parent_session_id": "82ef244f9ff7476a90aa97e23d328627",
+    "depth": 1
+  },
+  "cancel": {
+    "status": 202,
+    "body": {
+      "cancelled": true
+    }
+  },
+  "child_log_at_202": [
+    "session/start",
+    "turn/start",
+    "step/start",
+    "context/assembled",
+    "model/request"
+  ],
+  "child_types": [
+    "session/start",
+    "turn/start",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "tool/call",
+    "tool/result",
+    "error/abort",
+    "step/end",
+    "turn/end",
+    "session/end"
+  ],
+  "child_tail": [
+    {
+      "type": "tool/result",
+      "payload": {
+        "step_id": "t1",
+        "tool_call_id": "40c6f443-623f-9597-8c6d-57ec6f5b3568_0",
+        "outcome": "ABORTED_BEFORE_DISPATCH",
+        "content": "取消在派发之前置位，这个调用没有开始：bash"
+      }
+    },
+    {
+      "type": "error/abort",
+      "payload": {
+        "step_id": "t1",
+        "code": "ABORTED",
+        "detail": "取消被置位"
+      }
+    },
+    {
+      "type": "step/end",
+      "payload": {
+        "step_id": "t1",
+        "stop_reason": "ABORTED"
+      }
+    },
+    {
+      "type": "turn/end",
+      "payload": {
+        "turn_id": "s1",
+        "stop_reason": "ABORTED",
+        "steps": 1,
+        "tool_calls": 0
+      }
+    },
+    {
+      "type": "session/end",
+      "payload": {
+        "stop_reason": "ABORTED",
+        "steps": 1
+      }
+    }
+  ],
+  "parent_turn_ends": [
+    {
+      "turn_id": "s1",
+      "stop_reason": "MODEL_COMPLETED",
+      "steps": 2,
+      "tool_calls": 1
+    }
+  ],
+  "parent_types": [
+    "session/start",
+    "turn/start",
+    "user/message",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "model/response",
+    "tool/call",
+    "tool/result",
+    "step/end",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "model/response",
+    "step/end",
+    "turn/end"
+  ],
+  "parent_tool_results": [
+    {
+      "step_id": "t1",
+      "tool_call_id": "call_bda70e4dff97ef2f52367749",
+      "outcome": "OK",
+      "content": "子会话 b93746ad9e94409bb6530737af44993b 结束（ABORTED）\n它没有留下收尾文本。"
+    }
+  ],
+  "child_listed": [
+    {
+      "session_id": "b93746ad9e94409bb6530737af44993b",
+      "title": "用 bash 工具运行命令 sleep 60（timeout_seconds 填 90），命令返回后只回答 done。",
+      "status": "ended",
+      "workspace": "/tmp/c02-real/ws",
+      "created_at": "2026-12-20T15:14:39.969952+00:00",
+      "last_seq": 11,
+      "turns": 1,
+      "parent_session_id": "82ef244f9ff7476a90aa97e23d328627",
+      "depth": 1
+    }
+  ],
+  "turn_ends_after_continue": [
+    "MODEL_COMPLETED",
+    "MODEL_COMPLETED"
+  ],
+  "checks": [
+    {
+      "item": "冻结面 /health",
+      "expected": "protocol=1、features=['delta','chunks']、capabilities 五键",
+      "actual": "1 ['delta', 'chunks'] ['allow_auto_approval', 'allow_danger_full_access', 'approval_timeout_seconds', 'max_sessions', 'queue_depth']",
+      "ok": true
+    },
+    {
+      "item": "建会话",
+      "expected": "201",
+      "actual": "201",
+      "ok": true
+    },
+    {
+      "item": "父 POST /messages",
+      "expected": "202",
+      "actual": "202",
+      "ok": true
+    },
+    {
+      "item": "真实端点 cancel 响应",
+      "expected": "202 + {'cancelled': true}",
+      "actual": "202 {\"cancelled\": true}",
+      "ok": true
+    },
+    {
+      "item": "接受即返回",
+      "expected": "202 到手时子日志尚未闭合",
+      "actual": [
+        "step/start",
+        "context/assembled",
+        "model/request"
+      ],
+      "ok": true
+    },
+    {
+      "item": "子会话收尾",
+      "expected": "session/end 且 stop_reason=ABORTED",
+      "actual": "ABORTED",
+      "ok": true
+    },
+    {
+      "item": "父轮不取消",
+      "expected": "MODEL_COMPLETED 且父日志无 error/abort",
+      "actual": "MODEL_COMPLETED abort=0",
+      "ok": true
+    },
+    {
+      "item": "父结果无回执",
+      "expected": "OK、无 subagent 键、content 含子 id 与（ABORTED）",
+      "actual": {
+        "step_id": "t1",
+        "tool_call_id": "call_bda70e4dff97ef2f52367749",
+        "outcome": "OK",
+        "content": "子会话 b93746ad9e94409bb6530737af44993b 结束（ABORTED）\n它没有留下收尾文本。"
+      },
+      "ok": true
+    },
+    {
+      "item": "列表收敛",
+      "expected": "一条 ended、parent/depth 不变",
+      "actual": [
+        [
+          "ended",
+          true,
+          1
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "item": "父会话可继续",
+      "expected": "第二轮 MODEL_COMPLETED",
+      "actual": "202 ['MODEL_COMPLETED', 'MODEL_COMPLETED']",
+      "ok": true
+    }
+  ],
+  "verdict": "PASS"
+}
