@@ -4,7 +4,7 @@
 
 判据：每个变异被至少一条判据杀死；存活的算覆盖缺口，补一条能杀死它的判据（先确认它在变异下红）。
 
-## 结果：**7/7 全杀，存活 0**
+## 结果：**8/8 全杀，存活 0**
 
 | # | 变异（改法） | 文件 | 期望 | 实测被杀于 |
 |---|---|---|---|---|
@@ -15,13 +15,15 @@
 | M5 | 退化路径跳过置位：`stop_members` 在根句柄缺失时直接 `return` | `session/host.py` | C4 | `test_stop_members_without_a_root_handle_sets_the_bits_and_returns` |
 | M6 | 打断也扩散：`interrupt` 末尾调 `cancel_members` | `session/host.py` | C3 | `test_interrupting_one_member_does_not_spread_to_the_others` |
 | M7 | 成员收尾词写成 `MODEL_COMPLETED` | `loop/turn_loop.py` | C1 | `test_cancelling_the_root_turn_takes_running_members_with_it` |
+| M8 | 取消面变成「同步等待」：级联之后阻塞 3.0 s 再返回（模拟把等待塞进取消面） | `session/host.py` | C1 | `test_cancelling_the_root_turn_takes_running_members_with_it`（`assert 2.99 < 2.5` 红） |
 
-运行读数（原文）：`基线：本 change 判据全绿` → 七行「杀死 …」→ `还原后 git status：干净` → `还原后基线：全绿` → `本轮 7 个变异都被杀死`。脚本退出码 0。
+运行读数（原文）：`基线：本 change 判据全绿` → 七行「杀死 …」→ `还原后 git status：干净` → `还原后基线：全绿` → `本轮 7 个变异都被杀死`。脚本退出码 0。M8 在 UAT 之后单跑（上面那条 `assert 2.99 < 2.5` 就是它的实测），还原后 `git status` 干净。
 
 ## 中途暴露的两个判据短板（当天补掉，判据变红在前）
 
 1. **M3 首轮存活**：C2 在 `POST /cancel` 返回后**只核一次**，而成员的轮询间隔是 20 ms——「被取消了、但还没来得及反应」的坏实现能逃过。补法：C2 改成「静默窗口」（0.5 s 内每 20 ms 复核 `last_seq`、`session/end` 与字节数），先确认 M3 下变红再转绿。
-2. **失败路径不清理导致 pytest 收尾干等**：断言先红时成员任务还在跑，`pytest-asyncio` 的循环收尾会挂住（实测 4 分钟不返回）。补法：统一 `_cleanup`（停成员 + 等成员收尾通知唤醒的那些轮静止）。这不是判据语义的放宽，而是让「红」也能按时收敛。
+2. **UAT 判了一条判据短板（U1 = PWF）**：规格写着端点「MUST NOT 等成员收尾才返回」，但 C1 只核最终结果、没有时刻断言——「级联改成等待」这一族在 C1 下不一定红。补法：C1 在取消响应返回处加两个时刻断言（耗时 < `SLOW_SECONDS/2`、条目此刻仍在），M8 是它的对表。
+3. **失败路径不清理导致 pytest 收尾干等**：断言先红时成员任务还在跑，`pytest-asyncio` 的循环收尾会挂住（实测 4 分钟不返回）。补法：统一 `_cleanup`（停成员 + 等成员收尾通知唤醒的那些轮静止）。这不是判据语义的放宽，而是让「红」也能按时收敛。
 
 ## 等价性说明（哪些不算变异）
 

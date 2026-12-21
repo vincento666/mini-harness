@@ -155,9 +155,13 @@ async def test_cancelling_the_root_turn_takes_running_members_with_it(tmp_path: 
         await _start_root_turn(client, root_id)
         await _wait_until(lambda: "tool/call" in _types(lead.log), what="根轮进到工具执行")
 
+        started = asyncio.get_running_loop().time()
         response = await client.post(f"/sessions/{root_id}/cancel", headers=HEADERS)
         assert response.status == 202
         assert await response.json() == {"cancelled": True}
+        # 取消面只置位（design §3.2）：受理远早于成员收尾（收尾要等它自己的进程），且条目此刻还在。
+        assert asyncio.get_running_loop().time() - started < SLOW_SECONDS / 2
+        assert set(_member_entries(state, root_id)) == set(member_ids)
 
         await _wait_until(
             lambda: all(
@@ -177,7 +181,6 @@ async def test_cancelling_the_root_turn_takes_running_members_with_it(tmp_path: 
         for session_id in member_ids:
             assert entries[session_id]["status"] == "ended"
 
-        # 根会话自己：**被取消的那一轮**以 ABORTED 收尾，会话回 idle 而不是 ended。
         first_end = next(r for r in _records(lead.log) if r.type == "turn/end")
         assert first_end.payload["stop_reason"] == "ABORTED"
         await _wait_until(lambda: lead.status == "idle", what="根回到 idle")
@@ -219,7 +222,6 @@ async def test_cancelling_one_root_leaves_the_other_roots_member_alone(tmp_path:
         assert derive_member_status(entry) == "running"
         assert "session/end" not in _types(entry.log)
 
-        # A 的成员确实按取消路径收尾（B 的仍是 running）。
         await _wait_until(lambda: _member_entries(state, root_a) == [], what="根 A 名下成员收尾")
         assert member_b in state.children
     finally:
@@ -283,7 +285,7 @@ async def test_interrupting_one_member_does_not_spread_to_the_others(tmp_path: P
         interrupted = await _call(lead.env, "interrupt_agent", {"to": "beta"})
         assert interrupted.result.outcome == "OK"
 
-        # 一返回就核：只有目标被置位；另两名既不置位、也没有旁支 session/end，水位不变。
+        # 一返回就核：只有目标被置位，另两名零写入。
         assert state.children[target].cancel.is_set()
         for session_id in others:
             entry = state.children[session_id]
@@ -328,7 +330,6 @@ async def test_stop_members_without_a_root_handle_sets_the_bits_and_returns(
     assert ghost_root not in state.sessions
     assert lead.log.session_id not in state.children
 
-    # 立即返回：远小于等待上限，不抛异常。
     await asyncio.wait_for(stop_members(state, root_session_id=ghost_root), 1.0)
 
     assert cancel_a.is_set()
@@ -356,8 +357,7 @@ async def test_the_cancel_surface_does_not_drift_in_shape(tmp_path: Path) -> Non
     finally:
         await client.close()
 
-    member_path = Path(state.defaults.session_dir) / f"{member_ids[0]}.jsonl"
-    member_records = read_events(member_path)
+    member_records = read_events(Path(state.defaults.session_dir) / f"{member_ids[0]}.jsonl")
     assert isinstance(member_records, list)
     # 子日志 seq 从 0 连续：级联不跳号、不重号。
     assert [record.seq for record in member_records] == list(range(len(member_records)))
