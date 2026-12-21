@@ -28,7 +28,7 @@
 | 面 | 值 |
 |---|---|
 | `GET /sessions` / `GET /sessions/{id}` | 一条 `status="ended"`、十键与根条目**完全相同**、父链三键保留的条目 |
-| `GET /sessions/{root}` | 根条目照常；它的 roster **为空**（roster 只认活表） |
+| 根会话的 roster 查询（`roster_of` / `list_agents`） | **为空**（roster 只认活表；读面十键里没有 roster 字段） |
 | `list_agents` | `{"agents": [], "max_members": 8}`（`max_members` = `MAX_MEMBERS`） |
 | `send_message(to=<旧成员名或旧成员 id>)` | `TEAM_TARGET_UNKNOWN` |
 | `POST /cancel`（成员） | `200 {"cancelled": false}` |
@@ -57,7 +57,7 @@
 |---|---|---|
 | `src/mini_harness/session/host.py` | `:1755-1778` `resume_session` | 在两处返回前加注释：索引命中的已收尾成员允许重装配；父链只作历史事实；复活后是根；与取消面 200 同口径；禁止在此加父会话守卫（需新错误码，属 L3）。**0 行行为改动** |
 | `src/mini_harness/session/host.py` | `:1781-1871` `_reassemble_session` | 同上，在 `assemble(...)` 调用处补一句「host 入口不接收父链字段，所以复活出来的是根」 |
-| `tests/test_team_restart_semantics.py` | 新 | A1–A6 六组判据 |
+| `tests/test_team_restart_semantics.py` | 新 | A1–A4 与 A6 五组判据（A5 是门禁，不单立用例） |
 | `openspec/changes/agent-team-restart-semantics/specs/**` | 新 | `session-resume` / `subagent-delegation` / `host-api` 三份 ADDED delta |
 | `docs/verification/agent-team-restart-semantics-*.md` | 新 | UAT 骨架、变异、真实端点、Learning Gate 证据 |
 

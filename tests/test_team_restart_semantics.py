@@ -170,7 +170,10 @@ async def test_a_restarted_member_entry_keeps_its_parent_chain(tmp_path: Path) -
 
 
 async def test_a_restarted_root_has_no_roster_and_no_addressable_member(tmp_path: Path) -> None:
-    state, _lead_handle, root_id, _member_id, _parent = await _finished_team(tmp_path)
+    state, _lead_handle, root_id, member_id, _parent = await _finished_team(tmp_path)
+    log_path = Path(state.defaults.session_dir) / f"{member_id}.jsonl"
+    # 重启只重扫索引：成员日志必须逐字节不变（spec「重启不改成员日志」）。
+    before_restart = log_path.read_bytes()
     restarted = _restart(state)
     assert restarted.children == {}
     assert roster_of(restarted, root_id) == []
@@ -192,6 +195,7 @@ async def test_a_restarted_root_has_no_roster_and_no_addressable_member(tmp_path
     assert listed.result.meta == {"agents": [], "max_members": MAX_MEMBERS}
     sent = await _call(resumed.env, "send_message", {"to": "scout", "content": "还在吗"})
     assert sent.result.outcome == "TEAM_TARGET_UNKNOWN"
+    assert log_path.read_bytes() == before_restart
 
 
 # --- A3：硬杀（末条不是 session/end）的成员不进索引（回归） ------------------
@@ -215,6 +219,9 @@ async def test_a_hard_killed_member_is_invisible_after_restart(tmp_path: Path) -
         cancel = await client.post(f"/sessions/{member_id}/cancel", headers=_headers())
         assert cancel.status == 404
         assert (await cancel.json())["error"]["code"] == "SESSION_NOT_FOUND"
+        resume = await client.post(f"/sessions/{member_id}/resume", headers=_headers())
+        assert resume.status == 404
+        assert (await resume.json())["error"]["code"] == "SESSION_NOT_FOUND"
     finally:
         await client.close()
 
@@ -225,14 +232,17 @@ async def test_a_hard_killed_member_is_invisible_after_restart(tmp_path: Path) -
 async def test_a_finished_member_cancels_as_not_running_and_resumes_as_a_root(
     tmp_path: Path,
 ) -> None:
-    state, _lead_handle, _root_id, member_id, _parent = await _finished_team(tmp_path)
+    state, _lead_handle, root_id, member_id, _parent = await _finished_team(tmp_path)
+    log_path = Path(state.defaults.session_dir) / f"{member_id}.jsonl"
+    before_cancel = log_path.read_bytes()
     restarted = _restart(state)
     client = await _serve(restarted)
     try:
-        # 取消面：读面认它（200），取消面就必须同口径，不能回 404。
+        # 取消面：读面认它（200），取消面就必须同口径，不能回 404；且零写入。
         cancel = await client.post(f"/sessions/{member_id}/cancel", headers=_headers())
         assert cancel.status == 200
         assert await cancel.json() == {"cancelled": False}
+        assert log_path.read_bytes() == before_cancel
 
         # `/messages` 只认活句柄（既有口径）：恢复前 404。
         before = await client.post(
@@ -242,6 +252,8 @@ async def test_a_finished_member_cancels_as_not_running_and_resumes_as_a_root(
 
         resumed = await client.post(f"/sessions/{member_id}/resume", headers=_headers())
         assert resumed.status == 200
+        # 重装配零写盘：首条新消息到达之前日志一个字节都不变。
+        assert log_path.read_bytes() == before_cancel
         view = await resumed.json()
         assert view["session_id"] == member_id
         assert view["status"] == "idle"
@@ -257,6 +269,22 @@ async def test_a_finished_member_cancels_as_not_running_and_resumes_as_a_root(
             f"/sessions/{member_id}/messages", json={"content": "在吗"}, headers=_headers()
         )
         assert after.status == 202
+
+        # 恢复出来的成员是根，不重建 Lead：旧根仍寻址不到它，它也寻址不到旧根/旧队友；
+        # 日志不新增父链（只有最原始的 session/start 带 parent_session_id）。
+        handle = restarted.sessions[member_id]
+        await _drain(handle)
+        to_old_root = await _call(handle.env, "send_message", {"to": root_id, "content": "在吗"})
+        assert to_old_root.result.outcome == "TEAM_TARGET_UNKNOWN"
+        assert roster_of(restarted, root_id) == []
+        records = read_events(handle.log.path)
+        assert isinstance(records, list)
+        assert [record.type for record in records].count("session/start") == 1
+        assert [
+            record.type
+            for record in records
+            if record.type != "session/start" and "parent_session_id" in record.payload
+        ] == []
     finally:
         handle = restarted.sessions.get(member_id)
         if handle is not None:

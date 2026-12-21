@@ -19,9 +19,9 @@
 | # | 判据（钉值） | 证据等级 |
 |---|---|---|
 | A1 | 成员收尾 → 新 `HostState` → `GET /sessions`：成员 `status=="ended"`、`parent_session_id==<root>`、`depth==1`、`parent_tool_call_id` 与建立时一致、键集合与根条目完全相同（十键） | 跑到（回归） |
-| A2 | `GET /sessions/<root>` 的 roster 为空；`list_agents` = `{"agents": [], "max_members": 8}`；`send_message(to=<旧成员名>)` 结果词 `TEAM_TARGET_UNKNOWN` | 跑到（回归） |
-| A3 | 成员日志末条不是 `session/end` → 重启后不在 `GET /sessions`；`GET /sessions/<member>` 404 `SESSION_NOT_FOUND`；`POST /cancel` 404 | 跑到（回归） |
-| A4 | 取消面：`POST /cancel` **同时** `status==200` 且 `body=={"cancelled": false}`；恢复面：`POST /resume` 200、视图 `status=="idle"` 且父链三键为 `null`（`depth==0`）；未恢复前 `POST /messages` 404，恢复后 202 | 跑到（本 change 主判据） |
+| A2 | `GET /sessions/<root>` 的 roster 为空；`list_agents` = `{"agents": [], "max_members": 8}`；`send_message(to=<旧成员名>)` 结果词 `TEAM_TARGET_UNKNOWN`；重启前后成员日志逐字节相等 | 跑到（回归） |
+| A3 | 成员日志末条不是 `session/end` → 重启后不在 `GET /sessions`；`GET` / `cancel` / `resume` 都是 404 `SESSION_NOT_FOUND` | 跑到（回归） |
+| A4 | 取消面：`POST /cancel` **同时** `status==200` 且 `body=={"cancelled": false}`，前后日志零写入；恢复面：`POST /resume` 200、视图 `status=="idle"` 且父链三键为 `null`（`depth==0`）、恢复零写盘；未恢复前 `POST /messages` 404，恢复后 202；恢复后不重建 Lead（旧根 `send_message` → `TEAM_TARGET_UNKNOWN`、旧根 roster 空、日志无新 `parent_session_id`） | 跑到（本 change 主判据） |
 | A5 | 四道门禁全绿：`ruff format --check` / `ruff check src tests` / `mypy --strict src` / `coverage report --fail-under=94`；`pytest -q` 全绿 | 跑到 |
 | A6 | `session/start` payload 键集合 = 23 键字面量；`GET /health.capabilities` = 五键；重启夹具里的事件类型都在词表内、无 `team/*` 命名空间 | 跑到（形状防漂移） |
 

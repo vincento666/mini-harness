@@ -13,14 +13,14 @@
 判据文件 `tests/test_team_restart_semantics.py`（新）。
 
 - [x] 1.1 A1：根 + 1 成员跑完 → 新建 `HostState`（= 重启）→ `GET /sessions`。成员条目 `status=="ended"`、`parent_session_id==<root id>`、`depth==1`、`parent_tool_call_id` 与建立时一致、键集合与根条目**完全相同**（十键）。先红（文件不存在）→ 转绿
-- [x] 1.2 A2：`GET /sessions/<root>` 的 roster 为空（`roster_of == []`）；对复活根的 `list_agents` 是 `{"agents": [], "max_members": 8}`；`send_message(to=<旧成员名>)` 的结果词是 `TEAM_TARGET_UNKNOWN`。先红 → 转绿
+- [x] 1.2 A2：`GET /sessions/<root>` 的 roster 为空（`roster_of == []`）；对复活根的 `list_agents` 是 `{"agents": [], "max_members": 8}`；`send_message(to=<旧成员名>)` 的结果词是 `TEAM_TARGET_UNKNOWN`；重启前后成员日志逐字节相等。先红 → 转绿
 - [x] 1.3 A6：`session/start` payload 键集合是 23 键字面量；`GET /health` 的 `capabilities` 仍五键；重启夹具里出现的日志事件类型都在词表内、且没有 `team/*` 命名空间。先红 → 转绿
 
 ## 2. seam ⑥ + ⑦：恢复面、取消面、硬杀
 
-- [x] 2.1 A4 取消面：重启后对已收尾成员 `POST /cancel` → **同时**断言 `status == 200` 与 `body == {"cancelled": false}`（不是 404）。先红 → 转绿
-- [x] 2.2 A4 恢复面：`POST /resume` → 200；视图 `status=="idle"`、`depth==0`、`parent_session_id is None`、`parent_tool_call_id is None`；同一条 `GET /sessions/<member>` 变为该根视图；未恢复前 `POST /messages` 是 404（既有口径），`/resume` 之后 `POST /messages` 是 202。先红 → 转绿
-- [x] 2.3 A3 硬杀：把成员日志末条 `session/end` 截掉 → 新建 `HostState` → 该成员不在 `GET /sessions`、`GET /sessions/<member>` 是 404 `SESSION_NOT_FOUND`、`POST /cancel` 是 404。先红 → 转绿
+- [x] 2.1 A4 取消面：重启后对已收尾成员 `POST /cancel` → **同时**断言 `status == 200` 与 `body == {"cancelled": false}`（不是 404）；取消前后成员日志逐字节相等（零写入）。先红 → 转绿
+- [x] 2.2 A4 恢复面：`POST /resume` → 200；视图 `status=="idle"`、`depth==0`、`parent_session_id is None`、`parent_tool_call_id is None`；同一条 `GET /sessions/<member>` 变为该根视图；未恢复前 `POST /messages` 是 404（既有口径），`/resume` 之后 `POST /messages` 是 202；`/resume` 本身零写盘；恢复出来的成员对旧根 `send_message` 是 `TEAM_TARGET_UNKNOWN`、旧根 roster 仍空、日志无新 `parent_session_id`（不重建 Lead）。先红 → 转绿
+- [x] 2.3 A3 硬杀：把成员日志末条 `session/end` 截掉 → 新建 `HostState` → 该成员不在 `GET /sessions`、`GET /sessions/<member>` / `POST /cancel` / `POST /resume` 都是 404 `SESSION_NOT_FOUND`。先红 → 转绿
 
 ## 3. 写侧注释（seam 无关，0 行行为）
 
