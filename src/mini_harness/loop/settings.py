@@ -36,6 +36,8 @@ DEFAULT_PROVIDER_KEY_ENV = "MINIHNS_API_KEY"
 DEFAULT_MAX_STEPS = 8
 DEFAULT_SANDBOX: SandboxLevel = "workspace-write"
 DEFAULT_APPROVAL: ApprovalMode = "ask"
+# 工具联网权限：默认开启；关闭时网络类工具在派发前被拒（NETWORK_DISABLED）。
+DEFAULT_NETWORK_ACCESS = True
 DEFAULT_APPEND_SYSTEM_PROMPT = ""
 REASONING_EFFORTS: tuple[ReasoningEffort, ...] = ("off", "low", "high", "max")
 DEFAULT_REASONING_EFFORT: ReasoningEffort = "high"
@@ -89,6 +91,8 @@ class SessionSettings:
     approval: ApprovalMode = "ask"
     # OS 写拒绝的会话级开关（m15b）：默认关；开启时 `bash` 在执行层额外受 OS 约束。
     os_write_deny: bool = False
+    # 工具联网权限：默认开启；关闭时声明 `requires_network` 的工具在派发前被拒。
+    network_access: bool = DEFAULT_NETWORK_ACCESS
     # 发现根（default-session-workspace）：技能项目两级根与 `AGENTS.md` 项目契约锚这里，
     # 与围栏根 `workspace` 分离；`None` 表示与 `workspace` 重合（显式 workspace 时逐点同旧）。
     discovery_workspace: Path | None = None
@@ -104,6 +108,8 @@ class SessionSettings:
     compaction_retain_tokens: int = DEFAULT_COMPACTION_RETAIN_TOKENS
     # 端点三条结伴出现：payload 里那三个字段由这一个对象派生。
     endpoint: ProviderEndpoint | None = None
+    # 密钥文件路径（`--api-key-file`）：会话内切换模型时按同一条再解析一次密钥。
+    api_key_file: str | None = None
     # mock 的 fixture 路径：只给 `model/request.fixture` 与 resume 取，不进 `session/start`。
     fixture: str | None = None
     # 出口是启动期事实（ADR-0006）：会话内切模型沿用同一条代理，请求体不能改它。

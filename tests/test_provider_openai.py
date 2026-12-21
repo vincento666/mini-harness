@@ -48,7 +48,7 @@ _READ_TOOL = ToolSpec(
 def _provider(
     *,
     handler: Callable[[httpx.Request], httpx.Response],
-    api_key: str | None = None,
+    api_key: str | Callable[[], str | None] | None = None,
     base_url: str = _BASE_URL,
 ) -> tuple[OpenAICompatProvider, list[httpx.Request]]:
     seen: list[httpx.Request] = []
@@ -74,6 +74,33 @@ async def _generate(provider: OpenAICompatProvider) -> Any:
 
 def _body(request: httpx.Request) -> dict[str, Any]:
     return json.loads(request.content.decode("utf-8"))
+
+
+async def test_the_api_key_is_resolved_for_every_request() -> None:
+    keys = iter(["sk-first", "sk-second"])
+    provider, seen = _provider(
+        handler=lambda _request: httpx.Response(200, json=_OK_BODY),
+        api_key=lambda: next(keys),
+    )
+
+    await _generate(provider)
+    await _generate(provider)
+
+    assert [request.headers["authorization"] for request in seen] == [
+        "Bearer sk-first",
+        "Bearer sk-second",
+    ]
+
+
+async def test_a_key_that_disappears_sends_no_authorization_header() -> None:
+    provider, seen = _provider(
+        handler=lambda _request: httpx.Response(200, json=_OK_BODY),
+        api_key=lambda: None,
+    )
+
+    await _generate(provider)
+
+    assert "authorization" not in seen[0].headers
 
 
 async def test_openai_stream_content_deltas() -> None:
