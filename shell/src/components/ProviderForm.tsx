@@ -2,7 +2,7 @@
  *
  * token 只经请求发给宿主：这里不写 localStorage、不回显、不拼进 URL。
  */
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { PROVIDER_PRESETS, presetByKey } from "../core/provider-presets";
 import type { ProviderInput, ProviderView } from "../runtime/types";
 import { useAppStore } from "../stores/app";
@@ -31,6 +31,14 @@ function readableError(message: string | null, fallback: string): string {
   const matched = /^[A-Z][A-Z0-9_]*:\s*(.*)$/.exec(message);
   const detail = (matched === null ? message : matched[1]!).trim();
   return detail === "" ? fallback : detail;
+}
+
+/** 壳是最后一道渲染边界：宿主 detail 若回显本次输入过的值，渲染前换成 `***`。 */
+function redactSecrets(text: string, secrets: readonly string[]): string {
+  return secrets.reduce(
+    (current, secret) => (secret === "" ? current : current.split(secret).join("***")),
+    text,
+  );
 }
 
 export default function ProviderForm({
@@ -63,6 +71,8 @@ export default function ProviderForm({
   const [saved, setSaved] = useState<ProviderView | null>(provider ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** 本次提交过的值，只活到模型确认结束；用于遮蔽选模型阶段的宿主 detail。 */
+  const submittedSecrets = useRef<string[]>([]);
 
   const preset = presetByKey(presetKey);
   const keepsToken = token.trim() === "" && saved?.has_token === true;
@@ -109,6 +119,9 @@ export default function ProviderForm({
       setError("请填写服务地址与模型名（本地服务没有密钥可留空）");
       return;
     }
+    // 只用于本次提交的遮蔽判据；输入框随后清空，值只活到模型确认结束。
+    const secrets = [token.trim(), hostToken.trim()];
+    submittedSecrets.current = secrets;
     setBusy(true);
     try {
       if (onHostToken !== undefined) {
@@ -121,9 +134,17 @@ export default function ProviderForm({
       const created = await saveProvider(inputWith(model.trim()));
       if (created === null) {
         // 失败原因由 store 落进 providersError；这里读最新值，别用渲染时的旧闭包。
-        setError(readableError(useAppStore.getState().providersError, "保存失败，请重试"));
+        setError(
+          redactSecrets(
+            readableError(useAppStore.getState().providersError, "保存失败，请重试"),
+            secrets,
+          ),
+        );
         return;
       }
+      // 写路径已成功：密钥与宿主访问令牌都不再留在组件状态与输入框里。
+      setToken("");
+      setHostToken("");
       setSaved(created);
       const listed = await fetchProviderModels(created.id);
       const listedModels =
@@ -133,7 +154,11 @@ export default function ProviderForm({
       const rawDetail =
         listed?.detail ?? (listed === null ? "暂时无法获取模型列表，已列出常用模型" : null);
       // 宿主的失败原因里带「已回落静态列表」这类实现说明；来源行已经讲过，界面只留原因。
-      setDetail(rawDetail === null ? null : rawDetail.replace(/，?已回落静态列表/g, ""));
+      setDetail(
+        rawDetail === null
+          ? null
+          : redactSecrets(rawDetail, secrets).replace(/，?已回落静态列表/g, ""),
+      );
       setChosen(listed?.provider.model ?? created.model);
       setStage("models");
     } finally {
@@ -143,18 +168,30 @@ export default function ProviderForm({
 
   async function confirmModel() {
     if (saved === null) return;
+    const secrets = submittedSecrets.current;
     setBusy(true);
     try {
       const persisted = await saveProvider(inputWith(chosen.trim()));
       if (persisted === null) {
-        setError(readableError(useAppStore.getState().providersError, "保存默认模型失败"));
+        setError(
+          redactSecrets(
+            readableError(useAppStore.getState().providersError, "保存默认模型失败"),
+            secrets,
+          ),
+        );
         return;
       }
       const final = makeDefault ? await useProvider(persisted.id) : persisted;
       if (final === null) {
-        setError(readableError(useAppStore.getState().providersError, "设为默认服务失败"));
+        setError(
+          redactSecrets(
+            readableError(useAppStore.getState().providersError, "设为默认服务失败"),
+            secrets,
+          ),
+        );
         return;
       }
+      submittedSecrets.current = [];
       onDone(final);
     } finally {
       setBusy(false);
