@@ -2024,16 +2024,26 @@ def take_team_message(env: SessionEnv) -> AgentMessage | None:
 MEMBER_POLL_SECONDS = 0.02
 
 
-async def wait_team_message(env: SessionEnv, cancel: asyncio.Event) -> AgentMessage | None:
+async def wait_team_message(
+    env: SessionEnv, cancel: asyncio.Event, timeout: float = 0.0
+) -> AgentMessage | None:
     """成员在轮边界阻塞等一条团队消息（C-10）：取消已置位时立刻返回 `None`。
 
     等待仍走 `take_team_message` 这一个取件口，所以「只在轮边界投递」的纪律不变；
     消息到达后由接收方自己开新轮并落账（单写者，ADR-0072）。
+
+    `timeout`（BL-03）是空闲上限的秒数：`0` 或负数表示关闭，循环与加这个上限之前逐点
+    等价；正数时按**单调时钟**的死线判定，到点返回 `None`——调用点因此不需要新分支，
+    成员照既有 `break` → `session/end` 收尾，终态词仍是它最后一轮自己的 `stop_reason`。
+    取件先于死线判定（恰在死线到达的消息必须被取走），取消位先于两者判定（取消优先）。
     """
+    deadline = None if timeout <= 0 else time.monotonic() + timeout
     while not cancel.is_set():
         message = take_team_message(env)
         if message is not None:
             return message
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
         await asyncio.sleep(MEMBER_POLL_SECONDS)
     return None
 
@@ -2081,8 +2091,8 @@ async def run_session_env(
             # 取消已置位时不取——被打断的会话要按取消路径收尾，不能被消息续命。
             message = None if cancel.is_set() else take_team_message(env)
             if message is None and member:
-                # 成员在轮边界阻塞等消息（C-10）：这就是可观察的 `idle`。
-                message = await wait_team_message(env, cancel)
+                # 成员在轮边界阻塞等消息（C-10）：这就是可观察的 `idle`；上限默认 0（关闭）。
+                message = await wait_team_message(env, cancel, env.settings.team_idle_seconds)
             if message is None:
                 # `stop` / `exhausted` / `awaiting_input` / `stalled` 都回到入口：
                 # 一次性入口没有人可等，问题未决时直接收会话（目标保持 active，下次 resume 再续）。

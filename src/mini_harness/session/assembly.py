@@ -24,6 +24,7 @@ from mini_harness.config import (
     build_subagent_policy,
     build_team_budget,
     build_team_enabled,
+    build_team_idle_timeout,
     discover_config,
     layer_settings,
     load_config,
@@ -365,6 +366,9 @@ def assemble(
     team_budget = build_team_budget(layered.team)
     if isinstance(team_budget, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_budget.detail, EXIT_INVALID_ARGUMENT)
+    team_idle = build_team_idle_timeout(layered.team)
+    if isinstance(team_idle, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_idle.detail, EXIT_INVALID_ARGUMENT)
     team_enabled = build_team_enabled(layered.team)
     if isinstance(team_enabled, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_enabled.detail, EXIT_INVALID_ARGUMENT)
@@ -523,6 +527,7 @@ def assemble(
         capabilities=capabilities,
         goal=goal_policy,
         team_budget=team_budget,
+        team_idle_seconds=team_idle,
         team_enabled=team_enabled,
     )
     return Prepared(
