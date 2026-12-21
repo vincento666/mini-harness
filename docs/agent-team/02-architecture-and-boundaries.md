@@ -1,7 +1,7 @@
 # 架构与边界：共享底座上的 Agent Team
 
 **状态**：草案 v0.2 · 2026-12-17 起草 / 2026-12-18 入库并修订术语 · **实施基线** `integration/nightly-2026-12-18@24db8fe`（起草时为 `main@dd45448`）
-**说明**：本文件在 C-09 里只落 §12 / §12.1（DSH 归属）；路线与决策文档不在本分支，故不引入对应链接。
+**对应路线**：[01-roadmap.md](01-roadmap.md) · **待拍板项**：[03-decisions-and-risks.md](03-decisions-and-risks.md)
 
 ## 1. 设计原则
 
