@@ -1760,6 +1760,13 @@ def resume_session(
     重装配零写盘：只 `EventLog.open` 续号，不补 `session/start`；首条新消息到达才续写。
     索引只收尾部闭合（末条 `session/end`）的日志，硬杀未闭合日志走 404（缺口处理留 CLI
     `--resume`）。
+
+    已收尾的 Team 成员（索引条目带 `parent_session_id`）与普通已结束会话同路：这里
+    **没有**父会话守卫，重装配出来的是根会话（`depth=0`、父链三键为 null），父链只作
+    历史事实留在日志与重装配前的索引条目里。这与取消面同口径——`cli/host.py` 对同一条
+    索引条目返回 200 `{"cancelled": false}` 而不是 404。MUST NOT 在此加父会话守卫拒绝
+    恢复：拒绝要么新增错误码、要么复用词并承担语义矛盾，属 L3（ADR-0071 不承诺恢复，
+    但不禁止把已收尾会话当根续聊）。
     """
     handle = state.sessions.get(session_id)
     if handle is not None:
@@ -1781,7 +1788,12 @@ def resume_session(
 def _reassemble_session(
     state: HostState, session_id: str, environ: Mapping[str, str]
 ) -> HostSession | Failure:
-    """从日志事实重建一个 idle 句柄：工作区/围栏/模型设置都取 `session/start`。"""
+    """从日志事实重建一个 idle 句柄：工作区/围栏/模型设置都取 `session/start`。
+
+    父链（`parent_session_id` / `depth` / `parent_tool_call_id`）不在这条路径上：
+    `assemble` 的 host 入口不接收这三项，所以复活出来的必然是根会话；它们只作历史
+    事实留在日志与索引条目里（`resume_session` 的 docstring 是这条口径的定案处）。
+    """
     records = read_events(_session_dir_of(state.defaults) / f"{session_id}.jsonl")
     if isinstance(records, LogReadFailure) or not records:
         return Failure("LOG_UNREADABLE", f"读不出会话日志：{session_id}", EXIT_INTERNAL_ERROR)
