@@ -1,8 +1,23 @@
 ## ADDED Requirements
 
+### Requirement: 成员 preset 的唯一规范源是 Team 预设表
+
+Team 成员派生消费的预设表 SHALL 来自部署配置 `[team.presets.<name>]`；`[team] enabled` 缺省 `false`。没有 `[team.presets.*]` 时，成员 preset SHALL 按 C-10 落地口径映射 `[subagent].presets` 与 `allowed_presets`（旧键不静默丢弃）；一旦写了 `[team.presets.*]`，它就 MUST 是成员 preset 的唯一来源，`[subagent].presets` MUST 只继续服务普通 `subagent`。预设条目的字段是 `tools` / `persona` / `skills`；`model` 属于 D4（`team-model-tiering`），基线没有该字段时写它 SHALL 是 `CONFIG_UNKNOWN_KEY`（MUST NOT 静默忽略）。
+
+#### Scenario: 旧键映射不是静默丢弃
+
+- **WHEN** 部署只写 `[subagent].presets` 与 `allowed_presets`（C-10 落地形态），没有 `[team.presets.*]`
+- **THEN** `team_spawn(preset=…)` 仍按 `[subagent]` 那张表派生（与 C-10 逐点相同）；
+  一旦配置文件同时写了 `[team.presets.*]`，成员派生只认新表的条目
+
+#### Scenario: 基线没有 model 字段时写它是明确拒绝
+
+- **WHEN** 配置里给 `[team.presets.explorer]` 写 `model = "deepseek-chat"`，而基线没有 D4
+- **THEN** 结果是 `CONFIG_UNKNOWN_KEY`、退出码 2、不创建日志；MUST NOT 静默忽略该字段
+
 ### Requirement: Team 预设表的热重载是整表校验、整表交换
 
-Team 成员派生消费的预设表 SHALL 来自部署配置 `[team.presets.<name>]`；`[team] enabled` 缺省 `false`，没有该表时本特性关闭，行为与基线逐点相同。没有 `[team.presets.*]` 时，成员 preset SHALL 按 C-10 落地口径映射 `[subagent].presets` 与 `allowed_presets`（旧键不静默丢弃）；一旦写了 `[team.presets.*]`，它就 MUST 是成员 preset 的唯一来源，`[subagent].presets` MUST 只继续服务普通 `subagent`。预设条目的字段是 `tools` / `persona` / `skills`；`model` 属于 D4（`team-model-tiering`），基线没有该字段时写它 SHALL 是 `CONFIG_UNKNOWN_KEY`（MUST NOT 静默忽略）。运行期重载 MUST 先读取并校验整张表（所有条目、装配期可选 id 的覆盖关系、若基线含 D4 则每个 `model` 在装配期白名单内）；任一错误 MUST 保持旧表继续生效、MUST NOT 应用任何一条合法条目，并 MUST 只记录一条错误（同一文件内容版本不重复记录）。校验通过后 MUST 以一次不可变对象的整体替换发布新表，MUST NOT 就地修改旧表。重载 MUST NOT 改变已派生成员的任何事实，也 MUST NOT 替换当前会话的组件实例或工具 schema；它只影响下一次成员派生。重载 MUST NOT 新增 durable 事件、MUST NOT 改 `protocol`、MUST NOT 写 session 日志。
+运行期重载 MUST 先读取并校验整张表（所有条目、装配期可选 id 的覆盖关系、若基线含 D4 则每个 `model` 在装配期白名单内）；任一错误 MUST 保持旧表继续生效、MUST NOT 应用任何一条合法条目，并 MUST 只记录一条错误（同一文件内容版本不重复记录）。校验通过后 MUST 以一次不可变对象的整体替换发布新表，MUST NOT 就地修改旧表。重载 MUST NOT 改变已派生成员的任何事实，也 MUST NOT 替换当前会话的组件实例或工具 schema；它只影响下一次成员派生。重载 MUST NOT 新增 durable 事件、MUST NOT 改 `protocol`、MUST NOT 写 session 日志。
 
 #### Scenario: 合法改一条 preset 只影响下一次派生
 
@@ -28,17 +43,6 @@ Team 成员派生消费的预设表 SHALL 来自部署配置 `[team.presets.<nam
 
 - **WHEN** 部署不写 `[team.presets]`（或 `[team] enabled` 缺省）跑既有团队判据
 - **THEN** 所有既有行为逐点相同，进程日志没有 preset 重载行，`protocol` 与事件词表不变
-
-#### Scenario: 旧键映射不是静默丢弃
-
-- **WHEN** 部署只写 `[subagent].presets` 与 `allowed_presets`（C-10 落地形态），没有 `[team.presets.*]`
-- **THEN** `team_spawn(preset=…)` 仍按 `[subagent]` 那张表派生（与 C-10 逐点相同）；
-  一旦配置文件同时写了 `[team.presets.*]`，成员派生只认新表的条目
-
-#### Scenario: 基线没有 model 字段时写它是明确拒绝
-
-- **WHEN** 配置里给 `[team.presets.explorer]` 写 `model = "deepseek-chat"`，而基线没有 D4
-- **THEN** 结果是 `CONFIG_UNKNOWN_KEY`、退出码 2、不创建日志；MUST NOT 静默忽略该字段
 
 #### Scenario: 交换不就地修改旧表
 

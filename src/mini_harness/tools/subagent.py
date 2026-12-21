@@ -12,7 +12,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path as FilePath
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import ConfigDict, Field, create_model, field_validator
 
@@ -108,6 +108,24 @@ class TeamPresetTable:
         return {preset_id: entry.facts() for preset_id, entry in sorted(self.entries.items())}
 
 
+class TeamPresetSource(Protocol):
+    """成员派生消费的 Team 预设表来源：一个 Lead 会话一份，派生门懒检查。
+
+    `snapshot()` 同步返回当前表；实现负责在内部完成「stat → 内容哈希 → 整表校验 →
+    一次引用交换」，失败时保持旧表。授权集合 `allowed` 是装配期事实，不随重载变化。
+    """
+
+    @property
+    def allowed(self) -> tuple[str, ...]: ...
+
+    @property
+    def revision(self) -> str: ...
+
+    def facts(self) -> dict[str, Any]: ...
+
+    def snapshot(self) -> TeamPresetTable: ...
+
+
 @dataclass(frozen=True)
 class DefaultSubagentPolicy:
     """部署定义的子会话 preset 与 spawn 生命周期。
@@ -125,7 +143,7 @@ class DefaultSubagentPolicy:
     registries: Mapping[str, ToolRegistry] = field(default_factory=dict)
     personas: Mapping[str, str] = field(default_factory=dict)
     skill_dirs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    team_presets: TeamPresetTable | None = None
+    team_presets: TeamPresetSource | None = None
     # 派生快照的清单覆盖：子会话的 `subagent` 组件信息固定成这次派生的 revision。
     snapshot_info: ComponentInfo | None = None
     max_depth: int = MAX_DEPTH
@@ -247,11 +265,13 @@ class DefaultSubagentPolicy:
                 ),
             )
         # 成员的预设源是 `[team.presets.*]`（O1）；普通 subagent 仍读 `[subagent]`。
-        table = self.team_presets if request.name is not None else None
+        catalog = self.team_presets if request.name is not None else None
+        # 派生门懒检查：整表校验通过才换；失败保留旧表，这次派生照旧继续（design §4.4）。
+        table = None if catalog is None else catalog.snapshot()
         preset = request.preset
         if preset is None and table is None:
             preset = self.default
-        allowed = self.allowed if table is None else table.ids()
+        allowed = self.allowed if catalog is None else catalog.allowed
         if request.name is not None and preset is not None and preset not in allowed:
             return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
         entry = None if table is None or preset is None else table.entries.get(preset)
@@ -291,17 +311,18 @@ class DefaultSubagentPolicy:
             if registry is None:
                 return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
             child_components = bind_tool(child_components, registry)
-            if table is not None:
-                # 子会话的清单记派生快照的 revision：重载前后两个成员的 config_hash 不同。
-                child_components = replace(
-                    child_components,
-                    subagent=replace(
-                        self,
-                        snapshot_info=ComponentInfo(
-                            "subagent/presets", COMPONENT_VERSION, table.revision
-                        ),
+        if table is not None:
+            # 子会话的清单记派生快照的 revision（无 preset 的成员也一样）：
+            # 重载前后两个成员的 config_hash 不同，起跑时也不回读当前表。
+            child_components = replace(
+                child_components,
+                subagent=replace(
+                    self,
+                    snapshot_info=ComponentInfo(
+                        "subagent/presets", COMPONENT_VERSION, table.revision
                     ),
-                )
+                ),
+            )
         child_settings = self._child_settings(
             settings,
             request,

@@ -757,6 +757,8 @@ def test_a_team_preset_entry_with_an_unknown_key_is_an_argument_error(tmp_path: 
     )
 
     assert result.returncode == 2
-    assert "CONFIG_UNKNOWN_KEY" in result.stderr
+    # 装配层把配置码映射成 `INVALID_ARGUMENT`；键路径与原因在 detail 里。
+    assert "INVALID_ARGUMENT" in result.stderr
+    assert "未知的键" in result.stderr
     assert "model" in result.stderr
     assert list((tmp_path / "sessions").glob("*.jsonl")) == []

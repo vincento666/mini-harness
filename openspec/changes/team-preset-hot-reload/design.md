@@ -80,8 +80,19 @@ class TeamPresetTable:
 
 class TeamPresetCatalog:
     """一个 Lead 会话一份；由会话装配时创建并注入，不是模块全局。"""
-    def snapshot(self, *, allowed: tuple[str, ...], allowed_models: frozenset[str]) -> TeamPresetTable: ...
-    # 同步：stat/读/解析/整表校验/一次替换；无 await
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        allowed: tuple[str, ...],       # 装配期 A0，构造时冻结
+        table: TeamPresetTable,         # 装配期编译的当前表
+        skills: Sequence[Skill] = (),
+        recall_enabled: bool = False,
+    ) -> None: ...
+
+    def snapshot(self) -> TeamPresetTable: ...
+    # 同步：stat/内容哈希/解析/整表校验/一次替换；无 await
 ```
 
 - **一个 Lead 会话一份 catalog**：装配该会话时创建，随会话结束回收。同一进程里的多个 Lead
@@ -103,7 +114,7 @@ class TeamPresetCatalog:
 | `src/mini_harness/config/load.py:87-120` | `load_config` 读 TOML、校验顶层键/类型 | 复用；catalog 需要「路径 + 原始字节哈希 + 解析结果」 |
 | `src/mini_harness/config/assembly.py:84-197` | `_presets` 校验并编译 `[subagent.presets]` | 抽出**同一个**「Team preset 表 → 编译表」入口，启动与重载共用一个校验器 |
 | `src/mini_harness/config/assembly.py:229-270` | `[team]` 只接受 `enabled` / `budget` | 接受 `presets` 表；未知子键仍是 `CONFIG_UNKNOWN_KEY` |
-| `src/mini_harness/tools/subagent.py:172-260` | `_prepare` 先深度/额度，再按 id 取冻结表 | 在深度/额度之后、取 preset 之前调用一次 `catalog.snapshot(...)`；其余顺序不变 |
+| `src/mini_harness/tools/subagent.py:172-260` | `_prepare` 先深度/额度，再按 id 取冻结表 | 在深度/额度之后、取 preset 之前调用一次 `catalog.snapshot()`；其余顺序不变 |
 | `src/mini_harness/tools/subagent.py:127-170` | `_child_settings` 复制父设置并填 preset 相关字段 | 字段来自快照；`model` 若存在则只替换 `endpoint.model`（D4 的语义，本 change 不新增） |
 | `src/mini_harness/components.py:45-60` | `config_hash` + `ComponentInfo` | 子会话的 subagent 组件信息按快照 revision 固定 |
 | `src/mini_harness/loop/turn_loop.py:1204` | `session/start` 写 `env.components.payload()` | **不改**；子组件若已按快照固定，这里自然正确 |
@@ -113,7 +124,7 @@ class TeamPresetCatalog:
 ### 4.1 触发
 
 **推荐 T1：派生门懒检查。** 每次 `_prepare` 在深度/额度判定之后、preset 解析之前调用
-`catalog.snapshot(...)`：
+`catalog.snapshot()`：
 
 1. `stat` 配置路径（`mtime_ns`、`size`、`inode` 任一变化才继续；同版本直接返回当前表）。
 2. 读原始字节，算内容哈希；与「上次已处理的字节哈希」相同 → 直接返回当前表（不重复读/不重复记）。
