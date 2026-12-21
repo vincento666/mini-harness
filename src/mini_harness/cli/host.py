@@ -1074,7 +1074,12 @@ class HostServer:
             if snapshot:
                 records = read_events(handle.log.path)
                 if isinstance(records, LogReadFailure):
-                    return _error(500, "INTERNAL", records.detail)
+                    # 与裸 `/events` 同一收口语义：先建 SSE 再发终止帧，不把读失败伪装成 500。
+                    await response.prepare(request)
+                    await _write_frame(
+                        response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                    )
+                    return response
                 last_seq = records[-1].seq if records else -1
                 context = fold(records)
                 await response.prepare(request)
@@ -1223,7 +1228,12 @@ class HostServer:
             if snapshot:
                 records = read_events(child.log.path)
                 if isinstance(records, LogReadFailure):
-                    return _error(500, "INTERNAL", records.detail)
+                    # 子会话与根会话同口径：坏日志是 SSE 终止帧，不是 500。
+                    await response.prepare(request)
+                    await _write_frame(
+                        response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                    )
+                    return response
                 last_seq = records[-1].seq if records else -1
                 context = fold(records)
                 await response.prepare(request)

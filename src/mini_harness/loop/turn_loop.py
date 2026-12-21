@@ -2064,8 +2064,10 @@ async def run_session_env(
     turn = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
     while True:
         if turn.stop_reason not in STOP_REASONS:
-            # 内核坏了：不再开轮，也不写 session/end。
-            return _run_outcome(log, turn)
+            # 内核坏了：不再开轮。日志层还能写就补一条 `session/end`，让收尾（含失败）
+            # 仍是尾部闭合的 ended 条目；写不进去时读面才靠登记侧兜底。
+            ended = end_session(env=env, stop_reason=turn.stop_reason, steps=steps + turn.steps)
+            return _run_outcome(log, turn if ended is None else ended)
         turns += 1
         steps += turn.steps
 

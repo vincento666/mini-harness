@@ -561,7 +561,13 @@ def drop_child(state: HostState, session_id: str) -> None:
     state.inboxes.pop(session_id, None)
 
 
-def register_child_session(state: HostState, env: SessionEnv, *, title: str | None = None) -> None:
+def register_child_session(
+    state: HostState,
+    env: SessionEnv,
+    *,
+    title: str | None = None,
+    entry: ChildEntry | None = None,
+) -> None:
     """子会话收尾时登记进列表（M12 design D7）：它已经结束，只读，单独一条日志。
 
     `title` 是派发时刻由 spawn 入参定下的标题（C-03）：给了就用它，MUST NOT 从日志
@@ -569,10 +575,28 @@ def register_child_session(state: HostState, env: SessionEnv, *, title: str | No
     抛异常被吞）才回落到日志派生。
 
     父 SSE 流不转发子流：这里只登记列表条目，不订阅事件、也不进父会话的队列。
-    读不出日志就登记不了——那也不该把父轮拖垮（调用方吞掉异常）。
+    日志读不出或为空时仍要登记：收尾（含失败）之后 SHALL 能按 `ended` 查到它，
+    标题、创建时间、轮数与父子字段用派发时的活条目兜底，`last_seq` 取日志的内存游标。
     """
     records = read_events(env.log.path)
     if isinstance(records, LogReadFailure) or not records:
+        fallback_title = title if title is not None else (None if entry is None else entry.title)
+        state.index[env.log.session_id] = _session_entry(
+            session_id=env.log.session_id,
+            title=derive_title(fallback_title, session_id=env.log.session_id),
+            status=SESSION_ENDED,
+            workspace=(str(env.settings.workspace.resolve()) if entry is None else entry.workspace),
+            created_at=(datetime.now(UTC).isoformat() if entry is None else entry.created_at),
+            last_seq=env.log.last_seq,
+            turns=0 if entry is None else entry.turns,
+            parent_session_id=(
+                env.settings.parent_session_id if entry is None else entry.parent_session_id
+            ),
+            depth=env.settings.depth if entry is None else entry.depth,
+            parent_tool_call_id=(
+                env.settings.parent_tool_call_id if entry is None else entry.parent_tool_call_id
+            ),
+        )
         return
     # 正常路径不重算标题：只有拿不到活条目时才走日志派生。
     resolved = (
@@ -606,7 +630,7 @@ def child_finished(state: HostState, env: SessionEnv) -> None:
     if entry is not None and entry.name is not None and entry.roster_root is not None:
         notify_lead(state, env, name=entry.name, roster_root=entry.roster_root)
     drop_child(state, env.log.session_id)
-    register_child_session(state, env, title=None if entry is None else entry.title)
+    register_child_session(state, env, title=None if entry is None else entry.title, entry=entry)
 
 
 #: 完成通知里正文的上限：Lead 需要「收尾了、做成了什么」，不需要队友的整段过程。

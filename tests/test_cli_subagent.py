@@ -24,6 +24,7 @@ from test_cli_host import (
     _start_host,
     _stop,
     _wait_for_health,
+    _wait_for_log,
     _wait_until_idle,
 )
 from test_cli_host_history import _all_frames
@@ -336,6 +337,58 @@ def test_a_child_stream_boundaries(tmp_path: Path) -> None:
             broken = json.loads(frames[-1]["data"])
             assert broken["reason"] == "error"
             assert broken["code"] == "LOG_UNREADABLE"
+            # `?snapshot=1` 是同一状态：坏日志不该变成 500，仍以 SSE 终止帧收口（1.2-I1）。
+            with client.stream(
+                "GET", f"/sessions/{child_id}/events?snapshot=1", headers=_headers()
+            ) as stream:
+                assert stream.status_code == 200
+                snapshot_frames = _frames_until(stream.iter_lines(), "stream/end")
+            assert [frame["event"] for frame in snapshot_frames] == ["stream/end"]
+            assert json.loads(snapshot_frames[-1]["data"]) == broken
+    finally:
+        _stop(process)
+
+
+def test_a_failed_child_with_a_broken_log_is_still_queryable_as_ended(tmp_path: Path) -> None:
+    """子日志坏掉导致失败收尾后，仍按 `ended` 可查，history 以 LOG_UNREADABLE 收口（1.2-I2）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _slow_child_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=20.0
+        ) as client:
+            root = _create_session(client, workspace, fixture, approval="auto")
+            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+            child = _wait_for_child(client, root)
+            child_id = str(child["session_id"])
+            child_log = session_dir / f"{child_id}.jsonl"
+            # 等子会话已经开始跑慢命令，再塞坏行：它下一次读日志就会内核失败。
+            _wait_for_log(child_log, "sleep 5")
+            with child_log.open("a", encoding="utf-8") as handle:
+                handle.write("{ this line is not json\n")
+
+            ended = _wait_for_child(client, root, status="ended", timeout=30.0)
+            assert ended["session_id"] == child_id
+            assert ended["title"] == "慢任务"
+            detail = client.get(f"/sessions/{child_id}", headers=_headers())
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["status"] == "ended"
+            with client.stream(
+                "GET", f"/sessions/{child_id}/history/events?from=0", headers=_headers()
+            ) as replay:
+                assert replay.status_code == 200
+                replayed = _frames_until(replay.iter_lines(), "stream/end")
+            assert json.loads(replayed[-1]["data"]) == {
+                "reason": "error",
+                "code": "LOG_UNREADABLE",
+            }
     finally:
         _stop(process)
 
@@ -874,8 +927,8 @@ def test_a_restarted_list_keeps_the_parent_tool_call_id(tmp_path: Path) -> None:
         _stop(process)
 
 
-def test_a_child_whose_log_becomes_unreadable_leaves_no_running_entry(tmp_path: Path) -> None:
-    """收尾登记读不出日志时活条目也必须已被摘掉：`running` 不得残留。"""
+def test_a_child_whose_log_becomes_unreadable_leaves_an_ended_entry(tmp_path: Path) -> None:
+    """读不出日志时活条目必须摘掉并按 `ended` 登记：不得 `running` 残留或消失（1.2-I2）。"""
     session_dir = tmp_path / "sessions"
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -893,13 +946,15 @@ def test_a_child_whose_log_becomes_unreadable_leaves_no_running_entry(tmp_path: 
             client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
             child = _wait_for_child(client, root)
             child_id = str(child["session_id"])
-            # 人为写坏一行：收尾登记会读不出这份日志，活条目仍必须消失。
+            # 人为写坏一行：收尾登记会读不出这份日志，活条目仍必须消失且落成 ended。
             with (session_dir / f"{child_id}.jsonl").open("a", encoding="utf-8") as handle:
                 handle.write("这一行不是 JSON\n")
 
             _wait_until_idle(client, root)
-            listed = _entries(client)
-        assert [item for item in listed if item["session_id"] == child_id] == []
+            listed = [item for item in _entries(client) if item["session_id"] == child_id]
+        assert len(listed) == 1
+        assert listed[0]["status"] == "ended"
+        assert listed[0]["title"] == "慢任务"
     finally:
         _stop(process)
 

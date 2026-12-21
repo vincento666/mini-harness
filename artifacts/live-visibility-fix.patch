@@ -1,0 +1,283 @@
+diff --git a/src/mini_harness/cli/host.py b/src/mini_harness/cli/host.py
+index 629df02..a506ddc 100644
+--- a/src/mini_harness/cli/host.py
++++ b/src/mini_harness/cli/host.py
+@@ -1074,7 +1074,12 @@ class HostServer:
+             if snapshot:
+                 records = read_events(handle.log.path)
+                 if isinstance(records, LogReadFailure):
+-                    return _error(500, "INTERNAL", records.detail)
++                    # 与裸 `/events` 同一收口语义：先建 SSE 再发终止帧，不把读失败伪装成 500。
++                    await response.prepare(request)
++                    await _write_frame(
++                        response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
++                    )
++                    return response
+                 last_seq = records[-1].seq if records else -1
+                 context = fold(records)
+                 await response.prepare(request)
+@@ -1223,7 +1228,12 @@ class HostServer:
+             if snapshot:
+                 records = read_events(child.log.path)
+                 if isinstance(records, LogReadFailure):
+-                    return _error(500, "INTERNAL", records.detail)
++                    # 子会话与根会话同口径：坏日志是 SSE 终止帧，不是 500。
++                    await response.prepare(request)
++                    await _write_frame(
++                        response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
++                    )
++                    return response
+                 last_seq = records[-1].seq if records else -1
+                 context = fold(records)
+                 await response.prepare(request)
+diff --git a/src/mini_harness/loop/turn_loop.py b/src/mini_harness/loop/turn_loop.py
+index 520835d..4bf5155 100644
+--- a/src/mini_harness/loop/turn_loop.py
++++ b/src/mini_harness/loop/turn_loop.py
+@@ -2064,8 +2064,10 @@ async def run_session_env(
+     turn = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
+     while True:
+         if turn.stop_reason not in STOP_REASONS:
+-            # 内核坏了：不再开轮，也不写 session/end。
+-            return _run_outcome(log, turn)
++            # 内核坏了：不再开轮。日志层还能写就补一条 `session/end`，让收尾（含失败）
++            # 仍是尾部闭合的 ended 条目；写不进去时读面才靠登记侧兜底。
++            ended = end_session(env=env, stop_reason=turn.stop_reason, steps=steps + turn.steps)
++            return _run_outcome(log, turn if ended is None else ended)
+         turns += 1
+         steps += turn.steps
+ 
+diff --git a/src/mini_harness/session/host.py b/src/mini_harness/session/host.py
+index 6cad911..6fdde4b 100644
+--- a/src/mini_harness/session/host.py
++++ b/src/mini_harness/session/host.py
+@@ -561,7 +561,13 @@ def drop_child(state: HostState, session_id: str) -> None:
+     state.inboxes.pop(session_id, None)
+ 
+ 
+-def register_child_session(state: HostState, env: SessionEnv, *, title: str | None = None) -> None:
++def register_child_session(
++    state: HostState,
++    env: SessionEnv,
++    *,
++    title: str | None = None,
++    entry: ChildEntry | None = None,
++) -> None:
+     """子会话收尾时登记进列表（M12 design D7）：它已经结束，只读，单独一条日志。
+ 
+     `title` 是派发时刻由 spawn 入参定下的标题（C-03）：给了就用它，MUST NOT 从日志
+@@ -569,10 +575,28 @@ def register_child_session(state: HostState, env: SessionEnv, *, title: str | No
+     抛异常被吞）才回落到日志派生。
+ 
+     父 SSE 流不转发子流：这里只登记列表条目，不订阅事件、也不进父会话的队列。
+-    读不出日志就登记不了——那也不该把父轮拖垮（调用方吞掉异常）。
++    日志读不出或为空时仍要登记：收尾（含失败）之后 SHALL 能按 `ended` 查到它，
++    标题、创建时间、轮数与父子字段用派发时的活条目兜底，`last_seq` 取日志的内存游标。
+     """
+     records = read_events(env.log.path)
+     if isinstance(records, LogReadFailure) or not records:
++        fallback_title = title if title is not None else (None if entry is None else entry.title)
++        state.index[env.log.session_id] = _session_entry(
++            session_id=env.log.session_id,
++            title=derive_title(fallback_title, session_id=env.log.session_id),
++            status=SESSION_ENDED,
++            workspace=(str(env.settings.workspace.resolve()) if entry is None else entry.workspace),
++            created_at=(datetime.now(UTC).isoformat() if entry is None else entry.created_at),
++            last_seq=env.log.last_seq,
++            turns=0 if entry is None else entry.turns,
++            parent_session_id=(
++                env.settings.parent_session_id if entry is None else entry.parent_session_id
++            ),
++            depth=env.settings.depth if entry is None else entry.depth,
++            parent_tool_call_id=(
++                env.settings.parent_tool_call_id if entry is None else entry.parent_tool_call_id
++            ),
++        )
+         return
+     # 正常路径不重算标题：只有拿不到活条目时才走日志派生。
+     resolved = (
+@@ -606,7 +630,7 @@ def child_finished(state: HostState, env: SessionEnv) -> None:
+     if entry is not None and entry.name is not None and entry.roster_root is not None:
+         notify_lead(state, env, name=entry.name, roster_root=entry.roster_root)
+     drop_child(state, env.log.session_id)
+-    register_child_session(state, env, title=None if entry is None else entry.title)
++    register_child_session(state, env, title=None if entry is None else entry.title, entry=entry)
+ 
+ 
+ #: 完成通知里正文的上限：Lead 需要「收尾了、做成了什么」，不需要队友的整段过程。
+diff --git a/tests/test_cli_host.py b/tests/test_cli_host.py
+index 512d84f..a106464 100644
+--- a/tests/test_cli_host.py
++++ b/tests/test_cli_host.py
+@@ -660,6 +660,43 @@ def test_a_broken_log_sends_stream_end_on_reconnect(tmp_path: Path) -> None:
+         _stop(process)
+ 
+ 
++def test_a_broken_log_sends_stream_end_for_snapshot(tmp_path: Path) -> None:
++    """`?snapshot=1` 遇坏日志与裸 `/events` 同口径：SSE 终止帧，不是 500 INTERNAL（1.2-I1）。"""
++    session_dir = tmp_path / "sessions"
++    workspace = tmp_path / "workspace"
++    workspace.mkdir()
++    fixture = _mock_fixture(tmp_path)
++    port = _free_port()
++    process = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir))
++    try:
++        _wait_for_health(port)
++        with httpx.Client(
++            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
++        ) as client:
++            session_id = _create_session(client, workspace, fixture)
++            log = session_dir / f"{session_id}.jsonl"
++            with log.open("a", encoding="utf-8") as handle:
++                handle.write("not-json\n")
++
++            with client.stream(
++                "GET", f"/sessions/{session_id}/events?snapshot=1", headers=_headers()
++            ) as response:
++                assert response.status_code == 200
++                assert response.headers["content-type"].startswith("text/event-stream")
++                frames = []
++                while True:
++                    frame = _next_frame(response.iter_lines())
++                    frames.append(frame)
++                    if frame["event"] == "stream/end":
++                        break
++
++        assert [frame["event"] for frame in frames] == ["stream/end"]
++        assert json.loads(frames[-1]["data"]) == {"reason": "error", "code": "LOG_UNREADABLE"}
++        assert "id" not in frames[-1]
++    finally:
++        _stop(process)
++
++
+ def test_error_frame_preserves_code_and_detail(tmp_path: Path) -> None:
+     session_dir = tmp_path / "sessions"
+     workspace = tmp_path / "workspace"
+diff --git a/tests/test_cli_subagent.py b/tests/test_cli_subagent.py
+index 98d07e2..86fd2ce 100644
+--- a/tests/test_cli_subagent.py
++++ b/tests/test_cli_subagent.py
+@@ -24,6 +24,7 @@ from test_cli_host import (
+     _start_host,
+     _stop,
+     _wait_for_health,
++    _wait_for_log,
+     _wait_until_idle,
+ )
+ from test_cli_host_history import _all_frames
+@@ -336,6 +337,58 @@ def test_a_child_stream_boundaries(tmp_path: Path) -> None:
+             broken = json.loads(frames[-1]["data"])
+             assert broken["reason"] == "error"
+             assert broken["code"] == "LOG_UNREADABLE"
++            # `?snapshot=1` 是同一状态：坏日志不该变成 500，仍以 SSE 终止帧收口（1.2-I1）。
++            with client.stream(
++                "GET", f"/sessions/{child_id}/events?snapshot=1", headers=_headers()
++            ) as stream:
++                assert stream.status_code == 200
++                snapshot_frames = _frames_until(stream.iter_lines(), "stream/end")
++            assert [frame["event"] for frame in snapshot_frames] == ["stream/end"]
++            assert json.loads(snapshot_frames[-1]["data"]) == broken
++    finally:
++        _stop(process)
++
++
++def test_a_failed_child_with_a_broken_log_is_still_queryable_as_ended(tmp_path: Path) -> None:
++    """子日志坏掉导致失败收尾后，仍按 `ended` 可查，history 以 LOG_UNREADABLE 收口（1.2-I2）。"""
++    session_dir = tmp_path / "sessions"
++    workspace = tmp_path / "workspace"
++    workspace.mkdir()
++    fixture = _slow_child_fixture(tmp_path)
++    port = _free_port()
++    process = _start_host(
++        tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir), "--allow-auto-approval"
++    )
++    try:
++        _wait_for_health(port)
++        with httpx.Client(
++            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=20.0
++        ) as client:
++            root = _create_session(client, workspace, fixture, approval="auto")
++            client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
++            child = _wait_for_child(client, root)
++            child_id = str(child["session_id"])
++            child_log = session_dir / f"{child_id}.jsonl"
++            # 等子会话已经开始跑慢命令，再塞坏行：它下一次读日志就会内核失败。
++            _wait_for_log(child_log, "sleep 5")
++            with child_log.open("a", encoding="utf-8") as handle:
++                handle.write("{ this line is not json\n")
++
++            ended = _wait_for_child(client, root, status="ended", timeout=30.0)
++            assert ended["session_id"] == child_id
++            assert ended["title"] == "慢任务"
++            detail = client.get(f"/sessions/{child_id}", headers=_headers())
++            assert detail.status_code == 200, detail.text
++            assert detail.json()["status"] == "ended"
++            with client.stream(
++                "GET", f"/sessions/{child_id}/history/events?from=0", headers=_headers()
++            ) as replay:
++                assert replay.status_code == 200
++                replayed = _frames_until(replay.iter_lines(), "stream/end")
++            assert json.loads(replayed[-1]["data"]) == {
++                "reason": "error",
++                "code": "LOG_UNREADABLE",
++            }
+     finally:
+         _stop(process)
+ 
+@@ -874,8 +927,8 @@ def test_a_restarted_list_keeps_the_parent_tool_call_id(tmp_path: Path) -> None:
+         _stop(process)
+ 
+ 
+-def test_a_child_whose_log_becomes_unreadable_leaves_no_running_entry(tmp_path: Path) -> None:
+-    """收尾登记读不出日志时活条目也必须已被摘掉：`running` 不得残留。"""
++def test_a_child_whose_log_becomes_unreadable_leaves_an_ended_entry(tmp_path: Path) -> None:
++    """读不出日志时活条目必须摘掉并按 `ended` 登记：不得 `running` 残留或消失（1.2-I2）。"""
+     session_dir = tmp_path / "sessions"
+     workspace = tmp_path / "workspace"
+     workspace.mkdir()
+@@ -893,13 +946,15 @@ def test_a_child_whose_log_becomes_unreadable_leaves_no_running_entry(tmp_path:
+             client.post(f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"})
+             child = _wait_for_child(client, root)
+             child_id = str(child["session_id"])
+-            # 人为写坏一行：收尾登记会读不出这份日志，活条目仍必须消失。
++            # 人为写坏一行：收尾登记会读不出这份日志，活条目仍必须消失且落成 ended。
+             with (session_dir / f"{child_id}.jsonl").open("a", encoding="utf-8") as handle:
+                 handle.write("这一行不是 JSON\n")
+ 
+             _wait_until_idle(client, root)
+-            listed = _entries(client)
+-        assert [item for item in listed if item["session_id"] == child_id] == []
++            listed = [item for item in _entries(client) if item["session_id"] == child_id]
++        assert len(listed) == 1
++        assert listed[0]["status"] == "ended"
++        assert listed[0]["title"] == "慢任务"
+     finally:
+         _stop(process)
+ 
+diff --git a/tests/test_turn_loop.py b/tests/test_turn_loop.py
+index dc9088c..3d568b5 100644
+--- a/tests/test_turn_loop.py
++++ b/tests/test_turn_loop.py
+@@ -315,6 +315,22 @@ async def test_an_escaped_exception_is_not_renamed_to_a_cancellation(tmp_path: P
+     assert outcome.failure_code == "INTERNAL_ERROR"
+ 
+ 
++async def test_a_kernel_failure_still_leaves_a_closed_session_log(tmp_path: Path) -> None:
++    """内核失败也要补 `session/end`：日志层还能写就不能让会话停在半条（1.2-I2）。"""
++    log, outcome = await run_session_fixture(
++        tmp_path,
++        "s-kernel-failure-close",
++        FixtureProvider(entries=[turn_entry(tool_call("boom", "c1")), DONE]),
++        registry=_BUGGY_REGISTRY,
++        max_steps=4,
++    )
++
++    records = read_events(log.path)
++    assert outcome.stop_reason == "INTERNAL_ERROR"
++    assert records[-1].type == "session/end"
++    assert records[-1].payload["stop_reason"] == "INTERNAL_ERROR"
++
++
+ async def test_an_escaped_exception_leaves_the_call_unpaired_and_fold_closes_it(
+     tmp_path: Path,
+ ) -> None:

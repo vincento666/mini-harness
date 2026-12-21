@@ -660,6 +660,43 @@ def test_a_broken_log_sends_stream_end_on_reconnect(tmp_path: Path) -> None:
         _stop(process)
 
 
+def test_a_broken_log_sends_stream_end_for_snapshot(tmp_path: Path) -> None:
+    """`?snapshot=1` 遇坏日志与裸 `/events` 同口径：SSE 终止帧，不是 500 INTERNAL（1.2-I1）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _mock_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir))
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            session_id = _create_session(client, workspace, fixture)
+            log = session_dir / f"{session_id}.jsonl"
+            with log.open("a", encoding="utf-8") as handle:
+                handle.write("not-json\n")
+
+            with client.stream(
+                "GET", f"/sessions/{session_id}/events?snapshot=1", headers=_headers()
+            ) as response:
+                assert response.status_code == 200
+                assert response.headers["content-type"].startswith("text/event-stream")
+                frames = []
+                while True:
+                    frame = _next_frame(response.iter_lines())
+                    frames.append(frame)
+                    if frame["event"] == "stream/end":
+                        break
+
+        assert [frame["event"] for frame in frames] == ["stream/end"]
+        assert json.loads(frames[-1]["data"]) == {"reason": "error", "code": "LOG_UNREADABLE"}
+        assert "id" not in frames[-1]
+    finally:
+        _stop(process)
+
+
 def test_error_frame_preserves_code_and_detail(tmp_path: Path) -> None:
     session_dir = tmp_path / "sessions"
     workspace = tmp_path / "workspace"

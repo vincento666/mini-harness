@@ -315,6 +315,22 @@ async def test_an_escaped_exception_is_not_renamed_to_a_cancellation(tmp_path: P
     assert outcome.failure_code == "INTERNAL_ERROR"
 
 
+async def test_a_kernel_failure_still_leaves_a_closed_session_log(tmp_path: Path) -> None:
+    """内核失败也要补 `session/end`：日志层还能写就不能让会话停在半条（1.2-I2）。"""
+    log, outcome = await run_session_fixture(
+        tmp_path,
+        "s-kernel-failure-close",
+        FixtureProvider(entries=[turn_entry(tool_call("boom", "c1")), DONE]),
+        registry=_BUGGY_REGISTRY,
+        max_steps=4,
+    )
+
+    records = read_events(log.path)
+    assert outcome.stop_reason == "INTERNAL_ERROR"
+    assert records[-1].type == "session/end"
+    assert records[-1].payload["stop_reason"] == "INTERNAL_ERROR"
+
+
 async def test_an_escaped_exception_leaves_the_call_unpaired_and_fold_closes_it(
     tmp_path: Path,
 ) -> None:
