@@ -253,10 +253,16 @@ async def test_cancelling_an_idle_root_leaves_its_idle_member_alone(tmp_path: Pa
         assert response.status == 200
         assert await response.json() == {"cancelled": False}
 
-        # 不误杀：状态、水位与字节都不变。
+        # 不误杀要证明**一段时间内**都没动静：成员的轮询间隔只有 MEMBER_POLL_SECONDS（20 ms），
+        # 只核一次会漏掉「取消了、但成员还没来得及反应」的坏实现。
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 0.5
+        while loop.time() < deadline:
+            assert entry.log.last_seq == before_seq
+            assert "session/end" not in _types(entry.log)
+            await asyncio.sleep(0.02)
         assert member_id in state.children
         assert derive_member_status(entry) == "idle"
-        assert entry.log.last_seq == before_seq
         assert Path(entry.log.path).read_bytes() == before_bytes
     finally:
         await stop_members(state, root_session_id=root_id)
