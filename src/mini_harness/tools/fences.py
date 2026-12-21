@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     # 只给类型检查看：运行时导入会绕成 fences → loop → tools.dispatch → fences 的环。
     from mini_harness.loop.settings import ApprovalMode, SandboxLevel, SessionSettings
     from mini_harness.loop.turn_loop import SessionEnv
+    from mini_harness.session.delegation import WriteLeaseTable
 
 FenceCode = Literal[
     "OUTSIDE_WORKSPACE",
@@ -92,6 +93,8 @@ class DispatchContext:
     human_driven: bool = True
     # 会话入口：子会话没有目标权威。取值与 `SessionEntry` 一致。
     entry: str = "chat"
+    # 写作用域租约（BL-01）：有会话才有表；没有会话的派发不取租。
+    leases: WriteLeaseTable | None = None
 
     @classmethod
     def from_settings(
@@ -122,6 +125,7 @@ class DispatchContext:
             todos=todos,
             human_driven=human_driven,
             entry=entry,
+            leases=None if session is None else session.delegation.leases,
         )
 
 

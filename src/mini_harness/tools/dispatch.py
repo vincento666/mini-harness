@@ -17,6 +17,7 @@ from mini_harness.tools.fences import (
     DispatchContext,
     FenceCode,
     judge_fence,
+    path_key,
 )
 from mini_harness.tools.registry import ToolCatalog, ToolResult
 
@@ -187,6 +188,35 @@ async def dispatch_tool_call(
                 )
             )
 
+    # 写作用域租约（BL-01）：围栏与 approval 都通过之后、执行之前取租；没有会话即不取租。
+    leases = context.leases
+    raw_target = args.target_path()
+    lease_path: str | None = None
+    lease_owner: str | None = None
+    if mutates and raw_target is not None and leases is not None and context.session is not None:
+        lease_path = path_key(context.workspace, raw_target)
+        lease_owner = context.session.log.session_id
+        conflict = await leases.acquire(
+            path=lease_path,
+            owner=lease_owner,
+            parent=context.session.settings.parent_session_id,
+            tool=definition.name,
+        )
+        if conflict is not None:
+            # 复用结果词但不套用围栏的终止语义：`fence_code` 保持 `None`（ADR-0068）。
+            return finished(
+                DispatchOutcome(
+                    ToolResult(
+                        outcome="DENIED_BY_FENCE",
+                        content=(
+                            f"文件 {raw_target} 正被会话 {conflict.holder[:8]} 的 "
+                            f"{conflict.tool} 写入，等待 {conflict.waited:g} 秒后仍未释放；"
+                            "稍后重试或换别的文件。"
+                        ),
+                    )
+                )
+            )
+
     stages("execute")
     try:
         # 每次调用都带上自己的身份：子会话的 `session/start` 靠它与父结果对上（M12）。
@@ -229,6 +259,10 @@ async def dispatch_tool_call(
                 fence_code="SANDBOX_UNAVAILABLE",
             )
         )
+    finally:
+        # 持有期就是这一次调用：正常返回、结果词失败、异常与取消都在这里释放。
+        if lease_path is not None and lease_owner is not None and leases is not None:
+            leases.release(path=lease_path, owner=lease_owner)
 
     if result.outcome != "OK":
         return finished(DispatchOutcome(result, approval=approval))

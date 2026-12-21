@@ -1,0 +1,421 @@
+"""seam ②：写作用域租约——同路径互斥、调用结束释放、冲突是结果词而不是围栏。
+
+判据只钉 `tool/result.outcome`、文件最终内容、`error/fence` 有无、`stop_reason` 与执行区间，
+不钉 `WriteLeaseTable` 的私有返回值。等待上限按 design §3.4 用 `monkeypatch` 钉小值。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from mini_harness.events import read_events
+from mini_harness.loop import ENTRY_RUN, SessionEnv, run_session_env
+from mini_harness.provider import FixtureProvider
+from mini_harness.provider.contract import ToolCall
+from mini_harness.session import delegation as delegation_module
+from mini_harness.session.delegation import DelegationState, WriteLeaseTable
+from mini_harness.tools import ToolRegistry
+from mini_harness.tools.dispatch import DispatchOutcome, dispatch_tool_call
+from mini_harness.tools.fences import UNAVAILABLE_APPROVAL_GATE, PriorRead, path_key
+from mini_harness.tools.file_tools import file_tool_definitions
+from mini_harness.tools.registry import ToolDefinition
+from tool_harness import (
+    DONE,
+    build_session_env,
+    dispatch_context,
+    timed_registry,
+    tool_call_entry,
+)
+
+CONTENT = "内容\n"
+
+
+def _env(
+    tmp_path: Path, session_id: str, table: WriteLeaseTable, *, parent: str | None = None
+) -> SessionEnv:
+    """一个会话的冻结环境：账本换成共享的那张表，父子字段按委派口径填。"""
+    _, env = build_session_env(tmp_path, session_id, FixtureProvider(entries=[]))
+    return replace(
+        env,
+        settings=replace(env.settings, parent_session_id=parent),
+        delegation=DelegationState(leases=table),
+    )
+
+
+async def _dispatch(
+    env: SessionEnv,
+    call: ToolCall,
+    *,
+    registry: ToolRegistry | None = None,
+    reads: dict[str, PriorRead] | None = None,
+) -> DispatchOutcome:
+    context = dispatch_context(env.settings.workspace, session=env)
+    if reads is not None:
+        context = replace(context, reads=reads)
+    return await dispatch_tool_call(
+        call,
+        ToolRegistry(file_tool_definitions()) if registry is None else registry,
+        context,
+        UNAVAILABLE_APPROVAL_GATE,
+    )
+
+
+def _prior_reads(workspace: Path, *paths: str) -> dict[str, PriorRead]:
+    """写前必读的既有事实：覆盖已存在的文件之前要先读过它。"""
+    return {
+        path_key(workspace, path): PriorRead(raw_path=path, offset=1, limit=None, content="")
+        for path in paths
+    }
+
+
+async def _write(
+    env: SessionEnv,
+    file_path: str,
+    content: str = CONTENT,
+    *,
+    registry: ToolRegistry | None = None,
+    call_id: str = "c1",
+    reads: dict[str, PriorRead] | None = None,
+) -> DispatchOutcome:
+    call = ToolCall(
+        id=call_id, name="write", arguments={"file_path": file_path, "content": content}
+    )
+    return await _dispatch(env, call, registry=registry, reads=reads)
+
+
+async def test_two_members_writing_one_file_yield_one_ok_and_one_denial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.1：共享一张表的两个会话同一时刻写同一路径——恰一次 OK，文件是成功那次的内容。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-first", table)
+    second = _env(tmp_path, "s-second", table)
+    registry = timed_registry([], {"a.md": 0.2})
+
+    first_task = asyncio.create_task(_write(first, "a.md", "第一个\n", registry=registry))
+    await asyncio.sleep(0.02)
+    second_outcome = await _write(second, "a.md", "第二个\n", registry=registry)
+    first_outcome = await first_task
+
+    assert {first_outcome.result.outcome, second_outcome.result.outcome} == {
+        "OK",
+        "DENIED_BY_FENCE",
+    }
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "第一个\n"
+    assert second_outcome.fence_code is None
+
+
+async def test_the_same_session_writes_the_same_file_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.2：释放写在 finally 里——同一会话顺序两次写同一文件都 OK。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    env = _env(tmp_path, "s-one", WriteLeaseTable())
+
+    first = await _write(env, "a.md", "第一版\n")
+    second = await _write(
+        env, "a.md", "第二版\n", call_id="c2", reads=_prior_reads(tmp_path, "a.md")
+    )
+
+    assert (first.result.outcome, second.result.outcome) == ("OK", "OK")
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "第二版\n"
+
+
+async def test_an_execution_error_still_releases_the_lease(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.2：执行段抛 `OSError` 后，另一会话立刻写同路径不被残留租约挡住。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-broken", table)
+    second = _env(tmp_path, "s-next", table)
+
+    broken = await _write(first, "a.md", registry=_raising_registry())
+    after = await _write(second, "a.md", call_id="c2")
+
+    assert broken.result.outcome == "TOOL_IO_FAILED"
+    assert after.result.outcome == "OK"
+
+
+async def test_a_cancelled_write_still_releases_the_lease(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.2：取消一次在飞的写之后，同路径可被另一会话写。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-cancelled", table)
+    second = _env(tmp_path, "s-after", table)
+    registry = timed_registry([], {"a.md": 0.3})
+
+    task = asyncio.create_task(_write(first, "a.md", registry=registry))
+    await asyncio.sleep(0.02)
+    task.cancel()
+    cancelled = await task
+    after = await _write(second, "b.md", call_id="c2")
+
+    assert cancelled.result.outcome == "TOOL_CANCELLED"
+    assert after.result.outcome == "OK"
+
+
+async def test_two_spellings_of_one_file_share_one_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.3：`a.md` 与 `./sub/../a.md` 是同一把锁（键走 realpath）。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    (tmp_path / "sub").mkdir()
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-first", table)
+    second = _env(tmp_path, "s-second", table)
+    registry = timed_registry([], {"a.md": 0.2, "./sub/../a.md": 0.2})
+
+    task = asyncio.create_task(_write(first, "a.md", "原名\n", registry=registry))
+    await asyncio.sleep(0.02)
+    other = await _write(second, "./sub/../a.md", "别名\n", registry=registry)
+    one = await task
+
+    assert one.result.outcome == "OK"
+    assert other.result.outcome == "DENIED_BY_FENCE"
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "原名\n"
+
+
+async def test_different_files_do_not_block_each_other(tmp_path: Path) -> None:
+    """1.3：`a.md` 与 `b.md` 并发都 OK，且两次执行区间重叠。"""
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-first", table)
+    second = _env(tmp_path, "s-second", table)
+    observed: list[tuple[str, float, float]] = []
+    registry = timed_registry(observed)
+
+    one, other = await asyncio.gather(
+        _write(first, "a.md", "甲\n", registry=registry),
+        _write(second, "b.md", "乙\n", registry=registry, call_id="c2"),
+    )
+
+    assert (one.result.outcome, other.result.outcome) == ("OK", "OK")
+    intervals = {key: (start, end) for key, start, end in observed}
+    assert max(intervals["a.md"][0], intervals["b.md"][0]) < min(
+        intervals["a.md"][1], intervals["b.md"][1]
+    )
+
+
+async def test_a_read_does_not_wait_for_a_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.3：同路径一读一写时，`read` 不等待、不失败。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    (tmp_path / "a.md").write_text("已有内容\n", encoding="utf-8")
+    table = WriteLeaseTable()
+    writer = _env(tmp_path, "s-writer", table)
+    reader = _env(tmp_path, "s-reader", table)
+    registry = timed_registry([], {"a.md": 0.3})
+
+    task = asyncio.create_task(
+        _write(writer, "a.md", registry=registry, reads=_prior_reads(tmp_path, "a.md"))
+    )
+    await asyncio.sleep(0.02)
+    started = time.monotonic()
+    read = await _dispatch(reader, ToolCall(id="c2", name="read", arguments={"file_path": "a.md"}))
+    elapsed = time.monotonic() - started
+    await task
+
+    assert read.result.outcome == "OK"
+    assert elapsed < 0.3, "read 必须与在飞的写重叠，而不是等它释放"
+
+
+async def test_a_conflict_is_a_result_word_and_the_turn_continues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.4：超时是 `DENIED_BY_FENCE` 结果词——不写 `error/fence`、不终止回合、后续调用照发。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    env = _env(tmp_path, "s-run", table)
+    held = await table.acquire(
+        path=path_key(tmp_path, "a.md"), owner="s-holder-xyz", parent=None, tool="write"
+    )
+    assert held is None
+    env = replace(
+        env,
+        provider=FixtureProvider(
+            entries=[
+                tool_call_entry("write", "c1", file_path="a.md", content="冲突\n"),
+                tool_call_entry("read", "c2", file_path="missing.md"),
+                DONE,
+            ]
+        ),
+    )
+
+    outcome = await run_session_env(prompt="任务", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+
+    records = read_events(env.log.path)
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert [record for record in records if record.type == "error/fence"] == []
+    results = {
+        str(record.payload["tool_call_id"]): record.payload
+        for record in records
+        if record.type == "tool/result"
+    }
+    assert results["c1"]["outcome"] == "DENIED_BY_FENCE"
+    assert "s-holder" in str(results["c1"]["content"])
+    assert "c2" in results, "冲突之后同一步的调用照常派发"
+    assert not (tmp_path / "a.md").exists()
+
+
+async def test_a_waiting_write_runs_after_the_holder_releases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """3.3：等待期间持有者释放 → 直接获准执行，不先产出一个被拒结果。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 1.0)
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-first", table)
+    second = _env(tmp_path, "s-second", table)
+    registry = timed_registry([], {"a.md": 0.2})
+
+    first_task = asyncio.create_task(_write(first, "a.md", "先\n", registry=registry))
+    await asyncio.sleep(0.02)
+    second_outcome = await _write(
+        second, "a.md", "后\n", registry=registry, reads=_prior_reads(tmp_path, "a.md")
+    )
+    first_outcome = await first_task
+
+    assert (first_outcome.result.outcome, second_outcome.result.outcome) == ("OK", "OK")
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "后\n"
+
+
+async def test_an_ancestor_preempts_a_descendant_without_waiting(tmp_path: Path) -> None:
+    """1.5：父抢占子——父 OK 且不等待，子的那次写照常跑完。"""
+    table = WriteLeaseTable()
+    child = _env(tmp_path, "s-child", table, parent="s-parent")
+    parent = _env(tmp_path, "s-parent", table)
+    child_task = asyncio.create_task(
+        _write(
+            child,
+            "a.md",
+            "子的内容\n",
+            registry=timed_registry([], {"a.md": 0.3}),
+            reads=_prior_reads(tmp_path, "a.md"),
+        )
+    )
+    await asyncio.sleep(0.02)
+
+    started = time.monotonic()
+    parent_outcome = await _write(
+        parent,
+        "a.md",
+        "父的内容\n",
+        registry=timed_registry([], {"a.md": 0.0}),
+        reads=_prior_reads(tmp_path, "a.md"),
+    )
+    elapsed = time.monotonic() - started
+    child_outcome = await child_task
+
+    assert parent_outcome.result.outcome == "OK"
+    assert elapsed < 0.2, "祖先抢占不该等后代释放"
+    assert child_outcome.result.outcome == "OK"
+
+
+async def test_a_descendant_does_not_preempt_an_ancestor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.5：子不抢占父——子被拒或等到释放，父恒 OK。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    child = _env(tmp_path, "s-child", table, parent="s-parent")
+    parent = _env(tmp_path, "s-parent", table)
+    registry = timed_registry([], {"a.md": 0.3})
+
+    parent_task = asyncio.create_task(_write(parent, "a.md", "父\n", registry=registry))
+    await asyncio.sleep(0.02)
+    child_outcome = await _write(child, "a.md", "子\n", registry=registry)
+    parent_outcome = await parent_task
+
+    assert parent_outcome.result.outcome == "OK"
+    assert child_outcome.result.outcome == "DENIED_BY_FENCE"
+
+
+async def test_siblings_only_wait_for_each_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.5：同一父下的两个子会话没有抢占，只有等待。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-builder", table, parent="s-parent")
+    second = _env(tmp_path, "s-reviewer", table, parent="s-parent")
+    registry = timed_registry([], {"a.md": 0.2})
+
+    task = asyncio.create_task(_write(first, "a.md", "甲\n", registry=registry))
+    await asyncio.sleep(0.02)
+    other = await _write(second, "a.md", "乙\n", registry=registry)
+    one = await task
+
+    assert (one.result.outcome, other.result.outcome) == ("OK", "DENIED_BY_FENCE")
+
+
+async def test_releasing_someone_elses_lease_does_not_release_it(tmp_path: Path) -> None:
+    """3.5：释放只作用于自己那条——误放别人的租约必须无效。"""
+    table = WriteLeaseTable()
+    held = await table.acquire(
+        path=path_key(tmp_path, "a.md"), owner="s-holder", parent=None, tool="write"
+    )
+    table.release(path=path_key(tmp_path, "a.md"), owner="s-other")
+    conflict = await table.acquire(
+        path=path_key(tmp_path, "a.md"), owner="s-other", parent=None, tool="write"
+    )
+
+    assert held is None
+    assert conflict is not None
+    assert conflict.holder == "s-holder"
+
+
+async def test_an_expired_lease_can_be_taken_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """3.5：`LEASE_HOLD_SECONDS` 到期即视为不存在，下一个请求者接管；同会话重入刷新。"""
+    monkeypatch.setattr(delegation_module, "LEASE_HOLD_SECONDS", 0.01)
+    key = path_key(tmp_path, "a.md")
+    table = WriteLeaseTable()
+
+    held = await table.acquire(path=key, owner="s-dead", parent=None, tool="write")
+    await asyncio.sleep(0.02)
+    taken = await table.acquire(path=key, owner="s-live", parent=None, tool="write")
+    renewed = await table.acquire(path=key, owner="s-live", parent=None, tool="write")
+
+    assert held is None
+    assert taken is None
+    assert renewed is None
+
+
+async def test_a_zero_wait_limit_conflicts_without_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """等待上限为 0 时直接冲突，不进入 `wait_for`（有界等待的边界）。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.0)
+    key = path_key(tmp_path, "a.md")
+    table = WriteLeaseTable()
+    await table.acquire(path=key, owner="s-holder", parent=None, tool="write")
+
+    conflict = await table.acquire(path=key, owner="s-other", parent=None, tool="write")
+
+    assert conflict is not None
+    assert conflict.holder == "s-holder"
+    assert conflict.waited == 0.0
+
+
+def _raising_registry() -> ToolRegistry:
+    """只有 `write` 会在执行段抛 `OSError`；其余工具原样。"""
+
+    def wrap(definition: ToolDefinition) -> ToolDefinition:
+        if definition.name != "write":
+            return definition
+
+        async def run(args: object, context: object) -> object:
+            raise OSError("磁盘不可写")
+
+        return replace(definition, run=run)
+
+    return ToolRegistry([wrap(definition) for definition in file_tool_definitions()])
