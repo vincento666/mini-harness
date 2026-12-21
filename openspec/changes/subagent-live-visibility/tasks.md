@@ -1,6 +1,6 @@
 # subagent-live-visibility：tasks
 
-> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-21，归档 sync 后）**：1–3 已实施且 mock 判据绿（壳侧 vitest 有 1 条环境失败）；4.3 / 4.4 / 4.5 / 4.6 完成；4.1 真实端点 **BLOCKED**、4.2 UAT 观察表已填满但有「场次缺口」子项——**本 change 尚不具备归档条件**，本轮只做 4.6 的主规格 sync。
+> 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-21，4.1 补跑后）**：1–3 已实施且 mock 判据绿（壳侧 vitest 有 1 条环境失败）；4.1 真实端点 **PASS**；4.3 / 4.4 / 4.5 / 4.6 完成；4.2 UAT 观察表已填满但仍有「场次缺口」子项——**本 change 尚不具备归档条件**（4.2 的 `turns` 跨轮增长子项未验证）。
 >
 > **前置**：1.1 `subagent-live-registration` 必须先归档（本 delta 里「运行中子会话的活登记」是对 1.1 那条 ADDED 要求的 MODIFY，主规格里还没有它时 `openspec validate` 会报「要求不存在」）。归档顺序在 tasks 4.6 里点名。
 
@@ -26,10 +26,10 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 真实端点验收（记录 `docs/verification/subagent-live-visibility-real-endpoint.md`）：接真实端点跑一次「父派子、运行中打开子会话看它写、收尾收敛」；mock 全绿不算完成（本机缺 key 时标 BLOCKED，等用户给）
-  - 2026-12-21：**仍 BLOCKED**——本沙箱无 provider 密钥，`-real-endpoint.md` 未生成；不勾、不推定为通过。
+- [x] 4.1 真实端点验收（记录 `docs/verification/subagent-live-visibility-real-endpoint.md`）：接真实端点跑一次「父派子、运行中打开子会话看它写、收尾收敛」；mock 全绿不算完成（本机缺 key 时标 BLOCKED，等用户给）
+  - 2026-12-21：**PASS**——OpenRouter `qwen/qwen4-35b-a3b`，父 `f365ff0d…` 派子 `104ceb65…`，七条判据 C1–C7 全过（`/events?snapshot=1` 200、snapshot `running/last_seq=6`、后续帧 `7…15` 无缺口、`stream/end{session_ended}` 后 404、history 16/16、`turns=1` 与 `turn/start=1` 一致、查询前后字节不变）。未验证项（`LOG_UNREADABLE`、运行中 `/history` 与 `/projections` 404、`turns` 跨轮增长、裸 `/events`、壳侧 UAT）已在文档 §4 明列，不推定。
 - [ ] 4.2 UAT 验收（记录 `docs/verification/subagent-live-visibility-uat.md`，独立代理跑与独立判决，非实现者；场次骨架已随 propose 落盘）
-  - 2026-12-21：观察表**已填满**（U1 / U5 独立代理判决 PASS；U2 / U3 / U4 / U6 按同一轮证据 `u1-u5.json` 读数回填，判决栏注明「非该场单独委派判决」）。**仍不整条勾选**：U3 的「`turns` 单调增长」子项**未验证（场次缺口）**，且 4.1 真实端点仍 BLOCKED。
+  - 2026-12-21：观察表**已填满**（U1 / U5 独立代理判决 PASS；U2 / U3 / U4 / U6 按同一轮证据 `u1-u5.json` 读数回填，判决栏注明「非该场单独委派判决」）。**仍不整条勾选**：U3 的「`turns` 单调增长」子项**未验证（场次缺口）**；4.1 真实端点已于 2026-12-21 改判 **PASS**，不构成阻塞。
 - [x] 4.3 变异测试一轮（`docs/verification/subagent-live-visibility-mutation.md`）：M1–M7 逐个改坏，6 个被杀、1 个 dud（与 M3 同轴），还原后复跑基线
 - [x] 4.4 Learning Gate：两条判断折进既有条目（L-187 收口类判据、L-189 同一派生量同一算法），收件箱 15/15、全文 260/260，`scripts/check-lessons.py` EXIT=0
 - [x] 4.5 DSH 对齐复核（`docs/verification/subagent-live-visibility-dsh-review.md`）：catalog/descriptor 形状、activity 是观察值、收尾后语义、`turns` 现算、壳嵌套与打开五面逐条对一手源码；结论 `aligned ×1 + simplified ×4 + deferred ×1`
