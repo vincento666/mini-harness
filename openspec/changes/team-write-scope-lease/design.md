@@ -51,13 +51,14 @@ class WriteLease:
 |---|---|
 | 无租约，或已有租约 `expires_at <= now`（过期兜底） | **获准**：写入新租约 |
 | 持有者 `owner` 与请求者相同 | **获准**（重入，刷新 `expires_at`，不计数） |
-| 持有者的 `parent == 请求者 owner`（请求者是持有者的祖先） | **抢占获准**：作废原租约（`released.set()`），写入请求者的租约，返回 `preempted=<原持有者>` |
-| 其余（兄弟、后代请求祖先、不同树） | **有界等待**：`await wait_for(lease.released.wait(), remaining)` 后重判；到 `LEASE_WAIT_SECONDS` 仍不可用 → **拒绝**，`holder=<持有者>` |
+| 持有者的 `parent == 请求者 owner`（请求者是持有者的祖先） | **抢占获准**：作废原租约（`released.set()`），写入请求者的租约。与普通获准一样返回 `None`——抢占不单独返回值，也不产生文案 |
+| 其余（兄弟、后代请求祖先、不同树） | **有界等待**：按 `_LEASE_POLL_SECONDS`（0.05 s）分片轮询，每片重判「是否已释放 / 是否已过期」；过期立即接管、不睡满上限。到 `LEASE_WAIT_SECONDS` 仍不可用 → **拒绝**，`holder=<持有者>` |
 
 - **抢占的可观察后果是「父不必等」**，不是「子被永久拉黑」：持有期只有一次调用，所以子被抢占后，它下一次对同一路径的写会在父释放后正常获准。判据因此钉「父的写耗时远小于 `LEASE_WAIT_SECONDS` 且结果为 `OK`」，不要写成「子的后续写必被拒」——那是误读。
 - 后代请求祖先持有的路径：只等待、不抢占（祖先的轮次是子成员的发起者，且它的结果必须返回；让子把它顶掉会让父的写静默失败）。
 - 深度上限是 `MAX_DEPTH = 1`（`session/delegation.py:14`），祖先链最多一跳，所以只记 `parent` 一个字段；若将来放宽深度，规则按 `parent` 逐级上溯、记录改为 `ancestors: tuple[str, ...]`（本次不实现）。
 - 重入不计数：同一会话在一次调用内只会进一次，计数没有第二个观察者。
+- **排队者不会睡满上限**：等待不是一次性 `wait_for(..., remaining)`，而是按 0.05 s 分片轮询；每一片结束都回到循环顶部重判，因此租约在等待期间过期会被立即接管（spec「过期兜底可被接管」），而不是等到 `LEASE_WAIT_SECONDS` 才被拒。0.05 s 是内部常量，不开放配置。
 
 ### 3.4 默认值与常量
 
@@ -78,7 +79,7 @@ class WriteLease:
 
 - 拒绝时产出 `ToolResult(outcome="DENIED_BY_FENCE", content=...)`，`fence_code` 保持 `None`。`loop/turn_loop.py:564` 与 `:592` 只在 `fence_code is not None` 时写 `error/fence` 并 `stop`，因此：**没有 `error/fence`、不终止回合、退出码不变（不是 3）**。
 - 文案（模型看得到）：`文件 {相对路径} 正被会话 {owner 前 8 位} 写入，等待 {n} 秒后仍未释放；稍后重试或换别的文件。`（抢占不产生文案——抢占是获准。）
-- 词表：`ToolOutcome`（`tools/registry.py:39`）与 `FenceCode`（`tools/fences.py:22`）都**零新增**。语义分叉（同一个词两种收尾）写进 `docs/adr/0068-write-scope-lease-in-process.md` 与 fences 的 MODIFIED delta。
+- 词表：`ToolOutcome`（`tools/registry.py:39`）与 `FenceCode`（`tools/fences.py:22`）都**零新增**。语义分叉（同一个词两种收尾）写进 `docs/adr/0075-write-scope-lease-in-process.md` 与 fences 的 MODIFIED delta。
 
 ## 4. 接线点（文件:行 + 符号，行号以 `exp/agent-team-0.1.5@7df16aa` 为准）
 

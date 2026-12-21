@@ -31,7 +31,7 @@
 ## DSH 对照
 
 - **DSH 这么做**：`dsh-fs-local` 在 Windows 侧绑定 `LockFileEx` / `UnlockFileEx` 做文件锁，并与受限令牌、Job Object 同一批 `advapi32`/`kernel32` 绑定（证据：`docs/dsh-reference/DSH逆向分析报告.md` §8.1 的绑定表，属二手索引，未做视觉/一手复核）。
-- **mini 版故意简化**：不在 OS 层加锁，改为进程内协调。理由与既有边界一致——「围栏不做 OS 级强制」（`openspec/specs/fences/spec.md`「围栏不做 OS 级强制」），且 OS 锁的语义（锁粒度、崩溃释放、跨平台差异）会把 MVP 拉进平台矩阵。代价写进 `docs/adr/0068-write-scope-lease-in-process.md`。
+- **mini 版故意简化**：不在 OS 层加锁，改为进程内协调。理由与既有边界一致——「围栏不做 OS 级强制」（`openspec/specs/fences/spec.md`「围栏不做 OS 级强制」），且 OS 锁的语义（锁粒度、崩溃释放、跨平台差异）会把 MVP 拉进平台矩阵。代价写进 `docs/adr/0075-write-scope-lease-in-process.md`。
 - **成员级写作用域**：本沙箱没有可指到赋值点的 DSH 一手资料，**既不宣称 DSH 有、也不宣称没有**；本 change 记为 mini 新增，对齐复核时查到一手赋值点再改判。
 
 ## 依赖
@@ -42,7 +42,7 @@
 ## 风险与代价
 
 - 5 s 有界等待会让同路径并发的成员变慢（上限即一次等待）；不改就只能是「立即失败」，那会让并行成员频繁空转。
-- 复用 `DENIED_BY_FENCE` 带来语义分叉（同一个词有两种收尾），必须靠 ADR-0068 与 fences delta 写死差异，否则下一个 agent 会把它「统一」掉。
+- 复用 `DENIED_BY_FENCE` 带来语义分叉（同一个词有两种收尾），必须靠 ADR-0075 与 fences delta 写死差异，否则下一个 agent 会把它「统一」掉。
 - `bash` 缺口：`bash` 写同一文件不受租约约束，两条路径混用时仍可能丢失更新（已知、非目标、写进 design 的缺口清单）。
 
 ## 规模
