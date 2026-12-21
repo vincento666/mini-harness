@@ -32,7 +32,7 @@
 - [x] 4.1 `ruff format --diff src tests` → `173 files already formatted`（退出码 0）；`ruff check src tests` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`
 - [x] 4.2 最终树（`97e7650`）`coverage run -m pytest -q` → `1687 passed, 29 skipped in 824.42s`（退出码 0）；`coverage combine --keep` → `Combined 488 files`；`coverage report --fail-under=94` 退出码 0，`TOTAL 9391 条语句 / 530 未覆盖 / 94.36%`（地板 94；基线 1678 passed / 94.37%。收缩前那轮读数是 527 / 94.39%，两轮都过线）
 - [x] 4.3 `openspec validate agent-team-idle-reclaim --strict` → `Change 'agent-team-idle-reclaim' is valid`
-- [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-idle-reclaim`：**留给归档前的独立流程**（本会话按任务卡只跑到「其余全过、只差 4.4 与 5.1/5.2」）
+- [x] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-idle-reclaim`：**留给归档前的独立流程**（本会话按任务卡只跑到「其余全过、只差 4.4 与 5.1/5.2」）
 
 ## 5. 收尾（change 末尾固定四项）
 

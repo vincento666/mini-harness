@@ -32,7 +32,7 @@
 - [x] 4.1 `uv run --frozen ruff format --check src tests` exit 0（`172 files already formatted`）、`ruff check src tests` exit 0（`All checks passed!`）、`mypy --strict src` exit 0（`no issues found in 62 source files`）
 - [x] 4.2 `uv run --frozen coverage erase && coverage run -m pytest -q && coverage combine && coverage report --fail-under=94`：**1678 passed / 29 skipped**（822.79 s，最终树），`TOTAL 9376 条语句 / 528 未覆盖 / 94.37%`（地板 94）
 - [x] 4.3 `uv run --frozen openspec validate agent-team-cancel-propagation --strict` 通过（`Change 'agent-team-cancel-propagation' is valid`）
-- [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-cancel-propagation`（本卡由父级流程另行安排独立验收；本会话只跑到「其余全过、只差 4.4 与 5.2」）
+- [x] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-cancel-propagation`（本卡由父级流程另行安排独立验收；本会话只跑到「其余全过、只差 4.4 与 5.2」）
 
 ## 5. 收尾（change 末尾固定四项）
 
