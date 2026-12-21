@@ -219,6 +219,9 @@ class SubagentRequest:
     max_steps: int | None = None
     sandbox: str | None = None
     preset: str | None = None
+    # Team 成员的名字（C-10）：非空表示这是一个成员，由 `team_spawn` 传入。
+    # 名字的唯一性与「成员」身份都只取这一个来源（普通 `subagent` 恒为 `None`）。
+    name: str | None = None
 
 
 SubagentStatus = Literal[
@@ -229,6 +232,7 @@ SubagentStatus = Literal[
     "io_failed",
     "depth_exceeded",
     "activation_limit",
+    "name_taken",
 ]
 
 
@@ -260,6 +264,16 @@ class SubagentPolicy(Protocol):
         parent_tool_call_id: str | None,
     ) -> SubagentOutcome: ...
 
+    def spawn_member(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome:
+        """建一个成员并立刻返回；成员在后台跨轮存活，直到 `team_stop` / 根收尾（C-10）。"""
+        ...
+
 
 @dataclass(frozen=True)
 class NullSubagentPolicy:
@@ -271,6 +285,15 @@ class NullSubagentPolicy:
         return ()
 
     async def spawn(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome:
+        return SubagentOutcome(status="io_failed", detail="未装配子代理策略")
+
+    def spawn_member(
         self,
         request: SubagentRequest,
         parent: SessionEnv,

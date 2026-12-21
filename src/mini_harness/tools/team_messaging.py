@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import ConfigDict, Field, field_validator
 
+from mini_harness.session.delegation import MAX_MEMBERS
 from mini_harness.tools.fences import DispatchContext
 from mini_harness.tools.registry import (
     CAPABILITY_TEAM,
@@ -33,10 +34,26 @@ AGENT_INBOX_DEPTH = 64
 #: 团队消息的两个新结果词（design F2 / F3）：目标不可达、队列已满。
 TEAM_TARGET_UNKNOWN: ToolOutcome = "TEAM_TARGET_UNKNOWN"
 TEAM_QUEUE_FULL: ToolOutcome = "TEAM_QUEUE_FULL"
+#: 成员重名（C-10 / F1）：名字被占用与名字不合法是两类事实，不复用 `TOOL_ARGS_INVALID`。
+TEAM_NAME_TAKEN: ToolOutcome = "TEAM_NAME_TAKEN"
 
 #: `wait_agent` 的默认与最长等待：只等接收方本轮收尾，不造事件（design §4）。
 WAIT_AGENT_SECONDS = 30.0
 MAX_WAIT_AGENT_SECONDS = 600.0
+
+#: 成员名字的形状（C-10）：小写、可读、可寻址，与 roster 的寻址键同一套规则。
+MEMBER_NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,31}$"
+
+#: `team_spawn` 的失败结果词（C-10）：与 `subagent` 同一张映射，只多一个重名词。
+_MEMBER_FAILURE_WORDS: dict[str, ToolOutcome] = {
+    "invalid_args": "TOOL_ARGS_INVALID",
+    "denied_by_approval": "DENIED_BY_APPROVAL",
+    "denied_by_fence": "DENIED_BY_FENCE",
+    "io_failed": "TOOL_IO_FAILED",
+    "depth_exceeded": "DEPTH_EXCEEDED",
+    "activation_limit": "ACTIVATION_LIMIT_REACHED",
+    "name_taken": TEAM_NAME_TAKEN,
+}
 
 
 @dataclass(frozen=True)
@@ -108,6 +125,10 @@ class TeamChannel(Protocol):
 
     def interrupt(self, *, sender: SessionEnv, target: str) -> TeamDelivery: ...
 
+    async def stop(self, *, sender: SessionEnv, target: str) -> TeamDelivery:
+        """取消一个成员并等它收尾（C-10）：返回时条目已摘掉，不留 `running` 残留。"""
+        ...
+
 
 def _channel(context: DispatchContext) -> tuple[TeamChannel | None, SessionEnv | None]:
     """工具侧的通道与会话：没有通道就没有 Team 面（普通会话不会走到这里）。"""
@@ -162,6 +183,34 @@ class InterruptAgentArgs(ToolArgs):
     to: str = Field(description="队友的 roster 名字，或它的 session id")
 
 
+class TeamSpawnArgs(ToolArgs):
+    """`team_spawn` 的入参（C-10）：名字、任务，以及可选的部署 preset。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(
+        pattern=MEMBER_NAME_PATTERN,
+        description="成员名字：小写字母开头，只含小写字母 / 数字 / 下划线 / 连字符，最长 32",
+    )
+    task: str = Field(description="成员第一轮的自足任务提示词：它看不到 Lead 的历史")
+    preset: str | None = Field(default=None, description="部署白名单里的 preset id")
+
+    @field_validator("task")
+    @classmethod
+    def _task_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("task 不能是空白")
+        return value
+
+
+class TeamStopArgs(ToolArgs):
+    """`team_stop` 的入参（C-10）：一个成员名字（或它的 session id）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="要停止的成员：roster 名字或 session id")
+
+
 async def _send_message(args: SendMessageArgs, context: DispatchContext) -> ToolResult:
     channel, session = _channel(context)
     if channel is None or session is None:
@@ -176,7 +225,12 @@ async def _list_agents(args: ListAgentsArgs, context: DispatchContext) -> ToolRe
         return _no_channel()
     members = [member.payload() for member in channel.roster(session)]
     # 空 roster 不是错误：Lead 还没派成员时它就该是空的（不变量 B 的「失败才是结果」）。
-    return ToolResult("OK", _render_members(members), meta={"agents": members})
+    # `max_members` 是 `MAX_MEMBERS` 的读面消费者（C-10）：Lead 据此知道还能建几个。
+    return ToolResult(
+        "OK",
+        _render_members(members),
+        meta={"agents": members, "max_members": MAX_MEMBERS},
+    )
 
 
 def _render_members(members: Sequence[dict[str, Any]]) -> str:
@@ -206,8 +260,41 @@ async def _interrupt_agent(args: InterruptAgentArgs, context: DispatchContext) -
     return ToolResult(delivery.outcome, delivery.content, meta=delivery.meta)
 
 
+async def _team_spawn(args: TeamSpawnArgs, context: DispatchContext) -> ToolResult:
+    session = context.session
+    if session is None:
+        return ToolResult("TOOL_IO_FAILED", "当前派发上下文没有会话运行时：不能在会话外建成员")
+    # 延迟导入：`components` 在模块级引用本模块，这里再引用它会成环。
+    from mini_harness.components import SubagentRequest
+
+    outcome = session.components.subagent.spawn_member(
+        SubagentRequest(task=args.task, preset=args.preset, name=args.name),
+        session,
+        parent_tool_call_id=context.tool_call_id,
+    )
+    if outcome.status == "ok":
+        return ToolResult(
+            "OK",
+            f"成员已创建：{outcome.session_id}",
+            meta={"member": {"session_id": outcome.session_id}},
+        )
+    return ToolResult(
+        _MEMBER_FAILURE_WORDS[outcome.status],
+        outcome.detail or outcome.status,
+        meta={"status": outcome.status},
+    )
+
+
+async def _team_stop(args: TeamStopArgs, context: DispatchContext) -> ToolResult:
+    channel, session = _channel(context)
+    if channel is None or session is None:
+        return _no_channel()
+    delivery = await channel.stop(sender=session, target=args.name)
+    return ToolResult(delivery.outcome, delivery.content, meta=delivery.meta)
+
+
 def team_tool_definitions() -> list[ToolDefinition]:
-    """四个 Team 工具；只由 `with_team` 在宿主装配时并进会话工具面。"""
+    """六个 Team 工具；只由 `with_team` 在宿主装配时并进会话工具面。"""
     return [
         ToolDefinition(
             name="send_message",
@@ -251,6 +338,31 @@ def team_tool_definitions() -> list[ToolDefinition]:
             args_model=InterruptAgentArgs,
             mutates=False,
             run=_interrupt_agent,
+            concurrency="parallel",
+            capability=CAPABILITY_TEAM,
+        ),
+        ToolDefinition(
+            name="team_spawn",
+            description=(
+                "建一个带名字的团队成员并立刻返回：它在后台跑自己的轮，跨轮存活，"
+                "轮收尾后停在 idle 等消息。名字在同一团队内唯一；额度与 subagent 共用。"
+            ),
+            args_model=TeamSpawnArgs,
+            mutates=False,
+            run=_team_spawn,
+            concurrency="parallel",
+            capability=CAPABILITY_TEAM,
+            requires_network=True,
+        ),
+        ToolDefinition(
+            name="team_stop",
+            description=(
+                "停一个成员并等它收尾：返回时它已经是 ended，不存在 running 残留。"
+                "不存在的名字返回 TEAM_TARGET_UNKNOWN。"
+            ),
+            args_model=TeamStopArgs,
+            mutates=False,
+            run=_team_stop,
             concurrency="parallel",
             capability=CAPABILITY_TEAM,
         ),

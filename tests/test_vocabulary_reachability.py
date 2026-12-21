@@ -9,7 +9,7 @@ import asyncio
 import io
 from dataclasses import replace
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 import httpx
 
@@ -170,7 +170,7 @@ class _NoArgs(ToolArgs):
 
 
 async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) -> None:
-    """C-07 的两个结果词：`TEAM_TARGET_UNKNOWN`（目标不可达）与 `TEAM_QUEUE_FULL`（队列满）。"""
+    """Team 的三个结果词：目标不可达（C-07）、队列满（C-07）、成员重名（C-10）。"""
     state = HostState(
         defaults=AssemblyRequest(
             workspace=str(workspace), session_dir=str(tmp_path / "s-reach-team-sessions")
@@ -197,6 +197,23 @@ async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) 
     await run(
         "send_message", {"to": "builder", "content": "第 65 条"}, registry=registry, session=sender
     )  # type: ignore[operator]
+
+    # seam ⑦：成员重名——`TEAM_NAME_TAKEN` 只在登记函数返回假时产出（C-10）。
+    def on_child_started(
+        child_env: Any, tool_call_id: str | None, task: str, cancel: asyncio.Event
+    ) -> bool:
+        return register_child_started(
+            state,
+            child_env,
+            tool_call_id,
+            task,
+            cancel,
+            name=child_env.settings.team_member_name,
+            preset=child_env.settings.subagent_preset,
+        )
+
+    sender.delegation.on_child_started = on_child_started  # type: ignore[assignment]
+    await run("team_spawn", {"name": "builder", "task": "重名"}, registry=registry, session=sender)  # type: ignore[operator]
 
 
 async def _raise_timeout(args: ToolArgs, context: DispatchContext) -> ToolResult:

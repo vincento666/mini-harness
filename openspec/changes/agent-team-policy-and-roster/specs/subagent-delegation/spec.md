@@ -2,7 +2,7 @@
 
 ### Requirement: Team 成员只由 Lead 经 team_spawn 创建
 
-Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, task, preset?)` 创建；`preset` SHALL 是部署白名单里的枚举值，`name` SHALL 匹配 `^[a-z][a-z0-9_-]{0,31}$`。创建 SHALL 在 spawn 之前对同一 `roster_root` 的活条目查重，并 SHALL 消费宿主登记函数的返回值：登记失败时 MUST 取消该子会话并等其收尾，结果词 `TEAM_NAME_TAKEN`，MUST NOT 留下「未登记而仍在运行」的子会话。`team_spawn` MUST NOT 接受模型、工具名或沙箱参数。
+Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, task, preset?)` 创建；`preset` SHALL 取既有的 `[subagent]` 部署白名单（`allowed_presets`）里的 id，`name` SHALL 匹配 `^[a-z][a-z0-9_-]{0,31}$`。创建 SHALL 在 spawn 之前对同一 `roster_root` 的活条目查重，并 SHALL 消费宿主登记函数的返回值：登记失败时 MUST 取消该子会话并等其收尾，结果词 `TEAM_NAME_TAKEN`，MUST NOT 留下「未登记而仍在运行」的子会话。`team_spawn` MUST NOT 接受模型、工具名或沙箱参数。
 
 #### Scenario: 建成一个可见成员
 
@@ -26,7 +26,7 @@ Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, t
 
 ### Requirement: 成员额度消费委派上限
 
-`team_spawn` 与 roster 读面 SHALL 以 `MAX_MEMBERS` 为成员上限，该常量 MUST 引用 `MAX_ACTIVE_SUBAGENTS` 而不是字面量；成员 SHALL 计入同一份活跃计数。第 9 个并发成员 SHALL 返回既有 `ACTIVATION_LIMIT_REACHED`，MUST NOT 产生条目、MUST NOT 留下 `running` 残留。本要求 MUST NOT 新增 `[team] max_members` 配置项、MUST NOT 新增独立于委派额度的计数器、MUST NOT 抬高 ADR-0036 的默认值。
+`team_spawn` 与 roster 读面 SHALL 以 `MAX_MEMBERS` 为成员上限，该常量 MUST 引用 `MAX_ACTIVE_SUBAGENTS` 而不是字面量；成员 SHALL 计入同一份活跃计数，`list_agents` SHALL 报告同一个 `max_members`。第 9 个并发成员 SHALL 返回既有 `ACTIVATION_LIMIT_REACHED`，MUST NOT 产生条目、MUST NOT 留下 `running` 残留。本要求 MUST NOT 新增 `[team] max_members` 配置项、MUST NOT 新增独立于委派额度的计数器、MUST NOT 抬高 ADR-0036 的默认值。
 
 #### Scenario: 第 9 个成员被拒
 
@@ -42,6 +42,11 @@ Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, t
 
 - **WHEN** 一个 Lead 已有 7 个并发普通 subagent，再派 2 个成员
 - **THEN** 第 8 个成功、第 9 个返回 `ACTIVATION_LIMIT_REACHED`
+
+#### Scenario: 读面报告同一个上限
+
+- **WHEN** Lead 调 `list_agents`
+- **THEN** 结果的 `meta.max_members` 等于 `MAX_MEMBERS`（与策略的 `max_active` 同一个数）
 
 ### Requirement: 成员在轮之间停在 idle 并等消息
 

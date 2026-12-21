@@ -76,6 +76,7 @@ from mini_harness.session.host import (
     select_model,
     select_permission,
     shutdown,
+    stop_members,
     submit_message,
     visible_skills,
 )
@@ -928,6 +929,8 @@ class HostServer:
         failure = close_session(handle)
         if failure is not None:
             return _failure_response(failure)
+        # 根会话收尾连带它的 roster（C-10）：成员全部取消并等收尾后才回 200。
+        await stop_members(self._state, root_session_id=session_id)
         return web.json_response(handle.view(), status=200)
 
     async def _post_approval(self, request: web.Request) -> web.Response:

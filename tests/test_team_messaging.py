@@ -69,7 +69,14 @@ from mini_harness.tools.team_messaging import (
 from tool_harness import build_session_env, dispatch_call
 
 DONE: dict[str, Any] = {"content": "算了", "finish_reason": "stop"}
-TEAM_NAMES = {"send_message", "list_agents", "wait_agent", "interrupt_agent"}
+TEAM_NAMES = {
+    "send_message",
+    "list_agents",
+    "wait_agent",
+    "interrupt_agent",
+    "team_spawn",
+    "team_stop",
+}
 
 
 # --- helper ---------------------------------------------------------------
@@ -542,7 +549,7 @@ class _NullChannel:
 
 
 def test_team_tools_appear_only_with_a_channel(tmp_path: Path) -> None:
-    """3.4：四个 Team 工具只由 `with_team` 并进工具面；两种子会话口径各一条。"""
+    """3.4：Team 工具只由 `with_team` 并进工具面；两种子会话口径各一条。"""
     assert {definition.name for definition in team_tool_definitions()} == TEAM_NAMES
 
     catalog = build_registry(None)
@@ -819,7 +826,7 @@ async def test_list_agents_renders_both_an_empty_and_a_filled_team(tmp_path: Pat
     listed = await _call(lead.env, "list_agents", {})
 
     assert (empty.result.outcome, empty.result.content) == ("OK", "团队里还没有队友。")
-    assert empty.result.meta == {"agents": []}
+    assert empty.result.meta == {"agents": [], "max_members": 8}
     assert listed.result.outcome == "OK"
     assert listed.result.meta is not None
     assert [item["name"] for item in listed.result.meta["agents"]] == ["builder"]

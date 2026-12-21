@@ -2020,6 +2020,24 @@ def take_team_message(env: SessionEnv) -> AgentMessage | None:
     return None if channel is None else channel.take(env.log.session_id)
 
 
+# 成员在轮边界等消息的轮询间隔（C-10）：与宿主 `wait_agent` 同一量级，不新增通知通道。
+MEMBER_POLL_SECONDS = 0.02
+
+
+async def wait_team_message(env: SessionEnv, cancel: asyncio.Event) -> AgentMessage | None:
+    """成员在轮边界阻塞等一条团队消息（C-10）：取消已置位时立刻返回 `None`。
+
+    等待仍走 `take_team_message` 这一个取件口，所以「只在轮边界投递」的纪律不变；
+    消息到达后由接收方自己开新轮并落账（单写者，ADR-0072）。
+    """
+    while not cancel.is_set():
+        message = take_team_message(env)
+        if message is not None:
+            return message
+        await asyncio.sleep(MEMBER_POLL_SECONDS)
+    return None
+
+
 async def run_session_env(
     *, prompt: str, entry: SessionEntry, env: SessionEnv, cancel: asyncio.Event
 ) -> RunOutcome:
@@ -2041,6 +2059,8 @@ async def run_session_env(
     turns = 0
     steps = 0
     goal_round: GoalRound | None = None
+    # 成员（C-10）：轮收尾后不停会话，在轮边界等消息；普通子代理仍是一轮即收尾。
+    member = env.settings.team_member_name is not None
     turn = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
     while True:
         if turn.stop_reason not in STOP_REASONS:
@@ -2054,9 +2074,15 @@ async def run_session_env(
             return _run_outcome(log, settlement.failure)
         decision = settlement.decision
         if decision.kind != "continue":
+            if member and turn.stop_reason == STOP_TEAM_BUDGET_EXCEEDED:
+                # 预算熔断是收尾理由：成员 MUST NOT 把它当成「还能等下一条消息」（C-10）。
+                break
             # 团队消息在**轮边界**取件（C-07）：停轮判定之后先看 Inbox，再决定收会话。
             # 取消已置位时不取——被打断的会话要按取消路径收尾，不能被消息续命。
             message = None if cancel.is_set() else take_team_message(env)
+            if message is None and member:
+                # 成员在轮边界阻塞等消息（C-10）：这就是可观察的 `idle`。
+                message = await wait_team_message(env, cancel)
             if message is None:
                 # `stop` / `exhausted` / `awaiting_input` / `stalled` 都回到入口：
                 # 一次性入口没有人可等，问题未决时直接收会话（目标保持 active，下次 resume 再续）。
