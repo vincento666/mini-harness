@@ -30,7 +30,7 @@
 ## 4. 门禁与规格
 
 - [x] 4.1 `ruff format --diff src tests` → `173 files already formatted`（退出码 0）；`ruff check src tests` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`
-- [x] 4.2 `coverage run -m pytest -q` → `1687 passed, 29 skipped in 810.77s`；`coverage combine --keep` → `Combined 487 files`；`coverage report --fail-under=94` 退出码 0，`TOTAL 9391 条语句 / 527 未覆盖 / 94.39%`（地板 94；基线 1678 passed / 94.37%）
+- [x] 4.2 最终树（`97e7650`）`coverage run -m pytest -q` → `1687 passed, 29 skipped in 824.42s`（退出码 0）；`coverage combine --keep` → `Combined 488 files`；`coverage report --fail-under=94` 退出码 0，`TOTAL 9391 条语句 / 530 未覆盖 / 94.36%`（地板 94；基线 1678 passed / 94.37%。收缩前那轮读数是 527 / 94.39%，两轮都过线）
 - [x] 4.3 `openspec validate agent-team-idle-reclaim --strict` → `Change 'agent-team-idle-reclaim' is valid`
 - [ ] 4.4 `code-review` 两轴（Standards / Spec）与 `scripts/check-change.sh agent-team-idle-reclaim`：**留给归档前的独立流程**（本会话按任务卡只跑到「其余全过、只差 4.4 与 5.1/5.2」）
 
@@ -38,5 +38,5 @@
 
 - [ ] 5.1 真实端点验收：**未跑**——本沙箱 `env` 里没有 `DEEPSEEK_API_KEY` / `OPENROUTER_API_KEY`（实测无匹配），也没有显式 `--proxy`。留给有密钥的会话，场次与判据见 `verification-contract.md` §1 的 I1 / I4。
 - [ ] 5.2 UAT 验收：**待独立代理**跑并判（骨架已立：`docs/verification/agent-team-idle-reclaim-uat.md` 的 U1–U7）；执行者与判决者都不得是实现者。
-- [x] 5.3 变异测试一轮：**3/3 全杀，存活 0**（忽略 `timeout` → I1/I4 红；默认值改成正数 → I2/I6 + BL-05 既有反例红；超时写专用词 + 二次收尾 → I4/I5a/I5b + 词表可达性红）。记录 `docs/verification/agent-team-idle-reclaim-mutation.md`；三轮均 `git checkout --` 还原，还原后全量 `1687 passed`、`TOTAL 94.39%`。
+- [x] 5.3 变异测试一轮：**3/3 全杀，存活 0**（忽略 `timeout` → I1/I4 红；默认值改成正数 → I2/I6 + BL-05 既有反例红；超时写专用词 + 二次收尾 → I4/I5a/I5b + 词表可达性红）。记录 `docs/verification/agent-team-idle-reclaim-mutation.md`；三轮均 `git checkout --` 还原，还原后最终树全量 `1687 passed`、`TOTAL 94.36%`。
 - [x] 5.4 Learning Gate：`NO-PROMOTION`（收件箱 15/15 已到顶）。两条判断类候选（「默认关机制先找既有默认态反例」与本沙箱 `--basetemp` 不可用的环境事实）留在 `-mutation.md` 的 Learning Gate 一节。

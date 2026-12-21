@@ -30,7 +30,7 @@ M3 复现只在判据文件上做过一次（`3 failed, 6 passed in 5.59s`），
 
 ## 还原确认
 
-三轮都在 `src/` 上 `git checkout --` 还原，随后 `git status --short` 为空；最终树复跑全量：`1687 passed, 29 skipped`、`TOTAL 9391 条语句 / 527 未覆盖 / 94.39%`（地板 94）。变异期间未提交任何改动。
+三轮都在 `src/` 上 `git checkout --` 还原，随后 `git status --short` 为空；最终树（`97e7650`）复跑全量：`1687 passed, 29 skipped in 824.42s`、`TOTAL 9391 条语句 / 530 未覆盖 / 94.36%`（地板 94）。变异期间未提交任何改动。
 
 ## Learning Gate（三条）
 
