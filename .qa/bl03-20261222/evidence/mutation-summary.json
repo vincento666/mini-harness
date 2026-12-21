@@ -1,0 +1,72 @@
+{
+  "M1": {
+    "desc": "忽略 timeout（恢复无限等待）",
+    "returncode": 1,
+    "tail": "2 failed, 1685 passed, 29 skipped in 802.31s (0:13:22)",
+    "failed": [
+      "FAILED tests/test_team_idle_reclaim.py::test_the_idle_timeout_reclaims_the_member_and_returns_the_quota - AssertionError: 1.5 s 内没有等到：超时后活条目被摘除",
+      "FAILED tests/test_team_idle_reclaim.py::test_the_reclaim_reuses_the_last_turn_stop_reason - AssertionError: 1.5 s 内没有等到：超时后活条目被摘除"
+    ],
+    "failed_count": 2,
+    "log": "/tmp/qa-logs/mut-M1.log"
+  },
+  "M2": {
+    "desc": "默认值 0 → 0.5",
+    "returncode": 1,
+    "tail": "3 failed, 1684 passed, 29 skipped in 800.63s (0:13:20)",
+    "failed": [
+      "FAILED tests/test_team_cancel_propagation.py::test_cancelling_an_idle_root_leaves_its_idle_member_alone - AssertionError: assert '513b5d5f619d4d4692394dbf4aaaf342' in {}",
+      "FAILED tests/test_team_idle_reclaim.py::test_the_default_zero_keeps_the_member_idle - AssertionError: assert 0.5 == 0.0",
+      "FAILED tests/test_team_idle_reclaim.py::test_the_idle_timeout_config_domain - assert 0.5 == 0.0"
+    ],
+    "failed_count": 3,
+    "log": "/tmp/qa-logs/mut-M2.log"
+  },
+  "M3": {
+    "desc": "超时路径写专用词 + 二次收尾",
+    "returncode": 1,
+    "tail": "38 failed, 1649 passed, 29 skipped in 784.78s (0:13:04)",
+    "failed": [
+      "FAILED tests/test_approval_gate.py::test_a_cancel_interrupts_a_question_the_human_has_not_answered - AssertionError: assert ['step/end', ...'session/end'] == ['error/abort...'session/end']",
+      "FAILED tests/test_cli_host.py::test_serve_stream_matches_host_frame_sequence - AssertionError: assert [('turn/start... 0\\n'}}), ...] == [('turn/start... 0\\n'}}), ...]",
+      "FAILED tests/test_cli_replay.py::test_a_log_that_ended_in_overflow_replays_pointwise - AssertionError: assert ['step/end', ...'session/end'] == ['error/conte...'session/end']",
+      "FAILED tests/test_cli_run.py::test_a_one_shot_run_writes_exactly_one_turn - AssertionError: assert ['session/sta...esponse', ...] == ['session/sta...esponse', ...]",
+      "FAILED tests/test_cli_run.py::test_sigint_in_a_real_subprocess_exits_with_five - AssertionError: assert ['step/end', ...'session/end'] == ['error/abort...'session/end']",
+      "FAILED tests/test_cli_run.py::test_a_run_that_cannot_fit_its_window_exits_four_with_an_error_context - KeyError: 'detail'",
+      "FAILED tests/test_cli_serve.py::test_budget_overflow_in_serve_is_a_process_exit - AssertionError: assert ['step/end', ...'session/end'] == ['error/conte...'session/end']",
+      "FAILED tests/test_cli_serve.py::test_sigint_in_a_serve_subprocess_exits_with_five - AssertionError: assert ['step/end', ...'session/end'] == ['error/abort...'session/end']",
+      "FAILED tests/test_cli_subagent.py::test_cancelling_a_running_child_aborts_only_that_child - AssertionError: assert ['step/end', ...'session/end'] == ['error/abort...'session/end']",
+      "FAILED tests/test_subagent.py::test_started_and_finished_pair_when_the_parent_cancels - AssertionError: assert 'IDLE_TIMEOUT' == 'ABORTED'",
+      "FAILED tests/test_subagent.py::test_the_started_callback_hands_over_the_handle_the_child_waits_on - AssertionError: assert ['step/end', ...'session/end'] == ['error/abort...'session/end']",
+      "FAILED tests/test_subagent.py::test_parent_cancel_cancels_the_child - AssertionError: assert 'IDLE_TIMEOUT' == 'ABORTED'",
+      "FAILED tests/test_team_budget.py::test_going_over_the_token_limit_cuts_the_step_with_the_budget_word - AssertionError: assert ['IDLE_TIMEOU...GET_EXCEEDED'] == ['TEAM_BUDGET_EXCEEDED']",
+      "FAILED tests/test_team_budget.py::test_going_over_the_wall_clock_limit_cuts_the_step_with_the_budget_word - AssertionError: assert ['IDLE_TIMEOU...GET_EXCEEDED'] == ['TEAM_BUDGET_EXCEEDED']",
+      "FAILED tests/test_team_budget.py::test_a_budget_cut_member_is_not_a_success_in_the_parent_result - AssertionError: assert ['IDLE_TIMEOU...GET_EXCEEDED'] == ['TEAM_BUDGET_EXCEEDED']",
+      "FAILED tests/test_team_budget.py::test_a_real_run_process_exits_6_and_writes_the_word - AssertionError: assert ['IDLE_TIMEOU...GET_EXCEEDED'] == ['TEAM_BUDGET_EXCEEDED']",
+      "FAILED tests/test_team_idle_reclaim.py::test_a_message_before_the_deadline_opens_a_new_turn - AssertionError: assert 'session/end' not in ['session/start', 'turn/start', 'step/start', 'context/assembled', 'model/request', 'model/response', ...]",
+      "FAILED tests/test_team_idle_reclaim.py::test_the_reclaim_reuses_the_last_turn_stop_reason - AssertionError: assert 2 == 1",
+      "FAILED tests/test_team_idle_reclaim.py::test_cancelling_an_idle_member_around_the_deadline_ends_it_once - AssertionError: assert 2 == 1",
+      "FAILED tests/test_team_idle_reclaim.py::test_cancelling_does_not_wait_out_a_long_deadline - AssertionError: assert 2 == 1",
+      "FAILED tests/test_team_restart_semantics.py::test_a_hard_killed_member_is_invisible_after_restart - AssertionError: assert '8bac749cdaa74052972aa95180944ad0' not in {'8bac749cdaa74052972aa95180944ad0': {'session_id': '8bac749cdaa74052972aa95180944ad0', 'title': '读一段', 'status': 'end...b67e0', 'status': 'ended', 'workspace': '/tmp/pytest-of-trae/pytest-4/test_a_hard_killed_member_is_i0/workspace', ...}}",
+      "FAILED tests/test_turn_cancel.py::test_the_undispatched_call_gets_no_tool_cancelled - AssertionError: assert ['ABORTED', '...T', 'ABORTED'] == ['ABORTED', 'ABORTED']",
+      "FAILED tests/test_turn_cancel.py::test_a_cancel_arrives_while_the_human_is_being_asked - AssertionError: assert ['step/end', ...'session/end'] == ['error/abort...'session/end']",
+      "FAILED tests/test_turn_cancel.py::test_a_cancel_at_the_serve_entry_closes_the_session_the_same_way - AssertionError: assert ['step/end', ...'session/end'] == ['error/abort...'session/end']",
+      "FAILED tests/test_turn_compaction.py::test_overflow_when_nothing_can_be_shadowed - AssertionError: assert ['step/end', ...'session/end'] == ['error/conte...'session/end']",
+      "FAILED tests/test_turn_compaction.py::test_one_compaction_then_overflow_when_the_context_still_does_not_fit - AssertionError: assert ['step/end', ...'session/end'] == ['error/conte...'session/end']",
+      "FAILED tests/test_turn_compaction.py::test_a_failed_summary_call_is_a_provider_error - AssertionError: assert ['IDLE_TIMEOU...OVIDER_ERROR'] == ['PROVIDER_ER...OVIDER_ERROR']",
+      "FAILED tests/test_turn_compaction.py::test_a_provider_reported_overflow_collapses_into_the_same_result - AssertionError: assert ['step/end', ...'session/end'] == ['error/conte...'session/end']",
+      "FAILED tests/test_turn_compaction.py::test_a_provider_reported_overflow_detail_carries_the_three_numbers - AssertionError: assert ['step/end', ...'session/end'] == ['error/conte...'session/end']",
+      "FAILED tests/test_turn_compaction.py::test_a_provider_reported_overflow_that_survives_the_retry_collapses - AssertionError: assert ['step/end', ...'session/end'] == ['error/conte...'session/end']",
+      "FAILED tests/test_turn_compaction.py::test_a_summary_request_that_cannot_be_made_to_fit_is_never_sent - AssertionError: assert ['step/end', ...'session/end'] == ['error/conte...'session/end']",
+      "FAILED tests/test_turn_loop.py::test_single_turn_writes_the_expected_event_sequence - AssertionError: assert ['session/sta...esponse', ...] == ['session/sta...esponse', ...]",
+      "FAILED tests/test_turn_loop.py::test_a_cancelled_turn_writes_an_error_abort_event - AssertionError: assert ['step/end', ...'session/end'] == ['error/abort...'session/end']",
+      "FAILED tests/test_turn_loop.py::test_a_fence_denial_ends_the_run_without_dispatching_the_rest - AssertionError: assert ['session/sta...esponse', ...] == ['session/sta...esponse', ...]",
+      "FAILED tests/test_turn_loop.py::test_a_429_then_200_retries_once_and_writes_one_model_retry - AssertionError: assert ['session/sta...l/retry', ...] == ['session/sta...l/retry', ...]",
+      "FAILED tests/test_turn_loop.py::test_two_500s_write_one_model_retry_then_error_model - AssertionError: assert ['session/sta...l/retry', ...] == ['session/sta...l/retry', ...]",
+      "FAILED tests/test_turn_loop.py::test_a_400_is_not_retried - AssertionError: assert ['session/sta...r/model', ...] == ['session/sta...r/model', ...]",
+      "FAILED tests/test_vocabulary_reachability.py::test_every_stop_reason_is_reachable - AssertionError: assert {'ABORTED', '...MPLETED', ...} == {'ABORTED', '...K_ERROR', ...}"
+    ],
+    "failed_count": 38,
+    "log": "/tmp/qa-logs/mut-M3.log"
+  }
+}

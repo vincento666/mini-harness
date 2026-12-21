@@ -1,0 +1,18 @@
+{
+  "scenario": "message",
+  "requested_idle": 1.0,
+  "delay": 0.4,
+  "send_outcome": "OK",
+  "seconds_from_idle_to_new_turn": 0.419,
+  "new_turn_poll_seconds": 0.018,
+  "turns_after": 2,
+  "end_seen_at_new_turn": false,
+  "still_in_children": true,
+  "status_after_message": "idle",
+  "event_types_tail": [
+    "model/request",
+    "model/response",
+    "step/end",
+    "turn/end"
+  ]
+}

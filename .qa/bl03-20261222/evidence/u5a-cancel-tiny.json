@@ -1,0 +1,45 @@
+{
+  "scenario": "cancel",
+  "requested_idle": 0.05,
+  "seconds_from_cancel_to_gone": 0.021,
+  "seconds_from_idle_to_gone": 0.021,
+  "end_count": 1,
+  "end_payload": {
+    "stop_reason": "MODEL_COMPLETED",
+    "steps": 1
+  },
+  "end_keys": [
+    "steps",
+    "stop_reason"
+  ],
+  "last_turn_word": "MODEL_COMPLETED",
+  "end_word": "MODEL_COMPLETED",
+  "word_equals_last_turn": true,
+  "event_types": [
+    "session/start",
+    "turn/start",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "step/end",
+    "turn/end",
+    "session/end"
+  ],
+  "team_stop_outcome": "OK",
+  "team_stop_reference": {
+    "end_count": 1,
+    "end_payload": {
+      "stop_reason": "MODEL_COMPLETED",
+      "steps": 1
+    },
+    "end_keys": [
+      "steps",
+      "stop_reason"
+    ],
+    "last_turn_word": "MODEL_COMPLETED"
+  },
+  "same_shape_as_team_stop": true,
+  "delegation_active": 0,
+  "delegation_member_tasks": []
+}

@@ -1,0 +1,27 @@
+{
+  "scenario": "quota",
+  "max_members": 8,
+  "idle": 0.5,
+  "spawn_while_full": [
+    "OK",
+    "OK",
+    "OK",
+    "OK",
+    "OK",
+    "OK",
+    "OK",
+    "OK"
+  ],
+  "spawn_over_quota": {
+    "outcome": "ACTIVATION_LIMIT_REACHED",
+    "content": "每个父会话最多 8 个活跃子代理，第 9 个被拒绝"
+  },
+  "active_at_full": 8,
+  "seconds_to_all_reclaimed": 0.71,
+  "active_after": 0,
+  "member_tasks_after": [],
+  "spawn_after_reclaim": "OK",
+  "children_after_respawn": [
+    "m0"
+  ]
+}

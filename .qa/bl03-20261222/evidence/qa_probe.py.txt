@@ -1,0 +1,622 @@
+"""BL-03 独立验收探针（测试工程师自写，不复用开发判据的断言）。
+
+用法：
+    python qa_probe.py reclaim      --tree DIR --idle 1.0
+    python qa_probe.py default-off  --tree DIR --window 3.5
+    python qa_probe.py message      --tree DIR --idle 1.0 --delay 0.4
+    python qa_probe.py cancel       --tree DIR --idle 0.05
+    python qa_probe.py cancel       --tree DIR --idle 5.0
+    python qa_probe.py domain       --tree DIR
+
+只观察公开面：会话日志（jsonl）、`GET /sessions`、`DelegationState`、`HostState.children`。
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from aiohttp.test_utils import TestClient, TestServer
+
+from mini_harness.cli.host import HostServer
+from mini_harness.config.assembly import build_team_budget
+
+try:  # 基线树没有这个 builder：默认态探针要能在基线上跑
+    from mini_harness.config.assembly import build_team_idle_timeout
+except ImportError:  # pragma: no cover - 只有基线树会走到
+    build_team_idle_timeout = None  # type: ignore[assignment]
+from mini_harness.config.load import ConfigFailure
+from mini_harness.events import EventLog, EventRecord, read_events
+from mini_harness.loop import SessionEnv
+from mini_harness.session.assembly import AssemblyRequest, assemble
+from mini_harness.session.host import HostState, HostSession, create_session, stop_members
+from mini_harness.tools import ToolRegistry
+from mini_harness.tools.team_messaging import team_tool_definitions
+
+TREE = Path("/tmp/bl03-apply")
+sys.path.insert(0, str(TREE / "tests"))
+from tool_harness import DONE, dispatch_call  # noqa: E402
+
+TOKEN = "qa-idle-" + "q" * 32
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+MEMBER = "scout"
+
+
+# ---------- 造场 ----------
+
+
+def _config(tmp_path: Path, *, idle: float | None, enabled: bool = True) -> str:
+    lines = ["[team]", f"enabled = {'true' if enabled else 'false'}"]
+    if idle is not None:
+        lines.append(f"idle_timeout_seconds = {idle}")
+    path = tmp_path / "mini.config.toml"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return str(path)
+
+
+def _request(tmp_path: Path, *, idle: float | None) -> AssemblyRequest:
+    fixture = tmp_path / "turns.json"
+    fixture.write_text(json.dumps([DONE] * 8), encoding="utf-8")
+    (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
+    return AssemblyRequest(
+        workspace=str(tmp_path / "workspace"),
+        config=_config(tmp_path, idle=idle),
+        provider="mock",
+        fixture=str(fixture),
+        session_dir=str(tmp_path / "sessions"),
+        approval="auto",
+    )
+
+
+def _lead(tmp_path: Path, *, idle: float | None) -> tuple[HostState, HostSession]:
+    request = _request(tmp_path, idle=idle)
+    state = HostState(defaults=request, allow_auto_approval=True)
+    handle = create_session(state, request, {})
+    assert isinstance(handle, HostSession), handle
+    return state, handle
+
+
+async def _call(env: SessionEnv, name: str, arguments: dict[str, object]) -> Any:
+    return await dispatch_call(
+        Path(env.settings.workspace),
+        name,
+        arguments,
+        registry=ToolRegistry(team_tool_definitions()),
+        session=env,
+    )
+
+
+def _records(log: EventLog) -> list[EventRecord]:
+    got = read_events(log.path)
+    assert isinstance(got, list), got
+    return got
+
+
+def _types(log: EventLog) -> list[str]:
+    return [record.type for record in _records(log)]
+
+
+def _end_payloads(log: EventLog) -> list[dict[str, Any]]:
+    return [record.payload for record in _records(log) if record.type == "session/end"]
+
+
+def _last_turn_word(log: EventLog) -> str | None:
+    ends = [record.payload for record in _records(log) if record.type == "turn/end"]
+    return None if not ends else str(ends[-1].get("stop_reason"))
+
+
+async def _poll(predicate: Any, *, what: str, timeout: float) -> float:
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    while loop.time() - started < timeout:
+        if predicate():
+            return loop.time() - started
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"{timeout:g}s 内没等到：{what}")
+
+
+async def _idle_member(state: HostState, lead: HostSession, name: str = MEMBER) -> tuple[str, float]:
+    """派一名成员，等到它停在 idle（子日志末条 turn/end），返回 (session_id, 停在 idle 的时刻)。"""
+    spawned = await _call(lead.env, "team_spawn", {"name": name, "task": f"{name} 的任务"})
+    assert spawned.result.outcome == "OK", spawned.result
+    session_id = next(sid for sid, entry in state.children.items() if entry.name == name)
+    await _poll(
+        lambda: _types(state.children[session_id].log)[-1:] == ["turn/end"],
+        what=f"{name} 停在 idle",
+        timeout=10.0,
+    )
+    return session_id, time.monotonic()
+
+
+def _serve(state: HostState) -> TestClient:
+    server = HostServer(host="127.0.0.1", port=0, tokens=(TOKEN,), state=state)
+    client = TestClient(TestServer(server._application))
+    return client
+
+
+async def _status(state: HostState, session_id: str) -> tuple[str | None, int]:
+    client = _serve(state)
+    await client.start_server()
+    try:
+        listed = await client.get("/sessions", headers=HEADERS)
+        body = await listed.json()
+        entry = next(
+            (item for item in body["sessions"] if item["session_id"] == session_id), None
+        )
+        return (None if entry is None else str(entry["status"])), listed.status
+    finally:
+        await client.close()
+
+
+async def _cleanup(state: HostState, lead: HostSession) -> None:
+    await stop_members(state, root_session_id=lead.log.session_id)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 15.0
+    while lead.status == "running":
+        task = lead.task
+        if task is None:
+            await asyncio.sleep(0.01)
+            continue
+        await asyncio.wait_for(asyncio.shield(task), timeout=max(deadline - loop.time(), 0.01))
+
+
+def _agent_notices(lead: HostSession) -> list[dict[str, Any]]:
+    return [
+        record.payload
+        for record in _records(lead.log)
+        if record.type == "user/message"
+        and isinstance(record.payload.get("source"), dict)
+        and record.payload["source"].get("kind") == "agent"
+    ]
+
+
+def _member_view(log: EventLog) -> dict[str, Any]:
+    records = _records(log)
+    return {
+        "event_types": [record.type for record in records],
+        "event_count": len(records),
+        "last_seq": log.last_seq,
+        "session_end": [record.payload for record in records if record.type == "session/end"],
+        "turn_ends": [
+            (record.payload.get("stop_reason"), sorted(record.payload)) 
+            for record in records
+            if record.type == "turn/end"
+        ],
+        "team_events": [record.type for record in records if record.type.startswith("team/")],
+    }
+
+
+# ---------- 场次 ----------
+
+
+async def scenario_reclaim(tree: Path, idle: float) -> dict[str, Any]:
+    tmp_path = Path("/tmp/qa-run") / f"reclaim-{time.time_ns()}"
+    tmp_path.mkdir(parents=True)
+    state, lead = _lead(tmp_path, idle=idle)
+    result: dict[str, Any] = {
+        "scenario": "reclaim",
+        "idle_setting": getattr(lead.env.settings, "team_idle_seconds", "<字段不存在>"),
+        "requested_idle": idle,
+    }
+    try:
+        session_id, idle_at = await _idle_member(state, lead)
+        member_log = state.children[session_id].log
+        word_before = _last_turn_word(member_log)
+        result["idle_observation"] = _member_view(member_log)
+        result["last_turn_word_before_reclaim"] = word_before
+        status_before, _ = await _status(state, session_id)
+        result["status_at_idle"] = status_before
+
+        elapsed = await _poll(
+            lambda: session_id not in state.children,
+            what="超时后活条目被摘除",
+            timeout=max(5 * idle, 2.0) + 5.0,
+        )
+        wall = time.monotonic() - idle_at
+        result["elapsed_since_idle_seconds"] = round(wall, 3)
+        result["poll_elapsed_seconds"] = round(elapsed, 3)
+        result["member_after"] = _member_view(member_log)
+        result["end_count"] = len(result["member_after"]["session_end"])
+        result["end_payload"] = (
+            result["member_after"]["session_end"][0] if result["member_after"]["session_end"] else None
+        )
+        result["end_word"] = (
+            None if result["end_payload"] is None else result["end_payload"].get("stop_reason")
+        )
+        result["word_equals_last_turn"] = result["end_word"] == word_before
+        result["listing_status_after"], _ = await _status(state, session_id)
+        result["delegation_active"] = lead.env.delegation.active
+        result["delegation_member_tasks"] = sorted(lead.env.delegation.member_tasks)
+        result["children_names_under_lead"] = sorted(
+            entry.name for entry in state.children.values() if entry.roster_root == lead.log.session_id
+        )
+        result["lead_agent_notices"] = len(_agent_notices(lead))
+        root_start = _records(lead.log)[0].payload
+        result["root_start_keys"] = sorted(root_start)
+        result["team_idle_in_any_payload"] = any(
+            "team_idle" in json.dumps(record.payload, ensure_ascii=False)
+            for record in _records(member_log)
+        )
+    finally:
+        await _cleanup(state, lead)
+    return result
+
+
+async def scenario_default_off(tree: Path, window: float) -> dict[str, Any]:
+    tmp_path = Path("/tmp/qa-run") / f"default-{time.time_ns()}"
+    tmp_path.mkdir(parents=True)
+    state, lead = _lead(tmp_path, idle=None)
+    result: dict[str, Any] = {
+        "scenario": "default-off",
+        "idle_setting": getattr(lead.env.settings, "team_idle_seconds", "<字段不存在>"),
+        "window_seconds": window,
+    }
+    try:
+        session_id, _ = await _idle_member(state, lead)
+        entry = state.children[session_id]
+        log = entry.log
+        start_seq = log.last_seq
+        start_bytes = Path(log.path).read_bytes()
+        samples: list[tuple[float, int, str, bool]] = []
+        started = time.monotonic()
+        loop = asyncio.get_running_loop()
+        while loop.time() - started < window:
+            ts = round(time.monotonic() - started, 3)
+            types = _types(log)
+            samples.append((ts, log.last_seq, types[-1] if types else "", "session/end" in types))
+            await asyncio.sleep(0.05)
+        result["samples_count"] = len(samples)
+        result["first_samples"] = samples[:3]
+        result["last_samples"] = samples[-3:]
+        result["seq_changed"] = log.last_seq != start_seq
+        result["end_seen"] = any(item[3] for item in samples)
+        result["bytes_identical"] = Path(log.path).read_bytes() == start_bytes
+        result["still_in_children"] = session_id in state.children
+        result["status_after_window"], _ = await _status(state, session_id)
+        result["delegation_active"] = lead.env.delegation.active
+        result["member_event_types"] = _types(log)
+        result["member_log_bytes"] = len(start_bytes)
+    finally:
+        await _cleanup(state, lead)
+    return result
+
+
+async def scenario_message(tree: Path, idle: float, delay: float) -> dict[str, Any]:
+    tmp_path = Path("/tmp/qa-run") / f"message-{time.time_ns()}"
+    tmp_path.mkdir(parents=True)
+    state, lead = _lead(tmp_path, idle=idle)
+    result: dict[str, Any] = {"scenario": "message", "requested_idle": idle, "delay": delay}
+    try:
+        session_id, idle_at = await _idle_member(state, lead)
+        log = state.children[session_id].log
+        turns_before = _types(log).count("turn/start")
+        await asyncio.sleep(delay)
+        sent = await _call(lead.env, "send_message", {"to": MEMBER, "content": "再说一句"})
+        result["send_outcome"] = sent.result.outcome
+        elapsed = await _poll(
+            lambda: _types(log).count("turn/start") > turns_before, what="开新轮", timeout=5.0
+        )
+        result["seconds_from_idle_to_new_turn"] = round(time.monotonic() - idle_at, 3)
+        result["new_turn_poll_seconds"] = round(elapsed, 3)
+        result["turns_after"] = _types(log).count("turn/start")
+        result["end_seen_at_new_turn"] = "session/end" in _types(log)
+        result["still_in_children"] = session_id in state.children
+        result["status_after_message"], _ = await _status(state, session_id)
+        result["event_types_tail"] = _types(log)[-4:]
+    finally:
+        await _cleanup(state, lead)
+    return result
+
+
+async def scenario_cancel(tree: Path, idle: float) -> dict[str, Any]:
+    tmp_path = Path("/tmp/qa-run") / f"cancel-{time.time_ns()}"
+    tmp_path.mkdir(parents=True)
+    state, lead = _lead(tmp_path, idle=idle)
+    result: dict[str, Any] = {"scenario": "cancel", "requested_idle": idle}
+    try:
+        session_id, idle_at = await _idle_member(state, lead)
+        log = state.children[session_id].log
+        word_before = _last_turn_word(log)
+        cancel_at = time.monotonic()
+        state.children[session_id].cancel.set()
+        await _poll(lambda: session_id not in state.children, what="取消后收尾", timeout=6 * idle + 3)
+        result["seconds_from_cancel_to_gone"] = round(time.monotonic() - cancel_at, 3)
+        result["seconds_from_idle_to_gone"] = round(time.monotonic() - idle_at, 3)
+        view = _member_view(log)
+        result["end_count"] = len(view["session_end"])
+        result["end_payload"] = view["session_end"][0] if view["session_end"] else None
+        result["end_keys"] = None if not view["session_end"] else sorted(view["session_end"][0])
+        result["last_turn_word"] = word_before
+        result["end_word"] = None if not view["session_end"] else view["session_end"][0].get("stop_reason")
+        result["word_equals_last_turn"] = result["end_word"] == word_before
+        result["event_types"] = view["event_types"]
+
+        # 对照：同配置下另一名成员走 `team_stop`，比逐字段形状。
+        second, _ = await _idle_member(state, lead, name="scout2")
+        second_log = state.children[second].log
+        stopped = await _call(lead.env, "team_stop", {"name": "scout2"})
+        result["team_stop_outcome"] = stopped.result.outcome
+        await _poll(
+            lambda: second not in state.children, what="team_stop 后条目摘除", timeout=10.0
+        )
+        ref = _member_view(second_log)
+        result["team_stop_reference"] = {
+            "end_count": len(ref["session_end"]),
+            "end_payload": ref["session_end"][0] if ref["session_end"] else None,
+            "end_keys": None if not ref["session_end"] else sorted(ref["session_end"][0]),
+            "last_turn_word": ref["turn_ends"][-1][0] if ref["turn_ends"] else None,
+        }
+        result["same_shape_as_team_stop"] = (
+            result["end_payload"] is not None
+            and result["team_stop_reference"]["end_payload"] is not None
+            and sorted(result["end_payload"]) == result["team_stop_reference"]["end_keys"]
+            and sorted(result["end_payload"]) == ["steps", "stop_reason"]
+        )
+        result["delegation_active"] = lead.env.delegation.active
+        result["delegation_member_tasks"] = sorted(lead.env.delegation.member_tasks)
+    finally:
+        await _cleanup(state, lead)
+    return result
+
+
+def scenario_domain(tree: Path) -> dict[str, Any]:
+    """配置取值域：单元级 + 真实配置文件的 CLI 黑盒（退出码 2 且不建日志）。"""
+    cases: dict[str, Any] = {}
+    cases["none"] = build_team_idle_timeout(None)
+    cases["empty"] = build_team_idle_timeout({})
+    for label, value in (
+        ("zero_int", 0),
+        ("half", 0.5),
+        ("two_int", 2),
+        ("negative", -1),
+        ("negative_float", -0.5),
+        ("bool_true", True),
+        ("bool_false", False),
+        ("string", "1"),
+        ("list", [1]),
+    ):
+        got = build_team_idle_timeout({"idle_timeout_seconds": value})
+        cases[label] = (
+            {"ok": got, "is_float": isinstance(got, float)}
+            if not isinstance(got, ConfigFailure)
+            else {"failure": got.code, "detail": got.detail}
+        )
+    gate: dict[str, Any] = {}
+    ok_budget = build_team_budget({"idle_timeout_seconds": 0.3})
+    gate["idle_key_accepted"] = not isinstance(ok_budget, ConfigFailure)
+    for label, raw in (
+        ("max_members", {"max_members": 2}),
+        ("maxTokens", {"maxTokens": 1}),
+        ("presets", {"presets": {}}),
+    ):
+        got = build_team_budget(raw)
+        gate[label] = (
+            {"failure": got.code, "detail": got.detail}
+            if isinstance(got, ConfigFailure)
+            else {"ok": "accepted"}
+        )
+    cli_cases: dict[str, Any] = {}
+    for label, body in (
+        ("negative", "[team]\nenabled = true\nidle_timeout_seconds = -1\n"),
+        ("bool", "[team]\nenabled = true\nidle_timeout_seconds = true\n"),
+        ("string", '[team]\nenabled = true\nidle_timeout_seconds = "1"\n'),
+        ("max_members", "[team]\nenabled = true\nmax_members = 2\n"),
+        ("presets", '[team]\nenabled = true\n\n[team.presets.explorer]\nrole = "x"\n'),
+        ("valid_two", "[team]\nenabled = true\nidle_timeout_seconds = 2\n"),
+    ):
+        tmp_path = Path("/tmp/qa-run") / f"domain-{label}-{time.time_ns()}"
+        tmp_path.mkdir(parents=True)
+        fixture = tmp_path / "turns.json"
+        fixture.write_text(json.dumps([DONE] * 4), encoding="utf-8")
+        config = tmp_path / "mini.config.toml"
+        config.write_text(body, encoding="utf-8")
+        (tmp_path / "workspace").mkdir()
+        completed = subprocess.run(
+            [
+                str(tree / ".venv" / "bin" / "python"),
+                "-m",
+                "mini_harness.cli.main",
+                "run",
+                "-p",
+                "任务",
+                "--provider",
+                "mock",
+                "--fixture",
+                str(fixture),
+                "--config",
+                str(config),
+                "--workspace",
+                str(tmp_path / "workspace"),
+                "--session-dir",
+                str(tmp_path / "sessions"),
+                "--yes",
+            ],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={"MINIHNS_HOME": str(tmp_path / "home"), "PATH": "/usr/local/bin:/usr/bin:/bin"},
+            timeout=120,
+        )
+        cli_cases[label] = {
+            "returncode": completed.returncode,
+            "stderr_tail": completed.stderr.strip().splitlines()[-1:] if completed.stderr else [],
+            "stdout_tail": completed.stdout.strip().splitlines()[-1:] if completed.stdout else [],
+            "log_files": [str(path.name) for path in (tmp_path / "sessions").glob("*.jsonl")]
+            if (tmp_path / "sessions").exists()
+            else [],
+        }
+    return {"scenario": "domain", "unit": cases, "gate": gate, "cli": cli_cases}
+
+
+async def scenario_real(args: argparse.Namespace) -> dict[str, Any]:
+    """真实端点：成员跑一轮真模型，再按配置的空闲上限被回收。"""
+    tmp_path = Path("/tmp/qa-run") / f"real-{time.time_ns()}"
+    tmp_path.mkdir(parents=True)
+    fixture = None
+    (tmp_path / "workspace").mkdir()
+    config = tmp_path / "mini.config.toml"
+    config.write_text(
+        f"[team]\nenabled = true\nidle_timeout_seconds = {args.idle}\n", encoding="utf-8"
+    )
+    request = AssemblyRequest(
+        workspace=str(tmp_path / "workspace"),
+        config=str(config),
+        provider=args.provider,
+        base_url=args.base_url,
+        model=args.model,
+        api_key_env=args.api_key_env,
+        proxy=args.proxy,
+        session_dir=str(tmp_path / "sessions"),
+        approval="auto",
+    )
+    state = HostState(defaults=request, allow_auto_approval=True)
+    handle = create_session(state, request, os.environ)
+    assert isinstance(handle, HostSession), handle
+    lead = handle
+    result: dict[str, Any] = {
+        "scenario": "real-endpoint",
+        "provider": args.provider,
+        "base_url": args.base_url,
+        "model": args.model,
+        "key_env": args.api_key_env,
+        "proxy": "set" if args.proxy else None,
+        "idle_setting": getattr(lead.env.settings, "team_idle_seconds", "<字段不存在>"),
+        "fixture": fixture,
+    }
+    try:
+        spawned = await _call(
+            lead.env, "team_spawn", {"name": MEMBER, "task": "只回复两个字：收到。不要调用任何工具。"}
+        )
+        result["spawn_outcome"] = spawned.result.outcome
+        session_id = next(sid for sid, entry in state.children.items() if entry.name == MEMBER)
+        log = state.children[session_id].log
+        started = time.monotonic()
+        await _poll(
+            lambda: "turn/end" in _types(log),
+            what="成员的真实模型轮收尾",
+            timeout=180.0,
+        )
+        result["real_turn_seconds"] = round(time.monotonic() - started, 2)
+        idle_at = time.monotonic()
+        records = _records(log)
+        result["event_types_before_reclaim"] = [record.type for record in records]
+        responses = [record.payload for record in records if record.type == "model/response"]
+        result["model_response_sample"] = json.dumps(responses[-1], ensure_ascii=False)[:300] if responses else None
+        result["error_model"] = [
+            record.payload for record in records if record.type == "error/model"
+        ]
+        result["last_turn_word"] = _last_turn_word(log)
+        await _poll(
+            lambda: session_id not in state.children,
+            what="真实成员按配置被回收",
+            timeout=max(5 * args.idle, 5.0) + 30.0,
+        )
+        result["seconds_from_real_idle_to_reclaim"] = round(time.monotonic() - idle_at, 2)
+        view = _member_view(log)
+        result["end_count"] = len(view["session_end"])
+        result["end_payload"] = view["session_end"][0] if view["session_end"] else None
+        result["end_word"] = None if not view["session_end"] else view["session_end"][0].get("stop_reason")
+        result["word_equals_last_turn"] = result["end_word"] == result["last_turn_word"]
+        result["status_after_reclaim"], _ = await _status(state, session_id)
+        result["delegation_active"] = lead.env.delegation.active
+        result["lead_agent_notices"] = len(_agent_notices(lead))
+        result["all_event_types"] = view["event_types"]
+    finally:
+        await _cleanup(state, lead)
+    return result
+
+
+async def scenario_quota(args: argparse.Namespace) -> dict[str, Any]:
+    """额度真的还回来：8 名成员占满 `MAX_MEMBERS`，回收后再派得动。"""
+    from mini_harness.session.delegation import MAX_MEMBERS
+
+    tmp_path = Path("/tmp/qa-run") / f"quota-{time.time_ns()}"
+    tmp_path.mkdir(parents=True)
+    state, lead = _lead(tmp_path, idle=0.5)
+    result: dict[str, Any] = {"scenario": "quota", "max_members": MAX_MEMBERS, "idle": 0.5}
+    try:
+        outcomes = []
+        for index in range(MAX_MEMBERS):
+            spawned = await _call(
+                lead.env, "team_spawn", {"name": f"m{index}", "task": "任务"}
+            )
+            outcomes.append(spawned.result.outcome)
+        result["spawn_while_full"] = outcomes
+        extra = await _call(lead.env, "team_spawn", {"name": "overflow", "task": "任务"})
+        result["spawn_over_quota"] = {
+            "outcome": extra.result.outcome,
+            "content": extra.result.content[:300],
+        }
+        result["active_at_full"] = lead.env.delegation.active
+        started = time.monotonic()
+        await _poll(
+            lambda: lead.env.delegation.active == 0 and not state.children,
+            what="8 名成员全部按上限回收",
+            timeout=20.0,
+        )
+        result["seconds_to_all_reclaimed"] = round(time.monotonic() - started, 2)
+        result["active_after"] = lead.env.delegation.active
+        result["member_tasks_after"] = sorted(lead.env.delegation.member_tasks)
+        again = await _call(lead.env, "team_spawn", {"name": "m0", "task": "任务"})
+        result["spawn_after_reclaim"] = again.result.outcome
+        await _poll(lambda: bool(state.children), what="回收后的新成员起跑", timeout=5.0)
+        result["children_after_respawn"] = sorted(entry.name for entry in state.children.values())
+    finally:
+        await _cleanup(state, lead)
+    return result
+
+
+async def main_async(args: argparse.Namespace) -> dict[str, Any]:
+    global TREE
+    TREE = Path(args.tree).resolve()
+    sys.path.insert(0, str(TREE / "tests"))
+    if args.scenario == "reclaim":
+        return await scenario_reclaim(TREE, args.idle)
+    if args.scenario == "default-off":
+        return await scenario_default_off(TREE, args.window)
+    if args.scenario == "message":
+        return await scenario_message(TREE, args.idle, args.delay)
+    if args.scenario == "cancel":
+        return await scenario_cancel(TREE, args.idle)
+    if args.scenario == "real":
+        return await scenario_real(args)
+    if args.scenario == "quota":
+        return await scenario_quota(args)
+    return scenario_domain(TREE)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "scenario",
+        choices=("reclaim", "default-off", "message", "cancel", "domain", "real", "quota"),
+    )
+    parser.add_argument("--tree", required=True)
+    parser.add_argument("--idle", type=float, default=1.0)
+    parser.add_argument("--delay", type=float, default=0.4)
+    parser.add_argument("--window", type=float, default=3.5)
+    parser.add_argument("--provider", default="deepseek")
+    parser.add_argument("--base-url", default="https://api.deepseek.com")
+    parser.add_argument("--model", default=None)
+    parser.add_argument("--api-key-env", default="DEEPSEEK_API_KEY")
+    parser.add_argument("--proxy", default=None)
+    parser.add_argument("--out", default=None)
+    args = parser.parse_args()
+    result = asyncio.run(main_async(args))
+    text = json.dumps(result, ensure_ascii=False, indent=2)
+    print(text)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

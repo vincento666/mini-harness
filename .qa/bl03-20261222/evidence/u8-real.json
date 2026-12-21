@@ -1,0 +1,47 @@
+{
+  "scenario": "real-endpoint",
+  "provider": "deepseek",
+  "base_url": "https://api.deepseek.com",
+  "model": "deepseek-chat",
+  "key_env": "DEEPSEEK_API_KEY",
+  "proxy": "set",
+  "idle_setting": 2.0,
+  "fixture": null,
+  "spawn_outcome": "OK",
+  "real_turn_seconds": 0.5,
+  "event_types_before_reclaim": [
+    "session/start",
+    "turn/start",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "step/end",
+    "turn/end"
+  ],
+  "model_response_sample": "{\"step_id\": \"t1\", \"content\": \"收到\", \"blocks\": [{\"type\": \"text\", \"text\": \"收到\"}], \"tool_calls\": [], \"usage\": {\"input_tokens\": 231, \"cache_read_tokens\": 5120, \"cache_write_tokens\": 0, \"output_tokens\": 2, \"reasoning_tokens\": 0, \"cost_usd\": null}, \"finish_reason\": \"stop\", \"streamed\": false, \"first_token_m",
+  "error_model": [],
+  "last_turn_word": "MODEL_COMPLETED",
+  "seconds_from_real_idle_to_reclaim": 2.03,
+  "end_count": 1,
+  "end_payload": {
+    "stop_reason": "MODEL_COMPLETED",
+    "steps": 1
+  },
+  "end_word": "MODEL_COMPLETED",
+  "word_equals_last_turn": true,
+  "status_after_reclaim": "ended",
+  "delegation_active": 0,
+  "lead_agent_notices": 1,
+  "all_event_types": [
+    "session/start",
+    "turn/start",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "step/end",
+    "turn/end",
+    "session/end"
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "scenario": "reclaim",
+  "idle_setting": 1.0,
+  "requested_idle": 1.0,
+  "idle_observation": {
+    "event_types": [
+      "session/start",
+      "turn/start",
+      "step/start",
+      "context/assembled",
+      "model/request",
+      "model/response",
+      "step/end",
+      "turn/end"
+    ],
+    "event_count": 8,
+    "last_seq": 7,
+    "session_end": [],
+    "turn_ends": [
+      [
+        "MODEL_COMPLETED",
+        [
+          "steps",
+          "stop_reason",
+          "tool_calls",
+          "turn_id"
+        ]
+      ]
+    ],
+    "team_events": []
+  },
+  "last_turn_word_before_reclaim": "MODEL_COMPLETED",
+  "status_at_idle": "idle",
+  "elapsed_since_idle_seconds": 1.033,
+  "poll_elapsed_seconds": 1.026,
+  "member_after": {
+    "event_types": [
+      "session/start",
+      "turn/start",
+      "step/start",
+      "context/assembled",
+      "model/request",
+      "model/response",
+      "step/end",
+      "turn/end",
+      "session/end"
+    ],
+    "event_count": 9,
+    "last_seq": 8,
+    "session_end": [
+      {
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 1
+      }
+    ],
+    "turn_ends": [
+      [
+        "MODEL_COMPLETED",
+        [
+          "steps",
+          "stop_reason",
+          "tool_calls",
+          "turn_id"
+        ]
+      ]
+    ],
+    "team_events": []
+  },
+  "end_count": 1,
+  "end_payload": {
+    "stop_reason": "MODEL_COMPLETED",
+    "steps": 1
+  },
+  "end_word": "MODEL_COMPLETED",
+  "word_equals_last_turn": true,
+  "listing_status_after": "ended",
+  "delegation_active": 0,
+  "delegation_member_tasks": [],
+  "children_names_under_lead": [],
+  "lead_agent_notices": 1,
+  "root_start_keys": [
+    "append_system_prompt",
+    "approval",
+    "capabilities",
+    "compaction_headroom_tokens",
+    "compaction_retain_ratio",
+    "compaction_retain_tokens",
+    "compaction_threshold_ratio",
+    "components",
+    "entry",
+    "goal_policy",
+    "max_steps",
+    "network_access",
+    "os_write_deny",
+    "platform",
+    "project_root",
+    "prompt",
+    "provider",
+    "reasoning_effort",
+    "reserve",
+    "sandbox",
+    "tools",
+    "window",
+    "workspace"
+  ],
+  "team_idle_in_any_payload": false
+}

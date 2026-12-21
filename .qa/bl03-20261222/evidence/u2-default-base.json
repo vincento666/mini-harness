@@ -1,0 +1,63 @@
+{
+  "scenario": "default-off",
+  "idle_setting": "<字段不存在>",
+  "window_seconds": 3.5,
+  "samples_count": 70,
+  "first_samples": [
+    [
+      0.0,
+      7,
+      "turn/end",
+      false
+    ],
+    [
+      0.051,
+      7,
+      "turn/end",
+      false
+    ],
+    [
+      0.102,
+      7,
+      "turn/end",
+      false
+    ]
+  ],
+  "last_samples": [
+    [
+      3.398,
+      7,
+      "turn/end",
+      false
+    ],
+    [
+      3.448,
+      7,
+      "turn/end",
+      false
+    ],
+    [
+      3.499,
+      7,
+      "turn/end",
+      false
+    ]
+  ],
+  "seq_changed": false,
+  "end_seen": false,
+  "bytes_identical": true,
+  "still_in_children": true,
+  "status_after_window": "idle",
+  "delegation_active": 1,
+  "member_event_types": [
+    "session/start",
+    "turn/start",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "step/end",
+    "turn/end"
+  ],
+  "member_log_bytes": 6949
+}

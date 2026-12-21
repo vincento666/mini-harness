@@ -1,0 +1,112 @@
+{
+  "scenario": "domain",
+  "unit": {
+    "none": 0.0,
+    "empty": 0.0,
+    "zero_int": {
+      "ok": 0.0,
+      "is_float": true
+    },
+    "half": {
+      "ok": 0.5,
+      "is_float": true
+    },
+    "two_int": {
+      "ok": 2.0,
+      "is_float": true
+    },
+    "negative": {
+      "failure": "CONFIG_INVALID_VALUE",
+      "detail": "[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）"
+    },
+    "negative_float": {
+      "failure": "CONFIG_INVALID_VALUE",
+      "detail": "[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）"
+    },
+    "bool_true": {
+      "failure": "CONFIG_INVALID_VALUE",
+      "detail": "[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）"
+    },
+    "bool_false": {
+      "failure": "CONFIG_INVALID_VALUE",
+      "detail": "[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）"
+    },
+    "string": {
+      "failure": "CONFIG_INVALID_VALUE",
+      "detail": "[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）"
+    },
+    "list": {
+      "failure": "CONFIG_INVALID_VALUE",
+      "detail": "[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）"
+    }
+  },
+  "gate": {
+    "idle_key_accepted": true,
+    "max_members": {
+      "failure": "CONFIG_UNKNOWN_KEY",
+      "detail": "[team] 里有未知的键：max_members"
+    },
+    "maxTokens": {
+      "failure": "CONFIG_UNKNOWN_KEY",
+      "detail": "[team] 里有未知的键：maxTokens"
+    },
+    "presets": {
+      "failure": "CONFIG_UNKNOWN_KEY",
+      "detail": "[team] 里有未知的键：presets"
+    }
+  },
+  "cli": {
+    "negative": {
+      "returncode": 2,
+      "stderr_tail": [
+        "INVALID_ARGUMENT: [team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）"
+      ],
+      "stdout_tail": [],
+      "log_files": []
+    },
+    "bool": {
+      "returncode": 2,
+      "stderr_tail": [
+        "INVALID_ARGUMENT: [team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）"
+      ],
+      "stdout_tail": [],
+      "log_files": []
+    },
+    "string": {
+      "returncode": 2,
+      "stderr_tail": [
+        "INVALID_ARGUMENT: [team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）"
+      ],
+      "stdout_tail": [],
+      "log_files": []
+    },
+    "max_members": {
+      "returncode": 2,
+      "stderr_tail": [
+        "INVALID_ARGUMENT: [team] 里有未知的键：max_members"
+      ],
+      "stdout_tail": [],
+      "log_files": []
+    },
+    "presets": {
+      "returncode": 2,
+      "stderr_tail": [
+        "INVALID_ARGUMENT: [team] 里有未知的键：presets"
+      ],
+      "stdout_tail": [],
+      "log_files": []
+    },
+    "valid_two": {
+      "returncode": 0,
+      "stderr_tail": [
+        "工作区 /tmp/qa-run/domain-valid_two-1797889663302281821/workspace"
+      ],
+      "stdout_tail": [
+        "bdad777521bc4e1587244c9d9a349225"
+      ],
+      "log_files": [
+        "bdad777521bc4e1587244c9d9a349225.jsonl"
+      ]
+    }
+  }
+}
