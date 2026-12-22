@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-uv run ruff format --diff src tests
-uv run ruff check src tests
-uv run mypy --strict src
+# 必须 frozen：`aiohttp>=3.14.5` 无上界，uv 在 Python 3.13 上会重新解析锁定版本并失败，
+# 本脚本随后在 set -e 下半途退出、把提交整个挡下。--frozen 只按 uv.lock 装，不重解析。
+UV_FROZEN=1 uv run --frozen ruff format --diff src tests
+UV_FROZEN=1 uv run --frozen ruff check src tests
+UV_FROZEN=1 uv run --frozen mypy --strict src
