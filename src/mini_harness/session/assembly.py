@@ -18,10 +18,14 @@ from typing import Any, Literal
 from mini_harness.components import SessionComponents, compose_components
 from mini_harness.config import (
     ConfigFailure,
+    TeamPresetCatalog,
     build_goal_policy,
     build_memory_options,
     build_registry,
     build_subagent_policy,
+    build_team_budget,
+    build_team_enabled,
+    build_team_presets,
     discover_config,
     layer_settings,
     load_config,
@@ -90,6 +94,12 @@ class AssemblyRequest:
     resume: str | None = None
     # OS 写拒绝开关（m15b）：CLI 的 `--os-write-deny`，默认关。
     os_write_deny: bool = False
+    # 工具联网权限：`None` 是「这一层没给」，落到配置文件或内置默认（开）。
+    network_access: bool | None = None
+    # Team 面（C-07 / D2）：`None` 是「这一层没给」，落到 `[team] enabled`（缺省关）。
+    # 置 True 的会话才挂通道与四个 Team 工具；宿主测试与造场脚本走这一条。
+    # 字段名不能叫 `team`——那是配置层的节名，`layer_settings` 按属性名取值会撞车。
+    team_enabled: bool | None = None
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -117,6 +127,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         auto_approve=auto_approve,
         resume=getattr(args, "resume", None),
         os_write_deny=getattr(args, "os_write_deny", False),
+        network_access=getattr(args, "network_access", None),
     )
 
 
@@ -353,6 +364,14 @@ def assemble(
     memory_options = build_memory_options(layered.memory)
     if isinstance(memory_options, ConfigFailure):
         return Failure("INVALID_ARGUMENT", memory_options.detail, EXIT_INVALID_ARGUMENT)
+    team_budget = build_team_budget(layered.team)
+    if isinstance(team_budget, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_budget.detail, EXIT_INVALID_ARGUMENT)
+    team_enabled = build_team_enabled(layered.team)
+    if isinstance(team_enabled, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_enabled.detail, EXIT_INVALID_ARGUMENT)
+    if request.team_enabled is not None:
+        team_enabled = request.team_enabled
     if provider_name not in PROVIDER_NAMES:
         return Failure(
             "UNKNOWN_PROVIDER",
@@ -428,8 +447,25 @@ def assemble(
     # 工具表从装配来：内置定义按配置的白名单筛，未知名与别的配置失败同形；
     # 再按入口声明的宿主能力裁掉 present / ask_user（host-tool-gating）。
     capabilities = capabilities_for_entry(entry)
+    # 成员 preset 的规范源（O1）：`[team.presets.*]`；没有这张表时特性关闭、行为逐点同 C-10。
+    team_table = build_team_presets(layered.team, skills, recall_enabled=memory_options.recall)
+    if isinstance(team_table, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_table.detail, EXIT_INVALID_ARGUMENT)
+    # 一个 Lead 会话一份 catalog：重载在派生门懒检查，授权集合取装配那一刻的 id 集合。
+    team_catalog: TeamPresetCatalog | None = None
+    if team_table is not None and config_path is not None:
+        team_catalog = TeamPresetCatalog(
+            config_path,
+            allowed=team_table.ids(),
+            table=team_table,
+            skills=skills,
+            recall_enabled=memory_options.recall,
+        )
     subagent_policy = build_subagent_policy(
-        layered.subagent, skills, recall_enabled=memory_options.recall
+        layered.subagent,
+        skills,
+        recall_enabled=memory_options.recall,
+        team_presets=team_catalog,
     )
     if isinstance(subagent_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)
@@ -487,6 +523,7 @@ def assemble(
         sandbox=layered.sandbox,
         approval=approval,
         os_write_deny=layered.os_write_deny,
+        network_access=layered.network_access,
         reasoning_effort=layered.reasoning_effort,
         append_system_prompt=layered.append_system_prompt,
         window=layered.window,
@@ -504,6 +541,8 @@ def assemble(
         skills_complete=discovery.complete,
         capabilities=capabilities,
         goal=goal_policy,
+        team_budget=team_budget,
+        team_enabled=team_enabled,
     )
     return Prepared(
         provider=provider,

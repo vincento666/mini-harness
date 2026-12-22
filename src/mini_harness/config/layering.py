@@ -20,6 +20,7 @@ from mini_harness.loop.settings import (
     DEFAULT_COMPACTION_RETAIN_TOKENS,
     DEFAULT_COMPACTION_THRESHOLD_RATIO,
     DEFAULT_MAX_STEPS,
+    DEFAULT_NETWORK_ACCESS,
     DEFAULT_PROVIDER,
     DEFAULT_PROVIDER_KEY_ENV,
     DEFAULT_REASONING_EFFORT,
@@ -46,6 +47,7 @@ BUILTIN_DEFAULTS: dict[str, Any] = {
     "sandbox": DEFAULT_SANDBOX,
     "approval": DEFAULT_APPROVAL,
     "os_write_deny": False,
+    "network_access": DEFAULT_NETWORK_ACCESS,
     "reasoning_effort": DEFAULT_REASONING_EFFORT,
     # 这三条的「没设置」本身就是有效状态：工具表全开、日志用默认位置、工作区用当前目录。
     "tools": None,
@@ -53,6 +55,8 @@ BUILTIN_DEFAULTS: dict[str, Any] = {
     "subagent": None,
     # 目标轮次策略同样只有配置文件一个来源。
     "goal": None,
+    # 团队预算（C-08）同上：只有配置文件一个来源，`None` 等价于三个维度全关。
+    "team": None,
     # 记忆开关：只有配置文件一个来源；`None` 等价于 `recall = false`。
     "memory": None,
     "session_dir": None,
@@ -88,10 +92,12 @@ class EffectiveSettings:
     sandbox: SandboxLevel
     approval: ApprovalMode
     os_write_deny: bool
+    network_access: bool
     reasoning_effort: str
     tools: list[str] | None
     subagent: dict[str, Any] | None
     goal: dict[str, Any] | None
+    team: dict[str, Any] | None
     memory: dict[str, Any] | None
     session_dir: str | None
     workspace: str | None
