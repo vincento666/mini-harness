@@ -105,6 +105,50 @@ async def test_a_missing_config_file_keeps_the_old_table(
     await stop_members(state, root_session_id=lead.log.session_id)
 
 
+async def test_a_mock_candidate_with_a_model_rejects_the_whole_table(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """重载候选与装配期同一把尺：mock 下写 `model` 整表拒绝，旧表与已派生成员都不动。
+
+    `_lead` 以 `provider = mock` 装配，候选里的 `model` 没有可生效的端点。装配期的同一
+    判据在 `test_team_presets.py`；这里钉的是**重载路径**——少了这条，候选会静默接受
+    非法键（规范：`specs/config-layering/spec.md`「热重载候选 SHALL 用同一把尺」）。
+    """
+    state, lead = _lead(tmp_path)
+    catalog = lead.env.components.subagent.team_presets
+    assert catalog is not None
+    old_revision = catalog.revision
+    first = await _spawn_ok(lead, "first", "explorer")
+    first_start = await _wait_start(first, tmp_path)
+    before = _tools_start(first, tmp_path)
+    capsys.readouterr()
+
+    # 候选同时带一个合法改动（多一个 `glob`）与一个非法键（mock 下的 `model`）。
+    _write(
+        tmp_path,
+        '[team]\nenabled = true\n\n[team.presets.explorer]\ntools = ["read", "glob"]\n'
+        'model = "deepseek-chat"\n',
+    )
+    second = await _spawn_ok(lead, "second", "explorer")
+    third = await _spawn_ok(lead, "third", "explorer")
+    await _wait_start(second, tmp_path)
+    await _wait_start(third, tmp_path)
+
+    # 整表拒绝：合法的那半也不生效，旧表继续。
+    assert catalog.revision == old_revision
+    assert _tools_start(second, tmp_path) == before
+    assert _tools_start(third, tmp_path) == before
+    # 已派生成员不受影响：它的 `session/start` 事实逐字不变。
+    assert await _wait_start(first, tmp_path) == first_start
+    lines = _reload_lines(capsys)
+    assert len(lines) == 1
+    assert lines[0]["outcome"] == "rejected"
+    assert lines[0]["code"] == "CONFIG_INVALID_VALUE"
+    assert "mock" in lines[0]["detail"] and "explorer" in lines[0]["detail"]
+    assert lines[0]["active_revision"] == old_revision
+    await stop_members(state, root_session_id=lead.log.session_id)
+
+
 # --- 3. 授权冻结（seam ⑦） -------------------------------------------------
 
 
