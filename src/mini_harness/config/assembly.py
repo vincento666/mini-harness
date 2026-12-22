@@ -36,6 +36,7 @@ from mini_harness.tools.skill import skill_tool_definitions
 from mini_harness.tools.subagent import (
     DefaultSubagentPolicy,
     TeamPresetEntry,
+    TeamPresetSource,
     TeamPresetTable,
     subagent_tool_definitions,
 )
@@ -192,7 +193,7 @@ def _presets(
     *,
     recall_enabled: bool,
     provider: str | None = None,
-    team_presets: TeamPresetTable | None = None,
+    team_presets: TeamPresetSource | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 已编译的 preset 表；任何形状/引用错误都是配置失败。"""
     unknown = sorted(set(value) - _SUBAGENT_KEYS)
@@ -272,7 +273,7 @@ def build_subagent_policy(
     *,
     recall_enabled: bool = False,
     provider: str | None = None,
-    team_presets: TeamPresetTable | None = None,
+    team_presets: TeamPresetSource | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 子代理策略；未配置时是「继承父组合」的默认策略。
 

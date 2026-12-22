@@ -143,13 +143,17 @@ class DefaultSubagentPolicy:
     # preset → 静态模型绑定（Phase 3）。缺键 = 继承父端点模型；preset 表即白名单。
     models: Mapping[str, str] = field(default_factory=dict)
     # 成员派生消费的 Team 表（O1）；普通 `subagent` 不读它，没有该表时是 `None`。
-    team_presets: TeamPresetTable | None = None
+    team_presets: TeamPresetSource | None = None
+    # 派生快照的清单覆盖：子会话的 `subagent` 组件信息固定成这次派生的 revision。
+    snapshot_info: ComponentInfo | None = None
     max_depth: int = MAX_DEPTH
     # 委派与成员共用同一份额度（C-10）：默认值直接取 `MAX_MEMBERS`，不再另抄一个字面量。
     max_active: int = MAX_MEMBERS
 
     @property
     def info(self) -> ComponentInfo:
+        if self.snapshot_info is not None:
+            return self.snapshot_info
         if self.default is not None or self.allowed or self.registries or self.team_presets:
             return ComponentInfo(
                 "subagent/presets", COMPONENT_VERSION, config_hash(self._deploy_facts())
@@ -272,11 +276,13 @@ class DefaultSubagentPolicy:
                 ),
             )
         # 成员的预设源是 `[team.presets.*]`（O1）；普通 subagent 仍读 `[subagent]`。
-        table = self.team_presets if request.name is not None else None
+        catalog = self.team_presets if request.name is not None else None
+        # 派生门懒检查：整表校验通过才换；失败保留旧表，这次派生照旧继续（design §4.4）。
+        table = None if catalog is None else catalog.snapshot()
         preset = request.preset
         if preset is None and table is None:
             preset = self.default
-        allowed = self.allowed if table is None else table.ids()
+        allowed = self.allowed if catalog is None else catalog.allowed
         if request.name is not None and preset is not None and preset not in allowed:
             return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
         entry = None if table is None or preset is None else table.entries.get(preset)
@@ -316,6 +322,18 @@ class DefaultSubagentPolicy:
             if registry is None:
                 return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
             child_components = bind_tool(child_components, registry)
+        if table is not None:
+            # 子会话的清单记派生快照的 revision（无 preset 的成员也一样）：
+            # 重载前后两个成员的 config_hash 不同，起跑时也不回读当前表。
+            child_components = replace(
+                child_components,
+                subagent=replace(
+                    self,
+                    snapshot_info=ComponentInfo(
+                        "subagent/presets", COMPONENT_VERSION, table.revision
+                    ),
+                ),
+            )
         child_settings = self._child_settings(
             settings,
             request,

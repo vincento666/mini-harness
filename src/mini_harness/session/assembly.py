@@ -18,6 +18,7 @@ from typing import Any, Literal
 from mini_harness.components import SessionComponents, compose_components
 from mini_harness.config import (
     ConfigFailure,
+    TeamPresetCatalog,
     build_goal_policy,
     build_memory_options,
     build_registry,
@@ -468,13 +469,23 @@ def assemble(
     team_table = build_team_presets(layered.team, skills, recall_enabled=memory_options.recall)
     if isinstance(team_table, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_table.detail, EXIT_INVALID_ARGUMENT)
+    # 一个 Lead 会话一份 catalog：重载在派生门懒检查，授权集合取装配那一刻的 id 集合。
+    team_catalog: TeamPresetCatalog | None = None
+    if team_table is not None and config_path is not None:
+        team_catalog = TeamPresetCatalog(
+            config_path,
+            allowed=team_table.ids(),
+            table=team_table,
+            skills=skills,
+            recall_enabled=memory_options.recall,
+        )
     subagent_policy = build_subagent_policy(
         layered.subagent,
         skills,
         recall_enabled=memory_options.recall,
         # preset 的模型绑定在 mock 下无处生效：装配期就拒，不等派发期。
         provider=provider_name,
-        team_presets=team_table,
+        team_presets=team_catalog,
     )
     if isinstance(subagent_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)
