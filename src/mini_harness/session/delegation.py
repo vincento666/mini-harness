@@ -51,7 +51,7 @@ class LeaseConflict:
 
 @dataclass
 class WriteLeaseTable:
-    """进程内的写作用域租约表：单事件循环、无锁、不落盘（ADR-0068）。
+    """进程内的写作用域租约表：单事件循环、无锁、不落盘（ADR-0076）。
 
     键是 `path_key` 的结果；表在会话树内共享，宿主给所有根会话注入同一张。
     """
