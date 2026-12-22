@@ -73,6 +73,42 @@ _RESULT_WORDS: dict[SubagentStatus, ToolOutcome] = {
 
 
 @dataclass(frozen=True)
+class TeamPresetEntry:
+    """一条成员 preset 的编译结果：派生时整体取自一次快照，派生后不再回读。"""
+
+    tools: tuple[str, ...]
+    persona: str | None
+    skill_dirs: tuple[str, ...]
+    registry: ToolRegistry
+
+    def facts(self) -> dict[str, Any]:
+        """进内容哈希的部署事实：只列会被派生消费的字段。"""
+        return {
+            "tools": list(self.tools),
+            "persona": self.persona,
+            "skills": list(self.skill_dirs),
+        }
+
+
+@dataclass(frozen=True)
+class TeamPresetTable:
+    """整张 `[team.presets.*]` 的编译结果（O1 的规范源）。
+
+    `revision` 是这张表的规范内容哈希；已派生成员只持有派生时的事实与 revision，
+    不持有这张对象。
+    """
+
+    revision: str
+    entries: Mapping[str, TeamPresetEntry]
+
+    def ids(self) -> tuple[str, ...]:
+        return tuple(sorted(self.entries))
+
+    def facts(self) -> dict[str, Any]:
+        return {preset_id: entry.facts() for preset_id, entry in sorted(self.entries.items())}
+
+
+@dataclass(frozen=True)
 class DefaultSubagentPolicy:
     """部署定义的子会话 preset 与 spawn 生命周期。
 
@@ -88,6 +124,8 @@ class DefaultSubagentPolicy:
     skill_dirs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # preset → 静态模型绑定（Phase 3）。缺键 = 继承父端点模型；preset 表即白名单。
     models: Mapping[str, str] = field(default_factory=dict)
+    # 成员派生消费的 Team 表（O1）；普通 `subagent` 不读它，没有该表时是 `None`。
+    team_presets: TeamPresetTable | None = None
     max_depth: int = MAX_DEPTH
     # 委派与成员共用同一份额度（C-10）：默认值直接取 `MAX_MEMBERS`，不再另抄一个字面量。
     max_active: int = MAX_MEMBERS

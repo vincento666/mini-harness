@@ -14,13 +14,14 @@
 
 ## 2. 形状
 
-### 2.1 配置（不新增键）
+### 2.1 配置（O1 修正后：`[team.presets.*]`）
 
-`[team]` 仍然只接受 `enabled` 与 `budget`（C-07 / C-08 已落）。**本 change 不引入
-`[team.presets]`**：成员的工具面与 persona 复用既有的 `[subagent].presets` 与
-`allowed_presets` 白名单（同一个 `DefaultSubagentPolicy`，同一张编译好的 registry）。
-`team_spawn` 的 `preset` 只接受这份白名单里的 id；写别的得到 `TOOL_ARGS_INVALID`。
-理由：第二张 preset 表会变成第二份真相，且与「成员额度只有一套账」同一条纪律冲突。
+`[team]` 接受 `enabled`、`budget`（C-07 / C-08 已落）与 `presets`（`team-preset-hot-reload`
+的 O1 修正）。成员的工具面与 persona 取自 `[team.presets.<name>]` 这张编译表；**没有这张表时**
+成员 preset 映射既有的 `[subagent].presets` 与 `allowed_presets` 白名单（与本文初稿的落地
+形态逐点相同，旧键不静默丢弃）。`team_spawn` 的 `preset` 只接受当前表里的 id；写别的得到
+`TOOL_ARGS_INVALID`。理由：第二张 preset 表会变成第二份真相；O1 的裁定是让 Team 有自己
+的部署表、`[subagent]` 只服务普通 subagent，两者不并存为成员来源。
 
 ### 2.2 工具面（只在 Team preset 出现）
 

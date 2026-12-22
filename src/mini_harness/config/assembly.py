@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from mini_harness.components import config_hash
 from mini_harness.config.load import ConfigCode, ConfigFailure
 from mini_harness.goals import (
     DEFAULT_BLOCKED_AFTER,
@@ -28,12 +29,20 @@ from mini_harness.tools.goal import goal_tool_definitions
 from mini_harness.tools.memory import memory_tool_definitions
 from mini_harness.tools.recall import recall_tool_definitions
 from mini_harness.tools.skill import skill_tool_definitions
-from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
+from mini_harness.tools.subagent import (
+    DefaultSubagentPolicy,
+    TeamPresetEntry,
+    TeamPresetTable,
+    subagent_tool_definitions,
+)
 
 _SUBAGENT_KEYS = frozenset({"preset", "allowed_presets", "presets"})
-# `model` 只属于成员表 `[team.presets.*]`（O1 的规范名）：**preset 表即白名单**——
-# 写进来的模型名就是被授权的集合，不另立第二处白名单键；`tier` / `auto` 仍是未知键。
+_TEAM_KEYS = frozenset({"enabled", "budget", "presets"})
+# `model` 只属于 `[subagent].presets`（Phase 3 D4）：**preset 表即白名单**——写进来的
+# 模型名就是被授权的集合，不另立第二处白名单键；`tier` / `auto` 仍是未知键。Team 表
+# （O1）不吃 `model`：那里写 `model` 仍是未知键（热重载 change 的 tasks 4.3 未勾选）。
 _PRESET_KEYS = frozenset({"tools", "persona", "skills", "model"})
+_TEAM_PRESET_KEYS = frozenset({"tools", "persona", "skills"})
 # preset 的 skills 是一张挂 provider 的表；现在只有 filesystem 一种（ADR-0040）。
 _PRESET_SKILL_KEYS = frozenset({"kind", "dirs"})
 SKILL_KINDS = frozenset({"filesystem"})
@@ -83,6 +92,95 @@ def _catalog(
     ]
 
 
+def _preset_entries(
+    raw_presets: Mapping[str, Any],
+    known_tools: frozenset[str],
+    *,
+    section: str,
+    keys: frozenset[str] = _PRESET_KEYS,
+) -> (
+    tuple[
+        dict[str, tuple[str, ...]],
+        dict[str, str],
+        dict[str, tuple[str, ...]],
+        dict[str, str],
+    ]
+    | ConfigFailure
+):
+    """一张 preset 表 → 工具名 / persona / 技能目录 / 模型绑定；两处 preset 表共用同一套校验。
+
+    `section` 只影响错误里的键路径（`[subagent.presets]` 或 `[team.presets]`），`keys`
+    只影响这一节允许的键（Team 表不吃 `model`）。两处不允许出现第二套规则，否则同一个
+    坏表在两个入口会给出不同的判据。
+    """
+    tool_names: dict[str, tuple[str, ...]] = {}
+    personas: dict[str, str] = {}
+    skill_dirs: dict[str, tuple[str, ...]] = {}
+    models: dict[str, str] = {}
+    for preset_id, spec in raw_presets.items():
+        if not isinstance(preset_id, str) or not preset_id:
+            return _invalid(f"{section} 的 id 必须是非空字符串")
+        if not isinstance(spec, dict):
+            return _invalid(f"{section}.{preset_id} 必须是一张表")
+        extra = sorted(set(spec) - keys)
+        if extra:
+            return _invalid(
+                f"{section}.{preset_id} 里有未知的键：{_names_joined(extra)}",
+                "CONFIG_UNKNOWN_KEY",
+            )
+        tools = spec.get("tools")
+        if not isinstance(tools, list) or not all(isinstance(item, str) for item in tools):
+            return _invalid(f"{section}.{preset_id}.tools 必须是字符串数组")
+        unknown_tools = sorted({name for name in tools if name not in known_tools})
+        if unknown_tools:
+            # Team 表的失败码一律是 `CONFIG_*`（重载的 rejected 行按配置码分类，UAT ISSUE-3），
+            # detail 带完整键路径，与未知键那一类同形；`[subagent].presets` 维持 C-10 的码与
+            # 措辞不变（冻结的既有行为）。
+            if section.startswith("[team.presets"):
+                return _invalid(
+                    f"{section}.{preset_id}.tools 里有未注册的工具名："
+                    f"{_names_joined(unknown_tools)}",
+                    "CONFIG_INVALID_VALUE",
+                )
+            return _invalid(
+                f"preset {preset_id} 里有未注册的工具名：{_names_joined(unknown_tools)}",
+                "UNKNOWN_TOOL_NAME",
+            )
+        skills_spec = spec.get("skills")
+        if skills_spec is not None and not isinstance(skills_spec, dict):
+            return _invalid(f"{section}.{preset_id}.skills 必须是一张表")
+        if isinstance(skills_spec, dict):
+            extra_skill_keys = sorted(set(skills_spec) - _PRESET_SKILL_KEYS)
+            if extra_skill_keys:
+                return _invalid(
+                    f"{section}.{preset_id}.skills 里有未知的键：{_names_joined(extra_skill_keys)}",
+                    "CONFIG_UNKNOWN_KEY",
+                )
+            kind = skills_spec.get("kind")
+            if kind not in SKILL_KINDS:
+                return _invalid(
+                    f"{section}.{preset_id}.skills.kind 只接受 {_names_joined(sorted(SKILL_KINDS))}"
+                )
+            dirs = skills_spec.get("dirs")
+            if not isinstance(dirs, list) or not all(isinstance(item, str) for item in dirs):
+                return _invalid(f"{section}.{preset_id}.skills.dirs 必须是字符串数组")
+            skill_dirs[preset_id] = tuple(dirs)
+        persona = spec.get("persona")
+        if persona is not None and not isinstance(persona, str):
+            return _invalid(f"{section}.{preset_id}.persona 必须是字符串")
+        if isinstance(persona, str) and persona:
+            personas[preset_id] = persona
+        model = spec.get("model")
+        if model is not None:
+            # 空串 / 纯空白与 `persona` 不同：模型名没有「留空即不配」的语义，
+            # 静默当没写会让「配了却没生效」不可观察，所以它是一个配置失败。
+            if not isinstance(model, str) or not model.strip():
+                return _invalid(f"{section}.{preset_id}.model 必须是非空字符串")
+            models[preset_id] = model
+        tool_names[preset_id] = tuple(tools)
+    return tool_names, personas, skill_dirs, models
+
+
 def _presets(
     value: Mapping[str, Any],
     known_tools: frozenset[str],
@@ -90,6 +188,7 @@ def _presets(
     *,
     recall_enabled: bool,
     provider: str | None = None,
+    team_presets: TeamPresetTable | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 已编译的 preset 表；任何形状/引用错误都是配置失败。"""
     unknown = sorted(set(value) - _SUBAGENT_KEYS)
@@ -113,64 +212,10 @@ def _presets(
     raw_presets = value.get("presets", {})
     if not isinstance(raw_presets, dict):
         return _invalid("[subagent] presets 必须是一张表")
-    tool_names: dict[str, tuple[str, ...]] = {}
-    personas: dict[str, str] = {}
-    skill_dirs: dict[str, tuple[str, ...]] = {}
-    models: dict[str, str] = {}
-    for preset_id, spec in raw_presets.items():
-        if not isinstance(preset_id, str) or not preset_id:
-            return _invalid("[subagent.presets] 的 id 必须是非空字符串")
-        if not isinstance(spec, dict):
-            return _invalid(f"[subagent.presets.{preset_id}] 必须是一张表")
-        extra = sorted(set(spec) - _PRESET_KEYS)
-        if extra:
-            return _invalid(
-                f"[subagent.presets.{preset_id}] 里有未知的键：{_names_joined(extra)}",
-                "CONFIG_UNKNOWN_KEY",
-            )
-        tools = spec.get("tools")
-        if not isinstance(tools, list) or not all(isinstance(item, str) for item in tools):
-            return _invalid(f"[subagent.presets.{preset_id}].tools 必须是字符串数组")
-        unknown_tools = sorted({name for name in tools if name not in known_tools})
-        if unknown_tools:
-            return _invalid(
-                f"preset {preset_id} 里有未注册的工具名：{_names_joined(unknown_tools)}",
-                "UNKNOWN_TOOL_NAME",
-            )
-        skills_spec = spec.get("skills")
-        if skills_spec is not None and not isinstance(skills_spec, dict):
-            return _invalid(f"[subagent.presets.{preset_id}].skills 必须是一张表")
-        if isinstance(skills_spec, dict):
-            extra_skill_keys = sorted(set(skills_spec) - _PRESET_SKILL_KEYS)
-            if extra_skill_keys:
-                return _invalid(
-                    f"[subagent.presets.{preset_id}].skills 里有未知的键："
-                    f"{_names_joined(extra_skill_keys)}",
-                    "CONFIG_UNKNOWN_KEY",
-                )
-            kind = skills_spec.get("kind")
-            if kind not in SKILL_KINDS:
-                return _invalid(
-                    f"[subagent.presets.{preset_id}].skills.kind 只接受 "
-                    f"{_names_joined(sorted(SKILL_KINDS))}"
-                )
-            dirs = skills_spec.get("dirs")
-            if not isinstance(dirs, list) or not all(isinstance(item, str) for item in dirs):
-                return _invalid(f"[subagent.presets.{preset_id}].skills.dirs 必须是字符串数组")
-            skill_dirs[preset_id] = tuple(dirs)
-        persona = spec.get("persona")
-        if persona is not None and not isinstance(persona, str):
-            return _invalid(f"[subagent.presets.{preset_id}].persona 必须是字符串")
-        if isinstance(persona, str) and persona:
-            personas[preset_id] = persona
-        model = spec.get("model")
-        if model is not None:
-            # 空串 / 纯空白与 `persona` 不同：模型名没有「留空即不配」的语义，
-            # 静默当没写会让「配了却没生效」不可观察，所以它是一个配置失败。
-            if not isinstance(model, str) or not model.strip():
-                return _invalid(f"[subagent.presets.{preset_id}].model 必须是非空字符串")
-            models[preset_id] = model
-        tool_names[preset_id] = tuple(tools)
+    parsed = _preset_entries(raw_presets, known_tools, section="[subagent.presets]")
+    if isinstance(parsed, ConfigFailure):
+        return parsed
+    tool_names, personas, skill_dirs, models = parsed
 
     if models and provider == "mock":
         # mock 没有端点（`session/assembly.build_provider` 只对它返回端点 `None`），
@@ -199,6 +244,7 @@ def _presets(
         personas=personas,
         skill_dirs=skill_dirs,
         models=models,
+        team_presets=team_presets,
     )
     # preset registry 是给子会话编译的：子会话没有壳，宿主能力一律按空集裁。
     catalog = _catalog(
@@ -222,20 +268,69 @@ def build_subagent_policy(
     *,
     recall_enabled: bool = False,
     provider: str | None = None,
+    team_presets: TeamPresetTable | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 子代理策略；未配置时是「继承父组合」的默认策略。
 
     `provider` 是父会话的端点事实：`mock` 没有端点，preset 里写 `model` 在那里没有可替换的
     对象，因此那一档是配置失败（不是静默忽略）。为 `None` 表示调用方没有这份事实，不判。
+    `team_presets` 是成员派生消费的 `[team.presets.*]`（O1）：挂到同一份策略上，
+    普通 `subagent` 不读它。
     """
     if raw is None:
-        return DefaultSubagentPolicy()
+        return DefaultSubagentPolicy(team_presets=team_presets)
     return _presets(
         raw,
         _known_tools(skills, recall_enabled=recall_enabled),
         skills,
         recall_enabled=recall_enabled,
         provider=provider,
+        team_presets=team_presets,
+    )
+
+
+def build_team_presets(
+    raw: Mapping[str, Any] | None,
+    skills: Sequence[Skill] = (),
+    *,
+    recall_enabled: bool = False,
+) -> TeamPresetTable | ConfigFailure | None:
+    """`[team]` 节里的 `presets` → 已编译的 Team 预设表；没有这张表时返回 `None`。
+
+    校验与 `[subagent].presets` 共用 `_preset_entries`（同一个校验器）；表的内容哈希
+    `revision` 是这张表的规范身份，不影响工具面。
+    """
+    if raw is None:
+        return None
+    raw_presets = raw.get("presets")
+    if raw_presets is None:
+        return None
+    if not isinstance(raw_presets, dict):
+        return _invalid("[team] presets 必须是一张表")
+    parsed = _preset_entries(
+        raw_presets,
+        _known_tools(skills, recall_enabled=recall_enabled),
+        section="[team.presets]",
+        keys=_TEAM_PRESET_KEYS,
+    )
+    if isinstance(parsed, ConfigFailure):
+        return parsed
+    tool_names, personas, skill_dirs, _models = parsed
+    # 成员的工具面也从内置目录编译：子会话没有壳，宿主能力一律按空集裁。
+    catalog = _catalog(skills, recall_enabled=recall_enabled)
+    entries = {
+        preset_id: TeamPresetEntry(
+            tools=names,
+            persona=personas.get(preset_id),
+            skill_dirs=skill_dirs.get(preset_id, ()),
+            registry=ToolRegistry([tool for tool in catalog if tool.name in names]),
+        )
+        for preset_id, names in tool_names.items()
+    }
+    return TeamPresetTable(
+        # revision 覆盖整张表的部署事实：只改一条 preset 也必须换 hash（子会话的审计锚点）。
+        revision=config_hash({preset_id: entry.facts() for preset_id, entry in entries.items()}),
+        entries=entries,
     )
 
 
@@ -276,7 +371,7 @@ def build_team_budget(raw: Mapping[str, Any] | None) -> TeamBudget | ConfigFailu
     """
     if raw is None:
         return TeamBudget()
-    unknown = sorted(set(raw) - {"budget", "enabled"})
+    unknown = sorted(set(raw) - _TEAM_KEYS)
     if unknown:
         return _invalid(f"[team] 里有未知的键：{_names_joined(unknown)}", "CONFIG_UNKNOWN_KEY")
     section = raw.get("budget", {})
