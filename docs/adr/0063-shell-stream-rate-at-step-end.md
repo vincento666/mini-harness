@@ -1,11 +1,11 @@
 ---
 Status: superseded
-Superseded-by: 0072-statusbar-rate-is-ttft-tpot-only.md
+Superseded-by: 0077-statusbar-rate-is-ttft-tpot-only.md
 ---
 
 # 壳的流式速率在步末计算，不做流中估算
 
-> 2026-12-21 被 [ADR-0072](0072-statusbar-rate-is-ttft-tpot-only.md) 取代：统计行改为一律显示会话级 TTFT 与 TPOT，思考/正文分列删除；本份「步末算速率、不流中估算」的理由仍成立，保留供追溯。
+> 2026-12-21 被 [ADR-0077](0077-statusbar-rate-is-ttft-tpot-only.md) 取代：统计行改为一律显示会话级 TTFT 与 TPOT，思考/正文分列删除；本份「步末算速率、不流中估算」的理由仍成立，保留供追溯。
 
 Web 壳 S3 不实现 PRD F12 的「最近 3s delta 指数平滑」：chunk 只有文本增量、没有 token 数，没有 tokenizer 就无法给出真实 tok/s。实现改为流式中显示 `…`，该 step 定稿后用 `model/response.usage.output ÷ (首末 chunk 时间差)` 显示步速率；它只是观测值，预算判断与精确账单仍以 `minihns usage` / `usage` 四桶为准。
 

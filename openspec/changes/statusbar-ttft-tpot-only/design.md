@@ -2,7 +2,7 @@
 
 ## 边界
 
-- **改动落点**：`openspec/changes/statusbar-ttft-tpot-only/`（delta）、`docs/prd-web-shell.md`（F12）、`docs/adr/`（新增 0072、0063 标 superseded）、`docs/prototype/`（八个速率行 + 删一页与链接同步）。
+- **改动落点**：`openspec/changes/statusbar-ttft-tpot-only/`（delta）、`docs/prd-web-shell.md`（F12）、`docs/adr/`（新增 0077、0063 标 superseded）、`docs/prototype/`（八个速率行 + 删一页与链接同步）。
 - **不碰**：`shell/`、`src/mini_harness/`、`pyproject.toml`、发布线与 CI。
 
 ## 为什么只改规格

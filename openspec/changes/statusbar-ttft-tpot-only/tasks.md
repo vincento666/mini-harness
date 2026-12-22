@@ -12,7 +12,7 @@
 ## 2 文档
 
 - [x] 2.1 `docs/prd-web-shell.md` F12：`{轮} 轮 {步} 步` 之后的速率段改为 `TPOT <N> tok/s · TTFT <值>`，删掉「最近 3s 指数平滑、reasoning 与正文分列」；头部补 v0.17
-- [x] 2.2 新增 `docs/adr/0072-statusbar-rate-is-ttft-tpot-only.md`；`docs/adr/0063-shell-stream-rate-at-step-end.md` 标 `superseded` 并指向新份
+- [x] 2.2 新增 `docs/adr/0077-statusbar-rate-is-ttft-tpot-only.md`；`docs/adr/0063-shell-stream-rate-at-step-end.md` 标 `superseded` 并指向新份
 - [x] 2.3 `docs/prototype/scenes/` 八个页面（07/08/09/10/12/13/14/16）静态速率行改为 `TPOT 43 tok/s · TTFT 820 ms`
 
 ## 3 原型删页（与速率口径同批）

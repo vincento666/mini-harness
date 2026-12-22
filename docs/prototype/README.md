@@ -104,7 +104,7 @@
 
 - 八个页面（07、08、09、10、12、13、14、16）底部的 `.usage` 原为静态「思考 12 tok/s · 正文 43 tok/s」，现改为 `TPOT 43 tok/s · TTFT 820 ms`，与壳一致。
 - 壳内口径（`shell/src/components/UsageBar.tsx`）：`usage-tpot` 显示 `TPOT <N> tok/s`（`metering.ts` 的 `sessionRate`，会话内已定稿步 `output` 之和 ÷ 生成秒数之和），`usage-ttft` 显示 `TTFT <值>`（`sessionTtft`，已完成步「请求 → 首个 chunk」均值）；两项同组、只有一个 timer 图标。轨迹页每步只有总数（`TrajectoryView.tsx` 的 `step-speed`）。
-- 规格侧的改动走 change `statusbar-ttft-tpot-only`（delta 修 `web-shell` 的计量需求），PRD F12 同步，ADR-0063 由 ADR-0072 取代。
+- 规格侧的改动走 change `statusbar-ttft-tpot-only`（delta 修 `web-shell` 的计量需求），PRD F12 同步，ADR-0063 由 ADR-0077 取代。
 
 ## 本轮删页记录（2026-12-21）
 

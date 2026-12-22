@@ -2,7 +2,7 @@
 
 > 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交
 > 最多覆盖同一 seam 上相邻的 3 个 task。**状态（2026-12-21）**：O1 / O2 已裁（`[team.presets.*]`
-> 为唯一规范名、ADR-0075 已落）；实现按 PR 体积上限（≤400 改动行、≤20 文件）拆成 propose
+> 为唯一规范名、ADR-0076 已落）；实现按 PR 体积上限（≤400 改动行、≤20 文件）拆成 propose
 > 三段 + 实现五支，依次叠加：`-propose-spec`（proposal/tasks/spec delta）、`-propose-design`、
 > `-propose-uat`、`-o1-config`（配置源与校验器）、`-o1-bind`（成员派生读新表）、
 > `-catalog`（目录与整表校验）、`-wiring`（派生门快照与子 config_hash）、`-docs`（ADR、
