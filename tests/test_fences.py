@@ -10,6 +10,7 @@ import pytest
 
 from mini_harness.loop.settings import ApprovalMode, SandboxLevel
 from mini_harness.tools.fences import DispatchContext, judge_fence, path_key
+from paths import case_sensitive
 from tool_harness import dispatch_context
 
 
@@ -33,6 +34,64 @@ def test_the_same_file_written_two_ways_gets_one_path_key(tmp_path: Path) -> Non
         assert upper == lower, "这份文件系统折叠大小写：换一种写法不能绕过 CAS"
     else:
         assert upper != lower, "大小写敏感的文件系统上它们本来就是两个文件"
+
+
+def test_two_real_files_differing_only_in_case_get_two_path_keys(tmp_path: Path) -> None:
+    """F-B：同目录共存的 `a.md` 与 `A.MD` 是两份真实文件，MUST 是两个键。
+
+    折叠会把它们折进同一格（留哪个由 `iterdir` 顺序决定），于是读一份就能写另一份。
+    """
+    if not case_sensitive(tmp_path):
+        pytest.skip("这份文件系统折叠大小写：两份仅大小写不同的文件无法共存")
+    (tmp_path / "a.md").write_text("小写\n", encoding="utf-8")
+    (tmp_path / "A.MD").write_text("大写\n", encoding="utf-8")
+
+    lower = path_key(tmp_path, "a.md")
+    upper = path_key(tmp_path, "A.MD")
+
+    assert Path(lower).name == "a.md"
+    assert Path(upper).name == "A.MD"
+    assert lower != upper, "两份真实文件不能折成一个键"
+
+
+def test_default_ntfs_folds_while_a_case_sensitive_directory_does_not(tmp_path: Path) -> None:
+    """判据 5：默认 NTFS 目录照旧折叠（既有保证不退化），`fsutil` 打开的敏感目录是两键。"""
+    if os.name != "nt":
+        pytest.skip("这条判据要在 Windows 上真跑 fsutil 的目录级大小写敏感")
+    (tmp_path / "a.md").write_text("小写\n", encoding="utf-8")
+    (tmp_path / "A.MD").write_text("大写\n", encoding="utf-8")
+    assert path_key(tmp_path, "a.md") == path_key(tmp_path, "A.MD"), "默认 NTFS 折叠：两种写法同键"
+
+    sensitive = tmp_path / "sensitive"
+    sensitive.mkdir()
+    made = subprocess.run(
+        ["fsutil", "file", "setCaseSensitiveInfo", str(sensitive), "enable"],
+        capture_output=True,
+        text=True,
+    )
+    if made.returncode != 0:
+        pytest.skip(
+            f"这台机器不允许开启目录级大小写敏感：{made.stdout.strip() or made.stderr.strip()}"
+        )
+    (sensitive / "a.md").write_text("小写\n", encoding="utf-8")
+    (sensitive / "A.MD").write_text("大写\n", encoding="utf-8")
+    if not case_sensitive(sensitive):
+        pytest.skip("fsutil 报成功但探测显示这个目录仍折叠大小写，两键侧无法成立")
+    assert path_key(sensitive, "a.md") != path_key(sensitive, "A.MD")
+
+
+def test_a_fold_that_cannot_be_verified_keeps_the_requested_spelling(tmp_path: Path) -> None:
+    """折叠是便利不是权限：候选写法已经不在磁盘上时保留请求写法，绝不放宽判定。
+
+    复现 `_fold_cache` 陈旧的情形（目录列举过一次之后条目被删）：缓存里还留着旧名字，
+    `samefile` 判不出来——这时退让成「不折」，最坏多一把锁、多要一次读。
+    """
+    (tmp_path / "A.MD").write_text("大写\n", encoding="utf-8")
+    path_key(tmp_path, "A.MD")
+    (tmp_path / "A.MD").unlink()
+    (tmp_path / "a.md").write_text("小写\n", encoding="utf-8")
+
+    assert Path(path_key(tmp_path, "a.md")).name == "a.md"
 
 
 def test_dot_dot_path_parts_collapse_into_one_key(tmp_path: Path) -> None:
