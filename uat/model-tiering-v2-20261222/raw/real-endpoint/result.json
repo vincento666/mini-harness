@@ -1,0 +1,81 @@
+{
+  "parent_id": "58f5ae53f1b743c4b93b8fa05016f29c",
+  "prompt": "只做一件事：调用 team_spawn(name=\"scout\", preset=\"explorer\", task=\"只回答两个字：收到\")，拿到结果后用一句话总结本轮，然后结束。不要创建目标。",
+  "member": {
+    "session_id": "d9394bee085448d98189fe12fa82c61d",
+    "entry": "subagent",
+    "preset": "explorer",
+    "start_model": "deepseek-chat",
+    "base_url": "https://api.deepseek.com",
+    "api_key_env": "DEEPSEEK_API_KEY",
+    "model_requests": [
+      "deepseek-chat"
+    ],
+    "first_token_ms_logged": [
+      null
+    ],
+    "first_chunk_wall_ms": null,
+    "first_chunk_ts": null,
+    "first_request_ts": "2026-12-22T06:36:22.806510+00:00",
+    "response_block_types": [
+      [
+        "text"
+      ]
+    ],
+    "response_has_reasoning": false,
+    "reasoning_content_present": false,
+    "usage": [
+      {
+        "input_tokens": 923,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "output_tokens": 2,
+        "reasoning_tokens": 0,
+        "cost_usd": null
+      }
+    ],
+    "stop_reasons": [
+      "MODEL_COMPLETED"
+    ],
+    "turn_ends": 1
+  },
+  "parent": {
+    "session_id": "58f5ae53f1b743c4b93b8fa05016f29c",
+    "entry": "host",
+    "preset": null,
+    "start_model": "deepseek-reasoner",
+    "base_url": "https://api.deepseek.com",
+    "api_key_env": "DEEPSEEK_API_KEY",
+    "model_requests": [
+      "deepseek-reasoner",
+      "deepseek-reasoner"
+    ],
+    "first_token_ms_logged": [
+      331.2
+    ],
+    "first_chunk_wall_ms": 331.5,
+    "first_chunk_ts": "2026-12-22T06:36:22.116588+00:00",
+    "first_request_ts": "2026-12-22T06:36:21.785111+00:00",
+    "response_block_types": [
+      [
+        "reasoning",
+        "tool-call"
+      ]
+    ],
+    "response_has_reasoning": true,
+    "reasoning_content_present": true,
+    "usage": [
+      {
+        "input_tokens": 189,
+        "cache_read_tokens": 5376,
+        "cache_write_tokens": 0,
+        "output_tokens": 202,
+        "reasoning_tokens": 124,
+        "cost_usd": null
+      }
+    ],
+    "stop_reasons": [],
+    "turn_ends": 0
+  },
+  "config": "[team]\nenabled = true\n\n[team.presets.explorer]\ntools = [\"read\"]\nmodel = \"deepseek-chat\"\n"
+}

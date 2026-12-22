@@ -1,0 +1,1009 @@
+{
+  "kind": "parent",
+  "headers": {
+    "Host": "127.0.0.1:8791",
+    "Accept": "*/*",
+    "Accept-Encoding": "gzip, deflate",
+    "Connection": "keep-alive",
+    "User-Agent": "python-httpx/0.28.1",
+    "authorization": "Bearer <local-fake-key>",
+    "Content-Length": "20734",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "model": "deepseek-reasoner",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\n\n可用工具：\nread\nwrite\nedit\nglob\ngrep\nbash\nsubagent\nskill\nexit_plan_mode\npresent\nask_user\ntodo\nget_todos\nget_goal\ncreate_goal\nupdate_goal\nmemory\nmemory_write_topic\n\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\n\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。"
+      },
+      {
+        "role": "user",
+        "content": "PARENT-MARK 建两个成员"
+      },
+      {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_spawn_scout",
+            "type": "function",
+            "function": {
+              "name": "team_spawn",
+              "arguments": "{\"name\": \"scout\", \"preset\": \"explorer\", \"task\": \"CHILD-EXPLORER 读一句话并复述\"}"
+            }
+          },
+          {
+            "id": "call_spawn_critic",
+            "type": "function",
+            "function": {
+              "name": "team_spawn",
+              "arguments": "{\"name\": \"critic\", \"preset\": \"reviewer\", \"task\": \"CHILD-REVIEWER 读一句话并复述\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": "成员已创建：444d89333235451dabfab05729bef9c3",
+        "tool_call_id": "call_spawn_scout"
+      },
+      {
+        "role": "tool",
+        "content": "成员已创建：bc0d688141604df2b044b1bacb59f2c0",
+        "tool_call_id": "call_spawn_critic"
+      },
+      {
+        "role": "assistant",
+        "content": "第一轮完成：两个成员已派出。"
+      },
+      {
+        "role": "user",
+        "content": "PARENT-MARK 唤醒 scout"
+      },
+      {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+          {
+            "id": "call_send_scout",
+            "type": "function",
+            "function": {
+              "name": "send_message",
+              "arguments": "{\"to\": \"scout\", \"content\": \"CHILD-EXPLORER 再确认一次当前模型\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "content": "已投递给 444d89333235451dabfab05729bef9c3（等它本轮收尾，队列 1 条）",
+        "tool_call_id": "call_send_scout"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "read",
+          "description": "读取 UTF-8 文本文件，返回带行号前缀的窗口。要读文件就用它：不要用 bash 里的 cat 这类等价命令，也不必临时写脚本。",
+          "parameters": {
+            "properties": {
+              "file_path": {
+                "title": "File Path",
+                "type": "string"
+              },
+              "offset": {
+                "default": 1,
+                "minimum": 1,
+                "title": "Offset",
+                "type": "integer"
+              },
+              "limit": {
+                "default": 2000,
+                "maximum": 2000,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "file_path"
+            ],
+            "title": "ReadArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "write",
+          "description": "覆盖式写入 UTF-8 文本文件；覆盖已存在的文件前必须先读过。",
+          "parameters": {
+            "properties": {
+              "file_path": {
+                "title": "File Path",
+                "type": "string"
+              },
+              "content": {
+                "title": "Content",
+                "type": "string"
+              }
+            },
+            "required": [
+              "file_path",
+              "content"
+            ],
+            "title": "WriteArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "edit",
+          "description": "在已读过的文件里做字面替换；old_string 必须恰好出现一次。",
+          "parameters": {
+            "properties": {
+              "file_path": {
+                "title": "File Path",
+                "type": "string"
+              },
+              "old_string": {
+                "minLength": 1,
+                "title": "Old String",
+                "type": "string"
+              },
+              "new_string": {
+                "title": "New String",
+                "type": "string"
+              },
+              "replace_all": {
+                "default": false,
+                "title": "Replace All",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file_path",
+              "old_string",
+              "new_string"
+            ],
+            "title": "EditArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "glob",
+          "description": "按 glob 模式匹配工作区里的文件，返回相对路径，按修改时间从新到旧。要列文件就用它（只列文件，不含子目录）：不要用 bash 里的 ls 这类等价命令，也不必临时写脚本。",
+          "parameters": {
+            "properties": {
+              "pattern": {
+                "title": "Pattern",
+                "type": "string"
+              },
+              "path": {
+                "default": ".",
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "pattern"
+            ],
+            "title": "GlobArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "grep",
+          "description": "按正则搜索文本文件，返回「文件:行号: 行内容」形式的匹配行。要搜内容就用它：不要用 bash 里的 grep 这类等价命令，也不必临时写脚本。",
+          "parameters": {
+            "properties": {
+              "pattern": {
+                "title": "Pattern",
+                "type": "string"
+              },
+              "path": {
+                "default": ".",
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "pattern"
+            ],
+            "title": "GrepArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "bash",
+          "description": "在工作区根跑一条真命令（构建、测试、版本控制、进程）并返回它的输出。命令自己的退出码非 0 不是 harness 失败，它出现在结果内容里。列文件用 glob、搜内容用 grep、读文件用 read：不要用 ls / grep / cat 这类等价命令，也不要临时写脚本。",
+          "parameters": {
+            "properties": {
+              "command": {
+                "minLength": 1,
+                "title": "Command",
+                "type": "string"
+              },
+              "timeout_seconds": {
+                "default": 30,
+                "maximum": 600,
+                "minimum": 1,
+                "title": "Timeout Seconds",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "title": "BashArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "subagent",
+          "description": "把一个自足的任务交给独立子会话执行，只取回它的最终文本（spawn）。子会话看不到父会话的历史，也不会继承审批放行；工具面由部署的 preset 决定。",
+          "parameters": {
+            "additionalProperties": false,
+            "description": "`subagent` 的入参：`task` 必须自足（spawn 不继承父会话的历史）。\n\n`agent_preset` 只在部署配了白名单时由 `_args_model` 动态加上；没有任意工具名列表。",
+            "properties": {
+              "task": {
+                "description": "自足的任务提示词：子会话看不到父会话的历史",
+                "title": "Task",
+                "type": "string"
+              },
+              "max_steps": {
+                "anyOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "子会话的步上限",
+                "title": "Max Steps"
+              },
+              "sandbox": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "read-only",
+                      "workspace-write",
+                      "danger-full-access"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "子会话的围栏档位：只能比父会话更窄",
+                "title": "Sandbox"
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "title": "SubagentArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "skill",
+          "description": "按名字加载一个技能的正文；技能清单在受保护头部里。",
+          "parameters": {
+            "description": "`skill` 的入参：一个技能名（kebab-case）。",
+            "properties": {
+              "name": {
+                "description": "技能名，例如 tdd",
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "title": "SkillArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "exit_plan_mode",
+          "description": "在计划模式里提交计划正文并请求批准；只有批准后才退出计划模式。",
+          "parameters": {
+            "description": "提交计划正文；批准由 dispatch 里的审批分支完成。",
+            "properties": {
+              "plan": {
+                "description": "完整计划正文，供人复核",
+                "title": "Plan",
+                "type": "string"
+              }
+            },
+            "required": [
+              "plan"
+            ],
+            "title": "ExitPlanModeArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "present",
+          "description": "把工作区内的产物交给壳；只接受已存在的文件。",
+          "parameters": {
+            "description": "把工作区内的一个产物交给壳。",
+            "properties": {
+              "path": {
+                "description": "产物路径，相对工作区",
+                "title": "Path",
+                "type": "string"
+              },
+              "title": {
+                "description": "给产物起一个短标题",
+                "title": "Title",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "title"
+            ],
+            "title": "PresentArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "ask_user",
+          "description": "向人提一个普通问题并等待回答；问不到人时返回 QUESTION_UNAVAILABLE。",
+          "parameters": {
+            "description": "一个普通问题；`options` 为空表示自由回答。",
+            "properties": {
+              "question": {
+                "description": "要问人的问题，一句话",
+                "title": "Question",
+                "type": "string"
+              },
+              "options": {
+                "description": "可选项；空表示自由回答",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Options",
+                "type": "array"
+              }
+            },
+            "required": [
+              "question"
+            ],
+            "title": "AskUserArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "todo",
+          "description": "提交完整待办列表；每次调用都替换整张表，用 status 标记进度。",
+          "parameters": {
+            "$defs": {
+              "TodoItem": {
+                "description": "一条待办；`id` 由模型自己维护，用于后续更新与完成。",
+                "properties": {
+                  "id": {
+                    "description": "稳定的条目 id，例如 t1",
+                    "title": "Id",
+                    "type": "string"
+                  },
+                  "text": {
+                    "description": "要做的事，一句话",
+                    "title": "Text",
+                    "type": "string"
+                  },
+                  "status": {
+                    "default": "pending",
+                    "enum": [
+                      "pending",
+                      "in_progress",
+                      "completed"
+                    ],
+                    "title": "Status",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "title": "TodoItem",
+                "type": "object"
+              }
+            },
+            "description": "整张待办表；每次调用都提交完整列表（照 DSH 的 whole-list replacement）。",
+            "properties": {
+              "items": {
+                "description": "完整待办列表，按顺序",
+                "items": {
+                  "$ref": "#/$defs/TodoItem"
+                },
+                "title": "Items",
+                "type": "array"
+              }
+            },
+            "required": [
+              "items"
+            ],
+            "title": "TodoArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "get_todos",
+          "description": "读回本段当前的待办表；上下文里看不见表（例如被压缩遮住）时用它。",
+          "parameters": {
+            "description": "无入参：读回当前待办表。",
+            "properties": {},
+            "title": "GetTodosArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "get_goal",
+          "description": "读当前目标：无目标时返回 {\"goal\": null}，否则含快照与 armed。",
+          "parameters": {
+            "description": "无参数：读当前目标。",
+            "properties": {},
+            "title": "GetGoalArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "create_goal",
+          "description": "创建一个目标并开始自动续跑；已有未完成目标时拒绝（单目标）。任务要写文件、改代码、跑命令验证或查多处资料时用它——哪怕用户只说了一句话，也别等用户吩咐流程；objective 复述用户要的结果。建完就结束本轮、只做本轮计划（todo 列出分轮步骤），正式内容从目标轮 1 开始；建完若发现一步能收尾，当轮标 complete。纯问答或寒暄不要用它。",
+          "parameters": {
+            "description": "创建一个目标；`max_rounds` 省略时用部署默认。",
+            "properties": {
+              "objective": {
+                "description": "目标正文，一句话说清要做成什么",
+                "title": "Objective",
+                "type": "string"
+              },
+              "max_rounds": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "自动续跑的轮次上限；省略用部署默认",
+                "title": "Max Rounds"
+              }
+            },
+            "required": [
+              "objective"
+            ],
+            "title": "CreateGoalArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "update_goal",
+          "description": "按 id+revision 改写目标：edit / pause / resume / complete / blocked。",
+          "parameters": {
+            "description": "一次带比较交换的改动：`goal_id` + `revision` 必须与当前快照一致。",
+            "properties": {
+              "goal_id": {
+                "description": "目标的 id，取自 get_goal",
+                "title": "Goal Id",
+                "type": "string"
+              },
+              "revision": {
+                "description": "刚才读到的 revision；不一致会被拒",
+                "minimum": 1,
+                "title": "Revision",
+                "type": "integer"
+              },
+              "action": {
+                "enum": [
+                  "edit",
+                  "pause",
+                  "resume",
+                  "complete",
+                  "blocked"
+                ],
+                "title": "Action",
+                "type": "string"
+              },
+              "objective": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "edit 时的新目标正文",
+                "title": "Objective"
+              },
+              "max_rounds": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "edit 时的轮次上限",
+                "title": "Max Rounds"
+              },
+              "blocked_reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "blocked 时的原因原文",
+                "title": "Blocked Reason"
+              }
+            },
+            "required": [
+              "goal_id",
+              "revision",
+              "action"
+            ],
+            "title": "UpdateGoalArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "memory",
+          "description": "跨会话记忆：add 追加一条；replace 换唯一出现的 old_string；remove 删唯一出现的 old_string；consolidate 一次提交 1-32 项整理，整批原子。consolidate 的每一项都要带 evidence（当前会话里用户消息或工具结果的原文摘录，至少 12 个码点且只出现一次）与 reason；摘录不成立时整批拒绝。scope=project 写项目根 MEMORY.md，user 写 ~/.mini-harness/MEMORY.md。首行是 <!-- mini-memory-index v1 --> 时进入索引模式：用 memory_write_topic 写 topic、用 delete_topic 维护索引，按注入的 Memory dir: 用文件工具读 topic，topic 正文不进上下文；此时 add / replace / remove / consolidate 不可用。只记跨会话仍有用的一行事实，不记临时状态与密钥。仅在用户明确要求记住，或确定是跨会话仍需的事实且当下没有更合适落点时写；一次会话只写必要的条目，不要每轮追加。用户说「记住…」时立即写入。上限 project 2200 / user 1375 字符。",
+          "parameters": {
+            "$defs": {
+              "ConsolidationOperation": {
+                "description": "巩固批次里的一项：动作、正文与依据。",
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "add",
+                      "replace",
+                      "remove"
+                    ],
+                    "title": "Action",
+                    "type": "string"
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Content"
+                  },
+                  "old_string": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Old String"
+                  },
+                  "new_string": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "New String"
+                  },
+                  "evidence": {
+                    "title": "Evidence",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "title": "Reason",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "evidence",
+                  "reason"
+                ],
+                "title": "ConsolidationOperation",
+                "type": "object"
+              }
+            },
+            "properties": {
+              "action": {
+                "description": "add / replace / remove / consolidate / delete_topic",
+                "enum": [
+                  "add",
+                  "replace",
+                  "remove",
+                  "consolidate",
+                  "delete_topic"
+                ],
+                "title": "Action",
+                "type": "string"
+              },
+              "scope": {
+                "description": "project 或 user",
+                "enum": [
+                  "project",
+                  "user"
+                ],
+                "title": "Scope",
+                "type": "string"
+              },
+              "content": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "add 的正文",
+                "title": "Content"
+              },
+              "old_string": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "replace / remove 的目标片段，必须恰好出现一次",
+                "title": "Old String"
+              },
+              "new_string": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "replace 的替换正文，可为空串",
+                "title": "New String"
+              },
+              "operations": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/ConsolidationOperation"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "consolidate 的 1-32 项操作",
+                "title": "Operations"
+              },
+              "topic": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "delete_topic 的 slug",
+                "title": "Topic"
+              }
+            },
+            "required": [
+              "action",
+              "scope"
+            ],
+            "title": "MemoryArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "memory_write_topic",
+          "description": "向索引模式记忆写一个 topic 文件并维护索引行：scope / topic / title / summary / content 五个参数全必填。要求 MEMORY.md 首行是 <!-- mini-memory-index v1 -->，否则返回 MEMORY_INDEX_MODE。同 slug 原位替换索引行；topic 上限 16 KiB。",
+          "parameters": {
+            "description": "topic 写入的窄契约：五个字段全必填，schema 的 `required` 会显式列出它们。",
+            "properties": {
+              "scope": {
+                "description": "project 或 user",
+                "enum": [
+                  "project",
+                  "user"
+                ],
+                "title": "Scope",
+                "type": "string"
+              },
+              "topic": {
+                "description": "topic 的 slug，^[a-z0-9][a-z0-9-]{0,47}$",
+                "title": "Topic",
+                "type": "string"
+              },
+              "title": {
+                "description": "索引标题：非空、单行、≤60 字符、不含 []()",
+                "title": "Title",
+                "type": "string"
+              },
+              "summary": {
+                "description": "索引一句话：非空、单行、≤120 字符",
+                "title": "Summary",
+                "type": "string"
+              },
+              "content": {
+                "description": "topic 正文：非空、≤16 KiB",
+                "title": "Content",
+                "type": "string"
+              }
+            },
+            "required": [
+              "scope",
+              "topic",
+              "title",
+              "summary",
+              "content"
+            ],
+            "title": "WriteTopicArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "send_message",
+          "description": "给团队里的一个队友或 Lead 发一条消息。它在收件人的下一个轮边界成为那一轮的开启输入；收件人正在跑一轮时排队等本轮收尾，不会打断它。",
+          "parameters": {
+            "additionalProperties": false,
+            "description": "`send_message`：一个会话发给另一个会话的一段文本。",
+            "properties": {
+              "to": {
+                "description": "收件人的 roster 名字，或它的 session id",
+                "title": "To",
+                "type": "string"
+              },
+              "content": {
+                "description": "消息正文：收件人在它的下一个轮边界看到它",
+                "title": "Content",
+                "type": "string"
+              }
+            },
+            "required": [
+              "to",
+              "content"
+            ],
+            "title": "SendMessageArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "list_agents",
+          "description": "列出本团队的 Lead 与队友（名字、状态、轮次）；只看 roster，不改任何状态。",
+          "parameters": {
+            "additionalProperties": false,
+            "description": "`list_agents`：只看 roster，不带参数。",
+            "properties": {},
+            "title": "ListAgentsArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "wait_agent",
+          "description": "等一个队友本轮收尾（最长 600 s）。它只等待，不写记录、不占消息队列；队友的收尾通知会作为消息自动到达。",
+          "parameters": {
+            "additionalProperties": false,
+            "description": "`wait_agent`：等一个队友本轮收尾；不造事件、不占队列。",
+            "properties": {
+              "to": {
+                "description": "队友的 roster 名字，或它的 session id",
+                "title": "To",
+                "type": "string"
+              },
+              "timeout_seconds": {
+                "default": 30.0,
+                "description": "最长等待秒数",
+                "maximum": 600.0,
+                "minimum": 0.1,
+                "title": "Timeout Seconds",
+                "type": "number"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "title": "WaitAgentArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "interrupt_agent",
+          "description": "打断 Lead 名下一个正在跑的队友：只发取消信号，不销毁它的会话；它按取消路径自己收尾，日志里留下完整的收尾记录。",
+          "parameters": {
+            "additionalProperties": false,
+            "description": "`interrupt_agent`：打断 Lead 名下一个正在跑的队友（走 C-02 的取消通道）。",
+            "properties": {
+              "to": {
+                "description": "队友的 roster 名字，或它的 session id",
+                "title": "To",
+                "type": "string"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "title": "InterruptAgentArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "team_spawn",
+          "description": "建一个带名字的团队成员并立刻返回：它在后台跑自己的轮，跨轮存活，轮收尾后停在 idle 等消息。名字在同一团队内唯一；额度与 subagent 共用。",
+          "parameters": {
+            "additionalProperties": false,
+            "description": "`team_spawn` 的入参（C-10）：名字、任务，以及可选的部署 preset。",
+            "properties": {
+              "name": {
+                "description": "成员名字：小写字母开头，只含小写字母 / 数字 / 下划线 / 连字符，最长 32",
+                "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                "title": "Name",
+                "type": "string"
+              },
+              "task": {
+                "description": "成员第一轮的自足任务提示词：它看不到 Lead 的历史",
+                "title": "Task",
+                "type": "string"
+              },
+              "preset": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "部署白名单里的 preset id",
+                "title": "Preset"
+              }
+            },
+            "required": [
+              "name",
+              "task"
+            ],
+            "title": "TeamSpawnArgs",
+            "type": "object"
+          }
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "team_stop",
+          "description": "停一个成员并等它收尾：返回时它已经是 ended，不存在 running 残留。不存在的名字返回 TEAM_TARGET_UNKNOWN。",
+          "parameters": {
+            "additionalProperties": false,
+            "description": "`team_stop` 的入参（C-10）：一个成员名字（或它的 session id）。",
+            "properties": {
+              "name": {
+                "description": "要停止的成员：roster 名字或 session id",
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "title": "TeamStopArgs",
+            "type": "object"
+          }
+        }
+      }
+    ],
+    "parallel_tool_calls": true,
+    "reasoning_effort": "high",
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  }
+}

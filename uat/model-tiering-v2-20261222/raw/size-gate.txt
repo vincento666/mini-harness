@@ -1,0 +1,59 @@
+# 规模门禁原始输出（git diff --numstat / --stat）
+## 提交校验
+8ad1690f53a1e8ce9e3aa6b3e95f1293e94c3abe
+9fc16b5f7dfb69394df9488c9a36b0bdc98a15e9
+d01bf6d390aa5063e3eff9399be8706b42f3ec04
+25a49fae75441c786654b60dc28977b35aa250f1
+5658f87a4f90a50b829bd08f1c14df6bfee17bee
+
+## 逐段 numstat 合计
+--- d01bf6d docs(team-model-tiering): design 与 UAT 按 [team.presets].model 快照语义重写
+insertions=179 deletions=91 total_lines=270 files=3
+--- 25a49fa docs(openspec): team-model-tiering 规格补齐 [team.presets].model
+insertions=215 deletions=90 total_lines=305 files=4
+--- 5658f87 feat(team): 成员 preset 的静态模型位与装配期校验
+insertions=188 deletions=21 total_lines=209 files=5
+--- 8ad1690 test(team): 模型绑定的派生与快照判据
+insertions=261 deletions=0 total_lines=261 files=1
+
+## 基线..被测 合计
+insertions=843 deletions=202 total_lines=1045 files=13
+
+## 合计 diff --stat
+ docs/agent-team/03-decisions-and-risks.md          |   2 +-
+ docs/verification/team-model-tiering-uat.md        |  58 +++--
+ openspec/changes/team-model-tiering/design.md      | 210 +++++++++++------
+ openspec/changes/team-model-tiering/proposal.md    | 134 +++++++----
+ .../specs/config-layering/spec.md                  |  85 +++++--
+ .../specs/subagent-delegation/spec.md              |  34 ++-
+ openspec/changes/team-model-tiering/tasks.md       |  52 ++--
+ src/mini_harness/config/assembly.py                |  66 +++++-
+ src/mini_harness/session/assembly.py               |   9 +-
+ src/mini_harness/tools/subagent.py                 |  17 ++
+ tests/test_cli_config.py                           |   7 +-
+ tests/test_team_model_tiering.py                   | 261 +++++++++++++++++++++
+ tests/test_team_presets.py                         | 110 ++++++++-
+ 13 files changed, 843 insertions(+), 202 deletions(-)
+
+## 每段文件清单
+--- d01bf6d
+ docs/agent-team/03-decisions-and-risks.md     |   2 +-
+ docs/verification/team-model-tiering-uat.md   |  58 ++++---
+ openspec/changes/team-model-tiering/design.md | 210 +++++++++++++++++---------
+ 3 files changed, 179 insertions(+), 91 deletions(-)
+--- 25a49fa
+ openspec/changes/team-model-tiering/proposal.md    | 134 ++++++++++++++-------
+ .../specs/config-layering/spec.md                  |  85 ++++++++++---
+ .../specs/subagent-delegation/spec.md              |  34 ++++--
+ openspec/changes/team-model-tiering/tasks.md       |  52 ++++----
+ 4 files changed, 215 insertions(+), 90 deletions(-)
+--- 5658f87
+ src/mini_harness/config/assembly.py  |  66 +++++++++++++++++----
+ src/mini_harness/session/assembly.py |   9 ++-
+ src/mini_harness/tools/subagent.py   |  17 ++++++
+ tests/test_cli_config.py             |   7 +--
+ tests/test_team_presets.py           | 110 +++++++++++++++++++++++++++++++++--
+ 5 files changed, 188 insertions(+), 21 deletions(-)
+--- 8ad1690
+ tests/test_team_model_tiering.py | 261 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 261 insertions(+)

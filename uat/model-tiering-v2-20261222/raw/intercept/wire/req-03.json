@@ -1,0 +1,63 @@
+{
+  "kind": "child-reviewer",
+  "headers": {
+    "Host": "127.0.0.1:8791",
+    "Accept": "*/*",
+    "Accept-Encoding": "gzip, deflate",
+    "Connection": "keep-alive",
+    "User-Agent": "python-httpx/0.28.1",
+    "authorization": "Bearer <local-fake-key>",
+    "Content-Length": "3008",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "model": "deepseek-reasoner",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是 mini-harness 的 agent。在一轮里先装配上下文，再调用工具或回答；工具失败也是结果，不是异常。回答用 GitHub 风格 Markdown。代码样本或多行代码片段必须放在三反引号围栏里，并尽量带语言标注（例如 ```python）；命令、路径、环境变量、代码标识符请用行内反引号包住；不要只写一行语言名来代替围栏。\n\n可用工具：\nread\n\n运行环境：os=posix，bash 经 /bin/sh -c 执行。列文件用 glob、搜内容用 grep、读文件用 read。真要跑 shell 命令时，用 ls -R / tail。命令输出按 UTF-8 解码，不是合法 UTF-8 的字节会显示为替换字符。\n\n你是被委派的子代理：权限范围在启动时已固定，不能在本会话里放宽——需要审批的操作会被自动拒绝。这个任务需要超出该范围的访问时，不要重试被拒绝的操作；把这个限制写进你的回复，让发起委派的代理去处理。\n\n你在一个多轮循环里工作：一次输入开一轮，一轮由若干步组成，步数有上限。\n写满步数上限只是本轮结束，不是失败。若你有 create_goal 工具：目标为 active、已武装、还有轮次额度、没有待回答的问题，且没有连续零动作触发停滞时，结束本轮会自动开始下一目标轮；条件不满足时不会自动续跑。\n人输入开的轮不推进目标轮次；创建目标只是登记长任务，想分轮完成就在创建后结束本轮。\n若你有 create_goal 工具且手上的任务要写文件、改代码、跑命令验证或查多处资料——哪怕人只给了一句话，也别等人吩咐流程：第一步就建目标，objective 复述人要的结果；建目标的那一轮只做计划（用 todo 列出分轮步骤）就结束，不要在本轮写正式内容，正式内容从目标轮 1 开始。每个目标轮只推进一块可验收的工作，做完就停在轮边界，不要在一轮里把整个任务干完；每轮收尾用 todo 记一句进度。建完若发现一步就能收尾，当轮用 update_goal 标 complete。纯问答、寒暄或一步能做完的小改动不要建目标。\n若你有 update_goal 工具：真正完成时才调用它标 complete，不要用文字宣告代替。"
+      },
+      {
+        "role": "user",
+        "content": "CHILD-REVIEWER 读一句话并复述"
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "read",
+          "description": "读取 UTF-8 文本文件，返回带行号前缀的窗口。要读文件就用它：不要用 bash 里的 cat 这类等价命令，也不必临时写脚本。",
+          "parameters": {
+            "properties": {
+              "file_path": {
+                "title": "File Path",
+                "type": "string"
+              },
+              "offset": {
+                "default": 1,
+                "minimum": 1,
+                "title": "Offset",
+                "type": "integer"
+              },
+              "limit": {
+                "default": 2000,
+                "maximum": 2000,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "file_path"
+            ],
+            "title": "ReadArgs",
+            "type": "object"
+          }
+        }
+      }
+    ],
+    "parallel_tool_calls": true,
+    "reasoning_effort": "high"
+  }
+}

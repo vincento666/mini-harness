@@ -1,0 +1,72 @@
+############ A-mock-model ############
+exit_code=2
+--- stderr ---
+INVALID_ARGUMENT: [team.presets] 不能在 provider=mock 下绑定模型：explorer 的 model 没有可生效的端点
+--- stdout ---
+--- sessions/ ---
+
+############ B-empty ############
+exit_code=2
+--- stderr ---
+INVALID_ARGUMENT: [team.presets].explorer.model 必须是非空字符串
+--- stdout ---
+--- sessions/ ---
+
+############ C-blank ############
+exit_code=2
+--- stderr ---
+INVALID_ARGUMENT: [team.presets].explorer.model 必须是非空字符串
+--- stdout ---
+--- sessions/ ---
+
+############ D-nonstring ############
+exit_code=2
+--- stderr ---
+INVALID_ARGUMENT: [team.presets].explorer.model 必须是非空字符串
+--- stdout ---
+--- sessions/ ---
+
+############ F-allowed-models ############
+exit_code=2
+--- stderr ---
+INVALID_ARGUMENT: [team] 里有未知的键：allowed_models
+--- stdout ---
+--- sessions/ ---
+
+############ G-subagent-model ############
+exit_code=2
+--- stderr ---
+INVALID_ARGUMENT: [subagent.presets].explorer 不接受 model：成员模型写在 [team.presets.explorer].model，[subagent.presets] 只服务普通 subagent
+--- stdout ---
+--- sessions/ ---
+
+############ H-both ############
+exit_code=2
+--- stderr ---
+INVALID_ARGUMENT: [subagent.presets].explorer 不接受 model：成员模型写在 [team.presets.explorer].model，[subagent.presets] 只服务普通 subagent
+--- stdout ---
+--- sessions/ ---
+
+############ I-tier ############
+exit_code=2
+--- stderr ---
+INVALID_ARGUMENT: [team.presets].explorer 里有未知的键：tier
+--- stdout ---
+--- sessions/ ---
+
+############ J-max-members ############
+exit_code=2
+--- stderr ---
+INVALID_ARGUMENT: [team] 里有未知的键：max_members
+--- stdout ---
+--- sessions/ ---
+
+############ K-mock-no-model ############
+exit_code=0
+--- stderr ---
+工作区 /tmp/uat-work/assembly/K-mock-no-model/ws
+--- stdout ---
+eecdf7eed4124dcd8edf4eea5de922e3
+--- sessions/ ---
+eecdf7eed4124dcd8edf4eea5de922e3.jsonl
+

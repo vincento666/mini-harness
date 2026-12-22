@@ -1,0 +1,21 @@
+# 四道门禁实测（工作副本 /tmp/uat-mt2 @ 8ad1690，未改动仓库）
+python: Python 3.13.5
+
+## ruff format --diff src tests
+174 files already formatted
+exit=0
+
+## ruff check src tests
+All checks passed!
+exit=0
+
+## mypy --strict src
+Success: no issues found in 62 source files
+exit=0
+
+## coverage（erase/run/combine/report 三步，pytest 输出尾部）
+1695 passed, 29 skipped in 758.96s (0:12:38)
+src/mini_harness/verifier.py                      175      5  97.14%
+--------------------------------------------------------------------
+TOTAL                                            9460    533  94.37%
+exit=0

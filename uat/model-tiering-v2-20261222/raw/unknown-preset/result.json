@@ -1,0 +1,16 @@
+{
+  "tool_results": [
+    {
+      "outcome": "TOOL_ARGS_INVALID",
+      "content": "未知的 preset：ghost",
+      "meta": null
+    }
+  ],
+  "session_files": [
+    "1dc0103cc2db48a78a414804b05a0890.jsonl"
+  ],
+  "child_sessions": 0,
+  "stop_reasons": [
+    "MODEL_COMPLETED"
+  ]
+}

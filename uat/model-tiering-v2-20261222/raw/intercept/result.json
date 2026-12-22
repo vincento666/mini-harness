@@ -1,0 +1,405 @@
+{
+  "parent_id": "e1b4594634574069b86f7ed774d97d2f",
+  "turn1": {
+    "by_preset": {
+      "explorer": {
+        "session_id": "444d89333235451dabfab05729bef9c3",
+        "preset": "explorer",
+        "start_model": "deepseek-chat",
+        "base_url": "http://127.0.0.1:8791/v1",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "provider": "deepseek",
+        "tools": [
+          "read"
+        ],
+        "components": [
+          {
+            "id": "provider/deepseek",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "approval/unavailable",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "tool/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "context/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "compaction/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "failure/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "memory/file",
+            "version": "1.0.0",
+            "config_hash": "715a86e7d038"
+          },
+          {
+            "id": "skill/filesystem",
+            "version": "1.0.0",
+            "config_hash": "946dd7807fa7"
+          },
+          {
+            "id": "subagent/presets",
+            "version": "1.0.0",
+            "config_hash": "f1898c4bb1ce"
+          },
+          {
+            "id": "runner/posix",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          }
+        ],
+        "model_requests": [
+          "deepseek-chat"
+        ],
+        "request_providers": [
+          "deepseek"
+        ],
+        "turn_ends": [
+          "MODEL_COMPLETED"
+        ]
+      },
+      "reviewer": {
+        "session_id": "bc0d688141604df2b044b1bacb59f2c0",
+        "preset": "reviewer",
+        "start_model": "deepseek-reasoner",
+        "base_url": "http://127.0.0.1:8791/v1",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "provider": "deepseek",
+        "tools": [
+          "read"
+        ],
+        "components": [
+          {
+            "id": "provider/deepseek",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "approval/unavailable",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "tool/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "context/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "compaction/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "failure/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "memory/file",
+            "version": "1.0.0",
+            "config_hash": "715a86e7d038"
+          },
+          {
+            "id": "skill/filesystem",
+            "version": "1.0.0",
+            "config_hash": "946dd7807fa7"
+          },
+          {
+            "id": "subagent/presets",
+            "version": "1.0.0",
+            "config_hash": "f1898c4bb1ce"
+          },
+          {
+            "id": "runner/posix",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          }
+        ],
+        "model_requests": [
+          "deepseek-reasoner"
+        ],
+        "request_providers": [
+          "deepseek"
+        ],
+        "turn_ends": [
+          "MODEL_COMPLETED"
+        ]
+      }
+    },
+    "parent": {
+      "model": "deepseek-reasoner",
+      "base_url": "http://127.0.0.1:8791/v1",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "provider": "deepseek",
+      "model_requests": [
+        "deepseek-reasoner",
+        "deepseek-reasoner"
+      ]
+    }
+  },
+  "turn2": {
+    "scout_session_id": "444d89333235451dabfab05729bef9c3",
+    "scout_model_requests": [
+      "deepseek-chat",
+      "deepseek-chat"
+    ]
+  },
+  "turn3": {
+    "by_preset": {
+      "explorer": {
+        "session_id": "444d89333235451dabfab05729bef9c3",
+        "preset": "explorer",
+        "start_model": "deepseek-chat",
+        "base_url": "http://127.0.0.1:8791/v1",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "provider": "deepseek",
+        "tools": [
+          "read"
+        ],
+        "components": [
+          {
+            "id": "provider/deepseek",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "approval/unavailable",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "tool/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "context/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "compaction/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "failure/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "memory/file",
+            "version": "1.0.0",
+            "config_hash": "715a86e7d038"
+          },
+          {
+            "id": "skill/filesystem",
+            "version": "1.0.0",
+            "config_hash": "946dd7807fa7"
+          },
+          {
+            "id": "subagent/presets",
+            "version": "1.0.0",
+            "config_hash": "f1898c4bb1ce"
+          },
+          {
+            "id": "runner/posix",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          }
+        ],
+        "model_requests": [
+          "deepseek-chat",
+          "deepseek-chat"
+        ],
+        "request_providers": [
+          "deepseek"
+        ],
+        "turn_ends": [
+          "MODEL_COMPLETED",
+          "MODEL_COMPLETED"
+        ]
+      },
+      "explorer#8bbb12": {
+        "session_id": "8bbb1295c9884886a73ebfb493163bb6",
+        "preset": "explorer",
+        "start_model": "deepseek-chat-v2",
+        "base_url": "http://127.0.0.1:8791/v1",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "provider": "deepseek",
+        "tools": [
+          "read"
+        ],
+        "components": [
+          {
+            "id": "provider/deepseek",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "approval/unavailable",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "tool/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "context/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "compaction/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "failure/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "memory/file",
+            "version": "1.0.0",
+            "config_hash": "715a86e7d038"
+          },
+          {
+            "id": "skill/filesystem",
+            "version": "1.0.0",
+            "config_hash": "946dd7807fa7"
+          },
+          {
+            "id": "subagent/presets",
+            "version": "1.0.0",
+            "config_hash": "f996cad8e2f0"
+          },
+          {
+            "id": "runner/posix",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          }
+        ],
+        "model_requests": [
+          "deepseek-chat-v2"
+        ],
+        "request_providers": [
+          "deepseek"
+        ],
+        "turn_ends": [
+          "MODEL_COMPLETED"
+        ]
+      },
+      "reviewer": {
+        "session_id": "bc0d688141604df2b044b1bacb59f2c0",
+        "preset": "reviewer",
+        "start_model": "deepseek-reasoner",
+        "base_url": "http://127.0.0.1:8791/v1",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "provider": "deepseek",
+        "tools": [
+          "read"
+        ],
+        "components": [
+          {
+            "id": "provider/deepseek",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "approval/unavailable",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "tool/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "context/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "compaction/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "failure/default",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          },
+          {
+            "id": "memory/file",
+            "version": "1.0.0",
+            "config_hash": "715a86e7d038"
+          },
+          {
+            "id": "skill/filesystem",
+            "version": "1.0.0",
+            "config_hash": "946dd7807fa7"
+          },
+          {
+            "id": "subagent/presets",
+            "version": "1.0.0",
+            "config_hash": "f1898c4bb1ce"
+          },
+          {
+            "id": "runner/posix",
+            "version": "1.0.0",
+            "config_hash": "44136fa355b3"
+          }
+        ],
+        "model_requests": [
+          "deepseek-reasoner"
+        ],
+        "request_providers": [
+          "deepseek"
+        ],
+        "turn_ends": [
+          "MODEL_COMPLETED"
+        ]
+      }
+    },
+    "parent": {
+      "model": "deepseek-reasoner",
+      "base_url": "http://127.0.0.1:8791/v1",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "provider": "deepseek",
+      "model_requests": [
+        "deepseek-reasoner",
+        "deepseek-reasoner",
+        "deepseek-reasoner",
+        "deepseek-reasoner",
+        "deepseek-reasoner",
+        "deepseek-reasoner"
+      ]
+    }
+  },
+  "config_v2": "[team]\nenabled = true\n\n[team.presets.explorer]\ntools = [\"read\"]\nmodel = \"deepseek-chat-v2\"\n\n[team.presets.reviewer]\ntools = [\"read\"]\n"
+}
