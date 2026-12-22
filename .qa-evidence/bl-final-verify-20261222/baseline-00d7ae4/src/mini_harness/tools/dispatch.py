@@ -1,0 +1,306 @@
+"""工具派发管线：校验 → 围栏与 approval → 执行。任一环节的失败都是结果。"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from mini_harness.provider.contract import ToolCall
+from mini_harness.tools.command_runner import SandboxUnavailable
+from mini_harness.tools.fences import (
+    ApprovalDecision,
+    ApprovalGate,
+    DispatchContext,
+    FenceCode,
+    judge_fence,
+    path_key,
+)
+from mini_harness.tools.registry import ToolCatalog, ToolResult
+
+
+@dataclass(frozen=True)
+class DispatchOutcome:
+    """一次派发的全部结论：给 `tool/result` 的结果，加上要不要写 `approval/*` 与 `error/fence`。
+
+    `path` 与 `raw_path` 是围栏拒绝时写进 `error/fence` 的两个路径字段。
+    """
+
+    result: ToolResult
+    approval: ApprovalDecision | None = None
+    fence_code: FenceCode | None = None
+    path: str | None = None
+    raw_path: str | None = None
+    # 这次调用是否批准了计划退出；步循环据此写 `plan/mode {active: false}`。
+    plan_exit: bool = False
+
+
+PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset(
+    {"write", "edit", "bash", "subagent", "memory", "memory_write_topic", "team_spawn", "team_stop"}
+)
+
+# 「要问人」的落盘钩子：提问之前先写 `approval/request`，写不进去就不问人（ADR-0002 第 9 条）。
+ApprovalAsked = Callable[[ToolCall], bool]
+
+
+async def dispatch_tool_call(
+    call: ToolCall,
+    registry: ToolCatalog,
+    context: DispatchContext,
+    approval_gate: ApprovalGate,
+    on_approval_request: ApprovalAsked | None = None,
+    on_stage: Callable[[str], None] | None = None,
+) -> DispatchOutcome:
+    """按六个环节固定顺序判定。校验失败不做围栏判定，围栏拒绝不执行。"""
+    stages = on_stage if on_stage is not None else (lambda _name: None)
+
+    def finished(outcome: DispatchOutcome) -> DispatchOutcome:
+        stages("result")
+        return outcome
+
+    stages("pre-execute")
+    definition = registry.lookup(call.name)
+    if definition is None:
+        return finished(
+            DispatchOutcome(
+                ToolResult(outcome="UNKNOWN_TOOL", content=f"未注册的工具：{call.name}")
+            )
+        )
+    if (
+        context.plan_active
+        and definition.name in PLAN_BLOCKED_TOOLS
+        and not definition.args_model.per_call_mutates
+    ):
+        return finished(
+            DispatchOutcome(
+                ToolResult(
+                    outcome="DENIED_BY_PLAN",
+                    content="计划模式：先提交计划并获批准，再执行写操作。",
+                )
+            )
+        )
+
+    try:
+        args = definition.args_model.model_validate(call.arguments)
+    except ValidationError as exc:
+        return finished(
+            DispatchOutcome(
+                ToolResult(
+                    outcome="TOOL_ARGS_INVALID", content=f"工具 {call.name} 的入参不合法：{exc}"
+                )
+            )
+        )
+
+    if definition.requires_network and not context.network_access:
+        # 联网权限关闭：网络类工具在派发前拒绝，不执行、不重试，也不走审批。
+        return finished(
+            DispatchOutcome(
+                ToolResult(
+                    outcome="NETWORK_DISABLED",
+                    content="无法联网：当前会话已关闭联网权限",
+                )
+            )
+        )
+
+    mutates = definition.mutates and args.mutates()
+    if (
+        context.plan_active
+        and definition.name in PLAN_BLOCKED_TOOLS
+        and definition.args_model.per_call_mutates
+        and mutates
+    ):
+        return finished(
+            DispatchOutcome(
+                ToolResult(
+                    outcome="DENIED_BY_PLAN",
+                    content="计划模式：先提交计划并获批准，再执行写操作。",
+                )
+            )
+        )
+
+    if call.name == "exit_plan_mode":
+        if not context.plan_active:
+            return finished(
+                DispatchOutcome(ToolResult("TOOL_ARGS_INVALID", "计划模式未开启，不能提交计划"))
+            )
+        if on_approval_request is not None and not on_approval_request(call):
+            return finished(DispatchOutcome(ToolResult("TOOL_IO_FAILED", "计划复核写不进日志")))
+        plan_approval = await approval_gate.request(
+            tool_call_id=call.id, tool_name=call.name, detail="计划复核"
+        )
+        if plan_approval != "APPROVED":
+            return finished(
+                DispatchOutcome(
+                    ToolResult(
+                        "DENIED_BY_APPROVAL",
+                        "人拒绝了这份计划，仍在计划模式"
+                        if plan_approval == "DENIED"
+                        else "问不到人复核计划，仍在计划模式",
+                    ),
+                    approval=plan_approval,
+                    fence_code=_approval_denial_code(plan_approval),
+                )
+            )
+        result = await definition.run(args, replace(context, tool_call_id=call.id))
+        return finished(DispatchOutcome(result, approval=plan_approval, plan_exit=True))
+
+    stages("guard")
+    decision = judge_fence(context, raw_path=args.target_path(), mutates=mutates)
+    if decision.outcome == "DENIED":
+        return finished(
+            DispatchOutcome(
+                ToolResult(outcome="DENIED_BY_FENCE", content=decision.detail),
+                fence_code=decision.code,
+                path=decision.path,
+                raw_path=decision.raw_path,
+            )
+        )
+
+    approval: ApprovalDecision | None = None
+    if decision.outcome == "NEEDS_APPROVAL":
+        question = decision.detail or args.approval_detail()
+        if on_approval_request is not None and not on_approval_request(call):
+            return finished(
+                DispatchOutcome(
+                    ToolResult(
+                        outcome="TOOL_IO_FAILED",
+                        content=f"工具 {call.name} 的 approval 记录写不进日志",
+                    )
+                )
+            )
+        approval = await approval_gate.request(
+            tool_call_id=call.id, tool_name=definition.name, detail=question
+        )
+        if approval != "APPROVED":
+            return finished(
+                DispatchOutcome(
+                    ToolResult(
+                        outcome="DENIED_BY_APPROVAL",
+                        content=f"没有获得批准：{question}",
+                    ),
+                    approval=approval,
+                    fence_code=_approval_denial_code(approval),
+                    path=decision.path,
+                    raw_path=decision.raw_path,
+                )
+            )
+
+    # 写作用域租约（BL-01）：围栏与 approval 都通过之后、执行之前取租；没有会话即不取租。
+    leases = context.leases
+    raw_target = args.target_path()
+    lease_path: str | None = None
+    lease_owner: str | None = None
+    if mutates and raw_target is not None and leases is not None and context.session is not None:
+        lease_path = path_key(context.workspace, raw_target)
+        lease_owner = context.session.log.session_id
+        conflict = await leases.acquire(
+            path=lease_path,
+            owner=lease_owner,
+            parent=context.session.settings.parent_session_id,
+            tool=definition.name,
+        )
+        if conflict is not None:
+            # 复用结果词但不套用围栏的终止语义：`fence_code` 保持 `None`（ADR-0068）。
+            return finished(
+                DispatchOutcome(
+                    ToolResult(
+                        outcome="DENIED_BY_FENCE",
+                        content=(
+                            f"文件 {raw_target} 正被会话 {conflict.holder[:8]} 的 "
+                            f"{conflict.tool} 写入，等待 {conflict.waited:g} 秒后仍未释放；"
+                            "稍后重试或换别的文件。"
+                        ),
+                    ),
+                    approval=approval,
+                )
+            )
+
+    try:
+        stages("execute")
+        # 每次调用都带上自己的身份：子会话的 `session/start` 靠它与父结果对上（M12）。
+        result = await definition.run(args, replace(context, tool_call_id=call.id))
+    except TimeoutError as exc:
+        # `TimeoutError` 是 `OSError` 的子类：这一条 MUST 排在 `OSError` 之前。
+        return finished(
+            DispatchOutcome(
+                ToolResult(outcome="TOOL_TIMEOUT", content=f"工具 {call.name} 执行超时：{exc}"),
+                approval=approval,
+            )
+        )
+    except asyncio.CancelledError:
+        # ADR-0007：取消打断正在执行的调用，它也是结果；步循环随后写 `tool/cancelled` 并收尾。
+        return finished(
+            DispatchOutcome(
+                ToolResult(outcome="TOOL_CANCELLED", content=f"工具 {call.name} 的执行被打断"),
+                approval=approval,
+            )
+        )
+    except OSError as exc:
+        # 不变量 B：执行区间的 I/O 失败也是结果，不抛异常打断步。
+        return finished(
+            DispatchOutcome(
+                ToolResult(
+                    outcome="TOOL_IO_FAILED", content=f"工具 {call.name} 读写文件失败：{exc}"
+                ),
+                approval=approval,
+            )
+        )
+    except SandboxUnavailable as exc:
+        # fail closed：没有受限 runner 就拒绝，绝不回退到未隔离执行。
+        return finished(
+            DispatchOutcome(
+                ToolResult(
+                    outcome="DENIED_BY_FENCE",
+                    content=f"没有可用的受限命令执行器：{exc}",
+                ),
+                approval=approval,
+                fence_code="SANDBOX_UNAVAILABLE",
+            )
+        )
+    finally:
+        # 持有期就是这一次调用：正常返回、结果词失败、异常与取消都在这里释放。
+        if lease_path is not None and lease_owner is not None and leases is not None:
+            leases.release(path=lease_path, owner=lease_owner)
+
+    if result.outcome != "OK":
+        return finished(DispatchOutcome(result, approval=approval))
+    stages("post-execute")
+    stages("finalizeContent")
+    result = _finalize_content(result, definition.name, context.workspace)
+    return finished(DispatchOutcome(result, approval=approval))
+
+
+def _finalize_content(result: ToolResult, tool_name: str, workspace: Path) -> ToolResult:
+    """最终内容收尾：bash 的尾部策略与其它工具的头尾剪枝都只在这里做。"""
+    if result.outcome != "OK":
+        return result
+    if tool_name == "bash":
+        from mini_harness.tools.bash_tools import bound_bash_content
+
+        try:
+            return ToolResult(
+                outcome=result.outcome,
+                content=bound_bash_content(result.content, workspace),
+            )
+        except OSError as exc:
+            return ToolResult(outcome="TOOL_IO_FAILED", content=f"bash 结果 spill 失败：{exc}")
+    if tool_name == "read":
+        # read 有自己的 capped window + offset 续读约定，剪枝会造成 read → spill → read 循环。
+        return result
+    if tool_name == "read":
+        # read 有自己的 capped window + offset 续读约定，剪枝会造成 read → spill → read 循环。
+        return result
+    from mini_harness.tools.retention import prune_tool_content
+
+    content, pruned = prune_tool_content(result.content, tool_name, workspace)
+    if pruned is None:
+        return result
+    return ToolResult(outcome=result.outcome, content=content, meta={"pruned": pruned})
+
+
+def _approval_denial_code(approval: ApprovalDecision) -> FenceCode:
+    """「人拒了」与「问不到人」共用结果词 `DENIED_BY_APPROVAL`，但 `error/fence.code` 要分开。"""
+    return "APPROVAL_DENIED" if approval == "DENIED" else "APPROVAL_UNAVAILABLE"

@@ -1,0 +1,74 @@
+
+===== 0. 环境事实 =====
+sys.platform      = linux
+shutil.which bwrap= None
+workspace         = /tmp/bl-writedeny-_cvn9fqm/ws
+
+===== 1. 平台后端选择与真实探针（未装 bwrap） =====
+provider = LinuxBwrapWriteDeny
+probe    = FAIL SandboxUnavailable: 找不到 bwrap：Linux 上的 OS 写拒绝需要部署安装 bubblewrap
+
+===== 2. 产品代码会执行的 Linux argv（LinuxBwrapWriteDeny.confine，仅生成不执行） =====
+[
+  "/usr/bin/bwrap",
+  "--ro-bind",
+  "/",
+  "/",
+  "--dev",
+  "/dev",
+  "--proc",
+  "/proc",
+  "--unshare-pid",
+  "--die-with-parent",
+  "--tmpfs",
+  "/tmp",
+  "--setenv",
+  "TMPDIR",
+  "/tmp",
+  "--bind",
+  "/tmp/bl-writedeny-_cvn9fqm/ws",
+  "/tmp/bl-writedeny-_cvn9fqm/ws",
+  "--",
+  "/bin/sh",
+  "-c",
+  "echo hi > a.md"
+]
+
+===== 3. 产品代码会执行的 macOS Seatbelt profile（纯文本生成，不需 macOS） =====
+(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath "/tmp/bl-writedeny-_cvn9fqm/ws") (subpath "/tmp") (literal "/dev/null"))
+
+
+===== 4. 真后端缺席时派发 bash（os_write_deny=True，不注入后端） =====
+outcome     = DENIED_BY_FENCE
+fence_code  = SANDBOX_UNAVAILABLE
+content     = 没有可用的受限命令执行器：没有装配 OS 写拒绝后端
+a.md        = 原始内容
+leases      = []
+
+===== 5. 持有者会话真持租 + 另一会话 bash 写同一文件（fake 后端执行） =====
+持有者租约键 = ['/tmp/bl-writedeny-_cvn9fqm/ws/a.md']
+a.md(持有者执行前存在?) = True
+confine 入参 = [('/tmp/bl-writedeny-_cvn9fqm/ws', 'echo BASH > a.md')]
+a.md(bash 返回瞬间) = BASH
+bash outcome = OK
+bash content = 退出码 0
+write outcome= OK
+a.md(最终)   = 持有者
+租约表(终)   = []
+持有者执行区间内在飞时长 ≈ 0.2s + bash 全跑完才返回
+
+===== 6. 替身 OS 层（minibwrap = 同一 argv 的挂载拓扑）下，bash 写被租约持有的文件 =====
+持有者租约键 = ['/tmp/bl-writedeny-_cvn9fqm/ws/a.md']
+shim bash outcome = OK
+shim bash content = 退出码 2
+/bin/sh: 1: cannot create /workspace/blw-outside-27852.txt: Read-only file system
+a.md(shim 返回瞬间) = SHIM
+工作区外文件存在? = False
+write outcome = OK
+a.md(最终) = 持有者2
+
+===== 7. 结束时间戳 =====
+2026-12-22 09:27:23
