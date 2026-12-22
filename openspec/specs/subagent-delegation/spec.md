@@ -286,4 +286,28 @@ Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, t
 - **WHEN** 一个成员停在 `idle`，两次查询之间没有消息、没有停止调用
 - **THEN** 两次查询的 `status` 都是 `idle`、条目数相同、子日志没有新增记录
 
+### Requirement: 完成通知走同一通道且按 roster 名字寻址
+
+成员一轮或一次运行收尾时，宿主 SHALL 经既有 `user/message` 事件（`source.kind="agent"`、`from_name` 为成员 roster 名字）给 Lead 发一条完成通知，Lead MUST NOT 需要轮询才知道成员已收尾。正文 SHALL 含 `status`（最后一条 `turn/end` 或 `session/end` 的 `stop_reason` 是 `MODEL_COMPLETED` 时取 `ok`，否则 `failed`）与成员最后一段正文（截断到 600 字符，无正文时用固定句）：两项都从成员日志读，回执 MUST 保持八键、MUST NOT 为此新增 `summary` 键。通知 SHALL 在摘除该成员活登记之前发出。`wait_agent` SHALL 只等接收方本轮收尾、不写记录；目标按 roster 名字或 `session_id` 解析，都不可达时是 `TEAM_TARGET_UNKNOWN` 且不落账；成员 MUST NOT 创建成员。
+
+#### Scenario: 成员收尾通知 Lead
+
+- **WHEN** 一个成员跑完一轮并收尾
+- **THEN** Lead 的下一个轮边界能看到一条 `source.kind == "agent"` 的完成通知，正文含该成员的 `status` 与它最后一段正文
+
+#### Scenario: 没有收尾正文也发通知
+
+- **WHEN** 一个成员的日志里没有带正文的 `model/response` 就收尾了
+- **THEN** 通知正文用固定句而不是空串，Lead 仍能在自己的下一个轮边界看到它
+
+#### Scenario: 未知目标不落账
+
+- **WHEN** `send_message` 的目标名字与 `session_id` 都不存在
+- **THEN** 结果词是 `TEAM_TARGET_UNKNOWN`，收发双方日志都不新增记录
+
+#### Scenario: 成员不能建成员
+
+- **WHEN** 一个成员尝试创建另一个成员
+- **THEN** 结果是既有的 `DEPTH_EXCEEDED`，不产生新会话
+
 
