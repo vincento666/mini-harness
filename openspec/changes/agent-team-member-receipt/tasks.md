@@ -39,7 +39,7 @@
 
 ## 5. 收尾（change 末尾固定四项）
 
-- [ ] 5.1 真实端点验收：**未跑**——本沙箱没有 provider 密钥、没有显式 `--proxy`；留给有密钥的验收会话。
-- [ ] 5.2 UAT 验收：**待独立代理**（骨架 U1–U6 已立，见 `docs/verification/agent-team-member-receipt-uat.md`）；实现者不自我判定。
+- [x] 5.1 真实端点验收：由独立验收会话跑（DeepSeek `deepseek-flash` + 显式 `--proxy`）：A 真 `team_spawn` → 空闲回收 → `status=ok；stop_reason=MODEL_COMPLETED`；B 真取消 → `status=io_failed；stop_reason=ABORTED`；`real_exit=0`，判 PASS。实现者沙箱无密钥，未自跑。
+- [x] 5.2 UAT 验收：独立代理（`agv2_f0ca96…`）执行并判决 **PASS WITH FINDINGS**，U1–U6 全 PASS，观察表与 Attention 已落 `docs/verification/agent-team-member-receipt-uat.md`；实现者未参与执行与判决。
 - [x] 5.3 变异测试一轮：六颗种子，记录 `docs/verification/agent-team-member-receipt-mutation.md`。
 - [x] 5.4 Learning Gate：见 `docs/lessons.md` 收件箱与 `-mutation.md` 的 Learning Gate 一节。

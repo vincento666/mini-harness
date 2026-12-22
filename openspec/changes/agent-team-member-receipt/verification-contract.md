@@ -61,7 +61,7 @@
 
 - **已满足**：C-05（八键回执）、C-07（通知载体与 Inbox）、C-10（成员生命周期）、BL-03 / BL-04 / BL-05（均在 `00d7ae4`）。
 - 无新增运行时依赖；不动 `pyproject.toml` 与覆盖率地板。
-- **阻塞上报项**：**D-1**（人裁的「记 `failed`」不是 `SubagentStatus` 成员，本 change 落 `io_failed`）见 design §7，待裁；**D-2**（BL-03 / C-07 delta 未 sync）属既有账务；**D-3**（`ABORTED → ok` 分支不可达）已写进 delta。
+- **阻塞上报项**：**D-1**（人裁的「记 `failed`」不是 `SubagentStatus` 成员，本 change 落 `io_failed`）见 design §7，待裁；**D-2**（BL-03 / C-07 delta 未 sync）属既有账务；**D-3**（`ABORTED → ok` 分支**实测可达**，原件里 inferred 的「不可达」已被控制台推翻，见 design §7）已写进 delta 与判据（N1 + `tests/test_subagent.py` 取消路径）。
 
 ## 4. 回滚与可逆性
 
@@ -77,7 +77,7 @@
 
 - 不验 UI（无 UI 改动）。
 - 不验「空闲回收与正常完成在词面上可区分」（本 change 明示不区分，见 delta 的已知代价）。
-- 不验 `ABORTED → ok` 分支的可达性（任务卡判为不可达，无判据可写）。
+- `ABORTED → ok` 分支**已从「不验」转正**：实测可达（design D-3；`tests/test_subagent.py::test_a_cancelled_child_leaves_the_parent_result_without_a_receipt` 走的正是这条路径），可达性由 N1 与那条判据的 `TOOL_IO_FAILED` 期望钉住。
 - 不验真实端点（本沙箱无密钥），留给验收会话。
 
 ## Attention（交付前证据审计，apply 收尾填）
