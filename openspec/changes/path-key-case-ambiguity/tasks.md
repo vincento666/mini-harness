@@ -35,5 +35,5 @@
 
 - [ ] 5.1 真实端点验收（留给独立会话）
 - [ ] 5.2 UAT 验收（独立代理跑与判决；场次手册 `docs/verification/path-key-case-ambiguity-uat.md`，路线 B 一组标 `N/A`）
-- [x] 5.3 变异测试一轮（折叠不判 `samefile`、POSIX 不校验、`OSError` 当折叠成功；记录 `docs/verification/path-key-case-ambiguity-mutation.md`）
-- [x] 5.4 Learning Gate（收件箱一条：Windows 专属分支的变异只能在三端 CI 上判死）
+- [x] 5.3 变异测试一轮（折叠不判 `samefile`、POSIX 不校验、`OSError` 当折叠成功、去掉短路 dud；记录 `docs/verification/path-key-case-ambiguity-mutation.md`）
+- [x] 5.4 Learning Gate：`NO-PROMOTION`——收件箱已 15/15 满、本文件 259/260 行；Windows 专属分支在单端门禁机上不可达这条已由 `pyproject.toml` 的平台约定与 L-183 覆盖，不作新增，缺口记在变异文档 §3
