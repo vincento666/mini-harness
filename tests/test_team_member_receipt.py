@@ -229,6 +229,20 @@ async def test_a_finished_root_does_not_take_a_notice(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_member_without_any_record_notifies_nobody(tmp_path: Path) -> None:
+    """N5 的孪生：成员的日志一条记录都没有时不发通知（早退），Lead 的日志与 Inbox 都不动。"""
+    state, lead = _lead(tmp_path, [DONE])
+    _log, member, _cancel = _member(tmp_path, state, lead)
+    before = lead.log.last_seq
+
+    notify_lead(state, member, name="builder", roster_root=lead.log.session_id)
+    await _drain(lead)  # 若真发了通知，Lead 会被唤醒跑一轮：日志长度与消息列表都会变
+
+    assert lead.log.last_seq == before
+    assert _messages(lead.log) == []
+
+
+@pytest.mark.asyncio
 async def test_a_notice_never_writes_the_member_log(tmp_path: Path) -> None:
     """N6：通知前后子日志字节与 `last_seq` 全等；Lead 只多一条 `source.kind=agent`。"""
     state, lead = _lead(tmp_path, [DONE])
