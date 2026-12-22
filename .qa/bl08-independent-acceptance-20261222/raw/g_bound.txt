@@ -1,0 +1,15 @@
+依赖方向校验通过：
+  cli -> commands, components, config, events, goals, loop, metering, provider, session, skill_providers, skills, tools
+  commands -> components, events, goals, loop, skills
+  components -> context, events, loop, memory, provider, skills, tools
+  config -> goals, loop, skills, tools
+  context -> events
+  goals -> events
+  loop -> components, context, contracts, events, goals, memory, provider, session, skills, tools
+  memory -> components, contracts
+  metering -> events
+  provider -> events
+  session -> commands, components, config, context, events, goals, loop, memory, provider, skill_providers, skills, tools
+  skill_providers -> components, skills
+  tools -> components, events, goals, loop, memory, provider, recall, session, skills
+  verifier -> components

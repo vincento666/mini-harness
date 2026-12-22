@@ -1,0 +1,3 @@
+[team]
+enabled = true
+idle_timeout_seconds = 6

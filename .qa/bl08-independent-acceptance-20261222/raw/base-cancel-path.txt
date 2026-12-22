@@ -1,0 +1,8 @@
+# 基线 00d7ae4 上同一条取消路径的判据（证明 ABORTED->ok 分支可达）
+$ cd /tmp/bl08-base && UV_FROZEN=1 uv run --frozen pytest "tests/test_subagent.py::test_a_cancelled_child_leaves_the_parent_result_without_a_receipt" -q
+1 passed in 0.78s
+
+$ UV_FROZEN=1 uv run --frozen pytest "tests/test_cli_subagent.py::test_cancelling_a_running_child_aborts_only_that_child" -q
+1 passed in 2.08s
+
+（这两条在基线上断的是 outcome == "OK" / "子会话 <id> 结束（ABORTED）"；在被测树上才改成 TOOL_IO_FAILED / 失败（ABORTED）。）

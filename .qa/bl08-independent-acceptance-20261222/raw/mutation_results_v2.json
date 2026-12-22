@@ -1,0 +1,30 @@
+[
+ {
+  "id": "M2",
+  "killed": true,
+  "failed_count": 3,
+  "failed": [
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[SOMETHING_NEW]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[]",
+   "tests/test_team_member_receipt.py::test_an_unknown_stop_reason_does_not_read_as_completed"
+  ]
+ },
+ {
+  "id": "M3",
+  "killed": true,
+  "failed_count": 2,
+  "failed": [
+   "tests/test_bl08_qa_probe.py::test_probe_session_end_wins_over_a_completed_turn",
+   "tests/test_team_member_receipt.py::test_the_last_end_record_wins_over_the_last_turn"
+  ]
+ },
+ {
+  "id": "M5",
+  "killed": true,
+  "failed_count": 2,
+  "failed": [
+   "tests/test_bl08_qa_probe.py::test_probe_notice_does_not_touch_the_member_log",
+   "tests/test_team_member_receipt.py::test_a_notice_never_writes_the_member_log"
+  ]
+ }
+]

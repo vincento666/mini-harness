@@ -1,0 +1,116 @@
+[
+ {
+  "id": "M1",
+  "name": "ABORTED 表项改回 ok",
+  "exit": 1,
+  "killed": true,
+  "failed_count": 8,
+  "failed": [
+   "tests/test_bl08_qa_probe.py::test_probe_aborted_is_io_failed_everywhere",
+   "tests/test_bl08_qa_probe.py::test_probe_cancelled_child_word_and_receipt",
+   "tests/test_bl08_qa_probe.py::test_probe_aborted_notice_says_so",
+   "tests/test_bl08_qa_probe.py::test_probe_member_name_with_separator_can_spoof_the_fields",
+   "tests/test_team_member_receipt.py::test_the_notice_and_the_receipt_share_one_table[ABORTED-io_failed]",
+   "tests/test_team_messaging.py::test_interrupt_stops_a_member_without_leaving_an_orphan",
+   "tests/test_subagent.py::test_a_cancelled_child_leaves_the_parent_result_without_a_receipt",
+   "tests/test_cli_subagent.py::test_cancelling_a_running_child_aborts_only_that_child"
+  ],
+  "restored": true
+ },
+ {
+  "id": "M2",
+  "name": "表外词兜底改 ok",
+  "exit": 1,
+  "killed": true,
+  "failed_count": 1,
+  "failed": [
+   "tests/test_team_member_receipt.py::test_an_unknown_stop_reason_does_not_read_as_completed"
+  ],
+  "restored": true
+ },
+ {
+  "id": "M3",
+  "name": "只扫 turn/end，丢 session/end",
+  "exit": 1,
+  "killed": true,
+  "failed_count": 1,
+  "failed": [
+   "tests/test_team_member_receipt.py::test_the_last_end_record_wins_over_the_last_turn"
+  ],
+  "restored": true
+ },
+ {
+  "id": "M4",
+  "name": "正文模板删掉 status= 前缀",
+  "exit": 1,
+  "killed": true,
+  "failed_count": 30,
+  "failed": [
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[ABORTED]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[CONTEXT_WINDOW_EXCEEDED]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[FENCE_DENIED]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[MAX_STEPS]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[MODEL_COMPLETED]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[NETWORK_ERROR]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[PROVIDER_ERROR]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[TEAM_BUDGET_EXCEEDED]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[TOOL_CALLS]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[SOMETHING_NEW]",
+   "tests/test_bl08_qa_probe.py::test_probe_status_is_identical_on_both_surfaces[]",
+   "tests/test_bl08_qa_probe.py::test_probe_aborted_notice_says_so",
+   "tests/test_bl08_qa_probe.py::test_probe_body_is_a_fixed_record_plus_text",
+   "tests/test_bl08_qa_probe.py::test_probe_summary_with_separator_does_not_move_the_fields",
+   "tests/test_bl08_qa_probe.py::test_probe_empty_summary_falls_back_and_fields_survive",
+   "tests/test_bl08_qa_probe.py::test_probe_2000_chars_only_trims_the_text",
+   "tests/test_bl08_qa_probe.py::test_probe_member_name_with_separator_can_spoof_the_fields",
+   "tests/test_bl08_qa_probe.py::test_probe_eight_members_eight_notices",
+   "tests/test_bl08_qa_probe.py::test_probe_eight_simultaneous_finishes_are_not_coalesced",
+   "tests/test_team_member_receipt.py::test_the_notice_and_the_receipt_share_one_table[MODEL_COMPLETED-ok]",
+   "tests/test_team_member_receipt.py::test_the_notice_and_the_receipt_share_one_table[TEAM_BUDGET_EXCEEDED-io_failed]",
+   "tests/test_team_member_receipt.py::test_the_notice_and_the_receipt_share_one_table[PROVIDER_ERROR-io_failed]",
+   "tests/test_team_member_receipt.py::test_the_notice_and_the_receipt_share_one_table[FENCE_DENIED-denied_by_fence]",
+   "tests/test_team_member_receipt.py::test_the_notice_and_the_receipt_share_one_table[ABORTED-io_failed]",
+   "tests/test_team_member_receipt.py::test_the_last_end_record_wins_over_the_last_turn",
+   "tests/test_team_member_receipt.py::test_one_notice_per_member_and_no_second_delivery",
+   "tests/test_team_member_receipt.py::test_a_batch_finishes_into_one_notice_per_member",
+   "tests/test_team_member_receipt.py::test_the_text_is_capped_without_cutting_the_prefix",
+   "tests/test_team_messaging.py::test_a_member_finish_notifies_the_lead",
+   "tests/test_team_messaging.py::test_interrupt_stops_a_member_without_leaving_an_orphan"
+  ],
+  "restored": true
+ },
+ {
+  "id": "M5",
+  "name": "通知顺手往子日志补 failure_code 键",
+  "exit": 1,
+  "killed": true,
+  "failed_count": 1,
+  "failed": [
+   "tests/test_team_member_receipt.py::test_a_notice_never_writes_the_member_log"
+  ],
+  "restored": true
+ },
+ {
+  "id": "M6",
+  "name": "删掉「没有记录就不发」的早退",
+  "exit": 1,
+  "killed": true,
+  "failed_count": 2,
+  "failed": [
+   "tests/test_bl08_qa_probe.py::test_probe_empty_log_sends_nothing",
+   "tests/test_team_member_receipt.py::test_a_member_without_any_record_notifies_nobody"
+  ],
+  "restored": true
+ },
+ {
+  "id": "Q1",
+  "name": "收尾词取第一条匹配而非最后一条（自加，查「最后一条胜出」有没有判据）",
+  "exit": 1,
+  "killed": true,
+  "failed_count": 1,
+  "failed": [
+   "tests/test_team_member_receipt.py::test_the_last_end_record_wins_over_the_last_turn"
+  ],
+  "restored": true
+ }
+]

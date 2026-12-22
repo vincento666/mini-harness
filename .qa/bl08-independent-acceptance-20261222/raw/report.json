@@ -1,0 +1,38 @@
+{
+  "lead_id": "42009d7be86848fdae284f35e83773cc",
+  "proxy": true,
+  "team_idle_seconds": 6.0,
+  "lead_tool_calls": [
+    "team_spawn"
+  ],
+  "lead_tool_outcomes": [
+    "OK"
+  ],
+  "scenario_a": {
+    "body": "成员 builder 收尾：status=ok；stop_reason=MODEL_COMPLETED；我是这个团队的一员，已按要求在用一句话说明身份后结束本轮。",
+    "name": "builder",
+    "status": "ok",
+    "stop_reason": "MODEL_COMPLETED",
+    "expect_status": "ok",
+    "text": "我是这个团队的一员，已按要求在用一句话说明身份后结束本轮。",
+    "from_name": "builder",
+    "subagent_logs": [
+      {
+        "session": "79c60fedfd5845968b537cac1ab35864",
+        "stop_reason": "MODEL_COMPLETED"
+      }
+    ]
+  },
+  "scenario_b_member_stop_reason": "ABORTED",
+  "scenario_b": {
+    "body": "成员 cancelled 收尾：status=io_failed；stop_reason=ABORTED；它没有留下收尾文本。",
+    "status": "io_failed",
+    "stop_reason": "ABORTED",
+    "expect_status": "io_failed",
+    "text": "它没有留下收尾文本。"
+  },
+  "member_session_end_keys": [
+    "steps",
+    "stop_reason"
+  ]
+}
