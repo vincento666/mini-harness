@@ -147,6 +147,24 @@ async def test_an_unknown_stop_reason_does_not_read_as_completed(tmp_path: Path)
     assert f"stop_reason={UNKNOWN_REASON}" in body
 
 
+@pytest.mark.asyncio
+async def test_the_last_end_record_wins_over_the_last_turn(tmp_path: Path) -> None:
+    """N1 的取舍：`session/end` 在 `turn/end` 之后，它的词才是收尾词。
+
+    只看最后一条 `turn/end` 会把一个「轮完成、会话被预算熔断」的成员读成完成。
+    """
+    state, lead = _lead(tmp_path, [DONE])
+    log, member, _cancel = _member(tmp_path, state, lead)
+    log.append("model/response", {"content": "成员做完了"})
+    log.append("turn/end", {"turn": 1, "stop_reason": STOP_MODEL_COMPLETED, "steps": 1})
+    log.append("session/end", {"stop_reason": STOP_TEAM_BUDGET_EXCEEDED, "steps": 1})
+
+    body = await _notice(state, lead, member)
+
+    assert "status=io_failed" in body
+    assert f"stop_reason={STOP_TEAM_BUDGET_EXCEEDED}" in body
+
+
 # --- N3 / N4：条数纪律 ------------------------------------------------------
 
 
