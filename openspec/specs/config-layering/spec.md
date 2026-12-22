@@ -3,7 +3,9 @@
 ## Purpose
 
 定义一次运行的设置从哪儿来：配置文件的发现顺序、可承载的字段、非法形状的结果形状、三层取值的优先级、工具白名单的筛选，以及必需项缺失时在 session 开始之前当场失败。
+
 ## Requirements
+
 ### Requirement: 配置文件的发现顺序
 
 系统 SHALL 按固定顺序找配置文件：`--config <path>` 显式指定的路径优先；未给 `--config` 时 SHALL 找**发现根**里的 `mini.config.toml`——发现根是显式 `--workspace` 解析后的目录，未给 `--workspace` 时是当前目录（启动目录）；两处都没有时 SHALL 只用内置默认。发现根 MUST NOT 锚默认的会话专属工作区：未给 `--workspace` 时，默认工作区落在 `$MINIHNS_HOME/workspaces/<session_id>/`，配置文件不从那里找，也不因会话目录里恰好有一份同名文件而生效。
@@ -271,9 +273,13 @@
 ### Requirement: 成员 preset 复用部署的 subagent 白名单
 
 `team_spawn` 的 `preset` SHALL 复用既有的 `[subagent].presets` 与 `allowed_presets` 白名单，
-MUST NOT 新增 `[team.presets]` 或第二个 preset 表。`[team]` 段 SHALL 继续只接受 `enabled`
-（bool）与 `budget`（表）；`presets` 之类的新键 SHALL 以 `CONFIG_UNKNOWN_KEY` 在会话开始前
-失败、不创建日志。未知 preset id SHALL 是 `TOOL_ARGS_INVALID` 结果词，不是配置失败。
+MUST NOT 新增 `[team.presets]` 或第二个 preset 表。`[team]` 段 SHALL 只接受 `enabled`
+（bool）、`budget`（表）与 `idle_timeout_seconds`（浮点秒，`0` = 关闭、默认 `0`）；
+`presets` 之类的新键 SHALL 以 `CONFIG_UNKNOWN_KEY` 在会话开始前失败、不创建日志。
+未知 preset id SHALL 是 `TOOL_ARGS_INVALID` 结果词，不是配置失败。
+
+`idle_timeout_seconds` 的类型口径与 `[team.budget]` 的数字一致：`bool` MUST NOT 被当成数字，
+负数与非有限值（`nan` / `inf`）SHALL 是 `CONFIG_INVALID_VALUE`，`int` SHALL 被接受并读成等值浮点。
 
 #### Scenario: preset 来自既有白名单
 
@@ -291,3 +297,7 @@ MUST NOT 新增 `[team.presets]` 或第二个 preset 表。`[team]` 段 SHALL �
 - **WHEN** 配置里写 `[team] max_members = 2`
 - **THEN** 结果是 `CONFIG_UNKNOWN_KEY`、退出码 2、不创建日志（额度只有 `MAX_MEMBERS` 一个来源）
 
+#### Scenario: 空闲上限是唯一的存活配置项
+
+- **WHEN** 配置里写 `[team] idle_timeout_seconds = 2`
+- **THEN** 会话正常开始，成员在轮边界等消息超过 2 s 后按最后一轮 `stop_reason` 收尾；写成负数、`true`、`nan` 或 `inf` 则 `CONFIG_INVALID_VALUE`、退出码 2、不创建日志（非有限值必须在配置期拒：`nan` 会让上限比较恒假、功能静默退化成关闭）
