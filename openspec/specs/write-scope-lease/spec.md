@@ -1,4 +1,10 @@
-## ADDED Requirements
+# write-scope-lease Specification
+
+## Purpose
+
+多个会话共用同一工作区时，同一条路径上的写操作要有互斥：会改动且有目标路径的调用必须先取得该路径的写租约才能进入执行段；冲突在有限等待后以 `DENIED_BY_FENCE` 结果词返回，但不套用围栏拒绝的终止语义；读操作、`bash` 与无会话运行时的派发都不取租。
+
+## Requirements
 
 ### Requirement: 会改动且有目标路径的调用在持有写租约前不得执行
 
