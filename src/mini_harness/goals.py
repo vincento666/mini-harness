@@ -327,6 +327,8 @@ def entry_of(events: Sequence[EventRecord]) -> str:
 def opened_by_human(events: Sequence[EventRecord]) -> bool:
     """当前轮是否由人类来源开启：看最后一条 `turn/start` 之后的第一条 `user/message`。
 
+    只有 `kind == "user"`（含缺 `source` 的旧日志）算人类：`goal`（目标轮次）与
+    `agent`（队友消息）都不是——队友消息开启的轮没有目标权威（C-07 / ADR-0072）。
     没有轮首或其后没有驱动消息（`run` 的 prompt 住在 `session/start`）都按人类读，
     与 `message_source_of` 的旧日志回落同一规则。
     """
@@ -336,13 +338,17 @@ def opened_by_human(events: Sequence[EventRecord]) -> bool:
             start = index
     for event in events[start + 1 :]:
         if event.type == "user/message":
-            return str(message_source_of(event.payload)["kind"]) != "goal"
+            return str(message_source_of(event.payload)["kind"]) == "user"
     return True
 
 
 def message_source_of(payload: Mapping[str, Any]) -> MessageSource:
-    """`user/message` 的来源；缺字段或认不出的 kind 一律按人类来源读（旧日志兼容）。"""
+    """`user/message` 的来源；缺字段或认不出的 kind 一律按人类来源读（旧日志兼容）。
+
+    认得的三类：`user`（人打的）、`goal`（目标轮次注入）、`agent`（队友消息，C-07）。
+    `goal` 与 `agent` 都原样返回，因为它们的附加字段是判据的一部分（轮号 / 发送方）。
+    """
     source = payload.get("source")
-    if isinstance(source, Mapping) and source.get("kind") == "goal":
+    if isinstance(source, Mapping) and source.get("kind") in {"goal", "agent"}:
         return dict(source)
     return {"kind": "user"}

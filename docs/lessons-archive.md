@@ -1987,3 +1987,33 @@ ADR 到 9.2 才提交；已提交的 `tasks.md` 三处引用本分支不存在�
 - **需要额外启动开关的 E2E 必须移出主 Playwright 配置**（原拟 L-197，合并进 L-184）：`permission-switch.spec.ts` 需要宿主双开 `--allow-auto-approval` / `--allow-danger-full-access`；放进主配置会被禁用项挡住而误红。执行器：`shell/playwright.config.ts` 的 `testIgnore` + `playwright.p15.config.ts` 的 `testMatch`。
 - **UAT 场次手册要写清前置与折叠态**（原拟 L-198，合并进 L-194）：初判两项 FAIL 都因手册没写「先新建分组」「围栏卡在收起的轮里」，复核 8/8 PASS，实现未改。
 - **真实端点用小模型时按轮重试、只认本轮产物**（一次性，不留在收件箱）：OpenRouter `qwen/qwen4-35b-a3b` 偶尔只回文本不调工具；脚本改为标记本轮起点、只取本轮新出现的 `tool/result`，其余场次沿用同一写法。
+
+### 2026-12-21 归档：L-196 / L-197 原文（C-10 Learning Gate 腾出收件箱位）
+
+来源 `docs/lessons.md`；归档原因是收件箱恰满 15 条 / 全文 260 行，两条内容分别由 L-194（E2E 环境）与 L-181（判据钉可观察值）承接，原文留在这里备查。
+
+### L-196 折叠列表会让旧会话从 E2E 视野里消失，定位旧会话前必须先展开
+
+- Seen: 1 条（2026-12-13，`shell-v4-workspaces`）
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-13
+- LastSeen: 2026-12-13
+- Context: 侧栏「每组首屏 5 条 + 显示更多」上线后，沿用 fixture 的旧会话在「未分组」里被挤出首屏，s3/v1/v2 三条 E2E 同时等不到 `session-item-<id>`
+- Observation: 只要列表有折叠语义，E2E 里「按 id 找旧条目」就不再是稳定前提；判据应把「展开到目标可见」写成可复用步骤。同理，主套件所有 spec 共用一个 host 时共享 `MUTATING_RATE_LIMIT=120/60s` 与 `MAX_SESSIONS=4` 两个环境预算：新增切换/提交类 E2E 会把变更窗口打满，现象是「创建会话 429 但没有任何活跃会话」；**自动恢复把 DELETE 关闭过的会话重新注册成活句柄**，收尾若把它从 active 集合去掉，现象变成「没有活会话却 429 TOO_MANY_SESSIONS」——此时都应挪进独立 host 配置（并让真实 resume 的会话留在收尾 DELETE 里），而不是调大上限。
+- Evidence: `shell/e2e/reveal.ts`；`shell/playwright.p15.config.ts`、`shell/playwright.resume.config.ts`；`session-model-switch` 主套件 4 条 429；`shell-resume-on-open` 的 s2-workbench 收尾泄漏与 sessions.spec 429（`docs/verification/shell-resume-on-open-real-endpoint.md`）
+- Executor: `shell/e2e/reveal.ts`、`scripts/shell-gates.sh`；Reconfirmed: `docs/verification/shell-resume-on-open-mutation.md`
+- Next use: 新增任何首屏截断/折叠的列表后，同步给 E2E 加展开步骤；新增变更密集 E2E 默认进独立配置。
+
+### L-197 取消/幂等类判据钉状态转移与记录数，不钉同一状态码
+
+- Seen: 1 条（2026-12-20，`subagent-live-control` 全量门禁）
+- Status: inbox
+- Class: 可执行
+- Date: 2026-12-20
+- LastSeen: 2026-12-20
+- Context: `POST /sessions/{id}/cancel` 的幂等判据先写成「连发两次都 202」；全量跑里第二次落在子会话已收尾之后，按三态口径合法地回了 `200 {"cancelled": false}`
+- Observation: 取消只是置位同一个事件，子会话收尾在毫秒级完成，「两次都 202」依赖测试控制不了的时序；判据该钉「首答 202 + 子日志恰一条 `error/abort` 与 `session/end`」，第二个请求 202/200 都算合法——幂等的可观察事实是「不多写记录」，不是状态码相同。
+- Evidence: `tests/test_cli_subagent.py::test_cancelling_a_running_child_aborts_only_that_child`（首版红在 `assert 200 == 202`）；同轮 `docs/verification/subagent-live-control-mutation.md`
+- Executor: `tests/test_cli_subagent.py`
+- Next use: 写「重复操作仍返回同一码」的判据前，先问该状态是否由另一条异步路径收尾；是就改钉记录数与状态转移，并在测试注释里写明两种码都合法的理由。

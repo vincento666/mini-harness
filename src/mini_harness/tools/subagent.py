@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path as FilePath
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import ConfigDict, Field, create_model, field_validator
 
@@ -30,18 +31,24 @@ from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_
 from mini_harness.loop.settings import SandboxLevel, SessionSettings
 from mini_harness.loop.turn_loop import (
     ENTRY_SUBAGENT,
+    NETWORK_FAILURE_CODES,
+    STOP_ABORTED,
     STOP_FENCE_DENIED,
+    STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
     STOP_REASONS,
+    STOP_TEAM_BUDGET_EXCEEDED,
     RunOutcome,
     SessionEnv,
     run_session_env,
 )
 from mini_harness.memory import MemoryState
-from mini_harness.session.delegation import MAX_ACTIVE_SUBAGENTS, MAX_DEPTH, DelegationState
+from mini_harness.provider import rebind_model
+from mini_harness.session.delegation import MAX_DEPTH, MAX_MEMBERS, DelegationState
 from mini_harness.skills import Skill
 from mini_harness.tools.fences import UNAVAILABLE_APPROVAL_GATE, DispatchContext
 from mini_harness.tools.registry import (
+    CAPABILITY_TEAM,
     ToolArgs,
     ToolDefinition,
     ToolOutcome,
@@ -61,7 +68,67 @@ _RESULT_WORDS: dict[SubagentStatus, ToolOutcome] = {
     "io_failed": "TOOL_IO_FAILED",
     "depth_exceeded": "DEPTH_EXCEEDED",
     "activation_limit": "ACTIVATION_LIMIT_REACHED",
+    # C-10：同 roster 重名是结果词，不是异常；子会话在起跑前就被回滚。
+    "name_taken": "TEAM_NAME_TAKEN",
 }
+
+
+@dataclass(frozen=True)
+class TeamPresetEntry:
+    """一条成员 preset 的编译结果：派生时整体取自一次快照，派生后不再回读。"""
+
+    tools: tuple[str, ...]
+    persona: str | None
+    skill_dirs: tuple[str, ...]
+    # 静态模型绑定（D4）：缺省 = 继承父端点模型；preset 表即白名单。
+    model: str | None
+    registry: ToolRegistry
+
+    def facts(self) -> dict[str, Any]:
+        """进内容哈希的部署事实：只列会被派生消费的字段。"""
+        return {
+            "tools": list(self.tools),
+            "persona": self.persona,
+            "skills": list(self.skill_dirs),
+            # 模型绑定是组合事实：只改它也要换 revision / config_hash。
+            "model": self.model,
+        }
+
+
+@dataclass(frozen=True)
+class TeamPresetTable:
+    """整张 `[team.presets.*]` 的编译结果（O1 的规范源）。
+
+    `revision` 是这张表的规范内容哈希；已派生成员只持有派生时的事实与 revision，
+    不持有这张对象。
+    """
+
+    revision: str
+    entries: Mapping[str, TeamPresetEntry]
+
+    def ids(self) -> tuple[str, ...]:
+        return tuple(sorted(self.entries))
+
+    def facts(self) -> dict[str, Any]:
+        return {preset_id: entry.facts() for preset_id, entry in sorted(self.entries.items())}
+
+
+class TeamPresetSource(Protocol):
+    """成员派生消费的 Team 预设表来源：一个 Lead 会话一份，派生门懒检查。
+
+    `snapshot()` 同步返回当前表；实现负责在内部完成「读字节 → 纯字节哈希 → 整表校验 →
+    一次引用交换」，失败时保持旧表。授权集合 `allowed` 是装配期事实，不随重载变化。
+    """
+
+    @property
+    def allowed(self) -> tuple[str, ...]: ...
+
+    @property
+    def revision(self) -> str: ...
+
+    def facts(self) -> dict[str, Any]: ...
+
+    def snapshot(self) -> TeamPresetTable: ...
 
 
 @dataclass(frozen=True)
@@ -78,12 +145,19 @@ class DefaultSubagentPolicy:
     registries: Mapping[str, ToolRegistry] = field(default_factory=dict)
     personas: Mapping[str, str] = field(default_factory=dict)
     skill_dirs: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # 成员派生消费的 Team 表（O1）；普通 `subagent` 不读它，没有该表时是 `None`。
+    team_presets: TeamPresetSource | None = None
+    # 派生快照的清单覆盖：子会话的 `subagent` 组件信息固定成这次派生的 revision。
+    snapshot_info: ComponentInfo | None = None
     max_depth: int = MAX_DEPTH
-    max_active: int = MAX_ACTIVE_SUBAGENTS
+    # 委派与成员共用同一份额度（C-10）：默认值直接取 `MAX_MEMBERS`，不再另抄一个字面量。
+    max_active: int = MAX_MEMBERS
 
     @property
     def info(self) -> ComponentInfo:
-        if self.default is not None or self.allowed or self.registries:
+        if self.snapshot_info is not None:
+            return self.snapshot_info
+        if self.default is not None or self.allowed or self.registries or self.team_presets:
             return ComponentInfo(
                 "subagent/presets", COMPONENT_VERSION, config_hash(self._deploy_facts())
             )
@@ -93,8 +167,8 @@ class DefaultSubagentPolicy:
         return self.allowed
 
     def _deploy_facts(self) -> dict[str, Any]:
-        """只覆盖部署事实：默认档、白名单、每档工具名、persona、技能目录。"""
-        return {
+        """只覆盖部署事实：默认档、白名单、每档工具名、persona、技能目录、Team 表。"""
+        facts: dict[str, Any] = {
             "default": self.default,
             "allowed": list(self.allowed),
             "presets": {
@@ -106,6 +180,9 @@ class DefaultSubagentPolicy:
                 for preset_id, registry in sorted(self.registries.items())
             },
         }
+        if self.team_presets is not None:
+            facts["team_presets"] = self.team_presets.facts()
+        return facts
 
     def _skill_directories(self, preset: str | None, workspace: FilePath) -> list[FilePath]:
         if preset is None:
@@ -125,6 +202,7 @@ class DefaultSubagentPolicy:
         parent_tool_call_id: str | None,
         preset: str | None,
         persona: str | None,
+        model: str | None,
         skills: tuple[Skill, ...],
         skills_complete: bool,
     ) -> SessionSettings | SubagentOutcome:
@@ -133,6 +211,7 @@ class DefaultSubagentPolicy:
         模式（`auto` 钉定）是档位的一部分，随会话继承；一次性的「放行」不继承——
         子会话真要问人时只会得到不可用，不会由父代答、也不会自动放行。
         `sandbox` 参数只能把档位收窄：放宽容许子会话绕过服务器级的许可（ADR-0036）。
+        `model` 来自派生快照的 preset 绑定：只替换 `endpoint.model`，另两条端点事实随父。
         """
         sandbox: SandboxLevel = parent.sandbox
         if request.sandbox is not None:
@@ -144,10 +223,17 @@ class DefaultSubagentPolicy:
                     ),
                 )
             sandbox = request.sandbox  # type: ignore[assignment]
+        # 装配期已拒掉「mock + model」，所以有绑定就必然有父端点——这一条是断言，
+        # 不是第二条运行期分支。
+        endpoint = parent.endpoint
+        if model is not None:
+            assert parent.endpoint is not None
+            endpoint = replace(parent.endpoint, model=model)
         return replace(
             parent,
             max_steps=parent.max_steps if request.max_steps is None else request.max_steps,
             sandbox=sandbox,
+            endpoint=endpoint,
             depth=depth,
             parent_session_id=parent_session_id,
             parent_tool_call_id=parent_tool_call_id,
@@ -156,16 +242,22 @@ class DefaultSubagentPolicy:
             skills=skills,
             skills_complete=skills_complete,
             capabilities=frozenset(),
+            # 成员身份只取委派入参这一个来源（C-10）：普通 subagent 恒为 None。
+            team_member_name=request.name,
         )
 
-    async def spawn(
+    def _prepare(
         self,
         request: SubagentRequest,
         parent: SessionEnv,
         *,
         parent_tool_call_id: str | None,
-    ) -> SubagentOutcome:
-        """深度与容量都是结果词；子会话的日志/过程只留在子会话自己那里。"""
+    ) -> tuple[SessionEnv, asyncio.Event, DelegationState] | SubagentOutcome:
+        """深度、额度、preset、组件与登记：spawn 与 spawn_member 共用的创建序列。
+
+        登记在子会话起跑之前；登记函数返回 `False`（同一 roster 重名）时回滚刚建出的
+        空日志与额度，**不启动**子会话——这是「重名不产生任何东西」的那道闸（C-10）。
+        """
         settings = parent.settings
         depth = settings.depth + 1
         if depth > self.max_depth:
@@ -184,9 +276,33 @@ class DefaultSubagentPolicy:
                     f"第 {delegation.active + 1} 个被拒绝"
                 ),
             )
-        preset = request.preset or self.default
-        persona = None if preset is None else self.personas.get(preset)
-        directories = self._skill_directories(preset, settings.workspace)
+        # 成员的预设源是 `[team.presets.*]`（O1）；普通 subagent 仍读 `[subagent]`。
+        catalog = self.team_presets if request.name is not None else None
+        # 派生门懒检查：整表校验通过才换；失败保留旧表，这次派生照旧继续（design §4.4）。
+        table = None if catalog is None else catalog.snapshot()
+        preset = request.preset
+        if preset is None and table is None:
+            preset = self.default
+        allowed = self.allowed if catalog is None else catalog.allowed
+        if request.name is not None and preset is not None and preset not in allowed:
+            return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
+        entry = None if table is None or preset is None else table.entries.get(preset)
+        if table is not None and preset is not None and entry is None:
+            return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
+        if entry is not None:
+            persona: str | None = entry.persona
+            model: str | None = entry.model
+            directories = [
+                FilePath(directory)
+                if FilePath(directory).is_absolute()
+                else settings.workspace / directory
+                for directory in entry.skill_dirs
+            ]
+        else:
+            persona = None if preset is None else self.personas.get(preset)
+            # 回落 `[subagent].presets`（没有 Team 表时的旧键映射）没有模型位。
+            model = None
+            directories = self._skill_directories(preset, settings.workspace)
         child_catalog = parent.components.skill
         if directories:
             child_catalog = child_catalog.scoped(directories, f"preset:{preset}")
@@ -196,15 +312,32 @@ class DefaultSubagentPolicy:
             with_approval(parent.components, "unavailable"), skill=child_catalog
         )
         # 子会话没有壳：无论有没有 preset，`present` / `ask_user` 都不得继承父的工具面。
+        # Team 工具是唯一按「父会话有没有投递通道」继承的一类（C-07）：普通 subagent
+        # 的工具表因此一行不变，团队成员才能向 Lead 与队友说话。
+        child_capabilities = (
+            frozenset({CAPABILITY_TEAM}) if parent.components.team is not None else frozenset()
+        )
         child_components = replace(
-            child_components, tool=parent.components.tool.filtered(frozenset())
+            child_components, tool=parent.components.tool.filtered(child_capabilities)
         )
         if preset is not None:
-            # preset 决定工具面：从部署 preset 编译好的表里取，不导入父的局部工具限制。
-            registry = self.registries.get(preset)
+            # preset 决定工具面：从编译好的表里取，不导入父的局部工具限制。
+            registry = entry.registry if entry is not None else self.registries.get(preset)
             if registry is None:
                 return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
             child_components = bind_tool(child_components, registry)
+        if table is not None:
+            # 子会话的清单记派生快照的 revision（无 preset 的成员也一样）：
+            # 重载前后两个成员的 config_hash 不同，起跑时也不回读当前表。
+            child_components = replace(
+                child_components,
+                subagent=replace(
+                    self,
+                    snapshot_info=ComponentInfo(
+                        "subagent/presets", COMPONENT_VERSION, table.revision
+                    ),
+                ),
+            )
         child_settings = self._child_settings(
             settings,
             request,
@@ -213,6 +346,7 @@ class DefaultSubagentPolicy:
             parent_tool_call_id=parent_tool_call_id,
             preset=preset,
             persona=persona,
+            model=model,
             skills=snapshot.skills,
             skills_complete=snapshot.complete,
         )
@@ -225,15 +359,53 @@ class DefaultSubagentPolicy:
                 status="io_failed", detail=f"子会话日志建不出来：{child_log.detail}"
             )
         child_env = SessionEnv(
-            provider=parent.provider,
+            # 成员的模型要在线路上生效就得换 provider：`OpenAICompatProvider` 的模型在构造期
+            # 固定，只改 `settings.endpoint` 只改日志、不改请求体（UAT 抓到的「日志一个模型、
+            # 线路上另一个」）。有绑定就克隆活着的父 provider，只换 `model`。
+            provider=parent.provider if model is None else rebind_model(parent.provider, model),
             log=child_log,
             settings=child_settings,
             components=child_components,
             approval_gate=UNAVAILABLE_APPROVAL_GATE,
             memory_state=MemoryState(),
+            # 预算读数按会话各记一份（C-08）：子会话继承同一份 `[team.budget]` 上限，
+            # 但它自己的 token / 墙钟 / 步数不记在父的读数上——否则子会话一被熔断，
+            # 父轮的那一步也会被判超限，父轮就无从「拿到结果再决定下一步」
+            # （`subagent-delegation` delta 的「父轮继续」场景）。
         )
         child_cancel = asyncio.Event()
         delegation.active += 1
+        started = delegation.on_child_started
+        registered = True
+        if started is not None:
+            # 登记必须在子会话起跑之前：宿主从派发成功那一刻就该能查到它（design §3）。
+            # 取消句柄与条目同一次交出：否则宿主可能「列表看得见、取消却 404」（C-02）。
+            # 登记返回 `False` 是重名的结果词来源（C-10）；异常仍按「不改判派发」吞掉。
+            with contextlib.suppress(Exception):
+                registered = (
+                    started(child_env, parent_tool_call_id, request.task, child_cancel) is not False
+                )
+        if not registered:
+            # 重名：条目没有登记，这条子会话绝不能起跑。空日志与额度一起回滚。
+            delegation.active -= 1
+            child_log.path.unlink(missing_ok=True)
+            return SubagentOutcome(
+                status="name_taken", detail=f"成员名字 {request.name} 已经被占用"
+            )
+        return child_env, child_cancel, delegation
+
+    async def spawn(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome:
+        """深度与容量都是结果词；子会话的日志/过程只留在子会话自己那里。"""
+        prepared = self._prepare(request, parent, parent_tool_call_id=parent_tool_call_id)
+        if isinstance(prepared, SubagentOutcome):
+            return prepared
+        child_env, child_cancel, delegation = prepared
         task = asyncio.create_task(
             run_session_env(
                 prompt=request.task, entry=ENTRY_SUBAGENT, env=child_env, cancel=child_cancel
@@ -257,6 +429,48 @@ class DefaultSubagentPolicy:
                 with contextlib.suppress(Exception):
                     finished(child_env)
         return _child_outcome(child_env, outcome)
+
+    def spawn_member(
+        self,
+        request: SubagentRequest,
+        parent: SessionEnv,
+        *,
+        parent_tool_call_id: str | None,
+    ) -> SubagentOutcome:
+        """建一个成员并立刻返回（C-10）：成员在后台跨轮存活，不占住 Lead 的这次工具调用。
+
+        句柄存进父会话的 `DelegationState.member_tasks`：根会话收尾时按它取消并等收尾，
+        任务本身也因此有一个强引用（否则可能被 GC 在半路回收）。
+        """
+        if request.name is None:
+            return SubagentOutcome(status="invalid_args", detail="成员必须有名字")
+        prepared = self._prepare(request, parent, parent_tool_call_id=parent_tool_call_id)
+        if isinstance(prepared, SubagentOutcome):
+            return prepared
+        child_env, child_cancel, delegation = prepared
+        session_id = child_env.log.session_id
+        delegation.member_tasks[session_id] = asyncio.create_task(
+            self._run_member(request, child_env, child_cancel, delegation)
+        )
+        return SubagentOutcome(status="ok", session_id=session_id)
+
+    async def _run_member(
+        self,
+        request: SubagentRequest,
+        env: SessionEnv,
+        cancel: asyncio.Event,
+        delegation: DelegationState,
+    ) -> None:
+        """成员的后台生命周期：跑完自己的一轮串，收尾时还回额度并摘句柄。"""
+        try:
+            await run_session_env(prompt=request.task, entry=ENTRY_SUBAGENT, env=env, cancel=cancel)
+        finally:
+            delegation.active -= 1
+            delegation.member_tasks.pop(env.log.session_id, None)
+            finished = delegation.on_child_finished
+            if finished is not None:
+                with contextlib.suppress(Exception):
+                    finished(env)
 
 
 class SubagentArgs(ToolArgs):
@@ -312,10 +526,11 @@ def subagent_tool_definitions(policy: SubagentPolicy | None = None) -> list[Tool
             return ToolResult(
                 "TOOL_IO_FAILED", "当前派发上下文没有会话运行时：subagent 只能在会话里调用"
             )
+        started_at = time.monotonic()
         outcome = await session.components.subagent.spawn(
             _to_request(args), session, parent_tool_call_id=context.tool_call_id
         )
-        return _to_tool_result(outcome)
+        return _to_tool_result(outcome, session.log.path, started_at)
 
     return [
         ToolDefinition(
@@ -328,6 +543,7 @@ def subagent_tool_definitions(policy: SubagentPolicy | None = None) -> list[Tool
             mutates=False,
             run=run,
             concurrency="parallel",
+            requires_network=True,
         )
     ]
 
@@ -340,18 +556,71 @@ def _to_request(args: SubagentArgs) -> SubagentRequest:
     )
 
 
-def _to_tool_result(outcome: SubagentOutcome) -> ToolResult:
-    if outcome.status == "ok":
-        if outcome.final_text:
-            return ToolResult("OK", outcome.final_text)
-        return ToolResult(
-            "OK",
-            f"子会话 {outcome.session_id} 结束（{outcome.stop_reason}），没有最终文本",
-        )
-    content = outcome.detail
-    if outcome.status in ("denied_by_approval", "denied_by_fence") and outcome.final_text:
-        content += f"\n子会话最后的文本：{outcome.final_text}"
-    return ToolResult(_RESULT_WORDS[outcome.status], content)
+RECEIPT_VERSION = 1
+
+
+def _child_counts(child_session_id: str, parent_log_path: FilePath) -> tuple[int, int]:
+    """子日志里的轮/步数；读不出或没派发过就 `-1`（`0` 会被读成「一轮都没跑」）。"""
+    if not child_session_id:
+        return -1, -1
+    records = read_events(parent_log_path.with_name(f"{child_session_id}.jsonl"))
+    if isinstance(records, LogReadFailure):
+        return -1, -1
+    return (
+        sum(1 for record in records if record.type == "turn/start"),
+        sum(1 for record in records if record.type == "step/start"),
+    )
+
+
+def _receipt(
+    outcome: SubagentOutcome, parent_log_path: FilePath, started_at: float
+) -> dict[str, Any]:
+    """结构化回执（ADR-0074）：id、词、计数、毫秒；不含入参、文件内容与环境值。"""
+    turns, steps = _child_counts(outcome.session_id, parent_log_path)
+    return {
+        "subagent": {
+            "receipt": RECEIPT_VERSION,
+            "child_session_id": outcome.session_id,
+            "status": outcome.status,
+            "stop_reason": outcome.stop_reason,
+            "turns": turns,
+            "steps": steps,
+            "duration_ms": int((time.monotonic() - started_at) * 1000),
+            "failure_code": outcome.failure_code,
+        }
+    }
+
+
+def _to_tool_result(
+    outcome: SubagentOutcome, parent_log_path: FilePath, started_at: float
+) -> ToolResult:
+    # 被取消的子会话不带结构化回执：收尾原因只住在子日志里，父结果词沿用既有映射（C-02）。
+    meta = (
+        None
+        if outcome.stop_reason == STOP_ABORTED
+        else _receipt(outcome, parent_log_path, started_at)
+    )
+    code = outcome.failure_code or outcome.stop_reason or outcome.status
+    if outcome.session_id:
+        verb = "结束" if outcome.status == "ok" else "失败"
+        summary = f"子会话 {outcome.session_id} {verb}（{code}）"
+    else:
+        # 派发前就被拒（深度 / 容量 / preset）：没有子会话可指，摘要只说没派出去。
+        summary = f"子会话没有派出（{code}）"
+    closing = (
+        f"子会话最后的文本：\n{outcome.final_text}"
+        if outcome.final_text
+        else "它没有留下收尾文本。"
+    )
+    segments = [summary, closing]
+    # 诊断段只在「没正常收尾」且确有诊断时出现：成功的委派不该带一行空诊断。
+    if outcome.stop_reason != "MODEL_COMPLETED" and outcome.detail:
+        segments.append(outcome.detail)
+    content = "\n".join(segments)
+    if outcome.failure_code in NETWORK_FAILURE_CODES or outcome.failure_code == STOP_NETWORK_ERROR:
+        # 子会话的模型调用断网：父拿到网络结果词，步循环据此直接停轮。
+        return ToolResult("NETWORK_ERROR", f"无法联网：{content}", meta=meta)
+    return ToolResult(_RESULT_WORDS[outcome.status], content, meta=meta)
 
 
 def _final_text(log_path: FilePath) -> str:
@@ -369,10 +638,21 @@ def _final_text(log_path: FilePath) -> str:
 def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
     """子会话收尾 → 父的结果。内核失败与模型失败都是失败，不能读成「成功了但没说话」。"""
     session_id = env.log.session_id
+    if outcome.stop_reason == STOP_NETWORK_ERROR:
+        code = outcome.failure_code or STOP_NETWORK_ERROR
+        reason = outcome.detail.removeprefix("无法联网：")
+        return SubagentOutcome(
+            status="io_failed",
+            session_id=session_id,
+            stop_reason=outcome.stop_reason,
+            failure_code=code,
+            detail=f"子会话 {session_id} 的模型调用断网（{code}）：{reason}",
+        )
     if outcome.stop_reason == STOP_PROVIDER_ERROR:
         return SubagentOutcome(
             status="io_failed",
             session_id=session_id,
+            stop_reason=outcome.stop_reason,
             failure_code=outcome.failure_code,
             detail=(
                 f"子会话 {session_id} 的模型调用失败（{outcome.failure_code}）：{outcome.detail}"
@@ -389,13 +669,26 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
             status=status,
             session_id=session_id,
             final_text=_final_text(env.log.path),
+            stop_reason=outcome.stop_reason,
             failure_code=code,
             detail=f"子会话 {session_id} 被围栏拒绝（{code}）：{outcome.detail or code}",
+        )
+    if outcome.stop_reason == STOP_TEAM_BUDGET_EXCEEDED:
+        # 子会话被团队预算熔断：父拿到的必须是失败语义，不能读成「成功了但没说话」
+        # （C-08 / F2 裁定：复用既有 `io_failed`，不新造状态词）。
+        detail = outcome.detail or STOP_TEAM_BUDGET_EXCEEDED
+        return SubagentOutcome(
+            status="io_failed",
+            session_id=session_id,
+            stop_reason=outcome.stop_reason,
+            failure_code=outcome.failure_code or STOP_TEAM_BUDGET_EXCEEDED,
+            detail=f"子会话 {session_id} 被团队预算熔断（{detail}）",
         )
     if outcome.stop_reason not in STOP_REASONS:
         return SubagentOutcome(
             status="io_failed",
             session_id=session_id,
+            stop_reason=outcome.stop_reason,
             failure_code=outcome.failure_code,
             detail=f"子会话 {session_id} 内核失败（{outcome.stop_reason}）：{outcome.detail}",
         )
