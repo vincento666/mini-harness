@@ -25,6 +25,7 @@ from mini_harness.components import (
     SubagentStatus,
     bind_tool,
     config_hash,
+    subagent_status_of,
     with_approval,
 )
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
@@ -523,13 +524,18 @@ def _final_text(log_path: FilePath) -> str:
 
 
 def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
-    """子会话收尾 → 父的结果。内核失败与模型失败都是失败，不能读成「成功了但没说话」。"""
+    """子会话收尾 → 父的结果。内核失败与模型失败都是失败，不能读成「成功了但没说话」。
+
+    `status` 只由共用表 `subagent_status_of` 给出（BL-08）：宿主通知里的 `status` 与这里的
+    逐字相等，两处不再各算一份。各分支只负责 `detail` / `failure_code` / `final_text`。
+    """
     session_id = env.log.session_id
+    status = subagent_status_of(outcome.stop_reason, outcome.failure_code)
     if outcome.stop_reason == STOP_NETWORK_ERROR:
         code = outcome.failure_code or STOP_NETWORK_ERROR
         reason = outcome.detail.removeprefix("无法联网：")
         return SubagentOutcome(
-            status="io_failed",
+            status=status,
             session_id=session_id,
             stop_reason=outcome.stop_reason,
             failure_code=code,
@@ -537,7 +543,7 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
         )
     if outcome.stop_reason == STOP_PROVIDER_ERROR:
         return SubagentOutcome(
-            status="io_failed",
+            status=status,
             session_id=session_id,
             stop_reason=outcome.stop_reason,
             failure_code=outcome.failure_code,
@@ -549,9 +555,6 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
         # 子会话被围栏拒绝：父拿到的也是拒绝结果词，不能读成「成功了但没做成」。
         # 父自己的步不因此终止——被拒的是子会话，父还能决定换个做法。
         code = outcome.failure_code or "DENIED_BY_FENCE"
-        status: SubagentStatus = (
-            "denied_by_approval" if code.startswith("APPROVAL_") else "denied_by_fence"
-        )
         return SubagentOutcome(
             status=status,
             session_id=session_id,
@@ -565,7 +568,7 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
         # （C-08 / F2 裁定：复用既有 `io_failed`，不新造状态词）。
         detail = outcome.detail or STOP_TEAM_BUDGET_EXCEEDED
         return SubagentOutcome(
-            status="io_failed",
+            status=status,
             session_id=session_id,
             stop_reason=outcome.stop_reason,
             failure_code=outcome.failure_code or STOP_TEAM_BUDGET_EXCEEDED,
@@ -573,14 +576,14 @@ def _child_outcome(env: SessionEnv, outcome: RunOutcome) -> SubagentOutcome:
         )
     if outcome.stop_reason not in STOP_REASONS:
         return SubagentOutcome(
-            status="io_failed",
+            status=status,
             session_id=session_id,
             stop_reason=outcome.stop_reason,
             failure_code=outcome.failure_code,
             detail=f"子会话 {session_id} 内核失败（{outcome.stop_reason}）：{outcome.detail}",
         )
     return SubagentOutcome(
-        status="ok",
+        status=status,
         session_id=session_id,
         final_text=_final_text(env.log.path),
         stop_reason=outcome.stop_reason,
