@@ -132,7 +132,7 @@ class DefaultSubagentPolicy:
 
     @property
     def info(self) -> ComponentInfo:
-        if self.default is not None or self.allowed or self.registries:
+        if self.default is not None or self.allowed or self.registries or self.team_presets:
             return ComponentInfo(
                 "subagent/presets", COMPONENT_VERSION, config_hash(self._deploy_facts())
             )
@@ -142,8 +142,8 @@ class DefaultSubagentPolicy:
         return self.allowed
 
     def _deploy_facts(self) -> dict[str, Any]:
-        """只覆盖部署事实：默认档、白名单、每档工具名、persona、技能目录、模型绑定。"""
-        return {
+        """只覆盖部署事实：默认档、白名单、每档工具名、persona、技能目录、模型绑定、Team 表。"""
+        facts: dict[str, Any] = {
             "default": self.default,
             "allowed": list(self.allowed),
             "presets": {
@@ -157,6 +157,9 @@ class DefaultSubagentPolicy:
                 for preset_id, registry in sorted(self.registries.items())
             },
         }
+        if self.team_presets is not None:
+            facts["team_presets"] = self.team_presets.facts()
+        return facts
 
     def _skill_directories(self, preset: str | None, workspace: FilePath) -> list[FilePath]:
         if preset is None:
@@ -250,11 +253,28 @@ class DefaultSubagentPolicy:
                     f"第 {delegation.active + 1} 个被拒绝"
                 ),
             )
-        preset = request.preset or self.default
-        if request.name is not None and preset is not None and preset not in self.allowed:
+        # 成员的预设源是 `[team.presets.*]`（O1）；普通 subagent 仍读 `[subagent]`。
+        table = self.team_presets if request.name is not None else None
+        preset = request.preset
+        if preset is None and table is None:
+            preset = self.default
+        allowed = self.allowed if table is None else table.ids()
+        if request.name is not None and preset is not None and preset not in allowed:
             return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
-        persona = None if preset is None else self.personas.get(preset)
-        directories = self._skill_directories(preset, settings.workspace)
+        entry = None if table is None or preset is None else table.entries.get(preset)
+        if table is not None and preset is not None and entry is None:
+            return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
+        if entry is not None:
+            persona: str | None = entry.persona
+            directories = [
+                FilePath(directory)
+                if FilePath(directory).is_absolute()
+                else settings.workspace / directory
+                for directory in entry.skill_dirs
+            ]
+        else:
+            persona = None if preset is None else self.personas.get(preset)
+            directories = self._skill_directories(preset, settings.workspace)
         child_catalog = parent.components.skill
         if directories:
             child_catalog = child_catalog.scoped(directories, f"preset:{preset}")
@@ -273,8 +293,8 @@ class DefaultSubagentPolicy:
             child_components, tool=parent.components.tool.filtered(child_capabilities)
         )
         if preset is not None:
-            # preset 决定工具面：从部署 preset 编译好的表里取，不导入父的局部工具限制。
-            registry = self.registries.get(preset)
+            # preset 决定工具面：从编译好的表里取，不导入父的局部工具限制。
+            registry = entry.registry if entry is not None else self.registries.get(preset)
             if registry is None:
                 return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
             child_components = bind_tool(child_components, registry)
