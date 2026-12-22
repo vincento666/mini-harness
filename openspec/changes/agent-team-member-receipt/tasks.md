@@ -29,13 +29,13 @@
 
 ## 3. 形状与不回归
 
-- [x] 3.1 既有 Team / 委派判据不回归：`pytest tests/test_team_messaging.py tests/test_team_policy_roster.py tests/test_subagent.py tests/test_team_budget.py tests/test_team_cancel_propagation.py tests/test_team_idle_reclaim.py -q`。
-- [x] 3.2 规格结构：`openspec validate agent-team-member-receipt --strict` → valid；delta **只新增**两节 Requirement，不改「根会话收尾回收其 roster」与 C-07 的「完成通知」。
+- [x] 3.1 既有 Team / 委派判据不回归：`pytest tests/test_team_messaging.py tests/test_team_policy_roster.py tests/test_subagent.py tests/test_team_budget.py tests/test_team_cancel_propagation.py tests/test_team_idle_reclaim.py tests/test_team_member_receipt.py -q` → **182 passed**；另跑 `tests/test_cli_subagent.py` → **18 passed**。
+- [x] 3.2 规格结构：`openspec validate agent-team-member-receipt --strict` → `Change 'agent-team-member-receipt' is valid`（退出码 0）；delta **只新增**两节 Requirement，不改「根会话收尾回收其 roster」与 C-07 的「完成通知」。
 
 ## 4. 门禁
 
-- [x] 4.1 `UV_FROZEN=1 uv run ruff format --diff src tests` / `ruff check src tests` / `mypy --strict src` 全绿（退出码 0）。
-- [x] 4.2 `coverage erase` → `coverage run -m pytest -q` → `coverage combine` → `coverage report --fail-under=94`，退出码 0 且 `TOTAL` ≥ 94；`pytest -q` ≥1691 passed（基线 measured）。
+- [x] 4.1 `UV_FROZEN=1 uv run ruff format --diff src tests` → `174 files already formatted`；`ruff check src tests` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`；`scripts/check-import-boundaries.py` → 通过。四者退出码全 0。
+- [x] 4.2 `coverage erase` → `coverage run -m pytest -q` → `1707 passed, 29 skipped in 822.75s` → `coverage combine`（`Combined 396 files, skipped 202`）→ `coverage report --fail-under=94` 退出码 0，`TOTAL 9400 527 94.39%`（地板 94；基线 1691 passed / 94.36%，本 change +16 条判据）。
 
 ## 5. 收尾（change 末尾固定四项）
 
