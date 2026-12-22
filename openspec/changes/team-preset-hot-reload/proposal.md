@@ -5,10 +5,14 @@
 > C-10 已由 `6c8bd91` 合入 exp。**只写规格，不含实现**；UAT 骨架见
 > `docs/verification/team-preset-hot-reload-uat.md`。
 >
-> **基线与配置源的偏差（O1，apply 前必须裁）**：C-10 的落地 design §2.1 与 spec delta
+> **基线与配置源的偏差（O1，已裁）**：C-10 的落地 design §2.1 与 spec delta
 > 「不新增 Team preset 表」把成员 preset 指向 `[subagent].presets`，并规定
-> `[team.presets.*]` 是 `CONFIG_UNKNOWN_KEY`。本 proposal 按用户裁定以
-> `[team.presets.*]` 为唯一规范名；两者只能留一个真相，O1 未裁前不得 apply。
+> `[team.presets.*]` 是 `CONFIG_UNKNOWN_KEY`。**O1 已按用户裁定取 (a)**：
+> `[team.presets.*]` 是唯一规范名；C-10 的 spec delta / design 与主规格同步修正，
+> `[subagent].presets` 只服务普通 `subagent`。旧键不静默：部署里没有 `[team.presets.*]`
+> 时，成员 preset 仍按 `[subagent].presets` + `allowed_presets` 映射（与 C-10 落地版逐点
+> 相同）；一旦写了 `[team.presets.*]`，它就是成员 preset 的唯一来源。实现分支
+> `change/team-preset-hot-reload-impl`，见 tasks 的「实现落点」。
 > `docs/agent-team/README.md` 仍写 C-10「propose 已落盘 / 未开工」，与 exp 实况不符；
 > 按本 change 的白名单不修该文件，只报告。待拍板项汇总见 design §13（O1–O8）。
 
@@ -63,7 +67,10 @@
 ## 明确不做
 
 - 不并进 `team-model-tiering`：不定义 `[team] allowed_models`、不实现 `model` 字段、
-  不做模型分级；本 change 只保证「若字段已在基线，它随快照冻结」。
+  不做模型分级；本 change 只保证「若字段已在基线，它随快照冻结」。**基线 `7df16aa` 的
+  preset 条目没有 `model` 字段**（D4 仍是 propose），所以本 change 冻结的是
+  tools / persona / skills；`model` 的「新成员用新模型、老成员不变」判据随 D4 落地后按同一条
+  快照规则补验，本 change 不伪 PASS。
 - 不做字段级热更、不做逐条 preset 的局部生效、不做运行中替换工具 schema。
 - 不做后台文件监听线程 / 新运行时依赖；不做 SIGHUP 专用信号面；不做宿主管理端点。
 - 不重载 `[subagent].presets`（普通 subagent 的 `agent_preset` 是 schema 枚举，
