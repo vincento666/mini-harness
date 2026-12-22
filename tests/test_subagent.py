@@ -615,10 +615,12 @@ async def test_the_started_callback_hands_over_the_handle_the_child_waits_on(
 async def test_a_cancelled_child_leaves_the_parent_result_without_a_receipt(
     tmp_path: Path,
 ) -> None:
-    """C-02 S2：子会话被取消后父结果仍是 `OK`，但**不带**结构化回执。
+    """C-02 S2：子会话被取消后父结果**不带**结构化回执。
 
     取消只让子会话在自己的边界收尾：父那条 `tool/result` 没有 `subagent` 键，
-    摘要句里带 `（ABORTED）`，父轮继续跑完。
+    摘要句里带 `（ABORTED）`，父轮继续跑完。结果词是 `TOOL_IO_FAILED`——BL-08 把
+    「取消不是完成」收进唯一一张 `stop_reason → status` 表（`components.subagent_status_of`），
+    回执面的 `status` 因此从 `ok` 变成 `io_failed`；回执本身仍然不产出，结果词仍取既有映射。
     """
     handles: list[asyncio.Event] = []
     watchers: list[asyncio.Task[None]] = []
@@ -659,9 +661,10 @@ async def test_a_cancelled_child_leaves_the_parent_result_without_a_receipt(
     child = read_events(_child_paths(tmp_path)[0])
     assert child[-1].payload["stop_reason"] == "ABORTED"
     result = next(record for record in read_events(log.path) if record.type == "tool/result")
-    assert result.payload["outcome"] == "OK"
+    # BL-08：取消落失败侧（同一张表），但回执仍然不产出。
+    assert result.payload["outcome"] == "TOOL_IO_FAILED"
     assert "subagent" not in result.payload
-    assert f"子会话 {child_id} 结束（ABORTED）" in str(result.payload["content"])
+    assert f"子会话 {child_id} 失败（ABORTED）" in str(result.payload["content"])
     # 父日志里没有 `error/abort`：取消没有波及父轮。
     assert [record.type for record in read_events(log.path)].count("error/abort") == 0
 

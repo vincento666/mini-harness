@@ -745,7 +745,9 @@ async def test_interrupt_stops_a_member_without_leaving_an_orphan(tmp_path: Path
     assert types[-1] == "session/end"
     assert [item["content"] for item in _messages(log)] == []
     await _drain(lead)  # 收尾通知把 Lead 唤醒
-    assert "status=failed" in _messages(lead.log)[0]["content"]
+    # BL-08（任务卡 C-1）：`ABORTED` 不再读成「完成」，且原词进正文——取消与普通失败可分辨。
+    assert "status=io_failed" in _messages(lead.log)[0]["content"]
+    assert "stop_reason=ABORTED" in _messages(lead.log)[0]["content"]
 
 
 @pytest.mark.asyncio

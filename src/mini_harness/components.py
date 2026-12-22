@@ -235,6 +235,37 @@ SubagentStatus = Literal[
     "name_taken",
 ]
 
+#: `stop_reason` → 状态词：**唯一**一张表（BL-08）。
+#: 键必须恰是 `loop.turn_loop.STOP_REASONS`（判据 `tests/test_team_member_receipt.py` 盯着），
+#: 值必须落在 `SubagentStatus` 的八词内——本表不新增任何词。
+#: 宿主通知（`session/host.py`）与 `subagent` 工具（`tools/subagent.py`）都从
+#: `subagent_status_of` 取值，两处 `status` 因此逐字相等。
+_STOP_REASON_STATUS: dict[str, SubagentStatus] = {
+    # 正常收尾：沿用 `_child_outcome` 的 else 分支，零行为变化。
+    "MODEL_COMPLETED": "ok",
+    "TOOL_CALLS": "ok",
+    "MAX_STEPS": "ok",
+    "CONTEXT_WINDOW_EXCEEDED": "ok",
+    # 模型调用失败：既有语义。
+    "PROVIDER_ERROR": "io_failed",
+    "NETWORK_ERROR": "io_failed",
+    # 团队预算熔断：C-08 / F2 裁定复用 `io_failed`，不新造词。
+    "TEAM_BUDGET_EXCEEDED": "io_failed",
+    # 围栏拒绝：审批面由 `failure_code` 的 `APPROVAL_` 前缀细分（见 `subagent_status_of`）。
+    "FENCE_DENIED": "denied_by_fence",
+    # 取消级联：落失败侧、正文带原词；不新增 `cancelled`（扩八词属 L3）。
+    "ABORTED": "io_failed",
+}
+
+
+def subagent_status_of(stop_reason: str | None, failure_code: str | None = None) -> SubagentStatus:
+    """收尾词 → 状态词（BL-08 的唯一映射）：表外的词落 `io_failed`，不冒充完成。"""
+    if stop_reason == "FENCE_DENIED" and (failure_code or "").startswith("APPROVAL_"):
+        return "denied_by_approval"
+    if stop_reason is None:
+        return "io_failed"
+    return _STOP_REASON_STATUS.get(stop_reason, "io_failed")
+
 
 @dataclass(frozen=True)
 class SubagentOutcome:

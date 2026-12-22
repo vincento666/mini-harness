@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from mini_harness.commands import RESERVED, execute_command
-from mini_harness.components import with_approval, with_team
+from mini_harness.components import SubagentStatus, subagent_status_of, with_approval, with_team
 from mini_harness.events import (
     EventLog,
     EventRecord,
@@ -614,8 +614,12 @@ def child_finished(state: HostState, env: SessionEnv) -> None:
 NOTICE_SUMMARY_LIMIT = 600
 
 
-def _member_receipt(records: Sequence[EventRecord]) -> tuple[str, str]:
-    """收尾词与最后一段正文：宿主侧能读到的那份「结构化回执」（ADR-0074 的 status/summary）。"""
+def _member_receipt(records: Sequence[EventRecord]) -> tuple[SubagentStatus, str, str]:
+    """收尾词、原词与最后一段正文：`status` 与结构化回执**同一张表**（BL-08）。
+
+    `stop_reason` 取子日志 `turn/end` / `session/end` 的最后一条（`session/end` 在后面，
+    所以拿到的就是收尾词）；表外的词原样返回，由 `subagent_status_of` 落到失败侧。
+    """
     stop_reason = ""
     for record in records:
         if record.type in {"turn/end", "session/end"}:
@@ -629,21 +633,25 @@ def _member_receipt(records: Sequence[EventRecord]) -> tuple[str, str]:
             if isinstance(content, str):
                 summary = content
                 break
-    return ("ok" if stop_reason == STOP_MODEL_COMPLETED else "failed"), summary
+    return subagent_status_of(stop_reason), stop_reason, summary
 
 
 def notify_lead(state: HostState, env: SessionEnv, *, name: str, roster_root: str) -> None:
-    """成员收尾 → 给 Lead 一条完成通知（ADR-0072 的同一载体），Lead 不必轮询。"""
+    """成员收尾 → 给 Lead 一条完成通知（ADR-0072 的同一载体），Lead 不必轮询。
+
+    正文的 `status=` 与 `subagent` 回执同表同值；`stop_reason=` 带原词，让「取消 / 预算熔断 /
+    模型失败」在同一份正文里可分辨。
+    """
     records = read_events(env.log.path)
     if isinstance(records, LogReadFailure) or not records:
         return
-    status, summary = _member_receipt(records)
+    status, stop_reason, summary = _member_receipt(records)
     text = summary[:NOTICE_SUMMARY_LIMIT] or "它没有留下收尾文本。"
     deliver_to_session(
         state,
         roster_root,
         AgentMessage(
-            content=f"成员 {name} 收尾：status={status}；{text}",
+            content=f"成员 {name} 收尾：status={status}；stop_reason={stop_reason}；{text}",
             from_session_id=env.log.session_id,
             from_name=name,
         ),
