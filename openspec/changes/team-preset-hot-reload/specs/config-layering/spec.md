@@ -13,7 +13,13 @@ Team 成员派生消费的预设表 SHALL 来自部署配置 `[team.presets.<nam
 #### Scenario: 基线没有 model 字段时写它是明确拒绝
 
 - **WHEN** 配置里给 `[team.presets.explorer]` 写 `model = "deepseek-chat"`，而基线没有 D4
-- **THEN** 结果是 `CONFIG_UNKNOWN_KEY`、退出码 2、不创建日志；MUST NOT 静默忽略该字段
+- **THEN** 内核的配置码是 `CONFIG_UNKNOWN_KEY`；CLI 启动面按既有映射报 `INVALID_ARGUMENT`、退出码 2、不创建日志；MUST NOT 静默忽略该字段
+
+#### Scenario: 坏工具名在 CLI 启动面是参数错误
+
+- **WHEN** 配置里把 `[team.presets.explorer].tools` 写成未注册的工具名，用这份配置启动 CLI
+- **THEN** stderr 是 `INVALID_ARGUMENT`、退出码 2、detail 带 `[team.presets].explorer.tools` 键路径、
+  不创建日志；这一层 MUST NOT 用 `CONFIG_INVALID_VALUE` 替它（那是内核 reload 的 `rejected` 行的码）
 
 ### Requirement: Team 预设表的热重载是整表校验、整表交换
 
@@ -27,7 +33,7 @@ Team 成员派生消费的预设表 SHALL 来自部署配置 `[team.presets.<nam
 #### Scenario: 一条预设非法时整表都不生效
 
 - **WHEN** 新表把 `explorer.tools` 改合法、同时把 `implementer.tools` 写成未注册的工具名
-- **THEN** 整表被拒绝，下一次派生仍用旧表的两条 preset，`explorer` 的合法改动也不生效
+- **THEN** 整表被拒绝，下一次派生仍用旧表的两条 preset，`explorer` 的合法改动也不生效；进程日志一行 `rejected`，`code` 是 `CONFIG_INVALID_VALUE`
 
 #### Scenario: 同一坏内容只记一条错误
 

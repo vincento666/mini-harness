@@ -111,7 +111,7 @@ class TeamPresetTable:
 class TeamPresetSource(Protocol):
     """成员派生消费的 Team 预设表来源：一个 Lead 会话一份，派生门懒检查。
 
-    `snapshot()` 同步返回当前表；实现负责在内部完成「stat → 内容哈希 → 整表校验 →
+    `snapshot()` 同步返回当前表；实现负责在内部完成「读字节 → 纯字节哈希 → 整表校验 →
     一次引用交换」，失败时保持旧表。授权集合 `allowed` 是装配期事实，不随重载变化。
     """
 
