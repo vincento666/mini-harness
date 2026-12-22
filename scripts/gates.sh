@@ -23,5 +23,8 @@ uv run ruff format --diff src tests
 uv run ruff check src tests
 uv run mypy --strict src
 
-uv run coverage run -m pytest -q \
-  --basetemp=".tmp/gates-$(date +%Y%m%d-%H%M%S)" -p no:cacheprovider
+basetemp=".tmp/gates-$(date +%Y%m%d-%H%M%S)"
+# pytest 只 mkdir basetemp 的最后一级（`parents=False`），父目录不在就每条用例都 FileNotFoundError。
+mkdir -p "$(dirname "$basetemp")"
+
+uv run coverage run -m pytest -q --basetemp="$basetemp" -p no:cacheprovider
