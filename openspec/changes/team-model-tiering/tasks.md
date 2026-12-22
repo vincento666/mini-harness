@@ -27,6 +27,7 @@
 - [x] 2.2 成员 preset 无 `model`：子 `model/request.model` 等于父（判据：同一形状两档各派生一次）
 - [x] 2.3 `TeamPresetEntry.facts()` 每档带 `model`，`revision` / `config_hash` 随绑定变化（判据：只改 `model` → revision 变；只改工具名 → 也变；两处互不遮蔽）
 - [x] 2.4 快照语义：改表后新派生用新模型、已派生成员的日志与 `components` 不变（判据：`TeamPresetCatalog` 重载 + 两次派生）
+- [x] 2.5 线路上的模型：派生期按绑定 `model` 重建 provider（`rebind_model`），假端点收到的请求体 `model` 是绑定值、`Authorization` 与 `base_url` 随父（判据：真适配器 + loopback 假端点；只钉 `model/request` 会漏判——UAT 抓到过「日志一个模型、线路另一个」）
 
 ## 3. 冻结面与解耦（seam ② 工具管线 / ⑥ 黑盒 / ① 回合循环）
 

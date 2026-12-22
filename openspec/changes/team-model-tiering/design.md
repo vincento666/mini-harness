@@ -75,13 +75,19 @@ class TeamPresetEntry:
 # 派生期只做一次查表（不新增决策分支）
 model = None if entry is None else entry.model
 endpoint = parent.endpoint
+provider = parent.provider
 if model is not None:
-    endpoint = replace(parent.endpoint, model=model)   # provider/base_url/api_key_env 原样
+    endpoint = replace(parent.endpoint, model=model)      # 子日志/审计面上的端点事实
+    provider = rebind_model(parent.provider, model)       # 线路上真正生效的那一个
 ```
 
 `ProviderEndpoint` 是三条结伴事实（`loop/settings.py`），本 change 只替换 `model` 一条，因此
-一次运行仍只有一个 provider 与一条出口。装配期已拒掉「mock + model」，所以 `model is not None`
-时父端点必然存在——这一条用一句 assert 钉住，不写第二条运行期分支。
+一条会话仍只有一条出口。**模型在 `OpenAICompatProvider` 的构造期固定**，所以换模型必须换实例：
+`rebind_model` 克隆活着的父 provider（地址、密钥、代理、重试、超时都随父），只换 `_model`。
+只改 `endpoint` 会把「日志里的模型」与「线路上发的模型」拆成两个真相——UAT 抓到过一次
+（成员日志写 `deepseek-chat`、请求体是父的 `deepseek-reasoner`），所以两处必须同源。
+装配期已拒掉「mock + model」，所以 `model is not None` 时父端点必然存在——mock 那一支
+`rebind_model` 原样返回，不写第二条分支。
 
 ### 2.3 落点（基线 `b080fbc`）
 
@@ -92,8 +98,9 @@ if model is not None:
 | `src/mini_harness/config/assembly.py` `build_team_presets` | 编译 `TeamPresetTable` | 加 `provider` 关键字与 mock 归属失败；每档带 `model` |
 | `src/mini_harness/config/assembly.py` `TeamPresetCatalog` | 重载候选复用 `build_team_presets` | 存 `provider`，候选与装配期同一把尺 |
 | `src/mini_harness/tools/subagent.py` `TeamPresetEntry` | 工具 / persona / 技能 / registry | 加 `model`；`facts()` 带它 |
-| `src/mini_harness/tools/subagent.py` `_child_settings` | 全盘 `replace(parent, …)` | 有绑定时只替换 `endpoint.model` |
-| `src/mini_harness/tools/subagent.py` `_prepare` | 从快照取 `entry` | 把 `entry.model` 传进子设置 |
+| `src/mini_harness/tools/subagent.py` `_child_settings` | 全盘 `replace(parent, …)` | 有绑定时只替换 `endpoint.model`（子日志与审计面的端点事实） |
+| `src/mini_harness/tools/subagent.py` `_prepare` | 从快照取 `entry` | 把 `entry.model` 传进子设置，并按它 `rebind_model` 换 provider |
+| `src/mini_harness/provider/__init__.py` `rebind_model` | — | 克隆活着的 provider，只换模型（mock 原样返回） |
 | `src/mini_harness/session/assembly.py` | 编译 Team 表 / 建 catalog | 传 `provider=provider_name` |
 | `src/mini_harness/loop/turn_loop.py`（`model/request`） | 记该步 `settings.endpoint` | **不改**：真相自动正确 |
 
@@ -102,9 +109,10 @@ if model is not None:
 1. 装配期：`build_team_presets` 用 `_preset_entries` 逐档收 `model`，校验形状、旧键与 mock 归属；
    任一不合法即失败，会话不存在。
 2. 派生期：`_prepare` 在深度/额度之后取一次 `TeamPresetTable` 快照 → 解析 preset → 取
-   `entry.model` → 有就替换子 `endpoint.model`，没有就沿用父 `endpoint` → 建子 `SessionEnv`。
+   `entry.model` → 有就按它 `rebind_model` 换 provider 并替换子 `endpoint.model`，没有就沿用
+   父 provider 与父 `endpoint` → 建子 `SessionEnv`。
 3. 重载期：`TeamPresetCatalog.snapshot()` 用同一份 `provider` 事实重新校验整表；失败保持旧表。
-   新表对**下一次派生**生效；已派生成员的 `SessionSettings.endpoint` 已冻结，不回读。
+   新表对**下一次派生**生效；已派生成员的 provider 与 `SessionSettings.endpoint` 都已冻结，不回读。
 4. 调用期：内核照旧把该步 `settings.endpoint` 写进 `model/request`；**没有第二处**决定模型。
 5. 观测期：子 `session/start` 的 `model` 与 `components[subagent].config_hash` 一起作为
    「这一派生用的是哪版表」的审计锚点。
@@ -167,7 +175,7 @@ if model is not None:
 | # | seam | 判据（外部可观察值） | 测试文件 |
 | --- | --- | --- | --- |
 | S1 | ⑥ CLI 黑盒 / 配置层 | 空串 / 非字符串 `model`、mock 下写 `model` → `CONFIG_INVALID_VALUE`；`tier` → `CONFIG_UNKNOWN_KEY`；CLI 退出码 2、无新日志 | `tests/test_team_model_tiering.py` |
-| S2 | ⑦ 委派 | 成员 preset 有 `model`：子 `model/request.model` 是该值，另三个端点事实与父逐字相同 | 同上 |
+| S2 | ⑦ 委派 × 真 HTTP | 成员 preset 有 `model`：假端点收到的请求体 `model` 是该值，`base_url` 与 `Authorization` 与父逐字相同；子 `model/request.model` 同值 | 同上 |
 | S3 | ⑦ 委派 | 成员 preset 无 `model`：子 `model/request.model` 等于父的 | 同上 |
 | S4 | ② 工具管线 | `subagent` / `team_spawn` 的 schema 里没有 `model` / `tier` / `auto`（含嵌套） | 同上 |
 | S5 | ① 回合循环 / ⑦ | 被预算收尾的成员日志里 `model/request.model` 只有一个取值 | 同上 |
@@ -177,10 +185,10 @@ if model is not None:
 
 **坏法清单（变异种子）**：① 空串 / 纯空白 `model` 不校验直接透传 → S1 红；② mock 下静默忽略
 `model` → S1 红；③ 没配 `model` 时也替换端点（例如回落到 `""`）→ S3 红；④ schema 多一个
-`model` 字段 → S4 红；⑤ `replace(parent.endpoint, model=…)` 顺手把 `provider` 换成从模型名猜的
-那个 → S2 的 provider 断言红；⑥ `TeamPresetEntry.facts()` 不带 `model` → S7 的 revision/hash
-断言红；⑦ 熔断后换模型重试一次 → S5 红；⑧ 把 `[subagent.presets].model` 当合法键 →
-`tests/test_team_presets.py` 的迁移提示红。
+`model` 字段 → S4 红；⑤ `_prepare` 只替换 `settings.endpoint`、不换 provider → S2 的线路断言红
+（`model/request` 那一半仍绿，这正是漏判的来源）；⑥ `TeamPresetEntry.facts()` 不带 `model` →
+S7 的 revision/hash 断言红；⑦ 熔断后换模型重试一次 → S5 红；⑧ 把 `[subagent.presets].model`
+当合法键 → `tests/test_team_presets.py` 的迁移提示红。
 
 ## 6. 分叉（2026-12-21 人裁已定，不再讨论）
 

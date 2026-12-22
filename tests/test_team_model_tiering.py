@@ -17,6 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from cli_blackbox import _FakeEndpoint
 from mini_harness.components import SubagentRequest
 from mini_harness.config import (
     TeamPresetCatalog,
@@ -25,7 +26,8 @@ from mini_harness.config import (
 )
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.loop.settings import ProviderEndpoint, TeamBudget
-from mini_harness.provider import FixtureProvider
+from mini_harness.provider import FixtureProvider, Provider
+from mini_harness.provider.openai_compat import OpenAICompatProvider
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.subagent import (
     DefaultSubagentPolicy,
@@ -106,6 +108,8 @@ async def _spawn_member(
     preset: str = "explorer",
     entries: list[dict[str, Any]] | None = None,
     budget: TeamBudget | None = None,
+    provider: Provider | None = None,
+    endpoint: ProviderEndpoint | None = None,
 ) -> Path:
     """按生产派生路径建一个成员，等它跑完一轮，再取消它的 idle 等待。
 
@@ -117,9 +121,11 @@ async def _spawn_member(
     _, parent = build_session_env(
         root,
         "s-parent",
-        FixtureProvider(entries=[DONE] if entries is None else entries),
+        FixtureProvider(entries=[DONE] if entries is None else entries)
+        if provider is None
+        else provider,
         provider_name="deepseek",
-        endpoint=PARENT_ENDPOINT,
+        endpoint=PARENT_ENDPOINT if endpoint is None else endpoint,
         components=replace(DEFAULT_TEST_COMPONENTS, subagent=policy),
         team_budget=budget,
     )
@@ -259,3 +265,46 @@ async def test_changing_the_model_does_not_touch_tools_or_fences(tmp_path: Path)
     for key in ("tools", "max_steps", "sandbox", "approval"):
         assert first_start[0][key] == second_start[0][key], key
     assert _payloads(first, "turn/start") == _payloads(second, "turn/start")
+
+
+# --- 3. 线路上发的模型（seam ⑦ 委派 x 真 HTTP） ----------------------------
+
+
+#: 假端点的合法回包：一轮就停，成员不进入工具调用。
+_OK_BODY: dict[str, Any] = {
+    "id": "chatcmpl-1",
+    "choices": [
+        {
+            "index": 0,
+            "message": {"role": "assistant", "content": "done", "tool_calls": []},
+            "finish_reason": "stop",
+        }
+    ],
+    "usage": {"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16},
+}
+
+PARENT_API_KEY = "parent-secret"
+
+
+async def test_the_member_request_body_carries_the_bound_model(tmp_path: Path) -> None:
+    """模型绑定必须落到 HTTP 请求体：只改 `settings.endpoint` 只改日志，line 上仍是父的模型。
+
+    真适配器 + loopback 假端点：判据读服务端收到的 `model`、`Authorization` 与路径，
+    不读 `model/request` 这类由同一份 settings 写出的日志字段（那是自证）。
+    """
+    catalog, _ = _catalog(tmp_path, BOUND_MODEL)
+    with _FakeEndpoint(status=200, body=_OK_BODY) as fake:
+        endpoint = ProviderEndpoint(
+            base_url=fake.base_url, model=PARENT_MODEL, api_key_env="PARENT_API_KEY"
+        )
+        provider = OpenAICompatProvider(
+            base_url=endpoint.base_url, model=endpoint.model, api_key=PARENT_API_KEY
+        )
+
+        log = await _spawn_member(tmp_path, catalog, provider=provider, endpoint=endpoint)
+
+    assert [seen["body"]["model"] for seen in fake.requests] == [BOUND_MODEL]
+    assert {seen["authorization"] for seen in fake.requests} == {f"Bearer {PARENT_API_KEY}"}
+    assert {seen["path"] for seen in fake.requests} == {"/v1/chat/completions"}
+    # 日志面上的绑定也仍然在：两处必须同源，不能一处改一处不改。
+    assert _payloads(log, "session/start")[0]["model"] == BOUND_MODEL

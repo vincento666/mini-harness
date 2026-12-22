@@ -50,6 +50,8 @@ uv run --frozen minihns host --http --host 127.0.0.1 --port 7831 \
 
 看：成员日志每条 `model/request.model` 都是 `deepseek-chat`；父会话是 `deepseek-reasoner`；两边 `provider` / `base_url` / `api_key_env` 逐字相同。
 
+**线路也要看，不能只信日志**：让成员把「实际服务方」写回正文（例：任务写成「复述首段并附上你自己这一轮请求体里的 model」），或从端点侧读请求体。服务方回的是 `deepseek-reasoner` 就是没生效——日志与线路两处必须同源（2026-12-21 的首轮就漏在这里：日志写绑定值、请求体是父的模型）。
+
 ### U2 · 未绑定即继承
 
 再用 `preset="reviewer"` 建一个成员（该档不写 `model`）。

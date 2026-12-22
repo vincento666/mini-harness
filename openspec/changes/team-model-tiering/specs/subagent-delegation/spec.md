@@ -2,18 +2,18 @@
 
 ### Requirement: 成员模型只有 preset 与继承两个来源
 
-成员子会话的生效模型 SHALL 只有两个来源：其成员 preset（`[team.presets.<name>]`）配置的
-`model`，或该 preset 没有 `model` 时继承父会话生效端点的模型；MUST NOT 有第三个来源。preset 有
-`model` 时 SHALL 只替换 `endpoint.model`，`provider` / `base_url` / `api_key_env` 仍随父。preset id
-在运行期解析不到 SHALL 返回既有 `TOOL_ARGS_INVALID` 且不创建子日志，MUST NOT 回落父模型。每次
-调用的模型真相仍是 `model/request.model`，MUST NOT 新增 `model/*` 事件。模型绑定 SHALL 进派生
-快照的事实：改表后新派生用新模型，已派生成员的模型与日志 MUST NOT 改变。
+成员子会话的生效模型 SHALL 只有两个来源：成员 preset（`[team.presets.<name>]`）的 `model`，或
+该 preset 没有 `model` 时继承父会话生效端点的模型；MUST NOT 有第三个来源。有绑定时 SHALL 按它
+重建子 provider，`base_url` / `api_key_env` 与代理随父；MUST NOT 只改子 `settings.endpoint`
+而不改线路实际发出的 `model`。preset id 运行期解析不到 SHALL 返回既有 `TOOL_ARGS_INVALID`
+且不建子日志，MUST NOT 回落父模型。模型真相是 `model/request.model`，MUST NOT 新增 `model/*`
+事件。绑定 SHALL 进派生快照事实：改表后新派生用新模型，已派生成员的模型与日志 MUST NOT 改变。
 
 #### Scenario: preset 绑定模型生效
 
 - **WHEN** `[team.presets.explorer]` 绑 `a`、父会话用 `b`，根会话用 `explorer` 建一个成员
-- **THEN** 成员日志里每条 `model/request.model` 都是 `a`，父会话的是 `b`，且成员的 `provider` /
-  `base_url` / `api_key_env` 与父逐字相同
+- **THEN** 成员的每个 HTTP 请求体里 `model` 都是 `a`、`Authorization` 与 `base_url` 与父逐字相同，
+  子日志每条 `model/request.model` 也是 `a`；父会话发的是 `b`
 
 #### Scenario: 没绑定就继承父
 
