@@ -90,6 +90,7 @@
 | `tests/test_team_member_receipt.py` | 新 | N1–N7、N9 |
 | `tests/test_team_messaging.py` | `:748` | 期望按 C-1 收紧（`status=io_failed` + `stop_reason=ABORTED`） |
 | `tests/test_subagent.py` | `:615-668` | **白名单外**（D-4）：取消路径的两条期望随共表改口径（`TOOL_IO_FAILED` / 「失败（ABORTED）」） |
+| `tests/test_cli_subagent.py` | `:1024-1029` | **白名单外**（D-4，同一处口径）：CLI 黑盒里同一条取消路径的两条期望 |
 | `openspec/changes/agent-team-member-receipt/specs/subagent-delegation/spec.md` | 新 | **只新增**一节 Requirement |
 | `docs/verification/agent-team-member-receipt-{uat,mutation}.md` | 新 | UAT 骨架（propose 立）、变异记录 |
 
@@ -127,4 +128,4 @@
 - **D-1（`failed` 不是八词之一）**：人裁 L1-1 / L1-5 用的词面是 `failed`，`SubagentStatus` 只有八词、且本卡禁止扩词。按 `io_failed` 实施；若人要词面 `failed`，那是新增第九词（连带 `_RESULT_WORDS` 必须补映射、通知与回执才有同一张表），请裁。**翻案成本**：改表里一行 + 两处判据期望。
 - **D-2（BL-03 / C-07 的 delta 未 sync 进主规格）**：属既有账务（A-1），本 change 不替它们 sync，也不改那两节；本 change 的 delta 只**新增**一节。
 - **D-3（`ABORTED → ok` 分支可达）**：任务卡的 inferred 结论（不可达）与控制台实测相反——`tests/test_subagent.py::test_a_cancelled_child_leaves_the_parent_result_without_a_receipt` 走的正是这条路径。人裁要求「不让它落 `ok`」，本 change 照做并把那条判据的期望改成 `TOOL_IO_FAILED`（**该文件不在任务卡的改动白名单内**，属本 change 主动扩大的一处，见 D-4）。
-- **D-4（白名单外的一处改动，上报）**：为了让人裁的「`_child_outcome` 不落 `ok`」落地，`tests/test_subagent.py` 的两条期望必须同步（结果词 `OK` → `TOOL_IO_FAILED`、摘要「结束（ABORTED）」→「失败（ABORTED）」）。这一处不写就会留红；写就超出了任务卡 §5 的允许清单。本 change 选择**写并上报**，翻案成本是改回表里一行 + 那条判据两行。C-02 已归档规格里能读到的只有「取消的父结果不带回执」与「结果词 MUST NOT 因本回执而改变」——`TOOL_IO_FAILED` 是既有映射里的词、回执仍然不产出，两条都没被放宽；被改的只有那条判据的**具体字面值**。
+- **D-4（白名单外的两处改动，上报）**：为了让人裁的「`_child_outcome` 不落 `ok`」落地，`tests/test_subagent.py`（单测）与 `tests/test_cli_subagent.py`（seam ⑥ 黑盒）里同一条**取消路径**的两条期望必须同步（结果词 `OK` → `TOOL_IO_FAILED`、摘要「结束（ABORTED）」→「失败（ABORTED）」）。不写就留红；写就超出任务卡 §5 的允许清单。本 change 选择**写并上报**，翻案成本是改回表里一行 + 这两处判据各两行。C-02 已归档规格里能读到的只有「取消的父结果不带回执」与「结果词 MUST NOT 因本回执而改变」——`TOOL_IO_FAILED` 是既有映射里的词、回执仍然不产出，两条都没被放宽；被改的只有这两条判据的**具体字面值**。

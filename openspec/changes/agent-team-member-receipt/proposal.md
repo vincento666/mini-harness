@@ -31,7 +31,7 @@
 ## 风险与代价
 
 - **读法缺口 D-1（已上报，按约束实施）**：人裁的「`ABORTED` 记 `failed`」里 `failed` 不是 `SubagentStatus` 的成员（八词无 `failed`）。要逐字相等又不得扩词，唯一落点是既有通用失败词 `io_failed`。若人要的是词面 `failed`，则必须新增第九词 → 与本卡的「不新增词」硬约束冲突，请裁。见 design §7。
-- **被扶正的分支与一处口径变化**：任务卡把 `_child_outcome` 的 `ABORTED` 分支判为不可达（inferred），实测**可达**（`tests/test_subagent.py` 里有子会话被取消、父轮仍活着的判据）。人裁要求「不让它落 `ok`」，因此这条路径的父结果词从 `OK` 变成既有映射里的 `TOOL_IO_FAILED`（摘要「结束」→「失败」），回执仍然不产出。这一处要改 `tests/test_subagent.py` 的两条期望——它**不在任务卡的改动白名单内**，属本 change 主动扩大的一处，已上报（design §7 D-3 / D-4）。
+- **被扶正的分支与一处口径变化**：任务卡把 `_child_outcome` 的 `ABORTED` 分支判为不可达（inferred），实测**可达**（`tests/test_subagent.py` 与 `tests/test_cli_subagent.py` 里都有子会话被取消、父轮仍活着的判据）。人裁要求「不让它落 `ok`」，因此这条路径的父结果词从 `OK` 变成既有映射里的 `TOOL_IO_FAILED`（摘要「结束」→「失败」），回执仍然不产出。这一处要改那两个测试文件里的同一条取消路径期望——它们**不在任务卡的改动白名单内**，属本 change 主动扩大的范围，已上报（design §7 D-3 / D-4）。
 - **判据的坏法**：`ABORTED` 改回 `ok`、未识别词落 `ok`、删 `stop_reason=` 段、只读最后一条 `turn/end`、往 `session/end` 补键，五条都必须变红（见 verification-contract §5）。
 
 ## 规模

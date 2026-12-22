@@ -1022,9 +1022,10 @@ def test_cancelling_a_running_child_aborts_only_that_child(tmp_path: Path) -> No
             record["payload"] for record in parent_records if record["type"] == "tool/result"
         ]
         assert len(results) == 1
-        assert results[0]["outcome"] == "OK"
+        # BL-08：取消落失败侧（同一张表），但回执仍然不产出、父轮照常跑完。
+        assert results[0]["outcome"] == "TOOL_IO_FAILED"
         assert "subagent" not in results[0]
-        assert f"子会话 {child_id} 结束（ABORTED）" in str(results[0]["content"])
+        assert f"子会话 {child_id} 失败（ABORTED）" in str(results[0]["content"])
     finally:
         _stop(process)
 

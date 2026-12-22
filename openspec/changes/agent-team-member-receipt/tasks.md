@@ -25,7 +25,7 @@
 - [x] 2.2 `tools/subagent.py` 的 `_child_outcome` 五条分支改取共用函数；`detail` / `failure_code` / `final_text` 不动；`_receipt` / `_to_tool_result` / `_RESULT_WORDS` / `spawn*` 一行不碰。
 - [x] 2.3 `session/host.py`：`_member_receipt` 返回 `(status, 原词, summary)`；`notify_lead` 正文追加 `stop_reason=` 段（`status=` 前缀不动）。
 - [x] 2.4 `tests/test_team_messaging.py:748` 的期望按 N1 收紧：`status=io_failed` + `stop_reason=ABORTED`，并指向任务卡 C-1。
-- [x] 2.5 `tests/test_subagent.py::test_a_cancelled_child_leaves_the_parent_result_without_a_receipt` 的期望随共表改口径（`TOOL_IO_FAILED` / 「失败（ABORTED）」；`subagent` 键仍不出现）——**白名单外的一处**，见 design D-4。
+- [x] 2.5 `tests/test_subagent.py::test_a_cancelled_child_leaves_the_parent_result_without_a_receipt` 与 `tests/test_cli_subagent.py::test_cancelling_a_running_child_aborts_only_that_child` 的期望随共表改口径（`TOOL_IO_FAILED` / 「失败（ABORTED）」；`subagent` 键仍不出现）——**白名单外的两处**，见 design D-4。
 
 ## 3. 形状与不回归
 

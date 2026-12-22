@@ -51,6 +51,7 @@
 - `tests/test_team_member_receipt.py`（新）
 - `tests/test_team_messaging.py`（**仅** `:748` 那条期望）
 - `tests/test_subagent.py`（**白名单外，已上报 D-4**：`:615-668` 那条取消路径期望随共表改口径）
+- `tests/test_cli_subagent.py`（**白名单外，已上报 D-4**：`:1024-1029` 同一条取消路径的 CLI 黑盒期望）
 - `docs/verification/agent-team-member-receipt-{uat,mutation}.md`
 - `docs/lessons.md`（Learning Gate 收件箱）
 
