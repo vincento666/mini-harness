@@ -203,7 +203,7 @@ async def dispatch_tool_call(
             tool=definition.name,
         )
         if conflict is not None:
-            # 复用结果词但不套用围栏的终止语义：`fence_code` 保持 `None`（ADR-0068）。
+            # 复用结果词但不套用围栏的终止语义：`fence_code` 保持 `None`（ADR-0076）。
             return finished(
                 DispatchOutcome(
                     ToolResult(
