@@ -2,6 +2,7 @@
 
 from mini_harness.config.assembly import (
     MemoryOptions,
+    TeamPresetCatalog,
     build_goal_policy,
     build_memory_options,
     build_registry,
@@ -25,6 +26,7 @@ __all__ = [
     "ConfigCode",
     "ConfigFailure",
     "MemoryOptions",
+    "TeamPresetCatalog",
     "build_goal_policy",
     "build_memory_options",
     "build_registry",

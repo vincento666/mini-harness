@@ -12,7 +12,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path as FilePath
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import ConfigDict, Field, create_model, field_validator
 
@@ -106,6 +106,24 @@ class TeamPresetTable:
 
     def facts(self) -> dict[str, Any]:
         return {preset_id: entry.facts() for preset_id, entry in sorted(self.entries.items())}
+
+
+class TeamPresetSource(Protocol):
+    """成员派生消费的 Team 预设表来源：一个 Lead 会话一份，派生门懒检查。
+
+    `snapshot()` 同步返回当前表；实现负责在内部完成「stat → 内容哈希 → 整表校验 →
+    一次引用交换」，失败时保持旧表。授权集合 `allowed` 是装配期事实，不随重载变化。
+    """
+
+    @property
+    def allowed(self) -> tuple[str, ...]: ...
+
+    @property
+    def revision(self) -> str: ...
+
+    def facts(self) -> dict[str, Any]: ...
+
+    def snapshot(self) -> TeamPresetTable: ...
 
 
 @dataclass(frozen=True)
