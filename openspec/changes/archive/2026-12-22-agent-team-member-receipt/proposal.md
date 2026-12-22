@@ -36,4 +36,4 @@
 
 ## 规模
 
-实测（`git diff --numstat 00d7ae4..HEAD -- src tests`）：**代码与判据 +375 / −23 = 398 改动行 / 7 个文件**（`components.py` +30、`session/host.py` +17 −11、`tools/subagent.py` +10 −7、`tests/test_team_member_receipt.py` +286、`tests/test_team_messaging.py` +3 −1、`tests/test_subagent.py` +7 −4、`tests/test_cli_subagent.py` +6 −3）。另有 5 份 change 文档与 2 份 verification 文档（不计入代码行数）。在单 PR ≤400 改动行、≤20 文件之内，不拆段。
+实测（`git diff --numstat 00d7ae4..df7fb0a -- src tests`，取本 change 触碰的 7 个文件）：**代码与判据 +375 / −23 = 398 改动行 / 7 个文件**（`components.py` +31、`session/host.py` +15 −7、`tools/subagent.py` +12 −9、`tests/test_team_member_receipt.py` +304、`tests/test_cli_subagent.py` +3 −2、`tests/test_subagent.py` +7 −4、`tests/test_team_messaging.py` +3 −1）。同一区间另有 `session/delegation.py` 与 `tools/dispatch.py` 各 +1 −1，来自 `25747b2` 的租约 ADR 引用注释，不是本 change 的判据，不计入这 7 个文件。另有 5 份 change 文档与 2 份 verification 文档（不计入代码行数）。在单 PR ≤400 改动行、≤20 文件之内，不拆段。
