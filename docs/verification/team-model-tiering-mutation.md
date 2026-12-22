@@ -24,9 +24,39 @@
 | M7 | 种子⑦：熔断后换 `deepseek-chat` 续跑一次 | 1 failed / 57 passed | `test_a_budget_break_keeps_a_single_model` |
 | M8 | 种子⑧：`[subagent.presets].model` 当合法键（迁移提示失效） | 2 failed / 56 passed | `test_a_model_field_under_subagent_presets_is_a_migration_hint`、`test_the_cli_points_a_subagent_model_at_the_team_table` |
 | **M9** | **去掉 `with_model`：`with_model()` 返回 `self`（换模型名但不换实例）** | 1 failed / 57 passed；**全量 1 failed / 1695 passed** | `test_the_member_request_body_carries_the_bound_model` |
+| **M10** | **返修轮：`_candidate` 把 `provider` 传成 `None`（重载路径不判 mock 归属）** | 1 failed / 46 passed（5 文件） | `test_a_mock_candidate_with_a_model_rejects_the_whole_table` |
 
-**存活变异**：**无**。九个都至少被一条判据杀死。
+**存活变异**：**无**。十个都至少被一条判据杀死。
 **全量里唯一红的就是上表那一条**（1696 总数 − 1695 通过 = 1），与 seam 复跑的同名判据一致。
+
+### 返修轮 M10 · 补齐重载路径的 mock 归属判据
+
+返修 ISSUE 指出：`specs/config-layering/spec.md` 的 SHALL 要求「热重载候选与装配期用同一把
+尺，失败时保持旧表」，但既有判据只覆盖装配期（`test_team_presets.py` 打的是
+`build_team_presets`），重载路径上把 `provider` 事实丢掉就会静默接受 mock 下的 `model`。
+M10 就是这个退化：
+
+```diff
+ table = build_team_presets(
+     team,
+     self._skills,
+     recall_enabled=self._recall_enabled,
+-    provider=self._provider,
++    provider=None,
+ )
+```
+
+改坏前 `src/mini_harness/config/assembly.py` 的 sha256 与 `a7818f3d76a35e31…` 一致。跑：
+
+```
+$ UV_FROZEN=1 uv run --frozen pytest -q \
+    tests/test_team_preset_reload_candidates.py tests/test_team_preset_catalog.py \
+    tests/test_team_preset_hot_reload.py tests/test_team_presets.py tests/test_team_model_tiering.py
+... FAILED tests/test_team_preset_reload_candidates.py::test_a_mock_candidate_with_a_model_rejects_the_whole_table
+1 failed, 46 passed in 5.13s
+```
+
+只有这条变红；其余 46 条（含装配期的 mock 归属判据 `test_a_team_model_binding_under_mock_is_a_config_failure`）全绿——证明这条新判据专门杀的是**重载路径**上丢失 provider 事实的退化，装配期那条不红是因为 `build_team_presets` 本身还判 mock（只是候选没把事实传进去）。还原后 sha256 回到 `a7818f3d76a35e31…`，`git status --short -- src tests` 只剩新增的测试文件。
 
 ## 一条被判成 dud 的改法（不计入存活）
 
@@ -49,12 +79,15 @@
 
 ## 未覆盖 / 本轮纪律缺口
 
-1. **全量只复跑了 M5 与 M9**（要求的两条）；M1–M4、M6–M8 只跑了 seam 三文件。仓库纪律写的是
-   「每个变异跑全量」，单轮全量在本沙箱是 820 s，七个变异全量约 96 min——本轮没做，
-   如实记在这里，不留给下一个人去发现。首轮 C-10 的经验是：seam 子集确实会漏
-   「跨文件的词表可达性」类判据（那次漏了 4 条），本次七个变异是否存在同类漏杀**未验证**。
+1. **全量只复跑了 M5 与 M9**（要求的两条）；M1–M4、M6–M8、M10 只跑了 seam 子集。这里**不**把
+   「没跑全量」当作「漏杀未验证」：判据与实现的关系是单调的——**子集已红 ⇒ 全量必红**（同一条
+   变异不可能在子集里红、在全量里变绿，因为全量包含子集）。全量只多给「杀伤半径」（还有哪些
+   别的判据也变红），不会把已确认的杀伤收回。所以 M1–M4、M6–M8、M10 的「被杀」是已确认的；
+   未复跑全量的代价只是少了它们各自的额外杀伤清单，不是漏判存活。C-10 那次的「seam 漏杀」
+   是反过来：改了实现但没变红——那是**判据不足**，与「全量复跑与否」无关；本轮用 M10 补的
+   正是这类缺口。
 2. **`rebind_model` 的 `FixtureProvider` 直通分支**（mock 原样返回）没有变异：装配期已拒
    「mock + model」，那条分支在真实路径上不可达，改坏它没有可观察后果（也是 dud）。
-3. **`TeamPresetCatalog` 重载期的 provider 事实**（`_provider` 传参）没有单独变异：M2 改的是
-   `build_team_presets` 的归属判据，装配期与重载期共用它，但「重载候选在 mock 下写 `model`
-   必须保持旧表」这条没有专属判据变红（现判据只覆盖装配期）。**未验证**。
+3. ~~`TeamPresetCatalog` 重载期的 provider 事实没有单独变异——未验证~~：**返修轮已补**（见
+   上 M10）。M2 打的是装配期共用判据 `build_team_presets`；M10 专门打重载路径上「`_candidate`
+   不把 `provider` 传进候选」这一退化，只有新判据变红。

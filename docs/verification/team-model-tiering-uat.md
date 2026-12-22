@@ -72,7 +72,9 @@ uv run --frozen minihns host --http --host 127.0.0.1 --port <随机> \
 3c：把 `model` 写到 `[subagent.presets.explorer]` 后启动。
 看：退出码 2、`detail` 指向 `[team.presets.explorer]`（迁移提示），无新日志。
 
-实测（三条都是 `minihns run`，退出码 2，`sessions/*.jsonl` 个数 0）：
+实测（三条都是 `minihns run`，退出码 2；`sessions/*.jsonl` 个数为 0 是 **inferred**——
+证据包里只存了退出码与 stderr（`raw/u3/{a,b,c}/{code.txt,err.log}`），没有目录清单。
+退出码 2 已确保会话在创建前失败，故不会写出日志，「0 个」由此推得）：
 
 ```
 3a: INVALID_ARGUMENT: [team.presets] 不能在 provider=mock 下绑定模型：explorer 的 model 没有可生效的端点
@@ -94,7 +96,8 @@ uv run --frozen minihns host --http --host 127.0.0.1 --port <随机> \
   `session/start.tools` 都是 `["read"]`，与 preset 声明一致；
 - 同一成员 `model/request.tools` 也是 `["read"]`；
 - 工具定义递归扫描：`tests/test_team_model_tiering.py::test_the_tool_face_has_no_model_field`
-  重跑通过（`model` / `tier` / `auto` 命中集为空）。
+  返修轮在 tip `dfbf62e` 重跑 `1 passed`，原始输出见「附录 C」（`model` / `tier` / `auto`
+  命中集为空）。
 
 **判决 PASS**。
 
@@ -160,10 +163,12 @@ turn/end {"stop_reason":"TEAM_BUDGET_EXCEEDED","steps":2,"tool_calls":1}
 
 普通 `subagent` 的子会话 `a6527906…`：`model/request.model = deepseek-reasoner`（等于父），
 父 `tool/result` = `子会话 a6527906… 结束（MODEL_COMPLETED）\n子会话最后的文本：\n7`。
-两个会话的事件类型集合里**没有** `model/selected`（父：`assistant/chunk`、`context/assembled`、
-`model/request`、`model/response`、`session/start`、`step/end`、`step/start`、`tool/call`、
-`tool/result`、`turn/end`、`turn/start`、`user/message`；子：同上去掉 `assistant/chunk` /
-`user/message`，加 `session/end`）。
+两个会话的事件类型集合里**没有** `model/selected`（父 `6efb50ed…` 共 **13** 种：`assistant/chunk`、
+`context/assembled`、`model/request`、`model/response`、`session/end`、`session/start`、`step/end`、
+`step/start`、`tool/call`、`tool/result`、`turn/end`、`turn/start`、`user/message`；
+子 `a6527906…` 共 **9** 种：父的 13 种去掉 `assistant/chunk`、`user/message`、`tool/call`、
+`tool/result`，即 `context/assembled`、`model/request`、`model/response`、`session/end`、
+`session/start`、`step/end`、`step/start`、`turn/end`、`turn/start`；计数来自 `raw/zero/` 原始日志）。
 
 与基线 `9fc16b5` 的同一场景逐字对比见「附录 B」。
 
@@ -175,13 +180,13 @@ turn/end {"stop_reason":"TEAM_BUDGET_EXCEEDED","steps":2,"tool_calls":1}
 | --- | --- | --- | --- |
 | 1 | U1 | 成员 `explorer` 每步 `model/request.model = deepseek-chat`（父 `deepseek-reasoner`）；金丝雀跑端点回报 `you passed deepseek-chat-canary-nope`（HTTP 400），成员 `turn/end=PROVIDER_ERROR`、父同轮 `MODEL_COMPLETED`；三端点事实两边逐字相同 | PASS |
 | 2 | U2 | 成员 `reviewer` 唯一一条 `model/request.model = deepseek-reasoner`，等于父；`provider`/`base_url`/`api_key_env` 与父一致 | PASS |
-| 3 | U3a | `mock + explorer.model`：退出码 2、stderr `INVALID_ARGUMENT: [team.presets] 不能在 provider=mock 下绑定模型：explorer 的 model 没有可生效的端点`、`sessions/*.jsonl` 0 个 | PASS |
-| 4 | U3b | `explorer.model = ""`：退出码 2、stderr `INVALID_ARGUMENT: [team.presets].explorer.model 必须是非空字符串`、`sessions/*.jsonl` 0 个 | PASS |
-| 5 | U3c | `[subagent.presets.explorer].model`：退出码 2、stderr `INVALID_ARGUMENT: [subagent.presets].explorer 不接受 model：成员模型写在 [team.presets.explorer].model …`、`sessions/*.jsonl` 0 个 | PASS |
+| 3 | U3a | `mock + explorer.model`：退出码 2、stderr `INVALID_ARGUMENT: [team.presets] 不能在 provider=mock 下绑定模型：explorer 的 model 没有可生效的端点`、`sessions/*.jsonl` 0 个（inferred，见 U3 实测注） | PASS |
+| 4 | U3b | `explorer.model = ""`：退出码 2、stderr `INVALID_ARGUMENT: [team.presets].explorer.model 必须是非空字符串`、`sessions/*.jsonl` 0 个（inferred） | PASS |
+| 5 | U3c | `[subagent.presets.explorer].model`：退出码 2、stderr `INVALID_ARGUMENT: [subagent.presets].explorer 不接受 model：成员模型写在 [team.presets.explorer].model …`、`sessions/*.jsonl` 0 个（inferred） | PASS |
 | 6 | U4 | 两次真实运行的成员 `session/start.tools` 都是 `["read"]`（与 preset 声明一致，与模型取值无关）；`model/request.tools` 同；schema 递归扫描 `model`/`tier`/`auto` 命中集为空 | PASS |
 | 7 | U5 | 成员 `turn/end.stop_reason = TEAM_BUDGET_EXCEEDED`、两次 `model/request.model` 都是 `deepseek-chat`（取值集合大小 1）；父 `tool/result` 不是任务完成形状，父自己也被同一预算收尾 | PASS |
 | 8 | U6 | 新成员 `model/request.model = deepseek-reasoner`；旧成员日志字节级不变（`config_hash` 仍 `072cdcb4d1ed`）；stderr 一行 `team.presets.reload outcome=applied`（`072cdcb4d1ed → d90c31f22436`） | PASS |
-| 9 | U7 | `protocol=1`、`features` 两项、`capabilities` 五键；普通 `subagent` 子会话 `model/request.model = deepseek-reasoner`（= 父）；事件类型集合无 `model/selected`；`tool/result` 文本形状与基线一致（附录 B） | PASS |
+| 9 | U7 | `protocol=1`、`features` 两项、`capabilities` 五键；普通 `subagent` 子会话 `model/request.model = deepseek-reasoner`（= 父）；事件类型集合无 `model/selected`（父 13 种 / 子 9 种，`raw/zero/` 原始日志计出）；`tool/result` 文本形状与基线一致（附录 B **未验证**） | PASS |
 
 ## 未验证 / 已知偏差
 
@@ -192,7 +197,14 @@ turn/end {"stop_reason":"TEAM_BUDGET_EXCEEDED","steps":2,"tool_calls":1}
    原因见 `team-model-tiering-real-endpoint.md` §4。
 3. **U5 的造场门槛（`7000`）依赖本机端点的 token 计数**（含 `cache_read_tokens`）；换端点/换 prompt
    规模要重算，不是固定常量。
-4. **U7 的「逐字不变」对基线的对比**见附录 B；未与更早版本（`a2e8126` 旧错基）对比——那一支已弃用。
+4. **U3 的 `sessions/*.jsonl 0 个` 是 inferred**：证据包只存了退出码与 stderr，没有目录清单；
+   退出码 2 保证会话在创建前失败，由此推得日志数为 0。
+5. **附录 B（U7 与基线 `9fc16b5` 的逐字对比）未验证**：基线那次重跑的原始日志未随证据包入库
+   （`raw/base-run/` 为空）。本侧 `a6527906…` 的观测值是 measured（见 U7 实测），但「与基线
+   字节级一致」没有可复核的原始件，如实标未验证，不伪 PASS；表中父事件类型计数订正为 13 种
+   （原写 12）。
+6. **U4 的工具 schema 扫描与 real-endpoint §3 的请求体扫描**：原文件写「重跑通过」但缺原始输出；
+   返修轮在 tip `dfbf62e` 实跑，原始输出见「附录 C」。
 
 ## 附录 A · 驱动脚本
 
@@ -215,12 +227,31 @@ turn/end {"stop_reason":"TEAM_BUDGET_EXCEEDED","steps":2,"tool_calls":1}
 | `session/start.tools` | 相同（18 项，逐字同序） | 相同（22 项，逐字同序） |
 | `model/request.model` 序列 | 相同 | 相同 |
 | `turn/end` 序列 | 相同 | 相同 |
-| 事件类型集合 | 相同（12 种） | 相同（9 种） |
+| 事件类型集合 | 相同（13 种，订正自原 12） | 相同（9 种） |
 | `GET /health` | 相同（`protocol=1`、`features` 两项、`capabilities` 五键同一取值） | — |
 | `tool/result` 文本 | 除内嵌的子会话 id 外逐字相同：`子会话 <id> 结束（MODEL_COMPLETED）\n子会话最后的文本：\n7` | — |
 
-**唯一差异是随机生成的会话 id**（基线 `d5f7b3bc…`、本轮 `a6527906…`），不是行为差异。
-**判决：零回归成立**。
+> **未验证**：基线 `9fc16b5` 那次重跑的原始日志未随证据包入库（`raw/base-run/` 为空），上表
+> 「相同」一列只有本侧（`a6527906…`）有 measured 原始件，基线侧无可复核件。本表保留作当时的
+> 比对记录，但「零回归成立」在原始件补回之前**不成立**；本侧 U7 自身的观测值见 U7 实测。
+
+## 附录 C · 返修轮重跑的原始输出（tip `dfbf62e`）
+
+U4 与 real-endpoint §3 两处原写「重跑通过」但缺原始件。返修轮用
+`UV_FROZEN=1 uv run --frozen pytest -q <node>` 实跑，原文如下：
+
+```
+$ pytest -q tests/test_team_model_tiering.py::test_the_tool_face_has_no_model_field
+.                                                                        [100%]
+1 passed in 0.27s
+
+$ pytest -q tests/test_team_model_tiering.py::test_the_member_request_body_carries_the_bound_model
+.                                                                        [100%]
+1 passed in 0.86s
+```
+
+real-endpoint §3 原来写「重跑该节点：3 passed」不成立——单节点不可能 3 passed，已订正为
+上一条的 `1 passed`。
 
 ## Learning Gate（4.4）
 

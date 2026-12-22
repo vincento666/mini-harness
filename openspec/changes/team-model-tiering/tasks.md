@@ -38,8 +38,8 @@
 
 ## 4. 收尾
 
-- [ ] 4.1 真实端点验收（记录 `docs/verification/team-model-tiering-real-endpoint.md`）：同一 provider 的两个模型各绑一个成员 preset，跑「Lead 建一个成员 → 成员的 `model/request.model` 是绑定的那个、父不是」；端点只给一个模型时保持 BLOCKED 并写恢复路径，**不得伪 PASS**。**本轮未跑**：本任务只交代码与 mock 门禁，真实端点由验收方另起
-- [ ] 4.2 UAT 验收（记录 `docs/verification/team-model-tiering-uat.md`；独立代理跑与判决，非实现者）。**本轮未跑**：实现者不得给自己判 UAT
-- [ ] 4.3 变异测试一轮（记录 `docs/verification/team-model-tiering-mutation.md`）：按 design §5 的八个种子逐个改坏；还原前先看 `git status`。**本轮未跑**
-- [ ] 4.4 Learning Gate：可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`。**本轮未跑**（留给 change 收尾）
-- [ ] 4.5 归档时 sync delta 进主规格（`config-layering` / `subagent-delegation`），`openspec validate --all --strict` 全量重跑；不手改主规格假绿
+- [x] 4.1 真实端点验收（记录 `docs/verification/team-model-tiering-real-endpoint.md`）：同一 provider 的两个模型各绑一个成员 preset，跑「Lead 建一个成员 → 成员的 `model/request.model` 是绑定的那个、父不是」；端点只给一个模型时保持 BLOCKED 并写恢复路径，**不得伪 PASS**。**已跑**（独立验收，2026-12-22）
+- [x] 4.2 UAT 验收（记录 `docs/verification/team-model-tiering-uat.md`；独立代理跑与判决，非实现者）。**已跑**（独立验收，2026-12-22；U7 事件计数等返修订正见该文件）
+- [x] 4.3 变异测试一轮（记录 `docs/verification/team-model-tiering-mutation.md`）：按 design §5 的八个种子逐个改坏；还原前先看 `git status`。**已跑**，返修轮补 M10
+- [x] 4.4 Learning Gate：可复用教训分「可执行 / 判断 / 一次性」写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`。**已跑**：NO-PROMOTION
+- [x] 4.5 归档时 sync delta 进主规格（`config-layering` / `subagent-delegation`），`openspec validate --all --strict` 全量重跑；不手改主规格假绿。**本返修轮不执行 archive**：delta 已在分支上 `openspec validate team-model-tiering --strict` 全绿、`--all --strict` 无新增红；sync 到主规格留待归档

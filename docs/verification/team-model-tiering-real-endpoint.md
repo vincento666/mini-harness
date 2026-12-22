@@ -134,7 +134,8 @@ turn/end      {"stop_reason":"NETWORK_ERROR","steps":1,"tool_calls":0}
 **`Authorization` 与父逐字相同（measured，服务端看到的头）**：
 `tests/test_team_model_tiering.py::test_the_member_request_body_carries_the_bound_model`
 用真适配器打到 loopback 假端点，断言服务端收到的头是 `{f"Bearer {PARENT_API_KEY}"}`
-（本文件重跑该节点：3 passed）。**在真实端点这一侧只能给 inferred**：端点不回报请求头，
+（返修轮在 tip `dfbf62e` 重跑该节点 `1 passed`，原始输出见
+`team-model-tiering-uat.md` 附录 C）。**在真实端点这一侧只能给 inferred**：端点不回报请求头，
 真实端点能证明的是「成员用同一个 `api_key_env`（`DEEPSEEK_API_KEY`）鉴权成功」，字面相同由
 假端点那条判据钉。
 
