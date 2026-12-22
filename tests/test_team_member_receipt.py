@@ -1,9 +1,8 @@
 """BL-08 `agent-team-member-receipt`：成员收尾口径统一（seam ④ 日志 / seam ⑦ 委派）。
 
-判据钉「值」：通知正文里的 `status=` 与结构化回执**同一张表**算出的值逐字相等、未识别词
-不冒充完成、每成员恰一条、批量不丢不重、通知不写子日志、正文上限只截结论文本、八词与
-八键不漂移。成员的日志用真实 `run_session_env` 写；只有「确定末条收尾词」这件事用合成记录
-（`EventLog.append`），因为 provider 造不出 `ABORTED` / 词表外的词。
+判据钉「值」：通知正文的 `status=` 与结构化回执**同一张表**算出、未识别词不冒充完成、每成员
+恰一条、批量不丢不重、通知不写子日志、正文上限只截结论文本、八词与八键不漂移。成员的日志用
+真实 `run_session_env` 写；只有「确定末条收尾词」用合成记录，因为 provider 造不出 `ABORTED`。
 """
 
 from __future__ import annotations
@@ -48,7 +47,7 @@ from mini_harness.tools.subagent import _child_outcome, _receipt
 from mini_harness.tools.team_messaging import TEAM_TARGET_UNKNOWN, AgentMessage
 from test_team_messaging import DONE, _drain, _finish_member, _lead, _member, _messages
 
-#: 表驱动的唯一一份期望（N1）：通知、回执、共用函数三处都拿它比对，不许各写一份。
+#: 表驱动的唯一一份期望（N1）：通知、回执、共用函数三处都拿它比对。
 CASES: tuple[tuple[str, SubagentStatus], ...] = (
     (STOP_MODEL_COMPLETED, "ok"),
     (STOP_TEAM_BUDGET_EXCEEDED, "io_failed"),
@@ -284,14 +283,10 @@ async def test_the_text_is_capped_without_cutting_the_prefix(tmp_path: Path) -> 
 # --- N9：形状不漂移 --------------------------------------------------------
 
 
-def test_the_status_table_is_the_stop_reason_vocabulary() -> None:
-    """N9：表键恰是 `STOP_REASONS`（加词必须两边一起改），值全在八词内。"""
+def test_the_word_table_and_the_receipt_shape_do_not_drift(tmp_path: Path) -> None:
+    """N9：表键恰是 `STOP_REASONS`、值全在八词内；回执仍恰八键，不加第九键、不扩词。"""
     assert set(_STOP_REASON_STATUS) == set(STOP_REASONS)
     assert set(_STOP_REASON_STATUS.values()) <= set(get_args(SubagentStatus))
-
-
-def test_the_receipt_keeps_its_eight_keys(tmp_path: Path) -> None:
-    """N9：`tool/result.subagent` 仍恰八键；本 change 不加第九键、不扩词。"""
     meta = _receipt(
         SubagentOutcome(status="ok", session_id=""), tmp_path / "p.jsonl", time.monotonic()
     )

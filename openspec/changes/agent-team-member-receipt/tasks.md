@@ -35,7 +35,7 @@
 ## 4. 门禁
 
 - [x] 4.1 `UV_FROZEN=1 uv run ruff format --diff src tests` → `174 files already formatted`；`ruff check src tests` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`；`scripts/check-import-boundaries.py` → 通过。四者退出码全 0。
-- [x] 4.2 `coverage erase` → `coverage run -m pytest -q` → `1707 passed, 29 skipped in 822.75s` → `coverage combine`（`Combined 396 files, skipped 202`）→ `coverage report --fail-under=94` 退出码 0，`TOTAL 9400 527 94.39%`（地板 94；基线 1691 passed / 94.36%，本 change +16 条判据）。
+- [x] 4.2 `coverage erase` → `coverage run -m pytest -q` → `1706 passed, 29 skipped in 842.28s` → `coverage combine`（`Combined 396 files, skipped 202`）→ `coverage report --fail-under=94` 退出码 0，`TOTAL 9400 527 94.39%`（地板 94；基线 1691 passed / 94.36%，本 change +15 条判据）。
 
 ## 5. 收尾（change 末尾固定四项）
 

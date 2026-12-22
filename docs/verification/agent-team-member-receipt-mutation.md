@@ -12,7 +12,7 @@ UV_FROZEN=1 uv run pytest tests/test_team_member_receipt.py tests/test_team_mess
 
 ## 基线读数
 
-- 还原后同一命令：**109 passed**（三个文件），全量见 §4。
+- 还原后同一命令：**108 passed**（三个文件），全量见 §4。
 
 ## 变异与结果
 
@@ -34,8 +34,8 @@ UV_FROZEN=1 uv run pytest tests/test_team_member_receipt.py tests/test_team_mess
 ## 4. 还原与最终树
 
 - 每个变异后 `git checkout -- <被改的文件>`；`git status --short` 只剩本轮新增的判据改动（已单独提交）。
-- 还原后三个文件：**109 passed**。
-- 最终树全量门禁（`UV_FROZEN=1`）：`coverage run -m pytest -q` → **1707 passed, 29 skipped in 822.75s**；`coverage combine` → `Combined 396 files, skipped 202`；`coverage report --fail-under=94` → `TOTAL 9400 527 94.39%`（退出码 0）。`ruff format --diff` → `174 files already formatted`；`ruff check` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`。基线 `00d7ae4` 是 1691 passed / 94.36%，本 change +16 条判据。
+- 还原后三个文件：**108 passed**。
+- 最终树全量门禁（`UV_FROZEN=1`）：`coverage run -m pytest -q` → **1706 passed, 29 skipped in 842.28s**；`coverage combine` → `Combined 396 files, skipped 202`；`coverage report --fail-under=94` → `TOTAL 9400 527 94.39%`（退出码 0）。`ruff format --diff` → `174 files already formatted`；`ruff check` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`。基线 `00d7ae4` 是 1691 passed / 94.36%，本 change +15 条判据。
 
 ## Learning Gate
 

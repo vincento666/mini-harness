@@ -82,7 +82,7 @@
 
 ## Attention（交付前证据审计，apply 收尾填）
 
-- **门禁读数（原文，退出码全 0）**：`ruff format --diff src tests` → `174 files already formatted`；`ruff check src tests` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`；`coverage run -m pytest -q` → `1707 passed, 29 skipped in 822.75s`；`coverage combine` → `Combined 396 files, skipped 202`；`coverage report --fail-under=94` → `TOTAL 9400 527 94.39%`；`openspec validate agent-team-member-receipt --strict` → valid；`scripts/check-import-boundaries.py` → 通过。基线 `00d7ae4` 是 1691 passed / 94.36%，本 change +16 条判据。
+- **门禁读数（原文，退出码全 0）**：`ruff format --diff src tests` → `174 files already formatted`；`ruff check src tests` → `All checks passed!`；`mypy --strict src` → `Success: no issues found in 62 source files`；`coverage run -m pytest -q` → `1706 passed, 29 skipped in 842.28s`；`coverage combine` → `Combined 396 files, skipped 202`；`coverage report --fail-under=94` → `TOTAL 9400 527 94.39%`；`openspec validate agent-team-member-receipt --strict` → valid；`scripts/check-import-boundaries.py` → 通过。基线 `00d7ae4` 是 1691 passed / 94.36%，本 change +15 条判据。
 - **跑法偏差**：本沙箱所有 `uv run` 前置 `UV_FROZEN=1`（与 CI 同锁）。
 - **真实端点**：未跑（无密钥、无 `--proxy`），留给验收会话。
 - **UAT**：待独立代理，实现者未自我判定。

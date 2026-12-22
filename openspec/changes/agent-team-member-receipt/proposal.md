@@ -36,4 +36,4 @@
 
 ## 规模
 
-代码 `src` 约 45 行（`components.py` +26、`session/host.py` +8 −4、`tools/subagent.py` +6 −6）+ 判据 `tests/test_team_member_receipt.py` 约 230 行 + 5 份 change 文档 + 2 份 verification 文档。**代码与测试合计约 290 行 / 7 个文件**，在单 PR ≤400 改动行、≤20 文件之内，不拆段。
+实测（`git diff --numstat 00d7ae4..HEAD -- src tests`）：**代码与判据 +375 / −23 = 398 改动行 / 7 个文件**（`components.py` +30、`session/host.py` +17 −11、`tools/subagent.py` +10 −7、`tests/test_team_member_receipt.py` +286、`tests/test_team_messaging.py` +3 −1、`tests/test_subagent.py` +7 −4、`tests/test_cli_subagent.py` +6 −3）。另有 5 份 change 文档与 2 份 verification 文档（不计入代码行数）。在单 PR ≤400 改动行、≤20 文件之内，不拆段。
