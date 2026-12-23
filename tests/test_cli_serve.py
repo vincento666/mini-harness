@@ -905,7 +905,9 @@ def test_ctrl_c_in_a_serve_subprocess_exits_with_five_without_a_dangling_colon(
         pytest.fail("serve 进程没有进入工具执行段")
 
     _send_ctrl_c(process.pid)
-    stdout, stderr = process.communicate(timeout=30)
+    # 60 秒：fixture 的工具超时就是 30 秒，把余量留在那段之上——真投递失效时才看得见 CLI 自己
+    # 的退出码与 stderr，而不是先被 `TimeoutExpired` 截断。
+    stdout, stderr = process.communicate(timeout=60)
 
     records = _log_records(tmp_path)
     lines = [line for line in stderr.splitlines() if "ABORTED" in line]
