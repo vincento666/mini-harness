@@ -1,7 +1,12 @@
 # probe/win-ctrl-c 分支专用：只回答一个问题——Windows 上真 Ctrl-C 到底有没有进 CLI 的取消路径。
 #
 # 这个 workflow 只允许留在 `probe/win-ctrl-c` 分支：它跑的是探针，不是判据，也绝不进 `exp`。
-# 触发面只有 `workflow_dispatch`，不挂 push / PR——没有任何自动路径会跑到它。
+#
+# 触发面（实测）：`workflow_dispatch` 在这里不可用。GitHub 只给「在默认分支（main）上出现过的
+# workflow」登记 dispatch 入口，本文件从没进过 main，`gh workflow run ... --ref probe/win-ctrl-c`
+# 直接 404（`/actions/workflows/probe-win-ctrl-c.yml` 不在已登记列表里）。所以改成 `push` +
+# `branches: [probe/win-ctrl-c]`：触发面只有这一条分支，别的分支名（含 exp、main）上一条都跑不到。
+# `workflow_dispatch` 仍写在 `on:` 里——等这份文件真的落到默认分支时它才会生效。
 #
 # 只跑一条：`test_ctrl_c_mid_turn_prints_the_aborted_note`。三条读数都在它的输出里
 # （`-s` 让探针的 print 直接落在 job 日志上）：
@@ -13,6 +18,8 @@ name: probe-win-ctrl-c
 
 on:
   workflow_dispatch:
+  push:
+    branches: [probe/win-ctrl-c]
 
 permissions:
   contents: read
