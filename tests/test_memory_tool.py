@@ -393,7 +393,7 @@ async def test_plan_mode_leaves_the_memory_write_to_the_sandbox(tmp_path: Path) 
 async def test_plan_mode_asks_before_writing_memory(tmp_path: Path) -> None:
     """计划模式 + `approval=ask`：先问人，批准后写入成功，结果不是 `DENIED_BY_PLAN`。"""
     env = _env(tmp_path, _store(tmp_path))
-    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8", newline="\n")
     gate = _ApproveGate()
 
     outcome = await _call(
