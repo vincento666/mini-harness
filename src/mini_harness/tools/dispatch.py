@@ -38,9 +38,10 @@ class DispatchOutcome:
     plan_exit: bool = False
 
 
-PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset(
-    {"write", "edit", "bash", "subagent", "memory", "memory_write_topic", "team_spawn", "team_stop"}
-)
+# 计划模式只硬拦「执行体的存续」三条：新建（`subagent` / `team_spawn`）与终止（`team_stop`）。
+# 写类工具不在这里：它们由 approval、`read-only` 档位、工作区边界、写前必读 + CAS 与写作用域
+# 租约各自执法（ADR-0077）。这三条不是写操作，所以下面的拒绝文案说的是「派生或终止执行体」。
+PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset({"subagent", "team_spawn", "team_stop"})
 
 # 「要问人」的落盘钩子：提问之前先写 `approval/request`，写不进去就不问人（ADR-0002 第 9 条）。
 ApprovalAsked = Callable[[ToolCall], bool]
@@ -78,7 +79,7 @@ async def dispatch_tool_call(
             DispatchOutcome(
                 ToolResult(
                     outcome="DENIED_BY_PLAN",
-                    content="计划模式：先提交计划并获批准，再执行写操作。",
+                    content="计划模式：先提交计划并获批准，再派生或终止执行体。",
                 )
             )
         )
@@ -106,20 +107,6 @@ async def dispatch_tool_call(
         )
 
     mutates = definition.mutates and args.mutates()
-    if (
-        context.plan_active
-        and definition.name in PLAN_BLOCKED_TOOLS
-        and definition.args_model.per_call_mutates
-        and mutates
-    ):
-        return finished(
-            DispatchOutcome(
-                ToolResult(
-                    outcome="DENIED_BY_PLAN",
-                    content="计划模式：先提交计划并获批准，再执行写操作。",
-                )
-            )
-        )
 
     if call.name == "exit_plan_mode":
         if not context.plan_active:

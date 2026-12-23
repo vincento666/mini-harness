@@ -52,34 +52,137 @@ def test_plan_command_enters_and_exits() -> None:
     assert invalid.plan_active is None
 
 
-async def test_plan_mode_blocks_writes_before_side_effects(tmp_path) -> None:
+class _AskingGate:
+    """记下问过哪些工具；答复由构造时给。"""
+
+    def __init__(self, decision: str = "APPROVED") -> None:
+        self.decision = decision
+        self.asked: list[str] = []
+
+    async def request(self, *, tool_call_id, tool_name, detail):
+        self.asked.append(tool_name)
+        return self.decision
+
+
+def _plan_context(tmp_path, *, sandbox: str = "workspace-write", reads=None):
+    from mini_harness.tools.fences import DispatchContext
+
+    return DispatchContext(
+        workspace=tmp_path,
+        sandbox=sandbox,  # type: ignore[arg-type]
+        approval="ask",
+        plan_active=True,
+        reads={} if reads is None else reads,
+    )
+
+
+async def test_plan_mode_sends_write_to_approval(tmp_path) -> None:
+    """A 案：计划模式下 `write` 走审批，批准后落盘，不再是 `DENIED_BY_PLAN`。"""
     from mini_harness.config import build_registry
     from mini_harness.provider.contract import ToolCall
     from mini_harness.tools.dispatch import dispatch_tool_call
-    from mini_harness.tools.fences import DispatchContext
 
-    async def never_asked(call, detail):  # 计划拦截在审批之前，不该走到这里
-        raise AssertionError("计划模式不应触发审批")
-
-    context = DispatchContext(
-        workspace=tmp_path, sandbox="workspace-write", approval="auto", plan_active=True
+    gate = _AskingGate()
+    outcome = await dispatch_tool_call(
+        ToolCall(id="c1", name="write", arguments={"file_path": "a.txt", "content": "x"}),
+        build_registry(None),
+        _plan_context(tmp_path),
+        gate,
     )
-    registry = build_registry(None)
-    calls = [
-        ("write", {"file_path": "a.txt", "content": "x"}),
-        ("edit", {"file_path": "a.txt", "old_string": "a", "new_string": "b"}),
-        ("bash", {"command": "echo hi > a.txt"}),
-        ("subagent", {"prompt": "写 a.txt"}),
-    ]
 
-    for name, arguments in calls:
-        outcome = await dispatch_tool_call(
-            ToolCall(id="c1", name=name, arguments=arguments), registry, context, never_asked
+    assert gate.asked == ["write"]
+    assert outcome.result.outcome == "OK", outcome.result.content
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "x"
+
+
+async def test_plan_mode_sends_edit_and_bash_to_approval(tmp_path) -> None:
+    """`edit`（受写前必读 + CAS）与 `bash`（只有档位轴）在计划模式下同样只受审批约束。"""
+    from mini_harness.config import build_registry
+    from mini_harness.provider.contract import ToolCall
+    from mini_harness.tools.dispatch import dispatch_tool_call
+    from mini_harness.tools.fences import PriorRead, path_key
+    from tool_harness import dispatch_call
+
+    (tmp_path / "a.txt").write_text("a\n", encoding="utf-8")
+    read = await dispatch_call(tmp_path, "read", {"file_path": "a.txt"})
+    assert read.result.outcome == "OK"
+    reads = {
+        path_key(tmp_path, "a.txt"): PriorRead(
+            raw_path="a.txt", offset=1, limit=None, content=read.result.content
         )
-        assert outcome.result.outcome == "DENIED_BY_PLAN"
-        assert outcome.result.content.startswith("计划模式：")
+    }
+    gate = _AskingGate()
 
+    edited = await dispatch_tool_call(
+        ToolCall(
+            id="c1",
+            name="edit",
+            arguments={"file_path": "a.txt", "old_string": "a", "new_string": "b"},
+        ),
+        build_registry(None),
+        _plan_context(tmp_path, reads=reads),
+        gate,
+    )
+    assert edited.result.outcome == "OK", edited.result.content
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "b\n"
+
+    shelled = await dispatch_tool_call(
+        ToolCall(id="c2", name="bash", arguments={"command": "echo hi > b.txt"}),
+        build_registry(None),
+        _plan_context(tmp_path),
+        gate,
+    )
+    assert gate.asked == ["edit", "bash"]
+    assert shelled.result.outcome == "OK", shelled.result.content
+    assert (tmp_path / "b.txt").read_text(encoding="utf-8").strip() == "hi"
+
+
+async def test_plan_mode_read_only_still_fences_the_write(tmp_path) -> None:
+    """计划模式不取消档位轴：`--sandbox read-only` 下写仍是 `SANDBOX_DENIES_WRITE`。"""
+    from mini_harness.config import build_registry
+    from mini_harness.provider.contract import ToolCall
+    from mini_harness.tools.dispatch import dispatch_tool_call
+
+    gate = _AskingGate()
+    outcome = await dispatch_tool_call(
+        ToolCall(id="c1", name="write", arguments={"file_path": "a.txt", "content": "x"}),
+        build_registry(None),
+        _plan_context(tmp_path, sandbox="read-only"),
+        gate,
+    )
+
+    assert outcome.result.outcome == "DENIED_BY_FENCE"
+    assert outcome.fence_code == "SANDBOX_DENIES_WRITE"
+    assert gate.asked == []
     assert not (tmp_path / "a.txt").exists()
+
+
+async def test_plan_mode_denies_subagent_without_asking(tmp_path) -> None:
+    """三条硬拦之一：`subagent` 在计划模式下被拒、审批零次询问、不留子会话日志。"""
+    from mini_harness.provider import FixtureProvider
+    from mini_harness.provider.contract import ToolCall
+    from mini_harness.tools import ToolRegistry
+    from mini_harness.tools.dispatch import dispatch_tool_call
+    from mini_harness.tools.file_tools import file_tool_definitions
+    from mini_harness.tools.subagent import subagent_tool_definitions
+    from tool_harness import build_session_env
+
+    _, env = build_session_env(tmp_path, "s-plan-subagent", FixtureProvider(entries=[]))
+    registry = ToolRegistry([*file_tool_definitions(), *subagent_tool_definitions()])
+    gate = _AskingGate()
+    before_logs = sorted(path.name for path in tmp_path.rglob("*.jsonl"))
+
+    outcome = await dispatch_tool_call(
+        ToolCall(id="c1", name="subagent", arguments={"task": "写 a.txt"}),
+        registry,
+        _plan_context(tmp_path),
+        gate,
+    )
+    assert outcome.result.outcome == "DENIED_BY_PLAN"
+    assert outcome.result.content == "计划模式：先提交计划并获批准，再派生或终止执行体。"
+    assert gate.asked == []
+    assert sorted(path.name for path in tmp_path.rglob("*.jsonl")) == before_logs
+    assert env.log.session_id == "s-plan-subagent"
 
 
 class _Gate:
@@ -456,6 +559,27 @@ async def test_write_is_allowed_when_plan_is_inactive(tmp_path) -> None:
     assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "x"
 
 
+def test_host_plan_command_writes_the_policy_bit(tmp_path) -> None:
+    """host 的命令面与 chat 同形：进入带版本位，退出只写 `active`（bl06 2.3）。"""
+    from mini_harness.events import read_events
+    from mini_harness.events.fold import PLAN_POLICY_VERSION
+    from mini_harness.session.host import run_command
+    from test_host_goal_driver import _handle
+
+    handle = _handle(tmp_path, [{"content": "好", "finish_reason": "stop"}])
+
+    entered = run_command(handle, "plan", "")
+    assert not hasattr(entered, "code"), entered
+    left = run_command(handle, "plan", "off")
+    assert not hasattr(left, "code"), left
+
+    payloads = [
+        record.payload for record in read_events(handle.log.path) if record.type == "plan/mode"
+    ]
+    assert payloads == [{"active": True, "policy": PLAN_POLICY_VERSION}, {"active": False}]
+    assert fold_plan_mode(read_events(handle.log.path)) is False
+
+
 def test_cli_plan_command_writes_event(tmp_path) -> None:
     from types import SimpleNamespace
 
@@ -476,6 +600,7 @@ def test_cli_plan_command_writes_event(tmp_path) -> None:
 
 
 async def test_dispatch_batch_reads_plan_state_from_log(tmp_path) -> None:
+    """步循环按日志前缀折出计划状态：批准退出后写 `plan/mode {active: false}`，再调就反向闸拒。"""
     import asyncio
 
     from mini_harness.config import build_registry
@@ -485,16 +610,16 @@ async def test_dispatch_batch_reads_plan_state_from_log(tmp_path) -> None:
     from mini_harness.provider.contract import ToolCall
 
     log = EventLog.create(tmp_path, session_id="s-batch")
-    log.append("plan/mode", {"active": True})
+    log.append("plan/mode", {"active": True, "policy": "v1"})
     settings = SessionSettings(
         workspace=tmp_path,
         provider_name="mock",
         max_steps=8,
         sandbox="workspace-write",
-        approval="auto",
+        approval="ask",
     )
     gate = _Gate("APPROVED")
-    call = ToolCall(id="c1", name="write", arguments={"file_path": "a.txt", "content": "x"})
+    call = ToolCall(id="c1", name="exit_plan_mode", arguments={"plan": "# 计划\n第一步"})
 
     first = await _dispatch_batch(
         log=log,
@@ -507,21 +632,25 @@ async def test_dispatch_batch_reads_plan_state_from_log(tmp_path) -> None:
     )
     assert first.failure is None
     results = [r.payload for r in read_events(log.path) if r.type == "tool/result"]
-    assert results[-1]["outcome"] == "DENIED_BY_PLAN"
-    assert not (tmp_path / "a.txt").exists()
+    assert results[-1]["outcome"] == "OK"
+    assert [r.payload for r in read_events(log.path) if r.type == "plan/mode"][-1] == {
+        "active": False
+    }
+    assert fold_plan_mode(read_events(log.path)) is False
 
-    log.append("plan/mode", {"active": False})
     second = await _dispatch_batch(
         log=log,
         step_id="t2",
-        calls=[ToolCall(id="c2", name="write", arguments={"file_path": "a.txt", "content": "x"})],
+        calls=[ToolCall(id="c2", name="exit_plan_mode", arguments={"plan": "# 再交一次"})],
         tool=DefaultToolPolicy(build_registry(None)),
         settings=settings,
         approval_gate=gate,
         cancel=asyncio.Event(),
     )
     assert second.failure is None
-    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "x"
+    results = [r.payload for r in read_events(log.path) if r.type == "tool/result"]
+    assert results[-1]["outcome"] == "TOOL_ARGS_INVALID"
+    assert gate.asked == 1
 
 
 def test_stdin_question_gate_treats_a_blank_line_as_no_answer() -> None:

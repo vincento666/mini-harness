@@ -12,26 +12,26 @@
 
 ## 1. 判据（先红）
 
-- [ ] 1.1 seam ② `test_plan_mode.py` 改表：plan 下 `write` / `edit` / `bash` 在 `approval=ask` 时各有 `approval/request`，批准后成功且结果不是 `DENIED_BY_PLAN`；`subagent` 仍是 `DENIED_BY_PLAN`、内容恰为「计划模式：先提交计划并获批准，再派生或终止执行体。」、审批门零次询问、无子日志。先红（现状四者全 `DENIED_BY_PLAN`）→ 转绿。
-- [ ] 1.2 seam ② 新增 `read-only` 场：plan + `--sandbox read-only` 下 `write` 是 `DENIED_BY_FENCE`（`SANDBOX_DENIES_WRITE`），不是 `DENIED_BY_PLAN`。先红 → 转绿。
-- [ ] 1.3 seam ② `test_team_policy_roster.py`：`team_spawn` 与 `team_stop` 在 plan 下都 `DENIED_BY_PLAN`；`send_message` / `list_agents` / `wait_agent` / `interrupt_agent` 在 plan 下结果不是 `DENIED_BY_PLAN`。先红（`team_stop` 现无判据、`send_message` 的「不是 plan 拒」也无人守）→ 转绿。
-- [ ] 1.4 seam ② 反向闸：非 plan 调 `exit_plan_mode` → `TOOL_ARGS_INVALID`、审批零次、无 `plan/mode`；plan 下批准 → `plan_exit=True` 且随后写 `{"active": false}`。先红（改写现有四工具断言后需重钉）→ 转绿。
-- [ ] 1.5 seam ④ 新 `tests/test_plan_policy.py`：进入计划模式后的下一次装配，头部含提示段；`{"active": false}` 后的下一次装配不含；`session/start.tools` 在两种模式下逐字相同。先红（`fold` 没有 plan 段）→ 转绿。
-- [ ] 1.6 seam ④ 段的最小内容：正文含「工具目录」「唯一且最后」「不要用 todo」「留在计划模式直到用户批准」「不要把最终计划贴出来问要不要继续」「优先复用既有功能与模式」六处约束；段在 `append_system_prompt` 之前。先红 → 转绿。
-- [ ] 1.7 seam ④ 旧日志与版本门：`plan/mode` 不带 `policy` 时头部与改动前逐字节相同（`header_fingerprint` 相等）；带未知版本同样不注入。先红 → 转绿。
-- [ ] 1.8 seam ⑦ 作用域：父先 `team_spawn` 再进 plan，成员写文件不被拒；子日志无 `plan/mode`；子会话 `fold_plan_mode` 恒 false；子会话调 `exit_plan_mode` 被反向闸拒。先红 → 转绿。
-- [ ] 1.9 seam ⑥ `test_cli_replay.py`：含 `/plan` 进出的会话 `replay` 退出码 0、无 `REPLAY_MISMATCH`、**输出至少一条 `verified seq=`**（防空日志走 `no_context_assembled` 假绿，钉条数照 `tests/test_cli_replay.py:172` 的既有做法）；`--resume` 后下一次装配的头部指纹与中断前相等且段仍在。先红 → 转绿。
-- [ ] 1.10 seam ④ 词表：`ToolOutcome` 恰 39 词（`OK` + 38 个非 OK，与 `tests/test_tool_registry.py` 的 `thirty_nine` / `== 39` 一致）、`DENIED_BY_PLAN` 由 `subagent` 路径可达；`test_vocabulary_reachability.py` 改用 `subagent` 触达该词。先红（现用 `write` 触达，改后仍绿；删词会红）→ 转绿。
-- [ ] 1.11 memory 三处期望改写：`test_memory_tool.py`、`test_memory_consolidation.py`、`test_memory_index.py` 的 plan 场从 `DENIED_BY_PLAN` 改为「按档位/审批判定」，并各补一条「plan + `approval=ask` 先问人」。先红 → 转绿。
+- [x] 1.1 seam ② `test_plan_mode.py` 改表：plan 下 `write` / `edit` / `bash` 在 `approval=ask` 时各有 `approval/request`，批准后成功且结果不是 `DENIED_BY_PLAN`；`subagent` 仍是 `DENIED_BY_PLAN`、内容恰为「计划模式：先提交计划并获批准，再派生或终止执行体。」、审批门零次询问、无子日志。先红（现状四者全 `DENIED_BY_PLAN`）→ 转绿。
+- [x] 1.2 seam ② 新增 `read-only` 场：plan + `--sandbox read-only` 下 `write` 是 `DENIED_BY_FENCE`（`SANDBOX_DENIES_WRITE`），不是 `DENIED_BY_PLAN`。先红 → 转绿。
+- [x] 1.3 seam ② `test_team_policy_roster.py`：`team_spawn` 与 `team_stop` 在 plan 下都 `DENIED_BY_PLAN`；`send_message` / `list_agents` / `wait_agent` / `interrupt_agent` 在 plan 下结果不是 `DENIED_BY_PLAN`。先红（`team_stop` 现无判据、`send_message` 的「不是 plan 拒」也无人守）→ 转绿。
+- [x] 1.4 seam ② 反向闸：非 plan 调 `exit_plan_mode` → `TOOL_ARGS_INVALID`、审批零次、无 `plan/mode`；plan 下批准 → `plan_exit=True` 且随后写 `{"active": false}`。先红（改写现有四工具断言后需重钉）→ 转绿。
+- [x] 1.5 seam ④ 新 `tests/test_plan_policy.py`：进入计划模式后的下一次装配，头部含提示段；`{"active": false}` 后的下一次装配不含；`session/start.tools` 在两种模式下逐字相同。先红（`fold` 没有 plan 段）→ 转绿。
+- [x] 1.6 seam ④ 段的最小内容：正文含「工具目录」「唯一且最后」「不要用 todo」「留在计划模式直到用户批准」「不要把最终计划贴出来问要不要继续」「优先复用既有功能与模式」六处约束；段在 `append_system_prompt` 之前。先红 → 转绿。
+- [x] 1.7 seam ④ 旧日志与版本门：`plan/mode` 不带 `policy` 时头部与改动前逐字节相同（`header_fingerprint` 相等）；带未知版本同样不注入。先红 → 转绿。
+- [x] 1.8 seam ⑦ 作用域：父先 `team_spawn` 再进 plan，成员写文件不被拒；子日志无 `plan/mode`；子会话 `fold_plan_mode` 恒 false；子会话调 `exit_plan_mode` 被反向闸拒。先红 → 转绿。
+- [x] 1.9 seam ⑥ `test_cli_replay.py`：含 `/plan` 进出的会话 `replay` 退出码 0、无 `REPLAY_MISMATCH`、**输出至少一条 `verified seq=`**（防空日志走 `no_context_assembled` 假绿，钉条数照 `tests/test_cli_replay.py:172` 的既有做法）；`--resume` 后下一次装配的头部指纹与中断前相等且段仍在。先红 → 转绿。
+- [x] 1.10 seam ④ 词表：`ToolOutcome` 恰 39 词（`OK` + 38 个非 OK，与 `tests/test_tool_registry.py` 的 `thirty_nine` / `== 39` 一致）、`DENIED_BY_PLAN` 由 `subagent` 路径可达；`test_vocabulary_reachability.py` 改用 `subagent` 触达该词。先红（现用 `write` 触达，改后仍绿；删词会红）→ 转绿。
+- [x] 1.11 memory 三处期望改写：`test_memory_tool.py`、`test_memory_consolidation.py`、`test_memory_index.py` 的 plan 场从 `DENIED_BY_PLAN` 改为「按档位/审批判定」，并各补一条「plan + `approval=ask` 先问人」。先红 → 转绿。
 
 ## 2. 实现
 
-- [ ] 2.1 `tools/dispatch.py:41-43`：`PLAN_BLOCKED_TOOLS` 改为 `{"subagent", "team_spawn", "team_stop"}`；两处拦截分支与反向闸不改。
-- [ ] 2.2 `events/fold.py`：加 `PLAN_POLICY_VERSION = "v1"`、`PLAN_POLICY_SECTIONS`、`fold_plan_state`；`protected_header` 增加 `plan_policy` 参数并按 §3.3 的位置拼接；`fold` 从 `fold_plan_state` 取值。
-- [ ] 2.3 `cli/main.py:995-996`、`session/host.py:736-737`：`active` 为真时写 `policy: "v1"`（只这两个写入点；批准退出在 `loop/turn_loop.py:550` 写 `{"active": false}`，不带 `policy`）；`fold_plan_mode` 的返回不变。
-- [ ] 2.4 `commands.py:238`：进入计划模式回执改文案（见 design §3.6）。
-- [ ] 2.5 段文本按 design §3.3 的条款冻结成常量（含新增三句）；不引入可配置性、不新增结果词。
-- [ ] 2.6 `tools/dispatch.py:81,119`：两处 `DENIED_BY_PLAN` 内容从「计划模式：先提交计划并获批准，再执行写操作。」改成「计划模式：先提交计划并获批准，再派生或终止执行体。」，两处共用一个常量或同一字面量（spec 已把整句钉成字面量）。
+- [x] 2.1 `tools/dispatch.py:41-43`：`PLAN_BLOCKED_TOOLS` 改为 `{"subagent", "team_spawn", "team_stop"}`；两处拦截分支与反向闸不改。
+- [x] 2.2 `events/fold.py`：加 `PLAN_POLICY_VERSION = "v1"`、`PLAN_POLICY_SECTIONS`、`fold_plan_state`；`protected_header` 增加 `plan_policy` 参数并按 §3.3 的位置拼接；`fold` 从 `fold_plan_state` 取值。
+- [x] 2.3 `cli/main.py:995-996`、`session/host.py:736-737`：`active` 为真时写 `policy: "v1"`（只这两个写入点；批准退出在 `loop/turn_loop.py:550` 写 `{"active": false}`，不带 `policy`）；`fold_plan_mode` 的返回不变。
+- [x] 2.4 `commands.py:238`：进入计划模式回执改文案（见 design §3.6）。
+- [x] 2.5 段文本按 design §3.3 的条款冻结成常量（含新增三句）；不引入可配置性、不新增结果词。
+- [x] 2.6 `tools/dispatch.py:81,119`：两处 `DENIED_BY_PLAN` 内容从「计划模式：先提交计划并获批准，再执行写操作。」改成「计划模式：先提交计划并获批准，再派生或终止执行体。」，两处共用一个常量或同一字面量（spec 已把整句钉成字面量）。
 
 ## 3. 文档与规格一致性
 
@@ -44,10 +44,10 @@
 
 ## 4. 门禁与结构
 
-- [ ] 4.1 `UV_FROZEN=1 uv run ruff format --diff src tests`、`ruff check src tests`、`mypy --strict src`、`scripts/check-import-boundaries.py`：退出码全 0。
-- [ ] 4.2 `coverage erase → coverage run -m pytest -q → coverage combine → coverage report --fail-under=94`：四步不拆，`TOTAL` ≥ 94。
-- [ ] 4.3 `openspec validate bl06-plan-advisory --strict` 通过；`openspec validate --all --strict` 不得新增红（基线 20 绿 / 30 红，本 change 应为 +1 绿、0 新增红）。
-- [ ] 4.4 `scripts/check-lessons.py` 通过（收件箱上限 15 条）。
+- [x] 4.1 `UV_FROZEN=1 uv run ruff format --diff src tests`、`ruff check src tests`、`mypy --strict src`、`scripts/check-import-boundaries.py`：退出码全 0。
+- [x] 4.2 `coverage erase → coverage run -m pytest -q → coverage combine → coverage report --fail-under=94`：四步不拆，`TOTAL` ≥ 94。
+- [x] 4.3 `openspec validate bl06-plan-advisory --strict` 通过；`openspec validate --all --strict` 不得新增红（基线 20 绿 / 30 红，本 change 应为 +1 绿、0 新增红）。
+- [x] 4.4 `scripts/check-lessons.py` 通过（收件箱上限 15 条）。
 
 ## 5. 收尾（change 末尾固定四项）
 

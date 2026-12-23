@@ -15,6 +15,8 @@ from typing import Any
 
 from mini_harness.components import DEFAULT_COMPONENTS, with_team
 from mini_harness.events import read_events
+from mini_harness.events.fold import fold_plan_mode, fold_plan_state
+from mini_harness.events.record import EventRecord
 from mini_harness.loop import ENTRY_SUBAGENT, run_session_env
 from mini_harness.loop.settings import TeamBudget
 from mini_harness.provider import FixtureProvider
@@ -29,6 +31,8 @@ from mini_harness.session.host import (
     stop_members,
 )
 from mini_harness.tools import ToolRegistry
+from mini_harness.tools.assistant import assistant_tool_definitions
+from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.subagent import DefaultSubagentPolicy
 from mini_harness.tools.team_messaging import team_tool_definitions
 from test_team_messaging import DONE, _BlockingProvider, _drain, _lead
@@ -339,8 +343,81 @@ async def test_plan_mode_denies_team_spawn_without_a_child_log(tmp_path: Path) -
     )
 
     assert outcome.result.outcome == "DENIED_BY_PLAN"
-    assert outcome.result.content.startswith("计划模式：")
+    assert outcome.result.content == "计划模式：先提交计划并获批准，再派生或终止执行体。"
     assert _log_files(tmp_path) == before_logs
+
+
+async def test_plan_mode_denies_team_stop_and_keeps_the_member(tmp_path: Path) -> None:
+    """A 案：计划模式下 `team_stop` 与 `team_spawn` 同规——`DENIED_BY_PLAN`、存活状态不变。"""
+    state, lead = _lead(tmp_path, [DONE, DONE])
+    assert (
+        await _team_call(lead.env, "team_spawn", {"name": "scout", "task": "任务"})
+    ).result.outcome == "OK"
+    await _wait_until(lambda: _status(roster_of(state, lead.log.session_id), "scout") == "idle")
+
+    outcome = await _team_call(lead.env, "team_stop", {"name": "scout"}, plan_active=True)
+
+    assert outcome.result.outcome == "DENIED_BY_PLAN"
+    assert outcome.result.content == "计划模式：先提交计划并获批准，再派生或终止执行体。"
+    assert _status(roster_of(state, lead.log.session_id), "scout") == "idle"
+
+    assert close_session(lead) is None
+    assert (await state.team.stop(sender=lead.env, target="scout")).outcome == "OK"
+
+
+async def test_plan_mode_does_not_deny_messaging_or_observation(tmp_path: Path) -> None:
+    """A 案只留三条硬拦：消息与观察四件不被计划模式拒（`send_message` 绕行口是已知代价）。"""
+    _, lead = _lead(tmp_path, [DONE])
+    calls = (
+        ("send_message", {"to": "nobody", "content": "有人吗"}),
+        ("list_agents", {}),
+        ("wait_agent", {"to": "nobody", "timeout_seconds": 0.1}),
+        ("interrupt_agent", {"to": "nobody"}),
+    )
+    outcomes = {
+        name: (await _team_call(lead.env, name, arguments, plan_active=True)).result.outcome
+        for name, arguments in calls
+    }
+
+    assert "DENIED_BY_PLAN" not in set(outcomes.values()), outcomes
+    assert outcomes["list_agents"] == "OK"
+
+
+async def test_a_member_keeps_its_own_plan_state(tmp_path: Path) -> None:
+    """A 案作用域：父进计划模式后，已派生的成员照自己日志里的状态派发（`plan` 是会话级）。"""
+    state, lead = _lead(tmp_path, [DONE, DONE])
+    assert (
+        await _team_call(lead.env, "team_spawn", {"name": "scout", "task": "任务"})
+    ).result.outcome == "OK"
+    await _wait_until(lambda: _status(roster_of(state, lead.log.session_id), "scout") == "idle")
+
+    assert isinstance(lead.log.append("plan/mode", {"active": True, "policy": "v1"}), EventRecord)
+
+    member = _member(state, "scout")
+    prefix = read_events(member.log.path)
+    assert "plan/mode" not in {record.type for record in prefix}
+    assert fold_plan_state(prefix) == (False, None)
+
+    written = await dispatch_call(
+        Path(member.workspace),
+        "write",
+        {"file_path": "member.md", "content": "x"},
+        registry=ToolRegistry(file_tool_definitions()),
+        plan_active=fold_plan_mode(prefix),
+    )
+    assert written.result.outcome == "OK", written.result.content
+
+    refused = await dispatch_call(
+        Path(member.workspace),
+        "exit_plan_mode",
+        {"plan": "# 计划"},
+        registry=ToolRegistry(assistant_tool_definitions()),
+        plan_active=fold_plan_mode(prefix),
+    )
+    assert refused.result.outcome == "TOOL_ARGS_INVALID"
+
+    assert close_session(lead) is None
+    assert (await state.team.stop(sender=lead.env, target="scout")).outcome == "OK"
 
 
 async def test_a_member_cannot_spawn_another_member(tmp_path: Path) -> None:
