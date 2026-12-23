@@ -10,10 +10,10 @@
 
 ### Requirement: 成员 preset 来自部署的 Team 预设表
 
-`team_spawn` 的 `preset` SHALL 取自 `[team.presets.<name>]`（O1 规范名，见
-`team-preset-hot-reload`）。没有新表时，成员 SHALL 按 C-10 口径映射 `[subagent].presets` 与
-`allowed_presets`；一旦写了新表，它就 MUST 是成员 preset 的唯一来源。`model` 语义见本 delta 的
-后两条 Requirement。未知 preset id SHALL 是 `TOOL_ARGS_INVALID` 结果词，不是配置失败。
+`team_spawn` 的 `preset` SHALL 取自 `[team.presets.<name>]`（O1 规范名；该表的热重载语义随
+P3）。没有新表时，成员 SHALL 按 C-10 口径映射 `[subagent].presets` 与
+`allowed_presets`；一旦写了新表，它就 MUST 是成员 preset 的唯一来源。`model` 语义见后两条
+Requirement。未知 preset id SHALL 是 `TOOL_ARGS_INVALID` 结果词，不是配置失败。
 
 #### Scenario: preset 来自 Team 预设表
 
@@ -43,9 +43,9 @@
 ### Requirement: `[team]` 段的允许键与 `idle_timeout_seconds` 的数字口径
 
 `[team]` 段 SHALL 接受 `enabled` / `budget` / `idle_timeout_seconds` / `presets`，其余未知键 SHALL
-是 `CONFIG_UNKNOWN_KEY`。`idle_timeout_seconds` 的类型口径同 `[team.budget]`：`bool` MUST NOT 是
-数字，负数与非有限值（`nan` / `inf`）SHALL 是 `CONFIG_INVALID_VALUE`，`int` SHALL 被接受并读成
-等值浮点。
+是 `CONFIG_UNKNOWN_KEY`。数字口径同 `[team.budget]` 一样把 `bool` 当类型不对（`true` 不是 1 秒）；
+`idle_timeout_seconds` 另接受 `float`：负数与非有限值（`nan` / `inf`）SHALL 是
+`CONFIG_INVALID_VALUE`，`int` SHALL 被接受并读成等值浮点。
 
 #### Scenario: 成员额度不是配置项
 
@@ -62,8 +62,9 @@
 `[team.presets.<name>]` SHALL 接受一个可选键 `model`（非空、非纯空白的字符串），作为该成员
 preset 的静态模型绑定。**preset 表即白名单**：写进它的模型名就是被授权的集合，MUST NOT 另立
 `[team] allowed_models` 或第二处模型白名单，MUST NOT 在 `[subagent.presets.*]` 再开一个模型位。
-`model` MUST NOT 出现在任何工具入参、`session/start` 的创建参数或宿主 HTTP 请求体里：它是部署
-配置，不是运行期选择。子会话的生效模型 SHALL 只有两个来源：其成员 preset 的 `model`，或该
+`model` MUST NOT 出现在任何工具入参里，也 MUST NOT 经 `session/start` 覆盖父会话的模型
+（`session/start.payload.model` 是端点事实的回显，不是成员模型的入口）：它是部署配置，不是
+运行期选择。子会话的生效模型 SHALL 只有两个来源：其成员 preset 的 `model`，或该
 preset 没有 `model` 时继承父会话生效端点的模型；MUST NOT 有第三个来源。
 
 #### Scenario: 合法绑定只改端点里的模型名
@@ -71,8 +72,7 @@ preset 没有 `model` 时继承父会话生效端点的模型；MUST NOT 有第�
 - **WHEN** 配置 `[team.presets.explorer] tools = ["read"]` 与 `model = "deepseek-chat"`，以
   `--provider deepseek --model deepseek-reasoner` 启动并派一个 `explorer` 成员
 - **THEN** 成员 `model/request.model` 是 `deepseek-chat`，父是 `deepseek-reasoner`，
-  `provider` / `base_url` / `api_key_env` 逐字相同，且都不含 `tier`；工具入参与宿主 HTTP
-  请求体里没有模型字段
+  `provider` / `base_url` / `api_key_env` 逐字相同，且都不含 `tier`；工具入参里没有模型字段
 
 #### Scenario: 不写模型位等于继承
 

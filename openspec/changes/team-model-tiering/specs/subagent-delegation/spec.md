@@ -1,19 +1,48 @@
+## MODIFIED Requirements
+
+### Requirement: Team 成员只由 Lead 经 team_spawn 创建
+
+Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, task, preset?)` 创建；`preset` SHALL 取自 `[team.presets.<name>]`（成员 preset 的唯一来源），部署没有这张新表时 SHALL 回落既有的 `[subagent.presets.*]` 白名单（`allowed_presets`）里的 id，`name` SHALL 匹配 `^[a-z][a-z0-9_-]{0,31}$`。创建 SHALL 在 spawn 之前对同一 `roster_root` 的活条目查重，并 SHALL 消费宿主登记函数的返回值：登记失败时 MUST 取消该子会话并等其收尾，结果词 `TEAM_NAME_TAKEN`，MUST NOT 留下「未登记而仍在运行」的子会话。`team_spawn` MUST NOT 接受模型、工具名或沙箱参数。
+
+#### Scenario: 建成一个可见成员
+
+- **WHEN** Lead 调 `team_spawn(name="scout", task="读 AGENTS.md 首段", preset="explorer")`
+- **THEN** 该调用返回成功，`GET /sessions` 立刻有一条 `status == "running"`、`depth == 1`、`parent_session_id` 是 Lead 的条目，`list_agents` 能按名字列出它
+
+#### Scenario: 重名不产生任何东西
+
+- **WHEN** 同一 roster 里已有 `scout`，再 `team_spawn(name="scout", …)`
+- **THEN** 结果是 `TEAM_NAME_TAKEN`，没有新的子会话日志、没有新条目、第一个成员的状态与日志都不变
+
+#### Scenario: 登记兜底不留半登记
+
+- **WHEN** 宿主登记函数在 spawn 之后返回假（竞态兜底路径）
+- **THEN** 该子会话被取消并收尾，`team_spawn` 返回 `TEAM_NAME_TAKEN`，列表里没有 `running` 残留
+
+#### Scenario: 成员不能建成员
+
+- **WHEN** 一个成员在自己的轮里调 `team_spawn`
+- **THEN** 结果是 `DEPTH_EXCEEDED`，不创建子日志
+
 ## ADDED Requirements
 
 ### Requirement: 成员模型只有 preset 与继承两个来源
 
 成员子会话的生效模型 SHALL 只有两个来源：成员 preset（`[team.presets.<name>]`）的 `model`，或
-该 preset 没有 `model` 时继承父会话生效端点的模型；MUST NOT 有第三个来源。有绑定时 SHALL 按它
-重建子 provider，`base_url` / `api_key_env` 与代理随父；MUST NOT 只改子 `settings.endpoint`
-而不改线路实际发出的 `model`。preset id 运行期解析不到 SHALL 返回既有 `TOOL_ARGS_INVALID`
-且不建子日志，MUST NOT 回落父模型。模型真相是 `model/request.model`，MUST NOT 新增 `model/*`
-事件。绑定 SHALL 进派生快照事实：改表后新派生用新模型，已派生成员的模型与日志 MUST NOT 改变。
+该 preset 没有 `model` 时继承父会话的模型；MUST NOT 有第三个来源。有绑定时 SHALL 把子
+`settings.endpoint.model` 置为该绑定值，`base_url` / `api_key_env` 与代理随父；子日志里每条
+`model` 字段 SHALL 与它同源。**线路层重建 provider（`rebind_model`）不在本 change 范围，随 P4**：
+模型在 provider 构造期固定，线路仍发父模型，MUST NOT 读成「HTTP 请求体里的 `model` 已生效」。
+preset id 解析不到 SHALL 返回既有 `TOOL_ARGS_INVALID`、不建子日志，MUST NOT 回落父模型。绑定
+SHALL 进派生快照事实：改表后新派生用新模型，已派生成员的模型与日志 MUST NOT 改变；MUST NOT
+新增 `model/*` 事件。
 
-#### Scenario: preset 绑定模型生效
+#### Scenario: preset 绑定进子端点与子日志
 
 - **WHEN** `[team.presets.explorer]` 绑 `a`、父会话用 `b`，根会话用 `explorer` 建一个成员
-- **THEN** 成员的每个 HTTP 请求体里 `model` 都是 `a`、`Authorization` 与 `base_url` 与父逐字相同，
-  子日志每条 `model/request.model` 也是 `a`；父会话发的是 `b`
+- **THEN** 成员子会话的 `settings.endpoint.model` 与子日志每条 `model/request.model` 都是 `a`，
+  `base_url` / `api_key_env` 与父逐字相同；父会话的 `model/request.model` 仍是 `b`
+- **THEN** 本场景不读 HTTP 请求体：线路仍发父模型 `b`，`rebind_model` 与线路判据随 P4
 
 #### Scenario: 没绑定就继承父
 
