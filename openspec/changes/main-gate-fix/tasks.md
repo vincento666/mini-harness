@@ -32,11 +32,12 @@
 
 ## 5. 收尾
 
-- [ ] 5.1 真实端点验收：**不适用**——本 change 不改 provider / 回合 / 工具执行路径，没有可打的
+- [x] 5.1 真实端点验收：**不适用**——本 change 不改 provider / 回合 / 工具执行路径，没有可打的
       真实端点判据；替代证据是四道门禁的实跑输出与脚本退出码（见 report）
 - [ ] 5.2 UAT 验收（独立代理跑与判决；场次手册 `docs/verification/main-gate-fix-uat.md`）：
       四个场次 = 四个脚本实跑的可见结果，不需要人眼，先由独立代理代跑
-- [ ] 5.3 变异测试一轮（记录 `docs/verification/main-gate-fix-mutation.md`）：只对第 1 项做
-      变异（删 `/tmp` 根、`which` 返回 None 仍组装、profile 漏 `(deny file-write*)`）
-- [ ] 5.4 Learning Gate
+- [x] 5.3 变异测试一轮（记录 `docs/verification/main-gate-fix-mutation.md`）：3 个变异全杀；
+      M1 在默认 `TMPDIR` 下是 dud，需 `TMPDIR=/var/tmp` 才可观察
+- [x] 5.4 Learning Gate：**NO-PROMOTION**——本轮是构建卫生，没有新的可执行/判断类教训；
+      唯一候选（跨平台差异会让变异变 dud）已在 mutation 文档里按证据记录，收件箱已满 15 条不新增
 - [x] 5.5 `openspec validate main-gate-fix --strict` 通过；`--all --strict` 不新增红

@@ -140,7 +140,32 @@ npx vitest run tests/core/kernel-diff.test.ts --reporter=basic || exit 1
 
 ## 门禁与规格
 
-<!-- GATES -->
+四道门禁（`./scripts/gates.sh` 在 `.tmp/` 事先删除的情况下实跑，日志末行）：
+
+```
+163 files already formatted
+All checks passed!
+Success: no issues found in 60 source files
+1515 passed, 29 skipped in 732.47s (0:12:12)
+gates exit=0
+```
+
+覆盖率（`./scripts/coverage-report.sh`，同一份 `.coverage`）：
+
+```
+TOTAL                                            8240    466  94.34%
+exit=0
+```
+
+- `TOTAL 94.34% ≥ 94`，地板通过；`write_deny.py` 84.00%（未覆盖 77-88 探针、133-140 bwrap
+  实跑分支，本机无 `bwrap` / 非 macOS）。
+- 壳：`npm run typecheck` 退出 0；`UV_FROZEN=1 npx vitest run` **536 passed**（含 kernel-diff）。
+- `openspec validate main-gate-fix --strict`：`Change 'main-gate-fix' is valid`
+  （`skip_specs: true`，纯工具改动，无运行时行为变更）。
+- `openspec validate --all --strict`：`8 passed, 27 failed (35 items)`。与本分支基线
+  `7 passed, 27 failed (34 items)` 相比，**只多一条绿（本 change），失败集合不变**。
+  交接记录写的「21 绿 / 30 红（51 items）」在本沙箱不成立：本机 `openspec` 2.4.1 的计数是
+  34 个主规格 + 1 个 change，已按仓库实况报告偏差。
 
 ## 未验 / 不适用
 
