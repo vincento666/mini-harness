@@ -153,12 +153,14 @@ gates exit=0
 覆盖率（`./scripts/coverage-report.sh`，同一份 `.coverage`）：
 
 ```
-TOTAL                                            8240    466  94.34%
+TOTAL                                            8240    466  94.32%
 exit=0
 ```
 
-- `TOTAL 94.34% ≥ 94`，地板通过；`write_deny.py` 84.00%（未覆盖 77-88 探针、133-140 bwrap
-  实跑分支，本机无 `bwrap` / 非 macOS）。
+- `TOTAL 94.32% ≥ 94`，地板通过；`write_deny.py` 84.00%（未覆盖 77-88 探针、133-140 bwrap
+  实跑分支、168，本机无 `bwrap` / 非 macOS）。
+- 覆盖率随 `.coverage.*` partial 累积有浮动（实现轮 94.34%、复验 94.32%），末两位以复验实测
+  为准，判据只看是否 ≥ 94。
 - 壳：`npm run typecheck` 退出 0；`UV_FROZEN=1 npx vitest run` **536 passed**（含 kernel-diff）。
 - `openspec validate main-gate-fix --strict`：`Change 'main-gate-fix' is valid`
   （`skip_specs: true`，纯工具改动，无运行时行为变更）。

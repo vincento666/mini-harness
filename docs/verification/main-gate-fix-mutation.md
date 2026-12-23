@@ -9,7 +9,7 @@
 
 | # | 变异 | 改法 | 结果 | 杀死它的判据 |
 |---|---|---|---|---|
-| M1 | 可写根漏 `/tmp` | `writable_roots` 的候选从 `(gettempdir(), "/tmp")` 改成 `(gettempdir(),)` | 杀（默认 `TMPDIR` 即杀；判据内已钉 `TMPDIR`） | `test_seatbelt_profile_lists_exactly_the_writable_roots` 的独立重算期望列表 |
+| M1 | 可写根漏 `/tmp` | `writable_roots` 的候选从 `(gettempdir(), "/tmp")` 改成 `(gettempdir(),)` | 判据内已钉 `TMPDIR`，默认环境不设变量即可观察 | `test_seatbelt_profile_lists_exactly_the_writable_roots` 的独立重算期望列表 |
 | M2 | 缺 `sandbox-exec` 不再 fail closed | `confine` 里 `raise SandboxUnavailable` 改成 `executable = MACOS_SANDBOX_EXEC` | 杀 | `test_seatbelt_confine_fails_closed_without_sandbox_exec`（`DID NOT RAISE`） |
 | M3 | profile 漏 `(deny file-write*)` | 删除 profile 里的 `(deny file-write*)` 行 | 杀 | 同一 profile 判据的 `assert "(deny file-write*)" in profile` |
 
@@ -47,7 +47,18 @@ $ UV_FROZEN=1 uv run --frozen pytest -q tests/test_write_deny.py
 结论：判据钉的是「三个根」而不是「gettempdir 恰好覆盖到的根」；平台差异（`gettempdir()==/tmp`）
 会让变异退化成 dud，靠钉输入消除。
 
+## 已接受 dud：`writable_roots` 的去重分支（不修实现）
+
+钉定 `TMPDIR` 后三个根互不相同，`writable_roots` 里 `if resolved not in roots` 这条去重分支
+在默认判据下不再被触发：
+
+- 删掉去重：`d31c24b` **存活**（钉定后没有重复输入，返回值相同）；
+- 同一改法在 `14c99e2` **被杀**（当时 `gettempdir() == /tmp`，去重才让返回值少一项）。
+
+两者**执行面等价**（同一组可写根、同一 profile 语义），只有返回值形状可能不同；按「不为不可能
+场景补判据、不为单次使用加分支」接受这个 dud，**不为它改实现**，也不为它新增测试。
+
 ## 结论
 
-3 个变异全部被杀（M1 由判据内钉 `TMPDIR` 保证默认环境可观察），还原后基线
-`15 passed / 3 skipped`，工作区干净。无存活变异。
+3 个指定变异全部被杀（M1 由判据内钉 `TMPDIR` 保证默认环境可观察），另有 1 个**已接受 dud**
+（去重分支，理由见上）。还原后基线 `15 passed / 3 skipped`，工作区干净。
