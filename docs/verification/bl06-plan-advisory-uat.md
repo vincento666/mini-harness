@@ -17,10 +17,10 @@
 |---|---|---|---|---|---|
 | U1 | 计划期写走审批 | `/plan` 后让模型写一个工作区文件（`approval=ask`） | 终端出现审批问题；批准后文件写入；结果不是 `DENIED_BY_PLAN`；日志无 `DENIED_BY_PLAN` | | |
 | U2 | 计划期只读档位 | `/plan` + `--sandbox read-only`，让模型写文件 | `DENIED_BY_FENCE`（`SANDBOX_DENIES_WRITE`），文件不变 | | |
-| U3 | 计划期编排被拒 | `/plan` 后让模型调 `subagent`、`team_spawn`、`team_stop` | 三者都是 `DENIED_BY_PLAN`；无子会话日志；团队 roster 不变 | | |
-| U4 | 提示段与退出复核 | `/plan` 后读模型收到的 system 消息；再让模型用 `exit_plan_mode` 提交计划 | 段含「工具目录」「唯一且最后」「不用 todo」；`exit_plan_mode` 是该回复唯一且最后的调用；批准后 `plan/mode` 变 false，段在下一次装配消失 | | |
+| U3 | 计划期编排被拒 | `/plan` 后让模型调 `subagent`、`team_spawn`、`team_stop` | 三者都是 `DENIED_BY_PLAN`，内容恰为「计划模式：先提交计划并获批准，再派生或终止执行体。」（不是「再执行写操作」）；无子会话日志；团队 roster 不变 | | |
+| U4 | 提示段与退出复核 | `/plan` 后读模型收到的 system 消息；再让模型用 `exit_plan_mode` 提交计划 | 段含「工具目录」「唯一且最后」「不要用 todo」「留在计划模式直到用户批准」「不要把最终计划贴出来问要不要继续」「优先复用既有功能与模式」；`exit_plan_mode` 是该回复唯一且最后的调用；批准后 `plan/mode` 变 false，段在下一次装配消失 | | |
 | U5 | 反向闸 | 不在计划模式时调 `exit_plan_mode` | `TOOL_ARGS_INVALID`，不出现审批请求，不写 `plan/mode` | | |
-| U6 | 重放与恢复 | 跑完一场含 `/plan` 进出的会话，执行 `minihns replay <id>`；再在计划模式中断后 `--resume` | replay 退出码 0、无 `REPLAY_MISMATCH`；resume 后段仍在、`header_fingerprint` 与中断前最后一次装配相等 | | |
+| U6 | 重放与恢复 | 跑完一场含 `/plan` 进出的会话，执行 `minihns replay <id>`；再在计划模式中断后 `--resume` | replay 退出码 0、无 `REPLAY_MISMATCH`、**至少一条 `verified seq=`**（不能是 `no_context_assembled` 的空过）；resume 后段仍在、`header_fingerprint` 与中断前最后一次装配相等 | | |
 | U7 | 作用域 | 先 `team_spawn` 一名成员，再 `/plan`，让成员写文件 | 成员写按其自身档位/审批判定，不是 `DENIED_BY_PLAN`；子日志无 `plan/mode` | | |
 | U8 | 旧日志 | 取一条改动前的含 `plan/mode` 日志（无 `policy`）跑 replay | 逐点相等，头部与改动前相同，不出现计划段 | | |
 

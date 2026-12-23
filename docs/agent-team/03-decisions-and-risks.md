@@ -15,7 +15,7 @@
 | **D4** | 子代理 / 成员模型分层 | 仅 `[team.presets.*]` **静态 model 白名单**，默认关闭；工具不接受 `model`/`tier`/`auto`；无选择函数、无 fallback、无按难度升降级；模型与权限/工具解耦；`model/request` 是每调用真相 | 待拍板 | Phase 3 | 避免「模型分级」变 router；代价是模型切换需改部署配置而非运行中自动优化 |
 | **D5** | 任务板真相源：A 新 durable `task/*` 事件 / B 只读会话派生 / C 独立账本文件 | **Phase 2 先做 B（轻板＝会话树派生，零协议变更）**；Phase 3 只有出现真实触发证据才立账本，建议 A（日志内事件，协议 +1、新 ADR、壳 fail-loud），不推荐 C（第二真相源） | 待拍板；Phase 3 仍有二次门 | Phase 2 / 3 | 还没真实任务账本需求就改协议，成本大于收益；A 保真但破坏兼容，C 会与事件溯源冲突 |
 | **D6** | worktree / 文件隔离 | **默认不做**；首版用写作用域租约/单写者；若未来同文件并发写成为真实瓶颈，Phase 4 以 opt-in 引入由宿主托管生命周期与清理 | 待拍板 | Phase 4 | 代价与 `git worktree` 同级且还牵涉会话工作区、工件端点、权限根、崩溃清理；DSH 团队本身也是共享 checkout |
-| **D7** | plan 模式与团队工具 / 计划审批 | **`team_*` 与 `subagent` 一样被 `DENIED_BY_PLAN`**；计划审批只走真人；不复制「Lead 模型自动批计划」 | 讨论已收敛 | Phase 2 / 3 | 保持 ADR-0041 硬拦与 `exit_plan_mode` 真人复核；避免模型自批计划 |
+| **D7** | plan 模式与团队工具 / 计划审批 | **`team_*` 与 `subagent` 一样被 `DENIED_BY_PLAN`**；计划审批只走真人；不复制「Lead 模型自动批计划」 | 讨论已收敛 | Phase 2 / 3 | 保持 ADR-0077 的三条硬拦（plan 只拦编排类，写类交审批与沙箱）与 `exit_plan_mode` 真人复核；避免模型自批计划 |
 | **D8** | 是否豁免 gap-decisions 的 E1 基线 + 真实多子任务场景门槛 | **不豁免**；Phase 1 先补必要基线测试，Phase 2 必须有真实多子任务场景与 E1 读数，不靠 PPT 式验收 | 待拍板 | Phase 0 / 2 | 仓库已有「三半」验收与 E1 口径；豁免会重演「功能做完但无法证明」的债 |
 | **D9** | 团队成员消息写在哪、以什么事件呈现、队列是否跨重启 | 推荐：入站消息写接收方日志的既有 `user/message`，payload 加法 `source.kind="agent"` + `from_session_id`；轮边界投递；**不新增 durable 事件**；队列 v1 仅进程内，跨重启不承诺并在 UI 明示。若 OpenSpec design 发现与标题/队列/goal 语义冲突，停下立 ADR（可能协议 +1） | **已拍板（2026-12-20，L3）：ADR-0072 转 `accepted`**；四处消费者与两条落账纪律由 C-07 的规格钉住 | Phase 2 | 零协议变更是 Phase 2 目标；但不允许隐蔽加事件或写旁路；冲突时宁停不绕 |
 | **D10** | 验证器如何在不写工作区的前提下跑测试 | 独立 verifier 会话 + 无写工具；测试执行走受控 check-runner 缝（白名单检查命令）或经证明不可改产物的独立沙箱配置；不得给写权限；用后以代码层门判定 | 待拍板 | Phase 3 | 当前 `read-only` 会把 `bash` 判为变更工具，直接给写权=自审风险；需 design 给出可验方案 |
@@ -31,7 +31,7 @@
 | ADR-0035 | 不做 fork 与插件容器 | Team 首版只用 spawn；不借「共享上下文」偷做 fork |
 | ADR-0036 | 委派只 spawn、每父 8、sandbox 只收窄、失败结果词 | 普通 subagent 原样；Team 是扩展策略，仍只 spawn、sandbox 不收宽、失败不静默 |
 | ADR-0037 | 子工具集只由部署 preset 决定 | Team 工具只由 Team preset 暴露；不开放运行中 `tools` 参数 |
-| ADR-0041 | plan 模式硬拦写与 `subagent` | 拦截表补 `team_*`（D7）；计划复核仍走真人 |
+| ADR-0077（推翻 ADR-0041） | plan 模式只硬拦 `subagent` / `team_spawn` / `team_stop`，写类交审批与沙箱 | 拦截表补 `team_*`（D7）；计划复核仍走真人 |
 | ADR-0042 | 单目标 + 任务并行；todo 轮作用域 | 不把 `todo`/`goal` 改造成任务板 |
 | ADR-0050 | UAT 由独立代理跑并判决 | 每个 change 的 UAT 仍独立；验收门另立产品门，不复用此条偷换 |
 | ADR-0051 | 组件会话级组合、无热插拔 | Team 策略/验证门在装配期固定，运行中不换 |
@@ -60,7 +60,7 @@
 | 子会话持久/续聊 | `MAX_SESSIONS=4`、收尾才登记 | 子会话白占根会话槽、孤儿句柄、跨重启不恢复但壳显示运行中 | 独立子配额、idle/回收策略、运行中登记；重启语义在 design/UI 明示 |
 | 共享上下文 / fork | ADR-0035 不做 fork | 复制父事件前缀给队友、共享日志 | 首版 spawn-only；fork 需独立 ADR 与边界 |
 | 任务板 / 消息事件 | ADR-0060 协议冻结、ADR-0042 单目标、todo 轮作用域 | 偷加 `task/*`/`message/*` 或塞进 `todo`/`goal`/旁路文件 | Phase 2 用 B 派生板 + `user/message` 载体；账本走 D5 门 |
-| 审批上抛 / 代答 | ADR-0067、M12、ADR-0036/0041 | Lead 模型批准、parent 代答、自动批计划、给子 `ask_user` | 子审批保持 `UNAVAILABLE`；Phase 4 才评估 UI 路由真人审批；playbook 写死拒绝模型代答 |
+| 审批上抛 / 代答 | ADR-0067、M12、ADR-0036/0077 | Lead 模型批准、parent 代答、自动批计划、给子 `ask_user` | 子审批保持 `UNAVAILABLE`；Phase 4 才评估 UI 路由真人审批；playbook 写死拒绝模型代答 |
 | 动态工具 / 动态模型 | ADR-0037 / 0051 / 0065 | 工具参数给 `tools`/`model`；运行中换工具/模型；策略路由 | preset 与模型在装配期固定；工具 schema 无 model 字段；无 fallback |
 | 验证门 / 审计 | ADR-0050 独立 UAT | verifier 有写工具；作者自审；门在提示词；无真人自动过 | 独立会话 + 无写工具 + 代码层门 + 证据；check runner 走 D10 |
 | worktree / 文件隔离 | 共享 checkout 与 advisory scope | 首版就要求每个成员 worktree、自动合并清理 | 默认不做；写作用域租约；Phase 4 opt-in、宿主托管 |

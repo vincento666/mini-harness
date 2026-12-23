@@ -4,9 +4,9 @@
 
 改动只落在五处，团队编排与记忆存储本身一行不碰：
 
-- **派发层**（`src/mini_harness/tools/dispatch.py`）：`PLAN_BLOCKED_TOOLS` 从八名收敛为 `{subagent, team_spawn, team_stop}`；两处 plan 拦截分支保留，`exit_plan_mode` 的反向闸（非计划模式调用 → `TOOL_ARGS_INVALID`）保留。
+- **派发层**（`src/mini_harness/tools/dispatch.py`）：`PLAN_BLOCKED_TOOLS` 从八名收敛为 `{subagent, team_spawn, team_stop}`；两处 plan 拦截分支保留，`exit_plan_mode` 的反向闸（非计划模式调用 → `TOOL_ARGS_INVALID`）保留；两处拒绝文案从「再执行写操作」改为「再派生或终止执行体」。
 - **折叠层**（`src/mini_harness/events/fold.py`）：新增冻结的 `PLAN_POLICY_VERSION` / `PLAN_POLICY_SECTIONS`、`fold_plan_state(events) -> (active, policy)`；`protected_header` 增加 `plan_policy` 参数，把提示段拼进**同一条** system 消息（goal 政策段之后、`append_system_prompt` 之前）。
-- **写入层**（`src/mini_harness/cli/main.py:995-996`、`src/mini_harness/session/host.py:736-737`）：`plan_active is True` 时给 `plan/mode` 多写一个 `policy: PLAN_POLICY_VERSION`；退出只写 `{active: false}`。
+- **写入层**（`src/mini_harness/cli/main.py:995-996`、`src/mini_harness/session/host.py:736-737`）：`plan_active is True` 时给 `plan/mode` 多写一个 `policy: PLAN_POLICY_VERSION`；退出只写 `{"active": false}`。
 - **命令文案**（`src/mini_harness/commands.py:238`）：进入计划模式的回执改为「写类工具仍可用，受审批与档位约束」。
 - **判据**：`tests/test_plan_policy.py`（新）、`test_plan_mode.py`、`test_team_policy_roster.py`、`test_vocabulary_reachability.py`、memory 三处、`test_cli_replay.py`。
 
@@ -24,9 +24,9 @@
 | 6 | 受保护头部只从 `session/start` 取事实；`plan/mode` 当前不参与头部 | `events/fold.py:122-149`、`:151-183`、`:306-312` |
 | 7 | `fold_plan_mode` 取最后一条 `plan/mode`，缺省 false；它只供派发判定 | `events/fold.py:405-411`、`loop/turn_loop.py:377` |
 | 8 | 重放按「该装配点之前的前缀」重算 `fold(prefix)` 并与 `context/assembled` 逐字节比较 | `cli/main.py:1272-1286` |
-| 9 | `plan/mode` 只在 CLI 与 host 的命令结果里写，payload 恰 `{active}` | `cli/main.py:995-996`、`session/host.py:736-737` |
-| 10 | 子会话写自己的 `session/start`，日志里没有 `plan/mode`；子会话的 `plan_active` 由自己的前缀折出，恒 false | `loop/turn_loop.py:1126-1188`、`:377` |
-| 11 | `ToolOutcome` 共 38 词（`OK` + 37 个非 OK），`DENIED_BY_PLAN` 是其一 | `tools/registry.py:39-89` |
+| 9 | `plan/mode` 只在 CLI 命令结果、host 命令结果与批准退出三处写，payload 恰 `{active}`（本 change 只给前两处的 `active: true` 加 `policy`） | `cli/main.py:995-996`、`session/host.py:736-737`、`loop/turn_loop.py:550` |
+| 10 | 子会话写自己的 `session/start`，日志里没有 `plan/mode`；子会话的 `plan_active` 由自己的前缀折出，恒 false | `loop/turn_loop.py:1126-1188`、`:434` |
+| 11 | `ToolOutcome` 共 39 词（`OK` + 38 个非 OK），`DENIED_BY_PLAN` 是其一 | `tools/registry.py:39-78` |
 | 12 | 现有 plan 判据把四类写工具都断成 `DENIED_BY_PLAN`；`team_stop` 零判据 | `tests/test_plan_mode.py:55-84`、`tests/test_team_policy_roster.py:331-343` |
 
 ## 3. 语义
@@ -37,7 +37,8 @@
 |---|---|
 | 集合 | `frozenset({"subagent", "team_spawn", "team_stop"})`，编译期常量 |
 | 判定时点 | 参数校验之前（三者都 `per_call_mutates=False`），与现状同一分支 |
-| 结果 | `DENIED_BY_PLAN`，内容以「计划模式：」开头；不触发审批、不派发、不产生副作用（无子日志、roster 不变） |
+| 结果 | `DENIED_BY_PLAN`，内容恰为「计划模式：先提交计划并获批准，再派生或终止执行体。」；不触发审批、不派发、不产生副作用（无子日志、roster 不变） |
+| 拒绝内容 | 两条拦截分支共用同一句，均以「计划模式：」开头——三条硬拦都不是写操作，旧文案「再执行写操作」是误导 |
 | 默认值 | `plan_active` 缺省 false（`DispatchContext`），即不拦 |
 | 错误路径 | 与现状一致，不新增结果词 |
 
@@ -62,15 +63,19 @@
 | 面 | 值 |
 |---|---|
 | 常量 | `PLAN_POLICY_VERSION = "v1"`；`PLAN_POLICY_SECTIONS: dict[str, str]`，文本冻结 |
-| 事件形状 | `/plan` 写 `plan/mode {"active": true, "policy": "v1"}`；`/plan off` 与批准退出写 `{"active": false}`（不带 `policy`） |
+| 事件形状 | 全 change 只有一份口径：`/plan` 写 `plan/mode {"active": true, "policy": "v1"}`；`/plan off` 与批准退出写 `{"active": false}`（不带 `policy`）；`--resume` 不写 `plan/mode` |
 | 折叠 | `fold_plan_state(events) -> (active, policy)`：取最后一条合法 `plan/mode` 的 `active` 与可选 `policy`；`fold_plan_mode` 保留（返回 active），派发侧不改 |
-| 注入条件 | `active is True` 且 `policy in PLAN_POLICY_SECTIONS`；否则不注入 |
+| 注入条件 | `active is True` 且 `policy in PLAN_POLICY_SECTIONS`（`"v1"` 是唯一入表值）；否则不注入 |
 | 位置 | 同一条 system 消息内：`SYSTEM_PROMPT` → persona → 工具目录 → 运行环境 → 委派声明 → goal 政策段 → **计划段** → `append_system_prompt` |
 | 指纹 | 计划段进出会改变 `header_fingerprint` 与 `context/assembled`，这是有意的可观察变化 |
 | 旧日志 | `policy` 缺失或未知 → 不注入；头部与改动前逐字节相同 |
 | 恢复 | `--resume` 不重写 `session/start`；下一次装配用同一前缀折出同一段 |
 
-提示段文本（v1）至少覆盖：工具目录不变、写类工具仍可用但受审批/档位/边界/CAS/租约约束、先只读探索、不写文件/不跑会改受版控文件的格式化或代码生成/不提交、对话式同意不算批准、计划要决策完备、`exit_plan_mode` 唯一且最后、正文以 `#` 标题开头、复核被拒就改再交、不可用时留在计划模式请人手动切、不得用 `todo` 跟踪规划阶段、可发现事实先查证再问人。文本不写进本 design 的代码块，由实现时按这些条款冻结。
+提示段文本（v1）至少覆盖：工具目录不变、写类工具仍可用但受审批/档位/边界/CAS/租约约束、先只读探索、不写文件/不跑会改受版控文件的格式化或代码生成/不提交、**留在计划模式直到用户批准或用户自己切走**、**不得把最终计划当普通回复贴出来、也不得用散文或 `ask_user_question` 问「要不要继续」**、**优先复用既有功能与模式，不新造机制**、对话式同意不算批准、计划要决策完备、`exit_plan_mode` 唯一且最后、正文以 `#` 标题开头、复核被拒就改再交、不可用时留在计划模式请人手动切、不得用 `todo` 跟踪规划阶段、可发现事实先查证再问人。文本不写进本 design 的代码块，由实现时按这些条款冻结。
+
+后三句（加粗那三句）对应一手原文 `dsh-base` 的 `Stay in plan mode until the user approves your plan … or switches the session mode`、`Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question`、`Prefer existing functions and patterns over new machinery`；段文本一进日志就是 durable，现在补是零成本，将来补要升 `PLAN_POLICY_VERSION`。
+
+**为什么删掉写入侧 `policy` 等于取消功能（D-1，2026-12-23 已签）**：注入条件是「`active` 为真**且**版本可识别」，而版本只有 `/plan` 这一个写入点能写。若把写入侧字段删掉、只保留读侧判断，折叠永远读到「无版本」→ 条件恒假 → 连新会话也不出现提示段，功能整体失效；这不是「更小的实现」，是把功能删掉。反过来只按 `active` 无条件注入，则改动前那些 `plan/mode {"active": true}` 的旧日志会折出与记录不同的头部，`replay` 必 `REPLAY_MISMATCH`（ADR-0029 的先例正是为避免这一类破坏）。两条路都不可取，所以版本位是**必要机制**：代价只是 durable 形状多一键，收益是新旧日志同时成立。
 
 ### 3.4 走出计划模式的反向闸
 
@@ -82,10 +87,13 @@
 - 子会话的 `plan_active` 由自己的前缀折出，恒 false；父会话进入 plan **不**改变已派生成员的派发判定。
 - 父进 plan 后 `subagent` / `team_spawn` 被拒，所以不会产生「带着父 plan 状态的新成员」；已存在的成员照常按自身上下文派发。
 - 子会话的 `exit_plan_mode` 仍会因自身 `plan_active=False` 被反向闸拒绝——与 DSH「子代理不能开复核」同向。
+- **非目标（用户 2026-12-23 裁）：成员任务会话不提供 plan**。成员审批门恒不可用，`exit_plan_mode` 无人可批，给成员开 plan 等于死锁；零拦截下它也只剩提示词。将来若要计划的可见性，挂在**任务账本的任务字段**上（ADR-0073），不给成员加会话级 plan 状态。
+- **非目标（判为独立 change `bl07-plan-allowed-gate`）：显式 `plan_allowed` 策略闸**。根会话与成员会话 `plan_allowed=False`、`/plan` 直接拒，落点参照 `session/host.py:712` 的「运行中会话拒绝」（`SESSION_BUSY`）。它改的是 host（serve）面行为、要自己的一场真实端点与 UAT，本 change 只写非目标，不动 `run_command`。
 
 ### 3.6 词表与文案
 
-- `ToolOutcome` 仍是 38 词（`OK` + 37 个非 OK），不删 `DENIED_BY_PLAN`；可达性由 `subagent` 在 plan 下走到。
+- `ToolOutcome` 仍是 39 词（`OK` + 38 个非 OK），不删 `DENIED_BY_PLAN`；可达性由 `subagent` 在 plan 下走到。
+- `DENIED_BY_PLAN` 的拒绝内容改为「计划模式：先提交计划并获批准，再派生或终止执行体。」；spec 把整句钉成可断言的字面量，两处拦截分支共用同一句。
 - `/plan` 回执改为「已进入计划模式：写类工具仍可用，受审批与档位约束」；`/plan off` 不变。
 - `commands.py` 的命令描述不动（「进入计划模式」）。
 
@@ -102,9 +110,9 @@
 
 | seam | 判据 | 文件 |
 |---|---|---|
-| ② 工具注册与管线 | plan 下 `write` 走审批并成功；`read-only` 拒绝；`subagent`/`team_spawn`/`team_stop` 拒绝且审批未被询问；非 plan 调 `exit_plan_mode` 反向闸 | `test_plan_mode.py`、`test_team_policy_roster.py` |
-| ④ 日志追加与折叠 | 段随 `plan/mode` 出现/消失；三条最小内容；顺序在 append 之前；旧日志无段；`fold_plan_state` 的版本门 | `test_plan_policy.py` |
-| ⑥ CLI 黑盒 | 含 plan 开关的日志 `replay` 逐点相等；`--resume` 后段仍在且指纹相同 | `test_cli_replay.py`、`test_cli_chat.py` |
+| ② 工具注册与管线 | plan 下 `write` 走审批并成功；`read-only` 拒绝；`subagent`/`team_spawn`/`team_stop` 拒绝且审批未被询问、拒绝内容是新句；非 plan 调 `exit_plan_mode` 反向闸 | `test_plan_mode.py`、`test_team_policy_roster.py` |
+| ④ 日志追加与折叠 | 段随 `plan/mode` 出现/消失；最小内容（含新增三句）；顺序在 append 之前；旧日志无段；`fold_plan_state` 的版本门 | `test_plan_policy.py` |
+| ⑥ CLI 黑盒 | 含 plan 开关的日志 `replay` 逐点相等，且输出至少一条 `verified seq=`；`--resume` 后段仍在且指纹相同 | `test_cli_replay.py`、`test_cli_chat.py` |
 | ⑦ 委派与目标 | 子会话日志无 `plan/mode`、`plan_active` 恒 false；父进 plan 前派生的成员写文件不被拒 | `test_plan_policy.py`、`test_team_policy_roster.py` |
 
 memory 侧只改期望：`test_memory_tool.py`、`test_memory_consolidation.py`、`test_memory_index.py` 从 `DENIED_BY_PLAN` 改为「按档位/审批判定」，并新增一条「计划模式下 `approval=ask` 先问人」。
@@ -119,7 +127,7 @@ memory 侧只改期望：`test_memory_tool.py`、`test_memory_consolidation.py`�
 | M4 | 从集合删 `team_stop` | ②：`team_stop` 仍被拒 | 现零判据，须新增 |
 | M5 | 删 `exit_plan_mode` 的反向闸 | ②：非 plan 调用仍是 `TOOL_ARGS_INVALID` 且不触发审批 | 用户点名 |
 | M6 | 把 `subagent` 的拒绝结果词改成 `OK` | ④：`DENIED_BY_PLAN` 可达性 | 词表不缩 |
-| M7 | 从 `ToolOutcome` 删 `DENIED_BY_PLAN` | ④：38 词计数与可达性 | 直接红 |
+| M7 | 从 `ToolOutcome` 删 `DENIED_BY_PLAN` | ④：39 词计数与可达性 | 直接红 |
 | M8 | `fold` 不传 `plan_policy`（永不注入） | ④：进入后段出现 | 用户点名 |
 | M9 | 注入条件反相（plan 关时注入） | ④：出现/消失 | 用户点名 |
 | M10 | 删 `policy` 版本门（无条件按 active 注入） | ④：旧日志头部不变 | replay 兼容 |
@@ -149,7 +157,8 @@ memory 侧只改期望：`test_memory_tool.py`、`test_memory_consolidation.py`�
 
 ## 8. 开放决策与已知缺口
 
-- **D-1（人审 proposal 签署）**：`plan/mode` 增加可选 `policy` 版本位。收益是旧日志零破坏；代价是 durable 形状多一键。若人裁不要该位，则删掉版本门、接受旧计划日志一次 `REPLAY_MISMATCH`。
+- **D-1（已签，2026-12-23）**：`plan/mode` 增加 `policy` 版本位，值固定 `"v1"`。收益是新会话有段、旧日志零破坏；代价是 durable 形状多一键。删掉写入侧字段会让注入条件恒假、功能失效（推导见 §3.3）。
 - **G-1 `send_message` 绕行口**：计划期仍可向成员投递并让其开新轮。本 case 不拦；触发条件：出现「计划期指挥成员动手」的真实事故，或团队面下一次评审。
 - **G-2 父进 plan 不约束已派生成员**：成员按自身 `plan_active=False` 派发。这是**有意语义**（plan 是会话级），不是缺口；规格写清并由判据守住。
 - **G-3 DSH 渐进披露未对齐**：mini 的 `exit_plan_mode` 始终在目录里，DSH 在首次进入 plan 时加入。属既有简化，本 change 不改；提示段用「唯一且最后」补上体验差。
+- **G-4 成员会话无 plan（非目标）**：交办给任务账本的任务字段，不在本 change 开；显式 `plan_allowed` 策略闸另立 `bl07-plan-allowed-gate`。
