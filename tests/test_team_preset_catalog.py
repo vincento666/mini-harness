@@ -1,6 +1,6 @@
 """`TeamPresetCatalog` 的判据（seam：配置层）：懒检查、整表校验、失败保持旧表、一行日志。
 
-这里只压目录本身：不派生成员、不建会话。派生门的接线在 `test_team_preset_hot_reload.py`。
+这里只压目录本身：不派生成员、不建会话。派生门的接线判据随 P3/P4（热重载与收尾轮）。
 """
 
 from __future__ import annotations
