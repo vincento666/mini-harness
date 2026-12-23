@@ -437,6 +437,8 @@ _PROBED_PIDS: set[int] = set()
 
 
 def _probe_say(text: str) -> None:
+    """探针输出一律 ASCII：Windows runner 的 stdout 是 cp1252，一个全角标点就当场
+    `UnicodeEncodeError`，读数还没打出来测试就先红了。"""
     print(text, flush=True)
 
 
@@ -464,7 +466,7 @@ def _probe_console_apis(pid: int) -> None:
     buf = (wt.DWORD * 64)()
     count = int(kernel32.GetConsoleProcessList(buf, 64))
     pids = [int(buf[i]) for i in range(min(count, 64))]
-    _probe_say(f"[probe3] gcp_self count={count} pids={pids}（0 就是 runner 上没控制台）")
+    _probe_say(f"[probe3] gcp_self count={count} pids={pids} (0 = runner has no console)")
     for line in _probe_helper("attach", pid).splitlines():
         _probe_say(f"[probe3] attach target={pid} {line}")
 
@@ -476,7 +478,7 @@ def _probe_fallback_broadcast(pid: int) -> None:
     sentinel 收到而 CLI 不响 → C2；sentinel 也不响 → C1。
     """
     if sys.platform != "win32":
-        _probe_say("[probe3] fallback 跳过：非 win32")
+        _probe_say("[probe3] fallback skipped: not win32")
         return
     sentinel = subprocess.Popen(
         [sys.executable, "-c", _PROBE_ATTACH_SCRIPT, "sentinel", str(pid)],

@@ -885,9 +885,12 @@ def _hang_fixture(tmp_path: Path) -> str:
 
 
 def _probe1_verdict(tmp_path: Path, streams: _LiveStreams, stage: str) -> str:
-    """探针 1 的判读：挂起脚本最后一次写下的值 + CLI 的 Python 层有没有收到 SIGINT。"""
+    """探针 1 的判读：挂起脚本最后一次写下的值 + CLI 的 Python 层有没有收到 SIGINT。
+
+    输出一律 ASCII：Windows runner 的 stdout 是 cp1252，全角标点会先把测试打红。
+    """
     marker = tmp_path / _PROBE_MARKER
-    text = marker.read_text(encoding="utf-8").strip() if marker.is_file() else "<缺文件>"
+    text = marker.read_text(encoding="utf-8").strip() if marker.is_file() else "<missing>"
     _probe_say(
         f"[probe1] stage={stage} marker={text} probe2_fired={_probe2_fired(streams.stderr())}"
     )
