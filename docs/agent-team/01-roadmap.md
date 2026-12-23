@@ -49,7 +49,7 @@ flowchart LR
 
 **本阶段两件**
 
-1. **`agent-team-role-addressing`（本 change，角色寻址 1a）**：三件机制——`team_spawn` 增可选 `role`（缺省 = preset，仅进程内标签）、`send_message` 增独立 `role` 字段（与 `to` 二选一，不做魔法串）、选择规则钉死（首个 `idle` 且收件箱空 → 全忙按同序首个 live → 无活实例 `TEAM_ROLE_UNKNOWN`）。判据 A1–A11 见 `openspec/changes/agent-team-role-addressing/verification-contract.md`。
+1. **`agent-team-role-addressing`（本 change，角色寻址 1a）**：三件机制——`team_spawn` 增可选 `role`（缺省 = preset，无 preset 时 `default`，且 `default` 是保留角色值：preset 不得重名）、`send_message` 增独立 `role` 字段（与 `to` 二选一，不做魔法串）、选择规则钉死（候选**排除发送方**；首个 `idle` 且收件箱空 → 全忙按同序首个 live → 无可投实例 `TEAM_ROLE_UNKNOWN`）。判据 A1–A12 见 `openspec/changes/agent-team-role-addressing/verification-contract.md`。
 2. **`subagent-live-snapshot-status`（拟名，独立小 change）**：`GET /sessions/{id}/events?snapshot=1` 的 `status` 现在**写死 `running`**（`src/mini_harness/cli/host.py:1235` 把 `SESSION_RUNNING` 直接放进帧里，规格 `openspec/specs/host-api/spec.md:367`），于是成员停在 `idle` 时快照与 `GET /sessions` 不一致。改为派生状态（`running` / `idle`），delta 只落 `host-api`；**不新增键、不改帧形状、不改根会话行为**。
 
 **边界（写死：这些不许塞进阶段一）**
