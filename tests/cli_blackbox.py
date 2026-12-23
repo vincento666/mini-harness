@@ -371,6 +371,7 @@ def _send_ctrl_c(pid: int) -> None:
 _PROBE_ATTACH_SCRIPT = r"""
 import ctypes
 import ctypes.wintypes as wt
+import signal
 import sys
 import time
 
@@ -391,6 +392,11 @@ target = int(sys.argv[2])
 
 def say(text):
     print(text, flush=True)
+
+
+def _on_ctrl_c(signum, frame):
+    say("got-ctrl-c signum=%d" % signum)
+    sys.exit(0)
 
 
 def attach():
@@ -421,27 +427,16 @@ if mode == "broadcast":
     say("generate_rc=%d generate_err=%d" % (int(rc), k32.GetLastError()))
     sys.exit(0)
 
-if mode == "sentinel":
-    # 接收端：不设 ignore、不装处理器，只看默认处置会不会把它打成 KeyboardInterrupt。
-    if not attach():
+if mode in ("sentinel", "console-child"):
+    # 接收端：只有 console-child 需要 attach（sentinel 接别人的控制台，console-child 用
+    # 调用方 CREATE_NEW_CONSOLE 给它新建的那一张）。先显式装好处理器再说 `ready`——
+    # 解释器启动期间处理器装没装好是时序问题，不能让它把读数搅浑。
+    if mode == "sentinel" and not attach():
         sys.exit(3)
-    say("sentinel-ready")
-    try:
-        while True:
-            time.sleep(0.05)
-    except KeyboardInterrupt:
-        say("sentinel-got-ctrl-c")
-        sys.exit(0)
-
-if mode == "console-child":
-    # 对照组：调用方用 CREATE_NEW_CONSOLE 起，控制台是它自己那张，不 attach 别人。
-    say("child-ready")
-    try:
-        while True:
-            time.sleep(0.05)
-    except KeyboardInterrupt:
-        say("child-got-ctrl-c")
-        sys.exit(0)
+    signal.signal(signal.SIGINT, _on_ctrl_c)
+    say("ready")
+    while True:
+        time.sleep(0.05)
 """
 
 _PROBED_PIDS: set[int] = set()
@@ -482,6 +477,28 @@ def _probe_console_apis(pid: int) -> None:
         _probe_say(f"[probe3] attach target={pid} {line}")
 
 
+def _probe_pump(prefix: str, process: subprocess.Popen[str]) -> None:
+    """把接收端的每一行即时打出来：日志里的先后顺序就是读数的一部分。"""
+
+    def run() -> None:
+        stream = process.stdout
+        if stream is None:
+            return
+        for line in stream:
+            _probe_say(f"{prefix} {line.rstrip()}")
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _probe_stop(process: subprocess.Popen[str]) -> None:
+    process.terminate()
+    try:
+        process.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=15)
+
+
 def _probe_fallback_broadcast(pid: int) -> None:
     """探针 3b：接上目标控制台按组广播一次，看它到底送不送得到。
 
@@ -498,18 +515,14 @@ def _probe_fallback_broadcast(pid: int) -> None:
         text=True,
         encoding="utf-8",
     )
-    time.sleep(1.5)
+    _probe_pump("[probe3] sentinel", sentinel)
+    # 6 秒是给解释器启动留的余量（这台 runner 上 Python 起步实测约 2 秒）：接收端先装处理器
+    # 再报 `ready`，发送时它必须已经在等，否则「没收到」会被时序冒充。
+    time.sleep(6.0)
     for line in _probe_helper("broadcast", pid).splitlines():
         _probe_say(f"[probe3] broadcast {line}")
-    time.sleep(2.5)
-    sentinel.terminate()
-    try:
-        out, _ = sentinel.communicate(timeout=15)
-    except subprocess.TimeoutExpired:
-        sentinel.kill()
-        out, _ = sentinel.communicate()
-    for line in (out or "").splitlines():
-        _probe_say(f"[probe3] sentinel {line}")
+    time.sleep(3.0)
+    _probe_stop(sentinel)
 
 
 def _probe2_fired(stderr: str) -> bool:
@@ -533,18 +546,12 @@ def _probe_fresh_console() -> None:
         encoding="utf-8",
         creationflags=CREATE_NEW_CONSOLE,
     )
-    time.sleep(1.5)
+    _probe_pump("[probe4] child", child)
+    time.sleep(6.0)
     for line in _probe_helper("broadcast", child.pid).splitlines():
         _probe_say(f"[probe4] broadcast {line}")
-    time.sleep(2.5)
-    child.terminate()
-    try:
-        out, _ = child.communicate(timeout=15)
-    except subprocess.TimeoutExpired:
-        child.kill()
-        out, _ = child.communicate()
-    for line in (out or "").splitlines():
-        _probe_say(f"[probe4] child {line}")
+    time.sleep(3.0)
+    _probe_stop(child)
 
 
 class _LiveStreams:
