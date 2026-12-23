@@ -579,6 +579,12 @@ class _ChatSignals:
 
 def _chat_sigint_handler(signals: _ChatSignals) -> Callable[[int, FrameType | None], None]:
     def handle(signum: int, frame: FrameType | None) -> None:
+        # 探针（probe/win-ctrl-c 分支专用）：只证明「控制台事件进没进 Python 这一层」。
+        # 不设 `MINIHNS_SIGINT_PROBE` 时这一行不执行，stderr 逐字节不变。
+        if os.environ.get("MINIHNS_SIGINT_PROBE"):
+            where = "has-turn" if signals.active is not None else "prompt"
+            sys.stderr.write(f"[probe2] chat sigint handler fired signum={signum} {where}\n")
+            sys.stderr.flush()
         loop = signals.loop
         if signals.active is not None and loop is not None:
             # 轮在跑：取消当前轮，会话继续。

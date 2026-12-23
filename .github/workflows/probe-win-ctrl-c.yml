@@ -1,0 +1,44 @@
+# probe/win-ctrl-c 分支专用：只回答一个问题——Windows 上真 Ctrl-C 到底有没有进 CLI 的取消路径。
+#
+# 这个 workflow 只允许留在 `probe/win-ctrl-c` 分支：它跑的是探针，不是判据，也绝不进 `exp`。
+# 触发面只有 `workflow_dispatch`，不挂 push / PR——没有任何自动路径会跑到它。
+#
+# 只跑一条：`test_ctrl_c_mid_turn_prints_the_aborted_note`。三条读数都在它的输出里
+# （`-s` 让探针的 print 直接落在 job 日志上）：
+#   [probe3] gcp_self / attach / broadcast —— 控制台进程表与两条控制台 API 的返回值
+#   [probe1] stage=... marker=start|sigint —— 挂起脚本自己报告有没有被打到
+#   [probe2] chat sigint handler fired ... —— CLI 的 Python 层有没有收到 SIGINT
+# probe2 的那一行由 `MINIHNS_SIGINT_PROBE` 门控（不设时产品输出逐字节不变）。
+name: probe-win-ctrl-c
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      MINIHNS_SIGINT_PROBE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 装依赖（照 uv.lock，不重新解析）
+        run: uv sync --frozen
+
+      # 不加 `--tb=no`：判据红了要看完整上下文。`-rA` 把跳过理由也打出来，避免
+      # 「0 failed」被读成「投递生效」——被 skip 掉的那次不是通过。
+      - name: 探针（只跑 ctrl_c_mid_turn）
+        shell: bash
+        run: uv run --frozen pytest -s -q -rA -k ctrl_c_mid_turn tests/test_cli_chat.py

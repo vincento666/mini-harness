@@ -22,6 +22,9 @@ from cli_blackbox import (
     _cli_process,
     _FakeEndpoint,
     _LiveStreams,
+    _probe2_fired,
+    _probe_fallback_broadcast,
+    _probe_say,
     _send_ctrl_c,
 )
 from mini_harness.cli.main import _chat_sigint_handler, _ChatSignals, _ChatStreamRenderer
@@ -828,7 +831,34 @@ _NOT_WINDOWS_REASON = (
     "Linux 那一半沿用既有的 SIGINT 判据，两条不重复"
 )
 
-_HANG_SCRIPT = "import time\n\nwhile True:\n    time.sleep(0.1)\n"
+_PROBE_MARKER = "probe1-marker.txt"
+
+# probe/win-ctrl-c：挂起脚本自己报告「有没有被打到」——这是「事件进了这张控制台的进程组」
+# 与「没进组」之间唯一能分开的证据。没被打到时一直写 `start`，被打到就落 `sigint` 再照常
+# 以 KeyboardInterrupt 退出。写文件走 tmp+replace：读的一侧永远看不到半条。
+_HANG_SCRIPT = """\
+import os
+import time
+
+MARKER = "probe1-marker.txt"
+
+
+def _mark(value):
+    tmp = MARKER + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(value)
+    os.replace(tmp, MARKER)
+
+
+_mark("start")
+while True:
+    try:
+        _mark("start")
+        time.sleep(0.05)
+    except KeyboardInterrupt:
+        _mark("sigint")
+        raise
+"""
 
 
 def _hang_fixture(tmp_path: Path) -> str:
@@ -854,6 +884,16 @@ def _hang_fixture(tmp_path: Path) -> str:
     )
 
 
+def _probe1_verdict(tmp_path: Path, streams: _LiveStreams, stage: str) -> str:
+    """探针 1 的判读：挂起脚本最后一次写下的值 + CLI 的 Python 层有没有收到 SIGINT。"""
+    marker = tmp_path / _PROBE_MARKER
+    text = marker.read_text(encoding="utf-8").strip() if marker.is_file() else "<缺文件>"
+    _probe_say(
+        f"[probe1] stage={stage} marker={text} probe2_fired={_probe2_fired(streams.stderr())}"
+    )
+    return text
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason=_NOT_WINDOWS_REASON)
 def test_ctrl_c_mid_turn_prints_the_aborted_note(tmp_path: Path) -> None:
     """seam ⑥ 1.5：真 Ctrl-C 落在段进行中 → stderr 有 `[轮] 收尾 ABORTED`，stdout 与日志里没有。
@@ -876,6 +916,16 @@ def test_ctrl_c_mid_turn_prints_the_aborted_note(tmp_path: Path) -> None:
 
     _wait_until_log_contains(tmp_path, process, '"tool/call"', "进入工具执行段")
     _send_ctrl_c(process.pid)
+
+    # 探针（probe/win-ctrl-c）：先读注入路径留下的痕迹——2 秒够挂起脚本轮一次。
+    # 注入完全没留下痕迹时才跑回退广播，两种读数的因果因此不混。
+    time.sleep(2.0)
+    marker_text = _probe1_verdict(tmp_path, streams, "after-injection")
+    if marker_text != "sigint" and not _probe2_fired(streams.stderr()):
+        _probe_fallback_broadcast(process.pid)
+        time.sleep(3.0)
+        _probe1_verdict(tmp_path, streams, "after-broadcast")
+
     _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界", timeout=60.0)
 
     assert process.poll() is None, "取消当前段之后进程不该退出"

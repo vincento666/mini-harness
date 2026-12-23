@@ -23,6 +23,9 @@ __all__ = [
     "_cli",
     "_cli_console_process",
     "_cli_process",
+    "_probe2_fired",
+    "_probe_fallback_broadcast",
+    "_probe_say",
     "_send_ctrl_c",
 ]
 
@@ -335,8 +338,169 @@ def _send_ctrl_c(pid: int) -> None:
     写哨兵文件而不是自己调 `GenerateConsoleCtrlEvent`：投递者必须是控制台的拥有者，见
     `_CTRL_C_WRAPPER`。每次写完文件中转进程都会删掉再投一次，所以连着调用就是连着投；
     中转进程已经退出时什么也不会发生。
+
+    probe/win-ctrl-c：每个 pid 第一次投递前先打一遍探针 3 的控制台读数（见下方探针段）。
+    读数与投递是两件事，探针只读、不改投递路径。
     """
+    if sys.platform == "win32" and pid not in _PROBED_PIDS:
+        _PROBED_PIDS.add(pid)
+        _probe_console_apis(pid)
     _ctrl_c_sentinel(pid).touch()
+
+
+# ---------------------------------------------------------------------------
+# 探针（只属于 probe/win-ctrl-c 分支；只读、不改任何判据）
+#
+# 要分开的两件事：
+#   C1 事件没进那张控制台 —— 投递目标不对，或 CI 里根本没有可接的控制台；
+#   C2 整棵树带着「忽略 Ctrl-C」属性 —— wrapper 的 `SetConsoleCtrlHandler(None, True)`
+#      被子进程继承（MSDN：这条属性随 CreateProcess 继承），事件进了控制台也不响。
+#
+# 三个读数各管一段：
+#   探针 1（test_cli_chat 的挂起脚本）：挂起脚本自己写 `start` / `sigint`，
+#           是「事件有没有打进这张控制台里的进程组」的唯一直接证据；
+#   探针 2（`_chat_sigint_handler` 的 env 门控行）：CLI 的 Python 层有没有收到 SIGINT；
+#   探针 3（下面这一段）：pytest 自己的控制台进程表、attach 目标控制台的返回值、
+#           以及「接上目标控制台后按组广播」这条回退路径的返回值。
+#
+# 不把 `AttachConsole` 直接做在 pytest 进程里：一个进程只能挂一张控制台，接上去就再也
+# 回不到 runner 那张，后续读数全失真。改成一次性子进程去做，读数照原样打回来。
+# ---------------------------------------------------------------------------
+
+_PROBE_ATTACH_SCRIPT = r"""
+import ctypes
+import ctypes.wintypes as wt
+import sys
+import time
+
+k32 = ctypes.windll.kernel32
+k32.AttachConsole.argtypes = [wt.DWORD]
+k32.AttachConsole.restype = wt.BOOL
+k32.FreeConsole.restype = wt.BOOL
+k32.GetConsoleProcessList.argtypes = [ctypes.POINTER(wt.DWORD), wt.DWORD]
+k32.GetConsoleProcessList.restype = wt.DWORD
+k32.GenerateConsoleCtrlEvent.argtypes = [wt.DWORD, wt.DWORD]
+k32.GenerateConsoleCtrlEvent.restype = wt.BOOL
+k32.SetConsoleCtrlHandler.argtypes = [wt.LPVOID, wt.BOOL]
+
+CTRL_C_EVENT = 0
+mode = sys.argv[1]
+target = int(sys.argv[2])
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def attach():
+    k32.FreeConsole()
+    ok = k32.AttachConsole(target)
+    err = k32.GetLastError()
+    say("attach_rc=%d attach_err=%d" % (int(ok), err))
+    if not ok:
+        return False
+    buf = (wt.DWORD * 64)()
+    count = k32.GetConsoleProcessList(buf, 64)
+    pids = [int(buf[i]) for i in range(min(int(count), 64))]
+    say("gcp_count=%d gcp_pids=%s" % (int(count), pids))
+    return True
+
+
+if mode == "attach":
+    attached = attach()
+    sys.exit(0 if attached else 3)
+
+if mode == "broadcast":
+    if not attach():
+        sys.exit(3)
+    # 先把自己摘出去：不然这一发会先打死投递者，读数就丢了。
+    k32.SetConsoleCtrlHandler(None, True)
+    time.sleep(0.05)
+    rc = k32.GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)
+    say("generate_rc=%d generate_err=%d" % (int(rc), k32.GetLastError()))
+    sys.exit(0)
+
+if mode == "sentinel":
+    # 接收端：不设 ignore、不装处理器，只看默认处置会不会把它打成 KeyboardInterrupt。
+    if not attach():
+        sys.exit(3)
+    say("sentinel-ready")
+    try:
+        while True:
+            time.sleep(0.05)
+    except KeyboardInterrupt:
+        say("sentinel-got-ctrl-c")
+        sys.exit(0)
+"""
+
+_PROBED_PIDS: set[int] = set()
+
+
+def _probe_say(text: str) -> None:
+    print(text, flush=True)
+
+
+def _probe_helper(mode: str, pid: int) -> str:
+    """跑一次性子进程做 attach / broadcast，把它的原始读数原样带回来。"""
+    done = subprocess.run(
+        [sys.executable, "-c", _PROBE_ATTACH_SCRIPT, mode, str(pid)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
+    )
+    return f"{done.stdout or ''}{done.stderr or ''}"
+
+
+def _probe_console_apis(pid: int) -> None:
+    """探针 3：pytest 自己那张控制台的进程表 + attach 目标控制台的读数。"""
+    import ctypes
+    import ctypes.wintypes as wt
+
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetConsoleProcessList.argtypes = [ctypes.POINTER(wt.DWORD), wt.DWORD]
+    kernel32.GetConsoleProcessList.restype = wt.DWORD
+    buf = (wt.DWORD * 64)()
+    count = int(kernel32.GetConsoleProcessList(buf, 64))
+    pids = [int(buf[i]) for i in range(min(count, 64))]
+    _probe_say(f"[probe3] gcp_self count={count} pids={pids}（0 就是 runner 上没控制台）")
+    for line in _probe_helper("attach", pid).splitlines():
+        _probe_say(f"[probe3] attach target={pid} {line}")
+
+
+def _probe_fallback_broadcast(pid: int) -> None:
+    """探针 3b：接上目标控制台按组广播一次，看它到底送不送得到。
+
+    只在注入路径没留下任何痕迹时调用，两种读数的因果因此不混。sentinel 不设 ignore：
+    sentinel 收到而 CLI 不响 → C2；sentinel 也不响 → C1。
+    """
+    if sys.platform != "win32":
+        _probe_say("[probe3] fallback 跳过：非 win32")
+        return
+    sentinel = subprocess.Popen(
+        [sys.executable, "-c", _PROBE_ATTACH_SCRIPT, "sentinel", str(pid)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+    )
+    time.sleep(1.5)
+    for line in _probe_helper("broadcast", pid).splitlines():
+        _probe_say(f"[probe3] broadcast {line}")
+    time.sleep(2.5)
+    sentinel.terminate()
+    try:
+        out, _ = sentinel.communicate(timeout=15)
+    except subprocess.TimeoutExpired:
+        sentinel.kill()
+        out, _ = sentinel.communicate()
+    for line in (out or "").splitlines():
+        _probe_say(f"[probe3] sentinel {line}")
+
+
+def _probe2_fired(stderr: str) -> bool:
+    return "[probe2] chat sigint handler fired" in stderr
 
 
 class _LiveStreams:
