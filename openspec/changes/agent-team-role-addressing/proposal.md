@@ -52,14 +52,14 @@ apply 阶段的落地面（另立分支）：`tools/team_messaging.py`（`TeamSp
 
 | # | 判据（可观察值） | 怎么跑 |
 | --- | --- | --- |
-| A1 | 两个 `worker` 都 `idle` 且收件箱空时，`send_message(role="worker")` 落 `to_session_id` = 先 spawn 的那个；两个收件箱深度分别是 1 与 0 | `pytest tests/test_team_role_addressing.py -k first_idle` |
+| A1 | 两个 `worker` 都 `idle` 且收件箱空时，`send_message(role="worker")` 落 `to_session_id` = 先 spawn 的那个；两个收件箱深度分别是 1 与 0 | `pytest tests/test_team_role_addressing.py -k two_idle_members_take_the_first` |
 | A2 | 同批两次 `send_message(role="worker")`：两条消息落在**两个不同**实例，各自深度 1，没有一条收两条 | 同上 `-k concurrent_double_send` |
 | A3 | 两个 `worker` 都 `running`：消息落同序第一个，`OK`，且它本轮收尾后在自己的轮边界看到该消息 | 同上 `-k all_busy` |
-| A4 | 没有任何 `role="ghost"` 的活实例：结果词恰为 `TEAM_ROLE_UNKNOWN`，收发双方日志 `last_seq` 与字节不变 | 同上 `-k no_live_instance` |
-| A5 | `to` 与 `role` 同给 / 都不给 → `TOOL_ARGS_INVALID`，不投递、不写日志；`to="role:worker"` → `TEAM_TARGET_UNKNOWN` | 同上 `-k args_exclusive` |
-| A6 | 冻结面：`interrupt_agent` / `team_stop` / `wait_agent` 的 schema 键集不含 `role`（传 `role` → `TOOL_ARGS_INVALID`）；`protocol == 1`；事件词表与 `GET /sessions` 十键不变；`session/start` 无角色字段 | `pytest tests/test_event_vocabulary.py tests/test_cli_host_protocol_surface.py tests/test_team_role_addressing.py -k frozen_surface` |
-| A7 | 投递前后双方日志的 `sha256` 与 `replay` 输出逐字节相同；接收方在轮边界落账后 `seq` 连续、发送方日志只有自己的 `tool/call` + `tool/result` | 同上 `-k replay_bytes` |
-| A8 | `team_spawn(name="scout", task=…, preset="explorer")` 不传 `role` → `list_agents` 里该成员 `role_label == "explorer"`，`send_message(role="explorer")` 命中它 | 同上 `-k default_role_from_preset` |
+| A4 | 没有任何 `role="ghost"` 的活实例：结果词恰为 `TEAM_ROLE_UNKNOWN`，收发双方日志 `last_seq` 与字节不变 | 同上 `-k without_a_live_instance` |
+| A5 | `to` 与 `role` 同给 / 都不给 → `TOOL_ARGS_INVALID`，不投递、不写日志；`to="role:worker"` → `TEAM_TARGET_UNKNOWN` | 同上 `-k mutually_exclusive` |
+| A6 | 冻结面：`interrupt_agent` / `team_stop` / `wait_agent` 的 schema 键集不含 `role`（传 `role` → `TOOL_ARGS_INVALID`）；`protocol == 1`；事件词表与 `GET /sessions` 十键不变；`session/start` 无角色字段 | `pytest tests/test_event_vocabulary.py tests/test_cli_host_protocol_surface.py tests/test_team_role_addressing.py -k "take_no_role or never_reaches"` |
+| A7 | 投递前后双方日志的 `sha256` 与 `replay` 输出逐字节相同；接收方在轮边界落账后 `seq` 连续、发送方日志只有自己的 `tool/call` + `tool/result` | 同上 `-k "writes_nothing or only_writer"` |
+| A8 | `team_spawn(name="scout", task=…, preset="explorer")` 不传 `role` → `list_agents` 里该成员 `role_label == "explorer"`，`send_message(role="explorer")` 命中它 | 同上 `-k default_role_is_the_preset` |
 
 ## 回滚
 

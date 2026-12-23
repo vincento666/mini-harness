@@ -14,19 +14,19 @@
 
 | # | 判据 | 命令 / 观察 | 证据标注 |
 | --- | --- | --- | --- |
-| A1 | 同角色两个成员都 `idle` 且收件箱空时，投递落**先 spawn** 的那个；两收件箱深度 `1 / 0` | `pytest tests/test_team_role_addressing.py -k first_idle` | inferred（顺序取自插入序，见 A9） |
+| A1 | 同角色两个成员都 `idle` 且收件箱空时，投递落**先 spawn** 的那个；两收件箱深度 `1 / 0` | `pytest tests/test_team_role_addressing.py -k two_idle_members_take_the_first` | inferred（顺序取自插入序，见 A9） |
 | A2 | 同批两次 `send_message(role=…)` 落**两个不同**实例，各自深度 1，无重复无丢失 | 同上 `-k concurrent_double_send` | inferred |
 | A3 | 全 `running` 时落同序首个 live，`OK`，消息在它下一边界成 `user/message(source.kind="agent")` | 同上 `-k all_busy` | inferred |
-| A4 | 无活实例 → 结果词恰为 `TEAM_ROLE_UNKNOWN`，双方日志 `last_seq` 与 `sha256` 不变 | 同上 `-k no_live_instance` | judged（F1 待人裁） |
-| A5 | `to` 与 `role` 同给 / 都不给 → `TOOL_ARGS_INVALID`；`to="role:worker"` → `TEAM_TARGET_UNKNOWN` | 同上 `-k args_exclusive` | measured（既有词表） |
-| A6 | `wait_agent` / `interrupt_agent` / `team_stop` 键集不含 `role`，传 `role` → `TOOL_ARGS_INVALID` | 同上 `-k no_role_on_other_tools` | measured（`extra="forbid"` 既有行为） |
-| A7 | 投递前后双方日志 `sha256` 与 `replay` 逐字节相同；接收方落账后 `seq` 连续、发送方只有一对 `tool` 记录 | 同上 `-k replay_bytes` | measured（ADR-0072 载体不变） |
-| A8 | 缺省标签 = preset（无 preset 时 `default`）；`list_agents.role_label` 可见；`send_message(role=…)` 命中它 | 同上 `-k default_role_from_preset` | judged（F2 待人裁） |
-| A9 | 候选顺序 = `HostState.children` 插入序，与状态无关 | 同上 `-k spawn_order` | measured（`session/host.py:383-401`） |
+| A4 | 无活实例 → 结果词恰为 `TEAM_ROLE_UNKNOWN`，双方日志 `last_seq` 与 `sha256` 不变 | 同上 `-k without_a_live_instance` | judged（F1 待人裁） |
+| A5 | `to` 与 `role` 同给 / 都不给 → `TOOL_ARGS_INVALID`；`to="role:worker"` → `TEAM_TARGET_UNKNOWN` | 同上 `-k mutually_exclusive` | measured（既有词表） |
+| A6 | `wait_agent` / `interrupt_agent` / `team_stop` 键集不含 `role`，传 `role` → `TOOL_ARGS_INVALID` | 同上 `-k take_no_role` | measured（`extra="forbid"` 既有行为） |
+| A7 | 投递前后双方日志 `sha256` 与 `replay` 逐字节相同；接收方落账后 `seq` 连续、发送方只有一对 `tool` 记录 | 同上 `-k "writes_nothing or only_writer"` | measured（ADR-0072 载体不变） |
+| A8 | 缺省标签 = preset（无 preset 时 `default`）；`list_agents.role_label` 可见；`send_message(role=…)` 命中它 | 同上 `-k default_role_is_the_preset` | judged（F2 待人裁） |
+| A9 | 候选顺序 = `HostState.children` 插入序，与状态无关 | 同上 `-k two_idle_members_take_the_first` | measured（`session/host.py:383-401`） |
 | A10 | 冻结面：`protocol == 1`、事件词表快照不变、`GET /sessions` 与详情仍十键、`session/start` 无角色键 | `pytest tests/test_event_vocabulary.py tests/test_cli_host_protocol_surface.py -q` | measured（ADR-0060/0071） |
 | A11 | 参数形状错（标签不合模式、二选一不成立）不产生子会话、不写日志 | 同 A5 / A6 | measured |
 
-**门禁**（apply 收尾）：`ruff format --diff` / `ruff check` / `mypy --strict` / `coverage run → combine → report --fail-under=94` 四道退出码 0；`openspec validate agent-team-role-addressing --strict` valid；`openspec validate --all --strict` 与基线失败集合逐项相同（基线 **30 红 / 20 绿**）。
+**门禁**（apply 收尾）：`ruff format --diff` / `ruff check` / `mypy --strict` / `coverage run → combine → report --fail-under=94` 四道退出码 0；`openspec validate agent-team-role-addressing --strict` valid；`openspec validate --all --strict` 与基线失败集合逐项相同（基线 **30 红 / 20 绿**）。表里的 `-k` 选择子与 `tasks.md` 写的测试名一一对应，apply 时测试名照 `tasks.md` 落地；改名要同步改本表。
 
 ## 3. UAT 场次骨架（apply 时移到 `docs/verification/agent-team-role-addressing-uat.md`）
 
