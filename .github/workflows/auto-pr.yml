@@ -1,0 +1,57 @@
+# trial/** 是试运行写分支：分支一推，这里就给「还没有开放 PR」的 trial 分支自动建一张
+# draft PR（base 固定 main），让每次推送都有可看的 diff 与 CI 入口。
+# 零密钥：只用 GitHub 自动注入的 `github.token`，不引用任何 secret；权限收到最小——
+# 读内容 + 写 PR，不给 contents: write。
+# 已有开放 PR 就原地退出（PR #1 这类手工 umbrella 不重复建）：`gh pr list --head` 查同一
+# head → main 的开放 PR，命中即 echo 并 exit 0，让 job 成功而不是红。
+name: auto-pr
+
+on:
+  push:
+    branches: ["trial/**"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# 同一分支连推时只留最后一次：前一次没建完就被取消，不会撞上「PR already exists」。
+concurrency:
+  group: auto-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  auto-pr:
+    runs-on: ubuntu-latest
+    # 本 job 只做一次查询 + 至多一次创建，5 分钟足够；不跑测试、不装依赖。
+    timeout-minutes: 5
+    steps:
+      # fetch-depth: 0 是为了 `git log --oneline origin/main..HEAD` 拿得到完整历史；
+      # 默认浅克隆算不出与 main 的差集。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 取 main 的引用
+        run: git fetch --no-tags origin main
+
+      - name: 已有开放 PR 就跳过，否则建草稿 PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          existing=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            echo "已存在开放 PR #${existing}（${BRANCH} → main），本轮不建新 PR"
+            exit 0
+          fi
+          {
+            echo "本分支相对 \`origin/main\` 的提交："
+            echo
+            echo '```'
+            git log --oneline origin/main..HEAD
+            echo '```'
+            echo
+            echo "Draft PR created automatically by .github/workflows/auto-pr.yml. Do not merge; final merge split per change."
+          } > /tmp/pr-body.md
+          gh pr create --draft --base main --head "$BRANCH" --title "[trial] $BRANCH" --body-file /tmp/pr-body.md

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0068
 ---
 
 # `bash` 子进程继承全部环境变量，暂不照 DSH 做凭据名清理
