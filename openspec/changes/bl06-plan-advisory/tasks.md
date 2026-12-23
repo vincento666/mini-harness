@@ -26,12 +26,12 @@
 
 ## 2. 实现
 
-- [x] 2.1 `tools/dispatch.py:41-43`：`PLAN_BLOCKED_TOOLS` 改为 `{"subagent", "team_spawn", "team_stop"}`；两处拦截分支与反向闸不改。
+- [x] 2.1 `tools/dispatch.py:41-43`：`PLAN_BLOCKED_TOOLS` 改为 `{"subagent", "team_spawn", "team_stop"}`；两处拦截分支与反向闸不改（A 案落地后实为一处）。
 - [x] 2.2 `events/fold.py`：加 `PLAN_POLICY_VERSION = "v1"`、`PLAN_POLICY_SECTIONS`、`fold_plan_state`；`protected_header` 增加 `plan_policy` 参数并按 §3.3 的位置拼接；`fold` 从 `fold_plan_state` 取值。
 - [x] 2.3 `cli/main.py:995-996`、`session/host.py:736-737`：`active` 为真时写 `policy: "v1"`（只这两个写入点；批准退出在 `loop/turn_loop.py:550` 写 `{"active": false}`，不带 `policy`）；`fold_plan_mode` 的返回不变。
 - [x] 2.4 `commands.py:238`：进入计划模式回执改文案（见 design §3.6）。
 - [x] 2.5 段文本按 design §3.3 的条款冻结成常量（含新增三句）；不引入可配置性、不新增结果词。
-- [x] 2.6 `tools/dispatch.py:81,119`：两处 `DENIED_BY_PLAN` 内容从「计划模式：先提交计划并获批准，再执行写操作。」改成「计划模式：先提交计划并获批准，再派生或终止执行体。」，两处共用一个常量或同一字面量（spec 已把整句钉成字面量）。
+- [x] 2.6 `tools/dispatch.py:81,119`：两处 `DENIED_BY_PLAN` 内容从「计划模式：先提交计划并获批准，再执行写操作。」改成「计划模式：先提交计划并获批准，再派生或终止执行体。」，两处共用一个常量或同一字面量（spec 已把整句钉成字面量，A 案落地后实为一处）。
 
 ## 3. 文档与规格一致性
 
