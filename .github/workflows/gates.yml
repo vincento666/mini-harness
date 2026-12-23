@@ -17,6 +17,9 @@ on:
 
 jobs:
   gates:
+    # required context 是字面量；不加 name 时 GitHub 会把矩阵所有值拼进名字（gates (windows-latest, 20)），
+    # 与规则集的 gates (ubuntu-latest) 永不相等。
+    name: gates (${{ matrix.os }})
     strategy:
       # 一端红不要把其它端也取消：每端各自的缺口是独立的事实。
       fail-fast: false
