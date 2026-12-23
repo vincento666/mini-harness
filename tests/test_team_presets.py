@@ -8,86 +8,108 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from mini_harness.components import DEFAULT_COMPONENTS, SubagentRequest
 from mini_harness.config import (
     ConfigFailure,
+    TeamPresetCatalog,
+    build_subagent_policy,
     build_team_budget,
+    build_team_presets,
+    load_config,
 )
-from mini_harness.config.assembly import build_team_presets
-from mini_harness.events import LogReadFailure, read_events
+from mini_harness.events import read_events
 from mini_harness.loop.settings import TeamBudget
-from mini_harness.session.assembly import AssemblyRequest
-from mini_harness.session.host import HostSession, HostState, create_session
-from mini_harness.tools import ToolRegistry
-from mini_harness.tools.subagent import TeamPresetTable
-from mini_harness.tools.team_messaging import team_tool_definitions
-from tool_harness import dispatch_call
+from mini_harness.provider import FixtureProvider
+from mini_harness.tools.subagent import DefaultSubagentPolicy, TeamPresetTable
+from tool_harness import build_session_env
 
 DONE: dict[str, Any] = {"content": "算了", "finish_reason": "stop"}
 
-#: 成员 preset 的规范源：一张 Team 自己的部署表。
-TEAM_TABLE = """
+#: 新旧两张表同时存在：`explorer` 同名两版，`legacy` 只在旧表里。
+BOTH_TABLES = """
 [team]
 enabled = true
 
 [team.presets.explorer]
 tools = ["read"]
-persona = "只读"
+persona = "新表"
+
+[subagent]
+allowed_presets = ["explorer", "legacy"]
+
+[subagent.presets.explorer]
+tools = ["read", "glob", "grep"]
+persona = "旧表"
+
+[subagent.presets.legacy]
+tools = ["read", "glob"]
 """
 
 
-def _lead(tmp_path: Path, config: str) -> tuple[HostState, HostSession]:
-    """把配置写进 Lead 的工作区根，再按生产装配路径建一个已接 Team 的宿主会话。"""
-    workspace = tmp_path / "workspace"
-    workspace.mkdir(parents=True, exist_ok=True)
-    (workspace / "mini.config.toml").write_text(config, encoding="utf-8")
-    fixture = tmp_path / "turns.json"
-    fixture.write_text(json.dumps([DONE, DONE, DONE, DONE]), encoding="utf-8")
-    state = HostState(
-        defaults=AssemblyRequest(
-            workspace=str(workspace),
-            provider="mock",
-            fixture=str(fixture),
-            session_dir=str(tmp_path / "sessions"),
-            approval="auto",
-            team_enabled=True,
-        ),
-        allow_auto_approval=True,
+def _assemble(
+    tmp_path: Path, config: str
+) -> tuple[Path, DefaultSubagentPolicy, TeamPresetCatalog, list[dict[str, Any]]]:
+    """按生产装配的顺序编出成员策略与目录：配置 → 整表 → 目录 → 策略（不建会话）。"""
+    path = tmp_path / "mini.config.toml"
+    path.write_text(config, encoding="utf-8")
+    values = load_config(path)
+    assert not isinstance(values, ConfigFailure), values
+    table = build_team_presets(values.get("team"))
+    assert isinstance(table, TeamPresetTable), table
+    events: list[dict[str, Any]] = []
+    catalog = TeamPresetCatalog(path, allowed=table.ids(), table=table, on_event=events.append)
+    policy = build_subagent_policy(values.get("subagent"), team_presets=catalog)
+    assert isinstance(policy, DefaultSubagentPolicy), policy
+    return path, policy, catalog, events
+
+
+def _lead(tmp_path: Path, policy: DefaultSubagentPolicy) -> Any:
+    """一个父会话：委派策略换成刚从配置编出的那一份，其余用测试默认组合。"""
+    _, parent = build_session_env(
+        tmp_path,
+        "s-lead",
+        FixtureProvider(entries=[DONE]),
+        components=replace(DEFAULT_COMPONENTS, subagent=policy),
     )
-    handle = create_session(state, state.defaults, {})
-    assert isinstance(handle, HostSession)
-    return state, handle
+    return parent
 
 
-def _spawn(lead: HostSession, name: str, preset: str | None) -> Any:
-    arguments: dict[str, Any] = {"name": name, "task": "读 AGENTS.md 首段"}
-    if preset is not None:
-        arguments["preset"] = preset
-    return dispatch_call(
-        Path(lead.env.settings.workspace),
-        "team_spawn",
-        arguments,
-        registry=ToolRegistry(team_tool_definitions()),
-        session=lead.env,
+def _spawn_member(parent: Any, preset: str) -> Any:
+    """建一名成员：`spawn_member` 立刻返回，成员在后台跨轮存活（C-10）。"""
+    return parent.components.subagent.spawn_member(
+        SubagentRequest(task="读 AGENTS.md 首段", preset=preset, name="scout"),
+        parent,
+        parent_tool_call_id="c1",
     )
 
 
-async def _wait_start(path: Path, *, timeout: float = 5.0) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
+async def _stop_members(parent: Any) -> None:
+    tasks = list(parent.delegation.member_tasks.values())
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _child_start(tmp_path: Path) -> dict[str, Any]:
+    """等成员的 `session/start` 落盘再读：后台起跑，不按固定次序等待整轮。"""
+    deadline = time.monotonic() + 5.0
     while time.monotonic() < deadline:
-        records = read_events(path)
-        if not isinstance(records, LogReadFailure):
-            start = next((record for record in records if record.type == "session/start"), None)
-            if start is not None:
-                return dict(start.payload)
+        paths = [path for path in sorted(tmp_path.glob("*.jsonl")) if path.stem != "s-lead"]
+        if len(paths) == 1:
+            records = read_events(paths[0])
+            if isinstance(records, list):
+                start = next((record for record in records if record.type == "session/start"), None)
+                if start is not None:
+                    return dict(start.payload)
         await asyncio.sleep(0.01)
-    raise AssertionError("子会话没有写出 session/start")
+    raise AssertionError("成员没有写出 session/start")
 
 
 # --- 1. 配置源（seam ②） ---------------------------------------------------
@@ -128,3 +150,69 @@ def test_no_team_presets_table_keeps_the_feature_off() -> None:
     """没有这张表就是特性关闭：装配不需要造一张空表。"""
     assert build_team_presets(None) is None
     assert build_team_presets({"enabled": True}) is None
+
+
+def test_a_model_on_the_legacy_table_is_a_migration_hint() -> None:
+    """`[subagent.presets.*].model` 是迁移提示：码与原文都钉死，`detail` 指向新表。"""
+    result = build_subagent_policy(
+        {"presets": {"explorer": {"tools": ["read"], "model": "deepseek-chat"}}}
+    )
+
+    assert isinstance(result, ConfigFailure)
+    assert result.code == "CONFIG_INVALID_VALUE"
+    assert result.detail == (
+        "[subagent.presets.explorer] 不接受 model：成员模型写在 "
+        "[team.presets.explorer].model，[subagent.presets] 只服务普通 subagent"
+    )
+
+
+# --- 2. 两表并存时的优先级（seam ② / ⑦） ----------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_new_table_wins_and_the_legacy_table_is_not_a_source(tmp_path: Path) -> None:
+    """一旦写了新表，成员只认它：同名 id 取新表，旧表独有的 id 不可选、不建子日志。"""
+    _, policy, _, _ = _assemble(tmp_path, BOTH_TABLES)
+    parent = _lead(tmp_path, policy)
+    try:
+        outcome = _spawn_member(parent, "explorer")
+
+        assert outcome.status == "ok"
+        start = await _child_start(tmp_path)
+        assert start["preset"] == "explorer"
+        assert start["preset_persona"] == "新表"
+        assert start["tools"] == ["read"]
+
+        refused = _spawn_member(parent, "legacy")
+
+        assert refused.status == "invalid_args"
+        assert refused.detail == "未知的 preset：legacy"
+        # 旧表独有的 id 不产生第二份子日志。
+        assert len([path for path in tmp_path.glob("*.jsonl") if path.stem != "s-lead"]) == 1
+    finally:
+        await _stop_members(parent)
+
+
+@pytest.mark.asyncio
+async def test_a_broken_new_table_keeps_the_last_good_table(tmp_path: Path) -> None:
+    """新表写坏：按 `_candidate` 保持上一张表（MUST NOT 回落旧键表），并按版本记一行。"""
+    path, policy, _, events = _assemble(tmp_path, BOTH_TABLES)
+    parent = _lead(tmp_path, policy)
+    try:
+        path.write_text(
+            BOTH_TABLES.replace(
+                'tools = ["read"]\npersona = "新表"', 'tools = ["nope"]\npersona = "新表"'
+            ),
+            encoding="utf-8",
+        )
+        outcome = _spawn_member(parent, "explorer")
+
+        assert outcome.status == "ok"
+        start = await _child_start(tmp_path)
+        # 旧表 `explorer` 是 read/glob/grep；派生拿到的仍是上一张新表的 read。
+        assert start["tools"] == ["read"]
+        assert len(events) == 1
+        assert events[0]["outcome"] == "rejected"
+        assert "nope" in events[0]["detail"]
+    finally:
+        await _stop_members(parent)

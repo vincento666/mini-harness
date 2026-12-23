@@ -102,6 +102,7 @@ def _preset_entries(
     known_tools: frozenset[str],
     *,
     section: str,
+    bracketed_keys: bool = False,
     models_allowed: bool = False,
 ) -> (
     tuple[
@@ -117,6 +118,8 @@ def _preset_entries(
     `section` 只影响错误里的键路径（`[subagent.presets]` 或 `[team.presets]`）：两处
     不允许出现第二套规则，否则同一个坏表在两个入口会给出不同的判据。`models_allowed`
     是唯一的表间差异：模型位只在成员表上成立，写在 `[subagent.presets]` 是迁移提示。
+    `bracketed_keys` 只还原旧键的 C-10 键路径写法（`[subagent.presets.worker]`，整条路径
+    带方括号）：文案是冻结的既有行为，不是第二套校验规则；新表用 `[team.presets].worker`。
     """
     tool_names: dict[str, tuple[str, ...]] = {}
     personas: dict[str, str] = {}
@@ -125,26 +128,26 @@ def _preset_entries(
     for preset_id, spec in raw_presets.items():
         if not isinstance(preset_id, str) or not preset_id:
             return _invalid(f"{section} 的 id 必须是非空字符串")
+        key = f"[{section.strip('[]')}.{preset_id}]" if bracketed_keys else f"{section}.{preset_id}"
         if not isinstance(spec, dict):
-            return _invalid(f"{section}.{preset_id} 必须是一张表")
+            return _invalid(f"{key} 必须是一张表")
         extra = sorted(set(spec) - _PRESET_KEYS)
         if extra:
             return _invalid(
-                f"{section}.{preset_id} 里有未知的键：{_names_joined(extra)}",
+                f"{key} 里有未知的键：{_names_joined(extra)}",
                 "CONFIG_UNKNOWN_KEY",
             )
         tools = spec.get("tools")
         if not isinstance(tools, list) or not all(isinstance(item, str) for item in tools):
-            return _invalid(f"{section}.{preset_id}.tools 必须是字符串数组")
+            return _invalid(f"{key}.tools 必须是字符串数组")
         unknown_tools = sorted({name for name in tools if name not in known_tools})
         if unknown_tools:
             # Team 表的失败码一律是 `CONFIG_*`（重载的 rejected 行按配置码分类，UAT ISSUE-3），
             # detail 带完整键路径，与未知键那一类同形；`[subagent].presets` 维持 C-10 的码与
-            # 措辞不变（冻结的既有行为）。
+            # 措辞不变（冻结的既有行为），键路径写法见 `bracketed_keys`。
             if section.startswith("[team.presets"):
                 return _invalid(
-                    f"{section}.{preset_id}.tools 里有未注册的工具名："
-                    f"{_names_joined(unknown_tools)}",
+                    f"{key}.tools 里有未注册的工具名：{_names_joined(unknown_tools)}",
                     "CONFIG_INVALID_VALUE",
                 )
             return _invalid(
@@ -153,26 +156,24 @@ def _preset_entries(
             )
         skills_spec = spec.get("skills")
         if skills_spec is not None and not isinstance(skills_spec, dict):
-            return _invalid(f"{section}.{preset_id}.skills 必须是一张表")
+            return _invalid(f"{key}.skills 必须是一张表")
         if isinstance(skills_spec, dict):
             extra_skill_keys = sorted(set(skills_spec) - _PRESET_SKILL_KEYS)
             if extra_skill_keys:
                 return _invalid(
-                    f"{section}.{preset_id}.skills 里有未知的键：{_names_joined(extra_skill_keys)}",
+                    f"{key}.skills 里有未知的键：{_names_joined(extra_skill_keys)}",
                     "CONFIG_UNKNOWN_KEY",
                 )
             kind = skills_spec.get("kind")
             if kind not in SKILL_KINDS:
-                return _invalid(
-                    f"{section}.{preset_id}.skills.kind 只接受 {_names_joined(sorted(SKILL_KINDS))}"
-                )
+                return _invalid(f"{key}.skills.kind 只接受 {_names_joined(sorted(SKILL_KINDS))}")
             dirs = skills_spec.get("dirs")
             if not isinstance(dirs, list) or not all(isinstance(item, str) for item in dirs):
-                return _invalid(f"{section}.{preset_id}.skills.dirs 必须是字符串数组")
+                return _invalid(f"{key}.skills.dirs 必须是字符串数组")
             skill_dirs[preset_id] = tuple(dirs)
         persona = spec.get("persona")
         if persona is not None and not isinstance(persona, str):
-            return _invalid(f"{section}.{preset_id}.persona 必须是字符串")
+            return _invalid(f"{key}.persona 必须是字符串")
         if isinstance(persona, str) and persona:
             personas[preset_id] = persona
         model = spec.get("model")
@@ -180,12 +181,12 @@ def _preset_entries(
             if not models_allowed:
                 # 旧键不静默丢弃：模型位从 `[subagent.presets]` 迁到成员表（O1）。
                 return _invalid(
-                    f"{section}.{preset_id} 不接受 model：成员模型写在 "
+                    f"{key} 不接受 model：成员模型写在 "
                     f"[team.presets.{preset_id}].model，[subagent.presets] 只服务普通 subagent"
                 )
             if not isinstance(model, str) or not model.strip():
                 # 空串 / 纯空白与 `persona` 不同：模型名没有「留空即不配」的语义。
-                return _invalid(f"{section}.{preset_id}.model 必须是非空字符串")
+                return _invalid(f"{key}.model 必须是非空字符串")
             models[preset_id] = model
         tool_names[preset_id] = tuple(tools)
     return tool_names, personas, skill_dirs, models
@@ -221,7 +222,9 @@ def _presets(
     raw_presets = value.get("presets", {})
     if not isinstance(raw_presets, dict):
         return _invalid("[subagent] presets 必须是一张表")
-    parsed = _preset_entries(raw_presets, known_tools, section="[subagent.presets]")
+    parsed = _preset_entries(
+        raw_presets, known_tools, section="[subagent.presets]", bracketed_keys=True
+    )
     if isinstance(parsed, ConfigFailure):
         return parsed
     tool_names, personas, skill_dirs, _ = parsed
