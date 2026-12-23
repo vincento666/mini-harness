@@ -146,7 +146,7 @@ npx vitest run tests/core/kernel-diff.test.ts --reporter=basic || exit 1
 163 files already formatted
 All checks passed!
 Success: no issues found in 60 source files
-1515 passed, 29 skipped in 732.47s (0:12:12)
+1516 passed, 29 skipped
 gates exit=0
 ```
 

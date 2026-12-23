@@ -37,7 +37,10 @@
   抽成 `macos_seatbelt_profile(workspace)`，profile 文本逐字节不变（纯函数、无新分支）。
 - 不改 `pyproject.toml` / `uv.lock` / `requires-python` 上界：改支持面属人裁，本 change 只让
   现有锁可执行。
-- 不改 CI workflow、不补 macOS 端、不碰 Playwright 配置里的 `uv run`（A-03 另立）。
+- 不改 CI workflow、不补 macOS 端、不碰 Playwright 配置里的 `uv run`（审查项 A-03：`webServer`
+  启动用裸 `uv run`，本 change 只修壳门禁里的 kernel-diff，另立）。
+- 不改 `scripts/check-change.sh` 的三处裸 `uv run`（`:74` / `:77` / `:79`，归档检查路径；
+  同根因但不在本 change 的四道门禁判据内，另立或下一 change 处理）。
 - 不改 `docs/` 里的示例命令、不新增运行时依赖。
 
 ## DSH 对照
