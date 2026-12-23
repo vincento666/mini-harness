@@ -262,6 +262,12 @@ def test_sbpl_quote_escapes_backslash_and_quote() -> None:
 def test_seatbelt_profile_lists_exactly_the_writable_roots(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # 钉住 TMPDIR：默认 /tmp 会让「系统临时目录」与「/tmp 根」重合，删掉 /tmp 候选的变异退化成
+    # dud；换成 tmp_path 下的独立目录后三个根互不相同，这条判据在默认门禁环境里也有牙。
+    pinned_tmpdir = tmp_path / "pinned-tmpdir"
+    pinned_tmpdir.mkdir()
+    monkeypatch.setenv("TMPDIR", str(pinned_tmpdir))
+    monkeypatch.setattr(tempfile, "tempdir", None)
     # profile 文本由纯函数生成，不查 `sandbox-exec`、不起进程：文本判据在任何平台都能跑。
     profile = macos_seatbelt_profile(tmp_path)
     # argv 组装面把 `which` 钉成固定路径；真正调 `sandbox-exec` 由下面两条 macOS 实跑用例覆盖。
