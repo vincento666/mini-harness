@@ -18,6 +18,7 @@ from typing import Any, Literal
 from mini_harness.components import SessionComponents, compose_components
 from mini_harness.config import (
     ConfigFailure,
+    TeamPresetCatalog,
     build_goal_policy,
     build_memory_options,
     build_registry,
@@ -25,6 +26,7 @@ from mini_harness.config import (
     build_team_budget,
     build_team_enabled,
     build_team_idle_timeout,
+    build_team_presets,
     discover_config,
     layer_settings,
     load_config,
@@ -449,8 +451,32 @@ def assemble(
     # 工具表从装配来：内置定义按配置的白名单筛，未知名与别的配置失败同形；
     # 再按入口声明的宿主能力裁掉 present / ask_user（host-tool-gating）。
     capabilities = capabilities_for_entry(entry)
+    # 成员 preset 的规范源（O1）：`[team.presets.*]`；没有这张表时特性关闭、行为逐点同 C-10。
+    team_table = build_team_presets(
+        layered.team,
+        skills,
+        recall_enabled=memory_options.recall,
+        # 成员模型在 mock 下无处生效：装配期就拒，不等派发期（D4）。
+        provider=provider_name,
+    )
+    if isinstance(team_table, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_table.detail, EXIT_INVALID_ARGUMENT)
+    # 一个 Lead 会话一份 catalog：重载在派生门懒检查，授权集合取装配那一刻的 id 集合。
+    team_catalog: TeamPresetCatalog | None = None
+    if team_table is not None and config_path is not None:
+        team_catalog = TeamPresetCatalog(
+            config_path,
+            allowed=team_table.ids(),
+            table=team_table,
+            skills=skills,
+            recall_enabled=memory_options.recall,
+            provider=provider_name,
+        )
     subagent_policy = build_subagent_policy(
-        layered.subagent, skills, recall_enabled=memory_options.recall
+        layered.subagent,
+        skills,
+        recall_enabled=memory_options.recall,
+        team_presets=team_catalog,
     )
     if isinstance(subagent_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)
