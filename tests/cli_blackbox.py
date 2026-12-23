@@ -26,12 +26,14 @@ __all__ = [
     "_probe2_fired",
     "_probe_fallback_broadcast",
     "_probe_fresh_console",
+    "_probe_group_target",
     "_probe_say",
     "_send_ctrl_c",
 ]
 
 # Windows 的控制台常量：`CREATE_NEW_CONSOLE` 是 `subprocess` 的同名值。
 CREATE_NEW_CONSOLE = 0x00000010
+CREATE_NEW_PROCESS_GROUP = 0x00000200
 
 
 class _FakeEndpoint:
@@ -427,12 +429,24 @@ if mode == "broadcast":
     say("generate_rc=%d generate_err=%d" % (int(rc), k32.GetLastError()))
     sys.exit(0)
 
+if mode == "broadcast-group":
+    # `#183` 回退到的那条路：接上目标控制台，按**组号**发（dwProcessGroupId != 0）。
+    if not attach():
+        sys.exit(3)
+    k32.SetConsoleCtrlHandler(None, True)
+    time.sleep(0.05)
+    rc = k32.GenerateConsoleCtrlEvent(CTRL_C_EVENT, target)
+    say("generate_group=%d generate_rc=%d generate_err=%d" % (target, int(rc), k32.GetLastError()))
+    sys.exit(0)
+
 if mode in ("sentinel", "console-child"):
-    # 接收端：只有 console-child 需要 attach（sentinel 接别人的控制台，console-child 用
-    # 调用方 CREATE_NEW_CONSOLE 给它新建的那一张）。先显式装好处理器再说 `ready`——
-    # 解释器启动期间处理器装没装好是时序问题，不能让它把读数搅浑。
+    # 接收端：只有 sentinel 需要 attach（console-child 用的是调用方 CREATE_NEW_CONSOLE 新建的
+    # 那一张，出生即挂上）。先显式装好处理器再说 `ready`——解释器启动期间装没装好是时序问题，
+    # 不能让它把读数搅浑。`SetConsoleCtrlHandler(None, False)` 把 CREATE_NEW_PROCESS_GROUP
+    # 默认打开的「忽略 Ctrl+C」显式还回来，否则接收端先天聋，读数就成了假阴性。
     if mode == "sentinel" and not attach():
         sys.exit(3)
+    k32.SetConsoleCtrlHandler(None, False)
     signal.signal(signal.SIGINT, _on_ctrl_c)
     say("ready")
     while True:
@@ -550,6 +564,31 @@ def _probe_fresh_console() -> None:
     time.sleep(6.0)
     for line in _probe_helper("broadcast", child.pid).splitlines():
         _probe_say(f"[probe4] broadcast {line}")
+    time.sleep(3.0)
+    _probe_stop(child)
+
+
+def _probe_group_target() -> None:
+    """探针 5：复刻 `#183` 回退到的那条路——目标自带控制台与进程组，按组号发 CTRL_C_EVENT。
+
+    探针 4 用的是组号 0（广播）。`#183` 的 helper 用的是组号非零，两个形式在 conhost 里
+    不一定等价，所以这一条要单独测：它通不通，直接决定 #183 那条修法有没有效。
+    """
+    if sys.platform != "win32":
+        _probe_say("[probe5] skipped: not win32")
+        return
+    child = subprocess.Popen(
+        [sys.executable, "-c", _PROBE_ATTACH_SCRIPT, "console-child", "0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        creationflags=CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP,
+    )
+    _probe_pump("[probe5] child", child)
+    time.sleep(6.0)
+    for line in _probe_helper("broadcast-group", child.pid).splitlines():
+        _probe_say(f"[probe5] broadcast-group {line}")
     time.sleep(3.0)
     _probe_stop(child)
 
