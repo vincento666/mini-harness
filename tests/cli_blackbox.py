@@ -25,6 +25,7 @@ __all__ = [
     "_cli_process",
     "_probe2_fired",
     "_probe_fallback_broadcast",
+    "_probe_fresh_console",
     "_probe_say",
     "_send_ctrl_c",
 ]
@@ -431,6 +432,16 @@ if mode == "sentinel":
     except KeyboardInterrupt:
         say("sentinel-got-ctrl-c")
         sys.exit(0)
+
+if mode == "console-child":
+    # 对照组：调用方用 CREATE_NEW_CONSOLE 起，控制台是它自己那张，不 attach 别人。
+    say("child-ready")
+    try:
+        while True:
+            time.sleep(0.05)
+    except KeyboardInterrupt:
+        say("child-got-ctrl-c")
+        sys.exit(0)
 """
 
 _PROBED_PIDS: set[int] = set()
@@ -503,6 +514,37 @@ def _probe_fallback_broadcast(pid: int) -> None:
 
 def _probe2_fired(stderr: str) -> bool:
     return "[probe2] chat sigint handler fired" in stderr
+
+
+def _probe_fresh_console() -> None:
+    """探针 4（对照组）：runner 上新建一张控制台、往那张控制台广播，接得到接不到。
+
+    探针 3b 说的是「这张控制台」的读数；这一条把控制台换成刚由 runner 自己创建的，
+    用来分开「中转进程那张控制台有问题」与「这台 runner 的会话根本收不到控制台事件」。
+    """
+    if sys.platform != "win32":
+        _probe_say("[probe4] skipped: not win32")
+        return
+    child = subprocess.Popen(
+        [sys.executable, "-c", _PROBE_ATTACH_SCRIPT, "console-child", "0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        creationflags=CREATE_NEW_CONSOLE,
+    )
+    time.sleep(1.5)
+    for line in _probe_helper("broadcast", child.pid).splitlines():
+        _probe_say(f"[probe4] broadcast {line}")
+    time.sleep(2.5)
+    child.terminate()
+    try:
+        out, _ = child.communicate(timeout=15)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        out, _ = child.communicate()
+    for line in (out or "").splitlines():
+        _probe_say(f"[probe4] child {line}")
 
 
 class _LiveStreams:

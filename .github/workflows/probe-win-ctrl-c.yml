@@ -11,6 +11,7 @@
 # 只跑一条：`test_ctrl_c_mid_turn_prints_the_aborted_note`。三条读数都在它的输出里
 # （`-s` 让探针的 print 直接落在 job 日志上）：
 #   [probe3] gcp_self / attach / broadcast —— 控制台进程表与两条控制台 API 的返回值
+#   [probe4] 新建一张控制台再广播 —— 对照组：分开「这张控制台的毛病」与「runner 收不到」
 #   [probe1] stage=... marker=start|sigint —— 挂起脚本自己报告有没有被打到
 #   [probe2] chat sigint handler fired ... —— CLI 的 Python 层有没有收到 SIGINT
 # probe2 的那一行由 `MINIHNS_SIGINT_PROBE` 门控（不设时产品输出逐字节不变）。

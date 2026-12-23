@@ -24,6 +24,7 @@ from cli_blackbox import (
     _LiveStreams,
     _probe2_fired,
     _probe_fallback_broadcast,
+    _probe_fresh_console,
     _probe_say,
     _send_ctrl_c,
 )
@@ -926,6 +927,7 @@ def test_ctrl_c_mid_turn_prints_the_aborted_note(tmp_path: Path) -> None:
     marker_text = _probe1_verdict(tmp_path, streams, "after-injection")
     if marker_text != "sigint" and not _probe2_fired(streams.stderr()):
         _probe_fallback_broadcast(process.pid)
+        _probe_fresh_console()
         time.sleep(3.0)
         _probe1_verdict(tmp_path, streams, "after-broadcast")
 
