@@ -305,7 +305,15 @@ if console_input == INVALID_HANDLE:
     print("[ctrl-c] 打不开 CONIN$：注入通道不可用", file=sys.stderr, flush=True)
 
 sentinel = os.path.join(tempfile.gettempdir(), f"minihns-ctrl-c-{os.getpid()}.flag")
+# 继承来的 ignore 位必须显式清掉，否则子进程收不到 Ctrl-C：上面那句
+# `SetConsoleCtrlHandler(None, True)` 设的属性随 CreateProcess 一路继承（MSDN：这条
+# 属性由子进程继承），于是 CLI 出生就是聋的。依据 probe4 / probe8 的对照——同一张
+# runner 新建的控制台，接收端清掉这一位就收得到，不清就永远收不到，唯一差别就是这一位。
+# spawn 完再把中转进程自己摘回去：它不该被自己投的那一发打死。
+kernel32.SetConsoleCtrlHandler(None, False)
 child = subprocess.Popen(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
+if not os.environ.get("MINHNS_PROBE_NO_INHERIT_IGNORE"):
+    kernel32.SetConsoleCtrlHandler(None, True)
 while child.poll() is None:
     if os.path.exists(sentinel):
         os.remove(sentinel)

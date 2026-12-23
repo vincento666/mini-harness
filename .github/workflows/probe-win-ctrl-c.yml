@@ -8,8 +8,13 @@
 # `branches: [probe/win-ctrl-c]`：触发面只有这一条分支，别的分支名（含 exp、main）上一条都跑不到。
 # `workflow_dispatch` 仍写在 `on:` 里——等这份文件真的落到默认分支时它才会生效。
 #
-# 只跑一条：`test_ctrl_c_mid_turn_prints_the_aborted_note`。三条读数都在它的输出里
-# （`-s` 让探针的 print 直接落在 job 日志上）：
+# 跑三条真 Ctrl-C 判据（三条都在 `windows-latest` 上；Linux 那一半沿用既有 SIGINT 判据）：
+#   test_ctrl_c_mid_turn_prints_the_aborted_note
+#   test_ctrl_c_in_a_serve_subprocess_exits_with_five_without_a_dangling_colon
+#   test_ctrl_c_at_the_prompt_ends_the_session_without_traceback
+# 前两条是 exp 上 windows gates 红的那两条，第三条是回归对照（它本来就绿）。
+#
+# 探针读数仍然只在第一条的输出里（`-s` 让探针的 print 直接落在 job 日志上）：
 #   [probe3] gcp_self / attach / broadcast —— 控制台进程表与两条控制台 API 的返回值
 #   [probe4] 新建一张控制台再广播 —— 对照组：分开「这张控制台的毛病」与「runner 收不到」
 #   [probe1] stage=... marker=start|sigint —— 挂起脚本自己报告有没有被打到
@@ -47,6 +52,8 @@ jobs:
 
       # 不加 `--tb=no`：判据红了要看完整上下文。`-rA` 把跳过理由也打出来，避免
       # 「0 failed」被读成「投递生效」——被 skip 掉的那次不是通过。
-      - name: 探针（只跑 ctrl_c_mid_turn）
+      # `-v` + `--durations=0` 要的是每条 PASSED 后面的耗时：判据绿了但耗时贴着超时上限，
+      # 跟真绿不是一回事。
+      - name: 探针（三条真 Ctrl-C 判据 + 耗时）
         shell: bash
-        run: uv run --frozen pytest -s -q -rA -k ctrl_c_mid_turn tests/test_cli_chat.py
+        run: uv run --frozen pytest -s -v -rA --durations=0 -k "test_ctrl_c_mid_turn_prints_the_aborted_note or test_ctrl_c_in_a_serve_subprocess_exits_with_five_without_a_dangling_colon or test_ctrl_c_at_the_prompt_ends_the_session_without_traceback" tests/test_cli_chat.py tests/test_cli_serve.py
