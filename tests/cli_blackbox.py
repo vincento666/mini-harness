@@ -27,6 +27,7 @@ __all__ = [
     "_probe_fallback_broadcast",
     "_probe_fresh_console",
     "_probe_group_target",
+    "_probe_late_sentinel",
     "_probe_say",
     "_send_ctrl_c",
 ]
@@ -590,6 +591,46 @@ def _probe_group_target() -> None:
     for line in _probe_helper("broadcast-group", child.pid).splitlines():
         _probe_say(f"[probe5] broadcast-group {line}")
     time.sleep(3.0)
+    _probe_stop(child)
+
+
+def _probe_late_sentinel() -> None:
+    """探针 6：把「晚接上一张控制台」与「那张控制台本身」分开。
+
+    新控制台由 runner 现建（探针 4 已证它能投递），接收端两个都在场：
+      甲 出生就在这张控制台上（console-child）；
+      乙 出生在别处、事后 FreeConsole + AttachConsole 接上来（sentinel）。
+    两个都 ready 之后往这张控制台广播一次：
+      甲收到、乙没收到 → 差别在「晚接上」这一维，控制台本身没问题；
+      两个都没收到     → 差别在这张控制台。
+    """
+    if sys.platform != "win32":
+        _probe_say("[probe6] skipped: not win32")
+        return
+    child = subprocess.Popen(
+        [sys.executable, "-c", _PROBE_ATTACH_SCRIPT, "console-child", "0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        creationflags=CREATE_NEW_CONSOLE,
+    )
+    _probe_pump("[probe6] child", child)
+    # 先等甲起来：乙要用甲的 pid 去 attach 那张控制台。
+    time.sleep(5.0)
+    sentinel = subprocess.Popen(
+        [sys.executable, "-c", _PROBE_ATTACH_SCRIPT, "sentinel", str(child.pid)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+    )
+    _probe_pump("[probe6] sentinel", sentinel)
+    time.sleep(6.0)
+    for line in _probe_helper("broadcast", child.pid).splitlines():
+        _probe_say(f"[probe6] broadcast {line}")
+    time.sleep(3.0)
+    _probe_stop(sentinel)
     _probe_stop(child)
 
 
