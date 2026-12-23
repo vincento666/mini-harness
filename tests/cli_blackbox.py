@@ -289,7 +289,15 @@ write.argtypes = [
     wt.DWORD,
     ctypes.POINTER(wt.DWORD),
 ]
-kernel32.SetConsoleCtrlHandler(None, True)
+# 探针 7（只在本分支、只在 env 打开时）：换成 Python 级处理器——它不设「整进程忽略
+# Ctrl-C」这个会被子进程继承的属性。默认路径逐字节不变。
+if os.environ.get("MINIHNS_PROBE_NO_INHERIT_IGNORE"):
+    import signal
+
+    signal.signal(signal.SIGINT, lambda *args: None)
+    print("[probe7] wrapper: python-level SIGINT handler, no inherited ignore", file=sys.stderr)
+else:
+    kernel32.SetConsoleCtrlHandler(None, True)
 
 console_input = create("CONIN$", GENERIC_READ_WRITE, FILE_SHARE_ALL, None, OPEN_EXISTING, 0, None)
 if console_input == INVALID_HANDLE:
