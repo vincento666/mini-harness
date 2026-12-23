@@ -29,7 +29,12 @@ from mini_harness.events import (
     LogWriteFailure,
     read_events,
 )
-from mini_harness.events.fold import assembled_payload, assembly_points, fold
+from mini_harness.events.fold import (
+    PLAN_POLICY_VERSION,
+    assembled_payload,
+    assembly_points,
+    fold,
+)
 from mini_harness.goals import (
     DEFAULT_MAX_ROUNDS,
     GoalRefusal,
@@ -993,7 +998,11 @@ def _run_chat_command(prepared: Prepared, text: str, env: SessionEnv | None = No
         "command/done", {"command_id": command_id, "ok": outcome.ok, "text": outcome.text}
     )
     if outcome.plan_active is not None:
-        written = prepared.log.append("plan/mode", {"active": outcome.plan_active})
+        plan_payload: dict[str, object] = {"active": outcome.plan_active}
+        if outcome.plan_active:
+            # 版本位只写在进入这一侧：它让「新日志有提示段、旧日志逐字节不变」同时成立。
+            plan_payload["policy"] = PLAN_POLICY_VERSION
+        written = prepared.log.append("plan/mode", plan_payload)
         if isinstance(written, LogWriteFailure):
             print("计划状态写不进日志", file=sys.stderr)
             return None

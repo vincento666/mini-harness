@@ -545,6 +545,17 @@ class _DenyGate:
         return "DENIED"
 
 
+class _ApproveGate:
+    """批准并记下问过哪些工具：计划模式下的索引写入只受审批约束。"""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def request(self, *, tool_call_id: str, tool_name: str, detail: str) -> str:
+        self.asked.append(tool_name)
+        return "APPROVED"
+
+
 @pytest.mark.asyncio
 async def test_ask_denies_index_writes(tmp_path: Path) -> None:
     _indexed(tmp_path, "- [其它](topics/other.md) — 其它\n")
@@ -709,7 +720,8 @@ async def test_ask_denies_write_topic(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_write_topic_is_blocked_in_plan_mode(tmp_path: Path) -> None:
+async def test_write_topic_in_plan_mode_is_fenced_by_the_sandbox(tmp_path: Path) -> None:
+    """A 案：计划模式不额外拒索引写入，`read-only` 档位照旧拒（`SANDBOX_DENIES_WRITE`）。"""
     _indexed(tmp_path, "- [其它](topics/other.md) — 其它\n")
     before = (tmp_path / "MEMORY.md").read_bytes()
     env = _env(tmp_path, _store(tmp_path))
@@ -726,7 +738,39 @@ async def test_write_topic_is_blocked_in_plan_mode(tmp_path: Path) -> None:
         },
         tool="memory_write_topic",
         plan_active=True,
+        sandbox="read-only",
     )
 
-    assert outcome.result.outcome == "DENIED_BY_PLAN"
+    assert outcome.result.outcome == "DENIED_BY_FENCE"
+    assert outcome.fence_code == "SANDBOX_DENIES_WRITE"
     assert (tmp_path / "MEMORY.md").read_bytes() == before
+
+
+@pytest.mark.asyncio
+async def test_write_topic_in_plan_mode_asks_before_writing(tmp_path: Path) -> None:
+    """计划模式 + `approval=ask`：先问人，批准后写入成功，结果不是 `DENIED_BY_PLAN`。"""
+    _indexed(tmp_path, "- [其它](topics/other.md) — 其它\n")
+    env = _env(tmp_path, _store(tmp_path))
+    gate = _ApproveGate()
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {
+            "scope": "project",
+            "topic": "deploy",
+            "title": "发布",
+            "summary": "说明",
+            "content": "正文\n",
+        },
+        tool="memory_write_topic",
+        plan_active=True,
+        approval="ask",
+        approval_gate=gate,
+    )
+
+    assert gate.asked == ["memory_write_topic"]
+    assert outcome.result.outcome == "OK", outcome.result.content
+    assert (tmp_path / ".minihns" / "memory" / "topics" / "deploy.md").read_text(
+        encoding="utf-8"
+    ) == "正文\n"

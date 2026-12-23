@@ -24,7 +24,7 @@ from mini_harness.events import (
     LogWriteFailure,
     read_events,
 )
-from mini_harness.events.fold import Message
+from mini_harness.events.fold import PLAN_POLICY_VERSION, Message
 from mini_harness.goals import GoalRound
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -734,7 +734,11 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
         "command/done", {"command_id": command_id, "ok": outcome.ok, "text": outcome.text}
     )
     if outcome.plan_active is not None:
-        written = handle.log.append("plan/mode", {"active": outcome.plan_active})
+        plan_payload: dict[str, object] = {"active": outcome.plan_active}
+        if outcome.plan_active:
+            # 与 chat 同形：版本位只在进入这一侧写（`bl06`）。
+            plan_payload["policy"] = PLAN_POLICY_VERSION
+        written = handle.log.append("plan/mode", plan_payload)
         if isinstance(written, LogWriteFailure):
             return Failure("INTERNAL", "计划状态写不进日志", EXIT_INTERNAL_ERROR)
     if (

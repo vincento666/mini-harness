@@ -329,10 +329,11 @@ async def test_every_tool_outcome_is_reachable(tmp_path: Path) -> None:
         {"path": "missing.md", "title": "x"},
         registry=assistant_registry,
     )
+    # seam ②：计划模式的硬拦只剩编排三条，`DENIED_BY_PLAN` 由 `subagent` 触达（A 案）。
     await run(
-        "write",
-        {"file_path": "plan-blocked.md", "content": "x\n"},
-        registry=assistant_registry,
+        "subagent",
+        {"task": "计划期派生"},
+        registry=ToolRegistry([*file_tool_definitions(), *subagent_tool_definitions()]),
         plan_active=True,
     )
     await run("ask_user", {"question": "用 A 吗"}, registry=assistant_registry)
