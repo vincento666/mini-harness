@@ -27,6 +27,7 @@ __all__ = [
     "_probe_fallback_broadcast",
     "_probe_fresh_console",
     "_probe_group_target",
+    "_probe_ignore_inherited",
     "_probe_late_sentinel",
     "_probe_say",
     "_send_ctrl_c",
@@ -448,14 +449,15 @@ if mode == "broadcast-group":
     say("generate_group=%d generate_rc=%d generate_err=%d" % (target, int(rc), k32.GetLastError()))
     sys.exit(0)
 
-if mode in ("sentinel", "console-child"):
+if mode in ("sentinel", "console-child", "console-child-ignore"):
     # 接收端：只有 sentinel 需要 attach（console-child 用的是调用方 CREATE_NEW_CONSOLE 新建的
     # 那一张，出生即挂上）。先显式装好处理器再说 `ready`——解释器启动期间装没装好是时序问题，
     # 不能让它把读数搅浑。`SetConsoleCtrlHandler(None, False)` 把 CREATE_NEW_PROCESS_GROUP
     # 默认打开的「忽略 Ctrl+C」显式还回来，否则接收端先天聋，读数就成了假阴性。
     if mode == "sentinel" and not attach():
         sys.exit(3)
-    k32.SetConsoleCtrlHandler(None, False)
+    if mode != "console-child-ignore":
+        k32.SetConsoleCtrlHandler(None, False)
     signal.signal(signal.SIGINT, _on_ctrl_c)
     say("ready")
     while True:
@@ -639,6 +641,32 @@ def _probe_late_sentinel() -> None:
         _probe_say(f"[probe6] broadcast {line}")
     time.sleep(3.0)
     _probe_stop(sentinel)
+    _probe_stop(child)
+
+
+def _probe_ignore_inherited() -> None:
+    """探针 8：接收端**不**清 ignore 位，看它在这台 runner 上还接不接得到。
+
+    探针 4/5/6 的接收端都显式调了 `SetConsoleCtrlHandler(None, False)`。这一条把那一步
+    拿掉：如果它接不到，就说明「忽略 Ctrl-C」这个属性是 runner 的进程链一路带下来的，
+    默认就有——产品侧没有任何地方去清它，于是 CLI 从出生起就是聋的。
+    """
+    if sys.platform != "win32":
+        _probe_say("[probe8] skipped: not win32")
+        return
+    child = subprocess.Popen(
+        [sys.executable, "-c", _PROBE_ATTACH_SCRIPT, "console-child-ignore", "0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        creationflags=CREATE_NEW_CONSOLE,
+    )
+    _probe_pump("[probe8] child", child)
+    time.sleep(6.0)
+    for line in _probe_helper("broadcast", child.pid).splitlines():
+        _probe_say(f"[probe8] broadcast {line}")
+    time.sleep(3.0)
     _probe_stop(child)
 
 

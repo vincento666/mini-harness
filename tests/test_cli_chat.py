@@ -26,6 +26,7 @@ from cli_blackbox import (
     _probe_fallback_broadcast,
     _probe_fresh_console,
     _probe_group_target,
+    _probe_ignore_inherited,
     _probe_late_sentinel,
     _probe_say,
     _send_ctrl_c,
@@ -932,6 +933,7 @@ def test_ctrl_c_mid_turn_prints_the_aborted_note(tmp_path: Path) -> None:
         _probe_fresh_console()
         _probe_group_target()
         _probe_late_sentinel()
+        _probe_ignore_inherited()
         time.sleep(3.0)
         _probe1_verdict(tmp_path, streams, "after-broadcast")
 

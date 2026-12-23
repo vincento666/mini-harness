@@ -31,8 +31,6 @@ jobs:
     timeout-minutes: 20
     env:
       MINIHNS_SIGINT_PROBE: "1"
-      # 探针 7：wrapper 不再设「整进程忽略 Ctrl-C」，改 Python 级处理器（不被子进程继承）
-      MINIHNS_PROBE_NO_INHERIT_IGNORE: "1"
     steps:
       - uses: actions/checkout@v4
 
