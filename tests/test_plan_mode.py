@@ -185,6 +185,53 @@ async def test_plan_mode_denies_subagent_without_asking(tmp_path) -> None:
     assert env.log.session_id == "s-plan-subagent"
 
 
+async def test_plan_blocks_by_name_regardless_of_per_call_mutates(tmp_path) -> None:
+    """按名拦截不看 `per_call_mutates`：集合里出现 `True` 的成员也不豁免（bl06 I-2）。
+
+    现在三条都是 `False`，`not args_model.per_call_mutates` 那个合取项恒真、删掉不改变现网行为；
+    这条判据钉的是「将来往 `PLAN_BLOCKED_TOOLS` 加成员也不会静默绕过」。
+    """
+    from typing import ClassVar
+
+    from mini_harness.provider.contract import ToolCall
+    from mini_harness.tools import ToolRegistry
+    from mini_harness.tools.dispatch import dispatch_tool_call
+    from mini_harness.tools.fences import DispatchContext
+    from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolResult
+
+    class _PerCallArgs(ToolArgs):
+        per_call_mutates: ClassVar[bool] = True
+
+    async def _run(args, context):
+        return ToolResult(outcome="OK", content="不该跑到执行")
+
+    registry = ToolRegistry(
+        [
+            ToolDefinition(
+                name="subagent",
+                description="假工具：只用来钉按名拦截",
+                args_model=_PerCallArgs,
+                mutates=False,
+                run=_run,
+            )
+        ]
+    )
+    gate = _AskingGate()
+
+    outcome = await dispatch_tool_call(
+        ToolCall(id="c1", name="subagent", arguments={}),
+        registry,
+        DispatchContext(
+            workspace=tmp_path, sandbox="workspace-write", approval="auto", plan_active=True
+        ),
+        gate,
+    )
+
+    assert outcome.result.outcome == "DENIED_BY_PLAN"
+    assert outcome.result.content == "计划模式：先提交计划并获批准，再派生或终止执行体。"
+    assert gate.asked == []
+
+
 class _Gate:
     def __init__(self, decision: str) -> None:
         self.decision = decision

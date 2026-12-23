@@ -46,7 +46,7 @@
 
 - [x] 4.1 `UV_FROZEN=1 uv run ruff format --diff src tests`、`ruff check src tests`、`mypy --strict src`、`scripts/check-import-boundaries.py`：退出码全 0。
 - [x] 4.2 `coverage erase → coverage run -m pytest -q → coverage combine → coverage report --fail-under=94`：四步不拆，`TOTAL` ≥ 94。
-- [x] 4.3 `openspec validate bl06-plan-advisory --strict` 通过；`openspec validate --all --strict` 不得新增红（基线 20 绿 / 30 红，本 change 应为 +1 绿、0 新增红）。
+- [x] 4.3 `openspec validate bl06-plan-advisory --strict` 通过；`openspec validate --all --strict` 不得新增红（基线 22 绿 / 30 红，本 change 应为 +1 绿、0 新增红）。口径：基线随 exp 前进，当前 22 绿 / 30 红；本 change 的规格部分已在 exp 上转绿，实现部分不新增绿，判据是失败 id 逐条不变。
 - [x] 4.4 `scripts/check-lessons.py` 通过（收件箱上限 15 条）。
 
 ## 5. 收尾（change 末尾固定四项）

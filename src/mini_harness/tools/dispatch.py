@@ -70,11 +70,9 @@ async def dispatch_tool_call(
                 ToolResult(outcome="UNKNOWN_TOOL", content=f"未注册的工具：{call.name}")
             )
         )
-    if (
-        context.plan_active
-        and definition.name in PLAN_BLOCKED_TOOLS
-        and not definition.args_model.per_call_mutates
-    ):
+    # 按名整只拦：列进集合就拦，不看该工具的 `per_call_mutates`——计划拦截是「不派生、不终止
+    # 执行体」的硬约束，不该因为某个成员的入参可能只读就豁免（否则新成员会静默绕过）。
+    if context.plan_active and definition.name in PLAN_BLOCKED_TOOLS:
         return finished(
             DispatchOutcome(
                 ToolResult(

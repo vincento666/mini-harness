@@ -4,7 +4,7 @@
 
 改动只落在五处，团队编排与记忆存储本身一行不碰：
 
-- **派发层**（`src/mini_harness/tools/dispatch.py`）：`PLAN_BLOCKED_TOOLS` 从八名收敛为 `{subagent, team_spawn, team_stop}`；两处 plan 拦截分支保留，`exit_plan_mode` 的反向闸（非计划模式调用 → `TOOL_ARGS_INVALID`）保留；两处拒绝文案从「再执行写操作」改为「再派生或终止执行体」。
+- **派发层**（`src/mini_harness/tools/dispatch.py`）：`PLAN_BLOCKED_TOOLS` 从八名收敛为 `{subagent, team_spawn, team_stop}`；plan 拦截只剩一处（参数校验前的按名整只拦），原先按 `per_call_mutates` 判的第二处随 A 案删除，因为集合收窄后已无可达成员；`exit_plan_mode` 的反向闸（非计划模式调用 → `TOOL_ARGS_INVALID`）保留；拒绝文案从「再执行写操作」改为「再派生或终止执行体」。
 - **折叠层**（`src/mini_harness/events/fold.py`）：新增冻结的 `PLAN_POLICY_VERSION` / `PLAN_POLICY_SECTIONS`、`fold_plan_state(events) -> (active, policy)`；`protected_header` 增加 `plan_policy` 参数，把提示段拼进**同一条** system 消息（goal 政策段之后、`append_system_prompt` 之前）。
 - **写入层**（`src/mini_harness/cli/main.py:995-996`、`src/mini_harness/session/host.py:736-737`）：`plan_active is True` 时给 `plan/mode` 多写一个 `policy: PLAN_POLICY_VERSION`；退出只写 `{"active": false}`。
 - **命令文案**（`src/mini_harness/commands.py:238`）：进入计划模式的回执改为「写类工具仍可用，受审批与档位约束」。
@@ -36,9 +36,9 @@
 | 面 | 值 |
 |---|---|
 | 集合 | `frozenset({"subagent", "team_spawn", "team_stop"})`，编译期常量 |
-| 判定时点 | 参数校验之前（三者都 `per_call_mutates=False`），与现状同一分支 |
+| 判定时点 | 参数校验之前，按名整只拦（不看 `per_call_mutates`，三条都是 `False`） |
 | 结果 | `DENIED_BY_PLAN`，内容恰为「计划模式：先提交计划并获批准，再派生或终止执行体。」；不触发审批、不派发、不产生副作用（无子日志、roster 不变） |
-| 拒绝内容 | 两条拦截分支共用同一句，均以「计划模式：」开头——三条硬拦都不是写操作，旧文案「再执行写操作」是误导 |
+| 拒绝内容 | 唯一的拦截分支用同一句，以「计划模式：」开头——三条硬拦都不是写操作，旧文案「再执行写操作」是误导 |
 | 默认值 | `plan_active` 缺省 false（`DispatchContext`），即不拦 |
 | 错误路径 | 与现状一致，不新增结果词 |
 
