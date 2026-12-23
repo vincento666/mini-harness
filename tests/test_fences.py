@@ -80,16 +80,25 @@ def test_default_ntfs_folds_while_a_case_sensitive_directory_does_not(tmp_path: 
     assert path_key(sensitive, "a.md") != path_key(sensitive, "A.MD")
 
 
-def test_a_fold_that_cannot_be_verified_keeps_the_requested_spelling(tmp_path: Path) -> None:
-    """折叠是便利不是权限：候选写法已经不在磁盘上时保留请求写法，绝不放宽判定。
+def test_a_fold_that_cannot_be_verified_keeps_the_requested_spelling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """折叠是便利不是权限：复核不出「折过去还是同一个文件」时保留请求写法，绝不放宽判定。
 
-    复现 `_fold_cache` 陈旧的情形（目录列举过一次之后条目被删）：缓存里还留着旧名字，
-    `samefile` 判不出来——这时退让成「不折」，最坏多一把锁、多要一次读。
+    复现 `_fold_cache` 陈旧的情形（目录列举过一次之后条目被删）：缓存里还留着旧名字。
+    复核那一步（`samefile`）给不出结论时退让成「不折」，最坏多一把锁、多要一次读。
+    探测点这里直接换成「失败」，好让前置条件在任何文件系统上都成立：要的是复核无结论，
+    不能靠 `A.MD` 与 `a.md` 是两个目录项来构造，折叠大小写的卷（APFS）上它们是同一个文件。
     """
     (tmp_path / "A.MD").write_text("大写\n", encoding="utf-8")
     path_key(tmp_path, "A.MD")
     (tmp_path / "A.MD").unlink()
     (tmp_path / "a.md").write_text("小写\n", encoding="utf-8")
+
+    def cannot_verify(left: object, right: object) -> bool:
+        raise OSError("这份文件系统上复核不了两个写法是不是同一个文件")
+
+    monkeypatch.setattr(os.path, "samefile", cannot_verify)
 
     assert Path(path_key(tmp_path, "a.md")).name == "a.md"
 
