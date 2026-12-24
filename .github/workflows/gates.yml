@@ -134,10 +134,15 @@ jobs:
       # 只读诊断（`chore/coverage-windows-scope` 第一步取数用）：把逐行缺口打到日志与步骤摘要。
       # `--fail-under=0` 是必须的——`[tool.coverage.report] fail_under = 94` 会被 `coverage report`
       # 读进来，不带这一步在 Windows 上会立刻非零退出。本步骤不参与判据，地板仍是下一步那条命令。
-      # 放在地板之前：地板红的时候也要能拿到清单。
+      # `always()`：Windows 上 pytest 有一条已知红的用例（`test_ctrl_c_at_the_prompt_...`），
+      # 它一红，上面那步 `coverage combine` 就被跳过，这里也就没数据可看；取数不等于放宽判据。
       - name: 覆盖率逐行缺口（只读，不判据）
+        if: always()
         shell: bash
         run: |
+          # 已经 combine 过时这条会以 1 退出并打印「No data to combine」——那不是缺数据；
+          # pytest 红时它才是唯一一次合并，缺了它 `.coverage` 根本不存在。
+          uv run coverage combine || true
           uv run coverage report --show-missing --fail-under=0 > "coverage-${{ matrix.os }}.txt"
           cat "coverage-${{ matrix.os }}.txt"
           {
