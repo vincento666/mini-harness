@@ -46,7 +46,7 @@ class _TreeRegistry:
         Windows 没有组探活（与 DSH 一致），job 已装时后代的归属由 job 负责，直接注销。
         """
         if platform != "win32" and _group_alive(pid):
-            return
+            return  # pragma: no cover - POSIX 专属：48 行在 Windows 上短路，这一行走不到
         self.release(pid)
 
     def kill_all(self) -> None:
@@ -72,16 +72,18 @@ def kill_now(pid: int, platform: str) -> None:
             check=False,
         )
         return
-    with contextlib.suppress(ProcessLookupError, PermissionError):
+    with contextlib.suppress(  # pragma: no cover - POSIX 专属：Windows 走 67 行 taskkill 后 return
+        ProcessLookupError, PermissionError
+    ):
         os.killpg(pid, signal.SIGKILL)
 
 
-def _signal_group(pid: int, sig: int) -> None:
+def _signal_group(pid: int, sig: int) -> None:  # pragma: no cover - POSIX 专属：只被 POSIX 收尾调用
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, sig)
 
 
-def _group_alive(pid: int) -> bool:
+def _group_alive(pid: int) -> bool:  # pragma: no cover - POSIX 专属：Windows 没有组探活（同 DSH）
     try:
         os.killpg(pid, 0)
     except ProcessLookupError:
@@ -92,7 +94,7 @@ def _group_alive(pid: int) -> bool:
 
 
 @contextlib.contextmanager
-def _ignoring_sigint() -> Iterator[None]:
+def _ignoring_sigint() -> Iterator[None]:  # pragma: no cover - POSIX 专属：只被 POSIX 分支调用
     """收尾窗口内忽略 Ctrl-C：半棵树比多等几秒更糟。非主线程装不了处理器，直接放行。"""
     if threading.current_thread() is not threading.main_thread():
         yield
@@ -105,7 +107,9 @@ def _ignoring_sigint() -> Iterator[None]:
         signal.signal(signal.SIGINT, previous)
 
 
-async def _wait_group(process: asyncio.subprocess.Process, pid: int, timeout: float) -> bool:
+async def _wait_group(  # pragma: no cover - POSIX 专属：依赖 `_group_alive` 的组探活
+    process: asyncio.subprocess.Process, pid: int, timeout: float
+) -> bool:
     """等直接子进程被回收且整组消失；`returncode` 非空即已 waitpid 回收。"""
     loop = asyncio.get_running_loop()
     end = loop.time() + timeout
@@ -126,7 +130,7 @@ async def terminate_tree(process: asyncio.subprocess.Process, platform: str) -> 
         await _taskkill(pid)
         await _wait_root(process, KILL_WAIT_SECONDS)
         return
-    with _ignoring_sigint():
+    with _ignoring_sigint():  # pragma: no cover - POSIX 收尾分支：Windows 在 127 行就 return
         _signal_group(pid, signal.SIGTERM)
         if await _wait_group(process, pid, GRACE_SECONDS):
             return

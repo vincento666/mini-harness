@@ -160,7 +160,9 @@ def path_key(workspace: Path, raw_path: str) -> str:
     resolved = os.path.realpath(candidate)
     if os.name == "nt":
         return _windows_key(resolved)  # pragma: no cover - Windows 专属
-    return str(_folded_existing_prefix(Path(resolved)))
+    return str(  # pragma: no cover - POSIX 专属：Windows 在 161-162 行就返回 `_windows_key`
+        _folded_existing_prefix(Path(resolved))
+    )
 
 
 def _windows_key(resolved: str) -> str:  # pragma: no cover - Windows 专属
@@ -181,7 +183,7 @@ def _windows_key(resolved: str) -> str:  # pragma: no cover - Windows 专属
     return folded if same else resolved
 
 
-def _same_file(left: Path, right: Path) -> bool:
+def _same_file(left: Path, right: Path) -> bool:  # pragma: no cover - POSIX 专属：只服务大小写折叠
     """两种写法是不是同一个文件。任一侧不存在或 stat 失败都算「不是」。
 
     折叠是便利，不是权限：判不出来就不折，最坏只是多一把锁、多要一次读，绝不放宽判定。
@@ -195,7 +197,9 @@ def _same_file(left: Path, right: Path) -> bool:
 _fold_cache: dict[str, dict[str, str]] = {}
 
 
-def _folded_existing_prefix(path: Path) -> Path:
+def _folded_existing_prefix(  # pragma: no cover - POSIX 专属：大小写折叠只在非 Windows 上生效
+    path: Path,
+) -> Path:
     """把路径中已存在的前缀规范成磁盘上的写法；首个不存在的成分之后保持原样。
 
     逐成分在父目录里按 `casefold()` 找磁盘写法（按目录缓存，条目只增不减时映射仍正确）；
