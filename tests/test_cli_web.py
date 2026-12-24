@@ -11,6 +11,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -78,7 +79,9 @@ def _wait_for_port(port: int, timeout: float = 25.0) -> None:
 #     （非零时函数返回成功、组内收不到，见 `tests/cli_blackbox.py` 里探针的记录），和 pytest
 #     共用一张就会把测试进程一起打死（run 50448114229 实测以 130 死掉）。
 #   · 投递者是**一次性**子进程：一个进程只能挂一张控制台，pytest 挂上目标的就再也回不到自己
-#     那张，后续用例全失真；helper 自己先装空处理器把这一发吃掉，再退出。
+#     那张，后续用例全失真。它自己也在这一发的射程内，所以装一个返回 TRUE 的**系统级**处理器
+#     （`SetConsoleCtrlHandler` 的回调）把自己摘出来——只装 Python 的 `SIGBREAK` 处理器不够：
+#     run 51626390222 上只装它时，helper 被自己那一发打死（exit 0xC000013A），读数没打出来。
 #   · 用 CTRL_BREAK 而不是 CTRL_C：runner 的进程链自带「忽略 Ctrl-C」位（`SetConsoleCtrlHandler
 #     (NULL, TRUE)`，随 `CreateProcess` 继承），CTRL_C 出生即聋；这个位只关 CTRL_C，管不到
 #     CTRL_BREAK，所以这里省掉 `tests/cli_blackbox.py` 里那张中转进程。
@@ -93,6 +96,7 @@ STILL_ACTIVE = 259
 CTRL_BREAK_EVENT = 1
 
 target = int(sys.argv[1])
+report = sys.argv[2]
 kernel32 = ctypes.windll.kernel32
 kernel32.AttachConsole.argtypes = [wt.DWORD]
 kernel32.AttachConsole.restype = wt.BOOL
@@ -104,16 +108,32 @@ kernel32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
 kernel32.GetExitCodeProcess.restype = wt.BOOL
 kernel32.CloseHandle.argtypes = [wt.HANDLE]
 kernel32.CloseHandle.restype = wt.BOOL
+kernel32.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, wt.BOOL]
+kernel32.SetConsoleCtrlHandler.restype = wt.BOOL
 
+_IGNORE = ctypes.WINFUNCTYPE(wt.BOOL, wt.DWORD)
+
+
+@_IGNORE
+def _swallow(event):
+    return True
+
+
+def _say(text):
+    # 读数落文件而不是 stdout：这一发可能把 helper 自己打死，管道里的东西会一起没。
+    with open(report, "a", encoding="utf-8") as sink:
+        sink.write(text + "\\n")
+        sink.flush()
+
+
+kernel32.SetConsoleCtrlHandler(ctypes.cast(_swallow, ctypes.c_void_p), True)
 signal.signal(signal.SIGBREAK, lambda signum, frame: None)
 kernel32.FreeConsole()
 attached = int(bool(kernel32.AttachConsole(target)))
-attach_error = 0 if attached else kernel32.GetLastError()
-generated = 0
-generate_error = 0
+_say(f"attach={attached} attach_error={0 if attached else kernel32.GetLastError()}")
 if attached:
     generated = int(bool(kernel32.GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0)))
-    generate_error = 0 if generated else kernel32.GetLastError()
+    _say(f"generate={generated} generate_error={0 if generated else kernel32.GetLastError()}")
     kernel32.FreeConsole()
 
 handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, target)
@@ -123,33 +143,39 @@ if handle:
     if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
         alive = int(code.value == STILL_ACTIVE)
     kernel32.CloseHandle(handle)
-print(
-    f"attach={attached} attach_error={attach_error} generate={generated}"
-    f" generate_error={generate_error} alive={alive}",
-    flush=True,
-)
-sys.exit(0 if attached and generated else 3)
+_say(f"alive={alive}")
+sys.exit(0)
 """
+
+# 被控制台事件打死的进程退这个码（`STATUS_CONTROL_C_EXIT`）。helper 报这个码本身就是投递
+# 成功的证据：那一发只可能是它自己刚广播的（它出生在 pytest 那张控制台上，`FreeConsole` 之后
+# 只挂过目标那张）。
+_STATUS_CONTROL_C_EXIT = 0xC000013A
 
 
 def _send_ctrl_break(pid: int) -> None:
-    """往 `pid` 所在的那张控制台广播一次 Ctrl-Break，读 helper 的两个调用读数。
+    """往 `pid` 所在的那张控制台广播一次 Ctrl-Break，读 helper 落在文件里的读数。
 
-    目标已经退出的那种「挂不上」放行：那说明这一发本来就没有接收端；两个调用都成功才算投递。
+    目标已经退出的那种「挂不上」放行：那说明这一发本来就没有接收端。其余情况拿不到两份读数
+    就报错，不静默降级成 `terminate()`——降级会让覆盖率缺口悄悄回来。
     """
-    delivery = subprocess.run(
-        [sys.executable, "-c", _CTRL_BREAK_HELPER, str(pid)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    )
-    reading = dict(item.split("=", 1) for item in delivery.stdout.split() if "=" in item)
-    if reading.get("attach") == "1" and reading.get("generate") == "1":
+    with tempfile.TemporaryDirectory() as scratch:
+        report = Path(scratch) / "reading.txt"
+        delivery = subprocess.run(
+            [sys.executable, "-c", _CTRL_BREAK_HELPER, str(pid), str(report)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        lines = report.read_text(encoding="utf-8").split() if report.exists() else []
+    reading = dict(item.split("=", 1) for item in lines if "=" in item)
+    delivered = reading.get("generate") == "1" or delivery.returncode == _STATUS_CONTROL_C_EXIT
+    if reading.get("attach") == "1" and delivered:
         return
     if reading.get("attach") == "0" and reading.get("alive") == "0":
         return
     raise RuntimeError(
-        f"Ctrl-Break 没投进 {pid} 那张控制台：读数 {delivery.stdout.strip()!r}，"
+        f"Ctrl-Break 没投进 {pid} 那张控制台：读数 {reading}，"
         f"helper exit {delivery.returncode}，stderr {delivery.stderr.strip()!r}"
     )
 
