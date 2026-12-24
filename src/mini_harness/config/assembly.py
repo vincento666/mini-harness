@@ -7,17 +7,24 @@ preset 的校验与编译只发生在装配期：名字、引用、`allowed_pres
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import hashlib
+import json
+import math
+import sys
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from mini_harness.config.load import ConfigCode, ConfigFailure
+from mini_harness.components import config_hash
+from mini_harness.config.load import ConfigCode, ConfigFailure, load_config
 from mini_harness.goals import (
     DEFAULT_BLOCKED_AFTER,
     DEFAULT_MAX_ROUNDS,
     DEFAULT_STALL_ROUNDS,
     GoalPolicy,
 )
+from mini_harness.loop.settings import TeamBudget
 from mini_harness.skills import Skill
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.assistant import assistant_tool_definitions
@@ -27,14 +34,26 @@ from mini_harness.tools.goal import goal_tool_definitions
 from mini_harness.tools.memory import memory_tool_definitions
 from mini_harness.tools.recall import recall_tool_definitions
 from mini_harness.tools.skill import skill_tool_definitions
-from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
+from mini_harness.tools.subagent import (
+    DefaultSubagentPolicy,
+    TeamPresetEntry,
+    TeamPresetSource,
+    TeamPresetTable,
+    subagent_tool_definitions,
+)
 
 _SUBAGENT_KEYS = frozenset({"preset", "allowed_presets", "presets"})
-_PRESET_KEYS = frozenset({"tools", "persona", "skills"})
+# `model` 只属于成员表 `[team.presets.*]`（D4）：**preset 表即白名单**——写进来的模型名
+# 就是被授权的集合，不另立 `[team] allowed_models`；`[subagent.presets.*].model` 是迁移提示。
+_PRESET_KEYS = frozenset({"tools", "persona", "skills", "model"})
 # preset 的 skills 是一张挂 provider 的表；现在只有 filesystem 一种（ADR-0040）。
 _PRESET_SKILL_KEYS = frozenset({"kind", "dirs"})
 SKILL_KINDS = frozenset({"filesystem"})
 _MEMORY_KEYS = frozenset({"recall"})
+# `[team.budget]` 的三个上限：0 一律表示该维度关闭（C-08）。
+_TEAM_BUDGET_KEYS: tuple[str, ...] = ("max_tokens", "max_wall_seconds", "max_steps")
+# `[team]` 允许的键：未知键闸门在 `build_team_budget` 里（历史位置，C-08），新键必须登记。
+_TEAM_KEYS = frozenset({"enabled", "budget", "idle_timeout_seconds", "presets"})
 
 
 @dataclass(frozen=True)
@@ -78,12 +97,108 @@ def _catalog(
     ]
 
 
+def _preset_entries(
+    raw_presets: Mapping[str, Any],
+    known_tools: frozenset[str],
+    *,
+    section: str,
+    bracketed_keys: bool = False,
+    models_allowed: bool = False,
+) -> (
+    tuple[
+        dict[str, tuple[str, ...]],
+        dict[str, str],
+        dict[str, tuple[str, ...]],
+        dict[str, str],
+    ]
+    | ConfigFailure
+):
+    """一张 preset 表 → 工具名 / persona / 技能目录 / 模型；两处 preset 表共用同一套校验。
+
+    `section` 只影响错误里的键路径（`[subagent.presets]` 或 `[team.presets]`）：两处
+    不允许出现第二套规则，否则同一个坏表在两个入口会给出不同的判据。`models_allowed`
+    是唯一的表间差异：模型位只在成员表上成立，写在 `[subagent.presets]` 是迁移提示。
+    `bracketed_keys` 只还原旧键的 C-10 键路径写法（`[subagent.presets.worker]`，整条路径
+    带方括号）：文案是冻结的既有行为，不是第二套校验规则；新表用 `[team.presets].worker`。
+    """
+    tool_names: dict[str, tuple[str, ...]] = {}
+    personas: dict[str, str] = {}
+    skill_dirs: dict[str, tuple[str, ...]] = {}
+    models: dict[str, str] = {}
+    for preset_id, spec in raw_presets.items():
+        if not isinstance(preset_id, str) or not preset_id:
+            return _invalid(f"{section} 的 id 必须是非空字符串")
+        key = f"[{section.strip('[]')}.{preset_id}]" if bracketed_keys else f"{section}.{preset_id}"
+        if not isinstance(spec, dict):
+            return _invalid(f"{key} 必须是一张表")
+        extra = sorted(set(spec) - _PRESET_KEYS)
+        if extra:
+            return _invalid(
+                f"{key} 里有未知的键：{_names_joined(extra)}",
+                "CONFIG_UNKNOWN_KEY",
+            )
+        tools = spec.get("tools")
+        if not isinstance(tools, list) or not all(isinstance(item, str) for item in tools):
+            return _invalid(f"{key}.tools 必须是字符串数组")
+        unknown_tools = sorted({name for name in tools if name not in known_tools})
+        if unknown_tools:
+            # Team 表的失败码一律是 `CONFIG_*`（重载的 rejected 行按配置码分类，UAT ISSUE-3），
+            # detail 带完整键路径，与未知键那一类同形；`[subagent].presets` 维持 C-10 的码与
+            # 措辞不变（冻结的既有行为），键路径写法见 `bracketed_keys`。
+            if section.startswith("[team.presets"):
+                return _invalid(
+                    f"{key}.tools 里有未注册的工具名：{_names_joined(unknown_tools)}",
+                    "CONFIG_INVALID_VALUE",
+                )
+            return _invalid(
+                f"preset {preset_id} 里有未注册的工具名：{_names_joined(unknown_tools)}",
+                "UNKNOWN_TOOL_NAME",
+            )
+        skills_spec = spec.get("skills")
+        if skills_spec is not None and not isinstance(skills_spec, dict):
+            return _invalid(f"{key}.skills 必须是一张表")
+        if isinstance(skills_spec, dict):
+            extra_skill_keys = sorted(set(skills_spec) - _PRESET_SKILL_KEYS)
+            if extra_skill_keys:
+                return _invalid(
+                    f"{key}.skills 里有未知的键：{_names_joined(extra_skill_keys)}",
+                    "CONFIG_UNKNOWN_KEY",
+                )
+            kind = skills_spec.get("kind")
+            if kind not in SKILL_KINDS:
+                return _invalid(f"{key}.skills.kind 只接受 {_names_joined(sorted(SKILL_KINDS))}")
+            dirs = skills_spec.get("dirs")
+            if not isinstance(dirs, list) or not all(isinstance(item, str) for item in dirs):
+                return _invalid(f"{key}.skills.dirs 必须是字符串数组")
+            skill_dirs[preset_id] = tuple(dirs)
+        persona = spec.get("persona")
+        if persona is not None and not isinstance(persona, str):
+            return _invalid(f"{key}.persona 必须是字符串")
+        if isinstance(persona, str) and persona:
+            personas[preset_id] = persona
+        model = spec.get("model")
+        if model is not None:
+            if not models_allowed:
+                # 旧键不静默丢弃：模型位从 `[subagent.presets]` 迁到成员表（O1）。
+                return _invalid(
+                    f"{key} 不接受 model：成员模型写在 "
+                    f"[team.presets.{preset_id}].model，[subagent.presets] 只服务普通 subagent"
+                )
+            if not isinstance(model, str) or not model.strip():
+                # 空串 / 纯空白与 `persona` 不同：模型名没有「留空即不配」的语义。
+                return _invalid(f"{key}.model 必须是非空字符串")
+            models[preset_id] = model
+        tool_names[preset_id] = tuple(tools)
+    return tool_names, personas, skill_dirs, models
+
+
 def _presets(
     value: Mapping[str, Any],
     known_tools: frozenset[str],
     skills: Sequence[Skill],
     *,
     recall_enabled: bool,
+    team_presets: TeamPresetSource | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
     """`[subagent]` 节 → 已编译的 preset 表；任何形状/引用错误都是配置失败。"""
     unknown = sorted(set(value) - _SUBAGENT_KEYS)
@@ -107,56 +222,12 @@ def _presets(
     raw_presets = value.get("presets", {})
     if not isinstance(raw_presets, dict):
         return _invalid("[subagent] presets 必须是一张表")
-    tool_names: dict[str, tuple[str, ...]] = {}
-    personas: dict[str, str] = {}
-    skill_dirs: dict[str, tuple[str, ...]] = {}
-    for preset_id, spec in raw_presets.items():
-        if not isinstance(preset_id, str) or not preset_id:
-            return _invalid("[subagent.presets] 的 id 必须是非空字符串")
-        if not isinstance(spec, dict):
-            return _invalid(f"[subagent.presets.{preset_id}] 必须是一张表")
-        extra = sorted(set(spec) - _PRESET_KEYS)
-        if extra:
-            return _invalid(
-                f"[subagent.presets.{preset_id}] 里有未知的键：{_names_joined(extra)}",
-                "CONFIG_UNKNOWN_KEY",
-            )
-        tools = spec.get("tools")
-        if not isinstance(tools, list) or not all(isinstance(item, str) for item in tools):
-            return _invalid(f"[subagent.presets.{preset_id}].tools 必须是字符串数组")
-        unknown_tools = sorted({name for name in tools if name not in known_tools})
-        if unknown_tools:
-            return _invalid(
-                f"preset {preset_id} 里有未注册的工具名：{_names_joined(unknown_tools)}",
-                "UNKNOWN_TOOL_NAME",
-            )
-        skills_spec = spec.get("skills")
-        if skills_spec is not None and not isinstance(skills_spec, dict):
-            return _invalid(f"[subagent.presets.{preset_id}].skills 必须是一张表")
-        if isinstance(skills_spec, dict):
-            extra_skill_keys = sorted(set(skills_spec) - _PRESET_SKILL_KEYS)
-            if extra_skill_keys:
-                return _invalid(
-                    f"[subagent.presets.{preset_id}].skills 里有未知的键："
-                    f"{_names_joined(extra_skill_keys)}",
-                    "CONFIG_UNKNOWN_KEY",
-                )
-            kind = skills_spec.get("kind")
-            if kind not in SKILL_KINDS:
-                return _invalid(
-                    f"[subagent.presets.{preset_id}].skills.kind 只接受 "
-                    f"{_names_joined(sorted(SKILL_KINDS))}"
-                )
-            dirs = skills_spec.get("dirs")
-            if not isinstance(dirs, list) or not all(isinstance(item, str) for item in dirs):
-                return _invalid(f"[subagent.presets.{preset_id}].skills.dirs 必须是字符串数组")
-            skill_dirs[preset_id] = tuple(dirs)
-        persona = spec.get("persona")
-        if persona is not None and not isinstance(persona, str):
-            return _invalid(f"[subagent.presets.{preset_id}].persona 必须是字符串")
-        if isinstance(persona, str) and persona:
-            personas[preset_id] = persona
-        tool_names[preset_id] = tuple(tools)
+    parsed = _preset_entries(
+        raw_presets, known_tools, section="[subagent.presets]", bracketed_keys=True
+    )
+    if isinstance(parsed, ConfigFailure):
+        return parsed
+    tool_names, personas, skill_dirs, _ = parsed
 
     if default is not None and default not in tool_names:
         return _invalid(f"[subagent] preset {default} 不在 presets 里")
@@ -176,6 +247,7 @@ def _presets(
         registries=registries,
         personas=personas,
         skill_dirs=skill_dirs,
+        team_presets=team_presets,
     )
     # preset registry 是给子会话编译的：子会话没有壳，宿主能力一律按空集裁。
     catalog = _catalog(
@@ -198,16 +270,217 @@ def build_subagent_policy(
     skills: Sequence[Skill] = (),
     *,
     recall_enabled: bool = False,
+    team_presets: TeamPresetSource | None = None,
 ) -> DefaultSubagentPolicy | ConfigFailure:
-    """`[subagent]` 节 → 子代理策略；未配置时是「继承父组合」的默认策略。"""
+    """`[subagent]` 节 → 子代理策略；未配置时是「继承父组合」的默认策略。
+
+    `team_presets` 是成员派生消费的 `[team.presets.*]`（O1）：挂到同一份策略上，
+    普通 `subagent` 不读它。
+    """
     if raw is None:
-        return DefaultSubagentPolicy()
+        return DefaultSubagentPolicy(team_presets=team_presets)
     return _presets(
         raw,
         _known_tools(skills, recall_enabled=recall_enabled),
         skills,
         recall_enabled=recall_enabled,
+        team_presets=team_presets,
     )
+
+
+def build_team_presets(
+    raw: Mapping[str, Any] | None,
+    skills: Sequence[Skill] = (),
+    *,
+    recall_enabled: bool = False,
+    provider: str | None = None,
+) -> TeamPresetTable | ConfigFailure | None:
+    """`[team]` 节里的 `presets` → 已编译的 Team 预设表；没有这张表时返回 `None`。
+
+    校验与 `[subagent].presets` 共用 `_preset_entries`（同一个校验器）；`model` 只在这张
+    成员表上成立。表的内容哈希 `revision` 是这张表的规范身份，也覆盖每条 preset 的模型：
+    只改模型也要换 hash，新派生用新模型、已派生成员不变。
+
+    `provider` 是父会话的端点事实：`mock` 没有端点，模型名在那里没有可替换的对象，
+    因此写了 `model` 是配置失败（不是静默忽略）。为 `None` 表示调用方没有这份事实，不判。
+    """
+    if raw is None:
+        return None
+    raw_presets = raw.get("presets")
+    if raw_presets is None:
+        return None
+    if not isinstance(raw_presets, dict):
+        return _invalid("[team] presets 必须是一张表")
+    parsed = _preset_entries(
+        raw_presets,
+        _known_tools(skills, recall_enabled=recall_enabled),
+        section="[team.presets]",
+        models_allowed=True,
+    )
+    if isinstance(parsed, ConfigFailure):
+        return parsed
+    tool_names, personas, skill_dirs, models = parsed
+    if models and provider == "mock":
+        # mock 的端点恒为 `None`（`session/assembly.build_provider`），模型名无处生效。
+        return _invalid(
+            f"[team.presets] 不能在 provider=mock 下绑定模型："
+            f"{_names_joined(sorted(models))} 的 model 没有可生效的端点"
+        )
+    # 成员的工具面也从内置目录编译：子会话没有壳，宿主能力一律按空集裁。
+    catalog = _catalog(skills, recall_enabled=recall_enabled, capabilities=frozenset())
+    entries = {
+        preset_id: TeamPresetEntry(
+            tools=names,
+            persona=personas.get(preset_id),
+            skill_dirs=skill_dirs.get(preset_id, ()),
+            model=models.get(preset_id),
+            registry=ToolRegistry([tool for tool in catalog if tool.name in names]),
+        )
+        for preset_id, names in tool_names.items()
+    }
+    return TeamPresetTable(
+        # revision 覆盖整张表的部署事实：只改一条 preset 也必须换 hash（子会话的审计锚点）。
+        revision=config_hash({preset_id: entry.facts() for preset_id, entry in entries.items()}),
+        entries=entries,
+    )
+
+
+def _stderr_event(event: dict[str, Any]) -> None:
+    """进程级结构化日志：一行 JSON 到 stderr；不写 session 日志、不新增 durable 事件。"""
+    print(json.dumps(event, ensure_ascii=False), file=sys.stderr)
+
+
+class TeamPresetCatalog:
+    """一个 Lead 会话一份的 Team 预设表：成员派生门上的懒检查（design §4）。
+
+    `snapshot()` 是同步的（无 `await`），所以单事件循环里两个派生不会在它内部交错：
+    先到的完成整表交换，后到的直接读新表。交换点只有 `_table` 这一处赋值，旧表事后
+    不被修改；授权集合 `allowed`（装配期可选 id）不随重载变化。版本判据是**字节哈希**，
+    不看 stat（UAT I3：mtime 精度不足以区分同尺寸快改）。
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        allowed: tuple[str, ...],
+        table: TeamPresetTable,
+        skills: Sequence[Skill] = (),
+        recall_enabled: bool = False,
+        provider: str | None = None,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        self._path = path
+        self._allowed = allowed
+        self._table = table
+        self._skills = skills
+        self._recall_enabled = recall_enabled
+        # 重载候选与装配期用同一份 provider 事实：mock 下写 `model` 在两边都失败。
+        self._provider = provider
+        self._on_event = _stderr_event if on_event is None else on_event
+        self._digest: str | None = None
+        # 已记过的事件键（内容哈希或 missing/unreadable）：同一版本只记一行。
+        self._reported: set[str] = set()
+
+    @property
+    def allowed(self) -> tuple[str, ...]:
+        return self._allowed
+
+    @property
+    def revision(self) -> str:
+        return self._table.revision
+
+    def facts(self) -> dict[str, Any]:
+        return self._table.facts()
+
+    def snapshot(self) -> TeamPresetTable:
+        """当前表；字节内容版本变了才重新校验，失败保持旧表并只记一行。
+
+        版本判据只看字节哈希，**不看 stat**：同尺寸、间隔极短（mtime 精度不足）的原地
+        改写会得到相同的 `(mtime_ns, size, ino)`，用 stat 做短路会漏掉换表（UAT I3）。
+        文件都很小，「每次派生读一次字节」比漏检便宜。
+        """
+        try:
+            raw = self._path.read_bytes()
+        except FileNotFoundError:
+            return self._reject(
+                "missing",
+                ConfigFailure("CONFIG_NOT_FOUND", f"读不到配置文件：{self._path}"),
+            )
+        except OSError as error:
+            return self._reject(
+                "unreadable",
+                ConfigFailure("CONFIG_NOT_FOUND", f"读不到配置文件：{self._path}（{error}）"),
+            )
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest == self._digest:
+            # 同一份字节：不重新校验、不重复记（touch 不改内容就是零行）。
+            return self._table
+        self._digest = digest
+        candidate = self._candidate()
+        if isinstance(candidate, ConfigFailure):
+            return self._reject(digest, candidate)
+        if candidate.revision == self._table.revision:
+            # 字节变了但整表逐点相同（如只调换条目顺序）：不交换、不记，报告没有变化。
+            return self._table
+        previous = self._table
+        self._table = candidate
+        self._emit(
+            {
+                "event": "team.presets.reload",
+                "outcome": "applied",
+                "old_revision": previous.revision,
+                "new_revision": candidate.revision,
+                "presets": len(candidate.entries),
+                "candidate_hash": digest,
+            }
+        )
+        return candidate
+
+    def _candidate(self) -> TeamPresetTable | ConfigFailure:
+        """整表候选：TOML + `[team]` 段 + 整张 preset 表，全部通过才返回。"""
+        values = load_config(self._path)
+        if isinstance(values, ConfigFailure):
+            return values
+        team = values.get("team")
+        if team is not None and not isinstance(team, Mapping):
+            return _invalid("[team] 必须是一张表")
+        # 与装配期同一把尺：未知键、坏 budget、坏 preset 都在这里被判掉。
+        budget = build_team_budget(team)
+        if isinstance(budget, ConfigFailure):
+            return budget
+        table = build_team_presets(
+            team,
+            self._skills,
+            recall_enabled=self._recall_enabled,
+            provider=self._provider,
+        )
+        if isinstance(table, ConfigFailure):
+            return table
+        if table is None:
+            return _invalid("[team] presets 表在重载候选里消失了：保持旧表")
+        missing = [preset_id for preset_id in self._allowed if preset_id not in table.entries]
+        if missing:
+            return _invalid(f"重载候选删掉了装配期已授权的 preset：{_names_joined(missing)}")
+        return table
+
+    def _reject(self, key: str, failure: ConfigFailure) -> TeamPresetTable:
+        if key not in self._reported:
+            self._reported.add(key)
+            self._emit(
+                {
+                    "event": "team.presets.reload",
+                    "outcome": "rejected",
+                    "code": failure.code,
+                    "detail": failure.detail,
+                    "active_revision": self._table.revision,
+                    "candidate_hash": key,
+                }
+            )
+        return self._table
+
+    def _emit(self, event: dict[str, Any]) -> None:
+        self._on_event(event)
 
 
 def build_memory_options(raw: Mapping[str, Any] | None) -> MemoryOptions | ConfigFailure:
@@ -221,6 +494,65 @@ def build_memory_options(raw: Mapping[str, Any] | None) -> MemoryOptions | Confi
     if not isinstance(recall, bool):
         return _invalid("[memory] recall 必须是布尔值")
     return MemoryOptions(recall=recall)
+
+
+def build_team_enabled(raw: Mapping[str, Any] | None) -> bool | ConfigFailure:
+    """`[team] enabled`：本会话是不是团队 Lead（C-07 的 Team preset 开关）。
+
+    缺省 `false`：不写这一节就没有 Team 通道，也没有 `send_message` / `list_agents` /
+    `wait_agent` / `interrupt_agent` 四个工具（D2：Team 面是 opt-in，不是所有宿主会话的
+    默认能力）。只认布尔——`1` 是类型不对，不是 `true`。
+    """
+    if raw is None:
+        return False
+    value = raw.get("enabled", False)
+    if not isinstance(value, bool):
+        return _invalid("[team] enabled 必须是 true 或 false")
+    return value
+
+
+def build_team_budget(raw: Mapping[str, Any] | None) -> TeamBudget | ConfigFailure:
+    """`[team.budget]` 节 → `TeamBudget`；未知键与非负整数以外的值都是配置失败。
+
+    三个上限缺省都是 `0`（该维度关闭）。负数与 `bool` 在这里拒掉——`bool` 是 `int`
+    的子类，`max_tokens = true` 是类型不对，不是「1 个 token」。成员数上限不在这张表里：
+    它是 C-06 的 `MAX_MEMBERS`，部署改不了（ADR-0036 的默认 8）。
+    """
+    if raw is None:
+        return TeamBudget()
+    unknown = sorted(set(raw) - _TEAM_KEYS)
+    if unknown:
+        return _invalid(f"[team] 里有未知的键：{_names_joined(unknown)}", "CONFIG_UNKNOWN_KEY")
+    section = raw.get("budget", {})
+    if not isinstance(section, Mapping):
+        return _invalid("[team.budget] 必须是一张表")
+    unknown = sorted(set(section) - set(_TEAM_BUDGET_KEYS))
+    if unknown:
+        return _invalid(
+            f"[team.budget] 里有未知的键：{_names_joined(unknown)}", "CONFIG_UNKNOWN_KEY"
+        )
+    values: dict[str, int] = {}
+    for name in _TEAM_BUDGET_KEYS:
+        value = section.get(name, 0)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return _invalid(f"[team.budget] {name} 必须是 0 或正整数（0 表示关闭）")
+        values[name] = value
+    return TeamBudget(**values)
+
+
+def build_team_idle_timeout(raw: Mapping[str, Any] | None) -> float | ConfigFailure:
+    """`[team] idle_timeout_seconds` → 成员在轮边界等消息的存活上限（秒）。
+
+    缺省 `0.0` = 关闭（等待退化成「直到消息、取消或预算熔断」，判据 I2 钉住逐点等价）。
+    数字口径照 `[team.budget]`：`bool` 是 `int` 的子类，`true` 是类型不对，不是 1 秒。
+    """
+    if raw is None:
+        return 0.0
+    value = raw.get("idle_timeout_seconds", 0.0)
+    numeric = not isinstance(value, bool) and isinstance(value, int | float)
+    if not numeric or not math.isfinite(value) or value < 0:
+        return _invalid("[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）")
+    return float(value)
 
 
 def build_goal_policy(raw: Mapping[str, Any] | None) -> GoalPolicy | ConfigFailure:
