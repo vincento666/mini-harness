@@ -17,14 +17,14 @@ jobs:
       fail-fast: false
       matrix:
         leg:
-          - name: baseline
-            sha: 3da2602fdc590c47cb65e98384e5244563b1fbaa
-          - name: pr187
-            sha: 43b99963481a6e755cb2f759956eda57c1febb87
+          - name: fix
+            sha: aa4db3eba6e72c814519a7d49f651818b98802fb
+          - name: mutant
+            sha: dd368f86e4801e8a747267cff13cc525d5846408
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      ROUNDS: "50"
+      ROUNDS: "25"
     steps:
       - uses: actions/checkout@v4
         with:
