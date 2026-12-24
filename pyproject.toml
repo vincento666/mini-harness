@@ -84,6 +84,11 @@ parallel = true
 # 补约 24 条可达分支判据后回 95。
 fail_under = 94
 precision = 2
+# 2026-12-25（N2）：`coverage report` 把每个文件的**未覆盖行号**打进 CI 日志。三端共用同一个
+# 地板，而各端的平台不可达行不同，只看 `Miss` 计数无法审计「哪一行为什么算/不算」；打开它之后，
+# 每端的日志都逐行列缺号，排除掉的 `# pragma: no cover - <理由>` 行从缺号里消失这件事实也能被
+# 复核（口径与代价见 ADR-0078）。
+show_missing = true
 
 # 2026-12-01 人裁：Windows 专属分支在 POSIX 门禁机上结构性不可达（`process_containment` 的
 # taskkill / ctypes job object、`bash_tools` / `command_runner` / `fences` 的 win32 分支）。
