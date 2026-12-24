@@ -1,31 +1,30 @@
-# 一次性取证工作流（N1「Windows Ctrl-C 收尾退出码」）。不属于门禁：只在
-# `probe/**` 分支上按需手动触发，用来在 windows runner 上把目标用例连跑 N 轮，
-# 量「哪个 ref 会红、红在什么退出码上」。
+# 一次性取证工作流（N1「Windows Ctrl-C 收尾退出码」）。不属于门禁：只随 `probe/**`
+# 分支上的 push 触发，用来在 windows runner 上把目标用例连跑 N 轮，量「哪个 ref 会红、
+# 红在什么退出码上」。
 #
-# 每腿自己 checkout 被测 sha 的整棵树（工作流文件取被触发分支上的这份），所以
-# 同一个 run 里能同时跑基线、PR、修复与变异四个 ref，互不干扰。
+# 每腿自己 checkout 被测 sha 的整棵树，所以同一个 run 里能同时跑多个 ref，互不干扰。
+# 腿的清单按阶段改这里的矩阵：取证用的分支，不进 main。
 name: probe-ctrl-c
 
 on:
+  push:
+    branches: ["probe/**"]
   workflow_dispatch:
-    inputs:
-      legs:
-        description: '矩阵（JSON 数组，元素含 name 与 sha）'
-        required: true
-        default: '[{"name":"pr187","sha":"43b99963481a6e755cb2f759956eda57c1febb87"}]'
-      rounds:
-        description: '每腿轮数'
-        required: true
-        default: '50'
 
 jobs:
   probe:
     strategy:
       fail-fast: false
       matrix:
-        leg: ${{ fromJSON(inputs.legs) }}
+        leg:
+          - name: baseline
+            sha: 3da2602fdc590c47cb65e98384e5244563b1fbaa
+          - name: pr187
+            sha: 43b99963481a6e755cb2f759956eda57c1febb87
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      ROUNDS: "50"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,8 +46,7 @@ jobs:
         run: |
           set +e
           fails=0
-          codes=""
-          for i in $(seq 1 ${{ inputs.rounds }}); do
+          for i in $(seq 1 "$ROUNDS"); do
             out=$(uv run python -m pytest \
               "tests/test_cli_chat.py::test_ctrl_c_at_the_prompt_ends_the_session_without_traceback" \
               -q -p no:cacheprovider --no-header 2>&1)
@@ -59,5 +57,4 @@ jobs:
               fails=$((fails + 1))
             fi
           done
-          echo "::notice title=probe ${{ matrix.leg.name }}::${{ matrix.leg.name }} @ ${{ matrix.leg.sha }} fails=$fails / ${{ inputs.rounds }}"
-          echo "RESULT ${{ matrix.leg.name }} @ ${{ matrix.leg.sha }} fails=$fails / ${{ inputs.rounds }}"
+          echo "RESULT ${{ matrix.leg.name }} @ ${{ matrix.leg.sha }} fails=$fails / $ROUNDS"
