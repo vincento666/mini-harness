@@ -1,0 +1,2 @@
+工作区 /tmp/uat-lease/cli-ws3
+c8af1b3f83e746f7b498790f780188ea
