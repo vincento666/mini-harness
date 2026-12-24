@@ -1,0 +1,124 @@
+{
+ "file": "231b4404d840417fae2914bf064d7300.jsonl",
+ "start": {
+  "session_id": "231b4404d840417fae2914bf064d7300",
+  "model": "deepseek-chat",
+  "parent": "23398c48b4754182aa04fca764ccf529",
+  "preset": "explorer",
+  "tools": [
+   "read"
+  ]
+ },
+ "models": [
+  "deepseek-chat"
+ ],
+ "model_calls": 1,
+ "tokens_total": 4213,
+ "tokens_per_step": [
+  4213
+ ],
+ "turns": [
+  {
+   "stop_reason": "ABORTED",
+   "steps": 1
+  }
+ ],
+ "tool_results": [
+  {
+   "name": null,
+   "outcome": "ABORTED_BEFORE_DISPATCH",
+   "content": "取消在派发之前置位，这个调用没有开始：read",
+   "meta": null
+  }
+ ],
+ "from_agent_messages": [
+  ""
+ ],
+ "event_types": [
+  "context/assembled",
+  "error/abort",
+  "model/request",
+  "model/response",
+  "session/end",
+  "session/start",
+  "step/end",
+  "step/start",
+  "tool/call",
+  "tool/result",
+  "turn/end",
+  "turn/start",
+  "user/message"
+ ]
+}
+-----
+{
+ "file": "23398c48b4754182aa04fca764ccf529.jsonl",
+ "start": {
+  "session_id": "23398c48b4754182aa04fca764ccf529",
+  "model": "deepseek-reasoner",
+  "parent": null,
+  "preset": null,
+  "tools": [
+   "read",
+   "write",
+   "edit",
+   "glob",
+   "grep",
+   "bash",
+   "subagent",
+   "skill",
+   "exit_plan_mode",
+   "present",
+   "ask_user",
+   "todo",
+   "get_todos",
+   "get_goal",
+   "create_goal",
+   "update_goal",
+   "memory",
+   "memory_write_topic"
+  ]
+ },
+ "models": [
+  "deepseek-reasoner"
+ ],
+ "model_calls": 1,
+ "tokens_total": 8870,
+ "tokens_per_step": [
+  8870
+ ],
+ "turns": [
+  {
+   "stop_reason": "TEAM_BUDGET_EXCEEDED",
+   "steps": 1
+  }
+ ],
+ "tool_results": [
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "成员已创建：231b4404d840417fae2914bf064d7300",
+   "meta": null
+  }
+ ],
+ "from_agent_messages": [
+  "",
+  ""
+ ],
+ "event_types": [
+  "assistant/chunk",
+  "context/assembled",
+  "model/request",
+  "model/response",
+  "session/end",
+  "session/start",
+  "step/end",
+  "step/start",
+  "tool/call",
+  "tool/result",
+  "turn/end",
+  "turn/start",
+  "user/message"
+ ]
+}
+-----

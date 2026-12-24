@@ -1,0 +1,9 @@
+[team]
+enabled = true
+
+[team.presets.explorer]
+tools = ["read", "glob", "grep"]
+
+[subagent.presets.explorer]
+tools = ["read", "glob", "grep"]
+model = "deepseek-chat"

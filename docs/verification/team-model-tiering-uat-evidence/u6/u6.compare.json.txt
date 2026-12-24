@@ -1,0 +1,342 @@
+{
+ "tag": "base",
+ "root": {
+  "file": "96c5fb3c461b477ba16c00690089b8f0.jsonl",
+  "model": "deepseek-reasoner",
+  "preset": null,
+  "tools_count": 18,
+  "tools": [
+   "read",
+   "write",
+   "edit",
+   "glob",
+   "grep",
+   "bash",
+   "subagent",
+   "skill",
+   "exit_plan_mode",
+   "present",
+   "ask_user",
+   "todo",
+   "get_todos",
+   "get_goal",
+   "create_goal",
+   "update_goal",
+   "memory",
+   "memory_write_topic"
+  ],
+  "turn_stop_reasons": [
+   "MODEL_COMPLETED"
+  ],
+  "event_types": [
+   "assistant/chunk",
+   "context/assembled",
+   "model/request",
+   "model/response",
+   "session/start",
+   "step/end",
+   "step/start",
+   "tool/call",
+   "tool/result",
+   "turn/end",
+   "turn/start",
+   "user/message"
+  ]
+ },
+ "subagent_result": {
+  "outcome": "OK",
+  "first_line": "子会话 973c0afe86d4407a9765a30d4505b68e 结束（MODEL_COMPLETED）",
+  "meta_keys": [
+   "subagent"
+  ],
+  "receipt_keys": [
+   "child_session_id",
+   "duration_ms",
+   "failure_code",
+   "receipt",
+   "status",
+   "steps",
+   "stop_reason",
+   "turns"
+  ],
+  "receipt_version": 1,
+  "receipt_status": "ok",
+  "receipt_stop_reason": "MODEL_COMPLETED",
+  "receipt_turns": 1,
+  "receipt_steps": 2,
+  "receipt_failure_code": null,
+  "content_lines": 9
+ },
+ "child": {
+  "file": "973c0afe86d4407a9765a30d4505b68e.jsonl",
+  "model": "deepseek-reasoner",
+  "preset": null,
+  "tools_count": 16,
+  "tools": [
+   "read",
+   "write",
+   "edit",
+   "glob",
+   "grep",
+   "bash",
+   "subagent",
+   "skill",
+   "exit_plan_mode",
+   "todo",
+   "get_todos",
+   "get_goal",
+   "create_goal",
+   "update_goal",
+   "memory",
+   "memory_write_topic"
+  ],
+  "turn_stop_reasons": [
+   "MODEL_COMPLETED"
+  ],
+  "event_types": [
+   "context/assembled",
+   "model/request",
+   "model/response",
+   "session/end",
+   "session/start",
+   "step/end",
+   "step/start",
+   "tool/call",
+   "tool/result",
+   "turn/end",
+   "turn/start",
+   "user/message"
+  ]
+ }
+}
+=====
+{
+ "tag": "off",
+ "root": {
+  "file": "c651f6376a4f4a9a8b82a688c423a849.jsonl",
+  "model": "deepseek-reasoner",
+  "preset": null,
+  "tools_count": 18,
+  "tools": [
+   "read",
+   "write",
+   "edit",
+   "glob",
+   "grep",
+   "bash",
+   "subagent",
+   "skill",
+   "exit_plan_mode",
+   "present",
+   "ask_user",
+   "todo",
+   "get_todos",
+   "get_goal",
+   "create_goal",
+   "update_goal",
+   "memory",
+   "memory_write_topic"
+  ],
+  "turn_stop_reasons": [
+   "MODEL_COMPLETED"
+  ],
+  "event_types": [
+   "assistant/chunk",
+   "context/assembled",
+   "model/request",
+   "model/response",
+   "session/start",
+   "step/end",
+   "step/start",
+   "tool/call",
+   "tool/result",
+   "turn/end",
+   "turn/start",
+   "user/message"
+  ]
+ },
+ "subagent_result": {
+  "outcome": "OK",
+  "first_line": "子会话 4695606d078f41ac96ae2e8abdcc0045 结束（MODEL_COMPLETED）",
+  "meta_keys": [
+   "subagent"
+  ],
+  "receipt_keys": [
+   "child_session_id",
+   "duration_ms",
+   "failure_code",
+   "receipt",
+   "status",
+   "steps",
+   "stop_reason",
+   "turns"
+  ],
+  "receipt_version": 1,
+  "receipt_status": "ok",
+  "receipt_stop_reason": "MODEL_COMPLETED",
+  "receipt_turns": 1,
+  "receipt_steps": 2,
+  "receipt_failure_code": null,
+  "content_lines": 9
+ },
+ "child": {
+  "file": "4695606d078f41ac96ae2e8abdcc0045.jsonl",
+  "model": "deepseek-reasoner",
+  "preset": null,
+  "tools_count": 16,
+  "tools": [
+   "read",
+   "write",
+   "edit",
+   "glob",
+   "grep",
+   "bash",
+   "subagent",
+   "skill",
+   "exit_plan_mode",
+   "todo",
+   "get_todos",
+   "get_goal",
+   "create_goal",
+   "update_goal",
+   "memory",
+   "memory_write_topic"
+  ],
+  "turn_stop_reasons": [
+   "MODEL_COMPLETED"
+  ],
+  "event_types": [
+   "context/assembled",
+   "model/request",
+   "model/response",
+   "session/end",
+   "session/start",
+   "step/end",
+   "step/start",
+   "tool/call",
+   "tool/result",
+   "turn/end",
+   "turn/start",
+   "user/message"
+  ]
+ }
+}
+=====
+{
+ "tag": "on",
+ "root": {
+  "file": "bf4d6cd33219417ab0a07cec5275868d.jsonl",
+  "model": "deepseek-reasoner",
+  "preset": null,
+  "tools_count": 18,
+  "tools": [
+   "read",
+   "write",
+   "edit",
+   "glob",
+   "grep",
+   "bash",
+   "subagent",
+   "skill",
+   "exit_plan_mode",
+   "present",
+   "ask_user",
+   "todo",
+   "get_todos",
+   "get_goal",
+   "create_goal",
+   "update_goal",
+   "memory",
+   "memory_write_topic"
+  ],
+  "turn_stop_reasons": [
+   "MODEL_COMPLETED"
+  ],
+  "event_types": [
+   "assistant/chunk",
+   "context/assembled",
+   "model/request",
+   "model/response",
+   "session/start",
+   "step/end",
+   "step/start",
+   "tool/call",
+   "tool/result",
+   "turn/end",
+   "turn/start",
+   "user/message"
+  ]
+ },
+ "subagent_result": {
+  "outcome": "OK",
+  "first_line": "子会话 b394c2ff471a43e6b3a71de85d21ee7b 结束（MODEL_COMPLETED）",
+  "meta_keys": [
+   "subagent"
+  ],
+  "receipt_keys": [
+   "child_session_id",
+   "duration_ms",
+   "failure_code",
+   "receipt",
+   "status",
+   "steps",
+   "stop_reason",
+   "turns"
+  ],
+  "receipt_version": 1,
+  "receipt_status": "ok",
+  "receipt_stop_reason": "MODEL_COMPLETED",
+  "receipt_turns": 1,
+  "receipt_steps": 2,
+  "receipt_failure_code": null,
+  "content_lines": 11
+ },
+ "child": {
+  "file": "b394c2ff471a43e6b3a71de85d21ee7b.jsonl",
+  "model": "deepseek-reasoner",
+  "preset": null,
+  "tools_count": 22,
+  "tools": [
+   "read",
+   "write",
+   "edit",
+   "glob",
+   "grep",
+   "bash",
+   "subagent",
+   "skill",
+   "exit_plan_mode",
+   "todo",
+   "get_todos",
+   "get_goal",
+   "create_goal",
+   "update_goal",
+   "memory",
+   "memory_write_topic",
+   "send_message",
+   "list_agents",
+   "wait_agent",
+   "interrupt_agent",
+   "team_spawn",
+   "team_stop"
+  ],
+  "turn_stop_reasons": [
+   "MODEL_COMPLETED"
+  ],
+  "event_types": [
+   "context/assembled",
+   "model/request",
+   "model/response",
+   "session/end",
+   "session/start",
+   "step/end",
+   "step/start",
+   "tool/call",
+   "tool/result",
+   "turn/end",
+   "turn/start",
+   "user/message"
+  ]
+ }
+}
+=====

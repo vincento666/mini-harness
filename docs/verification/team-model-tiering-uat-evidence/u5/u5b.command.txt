@@ -1,0 +1,4 @@
+uv run --frozen python /tmp/tiering-r2/drive.py <tag> <config> <prompt> --port <port> --max-steps 12
+# prompt: 第一步就调 team_spawn 建成员：name=scout、preset=explorer、task=读 big1.txt 并复述第一行。建好后不要再调任何工具，直接回答。
+# config: u5b.config.toml
+# 宿主: minihns host --http --allow-auto-approval --provider deepseek --model deepseek-reasoner --max-steps 6

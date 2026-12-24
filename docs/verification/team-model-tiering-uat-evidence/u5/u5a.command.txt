@@ -1,0 +1,4 @@
+uv run --frozen python /tmp/tiering-r2/drive.py <tag> <config> <prompt> --port <port> --max-steps 12
+# prompt: 只做三件事，不要用 bash、不要用除 team 工具以外的工具：1) 调 team_spawn，name=scout、preset=explorer、task=在同一步里并行发起 6 个 read 调用，分别读 big1.txt…big6.txt，每个都显式写 limit=200，然后把六段第一行一起复述；2) 调 wait_agent 等 scout 收尾；3) 直接总结 scout 的结局。
+# config: u5a.config.toml
+# 宿主: minihns host --http --allow-auto-approval --provider deepseek --model deepseek-reasoner --max-steps 12

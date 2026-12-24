@@ -1,0 +1,1 @@
+INVALID_ARGUMENT: [subagent.presets.explorer] 不接受 model：成员模型写在 [team.presets.explorer].model，[subagent.presets] 只服务普通 subagent

@@ -1,0 +1,6 @@
+[team]
+enabled = true
+
+[team.presets.explorer]
+tools = ["read", "glob", "grep"]
+model = ""

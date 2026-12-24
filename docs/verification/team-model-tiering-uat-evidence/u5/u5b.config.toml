@@ -1,0 +1,9 @@
+[team]
+enabled = true
+
+[team.budget]
+max_tokens = 50
+
+[team.presets.explorer]
+tools = ["read"]
+model = "deepseek-chat"

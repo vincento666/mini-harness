@@ -1,0 +1,174 @@
+{
+ "file": "0cf078ca50744671834e0d4274788e16.jsonl",
+ "start": {
+  "session_id": "0cf078ca50744671834e0d4274788e16",
+  "model": "deepseek-reasoner",
+  "parent": null,
+  "preset": null,
+  "tools": [
+   "read",
+   "write",
+   "edit",
+   "glob",
+   "grep",
+   "bash",
+   "subagent",
+   "skill",
+   "exit_plan_mode",
+   "present",
+   "ask_user",
+   "todo",
+   "get_todos",
+   "get_goal",
+   "create_goal",
+   "update_goal",
+   "memory",
+   "memory_write_topic"
+  ]
+ },
+ "models": [
+  "deepseek-reasoner"
+ ],
+ "model_calls": 5,
+ "tokens_total": 48282,
+ "tokens_per_step": [
+  9015,
+  9116,
+  9311,
+  9913,
+  10927
+ ],
+ "turns": [
+  {
+   "stop_reason": "MODEL_COMPLETED",
+   "steps": 4
+  },
+  {
+   "stop_reason": "MODEL_COMPLETED",
+   "steps": 1
+  }
+ ],
+ "tool_results": [
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "成员已创建：bf07a2f68c0c4c9d96cc475f567c165d",
+   "meta": null
+  },
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "scout 已经收尾",
+   "meta": null
+  },
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "团队里还没有队友。",
+   "meta": null
+  }
+ ],
+ "from_agent_messages": [
+  "",
+  "",
+  ""
+ ],
+ "event_types": [
+  "assistant/chunk",
+  "context/assembled",
+  "model/request",
+  "model/response",
+  "session/start",
+  "step/end",
+  "step/start",
+  "tool/call",
+  "tool/result",
+  "turn/end",
+  "turn/start",
+  "user/message"
+ ]
+}
+-----
+{
+ "file": "bf07a2f68c0c4c9d96cc475f567c165d.jsonl",
+ "start": {
+  "session_id": "bf07a2f68c0c4c9d96cc475f567c165d",
+  "model": "deepseek-chat",
+  "parent": "0cf078ca50744671834e0d4274788e16",
+  "preset": "explorer",
+  "tools": [
+   "read"
+  ]
+ },
+ "models": [
+  "deepseek-chat"
+ ],
+ "model_calls": 2,
+ "tokens_total": 84172,
+ "tokens_per_step": [
+  4558,
+  79614
+ ],
+ "turns": [
+  {
+   "stop_reason": "TEAM_BUDGET_EXCEEDED",
+   "steps": 2
+  }
+ ],
+ "tool_results": [
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "1: # big1\n2: 这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。\n3:",
+   "meta": null
+  },
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "1: # big2\n2: 这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。\n3:",
+   "meta": null
+  },
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "1: # big3\n2: 这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。\n3:",
+   "meta": null
+  },
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "1: # big4\n2: 这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。\n3:",
+   "meta": null
+  },
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "1: # big5\n2: 这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。\n3:",
+   "meta": null
+  },
+  {
+   "name": null,
+   "outcome": "OK",
+   "content": "1: # big6\n2: 这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。这是用来把成员预算烧穿的填充长句，只为让单次 read 的返回体足够大。\n3:",
+   "meta": null
+  }
+ ],
+ "from_agent_messages": [
+  ""
+ ],
+ "event_types": [
+  "context/assembled",
+  "model/request",
+  "model/response",
+  "session/end",
+  "session/start",
+  "step/end",
+  "step/start",
+  "tool/call",
+  "tool/result",
+  "turn/end",
+  "turn/start",
+  "user/message"
+ ]
+}
+-----
