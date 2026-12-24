@@ -33,7 +33,8 @@ describe("内核 fold ↔ 壳 reducer 差分", () => {
   it("同一段捕获帧的消息序列逐条相等", () => {
     const output = execFileSync(
       "uv",
-      ["run", "--project", "..", "python", "tests/kernel_projection.py", FIXTURE],
+      // 必须 frozen：裸 `uv run` 会重新解析依赖，`aiohttp>=3.14.5` 在 Python 3.13 上无解。
+      ["run", "--frozen", "--project", "..", "python", "tests/kernel_projection.py", FIXTURE],
       { cwd: SHELL_ROOT, encoding: "utf8", timeout: 120_000 },
     );
     const kernel = JSON.parse(output) as DisplayMessage[];

@@ -133,6 +133,26 @@ def test_create_session_rejects_invalid_body_without_creating(
     assert after == before
 
 
+def test_create_session_rejects_session_id_without_creating_log(
+    client: httpx.Client, host: SimpleNamespace
+) -> None:
+    """`session_id` 由宿主生成，不是创建请求的白名单字段：400 且不落日志。"""
+
+    session_dir = host.root / "sessions"
+    before = sorted(session_dir.glob("*.jsonl"))
+    rejected = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={"session_id": "a" * 32},
+    )
+
+    assert rejected.status_code == 400
+    _assert_json_error(rejected, "INVALID_ARGUMENT")
+    assert "session_id" in rejected.json()["error"]["detail"]
+    assert sorted(session_dir.glob("*.jsonl")) == before
+    assert client.get("/health").json()["protocol"] == 1
+
+
 def test_health_shape_is_v1(client: httpx.Client) -> None:
     body = client.get("/health").json()
     assert list(body) == ["protocol", "sessions", "features", "capabilities"]
