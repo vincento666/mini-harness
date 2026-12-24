@@ -39,6 +39,7 @@ describe("stream projection", () => {
         text: "你好，世界",
         seq: 2,
         interrupted: false,
+        ts: "2026-12-10T00:00:00Z",
         streaming: true,
       },
     ]);
@@ -64,6 +65,7 @@ describe("stream projection", () => {
         text: "你好，世界",
         seq: 2,
         interrupted: false,
+        ts: "2026-12-10T00:00:00Z",
       },
     ]);
   });
@@ -87,6 +89,7 @@ describe("stream projection", () => {
         text: "答案",
         seq: 2,
         interrupted: false,
+        ts: "2026-12-10T00:00:00Z",
       },
     ]);
   });
@@ -151,6 +154,7 @@ describe("stream projection", () => {
         text: "完整回答",
         seq: 4,
         interrupted: false,
+        ts: "2026-12-10T00:00:00Z",
       },
     ]);
   });

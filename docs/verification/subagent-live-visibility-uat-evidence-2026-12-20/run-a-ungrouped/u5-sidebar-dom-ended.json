@@ -1,0 +1,58 @@
+{
+  "present": true,
+  "parent": {
+    "rect": {
+      "x": 30,
+      "y": 156,
+      "width": 196,
+      "height": 28
+    },
+    "name_x": 50,
+    "padding_left": "6px",
+    "status": "idle",
+    "selected": "false",
+    "testid": "session-item-1c0f2e3f32b341189b98963f83ec0b63"
+  },
+  "child": {
+    "rect": {
+      "x": 30,
+      "y": 185,
+      "width": 196,
+      "height": 28
+    },
+    "name_x": 66,
+    "padding_left": "22px",
+    "status": "ended",
+    "subagent": "true",
+    "selected": "true",
+    "title": "ended · 慢任务",
+    "tag": "BUTTON",
+    "class": "side-row subagent-row selected",
+    "testid": "session-item-b55e91f696fd43fa871968551d61b852"
+  },
+  "same_group": true,
+  "parent_group_workspace": "",
+  "group_head": "未分组\n1",
+  "child_is_direct_sibling": true,
+  "child_count_in_document": 1,
+  "groups": [
+    {
+      "workspace": "",
+      "head": "未分组\n1",
+      "items": [
+        {
+          "testid": "session-item-1c0f2e3f32b341189b98963f83ec0b63",
+          "subagent": null,
+          "status": "idle"
+        },
+        {
+          "testid": "session-item-b55e91f696fd43fa871968551d61b852",
+          "subagent": "true",
+          "status": "ended"
+        }
+      ]
+    }
+  ],
+  "child_y_below_parent": true,
+  "child_indent_px": 16
+}

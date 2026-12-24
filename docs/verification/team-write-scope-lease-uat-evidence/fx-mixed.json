@@ -1,0 +1,11 @@
+[
+  {"content": "", "finish_reason": "tool_calls",
+   "tool_calls": [{"id": "w1", "name": "write", "arguments": {"file_path": "notes.md", "content": "第一行\n"}}]},
+  {"content": "", "finish_reason": "tool_calls",
+   "tool_calls": [{"id": "r1", "name": "read", "arguments": {"file_path": "notes.md"}}]},
+  {"content": "", "finish_reason": "tool_calls",
+   "tool_calls": [{"id": "e1", "name": "edit", "arguments": {"file_path": "notes.md", "old_string": "第一行", "new_string": "第二行"}}]},
+  {"content": "", "finish_reason": "tool_calls",
+   "tool_calls": [{"id": "b1", "name": "bash", "arguments": {"command": "printf 'bash追加\\n' >> notes.md"}}]},
+  {"content": "都做完了", "finish_reason": "stop"}
+]

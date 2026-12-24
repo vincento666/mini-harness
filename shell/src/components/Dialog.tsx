@@ -8,12 +8,26 @@ interface DialogProps {
   testId?: string;
   onClose: () => void;
   children: ReactNode;
+  /** 关闭按钮是否由卡片自己画（启动弹窗要按 DSH 的按钮规格自己排头部）。 */
+  showClose?: boolean;
+  /** 卡片自带内边距与滚动：设置面板要自己铺满左右两栏时关掉。 */
+  flush?: boolean;
+  /** 追加到卡片上的类（宽度、圆角这类单次覆盖）。 */
+  cardClassName?: string;
 }
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export default function Dialog({ labelId, testId, onClose, children }: DialogProps) {
+export default function Dialog({
+  labelId,
+  testId,
+  onClose,
+  children,
+  showClose = true,
+  flush = false,
+  cardClassName,
+}: DialogProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<Element | null>(null);
 
@@ -32,7 +46,8 @@ export default function Dialog({ labelId, testId, onClose, children }: DialogPro
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      data-testid="dialog-scrim"
+      className="fixed inset-0 z-dialog flex items-center justify-center bg-black/50 backdrop-blur-md"
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;
         // 阻止指针默认把焦点移到 body，让卸载清理能把焦点还原给打开前触发器。
@@ -47,7 +62,11 @@ export default function Dialog({ labelId, testId, onClose, children }: DialogPro
         aria-labelledby={labelId}
         tabIndex={-1}
         data-testid={testId}
-        className="max-h-[80vh] w-[min(560px,calc(100vw-32px))] overflow-y-auto rounded-lg border border-line bg-surface p-4 shadow-2xl"
+        className={`${
+          flush
+            ? "relative max-h-overlay w-dialog overflow-hidden rounded-panel bg-surface shadow-modal"
+            : "max-h-overlay w-dialog overflow-y-auto rounded-lg border border-line bg-surface p-4 shadow-modal"
+        }${cardClassName === undefined ? "" : ` ${cardClassName}`}`}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
@@ -70,9 +89,19 @@ export default function Dialog({ labelId, testId, onClose, children }: DialogPro
           }
         }}
       >
-        <div className="mb-2 flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">{children}</div>
-          <IconButton label="关闭" icon="close" dense onClick={onClose} testId="dialog-close" />
+        <div
+          className={
+            flush
+              ? "flex h-full min-h-0 flex-col"
+              : "mb-2 flex items-start justify-between gap-2"
+          }
+        >
+          <div className={flush ? "min-h-0 flex-1" : "min-w-0 flex-1"}>{children}</div>
+          {showClose ? (
+            <div className={flush ? "absolute right-3 top-3 z-local" : undefined}>
+              <IconButton label="关闭" icon="close" dense onClick={onClose} testId="dialog-close" />
+            </div>
+          ) : null}
         </div>
       </div>
     </div>
