@@ -92,6 +92,11 @@ def _log_text(cwd: Path) -> str:
     return logs[0].read_text(encoding="utf-8")
 
 
+def _has_session_end(cwd: Path) -> bool:
+    """`session/end` 落盘了没有：这一个是等它出现，读的时候容忍日志还没建好。"""
+    return any('"session/end"' in item.read_text(encoding="utf-8") for item in _log_files(cwd))
+
+
 def _flags(help_text: str) -> set[str]:
     """从 `--help` 的输出里取出所有选项串：参数表比对靠这个，不靠手抄一份清单。"""
     return set(re.findall(r"(?<![^\s])-{1,2}[a-z][a-z0-9-]*", help_text))
@@ -913,9 +918,8 @@ def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(
     落盘**之后**那一段不靠「盲发 40 次」去赌时序（L-055 量到过 `0xC000013A`，判据红绿看运气）：
     `_PySignal_Fini` 把 SIGINT 换回默认处置之后，再落一次控制台事件就会把已经收好的会话按默认
     处置杀掉。这段缝隙天生只有一两毫秒，赌不中就没有判据。这里在子进程里放一个 `__del__` 会
-    **睡一下**的对象（`sitecustomize`）：它活在模块收尾里，也就是 `_PySignal_Fini` **之后**——
-    它在自己开始睡的那一刻写一个标记文件，测试等这个标记，再**只送一次** Ctrl-C。
-    这一次必定落在「Python 层已经没有处理器」的那一段里，所以它是确定的，不是碰运气。
+    **睡一秒**的对象（`sitecustomize`）：它活在模块收尾里，也就是 `_PySignal_Fini` **之后**，
+    所以「`session/end` 落盘 + 睡 0.2 秒」这一刻，子进程必定还在那一段里——这一次取消因此是确定的。
     """
 
     site = tmp_path / "site"
@@ -938,7 +942,7 @@ def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(
         "        try:\n"
         "            with self._open(self._name, 'w', encoding='utf-8') as handle:\n"
         "                handle.write('teardown')\n"
-        "            self._sleep(0.5)\n"
+        "            self._sleep(1.0)\n"
         "        except Exception:\n"
         "            pass\n"
         "\n"
@@ -966,15 +970,21 @@ def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(
     assert process.stdin is not None
     process.stdin.close()
     deadline = time.monotonic() + 15.0
-    while time.monotonic() < deadline and not teardown_mark.exists():
-        if process.poll() is not None:
+    while time.monotonic() < deadline:
+        if process.poll() is not None or _has_session_end(tmp_path):
             break
-    if not teardown_mark.exists() or '"session/end"' not in _log_text(tmp_path):
+    if not _has_session_end(tmp_path):
         returncode, _out, err = streams.finish()
         pytest.fail(
             "子进程没先收好会话就到了解释器收尾"
-            f"（rc={returncode}, teardown={teardown_mark.exists()}）：{err}"
+            f"（rc={returncode}, teardown={teardown_mark.exists()},"
+            f" logs={[(item.name, item.stat().st_size) for item in _log_files(tmp_path)]},"
+            f" stdout={_out[-120:]!r}）：{err[-600:]}"
         )
+    # 落盘之后：此刻子进程已经进了解释器收尾（`sitecustomize` 里那个 `__del__` 正在睡），
+    # Python 层已经没有处理器——这一次取消必须是 no-op。
+    time.sleep(0.2)
+    _send_ctrl_c(process.pid)
 
     # 落盘之后那一次：Python 层已经没有处理器了，这次取消必须是 no-op。
     _send_ctrl_c(process.pid)
