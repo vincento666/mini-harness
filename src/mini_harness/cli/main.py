@@ -603,25 +603,6 @@ def _suppress_sigint(signum: int, frame: FrameType | None) -> None:
     return None
 
 
-def _mute_console_cancel() -> None:  # pragma: no cover - Windows 专属，POSIX 门禁机上不可达
-    """收尾开始之后，控制台的 Ctrl-C 一律当 no-op（design D7：收尾这一段不许被打断）。
-
-    Python 层的处理器只覆盖到解释器收尾之前：`_PySignal_Fini` 会把 SIGINT 换回默认处置，
-    那之后落进来的 Ctrl-C 由控制台按默认处置结束进程——`session/end` 已经在盘上、会话收好了，
-    退出码却变成非 0（Windows 实测 `0xFFFFFFFF`，更早一次是 `0xC000013A`），看起来像产品崩了。
-    `SetConsoleCtrlHandler(NULL, TRUE)` 打开的是控制台自己的「忽略 CTRL_C」位：此后（含解释器
-    与 CRT 的收尾）没有任何处理器被叫到，收好的会话就不会被再按一次 Ctrl-C 变成失败。
-
-    只在收尾开始时装：提示符上与段进行中的取消仍走各自的处理器，语义不变。
-    """
-    if sys.platform != "win32":
-        return
-    import ctypes
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.SetConsoleCtrlHandler(None, True)
-
-
 def _tool_observer(
     renderer: _ChatStreamRenderer | None = None,
 ) -> Callable[[EventRecord], None]:
@@ -1110,14 +1091,12 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     prompt_due = True
 
     def finish() -> TurnOutcome | None:
-        """会话收尾：先关掉控制台的 Ctrl-C，再换一个什么都不做的处理器，最后写 `session/end`。
+        """会话收尾：先换一个什么都不做的处理器，再写 `session/end`（design D7）。
 
-        `session/end` 之后落进来的取消是 no-op（design D7）：收尾已经开始就走完。
-        两层各管一段——`_mute_console_cancel()` 管控制台与解释器收尾之后那一段，
-        `_suppress_sigint` 管 Python 层还活着的那一段。不置 `SIG_IGN`：Windows 上被忽略的
-        Ctrl-C 会在解释器里炸成 `OSError: Signal 2 ignored due to race condition`。
+        收尾已经开始就走完——`session/end` 不会被写成半条，也不留未捕获异常。
+        不置 `SIG_IGN`：Windows 上被忽略的 Ctrl-C 会在解释器里炸成
+        `OSError: Signal 2 ignored due to race condition`。
         """
-        _mute_console_cancel()
         signal.signal(signal.SIGINT, _suppress_sigint)
         return end_session(env=env, stop_reason=session_stop_reason, steps=turn_index - 1)
 
