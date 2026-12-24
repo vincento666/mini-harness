@@ -54,6 +54,9 @@ _MEMORY_KEYS = frozenset({"recall"})
 _TEAM_BUDGET_KEYS: tuple[str, ...] = ("max_tokens", "max_wall_seconds", "max_steps")
 # `[team]` 允许的键：未知键闸门在 `build_team_budget` 里（历史位置，C-08），新键必须登记。
 _TEAM_KEYS = frozenset({"enabled", "budget", "idle_timeout_seconds", "presets"})
+# D1 的迁移窗口：v1 旧表与 v2 规范表的键路径，写进告警行，别只活在文档里。
+_LEGACY_PRESET_SECTION = "[subagent.presets]"
+_TEAM_PRESET_SECTION = "[team.presets]"
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,11 @@ def _invalid(detail: str, code: ConfigCode = "CONFIG_INVALID_VALUE") -> ConfigFa
 
 def _names_joined(names: Sequence[str]) -> str:
     return " / ".join(names)
+
+
+def _stderr_event(event: dict[str, Any]) -> None:
+    """进程级结构化日志：一行 JSON 到 stderr；不写 session 日志、不新增 durable 事件。"""
+    print(json.dumps(event, ensure_ascii=False), file=sys.stderr)
 
 
 def _catalog(
@@ -288,12 +296,40 @@ def build_subagent_policy(
     )
 
 
+def _legacy_fallback(
+    legacy: Mapping[str, Any] | None,
+    taken: Sequence[str],
+) -> Mapping[str, Any]:
+    """v1 表里**能补进合并表**的条目：不在 v2 里、且在 `[subagent] allowed_presets` 白名单内。
+
+    双读不扩大授权：`[subagent].presets` 的可选面一直是 `allowed_presets`（C-10），v1 独有的
+    id 只有在白名单里才进合并表；不在白名单里的保持不可选（不是配置失败）。`presets` 形状
+    坏掉时不在这里报——`build_subagent_policy` 会给出与 C-10 逐字相同的失败。
+    """
+    if legacy is None:
+        return {}
+    presets = legacy.get("presets")
+    if not isinstance(presets, dict):
+        return {}
+    allowed = legacy.get("allowed_presets")
+    if not isinstance(allowed, list):
+        return {}
+    permitted = {item for item in allowed if isinstance(item, str) and item}
+    return {
+        preset_id: spec
+        for preset_id, spec in presets.items()
+        if isinstance(preset_id, str) and preset_id not in taken and preset_id in permitted
+    }
+
+
 def build_team_presets(
     raw: Mapping[str, Any] | None,
     skills: Sequence[Skill] = (),
     *,
     recall_enabled: bool = False,
     provider: str | None = None,
+    legacy: Mapping[str, Any] | None = None,
+    on_warning: Callable[[dict[str, Any]], None] | None = _stderr_event,
 ) -> TeamPresetTable | ConfigFailure | None:
     """`[team]` 节里的 `presets` → 已编译的 Team 预设表；没有这张表时返回 `None`。
 
@@ -301,9 +337,25 @@ def build_team_presets(
     成员表上成立。表的内容哈希 `revision` 是这张表的规范身份，也覆盖每条 preset 的模型：
     只改模型也要换 hash，新派生用新模型、已派生成员不变。
 
+    `legacy` 是 `[subagent]` 节（D1 的迁移窗口）：v1 旧表仍在用，但**双读**——v2 优先，
+    v1 只补 `allowed_presets` 白名单内的缺口（见 `_legacy_fallback`），所以同名 id 一定取
+    v2。告警走 `on_warning`（默认一行 JSON 到 stderr）：v1 有东西就告警一次 deprecated，
+    同名 id 各告警一次 conflict；`None` 表示这次不告警（热重载候选）。没有 v2 表时不造
+    合并表——C-10 的回落路径（成员按 v1 策略派生）逐点不变，但 deprecated 照样告警。
+
     `provider` 是父会话的端点事实：`mock` 没有端点，模型名在那里没有可替换的对象，
     因此写了 `model` 是配置失败（不是静默忽略）。为 `None` 表示调用方没有这份事实，不判。
     """
+    legacy_presets = {} if legacy is None else legacy.get("presets")
+    if isinstance(legacy_presets, dict) and legacy_presets and on_warning is not None:
+        on_warning(
+            {
+                "event": "config.preset_deprecated",
+                "key": _LEGACY_PRESET_SECTION,
+                "presets": sorted(key for key in legacy_presets if isinstance(key, str)),
+                "replacement": _TEAM_PRESET_SECTION,
+            }
+        )
     if raw is None:
         return None
     raw_presets = raw.get("presets")
@@ -311,15 +363,33 @@ def build_team_presets(
         return None
     if not isinstance(raw_presets, dict):
         return _invalid("[team] presets 必须是一张表")
+    known_tools = _known_tools(skills, recall_enabled=recall_enabled)
     parsed = _preset_entries(
         raw_presets,
-        _known_tools(skills, recall_enabled=recall_enabled),
+        known_tools,
         section="[team.presets]",
         models_allowed=True,
     )
     if isinstance(parsed, ConfigFailure):
         return parsed
     tool_names, personas, skill_dirs, models = parsed
+    if isinstance(legacy_presets, dict) and on_warning is not None:
+        for preset_id in sorted(set(legacy_presets) & set(tool_names)):
+            on_warning(
+                {
+                    "event": "config.preset_conflict",
+                    "preset": preset_id,
+                    "winner": _TEAM_PRESET_SECTION,
+                    "shadowed": _LEGACY_PRESET_SECTION,
+                }
+            )
+    fallback = _legacy_fallback(legacy, taken=tuple(tool_names))
+    parsed_legacy = _preset_entries(
+        fallback, known_tools, section="[subagent.presets]", bracketed_keys=True
+    )
+    if isinstance(parsed_legacy, ConfigFailure):
+        return parsed_legacy
+    legacy_tools, legacy_personas, legacy_dirs, _ = parsed_legacy
     if models and provider == "mock":
         # mock 的端点恒为 `None`（`session/assembly.build_provider`），模型名无处生效。
         return _invalid(
@@ -328,26 +398,34 @@ def build_team_presets(
         )
     # 成员的工具面也从内置目录编译：子会话没有壳，宿主能力一律按空集裁。
     catalog = _catalog(skills, recall_enabled=recall_enabled, capabilities=frozenset())
-    entries = {
-        preset_id: TeamPresetEntry(
+
+    def _entry(
+        names: tuple[str, ...], persona: str | None, dirs: tuple[str, ...], model: str | None
+    ) -> TeamPresetEntry:
+        return TeamPresetEntry(
             tools=names,
-            persona=personas.get(preset_id),
-            skill_dirs=skill_dirs.get(preset_id, ()),
-            model=models.get(preset_id),
+            persona=persona,
+            skill_dirs=dirs,
+            model=model,
             registry=ToolRegistry([tool for tool in catalog if tool.name in names]),
+        )
+
+    entries = {
+        preset_id: _entry(
+            names, personas.get(preset_id), skill_dirs.get(preset_id, ()), models.get(preset_id)
         )
         for preset_id, names in tool_names.items()
     }
+    # v1 缺口补进来：没有模型位（`[subagent.presets.*].model` 是迁移提示，见 `_preset_entries`）。
+    for preset_id, names in legacy_tools.items():
+        entries[preset_id] = _entry(
+            names, legacy_personas.get(preset_id), legacy_dirs.get(preset_id, ()), None
+        )
     return TeamPresetTable(
-        # revision 覆盖整张表的部署事实：只改一条 preset 也必须换 hash（子会话的审计锚点）。
+        # revision 覆盖整张表的部署事实（含 v1 补进来的条目）：只改一条也必须换 hash。
         revision=config_hash({preset_id: entry.facts() for preset_id, entry in entries.items()}),
         entries=entries,
     )
-
-
-def _stderr_event(event: dict[str, Any]) -> None:
-    """进程级结构化日志：一行 JSON 到 stderr；不写 session 日志、不新增 durable 事件。"""
-    print(json.dumps(event, ensure_ascii=False), file=sys.stderr)
 
 
 class TeamPresetCatalog:
@@ -438,7 +516,11 @@ class TeamPresetCatalog:
         return candidate
 
     def _candidate(self) -> TeamPresetTable | ConfigFailure:
-        """整表候选：TOML + `[team]` 段 + 整张 preset 表，全部通过才返回。"""
+        """整表候选：TOML + `[team]` 段 + 整张 preset 表，全部通过才返回。
+
+        候选与装配期同一把尺，包括 D1 的双读：v1 缺口照旧补进来，否则一次重载就会静默
+        丢掉它们在派生门上的可用性。告警只出在装配期那一份（`on_warning=None`），重载不重复。
+        """
         values = load_config(self._path)
         if isinstance(values, ConfigFailure):
             return values
@@ -454,6 +536,8 @@ class TeamPresetCatalog:
             self._skills,
             recall_enabled=self._recall_enabled,
             provider=self._provider,
+            legacy=values.get("subagent"),
+            on_warning=None,
         )
         if isinstance(table, ConfigFailure):
             return table

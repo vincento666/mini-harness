@@ -736,3 +736,31 @@ def test_recall_in_a_preset_requires_the_switch(tmp_path: Path) -> None:
     assert "INVALID_ARGUMENT" in result.stderr
     assert "recall" in result.stderr
     assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+
+
+def test_the_legacy_preset_table_warns_on_stderr(tmp_path: Path) -> None:
+    """seam ⑥：v1 preset 表照常能跑（退出码 0），但 stderr 两行告警：deprecated 与 conflict。"""
+    result = _run_with_config(
+        tmp_path,
+        """
+[team]
+enabled = true
+
+[team.presets.explorer]
+tools = ["read"]
+
+[subagent]
+allowed_presets = ["explorer", "legacy"]
+
+[subagent.presets.explorer]
+tools = ["read", "glob"]
+
+[subagent.presets.legacy]
+tools = ["read"]
+""",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "config.preset_deprecated" in result.stderr
+    assert "config.preset_conflict" in result.stderr
+    assert list((tmp_path / "sessions").glob("*.jsonl")) != []
