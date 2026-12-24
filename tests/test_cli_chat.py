@@ -2068,3 +2068,129 @@ async def test_renderer_closes_an_open_tool_row_at_turn_end(
 
     captured = capsys.readouterr()
     assert captured.err == '[tool] bash {"command": "ls"}\n'
+
+
+# ---------------------------------------------------------------------------
+# 临时诊断（只在这条 diag 分支上，不进交付）：-1 到底从哪来
+# ---------------------------------------------------------------------------
+
+_DIAG_CHILD = r"""
+import os, sys, signal
+signal.signal(signal.SIGINT, lambda *a: None)
+print("> ", end="", flush=True)
+sys.stdin.readline()
+open(os.environ["DIAG_END"], "w", encoding="utf-8").write("end")
+if os.environ.get("DIAG_MUTE"):
+    import ctypes
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
+sys.exit(0)
+"""
+
+_DIAG_FLAGS = 0x00000010 | 0x00000200
+
+
+def _diag_popen(argv: list[str], cwd: Path, env_extra: dict[str, str]) -> Any:
+    env = dict(os.environ)
+    env.setdefault("MINIHNS_HOME", str(cwd / ".minihns-home"))
+    env.update(env_extra)
+    return subprocess.Popen(
+        argv,
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        stdin=subprocess.PIPE,
+        creationflags=_DIAG_FLAGS,
+        env=env,
+    )
+
+
+def _diag_burst(process: Any, end_seen: Any, *, end_marker: Path | None = None) -> dict[str, Any]:
+    sent = 0
+    after_end = 0
+    ended_at: float | None = None
+    for _ in range(40):
+        if ended_at is None and end_seen():
+            ended_at = time.monotonic()
+        if process.poll() is not None:
+            break
+        try:
+            _send_ctrl_c(process.pid)
+        except RuntimeError:
+            break
+        sent += 1
+        if ended_at is not None:
+            after_end += 1
+    exit_delay = None if ended_at is None else round(time.monotonic() - ended_at, 4)
+    return {"sent": sent, "after_end": after_end, "exit_delay_s": exit_delay}
+
+
+def _diag_product(tmp_path: Path, index: int) -> dict[str, Any]:
+    from cli_blackbox import _command
+
+    case = tmp_path / f"p{index}"
+    case.mkdir()
+    fixture = _fixture(case, "unused.json", [{"content": "不该出现", "finish_reason": "stop"}])
+    diag_log = case / "diag.log"
+    process = _diag_popen(
+        _command("chat", "--fixture", str(fixture), workspace=case),
+        case,
+        {"MINIHNS_DIAG_LOG": str(diag_log)},
+    )
+    streams = _LiveStreams(process).start()
+    streams.wait_for_stdout("> ", "提示符")
+    _send_ctrl_c(process.pid)
+    assert process.stdin is not None
+    process.stdin.close()
+
+    def end_seen() -> bool:
+        logs = _log_files(case)
+        return bool(logs) and '"session/end"' in logs[0].read_text(encoding="utf-8")
+
+    burst = _diag_burst(process, end_seen)
+    returncode, _out, err = streams.finish()
+    logs = _log_files(case)
+    lines = logs[0].read_text(encoding="utf-8").splitlines() if logs else []
+    records = [json.loads(line) for line in lines if line.strip()]
+    markers = diag_log.read_text(encoding="utf-8").split() if diag_log.exists() else []
+    return {
+        "kind": "product",
+        "rc": returncode,
+        "types": [str(record["type"]) for record in records][-3:],
+        "end_count": sum(1 for record in records if record["type"] == "session/end"),
+        "markers": markers,
+        "err_tail": err.splitlines()[-2:],
+        **burst,
+    }
+
+
+def _diag_stdlib(tmp_path: Path, index: int, *, mute: bool) -> dict[str, Any]:
+    case = tmp_path / f"s{index}"
+    case.mkdir()
+    marker = case / "end.marker"
+    diag_log = case / "diag.log"
+    env_extra = {"DIAG_END": str(marker), "MINIHNS_DIAG_LOG": str(diag_log)}
+    if mute:
+        env_extra["DIAG_MUTE"] = "1"
+    process = _diag_popen([sys.executable, "-c", _DIAG_CHILD], case, env_extra)
+    streams = _LiveStreams(process).start()
+    streams.wait_for_stdout("> ", "提示符")
+    _send_ctrl_c(process.pid)
+    assert process.stdin is not None
+    process.stdin.close()
+    burst = _diag_burst(process, marker.exists, end_marker=marker)
+    returncode, _out, _err = streams.finish()
+    return {"kind": f"stdlib{'-mute' if mute else ''}", "rc": returncode, **burst}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="只在 windows 上量控制台广播")
+def test_diag_ctrl_c_teardown_phase(tmp_path: Path) -> None:
+    results: list[dict[str, Any]] = []
+    for index in range(3):
+        results.append(_diag_product(tmp_path, index))
+    for index in range(3):
+        results.append(_diag_stdlib(tmp_path, index, mute=False))
+    for index in range(3):
+        results.append(_diag_stdlib(tmp_path, index, mute=True))
+    pytest.exit(json.dumps(results, ensure_ascii=False), returncode=1)

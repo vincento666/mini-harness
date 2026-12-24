@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import atexit
 import io
 import json
 import os
@@ -593,6 +594,15 @@ def _chat_sigint_handler(signals: _ChatSignals) -> Callable[[int, FrameType | No
     return handle
 
 
+_DIAG_LOG = os.environ.get("MINIHNS_DIAG_LOG")
+
+
+def _diag(tag: str) -> None:
+    if _DIAG_LOG:
+        with open(_DIAG_LOG, "a", encoding="utf-8") as handle:
+            handle.write(f"{tag}\n")
+
+
 def _suppress_sigint(signum: int, frame: FrameType | None) -> None:
     """会话收尾这一轮的 Ctrl-C 处理器：什么都不做（design D7）。
 
@@ -600,6 +610,7 @@ def _suppress_sigint(signum: int, frame: FrameType | None) -> None:
     也不该把 `session/end` 写成半条。不置 `SIG_IGN`：Windows 上被忽略的 Ctrl-C 会在解释器里
     炸成 `OSError: Signal 2 ignored due to race condition`。
     """
+    _diag("suppress")
     return None
 
 
@@ -1097,8 +1108,11 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         不置 `SIG_IGN`：Windows 上被忽略的 Ctrl-C 会在解释器里炸成
         `OSError: Signal 2 ignored due to race condition`。
         """
+        _diag("finish_enter")
         signal.signal(signal.SIGINT, _suppress_sigint)
-        return end_session(env=env, stop_reason=session_stop_reason, steps=turn_index - 1)
+        ended = end_session(env=env, stop_reason=session_stop_reason, steps=turn_index - 1)
+        _diag("finish_exit")
+        return ended
 
     # 团队预算熔断（C-08）：这次运行以预算词收尾——`session/end` 与最后一轮同词，
     # 退出码另算（不是 0，见 `STOP_REASONS_TO_EXIT_CODES`）。
@@ -1261,9 +1275,11 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         # 取消正落在「循环已经退出、收尾还没开始」那道缝里：会话已经在收尾，把它收完。
         ended = finish()
     if ended is not None:
+        _diag("session_done_failure")
         return _report_failure(
             ended.failure_code or ended.stop_reason, ended.detail, EXIT_INTERNAL_ERROR
         )
+    _diag("session_done")
     if budget_cut:
         return EXIT_TEAM_BUDGET_EXCEEDED
     return EXIT_OK
@@ -1276,10 +1292,14 @@ def _chat(args: argparse.Namespace) -> int:
         return _report_failure(prepared.code, prepared.detail, prepared.exit_code)
     signals = _ChatSignals()
     signal.signal(signal.SIGINT, _chat_sigint_handler(signals))
+    if _DIAG_LOG:
+        atexit.register(_diag, "atexit")
     # 不换回旧处理器（design D7）：会话收尾之后进程正在退出，换回去等于在退出前的缝隙里
     # 重新开一个没人接的洞——那里落进一次 Ctrl-C 就是一段 traceback 加一个非 0 退出码。
     with sigterm_cleanup():
-        return asyncio.run(_chat_session(prepared, signals, stream=bool(args.stream)))
+        code = asyncio.run(_chat_session(prepared, signals, stream=bool(args.stream)))
+        _diag("chat_return")
+        return code
 
 
 def _replay(args: argparse.Namespace) -> int:
