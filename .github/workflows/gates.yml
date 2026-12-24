@@ -131,6 +131,22 @@ jobs:
       - name: coverage combine
         run: uv run coverage combine
 
+      # 只读诊断（`chore/coverage-windows-scope` 第一步取数用）：把逐行缺口打到日志与步骤摘要。
+      # `--fail-under=0` 是必须的——`[tool.coverage.report] fail_under = 94` 会被 `coverage report`
+      # 读进来，不带这一步在 Windows 上会立刻非零退出。本步骤不参与判据，地板仍是下一步那条命令。
+      # 放在地板之前：地板红的时候也要能拿到清单。
+      - name: 覆盖率逐行缺口（只读，不判据）
+        shell: bash
+        run: |
+          uv run coverage report --show-missing --fail-under=0 > "coverage-${{ matrix.os }}.txt"
+          cat "coverage-${{ matrix.os }}.txt"
+          {
+            echo "### coverage --show-missing（${{ matrix.os }}）"
+            echo '```'
+            cat "coverage-${{ matrix.os }}.txt"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
       - name: 覆盖率地板
         run: uv run coverage report --fail-under=94
 
