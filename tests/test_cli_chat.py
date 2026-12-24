@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -918,8 +919,9 @@ def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(
     落盘**之后**那一段不靠「盲发 40 次」去赌时序（L-055 量到过 `0xC000013A`，判据红绿看运气）：
     `_PySignal_Fini` 把 SIGINT 换回默认处置之后，再落一次控制台事件就会把已经收好的会话按默认
     处置杀掉。这段缝隙天生只有一两毫秒，赌不中就没有判据。这里在子进程里放一个 `__del__` 会
-    **睡一秒**的对象（`sitecustomize`）：它活在模块收尾里，也就是 `_PySignal_Fini` **之后**，
-    所以「`session/end` 落盘 + 睡 0.2 秒」这一刻，子进程必定还在那一段里——这一次取消因此是确定的。
+    **睡一下**的对象（`sitecustomize`）：它活在模块收尾里，也就是 `_PySignal_Fini` **之后**——
+    它在自己开始睡的那一刻写一个标记文件，测试等这个标记，再**只送一次** Ctrl-C。
+    这一次必定落在「Python 层已经没有处理器」的那一段里，所以它是确定的，不是碰运气。
     """
 
     site = tmp_path / "site"
@@ -969,22 +971,26 @@ def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(
     _send_ctrl_c(process.pid)
     assert process.stdin is not None
     process.stdin.close()
-    deadline = time.monotonic() + 15.0
-    while time.monotonic() < deadline:
-        if process.poll() is not None or _has_session_end(tmp_path):
-            break
-    if not _has_session_end(tmp_path):
-        returncode, _out, err = streams.finish()
-        pytest.fail(
-            "子进程没先收好会话就到了解释器收尾"
-            f"（rc={returncode}, teardown={teardown_mark.exists()},"
-            f" logs={[(item.name, item.stat().st_size) for item in _log_files(tmp_path)]},"
-            f" stdout={_out[-120:]!r}）：{err[-600:]}"
-        )
-    # 落盘之后：此刻子进程已经进了解释器收尾（`sitecustomize` 里那个 `__del__` 正在睡），
-    # Python 层已经没有处理器——这一次取消必须是 no-op。
-    time.sleep(0.2)
-    _send_ctrl_c(process.pid)
+
+    # 两段分开等，判据只认这两件事都成立的那一刻：先等 `session/end` 落盘（那之前的取消按
+    # 「提示符上取消」判），再等子进程进到解释器收尾（`sitecustomize` 里那个 `__del__` 写下
+    # 标记再睡一下）。按顺序等而不是等其中一个：两件事谁先到都不该让判据错判这一次取消的落点。
+    def wait_for(until: Callable[[], bool], reason: str) -> None:
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline and not until():
+            if process.poll() is not None:
+                break
+            time.sleep(0.01)
+        if not until():
+            returncode, out, err = streams.finish()
+            pytest.fail(
+                f"{reason}（rc={returncode}, teardown={teardown_mark.exists()},"
+                f" logs={[(item.name, item.stat().st_size) for item in _log_files(tmp_path)]},"
+                f" stdout={out[-120:]!r}）：{err[-600:]}"
+            )
+
+    wait_for(lambda: _has_session_end(tmp_path), "子进程没先把 `session/end` 落盘")
+    wait_for(teardown_mark.exists, "子进程没走到解释器收尾那一段")
 
     # 落盘之后那一次：Python 层已经没有处理器了，这次取消必须是 no-op。
     _send_ctrl_c(process.pid)
