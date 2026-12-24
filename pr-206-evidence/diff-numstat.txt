@@ -1,0 +1,9 @@
+13	0	docs/adr/0078-windows-coverage-gap-fixed-by-measurement-and-platform-exclusions.md
+41	0	docs/verification/n2-windows-coverage-report.md
+115	0	docs/verification/n2-windows-coverage.md
+4	0	pyproject.toml
+21	7	shell/tests/core/kernel-diff.test.ts
+5	2	shell/tests/kernel_projection.py
+3	3	src/mini_harness/tools/fences.py
+11	7	src/mini_harness/tools/process_containment.py
+126	7	tests/test_cli_web.py

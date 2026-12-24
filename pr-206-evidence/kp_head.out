@@ -1,0 +1,10 @@
+[
+  {
+    "role": "user",
+    "content": "差分捕获"
+  },
+  {
+    "role": "assistant",
+    "content": "你好，我是 mock 回答。"
+  }
+]

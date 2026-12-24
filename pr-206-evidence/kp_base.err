@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "/tmp/kernel_projection_base.py", line 39, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "/tmp/kernel_projection_base.py", line 33, in main
+    json.dump(messages, sys.stdout, ensure_ascii=False, indent=2)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/json/__init__.py", line 180, in dump
+    fp.write(chunk)
+    ~~~~~~~~^^^^^^^
+  File "/usr/lib/python3.13/encodings/cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode characters in position 1-4: character maps to <undefined>
