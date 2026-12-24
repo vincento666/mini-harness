@@ -44,6 +44,7 @@ from mini_harness.loop.turn_loop import (
     run_session_env,
 )
 from mini_harness.memory import MemoryState
+from mini_harness.provider import rebind_model
 from mini_harness.session.delegation import MAX_DEPTH, MAX_MEMBERS, DelegationState
 from mini_harness.skills import Skill
 from mini_harness.tools.fences import UNAVAILABLE_APPROVAL_GATE, DispatchContext
@@ -359,7 +360,10 @@ class DefaultSubagentPolicy:
                 status="io_failed", detail=f"子会话日志建不出来：{child_log.detail}"
             )
         child_env = SessionEnv(
-            provider=parent.provider,
+            # 模型要在线路上生效就得换 provider 实例：`OpenAICompatProvider` 的 `_model` 在构造期
+            # 固定，只改 `settings.endpoint` 只改日志与审计面，请求体仍发父模型。有绑定就克隆
+            # 活着的父 provider 只换 `model`；原地改会串父会话与兄弟成员。
+            provider=parent.provider if model is None else rebind_model(parent.provider, model),
             log=child_log,
             settings=child_settings,
             components=child_components,

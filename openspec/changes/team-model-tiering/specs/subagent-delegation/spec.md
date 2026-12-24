@@ -29,20 +29,21 @@ Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, t
 ### Requirement: 成员模型只有 preset 与继承两个来源
 
 成员子会话的生效模型 SHALL 只有两个来源：成员 preset（`[team.presets.<name>]`）的 `model`，或
-该 preset 没有 `model` 时继承父会话的模型；MUST NOT 有第三个来源。有绑定时 SHALL 把子
-`settings.endpoint.model` 置为该绑定值，`base_url` / `api_key_env` 与代理随父；子日志里每条
-`model` 字段 SHALL 与它同源。**线路层重建 provider（`rebind_model`）不在本 change 范围，随 P4**：
-模型在 provider 构造期固定，线路仍发父模型，MUST NOT 读成「HTTP 请求体里的 `model` 已生效」。
-preset id 解析不到 SHALL 返回既有 `TOOL_ARGS_INVALID`、不建子日志，MUST NOT 回落父模型。绑定
-SHALL 进派生快照事实：改表后新派生用新模型，已派生成员的模型与日志 MUST NOT 改变；MUST NOT
-新增 `model/*` 事件。
+该 preset 没有 `model` 时继承父会话的模型；MUST NOT 有第三个来源。有绑定时 SHALL 让子
+`settings.endpoint.model`、子日志每条 `model` 与 HTTP 请求体的 `model` 同为一个值：派生期 MUST
+用 `rebind_model` 克隆活着的父 provider 只换模型（MUST NOT 原地改父 provider，MUST NOT 走重解析
+端点与密钥的路径），其余端点事实随父。preset id 解析不到 SHALL 返回既有 `TOOL_ARGS_INVALID`、
+不建子日志，MUST NOT 回落父模型。绑定 SHALL 进派生快照事实：改表后新派生用新模型，已派生成员
+的模型与日志 MUST NOT 改变；MUST NOT 新增 `model/*` 事件。
 
-#### Scenario: preset 绑定进子端点与子日志
+#### Scenario: preset 绑定进子端点、子日志与请求体
 
 - **WHEN** `[team.presets.explorer]` 绑 `a`、父会话用 `b`，根会话用 `explorer` 建一个成员
 - **THEN** 成员子会话的 `settings.endpoint.model` 与子日志每条 `model/request.model` 都是 `a`，
   `base_url` / `api_key_env` 与父逐字相同；父会话的 `model/request.model` 仍是 `b`
-- **THEN** 本场景不读 HTTP 请求体：线路仍发父模型 `b`，`rebind_model` 与线路判据随 P4
+- **THEN** 端点收到的成员请求体 `model` 也是 `a`，`Authorization` 与请求路径随父；成员跑完后
+  父会话再发一次请求，请求体仍是 `b`（克隆实例，父的 provider 不被改写）
+- **THEN** 两个不同 preset 的成员并发时，各自请求体是自己的绑定值（兄弟成员不串）
 
 #### Scenario: 没绑定就继承父
 
