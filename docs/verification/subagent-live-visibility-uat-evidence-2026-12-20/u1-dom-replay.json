@@ -1,0 +1,23 @@
+{
+  "canvas_session_id": "dea59439d4304566803fb32dcdb274cf",
+  "canvas_title": "慢任务",
+  "header_id_title": "dea59439d4304566803fb32dcdb274cf",
+  "header_status": "已结束",
+  "header_status_tone": "ended",
+  "header_approval": "自动",
+  "live_text": null,
+  "live_state": null,
+  "composer_placeholder": "子代理会话（只读查看）",
+  "composer_disabled": true,
+  "approval_bars": 0,
+  "question_bars": 0,
+  "approval_words": false,
+  "stream_end": "history_complete",
+  "replay_note": 0,
+  "canvas_text": "回放完成\n\n已完成，用时 45 秒\n\n子会话的答案\n\n0 tokens",
+  "body_text": "mini-harness\n新建会话\n会话\nUAT 工作区\n1\n空闲\n任务\n1 分钟前\n慢任务\n未分组\n0\nM\n本地环境\n仅在此设备运行\n内容由 AI 生成，请核实重要信息 · mini-harness\n慢任务\n/tmp/uat-u1u5-LPeIkt/state/ws\ndea59439\nmock\n审批 自动\n沙箱 工作区可写\n已结束\n对话\n事件\n轨迹\n\n回放完成\n\n已完成，用时 45 秒\n\n子会话的答案\n\n0 tokens\nUAT 工作区\n工作区可写 · 自动批准\nmock\n1 轮\n3 步\n0 tok\n·\n缓存 0.0%\n0%",
+  "has_child_answer": true,
+  "asked_live_events": false,
+  "asked_history": true,
+  "post_resume": 0
+}

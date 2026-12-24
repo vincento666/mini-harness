@@ -97,7 +97,7 @@ describe("Composer takeover", () => {
     expect(screen.getByTestId("approval-bar")).toHaveTextContent("bash");
     expect(screen.getByTestId("approval-bar")).toHaveTextContent("pytest -q");
     expect(screen.getByTestId("approval-timer")).toHaveTextContent(/剩余 [56]s/);
-    expect(screen.queryByTestId("composer-input")).not.toBeInTheDocument();
+    expect(screen.getByTestId("composer-input")).toBeDisabled();
   });
 
   it("提交遇 404 优雅退场，不弹错误横幅", async () => {
@@ -425,7 +425,7 @@ describe("Composer takeover", () => {
     render(<Composer />);
     fireEvent.click(await screen.findByTestId("model-select"));
     expect(screen.getByTestId("model-current")).toHaveTextContent("mock");
-    expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里添加模型配置");
+    expect(screen.getByTestId("model-menu")).toHaveTextContent("到设置里配置模型服务");
     expect(screen.queryAllByTestId("model-option")).toHaveLength(0);
 
     cleanup();
@@ -545,10 +545,9 @@ describe("Composer 输入卡与底行", () => {
     render(<Composer />);
 
     const card = screen.getByTestId("composer-card");
-    expect(card.className).toContain("rounded-lg");
-    expect(card.className).toContain("border-line");
-    expect(card.className).toContain("bg-surface");
-    expect(card.className).toContain("pt-2");
+    expect(card.className).toContain("composer-card");
+    expect(card.className).toContain("rounded-panel");
+    expect(card.className).toContain("bg-bubble");
     expect(card.className).toContain("gap-3");
     expect(card.className).not.toContain("overflow-hidden");
 
@@ -607,7 +606,7 @@ describe("Composer 输入卡与底行", () => {
     expect(screen.getByTestId("model-select")).toHaveAttribute("aria-label", "模型：mock/mock");
   });
 
-  it("接管态原位替换输入卡，统计行仍在接管条下方", () => {
+  it("接管态审批卡片在 composer 上方，输入卡保留但禁用", () => {
     ready([
       event(0, "session/start", { window: 1000, reserve: 100 }),
       event(1, "approval/request", {
@@ -619,9 +618,89 @@ describe("Composer 输入卡与底行", () => {
     ]);
     render(<Composer />);
     const bar = screen.getByTestId("approval-bar");
-    expect(screen.queryByTestId("composer-card")).toBeNull();
-    expect(screen.queryByTestId("composer-input")).toBeNull();
+    const card = screen.getByTestId("composer-card");
+    expect(screen.getByTestId("composer-input")).toBeDisabled();
+    expect(bar.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const usageBar = screen.getByTestId("usage-bar");
     expect(bar.compareDocumentPosition(usageBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("执行态与工作区/模型菜单（UAT-B2/B5/B13）", () => {
+  afterEach(cleanup);
+
+  it("上边框流光只在执行中挂 data-running", () => {
+    ready([event(0, "session/start", {}), event(1, "turn/start", { turn_id: "t1" })]);
+    render(<Composer />);
+    expect(screen.getByTestId("composer-card")).toHaveAttribute("data-running", "true");
+
+    cleanup();
+    const session = useAppStore.getState().sessions[0]!;
+    useAppStore.setState({ sessions: [{ ...session, status: "idle" }] });
+    render(<Composer />);
+    expect(screen.getByTestId("composer-card")).not.toHaveAttribute("data-running");
+  });
+
+  it("门户里选分组：下一条消息就建在该工作区", () => {
+    ready([]);
+    useAppStore.setState({
+      currentSessionId: null,
+      projection: { ...initialProjection, records: [], lastSeq: -1 },
+      workspaceState: {
+        version: 1,
+        workspaces: [
+          {
+            id: "w1",
+            path: "/tmp/demo",
+            title: "演示",
+            defaults: { preset: "standard" },
+            createdAt: "2026-12-17T00:00:00Z",
+          },
+        ],
+        order: ["w1"],
+      },
+      selectedWorkspaceId: null,
+    });
+    render(<Composer />);
+    expect(screen.getByTestId("workspace-label")).toHaveTextContent("默认目录");
+
+    fireEvent.click(screen.getByTestId("workspace-select"));
+    fireEvent.click(screen.getByTestId("workspace-option"));
+    expect(useAppStore.getState().workspaceState.lastSelectedWorkspaceId).toBe("w1");
+  });
+
+  it("设置里加过的宿主 provider 出现在模型菜单并可切换", () => {
+    ready([event(0, "session/start", { provider: "mock" })]);
+    const original = useAppStore.getState().switchModel;
+    const switchModel = vi.fn().mockResolvedValue("ok");
+    useAppStore.setState({
+      switchModel,
+      providers: [
+        {
+          id: "p1",
+          mode: "preset",
+          preset: "deepseek",
+          provider: "deepseek",
+          base_url: "https://api.deepseek.com",
+          model: "deepseek-chat",
+          proxy: "",
+          has_token: true,
+          default: true,
+        },
+      ],
+    });
+    render(<Composer />);
+
+    fireEvent.click(screen.getByTestId("model-select"));
+    const option = screen.getByTestId("model-option");
+    expect(option).toHaveAttribute("data-key", "provider:p1");
+    expect(option).toHaveTextContent("deepseek/deepseek-chat");
+    fireEvent.click(option);
+    expect(switchModel).toHaveBeenCalledWith({
+      provider: "deepseek",
+      model: "deepseek-chat",
+      base_url: "https://api.deepseek.com",
+    });
+    useAppStore.setState({ switchModel: original });
   });
 });

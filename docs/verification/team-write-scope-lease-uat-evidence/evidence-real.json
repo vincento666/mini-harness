@@ -1,0 +1,113 @@
+{
+  "U9": {
+    "construct": "真实端点 deepseek/deepseek-flash（显式代理 127.0.0.1:18080）；两个会话共用一张表；holder 的 write 执行段注入 6.5 s，waiter 1.5 s 后开始（真模型自己决定 read→write）",
+    "holder": {
+      "session_id": "e17dac7324bc498188ac2a10389611eb",
+      "log": "sessions/U9/e17dac7324bc498188ac2a10389611eb.jsonl",
+      "results": [
+        {
+          "tool_call_id": "call_00_TTckW9EqQG6Di3AcSn1F0631",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: 起始",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "call_00_9IPydc3mQlgo6SGIustn1021",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 notes.md（11 个字符）",
+          "elapsed_s": 6.502
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 3,
+        "model/request": 3,
+        "model/response": 3,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 3,
+        "step/start": 3,
+        "tool/call": 2,
+        "tool/result": 2,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 7.953
+    },
+    "waiter": {
+      "session_id": "5a0769f141f14f429a31b059033b7911",
+      "log": "sessions/U9/5a0769f141f14f429a31b059033b7911.jsonl",
+      "results": [
+        {
+          "tool_call_id": "call_00_091GHXHmzEZfFiQ8dEtY8676",
+          "tool": "read",
+          "outcome": "OK",
+          "content": "1: 起始",
+          "elapsed_s": 0.001
+        },
+        {
+          "tool_call_id": "call_00_xTJgeofZ8Tex1W6UB5gU9093",
+          "tool": "write",
+          "outcome": "DENIED_BY_FENCE",
+          "content": "文件 notes.md 正被会话 e17dac73 的 write 写入，等待 5 秒后仍未释放；稍后重试或换别的文件。",
+          "elapsed_s": 5.002
+        },
+        {
+          "tool_call_id": "call_00_AVZoDrYAOj2wi44LRVXQ2636",
+          "tool": "write",
+          "outcome": "OK",
+          "content": "写了 notes.md（11 个字符）",
+          "elapsed_s": 0.001
+        }
+      ],
+      "approvals": [],
+      "event_types": [
+        "context/assembled",
+        "model/request",
+        "model/response",
+        "session/end",
+        "session/start",
+        "step/end",
+        "step/start",
+        "tool/call",
+        "tool/result",
+        "turn/end",
+        "turn/start"
+      ],
+      "event_type_counts": {
+        "context/assembled": 4,
+        "model/request": 4,
+        "model/response": 4,
+        "session/end": 1,
+        "session/start": 1,
+        "step/end": 4,
+        "step/start": 4,
+        "tool/call": 3,
+        "tool/result": 3,
+        "turn/end": 1,
+        "turn/start": 1
+      },
+      "error_fence": [],
+      "stop_reason": "MODEL_COMPLETED",
+      "wall_s": 7.414
+    },
+    "file_notes": "起始\nwaiter行\n"
+  }
+}

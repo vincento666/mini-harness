@@ -42,7 +42,7 @@
 
 - 这些动作都不要先读，都不做 digest CAS；外部并发改写以最后写入者为准，唯一子串匹配让替换/删除在目标
   不存在或不再唯一时安全失败。
-- 它们都算写：`read-only` → `DENIED_BY_FENCE`；`ask` → `approval/request`；计划模式 → `DENIED_BY_PLAN`。
+- 它们都算写：`read-only` → `DENIED_BY_FENCE`；`ask` → `approval/request`。计划模式**不**额外拒绝它们（ADR-0077 只硬拦 `subagent` / `team_spawn` / `team_stop`），写类交由审批与沙箱。
 - 模式互斥：flat 下调用 `memory_write_topic` / `delete_topic`、索引模式下四个 flat 动作都返回
   `MEMORY_INDEX_MODE`；`consolidate` 只支持 flat（topic 级巩固 deferred）。
 - `consolidate` 的证据只认当前会话日志里 `user/message` 与 `tool/result` 的 `content`，且必须恰好出现一次；

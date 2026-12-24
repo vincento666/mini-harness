@@ -1,5 +1,6 @@
-"""seam ③④⑤⑥ 共用的 fixture 仓库路径常量与复制 helper（fixture 仓库只读，测试只复制不修改）。
+"""seam ③④⑤⑥ 共用的 fixture 仓库路径常量、复制 helper 与文件系统探测 helper。
 
+fixture 仓库只读：测试只复制不修改。
 `REPO_ROOT` 与 `PYPROJECT_TOML` 是给 seam ⑥ 的子进程用的：CLI 测试的 cwd 在仓库外，
 coverage 的配置与 partial 数据文件都要显式指回仓库根（见 `tests/cli_blackbox.py`）。
 """
@@ -40,6 +41,27 @@ def copy_repo_to(destination: Path) -> Path:
     return destination
 
 
+def case_sensitive(directory: Path) -> bool:
+    """这份文件系统在这个目录里是否区分大小写——实测，不按平台名猜。
+
+    写两份只在大小写上不同的文件，再各读一遍：读回的都是自己写的内容才说明两个条目同时存在。
+    折叠大小写的卷（NTFS 默认目录、APFS 默认卷）上第二次写会覆盖第一次，读回的都是后写的。
+    探测文件用完即删，调用方拿到的目录不留痕迹。
+    """
+    lower = directory / "case-probe.md"
+    upper = directory / "CASE-PROBE.MD"
+    try:
+        lower.write_text("lower\n", encoding="utf-8")
+        upper.write_text("upper\n", encoding="utf-8")
+        return (
+            lower.read_text(encoding="utf-8") == "lower\n"
+            and upper.read_text(encoding="utf-8") == "upper\n"
+        )
+    finally:
+        lower.unlink(missing_ok=True)
+        upper.unlink(missing_ok=True)
+
+
 __all__ = [
     "COMPACTION_SCENARIO",
     "EDIT_FIVE_MD_SCENARIO",
@@ -55,5 +77,6 @@ __all__ = [
     "TOOL_THEN_EXHAUST_SCENARIO",
     "UNKNOWN_TOOL_SCENARIO",
     "WRITE_OUTSIDE_SCENARIO",
+    "case_sensitive",
     "copy_repo_to",
 ]

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from mini_harness.events import read_events
 from mini_harness.tools.dispatch import DispatchOutcome
-from paths import copy_repo_to
+from paths import case_sensitive, copy_repo_to
 from tool_harness import DONE, dispatch_call, run_fixture_session, tool_call_entry, tool_outcomes
 
 _ORIGINAL = "第一行 目标\n第二行 别的\n第三行 目标\n"
@@ -216,6 +218,28 @@ async def test_a_write_does_not_count_as_having_read_it(tmp_path: Path) -> None:
 
     assert tool_outcomes(log) == ["OK", "WRITE_WITHOUT_READ"]
     assert (tmp_path / "new.md").read_text(encoding="utf-8") == "新写的\n"
+
+
+async def test_a_case_variant_does_not_borrow_another_files_read(tmp_path: Path) -> None:
+    """seam ③：读过 `A.MD` 后 `edit` 没读过的 `a.md` 是 `WRITE_WITHOUT_READ`，不是 `STALE_EDIT`。
+
+    `STALE_EDIT` 把「没读过」误报成「过期」，且内容相同时会静默改到没读过的文件。
+    """
+    if not case_sensitive(tmp_path):
+        pytest.skip("这份文件系统折叠大小写：两份仅大小写不同的文件无法共存")
+    (tmp_path / "A.MD").write_text("甲\n", encoding="utf-8")
+    (tmp_path / "a.md").write_text("乙\n", encoding="utf-8")
+    entries = [
+        tool_call_entry("read", "c1", file_path="A.MD"),
+        tool_call_entry("edit", "c2", file_path="a.md", old_string="乙", new_string="改"),
+        DONE,
+    ]
+
+    log, _ = await run_fixture_session(tmp_path, "s-case-variant-edit", entries)
+
+    assert tool_outcomes(log) == ["OK", "WRITE_WITHOUT_READ"]
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "乙\n"
+    assert (tmp_path / "A.MD").read_text(encoding="utf-8") == "甲\n"
 
 
 async def test_a_differently_cased_path_folds_only_where_paths_fold(tmp_path: Path) -> None:

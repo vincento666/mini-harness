@@ -1,0 +1,33 @@
+{
+  "narrow": {
+    "viewport": {
+      "width": 720,
+      "height": 900
+    },
+    "startDialog": 1,
+    "tokenModal": 0,
+    "dialogBackground": "rgba(0, 0, 0, 0.5)"
+  },
+  "models": {
+    "source": "模型列表来自端点 /models",
+    "options": [
+      "stub-model",
+      "stub-model-2"
+    ],
+    "detail": null
+  },
+  "close": {
+    "width": "24px",
+    "height": "24px",
+    "borderRadius": "8px",
+    "hoverBackground": "rgb(240, 240, 240)",
+    "restingOutline": "3px"
+  },
+  "closeFocus": {
+    "focused": true,
+    "focusVisible": true,
+    "outline": "2px solid rgb(102, 102, 102)",
+    "outlineOffset": "2px"
+  },
+  "storage": "{\"minihns.web.token\":\"uat-web-token-0123456789abcdef0123\",\"shell:settings:1\":\"{\\\"profiles\\\":[],\\\"defaults\\\":{\\\"preset\\\":\\\"standard\\\"},\\\"display\\\":{\\\"theme\\\":\\\"system\\\",\\\"showCodes\\\":false},\\\"notifications\\\":{\\\"enabled\\\":true},\\\"default_provider_id\\\":\\\"184a69c57b26\\\"}\"}"
+}

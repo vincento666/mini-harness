@@ -46,7 +46,7 @@ from mini_harness.goals import (
     render_goal_round,
 )
 from mini_harness.loop.goal_driver import NO_CONTINUE_REASONS, RoundDecision, next_round
-from mini_harness.loop.settings import SessionSettings
+from mini_harness.loop.settings import SessionSettings, TeamBudget
 from mini_harness.memory import SCOPES, MemoryState, render_memory
 from mini_harness.provider.contract import (
     AssistantTurn,
@@ -59,6 +59,7 @@ from mini_harness.provider.contract import (
     TextBlock,
     ToolCall,
     ToolDeltaSink,
+    Usage,
 )
 from mini_harness.session.delegation import DelegationState
 from mini_harness.session.stream import ChunkProducer, SessionStream
@@ -78,6 +79,7 @@ from mini_harness.tools.registry import (
     ToolCatalog,
     ToolResult,
 )
+from mini_harness.tools.team_messaging import AgentMessage
 
 # `turn/end.stop_reason` 的词表：常量与 `Literal` 同源，加一个值只改这一处。
 StopReason = Literal[
@@ -85,18 +87,22 @@ StopReason = Literal[
     "TOOL_CALLS",
     "MAX_STEPS",
     "PROVIDER_ERROR",
+    "NETWORK_ERROR",
     "ABORTED",
     "FENCE_DENIED",
     "CONTEXT_WINDOW_EXCEEDED",
+    "TEAM_BUDGET_EXCEEDED",
 ]
 
 STOP_MODEL_COMPLETED = "MODEL_COMPLETED"
 STOP_TOOL_CALLS = "TOOL_CALLS"
 STOP_MAX_STEPS = "MAX_STEPS"
 STOP_PROVIDER_ERROR = "PROVIDER_ERROR"
+STOP_NETWORK_ERROR = "NETWORK_ERROR"
 STOP_ABORTED = "ABORTED"
 STOP_FENCE_DENIED = "FENCE_DENIED"
 STOP_CONTEXT_WINDOW_EXCEEDED = "CONTEXT_WINDOW_EXCEEDED"
+STOP_TEAM_BUDGET_EXCEEDED = "TEAM_BUDGET_EXCEEDED"
 STOP_REASONS: frozenset[str] = frozenset(get_args(StopReason))
 
 # 哪个入口开的这个会话：`session/start.payload.entry` 只有这四个值（design D1；H1 加 `host`）。
@@ -117,6 +123,12 @@ def capabilities_for_entry(entry: SessionEntry) -> frozenset[str]:
 
 # provider 失败码里只有这一种触发请求级压缩与一次重试（ADR-0019）。
 PROVIDER_CONTEXT_OVERFLOW = "PROVIDER_CONTEXT_OVERFLOW"
+
+# 这两类是「无法联网」：请求根本没走通，不是上游返回了错误状态。命中即停轮，不续步。
+NETWORK_FAILURE_CODES: frozenset[str] = frozenset({"PROVIDER_TRANSPORT", "PROVIDER_TIMEOUT"})
+
+# 工具结果里表示网络不可用的两个词：权限拒绝与执行期网络故障。命中即停轮。
+NETWORK_TOOL_OUTCOMES: frozenset[str] = frozenset({"NETWORK_DISABLED", "NETWORK_ERROR"})
 
 # 同一步里同时在跑的只读调用上限；会改动文件的调用不吃这个额度，它们串行。
 MAX_PARALLEL_TOOLS = DEFAULT_MAX_PARALLEL_TOOLS
@@ -160,6 +172,45 @@ class QuestionRuntime:
     pending: str | None = None
 
 
+@dataclass
+class BudgetRuntime:
+    """团队预算的运行级读数（C-08 / D11）：token、已完成步数、运行起点。
+
+    唯一的写者是步末（每步加该步 `usage` 的四桶、步数 +1），读者是同一步末的预算判定；
+    `started_at` 在**第一次开轮**时打点（不是进程启动、也不是 `ts`），所以宿主里人机之间的
+    空闲不计入墙钟。它不落盘：日志里的 `step/end.stop_reason` 已经是结论，`replay` 不重算。
+    """
+
+    started_at: float | None = None
+    tokens: int = 0
+    steps: int = 0
+
+    def mark_started(self, now: float) -> None:
+        if self.started_at is None:
+            self.started_at = now
+
+    def consume(self, usage: Usage) -> None:
+        """一步的用量进总账：四桶相加，`reasoning` 是 `output` 的子集，不再加一次。"""
+        self.tokens += (
+            usage.input_tokens
+            + usage.cache_read_tokens
+            + usage.cache_write_tokens
+            + usage.output_tokens
+        )
+
+    def exceeded(self, limits: TeamBudget, *, now: float) -> str | None:
+        """超限的维度说明（`token` / `墙钟` / `步数`），没超返回 `None`。"""
+        if limits.max_tokens and self.tokens > limits.max_tokens:
+            return f"token {self.tokens} 超过上限 {limits.max_tokens}"
+        if limits.max_wall_seconds and self.started_at is not None:
+            elapsed = now - self.started_at
+            if elapsed > limits.max_wall_seconds:
+                return f"墙钟 {elapsed:.1f}s 超过上限 {limits.max_wall_seconds}s"
+        if limits.max_steps and self.steps >= limits.max_steps:
+            return f"步数 {self.steps} 达到上限 {limits.max_steps}"
+        return None
+
+
 # 步末钩子：`(step_id, content)`。入口用它补打在流式里没有增量的那一步（chat 的渲染器）；
 # host 与 `--no-stream` 不装——前者由 SSE 的 durable 帧承载，后者由轮末投影打印。
 StepEndSink = Callable[[str, str], None]
@@ -196,6 +247,8 @@ class SessionEnv:
     # 本轮里最后一个没有答案的问题（`ask_user` 的 `QUESTION_UNAVAILABLE`）。
     # 轮首清零；轮尾还在就是「等人回答」，驱动据此不再自动续跑（design D11）。
     questions: QuestionRuntime = field(default_factory=QuestionRuntime)
+    # 团队预算的运行级读数（C-08）：一个会话一份，跨轮累积；缺省全关时不参与判定。
+    budget: BudgetRuntime = field(default_factory=BudgetRuntime)
 
 
 @dataclass(frozen=True)
@@ -267,6 +320,10 @@ class _BatchOutcome:
     failure: LogWriteFailure | LogReadFailure | InternalFailure | None = None
     denial_code: str | None = None
     denial_detail: str = ""
+    # 网络类结果：第一个命中就是本轮的停机理由（`NETWORK_DISABLED` / `NETWORK_ERROR`）。
+    network_code: str | None = None
+    network_detail: str = ""
+    network_call_id: str | None = None
     # 真正派发出去、产出了结果的调用数。取消与「未派发」不算动作（D14）。
     tool_calls: int = 0
 
@@ -523,6 +580,14 @@ async def _dispatch_batch(
         if failure is not None:
             outcome.failure = failure
             stop.set()
+            return
+        if dispatched.result.outcome in NETWORK_TOOL_OUTCOMES:
+            # 网络不可用是轮的停机理由：不把余下的调用继续跑完，也不让模型下一步再试。
+            stop.set()
+            if outcome.network_code is None:
+                outcome.network_code = dispatched.result.outcome
+                outcome.network_detail = dispatched.result.content
+                outcome.network_call_id = call.id
             return
         if dispatched.fence_code is not None:
             stop.set()
@@ -813,22 +878,25 @@ async def _provider_error(
         if partial_blocks
         else []
     )
+    network = failure.code in NETWORK_FAILURE_CODES
+    detail = f"无法联网：{failure.detail}" if network else failure.detail
+    stop_reason = STOP_NETWORK_ERROR if network else STOP_PROVIDER_ERROR
     written = _append_all(
         log,
         [
             *retry_events,
             *attempt,
-            ("error/model", {"step_id": step_id, "code": failure.code, "detail": failure.detail}),
-            ("step/end", {"step_id": step_id, "stop_reason": STOP_PROVIDER_ERROR}),
+            ("error/model", {"step_id": step_id, "code": failure.code, "detail": detail}),
+            ("step/end", {"step_id": step_id, "stop_reason": stop_reason}),
         ],
     )
     if written is not None:
         return _turn_failure(written, steps)
     return TurnOutcome(
-        stop_reason=STOP_PROVIDER_ERROR,
+        stop_reason=stop_reason,
         steps=steps,
         failure_code=failure.code,
-        detail=failure.detail,
+        detail=detail,
     )
 
 
@@ -1131,6 +1199,8 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "approval": settings.approval,
         # 开关请求值（m15b）：`danger-full-access` 会绕过 OS 层，所以它不代表每次调用都套了。
         "os_write_deny": settings.os_write_deny,
+        # 工具联网权限：只约束网络类工具，不改变 provider 自己的端点连接。
+        "network_access": settings.network_access,
         "components": env.components.payload(),
         "reasoning_effort": settings.reasoning_effort,
         "window": settings.window,
@@ -1222,6 +1292,8 @@ async def run_turn(
     """
     # 轮首清空：上一轮没答完的问题不带进新轮（与 `todos` 的轮作用域同一条边界）。
     env.questions.pending = None
+    # 团队预算的墙钟从**第一次开轮**算起：进程启动与宿主里人机之间的空闲都不计入。
+    env.budget.mark_started(time.monotonic())
     if goal_round is not None:
         if user_message is not None or message_source is not None:
             raise ValueError("goal_round 与 user_message / message_source 不能同时给")
@@ -1701,15 +1773,52 @@ async def _run_steps(
         if batch.failure is not None:
             return _turn_failure(batch.failure, steps)
         tool_calls += batch.tool_calls
+        if batch.network_code is not None:
+            written = _append_all(
+                log,
+                [
+                    (
+                        "error/network",
+                        {
+                            "step_id": step_id,
+                            "tool_call_id": batch.network_call_id,
+                            "code": batch.network_code,
+                            "detail": batch.network_detail,
+                        },
+                    ),
+                    ("step/end", {"step_id": step_id, "stop_reason": STOP_NETWORK_ERROR}),
+                ],
+            )
+            if written is not None:
+                return _turn_failure(written, steps)
+            return TurnOutcome(
+                stop_reason=STOP_NETWORK_ERROR,
+                steps=steps,
+                failure_code=batch.network_code,
+                detail=batch.network_detail,
+                tool_calls=tool_calls,
+            )
         if batch.denial_code is not None:
             fence_denied = True
             denial_code = batch.denial_code
             denial_detail = batch.denial_detail
 
+        # 步末预算读数（C-08）：本步用量进总账、已完成步数 +1，再按部署上限判定。
+        # 三个维度全关时整段跳过——不拿 0 当上限，也不改任何既有判定。
+        budget_detail: str | None = None
+        if settings.team_budget.enabled:
+            env.budget.consume(generated.usage)
+            env.budget.steps += 1
+            budget_detail = env.budget.exceeded(settings.team_budget, now=time.monotonic())
+
         if cancel.is_set():
             stop_reason = STOP_ABORTED
         elif fence_denied:
             stop_reason = STOP_FENCE_DENIED
+        elif budget_detail is not None:
+            # 预算优先于 `MAX_STEPS`（轮内软上限）与「模型自己收尾」：超限是部署声明的硬上限，
+            # 这一步必须以预算词显式收尾，不能被读成「这一步正常完成」。
+            stop_reason = STOP_TEAM_BUDGET_EXCEEDED
         elif not generated.tool_calls:
             stop_reason = STOP_MODEL_COMPLETED
         elif steps == settings.max_steps:
@@ -1740,6 +1849,7 @@ async def _run_steps(
         if (
             cancel.is_set()
             or fence_denied
+            or budget_detail is not None
             or not generated.tool_calls
             or steps == settings.max_steps
         ):
@@ -1749,7 +1859,7 @@ async def _run_steps(
         stop_reason=stop_reason,
         steps=steps,
         failure_code=denial_code,
-        detail=denial_detail,
+        detail=budget_detail or denial_detail,
         tool_calls=tool_calls,
     )
 
@@ -1900,6 +2010,43 @@ def close_failed_round(*, env: SessionEnv, turn: TurnOutcome) -> TurnOutcome | N
     return None
 
 
+def take_team_message(env: SessionEnv) -> AgentMessage | None:
+    """轮边界的团队消息取件（C-07）：没有 Team 面的会话恒为 `None`。
+
+    取件口只有 `TeamChannel.take` 一个：它因此同时是「只在步/轮边界投递」那条纪律的落点
+    （ADR-0072）。消息由接收方自己的 `EventLog` 在下一轮轮首落账，`seq` 单点分配。
+    """
+    channel = env.components.team
+    return None if channel is None else channel.take(env.log.session_id)
+
+
+# 成员在轮边界等消息的轮询间隔（C-10）：与宿主 `wait_agent` 同一量级，不新增通知通道。
+MEMBER_POLL_SECONDS = 0.02
+
+
+async def wait_team_message(
+    env: SessionEnv, cancel: asyncio.Event, timeout: float = 0.0
+) -> AgentMessage | None:
+    """成员在轮边界阻塞等一条团队消息（C-10）：取消已置位时立刻返回 `None`。
+
+    等待仍走 `take_team_message` 这一个取件口，所以「只在轮边界投递」的纪律不变；
+    消息到达后由接收方自己开新轮并落账（单写者，ADR-0072）。
+
+    `timeout`（BL-03）是空闲上限的秒数：`0` 或负数关闭、与加这个上限之前逐点等价；正数时按
+    **单调时钟**的死线判定，到点返回 `None`——调用点因此不需要新分支，成员照既有 `break` →
+    `session/end` 收尾，终态词仍是最后一轮自己的 `stop_reason`。取件先于死线、取消先于两者。
+    """
+    deadline = None if timeout <= 0 else time.monotonic() + timeout
+    while not cancel.is_set():
+        message = take_team_message(env)
+        if message is not None:
+            return message
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+        await asyncio.sleep(MEMBER_POLL_SECONDS)
+    return None
+
+
 async def run_session_env(
     *, prompt: str, entry: SessionEntry, env: SessionEnv, cancel: asyncio.Event
 ) -> RunOutcome:
@@ -1910,7 +2057,8 @@ async def run_session_env(
 
     轮数由目标决定（design D3）：没有可续跑的目标时恰一轮；目标 `active` 且已武装时，
     每个 `turn/end` 之后按 `next_round` 判定，续跑就再开一轮。驱动不另起协程：判定与
-    开轮在同一个协程里顺序做完，写日志成功即准入。
+    开轮在同一个协程里顺序做完，写日志成功即准入。团队消息是**同一个循环**里的第三种
+    「再开一轮」的理由（C-07）：停轮之后 Inbox 还有消息就再开一轮，不新增第二条循环。
     """
     log = env.log
     started = start_session(prompt=prompt, entry=entry, env=env)
@@ -1920,6 +2068,8 @@ async def run_session_env(
     turns = 0
     steps = 0
     goal_round: GoalRound | None = None
+    # 成员（C-10）：轮收尾后不停会话，在轮边界等消息；普通子代理仍是一轮即收尾。
+    member = env.settings.team_member_name is not None
     turn = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
     while True:
         if turn.stop_reason not in STOP_REASONS:
@@ -1933,9 +2083,33 @@ async def run_session_env(
             return _run_outcome(log, settlement.failure)
         decision = settlement.decision
         if decision.kind != "continue":
-            # `stop` / `exhausted` / `awaiting_input` / `stalled` 都回到入口：
-            # 一次性入口没有人可等，问题未决时直接收会话（目标保持 active，下次 resume 再续）。
-            break
+            if member and turn.stop_reason == STOP_TEAM_BUDGET_EXCEEDED:
+                # 预算熔断是收尾理由：成员 MUST NOT 把它当成「还能等下一条消息」（C-10）。
+                break
+            # 团队消息在**轮边界**取件（C-07）：停轮判定之后先看 Inbox，再决定收会话。
+            # 取消已置位时不取——被打断的会话要按取消路径收尾，不能被消息续命。
+            message = None if cancel.is_set() else take_team_message(env)
+            if message is None and member:
+                # 成员在轮边界阻塞等消息（C-10）：这就是可观察的 `idle`；上限默认 0（关闭）。
+                message = await wait_team_message(env, cancel, env.settings.team_idle_seconds)
+            if message is None:
+                # `stop` / `exhausted` / `awaiting_input` / `stalled` 都回到入口：
+                # 一次性入口没有人可等，问题未决时直接收会话（目标保持 active，下次 resume 再续）。
+                break
+            turn = await run_turn(
+                env=env,
+                turn_id=f"s{turns + 1}",
+                first_step_index=steps + 1,
+                cancel=cancel,
+                user_message=message.content,
+                message_source=message.source(),
+            )
+            # 这一轮由队友消息开启，不是目标的自动续轮：空转计数按「有人参与」清零
+            # （`settle_turn(goal_round=False)` 的那条分支），否则上一段的 goal_round
+            # 会把它的零工具调用记到目标头上。
+            goal_round = None
+            continue
+
         assert decision.goal is not None
         goal_round = GoalRound(goal=decision.goal, round=decision.round)
         turn = await run_turn(
