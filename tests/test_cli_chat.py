@@ -969,10 +969,12 @@ def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(
     while time.monotonic() < deadline and not teardown_mark.exists():
         if process.poll() is not None:
             break
-    assert teardown_mark.exists(), (
-        "子进程没走到解释器收尾那一段：这一跑判不了 `session/end` 之后的取消"
-    )
-    assert '"session/end"' in _log_text(tmp_path), "会话收尾没落盘就先到了解释器收尾"
+    if not teardown_mark.exists() or '"session/end"' not in _log_text(tmp_path):
+        returncode, _out, err = streams.finish()
+        pytest.fail(
+            "子进程没先收好会话就到了解释器收尾"
+            f"（rc={returncode}, teardown={teardown_mark.exists()}）：{err}"
+        )
 
     # 落盘之后那一次：Python 层已经没有处理器了，这次取消必须是 no-op。
     _send_ctrl_c(process.pid)

@@ -1110,15 +1110,17 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     prompt_due = True
 
     def finish() -> TurnOutcome | None:
-        """会话收尾：先关掉控制台的 Ctrl-C，再换一个什么都不做的处理器，最后写 `session/end`。
+        """会话收尾：先换一个什么都不做的处理器，再关掉控制台的 Ctrl-C，最后写 `session/end`。
 
         `session/end` 之后落进来的取消是 no-op（design D7）：收尾已经开始就走完。
-        两层各管一段——`_mute_console_cancel()` 管控制台与解释器收尾之后那一段，
-        `_suppress_sigint` 管 Python 层还活着的那一段。不置 `SIG_IGN`：Windows 上被忽略的
-        Ctrl-C 会在解释器里炸成 `OSError: Signal 2 ignored due to race condition`。
+        两层各管一段——`_suppress_sigint` 管 Python 层还活着的那一段，`_mute_console_cancel()`
+        管控制台与解释器收尾之后那一段。不置 `SIG_IGN`：Windows 上被忽略的 Ctrl-C 会在解释器里
+        炸成 `OSError: Signal 2 ignored due to race condition`。
         """
-        _mute_console_cancel()
+        # 顺序不能反：先换处理器，Python 层从这一句起就不接取消了；反过来中间会多出一段
+        # 「Python 层还接着卡」的窗口，落进来的取消会被当成真取消，收尾就断了。
         signal.signal(signal.SIGINT, _suppress_sigint)
+        _mute_console_cancel()
         return end_session(env=env, stop_reason=session_stop_reason, steps=turn_index - 1)
 
     # 团队预算熔断（C-08）：这次运行以预算词收尾——`session/end` 与最后一轮同词，
