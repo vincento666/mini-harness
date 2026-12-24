@@ -1,0 +1,32 @@
+HTTP/1.1 200 OK
+date: Thu, 24 Dec 2026 22:22:02 GMT
+
+HTTP/2 200 
+date: Thu, 24 Dec 2026 22:22:03 GMT
+content-type: application/json; charset=utf-8
+content-length: 52939
+cache-control: private, max-age=60, s-maxage=60
+vary: Accept, Authorization, Cookie, X-GitHub-OTP,Accept-Encoding, Accept, X-Requested-With
+etag: "b7ef1cfef7eea1b75df534a9261d0fb160404dc67aef72764bbfd18394f20b9f"
+github-authentication-token-expiration: 2027-01-22 15:25:16 UTC
+x-github-media-type: github.v3; format=json
+link: <https://api.github.com/repositories/1422286639/issues?state=all&per_page=100&page=2&before=Y3Vyc29yOnYyOpLPAAABooJwDFjPAAAAAaVsCIw%3D>; rel="prev"
+x-accepted-github-permissions: issues=read
+x-github-api-version-selected: 2022-11-28
+access-control-expose-headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+access-control-allow-origin: *
+strict-transport-security: max-age=31536000; includeSubdomains; preload
+x-frame-options: deny
+x-content-type-options: nosniff
+x-xss-protection: 0
+referrer-policy: origin-when-cross-origin, strict-origin-when-cross-origin
+content-security-policy: default-src 'none'
+server: github.com
+x-ratelimit-limit: 5000
+x-ratelimit-remaining: 4198
+x-ratelimit-reset: 1798151511
+x-ratelimit-used: 802
+x-ratelimit-resource: core
+x-github-request-id: 408B:25FF6C:98F637E:F0A3527:6B2D9B0A
+x-github-edge-region: southeastasia
+

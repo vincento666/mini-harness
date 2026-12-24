@@ -1,0 +1,123 @@
+{
+  "round": "20261225-0620",
+  "repo": "vincento666/mini-harness",
+  "checked_at_utc": "2026-12-24T22:21:56Z",
+  "read_mode": "authenticated GitHub REST API read-only GET (GITHUB_TOKEN present)",
+  "baseline_round": "20261225-0520",
+  "open_total": 2,
+  "open_total_items_incl_pr": 144,
+  "new_vs_baseline": [],
+  "closed_vs_baseline": [],
+  "changed_vs_baseline": [],
+  "unchanged_vs_baseline": [
+    9,
+    8
+  ],
+  "issues": [
+    {
+      "number": 9,
+      "title": "性能问题",
+      "state": "open",
+      "state_reason": null,
+      "author": "Jboy-H",
+      "labels": [],
+      "comments": 0,
+      "created_at": "2026-12-17T09:01:06Z",
+      "updated_at": "2026-12-17T09:01:06Z",
+      "closed_at": null,
+      "url": "https://github.com/vincento666/mini-harness/issues/9",
+      "is_pr": false,
+      "body": "执行任务过程中，程序界面容易卡死，无任何反应。",
+      "body_bytes": 69,
+      "body_sha256": "d49af851b64b223ce5eeb61e72892d6e7e8924c4fb55e899d8ff343a3f68ec18",
+      "comments_api_list_len": 0,
+      "comment_authors": [],
+      "body_matches_baseline": true,
+      "changed_vs_baseline": false,
+      "baseline_changes": [],
+      "classification": "bug report without reproduction steps or clear error output",
+      "action": "skip: already handled by 0.1.5 UI task (fix bb952d1, per flow rule 3); unchanged this round"
+    },
+    {
+      "number": 8,
+      "title": "接入外部apikey问题",
+      "state": "open",
+      "state_reason": null,
+      "author": "Jboy-H",
+      "labels": [],
+      "comments": 0,
+      "created_at": "2026-12-17T08:51:04Z",
+      "updated_at": "2026-12-17T08:51:04Z",
+      "closed_at": null,
+      "url": "https://github.com/vincento666/mini-harness/issues/8",
+      "is_pr": false,
+      "body": "接入外部模型apikey无法选择模型和思考强度",
+      "body_bytes": 57,
+      "body_sha256": "4df89d72d14e243da6db9e55e8a06128a7c06db593fa09b30630af8dfcded3a5",
+      "comments_api_list_len": 0,
+      "comment_authors": [],
+      "body_matches_baseline": true,
+      "changed_vs_baseline": false,
+      "baseline_changes": [],
+      "classification": "feature/enhancement request - no repro, no error text",
+      "action": "skip: already handled by 0.1.5 provider task (flow rule 3); unchanged this round"
+    }
+  ],
+  "numbering": {
+    "items_total": 206,
+    "min_number": 1,
+    "max_number": 206,
+    "unique_numbers": 206,
+    "duplicates": [],
+    "gaps": [],
+    "pr_total": 204,
+    "pr_open": 142,
+    "pr_closed_only": 42,
+    "pr_merged": 20,
+    "issue_numbers": [
+      8,
+      9
+    ],
+    "open_issue_numbers": [
+      8,
+      9
+    ],
+    "issue_pr_number_overlap": [],
+    "closure": "204 + 2 = 206 = max #206 → 闭合",
+    "search_cross_check": {
+      "search_issue_open": [
+        2,
+        false
+      ],
+      "search_issue_all": [
+        2,
+        false
+      ],
+      "search_issue_closed": [
+        0,
+        false
+      ],
+      "search_pr_all": [
+        204,
+        false
+      ]
+    },
+    "pr_numbers_above_baseline_max": [
+      {
+        "number": 205,
+        "is_pr": true,
+        "state": "closed",
+        "created_at": "2026-12-24T22:08:13Z",
+        "title": "[auto] change/n2-plus-shell-encoding"
+      },
+      {
+        "number": 206,
+        "is_pr": true,
+        "state": "open",
+        "created_at": "2026-12-24T22:08:14Z",
+        "title": "change(n2+shell): 组合 N2 覆盖率收口与壳 vitest 编码修复（承 #203 + #204）"
+      }
+    ],
+    "baseline_max_number": 204
+  }
+}

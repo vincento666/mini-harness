@@ -1,0 +1,15 @@
+rate_limit HTTP 200 remaining=4961 resource=core at 2026-12-24T22:21:56Z
+open_issues_p1 HTTP 200 remaining=4205 resource=core at 2026-12-24T22:21:57Z
+open_issues_p2 HTTP 200 remaining=4201 resource=core at 2026-12-24T22:21:59Z
+all_items_p1 HTTP 200 remaining=4200 resource=core at 2026-12-24T22:22:00Z
+all_items_p2 HTTP 200 remaining=4199 resource=core at 2026-12-24T22:22:02Z
+all_items_p3 HTTP 200 remaining=4198 resource=core at 2026-12-24T22:22:03Z
+issue_9 HTTP 200 remaining=4197 resource=core at 2026-12-24T22:22:04Z
+issue_9_comments HTTP 200 remaining=4196 resource=core at 2026-12-24T22:22:04Z
+issue_8 HTTP 200 remaining=4195 resource=core at 2026-12-24T22:22:05Z
+issue_8_comments HTTP 200 remaining=4194 resource=core at 2026-12-24T22:22:06Z
+search_issue_open HTTP 200 remaining=29 resource=search at 2026-12-24T22:22:07Z
+search_issue_all HTTP 200 remaining=28 resource=search at 2026-12-24T22:22:08Z
+search_issue_closed HTTP 200 remaining=27 resource=search at 2026-12-24T22:22:09Z
+search_pr_all HTTP 200 remaining=26 resource=search at 2026-12-24T22:22:12Z
+rate_limit_final HTTP 200 remaining=4961 resource=core at 2026-12-24T22:22:12Z

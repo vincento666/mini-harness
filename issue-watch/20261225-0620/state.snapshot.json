@@ -1,0 +1,212 @@
+{
+  "repo": "vincento666/mini-harness",
+  "last_round": "20261225-0620",
+  "last_checked_utc": "2026-12-24T22:21:56Z",
+  "last_checked_local": "2026-12-25 06:22 (Asia/Shanghai)",
+  "status_machine": "normal (heartbeat)",
+  "read_mode": "authenticated GitHub REST API read-only GET (GITHUB_TOKEN present)",
+  "open_total": 2,
+  "closed_total": 0,
+  "issue_total_all_states": 2,
+  "open_issue_numbers": [
+    8,
+    9
+  ],
+  "seen_numbers": [
+    8,
+    9
+  ],
+  "open_issues": [
+    {
+      "number": 9,
+      "title": "性能问题",
+      "state": "open",
+      "state_reason": null,
+      "author": "Jboy-H",
+      "labels": [],
+      "comments": 0,
+      "created_at": "2026-12-17T09:01:06Z",
+      "updated_at": "2026-12-17T09:01:06Z",
+      "closed_at": null,
+      "url": "https://github.com/vincento666/mini-harness/issues/9",
+      "is_pr": false,
+      "body": "执行任务过程中，程序界面容易卡死，无任何反应。",
+      "body_bytes": 69,
+      "body_sha256": "d49af851b64b223ce5eeb61e72892d6e7e8924c4fb55e899d8ff343a3f68ec18",
+      "comments_api_list_len": 0,
+      "comment_authors": [],
+      "body_matches_baseline": true,
+      "changed_vs_baseline": false,
+      "baseline_changes": [],
+      "classification": "bug report without reproduction steps or clear error output",
+      "action": "skip: already handled by 0.1.5 UI task (fix bb952d1, per flow rule 3); unchanged this round"
+    },
+    {
+      "number": 8,
+      "title": "接入外部apikey问题",
+      "state": "open",
+      "state_reason": null,
+      "author": "Jboy-H",
+      "labels": [],
+      "comments": 0,
+      "created_at": "2026-12-17T08:51:04Z",
+      "updated_at": "2026-12-17T08:51:04Z",
+      "closed_at": null,
+      "url": "https://github.com/vincento666/mini-harness/issues/8",
+      "is_pr": false,
+      "body": "接入外部模型apikey无法选择模型和思考强度",
+      "body_bytes": 57,
+      "body_sha256": "4df89d72d14e243da6db9e55e8a06128a7c06db593fa09b30630af8dfcded3a5",
+      "comments_api_list_len": 0,
+      "comment_authors": [],
+      "body_matches_baseline": true,
+      "changed_vs_baseline": false,
+      "baseline_changes": [],
+      "classification": "feature/enhancement request - no repro, no error text",
+      "action": "skip: already handled by 0.1.5 provider task (flow rule 3); unchanged this round"
+    }
+  ],
+  "processed": {
+    "8": "已于 0.1.5 provider 任务处理（外部 apikey 无法选择模型与思考强度）；按去重规则跳过",
+    "9": "已于 0.1.5 UI 任务处理（执行中界面卡死/性能，修复提交 bb952d1）；按去重规则跳过"
+  },
+  "last_round_delta": {
+    "baseline_round": "20261225-0520",
+    "new": [],
+    "closed": [],
+    "changed": [],
+    "unchanged": [
+      9,
+      8
+    ],
+    "new_comments": 0,
+    "note": "issue 侧零变化：#8/#9 state=open、labels=[]、comments=0、updated_at 均为 2026-12-17 未变，正文 sha256 与上轮逐字节一致（4df89d72 / d49af851）。PR 侧仅编号闭合计数：PR 202→204（新增 #205 closed、#206 open；merged 20、open 141→142、closed-only 41→42），issue 2→2，204+2=206=最大编号 #206 仍闭合；issue 无新增、无关闭。"
+  },
+  "numbering": {
+    "items_total": 206,
+    "min_number": 1,
+    "max_number": 206,
+    "unique_numbers": 206,
+    "duplicates": [],
+    "gaps": [],
+    "pr_total": 204,
+    "pr_open": 142,
+    "pr_closed_only": 42,
+    "pr_merged": 20,
+    "issue_numbers": [
+      8,
+      9
+    ],
+    "open_issue_numbers": [
+      8,
+      9
+    ],
+    "issue_pr_number_overlap": [],
+    "closure": "204 + 2 = 206 = max #206 → 闭合",
+    "search_cross_check": {
+      "search_issue_open": [
+        2,
+        false
+      ],
+      "search_issue_all": [
+        2,
+        false
+      ],
+      "search_issue_closed": [
+        0,
+        false
+      ],
+      "search_pr_all": [
+        204,
+        false
+      ]
+    },
+    "pr_numbers_above_baseline_max": [
+      {
+        "number": 205,
+        "is_pr": true,
+        "state": "closed",
+        "created_at": "2026-12-24T22:08:13Z",
+        "title": "[auto] change/n2-plus-shell-encoding"
+      },
+      {
+        "number": 206,
+        "is_pr": true,
+        "state": "open",
+        "created_at": "2026-12-24T22:08:14Z",
+        "title": "change(n2+shell): 组合 N2 覆盖率收口与壳 vitest 编码修复（承 #203 + #204）"
+      }
+    ],
+    "baseline_max_number": 204
+  },
+  "unreadable_items": [],
+  "awaiting_human": [
+    "#8/#9 在 0.1.5 上实测后决定是否关闭；若仍复现需补版本号、复现路径与日志",
+    "关闭 issue / 打标签 / 写评论属写操作，按边界须人工执行",
+    "#9 修复提交 bb952d1 是否已随版本发布，需人工确认",
+    "#8 若推进需人工 triage 打 accepted 后进入实现排期"
+  ],
+  "evidence_dir": "/home/trae/issue-watch/20261225-0620/",
+  "rounds_tail": [
+    {
+      "round": "20261225-0220",
+      "checked_at_utc": "2026-12-24T18:21:58Z",
+      "read_mode": "authenticated_api",
+      "open_issue_numbers": [
+        8,
+        9
+      ],
+      "new_issues": [],
+      "closed_issues": [],
+      "status_machine": "normal (heartbeat)"
+    },
+    {
+      "round": "20261225-0320",
+      "checked_at_utc": "2026-12-24T19:21:16Z",
+      "read_mode": "authenticated_api",
+      "open_issue_numbers": [
+        8,
+        9
+      ],
+      "new_issues": [],
+      "closed_issues": [],
+      "status_machine": "normal (heartbeat)"
+    },
+    {
+      "round": "20261225-0420",
+      "checked_at_utc": "2026-12-24T20:21:14Z",
+      "read_mode": "authenticated_api",
+      "open_issue_numbers": [
+        8,
+        9
+      ],
+      "new_issues": [],
+      "closed_issues": [],
+      "status_machine": "normal (heartbeat)"
+    },
+    {
+      "round": "20261225-0520",
+      "checked_at_utc": "2026-12-24T21:21:20Z",
+      "read_mode": "authenticated_api",
+      "open_issue_numbers": [
+        8,
+        9
+      ],
+      "new_issues": [],
+      "closed_issues": [],
+      "status_machine": "normal (heartbeat)"
+    },
+    {
+      "round": "20261225-0620",
+      "checked_at_utc": "2026-12-24T22:21:56Z",
+      "read_mode": "authenticated_api",
+      "open_issue_numbers": [
+        8,
+        9
+      ],
+      "new_issues": [],
+      "closed_issues": [],
+      "status_machine": "normal (heartbeat)"
+    }
+  ]
+}
