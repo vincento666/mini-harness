@@ -79,11 +79,183 @@ uv run --frozen minihns host --http --host 127.0.0.1 --port 7831 \
 
 ## 观察表
 
+> 本表只填「观察值」。**「判决」列留空**，由独立会话判决。
+> 执行事实：分支 `uat/team-model-tiering`，基线 `aea1260`，2026-12-24T01:06Z–01:22Z，真实端点
+> `api.deepseek.com` + 真实 `DEEPSEEK_API_KEY`；宿主命令按上文「跑前准备」，模型名用
+> `deepseek-chat` / `deepseek-reasoner`（端点 `/models` 只列 `deepseek-flash` / `deepseek-v4-pro`，
+> 这两个名字是别名，端点实测接受，响应 `model` 一律回 `deepseek-flash`）。
+> 证据标注：`measured` = 本次原始输出可复核；`inferred` = 由代码/输出推断；`guess` = 未验证猜测。
+> 原始输出见下文 §证据 U1–U6；会话日志在 `/tmp/tiering-uat/sessions*/`（沙箱临时目录，不随分支保留）。
+
 | # | 场次 | 观察值 | 判决 |
 | --- | --- | --- | --- |
-| 1 | U1 | | |
-| 2 | U2 | | |
-| 3 | U3 | | |
-| 4 | U4 | | |
-| 5 | U5 | | |
-| 6 | U6 | | |
+| 1 | U1 | **measured**：父会话 `0ae063669bd841d1923edc583bfe7dc7`（`--model deepseek-reasoner` 起跑）`session/start.model=deepseek-reasoner`，四条 `model/request.model`（U1 轮 2 条 + U2 轮 2 条）全为 `deepseek-reasoner`；成员 `b72518c4b2ab4033ac356e384895c12e`（`team_spawn preset=explorer`）`session/start.model=deepseek-chat`、`parent_session_id=0ae06366…`，2 条 `model/request.model` 全为 `deepseek-chat`；两边的 `provider=deepseek` / `base_url=https://api.deepseek.com` / `api_key_env=DEEPSEEK_API_KEY` 逐字相同；成员 `session/start.tools=["read","glob","grep"]`。<br>**measured（附加观测）**：同一场景把 `base_url` 指向本地记录反代再转真实 `api.deepseek.com`（凭据仍是真实 `DEEPSEEK_API_KEY`）时，成员那 2 次**线上请求体** `model=deepseek-reasoner`（即父模型），日志里记的 `deepseek-chat` 没有出现在任何线上请求体里。<br>原始输出见 §证据 U1 | |
+| 2 | U2 | **measured**：同一父会话下成员 `ca7d2164f043461da2ec81758ed1e08e`（`team_spawn preset=reviewer`，配置里该 preset 未写 `model`）`session/start.model=deepseek-reasoner`（= 父模型），2 条 `model/request.model` 均为 `deepseek-reasoner`；`provider` / `base_url` / `api_key_env` 与父逐字相同；`session/start.tools=["read"]`。<br>原始输出见 §证据 U2 | |
+| 3 | U3 | **measured**（按文档字面配置：`[subagent.presets.explorer]` 只写 `model`、不写 `tools`）：`minihns host` **正常启动**（stderr `host 监听 http://127.0.0.1:7841`，60 s 未自行退出，`timeout` 以 124 收尾），`POST /sessions` 回 `400`、`code=INVALID_ARGUMENT`、`detail=[subagent.presets.explorer].tools 必须是字符串数组`。<br>**measured**（补上 `tools` 后再写 `model`，`minihns run`）：退出码 **2**；stderr 原文 `INVALID_ARGUMENT: [subagent.presets.explorer] 不接受 model：成员模型写在 [team.presets.explorer].model，[subagent.presets] 只服务普通 subagent`；`sessions-u3b/` 里没有新日志。<br>**measured**：stderr 全文没有 `CONFIG_INVALID_VALUE` 字样（CLI 把配置失败统一印成 `INVALID_ARGUMENT`）；`tests/test_team_presets.py::test_a_model_on_the_legacy_table_is_a_migration_hint` 断言的内部码是 `CONFIG_INVALID_VALUE`，与本条 detail 逐字相同。<br>**measured**：`minihns host` 的启动期不校验该键，错误暴露在创建会话时（见本条第一段）。<br>原始输出见 §证据 U3 | |
+| 4 | U4 | **measured**：`SubagentArgs.model_json_schema()` 的 `properties=[task,max_steps,sandbox]`、`TeamSpawnArgs` 的 `properties=[name,task,preset]`；两者 `additionalProperties=false` 且 `model_config.extra=forbid`；对两份 schema 递归扫键名 `model` / `tier` / `auto`，命中 **0** 条。<br>**measured**：`agent_preset` 只在部署配了 `[subagent].allowed_presets` 时由 `_args_model` 动态加入（`src/mini_harness/tools/subagent.py:497-511`）；本场次配置未配，故 schema 里没有该字段。<br>**measured**：成员 `session/start.tools` 与 preset 声明逐字一致（explorer `["read","glob","grep"]`、reviewer `["read"]`）；线上实际工具数（记录反代 `tools_count`）：父 24、explorer 成员 3。<br>**measured（口径差异）**：父 `session/start.tools` 只有 18 项、**不含** team 工具，而同一会话 `model/request.tools` 有 24 项、含 `send_message` / `team_spawn` 等 6 个 team 工具。<br>原始输出见 §证据 U4 | |
+| 5 | U5 | **measured**（`max_tokens=50`）：父 `28c915443a0d4df28ed324f630fdbebc` `turn/end.stop_reason=TEAM_BUDGET_EXCEEDED`（`steps=1`，1 条 `model/request`）；父 `tool/result` `outcome=OK`、`content=成员已创建：fde370e2f586407584223c0b7210a823`；成员 `fde370e2…` 的 `model/request` 只有 1 条（`model=deepseek-reasoner`），`turn/end.stop_reason=ABORTED`，其 `read` 结果为 `ABORTED_BEFORE_DISPATCH`。<br>**measured**（`max_tokens=12000`）：父 `8165e7b3…` 2 条 `model/request`，`turn/end=TEAM_BUDGET_EXCEEDED`（两步累计 8866+8981=17847 > 12000）；成员 `a45d200b…` 仍为 `ABORTED`（1 条 `model/request`）。<br>**measured**（`max_tokens=20000`，任务让成员多步读 8 个文件）：成员 `4d7aae7c…` `turn/end.stop_reason=TEAM_BUDGET_EXCEEDED`（两步累计 4443+24373=28816 > 20000），其 `model/request` 2 条取值全为 `deepseek-reasoner`；父 `79aff8af…` 的 `tool/result` 仍是 `OK / 成员已创建：4d7aae7c…`，随后父收到来源 `kind=agent` 的成员收尾消息（正文含 `status=io_failed；stop_reason=TEAM_BUDGET_EXCEEDED`），父首轮 `turn/end=MODEL_COMPLETED`、第二轮 `turn/end=FENCE_DENIED`（该轮 `bash` 被围栏拒）。<br>**measured**：三份额度下成员日志里 `model/request.model` 都只有 1 个取值，没有换模型的第二次调用。<br>原始输出见 §证据 U5 | |
+| 6 | U6 | **measured**：`/health` 三处（`main@dd45448`、本分支 team 开、本分支 team 关）均为 `protocol=1`、`features=["delta","chunks"]`、`capabilities` 键集 `{allow_danger_full_access, allow_auto_approval, max_sessions, queue_depth, approval_timeout_seconds}`。<br>**measured**：`git grep -n "model/selected" -- src tests` 无命中；三份日志的事件类型集合内也没有 `model/selected`，集合与 `main` 相同。<br>**measured**：普通 `subagent` 的子会话工具表：`main` 16 项、本分支 team 关 16 项（逐字相同）、本分支 team 开 24 项（多 6 个 team 工具）。<br>**measured**：`subagent` 的 `tool/result` 措辞与 `main` 不同——`main` 直接回子会话原文（以「AGENTS.md 前 3 行原样如下…」开头），本分支为「子会话 <session id> 结束（MODEL_COMPLETED）」+ 换行 +「子会话最后的文本：」+ 原文；本分支「team 开」与「team 关」两次的措辞逐字同形。<br>**measured**：三次运行的模型文本互不相同（逐字不相等），故「文本逐字不变」在本场次取不到相等样本。<br>原始输出见 §证据 U6 | |
+
+## 证据
+
+> 下列命令在本分支工作区（HEAD `aea1260`）执行；`sessions*/` 是本轮各自独立的 `--session-dir`。
+> `jq` 过滤会话日志的通用写法：
+> `jq -c 'select(.type=="model/request") | {model:.payload.model, provider:.payload.provider, base_url:.payload.base_url, api_key_env:.payload.api_key_env}' <log>`
+
+### 证据 U1
+
+```bash
+# 父会话与成员会话的模型位（两文件同一命令各跑一次）
+jq -c 'select(.type=="session/start") | {model:.payload.model, parent:.payload.parent_session_id, tools:.payload.tools}' \
+  /tmp/tiering-uat/sessions/0ae063669bd841d1923edc583bfe7dc7.jsonl \
+  /tmp/tiering-uat/sessions/b72518c4b2ab4033ac356e384895c12e.jsonl
+```
+```text
+{"model":"deepseek-reasoner","parent":null,"tools":["read","write","edit","glob","grep","bash","subagent","skill","exit_plan_mode","present","ask_user","todo","get_todos","get_goal","create_goal","update_goal","memory","memory_write_topic"]}
+{"model":"deepseek-chat","parent":"0ae063669bd841d1923edc583bfe7dc7","tools":["read","glob","grep"]}
+```
+```text
+# model/request（父 4 条＝U1 轮 2 + U2 轮 2 / 成员 2 条）
+父：deepseek-reasoner ×4，provider=deepseek，base_url=https://api.deepseek.com，api_key_env=DEEPSEEK_API_KEY
+成员：deepseek-chat ×2，provider=deepseek，base_url=https://api.deepseek.com，api_key_env=DEEPSEEK_API_KEY
+# 派生工具调用
+{"name":"team_spawn","arguments":{"name":"scout","preset":"explorer","task":"读 AGENTS.md 首段并复述"}}
+{"outcome":"OK","content":"成员已创建：b72518c4b2ab4033ac356e384895c12e"}
+```
+
+附加观测用的记录型反代（只在 `/tmp`，不入仓库；不替换模型，凭据与端点都是真的）：
+
+```bash
+# 反代把 /chat/completions 原样转发 api.deepseek.com，并记录请求体里的 model
+uv run --frozen python /tmp/tiering-uat/rec-proxy.py 7900 /tmp/tiering-uat/wire.jsonl &
+uv run --frozen minihns host --http --port 7893 --config /tmp/tiering-uat/mini.config.toml \
+  --provider deepseek --model deepseek-reasoner --base-url http://127.0.0.1:7900 \
+  --session-dir /tmp/tiering-uat/sessions-wire --workspace /tmp/tiering-uat/ws --allow-auto-approval
+# 同一句 team_spawn(name="scout", preset="explorer", task="读 AGENTS.md 首段并复述")
+```
+```text
+# wire.jsonl（顺序即到达顺序；tools_count=24 是父、3 是成员）
+{"model":"deepseek-reasoner","tools_count":24,"has_team_spawn":true,"stream":true}
+{"model":"deepseek-reasoner","tools_count":3,"has_team_spawn":false,"stream":null}
+{"model":"deepseek-reasoner","tools_count":24,"has_team_spawn":true,"stream":true}
+{"model":"deepseek-reasoner","tools_count":3,"has_team_spawn":false,"stream":null}
+# 同一次运行的成员日志（sessions-wire/a8cafc90fec746b09ec324b0c00933d9.jsonl）
+{"model":"deepseek-chat","parent":"4e229982994a441ab07a4018c1b87bb3","tools":["read","glob","grep"]}
+model/request.model = deepseek-chat ×2
+```
+
+### 证据 U2
+
+```text
+session/start（成员 ca7d2164f043461da2ec81758ed1e08e）
+{"model":"deepseek-reasoner","parent":"0ae063669bd841d1923edc583bfe7dc7","tools":["read"]}
+model/request.model = deepseek-reasoner ×2；provider=deepseek；base_url=https://api.deepseek.com；api_key_env=DEEPSEEK_API_KEY
+turn/end.stop_reason = MODEL_COMPLETED
+```
+
+### 证据 U3
+
+```bash
+# (a) 文档字面配置：只有 model、没有 tools，起 host
+uv run --frozen minihns host --http --port 7841 --config /tmp/tiering-uat/u3.config.toml \
+  --provider deepseek --model deepseek-reasoner --session-dir /tmp/tiering-uat/sessions-u3 ...
+# → stderr: host 监听 http://127.0.0.1:7841   （60 s 后被 timeout 杀掉，exit 124）
+curl -s -X POST http://127.0.0.1:7841/sessions -H "Authorization: Bearer ..." -d '{}'
+```
+```text
+{"error": {"code": "INVALID_ARGUMENT", "detail": "[subagent.presets.explorer].tools 必须是字符串数组"}}
+# sessions-u3/ 只有 . 与 ..，无日志
+```
+```bash
+# (b) 补上 tools 后再写 model，跑 run
+uv run --frozen minihns run --config /tmp/tiering-uat/u3b.config.toml \
+  --provider deepseek --model deepseek-reasoner -p "说 hi" \
+  --session-dir /tmp/tiering-uat/sessions-u3b --workspace /tmp/tiering-uat/ws
+```
+```text
+EXIT=2
+stderr: INVALID_ARGUMENT: [subagent.presets.explorer] 不接受 model：成员模型写在 [team.presets.explorer].model，[subagent.presets] 只服务普通 subagent
+sessions-u3b/ 无新日志
+# 加 --events jsonl 亦同（stderr 同上，stdout 空）
+```
+
+### 证据 U4
+
+```bash
+uv run --frozen python - <<'PY'
+from mini_harness.tools.subagent import SubagentArgs
+from mini_harness.tools.team_messaging import TeamSpawnArgs
+for name, model in (("subagent", SubagentArgs), ("team_spawn", TeamSpawnArgs)):
+    schema = model.model_json_schema()
+    print(name, list(schema.get("properties", {})), schema.get("additionalProperties"), model.model_config.get("extra"))
+PY
+```
+```text
+subagent ['task', 'max_steps', 'sandbox'] False forbid
+team_spawn ['name', 'task', 'preset'] False forbid
+# 对两份 schema 递归扫键名 model/tier/auto：命中 []
+```
+```text
+# 成员工具表（session/start.tools）
+explorer 成员：["read","glob","grep"]   reviewer 成员：["read"]
+# 线上工具数（wire.jsonl）
+父 24（含 send_message/list_agents/wait_agent/interrupt_agent/team_spawn/team_stop）
+explorer 成员 3
+# 同一父会话的两个字段口径不同
+session/start.tools = 18 项（无 team 工具）
+model/request.tools = 24 项（含 team 工具）
+```
+
+### 证据 U5
+
+```bash
+# 三档额度各起一个宿主（配置见 u5/u5b/u5c.config.toml），同一句 team_spawn 触发成员
+jq -r 'select(.type=="turn/end" or .type=="session/end") | "\(.type) \(.payload.stop_reason)"' <各会话日志>
+```
+```text
+# max_tokens=50：父 28c915443a0d4df28ed324f630fdbebc / 成员 fde370e2f586407584223c0b7210a823
+父 model/request ×1；turn/end TEAM_BUDGET_EXCEEDED steps=1
+父 tool/result outcome=OK content=成员已创建：fde370e2f586407584223c0b7210a823
+成员 model/request ×1（deepseek-reasoner）；read → outcome=ABORTED_BEFORE_DISPATCH；turn/end ABORTED steps=1
+# max_tokens=12000：父 8165e7b3bdfd4aebb045426769a762f0 / 成员 a45d200bb0f54ab3b86988453407fd60
+父 model/request ×2（step1 157+8576+133=8866；step2 195+8704+82=8981 → 累计 17847 > 12000）；turn/end TEAM_BUDGET_EXCEEDED steps=2
+成员 model/request ×1；turn/end ABORTED steps=1
+# max_tokens=20000：父 79aff8af93334f02ad11723c0381f0bb / 成员 4d7aae7cb7494a528bb6e1a4d141733b
+成员 model/request ×2（step1 3351+768+324=4443；step2 9666+4352+10355=24373 → 累计 28816 > 20000）；turn/end TEAM_BUDGET_EXCEEDED steps=2
+父 tool/result outcome=OK content=成员已创建：4d7aae7cb7494a528bb6e1a4d141733b
+父 user/message source={"kind":"agent","from_session_id":"4d7aae7cb7494a528bb6e1a4d141733b","from_name":"scout"}
+  正文：成员 scout 收尾：status=io_failed；stop_reason=TEAM_BUDGET_EXCEEDED…
+父 turn/end 首轮 MODEL_COMPLETED steps=2、次轮 FENCE_DENIED steps=1
+```
+
+### 证据 U6
+
+```bash
+curl -s -H "Authorization: Bearer ..." http://127.0.0.1:<port>/health
+```
+```text
+# main@dd45448 / 本分支 team 开 / 本分支 team 关，三次同形
+{"protocol": 1, "sessions": 0, "features": ["delta", "chunks"], "capabilities": {"allow_danger_full_access": false, "allow_auto_approval": true, "max_sessions": 4, "queue_depth": 1, "approval_timeout_seconds": 300}}
+```
+```bash
+git grep -n "model/selected" -- src tests    # 无命中
+git grep -ho '"[a-z]*/[a-z_]*"' -- src/mini_harness/events src/mini_harness/loop | sort -u
+```
+```text
+"approval/request" "approval/response" "assistant/chunk" "command/done" "command/run" "compaction/summary"
+"context/assembled" "error/" "error/abort" "error/context" "error/fence" "error/internal" "error/model"
+"error/network" "goal/updated" "memory/loaded" "model/attempt" "model/request" "model/response" "model/retry"
+"plan/mode" "present/artifact" "question/answered" "question/asked" "session/end" "session/start" "step/end"
+"step/start" "todo/updated" "tool/call" "tool/cancelled" "tool/result" "turn/end" "turn/start" "user/message"
+```
+```text
+# 子会话工具表（session/start.tools）
+main（无配置）：16 项 ["read","write","edit","glob","grep","bash","subagent","skill","exit_plan_mode","todo","get_todos","get_goal","create_goal","update_goal","memory","memory_write_topic"]
+本分支 team 关：同上 16 项（逐字相同）
+本分支 team 开：24 项（多 send_message/list_agents/wait_agent/interrupt_agent/team_spawn/team_stop）
+# 普通 subagent 的 tool/result 首行
+main：`AGENTS.md` 前 3 行原样如下。其中第 2 行为空行：
+本分支 team 开 / team 关：子会话 <session id> 结束（MODEL_COMPLETED）／子会话最后的文本：
+# 父会话最终文本：三次运行的措辞与结构互不相同（逐字不相等），只能比事件与结果字段
+main / 本分支 team 开 / 本分支 team 关 三次都调用了 subagent 且子会话 MODEL_COMPLETED
+```
