@@ -1272,16 +1272,26 @@ class HostTeamChannel:
         return TeamDelivery("OK", f"成员 {target} 已经收尾", meta={"to_session_id": session_id})
 
 
-def _session_env(prepared: Prepared, *, leases: WriteLeaseTable) -> SessionEnv:
+def _session_env(
+    prepared: Prepared, *, leases: WriteLeaseTable, team: HostTeamChannel
+) -> SessionEnv:
     """装配结果 + host 的 approval 组件 → 一次会话的运行时环境。
 
     租约表由宿主注入：同一宿主的所有根会话共用一张（BL-01），子会话再继承父的那张。
+    Team 面（C-07）也在这里挂好：`session/start.tools` 由环境派生，必须先于任何写日志
+    的动作完成接线，否则日志记的是「挂 team 之前」的工具集（ISSUE-1）。
     """
+    components = with_approval(prepared.components, "host")
+    if prepared.settings.team_enabled:
+        # 只有 Team preset 的会话才接通道、把六个工具并进工具面（D2 —— 不是所有宿主
+        # 会话的默认能力）。子会话从 `parent.components` 继承通道，因此成员也能向 Lead
+        # 与队友说话；普通会话的子代理工具表一行不变。
+        components = with_team(components, team)
     return SessionEnv(
         provider=prepared.provider,
         log=prepared.log,
         settings=prepared.settings,
-        components=with_approval(prepared.components, "host"),
+        components=components,
         delegation=DelegationState(leases=leases),
     )
 
@@ -1304,12 +1314,6 @@ def _wire_handle(
     timeout = None if state.approval_timeout_seconds == 0 else state.approval_timeout_seconds
     handle.env = replace(
         env,
-        # Team 面（C-07）：只有 Team preset 的会话才接通道、把四个工具并进工具面
-        # （D2 —— 不是所有宿主会话的默认能力）。子会话从 `parent.components` 继承
-        # 通道，因此成员也能向 Lead 与队友说话；普通会话的子代理工具表一行不变。
-        components=(
-            with_team(env.components, state.team) if env.settings.team_enabled else env.components
-        ),
         approval_gate=HostApprovalGate(handle, timeout=timeout),
         question_gate=HostQuestionGate(handle, timeout=timeout),
         stream=handle.stream,
@@ -1364,7 +1368,7 @@ def create_session(
     )
     if isinstance(prepared, Failure):
         return prepared
-    env = _session_env(prepared, leases=state.leases)
+    env = _session_env(prepared, leases=state.leases, team=state.team)
     started = start_session(prompt="", entry=ENTRY_HOST, env=env)
     if started is not None:
         return Failure(
@@ -1900,7 +1904,10 @@ def _reassemble_session(
     if isinstance(prepared, Failure):
         return prepared
     handle = _wire_handle(
-        state, prepared, _session_env(prepared, leases=state.leases), created_at=start.ts
+        state,
+        prepared,
+        _session_env(prepared, leases=state.leases, team=state.team),
+        created_at=start.ts,
     )
     # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
     handle.turns = sum(1 for record in records if record.type == "turn/start")

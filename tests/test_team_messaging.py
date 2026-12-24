@@ -927,6 +927,19 @@ async def test_a_session_without_the_team_preset_has_no_team_tools(tmp_path: Pat
     assert preset_state.team.roster(preset.env) == []
 
 
+def test_a_lead_session_start_records_the_wired_tool_face(tmp_path: Path) -> None:
+    """ISSUE-1：`session/start.tools` 与 Lead 实际可调用的工具面逐项相同（不是数量相同）。"""
+    _, lead = _lead(tmp_path, [DONE])
+
+    start = next(record for record in _records(lead.log) if record.type == "session/start")
+    recorded = start.payload["tools"]
+    actual = {spec.name for spec in lead.env.components.tool.specs()}
+
+    assert isinstance(recorded, list)
+    assert actual >= TEAM_NAMES
+    assert set(recorded) == actual
+
+
 @pytest.mark.asyncio
 async def test_a_plain_subagent_never_sees_the_team_tools(tmp_path: Path) -> None:
     """D2 的探针：普通会话派生的 subagent，`session/start` 的工具表里没有 Team 四件套。"""
