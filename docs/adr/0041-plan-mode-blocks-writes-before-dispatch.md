@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: superseded by ADR-0077
 ---
 
 # 计划模式在派发前硬拦写类工具

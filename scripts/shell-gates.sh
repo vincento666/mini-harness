@@ -67,6 +67,11 @@ fi
 echo "shell-gates: typecheck"
 npm run typecheck || exit 1
 
+# 判据：`shell/tests/fixtures/mock-turn.jsonl` 经内核 `fold` 与壳 `reduce` 投影出的 user/assistant
+# 文本序列逐条相等（且条数 > 1）。单独一步是为了让这条「内核 ↔ 壳」唯一差分判据在门禁日志里可归因。
+echo "shell-gates: kernel-diff（内核 fold ↔ 壳 reducer 消息序列逐条相等）"
+npx vitest run tests/core/kernel-diff.test.ts --reporter=basic || exit 1
+
 echo "shell-gates: vitest"
 npm run test -- --reporter=basic || exit 1
 
@@ -78,6 +83,9 @@ npx playwright test -c playwright.p15.config.ts --reporter=line || exit 1
 
 echo "shell-gates: Playwright 已结束会话自动恢复（独立 host/web，避免共享限流窗口）"
 npx playwright test -c playwright.resume.config.ts --reporter=line || exit 1
+
+echo "shell-gates: Playwright 首次启动 provider 引导（独立空会话宿主）"
+npx playwright test -c playwright.start.config.ts --reporter=line || exit 1
 
 echo "shell-gates: 全部门禁通过"
 exit 0
