@@ -31,11 +31,11 @@
 
 ## 2. 派生期快照（seam ⑦ 委派）
 
-- [ ] 2.1 成员 preset 有 `model`：子 `model/request.model` 是该值，`provider` / `base_url` / `api_key_env` 与父逐字相同（`_child_settings` 已替换子 `endpoint.model`；判据随 P4 补）
-- [ ] 2.2 成员 preset 无 `model`：子 `model/request.model` 等于父（判据随 P4 补）
+- [x] 2.1 成员 preset 有 `model`：子 `model/request.model` 是该值，`provider` / `base_url` / `api_key_env` 与父逐字相同，且 HTTP 请求体发的是绑定值（判据：`tests/test_team_model_tiering.py::test_the_member_request_body_carries_the_bound_model`，只认假端点收到的请求体）
+- [x] 2.2 成员 preset 无 `model`：子 `model/request.model` 等于父（判据：`tests/test_team_model_tiering.py::test_a_member_picks_the_live_provider_after_a_runtime_switch` 的 `reviewer` 那一支——继承的是活实例的模型）
 - [ ] 2.3 `TeamPresetEntry.facts()` 每档带 `model`，`revision` / `config_hash` 随绑定变化（`facts()` 已带该字段；「只改 `model` → revision 变」的判据随 P4 补）
 - [ ] 2.4 快照语义：改表后新派生用新模型、已派生成员的日志与 `components` 不变（整表交换与「失败保持上一张好表」已有判据：`tests/test_team_preset_catalog.py`、`tests/test_team_presets.py::test_a_broken_new_table_keeps_the_last_good_table`；「新派生用新模型」那一半依赖 P3 的重载语义，随 P3/P4 补）
-- [ ] 2.5 线路上的模型：派生期按绑定 `model` 重建 provider（`rebind_model`），假端点收到的请求体 `model` 是绑定值、`Authorization` 与 `base_url` 随父（**未实现**：本分支只替换子 `settings.endpoint.model`，线路上发出的仍是父模型；随 P4）
+- [x] 2.5 线路上的模型：派生期按绑定 `model` 克隆 live provider（`rebind_model`），假端点收到的请求体 `model` 是绑定值、`Authorization` / 路径 / `reasoning_effort` 随父；父会话与兄弟成员都不串（判据：`tests/test_team_model_tiering.py` 的四个用例，另 `test_with_model_copies_every_endpoint_fact` 钉 `transport` / `proxy` / `timeout_s` 逐项透传）
 
 ## 3. 冻结面与解耦（seam ② 工具管线 / ⑥ 黑盒 / ① 回合循环）
 
