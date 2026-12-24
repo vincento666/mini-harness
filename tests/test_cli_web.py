@@ -11,6 +11,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -66,11 +67,132 @@ def _wait_for_port(port: int, timeout: float = 25.0) -> None:
     pytest.fail(f"端口 {port} 没有在超时内开始监听")
 
 
+# Windows 上一次收尾只能靠 `CTRL_BREAK_EVENT`，`terminate()` 不行：那是 `TerminateProcess`，
+# 进程没有机会跑收尾，`coverage run` 的 partial 数据文件根本不会落盘——web 子进程那段真启动
+# 代码因此在 Windows 上整整少了 115 行记账（分母 289 只测到 164，见 ADR-0078 与 pyproject 的
+# `show_missing`）。web / host 都把 `SIGBREAK` 收成同一个停止事件（`cli/web.py` 的
+# `_install_stop_handlers`、`cli/host.py` 的 `_install_stop_handlers`），所以这一发走的是
+# 「正常返回 0」的收尾路径。
+#
+# 三个形态都是必需的：
+#   · 子进程**独占一张控制台**（`_CREATION_FLAGS`）：广播的粒度是整张控制台，组号只能是 0
+#     （非零时函数返回成功、组内收不到，见 `tests/cli_blackbox.py` 里探针的记录），和 pytest
+#     共用一张就会把测试进程一起打死（run 50448114229 实测以 130 死掉）。
+#   · 投递者是**一次性**子进程：一个进程只能挂一张控制台，pytest 挂上目标的就再也回不到自己
+#     那张，后续用例全失真。它自己也在这一发的射程内，所以装一个返回 TRUE 的**系统级**处理器
+#     （`SetConsoleCtrlHandler` 的回调）把自己摘出来——只装 Python 的 `SIGBREAK` 处理器不够：
+#     run 51626390222 上只装它时，helper 被自己那一发打死（exit 0xC000013A），读数没打出来。
+#   · 用 CTRL_BREAK 而不是 CTRL_C：runner 的进程链自带「忽略 Ctrl-C」位（`SetConsoleCtrlHandler
+#     (NULL, TRUE)`，随 `CreateProcess` 继承），CTRL_C 出生即聋；这个位只关 CTRL_C，管不到
+#     CTRL_BREAK，所以这里省掉 `tests/cli_blackbox.py` 里那张中转进程。
+_CTRL_BREAK_HELPER = """
+import ctypes
+import ctypes.wintypes as wt
+import signal
+import sys
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+CTRL_BREAK_EVENT = 1
+
+target = int(sys.argv[1])
+report = sys.argv[2]
+kernel32 = ctypes.windll.kernel32
+kernel32.AttachConsole.argtypes = [wt.DWORD]
+kernel32.AttachConsole.restype = wt.BOOL
+kernel32.GenerateConsoleCtrlEvent.argtypes = [wt.DWORD, wt.DWORD]
+kernel32.GenerateConsoleCtrlEvent.restype = wt.BOOL
+kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+kernel32.OpenProcess.restype = wt.HANDLE
+kernel32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
+kernel32.GetExitCodeProcess.restype = wt.BOOL
+kernel32.CloseHandle.argtypes = [wt.HANDLE]
+kernel32.CloseHandle.restype = wt.BOOL
+kernel32.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, wt.BOOL]
+kernel32.SetConsoleCtrlHandler.restype = wt.BOOL
+
+_IGNORE = ctypes.WINFUNCTYPE(wt.BOOL, wt.DWORD)
+
+
+@_IGNORE
+def _swallow(event):
+    return True
+
+
+def _say(text):
+    # 读数落文件而不是 stdout：这一发可能把 helper 自己打死，管道里的东西会一起没。
+    with open(report, "a", encoding="utf-8") as sink:
+        sink.write(text + "\\n")
+        sink.flush()
+
+
+kernel32.SetConsoleCtrlHandler(ctypes.cast(_swallow, ctypes.c_void_p), True)
+signal.signal(signal.SIGBREAK, lambda signum, frame: None)
+kernel32.FreeConsole()
+attached = int(bool(kernel32.AttachConsole(target)))
+_say(f"attach={attached} attach_error={0 if attached else kernel32.GetLastError()}")
+if attached:
+    generated = int(bool(kernel32.GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, 0)))
+    _say(f"generate={generated} generate_error={0 if generated else kernel32.GetLastError()}")
+    kernel32.FreeConsole()
+
+handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, target)
+alive = 0
+if handle:
+    code = wt.DWORD()
+    if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+        alive = int(code.value == STILL_ACTIVE)
+    kernel32.CloseHandle(handle)
+_say(f"alive={alive}")
+sys.exit(0)
+"""
+
+# 被控制台事件打死的进程退这个码（`STATUS_CONTROL_C_EXIT`）。helper 报这个码本身就是投递
+# 成功的证据：那一发只可能是它自己刚广播的（它出生在 pytest 那张控制台上，`FreeConsole` 之后
+# 只挂过目标那张）。
+_STATUS_CONTROL_C_EXIT = 0xC000013A
+
+
+def _send_ctrl_break(pid: int) -> None:
+    """往 `pid` 所在的那张控制台广播一次 Ctrl-Break，读 helper 落在文件里的读数。
+
+    目标已经退出的那种「挂不上」放行：那说明这一发本来就没有接收端。其余情况拿不到两份读数
+    就报错，不静默降级成 `terminate()`——降级会让覆盖率缺口悄悄回来。
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        report = Path(scratch) / "reading.txt"
+        delivery = subprocess.run(
+            [sys.executable, "-c", _CTRL_BREAK_HELPER, str(pid), str(report)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        lines = report.read_text(encoding="utf-8").split() if report.exists() else []
+    reading = dict(item.split("=", 1) for item in lines if "=" in item)
+    delivered = reading.get("generate") == "1" or delivery.returncode == _STATUS_CONTROL_C_EXIT
+    if reading.get("attach") == "1" and delivered:
+        return
+    if reading.get("attach") == "0" and reading.get("alive") == "0":
+        return
+    raise RuntimeError(
+        f"Ctrl-Break 没投进 {pid} 那张控制台：读数 {reading}，"
+        f"helper exit {delivery.returncode}，stderr {delivery.stderr.strip()!r}"
+    )
+
+
+# Windows 上建子进程就得独占一张控制台，理由见上面 `_CTRL_BREAK_HELPER` 那段。
+# `CREATE_NEW_CONSOLE` 同时隐含新进程组（文档写明与 `CREATE_NEW_PROCESS_GROUP` 同用时后者被忽略）。
+_CREATION_FLAGS = subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0
+
+
 def _stop(process: subprocess.Popen[str]) -> None:
     if process.poll() is not None:
         process.wait(timeout=10)
         return
-    process.terminate()
+    if sys.platform == "win32":
+        _send_ctrl_break(process.pid)
+    else:
+        process.terminate()
     try:
         process.wait(timeout=15)
     except subprocess.TimeoutExpired:
@@ -79,12 +201,10 @@ def _stop(process: subprocess.Popen[str]) -> None:
     else:
         # 优雅收尾的回归：uvicorn 默认会在关闭后重抛信号，进程直接死掉（返回码 -15），
         # 覆盖率与收尾都走不完。web 必须像 host 一样自管信号、正常返回 0。
-        if sys.platform != "win32":
-            assert process.returncode == 0, f"进程未优雅退出：{process.returncode}"
+        assert process.returncode == 0, f"进程未优雅退出：{process.returncode}"
 
 
 def _start_host(cwd: Path, port: int, *extra: str) -> subprocess.Popen[str]:
-    creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
     return _cli_process(
         "host",
         "--http",
@@ -93,14 +213,13 @@ def _start_host(cwd: Path, port: int, *extra: str) -> subprocess.Popen[str]:
         *extra,
         cwd=cwd,
         env=_env(web=None),
-        creationflags=creationflags,
+        creationflags=_CREATION_FLAGS,
     )
 
 
 def _start_web(
     cwd: Path, port: int, upstream: str, *extra: str, env: dict[str, str] | None = None
 ) -> subprocess.Popen[str]:
-    creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
     return _cli_process(
         "web",
         "--port",
@@ -110,7 +229,7 @@ def _start_web(
         *extra,
         cwd=cwd,
         env=_env() if env is None else env,
-        creationflags=creationflags,
+        creationflags=_CREATION_FLAGS,
     )
 
 
