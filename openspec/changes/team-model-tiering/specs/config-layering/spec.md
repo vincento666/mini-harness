@@ -74,6 +74,13 @@ preset 没有 `model` 时继承父会话生效端点的模型；MUST NOT 有第�
 - **THEN** 成员 `model/request.model` 是 `deepseek-chat`，父是 `deepseek-reasoner`，
   `provider` / `base_url` / `api_key_env` 逐字相同，且都不含 `tier`；工具入参里没有模型字段
 
+#### Scenario: 模型绑定在线路上生效
+
+- **WHEN** 同一份配置派生一个 `explorer` 成员，父会话用 `deepseek-reasoner`
+- **THEN** 端点收到的成员请求体 `model` 是 `deepseek-chat`、`Authorization` 与请求路径与父逐字
+  相同；成员跑完后父会话的请求体仍是 `deepseek-reasoner`
+- **THEN** 两个不同 preset 的成员并发时，各自请求体是自己的绑定值
+
 #### Scenario: 不写模型位等于继承
 
 - **WHEN** 成员 preset 不写 `model`
