@@ -38,4 +38,4 @@
 
 1. ~~**windows `mypy --strict` 既有红灯**~~ —— **已关闭**：[#202](https://github.com/vincento666/mini-harness/pull/202)（`88c6e08`）已并入 base，`getattr` + `cast` 取值替代 5 条 `attr-defined`、删掉 4 条 `unused-ignore`；`51675637020` 三端 `mypy --strict` 全绿（证据：[win32-mypy-process-containment.md](win32-mypy-process-containment.md)）。
 2. ~~**macOS 那一格被取消**~~ —— **已关闭**：`51675637020` 的 `gates (macos-latest)`（job 159738403800）success，`9507 495 94.79%`。
-3. **host 侧 36 行测量丢失**（`cli/host.py` 的 windows-only 缺号 36 行）：修法在 `tests/test_host_remote.py::_stop`（白名单外），本次不碰；账记在 ADR-0078。
+3. **host 侧 42 行测量丢失**（windows-only 缺号：`cli/host.py` 36 行 + `session/host.py` 6 行）：修法在 `tests/test_host_remote.py::_stop`（白名单外），本次不碰；账记在 ADR-0078。
