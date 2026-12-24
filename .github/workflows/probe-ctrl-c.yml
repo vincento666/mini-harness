@@ -1,0 +1,63 @@
+# 一次性取证工作流（N1「Windows Ctrl-C 收尾退出码」）。不属于门禁：只在
+# `probe/**` 分支上按需手动触发，用来在 windows runner 上把目标用例连跑 N 轮，
+# 量「哪个 ref 会红、红在什么退出码上」。
+#
+# 每腿自己 checkout 被测 sha 的整棵树（工作流文件取被触发分支上的这份），所以
+# 同一个 run 里能同时跑基线、PR、修复与变异四个 ref，互不干扰。
+name: probe-ctrl-c
+
+on:
+  workflow_dispatch:
+    inputs:
+      legs:
+        description: '矩阵（JSON 数组，元素含 name 与 sha）'
+        required: true
+        default: '[{"name":"pr187","sha":"43b99963481a6e755cb2f759956eda57c1febb87"}]'
+      rounds:
+        description: '每腿轮数'
+        required: true
+        default: '50'
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: ${{ fromJSON(inputs.legs) }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.leg.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 装依赖（照 uv.lock，不重新解析）
+        run: uv sync --frozen
+
+      - name: 目标用例连跑（不记覆盖率，只记红绿与退出码）
+        shell: bash
+        run: |
+          set +e
+          fails=0
+          codes=""
+          for i in $(seq 1 ${{ inputs.rounds }}); do
+            out=$(uv run python -m pytest \
+              "tests/test_cli_chat.py::test_ctrl_c_at_the_prompt_ends_the_session_without_traceback" \
+              -q -p no:cacheprovider --no-header 2>&1)
+            rc=$?
+            detail=$(printf '%s\n' "$out" | grep -E "^(assert |FAILED )" | head -2 | tr '\n' ' ')
+            echo "[${{ matrix.leg.name }}] round $i exit=$rc ${detail}"
+            if [ $rc -ne 0 ]; then
+              fails=$((fails + 1))
+            fi
+          done
+          echo "::notice title=probe ${{ matrix.leg.name }}::${{ matrix.leg.name }} @ ${{ matrix.leg.sha }} fails=$fails / ${{ inputs.rounds }}"
+          echo "RESULT ${{ matrix.leg.name }} @ ${{ matrix.leg.sha }} fails=$fails / ${{ inputs.rounds }}"
