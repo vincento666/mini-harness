@@ -10,7 +10,14 @@ from typing import Any
 
 from cli_blackbox import _cli
 from mini_harness.events import EventLog, EventRecord, read_events
-from mini_harness.events.fold import _FOLD_CACHE, GOAL_POLICY_VERSIONS, assembled_payload, fold
+from mini_harness.events.fold import (
+    _FOLD_CACHE,
+    GOAL_POLICY_VERSIONS,
+    PLAN_POLICY_SECTIONS,
+    PLAN_POLICY_VERSION,
+    assembled_payload,
+    fold,
+)
 from mini_harness.provider import FixtureProvider, load_fixture_provider
 from paths import (
     COMPACTION_SCENARIO,
@@ -172,6 +179,85 @@ def test_replay_verifies_every_assembly_point_of_a_log_that_carries_the_platform
     assert "verified seq=" in replay.stdout
     assert "REPLAY_MISMATCH" not in replay.stdout
     assert "REPLAY_MISMATCH" not in replay.stderr
+
+
+def _chat_with_fixture(
+    tmp_path: Path, name: str, entries: list[dict[str, Any]], *, stdin_text: str, resume: str = ""
+) -> Any:
+    fixture = tmp_path / name
+    fixture.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+    args = ["chat", "--provider", "mock", "--fixture", str(fixture)]
+    if resume:
+        args += ["--resume", resume]
+    return _cli(*args, cwd=tmp_path, stdin_text=stdin_text)
+
+
+def _systems(log_path: Path) -> list[str]:
+    return [context["messages"][0]["content"] for context in _recorded_contexts(log_path)]
+
+
+def test_replay_verifies_a_session_that_entered_and_left_plan_mode(tmp_path: Path) -> None:
+    """含 `/plan` 进出的会话：逐点重放相等，且真的验过至少一个装配点（防空日志假绿）。"""
+    chat = _chat_with_fixture(
+        tmp_path,
+        "plan.json",
+        [
+            {"content": "第一轮", "finish_reason": "stop"},
+            {"content": "第二轮", "finish_reason": "stop"},
+        ],
+        stdin_text="/plan\n先看看工作区\n/plan off\n动手\n",
+    )
+    assert chat.returncode == 0
+    logs = sorted((tmp_path / "sessions").glob("*.jsonl"))
+    assert len(logs) == 1
+    session_id = logs[0].stem
+
+    section = PLAN_POLICY_SECTIONS[PLAN_POLICY_VERSION]
+    systems = _systems(logs[0])
+    assert len(systems) == 2
+    assert section in systems[0]
+    assert section not in systems[1]
+    plan_payloads = [
+        json.loads(line)["payload"]
+        for line in logs[0].read_text(encoding="utf-8").splitlines()
+        if json.loads(line)["type"] == "plan/mode"
+    ]
+    assert plan_payloads == [{"active": True, "policy": PLAN_POLICY_VERSION}, {"active": False}]
+
+    replay = _cli("replay", session_id, cwd=tmp_path)
+
+    assert replay.returncode == 0
+    assert "REPLAY_MISMATCH" not in replay.stdout
+    assert "REPLAY_MISMATCH" not in replay.stderr
+    assert "verified seq=" in replay.stdout
+
+
+def test_resume_keeps_the_plan_section_and_the_header_fingerprint(tmp_path: Path) -> None:
+    """`--resume` 不重写 `session/start`：下一次装配的段与指纹与中断前相同（spec 恢复一条）。"""
+    first = _chat_with_fixture(
+        tmp_path,
+        "plan-first.json",
+        [{"content": "第一轮", "finish_reason": "stop"}],
+        stdin_text="/plan\n先看看工作区\n",
+    )
+    assert first.returncode == 0
+    log_path = sorted((tmp_path / "sessions").glob("*.jsonl"))[0]
+    before = _recorded_contexts(log_path)[-1]
+
+    second = _chat_with_fixture(
+        tmp_path,
+        "plan-second.json",
+        [{"content": "接着做", "finish_reason": "stop"}],
+        stdin_text="接着做\n",
+        resume=log_path.stem,
+    )
+    assert second.returncode == 0
+
+    records = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert sum(1 for record in records if record["type"] == "session/start") == 1
+    after = _recorded_contexts(log_path)[-1]
+    assert after["header_fingerprint"] == before["header_fingerprint"]
+    assert PLAN_POLICY_SECTIONS[PLAN_POLICY_VERSION] in after["messages"][0]["content"]
 
 
 def test_replay_of_a_log_without_the_platform_facts_still_verifies(tmp_path: Path) -> None:
