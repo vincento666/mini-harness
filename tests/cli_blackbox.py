@@ -6,7 +6,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -194,116 +193,93 @@ def _cli_process(
 
 
 # 中转进程：它自己拥有一张真实控制台（由调用方用 `CREATE_NEW_CONSOLE` 起），把 CLI 跑成它的
-# 子进程；收到哨兵文件就往**那张控制台的输入缓冲区**注入一对 Ctrl-C 键记录，让 conhost 按
-# 「用户按下 Ctrl-C」的正常路径把 CTRL_C_EVENT 送给该控制台上的进程组。它先用
-# `SetConsoleCtrlHandler(NULL, TRUE)` 把自己摘出去，所以每次投递只打到 CLI 那棵树。
+# 子进程。它只做两件事——spawn 之前把「忽略 Ctrl-C」位清成 FALSE，spawn 之后把自己摘出去。
 #
-# 为什么不让 pytest 自己投：`GenerateConsoleCtrlEvent` 不能把 CTRL_C_EVENT 定向到进程组
-# （文档：组号非零时函数成功、组内收不到），只能接上目标控制台按组号 0 广播；而接上去的进程
-# 自己也会被打到，`SetConsoleCtrlHandler(NULL, TRUE)` 压不住 Python 自己的 SIGINT 处理器——
-# pytest 正在用它，实测直接以 130 死掉（run 50448114229）。
+# 为什么这张控制台必须新开：投递是按**控制台**广播的，不是按 pid 定向的。唯一能定向的粒度是
+# 「一张控制台」：`GenerateConsoleCtrlEvent` 的组号非零时函数返回成功、组内收不到，所以组号只能
+# 是 0 = 这张控制台上的全部进程。新控制台上只有中转进程与 CLI 那棵树，pytest 留在自己那张控制台
+# 上，广播因此打不到测试进程——隔离是结构性的，不靠 handler 兜。
 #
-# 为什么前两种投递都放弃：一次性 helper 外挂 `AttachConsole` 再广播（run 50452859968）与
-# 「控制台拥有者自己广播」（#838）都没把信号送进 CLI 那棵树——chat 那条的 turn 1 两次都是靠
-# bash 的 30 秒超时走完，serve 那条两次都是 `communicate` 超时。注入输入记录走 conhost 的按键
-# 翻译路径，不依赖广播的组语义；CLI 从出生起就和投递者共享那张控制台。
+# 「忽略 Ctrl-C」位为什么是闸：runner 的进程链自带这一位（它由 `SetConsoleCtrlHandler(NULL,
+# TRUE)` 设置，并随 `CreateProcess` 一路继承）。带着它出生的 CLI 对广播一声不响；同一张控制台上
+# 把 spawn 前这一位清成 FALSE，同一发广播就送达（`probe/win-ctrl-c@3b055c9`，run 51433725486 /
+# 51434725278 的对照）。所以下面那行 `SetConsoleCtrlHandler(None, False)` 不能删：删掉它，CLI
+# 立刻回到「广播返回成功、进程收不到」的聋状态，而三处判据都不再会有信号。
 _CTRL_C_WRAPPER = """
 import ctypes
-import ctypes.wintypes as wt
-import os
 import subprocess
 import sys
-import tempfile
-import time
-
-GENERIC_READ_WRITE = 0xC0000000
-FILE_SHARE_ALL = 0x7
-OPEN_EXISTING = 3
-KEY_EVENT = 0x0001
-VK_C = 0x43
-VK_C_SCAN = 0x2E
-LEFT_CTRL_PRESSED = 0x0008
-INVALID_HANDLE = wt.HANDLE(-1).value
-
-
-class _Char(ctypes.Union):
-    _fields_ = [("UnicodeChar", wt.WCHAR), ("AsciiChar", wt.CHAR)]
-
-
-class _KeyEvent(ctypes.Structure):
-    _fields_ = [
-        ("bKeyDown", wt.BOOL),
-        ("wRepeatCount", wt.WORD),
-        ("wVirtualKeyCode", wt.WORD),
-        ("wVirtualScanCode", wt.WORD),
-        ("uChar", _Char),
-        ("dwControlKeyState", wt.DWORD),
-    ]
-
-
-class _Event(ctypes.Union):
-    _fields_ = [("KeyEvent", _KeyEvent)]
-
-
-class _InputRecord(ctypes.Structure):
-    _fields_ = [("EventType", wt.WORD), ("Event", _Event)]
-
-
-def _ctrl_c_records():
-    records = (_InputRecord * 2)()
-    for index, down in enumerate((True, False)):
-        records[index].EventType = KEY_EVENT
-        key = records[index].Event.KeyEvent
-        key.bKeyDown = down
-        key.wRepeatCount = 1
-        key.wVirtualKeyCode = VK_C
-        key.wVirtualScanCode = VK_C_SCAN
-        key.uChar.UnicodeChar = "\\x03"
-        key.dwControlKeyState = LEFT_CTRL_PRESSED
-    return records
-
 
 kernel32 = ctypes.windll.kernel32
-create = kernel32.CreateFileW
-create.restype = wt.HANDLE
-create.argtypes = [
-    wt.LPCWSTR,
-    wt.DWORD,
-    wt.DWORD,
-    wt.LPVOID,
-    wt.DWORD,
-    wt.DWORD,
-    wt.HANDLE,
-]
-write = kernel32.WriteConsoleInputW
-write.argtypes = [
-    wt.HANDLE,
-    ctypes.POINTER(_InputRecord),
-    wt.DWORD,
-    ctypes.POINTER(wt.DWORD),
-]
-kernel32.SetConsoleCtrlHandler(None, True)
+kernel32.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, ctypes.c_int]
 
-console_input = create("CONIN$", GENERIC_READ_WRITE, FILE_SHARE_ALL, None, OPEN_EXISTING, 0, None)
-if console_input == INVALID_HANDLE:
-    print("[ctrl-c] 打不开 CONIN$：注入通道不可用", file=sys.stderr, flush=True)
-
-sentinel = os.path.join(tempfile.gettempdir(), f"minihns-ctrl-c-{os.getpid()}.flag")
+kernel32.SetConsoleCtrlHandler(None, False)
 child = subprocess.Popen(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
-while child.poll() is None:
-    if os.path.exists(sentinel):
-        os.remove(sentinel)
-        written = wt.DWORD(0)
-        if not write(console_input, _ctrl_c_records(), 2, ctypes.byref(written)):
-            print("[ctrl-c] WriteConsoleInputW 失败", file=sys.stderr, flush=True)
-    time.sleep(0.02)
-sys.exit(child.returncode)
+kernel32.SetConsoleCtrlHandler(None, True)
+sys.exit(child.wait())
 """
 
+# 一次性投递者：`FreeConsole()` → `AttachConsole(目标所在的控制台)` →
+# `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)` → 把读数打到 stdout → 退出。
+#
+# 为什么投递者必须是一次性子进程：一个进程只能挂一张控制台，pytest 挂上目标的控制台就再也回不到
+# 自己那张，后续用例全失真；而且挂上去的进程自己也会收到这一发——事后 attach 的进程收不到事件
+# （probe6），它只能当投递者、不能当接收端，所以先 `SetConsoleCtrlHandler(None, True)` 摘掉自己。
+#
+# `AttachConsole` 认的是「目标所在的那张控制台」，不是那个进程本身：传中转进程的 pid 与传 CLI 的
+# pid 接上的是同一张（本 helper 拿到的就是调用方手上的 `Popen.pid`，即中转进程）。
+#
+# 三个读数：`attach` / `generate` 是两次 win32 调用的返回值，`alive` 是目标是否还在——目标已经
+# 退出的那种「挂不上」不算投递失败（会话收尾那一段本来就在跟进程退出赛跑，那一发已无接收端）。
+_CTRL_C_HELPER = """
+import ctypes
+import ctypes.wintypes as wt
+import sys
 
-def _ctrl_c_sentinel(pid: int) -> Path:
-    """投递口：中转进程按自己的 pid 推同一个路径，pytest 写文件就等于按一次 Ctrl-C。"""
-    return Path(tempfile.gettempdir()) / f"minihns-ctrl-c-{pid}.flag"
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+CTRL_C_EVENT = 0
+
+target = int(sys.argv[1])
+kernel32 = ctypes.windll.kernel32
+kernel32.AttachConsole.argtypes = [wt.DWORD]
+kernel32.AttachConsole.restype = wt.BOOL
+kernel32.GenerateConsoleCtrlEvent.argtypes = [wt.DWORD, wt.DWORD]
+kernel32.GenerateConsoleCtrlEvent.restype = wt.BOOL
+kernel32.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, wt.BOOL]
+kernel32.SetConsoleCtrlHandler.restype = wt.BOOL
+kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+kernel32.OpenProcess.restype = wt.HANDLE
+kernel32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
+kernel32.GetExitCodeProcess.restype = wt.BOOL
+kernel32.CloseHandle.argtypes = [wt.HANDLE]
+kernel32.CloseHandle.restype = wt.BOOL
+
+kernel32.SetConsoleCtrlHandler(None, True)
+kernel32.FreeConsole()
+attached = int(bool(kernel32.AttachConsole(target)))
+attach_error = 0 if attached else kernel32.GetLastError()
+generated = 0
+generate_error = 0
+if attached:
+    generated = int(bool(kernel32.GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)))
+    generate_error = 0 if generated else kernel32.GetLastError()
+    kernel32.FreeConsole()
+
+handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, target)
+alive = 0
+if handle:
+    code = wt.DWORD()
+    if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+        alive = int(code.value == STILL_ACTIVE)
+    kernel32.CloseHandle(handle)
+print(
+    f"attach={attached} attach_error={attach_error} generate={generated}"
+    f" generate_error={generate_error} alive={alive}",
+    flush=True,
+)
+sys.exit(0 if attached and generated else 3)
+"""
 
 
 def _cli_console_process(
@@ -312,9 +288,10 @@ def _cli_console_process(
     """Windows 的 Ctrl-C 黑盒：子进程跑在一张独立控制台的中转进程下面。
 
     不给 `CREATE_NEW_PROCESS_GROUP`：文档写明带这个 flag 起的进程组里 Ctrl-C 默认关闭
-    （`CreateProcessW` 的 creation flags 一节）。独立控制台就够隔离了——那上面只有中转进程与
-    CLI 那棵树（见 `_CTRL_C_WRAPPER`）。std 三条句柄照旧是管道（中转进程原样透传），所以 tty
-    检测与别的黑盒一致；`Popen` 的 pid 是中转进程，`returncode` 也是 CLI 的退出码。
+    （`CreateProcessW` 的 creation flags 一节），那正是投递要绕开的那道闸。独立控制台就够隔离了
+    ——广播按控制台走，那上面只有中转进程与 CLI 那棵树（见 `_CTRL_C_WRAPPER`）。std 三条句柄照旧
+    是管道（中转进程原样透传），所以 tty 检测与别的黑盒一致；`Popen` 的 pid 是中转进程，
+    `returncode` 也是 CLI 的退出码。
     """
     return subprocess.Popen(
         [sys.executable, "-c", _CTRL_C_WRAPPER, *_command(*args, workspace=_target(cwd, _CWD))],
@@ -330,13 +307,30 @@ def _cli_console_process(
 
 
 def _send_ctrl_c(pid: int) -> None:
-    """请那个中转进程在它那张控制台上投一次 Ctrl-C。
+    """往 `pid` 所在的那张控制台广播一次 Ctrl-C：起一个一次性 helper、读它的读数。
 
-    写哨兵文件而不是自己调 `GenerateConsoleCtrlEvent`：投递者必须是控制台的拥有者，见
-    `_CTRL_C_WRAPPER`。每次写完文件中转进程都会删掉再投一次，所以连着调用就是连着投；
-    中转进程已经退出时什么也不会发生。
+    不在这里自己 `AttachConsole`：一个进程只能挂一张控制台，pytest 挂上去就回不到自己那张；
+    挂上去的进程还会被这一发打到（pytest 用它跑 SIGINT 处理，实测直接以 130 死掉，run
+    50448114229）。helper 摘掉自己、投完就退出，pytest 的控制台自始至终没变。
+
+    读数写在 helper 的 stdout 上（`attach=… generate=… alive=…`），判据只认这两个调用都成功；
+    目标已经退出的那种「挂不上」放行——那说明这一发本来就没有接收端。
     """
-    _ctrl_c_sentinel(pid).touch()
+    delivery = subprocess.run(
+        [sys.executable, "-c", _CTRL_C_HELPER, str(pid)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    reading = dict(item.split("=", 1) for item in delivery.stdout.split() if "=" in item)
+    if reading.get("attach") == "1" and reading.get("generate") == "1":
+        return
+    if reading.get("attach") == "0" and reading.get("alive") == "0":
+        return
+    raise RuntimeError(
+        f"Ctrl-C 没投进 {pid} 那张控制台：读数 {delivery.stdout.strip()!r}，"
+        f"helper exit {delivery.returncode}，stderr {delivery.stderr.strip()!r}"
+    )
 
 
 class _LiveStreams:
