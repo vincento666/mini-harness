@@ -75,9 +75,9 @@
 - **`tools/write_deny.py` 2 行 / `tools/bash_tools.py` 1 行**：确属 POSIX 分支不可达，但本次白名单只放行 `cli/web.py` / `cli/host.py` / `tools/process_containment.py` / `tools/fences.py` 的 pragma，故未动；它们不影响本条判据（预估留 4 条余量，见 §5）。
 - **`tools/process_containment.py` 的 4 条可执行未测**：`kill_all` / `kill_now` 的 `pid <= 0` 守卫——`tests/test_process_containment.py` 的 `posix_only` 判据在 Windows 上被跳过，要补的是判据，不是排除。
 
-## 5. 预估落点
+## 5. 落点（measured）
 
-`(9502 − 534) / 9502 = 94.38%`（windows；比 94 地板高 0.38pp，容得下 `write_deny` / `bash_tools` 那 3 行不排除的损耗）；ubuntu `9502 − 497 = 94.77%`（≥ 94.40）。两者都以收口 run 的实测替换（§7）。
+`(9502 − 534) / 9502 = 94.38%`（windows，地板 94，余量 0.38pp）；ubuntu `(9502 − 497) / 9502 = 94.77%`（≥ 94.40）。windows 那 3 行不排除的 `write_deny` / `bash_tools` 缺口已被余量容下。
 
 ## 6. 排除清单怎么在 CI 日志里审计
 
@@ -87,14 +87,28 @@
 2. 拿同一 run 的 ubuntu job 对照：`process_containment` 的 `Stmts` 从 122 掉到 80、`fences` 从 187 掉到 149，差额必须与 §4 的块逐条对上；
 3. 任何一次改动若新加 `# pragma: no cover` 而没有理由串，`Missing` 列少行而 §4 清单不变——`git log -p -- src/mini_harness/tools/{process_containment,fences}.py` 就能看见。
 
-## 7. 验证记录
+## 7. 验证记录（measured）
 
-| 项 | 结果 |
-|---|---|
-| 基线 run 51620133486 | windows `TOTAL 92.47%`（9582 / 722），退出码 1 |
-| 本 change 收口 run | 待回填：run / job id、windows `TOTAL` 与退出码、ubuntu `TOTAL` |
+收口 run：[51642452148](https://github.com/vincento666/mini-harness/actions/runs/51642452148)（`workflow_dispatch`，ref `change/windows-coverage-n2@cac5db6`）
 
-**Windows 端 `mypy --strict` 的既有红灯**（本次未修，白名单外）：`uv run mypy --strict src --platform win32` 在基线与本次改动后同样报 9 条，全在 `src/mini_harness/tools/process_containment.py`——5 条 `Module has no attribute "killpg"/"SIGKILL" [attr-defined]`（POSIX 原语在 Windows 的 typeshed 里不存在）与 4 条 `_CtypesJobApi` 的 `Unused "type: ignore" [unused-ignore]`（同一段代码在两端需要的 ignore 不同）。这不是覆盖率改动引入的，修它要动 `sys.platform` 分支结构或改 `[tool.mypy]` 口径，超出本 change 白名单，按「门禁未过」上报待裁。
+| 项 | windows | ubuntu |
+|---|---|---|
+| job | [159628217398](https://github.com/vincento666/mini-harness/actions/jobs/159628217398) | [159628217038](https://github.com/vincento666/mini-harness/actions/jobs/159628217038) |
+| pytest | 1740 passed / 46 skipped / 0 failed | 1774 passed / 12 skipped / 0 failed |
+| `coverage report --fail-under=94` | **退出码 0**，`TOTAL 9502 534 94.38%` | 退出码 0，`TOTAL 9502 497 94.77%` |
+| `cli/web.py` | 289 / **10** 未覆盖（= ubuntu 同一组 10 行） | 289 / 10 |
+| `tools/fences.py` | 149 / 1 | 149 / 1 |
+| `tools/process_containment.py` | 80 / 14 | 80 / 10 |
+| `cli/host.py` | 930 / 81（未排除） | 930 / 51 |
+| `session/host.py` | 902 / 65（未排除） | 902 / 63 |
+| `ruff check` / `ruff format --diff` | 绿 | 绿 |
+| `mypy --strict` | **红**：9 条既有错误（见下） | 绿（`Success: no issues found in 62 source files`） |
+
+macOS 那一格的 job 在本 run 里被取消（`cancelled`，没有跑任何 step），未取到读数；它走的是与 ubuntu 同一条 POSIX 路径，预估与 ubuntu 同量级。
+
+**与 N1 的交互（判据落地）**：`cli/web.py` 在 windows 上的缺号回到 **10 行，与 ubuntu 逐行相同**——115 行测量丢失全部拿回，说明 `_mute_console_cancel()` 那套「只忽略 `CTRL_C`」的控制台位不影响 `CTRL_BREAK` 的收尾路径。
+
+**Windows 端 `mypy --strict` 的既有红灯**（本次未修，白名单外）：`uv run mypy --strict src --platform win32` 在基线与本次改动后同样报 9 条，全在 `src/mini_harness/tools/process_containment.py`——5 条 `Module has no attribute "killpg"/"SIGKILL" [attr-defined]`（POSIX 原语在 Windows 的 typeshed 里不存在）与 4 条 `_CtypesJobApi` 的 `Unused "type: ignore" [unused-ignore]`（同一段代码在两端需要的 ignore 不同）。这不是覆盖率改动引入的（基线 windows job 在覆盖率那一步就红了，从未走到 mypy），修它要动 `sys.platform` 分支结构或改 `[tool.mypy]` 口径，超出本 change 白名单，按「门禁未过」上报待裁。
 
 ## 8. 回滚
 
