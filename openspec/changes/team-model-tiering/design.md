@@ -3,8 +3,9 @@
 > 成员 preset 的表形状、整表校验器 `_preset_entries`、`TeamPresetTable` / `TeamPresetEntry`、
 > 派生快照与 `TeamPresetCatalog` 由本 change 的 P1/P2 落地（热重载的整表交换语义与 `rejected`
 > 事件形状随 P3 `change/team-preset-hot-reload`）；本 design 只写 `model` 一位的形状、机制与
-> 语义，§6 记已定裁定。**当前分支只到 P2**：§2.3 里 `rebind_model` 一行与 §5 的 S2/S5/S7 判据
-> 未落地，进度见 `tasks.md` 的勾选。
+> 语义，§6 记已定裁定。**P4 已落地**：§2.3 的 `rebind_model` 一行与 §5 的 S2 线路判据已实现
+> （`tests/test_team_model_tiering.py`）；§5 的 S5 / S7 判据与收尾四项仍随 P4 的收尾项，进度见
+> `tasks.md` 的勾选。
 
 ## 1. 目标与非目标
 
