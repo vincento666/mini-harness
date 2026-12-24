@@ -1,0 +1,58 @@
+# 一次性取证（N1「Windows Ctrl-C 收尾退出码」的差分证据）。不属于门禁：只随 `probe/**`
+# 分支上的 push 触发，在 windows runner 上把同一份判据动作跑在三个树上：
+#   base     = exp tip 3da2602（CI 上绿的那棵树）
+#   merge187 = #187 合进 exp tip 的合并树（与 CI 的 refs/pull/187/merge 同一棵树）
+#   fix      = 带收尾静音的 change 分支
+# 每个树跑两种模式（见 scripts/probe/ctrl_c_window.py）：`spray` 照抄判据的连发动作，
+# `window` 只送一次、但确定地落在解释器收尾里。
+name: probe-ctrl-c-diff
+
+on:
+  push:
+    branches: ["probe/**"]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - name: base
+            sha: 3da2602fdc590c47cb65e98384e5244563b1fbaa
+          - name: merge187
+            sha: 623804c3e13b22c0d1198a6732a976f48f8f5413
+          - name: fix
+            sha: aa4db3eba6e72c814519a7d49f651818b98802fb
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.leg.sha }}
+          path: leg
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 装依赖（照 uv.lock，不重新解析）
+        run: uv sync --frozen
+
+      - name: 只送一次（确定落在解释器收尾里）
+        shell: bash
+        env:
+          LEG_NAME: ${{ matrix.leg.name }}
+        run: uv run python scripts/probe/ctrl_c_window.py leg window 10
+
+      - name: 照抄判据的连发动作（带负载与送达时间戳）
+        shell: bash
+        env:
+          LEG_NAME: ${{ matrix.leg.name }}
+        run: uv run python scripts/probe/ctrl_c_window.py leg spray 25
