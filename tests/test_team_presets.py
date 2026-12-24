@@ -223,7 +223,10 @@ async def test_a_legacy_only_preset_still_derives_a_member(tmp_path: Path) -> No
 async def test_a_legacy_id_outside_allowed_presets_is_not_selectable(tmp_path: Path) -> None:
     """双读不扩大授权：v1 的 id 仍要过 `[subagent] allowed_presets` 这道白名单。"""
     _, policy, _, _, _ = _assemble(
-        tmp_path, BOTH_TABLES.replace('allowed_presets = ["explorer", "legacy"]\n', "")
+        tmp_path,
+        BOTH_TABLES.replace(
+            'allowed_presets = ["explorer", "legacy"]', 'allowed_presets = ["explorer"]'
+        ),
     )
     parent = _lead(tmp_path, policy)
     try:
