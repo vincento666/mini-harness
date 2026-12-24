@@ -6,6 +6,8 @@
 
 **2026-12-12 消化**：收件箱 107 条合并为 12 条（L-181–L-192），原文整段移进 `docs/lessons-archive.md`；条目结构、15 条上限、`可执行` 必须带存在的执行器，都由 `scripts/check-lessons.py` 在归档前静态校验（见下「规则 ↔ 执行器表」）。
 
+**2026-12-24 消化**：收件箱 15 → 10 条、全文 260 → 194 行；L-183 / L-184 / L-185 / L-192 / L-194 原文整段移进 `docs/lessons-archive.md`，每条由哪条规则或执行器承接见该归档区的小标题。
+
 ## Active Lessons
 
 现在只有这六条会常驻；其余留在收件箱。
@@ -45,47 +47,6 @@
 - Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/e2-tool-policy-mutation.md` 变异 1、`e2-component-seams-mutation.md` 变异 2/3
 - Why not executable: 需要按独立路径设计变异并挑选不显眼成员，脚本无法自动知道哪条路径被掩盖。
 - Next use: 每条判据只动一个旋钮、其余显式钉默认；抽接缝前先 grep 全部调用点并逐个打变异；异常族用族里不显眼的成员（`TOOL_ARGS_INVALID` 而不是 `ERROR`）
-
-### L-183 变异先判语义等价；几何与布局判据只有 E2E 能杀
-
-- Seen: 合并自 5 条（2026-12-11 – 2026-12-12）
-- Status: inbox
-- Class: 可执行
-- Date: 2026-12-12
-- LastSeen: 2026-12-12
-- Context: 归并自 L-158 / L-168 / L-178 / L-179 / L-193（等价改法先证伪）；`shell-v2-process-groups` 变异 M13（dud）、M18（仅 E2E 杀）、M19（补 null 断言后杀）
-- Observation: 改在不可观察层（收集子行但不渲染）的变异是 dud，不算存活；只追加列表里 `index` 与「源文本偏移」是恒等映射，换 key 不重挂载，也是 dud；`pl-1 → pl-3` 这类缩进/对齐/换行，jsdom 全绿而只有 Playwright 量 `getBoundingClientRect` 才变红；布局判据除尺寸区间还要一条相对位置断言。
-- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` M13 / M18 / M19
-- Executor: `shell/e2e/v2-groups.spec.ts`
-- Next use: 下变异前先问「改动在哪一层被观察到」，答不上就换一条并记 dud；顺序挪动要可观察；几何/对齐走 E2E；同一处有两条独立守卫时改一条也是 dud——要各改一次（C-08：`enabled` 守卫与「0 是假值」各判一回）
-
-### L-184 测试与验收环境要显式构造，不靠本机默认
-
-- Seen: 合并自 11 条（2026-10-23 – 2026-12-13）
-- Status: inbox
-- Class: 判断
-- Date: 2026-12-12
-- LastSeen: 2026-12-14
-- Context: 归并自 L-075 / L-079 / L-083 / L-101 / L-113 / L-139 / L-143 / L-144 / L-165 / L-171 / L-172 / L-176
-- Observation: 判据会绿在「本机恰好没有那个环境变量」上；覆盖率读数会毁在 combine 前跑 report；小窗口压缩任务不先量固定开销就只测到溢出；「应拒绝启动」的用例没超时就会挂住；pty 缺控制终端（`tcgetpgrp == 0`）时 Ctrl-C 只是字节；`--session-dir` 不显式给，日志落回仓库根；手动 Playwright 前不重建 `dist`，测的是旧产物；**E2E 共享宿主的变更限流（120 次/60s）也是环境预算，新增用例先数 POST/DELETE；预算被主套件挤满时给新 spec 独立配置 + 独立端口（`playwright.p15.config.ts`），由门禁串行跑第二遍**。
-- Evidence: 原文见 `docs/lessons-archive.md`；`scripts/gates.sh` 的每次新 basetemp、`scripts/coverage-report.sh`
-- Reconfirmed: `docs/verification/shell-s5-accounting-mutation.md`、`docs/verification/shell-s6-session-mgmt-uat.md`、`docs/verification/shell-p15-notifications-mutation.md`、`docs/verification/shell-v5-permission-and-layout-mutation.md`（需要 `--allow-danger-full-access` 的 E2E 进独立配置，主配置 `testIgnore`）、`docs/verification/agent-team-budget-and-limits-real-endpoint.md`（**真实端点必须显式 `--proxy`**：harness 按 ADR-0006 不读环境 `HTTP(S)_PROXY`，不传就 120s `PROVIDER_TIMEOUT`，会被误读成端点故障）
-- Why not executable: 依赖真实进程、pty、Playwright 与覆盖率工具链，静态脚本不能代跑这些环境。
-- Next use: 判据开头显式构造环境（清真实变量、钉 `--workspace` / `--session-dir`、给子进程超时）；资源上限做成可注入常量再用确定性判据钉机制；门禁输出不要经 `head` / `tail` 截断
-
-### L-185 真实端点与 UAT 的证据形态
-
-- Seen: 合并自 7 条（2026-10-22 – 2026-12-11）
-- Status: inbox
-- Class: 判断
-- Date: 2026-12-12
-- LastSeen: 2026-12-14
-- Context: 归并自 L-080 / L-117 / L-155 / L-161 / L-163 / L-167 / L-172
-- Observation: mock 全绿抓不到「段数 / 每段输入数 / 端口时序 / 收尾缝隙 / 延迟到整段结束才发」这些形状；UAT 只写 PASS 没有退出码与产物等于未验证；写场次前要先核对 fixture 能否构造该顺序，不可构造就显式降级并指明由哪条单测覆盖正向；亚毫秒流式在 mock 里无法观察中间态；**Playwright 的 Chromium 恒报 `visible`/`focused`，「页面在后台」只能注入只读替身模拟；系统通知外观/锁屏/同 tag 替换不可读回，只能断言构造参数与权限状态，观感一律 PWF**。
-- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/e1-terminal-bench-adapter-uat.md`、`docs/verification/tool-args-streaming-uat.md`、`docs/verification/shell-p15-notifications-uat.md`
-- Reconfirmed: `docs/verification/shell-p15-notifications-uat.md`
-- Why not executable: 证据质量取决于真实端点与 UAT 场次，无法用静态检查判定。
-- Next use: UAT 表分「原始证据（命令 + 退出码 + 产物路径）」与「判决」两栏，证据由独立代理产出并提交；真实端点场次至少覆盖「多段、每段多输入、连续操作」三种形状
 
 ### L-186 「等人」不是「暂停」；未决输入与零动作都是停止理由
 
@@ -164,33 +125,6 @@
 - Evidence: 原文见 `docs/lessons-archive.md`；`tests/test_write_deny.py`、`host-single-user-remote` 的 trusted-host 变异
 - Why not executable: 需要判断开关值是否改变执行路径，涉及运行时事实而非配置文本。
 - Next use: 新开关的判据分两半——值进日志 + 至少一条执行层事实改变（fake 记录调用 + 一条真实后果）；听到「默认用 X」先问「是少打参数，还是连名字都不打」
-
-### L-192 改动卫生：编辑走工具、回滚前看 status、删回落先改夹具
-
-- Seen: 合并自 5 条（2026-10-17 – 2026-12-12）；2026-12-17 并入 `app-auto-update` 的 feed 过滤缺口
-- Status: inbox
-- Class: 可执行
-- Date: 2026-12-12
-- LastSeen: 2026-12-17
-- Context: 归并自 L-078 / L-137 / L-152 / L-177 / L-180；`app-auto-update` feed 残留旧版本包（详见 Evidence）
-- Observation: `old_string` 带尾随换行会把下一行粘上来；`git checkout --` 会连本轮未提交改动一起回滚；删回落/兼容分支前要先 grep 测试里对该分支的注入点，否则「实现删了、测试还绿」；新增可选 flag 后手工造的 `argparse.Namespace` 要同步补字段；删 DOM 节点不补 `queryByTestId(...)` 为 `null` 的断言，「改名保留」的回归只能靠人眼；带 React hook 的文件只能放 `components/`（`runtime` 禁 UI 框架，shell-gates 会红）；**产物目录会跨版本残留：feed/清单生成器必须只收当前版本（文件名含 `-${version}-`），否则 updater 会选到旧文件名并 404。**
-- Evidence: 原文见 `docs/lessons-archive.md`；`docs/verification/shell-v2-process-groups-mutation.md` S1、`tests/test_write_deny.py`、`docs/verification/app-auto-update/linux-feed.txt`
-- Executor: `shell/tests/components/SessionCanvas.test.tsx`、`desktop/test/build-feed.test.mjs`
-- Next use: 退役节点在同 change 的组件测试里补 null 断言；删兼容分支先确认旧断言会红；回滚前先 `git status --short`；本地真跑多版本构建前先清产物目录，或让生成器按当前版本过滤并加一条残留旧包的测试
-- Reconfirmed: `docs/verification/app-auto-update/linux-feed.txt`（产物目录残留 0.1.0 与 0.1.1，feed 两个都列、updater 选旧包 404）
-### L-194 UAT 场次与运行环境都必须落在代理能力内，环境类场次提前分流
-
-- Seen: 2 条（2026-12-12 `shell-v3-message-render`；2026-12-13 `shell-v4-workspaces`）
-- Status: inbox
-- Class: 可执行
-- Date: 2026-12-12
-- LastSeen: 2026-12-13
-- Context: V3 的流式取样/媒体模拟/焦点环无法由代理复现；V4 的 hover/aria 改用计算样式后可量化，但 mock host `--fixture` 路径写错让零表单创建全 400
-- Observation: 场次排队前先问「代理有没有同等的观察通道」——hover 用 `getComputedStyle`/`boundingBox`、可访问名用 `aria-label` 都能代跑；媒体模拟、亚秒取样、精确手势仍要人跑。**环境没预检比场次排错更贵**：host 的 `--fixture` 按 host cwd 解析，路径错时表现成产品 400，代理会把环境缺陷判成产品缺陷。
-- Evidence: `docs/verification/shell-v3-message-render-uat.md` 的 U3.1/U5.2/U7.1 未判定行；`docs/verification/shell-v4-workspaces-uat.md`（D1/D2 复验与 fixture 修正记录）
-- Executor: `shell/playwright.config.ts`
-- Reconfirmed: `docs/verification/shell-v4-workspaces-uat.md`、`docs/verification/shell-v5-permission-and-layout-uat.md`（初判两项 FAIL 都是观察方式错：在无按钮的「未分组」组头找菜单、没展开收起的轮就找围栏卡——手册要写前置与展开动作；`docs/verification/shell-v6-visual-alignment-uat.md`（首轮 3 FAIL 均为独立代理实测抓到的实现缺陷——遮罩关闭回焦、chip 全名 title、嵌套子行 Esc 冒泡，修后各落组件/E2E 判据）
-- Next use: propose 时给每个 UAT 场次标执行者；跑之前先自测一条「零表单新建」的 201，再开始计判决；手册把「先建分组 / 先展开本轮过程」写成可机械执行的步骤。
 
 ### L-200 公共回调的返回值必须被调用方消费，失败路径才不会退化成时序
 
