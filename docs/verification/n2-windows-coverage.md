@@ -1,6 +1,6 @@
 # N2 · Windows 覆盖率收口（`_stop` 改 CTRL_BREAK + 平台不可达块排除）
 
-**分支**：`change/n2-windows-coverage-v2`（自 `exp/agent-team-0.1.5@1140016` 切出，含 N1）
+**分支**：`change/windows-coverage-n2`（自 `exp/agent-team-0.1.5@1140016` 切出，含 N1）
 **决策**：[ADR-0078](../adr/0078-windows-coverage-gap-fixed-by-measurement-and-platform-exclusions.md)
 
 ## 1. 判据
