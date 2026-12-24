@@ -228,7 +228,9 @@ def main() -> None:
     )
     for row in rows:
         if row["rc"] != 0:
-            print(f"  red-example rc={row['rc']} stderr={row['stderr']!r}", flush=True)
+            # windows 的管道默认 cp1252：只打转义后的 ASCII，别让取证脚本自己死在打印上。
+            tail = row["stderr"].encode("unicode_escape").decode("ascii")
+            print(f"  red-example rc={row['rc']} stderr={tail!r}", flush=True)
             break
 
 
