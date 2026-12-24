@@ -2070,12 +2070,16 @@ async def test_renderer_closes_an_open_tool_row_at_turn_end(
     assert captured.err == '[tool] bash {"command": "ls"}\n'
 
 
+
+
 # ---------------------------------------------------------------------------
 # 临时诊断（只在这条 diag 分支上，不进交付）：-1 到底从哪来
 # ---------------------------------------------------------------------------
 
 _DIAG_CHILD = r"""
 import os, sys, signal
+if os.environ.get("DIAG_WIDEN"):
+    import httpx
 signal.signal(signal.SIGINT, lambda *a: None)
 print("> ", end="", flush=True)
 sys.stdin.readline()
@@ -2087,6 +2091,15 @@ sys.exit(0)
 """
 
 _DIAG_FLAGS = 0x00000010 | 0x00000200
+
+
+def _diag_case(tmp_path: Path, name: str) -> Path:
+    case = tmp_path / name
+    case.mkdir()
+    site = case / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text("import httpx\n", encoding="utf-8")
+    return case
 
 
 def _diag_popen(argv: list[str], cwd: Path, env_extra: dict[str, str]) -> Any:
@@ -2106,91 +2119,94 @@ def _diag_popen(argv: list[str], cwd: Path, env_extra: dict[str, str]) -> Any:
     )
 
 
-def _diag_burst(process: Any, end_seen: Any, *, end_marker: Path | None = None) -> dict[str, Any]:
-    sent = 0
-    after_end = 0
-    ended_at: float | None = None
-    for _ in range(40):
-        if ended_at is None and end_seen():
-            ended_at = time.monotonic()
-        if process.poll() is not None:
+def _diag_settle(process: Any, end_seen: Any) -> dict[str, Any]:
+    deadline = time.monotonic() + 15.0
+    while process.poll() is None and time.monotonic() < deadline:
+        if end_seen():
             break
+    seen = end_seen()
+    sent = 0
+    while process.poll() is None and sent < 200:
         try:
             _send_ctrl_c(process.pid)
         except RuntimeError:
             break
         sent += 1
-        if ended_at is not None:
-            after_end += 1
-    exit_delay = None if ended_at is None else round(time.monotonic() - ended_at, 4)
-    return {"sent": sent, "after_end": after_end, "exit_delay_s": exit_delay}
+    return {"end_seen": seen, "sent_after_end": sent}
 
 
-def _diag_product(tmp_path: Path, index: int) -> dict[str, Any]:
+def _diag_product(tmp_path: Path, name: str) -> dict[str, Any]:
     from cli_blackbox import _command
 
-    case = tmp_path / f"p{index}"
-    case.mkdir()
+    case = _diag_case(tmp_path, name)
     fixture = _fixture(case, "unused.json", [{"content": "不该出现", "finish_reason": "stop"}])
     diag_log = case / "diag.log"
     process = _diag_popen(
         _command("chat", "--fixture", str(fixture), workspace=case),
         case,
-        {"MINIHNS_DIAG_LOG": str(diag_log)},
+        {"MINIHNS_DIAG_LOG": str(diag_log), "PYTHONPATH": str(case / "site")},
     )
-    streams = _LiveStreams(process).start()
-    streams.wait_for_stdout("> ", "提示符")
-    _send_ctrl_c(process.pid)
-    assert process.stdin is not None
-    process.stdin.close()
+    try:
+        streams = _LiveStreams(process).start()
+        streams.wait_for_stdout("> ", "提示符")
+        _send_ctrl_c(process.pid)
+        assert process.stdin is not None
+        process.stdin.close()
 
-    def end_seen() -> bool:
-        logs = _log_files(case)
-        return bool(logs) and '"session/end"' in logs[0].read_text(encoding="utf-8")
+        def end_seen() -> bool:
+            logs = _log_files(case)
+            return bool(logs) and '"session/end"' in logs[0].read_text(encoding="utf-8")
 
-    burst = _diag_burst(process, end_seen)
-    returncode, _out, err = streams.finish()
+        burst = _diag_settle(process, end_seen)
+        returncode, _out, err = streams.finish()
+    finally:
+        if process.poll() is None:
+            process.kill()
     logs = _log_files(case)
     lines = logs[0].read_text(encoding="utf-8").splitlines() if logs else []
     records = [json.loads(line) for line in lines if line.strip()]
     markers = diag_log.read_text(encoding="utf-8").split() if diag_log.exists() else []
     return {
-        "kind": "product",
+        "probe": "product",
         "rc": returncode,
-        "types": [str(record["type"]) for record in records][-3:],
         "end_count": sum(1 for record in records if record["type"] == "session/end"),
-        "markers": markers,
+        "markers": markers[-6:],
+        "marker_n": len(markers),
         "err_tail": err.splitlines()[-2:],
         **burst,
     }
 
 
-def _diag_stdlib(tmp_path: Path, index: int, *, mute: bool) -> dict[str, Any]:
-    case = tmp_path / f"s{index}"
-    case.mkdir()
+def _diag_stdlib(tmp_path: Path, name: str, *, mute: bool) -> dict[str, Any]:
+    case = _diag_case(tmp_path, name)
     marker = case / "end.marker"
-    diag_log = case / "diag.log"
-    env_extra = {"DIAG_END": str(marker), "MINIHNS_DIAG_LOG": str(diag_log)}
+    env_extra = {"DIAG_END": str(marker), "DIAG_WIDEN": "1", "PYTHONPATH": str(case / "site")}
     if mute:
         env_extra["DIAG_MUTE"] = "1"
     process = _diag_popen([sys.executable, "-c", _DIAG_CHILD], case, env_extra)
-    streams = _LiveStreams(process).start()
-    streams.wait_for_stdout("> ", "提示符")
-    _send_ctrl_c(process.pid)
-    assert process.stdin is not None
-    process.stdin.close()
-    burst = _diag_burst(process, marker.exists, end_marker=marker)
-    returncode, _out, _err = streams.finish()
-    return {"kind": f"stdlib{'-mute' if mute else ''}", "rc": returncode, **burst}
+    try:
+        streams = _LiveStreams(process).start()
+        streams.wait_for_stdout("> ", "提示符")
+        _send_ctrl_c(process.pid)
+        assert process.stdin is not None
+        process.stdin.close()
+        burst = _diag_settle(process, marker.exists)
+        returncode, _out, _err = streams.finish()
+    finally:
+        if process.poll() is None:
+            process.kill()
+    return {"probe": f"stdlib{'-mute' if mute else ''}", "rc": returncode, **burst}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="只在 windows 上量控制台广播")
 def test_diag_ctrl_c_teardown_phase(tmp_path: Path) -> None:
     results: list[dict[str, Any]] = []
-    for index in range(3):
-        results.append(_diag_product(tmp_path, index))
-    for index in range(3):
-        results.append(_diag_stdlib(tmp_path, index, mute=False))
-    for index in range(3):
-        results.append(_diag_stdlib(tmp_path, index, mute=True))
-    pytest.exit(json.dumps(results, ensure_ascii=False), returncode=1)
+    try:
+        results.append(_diag_product(tmp_path, "p0"))
+        results.append(_diag_product(tmp_path, "p1"))
+        results.append(_diag_stdlib(tmp_path, "s0", mute=False))
+        results.append(_diag_stdlib(tmp_path, "s1", mute=False))
+        results.append(_diag_stdlib(tmp_path, "m0", mute=True))
+        results.append(_diag_stdlib(tmp_path, "m1", mute=True))
+    finally:
+        pytest.exit(json.dumps(results, ensure_ascii=False), returncode=1)
