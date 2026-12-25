@@ -1,0 +1,219 @@
+diff --git a/docs/adr/0078-windows-coverage-gap-fixed-by-measurement-and-platform-exclusions.md b/docs/adr/0078-windows-coverage-gap-fixed-by-measurement-and-platform-exclusions.md
+index 596d8c6..ff7f2d6 100644
+--- a/docs/adr/0078-windows-coverage-gap-fixed-by-measurement-and-platform-exclusions.md
++++ b/docs/adr/0078-windows-coverage-gap-fixed-by-measurement-and-platform-exclusions.md
+@@ -4,10 +4,10 @@ status: accepted
+ 
+ # Windows 覆盖率缺口用「修测量 + 逐块排除平台不可达」收口，不降地板也不做分平台地板
+ 
+-三端共用同一个 `fail_under = 94`（`pyproject.toml`），`gates (windows-latest)` 在 `exp/agent-team-0.1.5@1140016` 上实测 `TOTAL 92.47%`（9582 语句 / 722 未覆盖，run 51620133486 / job 159573835776），同一提交的 `ubuntu-latest` 是 94.71%（507 未覆盖，同 run / job 159573835827）：净差 **215 行**分成两类，只有第一类能靠「修测量」拿回来。**测量丢失**是 `tests/test_cli_web.py::_stop` 在 Windows 上用 `terminate()`——那是 `TerminateProcess`，web 子进程没有收尾机会，`coverage run` 的 partial 数据文件根本不落盘，`cli/web.py` 只剩 164/289（差 **115** 行，正好等于该文件在两端缺口之差）；办法是让它往子进程**独占的那张控制台**广播 `CTRL_BREAK_EVENT`（`cli/web.py:_install_stop_handlers` 与 `cli/host.py` 的同名函数都把 `SIGBREAK` 收成同一个停止事件，所以这一发走「正常返回 0」的收尾路径，partial 落盘）。**平台不可达**是只在 POSIX 侧可达的收尾原语：`tools/process_containment.py` 的组信号 / 组探活 / TERM→grace→KILL 阶梯（**42** 条语句）与 `tools/fences.py` 的大小写折叠（**38** 条语句），按**块**在源码里标 `# pragma: no cover - POSIX 专属`（pragma 打在 `def` / `with` / 返回行上，块是审计单位），不用整文件 `omit`——`omit` 会把同文件另一端可达的语句一起扣掉，2026-12-01 实测反而更低。两半合起来预估 windows `9502 语句 / 534 未覆盖 = 94.38%`（把 80 条里 7 条 import 期执行的 `def` / 装饰器行扣掉，真正减少的是 73 条缺号）。
++三端共用同一个 `fail_under = 94`（`pyproject.toml`），`gates (windows-latest)` 在 `exp/agent-team-0.1.5@1140016` 上实测 `TOTAL 92.47%`（9582 语句 / 722 未覆盖，run 51620133486 / job 159573835776），同一提交的 `ubuntu-latest` 是 94.71%（507 未覆盖，同 run / job 159573835827）：净差 **215 行**分成两类，只有第一类能靠「修测量」拿回来。**测量丢失**是 `tests/test_cli_web.py::_stop` 在 Windows 上用 `terminate()`——那是 `TerminateProcess`，web 子进程没有收尾机会，`coverage run` 的 partial 数据文件根本不落盘，`cli/web.py` 只剩 164/289（差 **115** 行，正好等于该文件在两端缺口之差）；办法是让它往子进程**独占的那张控制台**广播 `CTRL_BREAK_EVENT`（`cli/web.py:_install_stop_handlers` 与 `cli/host.py` 的同名函数都把 `SIGBREAK` 收成同一个停止事件，所以这一发走「正常返回 0」的收尾路径，partial 落盘）。**平台不可达**是只在 POSIX 侧可达的收尾原语：`tools/process_containment.py` 的组信号 / 组探活 / TERM→grace→KILL 阶梯（**42** 条语句）与 `tools/fences.py` 的大小写折叠（**38** 条语句），按**块**在源码里标 `# pragma: no cover - POSIX 专属`（pragma 打在 `def` / `with` / 返回行上，块是审计单位），不用整文件 `omit`——`omit` 会把同文件另一端可达的语句一起扣掉，2026-12-01 实测反而更低。两半合起来的实测落点是 windows `9507 语句 / 537 未覆盖 = 94.35%`、ubuntu 与 macOS `9507 / 495 = 94.79%`（run 51675637020，PR 事件，三端 success），把 80 条里 7 条 import 期执行的 `def` / 装饰器行扣掉，真正从 windows 缺号里减少的是 73 条。早先按旧 base 预估的 `9502 / 534 = 94.38%`（run 51642452148）已被这次实测取代，不再作为结论。
+ 
+-Considered options：**降地板到 92**——否，那等于把 Windows 端的结构性欠账摊给另外两端，`main` 的 94 就不再是同一个数；**分平台地板**（windows 92 / posix 94）——否，任务明列为非目标，且会让「windows 端缺多少」永远不需要被解释；**整文件 `omit` `cli/web.py` 与 `tools/process_containment.py`**——否，两端可达的语句会一起被扣掉，实测更低；**顺手补 146 行可执行未测**——不在本次范围（`cli/host.py` 的 27 行 + `process_containment` 的 4 行是判据被 `posix_only` 跳过，属另一件）；**按行而不是按块排除**——否，块级 pragma 才能表达「这个函数在 Windows 上不存在」，逐行贴 pragma 会让同一段代码被十几次标注淹没。
++Considered options：**降地板到 92**——否，那等于把 Windows 端的结构性欠账摊给另外两端，`main` 的 94 就不再是同一个数；**分平台地板**（windows 92 / posix 94）——否，任务明列为非目标，且会让「windows 端缺多少」永远不需要被解释；**整文件 `omit` `cli/web.py` 与 `tools/process_containment.py`**——否，两端可达的语句会一起被扣掉，实测更低；**顺手补完可执行未测**——不在本次范围（实测 windows 仍比 POSIX 多 42 行缺号：537 vs 495，主要落在 `cli/host.py` / `session/host.py` 的测量丢失与 `posix_only` 跳过的判据上，属另一件）；**按行而不是按块排除**——否，块级 pragma 才能表达「这个函数在 Windows 上不存在」，逐行贴 pragma 会让同一段代码被十几次标注淹没。
+ 
+-**归类口径（本 ADR 要求后续 agent 照此办）**：一行算不算「平台不可达」，看**源码里有没有平台条件**——`sys.platform` / `os.name` / 平台参数字面量（`platform == "win32"`）的分支里，只在非 Windows 侧可达的那一支才算。照这条口径，`cli/host.py` 的 34 行与 `session/host.py` 的 6 行**不排除**：这两个文件全文没有一行平台条件（`grep -n "sys.platform\|os.name" cli/host.py session/host.py` 空），差额来自 `tests/test_host_remote.py::_stop` 的 `terminate()`——它在 POSIX 上是可捕获的 SIGTERM（宿主优雅收尾、partial 落盘），在 Windows 上是 `TerminateProcess`（不落盘），因此这些行是「可执行未测（测量丢失）」而不是平台派生行；其中 5 行（`cli/host.py:632` / `:1456` / `:1557`、`session/host.py:1843-1844`）是远程模式专属的「工作区由启动期固定」执法点（`if fixed/_workspace is not None`），只有 `test_host_remote.py` 的用例会走到，判据本身没有平台条件，按同一条口径归入「可执行未测」，不排除、不隐藏，欠账留在 `tests/test_host_remote.py`（本次白名单外）。
++**归类口径（本 ADR 要求后续 agent 照此办）**：一行算不算「平台不可达」，看**源码里有没有平台条件**——`sys.platform` / `os.name` / 平台参数字面量（`platform == "win32"`）的分支里，只在非 Windows 侧可达的那一支才算。照这条口径，`cli/host.py` 的 36 行与 `session/host.py` 的 6 行**不排除**：这两个文件全文没有一行平台条件（`grep -n "sys.platform\|os.name" cli/host.py session/host.py` 空），差额来自 `tests/test_host_remote.py::_stop` 的 `terminate()`——它在 POSIX 上是可捕获的 SIGTERM（宿主优雅收尾、partial 落盘），在 Windows 上是 `TerminateProcess`（不落盘），因此这些行是「可执行未测（测量丢失）」而不是平台派生行；其中 9 行（`cli/host.py:632` / `:1456` / `:1557`、`session/host.py:1843-1848`）是远程模式专属的「工作区由启动期固定」执法点（`if fixed/_workspace is not None`），只有 `test_host_remote.py` 的用例会走到，判据本身没有平台条件，按同一条口径归入「可执行未测」，不排除、不隐藏，欠账留在 `tests/test_host_remote.py`（本次白名单外）。
+ 
+-Cost：① `# pragma: no cover` 是**全平台生效**，被排除的 80 条语句在任何一端都不再计分，ubuntu 因此丢掉 80 条本来覆盖到的 POSIX 语句（分母 9582 → 9502，实测 94.71% → 94.6x%，仍在地板之上），macOS 同理——这是「三端同一个地板」换来的代价；② Windows 收尾从「`TerminateProcess` 必成功」变成「控制台广播 + 15 秒兜底 kill」，广播失败时 `_stop` 显式抛错而不是静默降级成 `terminate()`（静默降级会让缺口悄悄回来），代价是每次收尾多一个一次性 helper 子进程；③ 排除清单与**源码行号绑定**，改那几段代码时必须同步改 pragma，漂移会以「覆盖率下降」暴露而不是静默生效；④ Windows 端的 `mypy --strict` 本来就是红的（`tools/process_containment.py` 里 `os.killpg` / `signal.SIGKILL` 的 5 条 `attr-defined` 与 `_CtypesJobApi` 里 4 条 `unused-ignore`，`uv run mypy --strict src --platform win32` 可复现，本次改动前后同形），本 ADR 不处理，作为已知缺口记录。行为与逐块清单以 `docs/verification/n2-windows-coverage.md` 为准。
++Cost：① `# pragma: no cover` 是**全平台生效**，被排除的 80 条语句在任何一端都不再计分，ubuntu 因此丢掉 80 条本来覆盖到的 POSIX 语句（分母 9587 → 9507，实测 94.79%，仍在地板之上），macOS 同理（同 94.79%）——这是「三端同一个地板」换来的代价；② Windows 收尾从「`TerminateProcess` 必成功」变成「控制台广播 + 15 秒兜底 kill」，广播失败时 `_stop` 显式抛错而不是静默降级成 `terminate()`（静默降级会让缺口悄悄回来），代价是每次收尾多一个一次性 helper 子进程；③ 排除清单与**源码行号绑定**，改那几段代码时必须同步改 pragma，漂移会以「覆盖率下降」暴露而不是静默生效；④ Windows 端 `mypy --strict` 的历史欠账（`tools/process_containment.py` 里 `os.killpg` / `signal.SIGKILL` 的 5 条 `attr-defined` 与 `_CtypesJobApi` 里 4 条 `unused-ignore`）已由 #202 用 `getattr` + `cast` 修掉，run 51675637020 上三端 mypy 全绿，**不再是已知缺口**；历史读数与逐块清单以 `docs/verification/n2-windows-coverage.md` 为准。
+diff --git a/docs/verification/n2-windows-coverage-report.md b/docs/verification/n2-windows-coverage-report.md
+index 5e8b2e3..db976df 100644
+--- a/docs/verification/n2-windows-coverage-report.md
++++ b/docs/verification/n2-windows-coverage-report.md
+@@ -1,41 +1,41 @@
+ # N2 交付报告 · Windows 覆盖率收口
+ 
+-**分支**：`change/windows-coverage-n2`（自 `exp/agent-team-0.1.5@1140016`，含 N1）
+-**PR**：[#198](https://github.com/vincento666/mini-harness/pull/198)（draft，base `exp/agent-team-0.1.5`，未合并、未 force）
++**分支**：`change/n2-plus-shell-encoding`（N2 现承载于组合 PR [#206](https://github.com/vincento666/mini-harness/pull/206)，与壳编码修复同支；N2 自身分支 `change/windows-coverage-n2-v2` / [#203](https://github.com/vincento666/mini-harness/pull/203) 为来源，自 `exp/agent-team-0.1.5@1140016`，含 N1）
+ **ADR**：[0078](../adr/0078-windows-coverage-gap-fixed-by-measurement-and-platform-exclusions.md)
+-**验证全量记录**：[n2-windows-coverage.md](n2-windows-coverage.md)
++**验证全量记录**：[n2-windows-coverage.md](n2-windows-coverage.md)（结论 run：[51675637020](https://github.com/vincento666/mini-harness/actions/runs/51675637020)）
+ 
+ ## 1. 验收对照
+ 
+ | 判据 | 结果 | 证据 |
+ |---|---|---|
+-| windows `coverage report --fail-under=94` 退出码 0 | **PASS**，`TOTAL 9502 534 94.38%`（基线 92.47%） | run [51642452148](https://github.com/vincento666/mini-harness/actions/runs/51642452148) / job [159628217398](https://github.com/vincento666/mini-harness/actions/jobs/159628217398) |
+-| ubuntu ≥ 94.40% | **PASS**，`9502 497 94.77%`（基线 94.71%） | 同 run / job [159628217038](https://github.com/vincento666/mini-harness/actions/jobs/159628217038) |
++| windows `coverage report --fail-under=94` 退出码 0 | **PASS**，`TOTAL 9507 537 94.35%`（base `exp/agent-team-0.1.5@3673af1` 基线 `9587 725 92.44%`） | run [51675637020](https://github.com/vincento666/mini-harness/actions/runs/51675637020) / job [159738403864](https://github.com/vincento666/mini-harness/actions/runs/51675637020/job/159738403864) |
++| ubuntu ≥ 94.40% | **PASS**，`9507 495 94.79%`（base 基线 `9587 538 94.39%`） | 同 run / job [159738403460](https://github.com/vincento666/mini-harness/actions/runs/51675637020/job/159738403460) |
++| macOS 有实测读数 | **PASS**，`9507 495 94.79%`（旧 run 里那一格是 `cancelled`） | 同 run / job [159738403800](https://github.com/vincento666/mini-harness/actions/runs/51675637020/job/159738403800) |
+ | 排除清单逐条有理由且 CI 可审计 | **PASS**：80 条语句 / 10 个块，`show_missing = true` 让两端日志逐行打缺号 | 见 §3 与验证文档 §4、§6 |
+-| ruff 绿 | **PASS**（两端） | 同 run |
+-| mypy 绿 | **ISSUES**：ubuntu 绿；windows 红在**既有** 9 条（白名单外，见 §5） | 同 run |
++| ruff 绿 | **PASS**（三端 `All checks passed!`） | 同 run |
++| mypy 绿 | **PASS**（三端 `Success: no issues found in 62 source files`；windows 的 9 条 win32 欠账已由 [#202](https://github.com/vincento666/mini-harness/pull/202) 在 base 上修掉） | 同 run |
+ | 独立验收 | 待测试 Agent 新会话判定 | — |
+ 
+ ## 2. 两半改动
+ 
+-1. **修测量（+115 行）**：`tests/test_cli_web.py::_stop` 在 Windows 上不再 `terminate()`（= `TerminateProcess`，partial 不落盘），改为往子进程独占的那张控制台广播 `CTRL_BREAK_EVENT`；投递者是装系统级 `SetConsoleCtrlHandler` 的一次性 helper，读数落临时文件，投递失败显式抛错、不静默降级。实测 `cli/web.py` 两端缺号都是 10 行（逐行相同），说明 **N1 的 `_mute_console_cancel()`（只忽略 `CTRL_C`）不影响 CTRL_BREAK 收尾**。
+-2. **逐块排除平台不可达（80 条语句）**：`tools/process_containment.py` 122 → 80（POSIX 组信号 / 组探活 / TERM→KILL 阶梯）、`tools/fences.py` 187 → 149（大小写折叠）。pragma 都是 `# pragma: no cover - POSIX 专属`，打在 `def` / `with` / 返回行上，块是审计单位；不用整文件 `omit`。
++1. **修测量（+115 行）**：`tests/test_cli_web.py::_stop` 在 Windows 上不再 `terminate()`（= `TerminateProcess`，partial 不落盘），改为往子进程独占的那张控制台广播 `CTRL_BREAK_EVENT`；投递者是装系统级 `SetConsoleCtrlHandler` 的一次性 helper，读数落临时文件，投递失败显式抛错、不静默降级。实测 `cli/web.py` 三端缺号都是 10 行（逐行相同），说明 **N1 的 `_mute_console_cancel()`（只忽略 `CTRL_C`）不影响 CTRL_BREAK 收尾**。
++2. **逐块排除平台不可达（80 条语句）**：`tools/process_containment.py` 127 → 85（POSIX 组信号 / 组探活 / TERM→KILL 阶梯）、`tools/fences.py` 187 → 149（大小写折叠）。pragma 都是 `# pragma: no cover - POSIX 专属`，打在 `def` / `with` / 返回行上，块是审计单位；不用整文件 `omit`。
+ 
+ ## 3. 排除清单（80 条 → 缺号实际减少 73 条）
+ 
+ | 文件 | 块（行号） | 语句 | 理由 |
+ |---|---|---|---|
+-| `process_containment.py` | 49 / 75-78 / 81-83 / 86-93 / 96-107 / 110-121 / 133-142 | 1+2+3+8+10+9+9 = 42 | Windows 在 `platform == "win32"` 处就 `taskkill` 返回；组探活、组信号、TERM→KILL 阶梯、收尾期忽略 SIGINT 都只在 POSIX 侧可达 |
++| `process_containment.py` | 49 / 87-90 / 93-95 / 98-105 / 109-119 / 122-133 / 145-154 | 1+2+3+9+9+9+9 = 42 | Windows 在 `platform == "win32"` 处就 `taskkill` 返回；组探活、组信号、TERM→KILL 阶梯、收尾期忽略 SIGINT 都只在 POSIX 侧可达 |
+ | `fences.py` | 163 / 184-192 / 198-235 | 1+5+32 = 38 | Windows 在 `os.name == "nt"` 处返回 `_windows_key`，按目录 `casefold` 找磁盘写法只在非 Windows 生效 |
+ 
+-**不排除的**：`cli/host.py` 81 行、`session/host.py` 65 行（含 5 行派生 guard `host.py:632/1456/1557`、`session/host.py:1843-1844`）——两个文件全文没有平台条件，差额来自 `tests/test_host_remote.py::_stop` 的 `terminate()` 在 POSIX 是可捕获 SIGTERM、在 Windows 是硬杀，属「可执行未测（测量丢失）」，排除它们等于藏可执行代码。`tools/write_deny.py` 2 行、`tools/bash_tools.py` 1 行确属 POSIX 分支，但白名单外未动，已被 0.38pp 余量容下。
++**不排除的**：`cli/host.py`（windows 缺 81 行 / ubuntu 49 / macOS 51）、`session/host.py`（65 / 63 / 63），含派生 guard `cli/host.py:632/1456/1557`、`session/host.py:1843-1848`——两个文件全文没有平台条件，差额来自 `tests/test_host_remote.py::_stop` 的 `terminate()` 在 POSIX 是可捕获 SIGTERM、在 Windows 是硬杀，属「可执行未测（测量丢失）」，排除它们等于藏可执行代码。`tools/write_deny.py` +2 行（12 / 10）、`tools/bash_tools.py` +1 行（4 / 3）确属 POSIX 分支，但白名单外未动，已被 0.35pp 余量容下。
+ 
+ ## 4. 回滚
+ 
+-`git revert 57581ec d8225ae`（或整支 revert 后重启）：改动只有测试收尾投递、`pyproject.toml` 的 `show_missing`、两处 pragma 注释与文档，无数据结构 / 协议 / 行为面变更。回滚后 windows 回到 92.47%（红），其它端不变。
++`git revert 8bc2d71 b265fbb`（N2 在本支上的两个代码提交）：改动只有测试收尾投递、`pyproject.toml` 的 `show_missing`、两处 pragma 注释与文档，无数据结构 / 协议 / 行为面变更。回滚后 windows 回到 base 的 `9587 725 92.44%`（红），其它端不变。
+ 
+ ## 5. 上报项（需裁决，本 change 未动）
+ 
+-1. **windows `mypy --strict` 既有红灯**：`uv run mypy --strict src --platform win32` 在基线与此改动后同样 9 条，全在 `tools/process_containment.py`（5 条 `os.killpg` / `signal.SIGKILL` 的 `attr-defined`、4 条 `_CtypesJobApi` 的 `unused-ignore`）。基线 windows job 在覆盖率那一步就红，从未走到 mypy，所以这是被本次改动**暴露**的既有欠账，不是新引入。修法要么给那几段加 `sys.platform` 分支（行为面改动），要么改 `[tool.mypy]` 口径——都超出本任务白名单，未擅自处理。
+-2. **macOS 那一格**：本 run 里 `gates (macos-latest)` 被取消、没跑任何 step，未取到读数；它走与 ubuntu 同一条 POSIX 路径。若发布门禁要求三端齐全，需要重跑一次 `gates`。
+-3. **host 侧 36 行测量丢失**：修法在 `tests/test_host_remote.py::_stop`（白名单外），本次不碰；账记在 ADR-0078。
++1. ~~**windows `mypy --strict` 既有红灯**~~ —— **已关闭**：[#202](https://github.com/vincento666/mini-harness/pull/202)（`88c6e08`）已并入 base，`getattr` + `cast` 取值替代 5 条 `attr-defined`、删掉 4 条 `unused-ignore`；`51675637020` 三端 `mypy --strict` 全绿（证据：[win32-mypy-process-containment.md](win32-mypy-process-containment.md)）。
++2. ~~**macOS 那一格被取消**~~ —— **已关闭**：`51675637020` 的 `gates (macos-latest)`（job 159738403800）success，`9507 495 94.79%`。
++3. **host 侧 42 行测量丢失**（windows-only 缺号：`cli/host.py` 36 行 + `session/host.py` 6 行）：修法在 `tests/test_host_remote.py::_stop`（白名单外），本次不碰；账记在 ADR-0078。
+diff --git a/docs/verification/n2-windows-coverage.md b/docs/verification/n2-windows-coverage.md
+index 284df3d..1681832 100644
+--- a/docs/verification/n2-windows-coverage.md
++++ b/docs/verification/n2-windows-coverage.md
+@@ -1,16 +1,19 @@
+ # N2 · Windows 覆盖率收口（`_stop` 改 CTRL_BREAK + 平台不可达块排除）
+ 
+-**分支**：`change/windows-coverage-n2`（自 `exp/agent-team-0.1.5@1140016` 切出，含 N1）
++**分支**：`change/n2-plus-shell-encoding`（组合 PR [#206](https://github.com/vincento666/mini-harness/pull/206)，N2 与壳编码修复同支；N2 自身分支 `change/windows-coverage-n2-v2` / [#203](https://github.com/vincento666/mini-harness/pull/203) 为来源，自 `exp/agent-team-0.1.5@1140016` 切出，含 N1）
+ **决策**：[ADR-0078](../adr/0078-windows-coverage-gap-fixed-by-measurement-and-platform-exclusions.md)
++**当前结论的 run**：[51675637020](https://github.com/vincento666/mini-harness/actions/runs/51675637020)（PR 事件，头 `de62226`）。下文的「结论」一律以它为准；早先的 `51642452148` 只作历史，见 §7。
+ 
+ ## 1. 判据
+ 
+ 1. `windows-latest` 的 `coverage report --fail-under=94` 退出码 **0**；
+-2. `ubuntu-latest` 不低于 **94.40%**（改动前 94.71%）；
++2. `ubuntu-latest` 不低于 **94.40%**（base `exp/agent-team-0.1.5@3673af1` 实测 94.39%）；
+ 3. 每一条排除都能逐条说出理由，且能被 CI 日志审计；
+-4. `ruff` / `mypy --strict` 绿（Windows 端 `mypy` 的既有红灯单列，见 §7）。
++4. `ruff` / `mypy --strict` 三端绿（Windows 端那 9 条 win32 欠账已由 [#202](https://github.com/vincento666/mini-harness/pull/202) 在 base 上修掉，历史读数见 §7「历史」）。
+ 
+-## 2. 基线（measured）
++## 2. 基线（measured，旧 base `exp/agent-team-0.1.5@1140016`，历史）
++
++> 本节是 N2 开工时的基线，**不是当前结论**；当前读数见 §5 与 §7。base 换到 `exp/agent-team-0.1.5@3673af1` 后分母是 `9587`（windows `725` / 92.44%，dispatch [51671254613](https://github.com/vincento666/mini-harness/actions/runs/51671254613)）。
+ 
+ | 端 | run / job | 语句 | 未覆盖 | TOTAL |
+ |---|---|---|---|---|
+@@ -44,19 +47,21 @@
+ 
+ ## 4. 第二半：逐块排除平台不可达语句
+ 
+-只用 `# pragma: no cover - POSIX 专属`，pragma 打在块起始行上（`def` / `with` / 返回行），整块生效。**语句数以 `Stmts` 差额为准**：`process_containment` 122 → 80、`fences` 187 → 149，合计 **80** 条。
++只用 `# pragma: no cover - POSIX 专属`，pragma 打在块起始行上（`def` / `with` / 返回行），整块生效。**语句数以 `Stmts` 差额为准**：`process_containment` 127 → 85、`fences` 187 → 149，合计 **80** 条（两个文件的 `Stmts` 取自 §7 的同一 run；`process_containment` 比 N2 起草时多出的 5 条来自 base 上 [#202](https://github.com/vincento666/mini-harness/pull/202) 的 win32 mypy 修复，不属本次排除面）。
+ 
+ ### 4.1 `src/mini_harness/tools/process_containment.py`（42 条）
+ 
+ | 块（改后行号） | 语句 | 为什么在 Windows 上不可达 |
+ |---|---|---|
+ | 49 | 1 | `release_if_tree_gone` 的 `platform != "win32" and _group_alive(pid)` 在 Windows 上短路，`return` 走不到 |
+-| 75-78 | 2 | `kill_now` 的 POSIX 尾巴：Windows 在 67-74 行 `taskkill` 之后已 `return` |
+-| 81-83 | 3 | `_signal_group`（`os.killpg`）：只被 `terminate_tree` 的 POSIX 分支调用 |
+-| 86-93 | 8 | `_group_alive`（`os.killpg(pid, 0)` 组探活）：Windows 没有组探活（与 DSH 一致） |
+-| 96-107 | 10 | `_ignoring_sigint`：只被 POSIX 收尾分支调用 |
+-| 110-121 | 9 | `_wait_group`：依赖 `_group_alive` 的组探活 |
+-| 133-142 | 9 | `terminate_tree` 的 POSIX 收尾分支：Windows 在 129-132 行 `taskkill` 之后已 `return` |
++| 87-90 | 2 | `kill_now` 的 POSIX 尾巴：Windows 在 79-86 行 `taskkill` 之后已 `return` |
++| 93-95 | 3 | `_signal_group`（`_posix_killpg`）：只被 `terminate_tree` 的 POSIX 分支调用 |
++| 98-105 | 9 | `_group_alive`（`_posix_killpg(pid, 0)` 组探活）：Windows 没有组探活（与 DSH 一致） |
++| 109-119 | 9 | `_ignoring_sigint`：只被 POSIX 收尾分支调用 |
++| 122-133 | 9 | `_wait_group`：依赖 `_group_alive` 的组探活 |
++| 145-154 | 9 | `terminate_tree` 的 POSIX 收尾分支：Windows 在 141-144 行 `taskkill` 之后已 `return` |
++
++合计 1+2+3+9+9+9+9 = **42** 条。文件里另有 6 处更早的 `# pragma: no cover - Windows 专属`（79、141、157、175、223、316），是 2026-12-01 人裁时加的，不在本次清单里。
+ 
+ ### 4.2 `src/mini_harness/tools/fences.py`（38 条）
+ 
+@@ -66,50 +71,56 @@
+ | 184-192 | 5 | `_same_file`：只服务大小写折叠（`_folded_existing_prefix` 的调用点） |
+ | 198-235 | 32 | `_folded_existing_prefix`（按目录 `casefold` 找磁盘写法）：只在非 Windows 生效 |
+ 
+-两处合计 80 条。其中 **7 条**是 import 期就执行的 `def` / 装饰器行（81、86、96、97、110、184、198，两端都覆盖），真正从 windows 缺号里消失的是 **73 条**；另有 **10 条**在 ubuntu 上本来也没测到（POSIX 的防御分支），跟着一起不计分——这是块级排除的已知代价（ADR-0078 Cost ①）。
++两处合计 80 条。其中 **7 条**是 import 期就执行的 `def` / 装饰器行（93、98、108、109、122、184、198，两端都覆盖，排除它们不改变任何一端的缺号），真正从 windows 缺号里消失的是 **73 条**；这 73 条在 ubuntu 上本来计分，排除后不再计分（分母缩小，实测仍 94.79%，见 §5）——这是块级排除的已知代价（ADR-0078 Cost ①）。
+ 
+ ### 4.3 没被排除的，以及为什么
+ 
+-- **`cli/host.py` +30 / `session/host.py` +2**：两个文件**没有任何平台条件**（`grep -n "sys.platform\|os.name" src/mini_harness/cli/host.py src/mini_harness/session/host.py` 为空），差额来自 `tests/test_host_remote.py::_stop` 的 `terminate()`——POSIX 上是可捕获的 SIGTERM（宿主优雅收尾），Windows 上是 `TerminateProcess`（不落盘）。按 ADR-0078 的口径，这是「可执行未测（测量丢失）」，不是平台不可达，**排除它们等于把可执行代码藏起来**。
+-- **其中 5 行派生 guard**（`cli/host.py:632` / `:1456` / `:1557`、`session/host.py:1843-1844`）：都是「远程会话的工作区由启动期固定」的执法点（`if fixed_workspace is not None` / `if fixed is not None`），只有 `test_host_remote.py` 的远程模式用例会走到；guard 自身没有平台条件，某个平台没测到只是那些用例的宿主被硬杀，所以归「可执行未测」，与其余 host 缺号同一口径，不单列排除。
+-- **`tools/write_deny.py` 2 行 / `tools/bash_tools.py` 1 行**：确属 POSIX 分支不可达，但本次白名单只放行 `cli/web.py` / `cli/host.py` / `tools/process_containment.py` / `tools/fences.py` 的 pragma，故未动；它们不影响本条判据（预估留 4 条余量，见 §5）。
+-- **`tools/process_containment.py` 的 4 条可执行未测**：`kill_all` / `kill_now` 的 `pid <= 0` 守卫——`tests/test_process_containment.py` 的 `posix_only` 判据在 Windows 上被跳过，要补的是判据，不是排除。
++- **`cli/host.py`（windows 缺 81 行 / ubuntu 49 行 / macOS 51 行）/ `session/host.py`（65 / 63 / 63）**：两个文件**没有任何平台条件**（`grep -n "sys.platform\|os.name" src/mini_harness/cli/host.py src/mini_harness/session/host.py` 为空），差额来自 `tests/test_host_remote.py::_stop` 的 `terminate()`——POSIX 上是可捕获的 SIGTERM（宿主优雅收尾），Windows 上是 `TerminateProcess`（不落盘）。按 ADR-0078 的口径，这是「可执行未测（测量丢失）」，不是平台不可达，**排除它们等于把可执行代码藏起来**。
++- **其中 9 行派生 guard**（`cli/host.py:632` / `:1456` / `:1557`、`session/host.py:1843-1848`）：都是「远程会话的工作区由启动期固定」的执法点（`if fixed_workspace is not None` / `if fixed is not None`），只有 `test_host_remote.py` 的远程模式用例会走到；guard 自身没有平台条件，某个平台没测到只是那些用例的宿主被硬杀，所以归「可执行未测」，与其余 host 缺号同一口径，不单列排除。
++- **`tools/write_deny.py` +2 行（windows 12 / ubuntu 10）/ `tools/bash_tools.py` +1 行（4 / 3）**：确属 POSIX 分支不可达，但本次白名单只放行 `cli/web.py` / `cli/host.py` / `tools/process_containment.py` / `tools/fences.py` 的 pragma，故未动；它们不影响本条判据（余量 0.35pp 容下，见 §5）。
++- **`tools/process_containment.py` 的 17 行 windows 缺号全部落在没被排除的语句上**：`kill_all` 的注销循环（54-57）、`_posix_killpg` / `_posix_sigkill` 的函数体（67-68、72，N2 未给它们标 pragma）、`pid` 守卫（77-78、140）、job object 的收尾分支（213-214）、非主线程放行与 SIGTERM 处理器体（324-325、329-331）——`tests/test_process_containment.py` 的 `posix_only` 判据在 Windows 上被跳过，要补的是判据、不是排除。
+ 
+ ## 5. 落点（measured）
+ 
+-`(9502 − 534) / 9502 = 94.38%`（windows，地板 94，余量 0.38pp）；ubuntu `(9502 − 497) / 9502 = 94.77%`（≥ 94.40）。windows 那 3 行不排除的 `write_deny` / `bash_tools` 缺口已被余量容下。
++`(9507 − 537) / 9507 = 94.35%`（windows，地板 94，余量 0.35pp）；ubuntu 与 macOS 都是 `(9507 − 495) / 9507 = 94.79%`（≥ 94.40）。windows 那 3 行不排除的 `write_deny` / `bash_tools` 缺口已被余量容下。读数出自 §7 的 run [51675637020](https://github.com/vincento666/mini-harness/actions/runs/51675637020)。
+ 
+ ## 6. 排除清单怎么在 CI 日志里审计
+ 
+ `pyproject.toml` 打开 `show_missing = true`：三端每次门禁都把**每个文件的未覆盖行号**打进日志（`Missing` 列）。审计步骤：
+ 
+-1. 在 windows job 的「覆盖率地板」步骤读 `Missing` 列——§4 两张表里的块不再出现，而**没被排除的**（如 `cli/host.py` 的 632 / 1456 / 1557、`session/host.py` 的 1843-1844）仍然在；
+-2. 拿同一 run 的 ubuntu job 对照：`process_containment` 的 `Stmts` 从 122 掉到 80、`fences` 从 187 掉到 149，差额必须与 §4 的块逐条对上；
++1. 在 windows job 的「覆盖率地板」步骤读 `Missing` 列——§4 两张表里的块不再出现，而**没被排除的**（如 `cli/host.py` 的 632 / 1456 / 1557、`session/host.py` 的 1843-1848）仍然在；
++2. 拿同一 run 的 ubuntu job 对照：`process_containment` 的 `Stmts` 从 127 掉到 85、`fences` 从 187 掉到 149，差额必须与 §4 的块逐条对上；
+ 3. 任何一次改动若新加 `# pragma: no cover` 而没有理由串，`Missing` 列少行而 §4 清单不变——`git log -p -- src/mini_harness/tools/{process_containment,fences}.py` 就能看见。
+ 
+ ## 7. 验证记录（measured）
+ 
+-收口 run：[51642452148](https://github.com/vincento666/mini-harness/actions/runs/51642452148)（`workflow_dispatch`，ref `change/windows-coverage-n2@cac5db6`）
++**当前结论**：PR 事件 run [51675637020](https://github.com/vincento666/mini-harness/actions/runs/51675637020)（`event=pull_request`，head `de62226`，结论 **success**）。三端都取到了读数，没有 cancelled / skipped 占位。
+ 
+-| 项 | windows | ubuntu |
+-|---|---|---|
+-| job | [159628217398](https://github.com/vincento666/mini-harness/actions/jobs/159628217398) | [159628217038](https://github.com/vincento666/mini-harness/actions/jobs/159628217038) |
+-| pytest | 1740 passed / 46 skipped / 0 failed | 1774 passed / 12 skipped / 0 failed |
+-| `coverage report --fail-under=94` | **退出码 0**，`TOTAL 9502 534 94.38%` | 退出码 0，`TOTAL 9502 497 94.77%` |
+-| `cli/web.py` | 289 / **10** 未覆盖（= ubuntu 同一组 10 行） | 289 / 10 |
+-| `tools/fences.py` | 149 / 1 | 149 / 1 |
+-| `tools/process_containment.py` | 80 / 14 | 80 / 10 |
+-| `cli/host.py` | 930 / 81（未排除） | 930 / 51 |
+-| `session/host.py` | 902 / 65（未排除） | 902 / 63 |
+-| `ruff check` / `ruff format --diff` | 绿 | 绿 |
+-| `mypy --strict` | **红**：9 条既有错误（见下） | 绿（`Success: no issues found in 62 source files`） |
++| 项 | windows | ubuntu | macOS |
++|---|---|---|---|
++| job | [159738403864](https://github.com/vincento666/mini-harness/actions/runs/51675637020/job/159738403864)（25m49s） | [159738403460](https://github.com/vincento666/mini-harness/actions/runs/51675637020/job/159738403460)（20m11s） | [159738403800](https://github.com/vincento666/mini-harness/actions/runs/51675637020/job/159738403800)（18m2s） |
++| pytest | 1740 passed / 46 skipped / 0 failed | 1774 passed / 12 skipped / 0 failed | 1773 passed / 13 skipped / 0 failed |
++| `coverage report --fail-under=94` | **退出码 0**，`TOTAL 9507 537 94.35%` | 退出码 0，`TOTAL 9507 495 94.79%` | 退出码 0，`TOTAL 9507 495 94.79%` |
++| `cli/web.py` | 289 / **10** 未覆盖（= 另两端同一组 10 行） | 289 / 10 | 289 / 10 |
++| `tools/fences.py` | 149 / 1 | 149 / 1 | 149 / 1 |
++| `tools/process_containment.py` | 85 / 17 | 85 / 10 | 85 / 10 |
++| `cli/host.py` | 930 / 81（未排除） | 930 / 49 | 930 / 51 |
++| `session/host.py` | 902 / 65（未排除） | 902 / 63 | 902 / 63 |
++| `ruff check` / `ruff format --diff` | 绿 | 绿 | 绿 |
++| `mypy --strict` | **Success**（`no issues found in 62 source files`） | Success | Success |
++
++macOS 与 ubuntu 走同一条 POSIX 路径：TOTAL 与缺号同量级，`cli/host.py` 的 51 / 49 之差就是下段那条时序敏感路径。
++
++**POSIX 端的 ±2 行抖动（measured）**：同一棵代码树（`de62226`，以及只改 `docs/**` 的 `bb61334`）在两个 PR 事件 run 上，ubuntu 的总缺号分别是 **495**（`51675637020`，94.79%）与 **497**（`51683274473`，94.77%）；逐文件对账，差额只在 `cli/host.py` 的 1278-1279——审批超时那段路径（`tests/test_cli_host_approval_timeout.py` 覆盖）的时序敏感分支。判据钉的是「≥ 94.40%」与地板 94，不是某一次的绝对值；拿两个 run 的 TOTAL 互比不算回归。
++
++**与 N1 的交互（判据落地）**：`cli/web.py` 在 windows 上的缺号是 **10 行，与 ubuntu / macOS 逐行相同**——115 行测量丢失全部拿回，说明 `_mute_console_cancel()` 那套「只忽略 `CTRL_C`」的控制台位不影响 `CTRL_BREAK` 的收尾路径。
+ 
+-macOS 那一格的 job 在本 run 里被取消（`cancelled`，没有跑任何 step），未取到读数；它走的是与 ubuntu 同一条 POSIX 路径，预估与 ubuntu 同量级。
++### 历史（已被 `51675637020` 取代，不作结论）
+ 
+-**与 N1 的交互（判据落地）**：`cli/web.py` 在 windows 上的缺号回到 **10 行，与 ubuntu 逐行相同**——115 行测量丢失全部拿回，说明 `_mute_console_cancel()` 那套「只忽略 `CTRL_C`」的控制台位不影响 `CTRL_BREAK` 的收尾路径。
++早先的 `workflow_dispatch` run [51642452148](https://github.com/vincento666/mini-harness/actions/runs/51642452148)（ref `change/windows-coverage-n2@cac5db6`）读数是 windows `9502 534 94.38%`、ubuntu `9502 497 94.77%`、macOS job `cancelled`（未跑任何 step）、windows `mypy --strict` 红在 9 条既有错误。那时的分母 9502 比现在小 5 条，是因为 base 上还没有 [#202](https://github.com/vincento666/mini-harness/pull/202) 的 win32 mypy 修复；换到 `exp/agent-team-0.1.5@3673af1` 重放之后，同一批改动在 `51675637020` 上得到 `9507 / 537 / 94.35%`，macOS 也跑出了读数。**这套旧数字只作演进记录，不得当作当前结论引用。**
+ 
+-**Windows 端 `mypy --strict` 的既有红灯**（本次未修，白名单外）：`uv run mypy --strict src --platform win32` 在基线与本次改动后同样报 9 条，全在 `src/mini_harness/tools/process_containment.py`——5 条 `Module has no attribute "killpg"/"SIGKILL" [attr-defined]`（POSIX 原语在 Windows 的 typeshed 里不存在）与 4 条 `_CtypesJobApi` 的 `Unused "type: ignore" [unused-ignore]`（同一段代码在两端需要的 ignore 不同）。这不是覆盖率改动引入的（基线 windows job 在覆盖率那一步就红了，从未走到 mypy），修它要动 `sys.platform` 分支结构或改 `[tool.mypy]` 口径，超出本 change 白名单，按「门禁未过」上报待裁。
++**windows mypy 那 9 条**已由 [#202](https://github.com/vincento666/mini-harness/pull/202)（`88c6e08`，base 已含）修掉：`os.killpg` / `signal.SIGKILL` 改为 `getattr` + `cast` 取值，`_CtypesJobApi` 的 4 处 `type: ignore` 删除；证据在 [win32-mypy-process-containment.md](win32-mypy-process-containment.md)。`51675637020` 三端 `mypy --strict` 全绿，说明这块欠账已不在本 change 的上报项里。
+ 
+ ## 8. 回滚
+ 
+-单个 `git revert <commit>` 即可：改动只落在 `tests/test_cli_web.py` 的收尾投递、`pyproject.toml` 的 `show_missing`、两个文件的 pragma 注释与本目录文档，没有数据结构、协议或行为面变更。回滚后 windows 覆盖率回到 92.47%（红），不影响其它端。
++单个 `git revert` 即可（本支上 N2 的代码提交是 `8bc2d71` 与 `b265fbb`）：改动只落在 `tests/test_cli_web.py` 的收尾投递、`pyproject.toml` 的 `show_missing`、两个文件的 pragma 注释与本目录文档，没有数据结构、协议或行为面变更。回滚后 windows 覆盖率回到 base 的读数（`9587 725 92.44%`，dispatch [51671254613](https://github.com/vincento666/mini-harness/actions/runs/51671254613)@`3673af1`，红），不影响其它端。
