@@ -452,7 +452,7 @@ def assemble(
     # 再按入口声明的宿主能力裁掉 present / ask_user（host-tool-gating）。
     capabilities = capabilities_for_entry(entry)
     # 成员 preset 的规范源（O1）：`[team.presets.*]`；没有这张表时特性关闭、行为逐点同 C-10。
-    # `legacy` 是 D1 的迁移窗口（ADR-0078）：v2 优先，v1 只补白名单内的缺口并告警 deprecated。
+    # `legacy` 是 D1 的迁移窗口（ADR-0079）：v2 优先，v1 只补白名单内的缺口并告警 deprecated。
     team_table = build_team_presets(
         layered.team,
         skills,
