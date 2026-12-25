@@ -1,46 +1,13 @@
 ## ADDED Requirements
 
-### Requirement: 成员的角色标签是进程内标签
-
-`team_spawn` SHALL 接受可选 `role`，模式 SHALL 是 `^[a-z][a-z0-9_-]{0,31}$`；缺省 SHALL 结算为本次生效的 preset id，本次没有 preset 时结算为 `default`。结算后的标签 SHALL 只存在活条目上，MUST NOT 写入任何日志、`session/start`、`GET /sessions` 的十键或索引，宿主重启后 MUST NOT 存在。角色 MAY 重复，`name` 的唯一性与 `TEAM_NAME_TAKEN` MUST NOT 改变。`list_agents` 的成员行 SHALL 带加法键 `role_label`（结算值），Lead 的 `role_label` SHALL 是 `null`，既有 `AgentMember.role`（`lead` / `member`）MUST NOT 改变。
-
-#### Scenario: 缺省标签取 preset
-
-- **WHEN** Lead 调 `team_spawn(name="scout", task=…, preset="explorer")` 且不传 `role`
-- **THEN** `list_agents` 里该成员的 `role_label` 是 `"explorer"`，`send_message(role="explorer", content=…)` 命中它
-
-#### Scenario: 没有 preset 时缺省是 default
-
-- **WHEN** 部署没有可用的 preset，Lead 调 `team_spawn(name="w1", task=…)` 且不传 `role`
-- **THEN** 该成员的 `role_label` 是 `"default"`，`send_message(role="default")` 命中它
-
-#### Scenario: 标签不落盘
-
-- **WHEN** 建一个带 `role="worker"` 的成员，读它的 `session/start` 与 `GET /sessions` / `GET /sessions/{id}`
-- **THEN** 该成员的 `session/start.payload` 键集不含角色字段，两条读面条目键集仍恰为十键，子日志字节与不传 `role` 时逐字节相同
-
-#### Scenario: 非法标签是既有参数词
-
-- **WHEN** Lead 调 `team_spawn(name="w1", task=…, role="Worker!")`
-- **THEN** 结果是 `TOOL_ARGS_INVALID`，不创建子会话、不产生条目
-
-#### Scenario: 角色可重复而名字不可
-
-- **WHEN** 同一 Lead 先后建 `w1` 与 `w2`，两次都传 `role="worker"`，再建第三个成员仍用 `name="w1"`
-- **THEN** 前两次都成功、两条 `role_label` 都是 `"worker"`；第三次是 `TEAM_NAME_TAKEN`
-
-### Requirement: `default` 是保留角色值
-
-`default` SHALL 是保留角色值：`[subagent.presets]` 里出现 id 为 `default` 的条目 SHALL 是装配期配置失败（`CONFIG_INVALID_VALUE`），MUST NOT 变成工具期结果词，MUST NOT 起会话。角色标签的其它取值 MUST NOT 受此限制。
-
-#### Scenario: preset 与保留角色值重名被装配期拒绝
-
-- **WHEN** 配置里有 `[subagent.presets.default]` 这一条（不论 `[subagent].preset` 缺省是否指向它）
-- **THEN** 装配失败并给出 `CONFIG_INVALID_VALUE`，不起会话、没有 `list_agents` 可读；错误发生在装配期，与 `send_message` 的任何结果词无关
-
 ### Requirement: 角色选择是唯一确定性规则
 
 `send_message(role=…)` 的候选集 SHALL 是发送方同一团队内、活条目、`role_label` 等于该值的成员，且 SHALL 排除发送方自己（`session_id == from_session_id` 的条目 MUST NOT 入选）；Lead MUST NOT 入选。顺序 SHALL 是活登记表插入序（spawn 成功顺序），MUST NOT 依赖状态排序或轮询先后。第一档 SHALL 取序里第一个 `status == idle` 且收件箱为空的实例；无第一档候选时第二档 SHALL 取同序第一个活实例；两档都在排除发送方之后的集合上判定。集合为空时 SHALL 返回 `TEAM_ROLE_UNKNOWN`——包括「只有发送方自己带这个标签」这一情形。选择 MUST NOT 写任何日志、MUST NOT 改变任何实例的状态。
+
+#### Scenario: 缺省标签可以被寻址
+
+- **WHEN** 成员 `scout` 建立时没有传 `role`、生效的 preset 是 `explorer`，Lead 调 `send_message(role="explorer", content="…")`
+- **THEN** 结果是 `OK`，`meta.to_session_id` 是 `scout` 的 id
 
 #### Scenario: 两个 idle 落首个
 

@@ -1,6 +1,6 @@
 # mini-harness Agent Team 迭代路线（三阶段）
 
-**状态**：v0.3 · 2026-12-23 按三阶段改写（v0.2 的 Phase 0–4 编号与本版映射见 §8）· **实施基线** `exp/agent-team-0.1.5@353ad33`
+**状态**：v0.4 · 2026-12-25 契约复核：角色寻址拆成两个 change、补 DSH 一手复核（v0.3 于 2026-12-23 按三阶段改写，v0.2 的 Phase 0–4 编号与本版映射见 §8）· **实施基线**：apply 时的 `exp/agent-team-0.1.5` tip（2026-12-25 复核时为 `3673af1`）
 **前置文档**：[README](README.md) · [架构与边界](02-architecture-and-boundaries.md) · [决策与风险](03-decisions-and-risks.md)（后两份仍用 Phase 号，读法见 §8）
 **口径**：每个阶段由若干 OpenSpec change 构成，仍走 `propose → 人审 → apply → 两轴 code-review → 真实端点 / UAT / 变异 / Learning Gate → sync/archive`。本文的**入口门槛**与**退出判据**是验收口径，不是任务清单；change 名除已落盘者外都是拟定名。
 
@@ -39,17 +39,23 @@ flowchart LR
 
 | 阶段 | 目的 | change | 入口门槛 | 退出判据 |
 | --- | --- | --- | --- | --- |
-| **一** | 让「一句职责」能找到工位；把读面与状态对齐 | `agent-team-role-addressing`（本 change）· `subagent-live-snapshot-status`（拟名，独立小件） | 底座已合入 `353ad33`；**没有外挂件前置** | 两件各自四半验收；`protocol` 仍 1；事件词表 / `GET /sessions` 十键 / `session/start` 键集不变 |
+| **一** | 让「一句职责」能找到工位；把读面与状态对齐 | `agent-team-role-label`（标签与读面）· `agent-team-role-delivery`（按角色投递，依赖前者）· `subagent-live-snapshot-status`（拟名，独立小件） | 底座已在 exp；**没有外挂件前置** | 三件各自四半验收；`protocol` 仍 1；事件词表 / `GET /sessions` 十键 / `session/start` 键集不变 |
 | **二** | 把任务板与角色标签变成 durable、可重放 | durable 任务账本 · 角色标签 durable 化 | 阶段一归档合入 **且** D5 证据齐（§4） | `protocol` 2；旧 v1 客户端 fail-loud；CAS 冲突可解释；重启后 roster / 标签 / 任务可重建；`replay` 一致 |
 | **三** | 记忆按角色切开，形态交给 UI | role-scoped 记忆 · 工位面板 | 阶段二完成 **且** 记忆实测 **且** 方案调研（§5，缺一不启动） | 立项后才定；门槛未过时本阶段没有判据，也没有排期 |
+| **支撑轨 · ACP 外部成员**（另轨，见 [05](05-acp-external-member.md)） | 让外部 ACP 进程承载的只读成员进 roster；只依赖 Phase 1 与 C-06 / C-07 / C-10，不依赖 C-11 与 Phase 3，也不阻塞它们 | `acp-external-member-anchor`（M0）· M1 三支 · `acp-member-backend-spi` → `acp-member-team-tools`（M2a）；M3 按需 | **冻结**：`shell-acp-member-surface`（M2b）等 UI 解冻后再做 | A1–A13（均未拍板） |
+
+> 支撑轨这一行原样取自 #193（`change/acp-external-member-roadmap`），锚点与措辞未改；它的正文 `05-acp-external-member.md` 随 #193 合入。本表改写成三阶段后与 #193 在 git 上仍会冲突，由后合入的一方保留这一行。
 
 ## 3. 阶段一 — 角色寻址与读面收敛（protocol 1）
 
-**入口**：底座（C-06 / C-07 / C-10 与 BL-01/03/04/05/08、1.1–1.3）已在 `353ad33`。本阶段**不设外部前置**：任何「等 UI」「等预算」「等账本」都不构成开工条件。
+**入口**：底座（C-06 / C-07 / C-10 与 BL-01/03/04/05/08、1.1–1.3）已在 exp。本阶段**不设外部前置**：任何「等 UI」「等预算」「等账本」都不构成开工条件。
 
-**本阶段两件**
+**本阶段三件**
 
-1. **`agent-team-role-addressing`（本 change，角色寻址 1a）**：三件机制——`team_spawn` 增可选 `role`（缺省 = preset，无 preset 时 `default`，且 `default` 是保留角色值：preset 不得重名）、`send_message` 增独立 `role` 字段（与 `to` 二选一，不做魔法串）、选择规则钉死（候选**排除发送方**；首个 `idle` 且收件箱空 → 全忙按同序首个 live → 无可投实例 `TEAM_ROLE_UNKNOWN`）。判据 A1–A12 见 `openspec/changes/agent-team-role-addressing/verification-contract.md`。
+1. **角色寻址 1a，拆成两个串行 change**（2026-12-25 契约复核后拆分，每个 apply 不超过 400 行）：
+   - **`agent-team-role-label`（标签与读面）**：`team_spawn` 增可选 `role`（缺省 = 生效的 preset id，无 preset 时 `default`），标签只活在进程内活条目上；`list_agents` 的成员行加 `role_label`；`default` 是保留角色值，preset 不得重名，检查落在两张 preset 表共用的校验器上。不新增结果词。判据 L1–L11 见 `openspec/changes/agent-team-role-label/verification-contract.md`。
+   - **`agent-team-role-delivery`（按角色投递）**：依赖前者合入。`send_message` 增独立 `role` 字段（与 `to` 二选一，不做魔法串）；选择规则钉死（候选**排除发送方**；首个 `idle` 且收件箱空 → 全忙按同序首个 live → 无可投实例 `TEAM_ROLE_UNKNOWN`）；`ToolOutcome` 从 39 词变 40 词。判据 D1–D12 见 `openspec/changes/agent-team-role-delivery/verification-contract.md`。
+   - 两件的 DSH 一手复核在 `docs/verification/agent-team-role-addressing-dsh-review.md`：DSH 没有按角色寻址，角色标签是 mini 自有设计，apply 前立 ADR 记代价。
 2. **`subagent-live-snapshot-status`（拟名，独立小 change）**：`GET /sessions/{id}/events?snapshot=1` 的 `status` 现在**写死 `running`**（`src/mini_harness/cli/host.py:1235` 把 `SESSION_RUNNING` 直接放进帧里，规格 `openspec/specs/host-api/spec.md:367`），于是成员停在 `idle` 时快照与 `GET /sessions` 不一致。改为派生状态（`running` / `idle`），delta 只落 `host-api`；**不新增键、不改帧形状、不改根会话行为**。
 
 **边界（写死：这些不许塞进阶段一）**
@@ -63,7 +69,7 @@ flowchart LR
 
 **本阶段退出判据**
 
-- 两件 change 各自通过「三半」：mock 四道门禁、真实端点一次、独立 UAT 判决；另加变异一轮与 Learning Gate。
+- 三件 change 各自通过「三半」：mock 四道门禁、真实端点一次、独立 UAT 判决；另加变异一轮与 Learning Gate。
 - `protocol == 1`；事件词表快照不变；`GET /sessions` / `GET /sessions/{id}` 十键不变；`session/start` 键集不变。
 - 关闭角色标签（不传 `role`）时行为与 `353ad33` 逐点等价；三件工具（`wait_agent` / `interrupt_agent` / `team_stop`）的寻址面与结果词不变。
 - 快照件：成员 `idle` 时快照 `status` 是 `idle`，`running` 时是 `running`；根会话快照逐帧不变。
@@ -74,7 +80,7 @@ flowchart LR
 
 **入口门槛（两条都要，缺一不立项）**
 
-1. **阶段一已归档合入**（两件的四半验收全过、delta 已 sync 进主规格）。
+1. **阶段一已归档合入**（三件的四半验收全过、delta 已 sync 进主规格）。
 2. **D5 证据**：阶段一的真实运行里攒出 ADR-0073 的四条触发证据——① 存在跨轮未决任务且没有活跃成员会话能承载；② 多成员争抢同一任务、只读投影解释不了谁拿到；③ 任务需要重开或释放，而会话生命周期不允许；④ 验收状态必须独立于会话生命周期。每条证据 MUST 指到具体日志或场次编号，不是「看起来像看板」。**没有证据就不立项**（D5 的二次门）。
 
 **本阶段做两件**（同一 change 或两个串行 change，propose 时定）
@@ -154,3 +160,4 @@ supersede 走 `domain-modeling` 的 `ADR-FORMAT`：旧份标 `superseded`，新�
 
 - v0.1（2026-12-17 起草）/ v0.2（2026-12-18 入库并修订术语）：Phase 0–4 路线，基线 `integration/nightly-2026-12-18@24db8fe`。
 - v0.3（2026-12-23）：按用户裁定改写为三阶段；阶段一 = 角色寻址 + 快照 `status`；阶段二 = durable 账本 + 角色标签（`protocol` 2、supersede ADR-0071/0072、ADR-0073 四证据）；阶段三 = role-scoped 记忆 + 工位面板，入口门槛写死为「阶段二完成 + 记忆实测 + 方案调研」。C-11 / SSE 预算 / 团队预算移出主线，归属见 §7。
+- v0.4（2026-12-25）：契约复核。角色寻址 1a 拆成 `agent-team-role-label` 与 `agent-team-role-delivery` 两个串行 change；DSH 一手复核完成（结论 simplified）；`default` 保留值检查落在共用校验器；实施基线改为 apply 时的 exp tip。总览表原样带上 #193 的 ACP 支撑轨一行。
