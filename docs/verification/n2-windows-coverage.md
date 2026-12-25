@@ -109,7 +109,9 @@
 | `ruff check` / `ruff format --diff` | 绿 | 绿 | 绿 |
 | `mypy --strict` | **Success**（`no issues found in 62 source files`） | Success | Success |
 
-macOS 与 ubuntu 走同一条 POSIX 路径：TOTAL 与缺号同量级（`cli/host.py` 51 vs 49 是两份 POSIX 的差异，不影响判据）。
+macOS 与 ubuntu 走同一条 POSIX 路径：TOTAL 与缺号同量级，`cli/host.py` 的 51 / 49 之差就是下段那条时序敏感路径。
+
+**POSIX 端的 ±2 行抖动（measured）**：同一棵代码树（`de62226`，以及只改 `docs/**` 的 `bb61334`）在两个 PR 事件 run 上，ubuntu 的总缺号分别是 **495**（`51675637020`，94.79%）与 **497**（`51683274473`，94.77%）；逐文件对账，差额只在 `cli/host.py` 的 1278-1279——审批超时那段路径（`tests/test_cli_host_approval_timeout.py` 覆盖）的时序敏感分支。判据钉的是「≥ 94.40%」与地板 94，不是某一次的绝对值；拿两个 run 的 TOTAL 互比不算回归。
 
 **与 N1 的交互（判据落地）**：`cli/web.py` 在 windows 上的缺号是 **10 行，与 ubuntu / macOS 逐行相同**——115 行测量丢失全部拿回，说明 `_mute_console_cancel()` 那套「只忽略 `CTRL_C`」的控制台位不影响 `CTRL_BREAK` 的收尾路径。
 
