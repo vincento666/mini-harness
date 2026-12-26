@@ -1,5 +1,7 @@
 # D1 preset 双读：变异记录（收尾证据，不是产品代码）
 
+本文件证据来自 2026-12-25 对 head `a0ba103` 的复跑，不在本次 `/tmp` 回收后的重建批次内；原始日志留存状态：原始日志未留存，结论按当轮记录。
+
 对象 `change/d1-preset-double-read`，head `a0ba103`（base `exp/agent-team-0.1.5@1ccbb6e`）。判据：`tests/test_team_presets.py`（seam ②/⑦）、`tests/test_cli_config.py`（seam ⑥）。
 
 | # | 变异（改坏一处实现） | 被哪些判据杀死 |

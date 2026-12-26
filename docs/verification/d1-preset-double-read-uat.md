@@ -1,5 +1,7 @@
 # D1 preset 双读：UAT 场次表（收尾证据，不是产品代码）
 
+> **证据批次说明（重建）**：本批证据的原始日志在 sandbox `/tmp` 回收后，于 2026-12-26 15:21–15:23（Asia/Shanghai）用同一批驱动脚本重跑重建；重建依据 head `76544744`（本条标注提交的父提交）。脚本版本：`d1_real_run.py` sha256 前 12 位 `63a54b6ea507`、`d1_uat_run.py` `792d88632728`、`d1_u1_compare.py` `30a6bac145ae`。本记录及 `d1-preset-double-read-real-endpoint.md` 引用的 U1 对照 `d1-u1-compare.json` 亦属重建批次（内容未改）。
+
 **执行与判决：测试工程师（独立于实现方，非实现者）**，2026-12-26，冻结 head `c7877e8`（PR #201 head，与 `refs/pull/201/head` 一致），证据分支 `evidence/d1-preset-double-read-6.7`。
 
 **总判决：PASS**——U1 / U2 / U3 **PASS**，**U4 改判 PASS**（用户 2026-12-26 裁决选 (a)：期望已按 ADR-0079 修订，原场次骨架「重载后缩回 v2」作废；不改实现、不另开 change）。首轮按原骨架判 ISSUES 的过程与 sha256 证据保留在下「U4 证据」，不抹掉。
@@ -21,6 +23,8 @@
 | U4 | 两表并存（同 U2）；运行中清空 `[subagent.presets]`（保留 `[team.presets.explorer]` 与 `[subagent] allowed_presets=["explorer","legacy"]`），触发重载后再派生 | **期望已按 ADR-0079 修订（原骨架作废）**：重载被拒（`CONFIG_INVALID_VALUE`）并保持上一张好表；已派生成员日志不变 | 见下「U4 证据」：重载 `outcome=rejected`（`detail="重载候选删掉了装配期已授权的 preset：legacy"`），旧表保留、`legacy2` 仍可派生；`legacy1` 日志 sha256 在重载前/后/第三轮后三次相同（`12c75c4a…`，6326 B）。首轮按原骨架「缩回 v2」判 **ISSUES**，用户裁决修订期望后改判 **PASS** | **PASS**（期望已按 ADR-0079 修订，原场次骨架作废） |
 
 ## U4 证据（首轮按原骨架判 ISSUES → 用户裁决修订期望后改判 PASS）
+
+首轮实测 `legacy1` 日志 sha256 `fcfa710dd8ca520765ccfcdd2387ba0c0f1c85d8d8564ebd0dbc36d7cfa4c0e9`（6326 B），原始 `/tmp` 已回收、已不可复算；当前 `12c75c4a9e33ec887266ad66cb10b0a695bd20bf0f2a99bca5c1de4f417d712f` 来自重建批次。
 
 1. **首轮派生**：`POST /sessions/{id}/messages` 要求 `team_spawn(name="legacy1", preset="legacy", …)` → 子日志 `dd2e93cf16f54ae491ceb885d44f83c1.jsonl`：`session/start preset=legacy`、`tools=["read"]`、`model=deepseek-flash`，`turn/end MODEL_COMPLETED`；此时日志 `sha256 = 12c75c4a9e33ec887266ad66cb10b0a695bd20bf0f2a99bca5c1de4f417d712f`、`size = 6326`。
 2. **运行中清空 v1 表**：`/tmp/d1-uat/u4/config-after.toml`（删去 `[subagent.presets.explorer]` 与 `[subagent.presets.legacy]`）。
