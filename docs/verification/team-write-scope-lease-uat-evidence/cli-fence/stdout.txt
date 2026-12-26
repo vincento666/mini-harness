@@ -1,0 +1,3 @@
+工作区 /tmp/uat-lease/cli-ws2
+OUTSIDE_WORKSPACE: 解析后在工作区之外：/tmp/uat-lease/outside.md
+52949cad95104ac58320632505bdffdd
