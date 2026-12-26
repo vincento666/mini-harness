@@ -95,4 +95,4 @@ seq8   turn/end      MODEL_COMPLETED steps=1
 ## 限制与边界
 
 - 端点响应的 `model` 字段：`deepseek-v4-pro` 回 `deepseek-v4-pro`、`deepseek-flash` 回 `deepseek-flash`；`deepseek-chat` / `deepseek-reasoner` 是别名（都回 `deepseek-flash`），未用它们充当两个模型。
-- 本轮只覆盖真实端点这一半；UAT U1–U4 另见 `docs/verification/d1-preset-double-read-uat.md`，其中 **U4 判 ISSUES**（场次期望与 ADR-0079 Cost ⑤ 冲突），故 6.7 不勾选。
+- 本轮只覆盖真实端点这一半；UAT U1–U4 另见 `docs/verification/d1-preset-double-read-uat.md`：U4 期望已按用户 2026-12-26 裁决（选 (a)）修订为 ADR-0079 语义并改判 **PASS**（首轮 ISSUES 记录保留），UAT 总判决 PASS，6.7 已完成并勾选（证据分支 `evidence/d1-preset-double-read-6.7@e2a3938`）。
