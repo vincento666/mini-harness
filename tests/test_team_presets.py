@@ -292,6 +292,35 @@ def test_a_legacy_only_config_still_warns_but_keeps_the_old_path() -> None:
     assert [warning["event"] for warning in warnings] == ["config.preset_deprecated"]
 
 
+def test_a_non_dict_legacy_presets_is_dropped_without_a_second_failure() -> None:
+    """v1 的 `presets` 不是表：双读只丢缺口，不抛错、不造第二套失败，合并表只剩 v2。"""
+    warnings: list[Any] = []
+    table = build_team_presets(
+        {"presets": {"explorer": {"tools": ["read"]}}},
+        legacy={"presets": ["not", "a", "table"], "allowed_presets": ["legacy"]},
+        on_warning=warnings.append,
+    )
+
+    assert isinstance(table, TeamPresetTable), table
+    assert list(table.entries) == ["explorer"]
+    # 说不清 v1 有什么 id 就不发 deprecated：告警要能列出全部 id 才有用。
+    assert warnings == []
+
+
+def test_a_non_list_legacy_allowed_presets_is_dropped_and_warns_once() -> None:
+    """v1 的 `allowed_presets` 不是数组：同样只剩 v2 条目，deprecated 仍只发一次。"""
+    warnings: list[Any] = []
+    table = build_team_presets(
+        {"presets": {"explorer": {"tools": ["read"]}}},
+        legacy={"presets": {"legacy": {"tools": ["read"]}}, "allowed_presets": "legacy"},
+        on_warning=warnings.append,
+    )
+
+    assert isinstance(table, TeamPresetTable), table
+    assert list(table.entries) == ["explorer"]
+    assert [warning["event"] for warning in warnings] == ["config.preset_deprecated"]
+
+
 @pytest.mark.asyncio
 async def test_a_broken_new_table_keeps_the_last_good_table(tmp_path: Path) -> None:
     """新表写坏：按 `_candidate` 保持上一张表（MUST NOT 回落旧键表），并按版本记一行。"""
