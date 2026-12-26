@@ -65,5 +65,5 @@ D1 是同一份 delta 上的一次交付，不另立 change：它要 MODIFIED �
 - [x] 6.3 装配面判据（seam ② / ⑦）：`tests/test_team_presets.py` 的双读 6 条 + 「两入口同码同文案」+ 热重载同尺
 - [x] 6.4 进程面判据（seam ⑥）：`tests/test_cli_config.py::test_the_legacy_preset_table_warns_on_stderr`（退出码 0 + stderr 两行告警）
 - [x] 6.5 `openspec validate team-model-tiering --strict` 与 `--all --strict` 的新增红为 0（head 与 base `exp/agent-team-0.1.5@1ccbb6e` 的失败集合逐项相同：23 passed / 30 failed）
-- [ ] 6.6 `src/mini_harness/session/assembly.py` 的 `legacy=layered.subagent` 两行（接线 + 注释）超出 D1 任务白名单：待人工确认白名单或改由其他入口传入，确认前保持 OPEN
-- [ ] 6.7 验收记录（`docs/verification/d1-*-mutation.md` / UAT 场次表 / 真实端点 / Learning Gate）不在 D1 白名单（`docs/adr/**` + `openspec/changes/**`）内：待白名单扩到 `docs/verification/**` 后补，或并入 4.1–4.4 一并交付
+- [x] 6.6 `src/mini_harness/session/assembly.py` 的 `legacy=layered.subagent` 两行（L455 注释 + L462 实参）：白名单已由用户批准（选项 A，两处白名单都补），无行为变更，见 ADR-0079 与 PR #201 正文「装配层的两行」
+- [ ] 6.7 验收记录落盘（`docs/verification/`，收尾证据、不是产品代码）：变异一轮已落 `d1-preset-double-read-mutation.md`（4/4 杀死）、UAT 场次表已落 `d1-preset-double-read-uat.md`（U1–U4 待独立代理跑判）、真实端点 `d1-preset-double-read-real-endpoint.md` 为 **BLOCKED**（本 sandbox 无凭据，恢复路径已写）；Learning Gate 仍欠（产物落 `docs/lessons.md`，不在本轮白名单）。本条保持 OPEN 直到真实端点与 UAT 判决完成
