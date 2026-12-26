@@ -272,7 +272,7 @@ Step 3 按下面四件推进，其中成员续聊的 C1 与 C2 合为一条内�
 
 **S3-B 问题通道**
 
-3. 成员工具 `ask_lead(question, options?, task_id)`。
+3. 成员工具 `ask_lead(question, options?, task_id)`。结果词三个：`ANSWERED`（拿到回答）/ `TIMED_OUT`（超时，fail-closed）/ `INVALIDATED`（因重派等原因作废）。这三个词不在现有 `ToolOutcome` 词表里（`360780c2` 实测），属于新增结果词。
 4. Lead 工具 `answer_question(question_id, answer)`，只对成员会话生效。
 5. 账本记四个字段：`question / answer / answered_by / answered_at`；超时 fail-closed；任务重派时作废旧 question。
 6. Lead 分流三档：默认「能决则决」/「一律上人」/「关闭」。
@@ -284,17 +284,17 @@ Step 3 按下面四件推进，其中成员续聊的 C1 与 C2 合为一条内�
 - **要求**：resume 之后会话仍属原团队——保留 `parent` / Lead 绑定、`task` 关联和 roster 条目，不能退化成独立的根会话。否则任务进度不更新、回执到不了 Lead，状态与行为不自洽。进度更新与每轮回执都走团队通道。
 - **已有、可复用的基础**：成员日志落在 `sessions/<id>.jsonl`（`tools/subagent.py:357`）；发消息走 `POST /sessions/{id}/messages`（`cli/host.py:410`）。注意：现有的「已收尾成员按根会话 resume」路径（`tests/test_team_restart_semantics.py:232` 钉住）**不符合新口径，不复用**。
 - **实现方向**：在 `_reassemble_session` 增加成员分支（保留 `entry=subagent`、`parent_id`、`task_id`），或新增一条成员 resume 路径。`POST /sessions/{id}/messages` 需要支持成员会话，并且只在该成员处于 idle 或 finished 时接受消息。
-- **边界**：**Lead 不在世时会话只读**——可以看历史，不能续聊，避免产生无主成员。
+- **边界**：**Lead 不在世时会话只读**——可以看历史，不能续聊，避免产生无主成员。此时写请求返回 `SESSION_READ_ONLY`，reason 为 `lead_unavailable`。
 - **连带**：续聊会话不再占用根会话的 4 个名额（`host.py:76`）；但需要给同时在世的成员数设一个显式上限（对齐 8），作为配置项。
 - **壳**：仍要放开 `shell/src/stores/app.ts:1143-1145` 对深度大于 0 的会话的 resume 拦截，但调用的是成员 resume 语义，不是根会话 resume。
 - **回执**：每轮结束向原 Lead 发一条短回执（轮末 + 末条回复摘要），Lead 侧合并进批次消息。
 - **约束**：续聊后的写作用域必须继承原任务的 fence；退化为会话级就是权限放大，需要测试钉住。
-- **风险**：触碰 ADR-0071 / 0072 的 roster / inbox 进程内边界。propose 时要写清两点：续聊成员如何重新登记进 roster；Lead 重启后如何绑定。
+- **风险**：触碰 ADR-0071 / 0072 的 roster / inbox 进程内边界。propose 时要写清两点：续聊成员如何重新登记进 roster；Lead 重启后如何绑定。这份 ADR 的编号定为 **0081**（`0080` 已被 #210 占用），随 PR2 一起提。
 
 **S3-C2 运行中成员接管（形状已定：统一收件箱 + 轮边界注入，不抢占）**
 
 - **统一收件箱 + 轮边界注入**：`POST /sessions/{id}/messages` 对所有会话开放，成员经 `children` 查找。
-- **忙时**：入该会话自己的队列，轮末按序注入 `user/message`（`source.kind` 用「人话」一类；**待确认**：现有日志里人话的取值是 `user`，`agent` 是成员消息，是否新增 `human` 这个取值须在 propose 时定）。
+- **忙时**：入该会话自己的队列，轮末注入 `user/message`。`source.kind` 复用现有取值 `user`，不新增 `human`（`360780c2` 实测：人话缺省就是 `{"kind": "user"}`，`loop/turn_loop.py:1319`；成员消息才是 `agent`，`tools/team_messaging.py:73`）。**单一队列，按到达顺序先进先出，人话不插队**。
 - **空闲时**：立即起轮。每轮末向 Lead 发短回执，并带任务进度。
 - **绝不 mid-turn 打断**：不取消、不插队，注入只在轮边界。
 - **不选的方案**：「可寻址句柄实时注入」。理由：mid-turn 注入要引入取消语义，与 #214（SIGINT 落在子进程 spawn 窗口）是同类风险。
@@ -318,7 +318,7 @@ Step 3 按下面四件推进，其中成员续聊的 C1 与 C2 合为一条内�
 | S3-A | 审批通道复用 | **范围已确认，未开工**：成员审批门接 `HostApprovalGate`，`resolve_approval` 扩到运行中成员 | 端点查找范围扩大；超时与取消的 fail-closed 判据 |
 | S3-B | 问题通道 | **范围已确认，未开工**：`ask_lead` + `answer_question` + 账本四字段 + Lead 分流三档；取代 D-4 的问题部分 | 任务 `blocked` 依赖 Step 2 |
 | S3-C1 | 已结束成员续聊 + 回执 | **范围已确认，未开工，必做；口径已修订**：续聊会话保留团队归属并绑定原 Lead，不复用「装配成根会话」的 resume 路径；Lead 不在世时会话只读 | 触碰 ADR-0071/0072 的进程内边界；成员数需显式上限（对齐 8）；fence 继承须测试钉住 |
-| S3-C2 | 运行中成员接管 | **形状已定，未按旧口径排期；PR1 已在实现中（用户告知）**：统一收件箱 + 轮边界注入，不抢占；与 S3-C1 合为一条内核两支 PR | 不做 mid-turn 注入；`source.kind` 取值待确认 |
+| S3-C2 | 运行中成员接管 | **形状已定，未按旧口径排期；PR1 已在实现中（用户告知）**：统一收件箱 + 轮边界注入，不抢占；与 S3-C1 合为一条内核两支 PR | 不做 mid-turn 注入；先进先出意味着先到的 Team 消息会排在后到的人话之前 |
 
 ## 5. 实现期可调参数（已给推荐默认，不再另拍）
 
@@ -375,3 +375,4 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 | R18 | §1 两处行号 | `config/assembly.py` 的行号按 `360780c2` 更新（`TeamPresetCatalog` 与 `rejected` 由 353/473 改为 431/557，idle 默认值由 551 改为 635），并保留旧值 | #216 合入后该文件行号后移，原行号是 `d2ac6d34` 时测的 |
 | R19 | §3.3 S3-C1 行、§3.7 S3-C1、台账 S3-C1、§7 第 7 项 | S3-C1 口径改为「续聊会话保留团队归属、绑定原 Lead」：不复用装配成根会话的 resume 路径，改为成员分支或新增成员 resume 路径；消息端点支持成员且只在 idle / finished 时接受；Lead 不在世时会话只读；不占根会话 4 个名额，另设成员数上限（对齐 8）；删除「保留成员身份是后续可选项」 | 用户修订口径：退化成独立根会话会造成任务进度不更新、回执到不了 Lead |
 | R20 | §3 表 Step 3 行、§3.7 引言与 S3-C2、台账 S3-C2、§7 第 7 项 | S3-C2 形状定为「统一收件箱 + 轮边界注入，不抢占」：消息端点对所有会话开放，成员经 `children` 查找；忙时入队、轮末注入；空闲立即起轮；绝不 mid-turn 打断。与 S3-C1 合为一条内核两支 PR（`change/member-session-inbox`；已结束成员 resume + 消息端点）；去掉「只设计」标记 | 用户拍定 S3-C2 形状；mid-turn 注入要引入取消语义，与 #214 同类风险 |
+| R21 | §3.7 的 S3-B、S3-C1、S3-C2，台账 S3-C2 | 写入五项裁决：`source.kind` 复用 `user`（代码现值实测为 `user`）；成员轮末单一队列、先进先出、人话不插队；Lead 不在世的拒绝码为 `SESSION_READ_ONLY`、reason `lead_unavailable`；PR2 的 ADR 编号 0081；`ask_lead` 结果词为 `ANSWERED / TIMED_OUT / INVALIDATED` | 用户裁决；其中三个结果词不在现有 `ToolOutcome` 词表里，已在文中标明是新增 |
