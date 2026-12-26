@@ -458,6 +458,23 @@ class OpenAICompatProvider:
         self._proxy = proxy
         self._timeout_s = timeout_s
 
+    def with_model(self, model: str) -> OpenAICompatProvider:
+        """同一个端点的另一个模型名：地址、密钥、代理与超时都随父，只换请求体里的 `model`。
+
+        模型在构造期固定（`_model` 只在这里与 `__init__` 赋值），所以「换模型」必须换实例：
+        原地改 `_model` 会串父会话与兄弟成员。密钥值、`proxy`、`transport` 逐个透传，
+        **不重读环境变量**——克隆的是活着的那个实例，不是装配期的那份配置。
+        """
+        return OpenAICompatProvider(
+            base_url=self._base_url,
+            model=model,
+            api_key=self._api_key,
+            reasoning_effort=self._reasoning_effort,
+            transport=self._transport,
+            proxy=self._proxy,
+            timeout_s=self._timeout_s,
+        )
+
     async def generate(
         self,
         messages: Sequence[Message],
