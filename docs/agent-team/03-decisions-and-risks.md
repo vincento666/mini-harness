@@ -49,6 +49,7 @@
 5. **teammate 审批呈到根会话 UI**（Phase 4 opt-in，D2）：只允许真人一次性批准、无真人即拒、Lead 模型不得代答。
 6. **worktree 隔离**（Phase 4 opt-in，D6）：宿主托管生命周期、清理、合并责任。
 7. 若模型静态白名单改变配置契约且不被 Team ADR 覆盖，可另立小 ADR，或并入 Team ADR 的 config 章。
+8. **ACP 外部成员支撑轨**（[05 §5](05-acp-external-member.md)）：真相边界、协议、权限与只读、身份、上限、传输 seam、配置、协议版本、隔离与失败共 9 条，待 A1–A13 裁决后在 M0 落笔。
 
 **原则**：需要改旧 ADR 默认语义的，用新 ADR 明确取代/扩展对应条款，不在 change 里顺手改。
 
@@ -108,6 +109,7 @@
 - **Phase 2 可开工**：D3/D7/D9/D11 拍板（已满足）；Phase 1 已归档（**未满足**，由 C-09 补）；team 配置默认关、扁平 roster、`maxMembers = 8`、消息限额初值（`maxPendingMessagesPerMember 64` / `maxMessageBytes 64K`）、消息载体 spec 评审通过。
 - **Phase 3 可开工**：D4/D10 拍板；确定验证器测试执行方案；D5 的账本触发证据（如触发）与 A/C 选择有 ADR。
 - **Phase 4 仅作另轨**：D2 的审批 UI 路由、D6 的 worktree 各自独立 ADR，不阻塞前三阶段。
+- **ACP 支撑轨可开工**（[05 §3](05-acp-external-member.md)）：A1–A13 经 L3 裁决后，M0 才可 propose；M1 起**不要求 C-11**，M2b 在 UI 解冻前冻结。
 
 ## 7. 仍待回答的开放问题（进入对应 change 前必须收敛）
 
