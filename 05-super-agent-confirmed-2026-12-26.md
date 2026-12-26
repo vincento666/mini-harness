@@ -118,7 +118,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | **Step 0 收口 exp** | **修订**：未归档 change 逐个 sync/archive；补 `team-model-tiering` 剩余判据与收尾四项；在途 PR 按顺序收口（见 §7）；**当前暂不合并 `main`**。合入目标与前置不变：按 change 拆 PR、三端 `gates` 全绿 + 独立验收（新会话）PASS + 用户人审合并，agent 不合并；触发合并的条件是「功能与产品壳稳定」。壳不稳定不阻塞 exp 内部推进，只阻塞 exp → `main` 合入。合入单位待设计评审确定，默认按 change 拆分 | 否则后续全压在未验收分叉上；前置条件见 §3.2 |
 | **Step 1 任务账本 + ADR** | 新 ADR 重开 0073 选 A；`task/changed` 事件、`protocol` 2、单写者仲裁、词表/fold/replay、attempt 记录与启动对账 | 拟定 change：`team-task-ledger`（**修订**：须再拆，见 §3.3） |
 | **Step 2 调度器 + 回执合并 + 对账** | ready 重算、DAG 拓扑派单、写作用域排队互斥（D-6）、回执两层合并（D-2）、成员终态由代码层落账（D-8）、idle 默认调整观察（D-7） | 拟定 change：`team-task-scheduler`（**修订**：须拆成至少 4 件，见 §3.3） |
-| **Step 3 成员问题分流 + 审批上抛** | 成员 `ask_user` 放开 + 跨会话卡投影 + 5 类分流 + 往返上限 3（D-4）；修 ADR-0077 G-1/G-4 | 拟定 change：`team-approval-surface`（P4-1/P4-2 子集） |
+| **Step 3 成员问题分流 + 审批上抛** | **修订（范围已确认，见 §3.7）**：S3-A 审批通道复用、S3-B 问题通道（`ask_lead` / `answer_question`）、S3-C1 已结束成员续聊 + 回执；S3-C2 运行中成员接管只设计不排实现 | 拆三支 PR：S3-A / S3-B / S3-C1，各按 400 行核；S3-B 的任务 `blocked` 依赖 Step 2 |
 | **Step 4 壳层收口** | **修订**：原「运行中成员只读活流端点」已由后端交付，删除；剩余为壳侧：Team 面板 / 任务总览 / 项目聚合看板 / 任务 tab；双入口与默认团队助理指针（D-3）。按 §3.1 拆成「内核/协议部分」（可进 exp）与「壳渲染部分」（UI，挂起、不阻塞）；接入 v10.1 原型口径（`docs/prototype-agent-team-schedule-2026-12-24.html`） | 拟定 change：`shell-agent-team-super`（**修订**：拆两个，见 §3.1、§3.3） |
 | **Step 5 ACP（后置）** | 按 `/Users/vincento/Downloads/acp-external-member-mvp-roadmap (1).md`：M0 定锚 ADR（A1–A13）→ M1 AcpDriver → M2 进 Team | 本轮不动 |
 
@@ -177,8 +177,11 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | 2 | `team-task-scheduler` | `ready` 重算 + DAG 拓扑派单 | 新调度模块与 host 接线 |
 | 2 | `team-write-scope-queue` | 调度器级排队互斥（D-6） | 写租约与调度器交界 |
 | 2 | `team-idle-default` | idle 默认值与记账（D-7） | `config/assembly.py`、成员存活逻辑 |
-| 3 | `team-member-ask-user` | 成员 `ask_user` 放开 + 跨会话卡投影 | `tools/subagent.py`、审批面 |
-| 3 | `team-approval-routing` | 5 类分流 + 往返上限 + ADR-0077 G-1/G-4 | 审批面、`tools/team_messaging.py` |
+| 3 | S3-A 审批通道复用 | 成员审批门接到 `HostApprovalGate`；`resolve_approval` 扩到运行中成员 | `tools/subagent.py`、`session/host.py`、`cli/host.py` |
+| 3 | S3-B 问题通道 | 成员 `ask_lead` + Lead `answer_question` + 账本四字段 + Lead 分流三档 | 审批面、`tools/team_messaging.py`、账本 |
+| 3 | S3-C1 已结束成员续聊 + 回执 | 壳放开子会话 resume、续聊回执、单独计数、fence 继承 | `shell/src/stores/app.ts`、`session/host.py` |
+
+（Step 3 原拟的 `team-member-ask-user` / `team-approval-routing` 两件已被上表三件取代，范围以 §3.7 为准。）
 | 4 | `team-default-lead-pointer`（内核） | 默认团队助理指针与回退、项目只读聚合投影 | 元数据读写、host 路由 |
 | 4 | `shell-agent-team-super`（壳） | Team 面板、任务总览、看板、双入口；挂起 | `shell/src/**` |
 
@@ -252,6 +255,42 @@ UAT 场次手册骨架同样未立（propose 时立）。
 - **映射说明**：左两列取自两份路线原文，1a 在其 §8 自带了与旧路线的对应表（measured）。右列是本文的落位，有两处 1a 没有列出：Step 2 的调度器、回执合并、写作用域排队互斥、idle 调整，以及 Step 3 的成员问题分流，都不在 1a 三阶段的内容里（inferred，依据是 1a 总览表与各阶段标题）。1a 路线把预算、验证门、模型分级移出主线，而 exp 路线把它们留在 Phase 2 / Phase 3；按用户口径以 exp 路线为准，1a 那份对应表里的「偏差待人裁」一项随之不再适用。
 - **仍待用户裁决**：D-5 / D-8 与 1a 阶段二的冲突（见 D-5）。
 
+### 3.7 Step 3 范围（本轮晚间确认）
+
+Step 3 按下面三件可做的范围推进，外加一件只设计的。**边界**：不新增协议事件（propose 时再确认一次）；A / B / C1 拆三支 PR，各按 400 行核。
+
+**S3-A 审批通道复用**
+
+1. **成员审批门接线**：`tools/subagent.py:370` 处固定的不可用门，换成与根会话同一个 `HostApprovalGate`。围栏判定为 `NEEDS_APPROVAL` 时，在成员会话上登记 approval，等 HTTP 应答；超时或取消一律 fail-closed。
+2. **`resolve_approval` 的查找范围**扩到「根会话 + 运行中成员」（现只认根会话，`cli/host.py:938`）。`resolve_question` 维持只认根会话。
+
+**S3-B 问题通道**
+
+3. 成员工具 `ask_lead(question, options?, task_id)`。
+4. Lead 工具 `answer_question(question_id, answer)`，只对成员会话生效。
+5. 账本记四个字段：`question / answer / answered_by / answered_at`；超时 fail-closed；任务重派时作废旧 question。
+6. Lead 分流三档：默认「能决则决」/「一律上人」/「关闭」。
+
+任务 `blocked` 依赖 Step 2 的账本；若 S3-B 先做，则先落 question 对象。
+
+**S3-C1 已结束成员续聊 + 回执（必做）**
+
+- **后端已有，不用新做**：成员日志落在 `sessions/<id>.jsonl`（`tools/subagent.py:357`）；resume 与根会话共用一条路径（`tests/test_team_restart_semantics.py:232` 钉住）；发消息走 `POST /sessions/{id}/messages`（`cli/host.py:410`）。
+- **壳**：放开 `shell/src/stores/app.ts:1143-1145` 对深度大于 0 的会话的 resume 拦截，这是最小解冻。
+- **回执**：续聊出来的仍是根会话，不改 roster。每轮结束向原 Lead 发一条短回执（轮末 + 末条回复摘要），Lead 侧合并进批次消息；Lead 已不在世则落日志后丢弃。
+- **约束**：
+  - 续聊的成员单独计数，不占 4 个根会话名额。
+  - 续聊后的写作用域必须继承原任务的 fence；退化为会话级就是权限放大，需要测试钉住。
+- **后续可选项**：「保留成员身份」要改 `_reassemble_session`，归 ADR-0071，本轮不做。
+
+**S3-C2 运行中成员接管（只设计，不排实现）**
+
+- 现状：运行中的成员不在 `state.sessions`，消息端点对它返回 404；两个解析端点都只认根会话。
+- 形状待定：给成员挂可寻址的句柄，或给消息端点加成员分支。需要处理与成员正在跑的轮、Team 唤醒之间的先后。
+- 依赖 S3-A 的端点扩展。
+
+**与 D-4 的差别**：D-4 定的是「成员 `ask_user` 放开，卡片跨会话投影给真人，Lead 自动协调」；S3-B 定的是「成员用 `ask_lead` 问 Lead，Lead 用 `answer_question` 回答」。两者不是同一条通道。D-4 的结论本稿不动，S3-B 视为 D-4 的落地形态还是替代，待用户裁决。
+
 ## 4. 关键决策台账
 
 | # | 决策 | 结论 | 主要代价 |
@@ -264,6 +303,10 @@ UAT 场次手册骨架同样未立（propose 时立）。
 | D-6 | 写作用域 | **调度器级排队互斥** + 运行时租约兜底；DAG 严格拓扑裁决、无 hold-and-wait | 任务须声明 scope、粒度/规范化进 ADR |
 | D-7 | idle 回收 | 两步走：调度器 → 默认 1800s 观察 → 再评估统一回收；需记账 | 观察期成本、回收/重派统计 |
 | D-8 | 持久化边界 | 账本+成员日志持久；roster/inbox 进程内；**对账由代码层终态落账 + 启动对账兜底** | 在途消息会丢；靠账本补算 |
+| S3-A | 审批通道复用 | **范围已确认，未开工**：成员审批门接 `HostApprovalGate`，`resolve_approval` 扩到运行中成员 | 端点查找范围扩大；超时与取消的 fail-closed 判据 |
+| S3-B | 问题通道 | **范围已确认，未开工**：`ask_lead` + `answer_question` + 账本四字段 + Lead 分流三档 | 任务 `blocked` 依赖 Step 2；与 D-4 的关系待用户裁决 |
+| S3-C1 | 已结束成员续聊 + 回执 | **范围已确认，未开工，必做**：壳放开 resume 拦截，续聊会话向原 Lead 发短回执 | 单独计数、fence 继承须测试钉住；续聊后不保留成员身份（可选项，归 ADR-0071） |
+| S3-C2 | 运行中成员接管 | **只设计，不排实现** | 形状待定；依赖 S3-A |
 
 ## 5. 实现期可调参数（已给推荐默认，不再另拍）
 
@@ -291,6 +334,7 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 4. **`openspec validate --all --strict`**。`d2ac6d34` 上实测 23 通过 / 30 失败（共 53 项）。抽样所见失败都是 `--strict` 把「Requirement 文本超过 500 字符」「Purpose 仍是占位」两类告警升成失败；失败项含多个主规格（如 `web-shell`、`config-layering`、`subagent-delegation`）和 `subagent-live-entry-shape`、`interaction-summary-collapse`、`app-auto-update` 三个 change，完整清单待核。#210（ADR 0080，把门禁收窄为「本 change 全绿 + 无新增红」）仍是 draft，合并后门禁口径才确定。
 5. **未闭的缺陷与保留项**。#214（macOS 上 SIGINT 落在 chat 子进程 spawn 窗口时整进程以 -2 退出，gates 偶发红）未修；#208 按用户要求保留为 draft；#213 是 nightly-2026-12-26 的 umbrella draft，不合并。
 6. **然后才轮到 Step 1**。Step 1 的第一个 change 立契约卡、补 DoR、调研 DSH 对应实现，经 `triage/accepted` 后才开跑。开工前须先裁 D-5 与 1a 阶段二的 supersede 口径（§3.1，待用户裁决）；Step 0 的合入单位在设计评审时确定，默认按 change 拆分（§3.2）。exp 当前暂不合并 `main`，直到功能与产品壳稳定；这不阻塞 exp 内部的 Step 1–3 推进。
+7. **Step 3 的范围已确认**（§3.7）。S3-A / S3-B / S3-C1 三支 PR 都还没有契约卡，也都没有 `triage/accepted`；S3-C1 的后端路径已在，缺的只是壳的一处拦截和回执。S3-C2 只设计，不进排期。
 
 ## 8. 修订记录
 
@@ -313,3 +357,4 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 | R12 | 标题、§3.6 | 文档编号定为 05，落点 exp 的 `docs/agent-team/`；新增 1a 三阶段 ↔ exp Phase 1–4 ↔ 本文 Step 1–4 的映射表，路线阶段改用 Phase 表述，Step 只作执行顺序编号 | 用户 2026-12-26 确认：04 与 `04-phase4-exit-criteria.md` 撞号；路线以 exp `01-roadmap.md` 为主轴，不新增第三套编号 |
 | R13 | §6 | ADR 状态按实况标注；0079、0080 标为未进 exp | exp head 上 `docs/adr/` 最大编号是 0078 |
 | R14 | §7 | 新增「收口现状与下一步」 | 任务书要求；按处理顺序列出六项缺口 |
+| R15 | §3 表 Step 3 行、§3.3 Step 3 行、§3.7（新增）、§4 台账、§7 第 7 项 | 写入本轮晚间确认的 Step 3 范围：S3-A 审批通道复用、S3-B 问题通道、S3-C1 已结束成员续聊 + 回执（必做）、S3-C2 运行中成员接管（只设计）；§3.3 里 Step 3 的两件拟拆改为这三支 PR；台账加 S3-A / S3-B / S3-C1 / S3-C2 四行并标状态；§7 加第 7 项 | 用户确认 Step 3 范围；其余章节的既有结论未改，S3-B 与 D-4 的关系标为待用户裁决 |
