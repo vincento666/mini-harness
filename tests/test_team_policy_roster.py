@@ -292,6 +292,9 @@ async def test_the_root_close_reclaims_every_member(tmp_path: Path) -> None:
     )
     ids = {name: _session_ids(state, name) for name in ("alpha", "beta")}
 
+    # 轮末回执会把空闲的 Lead 唤醒开轮（`change/member-session-inbox`）：等它把两条回执都
+    # 消费完再收尾，否则收尾撞上「会话正在跑一轮」——那是并发事实，不是本判据要验的东西。
+    await _wait_until(lambda: lead.status == "idle" and not state.inbox(lead.log.session_id))
     assert close_session(lead) is None
     await stop_members(state, root_session_id=lead.log.session_id)
 
