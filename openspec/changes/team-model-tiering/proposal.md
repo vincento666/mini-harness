@@ -45,7 +45,8 @@ Phase 3 只剩模型分级（预算与熔断已前移到 C-08），而今天「�
    不建日志，`detail` 里点名是哪一档 preset。
 3. **旧键是迁移提示**：`[subagent.presets.<name>].model` 不是合法配置位，
    `CONFIG_INVALID_VALUE` 的 `detail` 指向 `[team.presets.<name>].model`；`[subagent].presets`
-   继续只服务普通 subagent，MUST NOT 与成员表并存同一份模型配置。
+   继续只服务普通 subagent 的模型配置，MUST NOT 与成员表并存同一份模型配置；D1 的迁移窗口
+   （ADR-0079）里它仍被成员侧双读补 `allowed_presets` 白名单内的缺口，补进来的条目没有模型位。
 4. **解析规则只有一个**：派生快照里的 preset 有 `model` → 用它；没有 → 继承父 `endpoint.model`；
    preset id 在运行期解析不到 → 既有 `TOOL_ARGS_INVALID`，**MUST NOT 回落父模型**。
 5. **只换模型名**：`provider` / `base_url` / `api_key_env` 仍随父；`model/request` 仍由内核按该步

@@ -1,8 +1,10 @@
-"""O1：成员 preset 的配置源是 `[team.presets.*]`（seam ② / ⑦）。
+"""O1 / D1：成员 preset 的规范源是 `[team.presets.*]`，迁移窗口内双读 `[subagent.presets]`。
 
 判据钉外部可观察值：装配期的失败码、子会话 `session/start` 的 `tools` / `preset` /
-`preset_persona`、`team_spawn` 的结果词。旧键的迁移口径也在这里判：没有新表时成员仍按
-`[subagent].presets` + `allowed_presets` 派生（与 C-10 逐点相同），一旦写了新表就只认它。
+`preset_persona`、`team_spawn` 的结果词，以及进程级告警行。旧键的迁移口径（D1）：
+没有新表时成员仍按 `[subagent].presets` + `allowed_presets` 派生（与 C-10 逐点相同）；
+两表并存时**双读**——v2 优先、v1 只补 `allowed_presets` 白名单内的缺口，v1 每次装配告警一次
+deprecated，同名 id 另告警一次 conflict。
 """
 
 from __future__ import annotations
@@ -55,19 +57,25 @@ tools = ["read", "glob"]
 
 def _assemble(
     tmp_path: Path, config: str
-) -> tuple[Path, DefaultSubagentPolicy, TeamPresetCatalog, list[dict[str, Any]]]:
-    """按生产装配的顺序编出成员策略与目录：配置 → 整表 → 目录 → 策略（不建会话）。"""
+) -> tuple[Path, DefaultSubagentPolicy, TeamPresetCatalog, list[dict[str, Any]], list[Any]]:
+    """按生产装配的顺序编出成员策略与目录：配置 → 整表 → 目录 → 策略（不建会话）。
+
+    第五项是那条 `build_team_presets` 的告警行：生产里出口是 stderr，这里收成列表。
+    """
     path = tmp_path / "mini.config.toml"
     path.write_text(config, encoding="utf-8")
     values = load_config(path)
     assert not isinstance(values, ConfigFailure), values
-    table = build_team_presets(values.get("team"))
+    warnings: list[Any] = []
+    table = build_team_presets(
+        values.get("team"), legacy=values.get("subagent"), on_warning=warnings.append
+    )
     assert isinstance(table, TeamPresetTable), table
     events: list[dict[str, Any]] = []
     catalog = TeamPresetCatalog(path, allowed=table.ids(), table=table, on_event=events.append)
     policy = build_subagent_policy(values.get("subagent"), team_presets=catalog)
     assert isinstance(policy, DefaultSubagentPolicy), policy
-    return path, policy, catalog, events
+    return path, policy, catalog, events, warnings
 
 
 def _lead(tmp_path: Path, policy: DefaultSubagentPolicy) -> Any:
@@ -166,37 +174,157 @@ def test_a_model_on_the_legacy_table_is_a_migration_hint() -> None:
     )
 
 
-# --- 2. 两表并存时的优先级（seam ② / ⑦） ----------------------------------
+# --- 2. 两表并存时的双读与优先级（seam ② / ⑦，D1） ------------------------
+
+
+def test_the_legacy_table_warns_deprecated_with_its_ids(tmp_path: Path) -> None:
+    """v1 仍可用但标 deprecated：装配期一行告警，列出它的全部 id 与去向。"""
+    _, _, _, _, warnings = _assemble(tmp_path, BOTH_TABLES)
+
+    deprecated = [warning for warning in warnings if warning["event"] == "config.preset_deprecated"]
+
+    assert len(deprecated) == 1
+    assert deprecated[0]["key"] == "[subagent.presets]"
+    assert deprecated[0]["presets"] == ["explorer", "legacy"]
+    assert deprecated[0]["replacement"] == "[team.presets]"
+
+
+def test_a_preset_defined_in_both_tables_warns_and_the_new_table_wins(tmp_path: Path) -> None:
+    """同名 id 两处都有：整表里是 v2 那一条，另有一行 conflict 告警。"""
+    _, _, catalog, _, warnings = _assemble(tmp_path, BOTH_TABLES)
+
+    entry = catalog.snapshot().entries["explorer"]
+
+    assert entry.persona == "新表"
+    assert entry.tools == ("read",)
+    conflicts = [warning for warning in warnings if warning["event"] == "config.preset_conflict"]
+    assert [warning["preset"] for warning in conflicts] == ["explorer"]
+    assert conflicts[0]["winner"] == "[team.presets]"
 
 
 @pytest.mark.asyncio
-async def test_the_new_table_wins_and_the_legacy_table_is_not_a_source(tmp_path: Path) -> None:
-    """一旦写了新表，成员只认它：同名 id 取新表，旧表独有的 id 不可选、不建子日志。"""
-    _, policy, _, _ = _assemble(tmp_path, BOTH_TABLES)
+async def test_a_legacy_only_preset_still_derives_a_member(tmp_path: Path) -> None:
+    """迁移窗口：v1 独有、且在 v1 白名单里的 id 仍能派生，工具面取自旧表那一条。"""
+    _, policy, _, _, _ = _assemble(tmp_path, BOTH_TABLES)
     parent = _lead(tmp_path, policy)
     try:
-        outcome = _spawn_member(parent, "explorer")
+        outcome = _spawn_member(parent, "legacy")
 
         assert outcome.status == "ok"
         start = await _child_start(tmp_path)
-        assert start["preset"] == "explorer"
-        assert start["preset_persona"] == "新表"
-        assert start["tools"] == ["read"]
-
-        refused = _spawn_member(parent, "legacy")
-
-        assert refused.status == "invalid_args"
-        assert refused.detail == "未知的 preset：legacy"
-        # 旧表独有的 id 不产生第二份子日志。
-        assert len([path for path in tmp_path.glob("*.jsonl") if path.stem != "s-lead"]) == 1
+        assert start["preset"] == "legacy"
+        assert start["tools"] == ["read", "glob"]
+        assert "preset_persona" not in start
     finally:
         await _stop_members(parent)
 
 
 @pytest.mark.asyncio
+async def test_a_legacy_id_outside_allowed_presets_is_not_selectable(tmp_path: Path) -> None:
+    """双读不扩大授权：v1 的 id 仍要过 `[subagent] allowed_presets` 这道白名单。"""
+    _, policy, _, _, _ = _assemble(
+        tmp_path,
+        BOTH_TABLES.replace(
+            'allowed_presets = ["explorer", "legacy"]', 'allowed_presets = ["explorer"]'
+        ),
+    )
+    parent = _lead(tmp_path, policy)
+    try:
+        refused = _spawn_member(parent, "legacy")
+
+        assert refused.status == "invalid_args"
+        assert refused.detail == "未知的 preset：legacy"
+        assert len([path for path in tmp_path.glob("*.jsonl") if path.stem != "s-lead"]) == 0
+    finally:
+        await _stop_members(parent)
+
+
+def test_a_reload_keeps_the_legacy_fallback(tmp_path: Path) -> None:
+    """热重载的候选也双读：改旧表里的 `legacy` 就换整表，v1 缺口不会在重载后消失。"""
+    path, _, catalog, events, _ = _assemble(tmp_path, BOTH_TABLES)
+    before = catalog.snapshot()
+
+    path.write_text(
+        BOTH_TABLES.replace('tools = ["read", "glob"]\n', 'tools = ["read", "grep"]\n'),
+        encoding="utf-8",
+    )
+    after = catalog.snapshot()
+
+    assert after.revision != before.revision
+    assert after.entries["legacy"].tools == ("read", "grep")
+    assert [event["outcome"] for event in events] == ["applied"]
+
+
+def test_no_legacy_table_warns_nothing(tmp_path: Path) -> None:
+    """只有 v2 时没有迁移告警：这套形状是规范名，不是弃用项。"""
+    _, _, _, _, warnings = _assemble(tmp_path, '[team.presets.explorer]\ntools = ["read"]\n')
+
+    assert warnings == []
+
+
+def test_a_bad_legacy_entry_fails_the_same_way_with_or_without_the_new_table() -> None:
+    """双读不引入第二套校验：同一张坏 v1 表在两个入口给同一个码与同一句话。"""
+    legacy: dict[str, Any] = {
+        "allowed_presets": ["legacy"],
+        "presets": {"legacy": {"tools": ["nope"]}},
+    }
+
+    alone = build_subagent_policy(legacy)
+    both = build_team_presets(
+        {"presets": {"explorer": {"tools": ["read"]}}}, legacy=legacy, on_warning=None
+    )
+
+    assert isinstance(alone, ConfigFailure)
+    assert isinstance(both, ConfigFailure)
+    assert (both.code, both.detail) == (alone.code, alone.detail)
+
+
+def test_a_legacy_only_config_still_warns_but_keeps_the_old_path() -> None:
+    """没有 v2 表：不造合并表（C-10 的回落路径逐点不变），但 v1 照样标 deprecated。"""
+    warnings: list[Any] = []
+    table = build_team_presets(
+        None,
+        legacy={"presets": {"reader": {"tools": ["read"]}}, "allowed_presets": ["reader"]},
+        on_warning=warnings.append,
+    )
+
+    assert table is None
+    assert [warning["event"] for warning in warnings] == ["config.preset_deprecated"]
+
+
+def test_a_non_dict_legacy_presets_is_dropped_without_a_second_failure() -> None:
+    """v1 的 `presets` 不是表：双读只丢缺口，不抛错、不造第二套失败，合并表只剩 v2。"""
+    warnings: list[Any] = []
+    table = build_team_presets(
+        {"presets": {"explorer": {"tools": ["read"]}}},
+        legacy={"presets": ["not", "a", "table"], "allowed_presets": ["legacy"]},
+        on_warning=warnings.append,
+    )
+
+    assert isinstance(table, TeamPresetTable), table
+    assert list(table.entries) == ["explorer"]
+    # 说不清 v1 有什么 id 就不发 deprecated：告警要能列出全部 id 才有用。
+    assert warnings == []
+
+
+def test_a_non_list_legacy_allowed_presets_is_dropped_and_warns_once() -> None:
+    """v1 的 `allowed_presets` 不是数组：同样只剩 v2 条目，deprecated 仍只发一次。"""
+    warnings: list[Any] = []
+    table = build_team_presets(
+        {"presets": {"explorer": {"tools": ["read"]}}},
+        legacy={"presets": {"legacy": {"tools": ["read"]}}, "allowed_presets": "legacy"},
+        on_warning=warnings.append,
+    )
+
+    assert isinstance(table, TeamPresetTable), table
+    assert list(table.entries) == ["explorer"]
+    assert [warning["event"] for warning in warnings] == ["config.preset_deprecated"]
+
+
+@pytest.mark.asyncio
 async def test_a_broken_new_table_keeps_the_last_good_table(tmp_path: Path) -> None:
     """新表写坏：按 `_candidate` 保持上一张表（MUST NOT 回落旧键表），并按版本记一行。"""
-    path, policy, _, events = _assemble(tmp_path, BOTH_TABLES)
+    path, policy, _, events, _ = _assemble(tmp_path, BOTH_TABLES)
     parent = _lead(tmp_path, policy)
     try:
         path.write_text(

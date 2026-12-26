@@ -150,6 +150,32 @@
 - Why not executable: 「这个常量有没有被产品读」要沿调用链判断，静态扫描只看到引用，分不清读面展示还是死代码。
 - Next use: 规格写死一个上限时先找拒绝点与读面两个消费者；默认值直接引用唯一常量；判据注入小上限，别只断言默认值
 
+### L-202 验收场次表的期望必须先对到 ADR 与实现赋值点
+
+- Seen: 1 条（2026-12-26，D1 6.7 UAT）
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-26
+- LastSeen: 2026-12-26
+- Context: D1 6.7 的 UAT 骨架由实现者写「运行中清空 v1 表 → 重载后缩回 v2」，但 ADR-0079 Cost ⑤ 与 `TeamPresetCatalog._candidate` 的 missing 检查都是「保持上一张好表」
+- Observation: 场次表不是规格；期望可能与 ADR 或实现赋值点冲突。独立验收遇到三方不一致时，按 ADR/实现赋值点判 ISSUES 并上报，不按场次表自行降格，也不顺手改实现。清空 v1 表后 legacy 仍在装配期授权集合 allowed 里，候选缺它触发 rejected，旧表保留且 legacy2 仍可派生；已派生成员日志字节不变（sha256 三次相同）。
+- Evidence: `docs/verification/d1-preset-double-read-uat.md`、`docs/adr/0079-preset-double-read-migration-window.md`、`/tmp/d1-uat/u4/`
+- Why not executable: 判断场次期望与 ADR/实现是否一致要读规格、ADR 与实现赋值点，静态检查覆盖不了语义冲突。
+- Next use: 跑 UAT 前逐条把场次期望对到 spec/ADR/实现赋值点；不一致记 ISSUES 并写明冲突双方，6.7 不勾选
+
+### L-203 真实端点场次先探针模型清单，别名不等于两个模型
+
+- Seen: 1 条（2026-12-26，D1 6.7 真实端点）
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-26
+- LastSeen: 2026-12-26
+- Context: D1 真端点需同 provider 两模型；DeepSeek `/models` 只列 deepseek-flash 与 deepseek-v4-pro，deepseek-chat / deepseek-reasoner 是别名
+- Observation: 开跑前先用 `GET /models` 与单次 completion 探针确认模型名可用且确为两个模型；别名可能映射同一后端，`model/request.model` 记的是配置名不是响应 `model`。选端点真实列出的两个模型（本次 A=deepseek-v4-pro、B=deepseek-flash），探针读数写进记录；只探到一个模型时保持 BLOCKED 不伪 PASS。
+- Evidence: `docs/verification/d1-preset-double-read-real-endpoint.md`、`/tmp/d1-real/`
+- Why not executable: 端点可用模型与别名映射是外部事实，静态检查无法替代实跑探针与语义判断。
+- Next use: 真实端点场次开头加 /models + 两次单请求探针，记录响应 model 与配置 model 是否同名；单模型则 BLOCKED 并写恢复路径
+
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。

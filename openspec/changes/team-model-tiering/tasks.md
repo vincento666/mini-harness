@@ -55,3 +55,15 @@
 ## 5. P3 交付项（不属于本 change 的实现面）
 
 - [ ] 5.1 `rejected` 事件的 event 名、字段、出口（进程日志 / 结构化 sink）与去重键随 P3 `change/team-preset-hot-reload` 的规格交付；本 change 只钉「失败保持上一张好表、不回落旧表」，不在本 delta 定义该事件形状（design §3 第 3 条）
+
+## 6. D1 迁移窗口（preset 双读，分支 `change/d1-preset-double-read`，PR #201）
+
+D1 是同一份 delta 上的一次交付，不另立 change：它要 MODIFIED 的 Requirement 只存在于本 change 的 delta 里，主规格尚未 sync，另开 change 会让 MODIFIED 头找不到宿主。
+
+- [x] 6.1 迁移窗口的机制与代价：ADR [0079](../../../docs/adr/0079-preset-double-read-migration-window.md)（v2 优先、v1 只补 `allowed_presets` 白名单内的缺口、不扩大授权、告警只在装配期）
+- [x] 6.2 delta 改写：「成员 preset 来自部署的 Team 预设表」由「唯一来源」改成「迁移窗口内双读」，`subagent-delegation` 的同句同步；新增「迁移窗口的 preset 告警只出在装配期」
+- [x] 6.3 装配面判据（seam ② / ⑦）：`tests/test_team_presets.py` 的双读 6 条 + 「两入口同码同文案」+ 热重载同尺
+- [x] 6.4 进程面判据（seam ⑥）：`tests/test_cli_config.py::test_the_legacy_preset_table_warns_on_stderr`（退出码 0 + stderr 两行告警）
+- [x] 6.5 `openspec validate team-model-tiering --strict` 与 `--all --strict` 的新增红为 0（head 与 base `exp/agent-team-0.1.5@1ccbb6e` 的失败集合逐项相同：23 passed / 30 failed）
+- [x] 6.6 `src/mini_harness/session/assembly.py` 的 `legacy=layered.subagent` 两行（L455 注释 + L462 实参）：白名单已由用户批准（选项 A，两处白名单都补），无行为变更，见 ADR-0079 与 PR #201 正文「装配层的两行」
+- [x] 6.7 验收记录落盘（`docs/verification/`，收尾证据、不是产品代码）：变异一轮 `d1-preset-double-read-mutation.md`（4/4 杀死）；UAT `d1-preset-double-read-uat.md` U1–U4 全 PASS（U4 期望已按用户 2026-12-26 裁决修订为 ADR-0079 语义，原骨架「重载后缩回 v2」作废，首轮 ISSUES 记录保留）；真实端点 `d1-preset-double-read-real-endpoint.md` PASS（5/5）；Learning Gate L-202/L-203 落 `docs/lessons.md`；证据分支 `evidence/d1-preset-double-read-6.7@0acd84e`

@@ -4,16 +4,19 @@
 
 **Reason**: 这条需求要求成员 preset MUST NOT 新增 `[team.presets]`，而本 change 的 P1/P2 已把成员 preset 的配置源改成 `[team.presets.*]`（O1）；留着它，主规格就同时说「MUST NOT 新增」与「SHALL 取自」，与实现也对不上。
 
-**Migration**: 部署侧不需要动：没有 `[team.presets.*]` 时成员仍按 C-10 口径映射 `[subagent].presets` 与 `allowed_presets`（旧键不静默丢弃）；一旦写了新表，成员派生只认新表。同一条需求的正文与场景由下面 ADDED 的「成员 preset 来自部署的 Team 预设表」接住（含 `idle_timeout_seconds` 那一节，原文照搬）。
+**Migration**: 部署侧不需要动：没有 `[team.presets.*]` 时成员仍按 C-10 口径映射 `[subagent].presets` 与 `allowed_presets`（旧键不静默丢弃）；写了新表时进入迁移窗口并双读——v2 优先、v1 只补 `allowed_presets` 白名单内的缺口（ADR-0079）。同一条需求的正文与场景由下面 ADDED 的「成员 preset 来自部署的 Team 预设表」接住（含 `idle_timeout_seconds` 那一节，原文照搬）。
 
 ## ADDED Requirements
 
 ### Requirement: 成员 preset 来自部署的 Team 预设表
 
 `team_spawn` 的 `preset` SHALL 取自 `[team.presets.<name>]`（O1 规范名；该表的热重载语义随
-P3）。没有新表时，成员 SHALL 按 C-10 口径映射 `[subagent].presets` 与
-`allowed_presets`；一旦写了新表，它就 MUST 是成员 preset 的唯一来源。`model` 语义见后两条
-Requirement。未知 preset id SHALL 是 `TOOL_ARGS_INVALID` 结果词，不是配置失败。
+P3）。没有新表时，成员 SHALL 按 C-10 口径映射 `[subagent].presets` 与 `allowed_presets`；
+写了新表时 SHALL 处于**迁移窗口**并双读（ADR-0079）：`[team.presets.<name>]` 优先，
+`[subagent.presets.<name>]` 只补 v2 未定义、且该 id 落在 `[subagent] allowed_presets` 里的
+缺口；补进来的条目 MUST NOT 带模型位（继承父端点）。双读 MUST NOT 扩大授权：v1 独有且不在
+`allowed_presets` 里的 id 仍不可选。同名 id MUST 取 v2。`model` 语义见后两条 Requirement。
+未知 preset id SHALL 是 `TOOL_ARGS_INVALID` 结果词，不是配置失败。
 
 #### Scenario: preset 来自 Team 预设表
 
@@ -34,11 +37,45 @@ Requirement。未知 preset id SHALL 是 `TOOL_ARGS_INVALID` 结果词，不是�
 - **THEN** 子日志 `session/start` 的 `preset_persona` 是 `新表`、`tools` 是 `["read"]`；旧表的
   同名条目 MUST NOT 参与派生，也不是任何字段的来源
 
-#### Scenario: 旧表独有的 id 不被选中
+#### Scenario: 旧表独有的 id 在白名单内仍可派生
 
-- **WHEN** 两表并存，`legacy` 只出现在 `[subagent.presets.legacy]`，Lead 调
-  `team_spawn(name="scout", task="…", preset="legacy")`
-- **THEN** 结果是 `TOOL_ARGS_INVALID`，且 `sessions/` 下不新建子会话日志（MUST NOT 回落旧表派生）
+- **WHEN** 两表并存，`legacy` 只出现在 `[subagent.presets.legacy]`，且 `[subagent]
+  allowed_presets = ["legacy"]`，Lead 调 `team_spawn(name="scout", task="…", preset="legacy")`
+- **THEN** 派生成功，子日志 `session/start.preset` 是 `legacy`、`tools` 取自旧表那一条，
+  没有 `preset_persona`
+
+#### Scenario: 旧表独有但不在白名单内不可选
+
+- **WHEN** 两表并存，`legacy` 只出现在 `[subagent.presets.legacy]`，且 `[subagent]
+  allowed_presets` 里没有它，Lead 调 `team_spawn(name="scout", task="…", preset="legacy")`
+- **THEN** 结果是 `TOOL_ARGS_INVALID`，且 `sessions/` 下不新建子会话日志（双读不扩大授权）
+
+### Requirement: 迁移窗口的 preset 告警只出在装配期
+
+`[subagent.presets]` 里有条目时，每次装配 SHALL 向 stderr 追加一行 `config.preset_deprecated`
+（`key` 是 `[subagent.presets]`、`presets` 列它的全部 id、`replacement` 是 `[team.presets]`）；
+同名 id 每个 SHALL 再追加一行 `config.preset_conflict`（`preset` / `winner` / `shadowed`）。
+两行 SHALL 是进程级结构化日志：MUST NOT 写会话日志、MUST NOT 新增 durable 事件、`protocol`
+仍 `1`。热重载的候选 SHALL 与装配期用同一把合并尺，但 MUST NOT 重复告警。
+
+#### Scenario: 两表并存时 stderr 两行告警
+
+- **WHEN** 配置同时写 `[team.presets.explorer]`、`[subagent.presets.explorer]` 与
+  `[subagent.presets.legacy]`，`allowed_presets = ["explorer", "legacy"]`，启动一个会话
+- **THEN** 退出码 0，stderr 恰好一行 `config.preset_deprecated`（`presets` 是 `explorer` 与
+  `legacy`）与一行 `config.preset_conflict`（`preset` 是 `explorer`），且会话日志里
+  `config.preset` 出现 0 次
+
+#### Scenario: 只有规范表时没有迁移告警
+
+- **WHEN** 配置只有 `[team.presets.explorer]`，没有 `[subagent.presets]`
+- **THEN** 会话正常开始，stderr 没有 `config.preset_deprecated` 或 `config.preset_conflict`
+
+#### Scenario: 热重载不重复告警
+
+- **WHEN** 启动后改 `[subagent.presets.legacy]` 的工具面，再派生一个成员触发重载
+- **THEN** 整表按新内容交换（`team.presets.reload` 是 `applied`），stderr 的
+  `config.preset_deprecated` 仍只有装配期那一行
 
 ### Requirement: `[team]` 段的允许键与 `idle_timeout_seconds` 的数字口径
 

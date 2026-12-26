@@ -2,7 +2,7 @@
 
 ### Requirement: Team 成员只由 Lead 经 team_spawn 创建
 
-Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, task, preset?)` 创建；`preset` SHALL 取自 `[team.presets.<name>]`（成员 preset 的唯一来源），部署没有这张新表时 SHALL 回落既有的 `[subagent.presets.*]` 白名单（`allowed_presets`）里的 id，`name` SHALL 匹配 `^[a-z][a-z0-9_-]{0,31}$`。创建 SHALL 在 spawn 之前对同一 `roster_root` 的活条目查重，并 SHALL 消费宿主登记函数的返回值：登记失败时 MUST 取消该子会话并等其收尾，结果词 `TEAM_NAME_TAKEN`，MUST NOT 留下「未登记而仍在运行」的子会话。`team_spawn` MUST NOT 接受模型、工具名或沙箱参数。
+Team 成员 SHALL 只由具备 Team 通道的 Lead 会话经 `team_spawn(name, task, preset?)` 创建；`preset` SHALL 取自 `[team.presets.<name>]`（规范名；迁移窗口内双读 `[subagent.presets.*]` 的白名单内缺口，见 `config-layering` 与 ADR-0079），部署没有这张新表时 SHALL 回落既有的 `[subagent.presets.*]` 白名单（`allowed_presets`）里的 id，`name` SHALL 匹配 `^[a-z][a-z0-9_-]{0,31}$`。创建 SHALL 在 spawn 之前对同一 `roster_root` 的活条目查重，并 SHALL 消费宿主登记函数的返回值：登记失败时 MUST 取消该子会话并等其收尾，结果词 `TEAM_NAME_TAKEN`，MUST NOT 留下「未登记而仍在运行」的子会话。`team_spawn` MUST NOT 接受模型、工具名或沙箱参数。
 
 #### Scenario: 建成一个可见成员
 
