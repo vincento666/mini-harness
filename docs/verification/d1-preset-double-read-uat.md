@@ -2,7 +2,7 @@
 
 **执行与判决：测试工程师（独立于实现方，非实现者）**，2026-12-26，冻结 head `c7877e8`（PR #201 head，与 `refs/pull/201/head` 一致），证据分支 `evidence/d1-preset-double-read-6.7`。
 
-**总判决：ISSUES**——U1 / U2 / U3 **PASS**，**U4 ISSUES**（「重载后缩回 v2」与 ADR-0079 Cost ⑤ 及实现赋值点冲突；「已派生成员日志不变」成立）。按判据口径失败回新委派，不回流实现方自证；6.7 不勾选。
+**总判决：PASS**——U1 / U2 / U3 **PASS**，**U4 改判 PASS**（用户 2026-12-26 裁决选 (a)：期望已按 ADR-0079 修订，原场次骨架「重载后缩回 v2」作废；不改实现、不另开 change）。首轮按原骨架判 ISSUES 的过程与 sha256 证据保留在下「U4 证据」，不抹掉。
 
 ## 环境与证据位置
 
@@ -18,9 +18,9 @@
 | U1 | 只有 `[team.presets.explorer]`（`tools=["read","glob"]`、`persona="新表"`、`model="deepseek-v4-pro"`），无 `[subagent.presets]` | 无迁移告警；成员派生与改动前逐点相同 | `/tmp/d1-uat/u1/host.stderr.log` 只有 `host 监听` / `工作区` 两行，`config.preset_deprecated`=0、`config.preset_conflict`=0；子 `e914ebc772fa45d9820e871469827c2b.jsonl`：`session/start` `preset=explorer`、`preset_persona="新表"`、`tools=["read","glob"]`、`model=deepseek-v4-pro`，`model/request` model=`deepseek-v4-pro`，`turn/end MODEL_COMPLETED`；两份日志 `config.preset` 计数均 0。**改动前对照**：同一 v2-only 配置（mock 下写 `model` 是装配期失败，故对照省略 `model`，只比工具面/persona/事件）+ mock fixture 在 `1140016`（`/tmp/d1-u1-base`）与 `c7877e8`（`/tmp/d1-u1-head`）各跑一次，子日志 `session/start`（含 `components` 的 `subagent/presets config_hash=9e754c6871be`）与事件序列逐字段相同，根日志除随机子 id 外相同（`/tmp/d1-u1-compare.json`：`child equal: True`、`root equal after masking child id: True`） | **PASS** |
 | U2 | 两表并存：v2 `explorer`（`tools=["read","glob"]`、`persona="新表"`、`model="deepseek-v4-pro"`）；v1 `explorer`（`tools=["read"]`、`persona="旧表"`）与 `legacy`（`tools=["read"]`）；`[subagent] allowed_presets=["explorer","legacy"]` | stderr 两行告警；同名取 v2；v1 独有取自 v1 且无 persona | `/tmp/d1-uat/u2/host.stderr.log` 恰好一行 `config.preset_deprecated`（`presets=["explorer","legacy"]`）与一行 `config.preset_conflict`（`preset="explorer"`, `winner="[team.presets]"`, `shadowed="[subagent.presets]"`）；子 `9cdf7e0f…`（explorer）：`preset_persona="新表"`、`tools=["read","glob"]`、`model=deepseek-v4-pro`（v2 胜出）；子 `34f40280…`（legacy）：`tools=["read"]`、无 `preset_persona`、`model=deepseek-flash`（取自 v1 并继承父）；两子均 `turn/end MODEL_COMPLETED`；三份日志 `config.preset` 计数均 0 | **PASS** |
 | U3 | v1 独有 `legacy` 不在 `allowed_presets`：`[team.presets.explorer]`；v1 `other` 与 `legacy`；`allowed_presets=["other"]`；mock fixture 强制调用 `team_spawn(name="legacy1", preset="legacy", task="只回复 OK")` | `team_spawn` → `TOOL_ARGS_INVALID`，不建子会话日志 | `/tmp/d1-uat/u3/sessions/` 只有根日志 `754776cb270b47638c6afdbeb3eaccea.jsonl`（`session_files` 单文件，无子日志）；根日志 `tool/result`：`outcome=TOOL_ARGS_INVALID`、`content="未知的 preset：legacy"`；`turn/end MODEL_COMPLETED`；stderr 一行 `config.preset_deprecated`（`presets=["legacy","other"]`）；日志 `config.preset` 计数 0 | **PASS** |
-| U4 | 两表并存（同 U2）；运行中清空 `[subagent.presets]`（保留 `[team.presets.explorer]` 与 `[subagent] allowed_presets=["explorer","legacy"]`），触发重载后再派生 | 重载后合并表缩回 v2；已派生成员日志不变 | 见下「U4 证据」：重载被拒并保持旧表（`legacy2` 仍可派生）→ **「缩回 v2」不成立**；`legacy1` 日志 sha256 在重载前后与第三轮后三次相同（`fcfa710d…`，6326 B）→ 日志不变成立 | **ISSUES** |
+| U4 | 两表并存（同 U2）；运行中清空 `[subagent.presets]`（保留 `[team.presets.explorer]` 与 `[subagent] allowed_presets=["explorer","legacy"]`），触发重载后再派生 | **期望已按 ADR-0079 修订（原骨架作废）**：重载被拒（`CONFIG_INVALID_VALUE`）并保持上一张好表；已派生成员日志不变 | 见下「U4 证据」：重载 `outcome=rejected`（`detail="重载候选删掉了装配期已授权的 preset：legacy"`），旧表保留、`legacy2` 仍可派生；`legacy1` 日志 sha256 在重载前/后/第三轮后三次相同（`fcfa710d…`，6326 B）。首轮按原骨架「缩回 v2」判 **ISSUES**，用户裁决修订期望后改判 **PASS** | **PASS**（期望已按 ADR-0079 修订，原场次骨架作废） |
 
-## U4 证据（冲突点）
+## U4 证据（首轮按原骨架判 ISSUES → 用户裁决修订期望后改判 PASS）
 
 1. **首轮派生**：`POST /sessions/{id}/messages` 要求 `team_spawn(name="legacy1", preset="legacy", …)` → 子日志 `7674e546ecc54323ae2d2baca567bf96.jsonl`：`session/start preset=legacy`、`tools=["read"]`、`model=deepseek-flash`，`turn/end MODEL_COMPLETED`；此时日志 `sha256 = fcfa710dd8ca520765ccfcdd2387ba0c0f1c85d8d8564ebd0dbc36d7cfa4c0e9`、`size = 6326`。
 2. **运行中清空 v1 表**：`/tmp/d1-uat/u4/config-after.toml`（删去 `[subagent.presets.explorer]` 与 `[subagent.presets.legacy]`）。
@@ -33,8 +33,10 @@
 4. **重载后的可选面**：第三轮 `team_spawn(name="legacy2", preset="legacy", …)` 仍 `tool/result OK` 并建出子日志 `897ba82a4da244c08dfae5e7f6f47c9f.jsonl`（`preset=legacy`、`tools=["read"]`、`model=deepseek-flash`）——旧表被保留，未缩回 v2。
 5. **已派生成员日志不变**：`legacy1` 的 `sha256` 在重载前、重载后、第三轮后均为 `fcfa710dd8ca520765ccfcdd2387ba0c0f1c85d8d8564ebd0dbc36d7cfa4c0e9`（`size=6326`）。
 
-**冲突判定**：issue #215 与场次骨架写「重载后合并表缩回 v2」，而 `docs/adr/0079-preset-double-read-migration-window.md` 的 Cost ⑤ 明确写「热重载沿用合并尺，装配期已授权的 v1 缺口若在候选里消失，仍按既有语义保持上一张好表而不是静默缩表」；实现赋值点 `TeamPresetCatalog._candidate` 的 `missing` 检查（装配期 `allowed = team_table.ids()` 含 `legacy`，候选表缺 `legacy` → `_invalid(...)` → `_reject` 保留旧表）与 ADR 一致、与场次期望相反。**三方不一致按 ISSUES 记录并上报**：需人裁决——(a) 修订 U4 期望为 ADR 语义（窗口关闭需新开会话或先改授权集合），或 (b) 另开 change 实现缩表；本轮不改实现、不自行改判、不勾 6.7。
+**冲突判定（首轮记录，保留）**：issue #215 与场次骨架写「重载后合并表缩回 v2」，而 `docs/adr/0079-preset-double-read-migration-window.md` 的 Cost ⑤ 明确写「热重载沿用合并尺，装配期已授权的 v1 缺口若在候选里消失，仍按既有语义保持上一张好表而不是静默缩表」；实现赋值点 `TeamPresetCatalog._candidate` 的 `missing` 检查（装配期 `allowed = team_table.ids()` 含 `legacy`，候选表缺 `legacy` → `_invalid(...)` → `_reject` 保留旧表）与 ADR 一致、与场次期望相反。首轮按 ISSUES 记录并上报。
+
+**用户裁决（2026-12-26）**：选 (a)——把 U4 期望修订为 ADR-0079 的语义，不改实现、不另开 change。理由：ADR-0079 已定「保持上一张好表、不静默缩表」，运行中清空 v1 表触发 `CONFIG_INVALID_VALUE` 并保留旧表正是该决策的执行结果；issue 里的「重载后缩回 v2」场次骨架写在 ADR 之前，属过期期望；要缩表需新开会话或先改授权集合。据此 **U4 改判 PASS**；ADR-0079 Cost ⑤ 已补写「运行中缩表不受支持，需新开会话或改授权集合」。
 
 ## 判决口径
 
-三态 PASS / ISSUES / BLOCKED，失败回新委派，不回流实现方自证。本轮：U1 PASS、U2 PASS、U3 PASS、U4 ISSUES → **UAT 整体 ISSUES**；6.7 保持未勾选，等待裁决/新委派。
+三态 PASS / ISSUES / BLOCKED，失败回新委派，不回流实现方自证。本轮：U1 PASS、U2 PASS、U3 PASS、U4 PASS（期望按 ADR-0079 修订，原骨架作废）→ **UAT 整体 PASS**；6.7 可勾选（证据分支 `evidence/d1-preset-double-read-6.7@e2a3938`）。
