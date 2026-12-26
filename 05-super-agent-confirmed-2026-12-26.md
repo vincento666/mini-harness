@@ -8,7 +8,7 @@
 
 ## 0. 一句话结论
 
-exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、树内消息、运行时回执、人话优先唤醒）做掉；**Super-Agent 化还差三件**：①任务账本 + 依赖 DAG（重开 ADR-0073 选 A）；②回执合并 + 代码层自动排程器 + 对账；③成员问题分流（P4-1/P4-2 子集）与壳层双入口 / 项目总览投影。**ACP 后置**。
+exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、树内消息、运行时回执、人话优先唤醒）做掉；**Super-Agent 化还差三件**：①任务账本 + 依赖 DAG（重开 ADR-0073 选 A）；②回执合并 + 代码层自动排程器 + 对账；③成员问题通道（成员 `ask_lead` → Lead 分流，Lead 不能决时用自己的 `ask_user` 上人）与壳层双入口 / 项目总览投影。**ACP 后置**。
 
 **修订**：原稿此处写「`protocol` +1」。实况是协议 2 不是 D-1 单独引入的新前置：1a 契约分支（PR #169 @ `0306a6bd`）的路线图已把「durable 任务账本 + 角色标签」定为它的阶段二（对应 exp 的 Phase 3，映射见 §3.6）、退出判据 `protocol == 2`，而 1a 自己的两个 change 保持 `protocol == 1`（measured，见 §3.1）。D-1 的 `task/changed` 是 Phase 3 协议 2 阶段的一项事件类型，不是 D-1 新引入的前置基线；旧壳兼容是既有的 1a 议题（待用户裁决，见 §3.1）。
 
@@ -21,8 +21,8 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | 团队工具面 6 件（send_message / list_agents / wait_agent / interrupt_agent / team_spawn / team_stop） | `tools/team_messaging.py`、`session/host.py:1146-1272`（`HostTeamChannel`） | inbox 深度 64（`tools/team_messaging.py:32`）、进程内（`host.py:1122-1123`） |
 | 运行时回执：`child_finished → notify_lead → deliver_to_session` | `session/host.py:596-658` | 文本 `status=…; stop_reason=…;` + 摘要≤600（`NOTICE_SUMMARY_LIMIT`，`host.py:614`）；**不合并**（BL-08） |
 | 轮末唤醒优先级：人话 > 回执 > goal 续轮 | `session/host.py:1704-1716` | `take_team_message` 每次 `popleft` 一条（`loop/turn_loop.py:2013`） |
-| 取消级联（BL-05）、idle 回收（BL-03，默认 0，`config/assembly.py:551`）、重启语义（BL-04）、写租约（BL-01，`DENIED_BY_FENCE`）、预算熔断（会话级 `TEAM_BUDGET_EXCEEDED`）、plan 收口（BL-06 / ADR-0077） | 见 exp 归档 change 与 ADR | 写租约冲突为拒绝不是排队；预算不是团队共享池 |
-| tiering P1–P4 代码（`[team.presets.*].model`、`TeamPresetCatalog`/`rejected`、派生期按 model 克隆 live provider） | `config/assembly.py:353/473`、`tools/subagent.py:366`（`rebind_model`） | **修订**：P4 线路生效已随 PR #212 合入 exp（2.5 已勾）；`team-model-tiering/tasks.md` 仍是 12 勾 / 14 未勾，逐条性质见 §7 |
+| 取消级联（BL-05）、idle 回收（BL-03，默认 0，`config/assembly.py:635`，`d2ac6d34` 时为 `551`）、重启语义（BL-04）、写租约（BL-01，`DENIED_BY_FENCE`）、预算熔断（会话级 `TEAM_BUDGET_EXCEEDED`）、plan 收口（BL-06 / ADR-0077） | 见 exp 归档 change 与 ADR | 写租约冲突为拒绝不是排队；预算不是团队共享池 |
+| tiering P1–P4 代码（`[team.presets.*].model`、`TeamPresetCatalog`/`rejected`、派生期按 model 克隆 live provider） | `config/assembly.py:431/557`（`d2ac6d34` 时为 `353/473`，#216 合入后行号后移）、`tools/subagent.py:366`（`rebind_model`） | **修订**：P4 线路生效已随 PR #212 合入 exp（2.5 已勾）；`team-model-tiering/tasks.md` 仍是 12 勾 / 14 未勾，逐条性质见 §7 |
 
 **未做 / 缺口**：`agent-verification-gate`、`team-task-ledger`（ADR-0073 仍 `proposed` 的 B 案）、P4-1 审批上抛、P4-2 人→成员、P4-3 冷恢复、worktree、壳 Team 面板（`shell/src` 无 team 组件，measured）、成员 `ask_user` 被裁 + `approval_gate=UNAVAILABLE`（`tools/subagent.py:315/370`，行号核对一致）、ACP。
 
@@ -365,3 +365,5 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 | R14 | §7 | 新增「收口现状与下一步」 | 任务书要求；按处理顺序列出六项缺口 |
 | R15 | §3 表 Step 3 行、§3.3 Step 3 行、§3.7（新增）、§4 台账、§7 第 7 项 | 写入本轮晚间确认的 Step 3 范围：S3-A 审批通道复用、S3-B 问题通道、S3-C1 已结束成员续聊 + 回执（必做）、S3-C2 运行中成员接管（只设计）；§3.3 里 Step 3 的两件拟拆改为这三支 PR；台账加 S3-A / S3-B / S3-C1 / S3-C2 四行并标状态；§7 加第 7 项 | 用户确认 Step 3 范围；其余章节的既有结论未改，S3-B 与 D-4 的关系标为待用户裁决 |
 | R16 | D-4、§3.7 末段、§3.7 S3-C1 约束、台账 D-4 与 S3-B | D-4 原文保留并标「已被取代」，写明拆成两半：审批部分归 S3-A，问题部分归 S3-B（成员 `ask_lead` → Lead `ask_user` 上人），成员不再有 `ask_user` 目标形态；删去「落地形态还是替代，待用户裁决」一句；S3-C1 补一条约束：续聊成员必须单独计数，不计入根会话的 4 个名额（`host.py:76`） | 用户裁决 S3-B 取代 D-4；续聊成员若占用根会话名额会把新会话挤掉 |
+| R17 | §0 | 「成员问题分流（P4-1/P4-2 子集）」改为 S3-B 的表述：成员 `ask_lead` → Lead 分流，Lead 不能决时用自己的 `ask_user` 上人 | 与 D-4 已被 S3-B 取代保持一致 |
+| R18 | §1 两处行号 | `config/assembly.py` 的行号按 `360780c2` 更新（`TeamPresetCatalog` 与 `rejected` 由 353/473 改为 431/557，idle 默认值由 551 改为 635），并保留旧值 | #216 合入后该文件行号后移，原行号是 `d2ac6d34` 时测的 |
