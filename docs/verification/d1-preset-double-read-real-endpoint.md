@@ -49,11 +49,11 @@ MINIHNS_HOST_TOKEN=d1-real-endpoint-token-0123456789abcdef \
 
 | # | 观察项 | 实测（会话日志 / stderr 原文） | 判决 |
 |---|---|---|---|
-| ① | 两个成员都能派生 | 根会话 `3ef71992de1f4df4b23c2c6e088c080c`：两次 `tool/call team_spawn`（`preset=explorer`、`preset=legacy`）均得 `tool/result outcome=OK`，内容分别为 `成员已创建：fc9218ca78454182aa25a94dd4e5baac` 与 `成员已创建：682d52a3b8f64a4ea49bbbe3776472ea`；两份子日志都有 `session/start` 与 `turn/end stop_reason=MODEL_COMPLETED` | PASS |
-| ② | `explorer` 的 `model/request.model` 是 `<A>` | `fc9218ca….jsonl`：`session/start` 的 `preset=explorer`、`tools=["read"]`、`model=deepseek-v4-pro`；`model/request` seq 4 的 `model=deepseek-v4-pro`、`provider=deepseek`、`base_url=https://api.deepseek.com`、`api_key_env=DEEPSEEK_API_KEY`（与父逐字相同） | PASS |
-| ③ | `legacy` 继承 `<B>` | `682d52a3….jsonl`：`session/start` 的 `preset=legacy`、`tools=["read"]`、`model=deepseek-flash`；`model/request` seq 4 的 `model=deepseek-flash`、端点三项与父逐字相同 | PASS |
+| ① | 两个成员都能派生 | 根会话 `e16a57dede9e4a9ea964062c241de372`：两次 `tool/call team_spawn`（`preset=explorer`、`preset=legacy`）均得 `tool/result outcome=OK`，内容分别为 `成员已创建：dd1d56e4239b4d3d823edfca5c9ece27` 与 `成员已创建：09ce31707d0b47d68bc3345ee6eb1f9b`；两份子日志都有 `session/start` 与 `turn/end stop_reason=MODEL_COMPLETED`（`turn/end` 在 seq 7、`session/end` 在 seq 8） | PASS |
+| ② | `explorer` 的 `model/request.model` 是 `<A>` | `dd1d56e4….jsonl`：`session/start` 的 `preset=explorer`、`tools=["read"]`、`model=deepseek-v4-pro`；`model/request` seq 4 的 `model=deepseek-v4-pro`、`provider=deepseek`、`base_url=https://api.deepseek.com`、`api_key_env=DEEPSEEK_API_KEY`（与父逐字相同） | PASS |
+| ③ | `legacy` 继承 `<B>` | `09ce3170….jsonl`：`session/start` 的 `preset=legacy`、`tools=["read"]`、`model=deepseek-flash`；`model/request` seq 4 的 `model=deepseek-flash`、端点三项与父逐字相同 | PASS |
 | ④ | stderr 有 `config.preset_deprecated` 与 `config.preset_conflict` 各一行 | `/tmp/d1-real/host.stderr.log` 两行原文见下，`grep -c` 各恰好 **1** | PASS |
-| ⑤ | 会话日志里 `config.preset` 出现 0 次 | `grep -c config.preset /tmp/d1-real/sessions/*.jsonl`：根 `3ef71992….jsonl` = 0、`682d52a3….jsonl` = 0、`fc9218ca….jsonl` = 0 | PASS |
+| ⑤ | 会话日志里 `config.preset` 出现 0 次 | `grep -c config.preset /tmp/d1-real/sessions/*.jsonl`：根 `e16a57de….jsonl` = 0、`09ce3170….jsonl` = 0、`dd1d56e4….jsonl` = 0 | PASS |
 
 ## 原始证据
 
@@ -67,23 +67,26 @@ MINIHNS_HOST_TOKEN=d1-real-endpoint-token-0123456789abcdef \
 会话日志摘录（`/tmp/d1-real/sessions/`）：
 
 ```
-# 根 3ef71992de1f4df4b23c2c6e088c080c（entry=host, provider=deepseek, model=deepseek-flash）
+# 根 e16a57dede9e4a9ea964062c241de372（entry=host, provider=deepseek, model=deepseek-flash）
 seq5   model/request  model=deepseek-flash provider=deepseek
        tool/call team_spawn {"name": "explorer1", "preset": "explorer", "task": "只回复 OK，不要调用任何工具。"}
        tool/call team_spawn {"name": "legacy1",   "preset": "legacy",   "task": "只回复 OK，不要调用任何工具。"}
-       tool/result OK 成员已创建：fc9218ca78454182aa25a94dd4e5baac
-       tool/result OK 成员已创建：682d52a3b8f64a4ea49bbbe3776472ea
-seq195 turn/end      MODEL_COMPLETED steps=3
+       tool/result OK 成员已创建：dd1d56e4239b4d3d823edfca5c9ece27
+       tool/result OK 成员已创建：09ce31707d0b47d68bc3345ee6eb1f9b
+seq182 turn/end      MODEL_COMPLETED steps=3
+seq183 session/end   MODEL_COMPLETED steps=3
 
-# 子 fc9218ca78454182aa25a94dd4e5baac（entry=subagent, preset=explorer, depth=1, tools=["read"]）
+# 子 dd1d56e4239b4d3d823edfca5c9ece27（entry=subagent, preset=explorer, depth=1, tools=["read"]）
 seq0   session/start model=deepseek-v4-pro provider=deepseek base_url=https://api.deepseek.com api_key_env=DEEPSEEK_API_KEY
 seq4   model/request model=deepseek-v4-pro provider=deepseek
-seq8   turn/end      MODEL_COMPLETED steps=1
+seq7   turn/end      MODEL_COMPLETED steps=1
+seq8   session/end   MODEL_COMPLETED steps=1
 
-# 子 682d52a3b8f64a4ea49bbbe3776472ea（entry=subagent, preset=legacy, depth=1, tools=["read"]）
+# 子 09ce31707d0b47d68bc3345ee6eb1f9b（entry=subagent, preset=legacy, depth=1, tools=["read"]）
 seq0   session/start model=deepseek-flash provider=deepseek base_url=https://api.deepseek.com api_key_env=DEEPSEEK_API_KEY
 seq4   model/request model=deepseek-flash provider=deepseek
-seq8   turn/end      MODEL_COMPLETED steps=1
+seq7   turn/end      MODEL_COMPLETED steps=1
+seq8   session/end   MODEL_COMPLETED steps=1
 ```
 
 ## 复现与产物位置
@@ -95,4 +98,4 @@ seq8   turn/end      MODEL_COMPLETED steps=1
 ## 限制与边界
 
 - 端点响应的 `model` 字段：`deepseek-v4-pro` 回 `deepseek-v4-pro`、`deepseek-flash` 回 `deepseek-flash`；`deepseek-chat` / `deepseek-reasoner` 是别名（都回 `deepseek-flash`），未用它们充当两个模型。
-- 本轮只覆盖真实端点这一半；UAT U1–U4 另见 `docs/verification/d1-preset-double-read-uat.md`：U4 期望已按用户 2026-12-26 裁决（选 (a)）修订为 ADR-0079 语义并改判 **PASS**（首轮 ISSUES 记录保留），UAT 总判决 PASS，6.7 已完成并勾选（证据分支 `evidence/d1-preset-double-read-6.7@e2a3938`）。
+- 本轮只覆盖真实端点这一半；UAT U1–U4 另见 `docs/verification/d1-preset-double-read-uat.md`：U4 期望已按用户 2026-12-26 裁决（选 (a)）修订为 ADR-0079 语义并改判 **PASS**（首轮 ISSUES 记录保留），UAT 总判决 PASS，6.7 已完成并勾选（证据分支 `evidence/d1-preset-double-read-6.7@0acd84e`）。
