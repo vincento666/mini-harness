@@ -4,10 +4,15 @@ import type { EventRecord } from "../../src/core/events";
 import {
   cacheHitRateText,
   collectUsage,
+  formatTokens,
   latestRate,
+  rateRanges,
+  sessionRate,
   stepSpeeds,
   turnCount,
   turnUsage,
+  turnUsageAt,
+  turnUsageRanges,
   usageCsv,
   usageFromResponse,
   usageSum,
@@ -330,6 +335,77 @@ describe("latestRate", () => {
   });
 });
 
+describe("sessionRate / rateRanges", () => {
+  function chunk(seq: number, stepId: string, ts: string, text = "x"): EventRecord {
+    return record("assistant/chunk", seq, { step_id: stepId, type: "text-delta", text }, ts);
+  }
+
+  it("会话总平均按步时长求和：30 tok ÷ (2s + 4s) = 5 tok/s", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(2, "s1", "2026-12-10T00:00:01Z"),
+      chunk(3, "s1", "2026-12-10T00:00:03Z"),
+      response(4, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:03Z"),
+      record("model/request", 5, { step_id: "s2" }, "2026-12-10T00:00:03Z"),
+      chunk(6, "s2", "2026-12-10T00:00:04Z"),
+      chunk(7, "s2", "2026-12-10T00:00:08Z"),
+      response(8, "s2", { input_tokens: 1, output_tokens: 10 }, {}, "2026-12-10T00:00:08Z"),
+    ];
+    expect(sessionRate(records)).toEqual({
+      tokensPerSecond: 5,
+      tokens: 30,
+      seconds: 6,
+      steps: 2,
+      running: false,
+    });
+  });
+
+  it("流式未定稿时标 running，但已定稿步仍给出可读均值", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(2, "s1", "2026-12-10T00:00:01Z"),
+      chunk(3, "s1", "2026-12-10T00:00:03Z"),
+      response(4, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:03Z"),
+      record("model/request", 5, { step_id: "s2" }, "2026-12-10T00:00:04Z"),
+      chunk(6, "s2", "2026-12-10T00:00:05Z"),
+    ];
+    expect(sessionRate(records)).toMatchObject({ tokensPerSecond: 10, running: true, steps: 1 });
+  });
+
+  it("按交互 seq 区间分桶，区间外的步不参与", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      chunk(2, "s1", "2026-12-10T00:00:01Z"),
+      chunk(3, "s1", "2026-12-10T00:00:03Z"),
+      response(4, "s1", { input_tokens: 1, output_tokens: 20 }, {}, "2026-12-10T00:00:03Z"),
+      record("model/request", 10, { step_id: "s2" }, "2026-12-10T00:00:04Z"),
+      chunk(11, "s2", "2026-12-10T00:00:04Z"),
+      chunk(12, "s2", "2026-12-10T00:00:05Z"),
+      response(13, "s2", { input_tokens: 1, output_tokens: 4 }, {}, "2026-12-10T00:00:05Z"),
+      record("model/request", 20, { step_id: "s3" }, "2026-12-10T00:00:06Z"),
+      chunk(21, "s3", "2026-12-10T00:00:06Z"),
+      chunk(22, "s3", "2026-12-10T00:00:07Z"),
+      response(23, "s3", { input_tokens: 1, output_tokens: 6 }, {}, "2026-12-10T00:00:07Z"),
+    ];
+    const rates = rateRanges(records, [
+      { start: 1, end: 4 },
+      { start: 10, end: 13 },
+    ]);
+    expect(rates[0]).toMatchObject({ tokensPerSecond: 10, tokens: 20 });
+    expect(rates[1]).toMatchObject({ tokensPerSecond: 4, tokens: 4 });
+    expect(rateRanges(records, [])).toEqual([]);
+  });
+
+  it("没有可算时长或 output=0 时不给数字，但不报错", () => {
+    const records = [
+      record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
+      response(2, "s1", { input_tokens: 1, output_tokens: 0 }, {}, "2026-12-10T00:00:00Z"),
+    ];
+    expect(sessionRate(records)).toMatchObject({ tokensPerSecond: null, running: false });
+    expect(sessionRate([])).toMatchObject({ tokensPerSecond: null, steps: 0 });
+  });
+});
+
 describe("turnUsage", () => {
   function turnStart(seq: number, turnId: string): EventRecord {
     return record("turn/start", seq, { turn_id: turnId });
@@ -485,6 +561,39 @@ describe("统计行派生（轮计数 / 四桶合计 / 缓存命中率）", () =
 
   it("四桶合计只加四个桶", () => {
     expect(usageSum({ input_uncached: 1, cache_read: 2, cache_write: 3, output: 4 })).toBe(10);
+  });
+
+  it("消耗文案：千位内原样、万位内带逗号、再大用 k/m", () => {
+    expect(formatTokens(0)).toBe("0 tokens");
+    expect(formatTokens(999)).toBe("999 tokens");
+    expect(formatTokens(1234)).toBe("1,234 tokens");
+    expect(formatTokens(9999)).toBe("9,999 tokens");
+    expect(formatTokens(12_300)).toBe("12.3k tokens");
+    expect(formatTokens(20_000)).toBe("20k tokens");
+    expect(formatTokens(1_500_000)).toBe("1.5m tokens");
+  });
+
+  it("轮 usage 挂到 seq 区间：助手消息按所在轮取消耗", () => {
+    const records = [
+      record("turn/start", 0, { turn_id: "t1" }),
+      record("step/start", 1, { step_id: "s1" }),
+      record("model/response", 2, {
+        step_id: "s1",
+        usage: { input_tokens: 10, cache_read_tokens: 5, output_tokens: 7 },
+      }),
+      record("turn/end", 3, { steps: 1, tool_calls: 0 }),
+      record("turn/start", 4, { turn_id: "t2" }),
+      record("step/start", 5, { step_id: "s2" }),
+      record("model/response", 6, { step_id: "s2", usage: { input_tokens: 3, output_tokens: 2 } }),
+    ];
+    const ranges = turnUsageRanges(records);
+    expect(ranges.map((range) => [range.start, range.end])).toEqual([
+      [0, 3],
+      [4, 6],
+    ]);
+    expect(usageSum(turnUsageAt(ranges, 2)!.total)).toBe(22);
+    expect(usageSum(turnUsageAt(ranges, 6)!.total)).toBe(5);
+    expect(turnUsageAt(ranges, -1)).toBeNull();
   });
 
   it("缓存命中率保留 1 位小数，分母为 0 记 0.0%", () => {

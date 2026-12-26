@@ -20,7 +20,7 @@ from mini_harness.loop import (
     SessionSettings,
     run_session,
 )
-from mini_harness.loop.settings import ApprovalMode, ProviderEndpoint, SandboxLevel
+from mini_harness.loop.settings import ApprovalMode, ProviderEndpoint, SandboxLevel, TeamBudget
 from mini_harness.loop.turn_loop import StepEndSink
 from mini_harness.provider import FixtureProvider, Provider
 from mini_harness.provider.contract import ToolCall
@@ -131,6 +131,7 @@ def dispatch_context(
     sandbox: SandboxLevel = "workspace-write",
     approval: ApprovalMode = "auto",
     os_write_deny: bool = False,
+    network_access: bool = True,
     records: Iterable[EventRecord] | None = None,
     session: SessionEnv | None = None,
     plan_active: bool = False,
@@ -148,6 +149,7 @@ def dispatch_context(
         sandbox=sandbox,
         approval=approval,
         os_write_deny=os_write_deny,
+        network_access=network_access,
         goal=GoalPolicy() if goal is None else goal,
     )
     listed = None if records is None else list(records)
@@ -177,6 +179,7 @@ async def dispatch_call(
     sandbox: SandboxLevel = "workspace-write",
     approval: ApprovalMode = "auto",
     os_write_deny: bool = False,
+    network_access: bool = True,
     records: Iterable[EventRecord] | None = None,
     registry: ToolCatalog | None = None,
     approval_gate: ApprovalGate | None = None,
@@ -201,6 +204,7 @@ async def dispatch_call(
             question_gate=question_gate,
             approval=approval,
             os_write_deny=os_write_deny,
+            network_access=network_access,
             goal=goal,
             goal_snapshot=goal_snapshot,
             human_driven=human_driven,
@@ -294,6 +298,7 @@ def build_session_env(
     sandbox: SandboxLevel = "workspace-write",
     approval: ApprovalMode = "auto",
     os_write_deny: bool = False,
+    network_access: bool = True,
     max_steps: int = 8,
     provider_name: str = "mock",
     window: int = 128000,
@@ -305,6 +310,7 @@ def build_session_env(
     stream: SessionStream | None = None,
     on_step_end: StepEndSink | None = None,
     goal: GoalPolicy | None = None,
+    team_budget: TeamBudget | None = None,
     components: SessionComponents = DEFAULT_TEST_COMPONENTS,
 ) -> tuple[EventLog, SessionEnv]:
     """seam ① 的「一个会话的冻结环境」形状：建日志、建设置、冻成 `SessionEnv`。
@@ -320,11 +326,13 @@ def build_session_env(
         sandbox=sandbox,
         approval=approval,
         os_write_deny=os_write_deny,
+        network_access=network_access,
         window=window,
         reserve=reserve,
         endpoint=endpoint,
         fixture=fixture,
         goal=GoalPolicy() if goal is None else goal,
+        team_budget=TeamBudget() if team_budget is None else team_budget,
     )
     env = SessionEnv(
         provider=provider,
@@ -348,6 +356,7 @@ async def run_session_fixture(
     sandbox: SandboxLevel = "workspace-write",
     approval: ApprovalMode = "auto",
     os_write_deny: bool = False,
+    network_access: bool = True,
     max_steps: int = 8,
     prompt: str = "任务",
     provider_name: str = "mock",
@@ -361,6 +370,7 @@ async def run_session_fixture(
     on_step_end: StepEndSink | None = None,
     cancel: asyncio.Event | None = None,
     entry: SessionEntry = ENTRY_RUN,
+    team_budget: TeamBudget | None = None,
     components: SessionComponents = DEFAULT_TEST_COMPONENTS,
 ) -> tuple[EventLog, RunOutcome]:
     """seam ① 唯一的「跑完一整段 session」形状：建环境、调 `run_session`。
@@ -376,6 +386,7 @@ async def run_session_fixture(
         sandbox=sandbox,
         approval=approval,
         os_write_deny=os_write_deny,
+        network_access=network_access,
         max_steps=max_steps,
         provider_name=provider_name,
         window=window,
@@ -386,6 +397,7 @@ async def run_session_fixture(
         approval_gate=approval_gate,
         stream=stream,
         on_step_end=on_step_end,
+        team_budget=team_budget,
         components=components,
     )
     outcome = await run_session(

@@ -33,6 +33,17 @@ class _DenyGate:
         return "DENIED"
 
 
+class _ApproveGate:
+    """批准并记下问过哪些工具：计划模式下的记忆写入只受审批约束。"""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def request(self, *, tool_call_id: str, tool_name: str, detail: str) -> ApprovalDecision:
+        self.asked.append(tool_name)
+        return "APPROVED"
+
+
 def _store(tmp_path: Path) -> FileMemoryStore:
     return FileMemoryStore(project=tmp_path / "MEMORY.md", user=tmp_path / "home" / "MEMORY.md")
 
@@ -130,7 +141,7 @@ async def test_add_appends_without_prior_read(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_add_exact_duplicate_is_rejected(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
-    (tmp_path / "MEMORY.md").write_text("- 项目用 pnpm\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 项目用 pnpm\n", encoding="utf-8", newline="\n")
 
     outcome = await _call(
         tmp_path, env, {"action": "add", "scope": "project", "content": "- 项目用 pnpm\n"}
@@ -215,7 +226,7 @@ async def test_replace_with_empty_new_string_is_allowed(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_remove_deletes_the_unique_substring(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
-    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8", newline="\n")
 
     outcome = await _call(
         tmp_path,
@@ -230,7 +241,7 @@ async def test_remove_deletes_the_unique_substring(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_remove_whole_line_without_newline_leaves_no_blank(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
-    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("- 甲\n- 乙\n", encoding="utf-8", newline="\n")
 
     outcome = await _call(
         tmp_path,
@@ -245,7 +256,7 @@ async def test_remove_whole_line_without_newline_leaves_no_blank(tmp_path: Path)
 @pytest.mark.asyncio
 async def test_remove_only_line_leaves_empty_file(tmp_path: Path) -> None:
     env = _env(tmp_path, _store(tmp_path))
-    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8", newline="\n")
 
     outcome = await _call(
         tmp_path,
@@ -360,7 +371,8 @@ async def test_ask_mode_and_denied_gate_rejects_the_write(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_plan_mode_blocks_memory_writes(tmp_path: Path) -> None:
+async def test_plan_mode_leaves_the_memory_write_to_the_sandbox(tmp_path: Path) -> None:
+    """A 案：计划模式不额外拒记忆写入，`read-only` 档位照旧拒（`SANDBOX_DENIES_WRITE`）。"""
     env = _env(tmp_path, _store(tmp_path))
     (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8")
 
@@ -369,10 +381,33 @@ async def test_plan_mode_blocks_memory_writes(tmp_path: Path) -> None:
         env,
         {"action": "remove", "scope": "project", "old_string": "甲"},
         plan_active=True,
+        sandbox="read-only",
     )
 
-    assert outcome.result.outcome == "DENIED_BY_PLAN"
+    assert outcome.result.outcome == "DENIED_BY_FENCE"
+    assert outcome.fence_code == "SANDBOX_DENIES_WRITE"
     assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "甲\n"
+
+
+@pytest.mark.asyncio
+async def test_plan_mode_asks_before_writing_memory(tmp_path: Path) -> None:
+    """计划模式 + `approval=ask`：先问人，批准后写入成功，结果不是 `DENIED_BY_PLAN`。"""
+    env = _env(tmp_path, _store(tmp_path))
+    (tmp_path / "MEMORY.md").write_text("甲\n", encoding="utf-8", newline="\n")
+    gate = _ApproveGate()
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {"action": "remove", "scope": "project", "old_string": "甲"},
+        plan_active=True,
+        approval="ask",
+        approval_gate=gate,
+    )
+
+    assert gate.asked == ["memory"]
+    assert outcome.result.outcome == "OK", outcome.result.content
+    assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == ""
 
 
 @pytest.mark.asyncio
