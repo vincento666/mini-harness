@@ -272,8 +272,8 @@ Step 3 按下面四件推进，其中成员续聊的 C1 与 C2 合为一条内�
 
 **S3-B 问题通道**
 
-3. 成员工具 `ask_lead(question, options?, task_id)`。结果词三个：`ANSWERED`（拿到回答）/ `TIMED_OUT`（超时，fail-closed）/ `INVALIDATED`（因重派等原因作废）。这三个词不在现有 `ToolOutcome` 词表里（`360780c2` 实测），属于新增结果词。
-4. Lead 工具 `answer_question(question_id, answer)`，只对成员会话生效。
+3. 成员工具 `ask_lead(question, options?, task_id)`。结果词三个：`ANSWERED`（拿到回答）/ `TIMED_OUT`（超时，fail-closed）/ `INVALIDATED`（因重派等原因作废）。这三个词不在现有 `ToolOutcome` 词表里（`360780c2` 实测），属于新增结果词。「关闭」档下 `ask_lead` 的结果词裁决为 `UNAVAILABLE`，意图是复用现有词、不新增；**但实测 `UNAVAILABLE` 不在现有词表里**，现有的同义词是 `QUESTION_UNAVAILABLE`，二者取哪一个待用户确认（见下「待确认」）。**与 1a 的先后**：S3-B 先落；1a 的「`ToolOutcome` 词数不变」判据在 propose 时改为「以 S3-B 落地后的词表为基线」。
+4. Lead 工具 `answer_question(question_id, answer)`，只对成员会话生效。对无效的 `question_id`（不存在、已回答、已作废）返回 `QUESTION_NOT_FOUND`；这个词同样不在现有词表里（`360780c2` 实测），属于新增。
 5. 账本记四个字段：`question / answer / answered_by / answered_at`；超时 fail-closed；任务重派时作废旧 question。
 6. Lead 分流三档：默认「能决则决」/「一律上人」/「关闭」。
 
@@ -284,7 +284,7 @@ Step 3 按下面四件推进，其中成员续聊的 C1 与 C2 合为一条内�
 - **要求**：resume 之后会话仍属原团队——保留 `parent` / Lead 绑定、`task` 关联和 roster 条目，不能退化成独立的根会话。否则任务进度不更新、回执到不了 Lead，状态与行为不自洽。进度更新与每轮回执都走团队通道。
 - **已有、可复用的基础**：成员日志落在 `sessions/<id>.jsonl`（`tools/subagent.py:357`）；发消息走 `POST /sessions/{id}/messages`（`cli/host.py:410`）。注意：现有的「已收尾成员按根会话 resume」路径（`tests/test_team_restart_semantics.py:232` 钉住）**不符合新口径，不复用**。
 - **实现方向**：在 `_reassemble_session` 增加成员分支（保留 `entry=subagent`、`parent_id`、`task_id`），或新增一条成员 resume 路径。`POST /sessions/{id}/messages` 需要支持成员会话，并且只在该成员处于 idle 或 finished 时接受消息。
-- **边界**：**Lead 不在世时会话只读**——可以看历史，不能续聊，避免产生无主成员。此时写请求返回 `SESSION_READ_ONLY`，reason 为 `lead_unavailable`。
+- **边界**：**Lead 不在世时会话只读**——可以看历史，不能续聊，避免产生无主成员。此时写请求返回 HTTP 409，`SESSION_READ_ONLY`，reason 为 `lead_unavailable`。
 - **连带**：续聊会话不再占用根会话的 4 个名额（`host.py:76`）；但需要给同时在世的成员数设一个显式上限（对齐 8），作为配置项。
 - **壳**：仍要放开 `shell/src/stores/app.ts:1143-1145` 对深度大于 0 的会话的 resume 拦截，但调用的是成员 resume 语义，不是根会话 resume。
 - **回执**：每轮结束向原 Lead 发一条短回执（轮末 + 末条回复摘要），Lead 侧合并进批次消息。
@@ -376,3 +376,4 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 | R19 | §3.3 S3-C1 行、§3.7 S3-C1、台账 S3-C1、§7 第 7 项 | S3-C1 口径改为「续聊会话保留团队归属、绑定原 Lead」：不复用装配成根会话的 resume 路径，改为成员分支或新增成员 resume 路径；消息端点支持成员且只在 idle / finished 时接受；Lead 不在世时会话只读；不占根会话 4 个名额，另设成员数上限（对齐 8）；删除「保留成员身份是后续可选项」 | 用户修订口径：退化成独立根会话会造成任务进度不更新、回执到不了 Lead |
 | R20 | §3 表 Step 3 行、§3.7 引言与 S3-C2、台账 S3-C2、§7 第 7 项 | S3-C2 形状定为「统一收件箱 + 轮边界注入，不抢占」：消息端点对所有会话开放，成员经 `children` 查找；忙时入队、轮末注入；空闲立即起轮；绝不 mid-turn 打断。与 S3-C1 合为一条内核两支 PR（`change/member-session-inbox`；已结束成员 resume + 消息端点）；去掉「只设计」标记 | 用户拍定 S3-C2 形状；mid-turn 注入要引入取消语义，与 #214 同类风险 |
 | R21 | §3.7 的 S3-B、S3-C1、S3-C2，台账 S3-C2 | 写入五项裁决：`source.kind` 复用 `user`（代码现值实测为 `user`）；成员轮末单一队列、先进先出、人话不插队；Lead 不在世的拒绝码为 `SESSION_READ_ONLY`、reason `lead_unavailable`；PR2 的 ADR 编号 0081；`ask_lead` 结果词为 `ANSWERED / TIMED_OUT / INVALIDATED` | 用户裁决；其中三个结果词不在现有 `ToolOutcome` 词表里，已在文中标明是新增 |
+| R22 | §3.7 的 S3-B、S3-C1 | 写入四项裁决：关闭档结果词、无效 `question_id` 的结果词 `QUESTION_NOT_FOUND`、只读拒绝的 HTTP 状态 409、S3-B 先于 1a 落地及 1a 判据的改法。另标出一处与实测不符：`UNAVAILABLE` 不在现有词表里，现有的同义词是 `QUESTION_UNAVAILABLE`，待用户确认 | 用户裁决；`UNAVAILABLE` 一项的前提与 `360780c2` 实测不符，按实测如实标注，没有替用户选定 |
