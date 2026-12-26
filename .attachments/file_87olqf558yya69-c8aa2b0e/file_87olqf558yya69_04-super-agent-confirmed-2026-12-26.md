@@ -1,0 +1,144 @@
+# exp 之上补 Super-Agent：确认项与落盘清单
+
+**日期**：2026-12-26 · **基线**：`origin/exp/agent-team-0.1.5` @ `d2ac6d34`（本地 `main` @ `dd454487`，未切分支、未改仓库追踪文件）
+**状态**：已与用户逐条确认（本轮），作为进入 OpenSpec propose / ADR 的输入；只做决策记录与补项清单，不改代码。
+**定位**：补充 `origin/exp/agent-team-0.1.5:docs/agent-team/01–04` 之下的「Super-Agent 化」缺口与决策；不重写 01–04。旧 `docs/roadmap-agent-team/01–03`（12-17 草案）仍作背景，冲突以本文与 exp 实况为准。
+
+## 0. 一句话结论
+
+exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、树内消息、运行时回执、人话优先唤醒）做掉；**Super-Agent 化还差三件**：①任务账本 + 依赖 DAG（重开 ADR-0073 选 A，`protocol` +1）；②回执合并 + 代码层自动排程器 + 对账；③成员问题分流（P4-1/P4-2 子集）与壳层双入口 / 项目总览投影。**ACP 后置**。
+
+## 1. exp 已交付基线（核对 `d2ac6d34`）
+
+| 能力 | 落点 | 备注 |
+| --- | --- | --- |
+| 异步派单 `team_spawn` + 后台 `member_tasks` | `session/delegation.py`、`tools/subagent.py:400/436` | 普通 `subagent` 按 ADR-0071 保留同步 one-shot |
+| spawn 即登记 `HostState.children`、roster、8 上限、不占 `MAX_SESSIONS=4` | `session/host.py:501`、`host.py:76/1120` | 运行中成员 `GET /sessions/{id}` 可见 |
+| 团队工具面 6 件（send_message / list_agents / wait_agent / interrupt_agent / team_spawn / team_stop） | `tools/team_messaging.py`、`session/host.py:1146-1272` | inbox 深度 64、进程内（`host.py:1122-1123`） |
+| 运行时回执：`child_finished → notify_lead → deliver_to_session` | `session/host.py:596-658` | 文本 `status=…; stop_reason=…;` + 摘要≤600；**不合并**（BL-08） |
+| 轮末唤醒优先级：人话 > 回执 > goal 续轮 | `session/host.py:1704-1716` | `take_team_message` 每次 `popleft` 一条（`loop/turn_loop.py:2013-2106`） |
+| 取消级联（BL-05）、idle 回收（BL-03，默认 0）、重启语义（BL-04）、写租约（BL-01，`DENIED_BY_FENCE`）、预算熔断（会话级 `TEAM_BUDGET_EXCEEDED`）、plan 收口（BL-06 / ADR-0077） | 见 exp 归档 change 与 ADR | 写租约冲突为拒绝不是排队；预算不是团队共享池 |
+| tiering P1–P4 代码（`[team.presets.*].model`、`TeamPresetCatalog`/`rejected`、派生期按 model 克隆 live provider） | `config/assembly.py:353/473`、`tools/subagent.py` | `team-model-tiering/tasks.md` 仍有多项未勾（1.2/1.3/1.6/2.3/2.4/3.1–3.3/4.1–4.5/5.1）：验收未闭 |
+
+**未做 / 缺口**：`agent-verification-gate`、`team-task-ledger`（ADR-0073 仍 `proposed` 的 B 案）、P4-1 审批上抛、P4-2 人→成员、P4-3 冷恢复、worktree、壳 Team 面板（`shell/src` 无 team 组件）、运行中成员无 `/events` 活流（`cli/host.py:648-651`）、成员 `ask_user` 被裁 + `approval_gate=UNAVAILABLE`（`tools/subagent.py:315/370`）、ACP。
+**流程态**：`openspec/changes/` 下仍有十多个未归档目录（多为 team 相关）；exp 未合入 `main`。
+
+## 2. 已确认的 8 项决策
+
+### D-1 任务账本走 A 案（durable 任务事件，`protocol` +1）
+
+- **结论**：重开 ADR-0073，从 B 案转 A 案；不选 C。DAG 自动排程器 + 重启恢复任务记录必须有独立于会话生命周期的任务实体，B 案做不到。
+- **形状**：只加 **1 个** durable 事件类型 `task/changed`（`action: created|updated|removed` + 完整 task 快照 + `revision` CAS），挂在所属 Lead 根会话日志（`originSessionId`）。字段：`id / title / originSessionId / assignee / status(pending|ready|running|blocked|done|failed|interrupted) / dependsOn[] / writeScopes[] / attempts / lastError / revision`。
+- **归属**：每任务唯一 `originSessionId`；**v1 禁止跨 Lead 依赖**；项目看板只读聚合；host 级写租约跨 Lead 互斥。
+- **代价**：
+  1. `protocol` 1→2：旧壳读到 `task/changed` 必须 fail-loud；新壳兼容旧日志（无事件=空板）；兼容矩阵测试。
+  2. 单写者重裁：调度器任务服务写 Lead 根日志必须走宿主唯一串行写入通道（ADR 写清），并测与轮循环追加的先后。
+  3. 事件消费面全套：词表快照、`fold`、`projection`、`replay` 相等、壳渲染器、`recall`/压缩收录——逐项判据 + 变异种子。
+  4. 崩溃对账与幂等：先落 `running` + `attempts+1` 再 spawn；重启对账规则见 D-8。
+  5. 跨 Lead 聚合读成本（本项目看板要扫项目内全部根会话日志）；缓存/增量投影按需。
+  6. 至少拆两个 change（任务账本+协议 → 调度器），流程成本（ADR/真实端点/UAT/变异/Learning Gate）与壳改动。
+
+### D-2 回执合并（推翻 BL-08「不合并」）
+
+- **两层**：①**忙时零定时器**——轮末一次 drain inbox，把全部回执并成一条；②**空闲时**——短静默窗口 300ms–1.5s（可配），首个回执触发窗口，窗口内到齐的并入同一条。
+- **批次形态**：`user/message(source.kind="agent", batch=[{from_session_id, from_name, status, stop_reason, summary, task_id}])`；`status`/任务号永不截断，摘要限长。
+- **保留**：不抑制失败回执；人话优先（人话立即开轮，批次留队到下一轮末，不延迟人）。
+- **代价**：ADR-0072 增量修订 `source` 形状；窗口定时器与边界竞态（窗口内来新回执/来人话）；窗口内崩溃丢批（与现状丢消息同质，但一批更多）；审计靠成员日志 + 账本。
+
+### D-3 双心智双入口（按推荐落，可并存）
+
+- **结论**：两个入口、一个实体——普通根会话 + Team 开关，不新增实体类型。
+- **TRAE 入口**：点项目标题 → 打开/直达项目默认 Lead「团队助理」根会话；不存在则自动新建（项目 presets 共享）。「项目默认团队助理」指针放项目/工作区元数据（**非核心事件日志**），附指针失效回退规则（找项目内 team-enabled 最近根会话，否则新建）；提供「设为项目团队助理」。
+- **DSH 入口**：任意普通会话开启 Team → 该会话自己成为 Lead（独立 roster/inbox/本队任务）。
+- **项目任务总览**：项目级**只读聚合投影**，扫描项目内全部根会话日志的 `task/changed`，每条带所属 Lead 标签（`originSessionId` + 会话标题）；「本队」视图只收自己。
+- **约束**：roster/inbox 按 `roster_root` 隔离（等价 DSH `rootOf`）；host 级写租约跨 Lead 互斥；v1 禁跨 Lead 依赖；两入口共用同一套右栏团队 tab / 任务总览 / 成员会话视图；`MAX_SESSIONS=4` 仍限多 Lead 并存。
+- **默认**：产品默认走 TRAE 单入口，DSH 开关作为进阶入口保留。
+- **代价**：默认 Lead 指针的持久位置与回退；两入口共用渲染；根名额 4 的限制；项目看板跨日志聚合成本；用户对「点项目标题多出一个会话」的认知——用命名「团队助理」+「设为项目团队助理」缓解。
+
+### D-4 成员问题分流 B1（尽量少审批）
+
+- **机制**：成员工具面放开 `ask_user`（现被 `subagent.py:315` 剔除），但成员卡片一律**跨会话投影**到 Lead 根会话 UI；成员 → Lead 技术分歧走 `send_message`，Lead 自动协调，任务级往返上限 3（可配），超限升级真人卡 + 任务 `blocked`。
+- **卡来源**：代码门（超预算/轮次、`exit_plan_mode`、`NEEDS_APPROVAL`）＋成员 `ask_user`（改范围/外部承诺、硬卡点、权限放宽请求）；多卡折叠「还有 N 项待拍板」。
+- **裁决**：真人 → 调**成员会话**的 `resolve_question` / `resolve_approval`，不经 Lead 模型；超时 fail-closed；Lead 永不代批。
+- **auto 下常规审批≈0**：越界直接 `DENIED_BY_FENCE` 回模型改道，只读写的写直接 `DENIED`，只剩上述四类。
+- **代价**：跨会话投影 + 成员取消/超时竞态；Lead 在环的 token/延迟/误判；上限可配；测试须杀死「Lead 代答」路径；变异面大。
+- **配套**：一并处理 ADR-0077 的 G-1（plan 期 `send_message` 仍可投递）与 G-4（成员无 plan）。
+
+### D-5 重启语义（TRAE 式：容器关了重派）
+
+- 重启后 roster/inbox 清空，成员不可续；**任务账本从日志 `fold` 恢复**；`running/claimed` 无活成员 → `interrupted`（`attempts+1`、`lastError=INTERRUPTED`）→ 回 `ready` 由调度器重派新 attempt（新 `session_id`、新上下文，brief 带任务正文 + 上次 attempt 摘要/session_id），或 `blocked` 等真人。
+- **不自动续跑旧上下文**；不重开 ADR-0071 的 roster 持久化 / P4-3 冷恢复；ADR-0072 inbox 仍进程内。
+- 配套：任务切小、成员在关键节点更新任务/回执当 checkpoint。
+
+### D-6 写作用域升级为调度器级排队互斥
+
+- **准入级预约 + 运行时 `WriteLeaseTable` 兜底**（误声明/越界仍 `DENIED_BY_FENCE` 回模型，不再承担排队）。
+- **严格裁决**：`ready` = 依赖全 `done`；拓扑序 +（优先级、创建时间）；scope 冲突留 `ready/waiting_scope`、不阻塞无冲突任务；持有者收尾释放后重算；**无 hold-and-wait**（running 持锁不等待、等待者不持锁）；DAG 建图防环；FIFO 防饿死。
+- **待 design 定稿**：任务必须声明 `writeScopes`；空值语义（推荐只读）；运行中扩 scope 与在跑冲突 → 新写面阻塞；scope 路径规范化与粒度进 ADR。
+
+### D-7 idle 回收：两步走 + 记账
+
+- 先落调度器 → 默认 `[team] idle_timeout_seconds` 从 0 改为较大正值（建议 1800s，可配）→ 观察真实运行 → 再评估调度器统一回收。
+- **记账**：不改 `stop_reason` 词表、不新增事件；任务 attempt 记录 `idle_reclaimed`/空闲时长；宿主日志结构化一行；观察表统计回收次数 / 重派次数 / 失败率 / 成本。
+- 后续调度器统一回收：该 preset 有 `ready` 任务就保热，队列空再回收。
+
+### D-8 持久化边界与「对账依赖设计」（重点）
+
+| 层 | 载体 | 跨重启 | 溯源/恢复 |
+| --- | --- | --- | --- |
+| ① 任务账本（任务、DAG、attempts） | Lead 根日志 `task/changed`（D-1） | 保留 | `fold` 出任务板；attempt 记 `member_session_id` |
+| ② 成员会话日志（过程、工具、回执） | 成员自己的 `EventLog`，spawn 起逐条落盘 | 保留 | 按 `session_id` 读历史（TRAE 式成员任务会话实例可溯源） |
+| ③ 成员 live 实例（roster/名字寻址/上下文/取消句柄） | `HostState.children` 进程内 | 不保留 | 按任务重派新 attempt；可从 ①+索引派生只读「历史成员」投影 |
+| ④ 在途消息 inbox | `HostState.inboxes` 进程内（`host.py:1122-1123`） | 不保留 | 已落账的 `user/message` 在接收方日志；未落账即丢，靠账本重排而非重放消息 |
+
+**硬约束（inbox 不持久化下的对账依赖设计）：**
+
+1. **任务终态落账不依赖 Lead 读消息**：代码层在成员终态时直接从成员会话日志按 `_member_receipt` 同表推导并写 `task/changed`；回执消息降级为「通知/提示」，丢了可由账本 + 成员日志补算。
+2. **派单顺序**：先落 `running` + attempt（含 `member_session_id` / name / preset）再 spawn；崩溃窗口可对账。
+3. **启动对账**：`fold` 任务账本 → 对每个 `running` attempt 查成员日志尾部：已闭合（`session/end` / 末轮 `turn/end`）按同表落终态；未闭合判 `interrupted` → `ready`（或 `blocked`）；**不重放旧 inbox 消息**。
+4. **attempt 字段**：`attempt_no / member_name / member_session_id / status / stop_reason / summary / started_at / ended_at / idle_reclaimed`。
+5. **单写者**：任务事件写 Lead 根日志走宿主唯一串行写入通道（ADR 写清），与轮循环追加顺序有测试。
+6. **审计边界**：发送方 `tool/call` + `tool/result` 已落盘（含 `to_session_id / queued / depth`）；丢的是「未在接收方轮首落账」的在途消息；人话 `handle.queue`（深度 1）同为进程内，属既有语义。
+7. **禁项**：不建旁路队列文件、不新增 `message/queued` 事件；将来若重开 ADR-0071 冷恢复，才另议 `protocol+1` + ack/幂等/重投/过期。
+
+## 3. 要补的内容与落地次序（确认版）
+
+| 步 | 内容 | 依赖/产出 |
+| --- | --- | --- |
+| **Step 0 收口 exp** | 未归档 change 走 sync/archive；补勾 `team-model-tiering/tasks.md` 剩余判据（含 4.x 收尾四项）；合入 `main` | 否则后续全压在未验收分叉上 |
+| **Step 1 任务账本 + ADR** | 新 ADR 重开 0073 选 A；`task/changed` 事件、`protocol+1`、单写者仲裁、词表/fold/replay、attempt 记录与启动对账 | 拟定 change：`team-task-ledger` |
+| **Step 2 调度器 + 回执合并 + 对账** | ready 重算、DAG 拓扑派单、写作用域排队互斥（D-6）、回执两层合并（D-2）、成员终态由代码层落账（D-8）、idle 默认调整观察（D-7） | 拟定 change：`team-task-scheduler`（可拆 receipt-batch / scheduler） |
+| **Step 3 成员问题分流 + 审批上抛** | 成员 `ask_user` 放开 + 跨会话卡投影 + 5 类分流 + 往返上限 3（D-4）；修 ADR-0077 G-1/G-4 | 拟定 change：`team-approval-surface`（P4-1/P4-2 子集） |
+| **Step 4 壳层收口** | 运行中成员只读活流端点（现 `/events` 只认活根）；Team 面板 / 任务总览 / 项目聚合看板 / 任务 tab；双入口与默认团队助理指针（D-3）；接入 v10.1 原型口径（`docs/prototype-agent-team-schedule-2026-12-24.html`） | 拟定 change：`shell-agent-team-super` |
+| **Step 5 ACP（后置）** | 按 `/Users/vincento/Downloads/acp-external-member-mvp-roadmap (1).md`：M0 定锚 ADR（A1–A13）→ M1 AcpDriver → M2 进 Team | 本轮不动 |
+
+（change 名均为拟定名，以 OpenSpec 提案为准。）
+
+## 4. 关键决策台账
+
+| # | 决策 | 结论 | 主要代价 |
+| --- | --- | --- | --- |
+| D-1 | 任务账本载体 | **A 案**：`task/changed` durable 事件，`protocol+1`，挂 Lead 根日志 | 协议/单写者/消费面/对账/聚合读/体量 |
+| D-2 | 回执是否合并 | **合并**，推翻 BL-08；忙时零定时器 drain、空闲短静默窗口 | ADR-0072 增量、定时器边界、批丢失同质 |
+| D-3 | 入口心智 | **双入口并存、一个实体**；TRAE 项目标题→默认团队助理 + DSH 会话开关；项目看板聚合全部 Lead | 指针持久、共用渲染、根名额 4、聚合成本 |
+| D-4 | 成员问人边界 | **B1**：成员 ask_user 能力放开但卡跨会话投影；技术分歧 Lead 协调（≤3）；超限/5 类才真人卡；Lead 永不代批 | 投影竞态、Lead 在环、测试面 |
+| D-5 | 重启语义 | **TRAE 式重派**；任务账本恢复，成员不续跑；roster/inbox 仍 deferred | 重派成本、上下文丢失（靠摘要/checkpoint） |
+| D-6 | 写作用域 | **调度器级排队互斥** + 运行时租约兜底；DAG 严格拓扑裁决、无 hold-and-wait | 任务须声明 scope、粒度/规范化进 ADR |
+| D-7 | idle 回收 | 两步走：调度器 → 默认 1800s 观察 → 再评估统一回收；需记账 | 观察期成本、回收/重派统计 |
+| D-8 | 持久化边界 | 账本+成员日志持久；roster/inbox 进程内；**对账由代码层终态落账 + 启动对账兜底** | 在途消息会丢；靠账本补算 |
+
+## 5. 实现期可调参数（已给推荐默认，不再另拍）
+
+- 空闲攒批窗口：300ms–1.5s（可配）
+- Lead↔成员自动协调往返上限：3
+- idle 默认值：1800s（观察期后评估调度器统一回收）
+- 任务上限：256（对齐 DSH）
+- 任务事件形状：单 `task/changed`（action + 快照 + revision）
+- `writeScopes` 空值语义：只读任务（design 定稿确认）
+- 项目默认团队助理指针：项目/工作区元数据 + 回退规则
+
+## 6. 参考锚点
+
+- exp 代码：`session/host.py:596-658`（回执/notify）、`host.py:1704-1716`（轮末优先级）、`host.py:1146-1272`（Team 通道）、`host.py:1568-1582`（人话队列深度 1）、`loop/turn_loop.py:2013-2106`（轮边界取件/成员等待）、`tools/subagent.py:315/370`（成员裁 ask_user + UNAVAILABLE）、`cli/host.py:648-651`（运行中成员无 `/events`）。
+- ADR：0071（共享底座/roster deferred）、0072（消息载体/轮边界/进程内 inbox）、0073（任务账本 B 案，待被新 ADR 取代）、0076（写租约，proposed）、0077（plan 收口 + G-1/G-4）。
+- 文档：`origin/exp/agent-team-0.1.5:docs/agent-team/01–04`；`/Users/vincento/Downloads/acp-external-member-mvp-roadmap (1).md`；原型 v10.1 口径 `docs/prototype-agent-team-schedule-2026-12-24.html`。
