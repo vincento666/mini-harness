@@ -67,6 +67,7 @@ from mini_harness.session.host import (
     cancel_session,
     close_session,
     create_session,
+    deliver_human_message,
     expand_skill_command,
     request_title,
     resolve_approval,
@@ -82,6 +83,7 @@ from mini_harness.session.host import (
 )
 from mini_harness.skills import Skill
 from mini_harness.tools.command_runner import SandboxUnavailable
+from mini_harness.tools.team_messaging import TEAM_QUEUE_FULL
 from mini_harness.tools.write_deny import WriteDenyProvider, write_deny_provider_for
 
 HOST_TOKEN_ENV = "MINIHNS_HOST_TOKEN"
@@ -812,7 +814,10 @@ class HostServer:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
         if handle is None:
-            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+            child = self._state.children.get(session_id)
+            if child is None:
+                return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+            return await self._post_member_message(request, session_id, child)
         try:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
@@ -832,6 +837,32 @@ class HostServer:
                 "cursor": handle.last_seq,
                 "queued": accepted.queued,
             },
+            status=202,
+        )
+
+    async def _post_member_message(
+        self, request: web.Request, session_id: str, child: ChildEntry
+    ) -> web.Response:
+        """运行中的成员：正文进它的收件箱，等它本轮收尾后在轮边界按序注入。
+
+        不 mid-turn 打断：正在进行的模型请求与工具调用不可取消、不可插队，宿主只入队；
+        成员忙时 `queued=true`，停在轮边界等消息时 `queued=false`（下一个轮询间隔内自取）。
+        """
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        content = body.get("content") if isinstance(body, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        delivered = deliver_human_message(self._state, session_id, content)
+        if delivered.outcome == TEAM_QUEUE_FULL:
+            return _error(429, "SESSION_BUSY", delivered.content)
+        if delivered.outcome != "OK":
+            return _error(404, "SESSION_NOT_FOUND", delivered.content)
+        queued = bool((delivered.meta or {}).get("queued"))
+        return web.json_response(
+            {"turn_id": None, "cursor": child.log.last_seq, "queued": queued},
             status=202,
         )
 

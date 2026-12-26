@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, Protocol, get_args, runtime_checkable
 
 from mini_harness.components import (
     DEFAULT_MAX_PARALLEL_TOOLS,
@@ -2024,6 +2024,27 @@ def take_team_message(env: SessionEnv) -> AgentMessage | None:
 MEMBER_POLL_SECONDS = 0.02
 
 
+@runtime_checkable
+class TurnReceiptChannel(Protocol):
+    """成员轮末回执的投递口：只有宿主通道实现它，其它实现按「没有回执面」跳过。
+
+    内核只认这一个方法名，不认宿主类型——`take` 仍是从 Inbox 取件的唯一口，回执走的是
+    同一条投递通道（`user/message(source=agent)`），因此不新增事件类型、不新增通道。
+    """
+
+    def receipt_turn(
+        self, *, sender: SessionEnv, turn: int, stop_reason: str, steps: int
+    ) -> None: ...
+
+
+def emit_member_turn_receipt(env: SessionEnv, *, turn: int, stop_reason: str, steps: int) -> None:
+    """成员每轮收尾后向 Lead 投一条短回执；不是成员或通道没有这个面时什么都不做。"""
+    channel = env.components.team
+    if channel is None or not isinstance(channel, TurnReceiptChannel):
+        return
+    channel.receipt_turn(sender=env, turn=turn, stop_reason=stop_reason, steps=steps)
+
+
 async def wait_team_message(
     env: SessionEnv, cancel: asyncio.Event, timeout: float = 0.0
 ) -> AgentMessage | None:
@@ -2081,6 +2102,9 @@ async def run_session_env(
         settlement = settle_turn(env=env, turn=turn, steps=steps, goal_round=goal_round is not None)
         if settlement.failure is not None:
             return _run_outcome(log, settlement.failure)
+        if member:
+            # 轮末回执（本轮已经落账 `turn/end`）：投给 Lead 的同一条收件箱，不写子日志。
+            emit_member_turn_receipt(env, turn=turns, stop_reason=turn.stop_reason, steps=steps)
         decision = settlement.decision
         if decision.kind != "continue":
             if member and turn.stop_reason == STOP_TEAM_BUDGET_EXCEEDED:
