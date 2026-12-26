@@ -178,7 +178,7 @@ npx vitest run --reporter=basic
 | B5 | ② 工具管线 | `uv run pytest -q tests/test_host_approval.py` 及新增交叉用例 | Lead 调用 `answer_question` 时，成员若有未决审批，该审批仍未决；只有 HTTP 审批端点能了结它。用例须在「Lead 代答了审批」的变异下变红 |
 | B6 | ⑥ CLI 黑盒 | 新增用例，超时配置为最小正值、Lead 不回答 | 超时后成员的 `tool/result.outcome == "TIMED_OUT"`；账本四字段里 `answer` 为空、`answered_by` 为空、`answered_at` 为空；成员轮以 fail-closed 继续 |
 | B7 | ② 工具管线 | 新增用例：成员超时后任务重派 | 旧 `question_id` 的状态为作废；之后对它调用 `answer_question` 返回非 `OK`；新 attempt 有自己的新 `question_id`；旧调用在成员日志里的 `tool/result.outcome == "INVALIDATED"` |
-| B8 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_team_presets.py tests/test_cli_config.py` | 分流三档各一条：默认档下 Lead 能决则不调 `ask_user`；「一律上人」档下每个 question 都使 Lead 的 `ask_user` 被调用 1 次；「关闭」档下成员调用 `ask_lead` 不挂起，结果词见下文「关闭档结果词」一处 |
+| B8 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_team_presets.py tests/test_cli_config.py` | 分流三档各一条：默认档下 Lead 能决则不调 `ask_user`；「一律上人」档下每个 question 都使 Lead 的 `ask_user` 被调用 1 次；「关闭」档下成员调用 `ask_lead` 不挂起，`tool/result.outcome == "QUESTION_UNAVAILABLE"` |
 | B9 | ④ 日志与词表 | `uv run pytest -q tests/test_event_vocabulary.py` | 零修改、全绿（不新增事件类型） |
 | B10 | ① 回合循环 | `uv run pytest -q tests/test_team_messaging.py tests/test_team_idle_reclaim.py tests/test_team_cancel_propagation.py` | 现有用例零修改、全绿 |
 
@@ -187,7 +187,7 @@ npx vitest run --reporter=basic
 - `ask_lead` 的结果词三个：`ANSWERED`（拿到回答）/ `TIMED_OUT`（超时，fail-closed）/ `INVALIDATED`（因重派等原因作废）。这三个词不在现有 `ToolOutcome` 词表里（`360780c2` 实测，`src/mini_harness/tools/registry.py` 的 `ToolOutcome`），属于新增结果词；是否进事件词表快照以 `tests/test_event_vocabulary.py` 的实测为准，若快照要变，须在 propose 里写明。
 - **与 1a 的先后（已裁决）**：1a 契约（PR #169 @ `0306a6bd`）的两个 change 把「`ToolOutcome` 词数不变」当作冻结面。**S3-B 先落**；1a 的那条判据在它的 propose 时改为「以 S3-B 落地后的词表为基线」。本卡不需要为 1a 留位。
 - `answer_question` 对无效 `question_id` 的结果词：`QUESTION_NOT_FOUND`（用户裁决）。它同样不在现有词表里，属于新增。
-- **关闭档结果词（用户裁决为 `UNAVAILABLE`，与实测不符，待确认）**：裁决的意图是复用现有词、不新增。但 `360780c2` 实测：现有 `ToolOutcome` 词表里没有 `UNAVAILABLE`，有的是 `QUESTION_UNAVAILABLE`（`ask_user` 问不到人时用的词，语义相同）。两种改法：改用 `QUESTION_UNAVAILABLE`，才真正是复用现有词；或按裁决新增 `UNAVAILABLE`。B8 在确认前不钉具体值。
+- **关闭档结果词（已定）：`QUESTION_UNAVAILABLE`**。复用现有词、不新增，语义与 `ask_user` 问不到人相同。`360780c2` 实测该词已在 `ToolOutcome` 词表里；此前裁决的 `UNAVAILABLE` 不在词表里，已由用户改定。
 
 **变异种子（至少五个）**：
 
@@ -417,7 +417,7 @@ npx vitest run --reporter=basic
 | 卡 | 是否可独立开工 | 硬前置 | PR 数（估） | 不可逆项 |
 | --- | --- | --- | --- | --- |
 | 1 · S3-A 审批通道复用 | 可以 | ADR 草稿；`triage/accepted` | 1 | 无 |
-| 2 · S3-B 问题通道 | 可以，但任务 `blocked` 与四字段落点依赖 Step 1 / Step 2 | `triage/accepted`；S3-B 先于 1a 落地，1a 的词数判据改以 S3-B 落地后的词表为基线；关闭档结果词待确认 | 2 | 账本快照里多出的四字段 |
+| 2 · S3-B 问题通道 | 可以，但任务 `blocked` 与四字段落点依赖 Step 1 / Step 2 | `triage/accepted`；S3-B 先于 1a 落地，1a 的词数判据改以 S3-B 落地后的词表为基线 | 2 | 账本快照里多出的四字段 |
 | 3 · PR1 运行中成员收件箱 + 回执 | 已在实现中（用户告知）；事后契约，落地后回填对齐 | `triage/accepted`；可与卡 1 并行 | 1 | 成员日志里追加的轮次 |
 | 4 · PR2 已结束成员 resume 保留团队归属 + 消息端点 | 不可以 | 卡 3 先合入；ADR 草稿；D-5 / D-8 与 1a 阶段二冲突的裁决；`triage/accepted` | 1（超限时再拆） | 成员日志里追加的轮次 |
 
@@ -431,8 +431,8 @@ npx vitest run --reporter=basic
 
 **已补裁决的三处**（用户裁决）：
 
-- 卡 2：「关闭」档下 `ask_lead` 的结果词裁决为 `UNAVAILABLE`；因其与实测不符，见卡 2 的「关闭档结果词」一处，待确认。
+- 卡 2：「关闭」档下 `ask_lead` 的结果词为 `QUESTION_UNAVAILABLE`（复用现有词）。
 - 卡 2：`answer_question` 对无效 `question_id` 返回 `QUESTION_NOT_FOUND`（B4、B7）。
 - 卡 4：`SESSION_READ_ONLY` 的 HTTP 状态为 409。
 
-**仍待人确认的一处**：关闭档结果词用 `QUESTION_UNAVAILABLE` 还是新增 `UNAVAILABLE`。propose 时要写清的只剩两份 ADR 的正文（卡 1、卡 4）。
+**没有待确认的取值了**。propose 时要写清的只剩两份 ADR 的正文（卡 1、卡 4）。
