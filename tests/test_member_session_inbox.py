@@ -20,8 +20,13 @@ from mini_harness.cli.host import HostServer
 from mini_harness.events import EventRecord, read_events
 from mini_harness.events.vocabulary import is_known_type
 from mini_harness.loop import ENTRY_SUBAGENT, RunOutcome, SessionEnv, run_session_env
+from mini_harness.provider import FixtureProvider
 from mini_harness.provider.contract import AssistantTurn, Message, ToolSpec
 from mini_harness.session.host import HostState, deliver_human_message
+from mini_harness.tools import ToolDefinition, ToolRegistry, ToolResult
+from mini_harness.tools.fences import DispatchContext
+from mini_harness.tools.file_tools import file_tool_definitions
+from mini_harness.tools.team_messaging import AGENT_INBOX_DEPTH
 from test_team_messaging import DONE, _drain, _lead, _member
 
 TOKEN = "member-inbox-" + "m" * 32
@@ -64,6 +69,45 @@ class _GatedProvider:
         return AssistantTurn(content=self._texts[index], finish_reason="stop")
 
 
+class _SignalProvider:
+    """第一次 `generate` 挂到取消置位：造一个 `ABORTED` 轮，用来验回执照样发出。"""
+
+    def __init__(self) -> None:
+        self.entered = asyncio.Event()
+
+    async def generate(
+        self,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+        signal: asyncio.Event,
+        on_delta: Any = None,
+        on_reasoning: Any = None,
+        on_tool_delta: Any = None,
+    ) -> AssistantTurn:
+        self.entered.set()
+        await signal.wait()
+        return AssistantTurn(content="被打断的一轮", finish_reason="stop")
+
+
+def _gated_read(entered: asyncio.Event, release: asyncio.Event) -> ToolDefinition:
+    """`read` 的契约原样保留，只把 `run` 停到闸门上：让「忙」落在工具执行里。"""
+    definition = next(item for item in file_tool_definitions() if item.name == "read")
+
+    async def run(args: Any, context: DispatchContext) -> ToolResult:
+        entered.set()
+        await release.wait()
+        return await definition.run(args, context)
+
+    return ToolDefinition(
+        name=definition.name,
+        description=definition.description,
+        args_model=definition.args_model,
+        mutates=definition.mutates,
+        run=run,
+        concurrency=definition.concurrency,
+    )
+
+
 async def _serve(state: HostState) -> TestClient:
     server = HostServer(host="127.0.0.1", port=0, tokens=(TOKEN,), state=state)
     client = TestClient(TestServer(server._application))
@@ -86,6 +130,17 @@ def _user_messages(log: Any) -> list[dict[str, Any]]:
         record.payload
         for record in _records(log)
         if record.type == "user/message" and record.payload.get("source", {}).get("kind") == "user"
+    ]
+
+
+def _receipts(handle: Any) -> list[dict[str, Any]]:
+    """Lead 日志里落账的轮末回执：`source.kind="agent"` 且带「第 N 轮收尾」前缀。"""
+    return [
+        record.payload
+        for record in _records(handle.log)
+        if record.type == "user/message"
+        and record.payload.get("source", {}).get("kind") == "agent"
+        and " 轮收尾：" in str(record.payload.get("content"))
     ]
 
 
@@ -248,3 +303,168 @@ async def test_a_plain_subagent_is_not_treated_as_a_member(tmp_path: Path) -> No
     await client.close()
     assert response.status == 404, await response.text()
     assert deliver_human_message(state, MEMBER_ID, "也不该进").outcome == "TEAM_TARGET_UNKNOWN"
+
+
+async def test_a_full_member_inbox_refuses_with_429(tmp_path: Path) -> None:
+    """箱满 → 429 `SESSION_BUSY`；队列长度不变、也不落任何事件（删掉闸门这条就红）。"""
+    state, lead = _lead(tmp_path, [DONE])
+    log, _, _ = _member(tmp_path, state, lead, session_id=MEMBER_ID)
+    for index in range(AGENT_INBOX_DEPTH):
+        assert deliver_human_message(state, log.session_id, f"先来的第 {index} 条").outcome == "OK"
+    before = _records(log)
+    client = await _serve(state)
+    try:
+        response = await client.post(
+            f"/sessions/{log.session_id}/messages",
+            json={"content": "第七十几条"},
+            headers=HEADERS,
+        )
+        assert response.status == 429, await response.text()
+        body = await response.json()
+    finally:
+        await client.close()
+    assert body["error"]["code"] == "SESSION_BUSY"
+    assert len(state.inbox(log.session_id)) == AGENT_INBOX_DEPTH
+    assert _records(log) == before
+
+
+async def test_a_member_message_body_must_be_json_with_content(tmp_path: Path) -> None:
+    """成员端点：非 JSON 与空白 content 都是 400，且都不入队。"""
+    state, lead = _lead(tmp_path, [DONE])
+    log, _, _ = _member(tmp_path, state, lead, session_id=MEMBER_ID)
+    client = await _serve(state)
+    try:
+        invalid_json = await client.post(
+            f"/sessions/{log.session_id}/messages",
+            data=b"not json",
+            headers={**HEADERS, "Content-Type": "application/json"},
+        )
+        empty = await client.post(
+            f"/sessions/{log.session_id}/messages", json={"content": "   "}, headers=HEADERS
+        )
+        codes = [
+            (invalid_json.status, (await invalid_json.json())["error"]["code"]),
+            (empty.status, (await empty.json())["error"]["code"]),
+        ]
+    finally:
+        await client.close()
+    assert codes == [(400, "INVALID_ARGUMENT"), (400, "INVALID_ARGUMENT")]
+    assert not state.inbox(log.session_id)
+
+
+async def test_every_member_turn_sends_its_own_receipt(tmp_path: Path) -> None:
+    """多轮回执：3 轮各一条，轮号与累计步数逐轮递增（第 1/2/3 轮、累计 1/2/3 步）。"""
+    state, lead = _lead(tmp_path, [DONE, DONE, DONE])
+    log, env, cancel = _member(tmp_path, state, lead, session_id=MEMBER_ID, entries=(DONE,))
+    env = _as_member(env)
+    task = await _run_member(env, cancel)
+    await _until(lambda: _types(log).count("turn/end") == 1)
+    assert deliver_human_message(state, log.session_id, "第二件事").outcome == "OK"
+    await _until(lambda: _types(log).count("turn/end") == 2)
+    assert deliver_human_message(state, log.session_id, "第三件事").outcome == "OK"
+    await _until(lambda: len(_receipts(lead)) == 3)
+    await _stop(task, cancel)
+    await _drain(lead)
+    contents = [str(item["content"]) for item in _receipts(lead)]
+    assert len(contents) == 3
+    for turn, content in enumerate(contents, start=1):
+        assert content.startswith(f"成员 builder 第 {turn} 轮收尾：")
+        assert f"累计 {turn} 步" in content
+
+
+async def test_a_message_waiting_during_a_tool_call_lands_at_the_turn_boundary(
+    tmp_path: Path,
+) -> None:
+    """工具执行中投递：不打断工具、本轮 `turn/start` 不增；收尾后注入并开新轮。"""
+    state, lead = _lead(tmp_path, [DONE, DONE])
+    entered, release = asyncio.Event(), asyncio.Event()
+    log, env, cancel = _member(
+        tmp_path,
+        state,
+        lead,
+        session_id=MEMBER_ID,
+        provider=FixtureProvider(
+            entries=[
+                {
+                    "content": "先读文件",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {
+                            "id": "c1",
+                            "name": "read",
+                            "arguments": {"file_path": "a.txt"},
+                        }
+                    ],
+                },
+                DONE,
+            ]
+        ),
+        registry=ToolRegistry([_gated_read(entered, release)]),
+    )
+    env = _as_member(env)
+    (tmp_path / "children" / "a.txt").write_text("内容", encoding="utf-8")
+    client = await _serve(state)
+    try:
+        task = await _run_member(env, cancel)
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        response = await client.post(
+            f"/sessions/{log.session_id}/messages",
+            json={"content": "等工具跑完再做"},
+            headers=HEADERS,
+        )
+        assert response.status == 202, await response.text()
+        assert (await response.json())["queued"] is True
+        # 工具还在跑：这一轮没有被打断，人话也没有提前落账。
+        assert _types(log).count("turn/start") == 1
+        assert _user_messages(log) == []
+        release.set()
+        await _until(lambda: _types(log).count("turn/start") == 2)
+    finally:
+        await client.close()
+    await _stop(task, cancel)
+    records = _records(log)
+    starts = [index for index, record in enumerate(records) if record.type == "turn/start"]
+    ends = [index for index, record in enumerate(records) if record.type == "turn/end"]
+    results = [index for index, record in enumerate(records) if record.type == "tool/result"]
+    injected = [
+        index
+        for index, record in enumerate(records)
+        if record.type == "user/message" and record.payload.get("content") == "等工具跑完再做"
+    ]
+    assert len(starts) == 2 and len(injected) == 1
+    # 工具结果先落、本轮先收尾，注入才发生在轮边界。
+    assert results[0] < ends[0] < injected[0]
+
+
+async def test_a_receipt_wakes_an_idle_lead(tmp_path: Path) -> None:
+    """已裁决行为：成员一轮收尾的回执让**空闲** Lead 自己开一轮（不是缺陷，别改回不唤醒）。"""
+    state, lead = _lead(tmp_path, [DONE, DONE])
+    _, env, cancel = _member(tmp_path, state, lead, session_id=MEMBER_ID, entries=(DONE,))
+    env = _as_member(env)
+    assert lead.status == "idle" and lead.turns == 0
+    task = await _run_member(env, cancel)
+    await _until(lambda: lead.turns == 1)
+    records = _records(lead.log)
+    assert [record.type for record in records].count("turn/start") == 1
+    opening = next(record.payload for record in records if record.type == "user/message")
+    assert opening["source"]["kind"] == "agent"
+    assert "第 1 轮收尾" in str(opening["content"])
+    await _drain(lead)
+    await _stop(task, cancel)
+
+
+async def test_an_aborted_member_turn_still_sends_a_receipt(tmp_path: Path) -> None:
+    """已裁决行为：`ABORTED` 轮也发回执（`stop_reason=ABORTED`），不因取消少一条。"""
+    state, lead = _lead(tmp_path, [DONE])
+    provider = _SignalProvider()
+    _, env, cancel = _member(tmp_path, state, lead, session_id=MEMBER_ID, provider=provider)
+    env = _as_member(env)
+    task = await _run_member(env, cancel)
+    await asyncio.wait_for(provider.entered.wait(), timeout=5)
+    cancel.set()
+    await asyncio.wait_for(task, timeout=10)
+    await _until(lambda: len(_receipts(lead)) == 1)
+    await _drain(lead)
+    content = str(_receipts(lead)[0]["content"])
+    assert "stop_reason=ABORTED" in content
+    assert "累计 1 步" in content
