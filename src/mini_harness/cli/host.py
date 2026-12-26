@@ -815,7 +815,7 @@ class HostServer:
         handle = self._state.sessions.get(session_id)
         if handle is None:
             child = self._state.children.get(session_id)
-            if child is None:
+            if child is None or child.name is None:
                 return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
             return await self._post_member_message(request, session_id, child)
         try:
@@ -845,8 +845,8 @@ class HostServer:
     ) -> web.Response:
         """运行中的成员：正文进它的收件箱，等它本轮收尾后在轮边界按序注入。
 
-        不 mid-turn 打断：正在进行的模型请求与工具调用不可取消、不可插队，宿主只入队；
-        成员忙时 `queued=true`，停在轮边界等消息时 `queued=false`（下一个轮询间隔内自取）。
+        不 mid-turn 打断：模型请求与工具调用不可取消、不可插队；忙时 `queued=true`，停在
+        轮边界时 `queued=false`（下一个轮询间隔内自取）。
         """
         try:
             body = await request.json()

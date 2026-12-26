@@ -1,9 +1,8 @@
 """成员会话收件箱（`change/member-session-inbox`）：人往运行中成员投消息 + 轮末回执。
 
-判据钉「值」：`queued` 与状态码、`turn/start` 条数（忙时不增 = 没被 mid-turn 打断）、
-注入的正文与顺序、落账的 `source`（复用代码现值 `{"kind": "user"}`，不新增取值）、
-回执的正文三段与目的地（Lead 的同一个 Inbox / `source.kind="agent"`）、
-以及根会话 `/messages` 的既有口径一字不变。seam ①（回合循环）、④（日志）、⑥（CLI 黑盒）、⑦（委派）。
+判据钉「值」：`queued` 与状态码、`turn/start` 条数（忙时不增 = 没被 mid-turn 打断）、注入的
+正文与顺序、落账的 `source`（复用代码现值 `{"kind": "user"}`，不新增取值）、回执的正文三段与
+目的地、根会话 `/messages` 的既有口径一字不变。seam ①④⑥⑦（回合循环 / 日志 / CLI 黑盒 / 委派）。
 """
 
 from __future__ import annotations
@@ -236,3 +235,16 @@ async def test_a_member_session_keeps_its_own_entries_only(tmp_path: Path) -> No
     delivered = deliver_human_message(state, lead.log.session_id, "不该进这里")
     assert delivered.outcome == "TEAM_TARGET_UNKNOWN"
     assert lead.status == "idle"
+
+
+async def test_a_plain_subagent_is_not_treated_as_a_member(tmp_path: Path) -> None:
+    """反例：`name=None` 的普通 subagent 不是成员——端点 404、两层都拒绝、不入队。"""
+    state, lead = _lead(tmp_path, [DONE])
+    _, _, _ = _member(tmp_path, state, lead, session_id=MEMBER_ID, name=None)
+    client = await _serve(state)
+    response = await client.post(
+        f"/sessions/{MEMBER_ID}/messages", json={"content": "不该进"}, headers=HEADERS
+    )
+    await client.close()
+    assert response.status == 404, await response.text()
+    assert deliver_human_message(state, MEMBER_ID, "也不该进").outcome == "TEAM_TARGET_UNKNOWN"

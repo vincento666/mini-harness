@@ -2026,10 +2026,8 @@ MEMBER_POLL_SECONDS = 0.02
 
 @runtime_checkable
 class TurnReceiptChannel(Protocol):
-    """成员轮末回执的投递口：只有宿主通道实现它，其它实现按「没有回执面」跳过。
-
-    内核只认这一个方法名，不认宿主类型——`take` 仍是从 Inbox 取件的唯一口，回执走的是
-    同一条投递通道（`user/message(source=agent)`），因此不新增事件类型、不新增通道。
+    """成员轮末回执的投递口：内核只认这一个方法名，不认宿主类型；回执仍走同一条投递通道
+    （`user/message(source=agent)`），不新增事件类型与通道。
     """
 
     def receipt_turn(

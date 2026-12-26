@@ -500,12 +500,10 @@ def deliver_to_session(state: HostState, session_id: str, message: AgentMessage)
 
 @dataclass(frozen=True)
 class HumanMessage(AgentMessage):
-    """人从宿主 HTTP 面投进成员收件箱的一条消息。
-
-    它是 `AgentMessage` 的子类型，因此走**同一条** Inbox 与同一个取件口（`TeamChannel.take`），
-    不新造事件类型、不新造通道、也不新增 `source.kind`：落账时写的是代码现值
-    `{"kind": "user"}`（与人在 `chat` 入口打的那条逐字段相同，ADR-0072 的口径），
-    所以 `fold` / `replay` 与 goal、记忆、派生标题这些读 `source` 的判据一行都不用改。
+    """人从宿主 HTTP 面投进成员收件箱的一条消息：它是 `AgentMessage` 的子类型，
+    走**同一条** Inbox 与同一个取件口（`TeamChannel.take`），不新造事件类型 / 通道 /
+    `source.kind`——落账写代码现值 `{"kind": "user"}`（与 `chat` 入口那条逐字段相同，ADR-0072），
+    所以读 `source` 的判据一行都不用改。
     """
 
     from_session_id: str = ""
@@ -518,13 +516,14 @@ def deliver_human_message(state: HostState, session_id: str, content: str) -> Te
     """把一条人打的正文投进**运行中成员**的收件箱：只入队，不打断、不写日志。
 
     成员忙（这一轮还没收尾）→ 留队，等它本轮 `turn/end` 之后在轮边界按序取出；成员停在
-    轮边界等消息（`team_idle_seconds > 0` 的空闲态）→ 它自己的取件口在下一个轮询间隔内取走
-    并开新轮。两种情况下宿主都不碰正在进行的模型请求或工具调用（不变量：只在轮边界注入）。
-
-    根会话不走这里：它的「空闲立即起轮、忙时深度 1 排队」仍由 `submit_message` 负责，口径不变。
+    轮边界等消息（`team_idle_seconds` 默认 0 也是永久等）→ 它自己的取件口在下一个轮询间隔
+    内取走并开新轮，两种情况都不碰进行中的模型请求或工具调用（只在轮边界注入）。入队不等于
+    一定取走：取消置位后跳过取件、`TEAM_BUDGET_EXCEEDED` 取件前 `break`、`settle_turn` 失败
+    提前返回，这三条路径收尾时随 Inbox 丢弃消息，不重投、不报错给投递方。根会话不走这里：
+    仍由 `submit_message` 负责「空闲立即起轮、忙时深度 1 排队」，口径不变。
     """
     entry = state.children.get(session_id)
-    if entry is None:
+    if entry is None or entry.name is None:
         return TeamDelivery(TEAM_TARGET_UNKNOWN, f"没有运行中的成员会话：{session_id}")
     inbox = state.inbox(session_id)
     if len(inbox) >= AGENT_INBOX_DEPTH:
@@ -706,12 +705,11 @@ def notify_lead(state: HostState, env: SessionEnv, *, name: str, roster_root: st
 def member_turn_receipt(
     state: HostState, env: SessionEnv, *, turn: int, stop_reason: str, steps: int
 ) -> None:
-    """成员每轮收尾 → 给 Lead 一条短回执（复用 `notify_lead` 的同一条载体与同一个来源词）。
+    """成员每轮收尾 → 给 Lead 一条短回执（复用 `notify_lead` 的载体与来源词）。
 
-    正文三段：轮末（第几轮、`stop_reason`、累计步数）+ 末条助手消息摘要 + 任务进度
-    （成员会话的轮数与步数就是宿主能给出的事实，不另记进度字段）。摘要与 `notify_lead`
-    取同一处、同一个上限，所以「轮末回执」与「收尾通知」不会对同一段正文给出两种读法。
-    不是成员、已摘掉条目或读不出子日志时什么都不发：回执不是事实来源，不写任何日志。
+    正文三段：轮末（轮号 / `stop_reason` / 累计步数）+ 末条助手摘要 + 任务进度（轮数与步数，
+    不另记进度字段）；摘要与 `notify_lead` 同一处、同一上限。不是成员、已摘掉条目或读不出
+    子日志时什么都不发：回执不是事实来源，不写任何日志。
     """
     entry = state.children.get(env.log.session_id)
     if entry is None or entry.name is None or entry.roster_root is None:
