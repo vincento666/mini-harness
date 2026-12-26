@@ -84,7 +84,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 - 重启后 roster/inbox 清空，成员不可续；**任务账本从日志 `fold` 恢复**；`running/claimed` 无活成员 → `interrupted`（`attempts+1`、`lastError=INTERRUPTED`）→ 回 `ready` 由调度器重派新 attempt（新 `session_id`、新上下文，brief 带任务正文 + 上次 attempt 摘要/session_id），或 `blocked` 等真人。
 - **不自动续跑旧上下文**；不重开 ADR-0071 的 roster 持久化 / P4-3 冷恢复；ADR-0072 inbox 仍进程内。
 - 配套：任务切小、成员在关键节点更新任务/回执当 checkpoint。
-- **修订（待用户裁决）**：本条与 1a 路线图阶段二有出入。`0306a6bd:docs/agent-team/01-roadmap.md` §4 写明阶段二「必须 supersede 的两份 ADR」是 ADR-0071（运行中子会话只在进程内）与 ADR-0072（inbox 进程内），并含「角色标签 durable 化」；D-5 / D-8 则明确保留这两条进程内边界。两边只能留一个口径，propose 前须用户裁决。
+- **修订（已裁决）**：本条与 1a 路线图阶段二曾有出入。`0306a6bd:docs/agent-team/01-roadmap.md` §4 写明阶段二「必须 supersede 的两份 ADR」是 ADR-0071（运行中子会话只在进程内）与 ADR-0072（inbox 进程内），并含「角色标签 durable 化」。**用户裁决：D-5 / D-8 保留「roster / inbox 进程内」，1a 阶段二整段后置。** 不引入持久 roster。
 
 ### D-6 写作用域升级为调度器级排队互斥
 
@@ -154,7 +154,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 - 内核/协议部分（默认团队助理指针的存储与回退、项目级只读聚合投影、`roster_root` 隔离、成员活流已在）——属底层支撑能力，可在 exp 推进。
 - 壳渲染部分（Team 面板、任务总览、项目看板、任务 tab、双入口交互、旧壳 fail-loud 与新壳兼容矩阵）——UI，挂起；不作为 Step 1–3 任何一件的阻塞条件，也不作为 exp 收口的阻塞条件。既有的 C-11 `shell-agent-team-mvp`（0 勾 / 21 未勾）同属此列。
 
-**待用户裁决**：见 D-5 修订——本文保留 ADR-0071/0072 进程内边界，1a 路线图阶段二要求 supersede 这两份并加角色标签 durable 化。
+**已裁决（D-5 / D-8 与 1a 阶段二的冲突）**：本文保留 ADR-0071/0072 的进程内边界；1a 路线图阶段二（取代这两份 ADR、角色标签 durable 化）整段后置。
 
 ### 3.2 与发布门禁的关系：Step 0 的合入路径（修订新增）
 
@@ -259,7 +259,7 @@ UAT 场次手册骨架同样未立（propose 时立）。
 | 不属于任何 Phase：收口 | 无 | Step 0 |
 
 - **映射说明**：左两列取自两份路线原文，1a 在其 §8 自带了与旧路线的对应表（measured）。右列是本文的落位，有两处 1a 没有列出：Step 2 的调度器、回执合并、写作用域排队互斥、idle 调整，以及 Step 3 的成员问题分流，都不在 1a 三阶段的内容里（inferred，依据是 1a 总览表与各阶段标题）。1a 路线把预算、验证门、模型分级移出主线，而 exp 路线把它们留在 Phase 2 / Phase 3；按用户口径以 exp 路线为准，1a 那份对应表里的「偏差待人裁」一项随之不再适用。
-- **仍待用户裁决**：D-5 / D-8 与 1a 阶段二的冲突（见 D-5）。
+- **已裁决**：D-5 / D-8 与 1a 阶段二的冲突按「保留进程内边界、1a 阶段二整段后置」处理（见 D-5）。因此映射表里「1a 阶段二 ↔ Phase 3 ↔ Step 1/2」这一行，1a 一侧的内容不再先行；Phase 3 的任务账本按本文 D-1 推进。
 
 ### 3.7 Step 3 范围（本轮晚间确认）
 
@@ -289,7 +289,7 @@ Step 3 按下面四件推进，其中成员续聊的 C1 与 C2 合为一条内�
 - **壳**：仍要放开 `shell/src/stores/app.ts:1143-1145` 对深度大于 0 的会话的 resume 拦截，但调用的是成员 resume 语义，不是根会话 resume。
 - **回执**：每轮结束向原 Lead 发一条短回执（轮末 + 末条回复摘要），Lead 侧合并进批次消息。
 - **约束**：续聊后的写作用域必须继承原任务的 fence；退化为会话级就是权限放大，需要测试钉住。
-- **风险**：触碰 ADR-0071 / 0072 的 roster / inbox 进程内边界。propose 时要写清两点：续聊成员如何重新登记进 roster；Lead 重启后如何绑定。这份 ADR 的编号定为 **0081**（`0080` 已被 #210 占用），随 PR2 一起提。
+- **风险**：触碰 ADR-0071 / 0072 的 roster / inbox 进程内边界。propose 时要写清两点：续聊成员如何重新登记进 roster；Lead 重启后如何绑定。这份 ADR 的编号定为 **0081**（`0080` 已被 #210 占用），随 PR2 起草，**不作为开工前置**。本卡只做「Lead 在世时的归属绑定」；Lead 不在世时会话只读，与上面的边界是同一条，不引入持久 roster。
 
 **S3-C2 运行中成员接管（形状已定：统一收件箱 + 轮边界注入，不抢占）**
 
@@ -311,7 +311,7 @@ Step 3 按下面四件推进，其中成员续聊的 C1 与 C2 合为一条内�
 | D-2 | 回执是否合并 | **合并**，推翻 BL-08；忙时零定时器 drain、空闲短静默窗口 | ADR-0072 增量、定时器边界、批丢失同质 |
 | D-3 | 入口心智 | **双入口并存、一个实体**；TRAE 项目标题→默认团队助理 + DSH 会话开关；项目看板聚合全部 Lead | 指针持久、共用渲染、根名额 4、聚合成本 |
 | D-4 | 成员问人边界 | **已被取代（superseded）**，拆成两半：审批部分归 S3-A，问题部分归 S3-B（成员不再有 `ask_user` 目标形态）。原结论为 **B1**：成员 ask_user 能力放开但卡跨会话投影；技术分歧 Lead 协调（≤3）；超限/5 类才真人卡；Lead 永不代批 | 投影竞态、Lead 在环、测试面（均为原结论的代价，已不再适用） |
-| D-5 | 重启语义 | **TRAE 式重派**；任务账本恢复，成员不续跑；roster/inbox 仍 deferred | 重派成本、上下文丢失（靠摘要/checkpoint）；与 1a 阶段二的 supersede 要求待用户裁决（修订） |
+| D-5 | 重启语义 | **TRAE 式重派**；任务账本恢复，成员不续跑；roster/inbox 仍 deferred | 重派成本、上下文丢失（靠摘要/checkpoint）；与 1a 阶段二的出入已裁决：保留进程内边界，1a 阶段二后置（修订） |
 | D-6 | 写作用域 | **调度器级排队互斥** + 运行时租约兜底；DAG 严格拓扑裁决、无 hold-and-wait | 任务须声明 scope、粒度/规范化进 ADR |
 | D-7 | idle 回收 | 两步走：调度器 → 默认 1800s 观察 → 再评估统一回收；需记账 | 观察期成本、回收/重派统计 |
 | D-8 | 持久化边界 | 账本+成员日志持久；roster/inbox 进程内；**对账由代码层终态落账 + 启动对账兜底** | 在途消息会丢；靠账本补算 |
@@ -345,7 +345,7 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 3. **18 个未归档 change**。其中 0 勾未动的两个是 `harness-feedback-loop`（32 未勾）与 `shell-agent-team-mvp`（21 未勾，UI，挂起）；其余多数只剩 1–2 项收尾（如 `agent-team-budget-and-limits`、`agent-team-messaging`、`subagent-live-visibility`、`team-member-surface` 各 1–2 项未勾），`bl06-plan-advisory` 剩 7 项，`interaction-summary-collapse` 剩 4 项。逐个补齐后 sync 进主规格并归档。
 4. **`openspec validate --all --strict`**。`d2ac6d34` 上实测 23 通过 / 30 失败（共 53 项）。抽样所见失败都是 `--strict` 把「Requirement 文本超过 500 字符」「Purpose 仍是占位」两类告警升成失败；失败项含多个主规格（如 `web-shell`、`config-layering`、`subagent-delegation`）和 `subagent-live-entry-shape`、`interaction-summary-collapse`、`app-auto-update` 三个 change，完整清单待核。#210（ADR 0080，把门禁收窄为「本 change 全绿 + 无新增红」）仍是 draft，合并后门禁口径才确定。
 5. **未闭的缺陷与保留项**。#214（macOS 上 SIGINT 落在 chat 子进程 spawn 窗口时整进程以 -2 退出，gates 偶发红）未修；#208 按用户要求保留为 draft；#213 是 nightly-2026-12-26 的 umbrella draft，不合并。
-6. **然后才轮到 Step 1**。Step 1 的第一个 change 立契约卡、补 DoR、调研 DSH 对应实现，经 `triage/accepted` 后才开跑。开工前须先裁 D-5 与 1a 阶段二的 supersede 口径（§3.1，待用户裁决）；Step 0 的合入单位在设计评审时确定，默认按 change 拆分（§3.2）。exp 当前暂不合并 `main`，直到功能与产品壳稳定；这不阻塞 exp 内部的 Step 1–3 推进。
+6. **然后才轮到 Step 1**。Step 1 的第一个 change 立契约卡、补 DoR、调研 DSH 对应实现，经 `triage/accepted` 后才开跑。开工前已无待裁决项（D-5 与 1a 阶段二的口径已裁，见 D-5）；Step 0 的合入单位在设计评审时确定，默认按 change 拆分（§3.2）。exp 当前暂不合并 `main`，直到功能与产品壳稳定；这不阻塞 exp 内部的 Step 1–3 推进。
 7. **Step 3 的范围已确认**（§3.7），契约卡见 `06-step3-contract-cards-2026-12-27.md`。S3-A / S3-B 以及成员续聊的两支 PR 都还没有 `triage/accepted`；成员续聊的 PR1（`change/member-session-inbox`）按用户告知已在实现中，其余未开工。
 
 ## 8. 修订记录
@@ -378,3 +378,4 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 | R21 | §3.7 的 S3-B、S3-C1、S3-C2，台账 S3-C2 | 写入五项裁决：`source.kind` 复用 `user`（代码现值实测为 `user`）；成员轮末单一队列、先进先出、人话不插队；Lead 不在世的拒绝码为 `SESSION_READ_ONLY`、reason `lead_unavailable`；PR2 的 ADR 编号 0081；`ask_lead` 结果词为 `ANSWERED / TIMED_OUT / INVALIDATED` | 用户裁决；其中三个结果词不在现有 `ToolOutcome` 词表里，已在文中标明是新增 |
 | R22 | §3.7 的 S3-B、S3-C1 | 写入四项裁决：关闭档结果词、无效 `question_id` 的结果词 `QUESTION_NOT_FOUND`、只读拒绝的 HTTP 状态 409、S3-B 先于 1a 落地及 1a 判据的改法。另标出一处与实测不符：`UNAVAILABLE` 不在现有词表里，现有的同义词是 `QUESTION_UNAVAILABLE`，待用户确认 | 用户裁决；`UNAVAILABLE` 一项的前提与 `360780c2` 实测不符，按实测如实标注，没有替用户选定 |
 | R23 | §3.7 的 S3-B | 关闭档结果词由待确认改为已定：`QUESTION_UNAVAILABLE`（复用现有词，语义同 `ask_user` 问不到人） | 用户在看到实测结果后确认 |
+| R24 | D-5、§3.1、§3.6、§3.7 S3-C1、台账 D-5、§7 第 6 项 | D-5 / D-8 与 1a 阶段二的冲突由待裁决改为已定：保留「roster / inbox 进程内」，1a 阶段二整段后置；S3-C1 只做 Lead 在世时的归属绑定，Lead 不在世只读，不引入持久 roster；ADR-0081 随 PR2 起草，不作为开工前置 | 用户裁决；至此 05 / 06 冻结 |
