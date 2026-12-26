@@ -1,7 +1,7 @@
-# 06 · Step 3 任务契约卡（DoR）：S3-A / S3-B / S3-C1
+# 06 · Step 3 任务契约卡（DoR）：S3-A / S3-B / 成员续聊两支 PR
 
 **日期**：2026-12-27 · **代码基线**：`origin/exp/agent-team-0.1.5` @ `360780c2` · **范围来源**：`05-super-agent-confirmed-2026-12-26.md` §3.7
-**状态**：契约卡草案，待人审；三张卡都未开工、未加 `triage/accepted`。本文不含实现代码。
+**状态**：契约卡草案，待人审。四张卡都未加 `triage/accepted`；卡 3 按用户告知已在实现中，其余未开工。本文不含实现代码。
 
 **怎么读**：
 
@@ -13,7 +13,7 @@
 - **行数与拆分**：均为 `guess`，开工前以 `git diff --shortstat` 实测为准；任一 PR 超过 400 改动行或 20 个文件就继续拆，不申请豁免。
 - **测试缝**：按仓库约定只落在七个 seam 上，每条验收标准注明所属 seam。
 
-**三张卡的公共前置**：
+**各卡的公共前置**：
 
 1. 人工加 `triage/accepted` 后才开跑（功能类）。
 2. 每个分支只推分支、开 draft PR；三端 `gates` 绿、独立验收 PASS 后由用户人审合并，agent 不合并。
@@ -71,7 +71,7 @@ npx vitest run --reporter=basic
 ### 依赖与阻塞项
 
 - 依赖：无（可独立于 S3-B、S3-C1 开工）。
-- 被依赖：S3-C2（运行中成员接管，只设计）依赖本卡的端点扩展。
+- 被依赖：运行中的成员要能被审批，后续「人接管运行中成员」的任何形态都依赖本卡的端点扩展；卡 3（运行中成员收件箱）本身不依赖本卡，两者可并行。
 - 冲突点：`tests/test_subagent.py:856` 的 `test_a_child_approval_is_unavailable` 钉的正是本卡要推翻的行为，必须随本卡改写；它的 docstring 引用的是 M12 design D4，需同步更新引用出处。
 - 规格前置：本卡推翻一条既有设计决定，propose 前须先有 ADR 草稿。
 
@@ -140,7 +140,7 @@ npx vitest run --reporter=basic
 ### 非目标
 
 - 不放开成员的 `ask_user`。
-- 不做运行中成员由人直接接管（S3-C2）。
+- 不做运行中成员的收件箱与回执（卡 3），也不做已结束成员的续聊（卡 4）。
 - 不新增协议事件；question 与 answer 写进任务账本已有的任务快照字段（propose 时再次确认这一点）。
 - 不实现任务 DAG、调度器、ready 重算（归 Step 2）。
 
@@ -218,44 +218,43 @@ npx vitest run --reporter=basic
 
 ---
 
-## 卡 3 · S3-C1 已结束成员续聊（保留团队归属）
+## 卡 3 · PR1 运行中成员收件箱 + 回执
+
+**change 名（拟）**：`member-session-inbox`。按用户告知，这支已在实现中；本卡是它的事后契约，实现与卡不符处以实测为准并回填本卡。
 
 ### 目标
 
-- 已结束的成员 resume 后仍属原团队：保留 `parent` / Lead 绑定、`task` 关联和 roster 条目。
-- `POST /sessions/{id}/messages` 支持成员会话，只在该成员处于 idle 或 finished 时接受。
-- 每轮结束向原 Lead 发一条短回执，走团队通道；任务进度随之更新。
-- **Lead 不在世时会话只读**：可看历史，不能续聊。
-- 不复用「装配成根会话」的 resume 路径。
+- `POST /sessions/{id}/messages` 对所有会话开放；运行中的成员经 `HostState.children` 查找（`src/mini_harness/session/host.py` 的 `children`）。
+- 成员忙时：消息进入该成员自己的队列，轮末按序注入 `user/message`。
+- 成员空闲时：立即起轮。
+- 每轮末向 Lead 发一条短回执，并带任务进度。
+- **绝不 mid-turn 打断**：不取消、不插队；注入只发生在轮边界。
 
 ### 非目标
 
-- 不做运行中成员由人接管（S3-C2，只设计）。
-- 不新增协议事件（propose 时再次确认）。
-- 不改 `resolve_question`、不改 S3-A 的审批端点语义。
-- 不做「默认团队助理指针」、项目总览看板（Step 4 的壳层部分，UI 挂起）。
-- 不在壳里新增 Team 面板；壳只放开一处拦截并接到成员 resume 语义。
+- 不做已结束成员的 resume（归卡 4）。
+- 不做 mid-turn 注入、抢占或取消语义。
+- 不新增协议事件；不改 `PROTOCOL_VERSION`、词表。
+- 不动 `resolve_question`、`resolve_approval`。
+- 不改壳。
 
 ### 改动白名单
 
 | 路径 | 允许的改动 |
 | --- | --- |
-| `src/mini_harness/session/host.py` | `resume_session` / `_reassemble_session` 增加成员分支，或新增一条成员 resume 路径；成员消息入口；回执发送；只读判定；成员数上限的检查 |
-| `src/mini_harness/cli/host.py` | `_post_message`、`_resume_session` 的成员分支 |
-| `src/mini_harness/tools/subagent.py` | 仅在成员 fence 继承需要读原任务 fence 时 |
-| `src/mini_harness/session/delegation.py` | 成员数上限的常量或读取处（现有 `MAX_ACTIVE_SUBAGENTS = 8` 在 `:18`） |
-| `src/mini_harness/config/assembly.py`、配置文档对应段 | 成员数上限的配置键（`[team]` 下新增，须进 `_TEAM_KEYS`，`config/assembly.py:56`） |
-| `shell/src/stores/app.ts` | `:1143-1145` 一处拦截改为调用成员 resume 语义 |
-| `tests/test_team_restart_semantics.py`、`tests/test_cli_host.py`、`tests/test_host_approval.py`、`tests/test_team_messaging.py`、`tests/test_team_presets.py`、`shell/tests/stores/resume.test.ts` | 对应判据 |
-| `docs/verification/s3c1-member-resume-team-bound-*.md`、`docs/adr/`（新增一份） | 收尾产物 |
+| `src/mini_harness/session/host.py` | `submit_message` 的成员分支；成员队列；轮末注入；回执发送 |
+| `src/mini_harness/cli/host.py` | `_post_message` 的成员查找 |
+| `src/mini_harness/loop/turn_loop.py` | 仅在轮末取件需要把人话队列与 Team 消息排成确定顺序时 |
+| `src/mini_harness/tools/subagent.py` | 仅在成员条目需要新增队列字段时 |
+| `tests/test_cli_host.py`、`tests/test_team_messaging.py`、`tests/test_team_cancel_propagation.py`、`tests/test_host_approval.py` | 对应判据 |
+| `docs/verification/member-session-inbox-*.md` | 收尾产物 |
 
 ### 依赖与阻塞项
 
-- **ADR 前置（硬）**：本卡触碰 ADR-0071 / 0072 的 roster / inbox 进程内边界。propose 时要写清「续聊成员如何重新登记进 roster、Lead 重启后如何绑定」。这份 ADR 与 05 文档里 D-5 / D-8 和 1a 阶段二的冲突（待用户裁决）直接相关，裁决未下之前本卡不得开工。
-- 冲突点一：`tests/test_team_restart_semantics.py:232` 钉的是「已收尾成员按根会话 resume」，与本卡相反，必须随本卡改写。
-- 冲突点二：`shell/tests/stores/resume.test.ts:154`、`:169` 钉的是「深度大于 0 的会话只读、不自动 resume」，必须随本卡改写。
-- 依赖 S3-B：回执走团队通道、任务进度更新都要有 `task` 关联；S3-B 未合入时，回执可先走既有 `send_message`，任务进度更新留未勾。
-- UI 闸门：壳的改动只有 `app.ts` 一处及其测试，已由 S3-C1 的范围确认解冻；内核 PR 与壳 PR 分开，内核不因 UI 闸门被阻塞。
+- 硬前置：无。可与 S3-A、S3-B 并行，写域不重叠（本卡不碰 `tools/team_messaging.py` 与 `tools/subagent.py:370`）。
+- **待确认一：`source.kind` 的取值**。用户口径写的是 `human`；现有日志里人话与成员消息的取值须以代码为准核对（05 文档 §3.7 已标待确认）。新增取值会扩大 `user/message` 的外延，现有读取方要逐条核对。
+- **待确认二：成员轮末两种消息的先后**。根会话的既有口径是人话优先于回执（`host.py:1704-1716`）；成员轮末同时有排队人话和 Team 消息时，按什么顺序取件须在 propose 时定值并加判据。
+- 任务进度：依赖 Step 1 / Step 2 的账本；未合入时回执只带轮末与摘要，进度部分留未勾。
 
 ### 唯一写者
 
@@ -265,55 +264,144 @@ npx vitest run --reporter=basic
 
 | # | seam | 命令 | 判据（钉值） |
 | --- | --- | --- | --- |
-| C1 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py -k resume` | 对已结束成员调 `POST /sessions/{成员id}/resume` 返回 200；随后 `GET /sessions/{成员id}` 的 `parent_session_id` 等于原 Lead 的 id、`depth` 仍为 1；Lead 的 roster 里出现该成员 |
-| C2 | ④ 日志与折叠 | `uv run pytest -q tests/test_cli_host_history.py` | resume 不写 `session/start`；`GET /sessions/{成员id}/history/events?from=0` 能完整回放成员原日志，末条之后才是新轮的记录 |
-| C3 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py -k message` | `POST /sessions/{成员id}/messages` 对 idle 成员返回 202；成员日志新增一条 `user/message`，其 `source.kind` 为 `user`；新轮的 `model/request` 请求体包含成员原日志折叠出的上下文（断言请求体里出现原任务正文） |
-| C4 | ① 回合循环 | 新增用例，用固定应答的假端点 | 新轮结束后，成员日志出现 `assistant` 的最终回复；假端点收到的最后一条用户消息等于 C3 发送的内容 |
-| C5 | ⑦ 委派与目标 | `uv run pytest -q tests/test_team_messaging.py` 及新增用例 | 成员每轮结束后，Lead 收到恰好 1 条来自该成员的消息，正文含该轮 `turn/end` 与末条回复摘要；不出现第 2 条 |
-| C6 | ⑦ 委派与目标 | 新增用例（依赖 S3-B 已合入） | 该轮结束后任务账本里对应任务的进度字段发生变化，变化值与回执内容一致 |
-| C7 | ⑥ CLI 黑盒 | 新增用例 | 成员正在跑一轮时，`POST /sessions/{成员id}/messages` 返回 409 `SESSION_BUSY`，成员日志不新增 `user/message` |
-| C8 | ⑥ CLI 黑盒 | 新增用例：Lead 已结束或已不在 `state.sessions` | `POST /sessions/{成员id}/messages` 返回 4xx，`code` 的取值在 propose 时钉死；`GET /sessions/{成员id}/history/events?from=0` 仍返回 200 并完整回放 |
-| C9 | ② 工具管线 | 新增用例：原任务 fence 为只读目录子集，续聊后调用越界写 | 结果为 `DENIED_BY_FENCE`；原 fence 之外的目标文件内容不变。用例须在「续聊后退化成会话级 fence」的变异下变红 |
-| C10 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py` | 已有 4 个根会话在跑时，成员 resume 与续聊仍返回 202；第 5 个根会话仍被 `TOO_MANY_SESSIONS` 拒绝（根会话 4 个名额未被占用） |
-| C11 | ⑥ CLI 黑盒 | 新增用例 | 同时续聊的成员数达到配置上限（默认 8）时，下一次成员 resume 返回 4xx；把上限改成 2 后同一用例在第 3 个成员时被拒 |
-| C12 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host_protocol_surface.py tests/test_event_vocabulary.py` | 零修改、全绿：`protocol` 仍为 `1`，词表不变，条目键数不变 |
-| C13 | 壳 | `cd shell && npx vitest run tests/stores/resume.test.ts` | 深度为 1 的已结束会话被选中并发消息时，调用的是成员 resume 请求（请求路径或语义与根会话 resume 可区分，断言具体请求）；深度为 0 的会话行为不变 |
-| C14 | 壳 | `cd shell && npx tsc --noEmit` | 退出码 0 |
+| I1 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py -k message` | 对正在跑一轮的成员 `POST /sessions/{成员id}/messages` 返回 202，响应 `queued == true`；此刻成员日志里**没有**新增的 `user/message` |
+| I2 | ① 回合循环 | 新增用例：成员忙时连发 3 条 | 该轮 `turn/end` 之后，成员日志新增恰好 3 条 `user/message`，顺序与发送顺序一致；下一轮的 `turn/start` 在这 3 条之后 |
+| I3 | ⑥ CLI 黑盒 | 新增用例：成员空闲时发 1 条 | 返回 202，`queued == false`，`turn_id` 非空；成员日志立即新增 1 条 `user/message` 并出现新的 `turn/start` |
+| I4 | ⑦ 委派与目标 | `uv run pytest -q tests/test_team_messaging.py` 及新增用例 | 成员每轮结束后，Lead 收到恰好 1 条来自该成员的短回执，正文含该轮 `turn/end` 与末条回复摘要 |
+| I5 | ① 回合循环 | 新增用例：成员的工具调用进行中注入消息 | 该轮日志里没有 `TOOL_CANCELLED`、没有 `error/abort`；该轮的 `step/start` 条数与不注入时相同 |
+| I6 | ⑥ CLI 黑盒 | 新增用例：成员队列已满时再发 | 返回与根会话同口径的拒绝（根会话现为 429 `SESSION_BUSY`，`cli/host.py` 的 `_post_message`）；成员日志不新增 `user/message` |
+| I7 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_team_cancel_propagation.py` 及新增用例：排队期间成员被取消 | 队列里的人话被丢弃，不起新轮；成员日志以 `session/end` 闭合 |
+| I8 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host_protocol_surface.py tests/test_event_vocabulary.py` | 零修改、全绿：`protocol` 仍为 `1`，词表不变 |
+| I9 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py tests/test_host_approval.py` | 根会话现有的发消息、忙时排队、队列满、审批用例零修改、全绿 |
 
-**端到端场次（UAT 必跑，由独立代理执行）**：打开已结束成员 → 看到完整历史 → 发一条消息 → 模型按上下文作答 → Lead 收到回执 → 任务进度更新 → 关闭 Lead 后再对成员发消息被拒。每一步的观察项与期望值写进 `s3c1-member-resume-team-bound-uat.md`。
+**变异种子（至少四个）**：
 
-**变异种子（至少六个）**：
-
-1. resume 走回根会话装配路径 → C1 红。
-2. 续聊后 `parent_session_id` 丢失 → C1 红。
-3. Lead 不在世仍接受消息 → C8 红。
-4. 续聊后不限制成员数 → C11 红。
-5. fence 退化成会话级 → C9 红。
-6. 每轮回执发两条或不发 → C5 红。
+1. 改成 mid-turn 注入（取消当前工具调用后插入）→ I5 红。
+2. 轮末只注入队首一条 → I2 红。
+3. 回执发两条或不发 → I4 红。
+4. 队列满仍接受 → I6 红。
 
 ### 回滚方式
 
-- 代码：`git revert <合并提交>`；新配置键的处理同卡 2。
-- 数据：成员日志里续聊追加的轮次**不会**随回滚消失。回滚后这些日志仍是合法的成员日志（没有新增事件类型），只是其中的轮次不再对应任何 roster 条目。
+`git revert <合并提交>`。没有配置变化、没有日志格式变化。回滚时成员队列里未注入的人话随进程内状态丢弃。
 
 ### 可逆性
 
-代码与配置可逆（配置需一步手工清理）。日志层面**不可逆**：追加的轮次永久留在成员日志里。这一点须写进 ADR。
+代码可逆。日志层面不可逆：已注入并开跑的轮次永久留在成员日志里（都是既有事件类型）。
 
 ### 证据标注规则
 
-- C1–C14 每条记命令、退出码、关键输出原文、标注。
-- 「模型按上下文作答」只能由 C4 的请求体与回复对照得出，标 `inferred`；真实端点记录另跑一次真实模型的续聊，标 `measured`。
+- I1–I9 每条记命令、退出码、关键输出原文、标注。
+- 「没有 mid-turn 打断」由 I5 的日志缺项与步数对照得出，标 `inferred`，并写明对照的两份输出。
+- 真实端点至少覆盖「成员忙时发消息，轮末被接上并作答」一条链路；拿不到凭据保持 BLOCKED。
+
+### 预估行数与 PR 拆分
+
+| 项 | 估计（`guess`；本卡已在实现中，开工后以 `git diff --shortstat` 实测替换） |
+| --- | --- |
+| 源码 | 150–220 行 |
+| 测试 | 200–300 行 |
+| PR | 1 支；实测超过 400 行时拆成「收件箱」「回执」两支串行 |
+| 分支名 | `change/member-session-inbox` |
+
+---
+
+## 卡 4 · PR2 已结束成员 resume 保留团队归属 + 消息端点
+
+**change 名（拟）**：`s3c1-member-resume-team-bound`。
+
+### 目标
+
+- 已结束的成员 resume 后仍属原团队：保留 `parent` / Lead 绑定、`task` 关联和 roster 条目。
+- 消息端点支持续聊后的成员会话，只在该成员处于 idle 或 finished 时接受；收件与回执复用卡 3。
+- **Lead 不在世时会话只读**：可看历史，不能续聊。
+- 不复用「装配成根会话」的 resume 路径。
+- 壳放开 `shell/src/stores/app.ts:1143-1145` 一处拦截，接到成员 resume 语义。
+
+### 非目标
+
+- 不重做运行中成员的收件箱与回执（卡 3）。
+- 不新增协议事件（propose 时再次确认）。
+- 不动 `resolve_question`、`resolve_approval`。
+- 不做 Team 面板、项目总览看板、默认团队助理指针（UI 挂起）。
+- 不做 S3-B 的 `ask_lead` / `answer_question`。
+
+### 改动白名单
+
+| 路径 | 允许的改动 |
+| --- | --- |
+| `src/mini_harness/session/host.py` | `resume_session` / `_reassemble_session` 的成员分支，或新增一条成员 resume 路径；只读判定；成员数上限的检查 |
+| `src/mini_harness/cli/host.py` | `_resume_session`、`_post_message` 的成员分支（后者只加「已续聊成员」一种情形） |
+| `src/mini_harness/tools/subagent.py` | 仅在 fence 继承需要读原任务 fence 时 |
+| `src/mini_harness/session/delegation.py` | 成员数上限的常量或读取处（现有 `MAX_ACTIVE_SUBAGENTS = 8` 在 `:18`） |
+| `src/mini_harness/config/assembly.py`、配置文档对应段 | 成员数上限的配置键（`[team]` 下新增，须进 `_TEAM_KEYS`，`config/assembly.py:56`） |
+| `shell/src/stores/app.ts` | `:1143-1145` 一处 |
+| `tests/test_team_restart_semantics.py`、`tests/test_cli_host.py`、`tests/test_cli_host_history.py`、`tests/test_team_messaging.py`、`tests/test_team_presets.py`、`shell/tests/stores/resume.test.ts` | 对应判据 |
+| `docs/verification/s3c1-member-resume-team-bound-*.md`、`docs/adr/`（新增一份） | 收尾产物 |
+
+### 依赖与阻塞项
+
+- **依赖卡 3 先合入**：消息端点的成员查找、轮末回执都复用卡 3。
+- **ADR 前置（硬）**：触碰 ADR-0071 / 0072 的 roster / inbox 进程内边界。propose 时要写清「续聊成员如何重新登记进 roster、Lead 重启后如何绑定」。它与 05 文档里 D-5 / D-8 和 1a 阶段二的冲突（待用户裁决）直接相关，裁决未下之前不得开工。
+- 冲突点一：`tests/test_team_restart_semantics.py:232` 钉的是「已收尾成员按根会话 resume」，与本卡相反，必须随本卡改写。
+- 冲突点二：`shell/tests/stores/resume.test.ts:154`、`:169` 钉的是「深度大于 0 的会话只读、不自动 resume」，必须随本卡改写。
+- UI 闸门：壳的改动只有 `app.ts` 一处及其测试，已由范围确认解冻；它若拖住内核合并，就单独成一支小 PR，不让内核被 UI 闸门阻塞。
+
+### 唯一写者
+
+一个分支一个写者。执行者：开发工程师 Agent；验收者：测试工程师 Agent（新会话）。
+
+### 可执行验收标准
+
+| # | seam | 命令 | 判据（钉值） |
+| --- | --- | --- | --- |
+| P1 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_team_restart_semantics.py tests/test_cli_host.py -k resume` | 对已结束成员 `POST /sessions/{成员id}/resume` 返回 200；`GET /sessions/{成员id}` 的 `parent_session_id` 等于原 Lead 的 id、`depth` 仍为 1；Lead 的 roster 里出现该成员 |
+| P2 | ④ 日志与折叠 | `uv run pytest -q tests/test_cli_host_history.py` | resume 不写 `session/start`；`GET /sessions/{成员id}/history/events?from=0` 完整回放成员原日志，新轮记录只出现在其后 |
+| P3 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py -k message` | 对续聊后处于 idle 的成员发消息返回 202；成员日志新增 1 条 `user/message` 与 1 个新的 `turn/start`；新轮 `model/request` 的请求体里出现原任务正文 |
+| P4 | ① 回合循环 | 新增用例，用固定应答的假端点 | 新轮结束时成员日志出现 `assistant` 的最终回复；假端点收到的最后一条用户消息等于 P3 发送的内容 |
+| P5 | ⑦ 委派与目标 | `uv run pytest -q tests/test_team_messaging.py` 及新增用例 | 续聊的每一轮，Lead 收到恰好 1 条短回执（复用卡 3 的 I4）；账本已合入时，对应任务的进度字段随该轮变化 |
+| P6 | ⑥ CLI 黑盒 | 新增用例：Lead 已结束或已不在 `state.sessions` | `POST /sessions/{成员id}/messages` 返回 4xx，`code` 在 propose 时钉死；`POST /sessions/{成员id}/resume` 的返回同样在 propose 时钉死；`GET /sessions/{成员id}/history/events?from=0` 仍返回 200 并完整回放 |
+| P7 | ② 工具管线 | 新增用例：原任务 fence 为只读目录子集，续聊后调用越界写 | 结果为 `DENIED_BY_FENCE`；原 fence 之外的目标文件内容不变。用例须在「续聊后退化成会话级 fence」的变异下变红 |
+| P8 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py` | 已有 4 个根会话在跑时，成员 resume 与续聊仍返回 202；第 5 个根会话仍被 `TOO_MANY_SESSIONS` 拒绝 |
+| P9 | ⑥ CLI 黑盒 | 新增用例 | 同时在世的续聊成员数达到配置上限（默认 8）时，下一次成员 resume 被拒；把上限改成 2 后同一用例在第 3 个成员时被拒 |
+| P10 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host_protocol_surface.py tests/test_event_vocabulary.py` | 零修改、全绿 |
+| P11 | 壳 | `cd shell && npx vitest run tests/stores/resume.test.ts` | 深度为 1 的已结束会话被选中并发消息时，发出的是成员 resume 请求（请求与根会话 resume 可区分，断言具体请求）；深度为 0 的会话行为不变 |
+| P12 | 壳 | `cd shell && npx tsc --noEmit` | 退出码 0 |
+
+**端到端场次（UAT 必跑，由独立代理执行）**：打开已结束成员 → 看到完整历史 → 发一条消息 → 模型按上下文作答 → Lead 收到回执 → 任务进度更新 → 关闭 Lead 后再对成员发消息被拒。观察项与期望值写进 `s3c1-member-resume-team-bound-uat.md`。
+
+**变异种子（至少六个）**：
+
+1. resume 走回根会话装配路径 → P1 红。
+2. 续聊后 `parent_session_id` 丢失 → P1 红。
+3. Lead 不在世仍接受消息 → P6 红。
+4. 续聊后不限制成员数 → P9 红。
+5. fence 退化成会话级 → P7 红。
+6. 每轮回执发两条或不发 → P5 红。
+
+### 回滚方式
+
+- 代码：`git revert <合并提交>`；新配置键在回滚后成为未知键，回滚前须先从配置文件删掉。
+- 数据：成员日志里续聊追加的轮次不会随回滚消失；它们仍是没有新增事件类型的合法成员日志。
+
+### 可逆性
+
+代码与配置可逆（配置需一步手工清理）。日志层面不可逆：追加的轮次永久留在成员日志里，须写进 ADR。
+
+### 证据标注规则
+
+- P1–P12 每条记命令、退出码、关键输出原文、标注。
+- 「模型按上下文作答」由 P4 的请求体与回复对照得出，标 `inferred`；真实端点另跑一次真实模型的续聊，标 `measured`。
 - 真实端点至少覆盖「续聊后回执到 Lead」一条链路；拿不到凭据保持 BLOCKED。
 
 ### 预估行数与 PR 拆分
 
 | 项 | 估计（`guess`） |
 | --- | --- |
-| 源码 | 250–350 行（`host.py` 为主） |
-| 测试 | 300–420 行（Python）+ 壳测试 40–80 行 |
-| PR | 三支串行：C1-K1「成员 resume 保留归属 + 只读边界 + 成员数上限」（C1、C2、C8、C10–C12）；C1-K2「消息入口 + 回执 + fence 继承 + 进度更新」（C3–C7、C9）；C1-S「壳放开一处」（C13、C14，约 60–120 行，不超过 3 个文件）。C1-K2 基于 C1-K1；C1-S 在 C1-K1 合入后可做 |
-| 分支名 | `change/s3c1-member-resume-team-bound`、`change/s3c1-member-chat-and-receipt`、`change/s3c1-shell-member-resume` |
+| 源码 | 200–300 行（`host.py` 为主） |
+| 测试 | 250–350 行（Python）+ 壳测试 40–80 行 |
+| PR | 按一支准备；实测若超过 400 行，优先把壳的一处放开拆成独立小 PR（不超过 3 个文件），其次把内核拆成「resume 保留归属」「消息入口与 fence 继承」两支串行 |
+| 分支名 | `change/s3c1-member-resume-team-bound` |
 
 ---
 
@@ -321,12 +409,15 @@ npx vitest run --reporter=basic
 
 | 卡 | 是否可独立开工 | 硬前置 | PR 数（估） | 不可逆项 |
 | --- | --- | --- | --- | --- |
-| S3-A | 可以 | ADR 草稿；`triage/accepted` | 1 | 无 |
-| S3-B | 可以，但任务 `blocked` 与四字段落点依赖 Step 1 / Step 2 | `triage/accepted`；两处结果词在 propose 时定值 | 2 | 账本快照里多出的四字段 |
-| S3-C1 | 不可以 | ADR 草稿；D-5 / D-8 与 1a 阶段二冲突的裁决；`triage/accepted` | 3 | 成员日志里追加的轮次 |
+| 1 · S3-A 审批通道复用 | 可以 | ADR 草稿；`triage/accepted` | 1 | 无 |
+| 2 · S3-B 问题通道 | 可以，但任务 `blocked` 与四字段落点依赖 Step 1 / Step 2 | `triage/accepted`；结果词在 propose 时定值 | 2 | 账本快照里多出的四字段 |
+| 3 · PR1 运行中成员收件箱 + 回执 | 已在实现中（用户告知） | `triage/accepted`；`source.kind` 取值待确认 | 1 | 成员日志里追加的轮次 |
+| 4 · PR2 已结束成员 resume 保留团队归属 + 消息端点 | 不可以 | 卡 3 先合入；ADR 草稿；D-5 / D-8 与 1a 阶段二冲突的裁决；`triage/accepted` | 1（超限时再拆） | 成员日志里追加的轮次 |
 
-**开工前须人裁的三件事**：
+**开工前须人裁的五件事**：
 
-1. S3-C1 的 ADR：续聊成员如何重新登记进 roster、Lead 重启后如何绑定。
-2. S3-B 的结果词：超时与无效 `question_id` 用哪个结果词。
-3. S3-C1 的只读拒绝码：Lead 不在世时消息端点返回哪个 `code`。
+1. 卡 4 的 ADR：续聊成员如何重新登记进 roster、Lead 重启后如何绑定。
+2. 卡 2 的结果词：超时与无效 `question_id` 用哪个结果词。
+3. 卡 4 的只读拒绝码：Lead 不在世时消息端点与 resume 端点各返回哪个 `code`。
+4. 卡 3 的 `source.kind` 取值：成员收到的人话用 `human` 还是既有的 `user`。
+5. 卡 3 的轮末取件顺序：排队人话与 Team 消息谁先。
