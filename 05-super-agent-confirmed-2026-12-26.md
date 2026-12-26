@@ -1,4 +1,4 @@
-# exp 之上补 Super-Agent：确认项与落盘清单（修订稿）
+# 05 · exp 之上补 Super-Agent：确认项与落盘清单（修订稿）
 
 **日期**：2026-12-26 · **基线**：`origin/exp/agent-team-0.1.5` @ `d2ac6d34`（`main` @ `dd454487`；本文只读校验，未切分支、未改仓库追踪文件、未 push）
 **状态**：已与用户逐条确认 8 项决策（2026-12-26 原稿），作为进入 OpenSpec propose / ADR 的输入；本修订稿补边界冲突、门禁、拆分与实况校正，仍不改代码。
@@ -10,7 +10,7 @@
 
 exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、树内消息、运行时回执、人话优先唤醒）做掉；**Super-Agent 化还差三件**：①任务账本 + 依赖 DAG（重开 ADR-0073 选 A）；②回执合并 + 代码层自动排程器 + 对账；③成员问题分流（P4-1/P4-2 子集）与壳层双入口 / 项目总览投影。**ACP 后置**。
 
-**修订**：原稿此处写「`protocol` +1」。实况是协议 2 不是 D-1 单独引入的新前置：1a 契约分支（PR #169 @ `0306a6bd`）的路线图已把「durable 任务账本 + 角色标签」定为阶段二、退出判据 `protocol == 2`，而 1a 自己的两个 change 保持 `protocol == 1`（measured，见 §3.1）。D-1 的 `task/changed` 是协议 2 阶段的一项事件类型，不是 D-1 新引入的前置基线；旧壳兼容是既有的 1a 议题（待用户裁决，见 §3.1）。
+**修订**：原稿此处写「`protocol` +1」。实况是协议 2 不是 D-1 单独引入的新前置：1a 契约分支（PR #169 @ `0306a6bd`）的路线图已把「durable 任务账本 + 角色标签」定为它的阶段二（对应 exp 的 Phase 3，映射见 §3.6）、退出判据 `protocol == 2`，而 1a 自己的两个 change 保持 `protocol == 1`（measured，见 §3.1）。D-1 的 `task/changed` 是 Phase 3 协议 2 阶段的一项事件类型，不是 D-1 新引入的前置基线；旧壳兼容是既有的 1a 议题（待用户裁决，见 §3.1）。
 
 ## 1. exp 已交付基线（核对 `d2ac6d34`）
 
@@ -37,7 +37,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 - **结论**：重开 ADR-0073，从 B 案转 A 案；不选 C。DAG 自动排程器 + 重启恢复任务记录必须有独立于会话生命周期的任务实体，B 案做不到。
 - **形状**：只加 **1 个** durable 事件类型 `task/changed`（`action: created|updated|removed` + 完整 task 快照 + `revision` CAS），挂在所属 Lead 根会话日志（`originSessionId`）。字段：`id / title / originSessionId / assignee / status(pending|ready|running|blocked|done|failed|interrupted) / dependsOn[] / writeScopes[] / attempts / lastError / revision`。
 - **归属**：每任务唯一 `originSessionId`；**v1 禁止跨 Lead 依赖**；项目看板只读聚合；host 级写租约跨 Lead 互斥。
-- **修订（协议基线归属）**：标题由「`protocol` +1」改为「`protocol` 2」。1a 路线图 §4 的阶段二已定 `protocol == 2`，1a 自身的两个 change 暂冻结在 `protocol == 1`；D-1 的 `task/changed` 属于协议 2 阶段的一项事件类型，不是 D-1 新引入的前置基线。详见 §3.1。
+- **修订（协议基线归属）**：标题由「`protocol` +1」改为「`protocol` 2」。1a 路线图 §4 的阶段二（对应 exp Phase 3）已定 `protocol == 2`，1a 自身的两个 change 暂冻结在 `protocol == 1`；D-1 的 `task/changed` 属于协议 2 阶段的一项事件类型，不是 D-1 新引入的前置基线。详见 §3.1。
 - **代价**：
   1. `protocol` 1→2：新壳兼容旧日志（无事件=空板）；兼容矩阵测试。**修订**：原稿写「旧壳读到 `task/changed` 必须 fail-loud」，实测不是这样——现壳投影入口不读 `protocol` 字段，对 `task/changed` 静默忽略，真正的风险是静默丢事件而不是崩溃。这是既有的 1a 议题，处理建议见 §3.1（待用户裁决）；壳渲染不是本 change 的阻塞项。
   2. 单写者重裁：调度器任务服务写 Lead 根日志必须走宿主唯一串行写入通道（ADR 写清），并测与轮循环追加的先后。
@@ -115,7 +115,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 
 | 步 | 内容 | 依赖/产出 |
 | --- | --- | --- |
-| **Step 0 收口 exp** | **修订**：未归档 change 逐个 sync/archive；补 `team-model-tiering` 剩余判据与收尾四项；在途 PR 按顺序收口（见 §7）；随后按门禁合入 `main`：三端 `gates` 全绿 + 独立验收（新会话）PASS + 用户人审合并，agent 不合并；合入单位待设计评审确定，默认按 change 拆分 | 否则后续全压在未验收分叉上；前置条件见 §3.2 |
+| **Step 0 收口 exp** | **修订**：未归档 change 逐个 sync/archive；补 `team-model-tiering` 剩余判据与收尾四项；在途 PR 按顺序收口（见 §7）；**当前暂不合并 `main`**。合入目标与前置不变：按 change 拆 PR、三端 `gates` 全绿 + 独立验收（新会话）PASS + 用户人审合并，agent 不合并；触发合并的条件是「功能与产品壳稳定」。壳不稳定不阻塞 exp 内部推进，只阻塞 exp → `main` 合入。合入单位待设计评审确定，默认按 change 拆分 | 否则后续全压在未验收分叉上；前置条件见 §3.2 |
 | **Step 1 任务账本 + ADR** | 新 ADR 重开 0073 选 A；`task/changed` 事件、`protocol` 2、单写者仲裁、词表/fold/replay、attempt 记录与启动对账 | 拟定 change：`team-task-ledger`（**修订**：须再拆，见 §3.3） |
 | **Step 2 调度器 + 回执合并 + 对账** | ready 重算、DAG 拓扑派单、写作用域排队互斥（D-6）、回执两层合并（D-2）、成员终态由代码层落账（D-8）、idle 默认调整观察（D-7） | 拟定 change：`team-task-scheduler`（**修订**：须拆成至少 4 件，见 §3.3） |
 | **Step 3 成员问题分流 + 审批上抛** | 成员 `ask_user` 放开 + 跨会话卡投影 + 5 类分流 + 往返上限 3（D-4）；修 ADR-0077 G-1/G-4 | 拟定 change：`team-approval-surface`（P4-1/P4-2 子集） |
@@ -140,7 +140,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 **处理建议**（既有 1a 议题，待用户裁决，三选一或组合）：
 
 1. **协议写入与壳渲染解耦**（推荐作为默认）：D-1 的 change 只做内核侧——词表、`PROTOCOL_VERSION`、fold/projection/replay 判据、Python 读侧 fail-loud；壳渲染器另立 change。
-2. **过渡期的旧壳容忍**：阶段二落地后、壳 change 合入前，旧壳对 `task/changed` 的现状行为是静默忽略，不是 fail-loud。这与路线图「不静默降级」的退出判据不一致，需要明确写成过渡策略及其截止条件（壳 change 合入即结束）。
+2. **过渡期的旧壳容忍**：Phase 3 的账本事件落地后、壳 change 合入前，旧壳对 `task/changed` 的现状行为是静默忽略，不是 fail-loud。这与路线图「不静默降级」的退出判据不一致，需要明确写成过渡策略及其截止条件（壳 change 合入即结束）。
 3. **把壳改动显式标为不阻塞项**：在 D-1 相关 change 的 tasks 里写明「壳 fail-loud 与渲染器随 UI 轨道另立 change，不作为本 change 归档条件」，并在 ADR 里记下过渡期差异。
 
 **Step 4 壳层收口怎么摆**：
@@ -158,7 +158,8 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 
 **Step 0 的正确读法**：
 
-- exp 的收口目标就是按门禁合入 `main`：每个 PR 过三端 `gates` 全绿 + 独立验收（新会话）PASS，再由用户人审合并；agent 不合并。
+- exp 的合入目标不变：按门禁合入 `main`，每个 PR 过三端 `gates` 全绿 + 独立验收（新会话）PASS，再由用户人审合并；agent 不合并。
+- **当前暂不合并 `main`**（用户 2026-12-26 口径）：触发条件是「功能与产品壳稳定」。壳不稳定不阻塞 exp 内部推进，只阻塞 exp → `main` 合入。
 - 原稿把「合入 `main`」写成 Step 0 的一项动作，方向正确，但没写前置条件；本稿补上三端 `gates`、独立验收（新会话）、用户人审合并这三项前置。
 - 合入单位待设计评审确定，默认按 change 拆分。
 - exp 当前状态（measured）：`d2ac6d34` 不是 `main` 的祖先，`main` 是 exp 的祖先，exp 领先 `main` 379 个提交、落后 0 个。原稿「exp 未合入 `main`」这句作为事实仍然成立。
@@ -223,7 +224,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | 非目标 | 缺 | 缺 | 缺 | 缺 |
 | 可执行验收标准 | 只有判据方向，没有钉值 | 同左 | 同左 | 同左 |
 | 改动白名单 | 缺 | 缺 | 缺 | 缺 |
-| 依赖与阻塞项 | 缺（与 1a 阶段二的先后未定） | 缺（依赖 Step 1） | 缺 | 缺（UI 闸门状态未写） |
+| 依赖与阻塞项 | 缺（与 Phase 3 账本、1a 契约的先后未定） | 缺（依赖 Step 1） | 缺 | 缺（UI 闸门状态未写） |
 | 唯一写者 | 缺 | 缺 | 缺 | 缺 |
 | 回滚方式 | 缺 | 缺 | 缺 | 缺 |
 | 可逆性 | 缺 | 缺 | 缺 | 缺 |
@@ -234,10 +235,22 @@ UAT 场次手册骨架同样未立（propose 时立）。
 ### 3.6 文档编号与落点（修订新增）
 
 - exp 的 `docs/agent-team/` 现有 `README.md` 与 `01-roadmap`、`02-architecture-and-boundaries`、`03-decisions-and-risks`、`04-phase4-exit-criteria`（measured）。
-- **编号**：本篇应为 **05**。原文件名的「04」与已有的 `04-phase4-exit-criteria.md` 撞号。
+- **编号**：本篇定为 **05**（用户 2026-12-26 确认）。原文件名的「04」与已有的 `04-phase4-exit-criteria.md` 撞号。
 - **落点**：落在 exp 的 `docs/agent-team/05-super-agent-confirmed-2026-12-26.md`，经只改 `docs/**` 的 PR 进入 exp。
 - **性质**：它是决策记录与 propose 的输入，不是规格。8 项决策里难回退的（D-1 账本载体、D-2 推翻 BL-08、D-5 重启语义、D-6 互斥升级、D-8 持久化边界）仍须按 `domain-modeling` 的 `ADR-FORMAT` 另写 ADR。
-- **待用户裁决**：1a 分支（`0306a6bd`）的 `01-roadmap.md` 已改写为 v0.3/v0.4 的三阶段路线，而 exp head 上的 `01-roadmap.md` 仍是 Phase 1–4。本篇的 Step 1–4 与 1a 的阶段二/阶段三是两套编号，需用户裁决以哪套为准，再在 01-roadmap 里写一张对照表，避免两份路线并存。
+- **路线编号（用户 2026-12-26 确认）**：以 exp 的 `01-roadmap.md`（Phase 1–4）为主轴编号，不新增第三套。本文的 Step 1–4 只是执行顺序编号，不是路线阶段；下表是三者的映射。
+
+| exp `01-roadmap.md`（主轴） | 1a 契约三阶段（#169 @ `0306a6bd`） | 本文 |
+| --- | --- | --- |
+| Phase 0 决策与 ADR | 1a 记为已完成（ADR-0071–0074 已落盘） | 无 |
+| Phase 1 子会话运行中可见、可看、可停，结构化回执 | 1a 记为「属阶段一的底座」，不占阶段 | 无（已交付，只剩归档） |
+| Phase 2 Team MVP：成员条目、消息、预算、轻任务板 | 阶段一：角色寻址与读面收敛（`protocol` 1；`agent-team-role-label`、`agent-team-role-delivery`、拟名的 `subagent-live-snapshot-status`） | 无（1a 契约，未开工） |
+| Phase 3 信任层：验证门、静态模型分级、账本按需 | 阶段二：durable 任务账本 + 角色标签（`protocol` 2） | Step 1 任务账本；Step 2 调度器、回执合并、对账 |
+| Phase 4 Web 壳下一形态（`shell-agent-workbench` 另轨）；`04-phase4-exit-criteria.md` 的 P4-1…P4-5 | 阶段三：role-scoped 记忆 + 工位面板 | Step 3 成员问题分流（P4-1/P4-2 子集）；Step 4 壳层（对应 P4-5） |
+| 不属于任何 Phase：收口 | 无 | Step 0 |
+
+- **映射说明**：左两列取自两份路线原文，1a 在其 §8 自带了与旧路线的对应表（measured）。右列是本文的落位，有两处 1a 没有列出：Step 2 的调度器、回执合并、写作用域排队互斥、idle 调整，以及 Step 3 的成员问题分流，都不在 1a 三阶段的内容里（inferred，依据是 1a 总览表与各阶段标题）。1a 路线把预算、验证门、模型分级移出主线，而 exp 路线把它们留在 Phase 2 / Phase 3；按用户口径以 exp 路线为准，1a 那份对应表里的「偏差待人裁」一项随之不再适用。
+- **仍待用户裁决**：D-5 / D-8 与 1a 阶段二的冲突（见 D-5）。
 
 ## 4. 关键决策台账
 
@@ -266,7 +279,7 @@ UAT 场次手册骨架同样未立（propose 时立）。
 
 - exp 代码（`d2ac6d34`，行号本稿已逐条核对）：`session/host.py:596-658`（回执/notify）、`host.py:1704-1716`（轮末优先级）、`host.py:1146-1272`（Team 通道）、`host.py:1568-1582`（人话队列深度 1，`submit_message`）、`loop/turn_loop.py:2013-2106`（轮边界取件/成员等待）、`tools/subagent.py:315/370`（成员裁 ask_user + UNAVAILABLE）、`cli/host.py:1049-1059` 与 `1200`（运行中成员活流；**修订**，替代原 `cli/host.py:648-651`）、`cli/host.py:91/515`（`PROTOCOL_VERSION`）、`shell/src/core/reduce.ts:14-26`（壳投影不区分事件类型）。
 - ADR：0071（共享底座/roster deferred，`accepted`）、0072（消息载体/轮边界/进程内 inbox，`accepted`）、0073（任务账本 B 案，`proposed`，待被新 ADR 取代）、0076（写租约，`proposed`）、0077（plan 收口 + G-1/G-4，`accepted`）。0079（preset 双读迁移窗口）只在 #201/#216 分支上，0080（openspec 门禁收窄）只在 #210 草稿上，均未进 exp（measured）。
-- 文档：`origin/exp/agent-team-0.1.5:docs/agent-team/01–04`；`0306a6bd:docs/agent-team/01-roadmap.md` §4（阶段二与协议 2）；`/Users/vincento/Downloads/acp-external-member-mvp-roadmap (1).md`；原型 v10.1 口径 `docs/prototype-agent-team-schedule-2026-12-24.html`。
+- 文档：`origin/exp/agent-team-0.1.5:docs/agent-team/01–04`；`0306a6bd:docs/agent-team/01-roadmap.md` §4（阶段二与协议 2）与 §8（与旧路线的对应表）；`/Users/vincento/Downloads/acp-external-member-mvp-roadmap (1).md`；原型 v10.1 口径 `docs/prototype-agent-team-schedule-2026-12-24.html`。
 
 ## 7. 收口现状与下一步（修订新增）
 
@@ -277,7 +290,7 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 3. **18 个未归档 change**。其中 0 勾未动的两个是 `harness-feedback-loop`（32 未勾）与 `shell-agent-team-mvp`（21 未勾，UI，挂起）；其余多数只剩 1–2 项收尾（如 `agent-team-budget-and-limits`、`agent-team-messaging`、`subagent-live-visibility`、`team-member-surface` 各 1–2 项未勾），`bl06-plan-advisory` 剩 7 项，`interaction-summary-collapse` 剩 4 项。逐个补齐后 sync 进主规格并归档。
 4. **`openspec validate --all --strict`**。`d2ac6d34` 上实测 23 通过 / 30 失败（共 53 项）。抽样所见失败都是 `--strict` 把「Requirement 文本超过 500 字符」「Purpose 仍是占位」两类告警升成失败；失败项含多个主规格（如 `web-shell`、`config-layering`、`subagent-delegation`）和 `subagent-live-entry-shape`、`interaction-summary-collapse`、`app-auto-update` 三个 change，完整清单待核。#210（ADR 0080，把门禁收窄为「本 change 全绿 + 无新增红」）仍是 draft，合并后门禁口径才确定。
 5. **未闭的缺陷与保留项**。#214（macOS 上 SIGINT 落在 chat 子进程 spawn 窗口时整进程以 -2 退出，gates 偶发红）未修；#208 按用户要求保留为 draft；#213 是 nightly-2026-12-26 的 umbrella draft，不合并。
-6. **然后才轮到 Step 1**。Step 1 的第一个 change 立契约卡、补 DoR、调研 DSH 对应实现，经 `triage/accepted` 后才开跑。开工前须先裁 D-5 与 1a 阶段二的 supersede 口径（§3.1，待用户裁决）；Step 0 的合入单位在设计评审时确定，默认按 change 拆分（§3.2）。
+6. **然后才轮到 Step 1**。Step 1 的第一个 change 立契约卡、补 DoR、调研 DSH 对应实现，经 `triage/accepted` 后才开跑。开工前须先裁 D-5 与 1a 阶段二的 supersede 口径（§3.1，待用户裁决）；Step 0 的合入单位在设计评审时确定，默认按 change 拆分（§3.2）。exp 当前暂不合并 `main`，直到功能与产品壳稳定；这不阻塞 exp 内部的 Step 1–3 推进。
 
 ## 8. 修订记录
 
@@ -291,12 +304,12 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 | R4 | §1 流程态 | 「十多个」改为 18 个未归档 change | 实测目录数 |
 | R5 | D-3、§3.1 | D-3 拆成内核/协议部分与壳层部分；给出协议写入与壳渲染解耦、过渡期旧壳容忍、壳改动标不阻塞三条处理建议 | 2026-12-21 决策：UI 挂起且不得作为 exp 阻塞条件；壳侧目前没有 fail-loud 机制，要做就是 UI 改动 |
 | R6 | D-5 | 标出与 1a 阶段二「必须 supersede ADR-0071/0072」的出入，标「待用户裁决」 | 两份文档对 roster/inbox 是否保持进程内说法相反，propose 前须统一 |
-| R6b | D-5、§3.6、台账 D-5 | 两处「待对齐」改标「待用户裁决」（D-5/D-8 与 1a 的冲突、两套路线编号） | 用户要求保留在文内、不等裁决，用统一标记便于后续检索 |
+| R6b | D-5、§3.6、台账 D-5 | D-5/D-8 与 1a 阶段二的冲突改标「待用户裁决」 | 用户要求保留在文内、不等裁决，用统一标记便于后续检索 |
 | R7 | D-8 表第 ③④ 行 | 给 ③ 补行号（children 在 `host.py:1120`），④ 的 inbox 精确到 `host.py:1122`（原写 1122-1123，1123 是 Team 通道字段） | 核对 `HostState.__init__` 后逐字段对应 |
-| R8 | Step 0、§3.2 | Step 0 的合入目标保留，补清三项前置（三端 gates、独立验收新会话、用户人审合并；agent 不合并）；合入单位写为「待设计评审确定，默认按 change 拆分」；nightly/RC/stable 只作发布通道背景一句带过 | `main` 只读，agent 不合并；用户 2026-12-26 确认 Step 0 方向 |
+| R8 | Step 0、§3.2、§7 第 6 项 | Step 0 的合入目标与三项前置不变（按 change 拆 PR、三端 gates、独立验收新会话、用户人审合并；agent 不合并）；写明当前暂不合并 `main`，触发条件为「功能与产品壳稳定」，壳不稳定只阻塞 exp → `main` 合入、不阻塞 exp 内部推进；合入单位写为「待设计评审确定，默认按 change 拆分」；nightly/RC/stable 只作发布通道背景一句带过 | `main` 只读，agent 不合并；用户 2026-12-26 口径 |
 | R9 | D-1 代价 6、§3.3 | Step 1–4 拆成约 11 个 change，给出各自的改动白名单方向 | 单 PR ≤ 400 行且 ≤ 20 文件、一个 change 一件事；原稿「至少两个 change」不够 |
 | R10 | §3.4 | 新增 workbench 迁入与 Step 2 调度器的职责边界表和四件待对齐事项 | 用户 12-25 口径；两边都涉及「调度/排期」，名词与数据归属须先分开 |
 | R11 | §3.5 | 新增流程约束说明与 DoR 缺失项矩阵 | 四个 Step 均无契约卡，功能类 change 须先 `triage/accepted`，验收须独立新会话 |
-| R12 | §3.6 | 定编号 05 与落点 exp 的 `docs/agent-team/`；标出与 1a 三阶段路线的对照缺口 | 原文件名 04 与 `04-phase4-exit-criteria.md` 撞号；exp head 与 `0306a6bd` 的 01-roadmap 是两套阶段编号 |
+| R12 | 标题、§3.6 | 文档编号定为 05，落点 exp 的 `docs/agent-team/`；新增 1a 三阶段 ↔ exp Phase 1–4 ↔ 本文 Step 1–4 的映射表，路线阶段改用 Phase 表述，Step 只作执行顺序编号 | 用户 2026-12-26 确认：04 与 `04-phase4-exit-criteria.md` 撞号；路线以 exp `01-roadmap.md` 为主轴，不新增第三套编号 |
 | R13 | §6 | ADR 状态按实况标注；0079、0080 标为未进 exp | exp head 上 `docs/adr/` 最大编号是 0078 |
 | R14 | §7 | 新增「收口现状与下一步」 | 任务书要求；按处理顺序列出六项缺口 |
