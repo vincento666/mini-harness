@@ -185,7 +185,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | 2 | `team-idle-default` | idle 默认值与记账（D-7） | `config/assembly.py`、成员存活逻辑 |
 | 3 | S3-A 审批通道复用 | 成员审批门接到 `HostApprovalGate`；`resolve_approval` 扩到运行中成员 | `tools/subagent.py`、`session/host.py`、`cli/host.py` |
 | 3 | S3-B 问题通道 | 成员 `ask_lead` + Lead `answer_question` + 账本四字段 + Lead 分流三档 | 审批面、`tools/team_messaging.py`、账本 |
-| 3 | S3-C1 已结束成员续聊 + 回执 | 壳放开子会话 resume、续聊回执、单独计数、fence 继承 | `shell/src/stores/app.ts`、`session/host.py` |
+| 3 | S3-C1 已结束成员续聊 + 回执 | 成员 resume 保留团队归属（成员分支或新增路径）、消息端点支持成员、续聊回执、成员数上限、fence 继承 | `session/host.py`、`cli/host.py`、`tools/subagent.py`、`shell/src/stores/app.ts` |
 
 （Step 3 原拟的 `team-member-ask-user` / `team-approval-routing` 两件已被上表三件取代，范围以 §3.7 为准。）
 | 4 | `team-default-lead-pointer`（内核） | 默认团队助理指针与回退、项目只读聚合投影 | 元数据读写、host 路由 |
@@ -279,15 +279,17 @@ Step 3 按下面三件可做的范围推进，外加一件只设计的。**边�
 
 任务 `blocked` 依赖 Step 2 的账本；若 S3-B 先做，则先落 question 对象。
 
-**S3-C1 已结束成员续聊 + 回执（必做）**
+**S3-C1 已结束成员续聊 + 回执（必做；口径已修订：续聊会话保留团队归属）**
 
-- **后端已有，不用新做**：成员日志落在 `sessions/<id>.jsonl`（`tools/subagent.py:357`）；resume 与根会话共用一条路径（`tests/test_team_restart_semantics.py:232` 钉住）；发消息走 `POST /sessions/{id}/messages`（`cli/host.py:410`）。
-- **壳**：放开 `shell/src/stores/app.ts:1143-1145` 对深度大于 0 的会话的 resume 拦截，这是最小解冻。
-- **回执**：续聊出来的仍是根会话，不改 roster。每轮结束向原 Lead 发一条短回执（轮末 + 末条回复摘要），Lead 侧合并进批次消息；Lead 已不在世则落日志后丢弃。
-- **约束**：
-  - 续聊的成员必须单独计数，不计入根会话的 4 个名额。mini 的根会话上限是 4（`host.py:76`）；续聊成员若占用这 4 个名额，会把新会话挤掉。
-  - 续聊后的写作用域必须继承原任务的 fence；退化为会话级就是权限放大，需要测试钉住。
-- **后续可选项**：「保留成员身份」要改 `_reassemble_session`，归 ADR-0071，本轮不做。
+- **要求**：resume 之后会话仍属原团队——保留 `parent` / Lead 绑定、`task` 关联和 roster 条目，不能退化成独立的根会话。否则任务进度不更新、回执到不了 Lead，状态与行为不自洽。进度更新与每轮回执都走团队通道。
+- **已有、可复用的基础**：成员日志落在 `sessions/<id>.jsonl`（`tools/subagent.py:357`）；发消息走 `POST /sessions/{id}/messages`（`cli/host.py:410`）。注意：现有的「已收尾成员按根会话 resume」路径（`tests/test_team_restart_semantics.py:232` 钉住）**不符合新口径，不复用**。
+- **实现方向**：在 `_reassemble_session` 增加成员分支（保留 `entry=subagent`、`parent_id`、`task_id`），或新增一条成员 resume 路径。`POST /sessions/{id}/messages` 需要支持成员会话，并且只在该成员处于 idle 或 finished 时接受消息。
+- **边界**：**Lead 不在世时会话只读**——可以看历史，不能续聊，避免产生无主成员。
+- **连带**：续聊会话不再占用根会话的 4 个名额（`host.py:76`）；但需要给同时在世的成员数设一个显式上限（对齐 8），作为配置项。
+- **壳**：仍要放开 `shell/src/stores/app.ts:1143-1145` 对深度大于 0 的会话的 resume 拦截，但调用的是成员 resume 语义，不是根会话 resume。
+- **回执**：每轮结束向原 Lead 发一条短回执（轮末 + 末条回复摘要），Lead 侧合并进批次消息。
+- **约束**：续聊后的写作用域必须继承原任务的 fence；退化为会话级就是权限放大，需要测试钉住。
+- **风险**：触碰 ADR-0071 / 0072 的 roster / inbox 进程内边界。propose 时要写清两点：续聊成员如何重新登记进 roster；Lead 重启后如何绑定。
 
 **S3-C2 运行中成员接管（只设计，不排实现）**
 
@@ -311,7 +313,7 @@ Step 3 按下面三件可做的范围推进，外加一件只设计的。**边�
 | D-8 | 持久化边界 | 账本+成员日志持久；roster/inbox 进程内；**对账由代码层终态落账 + 启动对账兜底** | 在途消息会丢；靠账本补算 |
 | S3-A | 审批通道复用 | **范围已确认，未开工**：成员审批门接 `HostApprovalGate`，`resolve_approval` 扩到运行中成员 | 端点查找范围扩大；超时与取消的 fail-closed 判据 |
 | S3-B | 问题通道 | **范围已确认，未开工**：`ask_lead` + `answer_question` + 账本四字段 + Lead 分流三档；取代 D-4 的问题部分 | 任务 `blocked` 依赖 Step 2 |
-| S3-C1 | 已结束成员续聊 + 回执 | **范围已确认，未开工，必做**：壳放开 resume 拦截，续聊会话向原 Lead 发短回执 | 单独计数、fence 继承须测试钉住；续聊后不保留成员身份（可选项，归 ADR-0071） |
+| S3-C1 | 已结束成员续聊 + 回执 | **范围已确认，未开工，必做；口径已修订**：续聊会话保留团队归属并绑定原 Lead，不复用「装配成根会话」的 resume 路径；Lead 不在世时会话只读 | 触碰 ADR-0071/0072 的进程内边界；成员数需显式上限（对齐 8）；fence 继承须测试钉住 |
 | S3-C2 | 运行中成员接管 | **只设计，不排实现** | 形状待定；依赖 S3-A |
 
 ## 5. 实现期可调参数（已给推荐默认，不再另拍）
@@ -340,7 +342,7 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 4. **`openspec validate --all --strict`**。`d2ac6d34` 上实测 23 通过 / 30 失败（共 53 项）。抽样所见失败都是 `--strict` 把「Requirement 文本超过 500 字符」「Purpose 仍是占位」两类告警升成失败；失败项含多个主规格（如 `web-shell`、`config-layering`、`subagent-delegation`）和 `subagent-live-entry-shape`、`interaction-summary-collapse`、`app-auto-update` 三个 change，完整清单待核。#210（ADR 0080，把门禁收窄为「本 change 全绿 + 无新增红」）仍是 draft，合并后门禁口径才确定。
 5. **未闭的缺陷与保留项**。#214（macOS 上 SIGINT 落在 chat 子进程 spawn 窗口时整进程以 -2 退出，gates 偶发红）未修；#208 按用户要求保留为 draft；#213 是 nightly-2026-12-26 的 umbrella draft，不合并。
 6. **然后才轮到 Step 1**。Step 1 的第一个 change 立契约卡、补 DoR、调研 DSH 对应实现，经 `triage/accepted` 后才开跑。开工前须先裁 D-5 与 1a 阶段二的 supersede 口径（§3.1，待用户裁决）；Step 0 的合入单位在设计评审时确定，默认按 change 拆分（§3.2）。exp 当前暂不合并 `main`，直到功能与产品壳稳定；这不阻塞 exp 内部的 Step 1–3 推进。
-7. **Step 3 的范围已确认**（§3.7）。S3-A / S3-B / S3-C1 三支 PR 都还没有契约卡，也都没有 `triage/accepted`；S3-C1 的后端路径已在，缺的只是壳的一处拦截和回执。S3-C2 只设计，不进排期。
+7. **Step 3 的范围已确认**（§3.7）。S3-A / S3-B / S3-C1 三支 PR 都还没有契约卡，也都没有 `triage/accepted`；S3-C1 的后端只有日志和消息端点两项可复用；成员 resume 保留团队归属这条路径尚未实现。S3-C2 只设计，不进排期。
 
 ## 8. 修订记录
 
@@ -367,3 +369,4 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 | R16 | D-4、§3.7 末段、§3.7 S3-C1 约束、台账 D-4 与 S3-B | D-4 原文保留并标「已被取代」，写明拆成两半：审批部分归 S3-A，问题部分归 S3-B（成员 `ask_lead` → Lead `ask_user` 上人），成员不再有 `ask_user` 目标形态；删去「落地形态还是替代，待用户裁决」一句；S3-C1 补一条约束：续聊成员必须单独计数，不计入根会话的 4 个名额（`host.py:76`） | 用户裁决 S3-B 取代 D-4；续聊成员若占用根会话名额会把新会话挤掉 |
 | R17 | §0 | 「成员问题分流（P4-1/P4-2 子集）」改为 S3-B 的表述：成员 `ask_lead` → Lead 分流，Lead 不能决时用自己的 `ask_user` 上人 | 与 D-4 已被 S3-B 取代保持一致 |
 | R18 | §1 两处行号 | `config/assembly.py` 的行号按 `360780c2` 更新（`TeamPresetCatalog` 与 `rejected` 由 353/473 改为 431/557，idle 默认值由 551 改为 635），并保留旧值 | #216 合入后该文件行号后移，原行号是 `d2ac6d34` 时测的 |
+| R19 | §3.3 S3-C1 行、§3.7 S3-C1、台账 S3-C1、§7 第 7 项 | S3-C1 口径改为「续聊会话保留团队归属、绑定原 Lead」：不复用装配成根会话的 resume 路径，改为成员分支或新增成员 resume 路径；消息端点支持成员且只在 idle / finished 时接受；Lead 不在世时会话只读；不占根会话 4 个名额，另设成员数上限（对齐 8）；删除「保留成员身份是后续可选项」 | 用户修订口径：退化成独立根会话会造成任务进度不更新、回执到不了 Lead |
