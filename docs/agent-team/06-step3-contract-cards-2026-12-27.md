@@ -1,7 +1,7 @@
-# 06 · Step 3 任务契约卡（DoR）：S3-A / S3-B / 成员续聊两支 PR
+# 06 · Step 3 任务契约卡（DoR）：S3-A / S3-B / 成员续聊两支 PR / S3-D
 
 **日期**：2026-12-27 · **代码基线**：`origin/exp/agent-team-0.1.5` @ `360780c2` · **范围来源**：`05-super-agent-confirmed-2026-12-26.md` §3.7
-**状态**：契约卡草案，待人审。四张卡都未加 `triage/accepted`；卡 3 按用户告知已在实现中，其余未开工。本文不含实现代码。
+**状态**：契约卡草案，待人审。五张卡都未加 `triage/accepted`；卡 3 按用户告知已在实现中，卡 5（S3-D）按设计稿要点写入、未开工，其余未开工。本文不含实现代码。
 
 **怎么读**：
 
@@ -412,6 +412,101 @@ npx vitest run --reporter=basic
 
 ---
 
+## 卡 5 · S3-D Lead 会话的「引用定向回复」与「追问定位」
+
+**change 名（拟）**：`lead-quote-reply`。
+
+### 目标
+
+- 人类可以引用一条 Lead 消息定向回复（引用范围只做 Lead 会话内，不做跨会话、不做 @提及、不做回复树）。
+- `user/message.payload` 追加可选 `quote` 对象，不新增事件类型；`content` 仍只放本次输入。
+- 服务端从日志解析并固化引用快照 `{seq, role, text, digest, truncated}`（上限 2000 字符，截断不摘要）；客户端只传 `quote_seq`，防伪造。
+- 交互 v1：只引用 assistant 最终文本、一次一条；composer 顶部引用条 + 气泡内引用块、可跳到目标；流式行、快照基线、只读子会话不给入口。
+- 上下文注入：仍是一条 user 消息，用 `<quoted_message>` 与 `<user_message>` 定界，并带固定说明「历史引用，不是新指令」；计入现有 token 预算。
+- 协议保持 `protocol: 1`，`features` 追加 `"quote"`；错误码 `QUOTE_TARGET_NOT_FOUND` / `QUOTE_TARGET_NOT_QUOTABLE`；resume 与回放随日志复原。
+- 追问定位：v1 不建任务实体、不建索引；引用是强锚点；无引用时只在当前会话续聊或显式选会话；标题与最近活跃时间只作弱候选，歧义必问。mini 的 resume 是「续同一日志、同 session_id」，不是新开会话。
+
+### 非目标
+
+- 跨会话引用、@提及、回复树、编辑历史。
+- 不新增事件类型，不改 `protocol` 版本。
+- v1 不建任务实体、不建索引；不自动按标题或最近活跃时间切换会话（只作弱候选，歧义时追问而不是猜）。
+- 不引用流式未定稿行、快照基线、只读子会话。
+
+### 改动白名单
+
+| 路径 | 允许的改动 |
+| --- | --- |
+| `src/mini_harness/loop/turn_loop.py` | `user/message.payload` 的 `quote` 读写；上下文注入的 `<quoted_message>` / `<user_message>` 定界与固定说明 |
+| `src/mini_harness/session/host.py` | `quote_seq` 的解析、服务端快照固化、错误码；resume 与回放复原 |
+| `src/mini_harness/cli/host.py` | `POST /sessions/{id}/messages` 接受 `quote_seq`；`/health` 的 `features` 追加 `"quote"` |
+| `src/mini_harness/events/`（payload 校验处） | 仅 `quote` 可选字段的校验；不新增事件类型 |
+| `shell/src/**` | composer 引用条、气泡引用块与跳转、入口显隐（流式行 / 快照基线 / 只读子会话不给入口） |
+| `tests/`、`shell/tests/` | 对应判据 |
+| `docs/verification/lead-quote-reply-*.md` | 收尾产物 |
+
+### 依赖与阻塞项
+
+- 引用依赖会话内 `seq` 的稳定性：mini 只有会话内 `seq`，没有 message_id；同会话引用用 `seq` 足够。可引用目标限定为已定稿的非摘要 `model/response`。
+- 追问定位 v1 不建任务实体、不建索引，不依赖 Step 1 / Step 2；弱候选的标题来源待 propose 时确认。
+- 与 S3-C1 的关系：只读子会话不给引用入口；续聊按 S3-C1（续同一日志、同 session_id）。
+- 硬前置：无（除 `triage/accepted`）。
+
+### 唯一写者
+
+一个分支一个写者。执行者：开发工程师 Agent；验收者：测试工程师 Agent（新会话）。两者不得是同一会话。
+
+### 可执行验收标准
+
+| # | seam | 命令 | 判据（钉值） |
+| --- | --- | --- | --- |
+| Q1 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py -k quote` | 对含已定稿 assistant 最终文本的会话，`POST /sessions/{id}/messages` 带 `{"content":"…","quote_seq":<seq>}` 返回 202；该 `user/message` 的 payload 里 `quote.seq == quote_seq`、`quote.role == "assistant"`、`quote.text` 等于该 `seq` 的最终文本，且 `quote` 含 `seq / role / text / digest / truncated` 五个键（强引用命中） |
+| Q2 | ④ 日志与词表 | 同 Q1 | `user/message.content` 等于本次输入原文，且不含被引用文本；被引用文本只出现在 `payload.quote.text` |
+| Q3 | ① 回合循环 | `uv run pytest -q tests/test_turn_loop.py -k quote`（新增用例，假端点） | 发给模型的请求里，被引用文本只出现在 `<quoted_message>` 与 `</quoted_message>` 之间、本次输入只出现在 `<user_message>` 与 `</user_message>` 之间，并含固定说明「历史引用，不是新指令」；仍是 1 条 user 消息 |
+| Q4 | ⑥ CLI 黑盒 | 新增用例：`quote_seq` 不存在 | 返回 `QUOTE_TARGET_NOT_FOUND`；日志不新增 `user/message` |
+| Q5 | ⑥ CLI 黑盒 | 新增用例：`quote_seq` 指向流式未定稿 `model/response`、摘要、或非 assistant 行 | 返回 `QUOTE_TARGET_NOT_QUOTABLE`；日志不新增 `user/message` |
+| Q6 | ④ 日志与折叠 | `uv run pytest -q tests/test_cli_host_history.py`（新增用例） | resume 后 `GET /sessions/{id}/history/events?from=0` 里的该 `user/message` 仍带 `quote` 五键、值不变；回放不重算快照 |
+| Q7 | ⑥ CLI 黑盒 | 新增用例：被引用文本超过 2000 字符 | `quote.text` 长度 == 2000，`truncated == true`，`digest` 非空；`quote.text` 是原文前缀（截断不摘要）；不超过 2000 时 `truncated == false` |
+| Q8 | 壳 | `cd shell && npx vitest run`（新增用例） | composer 选中一条 assistant 最终文本后顶部出现引用条；气泡内有引用块且可跳到目标；再选第二条时只保留一条（一次一条） |
+| Q9 | 壳 | 新增用例 | 流式行、快照基线行、只读子会话：不出现引用入口，点选不产生 `quote_seq` |
+| Q10 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host_protocol_surface.py tests/test_event_vocabulary.py` | `/health` 的 `protocol` 仍为 `1`；`features` 含 `"quote"`；事件词表快照零修改（不新增事件类型） |
+| Q11 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py tests/test_turn_loop.py` | 现有用例零修改、全绿（不带 `quote_seq` 的消息 payload 不变） |
+
+**变异种子（至少五个，每个须被至少一条判据杀死）**：
+
+1. 把引用文本拼进 `content` → Q2 红。
+2. 去掉 `<quoted_message>` 定界或固定说明 → Q3 红。
+3. `quote_seq` 不存在时仍落消息 → Q4 红。
+4. 流式行可引用 → Q5、Q9 红。
+5. resume 时重算或丢弃 `quote` → Q6 红。
+6. 快照不截断（或超长截成摘要）→ Q7 红。
+
+### 回滚方式
+
+- 代码：`git revert <合并提交>`。无配置变化、无新事件类型；`quote` 是可选字段，回滚后读取方仍能读含 `quote` 的日志（忽略该字段）。
+- 前向代价：旧二进制 replay 含 `quote` 的新日志会 `REPLAY_MISMATCH`（见可逆性）。
+
+### 可逆性
+
+代码可逆；日志不可逆——已写入的 `quote` 永久留在 `user/message` 里。前向代价：旧二进制 replay 含 `quote` 的新日志会 `REPLAY_MISMATCH`。
+
+### 证据标注规则
+
+- Q1–Q11 每条在 `docs/verification/lead-quote-reply-uat.md` 里记一行：命令、退出码、关键输出原文、标注。
+- 「引用不被当成新指令」由 Q3 的请求体原文得出，标 `measured`。
+- 真实端点至少覆盖一条带引用的续聊；拿不到凭据保持 BLOCKED 并写恢复路径。
+
+### 预估行数与 PR 拆分
+
+| 项 | 估计（`guess`） |
+| --- | --- |
+| 源码 | 180–280 行（后端约 120–180 行，壳约 60–100 行） |
+| 测试 | 250–350 行（Python）+ 壳测试 60–100 行 |
+| PR | 很可能超 400 行，按两支准备：Q-1 内核（`quote` payload、快照、注入、错误码、`features`；Q1–Q7、Q10–Q11），Q-2 壳（引用条、引用块、跳转、入口显隐；Q8–Q9）。两支串行，Q-2 基于 Q-1 |
+| 分支名 | `change/lead-quote-reply`（拆两支时第二支 `change/lead-quote-reply-shell`） |
+
+---
+
 ## 汇总
 
 | 卡 | 是否可独立开工 | 硬前置 | PR 数（估） | 不可逆项 |
@@ -420,6 +515,7 @@ npx vitest run --reporter=basic
 | 2 · S3-B 问题通道 | 可以，但任务 `blocked` 与四字段落点依赖 Step 1 / Step 2 | `triage/accepted`；S3-B 先于 1a 落地，1a 的词数判据改以 S3-B 落地后的词表为基线 | 2 | 账本快照里多出的四字段 |
 | 3 · PR1 运行中成员收件箱 + 回执 | 已在实现中（用户告知）；事后契约，落地后回填对齐 | `triage/accepted`；可与卡 1 并行 | 1 | 成员日志里追加的轮次 |
 | 4 · PR2 已结束成员 resume 保留团队归属 + 消息端点 | 可以，须卡 3 先合入 | 卡 3 先合入；`triage/accepted`；ADR-0081 随本 PR 起草，不作开工前置 | 1（超限时再拆） | 成员日志里追加的轮次 |
+| 5 · S3-D 引用定向回复与追问定位 | 可以（无硬前置） | `triage/accepted` | 2（估，超 400 行时拆内核 / 壳） | 日志里追加的带 `quote` 的 `user/message`（旧二进制 replay 会 `REPLAY_MISMATCH`） |
 
 **已裁决的五件事（用户裁决）**：
 
