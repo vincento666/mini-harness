@@ -54,7 +54,7 @@ export default defineConfig({
         `rm -rf .e2e-schedule/ws-default .e2e-schedule/sessions && mkdir -p .e2e-schedule/ws-default .e2e-schedule/sessions && ` +
         `cp e2e/fixtures/0123456789abcdef0123456789abcdef.jsonl .e2e-schedule/sessions/0123456789abcdef0123456789abcdef.jsonl && ` +
         `MINIHNS_HOST_TOKEN=${HOST_TOKEN} MINIHNS_E2E_KEY=e2e-stub-key ` +
-        `uv run --project .. minihns host --http --port ${HOST_PORT} --fixture e2e/fixtures/turns.json ` +
+        `UV_FROZEN=1 uv run --project .. minihns host --http --port ${HOST_PORT} --fixture e2e/fixtures/turns.json ` +
         `--allow-auto-approval --workspace .e2e-schedule/ws-default --session-dir .e2e-schedule/sessions`,
       url: `http://127.0.0.1:${HOST_PORT}/api/health`,
       reuseExistingServer: false,
@@ -65,7 +65,7 @@ export default defineConfig({
       command:
         `npm run build && MINIHNS_HOST_TOKEN=${HOST_TOKEN} MINIHNS_WEB_TOKEN=${WEB_TOKEN} ` +
         `MINIHNS_SCHEDULE_URL=http://127.0.0.1:${WORKBENCH_PORT} ` +
-        `uv run --project .. minihns web --port ${WEB_PORT} --upstream http://127.0.0.1:${HOST_PORT} --static-dir dist`,
+        `UV_FROZEN=1 uv run --project .. minihns web --port ${WEB_PORT} --upstream http://127.0.0.1:${HOST_PORT} --static-dir dist`,
       url: `http://127.0.0.1:${WEB_PORT}/api/health`,
       reuseExistingServer: false,
       timeout: 180_000,
