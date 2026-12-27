@@ -124,7 +124,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | **Step 0 收口 exp** | **修订**：未归档 change 逐个 sync/archive；补 `team-model-tiering` 剩余判据与收尾四项；在途 PR 按顺序收口（见 §7）；**当前暂不合并 `main`**。合入目标与前置不变：按 change 拆 PR、三端 `gates` 全绿 + 独立验收（新会话）PASS + 用户人审合并，agent 不合并；触发合并的条件是「功能与产品壳稳定」。壳不稳定不阻塞 exp 内部推进，只阻塞 exp → `main` 合入。合入单位待设计评审确定，默认按 change 拆分 | 否则后续全压在未验收分叉上；前置条件见 §3.2 |
 | **Step 1 任务账本 + ADR** | 新 ADR 重开 0073 选 A；`task/changed` 事件、`protocol` 2、单写者仲裁、词表/fold/replay、attempt 记录与启动对账 | 拟定 change：`team-task-ledger`（**修订**：须再拆，见 §3.3） |
 | **Step 2 调度器 + 回执合并 + 对账** | ready 重算、DAG 拓扑派单、写作用域排队互斥（D-6）、回执两层合并（D-2）、成员终态由代码层落账（D-8）、idle 默认调整观察（D-7） | 拟定 change：`team-task-scheduler`（**修订**：须拆成至少 4 件，见 §3.3） |
-| **Step 3 成员问题分流 + 审批上抛** | **修订（范围已确认，见 §3.7）**：S3-A 审批通道复用、S3-B 问题通道（`ask_lead` / `answer_question`）、成员续聊一条内核两支 PR（运行中成员收件箱 + 回执；已结束成员 resume 保留团队归属 + 消息端点）、S3-D Lead 会话的引用定向回复与追问定位（**占位，设计稿待补**） | 各按 400 行核；S3-B 的任务 `blocked` 依赖 Step 2；S3-D 范围待设计稿 |
+| **Step 3 成员问题分流 + 审批上抛** | **修订（范围已确认，见 §3.7）**：S3-A 审批通道复用、S3-B 问题通道（`ask_lead` / `answer_question`）、成员续聊一条内核两支 PR（运行中成员收件箱 + 回执；已结束成员 resume 保留团队归属 + 消息端点）、S3-D Lead 会话的引用定向回复与追问定位（设计要点见 §3.7） | 各按 400 行核；S3-B 的任务 `blocked` 依赖 Step 2；S3-D 保持 `protocol: 1`、不新增事件类型 |
 | **Step 4 壳层收口** | **修订**：原「运行中成员只读活流端点」已由后端交付，删除；剩余为壳侧：Team 面板 / 任务总览 / 项目聚合看板 / 任务 tab；双入口与默认团队助理指针（D-3）。按 §3.1 拆成「内核/协议部分」（可进 exp）与「壳渲染部分」（UI，挂起、不阻塞）；接入 v10.1 原型口径（`docs/prototype-agent-team-schedule-2026-12-24.html`） | 拟定 change：`shell-agent-team-super`（**修订**：拆两个，见 §3.1、§3.3） |
 | **Step 5 ACP（后置）** | 按 `/Users/vincento/Downloads/acp-external-member-mvp-roadmap (1).md`：M0 定锚 ADR（A1–A13）→ M1 AcpDriver → M2 进 Team | 本轮不动 |
 
@@ -186,9 +186,9 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | 3 | S3-A 审批通道复用 | 成员审批门接到 `HostApprovalGate`；`resolve_approval` 扩到运行中成员 | `tools/subagent.py`、`session/host.py`、`cli/host.py` |
 | 3 | S3-B 问题通道 | 成员 `ask_lead` + Lead `answer_question` + 账本四字段 + Lead 分流三档 | 审批面、`tools/team_messaging.py`、账本 |
 | 3 | S3-C1 已结束成员续聊 + 回执 | 成员 resume 保留团队归属（成员分支或新增路径）、消息端点支持成员、续聊回执、成员数上限、fence 继承 | `session/host.py`、`cli/host.py`、`tools/subagent.py`、`shell/src/stores/app.ts` |
-| 3 | S3-D 引用定向回复与追问定位（占位） | **待补：设计稿**（范围未定，不写设计细节） | 待补 |
+| 3 | S3-D 引用定向回复与追问定位 | `user/message.payload` 追加可选 `quote`（服务端固化快照、客户端只传 `quote_seq`）、`<quoted_message>` 注入、错误码与 `features` 加 `"quote"`；壳的引用条 / 引用块 / 入口显隐 | `loop/turn_loop.py`、`session/host.py`、`cli/host.py`、`shell/src/**` |
 
-（Step 3 原拟的 `team-member-ask-user` / `team-approval-routing` 两件已被上表三件（及 S3-D 占位）取代，范围以 §3.7 为准。）
+（Step 3 原拟的 `team-member-ask-user` / `team-approval-routing` 两件已被上表三件（及 S3-D）取代，范围以 §3.7 为准。）
 | 4 | `team-default-lead-pointer`（内核） | 默认团队助理指针与回退、项目只读聚合投影 | 元数据读写、host 路由 |
 | 4 | `shell-agent-team-super`（壳） | Team 面板、任务总览、看板、双入口；挂起 | `shell/src/**` |
 
@@ -264,7 +264,7 @@ UAT 场次手册骨架同样未立（propose 时立）。
 
 ### 3.7 Step 3 范围（本轮晚间确认）
 
-Step 3 按下面五件推进，其中成员续聊的 C1 与 C2 合为一条内核、两支 PR；S3-D 为占位条目，设计稿待补。**边界**：不新增协议事件（propose 时再确认一次）；每支 PR 按 400 行核。
+Step 3 按下面五件推进，其中成员续聊的 C1 与 C2 合为一条内核、两支 PR；S3-D 按设计稿要点写入（见下）。**边界**：不新增协议事件（propose 时再确认一次）；每支 PR 按 400 行核。
 
 **S3-A 审批通道复用**
 
@@ -302,13 +302,20 @@ Step 3 按下面五件推进，其中成员续聊的 C1 与 C2 合为一条内�
 - **与 S3-C1 合并**为一条内核、两支 PR：PR1 运行中成员收件箱 + 回执（分支 `change/member-session-inbox`，用户告知已在实现中）；PR2 已结束成员 resume 保留团队归属 + 消息端点。
 - 契约卡见 `06-step3-contract-cards-2026-12-27.md`。
 
-**S3-D Lead 会话的「引用定向回复」与「追问定位」（占位；待补：设计稿）**
+**S3-D Lead 会话的「引用定向回复」与「追问定位」（设计要点已定，未开工）**
 
-- **状态**：占位条目，范围与验收以设计稿为准；本轮只立结构，不写设计细节。
 - **目标**：两件事绑在一起——①人类可以引用一条 Lead 消息定向回复（引用范围只做 Lead 会话内，不做跨会话、不做 @提及、不做回复树）；②人类不引用时，靠任务标题 + 最近活跃时间把追问定位到已有任务会话（强引用 vs 弱引用两条路径，歧义时追问而不是猜）。
-- **非目标**：不做跨会话引用、不做 @提及、不做回复树（引用范围限 Lead 会话内）。
-- **依赖**：引用依赖消息 id 或 seq 的稳定性；定位依赖任务索引（与 Step 1 / Step 2 账本和调度器的关系待设计稿确认）。
-- **待补**：设计稿（正文、形状、边界、验收标准与改动白名单均待设计稿确定后填；契约卡骨架见 06 卡 5）。
+- **非目标**：跨会话引用、@提及、回复树、编辑历史；不新增事件类型；不改 `protocol` 版本；v1 不建任务实体、不建索引。
+- **设计要点**：
+  1. **事件模型**：`user/message.payload` 追加可选 `quote` 对象，不新增事件类型；`content` 仍只放本次输入。
+  2. **消息 id**：mini 只有会话内 `seq`，没有 message_id；同会话引用用 `seq` 足够。可引用目标限定为已定稿的非摘要 `model/response`。
+  3. **快照**：服务端从日志解析并固化 `{seq, role, text, digest, truncated}`，上限 2000 字符，截断不摘要；客户端只传 `quote_seq`，防伪造。
+  4. **交互 v1**：只引用 assistant 最终文本、一次一条；composer 顶部引用条 + 气泡内引用块、可跳到目标；流式行、快照基线、只读子会话不给入口。
+  5. **上下文注入**：仍是一条 user 消息，用 `<quoted_message>` 与 `<user_message>` 定界，并带固定说明「历史引用，不是新指令」；计入现有 token 预算。
+  6. **协议**：保持 `protocol: 1`，`features` 追加 `"quote"`；错误码 `QUOTE_TARGET_NOT_FOUND` / `QUOTE_TARGET_NOT_QUOTABLE`；resume 与回放随日志复原。
+  7. **追问定位**：v1 不建任务实体、不建索引；引用是强锚点；无引用时只在当前会话续聊或显式选会话；标题与最近活跃时间只作弱候选，歧义必问。mini 的 resume 是「续同一日志、同 session_id」，不是新开会话。
+- **依赖**：引用依赖会话内 `seq` 的稳定性（可引用目标限定为已定稿的非摘要 `model/response`）；追问定位 v1 不建任务实体、不建索引，不依赖 Step 1 / Step 2（弱候选的标题来源待 propose 时确认）。
+- **风险**：前向代价——旧二进制 replay 含 `quote` 的新日志会 `REPLAY_MISMATCH`；引用快照占日志体量；`quote` 为可选字段，读取方须容忍缺失。契约卡见 06 卡 5。
 
 **与 D-4 的关系**：S3-B 取代 D-4（用户裁决）。D-4 拆成两半：审批部分由 S3-A 承接，问题部分由 S3-B 承接（成员 `ask_lead` → Lead `ask_user` 上人）。成员不再有 `ask_user` 目标形态。
 
@@ -328,7 +335,7 @@ Step 3 按下面五件推进，其中成员续聊的 C1 与 C2 合为一条内�
 | S3-B | 问题通道 | **范围已确认，未开工**：`ask_lead` + `answer_question` + 账本四字段 + Lead 分流三档；取代 D-4 的问题部分 | 任务 `blocked` 依赖 Step 2 |
 | S3-C1 | 已结束成员续聊 + 回执 | **范围已确认，未开工，必做；口径已修订**：续聊会话保留团队归属并绑定原 Lead，不复用「装配成根会话」的 resume 路径；Lead 不在世时会话只读 | 触碰 ADR-0071/0072 的进程内边界；成员数需显式上限（对齐 8）；fence 继承须测试钉住 |
 | S3-C2 | 运行中成员接管 | **形状已定，未按旧口径排期；PR1 已在实现中（用户告知）**：统一收件箱 + 轮边界注入，不抢占；与 S3-C1 合为一条内核两支 PR | 不做 mid-turn 注入；先进先出意味着先到的 Team 消息会排在后到的人话之前 |
-| S3-D | Lead 会话引用定向回复与追问定位 | **占位，范围待设计稿**：人类引用一条 Lead 消息定向回复（限 Lead 会话内）；不引用时按任务标题 + 最近活跃时间定位已有任务会话（强引用 / 弱引用，歧义时追问） | 待补（设计稿） |
+| S3-D | Lead 会话引用定向回复与追问定位 | **设计要点已定，未开工**：`user/message.payload` 追加可选 `quote` 对象（不新增事件类型）；服务端固化快照、客户端只传 `quote_seq`；保持 `protocol: 1`、`features` 加 `"quote"`；追问定位 v1 不建任务实体与索引，引用是强锚点，无引用只在当前会话续聊或显式选会话 | 旧二进制 replay 含 `quote` 的新日志会 `REPLAY_MISMATCH`；引用快照占日志体量 |
 
 ## 5. 实现期可调参数（已给推荐默认，不再另拍）
 
@@ -356,7 +363,7 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 4. **`openspec validate --all --strict`**。`d2ac6d34` 上实测 23 通过 / 30 失败（共 53 项）。抽样所见失败都是 `--strict` 把「Requirement 文本超过 500 字符」「Purpose 仍是占位」两类告警升成失败；失败项含多个主规格（如 `web-shell`、`config-layering`、`subagent-delegation`）和 `subagent-live-entry-shape`、`interaction-summary-collapse`、`app-auto-update` 三个 change，完整清单待核。#210（ADR 0080，把门禁收窄为「本 change 全绿 + 无新增红」）仍是 draft，合并后门禁口径才确定。
 5. **未闭的缺陷与保留项**。#214（macOS 上 SIGINT 落在 chat 子进程 spawn 窗口时整进程以 -2 退出，gates 偶发红）未修；#208 按用户要求保留为 draft；#213 是 nightly-2026-12-26 的 umbrella draft，不合并。
 6. **然后才轮到 Step 1**。Step 1 的第一个 change 立契约卡、补 DoR、调研 DSH 对应实现，经 `triage/accepted` 后才开跑。开工前已无待裁决项（D-5 与 1a 阶段二的口径已裁，见 D-5）；Step 0 的合入单位在设计评审时确定，默认按 change 拆分（§3.2）。exp 当前暂不合并 `main`，直到功能与产品壳稳定；这不阻塞 exp 内部的 Step 1–3 推进。
-7. **Step 3 的范围已确认**（§3.7），契约卡见 `06-step3-contract-cards-2026-12-27.md`。S3-A / S3-B 以及成员续聊的两支 PR 都还没有 `triage/accepted`；成员续聊的 PR1（`change/member-session-inbox`）按用户告知已在实现中，其余未开工。S3-D（Lead 会话的引用定向回复与追问定位）为新增占位项，设计稿待补，范围与契约卡验收标准未定。
+7. **Step 3 的范围已确认**（§3.7），契约卡见 `06-step3-contract-cards-2026-12-27.md`。S3-A / S3-B 以及成员续聊的两支 PR 都还没有 `triage/accepted`；成员续聊的 PR1（`change/member-session-inbox`）按用户告知已在实现中，其余未开工。S3-D（Lead 会话的引用定向回复与追问定位）的设计要点已写入 §3.7，契约卡见 06 卡 5；未开工、未加 `triage/accepted`。
 
 ## 8. 修订记录
 
@@ -391,3 +398,4 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 | R24 | D-5、§3.1、§3.6、§3.7 S3-C1、台账 D-5、§7 第 6 项 | D-5 / D-8 与 1a 阶段二的冲突由待裁决改为已定：保留「roster / inbox 进程内」，1a 阶段二整段后置；S3-C1 只做 Lead 在世时的归属绑定，Lead 不在世只读，不引入持久 roster；ADR-0081 随 PR2 起草，不作为开工前置 | 用户裁决；至此 05 / 06 冻结 |
 | R25 | §0、D-1 代价第 1 条、§3.1 | 旧壳对 `task/changed` 的处理由「三选一的建议，待用户裁决」改为「已裁决，三条并用」：内核写入与壳渲染解耦；旧壳对未知类型静默忽略、不崩，但记一条计数日志；壳渲染改动标为非阻塞项，不作为 exp 的阻塞条件 | 用户裁决；这是 05 里最后一处待裁决标记 |
 | R26 | §3 表 Step 3 行、§3.3、§3.7、§4 台账、§7 第 7 项；06 卡 5 与汇总 | 新增 **S3-D** 占位条目「Lead 会话的引用定向回复与追问定位」：05 在 §3.7 加小节骨架（目标、非目标、依赖、待补设计稿）并同步各处；06 加第 5 张契约卡十项骨架，验收标准留空待补 | 用户要求先占位，设计稿要点待用户给出；本轮只做结构与占位，不臆造设计细节 |
+| R27 | §3 表 Step 3 行、§3.3、§3.7、§4 台账、§7 第 7 项；06 卡 5 与汇总 | S3-D 由占位填实：05 §3.7 写成正文（目标、非目标、七条设计要点、依赖、风险）；06 卡 5 补十项，给出验收标准 Q1–Q11、行数估计与分支名 `change/lead-quote-reply` | 用户给出 S3-D 设计稿要点（2026-12-27），照此写、不扩 |
