@@ -1,7 +1,8 @@
 # 注释与测试的分工：出处核实、仓库实测与 mini-harness 注释规范
 
 **日期**：2026-12-27　**性质**：只读调研（不改仓库代码、不 push）  
-**对象**：`exp/agent-team-0.1.5` @ `360780c2e3af5ebcdee3dfd3df676c59ce50e963`  
+**对象**：`exp/agent-team-0.1.5` @ `360780c2e3af5ebcdee3dfd3df676c59ce50e963`（§1–§2 统计基准）  
+**案例复核**：`change/member-session-inbox` @ `e8bf0d9`（base `360780c2`）与测试支 `test/member-session-inbox-criteria` @ `7ab82c9`（§3 源码/测试/变异基准）  
 **证据口径**：文中「实测」均给出命令或脚本；外部来源区分「一手」与「二手转述」。
 
 ---
@@ -10,7 +11,7 @@
 
 1. **方法论出处可查，但用户给的句子不是原话。** 可追溯到 Lauren Tan（@poteto，SpaceXSI / Grok Bot 团队）2026-11-11 在 AI Engineer Code Summit 2026 的演讲《All Code Is Slop (Except Mine)》，以及她开源的 pstack 里的 `/no-comments` + Comment Sicko。她的实际主张是：**Grok Bot 团队禁掉约 99% 的注释；每次纠正 agent 时，把纠正变成 deterministic check（lint 规则、类型、API 设计、测试）或代码结构，然后再删注释**；并非「一律不写注释」或「全部转成测试」。公共 API 契约 docstring、外部平台/依赖强制的非显然行为、issue/RFC 链接等仍在保留清单里。
 2. **仓库现状是「docstring 为主、行内注释少而集中」**：`src/` 62 个文件、20,076 物理行；行内 `#` 注释 779 行（3.88%，其中独占行 751 行 = 3.74%，行尾 28 行）；docstring 1,457 行（7.26%）；两者合计占物理行 11.00%。模块 docstring 62/62（100%），顶层公开函数 docstring 175/194（90.2%），公开方法 63/242（26.0%）。`TODO/FIXME/XXX/HACK` 0 条；`# type: ignore` 3 条（均带错误码）；`# pragma: no cover` 21 条（20 条带平台说明）。仓库没有成体系的注释规范：只有 `AGENTS.md:26` 一句「为什么不得只活在注释里」和 `pyproject.toml:43-49` 的中文全角标点约定；没选 ruff `D`（pydocstyle），无 CONTRIBUTING，无 TODO lint。
-3. **案例回放先纠一个事实前提**：在 `360780c2` 上，`src/mini_harness/session/host.py:518-522` 位于 `register_child_started` 的 docstring 尾部/函数体开头，不是 `team_idle_seconds` 的注释；`host.py` 里根本没有 `team_idle_seconds` 这个词。对应语义在 `loop/turn_loop.py:2027-2047`，原文是「`0` 或负数关闭、与加这个上限之前逐点等价」，问题在「关闭」没有宾语（关闭的是上限，不是等待）。行为与测试一致：默认 `0` 永久等待，已有测试 `test_the_default_zero_keeps_the_member_idle` 钉住；实测把实现改成 `timeout <= 0` 立即返回 `None` 后，该测试变红（1 failed / 8 passed）。**所以默认 0 这一条属于「注释措辞歧义/跟不上实现」，不是「没有可断言的契约」。** 但**排队消息在预算熔断、取消、异常提前收尾时会被 `drop_child` 静默丢掉**，这三条路径没有测试钉住——这是真实的契约缺口；此时「删注释、靠测试」不会暴露问题，因为测试根本没断言它。
+3. **案例回放（已按 PR 分支重做，§3 全部在 `e8bf0d9` / `7ab82c9` 上复核）**：`change/member-session-inbox` @ `e8bf0d9` 新增的 `session/host.py:515-524` `deliver_human_message` docstring 写的是「`team_idle_seconds` 默认 0 也是永久等」并列出三条丢消息路径——**与实现一致**，不是「只有 >0 才等待」；题面旧行号 `host.py:518-522` 在 base `360780c2` 上是另一个函数的 docstring（行号漂移），旧「关闭」歧义仍在未改的 `loop/turn_loop.py:2054`/`:2115`。默认 0 等待循环在 `e8bf0d9` 由基层 `test_the_default_zero_keeps_the_member_idle` 继续钉住（变异 `timeout<=0 → return None`：1 failed / 15 passed），但该测试不覆盖 `deliver_human_message` 新路径，`e8bf0d9` 的空闲唤醒用例用 `idle=30.0`；到测试支 `7ab82c9`，`test_every_member_turn_sends_its_own_receipt` 以默认 0 间接覆盖新路径（变异：2 failed / 20 passed）。三条静默丢弃路径（预算熔断、取消、`settle_turn` 失败）在 `e8bf0d9` 与 `7ab82c9` **均无「排队消息去向」断言**：预算只有「熔断不等下一条」测试（未入队消息），取消用例全是空 Inbox，`settle_turn` 失败无 Team 成员测试触达——docstring 与实现一致并承认丢弃，但该契约未被测试钉住。详见 §3。
 4. **建议采用「可执行性分层 + 契约 docstring + 少量 why 注释」**，不照搬 Grok Bot 的 99% 禁注释：`类型`管形状，`测试`管可观察行为与边界，`lint/结构`管可机械检查的约束，`docstring`管公共 API 契约（调用者不读实现就能用对），`行内 why 注释`只留代码/类型/测试都表达不了的当前事实（外部平台约束、并发顺序、失败语义），`ADR/spec`管取舍与历史。凡是 docstring/注释里出现「只有 / 仅当 / 一律 / 总是 / 从不 / 默认 / 永久 / 先于」的句子，必须指向一条测试或一条 lint/类型规则；指不出就改写或补测试。交付清单见 §4.7。
 
 ---
@@ -151,104 +152,95 @@ docstring 共 676 个，平均 2.16 行；其中 445 个函数/方法 docstring 
 
 ---
 
-## 3. 案例回放：那条注释、默认 0、三条丢消息路径
+## 3. 案例回放：`change/member-session-inbox` @ `e8bf0d9` + 测试支 `7ab82c9`
 
-### 3.1 先核实引用位置（题面与仓库不一致）
+> **提交口径**：§1–§2 仍在 base `360780c2` 上统计；本节源码/测试/变异全部在 PR 分支 `change/member-session-inbox` @ `e8bf0d9`（`e8bf0d98ae6f9d085504075fed112a60187cd797`，父链回到 `360780c2`）与测试支 `test/member-session-inbox-criteria` @ `7ab82c9`（`7ab82c912512fb94b8c8b1345b24944c221fdc09`，父 `e8bf0d9`）上复核。`git diff --stat 360780c2 e8bf0d9` = 7 files changed, 395 insertions(+), 5 deletions(-)；`git diff --stat e8bf0d9 7ab82c9` = `tests/test_member_session_inbox.py` +220（250 → 470 行）。
 
-在 `360780c2` 上实测：
+### 3.1 注释位置与原文（`e8bf0d9`）
 
-```bash
-git show 360780c2:src/mini_harness/session/host.py | nl -ba | sed -n '515,523p'
-# 517  `name` / `preset` 非空时这条是成员（C-06）：`roster_root` 取父会话 id。同一 roster
-# 518  内重名不登记、返回 `False`（查重与写入在同一次同步调用里，没有两个同名都成功的
-# 519  窗口）；结果词由调用方给，宿主不持词表（C-06 design F3）。
-# 520  """
-# 521  session_id = env.log.session_id
-# 522  roster_root = env.settings.parent_session_id if name is not None else None
-grep -n "team_idle" src/mini_harness/session/host.py   # 无输出
-```
-
-- `host.py:518-522` 是 `register_child_started` 的 docstring 结尾和函数体开头，不是 `team_idle_seconds` 的注释。
-- `host.py` 全文没有 `team_idle_seconds`；该字段只存在于：
-  - `loop/settings.py:156`：`team_idle_seconds: float = 0.0`
-  - `loop/turn_loop.py:2094`：调用 `wait_team_message(env, cancel, env.settings.team_idle_seconds)`
-  - `session/assembly.py:558`、`config/assembly.py:627`、`tests/test_team_idle_reclaim.py`
-- 语义附近的两条注释原文是：
-  - `loop/turn_loop.py:2035-2037`（`wait_team_message` docstring）：「`timeout`（BL-03）是空闲上限的秒数：`0` 或负数关闭、与加这个上限之前逐点等价；正数时按**单调时钟**的死线判定，到点返回 `None`……取件先于死线、取消先于两者。」
-  - `loop/turn_loop.py:2093`（调用点）：「成员在轮边界阻塞等消息（C-10）：这就是可观察的 `idle`；上限默认 0（关闭）。」
-
-**所以题面那句「只有 `team_idle_seconds > 0` 时才等待」不是仓库里的原句**；它更像是把「关闭」读成「关闭等待」后的转述。仓库原文的毛病是**省略了宾语**：关闭的是「空闲上限/死线」，不是「等待」。下文按这个真实位置分析，并保留题面的判断问题。
-
-### 3.2 实际语义（`turn_loop.py:2039-2047`）
-
-```python
-deadline = None if timeout <= 0 else time.monotonic() + timeout
-while not cancel.is_set():
-    message = take_team_message(env)
-    if message is not None:
-        return message
-    if deadline is not None and time.monotonic() >= deadline:
-        return None
-    await asyncio.sleep(MEMBER_POLL_SECONDS)
-return None
-```
-
-| 输入/状态 | 实际行为 |
-|---|---|
-| `timeout <= 0`（含默认 `0.0`、负数） | `deadline = None`：**无死线**，循环直到取到消息或 `cancel` 置位；即「永久等待（可被取消/消息打断）」，不是「不等待」 |
-| `timeout > 0` | 单调时钟死线，到点返回 `None`，调用点 `break` → `session/end`，终态词沿用最后一轮 `stop_reason` |
-| `cancel` 已置位 | `while not cancel.is_set()` 不进入，立刻返回 `None`（取消优先于消息） |
-| 消息在死线前入队 | 每次循环先 `take_team_message`，取件优先于死线；由于取件与死线判断之间没有 `await`，单事件循环下不存在「取件后、判死线前」被其他协程插入的窗口 |
-| 非成员（`team_member_name is None`） | 调用点不进 `wait_team_message`（`turn_loop.py:2092`），行为不变 |
-
-### 3.3 现有测试钉住了什么
-
-| 行为 | 测试 | 行号 | 断言 |
-|---|---|---|---|
-| `timeout > 0` 到点回收 | `test_the_idle_timeout_reclaims_the_member_and_returns_the_quota` | `tests/test_team_idle_reclaim.py:155-184` | 到点后 `session/end`、`/sessions` 为 `ended`、活表/额度收敛、完成通知 1 条 |
-| 默认 `0` 保持空闲（不结束） | `test_the_default_zero_keeps_the_member_idle` | `:190-210` | 3 s 静默窗口内 `last_seq` 不变、无 `session/end`、日志字节全等、条目仍在 |
-| 死线前消息唤醒新轮 | `test_a_message_before_the_deadline_opens_a_new_turn` | `:215-235` | `turn/start` +1、尚未 `session/end` |
-| 取消优先、只收尾一次、词沿用 | `test_cancelling_an_idle_member_around_the_deadline_ends_it_once` 等两条 | `:271-315` | 只有一条 `session/end`、`stop_reason` 等于最后 `turn/end`、5 s 死线不等到头 |
-| 配置取值域 `0/负数/NaN/Inf/错拼键` | `test_the_idle_timeout_config_domain` 等 | `:323-358` | `None/{}` → 0.0；负数/非有限值 → `CONFIG_INVALID_VALUE`/`INVALID_ARGUMENT` |
-
-**实测变异**（在 `/tmp` 副本中改，不改工作区；改完已还原）：
+`e8bf0d9` 在 `session/host.py` 新增了 `HumanMessage`（`:501-512`）与 `deliver_human_message`（`:515-542`），docstring 位于 **`session/host.py:516-524`**；题面引用的 518-522 行正好落在「默认 0」与「三条丢弃路径」两句上：
 
 ```text
-基线：9 passed in 5.13s
-变异：wait_team_message 中 `timeout <= 0` 改为立即 `return None`（模拟「只有 >0 才等待」）
-结果：1 failed, 8 passed in 1.54s
-      FAILED tests/test_team_idle_reclaim.py::test_the_default_zero_keeps_the_member_idle
-      KeyError: '...'（_wait_until 等成员停在 idle 时，成员已被提前收尾摘除）
+518  成员忙（这一轮还没收尾）→ 留队，等它本轮 `turn/end` 之后在轮边界按序取出；成员停在
+519  轮边界等消息（`team_idle_seconds` 默认 0 也是永久等）→ 它自己的取件口在下一个轮询间隔
+520  内取走并开新轮，两种情况都不碰进行中的模型请求或工具调用（只在轮边界注入）。入队不等于
+521  一定取走：取消置位后跳过取件、`TEAM_BUDGET_EXCEEDED` 取件前 `break`、`settle_turn` 失败
+522  提前返回，这三条路径收尾时随 Inbox 丢弃消息，不重投、不报错给投递方。根会话不走这里：
 ```
 
-### 3.4 三条静默丢消息路径（源码核对）
+- 在 base `360780c2` 上，`host.py:518-522` 是 `register_child_started` 的 docstring 尾部/函数体开头（base 核对：`git show 360780c2:src/mini_harness/session/host.py | nl -ba | sed -n '515,523p'`）；PR 分支把新函数插在 `deliver_to_session` 之后，行号漂到 515-524。
+- `e8bf0d9` 提交信息明确写了「修正轮末等消息注释：`team_idle_seconds` 默认 0 也是永久等待；并列出三条丢消息路径」。
+- 同一分支里 **旧的歧义措辞并未同步修改**：`loop/turn_loop.py:2054` 仍写「`0` 或负数关闭、与加这个上限之前逐点等价」，调用点 `:2115` 仍写「上限默认 0（关闭）」（`e8bf0d9` 对 `turn_loop.py` 的 diff 只加了 `TurnReceiptChannel`/`emit_member_turn_receipt` 与调用，没有改这两句）。即：「关闭」的省略宾语问题在 `turn_loop.py` 仍在，但它 **不在 `deliver_human_message` 这条 docstring 里**。
 
-`deliver_to_session`（`session/host.py:470-498`）的 docstring 说「队列满时显式失败，不静默丢、不覆盖已有消息」——这只保证**入队瞬间**；成员结束时 `drop_child` 会把整个 Inbox 丢掉（`host.py:556-562`：「它的 Inbox 一起丢掉（C-07）」）。从 `run_session_env` 到 `drop_child` 的路径里，有 **3 类触发原因、4 个提前退出分支**会把已入队的消息静默丢弃（接收方日志里没有 `user/message`，发送方已收到 `OK`）：
+### 3.2 第一问：这条注释到底错在哪
 
-| # | 触发 | 代码位置 | 消息去哪了 |
+逐句对照 `e8bf0d9` 实现：
+
+| docstring 句子（`:518-522`） | 实现/测试核对（`e8bf0d9`） | 判定 |
+|---|---|---|
+| 成员忙 → 留队，等本轮 `turn/end` 后在轮边界按序取出 | `deliver_human_message` 只 `inbox.append`（`:535`）；`run_session_env:2113` 在轮边界 `take_team_message`（deque `popleft`，FIFO）；`test_a_busy_member_queues_without_interrupting_the_turn` / `test_queued_messages_are_injected_in_order_at_turn_boundaries` 钉住 | 符合 |
+| 成员停在轮边界等消息（`team_idle_seconds` 默认 0 也是永久等）→ 下一个轮询间隔内取走并开新轮 | `wait_team_message:2058`：`deadline = None if timeout <= 0 else ...`；`MEMBER_POLL_SECONDS = 0.02`，`while not cancel.is_set()` 内先 `take_team_message` | **符合**（默认 0 = 无死线，不是不等待） |
+| 三条丢弃路径：取消置位后跳过取件、`TEAM_BUDGET_EXCEEDED` 取件前 `break`、`settle_turn` 失败提前返回 | `turn_loop.py:2113` 取消跳过取件；`:2108-2110` 预算 `break`；`:2100-2102` `settlement.failure` 提前 `return`；三条最终都经 `child_finished`（`host.py:653`）→ `drop_child`（`:600-606`）清空 Inbox | 三条均符合；但**「这三条」不穷尽**：`turn_loop.py:2094-2096` 的 `turn.stop_reason not in STOP_REASONS` 早退分支同样在取件前 `return`，最终也会被 `drop_child` 丢弃（属内核坏掉的异常路径）；若会话启动失败（`start_session` 返回失败）理论上也无人取件 |
+| 不重投、不报错给投递方 | `deliver_human_message` 入队即返回 `OK`，HTTP 端点 `_post_member_message`（`cli/host.py:843-864`）回 202；之后无回调/无错误事件 | 符合（现状描述） |
+
+**结论**：
+
+- 在 `e8bf0d9` 上，`deliver_human_message` 这条 docstring **不是「只有 `team_idle_seconds > 0` 时才等待」**，也不是与之相反的错误；它明确写了默认 0 也永久等，**与实现一致**。如果问题指的是旧报告里那句「只有 >0 才等待」，那是 base/旧注释的转述问题；在 PR 分支的新 docstring 里已经改对。
+- 如果一定要指出这条新 docstring 的毛病，只有两处小瑕疵，不是主结论：
+  1. **「这三条路径」不穷尽**：漏了 `turn_loop.py:2094-2096`（内核坏 `stop_reason` 早退）这条同样丢弃 Inbox 的分支；严格说应写「至少包括」或把该分支并进去。
+  2. 「永久等」没有显式补「可被消息/取消打断」，但前半句「等消息」与下一段已给出语境，歧义远小于旧的「关闭」。
+- 真正仍带歧义的旧句在 `loop/turn_loop.py:2054` 与 `:2115`（「关闭」无宾语），本次 PR 没改；低成本的修法仍是把它改成「不设死线/无死线」。
+
+### 3.3 第一问后半：默认 0 永久等待有没有测试钉住
+
+**按提交分别看（不是同一结论）：**
+
+| 提交 | 相关测试 | 用的 idle 值 | 是否覆盖「新路径 `deliver_human_message` → 默认 0 空闲成员」 | 证据 |
+|---|---|---|---|---|
+| `e8bf0d9` | `tests/test_team_idle_reclaim.py:195-215` `test_the_default_zero_keeps_the_member_idle`（base 已有；`e8bf0d9` 只改了同文件 `:177-186` 的完成通知计数，I2 未动） | `idle=None` → 0.0 | **否**：只 `_idle_member` 后观察 3 s 静默窗口（无 `session/end`、`last_seq`/字节不变），不调用 `deliver_human_message` | 钉住等待循环本身（默认 0 不结束） |
+| `e8bf0d9` | `tests/test_member_session_inbox.py:171-183` `test_an_idle_member_starts_a_turn_when_a_message_arrives` | 显式 **`idle=30.0`**（`:175`） | **否**：覆盖了空闲唤醒新路径，但用的是正超时，不是默认 0 | 仅正超时路径 |
+| `e8bf0d9` | `:112` 忙队列、`:153` 两条排队按序 | 默认 0.0 | **否**：消息在轮中已入队，轮边界由 `turn_loop.py:2113` 预取件 `take_team_message` 取走，不依赖 `wait_team_message` 的默认 0 行为 | 只测忙时排队 |
+| `7ab82c9` | 新增后共 13 个用例；`test_every_member_turn_sends_its_own_receipt`（`tests/test_member_session_inbox.py:355-372`） | `_as_member(env)` 默认 **0.0**（`:358-359`） | **间接是**：第 1 轮 `turn/end` 后 `deliver_human_message` 第二件事，等第 2 轮 `turn/end`；若默认 0 不等待，成员收尾后不会开第 2 轮，测试超时失败 | 依赖默认 0 空闲等 + 人消息唤醒 |
+| `7ab82c9` | `test_a_message_waiting_during_a_tool_call_lands_at_the_turn_boundary`（`:375-436`，默认 0） | 0.0 | **否**：消息在工具执行期入队，轮边界预取件取走 | 不经过等待循环 |
+
+**实测变异（在 `/tmp` 副本改，工作区未动；改后已还原）**：
+
+| 树 | 基线 | 变异：`wait_team_message` 中 `timeout <= 0` 立即 `return None` | 结果 |
 |---|---|---|---|
-| 1 | **预算熔断**：`member and turn.stop_reason == STOP_TEAM_BUDGET_EXCEEDED` | `loop/turn_loop.py:2086-2088` `break`，跳过 `take_team_message` | 队列留在 `state.inboxes`；`_run_member` finally → `child_finished` → `drop_child`（`host.py:609`，`556-562`）清空 Inbox |
-| 2 | **取消/停止**：`cancel.is_set()` 时 `message = None`，随后 `wait_team_message` 因取消立刻返回 `None` | `loop/turn_loop.py:2091`、`2095-2098`；`2039-2047` | 同上：未取的消息随 `drop_child` 丢弃 |
-| 3 | **异常提前收尾**：`turn.stop_reason not in STOP_REASONS` 直接 `return`；或 `settle_turn` 返回 `failure` 直接 `return` | `loop/turn_loop.py:2075-2077`、`2082-2083` | 未到取件分支就退出，`_run_member` finally 仍执行 `drop_child`，Inbox 静默丢弃 |
+| `e8bf0d9` | 未单独跑基线；同文件目标用例通过 | 1 failed, 15 passed | 只有 `test_the_default_zero_keeps_the_member_idle` 变红（KeyError 等成员停在 idle）；**新路径用例没有红** |
+| `7ab82c9` | 22 passed in 5.92 s（13 inbox + 9 idle） | 2 failed, 20 passed | `test_the_default_zero_keeps_the_member_idle` 与 **`test_every_member_turn_sends_its_own_receipt`**（等下一轮回执超时）变红 |
 
-> 说明：正常超时路径（`timeout > 0` 到点）**不会**丢当时队列里已有的消息，因为每轮循环先取件、后判死线，且两者之间无 `await`；这条不变量是 `wait_team_message` 成立的关键。  
-> 现有测试覆盖：`tests/test_team_messaging.py:493-512` 只钉了「第 65 条拒绝且队列不变」（显式 `TEAM_QUEUE_FULL`）；`tests/test_team_idle_reclaim.py` 的取消用例都从空 Inbox 开始。**没有任何测试断言上述 3 条路径下排队消息应被投递、应被退回、还是允许丢弃**。
+**结论**：
 
-### 3.5 判断：注释跟不上实现，还是实现没有可断言的契约？
+- 默认 0 永久等待的**等待循环行为**：在 `e8bf0d9` 上仍由基层 `test_the_default_zero_keeps_the_member_idle` 钉住，且该测试能杀死「`<=0` 立即返回」的变异。
+- 但基层 I2 **不覆盖新路径** `deliver_human_message`；`e8bf0d9` 自己的空闲唤醒用例用的是 `idle=30.0`，所以截止 `e8bf0d9`，「默认 0 + 新路径」没有直接断言。
+- 到测试支 `7ab82c9`，`test_every_member_turn_sends_its_own_receipt` 用默认 0.0 在轮间投人消息并等下一轮，**间接**钉住了新路径（变异会红）；但它名义上测回执，失败信息是等回执超时，仍建议补一条显式名为「默认 0 空闲成员收到人消息后开新轮」的独立用例，把契约名钉清。
 
-**分两层回答：**
+### 3.4 第二问：三条静默丢弃路径在 `e8bf0d9` + `7ab82c9` 的断言核查
 
-1. **对「默认 0 也永久等待」这一句：是注释措辞歧义/跟不上实现，不是没有可断言的契约。**
-   - 实现行为是确定的、可观察的（成员停在 idle，不写 `session/end`，日志字节不变），并且已被 `test_the_default_zero_keeps_the_member_idle` 钉住。
-   - 如果按「不写注释、把注释里的断言写进测试」做：把错误说法「`timeout <= 0` 不等待」写成测试（例如断言成员立刻结束），它会与现有 I2 冲突并变红；把正确契约写成测试，它现在通过，且实测能杀死「`<=0` 立即返回」的变异。所以**这类错误会被测试抓住**——前提是你真的把句子编码成断言，而不是只删注释。删除注释本身不会让任何测试变红，因为测试从不读注释。
-   - 真正要改的是措辞：把「`0` 或负数关闭」改成带宾语的**可观察真值表**（见 §4.5 模板），并把边界值测试名写进 docstring 或紧邻测试。
+代码行号在 `e8bf0d9` 与 `7ab82c9` 相同（两提交之间 `src/` 零改动）：
 
-2. **对「丢消息路径三条」：这是真实的契约缺口，删注释靠测试不会自动抓住。**
-   - 现有测试没有断言成员在预算熔断/取消/异常收尾时 Inbox 里消息的归属；`drop_child` 有意清空 Inbox，注释只说「不可寻址后不留孤儿消息」，没有说明「已接受但未取的消息算不算丢失、要不要先通知发送方/写事件」。
-   - 这不是「实现没有可断言的契约」的绝对说法——行为完全可以断言（例如：成员收尾前必须把 Inbox 中可投递消息落成 `user/message`，或 `send_message` 在目标进入收尾后必须返回显式失败码，或允许丢弃但必须在成员日志/发送方结果里记一条 `TEAM_TARGET_UNKNOWN`/新结果词）。问题是**当前没有选定契约、没有测试、注释也没把它讲清**。在这种地方，「不写注释、靠测试」反而危险：删掉提醒后三条路径继续静默丢，测试仍然全绿。
-   - 正确做法：先由人裁决三条路径的期望语义（投递优先 / 显式失败 / 明确允许丢弃并记录），补至少三条判据（外加一条正常超时不丢消息的判据），再让注释退化为一句指向 spec/测试的短句。
+| # | 路径 | 代码位置（`turn_loop.py` / `host.py`） | `e8bf0d9` 测试里查到什么 | `7ab82c9` 新增测试里查到什么 | 有无「排队消息去向」断言 |
+|---|---|---|---|---|---|
+| 1 | **预算熔断** | `turn_loop.py:2108-2110` 取件前 `break`；收尾经 `host.py:653` → `:600-606` `drop_child` 清空 Inbox | `tests/test_team_policy_roster.py:237-273` `test_a_budget_cut_member_does_not_wait_for_more_messages`：`TeamBudget(max_tokens=50)` 的成员跑完一轮后断言 `stop_reason=TEAM_BUDGET_EXCEEDED`、`session/end`、`turn/start==1`。**全程没有 `deliver_human_message` / `team.deliver`，没有读 Inbox，只证明「熔断不等下一条」** | 无新增预算用例（`test_team_policy_roster` 仅 `:292-298` 等 Lead 收完回执，与丢弃无关） | **无**：未断言入队消息被丢弃、未断言投递方是否被告知 |
+| 2 | **取消** | `turn_loop.py:2113` 取消时跳过取件；`:2115-2116` `wait_team_message` 因取消立刻 `None`；`:2117-2120` `break`；同走 `drop_child` | `tests/test_team_idle_reclaim.py:276-296`、`:300-321` 两条取消 idle 成员的用例：成员 Inbox 均为空；只断言单条 `session/end`、`stop_reason` 沿用、5 s 死线不等到头 | 新增 `test_an_aborted_member_turn_still_sends_a_receipt`（`tests/test_member_session_inbox.py:456-470`）：取消在途 provider，验 `stop_reason=ABORTED` 回执照发；**无排队消息**；`test_team_cancel_propagation.py` 无消息入队/inbox 断言 | **无**：没有「入队后取消」用例，也没断言取消优先时消息保留/丢弃/报错 |
+| 3 | **异常提前收尾（`settle_turn` 失败）** | `turn_loop.py:2100-2102` `settlement.failure` 直接 `return`；`_run_member` finally → `child_finished` → `drop_child` | 现有成员/队列测试无一在「成员 + 排队消息」下触发 `settle_turn` 失败；`test_goal_commands.py` 只对普通会话 patch `log.append` 失败，不进 Team 收件箱 | 新增 6 用例（429、400、多轮回执、工具在途、回执唤醒 Lead、ABORTED 回执）均不触达 `settle_turn` 失败 | **无** |
+| 附 | 入队即拒绝（非静默） | `deliver_human_message:529-533` 队列满返回 `TEAM_QUEUE_FULL`；端点 429 | base `test_team_messaging.py:493-512` 测过 Team 队列满不丢最旧 | 新增 `test_a_full_member_inbox_refuses_with_429`（`:308-328`）断言 429 `SESSION_BUSY`、队列长度不变、不落事件；`test_a_member_message_body_must_be_json_with_content`（`:331-352`）断言 400 不入队 | 仅覆盖「入队时显式失败」，不是三条静默丢弃路径 |
 
-**一句话**：该案例一半是「注释措辞不清」（默认 0），可用测试与类型钉死；一半是「契约未被选定、也未被测试覆盖」（三条丢消息路径），这正是注释与测试都必须服务的东西，不能靠删注释解决。
+**结论**：
+
+- **三条静默丢弃路径在 `e8bf0d9` 与测试支 `7ab82c9` 上都还没有断言**。
+  - 最接近的是预算路径的 `test_a_budget_cut_member_does_not_wait_for_more_messages`，但它只断言「熔断后不再等」，没有先排一条消息再验证消息去向；
+  - 取消路径只测了空 Inbox 的 idle 成员与在途 provider（7ab82c9 回执用例），没有「取消置位时 Inbox 里还有消息」的用例；
+  - `settle_turn` 失败路径在 Team 成员场景完全没有测试触达。
+- 因此「注释是否准确」与「契约是否有测试」要分开：`e8bf0d9` 的新 docstring 已把「三条路径丢弃、不重投、不报错」写成文档化行为（这部分与代码一致），但**测试没有钉住它**；若把 `drop_child` 改成不丢 Inbox、或改成重投/报错，现有测试静态检索下没有断言会红（未跑全量变异，只做了检索与定向运行）。若该行为是允许的已知限制，应补测试钉住「丢弃 + 不报错」，防止以后无意改成静默重投；若要提高可靠性，则先改契约再补测试。
+- 另：`e8bf0d9` docstring 说「这三条路径」，但第 4 条 `turn_loop.py:2094-2096`（`turn.stop_reason not in STOP_REASONS` 早退）也会走 `drop_child` 清空 Inbox；补测试时建议一并明确它属于哪类契约（当前视为内核坏掉，不写 `session/end`）。
+
+### 3.5 对原两问的直答
+
+1. **这条注释到底错在哪**：在 `e8bf0d9` 上，`deliver_human_message` 的 docstring 已明确写「`team_idle_seconds` 默认 0 也是永久等」，与 `wait_team_message` 实现一致；它**不是与实现不符，也不是「只有 >0 才等待」的措辞歧义**。旧歧义仍在 `loop/turn_loop.py:2054`、`:2115` 的「关闭」（未随本 PR 改）；新 docstring 仅有两处小瑕疵（「三条路径」未穷尽 2094-2096 分支；「永久等」未补「可被消息/取消打断」）。
+2. **默认 0 的测试钉住**：等待循环本身在 `e8bf0d9` 由 `test_the_default_zero_keeps_the_member_idle` 继续钉住（能杀「`<=0` 立即返回」变异）；但**该基层测试不覆盖 `deliver_human_message` 新路径**，`e8bf0d9` 的空闲唤醒用例用的是 `idle=30.0`。到 `7ab82c9`，`test_every_member_turn_sends_its_own_receipt` 以默认 0.0 间接覆盖了新路径（变异下同样变红），仍建议补一条显式的默认 0 空闲唤醒用例。
+3. **三条静默丢弃路径**：在 `e8bf0d9` 与 `7ab82c9` **均无断言**。预算路径只有「熔断不等下一条」的测试（无消息入队）；取消路径全是空 Inbox 用例；`settle_turn` 失败路径无 Team 成员测试触达。`e8bf0d9` 的 docstring 与实现一致并明确承认丢弃，但测试尚未把这一行为钉住。
 
 ---
 
