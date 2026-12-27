@@ -306,7 +306,7 @@ async def test_a_plain_subagent_is_not_treated_as_a_member(tmp_path: Path) -> No
 
 
 async def test_a_full_member_inbox_refuses_with_429(tmp_path: Path) -> None:
-    """箱满 → 429 `SESSION_BUSY`；队列长度不变、也不落任何事件（删掉闸门这条就红）。"""
+    """箱满 → 429 `TEAM_QUEUE_FULL`；队列长度不变、也不落任何事件（删掉闸门这条就红）。"""
     state, lead = _lead(tmp_path, [DONE])
     log, _, _ = _member(tmp_path, state, lead, session_id=MEMBER_ID)
     for index in range(AGENT_INBOX_DEPTH):
@@ -323,7 +323,8 @@ async def test_a_full_member_inbox_refuses_with_429(tmp_path: Path) -> None:
         body = await response.json()
     finally:
         await client.close()
-    assert body["error"]["code"] == "SESSION_BUSY"
+    assert body["error"]["code"] == "TEAM_QUEUE_FULL"
+    assert "收件箱已满" in body["error"]["detail"]
     assert len(state.inbox(log.session_id)) == AGENT_INBOX_DEPTH
     assert _records(log) == before
 
