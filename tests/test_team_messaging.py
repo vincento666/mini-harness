@@ -117,7 +117,7 @@ def _member(
     lead: HostSession,
     *,
     session_id: str = "s-builder",
-    name: str = "builder",
+    name: str | None = "builder",
     provider: Provider | None = None,
     entries: Sequence[dict[str, Any]] = (DONE, DONE, DONE),
     registry: ToolRegistry | None = None,
