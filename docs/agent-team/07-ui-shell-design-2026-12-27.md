@@ -1,17 +1,17 @@
 # 07 · 当前 UI 壳设计（与 exp `defec11b` 对齐的定稿）
 
 **日期**：2026-12-27 · **基线**：`origin/exp/agent-team-0.1.5` @ `defec11b`（Python 与壳代码行号均在此提交实测）
-**定位**：回答「05 / 06 定了内核与 Step 3 路线之后，当前的 UI 壳长什么样、数据从哪来、分几波做」。本文是**设计定稿**，不改代码。
-**与「UI 挂起」裁决的关系**：12-21 决策（exp 只做底层支撑能力、UI 挂起且不阻塞 exp）**仍然有效**。本文不解除 Step 4 壳主体（W5）的挂起；只把「已解冻的三处壳小改」与「建议豁免的 W0+W1 最小壳包」分开列清楚，由用户在 §8 拍板（P-1）。
+**定位**：回答「05 / 06 定了内核与 Step 3 路线之后，当前的 UI 壳长什么样、数据从哪来、分几波做」。本文是**设计定稿**，本轮不写 `shell/src` 壳代码。
+**与「UI 挂起」裁决的关系（P-1 已拍板）**：12-21 决策（exp 只做底层支撑能力、UI 挂起且不阻塞 exp）**仍然有效**；Step 4 壳主体（W5）继续挂起。**用户已于 2026-12-27 裁决豁免 W0+W1，但明确「目前只设计 UI 原型」**——即本轮交付物为单文件自包含 HTML 原型 v10.2，不直接改 `shell/src` 工程代码。裁决汇总见 §8。
 
 **证据标注**：`measured` = 本次在 `defec11b` 文件上实测；`inferred` = 由实测推断；`guess` = 行数估计；`待核` = 尚未核实。
-**与原型 v10.1 的关系**：视觉与交互骨架沿用已确认的 v10.1（`docs/prototype-agent-team-schedule-2026-12-24.html`：右上简略浮层、右栏固定首 tab、成员不进左树、点成员主区切会话、紧凑审批卡）。但 v10.1 是按「理想后端」画的高保真原型，有 **4 处与 exp 真实后端不符**，本文全部按后端事实纠偏（见 §3.3 表 4 项红字结论）。
+**与原型 v10.2 的关系**：视觉与交互骨架沿用 v10.1，并叠加 2026-12-27 四项裁决与 #219 两个现实的修正，已落成 **v10.2 原型**（源文件仍为 `docs/prototype-agent-team-schedule-2026-12-24.html`，单文件自包含；已本地 Playwright 断言与截图复核通过，并覆盖发布至既有固定应用 `app_17mme3agdne`，release `7723861781404060876` status=finished，`measured`）。原型里模型热切与成员排队按本文 §3.3/§4.4 的真实后端语义演示，其中**成员热切后端接口本身尚未在 exp 实现**（§3.3 第 3 条给出最小内核增量方案，标 `guess` / 待立项）。
 
 ---
 
 ## 1. 一句话设计结论
 
-**一套壳、一个数据真相源（宿主日志 + `/sessions` + 现有端点），Lead 主区只讲「人话与结果」，回执折叠不当人话；成员不进左树、点成员主区切到成员会话（可看直播、可发轮边界消息），右栏固定「团队」首 tab 只放三块（可折叠团队信息、任务/成员状态、对象配置），成员模型只读、Lead 模型可切且下一轮生效；审批默认 auto 少弹卡，S3-A 落地后用一张聚合只读视图统一承接成员审批。**
+**一套壳、一个数据真相源（宿主日志 + `/sessions` + 现有端点），Lead 主区只讲「人话与结果」，回执折叠不当人话；成员不进左树、点成员主区切到成员会话（可看直播、可发轮边界消息），右栏固定「团队」首 tab 只放三块（可折叠团队信息、任务/成员状态、对象配置），Lead 与成员的模型都支持下一轮热切（成员热切需补一个小内核增量，见 §3.3 第 3 条）；审批默认 auto 少弹卡，S3-A 落地后用一张聚合只读视图统一承接成员审批。**
 
 ```text
 ┌──────────────────────┬─────────────────────────────────────┬────────────────────────────┐
@@ -22,7 +22,7 @@
 │ ├ 普通会话行（Team开关） │  · 引用条/引用块（S3-D 后）            │ 2. 任务与成员状态（本队/本项目） │
 │ │                     │ 成员会话（切主区，不进左树）:           │ 3. 对象配置（Lead/成员下拉）    │
 │ └ 成员不出现在此树      │  · ←返回 Lead · 状态 · preset          │   · Lead：模型可切(next_turn)  │
-│                      │  · durable 直播轨迹                    │   · 成员：模型只读+preset提示   │
+│                      │  · durable 直播轨迹                    │   · 成员：模型热切(next_turn)  │
 │                      │  · composer（运行/idle可发，ended看W2）│                            │
 └──────────────────────┴─────────────────────────────────────┴────────────────────────────┘
 ```
@@ -84,11 +84,19 @@
 
 1. **「团队预算条」不能画成共享池进度条**：exp 预算是**会话级熔断**（`TEAM_BUDGET_EXCEEDED`），05 §1 明写「预算不是团队共享池」。团队信息块只放 Lead 会话用量（复用现有 `UsageBar` / token 统计）与「成员额度 N/8」，删掉团队共享预算池进度条。
 2. **「权限预设 standard = auto」不成立**：壳 `core/workspaces.ts:11-15` 的 `PRESET_AXES` 里 `standard` 实际是 `{sandbox: "workspace-write", approval: "ask"}`，`full` 才是 `approval: "auto"`（但配 `danger-full-access`）。要实现用户确认的「少审批 + 沙箱写」，正确档位是 **`sandbox: "workspace-write"` + `approval: "auto"`**。右栏与 composer 权限选择器应直接呈现双轴当前值（或加一个 `workspace-write + auto` 的明确选项，label 写「工作区可写 · 自动批准」），不再用 `standard` 冒充 auto。切换只针对 Lead 根会话（成员权限由其派生 fence 决定，成员面板上权限只读）。
-3. **成员模型不可热切、也不与 composer 双向改模型**：`POST /model` 对成员 404；`TeamSpawnArgs`（`extra="forbid"`）根本没有 `model` 字段；tiering 语义是「改 preset 配置后新派生用新模型，已派生成员不变」。所以右栏对象选「成员」时：
-   - 只读显示 `preset`（来自 `team_spawn.args.preset`）与该成员 `model/request` 的**实际生效模型**（打开成员会话时由 `currentSelection(records)` 算）；
-   - 不给模型下拉提交按钮，提示文案：`模型随 preset 静态绑定，下次派生生效`；
-   - **不**做 v10.1 的「改成员模型写 `nextModel` / 同步 composer 模型」。
-   - 对象选「Lead」时：模型/Provider 下拉可改，调既有 `switchModel`（响应 `applies: "next_turn"`），右栏与 composer 的模型标签都读 `currentSelection` 派生，天然一致，不需要第二份状态。
+3. **成员模型支持热切（用户 P-3 拍板，推翻原推荐「只读」）**：用户明确要求成员模型「要实现热切」，与 Lead 保持**同一个面板心智**——右栏对象配置面板与成员会话 composer 的 Provider / 模型档 / 思考强度均可改且双向同步。现状（`measured`）：`POST /model`（`cli/host.py:880` `_post_model`）只查 `state.sessions`，对成员返回 404；但 `MODEL_SELECTION_KEYS` 已含 `reasoning_effort`（`session/host.py:1861`），且 `_run_steps` 在每轮入口捕获局部变量 `provider = env.provider` / `settings = env.settings`（`loop/turn_loop.py:1540-1552`）。据此把热切定义为 **`next_turn` 轮边界热切**，最小内核增量与交互规则如下：
+   - **生效语义**：在跑的那一整轮（含轮内所有模型步与工具调用）继续使用旧模型、**不打断在跑模型流与工具**；下一轮 `run_turn` 开始前一次性换上新 `provider` / `model` / `reasoning_effort`。这不是「下一批任务重派新成员才换」（旧 v10.1 文案里的 `nextModel` 是这种静态延迟），而是**同一个存活成员实例的下一轮请求即热切**。
+   - **内核最小改动方案**（新 change 候选 `member-model-hot-swap`，本轮不实施；propose 前须按仓库纪律调研 DSH 一手模型切换并立 ADR）：
+     1. `select_model`（`session/host.py:884`）把「解析/校验选择键 + 构建 `Provider`」抽成以 `env.settings` 为入参的纯解析函数（现在只借 `handle.settings` 读当前值），供根会话与成员共用；
+     2. `_post_model`（`cli/host.py:880`）在 `state.sessions` 未命中时改查 `state.children`：普通 `subagent`（`child.name is None`）仍 404；团队成员校验通过后把结果写入 `child.pending_model`（新增进程内字段），返回与根一致的 `200` + `{"applies": "next_turn"}`，并带上解析后的模型名；失败沿用 `MODEL_UNAVAILABLE` / `INVALID_ARGUMENT` 不落 pending；
+     3. `run_session_env`（`loop/turn_loop.py:2069` 起）在循环内每次 `run_turn`（`:2121`）之前检查并消费该成员 `pending_model`：用 `dataclasses.replace(env, provider=sel.provider, settings=replace(env.settings, provider_name=..., model=..., reasoning_effort=..., window=..., reserve=...))` 生成新 `env` 赋给循环局部变量再传给 `run_turn`。因为 `_run_steps` 只在自己的函数栈里持有旧 `env` 引用，替换局部 `env` **完全无并发竞态**。
+     - 估计量（`guess`）：源码 60–100 行（含 `SessionEnv`/窗口适配核对），单元与契约测试 120–180 行，单支 PR ≤400 行可容；壳侧只在 W5 团队面板接 `POST /model`（或 W1 后单独一支小壳 PR，约 25–45 行）。
+   - **代价与边界（必须写进 ADR）**：
+     - 生效粒度是**轮（turn）不是步（step）**：想立刻换掉当前正在卡死的轮次，仍须先取消该轮（`cancel`），热切本身不抢占。
+     - 与 tiering 静态绑档的关系：`exp-model-tiering` 的「preset 静态快照」只保留在**派生默认值**层；热切是**实例级运行覆盖**（不改 `[team.presets.*].model` 模板、不影响后续新派生的同角色实例，也不允许模型自己通过工具参数传 `model`——`TeamSpawnArgs` 与工具 schema 都不加 `model`）。这是给 tiering 开的唯一人工覆盖口子，须新 ADR 显式登记并写明代价。
+     - 上下文窗口与预算：换模型若伴随 `window`/`reserve` 变化，随 `pending_model` 一并替换并在下一轮装配前走既有窗口预算检查（`CONTEXT_WINDOW_EXCEEDED` 逻辑不变）；下一轮 `model/request` 事件会落真实模型，因此壳端 `currentSelection(records)`、composer 与右栏标签自动一致，不引入第二份持久真相。token 计费按新模型实际请求记。
+     - 跨重启：成员实例与 `pending_model` 一样**不跨重启**（与 D-5/D-8「roster 进程内」一致）。若卡 4 之后支持跨进程/结束后从成员日志恢复续聊，恢复时的初始模型优先级写死为：**成员日志最后一条 `model/request` 的实际模型 > preset 当前默认档**。
+   - **壳交互（原型 v10.2 已按此演示）**：右栏对象面板改 Provider / 模型档 / 思考强度时——成员未在跑轮次则立即写入实例目标模型并同步成员会话 composer；成员运行中则选择器与 composer 立即回显目标值并打「热切·下轮」标签、同时在脚注标明「当前轮仍用旧模型 X」，下一轮请求开始后角标消除、实际生效。切回 Lead 会话时 composer 自动回到 Lead 自己的模型（`currentSelection`），不会把成员热切误写到 Lead 头上。
 4. **成员会话不进左树、但右栏保留原有文件/变更等页签**：右栏 tabs 改为 `[团队（固定首 tab，不可关）] + 原 [文件][代码变更][工件][工具详情]`，而不是删掉原有 4 个页签——用户点开成员看了代码改动，仍要在右栏看文件和 diff。「瘦身为 3 块」指**团队 tab 内部**只有三块。`RightRailTab` 在 `runtime/prefs.ts` 加 `"team"`（仅 Team 会话可选/默认）。
 
 ---
@@ -115,7 +123,7 @@
 2. **任务列表与对应执行状态**（顶部 segmented：`本队` / `本项目`）：
    - **协议 2（`task/changed`）未落地前**：列表就是「本队成员与执行卡」——由 §3.1 推导出的成员列表渲染：成员名、preset、`status`（running / idle / ended 三态点 + 文案）、`turns`（`/sessions` 已返回）与首轮任务摘要（`team_spawn.args.task` 截断 80 字，点击展开）。`本项目` 页签此时只读聚合**同工作区内已知根会话派生的成员卡**并标 `按会话派生`，不做假 DAG、不画 `dependsOn`。
    - **协议 2 落地后**：本队 = `task/changed` fold 出的账本任务卡（`status` 七态、`dependsOn`、`assignee`、attempt 失败原因），成员卡降为任务卡展开的执行实例；`本项目` 用内核 Step 4 的项目级只读聚合投影（带 `originSessionId` 归属标签）。跨日志扫描在宿主侧做，壳一次只读查询拿聚合结果，不在浏览器里逐份扫几十份根日志。
-3. **对象配置面板**：下拉选「Lead（默认）」或任一成员（§3.3 第 3 条规则）。Lead 可改模型/Provider（`next_turn`）与权限；成员只读实际模型 + preset + 查看会话按钮。面板没有「一键发消息」「规则编辑」「暂停按钮」。
+3. **对象配置面板**：下拉选「Lead（默认）」或任一成员（§3.3 第 3 条规则）。Lead 可改模型/Provider（`next_turn`）与权限；成员也可改 Provider / 模型档 / 思考强度（`next_turn` 热切，依赖 `member-model-hot-swap` 内核增量落地，未落地前原型演示、壳工程不提前放假按钮），同时保留 preset 标识与「查看会话 / 返回 Lead」入口。面板没有「一键发消息」「规则编辑」「暂停按钮」。
 
 ### 4.4 成员会话主区视图与 composer 状态机
 
@@ -166,16 +174,16 @@ composer 三态（成员身份按 §3.1 判定）：
 
 ---
 
-## 6. 分波次落地计划（W0–W1 申请豁免；W2/W3 已规划解冻；W4 待 P-2；W5 严格挂起）
+## 6. 分波次落地计划（W0+W1 已豁免但本轮仅做原型；W2/W3 已规划解冻；W4 待 P-2；W5 严格挂起；热切内核另立 change）
 
 | 波次 | 内容与目标 | 内核依赖 | UI 闸门状态 | 改动白名单 | 行数估计（`guess`） |
 | --- | --- | --- | --- | --- | --- |
-| **W0 回执与身份纠偏** | ①`source.kind="agent"` 不当人话（`isHumanInput` false）且折叠成「成员回执（N）」组（点击展开看轮末/摘要）；②`SessionEntry` 补 `parent_tool_call_id` + `team_spawn` 映射缓存（区分成员/普通子代理）；③子会话 `/events` 收到 `stream/end` 后按 `lastSeq` 增量补 `/history/events` 尾并刷新 `loadSessions`；④未知 durable 事件计数日志（§4.7） | 无（纯壳） | **需 P-1 豁免**（不碰任何面板/看板） | `shell/src/core/interactions.ts`、`transcript.ts`、`runtime/types.ts`、`stores/app.ts`、`core/pending.ts`（若回执组复用行类型）、新增 `core/team-members.ts` + 对应 `shell/tests/` | 源码 80–130、测试 100–150 |
-| **W1 运行中成员对话打通** | `Composer` 的 `childReadOnly` 改为「`depth>0` 且非团队成员、或已结束成员」才恒只读；运行/idle 团队成员 composer 可用；429 文案区分「收件箱满」；成员消息不生成标题（已具备） | #219 已合入 | **需 P-1 豁免**（与 W0 同包或紧接 2 支小 PR） | `shell/src/components/Composer.tsx`、`stores/app.ts`、`shell/tests/stores/`（发消息与 429）与组件测试 | 源码 25–50、测试 60–100 |
+| **W0 回执与身份纠偏** | ①`source.kind="agent"` 不当人话（`isHumanInput` false）且折叠成「成员回执（N）」组（点击展开看轮末/摘要）；②`SessionEntry` 补 `parent_tool_call_id` + `team_spawn` 映射缓存（区分成员/普通子代理）；③子会话 `/events` 收到 `stream/end` 后按 `lastSeq` 增量补 `/history/events` 尾并刷新 `loadSessions`；④未知 durable 事件计数日志（§4.7） | 无（纯壳） | **P-1 已豁免**（本轮只出原型，暂不改壳代码） | `shell/src/core/interactions.ts`、`transcript.ts`、`runtime/types.ts`、`stores/app.ts`、`core/pending.ts`（若回执组复用行类型）、新增 `core/team-members.ts` + 对应 `shell/tests/` | 源码 80–130、测试 100–150 |
+| **W1 运行中成员对话打通** | `Composer` 的 `childReadOnly` 改为「`depth>0` 且非团队成员、或已结束成员」才恒只读；运行/idle 团队成员 composer 可用；429 文案区分「收件箱满」；成员消息不生成标题（已具备） | #219 已合入 | **P-1 已豁免**（本轮只出原型，暂不改壳代码） | `shell/src/components/Composer.tsx`、`stores/app.ts`、`shell/tests/stores/`（发消息与 429）与组件测试 | 源码 25–50、测试 60–100 |
 | **W2 已结束成员续聊（卡 4）** | `app.ts:1143-1145` 放开团队成员 `resumeSession` 走成员语义；W1 composer 状态表第 3 行接入（P11/P12）；不动打开时自动只读回放 | 卡 4 PR2 | **已解冻**（06 卡 4 明写，可独立小 PR） | 06 卡 4 白名单：`stores/app.ts`、`shell/tests/stores/resume.test.ts`（design 时核 `Composer.tsx` 是否需补白名单一行） | 源码 15–35、测试 50–90（已含于卡 4 或独立计） |
 | **W3 引用回复壳支（卡 5 Q-2）** | composer 引用条、气泡引用块与 `seq` 跳转、`features` 含 `"quote"` 且 `depth===0` 的入口显隐、Q8–Q9 | 卡 5 Q-1（`change/lead-quote-reply`） | 卡 5 规划内壳支（随 Q-1 后排期） | `change/lead-quote-reply-shell`：Composer、气泡/MessageActions、`controller.ts` 类型、测试 | 源码 60–100、测试 60–100（06 卡 5 原值） |
 | **W4 成员审批可见（S3-A 后）** | 若 P-2 选 B：只读聚合端点消费 + `.appr-mini` 紧凑审批卡 + 裁决后本地收单行；若选 A：成员 `history` 增量轮询 | 卡 1 S3-A | **需拍板是否单独豁免**，否则并入 W5 | 壳：`controller.ts`、`core/pending.ts`、审批卡组、`stores/app.ts`；B 案内核：`cli/host.py` + `session/host.py` 只读汇总 | 壳 90–150 / B 案内核 20–35 |
-| **W5 Step 4 壳主体** | 右上 DSH 列表图标 + 简略浮层替换文字胶囊；右栏固定「团队」首 tab 三块（§3.3 修正版）；双入口与项目默认助理指针接线；`task/changed` 任务 DAG 与本队/本项目看板（接内核聚合投影） | 协议 2 账本 + `team-default-lead-pointer`（内核） | **严格挂起**（12-21 裁决，不作 Step 1–3 阻塞条件） | `RightRail.tsx`、`SubagentDirectory.tsx`（或替换组件）、`SessionHeader`/`SessionSidebar`、`runtime/prefs.ts`、`core/reduce.ts`/`core/ledger.ts` 新投影、测试 | 拆 3 支小 PR（浮层+入口 / 右栏三块 / 账本看板），各 ≤400 行 |
+| **W5 Step 4 壳主体** | 右上 DSH 列表图标 + 简略浮层替换文字胶囊；右栏固定「团队」首 tab 三块（§3.3 修正版，含成员热切入口与右栏/对象面板同步）；双入口与项目默认助理指针接线；`task/changed` 任务 DAG 与本队/本项目看板（接内核聚合投影） | 协议 2 账本 + `team-default-lead-pointer`（内核） | **严格挂起**（12-21 裁决，不作 Step 1–3 阻塞条件） | `RightRail.tsx`、`SubagentDirectory.tsx`（或替换组件）、`SessionHeader`/`SessionSidebar`、`runtime/prefs.ts`、`core/reduce.ts`/`core/ledger.ts` 新投影、测试 | 拆 3 支小 PR（浮层+入口 / 右栏三块 / 账本看板），各 ≤400 行 |
 
 **W0–W4 验收判据（钉值，propose/开工时进各自 tasks）**：
 
@@ -187,17 +195,19 @@ composer 三态（成员身份按 §3.1 判定）：
 
 ## 7. 与 Step 0–4 排期的衔接（一句话版）
 
-- **现在就能准备**：07 设计已定稿；P-1～P-4 拍板后，W0+W1（若豁免）是 ≤2 支纯壳小 PR，不碰 Python、不碰协议、不阻塞 Step 0/Step 1；W2 等卡 4 内核 PR 起来时按卡 4 既定分支规则走；W3 等 S3-D Q-1。
+- **当前阶段交付物（用户 P-1 限定）**：W0+W1 虽已获豁免，但**本轮只落 UI 原型 v10.2**（已覆盖发布到固定应用 `app_17mme3agdne`），不写 `shell/src` 代码、不阻塞 Step 0 / Step 1 内核排期；若后续用户决定把 W0+W1 落成工程代码，则是 ≤2 支纯壳小 PR，白名单与判据已备（§6 表、§6 判据）。
+- **成员热切内核依赖**：`member-model-hot-swap` 是独立小内核 change（§3.3 第 3 条），需单独立项（走 ADR 收窄 tiering 静态绑档 + DSH 一手调研），排在 Step 1/2 之外或与卡 4 同批由人排期；它的壳面板消费归 W5（或届时单独豁免小 PR）。
 - **Step 1/2（账本 + 调度器）期间**：壳侧不做任务 DAG 看板，最多在 W5 前保持 W0/W1 的小壳可用，避免给 Step 1 加 UI 阻塞项。
 - **UI 闸门何时解**：按 05 D-3 / §3.2 已裁决口径——壳不稳只阻塞 exp→`main`，不阻塞 exp 内部；W5 的具体开工日由用户在 Step 1–2 落地后再放行。
 
 ---
 
-## 8. 需要你拍板的 4 个 UI 决策点
+## 8. 拍板记录（2026-12-27 用户裁决，已定）
 
-| # | 问题 | 选项 | 我的推荐 |
+| # | 议题 | 用户裁决 | 落地去向 |
 | --- | --- | --- | --- |
-| **P-1** | 是否给 **W0+W1**（回执不当用户气泡 + 运行中成员能发消息 + 成员精确识别/收尾补尾/未知事件计数日志）开一个 UI 挂起的小口子，现在就做？ | A：豁免 W0+W1（纯壳 2 支小 PR，源码合计约 105–180 行）／B：严格挂起，全等 W5 一起做 | **A**：#219 已合入，不修 W0 的 Lead 对话页马上会被 `source.kind="agent"` 回执刷屏成用户气泡；W1 只有几十行壳代码，不做的话 #219 的人→成员能力在 GUI 里摸不到 |
-| **P-2** | S3-A 后「在 Lead 页看到成员审批」用哪条数据路？ | A：壳轮询各成员 `/history/events`（纯壳零内核改动，最多 8 路增量轮询）／B：加一个只读内存汇总端点 `GET /sessions/{root}/pending-interactions`（内核约 20–35 行，壳一次轮询） | **B**：不占 SSE、不在壳里拼 8 份游标、不新增 durable 事件；若坚持 S3-A 内核一行不加也可先落 A 后换 B |
-| **P-3** | 右栏「对象模型配置」对成员的口径确认改为只读？ | A：成员只读显示实际模型 + preset，改模型走 preset 下次派生生效（Lead 可切 `next_turn` 并与 composer 同源）／B：要求后端另做成员热切换模型 | **A**：符合 `POST /model` 只支持根会话、`team_spawn` 无 `model` 参数、tiering 静态绑定的既定事实；B 要另开 ADR 改 tiering 快照语义 |
-| **P-4** | 右栏页签与权限档显示确认按 §3.3？ | A：固定首 tab `团队` + 保留原文件/变更/工件/工具页签；权限显示双轴 `workspace-write + auto` 而不拿 `standard` 冒充 auto；预算只显示 Lead 会话用量（无团队共享池条）／B：按 v10.1 字面只留团队 tab 并沿用 `standard` | **A**：不丢看文件/diff 的能力，也不在后端语义上画假控件 |
+| 附 | 「#219 合入后壳有两个现实」（回执被当用户气泡 / 成员能发消息但语义易误导） | **按 07 推荐处理**：`source.kind="agent"` 不当人话（`isHumanInput` false）且折叠成「成员回执（N）」组；运行中/idle 成员 composer 可发，忙时明示「轮末注入、不 mid-turn 打断」，429 提示收件箱满而非「上一条还在跑」 | 原型 v10.2 已实现并通过本地断言；壳工程对应 W0 / W1（已豁免但暂缓写码） |
+| **P-1** | 是否豁免 W0+W1 两个纯壳小 PR | **豁免，但目前只设计 UI 原型**：不写 `shell/src` 代码，本轮交付原型 | 原型 v10.2 已交付；W0/W1 工程 PR 待用户后续发话再开工 |
+| **P-2** | S3-A 后成员审批跨会话数据源（A 壳轮询成员历史 vs B 只读聚合端点） | 本轮未单独点名。原型只画统一的 `.appr-mini` 紧凑审批投影与首屏 0 种子卡，**不把数据源选择画进 UI**；内核/壳实施前再定（07 仍建议 B：只占一次内存汇总查询、不占 SSE 流名额、不在壳里维护 8 份游标） | W4（未排期） |
+| **P-3** | 右栏成员模型口径 | **推翻「只读」推荐，要求实现热切**（Provider / 模型档 / 思考强度在右栏与成员会话 composer 双向同步，下一轮轮边界生效、不打断当前轮） | 原型 v10.2 已实现热切交互与轮末应用演示；内核增量 `member-model-hot-swap` 与 ADR 待立项（§3.3 第 3 条），壳正式面板归 W5 |
+| **P-4** | 右栏页签、权限双轴与预算条口径 | **确认先这样做**：右栏保留「团队」固定首 tab + 原文件/代码变更/工件/工具页签；权限按双轴显示 `workspace-write + auto`（不拿 `standard` 冒充 auto）；预算只画 Lead 用量（无团队共享池进度条） | 原型 v10.2 已落实；壳工程归 W5（权限双轴表达也适用于 W0 composer 标签后续顺手对齐，但本轮不改壳代码） |

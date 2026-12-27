@@ -24,6 +24,8 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | 取消级联（BL-05）、idle 回收（BL-03，默认 0，`config/assembly.py:635`，`d2ac6d34` 时为 `551`）、重启语义（BL-04）、写租约（BL-01，`DENIED_BY_FENCE`）、预算熔断（会话级 `TEAM_BUDGET_EXCEEDED`）、plan 收口（BL-06 / ADR-0077） | 见 exp 归档 change 与 ADR | 写租约冲突为拒绝不是排队；预算不是团队共享池 |
 | tiering P1–P4 代码（`[team.presets.*].model`、`TeamPresetCatalog`/`rejected`、派生期按 model 克隆 live provider） | `config/assembly.py:431/557`（`d2ac6d34` 时为 `353/473`，#216 合入后行号后移）、`tools/subagent.py:366`（`rebind_model` 调用点；函数定义在 `provider/__init__.py:20`，measured） | **修订**：P4 线路生效已随 PR #212 合入 exp（2.5 已勾）；`team-model-tiering/tasks.md` 仍是 12 勾 / 14 未勾，逐条性质见 §7 |
 
+> 补充注记（2026-12-27，P-3 裁决交叉引用）：用户已拍板成员模型支持**运行实例级热切**（`next_turn` 轮边界替换 `env` 生效，不改 `[team.presets.*].model` 派生默认模板）。这需要在 tiering「派生期静态快照」上开一个仅人工 UI 可触发的 ADR 例外口子；内核增量 `member-model-hot-swap` 尚未立项实施，交互与边界详见 `07-ui-shell-design-2026-12-27.md` §3.3 第 3 条。
+
 **未做 / 缺口**：`agent-verification-gate`、`team-task-ledger`（ADR-0073 仍 `proposed` 的 B 案）、P4-1 审批上抛、P4-2 人→成员中的「已结束成员续聊」部分（运行中成员收人话已随 #219 落地）、P4-3 冷恢复、worktree、壳 Team 面板（`shell/src` 无 team 组件，measured）、成员 `ask_user` 被裁 + `approval_gate=UNAVAILABLE`（`tools/subagent.py:315/370`，行号核对一致）、ACP。
 
 **修订（原稿有误）**：原稿把「运行中成员无 `/events` 活流（`cli/host.py:648-651`）」列为缺口，不符合实况。`cli/host.py:1080` 起的 `_events` 对活子会话走 `_child_events`（`cli/host.py:1231`；`d2ac6d34` 时分别为 `1049-1059` / `1200`），后端活流已由 `subagent-live-visibility`（C-04）交付，该 change 只剩 4.2 UAT 未勾；`cli/host.py:650` 那行注释是过时注释。真正缺的是壳侧消费（C-11 `shell-agent-team-mvp` 为 0 勾 / 21 未勾）。
