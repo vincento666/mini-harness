@@ -5,6 +5,7 @@ import { relativeTime } from "../core/time";
 import { groupSessions, planSessionBody, sliceGroup, type Preset } from "../core/workspaces";
 import { loadArchived, saveArchived } from "../runtime/prefs";
 import { useAppStore } from "../stores/app";
+import { useScheduleStore } from "../stores/schedule";
 import Dialog from "./Dialog";
 import Icon, { type IconName } from "./icons";
 import IconButton from "./IconButton";
@@ -79,6 +80,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const createSessionInWorkspace = useAppStore((state) => state.createSessionInWorkspace);
   const updateWorkspace = useAppStore((state) => state.updateWorkspace);
   const removeWorkspace = useAppStore((state) => state.removeWorkspace);
+  const openRightRail = useAppStore((state) => state.openRightRail);
+  const scheduleOpen = useScheduleStore((state) => state.open);
 
   const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -178,8 +181,15 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   }
 
   function createIn(workspaceId: string | null) {
+    useScheduleStore.getState().closeAssistant();
     selectWorkspace(workspaceId);
     void createSessionInWorkspace(workspaceId);
+  }
+
+  function openSchedule() {
+    useScheduleStore.getState().openAssistant();
+    openRightRail("schedule");
+    onSelect?.();
   }
 
   function toggleArchive(sessionId: string) {
@@ -369,6 +379,11 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           )}
         </span>
       </div>
+
+      <button type="button" data-testid="schedule-open" aria-label="日程" aria-pressed={scheduleOpen} className={`flex h-[33px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs ${scheduleOpen ? "bg-surface-hover text-fg" : "text-fg-muted hover:bg-surface-hover hover:text-fg"}`} onClick={openSchedule}>
+        <span className="icon" aria-hidden="true" style={{ width: 14, height: 14 }}><Icon name="cal" size={14} /></span>
+        <span>日程</span>
+      </button>
 
       {searchOpen ? (
         <label className="menu-search">

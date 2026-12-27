@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useScheduleStore } from "./schedule";
 import {
   initialConnection,
   type ConnectionState,
@@ -730,6 +731,7 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   selectSession(sessionId) {
+    useScheduleStore.setState({ open: false });
     if (sessionId === get().currentSessionId) return;
     stopStream();
     haltReplayTimer();

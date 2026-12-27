@@ -12,6 +12,7 @@ import RightRail from "./components/RightRail";
 import SessionCanvas from "./components/SessionCanvas";
 import SessionSidebar from "./components/SessionSidebar";
 import SessionTopBar from "./components/SessionTopBar";
+import ScheduleMain from "./components/schedule/ScheduleMain";
 import StartDialog from "./components/StartDialog";
 import TodoDock from "./components/TodoDock";
 import TokenModal from "./components/TokenModal";
@@ -21,6 +22,7 @@ import { clampLayout, clampRail, clampSidebar, type LayoutWidths } from "./core/
 import { applyTheme, watchSystemTheme } from "./runtime/theme";
 import { loadLayout, saveLayout } from "./runtime/prefs";
 import { useAppStore } from "./stores/app";
+import { useScheduleStore } from "./stores/schedule";
 
 /** 首开引导背后的应用骨架：按真实三栏铺满整屏，尺寸与真壳对齐，收起引导时不跳变。 */
 function StartBackdrop() {
@@ -84,6 +86,7 @@ export default function App() {
   const theme = useAppStore((state) => state.settings.display.theme);
   const rightRailOpen = useAppStore((state) => state.rightRailOpen);
   const toggleRightRail = useAppStore((state) => state.toggleRightRail);
+  const scheduleOpen = useScheduleStore((state) => state.open);
   const scrollRef = useRef<HTMLDivElement>(null);
   /** 门户 composer 的落点：回车发送后新会话的 dock 从这里接手，做一次 FLIP 位移。 */
   const portalComposerRef = useRef<HTMLDivElement>(null);
@@ -472,7 +475,10 @@ export default function App() {
             </button>
           </div>
         </header>
-        {currentSessionId === null ? null : <SessionTopBar />}
+        {scheduleOpen ? <ScheduleMain /> : null}
+        {scheduleOpen ? null : currentSessionId === null ? null : <SessionTopBar />}
+        {scheduleOpen ? null : (
+        <>
         <div
           ref={scrollRef}
           data-testid="canvas-scroll"
@@ -568,6 +574,8 @@ export default function App() {
               <Composer />
             </div>
           </div>
+        )}
+        </>
         )}
       </main>
       {rightRailOpen ? (
