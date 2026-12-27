@@ -309,6 +309,7 @@ interface AppState {
   applyFrames: (frames: readonly Frame[]) => void;
   toggleRightRail: () => void;
   openRightRail: (tab: RightRailTab) => void;
+  openScheduleItem: (id: string) => void;
   setRightRailTab: (tab: RightRailTab) => void;
   setCanvasTab: (tab: CanvasTab) => void;
   setActiveArtifact: (artifact: { path: string; title: string } | null) => void;
@@ -1321,6 +1322,12 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ rightRailOpen: true, rightRailTab: tab });
     const sessionId = get().currentSessionId;
     if (sessionId !== null) saveRightRail(sessionId, { open: true, tab });
+  },
+
+  openScheduleItem(id) {
+    useScheduleStore.getState().openAssistant();
+    useScheduleStore.getState().selectItem(id);
+    get().openRightRail("schedule");
   },
 
   setRightRailTab(tab) {

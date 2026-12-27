@@ -1,12 +1,12 @@
 import { Fragment } from "react";
-import { addDays, formatScheduleCN, inScheduleScope, isReview, projectColor, scheduleDate, scheduleEndDate, type ScheduleItem } from "../../runtime/schedule";
+import { addDays, inScheduleScope, projectColor, scheduleDate, scheduleEndDate } from "../../runtime/schedule";
 import { useScheduleStore } from "../../stores/schedule";
+import ScheduleChip from "./ScheduleChip";
 
 const DOW = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-const itemClass = (item: ScheduleItem) => isReview(item) ? "border border-orange-400/60 bg-orange-900/20 text-orange-100" : item.kind === "milestone" ? "bg-amber-800/50 text-amber-50" : item.kind === "task" ? "bg-sky-900/60 text-sky-50" : "bg-neutral-700/60 text-fg";
 
 export default function MatrixView() {
-  const { today, rangeStart, projects, items, scope, selectedId, selectItem } = useScheduleStore();
+  const { today, rangeStart, projects, items, scope } = useScheduleStore();
   const start = rangeStart || today;
   const days = start === "" ? [] : Array.from({ length: 28 }, (_, i) => addDays(start, i));
   return (
@@ -23,9 +23,7 @@ export default function MatrixView() {
                 const cell = lane.filter((item) => { const from = scheduleDate(item) ?? ""; const to = scheduleEndDate(item) || from; return from <= day && day <= to && !(item.kind === "milestone" && from !== day); });
                 return (
                   <div key={`${project.id}-${day}`} data-testid={`matrix-cell-${project.id}-${day}`} className={`flex min-h-[106px] flex-col gap-1 border-b border-l border-line p-1 ${day === today ? "bg-surface-hover/40" : ""}`}>
-                    {cell.map((item) => { const review = isReview(item); return (
-                      <button key={item.id} type="button" data-testid={`schedule-item-${item.id}`} data-kind={review ? "review" : item.kind} data-selected={selectedId === item.id} title={`${item.title}（${formatScheduleCN(scheduleDate(item))}）`} onClick={() => selectItem(item.id)} className={`flex w-full min-w-0 items-center gap-1 rounded-md px-1.5 py-1 text-left text-11 leading-tight ${itemClass(item)} ${selectedId === item.id ? "ring-2 ring-sky-400" : ""}`}><span className="text-10">{item.kind === "milestone" ? "○" : review ? "✦" : "●"}</span><span className="truncate">{review ? `验收 · ${item.title}` : item.title}</span></button>
-                    ); })}
+                    {cell.map((item) => <ScheduleChip key={item.id} item={item} />)}
                   </div>
                 );
               })}
