@@ -104,7 +104,7 @@ AUTH_FAILURE_RATE_LIMIT = 10
 RATE_WINDOW_SECONDS = 60.0
 # 「变更类」= 会改服务端状态的请求；GET/HEAD/OPTIONS 不计入限流。
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-SCHEDULE_PREFIX = "/api/schedule"
+SCHEDULE_PREFIX = "/schedule"
 _SCHEDULE_PROXY_TIMEOUT = httpx.Timeout(connect=2.0, read=None, write=5.0, pool=2.0)
 _SCHEDULE_STRIP = frozenset(
     "host authorization content-length connection keep-alive transfer-encoding te trailer "  # noqa: SIM905
@@ -528,7 +528,7 @@ class HostServer:
 
     # fmt: off
     async def _schedule_proxy(self, request: web.Request) -> web.StreamResponse:
-        """同源 `/api/schedule/*` → 日程服务 `/api/*`；透传 epoch/revision 头与 SSE 原始流。"""
+        """同源 `/schedule/*` → 日程服务 `/api/*`；透传 epoch/revision 头与 SSE 原始流。"""
         if self._schedule_url is None:
             return _error(503, "SCHEDULE_UNAVAILABLE", "日程服务地址无效或不是 loopback")
         url = f"{self._schedule_url}/api/{request.match_info.get('tail', '')}"

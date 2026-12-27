@@ -14,7 +14,8 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from mini_harness.cli.host import HostServer
+from mini_harness.cli import host as host_cli
+from mini_harness.cli import web as web_cli
 from mini_harness.session.assembly import AssemblyRequest
 from mini_harness.session.host import HostState
 from mini_harness.tools import schedule_tools as st
@@ -73,11 +74,9 @@ async def test_schedule_tools_writes_409_and_network(tmp_path: Path) -> None:
     assert denied.outcome == "TOOL_IO_FAILED" and json.loads(denied.content)["error"]["code"] == "SCHEDULE_APPROVAL_REQUIRED" and seen[2].url.params["expectedVersion"] == "3"
     def refused(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
-    net = await _call(_tools(refused), st.TOOL_GET_ITEM, {"id": "T1"}, tmp_path)
-    ne = json.loads(net.content)["error"]
+    net = await _call(_tools(refused), st.TOOL_GET_ITEM, {"id": "T1"}, tmp_path); ne = json.loads(net.content)["error"]
     assert net.outcome == "NETWORK_ERROR" and ne["code"] == "SCHEDULE_UNAVAILABLE" and ne["retryable"] is True
-    blocked = await _call({d.name: d for d in st.schedule_tool_definitions(base_url="http://example.com:3210", token="t")}, st.TOOL_GET_ITEM, {"id": "T1"}, tmp_path)
-    assert blocked.outcome == "TOOL_ARGS_INVALID" and json.loads(blocked.content)["error"]["code"] == "SCHEDULE_INVALID_ARGUMENT"
+    blocked = await _call({d.name: d for d in st.schedule_tool_definitions(base_url="http://example.com:3210", token="t")}, st.TOOL_GET_ITEM, {"id": "T1"}, tmp_path); assert blocked.outcome == "TOOL_ARGS_INVALID" and json.loads(blocked.content)["error"]["code"] == "SCHEDULE_INVALID_ARGUMENT"
 async def test_host_schedule_proxy_passthrough_and_sse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
     release = asyncio.Event()
@@ -92,20 +91,23 @@ async def test_host_schedule_proxy_passthrough_and_sse(tmp_path: Path, monkeypat
     monkeypatch.setenv("MINIHNS_SCHEDULE_URL", str(upstream.make_url("")).rstrip("/"))
     fixture = tmp_path / "turns.json"; fixture.write_text("[]")
     state = HostState(defaults=AssemblyRequest(workspace=str(tmp_path), provider="mock", fixture=str(fixture), session_dir=str(tmp_path / "sessions")))
-    client = TestClient(TestServer(HostServer(host="127.0.0.1", port=0, tokens=(TOKEN,), state=state)._application))
+    client = TestClient(TestServer(host_cli.HostServer(host="127.0.0.1", port=0, tokens=(TOKEN,), state=state)._application))
     await client.start_server()
+    web_app = web_cli.create_app(upstream=str(client.make_url("")).rstrip("/"), tokens=(TOKEN,), service_token=TOKEN, bind_host="127.0.0.1"); web_app.state.client = httpx.AsyncClient()
+    wc = httpx.AsyncClient(transport=httpx.ASGITransport(app=web_app), base_url="http://127.0.0.1")
     try:
         auth = {"Authorization": f"Bearer {TOKEN}"}
-        res = await client.get("/api/schedule/items/T1?expectedVersion=2", headers={**auth, "X-Schedule-Actor": "ai", "Last-Event-ID": "e1:4"})
+        res = await client.get("/schedule/items/T1?expectedVersion=2", headers={**auth, "X-Schedule-Actor": "ai", "Last-Event-ID": "e1:4"})
         assert res.status == 200 and res.headers["X-Schedule-Epoch"] == "e1" and res.headers["X-Schedule-Revision"] == "5"
         assert seen["path"] == "/api/items/T1" and seen["query"] == "expectedVersion=2" and seen["headers"]["authorization"] == f"Bearer {st.local_schedule_token()}"
         assert seen["headers"]["x-schedule-actor"] == "ai" and seen["headers"]["last-event-id"] == "e1:4" and seen["headers"]["host"] == f"127.0.0.1:{upstream.port}"
-        put = await client.put("/api/schedule/items/T1", headers=auth, data=b'{"title":"x"}')
+        put = await client.put("/schedule/items/T1", headers=auth, data=b'{"title":"x"}')
         assert put.status == 200 and seen["method"] == "PUT" and seen["body"] == b'{"title":"x"}'
-        sse = await client.get("/api/schedule/events", headers=auth)
+        wres = await wc.get("/api/schedule/state", headers=auth); assert wres.status_code == 200 and seen["path"] == "/api/state"
+        sse = await client.get("/schedule/events", headers=auth)
         assert sse.status == 200 and sse.headers["content-type"].startswith("text/event-stream") and sse.headers["X-Schedule-Revision"] == "9"
         line = await asyncio.wait_for(sse.content.readline(), 2); release.set()
         assert line == b"event: schedule/ready\n"
     finally:
-        release.set(); await client.close(); await upstream.close()
+        release.set(); await client.close(); await upstream.close(); await wc.aclose(); await web_app.state.client.aclose()
 # fmt: on
