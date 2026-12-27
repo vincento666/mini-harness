@@ -62,7 +62,7 @@
 | `time` | `startsAt` / `endsAt` | 仅 `time_block`（含验收块）可带；单日 task/milestone 的 `time` **v1 不落库**（core 既有校验拒绝；壳检查器对非 `time_block` 不显示时间输入，AI 建带时段的项应建 `time_block`） |
 | `estimatedMinutes` / `actualMinutes` | 同名 | 不变；计时停止由 core 回写 `actualMinutes` |
 | `status` | `status: planned/in_progress/done` | 不变；原型 `waiting/blocked` 不入日程 item，由任务/团队投影派生显示 |
-| `stage` | `stageId`（可选） | 看板列使用 workspace `stages`（`/api/state` 下发）；无 `stageId`=未归类；原型的 5 个任务 stage 与 workbench 4 列不一一对应，按 §8 待核 |
+| `stage` | `stageId`（可选） | 看板列使用 workspace `stages`（`/api/state` 下发）；无 `stageId`=未归类；原型的 5 个任务 stage 与 workbench 4 列不一一对应，按 §8 #5 默认拆开 |
 | `owner/memberId/memberName/writeScope/assigneeModel/verifierRunning` | 不入 Schedule item | 来自 mini-harness 任务/团队投影；shell 按 `id`/`refTaskId` 合并显示 |
 | `checks/artifacts/acceptance/brief/blocker/originSessionId` | 不入 Schedule item | 同上；Phase 3 账本落定后再定投影字段 |
 | `assigneeId` | `assigneeId`（可选） | 引用 workbench `workspace.members[]` 的 member id；与 agent team `memberId` 不是同一 ID 空间 |
@@ -308,9 +308,9 @@
 
 | 支 | 仓库 / 建议分支（base） | 改动白名单 | 交付 | 验收标准（命令 + 判据） | 预估行数 / PR | 依赖 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **A 前端壳接入** | mini-harness / `feat/shell-schedule-fusion`（base `exp/agent-team-0.1.5`） | `shell/src/runtime/prefs.ts`、`shell/src/runtime/schedule.ts`（新）、`shell/src/stores/schedule.ts`（新）、`shell/src/components/RightRail.tsx`、`shell/src/components/SessionSidebar.tsx`、`shell/src/App.tsx`、`shell/src/components/schedule/**`（新）、`shell/src/components/icons.tsx`（仅缺图标时）、`shell/tests/schedule-*.test.*`（新） | **A1** 入口+右栏 `schedule` tab+主区日程助手壳+矩阵/表格/检查器只读+SSE 客户端/store；**A2** 日历（月/周/时间线）/甘特/看板+收件箱/待确认批准+检查器写入+计时/撤销/任务跳日程 | `cd shell && npx tsc --noEmit && npx vitest run --reporter=basic` 退出码 0；A1 覆盖 SHELL-1、SHELL-3 单测；A2 覆盖 SHELL-2；不新增原型外文案/控件；默认门禁 E2E 不回归（A 不改 e2e） | A1 ~360 行 / 12 文件；A2 ~380 行 / 10 文件 | 契约（本文）即可开工；真实联调等 B2；A2 依赖 A1 合并 |
+| **A 前端壳接入** | mini-harness / `feat/shell-schedule-fusion`（base `exp/agent-team-0.1.5`） | `shell/src/runtime/prefs.ts`、`shell/src/runtime/schedule.ts`（新）、`shell/src/stores/schedule.ts`（新）、`shell/src/components/RightRail.tsx`、`shell/src/components/SessionSidebar.tsx`、`shell/src/App.tsx`、`shell/src/components/schedule/**`（新）、`shell/src/components/icons.tsx`（仅缺图标时）、`shell/tests/schedule-*.test.*`（新） | **A1** 入口+右栏 `schedule` tab+主区日程助手壳+矩阵/表格/检查器只读+SSE 客户端/store；**A2** 日历（月/周/时间线）/甘特/看板+收件箱/待确认批准+检查器写入+计时/撤销/任务跳日程 | `cd shell && npx tsc --noEmit && npx vitest run --reporter=basic` 退出码 0；A1 覆盖 SHELL-1、SHELL-3 单测；A2 覆盖 SHELL-2、SHELL-4、SHELL-5 单测；SHELL-6/7 为既有能力复用回归（C 跑）；SHELL-8 另开 W1 小 PR；不新增原型外文案/控件；默认门禁 E2E 不回归（A 不改 e2e） | A1 ~360 行 / 12 文件；A2 ~380 行 / 10 文件 | 契约（本文）即可开工；真实联调等 B2；A2 依赖 A1 合并 |
 | **B Schedule API+SSE+工具** | schedule-workbench / `feat/schedule-api-sse`（base `trial/agent-rd`）+ mini-harness / `feat/schedule-tools-proxy`（base `exp/agent-team-0.1.5`） | **B1a**（workbench）：`packages/core/src/domain/item.ts`、`packages/core/src/domain/proposal.ts`（如需类型）、`packages/core/src/application/schedule-service.ts`、`packages/core/src/application/schedule-events.ts`（新）、`packages/core/src/index.ts`、`tests/core/**`；**B1b**（workbench）：`web/app/api/items/route.ts`、`web/app/api/items/[id]/route.ts`、`web/app/api/events/route.ts`（新）、`web/app/api/proposals/**`（新）、`web/app/api/workspace/route.ts`、`web/app/api/state/route.ts`（仅头）、`tests/web/**`、`tests/harness/**`；**B2**（mini-harness）：`src/mini_harness/tools/schedule.py`（新）、`src/mini_harness/config/assembly.py`、`src/mini_harness/cli/web.py`、`tests/test_schedule_tools.py`（新）、`tests/test_cli_web.py` | **B1a** `refTaskId` 可选字段、reject 操作、epoch/revision 事件总线与各写点广播、core 测试；**B1b** AI 头/expectedVersion/GET item/SSE/提案/`aiWritePolicy` PATCH/错误详情/路由测试；**B2** httpx 客户端+6 工具+结构化错误+host proxy 与流式 SSE | workbench：`pnpm run test && pnpm run typecheck` 退出码 0，覆盖 API-1–API-9；mini-harness：四道门禁退出码 0，覆盖 TOOL-1–TOOL-3、WEB-1；既有写路径 pin 不变（不新增 `putItem` 调用者） | B1a ~260 行 / 7 文件；B1b ~360 行 / 14 文件；B2 ~340 行 / 6 文件 | B1a → B1b → B2（同支顺序）；B 不改 `shell/`，与 A 可并行；A 真实联调等 B2 |
-| **C 测试与截图自检** | mini-harness / `test/schedule-fusion-verification`（base `exp/agent-team-0.1.5`） | `shell/playwright.schedule.config.ts`（新，独立端口/隔离 root）、`shell/e2e/schedule-fusion.spec.ts`（新）、`shell/e2e/fixtures/schedule-fusion*`（如需）、`docs/verification/schedule-fusion-screenshots/**`、`docs/verification/schedule-fusion-self-check.md`（新） | 独立 Playwright 配置启动真实 workbench + host/web 代理；全链路脚本（侧栏日程→日程助手→右栏五视图→AI 建/改→pending 批准/拒绝→SSE 同步）；1440×900 截图与逐模块自检表；记录命令/输出/证据标注 | 独立运行 `cd shell && npx playwright test --config=playwright.schedule.config.ts` 退出码 0；SHOT-1 全项；截图文件存在且非空；自检表每模块有 measured 证据；不触碰 002 基线 PNG、不占用 3210/3211 | ~300 行 / 6 文件（+截图产物） | 依赖 B2（proxy/API）与 A2（UI）；可在契约后先写 fixture/骨架，最终截图在 A+B 合并后由独立上下文执行 |
+| **C 测试与截图自检** | mini-harness / `test/schedule-fusion-verification`（base `exp/agent-team-0.1.5`） | `shell/playwright.schedule.config.ts`（新，独立端口/隔离 root）、`shell/e2e/schedule-fusion.spec.ts`（新）、`shell/e2e/fixtures/schedule-fusion*`（如需）、`docs/verification/schedule-fusion-screenshots/**`、`docs/verification/schedule-fusion-self-check.md`（新） | 独立 Playwright 配置启动真实 workbench + host/web 代理；全链路脚本（侧栏日程→日程助手→右栏五视图→AI 建/改→pending 批准/拒绝→SSE 同步）；1440×900 截图与逐模块自检表；记录命令/输出/证据标注 | 独立运行 `cd shell && npx playwright test --config=playwright.schedule.config.ts` 退出码 0；SHOT-1 全项；SHELL-6、SHELL-7 复用回归通过；截图文件存在且非空；自检表每模块有 measured 证据；不触碰 002 基线 PNG、不占用 3210/3211 | ~300 行 / 6 文件（+截图产物） | 依赖 B2（proxy/API）与 A2（UI）；可在契约后先写 fixture/骨架，最终截图在 A+B 合并后由独立上下文执行 |
 
 **依赖顺序与并行边界**
 
@@ -320,15 +320,56 @@
 4. **C** 可在契约后先落 fixture/配置骨架；最终判定/截图必须等 A2 + B2 都可用，且由独立上下文执行/判决。
 5. 合并顺序建议：B1a/B1b（workbench，draft PR 等人审）→ B2 → A1/A2 → C（证据回填后）；UI 闸门未过前不阻塞 exp。
 
-## 8. 待核决策点（需人/架构确认）
+## 8. 本轮采用的默认决策（固化原 10 项待核）
 
-1. `refTaskId` 作为 item schema 唯一可选加法是否接受；若不接受，验收块与任务无法关联，原型 `帮我把待验收排进日历` 需降级为无关联时间块。
-2. AI 删除在 `manual_each` 下以 409 `SCHEDULE_APPROVAL_REQUIRED` 拒绝（不扩 delete proposal 操作）是否接受；若要 AI 删除也进提案，需扩 proposal/audit schema 并新 ADR。
-3. 单日 task/milestone 的 `time` 不落库（仅 `time_block` 可带时钟；跨天 span 沿用 core 规则）是否接受；若必须支持，需放宽 core `validateTimeRange` 并回归既有时间规则测试。
-4. `personal` 作为保留项目 id、由壳经既有 `POST /api/projects` 初始化一次是否接受；若否，改用 `projectId === null` 作为个人范围（需改真值边界/路由）。
-5. 任务 stage（`waiting/blocked/unassigned`）与 workbench `stages` 的关系：契约按「日程看板用 workspace stages、任务板用任务投影」拆开；是否接受，不改 workbench stage 语义。
-6. `waiting` 任务来源：Phase 3 任务账本未落前只能从现有会话/团队派生投影取 `stage==='waiting'`；是否本波只做「无 waiting 则不生成验收块」的降级。
-7. 壳项目（mini-harness workspace）与 workbench Project 的身份关联：v1 不建强关联（只展示 title/color；personal 例外）；是否需要 `workspaceId` 关联字段（暂不提议，等真实数据）。
-8. 主区日程助手采用「普通 mini-harness 会话 + schedule 工具」（首次创建并持久化 `assistantSessionId`）是否接受；若不接受，需另设系统提示词/入口配置并评估会话列表噪声。
-9. 旧原型 v10.1/v10.2 的逐行差异：因基线 HTML 不在仓库，本文差异表的「基线列」只能参照 07 文档与源码；若需精确 diff，请提供旧 HTML。
-10. `manual_each` 待确认 proposal 在壳内的批准/拒绝入口放在日程收件箱弹层（最小两动作）是否接受；是否也要把 `schedule_*` pending 卡片并入既有审批卡（涉及壳交互面与文案）。
+以下 10 条是起草推荐的**本轮默认值**，A/B/C 按此开工；最终决策摘要可直接引用本表。人审若推翻任一条，按「代价 / 影响」列回退，不阻塞其余条目。
+
+| # | 原待核决策点 | 本轮采用的默认 | 代价 / 影响（接受什么） |
+| --- | --- | --- | --- |
+| 1 | `refTaskId` 是否作为 item schema 唯一可选加法 | **接受**。`itemBaseSchema` 加可选 `refTaskId?: recordId`；`schemaVersion` 仍 1、无迁移；仅验收块（`time_block` + `refTaskId`）使用；旧 item/工作区原样可读 | 多一个可选字段要进 schema/类型/测试/审计快照；不提供双向强关联；若后续任务 ID 规则变化需兼容。不接受则原型「待验收→排日历」的验收块无法关联任务，需降级为无关联时间块 |
+| 2 | AI 删除在 `manual_each` 下的语义 | **409 `SCHEDULE_APPROVAL_REQUIRED` 拒绝**，v1 不扩 delete proposal 操作；`auto_apply` 下直接删（沿用既有 delete 不写 audit） | `manual_each` 下 AI 不能删，只能请人去 UI 删；既有无 audit 的删除语义保留；以后要 AI 删除进审批需扩 proposal/audit schema 并新 ADR |
+| 3 | 单日 task/milestone 的 `time` 是否落库 | **不落库**。仅 `time_block`（含验收块）可带 `startsAt`/`endsAt`；单日 task/milestone 的 `time` 不持久化，壳检查器对非 `time_block` 不显示时间输入；AI 带时段建 `time_block` | 原型的 task/milestone 带时钟能力降级；要放宽须改 core `validateTimeRange` 并回归既有时间规则测试；跨天 span 仍按 core 既有规则 |
+| 4 | 个人范围与 `personal` 项目 | **保留项目 id `personal`**。壳首次进入日程若缺该项目，经既有 `POST /api/projects` 幂等初始化（标题「个人」），不改 core 默认种子；范围：`mine`=`projectId==='personal'`、`team`=`projectId!=='personal'`、`all`=全部 | workbench 工作区会多一个项目；用户删除后壳会重建；若已有同名/同 id 冲突按既有项目接口报错人工处理（必要时回退展示 `projectId===null`） |
+| 5 | 任务 stage 与 workbench `stages` 的关系 | **拆开**。日程看板列用 workspace `stages`（无 `stageId`=未归类）；`waiting/blocked/unassigned` 只存在于任务/团队投影；不改 workbench stage 语义，不把 5 个任务 stage 逐一映射成日程 stage | 日程看板与原型 4 列视觉不同；任务 stage 依赖 Phase 2 B/Phase 3 投影；两类看板列语义不同，UI 需按 §2 标明来源 |
+| 6 | `waiting` 任务来源（Phase 3 账本未落前） | **不编造**。仅从现有会话/团队派生投影取 `stage==='waiting'`；没有则不生成验收块（返回空/不置入虚假任务），不造 `waiting` 日程 item | 原型「待验收→自动排 30m 验收块」在账本落地前基本不可用，AI 需明确告知无待验收任务；这是能力降级，不是缺陷 |
+| 7 | mini-harness workspace 与 workbench Project 的身份关联 | **v1 不建强关联、不加 `workspaceId`**。日程项目只展示 workbench `title/color`（personal 除外）；壳项目/项目总览按 `projectId` 过滤日程，不做双向同步 | 两个项目的名称/生命周期不自动同步；项目总览跳日程只能按 id 过滤；未来若需强关联要加字段 + 迁移/回填 |
+| 8 | 主区日程助手的承载形态 | **普通 mini-harness 会话 + `schedule_*` 工具**。首次从侧栏进入时用现有 `POST /api/sessions` 创建并 prefs 存 `assistantSessionId`；复用 `SessionCanvas/Composer/SessionTopBar`；不新增会话类型、协议、durable 事件，不移植 `runSchedAi` 本地规则 | 会多一个普通根会话（后续可命名/过滤以减轻列表噪声）；能力取决于默认工具集和模型；schedule 工具对所有会话可见；模型不调工具就没有日程动作；写工具可能触发既有审批门 |
+| 9 | 旧原型 v10.1/v10.2 的逐行差异 | **以 #222 只读 07 文档口径（v10.2/v10.3、R-UI-19/20）+ workbench/壳源码为基线**；不重建旧 HTML、不猜测精确行 diff；以后若提供旧 HTML 再单独补 diff | §1「基线列」保留 inferred/待核；无法证明相对 v10.2 零回归；用 C 的新截图/自检表补视觉证据；不触碰 #222 分支 |
+| 10 | `manual_each` 待确认 proposal 的批准/拒绝入口 | **日程收件箱弹层内最小「待确认」区，仅批准/拒绝两动作**；根会话工具审批继续复用既有 `approval-bar`；v1 不把 schedule pending 合并进通用审批卡 | 多一小块 UI 与两处审批入口（工具审批 vs 日程 proposal），用户心智略分裂；后续若统一需协议/adapter 适配与文案调整；不新增其他文案/控件 |
+
+## 9. 控件↔能力对照与增补清单
+
+**口径**：以 `exp/agent-team-0.1.5@defec11b` 与 schedule-workbench `9d51e01` 实测为锚点；`#222` 只读引用其 07 文档的分波次结论，不触碰分支。状态列只用四种标签：**已有能力** / **契约已覆盖** / **内核未实现** / **待核**（可并列，如「已有能力 + 契约已覆盖」）。规则：**有真实能力支撑的才补控件并列测试点**；没有的标**待补**，不画死交互、不加多余文案。
+
+| 控件 | 已有能力（代码锚点） | 状态 / 契约覆盖 | 本轮处理（补控件 + 测试点 / 待补） |
+| --- | --- | --- | --- |
+| 左栏日程入口 | workbench 已有完整日程视图与写 API：`web/app/prototype/workspace.tsx:2259-2435`（挂载视图/检查器）、`:441` `createHttpScheduleAdapter()`、`web/app/adapters/http-adapter.ts:59`；壳侧栏 `shell/src/components/SessionSidebar.tsx:236-281`（新会话/工作区行）与 `App.tsx:475-573`（主区分支），**无日程入口** | **已有能力（workbench）+ 契约已覆盖**（§5、A1、SHELL-1） | 补控件：侧栏加一行「日程」（复用现有行样式/Icon，无额外文案）；点击打开日程主视图并切右栏 `schedule`；测试 **SHELL-1** |
+| 右栏日程 tab | 壳右栏骨架：`shell/src/runtime/prefs.ts:11`（当前仅 `file/changes/artifact/tool`）、`RightRail.tsx:13-18` `TAB_LABELS`、`:40-75` 标签渲染、`App.tsx:513-563` 右栏布局；workbench 日程面板能力成立（同上一行） | **已有能力 + 契约已覆盖**（§5、A1、SHELL-1/SHELL-2） | 补控件：`RightRailTab` 加 `schedule`、`TAB_LABELS.schedule="日程"`、tab body 渲染 `SchedulePane`；复用现有宽度拖拽/标签按钮，不新增展开控件；测试 **SHELL-1** |
+| 五个视图 | workbench 组件实测：`schedule-matrix.tsx:85`、`month-calendar.tsx:247`、`week-agenda.tsx:338`、`timeline-view.tsx:314`、`table-view.tsx:38`、`board-view.tsx:30`；挂载点 `workspace.tsx:2279-2402`；写/读能力同左栏行 | **已有能力 + 契约已覆盖**（§5、A1 矩阵/表格、A2 其余、SHELL-2） | 补控件：五视图切换与原型一致（矩阵/日历月周时间线/甘特/表格/看板）；看板列按 §8-5 用 workspace `stages` + 未归类，不照搬原型 4 列；测试 **SHELL-2 + SHOT-1**；不加原型外视图/文案 |
+| 检查器 | workbench 检查器：`inspector.tsx:24`（字段表单）、`workspace.tsx:2423`（挂载）、`workspace.tsx:1820`（提交快照）；核心写入 `schedule-service.ts putItem` 与既有 `PUT /api/items/[id]` | **已有能力 + 契约已覆盖**（§5、A2、SHELL-2/SHELL-3；CAS 由 B1b 补） | 补控件：右栏检查器浮层，字段按 §2 映射；非 `time_block` 不显示时间输入（§8-3）；提交带 `expectedVersion`；测试 **SHELL-2**（编辑/清空字段）与 **SHELL-3**（409 冲突不覆盖） |
+| 收件箱 | workbench 未排期收件栏：`inbox.tsx:65 InboxRail`、`workspace.tsx:2259`；核心 `plainDate` 可选（无日期=收件箱）；待确认 proposal 为 B1b 加法（`GET /api/proposals`） | **已有能力 + 契约已覆盖**（§5、§8-10、A2 + B1b、SHELL-2） | 补控件：复用收件箱弹层；最小「待确认」区仅批准/拒绝两动作（§8-10）；展示未排期项与验收块标记；测试 **SHELL-2**（含 pending 批准/拒绝后消失） |
+| 撤销 | workbench 客户端快照撤销：`workspace.tsx:433` `undoStack`、`:630` `undo()`（按快照逆写）、`:1820`（检查器逆写）；底层已有 PUT/DELETE，无服务端 undo 端点 | **已有能力 + 契约已覆盖**（§5、A2；新增测试点 **SHELL-4**） | 补控件：仅在日程面板内撤销最近一次本面板写操作（栈深度≥1，沿用 workbench 栈式快照），逆写带 `expectedVersion`；测试 **SHELL-4**（撤销恢复字段；409 冲突不覆盖本地状态）；不新增 undo API/协议 |
+| 计时 | workbench 计时条与核心：`timer-bar.tsx:45 TimerBar`、`workspace.tsx:2157`、`workspace.tsx:2432` `onStartTimer`、`inspector.tsx:410`（开始计时按钮）；core `schedule-service.ts` 的 timer 函数与 `/api/timer/{start,pause,resume,stop}`，停止回写 `actualMinutes` | **已有能力 + 契约已覆盖**（§5、A2 + B1b 事件顺序；新增测试点 **SHELL-5**） | 补控件：复用检查器/面板计时条（开始/暂停/继续/停止四动作）；停止后接受 SSE item 先于 timer 更新；测试 **SHELL-5**（start→activeTimer；stop→`actualMinutes` 增加且 `activeTimer=null`）；不新增文案/节奏 |
+| 成员气泡引用按钮 | **无**：`shell/src/components/MessageActions.tsx:1-100` 只有复制/跳转/时间/token；`Composer.tsx` 无引用条/`quote_seq`；`06` 卡 5（S3-D）明确**未开工**（`docs/agent-team/06-step3-contract-cards-2026-12-27.md` 卡 5，L415+），无 quote 端点/特征位 | **内核未实现**（依赖 S3-D，未开工）；契约未覆盖 | **待补**：不画引用按钮/引用条/引用块，不加文案；等 S3-D 合入且 `features` 含 `quote`、`depth===0` 后按 #222 07 §4.6 另开壳支，本契约不设测试点 |
+| 回执折叠 | 单条回执已发：`session/host.py:683` `notify_lead`、`:705` `member_turn_receipt`；`loop/turn_loop.py:2127` 写 `user/message(source.kind="agent")`；但壳把 agent 消息当人话（`shell/src/core/transcript.ts:237-252`、`interactions.ts:36-44`），回执合并/分组 D-2（`team-receipt-batch`）**未开工**（05 §3.3；#222 07 §5 实测） | **内核未实现**（回执合并 D-2 未开工；现有单条回执≠折叠能力）；契约未覆盖 | **待补**：不画折叠组/不照搬原型 `.receipt-grp`、不加折叠文案；后续 W0 身份纠偏（另立项）只做「agent 不当人话」，折叠等 `team-receipt-batch`；本契约不设测试点 |
+| 收件箱 429 提示 | 真实能力已存在：`session/host.py:528-535` 超 `AGENT_INBOX_DEPTH=64` 返回 `TEAM_QUEUE_FULL`（detail 含「收件箱已满 64 条」）；`cli/host.py:830-832 / 859-860` 映射 429 `SESSION_BUSY`；测试 `tests/test_team_messaging.py:494-505`；壳错误位 `Composer.tsx:396-398`、`stores/app.ts:972-976` 现把一切 `SESSION_BUSY` 写成「上一条还在跑」 | **已有能力 + 契约未覆盖**（属成员对话 W1 壳支，不在本日程契约；文案待最终人审）→ 本轮增补 | 补控件（不新增组件/只改现有 `composer-error` 文案判据）：429 `SESSION_BUSY` 时显示服务端 detail/「收件箱已满（64 条），请稍后再发」，保留 draft、不产生乐观气泡；测试 **SHELL-8**；归属：W1 独立小 PR（~25–50 行），不塞进 A/B/C 预算 |
+| 模型热切 | **根会话已有**：`Composer.tsx:749-770` `model-select`（含 `model-pending`「待生效」）、`:992-1030` `model-menu`、`stores/app.ts:1000` `switchModel` → 既有 `POST /sessions/{id}/model`（`applies:"next_turn"`）；`shell/e2e/model-switch.spec.ts`（不在默认门禁，独立/UAT 跑）。**成员热切未实现**：`cli/host.py:880-884` `_post_model` 只查根会话；#222 07 §3.3 的 `member-model-hot-swap` 未实施 | **根：已有能力 + 契约已覆盖**（§5 复用现有 Composer，不移植原型静态 chip）；**成员：内核未实现**（待补） | 根会话：不新增控件，日程助手复用现有模型菜单；测试 **SHELL-6**（切模型只调现有端点、显示待生效；不出现原型静态模型 chip；回归现有 `model-switch.spec.ts`）。成员：**待补**，不画成员模型选择/热切角标，等 `member-model-hot-swap` 另立项 |
+| 审批卡 | **根会话已有**：`Composer.tsx:434-486` `approval-bar`（批准/拒绝/倒计时）、`core/pending.ts:56-110` `pendingInteractions`（approval/question）；`schedule_*` 写工具按契约 `mutates=True` 走既有审批门。**成员审批上抛未实现**：S3-A 卡 1 未开工（`06` 卡 1；#222 07 §4.5/§6 W4；成员审批在 Lead 页不可见） | **根：已有能力 + 契约已覆盖**（§5、§8-10；复用现有 `approval-bar`）；**成员：内核未实现**（待补） | 根会话：不新增审批卡/文案，测试 **SHELL-7**（`schedule_create_item` 在 approval=ask 下弹既有审批条；批准才写 API，拒绝无写入）。成员：**待补**，不画 `.appr-mini`/成员审批卡，等 S3-A 另开 W4 |
+
+### 9.1 增补测试点（有真实能力支撑，接 §6）
+
+| 测试点 | 归属 | 判据（钉值） |
+| --- | --- | --- |
+| **SHELL-4 撤销** | A2 | 日程面板完成一次编辑/移动后撤销：逆写请求带当前 `expectedVersion`，界面字段回到写前值；模拟 409 `SCHEDULE_VERSION_CONFLICT` 时本地值不被覆盖且显示既有错误区 |
+| **SHELL-5 计时** | A2（C 真服务复核） | 点开始 → 请求 `/api/schedule/timer/start`、`activeTimer` 渲染；停止 → 请求 `/api/schedule/timer/stop`，收到 SSE 后 `activeTimer===null` 且 item `actualMinutes` 增大（精确值由 workbench 核心判据钉） |
+| **SHELL-6 模型热切（根）** | C（复用既有） | 日程助手会话点现有模型菜单 → 只调 `POST /sessions/{id}/model`，显示现有「待生效」，保存/刷新后恢复；DOM 无原型静态模型 chip；`shell/e2e/model-switch.spec.ts` 按原配置回归 |
+| **SHELL-7 审批卡（根）** | C | approval=ask 下 `schedule_create_item` 触发 `approval/request` 时显示现有 `approval-bar`；批准后 Schedule API 才收到 POST，拒绝后无写请求；无新审批组件/文案 |
+| **SHELL-8 收件箱 429 提示** | W1 独立小 PR（非 A/B/C） | mock 成员 `POST /messages` 返回 429 `SESSION_BUSY`（detail 含「收件箱已满 64 条」）→ `composer-error` 含「收件箱已满」，draft 保留，不追加乐观消息 |
+
+### 9.2 标待补清单（无内核能力支撑；不画死交互、不加多余文案）
+
+- **成员气泡引用按钮**：依赖 S3-D（卡 5，未开工）与 `features.quote`、`depth===0`；不显示按钮/引用条/引用块，不新增文案。
+- **回执折叠**：依赖 D-2 `team-receipt-batch`（未开工）；现有单条回执与 W0 纠偏不构成折叠能力，不渲染 `.receipt-grp`，不加折叠提示。
+- **模型热切·成员**：依赖 `member-model-hot-swap`（未实施）；`_post_model` 仅根会话可用，不画成员模型 chip/热切角标，不在日程面板放成员模型控件。
+- **审批卡·成员上抛**：依赖 S3-A 卡 1（未开工）；不在 Lead 页画 `.appr-mini`/成员审批卡，不新增审批文案；根会话既有审批卡继续用。
+- **其余原型 mock 控件**（阶段/设置伪菜单、导入导出/顺延提示等）：无对应壳能力或已由 workbench 现有 API 承接，按 §1 差异要点不照搬；若后续纳入，另行立契约与测试点，不在本波画死。
