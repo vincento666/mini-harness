@@ -10,8 +10,20 @@
 - 独立配置：`shell/e2e/playwright.schedule.config.ts`；端口 host `19442` / web `19452` / workbench `19451`（不占默认 19411/19421、P1.5 19412/19422、resume 19413/19423、开发 workbench 3210/3211）
 - 数据隔离：workbench root 固定 `shell/.e2e-schedule/workbench-root`，`SCHEDULE_WORKBENCH_TODAY=2026-12-25`；每个用例前由 `shell/e2e/fixtures/schedule-fusion.ts` 重置夹具；不触碰 002 基线 PNG
 - 配置不进门禁默认套件：spec 仅在独立配置设置 `SCHEDULE_FUSION_SUITE=1` 时运行（默认配置下跳过，免误跑宿主/web）
-- 本轮实测：A2 `88d3b82` + workbench B1a `c4f2b53`/B1b `89caed3` + 按契约 §3 形状的临时本地 `/api/schedule` 代理（仅本地验收用、不随 C 提交）→ `2 passed (19.2s)`；B2 真分支落地后同一命令复跑并在 PR 正文更新
+- 真实 B2 复跑（A2 `88d3b82` + workbench B1a `c4f2b53`/B1b `89caed3` + B2 `f426278e`，临时 worktree 合并）：同一命令 → `2 failed`；卡在 web → host 代理路径错位（见下节），未通过
+- 初步实测（仅 A2 + workbench + 临时契约形状本地代理，未入库）：`2 passed (19.2s)`；下表 PASS 为该初步实测结果，**B2 修复并复跑前不得作为验收通过**
 - 夹具：`personal` / `alpha` 两项目、`todo/doing/review/done` 四阶段、7 条 item（含验收块 `R1`、收件箱 `U1`、里程碑 `A2`）
+
+## B2 缺陷记录（阻塞验收，未改 `src/**`）
+
+- 现象：B2 `f426278e` 下经 `minihns web` 访问 `/api/schedule/*` 全部 404；`minihns host` 直连 `/api/schedule/state` 为 200，直连 `/schedule/state` 为 404
+- 根因：`web.py:340-352` 以 `remainder = raw_path[len("/api"):]` 去掉 `/api` 前缀后转发，host 实际收到 `/schedule/state`；而 `host.py:107/448` 把日程代理注册在 `/api/schedule/{tail:.*}`（host 其它路由均在根路径 `/health`、`/sessions` 等）
+- 最小复现：
+  1. 起 workbench `19451`（隔离夹具 root）、host `19442`（`MINIHNS_SCHEDULE_URL=http://127.0.0.1:19451`）、web `19452`（`--upstream http://127.0.0.1:19442`）
+  2. `curl -H "Authorization: Bearer <host-token>" http://127.0.0.1:19442/api/schedule/state` → `200`
+  3. `curl -H "Authorization: Bearer <web-token>" http://127.0.0.1:19452/api/schedule/state` → `404`
+- 旁证：host 直连 `/api/schedule/events` → 200、`PUT /api/schedule/items/P1` → 200；B2 `tests/test_schedule_tools.py` → `3 passed`；错位仅在 host↔web 路径前缀
+- 待 B2 侧择一修复（host 路由改 `/schedule/...`，或 web 对 `/api/schedule` 保留 `/api` 前缀）；C 侧已在配置中给 host 传入 `MINIHNS_SCHEDULE_URL`，修复后复跑原命令并回填
 
 ## 逐模块自检表
 
