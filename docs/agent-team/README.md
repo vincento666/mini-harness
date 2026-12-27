@@ -9,6 +9,12 @@
 3. [03-decisions-and-risks.md](03-decisions-and-risks.md) —— 决策台账（D1–D11）、ADR 对照、风险登记与评审检查表。
 4. [04-phase4-exit-criteria.md](04-phase4-exit-criteria.md) —— Phase 4 的入口触发条件与退出判据（proposal 草案，等人审）。
 
+**Super-Agent 化与壳层后续文档（2026-12-26 起）**：
+
+5. [05-super-agent-confirmed-2026-12-26.md](05-super-agent-confirmed-2026-12-26.md) —— Super-Agent 化的 8 项裁决与 Step 0–4 范围、拆分与实况回写（PR #218 入库，R28 回写至 `defec11b`）。
+6. [06-step3-contract-cards-2026-12-27.md](06-step3-contract-cards-2026-12-27.md) —— Step 3 五张 DoR 契约卡（卡 3 已合入并做事后回填）。
+7. [07-ui-shell-design-2026-12-27.md](07-ui-shell-design-2026-12-27.md) —— 当前 UI 壳设计定稿（与 `defec11b` 接口对齐；仍受 12-21 UI 挂起裁决约束，含待拍板的 W0+W1 小豁免申请）。
+
 **评审记录**：2026-12-18 的全量设计评审（`docs/review/agent-team-design-review-2026-12-18.md`）**不在本分支**，因此这里不给它的链接（正文里提到它的地方是历史出处，不是可点开的文件）；本分支上可直接复核的是 [Phase 0 评审包](../agent-team-phase0-2026-12-18.md) 与 [C-09 对齐复核](../verification/agent-team-dsh-parity-review.md)。
 
 **三句话结论**

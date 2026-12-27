@@ -1,10 +1,10 @@
 # 05 · exp 之上补 Super-Agent：确认项与落盘清单（修订稿）
 
-**日期**：2026-12-26 · **基线**：`origin/exp/agent-team-0.1.5` @ `d2ac6d34`（`main` @ `dd454487`；本文只读校验，未切分支、未改仓库追踪文件、未 push）
-**状态**：已与用户逐条确认 8 项决策（2026-12-26 原稿），作为进入 OpenSpec propose / ADR 的输入；本修订稿补边界冲突、门禁、拆分与实况校正，仍不改代码。
+**日期**：2026-12-26（初稿与 R1–R27）· 2026-12-27（R28 实况回写） · **当前基线**：`origin/exp/agent-team-0.1.5` @ `defec11b`（`main` 是 exp 祖先；R1–R27 原基线为 `d2ac6d34`，旧行号在括注里保留）
+**状态**：已与用户逐条确认 8 项决策（2026-12-26 原稿）及后续 R19–R27 裁决；05 与 06 已随 PR #218 合入 exp（合并提交 `6565b774`），此后 PR #219（S3-C2 PR1 运行中成员收件箱 + 每轮回执）与 #221（判据补强，替代未合并关闭的 #220）已合入 exp，exp head 到 `defec11b`。本次 R28 为只改 `docs/**` 的状态与行号回写，不改代码、不改裁决。
 **定位**：补充 `origin/exp/agent-team-0.1.5:docs/agent-team/01–04` 之下的「Super-Agent 化」缺口与决策；不重写 01–04。旧 `docs/roadmap-agent-team/01–03`（12-17 草案）仍作背景，冲突以本文与 exp 实况为准。
 
-**证据标注**：`measured` = 本次在 `d2ac6d34` 副本或 GitHub API 上实测；`inferred` = 由实测推断；`待核` = 未能核实，需人确认。标「修订」的行是本稿相对原稿改过或新增的。
+**证据标注**：`measured` = 本次在 `defec11b` 源码/日志或 GitHub API 上实测（旧基线 `d2ac6d34` 测得处另注）；`inferred` = 由实测推断；`待核` = 未能核实，需人确认。标「修订」的行是本稿相对原稿改过或新增的。
 
 ## 0. 一句话结论
 
@@ -12,21 +12,21 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 
 **修订**：原稿此处写「`protocol` +1」。实况是协议 2 不是 D-1 单独引入的新前置：1a 契约分支（PR #169 @ `0306a6bd`）的路线图已把「durable 任务账本 + 角色标签」定为它的阶段二（对应 exp 的 Phase 3，映射见 §3.6）、退出判据 `protocol == 2`，而 1a 自己的两个 change 保持 `protocol == 1`（measured，见 §3.1）。D-1 的 `task/changed` 是 Phase 3 协议 2 阶段的一项事件类型，不是 D-1 新引入的前置基线；旧壳兼容是既有的 1a 议题（处理方式已裁决，见 §3.1）。
 
-## 1. exp 已交付基线（核对 `d2ac6d34`）
+## 1. exp 已交付基线（行号核对 `defec11b`；括注保留 `d2ac6d34` / `360780c2` 旧值）
 
 | 能力 | 落点 | 备注 |
 | --- | --- | --- |
 | 异步派单 `team_spawn` + 后台 `member_tasks` | `session/delegation.py`、`tools/subagent.py:400/436` | 普通 `subagent` 按 ADR-0071 保留同步 one-shot（`spawn` / `spawn_member` 行号核对一致，measured） |
-| spawn 即登记 `HostState.children`、roster、8 上限、不占 `MAX_SESSIONS=4` | `session/host.py:501`（`register_child_started`）、`host.py:76/1120` | 运行中成员 `GET /sessions/{id}` 可见（measured；成员上限在 `session/delegation.py:21`，取值沿用 `MAX_ACTIVE_SUBAGENTS`） |
-| 团队工具面 6 件（send_message / list_agents / wait_agent / interrupt_agent / team_spawn / team_stop） | `tools/team_messaging.py`、`session/host.py:1146-1272`（`HostTeamChannel`） | inbox 深度 64（`tools/team_messaging.py:32`）、进程内（`host.py:1122-1123`） |
-| 运行时回执：`child_finished → notify_lead → deliver_to_session` | `session/host.py:596-658` | 文本 `status=…; stop_reason=…;` + 摘要≤600（`NOTICE_SUMMARY_LIMIT`，`host.py:614`）；**不合并**（BL-08） |
-| 轮末唤醒优先级：人话 > 回执 > goal 续轮 | `session/host.py:1704-1716` | `take_team_message` 每次 `popleft` 一条（`loop/turn_loop.py:2013`） |
+| spawn 即登记 `HostState.children`、roster、8 上限、不占 `MAX_SESSIONS=4` | `session/host.py:545`（`register_child_started`；`d2ac6d34` 时为 `501`）、`host.py:76/1196`（`MAX_SESSIONS` / `children`；原 `children` 在 `1120`） | 运行中成员 `GET /sessions/{id}` 可见（measured；成员上限在 `session/delegation.py:21`，取值沿用 `MAX_ACTIVE_SUBAGENTS`） |
+| 团队工具面 6 件（send_message / list_agents / wait_agent / interrupt_agent / team_spawn / team_stop） | `tools/team_messaging.py`、`session/host.py:1221` 起（`HostTeamChannel`；原 `1146-1272`） | inbox 深度 64（`tools/team_messaging.py:32` `AGENT_INBOX_DEPTH`）、进程内（`host.py:1198` `self.inboxes`，原 `1122-1123`） |
+| 运行时回执：`child_finished → notify_lead → deliver_to_session`（成员会话终态回执）+ 成员**每轮**轮末回执 `member_turn_receipt`（#219 新增） | `session/host.py:640-740`（`child_finished:640`、`_member_receipt:661`、`notify_lead:683`、`member_turn_receipt:705`；原 `596-658`）、`loop/turn_loop.py:2038/2105`（`emit_member_turn_receipt` 及调用点） | 终态回执文本 `status=…; stop_reason=…;` + 摘要≤600（`NOTICE_SUMMARY_LIMIT=600`，`host.py:658`）；每轮回执正文形如 `成员 <name> 第 N 轮收尾：stop_reason=…，累计 K 步；<摘要>`；两者都投 Lead 同一 Inbox、**不合并**（BL-08 待 Step 2 D-2 处理） |
+| 根会话轮末唤醒优先级：人话 > 回执/Team 消息 > goal 续轮 | `session/host.py:1783-1795`（`elif handle.queue:` 在 `:1783`，`take_team_message` 在 `:1786`；原 `1704-1716`） | 根会话队列在人话分支优先（`host.queue` 深度 1，`:80` 起注释）；成员自己的循环不走 `host.queue`，走单一 Inbox（`HumanMessage` 与 `AgentMessage` 同一 deque，FIFO 人话不插队，`host.py:528-542`），`take_team_message` 每次 `popleft` 一条（`loop/turn_loop.py:2013`、`turn_loop.py:2113`） |
 | 取消级联（BL-05）、idle 回收（BL-03，默认 0，`config/assembly.py:635`，`d2ac6d34` 时为 `551`）、重启语义（BL-04）、写租约（BL-01，`DENIED_BY_FENCE`）、预算熔断（会话级 `TEAM_BUDGET_EXCEEDED`）、plan 收口（BL-06 / ADR-0077） | 见 exp 归档 change 与 ADR | 写租约冲突为拒绝不是排队；预算不是团队共享池 |
-| tiering P1–P4 代码（`[team.presets.*].model`、`TeamPresetCatalog`/`rejected`、派生期按 model 克隆 live provider） | `config/assembly.py:431/557`（`d2ac6d34` 时为 `353/473`，#216 合入后行号后移）、`tools/subagent.py:366`（`rebind_model`） | **修订**：P4 线路生效已随 PR #212 合入 exp（2.5 已勾）；`team-model-tiering/tasks.md` 仍是 12 勾 / 14 未勾，逐条性质见 §7 |
+| tiering P1–P4 代码（`[team.presets.*].model`、`TeamPresetCatalog`/`rejected`、派生期按 model 克隆 live provider） | `config/assembly.py:431/557`（`d2ac6d34` 时为 `353/473`，#216 合入后行号后移）、`tools/subagent.py:366`（`rebind_model` 调用点；函数定义在 `provider/__init__.py:20`，measured） | **修订**：P4 线路生效已随 PR #212 合入 exp（2.5 已勾）；`team-model-tiering/tasks.md` 仍是 12 勾 / 14 未勾，逐条性质见 §7 |
 
-**未做 / 缺口**：`agent-verification-gate`、`team-task-ledger`（ADR-0073 仍 `proposed` 的 B 案）、P4-1 审批上抛、P4-2 人→成员、P4-3 冷恢复、worktree、壳 Team 面板（`shell/src` 无 team 组件，measured）、成员 `ask_user` 被裁 + `approval_gate=UNAVAILABLE`（`tools/subagent.py:315/370`，行号核对一致）、ACP。
+**未做 / 缺口**：`agent-verification-gate`、`team-task-ledger`（ADR-0073 仍 `proposed` 的 B 案）、P4-1 审批上抛、P4-2 人→成员中的「已结束成员续聊」部分（运行中成员收人话已随 #219 落地）、P4-3 冷恢复、worktree、壳 Team 面板（`shell/src` 无 team 组件，measured）、成员 `ask_user` 被裁 + `approval_gate=UNAVAILABLE`（`tools/subagent.py:315/370`，行号核对一致）、ACP。
 
-**修订（原稿有误）**：原稿把「运行中成员无 `/events` 活流（`cli/host.py:648-651`）」列为缺口，不符合实况。`cli/host.py:1049-1059` 的 `_events` 对活子会话走 `_child_events`（`cli/host.py:1200`），后端活流已由 `subagent-live-visibility`（C-04）交付，该 change 只剩 4.2 UAT 未勾；`cli/host.py:650` 那行注释是过时注释。真正缺的是壳侧消费（C-11 `shell-agent-team-mvp` 为 0 勾 / 21 未勾）。
+**修订（原稿有误）**：原稿把「运行中成员无 `/events` 活流（`cli/host.py:648-651`）」列为缺口，不符合实况。`cli/host.py:1080` 起的 `_events` 对活子会话走 `_child_events`（`cli/host.py:1231`；`d2ac6d34` 时分别为 `1049-1059` / `1200`），后端活流已由 `subagent-live-visibility`（C-04）交付，该 change 只剩 4.2 UAT 未勾；`cli/host.py:650` 那行注释是过时注释。真正缺的是壳侧消费（C-11 `shell-agent-team-mvp` 为 0 勾 / 21 未勾）。
 
 **流程态**：`openspec/changes/` 下有 18 个未归档 change 目录（另有 `archive/` 113 项，measured），原稿「十多个」改为确数。exp 的合入状态见 §3.2。
 
@@ -104,12 +104,12 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | --- | --- | --- | --- |
 | ① 任务账本（任务、DAG、attempts） | Lead 根日志 `task/changed`（D-1） | 保留 | `fold` 出任务板；attempt 记 `member_session_id` |
 | ② 成员会话日志（过程、工具、回执） | 成员自己的 `EventLog`，spawn 起逐条落盘 | 保留 | 按 `session_id` 读历史（TRAE 式成员任务会话实例可溯源） |
-| ③ 成员 live 实例（roster/名字寻址/上下文/取消句柄） | `HostState.children` 进程内（`host.py:1122-1123` 一带的进程内状态，children 在 `host.py:1120`） | 不保留 | 按任务重派新 attempt；可从 ①+索引派生只读「历史成员」投影 |
-| ④ 在途消息 inbox | `HostState.inboxes` 进程内（`host.py:1122`） | 不保留 | 已落账的 `user/message` 在接收方日志；未落账即丢，靠账本重排而非重放消息 |
+| ③ 成员 live 实例（roster/名字寻址/上下文/取消句柄） | `HostState.children` 进程内（`HostState.children` 在 `host.py:1196`；`d2ac6d34` 时为 `1120`） | 不保留 | 按任务重派新 attempt；可从 ①+索引派生只读「历史成员」投影 |
+| ④ 在途消息 inbox | `HostState.inboxes` 进程内（`host.py:1198`，经 `state.inbox(...)` 访问；`d2ac6d34` 时为 `1122`） | 不保留 | 已落账的 `user/message` 在接收方日志；未落账即丢，靠账本重排而非重放消息 |
 
 **硬约束（inbox 不持久化下的对账依赖设计）：**
 
-1. **任务终态落账不依赖 Lead 读消息**：代码层在成员终态时直接从成员会话日志按 `_member_receipt`（`host.py:617`）同表推导并写 `task/changed`；回执消息降级为「通知/提示」，丢了可由账本 + 成员日志补算。
+1. **任务终态落账不依赖 Lead 读消息**：代码层在成员终态时直接从成员会话日志按 `_member_receipt`（`host.py:661`，原 `:617`）同表推导并写 `task/changed`；回执消息降级为「通知/提示」，丢了可由账本 + 成员日志补算。
 2. **派单顺序**：先落 `running` + attempt（含 `member_session_id` / name / preset）再 spawn；崩溃窗口可对账。
 3. **启动对账**：`fold` 任务账本 → 对每个 `running` attempt 查成员日志尾部：已闭合（`session/end` / 末轮 `turn/end`）按同表落终态；未闭合判 `interrupted` → `ready`（或 `blocked`）；**不重放旧 inbox 消息**。
 4. **attempt 字段**：`attempt_no / member_name / member_session_id / status / stop_reason / summary / started_at / ended_at / idle_reclaimed`。
@@ -124,7 +124,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | **Step 0 收口 exp** | **修订**：未归档 change 逐个 sync/archive；补 `team-model-tiering` 剩余判据与收尾四项；在途 PR 按顺序收口（见 §7）；**当前暂不合并 `main`**。合入目标与前置不变：按 change 拆 PR、三端 `gates` 全绿 + 独立验收（新会话）PASS + 用户人审合并，agent 不合并；触发合并的条件是「功能与产品壳稳定」。壳不稳定不阻塞 exp 内部推进，只阻塞 exp → `main` 合入。合入单位待设计评审确定，默认按 change 拆分 | 否则后续全压在未验收分叉上；前置条件见 §3.2 |
 | **Step 1 任务账本 + ADR** | 新 ADR 重开 0073 选 A；`task/changed` 事件、`protocol` 2、单写者仲裁、词表/fold/replay、attempt 记录与启动对账 | 拟定 change：`team-task-ledger`（**修订**：须再拆，见 §3.3） |
 | **Step 2 调度器 + 回执合并 + 对账** | ready 重算、DAG 拓扑派单、写作用域排队互斥（D-6）、回执两层合并（D-2）、成员终态由代码层落账（D-8）、idle 默认调整观察（D-7） | 拟定 change：`team-task-scheduler`（**修订**：须拆成至少 4 件，见 §3.3） |
-| **Step 3 成员问题分流 + 审批上抛** | **修订（范围已确认，见 §3.7）**：S3-A 审批通道复用、S3-B 问题通道（`ask_lead` / `answer_question`）、成员续聊一条内核两支 PR（运行中成员收件箱 + 回执；已结束成员 resume 保留团队归属 + 消息端点）、S3-D Lead 会话的引用定向回复与追问定位（设计要点见 §3.7） | 各按 400 行核；S3-B 的任务 `blocked` 依赖 Step 2；S3-D 保持 `protocol: 1`、不新增事件类型 |
+| **Step 3 成员问题分流 + 审批上抛** | **修订（范围已确认，见 §3.7）**：S3-A 审批通道复用、S3-B 问题通道（`ask_lead` / `answer_question`）、成员续聊一条内核两支 PR——PR1 运行中成员收件箱 + 每轮回执**已随 #219 / #221 合入**（`972fb9de` / `defec11b`），只剩 PR2 已结束成员 resume 保留团队归属 + 消息端点支持已结束成员——以及 S3-D Lead 会话的引用定向回复与追问定位（设计要点见 §3.7） | 各按 400 行核；S3-B 的任务 `blocked` 依赖 Step 2；S3-D 保持 `protocol: 1`、不新增事件类型 |
 | **Step 4 壳层收口** | **修订**：原「运行中成员只读活流端点」已由后端交付，删除；剩余为壳侧：Team 面板 / 任务总览 / 项目聚合看板 / 任务 tab；双入口与默认团队助理指针（D-3）。按 §3.1 拆成「内核/协议部分」（可进 exp）与「壳渲染部分」（UI，挂起、不阻塞）；接入 v10.1 原型口径（`docs/prototype-agent-team-schedule-2026-12-24.html`） | 拟定 change：`shell-agent-team-super`（**修订**：拆两个，见 §3.1、§3.3） |
 | **Step 5 ACP（后置）** | 按 `/Users/vincento/Downloads/acp-external-member-mvp-roadmap (1).md`：M0 定锚 ADR（A1–A13）→ M1 AcpDriver → M2 进 Team | 本轮不动 |
 
@@ -136,7 +136,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 
 **实况（measured）**：
 
-- 协议版本号是 `cli/host.py:91` 的 `PROTOCOL_VERSION = 1`，由 `/health`（`cli/host.py:515`）对外报告。壳代码里没有任何读取 `protocol` 字段的地方（`shell/src` 全文检索无命中）。
+- 协议版本号是 `cli/host.py:93` 的 `PROTOCOL_VERSION = 1`（原 `:91`），由 `/health`（`cli/host.py:517`，原 `:515`）对外报告。壳代码里没有任何读取 `protocol` 字段的地方（`shell/src` 全文检索无命中）。
 - 壳的投影入口 `shell/src/core/reduce.ts:14-26` 不区分事件类型：任何 durable 记录都追加进 `records`。也就是说，**旧壳今天并不会因为读到 `task/changed` 而 fail-loud，它会静默忽略**。
 - fail-loud 目前只存在于 Python 读日志一侧：词表外的类型读成 `LOG_UNREADABLE`（`tests/test_event_vocabulary.py:113` 钉住）。
 - 协议 2 的出处：`0306a6bd:docs/agent-team/01-roadmap.md` §4 把阶段二定义为「durable 任务账本 + 角色标签」，退出判据含 `protocol == 2` 与「旧 v1 客户端表现为显式不兼容（壳 fail-loud，不静默降级）」。同分支的 `agent-team-role-label`、`agent-team-role-delivery` 两个 change 的冻结面都写 `protocol == 1`。
@@ -168,7 +168,7 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 - **当前暂不合并 `main`**（用户 2026-12-26 口径）：触发条件是「功能与产品壳稳定」。壳不稳定不阻塞 exp 内部推进，只阻塞 exp → `main` 合入。
 - 原稿把「合入 `main`」写成 Step 0 的一项动作，方向正确，但没写前置条件；本稿补上三端 `gates`、独立验收（新会话）、用户人审合并这三项前置。
 - 合入单位待设计评审确定，默认按 change 拆分。
-- exp 当前状态（measured）：`d2ac6d34` 不是 `main` 的祖先，`main` 是 exp 的祖先，exp 领先 `main` 379 个提交、落后 0 个。原稿「exp 未合入 `main`」这句作为事实仍然成立。
+- exp 当前状态（measured）：`d2ac6d34` 不是 `main` 的祖先，`main` 是 exp 的祖先，exp 在 `d2ac6d34` 时领先 `main` 379 个提交、落后 0 个；在 `defec11b` 时领先 `origin/main` **383** 个提交、落后 **0** 个（`git rev-list --count` 实测，measured）。原稿「exp 未合入 `main`」这句作为事实仍然成立。
 
 ### 3.3 PR 体积硬约束对各 Step 的拆分建议（修订新增）
 
@@ -185,12 +185,13 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 | 2 | `team-idle-default` | idle 默认值与记账（D-7） | `config/assembly.py`、成员存活逻辑 |
 | 3 | S3-A 审批通道复用 | 成员审批门接到 `HostApprovalGate`；`resolve_approval` 扩到运行中成员 | `tools/subagent.py`、`session/host.py`、`cli/host.py` |
 | 3 | S3-B 问题通道 | 成员 `ask_lead` + Lead `answer_question` + 账本四字段 + Lead 分流三档 | 审批面、`tools/team_messaging.py`、账本 |
-| 3 | S3-C1 已结束成员续聊 + 回执 | 成员 resume 保留团队归属（成员分支或新增路径）、消息端点支持成员、续聊回执、成员数上限、fence 继承 | `session/host.py`、`cli/host.py`、`tools/subagent.py`、`shell/src/stores/app.ts` |
+| 3 | S3-C2 PR1（已合入，供查） | 运行中成员收件箱 + 每轮轮末回执 | 已合入（#219 `972fb9de` + #221 `defec11b`）：`session/host.py`、`loop/turn_loop.py`、`cli/host.py`（未改 `subagent.py`） |
+| 3 | S3-C1 PR2 已结束成员续聊 | 已结束成员 resume 保留团队归属（成员分支或新增路径）、消息端点扩展支持 `ended` 成员、续聊回执、成员数上限、fence 继承 | `session/host.py`、`cli/host.py`（壳放开 `shell/src/stores/app.ts:1143-1145` 归壳解冻项） |
 | 3 | S3-D 引用定向回复与追问定位 | `user/message.payload` 追加可选 `quote`（服务端固化快照、客户端只传 `quote_seq`）、`<quoted_message>` 注入、错误码与 `features` 加 `"quote"`；壳的引用条 / 引用块 / 入口显隐 | `loop/turn_loop.py`、`session/host.py`、`cli/host.py`、`shell/src/**` |
-
-（Step 3 原拟的 `team-member-ask-user` / `team-approval-routing` 两件已被上表三件（及 S3-D）取代，范围以 §3.7 为准。）
 | 4 | `team-default-lead-pointer`（内核） | 默认团队助理指针与回退、项目只读聚合投影 | 元数据读写、host 路由 |
-| 4 | `shell-agent-team-super`（壳） | Team 面板、任务总览、看板、双入口；挂起 | `shell/src/**` |
+| 4 | `shell-agent-team-super`（壳） | Team 面板、任务总览、看板、双入口；挂起（当前壳设计定稿见 `07-ui-shell-design-2026-12-27.md`） | `shell/src/**` |
+
+（Step 3 原拟的 `team-member-ask-user` / `team-approval-routing` 两件已被上面的 S3-A、S3-B、S3-C1/C2 及 S3-D 取代，范围以 §3.7 为准；原稿把这行说明插在表格中间，导致表 4 的两行脱离表头，R28 已把它移到整表之后。）
 
 **连带影响**：每多一个 change，就多一轮 ADR/真实端点/UAT/变异/Learning Gate 的流程成本。Step 1–4 合计约 11 个 change，排期需按此重估。可串行合并测量的只有同一 Step 内相邻、互不改同一文件的 change，是否打包须在提交信息里写明理由。
 
@@ -226,25 +227,25 @@ exp 已把上一轮「5 个硬卡点 + 4 个增量」的底座（异步派单、
 - 验收必须由独立新会话执行并判决，执行者与判决者都不是实现者；结论三态 PASS / ISSUES / BLOCKED，失败回新委派。
 - 每步先有 DoR 任务契约卡，缺项不派发。
 
-**DoR 缺失项**：`d2ac6d34` 的 `openspec/changes/` 下不存在 `team-task-ledger`、`team-task-scheduler`、`team-approval-surface`、`shell-agent-team-super` 任一目录（measured），四个 Step 目前都没有契约卡。逐项缺失如下：
+**DoR 现状（R28 修正原稿「四个 Step 都没有契约卡」的过时结论）**：`defec11b` 的 `openspec/changes/` 下确实仍不存在上述 Step 1–4 拟名的 OpenSpec change 目录（measured，propose 未跑）；**但契约卡不等于 OpenSpec 目录**——Step 3 的五张 DoR 契约卡已写成 `06-step3-contract-cards-2026-12-27.md` 并随 #218 合入（卡 3 已落地回填），Step 1 / 2 / 4 仍只有方向没有契约卡。逐项如下：
 
 | DoR 项 | Step 1 | Step 2 | Step 3 | Step 4 |
 | --- | --- | --- | --- | --- |
-| 目标 | 有方向，未写成 change 级目标 | 同左 | 同左 | 同左 |
-| 非目标 | 缺 | 缺 | 缺 | 缺 |
-| 可执行验收标准 | 只有判据方向，没有钉值 | 同左 | 同左 | 同左 |
-| 改动白名单 | 缺 | 缺 | 缺 | 缺 |
-| 依赖与阻塞项 | 缺（与 Phase 3 账本、1a 契约的先后未定） | 缺（依赖 Step 1） | 缺 | 缺（UI 闸门状态未写） |
-| 唯一写者 | 缺 | 缺 | 缺 | 缺 |
-| 回滚方式 | 缺 | 缺 | 缺 | 缺 |
-| 可逆性 | 缺 | 缺 | 缺 | 缺 |
-| 证据标注 | 缺 | 缺 | 缺 | 缺 |
+| 目标 | 有方向，未写成 change 级目标 | 同左 | 06 五卡已写 | 有方向（壳设计见 07），未写成 change 级卡 |
+| 非目标 | 缺 | 缺 | 06 已写 | 缺（07 给了壳边界草案） |
+| 可执行验收标准 | 只有判据方向，没有钉值 | 同左 | 06 钉值已写（卡 3 已按实测回填） | 只有判据方向（07 §7 给草案） |
+| 改动白名单 | 缺 | 缺 | 06 已写（卡 3 实测白名单有出入，已回填） | 缺（07 给方向） |
+| 依赖与阻塞项 | 缺（与 Phase 3 账本、1a 契约的先后未定） | 缺（依赖 Step 1） | 06 已写（卡 3 已合入、卡 4 前置满足） | 缺（UI 闸门状态未写） |
+| 唯一写者 | 缺 | 缺 | 06 已写 | 缺 |
+| 回滚方式 | 缺 | 缺 | 06 已写 | 缺 |
+| 可逆性 | 缺 | 缺 | 06 已写 | 缺 |
+| 证据标注 | 缺 | 缺 | 06 已写 | 缺 |
 
 UAT 场次手册骨架同样未立（propose 时立）。
 
 ### 3.6 文档编号与落点（修订新增）
 
-- exp 的 `docs/agent-team/` 现有 `README.md` 与 `01-roadmap`、`02-architecture-and-boundaries`、`03-decisions-and-risks`、`04-phase4-exit-criteria`（measured）。
+- exp 的 `docs/agent-team/` 现有 `README.md`、`01-roadmap`～`04-phase4-exit-criteria`，以及已随 #218 入库的 `06-step3-contract-cards-2026-12-27.md`（measured）；本轮回写同步新增 `07-ui-shell-design-2026-12-27.md`（UI 壳设计定稿，不解除 UI 挂起裁决）。
 - **编号**：本篇定为 **05**（用户 2026-12-26 确认）。原文件名的「04」与已有的 `04-phase4-exit-criteria.md` 撞号。
 - **落点**：落在 exp 的 `docs/agent-team/05-super-agent-confirmed-2026-12-26.md`，经只改 `docs/**` 的 PR 进入 exp。
 - **性质**：它是决策记录与 propose 的输入，不是规格。8 项决策里难回退的（D-1 账本载体、D-2 推翻 BL-08、D-5 重启语义、D-6 互斥升级、D-8 持久化边界）仍须按 `domain-modeling` 的 `ADR-FORMAT` 另写 ADR。
@@ -269,7 +270,7 @@ Step 3 按下面五件推进，其中成员续聊的 C1 与 C2 合为一条内�
 **S3-A 审批通道复用**
 
 1. **成员审批门接线**：`tools/subagent.py:370` 处固定的不可用门，换成与根会话同一个 `HostApprovalGate`。围栏判定为 `NEEDS_APPROVAL` 时，在成员会话上登记 approval，等 HTTP 应答；超时或取消一律 fail-closed。
-2. **`resolve_approval` 的查找范围**扩到「根会话 + 运行中成员」（现只认根会话，`cli/host.py:938`）。`resolve_question` 维持只认根会话。
+2. **`resolve_approval` 的查找范围**扩到「根会话 + 运行中成员」（`resolve_approval` 函数在 `session/host.py:1603`，HTTP 层 `_post_approval` 在 `cli/host.py:967`，原写 `:938`；`resolve_question` 在 `session/host.py:1594`）。`resolve_question` 维持只认根会话。
 
 **S3-B 问题通道**
 
@@ -283,8 +284,8 @@ Step 3 按下面五件推进，其中成员续聊的 C1 与 C2 合为一条内�
 **S3-C1 已结束成员续聊 + 回执（必做；口径已修订：续聊会话保留团队归属）**
 
 - **要求**：resume 之后会话仍属原团队——保留 `parent` / Lead 绑定、`task` 关联和 roster 条目，不能退化成独立的根会话。否则任务进度不更新、回执到不了 Lead，状态与行为不自洽。进度更新与每轮回执都走团队通道。
-- **已有、可复用的基础**：成员日志落在 `sessions/<id>.jsonl`（`tools/subagent.py:357`）；发消息走 `POST /sessions/{id}/messages`（`cli/host.py:410`）。注意：现有的「已收尾成员按根会话 resume」路径（`tests/test_team_restart_semantics.py:232` 钉住）**不符合新口径，不复用**。
-- **实现方向**：在 `_reassemble_session` 增加成员分支（保留 `entry=subagent`、`parent_id`、`task_id`），或新增一条成员 resume 路径。`POST /sessions/{id}/messages` 需要支持成员会话，并且只在该成员处于 idle 或 finished 时接受消息。
+- **已有、可复用的基础**：成员日志由 `EventLog.start(parent.log.path.parent)` 落在会话目录 `<id>.jsonl`（`tools/subagent.py:357`，文件命名 `:569`）；发消息路由注册在 `cli/host.py:412`，处理函数 `_post_message` 在 `cli/host.py:813`（原写 `cli/host.py:410`）。注意：现有的「已收尾成员按根会话 resume」路径（`tests/test_team_restart_semantics.py:232` 钉住）**不符合新口径，不复用**。
+- **实现方向**：在 `_reassemble_session` 增加成员分支（保留 `entry=subagent`、`parent_id`、`task_id`），或新增一条成员 resume 路径。`POST /sessions/{id}/messages` 需扩展支持已结束成员：#219 已支持运行中成员（忙时 `queued=true`、轮边界自取；HTTP 层恒回 `turn_id: null`），本 PR2 的增量是让 `_post_message` 在成员已收尾（不在 `children`）时也走**成员 resume 分支**而不是 404 / 根会话装配，并在续聊成员空闲时接受消息。
 - **边界**：**Lead 不在世时会话只读**——可以看历史，不能续聊，避免产生无主成员。此时写请求返回 HTTP 409，`SESSION_READ_ONLY`，reason 为 `lead_unavailable`。
 - **连带**：续聊会话不再占用根会话的 4 个名额（`host.py:76`）；但需要给同时在世的成员数设一个显式上限（对齐 8），作为配置项。
 - **壳**：仍要放开 `shell/src/stores/app.ts:1143-1145` 对深度大于 0 的会话的 resume 拦截，但调用的是成员 resume 语义，不是根会话 resume。
@@ -294,12 +295,13 @@ Step 3 按下面五件推进，其中成员续聊的 C1 与 C2 合为一条内�
 
 **S3-C2 运行中成员接管（形状已定：统一收件箱 + 轮边界注入，不抢占）**
 
-- **统一收件箱 + 轮边界注入**：`POST /sessions/{id}/messages` 对所有会话开放，成员经 `children` 查找。
-- **忙时**：入该会话自己的队列，轮末注入 `user/message`。`source.kind` 复用现有取值 `user`，不新增 `human`（`360780c2` 实测：人话缺省就是 `{"kind": "user"}`，`loop/turn_loop.py:1319`；成员消息才是 `agent`，`tools/team_messaging.py:73`）。**单一队列，按到达顺序先进先出，人话不插队**。
+- **统一收件箱 + 轮边界注入**：`POST /sessions/{id}/messages` 支持根会话与**运行中成员**，成员经 `children` 查找。**实测收窄（R28，`defec11b`）**：原「对所有会话开放」字面不准确——`cli/host.py:817-819` 对 `child.name is None` 的普通子代理返回 404 `SESSION_NOT_FOUND`（`test_a_plain_subagent_is_not_treated_as_a_member` 钉住），只有 `entry.name is not None` 的团队成员走 `_post_member_message`（`cli/host.py:843`）。
+- **忙时**：入该会话的收件箱，轮末注入 `user/message`。`source.kind` 复用现有取值 `user`，不新增 `human`（`turn_loop.py:1319` 缺省即 `{"kind": "user"}`；队友消息 `source.kind="agent"` 在 `tools/team_messaging.py:73`）。**单一队列（`state.inbox(session_id)` 同一条 deque，`HumanMessage` 与 `AgentMessage` 混排），按到达顺序先进先出，人话不插队（`host.py:528-536`）**。注入粒度实测为**每次轮边界取 1 条开一轮**（`turn_loop.py:2113`），连发 2 条排队消息产生 2 个新 `turn/start`、每个新轮各落 1 条 `user/message`（`test_queued_messages_are_injected_in_order_at_turn_boundaries`，`turn/start` 累计 3 个）。
 - **空闲时**：立即起轮。每轮末向 Lead 发短回执，并带任务进度。
 - **绝不 mid-turn 打断**：不取消、不插队，注入只在轮边界。
 - **不选的方案**：「可寻址句柄实时注入」。理由：mid-turn 注入要引入取消语义，与 #214（SIGINT 落在子进程 spawn 窗口）是同类风险。
 - **与 S3-C1 合并**为一条内核、两支 PR：PR1 运行中成员收件箱 + 回执（分支 `change/member-session-inbox`，用户告知已在实现中）；PR2 已结束成员 resume 保留团队归属 + 消息端点。
+- **PR 实况（R28，measured）**：PR1（分支 `change/member-session-inbox`）已随 **#219** 合入（merge `972fb9de`，2026-12-27T05:04:12Z），判据补强 PR **#221**（`test/member-session-inbox-criteria-v2`，分支 `change/member-session-inbox` 后续 PR #220 未合并关闭）已合入（merge `defec11b`，05:32:03Z）；两支合计 8 文件变更（去重后：源码 3 文件、测试 5 文件，新测试文件 `tests/test_member_session_inbox.py` 共 13 个测试函数）。PR2（S3-C1）未开工。卡 3 与实测的出入（每轮取 1 条而非一次连注多条、恒 `turn_id: null`、普通 subagent 404、测试文件路径、丢消息三条路径尚无专测）已在 06 卡 3 事后回填节逐条写明。
 - 契约卡见 `06-step3-contract-cards-2026-12-27.md`。
 
 **S3-D Lead 会话的「引用定向回复」与「追问定位」（设计要点已定，未开工）**
@@ -333,8 +335,8 @@ Step 3 按下面五件推进，其中成员续聊的 C1 与 C2 合为一条内�
 | D-8 | 持久化边界 | 账本+成员日志持久；roster/inbox 进程内；**对账由代码层终态落账 + 启动对账兜底** | 在途消息会丢；靠账本补算 |
 | S3-A | 审批通道复用 | **范围已确认，未开工**：成员审批门接 `HostApprovalGate`，`resolve_approval` 扩到运行中成员 | 端点查找范围扩大；超时与取消的 fail-closed 判据 |
 | S3-B | 问题通道 | **范围已确认，未开工**：`ask_lead` + `answer_question` + 账本四字段 + Lead 分流三档；取代 D-4 的问题部分 | 任务 `blocked` 依赖 Step 2 |
-| S3-C1 | 已结束成员续聊 + 回执 | **范围已确认，未开工，必做；口径已修订**：续聊会话保留团队归属并绑定原 Lead，不复用「装配成根会话」的 resume 路径；Lead 不在世时会话只读 | 触碰 ADR-0071/0072 的进程内边界；成员数需显式上限（对齐 8）；fence 继承须测试钉住 |
-| S3-C2 | 运行中成员接管 | **形状已定，未按旧口径排期；PR1 已在实现中（用户告知）**：统一收件箱 + 轮边界注入，不抢占；与 S3-C1 合为一条内核两支 PR | 不做 mid-turn 注入；先进先出意味着先到的 Team 消息会排在后到的人话之前 |
+| S3-C1 | 已结束成员续聊 + 回执 | **PR2 范围已确认，未开工（未加 `triage/accepted`）；卡 3 前置已满足**：续聊会话保留团队归属并绑定原 Lead，不复用「装配成根会话」的 resume 路径；Lead 不在世时会话只读（每轮短回执已由 #219 提前落地） | 触碰 ADR-0071/0072 的进程内边界；成员数需显式上限（对齐 8）；fence 继承须测试钉住 |
+| S3-C2 | 运行中成员接管 | **PR1 已合入 exp（#219 `972fb9de` + #221 `defec11b`，R28 更新）**：统一收件箱 + 轮边界注入（每轮取 1 条），不抢占；对 `name is None` 普通子代理 404；PR2（已结束成员 resume）归 S3-C1 未开工 | 不做 mid-turn 注入；先进先出意味着先到的 Team 消息会排在后到的人话之前 |
 | S3-D | Lead 会话引用定向回复与追问定位 | **设计要点已定，未开工**：`user/message.payload` 追加可选 `quote` 对象（不新增事件类型）；服务端固化快照、客户端只传 `quote_seq`；保持 `protocol: 1`、`features` 加 `"quote"`；追问定位 v1 不建任务实体与索引，引用是强锚点，无引用只在当前会话续聊或显式选会话 | 旧二进制 replay 含 `quote` 的新日志会 `REPLAY_MISMATCH`；引用快照占日志体量 |
 
 ## 5. 实现期可调参数（已给推荐默认，不再另拍）
@@ -349,21 +351,32 @@ Step 3 按下面五件推进，其中成员续聊的 C1 与 C2 合为一条内�
 
 ## 6. 参考锚点
 
-- exp 代码（`d2ac6d34`，行号本稿已逐条核对）：`session/host.py:596-658`（回执/notify）、`host.py:1704-1716`（轮末优先级）、`host.py:1146-1272`（Team 通道）、`host.py:1568-1582`（人话队列深度 1，`submit_message`）、`loop/turn_loop.py:2013-2106`（轮边界取件/成员等待）、`tools/subagent.py:315/370`（成员裁 ask_user + UNAVAILABLE）、`cli/host.py:1049-1059` 与 `1200`（运行中成员活流；**修订**，替代原 `cli/host.py:648-651`）、`cli/host.py:91/515`（`PROTOCOL_VERSION`）、`shell/src/core/reduce.ts:14-26`（壳投影不区分事件类型）。
-- ADR：0071（共享底座/roster deferred，`accepted`）、0072（消息载体/轮边界/进程内 inbox，`accepted`）、0073（任务账本 B 案，`proposed`，待被新 ADR 取代）、0076（写租约，`proposed`）、0077（plan 收口 + G-1/G-4，`accepted`）。0079（preset 双读迁移窗口）只在 #201/#216 分支上，0080（openspec 门禁收窄）只在 #210 草稿上，均未进 exp（measured）。
+- exp 代码（`defec11b`，行号本稿已逐条核对；括注为旧基线）：`session/host.py:640-740`（终态回执 `notify_lead:683` / `_member_receipt:661` / 每轮 `member_turn_receipt:705`；原 `596-658`）、`host.py:469`（`deliver_to_session`）、`host.py:515-542`（`deliver_human_message`：人话入成员同一 Inbox，docstring 写明取消跳过、预算熔断 break、`settle_turn` 失败三条丢消息路径）、`host.py:1647`（根会话人话队列深度 1，`submit_message`；原 `1568-1582`）、`host.py:1783-1795`（根会话轮末优先级；原 `1704-1716`）、`host.py:1221`（`HostTeamChannel`）、`host.py:545/1196/1198`（`register_child_started` / `children` / `inboxes`）、`loop/turn_loop.py:1319`（人话 `source` 缺省）、`turn_loop.py:2013/2046`（`take_team_message` / `wait_team_message`）、`turn_loop.py:2038/2113`（`emit_member_turn_receipt` 与成员轮末取 1 条）、`tools/subagent.py:315/370`（成员裁 `ask_user` + `UNAVAILABLE_APPROVAL_GATE`；未变）、`tools/subagent.py:366` 与 `provider/__init__.py:20`（`rebind_model` 调用与定义）、`cli/host.py:93/517`（`PROTOCOL_VERSION` / `/health`；原 `91/515`）、`cli/host.py:412/813/843`（`/messages` 路由、`_post_message` 分流、`_post_member_message`）、`cli/host.py:967`（`_post_approval`）、`cli/host.py:1080` 与 `1231`（`_events` 与 `_child_events`；原 `1049-1059` / `1200`）、`config/assembly.py:431/557/635`（`TeamPresetCatalog` / `rejected` / `idle_timeout_seconds` 默认 0，与 `360780c2` 一致）、`shell/src/core/reduce.ts:14-26`（壳投影不区分事件类型）、`shell/src/core/transcript.ts:237-252` 与 `shell/src/core/interactions.ts:36-44`（壳把 `source.kind="agent"` 当普通人话渲染成气泡并开新交互，measured）。
+- ADR：0071（共享底座/roster deferred，`accepted`）、0072（消息载体/轮边界/进程内 inbox，`accepted`）、0073（任务账本 B 案，`proposed`，待被新 ADR 取代）、0076（写租约，`proposed`）、0077（plan 收口 + G-1/G-4，`accepted`）。**0079（`docs/adr/0079-preset-double-read-migration-window.md`）已随 #216 合入 exp**（R28 实测纠正 R13：R13 在 `d2ac6d34` 上写「最大 0078、0079 未进 exp」当时成立，#216 于 2026-12-26T15:06:13Z 合入后 0079 已进 exp，`defec11b` 上 exp `docs/adr/` 最大已合编号为 **0079**）；0080（openspec 门禁收窄）只在 #210 open draft 上未进 exp；0081 预留给卡 4（S3-C1 PR2）随 PR 起草（未写）。
 - 文档：`origin/exp/agent-team-0.1.5:docs/agent-team/01–04`；`0306a6bd:docs/agent-team/01-roadmap.md` §4（阶段二与协议 2）与 §8（与旧路线的对应表）；`/Users/vincento/Downloads/acp-external-member-mvp-roadmap (1).md`；原型 v10.1 口径 `docs/prototype-agent-team-schedule-2026-12-24.html`。
 
-## 7. 收口现状与下一步（修订新增）
+## 7. 收口现状与下一步（R28 按 `defec11b` 回写）
 
-exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外均为 measured（2026-12-26）。
+exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外均为 2026-12-27 在 `defec11b` 源码 / `origin/exp/agent-team-0.1.5` 远端 refs / GitHub API 上实测（measured）。
 
-1. **在途 PR 收口**。顺序：#216（D1 6.7 证据，head `87df19e3`，ready）先合——需转 ready 触发的三端 `gates` 绿、独立验收 PASS、用户合并；随后 #201 以「已被 #216 包含」关闭，issue #215 关闭。合并后复核 `team-model-tiering/tasks.md`：#216 基于的 #201 冻结点把 2.1/2.2/2.5 留为未勾，exp head 已勾，合并结果须以 exp 为准。
-2. **tiering 未勾 14 项**。性质分三类：实现已在、只缺判据测试的 8 项（1.2 / 1.3 / 1.6 / 2.3 / 2.4 / 3.1 / 3.2 / 3.3；其中 1.2、1.3 的条目自己写明实现已在，其余 6 项是按代码推断行为已成立但无测试；2.4 的「新派生用新模型」一半还依赖尚未立项的 P3 热重载）；真未做的收尾四项（4.1 真实端点、4.2 UAT、4.3 变异、4.4 Learning Gate，`docs/verification/` 下现只有 UAT 骨架）；不属于本 change 的 5.1。另有 4.5 归档 sync 未做，以及文件头仍写「P4 未开工」的过时状态。
-3. **18 个未归档 change**。其中 0 勾未动的两个是 `harness-feedback-loop`（32 未勾）与 `shell-agent-team-mvp`（21 未勾，UI，挂起）；其余多数只剩 1–2 项收尾（如 `agent-team-budget-and-limits`、`agent-team-messaging`、`subagent-live-visibility`、`team-member-surface` 各 1–2 项未勾），`bl06-plan-advisory` 剩 7 项，`interaction-summary-collapse` 剩 4 项。逐个补齐后 sync 进主规格并归档。
-4. **`openspec validate --all --strict`**。`d2ac6d34` 上实测 23 通过 / 30 失败（共 53 项）。抽样所见失败都是 `--strict` 把「Requirement 文本超过 500 字符」「Purpose 仍是占位」两类告警升成失败；失败项含多个主规格（如 `web-shell`、`config-layering`、`subagent-delegation`）和 `subagent-live-entry-shape`、`interaction-summary-collapse`、`app-auto-update` 三个 change，完整清单待核。#210（ADR 0080，把门禁收窄为「本 change 全绿 + 无新增红」）仍是 draft，合并后门禁口径才确定。
-5. **未闭的缺陷与保留项**。#214（macOS 上 SIGINT 落在 chat 子进程 spawn 窗口时整进程以 -2 退出，gates 偶发红）未修；#208 按用户要求保留为 draft；#213 是 nightly-2026-12-26 的 umbrella draft，不合并。
+1. **在途 PR 收口（#216 与成员收件箱两支均已落地，#201 / #215 / #208 / #220 已关闭未合并）**。
+   - **#216（D1 6.7 证据）已合入**（2026-12-26T15:06:13Z，merge 提交含后续证据链 `360780c2`），#216 的合入方式没有把未勾项改坏：已复核 `defec11b` 的 `team-model-tiering/tasks.md`，仍为 **12 勾 / 14 未勾**（与 `d2ac6d34` 一致，2.1/2.2/2.5 保持已勾，4.1–4.4 仍全未勾）。
+   - **#201 已关闭（未合并，2026-12-26T15:08:05Z，closed unmerged），issue #215 已关闭**（2026-12-26T15:08:11Z；#201 被 #216 取代）。注意区分：**#208 已于 2026-12-26T16:34:03Z 关闭（closed unmerged）**，不再「按用户要求保留为 draft」（原稿第 5 项的这句已过时，一并在此更正）。
+   - **05 / 06 入库 PR #218 已合入**（2026-12-27T04:40:50Z，分支 `docs/agent-team-step3-plan`，merge 提交 `6565b774`）。
+   - **成员收件箱 PR1 已合入**：**#219**（`change/member-session-inbox`）于 2026-12-27T05:04:12Z 合入（merge `972fb9de`；此前同名分支早期自动 PR #217 为 closed unmerged）；**#220** 关闭未合并，由 **#221**（`test/member-session-inbox-criteria-v2`）替代并于 2026-12-27T05:32:03Z 合入（merge `defec11b`，即当前 exp head）。#221 之后 GitHub 上无更新的 PR（最新 PR 号即 #221）。仍 open 的相关项：`#210`（draft，`docs/d4-openspec-incremental-gate` → exp，ADR 0080）、`#213`（draft umbrella，`integration/nightly-2026-12-26` → `main`，分支 head 已推进到 `defec11b` 但标题仍写 `d2ac6d3`，不合并）、`#169`（draft，`change/agent-team-role-addressing` → exp，1a 契约，同名 issue 也 open）。
+2. **tiering 未勾 14 项（`defec11b` 复核未变）**。性质分三类：实现已在、只缺判据测试的 8 项（1.2 / 1.3 / 1.6 / 2.3 / 2.4 / 3.1 / 3.2 / 3.3；其中 2.4 的「新派生用新模型」一半还依赖尚未立项的 P3 热重载）；真未做的收尾四项（4.1 真实端点、4.2 UAT、4.3 变异、4.4 Learning Gate，`docs/verification/` 下仍只有 UAT 骨架）；不属于本 change 的 5.1。另有 4.5 归档 sync 未做，以及 `team-model-tiering` 文件头「P4 未开工」的过时状态未改。
+3. **18 个未归档 change（`defec11b` 复测仍为 18，不含 `archive/` 113 项，measured）**。其中 0 勾未动的两个是 `harness-feedback-loop`（32 未勾）与 `shell-agent-team-mvp`（21 未勾，UI，挂起）；其余多数只剩 1–2 项收尾，`bl06-plan-advisory` 剩 7 项，`interaction-summary-collapse` 剩 4 项。逐个补齐后 sync 进主规格并归档。
+4. **`openspec validate --all --strict`**。`d2ac6d34` 上实测 23 通过 / 30 失败（共 53 项）；本次 R28 未在 `defec11b` 上重跑全量 `openspec`（本机 PATH 无 `openspec` CLI，标 `待核`），失败成因（`--strict` 把 Requirement >500 字符、Purpose 占位两类告警升为失败）不因 #218/#219/#221 变化。#210（ADR 0080，门禁收窄为「本 change 全绿 + 无新增红」）仍是 open draft，合并后门禁口径才确定。
+5. **未闭的缺陷与保留项（R28 更新）**。#214（issue，不是 PR：`pulls/214` 返回 404；macOS 上 SIGINT 落在 chat 子进程 spawn 窗口时整进程以 -2 退出，gates 偶发红）仍 **open 未修**；#208 已 **closed unmerged**（2026-12-26T16:34:03Z，被 #212 取代）；#213 是 nightly-2026-12-26 的 umbrella draft（head 已到 `defec11b`），不合并。
 6. **然后才轮到 Step 1**。Step 1 的第一个 change 立契约卡、补 DoR、调研 DSH 对应实现，经 `triage/accepted` 后才开跑。开工前已无待裁决项（D-5 与 1a 阶段二的口径已裁，见 D-5）；Step 0 的合入单位在设计评审时确定，默认按 change 拆分（§3.2）。exp 当前暂不合并 `main`，直到功能与产品壳稳定；这不阻塞 exp 内部的 Step 1–3 推进。
-7. **Step 3 的范围已确认**（§3.7），契约卡见 `06-step3-contract-cards-2026-12-27.md`。S3-A / S3-B 以及成员续聊的两支 PR 都还没有 `triage/accepted`；成员续聊的 PR1（`change/member-session-inbox`）按用户告知已在实现中，其余未开工。S3-D（Lead 会话的引用定向回复与追问定位）的设计要点已写入 §3.7，契约卡见 06 卡 5；未开工、未加 `triage/accepted`。
+7. **Step 3 实况（R28 更新：PR1 已完成，不再「在实现中」）**。范围见 §3.7，契约卡见 `06-step3-contract-cards-2026-12-27.md`（已随 #218 入库）：
+   - **S3-C2 PR1（卡 3）已合入 exp**（#219 + #221，`defec11b`）。它原就无代码硬前置；`triage/accepted` 标签属立项流程标记，事后补查不能替代已合入事实，记录在案。卡 3 判据与落地实现的实测差异已在 06 卡 3 事后回填表写明，核心四点：
+     1. 开放对象是 **`children` 里 `name is not None` 的团队成员**，普通子代理（`name=None`）404（卡 3 原写「对所有会话开放」过宽）；
+     2. 轮末注入粒度是**每轮边界取 1 条开一轮**（I2 原写「`turn/end` 后先连落 3 条 `user/message` 再开下一个 `turn/start`」不成立；实测 3 个 `turn/start` 依次携带正文，`bodies == ["第二条", "第三条"]` 只断言人话部分按序）；
+     3. 成员 POST 响应恒为 `202 {"turn_id": null, "cursor": ..., "queued": ...}`（I3 原写「`turn_id` 非空」不成立：成员轮由它自己的 `run_session_env` 协程在轮边界开，不走根会话 `_begin_turn`，所以 `turn_id` 无根句柄可填，`queued=false` 表示投递时已停在轮边界、下一 poll 间隔自取）；
+     4. **丢消息边界（直接对应 D-8 对账纪律，UI 壳与测试都须知道）**：`deliver_human_message` 的 docstring（`session/host.py:515-523`）明写三条「入队了但最终未注入」路径——① 入队后成员被取消（`cancel.is_set()`，`turn_loop.py:2113` 跳过取件）；② `TEAM_BUDGET_EXCEEDED` 在取件前 `break`（`turn_loop.py:2108`）；③ `settle_turn` 失败提前返回（`turn_loop.py:2101-2102`）——这三条路径上消息随进程内 Inbox 丢弃、不重投、不回报给投递方。卡 3 原 I7（取消丢消息断言）在 #219/#221 新增测试中**未单独成测**（现有测试 `_stop` 里的 `cancel.set()` 是收尾清理，不是断言排队消息被丢弃，measured），列为卡 3 剩余测试缺口；预算与 settle 失败丢弃同属未专测缺口。
+   - **S3-C1 PR2（卡 4）硬前置「卡 3 先合入」已满足**，但未开工、未加 `triage/accepted`；ADR-0081 随 PR2 起草不作开工前置。它只剩两件事：已结束成员的成员 resume 分支（Lead 在世保留归属、Lead 不在世 409 `SESSION_READ_ONLY` / `lead_unavailable`）+ `/messages` 端点对已结束成员走该 resume，外加壳 `app.ts:1143` 一处解冻。每轮短回执已由 PR1 交付，不再属于 PR2 新增量。
+   - **S3-A / S3-B / S3-D**：未开工、未加 `triage/accepted`（远端无对应 change 分支或合并 PR，measured）。S3-D 设计要点见 §3.7、契约卡见 06 卡 5。
 
 ## 8. 修订记录
 
@@ -399,3 +412,4 @@ exp 真正收口还缺下面几件，按处理顺序排列。除特别说明外�
 | R25 | §0、D-1 代价第 1 条、§3.1 | 旧壳对 `task/changed` 的处理由「三选一的建议，待用户裁决」改为「已裁决，三条并用」：内核写入与壳渲染解耦；旧壳对未知类型静默忽略、不崩，但记一条计数日志；壳渲染改动标为非阻塞项，不作为 exp 的阻塞条件 | 用户裁决；这是 05 里最后一处待裁决标记 |
 | R26 | §3 表 Step 3 行、§3.3、§3.7、§4 台账、§7 第 7 项；06 卡 5 与汇总 | 新增 **S3-D** 占位条目「Lead 会话的引用定向回复与追问定位」：05 在 §3.7 加小节骨架（目标、非目标、依赖、待补设计稿）并同步各处；06 加第 5 张契约卡十项骨架，验收标准留空待补 | 用户要求先占位，设计稿要点待用户给出；本轮只做结构与占位，不臆造设计细节 |
 | R27 | §3 表 Step 3 行、§3.3、§3.7、§4 台账、§7 第 7 项；06 卡 5 与汇总 | S3-D 由占位填实：05 §3.7 写成正文（目标、非目标、七条设计要点、依赖、风险）；06 卡 5 补十项，给出验收标准 Q1–Q11、行数估计与分支名 `change/lead-quote-reply` | 用户给出 S3-D 设计稿要点（2026-12-27），照此写、不扩 |
+| R28 | 头部基线、§1、D-8、§3 Step 3 行、§3.1–3.3、§3.5、§3.6、§3.7 S3-A/S3-C1/S3-C2、§4 台账、§6、§7、06 卡 3/卡 4/汇总；新增 07 壳设计文档 | 基线回写到 `defec11b`：#216、#218（05/06 入库）、#219（S3-C2 PR1）、#221（判据，替代 #220）合入状态；#201、#208、#215、#217、#220 关闭未合并与 #214/#210/#213/#169 仍 open 的状态更正；S3-C2 PR1「在实现中」改为已合入并写明 I2/I3/目标范围/丢消息测试缺口四处实测出入；刷新 `host.py` / `cli/host.py` 等源码行号（保留旧值）；修正 §3.3 表中断段、§3.5「四个 Step 都没有契约卡」过时句与 §6 R13「0079 未进 exp / 最大 0078」（#216 合入后 0079 已在 exp，最大编号 0079）；新增 `07-ui-shell-design-2026-12-27.md` 定当前 UI 壳设计（仍受 UI 挂起裁决约束） | 用户指出 05 §7 第 1、7 项已过时（#216/#201/#215 已收口，#219 与 #221 已进 exp，PR1 不在实现中），并要求顺带定当前 UI 壳设计；其余为同一批合入连带造成的行号、状态与卡 3 事后契约回填 |
