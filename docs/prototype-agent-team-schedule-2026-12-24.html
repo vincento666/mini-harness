@@ -1150,8 +1150,8 @@ const VERIFIER_PRESET = { id:'verifier', name:'独立验收员', short:'验', pr
 const rolePreset = id => roles.find(r => r.id === id) || (id === 'verifier' ? VERIFIER_PRESET : roles[1]);
 
 const projects = [
-  { id:'p1', name:'统一工作台 MVP', path:'/Users/vincento/work/develop/mini-harness', color:'#5cc8a1', goal:'把 Agent Team 与日程工作台合成一套个人工作台', milestone:'核心链路联调通过', msDue:'2026-12-30', baselineCount:7, permMode:'standard' },
-  { id:'p2', name:'Agent Team 稳定性', path:'/Users/vincento/work/develop/harness-stability', color:'#91a7f2', goal:'进程托管、并发与崩溃恢复达到可日用', milestone:'长跑压测 72h 无泄漏', msDue:'2027-01-06', baselineCount:4, permMode:'standard' },
+  { id:'p1', name:'统一工作台 MVP', path:'/Users/you/work/develop/mini-harness', color:'#5cc8a1', goal:'把 Agent Team 与日程工作台合成一套个人工作台', milestone:'核心链路联调通过', msDue:'2026-12-30', baselineCount:7, permMode:'standard' },
+  { id:'p2', name:'Agent Team 稳定性', path:'/Users/you/work/develop/harness-stability', color:'#91a7f2', goal:'进程托管、并发与崩溃恢复达到可日用', milestone:'长跑压测 72h 无泄漏', msDue:'2027-01-06', baselineCount:4, permMode:'standard' },
   { id:'personal', name:'个人', personal:true, color:'#8b8b96' }
 ];
 
@@ -3605,7 +3605,7 @@ function ensureSettingsState(){
   if (!state.settingsSkills){
     state.settingsSkills = [{
       id:'sk-sc', name:'skill-creator', layer:'内置', enabled:true,
-      source:'/Users/vincento/Library/Application Support/mini-harness-desktop/runtime/0.1.5-nightly/bundled/skills/skill-creator/SKILL.md',
+      source:'/Users/you/Library/Application Support/mini-harness-desktop/runtime/0.1.5-nightly/bundled/skills/skill-creator/SKILL.md',
       desc:'采用工程优先的工作流程创建、重构和投产 Agent Skills。当用户要求创建技能、提升 SKILL.md 质量、添加可复用脚本/参考资料/资源、设置验证和打包、添加测试、评估技能行为，或准备可发布的 .zip 产物时使用。',
       body:'# skill-creator\n\n采用工程优先的工作流程创建、重构和投产 Agent Skills。\n\n- 需求与触发边界澄清\n- SKILL.md 结构与指令编写\n- 脚本、参考资料与资源组织\n- 验证、打包与行为评测'
     }];
@@ -3614,7 +3614,7 @@ function ensureSettingsState(){
 function localEnvPath(){
   const s = (typeof activeSession === 'function' && state.view === 'session') ? activeSession() : null;
   const p = (s && projects.find(x => x.id === s.projectId && x.path)) || projects.find(x => x.path) || null;
-  return (p && p.path) || '/Users/vincento/work/develop/ai-test';
+  return (p && p.path) || '/Users/you/work/develop/ai-test';
 }
 function stgProviderIconHtml(kind){
   if (kind === 'deepseek') return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e8e8ec" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3.5 13.5c2.5-6 8.5-8 15-6.5-1 1-1.5 2.2-1.2 3.5.4 2-1 4.5-4 5.5-3.5 1.2-7.3-.2-9.8-2.5Z"/><path d="M14 10.5h.01"/></svg>`;
@@ -3808,7 +3808,7 @@ function renderModal(){
   } else if (t === 'newWorkspace'){
     box.innerHTML = `<h2 class="m-title">新建分组（工作区）</h2><p class="m-sub">对应 DSH 的 Workspace：一个本机绝对目录 + 侧栏分组。这里只建工作区，<b>不会创建 Agent 团队</b>。</p>
       <form data-form="modal-new-workspace" class="m-body">
-        <div class="field"><span>绝对路径</span><input name="path" placeholder="/Users/vincento/work/develop/my-project" value="${esc(m.path || '')}" required></div>
+        <div class="field"><span>绝对路径</span><input name="path" placeholder="/Users/you/work/develop/my-project" value="${esc(m.path || '')}" required></div>
         <div class="field"><span>显示名称（可选，默认取目录名）</span><input name="name" placeholder="例如：前端工作台" value="${esc(m.name || '')}"></div>
         <div class="field"><span>默认权限预设</span>${permSegHtml('permMode', 'standard')}</div>
         <div class="m-actions"><button type="button" class="btn ghost" data-action="close-modal">取消</button><button type="submit" class="btn primary">添加工作区</button></div>
@@ -5762,7 +5762,7 @@ function handleV10Click(e){
     if (a === 'stg-ws-pick'){
       ensureSettingsState();
       const inp = document.getElementById('stgWsInput');
-      const chosen = inp && inp.value.trim() ? inp.value.trim() : '/Users/vincento/work/develop/mini-harness';
+      const chosen = inp && inp.value.trim() ? inp.value.trim() : '/Users/you/work/develop/mini-harness';
       state.settingsDefaults.workspace = chosen;
       if (inp) inp.value = chosen;
       showToast('默认工作目录已设置为 ' + chosen); return true;

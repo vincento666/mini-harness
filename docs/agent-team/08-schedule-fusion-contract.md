@@ -12,7 +12,7 @@
 
 ## 1. R-UI-19 原型逐模块差异清单
 
-原型单文件 6961 行（measured）：CSS 8–1026；静态 DOM 1028–1089；JS 1090–6951。下表行段为**附件原始行号**（入库文件顶部加了 R-UI-19 版本注记/meta，正文行号整体 +8；尾部水印已去除），行数为量级；"变化"相对当前壳（无日程）与 workbench（独立 Web 应用）而言。
+原型单文件 6961 行（measured）：CSS 8–1026；静态 DOM 1028–1089；JS 1090–6951。下表行段为**附件原始行号**（入库文件顶部加了 R-UI-19 版本注记/meta，正文行号整体 +8；尾部水印已去除；修正项附入库行号），行数为量级；"变化"相对当前壳（无日程）与 workbench（独立 Web 应用）而言。
 
 | 模块 | R-UI-19 实测行段/行数 | 行为变化 | 现有实现对照 / 差距 | 量级 | 标注 |
 | --- | --- | --- | --- | --- | --- |
@@ -20,13 +20,13 @@
 | 右栏标签与日程 tab | 1528–1598 / 71 行；2211–2290 / 80 行；CSS 211–233 | 右栏 tab 增加 `schedule`；会话上下文 `team/files/tasks/schedule`，日程上下文 `schedule/files`；日程 tab 渲染紧凑日程面板 | 当前壳 `RightRailTab` 只有 `file/changes/artifact/tool`（`runtime/prefs.ts:11`）；无 team/tasks tab | 中（~100–160 行） | measured（原型/壳现状） |
 | 主区「日程助手」 | 3113–3173 / 61 行；4225–4370 / 146 行；CSS 394–420 | 主区显示日程助手对话（复用普通会话气泡/输入框结构）；本地 `runSchedAi` 支持撤销、待验收排期、改期、删除、查询、新建 | 当前壳主区只有会话/portal；workbench 无 AI 对话；原型用本地规则而非模型/工具 | 大（~200–300 行；真实接入走普通会话+工具） | measured（原型）/ inferred（接线） |
 | 右栏日程面板（五视图） | 3174–3569 / 396 行；CSS 420–486 | 同屏切换矩阵 / 日历（月·周·时间线）/ 甘特 / 表格 / 看板；范围段「个人 / 团队 / 全部」；收件箱弹层；检查器浮层；撤销栈；工具菜单（导入导出/新建项目/阶段/设置/主题/顺延） | workbench 已有这些视图但独立路由/组件；原型紧凑化并支持项目泳道；看板仅「我/未分配」两泳道 × 4 列（`SW_COLS`），非 workbench 的成员×自定义阶段 | 大（React 重写估计 500–700 行，需拆 2 PR） | measured（原型）/ inferred（移植量） |
-| 检查器 / 收件箱 / 计时 / 撤销 | 3300–3320 / 21 行（收件箱）；3514–3569 / 56 行（检查器）；CSS 486–520 | 检查器可编辑标题/类型/状态/日期/结束日期/开始时间/预估分钟/项目；收件箱列未排期项；计时器开始/暂停/停止回写实际分钟；撤销栈快照 | workbench 已有同类字段/计时/收件箱；原型把 `time` 开放给所有 kind（core 只允许 `time_block` 或跨天 span 带时间）；撤销为本地快照 | 中（~150–200 行） | measured（原型）/ 待核（时间字段映射） |
+| 检查器 / 收件箱 / 计时 / 撤销 | 3292–3311 / 20 行（收件箱；入库 3300–3319）；3514–3569 / 56 行（检查器）；CSS 486–520 | 检查器可编辑标题/类型/状态/日期/结束日期/开始时间/预估分钟/项目；收件箱列未排期项；计时器开始/暂停/停止回写实际分钟；撤销栈快照 | workbench 已有同类字段/计时/收件箱；原型把 `time` 开放给所有 kind（core 只允许 `time_block` 或跨天 span 带时间）；撤销为本地快照 | 中（~150–200 行） | measured（原型）/ 待核（时间字段映射） |
 | 数据模型融合（`items`） | 1090–1336 / 247 行（夹具+状态） | `items` 同时承载排期字段与团队任务字段：`kind:'review'`、`stage: unassigned/todo/in_progress/waiting/blocked/done`、`owner/memberId/memberName/writeScope/assigneeModel/verifierRunning`、`checks/artifacts/acceptance/blocker/refTaskId`、`originSessionId` | workbench `itemSchema` 仅 3 种 kind（milestone/task/time_block）、3 种 status、可选 `stageId/assigneeId`；无 review/waiting/blocked/团队元数据；原型把两套真相合成一个数组 | 大（语义边界，见 §2） | measured（原型/核心 schema）/ 待核（映射裁决） |
 | 项目与范围 | 1144–1153、1154+；`inSchedScope` 3122–3127 | 项目含 `personal` 与团队项目；项目字段含 `path/goal/milestone/msDue/baselineCount/permMode`；范围过滤按 `projectId === 'personal'` | workbench `Project` 只有 `id/title/colorToken/version/...`；项目与 mini-harness workspace 无关联字段 | 中（~60–100 行映射/初始化） | measured（原型/workbench）/ 待核（项目身份） |
 | 日程 AI 排期（验收块） | 4258–4310 / ~52 行 | 对 `stage === 'waiting'` 且尚无 review 块的任务生成 30m 验收时间块（`kind:'review'`、`projectId:'personal'`、`refTaskId`），不改原任务截止日；给出可撤销动作 | workbench 无 review kind/task 关联；任务 waiting 状态在 mini-harness 团队投影（Phase 3 账本未落） | 中（~80–120 行） | measured（原型）/ 待核（账本未落时的 waiting 来源） |
 | 团队 tab / 任务板 / 项目总览 | 2619–3112 / 494 行 | 团队 tab、项目任务总览、任务 tab 与日程共用 `items` 的日期/阶段/验收块；任务卡可跳日程定位 | 当前壳无 team 组件（`05` 实测）；workbench 无团队任务板；属 Phase 4 UI 闸门 | 中（融合接线；基线保留） | measured（原型）/ 待核（与 v10.2 差异） |
 | 交互卡（日程卡） | 4977–5143 / 167 行（日程卡约 5040–5100） | Lead 会话中的日程卡可改期/撤销/在右栏日程 tab 定位选中项 | 当前壳有审批/问题交互卡；无日程卡；原型卡片为本地状态 | 小–中（~50–80 行） | measured（原型）/ inferred |
-| 弹窗 / 设置 / 阶段 / 导入导出 | 3570–4029 / 460 行；3305–3315（伪菜单） | 新建节点/项目、阶段、设置、导入导出、顺延逾期项；其中阶段/设置为静态说明文字，导入导出/顺延主要为本地提示 | workbench 已有真实阶段/设置/导入导出 API；壳无这些弹窗；原型菜单不可当生产行为 | 中（按需复用 API，不新增文案） | measured（原型）/ 待核（是否全迁） |
+| 弹窗 / 设置 / 阶段 / 导入导出 | 3570–4029 / 460 行；3274–3288（伪菜单；入库 3282–3296） | 新建节点/项目、阶段、设置、导入导出、顺延逾期项；其中阶段/设置为静态说明文字，导入导出/顺延主要为本地提示 | workbench 已有真实阶段/设置/导入导出 API；壳无这些弹窗；原型菜单不可当生产行为 | 中（按需复用 API，不新增文案） | measured（原型）/ 待核（是否全迁） |
 | 事件分发 / 拖拽 / 宽度 / 渲染收口 | 5144–6960 / 1817 行（含大量基线模拟） | 日程特定分支：卡片拖日期、甘特条横拖、看板拖列、检查器字段写入、计时器、撤销、右栏 tab 定位 | 当前壳有通用拖拽/宽度；workbench 已有视图内拖拽；原型把两者合在 `items` | 中（日程相关约 250–350 行） | measured（行段）/ inferred（交集） |
 | 主题 / CSS | 602–1026（v10 样式 ~425 行）；394–486（日程样式 93 行） | 深/浅主题、日程面板紧凑布局、右栏宽度 620px 档 | 壳已有 token/主题；workbench 有独立样式；不能直接复制 CSS 变量到壳 token | 小–中（~80–120 行样式适配） | measured（行段）/ inferred |
 
@@ -35,7 +35,7 @@
 1. **新增的是入口与投影，不是第二套真相**：右栏日程 tab + 主区日程助手 + 侧栏入口是壳层新增；数据仍归 workbench workspace、团队/任务仍归 mini-harness。
 2. **原型把任务和日程合成一份 `items`**（`review` kind、`waiting/blocked` stage、团队元数据都在同一对象）；真实落地必须按 §2 拆成「日程 item」与「任务/团队投影」，只通过 `refTaskId` / 同 id 关联。
 3. **原型的 AI 是本地规则**（`runSchedAi`）且 `TODAY` 固定 `2026-12-25`；真实接入走普通会话 + `schedule_*` 工具 + `/api/state` 的 `today`，不移植规则字符串。
-4. **原型有 mock/静态控件**：阶段/设置菜单是说明文字（3305–3315），模型 chip、审批/模拟引擎为演示；落地不新增原型外的文案/控件，也不照搬 mock 行为。
+4. **原型有 mock/静态控件**：阶段/设置菜单是说明文字（3274–3288，入库 3282–3296），模型 chip、审批/模拟引擎为演示；落地不新增原型外的文案/控件，也不照搬 mock 行为。
 5. **UI 仍挂起**：按 12-21 决策，UI 侧不作为 exp 阻塞条件；三支任务只是并行准备，draft PR 等人审。
 
 ## 2. 名词、真相边界与字段映射
@@ -183,7 +183,7 @@
 
 **注册与客户端约定**
 
-- Python 模块：新建 `src/mini_harness/tools/schedule.py`，导出 `schedule_tool_definitions() -> list[ToolDefinition]`，在 `src/mini_harness/config/assembly.py` 默认工具表注册（与 file/bash 等并列；无新 capability，不区分入口）。
+- Python 模块：新建 `src/mini_harness/tools/schedule_tools.py`，导出 `schedule_tool_definitions() -> list[ToolDefinition]`，在 `src/mini_harness/config/assembly.py` 默认工具表注册（与 file/bash 等并列；无新 capability，不区分入口）。
 - 客户端：`httpx.AsyncClient(trust_env=False, timeout=Timeout(connect=2, read=10, write=5, pool=2))`；base 取 `MINIHNS_SCHEDULE_URL`（默认 `http://127.0.0.1:3210`，只接受 loopback）；写工具带 `X-Schedule-Actor: ai`，`additionalProperties: false`；工具 schema **不含** `model/tier`（对齐 D4），不新增框架/依赖。
 - 并发/围栏：读工具 `mutates=False`、`concurrency="parallel"`；写工具 `mutates=True`（走既有审批/围栏策略，不加旁路；workbench 的 `aiWritePolicy` 独立生效）；`requires_network=False`（本地 loopback 服务，非外网出口）。
 - 工具结果：始终返回 `ToolResult`（失败也是结果，不抛异常）；成功 `outcome="OK"`，`content` 为单段 JSON。API 业务/4xx 错误 `outcome="TOOL_IO_FAILED"`（本地参数校验仍由既有管线给 `TOOL_ARGS_INVALID`）；连接/超时/5xx `outcome="NETWORK_ERROR"`（若管线无该词，用 `TOOL_IO_FAILED` 但 content 保留代码）；`content` 结构：
@@ -253,7 +253,7 @@
 | `shell/src/components/SessionSidebar.tsx` | 会话分组上方新增一行「日程」（复用现有 `Icon`/行样式；如缺图标在 `icons.tsx` 加一个 path，不加依赖）；点击调用 `openSchedule()` 并收起移动端侧栏 |
 | `shell/src/App.tsx:475-573` | 主区分支：`ScheduleMain` 打开时渲染日程助手（复用会话画布/输入框/顶部栏组件），否则保持现有 portal/SessionCanvas；不隐藏/不重排既有组件语义 |
 | `shell/src/runtime/http.ts` / `runtime/sse.ts` | 复用 `request`（自带 `/api` 前缀与 Bearer）与 `readSse`；不新建 fetch 封装、不加第二 token |
-| `src/mini_harness/cli/web.py` | 同源 `/api/schedule/*` 代理到 `MINIHNS_SCHEDULE_URL`（保留现有 Host/Origin/Bearer 守卫；SSE 用流式响应转发，不聚包；上游不可达 503 `SCHEDULE_UNAVAILABLE`） |
+| `src/mini_harness/cli/host.py` | 同源 `/schedule/*` 代理到 `MINIHNS_SCHEDULE_URL/api/*`（web 剥 `/api` 前缀后转发；保留现有 Host/Origin/Bearer 守卫；SSE 用流式响应转发，不聚包；路径解码后拒绝 `..` 越界；上游不可达 503 `SCHEDULE_UNAVAILABLE`，地址/端口无效 400 `SCHEDULE_INVALID_ARGUMENT`） |
 
 **新增文件（壳）**
 
@@ -309,8 +309,8 @@
 | 支 | 仓库 / 建议分支（base） | 改动白名单 | 交付 | 验收标准（命令 + 判据） | 预估行数 / PR | 依赖 |
 | --- | --- | --- | --- | --- | --- | --- |
 | **A 前端壳接入** | mini-harness / `feat/shell-schedule-fusion`（base `exp/agent-team-0.1.5`） | `shell/src/runtime/prefs.ts`、`shell/src/runtime/schedule.ts`（新）、`shell/src/stores/schedule.ts`（新）、`shell/src/components/RightRail.tsx`、`shell/src/components/SessionSidebar.tsx`、`shell/src/App.tsx`、`shell/src/components/schedule/**`（新）、`shell/src/components/icons.tsx`（仅缺图标时）、`shell/tests/schedule-*.test.*`（新） | **A1** 入口+右栏 `schedule` tab+主区日程助手壳+矩阵/表格/检查器只读+SSE 客户端/store；**A2** 日历（月/周/时间线）/甘特/看板+收件箱/待确认批准+检查器写入+计时/撤销/任务跳日程 | `cd shell && npx tsc --noEmit && npx vitest run --reporter=basic` 退出码 0；A1 覆盖 SHELL-1、SHELL-3 单测；A2 覆盖 SHELL-2、SHELL-4、SHELL-5 单测；SHELL-6/7 为既有能力复用回归（C 跑）；SHELL-8 另开 W1 小 PR；不新增原型外文案/控件；默认门禁 E2E 不回归（A 不改 e2e） | A1 ~360 行 / 12 文件；A2 ~380 行 / 10 文件 | 契约（本文）即可开工；真实联调等 B2；A2 依赖 A1 合并 |
-| **B Schedule API+SSE+工具** | schedule-workbench / `feat/schedule-api-sse`（base `trial/agent-rd`）+ mini-harness / `feat/schedule-tools-proxy`（base `exp/agent-team-0.1.5`） | **B1a**（workbench）：`packages/core/src/domain/item.ts`、`packages/core/src/domain/proposal.ts`（如需类型）、`packages/core/src/application/schedule-service.ts`、`packages/core/src/application/schedule-events.ts`（新）、`packages/core/src/index.ts`、`tests/core/**`；**B1b**（workbench）：`web/app/api/items/route.ts`、`web/app/api/items/[id]/route.ts`、`web/app/api/events/route.ts`（新）、`web/app/api/proposals/**`（新）、`web/app/api/workspace/route.ts`、`web/app/api/state/route.ts`（仅头）、`tests/web/**`、`tests/harness/**`；**B2**（mini-harness）：`src/mini_harness/tools/schedule.py`（新）、`src/mini_harness/config/assembly.py`、`src/mini_harness/cli/web.py`、`tests/test_schedule_tools.py`（新）、`tests/test_cli_web.py` | **B1a** `refTaskId` 可选字段、reject 操作、epoch/revision 事件总线与各写点广播、core 测试；**B1b** AI 头/expectedVersion/GET item/SSE/提案/`aiWritePolicy` PATCH/错误详情/路由测试；**B2** httpx 客户端+6 工具+结构化错误+host proxy 与流式 SSE | workbench：`pnpm run test && pnpm run typecheck` 退出码 0，覆盖 API-1–API-9；mini-harness：四道门禁退出码 0，覆盖 TOOL-1–TOOL-3、WEB-1；既有写路径 pin 不变（不新增 `putItem` 调用者） | B1a ~260 行 / 7 文件；B1b ~360 行 / 14 文件；B2 ~340 行 / 6 文件 | B1a → B1b → B2（同支顺序）；B 不改 `shell/`，与 A 可并行；A 真实联调等 B2 |
-| **C 测试与截图自检** | mini-harness / `test/schedule-fusion-verification`（base `exp/agent-team-0.1.5`） | `shell/playwright.schedule.config.ts`（新，独立端口/隔离 root）、`shell/e2e/schedule-fusion.spec.ts`（新）、`shell/e2e/fixtures/schedule-fusion*`（如需）、`docs/verification/schedule-fusion-screenshots/**`、`docs/verification/schedule-fusion-self-check.md`（新） | 独立 Playwright 配置启动真实 workbench + host/web 代理；全链路脚本（侧栏日程→日程助手→右栏五视图→AI 建/改→pending 批准/拒绝→SSE 同步）；1440×900 截图与逐模块自检表；记录命令/输出/证据标注 | 独立运行 `cd shell && npx playwright test --config=playwright.schedule.config.ts` 退出码 0；SHOT-1 全项；SHELL-6、SHELL-7 复用回归通过；截图文件存在且非空；自检表每模块有 measured 证据；不触碰 002 基线 PNG、不占用 3210/3211 | ~300 行 / 6 文件（+截图产物） | 依赖 B2（proxy/API）与 A2（UI）；可在契约后先写 fixture/骨架，最终截图在 A+B 合并后由独立上下文执行 |
+| **B Schedule API+SSE+工具** | schedule-workbench / `feat/schedule-api-sse`（base `trial/agent-rd`）+ mini-harness / `feat/schedule-tools-proxy`（base `exp/agent-team-0.1.5`） | **B1a**（workbench）：`packages/core/src/domain/item.ts`、`packages/core/src/domain/proposal.ts`（如需类型）、`packages/core/src/application/schedule-service.ts`、`packages/core/src/application/schedule-events.ts`（新）、`packages/core/src/index.ts`、`tests/core/**`；**B1b**（workbench）：`web/app/api/items/route.ts`、`web/app/api/items/[id]/route.ts`、`web/app/api/events/route.ts`（新）、`web/app/api/proposals/**`（新）、`web/app/api/workspace/route.ts`、`web/app/api/state/route.ts`（仅头）、`tests/web/**`、`tests/harness/**`；**B2**（mini-harness）：`src/mini_harness/tools/schedule_tools.py`（新）、`src/mini_harness/config/assembly.py`、`src/mini_harness/cli/host.py`、`src/mini_harness/cli/web.py`、`tests/test_schedule_tools.py`（新）、`tests/test_cli_config.py`、`tests/test_cli_run.py`、`tests/test_session_assembly.py`、`tests/test_tool_registry.py` | **B1a** `refTaskId` 可选字段、reject 操作、epoch/revision 事件总线与各写点广播、core 测试；**B1b** AI 头/expectedVersion/GET item/SSE/提案/`aiWritePolicy` PATCH/错误详情/路由测试；**B2** httpx 客户端+6 工具+结构化错误+host proxy 与流式 SSE | workbench：`pnpm run test && pnpm run typecheck` 退出码 0，覆盖 API-1–API-9；mini-harness：四道门禁退出码 0，覆盖 TOOL-1–TOOL-3、WEB-1；既有写路径 pin 不变（不新增 `putItem` 调用者） | B1a ~260 行 / 7 文件；B1b ~360 行 / 14 文件；B2 ~340 行 / 6 文件 | B1a → B1b → B2（同支顺序）；B 不改 `shell/`，与 A 可并行；A 真实联调等 B2 |
+| **C 测试与截图自检** | mini-harness / `test/schedule-fusion-verification`（base `exp/agent-team-0.1.5`） | `shell/e2e/playwright.schedule.config.ts`（新，独立端口/隔离 root）、`shell/e2e/schedule-fusion.spec.ts`（新）、`shell/e2e/fixtures/schedule-fusion*`（如需）、`docs/verification/schedule-fusion-screenshots/**`、`docs/verification/schedule-fusion-self-check.md`（新） | 独立 Playwright 配置启动真实 workbench + host/web 代理；全链路脚本（侧栏日程→日程助手→右栏五视图→AI 建/改→pending 批准/拒绝→SSE 同步）；1440×900 截图与逐模块自检表；记录命令/输出/证据标注 | 独立运行 `cd shell && npx playwright test --config=e2e/playwright.schedule.config.ts` 退出码 0；SHOT-1 全项；SHELL-6、SHELL-7 复用回归通过；截图文件存在且非空；自检表每模块有 measured 证据；不触碰 002 基线 PNG、不占用 3210/3211 | ~300 行 / 6 文件（+截图产物） | 依赖 B2（proxy/API）与 A2（UI）；可在契约后先写 fixture/骨架，最终截图在 A+B 合并后由独立上下文执行 |
 
 **依赖顺序与并行边界**
 
