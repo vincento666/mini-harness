@@ -23,8 +23,7 @@ from tool_harness import dispatch_context
 
 TOKEN = "schedule-test-token-" + "s" * 32
 def _tools(handler: Any) -> dict[str, Any]:
-    defs = st.schedule_tool_definitions(
-        transport=httpx.MockTransport(handler), base_url="http://127.0.0.1:9", token="local-token")
+    defs = st.schedule_tool_definitions(transport=httpx.MockTransport(handler), base_url="http://127.0.0.1:9", token="local-token")
     return {d.name: d for d in defs}
 async def _call(defs: dict[str, Any], name: str, args: dict[str, Any], tmp_path: Path) -> Any:
     d = defs[name]
@@ -43,11 +42,11 @@ async def test_schedule_tools_schema_projection_and_required_filter(tmp_path: Pa
         assert request.headers["authorization"] == "Bearer local-token"
         return httpx.Response(200, json={"items": items}, headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "7"})
     defs = _tools(handler)
-    bad = await _call(defs, st.TOOL_LIST_ITEMS, {}, tmp_path)
-    err = json.loads(bad.content)
+    bad = await _call(defs, st.TOOL_LIST_ITEMS, {}, tmp_path); err = json.loads(bad.content)
     assert bad.outcome == "TOOL_ARGS_INVALID" and err["ok"] is False and set(err["error"]) == {"code", "detail", "retryable", "field", "details", "epoch", "revision"} and err["error"]["code"] == "SCHEDULE_INVALID_ARGUMENT" and err["error"]["field"] == "dateFrom"
-    res = await _call(defs, st.TOOL_LIST_ITEMS, {"projectId": "p1"}, tmp_path)
-    data = json.loads(res.content)
+    for bad_args in ({"dateFrom": None}, {"dateTo": None}):
+        res = await _call(defs, st.TOOL_LIST_ITEMS, bad_args, tmp_path); assert res.outcome == "TOOL_ARGS_INVALID" and json.loads(res.content)["error"]["code"] == "SCHEDULE_INVALID_ARGUMENT"
+    res = await _call(defs, st.TOOL_LIST_ITEMS, {"projectId": "p1"}, tmp_path); data = json.loads(res.content)
     assert res.outcome == "OK" and data["epoch"] == "e1" and data["revision"] == 7 and [i["id"] for i in data["items"]] == ["A", "U"]
     assert all(set(i) <= set(st.SUMMARY_FIELDS) for i in data["items"]) and "notes" not in data["items"][0]
     rng = await _call(defs, st.TOOL_LIST_ITEMS, {"dateFrom": "2026-12-28", "dateTo": "2026-12-28", "includeUndated": False}, tmp_path)
@@ -64,19 +63,19 @@ async def test_schedule_tools_writes_409_and_network(tmp_path: Path) -> None:
             return httpx.Response(409, json={"error": "version conflict", "errorDetail": {"code": "SCHEDULE_VERSION_CONFLICT", "detail": "version conflict for T03: expected 2, found 3", "retryable": False, "field": "expectedVersion", "details": {"expectedVersion": 2, "actualVersion": 3}, "epoch": "e1", "revision": 17}})
         return httpx.Response(409, json={"errorDetail": {"code": "SCHEDULE_APPROVAL_REQUIRED", "detail": "需要人工确认", "retryable": False, "field": "id", "details": {}, "epoch": "e1", "revision": 18}})
     defs = _tools(handler)
-    ok = await _call(defs, st.TOOL_CREATE_ITEM, {"title": "新任务", "kind": "task", "projectId": "p1"}, tmp_path)
-    data = json.loads(ok.content)
+    ok = await _call(defs, st.TOOL_CREATE_ITEM, {"title": "新任务", "kind": "task", "projectId": "p1"}, tmp_path); data = json.loads(ok.content)
     assert ok.outcome == "OK" and (data["status"], data["proposalId"], data["operationId"], data["revision"]) == ("pending", "p1", "o1", 2)
     assert json.loads(seen[0].content) == {"title": "新任务", "kind": "task", "projectId": "p1"}
     conflict = await _call(defs, st.TOOL_UPDATE_ITEM, {"id": "T03", "expectedVersion": 2, "title": "x"}, tmp_path)
     assert conflict.outcome == "TOOL_IO_FAILED" and json.loads(conflict.content)["error"] == {"code": "SCHEDULE_VERSION_CONFLICT", "detail": "version conflict for T03: expected 2, found 3", "retryable": False, "field": "expectedVersion", "details": {"expectedVersion": 2, "actualVersion": 3}, "epoch": "e1", "revision": 17} and json.loads(seen[1].content)["expectedVersion"] == 2
-    denied = await _call(defs, st.TOOL_DELETE_ITEM, {"id": "T03", "expectedVersion": 3}, tmp_path)
-    assert denied.outcome == "TOOL_IO_FAILED" and json.loads(denied.content)["error"]["code"] == "SCHEDULE_APPROVAL_REQUIRED" and seen[2].url.params["expectedVersion"] == "3"
+    denied = await _call(defs, st.TOOL_DELETE_ITEM, {"id": "T03", "expectedVersion": 3}, tmp_path); assert denied.outcome == "TOOL_IO_FAILED" and json.loads(denied.content)["error"]["code"] == "SCHEDULE_APPROVAL_REQUIRED" and seen[2].url.params["expectedVersion"] == "3"
     def refused(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
     net = await _call(_tools(refused), st.TOOL_GET_ITEM, {"id": "T1"}, tmp_path); ne = json.loads(net.content)["error"]
     assert net.outcome == "NETWORK_ERROR" and ne["code"] == "SCHEDULE_UNAVAILABLE" and ne["retryable"] is True
     blocked = await _call({d.name: d for d in st.schedule_tool_definitions(base_url="http://example.com:3210", token="t")}, st.TOOL_GET_ITEM, {"id": "T1"}, tmp_path); assert blocked.outcome == "TOOL_ARGS_INVALID" and json.loads(blocked.content)["error"]["code"] == "SCHEDULE_INVALID_ARGUMENT"
+    for raw_url in ("http://127.0.0.1:notaport", "http://127.0.0.1:99999"):
+        bad_port = await _call({d.name: d for d in st.schedule_tool_definitions(base_url=raw_url, token="t")}, st.TOOL_GET_ITEM, {"id": "T1"}, tmp_path); assert bad_port.outcome == "TOOL_ARGS_INVALID" and json.loads(bad_port.content)["error"]["code"] == "SCHEDULE_INVALID_ARGUMENT"
 async def test_host_schedule_proxy_passthrough_and_sse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
     release = asyncio.Event()
@@ -96,16 +95,18 @@ async def test_host_schedule_proxy_passthrough_and_sse(tmp_path: Path, monkeypat
     web_app = web_cli.create_app(upstream=str(client.make_url("")).rstrip("/"), tokens=(TOKEN,), service_token=TOKEN, bind_host="127.0.0.1"); web_app.state.client = httpx.AsyncClient()
     wc = httpx.AsyncClient(transport=httpx.ASGITransport(app=web_app), base_url="http://127.0.0.1")
     try:
-        auth = {"Authorization": f"Bearer {TOKEN}"}
-        res = await client.get("/schedule/items/T1?expectedVersion=2", headers={**auth, "X-Schedule-Actor": "ai", "Last-Event-ID": "e1:4"})
+        auth = {"Authorization": f"Bearer {TOKEN}"}; res = await client.get("/schedule/items/T1?expectedVersion=2", headers={**auth, "X-Schedule-Actor": "ai", "Last-Event-ID": "e1:4"})
+        traversal = await client.get("/schedule/..%2f..%2fhealth", headers=auth); assert traversal.status == 400 and json.loads(await traversal.text())["error"]["code"] == "INVALID_ARGUMENT"
+        monkeypatch.setenv("MINIHNS_SCHEDULE_URL", "http://127.0.0.1:notaport")
+        bad = TestClient(TestServer(host_cli.HostServer(host="127.0.0.1", port=0, tokens=(TOKEN,), state=state)._application)); await bad.start_server()
+        bad_res = await bad.get("/schedule/state", headers=auth); assert bad_res.status == 400 and json.loads(await bad_res.text())["error"]["code"] == "SCHEDULE_INVALID_ARGUMENT"
+        await bad.close()
         assert res.status == 200 and res.headers["X-Schedule-Epoch"] == "e1" and res.headers["X-Schedule-Revision"] == "5"
         assert seen["path"] == "/api/items/T1" and seen["query"] == "expectedVersion=2" and seen["headers"]["authorization"] == f"Bearer {st.local_schedule_token()}"
         assert seen["headers"]["x-schedule-actor"] == "ai" and seen["headers"]["last-event-id"] == "e1:4" and seen["headers"]["host"] == f"127.0.0.1:{upstream.port}"
-        put = await client.put("/schedule/items/T1", headers=auth, data=b'{"title":"x"}')
-        assert put.status == 200 and seen["method"] == "PUT" and seen["body"] == b'{"title":"x"}'
+        put = await client.put("/schedule/items/T1", headers=auth, data=b'{"title":"x"}'); assert put.status == 200 and seen["method"] == "PUT" and seen["body"] == b'{"title":"x"}'
         wres = await wc.get("/api/schedule/state", headers=auth); assert wres.status_code == 200 and seen["path"] == "/api/state"
-        sse = await client.get("/schedule/events", headers=auth)
-        assert sse.status == 200 and sse.headers["content-type"].startswith("text/event-stream") and sse.headers["X-Schedule-Revision"] == "9"
+        sse = await client.get("/schedule/events", headers=auth); assert sse.status == 200 and sse.headers["content-type"].startswith("text/event-stream") and sse.headers["X-Schedule-Revision"] == "9"
         line = await asyncio.wait_for(sse.content.readline(), 2); release.set()
         assert line == b"event: schedule/ready\n"
     finally:

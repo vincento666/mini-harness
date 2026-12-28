@@ -21,7 +21,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import FrameType
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from aiohttp import web
@@ -530,8 +530,11 @@ class HostServer:
     async def _schedule_proxy(self, request: web.Request) -> web.StreamResponse:
         """同源 `/schedule/*` → 日程服务 `/api/*`；透传 epoch/revision 头与 SSE 原始流。"""
         if self._schedule_url is None:
-            return _error(503, "SCHEDULE_UNAVAILABLE", "日程服务地址无效或不是 loopback")
-        url = f"{self._schedule_url}/api/{request.match_info.get('tail', '')}"
+            return _error(400, "SCHEDULE_INVALID_ARGUMENT", "日程服务地址无效或不是 loopback")
+        tail = unquote(request.match_info.get("tail", ""))
+        if any(part == ".." for part in tail.split("/")) or "\\" in tail:
+            return _error(400, "INVALID_ARGUMENT", "路径不能越出 /api/")
+        url = f"{self._schedule_url}/api/{tail}"
         if request.query_string:
             url += f"?{request.query_string}"
         headers = {k: v for k, v in request.headers.items() if k.lower() not in _SCHEDULE_STRIP}

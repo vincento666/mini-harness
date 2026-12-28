@@ -40,8 +40,13 @@ def local_schedule_token() -> str:
     return _LOCAL_TOKEN
 def normalize_schedule_url(raw: str) -> str:
     p = urlsplit(raw)
+    try:
+        port = p.port
+    except ValueError as exc:
+        raise ValueError(f"日程服务地址端口无效：{raw}") from exc
     if (p.scheme not in {"http", "https"} or p.hostname not in {"127.0.0.1", "localhost", "::1"}
-            or p.username or p.password or p.path not in ("", "/") or p.query or p.fragment):
+            or p.username or p.password or p.path not in ("", "/") or p.query or p.fragment
+            or (port is not None and not 1 <= port <= 65535)):
         raise ValueError(f"日程服务地址只接受 loopback 的 scheme://host[:port]：{raw}")
     return f"{p.scheme}://{p.netloc}"
 def schedule_base_url(env: Mapping[str, str] | None = None) -> str:
@@ -70,12 +75,7 @@ def _http_error(tool: str, resp: httpx.Response, body: Any) -> ToolResult:
     code = detail.get("code") or _CODES.get(status, "SCHEDULE_UNAVAILABLE" if status >= 500 else "SCHEDULE_INVALID_ARGUMENT")
     text = detail.get("detail") or (legacy if isinstance(legacy, str) else f"HTTP {status}")
     epoch = detail.get("epoch") or resp.headers.get("x-schedule-epoch") or None
-    return _fail(tool, "NETWORK_ERROR" if status >= 500 else "TOOL_IO_FAILED", code=str(code), detail=str(text),
-                 retryable=bool(detail.get("retryable", status in {502, 503, 504})),
-                 field=detail.get("field") if isinstance(detail.get("field"), str) else None,
-                 details=detail.get("details") if isinstance(detail.get("details"), dict) else {},
-                 epoch=str(epoch) if epoch is not None else None,
-                 revision=rev if isinstance(rev, int) else _rev(resp.headers))
+    return _fail(tool, "NETWORK_ERROR" if status >= 500 else "TOOL_IO_FAILED", code=str(code), detail=str(text), retryable=bool(detail.get("retryable", status in {502, 503, 504})), field=detail.get("field") if isinstance(detail.get("field"), str) else None, details=detail.get("details") if isinstance(detail.get("details"), dict) else {}, epoch=str(epoch) if epoch is not None else None, revision=rev if isinstance(rev, int) else _rev(resp.headers))
 class _Args(ToolArgs):
     model_config = ConfigDict(extra="forbid")
 class GetStateArgs(_Args):
@@ -172,14 +172,13 @@ class _Schedule:
         extra.update({k: data[k] for k in ("proposalId", "operationId") if data.get(k) is not None})
         return _ok(tool, headers, **extra)
     async def _list_items(self, tool: str, args: ListItemsArgs) -> ToolResult:
-        if not ({"projectId", "dateFrom", "dateTo"} & args.model_fields_set):
-            raise _Fail(_fail(tool, "TOOL_ARGS_INVALID", code="SCHEDULE_INVALID_ARGUMENT", detail="必须给 projectId 或日期区间（dateFrom/dateTo）", field="dateFrom"))
+        if any(k in args.model_fields_set and getattr(args, k) is None for k in ("dateFrom", "dateTo")) or not ("projectId" in args.model_fields_set or args.dateFrom is not None or args.dateTo is not None):
+            raise _Fail(_fail(tool, "TOOL_ARGS_INVALID", code="SCHEDULE_INVALID_ARGUMENT", detail="必须给 projectId 或日期区间（dateFrom/dateTo），且日期不能为 null", field="dateFrom"))
         if args.dateFrom and args.dateTo and args.dateFrom > args.dateTo:
             raise _Fail(_fail(tool, "TOOL_ARGS_INVALID", code="SCHEDULE_INVALID_ARGUMENT", detail="dateFrom 不能晚于 dateTo", field="dateFrom"))
         headers, state = await self.request(tool, "GET", "/api/state")
-        raw, items = state.get("items"), []
-        if isinstance(raw, list):
-            items = [i for i in raw if isinstance(i, dict)]
+        raw = state.get("items")
+        items = [i for i in raw if isinstance(i, dict)] if isinstance(raw, list) else []
 
         def keep(i: dict[str, Any]) -> bool:
             if any(k in args.model_fields_set and i.get(k) != getattr(args, k) for k in ("projectId", "stageId", "assigneeId")):
@@ -211,12 +210,9 @@ def _runner(client: _Schedule, tool: str) -> Any:
 def schedule_tool_definitions(*, transport: httpx.AsyncBaseTransport | None = None, base_url: str | None = None, token: str | None = None) -> list[ToolDefinition]:
     client = _Schedule(transport, base_url, token)
     specs: list[tuple[str, type[ToolArgs], bool, str]] = [
-        (TOOL_GET_STATE, GetStateArgs, False, "读日程全量状态；includePending 附带待确认 proposal。"),
-        (TOOL_LIST_ITEMS, ListItemsArgs, False, "按项目或日期区间列摘要项；必须给过滤条件。"),
-        (TOOL_GET_ITEM, GetItemArgs, False, "按 id 读单条日程项。"),
-        (TOOL_CREATE_ITEM, CreateItemArgs, True, "新建日程项；manual_each 下返回 pending。"),
-        (TOOL_UPDATE_ITEM, UpdateItemArgs, True, "部分更新；显式 null 清空，可带 expectedVersion。"),
-        (TOOL_DELETE_ITEM, DeleteItemArgs, True, "删除；manual_each 下返回 SCHEDULE_APPROVAL_REQUIRED。"),
+        (TOOL_GET_STATE, GetStateArgs, False, "读日程全量状态；includePending 附带待确认 proposal。"), (TOOL_LIST_ITEMS, ListItemsArgs, False, "按项目或日期区间列摘要项；必须给过滤条件。"),
+        (TOOL_GET_ITEM, GetItemArgs, False, "按 id 读单条日程项。"), (TOOL_CREATE_ITEM, CreateItemArgs, True, "新建日程项；manual_each 下返回 pending。"),
+        (TOOL_UPDATE_ITEM, UpdateItemArgs, True, "部分更新；显式 null 清空，可带 expectedVersion。"), (TOOL_DELETE_ITEM, DeleteItemArgs, True, "删除；manual_each 下返回 SCHEDULE_APPROVAL_REQUIRED。"),
     ]
     return [ToolDefinition(name=name, description=desc, args_model=model, mutates=mutates, run=_runner(client, name), concurrency="exclusive" if mutates else "parallel") for name, model, mutates, desc in specs]
 # fmt: on
