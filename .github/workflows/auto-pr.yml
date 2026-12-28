@@ -45,6 +45,10 @@ jobs:
           if [ -f .github/auto-pr-bases.json ]; then
             mapping=$(jq -c 'if type == "object" then . else {} end' .github/auto-pr-bases.json 2>/dev/null || echo '{}')
           fi
+          # 0 字节或纯空白文件会让 jq 输出空串，按 {} 兜底。
+          if [ -z "${mapping//[[:space:]]/}" ]; then
+            mapping='{}'
+          fi
           BASE=$(printf '%s' "$mapping" | jq -r --arg b "$BRANCH" '
             to_entries
             | map(select(.key as $k | $k != "" and ($b | startswith($k)) and (.value | type == "string" and length > 0)))
