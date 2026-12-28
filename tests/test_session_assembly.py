@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from mini_harness.session.assembly import AssemblyRequest, Failure, Prepared, assemble
+from mini_harness.tools.schedule_tools import SCHEDULE_TOOL_NAMES
 
 
 def test_assemble_returns_a_prepared_for_a_mock_request(tmp_path: Path) -> None:
@@ -57,6 +58,7 @@ def test_assemble_returns_a_prepared_for_a_mock_request(tmp_path: Path) -> None:
         "update_goal",
         "memory",
         "memory_write_topic",
+        *SCHEDULE_TOOL_NAMES,
     ]
 
 

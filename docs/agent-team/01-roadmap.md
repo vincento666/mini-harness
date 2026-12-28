@@ -115,6 +115,8 @@ supersede 走 `domain-modeling` 的 `ADR-FORMAT`：旧份标 `superseded`，新�
 
 **明确不做**：门槛未过前不立 change、不排期、不写代码、不把面板当作阶段二的阻塞条件。
 
+**壳目标形态（R-UI-19，2026-12-28）**：融合原型见 [prototype-agent-team-schedule-2026-12-24.html](../prototype-agent-team-schedule-2026-12-24.html)，融合范围＝壳右栏「日程」面板 + 主区「日程助手」视图 + 内部 Schedule API / SSE `schedule/changed` / `schedule_*` 工具；契约与拆分见 [08-schedule-fusion-contract.md](08-schedule-fusion-contract.md)。UI 仍按 12-21 决策挂起，不阻塞 exp。
+
 ## 6. 每阶段完成判据与验证方式
 
 每件 change 仍按仓库既有「三半」验收：mock 四道门禁（`pytest` / 覆盖率地板 / `mypy --strict` / `ruff`）＋ 真实端点一次 ＋ 独立 UAT；并附加以下**跨阶段不变量判据**（写进每个 change 的验收表）：

@@ -117,7 +117,7 @@ def _member(
     lead: HostSession,
     *,
     session_id: str = "s-builder",
-    name: str = "builder",
+    name: str | None = "builder",
     provider: Provider | None = None,
     entries: Sequence[dict[str, Any]] = (DONE, DONE, DONE),
     registry: ToolRegistry | None = None,
@@ -925,6 +925,19 @@ async def test_a_session_without_the_team_preset_has_no_team_tools(tmp_path: Pat
     # 普通会话仍然可以有自己的 roster（空的），但发不出消息。
     assert plain_state.team.roster(plain.env) == []
     assert preset_state.team.roster(preset.env) == []
+
+
+def test_a_lead_session_start_records_the_wired_tool_face(tmp_path: Path) -> None:
+    """ISSUE-1：`session/start.tools` 与 Lead 实际可调用的工具面逐项相同（不是数量相同）。"""
+    _, lead = _lead(tmp_path, [DONE])
+
+    start = next(record for record in _records(lead.log) if record.type == "session/start")
+    recorded = start.payload["tools"]
+    actual = {spec.name for spec in lead.env.components.tool.specs()}
+
+    assert isinstance(recorded, list)
+    assert actual >= TEAM_NAMES
+    assert set(recorded) == actual
 
 
 @pytest.mark.asyncio

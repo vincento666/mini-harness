@@ -177,8 +177,13 @@ async def test_the_idle_timeout_reclaims_the_member_and_returns_the_quota(
         assert [
             entry for entry in state.children.values() if entry.roster_root == lead.log.session_id
         ] == []
-        # 通知仍是一条（C-07 的完成通知），不多不少。
-        assert len(_agent_notices(lead)) == 1
+        # 通知仍是一条（C-07 的完成通知），不多不少；轮末回执是另一条，按前缀分开数
+        # （回执由 `change/member-session-inbox` 引入，收尾通知的条数口径不变）。
+        notices = _agent_notices(lead)
+        receipts = [item for item in notices if " 第 1 轮收尾：" in str(item["content"])]
+        finish = [item for item in notices if " 第 1 轮收尾：" not in str(item["content"])]
+        assert len(finish) == 1
+        assert len(receipts) == 1
     finally:
         await client.close()
         await _cleanup(state, lead)
@@ -340,8 +345,9 @@ def test_the_team_key_gate_admits_only_the_named_keys() -> None:
     # 新键被 `[team]` 的闸门接受（否则功能在真实配置下不可用）。
     budget = build_team_budget({"idle_timeout_seconds": 0.3})
     assert isinstance(budget, object) and budget.enabled is False  # type: ignore[union-attr]
-    # 闸门没有被放宽成「什么都收」：既有口径逐条不变。
-    for stray in ({"max_members": 2}, {"maxTokens": 1}, {"presets": {}}):
+    # 闸门没有被放宽成「什么都收」：既有口径逐条不变。`presets` 已登记（O1 的成员表），
+    # 近形错拼用它单数形式来钉。
+    for stray in ({"max_members": 2}, {"maxTokens": 1}, {"preset": {}}):
         failure = build_team_budget(stray)
         assert isinstance(failure, ConfigFailure), (stray, failure)
         assert failure.code == "CONFIG_UNKNOWN_KEY"

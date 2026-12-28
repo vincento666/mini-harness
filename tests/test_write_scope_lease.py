@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -30,6 +31,7 @@ from mini_harness.tools.fences import (
 )
 from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.registry import ToolDefinition, ToolResult
+from paths import case_sensitive
 from tool_harness import (
     DONE,
     build_session_env,
@@ -208,6 +210,59 @@ async def test_different_files_do_not_block_each_other(tmp_path: Path) -> None:
     assert max(intervals["a.md"][0], intervals["b.md"][0]) < min(
         intervals["a.md"][1], intervals["b.md"][1]
     )
+
+
+async def test_two_real_case_variants_take_two_locks(tmp_path: Path) -> None:
+    """1.3（F-B）：`a.md` 与 `A.MD` 是两份真实文件，各一把锁——并发写都 `OK`、区间重叠。"""
+    if not case_sensitive(tmp_path):
+        pytest.skip("这份文件系统折叠大小写：两份仅大小写不同的文件无法共存")
+    (tmp_path / "a.md").write_text("甲\n", encoding="utf-8")
+    (tmp_path / "A.MD").write_text("乙\n", encoding="utf-8")
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-lower", table)
+    second = _env(tmp_path, "s-upper", table)
+    observed: list[tuple[str, float, float]] = []
+    registry = timed_registry(observed)
+
+    one, other = await asyncio.gather(
+        _write(first, "a.md", "甲改\n", registry=registry, reads=_prior_reads(tmp_path, "a.md")),
+        _write(
+            second,
+            "A.MD",
+            "乙改\n",
+            registry=registry,
+            reads=_prior_reads(tmp_path, "A.MD"),
+            call_id="c2",
+        ),
+    )
+
+    assert (one.result.outcome, other.result.outcome) == ("OK", "OK")
+    intervals = {key: (start, end) for key, start, end in observed}
+    assert max(intervals["a.md"][0], intervals["A.MD"][0]) < min(
+        intervals["a.md"][1], intervals["A.MD"][1]
+    )
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "甲改\n"
+    assert (tmp_path / "A.MD").read_text(encoding="utf-8") == "乙改\n"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="默认 NTFS 的折叠侧只在 Windows 上成立")
+async def test_two_members_creating_new_case_variants_still_share_one_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """1.3：不存在的尾部仍由 `normcase` 折叠——并发创建 `NewFile.txt`/`newfile.txt` 互斥。"""
+    monkeypatch.setattr(delegation_module, "LEASE_WAIT_SECONDS", 0.05)
+    table = WriteLeaseTable()
+    first = _env(tmp_path, "s-first", table)
+    second = _env(tmp_path, "s-second", table)
+    registry = timed_registry([], {"NewFile.txt": 0.2})
+
+    task = asyncio.create_task(_write(first, "NewFile.txt", "甲\n", registry=registry))
+    await asyncio.sleep(0.02)
+    other = await _write(second, "newfile.txt", "乙\n", registry=registry, call_id="c2")
+    one = await task
+
+    assert one.result.outcome == "OK"
+    assert other.result.outcome == "DENIED_BY_FENCE"
 
 
 async def test_a_read_does_not_wait_for_a_write(

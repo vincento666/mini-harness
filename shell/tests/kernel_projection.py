@@ -30,8 +30,11 @@ def main() -> int:
         for message in context.messages
         if message.role in {"user", "assistant"}
     ]
-    json.dump(messages, sys.stdout, ensure_ascii=False, indent=2)
-    sys.stdout.write("\n")
+    json_text = json.dumps(messages, ensure_ascii=False, indent=2)
+    # 直接写 utf-8 字节，不走 `sys.stdout` 的文本层：壳侧按 utf-8 解码（kernel-diff.test.ts 的
+    # encoding: "utf8"），而 Windows 的 stdout 默认是 cp1252，文本层写中文会 UnicodeEncodeError
+    # （PR #203 的 windows `壳 · vitest run` 就是这么红的）。字节层与 locale、`PYTHONIOENCODING` 无关。
+    sys.stdout.buffer.write(json_text.encode("utf-8") + b"\n")
     return 0
 
 

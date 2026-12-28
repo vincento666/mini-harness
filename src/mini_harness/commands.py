@@ -235,7 +235,9 @@ def execute_command(
             return CommandOutcome(True, "已退出计划模式", plan_active=False)
         if target:
             return CommandOutcome(False, "用法：/plan 或 /plan off")
-        return CommandOutcome(True, "已进入计划模式：批准计划前，写类工具不可用", plan_active=True)
+        return CommandOutcome(
+            True, "已进入计划模式：写类工具仍可用，受审批与档位约束", plan_active=True
+        )
     if name == "todo":
         if arguments.strip():
             return CommandOutcome(False, "用法：/todo")

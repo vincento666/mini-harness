@@ -33,7 +33,8 @@ export type IconName =
   | "clock"
   | "database"
   | "history"
-  | "code";
+  | "code"
+  | "cal";
 
 interface IconProps {
   name: IconName;
@@ -195,6 +196,7 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M8 5.2v3.2l2.1 1.3" />
     </>
   ),
+  cal: (<><rect x="2.5" y="3.5" width="11" height="9.5" rx="1.5" /><path d="M2.5 6.5h11M5.5 2.5v2M10.5 2.5v2" /></>),
 };
 
 export default function Icon({ name, size = 16, className }: IconProps) {
