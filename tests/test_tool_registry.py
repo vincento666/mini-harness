@@ -112,10 +112,10 @@ def test_the_parameter_schema_a_model_sees_comes_from_the_dispatch_side_model() 
         assert tool.name in {"read", "write", "edit", "glob", "grep"}
 
 
-def test_the_outcome_vocabulary_has_forty_one_values_and_no_not_implemented() -> None:
+def test_the_outcome_vocabulary_has_forty_three_values_and_no_not_implemented() -> None:
     outcomes = set(get_args(ToolOutcome))
 
-    assert len(outcomes) == 41
+    assert len(outcomes) == 43
     assert "NOT_IMPLEMENTED" not in outcomes
     required = {
         "DENIED_BY_FENCE",
@@ -138,6 +138,11 @@ def test_the_outcome_vocabulary_has_forty_one_values_and_no_not_implemented() ->
         "TEAM_QUEUE_FULL",
         # C-10 的成员重名词：登记返回假时由创建面产出，不是异常。
         "TEAM_NAME_TAKEN",
+        # S3-B 的提问结果词：拿到回答 / 问题不存在 / 等不到回答 / 被重派作废。
+        "ANSWERED",
+        "QUESTION_NOT_FOUND",
+        "TIMED_OUT",
+        "INVALIDATED",
     }
     assert required <= outcomes
 

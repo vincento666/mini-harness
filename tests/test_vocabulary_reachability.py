@@ -235,6 +235,29 @@ async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) 
         "answer_question", {"question_id": "nope", "answer": "x"}, registry=registry, session=sender
     )  # type: ignore[operator]
 
+    # seam ②：等不到回答（`TIMED_OUT`）与被重派作废（`INVALIDATED`）。
+    # Lead 标成 running：问题只入它的收件箱，这条判据不额外起一轮。
+    state.sessions["s-reach-team"].status = "running"
+    state.approval_timeout_seconds = 0.05
+    await run("ask_lead", {"question": "有人吗"}, registry=registry, session=asking_member)  # type: ignore[operator]
+    stale = asyncio.create_task(
+        run(
+            "ask_lead",
+            {"question": "先问", "task_id": "t-out"},
+            registry=registry,
+            session=asking_member,
+        )  # type: ignore[operator]
+    )
+    while not any(entry.task_id == "t-out" for entry in state.member_questions.values()):
+        await asyncio.sleep(0.01)
+    await run(
+        "ask_lead",
+        {"question": "重派后再问", "task_id": "t-out"},
+        registry=registry,
+        session=asking_member,
+    )  # type: ignore[operator]
+    await stale
+
 
 async def _raise_timeout(args: ToolArgs, context: DispatchContext) -> ToolResult:
     raise TimeoutError("执行段超时")

@@ -157,6 +157,9 @@ class SessionSettings:
     # Team 面（C-07 / D2）：`[team] enabled` 或显式请求才把通道与四件套挂到会话上。
     # 缺省关——Team 是 opt-in 的 preset，不是所有宿主会话的默认能力。
     team_enabled: bool = False
+    # 成员问题的分流档（S3-B）：`lead` 由 Lead 自决 / `human` 一律上人 / `off` 关闭。
+    # 只由 Lead 的 `[team] question_routing` 决定：成员提问时读的是它所属根会话的这份值。
+    team_question_routing: str = "lead"
     # 成员名字（C-10）：只由 `team_spawn` 填，进程内、不进 `session/start`。
     # 非空表示这条子会话是成员：轮收尾后停在 idle 等消息，而不是直接收会话。
     team_member_name: str | None = None

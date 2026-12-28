@@ -51,6 +51,7 @@ from mini_harness.session.host import (
     child_finished,
     create_session,
     register_child_started,
+    resolve_question,
     submit_message,
 )
 from mini_harness.tools import ToolRegistry
@@ -60,9 +61,12 @@ from mini_harness.tools.registry import CAPABILITY_TEAM
 from mini_harness.tools.subagent import subagent_tool_definitions
 from mini_harness.tools.team_messaging import (
     AGENT_INBOX_DEPTH,
+    ANSWERED,
+    INVALIDATED,
     QUESTION_NOT_FOUND,
     TEAM_QUEUE_FULL,
     TEAM_TARGET_UNKNOWN,
+    TIMED_OUT,
     AgentMember,
     AgentMessage,
     TeamDelivery,
@@ -94,11 +98,18 @@ def _fixture(tmp_path: Path, entries: Sequence[dict[str, Any]]) -> Path:
 
 
 def _lead(
-    tmp_path: Path, entries: Sequence[dict[str, Any]], *, team: bool = True
+    tmp_path: Path,
+    entries: Sequence[dict[str, Any]],
+    *,
+    team: bool = True,
+    routing: str = "lead",
+    approval_timeout: float = 300.0,
 ) -> tuple[HostState, HostSession]:
     """一个已接线的宿主会话（Lead）：`team=True` 时挂上 Team 通道与四个工具。
 
     `team=False` 是「没选 Team preset 的普通宿主会话」——D2 要求它拿不到那四个工具。
+    `routing` / `approval_timeout` 是 S3-B 的分流档与提问等待上限（`[team] question_routing`
+    与 `--approval-timeout` 的同一份值）；判据要按档位跑，所以在句柄上直接换。
     """
     state = HostState(
         defaults=AssemblyRequest(
@@ -110,9 +121,11 @@ def _lead(
             team_enabled=team,
         ),
         allow_auto_approval=True,
+        approval_timeout_seconds=approval_timeout,
     )
     handle = create_session(state, state.defaults, {})
     assert isinstance(handle, HostSession)
+    handle.settings = replace(handle.settings, team_question_routing=routing)
     return state, handle
 
 
@@ -1030,9 +1043,18 @@ def _types(path: Path) -> list[str]:
     return [record.type for record in _records_at(path)]
 
 
-async def _suspended_member(tmp_path: Path) -> tuple[HostState, HostSession, Path]:
-    """一个**经生产路径**建出、卡在 `ask_lead` 里的成员：等 `tool/call` 落盘后返回。"""
-    state, lead = _lead(tmp_path, [ASK_CALL, DONE])
+async def _suspended_member(
+    tmp_path: Path, *, routing: str = "lead", approval_timeout: float = 300.0
+) -> tuple[HostState, HostSession, Path]:
+    """一个**经生产路径**建出、卡在 `ask_lead` 里的成员：等 `tool/call` 落盘后返回。
+
+    Lead 在这里被标成 `running`：问题只进它的收件箱、不额外起一轮（那一轮会抢消费
+    fixture，判据钉的是成员侧）。Lead 收件箱的内容由 B8 单独钉。
+    """
+    state, lead = _lead(
+        tmp_path, [ASK_CALL, DONE], routing=routing, approval_timeout=approval_timeout
+    )
+    lead.status = "running"
     outcome = lead.env.components.subagent.spawn_member(
         SubagentRequest(task="问 Lead 一个问题", name="scout"),
         lead.env,
@@ -1040,13 +1062,19 @@ async def _suspended_member(tmp_path: Path) -> tuple[HostState, HostSession, Pat
     )
     assert outcome.status == "ok", outcome
     path = lead.log.path.with_name(f"{outcome.session_id}.jsonl")
+    await _until(lambda: path.exists() and "tool/call" in _types(path), "成员没有走到 ask_lead")
+    return state, lead, path
+
+
+async def _until(predicate: Any, message: str, timeout: float = 5.0) -> None:
+    """等到谓词为真；超时就按给定的失败文案判定（不静默放过）。"""
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + 5.0
+    deadline = loop.time() + timeout
     while loop.time() < deadline:
-        if path.exists() and "tool/call" in _types(path):
-            return state, lead, path
+        if predicate():
+            return
         await asyncio.sleep(0.01)
-    raise AssertionError("成员没有走到 ask_lead")
+    raise AssertionError(message)
 
 
 @pytest.mark.asyncio
@@ -1127,3 +1155,136 @@ async def test_ask_lead_without_a_living_lead_keeps_the_question_unresolved(
     delivery = await state.team.ask(sender=member, question=QUESTION, options=(), task_id=None)
 
     assert (delivery.outcome, state.member_questions) == ("QUESTION_UNAVAILABLE", {})
+
+
+def _tool_results(path: Path) -> list[dict[str, Any]]:
+    return [record.payload for record in _records_at(path) if record.type == "tool/result"]
+
+
+@pytest.mark.asyncio
+async def test_an_unanswered_question_times_out_and_the_member_keeps_going(tmp_path: Path) -> None:
+    """B6：等不到回答时以 `TIMED_OUT` 收尾，四个账本字段保持空，成员轮继续走完。
+
+    超时之后同一个 `question_id` 再答一次必须是 `QUESTION_NOT_FOUND`：超时不写答案。
+    """
+    state, lead, path = await _suspended_member(tmp_path, approval_timeout=0.05)
+    await _until(lambda: "tool/result" in _types(path), "提问没有在超时后落结果")
+    question_id = next(iter(state.member_questions))
+
+    assert [(item["tool_call_id"], item["outcome"]) for item in _tool_results(path)] == [
+        ("q1", TIMED_OUT)
+    ]
+    entry = state.member_questions[question_id]
+    assert (entry.status, entry.answer, entry.answered_by, entry.answered_at) == (
+        "timed_out",
+        None,
+        None,
+        None,
+    )
+    late = await _call(lead.env, "answer_question", {"question_id": question_id, "answer": "迟到"})
+    assert late.result.outcome == QUESTION_NOT_FOUND
+    await _until(lambda: "turn/end" in _types(path), "成员没有在超时后继续收轮")
+
+    await state.team.stop(sender=lead.env, target="scout")
+
+
+@pytest.mark.asyncio
+async def test_a_new_attempt_of_the_same_task_invalidates_the_old_question(tmp_path: Path) -> None:
+    """B7：同一个 `task_id` 的新提问把旧问题作废成 `INVALIDATED`，旧 id 不再可答。"""
+    state, lead, path = await _suspended_member(tmp_path)
+    old_id = next(iter(state.member_questions))
+    _, other, _ = _member(tmp_path, state, lead, session_id="s-other", name="other")
+
+    attempt = asyncio.create_task(
+        state.team.ask(sender=other, question="改用方案 B 吗", options=(), task_id="t1")
+    )
+    await _until(lambda: len(state.member_questions) == 2, "新 attempt 没有登记自己的问题")
+    await _until(lambda: "tool/result" in _types(path), "旧提问没有作废落结果")
+
+    new_id = next(key for key in state.member_questions if key != old_id)
+    assert new_id != old_id
+    assert state.member_questions[old_id].status == "invalidated"
+    assert [(item["tool_call_id"], item["outcome"]) for item in _tool_results(path)] == [
+        ("q1", INVALIDATED)
+    ]
+    stale = await _call(lead.env, "answer_question", {"question_id": old_id, "answer": "旧的"})
+    assert stale.result.outcome == QUESTION_NOT_FOUND
+
+    answered = await _call(
+        lead.env, "answer_question", {"question_id": new_id, "answer": "用方案 B"}
+    )
+    assert (answered.result.outcome, (await attempt).outcome) == ("OK", ANSWERED)
+
+    await state.team.stop(sender=lead.env, target="scout")
+    await state.team.stop(sender=lead.env, target="other")
+
+
+@pytest.mark.asyncio
+async def test_the_lead_routing_hands_the_question_to_the_lead_not_to_a_human(
+    tmp_path: Path,
+) -> None:
+    """B8 默认档：问题进 Lead 的收件箱（带 `question_id`），人的问答门一次都没被问。"""
+    state, lead, _path = await _suspended_member(tmp_path)
+    question_id = next(iter(state.member_questions))
+
+    inbox = [message.content for message in state.inbox(lead.log.session_id)]
+    assert len(inbox) == 1
+    assert question_id in inbox[0] and "answer_question" in inbox[0] and "提问" in inbox[0]
+    assert lead.questions == {}
+
+    await state.team.stop(sender=lead.env, target="scout")
+
+
+@pytest.mark.asyncio
+async def test_the_human_routing_asks_the_human_once_per_question(tmp_path: Path) -> None:
+    """B8「一律上人」档：问题直接投给根会话的问答门，Lead 收不到这条问题。"""
+    state, lead, path = await _suspended_member(tmp_path, routing="human")
+    question_id = next(iter(state.member_questions))
+    await _until(lambda: question_id in lead.questions, "问题没有投给人的问答门")
+
+    assert list(lead.questions) == [question_id]
+    assert [message for message in state.inbox(lead.log.session_id) if "提问" in message.content] == []
+
+    assert resolve_question(lead, question_id, answer="用方案 B") is True
+    await _until(lambda: "tool/result" in _types(path), "人的回答没有回到成员那次调用")
+    assert [
+        (item["tool_call_id"], item["outcome"], item["content"]) for item in _tool_results(path)
+    ] == [("q1", ANSWERED, "用方案 B")]
+
+    await state.team.stop(sender=lead.env, target="scout")
+
+
+@pytest.mark.asyncio
+async def test_the_off_routing_turns_the_question_away_without_suspending(tmp_path: Path) -> None:
+    """B8「关闭」档：`ask_lead` 不挂起，立刻 `QUESTION_UNAVAILABLE`，账本一条不建。"""
+    state, lead, path = await _suspended_member(tmp_path, routing="off")
+    await _until(lambda: "tool/result" in _types(path), "关闭档没有立刻落结果")
+
+    assert [(item["tool_call_id"], item["outcome"]) for item in _tool_results(path)] == [
+        ("q1", "QUESTION_UNAVAILABLE")
+    ]
+    assert state.member_questions == {}
+    assert [message for message in state.inbox(lead.log.session_id) if "提问" in message.content] == []
+
+    await state.team.stop(sender=lead.env, target="scout")
+
+
+@pytest.mark.asyncio
+async def test_answering_a_question_does_not_settle_a_member_approval(tmp_path: Path) -> None:
+    """B5：`answer_question` 只回问题；成员的未决审批仍只有 HTTP 审批端点能了结。
+
+    成员的审批面由 S3-A 提供（`ChildEntry.approvals`）：S3-A 未合入时条目上没有这张表，
+    这条判据是惰性的，契约卡 2 记为「待确认」；合入后它才真正杀死「Lead 代批」的变异。
+    """
+    state, lead, path = await _suspended_member(tmp_path)
+    child = state.children[path.stem]
+    pending: asyncio.Future[bool | None] = asyncio.get_running_loop().create_future()
+    setattr(child, "approvals", {"call-x": pending})  # noqa: B010 - S3-A 之前条目上没有这张表
+
+    question_id = next(iter(state.member_questions))
+    await _call(lead.env, "answer_question", {"question_id": question_id, "answer": "用 A"})
+
+    assert child.approvals == {"call-x": pending}
+    assert pending.done() is False
+
+    await state.team.stop(sender=lead.env, target="scout")
