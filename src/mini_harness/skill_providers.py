@@ -6,7 +6,7 @@ mini 只做窄接口（list/get），唯一实现是 filesystem；没有生命�
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -95,10 +95,15 @@ class SkillRegistry:
 
 
 class FilesystemSkillCatalog:
-    """`SkillCatalog` 的文件系统实现：逐点委托 `SkillRegistry`，不改变发现语义。"""
+    """`SkillCatalog` 的文件系统实现：逐点委托 `SkillRegistry`，不改变发现语义。
 
-    def __init__(self, registry: SkillRegistry) -> None:
+    `disabled` 是启用开关的禁用名单：过滤发生在同名裁决之后（快照已合并），
+    所以禁用一个名字不会让被它遮蔽的其它层同名技能顶上来。
+    """
+
+    def __init__(self, registry: SkillRegistry, disabled: Collection[str] = ()) -> None:
         self._registry = registry
+        self._disabled = frozenset(disabled)
 
     @property
     def info(self) -> ComponentInfo:
@@ -115,14 +120,23 @@ class FilesystemSkillCatalog:
         )
 
     def snapshot(self) -> SkillDiscovery:
-        return self._registry.snapshot()
+        view = self._registry.snapshot()
+        if not self._disabled:
+            return view
+        return SkillDiscovery(
+            tuple(skill for skill in view.skills if skill.name not in self._disabled),
+            view.complete,
+        )
 
     def get(self, name: str) -> str | None:
+        if name in self._disabled:
+            return None
         return self._registry.get(name)
 
     def scoped(self, directories: Sequence[Path], source: str) -> FilesystemSkillCatalog:
         return FilesystemSkillCatalog(
-            self._registry.scoped(FilesystemProvider.from_dirs(source, directories))
+            self._registry.scoped(FilesystemProvider.from_dirs(source, directories)),
+            self._disabled,
         )
 
 

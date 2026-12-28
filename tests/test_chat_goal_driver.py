@@ -46,7 +46,10 @@ def _goal_messages(records: list[EventRecord]) -> list[dict[str, Any]]:
     return [
         record.payload
         for record in records
-        if record.type == "user/message" and record.payload.get("source", {}).get("kind") == "goal"
+        if record.type == "user/message"
+        # `source` 有两种形状：目标消息是对象，技能目录消息是字符串（内置技能一直有）。
+        and isinstance(record.payload.get("source"), dict)
+        and record.payload["source"].get("kind") == "goal"
     ]
 
 
@@ -209,7 +212,11 @@ def test_an_answer_is_a_human_turn_and_the_goal_resumes_after_it(
     assert result.returncode == 0
     records = _records(tmp_path)
     assert [record.type for record in records].count("turn/start") == 4
-    messages = [record.payload for record in records if record.type == "user/message"]
+    messages = [
+        record.payload
+        for record in records
+        if record.type == "user/message" and record.payload.get("source") != "skill-catalog"
+    ]
     assert [message["source"]["kind"] for message in messages] == [
         "user",
         "goal",

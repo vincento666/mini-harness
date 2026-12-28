@@ -179,7 +179,7 @@ async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) 
     _, sender = build_session_env(tmp_path, "s-reach-team", FixtureProvider(entries=[]))
     sender = replace(sender, components=with_team(sender.components, state.team))
     state.sessions["s-reach-team"] = HostSession(
-        settings=sender.settings, log=sender.log, env=sender
+        settings=sender.settings, log=sender.log, env=sender, provider_env={}
     )
     registry = ToolRegistry(team_tool_definitions())
     await run(
