@@ -26,6 +26,7 @@ from mini_harness.config import (
     build_team_budget,
     build_team_enabled,
     build_team_idle_timeout,
+    build_team_max_members,
     build_team_presets,
     discover_config,
     layer_settings,
@@ -371,6 +372,9 @@ def assemble(
     team_idle = build_team_idle_timeout(layered.team)
     if isinstance(team_idle, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_idle.detail, EXIT_INVALID_ARGUMENT)
+    team_max_members = build_team_max_members(layered.team)
+    if isinstance(team_max_members, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_max_members.detail, EXIT_INVALID_ARGUMENT)
     team_enabled = build_team_enabled(layered.team)
     if isinstance(team_enabled, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_enabled.detail, EXIT_INVALID_ARGUMENT)
@@ -557,6 +561,7 @@ def assemble(
         team_budget=team_budget,
         team_idle_seconds=team_idle,
         team_enabled=team_enabled,
+        team_max_members=team_max_members,
     )
     return Prepared(
         provider=provider,

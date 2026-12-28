@@ -24,7 +24,7 @@ from mini_harness.goals import (
     DEFAULT_STALL_ROUNDS,
     GoalPolicy,
 )
-from mini_harness.loop.settings import TeamBudget
+from mini_harness.loop.settings import DEFAULT_TEAM_MAX_MEMBERS, TeamBudget
 from mini_harness.skills import Skill
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.assistant import assistant_tool_definitions
@@ -53,7 +53,7 @@ _MEMORY_KEYS = frozenset({"recall"})
 # `[team.budget]` 的三个上限：0 一律表示该维度关闭（C-08）。
 _TEAM_BUDGET_KEYS: tuple[str, ...] = ("max_tokens", "max_wall_seconds", "max_steps")
 # `[team]` 允许的键：未知键闸门在 `build_team_budget` 里（历史位置，C-08），新键必须登记。
-_TEAM_KEYS = frozenset({"enabled", "budget", "idle_timeout_seconds", "presets"})
+_TEAM_KEYS = frozenset({"enabled", "budget", "idle_timeout_seconds", "presets", "max_members"})
 # D1 的迁移窗口：v1 旧表与 v2 规范表的键路径，写进告警行，别只活在文档里。
 _LEGACY_PRESET_SECTION = "[subagent.presets]"
 _TEAM_PRESET_SECTION = "[team.presets]"
@@ -637,6 +637,20 @@ def build_team_idle_timeout(raw: Mapping[str, Any] | None) -> float | ConfigFail
     if not numeric or not math.isfinite(value) or value < 0:
         return _invalid("[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）")
     return float(value)
+
+
+def build_team_max_members(raw: Mapping[str, Any] | None) -> int | ConfigFailure:
+    """`[team] max_members` → 同时在世的成员数上限（S3-C1）。
+
+    缺省取 `DEFAULT_TEAM_MAX_MEMBERS`（与委派额度 `MAX_MEMBERS` 同值）；必须是正整数——
+    `0` 不是「关闭」，而是让任何成员都续不上，`bool` 是类型不对而不是 1。
+    """
+    if raw is None:
+        return DEFAULT_TEAM_MAX_MEMBERS
+    value = raw.get("max_members", DEFAULT_TEAM_MAX_MEMBERS)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return _invalid("[team] max_members 必须是正整数")
+    return value
 
 
 def build_goal_policy(raw: Mapping[str, Any] | None) -> GoalPolicy | ConfigFailure:

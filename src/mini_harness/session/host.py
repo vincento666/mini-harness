@@ -46,6 +46,7 @@ from mini_harness.loop import (
     take_team_message,
 )
 from mini_harness.loop.settings import ApprovalMode, SandboxLevel
+from mini_harness.loop.turn_loop import emit_member_turn_receipt, wait_team_message
 from mini_harness.provider.contract import Provider, ProviderFailure
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
@@ -61,7 +62,11 @@ from mini_harness.session.delegation import DelegationState, WriteLeaseTable
 from mini_harness.session.stream import SessionStream
 from mini_harness.skill_providers import skills_view
 from mini_harness.skills import Skill, skill_content_body
-from mini_harness.tools.fences import ApprovalDecision
+from mini_harness.tools.fences import (
+    UNAVAILABLE_APPROVAL_GATE,
+    UNAVAILABLE_QUESTION_GATE,
+    ApprovalDecision,
+)
 from mini_harness.tools.team_messaging import (
     AGENT_INBOX_DEPTH,
     TEAM_QUEUE_FULL,
@@ -307,7 +312,10 @@ class ChildEntry:
     status_seq: int = -1
     status_cache: SessionStatus = SESSION_RUNNING
     # 续聊成员（S3-C1）：`resumed` 让旧的 `session/end` 末条读成 `idle`（resume 本身
-    # 零写盘），也让取消面知道这条没有轮到取消。
+    # 零写盘），也让取消面知道这条没有轮到取消。`env` / `task` 只在续聊成员上有值：
+    # 派发出来的成员由 `run_session_env` 与 `member_tasks` 持有，宿主这里两个都是 `None`。
+    env: SessionEnv | None = None
+    task: asyncio.Task[None] | None = None
     resumed: bool = False
 
     def live_turns(self) -> int:
@@ -572,8 +580,8 @@ def register_child_started(
     内重名不登记、返回 `False`（查重与写入在同一次同步调用里，没有两个同名都成功的
     窗口）；结果词由调用方给，宿主不持词表（C-06 design F3）。
 
-    `resumed`（S3-C1）标记「这是已结束成员的续聊」：resume 本身零写盘、零起轮，只让派生
-    状态把旧的 `session/end` 读成 `idle`。
+    `resumed`（S3-C1）标记「这是已结束成员的续聊」：resume 本身零写盘、零起轮，只登记
+    条目并让它持有自己的运行环境（驱动任务由 `start_member_drive` 随后挂上）。
     """
     session_id = env.log.session_id
     roster_root = env.settings.parent_session_id if name is not None else None
@@ -593,6 +601,7 @@ def register_child_started(
         name=name,
         preset=preset,
         roster_root=roster_root,
+        env=env if resumed else None,
         resumed=resumed,
     )
     return True
@@ -604,13 +613,14 @@ def cancel_child(state: HostState, session_id: str) -> bool:
     只发信号：不等收尾、不摘条目、不碰父会话。收尾仍走子会话自己的取消路径
     （`error/abort` → `step/end` → `turn/end` → `session/end`）。
 
-    续聊成员（S3-C1）停在 idle 时没有轮到取消：置位也没人看，直接摘条目并回 `False`
-    ——与取消面对同一条已收尾索引条目回 `{"cancelled": false}` 同口径。
+    续聊成员（S3-C1）停在轮边界时由它自己的驱动收取消：有驱动就置位；驱动不在（还没被
+    消息唤醒）时置位也没人看，直接摘条目并回 `False`——与取消面对同一条已收尾索引条目回
+    `{"cancelled": false}` 同口径。
     """
     entry = state.children.get(session_id)
     if entry is None:
         return False
-    if entry.resumed:
+    if entry.resumed and (entry.task is None or entry.task.done()):
         drop_child(state, session_id)
         return False
     entry.cancel.set()
@@ -774,10 +784,18 @@ async def stop_members(state: HostState, *, root_session_id: str) -> None:
 
     根句柄缺失时（HTTP 的 `DELETE` 走不到这里，判据走单元级）没有任务可等：置位之后
     立即返回，**不进等待**——等一份不存在的账本只会白等到超时。
+
+    续聊成员（S3-C1）不占 Lead 的 `member_tasks`：驱动任务挂在各自的 `ChildEntry` 上，这里
+    按 roster 一并等，否则根收尾会先于成员的 `session/end` 返回。
     """
     cancel_members(state, root_session_id=root_session_id)
     handle = state.sessions.get(root_session_id)
     tasks = [] if handle is None else list(handle.env.delegation.member_tasks.values())
+    tasks.extend(
+        entry.task
+        for entry in list(state.children.values())
+        if entry.roster_root == root_session_id and entry.task is not None
+    )
     if not tasks:
         return
     _, pending = await asyncio.wait(tasks, timeout=MEMBER_STOP_TIMEOUT_SECONDS)
@@ -1372,27 +1390,37 @@ class HostTeamChannel:
 
 
 def _session_env(
-    prepared: Prepared, *, leases: WriteLeaseTable, team: HostTeamChannel
+    prepared: Prepared, *, leases: WriteLeaseTable, team: HostTeamChannel, member: bool = False
 ) -> SessionEnv:
     """装配结果 + host 的 approval 组件 → 一次会话的运行时环境。
 
     租约表由宿主注入：同一宿主的所有根会话共用一张（BL-01），子会话再继承父的那张。
     Team 面（C-07）也在这里挂好：`session/start.tools` 由环境派生，必须先于任何写日志
     的动作完成接线，否则日志记的是「挂 team 之前」的工具集（ISSUE-1）。
+
+    `member`（S3-C1）是续聊成员：两道门与派发出来的成员同口径（`UNAVAILABLE`），MUST NOT
+    落到 `STDIN_APPROVAL_GATE`——宿主进程没有 tty 可问。
     """
-    components = with_approval(prepared.components, "host")
+    components = with_approval(prepared.components, "unavailable" if member else "host")
     if prepared.settings.team_enabled:
         # 只有 Team preset 的会话才接通道、把六个工具并进工具面（D2 —— 不是所有宿主
         # 会话的默认能力）。子会话从 `parent.components` 继承通道，因此成员也能向 Lead
         # 与队友说话；普通会话的子代理工具表一行不变。
         components = with_team(components, team)
-    return SessionEnv(
+    env = SessionEnv(
         provider=prepared.provider,
         log=prepared.log,
         settings=prepared.settings,
         components=components,
         delegation=DelegationState(leases=leases),
     )
+    if member:
+        return replace(
+            env,
+            approval_gate=UNAVAILABLE_APPROVAL_GATE,
+            question_gate=UNAVAILABLE_QUESTION_GATE,
+        )
+    return env
 
 
 def _wire_handle(
@@ -2120,6 +2148,13 @@ def _resume_member(
     if lead is None or lead.status == SESSION_ENDED:
         # 只读：可看历史（`/history/events` 走索引，不经这里），不能续聊、不能改归属。
         return Failure("SESSION_READ_ONLY", LEAD_UNAVAILABLE, EXIT_INVALID_ARGUMENT)
+    limit = lead.settings.team_max_members
+    if len(roster_of(state, lead_id)) >= limit:
+        return Failure(
+            "TOO_MANY_MEMBERS",
+            f"同时在世的成员上限是 {limit}，{session_id} 没能续上",
+            EXIT_INVALID_ARGUMENT,
+        )
     identity = _member_identity(lead.log.path, tool_call_id)
     if isinstance(identity, Failure):
         return identity
@@ -2149,7 +2184,7 @@ def _resume_member(
             subagent_preset=preset,
         ),
     )
-    env = _session_env(prepared, leases=state.leases, team=state.team)
+    env = _session_env(prepared, leases=state.leases, team=state.team, member=True)
     title = task or str(indexed.get("title") or "")
     if not register_child_started(
         state,
@@ -2167,6 +2202,66 @@ def _resume_member(
             EXIT_INVALID_ARGUMENT,
         )
     return state.children[session_id]
+
+
+def start_member_drive(state: HostState, session_id: str) -> asyncio.Task[None] | None:
+    """给停在 idle 的续聊成员起后台驱动：已有驱动在跑就复用，非续聊成员返回 `None`。
+
+    与 `team_spawn` 的成员任务同一个用处——让成员活过这次 HTTP 请求（`stop_members` 等它）。
+    """
+    entry = state.children.get(session_id)
+    if entry is None or not entry.resumed or entry.env is None:
+        return None
+    if entry.task is not None and not entry.task.done():
+        return entry.task
+    entry.task = asyncio.create_task(_drive_resumed_member(state, entry, entry.env))
+    return entry.task
+
+
+async def _drive_resumed_member(state: HostState, entry: ChildEntry, env: SessionEnv) -> None:
+    """续聊成员的轮驱动（S3-C1）：不写 `session/start`，只补「若干轮 → 收尾」这一段。
+
+    卡 4 的白名单不含 `loop/turn_loop.py`，所以不复用 `run_session_env`（它第一步固定写
+    `session/start`）。逐点照它的口径：轮边界取件、每轮恰一次 `run_turn` + `settle_turn` +
+    `member_turn_receipt`，取消置位或预算熔断时收尾；轮 / 步编号从日志事实接着数（`s{轮次}`）。
+    """
+    records = read_events(entry.log.path)
+    if isinstance(records, LogReadFailure):
+        return
+    turns = sum(1 for record in records if record.type == "turn/start")
+    steps = sum(1 for record in records if record.type == "step/start")
+    cancel = entry.cancel
+    turn = None
+    while True:
+        message = None if cancel.is_set() else take_team_message(env)
+        if message is None:
+            # 已有消息先取（取件先于等待）；停在轮边界就是可观察的 `idle`。
+            message = await wait_team_message(env, cancel, env.settings.team_idle_seconds)
+        if message is None:
+            break
+        turn = await run_turn(
+            env=env,
+            turn_id=f"s{turns + 1}",
+            first_step_index=steps + 1,
+            cancel=cancel,
+            user_message=message.content,
+            message_source=message.source(),
+        )
+        if turn.stop_reason not in STOP_REASONS:
+            # 内核坏了：不再开轮，也不写 `session/end`（与 `run_session_env` 同一条口径）。
+            return
+        turns += 1
+        steps += turn.steps
+        settlement = settle_turn(env=env, turn=turn, steps=steps, goal_round=False)
+        if settlement.failure is not None:
+            return
+        emit_member_turn_receipt(env, turn=turns, stop_reason=turn.stop_reason, steps=steps)
+        if turn.stop_reason == STOP_TEAM_BUDGET_EXCEEDED:
+            break
+    if turn is not None:
+        end_session(env=env, stop_reason=turn.stop_reason, steps=steps)
+    # 收尾登记与派发路径同一个回调：摘活条目、写索引（父链仍取 settings）、通知 Lead。
+    child_finished(state, env)
 
 
 async def shutdown(state: HostState) -> None:
