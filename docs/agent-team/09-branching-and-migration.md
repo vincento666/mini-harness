@@ -146,7 +146,7 @@ git push origin v2.0.0
 
 **用户裁决（2026-12-28）**
 
-- **关闭 `#6` 与 `#7`，不合入**：`schedule-workbench` PR #6（`feat(core): B1a refTaskId, proposal reject, schedule event bus`，base `trial/agent-rd`，head `feat/schedule-api-sse-core@c4dcd62`，8 文件 / +372−27）与 PR #7（`feat(web): schedule API actor, CAS, proposals and SSE (B1b)`，base `feat/schedule-api-sse-core`，head `feat/schedule-api-sse-web@89caed3`，20 文件 / +366−31）不合入（实测：2026-12-28 查询时两者 `state=OPEN`、`mergeCommit=null`；关闭动作按本裁决执行）。
+- **关闭 `#6` 与 `#7`，不合入**：`schedule-workbench` PR #6（`feat(core): B1a refTaskId, proposal reject, schedule event bus`，base `trial/agent-rd`，head `feat/schedule-api-sse-core@c4dcd62`，8 文件 / +372−27）与 PR #7（`feat(web): schedule API actor, CAS, proposals and SSE (B1b)`，base `feat/schedule-api-sse-core`，head `feat/schedule-api-sse-web@89caed3`，20 文件 / +366−31）已关闭、不合入（实测：`state=CLOSED`、`mergedAt=null`，分支保留；#6 `closedAt=2026-12-28T03:16:52Z`，说明评论 https://github.com/vincento666/schedule-workbench/pull/6#issuecomment-8137691637；#7 `closedAt=2026-12-28T03:16:49Z`，说明评论 https://github.com/vincento666/schedule-workbench/pull/7#issuecomment-8137690343）。
 - **冻结在 `trial/agent-rd@690eed0`**：PR #8 合入后的 head（实测：`trial/agent-rd = 690eed0b4e1a2b3057721ea54ae663c3815ff590`，`main = 9d51e01`）；此后不再接受 workbench 侧任何 change；仓库仅作 core 库与排期服务的只读来源。
 - **能力改由 mini 承接**：`refTaskId` 与将来若需要的事件总线能力，列入 mini `exp/agent-team-0.1.5` 的 core 迁移清单，由 mini 侧承接，不回 workbench 改。
 
