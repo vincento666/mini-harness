@@ -170,7 +170,7 @@ class _NoArgs(ToolArgs):
 
 
 async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) -> None:
-    """Team 的三个结果词：目标不可达（C-07）、队列满（C-07）、成员重名（C-10）。"""
+    """Team 的五个结果词：目标不可达、队列满、成员重名、已回答、问题不存在。"""
     state = HostState(
         defaults=AssemblyRequest(
             workspace=str(workspace), session_dir=str(tmp_path / "s-reach-team-sessions")
@@ -214,6 +214,26 @@ async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) 
 
     sender.delegation.on_child_started = on_child_started  # type: ignore[assignment]
     await run("team_spawn", {"name": "builder", "task": "重名"}, registry=registry, session=sender)  # type: ignore[operator]
+
+    # seam ②：成员问 Lead（S3-B）——`ANSWERED` 与 `QUESTION_NOT_FOUND`。
+    asking_member = replace(
+        member, components=with_team(member.components, state.team, member=True)
+    )
+    asking = asyncio.create_task(
+        run("ask_lead", {"question": "用 A 吗"}, registry=registry, session=asking_member)  # type: ignore[operator]
+    )
+    while not state.member_questions:
+        await asyncio.sleep(0.01)
+    await run(
+        "answer_question",
+        {"question_id": next(iter(state.member_questions)), "answer": "用 A"},
+        registry=registry,
+        session=sender,
+    )  # type: ignore[operator]
+    await asking
+    await run(
+        "answer_question", {"question_id": "nope", "answer": "x"}, registry=registry, session=sender
+    )  # type: ignore[operator]
 
 
 async def _raise_timeout(args: ToolArgs, context: DispatchContext) -> ToolResult:
