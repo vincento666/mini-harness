@@ -115,7 +115,7 @@ describe("composer 权限控件", () => {
     ]);
 
     render(<Composer />);
-    expect(await screen.findByTestId("permission-label")).toHaveTextContent("只读");
+    expect(await screen.findByTestId("permission-label")).toHaveTextContent("read-only + ask");
 
     fireEvent.click(screen.getByTestId("permission-select"));
     const options = screen.getAllByTestId("permission-option");
@@ -145,7 +145,7 @@ describe("composer 权限控件", () => {
     expect(control).toBeDisabled();
     expect(control).toHaveAttribute(
       "title",
-      "会话已结束：无法切换权限（权限：工作区可写）",
+      "会话已结束：无法切换权限（权限：workspace-write + ask）",
     );
   });
 
@@ -161,7 +161,7 @@ describe("composer 权限控件", () => {
     fireEvent.click(screen.getAllByTestId("permission-option")[0]!);
 
     await waitFor(() => expect(screen.getByTestId("permission-pending")).toBeInTheDocument());
-    expect(screen.getByTestId("permission-label")).toHaveTextContent("只读");
+    expect(screen.getByTestId("permission-label")).toHaveTextContent("read-only + ask");
     const posted = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/permission"));
     expect(JSON.parse(String(posted?.[1] && (posted[1] as RequestInit).body))).toEqual({
       sandbox: "read-only",
@@ -207,7 +207,7 @@ describe("composer 权限控件", () => {
     expect(await screen.findByTestId("permission-error")).toHaveTextContent(
       "宿主拒绝了这次权限切换",
     );
-    expect(screen.getByTestId("permission-label")).toHaveTextContent("工作区可写");
+    expect(screen.getByTestId("permission-label")).toHaveTextContent("workspace-write + ask");
     expect(screen.queryByTestId("permission-pending")).not.toBeInTheDocument();
   });
 
@@ -265,10 +265,12 @@ describe("composer 权限控件", () => {
     render(<Composer />);
     const model = await screen.findByTestId("model-select");
     const permission = screen.getByTestId("permission-select");
-    expect(permission.className).toBe(model.className);
     expect(permission.className).toContain("chip");
+    expect(model.className).toContain("chip");
+    expect(model.className).toContain("model-chip");
     expect(permission.className).not.toContain("border-");
     const icon = permission.querySelector("svg");
     expect(icon).toHaveAttribute("width", "16");
+    expect(model.querySelectorAll("svg")).toHaveLength(1);
   });
 });
