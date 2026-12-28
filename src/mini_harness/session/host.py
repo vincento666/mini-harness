@@ -62,6 +62,7 @@ from mini_harness.session.stream import SessionStream
 from mini_harness.skill_providers import skills_view
 from mini_harness.skills import Skill, skill_content_body
 from mini_harness.tools.fences import ApprovalDecision
+from mini_harness.tools.subagent import MemberApprovalGate
 from mini_harness.tools.team_messaging import (
     AGENT_INBOX_DEPTH,
     TEAM_QUEUE_FULL,
@@ -292,6 +293,11 @@ class ChildEntry:
     # 只在进程内持有，不进 `view()`（读面仍是九键）；取消的唯一真相仍是子日志里的
     # `error/abort` 与 `session/end(ABORTED)`（C-02 design §2.1）。
     cancel: asyncio.Event
+    # 成员的审批登记面（S3-A）：`tool_call_id` → 等 HTTP 应答的 future，语义与根会话
+    # `HostSession.approvals` 相同；成员不在 `state.sessions` 里，所以应答端点查两处。
+    approvals: dict[str, asyncio.Future[bool | None]] = field(default_factory=dict)
+    # 取消已置位：门据此把等着的应答读成 `UNAVAILABLE`，不默认批准（与根会话同一条）。
+    stopping: bool = False
     # 成员身份（C-06）：只在进程内，不进 `view()`、不落盘。`name` 为空表示这不是成员
     # （普通 subagent）；`roster_root` 是所属根会话 id（深度上限是 1，父就是根）。
     name: str | None = None
@@ -581,6 +587,15 @@ def register_child_started(
         preset=preset,
         roster_root=roster_root,
     )
+    if name is not None:
+        # 成员的审批门在 `_prepare` 里就建好了（那时还没有条目），登记时补上登记面（S3-A）。
+        # 超时取宿主启动期那份快照，与根会话同一条映射：`0` 是无限等待，其余照原值。
+        gate = env.approval_gate
+        if isinstance(gate, MemberApprovalGate):
+            timeout = (
+                None if state.approval_timeout_seconds == 0 else state.approval_timeout_seconds
+            )
+            gate.bind(state.children[session_id], timeout=timeout)
     return True
 
 
@@ -589,11 +604,18 @@ def cancel_child(state: HostState, session_id: str) -> bool:
 
     只发信号：不等收尾、不摘条目、不碰父会话。收尾仍走子会话自己的取消路径
     （`error/abort` → `step/end` → `turn/end` → `session/end`）。
+
+    停在审批上的成员一并了结（S3-A）：未决 future 以 `None` 收尾，门读成 `UNAVAILABLE`
+    ——与根会话 `cancel_session` 同一条「取消不默认批准」。条目摘掉之后同一个 id 应答 404。
     """
     entry = state.children.get(session_id)
     if entry is None:
         return False
+    entry.stopping = True
     entry.cancel.set()
+    for answer in entry.approvals.values():
+        if not answer.done():
+            answer.set_result(None)
     return True
 
 
@@ -601,8 +623,11 @@ def drop_child(state: HostState, session_id: str) -> None:
     """从活登记表移除（幂等）：收尾后残留 `running` 比少一条更糟。
 
     它的 Inbox 一起丢掉（C-07）：目标已经不可寻址，留着只会在内存里堆孤儿消息。
+    未决审批同一次丢掉（S3-A）：条目没了，应答端点只能按「没有待决的审批」回 404。
     """
-    state.children.pop(session_id, None)
+    entry = state.children.pop(session_id, None)
+    if entry is not None:
+        entry.approvals.clear()
     state.inboxes.pop(session_id, None)
 
 
@@ -1603,6 +1628,24 @@ def resolve_question(handle: HostSession, question_id: str, *, answer: str) -> b
 def resolve_approval(handle: HostSession, tool_call_id: str, *, approve: bool) -> bool:
     """把一次 HTTP 应答交给正在等待的门；未知或已失效的 id 返回 False。"""
     answer = handle.approvals.get(tool_call_id)
+    if answer is None or answer.done():
+        return False
+    answer.set_result(approve)
+    return True
+
+
+def resolve_member_approval(
+    state: HostState, session_id: str, tool_call_id: str, *, approve: bool
+) -> bool:
+    """成员侧的应答入口（S3-A）：找到那条活登记项，把结论交给它的审批门。
+
+    查找范围是「运行中成员」这一处，不是全部 `children`：没有名字的是普通 subagent，
+    它的门恒为不可用，应答面不该存在（与 `/messages` 的成员判定同一条）。
+    """
+    entry = state.children.get(session_id)
+    if entry is None or entry.name is None:
+        return False
+    answer = entry.approvals.get(tool_call_id)
     if answer is None or answer.done():
         return False
     answer.set_result(approve)
