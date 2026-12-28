@@ -375,6 +375,11 @@ def _archive_files(data: bytes) -> tuple[str | None, dict[Path, bytes]]:
                     "顶层目录名必须是 kebab-case（小写字母、数字与连字符）；请改名后重新打包。"
                 )
             offset = 1
+        declared_total = 0
+        for _pure, info in paths:
+            declared_total += info.file_size
+            if declared_total > SKILL_IMPORT_MAX_UNCOMPRESSED:
+                raise _ImportRejected("解压后体积超过 4 MiB；请精简包里的文件后重试。")
         files: dict[Path, bytes] = {}
         total = 0
         for pure, info in paths:

@@ -20,8 +20,16 @@ from mini_harness.schedule.expressions import (
 )
 
 UTC = UTC
-NEW_YORK = ZoneInfo("America/New_York")
-SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+@pytest.fixture(scope="module")
+def new_york() -> ZoneInfo:
+    return ZoneInfo("America/New_York")
+
+
+@pytest.fixture(scope="module")
+def shanghai() -> ZoneInfo:
+    return ZoneInfo("Asia/Shanghai")
 
 
 def at(text: str) -> datetime:
@@ -107,32 +115,32 @@ class TestNextRun:
             "2026-12-19T09:00:00+00:00"
         )
 
-    def test_cron_uses_task_timezone(self) -> None:
+    def test_cron_uses_task_timezone(self, shanghai: ZoneInfo) -> None:
         spec = cron("0 9 * * *")
         # 上海 08:30 的下一次是 09:00（= 01:00Z），不是 UTC 的 09:00。
-        assert next_run(spec, at("2026-12-18T00:30:00+00:00"), SHANGHAI) == at(
+        assert next_run(spec, at("2026-12-18T00:30:00+00:00"), shanghai) == at(
             "2026-12-18T01:00:00+00:00"
         )
 
-    def test_interval_is_absolute_across_dst(self) -> None:
+    def test_interval_is_absolute_across_dst(self, new_york: ZoneInfo) -> None:
         spec = parse_schedule("interval", "1h")
         # 美东 11 月 1 日 00:30 EDT → 01:30 EDT（回拨之前），绝对一小时。
-        assert next_run(spec, at("2026-11-01T04:30:00+00:00"), NEW_YORK) == at(
+        assert next_run(spec, at("2026-11-01T04:30:00+00:00"), new_york) == at(
             "2026-11-01T05:30:00+00:00"
         )
 
-    def test_spring_forward_gap_is_skipped(self) -> None:
+    def test_spring_forward_gap_is_skipped(self, new_york: ZoneInfo) -> None:
         spec = cron("30 2 * * *")
         # 2026-03-08 美东 02:30 不存在：下一次是 03-09 02:30 EDT（06:30Z）。
-        assert next_run(spec, at("2026-03-08T05:00:00+00:00"), NEW_YORK) == at(
+        assert next_run(spec, at("2026-03-08T05:00:00+00:00"), new_york) == at(
             "2026-03-09T06:30:00+00:00"
         )
 
-    def test_fall_back_runs_once(self) -> None:
+    def test_fall_back_runs_once(self, new_york: ZoneInfo) -> None:
         spec = cron("30 1 * * *")
-        first = next_run(spec, at("2026-11-01T04:00:00+00:00"), NEW_YORK)
+        first = next_run(spec, at("2026-11-01T04:00:00+00:00"), new_york)
         assert first == at("2026-11-01T05:30:00+00:00")  # 01:30 EDT
-        second = next_run(spec, first, NEW_YORK)
+        second = next_run(spec, first, new_york)
         assert second == at("2026-11-02T06:30:00+00:00")  # 次日 01:30 EST，不重跑
 
     def test_day_and_weekday_are_or(self) -> None:

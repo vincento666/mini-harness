@@ -840,7 +840,7 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
     return CommandResponse(ok=outcome.ok, text=outcome.text, cursor=handle.last_seq)
 
 
-# 会话内模型选择端点只认这八个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
+# 会话内模型选择端点只认这九个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
 MODEL_SELECTION_KEYS = frozenset(
     {
         "provider",
