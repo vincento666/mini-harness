@@ -445,13 +445,6 @@ async def _serve(
     trusted: tuple[str, ...],
     static_root: Path | None,
 ) -> int:
-    sock = _bind(args.host, args.port)
-    if isinstance(sock, str):
-        return _report_failure(
-            "INVALID_ARGUMENT",
-            f"--host {args.host} --port {args.port} 绑定失败：{sock}",
-            EXIT_INVALID_ARGUMENT,
-        )
     app = create_app(
         upstream=upstream,
         tokens=tokens,
@@ -468,16 +461,26 @@ async def _serve(
         ssl_keyfile=args.tls_key,
     )
     scheme = "https" if args.tls_cert is not None else "http"
-    sys.stderr.write(f"web 监听 {scheme}://{args.host}:{args.port} -> {upstream}\n")
     server = _WebServer(config)
     loop = asyncio.get_running_loop()
+    # 先装信号处理器再 bind：端口一旦可连就可能收到 SIGTERM，晚装会被默认处理器直接杀掉（-15）。
     previous = _install_stop_handlers(server, loop)
+    sock: socket.socket | str | None = None
     try:
+        sock = _bind(args.host, args.port)
+        if isinstance(sock, str):
+            return _report_failure(
+                "INVALID_ARGUMENT",
+                f"--host {args.host} --port {args.port} 绑定失败：{sock}",
+                EXIT_INVALID_ARGUMENT,
+            )
+        sys.stderr.write(f"web 监听 {scheme}://{args.host}:{args.port} -> {upstream}\n")
         await server.serve(sockets=[sock])
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)  # type: ignore[arg-type]
-        sock.close()
+        if isinstance(sock, socket.socket):
+            sock.close()
     return 0
 
 
