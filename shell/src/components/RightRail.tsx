@@ -7,6 +7,7 @@ import CodeChangesPanel from "./CodeChangesPanel";
 import FileViewer from "./FileViewer";
 import GoalSummary from "./GoalSummary";
 import IconButton from "./IconButton";
+import SchedulePane from "./schedule/SchedulePane";
 
 type DetailTab = "summary" | "payload" | "result" | "timing";
 
@@ -15,6 +16,7 @@ const TAB_LABELS: Record<RightRailTab, string> = {
   changes: "代码变更",
   artifact: "工件",
   tool: "工具详情",
+  schedule: "日程",
 };
 
 const DETAIL_LABELS: Record<DetailTab, string> = {
@@ -172,6 +174,7 @@ export default function RightRail() {
                 </div>
               )
             ) : null}
+            {tab === "schedule" ? <SchedulePane /> : null}
           </div>
         </>
       ) : null}
