@@ -57,6 +57,7 @@ from mini_harness.session.assembly import (
     request_from_args,
 )
 from mini_harness.session.host import (
+    LEAD_UNAVAILABLE,
     MAX_SESSIONS,
     QUEUE_DEPTH,
     SESSION_ENDED,
@@ -283,6 +284,8 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
+    # 成员续聊（S3-C1）：Lead 不在世时会话只读。
+    "SESSION_READ_ONLY": (409, "SESSION_READ_ONLY"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
     "INTERNAL": (500, "INTERNAL"),
 }
@@ -291,6 +294,18 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
 def _failure_response(failure: Failure) -> web.Response:
     status, code = _FAILURE_TABLE.get(failure.code, (400, "INVALID_ARGUMENT"))
     return _error(status, code, failure.detail)
+
+
+def _member_read_only(state: HostState, session_id: str) -> bool:
+    """索引里的成员条目是不是「Lead 不在世」：与 `_resume_member` 的守卫同一条谓词。"""
+    indexed = state.index.get(session_id)
+    if indexed is None or indexed.get("depth") != 1:
+        return False
+    lead_id = indexed.get("parent_session_id")
+    if not isinstance(lead_id, str):
+        return False
+    lead = state.sessions.get(lead_id)
+    return lead is None or lead.status == SESSION_ENDED
 
 
 def _cors_headers(origin: str) -> dict[str, str]:
@@ -815,7 +830,13 @@ class HostServer:
         handle = self._state.sessions.get(session_id)
         if handle is None:
             child = self._state.children.get(session_id)
-            if child is None or child.name is None:
+            if child is None:
+                # 已结束的成员还没续聊：Lead 不在世时消息面与会话面同一条只读口径，
+                # 其余情形仍是「先 resume 再发」（既有 404，S3-C1）。
+                if _member_read_only(self._state, session_id):
+                    return _error(409, "SESSION_READ_ONLY", LEAD_UNAVAILABLE)
+                return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+            if child.name is None:
                 return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
             return await self._post_member_message(request, session_id, child)
         try:
@@ -847,7 +868,12 @@ class HostServer:
 
         不 mid-turn 打断：模型请求与工具调用不可取消、不可插队；忙时 `queued=true`，停在
         轮边界时 `queued=false`（下一个轮询间隔内自取）。
+
+        续聊成员（S3-C1）已经续上但轮驱动还没接（S3-C1b）：收下也不会有人取，
+        所以在这里显式拒绝，不静默吞消息。
         """
+        if child.resumed:
+            return _error(409, "SESSION_BUSY", f"成员 {session_id} 的轮驱动还没接上")
         try:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
