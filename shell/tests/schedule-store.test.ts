@@ -47,6 +47,9 @@ describe("schedule store", () => {
     fetchMock.mockResolvedValueOnce(stateResponse(1, "新纪元"));
     useScheduleStore.getState().applyChanged({ type: "schedule/changed", epoch: "e2", revision: 1, entity: "item", action: "updated", item: { id: "T1", title: "旧纪元" } });
     await vi.waitFor(() => expect(useScheduleStore.getState().items[0]?.title).toBe("新纪元"));
+    fetchMock.mockClear();
+    useScheduleStore.getState().applyChanged({ type: "schedule/changed", epoch: "e1", revision: 1, entity: "item", action: "updated", item: { id: "T1", title: "重复" } });
+    expect(fetchMock).not.toHaveBeenCalled(); expect(useScheduleStore.getState().items[0]?.title).toBe("新纪元");
   });
   it("right rail 旧 prefs 默认不变，schedule tab 可持久化", () => {
     localStorage.setItem("shell:rightRail:s1:1", JSON.stringify({ open: true, tab: "file" }));
