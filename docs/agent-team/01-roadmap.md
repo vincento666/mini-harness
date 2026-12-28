@@ -57,6 +57,7 @@ flowchart LR
 | **Phase 2** | 共享底座上的 Team MVP：成员条目、消息、预算刹车、轻任务板 | `team-member-surface`（C-06）· `agent-team-policy-and-roster`（C-10）· `agent-team-messaging`（C-07）· `agent-team-budget-and-limits`（C-08）· `shell-agent-team-mvp`（C-11） | Team 面板、roster、轻任务板、打开成员会话 | D3、D7、D9、D11 |
 | **Phase 3** | 让团队结果可信：验证门、静态模型分级；账本按需 | `agent-verification-gate` · `team-model-tiering` · `team-task-ledger`（条件项） | 验收徽章/证据；若上账本则任务板可操作 | D4、D5、D10 |
 | **Phase 4** | Web 壳下一形态与 opt-in 增强 | `shell-agent-workbench`（另轨）及独立 ADR 项 | 常驻主对话 + 工位面板 | D2、D6 |
+| **支撑轨 · ACP 外部成员**（另轨，见 [05](05-acp-external-member.md)） | 让外部 ACP 进程承载的只读成员进 roster；只依赖 Phase 1 与 C-06 / C-07 / C-10，不依赖 C-11 与 Phase 3，也不阻塞它们 | `acp-external-member-anchor`（M0）· M1 三支 · `acp-member-backend-spi` → `acp-member-team-tools`（M2a）；M3 按需 | **冻结**：`shell-acp-member-surface`（M2b）等 UI 解冻后再做 | A1–A13（均未拍板） |
 
 ---
 
