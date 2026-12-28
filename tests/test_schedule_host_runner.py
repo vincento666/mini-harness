@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -168,7 +169,7 @@ class TestTaskFromBody:
             ({"expression": "bad"}, "cron 要五个字段"),
             ({"timezone": "Mars/Olympus"}, "不认识的时区"),
             ({"workspace": "relative"}, "绝对路径"),
-            ({"workspace": "/definitely/not/here"}, "不存在"),
+            ({"workspace": os.path.abspath("/definitely/not/here")}, "不存在"),
             ({"kind": "heartbeat"}, "不认识的表达式类型"),
         ],
     )

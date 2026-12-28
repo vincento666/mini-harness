@@ -122,11 +122,20 @@ def test_the_list_reports_source_and_enabled(host: SimpleNamespace) -> None:
     assert [item["name"] for item in skills] == ["review", "skill-creator", "tdd"]
     assert [item["enabled"] for item in skills] == [True, True, True]
     assert skills[0]["description"] == "代码评审"
-    assert str(skills[0]["source"]).endswith(".mini-harness/skills/review/SKILL.md")
+    assert Path(str(skills[0]["source"])).parts[-4:] == (
+        ".mini-harness",
+        "skills",
+        "review",
+        "SKILL.md",
+    )
     # 内置层随包发布：来源标 bundled，路径落在包内 builtin_skills 下。
     builtin = skills[1]
     assert builtin["layer"] == "bundled"
-    assert str(builtin["source"]).endswith("builtin_skills/skill-creator/SKILL.md")
+    assert Path(str(builtin["source"])).parts[-3:] == (
+        "builtin_skills",
+        "skill-creator",
+        "SKILL.md",
+    )
     assert skills[0]["layer"] == "project"
 
 
@@ -518,11 +527,14 @@ def test_a_failed_replace_restores_the_overwritten_target(isolated_host: SimpleN
     _seed_copy(shared_dir, name, "项目共享层旧版")
     target_parent = isolated_host.root / ".mini-harness" / "skills"
     target_parent.mkdir(parents=True)
-    # 目标路径占成普通文件：临时目录写得出来，最后的 os.replace 会失败（跨平台）。
-    (target_parent / name).write_text("blocker\n", encoding="utf-8")
+    # 目标路径占成普通文件并保持打开：POSIX 上目录替换文件报 ENOTDIR，
+    # Windows 上打开的目标文件带共享冲突，最后的 os.replace 同样失败。
+    blocker = target_parent / name
+    blocker.write_text("blocker\n", encoding="utf-8")
     archive = _package(name, {"SKILL.md": f"---\nname: {name}\ndescription: 新版\n---\n新\n"})
 
-    response = _import(isolated_host.port, archive, layer="project", overwrite=True)
+    with blocker.open("rb"):
+        response = _import(isolated_host.port, archive, layer="project", overwrite=True)
 
     assert response.status_code == 500
     assert "旧版" in (user_dir / "SKILL.md").read_text(encoding="utf-8")
