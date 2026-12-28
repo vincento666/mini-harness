@@ -115,7 +115,9 @@ def _windows_process_alive(pid: int) -> bool:  # pragma: no cover - Windows 专�
     """win32 没有组探活：只判这个 pid（`os.kill(pid, 0)` 在 Windows 上会真的杀进程）。"""
     import ctypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    # `WinDLL` 只在 win32 的 typeshed 里存在；getattr 让 POSIX 与 Windows 两种 mypy 口径都不报。
+    win_dll = cast(Callable[..., Any], getattr(ctypes, "WinDLL", None))
+    kernel32 = win_dll("kernel32", use_last_error=True)
     kernel32.OpenProcess.restype = ctypes.c_void_p
     kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
     kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
