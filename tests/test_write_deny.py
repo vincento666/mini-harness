@@ -248,7 +248,11 @@ def test_sbpl_quote_escapes_backslash_and_quote() -> None:
     assert sbpl_quote('a"b\\c') == 'a\\"b\\\\c'
 
 
-def test_seatbelt_profile_lists_exactly_the_writable_roots(tmp_path: Path) -> None:
+def test_seatbelt_profile_lists_exactly_the_writable_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 这条判据只验 profile 与 argv 的形状，不真起 sandbox-exec；桩掉可执行文件查找后各平台可跑。
+    monkeypatch.setattr(shutil, "which", lambda name: "sandbox-exec")
     provider = MacSeatbeltWriteDeny()
     confined = provider.confine("true", tmp_path)
 
