@@ -105,7 +105,13 @@ def _lead(
 
 
 def _provider(fake: _FakeEndpoint, model: str, **facts: Any) -> OpenAICompatProvider:
-    return OpenAICompatProvider(base_url=fake.base_url, model=model, api_key=PARENT_KEY, **facts)
+    return OpenAICompatProvider(
+        base_url=fake.base_url,
+        model=model,
+        api_key=PARENT_KEY,
+        provider_name="deepseek",
+        **facts,
+    )
 
 
 def _endpoint(fake: _FakeEndpoint, model: str) -> ProviderEndpoint:

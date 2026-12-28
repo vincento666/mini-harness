@@ -57,7 +57,7 @@ def bound_bash_content(content: str, workspace: Path) -> str:
         raise OSError(f"spill 路径越出工作区：{spill}")
     try:
         spill.parent.mkdir(parents=True, exist_ok=True)
-        spill.write_text(content, encoding="utf-8")
+        spill.write_text(content, encoding="utf-8", newline="\n")
         relative = spill.relative_to(root).as_posix()
         return f"{tail}\n{TRUNCATION_MARK}{relative}]"
     except OSError as exc:
