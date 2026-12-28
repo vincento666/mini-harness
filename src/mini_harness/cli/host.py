@@ -857,7 +857,7 @@ class HostServer:
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
         delivered = deliver_human_message(self._state, session_id, content)
         if delivered.outcome == TEAM_QUEUE_FULL:
-            return _error(429, "SESSION_BUSY", delivered.content)
+            return _error(429, "TEAM_QUEUE_FULL", delivered.content)
         if delivered.outcome != "OK":
             return _error(404, "SESSION_NOT_FOUND", delivered.content)
         queued = bool((delivered.meta or {}).get("queued"))
