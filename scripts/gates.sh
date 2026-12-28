@@ -23,5 +23,7 @@ uv run ruff format --diff src tests
 uv run ruff check src tests
 uv run mypy --strict src
 
+# 新克隆里 `.tmp/` 不存在；pytest 对显式 `--basetemp` 只做单层 mkdir，父目录缺失会 setup ERROR。
+mkdir -p .tmp
 uv run coverage run -m pytest -q \
   --basetemp=".tmp/gates-$(date +%Y%m%d-%H%M%S)" -p no:cacheprovider
