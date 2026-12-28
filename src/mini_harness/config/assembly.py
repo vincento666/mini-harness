@@ -33,6 +33,7 @@ from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.goal import goal_tool_definitions
 from mini_harness.tools.memory import memory_tool_definitions
 from mini_harness.tools.recall import recall_tool_definitions
+from mini_harness.tools.schedule_tools import schedule_tool_definitions
 from mini_harness.tools.skill import skill_tool_definitions
 from mini_harness.tools.subagent import (
     DefaultSubagentPolicy,
@@ -101,6 +102,7 @@ def _catalog(
         *assistant_tool_definitions(capabilities),
         *goal_tool_definitions(),
         *memory_tool_definitions(),
+        *schedule_tool_definitions(),
         *(recall_tool_definitions() if recall_enabled else ()),
     ]
 

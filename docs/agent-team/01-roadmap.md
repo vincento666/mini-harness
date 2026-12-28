@@ -192,6 +192,7 @@ flowchart LR
 **目标**：在 #1+#2 稳定后，再演进到 #3「常驻主对话 + 工位面板」；同时评估是否引入需要改权限/隔离语义的增强。**全部独立 ADR，不进 Phase 1–3。**
 
 - `shell-agent-workbench`：常驻主对话（AI Chief 式）+ 工位面板；这属于 Web 壳形态演进，不应反向污染内核的普通 subagent 契约。
+  - **壳目标形态（R-UI-19，2026-12-28）**：融合原型见 [prototype-agent-team-schedule-2026-12-24.html](../prototype-agent-team-schedule-2026-12-24.html)，融合范围＝壳右栏「日程」面板 + 主区「日程助手」视图 + 内部 Schedule API / SSE `schedule/changed` / `schedule_*` 工具；契约与拆分见 [08-schedule-fusion-contract.md](08-schedule-fusion-contract.md)。UI 仍按 12-21 决策挂起，不阻塞 exp。
 - **opt-in 增强（每项单独 ADR）**：
   - `approval_escalation=surface_to_root_ui`：teammate 审批请求由宿主呈现在 Lead 会话 UI，由**真人**一次性批准；无真人/超时即拒绝；Lead 模型永不代答（学 Claude Code teammate 的呈现方式，不学「Lead 自动批计划」）。
   - 人直接与 teammate 对话、teammate 冷恢复（inactive → running）：需先解决会话准入、idle 回收、消息持久化与配额。

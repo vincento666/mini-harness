@@ -27,6 +27,7 @@ from mini_harness.loop import ENTRY_RUN, STOP_REASONS, RunOutcome, SessionSettin
 from mini_harness.provider import AssistantTurn
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import shell_form
+from mini_harness.tools.schedule_tools import SCHEDULE_TOOL_NAMES
 from paths import HELLO_SCENARIO
 
 
@@ -1245,6 +1246,7 @@ def test_session_start_records_sandbox_approval_and_tools(tmp_path: Path) -> Non
         "update_goal",
         "memory",
         "memory_write_topic",
+        *SCHEDULE_TOOL_NAMES,
     ]
     assert "schema_version" not in payload
 
