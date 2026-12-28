@@ -11,7 +11,7 @@ export default function TableView() {
     <div data-testid="schedule-table" className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-none items-center gap-2 border-b border-line px-2.5 py-2">
         <input data-testid="schedule-table-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="按标题搜索" className="h-7 max-w-[260px] flex-1 rounded-md border border-line bg-surface-raised px-2 text-xs text-fg focus-visible:ring-1 focus-visible:ring-sky-400" />
-        <span className="text-11 text-fg-muted">只读表格 · 点击行查看检查器</span>
+        <span className="text-11 text-fg-muted">只读表格 · 点击行在检查器中编辑</span>
       </div>
       <div className="min-h-0 flex-1 overflow-auto"><table className="w-full border-collapse text-xs">
         <thead><tr className="text-left text-11 text-fg-muted">{["标题", "项目", "类型", "状态", "日期", "工时(实/估)"].map((heading) => <th key={heading} className="border-b border-line px-3 py-2 font-medium">{heading}</th>)}</tr></thead>

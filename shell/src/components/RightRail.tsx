@@ -58,7 +58,7 @@ export default function RightRail() {
     <aside
       data-testid="right-rail"
       data-collapsed={!open}
-      style={open ? { width: "var(--rail-width, 320px)" } : undefined}
+      style={open ? { width: tab === "schedule" ? "min(620px, 100vw)" : "var(--rail-width, 320px)" } : undefined}
       className={
         open
           ? "flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-line bg-surface p-2 shadow-panel max-[999px]:fixed max-[999px]:inset-y-0 max-[999px]:right-0 max-[999px]:z-drawer"
