@@ -13,6 +13,14 @@ describe("settings prefs", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
 
+  it("default_provider_id 只存 id，不存 token", () => {
+    saveSettings({ ...DEFAULT_SETTINGS, default_provider_id: "p-1" });
+    expect(loadSettings().default_provider_id).toBe("p-1");
+    const raw = localStorage.getItem(KEY) ?? "";
+    expect(raw).toContain('"default_provider_id":"p-1"');
+    expect(raw).not.toContain("token");
+  });
+
   it("坏 JSON / 坏类型逐项回落", () => {
     localStorage.setItem(KEY, "{not json");
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
@@ -30,7 +38,7 @@ describe("settings prefs", () => {
       { name: "ok", provider: "openrouter", model: "m", base_url: "", api_key_env: "K", proxy: "" },
     ]);
     expect(settings.defaults).toEqual({ preset: "standard" });
-    expect(settings.display).toEqual({ theme: "system", showCodes: false });
+    expect(settings.display).toEqual({ theme: "dark", showCodes: false });
   });
 
   it("合法值读写往返", () => {
@@ -60,6 +68,21 @@ describe("settings prefs", () => {
     expect(settings.notifications).toEqual({ enabled: true });
     expect(settings.display).toEqual({ theme: "dark", showCodes: true });
     expect(settings.defaults.preset).toBe("readonly");
+  });
+
+  it("联网权限缺键即开启；显式关闭能持久化并读回", () => {
+    expect("network_access" in loadSettings().defaults).toBe(false);
+    saveSettings({
+      ...DEFAULT_SETTINGS,
+      defaults: { preset: "standard", network_access: false },
+    });
+    expect(loadSettings().defaults.network_access).toBe(false);
+
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({ defaults: { preset: "readonly", network_access: "no" } }),
+    );
+    expect("network_access" in loadSettings().defaults).toBe(false);
   });
 
   it("档案的 window / reserve 读写往返", () => {

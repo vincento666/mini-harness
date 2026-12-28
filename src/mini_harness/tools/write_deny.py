@@ -59,8 +59,9 @@ def writable_roots(workspace: Path) -> list[str]:
     return roots
 
 
-def _macos_profile(roots: list[str]) -> str:
-    allow = " ".join(f'(subpath "{sbpl_quote(root)}")' for root in roots)
+def macos_seatbelt_profile(workspace: Path) -> str:
+    """只由工作区派生 profile 文本；不查 `sandbox-exec`、不起进程（文本可跨平台断言）。"""
+    allow = " ".join(f'(subpath "{sbpl_quote(root)}")' for root in writable_roots(workspace))
     return (
         "(version 1)\n"
         "(allow default)\n"
@@ -90,8 +91,9 @@ class MacSeatbeltWriteDeny:
         executable = shutil.which(MACOS_SANDBOX_EXEC)
         if executable is None:
             raise SandboxUnavailable(f"找不到 {MACOS_SANDBOX_EXEC}：OS 写拒绝不可用")
-        profile = _macos_profile(writable_roots(workspace))
-        return ConfinedCommand(argv=[executable, "-p", profile, "/bin/sh", "-c", command])
+        return ConfinedCommand(
+            argv=[executable, "-p", macos_seatbelt_profile(workspace), "/bin/sh", "-c", command]
+        )
 
 
 class LinuxBwrapWriteDeny:

@@ -2457,6 +2457,186 @@ def test_the_session_cap_is_enforced(tmp_path: Path) -> None:
         _stop(process)
 
 
+def test_live_children_do_not_take_root_slots(tmp_path: Path) -> None:
+    """4 个根各带一个活子会话：列表超过 4 条，根配额仍是 4（第 5 个仍 429）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = tmp_path / "with-child.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "content": "派一个子代理",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": "c1", "name": "subagent", "arguments": {"task": "慢任务"}}
+                    ],
+                },
+                {
+                    "content": "先跑一条慢命令",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {
+                            "id": "c2",
+                            "name": "bash",
+                            "arguments": {"command": "sleep 10", "timeout_seconds": 10},
+                        }
+                    ],
+                },
+                {"content": "子完成", "finish_reason": "stop"},
+                {"content": "父结束", "finish_reason": "stop"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    port = _free_port()
+    process = _start_host(
+        tmp_path,
+        port,
+        HOST_TOKEN,
+        "--session-dir",
+        str(session_dir),
+        "--allow-auto-approval",
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            roots = [_create_session(client, workspace, fixture, approval="auto") for _ in range(4)]
+            for root in roots:
+                posted = client.post(
+                    f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+                )
+                assert posted.status_code == 202, posted.text
+
+            deadline = time.monotonic() + 25.0
+            listed: list[dict[str, object]] = []
+            while time.monotonic() < deadline:
+                listed = list(client.get("/sessions", headers=_headers()).json()["sessions"])
+                running = [
+                    item
+                    for item in listed
+                    if item.get("status") == "running" and item.get("depth") == 1
+                ]
+                if len(running) == 4:
+                    break
+                time.sleep(0.05)
+            assert len(running) == 4
+            assert len(listed) > 4
+            # 活子会话不进 `state.sessions`：根配额与上限数值都不动。
+            health = client.get("/health").json()
+            assert health["sessions"] == 4
+            assert health["capabilities"]["max_sessions"] == 4
+
+            fifth = client.post(
+                "/sessions",
+                headers=_headers(),
+                json={"workspace": str(workspace), "provider": "mock", "fixture": str(fixture)},
+            )
+            assert fifth.status_code == 429
+            assert fifth.json()["error"]["code"] == "TOO_MANY_SESSIONS"
+
+            for root in roots:
+                assert (
+                    client.post(f"/sessions/{root}/cancel", headers=_headers()).status_code == 202
+                )
+            for root in roots:
+                _wait_until_idle(client, root)
+    finally:
+        _stop(process)
+
+
+def test_live_children_do_not_consume_root_slots(tmp_path: Path) -> None:
+    """3 个根各带一个活子会话：根额度只数根，第 4 个 `POST /sessions` 仍是 201。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = tmp_path / "with-child.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                {
+                    "content": "派一个子代理",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {"id": "c1", "name": "subagent", "arguments": {"task": "慢任务"}}
+                    ],
+                },
+                {
+                    "content": "先跑一条慢命令",
+                    "finish_reason": "tool_calls",
+                    "tool_calls": [
+                        {
+                            "id": "c2",
+                            "name": "bash",
+                            "arguments": {"command": "sleep 10", "timeout_seconds": 10},
+                        }
+                    ],
+                },
+                {"content": "子完成", "finish_reason": "stop"},
+                {"content": "父结束", "finish_reason": "stop"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    port = _free_port()
+    process = _start_host(
+        tmp_path,
+        port,
+        HOST_TOKEN,
+        "--session-dir",
+        str(session_dir),
+        "--allow-auto-approval",
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            roots = [_create_session(client, workspace, fixture, approval="auto") for _ in range(3)]
+            for root in roots:
+                posted = client.post(
+                    f"/sessions/{root}/messages", headers=_headers(), json={"content": "任务"}
+                )
+                assert posted.status_code == 202, posted.text
+
+            deadline = time.monotonic() + 25.0
+            running: list[dict[str, object]] = []
+            while time.monotonic() < deadline:
+                running = [
+                    item
+                    for item in client.get("/sessions", headers=_headers()).json()["sessions"]
+                    if item.get("status") == "running" and item.get("depth") == 1
+                ]
+                if len(running) == 3:
+                    break
+                time.sleep(0.05)
+            assert len(running) == 3
+            # 三条活子会话不在根额度里：`/health` 的会话数仍是 3 个根。
+            assert client.get("/health").json()["sessions"] == 3
+
+            fourth = client.post(
+                "/sessions",
+                headers=_headers(),
+                json={"workspace": str(workspace), "provider": "mock", "fixture": str(fixture)},
+            )
+            assert fourth.status_code == 201, fourth.text
+            assert fourth.json()["session_id"] != ""
+
+            for root in roots:
+                assert (
+                    client.post(f"/sessions/{root}/cancel", headers=_headers()).status_code == 202
+                )
+            for root in roots:
+                _wait_until_idle(client, root)
+    finally:
+        _stop(process)
+
+
 def test_an_invalid_session_id_is_rejected(tmp_path: Path) -> None:
     session_dir = tmp_path / "sessions"
     port = _free_port()
@@ -2667,6 +2847,49 @@ def test_host_lists_ended_sessions_after_restart(tmp_path: Path) -> None:
         assert listed.status_code == 200
         entries = {entry["session_id"]: entry for entry in listed.json()["sessions"]}
         assert entries[session_id]["status"] == "ended"
+    finally:
+        _stop(second)
+
+
+def test_a_resumed_session_is_listed_once(tmp_path: Path) -> None:
+    """跨重启 resume 后同一 id 只出一条：磁盘索引里的旧 `ended` 不得与活句柄并列。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _mock_fixture(tmp_path)
+    first_port = _free_port()
+    first = _start_host(tmp_path, first_port, HOST_TOKEN, "--session-dir", str(session_dir))
+    try:
+        _wait_for_health(first_port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{first_port}", timeout=10.0
+        ) as client:
+            session_id = _create_session(client, workspace, fixture)
+            client.post(
+                f"/sessions/{session_id}/messages",
+                headers=_headers(),
+                json={"content": "任务"},
+            )
+            _wait_until_idle(client, session_id)
+            assert client.delete(f"/sessions/{session_id}", headers=_headers()).status_code == 200
+    finally:
+        _stop(first)
+
+    second_port = _free_port()
+    second = _start_host(tmp_path, second_port, HOST_TOKEN, "--session-dir", str(session_dir))
+    try:
+        _wait_for_health(second_port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{second_port}", timeout=10.0
+        ) as client:
+            resumed = client.post(f"/sessions/{session_id}/resume", headers=_headers())
+            assert resumed.status_code == 200, resumed.text
+            listed = client.get("/sessions", headers=_headers())
+        matches = [
+            entry for entry in listed.json()["sessions"] if entry["session_id"] == session_id
+        ]
+        assert len(matches) == 1
+        assert matches[0]["status"] == "idle"
     finally:
         _stop(second)
 

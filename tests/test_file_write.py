@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,7 @@ import pytest
 from mini_harness.events import read_events
 from mini_harness.tools.dispatch import DispatchOutcome
 from mini_harness.tools.fences import path_key, reads_from_records
-from paths import copy_repo_to
+from paths import case_sensitive, copy_repo_to
 from tool_harness import (
     DONE,
     dispatch_call,
@@ -195,19 +196,44 @@ def test_path_key_normalizes_case_only_when_the_filesystem_does(tmp_path: Path) 
         assert key_read != key_disk
 
 
-def test_a_new_file_keeps_the_given_spelling_while_existing_parents_fold(tmp_path: Path) -> None:
-    """任务 1.3：父目录前缀被规范化成磁盘写法，新文件名保持调用给的写法。"""
-    (tmp_path / "Notes").mkdir()
-    folds = (tmp_path / "notes").exists()
+async def test_a_case_variant_does_not_borrow_another_files_read(tmp_path: Path) -> None:
+    """seam ③：读过 `A.MD` 之后写没读过的 `a.md` 是 `WRITE_WITHOUT_READ`，且两份文件都不变。"""
+    if not case_sensitive(tmp_path):
+        pytest.skip("这份文件系统折叠大小写：两份仅大小写不同的文件无法共存")
+    (tmp_path / "A.MD").write_text("甲\n", encoding="utf-8")
+    (tmp_path / "a.md").write_text("乙\n", encoding="utf-8")
+    entries = [
+        tool_call_entry("read", "c1", file_path="A.MD"),
+        tool_call_entry("write", "c2", file_path="a.md", content="覆盖\n"),
+        DONE,
+    ]
 
+    log, _ = await run_fixture_session(tmp_path, "s-case-variant-write", entries)
+
+    assert tool_outcomes(log) == ["OK", "WRITE_WITHOUT_READ"]
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "乙\n"
+    assert (tmp_path / "A.MD").read_text(encoding="utf-8") == "甲\n"
+
+
+def test_a_new_file_keeps_the_given_spelling_while_existing_parents_fold(tmp_path: Path) -> None:
+    """任务 1.3：父目录前缀被规范化成磁盘写法，新文件名保持调用给的写法。
+
+    「新文件名的磁盘写法」只在逐成分折叠的 POSIX 分支上存在；Windows 走整条 `normcase`，另判。
+    """
+    (tmp_path / "Notes").mkdir()
     key = path_key(tmp_path, "notes/NewFile.txt")
 
-    if folds:
-        assert key.endswith("Notes/NewFile.txt")
-    else:
-        assert key.endswith("notes/NewFile.txt")
+    if os.name == "nt":
+        # Windows 分支整条 `normcase`：大小写与分隔符都由平台定，新文件名没有「保留原样」可言。
+        # 同一个文件换一种写法仍是同一个键（写前必读与 CAS 只认键，不认写法）。
+        assert Path(key).name == "newfile.txt"
+        assert path_key(tmp_path, "notes/newfile.txt") == key
+        return
+    expected_parent = "Notes" if (tmp_path / "notes").exists() else "notes"
+    assert Path(key).parent.name == expected_parent
+    assert Path(key).name == "NewFile.txt"
     # 新文件名还不存在、没有磁盘写法可言：两种写法仍是两个键（「新文件不需要先读」不变）
-    assert path_key(tmp_path, "notes/newfile.txt") != path_key(tmp_path, "notes/NewFile.txt")
+    assert path_key(tmp_path, "notes/newfile.txt") != key
 
 
 def test_a_second_path_key_for_the_same_directories_hits_the_cache(
@@ -229,5 +255,9 @@ def test_a_second_path_key_for_the_same_directories_hits_the_cache(
     first = calls
     path_key(tmp_path, "Notes/Plan.MD")
 
+    if os.name == "nt":
+        # Windows 的键整条 `normcase`，一次目录都不列举：这条判据守的是 POSIX 分支的缓存。
+        assert calls == 0
+        return
     assert first >= 1
     assert calls == first

@@ -17,6 +17,7 @@ from mini_harness.tools.fences import (
     DispatchContext,
     FenceCode,
     judge_fence,
+    path_key,
 )
 from mini_harness.tools.registry import ToolCatalog, ToolResult
 
@@ -37,9 +38,10 @@ class DispatchOutcome:
     plan_exit: bool = False
 
 
-PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset(
-    {"write", "edit", "bash", "subagent", "memory", "memory_write_topic"}
-)
+# 计划模式只硬拦「执行体的存续」三条：新建（`subagent` / `team_spawn`）与终止（`team_stop`）。
+# 写类工具不在这里：它们由 approval、`read-only` 档位、工作区边界、写前必读 + CAS 与写作用域
+# 租约各自执法（ADR-0077）。这三条不是写操作，所以下面的拒绝文案说的是「派生或终止执行体」。
+PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset({"subagent", "team_spawn", "team_stop"})
 
 # 「要问人」的落盘钩子：提问之前先写 `approval/request`，写不进去就不问人（ADR-0002 第 9 条）。
 ApprovalAsked = Callable[[ToolCall], bool]
@@ -68,16 +70,14 @@ async def dispatch_tool_call(
                 ToolResult(outcome="UNKNOWN_TOOL", content=f"未注册的工具：{call.name}")
             )
         )
-    if (
-        context.plan_active
-        and definition.name in PLAN_BLOCKED_TOOLS
-        and not definition.args_model.per_call_mutates
-    ):
+    # 按名整只拦：列进集合就拦，不看该工具的 `per_call_mutates`——计划拦截是「不派生、不终止
+    # 执行体」的硬约束，不该因为某个成员的入参可能只读就豁免（否则新成员会静默绕过）。
+    if context.plan_active and definition.name in PLAN_BLOCKED_TOOLS:
         return finished(
             DispatchOutcome(
                 ToolResult(
                     outcome="DENIED_BY_PLAN",
-                    content="计划模式：先提交计划并获批准，再执行写操作。",
+                    content="计划模式：先提交计划并获批准，再派生或终止执行体。",
                 )
             )
         )
@@ -93,21 +93,18 @@ async def dispatch_tool_call(
             )
         )
 
-    mutates = definition.mutates and args.mutates()
-    if (
-        context.plan_active
-        and definition.name in PLAN_BLOCKED_TOOLS
-        and definition.args_model.per_call_mutates
-        and mutates
-    ):
+    if definition.requires_network and not context.network_access:
+        # 联网权限关闭：网络类工具在派发前拒绝，不执行、不重试，也不走审批。
         return finished(
             DispatchOutcome(
                 ToolResult(
-                    outcome="DENIED_BY_PLAN",
-                    content="计划模式：先提交计划并获批准，再执行写操作。",
+                    outcome="NETWORK_DISABLED",
+                    content="无法联网：当前会话已关闭联网权限",
                 )
             )
         )
+
+    mutates = definition.mutates and args.mutates()
 
     if call.name == "exit_plan_mode":
         if not context.plan_active:
@@ -176,8 +173,38 @@ async def dispatch_tool_call(
                 )
             )
 
-    stages("execute")
+    # 写作用域租约（BL-01）：围栏与 approval 都通过之后、执行之前取租；没有会话即不取租。
+    leases = context.leases
+    raw_target = args.target_path()
+    lease_path: str | None = None
+    lease_owner: str | None = None
+    if mutates and raw_target is not None and leases is not None and context.session is not None:
+        lease_path = path_key(context.workspace, raw_target)
+        lease_owner = context.session.log.session_id
+        conflict = await leases.acquire(
+            path=lease_path,
+            owner=lease_owner,
+            parent=context.session.settings.parent_session_id,
+            tool=definition.name,
+        )
+        if conflict is not None:
+            # 复用结果词但不套用围栏的终止语义：`fence_code` 保持 `None`（ADR-0076）。
+            return finished(
+                DispatchOutcome(
+                    ToolResult(
+                        outcome="DENIED_BY_FENCE",
+                        content=(
+                            f"文件 {raw_target} 正被会话 {conflict.holder[:8]} 的 "
+                            f"{conflict.tool} 写入，等待 {conflict.waited:g} 秒后仍未释放；"
+                            "稍后重试或换别的文件。"
+                        ),
+                    ),
+                    approval=approval,
+                )
+            )
+
     try:
+        stages("execute")
         # 每次调用都带上自己的身份：子会话的 `session/start` 靠它与父结果对上（M12）。
         result = await definition.run(args, replace(context, tool_call_id=call.id))
     except TimeoutError as exc:
@@ -218,6 +245,10 @@ async def dispatch_tool_call(
                 fence_code="SANDBOX_UNAVAILABLE",
             )
         )
+    finally:
+        # 持有期就是这一次调用：正常返回、结果词失败、异常与取消都在这里释放。
+        if lease_path is not None and lease_owner is not None and leases is not None:
+            leases.release(path=lease_path, owner=lease_owner)
 
     if result.outcome != "OK":
         return finished(DispatchOutcome(result, approval=approval))

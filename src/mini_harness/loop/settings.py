@@ -36,6 +36,8 @@ DEFAULT_PROVIDER_KEY_ENV = "MINIHNS_API_KEY"
 DEFAULT_MAX_STEPS = 8
 DEFAULT_SANDBOX: SandboxLevel = "workspace-write"
 DEFAULT_APPROVAL: ApprovalMode = "ask"
+# 工具联网权限：默认开启；关闭时网络类工具在派发前被拒（NETWORK_DISABLED）。
+DEFAULT_NETWORK_ACCESS = True
 DEFAULT_APPEND_SYSTEM_PROMPT = ""
 REASONING_EFFORTS: tuple[ReasoningEffort, ...] = ("off", "low", "high", "max")
 DEFAULT_REASONING_EFFORT: ReasoningEffort = "high"
@@ -79,6 +81,25 @@ class ProviderEndpoint:
 
 
 @dataclass(frozen=True)
+class TeamBudget:
+    """`[team.budget]` 节：根/团队一次运行的三条上限（C-08 / D11）。
+
+    `0` 表示该维度关闭（缺省三个都是 `0`），因此「没配这一节」与「配成全 0」同义：
+    关闭时步末的预算判定整段不执行，行为与加这个机制之前逐点等价。
+    成员数上限**不在**这里：它是 `MAX_MEMBERS`（C-06），部署改不了。
+    """
+
+    max_tokens: int = 0
+    max_wall_seconds: int = 0
+    max_steps: int = 0
+
+    @property
+    def enabled(self) -> bool:
+        """三个维度全关时为假；调用点据此跳过整段预算判定。"""
+        return self.max_tokens > 0 or self.max_wall_seconds > 0 or self.max_steps > 0
+
+
+@dataclass(frozen=True)
 class SessionSettings:
     """一次运行的全部设置（不含 prompt：prompt 是这一轮的内容，不是设置）。"""
 
@@ -89,6 +110,8 @@ class SessionSettings:
     approval: ApprovalMode = "ask"
     # OS 写拒绝的会话级开关（m15b）：默认关；开启时 `bash` 在执行层额外受 OS 约束。
     os_write_deny: bool = False
+    # 工具联网权限：默认开启；关闭时声明 `requires_network` 的工具在派发前被拒。
+    network_access: bool = DEFAULT_NETWORK_ACCESS
     # 发现根（default-session-workspace）：技能项目两级根与 `AGENTS.md` 项目契约锚这里，
     # 与围栏根 `workspace` 分离；`None` 表示与 `workspace` 重合（显式 workspace 时逐点同旧）。
     discovery_workspace: Path | None = None
@@ -127,3 +150,13 @@ class SessionSettings:
     capabilities: frozenset[str] = frozenset()
     # 目标轮次策略（M13）：`[goal]` 节的三键，工具与驱动共用。
     goal: GoalPolicy = field(default_factory=GoalPolicy)
+    # 团队预算（C-08）：`[team.budget]` 节的三条上限；缺省全关。
+    team_budget: TeamBudget = field(default_factory=TeamBudget)
+    # 成员的空闲上限（BL-03）：`[team] idle_timeout_seconds`，`0`（默认）= 关闭；不进 payload。
+    team_idle_seconds: float = 0.0
+    # Team 面（C-07 / D2）：`[team] enabled` 或显式请求才把通道与四件套挂到会话上。
+    # 缺省关——Team 是 opt-in 的 preset，不是所有宿主会话的默认能力。
+    team_enabled: bool = False
+    # 成员名字（C-10）：只由 `team_spawn` 填，进程内、不进 `session/start`。
+    # 非空表示这条子会话是成员：轮收尾后停在 idle 等消息，而不是直接收会话。
+    team_member_name: str | None = None

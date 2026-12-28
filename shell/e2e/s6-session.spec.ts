@@ -28,6 +28,8 @@ async function seed(api: APIRequestContext, name: string, fixture: string): Prom
 function allowedApiRequest(rawUrl: string): boolean {
   const url = new URL(rawUrl);
   if (url.pathname === "/api/health" || url.pathname === "/api/sessions") return true;
+  // 壳启动时读一次宿主侧 provider（启动引导 / 新建会话要引用它）。
+  if (url.pathname === "/api/providers") return true;
   if (url.pathname === "/api/commands") return true;
   if (/^\/api\/sessions\/[^/]+\/events$/.test(url.pathname)) return true;
   if (/^\/api\/sessions\/[^/]+\/history\/events$/.test(url.pathname)) return true;

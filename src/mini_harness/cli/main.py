@@ -29,7 +29,12 @@ from mini_harness.events import (
     LogWriteFailure,
     read_events,
 )
-from mini_harness.events.fold import assembled_payload, assembly_points, fold
+from mini_harness.events.fold import (
+    PLAN_POLICY_VERSION,
+    assembled_payload,
+    assembly_points,
+    fold,
+)
 from mini_harness.goals import (
     DEFAULT_MAX_ROUNDS,
     GoalRefusal,
@@ -49,8 +54,10 @@ from mini_harness.loop import (
     STOP_FENCE_DENIED,
     STOP_MAX_STEPS,
     STOP_MODEL_COMPLETED,
+    STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
     STOP_REASONS,
+    STOP_TEAM_BUDGET_EXCEEDED,
     STOP_TOOL_CALLS,
     RunOutcome,
     SessionEntry,
@@ -92,15 +99,19 @@ EXIT_OK = 0
 EXIT_FENCE_DENIED = 3
 EXIT_CONTEXT_WINDOW_EXCEEDED = 4
 EXIT_ABORTED = 5
+# 团队预算熔断（C-08）：超限是显式失败，不复用围栏（3）或上下文溢出（4）的退出码。
+EXIT_TEAM_BUDGET_EXCEEDED = 6
 
 STOP_REASONS_TO_EXIT_CODES: dict[str, int] = {
     STOP_MODEL_COMPLETED: EXIT_OK,
     STOP_TOOL_CALLS: EXIT_OK,
     STOP_MAX_STEPS: EXIT_OK,
     STOP_PROVIDER_ERROR: EXIT_INTERNAL_ERROR,
+    STOP_NETWORK_ERROR: EXIT_INTERNAL_ERROR,
     STOP_FENCE_DENIED: EXIT_FENCE_DENIED,
     STOP_CONTEXT_WINDOW_EXCEEDED: EXIT_CONTEXT_WINDOW_EXCEEDED,
     STOP_ABORTED: EXIT_ABORTED,
+    STOP_TEAM_BUDGET_EXCEEDED: EXIT_TEAM_BUDGET_EXCEEDED,
 }
 
 
@@ -592,6 +603,25 @@ def _suppress_sigint(signum: int, frame: FrameType | None) -> None:
     return None
 
 
+def _mute_console_cancel() -> None:  # pragma: no cover - Windows 专属，POSIX 门禁机上不可达
+    """收尾开始之后，控制台的 Ctrl-C 一律当 no-op（design D7：收尾这一段不许被打断）。
+
+    Python 层的处理器只覆盖到解释器收尾之前：`_PySignal_Fini` 会把 SIGINT 换回默认处置，
+    那之后落进来的 Ctrl-C 由控制台按默认处置结束进程——`session/end` 已经在盘上、会话收好了，
+    退出码却变成非 0（Windows 实测 `0xFFFFFFFF`，更早一次是 `0xC000013A`），看起来像产品崩了。
+    `SetConsoleCtrlHandler(NULL, TRUE)` 打开的是控制台自己的「忽略 CTRL_C」位：此后（含解释器
+    与 CRT 的收尾）没有任何处理器被叫到，收好的会话就不会被再按一次 Ctrl-C 变成失败。
+
+    只在收尾开始时装：提示符上与段进行中的取消仍走各自的处理器，语义不变。
+    """
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.SetConsoleCtrlHandler(None, True)
+
+
 def _tool_observer(
     renderer: _ChatStreamRenderer | None = None,
 ) -> Callable[[EventRecord], None]:
@@ -987,7 +1017,11 @@ def _run_chat_command(prepared: Prepared, text: str, env: SessionEnv | None = No
         "command/done", {"command_id": command_id, "ok": outcome.ok, "text": outcome.text}
     )
     if outcome.plan_active is not None:
-        written = prepared.log.append("plan/mode", {"active": outcome.plan_active})
+        plan_payload: dict[str, object] = {"active": outcome.plan_active}
+        if outcome.plan_active:
+            # 版本位只写在进入这一侧：它让「新日志有提示段、旧日志逐字节不变」同时成立。
+            plan_payload["policy"] = PLAN_POLICY_VERSION
+        written = prepared.log.append("plan/mode", plan_payload)
         if isinstance(written, LogWriteFailure):
             print("计划状态写不进日志", file=sys.stderr)
             return None
@@ -1076,14 +1110,23 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     prompt_due = True
 
     def finish() -> TurnOutcome | None:
-        """会话收尾：先换一个什么都不做的处理器，再写 `session/end`（design D7）。
+        """会话收尾：先换一个什么都不做的处理器，再关掉控制台的 Ctrl-C，最后写 `session/end`。
 
-        收尾已经开始就走完——`session/end` 不会被写成半条，也不留未捕获异常。
-        不置 `SIG_IGN`：Windows 上被忽略的 Ctrl-C 会在解释器里炸成
-        `OSError: Signal 2 ignored due to race condition`。
+        `session/end` 之后落进来的取消是 no-op（design D7）：收尾已经开始就走完。
+        两层各管一段——`_suppress_sigint` 管 Python 层还活着的那一段，`_mute_console_cancel()`
+        管控制台与解释器收尾之后那一段。不置 `SIG_IGN`：Windows 上被忽略的 Ctrl-C 会在解释器里
+        炸成 `OSError: Signal 2 ignored due to race condition`。
         """
+        # 顺序不能反：先换处理器，Python 层从这一句起就不接取消了；反过来中间会多出一段
+        # 「Python 层还接着卡」的窗口，落进来的取消会被当成真取消，收尾就断了。
         signal.signal(signal.SIGINT, _suppress_sigint)
-        return end_session(env=env, stop_reason=STOP_MODEL_COMPLETED, steps=turn_index - 1)
+        _mute_console_cancel()
+        return end_session(env=env, stop_reason=session_stop_reason, steps=turn_index - 1)
+
+    # 团队预算熔断（C-08）：这次运行以预算词收尾——`session/end` 与最后一轮同词，
+    # 退出码另算（不是 0，见 `STOP_REASONS_TO_EXIT_CODES`）。
+    session_stop_reason = STOP_MODEL_COMPLETED
+    budget_cut = False
 
     try:
         try:
@@ -1219,10 +1262,18 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
                             file=sys.stderr,
                         )
                         break
+                    # 团队预算熔断：这一轮之后不再回到提示符——预算已经花掉，再说一句话就会
+                    # 立刻再熔断一次。整个会话以同词收尾（C-08）。
+                    budget_cut = turn.stop_reason == STOP_TEAM_BUDGET_EXCEEDED
+                    if budget_cut:
+                        session_stop_reason = STOP_TEAM_BUDGET_EXCEEDED
+                        break
                     if decision.kind == "stop":
                         break
                     assert decision.goal is not None
                     goal_round = GoalRound(goal=decision.goal, round=decision.round)
+                if budget_cut:
+                    break
                 # 一轮（或一串自动轮）处理完：回到等待状态，提示符要回来。
                 prompt_due = True
         except KeyboardInterrupt:
@@ -1236,6 +1287,8 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         return _report_failure(
             ended.failure_code or ended.stop_reason, ended.detail, EXIT_INTERNAL_ERROR
         )
+    if budget_cut:
+        return EXIT_TEAM_BUDGET_EXCEEDED
     return EXIT_OK
 
 

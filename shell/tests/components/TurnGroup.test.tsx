@@ -21,6 +21,7 @@ function group(overrides: Partial<TurnGroupRow> = {}): TurnGroupRow {
     counts: {},
     stats: { editedPaths: [], readFiles: 0, commands: 0 },
     liveCategory: null,
+    stopReason: null,
     ...overrides,
   };
 }
@@ -92,7 +93,7 @@ describe("TurnGroup 折叠", () => {
     expect(chevron?.getAttribute("class")).not.toContain("rotate-90");
   });
 
-  it("点开后子行容器出现在父行之前，子行自身仍收起", () => {
+  it("点开后子行容器出现在标题行之后，子行自身仍收起", () => {
     render(
       <Harness view={group()} phase={phase("正在运行命令")} nowMs={0}>
         <ToolRow card={card()} />
@@ -111,8 +112,8 @@ describe("TurnGroup 折叠", () => {
     ).toContain("rotate-90");
 
     const block = screen.getByTestId("turn-block");
-    expect(block.firstElementChild).toBe(region);
-    expect(block.lastElementChild).toBe(turnGroup);
+    expect(block.firstElementChild).toBe(turnGroup);
+    expect(block.lastElementChild).toBe(region);
 
     const tool = screen.getByTestId("tool-row");
     expect(tool).toHaveAttribute("data-expanded", "false");
@@ -151,18 +152,25 @@ describe("TurnGroup 折叠", () => {
 });
 
 describe("TurnGroup 标题与元信息", () => {
+  it.each(["正在等待模型响应", "正在思考", "正在运行命令", "正在重试（第 2 次）"])(
+    "运行中标题只写相位「执行中」，具体动作留给动作行：%s",
+    (text) => {
+      const { rerender } = render(
+        <Harness view={group()} phase={phase("正在思考")} nowMs={0} />,
+      );
+      rerender(<Harness view={group()} phase={phase(text)} nowMs={0} />);
+      expect(screen.getByTestId("turn-group-title").textContent).toBe("执行中");
+    },
+  );
+
   it.each([
-    "正在等待模型响应",
-    "正在思考",
-    "正在运行命令",
-    "等待你的审批",
-    "正在重试（第 2 次）",
-  ])("运行中标题逐字等于相位词：%s", (text) => {
-    const { rerender } = render(
-      <Harness view={group()} phase={phase("正在思考")} nowMs={0} />,
+    ["approval", "等待你的审批"],
+    ["question", "等待你的回答"],
+  ] as const)("运行中等待类相位写进标题：%s", (kind, label) => {
+    render(
+      <Harness view={group()} phase={phase("等待", { phase: kind })} nowMs={0} />,
     );
-    rerender(<Harness view={group()} phase={phase(text)} nowMs={0} />);
-    expect(screen.getByTestId("turn-group-title").textContent).toBe(text);
+    expect(screen.getByTestId("turn-group-title").textContent).toBe(label);
   });
 
   it("结束后用聚合标题，忽略相位词", () => {
@@ -174,6 +182,7 @@ describe("TurnGroup 标题与元信息", () => {
     render(<Harness view={view} phase={phase("正在思考")} nowMs={0} />);
     expect(screen.getByTestId("turn-group-title").textContent).toBe("已执行命令");
     expect(screen.getByTestId("turn-group-title").className).not.toContain("status-shimmer");
+    expect(screen.getByTestId("turn-phase").textContent).toBe("已完成");
   });
 
   it("空闲（无相位词）显示聚合标题", () => {
@@ -181,13 +190,15 @@ describe("TurnGroup 标题与元信息", () => {
     expect(screen.getByTestId("turn-group-title").textContent).toBe("已完成分析");
   });
 
-  it("运行中标题扫光，元信息与省略号不可朗读", () => {
+  it("运行中标题不扫光，元信息与省略号不可朗读", () => {
     const { rerender } = render(
       <Harness view={group({ running: true })} phase={phase("正在思考")} nowMs={1_000} />,
     );
     const title = screen.getByTestId("turn-group-title");
     expect(title).toHaveAttribute("aria-live", "polite");
-    expect(title.className).toContain("status-shimmer");
+    expect(title.className).not.toContain("status-shimmer");
+    // 运行中相位只写在标题里，右侧不再重复一条「执行中」。
+    expect(screen.queryByTestId("turn-phase")).toBeNull();
 
     const meta = screen.getByTestId("turn-group-meta");
     expect(meta).toHaveAttribute("aria-hidden", "true");
@@ -196,7 +207,7 @@ describe("TurnGroup 标题与元信息", () => {
     expect(document.querySelectorAll("[aria-live]")).toHaveLength(1);
 
     rerender(<Harness view={group()} phase={phase("正在思考")} nowMs={9_000} />);
-    expect(screen.getByTestId("turn-group-title").textContent).toBe("正在思考");
+    expect(screen.getByTestId("turn-group-title").textContent).toBe("执行中");
   });
 
   it("运行中时长用客户端锚点，不读日志 ts", () => {
@@ -253,7 +264,7 @@ describe("TurnGroup 标题与元信息", () => {
       <Harness view={group({ running: true })} phase={phase("正在思考")} nowMs={1_000} />,
     );
     expect(screen.getByTestId("turn-block").className).toContain("sweep-host");
-    const surface = screen.getByTestId("turn-group-surface");
+    const surface = screen.getByTestId("turn-group");
     expect(surface.className).toContain("min-h-6");
     expect(surface.className).not.toContain("rounded-md");
     expect(surface.className).not.toContain("hover:bg-surface-hover");

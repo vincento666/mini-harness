@@ -1,0 +1,50 @@
+{
+  "scenario": "U6",
+  "checks": [
+    {
+      "item": "U6 两个并行子会话",
+      "expected": "同批两个 subagent 调用各起一个 running 子会话",
+      "actual": [
+        "003fe33796b8466da52e955c7506115b",
+        "3b0ae314dd184ca380efe8e19ad1726a"
+      ],
+      "ok": true
+    },
+    {
+      "item": "U6 取消其中一个",
+      "expected": "202 {'cancelled': true}",
+      "actual": "202 {\"cancelled\": true}",
+      "ok": true
+    },
+    {
+      "item": "U6 只动一个",
+      "expected": "被取消子 ABORTED、另一子 MODEL_COMPLETED、父 MODEL_COMPLETED 且无 error/abort",
+      "actual": "cancelled=ABORTED other=MODEL_COMPLETED parent=['MODEL_COMPLETED'] parent_aborts=0",
+      "ok": true
+    },
+    {
+      "item": "U6 列表两条 ended",
+      "expected": "两条子会话各一条 ended",
+      "actual": [
+        [
+          "003fe337",
+          "ended"
+        ],
+        [
+          "3b0ae314",
+          "ended"
+        ]
+      ],
+      "ok": true
+    }
+  ],
+  "notes": {
+    "children": [
+      "003fe33796b8466da52e955c7506115b",
+      "3b0ae314dd184ca380efe8e19ad1726a"
+    ]
+  },
+  "verdict": "PASS",
+  "failed": [],
+  "seconds": 13.0
+}

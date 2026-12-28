@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   categoryOf,
   closedLabel,
+  endLabelOf,
   groupCanvas,
   metaOf,
+  stepKeyOf,
+  stepMetaOf,
   titleOf,
+  type StepGroupRow,
   type TurnGroupRow,
 } from "../src/core/groups";
 import type { TranscriptRow } from "../src/core/transcript";
@@ -22,6 +26,7 @@ function group(partial: Partial<TurnGroupRow> = {}): TurnGroupRow {
     counts: {},
     stats: { editedPaths: [], readFiles: 0, commands: 0 },
     liveCategory: null,
+    stopReason: null,
     ...partial,
   };
 }
@@ -36,6 +41,19 @@ function reasoning(seq: number): TranscriptRow {
 
 function retry(seq: number): TranscriptRow {
   return { kind: "retry", attempt: 2, state: "retried", seq };
+}
+
+function step(overrides: Partial<StepGroupRow> = {}): StepGroupRow {
+  return {
+    kind: "step-group",
+    step: 1,
+    turn: 1,
+    seq: 1,
+    running: false,
+    toolCalls: 1,
+    hasText: false,
+    ...overrides,
+  };
 }
 
 describe("categoryOf", () => {
@@ -149,8 +167,34 @@ describe("metaOf 结束态", () => {
   });
 });
 
+describe("endLabelOf 收口状态", () => {
+  it("正常收尾两值与缺省都写已完成", () => {
+    expect(endLabelOf(group({ stopReason: "MODEL_COMPLETED" }))).toBe("已完成");
+    expect(endLabelOf(group({ stopReason: "TOOL_CALLS" }))).toBe("已完成");
+    expect(endLabelOf(group())).toBe("已完成");
+  });
+
+  it("非正常收尾各自说清为什么停", () => {
+    expect(endLabelOf(group({ stopReason: "MAX_STEPS" }))).toBe("已达步数上限");
+    expect(endLabelOf(group({ stopReason: "FENCE_DENIED" }))).toBe("被围栏拒绝");
+    expect(endLabelOf(group({ stopReason: "ABORTED" }))).toBe("已中止");
+    expect(endLabelOf(group({ stopReason: "PROVIDER_ERROR" }))).toBe("模型出错");
+    expect(endLabelOf(group({ stopReason: "CONTEXT_WINDOW_EXCEEDED" }))).toBe("上下文超限");
+  });
+
+  it("熔断轮显示失败态，不是已完成", () => {
+    const label = endLabelOf(group({ stopReason: "TEAM_BUDGET_EXCEEDED" }));
+    expect(label).toBe("团队预算超限");
+    expect(label).not.toBe("已完成");
+  });
+
+  it("沙箱拦截优先于 stop_reason", () => {
+    expect(endLabelOf(group({ stopReason: "FENCE_DENIED", blocked: true }))).toBe("被沙箱拦截");
+  });
+});
+
 describe("groupCanvas", () => {
-  it("全折叠时只留消息与轮尾父行", () => {
+  it("全折叠时只留消息与轮首父行", () => {
     const first = group({ turn: 1, seq: 0 });
     const second = group({ turn: 2, seq: 4, running: true });
     const entries = groupCanvas(
@@ -159,14 +203,14 @@ describe("groupCanvas", () => {
     );
 
     expect(entries).toEqual([
-      { kind: "row", row: message("答", 2) },
       { kind: "group-footer", view: first, open: false },
-      { kind: "row", row: message("问", 4) },
+      { kind: "row", row: message("答", 2) },
       { kind: "group-footer", view: second, open: false },
+      { kind: "row", row: message("问", 4) },
     ]);
   });
 
-  it("展开一轮只多出该轮子行，消息位置不变", () => {
+  it("展开一轮只多出该轮子行，标题行始终在轮首", () => {
     const first = group({ turn: 1, seq: 0 });
     const second = group({ turn: 2, seq: 4, running: true });
     const entries = groupCanvas(
@@ -175,12 +219,12 @@ describe("groupCanvas", () => {
     );
 
     expect(entries).toEqual([
+      { kind: "group-footer", view: first, open: true },
       { kind: "group-child", row: reasoning(1), turn: 1 },
       { kind: "row", row: message("答", 2) },
       { kind: "group-child", row: retry(3), turn: 1 },
-      { kind: "group-footer", view: first, open: true },
-      { kind: "row", row: message("问", 4) },
       { kind: "group-footer", view: second, open: false },
+      { kind: "row", row: message("问", 4) },
     ]);
   });
 
@@ -190,5 +234,50 @@ describe("groupCanvas", () => {
       { kind: "row", row: reasoning(1) },
       { kind: "group-footer", view: group({ turn: 1, seq: 2 }), open: false },
     ]);
+  });
+
+  it("步骤标题排在它那一步的动作行之前，步骤折叠时动作行整段丢弃", () => {
+    const first = group({ turn: 1, seq: 0 });
+    const firstStep = step({ step: 1, seq: 1 });
+    const secondStep = step({ step: 2, seq: 5, running: true });
+    const entries = groupCanvas(
+      [first, firstStep, reasoning(2), retry(3), message("答", 4), secondStep, reasoning(6)],
+      new Set([1]),
+    );
+
+    expect(entries).toEqual([
+      { kind: "group-footer", view: first, open: true },
+      // 第一步已收尾：动作行整段不进条目。
+      { kind: "step-footer", view: firstStep, turn: 1, open: false },
+      { kind: "row", row: message("答", 4) },
+      // 第二步正在跑：默认展开，动作行跟着它。
+      { kind: "step-footer", view: secondStep, turn: 1, open: true },
+      { kind: "step-child", row: reasoning(6), turn: 1, step: 2 },
+    ]);
+  });
+
+  it("展开步骤只多出该步动作行，且只在轮也展开时", () => {
+    const first = group({ turn: 1, seq: 0 });
+    const firstStep = step({ step: 1, seq: 1 });
+    const rows = [first, firstStep, reasoning(2), retry(3)];
+
+    expect(groupCanvas(rows, new Set([1]), new Map([["1:1", true]]))).toEqual([
+      { kind: "group-footer", view: first, open: true },
+      { kind: "step-footer", view: firstStep, turn: 1, open: true },
+      { kind: "step-child", row: reasoning(2), turn: 1, step: 1 },
+      { kind: "step-child", row: retry(3), turn: 1, step: 1 },
+    ]);
+    // 轮折叠时步骤标题不进条目：折叠的轮里不该露出任何 step。
+    expect(groupCanvas(rows, new Set<number>(), new Map([["1:1", true]]))).toEqual([
+      { kind: "group-footer", view: first, open: false },
+    ]);
+  });
+
+  it("步骤标题元信息只列工具数与有无正文", () => {
+    expect(stepMetaOf(step({ toolCalls: 2, hasText: true }))).toBe("2 个工具 · 有正文");
+    expect(stepMetaOf(step({ toolCalls: 0, hasText: true }))).toBe("有正文");
+    expect(stepMetaOf(step({ toolCalls: 1, hasText: false }))).toBe("1 个工具");
+    expect(stepMetaOf(step({ toolCalls: 0, hasText: false }))).toBe("无输出");
+    expect(stepKeyOf({ turn: 2, step: 3 })).toBe("2:3");
   });
 });

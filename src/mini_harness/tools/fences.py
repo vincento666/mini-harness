@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     # 只给类型检查看：运行时导入会绕成 fences → loop → tools.dispatch → fences 的环。
     from mini_harness.loop.settings import ApprovalMode, SandboxLevel, SessionSettings
     from mini_harness.loop.turn_loop import SessionEnv
+    from mini_harness.session.delegation import WriteLeaseTable
 
 FenceCode = Literal[
     "OUTSIDE_WORKSPACE",
@@ -73,6 +74,8 @@ class DispatchContext:
     approval: ApprovalMode
     # OS 写拒绝的会话级开关（m15b）：`bash` 在执行层读它，围栏判定不读。
     os_write_deny: bool = False
+    # 工具联网权限：派发前由 `requires_network` 的工具读它。
+    network_access: bool = True
     reads: Mapping[str, PriorRead] = field(default_factory=dict)
     session: SessionEnv | None = None
     tool_call_id: str | None = None
@@ -90,6 +93,8 @@ class DispatchContext:
     human_driven: bool = True
     # 会话入口：子会话没有目标权威。取值与 `SessionEntry` 一致。
     entry: str = "chat"
+    # 写作用域租约（BL-01）：有会话才有表；没有会话的派发不取租。
+    leases: WriteLeaseTable | None = None
 
     @classmethod
     def from_settings(
@@ -110,6 +115,7 @@ class DispatchContext:
             sandbox=settings.sandbox,
             approval=settings.approval,
             os_write_deny=settings.os_write_deny,
+            network_access=settings.network_access,
             reads=reads or {},
             session=session,
             plan_active=plan_active,
@@ -119,6 +125,7 @@ class DispatchContext:
             todos=todos,
             human_driven=human_driven,
             entry=entry,
+            leases=None if session is None else session.delegation.leases,
         )
 
 
@@ -143,22 +150,52 @@ def path_key(workspace: Path, raw_path: str) -> str:
     相对工作区根解析；`os.path.realpath` 解析 junction 与符号链接；Windows 上 `normcase` 折叠
     大小写，POSIX 上把**已存在的前缀**规范成磁盘上的写法——按这份文件系统自己的行为折叠，
     不按操作系统名字猜：同一个文件换一种写法不能绕过写前必读与 CAS。
+
+    折叠只在「折过去还是同一个文件」时生效：同一目录里两份真实共存的、只在大小写上不同的
+    文件（`a.md` 与 `A.MD`）各自一个键，否则读一份就能写另一份，CAS 与租约都被绕过。
     """
     candidate = Path(raw_path)
     if not candidate.is_absolute():
         candidate = workspace / candidate
     resolved = os.path.realpath(candidate)
     if os.name == "nt":
-        resolved = os.path.normcase(resolved)  # pragma: no cover - Windows 专属
-    else:
-        resolved = str(_folded_existing_prefix(Path(resolved)))
-    return resolved
+        return _windows_key(resolved)  # pragma: no cover - Windows 专属
+    return str(_folded_existing_prefix(Path(resolved)))  # pragma: no cover - POSIX 专属
+
+
+def _windows_key(resolved: str) -> str:  # pragma: no cover - Windows 专属
+    """Windows：`normcase` 仍是折叠来源，只在折叠会落到另一份真实文件时退让。
+
+    `realpath` 已把现存路径折成磁盘写法，`normcase` 真正兜的是**不存在的尾部**（新建文件的
+    两种写法仍同键，两个成员并发创建同名不同写法时仍互斥）；只有按目录开启大小写敏感的 NTFS
+    上，折叠才会指到另一份真实存在的文件，那时保留磁盘写法。
+    """
+    folded = os.path.normcase(resolved)
+    if folded == resolved:
+        return folded
+    try:
+        same = os.path.samefile(resolved, folded)
+    except OSError:
+        # 折叠目标还不存在（新建文件的尾部）：维持折叠，今天的行为不变。
+        return folded
+    return folded if same else resolved
+
+
+def _same_file(left: Path, right: Path) -> bool:  # pragma: no cover - POSIX 专属
+    """两种写法是不是同一个文件。任一侧不存在或 stat 失败都算「不是」。
+
+    折叠是便利，不是权限：判不出来就不折，最坏只是多一把锁、多要一次读，绝不放宽判定。
+    """
+    try:
+        return os.path.samefile(left, right)
+    except OSError:
+        return False
 
 
 _fold_cache: dict[str, dict[str, str]] = {}
 
 
-def _folded_existing_prefix(path: Path) -> Path:
+def _folded_existing_prefix(path: Path) -> Path:  # pragma: no cover - POSIX 专属
     """把路径中已存在的前缀规范成磁盘上的写法；首个不存在的成分之后保持原样。
 
     逐成分在父目录里按 `casefold()` 找磁盘写法（按目录缓存，条目只增不减时映射仍正确）；
@@ -185,6 +222,9 @@ def _folded_existing_prefix(path: Path) -> Path:
                 mapping = {}
             _fold_cache[str(current)] = mapping
         disk_name = mapping.get(name.casefold(), name)
+        if disk_name != name and not _same_file(current / name, current / disk_name):
+            # 折叠会落到同一目录里另一份真实存在的文件：保留请求写法，两份文件各一个键。
+            disk_name = name
         out.append(disk_name)
         current = current / disk_name
     if not out:

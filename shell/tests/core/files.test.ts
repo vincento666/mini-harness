@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EventRecord } from "../../src/core/events";
-import { deriveFileChanges, diffLines, isFullRead, normalizePath, stripNumbering } from "../../src/core/files";
+import { deriveFileChanges, diffLines, fileChangesInRange, isFullRead, normalizePath, stripNumbering } from "../../src/core/files";
 
 let seq = 0;
 function record(type: string, payload: Record<string, unknown>): EventRecord {
@@ -63,6 +63,24 @@ describe("files", () => {
     expect(diff.before).toBeNull();
     expect(diff.removed).toBe(0);
     expect(diff.added).toBe(2);
+  });
+
+  it("按交互区间汇总改过的文件：只算区间内的 write/edit，带聚合增删", () => {
+    seq = 0;
+    const records = [
+      ...read("r1", "a.txt", "1: a\n2: b\n3: c"),
+      call("w1", "write", { file_path: "a.txt", content: "a\nb\nx\ny\nz" }),
+      result("w1", "OK", ""),
+      call("w2", "write", { file_path: "b.md", content: "一\n二" }),
+      result("w2", "OK", ""),
+    ];
+    // 第一次交互只到 w1 的结果（seq 2..3）。
+    const first = fileChangesInRange(records, 2, 3);
+    expect(first).toEqual([{ path: "a.txt", added: 3, removed: 1 }]);
+    // 第二次交互只包含 w2。
+    expect(fileChangesInRange(records, 4, 5)).toEqual([{ path: "b.md", added: 2, removed: 0 }]);
+    // 覆盖整段时按首次变更顺序。
+    expect(fileChangesInRange(records, 0, 5).map((item) => item.path)).toEqual(["a.txt", "b.md"]);
   });
 
   it("edit 的 before/after 与 replace_all", () => {

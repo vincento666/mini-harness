@@ -75,7 +75,7 @@ describe("UsageBar", () => {
     rerender(bar(records(960)));
     expect(screen.getByTestId("usage-occupancy-percent")).toHaveAttribute("data-level", "red");
     expect(screen.getByTestId("occupancy-risk")).toHaveTextContent("超窗风险");
-    expect(screen.getByTestId("usage-occupancy-percent")).toHaveTextContent("◷96%");
+    expect(screen.getByTestId("usage-occupancy-percent")).toHaveTextContent("96%");
 
     await userEvent.click(screen.getByTestId("usage-toggle"));
     expect(screen.getByTestId("usage-occupancy")).toHaveAttribute("data-level", "red");
@@ -104,7 +104,7 @@ describe("UsageBar", () => {
     expect(screen.queryByTestId("reserve-line")).toBeNull();
   });
 
-  it("流式中显示 …，定稿后显示速率", () => {
+  it("流式中显示 …，定稿后显示会话总平均速率", () => {
     const streaming = [
       record("model/request", 1, { step_id: "s1" }),
       record("assistant/chunk", 2, { step_id: "s1", type: "text-delta", text: "a" }, "2026-12-10T00:00:01Z"),
@@ -124,27 +124,34 @@ describe("UsageBar", () => {
         ),
       ]),
     );
-    expect(screen.getByTestId("usage-rate")).toHaveTextContent("10 tok/s");
+    expect(screen.getByTestId("usage-rate")).toHaveTextContent("会话均值 10 tok/s");
     expect(screen.getByTestId("usage-rate")).toHaveAttribute("data-state", "settled");
   });
 
-  it("有 reasoning 边界时分列", () => {
+  it("底部口径是整段会话：两步 20/2s 与 10/4s 合起来是 5 tok/s，不是最近一步的 3 tok/s", () => {
     render(
       bar([
         record("model/request", 1, { step_id: "s1" }, "2026-12-10T00:00:00Z"),
-        record("assistant/chunk", 2, { step_id: "s1", type: "reasoning-delta", text: "t" }, "2026-12-10T00:00:00Z"),
-        record("assistant/chunk", 3, { step_id: "s1", type: "reasoning-delta", text: "t" }, "2026-12-10T00:00:01Z"),
-        record("assistant/chunk", 4, { step_id: "s1", type: "text-delta", text: "a" }, "2026-12-10T00:00:02Z"),
-        record("assistant/chunk", 5, { step_id: "s1", type: "text-delta", text: "b" }, "2026-12-10T00:00:04Z"),
+        record("assistant/chunk", 2, { step_id: "s1", type: "text-delta", text: "a" }, "2026-12-10T00:00:01Z"),
+        record("assistant/chunk", 3, { step_id: "s1", type: "text-delta", text: "b" }, "2026-12-10T00:00:03Z"),
         record(
           "model/response",
-          6,
-          { step_id: "s1", usage: { input_tokens: 1, output_tokens: 10, reasoning_tokens: 4 } },
-          "2026-12-10T00:00:04Z",
+          4,
+          { step_id: "s1", usage: { input_tokens: 1, output_tokens: 20 } },
+          "2026-12-10T00:00:03Z",
+        ),
+        record("model/request", 5, { step_id: "s2" }, "2026-12-10T00:00:03Z"),
+        record("assistant/chunk", 6, { step_id: "s2", type: "text-delta", text: "c" }, "2026-12-10T00:00:04Z"),
+        record("assistant/chunk", 7, { step_id: "s2", type: "text-delta", text: "d" }, "2026-12-10T00:00:08Z"),
+        record(
+          "model/response",
+          8,
+          { step_id: "s2", usage: { input_tokens: 1, output_tokens: 10 } },
+          "2026-12-10T00:00:08Z",
         ),
       ]),
     );
-    expect(screen.getByTestId("usage-rate")).toHaveTextContent("思考 4 tok/s · 正文 3 tok/s");
+    expect(screen.getByTestId("usage-rate")).toHaveTextContent("会话均值 5 tok/s");
   });
 
   it("定稿但无 usage 时不显示速率", () => {

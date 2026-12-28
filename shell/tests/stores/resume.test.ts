@@ -178,6 +178,40 @@ describe("打开已结束会话", () => {
     expect(spies.requestResume).not.toHaveBeenCalled();
   });
 
+  it("运行中子会话走只读直播，不回放也不 resume（1.2）", async () => {
+    useAppStore.setState({
+      sessions: [entry("running", { depth: 1, parent_session_id: "p".repeat(32) })],
+    });
+
+    useAppStore.getState().selectSession(ID);
+    expect(spies.requestResume).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(spies.connectLiveSession).toHaveBeenCalledWith(ID, expect.anything()),
+    );
+    expect(spies.loadSnapshot).toHaveBeenCalledWith(ID, expect.anything());
+    // 1.1 的中间态是「running 行点开走 /history/events → 404」，这里钉住不再回放。
+    expect(spies.replayHistory).not.toHaveBeenCalled();
+    expect(useAppStore.getState().sessions[0].status).toBe("running");
+  });
+
+  it("子会话收尾后同一条目回落只读回放（3.2）", async () => {
+    useAppStore.setState({
+      sessions: [entry("running", { depth: 1, parent_session_id: "p".repeat(32) })],
+    });
+    useAppStore.getState().selectSession(ID);
+    await vi.waitFor(() => expect(spies.connectLiveSession).toHaveBeenCalledTimes(1));
+
+    spies.connectLiveSession.mockClear();
+    // `selectSession` 对同一个 id 是幂等的，先切走再切回才算重新打开。
+    useAppStore.setState({
+      currentSessionId: null,
+      sessions: [entry("ended", { depth: 1, parent_session_id: "p".repeat(32) })],
+    });
+    useAppStore.getState().selectSession(ID);
+    await vi.waitFor(() => expect(spies.replayHistory).toHaveBeenCalledTimes(1));
+    expect(spies.connectLiveSession).not.toHaveBeenCalled();
+  });
+
   it("自动恢复失败：写分类文案、回退历史但不置回放终态", async () => {
     spies.requestResume.mockRejectedValue(new ApiError(409, "WORKSPACE_MISSING", "工作区不存在"));
     spies.replayHistory.mockImplementation(

@@ -1,0 +1,113 @@
+{
+  "scenario": "U5",
+  "checks": [
+    {
+      "item": "U5 冻结面 /health",
+      "expected": "protocol=1、features=['delta','chunks']、capabilities 五键",
+      "actual": "protocol=1 features=['delta', 'chunks'] capabilities=['allow_auto_approval', 'allow_danger_full_access', 'approval_timeout_seconds', 'max_sessions', 'queue_depth']",
+      "ok": true
+    },
+    {
+      "item": "U5 GET /sessions 九键",
+      "expected": "每条恰九键",
+      "actual": [
+        [
+          "created_at",
+          "depth",
+          "last_seq",
+          "parent_session_id",
+          "session_id",
+          "status",
+          "title",
+          "turns",
+          "workspace"
+        ]
+      ],
+      "ok": true
+    },
+    {
+      "item": "U5 成功委派回执",
+      "expected": "八键、receipt==1、child_session_id 与列表一致",
+      "actual": "keys=['child_session_id', 'duration_ms', 'failure_code', 'receipt', 'status', 'steps', 'stop_reason', 'turns'] receipt=1 child=a83bd27ebfc940239e35882dc145126d",
+      "ok": true
+    },
+    {
+      "item": "U5 父 SSE 帧序列",
+      "expected": "与基线逐帧一致（event 序列 + payload 键集合）",
+      "actual": "本分支 16 帧 / 基线 16 帧 / equal=True",
+      "ok": true
+    }
+  ],
+  "notes": {
+    "health": {
+      "protocol": 1,
+      "sessions": 0,
+      "features": [
+        "delta",
+        "chunks"
+      ],
+      "capabilities": {
+        "allow_danger_full_access": false,
+        "allow_auto_approval": true,
+        "max_sessions": 4,
+        "queue_depth": 1,
+        "approval_timeout_seconds": 300
+      }
+    },
+    "session_entry_keys": [
+      [
+        "created_at",
+        "depth",
+        "last_seq",
+        "parent_session_id",
+        "session_id",
+        "status",
+        "title",
+        "turns",
+        "workspace"
+      ],
+      [
+        "created_at",
+        "depth",
+        "last_seq",
+        "parent_session_id",
+        "session_id",
+        "status",
+        "title",
+        "turns",
+        "workspace"
+      ]
+    ],
+    "receipt": {
+      "receipt": 1,
+      "child_session_id": "a83bd27ebfc940239e35882dc145126d",
+      "status": "ok",
+      "stop_reason": "MODEL_COMPLETED",
+      "turns": 1,
+      "steps": 1,
+      "duration_ms": 20,
+      "failure_code": null
+    },
+    "parent_frames": [
+      "session/start",
+      "turn/start",
+      "user/message",
+      "step/start",
+      "context/assembled",
+      "model/request",
+      "model/response",
+      "tool/call",
+      "tool/result",
+      "step/end",
+      "step/start",
+      "context/assembled",
+      "model/request",
+      "model/response",
+      "step/end",
+      "turn/end"
+    ]
+  },
+  "verdict": "PASS",
+  "failed": [],
+  "seconds": 0.9
+}

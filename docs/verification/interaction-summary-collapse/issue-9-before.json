@@ -1,0 +1,14 @@
+{
+  "samples": 205,
+  "longTasks": 4,
+  "clicks": 30,
+  "scrollMoves": 30,
+  "scrollable": true,
+  "maxGapMs": 766.6,
+  "p95GapMs": 16.8,
+  "gapsOver200": 3,
+  "maxLongTaskMs": 768,
+  "longTaskTotalMs": 1612,
+  "maxClickMs": 3.3,
+  "p95ClickMs": 3
+}

@@ -110,7 +110,7 @@ test("375px 中栏可用、左栏收起可打开；900px 右栏抽屉不挤压�
   await expect(page.getByTestId("rail-backdrop")).toBeHidden();
 });
 
-test("会话项命中区 ≥ 24px，输入焦点有 2px 焦点环", async ({ page, request }) => {
+test("会话项命中区 ≥ 24px，输入焦点时卡片出现发丝焦点环", async ({ page, request }) => {
   const sessionId = await seed(request, `${process.cwd()}/.e2e/ws-s4-a11y`);
   await open(page, sessionId);
 
@@ -119,9 +119,11 @@ test("会话项命中区 ≥ 24px，输入焦点有 2px 焦点环", async ({ pag
     .evaluate((node) => node.getBoundingClientRect().height);
   expect(height).toBeGreaterThanOrEqual(24);
 
+  // 原型把焦点指示放在 composer 卡片上（0.5px 发丝环），输入框本身不画 outline。
+  const card = page.getByTestId("composer-card");
+  const idleShadow = await card.evaluate((node) => getComputedStyle(node).boxShadow);
   await page.getByTestId("composer-input").focus();
-  const outline = await page
-    .getByTestId("composer-input")
-    .evaluate((node) => getComputedStyle(node).outlineWidth);
-  expect(outline).toBe("2px");
+  const focusShadow = await card.evaluate((node) => getComputedStyle(node).boxShadow);
+  expect(focusShadow).not.toBe(idleShadow);
+  expect(focusShadow).toContain("0.5px");
 });

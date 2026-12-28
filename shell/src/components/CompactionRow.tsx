@@ -13,7 +13,7 @@ export default function CompactionRowView({ row }: { row: CompactionRow }) {
       data-testid="compaction-row"
       data-seq={row.seq}
       data-expandable={expandable}
-      className="rounded border border-neutral-800 bg-neutral-900/40 px-3 py-2 text-xs text-neutral-500"
+      className="rounded border border-neutral-800 bg-surface-raised/40 px-3 py-2 text-xs text-neutral-500"
     >
       <button
         type="button"

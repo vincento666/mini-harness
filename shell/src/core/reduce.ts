@@ -20,3 +20,21 @@ export function reduce(state: ProjectionState, frame: Frame): ProjectionState {
   const paged = pageRecords(records);
   return { lastSeq: frame.seq, records: paged.records, foldedTurns: paged.foldedTurns };
 }
+
+/**
+ * 一批帧的投影：一串流式 chunk 到达时不逐帧复制数组、不逐帧分页。
+ * 语义与逐帧 `reduce` 相同（去重、游标只增、分页是记录的纯函数），只是为了
+ * 把「每来一条 chunk 就整棵树重算」压成一次（UAT-Bug9）。
+ */
+export function reduceMany(state: ProjectionState, frames: readonly Frame[]): ProjectionState {
+  let lastSeq = state.lastSeq;
+  const accepted: EventRecord[] = [];
+  for (const frame of frames) {
+    if (frame.kind !== "durable" || frame.seq <= lastSeq) continue;
+    lastSeq = frame.seq;
+    accepted.push(frame.record);
+  }
+  if (accepted.length === 0) return state;
+  const paged = pageRecords([...state.records, ...accepted]);
+  return { lastSeq, records: paged.records, foldedTurns: paged.foldedTurns };
+}

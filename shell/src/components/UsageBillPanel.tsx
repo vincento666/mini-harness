@@ -89,7 +89,7 @@ export default function UsageBillPanel({
   return (
     <div
       data-testid="usage-bill-overlay"
-      className="fixed inset-0 z-40 flex items-start justify-center bg-black/60 p-4 pt-16"
+      className="fixed inset-0 z-panel flex items-start justify-center bg-black/60 p-4 pt-16"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -99,14 +99,14 @@ export default function UsageBillPanel({
         aria-modal="true"
         aria-label="用量账单"
         data-testid="usage-bill"
-        className="max-h-[80vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-950 p-4 text-xs text-neutral-300 shadow-xl"
+        className="max-h-overlay w-full max-w-3xl overflow-y-auto rounded-lg border border-line-strong bg-surface p-4 text-xs text-neutral-300 shadow-panel"
       >
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-neutral-100">用量账单</h2>
+          <h2 className="text-sm font-semibold text-fg">用量账单</h2>
           <button
             type="button"
             data-testid="usage-bill-close"
-            className="rounded px-2 py-1 text-neutral-400 hover:text-neutral-100"
+            className="rounded px-2 py-1 text-neutral-400 hover:text-fg"
             onClick={onClose}
           >
             关闭
@@ -233,7 +233,7 @@ export default function UsageBillPanel({
               <tbody>
                 {report.steps.map((step) => (
                   <tr key={step.step_id} data-testid="usage-bill-step">
-                    <td className="max-w-[16rem] truncate py-0.5 pr-2">{step.step_id}</td>
+                    <td className="max-w-64 truncate py-0.5 pr-2">{step.step_id}</td>
                     <td className="py-0.5 pr-2">
                       <Buckets usage={step.usage} />
                     </td>
@@ -249,7 +249,7 @@ export default function UsageBillPanel({
           <button
             type="button"
             data-testid="usage-bill-csv"
-            className="rounded border border-neutral-700 px-2 py-1 hover:text-neutral-100"
+            className="rounded border border-line-strong px-2 py-1 hover:text-fg"
             onClick={exportCsv}
           >
             导出 CSV
@@ -257,7 +257,7 @@ export default function UsageBillPanel({
           <button
             type="button"
             data-testid="usage-bill-log"
-            className="rounded border border-neutral-700 px-2 py-1 hover:text-neutral-100 disabled:opacity-50"
+            className="rounded border border-line-strong px-2 py-1 hover:text-fg disabled:opacity-50"
             disabled={sessionId === null || busy}
             onClick={() => void exportLog()}
           >

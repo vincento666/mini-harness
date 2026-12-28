@@ -22,8 +22,10 @@ from mini_harness.loop.turn_loop import (
     STOP_FENCE_DENIED,
     STOP_MAX_STEPS,
     STOP_MODEL_COMPLETED,
+    STOP_NETWORK_ERROR,
     STOP_PROVIDER_ERROR,
     STOP_REASONS,
+    STOP_TEAM_BUDGET_EXCEEDED,
     STOP_TOOL_CALLS,
     RoundSettlement,
     RunOutcome,
@@ -41,6 +43,7 @@ from mini_harness.loop.turn_loop import (
     run_turn,
     settle_turn,
     start_session,
+    take_team_message,
 )
 
 __all__ = [
@@ -61,8 +64,10 @@ __all__ = [
     "STOP_FENCE_DENIED",
     "STOP_MAX_STEPS",
     "STOP_MODEL_COMPLETED",
+    "STOP_NETWORK_ERROR",
     "STOP_PROVIDER_ERROR",
     "STOP_REASONS",
+    "STOP_TEAM_BUDGET_EXCEEDED",
     "STOP_TOOL_CALLS",
     "ProviderEndpoint",
     "RoundSettlement",
@@ -82,4 +87,5 @@ __all__ = [
     "run_turn",
     "settle_turn",
     "start_session",
+    "take_team_message",
 ]

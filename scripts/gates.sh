@@ -19,9 +19,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-uv run ruff format --diff src tests
-uv run ruff check src tests
-uv run mypy --strict src
+# 必须 frozen：`aiohttp>=3.14.5` 无上界，uv 在 Python 3.13 上会重新解析依赖并因该版本被 yank 而失败。
+UV_FROZEN=1 uv run --frozen ruff format --diff src tests
+UV_FROZEN=1 uv run --frozen ruff check src tests
+UV_FROZEN=1 uv run --frozen mypy --strict src
 
-uv run coverage run -m pytest -q \
-  --basetemp=".tmp/gates-$(date +%Y%m%d-%H%M%S)" -p no:cacheprovider
+basetemp=".tmp/gates-$(date +%Y%m%d-%H%M%S)"
+# pytest 只 mkdir basetemp 的最后一级（`parents=False`），父目录不在就每条用例都 FileNotFoundError。
+mkdir -p "$(dirname "$basetemp")"
+
+UV_FROZEN=1 uv run --frozen coverage run -m pytest -q \
+  --basetemp="$basetemp" -p no:cacheprovider

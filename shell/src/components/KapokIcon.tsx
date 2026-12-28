@@ -12,13 +12,14 @@ const SEGMENTS = [
 
 interface KapokIconProps {
   running: boolean;
+  className?: string;
 }
 
 /**
  * 点阵木棉：静态层 35%，运行中另叠 85% 高亮层并用 `.kapok-sweep` 遮罩扫光。
  * 根节点整层 aria-hidden——图标只是标题的装饰。
  */
-export default function KapokIcon({ running }: KapokIconProps) {
+export default function KapokIcon({ running, className = "" }: KapokIconProps) {
   const uid = useId().replace(/:/g, "");
   const dotsId = `kapok-dots-${uid}`;
   const clipId = `kapok-clip-${uid}`;
@@ -27,7 +28,7 @@ export default function KapokIcon({ running }: KapokIconProps) {
       data-testid="kapok-icon"
       data-running={running}
       aria-hidden="true"
-      className="size-4 shrink-0 text-fg-muted"
+      className={`size-4 shrink-0 text-fg-muted ${className}`}
     >
       <svg viewBox="0 0 106 102" width="16" height="16" className="size-full">
         <defs>

@@ -57,4 +57,19 @@ describe("EventTimeline", () => {
     expect(row).toHaveAttribute("data-expanded", "true");
     expect(row?.querySelector('[data-testid="event-json"]')).toBeInTheDocument();
   });
+
+  it("每行右侧都有展开/折叠指示箭头（UAT-B12a）", () => {
+    render(<EventTimeline records={records} focusSeq={null} />);
+
+    const rows = screen.getAllByTestId("event-row");
+    for (const row of rows) {
+      const chevron = row.querySelector('[data-testid="event-chevron"]');
+      expect(chevron).not.toBeNull();
+      expect(chevron?.getAttribute("class")).not.toContain("rotate-90");
+    }
+    fireEvent.click(rows[0]?.querySelector('[data-testid="event-toggle"]') as HTMLElement);
+    expect(
+      rows[0]?.querySelector('[data-testid="event-chevron"]')?.getAttribute("class"),
+    ).toContain("rotate-90");
+  });
 });

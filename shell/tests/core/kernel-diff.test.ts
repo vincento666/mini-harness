@@ -29,17 +29,32 @@ function shellProjection(): DisplayMessage[] {
   );
 }
 
+/**
+ * 跑内核 helper 并把 stdout 解析成消息序列。`env` 是附加环境变量：
+ * `PYTHONIOENCODING` 用来在 POSIX 上复现 Windows 的窄输出编码（cp1252）。
+ */
+function kernelProjection(env: NodeJS.ProcessEnv = {}): DisplayMessage[] {
+  const output = execFileSync(
+    "uv",
+    // 必须 frozen：裸 `uv run` 会重新解析依赖，`aiohttp>=3.14.5` 在 Python 3.13 上无解。
+    ["run", "--frozen", "--project", "..", "python", "tests/kernel_projection.py", FIXTURE],
+    { cwd: SHELL_ROOT, encoding: "utf8", timeout: 120_000, env: { ...process.env, ...env } },
+  );
+  return JSON.parse(output) as DisplayMessage[];
+}
+
 describe("内核 fold ↔ 壳 reducer 差分", () => {
   it("同一段捕获帧的消息序列逐条相等", () => {
-    const output = execFileSync(
-      "uv",
-      ["run", "--project", "..", "python", "tests/kernel_projection.py", FIXTURE],
-      { cwd: SHELL_ROOT, encoding: "utf8", timeout: 120_000 },
-    );
-    const kernel = JSON.parse(output) as DisplayMessage[];
+    const kernel = kernelProjection();
     const shell = shellProjection();
 
     expect(shell.length).toBeGreaterThan(1);
     expect(shell).toEqual(kernel);
+  });
+
+  // Windows 的 stdout 默认是 cp1252，`ensure_ascii=False` 写中文会 UnicodeEncodeError；
+  // 这里用 `PYTHONIOENCODING=cp1252` 在 POSIX 上复现同一条失败路径，判据是「照样出 utf-8 JSON」。
+  it("输出流是窄编码（Windows cp1252）时仍输出 utf-8", () => {
+    expect(kernelProjection({ PYTHONIOENCODING: "cp1252" })).toEqual(shellProjection());
   });
 });

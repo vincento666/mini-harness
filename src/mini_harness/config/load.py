@@ -25,12 +25,15 @@ SETTINGS_FIELDS: dict[str, tuple[type[Any], ...]] = {
     "append_system_prompt": (str,),
     "sandbox": (str,),
     "approval": (str,),
+    "network_access": (bool,),
     "reasoning_effort": (str,),
     "tools": (list,),
     # 子代理 preset：一张嵌套表，形状与校验细节在 config/assembly.build_registry 里。
     "subagent": (dict,),
     # 目标轮次策略：三键嵌套表，形状与校验在 config/assembly.build_goal_policy 里。
     "goal": (dict,),
+    # 团队预算（C-08）：`[team.budget]` 三键嵌套表，校验在 build_team_budget 里。
+    "team": (dict,),
     # 记忆开关：目前只有 `recall`（默认关闭），校验在 config/assembly.build_memory_options。
     "memory": (dict,),
     "session_dir": (str,),

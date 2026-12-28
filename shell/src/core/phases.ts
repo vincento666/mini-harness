@@ -236,6 +236,25 @@ export function derivePhase(
   return null;
 }
 
+/**
+ * 底部状态条的会话级进度：第 N 轮 · 第 M 步（都从 1 起）。
+ * 只数 `turn/start` 与 `step/start`，不掺相位词；还没开轮时返回 null。
+ */
+export function sessionProgress(records: readonly EventRecord[]): string | null {
+  let turns = 0;
+  let steps = 0;
+  for (const record of records) {
+    if (record.type === "turn/start") {
+      turns += 1;
+      steps = 0;
+    } else if (record.type === "step/start") {
+      steps += 1;
+    }
+  }
+  if (turns === 0) return null;
+  return `第 ${turns} 轮 · 第 ${Math.max(steps, 1)} 步`;
+}
+
 /** 等首 token 的附加提示：0–10s 无附加，10–30s 提示仍在等待，30s+ 提示检查端点。 */
 export function waitHint(elapsedMs: number): string | null {
   if (elapsedMs >= 30_000) return "仍在等待，请检查端点与连接";

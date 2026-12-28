@@ -5,7 +5,7 @@
 # `permissions` 显式收窄到 `contents: read` + `pull-requests: write`（默认 token 权限可能更宽）。
 #
 # base 映射：`.github/auto-pr-bases.json` 是扁平 JSON 对象，schema 为 {head 分支前缀: base 分支}，
-# 例如 {"change/foo-": "exp/agent-team-0.1.5"}。按键的字符长度做「最长前缀」匹配，未命中回落
+# 例如 {"change/": "exp/agent-team-0.1.5"}。按键的字符长度做「最长前缀」匹配，未命中回落
 # `main`；文件缺失、内容为空或不是对象时同样回落 `main`（安全默认）。一次性堆叠的分支不必写入。
 name: auto-pr
 
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # fetch-depth: 0 是必须的：正文要 `git log --oneline origin/main..HEAD`，浅克隆算不出这段区间。
+      # fetch-depth: 0 是必须的：正文要 `git log --oneline origin/<base>..HEAD`，浅克隆算不出这段区间。
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -39,7 +39,6 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin main
 
           # 解析 base：读映射文件，最长前缀优先；缺失 / 空 / 坏 JSON 一律回落 main。
           mapping='{}'
@@ -53,6 +52,12 @@ jobs:
             | if length > 0 then .[-1].value else "main" end
           ')
 
+          # 显式更新 base 的远端引用：正文按 origin/<base>..HEAD 取本分支自己的提交。
+          git fetch --no-tags origin "main:refs/remotes/origin/main"
+          if [ "$BASE" != "main" ]; then
+            git fetch --no-tags origin "${BASE}:refs/remotes/origin/${BASE}"
+          fi
+
           # 去重只看 head：同一 head 已有 open PR 就不再建，不管它指向哪个 base。
           existing=$(gh pr list --head "$BRANCH" --state open --json number --jq 'length')
           if [ "$existing" -gt 0 ]; then
@@ -62,6 +67,6 @@ jobs:
 
           body=$(
             printf '推送 `%s` 时自动创建。\n\n提交：\n\n```\n%s\n```\n\nDo not merge; 由用户转 ready 并人审合并\n' \
-              "$BRANCH" "$(git log --oneline origin/main..HEAD)"
+              "$BRANCH" "$(git log --oneline "origin/${BASE}..HEAD")"
           )
           gh pr create --draft --base "$BASE" --head "$BRANCH" --title "[auto] $BRANCH" --body "$body"

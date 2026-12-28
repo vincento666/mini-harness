@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expandInteractions } from "./reveal";
 
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
@@ -122,7 +123,8 @@ test("活会话两段式：snapshot 基线被无游标全量回放替换且刷�
   await expect(page.getByTestId("message-row")).toHaveCount(2);
   await expect(page.getByTestId("message-row").first()).toHaveAttribute("data-role", "user");
   await expect(page.getByTestId("message-row").nth(1)).toContainText("mock 回答");
-  // 轮父行恒在轮尾且默认折叠；它本身就是该轮的标记，不再有单独的轮分隔行。
+  // 交互总标题先收起；展开它才看得到轮父行（恒在轮尾、默认折叠）。
+  await expandInteractions(page);
   await expect(page.getByTestId("turn-group")).toHaveCount(1);
   await expect(page.getByTestId("turn-group")).toHaveAttribute("data-open", "false");
 
@@ -149,7 +151,13 @@ test("活会话两段式：snapshot 基线被无游标全量回放替换且刷�
   await page.getByTestId(`session-item-${sessionId}`).click();
   await expect(page.getByTestId("canvas-baseline")).toHaveCount(0);
   await expect(page.getByTestId("message-row")).toHaveCount(2);
-  // 展开状态只存客户端，刷新后回到默认折叠；行集合不重不漏。
+  // 展开状态只存客户端，刷新后交互与轮次都回到默认折叠。
+  await expect(page.getByTestId("interaction-title").first()).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expandInteractions(page);
+  // 行集合不重不漏。
   await expect.poll(rowKeys).toEqual(before);
 });
 

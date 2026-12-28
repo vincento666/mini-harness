@@ -1,0 +1,3 @@
+$ pytest -q tests/test_cli_subagent.py tests/test_subagent.py tests/test_cli_host.py -k 'live_children or resumed_session_is_listed_once or subagent or child'
+....................................................                     [100%]
+52 passed, 55 deselected in 23.33s

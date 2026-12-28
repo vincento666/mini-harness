@@ -21,6 +21,7 @@ DECLARED_ERROR_TYPES = {
     "error/abort",
     "error/fence",
     "error/context",
+    "error/network",
 }
 
 

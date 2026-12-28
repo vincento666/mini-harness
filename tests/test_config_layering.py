@@ -72,6 +72,17 @@ def test_a_settings_shaped_config_validates() -> None:
     assert validate_config({"max_steps": 3, "tools": ["read", "bash"]}) is None
 
 
+def test_network_access_defaults_open_and_the_config_can_close_it() -> None:
+    assert layer_settings(argparse.Namespace(), {}, {}).network_access is True
+    assert (
+        layer_settings(argparse.Namespace(), {"network_access": False}, {}).network_access is False
+    )
+    assert validate_config({"network_access": False}) is None
+    assert validate_config({"network_access": "no"}) == ConfigFailure(
+        "CONFIG_INVALID_VALUE", "键 network_access 的值类型不对：str"
+    )
+
+
 def test_an_integer_ratio_is_normalized_to_float() -> None:
     effective = layer_settings(
         argparse.Namespace(),

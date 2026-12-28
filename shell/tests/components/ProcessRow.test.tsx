@@ -132,11 +132,11 @@ describe("ProcessRow", () => {
       </Harness>,
     );
     const surface = screen.getByTestId("demo-surface");
-    expect(surface.className).toContain("min-h-6");
-    expect(surface.className).toContain("px-2");
+    expect(surface.className).toContain("min-h-5");
     expect(surface.className).not.toContain("rounded-md");
     expect(surface.className).not.toContain("hover:bg-surface-hover");
-    expect(screen.getByTestId("demo-summary").className).toContain("leading-6");
+    expect(screen.getByTestId("demo").className).toContain("step");
+    expect(screen.getByTestId("demo-summary").className).toContain("flex");
     fireEvent.click(screen.getByRole("button", { name: "展开命令详情" }));
     const region = screen.getByRole("region");
     expect(region.className).toContain("ml-6");
