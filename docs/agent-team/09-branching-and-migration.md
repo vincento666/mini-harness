@@ -6,8 +6,9 @@
 
 ## 0. 一句话结论
 
-- **`exp/agent-team-0.1.5` 是唯一干线**：feature 从 exp 切、按天 rebase、PR 回 exp；nightly 是 exp 的只读日快照；release 从 exp 切；`main` 只读，只在发版点由 release PR 收口。
+- **`exp/agent-team-0.1.5` 是唯一干线**：feature 从 exp 切、新分支首推前 rebase、PR 开出后 `git merge exp` 对齐；nightly 是 exp 的只读日快照；release 从 exp 切；`main` 只读，只在发版点由 release PR 收口。
 - **当前分歧已越过发版对齐阈值**：exp 领先 main `383` 个提交、`895` 个文件、`+94,330/−2,727` 行（measured），应立即进入发版对齐评估；但触发的是对齐与准备，合 `main` 仍受 05 的壳稳定门、三端 `gates`、独立验收 PASS 与用户人审约束（05 原文，measured）。
+- **下一版版本号已定 `2.0.0`**（用户裁决 2026-12-28）：release 从 exp 切 `release/2.0.0`；nightly 版本形态 `2.0.0-nightly.<日期>.<sha>`；版本落点与 tag 现状见 §5（实测）。
 - **workbench 迁入选「本地服务」**：workbench 仓库只保留 `packages/core` 与无旧 UI 的本地服务，mini 的 exp 只放适配器；不选 vendored 包。
 
 ## 1. 分支模型
@@ -16,25 +17,25 @@
 | --- | --- | --- | --- | --- |
 | `main` | 稳定发布线 | — | — | 只读；只接收 release PR；不直接收 feature/exp/nightly；禁止 force push、禁止改写历史。 |
 | `exp/agent-team-0.1.5` | 事实干线 | 当前由 main 长出 | — | 所有 feature PR 的 base；nightly 与 release 的切出点；只经 PR 合入；禁止 force push。当前与 main 无分叉（`0` behind，measured）。 |
-| `feature`（`change/<id>` / `fix/<slug>` / `docs/<slug>`） | 单 change 工作分支 | `exp` 当前 head | `exp` | 一分支一写者；按天 rebase；合并即删；不得作为长期分支。 |
-| `integration/nightly-YYYY-MM-DD` | 日集成快照 | `exp` 当前 head | 不合入 | 只读快照，不承接提交、不 cherry-pick、不 promote、不合并 main；每天从 exp 重切；过期即删。现有 7 个 nightly 分支，`nightly-2026-12-26 == exp@defec11b`（measured）。 |
-| `release/<version>` | 发版稳定分支 | 发版对齐后从 `exp` 切 | `main`（仅 release PR） | 功能冻结，只收 `fix:` 与发布说明；合 main 并打 tag 后冻结保留供 hotfix，下一版本发版后删除。当前无 `release/*` 分支（measured）。 |
+| `feature`（`change/<id>` / `fix/<slug>` / `docs/<slug>`） | 单 change 工作分支 | `exp` 当前 head | `exp` | 一分支一写者；新分支首推前 rebase，PR 开出后 `git merge exp` 对齐（不改写远端历史）；合并即删；不得作为长期分支。 |
+| `integration/nightly-YYYY-MM-DD` | 日集成快照 | `exp` 当前 head | 不合入 | 只读快照，不承接提交、不 cherry-pick、不 promote、不合并 main；版本形态 `2.0.0-nightly.<日期>.<sha>`（用户定）；每天从 exp 重切；过期即删。现有 7 个 nightly 分支，`nightly-2026-12-26 == exp@defec11b`（measured）。 |
+| `release/2.0.0`（下一版） | 发版稳定分支 | 发版对齐后从 `exp` 切 | `main`（仅 release PR） | 功能冻结，只收 `fix:` 与发布说明；合 main 并打 tag 后冻结保留供 hotfix，下一版本发版后删除。当前无 `release/*` 分支（measured）。 |
 
 **关系图**
 
 ```
 feature ──PR──> exp ──cut──> nightly/YYYY-MM-DD（只读快照，不合 main）
                  │
-                 └──cut──> release/x.y.z ──release PR──> main（只读，打 tag）
+                 └──cut──> release/2.0.0 ──release PR──> main（只读，打 tag）
 fix: exp ──cherry-pick -x──> release；hotfix 例外：release ──同日回补──> exp
 ```
 
 ## 2. feature 的 rebase 与退役
 
 - **切出**：从 `origin/exp/agent-team-0.1.5` 当前 head 切出，PR base 固定为 exp（measured：近期 PR 均以 exp 为 base）。
-- **按天 rebase**：每天开工前执行 `git fetch origin && git rebase origin/exp/agent-team-0.1.5`；rebase 后只对**本人 feature 分支**使用 `git push --force-with-lease`。`main` / `exp` / `nightly` / `release` 一律禁止 force push（`inferred`：按天 rebase 必须改写 feature 历史；与团队规则「agent 不 force push」的例外需人确认，待核）。
-- **冲突**：只允许在本人改动白名单内解冲突并跑相关门禁；冲突落在白名单外、涉及其他 change 的写域、或出现语义冲突时，`rebase --abort` 并上报，不得默默选边或扩大白名单。
-- **退役**：合并后立即删远端分支；被新 change 取代、PR 关闭、或连续 `5` 个工作日无提交且未 rebase 的分支标 `stale` 并退役（删分支，在 change 记录保留最后 SHA 与原因）。禁止复用已合并分支名。
+- **按天对齐**：每天开工前 `git fetch origin`。新分支首推前先 rebase 到 `origin/exp/agent-team-0.1.5`；PR 开出后不再 rebase、不改写远端历史，改用 `git merge origin/exp/agent-team-0.1.5` 对齐并接受合并提交。`main` / `exp` / `nightly` / `release` 一律禁止 force push。
+- **冲突**：只允许在本人改动白名单内解冲突并跑相关门禁；首推前 rebase 冲突落在白名单外、涉及其他 change 的写域或出现语义冲突时 `rebase --abort` 并上报；PR 开出后 `git merge exp` 冲突同样先 `merge --abort` 上报，不得默默选边或扩大白名单。
+- **退役**：合并后立即删远端分支；被新 change 取代、PR 关闭、或连续 `5` 个工作日无提交且未对齐 exp 的分支标 `stale` 并退役（删分支，在 change 记录保留最后 SHA 与原因）。禁止复用已合并分支名。
 - **并行上限**：沿用每项目 WIP 上限 `2`（`1` 个写任务 + `1` 个读/调研任务）（团队规范，待核是否对 mini 单项目单列）。
 
 ## 3. 分歧到多大触发发版对齐
@@ -51,29 +52,63 @@ fix: exp ──cherry-pick -x──> release；hotfix 例外：release ──同
 | 协议/durable 事件/数据格式不兼容，或安全修复 | 任意 | 当前 `protocol` 1（待核后续） | 出现即触发（inferred） |
 | 用户指定发版点 | 任意 | — | 立即触发 |
 
-**当前结论**：四项已越线，立即进入发版对齐；动作依次为 `scripts/branch-inventory.sh` 盘点、未归档 change 逐个收口、全量门禁/真实端点/UAT/变异/Learning Gate、确定版本号、从 exp 切 `release/<version>`。**合 main 的额外闸门**：05 的「功能与产品壳稳定」门 + 三端 `gates` 全绿 + 独立验收 PASS + 用户人审（05，measured）。壳不稳定不阻塞 exp 推进，只阻塞 exp → main。
+**当前结论**：四项已越线，立即进入发版对齐；动作依次为 `scripts/branch-inventory.sh` 盘点、未归档 change 逐个收口、全量门禁/真实端点/UAT/变异/Learning Gate、使用已定版本号 `2.0.0`、从 exp 切 `release/2.0.0`。**合 main 的额外闸门**：05 的「功能与产品壳稳定」门 + 三端 `gates` 全绿 + 独立验收 PASS + 用户人审（05，measured）。壳不稳定不阻塞 exp 推进，只阻塞 exp → main。
 
 ## 4. release 与 cherry-pick 方向
 
-- **切出**：发版对齐通过后，从 `exp` 当前 head 切 `release/<version>`；版本号由发版对齐时人定（待核）；不从 nightly 切，不从 main 切。
+- **切出**：发版对齐通过后，从 `exp` 当前 head 切 `release/2.0.0`；下一版版本号已定 `2.0.0`（用户裁决 2026-12-28）；不从 nightly 切，不从 main 切。
 - **冻结**：release 只收 `fix:`、发布说明与版本号变更；不收 feature、refactor、docs 大改。
 - **默认方向 `exp → release`**：修复先合入 exp（过 exp 的 PR 门禁），再 `git cherry-pick -x <sha>` 到 release；PR 里记录源 SHA。禁止从 release 反向合入 exp。
-- **唯一例外 `release → exp`（hotfix）**：release 已切且修复不能等 exp 时，可先在 release 落修复，同一天 `cherry-pick -x` 回补 exp，记录两侧 SHA；次日按天 rebase 的 feature 以 exp 为准。
-- **`release → main`**：只通过 release PR；用户人审合并后打 `v<version>` tag。禁止 `main → exp` 合并或 cherry-pick；若 main 出现 exp 没有的提交（只读被破坏），停下核对，不得自行对齐。
-- **nightly**：不参与 cherry-pick、不 promote、不合 main；它只是 exp 的集成验证快照。
+- **唯一例外 `release → exp`（hotfix）**：release 已切且修复不能等 exp 时，可先在 release 落修复，同一天 `cherry-pick -x` 回补 exp，记录两侧 SHA；feature 后续对齐以 exp 为准。
+- **`release → main`**：只通过 release PR；用户人审合并后打 `v2.0.0` tag（见 §5）。禁止 `main → exp` 合并或 cherry-pick；若 main 出现 exp 没有的提交（只读被破坏），停下核对，不得自行对齐。
+- **nightly**：版本形态 `2.0.0-nightly.<日期>.<sha>`；不参与 cherry-pick、不 promote、不合 main；它只是 exp 的集成验证快照。
 
-## 5. 冲突与回滚处理
+## 5. 事实核对：版本号声明与 tag（实测）
+
+**实测基线**：`exp@defec11b` 与 `main@dd45448`，2026-12-28。
+
+### 5.1 版本号落点与当前值
+
+| 文件 | 位置 | `main@dd45448` | `exp@defec11b` | release 2.0.0 是否必须同步 |
+| --- | --- | --- | --- | --- |
+| `pyproject.toml` | 第 3 行 `version` | 0.1.0 | 0.1.1 | 必须；`scripts/version.mjs` 覆盖 |
+| `src/mini_harness/__init__.py` | 第 5 行 `__version__` | 0.1.0 | 0.1.1 | 必须；脚本覆盖 |
+| `shell/package.json` | 第 4 行 `version` | 0.1.0 | 0.1.1 | 必须；脚本覆盖 |
+| `shell/package-lock.json` | 第 3、9 行根版本与 `packages[""].version` | 0.1.0 | 0.1.1 | 必须；脚本覆盖 |
+| `desktop/package.json` | 第 3 行 `version` | 文件不存在 | 0.1.1 | 必须；脚本覆盖 |
+| `desktop/package-lock.json` | 第 3、9 行根版本与 `packages[""].version` | 文件不存在 | 0.1.1 | 必须；脚本覆盖 |
+| `uv.lock` | 第 668 行 `name = "mini-harness"` 的 `version` | 0.1.0 | 0.1.1 | 必须；**脚本未覆盖** |
+| `scripts/version.mjs` | 四落点 + 两 lock 的校验/改写脚本 | 不存在 | 存在 | 不改；执行 `node scripts/version.mjs 2.0.0` |
+| `desktop/electron-builder.config.cjs` | 无独立 `version` 字段，产物名用 `${version}` | 不存在 | 无版本声明 | 不改（measured） |
+
+- `scripts/version.mjs` 实测只写四个落点（`pyproject.toml`、`src/mini_harness/__init__.py`、`desktop/package.json`、`shell/package.json`）和两个 `package-lock.json` 根版本，**不写 `uv.lock`**；`uv.lock` 第 668 行的 editable 包版本 main 为 `0.1.0`、exp 为 `0.1.1`（measured）。2026-12-17 发 0.1.1 的记录说明该行当时是手工改的（`docs/verification/nightly-integration-2026-12-17.md` §9，measured）。
+- `desktop-package.yml` 的 `update-e2e` 从 `desktop/package.json` 动态取当前版本并 `+1` patch（第 490–495 行），没有写死仓库版本；`desktop/src/main.mjs` 与 `desktop/test/*.mjs` 里的 `0.1.0/0.1.1` 是注释或测试 fixture，不是版本声明（measured）。
+- `scripts/version.mjs` 的 `SEMVER` 正则允许 prerelease（`^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$`，measured），可写入 `2.0.0-nightly.<日期>.<sha>` 形式；但实测现有 nightly tag 是 `nightly-<UTC日期>-<7位sha>`（如 `nightly-20261227-defec11`），与新版形态不一致（待核是否统一）。
+
+### 5.2 release 2.0.0 的同步与 tag
+
+- **同步顺序（在 release 分支）**：`node scripts/version.mjs 2.0.0` → 手工把 `uv.lock` 第 668 行改为 `version = "2.0.0"`（或跑 `uv lock` 后核对）→ `node scripts/version.mjs` 退出 0 → `git diff --shortstat` 应至少覆盖上述 7 个文件（4 落点 + 2 个 lock + `uv.lock`）。
+- **tag 约定**：release PR 合入 `main` 后，在 `main` 的 release 合并提交上打 annotated tag `v2.0.0` 并推送：
+
+```bash
+git tag -a v2.0.0 <main-release-merge-sha> -m "mini-harness 2.0.0"
+git push origin v2.0.0
+```
+
+- **tag 现状（measured）**：仓库当前没有任何 `v*` tag（`git ls-remote --tags` 只有 `nightly-*` 与 `update-feed`）；`.github/workflows/desktop-package.yml` 的 release job 固定创建 `nightly-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}`（第 414 行），且 `on.push` 只匹配 `change/**`、`integration/**`（第 16–19 行），没有 tag 触发。因此 `v2.0.0` 需人工打；现有桌面 release job 不会自动产出 `v2.0.0` release。若 2.0.0 要作为桌面更新源 latest 发布，需另改 workflow（或人工 `gh release create v2.0.0` 并上传产物），列为待核。
+
+## 6. 冲突与回滚处理
 
 | 场景 | 处理 |
 | --- | --- |
-| feature rebase 冲突 | 白名单内自行解决并跑门禁；白名单外或语义冲突 → `rebase --abort`，上报协调，不扩范围。 |
-| PR 与 exp 冲突 / 分支偏离 exp | 停下（流程停点①），先 rebase 再推；不得带冲突合并，不得 force push 共享分支。 |
+| feature 对齐冲突（首推前 rebase / PR 后 merge exp） | 白名单内自行解决并跑门禁；白名单外或语义冲突 → `rebase --abort` 或 `merge --abort`，上报协调，不扩范围。 |
+| PR 与 exp 冲突 / 分支偏离 exp | 停下（流程停点①），按 §2 用 `git merge origin/exp/agent-team-0.1.5` 对齐（已开 PR 不改写远端历史）；不得带冲突合并，不得 force push 共享分支。 |
 | release PR 与 main 冲突 | 停下；检查 main 是否被直接写过；只允许在 release 侧补齐后重开 release PR，不改写 main。 |
 | exp 上已合入的改动回滚 | 在 exp 上 `git revert <sha>`（走 PR 与门禁），不改写历史；release 未切则无需额外动作，已切则 cherry-pick revert 到 release。 |
 | 已发布版本回滚 | 在 exp 落新的 `fix:`/revert，cherry-pick 到 release，新开 patch release PR 到 main；禁止 force push/改写 main 与 tag。 |
 | workbench 迁入回滚 | 关闭/回退 mini 的适配器 PR，停本地服务；排班数据留在 workbench 工作区 JSON，不写会话事件日志，无需数据迁移（inferred，待实现确认）。 |
 
-## 6. workbench core 迁入：vendored 包 vs 本地服务
+## 7. workbench core 迁入：vendored 包 vs 本地服务
 
 **现状（measured，2026-12-28）**
 
@@ -107,9 +142,10 @@ fix: exp ──cherry-pick -x──> release；hotfix 例外：release ──同
 5. PR 拆分：workbench 服务改动在 workbench 仓库单独 PR，mini 适配器在 mini exp 单独 PR；两仓库各自 ≤400 行/≤20 文件、三端 gates、独立验收；不做跨仓库混合 PR。
 6. 兜底：若发版对齐前 workbench 无法交付 headless 服务，可临时降级为 vendored 包，但须立 ADR 记录双栈与同步代价，不得默认化（待核）。
 
-**待核 / 待拍板**
+## 8. 待核 / 待拍板
 
-- 下一个版本号与 `release/<version>` 名称；「壳稳定」的可执行判据（05 只有文字门，未给数值）。
-- feature 分支按天 rebase 的 `--force-with-lease` 是否作为「agent 不 force push」的明确例外。
+- 「壳稳定」的可执行判据（05 只有文字门，未给数值）。
+- `v2.0.0` tag 与现有 `desktop-package.yml` release job（固定创建 `nightly-*` tag、无 tag 触发）的衔接：是否另改 workflow 使 `v2.0.0` 成为桌面 release/更新源 tag。
+- `uv.lock` 的版本同步是否纳入 `scripts/version.mjs`，还是继续 release 手工改。
 - workbench 旧 `web/` 的冻结/归档方式与分支保护；headless 服务由谁在哪个仓库交付。
 - `schedule_*` 工具默认暴露还是按配置 opt-in；阈值（200 提交 / 200 文件 / 20,000 行 / 8 个未归档 change / 14 天）是否按本稿定稿。
