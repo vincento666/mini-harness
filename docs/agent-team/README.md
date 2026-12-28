@@ -2,12 +2,13 @@
 
 **日期**：2026-12-17 起草 · 2026-12-18 入库并修订术语 · **实施基线**：`exp/agent-team-0.1.5@7f23008`（起草时为 `main@dd45448`）· **状态**：草案 v0.2；本目录只写方案，不改变仓库行为。
 
-本目录把「一对多编排 / Agent Team」的讨论收敛为四份可评审文档（外加本 README）：
+本目录把「一对多编排 / Agent Team」的讨论收敛为五份可评审文档（外加本 README）：
 
 1. [01-roadmap.md](01-roadmap.md) —— 迭代路线：阶段、拟立 change、Web 壳交付、退出判据与决策门。
 2. [02-architecture-and-boundaries.md](02-architecture-and-boundaries.md) —— 架构与边界：复用/补齐/重构清单、数据流、权限与协议边界、模型分级与任务板取舍。
 3. [03-decisions-and-risks.md](03-decisions-and-risks.md) —— 决策台账（D1–D11）、ADR 对照、风险登记与评审检查表。
 4. [04-phase4-exit-criteria.md](04-phase4-exit-criteria.md) —— Phase 4 的入口触发条件与退出判据（proposal 草案，等人审）。
+5. [05-acp-external-member.md](05-acp-external-member.md) —— ACP 外部成员支撑轨的定稿路线（M0–M3）：代码核对、change 粒度、DoR、验收判据与待裁决清单（A1–A13 未拍板）。
 
 **评审记录**：2026-12-18 的全量设计评审（`docs/review/agent-team-design-review-2026-12-18.md`）**不在本分支**，因此这里不给它的链接（正文里提到它的地方是历史出处，不是可点开的文件）；本分支上可直接复核的是 [Phase 0 评审包](../agent-team-phase0-2026-12-18.md) 与 [C-09 对齐复核](../verification/agent-team-dsh-parity-review.md)。
 
@@ -45,6 +46,10 @@
 | C-10 | `agent-team-policy-and-roster` | code + config | Team profile（默认关）+ 扁平 roster + `team_*` 工具面 + 成员生命周期（跨轮存活、`idle` 回收）；消费 C-06 的条目与 roster，接住它的两处未接线（登记返回值、`MAX_MEMBERS` 消费者） | C-06、D3/D7 | **阻塞 2.1 与 C-11** | **propose 已落盘**（2026-12-21） |
 | C-11 | `shell-agent-team-mvp` | code + shell | Web 壳 Team 面板 + 轻任务板（会话树派生）+ 打开成员会话 + 打断；只投影宿主已有真相 | C-04、C-10 | 不阻塞内核；阻塞「壳上有团队」 | **propose 已落盘**（2026-12-21） |
 | — | `team-model-tiering`（Phase 3 §3.3） | code + config | `[team.presets.<name>].model` 静态绑定 + 精确白名单；工具面零模型字段、无 fallback；`model/request` 仍是每调用真相 | C-10、C-08、D4 | 阻塞 Phase 3 收口 | **propose 已落盘**（2026-12-21；D4 未拍板） |
+| — | `acp-external-member-anchor`（ACP M0） | docs + ADR | ADR 草案 + 事件映射核对表；不写代码。详见 [05 §3](05-acp-external-member.md) | C-10；A1–A13 经 L3 裁决 | **阻塞 ACP M1 起全部** | **拟定，未立项**（2026-12-24） |
+| — | `acp-transport-stdio` → `acp-client` → `acp-subagent-one-shot`（ACP M1） | code | `AcpTransport` + stdio 实现 → ACP 协议状态机 → 普通 `subagent` 按 preset 的 backend 分派 | ACP M0 | 阻塞 ACP M2a | **拟定，未立项**（2026-12-24） |
+| — | `acp-member-backend-spi` → `acp-member-team-tools`（ACP M2a） | code | `MemberBackend` SPI + `LocalDriver` 薄封装 → `team_spawn` 分派、代理会话、工具路由与进程收尸；验收不依赖壳 | ACP M1 | 阻塞 ACP M3 | **拟定，未立项**（2026-12-24） |
+| — | `shell-acp-member-surface`（ACP M2b） | code + shell | 壳上外部成员的展示与流式转发；修 `cli/host.py` 子会话快照写死状态 | UI 解冻、C-11、ACP M2a | 不阻塞任何内核 change | **冻结**（UI 侧挂起；2026-12-24） |
 
 **2026-12-20 的范围裁定**：2.1 拆成 C-06（成员条目与 roster 归属）与 C-10（Team 策略与工具面）；2.3 独立为 C-11，**不并进 C-06**——C-06 只碰宿主数据面，壳的加法端点与渲染是 C-11 的事。
 
@@ -61,8 +66,11 @@ C-09（并行启动，卡 1.1 归档）
 
 硬约束：C-06 必须先于 C-07 / C-10 的 propose；C-09 必须先于 1.1 归档；C-08 必须先于任何把成员上限抬到 8 以上的决定（**上限本轮已裁定保持 8**）；C-04 与 1.1 同批上线，不接受「点开 404」的中间态；C-10 必须先于 C-11（没有成员生产者，面板永远为空）；`team-model-tiering` 先于 Phase 3 收口，且 D4 未拍板不得进入 apply。
 
+**ACP 支撑轨的顺序**（独立于 C-01–C-11，只消费内核侧的 C-06 / C-07 / C-10）：`acp-external-member-anchor`（M0）→ M1 三支 → M2a 两支 → M3（按需）；`shell-acp-member-surface`（M2b）在 UI 解冻后单独立项，**不是 M2a 与 M3 的前置**。A1–A13 拍板之前，不得 propose M0 之后的任何 ACP change。
+
 ## 与仓库其它轨的关系
 
+- **ACP 外部成员是一条独立支撑轨**（[05](05-acp-external-member.md)）：排在 main 核心之后、durable 角色实体之前；与后者只有一个合流点——角色事件加 `backend` 字段，届时 protocol 2 + 独立 ADR。
 - 本轨**不占 M 编号**，也不是 E1/E2 支撑轨：它是「委派策略 + Web 壳团队形态」的一条独立演进线，编号 Phase 0–4 只在本目录内使用。
 - 与 M12（委派）的关系：复用 `SubagentPolicy` / `DelegationState` / 既有结果词，不改普通 `subagent` 的同步 one-shot 默认（ADR-0036/0037）。
 - 入口：`docs/roadmap.md` 的执行顺序与 `docs/CURRENT.md` 的「现在」各有一条指针指向本目录。

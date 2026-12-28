@@ -1132,3 +1132,107 @@ def test_system_prompt_declares_the_code_fence_format() -> None:
     assert "语言标注" in content
     assert "行内反引号" in content
     assert "不要只写一行语言名" in content
+
+
+def test_user_message_attachments_fold_into_the_message() -> None:
+    """`user/message.payload.attachments` 原样挂到 `Message`；正文不变（event-log 规格）。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(
+            1,
+            "user/message",
+            {
+                "turn_id": "s1",
+                "content": "看图",
+                "source": {"kind": "user"},
+                "attachments": [
+                    {"id": "a" * 64, "name": "shot.png", "mime": "image/png", "bytes": 6349}
+                ],
+            },
+        ),
+    ]
+
+    message = fold(events).messages[-1]
+
+    assert message.role == "user"
+    assert message.content == "看图"
+    assert [item.model_dump() for item in message.attachments] == [
+        {"id": "a" * 64, "name": "shot.png", "mime": "image/png", "bytes": 6349}
+    ]
+
+
+def test_old_user_messages_without_attachments_fold_as_empty() -> None:
+    """缺键的旧记录是合法历史：折叠成空表、不报错，`schema_version` 判定不变。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(1, "user/message", {"turn_id": "s1", "content": "旧消息", "source": {"kind": "user"}}),
+    ]
+
+    message = fold(events).messages[-1]
+
+    assert message.content == "旧消息"
+    assert message.attachments == []
+
+
+def test_attachment_size_and_fallback_fold_without_changing_the_dump() -> None:
+    """尺寸与降级指针进内存对象（预算与 provider 要读），但不改 `context/assembled` 的形状。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(
+            1,
+            "user/message",
+            {
+                "turn_id": "s1",
+                "content": "看图",
+                "source": {"kind": "user"},
+                "attachments": [
+                    {
+                        "id": "a" * 64,
+                        "name": "shot.webp",
+                        "mime": "image/webp",
+                        "bytes": 2048,
+                        "width": 640,
+                        "height": 480,
+                        "fallback_id": "b" * 64,
+                        "fallback_mime": "image/png",
+                    }
+                ],
+            },
+        ),
+    ]
+
+    attachment = fold(events).messages[-1].attachments[0]
+
+    assert (attachment.width, attachment.height) == (640, 480)
+    assert (attachment.fallback_id, attachment.fallback_mime) == ("b" * 64, "image/png")
+    # 既有字段的 dump 形状不变：新字段是运行时字段，不进 durable 形状。
+    assert attachment.model_dump() == {
+        "id": "a" * 64,
+        "name": "shot.webp",
+        "mime": "image/webp",
+        "bytes": 2048,
+    }
+
+
+def test_old_attachment_payloads_fold_without_size_or_fallback() -> None:
+    """旧日志没有新字段：按「无尺寸 / 无降级副本」处理，不因此丢整条历史。"""
+    events = [
+        _rec(0, "session/start", {"prompt": "", "tools": [], "append_system_prompt": ""}),
+        _rec(
+            1,
+            "user/message",
+            {
+                "turn_id": "s1",
+                "content": "旧图",
+                "source": {"kind": "user"},
+                "attachments": [
+                    {"id": "c" * 64, "name": "old.png", "mime": "image/png", "bytes": 4096}
+                ],
+            },
+        ),
+    ]
+
+    attachment = fold(events).messages[-1].attachments[0]
+
+    assert attachment.width is None and attachment.height is None
+    assert attachment.fallback_id is None and attachment.fallback_mime is None

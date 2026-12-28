@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 from collections import deque
 from collections.abc import Mapping, Sequence
@@ -15,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from mini_harness.attachments import AttachmentStore, StoredAttachment, default_root
 from mini_harness.commands import RESERVED, execute_command
 from mini_harness.components import SubagentStatus, subagent_status_of, with_approval, with_team
 from mini_harness.events import (
@@ -31,6 +33,7 @@ from mini_harness.loop import (
     ENTRY_HOST,
     PROVIDER_NAMES,
     PROVIDER_PRESETS,
+    REASONING_EFFORTS,
     SANDBOX_LEVELS,
     STOP_MODEL_COMPLETED,
     STOP_REASONS,
@@ -45,8 +48,15 @@ from mini_harness.loop import (
     start_session,
     take_team_message,
 )
-from mini_harness.loop.settings import ApprovalMode, SandboxLevel
+from mini_harness.loop.settings import (
+    DEFAULT_REASONING_EFFORT,
+    ApprovalMode,
+    SandboxLevel,
+)
 from mini_harness.provider.contract import Provider, ProviderFailure
+from mini_harness.provider.effort import EffortLevel
+from mini_harness.provider.effort import resolve as resolve_effort
+from mini_harness.schedule.runtime import Scheduler
 from mini_harness.session.assembly import (
     EXIT_INTERNAL_ERROR,
     EXIT_INVALID_ARGUMENT,
@@ -830,10 +840,30 @@ def run_command(handle: HostSession, name: str, arguments: str) -> CommandRespon
     return CommandResponse(ok=outcome.ok, text=outcome.text, cursor=handle.last_seq)
 
 
-# 会话内模型选择端点只认这七个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
+# 会话内模型选择端点只认这九个键（host-api「会话内模型选择端点」）；`proxy` 等一律拒。
 MODEL_SELECTION_KEYS = frozenset(
-    {"provider", "model", "base_url", "api_key_env", "window", "reserve", "fixture"}
+    {
+        "provider",
+        "model",
+        "base_url",
+        "api_key_env",
+        "window",
+        "reserve",
+        "fixture",
+        "vision",
+        "reasoning_effort",
+    }
 )
+
+
+@dataclass(frozen=True)
+class QueuedMessage:
+    """队列里的一条人类消息：正文与附件定位符一起排队，出队时逐字段还原。"""
+
+    content: str
+    attachments: tuple[StoredAttachment, ...] = ()
+    # 定时任务触发的消息带这一项，随出队一起还原（`user/message.payload.trigger`）。
+    trigger: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -847,6 +877,11 @@ class ModelSelection:
     window: int
     reserve: int
     fixture: str | None
+    vision: bool
+    # 生效的思考强度；`None` 是「这个模型没有强度开关」，一个字段都不发。
+    reasoning_effort: EffortLevel | None
+    # 被降级掉的原档位（请求值或沿用值）；`None` 表示没降级。
+    degraded_from: EffortLevel | None = None
 
 
 @dataclass(frozen=True)
@@ -859,6 +894,9 @@ class PendingSelection:
     window: int
     reserve: int
     fixture: str | None
+    vision: bool
+    # 生效档位；`None` 是「这个模型没有强度开关」，装上后记 `off`（不发任何字段）。
+    reasoning_effort: EffortLevel | None
 
 
 def _selection_text(body: Mapping[str, object], key: str) -> str | Failure | None:
@@ -928,6 +966,21 @@ def select_model(
     reserve = _selection_window(body, "reserve", current.reserve)
     if isinstance(reserve, Failure):
         return reserve
+    raw_vision = body.get("vision")
+    if raw_vision is not None and not isinstance(raw_vision, bool):
+        return Failure("INVALID_ARGUMENT", "vision 必须是布尔值", EXIT_INVALID_ARGUMENT)
+    vision = current.vision if raw_vision is None else raw_vision
+    # 词表外是客户端 bug（400）；「模型不支持这一档」不是错误，按下面的规则降级。
+    requested_effort: EffortLevel | None = None
+    raw_effort = body.get("reasoning_effort")
+    if raw_effort is not None:
+        if raw_effort not in REASONING_EFFORTS:
+            return Failure(
+                "INVALID_ARGUMENT",
+                f"reasoning_effort 只接受 {' / '.join(REASONING_EFFORTS)}",
+                EXIT_INVALID_ARGUMENT,
+            )
+        requested_effort = raw_effort
     if window <= reserve:
         return Failure(
             "INVALID_ARGUMENT",
@@ -987,6 +1040,14 @@ def select_model(
             )
         endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
 
+    # 强度：请求值 → 当前值（同 provider）→ 该模型默认档；不被支持就显式降级。
+    effort, degraded_from = resolve_effort(
+        provider_name,
+        None if endpoint is None else endpoint.model,
+        requested_effort,
+        current.reasoning_effort if same_provider else DEFAULT_REASONING_EFFORT,
+    )
+
     built = build_provider(
         provider_name,
         base_url=None if endpoint is None else endpoint.base_url,
@@ -994,9 +1055,11 @@ def select_model(
         api_key_env=None if endpoint is None else endpoint.api_key_env,
         # 出口是启动期事实：切换沿用会话的代理，请求体不能改它。
         proxy=current.proxy,
-        reasoning_effort=current.reasoning_effort,
+        reasoning_effort=effort,
         fixture=fixture,
         environ=environ,
+        vision=vision,
+        attachment_root=state.attachments.root,
     )
     if isinstance(built, ProviderBuildFailure):
         code = "INVALID_ARGUMENT" if built.kind == "invalid" else "MODEL_UNAVAILABLE"
@@ -1010,6 +1073,8 @@ def select_model(
         window=window,
         reserve=reserve,
         fixture=fixture,
+        vision=vision,
+        reasoning_effort=effort,
     )
     return ModelSelection(
         provider=provider_name,
@@ -1019,6 +1084,9 @@ def select_model(
         window=window,
         reserve=reserve,
         fixture=fixture,
+        vision=vision,
+        reasoning_effort=effort,
+        degraded_from=degraded_from,
     )
 
 
@@ -1090,10 +1158,15 @@ class HostSession:
     settings: SessionSettings
     log: EventLog
     env: SessionEnv
+    # 装配期由宿主注入、进程环境里没有的凭据（`MINIHNS_PROVIDER_TOKEN` → provider 记录的
+    # token）。会话内切换沿用这一份：只读 `os.environ` 会找不到只在建会话时注入的 token。
+    provider_env: Mapping[str, str]
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: SessionStatus = SESSION_IDLE
     stream_ended: bool = False
-    queue: deque[str] = field(default_factory=deque)
+    queue: deque[QueuedMessage] = field(default_factory=deque)
+    # 本会话上传过的附件（id → 元数据）：消息里只接受这些 id（不区分「别处的」与「不存在」）。
+    attachments: dict[str, StoredAttachment] = field(default_factory=dict)
     cancel: asyncio.Event | None = None
     approvals: dict[str, asyncio.Future[bool | None]] = field(default_factory=dict)
     questions: dict[str, asyncio.Future[str | None]] = field(default_factory=dict)
@@ -1181,6 +1254,8 @@ class HostState:
         write_deny_provider: WriteDenyProvider | None = None,
         fixed_workspace: Path | None = None,
         approval_timeout_seconds: float = APPROVAL_TIMEOUT_SECONDS,
+        attachments: AttachmentStore | None = None,
+        scheduler: Scheduler | None = None,
     ) -> None:
         self.defaults = defaults
         self.allow_danger_full_access = allow_danger_full_access
@@ -1191,6 +1266,8 @@ class HostState:
         self.fixed_workspace = fixed_workspace
         # 审批门超时的启动期快照；`0` 表示无限等待，不做夹值。
         self.approval_timeout_seconds = approval_timeout_seconds
+        # 附件字节的旁路存储：默认与 provider 凭据同一个配置目录（`MINIHNS_CONFIG_DIR`）。
+        self.attachments = attachments or AttachmentStore(default_root(os.environ))
         self.sessions: dict[str, HostSession] = {}
         # 正在跑的子会话（M12）：进程内存里的活登记表，不落盘、不占 `MAX_SESSIONS`。
         self.children: dict[str, ChildEntry] = {}
@@ -1201,6 +1278,9 @@ class HostState:
         # 写作用域租约（BL-01）：所有根会话共用一张表，跨会话互斥；子会话继承父的那张。
         self.leases = WriteLeaseTable()
         self.index: dict[str, dict[str, object]] = _scan_session_index(defaults)
+        # 定时任务调度器：只有 `host --http` 启动时装配；独立的 HostState（测试）没有它，
+        # `/schedules` 路由据此回 503，而不是假装支持。
+        self.scheduler = scheduler
 
     def inbox(self, session_id: str) -> deque[AgentMessage]:
         """接收方的团队消息队列（按需建，上限 `AGENT_INBOX_DEPTH`）。"""
@@ -1375,14 +1455,29 @@ def _session_env(
     )
 
 
+def _injected_credentials(environ: Mapping[str, str]) -> dict[str, str]:
+    """装配期注入、与进程环境不同的那几项：只有它们该跟着会话走。
+
+    `_bind_provider` 把 provider 记录的 token 写进 `TOKEN_ENV_NAME` 再交给装配层，
+    这份值不在 `os.environ` 里；其余键仍以进程环境为准（运行期 export 的密钥照常生效）。
+    """
+    return {key: value for key, value in environ.items() if os.environ.get(key) != value}
+
+
 def _wire_handle(
-    state: HostState, prepared: Prepared, env: SessionEnv, *, created_at: str
+    state: HostState,
+    prepared: Prepared,
+    env: SessionEnv,
+    *,
+    created_at: str,
+    environ: Mapping[str, str],
 ) -> HostSession:
     """把一个装配好的会话接成 host 句柄：chunk sink、两道门、子会话登记、事件订阅。"""
     handle = HostSession(
         settings=prepared.settings,
         log=prepared.log,
         env=env,
+        provider_env=_injected_credentials(environ),
         created_at=created_at,
         state=state,
     )
@@ -1444,6 +1539,7 @@ def create_session(
         allow_danger_full_access=state.allow_danger_full_access,
         allow_auto_approval=state.allow_auto_approval,
         write_deny_provider=state.write_deny_provider,
+        attachment_root=state.attachments.root,
     )
     if isinstance(prepared, Failure):
         return prepared
@@ -1455,7 +1551,9 @@ def create_session(
             started.detail,
             EXIT_INTERNAL_ERROR,
         )
-    handle = _wire_handle(state, prepared, env, created_at=datetime.now(UTC).isoformat())
+    handle = _wire_handle(
+        state, prepared, env, created_at=datetime.now(UTC).isoformat(), environ=environ
+    )
     # 标题只给根会话：子会话的标题由派发任务派生（M12）。
     if handle.settings.depth == 0:
         handle.title_provider = _title_provider(handle.settings, environ)
@@ -1645,18 +1743,28 @@ def expand_skill_command(
 
 
 def submit_message(
-    handle: HostSession, content: str, *, title: str | None = None
+    handle: HostSession,
+    content: str,
+    *,
+    title: str | None = None,
+    attachments: Sequence[StoredAttachment] = (),
+    trigger: Mapping[str, Any] | None = None,
 ) -> MessageAccepted | Failure:
-    """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。"""
+    """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。
+
+    `trigger` 只由定时任务调度器传：它进 `user/message.payload.trigger`，壳发的消息没有。
+    """
     if handle.status == SESSION_ENDED:
         return Failure("SESSION_NOT_FOUND", "会话已经结束", EXIT_INVALID_ARGUMENT)
     if handle.status == SESSION_RUNNING:
         if handle.queue:
             return Failure("SESSION_BUSY", "会话的待跑队列已满", EXIT_INVALID_ARGUMENT)
-        handle.queue.append(content)
+        handle.queue.append(
+            QueuedMessage(content=content, attachments=tuple(attachments), trigger=trigger)
+        )
         _adopt_title(handle, content, title)
         return MessageAccepted(turn_id=None, queued=True)
-    turn_id = _begin_turn(handle, content)
+    turn_id = _begin_turn(handle, content, attachments=tuple(attachments), trigger=trigger)
     _adopt_title(handle, content, title)
     return MessageAccepted(turn_id=turn_id, queued=False)
 
@@ -1687,6 +1795,9 @@ def _apply_pending(handle: HostSession) -> None:
             window=pending.window,
             reserve=pending.reserve,
             fixture=pending.fixture,
+            vision=pending.vision,
+            # 没有强度开关的模型落成 `off`：`model/request` 记的是这一轮实际生效的档位。
+            reasoning_effort=pending.reasoning_effort or "off",
         )
         env = replace(env, provider=pending.provider, settings=settings)
     if permission is not None:
@@ -1702,6 +1813,8 @@ def _begin_turn(
     goal_round: GoalRound | None = None,
     *,
     message_source: Mapping[str, Any] | None = None,
+    attachments: Sequence[StoredAttachment] = (),
+    trigger: Mapping[str, Any] | None = None,
 ) -> str:
     """开一轮。`message_source` 只由团队消息给（`{"kind": "agent", …}`），人话是缺省。
 
@@ -1714,7 +1827,16 @@ def _begin_turn(
     cancel = asyncio.Event()
     handle.cancel = cancel
     handle.task = asyncio.create_task(
-        _run_turn(handle, turn_id, content, cancel, goal_round, message_source)
+        _run_turn(
+            handle,
+            turn_id,
+            content,
+            cancel,
+            goal_round,
+            message_source=message_source,
+            attachments=attachments,
+            trigger=trigger,
+        )
     )
     return turn_id
 
@@ -1725,7 +1847,10 @@ async def _run_turn(
     content: str | None,
     cancel: asyncio.Event,
     goal_round: GoalRound | None = None,
+    *,
     message_source: Mapping[str, Any] | None = None,
+    attachments: Sequence[StoredAttachment] = (),
+    trigger: Mapping[str, Any] | None = None,
 ) -> None:
     failed = False
     budget_cut = False
@@ -1737,6 +1862,10 @@ async def _run_turn(
             first_step_index=handle.steps + 1,
             cancel=cancel,
             user_message=None if goal_round is not None else content,
+            user_attachments=()
+            if goal_round is not None
+            else tuple(item.payload() for item in attachments),
+            message_trigger=None if goal_round is not None else trigger,
             goal_round=goal_round,
             # 团队消息开启的轮：来源随轮首那条 `user/message` 一起落账（C-07）。
             message_source=message_source,
@@ -1782,7 +1911,13 @@ async def _run_turn(
                 handle.queue.clear()
             elif handle.queue:
                 # 人话优先：DSH 的 `competingQueued` 让自动轮次让位（design D13）。
-                _begin_turn(handle, handle.queue.popleft())
+                queued = handle.queue.popleft()
+                _begin_turn(
+                    handle,
+                    queued.content,
+                    attachments=queued.attachments,
+                    trigger=queued.trigger,
+                )
             elif (team_message := take_team_message(handle.env)) is not None:
                 # 队友的消息在轮边界开新轮，也压过目标的自动续轮（同一份「人优先」口径）。
                 _begin_turn(handle, team_message.content, message_source=team_message.source())
@@ -1860,6 +1995,7 @@ _RESUME_SETTING_FIELDS = (
     "approval",
     "reasoning_effort",
     "os_write_deny",
+    "vision",
 )
 
 
@@ -1954,6 +2090,9 @@ def _reassemble_session(
             "window",
             "reserve",
             "fixture",
+            "vision",
+            # 强度也以「最后一条实际请求」为准：重启后新会话沿用旧档位，不回落到启动配置。
+            "reasoning_effort",
         ):
             value = last_request.payload.get(key)
             if value is not None:
@@ -1972,6 +2111,9 @@ def _reassemble_session(
             value = last_turn.payload.get(key)
             if value is not None:
                 restored[key] = value
+    # 视觉能力的回落顺序是「最后一条 model/request → session/start → false」：
+    # 旧日志两处都缺键时按关处理，不借重启进程的配置文件。
+    restored.setdefault("vision", False)
     prepared = assemble(
         replace(state.defaults, resume=session_id, workspace=workspace, **restored),
         environ,
@@ -1979,6 +2121,7 @@ def _reassemble_session(
         allow_danger_full_access=state.allow_danger_full_access,
         allow_auto_approval=state.allow_auto_approval,
         write_deny_provider=state.write_deny_provider,
+        attachment_root=state.attachments.root,
     )
     if isinstance(prepared, Failure):
         return prepared
@@ -1987,14 +2130,44 @@ def _reassemble_session(
         prepared,
         _session_env(prepared, leases=state.leases, team=state.team),
         created_at=start.ts,
+        environ=environ,
     )
     # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
     handle.turns = sum(1 for record in records if record.type == "turn/start")
     handle.steps = sum(1 for record in records if record.type == "step/start")
+    _seed_attachments(handle, records)
     handle.title = _stored_title(handle.log.path) or _title_from_records(
         records, session_id=session_id
     )
     return handle
+
+
+def _seed_attachments(handle: HostSession, records: Sequence[EventRecord]) -> None:
+    """跨重启恢复「本会话上传过的附件」：日志里出现过的定位符重新登记，旧记录缺键就跳过。"""
+    for record in records:
+        if record.type != "user/message":
+            continue
+        raw = record.payload.get("attachments")
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            attachment_id = item.get("id")
+            name = item.get("name")
+            mime = item.get("mime")
+            size = item.get("bytes")
+            if (
+                isinstance(attachment_id, str)
+                and isinstance(name, str)
+                and isinstance(mime, str)
+                and isinstance(size, int)
+                and not isinstance(size, bool)
+            ):
+                handle.attachments.setdefault(
+                    attachment_id,
+                    StoredAttachment(id=attachment_id, name=name, mime=mime, bytes=size),
+                )
 
 
 async def shutdown(state: HostState) -> None:
