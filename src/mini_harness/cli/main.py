@@ -245,7 +245,7 @@ def _add_shared_flags(parser: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     """构造顶层解析器。"""
-    parser = _ArgumentParser(prog="minihns", description="mini-harness：headless agent harness")
+    parser = _ArgumentParser(prog="minihns", description="Sunday：headless agent harness")
     subcommands = parser.add_subparsers(dest="command", required=True)
 
     shared = _ArgumentParser(add_help=False)
