@@ -23,11 +23,11 @@
 | 检查器 / 收件箱 / 计时 / 撤销 | 3292–3311 / 20 行（收件箱；入库 3300–3319）；3514–3569 / 56 行（检查器）；CSS 486–520 | 检查器可编辑标题/类型/状态/日期/结束日期/开始时间/预估分钟/项目；收件箱列未排期项；计时器开始/暂停/停止回写实际分钟；撤销栈快照 | workbench 已有同类字段/计时/收件箱；原型把 `time` 开放给所有 kind（core 只允许 `time_block` 或跨天 span 带时间）；撤销为本地快照 | 中（~150–200 行） | measured（原型）/ 待核（时间字段映射） |
 | 数据模型融合（`items`） | 1090–1336 / 247 行（夹具+状态） | `items` 同时承载排期字段与团队任务字段：`kind:'review'`、`stage: unassigned/todo/in_progress/waiting/blocked/done`、`owner/memberId/memberName/writeScope/assigneeModel/verifierRunning`、`checks/artifacts/acceptance/blocker/refTaskId`、`originSessionId` | workbench `itemSchema` 仅 3 种 kind（milestone/task/time_block）、3 种 status、可选 `stageId/assigneeId`；无 review/waiting/blocked/团队元数据；原型把两套真相合成一个数组 | 大（语义边界，见 §2） | measured（原型/核心 schema）/ 待核（映射裁决） |
 | 项目与范围 | 1144–1153、1154+；`inSchedScope` 3120–3125（入库 3128–3133） | 项目含 `personal` 与团队项目；项目字段含 `path/goal/milestone/msDue/baselineCount/permMode`；范围过滤按 `projectId === 'personal'` | workbench `Project` 只有 `id/title/colorToken/version/...`；项目与 mini-harness workspace 无关联字段 | 中（~60–100 行映射/初始化） | measured（原型/workbench）/ 待核（项目身份） |
-| 日程 AI 排期（验收块） | 4258–4310 / ~52 行 | 对 `stage === 'waiting'` 且尚无 review 块的任务生成 30m 验收时间块（`kind:'review'`、`projectId:'personal'`、`refTaskId`），不改原任务截止日；给出可撤销动作 | workbench 无 review kind/task 关联；任务 waiting 状态在 mini-harness 团队投影（Phase 3 账本未落） | 中（~80–120 行） | measured（原型）/ 待核（账本未落时的 waiting 来源） |
+| 日程 AI 排期（验收块） | 4244–4269 / 26 行（入库 4252–4277） | 对 `stage === 'waiting'` 且尚无 review 块的任务生成 30m 验收时间块（`kind:'review'`、`projectId:'personal'`、`refTaskId`），不改原任务截止日；给出可撤销动作 | workbench 无 review kind/task 关联；任务 waiting 状态在 mini-harness 团队投影（Phase 3 账本未落） | 中（~80–120 行） | measured（原型）/ 待核（账本未落时的 waiting 来源） |
 | 团队 tab / 任务板 / 项目总览 | 2619–3112 / 494 行 | 团队 tab、项目任务总览、任务 tab 与日程共用 `items` 的日期/阶段/验收块；任务卡可跳日程定位 | 当前壳无 team 组件（`05` 实测）；workbench 无团队任务板；属 Phase 4 UI 闸门 | 中（融合接线；基线保留） | measured（原型）/ 待核（与 v10.2 差异） |
 | 交互卡（日程卡） | 4977–5143 / 167 行（日程卡约 5040–5100） | Lead 会话中的日程卡可改期/撤销/在右栏日程 tab 定位选中项 | 当前壳有审批/问题交互卡；无日程卡；原型卡片为本地状态 | 小–中（~50–80 行） | measured（原型）/ inferred |
-| 弹窗 / 设置 / 阶段 / 导入导出 | 3570–4029 / 460 行；3274–3288（伪菜单；入库 3282–3296） | 新建节点/项目、阶段、设置、导入导出、顺延逾期项；其中阶段/设置为静态说明文字，导入导出/顺延主要为本地提示 | workbench 已有真实阶段/设置/导入导出 API；壳无这些弹窗；原型菜单不可当生产行为 | 中（按需复用 API，不新增文案） | measured（原型）/ 待核（是否全迁） |
-| 事件分发 / 拖拽 / 宽度 / 渲染收口 | 5136–6952 / 1817 行（入库 5144–6960，含大量基线模拟） | 日程特定分支：卡片拖日期、甘特条横拖、看板拖列、检查器字段写入、计时器、撤销、右栏 tab 定位 | 当前壳有通用拖拽/宽度；workbench 已有视图内拖拽；原型把两者合在 `items` | 中（日程相关约 250–350 行） | measured（行段）/ inferred（交集） |
+| 弹窗 / 设置 / 阶段 / 导入导出 | 3570–4029 / 460 行；3274–3290 / 17 行（伪菜单；入库 3282–3298） | 新建节点/项目、阶段、设置、导入导出、顺延逾期项；其中阶段/设置为静态说明文字，导入导出/顺延主要为本地提示 | workbench 已有真实阶段/设置/导入导出 API；壳无这些弹窗；原型菜单不可当生产行为 | 中（按需复用 API，不新增文案） | measured（原型）/ 待核（是否全迁） |
+| 事件分发 / 拖拽 / 宽度 / 渲染收口 | 5144–6950 / 1807 行（入库 5152–6958，含大量基线模拟） | 日程特定分支：卡片拖日期、甘特条横拖、看板拖列、检查器字段写入、计时器、撤销、右栏 tab 定位 | 当前壳有通用拖拽/宽度；workbench 已有视图内拖拽；原型把两者合在 `items` | 中（日程相关约 250–350 行） | measured（行段）/ inferred（交集） |
 | 主题 / CSS | 602–1026（v10 样式 ~425 行）；394–486（日程样式 93 行） | 深/浅主题、日程面板紧凑布局、右栏宽度 620px 档 | 壳已有 token/主题；workbench 有独立样式；不能直接复制 CSS 变量到壳 token | 小–中（~80–120 行样式适配） | measured（行段）/ inferred |
 
 **差异要点（评审速览）**
@@ -35,7 +35,7 @@
 1. **新增的是入口与投影，不是第二套真相**：右栏日程 tab + 主区日程助手 + 侧栏入口是壳层新增；数据仍归 workbench workspace、团队/任务仍归 mini-harness。
 2. **原型把任务和日程合成一份 `items`**（`review` kind、`waiting/blocked` stage、团队元数据都在同一对象）；真实落地必须按 §2 拆成「日程 item」与「任务/团队投影」，只通过 `refTaskId` / 同 id 关联。
 3. **原型的 AI 是本地规则**（`runSchedAi`）且 `TODAY` 固定 `2026-12-25`；真实接入走普通会话 + `schedule_*` 工具 + `/api/state` 的 `today`，不移植规则字符串。
-4. **原型有 mock/静态控件**：阶段/设置菜单是说明文字（3274–3288，入库 3282–3296），模型 chip、审批/模拟引擎为演示；落地不新增原型外的文案/控件，也不照搬 mock 行为。
+4. **原型有 mock/静态控件**：阶段/设置菜单是说明文字（3274–3290，入库 3282–3298），模型 chip、审批/模拟引擎为演示；落地不新增原型外的文案/控件，也不照搬 mock 行为。
 5. **UI 仍挂起**：按 12-21 决策，UI 侧不作为 exp 阻塞条件；三支任务只是并行准备，draft PR 等人审。
 
 ## 2. 名词、真相边界与字段映射
