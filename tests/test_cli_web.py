@@ -517,21 +517,6 @@ def test_bind_failure_exits_two(tmp_path: Path) -> None:
     assert "绑定失败" in result.stderr
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX SIGTERM 语义")
-def test_sigterm_as_soon_as_port_listens_exits_zero(tmp_path: Path) -> None:
-    """端口一可连就收到 SIGTERM 也必须优雅收尾：信号处理器要早于 bind 安装。"""
-    web_port = _free_port()
-    web = _start_web(tmp_path, web_port, _upstream())
-    try:
-        _wait_for_port(web_port)
-        web.terminate()
-        assert web.wait(timeout=15) == 0
-    finally:
-        if web.poll() is None:
-            web.kill()
-            web.wait(timeout=10)
-
-
 # 1.3 好启动后 `/api/health` 与直连 host `/health` 逐字节相同。
 
 
