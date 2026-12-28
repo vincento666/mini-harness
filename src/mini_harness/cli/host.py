@@ -72,6 +72,7 @@ from mini_harness.session.host import (
     request_title,
     resolve_approval,
     resolve_question,
+    resolve_quote,
     resume_session,
     run_command,
     select_model,
@@ -283,6 +284,9 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
+    # 引用定向回复（S3-D）：目标不存在 / 不可引用。
+    "QUOTE_TARGET_NOT_FOUND": (400, "QUOTE_TARGET_NOT_FOUND"),
+    "QUOTE_TARGET_NOT_QUOTABLE": (400, "QUOTE_TARGET_NOT_QUOTABLE"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
     "INTERNAL": (500, "INTERNAL"),
 }
@@ -516,7 +520,7 @@ class HostServer:
             {
                 "protocol": PROTOCOL_VERSION,
                 "sessions": self._state.session_count(),
-                "features": ["delta", "chunks"],
+                "features": ["delta", "chunks", "quote"],
                 "capabilities": _capabilities(self._state),
             }
         )
@@ -825,7 +829,17 @@ class HostServer:
         content = body.get("content") if isinstance(body, dict) else None
         if not isinstance(content, str) or not content.strip():
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
-        accepted = submit_message(handle, content)
+        quote = None
+        if isinstance(body, dict) and "quote_seq" in body:
+            # 引用只认服务端快照：客户端只给 `quote_seq`，正文由日志固化（卡 5 / S3-D）。
+            quote_seq = body.get("quote_seq")
+            if isinstance(quote_seq, bool) or not isinstance(quote_seq, int) or quote_seq < 0:
+                return _error(400, "INVALID_ARGUMENT", "quote_seq 必须是非负整数")
+            resolved = resolve_quote(handle.log, quote_seq)
+            if isinstance(resolved, Failure):
+                return _failure_response(resolved)
+            quote = resolved
+        accepted = submit_message(handle, content, quote=quote)
         if isinstance(accepted, Failure):
             if accepted.code == "SESSION_BUSY":
                 # 消息队列满：spec 的 `/messages` 场景写死 429（DELETE 段中才是 409）。
@@ -855,6 +869,9 @@ class HostServer:
         content = body.get("content") if isinstance(body, dict) else None
         if not isinstance(content, str) or not content.strip():
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        if isinstance(body, dict) and "quote_seq" in body:
+            # 引用 v1 只做 Lead 会话内（卡 5 的非目标）：成员会话显式拒绝，不静默丢掉。
+            return _error(400, "INVALID_ARGUMENT", "成员会话不支持引用")
         delivered = deliver_human_message(self._state, session_id, content)
         if delivered.outcome == TEAM_QUEUE_FULL:
             return _error(429, "SESSION_BUSY", delivered.content)

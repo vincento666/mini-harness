@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from collections import deque
 from collections.abc import Mapping, Sequence
@@ -24,7 +25,7 @@ from mini_harness.events import (
     LogWriteFailure,
     read_events,
 )
-from mini_harness.events.fold import PLAN_POLICY_VERSION, Message
+from mini_harness.events.fold import PLAN_POLICY_VERSION, PURPOSE_COMPACTION, Message
 from mini_harness.goals import GoalRound
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -1083,6 +1084,17 @@ def select_permission(
     return selected
 
 
+@dataclass(frozen=True)
+class HostInput:
+    """一条待跑的人话：正文 + 可选的引用快照（卡 5 / S3-D）。
+
+    队列里存它而不是纯字符串：引用快照随消息一起排队，开轮时原样落进 `user/message`。
+    """
+
+    content: str
+    quote: Mapping[str, object] | None = None
+
+
 @dataclass
 class HostSession:
     """一个会话的全部运行时句柄：一个 env、一个队列、一个取消事件、一组审批 future。"""
@@ -1093,7 +1105,7 @@ class HostSession:
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     status: SessionStatus = SESSION_IDLE
     stream_ended: bool = False
-    queue: deque[str] = field(default_factory=deque)
+    queue: deque[HostInput] = field(default_factory=deque)
     cancel: asyncio.Event | None = None
     approvals: dict[str, asyncio.Future[bool | None]] = field(default_factory=dict)
     questions: dict[str, asyncio.Future[str | None]] = field(default_factory=dict)
@@ -1645,20 +1657,68 @@ def expand_skill_command(
 
 
 def submit_message(
-    handle: HostSession, content: str, *, title: str | None = None
+    handle: HostSession,
+    content: str,
+    *,
+    title: str | None = None,
+    quote: Mapping[str, object] | None = None,
 ) -> MessageAccepted | Failure:
-    """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。"""
+    """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。
+
+    `quote` 是已由 `resolve_quote` 固化的引用快照（卡 5）：随消息一起排队 / 开轮，原样落账。
+    """
     if handle.status == SESSION_ENDED:
         return Failure("SESSION_NOT_FOUND", "会话已经结束", EXIT_INVALID_ARGUMENT)
     if handle.status == SESSION_RUNNING:
         if handle.queue:
             return Failure("SESSION_BUSY", "会话的待跑队列已满", EXIT_INVALID_ARGUMENT)
-        handle.queue.append(content)
+        handle.queue.append(HostInput(content=content, quote=quote))
         _adopt_title(handle, content, title)
         return MessageAccepted(turn_id=None, queued=True)
-    turn_id = _begin_turn(handle, content)
+    turn_id = _begin_turn(handle, content, quote=quote)
     _adopt_title(handle, content, title)
     return MessageAccepted(turn_id=turn_id, queued=False)
+
+
+# 引用快照的正文上限（卡 5 / Q7）：超出只截断，不摘要；`digest` 对原文取。
+QUOTE_TEXT_LIMIT = 2000
+
+
+def resolve_quote(log: EventLog, quote_seq: int) -> dict[str, object] | Failure:
+    """按 `quote_seq` 从日志固化引用快照（卡 5 的 Q1 / Q4 / Q5 / Q7）。
+
+    只认已定稿的非摘要 assistant 文本：`model/response`、不是压缩摘要、不是中断残段、
+    正文非空。五键 `{seq, role, text, digest, truncated}` 一次写死进 `user/message`，之后
+    回放与续聊都不重算（Q6）；`digest` 对**原文**取 SHA-256，截断只影响 `text`。
+    """
+    records = read_events(log.path)
+    if isinstance(records, LogReadFailure):
+        return Failure("LOG_UNREADABLE", f"读不出会话日志：{log.session_id}", EXIT_INTERNAL_ERROR)
+    target = next((record for record in records if record.seq == quote_seq), None)
+    if target is None:
+        return Failure(
+            "QUOTE_TARGET_NOT_FOUND", f"日志里没有 seq={quote_seq} 的记录", EXIT_INVALID_ARGUMENT
+        )
+    content = target.payload.get("content")
+    if (
+        target.type != "model/response"
+        or not isinstance(content, str)
+        or not content
+        or target.payload.get("purpose") == PURPOSE_COMPACTION
+        or target.payload.get("interrupted") is True
+    ):
+        return Failure(
+            "QUOTE_TARGET_NOT_QUOTABLE",
+            f"seq={quote_seq}（{target.type}）不是已定稿的 assistant 文本",
+            EXIT_INVALID_ARGUMENT,
+        )
+    return {
+        "seq": target.seq,
+        "role": "assistant",
+        "text": content[:QUOTE_TEXT_LIMIT],
+        "digest": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        "truncated": len(content) > QUOTE_TEXT_LIMIT,
+    }
 
 
 def _adopt_title(handle: HostSession, content: str, title: str | None) -> None:
@@ -1702,6 +1762,7 @@ def _begin_turn(
     goal_round: GoalRound | None = None,
     *,
     message_source: Mapping[str, Any] | None = None,
+    quote: Mapping[str, object] | None = None,
 ) -> str:
     """开一轮。`message_source` 只由团队消息给（`{"kind": "agent", …}`），人话是缺省。
 
@@ -1714,7 +1775,7 @@ def _begin_turn(
     cancel = asyncio.Event()
     handle.cancel = cancel
     handle.task = asyncio.create_task(
-        _run_turn(handle, turn_id, content, cancel, goal_round, message_source)
+        _run_turn(handle, turn_id, content, cancel, goal_round, message_source, quote)
     )
     return turn_id
 
@@ -1726,6 +1787,7 @@ async def _run_turn(
     cancel: asyncio.Event,
     goal_round: GoalRound | None = None,
     message_source: Mapping[str, Any] | None = None,
+    quote: Mapping[str, object] | None = None,
 ) -> None:
     failed = False
     budget_cut = False
@@ -1738,8 +1800,10 @@ async def _run_turn(
             cancel=cancel,
             user_message=None if goal_round is not None else content,
             goal_round=goal_round,
-            # 团队消息开启的轮：来源随轮首那条 `user/message` 一起落账（C-07）。
+            # 团队消息开启的轮：来源随轮首那条 `user/message` 一起落账（C-07）；人话的
+            # 引用快照同理，随同一条记录落账（卡 5）。
             message_source=message_source,
+            quote=quote,
         )
         handle.steps += turn.steps
         # 团队预算熔断是**这次运行**的收尾（C-08）：会话以同词 `session/end` 结束，
@@ -1782,7 +1846,8 @@ async def _run_turn(
                 handle.queue.clear()
             elif handle.queue:
                 # 人话优先：DSH 的 `competingQueued` 让自动轮次让位（design D13）。
-                _begin_turn(handle, handle.queue.popleft())
+                pending_input = handle.queue.popleft()
+                _begin_turn(handle, pending_input.content, quote=pending_input.quote)
             elif (team_message := take_team_message(handle.env)) is not None:
                 # 队友的消息在轮边界开新轮，也压过目标的自动续轮（同一份「人优先」口径）。
                 _begin_turn(handle, team_message.content, message_source=team_message.source())

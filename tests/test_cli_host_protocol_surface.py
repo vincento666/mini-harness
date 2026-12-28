@@ -157,7 +157,8 @@ def test_health_shape_is_v1(client: httpx.Client) -> None:
     body = client.get("/health").json()
     assert list(body) == ["protocol", "sessions", "features", "capabilities"]
     assert type(body["protocol"]) is int and body["protocol"] == 1
-    assert body["features"] == ["delta", "chunks"]
+    # `quote` 是 S3-D 的新特性：`protocol` 仍是 1，能力只加在这一列。
+    assert body["features"] == ["delta", "chunks", "quote"]
     assert type(body["sessions"]) is int
     capabilities = body["capabilities"]
     assert set(capabilities) == {
