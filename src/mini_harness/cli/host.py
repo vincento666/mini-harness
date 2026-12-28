@@ -21,7 +21,9 @@ from dataclasses import replace
 from pathlib import Path
 from types import FrameType
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
+import httpx
 from aiohttp import web
 
 from mini_harness.cli.host_trust import (
@@ -83,6 +85,7 @@ from mini_harness.session.host import (
 )
 from mini_harness.skills import Skill
 from mini_harness.tools.command_runner import SandboxUnavailable
+from mini_harness.tools.schedule_tools import local_schedule_token, schedule_base_url
 from mini_harness.tools.team_messaging import TEAM_QUEUE_FULL
 from mini_harness.tools.write_deny import WriteDenyProvider, write_deny_provider_for
 
@@ -101,6 +104,13 @@ AUTH_FAILURE_RATE_LIMIT = 10
 RATE_WINDOW_SECONDS = 60.0
 # 「变更类」= 会改服务端状态的请求；GET/HEAD/OPTIONS 不计入限流。
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+SCHEDULE_PREFIX = "/schedule"
+_SCHEDULE_PROXY_TIMEOUT = httpx.Timeout(connect=2.0, read=None, write=5.0, pool=2.0)
+_SCHEDULE_STRIP = frozenset(
+    "host authorization content-length connection keep-alive transfer-encoding te trailer "  # noqa: SIM905
+    "upgrade proxy-authorization proxy-authenticate origin sec-fetch-site x-forwarded-for "
+    "x-forwarded-proto x-forwarded-host accept-encoding server date".split()
+)
 
 HEALTH_PATH = "/health"
 SESSIONS_PATH = "/sessions"
@@ -297,7 +307,7 @@ def _cors_headers(origin: str) -> dict[str, str]:
     return {
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Headers": "Authorization, Content-Type",
-        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
         "Vary": "Origin",
     }
 
@@ -385,6 +395,10 @@ class HostServer:
         self._tls = tls
         self._ssl_context = ssl_context
         self._static_root = static_root
+        try:
+            self._schedule_url: str | None = schedule_base_url()
+        except ValueError:
+            self._schedule_url = None
         session_dir = state.defaults.session_dir
         self._session_root = (
             Path(session_dir) if session_dir is not None else Path.cwd() / "sessions"
@@ -431,6 +445,7 @@ class HostServer:
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/artifacts", self._artifact_missing)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/artifacts/", self._artifact_missing)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/artifacts/{{path:.+}}", self._get_artifact)
+        router.add_route("*", f"{SCHEDULE_PREFIX}/{{tail:.*}}", self._schedule_proxy)
         if static_root is not None:
             router.add_get("/", self._static_index)
             router.add_get("/index.html", self._static_index)
@@ -510,6 +525,44 @@ class HostServer:
         if origin is not None and not response.prepared:
             response.headers.update(_cors_headers(origin))
         return response
+
+    # fmt: off
+    async def _schedule_proxy(self, request: web.Request) -> web.StreamResponse:
+        """同源 `/schedule/*` → 日程服务 `/api/*`；透传 epoch/revision 头与 SSE 原始流。"""
+        if self._schedule_url is None:
+            return _error(400, "SCHEDULE_INVALID_ARGUMENT", "日程服务地址无效或不是 loopback")
+        tail = unquote(request.match_info.get("tail", ""))
+        if any(part == ".." for part in tail.split("/")) or "\\" in tail:
+            return _error(400, "INVALID_ARGUMENT", "路径不能越出 /api/")
+        url = f"{self._schedule_url}/api/{tail}"
+        if request.query_string:
+            url += f"?{request.query_string}"
+        headers = {k: v for k, v in request.headers.items() if k.lower() not in _SCHEDULE_STRIP}
+        headers["authorization"] = f"Bearer {local_schedule_token()}"
+        headers["host"] = urlsplit(self._schedule_url).netloc
+        origin, body = request.headers.get("Origin"), await request.read()
+        async with httpx.AsyncClient(trust_env=False, timeout=_SCHEDULE_PROXY_TIMEOUT) as client:
+            try:
+                outgoing = client.build_request(request.method, url, headers=headers, content=body)
+                upstream = await client.send(outgoing, stream=True)
+            except httpx.HTTPError as exc:
+                return _error(503, "SCHEDULE_UNAVAILABLE", f"日程服务不可达：{exc}")
+            try:
+                response = web.StreamResponse(status=upstream.status_code, headers={
+                    k: v for k, v in upstream.headers.items() if k.lower() not in _SCHEDULE_STRIP})
+                if origin is not None:
+                    response.headers.update(_cors_headers(origin))
+                await response.prepare(request)
+                try:
+                    async for chunk in upstream.aiter_raw():
+                        await response.write(chunk)
+                    await response.write_eof()
+                except (ConnectionResetError, TimeoutError, httpx.HTTPError):
+                    pass
+                return response
+            finally:
+                await upstream.aclose()
+    # fmt: on
 
     async def _health(self, request: web.Request) -> web.Response:
         return web.json_response(
