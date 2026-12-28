@@ -39,7 +39,7 @@ export const useScheduleStore = create<ScheduleStore>((set, get) => ({
     void connectScheduleStream({
       signal: controller.signal,
       lastEventId: () => { const state = get(); return state.epoch === null ? null : `${state.epoch}:${state.revision}`; },
-      onReady: (event) => { const state = get(); if (state.epoch === null || event.epoch !== state.epoch) void state.loadState(); },
+      onReady: (event) => { const state = get(); set({ error: null }); if (state.epoch === null || event.epoch !== state.epoch) void state.loadState(); },
       onChanged: (event) => get().applyChanged(event),
       onResync: () => { void get().loadState(); },
       onError: (error) => set({ error: messageOf(error) }),

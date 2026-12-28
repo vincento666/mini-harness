@@ -15,7 +15,7 @@ export default function Inspector({ item, onClose }: { item: ScheduleItem; onClo
       {input("inspector-title", "标题", "text", item.title, true)}
       <div className="grid grid-cols-2 gap-2">{select("inspector-kind", "类型", item.kind, [[item.kind, KIND_LABEL[item.kind]]])}{select("inspector-status", "状态", item.status, [[item.status, STATUS_LABEL[item.status]]])}</div>
       <div className="grid grid-cols-2 gap-2">{input("inspector-date", "日期", "date", item.plainDate ?? "")}{input("inspector-end-date", "结束日期", "date", item.endsDate ?? "")}</div>
-      <div className="grid grid-cols-2 gap-2">{input("inspector-time", "开始时间", "time", item.startsAt ?? "")}{input("inspector-estimated", "预估分钟", "number", item.estimatedMinutes ?? 0)}</div>
+      <div className="grid grid-cols-2 gap-2">{item.kind === "time_block" ? input("inspector-time", "开始时间", "time", item.startsAt ?? "") : null}{input("inspector-estimated", "预估分钟", "number", item.estimatedMinutes ?? 0)}</div>
       {select("inspector-project", "项目", item.projectId, [[item.projectId, project?.title ?? item.projectId]])}
       <div className="mt-3 text-11 text-fg-muted">实际 {item.actualMinutes ?? 0} 分钟 / 预估 {item.estimatedMinutes ?? 0} 分钟</div>
     </div>
