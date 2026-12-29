@@ -8,4 +8,4 @@ status: accepted
 
 Considered options：持久 roster（sidecar 或新事件）——否，本卡只做 Lead 在世时的绑定，持久化留给 1a 阶段二（用户已裁决后置）；复活成根会话（旧 A 案）——否，见上；Lead 不在世时也允许续聊——否，没有 Lead 就没有回执与寻址，等于造一个假团队。
 
-Cost：① 归属只活在进程内，硬杀后成员日志仍在但关系要靠 Lead 日志反查，认不出派发记录时回 `SESSION_NOT_FOUND`，不静默当根续聊；② 续聊追加的轮次永久留在成员日志里，`git revert` 不会撤销它们（日志层面不可逆）；③ preset 的工具收窄与 persona 没有重放（公开的 `SubagentPolicy` 协议没有 resume 口，硬读 `DefaultSubagentPolicy` 私有表会越过卡 4 的白名单），续聊成员按装配结果的工具面运行，这条与「消息入口 + 轮驱动」一起留给 S3-C1b；④ 续聊成员的轮驱动必须由宿主补（`run_session_env` 第一步固定写 `session/start`），「若干轮 → 收尾」从此有两处实现，口径改动要同时落。
+Cost：① 归属只活在进程内，硬杀后成员日志仍在但关系要靠 Lead 日志反查，认不出派发记录时回 `SESSION_NOT_FOUND`，不静默当根续聊；② 续聊追加的轮次永久留在成员日志里，`git revert` 不会撤销它们（日志层面不可逆）；③ preset 的工具收窄与 persona 没有重放（公开的 `SubagentPolicy` 协议没有 resume 口，硬读 `DefaultSubagentPolicy` 私有表会越过卡 4 的白名单），S3-C1b 上了消息入口之后这条仍然开着，续聊成员按装配结果的工具面运行，后续卡补 `SubagentPolicy` 的 resume 口再收敛；④ 续聊成员的轮驱动必须由宿主补（`run_session_env` 第一步固定写 `session/start`），「若干轮 → 收尾」从此有两处实现（S3-C1b 的 `_drive_resumed_member`），口径改动要同时落。

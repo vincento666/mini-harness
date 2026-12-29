@@ -4,12 +4,13 @@
 的结果、取消面的状态码与正文、恢复面重装配出来的视图、硬杀成员的 404。seam ⑥
 （宿主 HTTP 面）与 seam ⑦（委派与目标）。
 
-口径（S3-C1，卡 4 的 P1 / P2 / P6）：已结束成员 resume 后**保留团队归属**——
+口径（S3-C1，卡 4 的 P1-P5、P7-P9）：已结束成员 resume 后**保留团队归属**——
 `depth` 仍是 1、父链仍是原 Lead、roster 里出现这条成员、读面仍是十键；resume 本身零
 写盘（不补 `session/start`），历史照旧整份回放。Lead 不在世（缺失或已结束）时成员会话
 只读：resume 与消息面都回 `SESSION_READ_ONLY`（detail 以 `lead_unavailable` 开头，HTTP
-409），历史仍 200。围栏继承、根额度与消息入口（P3 / P4 / P5 / P7 / P8 / P9）随
-S3-C1b 落地。
+409），历史仍 200。续聊成员按自己的围栏运行、不占根会话额度、受 `[team] max_members`
+约束；发给 idle 成员的消息起一轮真实往返（真适配器撞本地假端点），轮末给 Lead 恰一条
+回执。
 
 「重启」的模拟：新建一个共用同一 `AssemblyRequest` 的 `HostState`——它只从磁盘重扫
 索引，活表、Inbox 与句柄全空，与真实进程重启的可见状态一致。
@@ -17,21 +18,29 @@ S3-C1b 落地。
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from aiohttp.test_utils import TestClient, TestServer
 
 from mini_harness.cli.host import HostServer
-from mini_harness.events import read_events
+from mini_harness.events import EventRecord, read_events
+from mini_harness.events.fold import Message
 from mini_harness.events.vocabulary import is_known_type
 from mini_harness.loop import SessionEnv
+from mini_harness.provider.contract import AssistantTurn
 from mini_harness.session.assembly import AssemblyRequest, Failure
 from mini_harness.session.delegation import MAX_MEMBERS
 from mini_harness.session.host import (
+    MAX_SESSIONS,
+    ChildEntry,
     HostSession,
     HostState,
+    cancel_child,
     close_session,
     create_session,
     resume_session,
@@ -126,27 +135,19 @@ async def _call(env: SessionEnv, name: str, arguments: dict[str, object]) -> obj
     )
 
 
-async def _finished_team(tmp_path: Path) -> tuple[HostState, HostSession, str, str, str]:
-    """根 + 一个成员跑完并各自收尾；返回重启前的宿主、根句柄、两个 id 与成员的父调用 id。
+async def _finished_team(
+    tmp_path: Path, *, sandbox: str | None = None
+) -> tuple[HostState, HostSession, str, str, str]:
+    """根 + 一个成员跑完并各自收尾；成员经**真实一轮**的 `team_spawn` 派发。
 
-    成员经**真实的一轮**派发（fixture 里那条 `team_spawn` 调用）：`tool/call` 由内核写进
-    Lead 日志，resume 才拿得到「这条成员是谁」的派发记录（名字 / preset / 任务都在其中）。
+    `tool/call` 由内核写进 Lead 日志，resume 才拿得到「这条成员是谁」的派发记录。
+    返回重启前的宿主、根句柄、两个 id 与成员的父调用 id。
     """
     (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
     fixture = tmp_path / "turns.json"
-    entries = [
-        {
-            "content": "派一个成员",
-            "finish_reason": "tool_calls",
-            "tool_calls": [
-                {"id": "c1", "name": "team_spawn", "arguments": {"name": "scout", "task": "读一段"}}
-            ],
-        },
-        DONE,
-        DONE,
-        DONE,
-        DONE,
-    ]
+    call = {"id": "c1", "name": "team_spawn", "arguments": {"name": "scout", "task": "读一段"}}
+    entries = [{"content": "派一个成员", "finish_reason": "tool_calls", "tool_calls": [call]}]
+    entries += [DONE] * 4
     fixture.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
     defaults = AssemblyRequest(
         workspace=str(tmp_path / "workspace"),
@@ -154,6 +155,7 @@ async def _finished_team(tmp_path: Path) -> tuple[HostState, HostSession, str, s
         fixture=str(fixture),
         session_dir=str(tmp_path / "sessions"),
         approval="auto",
+        sandbox=sandbox,
         team_enabled=True,
     )
     state = HostState(defaults=defaults, allow_auto_approval=True)
@@ -180,6 +182,25 @@ async def _finished_team(tmp_path: Path) -> tuple[HostState, HostSession, str, s
 
 def _member_log(state: HostState, session_id: str) -> Path:
     return Path(state.defaults.session_dir) / f"{session_id}.jsonl"
+
+
+def _source_kind(record: EventRecord) -> object:
+    """`user/message.source` 的 `kind`；注入来源是字符串，那是另一种来路。"""
+    source = record.payload.get("source")
+    return source.get("kind") if isinstance(source, dict) else None
+
+
+async def _wait_turns(path: Path, count: int) -> list[EventRecord]:
+    """等成员日志里出现第 `count` 个轮收尾：驱动的轮是后台任务，判据只能轮询日志。"""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 15.0
+    while loop.time() < deadline:
+        records = read_events(path)
+        assert isinstance(records, list)
+        if sum(1 for record in records if record.type == "turn/end") >= count:
+            return records
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"成员日志没有等到第 {count} 轮收尾")
 
 
 async def _history(client: TestClient, session_id: str) -> list[dict[str, Any]]:
@@ -389,7 +410,215 @@ async def test_a_member_is_read_only_when_its_lead_is_not_alive(tmp_path: Path) 
     assert refusal.code == "SESSION_READ_ONLY"
 
 
-# --- A6：形状不漂移 ----------------------------------------------------------
+# --- A6：续聊成员的消息往返与回执（P3 / P4 / P5） ----------------------------
+
+
+class _RecordingProvider:
+    """记录每次请求的消息，再回一条固定的助手回答：续聊只判「请求里有什么」。"""
+
+    def __init__(self, content: str) -> None:
+        self.content = content
+        self.requests: list[list[Message]] = []
+
+    async def generate(
+        self, messages: Sequence[Message], *_: Any, on_delta: Any = None, **__: Any
+    ) -> AssistantTurn:
+        self.requests.append(list(messages))
+        if on_delta is not None:
+            await on_delta(self.content)
+        return AssistantTurn(content=self.content, finish_reason="stop")
+
+
+async def test_a_resumed_member_answers_a_message_and_receipts_its_lead(
+    tmp_path: Path,
+) -> None:
+    state, _lead_handle, root_id, member_id, _parent = await _finished_team(tmp_path)
+    restarted = _restart(state)
+    client = await _serve(restarted)
+    try:
+        assert (await client.post(f"/sessions/{root_id}/resume", headers=_headers())).status == 200
+        resumed = await client.post(f"/sessions/{member_id}/resume", headers=_headers())
+        assert resumed.status == 200
+        entry = restarted.children[member_id]
+        assert entry.env is not None
+        recorder = _RecordingProvider("续上了")
+        entry.env = replace(entry.env, provider=recorder)
+        root_log = restarted.sessions[root_id].log.path
+        root_before = read_events(root_log)
+        assert isinstance(root_before, list)
+
+        sent = await client.post(
+            f"/sessions/{member_id}/messages", headers=_headers(), json={"content": "续聊一句"}
+        )
+        assert sent.status == 202
+
+        # P3：日志新增恰 1 条人打的 user/message（正文是这次输入）与 1 个 turn/start（`s2`）。
+        records = await _wait_turns(_member_log(state, member_id), 2)
+        user_messages = [
+            record
+            for record in records
+            if record.type == "user/message" and _source_kind(record) == "user"
+        ]
+        assert [record.payload["content"] for record in user_messages] == ["续聊一句"]
+        turns = [record for record in records if record.type == "turn/start"]
+        assert [record.payload["turn_id"] for record in turns] == ["s1", "s2"]
+        # P4：模型请求里有原任务正文，也有这次输入（工作区指令注入会追加一条 system-reminder
+        # 的 user 消息，所以判「最后一条人类输入」而不是「最后一条消息」）。
+        assert len(recorder.requests) == 1
+        user_texts = [message.content for message in recorder.requests[0] if message.role == "user"]
+        assert "读一段" in user_texts
+        human = [text for text in user_texts if not text.startswith("<system-reminder>")]
+        assert human[-1] == "续聊一句"
+        replies = [
+            record.payload.get("content") for record in records if record.type == "model/response"
+        ]
+        assert replies[-1] == "续上了"
+
+        # P5：Lead 恰收到 1 条来自该成员的轮末回执（同一条 agent 消息载体）。
+        root_records = read_events(root_log)
+        assert isinstance(root_records, list)
+        receipts = [
+            record
+            for record in root_records[len(root_before) :]
+            if record.type == "user/message"
+            and _source_kind(record) == "agent"
+            and record.payload["source"].get("from_session_id") == member_id
+        ]
+        assert len(receipts) == 1
+        assert "第 2 轮收尾" in receipts[0].payload["content"]
+    finally:
+        entry = restarted.children.get(member_id)
+        if entry is not None and entry.task is not None:
+            cancel_child(restarted, member_id)
+            await asyncio.wait({entry.task}, timeout=10)
+        handle = restarted.sessions.get(root_id)
+        if handle is not None:
+            await _drain(handle)
+            close_session(handle)
+        await client.close()
+
+
+# --- A7：续聊成员写作用域继承原围栏（P7） -------------------------------------
+
+
+async def test_a_resumed_member_keeps_the_original_write_fence(tmp_path: Path) -> None:
+    state, _lead_handle, root_id, member_id, _parent = await _finished_team(
+        tmp_path, sandbox="read-only"
+    )
+    restarted = _restart(state)
+    assert isinstance(resume_session(restarted, root_id, {}), HostSession)
+    resumed = resume_session(restarted, member_id, {})
+    assert isinstance(resumed, ChildEntry)
+    assert resumed.env is not None
+    # 围栏取成员自己日志里的只读档，不是宿主启动默认的 workspace-write。
+    assert resumed.env.settings.sandbox == "read-only"
+    target = Path(state.defaults.workspace) / "out.txt"
+    outcome = await dispatch_call(
+        Path(resumed.env.settings.workspace),
+        "write",
+        {"file_path": str(target), "content": "越界"},
+        sandbox=resumed.env.settings.sandbox,
+        session=resumed.env,
+    )
+    assert outcome.result.outcome == "DENIED_BY_FENCE"
+    assert not target.exists()
+
+
+# --- A8：续聊成员不占根会话额度（P8） -----------------------------------------
+
+
+async def test_a_resumed_member_does_not_take_a_root_slot(tmp_path: Path) -> None:
+    state, _lead_handle, root_id, member_id, _parent = await _finished_team(tmp_path)
+    restarted = _restart(state)
+    assert isinstance(resume_session(restarted, root_id, {}), HostSession)
+    client = await _serve(restarted)
+    try:
+        for _ in range(MAX_SESSIONS - 1):
+            created = await client.post("/sessions", json={}, headers=_headers())
+            assert created.status == 201
+        assert len(restarted.sessions) == MAX_SESSIONS
+        # 4 个根会话都在跑时，成员仍续得上（它不占根配额）；第 5 个根会话仍被拒。
+        resumed = await client.post(f"/sessions/{member_id}/resume", headers=_headers())
+        assert resumed.status == 200
+        fifth = await client.post("/sessions", json={}, headers=_headers())
+        assert fifth.status == 429
+        assert (await fifth.json())["error"]["code"] == "TOO_MANY_SESSIONS"
+    finally:
+        await client.close()
+
+
+# --- A9：续聊成员数受 `[team] max_members` 约束（P9） ------------------------
+
+
+async def _finished_members(
+    tmp_path: Path, names: list[str], max_members: int
+) -> tuple[HostState, str, list[str]]:
+    """一个 Lead 派完 `names` 里的成员再逐条停掉；返回宿主、根 id 与成员 id（按名字顺序）。"""
+    (tmp_path / "workspace").mkdir(parents=True, exist_ok=True)
+    fixture = tmp_path / "turns.json"
+    calls = [
+        {
+            "id": f"c{index}",
+            "name": "team_spawn",
+            "arguments": {"name": name, "task": f"任务 {name}"},
+        }
+        for index, name in enumerate(names)
+    ]
+    entries = [{"content": "派成员", "finish_reason": "tool_calls", "tool_calls": calls}]
+    entries += [DONE] * 4
+    fixture.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
+    config = tmp_path / "mini.config.toml"
+    config.write_text(f"[team]\nenabled = true\nmax_members = {max_members}\n", encoding="utf-8")
+    defaults = AssemblyRequest(
+        workspace=str(tmp_path / "workspace"),
+        provider="mock",
+        fixture=str(fixture),
+        session_dir=str(tmp_path / "sessions"),
+        approval="auto",
+        config=str(config),
+    )
+    state = HostState(defaults=defaults, allow_auto_approval=True)
+    lead = create_session(state, defaults, {})
+    assert isinstance(lead, HostSession)
+    accepted = submit_message(lead, "派成员")
+    assert not isinstance(accepted, Failure)
+    await _drain(lead)
+    ids = []
+    for name in names:
+        entry = next(item for item in state.children.values() if item.name == name)
+        ids.append(entry.log.session_id)
+        stopped = await _call(lead.env, "team_stop", {"name": name})
+        assert stopped.result.outcome == "OK"
+    for _ in range(3):
+        await _drain(lead)
+        closed = close_session(lead)
+        if closed is None:
+            break
+    assert closed is None, closed
+    return state, lead.log.session_id, ids
+
+
+async def test_a_member_resume_stops_at_the_configured_limit(tmp_path: Path) -> None:
+    state, root_id, ids = await _finished_members(tmp_path, ["scout", "builder", "verifier"], 2)
+    restarted = _restart(state)
+    lead = resume_session(restarted, root_id, {})
+    assert isinstance(lead, HostSession)
+    # 上限是读 Lead 的 `[team] max_members`（重装配按同一份 config），缺省 8 由配置层钉。
+    assert lead.settings.team_max_members == 2
+    client = await _serve(restarted)
+    try:
+        for member_id in ids[:2]:
+            resumed = await client.post(f"/sessions/{member_id}/resume", headers=_headers())
+            assert resumed.status == 200
+        refused = await client.post(f"/sessions/{ids[2]}/resume", headers=_headers())
+        assert refused.status == 429
+        assert (await refused.json())["error"]["code"] == "TOO_MANY_MEMBERS"
+        assert ids[2] not in restarted.children
+    finally:
+        await client.close()
+
+
+# --- A10：形状不漂移 ---------------------------------------------------------
 
 
 async def test_the_restart_surface_does_not_drift_in_shape(tmp_path: Path) -> None:

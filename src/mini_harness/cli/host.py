@@ -91,6 +91,7 @@ from mini_harness.session.host import (
     select_model,
     select_permission,
     shutdown,
+    start_member_drive,
     stop_members,
     submit_message,
     visible_skills,
@@ -403,8 +404,9 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
-    # 成员续聊（S3-C1）：Lead 不在世时会话只读。
+    # 成员续聊（S3-C1）：Lead 不在世时会话只读；续聊成员数到上限。
     "SESSION_READ_ONLY": (409, "SESSION_READ_ONLY"),
+    "TOO_MANY_MEMBERS": (429, "TOO_MANY_MEMBERS"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
     "CREDENTIALS_UNAVAILABLE": (500, "CREDENTIALS_UNAVAILABLE"),
     "CREDENTIALS_WRITE_FAILED": (500, "CREDENTIALS_WRITE_FAILED"),
@@ -1411,11 +1413,9 @@ class HostServer:
         不 mid-turn 打断：模型请求与工具调用不可取消、不可插队；忙时 `queued=true`，停在
         轮边界时 `queued=false`（下一个轮询间隔内自取）。
 
-        续聊成员（S3-C1）已经续上但轮驱动还没接（S3-C1b）：收下也不会有人取，
-        所以在这里显式拒绝，不静默吞消息。
+        续聊成员（S3-C1）停在 idle 时没有 `run_session_env` 的循环在等它：入队之后由
+        `start_member_drive` 起后台驱动，消息由驱动在轮边界取走并开新轮。
         """
-        if child.resumed:
-            return _error(409, "SESSION_BUSY", f"成员 {session_id} 的轮驱动还没接上")
         try:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
@@ -1423,12 +1423,15 @@ class HostServer:
         content = body.get("content") if isinstance(body, dict) else None
         if not isinstance(content, str) or not content.strip():
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        driving = child.task is not None and not child.task.done()
         delivered = deliver_human_message(self._state, session_id, content)
         if delivered.outcome == TEAM_QUEUE_FULL:
             return _error(429, "TEAM_QUEUE_FULL", delivered.content)
         if delivered.outcome != "OK":
             return _error(404, "SESSION_NOT_FOUND", delivered.content)
-        queued = bool((delivered.meta or {}).get("queued"))
+        if not driving:
+            start_member_drive(self._state, session_id)
+        queued = driving or bool((delivered.meta or {}).get("queued"))
         return web.json_response(
             {"turn_id": None, "cursor": child.log.last_seq, "queued": queued},
             status=202,

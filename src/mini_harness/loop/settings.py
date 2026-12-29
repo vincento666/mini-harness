@@ -34,6 +34,9 @@ DEFAULT_RESERVE = 8192
 DEFAULT_PROVIDER = "mock"
 DEFAULT_PROVIDER_KEY_ENV = "MINIHNS_API_KEY"
 DEFAULT_MAX_STEPS = 8
+# 同时在世的成员数缺省上限（S3-C1）：与 `session.delegation.MAX_MEMBERS` 同值，配置层用
+# 它做 `[team] max_members` 的缺省。字面量放在这里是为了不让 loop 反向导入 session。
+DEFAULT_TEAM_MAX_MEMBERS = 8
 DEFAULT_SANDBOX: SandboxLevel = "workspace-write"
 DEFAULT_APPROVAL: ApprovalMode = "ask"
 # 工具联网权限：默认开启；关闭时网络类工具在派发前被拒（NETWORK_DISABLED）。
@@ -158,6 +161,9 @@ class SessionSettings:
     team_budget: TeamBudget = field(default_factory=TeamBudget)
     # 成员的空闲上限（BL-03）：`[team] idle_timeout_seconds`，`0`（默认）= 关闭；不进 payload。
     team_idle_seconds: float = 0.0
+    # 同时在世的成员数上限（S3-C1）：`[team] max_members`，不进 payload。只由宿主在成员
+    # resume 时读 Lead 的这份值；派发路径仍用委派额度（`MAX_MEMBERS`）。
+    team_max_members: int = DEFAULT_TEAM_MAX_MEMBERS
     # Team 面（C-07 / D2）：`[team] enabled` 或显式请求才把通道与四件套挂到会话上。
     # 缺省关——Team 是 opt-in 的 preset，不是所有宿主会话的默认能力。
     team_enabled: bool = False
