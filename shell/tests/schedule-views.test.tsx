@@ -25,7 +25,9 @@ beforeEach(() => {
     if (url.endsWith("/api/schedule/timer/start")) return Promise.resolve(json({ activeTimer: { itemId: "T2", mode: "countdown", paused: false } }, 200, 6));
     if (url.endsWith("/api/schedule/timer/stop")) return Promise.resolve(json({ activeTimer: null, item: { ...base, id: "T2", title: "验收", kind: "time_block", refTaskId: "T1", plainDate: "2026-12-23", startsAt: "09:00", endsAt: "10:00", estimatedMinutes: 45, actualMinutes: 30, version: 4 } }, 200, 7));
     if (url.includes("/api/schedule/timer/")) return Promise.resolve(json({ activeTimer: { itemId: "T2", mode: "countdown", paused: true } }, 200, 6));
-    if (url.endsWith("/api/schedule/items/T1") && init?.method === "PUT") { const body = JSON.parse(String(init.body)) as Record<string, unknown>; return Promise.resolve(body.title === "冲突" ? json({ error: "conflict", errorDetail: { code: "SCHEDULE_VERSION_CONFLICT", detail: "stale" } }, 409) : json({ item: { ...base, ...body, version: 2 } }, 200, 6)); }
+    if (url.endsWith("/api/schedule/items") && init?.method === "POST") { const body = JSON.parse(String(init.body)) as Record<string, unknown>; return Promise.resolve(json({ item: { ...base, id: "T5", ...body, version: 1 } }, 201, 6)); }
+    const putMatch = url.match(/\/api\/schedule\/items\/([^/]+)$/);
+    if (putMatch && init?.method === "PUT") { const body = JSON.parse(String(init.body)) as Record<string, unknown>; const id = decodeURIComponent(putMatch[1] ?? ""); const current = fixture.items.find((x) => x.id === id) ?? base; return Promise.resolve(body.title === "冲突" ? json({ error: "conflict", errorDetail: { code: "SCHEDULE_VERSION_CONFLICT", detail: "stale" } }, 409) : json({ item: { ...current, ...body, id, version: (current.version ?? 1) + 1 } }, 200, 6)); }
     return Promise.resolve(json({ error: "unexpected" }, 500));
   }));
 });
@@ -63,5 +65,46 @@ describe("schedule A2 views and writes", () => {
   it("openScheduleItem 打开日程助手并定位右栏条目", () => {
     useAppStore.getState().openScheduleItem("T2");
     expect(useScheduleStore.getState()).toMatchObject({ open: true, selectedId: "T2" }); expect(useAppStore.getState()).toMatchObject({ rightRailOpen: true, rightRailTab: "schedule" });
+  });
+  it("新建节点 + 提交 POST，更多工具占位可点击提示", async () => {
+    render(<SchedulePane />); await waitFor(() => expect(screen.getByTestId("schedule-item-T1")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("schedule-new-node"));
+    expect(screen.getByTestId("schedule-new-node-dialog")).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("new-node-title-input"), { target: { value: "新节点 A" } });
+    fireEvent.click(screen.getByTestId("new-node-submit"));
+    await waitFor(() => expect(useScheduleStore.getState().items.some((x) => x.title === "新节点 A")).toBe(true));
+    expect(calls.some((c) => c.url.endsWith("/api/schedule/items") && c.init?.method === "POST" && JSON.parse(String(c.init.body)).title === "新节点 A")).toBe(true);
+    await waitFor(() => expect(screen.queryByTestId("schedule-new-node-dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("schedule-more"));
+    expect(screen.getByTestId("schedule-more-menu")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("schedule-more-import"));
+    expect(screen.getByTestId("schedule-notice")).toHaveTextContent("导入");
+  });
+  it("矩阵视图前移/后移一周与今天", async () => {
+    render(<SchedulePane />); await waitFor(() => expect(screen.getByTestId("matrix-day-2026-12-21")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("matrix-next"));
+    expect(screen.getByTestId("matrix-day-2026-12-28")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("matrix-prev")); fireEvent.click(screen.getByTestId("matrix-prev"));
+    expect(screen.getByTestId("matrix-day-2026-12-14")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("matrix-today"));
+    expect(screen.getByTestId("matrix-day-2026-12-21")).toBeInTheDocument();
+  });
+  it("收件箱排今天/排明天写入 plainDate", async () => {
+    render(<SchedulePane />); await waitFor(() => expect(screen.getByTestId("schedule-item-T1")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("schedule-inbox")); await waitFor(() => expect(screen.getByTestId("inbox-item-T3")).toBeInTheDocument());
+    expect(screen.getByTestId("inbox-today-T3")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("inbox-tomorrow-T3"));
+    await waitFor(() => expect(useScheduleStore.getState().items.find((x) => x.id === "T3")?.plainDate).toBe("2026-12-26"));
+    expect(JSON.parse(String(calls.find((c) => c.url.endsWith("/api/schedule/items/T3") && c.init?.method === "PUT")?.init?.body))).toMatchObject({ plainDate: "2026-12-26" });
+  });
+  it("检查器按块时长填入与回收收件箱", async () => {
+    render(<SchedulePane />); await waitFor(() => expect(screen.getByTestId("schedule-item-T1")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("schedule-item-T1"));
+    fireEvent.click(screen.getByTestId("inspector-fill-block"));
+    await waitFor(() => expect(useScheduleStore.getState().items.find((x) => x.id === "T1")?.endsAt).toBe("10:00"));
+    expect(putBody(0)).toMatchObject({ startsAt: "09:00", endsAt: "10:00" });
+    fireEvent.click(screen.getByTestId("inspector-to-inbox"));
+    await waitFor(() => expect(useScheduleStore.getState().items.find((x) => x.id === "T1")?.plainDate).toBeNull());
+    expect(useScheduleStore.getState().inboxOpen).toBe(true);
   });
 });

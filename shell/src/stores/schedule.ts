@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { ApiError } from "../runtime/http";
-import { connectScheduleStream, decideProposal, fetchPendingProposals, fetchScheduleState, itemSnapshot, timerAction, updateScheduleItem, type ActiveTimer, type ScheduleCalMode, type ScheduleChanged, type ScheduleItem, type ScheduleItemPatch, type ScheduleProject, type ScheduleProposal, type ScheduleScope, type ScheduleStage, type ScheduleView } from "../runtime/schedule";
+import { connectScheduleStream, createScheduleItem, decideProposal, fetchPendingProposals, fetchScheduleState, itemSnapshot, timerAction, updateScheduleItem, type ActiveTimer, type ScheduleCalMode, type ScheduleChanged, type ScheduleItem, type ScheduleItemCreate, type ScheduleItemPatch, type ScheduleProject, type ScheduleProposal, type ScheduleScope, type ScheduleStage, type ScheduleView } from "../runtime/schedule";
 
 export interface ScheduleUndo { itemId: string; before: ScheduleItemPatch; }
 interface ScheduleStore {
@@ -10,7 +10,7 @@ interface ScheduleStore {
   view: ScheduleView; calMode: ScheduleCalMode; scope: ScheduleScope; inboxOpen: boolean; error: string | null;
   connect: () => Promise<void>; disconnect: () => void; loadState: () => Promise<void>; openAssistant: () => void; closeAssistant: () => void;
   setView: (view: ScheduleView) => void; setCalMode: (mode: ScheduleCalMode) => void; setScope: (scope: ScheduleScope) => void; selectItem: (id: string | null) => void; toggleInbox: () => void; loadPending: () => Promise<void>;
-  writeItem: (id: string, patch: ScheduleItemPatch) => Promise<boolean>; undo: () => Promise<void>; timer: (action: "start" | "pause" | "resume" | "stop", itemId?: string) => Promise<void>; decide: (proposalId: string, operationId: string, action: "approve" | "reject") => Promise<void>;
+  writeItem: (id: string, patch: ScheduleItemPatch) => Promise<boolean>; createItem: (body: ScheduleItemCreate) => Promise<boolean>; undo: () => Promise<void>; timer: (action: "start" | "pause" | "resume" | "stop", itemId?: string) => Promise<void>; decide: (proposalId: string, operationId: string, action: "approve" | "reject") => Promise<void>;
   applyChanged: (event: ScheduleChanged) => void; setError: (error: string | null) => void;
 }
 
@@ -68,6 +68,12 @@ export const useScheduleStore = create<ScheduleStore>((set, get) => ({
     const state = get(), current = state.items.find((x) => x.id === id);
     if (!current) return false;
     try { const result = await updateScheduleItem(id, patch, current.version); set({ items: upsert(get().items, result.item?.id ? result.item : { ...current, ...patch }), undoStack: [...get().undoStack, { itemId: id, before: itemSnapshot(current) }], error: null, epoch: result.epoch || state.epoch, revision: Math.max(state.revision, result.revision) }); return true; }
+    catch (error) { set({ error: messageOf(error) }); return false; }
+  },
+
+  async createItem(body) {
+    const state = get();
+    try { const result = await createScheduleItem(body); set({ items: upsert(get().items, result.item), error: null, epoch: result.epoch || state.epoch, revision: Math.max(state.revision, result.revision) }); return true; }
     catch (error) { set({ error: messageOf(error) }); return false; }
   },
 
