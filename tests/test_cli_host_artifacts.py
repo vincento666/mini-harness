@@ -1,4 +1,8 @@
-"""seam ⑥：会话工作区工件只读端点（A②）。真子进程 + 真 HTTP；异常路径用裸 socket。"""
+"""seam ⑥：会话工作区工件只读端点（A②）。真子进程 + 真 HTTP；异常路径用裸 socket。
+
+工件是**原字节**服务（不经文本模式），所以夹具一律 `newline="\\n"` 写、断言一律把 CRLF 归一成
+`\\n` 再比：判据钉的是内容，不钉宿主平台的换行风格。
+"""
 
 from __future__ import annotations
 
@@ -83,7 +87,7 @@ def test_artifacts_require_a_token(tmp_path: Path) -> None:
     process = _start_mock_host(tmp_path, port, ws, sessions)
     try:
         session_id = _create_session(port)
-        (ws / "a.md").write_text("hello\n", encoding="utf-8")
+        (ws / "a.md").write_text("hello\n", encoding="utf-8", newline="\n")
         with httpx.Client(trust_env=False, timeout=10) as client:
             assert client.get(_url(port, session_id, "a.md")).status_code == 401
             assert client.get(_url(port, session_id, "a.md"), headers=_headers()).status_code == 200
@@ -106,7 +110,7 @@ def test_live_and_ended_sessions_serve_their_own_workspaces(tmp_path: Path) -> N
         with httpx.Client(trust_env=False, timeout=10) as client:
             response = client.get(_url(port, session_id, "a.md"), headers=_headers())
             assert response.status_code == 200
-            assert response.text == "hello\n"
+            assert response.text.replace("\r\n", "\n") == "hello\n"
             assert client.get(_url(port, "0" * 32, "a.md"), headers=_headers()).status_code == 404
     finally:
         _stop(process)
@@ -140,7 +144,7 @@ def test_live_and_ended_sessions_serve_their_own_workspaces(tmp_path: Path) -> N
         with httpx.Client(trust_env=False, timeout=10) as client:
             response = client.get(_url(port2, ended, "out.md"), headers=_headers())
             assert response.status_code == 200
-            assert response.text == "done\n"
+            assert response.text.replace("\r\n", "\n") == "done\n"
     finally:
         _stop(process2)
 
@@ -157,11 +161,11 @@ def test_a_symlinked_workspace_root_is_resolved(tmp_path: Path) -> None:
     process = _start_mock_host(tmp_path, port, link, sessions)
     try:
         session_id = _create_session(port)
-        (real / "link.md").write_text("via-link\n", encoding="utf-8")
+        (real / "link.md").write_text("via-link\n", encoding="utf-8", newline="\n")
         with httpx.Client(trust_env=False, timeout=10) as client:
             response = client.get(_url(port, session_id, "link.md"), headers=_headers())
             assert response.status_code == 200
-            assert response.text == "via-link\n"
+            assert response.text.replace("\r\n", "\n") == "via-link\n"
     finally:
         _stop(process)
 
@@ -188,7 +192,7 @@ def test_paths_are_fenced_and_session_logs_are_denied(tmp_path: Path) -> None:
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "docs").mkdir()
-    (ws / "docs" / "a.md").write_text("ok\n", encoding="utf-8")
+    (ws / "docs" / "a.md").write_text("ok\n", encoding="utf-8", newline="\n")
     sessions = ws / ".sessions"
     sessions.mkdir()
     (tmp_path / "secret.txt").write_text("TOPSECRET", encoding="utf-8")
@@ -257,8 +261,8 @@ def test_media_types_and_headers(tmp_path: Path) -> None:
     (ws / "a.md").write_text("# hi\n", encoding="utf-8", newline="\n")
     (ws / "page.html").write_text("<script>alert(1)</script>", encoding="utf-8")
     (ws / "pic.svg").write_text("<svg/>", encoding="utf-8")
-    (ws / ".env").write_text("SECRET=1\n", encoding="utf-8")
-    (ws / "Makefile").write_text("all:\n", encoding="utf-8")
+    (ws / ".env").write_text("SECRET=1\n", encoding="utf-8", newline="\n")
+    (ws / "Makefile").write_text("all:\n", encoding="utf-8", newline="\n")
     (ws / "img" / "x.png").write_bytes(b"PNGDATA")
     (ws / "raw.bin").write_bytes(b"BINARY")
     port = _free_port()
@@ -295,7 +299,7 @@ def test_methods_and_zero_writes(tmp_path: Path) -> None:
     ws.mkdir()
     sessions = tmp_path / "sessions"
     sessions.mkdir()
-    (ws / "a.md").write_text("hello\n", encoding="utf-8")
+    (ws / "a.md").write_text("hello\n", encoding="utf-8", newline="\n")
     port = _free_port()
     process = _start_mock_host(tmp_path, port, ws, sessions)
     try:

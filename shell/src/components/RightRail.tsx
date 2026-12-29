@@ -7,6 +7,7 @@ import CodeChangesPanel from "./CodeChangesPanel";
 import FileViewer from "./FileViewer";
 import GoalSummary from "./GoalSummary";
 import IconButton from "./IconButton";
+import SchedulePane from "./schedule/SchedulePane";
 
 type DetailTab = "summary" | "payload" | "result" | "timing";
 
@@ -15,6 +16,7 @@ const TAB_LABELS: Record<RightRailTab, string> = {
   changes: "代码变更",
   artifact: "工件",
   tool: "工具详情",
+  schedule: "日程",
 };
 
 const DETAIL_LABELS: Record<DetailTab, string> = {
@@ -56,7 +58,7 @@ export default function RightRail() {
     <aside
       data-testid="right-rail"
       data-collapsed={!open}
-      style={open ? { width: "var(--rail-width, 320px)" } : undefined}
+      style={open ? { width: tab === "schedule" ? "min(620px, 100vw)" : "var(--rail-width, 320px)" } : undefined}
       className={
         open
           ? "flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-line bg-surface p-2 shadow-panel max-[999px]:fixed max-[999px]:inset-y-0 max-[999px]:right-0 max-[999px]:z-drawer"
@@ -172,6 +174,7 @@ export default function RightRail() {
                 </div>
               )
             ) : null}
+            {tab === "schedule" ? <SchedulePane /> : null}
           </div>
         </>
       ) : null}

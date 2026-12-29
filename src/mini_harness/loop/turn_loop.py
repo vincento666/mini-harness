@@ -977,6 +977,9 @@ def _request_payload(
         "api_key_env": None if endpoint is None else endpoint.api_key_env,
         "window": settings.window,
         "reserve": settings.reserve,
+        "vision": settings.vision,
+        # 该步实际生效的思考强度：会话内可切，与其余选择同一口径写在请求自己身上。
+        "reasoning_effort": settings.reasoning_effort,
     }
     if settings.fixture is not None:
         payload["fixture"] = settings.fixture
@@ -1205,6 +1208,8 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         "reasoning_effort": settings.reasoning_effort,
         "window": settings.window,
         "reserve": settings.reserve,
+        # 视觉能力是创建时快照；会话内替换只改 `model/request` 与下一轮（session 规格）。
+        "vision": settings.vision,
         "compaction_threshold_ratio": settings.compaction_threshold_ratio,
         "compaction_headroom_tokens": settings.compaction_headroom_tokens,
         "compaction_retain_ratio": settings.compaction_retain_ratio,
@@ -1255,6 +1260,9 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         start_payload["base_url"] = settings.endpoint.base_url
         start_payload["model"] = settings.endpoint.model
         start_payload["api_key_env"] = settings.endpoint.api_key_env
+    if settings.api_key_file is not None:
+        # 显式 `--api-key-file` 的路径（不是值）：跨重启 resume 靠它恢复「显式给出」这条事实。
+        start_payload["api_key_file"] = settings.api_key_file
 
     failure = _append_all(
         env.log,
@@ -1275,6 +1283,8 @@ async def run_turn(
     cancel: asyncio.Event,
     user_message: str | None = None,
     message_source: Mapping[str, Any] | None = None,
+    message_trigger: Mapping[str, Any] | None = None,
+    user_attachments: Sequence[Mapping[str, Any]] = (),
     goal_round: GoalRound | None = None,
 ) -> TurnOutcome:
     """跑一轮：一条输入展开的那串往返。轮内上限是 `max_steps`，会话级没有上限。
@@ -1318,9 +1328,15 @@ async def run_turn(
         source: dict[str, Any] = (
             {"kind": "user"} if message_source is None else dict(message_source)
         )
-        opening.append(
-            ("user/message", {"turn_id": turn_id, "content": user_message, "source": source})
-        )
+        payload: dict[str, Any] = {"turn_id": turn_id, "content": user_message, "source": source}
+        if message_trigger is not None:
+            # 定时任务触发的这条消息（加法字段）：`{"kind": "schedule", "id": <task_id>}`。
+            # 人在壳里发的消息没有这一项，旧记录缺它仍是合法历史。
+            payload["trigger"] = dict(message_trigger)
+        if user_attachments:
+            # 只写定位符：字节在旁路存储里，日志里没有 base64、路径或 provider URL。
+            payload["attachments"] = [dict(item) for item in user_attachments]
+        opening.append(("user/message", payload))
     failure = _append_all(env.log, opening)
     if failure is not None:
         return _turn_failure(failure, 0)
@@ -2092,8 +2108,10 @@ async def run_session_env(
     turn = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
     while True:
         if turn.stop_reason not in STOP_REASONS:
-            # 内核坏了：不再开轮，也不写 session/end。
-            return _run_outcome(log, turn)
+            # 内核坏了：不再开轮。日志层还能写就补一条 `session/end`，让收尾（含失败）
+            # 仍是尾部闭合的 ended 条目；写不进去时读面才靠登记侧兜底。
+            ended = end_session(env=env, stop_reason=turn.stop_reason, steps=steps + turn.steps)
+            return _run_outcome(log, turn if ended is None else ended)
         turns += 1
         steps += turn.steps
 

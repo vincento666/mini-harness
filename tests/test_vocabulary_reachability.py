@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, get_args
@@ -179,7 +180,7 @@ async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) 
     _, sender = build_session_env(tmp_path, "s-reach-team", FixtureProvider(entries=[]))
     sender = replace(sender, components=with_team(sender.components, state.team))
     state.sessions["s-reach-team"] = HostSession(
-        settings=sender.settings, log=sender.log, env=sender
+        settings=sender.settings, log=sender.log, env=sender, provider_env={}
     )
     registry = ToolRegistry(team_tool_definitions())
     await run(
@@ -558,6 +559,7 @@ async def test_every_fence_code_is_reachable(tmp_path: Path) -> None:
             timeout_seconds: int,
             sandbox: str,
             os_write_deny: bool = False,
+            secret_names: Collection[str] = (),
         ) -> CommandResult:
             raise SandboxUnavailable("no runner")
 

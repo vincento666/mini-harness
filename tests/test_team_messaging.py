@@ -179,7 +179,12 @@ def _records(log: EventLog) -> list[EventRecord]:
 
 
 def _messages(log: EventLog) -> list[dict[str, Any]]:
-    return [record.payload for record in _records(log) if record.type == "user/message"]
+    # 内置技能让每个会话都带一条 `skill-catalog` 用户消息；它不是团队消息，剔掉再判。
+    return [
+        record.payload
+        for record in _records(log)
+        if record.type == "user/message" and record.payload.get("source") != "skill-catalog"
+    ]
 
 
 def _outcomes(log: EventLog) -> list[str]:

@@ -19,14 +19,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# 必须 frozen：`aiohttp>=3.14.5` 无上界，uv 在 Python 3.13 上会重新解析依赖并因该版本被 yank 而失败。
-UV_FROZEN=1 uv run --frozen ruff format --diff src tests
-UV_FROZEN=1 uv run --frozen ruff check src tests
-UV_FROZEN=1 uv run --frozen mypy --strict src
+# 项目根 uv.toml 已把默认 index 固定为锁文件来源（官方 PyPI），无需再逐条 `--frozen` 绕过。
+uv run ruff format --diff src tests
+uv run ruff check src tests
+uv run mypy --strict src
 
 basetemp=".tmp/gates-$(date +%Y%m%d-%H%M%S)"
 # pytest 只 mkdir basetemp 的最后一级（`parents=False`），父目录不在就每条用例都 FileNotFoundError。
 mkdir -p "$(dirname "$basetemp")"
 
-UV_FROZEN=1 uv run --frozen coverage run -m pytest -q \
+uv run coverage run -m pytest -q \
   --basetemp="$basetemp" -p no:cacheprovider
