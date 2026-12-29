@@ -926,6 +926,17 @@ a {
   box-shadow: inset 0 0 0 0.5px var(--border-l2);
 }
 
+/* v10.3 S4：主会话顶栏 52px 单行化（覆盖旧两行网格）。 */
+.session-topbar { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 20px; }
+.session-head { flex: 0 1 auto; align-items: center; gap: 8px; }
+.session-title { font-size: 15px; line-height: 22px; }
+.canvas-tabs { height: 28px; margin: 0 0 0 4px; }
+.canvas-tabs .segment { height: 26px; }
+.team-pill { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px; background: rgb(var(--label-primary) / 0.06); border: 0.5px solid var(--border-l2); color: rgb(var(--label-secondary)); font-size: 10.5px; font-weight: 500; white-space: nowrap; }
+.team-pill.member { background: rgb(var(--label-primary) / 0.04); color: rgb(var(--label-tertiary)); }
+.session-topbar-right { flex: none; margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.session-brief-toggle, .session-rail-toggle { flex: none; }
+
 .status {
   display: inline-flex;
   align-items: center;

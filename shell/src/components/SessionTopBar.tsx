@@ -24,6 +24,9 @@ export default function SessionTopBar() {
   const toggleRail = useAppStore((state) => state.toggleRightRail);
 
   const session = sessions.find((item) => item.session_id === sessionId) ?? null;
+  const teamFields = session as (typeof session & { team?: boolean; member_of?: string | null }) | null;
+  const team = teamFields?.team === true;
+  const member = typeof teamFields?.member_of === "string" && teamFields.member_of !== "";
 
   return (
     <header data-testid="session-topbar" className="session-topbar">
@@ -31,6 +34,8 @@ export default function SessionTopBar() {
         session={session}
         records={records}
         decidedApprovals={decidedApprovals}
+        team={team}
+        member={member}
       />
       <div role="tablist" aria-label="会话视图" className="canvas-tabs">
         {TABS.map((item) => (
@@ -48,17 +53,29 @@ export default function SessionTopBar() {
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        data-testid="right-rail-toggle"
-        aria-label={railOpen ? "收起右栏" : "展开右栏"}
-        aria-expanded={railOpen}
-        title={railOpen ? "收起右栏" : "展开文件与工具"}
-        className="icon-btn session-rail-toggle"
-        onClick={() => toggleRail()}
-      >
-        <Icon name="panel-right" />
-      </button>
+      <div className="session-topbar-right">
+        <button
+          type="button"
+          data-testid="session-brief-open"
+          aria-label="会话概览"
+          aria-haspopup="dialog"
+          title="会话概览：环境、团队任务与成员"
+          className="icon-btn session-brief-toggle"
+        >
+          <Icon name="list" />
+        </button>
+        <button
+          type="button"
+          data-testid="right-rail-toggle"
+          aria-label={railOpen ? "收起右栏" : "展开右栏"}
+          aria-expanded={railOpen}
+          title={railOpen ? "收起右栏" : "展开文件与工具"}
+          className="icon-btn session-rail-toggle"
+          onClick={() => toggleRail()}
+        >
+          <Icon name="panel-right" />
+        </button>
+      </div>
     </header>
   );
 }
