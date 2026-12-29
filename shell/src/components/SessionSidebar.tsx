@@ -59,9 +59,11 @@ interface Props {
   /** 窄屏（<900px）下是否以覆盖层展开；宽屏始终常显。 */
   open?: boolean;
   onSelect?: () => void;
+  /** 桌面端收起左栏；窄屏仍走顶部开关与遮罩。 */
+  onCollapse?: () => void;
 }
 
-export default function SessionSidebar({ open = false, onSelect }: Props) {
+export default function SessionSidebar({ open = false, onSelect, onCollapse }: Props) {
   const sessions = useAppStore((state) => state.sessions);
   const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
   const sessionsError = useAppStore((state) => state.sessionsError);
@@ -252,6 +254,11 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       className="sidebar"
     >
       <div className="side-top">
+        {onCollapse === undefined ? null : (
+          <div className="side-topbar">
+            <button type="button" data-testid="sidebar-collapse" aria-label="收起侧栏" title="收起侧栏" className="icon-btn" onClick={onCollapse}><Icon name="panel-left" size={15} /></button>
+          </div>
+        )}
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
             <KapokIcon running={false} className="text-[color:var(--brand-kapok)]" />
