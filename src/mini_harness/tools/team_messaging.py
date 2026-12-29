@@ -39,10 +39,12 @@ TEAM_QUEUE_FULL: ToolOutcome = "TEAM_QUEUE_FULL"
 #: 成员重名（C-10 / F1）：名字被占用与名字不合法是两类事实，不复用 `TOOL_ARGS_INVALID`。
 TEAM_NAME_TAKEN: ToolOutcome = "TEAM_NAME_TAKEN"
 
-#: 成员问 Lead 的结果词（卡 2 S3-B）：拿到回答 / 问题不存在。
+#: 成员问 Lead 的结果词（卡 2 S3-B）：拿到回答 / 问题不存在 / 等不到回答 / 被作废。
 #: 「关闭」档与「团队里没有在世的 Lead」复用既有的 `QUESTION_UNAVAILABLE`。
 ANSWERED: ToolOutcome = "ANSWERED"
 QUESTION_NOT_FOUND: ToolOutcome = "QUESTION_NOT_FOUND"
+TIMED_OUT: ToolOutcome = "TIMED_OUT"
+INVALIDATED: ToolOutcome = "INVALIDATED"
 
 #: `wait_agent` 的默认与最长等待：只等接收方本轮收尾，不造事件（design §4）。
 WAIT_AGENT_SECONDS = 30.0

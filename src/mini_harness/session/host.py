@@ -77,9 +77,11 @@ from mini_harness.tools.subagent import MemberApprovalGate
 from mini_harness.tools.team_messaging import (
     AGENT_INBOX_DEPTH,
     ANSWERED,
+    INVALIDATED,
     QUESTION_NOT_FOUND,
     TEAM_QUEUE_FULL,
     TEAM_TARGET_UNKNOWN,
+    TIMED_OUT,
     AgentMember,
     AgentMessage,
     TeamDelivery,
@@ -637,11 +639,15 @@ def drop_child(state: HostState, session_id: str) -> None:
 
     它的 Inbox 一起丢掉（C-07）：目标已经不可寻址，留着只会在内存里堆孤儿消息。
     未决审批同一次丢掉（S3-A）：条目没了，应答端点只能按「没有待决的审批」回 404。
+    它为等答案挂起的问题也一起作废（S3-B）：成员退场之后答案没有去处。
     """
     entry = state.children.pop(session_id, None)
     if entry is not None:
         entry.approvals.clear()
     state.inboxes.pop(session_id, None)
+    for question in state.member_questions.values():
+        if question.session_id == session_id:
+            _invalidate_question(question)
 
 
 def register_child_session(
@@ -1295,14 +1301,15 @@ class HostSession:
         )
 
 
-MemberQuestionStatus = Literal["pending", "answered"]
+MemberQuestionStatus = Literal["pending", "answered", "timed_out", "invalidated"]
 
 
 @dataclass
 class MemberQuestion:
     """成员 `ask_lead` 的一次提问（S3-B）：四个账本字段 + 进程内的挂起句柄。
 
-    `status` 是进程内的状态位，不进账本快照；超时与作废随 S3-B 第二支落地。
+    `status` 是进程内的状态位，不进账本快照：`pending` 只在等答案时成立，`answered`
+    写下四个字段，`timed_out` 是超时 fail-closed，`invalidated` 是重派/成员退场作废。
     """
 
     question_id: str
@@ -1314,8 +1321,40 @@ class MemberQuestion:
     answer: str | None = None
     answered_by: str | None = None
     answered_at: str | None = None
-    #: 成员那次工具调用正在等的 future：`answer_question` 了结它。
+    #: 成员那次工具调用正在等的 future：`answer_question` 了结它（作废时以 `None` 收尾）。
+    #: 「一律上人」档不走它：问题直接投给根会话的问答门。
     future: asyncio.Future[str | None] | None = None
+
+
+def _question_timeout(state: HostState) -> float | None:
+    """提问的等待上限：与审批门同一条映射（`0` 是无限等待，其余照启动值）。"""
+    return None if state.approval_timeout_seconds == 0 else state.approval_timeout_seconds
+
+
+def _invalidate_question(entry: MemberQuestion) -> bool:
+    """把一条**未决**问题标成作废并叫醒等它的人；已回答/已超时的原样返回 False。
+
+    叫醒用的是 `None`：结果词由等待侧按 `status` 映射成 `INVALIDATED`，账本不写答案。
+    """
+    if entry.status != "pending":
+        return False
+    entry.status = "invalidated"
+    if entry.future is not None and not entry.future.done():
+        entry.future.set_result(None)
+    return True
+
+
+def invalidate_task_questions(state: HostState, task_id: str) -> int:
+    """任务重派：同一 `task_id` 的旧问题一律作废（卡 2 B7），返回作废条数。
+
+    Step 1 的任务账本与调度器合入前，触发点是「同一个 `task_id` 的新提问」：新 attempt
+    提问那一刻，旧 attempt 的挂起以 `INVALIDATED` 收尾，旧 `question_id` 不再可答。
+    """
+    return sum(
+        _invalidate_question(entry)
+        for entry in state.member_questions.values()
+        if entry.task_id == task_id and entry.status == "pending"
+    )
 
 
 class HostState:
@@ -1517,39 +1556,104 @@ class HostTeamChannel:
         options: Sequence[str],
         task_id: str | None,
     ) -> TeamDelivery:
-        """成员向 Lead 提问（S3-B）：挂起到 `answer_question` 作答。
+        """成员向 Lead 提问（S3-B）：按 Lead 的分流档走三条路。
 
         挂起在工具执行段里发生：这段时间成员日志只有 `tool/call`，没有 `tool/result`。
-        问不到人（没有在世的 Lead）时立刻以 `QUESTION_UNAVAILABLE` 收尾，不建条目。
+        问不到人（没有在世的 Lead、分流关闭）时立刻以 `QUESTION_UNAVAILABLE` 收尾，不建条目；
+        超时 fail-closed 记 `TIMED_OUT`；同一个 `task_id` 的新提问把旧问题作废成 `INVALIDATED`。
         """
         state = self._state
-        lead_id = _team_root(state, sender.log.session_id)
-        if lead_id is None or lead_id not in state.sessions:
+        root = _team_root(state, sender.log.session_id)
+        lead = None if root is None else state.sessions.get(root)
+        if lead is None:
             return TeamDelivery("QUESTION_UNAVAILABLE", "团队里没有在世的 Lead：问题保持未决")
-        pending: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
+        routing = lead.settings.team_question_routing
+        if routing == "off":
+            return TeamDelivery("QUESTION_UNAVAILABLE", "问题分流已关闭：问题保持未决")
+        if task_id is not None:
+            invalidate_task_questions(state, task_id)
         entry = MemberQuestion(
             question_id=uuid.uuid4().hex,
             session_id=sender.log.session_id,
             question=question,
             options=tuple(options),
             task_id=task_id,
-            future=pending,
         )
+        pending: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
+        entry.future = pending
         state.member_questions[entry.question_id] = entry
-        await pending
-        if entry.status != "answered":
-            return TeamDelivery("QUESTION_UNAVAILABLE", "问题没有答案：它已经失效")
+        try:
+            if routing == "human":
+                await self._ask_human(lead, entry)
+            else:
+                self._notify_question(lead.log.session_id, sender, entry)
+                async with asyncio.timeout(_question_timeout(state)):
+                    await pending
+        except TimeoutError:
+            entry.status = "timed_out"
+        finally:
+            # 等的人被取消（成员退场）时条目不能留在 `pending`：下一次应答必须查不到它。
+            if entry.status == "pending":
+                entry.status = "invalidated"
+        if entry.status == "answered":
+            return TeamDelivery(
+                ANSWERED,
+                entry.answer or "",
+                meta={"question_id": entry.question_id, "task_id": entry.task_id},
+            )
+        if entry.status == "timed_out":
+            return TeamDelivery(
+                TIMED_OUT,
+                "问题没有答案：等待超时，按未决继续",
+                meta={"question_id": entry.question_id},
+            )
         return TeamDelivery(
-            ANSWERED,
-            entry.answer or "",
-            meta={"question_id": entry.question_id, "task_id": entry.task_id},
+            INVALIDATED,
+            "问题已作废：同一个任务有了新的一次提问",
+            meta={"question_id": entry.question_id},
+        )
+
+    async def _ask_human(self, lead: HostSession, entry: MemberQuestion) -> None:
+        """「一律上人」档：把问题投给根会话的问答门（`ask_user` 的同一个 HTTP 面）。"""
+        answer = await lead.env.question_gate.request(
+            question_id=entry.question_id, question=entry.question, options=entry.options
+        )
+        if answer is None:
+            entry.status = "timed_out"
+            return
+        entry.answer = answer
+        entry.answered_by = lead.log.session_id
+        entry.answered_at = datetime.now(UTC).isoformat()
+        entry.status = "answered"
+
+    def _notify_question(
+        self, root_session_id: str, sender: SessionEnv, entry: MemberQuestion
+    ) -> None:
+        """默认档：把问题投进 Lead 的收件箱（空闲的 Lead 因此被叫醒开一轮）。
+
+        回执不是事实来源：投不进（Lead 刚好收尾）就只等超时，不写任何日志。
+        """
+        name = _agent_name(self._state, sender.log.session_id) or entry.session_id
+        options = f"（选项：{' / '.join(entry.options)}）" if entry.options else ""
+        deliver_to_session(
+            self._state,
+            root_session_id,
+            AgentMessage(
+                content=(
+                    f"成员 {name} 提问{options}：{entry.question}\n"
+                    f'待回答的 question_id 是 "{entry.question_id}"：能决就用 answer_question '
+                    "回答它；不能决时再用你自己的 ask_user 上人。"
+                ),
+                from_session_id=entry.session_id,
+                from_name=name,
+            ),
         )
 
     def answer(self, *, sender: SessionEnv, question_id: str, answer: str) -> TeamDelivery:
         """Lead 回答一条成员提问（S3-B）：只了结 question，不触碰审批（B5）。
 
-        不存在与已回答的 `question_id` 一律 `QUESTION_NOT_FOUND`：「没有待回答的问题」
-        是同一个事实，不按原因分叉（B4）。
+        不存在、已回答、已超时与已作废的 `question_id` 一律 `QUESTION_NOT_FOUND`：
+        「没有待回答的问题」是同一个事实，不按原因分叉（B4）。
         """
         entry = self._state.member_questions.get(question_id)
         if (

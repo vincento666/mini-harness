@@ -54,7 +54,9 @@ _MEMORY_KEYS = frozenset({"recall"})
 # `[team.budget]` 的三个上限：0 一律表示该维度关闭（C-08）。
 _TEAM_BUDGET_KEYS: tuple[str, ...] = ("max_tokens", "max_wall_seconds", "max_steps")
 # `[team]` 允许的键：未知键闸门在 `build_team_budget` 里（历史位置，C-08），新键必须登记。
-_TEAM_KEYS = frozenset({"enabled", "budget", "idle_timeout_seconds", "presets"})
+_TEAM_KEYS = frozenset({"enabled", "budget", "idle_timeout_seconds", "presets", "question_routing"})
+# `[team] question_routing` 的三档（S3-B）：Lead 自决 / 一律上人 / 关闭。
+TEAM_QUESTION_ROUTINGS: tuple[str, ...] = ("lead", "human", "off")
 # D1 的迁移窗口：v1 旧表与 v2 规范表的键路径，写进告警行，别只活在文档里。
 _LEGACY_PRESET_SECTION = "[subagent.presets]"
 _TEAM_PRESET_SECTION = "[team.presets]"
@@ -639,6 +641,24 @@ def build_team_idle_timeout(raw: Mapping[str, Any] | None) -> float | ConfigFail
     if not numeric or not math.isfinite(value) or value < 0:
         return _invalid("[team] idle_timeout_seconds 必须是 0 或正数（0 表示关闭）")
     return float(value)
+
+
+def build_team_question_routing(raw: Mapping[str, Any] | None) -> str | ConfigFailure:
+    """`[team] question_routing` → 成员问题的分流档（S3-B）：`lead` / `human` / `off`。
+
+    缺省 `lead`：成员的问题进 Lead 的收件箱，能决就由 Lead 用 `answer_question` 作答；
+    `human` 一律上人（宿主直接把问题投给根会话的问答门，不问 Lead 模型）；
+    `off` 关闭通道，成员的 `ask_lead` 不挂起、立刻以 `QUESTION_UNAVAILABLE` 收尾。
+    三档是闭集：别的值不是「运行期再说」，是配置失败。
+    """
+    if raw is None:
+        return "lead"
+    value = raw.get("question_routing", "lead")
+    if not isinstance(value, str) or value not in TEAM_QUESTION_ROUTINGS:
+        return _invalid(
+            f"[team] question_routing 只接受 {_names_joined(TEAM_QUESTION_ROUTINGS)}，收到 {value}"
+        )
+    return value
 
 
 def build_goal_policy(raw: Mapping[str, Any] | None) -> GoalPolicy | ConfigFailure:

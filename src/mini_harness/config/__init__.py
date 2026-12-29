@@ -11,6 +11,7 @@ from mini_harness.config.assembly import (
     build_team_enabled,
     build_team_idle_timeout,
     build_team_presets,
+    build_team_question_routing,
 )
 from mini_harness.config.layering import layer_settings
 from mini_harness.config.load import (
@@ -36,6 +37,7 @@ __all__ = [
     "build_team_enabled",
     "build_team_idle_timeout",
     "build_team_presets",
+    "build_team_question_routing",
     "discover_config",
     "layer_settings",
     "load_config",

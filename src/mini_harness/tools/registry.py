@@ -82,6 +82,8 @@ ToolOutcome = Literal[
     "TEAM_NAME_TAKEN",
     "ANSWERED",
     "QUESTION_NOT_FOUND",
+    "TIMED_OUT",
+    "INVALIDATED",
 ]
 
 
