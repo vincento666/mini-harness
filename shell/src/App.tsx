@@ -463,7 +463,7 @@ export default function App() {
         <header className="topbar">
           <div className="mobile-brand">
             <Icon name="plus" size={14} />
-            <span className="wordmark" style={{ fontSize: 12 }}>mini-harness</span>
+            <span className="wordmark" style={{ fontSize: 12 }}>Sunday</span>
           </div>
           <div className="top-actions">
             <button

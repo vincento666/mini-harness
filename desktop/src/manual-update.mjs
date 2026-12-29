@@ -67,7 +67,7 @@ export async function downloadFile({
   return { path: dest, sha512: actual }
 }
 
-/** 下载目标：Downloads/mini-harness-updates/<版本>-<原文件名>。 */
+/** 下载目标：Downloads/sunday-updates/<版本>-<原文件名>。 */
 export function manualDownloadPath(dir, version, url) {
   return join(dir, `${version}-${basename(url.split('?')[0])}`)
 }

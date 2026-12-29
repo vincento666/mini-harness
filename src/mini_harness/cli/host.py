@@ -53,6 +53,7 @@ from mini_harness.cli.provider_store import (
 from mini_harness.cli.schedules import make_scheduler, patch_task, task_from_body, task_view
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
+from mini_harness.credentials import CredentialFailure, Credentials, detect_keychain
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
@@ -67,6 +68,7 @@ from mini_harness.session.assembly import (
     request_from_args,
 )
 from mini_harness.session.host import (
+    LEAD_UNAVAILABLE,
     MAX_SESSIONS,
     QUEUE_DEPTH,
     SESSION_ENDED,
@@ -82,12 +84,15 @@ from mini_harness.session.host import (
     expand_skill_command,
     request_title,
     resolve_approval,
+    resolve_member_approval,
     resolve_question,
+    resolve_quote,
     resume_session,
     run_command,
     select_model,
     select_permission,
     shutdown,
+    start_member_drive,
     stop_members,
     submit_message,
     visible_skills,
@@ -400,7 +405,15 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
+    # 引用定向回复（S3-D）：目标不存在 / 不可引用。
+    "QUOTE_TARGET_NOT_FOUND": (400, "QUOTE_TARGET_NOT_FOUND"),
+    "QUOTE_TARGET_NOT_QUOTABLE": (400, "QUOTE_TARGET_NOT_QUOTABLE"),
+    # 成员续聊（S3-C1）：Lead 不在世时会话只读；续聊成员数到上限。
+    "SESSION_READ_ONLY": (409, "SESSION_READ_ONLY"),
+    "TOO_MANY_MEMBERS": (429, "TOO_MANY_MEMBERS"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
+    "CREDENTIALS_UNAVAILABLE": (500, "CREDENTIALS_UNAVAILABLE"),
+    "CREDENTIALS_WRITE_FAILED": (500, "CREDENTIALS_WRITE_FAILED"),
     "INTERNAL": (500, "INTERNAL"),
 }
 
@@ -408,6 +421,18 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
 def _failure_response(failure: Failure) -> web.Response:
     status, code = _FAILURE_TABLE.get(failure.code, (400, "INVALID_ARGUMENT"))
     return _error(status, code, failure.detail)
+
+
+def _member_read_only(state: HostState, session_id: str) -> bool:
+    """索引里的成员条目是不是「Lead 不在世」：与 `_resume_member` 的守卫同一条谓词。"""
+    indexed = state.index.get(session_id)
+    if indexed is None or indexed.get("depth") != 1:
+        return False
+    lead_id = indexed.get("parent_session_id")
+    if not isinstance(lead_id, str):
+        return False
+    lead = state.sessions.get(lead_id)
+    return lead is None or lead.status == SESSION_ENDED
 
 
 def _cors_headers(origin: str) -> dict[str, str]:
@@ -688,7 +713,7 @@ class HostServer:
             {
                 "protocol": PROTOCOL_VERSION,
                 "sessions": self._state.session_count(),
-                "features": ["delta", "chunks"],
+                "features": ["delta", "chunks", "quote"],
                 "capabilities": _capabilities(self._state),
             }
         )
@@ -791,7 +816,9 @@ class HostServer:
         except (ValueError, TypeError, web.HTTPBadRequest):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         bound = (
-            _bind_provider(body, self._providers, os.environ)
+            _bind_provider(
+                body, self._providers, os.environ, api_key_file=self._state.defaults.api_key_file
+            )
             if isinstance(body, dict)
             else (body, os.environ)
         )
@@ -1119,7 +1146,10 @@ class HostServer:
     ) -> web.Response:
         return web.json_response(
             {
-                "provider": record.public(default=record.id == default_id),
+                "provider": record.public(
+                    default=record.id == default_id,
+                    has_token=self._providers.has_token(record),
+                ),
                 "default_provider_id": default_id,
             },
             status=status,
@@ -1133,38 +1163,66 @@ class HostServer:
         records, default_id = self._providers.load()
         return web.json_response(
             {
-                "providers": [record.public(default=record.id == default_id) for record in records],
+                "providers": [
+                    record.public(
+                        default=record.id == default_id,
+                        has_token=self._providers.has_token(record),
+                    )
+                    for record in records
+                ],
                 "default_provider_id": default_id,
             }
         )
 
     async def _save_provider(self, request: web.Request) -> web.Response:
-        """保存或替换一条 provider；`id` 省略是新增，给了就覆盖同 id（旧 token 一起换掉）。"""
+        """保存或替换一条 provider；token 写进受管凭据文件，记录里只留变量名。"""
         try:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         records, default_id = self._providers.load()
-        built = build_record(body, records)
+        built = build_record(body, records, has_credential=self._providers.has_credential)
         if isinstance(built, Failure):
             return _failure_response(built)
-        updated = replace_record(records, built)
+        previous = find(records, built.id)
+        stored = replace(built, token="")
+        updated = replace_record(records, stored)
         # 第一条即默认：还没有默认时，新存的这条成为默认。
-        next_default = default_id if find(updated, default_id or "") is not None else built.id
-        self._providers.write(updated, next_default)
+        next_default = default_id if find(updated, default_id or "") is not None else stored.id
+        failure = self._providers.persist(
+            updated, next_default, secret=built.token, secret_name=built.api_key_env
+        )
+        if failure is not None:
+            return _error(500, failure.code, failure.detail)
+        # 换了预设（密钥名跟着换）时，旧键若不再被任何记录引用就不能留在磁盘上。
+        if (
+            previous is not None
+            and previous.api_key_env != stored.api_key_env
+            and not any(item.api_key_env == previous.api_key_env for item in updated)
+        ):
+            orphan = self._providers.credentials.delete(previous.api_key_env)
+            if orphan is not None:
+                return _error(500, orphan.code, orphan.detail)
         created = (
             not isinstance(body, dict) or not isinstance(body.get("id"), str) or body["id"] == ""
         )
-        return self._provider_response(built, next_default, 201 if created else 200)
+        return self._provider_response(stored, next_default, 201 if created else 200)
 
     async def _delete_provider(self, request: web.Request) -> web.Response:
-        """删除一条 provider：记录与 token 一起消失；删的是默认则默认清空。"""
+        """删除一条 provider：记录消失；同一密钥名不再被别的记录引用时一并删凭据。"""
         provider_id = request.match_info["provider_id"]
         records, default_id = self._providers.load()
-        if find(records, provider_id) is None:
+        removed = find(records, provider_id)
+        if removed is None:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
         next_default = None if default_id == provider_id else default_id
-        self._providers.write(remove_record(records, provider_id), next_default)
+        remaining = remove_record(records, provider_id)
+        # 两条记录共享同一个密钥名时不能连带删掉另一条还在用的凭据。
+        if not any(item.api_key_env == removed.api_key_env for item in remaining):
+            failure = self._providers.credentials.delete(removed.api_key_env)
+            if failure is not None:
+                return _error(500, failure.code, failure.detail)
+        self._providers.write(remaining, next_default)
         return web.json_response({"deleted": provider_id, "default_provider_id": next_default})
 
     async def _provider_models(self, request: web.Request) -> web.Response:
@@ -1176,7 +1234,7 @@ class HostServer:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
         fetched = await fetch_models(
             base_url=record.base_url,
-            api_key=record.token or LOCAL_TOKEN_PLACEHOLDER,
+            api_key=self._providers.credential_value(record) or LOCAL_TOKEN_PLACEHOLDER,
             proxy=record.proxy or None,
         )
         if isinstance(fetched, ModelListFailure):
@@ -1193,7 +1251,10 @@ class HostServer:
             self._providers.write(replace_record(records, record), default_id)
         return web.json_response(
             {
-                "provider": record.public(default=record.id == default_id),
+                "provider": record.public(
+                    default=record.id == default_id,
+                    has_token=self._providers.has_token(record),
+                ),
                 "models": models,
                 "source": source,
                 "detail": detail,
@@ -1289,7 +1350,13 @@ class HostServer:
         handle = self._state.sessions.get(session_id)
         if handle is None:
             child = self._state.children.get(session_id)
-            if child is None or child.name is None:
+            if child is None:
+                # 已结束的成员还没续聊：Lead 不在世时消息面与会话面同一条只读口径，
+                # 其余情形仍是「先 resume 再发」（既有 404，S3-C1）。
+                if _member_read_only(self._state, session_id):
+                    return _error(409, "SESSION_READ_ONLY", LEAD_UNAVAILABLE)
+                return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+            if child.name is None:
                 return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
             return await self._post_member_message(request, session_id, child)
         try:
@@ -1299,6 +1366,16 @@ class HostServer:
         content = body.get("content", "") if isinstance(body, dict) else None
         if not isinstance(content, str):
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        quote = None
+        if isinstance(body, dict) and "quote_seq" in body:
+            # 引用只认服务端快照：客户端只给 `quote_seq`，正文由日志固化（卡 5 / S3-D）。
+            quote_seq = body.get("quote_seq")
+            if isinstance(quote_seq, bool) or not isinstance(quote_seq, int) or quote_seq < 0:
+                return _error(400, "INVALID_ARGUMENT", "quote_seq 必须是非负整数")
+            resolved = resolve_quote(handle.log, quote_seq)
+            if isinstance(resolved, Failure):
+                return _failure_response(resolved)
+            quote = resolved
         raw_attachments = body.get("attachments", []) if isinstance(body, dict) else None
         if not isinstance(raw_attachments, list) or not all(
             isinstance(item, str) for item in raw_attachments
@@ -1327,7 +1404,7 @@ class HostServer:
                     f"附件 {attachment_id} 不是本会话上传过的 id",
                 )
             refs.append(stored)
-        accepted = submit_message(handle, content, attachments=tuple(refs))
+        accepted = submit_message(handle, content, quote=quote, attachments=tuple(refs))
         if isinstance(accepted, Failure):
             if accepted.code == "SESSION_BUSY":
                 # 消息队列满：spec 的 `/messages` 场景写死 429（DELETE 段中才是 409）。
@@ -1349,6 +1426,9 @@ class HostServer:
 
         不 mid-turn 打断：模型请求与工具调用不可取消、不可插队；忙时 `queued=true`，停在
         轮边界时 `queued=false`（下一个轮询间隔内自取）。
+
+        续聊成员（S3-C1）停在 idle 时没有 `run_session_env` 的循环在等它：入队之后由
+        `start_member_drive` 起后台驱动，消息由驱动在轮边界取走并开新轮。
         """
         try:
             body = await request.json()
@@ -1357,12 +1437,18 @@ class HostServer:
         content = body.get("content") if isinstance(body, dict) else None
         if not isinstance(content, str) or not content.strip():
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        if isinstance(body, dict) and "quote_seq" in body:
+            # 引用 v1 只做 Lead 会话内（卡 5 的非目标）：成员会话显式拒绝，不静默丢掉。
+            return _error(400, "INVALID_ARGUMENT", "成员会话不支持引用")
+        driving = child.task is not None and not child.task.done()
         delivered = deliver_human_message(self._state, session_id, content)
         if delivered.outcome == TEAM_QUEUE_FULL:
             return _error(429, "TEAM_QUEUE_FULL", delivered.content)
         if delivered.outcome != "OK":
             return _error(404, "SESSION_NOT_FOUND", delivered.content)
-        queued = bool((delivered.meta or {}).get("queued"))
+        if not driving:
+            start_member_drive(self._state, session_id)
+        queued = driving or bool((delivered.meta or {}).get("queued"))
         return web.json_response(
             {"turn_id": None, "cursor": child.log.last_seq, "queued": queued},
             status=202,
@@ -1390,8 +1476,11 @@ class HostServer:
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         if not isinstance(body, dict):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
-        resolved, environ = _switch_request(handle, body, self._providers)
-        selected = select_model(self._state, handle, resolved, environ)
+        resolved = _switch_request(handle, body, self._providers)
+        if isinstance(resolved, Failure):
+            return _failure_response(resolved)
+        resolved_body, environ = resolved
+        selected = select_model(self._state, handle, resolved_body, environ)
         if isinstance(selected, Failure):
             return _failure_response(selected)
         return web.json_response(
@@ -1479,7 +1568,8 @@ class HostServer:
     async def _post_approval(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
-        if handle is None:
+        # 应答面 = 根会话 + 运行中成员（S3-A）；两者都没有就是没有这个会话。
+        if handle is None and session_id not in self._state.children:
             return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
         try:
             body = await request.json()
@@ -1489,7 +1579,14 @@ class HostServer:
         if decision not in {"approve", "deny"}:
             return _error(400, "INVALID_ARGUMENT", 'decision 只接受 "approve" 或 "deny"')
         tool_call_id = request.match_info["tool_call_id"]
-        if not resolve_approval(handle, tool_call_id, approve=decision == "approve"):
+        resolved = (
+            resolve_approval(handle, tool_call_id, approve=decision == "approve")
+            if handle is not None
+            else resolve_member_approval(
+                self._state, session_id, tool_call_id, approve=decision == "approve"
+            )
+        )
+        if not resolved:
             return _error(404, "SESSION_NOT_FOUND", f"没有待决的审批：{tool_call_id}")
         return web.json_response({"resolved": True}, status=200)
 
@@ -1617,7 +1714,12 @@ class HostServer:
             if snapshot:
                 records = read_events(handle.log.path)
                 if isinstance(records, LogReadFailure):
-                    return _error(500, "INTERNAL", records.detail)
+                    # 与裸 `/events` 同一收口语义：先建 SSE 再发终止帧，不把读失败伪装成 500。
+                    await response.prepare(request)
+                    await _write_frame(
+                        response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                    )
+                    return response
                 last_seq = records[-1].seq if records else -1
                 context = fold(records)
                 await response.prepare(request)
@@ -1766,7 +1868,12 @@ class HostServer:
             if snapshot:
                 records = read_events(child.log.path)
                 if isinstance(records, LogReadFailure):
-                    return _error(500, "INTERNAL", records.detail)
+                    # 子会话与根会话同口径：坏日志是 SSE 终止帧，不是 500。
+                    await response.prepare(request)
+                    await _write_frame(
+                        response, stream_end_frame({"reason": "error", "code": "LOG_UNREADABLE"})
+                    )
+                    return response
                 last_seq = records[-1].seq if records else -1
                 context = fold(records)
                 await response.prepare(request)
@@ -1867,13 +1974,50 @@ def _session_request(defaults: AssemblyRequest, body: object) -> AssemblyRequest
     return replace(defaults, **body)
 
 
-def _bind_provider(
-    body: dict[str, object], store: ProviderStore, environ: Mapping[str, str]
-) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
-    """`provider_id` → 具体端点 + 进程内密钥：请求体不必也不许再给原始 token。
+def _record_binding(
+    record: ProviderRecord,
+    environ: Mapping[str, str],
+    *,
+    api_key_file: str | None = None,
+) -> tuple[str, Mapping[str, str]] | Failure:
+    """一条 provider 记录 → `(api_key_env, 装配环境)` 或凭据失败。
 
-    端点四件套只从宿主存的记录读（与 `provider_id` 同时给是互斥错误），密钥经
-    `TOKEN_ENV_NAME` 传进装配层，不落日志、不进响应。
+    v2 记录把变量名交给装配层自己按三层解析，密钥不进进程环境；只有 v1 未迁移的记录
+    还带着内联 token，维持 `TOKEN_ENV_NAME` 的进程内口径。自定义端点没有密钥时用占位值：
+    适配器要求密钥非空，端点自己不看它；预设缺密钥不兜底，让装配层报缺密钥。
+    """
+    if record.token != "":
+        # v1 未迁移的记录：沿用进程内口径（一批发 token 副本），行为与加这个能力之前一致。
+        return TOKEN_ENV_NAME, {**environ, TOKEN_ENV_NAME: record.token}
+    current = Credentials(
+        environ=environ, api_key_file=api_key_file, keychain=detect_keychain()
+    ).resolve(record.api_key_env)
+    if isinstance(current, CredentialFailure):
+        # 凭据文件坏了/权限过宽：建会话当场 500，不拿占位值掩盖。
+        return Failure(current.code, current.detail, EXIT_INVALID_ARGUMENT)
+    if isinstance(current, str):
+        # v2 记录：装配层按记录里的变量名自己解析，密钥不进进程环境。
+        return record.api_key_env, environ
+    if record.mode == "custom":
+        # 自定义本地端点（ollama / llama.cpp 一类）本来就没有密钥：占位值只满足适配器的
+        # 形状要求，端点自己不看它（回归：v2 曾把这条兜底丢掉，建会话直接报缺密钥）。
+        return TOKEN_ENV_NAME, {**environ, TOKEN_ENV_NAME: LOCAL_TOKEN_PLACEHOLDER}
+    # 预设记录没有密钥：不兜底，让装配层按「缺密钥」报参数错误，而不是拿占位值换 401。
+    return record.api_key_env, environ
+
+
+def _bind_provider(
+    body: dict[str, object],
+    store: ProviderStore,
+    environ: Mapping[str, str],
+    *,
+    api_key_file: str | None = None,
+) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
+    """`provider_id` → 具体端点 + 密钥来源：请求体不必也不许再给原始 token。
+
+    端点四件套只从宿主存的记录读（与 `provider_id` 同时给是互斥错误）。v2 记录用
+    `api_key_env` 让装配层自己按三层解析，密钥不进进程环境；只有 v1 未迁移的记录还带着
+    内联 token，仍走 `TOKEN_ENV_NAME` 的进程内口径，行为与加这个能力之前一致。
     """
     provider_id = body.get("provider_id")
     if provider_id is None:
@@ -1897,13 +2041,17 @@ def _bind_provider(
             f"provider {provider_id} 还没有默认模型",
             EXIT_INVALID_ARGUMENT,
         )
+    bound = _record_binding(record, environ, api_key_file=api_key_file)
+    if isinstance(bound, Failure):
+        return bound
+    key_env, bound_env = bound
     resolved = dict(body)
     del resolved["provider_id"]
     resolved.update(
         provider=record.provider,
         base_url=record.base_url,
         model=record.model,
-        api_key_env=TOKEN_ENV_NAME,
+        api_key_env=key_env,
         vision=record.vision,
     )
     if record.proxy != "":
@@ -1911,18 +2059,17 @@ def _bind_provider(
     # 强度跟着 provider 记录走：记录里选了就带上，没选就按模型默认档（装配期不猜）。
     if record.reasoning_effort != "":
         resolved["reasoning_effort"] = record.reasoning_effort
-    return resolved, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
+    return resolved, bound_env
 
 
 def _switch_request(
     handle: HostSession, body: Mapping[str, object], store: ProviderStore
-) -> tuple[dict[str, object], Mapping[str, str]]:
+) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
     """会话内切换的请求体与凭据环境。
 
-    目标端点能在宿主 provider 记录里找到带 token 的那条时，用记录里的 token（与建会话
-    同一条路：`api_key_env=TOKEN_ENV_NAME`）；只有记录没有 token 时才回落到环境变量。
-    记录按目标 provider + `base_url`（再优先 model）匹配，不把本会话端点的凭据带到
-    另一个 provider。
+    目标端点能在宿主 provider 记录里找到有凭据的那条时，用记录的 `api_key_env`（与建会话
+    同一条路）；只有记录没有凭据时才回落到环境变量。记录按目标 provider + `base_url`
+    （再优先 model）匹配，不把本会话端点的凭据带到另一个 provider。
     """
     raw_provider = body.get("provider")
     provider_name = (
@@ -1962,22 +2109,23 @@ def _switch_request(
     )
     record = _target_record(store, provider_name, base_url, model)
     if record is not None:
-        return {**body, "api_key_env": TOKEN_ENV_NAME}, {
-            **os.environ,
-            TOKEN_ENV_NAME: record.token,
-        }
+        bound = _record_binding(record, os.environ, api_key_file=handle.settings.api_key_file)
+        if isinstance(bound, Failure):
+            return bound
+        key_env, bound_env = bound
+        return {**body, "api_key_env": key_env}, bound_env
     return dict(body), _session_environ(handle, body)
 
 
 def _target_record(
     store: ProviderStore, provider: str, base_url: str | None, model: str | None
 ) -> ProviderRecord | None:
-    """宿主配置里与目标端点匹配、且带 token 的那条记录；同 model 的优先。"""
+    """宿主配置里与目标端点匹配、且带凭据的那条记录；同 model 的优先。"""
     records, _ = store.load()
     candidates = [
         record
         for record in records
-        if record.provider == provider and record.base_url == base_url and record.token != ""
+        if record.provider == provider and record.base_url == base_url and store.has_token(record)
     ]
     if model is not None:
         matching = [record for record in candidates if record.model == model]
@@ -2146,6 +2294,20 @@ def host_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None
     invalid = _validate_startup(args)
     if invalid is not None:
         return _report_failure("INVALID_ARGUMENT", invalid, EXIT_INVALID_ARGUMENT)
+    # 显式 `--api-key-file` 读不出：启动前就以自己的码退出，不建日志、不绑端口。
+    key_file_failure = Credentials(
+        environ=source, api_key_file=getattr(args, "api_key_file", None)
+    ).check_key_file()
+    if key_file_failure is not None:
+        return _report_failure(
+            key_file_failure.code, key_file_failure.detail, EXIT_INVALID_ARGUMENT
+        )
+    # v1 → v2 迁移在 bind 之前做：失败不阻断启动，本次继续用旧的内联 token（tasks 4.2）。
+    migration = ProviderStore.for_environ(source).migrate()
+    if migration is not None:
+        sys.stderr.write(
+            f"{migration.code}: 凭据迁移未完成，本次启动继续用旧记录（{migration.detail}）\n"
+        )
     static_root, static_detail = prepare_static_root(getattr(args, "static_dir", None))
     if static_detail is not None:
         return _report_failure("INVALID_ARGUMENT", static_detail, EXIT_INVALID_ARGUMENT)

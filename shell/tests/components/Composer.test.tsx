@@ -469,7 +469,7 @@ describe("Composer takeover", () => {
     expect(permission).toBeDisabled();
     expect(permission).toHaveAttribute(
       "title",
-      "子代理会话（只读查看）：无法切换权限（权限：工作区可写）",
+      "子代理会话（只读查看）：无法切换权限（权限：workspace-write + ask）",
     );
   });
 
@@ -503,7 +503,11 @@ describe("Composer takeover", () => {
     ]);
 
     render(<Composer />);
-    expect(await screen.findByTestId("question-bar")).toHaveTextContent("选哪个？");
+    const bar = await screen.findByTestId("question-bar");
+    expect(bar).toHaveTextContent("选哪个？");
+    expect(bar.querySelector(".approval-main")).toBeNull();
+    expect(bar.querySelector(".approval-icon")).toBeNull();
+    expect(screen.queryByText("需要你的回答")).toBeNull();
     fireEvent.click(screen.getByText("A"));
     await waitFor(() => expect(screen.queryByTestId("question-bar")).not.toBeInTheDocument());
   });
@@ -534,7 +538,7 @@ describe("新建会话后的焦点", () => {
 describe("Composer 输入卡与底行", () => {
   afterEach(cleanup);
 
-  it("卡内上层输入、底行左权限右模型与圆形按钮，统计行在卡下", () => {
+  it("卡内上层输入、底行左 + 与权限、右模型→ctx 环→发送，统计行在卡下", () => {
     ready([
       event(0, "session/start", { window: 1000, reserve: 100 }),
       event(1, "turn/start", { turn_id: "t1" }),
@@ -563,14 +567,26 @@ describe("Composer 输入卡与底行", () => {
     expect(tools?.className).toContain("justify-between");
     expect(tools?.className).toContain("gap-2");
 
+    const more = screen.getByTestId("composer-more");
     const permission = screen.getByTestId("permission-select");
     const model = screen.getByTestId("model-select");
+    const ring = screen.getByTestId("ctx-ring");
     const send = screen.getByTestId("composer-send");
-    expect(tools?.contains(permission)).toBe(true);
-    expect(tools?.contains(model)).toBe(true);
-    expect(tools?.contains(send)).toBe(true);
+    const left = card.querySelector(".tools-left");
+    const right = card.querySelector(".tools-right");
+    expect(left?.contains(more)).toBe(true);
+    expect(left?.contains(permission)).toBe(true);
+    expect(left?.contains(model)).toBe(false);
+    expect(right?.contains(model)).toBe(true);
+    expect(right?.contains(ring)).toBe(true);
+    expect(right?.contains(send)).toBe(true);
+    expect(right?.contains(permission)).toBe(false);
     expect(permission.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(model.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(model.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ring.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(model.querySelectorAll("svg")).toHaveLength(1);
+    expect(ring).toHaveAttribute("title", "上下文占用 2%");
+    expect(ring).toHaveAttribute("aria-label", "上下文占用 2%");
     expect(send.className).toContain("rounded-full");
     expect(send.className).toContain("h-8");
     expect(send.className).toContain("w-8");
@@ -580,6 +596,9 @@ describe("Composer 输入卡与底行", () => {
     expect(screen.getByTestId("usage-turns")).toHaveTextContent("1 轮");
     expect(screen.getByTestId("usage-steps")).toHaveTextContent("1 步");
     expect(screen.getByTestId("usage-total")).toHaveTextContent("15 tok");
+
+    fireEvent.click(ring);
+    expect(screen.getByTestId("usage-bill")).toBeInTheDocument();
   });
 
   it("权限与模型 chip 始终带全名 title", () => {
@@ -597,12 +616,16 @@ describe("Composer 输入卡与底行", () => {
     const session = useAppStore.getState().sessions[0]!;
     useAppStore.setState({ sessions: [{ ...session, status: "idle" }] });
     render(<Composer />);
-    expect(screen.getByTestId("permission-select")).toHaveAttribute("title", "权限：工作区可写");
+    expect(screen.getByTestId("permission-select")).toHaveAttribute(
+      "title",
+      "权限：workspace-write + ask",
+    );
     expect(screen.getByTestId("model-select")).toHaveAttribute("title", "模型：mock/mock");
     expect(screen.getByTestId("permission-select")).toHaveAttribute(
       "aria-label",
-      "权限：工作区可写",
+      "权限：workspace-write + ask",
     );
+    expect(screen.getByTestId("permission-label")).toHaveTextContent("workspace-write + ask");
     expect(screen.getByTestId("model-select")).toHaveAttribute("aria-label", "模型：mock/mock");
   });
 
@@ -662,6 +685,7 @@ describe("执行态与工作区/模型菜单（UAT-B2/B5/B13）", () => {
       selectedWorkspaceId: null,
     });
     render(<Composer />);
+    fireEvent.click(screen.getByTestId("composer-more"));
     expect(screen.getByTestId("workspace-label")).toHaveTextContent("默认目录");
 
     fireEvent.click(screen.getByTestId("workspace-select"));

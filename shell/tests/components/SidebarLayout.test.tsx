@@ -59,9 +59,18 @@ describe("侧栏标题行与浮窗", () => {
     expect(buttons).toHaveLength(3);
     for (const testId of ["sessions-search-open", "new-workspace-open", "group-view-toggle"]) {
       const button = within(header).getByTestId(testId);
+      expect(button.className).toContain("icon-btn");
       expect(button.getAttribute("aria-label")).toBeTruthy();
       expect(button.getAttribute("title")).toBeTruthy();
     }
+    expect(within(header).getByTestId("group-view-toggle")).toHaveAttribute(
+      "aria-label",
+      "视图选项",
+    );
+    expect(within(header).getByTestId("group-view-toggle")).toHaveAttribute(
+      "title",
+      "视图选项（分组 / 排序 / 高级新建会话）",
+    );
     const create = screen.getByTestId("new-session-open");
     expect(create.getAttribute("aria-label")).toBe("新会话");
     expect(create).toHaveTextContent("新会话");
