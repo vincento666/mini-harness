@@ -30,11 +30,15 @@ class ToolArgs(BaseModel):
         return True
 
 
-Capability = Literal["present", "ask_user", "team"]
+Capability = Literal["present", "ask_user", "team", "team_lead", "team_member"]
 CAPABILITY_PRESENT: Capability = "present"
 CAPABILITY_ASK_USER: Capability = "ask_user"
 #: Team 能力由**组合**给（宿主挂上投递通道时），不由入口声明：见 `components.with_team`。
 CAPABILITY_TEAM: Capability = "team"
+#: 团队里的两个角色面（S3-B）：`answer_question` 只进 Lead 的表，`ask_lead` 只进成员的表；
+#: 两者都不属于 `team`，因此普通 `subagent` 与另一角色的会话都继承不到（B3）。
+CAPABILITY_TEAM_LEAD: Capability = "team_lead"
+CAPABILITY_TEAM_MEMBER: Capability = "team_member"
 
 ToolOutcome = Literal[
     "OK",
@@ -76,6 +80,10 @@ ToolOutcome = Literal[
     "TEAM_TARGET_UNKNOWN",
     "TEAM_QUEUE_FULL",
     "TEAM_NAME_TAKEN",
+    "ANSWERED",
+    "QUESTION_NOT_FOUND",
+    "TIMED_OUT",
+    "INVALIDATED",
 ]
 
 

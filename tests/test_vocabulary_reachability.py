@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, get_args
@@ -170,7 +171,7 @@ class _NoArgs(ToolArgs):
 
 
 async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) -> None:
-    """Team 的三个结果词：目标不可达（C-07）、队列满（C-07）、成员重名（C-10）。"""
+    """Team 的五个结果词：目标不可达、队列满、成员重名、已回答、问题不存在。"""
     state = HostState(
         defaults=AssemblyRequest(
             workspace=str(workspace), session_dir=str(tmp_path / "s-reach-team-sessions")
@@ -179,7 +180,7 @@ async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) 
     _, sender = build_session_env(tmp_path, "s-reach-team", FixtureProvider(entries=[]))
     sender = replace(sender, components=with_team(sender.components, state.team))
     state.sessions["s-reach-team"] = HostSession(
-        settings=sender.settings, log=sender.log, env=sender
+        settings=sender.settings, log=sender.log, env=sender, provider_env={}
     )
     registry = ToolRegistry(team_tool_definitions())
     await run(
@@ -214,6 +215,49 @@ async def _run_team_message_words(run: object, tmp_path: Path, workspace: Path) 
 
     sender.delegation.on_child_started = on_child_started  # type: ignore[assignment]
     await run("team_spawn", {"name": "builder", "task": "重名"}, registry=registry, session=sender)  # type: ignore[operator]
+
+    # seam ②：成员问 Lead（S3-B）——`ANSWERED` 与 `QUESTION_NOT_FOUND`。
+    asking_member = replace(
+        member, components=with_team(member.components, state.team, member=True)
+    )
+    asking = asyncio.create_task(
+        run("ask_lead", {"question": "用 A 吗"}, registry=registry, session=asking_member)  # type: ignore[operator]
+    )
+    while not state.member_questions:
+        await asyncio.sleep(0.01)
+    await run(
+        "answer_question",
+        {"question_id": next(iter(state.member_questions)), "answer": "用 A"},
+        registry=registry,
+        session=sender,
+    )  # type: ignore[operator]
+    await asking
+    await run(
+        "answer_question", {"question_id": "nope", "answer": "x"}, registry=registry, session=sender
+    )  # type: ignore[operator]
+
+    # seam ②：等不到回答（`TIMED_OUT`）与被重派作废（`INVALIDATED`）。
+    # Lead 标成 running：问题只入它的收件箱，这条判据不额外起一轮。
+    state.sessions["s-reach-team"].status = "running"
+    state.approval_timeout_seconds = 0.05
+    await run("ask_lead", {"question": "有人吗"}, registry=registry, session=asking_member)  # type: ignore[operator]
+    stale = asyncio.create_task(
+        run(
+            "ask_lead",
+            {"question": "先问", "task_id": "t-out"},
+            registry=registry,
+            session=asking_member,
+        )  # type: ignore[operator]
+    )
+    while not any(entry.task_id == "t-out" for entry in state.member_questions.values()):
+        await asyncio.sleep(0.01)
+    await run(
+        "ask_lead",
+        {"question": "重派后再问", "task_id": "t-out"},
+        registry=registry,
+        session=asking_member,
+    )  # type: ignore[operator]
+    await stale
 
 
 async def _raise_timeout(args: ToolArgs, context: DispatchContext) -> ToolResult:
@@ -538,6 +582,7 @@ async def test_every_fence_code_is_reachable(tmp_path: Path) -> None:
             timeout_seconds: int,
             sandbox: str,
             os_write_deny: bool = False,
+            secret_names: Collection[str] = (),
         ) -> CommandResult:
             raise SandboxUnavailable("no runner")
 

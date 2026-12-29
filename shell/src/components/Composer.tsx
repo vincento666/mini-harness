@@ -438,7 +438,7 @@ export default function Composer() {
           <span className="mark" aria-hidden="true">
             <KapokIcon running={liveTone === "running"} />
           </span>
-          <strong>mini-harness</strong>
+          <strong>Sunday</strong>
           <span className="live-text">{liveText}</span>
           <span className="live-time">刚刚</span>
         </div>

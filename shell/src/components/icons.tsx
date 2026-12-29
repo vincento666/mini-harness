@@ -27,13 +27,16 @@ export type IconName =
   | "file"
   | "folder-plus"
   | "folder-tree"
+  | "sliders"
   | "list"
   | "sort"
   | "archive"
   | "clock"
+  | "timer"
   | "database"
   | "history"
-  | "code";
+  | "code"
+  | "cal";
 
 interface IconProps {
   name: IconName;
@@ -157,6 +160,15 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   list: <path d="M3 4.5h10M3 8h10M3 11.5h10" />,
+  // 视图选项：三条滑杆。
+  sliders: (
+    <>
+      <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+      <circle cx="5.5" cy="4" r="1.4" />
+      <circle cx="10.5" cy="8" r="1.4" />
+      <circle cx="6.5" cy="12" r="1.4" />
+    </>
+  ),
   // 手动排序：上下两枚箭头。
   sort: (
     <>
@@ -177,6 +189,14 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M8 4.8V8l2.2 1.4" />
     </>
   ),
+  // 底部统计：TTFT（请求到首块）的秒表。
+  timer: (
+    <>
+      <circle cx="8" cy="9" r="4.6" />
+      <path d="M8 6.6V9l1.7 1.1" />
+      <path d="M6.4 2.6h3.2" />
+    </>
+  ),
   // 底部统计：token 总量（数据库柱）。
   database: (
     <>
@@ -195,6 +215,7 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M8 5.2v3.2l2.1 1.3" />
     </>
   ),
+  cal: (<><rect x="2.5" y="3.5" width="11" height="9.5" rx="1.5" /><path d="M2.5 6.5h11M5.5 2.5v2M10.5 2.5v2" /></>),
 };
 
 export default function Icon({ name, size = 16, className }: IconProps) {

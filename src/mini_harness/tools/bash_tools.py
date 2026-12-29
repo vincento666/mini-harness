@@ -57,7 +57,7 @@ def bound_bash_content(content: str, workspace: Path) -> str:
         raise OSError(f"spill 路径越出工作区：{spill}")
     try:
         spill.parent.mkdir(parents=True, exist_ok=True)
-        spill.write_text(content, encoding="utf-8")
+        spill.write_text(content, encoding="utf-8", newline="\n")
         relative = spill.relative_to(root).as_posix()
         return f"{tail}\n{TRUNCATION_MARK}{relative}]"
     except OSError as exc:
@@ -80,6 +80,14 @@ def _resolve_runner(context: DispatchContext, injected: CommandRunner | None) ->
     return injected or default_command_runner()
 
 
+def _secret_names(context: DispatchContext) -> tuple[str, ...]:
+    """这一跑配置的 `api_key_env` 名（O4）：`--api-key-env` / 配置文件 / 宿主记录都落在
+    `settings.endpoint.api_key_env`，bash 子进程按这个名字去掉，不看它是不是预设名。"""
+    session = context.session
+    endpoint = None if session is None else session.settings.endpoint
+    return () if endpoint is None else (endpoint.api_key_env,)
+
+
 async def run_bash(
     args: BashArgs, context: DispatchContext, runner: CommandRunner | None = None
 ) -> ToolResult:
@@ -91,6 +99,7 @@ async def run_bash(
             timeout_seconds=args.timeout_seconds,
             sandbox=context.sandbox,
             os_write_deny=context.os_write_deny,
+            secret_names=_secret_names(context),
         )
     except TimeoutError:
         return ToolResult(

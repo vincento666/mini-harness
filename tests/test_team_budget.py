@@ -17,7 +17,11 @@ from mini_harness.cli.main import (
     EXIT_TEAM_BUDGET_EXCEEDED,
     exit_code_for,
 )
-from mini_harness.config.assembly import build_team_budget, build_team_enabled
+from mini_harness.config.assembly import (
+    build_team_budget,
+    build_team_enabled,
+    build_team_question_routing,
+)
 from mini_harness.config.layering import layer_settings
 from mini_harness.config.load import ConfigFailure, validate_config
 from mini_harness.events import EventLog, EventRecord, read_events
@@ -154,6 +158,23 @@ def test_the_config_file_accepts_the_team_section() -> None:
     failure = validate_config({"team": 1})
     assert failure is not None
     assert failure.code == "CONFIG_INVALID_VALUE"
+
+
+def test_the_question_routing_key_is_a_closed_three_way_switch() -> None:
+    """`[team] question_routing`（S3-B）：三档闭集，缺省 `lead`；新键已登记进 `[team]`。"""
+    assert build_team_question_routing(None) == "lead"
+    assert build_team_question_routing({}) == "lead"
+    for value in ("lead", "human", "off"):
+        assert build_team_question_routing({"question_routing": value}) == value
+
+    for bad in ("auto", 1, None):
+        failure = build_team_question_routing({"question_routing": bad})
+        assert isinstance(failure, ConfigFailure)
+        assert failure.code == "CONFIG_INVALID_VALUE"
+
+    # 新键进了 `_TEAM_KEYS`：整节校验不再把它当未知键，未知键仍然拒。
+    assert build_team_budget({"question_routing": "off"}) == TeamBudget()
+    assert validate_config({"team": {"question_routing": "human"}}) is None
 
 
 def test_the_budget_defaults_are_closed_in_the_layer_stack() -> None:

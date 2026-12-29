@@ -117,7 +117,7 @@ def _numbered_window(text: str, offset: int, limit: int | None) -> str:
 
 
 def _read_body(target: Path) -> str | None:
-    """读文本；不是合法 UTF-8 就返回 None。"""
+    """读文本；不是合法 UTF-8 就返回 None。文本模式的通用换行把 CRLF 归一成 `\\n`。"""
     try:
         return target.read_text(encoding="utf-8")
     except UnicodeDecodeError:
@@ -148,7 +148,7 @@ async def write_file(args: WriteArgs, context: DispatchContext) -> ToolResult:
 
     if target.parent != target:
         target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(args.content, encoding="utf-8")
+    target.write_text(args.content, encoding="utf-8", newline="\n")
     shown = _relative_to(context.workspace, target)
     return ToolResult(outcome="OK", content=f"写了 {shown}（{len(args.content)} 个字符）")
 
@@ -184,7 +184,9 @@ async def edit_file(args: EditArgs, context: DispatchContext) -> ToolResult:
         )
 
     count = matches if args.replace_all else 1
-    target.write_text(body.replace(args.old_string, args.new_string, count), encoding="utf-8")
+    target.write_text(
+        body.replace(args.old_string, args.new_string, count), encoding="utf-8", newline="\n"
+    )
     return ToolResult(
         outcome="OK", content=f"替换了 {count} 处：{_relative_to(context.workspace, target)}"
     )

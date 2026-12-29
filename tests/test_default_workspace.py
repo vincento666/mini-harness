@@ -91,7 +91,7 @@ def test_discovery_root_stays_at_the_startup_directory(tmp_path: Path, monkeypat
         tmp_path / "home" / "workspaces" / prepared.log.session_id
     )
     assert prepared.settings.discovery_workspace == project
-    assert [skill.name for skill in prepared.settings.skills] == ["demo"]
+    assert [skill.name for skill in prepared.settings.skills] == ["demo", "skill-creator"]
 
 
 def test_resume_restores_the_workspace_from_the_log(tmp_path: Path) -> None:
