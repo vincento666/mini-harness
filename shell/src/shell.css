@@ -2106,6 +2106,15 @@ a {
   background: var(--interactive-active);
 }
 
+.tool-btn.c-plus {
+  width: 27px;
+  height: 27px;
+  margin-right: 3px;
+  border: 1px solid rgb(var(--line-strong));
+  border-radius: 50%;
+  color: rgb(var(--label-secondary));
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
@@ -2133,6 +2142,17 @@ a {
   cursor: default;
 }
 
+.chip.model-chip {
+  margin-left: auto;
+  padding: 0 6px 0 8px;
+  gap: 4px;
+  font-weight: 400;
+}
+
+.chip.model-chip .chev {
+  margin-left: 0;
+}
+
 .chip[aria-expanded="true"] {
   background: var(--ghost-active-fill);
   color: rgb(var(--label-primary));
@@ -2143,6 +2163,37 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.perm-axes {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--label-primary));
+  white-space: nowrap;
+}
+
+.ctx-ring-btn {
+  width: 28px;
+  height: 28px;
+  margin-left: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgb(var(--label-tertiary));
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.ctx-ring-btn:hover {
+  background: var(--interactive-hover);
+}
+
+.ctx-ring-btn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .chip .chev {
@@ -2183,13 +2234,16 @@ a {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0 18px;
-  padding: 4px 8px 0;
-  font-size: 12px;
+  gap: 0 7px;
+  max-width: 740px;
+  margin: 5px auto 0;
+  padding: 0 3px;
+  font-size: 11px;
   line-height: 20px;
-  color: rgb(var(--label-tertiary));
+  color: rgb(var(--label-caption));
   font-variant-numeric: tabular-nums;
   text-align: center;
+  user-select: none;
 }
 
 /* 三组统计各带图标，组内用「·」分隔，组间只留间距；整行居中。 */
@@ -2198,7 +2252,7 @@ a {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 18px;
+  gap: 4px 12px;
   border: 0;
   padding: 0;
   background: transparent;

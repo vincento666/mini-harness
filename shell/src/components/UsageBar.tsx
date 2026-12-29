@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EventRecord } from "../core/events";
 import {
   cacheHitRateText,
@@ -18,6 +18,7 @@ interface Props {
   records: readonly EventRecord[];
   sessionId: string | null;
   foldedTurns: number;
+  openNonce?: number;
 }
 
 interface RateLabel {
@@ -74,7 +75,7 @@ function ContextRing({ ratio, level, title }: { ratio: number; level: string; ti
   );
 }
 
-export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
+export default function UsageBar({ records, sessionId, foldedTurns, openNonce = 0 }: Props) {
   const report = useMemo(() => collectUsage(records), [records]);
   const occupancy = useMemo(() => windowOccupancy(records), [records]);
   const turns = useMemo(() => turnCount(records), [records]);
@@ -82,6 +83,10 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
   const ttft = useMemo(() => ttftOf(records), [records]);
   const exportEventLog = useAppStore((state) => state.exportEventLog);
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (openNonce > 0) setOpen(true);
+  }, [openNonce]);
 
   const title =
     occupancy === null

@@ -89,7 +89,7 @@ test("切到只读后 write 被围栏拒绝，切回工作区可写后恢复", a
   await pick(page, "只读");
   await expect(page.getByTestId("permission-pending")).toBeVisible();
   await send(page, "第二句");
-  await expect(page.getByTestId("permission-label")).toHaveText("只读");
+  await expect(page.getByTestId("permission-label")).toHaveText("read-only + ask");
   await expect(page.getByTestId("session-header-sandbox")).toHaveText("只读");
   // 围栏卡住在收起的轮里：展开本轮过程才看得到。
   await page.getByRole("button", { name: "展开本轮过程" }).last().click();
