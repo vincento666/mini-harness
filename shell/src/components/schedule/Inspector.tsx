@@ -10,6 +10,8 @@ export default function Inspector({ item, onClose }: { item: ScheduleItem; onClo
   const activeTimer = useScheduleStore((state) => state.activeTimer);
   const writeItem = useScheduleStore((state) => state.writeItem);
   const timer = useScheduleStore((state) => state.timer);
+  const inboxOpen = useScheduleStore((state) => state.inboxOpen);
+  const toggleInbox = useScheduleStore((state) => state.toggleInbox);
   const [title, setTitle] = useState(item.title);
   const estimateText = item.estimatedMinutes === undefined || item.estimatedMinutes === null ? "" : String(item.estimatedMinutes);
   const [estimate, setEstimate] = useState(estimateText);
@@ -20,6 +22,8 @@ export default function Inspector({ item, onClose }: { item: ScheduleItem; onClo
   const commitKind = (kind: ScheduleItem["kind"]) => { if (kind === item.kind) return; const patch: ScheduleItemPatch = { kind }; if (item.kind === "time_block" && kind !== "time_block" && item.startsAt) { patch.startsAt = null; patch.endsAt = null; } if (kind === "time_block" && item.endsDate) patch.endsDate = null; commit(patch); };
   const commitDate = (value: string) => { if (value === (item.plainDate ?? "")) return; if (value === "") commit({ plainDate: null, endsDate: null, startsAt: null, endsAt: null }); else commit({ plainDate: value }); };
   const commitTime = (value: string) => { if (value === (item.startsAt ?? "")) return; if (value === "") commit({ startsAt: null, endsAt: null }); else commit({ startsAt: value, endsAt: addMinutes(value, item.estimatedMinutes || 60) }); };
+  const fillBlock = () => { if (item.kind !== "time_block") return; const startsAt = item.startsAt || "09:00"; commit({ startsAt, endsAt: addMinutes(startsAt, item.estimatedMinutes || 60) }); };
+  const toInbox = () => { commit({ plainDate: null, endsDate: null, startsAt: null, endsAt: null }); if (!inboxOpen) toggleInbox(); };
   const timerOn = activeTimer !== null && activeTimer.itemId === item.id;
   return (
     <div data-testid="schedule-inspector" className="absolute bottom-2.5 right-2.5 z-20 max-h-[80%] w-[306px] max-w-[calc(100%-20px)] overflow-auto rounded-xl border border-line-strong bg-surface-raised p-3 shadow-float">
@@ -36,6 +40,10 @@ export default function Inspector({ item, onClose }: { item: ScheduleItem; onClo
       <div className="grid grid-cols-2 gap-2">
         <label className="mt-2 block text-11 text-fg-muted">预估分钟<input data-testid="inspector-estimated" type="number" min={0} className={FIELD} value={estimate} onChange={(event) => setEstimate(event.target.value)} onBlur={commitEstimate} onKeyDown={(event) => { if (event.key === "Enter") commitEstimate(); }} /></label>
         <label className="mt-2 block text-11 text-fg-muted">项目<select data-testid="inspector-project" className={FIELD} value={item.projectId} onChange={(event) => commit({ projectId: event.target.value })}>{projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}</select></label>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <button type="button" data-testid="inspector-fill-block" title={item.kind === "time_block" ? "按块时长填入时段" : "仅时间块（time_block）可填入时段"} disabled={item.kind !== "time_block"} className="btn ghost sm disabled:opacity-40" onClick={fillBlock}>按块时长填入</button>
+        {item.plainDate ? <button type="button" data-testid="inspector-to-inbox" title="移除日期，收回收件箱" className="btn ghost sm" onClick={toInbox}>回收收件箱</button> : null}
       </div>
       <div className="mt-3 text-11 text-fg-muted">实际 {item.actualMinutes ?? 0} 分钟 / 预估 {item.estimatedMinutes ?? 0} 分钟</div>
       <div className="mt-3 flex flex-wrap gap-1.5">

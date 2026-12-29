@@ -251,59 +251,79 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       data-open={open}
       className="sidebar"
     >
-      <div className="brand">
-        <span className="brand-mark" aria-hidden="true">
-          <KapokIcon running={false} className="text-[color:var(--brand-kapok)]" />
-        </span>
-        <span className="wordmark" data-testid="wordmark">
-          Sunday
-        </span>
-      </div>
+      <div className="side-top">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <KapokIcon running={false} className="text-[color:var(--brand-kapok)]" />
+          </span>
+          <span className="wordmark" data-testid="wordmark">
+            Sunday
+          </span>
+        </div>
 
-      <button
-        className="new-session-btn"
-        type="button"
-        data-testid="new-session-open"
-        aria-label="新建会话"
-        title="新建会话"
-        onClick={() => createIn(selectedWorkspaceId)}
-      >
-        <span className="icon" aria-hidden="true" style={{ width: 16, height: 16 }}>
-          <Icon name="plus" size={16} />
-        </span>
-        <span>新建会话</span>
-      </button>
+        <div className="side-menu-sec">
+          <button
+            className="new-session-btn"
+            type="button"
+            data-testid="new-session-open"
+            aria-label="新会话"
+            title="新会话"
+            onClick={() => createIn(selectedWorkspaceId)}
+          >
+            <span className="icon" aria-hidden="true" style={{ width: 16, height: 16 }}>
+              <Icon name="plus" size={16} />
+            </span>
+            <span>新会话</span>
+          </button>
+          <button
+            type="button"
+            data-testid="schedule-open"
+            aria-label="日程"
+            aria-pressed={scheduleOpen}
+            className="sched-plain"
+            onClick={openSchedule}
+          >
+            <span className="icon" aria-hidden="true" style={{ width: 14, height: 14 }}>
+              <Icon name="cal" size={14} />
+            </span>
+            <span>日程</span>
+          </button>
+        </div>
 
-      <div data-testid="sidebar-header" className="side-head">
-        <span className="side-title">会话</span>
-        <span className="side-actions">
-          <IconButton
-            dense
-            label="搜索会话"
-            icon="search"
-            testId="sessions-search-open"
-            onClick={() => setSearchOpen((value) => !value)}
-          />
-          <IconButton
-            dense
-            label="新建分组"
-            icon="folder-plus"
-            testId="new-workspace-open"
-            onClick={() => setWorkspacePanelOpen((value) => !value)}
-          />
-          <IconButton
-            dense
-            label="分组视图"
-            icon="folder"
-            testId="group-view-toggle"
-            haspopup="menu"
-            expanded={viewMenu !== null}
-            pressed={groupMode === "flat"}
-            onClick={(event) => {
-              const anchor = event.currentTarget.getBoundingClientRect();
-              setViewMenu((current) => (current === null ? anchor : null));
-            }}
-          />
+        <div data-testid="sidebar-header" className="side-head">
+          <span className="side-title">工作区</span>
+          <span className="side-actions">
+            <IconButton
+              dense
+              className="icon-btn"
+              label="搜索会话"
+              icon="search"
+              testId="sessions-search-open"
+              onClick={() => setSearchOpen((value) => !value)}
+            />
+            <IconButton
+              dense
+              className="icon-btn"
+              label="视图选项"
+              title="视图选项（分组 / 排序 / 高级新建会话）"
+              icon="sliders"
+              testId="group-view-toggle"
+              haspopup="menu"
+              expanded={viewMenu !== null}
+              pressed={groupMode === "flat"}
+              onClick={(event) => {
+                const anchor = event.currentTarget.getBoundingClientRect();
+                setViewMenu((current) => (current === null ? anchor : null));
+              }}
+            />
+            <IconButton
+              dense
+              className="icon-btn"
+              label="新建分组"
+              icon="folder-plus"
+              testId="new-workspace-open"
+              onClick={() => setWorkspacePanelOpen((value) => !value)}
+            />
           {viewMenu === null ? null : (
             <Popover
               anchor={viewMenu}
@@ -377,26 +397,22 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
               ))}
             </Popover>
           )}
-        </span>
+          </span>
+        </div>
+
+        {searchOpen ? (
+          <label className="menu-search">
+            <Icon name="search" size={14} />
+            <input
+              data-testid="sessions-search"
+              value={query}
+              autoFocus
+              placeholder="搜索会话…"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        ) : null}
       </div>
-
-      <button type="button" data-testid="schedule-open" aria-label="日程" aria-pressed={scheduleOpen} className={`flex h-[33px] w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs ${scheduleOpen ? "bg-surface-hover text-fg" : "text-fg-muted hover:bg-surface-hover hover:text-fg"}`} onClick={openSchedule}>
-        <span className="icon" aria-hidden="true" style={{ width: 14, height: 14 }}><Icon name="cal" size={14} /></span>
-        <span>日程</span>
-      </button>
-
-      {searchOpen ? (
-        <label className="menu-search">
-          <Icon name="search" size={14} />
-          <input
-            data-testid="sessions-search"
-            value={query}
-            autoFocus
-            placeholder="搜索会话标题或 ID"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-      ) : null}
 
       {sessionsError !== null ? (
         <p data-testid="sessions-error" className="px-3 py-2 text-xs text-red-400">

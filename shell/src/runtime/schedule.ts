@@ -10,6 +10,7 @@ export interface ActiveTimer { itemId: string; mode?: string; startedAt?: string
 export interface ScheduleProposalOperation { id: string; type?: string; state: "pending" | "applied" | "rejected"; baseVersion?: number | null; record: ScheduleItem; }
 export interface ScheduleProposal { id: string; actor?: string; state: string; operations: ScheduleProposalOperation[]; }
 export type ScheduleItemPatch = Partial<Pick<ScheduleItem, "title" | "kind" | "status" | "plainDate" | "endsDate" | "startsAt" | "endsAt" | "estimatedMinutes" | "projectId" | "stageId" | "assigneeId" | "timelineRank">>;
+export interface ScheduleItemCreate { title: string; kind: ScheduleKind; projectId: string; plainDate?: string | null; endsDate?: string | null; startsAt?: string | null; endsAt?: string | null; estimatedMinutes?: number | null; stageId?: string | null; }
 export interface ScheduleState { workspace?: Record<string, unknown> | null; today: string; rangeStart: string; rangeEnd: string; projects: ScheduleProject[]; items: ScheduleItem[]; stages?: ScheduleStage[]; activeTimer?: ActiveTimer | null; }
 export interface ScheduleMeta { epoch: string; revision: number; }
 export type ScheduleReady = { type: "schedule/ready"; epoch: string; revision: number }; export type ScheduleResync = { type: "schedule/resync"; epoch: string; revision: number; reason?: string };
@@ -39,6 +40,12 @@ export async function fetchScheduleItem(id: string): Promise<ScheduleMeta & { it
 }
 export async function updateScheduleItem(id: string, patch: ScheduleItemPatch, expectedVersion?: number): Promise<ScheduleMeta & { item: ScheduleItem }> {
   const response = await request(`/schedule/items/${encodeURIComponent(id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...patch, ...(expectedVersion === undefined ? {} : { expectedVersion }) }) });
+  if (!response.ok) throw await failure(response);
+  const raw = (await response.json()) as { item?: ScheduleItem } & Partial<ScheduleItem>;
+  return { item: (raw.item ?? raw) as ScheduleItem, ...metaOf(response) };
+}
+export async function createScheduleItem(body: ScheduleItemCreate): Promise<ScheduleMeta & { item: ScheduleItem }> {
+  const response = await request("/schedule/items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!response.ok) throw await failure(response);
   const raw = (await response.json()) as { item?: ScheduleItem } & Partial<ScheduleItem>;
   return { item: (raw.item ?? raw) as ScheduleItem, ...metaOf(response) };
