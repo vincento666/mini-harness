@@ -31,7 +31,7 @@ const PRESETS: Array<[Preset, string]> = [
 ];
 
 const FEEDBACK_URL =
-  "https://github.com/vincento666/mini-harness/issues/new?title=%5BUI%5D%20mini-harness%20%E5%8F%8D%E9%A6%88";
+  "https://github.com/vincento666/mini-harness/issues/new?title=%5BUI%5D%20Sunday%20%E5%8F%8D%E9%A6%88";
 
 type GroupMode = "grouped" | "tree" | "flat";
 type SortMode = "recent" | "manual";
@@ -256,7 +256,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           <KapokIcon running={false} className="text-[color:var(--brand-kapok)]" />
         </span>
         <span className="wordmark" data-testid="wordmark">
-          mini-harness
+          Sunday
         </span>
       </div>
 
@@ -879,7 +879,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 <span className="profile-path">
                   {settings.defaults.workspace ?? workspaceState.workspaces[0]?.path ?? "—"}
                 </span>
-                <span className="caption">mini-harness · 工作区可写</span>
+                <span className="caption">Sunday · 工作区可写</span>
               </div>
               <div className="menu-sep" />
               <button
@@ -915,12 +915,12 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 }}
               >
                 <Icon name="check" size={14} />
-                <span className="grow">关于 mini-harness</span>
+                <span className="grow">关于 Sunday</span>
               </button>
             </div>
           ) : null}
         </div>
-        <div className="disclaimer">内容由 AI 生成，请核实重要信息 · mini-harness</div>
+        <div className="disclaimer">内容由 AI 生成，请核实重要信息 · Sunday</div>
       </div>
 
       {workspacePanelOpen ? (
@@ -946,10 +946,10 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       {aboutOpen ? (
         <Dialog labelId="about-title" testId="about-dialog" onClose={() => setAboutOpen(false)}>
           <h2 id="about-title" className="text-sm font-medium text-fg">
-            关于 mini-harness
+            关于 Sunday
           </h2>
           <p className="mt-2 text-xs text-fg-secondary">
-            mini-harness 是本地实验版 agent harness：会话、日志与文件都保留在本机；
+            Sunday 是本地实验版 agent harness：会话、日志与文件都保留在本机；
             模型服务与审批在输入区切换。
           </p>
           <UpdatePanel />
