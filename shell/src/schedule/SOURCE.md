@@ -1,0 +1,20 @@
+# shell/src/schedule 来源清单
+
+- 源仓库：`schedule-workbench`（本地 `/Users/vincento/work/develop/schedule-workbench`，提交 `233705f`）
+- 迁移纪律：只复制，不改源仓；`core/` 下逐字节复制，测试只改 import 说明符。
+
+| 目标（sunday 仓库） | 来源（workbench） | sha256 |
+| --- | --- | --- |
+| `shell/src/schedule/core/wall-clock.ts` | `packages/core/src/wall-clock.ts` | `e9781b30bb440e22aaa6eb8f5cff095d245fdc6a0216e27ab3c9fcf6e8691e76` |
+| `shell/src/schedule/core/time-track.ts` | `web/app/lib/time-track.ts` | `6b00021f9c73a650a343b644551dae21eeb91cd4177932f0fba87a1b278fdfe6` |
+| `shell/src/schedule/core/format-minutes.ts` | `web/app/lib/format-minutes.ts` | `d5c300fded1287941313278f99fac8b3ecdff7e642a5eccda1fa9e461602870f` |
+| `shell/src/schedule/core/month-grid.ts` | `web/app/lib/month-grid.ts` | `ec13a4372eb6ce5df9597885e05876d2f8adc2878bd4fd280eadf7f881b565d3` |
+
+测试（只改 import 路径）：
+
+- `shell/tests/schedule/core/wall-clock.test.ts` ← `tests/core/wall-clock.test.ts`（4 用例）
+- `shell/tests/schedule/core/time-track.test.ts` ← `tests/web/time-track.test.ts`（4 用例）
+- `shell/tests/schedule/core/format-minutes.test.ts` ← `tests/web/format-minutes.test.ts`（4 用例）
+- `shell/tests/schedule/core/month-grid.test.ts` ← `tests/web/month-grid.test.ts`（5 用例）
+
+边界守卫：`shell/tests/schedule/boundary.test.ts` —— `shell/src/schedule/**` 不得 import `shell/src/core/**`（会话内核）、`shell/src/stores/app`、Node 内置模块、`@schedule-workbench`、`mini_harness`。

@@ -1,5 +1,62 @@
 ## ADDED Requirements
 
+### Requirement: 底部 TTFT 指标
+
+底部统计 SHALL 显示会话级 TTFT 均值，定义为本会话**已完成**回合「`model/request` 发出 → 该步首个 `assistant/chunk` 到达」的墙钟差的算术平均，四舍五入到毫秒。MUST NOT 把未定稿的步计入样本；缺 `model/request` 时刻、缺首个 chunk、或首个 chunk 早于请求（时钟回拨）的步 SHALL 从样本中剔除。文案 SHALL 为千位内 `N ms`、过千 `N.N s`。TTFT SHALL 与会话平均输出速率合成一组：组内只有一个左侧图标，右侧同一行依次为 `TPOT <值>`、`·`、`TTFT <值>`；分隔符 SHALL 与状态栏其余组同款（`.sep` 的 `·`），组间距 18px、图标与文字间距 6px SHALL 与其余组一致，状态栏 SHALL 保持单行高度。MUST NOT 出现中文标签或「均值」字样。MUST NOT 用日志 `ts` 以外的时刻或客户端锚点重算。
+
+#### Scenario: 已完成回合的均值
+
+- **WHEN** 会话内两个已完成回合的 TTFT 分别是 300ms 与 500ms
+- **THEN** 底部组合内同一行显示 `TPOT <值> · TTFT 400 ms`，TPOT 在左、TTFT 在右
+
+#### Scenario: 流式中独立给占位
+
+- **WHEN** 已发出 `model/request`、首个 `assistant/chunk` 未到，且还没有任何 usage
+- **THEN** 底部组合仍出现，同一行的 TPOT 与 TTFT 各为 `TPOT …` / `TTFT …`（`data-state="running"`），其余统计照旧显示「—」或已有数字
+
+#### Scenario: 未定稿与坏样本剔除
+
+- **WHEN** 某**已定稿**步缺首个 `assistant/chunk`，或首个 chunk 早于 `model/request`（时钟回拨）
+- **THEN** 该步不进样本；若全部已完成步都不可用且没有在跑的请求，组合内 TTFT 项不出现（TPOT 项按自身口径照常，此时也没有分隔符）；有在跑请求时按上一条显示 `…`——两种情况都 MUST NOT 把不可用的步算成 0
+
+### Requirement: 左侧交互记录时间轴
+
+主会话区左缘 SHALL 提供交互记录时间轴：一条用户消息一个刻度，纵向位置按该段用户消息在滚动内容里的相对高度，量不到时退回等距；刻度 MUST NOT 压住消息文本，MUST NOT 出现在「事件 / 轨迹」两屏。刻度 SHALL 有常态 / hover / 选中三档长度，长度关系 MUST 是 选中 > hover > 常态，切换 SHALL 有过渡。气泡 SHALL 只在 hover 时出现：顶部左对齐显示该刻度的本地时间，其下为该段用户消息摘要（正常字重）与 agent 最终回答摘要（更小、更淡）；选中态本身 MUST NOT 弹气泡。键盘聚焦 SHALL 只显示焦点环、MUST NOT 弹气泡。点击刻度 SHALL 把对应用户消息滚到画布上部并记为选中；换会话 SHALL 清掉选中态。
+
+#### Scenario: 一条交互一个刻度
+
+- **WHEN** 会话有两条用户消息，各自带最终回答
+- **THEN** 时间轴上有两个刻度，按消息顺序自上而下排列；没有消息时不画轨道
+
+#### Scenario: 三档长度与过渡
+
+- **WHEN** 依次让刻度处于常态、hover、选中
+- **THEN** 刻度长度严格递增（选中 > hover > 常态），且 `transition-duration` 不为 `0s`
+
+#### Scenario: 气泡只在 hover 出现
+
+- **WHEN** hover 第一个刻度，随后把鼠标移开并点击该刻度
+- **THEN** hover 时气泡出现且含时间、用户摘要、回答摘要；移开后气泡消失；点击后刻度为选中态但气泡不因选中而出现
+
+#### Scenario: 键盘聚焦只给焦点环
+
+- **WHEN** 用 Tab 把焦点移到某个刻度
+- **THEN** 刻度有可见焦点环，且不出现气泡
+
+#### Scenario: 点击刻度定位
+
+- **WHEN** 画布已滚到底部，点击第一个刻度
+- **THEN** 第一条用户消息回到画布上部（与滚动区上缘相差 < 48px），`scrollTop` 变小
+
+### Requirement: 动效时长 token
+
+过渡时长 SHALL 由出货 CSS 里的 token 提供（`--duration-fast` 等），MUST NOT 依赖只在原型里存在的定义；缺定义时整条 `transition` 会按计算值失效成 `all 0s`，壳里所有过渡都会静默消失。
+
+#### Scenario: 过渡真的会动
+
+- **WHEN** 读取 `.timeline-dash` 与 `.turn-chev` 的 `getComputedStyle().transitionDuration`
+- **THEN** 两者都不是 `0s`
+
 ### Requirement: 整页不滚与三栏几何
 
 `html` / `body` / `#root` SHALL 锁死视口高度（`100dvh`）且 `overflow: hidden`，MUST NOT 让整页出现滚动条；滚动只发生在主会话区、会话列表与右栏内容内部。主会话区标题栏 SHALL 在画布滚动区之外：会话标题与「对话 / 事件 / 轨迹」三页签左对齐置顶，标题栏底边给一条发丝线与正文分界；右栏开关 SHALL 位于标题栏最右、与标题同一竖直高度（开/合位置不变），MUST NOT 随正文滚走。窗口变窄时：`≤999px` 右栏改为覆盖层，`≤720px` 左栏收起为覆盖层并保留顶栏开关；composer MUST 常驻视口内。

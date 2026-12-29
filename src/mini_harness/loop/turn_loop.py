@@ -1260,6 +1260,9 @@ def start_session(*, prompt: str, entry: SessionEntry, env: SessionEnv) -> TurnO
         start_payload["base_url"] = settings.endpoint.base_url
         start_payload["model"] = settings.endpoint.model
         start_payload["api_key_env"] = settings.endpoint.api_key_env
+    if settings.api_key_file is not None:
+        # 显式 `--api-key-file` 的路径（不是值）：跨重启 resume 靠它恢复「显式给出」这条事实。
+        start_payload["api_key_file"] = settings.api_key_file
 
     failure = _append_all(
         env.log,
@@ -2105,8 +2108,10 @@ async def run_session_env(
     turn = await run_turn(env=env, turn_id="s1", first_step_index=1, cancel=cancel)
     while True:
         if turn.stop_reason not in STOP_REASONS:
-            # 内核坏了：不再开轮，也不写 session/end。
-            return _run_outcome(log, turn)
+            # 内核坏了：不再开轮。日志层还能写就补一条 `session/end`，让收尾（含失败）
+            # 仍是尾部闭合的 ended 条目；写不进去时读面才靠登记侧兜底。
+            ended = end_session(env=env, stop_reason=turn.stop_reason, steps=steps + turn.steps)
+            return _run_outcome(log, turn if ended is None else ended)
         turns += 1
         steps += turn.steps
 

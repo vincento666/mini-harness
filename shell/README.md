@@ -1,4 +1,4 @@
-# mini-harness shell
+# Sunday shell
 
 宿主协议的纯静态 SPA：React 18 + Vite + TypeScript strict + Tailwind + Zustand。只访问同源 `/api`，不直连宿主 `19410`。
 

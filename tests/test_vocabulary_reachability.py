@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, get_args
@@ -538,6 +539,7 @@ async def test_every_fence_code_is_reachable(tmp_path: Path) -> None:
             timeout_seconds: int,
             sandbox: str,
             os_write_deny: bool = False,
+            secret_names: Collection[str] = (),
         ) -> CommandResult:
             raise SandboxUnavailable("no runner")
 

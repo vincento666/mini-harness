@@ -19,6 +19,7 @@ from typing import Any, Literal
 from mini_harness.attachments import AttachmentStore, StoredAttachment, default_root
 from mini_harness.commands import RESERVED, execute_command
 from mini_harness.components import SubagentStatus, subagent_status_of, with_approval, with_team
+from mini_harness.credentials import CREDENTIALS_UNAVAILABLE
 from mini_harness.events import (
     EventLog,
     EventRecord,
@@ -616,7 +617,13 @@ def drop_child(state: HostState, session_id: str) -> None:
     state.inboxes.pop(session_id, None)
 
 
-def register_child_session(state: HostState, env: SessionEnv, *, title: str | None = None) -> None:
+def register_child_session(
+    state: HostState,
+    env: SessionEnv,
+    *,
+    title: str | None = None,
+    entry: ChildEntry | None = None,
+) -> None:
     """子会话收尾时登记进列表（M12 design D7）：它已经结束，只读，单独一条日志。
 
     `title` 是派发时刻由 spawn 入参定下的标题（C-03）：给了就用它，MUST NOT 从日志
@@ -624,10 +631,28 @@ def register_child_session(state: HostState, env: SessionEnv, *, title: str | No
     抛异常被吞）才回落到日志派生。
 
     父 SSE 流不转发子流：这里只登记列表条目，不订阅事件、也不进父会话的队列。
-    读不出日志就登记不了——那也不该把父轮拖垮（调用方吞掉异常）。
+    日志读不出或为空时仍要登记：收尾（含失败）之后 SHALL 能按 `ended` 查到它，
+    标题、创建时间、轮数与父子字段用派发时的活条目兜底，`last_seq` 取日志的内存游标。
     """
     records = read_events(env.log.path)
     if isinstance(records, LogReadFailure) or not records:
+        fallback_title = title if title is not None else (None if entry is None else entry.title)
+        state.index[env.log.session_id] = _session_entry(
+            session_id=env.log.session_id,
+            title=derive_title(fallback_title, session_id=env.log.session_id),
+            status=SESSION_ENDED,
+            workspace=(str(env.settings.workspace.resolve()) if entry is None else entry.workspace),
+            created_at=(datetime.now(UTC).isoformat() if entry is None else entry.created_at),
+            last_seq=env.log.last_seq,
+            turns=0 if entry is None else entry.turns,
+            parent_session_id=(
+                env.settings.parent_session_id if entry is None else entry.parent_session_id
+            ),
+            depth=env.settings.depth if entry is None else entry.depth,
+            parent_tool_call_id=(
+                env.settings.parent_tool_call_id if entry is None else entry.parent_tool_call_id
+            ),
+        )
         return
     # 正常路径不重算标题：只有拿不到活条目时才走日志派生。
     resolved = (
@@ -661,7 +686,7 @@ def child_finished(state: HostState, env: SessionEnv) -> None:
     if entry is not None and entry.name is not None and entry.roster_root is not None:
         notify_lead(state, env, name=entry.name, roster_root=entry.roster_root)
     drop_child(state, env.log.session_id)
-    register_child_session(state, env, title=None if entry is None else entry.title)
+    register_child_session(state, env, title=None if entry is None else entry.title, entry=entry)
 
 
 #: 完成通知里正文的上限：Lead 需要「收尾了、做成了什么」，不需要队友的整段过程。
@@ -1017,19 +1042,16 @@ def select_model(
         fixture = None
         preset = PROVIDER_PRESETS[provider_name]
         current_endpoint = current.endpoint if same_provider else None
-        base_url = (
-            given_base_url
-            or (current_endpoint.base_url if current_endpoint is not None else None)
-            or preset.base_url
+        reuse_current = current_endpoint is not None and (
+            given_base_url is None or given_base_url == current_endpoint.base_url
         )
-        model = (
-            given_model
-            or (current_endpoint.model if current_endpoint is not None else None)
-            or preset.model
-        )
+        reusable = current_endpoint if reuse_current else None
+        base_url = given_base_url or (reusable.base_url if reusable else None) or preset.base_url
+        model = given_model or (reusable.model if reusable else None) or preset.model
+        # 换 base_url 就是换端点：新端点不能借用旧端点上那条记录的密钥名（跨端点隔离）。
         api_key_env = (
             given_key_env
-            or (current_endpoint.api_key_env if current_endpoint is not None else None)
+            or (reusable.api_key_env if reusable is not None else None)
             or preset.api_key_env
         )
         if base_url is None or model is None or api_key_env is None:
@@ -1060,8 +1082,12 @@ def select_model(
         environ=environ,
         vision=vision,
         attachment_root=state.attachments.root,
+        api_key_file=current.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
+        # 凭据失败有自己的码（500）：它既不是「形状不对」也不是「模型不可用」。
+        if built.code == CREDENTIALS_UNAVAILABLE:
+            return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
         code = "INVALID_ARGUMENT" if built.kind == "invalid" else "MODEL_UNAVAILABLE"
         return Failure(code, built.detail, EXIT_INVALID_ARGUMENT)
     provider, built_endpoint = built
@@ -1458,7 +1484,7 @@ def _session_env(
 def _injected_credentials(environ: Mapping[str, str]) -> dict[str, str]:
     """装配期注入、与进程环境不同的那几项：只有它们该跟着会话走。
 
-    `_bind_provider` 把 provider 记录的 token 写进 `TOKEN_ENV_NAME` 再交给装配层，
+    `_bind_provider` 把 provider 记录的密钥来源（v2 变量名 / v1 注入）交给装配层，
     这份值不在 `os.environ` 里；其余键仍以进程环境为准（运行期 export 的密钥照常生效）。
     """
     return {key: value for key, value in environ.items() if os.environ.get(key) != value}
@@ -1572,6 +1598,7 @@ def _title_provider(settings: SessionSettings, environ: Mapping[str, str]) -> Pr
         reasoning_effort=settings.reasoning_effort,
         fixture=settings.fixture,
         environ=environ,
+        api_key_file=settings.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
         return None
@@ -1987,6 +2014,8 @@ _RESUME_SETTING_FIELDS = (
     "base_url",
     "model",
     "api_key_env",
+    # 跨重启 resume 也要恢复「显式给了密钥文件」这条事实，否则回落 `.env`（V7 回归）。
+    "api_key_file",
     "max_steps",
     "window",
     "reserve",
