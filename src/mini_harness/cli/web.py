@@ -445,13 +445,6 @@ async def _serve(
     trusted: tuple[str, ...],
     static_root: Path | None,
 ) -> int:
-    sock = _bind(args.host, args.port)
-    if isinstance(sock, str):
-        return _report_failure(
-            "INVALID_ARGUMENT",
-            f"--host {args.host} --port {args.port} 绑定失败：{sock}",
-            EXIT_INVALID_ARGUMENT,
-        )
     app = create_app(
         upstream=upstream,
         tokens=tokens,
@@ -467,17 +460,29 @@ async def _serve(
         ssl_certfile=args.tls_cert,
         ssl_keyfile=args.tls_key,
     )
-    scheme = "https" if args.tls_cert is not None else "http"
-    sys.stderr.write(f"web 监听 {scheme}://{args.host}:{args.port} -> {upstream}\n")
     server = _WebServer(config)
     loop = asyncio.get_running_loop()
+    # 先装停止处理器再占端口：`_bind` 一 `listen`，端口就算「通了」，SIGTERM 可能在 uvicorn 起来
+    # 之前落到默认处理器上，进程以 -15 直接死掉（M7 起 web 自管信号的全部意义就是不成这种死法）。
     previous = _install_stop_handlers(server, loop)
+    sock: socket.socket | None = None
     try:
+        bound = _bind(args.host, args.port)
+        if isinstance(bound, str):
+            return _report_failure(
+                "INVALID_ARGUMENT",
+                f"--host {args.host} --port {args.port} 绑定失败：{bound}",
+                EXIT_INVALID_ARGUMENT,
+            )
+        sock = bound
+        scheme = "https" if args.tls_cert is not None else "http"
+        sys.stderr.write(f"web 监听 {scheme}://{args.host}:{args.port} -> {upstream}\n")
         await server.serve(sockets=[sock])
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)  # type: ignore[arg-type]
-        sock.close()
+        if sock is not None:
+            sock.close()
     return 0
 
 
