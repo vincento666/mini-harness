@@ -636,6 +636,19 @@ def test_bind_failure_exits_two(tmp_path: Path) -> None:
     assert "绑定失败" in result.stderr
 
 
+def test_stop_signal_as_soon_as_port_listens_exits_zero(tmp_path: Path) -> None:
+    """端口一可连就收到停止信号也必须优雅收尾：信号处理器要早于 bind 安装。"""
+    web_port = _free_port()
+    web = _start_web(tmp_path, web_port, _upstream())
+    try:
+        _wait_for_port(web_port)
+        _stop(web)
+    finally:
+        if web.poll() is None:
+            web.kill()
+            web.wait(timeout=10)
+
+
 # 1.3 好启动后 `/api/health` 与直连 host `/health` 逐字节相同。
 
 

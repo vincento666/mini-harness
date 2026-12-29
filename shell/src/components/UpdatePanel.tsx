@@ -27,7 +27,7 @@ function statusText(state: UpdaterState | null): string {
   }
 }
 
-/** 「关于 mini-harness」里的更新区块；浏览器里没有桥，整块不渲染。 */
+/** 「关于 Sunday」里的更新区块；浏览器里没有桥，整块不渲染。 */
 export default function UpdatePanel() {
   const bridge = updaterBridge();
   const [state, setState] = useState<UpdaterState | null>(null);
@@ -139,7 +139,7 @@ export default function UpdatePanel() {
       </div>
       <p className="hint">
         {state?.manual
-          ? "macOS 版本不自动替换：下载 dmg 后打开，把 mini-harness 拖进「应用程序」覆盖；未签名包首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」。"
+          ? "macOS 版本不自动替换：下载 dmg 后打开，把 Sunday 拖进「应用程序」覆盖；未签名包首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」。"
           : "启动后会静默检查；确认下载后才在后台下载，下载完成可再确认重启安装（正在运行的任务会被中断）。"}
       </p>
     </section>
