@@ -1,11 +1,11 @@
 name: Harness 反馈
-description: 报告 mini-harness 自身（内核/脚手架/评测/流程）的问题或建议；不处理你的业务代码问题。
+description: 报告 Sunday 自身（内核/脚手架/评测/流程）的问题或建议；不处理你的业务代码问题。
 title: "[feedback] "
 body:
   - type: markdown
     attributes:
       value: |
-        这个入口只收 **mini-harness 自身** 的问题：回合循环、工具、日志、压缩、围栏、host/CLI、技能、记忆、评测、流程。
+        这个入口只收 **Sunday 自身** 的问题：回合循环、工具、日志、压缩、围栏、host/CLI、技能、记忆、评测、流程。
         你的业务代码 bug、需求没实现、模型回答口味，不属于这里。
         提交后 workflow 只会加标签和发一条分类评论，不会改代码、不会合并。
 

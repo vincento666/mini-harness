@@ -1,5 +1,5 @@
 #!/bin/sh
-# mini-harness 便携包：启动 host（数据面）与 web（浏览器控制面）两个独立进程。
+# Sunday 便携包：启动 host（数据面）与 web（浏览器控制面）两个独立进程。
 # 首次运行生成两个令牌（0600）；只绑定 127.0.0.1；写 run/*.pid；轮询健康检查到 200 才返回。
 set -eu
 
@@ -73,7 +73,7 @@ probe() {
 }
 
 print_ready() {
-    say "mini-harness 已就绪：http://$BIND_HOST:$WEB_PORT"
+    say "Sunday 已就绪：http://$BIND_HOST:$WEB_PORT"
     say "带令牌直达（fragment 不进服务端日志）：http://$BIND_HOST:$WEB_PORT/#token=$WEB_TOKEN"
     say "令牌文件：config/web-token（0600）；停止：./stop.sh"
 }

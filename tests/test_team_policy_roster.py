@@ -218,7 +218,9 @@ async def test_a_member_idles_between_turns_and_a_message_wakes_it(tmp_path: Pat
     await _wait_until(lambda: entry.live_turns() == 2 and derive_member_status(entry) == "idle")
 
     messages = [
-        record.payload for record in read_events(entry.log.path) if record.type == "user/message"
+        record.payload
+        for record in read_events(entry.log.path)
+        if record.type == "user/message" and record.payload.get("source") != "skill-catalog"
     ]
     assert [payload["content"] for payload in messages] == ["再来一轮"]
     assert messages[-1]["source"]["kind"] == "agent"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 from mini_harness.events import read_events
@@ -369,6 +370,7 @@ class _SpyRunner:
         timeout_seconds: int,
         sandbox: str,
         os_write_deny: bool = False,
+        secret_names: Collection[str] = (),
     ) -> CommandResult:
         self.calls.append((command, cwd, timeout_seconds))
         return CommandResult(exit_code=7, output="spy output")
@@ -385,6 +387,7 @@ class _UnavailableRunner:
         timeout_seconds: int,
         sandbox: str,
         os_write_deny: bool = False,
+        secret_names: Collection[str] = (),
     ) -> CommandResult:
         raise SandboxUnavailable("no confined runner")
 

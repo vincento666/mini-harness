@@ -107,7 +107,7 @@
 
 ### Requirement: 消息开一轮，轮进行中排队
 
-`POST /sessions/{id}/messages` SHALL 在会话空闲时开一轮、写 `user/message` 并返回 `202`；轮进行中再发 SHALL 进入深度为 1 的队列并返回 `202` 与 `queued: true`；队列已满 SHALL 返回 `429`；空消息 SHALL 返回 `400`。同一会话同一时刻 MUST NOT 有两轮在跑。
+`POST /sessions/{id}/messages` SHALL 在会话空闲时开一轮、写 `user/message` 并返回 `202`；轮进行中再发 SHALL 进入深度为 1 的队列并返回 `202` 与 `queued: true`；队列已满 SHALL 返回 `429 SESSION_BUSY`；空消息 SHALL 返回 `400`。同一会话同一时刻 MUST NOT 有两轮在跑。
 
 轮收尾后，只要队列非空，SHALL 先开会话队列里的下一条人类消息；队列为空且目标 `active`、已武装、还有轮次额度时，SHALL 自动开下一 goal 轮。也就是说 host 与 `chat` / `run` 共用同一套轮后收尾（见 `turn-loop` 的「轮后收尾只有一份实现」）；host MUST NOT 只执行 `/goal` 命令而不驱动轮次。
 
@@ -475,7 +475,7 @@
 
 ### Requirement: 错误是 JSON 信封
 
-除静态资源与工件路由的 405（正文为空）以及静态资源的 404（正文为空）外，宿主的错误响应 SHALL 是 `{"error": {"code": "...", "detail": "..."}}`，HTTP 状态与 `code` 固定对应：`INVALID_ARGUMENT` 400、`MODEL_UNAVAILABLE` 400、`PERMISSION_UNAVAILABLE` 400、`UNAUTHORIZED` 401、`FORBIDDEN` 403、`SESSION_NOT_FOUND` 404、`ARTIFACT_NOT_FOUND` 404、`WORKSPACE_MISSING` 409、`PAYLOAD_TOO_LARGE` 413、`UNSUPPORTED_MEDIA_TYPE` 415、`TOO_MANY_SESSIONS` 429、`TOO_MANY_STREAMS` 429、`RATE_LIMITED` 429、`INTERNAL` 500；**唯一例外是 `SESSION_BUSY`：`DELETE /sessions/{id}`（轮进行中）是 409、`POST /sessions/{id}/messages`（队列满）是 429**，客户端 MUST 按端点区分。`detail` MUST NOT 含密钥、Authorization 或完整日志行。
+除静态资源与工件路由的 405（正文为空）以及静态资源的 404（正文为空）外，宿主的错误响应 SHALL 是 `{"error": {"code": "...", "detail": "..."}}`，HTTP 状态与 `code` 固定对应：`INVALID_ARGUMENT` 400、`MODEL_UNAVAILABLE` 400、`PERMISSION_UNAVAILABLE` 400、`UNAUTHORIZED` 401、`FORBIDDEN` 403、`SESSION_NOT_FOUND` 404、`ARTIFACT_NOT_FOUND` 404、`WORKSPACE_MISSING` 409、`PAYLOAD_TOO_LARGE` 413、`UNSUPPORTED_MEDIA_TYPE` 415、`TOO_MANY_SESSIONS` 429、`TOO_MANY_STREAMS` 429、`RATE_LIMITED` 429、`TEAM_QUEUE_FULL` 429、`INTERNAL` 500；**`SESSION_BUSY` 按端点区分状态：`DELETE /sessions/{id}`（轮进行中）是 409、根会话 `POST /sessions/{id}/messages`（队列满）是 429；运行中成员 `POST /sessions/{id}/messages`（收件箱满）是 429 `TEAM_QUEUE_FULL`**，客户端 MUST 按端点与 `code` 区分。`detail` MUST NOT 含密钥、Authorization 或完整日志行。
 
 #### Scenario: 未知会话是 404
 
@@ -492,10 +492,10 @@
 - **WHEN** `POST /sessions/{id}/permission` 请求宿主未开启动开关的档位
 - **THEN** 返回 400 与 `PERMISSION_UNAVAILABLE`，形状与其它错误信封相同
 
-#### Scenario: SESSION_BUSY 按端点区分状态
+#### Scenario: SESSION_BUSY 与 TEAM_QUEUE_FULL 按端点区分状态
 
-- **WHEN** 删除一个轮正在进行的会话，或向队列已满的会话再发消息
-- **THEN** 前者是 409 `SESSION_BUSY`，后者是 429 `SESSION_BUSY`；两者都是 JSON 错误信封
+- **WHEN** 删除一个轮正在进行的会话，向队列已满的根会话再发消息，或向收件箱已满的运行中成员再发消息
+- **THEN** 依次是 409 `SESSION_BUSY`、429 `SESSION_BUSY`、429 `TEAM_QUEUE_FULL`；三者都是 JSON 错误信封，成员收件箱满的 `detail` 保留「收件箱已满」且队列不变
 
 ### Requirement: 静态资源只读路由
 

@@ -27,11 +27,13 @@ from mini_harness.config import (
     build_team_enabled,
     build_team_idle_timeout,
     build_team_presets,
+    build_team_question_routing,
     discover_config,
     layer_settings,
     load_config,
 )
 from mini_harness.context.budget import pressure_budget
+from mini_harness.credentials import CredentialFailure, Credentials, detect_keychain
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -54,6 +56,7 @@ from mini_harness.provider.openai_compat import (
     validate_proxy,
 )
 from mini_harness.skill_providers import FilesystemProvider, FilesystemSkillCatalog, SkillRegistry
+from mini_harness.skills import load_skill_toggles
 from mini_harness.tools.bash_tools import platform_facts
 from mini_harness.tools.command_runner import SandboxUnavailable
 from mini_harness.tools.write_deny import (
@@ -81,6 +84,8 @@ class AssemblyRequest:
     base_url: str | None = None
     model: str | None = None
     api_key_env: str | None = None
+    # 密钥文件（`--api-key-file`）：`None` 是没给，落到 `$MINIHNS_HOME/.env`；显式给了就必须能读。
+    api_key_file: str | None = None
     # 显式 HTTP 代理（`add-http-proxy`）：`None` 是直连，与加这个字段之前一致。
     proxy: str | None = None
     max_steps: int | None = None
@@ -101,6 +106,8 @@ class AssemblyRequest:
     # 置 True 的会话才挂通道与四个 Team 工具；宿主测试与造场脚本走这一条。
     # 字段名不能叫 `team`——那是配置层的节名，`layer_settings` 按属性名取值会撞车。
     team_enabled: bool | None = None
+    # 视觉能力（composer-attachments-vision）：`None` 是「这一层没给」，落到配置文件或 `False`。
+    vision: bool | None = None
 
 
 def request_from_args(args: Namespace, *, auto_approve: bool = False) -> AssemblyRequest:
@@ -117,6 +124,7 @@ def request_from_args(args: Namespace, *, auto_approve: bool = False) -> Assembl
         base_url=args.base_url,
         model=args.model,
         api_key_env=args.api_key_env,
+        api_key_file=getattr(args, "api_key_file", None),
         proxy=getattr(args, "proxy", None),
         max_steps=args.max_steps,
         window=args.window,
@@ -178,13 +186,17 @@ def build_provider(
     model: str | None,
     api_key_env: str | None,
     proxy: str | None,
-    reasoning_effort: ReasoningEffort,
+    reasoning_effort: ReasoningEffort | None,
     fixture: str | None,
     environ: Mapping[str, str],
+    vision: bool = False,
+    attachment_root: Path | None = None,
+    api_key_file: str | None = None,
 ) -> tuple[Provider, ProviderEndpoint | None] | ProviderBuildFailure:
     """按解析好的值建一个 provider：装配期与会话内切换共用这一条（design §2）。
 
     `provider_name` 的词表判定由调用方做（装配期在更早处判过，切换期自己判）。
+    `vision` 与 `attachment_root` 只对 openai 兼容适配器有意义：mock 不回图，也不读附件。
     """
     if provider_name != "mock":
         if fixture is not None:
@@ -205,13 +217,20 @@ def build_provider(
             invalid_proxy = validate_proxy(proxy)
             if invalid_proxy is not None:
                 return ProviderBuildFailure("invalid", "INVALID_ARGUMENT", invalid_proxy)
-        # 密钥是装配的必需项：未设或空串都在这里当场失败，一个请求都不发。
-        api_key = environ.get(api_key_env)
-        if not api_key:
+        # 密钥是装配的必需项：三层里都没有、或受管文件坏了，都在这里当场失败，一个请求都不发。
+        credentials = Credentials(
+            environ=environ, api_key_file=api_key_file, keychain=detect_keychain()
+        )
+        resolved = credentials.resolve(api_key_env)
+        if isinstance(resolved, CredentialFailure):
+            return ProviderBuildFailure("invalid", resolved.code, resolved.detail)
+        if resolved is None:
             return ProviderBuildFailure(
                 "unavailable",
                 "INVALID_ARGUMENT",
-                f"环境变量 {api_key_env} 未设置或为空：--provider {provider_name} 需要密钥",
+                f"环境变量 {api_key_env} 未设置或为空：--provider {provider_name} 需要密钥"
+                f"（已查继承环境、受管凭据文件 {credentials.path}、"
+                f"密钥文件 {credentials.env_path}）",
             )
         if model is None:
             return ProviderBuildFailure(
@@ -219,13 +238,23 @@ def build_provider(
                 "INVALID_ARGUMENT",
                 f"--provider {provider_name} 需要 --model：{provider_name} 预设不给 model 默认",
             )
+
+        def current_key() -> str | None:
+            """每次请求重新解析（F4）：已建会话也换 key；解析不到就不带 Authorization。"""
+            value = credentials.resolve(api_key_env)
+            return value if isinstance(value, str) else None
+
         endpoint = ProviderEndpoint(base_url=base_url, model=model, api_key_env=api_key_env)
         provider = OpenAICompatProvider(
             base_url=endpoint.base_url,
             model=endpoint.model,
-            api_key=api_key,
+            api_key=current_key,
             proxy=proxy,
             reasoning_effort=reasoning_effort,
+            # 强度的线上形态按 provider 分流：`off` 在 DeepSeek / OpenRouter 上要发 `none`。
+            provider_name=provider_name,
+            vision=vision,
+            attachment_root=attachment_root,
         )
         return provider, endpoint
     if fixture is None:
@@ -315,6 +344,7 @@ def assemble(
     allow_danger_full_access: bool = True,
     allow_auto_approval: bool = True,
     write_deny_provider: WriteDenyProvider | None = None,
+    attachment_root: Path | None = None,
 ) -> Prepared | Failure:
     """参数校验 → 配置层叠 → 装配 → 开日志。
 
@@ -371,6 +401,9 @@ def assemble(
     team_idle = build_team_idle_timeout(layered.team)
     if isinstance(team_idle, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_idle.detail, EXIT_INVALID_ARGUMENT)
+    team_routing = build_team_question_routing(layered.team)
+    if isinstance(team_routing, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", team_routing.detail, EXIT_INVALID_ARGUMENT)
     team_enabled = build_team_enabled(layered.team)
     if isinstance(team_enabled, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_enabled.detail, EXIT_INVALID_ARGUMENT)
@@ -443,8 +476,10 @@ def assemble(
         Path(os.path.abspath(layered.workspace)) if layered.workspace is not None else Path.cwd()
     )
     # 全局 provider + 分层技能目录：目录消息、命令面与 tool 都从组件快照取。
+    # 启用开关（`~/.mini-harness/skills.json`）在目录组件里过滤，装配期读一次。
     skill_catalog = FilesystemSkillCatalog(
-        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ))
+        SkillRegistry(FilesystemProvider.global_roots(discovery_workspace, environ)),
+        disabled=load_skill_toggles(environ).disabled,
     )
     discovery = skill_catalog.snapshot()
     skills = discovery.skills
@@ -493,7 +528,13 @@ def assemble(
         return Failure("INVALID_ARGUMENT", registry.detail, EXIT_INVALID_ARGUMENT)
 
     # 建 provider 的一条路：装配期与会话内切换共用（design §2）。密钥只从 `api_key_env`
-    # 指定的环境变量读，它不进 argv、不进日志、不进 payload。
+    # 指定的名字解析（继承 env > 受管凭据文件 > 密钥文件），它不进 argv、不进日志、不进 payload。
+    # 显式 `--api-key-file` 读不出是装配期失败：先于日志、先于任何请求判掉。
+    key_file_failure = Credentials(
+        environ=environ, api_key_file=request.api_key_file
+    ).check_key_file()
+    if key_file_failure is not None:
+        return Failure(key_file_failure.code, key_file_failure.detail, EXIT_INVALID_ARGUMENT)
     built = build_provider(
         provider_name,
         base_url=layered.base_url,
@@ -503,6 +544,9 @@ def assemble(
         reasoning_effort=layered.reasoning_effort,
         fixture=request.fixture,
         environ=environ,
+        vision=layered.vision,
+        attachment_root=attachment_root,
+        api_key_file=request.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
         return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
@@ -546,6 +590,9 @@ def assemble(
         compaction_retain_ratio=layered.compaction_retain_ratio,
         compaction_retain_tokens=layered.compaction_retain_tokens,
         endpoint=endpoint,
+        # 密钥文件路径是启动期事实：会话内切换模型时沿用同一条（`build_provider` 的入参）。
+        api_key_file=request.api_key_file,
+        vision=layered.vision,
         # mock 的 fixture 只给 `model/request.fixture` 与 resume 取，不进 session/start。
         fixture=request.fixture if provider_name == "mock" else None,
         proxy=layered.proxy,
@@ -557,6 +604,7 @@ def assemble(
         team_budget=team_budget,
         team_idle_seconds=team_idle,
         team_enabled=team_enabled,
+        team_question_routing=team_routing,
     )
     return Prepared(
         provider=provider,

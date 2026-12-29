@@ -42,6 +42,52 @@ function blend(
 
 const dark = block(':root[data-theme="dark"]');
 const light = block(':root[data-theme="light"]');
+const shellCss = readFileSync(join(SRC, "shell.css"), "utf8");
+
+function tokenVars(selector: string): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (let index = css.indexOf(selector); index >= 0; index = css.indexOf(selector, index + 1)) {
+    const open = css.indexOf("{", index);
+    const close = css.indexOf("}", open);
+    for (const match of css.slice(open + 1, close).matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) {
+      vars[match[1]!] = match[2]!.trim();
+    }
+  }
+  return vars;
+}
+
+function tokenRgb(vars: Record<string, string>, name: string): [number, number, number] {
+  let value = vars[name];
+  if (value === undefined) throw new Error(`缺 --${name}`);
+  for (;;) {
+    const alias = /^var\(--([a-z0-9-]+)\)$/.exec(value);
+    if (alias === null) break;
+    value = vars[alias[1]!];
+    if (value === undefined) throw new Error(`缺 --${alias[1]}`);
+  }
+  const parts = value.split(/\s+/).map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) throw new Error(`--${name} 不是三元组：${value}`);
+  return [parts[0]!, parts[1]!, parts[2]!];
+}
+
+function ruleBody(source: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(source)?.[1] ?? "";
+}
+
+describe("侧栏新会话按钮对比度与间距", () => {
+  it.each([
+    ["dark", ':root[data-theme="dark"]'],
+    ["light", ':root[data-theme="light"]'],
+  ])("%s 主题 .new-session-btn 文字与背景 ≥ 4.5:1", (name, selector) => {
+    const body = ruleBody(shellCss, ".new-session-btn");
+    const background = /background:\s*rgb\(var\(--([a-z0-9-]+)\)\)/.exec(body);
+    expect(background, ".new-session-btn 背景必须走主题 token").not.toBeNull();
+    const vars = { ...tokenVars(":root {"), ...tokenVars(selector) };
+    const value = ratio(tokenRgb(vars, "label-primary"), tokenRgb(vars, background![1]!));
+    expect(value, `${name} .new-session-btn 对比度只有 ${value.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+  });
+});
 
 describe("主题对比度（WCAG AA 普通文本 4.5:1）", () => {
   it.each([
