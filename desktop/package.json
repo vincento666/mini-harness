@@ -1,10 +1,10 @@
 {
-  "name": "mini-harness-desktop",
+  "name": "sunday-desktop",
   "version": "0.2.0",
   "private": true,
   "description": "Electron 外壳：把 minihns 的本地 web 服务装进一个窗口，并支持应用内自动更新",
   "author": {
-    "name": "mini-harness",
+    "name": "Sunday",
     "email": "dev@minihns.local"
   },
   "homepage": "https://github.com/vincento666/mini-harness",
