@@ -18,9 +18,11 @@ from typing import Any
 import pytest
 
 from cli_blackbox import (
+    _child_env,
     _cli,
     _cli_console_process,
     _cli_process,
+    _command,
     _FakeEndpoint,
     _LiveStreams,
     _send_ctrl_c,
@@ -379,6 +381,28 @@ def _wait_until_log_contains(
     pytest.fail(f"子进程没有{what}（退出码 {code}）")
 
 
+def _wait_for_blocking_syscall(pid: int, syscall: str, *, fallback: float = 0.1) -> None:
+    """等子进程真正卡在指定系统调用上；没有 `/proc` 的平台退化为短暂等待。
+
+    `open()` 成功只证明子进程进了 `open()`，紧接着发信号会撞上 `open()`→`read()` 的过渡窗口；
+    Linux 用 `/proc/<pid>/syscall` 的首列（read=0、write=1）等到它进入目标调用再发。
+    """
+    path = Path(f"/proc/{pid}/syscall")
+    if not path.exists():
+        time.sleep(fallback)
+        return
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        try:
+            line = path.read_text(encoding="ascii").strip()
+        except OSError:
+            break
+        if line.split(maxsplit=1)[:1] == [syscall]:
+            return
+        time.sleep(0.005)
+    time.sleep(fallback)
+
+
 async def test_the_chat_handler_cancels_the_running_turn() -> None:
     """seam ⑥：段在跑时 Ctrl-C 只取消当前段——这条不看平台脸色。"""
     cancel = asyncio.Event()
@@ -516,6 +540,7 @@ def test_sigint_during_startup_exits_with_130_without_traceback(tmp_path: Path) 
                     pytest.fail(f"子进程在读配置之前就退出了（退出码 {process.poll()}）")
                 time.sleep(0.02)
         assert writer is not None, "子进程没有走到读配置的启动窗口"
+        _wait_for_blocking_syscall(process.pid, "0")
         process.send_signal(signal.SIGINT)
         _out, err = process.communicate(timeout=30)
     finally:
@@ -530,6 +555,50 @@ def test_sigint_during_startup_exits_with_130_without_traceback(tmp_path: Path) 
     )
     assert "Traceback" not in err
     assert _log_files(tmp_path) == [], "启动窗口取消发生在会话开始之前，不留下会话日志"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=_WINDOWS_CTRL_C_REASON)
+def test_sigint_after_session_start_before_prompt_ends_session_with_130(tmp_path: Path) -> None:
+    """seam ⑥：session/start 已写出、提示符未到时的 Ctrl-C 补 session/end 并退出 130。"""
+    fixture = _fixture(tmp_path, "unused.json", [{"content": "不该出现", "finish_reason": "stop"}])
+    # 把 stderr 管道灌满：子进程写完 session/start 后的第一行 stderr 会阻塞在那里，
+    # 从而确定性地停在「session_started=True、提示符未到」的窗口里。
+    read_fd, write_fd = os.pipe()
+    os.set_blocking(write_fd, False)
+    try:
+        while True:
+            os.write(write_fd, b"x" * 4096)
+    except BlockingIOError:
+        pass
+    os.set_blocking(write_fd, True)
+    process = subprocess.Popen(
+        _command("chat", "--provider", "mock", "--fixture", str(fixture), workspace=tmp_path),
+        cwd=str(tmp_path),
+        stdout=subprocess.PIPE,
+        stderr=write_fd,
+        stdin=subprocess.PIPE,
+        env=_child_env(None, tmp_path / ".minihns-home"),
+    )
+    os.close(write_fd)
+    stderr_bytes = b""
+    try:
+        _wait_until_log_contains(tmp_path, process, '"session/start"', "写出 session/start")
+        _wait_for_blocking_syscall(process.pid, "1")
+        process.send_signal(signal.SIGINT)
+        with os.fdopen(read_fd, "rb", closefd=True) as pipe:
+            stderr_bytes = pipe.read()
+        read_fd = -1
+        process.wait(timeout=30)
+    finally:
+        if read_fd >= 0:
+            os.close(read_fd)
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+
+    assert process.returncode == 130, f"rc={process.returncode}, stderr={stderr_bytes[-500:]!r}"
+    assert b"Traceback" not in stderr_bytes
+    assert _types(tmp_path) == ["session/start", "session/end"]
 
 
 def test_stdout_carries_only_model_reply_text_and_the_prompt(tmp_path: Path) -> None:

@@ -1141,10 +1141,12 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
                 # 提示符不带换行（design D1）：人输入的那一行紧跟在它之后，不落在空行上。
                 # 显式 flush：stdout 是管道时它自带缓冲，不 flush 就等于屏幕上还没有提示符。
                 if prompt_due:
+                    # 先进入提示符语义再写提示符：flush 之后不能还留着「ready 仍为假」的窗口，
+                    # 否则紧接着的 Ctrl-C 会被当成启动窗口返回 130（ADR-0081）。
+                    ready = True
                     sys.stdout.write(_CHAT_PROMPT)
                     sys.stdout.flush()
                     prompt_due = False
-                    ready = True
                 line = sys.stdin.readline()
                 if line == "":
                     # EOF：会话正常收尾。
