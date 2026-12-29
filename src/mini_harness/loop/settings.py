@@ -34,6 +34,9 @@ DEFAULT_RESERVE = 8192
 DEFAULT_PROVIDER = "mock"
 DEFAULT_PROVIDER_KEY_ENV = "MINIHNS_API_KEY"
 DEFAULT_MAX_STEPS = 8
+# 同时在世的成员数缺省上限（S3-C1）：与 `session.delegation.MAX_MEMBERS` 同值，配置层用
+# 它做 `[team] max_members` 的缺省。字面量放在这里是为了不让 loop 反向导入 session。
+DEFAULT_TEAM_MAX_MEMBERS = 8
 DEFAULT_SANDBOX: SandboxLevel = "workspace-write"
 DEFAULT_APPROVAL: ApprovalMode = "ask"
 # 工具联网权限：默认开启；关闭时网络类工具在派发前被拒（NETWORK_DISABLED）。
@@ -127,6 +130,8 @@ class SessionSettings:
     compaction_retain_tokens: int = DEFAULT_COMPACTION_RETAIN_TOKENS
     # 端点三条结伴出现：payload 里那三个字段由这一个对象派生。
     endpoint: ProviderEndpoint | None = None
+    # 密钥文件路径（`--api-key-file`）：会话内切换模型时按同一条再解析一次密钥。
+    api_key_file: str | None = None
     # 视觉能力（composer-attachments-vision）：人工声明的布尔位；`False` 时图片只留稳定占位行。
     vision: bool = False
     # mock 的 fixture 路径：只给 `model/request.fixture` 与 resume 取，不进 `session/start`。
@@ -156,9 +161,15 @@ class SessionSettings:
     team_budget: TeamBudget = field(default_factory=TeamBudget)
     # 成员的空闲上限（BL-03）：`[team] idle_timeout_seconds`，`0`（默认）= 关闭；不进 payload。
     team_idle_seconds: float = 0.0
+    # 同时在世的成员数上限（S3-C1）：`[team] max_members`，不进 payload。只由宿主在成员
+    # resume 时读 Lead 的这份值；派发路径仍用委派额度（`MAX_MEMBERS`）。
+    team_max_members: int = DEFAULT_TEAM_MAX_MEMBERS
     # Team 面（C-07 / D2）：`[team] enabled` 或显式请求才把通道与四件套挂到会话上。
     # 缺省关——Team 是 opt-in 的 preset，不是所有宿主会话的默认能力。
     team_enabled: bool = False
+    # 成员问题的分流档（S3-B）：`lead` 由 Lead 自决 / `human` 一律上人 / `off` 关闭。
+    # 只由 Lead 的 `[team] question_routing` 决定：成员提问时读的是它所属根会话的这份值。
+    team_question_routing: str = "lead"
     # 成员名字（C-10）：只由 `team_spawn` 填，进程内、不进 `session/start`。
     # 非空表示这条子会话是成员：轮收尾后停在 idle 等消息，而不是直接收会话。
     team_member_name: str | None = None

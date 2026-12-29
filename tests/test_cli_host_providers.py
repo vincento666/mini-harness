@@ -1,8 +1,8 @@
-"""seam ⑥：宿主侧 provider 的加法面（0600 存 token、不回显、模型列表、会话引用）。
+"""seam ⑥：宿主侧 provider 的加法面（受管凭据、不回显、模型列表、会话引用、热更新）。
 
-判据钉「值」：文件权限 0600、响应里不出现 token 原文、`/models` 用宿主存的 token、
-会话开始前装配到同一端点、拉取失败回落静态列表。预设的 `/models` 走真实端点，测试里
-只对自定义端点起本地桩，避免门禁联网。
+判据钉「值」：凭据文件权限 0600/0700、`providers.json` 里没有 token、响应里不出现 token
+原文、`/models` 用宿主存的 token、会话开始前装配到同一端点且只带变量名、切模型时重新解析
+密钥、拉取失败回落静态列表。预设的 `/models` 走真实端点，测试里只对自定义端点起本地桩。
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import json
 import os
 import stat
 import threading
-from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,7 +19,13 @@ from typing import ClassVar
 import httpx
 import pytest
 
-from mini_harness.cli.provider_store import ProviderRecord, ProviderStore, static_models
+from mini_harness.cli.provider_store import (
+    PROVIDERS_FILE,
+    ProviderRecord,
+    ProviderStore,
+    static_models,
+)
+from mini_harness.credentials import Credentials
 from test_cli_host import (
     HOST_TOKEN,
     _free_port,
@@ -30,6 +35,85 @@ from test_cli_host import (
     _wait_for_health,
     _wait_until_idle,
 )
+
+SECRET = "sk-provider-secret-123456"
+SECOND_SECRET = "sk-provider-secret-654321"
+
+_PUBLIC_KEYS = {
+    "id",
+    "mode",
+    "preset",
+    "provider",
+    "base_url",
+    "model",
+    "proxy",
+    "vision",
+    "reasoning_effort",
+    "has_token",
+    "default",
+}
+
+_STOP_BODY = {
+    "id": "chatcmpl-1",
+    "choices": [
+        {
+            "index": 0,
+            "message": {"role": "assistant", "content": "完成", "tool_calls": []},
+            "finish_reason": "stop",
+        }
+    ],
+    "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+}
+
+
+class _ChatHandler(BaseHTTPRequestHandler):
+    """最小 chat completions：记下 Authorization 与 model，回固定 stop。"""
+
+    seen: ClassVar[list[tuple[str, str]]] = []
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("content-length", "0"))
+        raw = self.rfile.read(length)
+        body = json.loads(raw) if raw else {}
+        _ChatHandler.seen.append(
+            (self.headers.get("Authorization", ""), str(body.get("model", "")))
+        )
+        if body.get("stream") is True:
+            chunk = {
+                "id": "s1",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": body.get("model", ""),
+                "choices": [{"index": 0, "delta": {"content": "B 的回答"}, "finish_reason": None}],
+            }
+            stop = {
+                "id": "s1",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": body.get("model", ""),
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            }
+            payload = (
+                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                f"data: {json.dumps(stop, ensure_ascii=False)}\n\n"
+                "data: [DONE]\n\n"
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        payload = json.dumps(_STOP_BODY).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *_args: object) -> None:
+        return
+
 
 SECRET = "sk-provider-secret-123456"
 
@@ -65,59 +149,23 @@ def stub_models() -> str:
     server.server_close()
 
 
-class _ChatHandler(BaseHTTPRequestHandler):
-    """最小 `/v1/chat/completions`：记下 Authorization 与 model，回一条回答。"""
-
-    seen: ClassVar[list[tuple[str, str]]] = []
-
-    def do_POST(self) -> None:
-        length = int(self.headers.get("Content-Length", "0"))
-        raw = self.rfile.read(length)
-        body = json.loads(raw) if raw else {}
-        _ChatHandler.seen.append(
-            (self.headers.get("Authorization", ""), str(body.get("model", "")))
-        )
-        if body.get("stream") is True:
-            chunk = {
-                "id": "s1",
-                "object": "chat.completion.chunk",
-                "created": 0,
-                "model": body.get("model", ""),
-                "choices": [{"index": 0, "delta": {"content": "B 的回答"}, "finish_reason": None}],
-            }
-            stop = {
-                "id": "s1",
-                "object": "chat.completion.chunk",
-                "created": 0,
-                "model": body.get("model", ""),
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-            }
-            payload = (
-                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-                f"data: {json.dumps(stop, ensure_ascii=False)}\n\n"
-                "data: [DONE]\n\n"
-            ).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-
-    def log_message(self, *_args: object) -> None:
-        return
-
-
-@pytest.fixture
-def chat_stub() -> Iterator[str]:
-    _ChatHandler.seen = []
+@pytest.fixture(scope="module")
+def stub_chat() -> str:
     server = ThreadingHTTPServer(("127.0.0.1", 0), _ChatHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}/v1"
-    finally:
-        server.shutdown()
-        server.server_close()
+    yield f"http://127.0.0.1:{server.server_address[1]}/v1"
+    server.shutdown()
+    server.server_close()
+
+
+def _credentials_path(host: SimpleNamespace) -> Path:
+    """host 子进程的 `$MINIHNS_HOME`：黑盒 helper 默认把它放成 cwd 下的临时目录。"""
+    return host.root / ".minihns-home" / ".credentials.yaml"
+
+
+def _providers_path(host: SimpleNamespace) -> Path:
+    return host.config / PROVIDERS_FILE
 
 
 @pytest.fixture(scope="module")
@@ -194,13 +242,33 @@ def test_preset_saves_token_host_side_only(client: httpx.Client, host: SimpleNam
     listed = client.get("/providers", headers=_headers())
     assert SECRET not in listed.text
     assert listed.json()["default_provider_id"] == provider["id"]
-    # 宿主侧是 0600 文件：token 在里面，目录 0700。Windows 没有 POSIX 权限位
-    # （`stat` 只报只读位），那边的判据退化成「文件在且内容正确」——ACL 是 S4 的事。
-    store = host.config / "providers.json"
+    # 密钥住受管凭据文件：0600/0700，`providers.json` 是 v2 且没有 token。
+    # Windows 没有 POSIX 权限位（`stat` 只报只读位），那边的判据退化成「文件在且内容正确」。
+    credentials = _credentials_path(host)
+    store = _providers_path(host)
     if os.name == "posix":
+        assert stat.S_IMODE(credentials.stat().st_mode) == 0o600
+        assert stat.S_IMODE(credentials.parent.stat().st_mode) == 0o700
         assert stat.S_IMODE(store.stat().st_mode) == 0o600
         assert stat.S_IMODE(host.config.stat().st_mode) == 0o700
-    assert SECRET in store.read_text(encoding="utf-8")
+    credentials_text = credentials.read_text(encoding="utf-8")
+    assert "DEEPSEEK_API_KEY" in credentials_text
+    assert SECRET in credentials_text
+    store_text = store.read_text(encoding="utf-8")
+    assert SECRET not in store_text
+    assert json.loads(store_text)["version"] == 2
+    assert "token" not in json.loads(store_text)["providers"][0]
+
+
+def test_public_shape_is_eleven_keys(
+    client: httpx.Client, stub_models: str, host: SimpleNamespace
+) -> None:
+    provider = _custom(client, stub_models, token=SECOND_SECRET)
+    listed = _providers(client)
+
+    assert set(provider) == _PUBLIC_KEYS
+    assert all(set(item) == _PUBLIC_KEYS for item in listed["providers"])
+    assert SECOND_SECRET not in json.dumps(listed, ensure_ascii=False)
 
 
 def test_replacing_without_token_keeps_it_and_delete_clears_it(
@@ -218,7 +286,21 @@ def test_replacing_without_token_keeps_it_and_delete_clears_it(
     assert deleted.json()["deleted"] == provider["id"]
     remaining = _providers(client)
     assert provider["id"] not in {item["id"] for item in remaining["providers"]}
-    assert token not in (host.config / "providers.json").read_text(encoding="utf-8")
+    assert token not in _providers_path(host).read_text(encoding="utf-8")
+    assert token not in _credentials_path(host).read_text(encoding="utf-8")
+
+
+def test_delete_keeps_a_shared_credential(client: httpx.Client, host: SimpleNamespace) -> None:
+    shared = f"{SECRET}-shared"
+    first = _save(client, mode="preset", preset="deepseek", token=shared)
+    second = _save(client, mode="preset", preset="deepseek", token=shared)
+
+    client.delete(f"/providers/{first['id']}", headers=_headers())
+
+    credentials = Credentials(environ={"MINIHNS_HOME": str(host.root / ".minihns-home")})
+    assert credentials.resolve("DEEPSEEK_API_KEY") == shared
+    remaining = _providers(client)
+    assert second["id"] in {item["id"] for item in remaining["providers"]}
 
 
 def test_custom_mode_needs_base_url_and_model(client: httpx.Client) -> None:
@@ -274,7 +356,7 @@ def test_preset_static_list_is_the_preset_models() -> None:
         base_url="https://openrouter.ai/api/v1",
         model="qwen/qwen4-35b-a3b",
         proxy="",
-        token="sk",
+        api_key_env="OPENROUTER_API_KEY",
     )
     assert static_models(record) == ("qwen/qwen4-35b-a3b",)
 
@@ -284,6 +366,59 @@ def test_broken_store_reads_as_empty(tmp_path: Path) -> None:
     assert store.load() == ((), None)
     store.path.write_text("{not json", encoding="utf-8")
     assert store.load() == ((), None)
+
+
+def test_v1_store_still_reads_its_inline_token(tmp_path: Path) -> None:
+    """旧 `providers.json`（v1，内联 token）仍可读：迁移不是这个 change 的前置条件。"""
+    store = ProviderStore(tmp_path, credentials=Credentials(environ={}, home=tmp_path / "home"))
+    store.path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "default_id": "old",
+                "providers": [
+                    {
+                        "id": "old",
+                        "mode": "preset",
+                        "preset": "deepseek",
+                        "provider": "deepseek",
+                        "base_url": "https://api.deepseek.com",
+                        "model": "deepseek-chat",
+                        "proxy": "",
+                        "token": "sk-v1-inline",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    records, default_id = store.load()
+
+    assert default_id == "old"
+    assert records[0].api_key_env == "DEEPSEEK_API_KEY"
+    assert store.has_token(records[0]) is True
+    assert store.credential_value(records[0]) == "sk-v1-inline"
+
+
+def test_invalid_save_bodies_are_rejected(client: httpx.Client) -> None:
+    for body, code in (
+        ({"mode": "nope"}, "INVALID_ARGUMENT"),
+        ({"mode": "preset", "preset": "nope", "token": SECRET}, "INVALID_ARGUMENT"),
+        (
+            {"id": "nope", "mode": "custom", "base_url": "http://127.0.0.1:9/v1", "model": "m"},
+            "PROVIDER_NOT_FOUND",
+        ),
+        (
+            {"mode": "custom", "base_url": "http://127.0.0.1:9/v1", "model": "m", "proxy": "a b"},
+            "INVALID_ARGUMENT",
+        ),
+        ({"mode": "custom", "base_url": "ftp://127.0.0.1/v1", "model": "m"}, "INVALID_ARGUMENT"),
+        ({"mode": "preset", "preset": "deepseek", "token": 1}, "INVALID_ARGUMENT"),
+    ):
+        response = client.post("/providers", headers=_headers(), json=body)
+        assert response.status_code in (400, 404), body
+        assert response.json()["error"]["code"] == code, body
 
 
 def test_set_default_model(client: httpx.Client, stub_models: str) -> None:
@@ -335,10 +470,383 @@ def test_session_references_stored_provider_without_raw_token(
     assert start["payload"]["provider"] == "openai"
     assert start["payload"]["base_url"] == stub_models
     assert start["payload"]["model"] == "m1"
-    # 日志里只出现环境变量的名字，没有密钥值。
-    assert start["payload"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
+    # 日志里只有变量名（宿主派生的那个），没有密钥值，也没有进程内注入用的旧变量名。
+    expected_name = f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
+    assert start["payload"]["api_key_env"] == expected_name
+    assert "MINIHNS_PROVIDER_TOKEN" not in log
     # 原始 token 既不进请求体也不进日志。
     assert SECRET not in log
+    client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_model_switch_picks_up_a_new_key_without_restart(
+    client: httpx.Client, stub_chat: str, host: SimpleNamespace
+) -> None:
+    provider = _custom(client, stub_chat, model="m1", token=SECRET)
+    created = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={
+            "provider_id": provider["id"],
+            "workspace": str(host.root / "ws"),
+            "sandbox": "workspace-write",
+            "approval": "ask",
+        },
+    )
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+
+    _ChatHandler.seen.clear()
+    client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一条"})
+    _wait_until_idle(client, session_id)
+    assert _ChatHandler.seen[-1] == (f"Bearer {SECRET}", "m1")
+
+    # 宿主不重启：只把同一条 provider 的 token 换掉，再提交一次模型选择。
+    _save(
+        client,
+        id=provider["id"],
+        mode="custom",
+        base_url=stub_chat,
+        model="m1",
+        token=SECOND_SECRET,
+    )
+    switched = client.post(
+        f"/sessions/{session_id}/model",
+        headers=_headers(),
+        json={"provider": "openai", "model": "m1"},
+    )
+    assert switched.status_code == 200, switched.text
+
+    _ChatHandler.seen.clear()
+    client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二条"})
+    _wait_until_idle(client, session_id)
+    assert _ChatHandler.seen[-1] == (f"Bearer {SECOND_SECRET}", "m1")
+
+    log = (host.root / "sessions" / f"{session_id}.jsonl").read_text(encoding="utf-8")
+    assert SECRET not in log
+    assert SECOND_SECRET not in log
+    client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_corrupt_credentials_is_500_and_creates_no_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / ".minihns-home"
+    home.mkdir()
+    (home / ".credentials.yaml").write_text(
+        'refs:\n  MINIHNS_CORRUPT_TEST_KEY: "sk-corrupt"\n这不是键值对\n', encoding="utf-8"
+    )
+    os.chmod(home / ".credentials.yaml", 0o600)
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / PROVIDERS_FILE).write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "default_id": "p1",
+                "providers": [
+                    {
+                        "id": "p1",
+                        "mode": "custom",
+                        "preset": "",
+                        "provider": "openai",
+                        "base_url": "http://127.0.0.1:9/v1",
+                        "model": "m1",
+                        "proxy": "",
+                        "api_key_env": "MINIHNS_CORRUPT_TEST_KEY",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MINIHNS_CONFIG_DIR", str(config))
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    port = _free_port()
+    process = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(tmp_path / "sessions"))
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as isolated:
+            response = isolated.post(
+                "/sessions",
+                headers=_headers(),
+                json={
+                    "provider_id": "p1",
+                    "workspace": str(workspace),
+                    "sandbox": "workspace-write",
+                    "approval": "ask",
+                },
+            )
+        assert response.status_code == 500, response.text
+        assert response.json()["error"]["code"] == "CREDENTIALS_UNAVAILABLE"
+        assert "sk-corrupt" not in response.text
+        assert list((tmp_path / "sessions").glob("*.jsonl")) == []
+    finally:
+        _stop(process)
+
+
+def test_session_rejects_provider_conflicts_and_unknown_id(client: httpx.Client) -> None:
+    conflict = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={"provider_id": "x", "model": "y"},
+    )
+    assert conflict.status_code == 400
+    assert "互斥" in conflict.json()["error"]["detail"]
+    unknown = client.post("/sessions", headers=_headers(), json={"provider_id": "nope"})
+    assert unknown.status_code == 400
+    assert "没有 provider" in unknown.json()["error"]["detail"]
+
+
+def _write_v1_store(config: Path, records: list[dict[str, object]]) -> None:
+    config.mkdir(parents=True, exist_ok=True)
+    (config / PROVIDERS_FILE).write_text(
+        json.dumps({"version": 1, "default_id": records[0]["id"], "providers": records}),
+        encoding="utf-8",
+    )
+
+
+def _v1_record(provider_id: str, base_url: str, **overrides: object) -> dict[str, object]:
+    record: dict[str, object] = {
+        "id": provider_id,
+        "mode": "custom",
+        "preset": "",
+        "provider": "openai",
+        "base_url": base_url,
+        "model": "m1",
+        "proxy": "",
+        "token": SECRET,
+    }
+    record.update(overrides)
+    return record
+
+
+def test_migration_moves_tokens_and_keeps_a_backup(tmp_path: Path) -> None:
+    config = tmp_path / "config"
+    home = tmp_path / "home"
+    _write_v1_store(config, [_v1_record("p1", "http://127.0.0.1:9/v1")])
+    store = ProviderStore(config, Credentials(environ={"MINIHNS_HOME": str(home)}))
+
+    assert store.migrate() is None
+
+    raw = json.loads((config / PROVIDERS_FILE).read_text(encoding="utf-8"))
+    assert raw["version"] == 2
+    assert all("token" not in item for item in raw["providers"])
+    backup = json.loads((config / "providers.json.bak").read_text(encoding="utf-8"))
+    assert backup["version"] == 1
+    assert backup["providers"][0]["token"] == SECRET
+    if os.name == "posix":
+        assert stat.S_IMODE((config / "providers.json.bak").stat().st_mode) == 0o600
+    records, _ = store.load()
+    assert store.has_token(records[0]) is True
+    assert store.credential_value(records[0]) == SECRET
+    # 第二次启动已经是 v2：不再碰文件，也不重写 .bak。
+    assert store.migrate() is None
+
+
+def test_migration_conflict_leaves_v1_untouched(tmp_path: Path) -> None:
+    config = tmp_path / "config"
+    home = tmp_path / "home"
+    _write_v1_store(
+        config,
+        [
+            _v1_record("p1", "http://127.0.0.1:9/v1", api_key_env="SHARED_KEY", token=SECRET),
+            _v1_record(
+                "p2", "http://127.0.0.1:9/v1", api_key_env="SHARED_KEY", token=SECOND_SECRET
+            ),
+        ],
+    )
+    store = ProviderStore(config, Credentials(environ={"MINIHNS_HOME": str(home)}))
+
+    failure = store.migrate()
+
+    assert failure is not None
+    assert failure.code == "CREDENTIALS_WRITE_FAILED"
+    assert SECRET not in failure.detail
+    assert json.loads((config / PROVIDERS_FILE).read_text(encoding="utf-8"))["version"] == 1
+    assert not (config / "providers.json.bak").exists()
+    assert not (home / ".credentials.yaml").exists()
+
+
+def test_migration_write_failure_leaves_v1_untouched(tmp_path: Path) -> None:
+    config = tmp_path / "config"
+    _write_v1_store(config, [_v1_record("p1", "http://127.0.0.1:9/v1")])
+    blocked_home = tmp_path / "home"
+    blocked_home.write_text("不是目录", encoding="utf-8")
+    store = ProviderStore(config, Credentials(environ={"MINIHNS_HOME": str(blocked_home)}))
+
+    failure = store.migrate()
+
+    assert failure is not None
+    assert failure.code == "CREDENTIALS_WRITE_FAILED"
+    assert json.loads((config / PROVIDERS_FILE).read_text(encoding="utf-8"))["version"] == 1
+    assert not (config / "providers.json.bak").exists()
+
+
+def test_host_startup_migrates_v1_and_serves_the_migrated_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_chat: str
+) -> None:
+    config = tmp_path / "config"
+    _write_v1_store(config, [_v1_record("p1", stub_chat)])
+    monkeypatch.setenv("MINIHNS_CONFIG_DIR", str(config))
+    (tmp_path / "ws").mkdir()
+    port = _free_port()
+    process = _start_host(
+        tmp_path,
+        port,
+        HOST_TOKEN,
+        "--session-dir",
+        str(tmp_path / "sessions"),
+        "--allow-auto-approval",
+    )
+    try:
+        _wait_for_health(port)
+        raw = json.loads((config / PROVIDERS_FILE).read_text(encoding="utf-8"))
+        assert raw["version"] == 2
+        assert all("token" not in item for item in raw["providers"])
+        assert (config / "providers.json.bak").exists()
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as isolated:
+            created = isolated.post(
+                "/sessions",
+                headers=_headers(),
+                json={
+                    "provider_id": "p1",
+                    "workspace": str(tmp_path / "ws"),
+                    "sandbox": "workspace-write",
+                    "approval": "ask",
+                },
+            )
+            assert created.status_code == 201, created.text
+    finally:
+        _stop(process)
+
+
+def test_custom_provider_without_a_token_uses_the_local_placeholder(
+    client: httpx.Client, stub_chat: str, host: SimpleNamespace
+) -> None:
+    provider = _custom(client, stub_chat, model="m1", token="")
+
+    created = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={
+            "provider_id": provider["id"],
+            "workspace": str(host.root / "ws"),
+            "sandbox": "workspace-write",
+            "approval": "ask",
+        },
+    )
+
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    _ChatHandler.seen.clear()
+    client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "你好"})
+    _wait_until_idle(client, session_id)
+    assert _ChatHandler.seen[-1] == ("Bearer local", "m1")
+    client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_an_existing_session_picks_up_a_new_key_without_switching_model(
+    client: httpx.Client, stub_chat: str, host: SimpleNamespace
+) -> None:
+    provider = _custom(client, stub_chat, model="m1", token=SECRET)
+    created = client.post(
+        "/sessions",
+        headers=_headers(),
+        json={
+            "provider_id": provider["id"],
+            "workspace": str(host.root / "ws"),
+            "sandbox": "workspace-write",
+            "approval": "ask",
+        },
+    )
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+    _ChatHandler.seen.clear()
+    client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一条"})
+    _wait_until_idle(client, session_id)
+    assert _ChatHandler.seen[-1] == (f"Bearer {SECRET}", "m1")
+
+    # 不切模型、不重启：只改受管凭据文件，下一条请求就用新值（F4）。
+    name = f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
+    home = host.root / ".minihns-home"
+    assert Credentials(environ={"MINIHNS_HOME": str(home)}).put(name, SECOND_SECRET) is None
+
+    _ChatHandler.seen.clear()
+    client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二条"})
+    _wait_until_idle(client, session_id)
+    assert _ChatHandler.seen[-1] == (f"Bearer {SECOND_SECRET}", "m1")
+    client.delete(f"/sessions/{session_id}", headers=_headers())
+
+
+def test_resume_keeps_an_explicit_key_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_chat: str
+) -> None:
+    config = tmp_path / "config"
+    config.mkdir()
+    monkeypatch.setenv("MINIHNS_CONFIG_DIR", str(config))
+    key_file = tmp_path / "keys.env"
+    key_file.write_text("", encoding="utf-8")
+    (tmp_path / "ws").mkdir()
+    sessions = tmp_path / "sessions"
+    port = _free_port()
+    first = _start_host(
+        tmp_path, port, HOST_TOKEN, "--session-dir", str(sessions), "--api-key-file", str(key_file)
+    )
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as opened:
+            provider = _custom(opened, stub_chat, model="m1", token="")
+            name = f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
+            key_file.write_text(f"{name}={SECOND_SECRET}\n", encoding="utf-8")
+            created = opened.post(
+                "/sessions",
+                headers=_headers(),
+                json={
+                    "provider_id": provider["id"],
+                    "workspace": str(tmp_path / "ws"),
+                    "sandbox": "workspace-write",
+                    "approval": "ask",
+                },
+            )
+            assert created.status_code == 201, created.text
+            session_id = created.json()["session_id"]
+            _ChatHandler.seen.clear()
+            opened.post(
+                f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一条"}
+            )
+            _wait_until_idle(opened, session_id)
+            assert _ChatHandler.seen[-1] == (f"Bearer {SECOND_SECRET}", "m1")
+            closed = opened.delete(f"/sessions/{session_id}", headers=_headers())
+            assert closed.status_code == 200, closed.text
+    finally:
+        _stop(first)
+
+    # 重启时不带 `--api-key-file`：resume 必须从日志恢复这条事实（V7 回归）。
+    port = _free_port()
+    second = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(sessions))
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as opened:
+            resumed = opened.post(f"/sessions/{session_id}/resume", headers=_headers())
+            assert resumed.status_code == 200, resumed.text
+            _ChatHandler.seen.clear()
+            opened.post(
+                f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二条"}
+            )
+            _wait_until_idle(opened, session_id)
+            assert _ChatHandler.seen[-1] == (f"Bearer {SECOND_SECRET}", "m1")
+    finally:
+        _stop(second)
 
 
 def test_session_switches_model_with_the_stored_provider_token(
@@ -364,7 +872,9 @@ def test_session_switches_model_with_the_stored_provider_token(
 
         assert switched.status_code == 200, switched.text
         assert switched.json()["selection"]["model"] == "m2"
-        assert switched.json()["selection"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
+        assert switched.json()["selection"]["api_key_env"] == (
+            f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
+        )
         assert SECRET not in switched.text
     finally:
         client.delete(f"/sessions/{session_id}", headers=_headers())
@@ -438,16 +948,17 @@ def test_switching_to_a_preset_provider_uses_the_saved_token(
         )
 
         assert switched.status_code == 200, switched.text
-        assert switched.json()["selection"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
+        assert switched.json()["selection"]["api_key_env"] == "OPENROUTER_API_KEY"
         assert SECRET not in switched.text
     finally:
         client.delete(f"/sessions/{session_id}", headers=_headers())
 
 
 def test_cross_provider_switch_sends_the_target_record_token(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chat_stub: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_chat: str
 ) -> None:
     """跨 provider 换端点：下一轮带的是目标记录的 token，不是原 provider 的。"""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     token_a = "sk-token-a-not-the-target"
     token_b = "sk-token-b-target"
     config = tmp_path / "config"
@@ -473,7 +984,7 @@ def test_cross_provider_switch_sends_the_target_record_token(
                         "mode": "preset",
                         "preset": "openrouter",
                         "provider": "openrouter",
-                        "base_url": chat_stub,
+                        "base_url": stub_chat,
                         "model": "model-b",
                         "proxy": "",
                         "token": token_b,
@@ -515,12 +1026,13 @@ def test_cross_provider_switch_sends_the_target_record_token(
             switched = client.post(
                 f"/sessions/{session_id}/model",
                 headers=_headers(),
-                json={"provider": "openrouter", "model": "model-b", "base_url": chat_stub},
+                json={"provider": "openrouter", "model": "model-b", "base_url": stub_chat},
             )
             assert switched.status_code == 200, switched.text
-            assert switched.json()["selection"]["api_key_env"] == "MINIHNS_PROVIDER_TOKEN"
+            assert switched.json()["selection"]["api_key_env"] == "OPENROUTER_API_KEY"
             assert token_a not in switched.text and token_b not in switched.text
 
+            _ChatHandler.seen.clear()
             client.post(
                 f"/sessions/{session_id}/messages",
                 headers=_headers(),
@@ -534,19 +1046,6 @@ def test_cross_provider_switch_sends_the_target_record_token(
             assert token_b not in log
     finally:
         _stop(process)
-
-
-def test_session_rejects_provider_conflicts_and_unknown_id(client: httpx.Client) -> None:
-    conflict = client.post(
-        "/sessions",
-        headers=_headers(),
-        json={"provider_id": "x", "model": "y"},
-    )
-    assert conflict.status_code == 400
-    assert "互斥" in conflict.json()["error"]["detail"]
-    unknown = client.post("/sessions", headers=_headers(), json={"provider_id": "nope"})
-    assert unknown.status_code == 400
-    assert "没有 provider" in unknown.json()["error"]["detail"]
 
 
 # --- composer-attachments-vision：视觉能力的两条 provider 配置链路 ---

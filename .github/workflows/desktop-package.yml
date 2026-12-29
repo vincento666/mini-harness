@@ -87,7 +87,7 @@ jobs:
           PYTHON="$PY" ./scripts/portable/build.sh
           mkdir -p desktop/build
           tar -xzf dist/*.tar.gz -C desktop/build
-          mv desktop/build/mini-harness-* desktop/build/runtime
+          mv desktop/build/sunday-* desktop/build/runtime
           echo "::notice::UPDATE_E2E ${RUNNER_OS} runtime ready"
 
       - name: 构建便携运行时（Windows）
@@ -139,7 +139,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP=$(ls -d release/mac*/mini-harness.app | head -n 1)
+          APP=$(ls -d release/mac*/sunday.app | head -n 1)
           codesign --verify --deep --strict --verbose=2 "$APP"
           spctl --assess --type execute --verbose=2 "$APP"
 
@@ -218,7 +218,7 @@ jobs:
           DEB=$(ls release/*.deb | head -n 1)
           PKG=$(dpkg-deb -f "$DEB" Package)
           sudo apt-get install -y -qq "$PWD/$DEB"
-          EXE=$(dpkg -L "$PKG" | grep -E '^/opt/.*/mini-harness(-desktop)?$' | head -n 1)
+          EXE=$(dpkg -L "$PKG" | grep -E '^/opt/.*/sunday(-desktop)?$' | head -n 1)
           test -n "$EXE"
           echo "deb: package=$PKG exe=$EXE"
           out=$(xvfb-run -a "$EXE" --no-sandbox --disable-gpu --smoke 2>&1)
@@ -254,7 +254,7 @@ jobs:
             ./stop.sh
           )
           # 第二段：Electron 主进程路径。
-          out=$("$APP/Contents/MacOS/mini-harness" --smoke 2>&1)
+          out=$("$APP/Contents/MacOS/sunday" --smoke 2>&1)
           echo "$out"
           grep -q 'smoke: index=200 health=200' <<<"$out"
           echo "::notice::SMOKE macos dmg PASS"
@@ -298,8 +298,8 @@ jobs:
             $setup = Get-Artifact "release\*setup*.exe" "setup.exe"
             $p = Start-Process -FilePath $setup -ArgumentList "/S" -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "安装器退出 $($p.ExitCode)" }
-            $installDir = Join-Path $env:LOCALAPPDATA "Programs\mini-harness"
-            $exe = Join-Path $installDir "mini-harness.exe"
+            $installDir = Join-Path $env:LOCALAPPDATA "Programs\sunday"
+            $exe = Join-Path $installDir "sunday.exe"
             if (-not (Test-Path $exe)) { throw "安装后找不到 $exe" }
             # 第一段：只验运行时（不碰 Electron）。
             Push-Location (Join-Path $installDir "resources\runtime")
@@ -333,7 +333,7 @@ jobs:
             Write-Host "::notice::NSIS uninstall PASS"
             # portable：先清掉 userData 里由 NSIS 那份装好的运行时，
             # 证明 portable exe 自带运行时能独立安装并起服务。
-            foreach ($dir in @("mini-harness", "mini-harness-desktop")) {
+            foreach ($dir in @("sunday", "sunday-desktop")) {
               Remove-Item (Join-Path $env:APPDATA $dir) -Recurse -Force -ErrorAction SilentlyContinue
             }
             $portable = Get-Artifact "release\*portable*.exe" "portable.exe"
@@ -351,7 +351,7 @@ jobs:
             Assert-SmokeFile $portableResult "portable"
           } catch {
             Write-Host "::error::windows smoke 失败：$($_.Exception.Message)"
-            Get-ChildItem "$env:LOCALAPPDATA\Programs\mini-harness\resources\runtime\run\*.log" -ErrorAction SilentlyContinue |
+            Get-ChildItem "$env:LOCALAPPDATA\Programs\sunday\resources\runtime\run\*.log" -ErrorAction SilentlyContinue |
               ForEach-Object { Write-Host "::error::log $($_.Name): $((Get-Content $_.FullName -Raw) -replace "`n", ' | ')" }
             throw
           }
@@ -374,7 +374,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mini-harness-${{ matrix.artifact }}-unsigned
+          name: sunday-${{ matrix.artifact }}-unsigned
           path: |
             desktop/release/*.AppImage
             desktop/release/*.deb
@@ -398,7 +398,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: mini-harness-*-unsigned
+          pattern: sunday-*-unsigned
           path: assets
           merge-multiple: true
 
@@ -472,7 +472,7 @@ jobs:
       - name: 取旧版本产物
         uses: actions/download-artifact@v4
         with:
-          name: mini-harness-${{ matrix.artifact }}-unsigned
+          name: sunday-${{ matrix.artifact }}-unsigned
           path: old
 
       - name: 确认旧版本产物
@@ -505,7 +505,7 @@ jobs:
           PYTHON="$PY" ./scripts/portable/build.sh
           mkdir -p desktop/build
           tar -xzf dist/*.tar.gz -C desktop/build
-          mv desktop/build/mini-harness-* desktop/build/runtime
+          mv desktop/build/sunday-* desktop/build/runtime
           echo "::notice::UPDATE_E2E ${RUNNER_OS} runtime ready"
 
       - name: 构建新版本运行时（Windows）
@@ -596,7 +596,7 @@ jobs:
             if (-not $setup) { throw "没有旧版本安装器" }
             $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S" -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "安装旧版本退出 $($install.ExitCode)" }
-            $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\sunday\sunday.exe"
             if (-not (Test-Path $exe)) { throw "找不到 $exe" }
             Write-Host "::notice::WINDOWS_E2E installed $($env:OLD_VERSION)"
             $feed = Start-Process -FilePath "node" -ArgumentList "scripts/serve-feed.mjs","release","8123" -PassThru -RedirectStandardOutput "$PWD\feed.log" -RedirectStandardError "$PWD\feed.err.log"
@@ -618,7 +618,7 @@ jobs:
               $current = (Get-Item $exe).VersionInfo.FileVersion
               Write-Host "::notice::WINDOWS_E2E installer relaunch missed; installed exe version=$current"
               if ($current -notlike "$($env:NEW_VERSION)*") { throw "安装后 exe 版本仍是 $current，NSIS 未替换文件" }
-              Get-Process mini-harness -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+              Get-Process sunday -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
               Start-Sleep -Seconds 2
               $again = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput "$PWD\update-new.log" -RedirectStandardError "$PWD\update-new.err.log"
               if (-not $again.WaitForExit(180000)) { throw "新版本冒烟未在 180 秒内退出" }
@@ -646,7 +646,7 @@ jobs:
             }
             $marker = Join-Path $env:TEMP "minihns-update-e2e.json"
             if (Test-Path $marker) { Write-Host "== marker ==`n$(Get-Content $marker -Raw)" }
-            $exe = Join-Path $env:LOCALAPPDATA "Programs\mini-harness\mini-harness.exe"
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\sunday\sunday.exe"
             if (Test-Path $exe) { Write-Host "installed exe version=$((Get-Item $exe).VersionInfo.FileVersion)" }
             throw
           } finally {
