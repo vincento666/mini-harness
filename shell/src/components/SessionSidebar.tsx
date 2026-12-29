@@ -295,6 +295,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           <span className="side-actions">
             <IconButton
               dense
+              className="icon-btn"
               label="搜索会话"
               icon="search"
               testId="sessions-search-open"
@@ -302,7 +303,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             />
             <IconButton
               dense
-              label="视图选项（分组 / 排序 / 高级新建会话）"
+              className="icon-btn"
+              label="视图选项"
               title="视图选项（分组 / 排序 / 高级新建会话）"
               icon="sliders"
               testId="group-view-toggle"
@@ -316,6 +318,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             />
             <IconButton
               dense
+              className="icon-btn"
               label="新建分组"
               icon="folder-plus"
               testId="new-workspace-open"
