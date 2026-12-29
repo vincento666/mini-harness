@@ -1353,14 +1353,30 @@ def test_the_first_delta_is_visible_before_the_turn_ends(tmp_path: Path) -> None
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
+        # 这段脚本直接跑渲染器、不经过 `main()` 的 `_reconfigure_streams()`：Windows 上
+        # 管道默认按 ANSI 代码页编码，中文首帧写 stdout 时抛 UnicodeEncodeError，
+        # `FIRST` 就永远打不出来。显式钉住子进程三条流的编码。
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     try:
         assert process.stderr is not None
         assert process.stdout is not None
-        # stderr 头两行内必须见到 FIRST：第一行可能是 `[answer]` 头行（标记自带换行），
-        # FIRST 必须在轮末之前可达（tasks 2.2 的实时性判据）。
-        head = [process.stderr.readline(), process.stderr.readline()]
-        assert any("FIRST" in line for line in head)
+
+        # 屏障：脚本写完首帧之后才打 `FIRST`，看到它就说明首帧已经 flush 进管道。
+        # 用后台线程收 stderr，避免 `readline()` 在子进程出错时无限等。
+        stderr_lines: list[str] = []
+
+        def pump_stderr() -> None:
+            for line in process.stderr:
+                stderr_lines.append(line)
+
+        stderr_reader = threading.Thread(target=pump_stderr, daemon=True)
+        stderr_reader.start()
+        deadline = time.monotonic() + 10
+        while "FIRST" not in "".join(stderr_lines):
+            assert process.poll() is None, f"子进程在首帧之前就退出了：{''.join(stderr_lines)!r}"
+            assert time.monotonic() < deadline, f"子进程没有走到首帧之后：{''.join(stderr_lines)!r}"
+            time.sleep(0.02)
 
         seen: dict[str, str] = {}
 
@@ -1369,6 +1385,7 @@ def test_the_first_delta_is_visible_before_the_turn_ends(tmp_path: Path) -> None
 
         reader = threading.Thread(target=read_one, daemon=True)
         reader.start()
+        # 屏障之后脚本还要睡 3 秒：首帧必须在这段睡眠之内可读，窗口给 0.5 秒即可。
         reader.join(timeout=0.5)
 
         assert seen.get("char") == "你", f"首帧在轮末前不可读：{seen!r}"

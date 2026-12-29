@@ -125,7 +125,13 @@ def _command(*args: str, workspace: Path | None = None) -> list[str]:
 
 
 def _child_env(env: dict[str, str] | None, home: Path) -> dict[str, str]:
-    child_env = dict(os.environ if env is None else env)
+    """子进程的环境：外层环境打底，调用方给的变量覆盖上去。
+
+    不能拿 `env` 直接当子进程的全部环境：Windows 上缺 `SystemRoot` / `windir` 时 winsock 初始化
+    失败，`import asyncio` 当场炸在 `_overlapped` 上（`OSError: [WinError 10106]`）。`env` 的语义
+    一直是「追加几个变量」（token、`MINIHNS_HOME`），不是「换掉整个环境」。
+    """
+    child_env = {**os.environ, **(env or {})}
     # 用户目录落到测试自己的临时目录：默认工作区/技能根/契约都不碰真实家目录。
     child_env.setdefault("MINIHNS_HOME", str(home))
     # 外层可以用 `COVERAGE_FILE=<dir>/.coverage` 把一次运行的所有 partial 收在同一个目录里，

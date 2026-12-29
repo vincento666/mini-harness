@@ -100,7 +100,9 @@ def test_live_and_ended_sessions_serve_their_own_workspaces(tmp_path: Path) -> N
     process = _start_mock_host(tmp_path, port, ws, sessions)
     try:
         session_id = _create_session(port)
-        (ws / "a.md").write_text("hello\n", encoding="utf-8")
+        # `newline="\n"`：文本模式在 Windows 会把 `\n` 翻成 `\r\n`，端点回的是磁盘字节，
+        # 判据就会差一个字节（Content-Length 与正文一起偏）。
+        (ws / "a.md").write_text("hello\n", encoding="utf-8", newline="\n")
         with httpx.Client(trust_env=False, timeout=10) as client:
             response = client.get(_url(port, session_id, "a.md"), headers=_headers())
             assert response.status_code == 200
@@ -129,7 +131,7 @@ def test_live_and_ended_sessions_serve_their_own_workspaces(tmp_path: Path) -> N
         cwd=tmp_path,
     )
     assert run.returncode == 0, run.stderr
-    (ws2 / "out.md").write_text("done\n", encoding="utf-8")
+    (ws2 / "out.md").write_text("done\n", encoding="utf-8", newline="\n")
     ended = next(path.stem for path in sessions.glob("*.jsonl") if path.stem != session_id)
 
     port2 = _free_port()
@@ -252,7 +254,7 @@ def test_media_types_and_headers(tmp_path: Path) -> None:
     (ws / "img").mkdir(parents=True)
     sessions = tmp_path / "sessions"
     sessions.mkdir()
-    (ws / "a.md").write_text("# hi\n", encoding="utf-8")
+    (ws / "a.md").write_text("# hi\n", encoding="utf-8", newline="\n")
     (ws / "page.html").write_text("<script>alert(1)</script>", encoding="utf-8")
     (ws / "pic.svg").write_text("<svg/>", encoding="utf-8")
     (ws / ".env").write_text("SECRET=1\n", encoding="utf-8")
