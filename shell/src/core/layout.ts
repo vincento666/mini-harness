@@ -10,14 +10,14 @@ export interface LayoutWidths {
   rail: number;
 }
 
-export const LAYOUT_DEFAULT: LayoutWidths = { sidebar: 240, rail: 320 };
+export const LAYOUT_DEFAULT: LayoutWidths = { sidebar: 264, rail: 424 };
 
-export const SIDEBAR_MIN = 200;
-export const SIDEBAR_MAX = 360;
-export const RAIL_MIN = 260;
-export const RAIL_MAX = 560;
+export const SIDEBAR_MIN = 224;
+export const SIDEBAR_MAX = 380;
+export const RAIL_MIN = 360;
+export const RAIL_MAX = 760;
 /** 主会话区（标题 + 正文 + composer）的最小可用宽度。 */
-export const MAIN_MIN = 420;
+export const MAIN_MIN = 480;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.round(Math.min(Math.max(value, min), max));
