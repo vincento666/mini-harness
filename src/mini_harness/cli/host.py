@@ -83,6 +83,7 @@ from mini_harness.session.host import (
     expand_skill_command,
     request_title,
     resolve_approval,
+    resolve_member_approval,
     resolve_question,
     resume_session,
     run_command,
@@ -1521,7 +1522,8 @@ class HostServer:
     async def _post_approval(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
-        if handle is None:
+        # 应答面 = 根会话 + 运行中成员（S3-A）；两者都没有就是没有这个会话。
+        if handle is None and session_id not in self._state.children:
             return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
         try:
             body = await request.json()
@@ -1531,7 +1533,14 @@ class HostServer:
         if decision not in {"approve", "deny"}:
             return _error(400, "INVALID_ARGUMENT", 'decision 只接受 "approve" 或 "deny"')
         tool_call_id = request.match_info["tool_call_id"]
-        if not resolve_approval(handle, tool_call_id, approve=decision == "approve"):
+        resolved = (
+            resolve_approval(handle, tool_call_id, approve=decision == "approve")
+            if handle is not None
+            else resolve_member_approval(
+                self._state, session_id, tool_call_id, approve=decision == "approve"
+            )
+        )
+        if not resolved:
             return _error(404, "SESSION_NOT_FOUND", f"没有待决的审批：{tool_call_id}")
         return web.json_response({"resolved": True}, status=200)
 

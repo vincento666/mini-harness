@@ -47,7 +47,7 @@ from mini_harness.memory import MemoryState
 from mini_harness.provider import rebind_model
 from mini_harness.session.delegation import MAX_DEPTH, MAX_MEMBERS, DelegationState
 from mini_harness.skills import Skill
-from mini_harness.tools.fences import UNAVAILABLE_APPROVAL_GATE, DispatchContext
+from mini_harness.tools.fences import UNAVAILABLE_APPROVAL_GATE, ApprovalDecision, DispatchContext
 from mini_harness.tools.registry import (
     CAPABILITY_TEAM,
     ToolArgs,
@@ -72,6 +72,57 @@ _RESULT_WORDS: dict[SubagentStatus, ToolOutcome] = {
     # C-10：同 roster 重名是结果词，不是异常；子会话在起跑前就被回滚。
     "name_taken": "TEAM_NAME_TAKEN",
 }
+
+
+class MemberApprovalSink(Protocol):
+    """宿主给成员审批门的一块登记面：一条在等应答的 `tool_call_id` → 一个 future。
+
+    `ChildEntry` 结构上就是它；门只认这三项，不认宿主类型，免得 `tools` 反向依赖
+    `session.host`（那会绕成 import 环）。
+    """
+
+    approvals: dict[str, asyncio.Future[bool | None]]
+    stopping: bool
+
+
+class MemberApprovalGate:
+    """成员会话的 approval 门（S3-A）：登记到宿主为该成员建的那块面上，等 HTTP 回程。
+
+    与根会话的 `HostApprovalGate` 同一条纪律：没有应答就只等超时，超时塌成 `UNAVAILABLE`，
+    绝不默认批准。区别只有登记面——成员的 future 挂在它的成员条目上，应答端点按成员 id 查。
+    门在派发时构造、登记时绑面；没有宿主可问时返回 `UNAVAILABLE`，与改动前等价。
+    """
+
+    def __init__(self) -> None:
+        self._sink: MemberApprovalSink | None = None
+        self._timeout: float | None = None
+
+    def bind(self, sink: MemberApprovalSink, *, timeout: float | None) -> None:
+        """宿主登记成员时把登记面与超时交进来；超时 `None` 是「无限等」。"""
+        self._sink = sink
+        self._timeout = timeout
+
+    async def request(self, *, tool_call_id: str, tool_name: str, detail: str) -> ApprovalDecision:
+        sink = self._sink
+        if sink is None:
+            return "UNAVAILABLE"
+        # 同一会话同一时刻只可能有一个待审批项：撞上重复登记说明调用方坏了，
+        # 门只能回 UNAVAILABLE，不能覆盖掉正在等的那个 future（与根会话同一条）。
+        if tool_call_id in sink.approvals:
+            return "UNAVAILABLE"
+        loop = asyncio.get_running_loop()
+        answer: asyncio.Future[bool | None] = loop.create_future()
+        sink.approvals[tool_call_id] = answer
+        try:
+            async with asyncio.timeout(self._timeout):
+                approved = await answer
+        except TimeoutError:
+            return "UNAVAILABLE"
+        finally:
+            sink.approvals.pop(tool_call_id, None)
+        if approved is None or sink.stopping:
+            return "UNAVAILABLE"
+        return "APPROVED" if approved else "DENIED"
 
 
 @dataclass(frozen=True)
@@ -207,10 +258,12 @@ class DefaultSubagentPolicy:
         skills: tuple[Skill, ...],
         skills_complete: bool,
     ) -> SessionSettings | SubagentOutcome:
-        """子会话继承档位/边界/provider 与 approval 模式，但审批门是 UNAVAILABLE（design D4）。
+        """子会话继承档位/边界/provider，审批面按「是不是成员」分两条（design D4 → S3-A）。
 
-        模式（`auto` 钉定）是档位的一部分，随会话继承；一次性的「放行」不继承——
-        子会话真要问人时只会得到不可用，不会由父代答、也不会自动放行。
+        档位（`auto` 钉定）是档位的一部分，随会话继承；一次性的「放行」不继承。
+        普通子会话问人只会得到不可用：没有宿主替它登记应答面（design D4 仍成立）。
+        **成员是例外**（S3-A）：它在宿主里有登记条目，审批门因此换成可被 HTTP 应答的那个，
+        门本身在 `_prepare` 里建，登记面由宿主在登记时绑上。
         `sandbox` 参数只能把档位收窄：放宽容许子会话绕过服务器级的许可（ADR-0036）。
         `model` 来自派生快照的 preset 绑定：只替换 `endpoint.model`，另两条端点事实随父。
         """
@@ -309,9 +362,14 @@ class DefaultSubagentPolicy:
             child_catalog = child_catalog.scoped(directories, f"preset:{preset}")
         # 目录与完整性取同一次派生快照：`skills_incomplete` 与 `skills` 必须同源。
         snapshot = child_catalog.snapshot()
-        child_components = replace(
-            with_approval(parent.components, "unavailable"), skill=child_catalog
+        # 成员的审批面随父（S3-A）：它的条目在宿主里，HTTP 能应答；普通子会话仍是
+        # 「问不到人」，清单里也如实写 `approval/unavailable`。
+        inherited = (
+            parent.components
+            if request.name is not None
+            else with_approval(parent.components, "unavailable")
         )
+        child_components = replace(inherited, skill=child_catalog)
         # 子会话没有壳：无论有没有 preset，`present` / `ask_user` 都不得继承父的工具面。
         # Team 工具是唯一按「父会话有没有投递通道」继承的一类（C-07）：普通 subagent
         # 的工具表因此一行不变，团队成员才能向 Lead 与队友说话。
@@ -367,7 +425,11 @@ class DefaultSubagentPolicy:
             log=child_log,
             settings=child_settings,
             components=child_components,
-            approval_gate=UNAVAILABLE_APPROVAL_GATE,
+            # 成员：可被宿主应答的审批门（S3-A，登记面在宿主登记条目时绑上）；
+            # 普通子会话：问人恒不可用，不继承父的一次性放行（M12 design D4）。
+            approval_gate=(
+                MemberApprovalGate() if request.name is not None else UNAVAILABLE_APPROVAL_GATE
+            ),
             memory_state=MemoryState(),
             # 写作用域租约（BL-01）：同一会话树共用父的那张表；活跃额度仍是每父一份。
             delegation=DelegationState(leases=parent.delegation.leases),
