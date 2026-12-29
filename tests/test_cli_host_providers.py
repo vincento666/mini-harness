@@ -67,20 +67,49 @@ _STOP_BODY = {
 
 
 class _ChatHandler(BaseHTTPRequestHandler):
-    """最小 chat completions：记下 Authorization 头，回固定 stop。"""
+    """最小 chat completions：记下 Authorization 与 model，回固定 stop。"""
 
-    seen: ClassVar[list[str]] = []
+    seen: ClassVar[list[tuple[str, str]]] = []
 
     def do_POST(self) -> None:
         length = int(self.headers.get("content-length", "0"))
-        self.rfile.read(length)
-        _ChatHandler.seen.append(self.headers.get("Authorization", ""))
-        body = json.dumps(_STOP_BODY).encode()
+        raw = self.rfile.read(length)
+        body = json.loads(raw) if raw else {}
+        _ChatHandler.seen.append(
+            (self.headers.get("Authorization", ""), str(body.get("model", "")))
+        )
+        if body.get("stream") is True:
+            chunk = {
+                "id": "s1",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": body.get("model", ""),
+                "choices": [{"index": 0, "delta": {"content": "B 的回答"}, "finish_reason": None}],
+            }
+            stop = {
+                "id": "s1",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": body.get("model", ""),
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            }
+            payload = (
+                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                f"data: {json.dumps(stop, ensure_ascii=False)}\n\n"
+                "data: [DONE]\n\n"
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        payload = json.dumps(_STOP_BODY).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(payload)
 
     def log_message(self, *_args: object) -> None:
         return
@@ -470,7 +499,7 @@ def test_model_switch_picks_up_a_new_key_without_restart(
     _ChatHandler.seen.clear()
     client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一条"})
     _wait_until_idle(client, session_id)
-    assert _ChatHandler.seen[-1] == f"Bearer {SECRET}"
+    assert _ChatHandler.seen[-1] == (f"Bearer {SECRET}", "m1")
 
     # 宿主不重启：只把同一条 provider 的 token 换掉，再提交一次模型选择。
     _save(
@@ -491,7 +520,7 @@ def test_model_switch_picks_up_a_new_key_without_restart(
     _ChatHandler.seen.clear()
     client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二条"})
     _wait_until_idle(client, session_id)
-    assert _ChatHandler.seen[-1] == f"Bearer {SECOND_SECRET}"
+    assert _ChatHandler.seen[-1] == (f"Bearer {SECOND_SECRET}", "m1")
 
     log = (host.root / "sessions" / f"{session_id}.jsonl").read_text(encoding="utf-8")
     assert SECRET not in log
@@ -718,7 +747,7 @@ def test_custom_provider_without_a_token_uses_the_local_placeholder(
     _ChatHandler.seen.clear()
     client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "你好"})
     _wait_until_idle(client, session_id)
-    assert _ChatHandler.seen[-1] == "Bearer local"
+    assert _ChatHandler.seen[-1] == ("Bearer local", "m1")
     client.delete(f"/sessions/{session_id}", headers=_headers())
 
 
@@ -741,7 +770,7 @@ def test_an_existing_session_picks_up_a_new_key_without_switching_model(
     _ChatHandler.seen.clear()
     client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一条"})
     _wait_until_idle(client, session_id)
-    assert _ChatHandler.seen[-1] == f"Bearer {SECRET}"
+    assert _ChatHandler.seen[-1] == (f"Bearer {SECRET}", "m1")
 
     # 不切模型、不重启：只改受管凭据文件，下一条请求就用新值（F4）。
     name = f"MINIHNS_PROVIDER_{provider['id'].upper()}_API_KEY"
@@ -751,7 +780,7 @@ def test_an_existing_session_picks_up_a_new_key_without_switching_model(
     _ChatHandler.seen.clear()
     client.post(f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二条"})
     _wait_until_idle(client, session_id)
-    assert _ChatHandler.seen[-1] == f"Bearer {SECOND_SECRET}"
+    assert _ChatHandler.seen[-1] == (f"Bearer {SECOND_SECRET}", "m1")
     client.delete(f"/sessions/{session_id}", headers=_headers())
 
 
@@ -794,7 +823,7 @@ def test_resume_keeps_an_explicit_key_file(
                 f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第一条"}
             )
             _wait_until_idle(opened, session_id)
-            assert _ChatHandler.seen[-1] == f"Bearer {SECOND_SECRET}"
+            assert _ChatHandler.seen[-1] == (f"Bearer {SECOND_SECRET}", "m1")
             closed = opened.delete(f"/sessions/{session_id}", headers=_headers())
             assert closed.status_code == 200, closed.text
     finally:
@@ -815,7 +844,7 @@ def test_resume_keeps_an_explicit_key_file(
                 f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "第二条"}
             )
             _wait_until_idle(opened, session_id)
-            assert _ChatHandler.seen[-1] == f"Bearer {SECOND_SECRET}"
+            assert _ChatHandler.seen[-1] == (f"Bearer {SECOND_SECRET}", "m1")
     finally:
         _stop(second)
 
@@ -926,9 +955,10 @@ def test_switching_to_a_preset_provider_uses_the_saved_token(
 
 
 def test_cross_provider_switch_sends_the_target_record_token(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chat_stub: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_chat: str
 ) -> None:
     """跨 provider 换端点：下一轮带的是目标记录的 token，不是原 provider 的。"""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     token_a = "sk-token-a-not-the-target"
     token_b = "sk-token-b-target"
     config = tmp_path / "config"
@@ -954,7 +984,7 @@ def test_cross_provider_switch_sends_the_target_record_token(
                         "mode": "preset",
                         "preset": "openrouter",
                         "provider": "openrouter",
-                        "base_url": chat_stub,
+                        "base_url": stub_chat,
                         "model": "model-b",
                         "proxy": "",
                         "token": token_b,
@@ -996,12 +1026,13 @@ def test_cross_provider_switch_sends_the_target_record_token(
             switched = client.post(
                 f"/sessions/{session_id}/model",
                 headers=_headers(),
-                json={"provider": "openrouter", "model": "model-b", "base_url": chat_stub},
+                json={"provider": "openrouter", "model": "model-b", "base_url": stub_chat},
             )
             assert switched.status_code == 200, switched.text
             assert switched.json()["selection"]["api_key_env"] == "OPENROUTER_API_KEY"
             assert token_a not in switched.text and token_b not in switched.text
 
+            _ChatHandler.seen.clear()
             client.post(
                 f"/sessions/{session_id}/messages",
                 headers=_headers(),

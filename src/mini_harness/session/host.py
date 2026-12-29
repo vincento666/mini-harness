@@ -1018,19 +1018,16 @@ def select_model(
         fixture = None
         preset = PROVIDER_PRESETS[provider_name]
         current_endpoint = current.endpoint if same_provider else None
-        base_url = (
-            given_base_url
-            or (current_endpoint.base_url if current_endpoint is not None else None)
-            or preset.base_url
+        reuse_current = current_endpoint is not None and (
+            given_base_url is None or given_base_url == current_endpoint.base_url
         )
-        model = (
-            given_model
-            or (current_endpoint.model if current_endpoint is not None else None)
-            or preset.model
-        )
+        reusable = current_endpoint if reuse_current else None
+        base_url = given_base_url or (reusable.base_url if reusable else None) or preset.base_url
+        model = given_model or (reusable.model if reusable else None) or preset.model
+        # 换 base_url 就是换端点：新端点不能借用旧端点上那条记录的密钥名（跨端点隔离）。
         api_key_env = (
             given_key_env
-            or (current_endpoint.api_key_env if current_endpoint is not None else None)
+            or (reusable.api_key_env if reusable is not None else None)
             or preset.api_key_env
         )
         if base_url is None or model is None or api_key_env is None:
