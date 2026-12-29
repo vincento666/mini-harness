@@ -19,6 +19,7 @@ from typing import Any, Literal
 from mini_harness.attachments import AttachmentStore, StoredAttachment, default_root
 from mini_harness.commands import RESERVED, execute_command
 from mini_harness.components import SubagentStatus, subagent_status_of, with_approval, with_team
+from mini_harness.credentials import CREDENTIALS_UNAVAILABLE
 from mini_harness.events import (
     EventLog,
     EventRecord,
@@ -1060,8 +1061,12 @@ def select_model(
         environ=environ,
         vision=vision,
         attachment_root=state.attachments.root,
+        api_key_file=current.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
+        # 凭据失败有自己的码（500）：它既不是「形状不对」也不是「模型不可用」。
+        if built.code == CREDENTIALS_UNAVAILABLE:
+            return Failure(built.code, built.detail, EXIT_INVALID_ARGUMENT)
         code = "INVALID_ARGUMENT" if built.kind == "invalid" else "MODEL_UNAVAILABLE"
         return Failure(code, built.detail, EXIT_INVALID_ARGUMENT)
     provider, built_endpoint = built
@@ -1458,7 +1463,7 @@ def _session_env(
 def _injected_credentials(environ: Mapping[str, str]) -> dict[str, str]:
     """装配期注入、与进程环境不同的那几项：只有它们该跟着会话走。
 
-    `_bind_provider` 把 provider 记录的 token 写进 `TOKEN_ENV_NAME` 再交给装配层，
+    `_bind_provider` 把 provider 记录的密钥来源（v2 变量名 / v1 注入）交给装配层，
     这份值不在 `os.environ` 里；其余键仍以进程环境为准（运行期 export 的密钥照常生效）。
     """
     return {key: value for key, value in environ.items() if os.environ.get(key) != value}
@@ -1572,6 +1577,7 @@ def _title_provider(settings: SessionSettings, environ: Mapping[str, str]) -> Pr
         reasoning_effort=settings.reasoning_effort,
         fixture=settings.fixture,
         environ=environ,
+        api_key_file=settings.api_key_file,
     )
     if isinstance(built, ProviderBuildFailure):
         return None
@@ -1987,6 +1993,8 @@ _RESUME_SETTING_FIELDS = (
     "base_url",
     "model",
     "api_key_env",
+    # 跨重启 resume 也要恢复「显式给了密钥文件」这条事实，否则回落 `.env`（V7 回归）。
+    "api_key_file",
     "max_steps",
     "window",
     "reserve",

@@ -18,6 +18,7 @@ from mini_harness.cli.provider_store import (
     ProviderStore,
     find,
 )
+from mini_harness.credentials import CredentialFailure, Credentials, detect_keychain
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.schedule.expressions import ScheduleError, parse_schedule, parse_timezone
 from mini_harness.schedule.model import Permissions, ScheduledTask, build_task
@@ -107,16 +108,36 @@ def _request_for(
         return _bad(f"没有 provider {task.provider_id}")
     if record.base_url == "" or record.model == "":
         return _bad(f"provider {task.provider_id} 还没有默认模型")
+    if record.token != "":
+        api_key_env = TOKEN_ENV_NAME
+        run_environ: Mapping[str, str] = {**environ, TOKEN_ENV_NAME: record.token}
+    else:
+        current = Credentials(
+            environ=environ,
+            api_key_file=state.defaults.api_key_file,
+            keychain=detect_keychain(),
+        ).resolve(record.api_key_env)
+        if isinstance(current, CredentialFailure):
+            return Failure(current.code, current.detail, EXIT_INVALID_ARGUMENT)
+        if isinstance(current, str):
+            api_key_env = record.api_key_env
+            run_environ = environ
+        elif record.mode == "custom":
+            api_key_env = TOKEN_ENV_NAME
+            run_environ = {**environ, TOKEN_ENV_NAME: LOCAL_TOKEN_PLACEHOLDER}
+        else:
+            api_key_env = record.api_key_env
+            run_environ = environ
     bound = replace(
         request,
         provider=record.provider,
         base_url=record.base_url,
         model=record.model,
-        api_key_env=TOKEN_ENV_NAME,
+        api_key_env=api_key_env,
         proxy=record.proxy or None,
         vision=record.vision,
     )
-    return bound, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
+    return bound, run_environ
 
 
 def _stop_reason(handle: HostSession) -> str | None:

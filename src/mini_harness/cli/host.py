@@ -53,6 +53,7 @@ from mini_harness.cli.provider_store import (
 from mini_harness.cli.schedules import make_scheduler, patch_task, task_from_body, task_view
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
+from mini_harness.credentials import CredentialFailure, Credentials, detect_keychain
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
 from mini_harness.events.projection import UNITS, project
@@ -401,6 +402,8 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
+    "CREDENTIALS_UNAVAILABLE": (500, "CREDENTIALS_UNAVAILABLE"),
+    "CREDENTIALS_WRITE_FAILED": (500, "CREDENTIALS_WRITE_FAILED"),
     "INTERNAL": (500, "INTERNAL"),
 }
 
@@ -791,7 +794,9 @@ class HostServer:
         except (ValueError, TypeError, web.HTTPBadRequest):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         bound = (
-            _bind_provider(body, self._providers, os.environ)
+            _bind_provider(
+                body, self._providers, os.environ, api_key_file=self._state.defaults.api_key_file
+            )
             if isinstance(body, dict)
             else (body, os.environ)
         )
@@ -1119,7 +1124,10 @@ class HostServer:
     ) -> web.Response:
         return web.json_response(
             {
-                "provider": record.public(default=record.id == default_id),
+                "provider": record.public(
+                    default=record.id == default_id,
+                    has_token=self._providers.has_token(record),
+                ),
                 "default_provider_id": default_id,
             },
             status=status,
@@ -1133,38 +1141,66 @@ class HostServer:
         records, default_id = self._providers.load()
         return web.json_response(
             {
-                "providers": [record.public(default=record.id == default_id) for record in records],
+                "providers": [
+                    record.public(
+                        default=record.id == default_id,
+                        has_token=self._providers.has_token(record),
+                    )
+                    for record in records
+                ],
                 "default_provider_id": default_id,
             }
         )
 
     async def _save_provider(self, request: web.Request) -> web.Response:
-        """保存或替换一条 provider；`id` 省略是新增，给了就覆盖同 id（旧 token 一起换掉）。"""
+        """保存或替换一条 provider；token 写进受管凭据文件，记录里只留变量名。"""
         try:
             body = await request.json()
         except (ValueError, TypeError, web.HTTPBadRequest):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         records, default_id = self._providers.load()
-        built = build_record(body, records)
+        built = build_record(body, records, has_credential=self._providers.has_credential)
         if isinstance(built, Failure):
             return _failure_response(built)
-        updated = replace_record(records, built)
+        previous = find(records, built.id)
+        stored = replace(built, token="")
+        updated = replace_record(records, stored)
         # 第一条即默认：还没有默认时，新存的这条成为默认。
-        next_default = default_id if find(updated, default_id or "") is not None else built.id
-        self._providers.write(updated, next_default)
+        next_default = default_id if find(updated, default_id or "") is not None else stored.id
+        failure = self._providers.persist(
+            updated, next_default, secret=built.token, secret_name=built.api_key_env
+        )
+        if failure is not None:
+            return _error(500, failure.code, failure.detail)
+        # 换了预设（密钥名跟着换）时，旧键若不再被任何记录引用就不能留在磁盘上。
+        if (
+            previous is not None
+            and previous.api_key_env != stored.api_key_env
+            and not any(item.api_key_env == previous.api_key_env for item in updated)
+        ):
+            orphan = self._providers.credentials.delete(previous.api_key_env)
+            if orphan is not None:
+                return _error(500, orphan.code, orphan.detail)
         created = (
             not isinstance(body, dict) or not isinstance(body.get("id"), str) or body["id"] == ""
         )
-        return self._provider_response(built, next_default, 201 if created else 200)
+        return self._provider_response(stored, next_default, 201 if created else 200)
 
     async def _delete_provider(self, request: web.Request) -> web.Response:
-        """删除一条 provider：记录与 token 一起消失；删的是默认则默认清空。"""
+        """删除一条 provider：记录消失；同一密钥名不再被别的记录引用时一并删凭据。"""
         provider_id = request.match_info["provider_id"]
         records, default_id = self._providers.load()
-        if find(records, provider_id) is None:
+        removed = find(records, provider_id)
+        if removed is None:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
         next_default = None if default_id == provider_id else default_id
-        self._providers.write(remove_record(records, provider_id), next_default)
+        remaining = remove_record(records, provider_id)
+        # 两条记录共享同一个密钥名时不能连带删掉另一条还在用的凭据。
+        if not any(item.api_key_env == removed.api_key_env for item in remaining):
+            failure = self._providers.credentials.delete(removed.api_key_env)
+            if failure is not None:
+                return _error(500, failure.code, failure.detail)
+        self._providers.write(remaining, next_default)
         return web.json_response({"deleted": provider_id, "default_provider_id": next_default})
 
     async def _provider_models(self, request: web.Request) -> web.Response:
@@ -1176,7 +1212,7 @@ class HostServer:
             return _error(404, "PROVIDER_NOT_FOUND", f"没有 provider {provider_id}")
         fetched = await fetch_models(
             base_url=record.base_url,
-            api_key=record.token or LOCAL_TOKEN_PLACEHOLDER,
+            api_key=self._providers.credential_value(record) or LOCAL_TOKEN_PLACEHOLDER,
             proxy=record.proxy or None,
         )
         if isinstance(fetched, ModelListFailure):
@@ -1193,7 +1229,10 @@ class HostServer:
             self._providers.write(replace_record(records, record), default_id)
         return web.json_response(
             {
-                "provider": record.public(default=record.id == default_id),
+                "provider": record.public(
+                    default=record.id == default_id,
+                    has_token=self._providers.has_token(record),
+                ),
                 "models": models,
                 "source": source,
                 "detail": detail,
@@ -1390,8 +1429,11 @@ class HostServer:
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
         if not isinstance(body, dict):
             return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
-        resolved, environ = _switch_request(handle, body, self._providers)
-        selected = select_model(self._state, handle, resolved, environ)
+        resolved = _switch_request(handle, body, self._providers)
+        if isinstance(resolved, Failure):
+            return _failure_response(resolved)
+        resolved_body, environ = resolved
+        selected = select_model(self._state, handle, resolved_body, environ)
         if isinstance(selected, Failure):
             return _failure_response(selected)
         return web.json_response(
@@ -1867,13 +1909,50 @@ def _session_request(defaults: AssemblyRequest, body: object) -> AssemblyRequest
     return replace(defaults, **body)
 
 
-def _bind_provider(
-    body: dict[str, object], store: ProviderStore, environ: Mapping[str, str]
-) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
-    """`provider_id` → 具体端点 + 进程内密钥：请求体不必也不许再给原始 token。
+def _record_binding(
+    record: ProviderRecord,
+    environ: Mapping[str, str],
+    *,
+    api_key_file: str | None = None,
+) -> tuple[str, Mapping[str, str]] | Failure:
+    """一条 provider 记录 → `(api_key_env, 装配环境)` 或凭据失败。
 
-    端点四件套只从宿主存的记录读（与 `provider_id` 同时给是互斥错误），密钥经
-    `TOKEN_ENV_NAME` 传进装配层，不落日志、不进响应。
+    v2 记录把变量名交给装配层自己按三层解析，密钥不进进程环境；只有 v1 未迁移的记录
+    还带着内联 token，维持 `TOKEN_ENV_NAME` 的进程内口径。自定义端点没有密钥时用占位值：
+    适配器要求密钥非空，端点自己不看它；预设缺密钥不兜底，让装配层报缺密钥。
+    """
+    if record.token != "":
+        # v1 未迁移的记录：沿用进程内口径（一批发 token 副本），行为与加这个能力之前一致。
+        return TOKEN_ENV_NAME, {**environ, TOKEN_ENV_NAME: record.token}
+    current = Credentials(
+        environ=environ, api_key_file=api_key_file, keychain=detect_keychain()
+    ).resolve(record.api_key_env)
+    if isinstance(current, CredentialFailure):
+        # 凭据文件坏了/权限过宽：建会话当场 500，不拿占位值掩盖。
+        return Failure(current.code, current.detail, EXIT_INVALID_ARGUMENT)
+    if isinstance(current, str):
+        # v2 记录：装配层按记录里的变量名自己解析，密钥不进进程环境。
+        return record.api_key_env, environ
+    if record.mode == "custom":
+        # 自定义本地端点（ollama / llama.cpp 一类）本来就没有密钥：占位值只满足适配器的
+        # 形状要求，端点自己不看它（回归：v2 曾把这条兜底丢掉，建会话直接报缺密钥）。
+        return TOKEN_ENV_NAME, {**environ, TOKEN_ENV_NAME: LOCAL_TOKEN_PLACEHOLDER}
+    # 预设记录没有密钥：不兜底，让装配层按「缺密钥」报参数错误，而不是拿占位值换 401。
+    return record.api_key_env, environ
+
+
+def _bind_provider(
+    body: dict[str, object],
+    store: ProviderStore,
+    environ: Mapping[str, str],
+    *,
+    api_key_file: str | None = None,
+) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
+    """`provider_id` → 具体端点 + 密钥来源：请求体不必也不许再给原始 token。
+
+    端点四件套只从宿主存的记录读（与 `provider_id` 同时给是互斥错误）。v2 记录用
+    `api_key_env` 让装配层自己按三层解析，密钥不进进程环境；只有 v1 未迁移的记录还带着
+    内联 token，仍走 `TOKEN_ENV_NAME` 的进程内口径，行为与加这个能力之前一致。
     """
     provider_id = body.get("provider_id")
     if provider_id is None:
@@ -1897,13 +1976,17 @@ def _bind_provider(
             f"provider {provider_id} 还没有默认模型",
             EXIT_INVALID_ARGUMENT,
         )
+    bound = _record_binding(record, environ, api_key_file=api_key_file)
+    if isinstance(bound, Failure):
+        return bound
+    key_env, bound_env = bound
     resolved = dict(body)
     del resolved["provider_id"]
     resolved.update(
         provider=record.provider,
         base_url=record.base_url,
         model=record.model,
-        api_key_env=TOKEN_ENV_NAME,
+        api_key_env=key_env,
         vision=record.vision,
     )
     if record.proxy != "":
@@ -1911,18 +1994,17 @@ def _bind_provider(
     # 强度跟着 provider 记录走：记录里选了就带上，没选就按模型默认档（装配期不猜）。
     if record.reasoning_effort != "":
         resolved["reasoning_effort"] = record.reasoning_effort
-    return resolved, {**environ, TOKEN_ENV_NAME: record.token or LOCAL_TOKEN_PLACEHOLDER}
+    return resolved, bound_env
 
 
 def _switch_request(
     handle: HostSession, body: Mapping[str, object], store: ProviderStore
-) -> tuple[dict[str, object], Mapping[str, str]]:
+) -> tuple[dict[str, object], Mapping[str, str]] | Failure:
     """会话内切换的请求体与凭据环境。
 
-    目标端点能在宿主 provider 记录里找到带 token 的那条时，用记录里的 token（与建会话
-    同一条路：`api_key_env=TOKEN_ENV_NAME`）；只有记录没有 token 时才回落到环境变量。
-    记录按目标 provider + `base_url`（再优先 model）匹配，不把本会话端点的凭据带到
-    另一个 provider。
+    目标端点能在宿主 provider 记录里找到有凭据的那条时，用记录的 `api_key_env`（与建会话
+    同一条路）；只有记录没有凭据时才回落到环境变量。记录按目标 provider + `base_url`
+    （再优先 model）匹配，不把本会话端点的凭据带到另一个 provider。
     """
     raw_provider = body.get("provider")
     provider_name = (
@@ -1962,22 +2044,23 @@ def _switch_request(
     )
     record = _target_record(store, provider_name, base_url, model)
     if record is not None:
-        return {**body, "api_key_env": TOKEN_ENV_NAME}, {
-            **os.environ,
-            TOKEN_ENV_NAME: record.token,
-        }
+        bound = _record_binding(record, os.environ, api_key_file=handle.settings.api_key_file)
+        if isinstance(bound, Failure):
+            return bound
+        key_env, bound_env = bound
+        return {**body, "api_key_env": key_env}, bound_env
     return dict(body), _session_environ(handle, body)
 
 
 def _target_record(
     store: ProviderStore, provider: str, base_url: str | None, model: str | None
 ) -> ProviderRecord | None:
-    """宿主配置里与目标端点匹配、且带 token 的那条记录；同 model 的优先。"""
+    """宿主配置里与目标端点匹配、且带凭据的那条记录；同 model 的优先。"""
     records, _ = store.load()
     candidates = [
         record
         for record in records
-        if record.provider == provider and record.base_url == base_url and record.token != ""
+        if record.provider == provider and record.base_url == base_url and store.has_token(record)
     ]
     if model is not None:
         matching = [record for record in candidates if record.model == model]
@@ -2146,6 +2229,20 @@ def host_main(args: argparse.Namespace, environ: Mapping[str, str] | None = None
     invalid = _validate_startup(args)
     if invalid is not None:
         return _report_failure("INVALID_ARGUMENT", invalid, EXIT_INVALID_ARGUMENT)
+    # 显式 `--api-key-file` 读不出：启动前就以自己的码退出，不建日志、不绑端口。
+    key_file_failure = Credentials(
+        environ=source, api_key_file=getattr(args, "api_key_file", None)
+    ).check_key_file()
+    if key_file_failure is not None:
+        return _report_failure(
+            key_file_failure.code, key_file_failure.detail, EXIT_INVALID_ARGUMENT
+        )
+    # v1 → v2 迁移在 bind 之前做：失败不阻断启动，本次继续用旧的内联 token（tasks 4.2）。
+    migration = ProviderStore.for_environ(source).migrate()
+    if migration is not None:
+        sys.stderr.write(
+            f"{migration.code}: 凭据迁移未完成，本次启动继续用旧记录（{migration.detail}）\n"
+        )
     static_root, static_detail = prepare_static_root(getattr(args, "static_dir", None))
     if static_detail is not None:
         return _report_failure("INVALID_ARGUMENT", static_detail, EXIT_INVALID_ARGUMENT)
