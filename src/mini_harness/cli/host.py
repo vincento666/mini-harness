@@ -86,6 +86,7 @@ from mini_harness.session.host import (
     resolve_approval,
     resolve_member_approval,
     resolve_question,
+    resolve_quote,
     resume_session,
     run_command,
     select_model,
@@ -404,6 +405,9 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
+    # 引用定向回复（S3-D）：目标不存在 / 不可引用。
+    "QUOTE_TARGET_NOT_FOUND": (400, "QUOTE_TARGET_NOT_FOUND"),
+    "QUOTE_TARGET_NOT_QUOTABLE": (400, "QUOTE_TARGET_NOT_QUOTABLE"),
     # 成员续聊（S3-C1）：Lead 不在世时会话只读；续聊成员数到上限。
     "SESSION_READ_ONLY": (409, "SESSION_READ_ONLY"),
     "TOO_MANY_MEMBERS": (429, "TOO_MANY_MEMBERS"),
@@ -709,7 +713,7 @@ class HostServer:
             {
                 "protocol": PROTOCOL_VERSION,
                 "sessions": self._state.session_count(),
-                "features": ["delta", "chunks"],
+                "features": ["delta", "chunks", "quote"],
                 "capabilities": _capabilities(self._state),
             }
         )
@@ -1362,6 +1366,16 @@ class HostServer:
         content = body.get("content", "") if isinstance(body, dict) else None
         if not isinstance(content, str):
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        quote = None
+        if isinstance(body, dict) and "quote_seq" in body:
+            # 引用只认服务端快照：客户端只给 `quote_seq`，正文由日志固化（卡 5 / S3-D）。
+            quote_seq = body.get("quote_seq")
+            if isinstance(quote_seq, bool) or not isinstance(quote_seq, int) or quote_seq < 0:
+                return _error(400, "INVALID_ARGUMENT", "quote_seq 必须是非负整数")
+            resolved = resolve_quote(handle.log, quote_seq)
+            if isinstance(resolved, Failure):
+                return _failure_response(resolved)
+            quote = resolved
         raw_attachments = body.get("attachments", []) if isinstance(body, dict) else None
         if not isinstance(raw_attachments, list) or not all(
             isinstance(item, str) for item in raw_attachments
@@ -1390,7 +1404,7 @@ class HostServer:
                     f"附件 {attachment_id} 不是本会话上传过的 id",
                 )
             refs.append(stored)
-        accepted = submit_message(handle, content, attachments=tuple(refs))
+        accepted = submit_message(handle, content, quote=quote, attachments=tuple(refs))
         if isinstance(accepted, Failure):
             if accepted.code == "SESSION_BUSY":
                 # 消息队列满：spec 的 `/messages` 场景写死 429（DELETE 段中才是 409）。
@@ -1423,6 +1437,9 @@ class HostServer:
         content = body.get("content") if isinstance(body, dict) else None
         if not isinstance(content, str) or not content.strip():
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        if isinstance(body, dict) and "quote_seq" in body:
+            # 引用 v1 只做 Lead 会话内（卡 5 的非目标）：成员会话显式拒绝，不静默丢掉。
+            return _error(400, "INVALID_ARGUMENT", "成员会话不支持引用")
         driving = child.task is not None and not child.task.done()
         delivered = deliver_human_message(self._state, session_id, content)
         if delivered.outcome == TEAM_QUEUE_FULL:

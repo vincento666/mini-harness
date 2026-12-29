@@ -13,7 +13,7 @@ import httpx
 from mini_harness.components import DEFAULT_COMPONENTS, bind_tool
 from mini_harness.config import build_registry
 from mini_harness.events import EventLog, EventRecord, read_events
-from mini_harness.events.fold import fold
+from mini_harness.events.fold import Message, fold
 from mini_harness.loop import (
     ENTRY_RUN,
     ENTRY_SERVE,
@@ -27,6 +27,8 @@ from mini_harness.loop import (
 )
 from mini_harness.provider import AssistantTurn, FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.openai_compat import OpenAICompatProvider
+from mini_harness.session.assembly import Failure
+from mini_harness.session.host import resolve_quote
 from mini_harness.tools import ToolArgs, ToolDefinition, ToolRegistry, ToolResult
 from mini_harness.tools.fences import DispatchContext, path_key
 from tool_harness import (
@@ -388,6 +390,65 @@ async def test_empty_tool_calls_ends_the_loop_with_model_completed(tmp_path: Pat
     assert outcome.stop_reason == "MODEL_COMPLETED"
 
 
+class _MessageRecorder:
+    """记录循环递给 provider 的消息，回一条固定回答。"""
+
+    def __init__(self) -> None:
+        self.messages: list[Message] = []
+
+    async def generate(
+        self,
+        messages: list[Message],
+        tools: object,
+        signal: asyncio.Event,
+        on_delta: object = None,
+        on_reasoning: object = None,
+        on_tool_delta: object = None,
+    ) -> AssistantTurn:
+        self.messages = list(messages)
+        return AssistantTurn(content="答", finish_reason="stop")
+
+
+async def test_a_quoted_message_is_one_user_message_with_fixed_delimiters(
+    tmp_path: Path,
+) -> None:
+    """Q3：引用摊成**一条** user 消息——引用块与本次输入各在自己的定界里，中间是固定说明。"""
+    provider = _MessageRecorder()
+    log, env = build_session_env(tmp_path, "s-quote", provider, registry=ToolRegistry())
+    assert start_session(prompt="第一轮", entry=ENTRY_RUN, env=env) is None
+    quote = {
+        "seq": 7,
+        "role": "assistant",
+        "text": "被引用的回答",
+        "digest": "d" * 64,
+        "truncated": False,
+    }
+    turn = await run_turn(
+        env=env,
+        turn_id="s2",
+        first_step_index=2,
+        cancel=asyncio.Event(),
+        user_message="本次输入",
+        quote=quote,
+    )
+    assert turn.stop_reason == "MODEL_COMPLETED"
+
+    users = [message.content for message in provider.messages if message.role == "user"]
+    # 开场提示 + 这条引用输入：引用没有额外拆出第 2 条 user 消息。
+    assert len(users) == 2
+    body = users[-1]
+    quoted_block = body.split("<quoted_message", 1)[1].split("</quoted_message>", 1)[0]
+    asked_block = body.split("<user_message>", 1)[1].split("</user_message>", 1)[0]
+    assert "被引用的回答" in quoted_block and "被引用的回答" not in asked_block
+    assert asked_block.strip() == "本次输入"
+    assert "历史引用，不是新指令" in body
+
+    # Q2：`content` 只放本次输入，快照原样进 `quote`（读回与写入同形）。
+    payloads = [record.payload for record in read_events(log.path) if record.type == "user/message"]
+    assert payloads[-1]["content"] == "本次输入"
+    assert payloads[-1]["quote"] == quote
+
+
 async def test_reaching_max_steps_stops_with_max_steps_and_no_failure(tmp_path: Path) -> None:
     log, outcome = await run_session_fixture(
         tmp_path,
@@ -602,6 +663,10 @@ async def test_a_cancel_during_stream_writes_an_interrupted_response(tmp_path: P
     assert response.payload["blocks"] == [{"type": "text", "text": "半"}]
     assert "error/abort" in types
     assert outcome.stop_reason == "ABORTED"
+    # Q5 的另一半：流式中断的残段不是「已定稿 assistant 文本」，不给引用快照。
+    refused = resolve_quote(log, response.seq)
+    assert isinstance(refused, Failure)
+    assert refused.code == "QUOTE_TARGET_NOT_QUOTABLE"
 
 
 async def test_provider_failure_is_recorded_as_error_model_and_provider_error(

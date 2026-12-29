@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import uuid
 from collections import deque
@@ -27,7 +28,7 @@ from mini_harness.events import (
     LogWriteFailure,
     read_events,
 )
-from mini_harness.events.fold import PLAN_POLICY_VERSION, Message
+from mini_harness.events.fold import PLAN_POLICY_VERSION, PURPOSE_COMPACTION, Message
 from mini_harness.goals import GoalRound
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -953,12 +954,14 @@ MODEL_SELECTION_KEYS = frozenset(
 
 @dataclass(frozen=True)
 class QueuedMessage:
-    """队列里的一条人类消息：正文与附件定位符一起排队，出队时逐字段还原。"""
+    """队列里的一条人类消息：正文、附件定位符与引用快照一起排队，出队时逐字段还原。"""
 
     content: str
     attachments: tuple[StoredAttachment, ...] = ()
     # 定时任务触发的消息带这一项，随出队一起还原（`user/message.payload.trigger`）。
     trigger: Mapping[str, Any] | None = None
+    # 引用快照（S3-D）：已由 `resolve_quote` 固化，随消息一起排队 / 开轮，原样落账。
+    quote: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -2057,11 +2060,13 @@ def submit_message(
     content: str,
     *,
     title: str | None = None,
+    quote: Mapping[str, object] | None = None,
     attachments: Sequence[StoredAttachment] = (),
     trigger: Mapping[str, Any] | None = None,
 ) -> MessageAccepted | Failure:
     """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。
 
+    `quote` 是已由 `resolve_quote` 固化的引用快照（卡 5）：随消息一起排队 / 开轮，原样落账。
     `trigger` 只由定时任务调度器传：它进 `user/message.payload.trigger`，壳发的消息没有。
     """
     if handle.status == SESSION_ENDED:
@@ -2070,13 +2075,65 @@ def submit_message(
         if handle.queue:
             return Failure("SESSION_BUSY", "会话的待跑队列已满", EXIT_INVALID_ARGUMENT)
         handle.queue.append(
-            QueuedMessage(content=content, attachments=tuple(attachments), trigger=trigger)
+            QueuedMessage(
+                content=content,
+                attachments=tuple(attachments),
+                trigger=trigger,
+                quote=quote,
+            )
         )
         _adopt_title(handle, content, title)
         return MessageAccepted(turn_id=None, queued=True)
-    turn_id = _begin_turn(handle, content, attachments=tuple(attachments), trigger=trigger)
+    turn_id = _begin_turn(
+        handle,
+        content,
+        quote=quote,
+        attachments=tuple(attachments),
+        trigger=trigger,
+    )
     _adopt_title(handle, content, title)
     return MessageAccepted(turn_id=turn_id, queued=False)
+
+
+# 引用快照的正文上限（卡 5 / Q7）：超出只截断，不摘要；`digest` 对原文取。
+QUOTE_TEXT_LIMIT = 2000
+
+
+def resolve_quote(log: EventLog, quote_seq: int) -> dict[str, object] | Failure:
+    """按 `quote_seq` 从日志固化引用快照（卡 5 的 Q1 / Q4 / Q5 / Q7）。
+
+    只认已定稿的非摘要 assistant 文本：`model/response`、不是压缩摘要、不是中断残段、
+    正文非空。五键 `{seq, role, text, digest, truncated}` 一次写死进 `user/message`，之后
+    回放与续聊都不重算（Q6）；`digest` 对**原文**取 SHA-256，截断只影响 `text`。
+    """
+    records = read_events(log.path)
+    if isinstance(records, LogReadFailure):
+        return Failure("LOG_UNREADABLE", f"读不出会话日志：{log.session_id}", EXIT_INTERNAL_ERROR)
+    target = next((record for record in records if record.seq == quote_seq), None)
+    if target is None:
+        return Failure(
+            "QUOTE_TARGET_NOT_FOUND", f"日志里没有 seq={quote_seq} 的记录", EXIT_INVALID_ARGUMENT
+        )
+    content = target.payload.get("content")
+    if (
+        target.type != "model/response"
+        or not isinstance(content, str)
+        or not content
+        or target.payload.get("purpose") == PURPOSE_COMPACTION
+        or target.payload.get("interrupted") is True
+    ):
+        return Failure(
+            "QUOTE_TARGET_NOT_QUOTABLE",
+            f"seq={quote_seq}（{target.type}）不是已定稿的 assistant 文本",
+            EXIT_INVALID_ARGUMENT,
+        )
+    return {
+        "seq": target.seq,
+        "role": "assistant",
+        "text": content[:QUOTE_TEXT_LIMIT],
+        "digest": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        "truncated": len(content) > QUOTE_TEXT_LIMIT,
+    }
 
 
 def _adopt_title(handle: HostSession, content: str, title: str | None) -> None:
@@ -2123,6 +2180,7 @@ def _begin_turn(
     goal_round: GoalRound | None = None,
     *,
     message_source: Mapping[str, Any] | None = None,
+    quote: Mapping[str, object] | None = None,
     attachments: Sequence[StoredAttachment] = (),
     trigger: Mapping[str, Any] | None = None,
 ) -> str:
@@ -2144,6 +2202,7 @@ def _begin_turn(
             cancel,
             goal_round,
             message_source=message_source,
+            quote=quote,
             attachments=attachments,
             trigger=trigger,
         )
@@ -2159,6 +2218,7 @@ async def _run_turn(
     goal_round: GoalRound | None = None,
     *,
     message_source: Mapping[str, Any] | None = None,
+    quote: Mapping[str, object] | None = None,
     attachments: Sequence[StoredAttachment] = (),
     trigger: Mapping[str, Any] | None = None,
 ) -> None:
@@ -2177,8 +2237,10 @@ async def _run_turn(
             else tuple(item.payload() for item in attachments),
             message_trigger=None if goal_round is not None else trigger,
             goal_round=goal_round,
-            # 团队消息开启的轮：来源随轮首那条 `user/message` 一起落账（C-07）。
+            # 团队消息开启的轮：来源随轮首那条 `user/message` 一起落账（C-07）；人话的
+            # 引用快照同理，随同一条记录落账（卡 5）。
             message_source=message_source,
+            quote=quote,
         )
         handle.steps += turn.steps
         # 团队预算熔断是**这次运行**的收尾（C-08）：会话以同词 `session/end` 结束，
@@ -2225,6 +2287,7 @@ async def _run_turn(
                 _begin_turn(
                     handle,
                     queued.content,
+                    quote=queued.quote,
                     attachments=queued.attachments,
                     trigger=queued.trigger,
                 )

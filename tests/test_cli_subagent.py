@@ -437,7 +437,7 @@ def test_reading_a_child_stream_does_not_write(tmp_path: Path) -> None:
             assert _session_state(client, child_id)["last_seq"] == last_seq
             health = client.get("/health").json()
             assert health["protocol"] == 1
-            assert health["features"] == ["delta", "chunks"]
+            assert health["features"] == ["delta", "chunks", "quote"]
     finally:
         _stop(process)
 

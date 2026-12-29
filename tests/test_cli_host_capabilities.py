@@ -49,7 +49,7 @@ def test_health_reports_default_capabilities(tmp_path: Path) -> None:
     # 兼容面：旧字段名/值/顺序不变，capabilities 追加在最后。
     assert list(body) == ["protocol", "sessions", "features", "capabilities"]
     assert body["protocol"] == 1
-    assert body["features"] == ["delta", "chunks"]
+    assert body["features"] == ["delta", "chunks", "quote"]
     assert type(body["sessions"]) is int
 
 
