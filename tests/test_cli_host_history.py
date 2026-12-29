@@ -147,6 +147,68 @@ def test_history_replays_after_restart_without_writing(tmp_path: Path) -> None:
     assert after_state["last_seq"] == before_state["last_seq"]
 
 
+def test_a_quote_survives_resume_and_replays_unchanged(tmp_path: Path) -> None:
+    """Q6：引用快照随日志复原——重装配零写盘、历史逐帧原样带 `quote`，不重算。"""
+    fixture = tmp_path / "two.json"
+    fixture.write_text(
+        json.dumps([{"content": "好", "finish_reason": "stop"}] * 2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    args = ("--session-dir", str(session_dir), "--fixture", str(fixture))
+    port = _free_port()
+    process = _start_host(tmp_path, port, HOST_TOKEN, *args)
+    try:
+        _wait_for_health(port)
+        with _client(port) as client:
+            session_id = _create_session(client, workspace, fixture)
+            client.post(
+                f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            _wait_until_idle(client, session_id)
+            log = session_dir / f"{session_id}.jsonl"
+            target = next(record for record in _records(log) if record["type"] == "model/response")
+            assert (
+                client.post(
+                    f"/sessions/{session_id}/messages",
+                    headers=_headers(),
+                    json={"content": "引用", "quote_seq": target["seq"]},
+                ).status_code
+                == 202
+            )
+            _wait_until_idle(client, session_id)
+            assert client.delete(f"/sessions/{session_id}", headers=_headers()).status_code == 200
+    finally:
+        _stop(process)
+
+    records = _records(log)
+    pinned = [record for record in records if record["type"] == "user/message"][-1]["payload"]
+    assert pinned["quote"]["seq"] == target["seq"]
+    before_sha = _sha256(log)
+
+    port = _free_port()
+    process = _start_host(tmp_path, port, HOST_TOKEN, *args)
+    try:
+        _wait_for_health(port)
+        with _client(port) as client:
+            assert (
+                client.post(f"/sessions/{session_id}/resume", headers=_headers()).status_code == 200
+            )
+            # 重装配不重算快照：日志逐字节不变。
+            assert _sha256(log) == before_sha
+            frames = _history(client, session_id)[:-1]
+    finally:
+        _stop(process)
+
+    replayed = [json.loads(frame["data"]) for frame in frames]
+    assert replayed == records
+    assert [record for record in replayed if record["type"] == "user/message"][-1]["payload"][
+        "quote"
+    ] == pinned["quote"]
+
+
 def test_history_cursor_and_error_envelope(tmp_path: Path) -> None:
     """Last-Event-ID 续读、坏游标 400、未知 id 404、无 token 401。"""
     fixture = _mock_fixture(tmp_path)

@@ -13,7 +13,12 @@ const TABS: ReadonlyArray<{ tab: CanvasTab; label: string; testId: string }> = [
  * 主会话区标题栏（在画布滚动区之外）：标题与三个页签左对齐置顶，右栏开关在最右、
  * 与标题同一竖直高度；底边一条发丝线与正文分界。
  */
-export default function SessionTopBar() {
+interface Props {
+  sidebarCollapsed?: boolean;
+  onExpandSidebar?: () => void;
+}
+
+export default function SessionTopBar({ sidebarCollapsed = false, onExpandSidebar }: Props) {
   const sessionId = useAppStore((state) => state.currentSessionId);
   const sessions = useAppStore((state) => state.sessions);
   const records = useAppStore((state) => state.projection.records);
@@ -29,7 +34,13 @@ export default function SessionTopBar() {
   const member = typeof teamFields?.member_of === "string" && teamFields.member_of !== "";
 
   return (
-    <header data-testid="session-topbar" className="session-topbar">
+    <header
+      data-testid="session-topbar"
+      className={`session-topbar${sidebarCollapsed ? " has-sidebar-expand" : ""}`}
+    >
+      {sidebarCollapsed && onExpandSidebar !== undefined ? (
+        <button type="button" data-testid="sidebar-expand" aria-label="展开侧栏" title="展开侧栏" className="icon-btn sidebar-expand-btn" onClick={onExpandSidebar}><Icon name="panel-left" /></button>
+      ) : null}
       <SessionHeader
         session={session}
         records={records}

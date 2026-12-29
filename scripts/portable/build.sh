@@ -1,5 +1,5 @@
 #!/bin/sh
-# 构建 mini-harness 便携包（POSIX：Linux 出 tar.gz，macOS 出 tar.gz 并 ad-hoc 签名）。
+# 构建 Sunday 便携包（POSIX：Linux 出 tar.gz，macOS 出 tar.gz 并 ad-hoc 签名）。
 # 只做「裁剪运行时 + 拷贝依赖」，不重打包解释器；运行时不依赖系统 Python / uv / npm。
 #
 # 用法：
@@ -8,7 +8,7 @@
 #   OUT_DIR=/tmp/out SKIP_UI=1 ./scripts/portable/build.sh
 #
 # 构建期需要：python（>=3.12，与目标平台同架构）、uv、npm（除非 SKIP_UI=1 且 shell/dist 已存在）。
-# 产物：$OUT_DIR/mini-harness-<version>-<os>-<arch>.tar.gz
+# 产物：$OUT_DIR/sunday-<version>-<os>-<arch>.tar.gz
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -32,7 +32,7 @@ STDLIB=$("$PYTHON" -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')
 LIBDIR=$("$PYTHON" -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR") or "")')
 OS_NAME=$(uname -s | tr 'A-Z' 'a-z')
 ARCH=$(uname -m)
-NAME="mini-harness-$VERSION-$OS_NAME-$ARCH"
+NAME="sunday-$VERSION-$OS_NAME-$ARCH"
 
 [ -d "$STDLIB" ] || die "找不到 stdlib：$STDLIB"
 [ -x "$PY_EXE" ] || die "找不到解释器可执行文件：$PY_EXE"

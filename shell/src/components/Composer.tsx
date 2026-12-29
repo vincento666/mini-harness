@@ -7,6 +7,7 @@ import {
   PERMISSION_MODE_LABEL,
   type PermissionAxes,
 } from "../core/permission";
+import { windowOccupancy } from "../core/metering";
 import { pendingInteractions, remainingSeconds } from "../core/pending";
 import { sessionProgress } from "../core/phases";
 import { currentSelection } from "../core/session-view";
@@ -26,6 +27,13 @@ const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
 ];
 
 const FULL_REASON = "完全访问未开放，需要服务端开启相应权限";
+const CTX_RADIUS = 6.2;
+const CTX_CIRCUMFERENCE = 2 * Math.PI * CTX_RADIUS;
+
+function axesLabel(axes: PermissionAxes | null): string {
+  if (axes === null) return "—";
+  return `${axes.sandbox ?? "—"} + ${axes.approval ?? "—"}`;
+}
 
 /** 工作区 chip 的文字：优先用分组标题，没有标题就用目录名。 */
 function baseNameOf(path: string): string {
@@ -56,6 +64,7 @@ export default function Composer() {
   const usageRecords = replay.active
     ? projection.records.filter((record) => record.seq <= (replay.cursor ?? -1))
     : projection.records;
+  const occupancy = useMemo(() => windowOccupancy(usageRecords), [usageRecords]);
   const health = useAppStore((state) => state.health);
   const nowMs = useAppStore((state) => state.nowMs);
   const interactionError = useAppStore((state) => state.interactionError);
@@ -96,6 +105,7 @@ export default function Composer() {
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [answer, setAnswer] = useState("");
   const [atDismissed, setAtDismissed] = useState(false);
+  const [usageOpenNonce, setUsageOpenNonce] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const barRef = useRef<HTMLButtonElement>(null);
   const receivedAtRef = useRef<Map<string, number>>(new Map());
@@ -220,6 +230,7 @@ export default function Composer() {
     shownPermission?.sandbox ?? null,
     shownPermission?.approval ?? null,
   );
+  const permissionText = axesLabel(shownPermission);
   const fullAllowed =
     health?.capabilities?.allow_danger_full_access === true &&
     health?.capabilities?.allow_auto_approval === true;
@@ -369,6 +380,9 @@ export default function Composer() {
     textarea?.focus();
   };
   const composerEnabled = !readonly && !replay.active && pending === null;
+  const ctxRatio = occupancy?.ratio ?? 0;
+  const ctxPercent = Math.round(ctxRatio * 100);
+  const ctxDash = CTX_CIRCUMFERENCE * ctxRatio;
 
   return (
     <div className="composer-shell">
@@ -424,7 +438,7 @@ export default function Composer() {
           <span className="mark" aria-hidden="true">
             <KapokIcon running={liveTone === "running"} />
           </span>
-          <strong>mini-harness</strong>
+          <strong>Sunday</strong>
           <span className="live-text">{liveText}</span>
           <span className="live-time">刚刚</span>
         </div>
@@ -485,17 +499,9 @@ export default function Composer() {
           </div>
         ) : (
           <div data-testid="question-bar" data-id={pending.id} className="approval">
-            <div className="approval-main">
-              <span className="approval-icon" aria-hidden="true">
-                <Icon name="shield" size={17} />
-              </span>
-              <div>
-                <div className="approval-title">需要你的回答</div>
-                <p data-testid="question-text" className="approval-desc">
-                  {pending.question}
-                </p>
-              </div>
-            </div>
+            <p data-testid="question-text" className="approval-desc">
+              {pending.question}
+            </p>
             {pending.options.length === 0 ? null : (
               <div className="flex flex-wrap gap-2">
                 {pending.options.map((option) => (
@@ -670,7 +676,7 @@ export default function Composer() {
             <button
               data-testid="composer-more"
               type="button"
-              className="tool-btn"
+              className="tool-btn c-plus"
               aria-label="更多"
               title="添加附件与更多"
               aria-haspopup="menu"
@@ -682,42 +688,19 @@ export default function Composer() {
                 );
               }}
             >
-              <Icon name="plus" size={17} />
+              <Icon name="plus" size={15} />
             </button>
-            <button
-              data-testid="workspace-select"
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={workspaceOpen}
-              aria-label={`工作区：${workspaceLabel}`}
-              title={sessionWorkspacePath ?? targetWorkspace?.path ?? "宿主默认目录"}
-              className="chip"
-              onClick={(event) => {
-                const anchor = event.currentTarget.getBoundingClientRect();
-                setMenu((current) =>
-                  current?.kind === "workspace" ? null : { kind: "workspace", anchor },
-                );
-              }}
-            >
-              <Icon name="folder" size={16} />
-              <span data-testid="workspace-label" className="chip-label">
-                {workspaceLabel}
-              </span>
-              <Icon name="chevron" size={12} className="chev text-fg-muted" />
-            </button>
-          </div>
-          <div className="tools-right">
             <button
               data-testid="permission-select"
               type="button"
               aria-haspopup="menu"
               aria-expanded={permissionOpen}
-              aria-label={`权限：${permissionLabel(shownPermission)}`}
+              aria-label={`权限：${permissionText}`}
               disabled={permissionLocked}
               title={
                 readonly
-                  ? `${readonlyReason}：无法切换权限（权限：${permissionLabel(shownPermission)}）`
-                  : `权限：${permissionLabel(shownPermission)}`
+                  ? `${readonlyReason}：无法切换权限（权限：${permissionText}）`
+                  : `权限：${permissionText}`
               }
               className="chip"
               onClick={(event) => {
@@ -727,24 +710,19 @@ export default function Composer() {
                 );
               }}
             >
-              <Icon
-                name={PERMISSION_OPTIONS.find((item) => item.mode === permissionMode)?.icon ?? "shield"}
-                size={16}
-              />
-              <span data-testid="permission-label" className="chip-label">
-                {permissionLabel(shownPermission)}
+              <Icon name="shield" size={16} />
+              <span data-testid="permission-label" className="chip-label perm-axes">
+                {permissionText}
               </span>
               {pendingPermission !== null && !permissionApplied ? (
                 <span data-testid="permission-pending" className="text-amber-400">
                   待生效
                 </span>
               ) : null}
-              <Icon
-                name="chevron"
-                size={12}
-                className="chev text-fg-muted"
-              />
+              <Icon name="chevron" size={12} className="chev text-fg-muted" />
             </button>
+          </div>
+          <div className="tools-right">
             <button
               data-testid="model-select"
               type="button"
@@ -757,7 +735,7 @@ export default function Composer() {
                   ? `${readonlyReason}：无法切换模型（模型：${modelLabel}）`
                   : `模型：${modelLabel}`
               }
-              className="chip"
+              className="chip model-chip"
               onClick={(event) => {
                 const anchor = event.currentTarget.getBoundingClientRect();
                 setMenu((current) =>
@@ -765,7 +743,6 @@ export default function Composer() {
                 );
               }}
             >
-              <Icon name="brain" size={16} />
               <span data-testid="model-label" className="chip-label">
                 {modelLabel}
               </span>
@@ -775,6 +752,36 @@ export default function Composer() {
                 </span>
               ) : null}
               <Icon name="chevron" size={12} className="chev text-fg-muted" />
+            </button>
+            <button
+              type="button"
+              data-testid="ctx-ring"
+              className="ctx-ring-btn"
+              title={`上下文占用 ${ctxPercent}%`}
+              aria-label={`上下文占用 ${ctxPercent}%`}
+              onClick={() => setUsageOpenNonce((nonce) => nonce + 1)}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle
+                  cx="8"
+                  cy="8"
+                  r={CTX_RADIUS}
+                  fill="none"
+                  stroke="rgb(var(--line-strong))"
+                  strokeWidth="1.8"
+                />
+                <circle
+                  cx="8"
+                  cy="8"
+                  r={CTX_RADIUS}
+                  fill="none"
+                  stroke="rgb(var(--action-fill))"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeDasharray={`${ctxDash.toFixed(2)} ${CTX_CIRCUMFERENCE.toFixed(2)}`}
+                  transform="rotate(-90 8 8)"
+                />
+              </svg>
             </button>
             {readonly ? null : running ? (
               <button
@@ -851,6 +858,25 @@ export default function Composer() {
             >
               <Icon name="send" size={15} />
               <span className="grow">插入命令（/）</span>
+            </button>
+            <div className="menu-sep" />
+            <button
+              data-testid="workspace-select"
+              className="menu-item"
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={workspaceOpen}
+              aria-label={`工作区：${workspaceLabel}`}
+              title={sessionWorkspacePath ?? targetWorkspace?.path ?? "宿主默认目录"}
+              onClick={() => setMenu({ kind: "workspace", anchor: menu.anchor })}
+            >
+              <Icon name="folder" size={15} />
+              <span className="grow">工作区</span>
+              <span data-testid="workspace-label" className="menu-detail">
+                {workspaceLabel}
+              </span>
+              <Icon name="chevron" size={12} className="chev text-fg-muted" />
             </button>
             <div className="menu-sep" />
             <button
@@ -1104,6 +1130,7 @@ export default function Composer() {
         records={usageRecords}
         sessionId={currentSessionId}
         foldedTurns={projection.foldedTurns}
+        openNonce={usageOpenNonce}
       />
     </div>
   );

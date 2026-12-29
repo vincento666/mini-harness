@@ -127,11 +127,13 @@ test("composer 工作区切换：门户里选的分组就是落点，会话里�
   await page.getByTestId("new-workspace-title").fill("工作区B2");
   await page.getByTestId("new-workspace-submit").click();
 
-  // 门户：composer 里选分组，下一条消息建出来的会话就落在该工作区。
-  await expect(page.getByTestId("workspace-select")).toBeVisible();
+  // 门户：composer 的 + 菜单里选分组，下一条消息建出来的会话就落在该工作区。
+  await page.getByTestId("composer-more").click();
   await page.getByTestId("workspace-select").click();
   await page.getByTestId("workspace-option").filter({ hasText: "工作区B2" }).click();
+  await page.getByTestId("composer-more").click();
   await expect(page.getByTestId("workspace-label")).toHaveText("工作区B2");
+  await page.keyboard.press("Escape");
 
   const first = await createdAfter(page, async () => {
     await page.getByTestId("composer-input").fill("在工作区里跑");
@@ -141,6 +143,7 @@ test("composer 工作区切换：门户里选的分组就是落点，会话里�
 
   // 会话里：切换分组 = 在该分组开一个新会话（宿主的工作区在建会话时固定）。
   await expect(page.getByTestId(`session-item-${first}`)).toHaveAttribute("data-selected", "true");
+  await page.getByTestId("composer-more").click();
   await page.getByTestId("workspace-select").click();
   const current = page.getByTestId("workspace-option").filter({ hasText: "工作区B2" });
   await expect(current).toHaveAttribute("data-active", "true");

@@ -1,5 +1,5 @@
 @echo off
-rem mini-harness 便携包（Windows）：启动 host 与 web 两个独立进程。
+rem Sunday 便携包（Windows）：启动 host 与 web 两个独立进程。
 rem 与 Unix 的 start.sh 同一套职责：生成令牌、只绑 127.0.0.1、写 pidfile、轮询健康检查。
 setlocal EnableExtensions EnableDelayedExpansion
 set "ROOT=%~dp0"
@@ -34,7 +34,7 @@ rem 幂等：pidfile 都在且健康就只提示。
 if exist "%ROOT%\run\web.pid" if exist "%ROOT%\run\host.pid" (
     powershell -NoProfile -Command "try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Headers @{Authorization='Bearer %WEB_TOKEN%'} 'http://%BIND_HOST%:%WEB_PORT%/api/health'; exit 0 } catch { exit 1 }"
     if !errorlevel! equ 0 (
-        echo mini-harness 已在运行：http://%BIND_HOST%:%WEB_PORT%
+        echo Sunday 已在运行：http://%BIND_HOST%:%WEB_PORT%
         echo 带令牌直达：http://%BIND_HOST%:%WEB_PORT%/#token=%WEB_TOKEN%
         exit /b 0
     )
@@ -54,7 +54,7 @@ rem 轮询 /api/health 直到 200（最多约 60s）。
 for /l %%i in (1,1,60) do (
     powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Headers @{Authorization='Bearer %WEB_TOKEN%'} 'http://%BIND_HOST%:%MINIHNS_WEB_PORT%/api/health' | Out-Null; exit 0 } catch { exit 1 }"
     if !errorlevel! equ 0 (
-        echo mini-harness 已就绪：http://%BIND_HOST%:%MINIHNS_WEB_PORT%
+        echo Sunday 已就绪：http://%BIND_HOST%:%MINIHNS_WEB_PORT%
         echo 带令牌直达：http://%BIND_HOST%:%MINIHNS_WEB_PORT%/#token=%WEB_TOKEN%
         exit /b 0
     )

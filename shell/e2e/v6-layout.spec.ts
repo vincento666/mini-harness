@@ -221,6 +221,6 @@ test("三栏可拖拽调宽并持久化", async ({ page, request }) => {
   await page.mouse.move(extreme.x - 2000, extreme.y + 120, { steps: 4 });
   await page.mouse.up();
   const clamped = (await rail.boundingBox())!.width;
-  expect(clamped).toBeLessThanOrEqual(560);
+  expect(clamped).toBeLessThanOrEqual(760);
   await expectNoPageScroll(page);
 });

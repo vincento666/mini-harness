@@ -31,7 +31,7 @@ const PRESETS: Array<[Preset, string]> = [
 ];
 
 const FEEDBACK_URL =
-  "https://github.com/vincento666/mini-harness/issues/new?title=%5BUI%5D%20mini-harness%20%E5%8F%8D%E9%A6%88";
+  "https://github.com/vincento666/mini-harness/issues/new?title=%5BUI%5D%20Sunday%20%E5%8F%8D%E9%A6%88";
 
 type GroupMode = "grouped" | "tree" | "flat";
 type SortMode = "recent" | "manual";
@@ -59,9 +59,11 @@ interface Props {
   /** 窄屏（<900px）下是否以覆盖层展开；宽屏始终常显。 */
   open?: boolean;
   onSelect?: () => void;
+  /** 桌面端收起左栏；窄屏仍走顶部开关与遮罩。 */
+  onCollapse?: () => void;
 }
 
-export default function SessionSidebar({ open = false, onSelect }: Props) {
+export default function SessionSidebar({ open = false, onSelect, onCollapse }: Props) {
   const sessions = useAppStore((state) => state.sessions);
   const sessionsLoaded = useAppStore((state) => state.sessionsLoaded);
   const sessionsError = useAppStore((state) => state.sessionsError);
@@ -252,12 +254,17 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       className="sidebar"
     >
       <div className="side-top">
+        {onCollapse === undefined ? null : (
+          <div className="side-topbar">
+            <button type="button" data-testid="sidebar-collapse" aria-label="收起侧栏" title="收起侧栏" className="icon-btn" onClick={onCollapse}><Icon name="panel-left" size={15} /></button>
+          </div>
+        )}
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
             <KapokIcon running={false} className="text-[color:var(--brand-kapok)]" />
           </span>
           <span className="wordmark" data-testid="wordmark">
-            mini-harness
+            Sunday
           </span>
         </div>
 
@@ -295,6 +302,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
           <span className="side-actions">
             <IconButton
               dense
+              className="icon-btn"
               label="搜索会话"
               icon="search"
               testId="sessions-search-open"
@@ -302,7 +310,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             />
             <IconButton
               dense
-              label="视图选项（分组 / 排序 / 高级新建会话）"
+              className="icon-btn"
+              label="视图选项"
               title="视图选项（分组 / 排序 / 高级新建会话）"
               icon="sliders"
               testId="group-view-toggle"
@@ -316,6 +325,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
             />
             <IconButton
               dense
+              className="icon-btn"
               label="新建分组"
               icon="folder-plus"
               testId="new-workspace-open"
@@ -892,7 +902,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 <span className="profile-path">
                   {settings.defaults.workspace ?? workspaceState.workspaces[0]?.path ?? "—"}
                 </span>
-                <span className="caption">mini-harness · 工作区可写</span>
+                <span className="caption">Sunday · 工作区可写</span>
               </div>
               <div className="menu-sep" />
               <button
@@ -928,12 +938,12 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 }}
               >
                 <Icon name="check" size={14} />
-                <span className="grow">关于 mini-harness</span>
+                <span className="grow">关于 Sunday</span>
               </button>
             </div>
           ) : null}
         </div>
-        <div className="disclaimer">内容由 AI 生成，请核实重要信息 · mini-harness</div>
+        <div className="disclaimer">内容由 AI 生成，请核实重要信息 · Sunday</div>
       </div>
 
       {workspacePanelOpen ? (
@@ -959,10 +969,10 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       {aboutOpen ? (
         <Dialog labelId="about-title" testId="about-dialog" onClose={() => setAboutOpen(false)}>
           <h2 id="about-title" className="text-sm font-medium text-fg">
-            关于 mini-harness
+            关于 Sunday
           </h2>
           <p className="mt-2 text-xs text-fg-secondary">
-            mini-harness 是本地实验版 agent harness：会话、日志与文件都保留在本机；
+            Sunday 是本地实验版 agent harness：会话、日志与文件都保留在本机；
             模型服务与审批在输入区切换。
           </p>
           <UpdatePanel />

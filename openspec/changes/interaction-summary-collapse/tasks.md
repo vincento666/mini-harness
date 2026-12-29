@@ -29,6 +29,8 @@
 - [x] 4.2 `StepGroup` 组件与样式（`sgroup-*`）：步骤标题 + 元信息、默认折叠、正在执行的那一步展开、键盘可达
 - [x] 4.3 单测与 E2E 按新层级更新（`620` 单测、`52` 主 E2E、`14` 启动 E2E），补 `05-step-expanded` 截图
 
+- [x] M11 底部 TPOT 与 TTFT 合并为一组：单一左侧秒表图标、右侧同一行 `TPOT <值> · TTFT <值>`（分隔符同其余组），去掉「会话均值」「TTFT 均值」；组间 18px、组内 6px 与其余项一致，状态栏保持单行高度
+
 ## UAT-A 框架/布局（0.1.1 UAT 反馈 A 组）
 
 - [x] A1 整页不滚：`html`/`body`/`#root` 锁 `100dvh` + `overflow: hidden`，`.app`/`.main` 改内部滚；`e2e/v6-layout.spec.ts` 钉 1440×900 / 1024×768 / 720×900 的 `scrollHeight`、画布内滚与 composer 底边
