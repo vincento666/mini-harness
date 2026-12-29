@@ -176,6 +176,18 @@
 - Why not executable: 端点可用模型与别名映射是外部事实，静态检查无法替代实跑探针与语义判断。
 - Next use: 真实端点场次开头加 /models + 两次单请求探针，记录响应 model 与配置 model 是否同名；单模型则 BLOCKED 并写恢复路径
 
+### L-204 测试目录留仓库里会被测试发现器误收；E2E 会改写已提交的验证截图，跑完要复核 git 状态
+
+- Seen: 1 条（2026-12-29，release-0.2.0 门禁复跑）
+- Status: inbox
+- Class: 判断
+- Date: 2026-12-29
+- LastSeen: 2026-12-29
+- Context: 仓库内 basetemp 被 `tests/**` 重复收集多出 100+ 失败；E2E 写截图覆盖了 42 个 tracked 验证文件。
+- Observation: 测试运行的 basetemp 必须放在仓库外（`/tmp/...`）或在干净后恢复；跑 E2E 前记 `git status`，跑完立即 `git status --short` 看非预期 tracked 改动，截图类 spec 会把证据目录当输出目录直接写回仓库；手跑 E2E 要先把截图输出目录重定向或跑完 `git checkout -- <verification dir>` 恢复，别把截图改动当成本次证据提交。
+- Why not executable: 是否「误改」取决于跑测者对证据目录的归属判断，静态检查只能看到 tracked 文件被改，不知道是否预期。
+- Next use: 跑全量测试与 E2E 前后各看一次 `git status --short`；basetemp 与 E2E 截图都写到 `/tmp`，不进仓库；发现 tracked 证据文件被改先还原再继续
+
 ## 收敛纪律（防止本文件与 AGENTS.md 线性膨胀）
 
 - 每个里程碑收尾扫一次，**允许输出 `NO-PROMOTION`**（没有可复用信号就不写条目）。
