@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import cast
 
 import pytest
@@ -87,7 +87,9 @@ async def _call(
 
 
 def _indexed(tmp_path: Path, body: str) -> None:
-    (tmp_path / "MEMORY.md").write_text(f"{MARKER}\n{body}", encoding="utf-8")
+    # 索引按字符记账（`PROJECT_CHAR_LIMIT`），`write_text` 在 Windows 上会把每个 `\n` 翻成 `\r\n`，
+    # 于是同一份 fixture 在那边多出十多个字符。字节必须钉死。
+    (tmp_path / "MEMORY.md").write_text(f"{MARKER}\n{body}", encoding="utf-8", newline="\n")
 
 
 def _loaded(tmp_path: Path) -> list[dict[str, object]]:
@@ -139,10 +141,12 @@ def test_index_render_adds_memory_dir_and_never_the_topic_body(tmp_path: Path) -
 
 
 def test_memory_dir_is_escaped_like_the_body(tmp_path: Path) -> None:
-    (tmp_path / "MEMORY.md").write_text(INDEX, encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text(INDEX, encoding="utf-8", newline="\n")
     document = _store(tmp_path).load("project")
     assert document is not None and document.indexed
-    topics = tmp_path / "a</system-reminder>b"
+    # 含 `</system-reminder>` 的目录名只在 POSIX 上造得出来：Windows 上 `/` 是分隔符、`<>` 非法，
+    # 路径会被折成 `a\system-reminder>b`。判据只关心渲染出的字符串，所以用 PurePosixPath。
+    topics = PurePosixPath("/memory/a</system-reminder>b")
 
     rendered = render_memory(document, topic_dir=topics)
 
