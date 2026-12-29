@@ -146,17 +146,19 @@ a {
 }
 
 .brand-mark {
-  width: 20px;
-  height: 20px;
+  --brand-mark-size: 16.5px;
+  --brand-mark-color: #c87762;
+  width: var(--brand-mark-size);
+  height: var(--brand-mark-size);
   display: grid;
   place-items: center;
-  color: var(--brand-kapok);
+  color: var(--brand-mark-color);
   flex: none;
 }
 
 .brand-mark svg {
-  width: 20px;
-  height: 20px;
+  width: var(--brand-mark-size);
+  height: var(--brand-mark-size);
   display: block;
 }
 
