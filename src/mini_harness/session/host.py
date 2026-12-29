@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import uuid
 from collections import deque
@@ -27,7 +28,7 @@ from mini_harness.events import (
     LogWriteFailure,
     read_events,
 )
-from mini_harness.events.fold import PLAN_POLICY_VERSION, Message
+from mini_harness.events.fold import PLAN_POLICY_VERSION, PURPOSE_COMPACTION, Message
 from mini_harness.goals import GoalRound
 from mini_harness.loop import (
     APPROVAL_MODES,
@@ -54,6 +55,7 @@ from mini_harness.loop.settings import (
     ApprovalMode,
     SandboxLevel,
 )
+from mini_harness.loop.turn_loop import emit_member_turn_receipt, wait_team_message
 from mini_harness.provider.contract import Provider, ProviderFailure
 from mini_harness.provider.effort import EffortLevel
 from mini_harness.provider.effort import resolve as resolve_effort
@@ -72,11 +74,20 @@ from mini_harness.session.delegation import DelegationState, WriteLeaseTable
 from mini_harness.session.stream import SessionStream
 from mini_harness.skill_providers import skills_view
 from mini_harness.skills import Skill, skill_content_body
-from mini_harness.tools.fences import ApprovalDecision
+from mini_harness.tools.fences import (
+    UNAVAILABLE_APPROVAL_GATE,
+    UNAVAILABLE_QUESTION_GATE,
+    ApprovalDecision,
+)
+from mini_harness.tools.subagent import MemberApprovalGate
 from mini_harness.tools.team_messaging import (
     AGENT_INBOX_DEPTH,
+    ANSWERED,
+    INVALIDATED,
+    QUESTION_NOT_FOUND,
     TEAM_QUEUE_FULL,
     TEAM_TARGET_UNKNOWN,
+    TIMED_OUT,
     AgentMember,
     AgentMessage,
     TeamDelivery,
@@ -303,6 +314,11 @@ class ChildEntry:
     # 只在进程内持有，不进 `view()`（读面仍是九键）；取消的唯一真相仍是子日志里的
     # `error/abort` 与 `session/end(ABORTED)`（C-02 design §2.1）。
     cancel: asyncio.Event
+    # 成员的审批登记面（S3-A）：`tool_call_id` → 等 HTTP 应答的 future，语义与根会话
+    # `HostSession.approvals` 相同；成员不在 `state.sessions` 里，所以应答端点查两处。
+    approvals: dict[str, asyncio.Future[bool | None]] = field(default_factory=dict)
+    # 取消已置位：门据此把等着的应答读成 `UNAVAILABLE`，不默认批准（与根会话同一条）。
+    stopping: bool = False
     # 成员身份（C-06）：只在进程内，不进 `view()`、不落盘。`name` 为空表示这不是成员
     # （普通 subagent）；`roster_root` 是所属根会话 id（深度上限是 1，父就是根）。
     name: str | None = None
@@ -317,6 +333,12 @@ class ChildEntry:
     # 只有日志前进才重算，与 `turns_seq` 同一套打折办法。
     status_seq: int = -1
     status_cache: SessionStatus = SESSION_RUNNING
+    # 续聊成员（S3-C1）：`resumed` 让旧的 `session/end` 末条读成 `idle`（resume 本身
+    # 零写盘），也让取消面知道这条没有轮到取消。`env` / `task` 只在续聊成员上有值：
+    # 派发出来的成员由 `run_session_env` 与 `member_tasks` 持有，宿主这里两个都是 `None`。
+    env: SessionEnv | None = None
+    task: asyncio.Task[None] | None = None
+    resumed: bool = False
 
     def live_turns(self) -> int:
         """`turns` 与收尾登记同一口径：数子日志里的 `turn/start`；只在日志前进时重算。"""
@@ -365,13 +387,19 @@ def derive_member_status(entry: ChildEntry) -> SessionStatus:
     「出现过」：`turn/end` 之后若又开了新轮，状态要回到 `running`。查询不写记录、
     不改 `last_seq`，所以 `replay` 与日志逐字节都不受影响；读不出日志时按 `running`
     读（1.1 的既有缺口），也不写缓存水位，下次查询仍会重试。
+
+    续聊成员（S3-C1）多一条：`resumed` 的条目末条是旧的 `session/end`，它就是 `idle`——
+    resume 不写任何记录（P2），不能因此把一条「等人说话」的成员读成 `running`。
     """
     if entry.status_seq != entry.log.last_seq:
         records = read_events(entry.log.path)
         if isinstance(records, LogReadFailure):
             return SESSION_RUNNING
+        tail = records[-1].type if records else None
         entry.status_cache = (
-            SESSION_IDLE if records and records[-1].type == "turn/end" else SESSION_RUNNING
+            SESSION_IDLE
+            if tail == "turn/end" or (entry.resumed and tail == "session/end")
+            else SESSION_RUNNING
         )
         entry.status_seq = entry.log.last_seq
     return entry.status_cache
@@ -562,6 +590,7 @@ def register_child_started(
     *,
     name: str | None = None,
     preset: str | None = None,
+    resumed: bool = False,
 ) -> bool:
     """子会话派发成功即登记（M12 design D7 的起点）：不要求它先写出 `session/start`。
 
@@ -572,6 +601,9 @@ def register_child_started(
     `name` / `preset` 非空时这条是成员（C-06）：`roster_root` 取父会话 id。同一 roster
     内重名不登记、返回 `False`（查重与写入在同一次同步调用里，没有两个同名都成功的
     窗口）；结果词由调用方给，宿主不持词表（C-06 design F3）。
+
+    `resumed`（S3-C1）标记「这是已结束成员的续聊」：resume 本身零写盘、零起轮，只登记
+    条目并让它持有自己的运行环境（驱动任务由 `start_member_drive` 随后挂上）。
     """
     session_id = env.log.session_id
     roster_root = env.settings.parent_session_id if name is not None else None
@@ -591,7 +623,18 @@ def register_child_started(
         name=name,
         preset=preset,
         roster_root=roster_root,
+        env=env if resumed else None,
+        resumed=resumed,
     )
+    if name is not None:
+        # 成员的审批门在 `_prepare` 里就建好了（那时还没有条目），登记时补上登记面（S3-A）。
+        # 超时取宿主启动期那份快照，与根会话同一条映射：`0` 是无限等待，其余照原值。
+        gate = env.approval_gate
+        if isinstance(gate, MemberApprovalGate):
+            timeout = (
+                None if state.approval_timeout_seconds == 0 else state.approval_timeout_seconds
+            )
+            gate.bind(state.children[session_id], timeout=timeout)
     return True
 
 
@@ -600,11 +643,24 @@ def cancel_child(state: HostState, session_id: str) -> bool:
 
     只发信号：不等收尾、不摘条目、不碰父会话。收尾仍走子会话自己的取消路径
     （`error/abort` → `step/end` → `turn/end` → `session/end`）。
+
+    续聊成员（S3-C1）停在轮边界时由它自己的驱动收取消：有驱动就置位；驱动不在（还没被
+    消息唤醒）时置位也没人看，直接摘条目并回 `False`——与取消面对同一条已收尾索引条目回
+    `{"cancelled": false}` 同口径。
+    停在审批上的成员一并了结（S3-A）：未决 future 以 `None` 收尾，门读成 `UNAVAILABLE`
+    ——与根会话 `cancel_session` 同一条「取消不默认批准」。条目摘掉之后同一个 id 应答 404。
     """
     entry = state.children.get(session_id)
     if entry is None:
         return False
+    if entry.resumed and (entry.task is None or entry.task.done()):
+        drop_child(state, session_id)
+        return False
+    entry.stopping = True
     entry.cancel.set()
+    for answer in entry.approvals.values():
+        if not answer.done():
+            answer.set_result(None)
     return True
 
 
@@ -612,9 +668,16 @@ def drop_child(state: HostState, session_id: str) -> None:
     """从活登记表移除（幂等）：收尾后残留 `running` 比少一条更糟。
 
     它的 Inbox 一起丢掉（C-07）：目标已经不可寻址，留着只会在内存里堆孤儿消息。
+    未决审批同一次丢掉（S3-A）：条目没了，应答端点只能按「没有待决的审批」回 404。
+    它为等答案挂起的问题也一起作废（S3-B）：成员退场之后答案没有去处。
     """
-    state.children.pop(session_id, None)
+    entry = state.children.pop(session_id, None)
+    if entry is not None:
+        entry.approvals.clear()
     state.inboxes.pop(session_id, None)
+    for question in state.member_questions.values():
+        if question.session_id == session_id:
+            _invalidate_question(question)
 
 
 def register_child_session(
@@ -789,10 +852,18 @@ async def stop_members(state: HostState, *, root_session_id: str) -> None:
 
     根句柄缺失时（HTTP 的 `DELETE` 走不到这里，判据走单元级）没有任务可等：置位之后
     立即返回，**不进等待**——等一份不存在的账本只会白等到超时。
+
+    续聊成员（S3-C1）不占 Lead 的 `member_tasks`：驱动任务挂在各自的 `ChildEntry` 上，这里
+    按 roster 一并等，否则根收尾会先于成员的 `session/end` 返回。
     """
     cancel_members(state, root_session_id=root_session_id)
     handle = state.sessions.get(root_session_id)
     tasks = [] if handle is None else list(handle.env.delegation.member_tasks.values())
+    tasks.extend(
+        entry.task
+        for entry in list(state.children.values())
+        if entry.roster_root == root_session_id and entry.task is not None
+    )
     if not tasks:
         return
     _, pending = await asyncio.wait(tasks, timeout=MEMBER_STOP_TIMEOUT_SECONDS)
@@ -883,12 +954,14 @@ MODEL_SELECTION_KEYS = frozenset(
 
 @dataclass(frozen=True)
 class QueuedMessage:
-    """队列里的一条人类消息：正文与附件定位符一起排队，出队时逐字段还原。"""
+    """队列里的一条人类消息：正文、附件定位符与引用快照一起排队，出队时逐字段还原。"""
 
     content: str
     attachments: tuple[StoredAttachment, ...] = ()
     # 定时任务触发的消息带这一项，随出队一起还原（`user/message.payload.trigger`）。
     trigger: Mapping[str, Any] | None = None
+    # 引用快照（S3-D）：已由 `resolve_quote` 固化，随消息一起排队 / 开轮，原样落账。
+    quote: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -1268,6 +1341,62 @@ class HostSession:
         )
 
 
+MemberQuestionStatus = Literal["pending", "answered", "timed_out", "invalidated"]
+
+
+@dataclass
+class MemberQuestion:
+    """成员 `ask_lead` 的一次提问（S3-B）：四个账本字段 + 进程内的挂起句柄。
+
+    `status` 是进程内的状态位，不进账本快照：`pending` 只在等答案时成立，`answered`
+    写下四个字段，`timed_out` 是超时 fail-closed，`invalidated` 是重派/成员退场作废。
+    """
+
+    question_id: str
+    session_id: str
+    question: str
+    options: tuple[str, ...] = ()
+    task_id: str | None = None
+    status: MemberQuestionStatus = "pending"
+    answer: str | None = None
+    answered_by: str | None = None
+    answered_at: str | None = None
+    #: 成员那次工具调用正在等的 future：`answer_question` 了结它（作废时以 `None` 收尾）。
+    #: 「一律上人」档不走它：问题直接投给根会话的问答门。
+    future: asyncio.Future[str | None] | None = None
+
+
+def _question_timeout(state: HostState) -> float | None:
+    """提问的等待上限：与审批门同一条映射（`0` 是无限等待，其余照启动值）。"""
+    return None if state.approval_timeout_seconds == 0 else state.approval_timeout_seconds
+
+
+def _invalidate_question(entry: MemberQuestion) -> bool:
+    """把一条**未决**问题标成作废并叫醒等它的人；已回答/已超时的原样返回 False。
+
+    叫醒用的是 `None`：结果词由等待侧按 `status` 映射成 `INVALIDATED`，账本不写答案。
+    """
+    if entry.status != "pending":
+        return False
+    entry.status = "invalidated"
+    if entry.future is not None and not entry.future.done():
+        entry.future.set_result(None)
+    return True
+
+
+def invalidate_task_questions(state: HostState, task_id: str) -> int:
+    """任务重派：同一 `task_id` 的旧问题一律作废（卡 2 B7），返回作废条数。
+
+    Step 1 的任务账本与调度器合入前，触发点是「同一个 `task_id` 的新提问」：新 attempt
+    提问那一刻，旧 attempt 的挂起以 `INVALIDATED` 收尾，旧 `question_id` 不再可答。
+    """
+    return sum(
+        _invalidate_question(entry)
+        for entry in state.member_questions.values()
+        if entry.task_id == task_id and entry.status == "pending"
+    )
+
+
 class HostState:
     """服务器级状态：默认设置、许可、会话表。"""
 
@@ -1299,6 +1428,9 @@ class HostState:
         self.children: dict[str, ChildEntry] = {}
         # 团队消息的收件箱（C-07）：每接收方一条，进程内、不落盘、跨重启不恢复。
         self.inboxes: dict[str, deque[AgentMessage]] = {}
+        # 成员提问账本（S3-B）：`question_id` → 条目；四个账本字段 + 挂起句柄。
+        # Step 1 的任务账本合入前只在进程内，不跨重启（卡 2 的依赖项）。
+        self.member_questions: dict[str, MemberQuestion] = {}
         # Team 投递面：所有接线会话共用一份，寻址与排队都读上面两张表（不另存副本）。
         self.team = HostTeamChannel(self)
         # 写作用域租约（BL-01）：所有根会话共用一张表，跨会话互斥；子会话继承父的那张。
@@ -1456,29 +1588,165 @@ class HostTeamChannel:
             )
         return TeamDelivery("OK", f"成员 {target} 已经收尾", meta={"to_session_id": session_id})
 
+    async def ask(
+        self,
+        *,
+        sender: SessionEnv,
+        question: str,
+        options: Sequence[str],
+        task_id: str | None,
+    ) -> TeamDelivery:
+        """成员向 Lead 提问（S3-B）：按 Lead 的分流档走三条路。
+
+        挂起在工具执行段里发生：这段时间成员日志只有 `tool/call`，没有 `tool/result`。
+        问不到人（没有在世的 Lead、分流关闭）时立刻以 `QUESTION_UNAVAILABLE` 收尾，不建条目；
+        超时 fail-closed 记 `TIMED_OUT`；同一个 `task_id` 的新提问把旧问题作废成 `INVALIDATED`。
+        """
+        state = self._state
+        root = _team_root(state, sender.log.session_id)
+        lead = None if root is None else state.sessions.get(root)
+        if lead is None:
+            return TeamDelivery("QUESTION_UNAVAILABLE", "团队里没有在世的 Lead：问题保持未决")
+        routing = lead.settings.team_question_routing
+        if routing == "off":
+            return TeamDelivery("QUESTION_UNAVAILABLE", "问题分流已关闭：问题保持未决")
+        if task_id is not None:
+            invalidate_task_questions(state, task_id)
+        entry = MemberQuestion(
+            question_id=uuid.uuid4().hex,
+            session_id=sender.log.session_id,
+            question=question,
+            options=tuple(options),
+            task_id=task_id,
+        )
+        pending: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
+        entry.future = pending
+        state.member_questions[entry.question_id] = entry
+        try:
+            if routing == "human":
+                await self._ask_human(lead, entry)
+            else:
+                self._notify_question(lead.log.session_id, sender, entry)
+                async with asyncio.timeout(_question_timeout(state)):
+                    await pending
+        except TimeoutError:
+            entry.status = "timed_out"
+        finally:
+            # 等的人被取消（成员退场）时条目不能留在 `pending`：下一次应答必须查不到它。
+            if entry.status == "pending":
+                entry.status = "invalidated"
+        if entry.status == "answered":
+            return TeamDelivery(
+                ANSWERED,
+                entry.answer or "",
+                meta={"question_id": entry.question_id, "task_id": entry.task_id},
+            )
+        if entry.status == "timed_out":
+            return TeamDelivery(
+                TIMED_OUT,
+                "问题没有答案：等待超时，按未决继续",
+                meta={"question_id": entry.question_id},
+            )
+        return TeamDelivery(
+            INVALIDATED,
+            "问题已作废：同一个任务有了新的一次提问",
+            meta={"question_id": entry.question_id},
+        )
+
+    async def _ask_human(self, lead: HostSession, entry: MemberQuestion) -> None:
+        """「一律上人」档：把问题投给根会话的问答门（`ask_user` 的同一个 HTTP 面）。"""
+        answer = await lead.env.question_gate.request(
+            question_id=entry.question_id, question=entry.question, options=entry.options
+        )
+        if answer is None:
+            entry.status = "timed_out"
+            return
+        entry.answer = answer
+        entry.answered_by = lead.log.session_id
+        entry.answered_at = datetime.now(UTC).isoformat()
+        entry.status = "answered"
+
+    def _notify_question(
+        self, root_session_id: str, sender: SessionEnv, entry: MemberQuestion
+    ) -> None:
+        """默认档：把问题投进 Lead 的收件箱（空闲的 Lead 因此被叫醒开一轮）。
+
+        回执不是事实来源：投不进（Lead 刚好收尾）就只等超时，不写任何日志。
+        """
+        name = _agent_name(self._state, sender.log.session_id) or entry.session_id
+        options = f"（选项：{' / '.join(entry.options)}）" if entry.options else ""
+        deliver_to_session(
+            self._state,
+            root_session_id,
+            AgentMessage(
+                content=(
+                    f"成员 {name} 提问{options}：{entry.question}\n"
+                    f'待回答的 question_id 是 "{entry.question_id}"：能决就用 answer_question '
+                    "回答它；不能决时再用你自己的 ask_user 上人。"
+                ),
+                from_session_id=entry.session_id,
+                from_name=name,
+            ),
+        )
+
+    def answer(self, *, sender: SessionEnv, question_id: str, answer: str) -> TeamDelivery:
+        """Lead 回答一条成员提问（S3-B）：只了结 question，不触碰审批（B5）。
+
+        不存在、已回答、已超时与已作废的 `question_id` 一律 `QUESTION_NOT_FOUND`：
+        「没有待回答的问题」是同一个事实，不按原因分叉（B4）。
+        """
+        entry = self._state.member_questions.get(question_id)
+        if (
+            entry is None
+            or entry.future is None
+            or entry.future.done()
+            or entry.status != "pending"
+        ):
+            return TeamDelivery(QUESTION_NOT_FOUND, f"没有待回答的问题：{question_id}")
+        entry.answer = answer
+        entry.answered_by = sender.log.session_id
+        entry.answered_at = datetime.now(UTC).isoformat()
+        entry.status = "answered"
+        entry.future.set_result(answer)
+        return TeamDelivery(
+            "OK",
+            f"已回答 {question_id}",
+            meta={"question_id": question_id, "answered_by": entry.answered_by},
+        )
+
 
 def _session_env(
-    prepared: Prepared, *, leases: WriteLeaseTable, team: HostTeamChannel
+    prepared: Prepared, *, leases: WriteLeaseTable, team: HostTeamChannel, member: bool = False
 ) -> SessionEnv:
     """装配结果 + host 的 approval 组件 → 一次会话的运行时环境。
 
     租约表由宿主注入：同一宿主的所有根会话共用一张（BL-01），子会话再继承父的那张。
     Team 面（C-07）也在这里挂好：`session/start.tools` 由环境派生，必须先于任何写日志
     的动作完成接线，否则日志记的是「挂 team 之前」的工具集（ISSUE-1）。
+
+    `member`（S3-C1）是续聊成员：两道门与派发出来的成员同口径（`UNAVAILABLE`），MUST NOT
+    落到 `STDIN_APPROVAL_GATE`——宿主进程没有 tty 可问。
     """
-    components = with_approval(prepared.components, "host")
+    components = with_approval(prepared.components, "unavailable" if member else "host")
     if prepared.settings.team_enabled:
         # 只有 Team preset 的会话才接通道、把六个工具并进工具面（D2 —— 不是所有宿主
         # 会话的默认能力）。子会话从 `parent.components` 继承通道，因此成员也能向 Lead
         # 与队友说话；普通会话的子代理工具表一行不变。
         components = with_team(components, team)
-    return SessionEnv(
+    env = SessionEnv(
         provider=prepared.provider,
         log=prepared.log,
         settings=prepared.settings,
         components=components,
         delegation=DelegationState(leases=leases),
     )
+    if member:
+        return replace(
+            env,
+            approval_gate=UNAVAILABLE_APPROVAL_GATE,
+            question_gate=UNAVAILABLE_QUESTION_GATE,
+        )
+    return env
 
 
 def _injected_credentials(environ: Mapping[str, str]) -> dict[str, str]:
@@ -1734,6 +2002,24 @@ def resolve_approval(handle: HostSession, tool_call_id: str, *, approve: bool) -
     return True
 
 
+def resolve_member_approval(
+    state: HostState, session_id: str, tool_call_id: str, *, approve: bool
+) -> bool:
+    """成员侧的应答入口（S3-A）：找到那条活登记项，把结论交给它的审批门。
+
+    查找范围是「运行中成员」这一处，不是全部 `children`：没有名字的是普通 subagent，
+    它的门恒为不可用，应答面不该存在（与 `/messages` 的成员判定同一条）。
+    """
+    entry = state.children.get(session_id)
+    if entry is None or entry.name is None:
+        return False
+    answer = entry.approvals.get(tool_call_id)
+    if answer is None or answer.done():
+        return False
+    answer.set_result(approve)
+    return True
+
+
 @dataclass(frozen=True)
 class MessageAccepted:
     """一次 `POST /messages` 的结果：直接起轮时带 `turn_id`，排队时为 `None`。"""
@@ -1774,11 +2060,13 @@ def submit_message(
     content: str,
     *,
     title: str | None = None,
+    quote: Mapping[str, object] | None = None,
     attachments: Sequence[StoredAttachment] = (),
     trigger: Mapping[str, Any] | None = None,
 ) -> MessageAccepted | Failure:
     """空闲时直接起轮；轮进行中入深度 1 的队列；队列已满是一条 409 的结果。
 
+    `quote` 是已由 `resolve_quote` 固化的引用快照（卡 5）：随消息一起排队 / 开轮，原样落账。
     `trigger` 只由定时任务调度器传：它进 `user/message.payload.trigger`，壳发的消息没有。
     """
     if handle.status == SESSION_ENDED:
@@ -1787,13 +2075,65 @@ def submit_message(
         if handle.queue:
             return Failure("SESSION_BUSY", "会话的待跑队列已满", EXIT_INVALID_ARGUMENT)
         handle.queue.append(
-            QueuedMessage(content=content, attachments=tuple(attachments), trigger=trigger)
+            QueuedMessage(
+                content=content,
+                attachments=tuple(attachments),
+                trigger=trigger,
+                quote=quote,
+            )
         )
         _adopt_title(handle, content, title)
         return MessageAccepted(turn_id=None, queued=True)
-    turn_id = _begin_turn(handle, content, attachments=tuple(attachments), trigger=trigger)
+    turn_id = _begin_turn(
+        handle,
+        content,
+        quote=quote,
+        attachments=tuple(attachments),
+        trigger=trigger,
+    )
     _adopt_title(handle, content, title)
     return MessageAccepted(turn_id=turn_id, queued=False)
+
+
+# 引用快照的正文上限（卡 5 / Q7）：超出只截断，不摘要；`digest` 对原文取。
+QUOTE_TEXT_LIMIT = 2000
+
+
+def resolve_quote(log: EventLog, quote_seq: int) -> dict[str, object] | Failure:
+    """按 `quote_seq` 从日志固化引用快照（卡 5 的 Q1 / Q4 / Q5 / Q7）。
+
+    只认已定稿的非摘要 assistant 文本：`model/response`、不是压缩摘要、不是中断残段、
+    正文非空。五键 `{seq, role, text, digest, truncated}` 一次写死进 `user/message`，之后
+    回放与续聊都不重算（Q6）；`digest` 对**原文**取 SHA-256，截断只影响 `text`。
+    """
+    records = read_events(log.path)
+    if isinstance(records, LogReadFailure):
+        return Failure("LOG_UNREADABLE", f"读不出会话日志：{log.session_id}", EXIT_INTERNAL_ERROR)
+    target = next((record for record in records if record.seq == quote_seq), None)
+    if target is None:
+        return Failure(
+            "QUOTE_TARGET_NOT_FOUND", f"日志里没有 seq={quote_seq} 的记录", EXIT_INVALID_ARGUMENT
+        )
+    content = target.payload.get("content")
+    if (
+        target.type != "model/response"
+        or not isinstance(content, str)
+        or not content
+        or target.payload.get("purpose") == PURPOSE_COMPACTION
+        or target.payload.get("interrupted") is True
+    ):
+        return Failure(
+            "QUOTE_TARGET_NOT_QUOTABLE",
+            f"seq={quote_seq}（{target.type}）不是已定稿的 assistant 文本",
+            EXIT_INVALID_ARGUMENT,
+        )
+    return {
+        "seq": target.seq,
+        "role": "assistant",
+        "text": content[:QUOTE_TEXT_LIMIT],
+        "digest": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        "truncated": len(content) > QUOTE_TEXT_LIMIT,
+    }
 
 
 def _adopt_title(handle: HostSession, content: str, title: str | None) -> None:
@@ -1840,6 +2180,7 @@ def _begin_turn(
     goal_round: GoalRound | None = None,
     *,
     message_source: Mapping[str, Any] | None = None,
+    quote: Mapping[str, object] | None = None,
     attachments: Sequence[StoredAttachment] = (),
     trigger: Mapping[str, Any] | None = None,
 ) -> str:
@@ -1861,6 +2202,7 @@ def _begin_turn(
             cancel,
             goal_round,
             message_source=message_source,
+            quote=quote,
             attachments=attachments,
             trigger=trigger,
         )
@@ -1876,6 +2218,7 @@ async def _run_turn(
     goal_round: GoalRound | None = None,
     *,
     message_source: Mapping[str, Any] | None = None,
+    quote: Mapping[str, object] | None = None,
     attachments: Sequence[StoredAttachment] = (),
     trigger: Mapping[str, Any] | None = None,
 ) -> None:
@@ -1894,8 +2237,10 @@ async def _run_turn(
             else tuple(item.payload() for item in attachments),
             message_trigger=None if goal_round is not None else trigger,
             goal_round=goal_round,
-            # 团队消息开启的轮：来源随轮首那条 `user/message` 一起落账（C-07）。
+            # 团队消息开启的轮：来源随轮首那条 `user/message` 一起落账（C-07）；人话的
+            # 引用快照同理，随同一条记录落账（卡 5）。
             message_source=message_source,
+            quote=quote,
         )
         handle.steps += turn.steps
         # 团队预算熔断是**这次运行**的收尾（C-08）：会话以同词 `session/end` 结束，
@@ -1942,6 +2287,7 @@ async def _run_turn(
                 _begin_turn(
                     handle,
                     queued.content,
+                    quote=queued.quote,
                     attachments=queued.attachments,
                     trigger=queued.trigger,
                 )
@@ -2030,19 +2376,16 @@ _RESUME_SETTING_FIELDS = (
 
 def resume_session(
     state: HostState, session_id: str, environ: Mapping[str, str]
-) -> HostSession | Failure:
+) -> HostSession | ChildEntry | Failure:
     """同进程已结束的会话置回 idle；磁盘索引里的会话从日志重装配（跨重启）。
 
     重装配零写盘：只 `EventLog.open` 续号，不补 `session/start`；首条新消息到达才续写。
     索引只收尾部闭合（末条 `session/end`）的日志，硬杀未闭合日志走 404（缺口处理留 CLI
     `--resume`）。
 
-    已收尾的 Team 成员（索引条目带 `parent_session_id`）与普通已结束会话同路：这里
-    **没有**父会话守卫，重装配出来的是根会话（`depth=0`、父链三键为 null），父链只作
-    历史事实留在日志与重装配前的索引条目里。这与取消面同口径——`cli/host.py` 对同一条
-    索引条目返回 200 `{"cancelled": false}` 而不是 404。MUST NOT 在此加父会话守卫拒绝
-    恢复：拒绝要么新增错误码、要么复用词并承担语义矛盾，属 L3（ADR-0071 不承诺恢复，
-    但不禁止把已收尾会话当根续聊）。
+    已收尾的 Team 成员（索引条目带 `depth=1` 与父链两键）走**成员路径**（S3-C1）：保留
+    Lead 绑定、名字 / preset 与 roster 条目，读面仍是十键；Lead 不在世时回
+    `SESSION_READ_ONLY`（ADR-0081）。只有拿不到成员身份的条目才退化成根会话。
     """
     handle = state.sessions.get(session_id)
     if handle is not None:
@@ -2056,20 +2399,38 @@ def resume_session(
         handle.stream_ended = False
         handle.queue.clear()
         return handle
-    if session_id not in state.index:
+    if session_id in state.children:
+        # 活着的成员（含已经续聊回来的）：它没有「已结束」这个状态，与根会话同口径。
+        return Failure("SESSION_BUSY", "成员会话还在，不能 resume", EXIT_INVALID_ARGUMENT)
+    indexed = state.index.get(session_id)
+    if indexed is None:
         return Failure("SESSION_NOT_FOUND", f"没有会话 {session_id}", EXIT_INVALID_ARGUMENT)
+    if _is_member_entry(indexed):
+        return _resume_member(state, session_id, indexed, environ)
     return _reassemble_session(state, session_id, environ)
 
 
-def _reassemble_session(
-    state: HostState, session_id: str, environ: Mapping[str, str]
-) -> HostSession | Failure:
-    """从日志事实重建一个 idle 句柄：工作区/围栏/模型设置都取 `session/start`。
+def _is_member_entry(indexed: Mapping[str, object]) -> bool:
+    """索引条目是不是一个成员：父链三键都在（`depth=1`）。普通子代理没有名字，也按根续。"""
+    return (
+        indexed.get("depth") == 1
+        and indexed.get("parent_session_id") is not None
+        and indexed.get("parent_tool_call_id") is not None
+    )
 
-    父链（`parent_session_id` / `depth` / `parent_tool_call_id`）不在这条路径上：
-    `assemble` 的 host 入口不接收这三项，所以复活出来的必然是根会话；它们只作历史
-    事实留在日志与索引条目里（`resume_session` 的 docstring 是这条口径的定案处）。
-    """
+
+@dataclass(frozen=True)
+class _ResumeFacts:
+    """从一份闭合日志里取出的重装配事实：记录本身、`session/start`、设置与围栏根。"""
+
+    records: list[EventRecord]
+    start: EventRecord
+    values: dict[str, Any]
+    workspace: str | None
+
+
+def _resume_facts(state: HostState, session_id: str) -> _ResumeFacts | Failure:
+    """读日志 → 校验起点 → 折出重装配要的设置：根会话与成员共用这一段。"""
     records = read_events(_session_dir_of(state.defaults) / f"{session_id}.jsonl")
     if isinstance(records, LogReadFailure) or not records:
         return Failure("LOG_UNREADABLE", f"读不出会话日志：{session_id}", EXIT_INTERNAL_ERROR)
@@ -2080,22 +2441,34 @@ def _reassemble_session(
             f"会话 {session_id} 的日志没有 session/start",
             EXIT_INVALID_ARGUMENT,
         )
-    log_workspace = start.payload.get("workspace")
+    workspace = _resume_workspace(state, start)
+    if isinstance(workspace, Failure):
+        return workspace
+    return _ResumeFacts(
+        records=records, start=start, values=_restored_values(records, start), workspace=workspace
+    )
+
+
+def _resume_workspace(state: HostState, start: EventRecord) -> str | Failure | None:
+    """围栏根：远程可达模式固定为启动根；loopback 交给 `assemble` 自己从日志读。"""
     fixed = state.fixed_workspace
-    if fixed is not None:
-        # 远程可达模式：围栏根固定为启动根；日志工作区不同就拒绝，不静默改根。
-        if not isinstance(log_workspace, str) or Path(log_workspace).resolve() != fixed.resolve():
-            return Failure(
-                "INVALID_ARGUMENT",
-                f"远程会话的工作区由启动期固定为 {fixed}",
-                EXIT_INVALID_ARGUMENT,
-            )
-        workspace: str | None = str(fixed)
-    else:
+    if fixed is None:
         # loopback：不把日志值当显式 workspace 传下去——`assemble` 自己从日志读，
         # 目录缺失才会按 `WORKSPACE_MISSING` 失败（显式 workspace 不做存在性检查）。
-        workspace = None
-    restored = {
+        return None
+    log_workspace = start.payload.get("workspace")
+    if not isinstance(log_workspace, str) or Path(log_workspace).resolve() != fixed.resolve():
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"远程会话的工作区由启动期固定为 {fixed}",
+            EXIT_INVALID_ARGUMENT,
+        )
+    return str(fixed)
+
+
+def _restored_values(records: Sequence[EventRecord], start: EventRecord) -> dict[str, Any]:
+    """重装配的设置：`session/start` 兜底，最后一次请求 / 最后一次权限切换优先。"""
+    values = {
         key: start.payload[key]
         for key in _RESUME_SETTING_FIELDS
         if start.payload.get(key) is not None
@@ -2125,7 +2498,7 @@ def _reassemble_session(
         ):
             value = last_request.payload.get(key)
             if value is not None:
-                restored[key] = value
+                values[key] = value
     # 权限以「最后一条带 approval 的 turn/start」为准（design §4）：`session/start` 只是兜底。
     last_turn = next(
         (
@@ -2139,12 +2512,27 @@ def _reassemble_session(
         for key in ("sandbox", "approval"):
             value = last_turn.payload.get(key)
             if value is not None:
-                restored[key] = value
+                values[key] = value
     # 视觉能力的回落顺序是「最后一条 model/request → session/start → false」：
     # 旧日志两处都缺键时按关处理，不借重启进程的配置文件。
-    restored.setdefault("vision", False)
+    values.setdefault("vision", False)
+    return values
+
+
+def _reassemble_session(
+    state: HostState, session_id: str, environ: Mapping[str, str]
+) -> HostSession | Failure:
+    """从日志事实重建一个 idle 句柄：工作区/围栏/模型设置都取 `session/start`。
+
+    父链（`parent_session_id` / `depth` / `parent_tool_call_id`）不在这条路径上：
+    `assemble` 的 host 入口不接收这三项，所以复活出来的必然是根会话；它们只作历史
+    事实留在日志与索引条目里（`resume_session` 的 docstring 是这条口径的定案处）。
+    """
+    facts = _resume_facts(state, session_id)
+    if isinstance(facts, Failure):
+        return facts
     prepared = assemble(
-        replace(state.defaults, resume=session_id, workspace=workspace, **restored),
+        replace(state.defaults, resume=session_id, workspace=facts.workspace, **facts.values),
         environ,
         entry=ENTRY_HOST,
         allow_danger_full_access=state.allow_danger_full_access,
@@ -2158,17 +2546,195 @@ def _reassemble_session(
         state,
         prepared,
         _session_env(prepared, leases=state.leases, team=state.team),
-        created_at=start.ts,
+        created_at=facts.start.ts,
         environ=environ,
     )
     # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
-    handle.turns = sum(1 for record in records if record.type == "turn/start")
-    handle.steps = sum(1 for record in records if record.type == "step/start")
-    _seed_attachments(handle, records)
+    handle.turns = sum(1 for record in facts.records if record.type == "turn/start")
+    handle.steps = sum(1 for record in facts.records if record.type == "step/start")
+    _seed_attachments(handle, facts.records)
     handle.title = _stored_title(handle.log.path) or _title_from_records(
-        records, session_id=session_id
+        facts.records, session_id=session_id
     )
     return handle
+
+
+def _member_identity(
+    lead_log_path: Path, parent_tool_call_id: str
+) -> tuple[str, str | None, str] | Failure:
+    """成员身份的唯一来源：Lead 日志里派发它的那条 `tool/call`（`team_spawn` 的入参）。
+
+    名字 / preset / 任务正文都从 Lead 的日志反查，读不出派发记录就是「认不出这是谁」——
+    不能退化成根会话续聊（那会丢掉团队归属，ADR-0081）。
+    """
+    records = read_events(lead_log_path)
+    if isinstance(records, LogReadFailure) or not records:
+        return Failure(
+            "LOG_UNREADABLE",
+            f"读不出 Lead 会话日志：{lead_log_path.stem}",
+            EXIT_INTERNAL_ERROR,
+        )
+    for record in records:
+        if record.type != "tool/call" or record.payload.get("name") != "team_spawn":
+            continue
+        if record.payload.get("tool_call_id") != parent_tool_call_id:
+            continue
+        arguments = record.payload.get("arguments")
+        name = arguments.get("name") if isinstance(arguments, Mapping) else None
+        preset = arguments.get("preset") if isinstance(arguments, Mapping) else None
+        task = arguments.get("task") if isinstance(arguments, Mapping) else None
+        if isinstance(name, str) and name:
+            return (
+                name,
+                preset if isinstance(preset, str) else None,
+                task if isinstance(task, str) else "",
+            )
+        break
+    return Failure(
+        "SESSION_NOT_FOUND",
+        f"Lead 日志里没有 {parent_tool_call_id} 的派发记录",
+        EXIT_INVALID_ARGUMENT,
+    )
+
+
+# Lead 不在世时成员会话的只读原因（S3-C1）：宿主错误信封只有 code/detail，原因写进 detail。
+LEAD_UNAVAILABLE = "lead_unavailable：Lead 会话不在世，成员会话只读"
+
+
+def _resume_member(
+    state: HostState,
+    session_id: str,
+    indexed: Mapping[str, object],
+    environ: Mapping[str, str],
+) -> ChildEntry | Failure:
+    """已结束成员续聊：保留团队归属，重挂运行时但不写 `session/start`（S3-C1）。
+
+    归属链只活在进程内：`depth=1` + 父链两键 + 名字 / preset 由 Lead 日志反查，条目登记
+    回 `state.children`（roster 的唯一真相）。围栏按成员自己日志里的 `sandbox` 与工作区
+    恢复，MUST NOT 退化成宿主启动默认值。
+    """
+    lead_id = indexed.get("parent_session_id")
+    tool_call_id = indexed.get("parent_tool_call_id")
+    assert isinstance(lead_id, str) and isinstance(tool_call_id, str)
+    lead = state.sessions.get(lead_id)
+    if lead is None or lead.status == SESSION_ENDED:
+        # 只读：可看历史（`/history/events` 走索引，不经这里），不能续聊、不能改归属。
+        return Failure("SESSION_READ_ONLY", LEAD_UNAVAILABLE, EXIT_INVALID_ARGUMENT)
+    limit = lead.settings.team_max_members
+    if len(roster_of(state, lead_id)) >= limit:
+        return Failure(
+            "TOO_MANY_MEMBERS",
+            f"同时在世的成员上限是 {limit}，{session_id} 没能续上",
+            EXIT_INVALID_ARGUMENT,
+        )
+    identity = _member_identity(lead.log.path, tool_call_id)
+    if isinstance(identity, Failure):
+        return identity
+    name, preset, task = identity
+    facts = _resume_facts(state, session_id)
+    if isinstance(facts, Failure):
+        return facts
+    prepared = assemble(
+        replace(state.defaults, resume=session_id, workspace=facts.workspace, **facts.values),
+        environ,
+        entry=ENTRY_HOST,
+        allow_danger_full_access=state.allow_danger_full_access,
+        allow_auto_approval=state.allow_auto_approval,
+        write_deny_provider=state.write_deny_provider,
+        attachment_root=state.attachments.root,
+    )
+    if isinstance(prepared, Failure):
+        return prepared
+    prepared = replace(
+        prepared,
+        settings=replace(
+            prepared.settings,
+            depth=1,
+            parent_session_id=lead_id,
+            parent_tool_call_id=tool_call_id,
+            team_enabled=True,
+            team_member_name=name,
+            subagent_preset=preset,
+        ),
+    )
+    env = _session_env(prepared, leases=state.leases, team=state.team, member=True)
+    title = task or str(indexed.get("title") or "")
+    if not register_child_started(
+        state,
+        env,
+        tool_call_id,
+        title,
+        asyncio.Event(),
+        name=name,
+        preset=preset,
+        resumed=True,
+    ):
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"成员名字 {name} 已经在 {lead_id} 的 roster 里",
+            EXIT_INVALID_ARGUMENT,
+        )
+    return state.children[session_id]
+
+
+def start_member_drive(state: HostState, session_id: str) -> asyncio.Task[None] | None:
+    """给停在 idle 的续聊成员起后台驱动：已有驱动在跑就复用，非续聊成员返回 `None`。
+
+    与 `team_spawn` 的成员任务同一个用处——让成员活过这次 HTTP 请求（`stop_members` 等它）。
+    """
+    entry = state.children.get(session_id)
+    if entry is None or not entry.resumed or entry.env is None:
+        return None
+    if entry.task is not None and not entry.task.done():
+        return entry.task
+    entry.task = asyncio.create_task(_drive_resumed_member(state, entry, entry.env))
+    return entry.task
+
+
+async def _drive_resumed_member(state: HostState, entry: ChildEntry, env: SessionEnv) -> None:
+    """续聊成员的轮驱动（S3-C1）：不写 `session/start`，只补「若干轮 → 收尾」这一段。
+
+    卡 4 的白名单不含 `loop/turn_loop.py`，所以不复用 `run_session_env`（它第一步固定写
+    `session/start`）。逐点照它的口径：轮边界取件、每轮恰一次 `run_turn` + `settle_turn` +
+    `member_turn_receipt`，取消置位或预算熔断时收尾；轮 / 步编号从日志事实接着数（`s{轮次}`）。
+    """
+    records = read_events(entry.log.path)
+    if isinstance(records, LogReadFailure):
+        return
+    turns = sum(1 for record in records if record.type == "turn/start")
+    steps = sum(1 for record in records if record.type == "step/start")
+    cancel = entry.cancel
+    turn = None
+    while True:
+        message = None if cancel.is_set() else take_team_message(env)
+        if message is None:
+            # 已有消息先取（取件先于等待）；停在轮边界就是可观察的 `idle`。
+            message = await wait_team_message(env, cancel, env.settings.team_idle_seconds)
+        if message is None:
+            break
+        turn = await run_turn(
+            env=env,
+            turn_id=f"s{turns + 1}",
+            first_step_index=steps + 1,
+            cancel=cancel,
+            user_message=message.content,
+            message_source=message.source(),
+        )
+        if turn.stop_reason not in STOP_REASONS:
+            # 内核坏了：不再开轮，也不写 `session/end`（与 `run_session_env` 同一条口径）。
+            return
+        turns += 1
+        steps += turn.steps
+        settlement = settle_turn(env=env, turn=turn, steps=steps, goal_round=False)
+        if settlement.failure is not None:
+            return
+        emit_member_turn_receipt(env, turn=turns, stop_reason=turn.stop_reason, steps=steps)
+        if turn.stop_reason == STOP_TEAM_BUDGET_EXCEEDED:
+            break
+    if turn is not None:
+        end_session(env=env, stop_reason=turn.stop_reason, steps=steps)
+    # 收尾登记与派发路径同一个回调：摘活条目、写索引（父链仍取 settings）、通知 Lead。
+    child_finished(state, env)
 
 
 def _seed_attachments(handle: HostSession, records: Sequence[EventRecord]) -> None:

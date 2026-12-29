@@ -152,21 +152,18 @@ test("标题栏：标题与三页签左对齐置顶，右栏开关同属标题�
   const tabs = page.getByTestId("view-conversation");
   const railToggle = page.getByTestId("right-rail-toggle");
 
-  // 三者在同一标题栏里；标题与页签同一条左竖线。
+  // 三者在同一 52px 单行标题栏里，垂直中心对齐。
   for (const element of [title, tabs, railToggle]) {
     await expect(element).toBeVisible();
     expect(await topbar.evaluate((bar, node) => bar.contains(node), await element.elementHandle())).toBe(true);
   }
+  const barBox = (await topbar.boundingBox())!;
+  expect(barBox.height).toBeLessThanOrEqual(53);
   const titleBox = (await title.boundingBox())!;
-  const tabsBox = (await tabs.boundingBox())!;
-  expect(Math.abs(titleBox.x - tabsBox.x)).toBeLessThanOrEqual(1);
-  expect(tabsBox.y).toBeGreaterThan(titleBox.y);
-
-  // 右栏开关与标题同一竖直高度（与折叠/展开无关）。
   const toggleBox = (await railToggle.boundingBox())!;
-  const inTitleBand =
-    toggleBox.y >= titleBox.y - 2 && toggleBox.y + toggleBox.height <= tabsBox.y + tabsBox.height;
-  expect(inTitleBand).toBe(true);
+  for (const box of [titleBox, (await tabs.boundingBox())!, toggleBox]) {
+    expect(Math.abs(box.y + box.height / 2 - (barBox.y + barBox.height / 2))).toBeLessThanOrEqual(4);
+  }
 
   // 标题栏底边有发丝线，正文在它下面滚。
   const border = await topbar.evaluate((element) => getComputedStyle(element).borderBottomWidth);
@@ -224,6 +221,6 @@ test("三栏可拖拽调宽并持久化", async ({ page, request }) => {
   await page.mouse.move(extreme.x - 2000, extreme.y + 120, { steps: 4 });
   await page.mouse.up();
   const clamped = (await rail.boundingBox())!.width;
-  expect(clamped).toBeLessThanOrEqual(560);
+  expect(clamped).toBeLessThanOrEqual(760);
   await expectNoPageScroll(page);
 });

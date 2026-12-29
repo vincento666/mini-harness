@@ -131,6 +131,11 @@ a {
   flex-direction: column;
 }
 
+.side-topbar { height: 52px; margin: -10px -10px 0; padding: 0 12px; display: flex; align-items: center; justify-content: flex-end; }
+.side-topbar .icon-btn { width: 26px; height: 26px; border-radius: 6px; color: rgb(var(--label-tertiary)); }
+@media (min-width: 720px) { .app.side-collapsed .sidebar, .app.side-collapsed > [data-testid="sidebar-resizer"] { display: none; } }
+@media (max-width: 719px) { .side-topbar, .sidebar-expand-btn { display: none; } }
+
 .side-menu-sec {
   padding: 2px 0 8px;
   border-bottom: 1px solid var(--border-l1);
@@ -146,17 +151,19 @@ a {
 }
 
 .brand-mark {
-  width: 20px;
-  height: 20px;
+  --brand-mark-size: 16.5px;
+  --brand-mark-color: #c87762;
+  width: var(--brand-mark-size);
+  height: var(--brand-mark-size);
   display: grid;
   place-items: center;
-  color: var(--brand-kapok);
+  color: var(--brand-mark-color);
   flex: none;
 }
 
 .brand-mark svg {
-  width: 20px;
-  height: 20px;
+  width: var(--brand-mark-size);
+  height: var(--brand-mark-size);
   display: block;
 }
 
@@ -871,6 +878,11 @@ a {
   align-self: center;
 }
 
+.session-topbar.has-sidebar-expand { grid-template-columns: 28px minmax(0, 1fr) auto; }
+.session-topbar.has-sidebar-expand .session-head, .session-topbar.has-sidebar-expand .canvas-tabs { grid-column: 2; }
+.session-topbar.has-sidebar-expand .session-rail-toggle { grid-column: 3; }
+.sidebar-expand-btn { grid-column: 1; grid-row: 1; align-self: center; justify-self: start; }
+
 /* 窄屏只留工作区这一项小字，其余元信息让位给标题与状态。 */
 @media (max-width: 900px) {
   .session-meta [data-meta-extra] {
@@ -925,6 +937,17 @@ a {
   color: rgb(var(--label-primary));
   box-shadow: inset 0 0 0 0.5px var(--border-l2);
 }
+
+/* v10.3 S4：主会话顶栏 52px 单行化（覆盖旧两行网格）。 */
+.session-topbar { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 20px; }
+.session-head { flex: 0 1 auto; align-items: center; gap: 8px; }
+.session-title { font-size: 15px; line-height: 22px; }
+.canvas-tabs { height: 28px; margin: 0 0 0 4px; }
+.canvas-tabs .segment { height: 26px; }
+.team-pill { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px; background: rgb(var(--label-primary) / 0.06); border: 0.5px solid var(--border-l2); color: rgb(var(--label-secondary)); font-size: 10.5px; font-weight: 500; white-space: nowrap; }
+.team-pill.member { background: rgb(var(--label-primary) / 0.04); color: rgb(var(--label-tertiary)); }
+.session-topbar-right { flex: none; margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.session-brief-toggle, .session-rail-toggle { flex: none; }
 
 .status {
   display: inline-flex;
@@ -2104,6 +2127,15 @@ a {
   background: var(--interactive-active);
 }
 
+.tool-btn.c-plus {
+  width: 27px;
+  height: 27px;
+  margin-right: 3px;
+  border: 1px solid rgb(var(--line-strong));
+  border-radius: 50%;
+  color: rgb(var(--label-secondary));
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
@@ -2131,6 +2163,17 @@ a {
   cursor: default;
 }
 
+.chip.model-chip {
+  margin-left: auto;
+  padding: 0 6px 0 8px;
+  gap: 4px;
+  font-weight: 400;
+}
+
+.chip.model-chip .chev {
+  margin-left: 0;
+}
+
 .chip[aria-expanded="true"] {
   background: var(--ghost-active-fill);
   color: rgb(var(--label-primary));
@@ -2141,6 +2184,37 @@ a {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.perm-axes {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--label-primary));
+  white-space: nowrap;
+}
+
+.ctx-ring-btn {
+  width: 28px;
+  height: 28px;
+  margin-left: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgb(var(--label-tertiary));
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.ctx-ring-btn:hover {
+  background: var(--interactive-hover);
+}
+
+.ctx-ring-btn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .chip .chev {
@@ -2181,13 +2255,16 @@ a {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0 18px;
-  padding: 4px 8px 0;
-  font-size: 12px;
+  gap: 0 7px;
+  max-width: 740px;
+  margin: 5px auto 0;
+  padding: 0 3px;
+  font-size: 11px;
   line-height: 20px;
-  color: rgb(var(--label-tertiary));
+  color: rgb(var(--label-caption));
   font-variant-numeric: tabular-nums;
   text-align: center;
+  user-select: none;
 }
 
 /* 三组统计各带图标，组内用「·」分隔，组间只留间距；整行居中。 */
@@ -2196,7 +2273,7 @@ a {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 18px;
+  gap: 4px 12px;
   border: 0;
   padding: 0;
   background: transparent;

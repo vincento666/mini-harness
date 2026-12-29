@@ -2326,6 +2326,116 @@ def test_a_message_starts_a_turn(tmp_path: Path) -> None:
         _stop(process)
 
 
+def test_a_quoted_reply_pins_the_target_snapshot(tmp_path: Path) -> None:
+    """S3-D（卡 5 的 Q1 / Q2 / Q4 / Q5 / Q7）：引用只认服务端按 `quote_seq` 固化的快照。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    short = tmp_path / "short.json"
+    short.write_text(
+        json.dumps([{"content": "好", "finish_reason": "stop"}] * 2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    long_text = "长" * 2500
+    long_fixture = tmp_path / "long.json"
+    long_fixture.write_text(
+        json.dumps(
+            [
+                {"content": long_text, "finish_reason": "stop"},
+                {"content": "好", "finish_reason": "stop"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    port = _free_port()
+    process = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir))
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            session_id = _create_session(client, workspace, short)
+            client.post(
+                f"/sessions/{session_id}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            _wait_until_idle(client, session_id)
+            log = session_dir / f"{session_id}.jsonl"
+            records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            target = next(record for record in records if record["type"] == "model/response")
+            stray_user = next(record for record in records if record["type"] == "user/message")
+            stray_request = next(record for record in records if record["type"] == "model/request")
+            before = sum(1 for record in records if record["type"] == "user/message")
+
+            quoted = client.post(
+                f"/sessions/{session_id}/messages",
+                headers=_headers(),
+                json={"content": "引用一句", "quote_seq": target["seq"]},
+            )
+            assert quoted.status_code == 202, quoted.text
+            _wait_until_idle(client, session_id)
+            records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            messages = [record for record in records if record["type"] == "user/message"]
+            # Q1：五键快照，目标与正文按 `quote_seq` 固化；Q2：`content` 只放本次输入。
+            snapshot = messages[-1]["payload"]["quote"]
+            assert set(snapshot) == {"seq", "role", "text", "digest", "truncated"}
+            assert (snapshot["seq"], snapshot["role"], snapshot["text"]) == (
+                target["seq"],
+                "assistant",
+                "好",
+            )
+            assert snapshot["truncated"] is False
+            assert re.fullmatch(r"[0-9a-f]{64}", snapshot["digest"])
+            assert messages[-1]["payload"]["content"] == "引用一句"
+
+            # Q4 / Q5：目标不存在、摘要或非 assistant 行都拒绝，且日志一个字节不新增。
+            for quote_seq, code in (
+                (987_654_321, "QUOTE_TARGET_NOT_FOUND"),
+                (stray_user["seq"], "QUOTE_TARGET_NOT_QUOTABLE"),
+                (stray_request["seq"], "QUOTE_TARGET_NOT_QUOTABLE"),
+            ):
+                refused = client.post(
+                    f"/sessions/{session_id}/messages",
+                    headers=_headers(),
+                    json={"content": "再来", "quote_seq": quote_seq},
+                )
+                assert refused.status_code == 400, refused.text
+                assert refused.json()["error"]["code"] == code
+            after = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            assert sum(1 for record in after if record["type"] == "user/message") == before + 1
+
+            # Q7：超 2000 字符只截断、不摘要，`digest` 仍对原文取。
+            long_id = _create_session(client, workspace, long_fixture)
+            client.post(
+                f"/sessions/{long_id}/messages", headers=_headers(), json={"content": "任务"}
+            )
+            _wait_until_idle(client, long_id)
+            long_log = session_dir / f"{long_id}.jsonl"
+            long_records = [
+                json.loads(line) for line in long_log.read_text(encoding="utf-8").splitlines()
+            ]
+            long_target = next(
+                record for record in long_records if record["type"] == "model/response"
+            )
+            client.post(
+                f"/sessions/{long_id}/messages",
+                headers=_headers(),
+                json={"content": "引用长文", "quote_seq": long_target["seq"]},
+            )
+            _wait_until_idle(client, long_id)
+            long_records = [
+                json.loads(line) for line in long_log.read_text(encoding="utf-8").splitlines()
+            ]
+            long_quote = [record for record in long_records if record["type"] == "user/message"][
+                -1
+            ]["payload"]["quote"]
+            assert long_quote["truncated"] is True
+            assert long_quote["text"] == long_text[:2000]
+            assert re.fullmatch(r"[0-9a-f]{64}", long_quote["digest"])
+    finally:
+        _stop(process)
+
+
 def test_create_session_writes_the_host_entry(tmp_path: Path) -> None:
     session_dir = tmp_path / "sessions"
     workspace = tmp_path / "workspace"
@@ -2792,7 +2902,7 @@ def test_host_starts_and_health_is_public(tmp_path: Path) -> None:
         assert response.json() == {
             "protocol": 1,
             "sessions": 0,
-            "features": ["delta", "chunks"],
+            "features": ["delta", "chunks", "quote"],
             "capabilities": {
                 "allow_danger_full_access": False,
                 "allow_auto_approval": False,

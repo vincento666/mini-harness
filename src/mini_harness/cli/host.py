@@ -68,6 +68,7 @@ from mini_harness.session.assembly import (
     request_from_args,
 )
 from mini_harness.session.host import (
+    LEAD_UNAVAILABLE,
     MAX_SESSIONS,
     QUEUE_DEPTH,
     SESSION_ENDED,
@@ -83,12 +84,15 @@ from mini_harness.session.host import (
     expand_skill_command,
     request_title,
     resolve_approval,
+    resolve_member_approval,
     resolve_question,
+    resolve_quote,
     resume_session,
     run_command,
     select_model,
     select_permission,
     shutdown,
+    start_member_drive,
     stop_members,
     submit_message,
     visible_skills,
@@ -401,6 +405,12 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
     "WORKSPACE_MISSING": (409, "WORKSPACE_MISSING"),
     "MODEL_UNAVAILABLE": (400, "MODEL_UNAVAILABLE"),
     "PERMISSION_UNAVAILABLE": (400, "PERMISSION_UNAVAILABLE"),
+    # 引用定向回复（S3-D）：目标不存在 / 不可引用。
+    "QUOTE_TARGET_NOT_FOUND": (400, "QUOTE_TARGET_NOT_FOUND"),
+    "QUOTE_TARGET_NOT_QUOTABLE": (400, "QUOTE_TARGET_NOT_QUOTABLE"),
+    # 成员续聊（S3-C1）：Lead 不在世时会话只读；续聊成员数到上限。
+    "SESSION_READ_ONLY": (409, "SESSION_READ_ONLY"),
+    "TOO_MANY_MEMBERS": (429, "TOO_MANY_MEMBERS"),
     "LOG_WRITE_FAILED": (500, "INTERNAL"),
     "CREDENTIALS_UNAVAILABLE": (500, "CREDENTIALS_UNAVAILABLE"),
     "CREDENTIALS_WRITE_FAILED": (500, "CREDENTIALS_WRITE_FAILED"),
@@ -411,6 +421,18 @@ _FAILURE_TABLE: dict[str, tuple[int, str]] = {
 def _failure_response(failure: Failure) -> web.Response:
     status, code = _FAILURE_TABLE.get(failure.code, (400, "INVALID_ARGUMENT"))
     return _error(status, code, failure.detail)
+
+
+def _member_read_only(state: HostState, session_id: str) -> bool:
+    """索引里的成员条目是不是「Lead 不在世」：与 `_resume_member` 的守卫同一条谓词。"""
+    indexed = state.index.get(session_id)
+    if indexed is None or indexed.get("depth") != 1:
+        return False
+    lead_id = indexed.get("parent_session_id")
+    if not isinstance(lead_id, str):
+        return False
+    lead = state.sessions.get(lead_id)
+    return lead is None or lead.status == SESSION_ENDED
 
 
 def _cors_headers(origin: str) -> dict[str, str]:
@@ -691,7 +713,7 @@ class HostServer:
             {
                 "protocol": PROTOCOL_VERSION,
                 "sessions": self._state.session_count(),
-                "features": ["delta", "chunks"],
+                "features": ["delta", "chunks", "quote"],
                 "capabilities": _capabilities(self._state),
             }
         )
@@ -1328,7 +1350,13 @@ class HostServer:
         handle = self._state.sessions.get(session_id)
         if handle is None:
             child = self._state.children.get(session_id)
-            if child is None or child.name is None:
+            if child is None:
+                # 已结束的成员还没续聊：Lead 不在世时消息面与会话面同一条只读口径，
+                # 其余情形仍是「先 resume 再发」（既有 404，S3-C1）。
+                if _member_read_only(self._state, session_id):
+                    return _error(409, "SESSION_READ_ONLY", LEAD_UNAVAILABLE)
+                return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+            if child.name is None:
                 return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
             return await self._post_member_message(request, session_id, child)
         try:
@@ -1338,6 +1366,16 @@ class HostServer:
         content = body.get("content", "") if isinstance(body, dict) else None
         if not isinstance(content, str):
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        quote = None
+        if isinstance(body, dict) and "quote_seq" in body:
+            # 引用只认服务端快照：客户端只给 `quote_seq`，正文由日志固化（卡 5 / S3-D）。
+            quote_seq = body.get("quote_seq")
+            if isinstance(quote_seq, bool) or not isinstance(quote_seq, int) or quote_seq < 0:
+                return _error(400, "INVALID_ARGUMENT", "quote_seq 必须是非负整数")
+            resolved = resolve_quote(handle.log, quote_seq)
+            if isinstance(resolved, Failure):
+                return _failure_response(resolved)
+            quote = resolved
         raw_attachments = body.get("attachments", []) if isinstance(body, dict) else None
         if not isinstance(raw_attachments, list) or not all(
             isinstance(item, str) for item in raw_attachments
@@ -1366,7 +1404,7 @@ class HostServer:
                     f"附件 {attachment_id} 不是本会话上传过的 id",
                 )
             refs.append(stored)
-        accepted = submit_message(handle, content, attachments=tuple(refs))
+        accepted = submit_message(handle, content, quote=quote, attachments=tuple(refs))
         if isinstance(accepted, Failure):
             if accepted.code == "SESSION_BUSY":
                 # 消息队列满：spec 的 `/messages` 场景写死 429（DELETE 段中才是 409）。
@@ -1388,6 +1426,9 @@ class HostServer:
 
         不 mid-turn 打断：模型请求与工具调用不可取消、不可插队；忙时 `queued=true`，停在
         轮边界时 `queued=false`（下一个轮询间隔内自取）。
+
+        续聊成员（S3-C1）停在 idle 时没有 `run_session_env` 的循环在等它：入队之后由
+        `start_member_drive` 起后台驱动，消息由驱动在轮边界取走并开新轮。
         """
         try:
             body = await request.json()
@@ -1396,12 +1437,18 @@ class HostServer:
         content = body.get("content") if isinstance(body, dict) else None
         if not isinstance(content, str) or not content.strip():
             return _error(400, "INVALID_ARGUMENT", "content 必须是非空字符串")
+        if isinstance(body, dict) and "quote_seq" in body:
+            # 引用 v1 只做 Lead 会话内（卡 5 的非目标）：成员会话显式拒绝，不静默丢掉。
+            return _error(400, "INVALID_ARGUMENT", "成员会话不支持引用")
+        driving = child.task is not None and not child.task.done()
         delivered = deliver_human_message(self._state, session_id, content)
         if delivered.outcome == TEAM_QUEUE_FULL:
             return _error(429, "TEAM_QUEUE_FULL", delivered.content)
         if delivered.outcome != "OK":
             return _error(404, "SESSION_NOT_FOUND", delivered.content)
-        queued = bool((delivered.meta or {}).get("queued"))
+        if not driving:
+            start_member_drive(self._state, session_id)
+        queued = driving or bool((delivered.meta or {}).get("queued"))
         return web.json_response(
             {"turn_id": None, "cursor": child.log.last_seq, "queued": queued},
             status=202,
@@ -1521,7 +1568,8 @@ class HostServer:
     async def _post_approval(self, request: web.Request) -> web.Response:
         session_id = request.match_info["session_id"]
         handle = self._state.sessions.get(session_id)
-        if handle is None:
+        # 应答面 = 根会话 + 运行中成员（S3-A）；两者都没有就是没有这个会话。
+        if handle is None and session_id not in self._state.children:
             return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
         try:
             body = await request.json()
@@ -1531,7 +1579,14 @@ class HostServer:
         if decision not in {"approve", "deny"}:
             return _error(400, "INVALID_ARGUMENT", 'decision 只接受 "approve" 或 "deny"')
         tool_call_id = request.match_info["tool_call_id"]
-        if not resolve_approval(handle, tool_call_id, approve=decision == "approve"):
+        resolved = (
+            resolve_approval(handle, tool_call_id, approve=decision == "approve")
+            if handle is not None
+            else resolve_member_approval(
+                self._state, session_id, tool_call_id, approve=decision == "approve"
+            )
+        )
+        if not resolved:
             return _error(404, "SESSION_NOT_FOUND", f"没有待决的审批：{tool_call_id}")
         return web.json_response({"resolved": True}, status=200)
 
