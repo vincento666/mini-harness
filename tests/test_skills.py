@@ -26,11 +26,13 @@ from mini_harness.skills import (
     Skill,
     SkillDiscovery,
     catalog_text,
-    discover_skills,
     merge_skill_layer,
     read_skill_body,
     render_catalog_message,
     skill_content,
+)
+from mini_harness.skills import (
+    discover_skills as _discover_skills,
 )
 from paths import HELLO_SCENARIO
 from tool_harness import build_session_env, dispatch_call
@@ -58,6 +60,23 @@ def _names(skills: tuple[Skill, ...]) -> list[str]:
     return [skill.name for skill in skills]
 
 
+def discover_skills(workspace: Path, environ: dict[str, str]) -> SkillDiscovery:
+    """本模块的判据只看项目/用户层：内置层随包发布，与这些用例无关，屏掉再看。
+
+    内置层有自己的判据（`test_the_builtin_layer_ships_skill_creator`），不让每个根
+    顺序用例都被「包里多了一个技能」牵动。
+    """
+    found = _discover_skills(workspace, environ)
+    return SkillDiscovery(
+        tuple(skill for skill in found.skills if skill.source != "bundled"), found.complete
+    )
+
+
+def _logs(caplog: object) -> list[str]:
+    """这一轮捕获到的 warning 文本；判据只认「路径 + 原因」两条值。"""
+    return [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]  # type: ignore[attr-defined]
+
+
 def test_four_roots_are_discovered_in_rank_order(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     home = tmp_path / "home"
@@ -82,6 +101,114 @@ def test_same_name_prefers_the_lower_rank(tmp_path: Path) -> None:
     assert _names(skills) == ["tdd"]
     assert skills[0].rank == 100
     assert read_skill_body(skills[0]).strip() == "项目内"
+
+
+def test_project_skills_are_discovered_upwards_from_the_discovery_root(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    root = repo / "pkg" / "app"
+    _skill(root / ".mini-harness" / "skills", "near")
+    _skill(repo / ".minihns" / "skills", "far")
+
+    skills = {skill.name: skill for skill in discover_skills(root, {}).skills}
+
+    assert sorted(skills) == ["far", "near"]
+    assert skills["near"].rank < skills["far"].rank
+
+
+def test_a_nearer_project_directory_wins_on_the_same_name(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    root = repo / "pkg" / "app"
+    _skill(root.parent / ".mini-harness" / "skills", "deploy", body="更近")
+    _skill(repo / ".mini-harness" / "skills", "deploy", body="更远")
+
+    skills = discover_skills(root, {}).skills
+
+    assert _names(skills) == ["deploy"]
+    assert read_skill_body(skills[0]).strip() == "更近"
+    assert skills[0].path == root.parent / ".mini-harness" / "skills" / "deploy" / "SKILL.md"
+
+
+def test_the_new_project_root_beats_the_legacy_one_in_the_same_directory(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    _skill(root / ".mini-harness" / "skills", "tdd", body="新根")
+    _skill(root / ".minihns" / "skills", "tdd", body="旧根")
+
+    skills = discover_skills(root, {}).skills
+
+    assert _names(skills) == ["tdd"]
+    assert skills[0].path == root / ".mini-harness" / "skills" / "tdd" / "SKILL.md"
+
+
+def test_the_skill_path_is_the_absolute_source_file(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    root = tmp_path / "ws"
+    root.mkdir()
+    written = _skill(home / "skills", "review")
+
+    skills = discover_skills(root, {"MINIHNS_HOME": str(home)}).skills
+
+    assert skills[0].path == written
+    assert skills[0].path.is_absolute()
+    assert skills[0].source == "user"
+
+
+def test_an_unclosed_frontmatter_is_skipped_with_a_warning(tmp_path: Path, caplog: object) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    broken = root / "unclosed"
+    broken.mkdir(parents=True)
+    path = broken / "SKILL.md"
+    path.write_text("---\nname: unclosed\ndescription: d\n正文里的 name: 不算\n", encoding="utf-8")
+    caplog.set_level("WARNING")  # type: ignore[attr-defined]
+
+    skills = discover_skills(tmp_path / "ws", {}).skills
+
+    assert skills == ()
+    assert any(str(path) in text and "未闭合" in text for text in _logs(caplog))
+
+
+def test_a_broken_entry_does_not_hide_a_good_one(tmp_path: Path, caplog: object) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    (root / "Broken_Name").mkdir(parents=True)
+    bad = root / "Broken_Name" / "SKILL.md"
+    bad.write_text("---\nname: Broken_Name\ndescription: d\n---\n", encoding="utf-8")
+    _skill(root, "good")
+    caplog.set_level("WARNING")  # type: ignore[attr-defined]
+
+    skills = discover_skills(tmp_path / "ws", {}).skills
+
+    assert _names(skills) == ["good"]
+    assert any(str(bad) in text for text in _logs(caplog))
+
+
+def test_a_non_utf8_skill_file_is_skipped_with_a_warning(tmp_path: Path, caplog: object) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    broken = root / "binary"
+    broken.mkdir(parents=True)
+    path = broken / "SKILL.md"
+    path.write_bytes(b"---\nname: binary\ndescription: \xff\xfe\n---\n")
+    caplog.set_level("WARNING")  # type: ignore[attr-defined]
+
+    assert discover_skills(tmp_path / "ws", {}).skills == ()
+    assert any(str(path) in text for text in _logs(caplog))
+
+
+def test_a_missing_name_is_skipped_with_a_warning(tmp_path: Path, caplog: object) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    no_name = root / "nameless"
+    no_name.mkdir(parents=True)
+    path = no_name / "SKILL.md"
+    path.write_text("---\ndescription: 只有描述\n---\n正文\n", encoding="utf-8")
+    caplog.set_level("WARNING")  # type: ignore[attr-defined]
+
+    assert discover_skills(tmp_path / "ws", {}).skills == ()
+    assert any("缺 name" in text for text in _logs(caplog))
+
+
+def test_an_invalid_user_invocable_value_drops_the_skill(tmp_path: Path) -> None:
+    root = tmp_path / "ws" / ".mini-harness" / "skills"
+    _raw_skill(root, "bad", "name: bad\ndescription: d\nuser-invocable: maybe")
+
+    assert discover_skills(tmp_path / "ws", {}).skills == ()
 
 
 def test_invalid_names_and_nested_directories_are_skipped(tmp_path: Path) -> None:
@@ -294,8 +421,10 @@ def test_session_start_records_the_catalog(tmp_path: Path) -> None:
     logs = sorted(workspace.glob("sessions/*.jsonl"))
     records = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
     start = next(record["payload"] for record in records if record["type"] == "session/start")
-    assert start["skills"][0]["name"] == "tdd"
-    assert start["skills"][0]["rank"] == 100
+    assert {item["name"]: item["rank"] for item in start["skills"]} == {
+        "skill-creator": 600,
+        "tdd": 100,
+    }
     assert "正文" not in json.dumps(start["skills"])
 
 
@@ -612,6 +741,47 @@ def test_an_invalid_policy_value_drops_the_skill(tmp_path: Path) -> None:
     assert discover_skills(tmp_path / "ws", {}).skills == ()
 
 
+def test_the_builtin_layer_ships_skill_creator(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    root = tmp_path / "ws"
+    root.mkdir()
+
+    skills = _discover_skills(root, {"MINIHNS_HOME": str(home)}).skills
+
+    bundled = {skill.name: skill for skill in skills if skill.source == "bundled"}
+    assert list(bundled) == ["skill-creator"]
+    skill = bundled["skill-creator"]
+    assert skill.rank == 600
+    assert skill.path.name == "SKILL.md"
+    assert skill.path.parent.name == "skill-creator"
+    assert skill.path.parent.parent.name == "builtin_skills"
+    # 内置技能的描述是对模型可见的触发面，不能是空壳。
+    assert "技能" in skill.description
+
+
+def test_a_project_skill_still_beats_the_builtin_one(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    root = tmp_path / "ws"
+    _skill(root / ".mini-harness" / "skills", "skill-creator", description="项目版")
+
+    skills = _discover_skills(root, {"MINIHNS_HOME": str(home)}).skills
+
+    winner = next(skill for skill in skills if skill.name == "skill-creator")
+    assert winner.rank == 100
+    assert winner.source == "project"
+    assert winner.description == "项目版"
+
+
+def test_a_skill_is_only_discovered_once_across_layers(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    root = tmp_path / "ws"
+    _skill(root / ".mini-harness" / "skills", "skill-creator")
+
+    skills = _discover_skills(root, {"MINIHNS_HOME": str(home)}).skills
+
+    assert _names(skills).count("skill-creator") == 1
+
+
 def test_a_missing_description_drops_the_skill(tmp_path: Path) -> None:
     root = tmp_path / "ws" / ".minihns" / "skills"
     _raw_skill(root, "nodesc", "name: nodesc")
@@ -632,7 +802,11 @@ def test_payload_lists_only_model_invocable(tmp_path: Path) -> None:
     payload = next(
         record["payload"] for record in _chat_log(workspace) if record["type"] == "session/start"
     )
-    assert [item["name"] for item in payload["skills"]] == ["both", "model-only"]
+    assert [item["name"] for item in payload["skills"]] == [
+        "both",
+        "model-only",
+        "skill-creator",
+    ]
 
 
 async def test_the_skill_tool_rejects_a_model_disabled_skill(tmp_path: Path) -> None:
@@ -795,16 +969,19 @@ def test_a_preset_skill_layer_reaches_the_child_only(tmp_path: Path) -> None:
         payload = next(record["payload"] for record in records if record["type"] == "session/start")
         logs[payload["entry"]] = path
         starts[payload["entry"]] = payload
-    assert {item["name"]: item["description"] for item in starts["run"]["skills"]} == {
-        "tdd": "全局"
-    }
-    assert {item["name"]: item["description"] for item in starts["subagent"]["skills"]} == {
+
+    def local(payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """内置层随包发布，与 preset 分层无关。"""
+        return [item for item in payload["skills"] if item["source"] != "bundled"]
+
+    assert {item["name"]: item["description"] for item in local(starts["run"])} == {"tdd": "全局"}
+    assert {item["name"]: item["description"] for item in local(starts["subagent"])} == {
         "extra": "子会话独有",
         "tdd": "preset",
     }
     # 摘要带层名：父是 project 根，子是 preset provider 的名字。
-    assert {item["name"]: item["source"] for item in starts["run"]["skills"]} == {"tdd": "project"}
-    assert {item["name"]: item["source"] for item in starts["subagent"]["skills"]} == {
+    assert {item["name"]: item["source"] for item in local(starts["run"])} == {"tdd": "project"}
+    assert {item["name"]: item["source"] for item in local(starts["subagent"])} == {
         "extra": "preset:reader",
         "tdd": "preset:reader",
     }
@@ -870,5 +1047,5 @@ def test_a_missing_preset_skill_directory_starts_the_child_anyway(tmp_path: Path
         for record in map(json.loads, path.read_text(encoding="utf-8").splitlines())
         if record["type"] == "session/start" and record["payload"].get("entry") == "subagent"
     )
-    assert [item["name"] for item in child["skills"]] == ["tdd"]
+    assert [item["name"] for item in child["skills"]] == ["skill-creator", "tdd"]
     assert "skills_incomplete" not in child

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from mini_harness.session.assembly import AssemblyRequest, Failure, Prepared, assemble
+from mini_harness.tools.schedule_tools import SCHEDULE_TOOL_NAMES
 
 
 def test_assemble_returns_a_prepared_for_a_mock_request(tmp_path: Path) -> None:
@@ -57,6 +58,7 @@ def test_assemble_returns_a_prepared_for_a_mock_request(tmp_path: Path) -> None:
         "update_goal",
         "memory",
         "memory_write_topic",
+        *SCHEDULE_TOOL_NAMES,
     ]
 
 
@@ -87,7 +89,7 @@ def test_assemble_builds_one_registry_behind_the_settings_snapshot(tmp_path: Pat
     assert isinstance(prepared, Prepared)
     assert prepared.components.skill.info.id == "skill/filesystem"
     assert prepared.components.skill.snapshot().skills == prepared.settings.skills
-    assert [skill.name for skill in prepared.settings.skills] == ["tdd"]
+    assert [skill.name for skill in prepared.settings.skills] == ["skill-creator", "tdd"]
 
 
 def test_assemble_records_the_skill_catalog_before_the_subagent_in_the_manifest(

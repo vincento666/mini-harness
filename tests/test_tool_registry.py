@@ -18,6 +18,7 @@ from mini_harness.tools.registry import (
     ToolRegistry,
     ToolResult,
 )
+from mini_harness.tools.schedule_tools import SCHEDULE_TOOL_NAMES
 from tool_harness import dispatch_call
 
 _FIVE_TOOLS = ["read", "write", "edit", "glob", "grep"]
@@ -275,6 +276,7 @@ _BUILTIN_TOOLS = [
     "update_goal",
     "memory",
     "memory_write_topic",
+    *SCHEDULE_TOOL_NAMES,
 ]
 
 

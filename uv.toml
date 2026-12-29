@@ -1,0 +1,6 @@
+# 锁文件 uv.lock 的包源是官方 PyPI（https://pypi.org/simple）。内网镜像
+# mirrors.volces.com 缺 aiohttp==3.14.5，`uv run` / `uv lock --check` 按默认 index
+# 重新解析时会 exit 1。这里把项目默认 index 固定为锁文件的来源，不改变依赖 pin 与锁文件。
+[[index]]
+url = "https://pypi.org/simple"
+default = true

@@ -115,6 +115,7 @@
 
 2. **M13 目标轮次**：1.1–5.10 已落，6.1/6.3/6.4 已完成；只剩 6.2 UAT（场次 1/2 已按 D15 改口，人跑）。M13 之后是 `align-turn-step-naming`（C 方案，单立 change）→ M15a 进程收容 → MEM1 基础记忆 → E1 → E2。逐组件缺口见 `docs/reference/dsh-core-components.md`。
 3. 并行支撑轨：**E1 评测已归档**（`scripts/eval/` runner + 三任务 + 30 字段报告，首 token 走 durable 流式字段）；E2 组件接缝在 M 核心之后。
+4. **候选（待 L3 裁决，未立项）**：ACP 外部成员支撑轨的定稿路线在 `docs/agent-team/05-acp-external-member.md`；A1–A13 拍板之前不开工，壳侧（M2b）冻结。
 
 ## 开放缺口
 

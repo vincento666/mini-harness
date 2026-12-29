@@ -251,6 +251,35 @@ describe("会话标题由宿主模型总结", () => {
     expect(titleCalls).toHaveLength(0);
   });
 
+  it.each([
+    ["TEAM_QUEUE_FULL", "消息没有投递：成员收件箱已满 64 条", "收件箱队列已满"],
+    ["SESSION_BUSY", "会话的待跑队列已满", "上一条还在跑"],
+    ["SESSION_BUSY", "消息没有投递：成员收件箱已满 64 条", "收件箱队列已满"],
+  ])("429 %s 显示对应提示：%s", async (code, detail, hint) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ error: { code, detail } }), {
+          status: 429,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    useAppStore.setState({
+      currentSessionId: "s1",
+      sessions: [entry()],
+      projection: initialProjection,
+      composerError: null,
+      pending: [],
+    });
+
+    const result = await useAppStore.getState().sendMessage("继续");
+
+    expect(result).toBe("busy");
+    expect(useAppStore.getState().composerError).toBe(hint);
+    expect(useAppStore.getState().pending).toHaveLength(0);
+  });
+
   it("受理新消息后自增锚点请求：App 据此把新气泡钉到视口上缘", async () => {
     vi.stubGlobal(
       "fetch",

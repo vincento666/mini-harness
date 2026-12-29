@@ -192,7 +192,12 @@ def _records(log: EventLog) -> list[EventRecord]:
 
 
 def _messages(log: EventLog) -> list[dict[str, Any]]:
-    return [record.payload for record in _records(log) if record.type == "user/message"]
+    # 内置技能让每个会话都带一条 `skill-catalog` 用户消息；它不是团队消息，剔掉再判。
+    return [
+        record.payload
+        for record in _records(log)
+        if record.type == "user/message" and record.payload.get("source") != "skill-catalog"
+    ]
 
 
 def _outcomes(log: EventLog) -> list[str]:
@@ -1243,7 +1248,9 @@ async def test_the_human_routing_asks_the_human_once_per_question(tmp_path: Path
     await _until(lambda: question_id in lead.questions, "问题没有投给人的问答门")
 
     assert list(lead.questions) == [question_id]
-    assert [message for message in state.inbox(lead.log.session_id) if "提问" in message.content] == []
+    assert [
+        message for message in state.inbox(lead.log.session_id) if "提问" in message.content
+    ] == []
 
     assert resolve_question(lead, question_id, answer="用方案 B") is True
     await _until(lambda: "tool/result" in _types(path), "人的回答没有回到成员那次调用")
@@ -1264,7 +1271,9 @@ async def test_the_off_routing_turns_the_question_away_without_suspending(tmp_pa
         ("q1", "QUESTION_UNAVAILABLE")
     ]
     assert state.member_questions == {}
-    assert [message for message in state.inbox(lead.log.session_id) if "提问" in message.content] == []
+    assert [
+        message for message in state.inbox(lead.log.session_id) if "提问" in message.content
+    ] == []
 
     await state.team.stop(sender=lead.env, target="scout")
 

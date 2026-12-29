@@ -259,7 +259,7 @@ export function createUpdater({
       if (typeof failure === 'string' && failure !== '') throw new Error(failure)
       publish({
         phase: 'downloaded',
-        message: '已打开安装包：把 mini-harness 拖进「应用程序」覆盖安装；未签名包首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」',
+        message: '已打开安装包：把 Sunday 拖进「应用程序」覆盖安装；未签名包首次打开需在「系统设置 → 隐私与安全性」点「仍要打开」',
         canInstall: true,
         canCheck: false,
       })

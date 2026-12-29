@@ -5,6 +5,7 @@ import { relativeTime } from "../core/time";
 import { groupSessions, planSessionBody, sliceGroup, type Preset } from "../core/workspaces";
 import { loadArchived, saveArchived } from "../runtime/prefs";
 import { useAppStore } from "../stores/app";
+import { useScheduleStore } from "../stores/schedule";
 import Dialog from "./Dialog";
 import Icon, { type IconName } from "./icons";
 import IconButton from "./IconButton";
@@ -30,7 +31,7 @@ const PRESETS: Array<[Preset, string]> = [
 ];
 
 const FEEDBACK_URL =
-  "https://github.com/vincento666/mini-harness/issues/new?title=%5BUI%5D%20mini-harness%20%E5%8F%8D%E9%A6%88";
+  "https://github.com/vincento666/mini-harness/issues/new?title=%5BUI%5D%20Sunday%20%E5%8F%8D%E9%A6%88";
 
 type GroupMode = "grouped" | "tree" | "flat";
 type SortMode = "recent" | "manual";
@@ -79,6 +80,8 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   const createSessionInWorkspace = useAppStore((state) => state.createSessionInWorkspace);
   const updateWorkspace = useAppStore((state) => state.updateWorkspace);
   const removeWorkspace = useAppStore((state) => state.removeWorkspace);
+  const openRightRail = useAppStore((state) => state.openRightRail);
+  const scheduleOpen = useScheduleStore((state) => state.open);
 
   const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -178,8 +181,15 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
   }
 
   function createIn(workspaceId: string | null) {
+    useScheduleStore.getState().closeAssistant();
     selectWorkspace(workspaceId);
     void createSessionInWorkspace(workspaceId);
+  }
+
+  function openSchedule() {
+    useScheduleStore.getState().openAssistant();
+    openRightRail("schedule");
+    onSelect?.();
   }
 
   function toggleArchive(sessionId: string) {
@@ -241,59 +251,79 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       data-open={open}
       className="sidebar"
     >
-      <div className="brand">
-        <span className="brand-mark" aria-hidden="true">
-          <KapokIcon running={false} className="text-[color:var(--brand-kapok)]" />
-        </span>
-        <span className="wordmark" data-testid="wordmark">
-          mini-harness
-        </span>
-      </div>
+      <div className="side-top">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <KapokIcon running={false} className="text-[color:var(--brand-kapok)]" />
+          </span>
+          <span className="wordmark" data-testid="wordmark">
+            Sunday
+          </span>
+        </div>
 
-      <button
-        className="new-session-btn"
-        type="button"
-        data-testid="new-session-open"
-        aria-label="新建会话"
-        title="新建会话"
-        onClick={() => createIn(selectedWorkspaceId)}
-      >
-        <span className="icon" aria-hidden="true" style={{ width: 16, height: 16 }}>
-          <Icon name="plus" size={16} />
-        </span>
-        <span>新建会话</span>
-      </button>
+        <div className="side-menu-sec">
+          <button
+            className="new-session-btn"
+            type="button"
+            data-testid="new-session-open"
+            aria-label="新会话"
+            title="新会话"
+            onClick={() => createIn(selectedWorkspaceId)}
+          >
+            <span className="icon" aria-hidden="true" style={{ width: 16, height: 16 }}>
+              <Icon name="plus" size={16} />
+            </span>
+            <span>新会话</span>
+          </button>
+          <button
+            type="button"
+            data-testid="schedule-open"
+            aria-label="日程"
+            aria-pressed={scheduleOpen}
+            className="sched-plain"
+            onClick={openSchedule}
+          >
+            <span className="icon" aria-hidden="true" style={{ width: 14, height: 14 }}>
+              <Icon name="cal" size={14} />
+            </span>
+            <span>日程</span>
+          </button>
+        </div>
 
-      <div data-testid="sidebar-header" className="side-head">
-        <span className="side-title">会话</span>
-        <span className="side-actions">
-          <IconButton
-            dense
-            label="搜索会话"
-            icon="search"
-            testId="sessions-search-open"
-            onClick={() => setSearchOpen((value) => !value)}
-          />
-          <IconButton
-            dense
-            label="新建分组"
-            icon="folder-plus"
-            testId="new-workspace-open"
-            onClick={() => setWorkspacePanelOpen((value) => !value)}
-          />
-          <IconButton
-            dense
-            label="分组视图"
-            icon="folder"
-            testId="group-view-toggle"
-            haspopup="menu"
-            expanded={viewMenu !== null}
-            pressed={groupMode === "flat"}
-            onClick={(event) => {
-              const anchor = event.currentTarget.getBoundingClientRect();
-              setViewMenu((current) => (current === null ? anchor : null));
-            }}
-          />
+        <div data-testid="sidebar-header" className="side-head">
+          <span className="side-title">工作区</span>
+          <span className="side-actions">
+            <IconButton
+              dense
+              className="icon-btn"
+              label="搜索会话"
+              icon="search"
+              testId="sessions-search-open"
+              onClick={() => setSearchOpen((value) => !value)}
+            />
+            <IconButton
+              dense
+              className="icon-btn"
+              label="视图选项"
+              title="视图选项（分组 / 排序 / 高级新建会话）"
+              icon="sliders"
+              testId="group-view-toggle"
+              haspopup="menu"
+              expanded={viewMenu !== null}
+              pressed={groupMode === "flat"}
+              onClick={(event) => {
+                const anchor = event.currentTarget.getBoundingClientRect();
+                setViewMenu((current) => (current === null ? anchor : null));
+              }}
+            />
+            <IconButton
+              dense
+              className="icon-btn"
+              label="新建分组"
+              icon="folder-plus"
+              testId="new-workspace-open"
+              onClick={() => setWorkspacePanelOpen((value) => !value)}
+            />
           {viewMenu === null ? null : (
             <Popover
               anchor={viewMenu}
@@ -367,21 +397,22 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
               ))}
             </Popover>
           )}
-        </span>
-      </div>
+          </span>
+        </div>
 
-      {searchOpen ? (
-        <label className="menu-search">
-          <Icon name="search" size={14} />
-          <input
-            data-testid="sessions-search"
-            value={query}
-            autoFocus
-            placeholder="搜索会话标题或 ID"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-      ) : null}
+        {searchOpen ? (
+          <label className="menu-search">
+            <Icon name="search" size={14} />
+            <input
+              data-testid="sessions-search"
+              value={query}
+              autoFocus
+              placeholder="搜索会话…"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        ) : null}
+      </div>
 
       {sessionsError !== null ? (
         <p data-testid="sessions-error" className="px-3 py-2 text-xs text-red-400">
@@ -864,7 +895,7 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 <span className="profile-path">
                   {settings.defaults.workspace ?? workspaceState.workspaces[0]?.path ?? "—"}
                 </span>
-                <span className="caption">mini-harness · 工作区可写</span>
+                <span className="caption">Sunday · 工作区可写</span>
               </div>
               <div className="menu-sep" />
               <button
@@ -900,12 +931,12 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
                 }}
               >
                 <Icon name="check" size={14} />
-                <span className="grow">关于 mini-harness</span>
+                <span className="grow">关于 Sunday</span>
               </button>
             </div>
           ) : null}
         </div>
-        <div className="disclaimer">内容由 AI 生成，请核实重要信息 · mini-harness</div>
+        <div className="disclaimer">内容由 AI 生成，请核实重要信息 · Sunday</div>
       </div>
 
       {workspacePanelOpen ? (
@@ -931,10 +962,10 @@ export default function SessionSidebar({ open = false, onSelect }: Props) {
       {aboutOpen ? (
         <Dialog labelId="about-title" testId="about-dialog" onClose={() => setAboutOpen(false)}>
           <h2 id="about-title" className="text-sm font-medium text-fg">
-            关于 mini-harness
+            关于 Sunday
           </h2>
           <p className="mt-2 text-xs text-fg-secondary">
-            mini-harness 是本地实验版 agent harness：会话、日志与文件都保留在本机；
+            Sunday 是本地实验版 agent harness：会话、日志与文件都保留在本机；
             模型服务与审批在输入区切换。
           </p>
           <UpdatePanel />

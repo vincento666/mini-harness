@@ -225,14 +225,16 @@ npx vitest run --reporter=basic
 
 ## 卡 3 · PR1 运行中成员收件箱 + 回执
 
-**change 名（拟）**：`member-session-inbox`。按用户告知，这支已在实现中。**本卡是事后契约**：PR1 落地后按实测回填对齐——以 `git diff --shortstat` 替换行数估计，以实际测试名替换「新增用例」，实现与本卡不符处逐条写明并以实测为准。
+**change 名（拟）**：`member-session-inbox`。**已合入 exp（2026-12-27，measured）**：PR **#219**（`change/member-session-inbox`）于 05:04:12Z 合入（merge `972fb9de`），判据补强 PR **#221**（`test/member-session-inbox-criteria-v2`，替代 closed unmerged 的 #220）于 05:32:03Z 合入（merge `defec11b`）。
+
+**事后契约回填（2026-12-27 @ `defec11b`，按本节原约定执行）**：下文目标、白名单、验收标准 I1–I9、变异种子与行数均已按实测对齐；与原估计不符处以【回填】标出。源码行号均按 `defec11b`。
 
 ### 目标
 
-- `POST /sessions/{id}/messages` 对所有会话开放；运行中的成员经 `HostState.children` 查找（`src/mini_harness/session/host.py` 的 `children`）。
-- 成员忙时：消息进入该成员自己的队列，轮末按序注入 `user/message`。
-- 成员空闲时：立即起轮。
-- 每轮末向 Lead 发一条短回执，并带任务进度。
+- 【回填·范围收窄】`POST /sessions/{id}/messages` 支持根会话与 **`HostState.children` 里 `name is not None` 的运行中团队成员**（`cli/host.py:815-820` 分流，成员经 `children` 查找）；普通子代理（`name=None`）返回 404 `SESSION_NOT_FOUND`（`test_a_plain_subagent_is_not_treated_as_a_member`），已结束（不在 `children`）的成员同样 404，归卡 4。
+- 成员忙时：消息进入该成员的团队 Inbox（`deliver_human_message` 把 `HumanMessage` 追加进 `state.inbox(session_id)`，`session/host.py:528-535`），按单一 FIFO 在轮边界注入 `user/message`，`source == {"kind": "user"}`。
+- 成员空闲时（停在轮边界 `wait_team_message`）：在下一个轮询间隔内自取并开新轮（`test_an_idle_member_starts_a_turn_when_a_message_arrives` 断言 `< 2.0s` 内出现新 `turn/start`）。
+- 【回填·回执粒度】成员**每一轮**轮末（`turn/end` 与 `settle_turn` 成功后）向 Lead 发一条短回执：`emit_member_turn_receipt`（`loop/turn_loop.py:2038`）→ `HostTeamChannel.receipt_turn` → `member_turn_receipt`（`session/host.py:705`），正文形如 `成员 <name> 第 N 轮收尾：stop_reason=<词>，累计 K 步；<末条助手摘要>`（摘要上限 `NOTICE_SUMMARY_LIMIT=600`）。这不是任务进度账本字段，只带轮号、累计步数与摘要；任务 `task_id` 进度仍依赖 Step 1/2 账本。
 - **绝不 mid-turn 打断**：不取消、不插队；注入只发生在轮边界。
 
 ### 非目标
@@ -245,20 +247,23 @@ npx vitest run --reporter=basic
 
 ### 改动白名单
 
-| 路径 | 允许的改动 |
-| --- | --- |
-| `src/mini_harness/session/host.py` | `submit_message` 的成员分支；成员队列；轮末注入；回执发送 |
-| `src/mini_harness/cli/host.py` | `_post_message` 的成员查找 |
-| `src/mini_harness/loop/turn_loop.py` | 仅在轮末取件需要把人话队列与 Team 消息排成确定顺序时 |
-| `src/mini_harness/tools/subagent.py` | 仅在成员条目需要新增队列字段时 |
-| `tests/test_cli_host.py`、`tests/test_team_messaging.py`、`tests/test_team_cancel_propagation.py`、`tests/test_host_approval.py` | 对应判据 |
-| `docs/verification/member-session-inbox-*.md` | 收尾产物 |
+**实测实际改动文件（#219 `git show --stat` 与 #221，measured；未改 `subagent.py`）**：
+
+| 路径 | 实测改动 | 与原白名单的关系 |
+| --- | --- | --- |
+| `src/mini_harness/cli/host.py` | `_post_message` 成员分流（`:815-820`）、新增 `_post_member_message`（`:843-867`） | 在白名单内 |
+| `src/mini_harness/session/host.py` | 新增 `deliver_human_message`（`:515-542`）、`member_turn_receipt`（`:705` 起）等；**未改 `submit_message`**（`submit_message` 在 `:1647` 仍只服务根 `HostSession`） | 文件在白名单内；函数落点是新增 `deliver_human_message` 而非改 `submit_message` |
+| `src/mini_harness/loop/turn_loop.py` | `emit_member_turn_receipt`（`:2038`）与成员循环轮末取件/回执接线（`:2103-2128`） | 在白名单内 |
+| `tests/test_member_session_inbox.py`（新增，#219 +250 行、#221 +220 行） | 13 个测试函数集中在此文件，**未放 `test_cli_host.py`** | 【回填·白名单外】原白名单列的是 `test_cli_host.py` 等既有文件，实际新建了专测文件 |
+| `tests/test_team_idle_reclaim.py`、`tests/test_team_messaging.py`、`tests/test_team_policy_roster.py` | #219 分别改 9、2、3 行（适配成员常驻与回执新增条数） | 【回填】前两个不在原白名单（`test_team_messaging.py` 在） |
+| `src/mini_harness/tools/subagent.py` | **未改**（复用既有 `Inbox` 与 `team_member_name`，未加队列字段） | 符合原表「仅在需要时」 |
+| 其他 | 未新增 `docs/verification/member-session-inbox-*.md` 收尾文档（随 PR 直接合入） | 【回填·未做项】真实端点 / 独立 UAT 记录未见独立文件，见本节末尾缺口 |
 
 ### 依赖与阻塞项
 
 - 硬前置：无。可与 S3-A、S3-B 并行，写域不重叠（本卡不碰 `tools/team_messaging.py` 与 `tools/subagent.py:370`）。
 - **已裁决：`source.kind` 复用 `user`，不新增 `human`。** 代码现值就是 `user`（`360780c2` 实测）：人话的 `user/message` 缺省写入 `{"kind": "user"}`（`loop/turn_loop.py:1319`），成员消息才是 `agent`（`tools/team_messaging.py:73`）；`src` 下没有 `human` 这个字面量。
-- **已裁决：成员轮末单一队列，按到达顺序先进先出，人话不插队。** 排队人话与 Team 消息进同一条队列；先到的 Team 消息排在后到的人话之前。这与根会话「人话优先于回执」（`host.py:1704-1716`）的口径不同，是有意为之，须在规格里写明并加判据（I2 补一条混排用例）。
+- **已裁决：成员轮末单一队列，按到达顺序先进先出，人话不插队。** 排队人话与 Team 消息进同一条队列；先到的 Team 消息排在后到的人话之前（实测实现即 `HumanMessage` 与 `AgentMessage` 共用 `state.inbox(...)` 一条 deque，`deliver_human_message` 直接 `append`；代码层 FIFO 成立，measured，但「Team 消息在前、人话在后」混排顺序尚无专门断言，见下方缺口）。这与根会话「人话优先于回执」（`host.py:1783-1788`，原 `1704-1716`）的口径不同，是有意为之，须在规格里写明并加判据（I2 补一条混排用例）。
 - 任务进度：依赖 Step 1 / Step 2 的账本；未合入时回执只带轮末与摘要，进度部分留未勾。
 
 ### 唯一写者
@@ -269,16 +274,28 @@ npx vitest run --reporter=basic
 
 | # | seam | 命令 | 判据（钉值） |
 | --- | --- | --- | --- |
-| I1 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py -k message` | 对正在跑一轮的成员 `POST /sessions/{成员id}/messages` 返回 202，响应 `queued == true`；此刻成员日志里**没有**新增的 `user/message` |
-| I2 | ① 回合循环 | 新增用例：成员忙时连发 3 条 | 该轮 `turn/end` 之后，成员日志新增恰好 3 条 `user/message`，顺序与发送顺序一致；下一轮的 `turn/start` 在这 3 条之后 |
-| I2b | ① 回合循环 | 新增用例：成员忙时先到 1 条 Team 消息、后到 1 条人话 | 轮末注入的顺序与到达顺序一致（Team 消息在前），人话不插队；两条都注入，条数为 2 |
-| I3 | ⑥ CLI 黑盒 | 新增用例：成员空闲时发 1 条 | 返回 202，`queued == false`，`turn_id` 非空；成员日志立即新增 1 条 `user/message` 并出现新的 `turn/start` |
-| I4 | ⑦ 委派与目标 | `uv run pytest -q tests/test_team_messaging.py` 及新增用例 | 成员每轮结束后，Lead 收到恰好 1 条来自该成员的短回执，正文含该轮 `turn/end` 与末条回复摘要 |
-| I5 | ① 回合循环 | 新增用例：成员的工具调用进行中注入消息 | 该轮日志里没有 `TOOL_CANCELLED`、没有 `error/abort`；该轮的 `step/start` 条数与不注入时相同 |
-| I6 | ⑥ CLI 黑盒 | 新增用例：成员队列已满时再发 | 返回与根会话同口径的拒绝（根会话现为 429 `SESSION_BUSY`，`cli/host.py` 的 `_post_message`）；成员日志不新增 `user/message` |
-| I7 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_team_cancel_propagation.py` 及新增用例：排队期间成员被取消 | 队列里的人话被丢弃，不起新轮；成员日志以 `session/end` 闭合 |
-| I8 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host_protocol_surface.py tests/test_event_vocabulary.py` | 零修改、全绿：`protocol` 仍为 `1`，词表不变 |
-| I9 | ⑥ CLI 黑盒 | `uv run pytest -q tests/test_cli_host.py tests/test_host_approval.py` | 根会话现有的发消息、忙时排队、队列满、审批用例零修改、全绿 |
+| # | seam | 实测测试 / 命令（均 `uv run pytest -q ...`，measured 函数名存在） | 回填后判据（钉实测值） |
+| --- | --- | --- | --- |
+| I1 | ⑥ CLI 黑盒 | `tests/test_member_session_inbox.py -k test_a_busy_member_queues_without_interrupting_the_turn`（`:167`） | 对正在跑一轮的成员 HTTP `POST` 返回 `202`，body `queued == true` 且 `turn_id is None`；此刻成员日志 `turn/start` 仍为 1、`user/message` 为空；收尾后新增的 `user/message` 落在原 `turn/end` 之后，且 `payload["source"] == {"kind": "user"}` |
+| I2 | ① 回合循环 | `tests/test_member_session_inbox.py -k test_queued_messages_are_injected_in_order_at_turn_boundaries`（`:208`） | 【回填·与原判据不同】原写「该轮 `turn/end` 后先连落 3 条 `user/message` 再开下一个 `turn/start`」**不成立**。实测为每次轮边界只取 1 条开一轮：首轮在跑时连发「第二条」「第三条」，最终成员日志共 **3 个 `turn/start`**（累计 3 轮），人话正文列表 `bodies == ["第二条", "第三条"]` 按序、每条各在自己轮内 |
+| I2b | ① 回合循环 | **无专测（测试缺口）** | 【回填·未钉】「先到 1 条 Team 消息、后到 1 条人话，轮末 Team 在前人话在后」由单一 deque + `popleft` 保证（`inferred` 成立），但没有专门混排测试断言两者的先后顺序与 `source.kind`；补测建议：同队列先 `deliver_to_session` 一条再 `deliver_human_message` 一条，断言两轮 `user/message` 的 `source.kind` 依次为 `agent`、`user` |
+| I3 | ⑥ CLI 黑盒 | `tests/test_member_session_inbox.py -k test_an_idle_member_starts_a_turn_when_a_message_arrives`（`:226`） | 【回填·与原判据不同】原写「`turn_id` 非空」**不成立**。实测 `_post_member_message` 对所有成员请求固定返回 `202 {"turn_id": null, "cursor": ..., "queued": ...}`（`cli/host.py:864-866`）；空闲成员 `queued == false`（投递时未在跑轮），在下一个轮询间隔内自取，`< 2.0s` 内出现新 `turn/start` 与新 `user/message` |
+| I4 | ⑦ 委派与目标 | `tests/test_member_session_inbox.py -k "test_each_member_turn_sends_a_receipt_to_the_lead or test_every_member_turn_sends_its_own_receipt or test_an_aborted_member_turn_still_sends_a_receipt"`（`:241/355/456`） | 【回填·回执载体】每轮结束给 Lead 发 1 条 `user/message`（`source.kind == "agent"`），正文以 `成员 builder 第 N 轮收尾：` 开头、含 `stop_reason=MODEL_COMPLETED` 与 `累计 N 步`、末段为末条助手正文原样；3 轮对应 3 条回执（轮号与累计步数递增）；**ABORTED（中断/取消）轮也发回执**（#221 钉住，原卡未写）；回执不写子日志（子日志事件全在既有词表内） |
+| I5 | ① 回合循环 | `tests/test_member_session_inbox.py -k test_a_message_waiting_during_a_tool_call_lands_at_the_turn_boundary`（`:375`） | 工具调用进行中 HTTP `POST` 返回 `202 queued=true`；该轮日志无中途注入，原轮 `tool/result` 与原 `turn/end` 都在注入的 `user/message` 之前（`results[0] < ends[0] < injected[0]`） |
+| I6 | ⑥ CLI 黑盒 | `tests/test_member_session_inbox.py -k "test_a_full_member_inbox_refuses_with_429 or test_a_member_message_body_must_be_json_with_content"`（`:308/331`） | 队列达 `AGENT_INBOX_DEPTH`（64）时再发，HTTP 返回 **429**，body `error.code == "SESSION_BUSY"`，队列长度仍为 64、成员日志零新增；非法 JSON 或空 content 返回 **400** `INVALID_ARGUMENT`（#221 补钉） |
+| I7 | ⑥ CLI 黑盒 | `tests/test_team_cancel_propagation.py`（既有）+ **缺口：无新增排队丢弃专测** | 【回填·未钉】原判据「排队期间取消，队列里人话被丢弃、不起新轮、以 `session/end` 闭合」由 `turn_loop.py:2113`（`None if cancel.is_set() else take_team_message(env)`）实现保证，但新测试文件里没有「先排队、再取消、断言未注入」的用例（现有 `_stop` 的 `cancel.set()` 是清理而非判据） |
+| I8 | ⑥ CLI 黑盒 | `tests/test_cli_host_protocol_surface.py tests/test_event_vocabulary.py`（既有） | 词表快照文件与协议常量零修改（`PROTOCOL_VERSION = 1`，`cli/host.py:93`）；卡 3 合入前两 PR 均走 exp PR 门禁流程（三端结果以 GitHub checks 为准，本次只读 API 未逐项展开 checks 明细，标 `待核`） |
+| I9 | ⑥ CLI 黑盒 | `tests/test_member_session_inbox.py -k "test_the_root_session_message_endpoint_is_unchanged or test_a_member_session_keeps_its_own_entries_only"`（`:265/287`） | 根会话 `POST /messages` 响应 `turn_id == "s1"`（非 null）保持不变；成员会话只写自己的 `user/message`，不写入 Lead 的会话日志 |
+
+**实测新增的端到端回执唤醒判据（超出原卡范围）**：`test_a_receipt_wakes_an_idle_lead`（`:439`）钉住「成员每轮短回执把停在轮边界等消息的 idle Lead 唤醒，Lead 新轮 `user/message` 的 `source.kind == "agent"`」——即回执驱动的自动续轮闭环已通。
+
+**卡 3 剩余收尾缺口（如实记录，不阻塞已合入事实）**：① I2b 混排 FIFO 顺序专测与 I7 取消丢消息专测未写（D-8 另外两条丢消息路径——预算熔断 `turn_loop.py:2108` 与 `settle_turn` 失败 `:2101`——同样只在 docstring 声明、未专测）；② `docs/verification/member-session-inbox-*.md` 独立验收 / 真实端点 / 变异记录文件未见落盘；③ 原变异种子 2「轮末只注入队首一条 → I2 红」**已变成 dud mutant**（现状本来就是每轮只取 1 条），回填为有效变异种子如下：
+
+1. 把 `deliver_human_message` 改成 mid-turn 直写 `user/message` 或触发 `cancel` → I1 / I5 红。
+2. 把 `turn_loop.py:2113` 改成一次把 `inbox` 全部 `popleft` 塞进同一轮（或改成每轮不取消息）→ I2 红（现有断言 `_types(log).count("turn/start") == 3` 不符）。
+3. 把 `emit_member_turn_receipt` 改成只在会话收尾发一次 → I4（`test_every_member_turn_sends_its_own_receipt`）红。
+4. 把队列满分支改成仍 `inbox.append` 并返回 OK → I6 红。
+5. 把 `HumanMessage` 的 `source()` 改成 `{"kind": "agent"}` → I1 的 `source == {"kind": "user"}` 断言红。
 
 **变异种子（至少四个）**：
 
@@ -301,14 +318,16 @@ npx vitest run --reporter=basic
 - 「没有 mid-turn 打断」由 I5 的日志缺项与步数对照得出，标 `inferred`，并写明对照的两份输出。
 - 真实端点至少覆盖「成员忙时发消息，轮末被接上并作答」一条链路；拿不到凭据保持 BLOCKED。
 
-### 预估行数与 PR 拆分
+### 实测行数与合并 PR（回填替换原 `guess`）
 
-| 项 | 估计（`guess`；本卡已在实现中，开工后以 `git diff --shortstat` 实测替换） |
+| 项 | 实测（`git show --shortstat`，measured） |
 | --- | --- |
-| 源码 | 150–220 行 |
-| 测试 | 200–300 行 |
-| PR | 1 支；实测超过 400 行时拆成「收件箱」「回执」两支串行 |
-| 分支名 | `change/member-session-inbox` |
+| #219 合计 | `7 files changed, 395 insertions(+), 5 deletions(-)`（merge `972fb9de`） |
+| #219 源码 | 3 文件：`cli/host.py` +33、`turn_loop.py` +24、`session/host.py` +79（合计插入 136 行；含删改的净行数 <136） |
+| #219 测试 | 新文件 `tests/test_member_session_inbox.py` 250 行 + 改 `test_team_idle_reclaim.py` 9、`test_team_messaging.py` 2、`test_team_policy_roster.py` 3 |
+| #221 合计 | `1 file changed, 220 insertions(+)`（merge `defec11b`），全部加在 `tests/test_member_session_inbox.py` |
+| 两支合计 | 源码约 136 行插入（低于原估 150–220），测试约 476+ 行插入（高于原估 200–300）；单支 #219 总改动 400 行（含 5 删）恰在 ≤400 约束边界内、#221 单文件 220 行 |
+| 合并 PR 与分支 | #219 `change/member-session-inbox` → `972fb9de`；#221 `test/member-session-inbox-criteria-v2` → `defec11b`（#220 closed unmerged、#217 closed unmerged） |
 
 ---
 
@@ -319,7 +338,7 @@ npx vitest run --reporter=basic
 ### 目标
 
 - 已结束的成员 resume 后仍属原团队：保留 `parent` / Lead 绑定、`task` 关联和 roster 条目。
-- 消息端点支持续聊后的成员会话，只在该成员处于 idle 或 finished 时接受；收件与回执复用卡 3。
+- 消息端点支持已结束成员的续聊入口（resume 后空闲时收件）；**运行中成员收件箱与每轮短回执已由卡 3 交付并随 #219/#221 合入，本卡复用、不重做**（原「每轮回执」增量已被卡 3 提前覆盖）。
 - **Lead 不在世时会话只读**：可看历史，不能续聊。
 - 不复用「装配成根会话」的 resume 路径。
 - 壳放开 `shell/src/stores/app.ts:1143-1145` 一处拦截，接到成员 resume 语义。
@@ -336,7 +355,7 @@ npx vitest run --reporter=basic
 
 | 路径 | 允许的改动 |
 | --- | --- |
-| `src/mini_harness/session/host.py` | `resume_session` / `_reassemble_session` 的成员分支，或新增一条成员 resume 路径；只读判定；成员数上限的检查 |
+| `src/mini_harness/session/host.py` | `resume_session` / `_reassemble_session`（`defec11b` 时在 `:1899`）的成员分支，或新增一条成员 resume 路径；只读判定；成员数上限的检查 |
 | `src/mini_harness/cli/host.py` | `_resume_session`、`_post_message` 的成员分支（后者只加「已续聊成员」一种情形） |
 | `src/mini_harness/tools/subagent.py` | 仅在 fence 继承需要读原任务 fence 时 |
 | `src/mini_harness/session/delegation.py` | 成员数上限的常量或读取处（现有 `MAX_ACTIVE_SUBAGENTS = 8` 在 `:18`） |
@@ -347,10 +366,11 @@ npx vitest run --reporter=basic
 
 ### 依赖与阻塞项
 
-- **依赖卡 3 先合入**：消息端点的成员查找、轮末回执都复用卡 3。
+- **卡 3 已合入 exp（前置已满足，measured）**：#219 `972fb9de` + #221 `defec11b`。成员查找走 `_post_message`（`cli/host.py:815-820`）的 `children` 分支，每轮轮末回执由 `emit_member_turn_receipt`（`loop/turn_loop.py:2038`）发出；续聊成员重新起协程时须复用同一条成员 `run_session_env` 循环（而不是根会话 `_run_turn`），每轮回执才自动继续生效（`inferred`，design 时确认接线点）。
+- **P6 与卡 3 边界对齐（R28 备注）**：P6 的 `POST /messages` 返回 409 `SESSION_READ_ONLY` 针对**需要 resume 的已结束成员**；#219 已合入的运行中成员分支（在 `children` 内）对正常情况返回 202 入队，不改其既有判据。另外卡 4 目标写「只在该成员处于 idle 或 finished 时接受」，而卡 3 已允许运行中忙成员 `queued=true` 入队——P3 判据写的是「续聊后处于 idle 的成员」，两者兼容，续聊入口按 P3 执行即可。
 - **ADR**：本卡触碰 ADR-0071 / 0072 的 roster / inbox 进程内边界。用户已裁决：保留进程内边界，1a 阶段二整段后置。ADR 编号定为 **0081**（`0080` 已被 #210 占用），随本 PR 起草，**不作为开工前置**。本卡只做「Lead 在世时的归属绑定」，Lead 不在世时会话只读（P6），不引入持久 roster。起草时要写清「续聊成员如何在 Lead 在世时重新登记进 roster」。
 - 冲突点一：`tests/test_team_restart_semantics.py:232` 钉的是「已收尾成员按根会话 resume」，与本卡相反，必须随本卡改写。
-- 冲突点二：`shell/tests/stores/resume.test.ts:154`、`:169` 钉的是「深度大于 0 的会话只读、不自动 resume」，必须随本卡改写。
+- 冲突点二：`shell/tests/stores/resume.test.ts:154`、`:169` 钉的是「深度大于 0 的会话只读、不自动 resume」，必须随本卡改写。注意壳现有两条不同入口：`selectSession` 打开子会话时的**自动**只读回放（`app.ts:346-357`）保留不动；要放开的是用户主动续聊的 `resumeSession`（`app.ts:1143-1145`）与成员 `/messages` 发送链路（`controller.ts` 发消息封装与输入框可用态，design 时按 P11/P12 核清具体文件并写进白名单）。
 - UI 闸门：壳的改动只有 `app.ts` 一处及其测试，已由范围确认解冻；它若拖住内核合并，就单独成一支小 PR，不让内核被 UI 闸门阻塞。
 
 ### 唯一写者
@@ -513,8 +533,8 @@ npx vitest run --reporter=basic
 | --- | --- | --- | --- | --- |
 | 1 · S3-A 审批通道复用 | 可以 | ADR 草稿；`triage/accepted` | 1 | 无 |
 | 2 · S3-B 问题通道 | 可以，但任务 `blocked` 与四字段落点依赖 Step 1 / Step 2 | `triage/accepted`；S3-B 先于 1a 落地，1a 的词数判据改以 S3-B 落地后的词表为基线 | 2 | 账本快照里多出的四字段 |
-| 3 · PR1 运行中成员收件箱 + 回执 | 已在实现中（用户告知）；事后契约，落地后回填对齐 | `triage/accepted`；可与卡 1 并行 | 1 | 成员日志里追加的轮次 |
-| 4 · PR2 已结束成员 resume 保留团队归属 + 消息端点 | 可以，须卡 3 先合入 | 卡 3 先合入；`triage/accepted`；ADR-0081 随本 PR 起草，不作开工前置 | 1（超限时再拆） | 成员日志里追加的轮次 |
+| 3 · PR1 运行中成员收件箱 + 回执 | **已合入 exp（#219 `972fb9de` + #221 `defec11b`）**，卡面已按实测回填；剩 I2b/I7 等丢消息专测与收尾记录缺口（见卡 3 缺口段） | 已合入；补缺口测试可另起小 PR | 实落 2 个合并 PR（#219 代码+#250 行测试，#221 补 220 行测试） | 成员日志里追加的轮次（含每轮 `source.kind=user` 人话消息） |
+| 4 · PR2 已结束成员 resume 保留团队归属 + 消息端点 | 可以，**卡 3 已合入**（前置满足） | `triage/accepted`（未加）；ADR-0081 随本 PR 起草，不作开工前置 | 1（内核，壳 `app.ts` 一处可拆小 PR） | 成员日志里追加的轮次 |
 | 5 · S3-D 引用定向回复与追问定位 | 可以（无硬前置） | `triage/accepted` | 2（估，超 400 行时拆内核 / 壳） | 日志里追加的带 `quote` 的 `user/message`（旧二进制 replay 会 `REPLAY_MISMATCH`） |
 
 **已裁决的五件事（用户裁决）**：

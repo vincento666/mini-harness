@@ -21,7 +21,7 @@ from mini_harness.components import (
 from mini_harness.config import build_registry, build_subagent_policy
 from mini_harness.events import EventLog, read_events
 from mini_harness.events.fold import Message
-from mini_harness.loop import ENTRY_RUN, RunOutcome, SessionEnv, run_session_env
+from mini_harness.loop import ENTRY_RUN, ENTRY_SUBAGENT, RunOutcome, SessionEnv, run_session_env
 from mini_harness.memory import MemoryDocument
 from mini_harness.provider import FixtureProvider, Provider, ProviderFailure
 from mini_harness.provider.contract import AssistantTurn, DeltaSink, ToolCall, ToolSpec
@@ -39,7 +39,11 @@ from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import bash_tool_definitions
 from mini_harness.tools.fences import ApprovalDecision, path_key
 from mini_harness.tools.file_tools import file_tool_definitions
-from mini_harness.tools.subagent import DefaultSubagentPolicy, subagent_tool_definitions
+from mini_harness.tools.subagent import (
+    DefaultSubagentPolicy,
+    MemberApprovalGate,
+    subagent_tool_definitions,
+)
 from tool_harness import (
     DEFAULT_TEST_COMPONENTS,
     DONE,
@@ -853,8 +857,11 @@ class _RecordingGate:
         return "APPROVED"
 
 
-async def test_a_child_approval_is_unavailable(tmp_path: Path) -> None:
-    """子会话问人得到 UNAVAILABLE：不继承父的一次性放行，也不等父代答（design D4）。"""
+async def test_a_plain_child_approval_is_unavailable(tmp_path: Path) -> None:
+    """普通子会话（没有名字）问人仍是 UNAVAILABLE：不继承父的放行，也不等父代答（D4）。
+
+    S3-A 只把**成员**的审批门换成可被宿主应答的那个；没有宿主的普通 `subagent` 一行不变。
+    """
     entries = [
         tool_call_entry("subagent", "c1", task="改一个文件"),
         tool_call_entry("write", "c2", file_path="out.md", content="写进去\n"),
@@ -905,6 +912,84 @@ async def test_a_child_approval_is_unavailable(tmp_path: Path) -> None:
 
 
 Respond = Callable[[int, Sequence[Message]], Awaitable[AssistantTurn]]
+
+
+class _MemberSink:
+    """成员审批门要的那块登记面（S3-A）：`approvals` 是字典，另记被问过的 id 与登记信号。"""
+
+    def __init__(self) -> None:
+        self.stopping = False
+        self.asked: list[str] = []
+        self.registered = asyncio.Event()
+        self.approvals: dict[str, asyncio.Future[bool | None]] = _RegisteredDict(self)
+
+
+class _RegisteredDict(dict[str, asyncio.Future[bool | None]]):
+    """登记即置位：`registered` 于是是「门已经在等」的事实，不是猜出来的时序。"""
+
+    def __init__(self, sink: _MemberSink) -> None:
+        super().__init__()
+        self._sink = sink
+
+    def __setitem__(self, key: str, value: asyncio.Future[bool | None]) -> None:
+        super().__setitem__(key, value)
+        self._sink.registered.set()
+
+
+async def test_a_member_approval_asks_the_host_once(tmp_path: Path) -> None:
+    """S3-A A1：成员写文件时审批门被问恰好 1 次，id 就是那次 `tool/call` 的 id。"""
+    sink = _MemberSink()
+    gate = MemberApprovalGate()
+    gate.bind(sink, timeout=None)
+    entries = [tool_call_entry("write", "c2", file_path="out.md", content="写进去\n"), DONE]
+
+    async def answer() -> None:
+        await sink.registered.wait()
+        for call_id in list(sink.approvals):
+            sink.asked.append(call_id)
+            sink.approvals[call_id].set_result(True)
+
+    answering = asyncio.create_task(answer())
+    try:
+        log, outcome = await run_fixture_session(
+            tmp_path,
+            "s-member",
+            entries,
+            approval="ask",
+            approval_gate=gate,
+            entry=ENTRY_SUBAGENT,
+        )
+    finally:
+        answering.cancel()
+
+    records = read_events(log.path)
+    assert outcome.stop_reason == "MODEL_COMPLETED"
+    assert sink.asked == ["c2"]
+    assert [record.payload["tool_call_id"] for record in records if record.type == "tool/call"] == [
+        "c2"
+    ]
+    assert [record.payload["outcome"] for record in records if record.type == "tool/result"] == [
+        "OK"
+    ]
+    # 批准之后写真的落了盘：结论不是「问过了但没放行」。
+    assert (tmp_path / "out.md").read_text(encoding="utf-8") == "写进去\n"
+
+
+async def test_a_member_gate_fails_closed_without_an_answer() -> None:
+    """没有登记面 / 超时都塌成 `UNAVAILABLE`（不默认批准），且不留未决 future。"""
+    unbound = MemberApprovalGate()
+    assert (
+        await unbound.request(tool_call_id="c2", tool_name="write", detail="o.md") == "UNAVAILABLE"
+    )
+
+    silent = _MemberSink()
+    timing_out = MemberApprovalGate()
+    timing_out.bind(silent, timeout=0.05)
+    assert (
+        await timing_out.request(tool_call_id="c2", tool_name="write", detail="o.md")
+        == "UNAVAILABLE"
+    )
+    assert silent.approvals == {}
 
 
 class _ScriptedProvider:

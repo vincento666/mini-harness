@@ -11,7 +11,7 @@ import json
 from collections.abc import Sequence
 from decimal import ROUND_FLOOR, Decimal
 
-from mini_harness.events.fold import PURPOSE_COMPACTION, Message, shadowed_seqs
+from mini_harness.events.fold import PURPOSE_COMPACTION, Attachment, Message, shadowed_seqs
 from mini_harness.events.record import EventRecord
 
 # 触发线公式里的 headroom：照 DSH `dsh-compaction-basic` 的 `headroomTokens ?? 65536`。
@@ -19,6 +19,24 @@ CONTEXT_HEADROOM_TOKENS = 65536
 
 # 估算的换算：四个字符算一个 token，逐条向上取整再相加。
 CHARS_PER_TOKEN = 4
+
+# 图片 token 的估算口径（照主流 harness 的公开算法，用来做预算守卫，不是厂商账单）：
+# Anthropic 按像素 `ceil(w*h/750)`；OpenAI 按 512px tile，`85 + 170 * tiles`，缩放上限
+# 长边 2048、短边 768。两个都算，取较大者——宁可高估、让压缩略早触发，也不要低估。
+IMAGE_PIXELS_PER_TOKEN = 750
+IMAGE_ESTIMATE_MAX_EDGE = 2048
+IMAGE_ESTIMATE_SHORT_EDGE = 768
+OPENAI_TILE_EDGE = 512
+OPENAI_BASE_TOKENS = 85
+OPENAI_TOKENS_PER_TILE = 170
+
+# 旧日志的图片附件没有宽高：只能按文件字节分档（仍然是估算，不是账单）。
+IMAGE_BYTE_TIERS: tuple[tuple[int, int], ...] = (
+    (64 * 1024, 256),
+    (512 * 1024, 768),
+    (4 * 1024 * 1024, 1536),
+)
+IMAGE_BYTE_TIER_MAX = 2560
 
 # 触发线公式里的窗口比例：`W * 0.8`。
 TRIGGER_RATIO_NUMERATOR = 4
@@ -93,13 +111,66 @@ def _tool_calls_chars(tool_calls: object) -> int:
     return len(json.dumps(tool_calls, ensure_ascii=False))
 
 
+def _scaled_edges(width: int, height: int) -> tuple[int, int]:
+    """OpenAI 口径的预处理：长边 ≤2048，再把短边压到 ≤768（等比）。"""
+    long_edge, short_edge = max(width, height), min(width, height)
+    if long_edge > IMAGE_ESTIMATE_MAX_EDGE:
+        scale = IMAGE_ESTIMATE_MAX_EDGE / long_edge
+        long_edge = IMAGE_ESTIMATE_MAX_EDGE
+        short_edge = max(1, round(short_edge * scale))
+    if short_edge > IMAGE_ESTIMATE_SHORT_EDGE:
+        scale = IMAGE_ESTIMATE_SHORT_EDGE / short_edge
+        long_edge = max(1, round(long_edge * scale))
+        short_edge = IMAGE_ESTIMATE_SHORT_EDGE
+    return long_edge, short_edge
+
+
+def image_token_estimate(width: int, height: int) -> int:
+    """按像素估算一张图的 token：两种主流口径取较大者。
+
+    **这是估算，不是账单**：真实计费随厂商、模型与图片内容浮动，这里只保证「图越大估得越多」，
+    预算守卫据此决定要不要压缩。
+    """
+    if width <= 0 or height <= 0:
+        return 0
+    anthropic = -(-(width * height) // IMAGE_PIXELS_PER_TOKEN)
+    long_edge, short_edge = _scaled_edges(width, height)
+    tiles = -(-long_edge // OPENAI_TILE_EDGE) * -(-short_edge // OPENAI_TILE_EDGE)
+    openai = OPENAI_BASE_TOKENS + OPENAI_TOKENS_PER_TILE * tiles
+    return max(anthropic, openai)
+
+
+def _image_byte_tier(size: int) -> int:
+    """旧日志没有尺寸时的分档：文件越大估得越多，不再用固定常量。"""
+    for limit, tokens in IMAGE_BYTE_TIERS:
+        if size <= limit:
+            return tokens
+    return IMAGE_BYTE_TIER_MAX
+
+
+def _attachment_tokens(attachments: Sequence[Attachment]) -> int:
+    """附件的估算：图片按像素（缺尺寸时按字节分档），文本按字节长度除以 4 向上取整。"""
+    total = 0
+    for attachment in attachments:
+        if attachment.mime.startswith("image/"):
+            if attachment.width is not None and attachment.height is not None:
+                total += image_token_estimate(attachment.width, attachment.height)
+            else:
+                total += _image_byte_tier(attachment.bytes)
+        else:
+            total += _tokens(attachment.bytes)
+    return total
+
+
 def estimate_tokens(messages: Sequence[Message]) -> int:
     """逐条估算：`content` 加 `tool_calls` 的 JSON 文本长度，除以 4 向上取整，再相加。
 
     上下文里最贵的常是模型请求的 `write` 参数——只算 `content` 会把它算成 0。
+    附件按 `_attachment_tokens` 另计：只发图片、正文很短的消息也要能触发压缩。
     """
     return sum(
         _tokens(len(message.content) + _tool_calls_chars(message.tool_calls))
+        + _attachment_tokens(message.attachments)
         for message in messages
     )
 
