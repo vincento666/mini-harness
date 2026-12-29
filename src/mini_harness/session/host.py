@@ -327,6 +327,9 @@ class ChildEntry:
     # 只有日志前进才重算，与 `turns_seq` 同一套打折办法。
     status_seq: int = -1
     status_cache: SessionStatus = SESSION_RUNNING
+    # 续聊成员（S3-C1）：`resumed` 让旧的 `session/end` 末条读成 `idle`（resume 本身
+    # 零写盘），也让取消面知道这条没有轮到取消。
+    resumed: bool = False
 
     def live_turns(self) -> int:
         """`turns` 与收尾登记同一口径：数子日志里的 `turn/start`；只在日志前进时重算。"""
@@ -375,13 +378,19 @@ def derive_member_status(entry: ChildEntry) -> SessionStatus:
     「出现过」：`turn/end` 之后若又开了新轮，状态要回到 `running`。查询不写记录、
     不改 `last_seq`，所以 `replay` 与日志逐字节都不受影响；读不出日志时按 `running`
     读（1.1 的既有缺口），也不写缓存水位，下次查询仍会重试。
+
+    续聊成员（S3-C1）多一条：`resumed` 的条目末条是旧的 `session/end`，它就是 `idle`——
+    resume 不写任何记录（P2），不能因此把一条「等人说话」的成员读成 `running`。
     """
     if entry.status_seq != entry.log.last_seq:
         records = read_events(entry.log.path)
         if isinstance(records, LogReadFailure):
             return SESSION_RUNNING
+        tail = records[-1].type if records else None
         entry.status_cache = (
-            SESSION_IDLE if records and records[-1].type == "turn/end" else SESSION_RUNNING
+            SESSION_IDLE
+            if tail == "turn/end" or (entry.resumed and tail == "session/end")
+            else SESSION_RUNNING
         )
         entry.status_seq = entry.log.last_seq
     return entry.status_cache
@@ -572,6 +581,7 @@ def register_child_started(
     *,
     name: str | None = None,
     preset: str | None = None,
+    resumed: bool = False,
 ) -> bool:
     """子会话派发成功即登记（M12 design D7 的起点）：不要求它先写出 `session/start`。
 
@@ -582,6 +592,9 @@ def register_child_started(
     `name` / `preset` 非空时这条是成员（C-06）：`roster_root` 取父会话 id。同一 roster
     内重名不登记、返回 `False`（查重与写入在同一次同步调用里，没有两个同名都成功的
     窗口）；结果词由调用方给，宿主不持词表（C-06 design F3）。
+
+    `resumed`（S3-C1）标记「这是已结束成员的续聊」：resume 本身零写盘、零起轮，只让派生
+    状态把旧的 `session/end` 读成 `idle`。
     """
     session_id = env.log.session_id
     roster_root = env.settings.parent_session_id if name is not None else None
@@ -601,6 +614,7 @@ def register_child_started(
         name=name,
         preset=preset,
         roster_root=roster_root,
+        resumed=resumed,
     )
     if name is not None:
         # 成员的审批门在 `_prepare` 里就建好了（那时还没有条目），登记时补上登记面（S3-A）。
@@ -620,11 +634,16 @@ def cancel_child(state: HostState, session_id: str) -> bool:
     只发信号：不等收尾、不摘条目、不碰父会话。收尾仍走子会话自己的取消路径
     （`error/abort` → `step/end` → `turn/end` → `session/end`）。
 
+    续聊成员（S3-C1）停在 idle 时没有轮到取消：置位也没人看，直接摘条目并回 `False`
+    ——与取消面对同一条已收尾索引条目回 `{"cancelled": false}` 同口径。
     停在审批上的成员一并了结（S3-A）：未决 future 以 `None` 收尾，门读成 `UNAVAILABLE`
     ——与根会话 `cancel_session` 同一条「取消不默认批准」。条目摘掉之后同一个 id 应答 404。
     """
     entry = state.children.get(session_id)
     if entry is None:
+        return False
+    if entry.resumed:
+        drop_child(state, session_id)
         return False
     entry.stopping = True
     entry.cancel.set()
@@ -2266,19 +2285,16 @@ _RESUME_SETTING_FIELDS = (
 
 def resume_session(
     state: HostState, session_id: str, environ: Mapping[str, str]
-) -> HostSession | Failure:
+) -> HostSession | ChildEntry | Failure:
     """同进程已结束的会话置回 idle；磁盘索引里的会话从日志重装配（跨重启）。
 
     重装配零写盘：只 `EventLog.open` 续号，不补 `session/start`；首条新消息到达才续写。
     索引只收尾部闭合（末条 `session/end`）的日志，硬杀未闭合日志走 404（缺口处理留 CLI
     `--resume`）。
 
-    已收尾的 Team 成员（索引条目带 `parent_session_id`）与普通已结束会话同路：这里
-    **没有**父会话守卫，重装配出来的是根会话（`depth=0`、父链三键为 null），父链只作
-    历史事实留在日志与重装配前的索引条目里。这与取消面同口径——`cli/host.py` 对同一条
-    索引条目返回 200 `{"cancelled": false}` 而不是 404。MUST NOT 在此加父会话守卫拒绝
-    恢复：拒绝要么新增错误码、要么复用词并承担语义矛盾，属 L3（ADR-0071 不承诺恢复，
-    但不禁止把已收尾会话当根续聊）。
+    已收尾的 Team 成员（索引条目带 `depth=1` 与父链两键）走**成员路径**（S3-C1）：保留
+    Lead 绑定、名字 / preset 与 roster 条目，读面仍是十键；Lead 不在世时回
+    `SESSION_READ_ONLY`（ADR-0081）。只有拿不到成员身份的条目才退化成根会话。
     """
     handle = state.sessions.get(session_id)
     if handle is not None:
@@ -2292,20 +2308,38 @@ def resume_session(
         handle.stream_ended = False
         handle.queue.clear()
         return handle
-    if session_id not in state.index:
+    if session_id in state.children:
+        # 活着的成员（含已经续聊回来的）：它没有「已结束」这个状态，与根会话同口径。
+        return Failure("SESSION_BUSY", "成员会话还在，不能 resume", EXIT_INVALID_ARGUMENT)
+    indexed = state.index.get(session_id)
+    if indexed is None:
         return Failure("SESSION_NOT_FOUND", f"没有会话 {session_id}", EXIT_INVALID_ARGUMENT)
+    if _is_member_entry(indexed):
+        return _resume_member(state, session_id, indexed, environ)
     return _reassemble_session(state, session_id, environ)
 
 
-def _reassemble_session(
-    state: HostState, session_id: str, environ: Mapping[str, str]
-) -> HostSession | Failure:
-    """从日志事实重建一个 idle 句柄：工作区/围栏/模型设置都取 `session/start`。
+def _is_member_entry(indexed: Mapping[str, object]) -> bool:
+    """索引条目是不是一个成员：父链三键都在（`depth=1`）。普通子代理没有名字，也按根续。"""
+    return (
+        indexed.get("depth") == 1
+        and indexed.get("parent_session_id") is not None
+        and indexed.get("parent_tool_call_id") is not None
+    )
 
-    父链（`parent_session_id` / `depth` / `parent_tool_call_id`）不在这条路径上：
-    `assemble` 的 host 入口不接收这三项，所以复活出来的必然是根会话；它们只作历史
-    事实留在日志与索引条目里（`resume_session` 的 docstring 是这条口径的定案处）。
-    """
+
+@dataclass(frozen=True)
+class _ResumeFacts:
+    """从一份闭合日志里取出的重装配事实：记录本身、`session/start`、设置与围栏根。"""
+
+    records: list[EventRecord]
+    start: EventRecord
+    values: dict[str, Any]
+    workspace: str | None
+
+
+def _resume_facts(state: HostState, session_id: str) -> _ResumeFacts | Failure:
+    """读日志 → 校验起点 → 折出重装配要的设置：根会话与成员共用这一段。"""
     records = read_events(_session_dir_of(state.defaults) / f"{session_id}.jsonl")
     if isinstance(records, LogReadFailure) or not records:
         return Failure("LOG_UNREADABLE", f"读不出会话日志：{session_id}", EXIT_INTERNAL_ERROR)
@@ -2316,22 +2350,34 @@ def _reassemble_session(
             f"会话 {session_id} 的日志没有 session/start",
             EXIT_INVALID_ARGUMENT,
         )
-    log_workspace = start.payload.get("workspace")
+    workspace = _resume_workspace(state, start)
+    if isinstance(workspace, Failure):
+        return workspace
+    return _ResumeFacts(
+        records=records, start=start, values=_restored_values(records, start), workspace=workspace
+    )
+
+
+def _resume_workspace(state: HostState, start: EventRecord) -> str | Failure | None:
+    """围栏根：远程可达模式固定为启动根；loopback 交给 `assemble` 自己从日志读。"""
     fixed = state.fixed_workspace
-    if fixed is not None:
-        # 远程可达模式：围栏根固定为启动根；日志工作区不同就拒绝，不静默改根。
-        if not isinstance(log_workspace, str) or Path(log_workspace).resolve() != fixed.resolve():
-            return Failure(
-                "INVALID_ARGUMENT",
-                f"远程会话的工作区由启动期固定为 {fixed}",
-                EXIT_INVALID_ARGUMENT,
-            )
-        workspace: str | None = str(fixed)
-    else:
+    if fixed is None:
         # loopback：不把日志值当显式 workspace 传下去——`assemble` 自己从日志读，
         # 目录缺失才会按 `WORKSPACE_MISSING` 失败（显式 workspace 不做存在性检查）。
-        workspace = None
-    restored = {
+        return None
+    log_workspace = start.payload.get("workspace")
+    if not isinstance(log_workspace, str) or Path(log_workspace).resolve() != fixed.resolve():
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"远程会话的工作区由启动期固定为 {fixed}",
+            EXIT_INVALID_ARGUMENT,
+        )
+    return str(fixed)
+
+
+def _restored_values(records: Sequence[EventRecord], start: EventRecord) -> dict[str, Any]:
+    """重装配的设置：`session/start` 兜底，最后一次请求 / 最后一次权限切换优先。"""
+    values = {
         key: start.payload[key]
         for key in _RESUME_SETTING_FIELDS
         if start.payload.get(key) is not None
@@ -2361,7 +2407,7 @@ def _reassemble_session(
         ):
             value = last_request.payload.get(key)
             if value is not None:
-                restored[key] = value
+                values[key] = value
     # 权限以「最后一条带 approval 的 turn/start」为准（design §4）：`session/start` 只是兜底。
     last_turn = next(
         (
@@ -2375,12 +2421,27 @@ def _reassemble_session(
         for key in ("sandbox", "approval"):
             value = last_turn.payload.get(key)
             if value is not None:
-                restored[key] = value
+                values[key] = value
     # 视觉能力的回落顺序是「最后一条 model/request → session/start → false」：
     # 旧日志两处都缺键时按关处理，不借重启进程的配置文件。
-    restored.setdefault("vision", False)
+    values.setdefault("vision", False)
+    return values
+
+
+def _reassemble_session(
+    state: HostState, session_id: str, environ: Mapping[str, str]
+) -> HostSession | Failure:
+    """从日志事实重建一个 idle 句柄：工作区/围栏/模型设置都取 `session/start`。
+
+    父链（`parent_session_id` / `depth` / `parent_tool_call_id`）不在这条路径上：
+    `assemble` 的 host 入口不接收这三项，所以复活出来的必然是根会话；它们只作历史
+    事实留在日志与索引条目里（`resume_session` 的 docstring 是这条口径的定案处）。
+    """
+    facts = _resume_facts(state, session_id)
+    if isinstance(facts, Failure):
+        return facts
     prepared = assemble(
-        replace(state.defaults, resume=session_id, workspace=workspace, **restored),
+        replace(state.defaults, resume=session_id, workspace=facts.workspace, **facts.values),
         environ,
         entry=ENTRY_HOST,
         allow_danger_full_access=state.allow_danger_full_access,
@@ -2394,17 +2455,128 @@ def _reassemble_session(
         state,
         prepared,
         _session_env(prepared, leases=state.leases, team=state.team),
-        created_at=start.ts,
+        created_at=facts.start.ts,
         environ=environ,
     )
     # 续轮的轮/步编号从日志事实接着数，不从 1 重来（turn_id 是 `s{轮次}`）。
-    handle.turns = sum(1 for record in records if record.type == "turn/start")
-    handle.steps = sum(1 for record in records if record.type == "step/start")
-    _seed_attachments(handle, records)
+    handle.turns = sum(1 for record in facts.records if record.type == "turn/start")
+    handle.steps = sum(1 for record in facts.records if record.type == "step/start")
+    _seed_attachments(handle, facts.records)
     handle.title = _stored_title(handle.log.path) or _title_from_records(
-        records, session_id=session_id
+        facts.records, session_id=session_id
     )
     return handle
+
+
+def _member_identity(
+    lead_log_path: Path, parent_tool_call_id: str
+) -> tuple[str, str | None, str] | Failure:
+    """成员身份的唯一来源：Lead 日志里派发它的那条 `tool/call`（`team_spawn` 的入参）。
+
+    名字 / preset / 任务正文都从 Lead 的日志反查，读不出派发记录就是「认不出这是谁」——
+    不能退化成根会话续聊（那会丢掉团队归属，ADR-0081）。
+    """
+    records = read_events(lead_log_path)
+    if isinstance(records, LogReadFailure) or not records:
+        return Failure(
+            "LOG_UNREADABLE",
+            f"读不出 Lead 会话日志：{lead_log_path.stem}",
+            EXIT_INTERNAL_ERROR,
+        )
+    for record in records:
+        if record.type != "tool/call" or record.payload.get("name") != "team_spawn":
+            continue
+        if record.payload.get("tool_call_id") != parent_tool_call_id:
+            continue
+        arguments = record.payload.get("arguments")
+        name = arguments.get("name") if isinstance(arguments, Mapping) else None
+        preset = arguments.get("preset") if isinstance(arguments, Mapping) else None
+        task = arguments.get("task") if isinstance(arguments, Mapping) else None
+        if isinstance(name, str) and name:
+            return (
+                name,
+                preset if isinstance(preset, str) else None,
+                task if isinstance(task, str) else "",
+            )
+        break
+    return Failure(
+        "SESSION_NOT_FOUND",
+        f"Lead 日志里没有 {parent_tool_call_id} 的派发记录",
+        EXIT_INVALID_ARGUMENT,
+    )
+
+
+# Lead 不在世时成员会话的只读原因（S3-C1）：宿主错误信封只有 code/detail，原因写进 detail。
+LEAD_UNAVAILABLE = "lead_unavailable：Lead 会话不在世，成员会话只读"
+
+
+def _resume_member(
+    state: HostState,
+    session_id: str,
+    indexed: Mapping[str, object],
+    environ: Mapping[str, str],
+) -> ChildEntry | Failure:
+    """已结束成员续聊：保留团队归属，重挂运行时但不写 `session/start`（S3-C1）。
+
+    归属链只活在进程内：`depth=1` + 父链两键 + 名字 / preset 由 Lead 日志反查，条目登记
+    回 `state.children`（roster 的唯一真相）。围栏按成员自己日志里的 `sandbox` 与工作区
+    恢复，MUST NOT 退化成宿主启动默认值。
+    """
+    lead_id = indexed.get("parent_session_id")
+    tool_call_id = indexed.get("parent_tool_call_id")
+    assert isinstance(lead_id, str) and isinstance(tool_call_id, str)
+    lead = state.sessions.get(lead_id)
+    if lead is None or lead.status == SESSION_ENDED:
+        # 只读：可看历史（`/history/events` 走索引，不经这里），不能续聊、不能改归属。
+        return Failure("SESSION_READ_ONLY", LEAD_UNAVAILABLE, EXIT_INVALID_ARGUMENT)
+    identity = _member_identity(lead.log.path, tool_call_id)
+    if isinstance(identity, Failure):
+        return identity
+    name, preset, task = identity
+    facts = _resume_facts(state, session_id)
+    if isinstance(facts, Failure):
+        return facts
+    prepared = assemble(
+        replace(state.defaults, resume=session_id, workspace=facts.workspace, **facts.values),
+        environ,
+        entry=ENTRY_HOST,
+        allow_danger_full_access=state.allow_danger_full_access,
+        allow_auto_approval=state.allow_auto_approval,
+        write_deny_provider=state.write_deny_provider,
+        attachment_root=state.attachments.root,
+    )
+    if isinstance(prepared, Failure):
+        return prepared
+    prepared = replace(
+        prepared,
+        settings=replace(
+            prepared.settings,
+            depth=1,
+            parent_session_id=lead_id,
+            parent_tool_call_id=tool_call_id,
+            team_enabled=True,
+            team_member_name=name,
+            subagent_preset=preset,
+        ),
+    )
+    env = _session_env(prepared, leases=state.leases, team=state.team)
+    title = task or str(indexed.get("title") or "")
+    if not register_child_started(
+        state,
+        env,
+        tool_call_id,
+        title,
+        asyncio.Event(),
+        name=name,
+        preset=preset,
+        resumed=True,
+    ):
+        return Failure(
+            "INVALID_ARGUMENT",
+            f"成员名字 {name} 已经在 {lead_id} 的 roster 里",
+            EXIT_INVALID_ARGUMENT,
+        )
+    return state.children[session_id]
 
 
 def _seed_attachments(handle: HostSession, records: Sequence[EventRecord]) -> None:
