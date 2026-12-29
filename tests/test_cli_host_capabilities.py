@@ -22,6 +22,8 @@ DEFAULT_CAPABILITIES = {
     "max_sessions": 4,
     "queue_depth": 1,
     "approval_timeout_seconds": 300,
+    # 定时任务支持：上限条数；壳以此决定是否显示定时任务入口。
+    "schedules": 20,
 }
 
 
@@ -47,7 +49,7 @@ def test_health_reports_default_capabilities(tmp_path: Path) -> None:
     # 兼容面：旧字段名/值/顺序不变，capabilities 追加在最后。
     assert list(body) == ["protocol", "sessions", "features", "capabilities"]
     assert body["protocol"] == 1
-    assert body["features"] == ["delta", "chunks"]
+    assert body["features"] == ["delta", "chunks", "quote"]
     assert type(body["sessions"]) is int
 
 

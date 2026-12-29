@@ -1,4 +1,4 @@
-# mini-harness 便携包（Windows）：裁剪运行时 + 依赖，产出 zip。
+# Sunday 便携包（Windows）：裁剪运行时 + 依赖，产出 zip。
 # 运行时不依赖系统 Python / uv / npm；构建期需要同架构的 Python >= 3.12、uv、npm。
 #
 # 用法：
@@ -33,7 +33,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { throw "构建期需�
 $PyVersion = (& $Python -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
 $Prefix = (& $Python -c "import sys; print(sys.prefix)").Trim()
 $Version = (Select-String -Path (Join-Path $Repo "pyproject.toml") -Pattern '^version = "(.*)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-$Name = "mini-harness-$Version-windows-x86_64"
+$Name = "sunday-$Version-windows-x86_64"
 $Work = Join-Path ([System.IO.Path]::GetTempPath()) ("minihns-bundle-" + [guid]::NewGuid().ToString("N"))
 $Stage = Join-Path $Work $Name
 $Runtime = Join-Path $Stage "runtime"

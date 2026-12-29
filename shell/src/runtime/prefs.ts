@@ -8,7 +8,7 @@ import {
 } from "../core/workspaces";
 import { LAYOUT_DEFAULT, parseLayout, type LayoutWidths } from "../core/layout";
 
-export type RightRailTab = "file" | "changes" | "artifact" | "tool";
+export type RightRailTab = "file" | "changes" | "artifact" | "tool" | "schedule";
 
 export interface RightRailPrefs {
   open: boolean;
@@ -17,7 +17,7 @@ export interface RightRailPrefs {
 
 const SCHEMA = 1;
 const DEFAULT: RightRailPrefs = { open: false, tab: "file" };
-const TABS: RightRailTab[] = ["file", "changes", "artifact", "tool"];
+const TABS: RightRailTab[] = ["file", "changes", "artifact", "tool", "schedule"];
 
 function storageKey(sessionId: string): string {
   return `shell:rightRail:${sessionId}:${SCHEMA}`;
