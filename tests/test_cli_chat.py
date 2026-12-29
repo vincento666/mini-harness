@@ -340,15 +340,26 @@ _WINDOWS_CTRL_C_REASON = (
 )
 
 
-def _wait_until_log_contains(tmp_path: Path, process: Any, marker: str, what: str) -> None:
-    """等子进程把某个标记写进日志：黑盒里的「等到它真跑到那儿」。"""
-    for _ in range(200):
+def _wait_until_log_contains(
+    tmp_path: Path, process: Any, marker: str, what: str, timeout: float = 20.0
+) -> None:
+    """等子进程把某个标记写进日志：黑盒里的「等到它真跑到那儿」。
+
+    `timeout` 要给过「那件事最迟何时发生」：Windows 的控制台取消事件要等阻塞中的工具调用
+    返回才会被主线程消费，而取消那两条 fixture 的工具超时是 30 秒，所以屏障用 60 秒——
+    有界，但不跟 30 秒的固定工具超时抢跑。
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         logs = _log_files(tmp_path)
         if logs and marker in logs[0].read_text(encoding="utf-8"):
             return
+        if process.poll() is not None:
+            break
         time.sleep(0.1)
+    code = process.poll()
     process.kill()
-    pytest.fail(f"子进程没有{what}")
+    pytest.fail(f"子进程没有{what}（退出码 {code}）")
 
 
 async def test_the_chat_handler_cancels_the_running_turn() -> None:
@@ -865,7 +876,7 @@ def test_ctrl_c_mid_turn_prints_the_aborted_note(tmp_path: Path) -> None:
 
     _wait_until_log_contains(tmp_path, process, '"tool/call"', "进入工具执行段")
     _send_ctrl_c(process.pid)
-    _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界")
+    _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界", timeout=60.0)
 
     assert process.poll() is None, "取消当前段之后进程不该退出"
     process.stdin.write("第二条\n")
@@ -1491,7 +1502,10 @@ def test_stream_cancel_keeps_partial_text_without_reprinting_final(
     process.stdin.flush()
     _wait_until_log_contains(tmp_path, process, '"tool/call"', "进入工具执行段")
     process.send_signal(signal.SIGINT)
-    stdout, _ = process.communicate(timeout=30)
+    # 先等段边界落盘再收流：`communicate` 的 30 秒会跟 fixture 的 30 秒工具超时同时到点，
+    # 取消稍慢一点就变成 TimeoutExpired。屏障与重试窗口都留到 60 秒（有界）。
+    _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界", timeout=60.0)
+    stdout, _ = process.communicate(timeout=60)
 
     assert process.returncode == 0
     assert stdout.count("半") == 1
