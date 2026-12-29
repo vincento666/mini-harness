@@ -1,0 +1,129 @@
+{
+  "session": "S4",
+  "commands": {
+    "host": [
+      "/workspace/uat-24040a3d/.venv/bin/python",
+      "-m",
+      "mini_harness.cli.main",
+      "host",
+      "--http",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "47235",
+      "--provider",
+      "mock",
+      "--fixture",
+      "/tmp/uat-out/fixture-s4.json",
+      "--session-dir",
+      "/tmp/uat-out/s4/sessions",
+      "--workspace",
+      "/tmp/uat-out/s4/ws",
+      "--allow-auto-approval"
+    ]
+  },
+  "create": {
+    "status": 201,
+    "body": {
+      "session_id": "0d2da3772b7f44be9abc0368529598a8",
+      "cursor": 0
+    }
+  },
+  "post_message": 202,
+  "child_while_running": {
+    "session_id": "95523d17a9a2476cbaf7e2b8489d35bf",
+    "title": "会被父取消的子任务",
+    "status": "running",
+    "workspace": "/tmp/uat-out/s4/ws",
+    "created_at": "2026-12-19T13:25:58.199271+00:00",
+    "last_seq": -1,
+    "turns": 0,
+    "parent_session_id": "0d2da3772b7f44be9abc0368529598a8",
+    "depth": 1
+  },
+  "child_first_seen_after_seconds": 0.012,
+  "child_last_seq_before_cancel": 6,
+  "cancel": {
+    "status": 202,
+    "body": {
+      "cancelled": true
+    }
+  },
+  "parent_final_status": "idle",
+  "list_after_cancel": [
+    {
+      "session_id": "95523d17a9a2476cbaf7e2b8489d35bf",
+      "title": "会被父取消的子任务",
+      "status": "ended",
+      "workspace": "/tmp/uat-out/s4/ws",
+      "created_at": "2026-12-19T13:25:58.202749+00:00",
+      "last_seq": 12,
+      "turns": 1,
+      "parent_session_id": "0d2da3772b7f44be9abc0368529598a8",
+      "depth": 1
+    },
+    {
+      "session_id": "0d2da3772b7f44be9abc0368529598a8",
+      "title": "任务",
+      "status": "idle",
+      "workspace": "/tmp/uat-out/s4/ws",
+      "created_at": "2026-12-19T13:25:58.186130+00:00",
+      "last_seq": 12,
+      "turns": 1,
+      "parent_session_id": null,
+      "depth": 0
+    }
+  ],
+  "same_id_count": 1,
+  "child_entry_after_cancel": {
+    "session_id": "95523d17a9a2476cbaf7e2b8489d35bf",
+    "title": "会被父取消的子任务",
+    "status": "ended",
+    "workspace": "/tmp/uat-out/s4/ws",
+    "created_at": "2026-12-19T13:25:58.202749+00:00",
+    "last_seq": 12,
+    "turns": 1,
+    "parent_session_id": "0d2da3772b7f44be9abc0368529598a8",
+    "depth": 1
+  },
+  "running_entries_after_cancel": [],
+  "child_log_types": [
+    "session/start",
+    "turn/start",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "tool/call",
+    "tool/result",
+    "tool/cancelled",
+    "error/abort",
+    "step/end",
+    "turn/end",
+    "session/end"
+  ],
+  "child_log_tail_record": {
+    "schema_version": 2,
+    "type": "session/end",
+    "session_id": "95523d17a9a2476cbaf7e2b8489d35bf",
+    "seq": 12,
+    "ts": "2026-12-19T13:25:58.237240+00:00",
+    "payload": {
+      "stop_reason": "ABORTED",
+      "steps": 1
+    }
+  },
+  "detail_after_cancel": {
+    "session_id": "95523d17a9a2476cbaf7e2b8489d35bf",
+    "title": "会被父取消的子任务",
+    "status": "ended",
+    "workspace": "/tmp/uat-out/s4/ws",
+    "created_at": "2026-12-19T13:25:58.202749+00:00",
+    "last_seq": 12,
+    "turns": 1,
+    "parent_session_id": "0d2da3772b7f44be9abc0368529598a8",
+    "depth": 1
+  },
+  "host_exit": 0,
+  "host_stderr": "host 监听 http://127.0.0.1:47235\n工作区 /tmp/uat-out/s4/ws\n"
+}

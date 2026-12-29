@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-20
+# 流程 change：不新增/修改任何规格，产物是验证记录与一手对齐复核。
+skip_specs: true

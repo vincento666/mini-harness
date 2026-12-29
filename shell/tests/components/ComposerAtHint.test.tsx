@@ -46,7 +46,7 @@ describe("Composer @ hint", () => {
 
     const input = screen.getByTestId("composer-input");
     fireEvent.change(input, { target: { value: "@" } });
-    expect(screen.getByTestId("at-hint")).toHaveTextContent("输入工作区内相对路径，模型会用 read 读取");
+    expect(screen.getByTestId("at-hint")).toHaveTextContent("输入工作区内相对路径，模型会读取该文件");
     expect(request.mock.calls.length).toBe(before);
 
     fireEvent.change(input, { target: { value: "@docs/a.md" } });

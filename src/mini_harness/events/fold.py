@@ -96,10 +96,52 @@ DELEGATION_SCOPE_DECLARATION = (
 )
 
 
+# 计划提示段：由日志前缀里的 `plan/mode` 推导，不进 `session/start`，也不动工具目录。
+# 版本位是必要机制：`/plan` 写 `plan/mode {"active": true, "policy": "v1"}`，缺该位的旧日志
+# 折叠出与改动前逐字节相同的头部（否则 `replay` 会在旧日志上报 `REPLAY_MISMATCH`）。
+# 文本按版本冻结——改文案必须新增版本，旧日志才能按当时的文本重算（同 goal 政策段）。
+PLAN_POLICY_VERSION = "v1"
+PLAN_POLICY_SECTIONS: dict[str, str] = {
+    "v1": (
+        "计划模式：这一轮只做规划，不落地。\n"
+        "- 工具目录在两种模式下完全相同：写类工具仍然列在目录里、仍然可调用，"
+        "但受 approval、`read-only` 档位、工作区边界、写前必读 + CAS 与写作用域租约约束。\n"
+        "- 先只读探索：读文件、搜代码、看已有记录。可发现的事实自己查证，查过再问人。\n"
+        "- 计划期不写文件、不跑会改动受版本控制文件的格式化或代码生成、不提交。\n"
+        "- 不要用 todo 跟踪规划阶段：计划正文本身就是交付物，不另开一份待办。\n"
+        "- 留在计划模式直到用户批准这份计划，或用户自己切走。\n"
+        "- 交计划只经 exit_plan_mode：它是那条回复里唯一且最后的工具调用。\n"
+        "- 不要把最终计划贴出来问要不要继续：既不要用散文问，也不要用 ask_user_question 问。\n"
+        "- 优先复用既有功能与模式，不要新造机制；计划要决策完备，不留待定项。\n"
+        "- 人的对话式同意不算批准，只有复核被批准才算。\n"
+        "- 复核被拒就照人的意见改好再交；复核不可用或被打断时留在计划模式，请人手动切换。\n"
+        "- 计划正文以 `#` 标题开头。"
+    ),
+}
+
+
 def _environment_block(os_name: str, shell: str) -> str:
     shell_advice = _WINDOWS_SHELL_ADVICE if "cmd.exe" in shell else _POSIX_SHELL_ADVICE
     head = f"运行环境：os={os_name}，bash 经 {shell} 执行。"
     return f"{head}{_NATIVE_ADVICE}{shell_advice}{_DECODE_NOTE}"
+
+
+class Attachment(BaseModel):
+    """一条附件的元数据：日志里只有定位符，字节在旁路存储里。
+
+    `width` / `height` 与 `fallback_id` / `fallback_mime` 是运行时字段：预算按尺寸估算、
+    provider 在模型拒绝原格式时改读副本。它们 `exclude=True`——`context/assembled` 的
+    既有形状不因它们改变，旧日志缺这些键时按「无尺寸 / 无副本」处理。
+    """
+
+    id: str
+    name: str
+    mime: str
+    bytes: int
+    width: int | None = Field(default=None, exclude=True)
+    height: int | None = Field(default=None, exclude=True)
+    fallback_id: str | None = Field(default=None, exclude=True)
+    fallback_mime: str | None = Field(default=None, exclude=True)
 
 
 class Message(BaseModel):
@@ -110,6 +152,8 @@ class Message(BaseModel):
     tool_call_id: str | None = None
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
     blocks: list[dict[str, Any]] = Field(default_factory=list)
+    # 附件的定位符（`user/message` 才有）；缺键的旧记录按空表处理。
+    attachments: list[Attachment] = Field(default_factory=list)
 
 
 class AssembledContext(BaseModel):
@@ -127,6 +171,7 @@ def protected_header(
     delegated: bool = False,
     persona: str | None = None,
     goal_policy: str | None = None,
+    plan_policy: str | None = None,
 ) -> list[Message]:
     """受保护头部：内置常量在前，只能追加不能替换。"""
     parts = [SYSTEM_PROMPT]
@@ -143,6 +188,9 @@ def protected_header(
     policy = GOAL_POLICY_VERSIONS.get(goal_policy or "")
     if policy:
         parts.append(policy)
+    plan_section = PLAN_POLICY_SECTIONS.get(plan_policy or "")
+    if plan_section:
+        parts.append(plan_section)
     if append_system_prompt:
         parts.append(append_system_prompt)
     return [Message(role="system", content="\n\n".join(parts))]
@@ -182,6 +230,52 @@ def _start_facts(
     return [], "", None, False, None, None
 
 
+def _positive_int(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
+def _attachments_of(payload: Mapping[str, Any]) -> list[Attachment]:
+    """`user/message.payload.attachments` 原样挂到消息上；缺键与坏项都按「没有这一项」处理。
+
+    尺寸与降级指针也是坏值就当没有：它们只喂预算估算与降级，不值得为一条历史拒绝整轮。
+    """
+    raw = payload.get("attachments")
+    if not isinstance(raw, list):
+        return []
+    attachments: list[Attachment] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        attachment_id = item.get("id")
+        name = item.get("name")
+        mime = item.get("mime")
+        size = item.get("bytes")
+        if (
+            isinstance(attachment_id, str)
+            and isinstance(name, str)
+            and isinstance(mime, str)
+            and isinstance(size, int)
+            and not isinstance(size, bool)
+        ):
+            fallback_id = item.get("fallback_id")
+            fallback_mime = item.get("fallback_mime")
+            attachments.append(
+                Attachment(
+                    id=attachment_id,
+                    name=name,
+                    mime=mime,
+                    bytes=size,
+                    width=_positive_int(item.get("width")),
+                    height=_positive_int(item.get("height")),
+                    fallback_id=fallback_id if isinstance(fallback_id, str) else None,
+                    fallback_mime=fallback_mime if isinstance(fallback_mime, str) else None,
+                )
+            )
+    return attachments
+
+
 def _body_message(event: EventRecord) -> Message | None:
     if event.type == "session/start":
         prompt = event.payload.get("prompt")
@@ -190,7 +284,11 @@ def _body_message(event: EventRecord) -> Message | None:
         return None
     if event.type == "user/message":
         # REPL 的一条输入：`entry` 为 `chat` 的会话里，人话只住在 `user/message` 里。
-        return Message(role="user", content=str(event.payload.get("content", "")))
+        return Message(
+            role="user",
+            content=str(event.payload.get("content", "")),
+            attachments=_attachments_of(event.payload),
+        )
     if event.type == "memory/loaded":
         # 记忆只在注入时留下这一条；replay 用它重建，不读当前 MEMORY.md。
         return Message(role="user", content=str(event.payload.get("content", "")))
@@ -303,6 +401,7 @@ def fold(events: Sequence[EventRecord]) -> AssembledContext:
     tool_names, append_system_prompt, platform, delegated, persona, goal_policy = _start_facts(
         events
     )
+    plan_active, plan_version = fold_plan_state(events)
     header = protected_header(
         append_system_prompt=append_system_prompt,
         tool_names=tool_names,
@@ -310,6 +409,7 @@ def fold(events: Sequence[EventRecord]) -> AssembledContext:
         delegated=delegated,
         persona=persona,
         goal_policy=goal_policy,
+        plan_policy=plan_version if plan_active else None,
     )
     shadowed = shadowed_seqs(events)
     body: list[Message] = []
@@ -402,13 +502,25 @@ def assembly_points(events: Sequence[EventRecord]) -> list[AssemblyPoint]:
     return points
 
 
-def fold_plan_mode(events: Sequence[EventRecord]) -> bool:
-    """计划模式取最后一条 `plan/mode` 的值；缺省 false（M14c）。"""
+def fold_plan_state(events: Sequence[EventRecord]) -> tuple[bool, str | None]:
+    """计划状态取最后一条合法 `plan/mode` 的 `active` 与可选版本位；缺省 `(False, None)`。
+
+    版本位只由 `/plan` 写；旧日志的 `plan/mode` 没有它，折叠结果是「不注入提示段」。
+    """
     active = False
+    version: str | None = None
     for event in events:
-        if event.type == "plan/mode" and isinstance(event.payload.get("active"), bool):
-            active = event.payload["active"]
-    return active
+        if event.type != "plan/mode" or not isinstance(event.payload.get("active"), bool):
+            continue
+        active = event.payload["active"]
+        raw_version = event.payload.get("policy")
+        version = raw_version if isinstance(raw_version, str) else None
+    return active, version
+
+
+def fold_plan_mode(events: Sequence[EventRecord]) -> bool:
+    """计划模式取最后一条 `plan/mode` 的值；缺省 false（M14c）。供派发判定使用。"""
+    return fold_plan_state(events)[0]
 
 
 def fold_questions(events: Sequence[EventRecord]) -> list[dict[str, Any]]:

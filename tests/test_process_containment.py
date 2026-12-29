@@ -42,6 +42,17 @@ async def _wait_gone(pid: int, timeout: float = 3.0) -> bool:
     return False
 
 
+def _wait_gone_sync(pid: int, timeout: float = 3.0) -> bool:
+    """同步版：宿主已经退出，但被杀的后代要等它的新父进程回收，`os.kill(pid, 0)` 在僵尸态
+    仍会成功——判据是「有界窗口内不再存活」，不是「退出那一刻就已经消失」。"""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if _gone(pid):
+            return True
+        time.sleep(0.05)
+    return False
+
+
 @posix_only
 async def test_a_term_friendly_command_gets_a_cleanup_window(tmp_path: Path) -> None:
     """收到 TERM 的命令能在宽限期内自己收尾，不走到 SIGKILL。"""
@@ -116,7 +127,7 @@ def test_atexit_kills_a_leftover_when_the_host_exits(tmp_path: Path) -> None:
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
     subprocess.run([sys.executable, "-c", script], cwd=tmp_path, env=env, check=True, timeout=30)
     pid = int(pidfile.read_text(encoding="utf-8"))
-    assert _gone(pid), "宿主退出后后台后代仍在运行"
+    assert _wait_gone_sync(pid), "宿主退出后后台后代仍在运行"
 
 
 @posix_only
@@ -173,7 +184,7 @@ def test_run_exits_143_and_reaps_the_tree_on_sigterm(tmp_path: Path) -> None:
         if proc.poll() is None:
             proc.kill()
     assert proc.returncode in (-signal.SIGTERM, 128 + signal.SIGTERM)
-    assert _gone(pid), "宿主被 SIGTERM 之后后代仍在运行"
+    assert _wait_gone_sync(pid), "宿主被 SIGTERM 之后后代仍在运行"
 
 
 @posix_only
@@ -234,7 +245,7 @@ def test_sigint_during_cleanup_does_not_interrupt_it(tmp_path: Path) -> None:
         assert proc.returncode == 0, (
             f"收尾被 SIGINT 打断：rc={proc.returncode}\n{proc.stderr[-400:]}"
         )
-        assert _gone(pid), "收尾被 SIGINT 打断，后代仍在运行"
+        assert _wait_gone_sync(pid), "收尾被 SIGINT 打断，后代仍在运行"
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(pid, signal.SIGKILL)

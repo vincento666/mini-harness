@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
+import { expandInteractions, expandSteps } from "./reveal";
+
 const WEB_TOKEN = "e2e-web-token-0123456789abcdef0123";
 const TOKEN_KEY = "minihns.web.token";
 const HEADERS = { Authorization: `Bearer ${WEB_TOKEN}` };
@@ -68,6 +70,7 @@ test("流式定稿、思考折叠与轮摘要展开", async ({ page, request }) 
   await page.getByTestId(`session-item-${sessionId}`).click();
 
   await expect(page.getByTestId("message-row").last()).toContainText("第二段也在这里");
+  await expandInteractions(page);
 
   // 轮结束后过程默认折叠：轮尾父行在，思考行不在。
   const summary = page.getByTestId("turn-group");
@@ -76,6 +79,7 @@ test("流式定稿、思考折叠与轮摘要展开", async ({ page, request }) 
   await expect(page.getByTestId("reasoning-row")).toHaveCount(0);
 
   await summary.locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await expect(page.getByTestId("reasoning-row")).toHaveCount(1);
   await expect(page.getByTestId("reasoning-row")).toContainText("先确认用户想要流式");
 
@@ -97,8 +101,9 @@ test("前台发消息：流式定稿不重复、轮尾父行换成聚合标题",
   await expect(page.getByTestId("message-row").last()).toContainText("第二段也在这里", {
     timeout: 15_000,
   });
-  await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");
   await expect(page.getByTestId("composer-status")).toHaveCount(0);
+  await expandInteractions(page);
+  await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");
   await expect(page.getByTestId("pending-message")).toHaveCount(0);
   const bodies = await page
     .getByTestId("message-row")
@@ -124,8 +129,10 @@ test("写文件触发审批，批准后工具卡成功", async ({ page, request 
   await expect(page.getByTestId("approval-bar")).toHaveCount(0);
 
   await expect(page.getByTestId("message-row").last()).toContainText("S1 审批链路通过");
+  await expandInteractions(page);
   await expect(page.getByTestId("turn-group-meta")).toContainText("已编辑 1 个文件");
   await page.getByTestId("turn-group").locator("button[aria-expanded]").click();
+  await expandSteps(page);
 
   const tool = page.getByTestId("tool-row").filter({ hasText: "write" }).last();
   await expect(tool).toHaveAttribute("data-status", "ok");
@@ -144,9 +151,12 @@ test("拒绝审批后工具失败但轮继续", async ({ page, request }) => {
   await expect(page.getByTestId("approval-bar")).toBeVisible();
   await page.getByTestId("approval-deny").click();
 
+  await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
+  await expandInteractions(page);
   const summary = page.getByTestId("turn-group");
   await expect(summary).toBeVisible({ timeout: 15_000 });
   await summary.locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await expect(
     page.getByTestId("tool-row").filter({ hasText: "write" }).last(),
   ).toHaveAttribute("data-status", "failed");
@@ -159,7 +169,9 @@ test("失败工具卡不被折叠隐藏", async ({ page, request }) => {
   await page.getByTestId(`session-item-${sessionId}`).click();
 
   await expect(page.getByTestId("message-row").last()).toContainText("S1 仍把失败当作结果展示");
+  await expandInteractions(page);
   await page.getByTestId("turn-group").locator("button[aria-expanded]").click();
+  await expandSteps(page);
   const tool = page.getByTestId("tool-row").filter({ hasText: "read" }).last();
   await expect(tool).toHaveAttribute("data-status", "failed");
   await tool.locator("button[aria-expanded]").click();
@@ -205,15 +217,44 @@ test("停止正在跑的轮", async ({ page, request }) => {
   const stop = page.getByTestId("composer-stop");
   await expect(stop).toBeVisible({ timeout: 10_000 });
   await expect(stop).toHaveAttribute("aria-label", "停止");
+  // 取消是瞬时状态：mock 轮在忙碌窗口内就会收尾，逐帧断言会漏。用 MutationObserver
+  // 记录按钮是否曾进入「正在取消 / aria-busy=true」，收尾后再校验。
+  await page.evaluate(() => {
+    const target = document.querySelector('[data-testid="composer-stop"]');
+    const flag = window as unknown as { __stopBusy?: boolean; __stopLabel?: string };
+    flag.__stopBusy = false;
+    flag.__stopLabel = target?.getAttribute("aria-label") ?? "";
+    if (target === null) return;
+    const observer = new MutationObserver(() => {
+      if (target.getAttribute("aria-busy") === "true") flag.__stopBusy = true;
+      if (target.getAttribute("aria-label") === "正在取消") flag.__stopLabel = "正在取消";
+      if (!target.isConnected) observer.disconnect();
+    });
+    observer.observe(target, { attributes: true, attributeFilter: ["aria-busy", "aria-label"] });
+  });
   await stop.click();
-  await expect(stop).toHaveAttribute("aria-label", "正在取消");
-  await expect(stop).toHaveAttribute("aria-busy", "true");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __stopLabel?: string }).__stopLabel === "正在取消",
+      ),
+    )
+    .toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __stopBusy?: boolean }).__stopBusy === true,
+      ),
+    )
+    .toBe(true);
   await expect(page.getByTestId("composer-send")).toBeVisible({ timeout: 20_000 });
+  await expandInteractions(page);
   // 取消收尾后轮父行退出运行态，不能挂着「正在等待模型响应」。
   await expect(page.getByTestId("turn-group")).toHaveAttribute("data-running", "false");
   await expect(page.getByTestId("composer-status")).toHaveCount(0);
 
   await page.getByTestId("turn-group").locator("button[aria-expanded]").click();
+  await expandSteps(page);
   await expect(page.getByTestId("tool-row").last()).toHaveAttribute("data-status", "cancelled");
 });
 

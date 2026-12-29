@@ -46,6 +46,7 @@ ERROR_EVENT_TYPES: frozenset[str] = frozenset(
         "error/abort",
         "error/fence",
         "error/context",
+        "error/network",
     }
 )
 

@@ -1,0 +1,87 @@
+name: Harness 反馈
+description: 报告 mini-harness 自身（内核/脚手架/评测/流程）的问题或建议；不处理你的业务代码问题。
+title: "[feedback] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这个入口只收 **mini-harness 自身** 的问题：回合循环、工具、日志、压缩、围栏、host/CLI、技能、记忆、评测、流程。
+        你的业务代码 bug、需求没实现、模型回答口味，不属于这里。
+        提交后 workflow 只会加标签和发一条分类评论，不会改代码、不会合并。
+
+  - type: dropdown
+    id: channel
+    attributes:
+      label: 反馈来源
+      options:
+        - 我作为用户直接反馈
+        - 我代 agent 反馈
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: 组件
+      options:
+        - turn-loop（回合循环）
+        - tool-pipeline（工具管线/并发）
+        - file-tools（文件工具）
+        - event-log（事件日志/回放）
+        - provider（模型端点/流式）
+        - context-compaction（上下文/压缩）
+        - fences（围栏/审批）
+        - host-api（host/CLI）
+        - skills（技能/斜杠命令）
+        - memory（记忆）
+        - eval（评测 runner/任务集）
+        - process（OpenSpec/门禁/文档）
+        - unknown（不确定）
+    validations:
+      required: true
+
+  - type: textarea
+    id: symptom
+    attributes:
+      label: 症状
+      description: 一句可复述的现象；不要写推测根因。
+      placeholder: 例如：同名技能同时存在时，项目级没有覆盖用户级。
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      placeholder: 例如：项目级 rank 更小，应该胜出。
+    validations:
+      required: false
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      placeholder: 例如：加载到的是 ~/.mini-harness/skills 下的同名技能。
+    validations:
+      required: false
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据
+      description: 会话日志路径/seq、命令与退出码、测试 nodeid、report.json 路径或链接。
+      placeholder: sessions/<id>.jsonl#42
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: 严重程度
+      options:
+        - blocker（阻塞/数据丢失/无法启动）
+        - major（功能错误但有绕行）
+        - minor（摩擦/小缺陷）
+        - nit（建议/文档）
+    validations:
+      required: true

@@ -9,17 +9,17 @@ interface Props {
 }
 
 const ROLE_CLASS: Record<TrajectoryRole, string> = {
-  SYSTEM: "border-neutral-700 bg-neutral-900 text-neutral-400",
+  SYSTEM: "border-line-strong bg-surface-raised text-neutral-400",
   CONTEXT: "border-sky-900 bg-sky-950/30 text-sky-300",
-  USER: "border-neutral-800 bg-neutral-900 text-neutral-200",
-  ASSISTANT: "border-neutral-800 bg-neutral-800/50 text-neutral-100",
+  USER: "border-neutral-800 bg-surface-raised text-neutral-200",
+  ASSISTANT: "border-neutral-800 bg-neutral-800/50 text-fg",
   TOOL: "border-amber-900 bg-amber-950/20 text-amber-300",
 };
 
 function Row({ row, onSelectTool }: { row: TrajectoryRow; onSelectTool: (callId: string) => void }) {
   const body = (
     <>
-      <span data-testid="trajectory-role" className="shrink-0 text-[10px] font-medium uppercase">
+      <span data-testid="trajectory-role" className="shrink-0 text-10 font-medium uppercase">
         {row.role}
       </span>
       <span className="min-w-0 flex-1">

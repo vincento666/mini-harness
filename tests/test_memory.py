@@ -40,7 +40,9 @@ def test_file_store_info_hash_covers_both_budgets(tmp_path: Path) -> None:
 def test_load_returns_content_digest_and_bytes(tmp_path: Path) -> None:
     project = tmp_path / "MEMORY.md"
     text = "- 用 pnpm\n- 回答先给结论\n"
-    project.write_text(text, encoding="utf-8")
+    # 记忆是字节忠实的（digest 算原文、content 是解出来的原文），fixture 必须钉死 LF：
+    # `write_text` 在 Windows 上默认把 `\n` 翻成 `\r\n`，那就换了一份文件。
+    project.write_text(text, encoding="utf-8", newline="\n")
 
     doc = _store(tmp_path).load("project")
 
@@ -125,7 +127,7 @@ def test_render_marks_truncation_without_read_or_search_hints(tmp_path: Path) ->
 
 def test_read_returns_full_text(tmp_path: Path) -> None:
     project = tmp_path / "MEMORY.md"
-    project.write_text("- 一条\n", encoding="utf-8")
+    project.write_text("- 一条\n", encoding="utf-8", newline="\n")
 
     assert _store(tmp_path).read("project") == "- 一条\n"
 

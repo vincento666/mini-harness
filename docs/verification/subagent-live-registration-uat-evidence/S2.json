@@ -1,0 +1,150 @@
+{
+  "session": "S2",
+  "commands": {
+    "host": [
+      "/workspace/uat-24040a3d/.venv/bin/python",
+      "-m",
+      "mini_harness.cli.main",
+      "host",
+      "--http",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "52473",
+      "--provider",
+      "mock",
+      "--fixture",
+      "/tmp/uat-out/fixture-s2.json",
+      "--session-dir",
+      "/tmp/uat-out/s2/sessions",
+      "--workspace",
+      "/tmp/uat-out/s2/ws",
+      "--allow-auto-approval"
+    ]
+  },
+  "create": {
+    "status": 201,
+    "body": {
+      "session_id": "45ae5525319646a3afb2005c79404771",
+      "cursor": 0
+    }
+  },
+  "post_message": 202,
+  "child_seen_running": {
+    "session_id": "3599b472ceb244a8a3abd3f26c38b768",
+    "title": "第二个子任务：整理日志",
+    "status": "running",
+    "workspace": "/tmp/uat-out/s2/ws",
+    "created_at": "2026-12-19T13:25:29.541640+00:00",
+    "last_seq": -1,
+    "turns": 0,
+    "parent_session_id": "45ae5525319646a3afb2005c79404771",
+    "depth": 1
+  },
+  "parent_final_status": "idle",
+  "list_after": [
+    {
+      "session_id": "3599b472ceb244a8a3abd3f26c38b768",
+      "title": "第二个子任务：整理日志",
+      "status": "ended",
+      "workspace": "/tmp/uat-out/s2/ws",
+      "created_at": "2026-12-19T13:25:29.545304+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": "45ae5525319646a3afb2005c79404771",
+      "depth": 1
+    },
+    {
+      "session_id": "45ae5525319646a3afb2005c79404771",
+      "title": "任务",
+      "status": "idle",
+      "workspace": "/tmp/uat-out/s2/ws",
+      "created_at": "2026-12-19T13:25:29.527223+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": null,
+      "depth": 0
+    }
+  ],
+  "same_id_count_after": 1,
+  "entry_after": {
+    "session_id": "3599b472ceb244a8a3abd3f26c38b768",
+    "title": "第二个子任务：整理日志",
+    "status": "ended",
+    "workspace": "/tmp/uat-out/s2/ws",
+    "created_at": "2026-12-19T13:25:29.545304+00:00",
+    "last_seq": 15,
+    "turns": 1,
+    "parent_session_id": "45ae5525319646a3afb2005c79404771",
+    "depth": 1
+  },
+  "detail_status": 200,
+  "detail_after": {
+    "session_id": "3599b472ceb244a8a3abd3f26c38b768",
+    "title": "第二个子任务：整理日志",
+    "status": "ended",
+    "workspace": "/tmp/uat-out/s2/ws",
+    "created_at": "2026-12-19T13:25:29.545304+00:00",
+    "last_seq": 15,
+    "turns": 1,
+    "parent_session_id": "45ae5525319646a3afb2005c79404771",
+    "depth": 1
+  },
+  "field_diff_list_vs_detail": {},
+  "list_keys": [
+    "created_at",
+    "depth",
+    "last_seq",
+    "parent_session_id",
+    "session_id",
+    "status",
+    "title",
+    "turns",
+    "workspace"
+  ],
+  "detail_keys": [
+    "created_at",
+    "depth",
+    "last_seq",
+    "parent_session_id",
+    "session_id",
+    "status",
+    "title",
+    "turns",
+    "workspace"
+  ],
+  "last_seq_samples": [
+    15,
+    15
+  ],
+  "last_seq_and_1s_later_equal": true,
+  "log_tail": [
+    {
+      "type": "step/end",
+      "payload": {
+        "step_id": "t2",
+        "stop_reason": "MODEL_COMPLETED"
+      }
+    },
+    {
+      "type": "turn/end",
+      "payload": {
+        "turn_id": "s1",
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 2,
+        "tool_calls": 1
+      }
+    },
+    {
+      "type": "session/end",
+      "payload": {
+        "stop_reason": "MODEL_COMPLETED",
+        "steps": 2
+      }
+    }
+  ],
+  "nine_key_shape_detail": true,
+  "nine_key_shape_list": true,
+  "host_exit": 0,
+  "host_stderr": "host 监听 http://127.0.0.1:52473\n工作区 /tmp/uat-out/s2/ws\n"
+}

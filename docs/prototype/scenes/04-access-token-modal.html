@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>04 · 访问令牌弹窗 · mini-harness 静态原型</title>
+<link rel="stylesheet" href="../tokens.css"><link rel="stylesheet" href="../app.css">
+</head>
+<body class="setup">
+<header class="setup-top">
+  <div class="brand">
+    <span class="brand-mark"><svg class="" viewBox="0 0 106 102" width="22" height="22" aria-hidden="true"><defs><pattern id="kd4" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="2.1" fill="currentColor"/></pattern><clipPath id="kc4" clipPathUnits="userSpaceOnUse"><path d="M60,10 Q59,9 57,9 Q55,9 53.5,11 Q52,13 52.5,14.5 Q53,16 54.5,17.5 Q56,19 56,21.5 Q56,24 54,25 Q52,26 51.5,27.5 Q51,29 54,32.5 Q57,36 60,32.5 Q63,29 63,28 Q63,27 61,26 Q59,25 58,23.5 Q57,22 57.5,20.5 Q58,19 59.5,17.5 Q61,16 61,13.5 Q61,11 60,10 Z"/><path d="M43,13 Q41,13 39.5,15.5 Q38,18 40,20.5 Q42,23 42,25.5 Q42,28 40.5,28.5 Q39,29 39,29.5 Q39,30 42,32.5 Q45,35 46.5,39 Q48,43 48,56.5 Q48,70 48.5,70 Q49,70 50,68 Q51,66 53.5,63.5 Q56,61 56,53 Q56,45 55.5,44.5 Q55,44 55,41.5 Q55,39 54,37 Q53,35 50.5,32.5 Q48,30 46.5,29.5 Q45,29 44,27.5 Q43,26 43,25 Q43,24 45,22 Q47,20 47,17.5 Q47,15 46,14 Q45,13 43,13 Z"/><path d="M74.5,14.5 Q73,13 71,13 Q69,13 68,14 Q67,15 67,17.5 Q67,20 69,22 Q71,24 71,25.5 Q71,27 68.5,28.5 Q66,30 63.5,32.5 Q61,35 59.5,39 Q58,43 58,52.5 Q58,62 62,66.5 Q66,71 66,56.5 Q66,42 67.5,38.5 Q69,35 72,32.5 Q75,30 75,29.5 Q75,29 73.5,28.5 Q72,28 72,25.5 Q72,23 74,21 Q76,19 76,17.5 Q76,16 74.5,14.5 Z"/><path d="M24,32 Q22,33 20,36.5 Q18,40 18.5,43 Q19,46 21,47.5 Q23,49 25.5,48.5 Q28,48 29.5,46 Q31,44 30.5,41.5 Q30,39 31.5,38.5 Q33,38 35,40.5 Q37,43 37,54 Q37,65 41,66.5 Q45,68 45,55.5 Q45,43 43.5,39.5 Q42,36 39,33.5 Q36,31 31,31 Q26,31 24,32 Z"/><path d="M94,36 Q92,33 90,32 Q88,31 83,31 Q78,31 75,33.5 Q72,36 70.5,40 Q69,44 69,55.5 Q69,67 69.5,67.5 Q70,68 73.5,66.5 Q77,65 77,54 Q77,43 79,40.5 Q81,38 82.5,38.5 Q84,39 83.5,39.5 Q83,40 83,42.5 Q83,45 85.5,47 Q88,49 89.5,49 Q91,49 93.5,47 Q96,45 96,42 Q96,39 94,36 Z"/><path d="M76.5,72.5 Q77,69 75.5,69 Q74,69 69.5,72 Q65,75 63,71.5 Q61,68 59,66.5 Q57,65 54,68 Q51,71 51,72 Q51,73 50,74 Q49,75 44.5,72 Q40,69 38.5,69 Q37,69 37,71 Q37,73 38.5,76.5 Q40,80 43,83 Q46,86 48.5,87 Q51,88 57,88 Q63,88 65.5,87 Q68,86 71,83 Q74,80 75,78 Q76,76 76.5,72.5 Z"/></clipPath></defs><rect width="106" height="102" fill="url(#kd4)" clip-path="url(#kc4)" opacity=".92"/></svg></span>
+    <span class="wordmark" style="font-size:14px">mini-harness</span>
+  </div>
+  <div class="setup-progress" aria-label="首次启动进度"><span class="progress-step on"></span><span class="progress-step"></span><span class="progress-step"></span></div>
+  <div class="top-actions"><span class="proto-badge" data-testid="prototype-badge"><span class="pdot"></span>静态原型，非真实运行</span><label class="scene-picker" title="切换场景（静态演示）"><span>场景</span><select data-testid="scene-switch" data-scene-switch aria-label="切换场景"><option value="01-first-run-preset.html">01 · 首次启动 · 预设</option><option value="02-first-run-custom.html">02 · 首次启动 · 自定义</option><option value="03-first-run-advanced.html">03 · 首次启动 · 高级</option><option value="04-access-token-modal.html" selected>04 · 访问令牌弹窗</option><option value="05-empty-shell-desktop.html">05 · 开始页 · 无会话</option><option value="06-empty-shell-narrow.html">06 · 开始页 · 窄屏</option><option value="07-chat-message-flow.html">07 · 消息流</option><option value="08-thinking-tool-running.html">08 · 思考与工具运行</option><option value="09-tool-failed-collapsed.html">09 · 工具失败折叠</option><option value="10-approval-sandbox.html">10 · 审批与沙箱</option><option value="11-session-list-states.html">11 · 会话列表状态</option><option value="12-settings-model-service.html">12 · 设置 · 模型服务</option><option value="13-model-list-states.html">13 · 模型列表三态</option><option value="14-context-usage.html">14 · 上下文与用量</option><option value="15-connection-error.html">15 · 连接错误</option><option value="16-restricted-access.html">16 · 完全访问受限</option><option value="17-new-session-panel.html">17 · 新建会话浮窗</option></select><span class="icon chev" aria-hidden="true" style="width:11px;height:11px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></label></div>
+</header>
+<main class="setup-main"><div class="setup-grid">
+  <div class="setup-copy">
+    <span class="eyebrow">首次启动</span>
+    <h1>用 mini-harness<br>连接你的模型</h1>
+    <p>选择一个模型服务，填入凭据后即可开始会话。密钥只保存在本机，不写入日志。</p>
+    <div class="benefits">
+      <div class="benefit"><span class="b-icon"><span class="icon " aria-hidden="true" style="width:14px;height:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.2a2.7 2.7 0 0 0-5 1.4 2.6 2.6 0 0 0-2.2 4.1 3 3 0 0 0 .3 5.5 2.9 2.9 0 0 0 2.9 3.5c1.5 0 2.8-.8 3.5-2"/><path d="M12 5.2a2.7 2.7 0 0 1 5 1.4 2.6 2.6 0 0 1 2.2 4.1 3 3 0 0 1-.3 5.5 2.9 2.9 0 0 1-2.9 3.5c-1.5 0-2.8-.8-3.5-2"/><path d="M12 5.2v14.4"/><path d="M12 9.2c-.9 0-1.6-.7-1.6-1.6M12 13c-1 0-1.8-.8-1.8-1.8M12 16.6c-1 0-1.8-.8-1.8-1.8"/><path d="M12 9.2c.9 0 1.6-.7 1.6-1.6M12 13c1 0 1.8-.8 1.8-1.8M12 16.6c1 0 1.8-.8 1.8-1.8"/></svg></span></span><div><strong style="color:var(--label-primary)">模型服务</strong><br>DeepSeek、OpenAI 兼容与自定义 API 端点都能接入。</div></div>
+      <div class="benefit"><span class="b-icon"><span class="icon " aria-hidden="true" style="width:14px;height:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 19 6.2v5.2c0 4.1-2.9 7-7 9.1-4.1-2.1-7-5-7-9.1V6.2L12 3.5Z"/></svg></span></span><div><strong style="color:var(--label-primary)">审批与沙箱</strong><br>工具默认在工作区内执行，写入前征求审批。</div></div>
+      <div class="benefit"><span class="b-icon"><span class="icon " aria-hidden="true" style="width:14px;height:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H10l2 2h7.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-10Z"/></svg></span></span><div><strong style="color:var(--label-primary)">本地会话</strong><br>会话与文件保留在本机，随时可以继续。</div></div>
+    </div>
+  </div>
+  <section class="setup-card">
+    <h2>连接模型服务</h2>
+    <p class="sub">先选一个预设，之后可在设置里修改。</p>
+    <div class="preset-grid" data-testid="provider-presets">
+      <button class="preset selected" type="button" data-preset="DeepSeek"><span class="preset-top"><span class="preset-logo">D</span><span class="tick"><span class="icon " aria-hidden="true" style="width:13px;height:13px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span></span></span><strong>DeepSeek</strong><small>deepseek-v4.1-flash</small></button>
+      <button class="preset" type="button" data-preset="OpenAI 兼容"><span class="preset-top"><span class="preset-logo">O</span><span class="tick"><span class="icon " aria-hidden="true" style="width:13px;height:13px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span></span></span><strong>OpenAI 兼容</strong><small>填写自己的服务地址</small></button>
+      <button class="preset" type="button" data-preset="OpenRouter"><span class="preset-top"><span class="preset-logo">R</span><span class="tick"><span class="icon " aria-hidden="true" style="width:13px;height:13px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span></span></span><strong>OpenRouter</strong><small>多模型目录</small></button>
+      <button class="preset" type="button" data-preset="自定义 API 端点"><span class="preset-top"><span class="preset-logo">M</span><span class="tick"><span class="icon " aria-hidden="true" style="width:13px;height:13px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span></span></span><strong>自定义 API 端点</strong><small>接入你自己的服务</small></button>
+    </div>
+    <div class="config-stack">
+      <div class="field"><label for="model-preset">默认模型</label>
+        <input class="input" id="model-preset" value="deepseek-v4.1-flash" spellcheck="false"></div>
+      <div class="field"><label for="token-preset">访问令牌</label>
+        <div class="input-wrap"><input class="input" id="token-preset" type="password" value="sk-9f3a2c1e4b7d" spellcheck="false">
+        <button class="eye" type="button" data-toggle-token aria-label="显示令牌"><span class="icon " aria-hidden="true" style="width:15px;height:15px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div>
+        <span class="hint">密钥只保存在本机，不会写入会话记录。</span></div>
+      <div class="notice"><span class="icon " aria-hidden="true" style="width:13px;height:13px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 19 6.2v5.2c0 4.1-2.9 7-7 9.1-4.1-2.1-7-5-7-9.1V6.2L12 3.5Z"/></svg></span><span>日志会对令牌脱敏，凭据不写入会话记录。</span></div>
+    </div>
+    <div class="setup-foot">
+      <span class="caption">继续即表示允许 mini-harness 在本机保存会话日志。</span>
+      <div style="display:flex;gap:8px">
+        <button class="btn ghost" type="button" data-action="toast" data-message="已经是最开始一步（静态演示）">上一步</button>
+        <button class="btn primary" type="button" data-action="toast" data-message="已保存模型服务（静态演示，不会真的连接）">继续</button>
+      </div>
+    </div>
+  </section>
+</div></main>
+<div class="overlay" data-testid="token-dialog">
+  <div class="modal" style="width:440px" role="dialog" aria-modal="true" aria-label="访问令牌">
+    <div class="modal-head">
+      <div><h2>访问令牌</h2><p>令牌只保存在本机，不会写入日志。</p></div>
+      <button class="icon-btn" type="button" data-close-modal aria-label="关闭"><span class="icon " aria-hidden="true" style="width:16px;height:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M18 6 6 18"/></svg></span></button>
+    </div>
+    <div class="modal-body">
+      <div class="field"><label for="token-modal">DeepSeek 访问令牌</label>
+        <div class="input-wrap"><input class="input" id="token-modal" type="password" value="sk-9f3a2c1e4b7d" spellcheck="false">
+        <button class="eye" type="button" data-toggle-token aria-label="显示令牌"><span class="icon " aria-hidden="true" style="width:15px;height:15px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg></span></button></div>
+        <span class="hint">仅保存在本机，不会同步到其他设备。</span></div>
+      <div class="notice"><span class="icon " aria-hidden="true" style="width:13px;height:13px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 19 6.2v5.2c0 4.1-2.9 7-7 9.1-4.1-2.1-7-5-7-9.1V6.2L12 3.5Z"/></svg></span><span>保存后只在本机生效；日志中的令牌会被替换为 <code>***</code>。</span></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn secondary" type="button" data-close-modal>取消</button>
+      <button class="btn primary" type="button" data-save-settings>保存令牌</button>
+    </div>
+  </div>
+</div>
+<script src="../app.js"></script>
+</body></html>

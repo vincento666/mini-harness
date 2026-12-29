@@ -1,0 +1,5 @@
+[
+  {"content": "", "finish_reason": "tool_calls",
+   "tool_calls": [{"id": "f1", "name": "write", "arguments": {"file_path": "../outside.md", "content": "x"}}]},
+  {"content": "被拒", "finish_reason": "stop"}
+]

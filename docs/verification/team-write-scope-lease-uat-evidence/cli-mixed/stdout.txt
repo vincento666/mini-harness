@@ -1,0 +1,2 @@
+工作区 /tmp/uat-lease/cli-ws
+0a1eff0737e6477293457161bd6ce3e5

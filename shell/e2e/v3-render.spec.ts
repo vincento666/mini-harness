@@ -211,8 +211,8 @@ test("正文排版节奏、链接点线与用户消息气泡几何", async ({ pa
     expect(parseFloat(hovered["text-underline-offset"])).toBeCloseTo(3, 1);
     await page.mouse.move(0, 0);
 
-    // 用户消息气泡：带底色、12px 圆角、10px 16px 内距、无描边；助手正文无底无框无圆角。
-    const user = page.locator('[data-testid="message-row"][data-role="user"]').last();
+    // 用户消息气泡：带底色、20px 圆角、8px 12px 内距、无描边；助手正文无底无框无圆角。
+    const user = page.locator('[data-testid="message-row"][data-role="user"] .bubble').last();
     const assistant = page.locator('[data-testid="message-row"][data-role="assistant"]').last();
     const userBox = await user.evaluate((element) => {
       const computed = getComputedStyle(element);
@@ -225,15 +225,15 @@ test("正文排版节奏、链接点线与用户消息气泡几何", async ({ pa
         borderLeft: parseFloat(computed.borderLeftWidth),
       };
     });
-    const surfaceRaised = await page.evaluate(() => {
-      const raw = getComputedStyle(document.documentElement).getPropertyValue("--surface-raised").trim();
+    const bubble = await page.evaluate(() => {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue("--bubble").trim();
       const [r, g, b] = raw.split(/\s+/).map(Number);
       return `rgb(${r}, ${g}, ${b})`;
     });
-    expect(userBox.background).toBe(surfaceRaised);
-    expect(userBox.radius).toBeCloseTo(12, 1);
-    expect(userBox.paddingTop).toBeCloseTo(10, 1);
-    expect(userBox.paddingLeft).toBeCloseTo(16, 1);
+    expect(userBox.background).toBe(bubble);
+    expect(userBox.radius).toBeCloseTo(20, 1);
+    expect(userBox.paddingTop).toBeCloseTo(8, 1);
+    expect(userBox.paddingLeft).toBeCloseTo(12, 1);
     expect(userBox.borderTop).toBeCloseTo(0, 1);
     expect(userBox.borderLeft).toBeCloseTo(0, 1);
     const assistantBox = await assistant.evaluate((element) => {
@@ -258,11 +258,28 @@ test("代码块与图标按钮：语言标签、横向滚动、复制回显、�
 
   await expect(page.getByTestId("code-lang").last()).toHaveText("ts");
   const body = page.getByTestId("code-body").last();
-  const overflow = await body.evaluate((element) => ({
-    scrollWidth: element.scrollWidth,
-    clientWidth: element.clientWidth,
-    whiteSpace: getComputedStyle(element).whiteSpace,
-  }));
+  // 服务端先到 idle，浏览器侧 transcript 还在逐条应用事件：等最后一行落地、轮次退出运行态，
+  // 再从实时 DOM 取最后一个围栏量尺寸，避免量到流式中被替换掉的旧节点。
+  await expect(body).toContainText("const second = 2;");
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelector("[data-testid=session-header-status]")?.getAttribute("data-tone") !==
+        "running",
+      null,
+      { timeout: 15_000 },
+    )
+    .catch(() => undefined);
+  await page.waitForTimeout(300);
+  const overflow = await page.evaluate(() => {
+    const nodes = document.querySelectorAll('[data-testid="code-body"]');
+    const element = nodes[nodes.length - 1];
+    return {
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+      whiteSpace: getComputedStyle(element).whiteSpace,
+    };
+  });
   expect(overflow.scrollWidth).toBeGreaterThan(overflow.clientWidth);
   expect(overflow.whiteSpace).toBe("pre");
 

@@ -1,0 +1,64 @@
+import type { CanvasTab } from "../stores/app";
+import { useAppStore } from "../stores/app";
+import Icon from "./icons";
+import SessionHeader from "./SessionHeader";
+
+const TABS: ReadonlyArray<{ tab: CanvasTab; label: string; testId: string }> = [
+  { tab: "conversation", label: "对话", testId: "view-conversation" },
+  { tab: "events", label: "事件", testId: "view-events" },
+  { tab: "trajectory", label: "轨迹", testId: "view-trajectory" },
+];
+
+/**
+ * 主会话区标题栏（在画布滚动区之外）：标题与三个页签左对齐置顶，右栏开关在最右、
+ * 与标题同一竖直高度；底边一条发丝线与正文分界。
+ */
+export default function SessionTopBar() {
+  const sessionId = useAppStore((state) => state.currentSessionId);
+  const sessions = useAppStore((state) => state.sessions);
+  const records = useAppStore((state) => state.projection.records);
+  const decidedApprovals = useAppStore((state) => state.decidedApprovals);
+  const tab = useAppStore((state) => state.canvasTab);
+  const setTab = useAppStore((state) => state.setCanvasTab);
+  const railOpen = useAppStore((state) => state.rightRailOpen);
+  const toggleRail = useAppStore((state) => state.toggleRightRail);
+
+  const session = sessions.find((item) => item.session_id === sessionId) ?? null;
+
+  return (
+    <header data-testid="session-topbar" className="session-topbar">
+      <SessionHeader
+        session={session}
+        records={records}
+        decidedApprovals={decidedApprovals}
+      />
+      <div role="tablist" aria-label="会话视图" className="canvas-tabs">
+        {TABS.map((item) => (
+          <button
+            key={item.tab}
+            data-testid={item.testId}
+            data-active={tab === item.tab}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.tab}
+            className={`segment${tab === item.tab ? " active" : ""}`}
+            onClick={() => setTab(item.tab)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        data-testid="right-rail-toggle"
+        aria-label={railOpen ? "收起右栏" : "展开右栏"}
+        aria-expanded={railOpen}
+        title={railOpen ? "收起右栏" : "展开文件与工具"}
+        className="icon-btn session-rail-toggle"
+        onClick={() => toggleRail()}
+      >
+        <Icon name="panel-right" />
+      </button>
+    </header>
+  );
+}

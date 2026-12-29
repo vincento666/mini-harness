@@ -14,7 +14,7 @@ export default function GoalBanner({ goal }: GoalBannerProps) {
       data-phase={goal.phase}
       className="rounded border border-neutral-800 px-3 py-2 text-xs text-neutral-300"
     >
-      <span className="font-medium text-neutral-100">{view.text}</span>
+      <span className="font-medium text-fg">{view.text}</span>
       {goal.phase === "blocked" ? (
         <span className="pl-2 text-neutral-500">
           {goal.roundsStarted}/{goal.maxRounds}

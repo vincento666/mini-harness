@@ -19,7 +19,7 @@ export default function SubagentDirectory() {
         type="button"
         data-testid="subagent-directory-toggle"
         aria-expanded={open}
-        className="rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-400"
+        className="rounded border border-line-strong px-2 py-0.5 text-xs text-neutral-400"
         onClick={() => setOpen((value) => !value)}
       >
         子代理（{children.length}）
@@ -27,7 +27,7 @@ export default function SubagentDirectory() {
       {open ? (
         <div
           data-testid="subagent-directory"
-          className="absolute right-0 z-10 mt-1 w-60 rounded border border-neutral-700 bg-neutral-900 p-1 shadow"
+          className="absolute right-0 z-popover mt-1 w-60 rounded border border-line-strong bg-surface-raised p-1 shadow-float"
         >
           {children.map((child) => (
             <button

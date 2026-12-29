@@ -11,15 +11,18 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from cli_blackbox import (
+    _child_env,
     _cli,
     _cli_console_process,
     _cli_process,
+    _command,
     _FakeEndpoint,
     _LiveStreams,
     _send_ctrl_c,
@@ -27,6 +30,17 @@ from cli_blackbox import (
 from mini_harness.cli.main import _chat_sigint_handler, _ChatSignals, _ChatStreamRenderer
 from mini_harness.events import EventLog
 from paths import REPO_ROOT, WRITE_OUTSIDE_SCENARIO
+
+
+def _without_catalog(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """内置技能让每个会话都带一条 `skill-catalog` 用户消息；这些判据只看真实输入。"""
+    return [
+        record
+        for record in records
+        if not (
+            record["type"] == "user/message" and record["payload"].get("source") == "skill-catalog"
+        )
+    ]
 
 
 def _log_files(cwd: Path) -> list[Path]:
@@ -92,6 +106,11 @@ def _log_text(cwd: Path) -> str:
     return logs[0].read_text(encoding="utf-8")
 
 
+def _has_session_end(cwd: Path) -> bool:
+    """`session/end` 落盘了没有：这一个是等它出现，读的时候容忍日志还没建好。"""
+    return any('"session/end"' in item.read_text(encoding="utf-8") for item in _log_files(cwd))
+
+
 def _flags(help_text: str) -> set[str]:
     """从 `--help` 的输出里取出所有选项串：参数表比对靠这个，不靠手抄一份清单。"""
     return set(re.findall(r"(?<![^\s])-{1,2}[a-z][a-z0-9-]*", help_text))
@@ -130,7 +149,7 @@ def test_two_inputs_make_one_log_two_turns_and_two_user_messages(tmp_path: Path)
     result = _chat("--fixture", fixture, cwd=tmp_path, stdin_text="第一条\n第二条\n")
 
     assert result.returncode == 0
-    records = _records(tmp_path)
+    records = _without_catalog(_records(tmp_path))
     types = [str(record["type"]) for record in records]
     assert types.count("session/start") == 1
     assert types.count("session/end") == 1
@@ -172,7 +191,7 @@ def test_blank_input_writes_no_record_and_opens_no_turn(tmp_path: Path) -> None:
     result = _chat("--fixture", fixture, cwd=tmp_path, stdin_text="   \n第一条\n\n第二条\n")
 
     assert result.returncode == 0
-    records = _records(tmp_path)
+    records = _without_catalog(_records(tmp_path))
     assert [str(record["type"]) for record in records].count("turn/start") == 2
     messages = [record["payload"] for record in records if record["type"] == "user/message"]
     assert [message["content"] for message in messages] == ["第一条", "第二条"]
@@ -340,15 +359,48 @@ _WINDOWS_CTRL_C_REASON = (
 )
 
 
-def _wait_until_log_contains(tmp_path: Path, process: Any, marker: str, what: str) -> None:
-    """等子进程把某个标记写进日志：黑盒里的「等到它真跑到那儿」。"""
-    for _ in range(200):
+def _wait_until_log_contains(
+    tmp_path: Path, process: Any, marker: str, what: str, timeout: float = 20.0
+) -> None:
+    """等子进程把某个标记写进日志：黑盒里的「等到它真跑到那儿」。
+
+    `timeout` 要给过「那件事最迟何时发生」：Windows 的控制台取消事件要等阻塞中的工具调用
+    返回才会被主线程消费，而取消那两条 fixture 的工具超时是 30 秒，所以屏障用 60 秒——
+    有界，但不跟 30 秒的固定工具超时抢跑。
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         logs = _log_files(tmp_path)
         if logs and marker in logs[0].read_text(encoding="utf-8"):
             return
+        if process.poll() is not None:
+            break
         time.sleep(0.1)
+    code = process.poll()
     process.kill()
-    pytest.fail(f"子进程没有{what}")
+    pytest.fail(f"子进程没有{what}（退出码 {code}）")
+
+
+def _wait_for_blocking_syscall(pid: int, syscall: str, *, fallback: float = 0.1) -> None:
+    """等子进程真正卡在指定系统调用上；没有 `/proc` 的平台退化为短暂等待。
+
+    `open()` 成功只证明子进程进了 `open()`，紧接着发信号会撞上 `open()`→`read()` 的过渡窗口；
+    Linux 用 `/proc/<pid>/syscall` 的首列（read=0、write=1）等到它进入目标调用再发。
+    """
+    path = Path(f"/proc/{pid}/syscall")
+    if not path.exists():
+        time.sleep(fallback)
+        return
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        try:
+            line = path.read_text(encoding="ascii").strip()
+        except OSError:
+            break
+        if line.split(maxsplit=1)[:1] == [syscall]:
+            return
+        time.sleep(0.005)
+    time.sleep(fallback)
 
 
 async def test_the_chat_handler_cancels_the_running_turn() -> None:
@@ -447,14 +499,105 @@ def test_sigint_at_the_prompt_ends_the_session_cleanly(tmp_path: Path) -> None:
     process = _cli_process(
         "chat", "--provider", "mock", "--fixture", str(fixture), cwd=tmp_path, keep_stdin_open=True
     )
-    _wait_until_log_contains(
-        tmp_path, process, '"session/start"', "在第一条输入之前写出 session/start"
-    )
+    streams = _LiveStreams(process).start()
+    streams.wait_for_stdout("> ", "提示符还没打到管道里")
 
     process.send_signal(signal.SIGINT)
-    process.communicate(timeout=30)
+    returncode, _out, err = streams.finish()
 
-    assert process.returncode == 0
+    assert returncode == 0, f"提示符上的 Ctrl-C 应以 0 退出：{err}"
+    assert "Traceback" not in err
+    assert _types(tmp_path) == ["session/start", "session/end"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=_WINDOWS_CTRL_C_REASON)
+def test_sigint_during_startup_exits_with_130_without_traceback(tmp_path: Path) -> None:
+    """seam ⑥：启动窗口（提示符之前）收到 Ctrl-C 优雅退出 130，而不是 -2（ADR-0081 / #214）。"""
+    fixture = _fixture(tmp_path, "unused.json", [{"content": "不该出现", "finish_reason": "stop"}])
+    fifo = tmp_path / "block.toml"
+    os.mkfifo(fifo)
+    process = _cli_process(
+        "chat",
+        "--provider",
+        "mock",
+        "--fixture",
+        str(fixture),
+        "--config",
+        str(fifo),
+        cwd=tmp_path,
+        keep_stdin_open=True,
+    )
+    writer: int | None = None
+    try:
+        # 非阻塞打开写端成功 = 子进程已经卡在读配置上（main 已进入、提示符还没到）。
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline:
+            try:
+                writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+                break
+            except OSError:
+                if process.poll() is not None:
+                    pytest.fail(f"子进程在读配置之前就退出了（退出码 {process.poll()}）")
+                time.sleep(0.02)
+        assert writer is not None, "子进程没有走到读配置的启动窗口"
+        _wait_for_blocking_syscall(process.pid, "0")
+        process.send_signal(signal.SIGINT)
+        _out, err = process.communicate(timeout=30)
+    finally:
+        if writer is not None:
+            os.close(writer)
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+
+    assert process.returncode == 130, (
+        f"启动窗口的 Ctrl-C 应以 130 退出：rc={process.returncode}, {err}"
+    )
+    assert "Traceback" not in err
+    assert _log_files(tmp_path) == [], "启动窗口取消发生在会话开始之前，不留下会话日志"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=_WINDOWS_CTRL_C_REASON)
+def test_sigint_after_session_start_before_prompt_ends_session_with_130(tmp_path: Path) -> None:
+    """seam ⑥：session/start 已写出、提示符未到时的 Ctrl-C 补 session/end 并退出 130。"""
+    fixture = _fixture(tmp_path, "unused.json", [{"content": "不该出现", "finish_reason": "stop"}])
+    # 把 stderr 管道灌满：子进程写完 session/start 后的第一行 stderr 会阻塞在那里，
+    # 从而确定性地停在「session_started=True、提示符未到」的窗口里。
+    read_fd, write_fd = os.pipe()
+    os.set_blocking(write_fd, False)
+    try:
+        while True:
+            os.write(write_fd, b"x" * 4096)
+    except BlockingIOError:
+        pass
+    os.set_blocking(write_fd, True)
+    process = subprocess.Popen(
+        _command("chat", "--provider", "mock", "--fixture", str(fixture), workspace=tmp_path),
+        cwd=str(tmp_path),
+        stdout=subprocess.PIPE,
+        stderr=write_fd,
+        stdin=subprocess.PIPE,
+        env=_child_env(None, tmp_path / ".minihns-home"),
+    )
+    os.close(write_fd)
+    stderr_bytes = b""
+    try:
+        _wait_until_log_contains(tmp_path, process, '"session/start"', "写出 session/start")
+        _wait_for_blocking_syscall(process.pid, "1")
+        process.send_signal(signal.SIGINT)
+        with os.fdopen(read_fd, "rb", closefd=True) as pipe:
+            stderr_bytes = pipe.read()
+        read_fd = -1
+        process.wait(timeout=30)
+    finally:
+        if read_fd >= 0:
+            os.close(read_fd)
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+
+    assert process.returncode == 130, f"rc={process.returncode}, stderr={stderr_bytes[-500:]!r}"
+    assert b"Traceback" not in stderr_bytes
     assert _types(tmp_path) == ["session/start", "session/end"]
 
 
@@ -865,7 +1008,7 @@ def test_ctrl_c_mid_turn_prints_the_aborted_note(tmp_path: Path) -> None:
 
     _wait_until_log_contains(tmp_path, process, '"tool/call"', "进入工具执行段")
     _send_ctrl_c(process.pid)
-    _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界")
+    _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界", timeout=60.0)
 
     assert process.poll() is None, "取消当前段之后进程不该退出"
     process.stdin.write("第二条\n")
@@ -890,13 +1033,55 @@ def test_ctrl_c_mid_turn_prints_the_aborted_note(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason=_NOT_WINDOWS_REASON)
-def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(tmp_path: Path) -> None:
-    """seam ⑥ 1.6：真 Ctrl-C 落在没有段在跑时 → 退出码 0、stderr 里没有 `Traceback`。
+def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """seam ⑥ 1.6：提示符上取消 → 退出码 0、无 `Traceback`；`session/end` 之后的取消是 no-op。
 
     管道上的阻塞读不会被 Ctrl-C 打断（Windows 的 Ctrl-C 只在解释器回到字节码边界时才被消费），
-    所以信号之后给 stdin 一个 EOF 让解释器回到边界上。收尾那一段缝隙里再连着送几次：
-    落进缝隙里没人接，就是 design D7 要堵的那个洞。`session/end` 一落盘就停止送。"""
+    所以信号之后给 stdin 一个 EOF 让解释器回到边界上——那一次取消落在 `session/end` **落盘之前**，
+    按「提示符上取消」的语义收尾。
 
+    落盘**之后**那一段不靠「盲发 40 次」去赌时序（L-055 量到过 `0xC000013A`，判据红绿看运气）：
+    `_PySignal_Fini` 把 SIGINT 换回默认处置之后，再落一次控制台事件就会把已经收好的会话按默认
+    处置杀掉。这段缝隙天生只有一两毫秒，赌不中就没有判据。这里在子进程里放一个 `__del__` 会
+    **睡一下**的对象（`sitecustomize`）：它活在模块收尾里，也就是 `_PySignal_Fini` **之后**——
+    它在自己开始睡的那一刻写一个标记文件，测试等这个标记，再**只送一次** Ctrl-C。
+    这一次必定落在「Python 层已经没有处理器」的那一段里，所以它是确定的，不是碰运气。
+    """
+
+    site = tmp_path / "site"
+    site.mkdir()
+    teardown_mark = tmp_path / "teardown.mark"
+    (site / "sitecustomize.py").write_text(
+        "import os\n"
+        "import time\n"
+        "\n"
+        "\n"
+        "class _SlowTeardown:\n"
+        "    def __init__(self):\n"
+        "        # 收尾阶段模块字典已经清空，`open` / `time` 这些名字那时已经取不到了：\n"
+        "        # 名字先绑在实例上。\n"
+        "        self._open = open\n"
+        "        self._sleep = time.sleep\n"
+        "        self._name = os.environ.get('MINIHNS_TEST_TEARDOWN_MARK')\n"
+        "\n"
+        "    def __del__(self):\n"
+        "        try:\n"
+        "            with self._open(self._name, 'w', encoding='utf-8') as handle:\n"
+        "                handle.write('teardown')\n"
+        "            self._sleep(1.0)\n"
+        "        except Exception:\n"
+        "            pass\n"
+        "\n"
+        "\n"
+        "_KEEP = _SlowTeardown()\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(
+        "PYTHONPATH", os.pathsep.join(filter(None, [str(site), os.environ.get("PYTHONPATH")]))
+    )
+    monkeypatch.setenv("MINIHNS_TEST_TEARDOWN_MARK", str(teardown_mark))
     fixture = _fixture(tmp_path, "unused.json", [{"content": "不该出现", "finish_reason": "stop"}])
     process = _cli_console_process(
         "chat",
@@ -908,19 +1093,33 @@ def test_ctrl_c_at_the_prompt_ends_the_session_without_traceback(tmp_path: Path)
     streams = _LiveStreams(process).start()
     streams.wait_for_stdout("> ", "提示符还没打到管道里")
 
+    # 落盘之前那一次：提示符上的取消就是结束会话，不是失败。
     _send_ctrl_c(process.pid)
     assert process.stdin is not None
     process.stdin.close()
-    # 连着送，直到 `session/end` 落盘或进程退出：收尾那一段只有几毫秒，一次送进缝隙里的概率不够高。
-    # `session/end` 之后 MUST NOT 再送——那时 `main` 正在返回，再落一次控制台事件会把已经收好的
-    # 会话按 Ctrl-C 的默认处置杀掉（退出码 0xC000013A），判据就看不见 `session/end` 这个事实了。
-    for _ in range(40):
-        if process.poll() is not None or '"session/end"' in _log_text(tmp_path):
-            break
-        try:
-            _send_ctrl_c(process.pid)
-        except RuntimeError:
-            break
+
+    # 两段分开等，判据只认这两件事都成立的那一刻：先等 `session/end` 落盘（那之前的取消按
+    # 「提示符上取消」判），再等子进程进到解释器收尾（`sitecustomize` 里那个 `__del__` 写下
+    # 标记再睡一下）。按顺序等而不是等其中一个：两件事谁先到都不该让判据错判这一次取消的落点。
+    def wait_for(until: Callable[[], bool], reason: str) -> None:
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline and not until():
+            if process.poll() is not None:
+                break
+            time.sleep(0.01)
+        if not until():
+            returncode, out, err = streams.finish()
+            pytest.fail(
+                f"{reason}（rc={returncode}, teardown={teardown_mark.exists()},"
+                f" logs={[(item.name, item.stat().st_size) for item in _log_files(tmp_path)]},"
+                f" stdout={out[-120:]!r}）：{err[-600:]}"
+            )
+
+    wait_for(lambda: _has_session_end(tmp_path), "子进程没先把 `session/end` 落盘")
+    wait_for(teardown_mark.exists, "子进程没走到解释器收尾那一段")
+
+    # 落盘之后那一次：Python 层已经没有处理器了，这次取消必须是 no-op。
+    _send_ctrl_c(process.pid)
 
     returncode, chat_stdout, chat_stderr = streams.finish()
 
@@ -1065,7 +1264,7 @@ def test_chat_resume_appends_to_the_same_log(tmp_path: Path) -> None:
     )
 
     assert second.returncode == 0
-    records = _records(tmp_path)
+    records = _without_catalog(_records(tmp_path))
     assert sum(1 for record in records if record["type"] == "session/start") == 1
     assert sum(1 for record in records if record["type"] == "user/message") == 2
     assert "第一次" in first.stdout
@@ -1342,14 +1541,30 @@ def test_the_first_delta_is_visible_before_the_turn_ends(tmp_path: Path) -> None
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
+        # 这段脚本直接跑渲染器、不经过 `main()` 的 `_reconfigure_streams()`：Windows 上
+        # 管道默认按 ANSI 代码页编码，中文首帧写 stdout 时抛 UnicodeEncodeError，
+        # `FIRST` 就永远打不出来。显式钉住子进程三条流的编码。
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     try:
         assert process.stderr is not None
         assert process.stdout is not None
-        # stderr 头两行内必须见到 FIRST：第一行可能是 `[answer]` 头行（标记自带换行），
-        # FIRST 必须在轮末之前可达（tasks 2.2 的实时性判据）。
-        head = [process.stderr.readline(), process.stderr.readline()]
-        assert any("FIRST" in line for line in head)
+
+        # 屏障：脚本写完首帧之后才打 `FIRST`，看到它就说明首帧已经 flush 进管道。
+        # 用后台线程收 stderr，避免 `readline()` 在子进程出错时无限等。
+        stderr_lines: list[str] = []
+
+        def pump_stderr() -> None:
+            for line in process.stderr:
+                stderr_lines.append(line)
+
+        stderr_reader = threading.Thread(target=pump_stderr, daemon=True)
+        stderr_reader.start()
+        deadline = time.monotonic() + 10
+        while "FIRST" not in "".join(stderr_lines):
+            assert process.poll() is None, f"子进程在首帧之前就退出了：{''.join(stderr_lines)!r}"
+            assert time.monotonic() < deadline, f"子进程没有走到首帧之后：{''.join(stderr_lines)!r}"
+            time.sleep(0.02)
 
         seen: dict[str, str] = {}
 
@@ -1358,6 +1573,7 @@ def test_the_first_delta_is_visible_before_the_turn_ends(tmp_path: Path) -> None
 
         reader = threading.Thread(target=read_one, daemon=True)
         reader.start()
+        # 屏障之后脚本还要睡 3 秒：首帧必须在这段睡眠之内可读，窗口给 0.5 秒即可。
         reader.join(timeout=0.5)
 
         assert seen.get("char") == "你", f"首帧在轮末前不可读：{seen!r}"
@@ -1491,7 +1707,10 @@ def test_stream_cancel_keeps_partial_text_without_reprinting_final(
     process.stdin.flush()
     _wait_until_log_contains(tmp_path, process, '"tool/call"', "进入工具执行段")
     process.send_signal(signal.SIGINT)
-    stdout, _ = process.communicate(timeout=30)
+    # 先等段边界落盘再收流：`communicate` 的 30 秒会跟 fixture 的 30 秒工具超时同时到点，
+    # 取消稍慢一点就变成 TimeoutExpired。屏障与重试窗口都留到 60 秒（有界）。
+    _wait_until_log_contains(tmp_path, process, '"turn/end"', "写出被取消段的段边界", timeout=60.0)
+    stdout, _ = process.communicate(timeout=60)
 
     assert process.returncode == 0
     assert stdout.count("半") == 1

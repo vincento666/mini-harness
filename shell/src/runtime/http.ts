@@ -30,8 +30,23 @@ function isApiErrorBody(value: unknown): value is ApiErrorBody {
   return typeof payload.code === "string" && typeof payload.detail === "string";
 }
 
+/** 便携包 `start.sh` 把令牌放在 fragment 里：`#token=...`，fragment 不发往服务端。 */
+const TOKEN_HASH_PREFIX = "#token=";
+
+/** 一次性读取 `#token=`：写进 localStorage 并从地址栏抹掉，不留在历史与后续请求里。 */
+function tokenFromHash(): string | null {
+  if (typeof window === "undefined") return null;
+  const hash = window.location.hash;
+  if (!hash.startsWith(TOKEN_HASH_PREFIX)) return null;
+  const token = decodeURIComponent(hash.slice(TOKEN_HASH_PREFIX.length));
+  if (token === "") return null;
+  localStorage.setItem(TOKEN_KEY, token);
+  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+  return token;
+}
+
 export function readToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return tokenFromHash() ?? localStorage.getItem(TOKEN_KEY);
 }
 
 export function writeToken(token: string): void {

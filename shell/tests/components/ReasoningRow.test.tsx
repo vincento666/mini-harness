@@ -14,7 +14,9 @@ describe("ReasoningRow", () => {
     expect(row).toHaveTextContent(/正在思考 · \d+s···/);
     expect(row).toHaveTextContent("第二行");
     expect(row).not.toHaveTextContent("第一行");
-    expect(screen.getByTestId("reasoning-row-icon").querySelector('[data-testid="kapok-icon"]')).not.toBeNull();
+    // 思考标题的图标是大脑，不再用系统主题的木棉（UAT-B9）。
+    expect(screen.getByTestId("reasoning-row-icon").querySelector('[data-testid="kapok-icon"]')).toBeNull();
+    expect(screen.getByTestId("reasoning-row-icon").querySelector("svg")).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(row).toHaveAttribute("data-expanded", "true");
@@ -30,7 +32,15 @@ describe("ReasoningRow", () => {
     expect(row).toHaveTextContent("第一行");
     expect(row).not.toHaveTextContent("第二行");
     const icon = screen.getByTestId("reasoning-row-icon").querySelector('[data-testid="kapok-icon"]');
-    expect(icon).toHaveAttribute("data-running", "false");
+    expect(icon).toBeNull();
+  });
+
+  it("展开后长行在容器内换行，不横向溢出（UAT-B9）", () => {
+    render(<ReasoningRow text={"长" + "x".repeat(400)} running={false} seq={4} nowMs={0} />);
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    const body = screen.getByTestId("reasoning-row").querySelector(".whitespace-pre-wrap");
+    expect(body?.className).toContain("overflow-x-hidden");
+    expect(body?.className).toContain("[overflow-wrap:anywhere]");
   });
 
   it("样式扫光只挂在标题上，计时 aria-hidden", () => {

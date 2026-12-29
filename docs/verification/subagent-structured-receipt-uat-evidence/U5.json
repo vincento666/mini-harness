@@ -1,0 +1,218 @@
+{
+  "scenario": "U5",
+  "port": 49765,
+  "create_status": 201,
+  "root_session_id": "2b0e6af2730f44949d550c66b518409c",
+  "message_status": 202,
+  "root_state": {
+    "session_id": "2b0e6af2730f44949d550c66b518409c",
+    "title": "任务",
+    "status": "idle",
+    "workspace": "/tmp/uat-runs/U5/workspace",
+    "created_at": "2026-12-19T18:06:17.780707+00:00",
+    "last_seq": 15,
+    "turns": 1,
+    "parent_session_id": null,
+    "depth": 0
+  },
+  "sessions": [
+    {
+      "session_id": "305a1e16424a4c6fa4853492113a23f5",
+      "title": "只调工具",
+      "status": "ended",
+      "workspace": "/tmp/uat-runs/U5/workspace",
+      "created_at": "2026-12-19T18:06:17.807645+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": "2b0e6af2730f44949d550c66b518409c",
+      "depth": 1
+    },
+    {
+      "session_id": "2b0e6af2730f44949d550c66b518409c",
+      "title": "任务",
+      "status": "idle",
+      "workspace": "/tmp/uat-runs/U5/workspace",
+      "created_at": "2026-12-19T18:06:17.780707+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": null,
+      "depth": 0
+    }
+  ],
+  "history_first_equals_second": true,
+  "record_types": [
+    "session/start",
+    "turn/start",
+    "user/message",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "tool/call",
+    "tool/result",
+    "step/end",
+    "step/start",
+    "context/assembled",
+    "model/request",
+    "model/response",
+    "step/end",
+    "turn/end"
+  ],
+  "subagent_tool_results": [
+    {
+      "step_id": "t1",
+      "tool_call_id": "c1",
+      "outcome": "OK",
+      "content": "子会话 305a1e16424a4c6fa4853492113a23f5 结束（MODEL_COMPLETED）\n它没有留下收尾文本。",
+      "subagent": {
+        "receipt": 1,
+        "child_session_id": "305a1e16424a4c6fa4853492113a23f5",
+        "status": "ok",
+        "stop_reason": "MODEL_COMPLETED",
+        "turns": 1,
+        "steps": 2,
+        "duration_ms": 43,
+        "failure_code": null
+      }
+    }
+  ],
+  "tool_calls": [
+    "subagent"
+  ],
+  "child": {
+    "child_session_id": "305a1e16424a4c6fa4853492113a23f5",
+    "listed": {
+      "session_id": "305a1e16424a4c6fa4853492113a23f5",
+      "title": "只调工具",
+      "status": "ended",
+      "workspace": "/tmp/uat-runs/U5/workspace",
+      "created_at": "2026-12-19T18:06:17.807645+00:00",
+      "last_seq": 15,
+      "turns": 1,
+      "parent_session_id": "2b0e6af2730f44949d550c66b518409c",
+      "depth": 1
+    },
+    "log": "/tmp/uat-runs/U5/sessions/305a1e16424a4c6fa4853492113a23f5.jsonl",
+    "readable": true,
+    "log_record_session_id": "305a1e16424a4c6fa4853492113a23f5",
+    "log_session_start": {
+      "entry": "subagent",
+      "workspace": "/tmp/uat-runs/U5/workspace",
+      "provider": "mock",
+      "max_steps": 8,
+      "append_system_prompt": "",
+      "goal_policy": "v3",
+      "prompt": "只调工具",
+      "sandbox": "workspace-write",
+      "approval": "auto",
+      "os_write_deny": false,
+      "network_access": true,
+      "components": [
+        {
+          "id": "provider/mock",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "approval/unavailable",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "tool/default",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "context/default",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "compaction/default",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "failure/default",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "memory/file",
+          "version": "1.0.0",
+          "config_hash": "715a86e7d038"
+        },
+        {
+          "id": "skill/filesystem",
+          "version": "1.0.0",
+          "config_hash": "946dd7807fa7"
+        },
+        {
+          "id": "subagent/inherit",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        },
+        {
+          "id": "runner/posix",
+          "version": "1.0.0",
+          "config_hash": "44136fa355b3"
+        }
+      ],
+      "reasoning_effort": "high",
+      "window": 128000,
+      "reserve": 8192,
+      "compaction_threshold_ratio": 0.8,
+      "compaction_headroom_tokens": 65536,
+      "compaction_retain_ratio": 0.16,
+      "compaction_retain_tokens": 0,
+      "tools": [
+        "read",
+        "write",
+        "edit",
+        "glob",
+        "grep",
+        "bash",
+        "subagent",
+        "skill",
+        "exit_plan_mode",
+        "todo",
+        "get_todos",
+        "get_goal",
+        "create_goal",
+        "update_goal",
+        "memory",
+        "memory_write_topic"
+      ],
+      "capabilities": [],
+      "project_root": "/tmp/uat-runs/U5/workspace",
+      "platform": {
+        "os": "posix",
+        "shell": "/bin/sh -c"
+      },
+      "parent_session_id": "2b0e6af2730f44949d550c66b518409c",
+      "depth": 1,
+      "delegated": true,
+      "parent_tool_call_id": "c1"
+    },
+    "turns": 1,
+    "steps": 2,
+    "last_turn_end_stop_reason": "MODEL_COMPLETED",
+    "types_tail": [
+      "context/assembled",
+      "model/request",
+      "model/response",
+      "step/end",
+      "turn/end",
+      "session/end"
+    ]
+  },
+  "workspace_files": [
+    "only-tool.md"
+  ],
+  "hashes": {
+    "first": "49c21cf11c9e5d7b44eaa3bbd95cc5c43ce1a1e16fbe07ae11465d973834f1a3",
+    "second": "49c21cf11c9e5d7b44eaa3bbd95cc5c43ce1a1e16fbe07ae11465d973834f1a3"
+  },
+  "host_exit": 0
+}

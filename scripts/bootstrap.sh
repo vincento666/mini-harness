@@ -13,5 +13,7 @@ git rev-parse --git-dir >/dev/null 2>&1 || {
 }
 
 ./scripts/install-hooks.sh
-uv run ruff format --diff src tests >/dev/null
+# 必须 frozen：`aiohttp>=3.14.5` 无上界，uv 在 Python 3.13 上会重新解析锁定版本并失败，
+# 脚本随后在 set -e 下半途退出、pre-commit hook 装不上。--frozen 只按 uv.lock 装，不重解析。
+UV_FROZEN=1 uv run --frozen ruff format --diff src tests >/dev/null
 echo "bootstrap 完成：pre-commit 已启用，格式基线 OK"

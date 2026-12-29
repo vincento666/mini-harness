@@ -1,0 +1,152 @@
+{
+  "scenario": "U1-U3",
+  "checks": [
+    {
+      "item": "U3 空闲根 cancel",
+      "expected": "200 + {'cancelled': false}",
+      "actual": "200 {\"cancelled\": false}",
+      "ok": true
+    },
+    {
+      "item": "U3 空闲根 last_seq",
+      "expected": "不变",
+      "actual": "0 -> 0",
+      "ok": true
+    },
+    {
+      "item": "父 POST /messages",
+      "expected": "202",
+      "actual": "202",
+      "ok": true
+    },
+    {
+      "item": "U1 cancel 响应",
+      "expected": "202 + 恰为 {'cancelled': true}",
+      "actual": "202 {\"cancelled\": true}",
+      "ok": true
+    },
+    {
+      "item": "U1 接受即返回（202 时子日志未闭合）",
+      "expected": "最后一条不是 session/end",
+      "actual": [
+        "model/request",
+        "model/response",
+        "tool/call"
+      ],
+      "ok": true
+    },
+    {
+      "item": "U1 子日志尾四类",
+      "expected": "error/abort→step/end→turn/end→session/end",
+      "actual": [
+        "error/abort",
+        "step/end",
+        "turn/end",
+        "session/end"
+      ],
+      "ok": true
+    },
+    {
+      "item": "U1 子 session/end.stop_reason",
+      "expected": "ABORTED",
+      "actual": "ABORTED",
+      "ok": true
+    },
+    {
+      "item": "U2 父 turn/end",
+      "expected": "MODEL_COMPLETED 且父日志无 error/abort",
+      "actual": "MODEL_COMPLETED / abort=0",
+      "ok": true
+    },
+    {
+      "item": "U2 父 tool/result",
+      "expected": "outcome=OK、无 subagent 键、content 含子 id 与（ABORTED）",
+      "actual": "outcome=OK keys=['content', 'outcome', 'step_id', 'tool_call_id'] content='子会话 bdf3b3168c6742a78cd9642df56ab227 结束（ABORTED）\\n子会话最后的文本：\\n先跑一条慢命令'",
+      "ok": true
+    },
+    {
+      "item": "U2 父会话可继续",
+      "expected": "202 且第二轮 MODEL_COMPLETED",
+      "actual": "202 / ['MODEL_COMPLETED', 'MODEL_COMPLETED']",
+      "ok": true
+    },
+    {
+      "item": "U1 列表收敛",
+      "expected": "一条 ended、无 running、parent/depth 不变",
+      "actual": "1 条 / ['ended']",
+      "ok": true
+    },
+    {
+      "item": "U3 已收尾子 cancel",
+      "expected": "200 + {'cancelled': false} 且日志字节不变",
+      "actual": "200 {\"cancelled\": false} bytes_equal=True",
+      "ok": true
+    },
+    {
+      "item": "U3 未知 id",
+      "expected": "404 SESSION_NOT_FOUND",
+      "actual": "404 {\"error\": {\"code\": \"SESSION_NOT_FOUND\", \"detail\": \"\\u6ca1\\u6709\\u4f1a\\u8bdd 00000000000000000000000000000000\"}}",
+      "ok": true
+    },
+    {
+      "item": "U3 不写记录",
+      "expected": "三次取消前后相关会话 last_seq 不变",
+      "actual": "child 12->12->12->12; root(unknown 前后) 23->23",
+      "ok": true
+    }
+  ],
+  "notes": {
+    "parent": "8128044bab2a4fbb9b48b4e31e47856c",
+    "child": "bdf3b3168c6742a78cd9642df56ab227",
+    "child_entry_keys": [
+      "created_at",
+      "depth",
+      "last_seq",
+      "parent_session_id",
+      "session_id",
+      "status",
+      "title",
+      "turns",
+      "workspace"
+    ],
+    "child_log_at_202": [
+      "session/start",
+      "turn/start",
+      "step/start",
+      "context/assembled",
+      "model/request",
+      "model/response",
+      "tool/call"
+    ],
+    "child_log_tail": [
+      "tool/result",
+      "tool/cancelled",
+      "error/abort",
+      "step/end",
+      "turn/end",
+      "session/end"
+    ],
+    "parent_tool_result": {
+      "step_id": "t1",
+      "tool_call_id": "c1",
+      "outcome": "OK",
+      "content": "子会话 bdf3b3168c6742a78cd9642df56ab227 结束（ABORTED）\n子会话最后的文本：\n先跑一条慢命令"
+    },
+    "child_listed": [
+      {
+        "session_id": "bdf3b3168c6742a78cd9642df56ab227",
+        "title": "慢任务",
+        "status": "ended",
+        "workspace": "/tmp/c02-uat/u1u2u3/ws",
+        "created_at": "2026-12-20T15:14:54.709459+00:00",
+        "last_seq": 12,
+        "turns": 1,
+        "parent_session_id": "8128044bab2a4fbb9b48b4e31e47856c",
+        "depth": 1
+      }
+    ]
+  },
+  "verdict": "PASS",
+  "failed": [],
+  "seconds": 1.0
+}

@@ -16,7 +16,7 @@ const ICON_CLASS: Record<TodoStatus, string> = {
 
 const TEXT_CLASS: Record<TodoStatus, string> = {
   pending: "text-neutral-300",
-  in_progress: "font-medium text-neutral-100",
+  in_progress: "font-medium text-fg",
   completed: "font-normal text-neutral-500",
 };
 

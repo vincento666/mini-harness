@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EventRecord } from "../../src/core/events";
-import { derivePhase, waitHint } from "../../src/core/phases";
+import { derivePhase, sessionProgress, waitHint } from "../../src/core/phases";
 
 let seq = 0;
 function record(type: string, payload: Record<string, unknown>): EventRecord {
@@ -146,5 +146,26 @@ describe("phase derivation", () => {
     expect(waitHint(9_999)).toBeNull();
     expect(waitHint(10_000)).toContain("仍在等待");
     expect(waitHint(30_000)).toContain("检查端点");
+  });
+});
+
+describe("sessionProgress", () => {
+  it("报最近一轮与其中最近一步，未开轮时为空", () => {
+    seq = 0;
+    expect(sessionProgress([])).toBeNull();
+    const records = [
+      record("turn/start", {}),
+      record("turn/start", {}),
+      record("step/start", {}),
+      record("step/start", {}),
+      record("turn/start", {}),
+      record("step/start", {}),
+    ];
+    expect(sessionProgress(records)).toBe("第 3 轮 · 第 1 步");
+  });
+
+  it("轮已开但还没有 step 时按第 1 步报，不出现第 0 步", () => {
+    seq = 0;
+    expect(sessionProgress([record("turn/start", {})])).toBe("第 1 轮 · 第 1 步");
   });
 });

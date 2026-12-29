@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import subprocess
@@ -26,12 +25,8 @@ __all__ = [
     "_send_ctrl_c",
 ]
 
-# Windows 的控制台常量：`CREATE_NEW_CONSOLE` 与 `CREATE_NEW_PROCESS_GROUP` 是
-# `subprocess` 的同名值，`ATTACH_PARENT_PROCESS` 是 `AttachConsole` 的「接回父进程的控制台」。
+# Windows 的控制台常量：`CREATE_NEW_CONSOLE` 是 `subprocess` 的同名值。
 CREATE_NEW_CONSOLE = 0x00000010
-CREATE_NEW_PROCESS_GROUP = 0x00000200
-ATTACH_PARENT_PROCESS = 0xFFFFFFFF
-CTRL_C_EVENT = 0
 
 
 class _FakeEndpoint:
@@ -125,7 +120,13 @@ def _command(*args: str, workspace: Path | None = None) -> list[str]:
 
 
 def _child_env(env: dict[str, str] | None, home: Path) -> dict[str, str]:
-    child_env = dict(os.environ if env is None else env)
+    """子进程的环境：外层环境打底，调用方给的变量覆盖上去。
+
+    不能拿 `env` 直接当子进程的全部环境：Windows 上缺 `SystemRoot` / `windir` 时 winsock 初始化
+    失败，`import asyncio` 当场炸在 `_overlapped` 上（`OSError: [WinError 10106]`）。`env` 的语义
+    一直是「追加几个变量」（token、`MINIHNS_HOME`），不是「换掉整个环境」。
+    """
+    child_env = {**os.environ, **(env or {})}
     # 用户目录落到测试自己的临时目录：默认工作区/技能根/契约都不碰真实家目录。
     child_env.setdefault("MINIHNS_HOME", str(home))
     # 外层可以用 `COVERAGE_FILE=<dir>/.coverage` 把一次运行的所有 partial 收在同一个目录里，
@@ -191,18 +192,109 @@ def _cli_process(
     )
 
 
+# 中转进程：它自己拥有一张真实控制台（由调用方用 `CREATE_NEW_CONSOLE` 起），把 CLI 跑成它的
+# 子进程。它只做两件事——spawn 之前把「忽略 Ctrl-C」位清成 FALSE，spawn 之后把自己摘出去。
+#
+# 为什么这张控制台必须新开：投递是按**控制台**广播的，不是按 pid 定向的。唯一能定向的粒度是
+# 「一张控制台」：`GenerateConsoleCtrlEvent` 的组号非零时函数返回成功、组内收不到，所以组号只能
+# 是 0 = 这张控制台上的全部进程。新控制台上只有中转进程与 CLI 那棵树，pytest 留在自己那张控制台
+# 上，广播因此打不到测试进程——隔离是结构性的，不靠 handler 兜。
+#
+# 「忽略 Ctrl-C」位为什么是闸：runner 的进程链自带这一位（它由 `SetConsoleCtrlHandler(NULL,
+# TRUE)` 设置，并随 `CreateProcess` 一路继承）。带着它出生的 CLI 对广播一声不响；同一张控制台上
+# 把 spawn 前这一位清成 FALSE，同一发广播就送达（`probe/win-ctrl-c@3b055c9`，run 51433725486 /
+# 51434725278 的对照）。所以下面那行 `SetConsoleCtrlHandler(None, False)` 不能删：删掉它，CLI
+# 立刻回到「广播返回成功、进程收不到」的聋状态，而三处判据都不再会有信号。
+_CTRL_C_WRAPPER = """
+import ctypes
+import subprocess
+import sys
+
+kernel32 = ctypes.windll.kernel32
+kernel32.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, ctypes.c_int]
+
+kernel32.SetConsoleCtrlHandler(None, False)
+child = subprocess.Popen(sys.argv[1:], stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
+kernel32.SetConsoleCtrlHandler(None, True)
+sys.exit(child.wait())
+"""
+
+# 一次性投递者：`FreeConsole()` → `AttachConsole(目标所在的控制台)` →
+# `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)` → 把读数打到 stdout → 退出。
+#
+# 为什么投递者必须是一次性子进程：一个进程只能挂一张控制台，pytest 挂上目标的控制台就再也回不到
+# 自己那张，后续用例全失真；而且挂上去的进程自己也会收到这一发——事后 attach 的进程收不到事件
+# （probe6），它只能当投递者、不能当接收端，所以先 `SetConsoleCtrlHandler(None, True)` 摘掉自己。
+#
+# `AttachConsole` 认的是「目标所在的那张控制台」，不是那个进程本身：传中转进程的 pid 与传 CLI 的
+# pid 接上的是同一张（本 helper 拿到的就是调用方手上的 `Popen.pid`，即中转进程）。
+#
+# 三个读数：`attach` / `generate` 是两次 win32 调用的返回值，`alive` 是目标是否还在——目标已经
+# 退出的那种「挂不上」不算投递失败（会话收尾那一段本来就在跟进程退出赛跑，那一发已无接收端）。
+_CTRL_C_HELPER = """
+import ctypes
+import ctypes.wintypes as wt
+import sys
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+CTRL_C_EVENT = 0
+
+target = int(sys.argv[1])
+kernel32 = ctypes.windll.kernel32
+kernel32.AttachConsole.argtypes = [wt.DWORD]
+kernel32.AttachConsole.restype = wt.BOOL
+kernel32.GenerateConsoleCtrlEvent.argtypes = [wt.DWORD, wt.DWORD]
+kernel32.GenerateConsoleCtrlEvent.restype = wt.BOOL
+kernel32.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, wt.BOOL]
+kernel32.SetConsoleCtrlHandler.restype = wt.BOOL
+kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+kernel32.OpenProcess.restype = wt.HANDLE
+kernel32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
+kernel32.GetExitCodeProcess.restype = wt.BOOL
+kernel32.CloseHandle.argtypes = [wt.HANDLE]
+kernel32.CloseHandle.restype = wt.BOOL
+
+kernel32.SetConsoleCtrlHandler(None, True)
+kernel32.FreeConsole()
+attached = int(bool(kernel32.AttachConsole(target)))
+attach_error = 0 if attached else kernel32.GetLastError()
+generated = 0
+generate_error = 0
+if attached:
+    generated = int(bool(kernel32.GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)))
+    generate_error = 0 if generated else kernel32.GetLastError()
+    kernel32.FreeConsole()
+
+handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, target)
+alive = 0
+if handle:
+    code = wt.DWORD()
+    if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+        alive = int(code.value == STILL_ACTIVE)
+    kernel32.CloseHandle(handle)
+print(
+    f"attach={attached} attach_error={attach_error} generate={generated}"
+    f" generate_error={generate_error} alive={alive}",
+    flush=True,
+)
+sys.exit(0 if attached and generated else 3)
+"""
+
+
 def _cli_console_process(
     *args: str, cwd: Path, keep_stdin_open: bool = False
 ) -> subprocess.Popen[str]:
-    """Windows 的 Ctrl-C 黑盒：子进程有自己的真实控制台、在新的进程组里。
+    """Windows 的 Ctrl-C 黑盒：子进程跑在一张独立控制台的中转进程下面。
 
-    本机实测（2026-10-23）：只带 `CREATE_NEW_PROCESS_GROUP` 时 `GenerateConsoleCtrlEvent` 返回成功、
-    子进程却收不到（`os.kill` 不报错，进程照常跑完）；先 `AttachConsole` 到子进程自己新开的那个
-    控制台才送得进去——同一条路线在 M2 的 approval 冒烟脚手架上用过（`WriteConsoleInput` 那一版）。
-    控制台是新开的，std 三条句柄仍是管道，所以 tty 检测与别的黑盒一致。
+    不给 `CREATE_NEW_PROCESS_GROUP`：文档写明带这个 flag 起的进程组里 Ctrl-C 默认关闭
+    （`CreateProcessW` 的 creation flags 一节），那正是投递要绕开的那道闸。独立控制台就够隔离了
+    ——广播按控制台走，那上面只有中转进程与 CLI 那棵树（见 `_CTRL_C_WRAPPER`）。std 三条句柄照旧
+    是管道（中转进程原样透传），所以 tty 检测与别的黑盒一致；`Popen` 的 pid 是中转进程，
+    `returncode` 也是 CLI 的退出码。
     """
     return subprocess.Popen(
-        _command(*args, workspace=_target(cwd, _CWD)),
+        [sys.executable, "-c", _CTRL_C_WRAPPER, *_command(*args, workspace=_target(cwd, _CWD))],
         cwd=str(cwd),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -210,28 +302,35 @@ def _cli_console_process(
         encoding="utf-8",
         env=_child_env(None, cwd / ".minihns-home"),
         stdin=subprocess.PIPE if keep_stdin_open else subprocess.DEVNULL,
-        creationflags=CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP,
+        creationflags=CREATE_NEW_CONSOLE,
     )
 
 
 def _send_ctrl_c(pid: int) -> None:
-    """把 Ctrl-C 只发给那一个进程组；发完把控制台接回父进程。"""
-    kernel32 = ctypes.windll.kernel32
-    kernel32.FreeConsole()
-    if not kernel32.AttachConsole(pid):
-        error = kernel32.GetLastError()
-        kernel32.FreeConsole()
-        kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
-        raise RuntimeError(f"AttachConsole({pid}) 失败：win32 error {error}")
-    try:
-        if not kernel32.GenerateConsoleCtrlEvent(CTRL_C_EVENT, pid):
-            raise RuntimeError(
-                f"GenerateConsoleCtrlEvent(CTRL_C_EVENT, {pid}) 失败："
-                f"win32 error {kernel32.GetLastError()}"
-            )
-    finally:
-        kernel32.FreeConsole()
-        kernel32.AttachConsole(ATTACH_PARENT_PROCESS)
+    """往 `pid` 所在的那张控制台广播一次 Ctrl-C：起一个一次性 helper、读它的读数。
+
+    不在这里自己 `AttachConsole`：一个进程只能挂一张控制台，pytest 挂上去就回不到自己那张；
+    挂上去的进程还会被这一发打到（pytest 用它跑 SIGINT 处理，实测直接以 130 死掉，run
+    50448114229）。helper 摘掉自己、投完就退出，pytest 的控制台自始至终没变。
+
+    读数写在 helper 的 stdout 上（`attach=… generate=… alive=…`），判据只认这两个调用都成功；
+    目标已经退出的那种「挂不上」放行——那说明这一发本来就没有接收端。
+    """
+    delivery = subprocess.run(
+        [sys.executable, "-c", _CTRL_C_HELPER, str(pid)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    reading = dict(item.split("=", 1) for item in delivery.stdout.split() if "=" in item)
+    if reading.get("attach") == "1" and reading.get("generate") == "1":
+        return
+    if reading.get("attach") == "0" and reading.get("alive") == "0":
+        return
+    raise RuntimeError(
+        f"Ctrl-C 没投进 {pid} 那张控制台：读数 {delivery.stdout.strip()!r}，"
+        f"helper exit {delivery.returncode}，stderr {delivery.stderr.strip()!r}"
+    )
 
 
 class _LiveStreams:

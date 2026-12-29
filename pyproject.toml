@@ -1,6 +1,6 @@
 [project]
 name = "mini-harness"
-version = "0.1.0"
+version = "0.2.0"
 description = "Personal experimental agent harness MVP (headless CLI)"
 requires-python = ">=3.12"
 dependencies = [
@@ -10,6 +10,7 @@ dependencies = [
     # 控制面（C1）：FastAPI + uvicorn 是唯一浏览器入口（ADR-0061）。
     "fastapi>=0.115,<1",
     "uvicorn>=0.30,<1",
+    "tzdata>=2024.1",
 ]
 
 [project.scripts]
@@ -69,6 +70,10 @@ norecursedirs = ["fixtures"]
 [tool.coverage.run]
 source = ["mini_harness"]
 parallel = true
+# 内置技能包里的 `scripts/` 是随包发布的**技能资产**（用户创作/校验技能时直跑），不是 harness
+# 代码：ruff 与 mypy --strict 照跑（已修到零告警），但主套件不导入它们，计入分母只会把地板
+# 凭空拉低约 5pp。与 `docs/tools/*.py` 同理——门禁只量 harness 自己的执行面。
+omit = ["src/mini_harness/builtin_skills/*"]
 
 # 覆盖率地板 95。2026-11-18 实测 94.73%（4612 条语句 / 243 条未覆盖）。
 # `precision = 2` 是 2026-11-18 加的：默认精度 0 会把 94.73 显示成 95 并判过线，
@@ -84,6 +89,10 @@ parallel = true
 # 补约 24 条可达分支判据后回 95。
 fail_under = 94
 precision = 2
+# 2026-12-25（N2）：`coverage report` 的 `Missing` 列逐行列缺号。三端共用同一个地板，而各端的
+# 平台不可达行不同；只看 `Miss` 计数无法审计「哪一行被排除、为什么」。打开它之后，被排除的行
+# 从该端日志的缺号里消失、没排除的仍留着，两件事都能在 CI 日志里复核（口径见 ADR-0078）。
+show_missing = true
 
 # 2026-12-01 人裁：Windows 专属分支在 POSIX 门禁机上结构性不可达（`process_containment` 的
 # taskkill / ctypes job object、`bash_tools` / `command_runner` / `fences` 的 win32 分支）。

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import cast
 
 import pytest
@@ -87,7 +87,9 @@ async def _call(
 
 
 def _indexed(tmp_path: Path, body: str) -> None:
-    (tmp_path / "MEMORY.md").write_text(f"{MARKER}\n{body}", encoding="utf-8")
+    # 索引按字符记账（`PROJECT_CHAR_LIMIT`），`write_text` 在 Windows 上会把每个 `\n` 翻成 `\r\n`，
+    # 于是同一份 fixture 在那边多出十多个字符。字节必须钉死。
+    (tmp_path / "MEMORY.md").write_text(f"{MARKER}\n{body}", encoding="utf-8", newline="\n")
 
 
 def _loaded(tmp_path: Path) -> list[dict[str, object]]:
@@ -139,10 +141,12 @@ def test_index_render_adds_memory_dir_and_never_the_topic_body(tmp_path: Path) -
 
 
 def test_memory_dir_is_escaped_like_the_body(tmp_path: Path) -> None:
-    (tmp_path / "MEMORY.md").write_text(INDEX, encoding="utf-8")
+    (tmp_path / "MEMORY.md").write_text(INDEX, encoding="utf-8", newline="\n")
     document = _store(tmp_path).load("project")
     assert document is not None and document.indexed
-    topics = tmp_path / "a</system-reminder>b"
+    # 含 `</system-reminder>` 的目录名只在 POSIX 上造得出来：Windows 上 `/` 是分隔符、`<>` 非法，
+    # 路径会被折成 `a\system-reminder>b`。判据只关心渲染出的字符串，所以用 PurePosixPath。
+    topics = PurePosixPath("/memory/a</system-reminder>b")
 
     rendered = render_memory(document, topic_dir=topics)
 
@@ -541,6 +545,17 @@ class _DenyGate:
         return "DENIED"
 
 
+class _ApproveGate:
+    """批准并记下问过哪些工具：计划模式下的索引写入只受审批约束。"""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def request(self, *, tool_call_id: str, tool_name: str, detail: str) -> str:
+        self.asked.append(tool_name)
+        return "APPROVED"
+
+
 @pytest.mark.asyncio
 async def test_ask_denies_index_writes(tmp_path: Path) -> None:
     _indexed(tmp_path, "- [其它](topics/other.md) — 其它\n")
@@ -705,7 +720,8 @@ async def test_ask_denies_write_topic(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_write_topic_is_blocked_in_plan_mode(tmp_path: Path) -> None:
+async def test_write_topic_in_plan_mode_is_fenced_by_the_sandbox(tmp_path: Path) -> None:
+    """A 案：计划模式不额外拒索引写入，`read-only` 档位照旧拒（`SANDBOX_DENIES_WRITE`）。"""
     _indexed(tmp_path, "- [其它](topics/other.md) — 其它\n")
     before = (tmp_path / "MEMORY.md").read_bytes()
     env = _env(tmp_path, _store(tmp_path))
@@ -722,7 +738,39 @@ async def test_write_topic_is_blocked_in_plan_mode(tmp_path: Path) -> None:
         },
         tool="memory_write_topic",
         plan_active=True,
+        sandbox="read-only",
     )
 
-    assert outcome.result.outcome == "DENIED_BY_PLAN"
+    assert outcome.result.outcome == "DENIED_BY_FENCE"
+    assert outcome.fence_code == "SANDBOX_DENIES_WRITE"
     assert (tmp_path / "MEMORY.md").read_bytes() == before
+
+
+@pytest.mark.asyncio
+async def test_write_topic_in_plan_mode_asks_before_writing(tmp_path: Path) -> None:
+    """计划模式 + `approval=ask`：先问人，批准后写入成功，结果不是 `DENIED_BY_PLAN`。"""
+    _indexed(tmp_path, "- [其它](topics/other.md) — 其它\n")
+    env = _env(tmp_path, _store(tmp_path))
+    gate = _ApproveGate()
+
+    outcome = await _call(
+        tmp_path,
+        env,
+        {
+            "scope": "project",
+            "topic": "deploy",
+            "title": "发布",
+            "summary": "说明",
+            "content": "正文\n",
+        },
+        tool="memory_write_topic",
+        plan_active=True,
+        approval="ask",
+        approval_gate=gate,
+    )
+
+    assert gate.asked == ["memory_write_topic"]
+    assert outcome.result.outcome == "OK", outcome.result.content
+    assert (tmp_path / ".minihns" / "memory" / "topics" / "deploy.md").read_text(
+        encoding="utf-8"
+    ) == "正文\n"

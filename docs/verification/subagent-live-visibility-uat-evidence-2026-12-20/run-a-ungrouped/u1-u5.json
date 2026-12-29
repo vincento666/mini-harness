@@ -1,0 +1,1580 @@
+{
+  "started_at": "2026-12-20T11:32:58.114Z",
+  "root": "/tmp/uat-u1u5-oextCo",
+  "host_token_len": 49,
+  "web_token_len": 48,
+  "first_sleep_s": 70,
+  "second_sleep_s": 20,
+  "steps": {
+    "web_health": true,
+    "sidebar": true,
+    "parent_row": true,
+    "ui_send": true,
+    "child_row": true,
+    "child_canvas": true
+  },
+  "requests": [
+    {
+      "n": 0,
+      "at_ms": 88,
+      "method": "GET",
+      "url": "/api/health",
+      "post": null
+    },
+    {
+      "n": 1,
+      "at_ms": 183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 2,
+      "at_ms": 184,
+      "method": "GET",
+      "url": "/api/providers",
+      "post": null
+    },
+    {
+      "n": 3,
+      "at_ms": 281,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events?snapshot=1",
+      "post": null
+    },
+    {
+      "n": 4,
+      "at_ms": 282,
+      "method": "GET",
+      "url": "/api/commands?session_id=1c0f2e3f32b341189b98963f83ec0b63",
+      "post": null
+    },
+    {
+      "n": 5,
+      "at_ms": 282,
+      "method": "GET",
+      "url": "/api/commands?session_id=1c0f2e3f32b341189b98963f83ec0b63",
+      "post": null
+    },
+    {
+      "n": 6,
+      "at_ms": 287,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events",
+      "post": null
+    },
+    {
+      "n": 7,
+      "at_ms": 319,
+      "method": "POST",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/messages",
+      "post": "{\"content\":\"任务\"}"
+    },
+    {
+      "n": 8,
+      "at_ms": 328,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 9,
+      "at_ms": 696,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/events?snapshot=1",
+      "post": null
+    },
+    {
+      "n": 10,
+      "at_ms": 696,
+      "method": "GET",
+      "url": "/api/commands?session_id=b55e91f696fd43fa871968551d61b852",
+      "post": null
+    },
+    {
+      "n": 11,
+      "at_ms": 713,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/events",
+      "post": null
+    },
+    {
+      "n": 12,
+      "at_ms": 5184,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 13,
+      "at_ms": 10183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 14,
+      "at_ms": 15183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 15,
+      "at_ms": 20183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 16,
+      "at_ms": 22064,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events?snapshot=1",
+      "post": null
+    },
+    {
+      "n": 17,
+      "at_ms": 22065,
+      "method": "GET",
+      "url": "/api/commands?session_id=1c0f2e3f32b341189b98963f83ec0b63",
+      "post": null
+    },
+    {
+      "n": 18,
+      "at_ms": 22076,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events",
+      "post": null
+    },
+    {
+      "n": 19,
+      "at_ms": 25183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 20,
+      "at_ms": 30183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 21,
+      "at_ms": 35183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 22,
+      "at_ms": 40183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 23,
+      "at_ms": 43014,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/events?snapshot=1",
+      "post": null
+    },
+    {
+      "n": 24,
+      "at_ms": 43014,
+      "method": "GET",
+      "url": "/api/commands?session_id=b55e91f696fd43fa871968551d61b852",
+      "post": null
+    },
+    {
+      "n": 25,
+      "at_ms": 43028,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/events",
+      "post": null
+    },
+    {
+      "n": 26,
+      "at_ms": 45183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 27,
+      "at_ms": 50183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 28,
+      "at_ms": 55182,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 29,
+      "at_ms": 60183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 30,
+      "at_ms": 65182,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 31,
+      "at_ms": 70183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 32,
+      "at_ms": 75183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 33,
+      "at_ms": 80183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 34,
+      "at_ms": 85182,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 35,
+      "at_ms": 90182,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 36,
+      "at_ms": 95182,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 37,
+      "at_ms": 95524,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events?snapshot=1",
+      "post": null
+    },
+    {
+      "n": 38,
+      "at_ms": 95524,
+      "method": "GET",
+      "url": "/api/commands?session_id=1c0f2e3f32b341189b98963f83ec0b63",
+      "post": null
+    },
+    {
+      "n": 39,
+      "at_ms": 95531,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events",
+      "post": null
+    },
+    {
+      "n": 40,
+      "at_ms": 96159,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/history/events?from=0",
+      "post": null
+    },
+    {
+      "n": 41,
+      "at_ms": 96160,
+      "method": "GET",
+      "url": "/api/commands?session_id=b55e91f696fd43fa871968551d61b852",
+      "post": null
+    },
+    {
+      "n": 42,
+      "at_ms": 100183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 43,
+      "at_ms": 105183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 44,
+      "at_ms": 110183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 45,
+      "at_ms": 115183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 46,
+      "at_ms": 120183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 47,
+      "at_ms": 125183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 48,
+      "at_ms": 130183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    },
+    {
+      "n": 49,
+      "at_ms": 135183,
+      "method": "GET",
+      "url": "/api/sessions",
+      "post": null
+    }
+  ],
+  "responses": [
+    {
+      "at_ms": 110,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/health"
+    },
+    {
+      "at_ms": 192,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 192,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/providers"
+    },
+    {
+      "at_ms": 284,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events?snapshot=1"
+    },
+    {
+      "at_ms": 284,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/commands?session_id=1c0f2e3f32b341189b98963f83ec0b63"
+    },
+    {
+      "at_ms": 289,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/commands?session_id=1c0f2e3f32b341189b98963f83ec0b63"
+    },
+    {
+      "at_ms": 296,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events"
+    },
+    {
+      "at_ms": 323,
+      "status": 202,
+      "method": "POST",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/messages"
+    },
+    {
+      "at_ms": 344,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 708,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/events?snapshot=1"
+    },
+    {
+      "at_ms": 708,
+      "status": 404,
+      "method": "GET",
+      "url": "/api/commands?session_id=b55e91f696fd43fa871968551d61b852"
+    },
+    {
+      "at_ms": 714,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/events"
+    },
+    {
+      "at_ms": 5188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 10189,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 15188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 20189,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 22074,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events?snapshot=1"
+    },
+    {
+      "at_ms": 22076,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/commands?session_id=1c0f2e3f32b341189b98963f83ec0b63"
+    },
+    {
+      "at_ms": 22082,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events"
+    },
+    {
+      "at_ms": 25192,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 30188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 35187,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 40190,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 43024,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/events?snapshot=1"
+    },
+    {
+      "at_ms": 43028,
+      "status": 404,
+      "method": "GET",
+      "url": "/api/commands?session_id=b55e91f696fd43fa871968551d61b852"
+    },
+    {
+      "at_ms": 43030,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/events"
+    },
+    {
+      "at_ms": 45188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 50188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 55189,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 60189,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 65188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 70187,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 75187,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 80187,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 85188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 90188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 95187,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 95526,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events?snapshot=1"
+    },
+    {
+      "at_ms": 95531,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/commands?session_id=1c0f2e3f32b341189b98963f83ec0b63"
+    },
+    {
+      "at_ms": 95536,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/events"
+    },
+    {
+      "at_ms": 96177,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions/b55e91f696fd43fa871968551d61b852/history/events?from=0"
+    },
+    {
+      "at_ms": 96177,
+      "status": 404,
+      "method": "GET",
+      "url": "/api/commands?session_id=b55e91f696fd43fa871968551d61b852"
+    },
+    {
+      "at_ms": 100189,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 105187,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 110188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 115189,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 120187,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 125188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 130188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    },
+    {
+      "at_ms": 135188,
+      "status": 200,
+      "method": "GET",
+      "url": "/api/sessions"
+    }
+  ],
+  "http_errors": [
+    {
+      "at_ms": 708,
+      "status": 404,
+      "method": "GET",
+      "url": "/api/commands?session_id=b55e91f696fd43fa871968551d61b852"
+    },
+    {
+      "at_ms": 43028,
+      "status": 404,
+      "method": "GET",
+      "url": "/api/commands?session_id=b55e91f696fd43fa871968551d61b852"
+    },
+    {
+      "at_ms": 96177,
+      "status": 404,
+      "method": "GET",
+      "url": "/api/commands?session_id=b55e91f696fd43fa871968551d61b852"
+    }
+  ],
+  "console": [
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    }
+  ],
+  "host_port": 32799,
+  "web_port": 42065,
+  "fixture": "/tmp/uat-u1u5-oextCo/state/slow-child.json",
+  "sessions_dir": "/tmp/uat-u1u5-oextCo/state/sessions",
+  "web_health": {
+    "protocol": 1,
+    "sessions": 0,
+    "features": [
+      "delta",
+      "chunks"
+    ],
+    "capabilities": {
+      "allow_danger_full_access": false,
+      "allow_auto_approval": true,
+      "max_sessions": 4,
+      "queue_depth": 1,
+      "approval_timeout_seconds": 300
+    }
+  },
+  "create": {
+    "status": 201,
+    "body": {
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "cursor": 0
+    }
+  },
+  "parent_id": "1c0f2e3f32b341189b98963f83ec0b63",
+  "browser_version": "159.0.8154.6",
+  "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
+  "ui_send": {
+    "status": 202,
+    "url": "http://127.0.0.1:42065/api/sessions/1c0f2e3f32b341189b98963f83ec0b63/messages"
+  },
+  "parent-sse_status": 200,
+  "child_first_seen": {
+    "session_id": "b55e91f696fd43fa871968551d61b852",
+    "title": "慢任务",
+    "status": "running",
+    "workspace": "/tmp/uat-u1u5-oextCo/state/ws",
+    "created_at": "2026-12-20T11:32:59.637429+00:00",
+    "last_seq": 6,
+    "turns": 1,
+    "parent_session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+    "depth": 1
+  },
+  "child_id": "b55e91f696fd43fa871968551d61b852",
+  "directory_toggle_visible": true,
+  "directory_label": "子代理（1）",
+  "directory_entries": [
+    {
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "text": "慢任务\nrunning"
+    }
+  ],
+  "u5_dom_running": {
+    "present": true,
+    "parent": {
+      "rect": {
+        "x": 30,
+        "y": 156,
+        "width": 196,
+        "height": 28
+      },
+      "name_x": 50,
+      "padding_left": "6px",
+      "status": "running",
+      "selected": "true",
+      "testid": "session-item-1c0f2e3f32b341189b98963f83ec0b63"
+    },
+    "child": {
+      "rect": {
+        "x": 30,
+        "y": 185,
+        "width": 196,
+        "height": 28
+      },
+      "name_x": 66,
+      "padding_left": "22px",
+      "status": "running",
+      "subagent": "true",
+      "selected": "false",
+      "title": "running · 慢任务",
+      "tag": "BUTTON",
+      "class": "side-row subagent-row",
+      "testid": "session-item-b55e91f696fd43fa871968551d61b852"
+    },
+    "same_group": true,
+    "parent_group_workspace": "",
+    "group_head": "未分组\n1",
+    "child_is_direct_sibling": true,
+    "child_count_in_document": 1,
+    "groups": [
+      {
+        "workspace": "",
+        "head": "未分组\n1",
+        "items": [
+          {
+            "testid": "session-item-1c0f2e3f32b341189b98963f83ec0b63",
+            "subagent": null,
+            "status": "running"
+          },
+          {
+            "testid": "session-item-b55e91f696fd43fa871968551d61b852",
+            "subagent": "true",
+            "status": "running"
+          }
+        ]
+      }
+    ],
+    "child_y_below_parent": true,
+    "child_indent_px": 16
+  },
+  "u1_requests_on_open": [
+    "GET /api/sessions/b55e91f696fd43fa871968551d61b852/events?snapshot=1",
+    "GET /api/commands?session_id=b55e91f696fd43fa871968551d61b852",
+    "GET /api/sessions/b55e91f696fd43fa871968551d61b852/events"
+  ],
+  "u1_dom_running": {
+    "canvas_session_id": "b55e91f696fd43fa871968551d61b852",
+    "canvas_title": "慢任务",
+    "header_id_title": "b55e91f696fd43fa871968551d61b852",
+    "header_status": "运行中",
+    "header_status_tone": "running",
+    "header_approval": "自动",
+    "live_text": "第 1 轮 · 第 1 步",
+    "live_state": "running",
+    "composer_placeholder": "子代理会话（只读查看）",
+    "composer_disabled": true,
+    "approval_bars": 0,
+    "question_bars": 0,
+    "approval_words": false,
+    "stream_end": null,
+    "replay_note": 0,
+    "canvas_text": "正在运行命令\n|\n1 轮\n1 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 1\n22s\nbash · sleep 70\n详情\n\n先跑第一条慢命令\n\n0 tokens",
+    "body_text": "mini-harness\n新建会话\n会话\n未分组\n1\n运行中\n任务\n刚刚\n慢任务\nM\n本地环境\n仅在此设备运行\n内容由 AI 生成，请核实重要信息 · mini-harness\n慢任务\n/tmp/uat-u1u5-oextCo/state/ws\nb55e91f6\nmock\n审批 自动\n沙箱 工作区可写\n运行中\n对话\n事件\n轨迹\n正在运行命令\n|\n1 轮\n1 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 1\n22s\nbash · sleep 70\n详情\n\n先跑第一条慢命令\n\n0 tokens\nmini-harness\n第 1 轮 · 第 1 步\n刚刚\nws\n工作区可写 · 自动批准\nmock\n1 轮\n1 步\n0 tok\n·\n缓存 0.0%\n0%"
+  },
+  "u1_child_detail_after_open": {
+    "status": 200,
+    "body": {
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "title": "慢任务",
+      "status": "running",
+      "workspace": "/tmp/uat-u1u5-oextCo/state/ws",
+      "created_at": "2026-12-20T11:32:59.637429+00:00",
+      "last_seq": 6,
+      "turns": 1,
+      "parent_session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "depth": 1
+    }
+  },
+  "u1_parent_detail_after_open": {
+    "status": 200,
+    "body": {
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "title": "任务",
+      "status": "running",
+      "workspace": "/tmp/uat-u1u5-oextCo/state/ws",
+      "created_at": "2026-12-20T11:32:58.949241+00:00",
+      "last_seq": 7,
+      "turns": 1,
+      "parent_session_id": null,
+      "depth": 0
+    }
+  },
+  "child-sse_status": 200,
+  "u1_sample1": {
+    "tag": "first-sleep",
+    "match": true,
+    "sample": {
+      "at": "2026-12-20T11:33:21.318Z",
+      "api_status": "running",
+      "api_turns": 1,
+      "api_last_seq": 6,
+      "api_created_at": "2026-12-20T11:32:59.637429+00:00",
+      "log": {
+        "turns": 1,
+        "steps": 1,
+        "expected_text": "第 1 轮 · 第 1 步",
+        "types": {
+          "session/start": 1,
+          "turn/start": 1,
+          "step/start": 1,
+          "context/assembled": 1,
+          "model/request": 1,
+          "model/response": 1,
+          "tool/call": 1
+        },
+        "max_seq": 6
+      },
+      "dom_live": "第 1 轮 · 第 1 步",
+      "match": true
+    },
+    "tries": [
+      {
+        "at": "2026-12-20T11:33:21.318Z",
+        "api_status": "running",
+        "api_turns": 1,
+        "api_last_seq": 6,
+        "api_created_at": "2026-12-20T11:32:59.637429+00:00",
+        "log": {
+          "turns": 1,
+          "steps": 1,
+          "expected_text": "第 1 轮 · 第 1 步",
+          "types": {
+            "session/start": 1,
+            "turn/start": 1,
+            "step/start": 1,
+            "context/assembled": 1,
+            "model/request": 1,
+            "model/response": 1,
+            "tool/call": 1
+          },
+          "max_seq": 6
+        },
+        "dom_live": "第 1 轮 · 第 1 步",
+        "match": true
+      }
+    ]
+  },
+  "u1_parent_dom": {
+    "canvas_session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+    "canvas_title": "任务",
+    "header_id_title": "1c0f2e3f32b341189b98963f83ec0b63",
+    "header_status": "运行中",
+    "header_status_tone": "running",
+    "header_approval": "自动",
+    "live_text": "第 1 轮 · 第 1 步",
+    "live_state": "running",
+    "composer_placeholder": "输入消息，Enter 发送，Shift + Enter 换行，/ 唤起命令",
+    "composer_disabled": false,
+    "approval_bars": 0,
+    "question_bars": 0,
+    "approval_words": false,
+    "stream_end": null,
+    "replay_note": 0,
+    "canvas_text": "子代理（1）\n\n任务\n\n12 月 20 日 19:32\n子代理执行中\n|\n1 轮\n1 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 0\n42s\nsubagent · 慢任务\n详情\n\n派一个子代理\n\n0 tokens",
+    "body_text": "mini-harness\n新建会话\n会话\n未分组\n1\n运行中\n任务\n慢任务\nM\n本地环境\n仅在此设备运行\n内容由 AI 生成，请核实重要信息 · mini-harness\n任务\n/tmp/uat-u1u5-oextCo/state/ws\n1c0f2e3f\nmock\n审批 自动\n沙箱 工作区可写\n运行中\n对话\n事件\n轨迹\n子代理（1）\n\n任务\n\n12 月 20 日 19:32\n子代理执行中\n|\n1 轮\n1 步\n1 次工具调用\n0 个文件\n读 0 · 写 0 · 命令 0\n42s\nsubagent · 慢任务\n详情\n\n派一个子代理\n\n0 tokens\nmini-harness\n第 1 轮 · 第 1 步\n刚刚\nws\n工作区可写 · 自动批准\nmock\n1 轮\n1 步\n0 tok\n·\n缓存 0.0%\n0%"
+  },
+  "u1_parent_leaks_child_answer": false,
+  "u1_parent_leaks_child_command": false,
+  "u1_parent_canvas_has_child_id": false,
+  "u1_step2_dom_before_sample": "第 1 轮 · 第 2 步",
+  "u1_sample2": {
+    "tag": "second-sleep",
+    "match": true,
+    "sample": {
+      "at": "2026-12-20T11:34:09.885Z",
+      "api_status": "running",
+      "api_turns": 1,
+      "api_last_seq": 13,
+      "api_created_at": "2026-12-20T11:32:59.637429+00:00",
+      "log": {
+        "turns": 1,
+        "steps": 2,
+        "expected_text": "第 1 轮 · 第 2 步",
+        "types": {
+          "session/start": 1,
+          "turn/start": 1,
+          "step/start": 2,
+          "context/assembled": 2,
+          "model/request": 2,
+          "model/response": 2,
+          "tool/call": 2,
+          "tool/result": 1,
+          "step/end": 1
+        },
+        "max_seq": 13
+      },
+      "dom_live": "第 1 轮 · 第 2 步",
+      "match": true
+    },
+    "tries": [
+      {
+        "at": "2026-12-20T11:34:09.885Z",
+        "api_status": "running",
+        "api_turns": 1,
+        "api_last_seq": 13,
+        "api_created_at": "2026-12-20T11:32:59.637429+00:00",
+        "log": {
+          "turns": 1,
+          "steps": 2,
+          "expected_text": "第 1 轮 · 第 2 步",
+          "types": {
+            "session/start": 1,
+            "turn/start": 1,
+            "step/start": 2,
+            "context/assembled": 2,
+            "model/request": 2,
+            "model/response": 2,
+            "tool/call": 2,
+            "tool/result": 1,
+            "step/end": 1
+          },
+          "max_seq": 13
+        },
+        "dom_live": "第 1 轮 · 第 2 步",
+        "match": true
+      }
+    ]
+  },
+  "u1_row_status_after_end": "ended",
+  "u1_child_detail_ended": {
+    "status": 200,
+    "body": {
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "title": "慢任务",
+      "status": "ended",
+      "workspace": "/tmp/uat-u1u5-oextCo/state/ws",
+      "created_at": "2026-12-20T11:32:59.637429+00:00",
+      "last_seq": 22,
+      "turns": 1,
+      "parent_session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "depth": 1
+    }
+  },
+  "parent_status_after_child_end": "idle",
+  "parent-sse_aborted": true,
+  "parent_sse_frames": [
+    {
+      "at": "2026-12-20T11:32:59.656Z",
+      "event": "snapshot",
+      "type": null,
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "seq": null,
+      "snapshot": {
+        "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+        "status": "running",
+        "last_seq": 7,
+        "messages": 4
+      }
+    },
+    {
+      "at": "2026-12-20T11:33:14.672Z"
+    },
+    {
+      "at": "2026-12-20T11:33:29.680Z"
+    },
+    {
+      "at": "2026-12-20T11:33:44.688Z"
+    },
+    {
+      "at": "2026-12-20T11:33:59.699Z"
+    },
+    {
+      "at": "2026-12-20T11:34:14.718Z"
+    },
+    {
+      "at": "2026-12-20T11:34:29.732Z",
+      "id": "8",
+      "event": "tool/result",
+      "type": "tool/result",
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "seq": 8
+    },
+    {
+      "at": "2026-12-20T11:34:29.732Z",
+      "id": "9",
+      "event": "step/end",
+      "type": "step/end",
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "seq": 9
+    },
+    {
+      "at": "2026-12-20T11:34:29.732Z",
+      "id": "10",
+      "event": "step/start",
+      "type": "step/start",
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "seq": 10
+    },
+    {
+      "at": "2026-12-20T11:34:29.732Z",
+      "id": "11",
+      "event": "context/assembled",
+      "type": "context/assembled",
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "seq": 11
+    },
+    {
+      "at": "2026-12-20T11:34:29.732Z",
+      "id": "12",
+      "event": "model/request",
+      "type": "model/request",
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "seq": 12
+    },
+    {
+      "at": "2026-12-20T11:34:29.733Z",
+      "id": "13",
+      "event": "model/response",
+      "type": "model/response",
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "seq": 13
+    },
+    {
+      "at": "2026-12-20T11:34:29.733Z",
+      "id": "14",
+      "event": "step/end",
+      "type": "step/end",
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "seq": 14
+    },
+    {
+      "at": "2026-12-20T11:34:29.733Z",
+      "id": "15",
+      "event": "turn/end",
+      "type": "turn/end",
+      "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+      "seq": 15
+    }
+  ],
+  "child_sse_frames": [
+    {
+      "at": "2026-12-20T11:33:21.313Z",
+      "event": "snapshot",
+      "type": null,
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": null,
+      "snapshot": {
+        "session_id": "b55e91f696fd43fa871968551d61b852",
+        "status": "running",
+        "last_seq": 6,
+        "messages": 4
+      }
+    },
+    {
+      "at": "2026-12-20T11:33:36.321Z"
+    },
+    {
+      "at": "2026-12-20T11:33:51.326Z"
+    },
+    {
+      "at": "2026-12-20T11:34:06.326Z"
+    },
+    {
+      "at": "2026-12-20T11:34:09.682Z",
+      "id": "7",
+      "event": "tool/result",
+      "type": "tool/result",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 7
+    },
+    {
+      "at": "2026-12-20T11:34:09.683Z",
+      "id": "8",
+      "event": "step/end",
+      "type": "step/end",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 8
+    },
+    {
+      "at": "2026-12-20T11:34:09.683Z",
+      "id": "9",
+      "event": "step/start",
+      "type": "step/start",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 9
+    },
+    {
+      "at": "2026-12-20T11:34:09.683Z",
+      "id": "10",
+      "event": "context/assembled",
+      "type": "context/assembled",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 10
+    },
+    {
+      "at": "2026-12-20T11:34:09.683Z",
+      "id": "11",
+      "event": "model/request",
+      "type": "model/request",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 11
+    },
+    {
+      "at": "2026-12-20T11:34:09.683Z",
+      "id": "12",
+      "event": "model/response",
+      "type": "model/response",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 12
+    },
+    {
+      "at": "2026-12-20T11:34:09.683Z",
+      "id": "13",
+      "event": "tool/call",
+      "type": "tool/call",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 13
+    },
+    {
+      "at": "2026-12-20T11:34:24.688Z"
+    },
+    {
+      "at": "2026-12-20T11:34:29.713Z",
+      "id": "14",
+      "event": "tool/result",
+      "type": "tool/result",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 14
+    },
+    {
+      "at": "2026-12-20T11:34:29.713Z",
+      "id": "15",
+      "event": "step/end",
+      "type": "step/end",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 15
+    },
+    {
+      "at": "2026-12-20T11:34:29.713Z",
+      "id": "16",
+      "event": "step/start",
+      "type": "step/start",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 16
+    },
+    {
+      "at": "2026-12-20T11:34:29.713Z",
+      "id": "17",
+      "event": "context/assembled",
+      "type": "context/assembled",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 17
+    },
+    {
+      "at": "2026-12-20T11:34:29.713Z",
+      "id": "18",
+      "event": "model/request",
+      "type": "model/request",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 18
+    },
+    {
+      "at": "2026-12-20T11:34:29.714Z",
+      "id": "19",
+      "event": "model/response",
+      "type": "model/response",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 19
+    },
+    {
+      "at": "2026-12-20T11:34:29.714Z",
+      "id": "20",
+      "event": "step/end",
+      "type": "step/end",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 20
+    },
+    {
+      "at": "2026-12-20T11:34:29.714Z",
+      "id": "21",
+      "event": "turn/end",
+      "type": "turn/end",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 21
+    },
+    {
+      "at": "2026-12-20T11:34:29.714Z",
+      "id": "22",
+      "event": "session/end",
+      "type": "session/end",
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "seq": 22
+    },
+    {
+      "at": "2026-12-20T11:34:29.714Z",
+      "event": "stream/end",
+      "type": null,
+      "session_id": null,
+      "seq": null,
+      "end": {
+        "reason": "session_ended"
+      }
+    }
+  ],
+  "u5_replay_requests": [
+    "GET /api/sessions/b55e91f696fd43fa871968551d61b852/history/events?from=0",
+    "GET /api/commands?session_id=b55e91f696fd43fa871968551d61b852"
+  ],
+  "u5_replay_dom": {
+    "canvas_session_id": "b55e91f696fd43fa871968551d61b852",
+    "canvas_title": "慢任务",
+    "header_id_title": "b55e91f696fd43fa871968551d61b852",
+    "header_status": "已结束",
+    "header_status_tone": "ended",
+    "header_approval": "自动",
+    "live_text": null,
+    "live_state": null,
+    "composer_placeholder": "子代理会话（只读查看）",
+    "composer_disabled": true,
+    "approval_bars": 0,
+    "question_bars": 0,
+    "approval_words": false,
+    "stream_end": "history_complete",
+    "replay_note": 0,
+    "canvas_text": "回放完成\n\n已完成，用时 1 分 30 秒\n\n子会话的答案\n\n0 tokens",
+    "body_text": "mini-harness\n新建会话\n会话\n未分组\n1\n空闲\n任务\n2 分钟前\n慢任务\nM\n本地环境\n仅在此设备运行\n内容由 AI 生成，请核实重要信息 · mini-harness\n慢任务\n/tmp/uat-u1u5-oextCo/state/ws\nb55e91f6\nmock\n审批 自动\n沙箱 工作区可写\n已结束\n对话\n事件\n轨迹\n\n回放完成\n\n已完成，用时 1 分 30 秒\n\n子会话的答案\n\n0 tokens\nws\n工作区可写 · 自动批准\nmock\n1 轮\n3 步\n0 tok\n·\n缓存 0.0%\n0%",
+    "has_child_answer": true,
+    "asked_live_events": false,
+    "asked_history": true,
+    "post_resume": 0
+  },
+  "u5_dom_ended": {
+    "present": true,
+    "parent": {
+      "rect": {
+        "x": 30,
+        "y": 156,
+        "width": 196,
+        "height": 28
+      },
+      "name_x": 50,
+      "padding_left": "6px",
+      "status": "idle",
+      "selected": "false",
+      "testid": "session-item-1c0f2e3f32b341189b98963f83ec0b63"
+    },
+    "child": {
+      "rect": {
+        "x": 30,
+        "y": 185,
+        "width": 196,
+        "height": 28
+      },
+      "name_x": 66,
+      "padding_left": "22px",
+      "status": "ended",
+      "subagent": "true",
+      "selected": "true",
+      "title": "ended · 慢任务",
+      "tag": "BUTTON",
+      "class": "side-row subagent-row selected",
+      "testid": "session-item-b55e91f696fd43fa871968551d61b852"
+    },
+    "same_group": true,
+    "parent_group_workspace": "",
+    "group_head": "未分组\n1",
+    "child_is_direct_sibling": true,
+    "child_count_in_document": 1,
+    "groups": [
+      {
+        "workspace": "",
+        "head": "未分组\n1",
+        "items": [
+          {
+            "testid": "session-item-1c0f2e3f32b341189b98963f83ec0b63",
+            "subagent": null,
+            "status": "idle"
+          },
+          {
+            "testid": "session-item-b55e91f696fd43fa871968551d61b852",
+            "subagent": "true",
+            "status": "ended"
+          }
+        ]
+      }
+    ],
+    "child_y_below_parent": true,
+    "child_indent_px": 16
+  },
+  "parent_sse_summary": {
+    "frame_count": 14,
+    "event_counts": {
+      "snapshot": 1,
+      "tool/result": 1,
+      "step/end": 2,
+      "step/start": 1,
+      "context/assembled": 1,
+      "model/request": 1,
+      "model/response": 1,
+      "turn/end": 1
+    },
+    "session_ids": [
+      "1c0f2e3f32b341189b98963f83ec0b63"
+    ],
+    "child_session_id_seen": false,
+    "child_session_start_seen": false,
+    "end": null,
+    "first_frames": [
+      {
+        "at": "2026-12-20T11:32:59.656Z",
+        "event": "snapshot",
+        "type": null,
+        "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+        "seq": null,
+        "snapshot": {
+          "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+          "status": "running",
+          "last_seq": 7,
+          "messages": 4
+        }
+      },
+      {
+        "at": "2026-12-20T11:33:14.672Z"
+      },
+      {
+        "at": "2026-12-20T11:33:29.680Z"
+      },
+      {
+        "at": "2026-12-20T11:33:44.688Z"
+      },
+      {
+        "at": "2026-12-20T11:33:59.699Z"
+      },
+      {
+        "at": "2026-12-20T11:34:14.718Z"
+      }
+    ],
+    "last_frames": [
+      {
+        "at": "2026-12-20T11:34:29.732Z",
+        "id": "12",
+        "event": "model/request",
+        "type": "model/request",
+        "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+        "seq": 12
+      },
+      {
+        "at": "2026-12-20T11:34:29.733Z",
+        "id": "13",
+        "event": "model/response",
+        "type": "model/response",
+        "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+        "seq": 13
+      },
+      {
+        "at": "2026-12-20T11:34:29.733Z",
+        "id": "14",
+        "event": "step/end",
+        "type": "step/end",
+        "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+        "seq": 14
+      },
+      {
+        "at": "2026-12-20T11:34:29.733Z",
+        "id": "15",
+        "event": "turn/end",
+        "type": "turn/end",
+        "session_id": "1c0f2e3f32b341189b98963f83ec0b63",
+        "seq": 15
+      }
+    ]
+  },
+  "child_sse_summary": {
+    "frame_count": 22,
+    "event_counts": {
+      "snapshot": 1,
+      "tool/result": 2,
+      "step/end": 3,
+      "step/start": 2,
+      "context/assembled": 2,
+      "model/request": 2,
+      "model/response": 2,
+      "tool/call": 1,
+      "turn/end": 1,
+      "session/end": 1,
+      "stream/end": 1
+    },
+    "session_ids": [
+      "b55e91f696fd43fa871968551d61b852"
+    ],
+    "types": [
+      "tool/result",
+      "step/end",
+      "step/start",
+      "context/assembled",
+      "model/request",
+      "model/response",
+      "tool/call",
+      "turn/end",
+      "session/end"
+    ],
+    "snapshot": {
+      "session_id": "b55e91f696fd43fa871968551d61b852",
+      "status": "running",
+      "last_seq": 6,
+      "messages": 4
+    },
+    "end": {
+      "reason": "session_ended"
+    },
+    "first_frames": [
+      {
+        "at": "2026-12-20T11:33:21.313Z",
+        "event": "snapshot",
+        "type": null,
+        "session_id": "b55e91f696fd43fa871968551d61b852",
+        "seq": null,
+        "snapshot": {
+          "session_id": "b55e91f696fd43fa871968551d61b852",
+          "status": "running",
+          "last_seq": 6,
+          "messages": 4
+        }
+      },
+      {
+        "at": "2026-12-20T11:33:36.321Z"
+      },
+      {
+        "at": "2026-12-20T11:33:51.326Z"
+      },
+      {
+        "at": "2026-12-20T11:34:06.326Z"
+      },
+      {
+        "at": "2026-12-20T11:34:09.682Z",
+        "id": "7",
+        "event": "tool/result",
+        "type": "tool/result",
+        "session_id": "b55e91f696fd43fa871968551d61b852",
+        "seq": 7
+      },
+      {
+        "at": "2026-12-20T11:34:09.683Z",
+        "id": "8",
+        "event": "step/end",
+        "type": "step/end",
+        "session_id": "b55e91f696fd43fa871968551d61b852",
+        "seq": 8
+      },
+      {
+        "at": "2026-12-20T11:34:09.683Z",
+        "id": "9",
+        "event": "step/start",
+        "type": "step/start",
+        "session_id": "b55e91f696fd43fa871968551d61b852",
+        "seq": 9
+      },
+      {
+        "at": "2026-12-20T11:34:09.683Z",
+        "id": "10",
+        "event": "context/assembled",
+        "type": "context/assembled",
+        "session_id": "b55e91f696fd43fa871968551d61b852",
+        "seq": 10
+      }
+    ],
+    "last_frames": [
+      {
+        "at": "2026-12-20T11:34:29.714Z",
+        "id": "20",
+        "event": "step/end",
+        "type": "step/end",
+        "session_id": "b55e91f696fd43fa871968551d61b852",
+        "seq": 20
+      },
+      {
+        "at": "2026-12-20T11:34:29.714Z",
+        "id": "21",
+        "event": "turn/end",
+        "type": "turn/end",
+        "session_id": "b55e91f696fd43fa871968551d61b852",
+        "seq": 21
+      },
+      {
+        "at": "2026-12-20T11:34:29.714Z",
+        "id": "22",
+        "event": "session/end",
+        "type": "session/end",
+        "session_id": "b55e91f696fd43fa871968551d61b852",
+        "seq": 22
+      },
+      {
+        "at": "2026-12-20T11:34:29.714Z",
+        "event": "stream/end",
+        "type": null,
+        "session_id": null,
+        "seq": null,
+        "end": {
+          "reason": "session_ended"
+        }
+      }
+    ]
+  },
+  "finished_at": "2026-12-20T11:35:17.334Z"
+}

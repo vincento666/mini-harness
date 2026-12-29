@@ -67,11 +67,11 @@ describe("SessionHeader", () => {
     expect(screen.getByTestId("session-header-sandbox")).toHaveTextContent("—");
   });
 
-  it("工作区两处都缺时显示宿主默认目录", () => {
+  it("工作区两处都缺时显示默认目录", () => {
     render(
       <SessionHeader session={{ ...session, workspace: "" }} records={[record("user/message", 1)]} />,
     );
-    expect(screen.getByTestId("session-header-workspace")).toHaveTextContent("宿主默认目录");
+    expect(screen.getByTestId("session-header-workspace")).toHaveTextContent("默认目录");
   });
 
   it("完全访问另出红色徽标", () => {

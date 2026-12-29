@@ -14,8 +14,8 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator
-from typing import Protocol
+from collections.abc import Callable, Iterator
+from typing import Any, Protocol, cast
 
 #: SIGTERM 之后等命令自己退出的宽限期（对齐 DSH 的 `graceMs` 默认 3000ms）。
 GRACE_SECONDS = 3.0
@@ -46,7 +46,7 @@ class _TreeRegistry:
         Windows 没有组探活（与 DSH 一致），job 已装时后代的归属由 job 负责，直接注销。
         """
         if platform != "win32" and _group_alive(pid):
-            return
+            return  # pragma: no cover - POSIX 专属
         self.release(pid)
 
     def kill_all(self) -> None:
@@ -58,6 +58,18 @@ class _TreeRegistry:
 
 
 REGISTRY = _TreeRegistry()
+
+
+# POSIX 专属原语：`--platform win32` 的 typeshed 里没有 `os.killpg` 与 `signal.SIGKILL`。
+# 经 getattr 取值，两种平台模式下的 mypy 都不需要一边必需、另一边失效的 `type: ignore`；
+# cast 只补类型，POSIX 上取到的仍是原生对象，且只在 POSIX 分支触达，行为不变。
+def _posix_killpg(pid: int, sig: int) -> None:
+    killpg = cast(Callable[[int, int], None], getattr(os, "killpg", None))
+    killpg(pid, sig)
+
+
+def _posix_sigkill() -> int:
+    return cast(int, getattr(signal, "SIGKILL", None))
 
 
 def kill_now(pid: int, platform: str) -> None:
@@ -72,18 +84,26 @@ def kill_now(pid: int, platform: str) -> None:
             check=False,
         )
         return
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, signal.SIGKILL)
+    with contextlib.suppress(  # pragma: no cover - POSIX 专属
+        ProcessLookupError, PermissionError
+    ):
+        _posix_killpg(pid, _posix_sigkill())
 
 
 def _signal_group(pid: int, sig: int) -> None:
+    if sys.platform == "win32":  # pragma: no cover - Windows 专属，POSIX 门禁机上不可达
+        # win32 没有进程组，`os.killpg` 根本不存在；整棵树仍用同一条 taskkill 收。
+        kill_now(pid, "win32")
+        return
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, sig)
+        _posix_killpg(pid, sig)
 
 
 def _group_alive(pid: int) -> bool:
+    if sys.platform == "win32":  # pragma: no cover - Windows 专属，POSIX 门禁机上不可达
+        return _windows_process_alive(pid)
     try:
-        os.killpg(pid, 0)
+        _posix_killpg(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
@@ -91,8 +111,33 @@ def _group_alive(pid: int) -> bool:
     return True
 
 
+def _windows_process_alive(pid: int) -> bool:  # pragma: no cover - Windows 专属
+    """win32 没有组探活：只判这个 pid（`os.kill(pid, 0)` 在 Windows 上会真的杀进程）。"""
+    import ctypes
+
+    # `WinDLL` 只在 win32 的 typeshed 里存在；getattr 让 POSIX 与 Windows 两种 mypy 口径都不报。
+    win_dll = cast(Callable[..., Any], getattr(ctypes, "WinDLL", None))
+    kernel32 = win_dll("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    process_query_limited_information = 0x1000
+    still_active = 259
+    handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_uint32()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value == still_active
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 @contextlib.contextmanager
-def _ignoring_sigint() -> Iterator[None]:
+def _ignoring_sigint() -> Iterator[None]:  # pragma: no cover - POSIX 专属
     """收尾窗口内忽略 Ctrl-C：半棵树比多等几秒更糟。非主线程装不了处理器，直接放行。"""
     if threading.current_thread() is not threading.main_thread():
         yield
@@ -105,7 +150,9 @@ def _ignoring_sigint() -> Iterator[None]:
         signal.signal(signal.SIGINT, previous)
 
 
-async def _wait_group(process: asyncio.subprocess.Process, pid: int, timeout: float) -> bool:
+async def _wait_group(  # pragma: no cover - POSIX 专属
+    process: asyncio.subprocess.Process, pid: int, timeout: float
+) -> bool:
     """等直接子进程被回收且整组消失；`returncode` 非空即已 waitpid 回收。"""
     loop = asyncio.get_running_loop()
     end = loop.time() + timeout
@@ -126,11 +173,11 @@ async def terminate_tree(process: asyncio.subprocess.Process, platform: str) -> 
         await _taskkill(pid)
         await _wait_root(process, KILL_WAIT_SECONDS)
         return
-    with _ignoring_sigint():
+    with _ignoring_sigint():  # pragma: no cover - POSIX 专属
         _signal_group(pid, signal.SIGTERM)
         if await _wait_group(process, pid, GRACE_SECONDS):
             return
-        _signal_group(pid, signal.SIGKILL)
+        _signal_group(pid, _posix_sigkill())
         if not await _wait_group(process, pid, KILL_WAIT_SECONDS):
             # 有界地收一下直接子进程的传输层；不能无界等——它可能还活着。
             with contextlib.suppress(TimeoutError):
@@ -214,7 +261,11 @@ class _CtypesJobApi:  # pragma: no cover - Windows 专属，POSIX 门禁机上�
         import ctypes
 
         self._ctypes = ctypes
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        # `WinDLL` 与 `get_last_error` 只在 win32 的 typeshed 里存在；getattr 让 POSIX 与
+        # `--platform win32` 两种 mypy 口径都不需要平台相关的 `type: ignore`，cast 只补类型。
+        self._get_last_error = cast(Callable[[], int], getattr(ctypes, "get_last_error", None))
+        win_dll = cast(Callable[..., Any], getattr(ctypes, "WinDLL", None))
+        kernel32 = win_dll("kernel32", use_last_error=True)
         self._kernel32 = kernel32
 
         class _Basic(ctypes.Structure):
@@ -269,7 +320,7 @@ class _CtypesJobApi:  # pragma: no cover - Windows 专属，POSIX 门禁机上�
     def create_job(self) -> int:
         handle = self._kernel32.CreateJobObjectW(None, None)
         if not handle:
-            raise OSError(self._ctypes.get_last_error(), "CreateJobObjectW")  # type: ignore[attr-defined]
+            raise OSError(self._get_last_error(), "CreateJobObjectW")
         return int(handle)
 
     def set_kill_on_close(self, handle: int) -> None:
@@ -282,12 +333,12 @@ class _CtypesJobApi:  # pragma: no cover - Windows 专属，POSIX 门禁机上�
             self._ctypes.sizeof(info),
         )
         if not ok:
-            raise OSError(self._ctypes.get_last_error(), "SetInformationJobObject")  # type: ignore[attr-defined]
+            raise OSError(self._get_last_error(), "SetInformationJobObject")
 
     def assign_current_process(self, handle: int) -> None:
         ok = self._kernel32.AssignProcessToJobObject(handle, self._kernel32.GetCurrentProcess())
         if not ok:
-            raise OSError(self._ctypes.get_last_error(), "AssignProcessToJobObject")  # type: ignore[attr-defined]
+            raise OSError(self._get_last_error(), "AssignProcessToJobObject")
 
     def close(self, handle: int) -> None:
         self._kernel32.CloseHandle(handle)

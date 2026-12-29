@@ -160,7 +160,11 @@ export function applyToolResult(card: ToolCard, record: EventRecord): void {
         subagent: "子代理失败",
       };
       card.summary =
-        card.status === "cancelled" ? `${card.name} 已取消` : (failed[card.name] ?? `${card.name} 失败`);
+        outcome === "NETWORK_DISABLED" || outcome === "NETWORK_ERROR"
+          ? "无法联网"
+          : card.status === "cancelled"
+            ? `${card.name} 已取消`
+            : (failed[card.name] ?? `${card.name} 失败`);
       // 审批超时是 fail-closed 的拒绝，不是「已批准」；文案要能让人看出发生了什么。
       if (outcome === "DENIED_BY_APPROVAL" && card.approval === "UNAVAILABLE") {
         card.summary = "审批已超时，工具被拒";
