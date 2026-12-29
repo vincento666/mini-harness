@@ -33,6 +33,7 @@ from mini_harness.tools.file_tools import file_tool_definitions
 from mini_harness.tools.goal import goal_tool_definitions
 from mini_harness.tools.memory import memory_tool_definitions
 from mini_harness.tools.recall import recall_tool_definitions
+from mini_harness.tools.schedule_tools import schedule_tool_definitions
 from mini_harness.tools.skill import skill_tool_definitions
 from mini_harness.tools.subagent import (
     DefaultSubagentPolicy,
@@ -53,7 +54,11 @@ _MEMORY_KEYS = frozenset({"recall"})
 # `[team.budget]` 的三个上限：0 一律表示该维度关闭（C-08）。
 _TEAM_BUDGET_KEYS: tuple[str, ...] = ("max_tokens", "max_wall_seconds", "max_steps")
 # `[team]` 允许的键：未知键闸门在 `build_team_budget` 里（历史位置，C-08），新键必须登记。
-_TEAM_KEYS = frozenset({"enabled", "budget", "idle_timeout_seconds", "presets", "max_members"})
+_TEAM_KEYS = frozenset(
+    {"enabled", "budget", "idle_timeout_seconds", "presets", "max_members", "question_routing"}
+)
+# `[team] question_routing` 的三档（S3-B）：Lead 自决 / 一律上人 / 关闭。
+TEAM_QUESTION_ROUTINGS: tuple[str, ...] = ("lead", "human", "off")
 # D1 的迁移窗口：v1 旧表与 v2 规范表的键路径，写进告警行，别只活在文档里。
 _LEGACY_PRESET_SECTION = "[subagent.presets]"
 _TEAM_PRESET_SECTION = "[team.presets]"
@@ -101,6 +106,7 @@ def _catalog(
         *assistant_tool_definitions(capabilities),
         *goal_tool_definitions(),
         *memory_tool_definitions(),
+        *schedule_tool_definitions(),
         *(recall_tool_definitions() if recall_enabled else ()),
     ]
 
@@ -650,6 +656,24 @@ def build_team_max_members(raw: Mapping[str, Any] | None) -> int | ConfigFailure
     value = raw.get("max_members", DEFAULT_TEAM_MAX_MEMBERS)
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         return _invalid("[team] max_members 必须是正整数")
+    return value
+
+
+def build_team_question_routing(raw: Mapping[str, Any] | None) -> str | ConfigFailure:
+    """`[team] question_routing` → 成员问题的分流档（S3-B）：`lead` / `human` / `off`。
+
+    缺省 `lead`：成员的问题进 Lead 的收件箱，能决就由 Lead 用 `answer_question` 作答；
+    `human` 一律上人（宿主直接把问题投给根会话的问答门，不问 Lead 模型）；
+    `off` 关闭通道，成员的 `ask_lead` 不挂起、立刻以 `QUESTION_UNAVAILABLE` 收尾。
+    三档是闭集：别的值不是「运行期再说」，是配置失败。
+    """
+    if raw is None:
+        return "lead"
+    value = raw.get("question_routing", "lead")
+    if not isinstance(value, str) or value not in TEAM_QUESTION_ROUTINGS:
+        return _invalid(
+            f"[team] question_routing 只接受 {_names_joined(TEAM_QUESTION_ROUTINGS)}，收到 {value}"
+        )
     return value
 
 

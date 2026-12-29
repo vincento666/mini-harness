@@ -90,18 +90,21 @@ ROOT_START_KEYS = {
     "reasoning_effort",
     "reserve",
     "sandbox",
+    "skills",
     "tools",
+    "vision",
     "window",
     "workspace",
 }
 
-#: `GET /health.capabilities` 的五键（本 change 不加 `agent_team`）。
+#: `GET /health.capabilities` 的六键（含 nightly 的 `schedules`，不加 `agent_team`）。
 CAPABILITY_KEYS = {
     "allow_danger_full_access",
     "allow_auto_approval",
     "max_sessions",
     "queue_depth",
     "approval_timeout_seconds",
+    "schedules",
 }
 
 

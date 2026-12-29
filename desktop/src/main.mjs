@@ -129,7 +129,7 @@ function manualUpdateConfig() {
   if (process.platform !== 'darwin') return null
   return {
     feedUrl: resolveFeedUrl(),
-    dir: join(app.getPath('downloads'), 'mini-harness-updates'),
+    dir: join(app.getPath('downloads'), 'sunday-updates'),
     open: (file) => (file === null ? '没有可打开的安装包' : shell.openPath(file)),
   }
 }
@@ -183,7 +183,7 @@ function wireIpc() {
       noLink: true,
       title: manual ? '打开安装包' : '重启并安装',
       message: manual ? `打开 ${state.version ?? ''} 的安装包？` : `安装 ${state.version ?? ''} 并重启？`,
-      detail: manual ? '打开后把 mini-harness 拖进「应用程序」覆盖安装。' : '正在运行的任务会被中断。',
+      detail: manual ? '打开后把 Sunday 拖进「应用程序」覆盖安装。' : '正在运行的任务会被中断。',
     })
     if (response !== 0) return false
     return updater.install()
@@ -346,7 +346,7 @@ if (smoke) {
     wireIpc()
     return openWindow()
   }).catch((error) => {
-    dialog.showErrorBox('mini-harness 启动失败', error instanceof Error ? error.stack ?? error.message : String(error))
+    dialog.showErrorBox('Sunday 启动失败', error instanceof Error ? error.stack ?? error.message : String(error))
     app.exit(11)
   })
 }

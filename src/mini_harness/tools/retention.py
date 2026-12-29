@@ -44,7 +44,7 @@ def prune_tool_content(
     try:
         target, digest = _spill_path(content, tool_name, workspace)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        target.write_text(content, encoding="utf-8", newline="\n")
     except OSError as exc:
         return content, {"chars": chars, "digest": "", "spill": None, "error": str(exc)}
     relative = target.relative_to(workspace.resolve()).as_posix()

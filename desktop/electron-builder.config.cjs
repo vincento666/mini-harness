@@ -58,9 +58,9 @@ const macSigning = macSigned
     }
 
 module.exports = {
-  appId: 'com.minihns.desktop',
-  productName: 'mini-harness',
-  copyright: 'Copyright © 2026 mini-harness',
+  appId: 'com.sunday.desktop',
+  productName: 'sunday',
+  copyright: 'Copyright © 2026 Sunday',
 
   directories: {
     output: 'release',
@@ -77,7 +77,7 @@ module.exports = {
     },
   ],
 
-  artifactName: `mini-harness-\${version}-\${os}-\${arch}${macSuffix}.\${ext}`,
+  artifactName: `sunday-\${version}-\${os}-\${arch}${macSuffix}.\${ext}`,
 
   // 更新源统一用 GitHub 的 tag release（formal release，非 prerelease）。
   // electron-builder 把 owner/repo/channel 写进 app-update.yml；上传由 CI 的 gh 完成
@@ -110,7 +110,7 @@ module.exports = {
     target: ['nsis', 'portable', 'zip'],
     // 有证书就签；没有就保持未签名，不阻断构建与其它验证。
     forceCodeSigning: false,
-    artifactName: `mini-harness-\${version}-win-\${arch}${winSuffix}.\${ext}`,
+    artifactName: `sunday-\${version}-win-\${arch}${winSuffix}.\${ext}`,
   },
 
   nsis: {
@@ -121,31 +121,31 @@ module.exports = {
     allowToChangeInstallationDirectory: true,
     // 差分更新：产出 .exe.blockmap，electron-updater 按块下载。
     differentialPackage: true,
-    artifactName: `mini-harness-\${version}-win-\${arch}-setup${winSuffix}.\${ext}`,
+    artifactName: `sunday-\${version}-win-\${arch}-setup${winSuffix}.\${ext}`,
   },
 
   portable: {
-    artifactName: `mini-harness-\${version}-win-\${arch}-portable${winSuffix}.\${ext}`,
+    artifactName: `sunday-\${version}-win-\${arch}-portable${winSuffix}.\${ext}`,
   },
 
   mac: {
     target: ['dmg', 'zip'],
     category: 'public.app-category.developer-tools',
-    artifactName: `mini-harness-\${version}-mac-\${arch}${macSuffix}.\${ext}`,
+    artifactName: `sunday-\${version}-mac-\${arch}${macSuffix}.\${ext}`,
     ...macSigning,
   },
 
   linux: {
     category: 'Development',
     target: ['AppImage', 'deb'],
-    artifactName: `mini-harness-\${version}-linux-\${arch}${linuxSuffix}.\${ext}`,
+    artifactName: `sunday-\${version}-linux-\${arch}${linuxSuffix}.\${ext}`,
   },
 
   appImage: {
-    artifactName: `mini-harness-\${version}-linux-\${arch}${linuxSuffix}.\${ext}`,
+    artifactName: `sunday-\${version}-linux-\${arch}${linuxSuffix}.\${ext}`,
   },
 
   deb: {
-    artifactName: `mini-harness-\${version}-linux-\${arch}${linuxSuffix}.\${ext}`,
+    artifactName: `sunday-\${version}-linux-\${arch}${linuxSuffix}.\${ext}`,
   },
 }

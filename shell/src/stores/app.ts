@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useScheduleStore } from "./schedule";
 import {
   initialConnection,
   type ConnectionState,
@@ -308,6 +309,7 @@ interface AppState {
   applyFrames: (frames: readonly Frame[]) => void;
   toggleRightRail: () => void;
   openRightRail: (tab: RightRailTab) => void;
+  openScheduleItem: (id: string) => void;
   setRightRailTab: (tab: RightRailTab) => void;
   setCanvasTab: (tab: CanvasTab) => void;
   setActiveArtifact: (artifact: { path: string; title: string } | null) => void;
@@ -730,6 +732,7 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   selectSession(sessionId) {
+    useScheduleStore.setState({ open: false });
     if (sessionId === get().currentSessionId) return;
     stopStream();
     haltReplayTimer();
@@ -969,8 +972,13 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ phase: "no-token", tokenInvalid: true });
         return "error";
       }
+      if (error instanceof ApiError && error.code === "TEAM_QUEUE_FULL") {
+        set({ composerError: "收件箱队列已满" });
+        return "busy";
+      }
       if (error instanceof ApiError && error.code === "SESSION_BUSY") {
-        set({ composerError: "上一条还在跑" });
+        const inboxFull = error.status === 429 && error.detail.includes("收件箱已满");
+        set({ composerError: inboxFull ? "收件箱队列已满" : "上一条还在跑" });
         return "busy";
       }
       set({ composerError: messageOf(error) });
@@ -1319,6 +1327,12 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ rightRailOpen: true, rightRailTab: tab });
     const sessionId = get().currentSessionId;
     if (sessionId !== null) saveRightRail(sessionId, { open: true, tab });
+  },
+
+  openScheduleItem(id) {
+    useScheduleStore.getState().openAssistant();
+    useScheduleStore.getState().selectItem(id);
+    get().openRightRail("schedule");
   },
 
   setRightRailTab(tab) {

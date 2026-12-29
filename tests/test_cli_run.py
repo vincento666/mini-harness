@@ -27,6 +27,7 @@ from mini_harness.loop import ENTRY_RUN, STOP_REASONS, RunOutcome, SessionSettin
 from mini_harness.provider import AssistantTurn
 from mini_harness.tools import ToolRegistry
 from mini_harness.tools.bash_tools import shell_form
+from mini_harness.tools.schedule_tools import SCHEDULE_TOOL_NAMES
 from paths import HELLO_SCENARIO
 
 
@@ -262,6 +263,8 @@ def test_a_one_shot_run_writes_exactly_one_turn(tmp_path: Path) -> None:
         "session/start",
         "turn/start",
         "step/start",
+        # 内置技能在第一步开头注入一条目录消息（来源 skill-catalog）。
+        "user/message",
         "context/assembled",
         "model/request",
         "model/response",
@@ -661,6 +664,7 @@ _RUN_SWITCHES = {
     "--base-url",
     "--model",
     "--api-key-env",
+    "--api-key-file",
     "--proxy",
     "--max-steps",
     "--window",
@@ -1142,6 +1146,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "workspace",
         "project_root",
         "provider",
+        "skills",
         "max_steps",
         "append_system_prompt",
         "goal_policy",
@@ -1153,6 +1158,7 @@ def test_the_three_entries_still_write_the_same_payload(tmp_path: Path) -> None:
         "reasoning_effort",
         "window",
         "reserve",
+        "vision",
         "compaction_threshold_ratio",
         "compaction_headroom_tokens",
         "compaction_retain_ratio",
@@ -1245,6 +1251,7 @@ def test_session_start_records_sandbox_approval_and_tools(tmp_path: Path) -> Non
         "update_goal",
         "memory",
         "memory_write_topic",
+        *SCHEDULE_TOOL_NAMES,
     ]
     assert "schema_version" not in payload
 
