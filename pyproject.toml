@@ -84,6 +84,10 @@ parallel = true
 # 补约 24 条可达分支判据后回 95。
 fail_under = 94
 precision = 2
+# 2026-12-25（N2）：`coverage report` 的 `Missing` 列逐行列缺号。三端共用同一个地板，而各端的
+# 平台不可达行不同；只看 `Miss` 计数无法审计「哪一行被排除、为什么」。打开它之后，被排除的行
+# 从该端日志的缺号里消失、没排除的仍留着，两件事都能在 CI 日志里复核（口径见 ADR-0078）。
+show_missing = true
 
 # 2026-12-01 人裁：Windows 专属分支在 POSIX 门禁机上结构性不可达（`process_containment` 的
 # taskkill / ctypes job object、`bash_tools` / `command_runner` / `fences` 的 win32 分支）。
