@@ -130,7 +130,7 @@ class FileMemoryStore:
             return None
         if not raw:
             return None
-        text = raw.decode("utf-8", errors="replace")
+        text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
         limit = CHAR_LIMITS[scope]
         truncated = len(text) > limit
         content = text[:limit] if truncated else text
@@ -149,7 +149,8 @@ class FileMemoryStore:
             raw = self._paths[scope].read_bytes()
         except OSError:
             return None
-        return raw.decode("utf-8", errors="replace")
+        # 记忆是文本：Windows 上编辑器留下的 CRLF 归一成 `\n` 再进预算/去重/渲染。
+        return raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
     def write(self, scope: str, content: str, *, enforce_budget: bool = True) -> None:
         if enforce_budget and len(content) > CHAR_LIMITS[scope]:

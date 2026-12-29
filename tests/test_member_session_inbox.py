@@ -129,7 +129,9 @@ def _user_messages(log: Any) -> list[dict[str, Any]]:
     return [
         record.payload
         for record in _records(log)
-        if record.type == "user/message" and record.payload.get("source", {}).get("kind") == "user"
+        if record.type == "user/message"
+        and isinstance(record.payload.get("source"), dict)
+        and record.payload["source"].get("kind") == "user"
     ]
 
 
@@ -139,7 +141,8 @@ def _receipts(handle: Any) -> list[dict[str, Any]]:
         record.payload
         for record in _records(handle.log)
         if record.type == "user/message"
-        and record.payload.get("source", {}).get("kind") == "agent"
+        and isinstance(record.payload.get("source"), dict)
+        and record.payload["source"].get("kind") == "agent"
         and " 轮收尾：" in str(record.payload.get("content"))
     ]
 
@@ -247,7 +250,9 @@ async def test_each_member_turn_sends_a_receipt_to_the_lead(tmp_path: Path) -> N
     receipts = lambda: [  # noqa: E731 - 判据里就地取值，不另立 helper
         record.payload
         for record in _records(lead.log)
-        if record.type == "user/message" and record.payload.get("source", {}).get("kind") == "agent"
+        if record.type == "user/message"
+        and isinstance(record.payload.get("source"), dict)
+        and record.payload["source"].get("kind") == "agent"
     ]
     await _until(lambda: len(receipts()) == 1)
     await _stop(task, cancel)
@@ -279,7 +284,9 @@ async def test_the_root_session_message_endpoint_is_unchanged(tmp_path: Path) ->
     finally:
         await client.close()
     sources = [
-        record.payload["source"] for record in _records(lead.log) if record.type == "user/message"
+        record.payload["source"]
+        for record in _records(lead.log)
+        if record.type == "user/message" and record.payload.get("source") != "skill-catalog"
     ]
     assert sources == [{"kind": "user"}]
 
@@ -306,7 +313,7 @@ async def test_a_plain_subagent_is_not_treated_as_a_member(tmp_path: Path) -> No
 
 
 async def test_a_full_member_inbox_refuses_with_429(tmp_path: Path) -> None:
-    """箱满 → 429 `SESSION_BUSY`；队列长度不变、也不落任何事件（删掉闸门这条就红）。"""
+    """箱满 → 429 `TEAM_QUEUE_FULL`；队列长度不变、也不落任何事件（删掉闸门这条就红）。"""
     state, lead = _lead(tmp_path, [DONE])
     log, _, _ = _member(tmp_path, state, lead, session_id=MEMBER_ID)
     for index in range(AGENT_INBOX_DEPTH):
@@ -323,7 +330,8 @@ async def test_a_full_member_inbox_refuses_with_429(tmp_path: Path) -> None:
         body = await response.json()
     finally:
         await client.close()
-    assert body["error"]["code"] == "SESSION_BUSY"
+    assert body["error"]["code"] == "TEAM_QUEUE_FULL"
+    assert "收件箱已满" in body["error"]["detail"]
     assert len(state.inbox(log.session_id)) == AGENT_INBOX_DEPTH
     assert _records(log) == before
 
@@ -446,7 +454,11 @@ async def test_a_receipt_wakes_an_idle_lead(tmp_path: Path) -> None:
     await _until(lambda: lead.turns == 1)
     records = _records(lead.log)
     assert [record.type for record in records].count("turn/start") == 1
-    opening = next(record.payload for record in records if record.type == "user/message")
+    opening = next(
+        record.payload
+        for record in records
+        if record.type == "user/message" and record.payload.get("source") != "skill-catalog"
+    )
     assert opening["source"]["kind"] == "agent"
     assert "第 1 轮收尾" in str(opening["content"])
     await _drain(lead)

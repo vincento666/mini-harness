@@ -19,6 +19,8 @@ from mini_harness.session.delegation import MAX_MEMBERS
 from mini_harness.tools.fences import DispatchContext
 from mini_harness.tools.registry import (
     CAPABILITY_TEAM,
+    CAPABILITY_TEAM_LEAD,
+    CAPABILITY_TEAM_MEMBER,
     ToolArgs,
     ToolDefinition,
     ToolOutcome,
@@ -36,6 +38,13 @@ TEAM_TARGET_UNKNOWN: ToolOutcome = "TEAM_TARGET_UNKNOWN"
 TEAM_QUEUE_FULL: ToolOutcome = "TEAM_QUEUE_FULL"
 #: 成员重名（C-10 / F1）：名字被占用与名字不合法是两类事实，不复用 `TOOL_ARGS_INVALID`。
 TEAM_NAME_TAKEN: ToolOutcome = "TEAM_NAME_TAKEN"
+
+#: 成员问 Lead 的结果词（卡 2 S3-B）：拿到回答 / 问题不存在 / 等不到回答 / 被作废。
+#: 「关闭」档与「团队里没有在世的 Lead」复用既有的 `QUESTION_UNAVAILABLE`。
+ANSWERED: ToolOutcome = "ANSWERED"
+QUESTION_NOT_FOUND: ToolOutcome = "QUESTION_NOT_FOUND"
+TIMED_OUT: ToolOutcome = "TIMED_OUT"
+INVALIDATED: ToolOutcome = "INVALIDATED"
 
 #: `wait_agent` 的默认与最长等待：只等接收方本轮收尾，不造事件（design §4）。
 WAIT_AGENT_SECONDS = 30.0
@@ -129,6 +138,25 @@ class TeamChannel(Protocol):
         """取消一个成员并等它收尾（C-10）：返回时条目已摘掉，不留 `running` 残留。"""
         ...
 
+    async def ask(
+        self,
+        *,
+        sender: SessionEnv,
+        question: str,
+        options: Sequence[str],
+        task_id: str | None,
+    ) -> TeamDelivery:
+        """成员向 Lead 提问（S3-B）：挂起到 Lead 用 `answer_question` 作答。
+
+        挂起发生在工具执行段里，因此只有 `tool/call`、没有 `tool/result`——轮在等，
+        没有 `step/end` 也没有 `turn/end`（B1）。
+        """
+        ...
+
+    def answer(self, *, sender: SessionEnv, question_id: str, answer: str) -> TeamDelivery:
+        """Lead 回答一条成员提问（S3-B）：不触碰审批，只有 `answer_question` 走这里。"""
+        ...
+
 
 def _channel(context: DispatchContext) -> tuple[TeamChannel | None, SessionEnv | None]:
     """工具侧的通道与会话：没有通道就没有 Team 面（普通会话不会走到这里）。"""
@@ -209,6 +237,39 @@ class TeamStopArgs(ToolArgs):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(description="要停止的成员：roster 名字或 session id")
+
+
+class AskLeadArgs(ToolArgs):
+    """`ask_lead` 的入参（S3-B）：成员向 Lead 提一个问题并等回答。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(description="要 Lead 决的问题：写清背景、卡点与你倾向的选项")
+    options: list[str] = Field(default_factory=list, description="可选：希望 Lead 从中挑的候选答案")
+    task_id: str | None = Field(default=None, description="可选：这次提问挂在哪条任务上")
+
+    @field_validator("question")
+    @classmethod
+    def _question_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("不能是空白")
+        return value
+
+
+class AnswerQuestionArgs(ToolArgs):
+    """`answer_question` 的入参（S3-B）：Lead 回答一条成员提问。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question_id: str = Field(description="`ask_lead` 返回的 question id")
+    answer: str = Field(description="回答正文：原样成为成员那次工具调用的结果")
+
+    @field_validator("answer", "question_id")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("不能是空白")
+        return value
 
 
 async def _send_message(args: SendMessageArgs, context: DispatchContext) -> ToolResult:
@@ -293,8 +354,33 @@ async def _team_stop(args: TeamStopArgs, context: DispatchContext) -> ToolResult
     return ToolResult(delivery.outcome, delivery.content, meta=delivery.meta)
 
 
+async def _ask_lead(args: AskLeadArgs, context: DispatchContext) -> ToolResult:
+    channel, session = _channel(context)
+    if channel is None or session is None:
+        return _no_channel()
+    delivery = await channel.ask(
+        sender=session,
+        question=args.question,
+        options=tuple(args.options),
+        task_id=args.task_id,
+    )
+    return ToolResult(delivery.outcome, delivery.content, meta=delivery.meta)
+
+
+async def _answer_question(args: AnswerQuestionArgs, context: DispatchContext) -> ToolResult:
+    channel, session = _channel(context)
+    if channel is None or session is None:
+        return _no_channel()
+    delivery = channel.answer(sender=session, question_id=args.question_id, answer=args.answer)
+    return ToolResult(delivery.outcome, delivery.content, meta=delivery.meta)
+
+
 def team_tool_definitions() -> list[ToolDefinition]:
-    """六个 Team 工具；只由 `with_team` 在宿主装配时并进会话工具面。"""
+    """八个 Team 工具；只由 `with_team` 在宿主装配时并进会话工具面。
+
+    六个是团队共用面（`team` 能力），两个按角色发（S3-B）：`answer_question` 只进 Lead
+    的表，`ask_lead` 只进成员的表（B3）。
+    """
     return [
         ToolDefinition(
             name="send_message",
@@ -365,5 +451,29 @@ def team_tool_definitions() -> list[ToolDefinition]:
             run=_team_stop,
             concurrency="parallel",
             capability=CAPABILITY_TEAM,
+        ),
+        ToolDefinition(
+            name="ask_lead",
+            description=(
+                "向 Lead 提一个问题并等它回答：你在等的这一轮里不会再产生新的步骤。"
+                "Lead 不在世时返回 QUESTION_UNAVAILABLE。"
+            ),
+            args_model=AskLeadArgs,
+            mutates=False,
+            run=_ask_lead,
+            concurrency="parallel",
+            capability=CAPABILITY_TEAM_MEMBER,
+        ),
+        ToolDefinition(
+            name="answer_question",
+            description=(
+                "回答一条成员用 ask_lead 提出的问题：答案原样成为那次工具调用的结果。"
+                "问题不存在或已回答时返回 QUESTION_NOT_FOUND；它不触碰审批。"
+            ),
+            args_model=AnswerQuestionArgs,
+            mutates=False,
+            run=_answer_question,
+            concurrency="parallel",
+            capability=CAPABILITY_TEAM_LEAD,
         ),
     ]

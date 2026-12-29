@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
+
+_LOGGER = logging.getLogger(__name__)
 
 # 名字照 DSH 的 kebab-case：小写字母/数字，单词之间一个连字符。
 KEBAB_CASE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -28,6 +32,15 @@ BODY_LIMIT = 32 * 1024
 HOME_ENV = "MINIHNS_HOME"
 DEFAULT_HOME_DIR = ".mini-harness"
 BUNDLED_DIR = "builtin_skills"
+# 项目级的两个目录名：新根在前（同 rank 时按路径字典序胜出），旧根保留兼容。
+PROJECT_SKILL_DIRS = (".mini-harness", ".minihns")
+# 向上查找的层数上限：超过它的祖先目录不再扫描，保证「任何项目技能仍排在
+# `.agents`（200）/ 用户级（400）之前」这条序不被深目录打破。
+MAX_PROJECT_DEPTH = 20
+
+# 启用开关：只存禁用名单，缺省即全开。
+SKILLS_FILE = "skills.json"
+TOGGLES_VERSION = 1
 
 # 四个根的 rank 照 DSH：项目内 100、项目共享 200、用户级 400、内置 600。
 RANK_PROJECT = 100
@@ -40,6 +53,22 @@ RANK_PRESET_LAYER = 50
 # DSH 的宽松布尔：大小写不敏感的 true/false、yes/no、on/off、1/0。
 _TRUE_WORDS = frozenset({"true", "yes", "on", "1"})
 _FALSE_WORDS = frozenset({"false", "no", "off", "0"})
+# frontmatter 里认的四个键；其余键原样忽略。
+_FRONTMATTER_KEYS = frozenset({"name", "description", "disable-model-invocation", "user-invocable"})
+
+
+@dataclass(frozen=True)
+class SkillToggles:
+    """启用开关：只记禁用名单，缺省全部启用。"""
+
+    disabled: frozenset[str] = frozenset()
+
+    def enabled(self, name: str) -> bool:
+        return name not in self.disabled
+
+    def with_enabled(self, name: str, enabled: bool) -> SkillToggles:
+        """返回切换后的新值；不就地改（调用方负责落盘）。"""
+        return SkillToggles(self.disabled - {name} if enabled else self.disabled | {name})
 
 
 @dataclass(frozen=True)
@@ -65,24 +94,23 @@ class SkillDiscovery:
     complete: bool
 
 
-def _frontmatter(text: str) -> dict[str, str]:
-    """只认清单需要的四个键，按 `key: value` 解析（不引入 YAML）。"""
+def _frontmatter(text: str) -> tuple[dict[str, str], str | None]:
+    """只认清单需要的四个键，按 `key: value` 解析（不引入 YAML）。
+
+    返回 (字段, 问题)；`问题` 非空表示这不是一个可用的技能文件（缺 frontmatter 或
+    未闭合），由调用方告警后跳过。
+    """
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
-        return {}
+        return {}, "缺少 frontmatter"
     fields: dict[str, str] = {}
     for line in lines[1:]:
         if line.strip() == "---":
-            break
+            return fields, None
         key, separator, value = line.partition(":")
-        if separator and key.strip() in {
-            "name",
-            "description",
-            "disable-model-invocation",
-            "user-invocable",
-        }:
+        if separator and key.strip() in _FRONTMATTER_KEYS:
             fields[key.strip()] = value.strip().strip('"').strip("'")
-    return fields
+    return {}, "frontmatter 未闭合"
 
 
 def _strip_frontmatter(text: str) -> str:
@@ -108,37 +136,59 @@ def _policy(raw: str | None, *, default: bool) -> bool | None:
     return None
 
 
-def _skill_at(path: Path, rank: int, source: str) -> Skill | None:
-    """读一个候选文件；任何不合法都是「没有这个技能」，不抛。"""
+def _warn(path: Path, reason: str) -> None:
+    """坏技能只告警不阻断：路径 + 原因，由入口的 logging 配置决定去处。"""
+    _LOGGER.warning("跳过技能 %s：%s", path, reason)
+
+
+def _read_skill(path: Path, rank: int, source: str) -> tuple[Skill | None, str | None]:
+    """读一个候选文件；返回 (技能, 问题)。任何问题都只是「没有这个技能」，不抛。"""
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
-        return None
-    fields = _frontmatter(text)
+    except (OSError, UnicodeDecodeError) as error:
+        return None, f"读不出文件：{error}"
+    fields, problem = _frontmatter(text)
+    if problem is not None:
+        return None, problem
     name = fields.get("name")
+    if not name:
+        return None, "缺 name"
+    if KEBAB_CASE.fullmatch(name) is None:
+        return None, f"name 不是 kebab-case：{name}"
     description = (fields.get("description") or "").strip()
-    if not name or KEBAB_CASE.fullmatch(name) is None or not description:
-        return None
+    if not description:
+        return None, "缺 description"
     model_disabled = _policy(fields.get("disable-model-invocation"), default=False)
     user_invocable = _policy(fields.get("user-invocable"), default=True)
-    if model_disabled is None or user_invocable is None:
-        return None
-    model_invocable = not model_disabled
-    return Skill(
-        name=name,
-        description=description[:DESCRIPTION_MAX],
-        rank=rank,
-        path=path,
-        model_invocable=model_invocable,
-        user_invocable=user_invocable,
-        source=source,
+    if model_disabled is None:
+        return None, "disable-model-invocation 不是布尔值"
+    if user_invocable is None:
+        return None, "user-invocable 不是布尔值"
+    return (
+        Skill(
+            name=name,
+            description=description[:DESCRIPTION_MAX],
+            rank=rank,
+            path=path,
+            model_invocable=not model_disabled,
+            user_invocable=user_invocable,
+            source=source,
+        ),
+        None,
     )
+
+
+def _skill_at(path: Path, rank: int, source: str) -> Skill | None:
+    skill, problem = _read_skill(path, rank, source)
+    if problem is not None:
+        _warn(path, problem)
+    return skill
 
 
 def _scan(root: Path, rank: int, source: str) -> tuple[list[Skill], bool]:
     """一个根下的技能：目录式 `<name>/SKILL.md` 或扁平 `<name>.md`，不递归。
 
-    返回 (技能, 完整)；目录本身扫不动才不完整，单个文件坏掉只跳过。
+    返回 (技能, 完整)；目录本身扫不动才不完整，单个文件坏掉只告警跳过。
     """
     if not root.is_dir():
         return [], True
@@ -151,6 +201,8 @@ def _scan(root: Path, rank: int, source: str) -> tuple[list[Skill], bool]:
         if entry.is_dir():
             candidate = entry / "SKILL.md"
             if not candidate.is_file():
+                # 放错层的目录（例如嵌套一层）常见，告警一次即可，不阻断发现。
+                _warn(candidate, "目录里没有 SKILL.md")
                 continue
         elif entry.suffix == ".md" and entry.is_file():
             candidate = entry
@@ -162,15 +214,85 @@ def _scan(root: Path, rank: int, source: str) -> tuple[list[Skill], bool]:
     return found, True
 
 
+def home_dir(environ: Mapping[str, str]) -> Path:
+    """用户级根：`MINIHNS_HOME` 优先，缺省 `~/.mini-harness`。"""
+    return Path(environ.get(HOME_ENV) or Path.home() / DEFAULT_HOME_DIR)
+
+
+def _ancestors(base: Path) -> list[Path]:
+    """发现根本身 + 它的祖先，最多 `MAX_PROJECT_DEPTH` 层。"""
+    current = Path(os.path.abspath(base))
+    chain = [current]
+    while len(chain) < MAX_PROJECT_DEPTH:
+        parent = current.parent
+        if parent == current:
+            break
+        chain.append(parent)
+        current = parent
+    return chain
+
+
 def skill_roots(workspace: Path, environ: Mapping[str, str]) -> list[tuple[int, Path, str]]:
-    """四个根与它们的 rank；`MINIHNS_HOME` 没给就用 `~/.mini-harness`。"""
-    home = Path(environ.get(HOME_ENV) or Path.home() / DEFAULT_HOME_DIR)
-    return [
-        (RANK_PROJECT, workspace / ".minihns" / "skills", "project"),
-        (RANK_PROJECT_SHARED, workspace / ".agents" / "skills", "project-shared"),
-        (RANK_USER, home / "skills", "user"),
+    """各根与它们的 rank：项目内逐级向上 → 项目共享 → 用户级 → 内置。
+
+    同一层里 `.mini-harness/skills` 与 `.minihns/skills` 同 rank；同名时按路径字典序
+    取小者，于是新根胜旧根（既有裁决规则，不额外加一条）。
+    """
+    roots: list[tuple[int, Path, str]] = []
+    for depth, directory in enumerate(_ancestors(workspace)):
+        for name in PROJECT_SKILL_DIRS:
+            roots.append((RANK_PROJECT + depth * 2, directory / name / "skills", "project"))
+    base = Path(os.path.abspath(workspace))
+    roots += [
+        (RANK_PROJECT_SHARED, base / ".agents" / "skills", "project-shared"),
+        (RANK_USER, home_dir(environ) / "skills", "user"),
         (RANK_BUNDLED, Path(__file__).parent / BUNDLED_DIR, "bundled"),
     ]
+    return roots
+
+
+def toggles_path(environ: Mapping[str, str]) -> Path:
+    return home_dir(environ) / SKILLS_FILE
+
+
+def load_skill_toggles(environ: Mapping[str, str]) -> SkillToggles:
+    """读启用开关；文件缺失 = 全部启用，坏文件按全部启用并告警（不崩）。"""
+    path = toggles_path(environ)
+    try:
+        raw: object = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return SkillToggles()
+    except (OSError, ValueError) as error:
+        _LOGGER.warning("技能开关 %s 读不出，按全部启用处理：%s", path, error)
+        return SkillToggles()
+    if not isinstance(raw, dict):
+        _LOGGER.warning("技能开关 %s 不是 JSON 对象，按全部启用处理", path)
+        return SkillToggles()
+    items = raw.get("disabled", [])
+    if not isinstance(items, list) or any(not isinstance(item, str) for item in items):
+        _LOGGER.warning("技能开关 %s 的 disabled 不是字符串数组，按全部启用处理", path)
+        return SkillToggles()
+    return SkillToggles(frozenset(items))
+
+
+def save_skill_toggles(toggles: SkillToggles, environ: Mapping[str, str]) -> None:
+    """原子写：临时文件先 0600，再 `os.replace`；目录 0700（照 provider_store）。"""
+    path = toggles_path(environ)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _chmod(path.parent, 0o700)
+    payload = {"version": TOGGLES_VERSION, "disabled": sorted(toggles.disabled)}
+    temporary = path.with_name(f"{SKILLS_FILE}.tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    _chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def _chmod(path: Path, mode: int) -> None:
+    try:
+        path.chmod(mode)
+    except OSError:
+        # 平台或文件系统不支持时保持默认权限即可；判据在 POSIX 上按位断。
+        return
 
 
 def discover_skills(workspace: Path, environ: Mapping[str, str]) -> SkillDiscovery:

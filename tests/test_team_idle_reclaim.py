@@ -16,7 +16,11 @@ from typing import Any
 from aiohttp.test_utils import TestClient, TestServer
 
 from mini_harness.cli.host import HostServer
-from mini_harness.config.assembly import build_team_budget, build_team_idle_timeout
+from mini_harness.config.assembly import (
+    build_team_budget,
+    build_team_idle_timeout,
+    build_team_max_members,
+)
 from mini_harness.config.load import ConfigFailure
 from mini_harness.events import EventLog, EventRecord, read_events
 from mini_harness.events.vocabulary import is_known_type
@@ -345,9 +349,14 @@ def test_the_team_key_gate_admits_only_the_named_keys() -> None:
     # 新键被 `[team]` 的闸门接受（否则功能在真实配置下不可用）。
     budget = build_team_budget({"idle_timeout_seconds": 0.3})
     assert isinstance(budget, object) and budget.enabled is False  # type: ignore[union-attr]
+    # `max_members` 已登记（S3-C1 的成员上限），缺省 8；`0` / bool 不是「1」，回配置错误。
+    assert build_team_max_members({"max_members": 3}) == 3
+    assert build_team_max_members(None) == 8
+    failure = build_team_max_members({"max_members": 0})
+    assert isinstance(failure, ConfigFailure) and failure.code == "CONFIG_INVALID_VALUE"
     # 闸门没有被放宽成「什么都收」：既有口径逐条不变。`presets` 已登记（O1 的成员表），
     # 近形错拼用它单数形式来钉。
-    for stray in ({"max_members": 2}, {"maxTokens": 1}, {"preset": {}}):
+    for stray in ({"max_member": 2}, {"maxTokens": 1}, {"preset": {}}):
         failure = build_team_budget(stray)
         assert isinstance(failure, ConfigFailure), (stray, failure)
         assert failure.code == "CONFIG_UNKNOWN_KEY"

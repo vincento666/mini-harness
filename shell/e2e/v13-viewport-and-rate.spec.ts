@@ -228,7 +228,7 @@ test("总标题行带统计/箭头/本轮速率，底部是整段会话均值", 
   await expect(first.getByTestId("interaction-rate")).toHaveText("10 token/s");
   await expect(second.getByTestId("interaction-rate")).toHaveText("1 token/s");
   // 底部是整段会话的总平均：30 tok ÷ 12s = 2.5 → 3 tok/s，与按轮的两个值都不同。
-  await expect(page.getByTestId("usage-rate")).toHaveText("会话均值 3 tok/s");
+  await expect(page.getByTestId("usage-tpot")).toHaveText("TPOT 3 tok/s");
 
   const geometry = await first.evaluate((element) => {
     const head = element.querySelector<HTMLElement>(".interaction-head");

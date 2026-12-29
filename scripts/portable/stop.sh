@@ -1,5 +1,5 @@
 #!/bin/sh
-# mini-harness 便携包：按 pidfile 优雅停止，清理 pidfile 与残留监听端口。
+# Sunday 便携包：按 pidfile 优雅停止，清理 pidfile 与残留监听端口。
 # 没在跑时也返回 0（幂等）。
 set -eu
 
@@ -62,4 +62,4 @@ stop_pidfile "$RUN_DIR/host.pid"
 clean_port "$WEB_PORT"
 clean_port "$HOST_PORT"
 
-say "mini-harness 已停止。"
+say "Sunday 已停止。"

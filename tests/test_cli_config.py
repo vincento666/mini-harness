@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from cli_blackbox import _cli
+from mini_harness.tools.schedule_tools import SCHEDULE_TOOL_NAMES
 from paths import HELLO_SCENARIO
 
 _NO_KEY_ENV = "MINIHNS_CONFIG_TEST_KEY"
@@ -96,6 +97,7 @@ def test_no_config_file_means_builtin_defaults(tmp_path: Path) -> None:
         "update_goal",
         "memory",
         "memory_write_topic",
+        *SCHEDULE_TOOL_NAMES,
     ]
 
 
@@ -510,6 +512,7 @@ def test_the_same_cli_under_two_config_files_yields_different_payloads(tmp_path:
         "update_goal",
         "memory",
         "memory_write_topic",
+        *SCHEDULE_TOOL_NAMES,
     ]
 
 

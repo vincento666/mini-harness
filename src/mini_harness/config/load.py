@@ -26,6 +26,8 @@ SETTINGS_FIELDS: dict[str, tuple[type[Any], ...]] = {
     "sandbox": (str,),
     "approval": (str,),
     "network_access": (bool,),
+    # 视觉能力（composer-attachments-vision）：旧配置缺这一项按 `false`。
+    "vision": (bool,),
     "reasoning_effort": (str,),
     "tools": (list,),
     # 子代理 preset：一张嵌套表，形状与校验细节在 config/assembly.build_registry 里。

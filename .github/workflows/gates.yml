@@ -78,6 +78,20 @@ jobs:
       - name: 装依赖（照 uv.lock，不重新解析）
         run: uv sync --frozen
 
+      # workflow 改动的最小校验：YAML 语法坏在开跑前就红，不等到 GitHub 侧解析失败。
+      - name: 校验 workflow YAML 可加载
+        shell: bash
+        run: |
+          uv run --frozen --with pyyaml python - <<'PY'
+          import glob
+          import yaml
+
+          for path in sorted(glob.glob(".github/workflows/*.yml")):
+              with open(path, encoding="utf-8") as f:
+                  yaml.safe_load(f)
+              print(f"OK {path}")
+          PY
+
       # `--os-write-deny` 在 Linux 上的真行为判据要走 `LinuxBwrapWriteDeny`，它需要 bubblewrap；
       # 装上之前那几条 `skipif(not BWRAP)` 是跳过而不是通过。装不上/起不来时 pytest 会真红，不遮。
       - name: 装 bubblewrap（Linux 写拒绝后端）

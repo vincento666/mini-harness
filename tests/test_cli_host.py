@@ -26,6 +26,15 @@ from mini_harness.events.fold import fold
 HOST_TOKEN = "h1-test-token-" + "x" * 32
 
 
+def _user_messages(records: list[dict[str, object]]) -> list[str]:
+    """真实用户输入；内置技能在会话开头注入的 `skill-catalog` 消息不算。"""
+    return [
+        str(record["payload"]["content"])  # type: ignore[index]
+        for record in records
+        if record["type"] == "user/message" and record["payload"].get("source") != "skill-catalog"  # type: ignore[union-attr]
+    ]
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -211,9 +220,7 @@ def test_a_full_queue_is_rejected(tmp_path: Path) -> None:
             _wait_until_idle(client, session_id)
 
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-        messages = [
-            record["payload"]["content"] for record in records if record["type"] == "user/message"
-        ]
+        messages = _user_messages(records)
         assert messages == ["第一句", "第二句"]
     finally:
         _stop(process)
@@ -655,6 +662,43 @@ def test_a_broken_log_sends_stream_end_on_reconnect(tmp_path: Path) -> None:
 
         payload = json.loads(frames[-1]["data"])
         assert payload == {"reason": "error", "code": "LOG_UNREADABLE"}
+        assert "id" not in frames[-1]
+    finally:
+        _stop(process)
+
+
+def test_a_broken_log_sends_stream_end_for_snapshot(tmp_path: Path) -> None:
+    """`?snapshot=1` 遇坏日志与裸 `/events` 同口径：SSE 终止帧，不是 500 INTERNAL（1.2-I1）。"""
+    session_dir = tmp_path / "sessions"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fixture = _mock_fixture(tmp_path)
+    port = _free_port()
+    process = _start_host(tmp_path, port, HOST_TOKEN, "--session-dir", str(session_dir))
+    try:
+        _wait_for_health(port)
+        with httpx.Client(
+            trust_env=False, base_url=f"http://127.0.0.1:{port}", timeout=10.0
+        ) as client:
+            session_id = _create_session(client, workspace, fixture)
+            log = session_dir / f"{session_id}.jsonl"
+            with log.open("a", encoding="utf-8") as handle:
+                handle.write("not-json\n")
+
+            with client.stream(
+                "GET", f"/sessions/{session_id}/events?snapshot=1", headers=_headers()
+            ) as response:
+                assert response.status_code == 200
+                assert response.headers["content-type"].startswith("text/event-stream")
+                frames = []
+                while True:
+                    frame = _next_frame(response.iter_lines())
+                    frames.append(frame)
+                    if frame["event"] == "stream/end":
+                        break
+
+        assert [frame["event"] for frame in frames] == ["stream/end"]
+        assert json.loads(frames[-1]["data"]) == {"reason": "error", "code": "LOG_UNREADABLE"}
         assert "id" not in frames[-1]
     finally:
         _stop(process)
@@ -2073,9 +2117,7 @@ def test_cancel_ends_only_the_turn(tmp_path: Path) -> None:
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         types = [record["type"] for record in records]
         ends = [record["payload"] for record in records if record["type"] == "turn/end"]
-        messages = [
-            record["payload"]["content"] for record in records if record["type"] == "user/message"
-        ]
+        messages = _user_messages(records)
         assert "error/abort" in types
         assert [end["stop_reason"] for end in ends] == [
             "ABORTED",
@@ -2233,9 +2275,7 @@ def test_a_second_message_queues_and_runs_after_the_first(tmp_path: Path) -> Non
         ends = [
             record["payload"]["stop_reason"] for record in records if record["type"] == "turn/end"
         ]
-        messages = [
-            record["payload"]["content"] for record in records if record["type"] == "user/message"
-        ]
+        messages = _user_messages(records)
         types = [record["type"] for record in records]
         first_end = types.index("turn/end")
         second_start = types.index("turn/start", first_end)
@@ -2869,6 +2909,7 @@ def test_host_starts_and_health_is_public(tmp_path: Path) -> None:
                 "max_sessions": 4,
                 "queue_depth": 1,
                 "approval_timeout_seconds": 300,
+                "schedules": 20,
             },
         }
     finally:
@@ -2918,7 +2959,7 @@ def test_host_resume_uses_existing_session(tmp_path: Path) -> None:
         log = session_dir / f"{session_id}.jsonl"
         records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
         assert sum(1 for record in records if record["type"] == "session/start") == 1
-        assert sum(1 for record in records if record["type"] == "user/message") == 2
+        assert len(_user_messages(records)) == 2
     finally:
         _stop(process)
 

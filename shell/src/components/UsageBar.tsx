@@ -4,6 +4,8 @@ import {
   cacheHitRateText,
   collectUsage,
   sessionRate,
+  sessionTtft,
+  ttftText,
   turnCount,
   usageSum,
   windowOccupancy,
@@ -27,7 +29,14 @@ interface RateLabel {
 function rateOf(records: readonly EventRecord[]): RateLabel | null {
   const rate = sessionRate(records);
   if (rate.tokensPerSecond === null) return rate.running ? { text: "…", running: true } : null;
-  return { text: `会话均值 ${rate.tokensPerSecond} tok/s`, running: rate.running };
+  return { text: `${rate.tokensPerSecond} tok/s`, running: rate.running };
+}
+
+/** TTFT 也是会话均值：取已完成回合「请求发出 → 首个 chunk」的平均时长。 */
+function ttftOf(records: readonly EventRecord[]): RateLabel | null {
+  const ttft = sessionTtft(records);
+  if (ttft.ms === null) return ttft.running ? { text: "…", running: true } : null;
+  return { text: ttftText(ttft.ms), running: ttft.running };
 }
 
 function levelClass(level: string): string {
@@ -70,6 +79,7 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
   const occupancy = useMemo(() => windowOccupancy(records), [records]);
   const turns = useMemo(() => turnCount(records), [records]);
   const rate = useMemo(() => rateOf(records), [records]);
+  const ttft = useMemo(() => ttftOf(records), [records]);
   const exportEventLog = useAppStore((state) => state.exportEventLog);
   const [open, setOpen] = useState(false);
 
@@ -78,10 +88,31 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
       ? undefined
       : `已用 ${occupancy.used} / window ${occupancy.limit} / reserve ${occupancy.reserve} token`;
 
-  const rateSpan =
+  const tpotRow =
     rate === null ? null : (
-      <span data-testid="usage-rate" data-state={rate.running ? "running" : "settled"}>
-        {rate.text}
+      <span data-testid="usage-tpot" data-state={rate.running ? "running" : "settled"}>
+        TPOT {rate.text}
+      </span>
+    );
+  const ttftRow =
+    ttft === null ? null : (
+      <span data-testid="usage-ttft" data-state={ttft.running ? "running" : "settled"}>
+        TTFT {ttft.text}
+      </span>
+    );
+  // TPOT 与 TTFT 合成一组：只用一个左侧图标，右侧同一行两项，中间用与其余组相同的「·」。
+  // TTFT 不依赖 usage：请求发出、首块未到时它就是流式事实，没有 usage 也要露出来。
+  const metricsSpan =
+    tpotRow === null && ttftRow === null ? null : (
+      <span data-testid="usage-group-metrics" className="usage-group">
+        <Icon name="timer" size={13} />
+        {tpotRow}
+        {tpotRow !== null && ttftRow !== null ? (
+          <span className="sep" aria-hidden="true">
+            ·
+          </span>
+        ) : null}
+        {ttftRow}
       </span>
     );
 
@@ -94,7 +125,7 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
       {!report.hasUsage ? (
         <>
           <span data-testid="usage-empty">—</span>
-          {rateSpan}
+          {metricsSpan}
         </>
       ) : (
         <button
@@ -103,20 +134,13 @@ export default function UsageBar({ records, sessionId, foldedTurns }: Props) {
           className="usage-toggle"
           onClick={() => setOpen(true)}
         >
-          {/* 三组各带图标：轮/步/速率（时钟）、总量与缓存（数据库）、占用（圆环）。 */}
+          {/* 各组各带图标：轮/步（时钟）、TPOT/TTFT（秒表）、总量与缓存（数据库）、占用（圆环）。 */}
           <span data-testid="usage-group-speed" className="usage-group">
             <Icon name="clock" size={13} />
             <span data-testid="usage-turns">{turns} 轮</span>
             <span data-testid="usage-steps">{report.steps.length} 步</span>
-            {rateSpan === null ? null : (
-              <>
-                <span className="sep" aria-hidden="true">
-                  ·
-                </span>
-                {rateSpan}
-              </>
-            )}
           </span>
+          {metricsSpan}
           <span data-testid="usage-group-tokens" className="usage-group">
             <Icon name="database" size={13} />
             <span data-testid="usage-total">{usageSum(report.total)} tok</span>

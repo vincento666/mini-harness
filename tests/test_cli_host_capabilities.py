@@ -22,6 +22,8 @@ DEFAULT_CAPABILITIES = {
     "max_sessions": 4,
     "queue_depth": 1,
     "approval_timeout_seconds": 300,
+    # 定时任务支持：上限条数；壳以此决定是否显示定时任务入口。
+    "schedules": 20,
 }
 
 

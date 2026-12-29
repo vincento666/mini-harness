@@ -241,7 +241,7 @@ jobs:
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: mini-harness-${{ matrix.artifact }}
+          name: sunday-${{ matrix.artifact }}
           path: |
             dist/*.tar.gz
             dist/*.zip
