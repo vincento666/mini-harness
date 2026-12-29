@@ -1067,7 +1067,14 @@ async def _suspended_member(
     )
     assert outcome.status == "ok", outcome
     path = lead.log.path.with_name(f"{outcome.session_id}.jsonl")
-    await _until(lambda: path.exists() and "tool/call" in _types(path), "成员没有走到 ask_lead")
+    await _until(
+        lambda: (
+            path.exists()
+            and "tool/call" in _types(path)
+            and (routing == "off" or bool(state.member_questions))
+        ),
+        "成员没有走到 ask_lead",
+    )
     return state, lead, path
 
 
