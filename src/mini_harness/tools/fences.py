@@ -151,14 +151,14 @@ def path_key(workspace: Path, raw_path: str) -> str:
     if os.name == "nt":
         resolved = os.path.normcase(resolved)  # pragma: no cover - Windows 专属
     else:
-        resolved = str(_folded_existing_prefix(Path(resolved)))
+        resolved = str(_folded_existing_prefix(Path(resolved)))  # pragma: no cover - POSIX 专属
     return resolved
 
 
 _fold_cache: dict[str, dict[str, str]] = {}
 
 
-def _folded_existing_prefix(path: Path) -> Path:
+def _folded_existing_prefix(path: Path) -> Path:  # pragma: no cover - POSIX 专属
     """把路径中已存在的前缀规范成磁盘上的写法；首个不存在的成分之后保持原样。
 
     逐成分在父目录里按 `casefold()` 找磁盘写法（按目录缓存，条目只增不减时映射仍正确）；
