@@ -15,7 +15,7 @@ interface ScheduleStore {
 }
 
 const messageOf = (error: unknown): string => error instanceof ApiError ? `${error.code}: ${error.detail}` : "请求失败";
-const upsert = (list: ScheduleItem[], item: ScheduleItem): ScheduleItem[] => list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? { ...x, ...item } : x)) : [...list, item];
+const upsert = (list: ScheduleItem[], item: ScheduleItem): ScheduleItem[] => list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
 let stream: AbortController | null = null;
 let started = false;
 

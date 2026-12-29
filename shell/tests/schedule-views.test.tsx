@@ -27,7 +27,7 @@ beforeEach(() => {
     if (url.includes("/api/schedule/timer/")) return Promise.resolve(json({ activeTimer: { itemId: "T2", mode: "countdown", paused: true } }, 200, 6));
     if (url.endsWith("/api/schedule/items") && init?.method === "POST") { const body = JSON.parse(String(init.body)) as Record<string, unknown>; return Promise.resolve(json({ item: { ...base, id: "T5", ...body, version: 1 } }, 201, 6)); }
     const putMatch = url.match(/\/api\/schedule\/items\/([^/]+)$/);
-    if (putMatch && init?.method === "PUT") { const body = JSON.parse(String(init.body)) as Record<string, unknown>; const id = decodeURIComponent(putMatch[1] ?? ""); const current = fixture.items.find((x) => x.id === id) ?? base; return Promise.resolve(body.title === "冲突" ? json({ error: "conflict", errorDetail: { code: "SCHEDULE_VERSION_CONFLICT", detail: "stale" } }, 409) : json({ item: { ...current, ...body, id, version: (current.version ?? 1) + 1 } }, 200, 6)); }
+    if (putMatch && init?.method === "PUT") { const body = JSON.parse(String(init.body)) as Record<string, unknown>; const id = decodeURIComponent(putMatch[1] ?? ""); const current = fixture.items.find((x) => x.id === id) ?? base; const response: Record<string, unknown> = { ...current, ...body, id, version: (current.version ?? 1) + 1 }; for (const key of ["plainDate", "endsDate", "startsAt", "endsAt"]) if (body[key] === null) delete response[key]; return Promise.resolve(body.title === "冲突" ? json({ error: "conflict", errorDetail: { code: "SCHEDULE_VERSION_CONFLICT", detail: "stale" } }, 409) : json({ item: response }, 200, 6)); }
     return Promise.resolve(json({ error: "unexpected" }, 500));
   }));
 });
@@ -97,14 +97,22 @@ describe("schedule A2 views and writes", () => {
     await waitFor(() => expect(useScheduleStore.getState().items.find((x) => x.id === "T3")?.plainDate).toBe("2026-12-26"));
     expect(JSON.parse(String(calls.find((c) => c.url.endsWith("/api/schedule/items/T3") && c.init?.method === "PUT")?.init?.body))).toMatchObject({ plainDate: "2026-12-26" });
   });
-  it("检查器按块时长填入与回收收件箱", async () => {
+  it("检查器仅 time_block 可填入时段；回收收件箱后 UI 即时更新", async () => {
     render(<SchedulePane />); await waitFor(() => expect(screen.getByTestId("schedule-item-T1")).toBeInTheDocument());
     fireEvent.click(screen.getByTestId("schedule-item-T1"));
+    expect(screen.getByTestId("inspector-fill-block")).toBeDisabled();
+    expect(screen.getByTestId("inspector-fill-block")).toHaveAttribute("title", "仅时间块（time_block）可填入时段");
     fireEvent.click(screen.getByTestId("inspector-fill-block"));
-    await waitFor(() => expect(useScheduleStore.getState().items.find((x) => x.id === "T1")?.endsAt).toBe("10:00"));
-    expect(putBody(0)).toMatchObject({ startsAt: "09:00", endsAt: "10:00" });
+    expect(calls.some((c) => c.url.includes("/api/schedule/items/") && c.init?.method === "PUT")).toBe(false);
+    fireEvent.click(screen.getByTestId("schedule-item-T2"));
+    expect(screen.getByTestId("inspector-fill-block")).toBeEnabled();
+    fireEvent.click(screen.getByTestId("inspector-fill-block"));
+    await waitFor(() => expect(useScheduleStore.getState().items.find((x) => x.id === "T2")?.endsAt).toBe("09:45"));
+    expect(JSON.parse(String(calls.find((c) => c.url.endsWith("/api/schedule/items/T2") && c.init?.method === "PUT")?.init?.body))).toMatchObject({ startsAt: "09:00", endsAt: "09:45" });
     fireEvent.click(screen.getByTestId("inspector-to-inbox"));
-    await waitFor(() => expect(useScheduleStore.getState().items.find((x) => x.id === "T1")?.plainDate).toBeNull());
+    await waitFor(() => expect(useScheduleStore.getState().items.find((x) => x.id === "T2")?.plainDate).toBeUndefined());
+    await waitFor(() => expect(screen.getByTestId("inspector-date")).toHaveValue(""));
+    await waitFor(() => expect(screen.getByTestId("inbox-item-T2")).toBeInTheDocument());
     expect(useScheduleStore.getState().inboxOpen).toBe(true);
   });
 });
