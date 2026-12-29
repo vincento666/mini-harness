@@ -76,6 +76,8 @@ from mini_harness.tools.fences import ApprovalDecision
 from mini_harness.tools.subagent import MemberApprovalGate
 from mini_harness.tools.team_messaging import (
     AGENT_INBOX_DEPTH,
+    ANSWERED,
+    QUESTION_NOT_FOUND,
     TEAM_QUEUE_FULL,
     TEAM_TARGET_UNKNOWN,
     AgentMember,
@@ -1293,6 +1295,29 @@ class HostSession:
         )
 
 
+MemberQuestionStatus = Literal["pending", "answered"]
+
+
+@dataclass
+class MemberQuestion:
+    """成员 `ask_lead` 的一次提问（S3-B）：四个账本字段 + 进程内的挂起句柄。
+
+    `status` 是进程内的状态位，不进账本快照；超时与作废随 S3-B 第二支落地。
+    """
+
+    question_id: str
+    session_id: str
+    question: str
+    options: tuple[str, ...] = ()
+    task_id: str | None = None
+    status: MemberQuestionStatus = "pending"
+    answer: str | None = None
+    answered_by: str | None = None
+    answered_at: str | None = None
+    #: 成员那次工具调用正在等的 future：`answer_question` 了结它。
+    future: asyncio.Future[str | None] | None = None
+
+
 class HostState:
     """服务器级状态：默认设置、许可、会话表。"""
 
@@ -1324,6 +1349,9 @@ class HostState:
         self.children: dict[str, ChildEntry] = {}
         # 团队消息的收件箱（C-07）：每接收方一条，进程内、不落盘、跨重启不恢复。
         self.inboxes: dict[str, deque[AgentMessage]] = {}
+        # 成员提问账本（S3-B）：`question_id` → 条目；四个账本字段 + 挂起句柄。
+        # Step 1 的任务账本合入前只在进程内，不跨重启（卡 2 的依赖项）。
+        self.member_questions: dict[str, MemberQuestion] = {}
         # Team 投递面：所有接线会话共用一份，寻址与排队都读上面两张表（不另存副本）。
         self.team = HostTeamChannel(self)
         # 写作用域租约（BL-01）：所有根会话共用一张表，跨会话互斥；子会话继承父的那张。
@@ -1480,6 +1508,67 @@ class HostTeamChannel:
                 f"等了 {MEMBER_STOP_TIMEOUT_SECONDS:g} s，{target} 这一轮还没收尾",
             )
         return TeamDelivery("OK", f"成员 {target} 已经收尾", meta={"to_session_id": session_id})
+
+    async def ask(
+        self,
+        *,
+        sender: SessionEnv,
+        question: str,
+        options: Sequence[str],
+        task_id: str | None,
+    ) -> TeamDelivery:
+        """成员向 Lead 提问（S3-B）：挂起到 `answer_question` 作答。
+
+        挂起在工具执行段里发生：这段时间成员日志只有 `tool/call`，没有 `tool/result`。
+        问不到人（没有在世的 Lead）时立刻以 `QUESTION_UNAVAILABLE` 收尾，不建条目。
+        """
+        state = self._state
+        lead_id = _team_root(state, sender.log.session_id)
+        if lead_id is None or lead_id not in state.sessions:
+            return TeamDelivery("QUESTION_UNAVAILABLE", "团队里没有在世的 Lead：问题保持未决")
+        pending: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
+        entry = MemberQuestion(
+            question_id=uuid.uuid4().hex,
+            session_id=sender.log.session_id,
+            question=question,
+            options=tuple(options),
+            task_id=task_id,
+            future=pending,
+        )
+        state.member_questions[entry.question_id] = entry
+        await pending
+        if entry.status != "answered":
+            return TeamDelivery("QUESTION_UNAVAILABLE", "问题没有答案：它已经失效")
+        return TeamDelivery(
+            ANSWERED,
+            entry.answer or "",
+            meta={"question_id": entry.question_id, "task_id": entry.task_id},
+        )
+
+    def answer(self, *, sender: SessionEnv, question_id: str, answer: str) -> TeamDelivery:
+        """Lead 回答一条成员提问（S3-B）：只了结 question，不触碰审批（B5）。
+
+        不存在与已回答的 `question_id` 一律 `QUESTION_NOT_FOUND`：「没有待回答的问题」
+        是同一个事实，不按原因分叉（B4）。
+        """
+        entry = self._state.member_questions.get(question_id)
+        if (
+            entry is None
+            or entry.future is None
+            or entry.future.done()
+            or entry.status != "pending"
+        ):
+            return TeamDelivery(QUESTION_NOT_FOUND, f"没有待回答的问题：{question_id}")
+        entry.answer = answer
+        entry.answered_by = sender.log.session_id
+        entry.answered_at = datetime.now(UTC).isoformat()
+        entry.status = "answered"
+        entry.future.set_result(answer)
+        return TeamDelivery(
+            "OK",
+            f"已回答 {question_id}",
+            meta={"question_id": question_id, "answered_by": entry.answered_by},
+        )
 
 
 def _session_env(

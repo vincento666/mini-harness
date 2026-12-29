@@ -27,6 +27,7 @@ from mini_harness.components import (
     config_hash,
     subagent_status_of,
     with_approval,
+    with_team,
 )
 from mini_harness.events import EventLog, LogReadFailure, LogWriteFailure, read_events
 from mini_harness.loop.settings import SandboxLevel, SessionSettings
@@ -385,6 +386,10 @@ class DefaultSubagentPolicy:
             if registry is None:
                 return SubagentOutcome(status="invalid_args", detail=f"未知的 preset：{preset}")
             child_components = bind_tool(child_components, registry)
+        if request.name is not None and parent.components.team is not None:
+            # 成员面（S3-B）：`ask_lead` 带 `team_member` 能力标记，普通 subagent 与 Lead
+            # 的工具表都继承不到它。放在 preset 绑定之后，免得被 preset 的表覆盖（B3）。
+            child_components = with_team(child_components, parent.components.team, member=True)
         if table is not None:
             # 子会话的清单记派生快照的 revision（无 preset 的成员也一样）：
             # 重载前后两个成员的 config_hash 不同，起跑时也不回读当前表。

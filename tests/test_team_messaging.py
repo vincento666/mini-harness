@@ -21,6 +21,7 @@ import pytest
 
 from mini_harness.components import (
     DEFAULT_COMPONENTS,
+    SubagentRequest,
     bind_tool,
     with_team,
 )
@@ -59,6 +60,7 @@ from mini_harness.tools.registry import CAPABILITY_TEAM
 from mini_harness.tools.subagent import subagent_tool_definitions
 from mini_harness.tools.team_messaging import (
     AGENT_INBOX_DEPTH,
+    QUESTION_NOT_FOUND,
     TEAM_QUEUE_FULL,
     TEAM_TARGET_UNKNOWN,
     AgentMember,
@@ -76,7 +78,10 @@ TEAM_NAMES = {
     "interrupt_agent",
     "team_spawn",
     "team_stop",
+    "ask_lead",
+    "answer_question",
 }
+SHARED_TEAM_NAMES = TEAM_NAMES - {"ask_lead", "answer_question"}
 
 
 # --- helper ---------------------------------------------------------------
@@ -565,15 +570,18 @@ def test_team_tools_appear_only_with_a_channel(tmp_path: Path) -> None:
     assert TEAM_NAMES.isdisjoint({spec.name for spec in plain.tool.specs()})
 
     wired = with_team(plain, _NullChannel())
-    assert {spec.name for spec in wired.tool.specs()} >= TEAM_NAMES  # type: ignore[union-attr]
+    lead_face = {spec.name for spec in wired.tool.specs()}  # type: ignore[union-attr]
+    assert lead_face >= SHARED_TEAM_NAMES
+    assert "answer_question" in lead_face and "ask_lead" not in lead_face
     # 没有 Team 通道的父只交出无能力工具（普通 subagent 一行不变）；有通道的父只多这一族。
     assert TEAM_NAMES.isdisjoint(
         {spec.name for spec in wired.tool.filtered(frozenset()).specs()}  # type: ignore[union-attr]
     )
+    # 子会话的继承口径只认共用面：两个角色面各有自己的能力标记，谁都不会被继承过去。
     assert {
         spec.name
         for spec in wired.tool.filtered(frozenset({CAPABILITY_TEAM})).specs()  # type: ignore[union-attr]
-    } >= TEAM_NAMES
+    } & TEAM_NAMES == SHARED_TEAM_NAMES
 
 
 def test_the_catalog_does_not_know_team_tools() -> None:
@@ -941,7 +949,8 @@ def test_a_lead_session_start_records_the_wired_tool_face(tmp_path: Path) -> Non
     actual = {spec.name for spec in lead.env.components.tool.specs()}
 
     assert isinstance(recorded, list)
-    assert actual >= TEAM_NAMES
+    assert actual >= SHARED_TEAM_NAMES
+    assert "answer_question" in actual and "ask_lead" not in actual
     assert set(recorded) == actual
 
 
@@ -1003,3 +1012,123 @@ def test_an_agent_message_is_recallable_and_is_not_a_goal_round(tmp_path: Path) 
     log.append("turn/end", {"turn_id": "s1", "stop_reason": "MODEL_COMPLETED", "steps": 0})
 
     assert goal_round_defect(_records(log)) is None
+
+
+# --- S3-B 问题通道：成员问、Lead 答 ----------------------------------------
+
+
+QUESTION = "用方案 A 还是方案 B"
+ASK_CALL: dict[str, Any] = {
+    "content": "问 Lead",
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+        {
+            "id": "q1",
+            "name": "ask_lead",
+            "arguments": {"question": QUESTION, "options": ["A", "B"], "task_id": "t1"},
+        }
+    ],
+}
+
+
+def _types(path: Path) -> list[str]:
+    return [record.type for record in _records_at(path)]
+
+
+async def _suspended_member(tmp_path: Path) -> tuple[HostState, HostSession, Path]:
+    """一个**经生产路径**建出、卡在 `ask_lead` 里的成员：等 `tool/call` 落盘后返回。"""
+    state, lead = _lead(tmp_path, [ASK_CALL, DONE])
+    outcome = lead.env.components.subagent.spawn_member(
+        SubagentRequest(task="问 Lead 一个问题", name="scout"),
+        lead.env,
+        parent_tool_call_id="c1",
+    )
+    assert outcome.status == "ok", outcome
+    path = lead.log.path.with_name(f"{outcome.session_id}.jsonl")
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5.0
+    while loop.time() < deadline:
+        if path.exists() and "tool/call" in _types(path):
+            return state, lead, path
+        await asyncio.sleep(0.01)
+    raise AssertionError("成员没有走到 ask_lead")
+
+
+@pytest.mark.asyncio
+async def test_ask_lead_suspends_the_member_turn(tmp_path: Path) -> None:
+    """B1 / B3：成员经生产路径拿到 `ask_lead`；调用后轮停在挂起里，没有结果与步/轮收尾。"""
+    state, lead, path = await _suspended_member(tmp_path)
+
+    types = _types(path)
+    assert types.count("tool/call") == 1
+    assert "tool/result" not in types
+    assert "step/end" not in types and "turn/end" not in types
+
+    start = next(record for record in _records_at(path) if record.type == "session/start")
+    tools = set(start.payload.get("tools") or [])
+    assert TEAM_NAMES - {"answer_question"} <= tools
+
+    entry = next(iter(state.member_questions.values()))
+    assert (entry.status, entry.task_id) == ("pending", "t1")
+    assert (entry.question, entry.answer, entry.answered_by, entry.answered_at) == (
+        QUESTION,
+        None,
+        None,
+        None,
+    )
+
+    missing = await _call(lead.env, "answer_question", {"question_id": "nope", "answer": "x"})
+    assert (missing.result.outcome, len(state.member_questions)) == (QUESTION_NOT_FOUND, 1)
+
+    await state.team.stop(sender=lead.env, target="scout")
+    assert state.children == {}
+
+
+@pytest.mark.asyncio
+async def test_the_lead_answer_resumes_the_same_tool_call(tmp_path: Path) -> None:
+    """B2 / B4：Lead 作答后同一 `tool_call_id` 拿到 ANSWERED，再答一次是 `QUESTION_NOT_FOUND`。"""
+    state, lead, path = await _suspended_member(tmp_path)
+    question_id = next(iter(state.member_questions))
+
+    answered = await _call(
+        lead.env, "answer_question", {"question_id": question_id, "answer": "用方案 A"}
+    )
+    again = await _call(
+        lead.env, "answer_question", {"question_id": question_id, "answer": "改主意了"}
+    )
+
+    assert answered.result.outcome == "OK"
+    assert again.result.outcome == QUESTION_NOT_FOUND
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5.0
+    while loop.time() < deadline and "session/end" not in _types(path):
+        await asyncio.sleep(0.01)
+
+    results = [record.payload for record in _records_at(path) if record.type == "tool/result"]
+    assert [(item["tool_call_id"], item["outcome"], item["content"]) for item in results] == [
+        ("q1", "ANSWERED", "用方案 A")
+    ]
+    assert "step/end" in _types(path) and "turn/end" in _types(path)
+
+    entry = state.member_questions[question_id]
+    assert (entry.status, entry.question, entry.answer, entry.answered_by) == (
+        "answered",
+        QUESTION,
+        "用方案 A",
+        lead.log.session_id,
+    )
+    assert entry.answered_at is not None
+
+
+@pytest.mark.asyncio
+async def test_ask_lead_without_a_living_lead_keeps_the_question_unresolved(
+    tmp_path: Path,
+) -> None:
+    """没有在世的 Lead 时立刻 fail-closed：`QUESTION_UNAVAILABLE`，不建账本条目。"""
+    state, lead = _lead(tmp_path, [DONE])
+    _, member, _ = _member(tmp_path, state, lead)
+    del state.sessions[lead.log.session_id]
+
+    delivery = await state.team.ask(sender=member, question=QUESTION, options=(), task_id=None)
+
+    assert (delivery.outcome, state.member_questions) == ("QUESTION_UNAVAILABLE", {})
