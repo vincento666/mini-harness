@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import { useAppStore } from "../../src/stores/app";
+import { useScheduleStore } from "../../src/stores/schedule";
 
 function json(body: unknown): Promise<Response> {
   return Promise.resolve(
@@ -102,5 +103,24 @@ describe("App", () => {
     fireEvent.click(screen.getByTestId("right-rail-toggle"));
     expect(screen.getByTestId("right-rail")).toHaveAttribute("data-collapsed", "true");
     expect(screen.queryByTestId("right-rail-empty")).not.toBeInTheDocument();
+  });
+
+  it("桌面端左栏可收起并从主区标题栏展开", async () => {
+    localStorage.setItem("minihns.web.token", "token-for-test");
+    useScheduleStore.setState({ open: false });
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/health")) return json({ protocol: 1, features: [], capabilities: {} });
+      if (url.endsWith("/api/sessions")) return json({ sessions: [] });
+      return json({});
+    }));
+    render(<App />);
+    await screen.findByTestId("app-ready");
+    fireEvent.click(screen.getByTestId("schedule-open"));
+    fireEvent.click(screen.getByTestId("sidebar-collapse"));
+    expect(document.querySelector(".app")).toHaveClass("side-collapsed");
+    fireEvent.click(screen.getByTestId("sidebar-expand"));
+    expect(document.querySelector(".app")).not.toHaveClass("side-collapsed");
+    useScheduleStore.setState({ open: false });
   });
 });

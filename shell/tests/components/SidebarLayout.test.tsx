@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import SessionSidebar from "../../src/components/SessionSidebar";
 import type { Workspace } from "../../src/core/workspaces";
 import { useAppStore } from "../../src/stores/app";
@@ -71,6 +71,14 @@ describe("侧栏标题行与浮窗", () => {
     expect(within(header).getByText("工作区")).toBeInTheDocument();
     expect(screen.queryByText("新建工作区")).toBeNull();
     expect(screen.queryByText("设置")).toBeNull();
+  });
+
+  it("桌面端侧栏顶栏可收起左栏", () => {
+    seed();
+    const onCollapse = vi.fn();
+    render(<SessionSidebar onCollapse={onCollapse} />);
+    fireEvent.click(screen.getByTestId("sidebar-collapse"));
+    expect(onCollapse).toHaveBeenCalledTimes(1);
   });
 
   it("点遮罩关闭设置后焦点回 settings-open", () => {

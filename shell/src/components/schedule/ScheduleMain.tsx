@@ -4,13 +4,21 @@ import IconButton from "../IconButton";
 
 const SUGGESTIONS = ["看看我今天有什么安排", "帮我把待验收任务排进日历", "新建明天下午3点的复盘会，45分钟"];
 
-export default function ScheduleMain() {
+interface Props {
+  sidebarCollapsed?: boolean;
+  onExpandSidebar?: () => void;
+}
+
+export default function ScheduleMain({ sidebarCollapsed = false, onExpandSidebar }: Props) {
   const railOpen = useAppStore((state) => state.rightRailOpen);
   const toggleRail = useAppStore((state) => state.toggleRightRail);
   const [draft, setDraft] = useState("");
   return (
     <div data-testid="schedule-main" className="flex min-h-0 flex-1 flex-col">
       <header data-testid="schedule-assistant-header" className="flex h-[52px] flex-none items-center gap-3 border-b border-line px-5">
+        {sidebarCollapsed && onExpandSidebar !== undefined ? (
+          <IconButton testId="sidebar-expand" label="展开侧栏" icon="panel-left" className="sidebar-expand-btn" onClick={onExpandSidebar} />
+        ) : null}
         <span className="text-sm font-semibold text-fg">日程助手</span>
         <div className="ml-auto flex items-center gap-2"><IconButton testId="schedule-rail-toggle" label={railOpen ? "收起右侧窗口" : "在右侧打开日程窗口"} icon="panel-right" expanded={railOpen} onClick={() => toggleRail()} /></div>
       </header>

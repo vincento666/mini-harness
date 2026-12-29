@@ -131,6 +131,11 @@ a {
   flex-direction: column;
 }
 
+.side-topbar { height: 52px; margin: -10px -10px 0; padding: 0 12px; display: flex; align-items: center; justify-content: flex-end; }
+.side-topbar .icon-btn { width: 26px; height: 26px; border-radius: 6px; color: rgb(var(--label-tertiary)); }
+@media (min-width: 720px) { .app.side-collapsed .sidebar, .app.side-collapsed > [data-testid="sidebar-resizer"] { display: none; } }
+@media (max-width: 719px) { .side-topbar, .sidebar-expand-btn { display: none; } }
+
 .side-menu-sec {
   padding: 2px 0 8px;
   border-bottom: 1px solid var(--border-l1);
@@ -870,6 +875,11 @@ a {
   grid-row: 1;
   align-self: center;
 }
+
+.session-topbar.has-sidebar-expand { grid-template-columns: 28px minmax(0, 1fr) auto; }
+.session-topbar.has-sidebar-expand .session-head, .session-topbar.has-sidebar-expand .canvas-tabs { grid-column: 2; }
+.session-topbar.has-sidebar-expand .session-rail-toggle { grid-column: 3; }
+.sidebar-expand-btn { grid-column: 1; grid-row: 1; align-self: center; justify-self: start; }
 
 /* 窄屏只留工作区这一项小字，其余元信息让位给标题与状态。 */
 @media (max-width: 900px) {

@@ -95,6 +95,8 @@ export default function App() {
   const previousSessionId = useRef<string | null>(currentSessionId);
   /** 窄屏左栏默认收起；宽屏下该状态不生效（类名只在 max-[719px] 生效）。 */
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  /** 桌面端左栏收起；只影响 >=720px，窄屏仍走覆盖层。 */
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   /** 三栏宽度：左栏/右栏各自拖拽，夹取见 `core/layout`；拖完落 localStorage。 */
   const [layout, setLayout] = useState<LayoutWidths>(() => loadLayout());
   const layoutRef = useRef(layout);
@@ -437,7 +439,7 @@ export default function App() {
         />
       ) : null}
       <div
-        className="app"
+        className={`app${sidebarCollapsed ? " side-collapsed" : ""}`}
         style={
           {
             "--sidebar-width": `${layout.sidebar}px`,
@@ -445,7 +447,7 @@ export default function App() {
           } as CSSProperties
         }
       >
-      <SessionSidebar open={sidebarOpen} onSelect={() => setSidebarOpen(false)} />
+      <SessionSidebar open={sidebarOpen} onSelect={() => setSidebarOpen(false)} onCollapse={() => setSidebarCollapsed(true)} />
       <div
         data-testid="sidebar-resizer"
         role="separator"
@@ -475,8 +477,8 @@ export default function App() {
             </button>
           </div>
         </header>
-        {scheduleOpen ? <ScheduleMain /> : null}
-        {scheduleOpen ? null : currentSessionId === null ? null : <SessionTopBar />}
+        {scheduleOpen ? <ScheduleMain sidebarCollapsed={sidebarCollapsed} onExpandSidebar={() => setSidebarCollapsed(false)} /> : null}
+        {scheduleOpen ? null : currentSessionId === null ? null : <SessionTopBar sidebarCollapsed={sidebarCollapsed} onExpandSidebar={() => setSidebarCollapsed(false)} />}
         {scheduleOpen ? null : (
         <>
         <div
