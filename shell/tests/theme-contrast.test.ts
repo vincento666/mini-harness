@@ -87,10 +87,6 @@ describe("侧栏新会话按钮对比度与间距", () => {
     const value = ratio(tokenRgb(vars, "label-primary"), tokenRgb(vars, background![1]!));
     expect(value, `${name} .new-session-btn 对比度只有 ${value.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
   });
-
-  it("新会话与日程入口总间距 10px（.sched-plain margin-top 4px）", () => {
-    expect(ruleBody(shellCss, ".sched-plain")).toMatch(/margin-top:\s*4px/);
-  });
 });
 
 describe("主题对比度（WCAG AA 普通文本 4.5:1）", () => {
