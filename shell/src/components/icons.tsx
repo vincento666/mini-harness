@@ -27,6 +27,7 @@ export type IconName =
   | "file"
   | "folder-plus"
   | "folder-tree"
+  | "sliders"
   | "list"
   | "sort"
   | "archive"
@@ -158,6 +159,15 @@ const PATHS: Record<IconName, ReactElement> = {
     </>
   ),
   list: <path d="M3 4.5h10M3 8h10M3 11.5h10" />,
+  // 视图选项：三条滑杆。
+  sliders: (
+    <>
+      <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+      <circle cx="5.5" cy="4" r="1.4" />
+      <circle cx="10.5" cy="8" r="1.4" />
+      <circle cx="6.5" cy="12" r="1.4" />
+    </>
+  ),
   // 手动排序：上下两枚箭头。
   sort: (
     <>

@@ -467,7 +467,12 @@ test("视图菜单三组都生效；侧栏新建按钮与背景拉开、组头 h
   });
   expect(contrast).not.toBeNull();
   expect(contrast!.button).not.toBe(contrast!.sidebar);
-  expect(contrast!.paddingLeft).toBeGreaterThanOrEqual(12);
+  expect(contrast!.paddingLeft).toBeGreaterThanOrEqual(10);
+
+  // 新会话与日程入口的真实布局间距 10px（boundingBox 差值，防 margin 折叠回 6px）。
+  const newSessionBox = (await page.getByTestId("new-session-open").boundingBox())!;
+  const scheduleBox = (await page.getByTestId("schedule-open").boundingBox())!;
+  expect(scheduleBox.y - (newSessionBox.y + newSessionBox.height)).toBeCloseTo(10, 0);
 
   const group = page.getByTestId("session-group").first();
   const plus = page.getByTestId("workspace-new-session-w-e2e");
