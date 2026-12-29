@@ -27,19 +27,25 @@ interface Props {
   session: SessionEntryLike | null;
   records: readonly EventRecord[];
   decidedApprovals?: ReadonlySet<string>;
+  /** 团队/成员 pill 占位；团队会话字段接入宿主前默认不显示。 */
+  team?: boolean;
+  member?: boolean;
 }
 
 function value(input: string | null): string {
   return input ?? "—";
 }
 
-export default function SessionHeader({ session, records, decidedApprovals }: Props) {
+export default function SessionHeader({ session, records, decidedApprovals, team = false, member = false }: Props) {
   const view = deriveSessionHeader(records, session, decidedApprovals);
   return (
     <div data-testid="session-header" className="session-head">
       <div data-testid="canvas-current" title={view.title} className="session-title">
         {view.title}
       </div>
+      {team ? <span data-testid="session-team-pill" className="team-pill">智能体团队 · Lead</span> : null}
+      {member ? <span data-testid="session-member-pill" className="team-pill member">成员会话</span> : null}
+      <div className="sr-only">
       <div data-testid="session-header-meta" className="session-meta">
         <span title={view.workspace ?? "默认目录"} data-meta-keep="">
           <code
@@ -93,6 +99,7 @@ export default function SessionHeader({ session, records, decidedApprovals }: Pr
         />
         {view.badge.label}
       </span>
+      </div>
     </div>
   );
 }
