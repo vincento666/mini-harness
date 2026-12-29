@@ -63,11 +63,12 @@ describe("侧栏标题行与浮窗", () => {
       expect(button.getAttribute("title")).toBeTruthy();
     }
     const create = screen.getByTestId("new-session-open");
-    expect(create.getAttribute("aria-label")).toBe("新建会话");
-    expect(create).toHaveTextContent("新建会话");
+    expect(create.getAttribute("aria-label")).toBe("新会话");
+    expect(create).toHaveTextContent("新会话");
     expect(create.className).toContain("new-session-btn");
-    expect(create.nextElementSibling).toBe(header);
+    expect(create.nextElementSibling).toBe(screen.getByTestId("schedule-open"));
     expect(within(header).queryByTestId("new-session-custom")).toBeNull();
+    expect(within(header).getByText("工作区")).toBeInTheDocument();
     expect(screen.queryByText("新建工作区")).toBeNull();
     expect(screen.queryByText("设置")).toBeNull();
   });
