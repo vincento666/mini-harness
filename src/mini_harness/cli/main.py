@@ -99,6 +99,7 @@ EXIT_OK = 0
 EXIT_FENCE_DENIED = 3
 EXIT_CONTEXT_WINDOW_EXCEEDED = 4
 EXIT_ABORTED = 5
+EXIT_INTERRUPTED = 130
 # 团队预算熔断（C-08）：超限是显式失败，不复用围栏（3）或上下文溢出（4）的退出码。
 EXIT_TEAM_BUDGET_EXCEEDED = 6
 
@@ -1069,38 +1070,10 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         stream=session_stream,
         on_step_end=renderer.on_step_end if renderer is not None else None,
     )
-    if not prepared.resumed:
-        started = start_session(prompt="", entry=ENTRY_CHAT, env=env)
-        if started is not None:
-            return _report_failure(
-                started.failure_code or started.stop_reason, started.detail, EXIT_INTERNAL_ERROR
-            )
-    # 会话 id 走 stderr（design D5）：stdout 那个投影只有模型回复正文与提示符。
-    # 这一行同时是「这次会话的日志在哪」的入口——拿它跑 `minihns replay <id>` 找得到这次会话。
-    print(f"会话 {prepared.log.session_id}", file=sys.stderr)
-    # 工作区走 stderr（design D4）：默认模式下产物落在会话专属目录，人要知道在哪找。
-    print(f"工作区 {prepared.settings.workspace}", file=sys.stderr)
-    prepared.log.subscribe(_tool_observer(renderer))
-
     turns = 0
     turn_index = 1
     printed = 0
     scanned = 0
-    if prepared.resumed:
-        events = read_events(prepared.log.path)
-        if isinstance(events, LogReadFailure):
-            return _report_failure(events.code, events.detail, EXIT_INTERNAL_ERROR)
-        turns = sum(1 for event in events if event.type == "turn/start")
-        steps = [event for event in events if event.type == "step/start"]
-        turn_index = len(steps) + 1
-        # 游标按**非 `purpose`** 的条数推进，与 `_print_new_replies` 同一口径：
-        # 压缩摘要不进投影，算进去会把后面的真回复一起跳过。
-        printed = sum(
-            1
-            for event in events
-            if event.type == "model/response" and "purpose" not in event.payload
-        )
-        scanned = events[-1].seq if events else 0
     # 连续溢出的说明靠这两个局部变量（design 的 Risks）：记住上一轮的收尾理由、这一句说过没有。
     # 不进日志、不新增状态机。
     previous_stop_reason: str | None = None
@@ -1108,6 +1081,12 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
     # 提示符只在「回到等待状态」时出现（blank-input-no-reprompt）：会话开始后第一次、
     # 以及处理完一条非空输入（轮或命令）之后。空白输入不动旗标——提示符保持原状。
     prompt_due = True
+    # 团队预算熔断（C-08）：这次运行以预算词收尾——`session/end` 与最后一轮同词，
+    # 退出码另算（不是 0，见 `STOP_REASONS_TO_EXIT_CODES`）。
+    session_stop_reason = STOP_MODEL_COMPLETED
+    budget_cut = False
+    # 提示符第一次打出去之后才进入「提示符语义」：此前的 Ctrl-C 属于启动窗口（ADR-0081）。
+    ready = False
 
     def finish() -> TurnOutcome | None:
         """会话收尾：先换一个什么都不做的处理器，再关掉控制台的 Ctrl-C，最后写 `session/end`。
@@ -1123,12 +1102,40 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         _mute_console_cancel()
         return end_session(env=env, stop_reason=session_stop_reason, steps=turn_index - 1)
 
-    # 团队预算熔断（C-08）：这次运行以预算词收尾——`session/end` 与最后一轮同词，
-    # 退出码另算（不是 0，见 `STOP_REASONS_TO_EXIT_CODES`）。
-    session_stop_reason = STOP_MODEL_COMPLETED
-    budget_cut = False
-
+    session_started = prepared.resumed
     try:
+        if not prepared.resumed:
+            started = start_session(prompt="", entry=ENTRY_CHAT, env=env)
+            if started is not None:
+                return _report_failure(
+                    started.failure_code or started.stop_reason,
+                    started.detail,
+                    EXIT_INTERNAL_ERROR,
+                )
+            session_started = True
+        # 会话 id 走 stderr（design D5）：stdout 那个投影只有模型回复正文与提示符。
+        # 这一行同时是「这次会话的日志在哪」的入口——拿它跑 `minihns replay <id>` 找得到这次会话。
+        print(f"会话 {prepared.log.session_id}", file=sys.stderr)
+        # 工作区走 stderr（design D4）：默认模式下产物落在会话专属目录，人要知道在哪找。
+        print(f"工作区 {prepared.settings.workspace}", file=sys.stderr)
+        prepared.log.subscribe(_tool_observer(renderer))
+
+        if prepared.resumed:
+            events = read_events(prepared.log.path)
+            if isinstance(events, LogReadFailure):
+                return _report_failure(events.code, events.detail, EXIT_INTERNAL_ERROR)
+            turns = sum(1 for event in events if event.type == "turn/start")
+            steps = [event for event in events if event.type == "step/start"]
+            turn_index = len(steps) + 1
+            # 游标按**非 `purpose`** 的条数推进，与 `_print_new_replies` 同一口径：
+            # 压缩摘要不进投影，算进去会把后面的真回复一起跳过。
+            printed = sum(
+                1
+                for event in events
+                if event.type == "model/response" and "purpose" not in event.payload
+            )
+            scanned = events[-1].seq if events else 0
+
         try:
             while True:
                 # 提示符不带换行（design D1）：人输入的那一行紧跟在它之后，不落在空行上。
@@ -1137,6 +1144,7 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
                     sys.stdout.write(_CHAT_PROMPT)
                     sys.stdout.flush()
                     prompt_due = False
+                    ready = True
                 line = sys.stdin.readline()
                 if line == "":
                     # EOF：会话正常收尾。
@@ -1281,7 +1289,10 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
             pass
         ended = finish()
     except KeyboardInterrupt:
-        # 取消正落在「循环已经退出、收尾还没开始」那道缝里：会话已经在收尾，把它收完。
+        # 取消落在启动窗口（会话已开、提示符未到）或「循环已退出、收尾还没开始」那道缝里：
+        # 会话已开就把它收完；会话还没开就交回 main，按启动窗口退出码 130 收口。
+        if not session_started:
+            raise
         ended = finish()
     if ended is not None:
         return _report_failure(
@@ -1289,7 +1300,7 @@ async def _chat_session(prepared: Prepared, signals: _ChatSignals, *, stream: bo
         )
     if budget_cut:
         return EXIT_TEAM_BUDGET_EXCEEDED
-    return EXIT_OK
+    return EXIT_OK if ready else EXIT_INTERRUPTED
 
 
 def _chat(args: argparse.Namespace) -> int:
@@ -1455,24 +1466,28 @@ def _reconfigure_streams() -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """解析参数并返回退出码。"""
-    _reconfigure_streams()
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.command == "run":
-        return _run(args)
-    if args.command == "serve":
-        return _serve(args)
-    if args.command == "chat":
-        return _chat(args)
-    if args.command == "host":
-        return host_main(args)
-    if args.command == "web":
-        return web_main(args)
-    if args.command == "usage":
-        return _usage(args)
-    if args.command == "goal":
-        return _goal(args)
-    return _replay(args)
+    try:
+        _reconfigure_streams()
+        parser = build_parser()
+        args = parser.parse_args(argv)
+        if args.command == "run":
+            return _run(args)
+        if args.command == "serve":
+            return _serve(args)
+        if args.command == "chat":
+            return _chat(args)
+        if args.command == "host":
+            return host_main(args)
+        if args.command == "web":
+            return web_main(args)
+        if args.command == "usage":
+            return _usage(args)
+        if args.command == "goal":
+            return _goal(args)
+        return _replay(args)
+    except KeyboardInterrupt:
+        # 启动窗口的 Ctrl-C（handler 装好之前，或会话还没走到提示符）：优雅退出 130（ADR-0081）。
+        return EXIT_INTERRUPTED
 
 
 if __name__ == "__main__":

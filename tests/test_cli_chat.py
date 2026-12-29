@@ -475,15 +475,61 @@ def test_sigint_at_the_prompt_ends_the_session_cleanly(tmp_path: Path) -> None:
     process = _cli_process(
         "chat", "--provider", "mock", "--fixture", str(fixture), cwd=tmp_path, keep_stdin_open=True
     )
-    _wait_until_log_contains(
-        tmp_path, process, '"session/start"', "在第一条输入之前写出 session/start"
-    )
+    streams = _LiveStreams(process).start()
+    streams.wait_for_stdout("> ", "提示符还没打到管道里")
 
     process.send_signal(signal.SIGINT)
-    process.communicate(timeout=30)
+    returncode, _out, err = streams.finish()
 
-    assert process.returncode == 0
+    assert returncode == 0, f"提示符上的 Ctrl-C 应以 0 退出：{err}"
+    assert "Traceback" not in err
     assert _types(tmp_path) == ["session/start", "session/end"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=_WINDOWS_CTRL_C_REASON)
+def test_sigint_during_startup_exits_with_130_without_traceback(tmp_path: Path) -> None:
+    """seam ⑥：启动窗口（提示符之前）收到 Ctrl-C 优雅退出 130，而不是 -2（ADR-0081 / #214）。"""
+    fixture = _fixture(tmp_path, "unused.json", [{"content": "不该出现", "finish_reason": "stop"}])
+    fifo = tmp_path / "block.toml"
+    os.mkfifo(fifo)
+    process = _cli_process(
+        "chat",
+        "--provider",
+        "mock",
+        "--fixture",
+        str(fixture),
+        "--config",
+        str(fifo),
+        cwd=tmp_path,
+        keep_stdin_open=True,
+    )
+    writer: int | None = None
+    try:
+        # 非阻塞打开写端成功 = 子进程已经卡在读配置上（main 已进入、提示符还没到）。
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline:
+            try:
+                writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+                break
+            except OSError:
+                if process.poll() is not None:
+                    pytest.fail(f"子进程在读配置之前就退出了（退出码 {process.poll()}）")
+                time.sleep(0.02)
+        assert writer is not None, "子进程没有走到读配置的启动窗口"
+        process.send_signal(signal.SIGINT)
+        _out, err = process.communicate(timeout=30)
+    finally:
+        if writer is not None:
+            os.close(writer)
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+
+    assert process.returncode == 130, (
+        f"启动窗口的 Ctrl-C 应以 130 退出：rc={process.returncode}, {err}"
+    )
+    assert "Traceback" not in err
+    assert _log_files(tmp_path) == [], "启动窗口取消发生在会话开始之前，不留下会话日志"
 
 
 def test_stdout_carries_only_model_reply_text_and_the_prompt(tmp_path: Path) -> None:
