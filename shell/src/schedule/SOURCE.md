@@ -26,3 +26,14 @@
 | `shell/src/schedule/core/week-start.ts` | `web/app/lib/week-start.ts` | `27444ee6dbc55fd4e7eb5e5d9cbec01176c3a249b34952a2af6689928b428272` |
 
 - `shell/tests/schedule/core/week-start.test.ts` ← `tests/web/week-start.test.ts`（9 用例）。适配：import 改到 `schedule/core`；`diffIsoDays` 因 `timeline-layout.ts` 尚未迁移改用本地独立 UTC 日期差实现；`workspaceSchema.shape.weekStart.options` 改钉 `WEEK_STARTS` 运行时列表；断言值不变。
+
+## 第二片（S2b）：month-slots 与 capacity
+
+| 目标（sunday 仓库） | 来源（workbench） | sha256 |
+| --- | --- | --- |
+| `shell/src/schedule/core/month-slots.ts` | `web/app/lib/month-slots.ts` | `71e01416a117a86cf6f9e3e07f967e26d252c5631bcd748223628749952cf251` |
+| `shell/src/schedule/core/capacity.ts` | `web/app/lib/capacity.ts` | `9416b5fe6e6514b2e8a834375fdc99c3c5b0c93bd11326c298395503180a40a7` |
+
+- `shell/src/schedule/core/types.ts`：`FixtureNode` 最小类型切片，来自 `web/app/fixtures.ts`（去掉未被这两个模块使用的字段后其余逐项一致）。
+- `shell/tests/schedule/core/month-slots.test.ts` ← `tests/web/month-slots.test.ts`（6 用例）：只改 import 路径与类型导入。
+- `shell/tests/schedule/core/capacity.test.ts` ← `tests/web/capacity.test.ts`（6 用例，原 7 个）：只改 import 路径与类型导入；原 `web fallback matches the core service-layer default` 因 `@schedule-workbench/core` 未迁移而暂缺，保留注释说明。
