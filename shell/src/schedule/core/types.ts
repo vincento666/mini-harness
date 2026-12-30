@@ -20,3 +20,15 @@ export interface FixtureNode {
   timelineRank?: string;
   assigneeId?: string;
 }
+
+// 最小类型切片：来源 schedule-workbench packages/core/src/domain/workspace.ts 的
+// activeTimerSchema / timerModeSchema（z.infer 展开），同样不引入 zod。
+export type TimerMode = "countdown" | "countup" | "pomodoro";
+
+export interface ActiveTimer {
+  itemId: string;
+  mode: TimerMode;
+  startedAt: string; // ISO datetime
+  elapsedBeforePauseSeconds: number; // 非负整数
+  paused: boolean;
+}

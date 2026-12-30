@@ -37,3 +37,21 @@
 - `shell/src/schedule/core/types.ts`：`FixtureNode` 最小类型切片，来自 `web/app/fixtures.ts`（去掉未被这两个模块使用的字段后其余逐项一致）。
 - `shell/tests/schedule/core/month-slots.test.ts` ← `tests/web/month-slots.test.ts`（6 用例）：只改 import 路径与类型导入。
 - `shell/tests/schedule/core/capacity.test.ts` ← `tests/web/capacity.test.ts`（6 用例，原 7 个）：只改 import 路径与类型导入；原 `web fallback matches the core service-layer default` 因 `@schedule-workbench/core` 未迁移而暂缺，保留注释说明。
+
+## 第二片（S2c）：timer-math、ActiveTimer 与 strings.timer
+
+| 目标（sunday 仓库） | 来源（workbench） | sha256 |
+| --- | --- | --- |
+| `shell/src/schedule/core/timer-math.ts` | `web/app/lib/timer-math.ts` | `50cb03dd15597f56c472685323145c0e744e47b217d7b9b6bdc194c179fa47a4` |
+| `shell/src/schedule/core/strings.ts`（仅 `timer` 块） | `web/app/lib/strings.ts`（`timer` 块，源文件整体 sha256 如下） | `b1eb846b1e00af6e9c34a2403f45fbbf28ed1a654e8fab85280c141c1ac220f0` |
+
+- `shell/src/schedule/core/strings.ts`：**只迁 `timer` 一块**（源 207–228 行逐字节一致），其余文案未迁移；`timer-math.ts` 以 `typeof strings["timer"]` 注入文案，因此该模块仍无运行时相对 import。
+- `shell/src/schedule/core/types.ts`：新增 `TimerMode` / `ActiveTimer` 最小类型切片，来自 `packages/core/src/domain/workspace.ts` 的 `timerModeSchema` / `activeTimerSchema`（`z.infer` 展开，不引入 zod）。
+- `timer-math.ts` 适配：只改两条类型 import——`@schedule-workbench/core` 的 `ActiveTimer` 与 `../fixtures.js` 的 `FixtureNode` 合并为 `./types.js`；`./strings.js` 原样保留。
+- `shell/tests/schedule/core/timer-remaining.test.ts` ← `tests/web/timer-remaining.test.ts`（9 用例）：只改 import 路径与类型导入，断言值不变。
+- `shell/tests/schedule/core/progress-display.test.ts` ← `tests/web/progress-display.test.ts`（13 用例）：只改 import 路径与类型导入，断言值不变。
+
+未迁移 / 待办记录：
+
+- `tests/web/time-to-minutes.test.ts`（钉住三份 `timeToMinutes` 副本一致）未迁移；`timer-math.ts` 与已迁的 `capacity.ts` 各带一份 `timeToMinutes`，与 `week-agenda-layout.ts` 那份的一致性目前无测试钉。
+- 宿主 `shell/src/runtime/schedule.ts` 已有宽松 `ActiveTimer`（除 `itemId` 外皆可选），与本片严格类型同名不同模块，本片不统一；`shell/src/components/schedule/Inspector.tsx` 的计时文案仍是内联中文，未改接 `strings.timer`。
