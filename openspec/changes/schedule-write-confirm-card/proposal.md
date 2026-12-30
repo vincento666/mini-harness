@@ -6,7 +6,7 @@
 
 - **确认卡**：日程管理助手在会话里发出的「选择类询问消息卡片」，一批日程写入计划一张，形态同 mini 现有审批卡片。
 - **行**：卡片表格里的一条日程写入（`create` / `update` / `delete`）。
-- **两个开关**：行内互相独立的「是否采纳」与「是否落 inbox」，默认都勾选。
+- **两个开关**：行内互相独立的「是否采纳」与「是否落 inbox」，默认都勾选；`op` 为 `delete` 的行只呈现「是否采纳」（D-10，已裁）。
 - **全盘否定**：人填意见、整批作废（含已勾选的），agent 依意见重新生成新卡，新卡重新走勾选。
 - **适配层**：ADR-0082 的 Node 适配进程 + workbench core 可改副本（尚未实现）。
 
@@ -19,7 +19,7 @@
 
 ## What Changes
 
-1. **新增一种卡片类型**（D-1）：新工具 `schedule_confirm_write_plan`（`mutates=False`、复用 `ask_user` 能力位）；新事件 `schedule/plan_asked` / `schedule/plan_answered` / `schedule/plan_consumed`；新宿主端点 `POST /sessions/{id}/schedule-plans/{plan_id}`；壳 pending 位新卡片。不新增独立面板页。
+1. **新增一种卡片类型**（D-1）：新工具 `schedule_confirm_write_plan`（`mutates=False`、复用 `ask_user` 能力位）；新事件 `schedule/plan_asked` / `schedule/plan_answered` / `schedule/plan_consumed`；新宿主端点 `POST /sessions/{session_id}/schedule-plans/{plan_id}`；壳 pending 位新卡片。不新增独立面板页。
 2. **两列开关默认全选**；逐行三种结果：未采纳＝不执行（不写入）；采纳且落 inbox＝生成收件箱条目，由人在 workbench 自带 inbox 挑落点；采纳但不落 inbox＝直接落盘写入。
 3. **全盘否定**：意见必填非空（D-5），整批作废（含已勾选），agent 依意见重新生成新卡；同一会话连续全盘否定最多 2 次，第 3 张卡为最后一轮（D-6）。
 4. **每行展示 A-7 四类信息**（状态 / schema / 上下文 / 改动理由）；工具发卡前用现有 `GET /schedule/state` 预读组装；预读失败则不发卡（审批门不成立）。
@@ -62,9 +62,9 @@
 | D-6 | 轮次上限 | 同一会话连续全盘否定最多 2 次（第 3 张卡为最后一轮） |
 | D-7 | A-7 补法归属 | 工具侧组装 + 审批载荷 / 壳渲染扩展 |
 | D-8 | 渲染位置 | 复用 pending 交互位（Composer 上方），不新增面板页 |
-| D-9 | 行数 | 1–50，超出 `TOOL_ARGS_INVALID` |
+| D-9 | 行数 | 1–50，超出 `TOOL_ARGS_INVALID`（pending 位表格超过 50 行不可读、A-7 四类信息看不清则审批门不成立；要求分批，不静默截断） |
 | D-10 | delete 行 | 只呈现「是否采纳」，标注删除无收件箱落点 |
 
 ## 需要人裁的项
 
-见 design §9，共 5 项：① 审批门消费确认卡结论的机制（触及围栏 / 不变量 E 解释，须立 ADR）；② 卡片载荷落会话事件日志与「排班数据不进会话事件日志」硬规则的读法；③ delete 行只呈现一个开关；④ UAT 骨架位置；⑤ `inbox` / `toInbox` 参数载体形状是否算改 11 §2。
+见 design §9。**仍需人裁 2 项**（§9.1）：① 审批门消费确认卡结论的机制（触及围栏 / 不变量 E 解释，须立 ADR）；② 卡片载荷落会话事件日志与「排班数据不进会话事件日志」硬规则的读法。**已由 Bunny 2026-12-30 裁 3 项**（§9.2，用户可推翻）：③ delete 行只呈现「是否采纳」；④ UAT 骨架放 `docs/verification/schedule-write-confirm-card-uat.md`；⑤ `inbox` / `toInbox` 形状不算改 11 §2。

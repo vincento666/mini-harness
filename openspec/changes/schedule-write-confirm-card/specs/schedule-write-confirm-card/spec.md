@@ -40,7 +40,7 @@
 
 ### Requirement: 逐行三种结果与一条一次调用的写入映射
 
-确认卡每行 SHALL 有两个互相独立的开关：「是否采纳」与「是否落 inbox」。三种结果 SHALL 分别是：未采纳＝不执行（不写入、不调用写入 API）；采纳且落 inbox＝写入时省略（创建）或清除（更新）`plainDate`，生成收件箱条目，由人在 workbench 自带 inbox 挑选落点；采纳但不落 inbox＝带 `plainDate` 直接落盘写入。映射粒度 SHALL 是一条一次调用：每条 `adopt=true` 的行各自调用一次 `schedule_create_item` / `schedule_update_item` / `schedule_delete_item`（按 `op`），按卡片行序串行执行；`adopt=false` 的行 MUST NOT 产生任何写入调用；`reject_all=true` 时 MUST NOT 产生任何写入调用（含已勾选的行）。单行失败 SHALL NOT 阻断后续行，各行结果 SHALL 如实回报。
+确认卡每行 SHALL 有两个互相独立的开关：「是否采纳」与「是否落 inbox」；`op` 为 `delete` 的行是例外，SHALL 只有「是否采纳」一个开关、MUST NOT 呈现「是否落 inbox」开关（落 inbox 的映射是省略 / 清除 `plainDate`，删除没有该字段），并 SHALL 标注「删除无收件箱落点」。三种结果 SHALL 分别是：未采纳＝不执行（不写入、不调用写入 API）；采纳且落 inbox＝写入时省略（创建）或清除（更新）`plainDate`，生成收件箱条目，由人在 workbench 自带 inbox 挑选落点；采纳但不落 inbox＝带 `plainDate` 直接落盘写入。映射粒度 SHALL 是一条一次调用：每条 `adopt=true` 的行各自调用一次 `schedule_create_item` / `schedule_update_item` / `schedule_delete_item`（按 `op`），按卡片行序串行执行；`adopt=false` 的行 MUST NOT 产生任何写入调用；`reject_all=true` 时 MUST NOT 产生任何写入调用（含已勾选的行）。单行失败 SHALL NOT 阻断后续行，各行结果 SHALL 如实回报。
 
 #### Scenario: 未采纳的行零写入
 
@@ -69,7 +69,7 @@
 
 ### Requirement: 全盘否定、意见必填与重新生成轮次上限
 
-确认卡 SHALL 支持「全盘否定」：人填写意见后整批写入计划作废、一条都不执行（包括已勾选的），agent 依意见重新生成一份新的提案卡片，新卡片重新走勾选。否决粒度 SHALL 只到整批，MUST NOT 提供部分否决。`reject_all=true` 时 `opinion` MUST 必填且 trim 后非空，空意见的提交 SHALL 被拒（`400`）且卡片保持未决。同一会话内连续的全盘否定 SHALL 最多 2 次，第 3 张卡片为最后一轮；第 3 张卡片仍被全盘否定时工具 SHALL 返回 `PLAN_ROUND_LIMIT`，整批作废且 MUST NOT 再重新生成，agent MUST 停下回报。轮次计数 SHALL 按会话日志里连续的 `reject_all=true` 应答链计算，MUST NOT 按 `plan_id` 计算（换计划内容不能绕过上限）；中间出现一次 `reject_all=false` 的提交即重置计数。
+确认卡 SHALL 支持「全盘否定」：人填写意见后整批写入计划作废、一条都不执行（包括已勾选的），agent 依意见重新生成一份新的提案卡片，新卡片重新走勾选。否决粒度 SHALL 只到整批，MUST NOT 提供部分否决——行级「是否采纳」开关是**采纳与否**（该行执行或不执行），不是部分否决；部分否决指「整批作废但只作废其中一部分」，本 change MUST NOT 提供；全盘否定是**整批作废**（含已勾选的行）。`reject_all=true` 时 `opinion` MUST 必填且 trim 后非空，空意见的提交 SHALL 被拒（`400`）且卡片保持未决。同一会话内连续的全盘否定 SHALL 最多 2 次，第 3 张卡片为最后一轮；第 3 张卡片仍被全盘否定时工具 SHALL 返回 `PLAN_ROUND_LIMIT`，整批作废且 MUST NOT 再重新生成，agent MUST 停下回报。轮次计数 SHALL 按会话日志里连续的 `reject_all=true` 应答链计算，`round` SHALL 等于 1 + 该连续链的长度（中间出现一次 `reject_all=false` 的提交即把链清零，下一张卡片 `round` 回到 1），MUST NOT 按 `plan_id` 计算（换计划内容不能绕过上限）。
 
 #### Scenario: 全盘否定整批零写入
 
@@ -93,12 +93,12 @@
 
 #### Scenario: 一次成功提交重置轮次
 
-- **WHEN** 同一会话内先全盘否定两次，第三次人正常提交（`reject_all=false`），随后又全盘否定一次
-- **THEN** 第四次卡片的 `round` 为 2（计数已重置）
+- **WHEN** 同一会话内先全盘否定两次（前两张卡片 `round` 依次为 1、2），第三张卡片人正常提交（`reject_all=false`，该卡片 `round` 为 3），随后 agent 再发一张卡片
+- **THEN** 第四张卡片的 `round` 为 1（`round` = 1 + 连续全盘否定次数，成功提交已把连续链清零）；若第四张卡片再被全盘否定，第五张卡片的 `round` 为 2
 
 ### Requirement: 确认卡问不到人时整批不执行
 
-确认卡在问不到人、宿主超时或宿主停止时 SHALL 返回 `QUESTION_UNAVAILABLE`，整批 MUST NOT 执行任何一条写入，MUST NOT 落 `schedule/plan_answered`，MUST NOT 伪造或默认任何开关取值（不默认采纳、不默认落 inbox、不默认全盘否定）。`reject_all=true` 且未到轮次上限时 SHALL 返回 `OK` 并回传意见；到达上限时 SHALL 返回 `PLAN_ROUND_LIMIT`。宿主应答端点 SHALL 为 `POST /sessions/{id}/schedule-plans/{plan_id}`，请求体 `{rows: [{row_id, adopt, to_inbox}], reject_all, opinion}`，成功返回 `202`；`plan_id` 不存在或已应答返回 `404`。
+确认卡在问不到人、宿主超时或宿主停止时 SHALL 返回 `QUESTION_UNAVAILABLE`，整批 MUST NOT 执行任何一条写入，MUST NOT 落 `schedule/plan_answered`，MUST NOT 伪造或默认任何开关取值（不默认采纳、不默认落 inbox、不默认全盘否定）。`reject_all=true` 且未到轮次上限时 SHALL 返回 `OK` 并回传意见；到达上限时 SHALL 返回 `PLAN_ROUND_LIMIT`。宿主应答端点 SHALL 为 `POST /sessions/{session_id}/schedule-plans/{plan_id}`（宿主路由，无 `/api` 前缀；壳经 `requestJson` 发同一路径，`http.ts` 自动加 `/api` 前缀），请求体 `{rows: [{row_id, adopt, to_inbox}], reject_all, opinion}`，成功返回 `202`；`plan_id` 不存在或已应答返回 `404`。
 
 #### Scenario: 问不到人整批不执行
 
@@ -112,7 +112,7 @@
 
 #### Scenario: 应答端点形状
 
-- **WHEN** 壳向 `POST /sessions/{id}/schedule-plans/{plan_id}` 提交 `{rows: [{row_id: "r1", adopt: true, to_inbox: false}], reject_all: false}`
+- **WHEN** 壳向 `POST /sessions/{session_id}/schedule-plans/{plan_id}`（宿主路由；壳侧 URL 带 `/api` 前缀）提交 `{rows: [{row_id: "r1", adopt: true, to_inbox: false}], reject_all: false}`
 - **THEN** 返回 `202`；日志新增一条 `schedule/plan_answered`，载荷含 `plan_id`、`round`、`rows`、`reject_all` 与 `opinion`
 
 #### Scenario: 重复应答被拒

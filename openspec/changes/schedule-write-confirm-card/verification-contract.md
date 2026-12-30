@@ -4,7 +4,7 @@
 
 ## 目标
 
-给日程写入计划一张会话内确认卡：表格、每行两个独立开关（默认全选）、三种结果、全盘否定 + 意见 + 重新生成（轮次有上限）、每行展示 A-7 四类信息、每行映射到一次写入 API 调用；并写清它与 mini 既有审批门的关系（同一张卡）。不改 `ask_user` 与 `question/*` 既有形状，不改适配层，不恢复壳「待确认区」，不新建 proposals 线。
+给日程写入计划一张会话内确认卡：表格、每行两个独立开关（默认全选；delete 行只呈现「是否采纳」）、三种结果、全盘否定 + 意见 + 重新生成（轮次有上限）、每行展示 A-7 四类信息、每行映射到一次写入 API 调用；并写清它与 mini 既有审批门的关系（同一张卡）。不改 `ask_user` 与 `question/*` 既有形状，不改适配层，不恢复壳「待确认区」，不新建 proposals 线。
 
 ## 可观察行为
 
@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | 1 | seam ②：0 行 / 51 行 / `rowId` 重复 / `reason` 空 → `TOOL_ARGS_INVALID` 且日志无 `schedule/plan_asked`；合法两行 → 一条 `schedule/plan_asked`，`defaults == {adopt: true, to_inbox: true}`，`round == 1`，`max_rounds == 3`，每行 `state` / `schema` / `context` / `reason` 四键非空 | 跑到 |
 | 2 | seam ② + ⑥：三行 `adopt = true/false/true` → 恰好两次写入调用；`adopt=true` + `to_inbox=true` → 写入后 `plainDate` 为空；`adopt=true` + `to_inbox=false` → `plainDate` 等于 `write` 值；`adopt=false` + `to_inbox=true` → 零调用；第 2 行失败时第 1、3 行照常执行 | 跑到 |
-| 3 | seam ② + ⑥：三行全勾 + 全盘否定 → 零写入调用、`reject_all=true` 与 `opinion` 回传；空 / 纯空白意见 → `400` 且卡片保持未决；连续三次全盘否定 → 第三次工具结果 `PLAN_ROUND_LIMIT`、日志 `schedule/plan_asked` 恰好 3 条；换内容的新计划仍 `round == 3`；中间一次 `reject_all=false` 后 `round` 重置为 2 | 跑到 |
+| 3 | seam ② + ⑥：三行全勾 + 全盘否定 → 零写入调用、`reject_all=true` 与 `opinion` 回传；空 / 纯空白意见 → `400` 且卡片保持未决；连续三次全盘否定 → 第三次工具结果 `PLAN_ROUND_LIMIT`、日志 `schedule/plan_asked` 恰好 3 条；换内容的新计划仍 `round == 3`；中间一次 `reject_all=false` 后下一张卡片 `round` 回到 1（`round` = 1 + 连续全盘否定次数），该张再被全盘否定后下一张为 2 | 跑到 |
 | 4 | seam ② + ⑥：预读失败 → `NETWORK_ERROR`、无 `schedule/plan_asked`、未提问；无人应答超时 → `QUESTION_UNAVAILABLE`、无 `schedule/plan_answered`、零写入；无问答门的会话 → 同样 `QUESTION_UNAVAILABLE`，不以「默认全选」当作答复 | 跑到 |
 | 5 | seam ② + ⑥：卡片覆盖的写调用 → 不提问 + 一条 `schedule/plan_consumed`；未采纳 / 全盘否定 / 伪造 `planId` / 不存在的 `rowId` / 第二次消费同一行 / 未带引用 → 照常提问；`read-only` 沙箱下带合法引用仍 `DENIED_BY_FENCE` | 跑到 |
 | 6 | seam ②：不带 `toInbox` 时行为与加参数前逐项相同；`toInbox=true` + 显式 `plainDate` → 写入后 `plainDate` 为空；`schedule_delete_item` 传 `toInbox` → `TOOL_ARGS_INVALID`；适配层不支持时 → 结构化失败 `retryable=false` 且 `plainDate` 原值不变 | 跑到 |
@@ -60,7 +60,9 @@
 
 ## 待裁决
 
-design §9 的 5 项：① 审批门消费确认卡结论的机制（须立 ADR + 人裁；否决则按 design §5 路径 Y 或 X 替换 `specs/fences/spec.md` 那条 Requirement）；② 卡片载荷落会话事件日志与「排班数据不进会话事件日志」硬规则的读法；③ delete 行只呈现一个开关；④ UAT 骨架位置（本目录 `uat.md` vs `docs/verification/<id>-uat.md`）；⑤ `inbox` / `toInbox` 参数载体形状是否算改 11 §2。
+design §9.1 的 2 项（**本提案不自行改判**）：① 审批门消费确认卡结论的机制（须立 ADR + 人裁；否决则按 design §5 路径 Y 或 X 替换 `specs/fences/spec.md` 那条 Requirement）；② 卡片载荷落会话事件日志与「排班数据不进会话事件日志」硬规则的读法。
+
+**已定（Bunny 2026-12-30 裁，用户可推翻）**：③ delete 行只呈现「是否采纳」（落 inbox 的映射是省略 / 清除 `plainDate`，删除没有该字段）；④ UAT 骨架放 `docs/verification/schedule-write-confirm-card-uat.md`，本目录 `uat.md` 改为指针；⑤ `inbox` / `toInbox` 形状不算改 11 §2（A-8 已裁「写入 API 增加可选参数」，形状属落地），实现阶段在 11 §2 补一句参数说明即可。
 
 ## Attention（交付前证据审计）
 

@@ -4,7 +4,7 @@
 
 `schedule_create_item` / `schedule_update_item` / `schedule_delete_item` SHALL 接受可选入参 `planId` 与 `rowId`（确认卡引用），且仍 SHALL 是 `mutates=True`、仍 SHALL 经 `judge_fence` 与审批门。审批档为 `ask` 时，带引用的写调用 SHALL 由审批门按**会话日志**核验后决定是否仍需提问，核验条件 MUST 全部满足才判定 `APPROVED` 且不再另问人：①日志里存在该 `plan_id` 的 `schedule/plan_answered`；②该应答 `reject_all` 为 `false`；③该 `row_id` 存在于该应答的 `rows` 且 `adopt` 为 `true`；④日志里尚无该 `plan_id` + `row_id` 的 `schedule/plan_consumed`。判定 `APPROVED` 时 SHALL 落一条 `schedule/plan_consumed`（`{plan_id, row_id, tool_call_id}`），每行至多消费一次。任一条件不满足时 SHALL 照常向人提问，MUST NOT 静默放行。引用 MUST 只按日志核验，MUST NOT 信任工具入参里的 `planId` / `rowId` 取值。`approval/request` 仍 SHALL 落盘，载荷加 `plan_id` / `row_id` / `source: "plan_card"`；`approval/response` 仍 SHALL 落盘且 `decision` 为 `APPROVED`。未带引用的写调用行为 MUST NOT 改变。
 
-本条是 design §9-① 的**待人裁项**：它给审批门新增一条授权来源，触及围栏与不变量 E（「approval 是否问人」轴）的解释，apply 前 MUST 先立 ADR 并经人裁；若人裁否决，MUST 按 design §5 的路径 Y 或 X 替换本条。
+本条是 design §9.1-① 的**待人裁项**：它给审批门新增一条授权来源，触及围栏与不变量 E（「approval 是否问人」轴）的解释，apply 前 MUST 先立 ADR 并经人裁；若人裁否决，MUST 按 design §5 的路径 Y 或 X 替换本条。
 
 #### Scenario: 卡片覆盖的写调用不重复提问
 

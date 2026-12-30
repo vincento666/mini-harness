@@ -5,13 +5,13 @@
 
 ## 1. 目标与非目标
 
-**目标**：把 A-8 已裁的「日程写入计划确认卡」落成可实现的规格：一张表格、每行两个独立开关（默认全选）、三种结果、全盘否定 + 意见 + 重新生成、每行展示 A-7 四类信息、每行映射到一次写入 API 调用，并写清它与 mini 既有审批门的关系。
+**目标**：把 A-8 已裁的「日程写入计划确认卡」落成可实现的规格：一张表格、每行两个独立开关（默认全选；delete 行只呈现「是否采纳」，D-10）、三种结果、全盘否定 + 意见 + 重新生成、每行展示 A-7 四类信息、每行映射到一次写入 API 调用，并写清它与 mini 既有审批门的关系。
 
 **非目标**：不实现工具 / 事件 / 宿主端点 / 壳组件 / 适配层；不改 `ask_user` 与 `question/*` 既有形状；不改 11 §2 其它行；不恢复壳「待确认区」、不新建 proposals 线、不动壳 undo 栈；不新增运行时依赖、不新增进程或服务。
 
 ## 2. 承载方式（D-1：新增卡片类型）
 
-**定**：新增一种卡片类型——新工具 `schedule_confirm_write_plan`（`mutates=False`、`concurrency="exclusive"`、能力位复用 `CAPABILITY_ASK_USER`）、新事件对 `schedule/plan_asked` / `schedule/plan_answered` + 消费记录 `schedule/plan_consumed`、新宿主端点 `POST /sessions/{id}/schedule-plans/{plan_id}`、壳 pending 位新卡片。**机制语义复用问答门**（单挂起、超时塌成「问不到人」、不伪造答案），**载荷形状不复用**。
+**定**：新增一种卡片类型——新工具 `schedule_confirm_write_plan`（`mutates=False`、`concurrency="exclusive"`、能力位复用 `CAPABILITY_ASK_USER`）、新事件对 `schedule/plan_asked` / `schedule/plan_answered` + 消费记录 `schedule/plan_consumed`、新宿主端点 `POST /sessions/{session_id}/schedule-plans/{plan_id}`、壳 pending 位新卡片。**机制语义复用问答门**（单挂起、超时塌成「问不到人」、不伪造答案），**载荷形状不复用**。
 
 **候选与取舍**：
 
@@ -27,7 +27,7 @@
 
 **工具入参**（`schedule_confirm_write_plan`，`mutates=False`）：
 
-- `rows`：1–50 行（D-9），每行 `{rowId, op, targetId?, write, reason}`。`op ∈ {create, update, delete}`；`write` 是该行将提交的写入参数（对应三个写工具的入参子集）；`reason` 是 agent 的改动理由（A-7 第 4 类，必填非空）。
+- `rows`：1–50 行（D-9），每行 `{rowId, op, targetId?, write, reason}`。`op ∈ {create, update, delete}`；`write` 是该行将提交的写入参数（对应三个写工具的入参子集）；`reason` 是 agent 的改动理由（A-7 第 4 类，必填非空）。**上限 50 的理由**：卡片在 pending 交互位（Composer 上方）以表格渲染，超过 50 行既不可读、也让人无法逐行看清 A-7 四类信息——而四类信息看不清就等于审批门不成立；超出行数要求 agent 分批发卡，不静默截断。
 - 行为：先预读 `GET /schedule/state`（现有端点，**不依赖适配层**）组装每行 A-7 前三类信息 → 落 `schedule/plan_asked` → 经门等结构化应答 → 落 `schedule/plan_answered` → 把结构化结果回给 agent。
 
 **`schedule/plan_asked` 载荷**：`{plan_id, round, max_rounds, rows: [{row_id, op, target_id, write, state, schema, context, reason}], defaults: {adopt: true, to_inbox: true}}`。`defaults` 固定两列全选（人可在卡片上改）。
@@ -36,7 +36,7 @@
 
 **`schedule/plan_consumed` 载荷**：`{plan_id, row_id, tool_call_id}`——审批门消费某行结论时的落盘记录，每行至多一条（防重放，不变量 A：日志是唯一真源）。
 
-**宿主端点**：`POST /sessions/{id}/schedule-plans/{plan_id}`，请求体 `{rows: [{row_id, adopt, to_inbox}], reject_all, opinion}`；应答 `202`。语义与既有 `POST /sessions/{id}/questions/{id}`（measured：`controller.ts:216-228`）同构，只是体是结构化的。
+**宿主端点**：`POST /sessions/{session_id}/schedule-plans/{plan_id}`，请求体 `{rows: [{row_id, adopt, to_inbox}], reject_all, opinion}`；应答 `202`。语义与既有 `POST /sessions/{session_id}/questions/{question_id}`（measured：`cli/host.py:582-585`）同构，只是体是结构化的。**路径只写这一处**：宿主路由无 `/api` 前缀（measured：`cli/host.py:578-585` 的 approvals / questions 同样无前缀）；壳经 `requestJson` 发同一路径，`shell/src/runtime/http.ts:60-65` 用 `fetch(\`/api${path}\`)` 自动加前缀，`cli/web.py:55` 的 `API_PREFIX = "/api"` 剥前缀后转发给宿主——所以壳侧 URL 是 `/api/sessions/...`，宿主侧路由是 `/sessions/...`，两者不是两种写法。
 
 **壳渲染（D-8）**：复用 pending 交互位（Composer 上方），沿用 `pendingInteractions` 的「同一时刻只展示队首」（measured：`pending.ts:56-110`），**不新增独立面板页**。表格每行：摘要 + 两列开关（默认都勾选）+ A-7 四类信息（状态 / schema / 上下文 / 改动理由）；底部：意见输入框 + 「全盘否定」按钮 + 「提交」按钮。delete 行只呈现「是否采纳」并标注「删除无收件箱落点」（D-10）。
 
@@ -63,7 +63,7 @@
 - `approval/request` 仍落盘（保持派发链与可审计性不变），载荷加 `plan_id` / `row_id` / `source: "plan_card"`；壳 MUST NOT 把带 `source: "plan_card"` 的 `approval/request` 渲染成待审批条。
 - **两个开关不是第二次授权**：授权来源仍只有审批门，开关是 agent 按人类决策传的参数（A-8 两层交界）。
 
-**三条候选路径**（若人裁否决本机制，见 §9-①）：
+**三条候选路径**（若人裁否决本机制，见 §9.1-①）：
 
 | 路径 | 一次交互 | 内核改动 | 风险 |
 | --- | --- | --- | --- |
@@ -94,15 +94,15 @@
 - **D-4 只到整批**：契约面只要求整批否决；逐行开关已能表达「这条不采纳」，部分否决会产生「既不采纳又不否决」的第三态。
 - **D-5 意见必填**：`reject_all=true` 时 `opinion` trim 后 MUST 非空，否则提交被拒（结果，不是异常）；空意见会让 agent 只能原样重发，浪费一轮并可能死循环。`reject_all=false` 时 `opinion` 忽略。
 - **D-6 轮次上限**：**同一会话连续全盘否定最多 2 次，第 3 张卡为最后一轮**；第 3 张卡仍被全盘否定时工具返回 `PLAN_ROUND_LIMIT`（整批作废、不再重生成），agent MUST 停下回报、不写任何一条。
-  - 计数按**会话日志里连续的 `reject_all=true` 应答链**，不按 `plan_id`——agent 换计划内容不能绕过上限；中间出现一次 `reject_all=false` 的提交即重置。
+  - 计数模型：**`round` = 1 + 会话日志里连续 `reject_all=true` 应答链的长度**，不按 `plan_id` 计——agent 换计划内容不能绕过上限；中间出现一次 `reject_all=false` 的提交即把链清零，下一张卡片 `round` 回到 1。
   - 选 3 的理由：覆盖「意见 → 修正」的两三次迭代；超过说明任务本身需要人重新下指令，继续自动重生成只是消耗轮次。
-- **重新生成**：agent 依 `opinion` 生成新计划 → 再调 `schedule_confirm_write_plan` → 新卡片重新走勾选（新 `plan_id`、`round+1`）。
+- **重新生成**：agent 依 `opinion` 生成新计划 → 再调 `schedule_confirm_write_plan` → 新卡片重新走勾选（新 `plan_id`；`round` 按上面的计数模型重算——连续链未被打断时为上一张的 `round + 1`，中间有成功提交则为 1）。
 
 ## 8. 失败路径（都是结果，不是异常）
 
 | 情形 | 结果 |
 | --- | --- |
-| `rows` 为空 / 超过 50 / `reason` 空 / `rowId` 重复 | `TOOL_ARGS_INVALID`（不落 `schedule/plan_asked`） |
+| `rows` 为空 / 超过 50 / `reason` 空 / `rowId` 重复 | `TOOL_ARGS_INVALID`（不落 `schedule/plan_asked`）。超过 50 是因为 pending 位的表格超过 50 行不可读、A-7 四类信息也看不清（审批门不成立），要求 agent 分批发卡而不是静默截断 |
 | 预读 `GET /schedule/state` 失败 | `NETWORK_ERROR`（结构化 code，`retryable=true`），**不发卡** |
 | 问不到人 / 超时 / 宿主停止 | `QUESTION_UNAVAILABLE`（沿用既有结果词，语义一致），**整批不执行**，不落 `schedule/plan_answered`，不伪造答案 |
 | 全盘否定且未到上限 | `OK`，回传 `reject_all=true` + `opinion` + `round`（agent 依意见重生成） |
@@ -110,31 +110,37 @@
 | 提交时 `reject_all=true` 且 `opinion` 空 | 提交被拒（`400`），卡片保持未决，人可补写意见后重提 |
 | `toInbox=true` 但适配层未落地 | 结构化失败（`retryable=false`），**不降级为直写** |
 
-## 9. 需要人裁的项
+## 9. 待人裁与已定
 
-1. **审批门消费确认卡结论的机制（§5 路径 Z）**——给审批门新增一条授权来源，触及围栏与不变量 E（「approval 是否问人」轴）的解释：人确实被问了（在卡片上、逐行、带四类信息），但派发时不再另问。按 AGENTS.md「放宽或改判 A–F 须在 `docs/adr/` 留 ADR 并由人裁决」，**apply 前须立 ADR 并经人裁**。若否决，备选为 §5 的 Y（人被问两次）或 X（写路径绕开三个写工具）。本提案不自行改判，规格 delta 里该条 Requirement 单独成条，便于按裁决替换。
-2. **卡片载荷落会话事件日志 vs 11 §1 硬规则「排班数据不进会话事件日志」**——卡片载荷含 A-7「状态」（目标 item 当前字段值），落 `schedule/plan_asked` 即进日志。**支持落日志的证据**：11 §7.1 已把「内核/壳：把审批摘要写入 `approval/request` 并在审批条渲染」列为 A-7 补法落点之一，且现状 `tool/call` / `approval/request` 已把 `schedule_*` 的 `arguments`（含 `title` / `plainDate`）落日志，故「单次写入请求与审批展示进日志」与硬规则不冲突，硬规则约束的是**排班状态全集不作第二真相**。**若按最严读法**（任何排班字段值都不进日志）：卡片正文须改为按 `plan_id` 实时取（新增宿主读端点），日志只落 `plan_id` + 决策。**请裁读法**。
-3. **delete 行只呈现「是否采纳」一个开关**（D-10）——与已裁字面「行内两个互相独立的开关」有出入。理由：落 inbox 的映射是省略 / 清除 `plainDate`，删除没有该字段。**请裁是否接受**。
-4. **UAT 骨架位置**——本轮按任务约束写在 change 目录内（`uat.md`）；仓库约定是 `docs/verification/<change-id>-uat.md`（`openspec/config.yaml` 的 proposal 规则、`scripts/check-change.sh:19-20`）。**请裁是否补一份到 `docs/verification/`**。
-5. **`inbox` / `toInbox` 参数载体形状**——A-8 已裁「写入 API 可选收件箱落点参数」、ADR-0082 §4 已裁映射（不新增补丁，对账范围仍为 P1–P7）；本 change 只把形状定死为「适配层请求体可选 `inbox: bool` + 工具侧可选 `toInbox: bool`」。若认为这算改动 11 §2 契约面，**请裁**。
+### 9.1 仍需人裁（2 项，本提案不自行改判）
+
+1. **审批门消费确认卡结论的机制（§5 路径 Z）**——给审批门新增一条授权来源，触及围栏与不变量 E（「approval 是否问人」轴）的解释：人确实被问了（在卡片上、逐行、带四类信息），但派发时不再另问。按 AGENTS.md「放宽或改判 A–F 须在 `docs/adr/` 留 ADR 并由人裁决」，**apply 前须立 ADR 并经人裁**。若否决，备选为 §5 的 Y（人被问两次）或 X（写路径绕开三个写工具）。规格 delta 里该条 Requirement 单独成条（`specs/fences/spec.md`），便于按裁决替换。
+2. **卡片载荷落会话事件日志 vs 11 §1 硬规则「排班数据不进会话事件日志」**——卡片载荷含 A-7「状态」（目标 item 字段值），落 `schedule/plan_asked` 即进日志。**支持落日志的证据**：11 §7.1 已把「内核/壳：把审批摘要写入 `approval/request` 并在审批条渲染」列为 A-7 补法落点之一，且现状 `tool/call` / `approval/request` 已把 `schedule_*` 的 `arguments`（含 `title` / `plainDate`）落日志，故「单次写入请求与审批展示进日志」与硬规则不冲突，硬规则约束的是**排班状态全集不作第二真相**。**若按最严读法**（任何排班字段值都不进日志）：卡片正文须改为按 `plan_id` 实时取（新增宿主读端点），日志只落 `plan_id` + 决策。**请裁读法**。
+
+### 9.2 已定（Bunny 2026-12-30 裁；属可逆实现细节，用户可推翻）
+
+3. **delete 行只呈现「是否采纳」一个开关**（D-10）——**已裁：接受**。落 inbox 的映射是省略 / 清除 `plainDate`，删除没有该字段。主 spec 已补例外句，与 `specs/web-shell/spec.md`、本文件 §3 三处一致。
+4. **UAT 骨架位置**——**已裁：按仓库惯例放 `docs/verification/schedule-write-confirm-card-uat.md`**（本分支已补，`openspec/config.yaml` proposal 规则与 `scripts/check-change.sh:19-20` 只认这个位置）。change 目录内的 `uat.md` **改为指向该文件的指针**，不保留第二份骨架——两份并存会漂移，`check-change.sh` 也只校验 `docs/verification/` 那份。
+5. **`inbox` / `toInbox` 参数载体形状**——**已裁：不算改 11 §2 契约面**（A-8 已裁「写入 API 增加可选参数」，形状属落地）。定死为「适配层请求体可选 `inbox: bool` + 工具侧可选 `toInbox: bool`」；实现阶段在 11 §2 的 `POST /schedule/items` 与 `PUT /schedule/items/{id}` 两行补一句可选 `inbox` 参数说明即可，ADR-0082 §4 的映射与「不新增补丁、对账范围仍为 P1–P7」不变。
 
 ## 10. seam 与测试策略
 
-**不新增 seam**（11 §7：测试落既有 seam ② 工具契约与 ⑥ CLI 黑盒）。
+**不新增 seam**（11 §7：测试落既有 seam ② 工具契约、④ 日志追加与折叠与 ⑥ CLI 黑盒；壳判据落 shell `vitest`）。
 
 | 判什么 | seam |
 | --- | --- |
 | 工具入参校验、预读失败不发卡、载荷四类信息齐备、默认两列全选、应答回传、轮次计数与上限 | ② 工具注册与管线（工具契约） |
 | 卡片覆盖的写调用不重复提问、未覆盖的照常提问、每行至多消费一次、引用伪造被拒 | ② + ⑥ |
 | 宿主端点形状（`202` / `400` / `404`）、超时塌成 `QUESTION_UNAVAILABLE`、整批零写入 | ⑥ CLI 黑盒 + 宿主 HTTP |
+| 事件词表（三个新类型 `is_known_type` 为真、既有 28 个类型不变）与落盘形状（`schedule/plan_asked` / `plan_answered` / `plan_consumed` 载荷、`approval/request` 加 `plan_id` / `row_id` / `source`、`approval/response` 仍落盘且 `decision == "APPROVED"`） | ④ 日志追加与折叠 |
 | 壳渲染表格 / 两列开关 / 意见框 / 全盘否定 / 不新增面板页 | shell `vitest`（`shell/tests/**`） |
 
 **坏法种子**（详见 `verification-contract.md`）：默认有一列不勾；未采纳仍写入；全盘否定后仍写已勾选行；空意见被接受；换 `plan_id` 绕过轮次上限；伪造 `planId` / `rowId` 被放行；同一行被消费两次；`toInbox=true` 静默直写；预读失败仍发卡；壳把 `source: "plan_card"` 的 `approval/request` 渲染成待审批条。
 
 ## 11. 与 11 契约 / ADR-0082 / 08 契约的关系
 
-- **11 §1 硬规则**：写操作仍 `mutates=True` 走既有审批门 ✓；排班数据不进会话事件日志 → **读法待裁（§9-②）**；actor 仍由适配层在边界判定 ✓。
-- **11 §2 / §3**：只用既有单条写端点 + `GET /schedule/state`；`inbox` 参数形状见 §9-⑤；不启用 proposals / approve / reject / `X-Schedule-Actor: ai`（P6）。**现状偏差（不在本 change 修）**：`schedule_tools.py` 现状仍发 `X-Schedule-Actor: ai`（`:163,170`）并读 `/api/proposals`（`:153`），与 P6 不一致——归适配层 / 工具对齐 change。
+- **11 §1 硬规则**：写操作仍 `mutates=True` 走既有审批门 ✓；排班数据不进会话事件日志 → **读法待裁（§9.1-②）**；actor 仍由适配层在边界判定 ✓。
+- **11 §2 / §3**：只用既有单条写端点 + `GET /schedule/state`；`inbox` 参数形状见 §9.2-⑤（已定）；不启用 proposals / approve / reject / `X-Schedule-Actor: ai`（P6）。**现状偏差（不在本 change 修）**：`schedule_tools.py` 现状仍发 `X-Schedule-Actor: ai`（`:163,170`）并读 `/api/proposals`（`:153`），与 P6 不一致——归适配层 / 工具对齐 change。
 - **11 §7.1 A-7**：补法归属由本 change 定死并记录（§4）✓；现状缺口列为实现阶段必须补齐项。
 - **11 §8 A-8**：两列开关 / 三种结果 / 全盘否定 / 写入 API 可选参数 / 不新增面板页 / 不恢复待确认区 / 承载方式由实现 change 定——本 change 即该实现 change 的规格面。
 - **ADR-0082 §2.2 / §4**：审批内容四类信息、审批门保留、副本补丁清单 P1–P7 不变（A-8 参数不新增补丁）。
