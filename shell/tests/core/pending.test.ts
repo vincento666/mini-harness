@@ -79,6 +79,25 @@ describe("pendingInteractions", () => {
       ]),
     ).toEqual([]);
   });
+
+  it("审批简报（A-7）随请求带进来；没有就是 null", () => {
+    seq = 0;
+    const [withBrief] = pendingInteractions([
+      event("approval/request", {
+        tool_call_id: "c1",
+        name: "schedule_update_item",
+        arguments: { id: "T03" },
+        brief: "【状态】version=3\n【schema】title\n【上下文】无\n【改动理由】改标题",
+      }),
+    ]);
+    expect(withBrief.kind === "approval" && withBrief.brief).toBe(
+      "【状态】version=3\n【schema】title\n【上下文】无\n【改动理由】改标题",
+    );
+    const [withoutBrief] = pendingInteractions([
+      event("approval/request", { tool_call_id: "c2", name: "bash", arguments: { command: "ls" } }),
+    ]);
+    expect(withoutBrief.kind === "approval" && withoutBrief.brief).toBeNull();
+  });
 });
 
 describe("remainingSeconds", () => {

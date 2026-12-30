@@ -35,6 +35,8 @@ export interface PendingApproval {
   stepId: string;
   name: string;
   args: Record<string, unknown>;
+  /** 工具在提问前现算的审批简报（A-7：状态 / schema / 上下文 / 改动理由）；没有就是 null。 */
+  brief: string | null;
   seq: number;
 }
 
@@ -68,6 +70,7 @@ export function pendingInteractions(records: readonly EventRecord[]): PendingInt
           stepId: typeof record.payload.step_id === "string" ? record.payload.step_id : "",
           name: typeof record.payload.name === "string" ? record.payload.name : "工具",
           args: argsOf(record.payload.arguments),
+          brief: typeof record.payload.brief === "string" ? record.payload.brief : null,
           seq: record.seq,
         });
         break;

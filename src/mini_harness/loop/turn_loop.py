@@ -391,8 +391,14 @@ def _todo_event_payload(call: ToolCall, outcome: str) -> dict[str, Any] | None:
     return {"items": normalized}
 
 
-def _approval_request_payload(step_id: str, call: ToolCall) -> dict[str, Any]:
-    """`approval/request` 的形状；计划复核额外带 `purpose` 与计划正文（M14c）。"""
+def _approval_request_payload(
+    step_id: str, call: ToolCall, brief: str | None = None
+) -> dict[str, Any]:
+    """`approval/request` 的形状；计划复核额外带 `purpose` 与计划正文（M14c）。
+
+    `brief` 是工具在提问前现算的审批简报（A-7）：宿主的审批门只看这条落盘记录，壳的审批条
+    也只读它——所以四类信息必须随记录一起走，不能只留在 `detail` 里。
+    """
     payload: dict[str, Any] = {
         "step_id": step_id,
         "tool_call_id": call.id,
@@ -402,6 +408,8 @@ def _approval_request_payload(step_id: str, call: ToolCall) -> dict[str, Any]:
     if call.name == "exit_plan_mode":
         payload["purpose"] = "plan-review"
         payload["plan"] = call.arguments.get("plan", "")
+    if brief:
+        payload["brief"] = brief
     return payload
 
 
@@ -475,7 +483,7 @@ async def _dispatch_batch(
             return False
         return True
 
-    def ask_logged(call: ToolCall) -> bool:
+    def ask_logged(call: ToolCall, brief: str | None = None) -> bool:
         """「要问人」在提问之前先落盘：`approval/request` 先到日志，再到人跟前（D12）。
 
         写不进去就不问人——这一批已经注定失败，把人挂在提问前没有意义。
@@ -485,7 +493,7 @@ async def _dispatch_batch(
             [
                 (
                     "approval/request",
-                    _approval_request_payload(step_id, call),
+                    _approval_request_payload(step_id, call, brief),
                 )
             ],
         )

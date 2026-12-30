@@ -44,7 +44,8 @@ class DispatchOutcome:
 PLAN_BLOCKED_TOOLS: frozenset[str] = frozenset({"subagent", "team_spawn", "team_stop"})
 
 # 「要问人」的落盘钩子：提问之前先写 `approval/request`，写不进去就不问人（ADR-0002 第 9 条）。
-ApprovalAsked = Callable[[ToolCall], bool]
+# 第二个入参是审批简报（A-7）：工具现算出来的四类信息，随 `approval/request` 一起落盘。
+ApprovalAsked = Callable[[ToolCall, str | None], bool]
 
 
 async def dispatch_tool_call(
@@ -111,7 +112,7 @@ async def dispatch_tool_call(
             return finished(
                 DispatchOutcome(ToolResult("TOOL_ARGS_INVALID", "计划模式未开启，不能提交计划"))
             )
-        if on_approval_request is not None and not on_approval_request(call):
+        if on_approval_request is not None and not on_approval_request(call, None):
             return finished(DispatchOutcome(ToolResult("TOOL_IO_FAILED", "计划复核写不进日志")))
         plan_approval = await approval_gate.request(
             tool_call_id=call.id, tool_name=call.name, detail="计划复核"
@@ -146,8 +147,16 @@ async def dispatch_tool_call(
 
     approval: ApprovalDecision | None = None
     if decision.outcome == "NEEDS_APPROVAL":
+        # A-7：工具给了简报钩子就在提问前现算，审批内容与落盘的 `approval/request` 一起带上。
+        brief = (
+            None
+            if definition.approval_brief is None
+            else await definition.approval_brief(args, context)
+        )
         question = decision.detail or args.approval_detail()
-        if on_approval_request is not None and not on_approval_request(call):
+        if brief:
+            question = f"{question}\n{brief}" if question else brief
+        if on_approval_request is not None and not on_approval_request(call, brief):
             return finished(
                 DispatchOutcome(
                     ToolResult(
