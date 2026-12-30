@@ -464,6 +464,11 @@ export default function Composer() {
                   <span className="sep">·</span>沙箱：{permissionLabel(shownPermission)}
                   <span className="sep">·</span>审批：询问
                 </p>
+                {pending.brief === null ? null : (
+                  <pre data-testid="approval-brief" className="approval-brief">
+                    {pending.brief}
+                  </pre>
+                )}
               </div>
             </div>
             <div className="approval-foot">
