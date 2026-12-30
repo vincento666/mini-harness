@@ -2,6 +2,7 @@
 
 - 源仓库：`schedule-workbench`（本地 `/Users/vincento/work/develop/schedule-workbench`，提交 `233705f`）
 - 迁移纪律：只复制，不改源仓；`core/` 下逐字节复制（依赖 workbench 私有类型/模块时只改 import 或最小适配并在下方记录），测试只改 import 说明符与必要适配，断言值不变。
+- 基线核验（2026-12-30 实测）：`233705f` 与远端 `main@9d51e01`、冻结基线 `trial/agent-rd@690eed0` 属同一条线性历史（`233705f → 9d51e01 → 690eed0`，`690eed0` 是 main head 的后代）；三者产品源码路径（`packages/`、`web/app/`、`src/`、`tests/{core,web,cli,skill}`）两两 diff 为空，本清单全部源文件与已复制测试的 blob sha256 三处一致，因此**不需要重新复制**，基线提交沿用 `233705f`。源仓本地另有 docs-only 提交 `04b6e1e`（`docs/audits/`），产品源码未变。
 
 | 目标（sunday 仓库） | 来源（workbench） | sha256 |
 | --- | --- | --- |
