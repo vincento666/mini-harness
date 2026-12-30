@@ -9,7 +9,7 @@
 - **`exp/agent-team-0.1.5` 是唯一干线**：feature 从 exp 切、新分支首推前 rebase、PR 开出后 `git merge exp` 对齐；nightly 是 exp 的只读日快照；release 从 exp 切；`main` 只读，只在发版点由 release PR 收口。
 - **当前分歧已越过发版对齐阈值**：exp 领先 main `383` 个提交、`895` 个文件、`+94,330/−2,727` 行（measured），应立即进入发版对齐评估；但触发的是对齐与准备，合 `main` 仍受 05 的壳稳定门、三端 `gates`、独立验收 PASS 与用户人审约束（05 原文，measured）。
 - **下一版版本号已定 `2.0.0`**（用户裁决 2026-12-28）：release 从 exp 切 `release/2.0.0`；nightly 版本形态 `2.0.0-nightly.<日期>.<sha>`；版本落点与 tag 现状见 §5（实测）。
-- **workbench 迁入选「本地服务」**：workbench 仓库只保留 `packages/core` 与无旧 UI 的本地服务，mini 的 exp 只放适配器；不选 vendored 包。收口与冻结见 §8。
+- **workbench 迁入形态已裁（2026-12-30，A-1）**：适配层 = 独立 Node 适配进程 + workbench core 可改副本（vendored，基线 `trial/agent-rd@690eed0`，补丁 P1–P7 只做单向重放）；「Python 自持」与「纯 HTTP 转发」两条维持否决。收口与冻结见 §8。
 
 ## 1. 分支模型
 
@@ -106,9 +106,9 @@ git push origin v2.0.0
 | release PR 与 main 冲突 | 停下；检查 main 是否被直接写过；只允许在 release 侧补齐后重开 release PR，不改写 main。 |
 | exp 上已合入的改动回滚 | 在 exp 上 `git revert <sha>`（走 PR 与门禁），不改写历史；release 未切则无需额外动作，已切则 cherry-pick revert 到 release。 |
 | 已发布版本回滚 | 在 exp 落新的 `fix:`/revert，cherry-pick 到 release，新开 patch release PR 到 main；禁止 force push/改写 main 与 tag。 |
-| workbench 迁入回滚 | 关闭/回退 mini 的适配器 PR，停本地服务；排班数据留在 workbench 工作区 JSON，不写会话事件日志，无需数据迁移（inferred，待实现确认）。 |
+| workbench 迁入回滚 | 关闭/回退 mini 的适配进程与副本补丁，停适配进程；排班数据留在 workbench 工作区 JSON，不写会话事件日志，无需数据迁移（inferred，待实现确认）。 |
 
-## 7. workbench core 迁入：vendored 包 vs 本地服务
+## 7. workbench core 迁入形态（已裁：Node 适配进程 + core 可改副本）
 
 **现状（measured，2026-12-28）**
 
@@ -116,6 +116,8 @@ git push origin v2.0.0
 - 曾提出但已裁决关闭、不合入的铺垫：PR #6（`feat/schedule-api-sse-core@c4dcd62`）加 `schedule/changed` 事件总线、`refTaskId`、proposal reject；PR #7（`feat/schedule-api-sse-web@89caed3`）加 `/api/events` SSE、proposal 路由与 `schedule-http`（相对 feat-core 20 文件 +366/−31）；现状与承接见 §8。
 - mini 侧已在途：PR #223（open，docs）给出 08 契约（内部 Schedule API + SSE + 6 个 `schedule_*` 工具）；PR #228（open，9 文件 / +398−2）已按 08 实现 loopback HTTP 客户端、同源 `/api/schedule/*` 代理、本机 token 与结构化错误（measured，GitHub PR 元数据）。
 - 边界：排班数据不进会话事件日志；任务/团队真相归 mini 日志，日程真相归 workbench；两边只用可选 `refTaskId` 关联（05 §3.4 / 08 §2，measured）；`refTaskId` 随 #6 关闭改由 mini `exp` 迁移清单承接（见 §8）。
+
+**已裁（2026-12-30，A-1）**：下表是 2026-12-28 的候选对比，**结论已被取代**——形态为「独立 Node 适配进程 + workbench core 可改副本（vendored，基线 `690eed0`）」，「Python 自持」与「纯 HTTP 转发」两条维持否决（ADR-0082 §6）。下表按历史记录保留，不再作为取舍依据。
 
 | 维度 | 候选 A：vendored 包 | 候选 B：本地服务 |
 | --- | --- | --- |
@@ -129,18 +131,18 @@ git push origin v2.0.0
 | 与在途工作 | 与 #223 08 契约、#228 本地服务适配器方向相反，需推翻重做 | 与 #223/#228 一致，可沿用 08 契约与已写测试；workbench #6/#7 已裁决关闭（见 §8） |
 | 旧 UI 退场 | 无需 workbench 服务，但 core 拷走后旧 UI 仍可独立存在 | workbench 冻结在 `690eed0`，旧 `web/` 不再维护；headless 服务抽取/适配由 mini 侧承接（见 §8） |
 
-**取舍建议：选 B 本地服务。**
+**已裁结论（2026-12-30，A-1）：Node 适配进程 + workbench core 可改副本。**
 
-理由：① 保持 mini Python 核心不被 Node/TS 双栈污染，符合「技术栈切换不留旧栈痕迹」；② workbench 仓库正好收敛为「core 库 + 排期服务」来源，旧 UI 冻结而不必把 UI 依赖一起搬进 mini；③ #223 的 08 契约与 #228 的适配器已按此方向在途，改选 A 会作废在途实现并触发大体积 PR 豁免；④ 服务可独立升级/回滚，故障以 `SCHEDULE_UNAVAILABLE` 结构化返回，不崩回合。
+理由：① 适配层需要 core 的真实语义（`itemBaseSchema`、级联、undo 落盘），纯 HTTP 转发拿不到可改的写入面，Python 自持等于把 core 重写一遍；② 独立 Node 适配进程把双栈限制在适配层，mini 的 Python 内核只认 `schedule_*` 工具与同源代理；③ 副本以 `trial/agent-rd@690eed0` 为基线、只做 P1–P7 的单向重放，上游只读冻结、不回写 workbench；④ 上游不可达仍以 `SCHEDULE_UNAVAILABLE` 结构化返回，不崩回合。
 
-**B 的落地条件（缺一不可）**
+**落地条件（已裁口径，缺一不可）**
 
-1. workbench 仓库冻结在 `trial/agent-rd@690eed0`，只读；不再接受 workbench 侧任何 change；旧 `web/` 不再维护。服务化所需的抽取/适配由 mini `exp` 侧承接，不回 workbench 改（见 §8）。
-2. 08 契约为唯一接口真相；服务提供健康/版本端点，mini 记录兼容的 workbench 冻结基线 `690eed0`；只做加法变更，破坏性变更须升版本 + ADR。
-3. mini 的 exp 只放适配器与迁移承接：`schedule_*` 工具、同源代理、loopback 默认 `http://127.0.0.1:3210`、本机 token、`trust_env=False`；排班数据不写会话日志，只加可选 `refTaskId`（由 mini 侧承接）。
+1. workbench 仓库冻结在 `trial/agent-rd@690eed0`，只读；不再接受 workbench 侧任何 change；旧 `web/` 不再维护。副本只含 `packages/core`（13 文件 / 1,494 行），`web/app/api` 的 16 个 route 与 `http-adapter.ts` 不进副本，由适配进程按 11 契约面实现（见 §8）。
+2. 08 契约为唯一接口真相；适配进程按契约面提供健康/版本端点，mini 记录兼容的 workbench 冻结基线 `690eed0`；只做加法变更，破坏性变更须升版本 + ADR。
+3. mini 侧放适配进程与迁移承接：`schedule_*` 工具、同源代理、loopback 默认 `http://127.0.0.1:3210`、本机 token、`trust_env=False`；排班数据不写会话日志，只加可选 `refTaskId`（由 mini 侧承接）。
 4. 安全边界：只接受 loopback，不对外暴露；上游不可达/非 loopback 一律结构化错误，不崩回合。
-5. PR 拆分：mini 侧适配器/迁移改动在 mini `exp` 按 change 拆 PR，单 PR ≤400 行/≤20 文件、三端 gates、独立验收；workbench 侧不再有新增 PR/改动；不做跨仓库混合 PR。
-6. 兜底：若 mini 侧无法在发版对齐前完成 headless 服务抽取/适配，可临时降级为 vendored 包，但须立 ADR 记录双栈与同步代价，不得默认化（待核）。
+5. PR 拆分：vendored core（`packages/core` 整包）进**一个** PR，允许超过单 PR ≤400 行/≤20 文件上限（2026-12-30 人裁豁免：跨仓库验收要求未修改文件与 `690eed0` 的 SHA-256 一致、修改文件差异只等于 P1–P7，整包进同一提交才能做漂移检查）；适配层与补丁 P1–P7 另起 PR，仍受 ≤400 行/≤20 文件、三端 gates 与独立验收约束；workbench 侧不再有新增 PR/改动；不做跨仓库混合 PR。
+6. 兜底：副本 owner 为 exp 侧适配层维护者（单写者），冻结期只单向重放 P1–P7；补丁清单随 ADR + SOURCE manifest 记录；解冻或换基线须立新 ADR 记录双栈与同步代价，不得默认化。
 
 ## 8. workbench 收口与冻结
 
@@ -162,7 +164,7 @@ git push origin v2.0.0
 
 - workbench 仓库不再开新 change / PR、不合入任何提交；core 或排期服务如需改动/补能力，一律在 mini `exp` 的迁移清单立项，由 mini 侧承接。
 - 只读来源基线固定为 `trial/agent-rd@690eed0`（`main@9d51e01` 落后，实测）；是否另设仓库归档/只读保护待核。
-- 与 §7「本地服务」的关系：workbench 冻结后，服务化所需的抽取、适配与补能力全部在 mini `exp` 侧承接，不回 workbench 改。
+- 与 §7 已裁形态的关系：workbench 冻结后，core 副本、适配进程与补能力全部在 mini 侧承接，不回 workbench 改。
 
 ## 9. 待核 / 待拍板
 
