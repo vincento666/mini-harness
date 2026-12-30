@@ -53,6 +53,13 @@ from mini_harness.cli.provider_store import (
 from mini_harness.cli.schedules import make_scheduler, patch_task, task_from_body, task_view
 from mini_harness.cli.serve import StreamPump, sse_frame, stream_end_frame
 from mini_harness.commands import command_catalog, direct_skill
+from mini_harness.config import (
+    ConfigFailure,
+    ScheduleIntegration,
+    build_schedule_integration,
+    discover_config,
+    load_config,
+)
 from mini_harness.credentials import CredentialFailure, Credentials, detect_keychain
 from mini_harness.events import LogReadFailure, read_events
 from mini_harness.events.fold import fold
@@ -116,7 +123,12 @@ from mini_harness.skills import (
     skill_roots,
 )
 from mini_harness.tools.command_runner import SandboxUnavailable
-from mini_harness.tools.schedule_tools import local_schedule_token, schedule_base_url
+from mini_harness.tools.schedule_tools import (
+    DEFAULT_SCHEDULE_URL,
+    SCHEDULE_URL_ENV,
+    local_schedule_token,
+    normalize_schedule_url,
+)
 from mini_harness.tools.team_messaging import TEAM_QUEUE_FULL
 from mini_harness.tools.write_deny import WriteDenyProvider, write_deny_provider_for
 
@@ -136,6 +148,7 @@ RATE_WINDOW_SECONDS = 60.0
 # 「变更类」= 会改服务端状态的请求；GET/HEAD/OPTIONS 不计入限流。
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 SCHEDULE_PREFIX = "/schedule"
+# SSE 是长连接：读超时对它恒为 `None`（既有行为）；普通请求的读超时取生效配置（已裁 P-3）。
 _SCHEDULE_PROXY_TIMEOUT = httpx.Timeout(connect=2.0, read=None, write=5.0, pool=2.0)
 _SCHEDULE_STRIP = frozenset(
     "host authorization content-length connection keep-alive transfer-encoding te trailer "  # noqa: SIM905
@@ -489,6 +502,25 @@ def _peer(request: web.Request) -> str:
     return request.remote or "unknown"
 
 
+def _host_schedule_integration(state: HostState) -> ScheduleIntegration | None:
+    """`/schedule/*` 代理与日程工具同源读同一份 `[integrations.schedule]`（已裁 P-2，2026-12-30）。
+
+    读不到配置或形状不对时返回 `None`：会话装配会把同一份配置当参数错误报出来，代理这一侧按
+    「关闭」处理（沿用既有 `_schedule_url is None` 分支），服务器启动期不因此炸掉。
+    """
+    workspace = (
+        Path(state.defaults.workspace) if state.defaults.workspace is not None else Path.cwd()
+    )
+    path = discover_config(workspace, state.defaults.config)
+    if path is None:
+        return ScheduleIntegration()
+    values = load_config(path)
+    if isinstance(values, ConfigFailure):
+        return None
+    integration = build_schedule_integration(values.get("integrations"))
+    return None if isinstance(integration, ConfigFailure) else integration
+
+
 def _capabilities(state: HostState) -> dict[str, bool | int]:
     """启动期快照：权限开关与资源上限，供壳在新会话面板事前预判。
 
@@ -529,10 +561,16 @@ class HostServer:
         self._tls = tls
         self._ssl_context = ssl_context
         self._static_root = static_root
-        try:
-            self._schedule_url: str | None = schedule_base_url()
-        except ValueError:
-            self._schedule_url = None
+        integration = _host_schedule_integration(state)
+        self._schedule_read_timeout = (integration or ScheduleIntegration()).timeout
+        self._schedule_url: str | None = None
+        if integration is not None and integration.enabled:
+            # 已裁 P-4：配置显式 url 优先，迁移窗口内环境变量兜底，两者都没有才取缺省。
+            raw = integration.url or os.environ.get(SCHEDULE_URL_ENV) or DEFAULT_SCHEDULE_URL
+            try:
+                self._schedule_url = normalize_schedule_url(raw)
+            except ValueError:
+                self._schedule_url = None
         session_dir = state.defaults.session_dir
         self._session_root = (
             Path(session_dir) if session_dir is not None else Path.cwd() / "sessions"
@@ -672,7 +710,11 @@ class HostServer:
 
     # fmt: off
     async def _schedule_proxy(self, request: web.Request) -> web.StreamResponse:
-        """同源 `/schedule/*` → 日程服务 `/api/*`；透传 epoch/revision 头与 SSE 原始流。"""
+        """同源 `/schedule/*` → 日程服务 `/api/*`；透传 epoch/revision 头与 SSE 原始流。
+
+        `enabled = false` 与地址无效共用同一个门（已裁 P-2）：`_schedule_url is None` 时按既有
+        结构化错误返回。读超时取生效配置，SSE 除外——长连接不能被读超时掐断。
+        """
         if self._schedule_url is None:
             return _error(400, "SCHEDULE_INVALID_ARGUMENT", "日程服务地址无效或不是 loopback")
         tail = unquote(request.match_info.get("tail", ""))
@@ -685,7 +727,10 @@ class HostServer:
         headers["authorization"] = f"Bearer {local_schedule_token()}"
         headers["host"] = urlsplit(self._schedule_url).netloc
         origin, body = request.headers.get("Origin"), await request.read()
-        async with httpx.AsyncClient(trust_env=False, timeout=_SCHEDULE_PROXY_TIMEOUT) as client:
+        streaming = "text/event-stream" in request.headers.get("Accept", "").lower()
+        timeout = _SCHEDULE_PROXY_TIMEOUT if streaming else httpx.Timeout(
+            connect=2.0, read=self._schedule_read_timeout, write=5.0, pool=2.0)
+        async with httpx.AsyncClient(trust_env=False, timeout=timeout) as client:
             try:
                 outgoing = client.build_request(request.method, url, headers=headers, content=body)
                 upstream = await client.send(outgoing, stream=True)
