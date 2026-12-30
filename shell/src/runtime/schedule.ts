@@ -57,17 +57,6 @@ export async function deleteScheduleItem(id: string): Promise<ScheduleMeta & { d
   const raw = (await response.json().catch(() => ({}))) as { deleted?: boolean; id?: string };
   return { deleted: raw.deleted ?? true, id: raw.id ?? id, ...metaOf(response) };
 }
-export async function fetchPendingProposals(): Promise<ScheduleMeta & { proposals: ScheduleProposal[] }> {
-  const response = await request("/schedule/proposals?state=pending");
-  if (!response.ok) throw await failure(response);
-  return { proposals: ((await response.json()) as { proposals: ScheduleProposal[] }).proposals ?? [], ...metaOf(response) };
-}
-export async function decideProposal(proposalId: string, operationId: string, action: "approve" | "reject"): Promise<ScheduleMeta & { item: ScheduleItem | null; proposal: ScheduleProposal | null }> {
-  const response = await request(`/schedule/proposals/${encodeURIComponent(proposalId)}/operations/${encodeURIComponent(operationId)}/${action}`, { method: "POST" });
-  if (!response.ok) throw await failure(response);
-  const body = (await response.json()) as { item?: ScheduleItem | null; proposal?: ScheduleProposal | null };
-  return { item: body.item ?? null, proposal: body.proposal ?? null, ...metaOf(response) };
-}
 export async function timerAction(action: "start" | "pause" | "resume" | "stop", itemId?: string): Promise<ScheduleMeta & { activeTimer: ActiveTimer | null; item: ScheduleItem | null }> {
   const response = await request(`/schedule/timer/${action}`, action === "start" ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId, mode: "countdown" }) } : { method: "POST" });
   if (!response.ok) throw await failure(response);
