@@ -14,13 +14,6 @@ test.skip(
   "独立日程融合验收套件：cd shell && npx playwright test --config=e2e/playwright.schedule.config.ts",
 );
 
-interface PendingCreate {
-  status: string;
-  item: { id: string; title: string };
-  proposalId: string;
-  operationId: string;
-}
-
 async function openSchedule(page: Page): Promise<void> {
   await page.goto("/");
   await page.getByTestId("schedule-open").click();
@@ -139,38 +132,15 @@ test("全链路：入口→助手→五视图→范围过滤→检查器写入�
   expect(persisted.item).toMatchObject({ title: "撰写周报", version: 5 });
 });
 
-test("收件箱待确认：manual_each 下 AI 提案批准/拒绝", async ({ page, request }) => {
-  const created: PendingCreate[] = [];
-  for (const title of ["AI 待批准", "AI 待拒绝"]) {
-    const response = await request.post("/api/schedule/items", {
-      headers: { ...AUTH, "X-Schedule-Actor": "ai" },
-      data: { title, kind: "task", projectId: "personal", estimatedMinutes: 30 },
-    });
-    expect(response.status()).toBe(202);
-    const body = (await response.json()) as PendingCreate;
-    expect(body.status).toBe("pending");
-    created.push(body);
-  }
-  const beforeResponse = await request.get("/api/schedule/state", { headers: AUTH });
-  expect(beforeResponse.status()).toBe(200);
-  const before = (await beforeResponse.json()) as { items: Array<{ title: string }> };
-  expect(before.items.some((entry) => entry.title === "AI 待批准")).toBe(false);
-
+test("收件箱只有待排期区：没有待确认区，也不请求 proposals", async ({ page }) => {
+  const proposalRequests: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/api/schedule/proposals")) proposalRequests.push(request.url()); });
   await openSchedule(page);
   await page.getByTestId("schedule-inbox").click();
   await expect(page.getByTestId("schedule-inbox-pop")).toBeVisible();
-  for (const proposal of created) await expect(page.getByTestId(`pending-${proposal.operationId}`)).toBeVisible();
-  await shot(page, "08-inbox-pending.png");
-
-  await page.getByTestId(`pending-approve-${created[0].operationId}`).click();
-  await expect(page.getByTestId(`pending-${created[0].operationId}`)).toHaveCount(0);
-  await expect(page.getByTestId(`inbox-item-${created[0].item.id}`)).toBeVisible();
-  await page.getByTestId(`pending-reject-${created[1].operationId}`).click();
-  await expect(page.getByTestId(`pending-${created[1].operationId}`)).toHaveCount(0);
-
-  const afterResponse = await request.get("/api/schedule/state", { headers: AUTH });
-  expect(afterResponse.status()).toBe(200);
-  const after = (await afterResponse.json()) as { items: Array<{ title: string }> };
-  expect(after.items.some((entry) => entry.title === "AI 待批准")).toBe(true);
-  expect(after.items.some((entry) => entry.title === "AI 待拒绝")).toBe(false);
+  await expect(page.getByTestId("inbox-item-U1")).toBeVisible();
+  await expect(page.locator('[data-testid^="pending-"]')).toHaveCount(0);
+  await expect(page.getByText("待确认", { exact: true })).toHaveCount(0);
+  await shot(page, "08-inbox-scheduled-only.png");
+  expect(proposalRequests).toEqual([]);
 });

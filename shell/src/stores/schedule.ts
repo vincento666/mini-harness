@@ -1,16 +1,16 @@
 import { create } from "zustand";
 import { ApiError } from "../runtime/http";
-import { connectScheduleStream, createScheduleItem, decideProposal, fetchPendingProposals, fetchScheduleState, itemSnapshot, timerAction, updateScheduleItem, type ActiveTimer, type ScheduleCalMode, type ScheduleChanged, type ScheduleItem, type ScheduleItemCreate, type ScheduleItemPatch, type ScheduleProject, type ScheduleProposal, type ScheduleScope, type ScheduleStage, type ScheduleView } from "../runtime/schedule";
+import { connectScheduleStream, createScheduleItem, fetchScheduleState, itemSnapshot, timerAction, updateScheduleItem, type ActiveTimer, type ScheduleCalMode, type ScheduleChanged, type ScheduleItem, type ScheduleItemCreate, type ScheduleItemPatch, type ScheduleProject, type ScheduleScope, type ScheduleStage, type ScheduleView } from "../runtime/schedule";
 
 export interface ScheduleUndo { itemId: string; before: ScheduleItemPatch; }
 interface ScheduleStore {
   open: boolean; assistantSessionId: string | null; epoch: string | null; revision: number; workspace: Record<string, unknown> | null;
   today: string; rangeStart: string; rangeEnd: string; projects: ScheduleProject[]; items: ScheduleItem[]; stages: ScheduleStage[];
-  activeTimer: ActiveTimer | null; pendingProposals: ScheduleProposal[]; selectedId: string | null; undoStack: ScheduleUndo[];
+  activeTimer: ActiveTimer | null; selectedId: string | null; undoStack: ScheduleUndo[];
   view: ScheduleView; calMode: ScheduleCalMode; scope: ScheduleScope; inboxOpen: boolean; error: string | null;
   connect: () => Promise<void>; disconnect: () => void; loadState: () => Promise<void>; openAssistant: () => void; closeAssistant: () => void;
-  setView: (view: ScheduleView) => void; setCalMode: (mode: ScheduleCalMode) => void; setScope: (scope: ScheduleScope) => void; selectItem: (id: string | null) => void; toggleInbox: () => void; loadPending: () => Promise<void>;
-  writeItem: (id: string, patch: ScheduleItemPatch) => Promise<boolean>; createItem: (body: ScheduleItemCreate) => Promise<boolean>; undo: () => Promise<void>; timer: (action: "start" | "pause" | "resume" | "stop", itemId?: string) => Promise<void>; decide: (proposalId: string, operationId: string, action: "approve" | "reject") => Promise<void>;
+  setView: (view: ScheduleView) => void; setCalMode: (mode: ScheduleCalMode) => void; setScope: (scope: ScheduleScope) => void; selectItem: (id: string | null) => void; toggleInbox: () => void;
+  writeItem: (id: string, patch: ScheduleItemPatch) => Promise<boolean>; createItem: (body: ScheduleItemCreate) => Promise<boolean>; undo: () => Promise<void>; timer: (action: "start" | "pause" | "resume" | "stop", itemId?: string) => Promise<void>;
   applyChanged: (event: ScheduleChanged) => void; setError: (error: string | null) => void;
 }
 
@@ -22,7 +22,7 @@ let started = false;
 export const useScheduleStore = create<ScheduleStore>((set, get) => ({
   open: false, assistantSessionId: null, epoch: null, revision: 0, workspace: null,
   today: "", rangeStart: "", rangeEnd: "", projects: [], items: [], stages: [],
-  activeTimer: null, pendingProposals: [], selectedId: null, undoStack: [],
+  activeTimer: null, selectedId: null, undoStack: [],
   view: "matrix", calMode: "month", scope: "mine", inboxOpen: false, error: null,
 
   async loadState() {
@@ -31,10 +31,6 @@ export const useScheduleStore = create<ScheduleStore>((set, get) => ({
       const { state } = snapshot;
       set({ epoch: snapshot.epoch, revision: snapshot.revision, workspace: state.workspace ?? null, today: state.today ?? "", rangeStart: state.rangeStart ?? state.today ?? "", rangeEnd: state.rangeEnd ?? "", projects: state.projects ?? [], items: state.items ?? [], stages: state.stages ?? [], activeTimer: state.activeTimer ?? null, error: null });
     } catch (error) { set({ error: messageOf(error) }); }
-  },
-
-  async loadPending() {
-    try { const result = await fetchPendingProposals(); set({ pendingProposals: result.proposals }); } catch { /* 待确认区可空，不打断主视图 */ }
   },
 
   async connect() {
@@ -61,7 +57,7 @@ export const useScheduleStore = create<ScheduleStore>((set, get) => ({
   setCalMode(calMode) { set({ calMode }); },
   setScope(scope) { set({ scope }); },
   selectItem(id) { set({ selectedId: id }); },
-  toggleInbox() { const inboxOpen = !get().inboxOpen; set({ inboxOpen }); if (inboxOpen) void get().loadPending(); },
+  toggleInbox() { set({ inboxOpen: !get().inboxOpen }); },
   setError(error) { set({ error }); },
 
   async writeItem(id, patch) {
@@ -91,13 +87,6 @@ export const useScheduleStore = create<ScheduleStore>((set, get) => ({
     catch (error) { set({ error: messageOf(error) }); }
   },
 
-  async decide(proposalId, operationId, action) {
-    try {
-      const result = await decideProposal(proposalId, operationId, action), state = get(), rest = state.pendingProposals.filter((p) => p.id !== proposalId), remaining = (result.proposal?.operations ?? []).filter((op) => op.state === "pending");
-      set({ pendingProposals: result.proposal && remaining.length > 0 ? [...rest, { ...result.proposal, operations: remaining }] : rest, items: result.item ? upsert(state.items, result.item) : state.items, error: null, epoch: result.epoch || state.epoch, revision: Math.max(state.revision, result.revision) });
-    } catch (error) { set({ error: messageOf(error) }); }
-  },
-
   applyChanged(event) {
     const state = get();
     if (state.epoch === null || event.epoch !== state.epoch) { void state.loadState(); return; }
@@ -113,7 +102,6 @@ export const useScheduleStore = create<ScheduleStore>((set, get) => ({
     else if (event.entity === "stage") next.stages = event.action === "deleted" ? state.stages.filter((x) => x.id !== id) : put(state.stages, event.stage as ScheduleStage | null | undefined);
     else if (event.entity === "workspace") next.workspace = event.action === "deleted" ? null : (event.workspace ?? state.workspace);
     else if (event.entity === "timer") next.activeTimer = event.action === "deleted" ? null : (event.activeTimer ?? null);
-    else if (event.entity === "proposal") { const rest = state.pendingProposals.filter((p) => p.id !== (event.id ?? event.proposal?.id)); next.pendingProposals = event.action === "deleted" || !event.proposal || event.proposal.state === "applied" || event.proposal.state === "rejected" ? rest : [...rest, event.proposal]; }
     set(next);
   },
 }));
