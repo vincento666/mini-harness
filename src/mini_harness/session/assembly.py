@@ -24,6 +24,7 @@ from mini_harness.config import (
     build_goal_policy,
     build_memory_options,
     build_registry,
+    build_schedule_integration,
     build_subagent_policy,
     build_team_budget,
     build_team_enabled,
@@ -403,6 +404,11 @@ def assemble(
     memory_options = build_memory_options(layered.memory)
     if isinstance(memory_options, ConfigFailure):
         return Failure("INVALID_ARGUMENT", memory_options.detail, EXIT_INVALID_ARGUMENT)
+    # 日程集成开关（`[integrations.schedule]`）：同时门控六个 `schedule_*` 工具与宿主
+    # `/schedule/*` 代理；关闭时 url / timeout 照样校验形状（已裁 P-1..P-4，2026-12-30）。
+    schedule_integration = build_schedule_integration(layered.integrations)
+    if isinstance(schedule_integration, ConfigFailure):
+        return Failure("INVALID_ARGUMENT", schedule_integration.detail, EXIT_INVALID_ARGUMENT)
     team_budget = build_team_budget(layered.team)
     if isinstance(team_budget, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_budget.detail, EXIT_INVALID_ARGUMENT)
@@ -506,6 +512,7 @@ def assemble(
         # 成员模型在 mock 下无处生效：装配期就拒，不等派发期（D4）。
         provider=provider_name,
         legacy=layered.subagent,
+        schedule=schedule_integration,
     )
     if isinstance(team_table, ConfigFailure):
         return Failure("INVALID_ARGUMENT", team_table.detail, EXIT_INVALID_ARGUMENT)
@@ -519,12 +526,14 @@ def assemble(
             skills=skills,
             recall_enabled=memory_options.recall,
             provider=provider_name,
+            schedule=schedule_integration,
         )
     subagent_policy = build_subagent_policy(
         layered.subagent,
         skills,
         recall_enabled=memory_options.recall,
         team_presets=team_catalog,
+        schedule=schedule_integration,
     )
     if isinstance(subagent_policy, ConfigFailure):
         return Failure("INVALID_ARGUMENT", subagent_policy.detail, EXIT_INVALID_ARGUMENT)
@@ -534,6 +543,7 @@ def assemble(
         subagent_policy=subagent_policy,
         recall_enabled=memory_options.recall,
         capabilities=capabilities,
+        schedule=schedule_integration,
     )
     if isinstance(registry, ConfigFailure):
         return Failure("INVALID_ARGUMENT", registry.detail, EXIT_INVALID_ARGUMENT)

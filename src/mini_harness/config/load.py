@@ -38,6 +38,9 @@ SETTINGS_FIELDS: dict[str, tuple[type[Any], ...]] = {
     "team": (dict,),
     # 记忆开关：目前只有 `recall`（默认关闭），校验在 config/assembly.build_memory_options。
     "memory": (dict,),
+    # 集成配置：目前只有 `[integrations.schedule]`（enabled / url / timeout），校验在
+    # config/assembly.build_schedule_integration。
+    "integrations": (dict,),
     "session_dir": (str,),
     "workspace": (str,),
     # 价目表：模型名 → 每百万 token 的四类单价；缺省即不做成本估算。

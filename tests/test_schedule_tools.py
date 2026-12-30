@@ -17,8 +17,16 @@ from pydantic import ValidationError
 
 from mini_harness.cli import host as host_cli
 from mini_harness.cli import web as web_cli
+from mini_harness.config import (
+    ConfigFailure,
+    ScheduleIntegration,
+    build_registry,
+    build_schedule_integration,
+    build_subagent_policy,
+)
 from mini_harness.session.assembly import AssemblyRequest
 from mini_harness.session.host import HostState
+from mini_harness.tools import ToolRegistry
 from mini_harness.tools import schedule_tools as st
 from tool_harness import dispatch_context
 
@@ -83,12 +91,14 @@ async def test_schedule_tools_writes_409_and_network(tmp_path: Path) -> None:
             return httpx.Response(409, json={"error": "version conflict", "errorDetail": {"code": "SCHEDULE_VERSION_CONFLICT", "detail": "version conflict for T03: expected 2, found 3", "retryable": False, "field": "expectedVersion", "details": {"expectedVersion": 2, "actualVersion": 3}, "epoch": "e1", "revision": 17}})
         return httpx.Response(409, json={"errorDetail": {"code": "SCHEDULE_APPROVAL_REQUIRED", "detail": "需要人工确认", "retryable": False, "field": "id", "details": {}, "epoch": "e1", "revision": 18}})
     defs = _tools(handler)
-    ok = await _call(defs, st.TOOL_CREATE_ITEM, {"title": "新任务", "kind": "task", "projectId": "p1"}, tmp_path); data = json.loads(ok.content)
+    ok = await _call(defs, st.TOOL_CREATE_ITEM, {"title": "新任务", "kind": "task", "projectId": "p1", "reason": "新建一条"}, tmp_path); data = json.loads(ok.content)
     assert ok.outcome == "OK" and (data["status"], data["proposalId"], data["operationId"], data["revision"]) == ("pending", "p1", "o1", 2)
     assert json.loads(seen[0].content) == {"title": "新任务", "kind": "task", "projectId": "p1"}
-    conflict = await _call(defs, st.TOOL_UPDATE_ITEM, {"id": "T03", "expectedVersion": 2, "title": "x"}, tmp_path)
-    assert conflict.outcome == "TOOL_IO_FAILED" and json.loads(conflict.content)["error"] == {"code": "SCHEDULE_VERSION_CONFLICT", "detail": "version conflict for T03: expected 2, found 3", "retryable": False, "field": "expectedVersion", "details": {"expectedVersion": 2, "actualVersion": 3}, "epoch": "e1", "revision": 17} and json.loads(seen[1].content)["expectedVersion"] == 2
-    denied = await _call(defs, st.TOOL_DELETE_ITEM, {"id": "T03", "expectedVersion": 3}, tmp_path); assert denied.outcome == "TOOL_IO_FAILED" and json.loads(denied.content)["error"]["code"] == "SCHEDULE_APPROVAL_REQUIRED" and seen[2].url.params["expectedVersion"] == "3"
+    conflict = await _call(defs, st.TOOL_UPDATE_ITEM, {"id": "T03", "expectedVersion": 2, "title": "x", "reason": "改标题"}, tmp_path)
+    assert conflict.outcome == "TOOL_IO_FAILED" and json.loads(conflict.content)["error"] == {"code": "SCHEDULE_VERSION_CONFLICT", "detail": "version conflict for T03: expected 2, found 3", "retryable": False, "field": "expectedVersion", "details": {"expectedVersion": 2, "actualVersion": 3}, "epoch": "e1", "revision": 17} and json.loads(seen[1].content) == {"expectedVersion": 2, "title": "x"}
+    denied = await _call(defs, st.TOOL_DELETE_ITEM, {"id": "T03", "expectedVersion": 3, "reason": "删掉它"}, tmp_path); assert denied.outcome == "TOOL_IO_FAILED" and json.loads(denied.content)["error"]["code"] == "SCHEDULE_APPROVAL_REQUIRED" and seen[2].url.params["expectedVersion"] == "3"
+    with pytest.raises(ValidationError):
+        await _call(defs, st.TOOL_DELETE_ITEM, {"id": "T03"}, tmp_path)
     def refused(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
     net = await _call(_tools(refused), st.TOOL_GET_ITEM, {"id": "T1"}, tmp_path); ne = json.loads(net.content)["error"]
@@ -131,4 +141,115 @@ async def test_host_schedule_proxy_passthrough_and_sse(tmp_path: Path, monkeypat
         assert line == b"event: schedule/ready\n"
     finally:
         release.set(); await client.close(); await upstream.close(); await wc.aclose(); await web_app.state.client.aclose()
+_STATE: dict[str, Any] = {
+    "rangeStart": "2026-12-01", "rangeEnd": "2026-12-31",
+    "projects": [{"id": "p1", "name": "项目一"}], "stages": [{"id": "s1", "name": "阶段一"}],
+    "items": [{"id": "T03", "title": "旧标题", "kind": "task", "status": "planned", "projectId": "p1", "stageId": "s1", "plainDate": "2026-12-28", "refTaskId": "T1", "version": 3}],
+    "tasks": [{"id": "T1", "title": "关联任务"}],
+}
+async def _brief(defs: dict[str, Any], name: str, args: dict[str, Any], tmp_path: Path) -> str:
+    d = defs[name]
+    assert d.approval_brief is not None
+    return await d.approval_brief(d.args_model.model_validate(args), dispatch_context(tmp_path))
+async def test_schedule_write_approval_brief_carries_the_four_sections(tmp_path: Path) -> None:
+    """A-7：写工具的审批简报齐备状态 / schema / 上下文 / 改动理由；读不到状态就如实标出来。"""
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET" and request.url.path == "/api/state"
+        return httpx.Response(200, json=_STATE, headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "17"})
+    defs = _tools(handler)
+    assert [n for n in st.SCHEDULE_TOOL_NAMES if defs[n].approval_brief is not None] == [st.TOOL_CREATE_ITEM, st.TOOL_UPDATE_ITEM, st.TOOL_DELETE_ITEM]
+    update = await _brief(defs, st.TOOL_UPDATE_ITEM, {"id": "T03", "title": "新标题", "expectedVersion": 3, "reason": "标题写错了"}, tmp_path)
+    assert [line.split("】", 1)[0] + "】" for line in update.splitlines()] == ["【状态】", "【schema】", "【上下文】", "【改动理由】"]
+    assert "version=3" in update and "epoch=e1，revision=17" in update and "不能假定 CAS" in update and "本次带 expectedVersion=3" in update
+    assert "title（字符串，1-80 字符）" in update and "expectedVersion（整数 ≥ 1 或 null" in update and "静默丢弃" in update and "不触发级联" in update
+    assert "项目一" in update and "阶段一" in update and "关联任务" in update and "2026-12-28" in update and "2026-12-01 → 2026-12-31" in update
+    assert update.endswith("【改动理由】标题写错了")
+    create = await _brief(defs, st.TOOL_CREATE_ITEM, {"title": "新任务", "kind": "task", "projectId": "p1", "plainDate": "2026-12-30", "reason": "排进本周"}, tmp_path)
+    assert "新建 item（尚不存在）" in create and "目标项目 p1（项目一）" in create and "初始字段" in create and create.endswith("【改动理由】排进本周")
+    delete = await _brief(defs, st.TOOL_DELETE_ITEM, {"id": "T03", "reason": "重复条目"}, tmp_path)
+    assert "本次未带" in delete and "本次写入字段：id（字符串" in delete and delete.endswith("【改动理由】重复条目")
+    gone = await _brief(_tools(lambda request: httpx.Response(200, json={"items": []})), st.TOOL_UPDATE_ITEM, {"id": "T03", "title": "x", "reason": "试试"}, tmp_path)
+    assert "在日程服务里不存在" in gone and gone.endswith("【改动理由】试试")
+    def refused(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+    failed = await _brief(_tools(refused), st.TOOL_UPDATE_ITEM, {"id": "T03", "title": "x", "reason": "试试"}, tmp_path)
+    assert "读取失败" in failed and "SCHEDULE_UNAVAILABLE" in failed and "审批内容不完整" in failed and "上下文只取自本次入参" in failed
+    assert failed.endswith("【改动理由】试试")
+def test_schedule_integration_section_shape() -> None:
+    """seam ②：`[integrations.schedule]` 的形状与失败码（已裁 P-1..P-4）。"""
+    assert build_schedule_integration(None) == ScheduleIntegration(enabled=True, url=None, timeout=10.0)
+    assert build_schedule_integration({}) == ScheduleIntegration()
+    assert build_schedule_integration({"schedule": {}}) == ScheduleIntegration()
+    assert build_schedule_integration({"schedule": {"enabled": False, "url": "http://localhost:4000/", "timeout": 5}}) == ScheduleIntegration(enabled=False, url="http://localhost:4000", timeout=5.0)
+    for raw, code, needle in (
+        ({"calendar": {"enabled": True}}, "CONFIG_UNKNOWN_KEY", "calendar"),
+        ({"schedule": {"retries": 3}}, "CONFIG_UNKNOWN_KEY", "retries"),
+        (True, "CONFIG_INVALID_VALUE", "必须是一张表"),
+        ({"schedule": 1}, "CONFIG_INVALID_VALUE", "必须是一张表"),
+        ({"schedule": {"enabled": "yes"}}, "CONFIG_INVALID_VALUE", "enabled"),
+        ({"schedule": {"url": 5}}, "CONFIG_INVALID_VALUE", "url"),
+        ({"schedule": {"url": "http://10.0.0.5:3210"}}, "CONFIG_INVALID_VALUE", "url"),
+        ({"schedule": {"url": "http://127.0.0.1:3210/api"}}, "CONFIG_INVALID_VALUE", "url"),
+        ({"schedule": {"timeout": True}}, "CONFIG_INVALID_VALUE", "timeout"),
+        ({"schedule": {"timeout": 0}}, "CONFIG_INVALID_VALUE", "timeout"),
+        ({"schedule": {"timeout": -1}}, "CONFIG_INVALID_VALUE", "timeout"),
+        ({"schedule": {"timeout": float("nan")}}, "CONFIG_INVALID_VALUE", "timeout"),
+        ({"schedule": {"timeout": float("inf")}}, "CONFIG_INVALID_VALUE", "timeout"),
+        ({"schedule": {"enabled": False, "timeout": 0}}, "CONFIG_INVALID_VALUE", "timeout"),
+    ):
+        failure = build_schedule_integration(raw)  # type: ignore[arg-type]
+        assert isinstance(failure, ConfigFailure) and failure.code == code and needle in failure.detail, raw
+def test_schedule_integration_gates_the_catalog_and_the_read_timeout() -> None:
+    """seam ②：enabled 同时门控工具目录、白名单与 preset；timeout 覆盖读超时。"""
+    on = build_registry(None)
+    assert isinstance(on, ToolRegistry) and [t.name for t in on.definitions() if t.name.startswith("schedule_")] == list(st.SCHEDULE_TOOL_NAMES)
+    off = build_registry(None, schedule=ScheduleIntegration(enabled=False))
+    assert isinstance(off, ToolRegistry) and [t for t in off.definitions() if t.name.startswith("schedule_")] == []
+    whitelisted = build_registry([st.TOOL_GET_STATE], schedule=ScheduleIntegration(enabled=False))
+    assert isinstance(whitelisted, ConfigFailure) and whitelisted.code == "UNKNOWN_TOOL_NAME"
+    preset = build_subagent_policy({"presets": {"worker": {"tools": [st.TOOL_GET_STATE]}}}, schedule=ScheduleIntegration(enabled=False))
+    assert isinstance(preset, ConfigFailure) and preset.code == "UNKNOWN_TOOL_NAME"
+    client = st._Schedule(None, "http://127.0.0.1:9", "t", 1.5)
+    assert (client._timeout.read, client._timeout.connect, client._timeout.write, client._timeout.pool) == (1.5, 2.0, 5.0, 2.0)
+    assert st._Schedule(None, "http://127.0.0.1:9", "t")._timeout.read == 10.0
+async def test_host_schedule_proxy_follows_the_config_switch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """seam ②：宿主 `/schedule/*` 与工具同源读配置——配置 url 优先、env 兜底，关闭与坏配置都门控，读超时取配置。"""
+    seen: list[str] = []
+    async def upstream(request: web.Request) -> web.StreamResponse:
+        seen.append(request.path)
+        return web.json_response({"items": []}, headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "5"})
+    app = web.Application(); app.router.add_route("*", "/{tail:.*}", upstream)
+    server = TestServer(app); await server.start_server()
+    fixture = tmp_path / "turns.json"; fixture.write_text("[]")
+    state = HostState(defaults=AssemblyRequest(workspace=str(tmp_path), provider="mock", fixture=str(fixture), session_dir=str(tmp_path / "sessions")))
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    monkeypatch.setenv("MINIHNS_SCHEDULE_URL", "http://127.0.0.1:9")
+    config = tmp_path / "mini.config.toml"
+    async def probe(body: str) -> tuple[int, str]:
+        config.write_text(body, encoding="utf-8")
+        client = TestClient(TestServer(host_cli.HostServer(host="127.0.0.1", port=0, tokens=(TOKEN,), state=state)._application)); await client.start_server()
+        try:
+            res = await client.get("/schedule/state", headers=auth)
+            return res.status, json.loads(await res.text()).get("error", {}).get("code", "")
+        finally:
+            await client.close()
+    try:
+        upstream_url = str(server.make_url("")).rstrip("/")
+        # 配置显式 url 优先于环境变量（此刻 env 指向不可达的 :9）。
+        assert await probe(f'[integrations.schedule]\nurl = "{upstream_url}"\n') == (200, "") and seen == ["/api/state"]
+        # 迁移窗口的 env 兜底：配置没写 url 时取环境变量（已裁 P-4）。
+        monkeypatch.setenv("MINIHNS_SCHEDULE_URL", upstream_url)
+        assert await probe("[integrations.schedule]\nenabled = true\n") == (200, "") and seen == ["/api/state", "/api/state"]
+        monkeypatch.setenv("MINIHNS_SCHEDULE_URL", "http://127.0.0.1:9")
+        assert await probe("[integrations.schedule]\nenabled = false\n") == (400, "SCHEDULE_INVALID_ARGUMENT")
+        assert await probe("[integrations.schedule]\ntimeout = 0\n") == (400, "SCHEDULE_INVALID_ARGUMENT")
+        assert seen == ["/api/state", "/api/state"]
+        # 读超时取生效配置（已裁 P-3），缺省 10.0 秒；SSE 恒为 None，长连接不被读超时掐断。
+        config.write_text("[integrations.schedule]\ntimeout = 3\n", encoding="utf-8")
+        assert host_cli.HostServer(host="127.0.0.1", port=0, tokens=(TOKEN,), state=state)._schedule_read_timeout == 3.0
+        config.write_text("", encoding="utf-8")
+        assert host_cli.HostServer(host="127.0.0.1", port=0, tokens=(TOKEN,), state=state)._schedule_read_timeout == 10.0
+        assert host_cli._SCHEDULE_PROXY_TIMEOUT.read is None
+    finally:
+        await server.close()
 # fmt: on
