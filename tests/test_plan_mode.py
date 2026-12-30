@@ -258,7 +258,7 @@ async def _dispatch_exit(tmp_path, *, active: bool, decision: str):
         build_registry(None),
         context,
         gate,
-        on_approval_request=lambda call: asked.append(call.id) or True,
+        on_approval_request=lambda call, brief: asked.append(call.id) or True,
     )
     return outcome, gate, asked
 
