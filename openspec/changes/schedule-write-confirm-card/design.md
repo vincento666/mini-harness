@@ -21,7 +21,7 @@
 
 **壳的 pending 形状（新增变体，不新增事件类型）**：`PendingSchedulePlan` 是 `PendingInteraction` 的第三变体（`kind: "schedule"`，`mode: "plan"`），来自 `question/asked` 事件里 `payload.kind === "schedule-plan"` 的那一条（`question_id = plan_id`）；普通 `question/asked` 行为不变。**为什么不新增事件类型**：用户 13 已裁——事件词表封闭，不得临时新造事件类型；若确实必须新增事件类型才能留痕，属协议变更，停下回报待人审。本 change **不新增**；沿用 `question/asked` / `question/answered`（载荷带确认卡字段）+ 现有 `approval/request` / `approval/response`（带 `source: "plan_card"`）。
 
-**新增面（加法，不改既有形状）**：新工具 1 个（`schedule_confirm_write_plan`）；宿主端点 2 个（`POST` 决策 + `GET` 重放，见 §5）；进程内存计划存储 1 份（见 §4）；三个写工具各加可选入参 `toInbox` / `planId` / `rowId`；壳 pending 变体 1 个 + 卡片组件 1 个。**不新增事件类型、不新增卡片类型、不新增面板页**。
+**新增面（加法，不改既有形状）**：新工具 1 个（`schedule_confirm_write_plan`）；宿主端点 4 个（`POST` 决策 + `GET` 重放 + `PATCH` 计划行调整 + `POST` 单行已撤销标记，见 §5）；进程内存计划存储 1 份（见 §4）；三个写工具各加可选入参 `toInbox` / `planId` / `rowId`；壳 pending 变体 1 个 + 卡片组件 1 个。**不新增事件类型、不新增卡片类型、不新增面板页**。
 
 ## 3. 卡片形状
 
@@ -53,7 +53,7 @@
 
 **为什么选内存暂存而不是三种旧候选**（ADR-0083 §5 的 (a)/(b)/(c)）：用户 18:3x 已裁内存暂存；它满足「不落盘、不进日志」，代价是进程结束即丢失（因此与「同提问卡机制但不持久化、进程结束立刻过期」一致）。
 
-**日志脱敏（复核缺口 1 的修法，修前实测会泄漏）**：真实回合里计划正文并不只出现在 `question/asked`——`model/response.tool_calls[*].arguments.rows[*]`、`model/response.blocks[*]`（`tool-call` 块）、`model/attempt.partial_blocks[*]`、`tool/call.arguments` 与由其折叠出的 `context/assembled.messages[*].tool_calls` 都带着 `schedule_confirm_write_plan` 的 `rows` 全文（title / plainDate / startsAt / endsAt / reason）。**修法**（`src/mini_harness/loop/turn_loop.py`）：在事件载荷写入侧单点脱敏——`_redact_plan_arguments` / `_redact_plan_blocks` 对 `schedule_confirm_write_plan` 只留 `rows_count` 与每行 `{rowId, op, targetId}`，其余（含 `write` / `reason`）不写进日志；别的工具原样返回。日志因此不再含计划正文，`context/assembled` 的重算一致性（`minihns replay`）仍成立（前缀与重算都来自脱敏后的 `model/response`）。**配套**：脱敏后 agent 的上下文里不再有计划正文，所以写工具（`schedule_create_item` / `schedule_update_item` / `schedule_delete_item`）带 `planId` + `rowId` 时，**写入参数由进程内存里的计划行驱动**（`_Schedule._write`：计划行的 `write` 为底，显式传入的时间／时长覆盖，`id` / `toInbox` 缺省取计划行的目标与人的决策）；显式传入的非时间／时长字段与计划行不同 → 凭证核验判越界（`dispatch._plan_drift`），回落逐条审批门。
+**日志脱敏（复核缺口 1 的修法，修前实测会泄漏）**：真实回合里计划正文并不只出现在 `question/asked`——`model/response.tool_calls[*].arguments.rows[*]`、`model/response.blocks[*]`（`tool-call` 块）、`model/attempt.partial_blocks[*]`、`tool/call.arguments` 与由其折叠出的 `context/assembled.messages[*].tool_calls` 都带着 `schedule_confirm_write_plan` 的 `rows` 全文（title / plainDate / startsAt / endsAt / reason）。**修法**（`src/mini_harness/loop/turn_loop.py`）：在事件载荷写入侧单点脱敏——`_redact_plan_arguments` / `_redact_plan_blocks` 对 `schedule_confirm_write_plan` 只留 `rows_count` 与每行 `{rowId, op, targetId}`，其余（含 `write` / `reason`）不写进日志；三个写工具（`schedule_create_item` / `schedule_update_item` / `schedule_delete_item`）在**确认卡路径**（`planId` + `rowId` 齐备）只留 `id / planId / rowId / toInbox / expectedVersion / reason`——模型显式传的时间覆盖（`startsAt` / `endsAt` 等）与同值 body（`title` / `plainDate` / `reason`）也一律不写进日志，且 `tool/result` 的 `item` 回显在确认卡路径收敛为只留 `id`（`_redact_write_result`）；非确认卡写路径与读工具原样返回（读工具 tool/result 整份排班属 `origin/main` 既有行为，未改，记入报告 debt）。日志因此不再含计划正文，`context/assembled` 的重算一致性（`minihns replay`）仍成立（前缀与重算都来自脱敏后的 `model/response`）。**配套**：脱敏后 agent 的上下文里不再有计划正文，所以写工具（`schedule_create_item` / `schedule_update_item` / `schedule_delete_item`）带 `planId` + `rowId` 时，**写入参数由进程内存里的计划行驱动**（`_Schedule._write`：计划行的 `write` 为底，显式传入的时间／时长覆盖，`id` / `toInbox` 缺省取计划行的目标与人的决策）；显式传入的非时间／时长字段与计划行不同 → 凭证核验判越界（`dispatch._plan_drift`），回落逐条审批门。
 
 ## 5. 宿主端点
 
@@ -61,7 +61,8 @@
 - `GET /sessions/{session_id}/schedule-plans/{plan_id}`（重放）：返回 `{plan_id, status, expires_at, round, rows: [display...]}`；不存在（进程结束 / 已过期被清）→ `404`（`PLAN_NOT_FOUND`）；过期 → `status: "expired"`（惰性）。
 - 两个端点都走宿主的 `_guard`（来源、限速、鉴权），与 approvals / questions 同形。
 - `PATCH /sessions/{session_id}/schedule-plans/{plan_id}/rows/{row_id}`（计划态「调整时间」）：只接受时间／时长字段（`plainDate`/`endsDate`/`startsAt`/`endsAt`/`estimatedMinutes`），改计划行的 `write` 与 `display.after`（不写盘）；`delete` 行或非时间字段 → `400`；已应答 → `409`；过期 → `410`。改写后该行凭证作废、需重新勾选。
-- **结果态接进会话流**：`question/answered`（`kind: "schedule-plan"`）在壳的 transcript 里产出 `schedule-result` 行 → `ScheduleResultView`（`ScheduleResultCard`）从 `GET` 重放取 `status` / `rows[].result`，逐行显示「已写入 + 实际时间」／「未执行」，实际值与计划行不同才标「已按冲突调整」（`planRowChanged` 按值比较，不看字段是否存在）；已写入行可**单行撤销**——本 change 实现为壳对**单条**已写入行的补偿写（新建→删除、改动→写回执行前值、删除→重建），**服务端权威 undo（11 §4、ADR-0082 §4 P2）由适配层后续 change 承接替换**（见报告 debt 清单）。整批否决显示「已整批否决」、无撤销。
+- `POST /sessions/{session_id}/schedule-plans/{plan_id}/rows/{row_id}/undone`（单行撤销完成后置「已撤销」，只改进程内存）：成功 `200 {undone: true}`；未写入或已撤销 → `409`（`PLAN_ROW_NOT_UNDOABLE`，不重复补偿）；计划/会话不存在 → `404`。
+- **结果态接进会话流**：`question/answered`（`kind: "schedule-plan"`）在壳的 transcript 里产出 `schedule-result` 行 → `ScheduleResultView`（`ScheduleResultCard`）从 `GET` 重放取 `status` / `rows[].result`，逐行显示「已写入 + 实际时间」／「未执行」，实际值与计划行不同才标「已按冲突调整」（`planRowChanged` 按值比较，不看字段是否存在）；已写入行可**单行撤销**——本 change 实现为壳对**单条**已写入行的补偿写（新建→删除、改动→**按写前完整前像**写回、删除→按写前完整前像重建，不写 null／默认值），**写前完整前像**由写工具在写前做只读 `GET /api/items/{id}` 快照记入进程内存（不做冲突预检；`_Schedule._snapshot_before`），`GET` 重放的 `rows[].result` 带 `before` 与 `undone`；前像缺失／不完整 → **拒绝撤销并明确提示**；撤销成功后经 `POST /sessions/{session_id}/schedule-plans/{plan_id}/rows/{row_id}/undone` 在内存标记 `undone`（已撤销：按钮禁用、不可重复补偿，再次 POST 409）。**服务端权威 undo（11 §4、ADR-0082 §4 P2）由适配层后续 change 承接替换**（见报告 debt 清单）。整批否决显示「已整批否决」、无撤销。
 
 ## 6. A-7 四类信息的定位（D-7，2026-12-31 16:48 已裁）
 

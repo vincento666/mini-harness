@@ -636,6 +636,10 @@ class HostServer:
             f"{SESSIONS_PATH}/{{session_id}}/schedule-plans/{{plan_id}}/rows/{{row_id}}",
             self._patch_schedule_plan_row,
         )
+        router.add_post(
+            f"{SESSIONS_PATH}/{{session_id}}/schedule-plans/{{plan_id}}/rows/{{row_id}}/undone",
+            self._post_schedule_plan_row_undone,
+        )
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/projections/{{name}}", self._get_projection)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/events", self._events)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/history/events", self._history_events)
@@ -1757,6 +1761,21 @@ class HostServer:
             },
             status=200,
         )
+
+    async def _post_schedule_plan_row_undone(self, request: web.Request) -> web.Response:
+        """单行撤销完成后置「已撤销」（内存）：再次点撤销不再做重复补偿。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        plan_id = request.match_info["plan_id"]
+        plan = PLAN_STORE.get(plan_id)
+        if plan is None or plan.session_id != session_id:
+            return _error(404, "PLAN_NOT_FOUND", f"没有这个计划：{plan_id}")
+        changed = PLAN_STORE.mark_undone(plan_id, request.match_info["row_id"])
+        if not changed:
+            return _error(409, "PLAN_ROW_NOT_UNDOABLE", "这一行不能撤销（未写入或已撤销）")
+        return web.json_response({"undone": True}, status=200)
 
     async def _patch_schedule_plan_row(self, request: web.Request) -> web.Response:
         """计划态「调整时间」：改**计划行**（不写盘）；该行凭证作废（需重新勾选）。"""

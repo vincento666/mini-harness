@@ -174,15 +174,29 @@ class PlanStore:
         state["attempts"] += 1
         return row
 
+    def set_before(self, plan_id: str, row_id: str, before: dict[str, Any]) -> None:
+        """记写前完整前像（只读快照）：单行撤销按它完整还原。只存内存。"""
+        plan = self._plans.get(plan_id)
+        if plan is None:
+            return
+        state = plan.consumed.setdefault(row_id, {"attempts": 0, "succeeded": False})
+        state["before"] = before
+
     def mark_succeeded(
-        self, plan_id: str, row_id: str, actual: dict[str, Any] | None = None
+        self,
+        plan_id: str,
+        row_id: str,
+        actual: dict[str, Any] | None = None,
+        before: dict[str, Any] | None = None,
     ) -> None:
-        """记成功并留下**实际写入参数**（结果回卡可见，ADR-0083 §3.4）。"""
+        """记成功并留下**实际写入参数**与**写前完整前像**（结果回卡可见、单行撤销可还原）。"""
         plan = self._plans.get(plan_id)
         if plan is not None and row_id in plan.consumed:
             plan.consumed[row_id]["succeeded"] = True
             if actual is not None:
                 plan.consumed[row_id]["actual"] = actual
+            if before is not None:
+                plan.consumed[row_id]["before"] = before
 
     def result_of(self, plan_id: str, row_id: str) -> dict[str, Any] | None:
         plan = self._plans.get(plan_id)
@@ -197,7 +211,21 @@ class PlanStore:
         }
         if "actual" in state:
             out["actual"] = state["actual"]
+        if "before" in state:
+            out["before"] = state["before"]
+        out["undone"] = bool(state.get("undone"))
         return out
+
+    def mark_undone(self, plan_id: str, row_id: str) -> bool:
+        """单行撤销成功后置「已撤销」：再次点撤销不再做重复补偿。返回是否本次改到。"""
+        plan = self._plans.get(plan_id)
+        if plan is None:
+            return False
+        state = plan.consumed.get(row_id)
+        if state is None or not state.get("succeeded") or state.get("undone"):
+            return False
+        state["undone"] = True
+        return True
 
     def view_status(self, plan: Plan) -> str:
         """读路径的展示状态：`plan` / `answered` / `rejected` / `expired` / `replaced`。"""
