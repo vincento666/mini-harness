@@ -32,8 +32,8 @@
 
 ## PR-4a · items 写面
 
-- [ ] 4a.1 `POST / PUT / DELETE items`；PUT 沿用 core 合并语义（缺省保留、显式 null 清除）；LWW 忽略 `expectedVersion`（判据 A7）
-- [ ] 4a.2 A-8 收件箱落点参数映射（判据 A8）；actor 边界用例（判据 A7）
+- [x] 4a.1 `POST / PUT / DELETE items`；PUT 沿用 core 合并语义（缺省保留、显式 null 清除）；LWW 忽略 `expectedVersion`（判据 A7）
+- [x] 4a.2 A-8 收件箱落点参数映射（判据 A8）；actor 边界用例（判据 A7）
 
 ## PR-4b · projects / stages / workspace / timer / import 写面
 

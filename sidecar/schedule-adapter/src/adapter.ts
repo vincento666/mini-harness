@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import {
   ScheduleError,
+  commitWrite,
   exportWorkspace,
   getItem,
   listItems,
@@ -26,7 +27,11 @@ const CODES: Record<string, number> = {
 const NOT_FOUND = ["item not found", "stage not found", "member not found"];
 const CONFLICT = ["no active timer", "timer is already paused", "timer is not paused"];
 
-type Reply = { status: number; body?: unknown };
+type Reply = {
+  status: number;
+  body?: unknown;
+  changed?: { entity: string; action: string; id: string } | undefined;
+};
 
 export function createAdapter(root: string) {
   const epoch = randomUUID();
@@ -99,6 +104,52 @@ export function createAdapter(root: string) {
       return { status: 200, body: { item } };
     },
     "GET /schedule/export": async () => ({ status: 200, body: await exportWorkspace(root) }),
+    "POST /schedule/items": async (_id, payload) => {
+      const { expectedVersion: _ignored, inbox, ...rest } = payload;
+      const input: Record<string, unknown> = { ...rest, id: rest.id ?? randomUUID() };
+      if (inbox === true) {
+        delete input.plainDate;
+      }
+      const { result, committed } = await commitWrite(root, "put_item", [input]);
+      return {
+        status: 201,
+        body: { item: (result as { record: unknown }).record },
+        changed: committed ? { entity: "item", action: "created", id: String(input.id) } : undefined,
+      };
+    },
+    "PUT /schedule/items/:id": async (id, payload) => {
+      const existing = await getItem(root, id as string);
+      if (!existing) {
+        throw new ScheduleError("SCHEDULE_ITEM_NOT_FOUND", "item not found");
+      }
+      const { expectedVersion: _ignored, inbox, ...patch } = payload;
+      const merged: Record<string, unknown> = { ...existing, ...patch };
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null) {
+          delete merged[key];
+        }
+      }
+      if (patch.startsAt === null || patch.endsAt === null) {
+        delete merged.startsAt;
+        delete merged.endsAt;
+      }
+      if (inbox === true) {
+        delete merged.plainDate;
+      }
+      const { result, committed } = await commitWrite(root, "put_item", [merged]);
+      return {
+        status: 200,
+        body: { item: (result as { record: unknown }).record },
+        changed: committed ? { entity: "item", action: "updated", id: id as string } : undefined,
+      };
+    },
+    "DELETE /schedule/items/:id": async (id) => {
+      const { result, committed } = await commitWrite(root, "delete_item", [id]);
+      if (!result) {
+        throw new ScheduleError("SCHEDULE_ITEM_NOT_FOUND", "item not found");
+      }
+      return { status: 204, changed: committed ? { entity: "item", action: "deleted", id: id as string } : undefined };
+    },
   };
 
   return createServer((req, res) => {
@@ -110,6 +161,9 @@ export function createAdapter(root: string) {
         throw new ScheduleError("SCHEDULE_NOT_FOUND", `no route for ${key}`);
       }
       const reply = await route(routes[key] ? undefined : segments.at(-1), await readBody(req));
+      if (reply.changed) {
+        revision += 1;
+      }
       send(res, reply.status, reply.body);
     })().catch((error: unknown) => fail(res, error));
   });

@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -10,7 +10,7 @@ import {
   writeJsonAtomic,
 } from "../vendor/core/src/index.js";
 
-export async function serve(): Promise<{ url: string; close: () => Promise<void> }> {
+export async function serve(): Promise<{ url: string; root: string; close: () => Promise<void> }> {
   const root = await mkdtemp(join(tmpdir(), "schedule-adapter-http-"));
   const timestamp = new Date().toISOString();
   await ensureWorkspaceDirectories(root);
@@ -33,9 +33,12 @@ export async function serve(): Promise<{ url: string; close: () => Promise<void>
   const { port } = server.address() as { port: number };
   return {
     url: `http://127.0.0.1:${port}`,
+    root,
     close: () => new Promise<void>((done) => server.close(() => done())),
   };
 }
+
+const json = { "content-type": "application/json" };
 
 it("只读面：state / items/{id} / export 带 epoch/revision 头", async () => {
   const { url, close } = await serve();
@@ -85,6 +88,64 @@ it("契约面外端点 404", async () => {
     for (const path of ["/schedule/proposals", "/schedule/clear-workspace", "/schedule/seed-fixtures"]) {
       expect((await fetch(`${url}${path}`)).status).toBe(404);
     }
+  } finally {
+    await close();
+  }
+});
+
+it("items 写面：POST/PUT/DELETE 推进 revision；LWW 忽略 expectedVersion；actor 头不改变语义", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const created = await fetch(`${url}/schedule/items`, {
+      method: "POST",
+      headers: { ...json, "x-schedule-actor": "ai" },
+      body: JSON.stringify({ projectId: "p1", title: "N", kind: "task", plainDate: "2026-02-02", refTaskId: "t-1" }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.headers.get("x-schedule-revision")).toBe("1");
+    const { item } = (await created.json()) as { item: { id: string; refTaskId: string } };
+    expect(item.refTaskId).toBe("t-1");
+    expect(await readdir(join(root, "proposals"))).toEqual([]);
+    const updated = await fetch(`${url}/schedule/items/${item.id}`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ title: "N2", expectedVersion: 999 }),
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.headers.get("x-schedule-revision")).toBe("2");
+    expect(((await updated.json()) as { item: { title: string } }).item.title).toBe("N2");
+    const deleted = await fetch(`${url}/schedule/items/${item.id}`, { method: "DELETE" });
+    expect(deleted.status).toBe(204);
+    expect(deleted.headers.get("x-schedule-revision")).toBe("3");
+    expect((await fetch(`${url}/schedule/items/${item.id}`)).status).toBe(404);
+  } finally {
+    await close();
+  }
+});
+
+it("A-8：落收件箱＝省略/清除 plainDate，不落＝带 plainDate 直写", async () => {
+  const { url, close } = await serve();
+  try {
+    const inbox = await fetch(`${url}/schedule/items`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ projectId: "p1", title: "I", kind: "task", plainDate: "2026-03-03", inbox: true }),
+    });
+    const inboxItem = ((await inbox.json()) as { item: { id: string; plainDate?: string } }).item;
+    expect(inboxItem.plainDate).toBeUndefined();
+    const dated = await fetch(`${url}/schedule/items`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ projectId: "p1", title: "D", kind: "task", plainDate: "2026-03-04" }),
+    });
+    const datedItem = ((await dated.json()) as { item: { id: string; plainDate?: string } }).item;
+    expect(datedItem.plainDate).toBe("2026-03-04");
+    const moved = await fetch(`${url}/schedule/items/${datedItem.id}`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ inbox: true }),
+    });
+    expect(((await moved.json()) as { item: { plainDate?: string } }).item.plainDate).toBeUndefined();
   } finally {
     await close();
   }
