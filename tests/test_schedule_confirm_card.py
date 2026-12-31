@@ -95,6 +95,23 @@ def _transport(state_fail: bool = False, inbox_unsupported: bool = False) -> htt
     return transport
 
 
+def _event_text_without_clock(record: Any) -> str:
+    """一条事件的正文（排除 `ts` 与 `expires_at` 这类墙钟字段）。
+
+    脱敏断言按解析后的 payload 逐事件检查：`question/asked.expires_at = now + 1800s`
+    会写成 `HH:MM` 的 ISO 时间戳，对整份 jsonl 做时间字面子串匹配会随时钟误报。
+    """
+    payload = dict(record.payload)
+    for clock_key in ("ts", "expires_at"):
+        payload.pop(clock_key, None)
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _session_text_without_clock(records: Any) -> str:
+    """全会话事件的正文拼接（逐事件剔除墙钟字段）；用于「不含排班正文」断言。"""
+    return "\n".join(_event_text_without_clock(record) for record in records)
+
+
 def _registry(transport: httpx.MockTransport) -> ToolRegistry:
     return ToolRegistry(
         st.schedule_tool_definitions(transport=transport, base_url="http://127.0.0.1:9", token="t")
@@ -227,6 +244,18 @@ def test_redact_plan_arguments_drops_reason_on_plan_write_path() -> None:
     content = json.dumps({"ok": True, "item": {"id": "new-1", "title": "机密标题"}})
     redacted = json.loads(_redact_write_result("schedule_create_item", raw, content))
     assert redacted["item"] == {"id": "new-1"}
+    # 确认卡写路径的入参校验错误（非 JSON 文本，含 input_value='…'）→ 收敛为不含入参值的文案
+    err_text = (
+        "工具 schedule_create_item 的入参不合法：1 validation error\n"
+        "reason\n  Extra inputs are not permitted [type=extra_forbidden, "
+        "input_value='机密理由-非法入参', input_type=str]"
+    )
+    cleaned = _redact_write_result("schedule_create_item", raw, err_text)
+    assert "机密理由-非法入参" not in cleaned and "input_value" not in cleaned
+    assert cleaned == "工具 schedule_create_item 的入参不合法（确认卡写路径，不回显入参值）"
+    # 非确认卡路径（无 planId/rowId）校验错误原样返回
+    err_args = {"title": "x", "startsAt": "bad"}
+    assert _redact_write_result("schedule_create_item", err_args, err_text) == err_text
 
 
 # ---- 工具入参校验与发卡 ----
@@ -415,13 +444,13 @@ async def test_real_turn_log_has_no_plan_body(tmp_path: Path) -> None:
     env = replace(env, plan_gate=gate)
     await run_session_env(prompt="排个计划", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
 
-    # 会话事件日志（含 model/response、tool/call、context/assembled）里查不到计划行正文
-    raw = log.path.read_text(encoding="utf-8")
-    assert magic_title not in raw and magic_date not in raw and magic_reason not in raw
-    assert "13:15" not in raw and "14:45" not in raw
-    # 计划卡与决策仍在：plan_id 在日志里，正文只留在进程内存
+    # 会话事件日志（含 model/response、tool/call、context/assembled）里查不到计划行正文。
+    # 逐事件解析后再查，并排除 ts / expires_at 这类墙钟字段（否则 ISO 时间戳会撞串时间字面）。
     records = read_events(log.path)
     assert isinstance(records, list)
+    scanned = _session_text_without_clock(records)
+    assert magic_title not in scanned and magic_date not in scanned and magic_reason not in scanned
+    assert "13:15" not in scanned and "14:45" not in scanned
     asked = [
         r
         for r in records
@@ -504,16 +533,16 @@ async def test_real_turn_explicit_time_override_log_has_no_schedule_body(tmp_pat
     env = replace(env, plan_gate=gate)
     await run_session_env(prompt="排个计划再调整", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
 
-    raw = log.path.read_text(encoding="utf-8")
-    # 写阶段（含显式时间覆盖）的排班正文不得出现在任何事件里
-    assert magic_title not in raw
-    assert magic_date not in raw
-    assert magic_reason not in raw
-    for t in ("13:15", "14:45", "15:05", "16:35"):
-        assert t not in raw, t
-
+    # 写阶段（含显式时间覆盖）的排班正文不得出现在任何事件里；
+    # 逐事件解析后按 payload 检查并剔除 ts / expires_at（墙钟时间戳会撞串时间字面）。
     records = read_events(log.path)
     assert isinstance(records, list)
+    scanned = _session_text_without_clock(records)
+    assert magic_title not in scanned
+    assert magic_date not in scanned
+    assert magic_reason not in scanned
+    for t in ("13:15", "14:45", "15:05", "16:35"):
+        assert t not in scanned, t
     # 写入调用确实走过（凭证 APPROVED、tool/result 为 OK），但结果不回显整条 item
     result = next(
         r for r in records if r.type == "tool/result" and r.payload.get("tool_call_id") == "c-write"
@@ -525,3 +554,188 @@ async def test_real_turn_explicit_time_override_log_has_no_schedule_body(tmp_pat
     sent = json.loads(transport.seen[-1].content)  # type: ignore[attr-defined]
     assert sent["startsAt"] == "15:05" and sent["endsAt"] == "16:35"
     assert sent["title"] == magic_title
+
+
+async def test_real_turn_plan_body_assertion_survives_colliding_expires_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """墙钟撞串回归：`expires_at = now + 1800s` 在 14:15 UTC 时恰含 `14:45`。
+
+    脱敏断言按解析后 payload 逐事件检查（剔除 ts / expires_at），因此即使 expires_at 撞上
+    计划里的时间字面也不误报；同时确认计划正文真的不在任何事件里。
+    """
+    import asyncio
+
+    from mini_harness.loop import ENTRY_RUN
+    from mini_harness.loop import turn_loop as tl
+    from mini_harness.loop.turn_loop import run_session_env
+    from mini_harness.tools import schedule_plan as sp
+    from tool_harness import DONE, tool_call_entry
+
+    # 固定时钟：now = 14:15:00 UTC → expires_at = 14:45:00 UTC（含 "14:45"）
+    fixed = 1767190500.0  # 2025-12-31T14:15:00+00:00
+    real_time = time.time
+    monkeypatch.setattr(tl.time, "time", lambda: fixed)
+    monkeypatch.setattr(sp.time, "time", lambda: fixed)
+
+    magic_title, magic_date, magic_reason = "机密标题-撞串-7777", "2026-12-06", "机密理由-撞串"
+    plan_rows = [
+        {
+            "rowId": "r1",
+            "op": "create",
+            "write": {
+                "title": magic_title,
+                "kind": "task",
+                "projectId": "p1",
+                "plainDate": magic_date,
+                "startsAt": "13:15",
+                "endsAt": "14:45",
+            },
+            "reason": magic_reason,
+        }
+    ]
+    gate = _Gate(
+        {
+            "rows": [{"row_id": "r1", "adopt": True, "to_inbox": False}],
+            "reject_all": False,
+            "opinion": "",
+        }
+    )
+    transport = _transport()
+    registry = _registry(transport)
+    log, env = build_session_env(
+        tmp_path,
+        "s-turn-collide",
+        FixtureProvider(
+            entries=[
+                tool_call_entry("schedule_confirm_write_plan", "c-plan", rows=plan_rows),
+                DONE,
+            ]
+        ),
+        registry=registry,
+    )
+    env = replace(env, plan_gate=gate)
+    try:
+        await run_session_env(prompt="排个计划", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+    finally:
+        monkeypatch.setattr(tl.time, "time", real_time)
+
+    records = read_events(log.path)
+    assert isinstance(records, list)
+    asked = [
+        r
+        for r in records
+        if r.type == "question/asked" and r.payload.get("kind") == "schedule-plan"
+    ]
+    assert asked
+    # 撞串确实发生：expires_at 的 ISO 时间戳里带 14:45
+    assert "14:45" in str(asked[0].payload["expires_at"])
+    # 但逐事件剔除墙钟字段后，计划时间 / 正文都查不到 → 不误报
+    scanned = _session_text_without_clock(records)
+    assert "14:45" not in scanned and "13:15" not in scanned
+    assert magic_title not in scanned and magic_date not in scanned and magic_reason not in scanned
+
+
+# ---- 第四轮复核：确认卡写路径的非法入参不得经校验错误回显进 tool/result / context/assembled ----
+
+
+async def test_real_turn_invalid_args_on_plan_path_do_not_echo_input_values(
+    tmp_path: Path,
+) -> None:
+    """确认卡写路径（planId+rowId 齐备）的入参校验失败：错误文本不回显入参值。
+
+    覆盖两条：非法 `reason`（写工具入参不存在该字段）与非法 `startsAt`（值取自计划正文的
+    标题——计划的 `title` 不进日志，但若被当时间传进来，校验错误文本会带 `input_value`）。
+    断言 `tool/result` 与 `context/assembled` 里查不到入参值；非确认卡路径保持既有行为。
+    """
+    import asyncio
+
+    from mini_harness.loop import ENTRY_RUN
+    from mini_harness.loop.turn_loop import run_session_env
+    from tool_harness import DONE, tool_call_entry
+
+    magic_title = "机密标题-非法入参-4242"
+    magic_reason = "机密理由-非法入参-4242"
+    magic_bad_time = "机密标题-非法入参-4242"
+    plan_rows = [
+        {
+            "rowId": "r1",
+            "op": "create",
+            "write": {
+                "title": magic_title,
+                "kind": "task",
+                "projectId": "p1",
+                "plainDate": "2026-12-28",
+            },
+            "reason": magic_reason,
+        }
+    ]
+    gate = _Gate(
+        {
+            "rows": [{"row_id": "r1", "adopt": True, "to_inbox": False}],
+            "reject_all": False,
+            "opinion": "",
+        }
+    )
+    transport = _transport()
+    registry = _registry(transport)
+    log, env = build_session_env(
+        tmp_path,
+        "s-turn-invalid",
+        FixtureProvider(
+            entries=[
+                tool_call_entry("schedule_confirm_write_plan", "c-plan", rows=plan_rows),
+                # 非法入参 1：带 reason（写工具入参 extra=forbid，不存在 reason）
+                tool_call_entry(
+                    "schedule_create_item",
+                    "c-bad-reason",
+                    planId="c-plan",
+                    rowId="r1",
+                    title=magic_title,
+                    kind="task",
+                    projectId="p1",
+                    reason=magic_reason,
+                ),
+                # 非法入参 2：startsAt 取计划标题（startsAt 有 HH:MM pattern → 校验失败）
+                tool_call_entry(
+                    "schedule_create_item",
+                    "c-bad-time",
+                    planId="c-plan",
+                    rowId="r1",
+                    title=magic_title,
+                    kind="task",
+                    projectId="p1",
+                    startsAt=magic_bad_time,
+                    endsAt="16:00",
+                ),
+                DONE,
+            ]
+        ),
+        registry=registry,
+    )
+    env = replace(env, plan_gate=gate)
+    await run_session_env(prompt="排个计划", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+
+    records = read_events(log.path)
+    assert isinstance(records, list)
+    scanned = _session_text_without_clock(records)
+    # 非法入参值不得出现在任何事件（tool/result 的校验错误文本、context/assembled 的回喂）
+    assert magic_reason not in scanned
+    assert magic_bad_time not in scanned
+    assert magic_title not in scanned
+    # 两条非法调用确实产生了 TOOL_ARGS_INVALID 结果，但错误文本不含入参值
+    for call_id in ("c-bad-reason", "c-bad-time"):
+        result = next(
+            r
+            for r in records
+            if r.type == "tool/result" and r.payload.get("tool_call_id") == call_id
+        )
+        assert result.payload["outcome"] == "TOOL_ARGS_INVALID"
+        content = str(result.payload["content"])
+        assert "input_value" not in content and "机密" not in content
+        assert "入参不合法" in content
+    # context/assembled 的回喂也不带入参值
+    assembled = [r for r in records if r.type == "context/assembled"]
+    assert assembled
+    assert magic_reason not in _session_text_without_clock(assembled)
+    assert magic_bad_time not in _session_text_without_clock(assembled)
