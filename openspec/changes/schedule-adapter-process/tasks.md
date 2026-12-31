@@ -25,9 +25,9 @@
 
 ## PR-3 · 适配进程骨架 + 只读面 + 依赖与门禁
 
-- [ ] 3.1 `sidecar/schedule-adapter/package.json` + `pnpm-lock.yaml`（pnpm 10.28.2）+ `tsconfig.json` + `vitest.config.ts`；`.gitignore` 忽略 sidecar `node_modules/`
-- [ ] 3.2 `src/adapter.ts`：`node:http` 单文件路由表、错误信封、epoch/revision 头、actor 边界
-- [ ] 3.3 只读面：`GET state` / `GET items/{id}` / `GET export`（判据 A5）
+- [x] 3.1 `sidecar/schedule-adapter/package.json` + `pnpm-lock.yaml`（pnpm 10.28.2）+ `tsconfig.json`（PR-3a；lockfile 958 行体积豁免，用户 2026-12-31 09:46 裁）；`vitest.config.ts` 与 `.gitignore` 随 PR-6
+- [x] 3.2 `src/adapter.ts`：`node:http` 单文件路由表、错误信封、epoch/revision 头、actor 边界
+- [x] 3.3 只读面：`GET state` / `GET items/{id}` / `GET export`（判据 A5）
 - [ ] 3.4 `scripts/gate.sh`：`tsc --noEmit` + `vitest run` + 漂移检查（判据 A1–A3）
 
 ## PR-4a · items 写面
