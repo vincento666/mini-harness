@@ -177,3 +177,43 @@ it("projects / stages / workspace / timer / import 写面；aiWritePolicy 不可
     await close();
   }
 });
+
+it("SSE：ready / changed / Last-Event-ID 重放 / 跳号与换 epoch 触发 resync", async () => {
+  const { url, close } = await serve();
+  try {
+    const epoch = (await fetch(`${url}/schedule/state`)).headers.get("x-schedule-epoch") as string;
+    const open = async (headers?: Record<string, string>): Promise<string> => {
+      const reader = (await fetch(`${url}/schedule/events`, headers ? { headers } : undefined)).body!.getReader();
+      const chunk = await reader.read();
+      await reader.cancel();
+      return new TextDecoder().decode(chunk.value);
+    };
+    expect(await open()).toContain("event: schedule/ready");
+    await fetch(`${url}/schedule/items`, { method: "POST", headers: json, body: JSON.stringify({ projectId: "p1", title: "S", kind: "task" }) });
+    const replay = await open({ "last-event-id": `${epoch}:0` });
+    expect(replay).toContain("event: schedule/changed");
+    expect(replay).toContain('"requiresResync":false');
+    expect(await open({ "last-event-id": `${epoch}:99` })).toContain("event: schedule/resync");
+    expect(await open({ "last-event-id": "other-epoch:0" })).toContain("event: schedule/resync");
+  } finally {
+    await close();
+  }
+});
+
+it("undo / redo：各自 revision +1 并发事件；空栈回 409 且不推进 revision", async () => {
+  const { url, close } = await serve();
+  try {
+    await fetch(`${url}/schedule/items`, { method: "POST", headers: json, body: JSON.stringify({ projectId: "p1", title: "U", kind: "task" }) });
+    const undone = await fetch(`${url}/schedule/undo`, { method: "POST" });
+    expect(undone.status).toBe(200);
+    expect(undone.headers.get("x-schedule-revision")).toBe("2");
+    const redone = await fetch(`${url}/schedule/redo`, { method: "POST" });
+    expect(redone.headers.get("x-schedule-revision")).toBe("3");
+    const empty = await fetch(`${url}/schedule/redo`, { method: "POST" });
+    expect(empty.status).toBe(409);
+    expect(empty.headers.get("x-schedule-revision")).toBe("3");
+    expect(await empty.json()).toMatchObject({ errorDetail: { code: "SCHEDULE_NOTHING_TO_REDO" } });
+  } finally {
+    await close();
+  }
+});

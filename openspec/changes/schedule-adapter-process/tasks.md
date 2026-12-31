@@ -42,8 +42,8 @@
 
 ## PR-5 · SSE + undo/redo 端点
 
-- [ ] 5.1 `GET /schedule/events`：`ready` / `changed` / `resync`、`Last-Event-ID` 重放、缓冲 64、跳号 `requiresResync`（判据 A6）
-- [ ] 5.2 `POST /schedule/undo` · `POST /schedule/redo`：发事件且 revision 各自 +1
+- [x] 5.1 `GET /schedule/events`：`ready` / `changed` / `resync`、`Last-Event-ID` 重放、缓冲 64、跳号 `requiresResync`（判据 A6）
+- [x] 5.2 `POST /schedule/undo` · `POST /schedule/redo`：发事件且 revision 各自 +1
 
 ## PR-6 · tests/core 逐字节基线（体积豁免）
 

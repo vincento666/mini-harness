@@ -11,7 +11,9 @@ import {
   listItems,
   listProjects,
   readJsonIfExists,
+  redo,
   todayInTimeZone,
+  undo,
   workspaceSchema,
 } from "../vendor/core/src/index.js";
 
@@ -37,6 +39,55 @@ type Reply = {
 export function createAdapter(root: string) {
   const epoch = randomUUID();
   let revision = 0;
+  const buffer: { revision: number; event: string; data: unknown }[] = [];
+  const clients = new Set<ServerResponse>();
+
+  function writeEvent(res: ServerResponse, event: string, data: unknown, rev: number): void {
+    res.write(`id: ${epoch}:${rev}\nevent: ${event}\ndata: ${JSON.stringify({ ...(data as object), epoch, revision: rev })}\n\n`);
+  }
+
+  function emit(event: string, data: unknown): void {
+    buffer.push({ revision, event, data });
+    if (buffer.length > 64) {
+      buffer.shift();
+    }
+    for (const client of clients) {
+      writeEvent(client, event, data, revision);
+    }
+  }
+
+  function stream(req: IncomingMessage, res: ServerResponse): void {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "X-Schedule-Epoch": epoch,
+      "X-Schedule-Revision": String(revision),
+    });
+    const header = req.headers["last-event-id"];
+    if (header !== undefined) {
+      const [lastEpoch, lastRaw] = String(header).split(":");
+      const lastRevision = Number(lastRaw);
+      const oldest = buffer[0]?.revision ?? revision + 1;
+      const gap =
+        lastEpoch !== epoch ||
+        !Number.isFinite(lastRevision) ||
+        lastRevision > revision ||
+        (lastRevision < revision && oldest > lastRevision + 1);
+      if (gap) {
+        writeEvent(res, "schedule/resync", { requiresResync: true }, revision);
+      } else {
+        for (const entry of buffer) {
+          if (entry.revision > lastRevision) {
+            writeEvent(res, entry.event, entry.data, entry.revision);
+          }
+        }
+      }
+    }
+    writeEvent(res, "schedule/ready", { requiresResync: false }, revision);
+    clients.add(res);
+    req.on("close", () => {
+      clients.delete(res);
+    });
+  }
 
   function send(res: ServerResponse, status: number, payload?: unknown): void {
     const headers = { "X-Schedule-Epoch": epoch, "X-Schedule-Revision": String(revision) };
@@ -280,11 +331,24 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "workspace", action: "imported", id: "workspace" } : undefined,
       };
     },
+    "POST /schedule/undo": async () => {
+      const { op, ids } = await undo(root);
+      return { status: 200, body: { op, ids }, changed: { entity: "undo", action: op, id: ids[0] ?? "" } };
+    },
+    "POST /schedule/redo": async () => {
+      const { op, ids } = await redo(root);
+      return { status: 200, body: { op, ids }, changed: { entity: "redo", action: op, id: ids[0] ?? "" } };
+    },
   };
 
   return createServer((req, res) => {
     void (async () => {
-      const segments = ((req.url ?? "/").split("?")[0] ?? "/").split("/").filter(Boolean);
+      const path = (req.url ?? "/").split("?")[0] ?? "/";
+      if (path === "/schedule/events") {
+        stream(req, res);
+        return;
+      }
+      const segments = path.split("/").filter(Boolean);
       const key = `${req.method} /${segments.join("/")}`;
       const route = routes[key] ?? routes[`${req.method} /${segments.slice(0, -1).join("/")}/:id`];
       if (!route) {
@@ -293,6 +357,7 @@ export function createAdapter(root: string) {
       const reply = await route(routes[key] ? undefined : segments.at(-1), await readBody(req));
       if (reply.changed) {
         revision += 1;
+        emit("schedule/changed", { ...reply.changed, requiresResync: false });
       }
       send(res, reply.status, reply.body);
     })().catch((error: unknown) => fail(res, error));
