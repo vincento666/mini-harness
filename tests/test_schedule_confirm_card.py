@@ -1,0 +1,297 @@
+"""seam ②④⑥：日程写入计划确认卡（同一张 kind:'schedule' 卡片的 mode:'plan'）的内核判据。
+
+覆盖：计划存储（进程内存、惰性过期、TTL 1800s）、`schedule_confirm_write_plan` 入参校验与
+发卡载荷（无 A-7 四类信息）、整批否决与轮次上限、凭证消费、`toInbox` 参数与不降级。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from mini_harness.events import read_events
+from mini_harness.provider import FixtureProvider
+from mini_harness.tools import ToolRegistry
+from mini_harness.tools import schedule_plan as sp
+from mini_harness.tools import schedule_tools as st
+from tool_harness import build_session_env
+
+_ITEMS = [
+    {
+        "id": "T1",
+        "title": "旧任务",
+        "kind": "task",
+        "projectId": "p1",
+        "plainDate": "2026-12-25",
+        "startsAt": "10:00",
+        "endsAt": "11:00",
+        "version": 1,
+    },
+    {
+        "id": "T2",
+        "title": "要删的",
+        "kind": "task",
+        "projectId": "p2",
+        "plainDate": "2026-12-26",
+        "startsAt": "09:00",
+        "endsAt": "10:00",
+        "version": 2,
+    },
+]
+_PLAN_ROW = {
+    "rowId": "r1",
+    "op": "create",
+    "write": {
+        "title": "新任务",
+        "projectId": "p1",
+        "kind": "task",
+        "plainDate": "2026-12-28",
+        "startsAt": "10:00",
+        "endsAt": "11:00",
+    },
+    "reason": "排进空档",
+}
+
+
+def _transport(state_fail: bool = False, inbox_unsupported: bool = False) -> httpx.MockTransport:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/api/state":
+            if state_fail:
+                return httpx.Response(503, json={"error": "unavailable"})
+            return httpx.Response(
+                200,
+                json={"items": _ITEMS},
+                headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "1"},
+            )
+        if request.method == "DELETE":
+            return httpx.Response(
+                200,
+                json={"deleted": True, "id": "T2"},
+                headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "2"},
+            )
+        body = json.loads(request.content)
+        item = {
+            **body,
+            "id": body.get("id", "new-1"),
+            "plainDate": body.get("plainDate") if inbox_unsupported else None,
+        }
+        return httpx.Response(
+            200,
+            json={"status": "applied", "item": item},
+            headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "2"},
+        )
+
+    transport = httpx.MockTransport(handler)
+    transport.seen = seen  # type: ignore[attr-defined]
+    return transport
+
+
+def _registry(transport: httpx.MockTransport) -> ToolRegistry:
+    return ToolRegistry(
+        st.schedule_tool_definitions(transport=transport, base_url="http://127.0.0.1:9", token="t")
+    )
+
+
+class _Gate:
+    """确认卡应答门：按测试预置的决策返回 JSON 串（或 None 模拟问不到人）。"""
+
+    def __init__(self, answer: dict[str, Any] | None) -> None:
+        self._answer = answer
+        self.asked: list[str] = []
+
+    async def request(self, *, plan_id: str, question: str) -> str | None:
+        self.asked.append(plan_id)
+        return None if self._answer is None else json.dumps(self._answer)
+
+
+async def _env(tmp_path: Path, gate: _Gate | None = None):
+    _, env = build_session_env(tmp_path, "s-plan", FixtureProvider(entries=[]), approval="ask")
+    return env if gate is None else replace(env, plan_gate=gate)
+
+
+async def _call(
+    env: Any,
+    workspace: Path,
+    transport: httpx.MockTransport,
+    name: str,
+    args: dict[str, Any],
+    gate: Any = None,
+) -> Any:
+    from mini_harness.loop.settings import SessionSettings
+    from mini_harness.tools.fences import DispatchContext as DC
+
+    settings = SessionSettings(
+        workspace=workspace, provider_name="mock", max_steps=4, approval="ask"
+    )
+    context = DC.from_settings(settings, session=env, plan_gate=gate)
+    definition = _registry(transport).lookup(name)
+    assert definition is not None
+    from pydantic import ValidationError
+
+    try:
+        parsed = definition.args_model.model_validate(args)
+    except ValidationError as exc:
+        from mini_harness.tools.registry import ToolResult
+
+        return ToolResult("TOOL_ARGS_INVALID", f"工具 {name} 的入参不合法：{exc}")
+    return await definition.run(parsed, context)
+
+
+# ---- 计划存储：进程内存 · 惰性过期 · TTL ----
+
+
+def test_plan_store_is_memory_only_and_expires_lazily(tmp_path: Path) -> None:
+    store = sp.PlanStore(ttl=1800.0)
+    plan = store.create(
+        plan_id="p1", session_id="s1", round=1, rows=[{"row_id": "r1", "op": "create"}]
+    )
+    assert plan.expires_at - plan.issued_at == pytest.approx(1800.0)
+    assert store.get("p1") is plan and store.get("p1").status == "plan"
+    # 惰性：比较绝对 deadline（不回写文件、无独立定时器）
+    plan.expires_at = time.time() - 1
+    assert store.get("p1").status == "expired"
+    # 进程结束（内存清空）即销毁、立刻过期
+    store.clear()
+    assert store.get("p1") is None
+
+
+# ---- 工具入参校验与发卡 ----
+
+
+async def test_confirm_plan_args_validation(tmp_path: Path) -> None:
+    env, transport = await _env(tmp_path), _transport()
+    bad_cases = [
+        {"rows": []},
+        {"rows": [dict(_PLAN_ROW)] * 51},
+        {"rows": [_PLAN_ROW, dict(_PLAN_ROW)]},
+        {"rows": [dict(_PLAN_ROW, reason="  ")]},
+    ]
+    for args in bad_cases:
+        outcome = await _call(env, tmp_path, transport, "schedule_confirm_write_plan", args)
+        assert outcome.outcome == "TOOL_ARGS_INVALID", args
+
+
+async def test_confirm_plan_issues_card_without_a7_info_or_body_in_log(tmp_path: Path) -> None:
+    gate = _Gate(
+        {
+            "rows": [{"row_id": "r1", "adopt": True, "to_inbox": False}],
+            "reject_all": False,
+            "opinion": "",
+        }
+    )
+    env, transport = await _env(tmp_path, gate), _transport()
+    outcome = await _call(
+        env, tmp_path, transport, "schedule_confirm_write_plan", {"rows": [_PLAN_ROW]}, gate
+    )
+    assert outcome.outcome == "OK"
+    data = json.loads(outcome.content)
+    assert data["ok"] is True and data["reject_all"] is False
+    plan = sp.PLAN_STORE.get(data["plan_id"])
+    assert plan is not None and plan.status == "plan" and plan.round == 1
+    row = plan.rows[0]
+    # 逐行可见条目：目标 / 项目 / 操作 / 时间；无 A-7 四类信息
+    assert set(row["display"]) == {"title", "projectId", "op", "before", "after"}
+    assert "schema" not in row and "context" not in row and "state" not in row
+    records = read_events(env.log.path)
+    assert isinstance(records, list)
+    asked = [r for r in records if r.type == "question/asked"]
+    assert (
+        asked
+        and asked[0].payload["kind"] == "schedule-plan"
+        and asked[0].payload["question_id"] == data["plan_id"]
+    )
+    assert asked[0].payload["round"] == 1 and asked[0].payload["max_rounds"] == 3
+    # 计划正文不进日志
+    assert "新任务" not in json.dumps(asked[0].payload, ensure_ascii=False)
+    answered = [r for r in records if r.type == "question/answered"]
+    assert answered and answered[0].payload["plan_id"] == data["plan_id"]
+
+
+async def test_confirm_plan_preread_failure_does_not_issue_card(tmp_path: Path) -> None:
+    env, transport = await _env(tmp_path, _Gate(None)), _transport(state_fail=True)
+    outcome = await _call(
+        env, tmp_path, transport, "schedule_confirm_write_plan", {"rows": [_PLAN_ROW]}, _Gate(None)
+    )
+    assert (
+        outcome.outcome == "NETWORK_ERROR"
+        and json.loads(outcome.content)["error"]["retryable"] is True
+    )
+    records = read_events(env.log.path)
+    assert isinstance(records, list) and not any(r.type == "question/asked" for r in records)
+
+
+async def test_confirm_plan_unavailable_gate_never_fabricates_answer(tmp_path: Path) -> None:
+    env, transport = await _env(tmp_path), _transport()
+    outcome = await _call(
+        env, tmp_path, transport, "schedule_confirm_write_plan", {"rows": [_PLAN_ROW]}
+    )
+    assert outcome.outcome == "QUESTION_UNAVAILABLE"
+    records = read_events(env.log.path)
+    assert isinstance(records, list) and not any(r.type == "question/answered" for r in records)
+
+
+# ---- 整批否决与轮次 ----
+
+
+async def test_reject_all_and_round_limit(tmp_path: Path) -> None:
+    gate = _Gate({"rows": [], "reject_all": True, "opinion": ""})
+    env, transport = await _env(tmp_path, gate), _transport()
+    for _ in range(2):
+        env.log.append(
+            "question/answered",
+            {"question_id": "old", "answer": "{}", "kind": "schedule-plan", "reject_all": True},
+        )
+    rejected = await _call(
+        env, tmp_path, transport, "schedule_confirm_write_plan", {"rows": [_PLAN_ROW]}, gate
+    )
+    assert rejected.outcome == "PLAN_ROUND_LIMIT"
+
+
+# ---- toInbox 参数 ----
+
+
+async def test_to_inbox_parameter_and_no_degrade(tmp_path: Path) -> None:
+    transport = _transport()
+    env = await _env(tmp_path)
+    ok = await _call(
+        env,
+        tmp_path,
+        transport,
+        "schedule_create_item",
+        {"title": "x", "kind": "task", "projectId": "p1", "toInbox": True},
+    )
+    assert ok.outcome == "OK"
+    body = json.loads(transport.seen[-1].content)  # type: ignore[attr-defined]
+    assert body.get("inbox") is True and "toInbox" not in body and "planId" not in body
+    # 适配层未支持：写入后 plainDate 仍在 → 结构化失败、不降级
+    bad = await _call(
+        env,
+        tmp_path,
+        _transport(inbox_unsupported=True),
+        "schedule_create_item",
+        {
+            "title": "x",
+            "kind": "task",
+            "projectId": "p1",
+            "toInbox": True,
+            "plainDate": "2026-12-28",
+        },
+    )
+    assert (
+        bad.outcome == "TOOL_IO_FAILED"
+        and json.loads(bad.content)["error"]["code"] == "SCHEDULE_INBOX_UNSUPPORTED"
+    )
+    # delete 不接受 toInbox
+    denied = await _call(
+        env, tmp_path, transport, "schedule_delete_item", {"id": "T2", "toInbox": True}
+    )
+    assert denied.outcome == "TOOL_ARGS_INVALID"
