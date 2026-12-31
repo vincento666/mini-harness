@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { cp, rm, unlink as unlinkRaw } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
@@ -840,24 +841,48 @@ const recordSchema = z.object({
 });
 const journalSchema = z.object({ undo: z.array(recordSchema), redo: z.array(recordSchema) });
 
-let pending: z.infer<typeof changeSchema>[] = [];
-let currentRoot = "";
+type Change = z.infer<typeof changeSchema>;
+const recorder = new AsyncLocalStorage<{ root: string; changes: Change[] }>();
+const queues = new Map<string, Promise<unknown>>();
+
+/** 同一 root 的写与 undo/redo 串行：每次已提交写各留一条记录，journal 读改写不丢更新。 */
+function serialize<T>(root: string, task: () => Promise<T>): Promise<T> {
+  const previous = queues.get(root) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  const tail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  queues.set(root, tail);
+  void tail.then(() => {
+    if (queues.get(root) === tail) {
+      queues.delete(root);
+    }
+  });
+  return next;
+}
 
 async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
-  pending.push({
-    path: relative(currentRoot, path),
-    before: (await readJsonIfExists(path)) ?? null,
-    after: value,
-  });
+  const context = recorder.getStore();
+  if (context) {
+    context.changes.push({
+      path: relative(context.root, path),
+      before: (await readJsonIfExists(path)) ?? null,
+      after: value,
+    });
+  }
   await writeJsonRaw(path, value);
 }
 
 async function unlink(path: string): Promise<void> {
-  pending.push({
-    path: relative(currentRoot, path),
-    before: (await readJsonIfExists(path)) ?? null,
-    after: null,
-  });
+  const context = recorder.getStore();
+  if (context) {
+    context.changes.push({
+      path: relative(context.root, path),
+      before: (await readJsonIfExists(path)) ?? null,
+      after: null,
+    });
+  }
   await unlinkRaw(path);
 }
 
@@ -934,7 +959,15 @@ const WRITES: Record<string, (root: string, args: any[]) => Promise<unknown>> = 
   import_workspace: (root, [data, backupsRoot]) => importWorkspace(root, data, backupsRoot),
 };
 
-export async function commitWrite(
+export function commitWrite(
+  root: string,
+  op: string,
+  args: any[],
+): Promise<{ result: unknown; committed: boolean }> {
+  return serialize(root, () => commit(root, op, args));
+}
+
+async function commit(
   root: string,
   op: string,
   args: any[],
@@ -943,13 +976,11 @@ export async function commitWrite(
   if (!run) {
     throw new Error(`unknown write op: ${op}`);
   }
-  pending = [];
-  currentRoot = root;
-  const result = await run(root, args);
-  const changes = pending.filter(
+  const context = { root, changes: [] as Change[] };
+  const result = await recorder.run(context, () => run(root, args));
+  const changes = context.changes.filter(
     (change) => JSON.stringify(change.before) !== JSON.stringify(change.after),
   );
-  pending = [];
   const isImport = op === "import_workspace";
   if (changes.length === 0 && !isImport) {
     return { result, committed: false };
@@ -982,7 +1013,11 @@ export async function commitWrite(
   return { result, committed: true };
 }
 
-export async function undo(root: string): Promise<{ op: string; ids: string[] }> {
+export function undo(root: string): Promise<{ op: string; ids: string[] }> {
+  return serialize(root, () => undoNow(root));
+}
+
+async function undoNow(root: string): Promise<{ op: string; ids: string[] }> {
   const journal = await readJournal(root);
   const record = journal.undo.pop();
   if (!record) {
@@ -996,7 +1031,11 @@ export async function undo(root: string): Promise<{ op: string; ids: string[] }>
   return { op: record.op, ids: record.ids };
 }
 
-export async function redo(root: string): Promise<{ op: string; ids: string[] }> {
+export function redo(root: string): Promise<{ op: string; ids: string[] }> {
+  return serialize(root, () => redoNow(root));
+}
+
+async function redoNow(root: string): Promise<{ op: string; ids: string[] }> {
   const journal = await readJournal(root);
   const record = journal.redo.pop();
   if (!record) {

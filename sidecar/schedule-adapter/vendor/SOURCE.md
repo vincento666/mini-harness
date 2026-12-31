@@ -46,13 +46,13 @@
 
 ## 已声明补丁（有意偏差，P1–P7）
 
-P1–P7 逐条登记（补丁号 + 目标文件 + 说明）；漂移检查把已登记文件判为「已声明补丁」而非漂移；未登记的差异一律判漂移。
+P1–P7 逐条登记（补丁号 + 目标文件 + 说明 + 补丁后 sha256）；漂移检查对已登记文件校验**补丁后 sha256**（与源不同只是必要条件，内容必须等于本表登记值），未登记的差异一律判漂移；补丁行缺 sha256 判清单错（退出码 2）。
 
-| 补丁 | 目标文件 | 说明 |
-| --- | --- | --- |
-| P1 | `sidecar/schedule-adapter/vendor/core/src/domain/item.ts` | `itemBaseSchema` 增加可选 `refTaskId`（`recordIdSchema` 同款正则；A-3 不建索引；`schemaVersion` 保持 1，缺省即未关联） |
-| P2 | `sidecar/schedule-adapter/vendor/core/src/application/schedule-service.ts` | 新增服务端权威 undo/redo：写入口埋点 + 表驱动 `commitWrite` + `undo`/`redo`；记录落 `<root>/undo/journal.json`，栈深度 50，新写清 redo，逆写按正向逆序，中途失败停中间态不自动回滚 |
-| P2 | `sidecar/schedule-adapter/vendor/core/src/index.ts` | 具名导出 `commitWrite` / `undo` / `redo` |
+| 补丁 | 目标文件 | 说明 | 补丁后 sha256 |
+| --- | --- | --- | --- |
+| P1 | `sidecar/schedule-adapter/vendor/core/src/domain/item.ts` | `itemBaseSchema` 增加可选 `refTaskId`（`recordIdSchema` 同款正则；A-3 不建索引；`schemaVersion` 保持 1，缺省即未关联） | `bcd599494c8f03c033b253ba1340686d142944142933183370e25789657e9633` |
+| P2 | `sidecar/schedule-adapter/vendor/core/src/application/schedule-service.ts` | 新增服务端权威 undo/redo：写入口埋点 + 表驱动 `commitWrite` + `undo`/`redo`；记录落 `<root>/undo/journal.json`，栈深度 50，新写清 redo，逆写按正向逆序，中途失败停中间态不自动回滚；记录器用 `AsyncLocalStorage` + 同 root 串行队列（无模块级可变状态，并发写各留一条记录） | `74bbee1536be7d26285adc05b1c02a09d0ec415ae098b770e8335ba30132e45a` |
+| P2 | `sidecar/schedule-adapter/vendor/core/src/index.ts` | 具名导出 `commitWrite` / `undo` / `redo` | `b95ad7139f0d6fb4e13d5f69087a920da7ac0b0e3dd11d1e22c0215ad5f832f8` |
 
 ## 未纳入副本（记录）
 
@@ -69,3 +69,4 @@ P1–P7 逐条登记（补丁号 + 目标文件 + 说明）；漂移检查把已
 - PR-1（2026-12-31）：P1 落地；漂移检查退出码 0（PATCHED 1 / OK 14）。
 - PR-2a / 2b（2026-12-31）：P2 落地（表驱动覆盖 21 个写函数 + import 逆操作复用备份）；漂移检查退出码 0（PATCHED 3 / OK 12）；`tsc --noEmit` 退出码 0；`vitest run` 25/25。
 - PR-2 补正（2026-12-31）：undo 记录 ids 精度（stage op 记具体 stage id、import 记受影响 item/project id）；`undo`/`redo` 抛带 `code` 的 `ScheduleError`；`vitest run` 29/29。
+- 返工（2026-12-31）：P2 的写记录器改 `AsyncLocalStorage` + 同 root 串行队列（并发写各留一条 undo 记录）；补丁表补「补丁后 sha256」列，漂移检查从「与源不同即放行」改为「内容必须等于登记的补丁后哈希」。

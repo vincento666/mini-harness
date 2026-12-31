@@ -1,4 +1,4 @@
-import { mkdtemp, readdir } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -214,6 +214,154 @@ it("undo / redo：各自 revision +1 并发事件；空栈回 409 且不推进 r
     expect(empty.headers.get("x-schedule-revision")).toBe("3");
     expect(await empty.json()).toMatchObject({ errorDetail: { code: "SCHEDULE_NOTHING_TO_REDO" } });
   } finally {
+    await close();
+  }
+});
+
+it("PATCH workspace：先全量校验再写，被拒的 PATCH 不动工作区且不推进 revision", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const rejected = await fetch(`${url}/schedule/workspace`, {
+      method: "PATCH",
+      headers: json,
+      body: JSON.stringify({ dailyCapacityMinutes: 300, weekStart: "funday" }),
+    });
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toMatchObject({ errorDetail: { code: "SCHEDULE_INVALID_INPUT" } });
+    expect(rejected.headers.get("x-schedule-revision")).toBe("0");
+    const untouched = (await (await fetch(`${url}/schedule/state`)).json()) as {
+      workspace: { dailyCapacityMinutes?: number; weekStart: string; members?: unknown[] };
+    };
+    expect(untouched.workspace.dailyCapacityMinutes).toBeUndefined();
+    expect(untouched.workspace.weekStart).toBe("monday");
+    const journal = JSON.parse(await readFile(join(root, "undo", "journal.json"), "utf8")) as {
+      undo: { op: string }[];
+    };
+    expect(journal.undo.map((record) => record.op)).not.toContain("set_daily_capacity_minutes");
+
+    const both = await fetch(`${url}/schedule/workspace`, {
+      method: "PATCH",
+      headers: json,
+      body: JSON.stringify({ dailyCapacityMinutes: 240, weekStart: "sunday" }),
+    });
+    expect(both.status).toBe(200);
+    expect(both.headers.get("x-schedule-revision")).toBe("2");
+    expect(((await both.json()) as { workspace: unknown }).workspace).toMatchObject({
+      dailyCapacityMinutes: 240,
+      weekStart: "sunday",
+    });
+
+    const badTeam = await fetch(`${url}/schedule/workspace`, {
+      method: "PATCH",
+      headers: json,
+      body: JSON.stringify({ enableTeam: false }),
+    });
+    expect(badTeam.status).toBe(400);
+    expect(badTeam.headers.get("x-schedule-revision")).toBe("2");
+    const afterTeam = (await (await fetch(`${url}/schedule/state`)).json()) as {
+      workspace: { members?: unknown[] };
+    };
+    expect(afterTeam.workspace.members).toBeUndefined();
+  } finally {
+    await close();
+  }
+});
+
+it("并发 POST：6 条各留一条 undo 记录，undo 一次只撤一条", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const ids = ["c1", "c2", "c3", "c4", "c5", "c6"];
+    const responses = await Promise.all(
+      ids.map((id) =>
+        fetch(`${url}/schedule/items`, {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify({ id, projectId: "p1", title: id, kind: "task" }),
+        }),
+      ),
+    );
+    expect(responses.map((response) => response.status)).toEqual(ids.map(() => 201));
+    const undone = await fetch(`${url}/schedule/undo`, { method: "POST" });
+    expect(undone.status).toBe(200);
+    const undoneIds = ((await undone.json()) as { ids: string[] }).ids;
+    expect(undoneIds).toHaveLength(1);
+    expect(ids).toContain(undoneIds[0]);
+    expect((await readdir(join(root, "items"))).filter((name) => name.startsWith("c"))).toHaveLength(5);
+  } finally {
+    await close();
+  }
+});
+
+it("PUT items：路径 id 永远胜出，body.id 不新建条目", async () => {
+  const { url, root, close } = await serve();
+  try {
+    const response = await fetch(`${url}/schedule/items/i1`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ id: "other", title: "T" }),
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { item: { id: string; title: string } }).item).toMatchObject({
+      id: "i1",
+      title: "T",
+    });
+    expect((await fetch(`${url}/schedule/items/other`)).status).toBe(404);
+    expect(await readdir(join(root, "items"))).not.toContain("other.json");
+  } finally {
+    await close();
+  }
+});
+
+it("A-8：跨日条目落收件箱清除整段日期（plainDate / endsDate / startsAt / endsAt）", async () => {
+  const { url, close } = await serve();
+  try {
+    const created = await fetch(`${url}/schedule/items`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({
+        projectId: "p1",
+        title: "Span",
+        kind: "task",
+        plainDate: "2026-03-03",
+        endsDate: "2026-03-05",
+        startsAt: "09:00",
+        endsAt: "10:00",
+      }),
+    });
+    expect(created.status).toBe(201);
+    const { item } = (await created.json()) as { item: { id: string; plainDate?: string; endsDate?: string } };
+    expect(item).toMatchObject({ plainDate: "2026-03-03", endsDate: "2026-03-05" });
+    const moved = await fetch(`${url}/schedule/items/${item.id}`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ inbox: true }),
+    });
+    expect(moved.status).toBe(200);
+    const movedItem = ((await moved.json()) as { item: Record<string, unknown> }).item;
+    for (const key of ["plainDate", "endsDate", "startsAt", "endsAt"]) {
+      expect(movedItem).not.toHaveProperty(key);
+    }
+  } finally {
+    await close();
+  }
+});
+
+it("undo 中途失败回 409 SCHEDULE_UNDO_FAILED 且 retryable=false", async () => {
+  const { url, root, close } = await serve();
+  try {
+    await fetch(`${url}/schedule/items`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ projectId: "p1", title: "U", kind: "task" }),
+    });
+    await chmod(join(root, "items"), 0o500);
+    const failed = await fetch(`${url}/schedule/undo`, { method: "POST" });
+    expect(failed.status).toBe(409);
+    expect(await failed.json()).toMatchObject({
+      errorDetail: { code: "SCHEDULE_UNDO_FAILED", retryable: false },
+    });
+  } finally {
+    await chmod(join(root, "items"), 0o755);
     await close();
   }
 });

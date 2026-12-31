@@ -187,3 +187,18 @@ it("空栈 undo / redo 返回结构化错误且不落记录", async () => {
   await expect(redo(root)).rejects.toMatchObject({ code: "SCHEDULE_NOTHING_TO_REDO" });
   await expect(readdir(join(root, "undo"))).rejects.toMatchObject({ code: "ENOENT" });
 });
+
+it("并发写：每次已提交写各留一条记录，undo 一次只撤一条", async () => {
+  const root = await seed();
+  const ids = ["c1", "c2", "c3", "c4", "c5", "c6"];
+  await Promise.all(
+    ids.map((id) => commitWrite(root, "put_item", [{ id, projectId: "p1", title: id, kind: "task" }])),
+  );
+  const journal = JSON.parse(await readFile(join(root, "undo", "journal.json"), "utf8")) as {
+    undo: { op: string; ids: string[] }[];
+  };
+  const mine = journal.undo.filter((record) => ids.includes(record.ids[0] ?? ""));
+  expect(mine.map((record) => record.ids)).toEqual(ids.map((id) => [id]));
+  await undo(root);
+  expect((await readdir(join(root, "items"))).filter((name) => name.startsWith("c"))).toHaveLength(5);
+});

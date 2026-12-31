@@ -19,6 +19,8 @@ PINNED = (
     "stage-wip-limit.test.ts::013.2 the delete / undo restore sends the "
     "recorded stage's limit, and addStage keeps it"
 )
+# 通过数下限：冻结基线 92 条 + 本轮契约用例，减去钉住的 1 条；用例被删或被跳过会跌破。
+MIN_PASSED = 134
 data = json.load(open(sys.argv[1]))
 failed = [
     f"{suite['name'].rsplit('/', 1)[-1]}::{case['title']}"
@@ -33,6 +35,8 @@ print(
 unexpected = [name for name in failed if name != PINNED]
 if unexpected:
     sys.exit("门禁红：出现钉住清单之外的失败\n" + "\n".join(unexpected))
+if data["numPassedTests"] < MIN_PASSED:
+    sys.exit(f"门禁红：通过数 {data['numPassedTests']} 低于下限 {MIN_PASSED}（用例被删或被跳过）")
 PY
 
 python3 ../../scripts/check-vendored-core-drift.py

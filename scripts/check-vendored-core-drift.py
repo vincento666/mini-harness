@@ -3,7 +3,8 @@
 
 判据只有一条：SOURCE.md 清单登记的每个文件，未声明补丁时 sha256 必须等于清单值。
 清单是唯一真源——脚本不读源仓（schedule-workbench）本地路径、不联网取 690eed0，
-因此在任何机器上都能复核同一份副本；补丁 P1–P7 落地后按「已声明补丁」另判。
+因此在任何机器上都能复核同一份副本；补丁 P1–P7 落地后按「已声明补丁」另判：
+已登记补丁的文件内容必须等于清单登记的补丁后 sha256（不只是与源不同），否则判漂移。
 
 用法：python3 scripts/check-vendored-core-drift.py [--manifest PATH] [--root PATH] [--json]
 退出码：0 通过（允许已声明补丁）；1 有漂移（DRIFT / MISSING / EXTRA / PATCH_UNKNOWN）；2 清单或用法错。
@@ -56,6 +57,7 @@ class Entry:
 class Patch:
     patch_id: str
     target: str
+    patched_sha256: str
 
 
 def sha256_of(path: Path) -> str:
@@ -108,7 +110,11 @@ def parse_manifest(path: Path) -> tuple[list[Entry], list[Patch], list[str]]:
         if not targets:
             continue  # 表头或说明行
         patch_id = cells[0].strip("` ") if cells else "?"
-        patches.append(Patch(patch_id=patch_id or "?", target=targets[0]))
+        digest = SHA256_RE.search(line)
+        if digest is None:
+            errors.append(f"{path}:{lineno} 已声明补丁缺补丁后 sha256：{targets[0]}")
+            continue
+        patches.append(Patch(patch_id=patch_id or "?", target=targets[0], patched_sha256=digest.group(0)))
 
     seen: set[str] = set()
     for entry in entries:
@@ -145,7 +151,7 @@ def check(root: Path, manifest: Path) -> tuple[list[dict[str, str]], list[str], 
     if errors:
         return [], [], errors
 
-    declared = {patch.target: patch.patch_id for patch in patches}
+    declared = {patch.target: patch for patch in patches}
     known = {entry.target for entry in entries}
     results: list[dict[str, str]] = []
     violations: list[str] = []
@@ -160,24 +166,46 @@ def check(root: Path, manifest: Path) -> tuple[list[dict[str, str]], list[str], 
         if actual == entry.sha256:
             results.append({"status": OK, "target": entry.target, "expected": entry.sha256, "actual": actual})
             continue
-        if entry.target in declared:
+        patch = declared.get(entry.target)
+        if patch is not None:
+            if actual != patch.patched_sha256:
+                results.append(
+                    {
+                        "status": DRIFT,
+                        "target": entry.target,
+                        "expected": patch.patched_sha256,
+                        "actual": actual,
+                    }
+                )
+                violations.append(
+                    f"DRIFT    {entry.target} 补丁 {patch.patch_id} 后内容期望 {patch.patched_sha256} 实得 {actual}"
+                )
+                continue
             results.append(
                 {
                     "status": PATCHED,
                     "target": entry.target,
                     "expected": entry.sha256,
                     "actual": actual,
-                    "patch": declared[entry.target],
+                    "patch": patch.patch_id,
                 }
             )
             continue
         results.append({"status": DRIFT, "target": entry.target, "expected": entry.sha256, "actual": actual})
         violations.append(f"DRIFT    {entry.target} 期望 {entry.sha256} 实得 {actual}")
 
-    for target, patch_id in sorted(declared.items()):
+    for target, patch in sorted(declared.items()):
         if target not in known:
-            results.append({"status": PATCH_UNKNOWN, "target": target, "expected": "", "actual": "", "patch": patch_id})
-            violations.append(f"PATCH_UNKNOWN {target}（补丁 {patch_id} 登记了清单外文件）")
+            results.append(
+                {
+                    "status": PATCH_UNKNOWN,
+                    "target": target,
+                    "expected": "",
+                    "actual": "",
+                    "patch": patch.patch_id,
+                }
+            )
+            violations.append(f"PATCH_UNKNOWN {target}（补丁 {patch.patch_id} 登记了清单外文件）")
 
     present, skipped = collect_vendor_files(root)
     for rel in present:

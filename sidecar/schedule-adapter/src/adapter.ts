@@ -14,6 +14,7 @@ import {
   redo,
   todayInTimeZone,
   undo,
+  weekStartSchema,
   workspaceSchema,
 } from "../vendor/core/src/index.js";
 
@@ -24,11 +25,15 @@ const CODES: Record<string, number> = {
   SCHEDULE_CONFLICT: 409,
   SCHEDULE_NOTHING_TO_UNDO: 409,
   SCHEDULE_NOTHING_TO_REDO: 409,
+  SCHEDULE_UNDO_FAILED: 409,
+  SCHEDULE_REDO_FAILED: 409,
   SCHEDULE_UNAVAILABLE: 503,
   SCHEDULE_INTERNAL: 500,
 };
 const NOT_FOUND = ["item not found", "stage not found", "member not found"];
 const CONFLICT = ["no active timer", "timer is already paused", "timer is not paused"];
+// A-8 落收件箱＝无日期条目：整段日期/时间一起清掉，否则 core 的 endsDate / 时间跨度规则会拒。
+const DATE_FIELDS = ["plainDate", "endsDate", "startsAt", "endsAt"];
 
 type Reply = {
   status: number;
@@ -54,6 +59,12 @@ export function createAdapter(root: string) {
     for (const client of clients) {
       writeEvent(client, event, data, revision);
     }
+  }
+
+  /** 每次已提交写 +1 revision 并发一条 changed（P4）；多写请求按次推进，不等整请求成功。 */
+  function advance(entity: string, action: string, id: string): void {
+    revision += 1;
+    emit("schedule/changed", { entity, action, id, requiresResync: false });
   }
 
   function stream(req: IncomingMessage, res: ServerResponse): void {
@@ -160,7 +171,9 @@ export function createAdapter(root: string) {
       const { expectedVersion: _ignored, inbox, ...rest } = payload;
       const input: Record<string, unknown> = { ...rest, id: rest.id ?? randomUUID() };
       if (inbox === true) {
-        delete input.plainDate;
+        for (const key of DATE_FIELDS) {
+          delete input[key];
+        }
       }
       const { result, committed } = await commitWrite(root, "put_item", [input]);
       return {
@@ -186,8 +199,12 @@ export function createAdapter(root: string) {
         delete merged.endsAt;
       }
       if (inbox === true) {
-        delete merged.plainDate;
+        for (const key of DATE_FIELDS) {
+          delete merged[key];
+        }
       }
+      // 路径 id 永远胜出：冻结源 PUT 不读 body.id，body 带别的 id 不得新建条目。
+      merged.id = id as string;
       const { result, committed } = await commitWrite(root, "put_item", [merged]);
       return {
         status: 200,
@@ -261,31 +278,43 @@ export function createAdapter(root: string) {
     },
     "PATCH /schedule/workspace": async (_id, payload) => {
       const { aiWritePolicy: _ignored, ...patch } = payload;
+      // 冻结源 web/app/api/workspace/route.ts：三个可写字段先全部校验再写——被拒的 PATCH 不动工作区。
       const ops: [string, unknown[]][] = [];
       if (patch.dailyCapacityMinutes !== undefined) {
-        ops.push(["set_daily_capacity_minutes", [patch.dailyCapacityMinutes]]);
+        const minutes = patch.dailyCapacityMinutes;
+        if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes <= 0) {
+          throw new ScheduleError("SCHEDULE_INVALID_INPUT", "dailyCapacityMinutes must be a positive integer");
+        }
+        ops.push(["set_daily_capacity_minutes", [minutes]]);
       }
       if (patch.weekStart !== undefined) {
+        if (!weekStartSchema.safeParse(patch.weekStart).success) {
+          throw new ScheduleError("SCHEDULE_INVALID_INPUT", "weekStart must be monday or sunday");
+        }
         ops.push(["set_week_start", [patch.weekStart]]);
       }
       if (patch.enableTeam !== undefined) {
-        ops.push(["enable_team_dimension", [patch.memberName ?? "Member"]]);
+        if (patch.enableTeam !== true) {
+          throw new ScheduleError("SCHEDULE_INVALID_INPUT", "enableTeam must be true");
+        }
+        const rawName = patch.memberName === undefined ? "Member" : patch.memberName;
+        if (typeof rawName !== "string" || !rawName.trim()) {
+          throw new ScheduleError("SCHEDULE_INVALID_INPUT", "memberName must be a non-empty string");
+        }
+        ops.push(["enable_team_dimension", [rawName.trim()]]);
       }
       if (ops.length === 0) {
         throw new ScheduleError("SCHEDULE_INVALID_INPUT", "dailyCapacityMinutes, weekStart or enableTeam is required");
       }
       let workspace: unknown;
-      let committed = false;
       for (const [op, args] of ops) {
         const reply = await commitWrite(root, op, args);
         workspace = reply.result;
-        committed ||= reply.committed;
+        if (reply.committed) {
+          advance("workspace", "updated", "workspace");
+        }
       }
-      return {
-        status: 200,
-        body: { workspace },
-        changed: committed ? { entity: "workspace", action: "updated", id: "workspace" } : undefined,
-      };
+      return { status: 200, body: { workspace } };
     },
     "POST /schedule/timer/start": async (_id, payload) => {
       const { result, committed } = await commitWrite(root, "start_timer", [payload.itemId, payload.mode, new Date()]);
@@ -356,8 +385,7 @@ export function createAdapter(root: string) {
       }
       const reply = await route(routes[key] ? undefined : segments.at(-1), await readBody(req));
       if (reply.changed) {
-        revision += 1;
-        emit("schedule/changed", { ...reply.changed, requiresResync: false });
+        advance(reply.changed.entity, reply.changed.action, reply.changed.id);
       }
       send(res, reply.status, reply.body);
     })().catch((error: unknown) => fail(res, error));
