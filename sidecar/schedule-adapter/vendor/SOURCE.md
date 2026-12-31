@@ -1,0 +1,48 @@
+# sidecar/schedule-adapter/vendor/core 来源清单
+
+- 源仓库：`schedule-workbench`（本地 `/Users/vincento/work/develop/schedule-workbench`，**只读**）；冻结基线 `trial/agent-rd@690eed0` ＝ 提交 `690eed0b4e1a2b3057721ea54ae663c3815ff590`（09 §8；ADR-0082 §4）。
+- 副本范围：只 `packages/core` —— 13 个 TS 文件 / 1,494 行（measured），另带 core 自带的 `package.json` 与 `tsconfig.json`，保持 core 自身可解析（`rootDir: src`、`include: src/**/*.ts`、内部相对 import 带 `.js` 后缀）。
+- 迁移纪律：逐字节复制；不改源仓、不切源仓分支、不回写 workbench（09 §8 / ADR-0082 §4）。**本轮整包落地，不打任何补丁**——补丁 P1–P7 与适配进程另起 PR。
+- 漂移检查：`python3 scripts/check-vendored-core-drift.py`（以本清单的 sha256 为准，**不依赖源仓本地路径**、不联网；退出码 0 通过 / 1 有漂移 / 2 清单或用法错）。
+- 落点依据：ADR-0082 未写死路径；不进 `shell/`（D-2 不给壳加 zod，壳有 import 边界测试），不进 `src/`（内核保持纯 Python，外部模块只经适配层通信），`sidecar/` 与已裁的独立 Node 适配进程形态一致。
+- 与 `shell/src/schedule/SOURCE.md` 的关系：那份是 S1–S2c 已迁入壳的纯函数/计算库切片，本清单是 A-1 形态下 core 整包的可改副本，两者写域不重叠；`wall-clock.ts` 两处 sha256 同为 `e9781b30…`，可互为佐证。
+
+## 文件清单（逐字节复制；sha256 为冻结基线 `690eed0` 的值）
+
+| 目标（mini-harness） | 来源（workbench） | sha256 |
+| --- | --- | --- |
+| `sidecar/schedule-adapter/vendor/core/package.json` | `packages/core/package.json` | `e8d258826bd9b441d4fd6b9060002033e8d6743f5ef0a81250c057e778c80769` |
+| `sidecar/schedule-adapter/vendor/core/src/application/schedule-service.ts` | `packages/core/src/application/schedule-service.ts` | `cb6c82f18a43d6e1bab4ac3358d0e1016f1cf151bca49772d3aedeb1c9ae97e5` |
+| `sidecar/schedule-adapter/vendor/core/src/application/transfer.ts` | `packages/core/src/application/transfer.ts` | `1ad810749a65bd9e7eea305d28e2b74a932e867e4fb20196fb9d91d1c0b19f62` |
+| `sidecar/schedule-adapter/vendor/core/src/domain/audit.ts` | `packages/core/src/domain/audit.ts` | `02551cf5aee6d0ffbcc968d911811cf098e0529980d117c4900159a988bd0815` |
+| `sidecar/schedule-adapter/vendor/core/src/domain/item.ts` | `packages/core/src/domain/item.ts` | `cf61f8af41370ddb196ab28ac3a99b351f47058ab8f805de7c9cecd8fdb2334d` |
+| `sidecar/schedule-adapter/vendor/core/src/domain/project.ts` | `packages/core/src/domain/project.ts` | `543cabda5a810f7a790e318b06877320641607d7922a2fee0a5c408918767363` |
+| `sidecar/schedule-adapter/vendor/core/src/domain/proposal.ts` | `packages/core/src/domain/proposal.ts` | `af342bcb840e0db950d2c2394843a32dbb61bf11422056cd50c89a976d55db55` |
+| `sidecar/schedule-adapter/vendor/core/src/domain/stage.ts` | `packages/core/src/domain/stage.ts` | `f7cf6dac2e41792e28ab4511d234742c89bf16f8f303964e5a0ad5eeb86765c7` |
+| `sidecar/schedule-adapter/vendor/core/src/domain/workspace.ts` | `packages/core/src/domain/workspace.ts` | `da029be6bba03959847531dbbcb13e7a89081fd87f52557cbf0c4e398eb581f5` |
+| `sidecar/schedule-adapter/vendor/core/src/index.ts` | `packages/core/src/index.ts` | `7814f5a17ac46ff13b0b2683a1208cf24f507a9197aac7403df5585f002becdb` |
+| `sidecar/schedule-adapter/vendor/core/src/storage/json-files.ts` | `packages/core/src/storage/json-files.ts` | `c3b7fc38418ff50444b40cb491169e123154daff27f9bdc2329254ccf1b08725` |
+| `sidecar/schedule-adapter/vendor/core/src/timeline-rank.ts` | `packages/core/src/timeline-rank.ts` | `ad452579c186fa35823e94f6aaf1947c6abe543c9b7dd9d3ff861a9fb7c2053d` |
+| `sidecar/schedule-adapter/vendor/core/src/today.ts` | `packages/core/src/today.ts` | `00e90fbc81c245b43e465c1c98654bf74be681fd7f82637cb597516ebf7d5edd` |
+| `sidecar/schedule-adapter/vendor/core/src/wall-clock.ts` | `packages/core/src/wall-clock.ts` | `e9781b30bb440e22aaa6eb8f5cff095d245fdc6a0216e27ab3c9fcf6e8691e76` |
+| `sidecar/schedule-adapter/vendor/core/tsconfig.json` | `packages/core/tsconfig.json` | `3880dd26d3d29bb499bd3fac8328076b811b1839696b6a6a4d379d570cb61365` |
+
+## 已声明补丁（有意偏差，P1–P7）
+
+本轮无：整包落地，不打补丁。P1–P7 落地时在下表登记（补丁号 + 目标文件 + 说明），漂移检查把已登记文件判为「已声明补丁」而非漂移；未登记的差异一律判漂移。
+
+| 补丁 | 目标文件 | 说明 |
+| --- | --- | --- |
+
+## 未纳入副本（记录）
+
+- `web/app/api/**` 16 个 route（1,023 行）与 `web/app/adapters/http-adapter.ts`：不进副本，由适配进程按 11 契约面实现（ADR-0082 §4）。
+- `tests/core`（17 文件 / 92 用例）与 `tests/web`：作为后续副本验收来源，本轮不搬（ADR-0082 §4 同步节奏）。
+- 补丁 P1–P7、适配进程、Node 依赖安装与 Node 门禁（tsc / vitest）：另起 PR，本轮不做。
+
+## 复核记录（2026-12-31）
+
+- 复制方式：源仓 `git show 690eed0:<path>` 逐文件导出原始 blob 字节（不经源仓工作树、不切分支、不改源仓）。
+- 结果：15 个文件的副本 sha256 与源 blob sha256 全部一致（OK=15 / BAD=0）；13 个 TS 合计 1,494 行，与 ADR-0082 §3 第 6 条的实测口径一致。
+- 源仓复核：`git status --porcelain` 为空，HEAD 仍在 `main`（未切分支、未回写）。
+- 漂移检查实跑：`python3 scripts/check-vendored-core-drift.py` 退出码 0（15 项 OK / 0 漂移）。

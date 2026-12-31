@@ -1,0 +1,35 @@
+{
+  "name": "@schedule-workbench/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./wall-clock": {
+      "types": "./dist/wall-clock.d.ts",
+      "default": "./dist/wall-clock.js"
+    },
+    "./timeline-rank": {
+      "types": "./dist/timeline-rank.d.ts",
+      "default": "./dist/timeline-rank.js"
+    },
+    "./stage": {
+      "types": "./dist/domain/stage.d.ts",
+      "default": "./dist/domain/stage.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "26.1.1",
+    "typescript": "7.0.2"
+  }
+}
