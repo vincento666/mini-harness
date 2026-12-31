@@ -302,7 +302,8 @@ describe("undoSchedulePlanRow", () => {
       op: "create" as const,
       target_id: null,
       display: { title: "新任务", projectId: "p1", op: "create" as const, before: null, after: { plainDate: "2026-12-28" } },
-      result: { attempts: 1, succeeded: false, before: fullBefore },
+      // 真实形状：create 行没有 before
+      result: { attempts: 1, succeeded: false },
     };
     currentPlan = planWith([row]);
     useAppStore.setState({ schedulePlans: { [PLAN]: currentPlan } });
