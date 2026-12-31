@@ -9,7 +9,7 @@
 | ruff format | `uv run --frozen ruff format --diff src tests` | 217 files already formatted（exit 0） |
 | ruff check | `uv run --frozen ruff check src tests` | All checks passed（exit 0） |
 | mypy strict | `uv run --frozen mypy --strict src` | Success: no issues found in 79 source files（exit 0） |
-| pytest | `uv run --frozen pytest -q -p no:cacheprovider --deselect tests/test_cli_web.py::test_unreachable_upstream_is_502_envelope` | 待填（全量运行中）；新增/相关子集 46 passed；**`test_cli_web.py::test_unreachable_upstream_is_502_envelope` 在基线 `origin/main@17a81158` 上也 FAIL（环境项，非本 change 回归）** |
+| pytest | `uv run --frozen pytest -q -p no:cacheprovider --deselect tests/test_cli_web.py::test_unreachable_upstream_is_502_envelope` | **2218 passed, 13 skipped, 1 deselected**（552.77s，exit 0）；新增/相关子集 46 passed；**`test_cli_web.py::test_unreachable_upstream_is_502_envelope` 在基线 `origin/main@17a81158` 上也 FAIL（环境项，非本 change 回归）** |
 | shell tsc | `cd shell && npx tsc --noEmit` | exit 0 |
 | shell vitest | `cd shell && npx vitest run`（PATH 带 `uv`） | 98 files / 781 passed（含新增 `tests/schedule-card.test.tsx` 10 passed） |
 | openspec | `openspec validate schedule-write-confirm-card --strict` | valid |
@@ -29,7 +29,7 @@
 
 | 半 | 状态 |
 | --- | --- |
-| mock（门禁） | ruff / mypy / tsc / vitest / 相关 pytest 全绿（见上）；全量 pytest 待填 |
+| mock（门禁） | ruff / mypy / tsc / vitest / 相关 pytest 全绿（见上）；全量 pytest **2218 passed, 13 skipped**（1 deselected 为基线既有环境失败） |
 | 真实端点 | **未跑**（适配层未落地；`toInbox=true` 路径记未验） |
 | UAT | **未跑**（骨架在 `docs/verification/schedule-write-confirm-card-uat.md`，待人跑） |
 | 变异 | **未跑**（种子见 `openspec/changes/schedule-write-confirm-card/verification-contract.md` 坏法清单） |
