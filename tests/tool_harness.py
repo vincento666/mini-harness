@@ -165,6 +165,7 @@ def dispatch_context(
         session=session,
         plan_active=plan_active,
         question_gate=question_gate,  # type: ignore[arg-type]
+        plan_gate=None if session is None else session.plan_gate,
         goal=view,  # type: ignore[arg-type]
         human_driven=human_driven,
         entry=entry,
