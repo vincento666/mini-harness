@@ -203,6 +203,15 @@ async def test_credential_consumption_and_fallback(tmp_path: Path) -> None:
         {**write, "planId": plan_id, "rowId": "r1"},
     )
     assert gate.asked == [] and approved.approval == "APPROVED"
+    # 结果回卡可见：成功执行把实际写入参数记在计划行上（GET 重放可见），并标记已成功（不可重跑）
+    from mini_harness.tools.schedule_plan import PLAN_STORE
+
+    result = PLAN_STORE.result_of(plan_id, "r1")
+    assert (
+        result is not None
+        and result["succeeded"] is True
+        and result["actual"]["plainDate"] == "2026-12-28"
+    )
     # approval/request 载荷带 source/plan_id/row_id（凭证消费留痕，沿用既有事件）
     from mini_harness.loop.turn_loop import _approval_request_payload
     from mini_harness.provider.contract import ToolCall

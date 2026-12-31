@@ -225,8 +225,9 @@ async def dispatch_tool_call(
         # 每次调用都带上自己的身份：子会话的 `session/start` 靠它与父结果对上（M12）。
         result = await definition.run(args, replace(context, tool_call_id=call.id))
         if credential is not None and result.outcome == "OK":
-            # 已成功执行的行不允许同 plan_id 重跑（ADR-0083 G2 / 越界必须重新勾选）。
-            _mark_plan_credential_succeeded(*credential)
+            # 已成功执行的行不允许同 plan_id 重跑（ADR-0083 G2 / 越界必须重新勾选），
+            # 并把**实际写入参数**留在计划行上（结果回卡可见）。
+            _mark_plan_credential_succeeded(credential, args)
     except TimeoutError as exc:
         # `TimeoutError` 是 `OSError` 的子类：这一条 MUST 排在 `OSError` 之前。
         return finished(
@@ -350,7 +351,13 @@ def _consume_plan_credential(
     return None if row is None else (plan_id, row_id)
 
 
-def _mark_plan_credential_succeeded(plan_id: str, row_id: str) -> None:
+def _mark_plan_credential_succeeded(credential: tuple[str, str], args: Any) -> None:
     from mini_harness.tools.schedule_plan import PLAN_STORE
 
-    PLAN_STORE.mark_succeeded(plan_id, row_id)
+    plan_id, row_id = credential
+    actual = {
+        key: value
+        for key, value in args.model_dump(mode="json", exclude_none=True).items()
+        if key not in ("planId", "rowId")
+    }
+    PLAN_STORE.mark_succeeded(plan_id, row_id, actual)

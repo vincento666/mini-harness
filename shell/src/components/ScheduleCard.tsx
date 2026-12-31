@@ -123,6 +123,13 @@ function PlanRow({
       <span data-testid={`schedule-op-${row.row_id}`}>{OP_LABEL[row.op] ?? row.op}</span>
       <span data-testid={`schedule-time-${row.row_id}`}>{timeLabel(time)}</span>
       <span data-testid={`schedule-project-${row.row_id}`}>{row.display.projectId}</span>
+      {row.result?.succeeded === true ? (
+        <span data-testid={`schedule-result-actual-${row.row_id}`} className="text-11 text-fg-muted">
+          {row.result.actual?.plainDate === undefined
+            ? "已写入（已按冲突调整）"
+            : `已写入 ${String(row.result.actual.plainDate)}`}
+        </span>
+      ) : null}
       {row.op === "delete" ? null : (
         <button
           type="button"
