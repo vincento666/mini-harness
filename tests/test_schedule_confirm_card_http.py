@@ -568,6 +568,112 @@ async def test_snapshot_before_is_recorded_before_write_without_conflict_prechec
     assert PLAN_STORE.result_of("undone-plan", "r2")["before"]["title"] == "要删的"
 
 
+async def test_real_credential_chain_create_row_has_actual_id_without_before(
+    tmp_path: Path,
+) -> None:
+    """B1：真实凭证链（approval="ask"）下 create 行成功执行后 —— GET 重放只看得到
+    `actual.item_id`、**没有 before 键**；壳的 create 行撤销因此必须只凭 `actual.item_id`
+    删除该条，不要求 before（产品路径可用）。"""
+    from mini_harness.tools.schedule_plan import PLAN_STORE
+
+    transport = _transport()
+    gate = _Gate(
+        {
+            "rows": [{"row_id": "r1", "adopt": True, "to_inbox": False}],
+            "reject_all": False,
+            "opinion": "",
+        }
+    )
+    # 会话 id 用 32 位小写十六进制（宿主路由只收这个形状）
+    _, base_env = build_session_env(tmp_path, "c" * 32, FixtureProvider(entries=[]), approval="ask")
+    env = replace(base_env, plan_gate=gate)
+    out = await _call(
+        env,
+        tmp_path,
+        transport,
+        "schedule_confirm_write_plan",
+        {
+            "rows": [
+                {
+                    "rowId": "r1",
+                    "op": "create",
+                    "write": {
+                        "title": "新任务",
+                        "kind": "task",
+                        "projectId": "p1",
+                        "plainDate": "2026-12-28",
+                    },
+                    "reason": "排进空档",
+                }
+            ]
+        },
+        gate,
+    )
+    assert out.outcome == "OK"
+    plan_id = json.loads(out.content)["plan_id"]
+    # 写调用：凭证路径（只带 planId + rowId，写入内容由计划行驱动）
+    approval_gate = _AskGate()
+    res = await _dispatch(
+        tmp_path,
+        env,
+        transport,
+        approval_gate,
+        "schedule_create_item",
+        {"planId": plan_id, "rowId": "r1"},
+    )
+    assert approval_gate.asked == [] and res.approval == "APPROVED"
+    assert res.result.outcome == "OK"
+    stored = PLAN_STORE.result_of(plan_id, "r1")
+    assert stored is not None and stored["succeeded"] is True
+    # 真实形状：success 记了 actual（含 item_id），**没有 before 键**（create 无既有条目可快照）
+    assert isinstance(stored["actual"].get("item_id"), str) and stored["actual"]["item_id"]
+    assert "before" not in stored
+    assert stored["undone"] is False
+    # 该行撤销可达：宿主 undone 端点按行标记（壳随后 DELETE /api/schedule/items/{actual.item_id}）
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from mini_harness.cli import host as host_cli
+    from mini_harness.session.assembly import AssemblyRequest
+    from mini_harness.session.host import HostPlanGate, HostSession, HostState
+
+    token = "plan-create-token-" + "p" * 32
+    state = HostState(
+        defaults=AssemblyRequest(
+            workspace=str(tmp_path), provider="mock", session_dir=str(tmp_path / "sessions")
+        )
+    )
+    handle = HostSession(
+        settings=env.settings,
+        log=env.log,
+        env=replace(env, plan_gate=HostPlanGate(handle=None)),
+        provider_env={},
+    )  # type: ignore[arg-type]
+    handle.env = replace(env, plan_gate=HostPlanGate(handle))  # type: ignore[arg-type]
+    state.sessions[env.log.session_id] = handle
+    client = TestClient(
+        TestServer(
+            host_cli.HostServer(host="127.0.0.1", port=0, tokens=(token,), state=state)._application
+        )
+    )
+    await client.start_server()
+    auth = {"Authorization": f"Bearer {token}"}
+    try:
+        got = await client.get(
+            f"/sessions/{env.log.session_id}/schedule-plans/{plan_id}", headers=auth
+        )
+        row_result = json.loads(await got.text())["rows"][0]["result"]
+        assert row_result["succeeded"] is True
+        assert row_result["actual"]["item_id"]
+        assert "before" not in row_result
+        undone = await client.post(
+            f"/sessions/{env.log.session_id}/schedule-plans/{plan_id}/rows/r1/undone",
+            headers=auth,
+        )
+        assert undone.status == 200
+    finally:
+        await client.close()
+
+
 async def test_host_plan_undone_endpoint_marks_once(tmp_path: Path) -> None:
     import asyncio
 
