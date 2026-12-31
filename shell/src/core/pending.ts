@@ -80,6 +80,9 @@ export function pendingInteractions(records: readonly EventRecord[]): PendingInt
       case "approval/request": {
         const id = record.payload.tool_call_id;
         if (typeof id !== "string") break;
+        // 确认卡凭证消费的 approval/request（`source: "plan_card"`）不渲染成待审批条：
+        // 人已在确认卡上勾选批准，再弹一条审批条会让人误点（POST 会 404）。
+        if (record.payload.source === "plan_card") break;
         approvals.set(id, {
           kind: "approval",
           id,
