@@ -9,9 +9,9 @@
 | ruff format | `uv run --frozen ruff format --diff src tests` | 218 files already formatted（exit 0） |
 | ruff check | `uv run --frozen ruff check src tests` | All checks passed（exit 0） |
 | mypy strict | `uv run --frozen mypy --strict src` | Success: no issues found in 79 source files（exit 0） |
-| pytest（全量） | `uv run --frozen pytest -q -p no:cacheprovider --deselect tests/test_cli_web.py::test_unreachable_upstream_is_502_envelope` | 首轮返工 2223 passed / 13 skipped / 1 deselected；**第二轮返工 2227 passed, 13 skipped, 1 deselected**（exit 0，+4 新增判据）。**`test_cli_web.py::test_unreachable_upstream_is_502_envelope` 在基线 `origin/main@17a81158` 上也 FAIL（环境项，非本 change 回归）** |
+| pytest（全量） | `uv run --frozen pytest -q -p no:cacheprovider --deselect tests/test_cli_web.py::test_unreachable_upstream_is_502_envelope` | 首轮返工 2223 passed / 13 skipped / 1 deselected；第二轮 2227 passed；**第三轮 2229 passed, 13 skipped, 1 deselected**（exit 0，+2 新增判据）。**`test_cli_web.py::test_unreachable_upstream_is_502_envelope` 在基线 `origin/main@17a81158` 上也 FAIL（环境项，非本 change 回归）** |
 | shell tsc | `cd shell && npx tsc --noEmit` | exit 0 |
-| shell vitest | `cd shell && npx vitest run`（PATH 带 `uv`） | 首轮返工后 98 files / 787 passed；**第二轮返工后 99 files / 795 passed**（新增 `tests/schedule-undo.test.ts` 6 passed；`tests/schedule-card.test.tsx` 18 passed） |
+| shell vitest | `cd shell && npx vitest run`（PATH 带 `uv`） | 首轮返工后 98 files / 787 passed；**第三轮返工后 99 files / 797 passed**（`tests/schedule-undo.test.ts` 8 passed；`tests/schedule-card.test.tsx` 18 passed） |
 | openspec | `openspec validate schedule-write-confirm-card --strict` | valid |
 | openspec 全库 | `openspec validate --all --strict` | 55 passed / 2 failed（57 items）——**基线是 54 passed / 2 failed（56 items）**，2 个失败是既有的 `change/agent-team-dsh-parity`、`change/main-gate-fix`，非本 change |
 
@@ -19,14 +19,15 @@
 
 ## 新增 / 相关判据（复核返工后行数）
 
-- `tests/test_schedule_confirm_card.py`（494 行）：计划存储（进程内存 / 惰性过期 / TTL 1800s / clear 后取不到）、`schedule_confirm_write_plan` 入参校验、发卡载荷（无 A-7、日志无正文）、预读失败不发卡、问不到人不伪造答案、整批否决与轮次上限 `PLAN_ROUND_LIMIT`、`toInbox` 与不降级、**真实回合（`run_session_env`）会话事件日志无计划行正文**（`test_real_turn_log_has_no_plan_body`，复核缺口 1）。
-- `tests/test_schedule_confirm_card_http.py`（673 行）：凭证消费与回落（未采纳 / 整批否决 / 过期 / 伪造引用 / 重复消费 / 未带引用 / read-only 沙箱）、`approval/request` 载荷 `source: "plan_card"`、实际写入参数回卡可见（`PLAN_STORE.result_of`）、宿主 `schedule-plans` 端点（202 / 404 / 410、GET 重放、`answered` 状态、PATCH 计划行调整 200/400、惰性过期）。
-- `tests/test_schedule_confirm_credential.py`（292 行，**复核新增**）：冲突后同 intent 调整时间／时长重试仍 APPROVED、每行 3 次尝试上限（第 4 次回落）、越界回落（换目标 / 换操作类型 / 改落 inbox / 改非时间字段）、未采纳 / 整批否决 / 跨会话回落、计划行驱动写入（只带 `planId`+`rowId` 时写入内容取自进程内存计划行，时间覆盖生效）。
+- `tests/test_schedule_confirm_card.py`（527 行）：计划存储（进程内存 / 惰性过期 / TTL 1800s / clear 后取不到）、`schedule_confirm_write_plan` 入参校验、发卡载荷（无 A-7、日志无正文）、预读失败不发卡、问不到人不伪造答案、整批否决与轮次上限 `PLAN_ROUND_LIMIT`、`toInbox` 与不降级、**真实回合（`run_session_env`）会话事件日志无计划行正文**（`test_real_turn_log_has_no_plan_body`，复核缺口 1）。
+- `tests/test_schedule_confirm_card_http.py`（779 行）：凭证消费与回落（未采纳 / 整批否决 / 过期 / 伪造引用 / 重复消费 / 未带引用 / read-only 沙箱）、`approval/request` 载荷 `source: "plan_card"`、实际写入参数回卡可见（`PLAN_STORE.result_of`）、宿主 `schedule-plans` 端点（202 / 404 / 410、GET 重放、`answered` 状态、PATCH 计划行调整 200/400、惰性过期）。
+- `tests/test_schedule_confirm_credential.py`（311 行，**复核新增**）：冲突后同 intent 调整时间／时长重试仍 APPROVED、每行 3 次尝试上限（第 4 次回落）、越界回落（换目标 / 换操作类型 / 改落 inbox / 改非时间字段）、未采纳 / 整批否决 / 跨会话回落、计划行驱动写入（只带 `planId`+`rowId` 时写入内容取自进程内存计划行，时间覆盖生效）。
 - `tests/test_tool_registry.py`：ToolOutcome 值数 43→44（新增 `PLAN_ROUND_LIMIT`）。
 - `tests/test_vocabulary_reachability.py`：新增 `PLAN_ROUND_LIMIT` 的可达性。
-- `shell/tests/schedule-card.test.tsx`（356 行）：同一张 `kind:'schedule'` 卡片的 `mode:'plan'` 渲染、两个独立控件默认值、delete 行单控件、无 A-7 / 批次摘要 / planId / 意见框、表头三态 + `data-sp-all-inbox` / `data-sp-all-local` 接上线、计划态无「已排期／已改期」、单行撤销（无「撤销整批」）、过期只读只留「重新生成」、倒计时按 `expires_at`、成员只读；**复核缺口判据**（返工新增）：`source: "plan_card"` 的 approval 不变成待审批条、计划值 vs 实际值差异判定与「已按冲突调整」+ 实际时间、结果态卡片单行撤销 / 整批否决、按 `plan_id` 重挂 key 不串状态、会话流 `schedule-result` 行。
+- `shell/tests/schedule-card.test.tsx`（356 行）：
+- `shell/tests/schedule-undo.test.ts`（314 行，**第二轮新增 / 第三轮扩**）：`undoSchedulePlanRow` 八条判据——create（真实形状**无 before**，只凭 `actual.item_id` 删除）· update（PUT 体只含白名单可写字段、按前像原值写回）· delete（按前像重建）· 前像缺失/不完整（零写请求、拒绝提示）· update 前像不完整（空对象/单字段/缺 title/时间不成对 → 拒绝、不标 undone）· update 前像没值但写动过的字段显式 null 清空（没写动过的不带键）· 未写入行 · 已撤销不可重复补偿。同一张 `kind:'schedule'` 卡片的 `mode:'plan'` 渲染、两个独立控件默认值、delete 行单控件、无 A-7 / 批次摘要 / planId / 意见框、表头三态 + `data-sp-all-inbox` / `data-sp-all-local` 接上线、计划态无「已排期／已改期」、单行撤销（无「撤销整批」）、过期只读只留「重新生成」、倒计时按 `expires_at`、成员只读；**复核缺口判据**（返工新增）：`source: "plan_card"` 的 approval 不变成待审批条、计划值 vs 实际值差异判定与「已按冲突调整」+ 实际时间、结果态卡片单行撤销 / 整批否决、按 `plan_id` 重挂 key 不串状态、会话流 `schedule-result` 行。
 
-**相关子集实测**（第二轮返工后）：`tests/test_schedule_confirm_card.py` + `test_schedule_confirm_card_http.py` + `test_schedule_confirm_credential.py` + `test_schedule_tools.py` + `test_tool_registry.py` + `test_vocabulary_reachability.py` + `test_plan_mode.py` → **78 passed**。
+**相关子集实测**（第三轮返工后）：`tests/test_schedule_confirm_card.py` + `test_schedule_confirm_card_http.py` + `test_schedule_confirm_credential.py` + `test_schedule_tools.py` + `test_tool_registry.py` + `test_vocabulary_reachability.py` + `test_plan_mode.py` → **80 passed**。
 
 ## 三半验收
 
@@ -43,7 +44,7 @@
 
 - **blocker**：无（在本地实现与规格层；未 push/未开 PR）。复核提出的 5 项阻塞缺口已在本轮返工修复（见下表）。
 - **debt**：
-  1. 本分支**总改动 38 文件 / 5,188 insertions / 32 deletions**（`git diff --shortstat origin/main..HEAD` 实测，最终读数见「复核返工后的提交」段），超过仓库「单 PR ≤400 改动行且 ≤20 文件」；本分支按**每提交 ≤400 行**拆开（27 个本地提交，单提交最大 388 行），**若开 PR 需再拆或走人裁豁免**。
+  1. 本分支**总改动 38 文件 / 5,497 insertions / 32 deletions**（`git diff --shortstat origin/main..HEAD` 实测，最终读数见「复核返工后的提交」段），超过仓库「单 PR ≤400 改动行且 ≤20 文件」；本分支按**每提交 ≤400 行**拆开（36 个本地提交，单提交最大 388 行），**若开 PR 需再拆或走人裁豁免**。
   2. **服务端权威 undo 未落地**：结果态单行撤销在本 change 实现为壳对**单条已写入行**的补偿写（新建→删除该条、改动→写回执行前值、删除→重建）；11 §4 的 `POST /schedule/undo` / ADR-0082 §4 P2 的服务器权威 undo 由**适配层（schedule-adapter-process）后续 change** 承接并替换这层补偿写。已写进主 spec 的「实现注记」。
   3. **日程 / 任务 items 分离**：属 workbench 侧真相边界（08 §2），本 change 不涉及、未实现；由 workbench 迁移 line 承接。
   4. `toInbox` 的适配层映射（`inbox: true`）在 `origin/main` 上适配层未落地，只验了「不降级」判据。
@@ -73,12 +74,27 @@
 
 | 项 | 缺口 | 修复点（file:line） |
 | --- | --- | --- |
-| A（阻塞） | 写阶段仍把排班正文写进会话事件日志（含显式时间覆盖与 `tool/result` 的 item 回显） | `src/mini_harness/loop/turn_loop.py:400`（`_PLAN_WRITE_TOOLS`）· `:405`（`_SCHEDULE_WRITE_BODY_KEYS`）· `:419`（`_SCHEDULE_WRITE_KEEP_KEYS` = `id/planId/rowId/toInbox/expectedVersion/reason`）· `:422`（`_redact_plan_arguments`：三个写工具在 `planId`+`rowId` 齐备的确认卡路径只留 keep 键，显式时间覆盖与同值 body 一律不落日志）· `:455`（`_redact_write_result`：确认卡写路径 `tool/result` 的 `item` 收敛为只留 `id`）· `:646`（`settle` 里 `content` 经 `_redact_write_result`）。非确认卡写路径与读工具原样返回。design §4 与工具描述同步（`openspec/changes/schedule-write-confirm-card/design.md` 第 56 行）。 |
+| A（阻塞） | 写阶段仍把排班正文写进会话事件日志（含显式时间覆盖与 `tool/result` 的 item 回显） | `src/mini_harness/loop/turn_loop.py:396`（`_PLAN_WRITE_TOOLS`）· `:405`（`_SCHEDULE_WRITE_KEEP_KEYS` = `id/planId/rowId/toInbox/expectedVersion`——第三轮起不含 `reason`）· `:408`（`_redact_plan_arguments`：三个写工具在 `planId`+`rowId` 齐备的确认卡路径只留 keep 键，显式时间覆盖与同值 body 一律不落日志）· `:441`（`_redact_write_result`：确认卡写路径 `tool/result` 的 `item` 收敛为只留 `id`）· `:632`（`settle` 里 `content` 经 `_redact_write_result`）。非确认卡写路径与读工具原样返回。design §4 与工具描述同步（`openspec/changes/schedule-write-confirm-card/design.md` 第 56 行）。 |
 | A 判据 | 带显式时间覆盖（冲突重试形状）的真实回合 | `tests/test_schedule_confirm_card.py::test_real_turn_explicit_time_override_log_has_no_schedule_body`：计划 id = `tool_call_id`（`c-plan`），写调用带 `planId`+`rowId` 与显式覆盖 `startsAt=15:05, endsAt=16:35`；扫描**全部事件**（`model/response` / `tool/call` / `approval/request` / `context/assembled` / `tool/result`）断言 jsonl 不含 `magic_title` / `magic_date` / `magic_reason` / `13:15` / `14:45` / `15:05` / `16:35`；断言 `tool/result` `outcome=="OK"` 且 `item` 只含 `id`；断言 mock 传输层收到的 `startsAt=="15:05"`（覆盖路径确实走过）。 |
 | B（阻塞） | 单行撤销前像不完整、会静默丢字段 | 内核：`src/mini_harness/tools/schedule_tools.py:197`（`_Schedule._snapshot_before`：写前只读 `GET /api/items/{id}` 取完整前像，不做冲突预检）· `:191`（delete 写前快照）· `:238`（update 写前快照）；`src/mini_harness/tools/schedule_plan.py:177`（`set_before`）· `:185`（`mark_succeeded(..., before=)`）· `:201`/`:215`/`:216`（`result_of` 带 `before` 与 `undone`）· `:219`（`mark_undone`）。壳：`shell/src/stores/app.ts:1362`（`undoSchedulePlanRow`：前像缺失 → `interactionError` 提示并拒绝，不写 null／默认值；update 按完整前像写回；delete 用前像的 `kind`/`title`/`projectId` + 全字段重建；成功后标 `undone` 再刷新）· `shell/src/runtime/controller.ts:276`（`markSchedulePlanRowUndone`）· `shell/src/runtime/schedule.ts:13`（`ScheduleItemCreate` 补 `id/status/assigneeId/timelineRank/refTaskId`）· `shell/src/core/schedule-card.ts:38`（`SchedulePlanRowResult` 增 `before`/`undone`）· `shell/src/components/ScheduleCard.tsx:423`/`:472`（已撤销态：tag「已撤销」、撤销按钮 disabled + 文案）。 |
 | B 已撤销态 | 撤销后进入已撤销态、按钮禁用、不可重复补偿 | 宿主端点 `src/mini_harness/cli/host.py:1720`（`_post_schedule_plan_row_undone`，`mark_undone` 成功 200，否则 409 `PLAN_ROW_NOT_UNDOABLE`）· 路由注册 `:603`；判据 `tests/test_schedule_confirm_card_http.py::test_host_plan_undone_endpoint_marks_once`（首次 200 → 二次 409 → GET 显示 `result.undone=true` → 未写入行 409）、`tests/test_schedule_confirm_card_http.py::test_snapshot_before_is_recorded_before_write_without_conflict_precheck`（update 先 GET 后 PUT、delete 先 GET 后 DELETE、create 不发 GET 不存前像）、`tests/test_schedule_confirm_card.py::test_plan_store_snapshot_before_and_undone_guard`。 |
 | B 壳判据 | `undoSchedulePlanRow` 三种行 + 前像缺失 | `shell/tests/schedule-undo.test.ts`（6 条）：create（DELETE 写出的条目 + POST undone + 再次撤销被拒且不发写请求）· update（PUT 写回完整前像含 `assigneeId`/`timelineRank`/`endsDate`，不写默认 null）· delete（POST 按前像重建 `id/kind/title/projectId` + 全字段）· 前像缺失（`interactionError` 含「缺少写前快照」，零写请求）· 前像不完整（「前像不完整」，零写请求）· 未写入行（零请求）。 |
 | 中等 | 计划卡行时间显示「待定」（delete 行 `after:{}`、只改时段 update 行 `after` 缺 `plainDate`） | `shell/src/core/schedule-card.ts:199`（`mergedTime`：`after` 里显式给的字段（含显式 `null`）覆盖 `before`，没给的沿用 `before`）· `:209`（`actualTimeLabel` 兜底用 `mergedTime`）；`shell/src/components/ScheduleCard.tsx:100`（计划行时间用 `mergedTime`）· `:435`（结果态未写入行同）；`shell/tests/schedule-card.test.tsx` 夹具 `rows[1].display.after` 由 `null` 改成与内核一致的 `{}`，并补只改时段 update 行（`after` 只有 `startsAt`/`endsAt`）+ 两条判据（合并结果与卡片渲染无「待定」）。 |
+
+## 第三轮独立复核返工（B1 create 行撤销 / B2 update 前像不完整 / 顺带）
+
+| 项 | 缺口 | 修复点（file:line） |
+| --- | --- | --- |
+| B1（阻塞） | create 行撤销在真实链路上永远被拒：内核 create 不取前像（`result` 只有 `actual.item_id`，无 `before` 键），壳却对**所有 op** 无条件要求 `before` | `shell/src/stores/app.ts:1362` `undoSchedulePlanRow` 重构：create 行只凭 `actual.item_id` 走 `deleteScheduleItem`（**不要求 before**）；`before` 校验下移到 update/delete 两分支。判据：`shell/tests/schedule-undo.test.ts` create 夹具改为真实形状（去掉 `before`）；`tests/test_schedule_confirm_card_http.py::test_real_credential_chain_create_row_has_actual_id_without_before`（真实凭证链 `approval="ask"`：`result_of` 有 `actual.item_id`、**无 before 键**、`undone=false`，GET 重放同形，宿主 undone 端点 200）。 |
+| B2（中等） | update 行只要 `before` 是非 null 对象（哪怕 `{}` 或只有 1 个字段）就整对象 PUT 并标 undone → 「撤销成功但没还原」的静默态 | `shell/src/core/schedule-card.ts:246` `updateBeforeMissing`（写回前校验 `kind`/`title`/`projectId`/`status` 非空字符串 + `startsAt`/`endsAt` 成对）· `:263` `updateUndoPatch`（只写 workbench PUT 白名单字段：前像有值按原值写回；前像没值但 `write ∪ actual` 写动过的字段显式 `null` 清空；没写动过的字段不带键；不带 id/version/schemaVersion 等元字段）· `:255` `updateTouchedFields`；`shell/src/stores/app.ts:1399` 不齐备 → `interactionError`「前像不完整（缺 …）」并拒绝（不 PUT、不标 undone）。判据：`shell/tests/schedule-undo.test.ts`「update 行前像不完整」与「前像里没值、写动过的字段显式 null 清空」。 |
+| 顺带 | 写工具入参不含 `reason`（`extra="forbid"`）；非法调用带的 `reason` 文本会落 `model/response`/`tool/call`/`tool/result` | `src/mini_harness/loop/turn_loop.py:404` `_SCHEDULE_WRITE_KEEP_KEYS` 去掉 `reason`（只留 `id/planId/rowId/toInbox/expectedVersion`）；删除未用常量 `_SCHEDULE_WRITE_BODY_KEYS`；docstring 同步。判据：`tests/test_schedule_confirm_card.py::test_redact_plan_arguments_drops_reason_on_plan_write_path`。 |
+| 报告 | 提交数 27→34；`test_schedule_confirm_credential.py` 292→311 行；终末 HEAD | 本文件（提交数、行数、终末 HEAD 见「复核返工后的提交」段）。 |
+
+### 只记录、不修（真实端点/边界的已知口径）
+
+1. **撤销写回体与真实 workbench 端点的字段严格性**：update 撤销现在只写 workbench PUT 端点认得的白名单可写字段（不带 id/version/schemaVersion/createdAt/updatedAt/refTaskId）；delete 撤销的重建仍整体发送前像对象（含 id/version/schemaVersion 等元字段）。若真实 workbench 端点对未知字段严格、或按 body.version 做 CAS，delete 重建可能被拒——这是「真实端点未跑」debt（见下方 debt 1 与 4），接真实端点的 change 里要明确裁剪 body 字段。
+2. **`approval="auto"` 会话**：写已成功但 `result_of` 仍为 null（凭证路径不消费、不标成功），结果态显示「未执行」且无撤销按钮。默认 `approval="ask"` 不受影响；这是该模式的语义边界，记录不提修。
+3. **快照 GET 失败时写仍成功**：`_snapshot_before` 失败静默返回 → 写照常执行、无前像；之后该行撤销被壳拒绝（安全、不写默认值，但该行不可撤销）。记录不提修。
 
 ## 复核后仍待人裁 / 未跑
 
@@ -97,6 +113,9 @@
 **第二轮返工提交**（A 写阶段脱敏 / B 写前完整前像与拒绝撤销 / 中等行时间 / 报告更正）：
 `38b61a2c`（内核 A/B：确认卡写路径脱敏扩面 + 写前完整前像快照/已撤销标记 + 宿主 undone 端点 + design/tasks 同步，164 行）· `16c2e9bc`（壳 B：按完整前像还原/缺前像拒绝 + 已撤销态禁用 + 行时间 `mergedTime`，110 行）· `47c9deed`（壳判据：三种行撤销/前像缺失拒绝/已撤销不可重复补偿/行时间合并，296 行）· `d0b92527`（内核判据：显式时间覆盖真实回合全事件无正文、写前完整前像与 undone 端点、PlanStore 前像守卫，388 行）· `9b955aec`（冲突传输层桩给写前 GET 快照回完整条目，19 行）· 本报告更正提交（最后一条）。
 
-**终末 HEAD**：`git log -1 --format=%h`（本报告提交自身；功能与判据提交止于 `9b955aec`，其后为本报告更正提交链：`6036099b` → `075d1f7a` → 本提交）。
+**第三轮返工提交**（B1/B2 + 顺带 + 报告）：
+`438b3ce1`（壳 B1/B2：create 行只凭 `actual.item_id` 撤销；update 写回前校验前像齐备并只写白名单可写字段，97 行）· `195155c8`（脱敏不留 `reason` + 清理未用常量，4/18 行）· `f0978916`（壳与内核 B1/B2 判据 + reason 判据，107 行）· `8a949ea4`（真实凭证链 create 行结果形状判据，106 行）· `0d77570d`（design/tasks 同步：脱敏不留 reason、B1/B2 口径与 tasks 第 9 节）· 本报告更正提交。
 
-总 diff：`git diff --shortstat origin/main..HEAD` 实测 **38 文件 / 5,188 insertions / 32 deletions**（含规格与报告）；每个本地提交 ≤400 行（最大 `d0b92527` 388 行）。
+**终末 HEAD**：本报告提交本身（`git log -1 --format=%h`；功能提交止于 `8a949ea4`，其后 `0d77570d` 为 spec 同步）。
+
+总 diff：`git diff --shortstat origin/main..HEAD` 实测 **38 文件 / 5,497 insertions / 32 deletions**（含规格与报告）；每个本地提交 ≤400 行（最大 `d0b92527` 388 行）。
