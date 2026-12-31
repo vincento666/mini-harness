@@ -22,7 +22,8 @@
 #### Scenario: 执行后才出现撤销且只有单行
 
 - **WHEN** 计划执行完成（结果态）
-- **THEN** 已写入的行内出现 调整时间／去日程／**撤销**（单行）；页面 MUST NOT 出现「撤销整批」按钮或任何批量 undo 入口；每次撤销只撤一条已提交的写（服务端一次 undo 撤一条）
+- **THEN** 已写入的行内出现 调整时间／去日程／**撤销**（单行）；页面 MUST NOT 出现「撤销整批」按钮或任何批量 undo 入口；每次撤销只撤一条已提交的写
+- **实现注记**：本 change 的单行撤销是壳对**单条**已写入行发起的补偿写（新建→删除该条；改动→写回执行前值；删除→重建该条），只作用于被点的这一行；**服务端权威 undo（11 §4 `POST /schedule/undo`、ADR-0082 §4 P2）尚未落地**，由适配层 / workbench 迁移的后续 change 承接并替换这层补偿写（见 `docs/verification/schedule-write-confirm-card-report.md` 的记账清单）
 
 ### Requirement: 日程写入计划确认卡的行内两个独立控件与默认值
 
@@ -221,6 +222,35 @@
 
 - **WHEN** 计划已过期（或已被整批否决、已被新计划取代），模型带该 `planId` + `rowId` 调用写工具
 - **THEN** 凭证失效，审批门照常向人提问
+
+### Requirement: 结果态接进会话流（执行后卡片转为结果态、结果回卡可见）
+
+计划被应答后（`question/answered`，`kind: "schedule-plan"`），壳 SHALL 在会话流里把同一张 `kind:'schedule'` 卡片渲染为**结果态**（`ScheduleResultCard`，从 `GET /sessions/{session_id}/schedule-plans/{plan_id}` 重放结果，`status` 为 `answered` / `rejected`）：逐行显示实际写入状态（已写入 / 未执行）、**实际写入的时间／时长**（取 `result.actual`），当实际值与计划行值不同时 SHALL 标「**已按冲突调整**」（按值比较，不是按字段是否存在——`delete` 行与落 inbox 行没有 `plainDate` 不得误标）；已写入行 SHALL 可**单行撤销**（无「撤销整批」）；整批否决时 SHALL 显示「已整批否决，未执行任何改动」。计划态「调整时间」SHALL 回写宿主计划行（`PATCH /sessions/{session_id}/schedule-plans/{plan_id}/rows/{row_id}`，仅时间／时长字段，不写盘），并作废该行凭证（需重新勾选）。
+
+#### Scenario: 执行后卡片转为结果态并显示实际写入与「已按冲突调整」
+
+- **WHEN** 计划被提交（`question/answered`）且部分行已写入成功、其中一行按冲突调整过时间
+- **THEN** 会话流出现结果态卡片：成功行显示「已写入」与实际时间，时间与计划行不同的一行标「已按冲突调整」；未写入的行显示「未执行」；没有计划态的采纳／落 inbox 控件
+
+#### Scenario: 差异判定按值比较
+
+- **WHEN** `delete` 行或落 inbox 行写入成功但没有 `plainDate`
+- **THEN** 该行 MUST NOT 显示「已按冲突调整」（仅当时间／时长实际值与计划值不同才标）
+
+#### Scenario: 已写入行单行撤销
+
+- **WHEN** 人在结果态点某一已写入行的「撤销」
+- **THEN** 只撤这一条已提交的写（新建行→删除该条；改动行→写回执行前值；删除行→重建该条）；卡片上 MUST NOT 出现「撤销整批」按钮或任何批量撤销入口
+
+#### Scenario: 整批否决的结果态
+
+- **WHEN** 计划被整批否决
+- **THEN** 结果态卡片显示「已整批否决，未执行任何改动」，没有撤销按钮
+
+#### Scenario: 计划态调整时间回写宿主
+
+- **WHEN** 人在计划态对某行点「调整时间」并保存新时间
+- **THEN** 壳发 `PATCH /sessions/{session_id}/schedule-plans/{plan_id}/rows/{row_id}`，该计划行的 `write` 与 `display.after` 被改写（不写盘）；该行采纳被重置（凭证作废，需重新勾选）；非时间／时长字段被拒（400）
 
 ### Requirement: 冲突判定以 workbench 返回码为权威、同一 intent 内调整重试、结果回卡可见
 

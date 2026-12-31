@@ -56,3 +56,11 @@
 - [ ] 6.3 变异测试一轮（记录 `docs/verification/schedule-write-confirm-card-mutation.md`；种子见 `verification-contract.md` 坏法清单）
 - [ ] 6.4 Learning Gate：可复用教训写进 `docs/lessons.md` 收件箱，没有就写 `NO-PROMOTION`
 - [ ] 6.5 归档时 sync delta 进主规格（新建 `openspec/specs/schedule-write-confirm-card/`，`web-shell` 与 `fences` 合入各自主规格），重跑 `openspec validate --all --strict`，不手改主规格假绿
+
+## 7. 复核返工（5 项阻塞缺口）
+
+- [x] 7.1 计划正文不进日志：事件写入侧脱敏 `schedule_confirm_write_plan` 的 `rows`（`turn_loop.py` `_redact_plan_arguments` / `_redact_plan_blocks`，含 `model/response.tool_calls` / `blocks`、`model/attempt.partial_blocks`、`tool/call` 的 `arguments`）；写工具改为按 `planId`+`rowId` 从内存计划行驱动写入（`schedule_tools.py` `_Schedule._write`）；真实回合判据 `tests/test_schedule_confirm_card.py::test_real_turn_log_has_no_plan_body`
+- [x] 7.2 结果态接进会话流：`question/answered` → transcript `schedule-result` 行 → `ScheduleResultView` / `ScheduleResultCard`（实际写入 + 差异「已按冲突调整」+ 单行撤销）；计划态「调整时间」回写宿主（`PATCH /sessions/{id}/schedule-plans/{plan_id}/rows/{row_id}`）；单行撤销=壳对单条已写入行的补偿写（服务端权威 undo P2 由适配层后续 change 承接，已写入主 spec 实现注记）
+- [x] 7.3 冲突重试 / 越界判据补全：`tests/test_schedule_confirm_credential.py`（同 intent 调整重试仍 APPROVED、3 次上限、越界回落、未采纳 / 整批否决 / 跨会话回落）；结果文案改按「计划值 vs 实际值」差异判定（`core/schedule-card.ts` `planRowChanged` / `actualTimeLabel`）
+- [x] 7.4 `source: "plan_card"` 的 `approval/request` 不渲染成审批条（`core/pending.ts` / `core/phases.ts`）+ 判据（`shell/tests/schedule-card.test.tsx`）
+- [x] 7.5 `ScheduleCard` 按 `plan_id` 设 key（`Composer.tsx`）+ 判据（切计划后状态不串）
