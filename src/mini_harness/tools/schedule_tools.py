@@ -109,7 +109,7 @@ class _ConfirmRef(_Args):
     planId: str | None = Field(default=None, pattern=_ID)
     rowId: str | None = Field(default=None, pattern=_ID)
 class DeleteItemArgs(_ConfirmRef):
-    id: str = Field(pattern=_ID)
+    id: str | None = Field(default=None, pattern=_ID)
     expectedVersion: int | None = Field(default=None, ge=1)
 class _InboxField(_ConfirmRef):
     # A-8 已裁：落 inbox 参数（缺省 false，不改变现状）；delete 不接受它。
@@ -124,14 +124,15 @@ class _ItemFields(_InboxField):
     assigneeId: str | None = None
     refTaskId: str | None = Field(default=None, pattern=_ID)
 class CreateItemArgs(_ItemFields):
+    # title / kind / projectId 可由计划行（planId + rowId）带出，见 `_Schedule._write`
     id: str | None = Field(default=None, pattern=_ID)
-    title: str = Field(min_length=1, max_length=80)
-    kind: Kind
-    projectId: str = Field(pattern=_ID)
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+    kind: Kind | None = None
+    projectId: str | None = Field(default=None, pattern=_ID)
     startsAt: str | None = Field(default=None, pattern=_TIME)
     endsAt: str | None = Field(default=None, pattern=_END_TIME)
 class UpdateItemArgs(_ItemFields):
-    id: str = Field(pattern=_ID)
+    id: str | None = Field(default=None, pattern=_ID)
     expectedVersion: int | None = Field(default=None, ge=1)
     title: str | None = Field(default=None, min_length=1, max_length=80)
     kind: Kind | None = None
@@ -141,6 +142,12 @@ class UpdateItemArgs(_ItemFields):
 class _Fail(Exception):
     def __init__(self, result: ToolResult) -> None:
         self.result = result
+def _plan_row(args: Any) -> dict[str, Any] | None:
+    """写调用带 `planId` + `rowId` 时取进程内存里的计划行；没有计划引用返回 None。"""
+    plan_id, row_id = getattr(args, "planId", None), getattr(args, "rowId", None)
+    if not isinstance(plan_id, str) or not isinstance(row_id, str):
+        return None
+    return PLAN_STORE.raw_row(plan_id, row_id)
 class _Schedule:
     def __init__(self, transport: httpx.AsyncBaseTransport | None, base_url: str | None, token: str | None) -> None:
         self._transport, self._token, self._base, self._base_error = transport, token or _LOCAL_TOKEN, None, None
@@ -177,17 +184,44 @@ class _Schedule:
             headers, data = await self.request(tool, "GET", f"/api/items/{args.id}")
             return _ok(tool, headers, item=data.get("item"))
         if tool == TOOL_DELETE_ITEM:
+            row = _plan_row(args)
+            item_id = args.id if isinstance(args.id, str) else (row or {}).get("target_id")
+            if not isinstance(item_id, str):
+                return _fail(tool, "TOOL_ARGS_INVALID", code="SCHEDULE_INVALID_ARGUMENT", detail="删除需要 id 或 planId+rowId", field="id")
             query = {} if args.expectedVersion is None else {"expectedVersion": args.expectedVersion}
-            headers, data = await self.request(tool, "DELETE", f"/api/items/{args.id}", params=query, actor=True)
-            return _ok(tool, headers, deleted=bool(data.get("deleted", True)), id=data.get("id", args.id))
+            headers, data = await self.request(tool, "DELETE", f"/api/items/{item_id}", params=query, actor=True)
+            return _ok(tool, headers, deleted=bool(data.get("deleted", True)), id=data.get("id", item_id))
+        return await self._write(tool, args)
+    async def _write(self, tool: str, args: Any) -> ToolResult:
+        """新建 / 更新：带 `planId` + `rowId` 时写入参数取自进程内存里的计划行（正文不进日志/上下文）。"""
+        row = _plan_row(args)
+        explicit = args.model_fields_set
         if tool == TOOL_CREATE_ITEM:
-            payload, method, path = args.model_dump(mode="json", exclude_none=True), "POST", "/api/items"
+            payload = args.model_dump(mode="json", exclude_none=True)
+            method, path = "POST", "/api/items"
         else:
             payload = args.model_dump(mode="json", exclude_unset=True)
-            method, path = "PUT", f"/api/items/{payload.pop('id')}"
-        to_inbox = bool(payload.pop("toInbox", False))
+            method = "PUT"
+            path = ""
+        to_inbox_explicit = "toInbox" in explicit
+        raw_to_inbox = payload.pop("toInbox", False)
+        to_inbox = bool(raw_to_inbox) if to_inbox_explicit else None
         payload.pop("planId", None)
         payload.pop("rowId", None)
+        if row is not None:
+            body = {k: v for k, v in (row.get("write") or {}).items() if k not in ("id", "planId", "rowId", "toInbox")}
+            payload = {**body, **payload}
+            if tool == TOOL_UPDATE_ITEM and payload.get("id") is None:
+                payload["id"] = row.get("target_id")
+            if to_inbox is None:
+                to_inbox = bool((PLAN_STORE.decision_of(str(args.planId), str(args.rowId)) or {}).get("to_inbox"))
+        if tool == TOOL_CREATE_ITEM and not all(isinstance(payload.get(k), (str, dict)) and payload.get(k) for k in ("title", "kind", "projectId")):
+            return _fail(tool, "TOOL_ARGS_INVALID", code="SCHEDULE_INVALID_ARGUMENT", detail="新建需要 title / kind / projectId（或 planId+rowId 的计划行）", field="title")
+        if tool == TOOL_UPDATE_ITEM:
+            item_id = payload.pop("id", None)
+            if not isinstance(item_id, str):
+                return _fail(tool, "TOOL_ARGS_INVALID", code="SCHEDULE_INVALID_ARGUMENT", detail="更新需要 id（或 planId+rowId 的计划行）", field="id")
+            path = f"/api/items/{item_id}"
         if to_inbox:
             payload["inbox"] = True  # A-8 映射：适配层请求体的可选 inbox 参数
         headers, data = await self.request(tool, method, path, json=payload, actor=True)
@@ -297,7 +331,12 @@ async def _confirm_write_plan(client: _Schedule, args: ConfirmWritePlanArgs, con
         if round_no >= MAX_ROUNDS:
             return ToolResult("PLAN_ROUND_LIMIT", json.dumps({"ok": False, "tool": tool, "error": {"code": "PLAN_ROUND_LIMIT", "detail": "连续整批否决已达上限，不再重生成", "retryable": False}}, ensure_ascii=False))
         return ToolResult("OK", json.dumps({"ok": True, "tool": tool, "plan_id": plan_id, "round": round_no, "reject_all": True, "opinion": decision.get("opinion", ""), "rows": []}, ensure_ascii=False))
-    return ToolResult("OK", json.dumps({"ok": True, "tool": tool, "plan_id": plan_id, "round": round_no, "reject_all": False, "rows": decision.get("rows", []), "opinion": ""}, ensure_ascii=False))
+    by_row = {str(r.get("row_id")): r for r in decision.get("rows", []) if isinstance(r, dict)}
+    result_rows = [
+        {"row_id": r["row_id"], "op": r["op"], "target_id": r["target_id"], "adopt": bool(by_row.get(r["row_id"], {}).get("adopt")), "to_inbox": bool(by_row.get(r["row_id"], {}).get("to_inbox"))}
+        for r in plan.rows
+    ]
+    return ToolResult("OK", json.dumps({"ok": True, "tool": tool, "plan_id": plan_id, "round": round_no, "reject_all": False, "rows": result_rows, "opinion": ""}, ensure_ascii=False))
 def schedule_tool_definitions(*, transport: httpx.AsyncBaseTransport | None = None, base_url: str | None = None, token: str | None = None) -> list[ToolDefinition]:
     client = _Schedule(transport, base_url, token)
     specs: list[tuple[str, type[ToolArgs], bool, str]] = [
