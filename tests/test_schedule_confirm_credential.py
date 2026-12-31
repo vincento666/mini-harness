@@ -40,6 +40,25 @@ def _conflict_transport(conflicts: int = 999) -> httpx.MockTransport:
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
+        if request.method == "GET" and request.url.path.startswith("/api/items/"):
+            # 写前完整前像（只读快照）：独立于冲突码，照常返回完整条目
+            return httpx.Response(
+                200,
+                json={
+                    "item": {
+                        "id": request.url.path.rsplit("/", 1)[-1],
+                        "title": "旧任务",
+                        "kind": "task",
+                        "projectId": "p1",
+                        "status": "planned",
+                        "plainDate": "2026-12-25",
+                        "startsAt": "10:00",
+                        "endsAt": "11:00",
+                        "version": 1,
+                    }
+                },
+                headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "1"},
+            )
         if request.url.path == "/api/state":
             return httpx.Response(
                 200,
