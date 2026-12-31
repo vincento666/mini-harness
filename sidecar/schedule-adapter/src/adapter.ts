@@ -6,6 +6,7 @@ import {
   ScheduleError,
   commitWrite,
   exportWorkspace,
+  getActiveTimer,
   getItem,
   listItems,
   listProjects,
@@ -149,6 +150,135 @@ export function createAdapter(root: string) {
         throw new ScheduleError("SCHEDULE_ITEM_NOT_FOUND", "item not found");
       }
       return { status: 204, changed: committed ? { entity: "item", action: "deleted", id: id as string } : undefined };
+    },
+    "POST /schedule/projects": async (_id, payload) => {
+      const { result, committed } = await commitWrite(root, "put_project", [payload]);
+      return {
+        status: 201,
+        body: { project: result },
+        changed: committed ? { entity: "project", action: "created", id: (result as { id: string }).id } : undefined,
+      };
+    },
+    "PUT /schedule/projects/:id": async (id, payload) => {
+      const { result, committed } = await commitWrite(root, "put_project", [{ ...payload, id }]);
+      return {
+        status: 200,
+        body: { project: result },
+        changed: committed ? { entity: "project", action: "updated", id: id as string } : undefined,
+      };
+    },
+    "DELETE /schedule/projects/:id": async (id) => {
+      const { result, committed } = await commitWrite(root, "delete_project", [id]);
+      if (!result) {
+        throw new ScheduleError("SCHEDULE_NOT_FOUND", "project not found");
+      }
+      return { status: 204, changed: committed ? { entity: "project", action: "deleted", id: id as string } : undefined };
+    },
+    "POST /schedule/stages": async (_id, payload) => {
+      const { result, committed } = await commitWrite(root, "add_stage", [payload]);
+      return {
+        status: 201,
+        body: { stage: result },
+        changed: committed ? { entity: "stage", action: "created", id: (result as { id: string }).id } : undefined,
+      };
+    },
+    "PUT /schedule/stages/:id": async (id, payload) => {
+      const op =
+        payload.title !== undefined
+          ? "rename_stage"
+          : payload.colorToken !== undefined
+            ? "recolor_stage"
+            : payload.direction !== undefined
+              ? "move_stage"
+              : payload.wipLimit !== undefined
+                ? "set_stage_wip_limit"
+                : null;
+      if (op === null) {
+        throw new ScheduleError("SCHEDULE_INVALID_INPUT", "expected title, colorToken, direction, or wipLimit");
+      }
+      const args = [id, payload.title ?? payload.colorToken ?? payload.direction ?? payload.wipLimit];
+      const { result, committed } = await commitWrite(root, op, args);
+      return {
+        status: 200,
+        body: op === "move_stage" ? { stages: result } : { stage: result },
+        changed: committed ? { entity: "stage", action: op, id: id as string } : undefined,
+      };
+    },
+    "DELETE /schedule/stages/:id": async (id) => {
+      const { committed } = await commitWrite(root, "delete_stage", [id]);
+      return { status: 204, changed: committed ? { entity: "stage", action: "deleted", id: id as string } : undefined };
+    },
+    "PATCH /schedule/workspace": async (_id, payload) => {
+      const { aiWritePolicy: _ignored, ...patch } = payload;
+      const ops: [string, unknown[]][] = [];
+      if (patch.dailyCapacityMinutes !== undefined) {
+        ops.push(["set_daily_capacity_minutes", [patch.dailyCapacityMinutes]]);
+      }
+      if (patch.weekStart !== undefined) {
+        ops.push(["set_week_start", [patch.weekStart]]);
+      }
+      if (patch.enableTeam !== undefined) {
+        ops.push(["enable_team_dimension", [patch.memberName ?? "Member"]]);
+      }
+      if (ops.length === 0) {
+        throw new ScheduleError("SCHEDULE_INVALID_INPUT", "dailyCapacityMinutes, weekStart or enableTeam is required");
+      }
+      let workspace: unknown;
+      let committed = false;
+      for (const [op, args] of ops) {
+        const reply = await commitWrite(root, op, args);
+        workspace = reply.result;
+        committed ||= reply.committed;
+      }
+      return {
+        status: 200,
+        body: { workspace },
+        changed: committed ? { entity: "workspace", action: "updated", id: "workspace" } : undefined,
+      };
+    },
+    "POST /schedule/timer/start": async (_id, payload) => {
+      const { result, committed } = await commitWrite(root, "start_timer", [payload.itemId, payload.mode, new Date()]);
+      return {
+        status: 200,
+        body: { activeTimer: (result as { activeTimer?: unknown }).activeTimer ?? null },
+        changed: committed ? { entity: "timer", action: "started", id: String(payload.itemId) } : undefined,
+      };
+    },
+    "POST /schedule/timer/pause": async () => {
+      const { result, committed } = await commitWrite(root, "pause_timer", [new Date()]);
+      return {
+        status: 200,
+        body: { activeTimer: (result as { activeTimer?: unknown }).activeTimer ?? null },
+        changed: committed ? { entity: "timer", action: "paused", id: "" } : undefined,
+      };
+    },
+    "POST /schedule/timer/resume": async () => {
+      const { result, committed } = await commitWrite(root, "resume_timer", [new Date()]);
+      return {
+        status: 200,
+        body: { activeTimer: (result as { activeTimer?: unknown }).activeTimer ?? null },
+        changed: committed ? { entity: "timer", action: "resumed", id: "" } : undefined,
+      };
+    },
+    "POST /schedule/timer/stop": async () => {
+      const timer = await getActiveTimer(root);
+      if (!timer) {
+        throw new ScheduleError("SCHEDULE_CONFLICT", "no active timer");
+      }
+      const { committed } = await commitWrite(root, "stop_timer", [new Date()]);
+      return {
+        status: 200,
+        body: { activeTimer: null, item: await getItem(root, timer.itemId) },
+        changed: committed ? { entity: "timer", action: "stopped", id: timer.itemId } : undefined,
+      };
+    },
+    "POST /schedule/import": async (_id, payload) => {
+      const { result, committed } = await commitWrite(root, "import_workspace", [payload, join(root, "..", "backups")]);
+      return {
+        status: 200,
+        body: { ok: true, backupDir: (result as { backupDir: string }).backupDir },
+        changed: committed ? { entity: "workspace", action: "imported", id: "workspace" } : undefined,
+      };
     },
   };
 

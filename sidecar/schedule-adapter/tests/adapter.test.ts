@@ -150,3 +150,30 @@ it("A-8：落收件箱＝省略/清除 plainDate，不落＝带 plainDate 直写
     await close();
   }
 });
+
+it("projects / stages / workspace / timer / import 写面；aiWritePolicy 不可改写", async () => {
+  const { url, close } = await serve();
+  try {
+    expect((await fetch(`${url}/schedule/projects`, { method: "POST", headers: json, body: JSON.stringify({ id: "p2", title: "P2" }) })).status).toBe(201);
+    expect((await fetch(`${url}/schedule/projects/p2`, { method: "PUT", headers: json, body: JSON.stringify({ title: "P2b" }) })).status).toBe(200);
+    expect((await fetch(`${url}/schedule/stages`, { method: "POST", headers: json, body: JSON.stringify({ id: "s1", title: "S1", colorToken: "blue" }) })).status).toBe(201);
+    expect((await fetch(`${url}/schedule/stages/s1`, { method: "PUT", headers: json, body: JSON.stringify({ title: "S1b" }) })).status).toBe(200);
+    expect((await fetch(`${url}/schedule/stages/s1`, { method: "DELETE" })).status).toBe(204);
+    const workspace = await fetch(`${url}/schedule/workspace`, {
+      method: "PATCH",
+      headers: json,
+      body: JSON.stringify({ dailyCapacityMinutes: 300, aiWritePolicy: "auto_apply" }),
+    });
+    expect(workspace.status).toBe(200);
+    expect(((await workspace.json()) as { workspace: unknown }).workspace).toMatchObject({
+      aiWritePolicy: "manual_each",
+      dailyCapacityMinutes: 300,
+    });
+    expect((await fetch(`${url}/schedule/timer/start`, { method: "POST", headers: json, body: JSON.stringify({ itemId: "i1", mode: "countup" }) })).status).toBe(200);
+    expect((await fetch(`${url}/schedule/timer/stop`, { method: "POST" })).status).toBe(200);
+    const exported = await (await fetch(`${url}/schedule/export`)).json();
+    expect((await fetch(`${url}/schedule/import`, { method: "POST", headers: json, body: JSON.stringify(exported) })).status).toBe(200);
+  } finally {
+    await close();
+  }
+});

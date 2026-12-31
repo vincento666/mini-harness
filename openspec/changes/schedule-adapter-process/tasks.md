@@ -37,8 +37,8 @@
 
 ## PR-4b · projects / stages / workspace / timer / import 写面
 
-- [ ] 4b.1 projects CRUD、stages CRUD（rename / recolor / move / wipLimit / delete）、`PATCH workspace`（不开放 `aiWritePolicy`）、timer 四动作、import
-- [ ] 4b.2 契约面外端点 404 用例（判据 A7）
+- [x] 4b.1 projects CRUD、stages CRUD（rename / recolor / move / wipLimit / delete）、`PATCH workspace`（不开放 `aiWritePolicy`）、timer 四动作、import
+- [x] 4b.2 契约面外端点 404 用例（判据 A7）
 
 ## PR-5 · SSE + undo/redo 端点
 
