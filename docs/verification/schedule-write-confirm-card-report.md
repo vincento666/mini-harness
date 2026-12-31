@@ -44,14 +44,14 @@
 
 - **blocker**：无（在本地实现与规格层；未 push/未开 PR）。复核提出的 5 项阻塞缺口已在本轮返工修复（见下表）。
 - **debt**：
-  1. 本分支**总改动 38 文件 / 5,497 insertions / 32 deletions**（`git diff --shortstat origin/main..HEAD` 实测，最终读数见「复核返工后的提交」段），超过仓库「单 PR ≤400 改动行且 ≤20 文件」；本分支按**每提交 ≤400 行**拆开（36 个本地提交，单提交最大 388 行），**若开 PR 需再拆或走人裁豁免**。
+  1. 本分支**总改动 38 文件 / 5,516 insertions / 32 deletions**（`git diff --shortstat origin/main..HEAD` 实测，最终读数见「复核返工后的提交」段），超过仓库「单 PR ≤400 改动行且 ≤20 文件」；本分支按**每提交 ≤400 行**拆开（37 个本地提交，单提交最大 388 行），**若开 PR 需再拆或走人裁豁免**。
   2. **服务端权威 undo 未落地**：结果态单行撤销在本 change 实现为壳对**单条已写入行**的补偿写（新建→删除该条、改动→写回执行前值、删除→重建）；11 §4 的 `POST /schedule/undo` / ADR-0082 §4 P2 的服务器权威 undo 由**适配层（schedule-adapter-process）后续 change** 承接并替换这层补偿写。已写进主 spec 的「实现注记」。
   3. **日程 / 任务 items 分离**：属 workbench 侧真相边界（08 §2），本 change 不涉及、未实现；由 workbench 迁移 line 承接。
   4. `toInbox` 的适配层映射（`inbox: true`）在 `origin/main` 上适配层未落地，只验了「不降级」判据。
   5. `A-7` 四类信息的非确认卡路径（逐条审批门）依赖另一条分支 `change/schedule-integrations-config-impl`（未在本分支），本 change 未实现该半。
   6. 成员会话只读：沿用 `Composer` 既有的 `pending !== null && !readonly` 条件，只读会话不渲染 pending 位（等价于不可操作，但未按 spec 场景渲染只读卡）。
   7. 结果态「调整时间」在已写入行上走日程面板的 `writeItem`（本地客户端 undo 栈）；在尚未写入的行走计划行 PATCH。
-  8. **读工具的 `tool/result` 仍回显整份排班**：`schedule_get_item` / `schedule_list_items` 的 `tool/result.content` 带完整条目／列表（含 title / plainDate / startsAt / endsAt），属 `origin/main` 既有行为（`src/mini_harness/tools/schedule_tools.py` 读路径），本 change 不改；写阶段与确认卡路径的正文已按 A 项脱敏。后续若「排班数据不进会话事件日志」要覆盖读路径，需另立 change。
+  8. **读工具的 `tool/result` 仍回显整份排班 —— 既有行为，不修**：`schedule_get_item` / `schedule_list_items` 的 `tool/result.content` 带完整条目／列表（含 title / plainDate / startsAt / endsAt），属 `origin/main` 既有行为（`src/mini_harness/tools/schedule_tools.py` 读路径），2026-12-31 22:0x 澄清后定性为正常（工具调用与返回落 `tool/call`／`tool/result` 是内核既有事件，不算污染），本 change 不脱敏也不改；确认卡写路径的脱敏（A 项）保持原样，不回退也不扩面。
 - **nit（可只记录的已知偏差）**：
   1. `question/asked` 载荷缺 spec 早期草稿提到的 `defaults` 字段（客户端常量已保证默认值：采纳勾选开、落 inbox 关）。
   2. `schedule_tools.py` 的 `asyncio.wait_for(..., timeout=remaining)` 到 deadline 时把计划置 `expired`——与「只在读／应答／执行／渲染时判定」的严格字面有解释空间（仍是 in-flight await 的超时，不是独立定时器）。
@@ -96,6 +96,25 @@
 2. **`approval="auto"` 会话**：写已成功但 `result_of` 仍为 null（凭证路径不消费、不标成功），结果态显示「未执行」且无撤销按钮。默认 `approval="ask"` 不受影响；这是该模式的语义边界，记录不提修。
 3. **快照 GET 失败时写仍成功**：`_snapshot_before` 失败静默返回 → 写照常执行、无前像；之后该行撤销被壳拒绝（安全、不写默认值，但该行不可撤销）。记录不提修。
 
+## 第四轮：排班专用 durable 日志核查（2026-12-31 22:0x 澄清口径）
+
+**口径**（22:0x 澄清）：`tool/call` 与 `tool/result` 落内核 durable 日志是正常事件（外部模块能力作为工具被调用、结果回喂模型），不算污染；禁止的是**为排班单独立一种 durable 日志／事件类型**（日志流、落盘文件、审计条目都不行）。读工具 `tool/result` 与非确认卡写路径保持既有行为，不脱敏。
+
+**核查结论：本分支未新增任何排班专用 durable 日志／事件类型／落盘文件／日志流。无需改代码。**
+
+| 核查面 | 证据 |
+| --- | --- |
+| 事件词表 | `git diff origin/main..HEAD -- src/mini_harness/events/` 为空（`vocabulary.py` 零改动）；`CONCRETE_EVENT_TYPES` 仍为 27 个既有类型，无 `schedule/*` 或任何新类型。 |
+| 新增事件类型 | 本分支 `src/` diff 中新增的事件类型字面量只有既有 `question/asked`、`question/answered`（确认卡借用提问卡事件，`src/mini_harness/tools/schedule_tools.py:326`、`:344`）；`approval/request` 沿用既有事件并复用 `source/plan_id/row_id` 字段（`turn_loop.py:477-498`）。 |
+| 落盘扫描 | `src/` diff 中无新增文件打开／写入（无 `open(` / `write_text` / `mkdir` / `.jsonl` / `.json` 后缀字面量）；`schedule_plan.py` 只 import `time/dataclasses/typing`，纯内存。真实回合 probe：session_dir 只产出既有 `<session_id>.jsonl` 一个文件，事件类型仅既有 14 种（`context/assembled` / `model/request` / `model/response` / `question/answered` / `question/asked` / `session/end` / `session/start` / `step/end` / `step/start` / `tool/call` / `tool/result` / `turn/end` / `turn/start`），jsonl 查不到排班正文。 |
+| 计划暂存 | `src/mini_harness/tools/schedule_plan.py`：`PlanStore` 为进程内存 dict，无持久化（无 `pathlib`/`json`/文件 IO import；TTL 1800s、惰性过期、进程结束即销毁）。 |
+| 宿主端点 | `src/mini_harness/cli/host.py` 新增 4 条 `schedule-plans` 路由（`:589-603`）全部读写进程内存 `PLAN_STORE` 与 `HostSession.plans` future；不写日志、不落盘（handler `:1644`／`:1691`／`:1720`／`:1735`）。`HostSession.plans` 是内存 dict（`session/host.py:1273`）。 |
+| 审批与凭证留痕 | 复用既有 `approval/request` / `approval/response` 与 `question/asked` / `question/answered`；`approval/request` 额外带 `source: "plan_card"`、`plan_id`、`row_id`（引用 id，非排班正文），`question/answered` 只带决策行 `{row_id, adopt, to_inbox}` 与 `opinion`。 |
+| 新文件 | `git diff --diff-filter=A --name-only origin/main..HEAD` 新增的代码文件只有 `src/mini_harness/tools/schedule_plan.py`（内存）与两个壳 TS/TSX 文件；无新 `.jsonl`／日志目录／sidecar。 |
+| 壳侧 | `shell/src/` diff 无 `localStorage`／`sessionStorage`／`indexedDB`／文件写；计划正文只经 `GET /sessions/{id}/schedule-plans/{plan_id}` 从宿主内存重放。 |
+
+**待裁评估（不在本轮实现）**：`turn_loop.py` 目前对确认卡写路径的脱敏按字段名硬编码（`_SCHEDULE_WRITE_KEEP_KEYS` / `_PLAN_WRITE_TOOLS`）。更干净的形态是内核对 workbench 一无所知、由工具声明「参数/结果里哪些字段不进日志」（工具声明字段），但那会给 `ToolDefinition` 加协议面、触及工具契约，需人裁后再立 change；本轮只记录评估，不动。
+
 ## 复核后仍待人裁 / 未跑
 
 - 真实端点验收、UAT（独立代理）、变异一轮、Learning Gate：**未跑**（与复核前一致）。
@@ -116,6 +135,6 @@
 **第三轮返工提交**（B1/B2 + 顺带 + 报告）：
 `438b3ce1`（壳 B1/B2：create 行只凭 `actual.item_id` 撤销；update 写回前校验前像齐备并只写白名单可写字段，97 行）· `195155c8`（脱敏不留 `reason` + 清理未用常量，4/18 行）· `f0978916`（壳与内核 B1/B2 判据 + reason 判据，107 行）· `8a949ea4`（真实凭证链 create 行结果形状判据，106 行）· `0d77570d`（design/tasks 同步：脱敏不留 reason、B1/B2 口径与 tasks 第 9 节）· 本报告更正提交。
 
-**终末 HEAD**：本报告提交本身（`git log -1 --format=%h`；功能提交止于 `8a949ea4`，其后 `0d77570d` 为 spec 同步）。
+**终末 HEAD**：本报告提交本身（`git log -1 --format=%h`；功能提交止于 `8a949ea4`，其后 `0d77570d` 为 spec 同步、本轮（第四轮）报告更正提交（`git log -1`））。
 
-总 diff：`git diff --shortstat origin/main..HEAD` 实测 **38 文件 / 5,497 insertions / 32 deletions**（含规格与报告）；每个本地提交 ≤400 行（最大 `d0b92527` 388 行）。
+总 diff：`git diff --shortstat origin/main..HEAD` 实测 **38 文件 / 5,516 insertions / 32 deletions**（含规格与报告）；每个本地提交 ≤400 行（最大 `d0b92527` 388 行）。
