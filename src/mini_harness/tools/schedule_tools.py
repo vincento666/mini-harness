@@ -3,19 +3,28 @@
 # ruff: noqa: E501
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import secrets
+import time
+import uuid
 from collections.abc import Mapping
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
 from pydantic import ConfigDict, Field
 
+from mini_harness.events.writer import LogWriteFailure
 from mini_harness.tools.fences import DispatchContext
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolOutcome, ToolResult
+from mini_harness.tools.schedule_plan import (
+    MAX_ROUNDS,
+    PLAN_STORE,
+    plan_round,
+)
 
 # fmt: off
 DEFAULT_SCHEDULE_URL = "http://127.0.0.1:3210"
@@ -23,8 +32,10 @@ SCHEDULE_URL_ENV = "MINIHNS_SCHEDULE_URL"
 TOOL_GET_STATE, TOOL_LIST_ITEMS = "schedule_get_state", "schedule_list_items"
 TOOL_GET_ITEM, TOOL_CREATE_ITEM = "schedule_get_item", "schedule_create_item"
 TOOL_UPDATE_ITEM, TOOL_DELETE_ITEM = "schedule_update_item", "schedule_delete_item"
+TOOL_CONFIRM_WRITE_PLAN = "schedule_confirm_write_plan"
 SCHEDULE_TOOL_NAMES: tuple[str, ...] = (
-    TOOL_GET_STATE, TOOL_LIST_ITEMS, TOOL_GET_ITEM, TOOL_CREATE_ITEM, TOOL_UPDATE_ITEM, TOOL_DELETE_ITEM)
+    TOOL_GET_STATE, TOOL_LIST_ITEMS, TOOL_GET_ITEM, TOOL_CREATE_ITEM, TOOL_UPDATE_ITEM, TOOL_DELETE_ITEM,
+    TOOL_CONFIRM_WRITE_PLAN)
 _LOCAL_TOKEN = secrets.token_urlsafe(32)  # 启动时生成；host 代理与工具同一进程共用
 _TIMEOUT = httpx.Timeout(connect=2.0, read=10.0, write=5.0, pool=2.0)
 _ID, _TIME = r"^[A-Za-z0-9][A-Za-z0-9_-]*$", r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
@@ -93,10 +104,17 @@ class ListItemsArgs(_Args):
     limit: int = Field(default=100, ge=1, le=200)
 class GetItemArgs(_Args):
     id: str = Field(pattern=_ID)
-class DeleteItemArgs(_Args):
+class _ConfirmRef(_Args):
+    # 确认卡引用（ADR-0083 §3.1）：审批门凭 (planId, rowId) 凭证消费；缺省时行为不变。
+    planId: str | None = Field(default=None, pattern=_ID)
+    rowId: str | None = Field(default=None, pattern=_ID)
+class DeleteItemArgs(_ConfirmRef):
     id: str = Field(pattern=_ID)
     expectedVersion: int | None = Field(default=None, ge=1)
-class _ItemFields(_Args):
+class _InboxField(_ConfirmRef):
+    # A-8 已裁：落 inbox 参数（缺省 false，不改变现状）；delete 不接受它。
+    toInbox: bool = False
+class _ItemFields(_InboxField):
     plainDate: date | None = None
     endsDate: date | None = None
     stageId: str | None = None
@@ -167,8 +185,17 @@ class _Schedule:
         else:
             payload = args.model_dump(mode="json", exclude_unset=True)
             method, path = "PUT", f"/api/items/{payload.pop('id')}"
+        to_inbox = bool(payload.pop("toInbox", False))
+        payload.pop("planId", None)
+        payload.pop("rowId", None)
+        if to_inbox:
+            payload["inbox"] = True  # A-8 映射：适配层请求体的可选 inbox 参数
         headers, data = await self.request(tool, method, path, json=payload, actor=True)
-        extra = {"status": data.get("status") or "applied", "item": data.get("item")}
+        item = data.get("item")
+        if to_inbox and isinstance(item, dict) and item.get("plainDate"):
+            # 适配层未支持 inbox 参数（或未落地）：MUST NOT 静默降级为直接落盘。
+            return _fail(tool, "TOOL_IO_FAILED", code="SCHEDULE_INBOX_UNSUPPORTED", detail="适配层不支持落 inbox 参数，未降级为直接落盘", retryable=False, field="toInbox")
+        extra = {"status": data.get("status") or "applied", "item": item}
         extra.update({k: data[k] for k in ("proposalId", "operationId") if data.get(k) is not None})
         return _ok(tool, headers, **extra)
     async def _list_items(self, tool: str, args: ListItemsArgs) -> ToolResult:
@@ -207,6 +234,70 @@ def _runner(client: _Schedule, tool: str) -> Any:
         except Exception as exc:
             return _fail(tool, "TOOL_IO_FAILED", code="SCHEDULE_INTERNAL", detail=f"日程工具失败：{exc}")
     return run
+class PlanRowArgs(_Args):
+    rowId: str = Field(pattern=_ID)
+    op: Literal["create", "update", "delete"]
+    targetId: str | None = Field(default=None, pattern=_ID)
+    write: dict[str, Any] = Field(default_factory=dict)
+    reason: str = Field(min_length=1)  # 必填非空（审计留痕用，不在卡片上展示）
+class ConfirmWritePlanArgs(_Args):
+    rows: list[PlanRowArgs] = Field(min_length=1, max_length=50)
+def _plan_display(row: PlanRowArgs, by_id: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    item = by_id.get(row.targetId or "")
+    write = row.write
+    after = {k: write.get(k) for k in ("plainDate", "endsDate", "startsAt", "endsAt") if k in write}
+    before = None if item is None else {k: item.get(k) for k in ("plainDate", "endsDate", "startsAt", "endsAt")}
+    return {"title": (item or {}).get("title") or str(write.get("title") or ""), "projectId": (item or {}).get("projectId") or write.get("projectId") or "", "op": row.op, "before": before, "after": after}
+async def _confirm_write_plan(client: _Schedule, args: ConfirmWritePlanArgs, context: DispatchContext) -> ToolResult:
+    tool = "schedule_confirm_write_plan"
+    if len({row.rowId for row in args.rows}) != len(args.rows) or any(not row.reason.strip() for row in args.rows):
+        return _fail(tool, "TOOL_ARGS_INVALID", code="SCHEDULE_INVALID_ARGUMENT", detail="rowId 重复或 reason 为空", field="rows")
+    try:
+        _, state = await client.request(tool, "GET", "/api/state")
+    except _Fail as failure:
+        return failure.result
+    items = state.get("items")
+    by_id = {i["id"]: i for i in items if isinstance(i, dict) and isinstance(i.get("id"), str)} if isinstance(items, list) else {}
+    rows = [{"row_id": row.rowId, "op": row.op, "target_id": row.targetId, "write": row.write, "reason": row.reason, "display": _plan_display(row, by_id)} for row in args.rows]
+    records: list[Any] = []
+    log = context.session.log if context.session is not None else None
+    session_id = log.session_id if log is not None else ""
+    if log is not None:
+        from mini_harness.events.reader import read_events
+        read = read_events(log.path)
+        records = read if isinstance(read, list) else []
+    round_no = plan_round(records)
+    if round_no > MAX_ROUNDS:
+        return ToolResult("PLAN_ROUND_LIMIT", json.dumps({"ok": False, "tool": tool, "error": {"code": "PLAN_ROUND_LIMIT", "detail": "连续整批否决已达上限，不再重生成", "retryable": False}}, ensure_ascii=False))
+    plan_id = context.tool_call_id or uuid.uuid4().hex
+    plan = PLAN_STORE.create(plan_id=plan_id, session_id=session_id, round=round_no, rows=rows)
+    expires_at = datetime.fromtimestamp(plan.expires_at, UTC).isoformat()
+    question = f"日程写入计划：{len(rows)} 条待确认"
+    if log is not None:
+        asked = log.append("question/asked", {"question_id": plan_id, "question": question, "options": [], "kind": "schedule-plan", "round": round_no, "max_rounds": MAX_ROUNDS, "expires_at": expires_at, "rows_count": len(rows)})
+        if isinstance(asked, LogWriteFailure):
+            return ToolResult("TOOL_IO_FAILED", "计划卡写不进日志，没有向人提问")
+    try:
+        answer = await asyncio.wait_for(context.plan_gate.request(plan_id=plan_id, question=question), timeout=max(0.0, plan.expires_at - time.time()))
+    except TimeoutError:
+        plan.status = "expired"  # 惰性过期被这次等待命中：凭证随之失效
+        return ToolResult("QUESTION_UNAVAILABLE", "计划已过期，未执行任何改动；只能重新生成新计划")
+    except asyncio.CancelledError:
+        raise
+    if answer is None:
+        plan.status = "expired"
+        return ToolResult("QUESTION_UNAVAILABLE", "问不到人：计划保持未决，未授权任何写入")
+    decision = json.loads(answer)
+    if plan.status == "plan" and not plan.decisions and not plan.rejected:
+        # 宿主端点在 resolve 前已写 decisions；别的门（测试桩）没写时在这里补上同一份决策。
+        PLAN_STORE.answer(plan_id, rows=decision.get("rows", []), reject_all=bool(decision.get("reject_all")), opinion=str(decision.get("opinion", "")))
+    if log is not None:
+        log.append("question/answered", {"question_id": plan_id, "answer": answer, "kind": "schedule-plan", "plan_id": plan_id, "round": round_no, "rows": decision.get("rows", []), "reject_all": bool(decision.get("reject_all")), "opinion": decision.get("opinion", "")})
+    if decision.get("reject_all"):
+        if round_no >= MAX_ROUNDS:
+            return ToolResult("PLAN_ROUND_LIMIT", json.dumps({"ok": False, "tool": tool, "error": {"code": "PLAN_ROUND_LIMIT", "detail": "连续整批否决已达上限，不再重生成", "retryable": False}}, ensure_ascii=False))
+        return ToolResult("OK", json.dumps({"ok": True, "tool": tool, "plan_id": plan_id, "round": round_no, "reject_all": True, "opinion": decision.get("opinion", ""), "rows": []}, ensure_ascii=False))
+    return ToolResult("OK", json.dumps({"ok": True, "tool": tool, "plan_id": plan_id, "round": round_no, "reject_all": False, "rows": decision.get("rows", []), "opinion": ""}, ensure_ascii=False))
 def schedule_tool_definitions(*, transport: httpx.AsyncBaseTransport | None = None, base_url: str | None = None, token: str | None = None) -> list[ToolDefinition]:
     client = _Schedule(transport, base_url, token)
     specs: list[tuple[str, type[ToolArgs], bool, str]] = [
@@ -214,5 +305,7 @@ def schedule_tool_definitions(*, transport: httpx.AsyncBaseTransport | None = No
         (TOOL_GET_ITEM, GetItemArgs, False, "按 id 读单条日程项。"), (TOOL_CREATE_ITEM, CreateItemArgs, True, "新建日程项；manual_each 下返回 pending。"),
         (TOOL_UPDATE_ITEM, UpdateItemArgs, True, "部分更新；显式 null 清空，可带 expectedVersion。"), (TOOL_DELETE_ITEM, DeleteItemArgs, True, "删除；manual_each 下返回 SCHEDULE_APPROVAL_REQUIRED。"),
     ]
-    return [ToolDefinition(name=name, description=desc, args_model=model, mutates=mutates, run=_runner(client, name), concurrency="exclusive" if mutates else "parallel") for name, model, mutates, desc in specs]
+    definitions = [ToolDefinition(name=name, description=desc, args_model=model, mutates=mutates, run=_runner(client, name), concurrency="exclusive" if mutates else "parallel") for name, model, mutates, desc in specs]
+    definitions.append(ToolDefinition(name=TOOL_CONFIRM_WRITE_PLAN, description="发出日程写入计划确认卡：1-50 行待确认（采纳默认勾选、落 inbox 默认关），等人勾选后返回决策。", args_model=ConfirmWritePlanArgs, mutates=False, run=lambda args, context: _confirm_write_plan(client, args, context), concurrency="exclusive"))
+    return definitions
 # fmt: on
