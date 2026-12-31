@@ -40,6 +40,10 @@ export interface SchedulePlanRowResult {
   succeeded: boolean;
   /** 实际写入参数（冲突调整重试后会与计划行不同 → 结果回卡可见）。 */
   actual?: Record<string, unknown>;
+  /** 写前完整前像（只读快照）：单行撤销按它还原；缺失时拒绝撤销。 */
+  before?: Record<string, unknown>;
+  /** 已单行撤销：按钮禁用、不可重复补偿。 */
+  undone?: boolean;
 }
 
 export interface SchedulePlanRowView {
@@ -189,6 +193,24 @@ export function timeLabel(time: SchedulePlanTime | null): string {
   return `${date} ${start}${end === "" ? "" : `–${end}`}`;
 }
 
+/** 行时间显示：内核给 delete 行 `after:{}`、只改时段的 update 行 `after` 缺 `plainDate`，
+ *  直接取 `after` 会显示「待定」。按 before+after 合并出可读时间：`after` 里显式给的字段
+ *  （含显式 `null` = 清空）覆盖 `before`，没给的沿用 `before`。 */
+export function mergedTime(display: SchedulePlanDisplay): SchedulePlanTime | null {
+  const before = display.before ?? null;
+  const after = display.after ?? null;
+  if (before === null && after === null) return null;
+  const base = before ?? {};
+  const overlay = after ?? {};
+  const merged: SchedulePlanTime = {};
+  for (const key of ["plainDate", "endsDate", "startsAt", "endsAt"] as const) {
+    const given = Object.prototype.hasOwnProperty.call(overlay, key) && overlay[key] !== undefined && overlay[key] !== "";
+    const picked = given ? overlay[key] : base[key];
+    if (typeof picked === "string" && picked !== "") merged[key] = picked;
+  }
+  return merged;
+}
+
 
 /** 冲突调整可动的时间／时长字段（与内核同一口径）。 */
 export const PLAN_TIME_FIELDS = ["plainDate", "endsDate", "startsAt", "endsAt", "estimatedMinutes"] as const;
@@ -205,7 +227,7 @@ export function planRowChanged(row: SchedulePlanRowView): boolean {
 export function actualTimeLabel(row: SchedulePlanRowView): string {
   const actual = row.result?.actual;
   if (actual === undefined || actual === null) {
-    return timeLabel(row.display.after ?? row.display.before ?? null);
+    return timeLabel(mergedTime(row.display));
   }
   return timeLabel({
     plainDate: typeof actual.plainDate === "string" ? actual.plainDate : null,
