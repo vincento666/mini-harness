@@ -164,6 +164,38 @@ def test_plan_store_is_memory_only_and_expires_lazily(tmp_path: Path) -> None:
     assert store.get("p1") is None
 
 
+def test_plan_store_snapshot_before_and_undone_guard() -> None:
+    """B：写前完整前像存内存；已撤销后不可重复补偿；未写入行不可撤销。"""
+    store = sp.PlanStore(ttl=1800.0)
+    store.create(plan_id="p1", session_id="s1", round=1, rows=[{"row_id": "r1", "op": "update"}])
+    full = {
+        "id": "T1",
+        "title": "旧",
+        "kind": "task",
+        "projectId": "p1",
+        "assigneeId": "m1",
+        "timelineRank": "a0",
+        "version": 3,
+    }
+    store.set_before("p1", "r1", full)
+    before_result = store.result_of("p1", "r1")
+    assert before_result == {"attempts": 0, "succeeded": False, "before": full, "undone": False}
+    # 尚未写入：不可撤销
+    assert store.mark_undone("p1", "r1") is False
+    store.mark_succeeded("p1", "r1", {"plainDate": "2026-12-29"}, before=full)
+    done = store.result_of("p1", "r1")
+    assert done is not None and done["succeeded"] is True and done["undone"] is False
+    assert done["before"] == full and done["actual"] == {"plainDate": "2026-12-29"}
+    # 撤销一次成功，再撤销拒绝（不可重复补偿）；实际写入与代价不变
+    assert store.mark_undone("p1", "r1") is True
+    assert store.mark_undone("p1", "r1") is False
+    after = store.result_of("p1", "r1")
+    assert after is not None and after["undone"] is True and after["before"] == full
+    # 不存在的计划/行：False（幂等、不抛）
+    assert store.mark_undone("nope", "r1") is False
+    assert store.mark_undone("p1", "rX") is False
+
+
 # ---- 工具入参校验与发卡 ----
 
 
@@ -367,3 +399,96 @@ async def test_real_turn_log_has_no_plan_body(tmp_path: Path) -> None:
     assert answered and answered[0].payload["plan_id"] == asked[0].payload["question_id"]
     plan = sp.PLAN_STORE.get(asked[0].payload["question_id"])
     assert plan is not None and plan.rows[0]["write"]["title"] == magic_title
+
+
+# ---- 复核 A：带显式时间覆盖的真实回合，全部事件里查不到排班正文 ----
+
+
+async def test_real_turn_explicit_time_override_log_has_no_schedule_body(tmp_path: Path) -> None:
+    """写调用带显式时间覆盖（冲突重试的形状）时，整个会话 jsonl 仍查不到排班正文。
+
+    扫描全部事件：`model/response` / `tool/call` / `approval/request` / `context/assembled` /
+    `tool/result`（含写入的 item 回显）。
+    """
+    import asyncio
+
+    from mini_harness.loop import ENTRY_RUN
+    from mini_harness.loop.turn_loop import run_session_env
+    from tool_harness import DONE, tool_call_entry
+
+    magic_title = "机密标题-覆盖写-3141"
+    magic_date = "2026-12-06"
+    magic_reason = "机密理由-覆盖写"
+    plan_rows = [
+        {
+            "rowId": "r1",
+            "op": "create",
+            "write": {
+                "title": magic_title,
+                "kind": "task",
+                "projectId": "p1",
+                "plainDate": magic_date,
+                "startsAt": "13:15",
+                "endsAt": "14:45",
+            },
+            "reason": magic_reason,
+        }
+    ]
+    gate = _Gate(
+        {
+            "rows": [{"row_id": "r1", "adopt": True, "to_inbox": False}],
+            "reject_all": False,
+            "opinion": "",
+        }
+    )
+    transport = _transport()
+    registry = _registry(transport)
+    log, env = build_session_env(
+        tmp_path,
+        "s-turn-override",
+        FixtureProvider(
+            entries=[
+                # 计划 id = tool_call_id = "c-plan"
+                tool_call_entry("schedule_confirm_write_plan", "c-plan", rows=plan_rows),
+                # 写调用（凭证路径）：显式时间覆盖 15:05/16:35 + 同值 body
+                tool_call_entry(
+                    "schedule_create_item",
+                    "c-write",
+                    planId="c-plan",
+                    rowId="r1",
+                    title=magic_title,
+                    kind="task",
+                    projectId="p1",
+                    plainDate=magic_date,
+                    startsAt="15:05",
+                    endsAt="16:35",
+                ),
+                DONE,
+            ]
+        ),
+        registry=registry,
+    )
+    env = replace(env, plan_gate=gate)
+    await run_session_env(prompt="排个计划再调整", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+
+    raw = log.path.read_text(encoding="utf-8")
+    # 写阶段（含显式时间覆盖）的排班正文不得出现在任何事件里
+    assert magic_title not in raw
+    assert magic_date not in raw
+    assert magic_reason not in raw
+    for t in ("13:15", "14:45", "15:05", "16:35"):
+        assert t not in raw, t
+
+    records = read_events(log.path)
+    assert isinstance(records, list)
+    # 写入调用确实走过（凭证 APPROVED、tool/result 为 OK），但结果不回显整条 item
+    result = next(
+        r for r in records if r.type == "tool/result" and r.payload.get("tool_call_id") == "c-write"
+    )
+    assert result.payload["outcome"] == "OK"
+    body = json.loads(str(result.payload["content"]))
+    assert isinstance(body.get("item"), dict) and set(body["item"]) <= {"id"}
+    # 显式覆盖生效（写到了 mock 传输层）：说明覆盖路径真的走过，不是被忽略
+    sent = json.loads(transport.seen[-1].content)  # type: ignore[attr-defined]
+    assert sent["startsAt"] == "15:05" and sent["endsAt"] == "16:35"
+    assert sent["title"] == magic_title
