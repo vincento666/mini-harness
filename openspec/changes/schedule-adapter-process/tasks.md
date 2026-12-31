@@ -21,6 +21,7 @@
 
 - [x] 2b.1 表驱动补齐其余 17 个 op（含 import 逆操作复用 `transfer.ts` 备份）
 - [x] 2b.2 参数化契约测试覆盖全部 21 个 op + 级联逆序 + 栈深度 + 新写清 redo + 中途失败不自动回滚（判据 A4）
+- [x] 2b.3 独立核对补正（2026-12-31）：undo 记录 ids 精度（stage op 记具体 stage id、import 记受影响 item/project id）+ refTaskId 往返用例 + 逆序恢复断言 + 结构化错误 `code` 形状 + 空栈 undo/redo 不落记录
 
 ## PR-3 · 适配进程骨架 + 只读面 + 依赖与门禁
 

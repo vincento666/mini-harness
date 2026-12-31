@@ -35,7 +35,7 @@ export {
   addMember,
   removeMember,
   setMembers,
-  commitWrite, undo, redo,
+  commitWrite, undo, redo, ScheduleError,
 } from "./application/schedule-service.js";
 export {
   exportWorkspace,

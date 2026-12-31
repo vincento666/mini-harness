@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import {
   commitWrite,
   ensureWorkspaceDirectories,
+  getItem,
   redo,
   undo,
   writeJsonAtomic,
@@ -131,9 +132,58 @@ it("逆写中途失败停在中间态，不自动回滚", async () => {
   const before = await snapshot(root);
   await commitWrite(root, "delete_project", ["p1"]);
   await mkdir(join(root, "projects", "p1.json"), { recursive: true });
-  await expect(undo(root)).rejects.toThrow();
+  await expect(undo(root)).rejects.toMatchObject({
+    code: "SCHEDULE_UNDO_FAILED",
+    message: "undo stopped midway",
+    cause: expect.anything(),
+  });
   expect(await readdir(join(root, "items"))).toContain("i1.json");
   await rm(join(root, "projects", "p1.json"), { recursive: true, force: true });
   await undo(root);
   expect(await snapshot(root)).toEqual(before);
+});
+
+it("记录精度：stage op 记具体 stage id，import 记受影响 item/project id", async () => {
+  const root = await seed();
+  await commitWrite(root, "rename_stage", ["s1", "S1b"]);
+  await commitWrite(root, "import_workspace", [
+    {
+      workspace: { ...baseWorkspace, version: 9 },
+      projects: [{ schemaVersion: 1, id: "p9", title: "P9", colorToken: "blue", version: 1, createdAt: now.toISOString(), updatedAt: now.toISOString() }],
+      items: [],
+    },
+    join(root, "..", "backups"),
+  ]);
+  const journal = JSON.parse(await readFile(join(root, "undo", "journal.json"), "utf8")) as { undo: { op: string; ids: string[] }[] };
+  expect(journal.undo.at(-2)).toMatchObject({ op: "rename_stage", ids: ["workspace", "s1"] });
+  expect(journal.undo.at(-1)).toMatchObject({ op: "import_workspace", ids: ["p9"] });
+});
+
+it("refTaskId：往返一致、缺省即未关联、非法 id 被 schema 拒", async () => {
+  const root = await seed();
+  await commitWrite(root, "put_item", [{ id: "r1", projectId: "p1", title: "R1", kind: "task", refTaskId: "task-42" }]);
+  expect(await getItem(root, "r1")).toMatchObject({ refTaskId: "task-42", schemaVersion: 1 });
+  await commitWrite(root, "put_item", [{ id: "r2", projectId: "p1", title: "R2", kind: "task" }]);
+  expect(await getItem(root, "r2")).not.toHaveProperty("refTaskId");
+  await expect(
+    commitWrite(root, "put_item", [{ id: "r3", projectId: "p1", title: "R3", kind: "task", refTaskId: "bad id" }]),
+  ).rejects.toMatchObject({ name: "ZodError" });
+});
+
+it("逆序恢复：同一 item 两次写后 undo 一次回到第一次写之后的值", async () => {
+  const root = await seed();
+  await commitWrite(root, "put_item", [{ id: "i1", projectId: "p1", title: "first", kind: "task", plainDate: "2026-01-01" }]);
+  const afterFirst = await getItem(root, "i1");
+  await commitWrite(root, "put_item", [{ id: "i1", projectId: "p1", title: "second", kind: "task", plainDate: "2026-01-01" }]);
+  await undo(root);
+  expect(await getItem(root, "i1")).toEqual(afterFirst);
+});
+
+it("空栈 undo / redo 返回结构化错误且不落记录", async () => {
+  const root = await mkdtemp(join(tmpdir(), "schedule-adapter-"));
+  await ensureWorkspaceDirectories(root);
+  await writeJsonAtomic(join(root, "workspace.json"), baseWorkspace);
+  await expect(undo(root)).rejects.toMatchObject({ code: "SCHEDULE_NOTHING_TO_UNDO" });
+  await expect(redo(root)).rejects.toMatchObject({ code: "SCHEDULE_NOTHING_TO_REDO" });
+  await expect(readdir(join(root, "undo"))).rejects.toMatchObject({ code: "ENOENT" });
 });

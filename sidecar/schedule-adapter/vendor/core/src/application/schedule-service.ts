@@ -892,6 +892,24 @@ async function replay(
   }
 }
 
+function stageIds(change: z.infer<typeof changeSchema>): string[] {
+  const before = (change.before as { stages?: Stage[] } | null)?.stages ?? [];
+  const after = (change.after as { stages?: Stage[] } | null)?.stages ?? [];
+  const at = (stages: Stage[], id: string): unknown => [
+    stages.findIndex((stage) => stage.id === id),
+    stages.find((stage) => stage.id === id),
+  ];
+  return [...new Set([...before, ...after].map((stage) => stage.id))].filter(
+    (id) => JSON.stringify(at(before, id)) !== JSON.stringify(at(after, id)),
+  );
+}
+
+export class ScheduleError extends Error {
+  constructor(readonly code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
+  }
+}
+
 const WRITES: Record<string, (root: string, args: any[]) => Promise<unknown>> = {
   put_item: (root, [input]) => putItem(root, "human", input),
   delete_item: (root, [id]) => deleteItem(root, id),
@@ -941,13 +959,20 @@ export async function commitWrite(
     isImport
       ? {
           op,
-          ids: [],
+          ids: [...(args[0].projects ?? []), ...(args[0].items ?? [])].map(
+            (entry: { id: string }) => entry.id,
+          ),
           changes: [],
           backupDir: (result as { backupDir: string }).backupDir,
           backupsRoot: args[1],
           data: args[0],
         }
-      : { op, ids: changes.map((change) => basename(change.path, ".json")), changes, data: null },
+      : {
+          op,
+          ids: changes.flatMap((change) => [basename(change.path, ".json"), ...stageIds(change)]),
+          changes,
+          data: null,
+        },
   );
   if (journal.undo.length > undoDepth) {
     journal.undo.shift();
@@ -961,9 +986,11 @@ export async function undo(root: string): Promise<{ op: string; ids: string[] }>
   const journal = await readJournal(root);
   const record = journal.undo.pop();
   if (!record) {
-    throw new Error("nothing to undo");
+    throw new ScheduleError("SCHEDULE_NOTHING_TO_UNDO", "nothing to undo");
   }
-  await replay(root, record, "before");
+  await replay(root, record, "before").catch((cause: unknown) => {
+    throw new ScheduleError("SCHEDULE_UNDO_FAILED", "undo stopped midway", { cause });
+  });
   journal.redo.push(record);
   await writeJsonRaw(journalPath(root), journal);
   return { op: record.op, ids: record.ids };
@@ -973,9 +1000,11 @@ export async function redo(root: string): Promise<{ op: string; ids: string[] }>
   const journal = await readJournal(root);
   const record = journal.redo.pop();
   if (!record) {
-    throw new Error("nothing to redo");
+    throw new ScheduleError("SCHEDULE_NOTHING_TO_REDO", "nothing to redo");
   }
-  await replay(root, record, "after");
+  await replay(root, record, "after").catch((cause: unknown) => {
+    throw new ScheduleError("SCHEDULE_REDO_FAILED", "redo stopped midway", { cause });
+  });
   journal.undo.push(record);
   await writeJsonRaw(journalPath(root), journal);
   return { op: record.op, ids: record.ids };
