@@ -9,7 +9,13 @@
  */
 
 export type ScheduleCardMode = "plan" | "created" | "resched";
-export type SchedulePlanStatus = "plan" | "expired" | "rejected" | "replaced" | "executed";
+export type SchedulePlanStatus =
+  | "plan"
+  | "answered"
+  | "expired"
+  | "rejected"
+  | "replaced"
+  | "executed";
 export type SchedulePlanOp = "create" | "update" | "delete";
 
 export interface SchedulePlanTime {
@@ -17,6 +23,8 @@ export interface SchedulePlanTime {
   endsDate?: string | null;
   startsAt?: string | null;
   endsAt?: string | null;
+  /** 仅 `display.before` 带：目标条目的 kind（删除行撤销时重建要用）。 */
+  kind?: string;
 }
 
 export interface SchedulePlanDisplay {
@@ -179,4 +187,29 @@ export function timeLabel(time: SchedulePlanTime | null): string {
   const end = time.endsAt ?? "";
   if (start === "" && end === "") return date;
   return `${date} ${start}${end === "" ? "" : `–${end}`}`;
+}
+
+
+/** 冲突调整可动的时间／时长字段（与内核同一口径）。 */
+export const PLAN_TIME_FIELDS = ["plainDate", "endsDate", "startsAt", "endsAt", "estimatedMinutes"] as const;
+
+/** 结果回卡可见：实际写入参数与计划行不同 → 「已按冲突调整」（按值比较，不看字段是否存在）。 */
+export function planRowChanged(row: SchedulePlanRowView): boolean {
+  const actual = row.result?.actual;
+  if (actual === undefined || actual === null) return false;
+  const plan = row.write ?? {};
+  return PLAN_TIME_FIELDS.some((key) => (plan[key] ?? null) !== (actual[key] ?? null));
+}
+
+/** 实际写入的时间标签（结果态显示）：以 `result.actual` 为准，没有时退回计划值。 */
+export function actualTimeLabel(row: SchedulePlanRowView): string {
+  const actual = row.result?.actual;
+  if (actual === undefined || actual === null) {
+    return timeLabel(row.display.after ?? row.display.before ?? null);
+  }
+  return timeLabel({
+    plainDate: typeof actual.plainDate === "string" ? actual.plainDate : null,
+    startsAt: typeof actual.startsAt === "string" ? actual.startsAt : null,
+    endsAt: typeof actual.endsAt === "string" ? actual.endsAt : null,
+  });
 }

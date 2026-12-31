@@ -50,6 +50,13 @@ export async function createScheduleItem(body: ScheduleItemCreate): Promise<Sche
   const raw = (await response.json()) as { item?: ScheduleItem } & Partial<ScheduleItem>;
   return { item: (raw.item ?? raw) as ScheduleItem, ...metaOf(response) };
 }
+/** 删除一条日程项（单行撤销：新建行撤销时要删掉写出来的条目）。 */
+export async function deleteScheduleItem(id: string): Promise<ScheduleMeta & { deleted: boolean; id: string }> {
+  const response = await request(`/schedule/items/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) throw await failure(response);
+  const raw = (await response.json().catch(() => ({}))) as { deleted?: boolean; id?: string };
+  return { deleted: raw.deleted ?? true, id: raw.id ?? id, ...metaOf(response) };
+}
 export async function fetchPendingProposals(): Promise<ScheduleMeta & { proposals: ScheduleProposal[] }> {
   const response = await request("/schedule/proposals?state=pending");
   if (!response.ok) throw await failure(response);

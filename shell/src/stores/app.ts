@@ -24,6 +24,7 @@ import {
 import { isProviderConfigured } from "../core/provider-presets";
 import type { SchedulePlanView } from "../core/schedule-card";
 import {
+  adjustSchedulePlanRow as requestAdjustSchedulePlanRow,
   connectLiveSession,
   fetchHistoryRecords,
   listCommands,
@@ -54,6 +55,11 @@ import {
 import { startClock } from "../runtime/clock";
 import { createNotifier, notificationPermission, pageIsOnTop } from "../runtime/attention";
 import { startReplayTicks, type ReplaySpeed } from "../runtime/replay";
+import {
+  createScheduleItem as sceneCreateItem,
+  deleteScheduleItem,
+  updateScheduleItem as sceneUpdateItem,
+} from "../runtime/schedule";
 import {
   ApiError,
   clearToken,
@@ -311,6 +317,12 @@ interface AppState {
   decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
   answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
   loadSchedulePlan: (planId: string) => Promise<void>;
+  /** 结果态刷新：工具结果落盘后按 plan_id 重取（结果回卡可见）。 */
+  refreshSchedulePlan: (planId: string) => Promise<void>;
+  /** 计划态「调整时间」：改计划行（不写盘），该行凭证作废（需重新勾选）。 */
+  adjustSchedulePlanRow: (planId: string, rowId: string, patch: Record<string, string | number>) => Promise<"ok" | "error">;
+  /** 结果态单行撤销：只撤一条（按行类型做补偿写；不做整批撤销）。 */
+  undoSchedulePlanRow: (planId: string, rowId: string) => Promise<"ok" | "error">;
   answerSchedulePlan: (
     planId: string,
     body: { rows: { row_id: string; adopt: boolean; to_inbox: boolean }[]; reject_all: boolean; opinion: string },
@@ -1318,6 +1330,70 @@ export const useAppStore = create<AppState>((set, get) => {
     } catch {
       // 取不到（进程结束 / 已过期）→ 过期只读态（只留「重新生成」）
       set({ schedulePlans: { ...get().schedulePlans, [planId]: null } });
+    }
+  },
+
+  async refreshSchedulePlan(planId) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return;
+    try {
+      const plan = await fetchSchedulePlan(sessionId, planId);
+      set({ schedulePlans: { ...get().schedulePlans, [planId]: plan } });
+    } catch {
+      // 取不到（进程结束 / 已过期）→ 过期只读态（只留「重新生成」）
+      set({ schedulePlans: { ...get().schedulePlans, [planId]: null } });
+    }
+  },
+
+  async adjustSchedulePlanRow(planId, rowId, patch) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "error";
+    try {
+      await requestAdjustSchedulePlanRow(sessionId, planId, rowId, patch);
+      await get().refreshSchedulePlan(planId);
+      return "ok";
+    } catch (error) {
+      set({ interactionError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async undoSchedulePlanRow(planId, rowId) {
+    const plan = get().schedulePlans[planId] ?? null;
+    const row = plan?.rows.find((item) => item.row_id === rowId);
+    if (row === undefined || row.result?.succeeded !== true) return "error";
+    const actual = row.result.actual ?? {};
+    const schedule = useScheduleStore.getState();
+    try {
+      if (row.op === "create") {
+        const id = typeof actual.item_id === "string" ? actual.item_id : null;
+        if (id === null) return "error";
+        await deleteScheduleItem(id);
+      } else if (row.op === "update") {
+        const id = typeof row.target_id === "string" ? row.target_id : typeof actual.id === "string" ? actual.id : null;
+        if (id === null) return "error";
+        const before = row.display.before ?? {};
+        await sceneUpdateItem(id, { plainDate: before.plainDate ?? null, endsDate: before.endsDate ?? null, startsAt: before.startsAt ?? null, endsAt: before.endsAt ?? null });
+      } else {
+        const before = row.display.before ?? {};
+        const kind = before.kind ?? "task";
+        await sceneCreateItem({
+          id: row.target_id ?? undefined,
+          title: row.display.title,
+          kind,
+          projectId: row.display.projectId,
+          plainDate: before.plainDate ?? null,
+          endsDate: before.endsDate ?? null,
+          startsAt: before.startsAt ?? null,
+          endsAt: before.endsAt ?? null,
+        } as Parameters<typeof sceneCreateItem>[0]);
+      }
+      void schedule;
+      await get().refreshSchedulePlan(planId);
+      return "ok";
+    } catch (error) {
+      set({ interactionError: messageOf(error) });
+      return "error";
     }
   },
 

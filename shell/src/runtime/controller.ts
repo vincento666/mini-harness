@@ -255,6 +255,23 @@ export function submitSchedulePlan(
   );
 }
 
+/** 计划态「调整时间」：改**计划行**（不写盘）；该行凭证作废，需重新勾选。 */
+export function adjustSchedulePlanRow(
+  sessionId: string,
+  planId: string,
+  rowId: string,
+  patch: Record<string, string | number>,
+): Promise<{ adjusted: boolean }> {
+  return requestJson<{ adjusted: boolean }>(
+    `/sessions/${encodeURIComponent(sessionId)}/schedule-plans/${encodeURIComponent(planId)}/rows/${encodeURIComponent(rowId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+  );
+}
+
 /**
  * 第一段：`?snapshot=1` 只取首帧 snapshot，拿到即关闭连接。
  * 失败或无首帧返回 `null`，由调用方直接开第二段。
