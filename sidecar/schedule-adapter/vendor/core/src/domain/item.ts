@@ -138,6 +138,7 @@ const itemBaseSchema = z.object({
   // RESOLVES to a member is the service layer's rule — this schema has no
   // workspace to resolve it against.
   assigneeId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/).optional(),
+  refTaskId: recordIdSchema.optional(),
 });
 
 export const itemInputSchema = itemBaseSchema

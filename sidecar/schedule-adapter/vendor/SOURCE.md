@@ -2,7 +2,7 @@
 
 - 源仓库：`schedule-workbench`（本地 `/Users/vincento/work/develop/schedule-workbench`，**只读**）；冻结基线 `trial/agent-rd@690eed0` ＝ 提交 `690eed0b4e1a2b3057721ea54ae663c3815ff590`（09 §8；ADR-0082 §4）。
 - 副本范围：只 `packages/core` —— 13 个 TS 文件 / 1,494 行（measured），另带 core 自带的 `package.json` 与 `tsconfig.json`，保持 core 自身可解析（`rootDir: src`、`include: src/**/*.ts`、内部相对 import 带 `.js` 后缀）。
-- 迁移纪律：逐字节复制；不改源仓、不切源仓分支、不回写 workbench（09 §8 / ADR-0082 §4）。**本轮整包落地，不打任何补丁**——补丁 P1–P7 与适配进程另起 PR。
+- 迁移纪律：逐字节复制；不改源仓、不切源仓分支、不回写 workbench（09 §8 / ADR-0082 §4）。补丁 P1–P7 逐条登记在下表，只做该补丁所需改动，不顺手重构。
 - 漂移检查：`python3 scripts/check-vendored-core-drift.py`（以本清单的 sha256 为准，**不依赖源仓本地路径**、不联网；退出码 0 通过 / 1 有漂移 / 2 清单或用法错）。
 - 落点依据：ADR-0082 未写死路径；不进 `shell/`（D-2 不给壳加 zod，壳有 import 边界测试），不进 `src/`（内核保持纯 Python，外部模块只经适配层通信），`sidecar/` 与已裁的独立 Node 适配进程形态一致。
 - 与 `shell/src/schedule/SOURCE.md` 的关系：那份是 S1–S2c 已迁入壳的纯函数/计算库切片，本清单是 A-1 形态下 core 整包的可改副本，两者写域不重叠；`wall-clock.ts` 两处 sha256 同为 `e9781b30…`，可互为佐证。
@@ -29,16 +29,17 @@
 
 ## 已声明补丁（有意偏差，P1–P7）
 
-本轮无：整包落地，不打补丁。P1–P7 落地时在下表登记（补丁号 + 目标文件 + 说明），漂移检查把已登记文件判为「已声明补丁」而非漂移；未登记的差异一律判漂移。
+P1–P7 逐条登记（补丁号 + 目标文件 + 说明）；漂移检查把已登记文件判为「已声明补丁」而非漂移；未登记的差异一律判漂移。
 
 | 补丁 | 目标文件 | 说明 |
 | --- | --- | --- |
+| P1 | `sidecar/schedule-adapter/vendor/core/src/domain/item.ts` | `itemBaseSchema` 增加可选 `refTaskId`（`recordIdSchema` 同款正则；A-3 不建索引；`schemaVersion` 保持 1，缺省即未关联） |
 
 ## 未纳入副本（记录）
 
 - `web/app/api/**` 16 个 route（1,023 行）与 `web/app/adapters/http-adapter.ts`：不进副本，由适配进程按 11 契约面实现（ADR-0082 §4）。
 - `tests/core`（17 文件 / 92 用例）与 `tests/web`：作为后续副本验收来源，本轮不搬（ADR-0082 §4 同步节奏）。
-- 补丁 P1–P7、适配进程、Node 依赖安装与 Node 门禁（tsc / vitest）：另起 PR，本轮不做。
+- 适配进程、Node 依赖安装与 Node 门禁（tsc / vitest）：在 `sidecar/schedule-adapter/` 下另起提交，不进副本目录。
 
 ## 复核记录（2026-12-31）
 
@@ -46,3 +47,4 @@
 - 结果：15 个文件的副本 sha256 与源 blob sha256 全部一致（OK=15 / BAD=0）；13 个 TS 合计 1,494 行，与 ADR-0082 §3 第 6 条的实测口径一致。
 - 源仓复核：`git status --porcelain` 为空，HEAD 仍在 `main`（未切分支、未回写）。
 - 漂移检查实跑：`python3 scripts/check-vendored-core-drift.py` 退出码 0（15 项 OK / 0 漂移）。
+- PR-1（2026-12-31）：P1 落地；漂移检查退出码 0（PATCHED 1 / OK 14）。
