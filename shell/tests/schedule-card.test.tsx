@@ -7,6 +7,7 @@ import {
   planRowChanged,
   decisionBody,
   editPlanRowTime,
+  mergedTime,
   setAllAdopt,
   setAllInbox,
   timeLabel,
@@ -44,7 +45,7 @@ const rows: SchedulePlanRowView[] = [
       projectId: "p2",
       op: "delete",
       before: { plainDate: "2026-12-26", startsAt: "09:00", endsAt: "10:00" },
-      after: null,
+      after: {},
     },
   },
 ];
@@ -97,6 +98,53 @@ describe("schedule-card core", () => {
     expect(edited.rows[0]!.display.after?.plainDate).toBe("2026-12-29");
     expect(edited.states.r1).toEqual({ adopt: false, inbox: false });
     expect(timeLabel(rows[0]!.display.after)).toBe("2026-12-28 10:00–11:00");
+  });
+
+  it("内核对 delete 行给 after:{}、只改时段的 update 行 after 缺 plainDate：before+after 合并出可读时间（不显示待定）", () => {
+    // delete 行：after 为空对象
+    expect(mergedTime(rows[1]!.display)).toEqual({ plainDate: "2026-12-26", startsAt: "09:00", endsAt: "10:00" });
+    expect(timeLabel(mergedTime(rows[1]!.display))).toBe("2026-12-26 09:00–10:00");
+    // 只改时段：after 只有 startsAt/endsAt，日期沿用 before
+    const retimed: SchedulePlanRowView = {
+      row_id: "r3",
+      op: "update",
+      target_id: "T3",
+      display: {
+        title: "复盘",
+        projectId: "p1",
+        op: "update",
+        before: { plainDate: "2026-12-27", startsAt: "09:00", endsAt: "10:00" },
+        after: { startsAt: "14:00", endsAt: "15:00" },
+      },
+    };
+    expect(timeLabel(mergedTime(retimed.display))).toBe("2026-12-27 14:00–15:00");
+    // 显式 null 覆盖 before（清空时段）
+    expect(mergedTime({ ...retimed.display, after: { plainDate: "2026-12-27", startsAt: null, endsAt: null } })).toEqual({ plainDate: "2026-12-27" });
+  });
+
+  it("卡片渲染：delete 行与只改时段行的时间列不出现待定", () => {
+    const merged: SchedulePlanView = {
+      ...plan,
+      rows: [
+        rows[1]!,
+        {
+          row_id: "r3",
+          op: "update",
+          target_id: "T3",
+          display: {
+            title: "复盘",
+            projectId: "p1",
+            op: "update",
+            before: { plainDate: "2026-12-27", startsAt: "09:00", endsAt: "10:00" },
+            after: { startsAt: "14:00", endsAt: "15:00" },
+          },
+        },
+      ],
+    };
+    render(<ScheduleCard mode="plan" plan={merged} expiresAt={merged.expires_at} nowMs={0} onSubmit={() => {}} onRegenerate={() => {}} />);
+    expect(screen.getByTestId("schedule-time-r2")).toHaveTextContent("2026-12-26 09:00–10:00");
+    expect(screen.getByTestId("schedule-time-r3")).toHaveTextContent("2026-12-27 14:00–15:00");
+    expect(screen.queryByText(/待定/)).toBeNull();
   });
 
   it("pendingInteractions：schedule-plan 的 question/asked 变成 kind:'schedule' 的 plan 变体", () => {
