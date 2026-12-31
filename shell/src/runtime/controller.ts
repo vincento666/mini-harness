@@ -15,6 +15,7 @@ import {
   type Snapshot,
 } from "../core/events";
 import type { ApprovalMode, SandboxLevel } from "../core/permission";
+import type { SchedulePlanView } from "../core/schedule-card";
 import { request, requestJson, responseError, UnauthorizedError } from "./http";
 import { readSse } from "./sse";
 import type {
@@ -224,6 +225,32 @@ export function requestAnswer(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ answer }),
+    },
+  );
+}
+
+/** 日程写入计划确认卡：从宿主进程内存按 `plan_id` 重放正文（日志不含正文）。 */
+export function fetchSchedulePlan(
+  sessionId: string,
+  planId: string,
+): Promise<SchedulePlanView> {
+  return requestJson<SchedulePlanView>(
+    `/sessions/${encodeURIComponent(sessionId)}/schedule-plans/${encodeURIComponent(planId)}`,
+  );
+}
+
+/** 提交确认卡决策（整批否决或按行采纳）：`POST /sessions/{id}/schedule-plans/{plan_id}`。 */
+export function submitSchedulePlan(
+  sessionId: string,
+  planId: string,
+  body: { rows: { row_id: string; adopt: boolean; to_inbox: boolean }[]; reject_all: boolean; opinion: string },
+): Promise<AcceptedResponse> {
+  return requestJson<AcceptedResponse>(
+    `/sessions/${encodeURIComponent(sessionId)}/schedule-plans/${encodeURIComponent(planId)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
     },
   );
 }

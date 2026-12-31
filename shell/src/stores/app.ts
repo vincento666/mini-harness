@@ -22,6 +22,7 @@ import {
   type WorkspaceState,
 } from "../core/workspaces";
 import { isProviderConfigured } from "../core/provider-presets";
+import type { SchedulePlanView } from "../core/schedule-card";
 import {
   connectLiveSession,
   fetchHistoryRecords,
@@ -34,6 +35,8 @@ import {
   requestAnswer,
   requestApproval,
   requestCancel,
+  fetchSchedulePlan,
+  submitSchedulePlan,
   requestCommand,
   requestCreateSession,
   requestDeleteSession,
@@ -224,6 +227,8 @@ interface AppState {
   resumeError: string | null;
   selectedToolCallId: string | null;
   interactionError: string | null;
+  /** 确认卡正文：按 `plan_id` 从宿主进程内存重放（日志不含正文）；null = 取不到（过期 / 进程结束）。 */
+  schedulePlans: Record<string, SchedulePlanView | null>;
   pending: PendingMessage[];
   nextPendingId: number;
   composerError: string | null;
@@ -305,6 +310,11 @@ interface AppState {
   updateSettings: (settings: Settings) => void;
   decideApproval: (toolCallId: string, decision: "approve" | "deny") => Promise<"ok" | "gone" | "error" | "no-session">;
   answerQuestion: (questionId: string, answer: string) => Promise<"ok" | "gone" | "error" | "no-session">;
+  loadSchedulePlan: (planId: string) => Promise<void>;
+  answerSchedulePlan: (
+    planId: string,
+    body: { rows: { row_id: string; adopt: boolean; to_inbox: boolean }[]; reject_all: boolean; opinion: string },
+  ) => Promise<"ok" | "gone" | "error" | "no-session">;
   applyFrame: (frame: Frame) => void;
   applyFrames: (frames: readonly Frame[]) => void;
   toggleRightRail: () => void;
@@ -498,6 +508,7 @@ export const useAppStore = create<AppState>((set, get) => {
       permissionSwitch: null,
       permissionError: null,
       decidedApprovals: new Set<string>(),
+      schedulePlans: {},
       following: true,
       unreadRows: 0,
       commandResults: [],
@@ -536,6 +547,7 @@ export const useAppStore = create<AppState>((set, get) => {
   connection: initialConnection,
   nowMs: Date.now(),
   decidedApprovals: new Set<string>(),
+  schedulePlans: {},
   following: true,
   unreadRows: 0,
   scrollRequest: 0,
@@ -1290,6 +1302,39 @@ export const useAppStore = create<AppState>((set, get) => {
         return "error";
       }
       if (error instanceof ApiError && error.status === 404) return "gone";
+      set({ interactionError: messageOf(error) });
+      return "error";
+    }
+  },
+
+  async loadSchedulePlan(planId) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return;
+    if (get().schedulePlans[planId] !== undefined) return;
+    set({ schedulePlans: { ...get().schedulePlans, [planId]: null } });
+    try {
+      const plan = await fetchSchedulePlan(sessionId, planId);
+      set({ schedulePlans: { ...get().schedulePlans, [planId]: plan } });
+    } catch {
+      // 取不到（进程结束 / 已过期）→ 过期只读态（只留「重新生成」）
+      set({ schedulePlans: { ...get().schedulePlans, [planId]: null } });
+    }
+  },
+
+  async answerSchedulePlan(planId, body) {
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "no-session";
+    set({ interactionError: null });
+    try {
+      await submitSchedulePlan(sessionId, planId, body);
+      return "ok";
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        clearToken();
+        set({ phase: "no-token", tokenInvalid: true });
+        return "error";
+      }
+      if (error instanceof ApiError && (error.status === 404 || error.status === 410)) return "gone";
       set({ interactionError: messageOf(error) });
       return "error";
     }
