@@ -140,10 +140,30 @@ class PlanStore:
         state["attempts"] += 1
         return row
 
-    def mark_succeeded(self, plan_id: str, row_id: str) -> None:
+    def mark_succeeded(
+        self, plan_id: str, row_id: str, actual: dict[str, Any] | None = None
+    ) -> None:
+        """记成功并留下**实际写入参数**（结果回卡可见，ADR-0083 §3.4）。"""
         plan = self._plans.get(plan_id)
         if plan is not None and row_id in plan.consumed:
             plan.consumed[row_id]["succeeded"] = True
+            if actual is not None:
+                plan.consumed[row_id]["actual"] = actual
+
+    def result_of(self, plan_id: str, row_id: str) -> dict[str, Any] | None:
+        plan = self._plans.get(plan_id)
+        if plan is None:
+            return None
+        state = plan.consumed.get(row_id)
+        if state is None:
+            return None
+        out: dict[str, Any] = {
+            "attempts": state.get("attempts", 0),
+            "succeeded": bool(state.get("succeeded")),
+        }
+        if "actual" in state:
+            out["actual"] = state["actual"]
+        return out
 
     def snapshot(self, plan_id: str) -> Plan | None:
         """读路径（`GET` 重放）用：惰性过期后返回。"""

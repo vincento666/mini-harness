@@ -27,12 +27,20 @@ export interface SchedulePlanDisplay {
   after: SchedulePlanTime | null;
 }
 
+export interface SchedulePlanRowResult {
+  attempts: number;
+  succeeded: boolean;
+  /** 实际写入参数（冲突调整重试后会与计划行不同 → 结果回卡可见）。 */
+  actual?: Record<string, unknown>;
+}
+
 export interface SchedulePlanRowView {
   row_id: string;
   op: SchedulePlanOp;
   target_id: string | null;
   display: SchedulePlanDisplay;
   write?: Record<string, unknown>;
+  result?: SchedulePlanRowResult | null;
 }
 
 export interface SchedulePlanView {

@@ -1700,6 +1700,7 @@ class HostServer:
                         "target_id": r.get("target_id"),
                         "display": r.get("display"),
                         "write": r.get("write"),
+                        "result": PLAN_STORE.result_of(plan_id, str(r.get("row_id"))),
                     }
                     for r in plan.rows
                 ],
