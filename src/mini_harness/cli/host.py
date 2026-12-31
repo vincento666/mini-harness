@@ -594,6 +594,10 @@ class HostServer:
             f"{SESSIONS_PATH}/{{session_id}}/schedule-plans/{{plan_id}}",
             self._get_schedule_plan,
         )
+        router.add_patch(
+            f"{SESSIONS_PATH}/{{session_id}}/schedule-plans/{{plan_id}}/rows/{{row_id}}",
+            self._patch_schedule_plan_row,
+        )
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/projections/{{name}}", self._get_projection)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/events", self._events)
         router.add_get(f"{SESSIONS_PATH}/{{session_id}}/history/events", self._history_events)
@@ -1690,7 +1694,8 @@ class HostServer:
         return web.json_response(
             {
                 "plan_id": plan.plan_id,
-                "status": plan.status,
+                "status": PLAN_STORE.view_status(plan),
+                "rejected": plan.rejected,
                 "round": plan.round,
                 "expires_at": datetime.fromtimestamp(plan.expires_at, UTC).isoformat(),
                 "rows": [
@@ -1707,6 +1712,37 @@ class HostServer:
             },
             status=200,
         )
+
+    async def _patch_schedule_plan_row(self, request: web.Request) -> web.Response:
+        """计划态「调整时间」：改**计划行**（不写盘）；该行凭证作废（需重新勾选）。"""
+        session_id = request.match_info["session_id"]
+        handle = self._state.sessions.get(session_id)
+        if handle is None:
+            return _error(404, "SESSION_NOT_FOUND", f"没有会话 {session_id}")
+        try:
+            body = await request.json()
+        except (ValueError, TypeError, web.HTTPBadRequest):
+            return _error(400, "INVALID_ARGUMENT", "请求体必须是 JSON 对象")
+        patch = {
+            k: v
+            for k, v in (body if isinstance(body, dict) else {}).items()
+            if isinstance(v, (str, int))
+        }
+        status, _ = PLAN_STORE.adjust_row(
+            request.match_info["plan_id"],
+            request.match_info["row_id"],
+            session_id=session_id,
+            patch=patch,
+        )
+        if status == "not_found":
+            return _error(404, "PLAN_NOT_FOUND", "没有这个计划或行")
+        if status == "expired":
+            return _error(410, "PLAN_EXPIRED", "计划已过期，只能重新生成")
+        if status == "answered":
+            return _error(409, "PLAN_ALREADY_ANSWERED", "计划已应答，不能再改计划行")
+        if status == "invalid":
+            return _error(400, "INVALID_ARGUMENT", "只能调整计划行的时间/时长")
+        return web.json_response({"adjusted": True}, status=200)
 
     def _acquire_stream(self, session_id: str) -> bool:
         """全局与每会话的 SSE 连接上限同档；读类与订阅类共用这一份计数。"""

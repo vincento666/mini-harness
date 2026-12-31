@@ -199,6 +199,51 @@ class PlanStore:
             out["actual"] = state["actual"]
         return out
 
+    def view_status(self, plan: Plan) -> str:
+        """读路径的展示状态：`plan` / `answered` / `rejected` / `expired` / `replaced`。"""
+        if plan.status != "plan":
+            return plan.status
+        if plan.rejected:
+            return "rejected"
+        if plan.decisions:
+            return "answered"
+        return "plan"
+
+    def adjust_row(
+        self, plan_id: str, row_id: str, *, session_id: str, patch: dict[str, Any]
+    ) -> tuple[str, Plan | None]:
+        """计划态「调整时间」：改计划行（时间/时长），并作废该行凭证（采纳重置为 false）。
+
+        只在 `status == "plan"` 且尚未应答时允许。
+        返回 ("ok" | "not_found" | "expired" | "answered" | "invalid", plan)。
+        """
+        plan = self._plans.get(plan_id)
+        if plan is None or plan.session_id != session_id:
+            return "not_found", None
+        self._expire_if_needed(plan)
+        if plan.status == "expired":
+            return "expired", plan
+        if plan.status != "plan" or plan.decisions or plan.rejected:
+            return "answered", plan
+        row = next((r for r in plan.rows if r.get("row_id") == row_id), None)
+        if row is None or row.get("op") == "delete":
+            return "invalid", plan
+        allowed = ("plainDate", "endsDate", "startsAt", "endsAt", "estimatedMinutes")
+        clean = {k: v for k, v in patch.items() if k in allowed}
+        if not clean:
+            return "invalid", plan
+        write = dict(row.get("write") or {})
+        write.update(clean)
+        row["write"] = write
+        display = dict(row.get("display") or {})
+        after = dict(display.get("after") or {})
+        after.update({k: v for k, v in clean.items() if k != "estimatedMinutes"})
+        display["after"] = after
+        row["display"] = display
+        # 该行凭证作废：人改了待审内容，需重新勾选（新决定走 POST 应答）。
+        plan.decisions.pop(row_id, None)
+        return "ok", plan
+
     def snapshot(self, plan_id: str) -> Plan | None:
         """读路径（`GET` 重放）用：惰性过期后返回。"""
         return self.get(plan_id)

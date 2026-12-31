@@ -280,7 +280,7 @@ def _plan_display(row: PlanRowArgs, by_id: dict[str, dict[str, Any]]) -> dict[st
     item = by_id.get(row.targetId or "")
     write = row.write
     after = {k: write.get(k) for k in ("plainDate", "endsDate", "startsAt", "endsAt") if k in write}
-    before = None if item is None else {k: item.get(k) for k in ("plainDate", "endsDate", "startsAt", "endsAt")}
+    before = None if item is None else {k: item.get(k) for k in ("plainDate", "endsDate", "startsAt", "endsAt", "kind")}
     return {"title": (item or {}).get("title") or str(write.get("title") or ""), "projectId": (item or {}).get("projectId") or write.get("projectId") or "", "op": row.op, "before": before, "after": after}
 async def _confirm_write_plan(client: _Schedule, args: ConfirmWritePlanArgs, context: DispatchContext) -> ToolResult:
     tool = "schedule_confirm_write_plan"

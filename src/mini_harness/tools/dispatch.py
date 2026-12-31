@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -218,7 +219,7 @@ async def dispatch_tool_call(
         if credential is not None and result.outcome == "OK":
             # 已成功执行的行不允许同 plan_id 重跑（ADR-0083 G2 / 越界必须重新勾选），
             # 并把**实际写入参数**留在计划行上（结果回卡可见）。
-            _mark_plan_credential_succeeded(credential, args)
+            _mark_plan_credential_succeeded(credential, args, result)
     except TimeoutError as exc:
         # `TimeoutError` 是 `OSError` 的子类：这一条 MUST 排在 `OSError` 之前。
         return finished(
@@ -371,7 +372,9 @@ def _consume_plan_credential(
     return (plan_id, row_id)
 
 
-def _mark_plan_credential_succeeded(credential: tuple[str, str], args: Any) -> None:
+def _mark_plan_credential_succeeded(
+    credential: tuple[str, str], args: Any, result: ToolResult | None = None
+) -> None:
     from mini_harness.tools.schedule_plan import PLAN_STORE
 
     plan_id, row_id = credential
@@ -388,4 +391,13 @@ def _mark_plan_credential_succeeded(credential: tuple[str, str], args: Any) -> N
     target = (row or {}).get("target_id")
     if isinstance(target, str) and not actual.get("id"):
         actual["id"] = target
+    if result is not None:
+        # 写入后的真实条目 id（新建行的单行撤销要按它撤）。
+        try:
+            body = json.loads(result.content)
+        except ValueError:
+            body = None
+        item = body.get("item") if isinstance(body, dict) else None
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            actual["item_id"] = item["id"]
     PLAN_STORE.mark_succeeded(plan_id, row_id, actual)

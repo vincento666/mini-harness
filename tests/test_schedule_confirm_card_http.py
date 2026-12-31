@@ -344,6 +344,27 @@ async def test_host_plan_endpoints_and_lazy_expiry(tmp_path: Path) -> None:
             "/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/schedule-plans/nope", headers=auth
         )
         assert unknown.status == 404
+        # 计划态「调整时间」：改计划行（不写盘），凭证作废
+        adjusted = await client.patch(
+            "/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/schedule-plans/pl1/rows/r1",
+            headers=auth,
+            json={"startsAt": "15:00", "endsAt": "16:00"},
+        )
+        assert adjusted.status == 200 and json.loads(await adjusted.text())["adjusted"] is True
+        after_adjust = json.loads(await got.text())
+        assert after_adjust["status"] == "plan"
+        re_get = await client.get(
+            "/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/schedule-plans/pl1", headers=auth
+        )
+        re_body = json.loads(await re_get.text())
+        assert re_body["rows"][0]["display"]["after"]["startsAt"] == "15:00"
+        assert re_body["rows"][0]["write"]["startsAt"] == "15:00"
+        bad_adjust = await client.patch(
+            "/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/schedule-plans/pl1/rows/r1",
+            headers=auth,
+            json={"title": "非法"},
+        )
+        assert bad_adjust.status == 400
         # 应答：先在 handle.plans 挂 future，再 POST 202
         waiter = asyncio.ensure_future(handle.env.plan_gate.request(plan_id="pl1", question="q"))
         await asyncio.sleep(0)
@@ -359,6 +380,10 @@ async def test_host_plan_endpoints_and_lazy_expiry(tmp_path: Path) -> None:
         assert posted.status == 202
         answer = await asyncio.wait_for(waiter, 2)
         assert answer is not None and json.loads(answer)["rows"][0]["adopt"] is True
+        answered_get = await client.get(
+            "/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/schedule-plans/pl1", headers=auth
+        )
+        assert json.loads(await answered_get.text())["status"] == "answered"
         # 已应答 → 404
         again = await client.post(
             "/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/schedule-plans/pl1",
