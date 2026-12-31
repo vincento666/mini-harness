@@ -235,3 +235,85 @@ export function actualTimeLabel(row: SchedulePlanRowView): string {
     endsAt: typeof actual.endsAt === "string" ? actual.endsAt : null,
   });
 }
+
+/** workbench PUT 端点认得的可写字段（白名单；id / version / schemaVersion 等元字段不进 body）。 */
+export const UPDATE_BODY_FIELDS = [
+  "title",
+  "kind",
+  "projectId",
+  "status",
+  "stageId",
+  "plainDate",
+  "endsDate",
+  "startsAt",
+  "endsAt",
+  "estimatedMinutes",
+  "assigneeId",
+  "timelineRank",
+] as const;
+
+/**
+ * 改动行单行撤销：写回前校验写前完整前像是否齐备。
+ * 必须有的：`kind` / `title` / `projectId` / `status`（非空字符串）；时间对 `startsAt`/`endsAt`
+ * 成对出现（只给一个 → 不齐）。不齐备就拒绝撤销并明确提示——不得「撤销成功但没还原」。
+ * 返回缺失的字段名列表（空 = 齐备）。
+ */
+export function updateBeforeMissing(before: Record<string, unknown>): string[] {
+  const missing: string[] = [];
+  for (const key of ["kind", "title", "projectId", "status"] as const) {
+    const value = before[key];
+    if (typeof value !== "string" || value === "") missing.push(key);
+  }
+  const hasStart = typeof before.startsAt === "string" && before.startsAt !== "";
+  const hasEnd = typeof before.endsAt === "string" && before.endsAt !== "";
+  if (hasStart !== hasEnd) missing.push("startsAt/endsAt");
+  return missing;
+}
+
+/** 改动行写过哪些可写字段（计划的 `write` ∪ 实际写入的 `actual`，只看白名单字段）。 */
+export function updateTouchedFields(row: SchedulePlanRowView): string[] {
+  const keys = new Set<string>();
+  for (const src of [row.write ?? {}, row.result?.actual ?? {}]) {
+    for (const key of Object.keys(src)) keys.add(key);
+  }
+  return UPDATE_BODY_FIELDS.filter((key) => keys.has(key));
+}
+
+/**
+ * 改动行单行撤销的写回体：
+ * - 前像有值的字段按前像原值写回；
+ * - 前像里**没值**、但这次写动过的字段 → 显式 `null` 清空（workbench PUT 的显式 null = 清除；
+ *   不带会被端点视作「保持现值」→ 撤销后仍是写入值 = 静默没还原）。
+ * 只写白名单字段，不带 id / version / schemaVersion 等元字段；绝不把没写过的字段写成 null。
+ */
+export function updateUndoPatch(
+  before: Record<string, unknown>,
+  touched: readonly string[],
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  const absent = (key: string): boolean => {
+    const value = before[key];
+    return !(typeof value === "string" && value !== "");
+  };
+  for (const key of UPDATE_BODY_FIELDS) {
+    if (key === "estimatedMinutes") continue;
+    const value = before[key];
+    if (typeof value === "string" && value !== "") patch[key] = value;
+  }
+  const estimated = before.estimatedMinutes;
+  if (typeof estimated === "number" && Number.isInteger(estimated) && estimated >= 0) {
+    patch.estimatedMinutes = estimated;
+  }
+  const touchedSet = new Set(touched);
+  if ((touchedSet.has("startsAt") || touchedSet.has("endsAt")) && absent("startsAt") && absent("endsAt")) {
+    patch.startsAt = null;
+    patch.endsAt = null;
+  }
+  for (const key of ["plainDate", "endsDate", "stageId", "assigneeId", "timelineRank"]) {
+    if (touchedSet.has(key) && absent(key)) patch[key] = null;
+  }
+  if (touchedSet.has("estimatedMinutes") && typeof before.estimatedMinutes !== "number") {
+    patch.estimatedMinutes = null;
+  }
+  return patch;
+}

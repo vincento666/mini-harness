@@ -22,6 +22,7 @@ import {
   type WorkspaceState,
 } from "../core/workspaces";
 import { isProviderConfigured } from "../core/provider-presets";
+import { updateBeforeMissing, updateTouchedFields, updateUndoPatch } from "../core/schedule-card";
 import type { SchedulePlanView } from "../core/schedule-card";
 import {
   adjustSchedulePlanRow as requestAdjustSchedulePlanRow,
@@ -1367,21 +1368,22 @@ export const useAppStore = create<AppState>((set, get) => {
     }
     const actual = row.result.actual ?? {};
     const before = row.result.before ?? null;
-    if (before === null || typeof before !== "object") {
-      // 前像缺失：拒绝撤销并明确提示——绝不对未知字段写 null 或默认值。
-      set({ interactionError: "缺少写前快照，无法安全撤销这一行（不写默认值）" });
-      return "error";
-    }
     const sessionId = get().currentSessionId;
     if (sessionId === null) return "error";
     try {
       if (row.op === "create") {
+        // 新建行撤销 = 删掉写出来的那一条：只需 actual.item_id，**不要求 before**
+        // （内核 create 无既有条目可快照，真实重放的 create 行 result 没有 before 键）。
         const id = typeof actual.item_id === "string" ? actual.item_id : null;
         if (id === null) {
           set({ interactionError: "缺少写入后的条目 id，无法撤销这一行" });
           return "error";
         }
         await deleteScheduleItem(id);
+      } else if (before === null || typeof before !== "object") {
+        // 改动 / 删除行没有前像：拒绝撤销并明确提示——绝不对未知字段写 null 或默认值。
+        set({ interactionError: "缺少写前快照，无法安全撤销这一行（不写默认值）" });
+        return "error";
       } else if (row.op === "update") {
         const id =
           typeof row.target_id === "string"
@@ -1393,8 +1395,14 @@ export const useAppStore = create<AppState>((set, get) => {
           set({ interactionError: "缺少目标条目 id，无法撤销这一行" });
           return "error";
         }
-        // 按完整前像写回：不写默认值、只回写前像里确实有的字段
-        await sceneUpdateItem(id, before as Parameters<typeof sceneUpdateItem>[1]);
+        // 写回前先校验要还原的字段齐备（kind / title / projectId + 时间对），
+        // 不齐备就拒绝——不得「撤销成功但没还原」。
+        const missing = updateBeforeMissing(before);
+        if (missing.length > 0) {
+          set({ interactionError: `前像不完整（缺 ${missing.join("、")}），无法安全还原这一行` });
+          return "error";
+        }
+        await sceneUpdateItem(id, updateUndoPatch(before, updateTouchedFields(row)) as Parameters<typeof sceneUpdateItem>[1]);
       } else {
         const kind = typeof before.kind === "string" ? before.kind : null;
         const title = typeof before.title === "string" ? before.title : null;
