@@ -1269,6 +1269,8 @@ class HostSession:
     cancel: asyncio.Event | None = None
     approvals: dict[str, asyncio.Future[bool | None]] = field(default_factory=dict)
     questions: dict[str, asyncio.Future[str | None]] = field(default_factory=dict)
+    # 确认卡（`schedule_confirm_write_plan`）应答：`plan_id` → future；不持久化。
+    plans: dict[str, asyncio.Future[str | None]] = field(default_factory=dict)
     event_subscribers: set[asyncio.Queue[EventRecord]] = field(default_factory=set)
     # 只由 append observer 标记；`_events` 看到后发 `stream/end(slow_consumer)` 并断开。
     slow_consumers: set[asyncio.Queue[EventRecord]] = field(default_factory=set)
@@ -1784,6 +1786,7 @@ def _wire_handle(
         env,
         approval_gate=HostApprovalGate(handle, timeout=timeout),
         question_gate=HostQuestionGate(handle, timeout=timeout),
+        plan_gate=HostPlanGate(handle),
         stream=handle.stream,
     )
 
@@ -1982,6 +1985,39 @@ class HostQuestionGate:
         if text is None or self._handle.stopping:
             return None
         return text
+
+
+class HostPlanGate:
+    """host 的确认卡应答门：把 `plan_id` 登记成 future，等 HTTP 回程。
+
+    不做超时：过期惰性判定（读 / 应答 / 执行 / 渲染时比较 `expires_at`），不新增独立定时器。
+    """
+
+    def __init__(self, handle: HostSession) -> None:
+        self._handle = handle
+
+    async def request(self, *, plan_id: str, question: str) -> str | None:
+        if plan_id in self._handle.plans:
+            return None
+        loop = asyncio.get_running_loop()
+        answer: asyncio.Future[str | None] = loop.create_future()
+        self._handle.plans[plan_id] = answer
+        try:
+            text = await answer
+        finally:
+            self._handle.plans.pop(plan_id, None)
+        if text is None or self._handle.stopping:
+            return None
+        return text
+
+
+def resolve_plan_answer(handle: HostSession, plan_id: str, *, answer: str) -> bool:
+    """把一次 HTTP 提交的计划决策交给正在等待的门；未知或已失效的 id 返回 False。"""
+    pending = handle.plans.get(plan_id)
+    if pending is None or pending.done():
+        return False
+    pending.set_result(answer)
+    return True
 
 
 def resolve_question(handle: HostSession, question_id: str, *, answer: str) -> bool:
@@ -2327,6 +2363,9 @@ def cancel_session(handle: HostSession) -> bool:
     for answer in handle.approvals.values():
         if not answer.done():
             answer.set_result(None)
+    for plan in handle.plans.values():
+        if not plan.done():
+            plan.set_result(None)
     return True
 
 
@@ -2778,6 +2817,9 @@ async def shutdown(state: HostState) -> None:
         for answer in handle.approvals.values():
             if not answer.done():
                 answer.set_result(None)
+        for plan in handle.plans.values():
+            if not plan.done():
+                plan.set_result(None)
     tasks = [handle.task for handle in handles if handle.task is not None]
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)

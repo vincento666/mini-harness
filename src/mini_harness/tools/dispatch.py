@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -145,6 +146,7 @@ async def dispatch_tool_call(
         )
 
     approval: ApprovalDecision | None = None
+    credential: tuple[str, str] | None = None
     if decision.outcome == "NEEDS_APPROVAL":
         question = decision.detail or args.approval_detail()
         if on_approval_request is not None and not on_approval_request(call):
@@ -156,9 +158,15 @@ async def dispatch_tool_call(
                     )
                 )
             )
-        approval = await approval_gate.request(
-            tool_call_id=call.id, tool_name=definition.name, detail=question
-        )
+        # 确认卡凭证（ADR-0083 §3）：审批门一侧、每次派发逐次核验；通过则免逐条提问。
+        # 核验不通过（未采纳 / 过期 / 整批否决 / 伪造引用 / 已消费 / 越界）一律照常问人。
+        credential = _consume_plan_credential(call.name, args, context)
+        if credential is not None:
+            approval = "APPROVED"
+        else:
+            approval = await approval_gate.request(
+                tool_call_id=call.id, tool_name=definition.name, detail=question
+            )
         if approval != "APPROVED":
             return finished(
                 DispatchOutcome(
@@ -207,6 +215,9 @@ async def dispatch_tool_call(
         stages("execute")
         # 每次调用都带上自己的身份：子会话的 `session/start` 靠它与父结果对上（M12）。
         result = await definition.run(args, replace(context, tool_call_id=call.id))
+        if credential is not None and result.outcome == "OK":
+            # 已成功执行的行不允许同 plan_id 重跑（ADR-0083 G2 / 越界必须重新勾选）。
+            _mark_plan_credential_succeeded(*credential)
     except TimeoutError as exc:
         # `TimeoutError` 是 `OSError` 的子类：这一条 MUST 排在 `OSError` 之前。
         return finished(
@@ -289,3 +300,48 @@ def _finalize_content(result: ToolResult, tool_name: str, workspace: Path) -> To
 def _approval_denial_code(approval: ApprovalDecision) -> FenceCode:
     """「人拒了」与「问不到人」共用结果词 `DENIED_BY_APPROVAL`，但 `error/fence.code` 要分开。"""
     return "APPROVAL_DENIED" if approval == "DENIED" else "APPROVAL_UNAVAILABLE"
+
+
+# 确认卡覆盖的写工具（ADR-0083 §4.1）：只有这三类 item 写可消费凭证。
+_PLAN_WRITE_OPS = {
+    "schedule_create_item": "create",
+    "schedule_update_item": "update",
+    "schedule_delete_item": "delete",
+}
+
+
+def _consume_plan_credential(
+    call_name: str, args: Any, context: DispatchContext
+) -> tuple[str, str] | None:
+    """审批门一侧的确认卡凭证核验（ADR-0083 §3.2）：通过返回 (plan_id, row_id)。
+
+    核验条件（全部满足才通过；任一不满足返回 None → 回落为普通审批门，不静默放行）：
+    计划在内存且未过期 / 未整批否决 / 未被取代、同一会话、该行 `adopt=true`、
+    同 intent（同一目标条目 + 同一操作类型）、`toInbox` 与人的决策一致、未成功执行且未超重试上限。
+    """
+    from mini_harness.tools.schedule_plan import PLAN_STORE
+
+    plan_id = getattr(args, "planId", None)
+    row_id = getattr(args, "rowId", None)
+    if not isinstance(plan_id, str) or not isinstance(row_id, str):
+        return None
+    op = _PLAN_WRITE_OPS.get(call_name)
+    if op is None or context.session is None:
+        return None
+    target_id = None if op == "create" else getattr(args, "id", None)
+    to_inbox = bool(getattr(args, "toInbox", False)) if op != "delete" else False
+    row = PLAN_STORE.credential(
+        plan_id,
+        row_id,
+        session_id=context.session.log.session_id,
+        op=op,
+        target_id=target_id if isinstance(target_id, str) else None,
+        to_inbox=to_inbox,
+    )
+    return None if row is None else (plan_id, row_id)
+
+
+def _mark_plan_credential_succeeded(plan_id: str, row_id: str) -> None:
+    from mini_harness.tools.schedule_plan import PLAN_STORE
+
+    PLAN_STORE.mark_succeeded(plan_id, row_id)
