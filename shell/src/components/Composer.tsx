@@ -75,6 +75,7 @@ export default function Composer() {
   const schedulePlans = useAppStore((state) => state.schedulePlans);
   const loadSchedulePlan = useAppStore((state) => state.loadSchedulePlan);
   const answerSchedulePlan = useAppStore((state) => state.answerSchedulePlan);
+  const adjustSchedulePlanRow = useAppStore((state) => state.adjustSchedulePlanRow);
   const focusComposerNonce = useAppStore((state) => state.focusComposerNonce);
   const settings = useAppStore((state) => state.settings);
   const modelSwitch = useAppStore((state) => state.modelSwitch);
@@ -150,6 +151,11 @@ export default function Composer() {
     if (result === "gone" || result === "error" || result === "ok") {
       setDismissed((current) => new Set(current).add(schedulePending.id));
     }
+  }
+
+  async function adjustPlanRow(rowId: string, time: { plainDate: string; startsAt: string; endsAt: string }) {
+    if (schedulePending === null) return;
+    await adjustSchedulePlanRow(schedulePending.id, rowId, time);
   }
 
   async function regenerateSchedule() {
@@ -534,6 +540,7 @@ export default function Composer() {
           </div>
         ) : pending.kind === "schedule" ? (
           <ScheduleCard
+            key={pending.id}
             mode="plan"
             plan={schedulePlans[pending.id] ?? null}
             expiresAt={pending.expiresAt}
@@ -542,6 +549,7 @@ export default function Composer() {
             busy={busy}
             onSubmit={(body) => void submitSchedule(body)}
             onRegenerate={() => void regenerateSchedule()}
+            onAdjustPlanRow={(rowId, time) => void adjustPlanRow(rowId, time)}
           />
         ) : (
           <div data-testid="question-bar" data-id={pending.id} className="approval">
