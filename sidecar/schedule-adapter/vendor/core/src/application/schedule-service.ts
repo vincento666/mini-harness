@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { rm, unlink as unlinkRaw } from "node:fs/promises";
+import { basename, join, relative } from "node:path";
 
 import { z } from "zod";
 
@@ -45,7 +45,7 @@ import {
   readJson,
   readJsonDirectory,
   readJsonIfExists,
-  writeJsonAtomic,
+  writeJsonAtomic as writeJsonRaw,
 } from "../storage/json-files.js";
 
 export interface PendingItem {
@@ -824,4 +824,123 @@ export async function putProject(  root: string,
   });
   await writeJsonAtomic(existingPath, record);
   return record;
+}
+
+const undoDepth = 50;
+const journalPath = (root: string): string => join(root, "undo", "journal.json");
+const changeSchema = z.object({ path: z.string(), before: z.unknown(), after: z.unknown() });
+const recordSchema = z.object({
+  op: z.string(),
+  ids: z.array(z.string()),
+  changes: z.array(changeSchema),
+  backupDir: z.string().optional(),
+  backupsRoot: z.string().optional(),
+  data: z.unknown(),
+});
+const journalSchema = z.object({ undo: z.array(recordSchema), redo: z.array(recordSchema) });
+
+let pending: z.infer<typeof changeSchema>[] = [];
+let currentRoot = "";
+
+async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
+  pending.push({
+    path: relative(currentRoot, path),
+    before: (await readJsonIfExists(path)) ?? null,
+    after: value,
+  });
+  await writeJsonRaw(path, value);
+}
+
+async function unlink(path: string): Promise<void> {
+  pending.push({
+    path: relative(currentRoot, path),
+    before: (await readJsonIfExists(path)) ?? null,
+    after: null,
+  });
+  await unlinkRaw(path);
+}
+
+async function readJournal(root: string): Promise<z.infer<typeof journalSchema>> {
+  return journalSchema.parse((await readJsonIfExists(journalPath(root))) ?? { undo: [], redo: [] });
+}
+
+async function replay(
+  root: string,
+  record: z.infer<typeof recordSchema>,
+  side: "before" | "after",
+): Promise<void> {
+  const changes = side === "before" ? [...record.changes].reverse() : record.changes;
+  for (const change of changes) {
+    const value = change[side];
+    if (value === null) {
+      await rm(join(root, change.path), { force: true });
+    } else {
+      await writeJsonRaw(join(root, change.path), value);
+    }
+  }
+}
+
+const WRITES: Record<string, (root: string, args: any[]) => Promise<unknown>> = {
+  put_item: (root, [input]) => putItem(root, "human", input),
+  delete_item: (root, [id]) => deleteItem(root, id),
+  put_project: (root, [input]) => putProject(root, input),
+  delete_project: (root, [id]) => deleteProject(root, id),
+};
+
+export async function commitWrite(
+  root: string,
+  op: string,
+  args: any[],
+): Promise<{ result: unknown; committed: boolean }> {
+  const run = WRITES[op];
+  if (!run) {
+    throw new Error(`unknown write op: ${op}`);
+  }
+  pending = [];
+  currentRoot = root;
+  const result = await run(root, args);
+  const changes = pending.filter(
+    (change) => JSON.stringify(change.before) !== JSON.stringify(change.after),
+  );
+  pending = [];
+  if (changes.length === 0) {
+    return { result, committed: false };
+  }
+  const journal = await readJournal(root);
+  journal.undo.push({
+    op,
+    ids: changes.map((change) => basename(change.path, ".json")),
+    changes,
+    data: null,
+  });
+  if (journal.undo.length > undoDepth) {
+    journal.undo.shift();
+  }
+  journal.redo = [];
+  await writeJsonRaw(journalPath(root), journal);
+  return { result, committed: true };
+}
+
+export async function undo(root: string): Promise<{ op: string; ids: string[] }> {
+  const journal = await readJournal(root);
+  const record = journal.undo.pop();
+  if (!record) {
+    throw new Error("nothing to undo");
+  }
+  await replay(root, record, "before");
+  journal.redo.push(record);
+  await writeJsonRaw(journalPath(root), journal);
+  return { op: record.op, ids: record.ids };
+}
+
+export async function redo(root: string): Promise<{ op: string; ids: string[] }> {
+  const journal = await readJournal(root);
+  const record = journal.redo.pop();
+  if (!record) {
+    throw new Error("nothing to redo");
+  }
+  await replay(root, record, "after");
+  journal.undo.push(record);
+  await writeJsonRaw(journalPath(root), journal);
+  return { op: record.op, ids: record.ids };
 }

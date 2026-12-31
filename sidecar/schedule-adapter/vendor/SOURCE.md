@@ -34,6 +34,8 @@ P1–P7 逐条登记（补丁号 + 目标文件 + 说明）；漂移检查把已
 | 补丁 | 目标文件 | 说明 |
 | --- | --- | --- |
 | P1 | `sidecar/schedule-adapter/vendor/core/src/domain/item.ts` | `itemBaseSchema` 增加可选 `refTaskId`（`recordIdSchema` 同款正则；A-3 不建索引；`schemaVersion` 保持 1，缺省即未关联） |
+| P2 | `sidecar/schedule-adapter/vendor/core/src/application/schedule-service.ts` | 新增服务端权威 undo/redo：写入口埋点 + 表驱动 `commitWrite` + `undo`/`redo`；记录落 `<root>/undo/journal.json`，栈深度 50，新写清 redo，逆写按正向逆序，中途失败停中间态不自动回滚 |
+| P2 | `sidecar/schedule-adapter/vendor/core/src/index.ts` | 具名导出 `commitWrite` / `undo` / `redo` |
 
 ## 未纳入副本（记录）
 

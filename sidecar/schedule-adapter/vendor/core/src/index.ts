@@ -35,6 +35,7 @@ export {
   addMember,
   removeMember,
   setMembers,
+  commitWrite, undo, redo,
 } from "./application/schedule-service.js";
 export {
   exportWorkspace,

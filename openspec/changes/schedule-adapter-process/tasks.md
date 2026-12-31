@@ -12,10 +12,10 @@
 
 ## PR-2a · P2 undo 引擎 + item/project 写点
 
-- [ ] 2a.1 `schedule-service.ts`：统一记录形状 + 写入口埋点 + 表驱动 `commitWrite`（item/project 4 个 op）+ `undo`/`redo` + 落盘 `<root>/undo/journal.json`（栈深度 50）
-- [ ] 2a.2 `index.ts` 具名导出 `commitWrite` / `undo` / `redo`
-- [ ] 2a.3 `SOURCE.md` 登记 P2（`schedule-service.ts`、`index.ts`）
-- [ ] 2a.4 参数化契约测试：item/project 的 写 → undo → redo（判据 A4）
+- [x] 2a.1 `schedule-service.ts`：统一记录形状 + 写入口埋点 + 表驱动 `commitWrite`（item/project 4 个 op）+ `undo`/`redo` + 落盘 `<root>/undo/journal.json`（栈深度 50）
+- [x] 2a.2 `index.ts` 具名导出 `commitWrite` / `undo` / `redo`
+- [x] 2a.3 `SOURCE.md` 登记 P2（`schedule-service.ts`、`index.ts`）
+- [x] 2a.4 参数化契约测试：item/project 的 写 → undo → redo（判据 A4）
 
 ## PR-2b · P2 stage/workspace/timer/import 写点
 
