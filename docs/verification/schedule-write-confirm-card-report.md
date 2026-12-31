@@ -26,7 +26,7 @@
 - `tests/test_vocabulary_reachability.py`：新增 `PLAN_ROUND_LIMIT` 的可达性。
 - `shell/tests/schedule-card.test.tsx`（356 行）：同一张 `kind:'schedule'` 卡片的 `mode:'plan'` 渲染、两个独立控件默认值、delete 行单控件、无 A-7 / 批次摘要 / planId / 意见框、表头三态 + `data-sp-all-inbox` / `data-sp-all-local` 接上线、计划态无「已排期／已改期」、单行撤销（无「撤销整批」）、过期只读只留「重新生成」、倒计时按 `expires_at`、成员只读；**复核缺口判据**（返工新增）：`source: "plan_card"` 的 approval 不变成待审批条、计划值 vs 实际值差异判定与「已按冲突调整」+ 实际时间、结果态卡片单行撤销 / 整批否决、按 `plan_id` 重挂 key 不串状态、会话流 `schedule-result` 行。
 
-**相关子集实测**（复核返工后）：`tests/test_schedule_confirm_card.py` + `test_schedule_confirm_card_http.py` + `test_schedule_confirm_credential.py` + `test_schedule_tools.py` + `test_tool_registry.py` + `test_vocabulary_reachability.py` + `test_plan_mode.py` → **74 passed**。
+**相关子集实测**（第二轮返工后）：`tests/test_schedule_confirm_card.py` + `test_schedule_confirm_card_http.py` + `test_schedule_confirm_credential.py` + `test_schedule_tools.py` + `test_tool_registry.py` + `test_vocabulary_reachability.py` + `test_plan_mode.py` → **78 passed**。
 
 ## 三半验收
 
