@@ -295,3 +295,75 @@ async def test_to_inbox_parameter_and_no_degrade(tmp_path: Path) -> None:
         env, tmp_path, transport, "schedule_delete_item", {"id": "T2", "toInbox": True}
     )
     assert denied.outcome == "TOOL_ARGS_INVALID"
+
+
+# ---- 真实回合：会话事件日志里查不到计划行正文（11 §1 硬规则） ----
+
+
+async def test_real_turn_log_has_no_plan_body(tmp_path: Path) -> None:
+    import asyncio
+
+    from mini_harness.loop import ENTRY_RUN
+    from mini_harness.loop.turn_loop import run_session_env
+    from tool_harness import DONE, tool_call_entry
+
+    magic_title, magic_date, magic_reason = (
+        "机密标题-张冠李戴-9527",
+        "2026-12-05",
+        "机密理由-单独出现",
+    )
+    plan_rows = [
+        {
+            "rowId": "r1",
+            "op": "create",
+            "write": {
+                "title": magic_title,
+                "kind": "task",
+                "projectId": "p1",
+                "plainDate": magic_date,
+                "startsAt": "13:15",
+                "endsAt": "14:45",
+            },
+            "reason": magic_reason,
+        }
+    ]
+    gate = _Gate(
+        {
+            "rows": [{"row_id": "r1", "adopt": True, "to_inbox": False}],
+            "reject_all": False,
+            "opinion": "",
+        }
+    )
+    transport = _transport()
+    registry = _registry(transport)
+    log, env = build_session_env(
+        tmp_path,
+        "s-turn-plan",
+        FixtureProvider(
+            entries=[
+                tool_call_entry("schedule_confirm_write_plan", "c-plan", rows=plan_rows),
+                DONE,
+            ]
+        ),
+        registry=registry,
+    )
+    env = replace(env, plan_gate=gate)
+    await run_session_env(prompt="排个计划", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+
+    # 会话事件日志（含 model/response、tool/call、context/assembled）里查不到计划行正文
+    raw = log.path.read_text(encoding="utf-8")
+    assert magic_title not in raw and magic_date not in raw and magic_reason not in raw
+    assert "13:15" not in raw and "14:45" not in raw
+    # 计划卡与决策仍在：plan_id 在日志里，正文只留在进程内存
+    records = read_events(log.path)
+    assert isinstance(records, list)
+    asked = [
+        r
+        for r in records
+        if r.type == "question/asked" and r.payload.get("kind") == "schedule-plan"
+    ]
+    assert asked and asked[0].payload["question_id"] and asked[0].payload["rows_count"] == 1
+    answered = [r for r in records if r.type == "question/answered"]
+    assert answered and answered[0].payload["plan_id"] == asked[0].payload["question_id"]
+    plan = sp.PLAN_STORE.get(asked[0].payload["question_id"])
+    assert plan is not None and plan.rows[0]["write"]["title"] == magic_title

@@ -395,6 +395,48 @@ def _todo_event_payload(call: ToolCall, outcome: str) -> dict[str, Any] | None:
     return {"items": normalized}
 
 
+_PLAN_CONFIRM_TOOL = "schedule_confirm_write_plan"
+
+
+def _redact_plan_arguments(name: Any, arguments: Any) -> dict[str, Any]:
+    """确认卡计划正文不进会话事件日志（11 契约 §1 硬规则）。
+
+    `schedule_confirm_write_plan` 的 `rows[*]` 携带排班正文
+    （title/plainDate/startsAt/endsAt/reason）；
+    写入事件载荷时只留 `rowId` / `op` / `targetId` 与 `rows_count`，正文只在进程内存里。
+    别的工具原样返回。
+    """
+    raw = arguments if isinstance(arguments, dict) else {}
+    if name != _PLAN_CONFIRM_TOOL:
+        return dict(raw)
+    out = {key: value for key, value in raw.items() if key != "rows"}
+    rows = raw.get("rows")
+    if isinstance(rows, list):
+        out["rows_count"] = len(rows)
+        out["rows"] = [
+            {k: row[k] for k in ("rowId", "op", "targetId") if k in row}
+            for row in rows
+            if isinstance(row, dict)
+        ]
+    return out
+
+
+def _redact_plan_blocks(blocks: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`model/response.blocks` / `model/attempt.partial_blocks` 里的工具调用同样脱敏。"""
+    out: list[dict[str, Any]] = []
+    for block in blocks:
+        if isinstance(block, dict) and block.get("type") == "tool-call":
+            out.append(
+                {
+                    **block,
+                    "arguments": _redact_plan_arguments(block.get("name"), block.get("arguments")),
+                }
+            )
+        else:
+            out.append(block)
+    return out
+
+
 def _approval_request_payload(
     step_id: str, call: ToolCall, brief: str | None = None
 ) -> dict[str, Any]:
@@ -407,7 +449,7 @@ def _approval_request_payload(
         "step_id": step_id,
         "tool_call_id": call.id,
         "name": call.name,
-        "arguments": call.arguments,
+        "arguments": _redact_plan_arguments(call.name, call.arguments),
     }
     if call.name == "exit_plan_mode":
         payload["purpose"] = "plan-review"
@@ -894,7 +936,9 @@ async def _provider_error(
                     "step_id": step_id,
                     "status": "error",
                     "error_code": failure.code,
-                    "partial_blocks": [block.model_dump(mode="json") for block in partial_blocks],
+                    "partial_blocks": _redact_plan_blocks(
+                        [block.model_dump(mode="json") for block in partial_blocks]
+                    ),
                 },
             )
         ]
@@ -1795,9 +1839,15 @@ async def _run_steps(
                     {
                         "step_id": step_id,
                         "content": generated.content,
-                        "blocks": [block.model_dump(mode="json") for block in generated.blocks],
+                        "blocks": _redact_plan_blocks(
+                            [block.model_dump(mode="json") for block in generated.blocks]
+                        ),
                         "tool_calls": [
-                            call.model_dump(mode="json") for call in generated.tool_calls
+                            {
+                                **call.model_dump(mode="json"),
+                                "arguments": _redact_plan_arguments(call.name, call.arguments),
+                            }
+                            for call in generated.tool_calls
                         ],
                         "usage": generated.usage.model_dump(mode="json"),
                         "finish_reason": generated.finish_reason,

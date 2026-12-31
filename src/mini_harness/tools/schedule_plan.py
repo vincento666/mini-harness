@@ -109,6 +109,32 @@ class PlanStore:
             }
         return "ok", plan
 
+    def row_of(self, plan_id: str, row_id: str, *, session_id: str) -> dict[str, Any] | None:
+        """取计划行（正文只在内存）：只认同一会话、未过期、状态仍为 `plan` 的计划。"""
+        plan = self._plans.get(plan_id)
+        if plan is None:
+            return None
+        self._expire_if_needed(plan)
+        if plan.status != "plan" or plan.session_id != session_id:
+            return None
+        return next((r for r in plan.rows if r.get("row_id") == row_id), None)
+
+    def raw_row(self, plan_id: str, row_id: str) -> dict[str, Any] | None:
+        """工具侧按 `planId`+`rowId` 取计划行（含 write 正文）：会话已在审批门凭证核验。"""
+        plan = self._plans.get(plan_id)
+        if plan is None:
+            return None
+        self._expire_if_needed(plan)
+        if plan.status != "plan":
+            return None
+        return next((r for r in plan.rows if r.get("row_id") == row_id), None)
+
+    def decision_of(self, plan_id: str, row_id: str) -> dict[str, bool] | None:
+        plan = self._plans.get(plan_id)
+        if plan is None:
+            return None
+        return plan.decisions.get(row_id)
+
     def credential(
         self,
         plan_id: str,
@@ -117,9 +143,13 @@ class PlanStore:
         session_id: str,
         op: str,
         target_id: str | None,
-        to_inbox: bool,
+        to_inbox: bool | None,
     ) -> dict[str, Any] | None:
-        """核验一条凭证；通过返回计划行（并记一次尝试），不通过返回 None（回落审批门）。"""
+        """核验一条凭证；通过返回计划行（并记一次尝试），不通过返回 None（回落审批门）。
+
+        `op` / `target_id` 缺失时回落为计划行自身的值（调用方只带 `planId`+`rowId` 时，
+        写入参数由计划行驱动）；`to_inbox` 给了就必须与人的落 inbox 决策一致（改落 inbox = 越界）。
+        """
         plan = self._plans.get(plan_id)
         if plan is None:
             return None
@@ -127,12 +157,16 @@ class PlanStore:
         if plan.status != "plan" or plan.session_id != session_id:
             return None
         row = next((r for r in plan.rows if r.get("row_id") == row_id), None)
-        if row is None or row.get("op") != op or (row.get("target_id") or None) != target_id:
+        if row is None:
+            return None
+        if op != "" and row.get("op") != op:
+            return None
+        if target_id is not None and (row.get("target_id") or None) != target_id:
             return None
         decision = plan.decisions.get(row_id)
         if decision is None or not decision.get("adopt"):
             return None
-        if bool(decision.get("to_inbox")) != to_inbox:
+        if to_inbox is not None and bool(decision.get("to_inbox")) != to_inbox:
             return None
         state = plan.consumed.setdefault(row_id, {"attempts": 0, "succeeded": False})
         if state["succeeded"] or state["attempts"] >= MAX_ATTEMPTS_PER_ROW:

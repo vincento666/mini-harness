@@ -320,6 +320,24 @@ _PLAN_WRITE_OPS = {
 }
 
 
+# 同一 intent 内可调的字段（冲突后调整重试）：时间 / 时长。其余字段显式改了就超出 intent。
+_PLAN_TUNABLE_FIELDS = ("plainDate", "endsDate", "startsAt", "endsAt", "estimatedMinutes")
+
+
+def _plan_drift(args: Any, row: dict[str, Any]) -> bool:
+    """显式传入的非时间/时长字段与计划行不同 → 越界（无冲突码的自主改参数同样越界）。"""
+    explicit: set[str] = set(getattr(args, "model_fields_set", set()) or set())
+    raw_write = row.get("write")
+    write: dict[str, Any] = raw_write if isinstance(raw_write, dict) else {}
+    skip = {"planId", "rowId", "toInbox", "id", "expectedVersion", *_PLAN_TUNABLE_FIELDS}
+    for key in explicit:
+        if key in skip:
+            continue
+        if getattr(args, key, None) != write.get(key):
+            return True
+    return False
+
+
 def _consume_plan_credential(
     call_name: str, args: Any, context: DispatchContext
 ) -> tuple[str, str] | None:
@@ -328,6 +346,8 @@ def _consume_plan_credential(
     核验条件（全部满足才通过；任一不满足返回 None → 回落为普通审批门，不静默放行）：
     计划在内存且未过期 / 未整批否决 / 未被取代、同一会话、该行 `adopt=true`、
     同 intent（同一目标条目 + 同一操作类型）、`toInbox` 与人的决策一致、未成功执行且未超重试上限。
+    **写入参数由计划行驱动**（计划正文不进日志）：`id` / `toInbox` 缺省时按计划行取值，
+    给了就必须一致。
     """
     from mini_harness.tools.schedule_plan import PLAN_STORE
 
@@ -338,26 +358,43 @@ def _consume_plan_credential(
     op = _PLAN_WRITE_OPS.get(call_name)
     if op is None or context.session is None:
         return None
-    target_id = None if op == "create" else getattr(args, "id", None)
-    to_inbox = bool(getattr(args, "toInbox", False)) if op != "delete" else False
+    explicit: set[str] = set(getattr(args, "model_fields_set", set()) or set())
+    target_id = getattr(args, "id", None) if op != "create" else None
+    if not isinstance(target_id, str):
+        target_id = None
+    to_inbox = None
+    if op != "delete" and "toInbox" in explicit:
+        to_inbox = bool(getattr(args, "toInbox", False))
     row = PLAN_STORE.credential(
         plan_id,
         row_id,
         session_id=context.session.log.session_id,
         op=op,
-        target_id=target_id if isinstance(target_id, str) else None,
+        target_id=target_id,
         to_inbox=to_inbox,
     )
-    return None if row is None else (plan_id, row_id)
+    if row is None:
+        return None
+    if _plan_drift(args, row):
+        return None
+    return (plan_id, row_id)
 
 
 def _mark_plan_credential_succeeded(credential: tuple[str, str], args: Any) -> None:
     from mini_harness.tools.schedule_plan import PLAN_STORE
 
     plan_id, row_id = credential
-    actual = {
-        key: value
-        for key, value in args.model_dump(mode="json", exclude_none=True).items()
-        if key not in ("planId", "rowId")
-    }
+    row = PLAN_STORE.raw_row(plan_id, row_id)
+    actual: dict[str, Any] = dict((row or {}).get("write") or {})
+    explicit: set[str] = set(getattr(args, "model_fields_set", set()) or set())
+    for key, value in args.model_dump(mode="json", exclude_none=True).items():
+        if key in ("planId", "rowId"):
+            continue
+        if key in explicit or key not in actual:
+            actual[key] = value
+    if "toInbox" in explicit or "toInbox" not in actual:
+        actual["toInbox"] = bool(getattr(args, "toInbox", False))
+    target = (row or {}).get("target_id")
+    if isinstance(target, str) and not actual.get("id"):
+        actual["id"] = target
     PLAN_STORE.mark_succeeded(plan_id, row_id, actual)
