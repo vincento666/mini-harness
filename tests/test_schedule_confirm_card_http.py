@@ -408,3 +408,266 @@ async def test_host_plan_endpoints_and_lazy_expiry(tmp_path: Path) -> None:
         assert expired_post.status == 410
     finally:
         await client.close()
+
+
+# ---- 写前完整前像（B）：update / delete 写前取只读快照，create 无前像可存 ----
+
+
+def _snapshot_transport() -> httpx.MockTransport:
+    """带 GET /api/items/{id}（完整条目）的传输层；DELETE/PUT 照常回写。"""
+    full = {
+        "id": "T2",
+        "title": "要删的",
+        "kind": "task",
+        "projectId": "p2",
+        "status": "planned",
+        "plainDate": "2026-12-26",
+        "endsDate": "2026-12-27",
+        "startsAt": "09:00",
+        "endsAt": "10:00",
+        "estimatedMinutes": 45,
+        "assigneeId": "m1",
+        "timelineRank": "a0",
+        "version": 2,
+    }
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "GET" and request.url.path == "/api/items/T2":
+            return httpx.Response(200, json={"item": full})
+        if request.method == "DELETE":
+            return httpx.Response(200, json={"deleted": True, "id": "T2"})
+        body = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={"status": "applied", "item": {**full, **body}},
+            headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "3"},
+        )
+
+    transport = httpx.MockTransport(handler)
+    transport.seen = seen  # type: ignore[attr-defined]
+    return transport
+
+
+async def test_snapshot_before_is_recorded_before_write_without_conflict_precheck(
+    tmp_path: Path,
+) -> None:
+    from mini_harness.tools.schedule_plan import PLAN_STORE
+
+    transport = _snapshot_transport()
+    seen = transport.seen  # type: ignore[attr-defined]
+    env = await _env(tmp_path)
+    PLAN_STORE.create(
+        plan_id="undone-plan",
+        session_id=env.log.session_id,
+        round=1,
+        rows=[
+            {
+                "row_id": "r1",
+                "op": "update",
+                "target_id": "T2",
+                "write": {"plainDate": "2026-12-29"},
+                "reason": "改期",
+                "display": {
+                    "title": "要删的",
+                    "projectId": "p2",
+                    "op": "update",
+                    "before": {"plainDate": "2026-12-26"},
+                    "after": {"plainDate": "2026-12-29"},
+                },
+            },
+            {
+                "row_id": "r2",
+                "op": "delete",
+                "target_id": "T2",
+                "write": {},
+                "reason": "删掉",
+                "display": {
+                    "title": "要删的",
+                    "projectId": "p2",
+                    "op": "delete",
+                    "before": {"plainDate": "2026-12-26"},
+                    "after": {},
+                },
+            },
+            {
+                "row_id": "r3",
+                "op": "create",
+                "target_id": None,
+                "write": {
+                    "title": "新任务",
+                    "kind": "task",
+                    "projectId": "p1",
+                    "plainDate": "2026-12-28",
+                },
+                "reason": "新建",
+                "display": {
+                    "title": "新任务",
+                    "projectId": "p1",
+                    "op": "create",
+                    "before": None,
+                    "after": {"plainDate": "2026-12-28"},
+                },
+            },
+        ],
+    )
+    # 直接置人的采纳决策（不经 answer：answer 会把计划转成 answered）
+    plan_obj = PLAN_STORE.get("undone-plan")
+    assert plan_obj is not None
+    plan_obj.decisions = {
+        "r1": {"adopt": True, "to_inbox": False},
+        "r2": {"adopt": True, "to_inbox": False},
+        "r3": {"adopt": True, "to_inbox": False},
+    }
+    # update 行：写前先 GET 完整条目 → 存前像；PUT 带 expectedVersion 也不做冲突预检
+    updated = await _call(
+        env,
+        tmp_path,
+        transport,
+        "schedule_update_item",
+        {"id": "T2", "plainDate": "2026-12-29", "planId": "undone-plan", "rowId": "r1"},
+    )
+    assert updated.outcome == "OK", updated.content
+    snapshot = PLAN_STORE.result_of("undone-plan", "r1")
+    assert snapshot is not None and snapshot["before"]["title"] == "要删的"
+    assert snapshot["before"]["assigneeId"] == "m1" and snapshot["before"]["timelineRank"] == "a0"
+    assert snapshot["before"]["endsDate"] == "2026-12-27"
+    # 先 GET 快照、后 PUT 写入
+    methods = [r.method for r in seen if r.url.path.startswith("/api/items/T2")]
+    assert methods[:2] == ["GET", "PUT"]
+    # create 路径不写前像（没有既有条目）：走 dispatch 走完整凭证链路后仍无 before
+    seen.clear()
+    created = await _call(
+        env,
+        tmp_path,
+        transport,
+        "schedule_create_item",
+        {
+            "planId": "undone-plan",
+            "rowId": "r3",
+        },
+    )
+    assert created.outcome == "OK", created.content
+    # create 没有既有条目：写前不发 GET 快照、也不记前像
+    assert [r.method for r in seen] == ["POST"]
+    created_result = PLAN_STORE.result_of("undone-plan", "r3")
+    assert created_result is None
+    # delete 行：先 GET 完整条目存前像，再 DELETE
+    seen.clear()
+    deleted = await _call(
+        env,
+        tmp_path,
+        transport,
+        "schedule_delete_item",
+        {"planId": "undone-plan", "rowId": "r2"},
+    )
+    assert deleted.outcome == "OK", deleted.content
+    methods = [r.method for r in seen if r.url.path.startswith("/api/items/T2")]
+    assert methods == ["GET", "DELETE"]
+    assert PLAN_STORE.result_of("undone-plan", "r2")["before"]["title"] == "要删的"
+
+
+async def test_host_plan_undone_endpoint_marks_once(tmp_path: Path) -> None:
+    import asyncio
+
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from mini_harness.cli import host as host_cli
+    from mini_harness.session.assembly import AssemblyRequest
+    from mini_harness.session.host import HostSession, HostState
+
+    token = "plan-undone-token-" + "p" * 32
+    state = HostState(
+        defaults=AssemblyRequest(
+            workspace=str(tmp_path), provider="mock", session_dir=str(tmp_path / "sessions")
+        )
+    )
+    _, env = build_session_env(tmp_path, "b" * 32, FixtureProvider(entries=[]))
+    from mini_harness.session.host import HostPlanGate
+
+    handle = HostSession(
+        settings=env.settings,
+        log=env.log,
+        env=replace(env, plan_gate=HostPlanGate(handle=None)),
+        provider_env={},
+    )  # type: ignore[arg-type]
+    handle.env = replace(env, plan_gate=HostPlanGate(handle))  # type: ignore[arg-type]
+    state.sessions["b" * 32] = handle
+    sp.PLAN_STORE.create(
+        plan_id="pl2",
+        session_id="b" * 32,
+        round=1,
+        rows=[
+            {
+                "row_id": "r1",
+                "op": "update",
+                "target_id": "T2",
+                "write": {},
+                "reason": "r",
+                "display": {
+                    "title": "x",
+                    "projectId": "p1",
+                    "op": "update",
+                    "before": None,
+                    "after": {},
+                },
+            }
+        ],
+    )
+    sp.PLAN_STORE.set_before("pl2", "r1", {"title": "x"})
+    sp.PLAN_STORE.mark_succeeded("pl2", "r1", {"id": "T2"})
+    client = TestClient(
+        TestServer(
+            host_cli.HostServer(host="127.0.0.1", port=0, tokens=(token,), state=state)._application
+        )
+    )
+    await client.start_server()
+    auth = {"Authorization": f"Bearer {token}"}
+    try:
+        first = await client.post(
+            "/sessions/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/schedule-plans/pl2/rows/r1/undone",
+            headers=auth,
+        )
+        assert first.status == 200 and json.loads(await first.text())["undone"] is True
+        # 已撤销 → 409，不再重复改
+        second = await client.post(
+            "/sessions/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/schedule-plans/pl2/rows/r1/undone",
+            headers=auth,
+        )
+        assert second.status == 409
+        got = await client.get(
+            "/sessions/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/schedule-plans/pl2", headers=auth
+        )
+        body = json.loads(await got.text())
+        assert body["rows"][0]["result"]["undone"] is True
+        # 未写入行不可撤销
+        sp.PLAN_STORE.create(
+            plan_id="pl3",
+            session_id="b" * 32,
+            round=1,
+            rows=[
+                {
+                    "row_id": "r9",
+                    "op": "update",
+                    "target_id": "T2",
+                    "write": {},
+                    "reason": "r",
+                    "display": {
+                        "title": "x",
+                        "projectId": "p1",
+                        "op": "update",
+                        "before": None,
+                        "after": {},
+                    },
+                }
+            ],
+        )
+        not_written = await client.post(
+            "/sessions/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/schedule-plans/pl3/rows/r9/undone",
+            headers=auth,
+        )
+        assert not_written.status == 409
+        _ = asyncio  # 保留导入以便后续扩展
+    finally:
+        await client.close()
