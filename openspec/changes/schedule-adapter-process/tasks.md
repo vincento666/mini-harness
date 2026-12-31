@@ -53,13 +53,23 @@
 
 ## 体积实测（2026-12-31 人审接受偏差）
 
-- 自写行数（`git diff --numstat 8c16a88c HEAD` + PR-6，剔除 lockfile 958、openspec 文档、逐字节副本 2,168）：**+1,075**（非测试 +667）。
-- 对照上一轮估算基线 1,000–1,400 与「减 50%」目标 500–700：含测试未达标（非测试 667 落在目标区间内）。人审 2026-12-31 裁「接受实测、不删功能、不削覆盖」。
+- 口径：只计新增行；剔除 lockfile 958、openspec 文档、逐字节副本（`vendor/core` 整包与 `vendor/tests/core` 2,168 行）；vendor 补丁按 `schedule-service.ts` +187 / `item.ts` +1 / `index.ts` +1 计。
+- 实测（`git diff --numstat 8c16a88c HEAD`，含 PR-6 与 `a26240e7`）：**+1,077 / −19**（14 文件）；其中非测试 **+669 / −19**（12 文件）。按「增+删」计为 1,096（非测试 688）。
+- 对照上一轮估算基线 1,000–1,400 与「减 50%」目标 500–700：含测试未达标（非测试 669 落在目标区间内）。人审 2026-12-31 裁「接受实测、不删功能、不削覆盖」。
 - 未达标主因：独立核对的 5 项补正净增约 88 行（undo 记录 ids 精度、`ScheduleError`、4 条断言）；契约测试覆盖 21 个 op + 8 条行为用例本身 408 行。
 
 ## 收尾
 
-- [ ] 7.1 真实端点验收：起适配进程打真实 HTTP 端点跑 A5–A8
-- [ ] 7.2 UAT 验收（独立代理跑判）
-- [ ] 7.3 变异测试一轮
-- [ ] 7.4 Learning Gate
+- [x] 7.1 真实端点验收：起真实进程 `node dist/src/main.js`（随机端口 + 临时数据根）打真实 HTTP，24 项检查全 PASS——A5 5 项（state / `items/{id}` 200 与 404 `SCHEDULE_ITEM_NOT_FOUND` + 双形状信封 / export / epoch·revision 头）、A6 7 项（已提交写 revision 恰好 +1 ×2、校验失败 400 不推进、SSE `ready`·`changed`、`Last-Event-ID` 重放补齐 2 条、换 epoch `requiresResync`）、A7 6 项（LWW 忽略 `expectedVersion` 仍 200、proposals·approve·reject 404、转发 `x-schedule-actor: ai` 不改语义、`aiWritePolicy` 单独提交 400、与其它字段同提交时被忽略）、A8 3 项（落收件箱省略 / 不落直写 / 更新清除 `plainDate`）、timer start·stop、undo·redo 各 revision +1、空栈 undo 409 且 revision 不推进
+- [x] 7.2 UAT 验收（独立代理跑判，2026-12-31）：A1–A9 全 PASS；独立 sha256 对账 32 项（OK 29，3 个 PATCHED 恰为 P1·P2）；契约面外端点不暴露 PASS；独立起进程 62 项 HTTP 检查全过；钉住失败三项核对成立（含临时副本注入实验：出现钉住外失败时门禁 exit 1）；主目录 `change/workbench-migration-s2c` / `ad71eec7` / 13 行未动；源仓 status 0 行。总体结论「可归档」，低级项见下
+- [x] 7.3 变异测试一轮：13 个单点变异，**11 杀 / 2 活 / 0 跳过**（每个变异后按 sha256 校验还原）。存活：M8（SSE 缓冲深度 64 无用例钉住）、M13（`expectedVersion` 透传给 core 属当前等价变异，`itemBaseSchema` 非 `.strict()`）。过程中发现并修掉门禁缺陷：`tsc` 产物 `dist/*.test.js` 被 vitest 默认 include 命中，构建后门禁跑 258 条并误红 → `a26240e7` 加 `test.exclude`
+- [x] 7.4 Learning Gate：可执行 2 条（① 冻结源测试树进副本时先扫越界读盘，执行器落 `check-vendored-core-drift.py`；② 钉住式门禁补通过数下限，执行器落 `gate.sh`）、判断 2 条（裁副本范围要连测试树的文件依赖一起裁；自写行数口径要写明——本轮已写进上节）、一次性 2 条（`uv`/`node`/`openspec` 不在默认 PATH；源仓 HEAD `04b6e1e` 与基线 `690eed0` 非同一提交但相关路径零差异）。**未写入 `docs/lessons.md`**：该文件是 tracked 且在本 change 声明写域之外（收件箱 13/15），按「写域外停下回报」记在此处，待人裁
+
+## 收尾发现（2026-12-31，均非阻塞，未自行修）
+
+1. 低 · 测试缺口 M8：SSE 缓冲深度 64 无用例钉住（`src/adapter.ts:51`）。
+2. 低 · 测试缺口 M13：`PUT items` 剥离 `expectedVersion` 未被钉住（`src/adapter.ts:177`）；当前靠 core 非 `.strict()` 静默丢弃保证 LWW。
+3. 低 · 门禁不校验通过数：`scripts/gate.sh` 只判「有无钉住外失败」，用例被删或全跳过仍 exit 0（建议加通过数下限断言）。
+4. 低 · 语义边界：仅带 `aiWritePolicy` 的 `PATCH /schedule/workspace` 回 400（视为无有效 op）；契约只写「该字段不被写入」，未定 400/200。
+5. 低 · 写域外路径遗留：`docs/verification/schedule-vendored-core-uat.md` 与 `openspec/changes/schedule-vendored-core/**` 来自起点提交 `8c16a88c`（上一轮 vendored core），本轮提交未触碰。
+6. 信息 · 体积数字更正：PR-6 记录时写的 +1,075 是 `a26240e7` 之前的数；含该修复后为 +1,077（非测试 +669），已在上节更正。
