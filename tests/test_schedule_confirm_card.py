@@ -196,6 +196,39 @@ def test_plan_store_snapshot_before_and_undone_guard() -> None:
     assert store.mark_undone("p1", "rX") is False
 
 
+def test_redact_plan_arguments_drops_reason_on_plan_write_path() -> None:
+    """写工具入参没有 `reason`（extra=forbid）；非法调用带的 reason 文本同样不落日志。"""
+    from mini_harness.loop.turn_loop import _redact_plan_arguments, _redact_write_result
+
+    raw = {
+        "id": "T1",
+        "planId": "p1",
+        "rowId": "r1",
+        "toInbox": True,
+        "expectedVersion": 2,
+        "title": "机密标题",
+        "startsAt": "15:05",
+        "endsAt": "16:35",
+        "reason": "机密理由-非法入参",
+    }
+    out = _redact_plan_arguments("schedule_create_item", raw)
+    assert out == {
+        "id": "T1",
+        "planId": "p1",
+        "rowId": "r1",
+        "toInbox": True,
+        "expectedVersion": 2,
+    }
+    assert "reason" not in out and "title" not in out and "startsAt" not in out
+    # 非确认卡路径（无 planId/rowId）原样返回
+    plain = {"title": "x", "reason": "r"}
+    assert _redact_plan_arguments("schedule_create_item", plain) == plain
+    # 写结果里的 item 回显只留 id
+    content = json.dumps({"ok": True, "item": {"id": "new-1", "title": "机密标题"}})
+    redacted = json.loads(_redact_write_result("schedule_create_item", raw, content))
+    assert redacted["item"] == {"id": "new-1"}
+
+
 # ---- 工具入参校验与发卡 ----
 
 

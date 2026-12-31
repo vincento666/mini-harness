@@ -89,7 +89,8 @@ describe("undoSchedulePlanRow", () => {
       op: "create" as const,
       target_id: null,
       display: { title: "新任务", projectId: "p1", op: "create" as const, before: null, after: { plainDate: "2026-12-28", startsAt: "10:00", endsAt: "11:00" } },
-      result: { attempts: 1, succeeded: true, actual: { item_id: "NEW-1" }, before: { title: "新任务" } },
+      // 真实内核形状：create 无既有条目可快照 → result 只有 actual，没有 before 键
+      result: { attempts: 1, succeeded: true, actual: { item_id: "NEW-1", title: "新任务", kind: "task", projectId: "p1", plainDate: "2026-12-28" } },
     };
     currentPlan = planWith([row]);
     useAppStore.setState({ schedulePlans: { [PLAN]: currentPlan } });
@@ -142,11 +143,23 @@ describe("undoSchedulePlanRow", () => {
 
     const put = calls.find((c) => c.url.endsWith("/api/schedule/items/T9") && c.method === "PUT");
     expect(put).toBeDefined();
-    // 写回的是完整前像（去掉未声明的版本字段也无妨）：逐字段一致，且没有把缺省字段写成 null
-    expect(put?.body).toEqual(fullBefore);
-    expect(put?.body?.assigneeId).toBe("m1");
-    expect(put?.body?.timelineRank).toBe("a0");
-    expect(put?.body?.endsDate).toBe("2026-12-27");
+    // 写回体只含 workbench PUT 认得的可写字段（不带 id/version 等元字段），按前像原值写回
+    expect(put?.body).toEqual({
+      title: "旧标题",
+      kind: "task",
+      projectId: "p1",
+      status: "planned",
+      plainDate: "2026-12-26",
+      endsDate: "2026-12-27",
+      startsAt: "09:00",
+      endsAt: "10:00",
+      estimatedMinutes: 45,
+      assigneeId: "m1",
+      timelineRank: "a0",
+    });
+    expect(put?.body).not.toHaveProperty("id");
+    expect(put?.body).not.toHaveProperty("version");
+    expect(put?.body).not.toHaveProperty("schemaVersion");
     expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/rows/r1/undone"))).toBe(true);
   });
 
@@ -226,6 +239,61 @@ describe("undoSchedulePlanRow", () => {
     expect(await useAppStore.getState().undoSchedulePlanRow(PLAN, "r1")).toBe("error");
     expect(useAppStore.getState().interactionError).toContain("前像不完整");
     expect(calls.filter((c) => c.method === "PUT" || c.method === "POST" || c.method === "DELETE")).toEqual([]);
+  });
+
+  it("update 行前像不完整（前端像只有 1 个字段 / 空对象）：拒绝撤销并提示，不发 PUT、不标 undone", async () => {
+    for (const partial of [{}, { plainDate: "2026-12-26" }, { ...fullBefore, title: undefined }, { ...fullBefore, startsAt: "09:00", endsAt: undefined }]) {
+      const row = {
+        row_id: "r1",
+        op: "update" as const,
+        target_id: "T9",
+        display: { title: "旧标题", projectId: "p1", op: "update" as const, before: { plainDate: "2026-12-26" }, after: { plainDate: "2026-12-29" } },
+        result: { attempts: 1, succeeded: true, actual: { id: "T9", plainDate: "2026-12-29" }, before: partial },
+      };
+      currentPlan = planWith([row]);
+      useAppStore.setState({ schedulePlans: { [PLAN]: currentPlan }, interactionError: null });
+      calls = [];
+      stubFetch();
+
+      expect(await useAppStore.getState().undoSchedulePlanRow(PLAN, "r1")).toBe("error");
+      expect(useAppStore.getState().interactionError).toContain("前像不完整");
+      expect(calls.filter((c) => c.method === "PUT" || c.method === "POST" || c.method === "DELETE")).toEqual([]);
+      expect(calls.some((c) => c.url.endsWith("/undone"))).toBe(false);
+      // 没有进入「已撤销」态：行仍是未撤销
+      expect(useAppStore.getState().schedulePlans[PLAN]?.rows[0]?.result?.undone).toBeUndefined();
+    }
+  });
+
+  it("update 行撤销：前像里没值、但这次写动过的字段显式写 null 清空（没写过的字段不写 null）", async () => {
+    const beforeNoTime = { ...fullBefore, plainDate: undefined, startsAt: undefined, endsAt: undefined, endsDate: undefined, assigneeId: undefined };
+    const row = {
+      row_id: "r1",
+      op: "update" as const,
+      target_id: "T9",
+      display: { title: "旧标题", projectId: "p1", op: "update" as const, before: { plainDate: "2026-12-26" }, after: { plainDate: "2026-12-29", assigneeId: "m2" } },
+      write: { plainDate: "2026-12-29", assigneeId: "m2" },
+      result: { attempts: 1, succeeded: true, actual: { id: "T9", plainDate: "2026-12-29", assigneeId: "m2" }, before: beforeNoTime },
+    };
+    currentPlan = planWith([row]);
+    useAppStore.setState({ schedulePlans: { [PLAN]: currentPlan } });
+    stubFetch({
+      onSchedule: (call) => {
+        if (call.url.endsWith("/api/schedule/items/T9") && call.method === "PUT") return json({ item: { ...fullBefore } });
+        return undefined;
+      },
+    });
+
+    expect(await useAppStore.getState().undoSchedulePlanRow(PLAN, "r1")).toBe("ok");
+    const put = calls.find((c) => c.url.endsWith("/api/schedule/items/T9") && c.method === "PUT");
+    // 被写动过且前像没有 → 显式清空
+    expect(put?.body?.plainDate).toBeNull();
+    expect(put?.body?.assigneeId).toBeNull();
+    // 没被写动过且前像没有 → 不带这个键（不写 null）
+    expect(put?.body).not.toHaveProperty("endsDate");
+    expect(put?.body).not.toHaveProperty("startsAt");
+    // 前像有值的字段仍按原值写回
+    expect(put?.body?.title).toBe("旧标题");
+    expect(put?.body?.timelineRank).toBe("a0");
   });
 
   it("尚未写入（succeeded=false）的行不能撤销", async () => {
