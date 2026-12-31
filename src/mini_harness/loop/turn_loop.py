@@ -447,7 +447,9 @@ def _redact_write_result(name: str, arguments: Any, content: str) -> str:
     try:
         payload = json.loads(content)
     except ValueError:
-        return content
+        # 非 JSON 内容（典型：入参校验失败 —— Pydantic 错误文本带 `input_value='…'`，
+        # 非法传入的 title / reason / 时间值会回显在此）→ 确认卡写路径收敛为不含入参值的文案。
+        return f"工具 {name} 的入参不合法（确认卡写路径，不回显入参值）"
     if not isinstance(payload, dict):
         return content
     item = payload.get("item")
