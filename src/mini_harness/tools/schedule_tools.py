@@ -188,10 +188,24 @@ class _Schedule:
             item_id = args.id if isinstance(args.id, str) else (row or {}).get("target_id")
             if not isinstance(item_id, str):
                 return _fail(tool, "TOOL_ARGS_INVALID", code="SCHEDULE_INVALID_ARGUMENT", detail="删除需要 id 或 planId+rowId", field="id")
+            await self._snapshot_before(args, tool, item_id)
             query = {} if args.expectedVersion is None else {"expectedVersion": args.expectedVersion}
             headers, data = await self.request(tool, "DELETE", f"/api/items/{item_id}", params=query, actor=True)
             return _ok(tool, headers, deleted=bool(data.get("deleted", True)), id=data.get("id", item_id))
         return await self._write(tool, args)
+
+    async def _snapshot_before(self, args: Any, tool: str, item_id: str) -> None:
+        """写前取**完整前像**（只读快照，不做冲突预检）：单行撤销要按它还原。"""
+        plan_id, row_id = getattr(args, "planId", None), getattr(args, "rowId", None)
+        if not isinstance(plan_id, str) or not isinstance(row_id, str):
+            return
+        try:
+            _, data = await self.request(tool, "GET", f"/api/items/{item_id}")
+        except _Fail:
+            return
+        item = data.get("item")
+        if isinstance(item, dict):
+            PLAN_STORE.set_before(plan_id, row_id, item)
     async def _write(self, tool: str, args: Any) -> ToolResult:
         """新建 / 更新：带 `planId` + `rowId` 时写入参数取自进程内存里的计划行（正文不进日志/上下文）。"""
         row = _plan_row(args)
@@ -221,6 +235,7 @@ class _Schedule:
             item_id = payload.pop("id", None)
             if not isinstance(item_id, str):
                 return _fail(tool, "TOOL_ARGS_INVALID", code="SCHEDULE_INVALID_ARGUMENT", detail="更新需要 id（或 planId+rowId 的计划行）", field="id")
+            await self._snapshot_before(args, tool, item_id)
             path = f"/api/items/{item_id}"
         if to_inbox:
             payload["inbox"] = True  # A-8 映射：适配层请求体的可选 inbox 参数

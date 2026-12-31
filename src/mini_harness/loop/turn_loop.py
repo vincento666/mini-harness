@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -396,29 +397,79 @@ def _todo_event_payload(call: ToolCall, outcome: str) -> dict[str, Any] | None:
 
 
 _PLAN_CONFIRM_TOOL = "schedule_confirm_write_plan"
+_PLAN_WRITE_TOOLS = frozenset(
+    {"schedule_create_item", "schedule_update_item", "schedule_delete_item"}
+)
+# 写工具的排班正文（ADR-0083 §3.4：冲突调整重试的时间覆盖也在这里）：
+# 事件写入侧对确认卡写路径脱敏——只留标识与时长字段，title/日期/时间/reason 不进日志。
+_SCHEDULE_WRITE_BODY_KEYS = (
+    "title",
+    "plainDate",
+    "endsDate",
+    "startsAt",
+    "endsAt",
+    "estimatedMinutes",
+    "timelineRank",
+    "stageId",
+    "assigneeId",
+    "status",
+    "kind",
+    "projectId",
+)
+_SCHEDULE_WRITE_KEEP_KEYS = ("id", "planId", "rowId", "toInbox", "expectedVersion", "reason")
 
 
 def _redact_plan_arguments(name: Any, arguments: Any) -> dict[str, Any]:
     """确认卡计划正文不进会话事件日志（11 契约 §1 硬规则）。
 
-    `schedule_confirm_write_plan` 的 `rows[*]` 携带排班正文
-    （title/plainDate/startsAt/endsAt/reason）；
-    写入事件载荷时只留 `rowId` / `op` / `targetId` 与 `rows_count`，正文只在进程内存里。
+    - `schedule_confirm_write_plan`：`rows[*]` 携带排班正文
+      （title/plainDate/startsAt/endsAt/reason）→ 只留 `rowId` / `op` / `targetId` 与
+      `rows_count`，正文只在进程内存里。
+    - 三个写工具（`schedule_create_item` / `_update_item` / `_delete_item`）：显式传入的排班字段
+      （含冲突调整重试的时间覆盖与同值 body）→ 只留 `id` / `planId` / `rowId` / `toInbox` /
+      `expectedVersion` / `reason`，其余不落日志。
     别的工具原样返回。
     """
     raw = arguments if isinstance(arguments, dict) else {}
-    if name != _PLAN_CONFIRM_TOOL:
-        return dict(raw)
-    out = {key: value for key, value in raw.items() if key != "rows"}
-    rows = raw.get("rows")
-    if isinstance(rows, list):
-        out["rows_count"] = len(rows)
-        out["rows"] = [
-            {k: row[k] for k in ("rowId", "op", "targetId") if k in row}
-            for row in rows
-            if isinstance(row, dict)
-        ]
-    return out
+    if name == _PLAN_CONFIRM_TOOL:
+        out = {key: value for key, value in raw.items() if key != "rows"}
+        rows = raw.get("rows")
+        if isinstance(rows, list):
+            out["rows_count"] = len(rows)
+            out["rows"] = [
+                {k: row[k] for k in ("rowId", "op", "targetId") if k in row}
+                for row in rows
+                if isinstance(row, dict)
+            ]
+        return out
+    if (
+        name in _PLAN_WRITE_TOOLS
+        and isinstance(raw.get("planId"), str)
+        and isinstance(raw.get("rowId"), str)
+    ):
+        # 只脱敏确认卡写路径（带 planId+rowId）；非确认卡写路径行为不变。
+        return {key: value for key, value in raw.items() if key in _SCHEDULE_WRITE_KEEP_KEYS}
+    return dict(raw)
+
+
+def _redact_write_result(name: str, arguments: Any, content: str) -> str:
+    """确认卡写路径的 `tool/result` 不回显整条 item（排班正文不进 tool/result 与后续上下文）。"""
+    raw = arguments if isinstance(arguments, dict) else {}
+    on_plan_path = isinstance(raw.get("planId"), str) and isinstance(raw.get("rowId"), str)
+    if name not in _PLAN_WRITE_TOOLS or not on_plan_path or not content:
+        return content
+    try:
+        payload = json.loads(content)
+    except ValueError:
+        return content
+    if not isinstance(payload, dict):
+        return content
+    item = payload.get("item")
+    if isinstance(item, dict):
+        # 任何排班正文字段都不留在 tool/result：只留标识（结果回卡与单行撤销要 id）。
+        payload = {**payload, "item": {key: item[key] for key in ("id",) if key in item}}
+        return json.dumps(payload, ensure_ascii=False)
+    return content
 
 
 def _redact_plan_blocks(blocks: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -592,7 +643,7 @@ async def _dispatch_batch(
             "step_id": step_id,
             "tool_call_id": call.id,
             "outcome": dispatched.result.outcome,
-            "content": dispatched.result.content,
+            "content": _redact_write_result(call.name, call.arguments, dispatched.result.content),
         }
         if dispatched.result.meta is not None:
             result_payload.update(dispatched.result.meta)
