@@ -18,6 +18,7 @@ import Dialog from "./Dialog";
 import Icon, { type IconName } from "./icons";
 import KapokIcon from "./KapokIcon";
 import Popover from "./Popover";
+import ScheduleCard from "./ScheduleCard";
 import UsageBar from "./UsageBar";
 
 const PERMISSION_OPTIONS: readonly { mode: Preset; icon: IconName }[] = [
@@ -71,6 +72,9 @@ export default function Composer() {
   const decideApproval = useAppStore((state) => state.decideApproval);
   const decidedApprovals = useAppStore((state) => state.decidedApprovals);
   const answerQuestion = useAppStore((state) => state.answerQuestion);
+  const schedulePlans = useAppStore((state) => state.schedulePlans);
+  const loadSchedulePlan = useAppStore((state) => state.loadSchedulePlan);
+  const answerSchedulePlan = useAppStore((state) => state.answerSchedulePlan);
   const focusComposerNonce = useAppStore((state) => state.focusComposerNonce);
   const settings = useAppStore((state) => state.settings);
   const modelSwitch = useAppStore((state) => state.modelSwitch);
@@ -129,6 +133,30 @@ export default function Composer() {
     if (pendingId === null) return;
     if (!receivedAtRef.current.has(pendingId)) receivedAtRef.current.set(pendingId, Date.now());
   }, [pendingId]);
+
+  // 确认卡正文按 `plan_id` 从宿主内存重放（日志不含正文）；取不到 → 过期只读态。
+  const schedulePending = pending?.kind === "schedule" ? pending : null;
+  useEffect(() => {
+    if (schedulePending !== null) void loadSchedulePlan(schedulePending.id);
+  }, [schedulePending, loadSchedulePlan]);
+
+  async function submitSchedule(
+    body: Parameters<typeof answerSchedulePlan>[1],
+  ) {
+    if (schedulePending === null) return;
+    setBusy(true);
+    const result = await answerSchedulePlan(schedulePending.id, body);
+    setBusy(false);
+    if (result === "gone" || result === "error" || result === "ok") {
+      setDismissed((current) => new Set(current).add(schedulePending.id));
+    }
+  }
+
+  async function regenerateSchedule() {
+    if (schedulePending === null) return;
+    setDismissed((current) => new Set(current).add(schedulePending.id));
+    await sendMessage("重新生成日程写入计划");
+  }
 
   useEffect(() => {
     if (pending === null) {
@@ -368,7 +396,9 @@ export default function Composer() {
         : null
       : pending.kind === "approval"
         ? `等待审批 · ${pending.name}`
-        : "等待你的回答";
+        : pending.kind === "schedule"
+          ? "等待你确认日程写入计划"
+          : "等待你的回答";
   const liveTone =
     pending !== null ? "pending" : running ? "running" : "idle";
   const insertAtCursor = (fragment: string) => {
@@ -502,6 +532,17 @@ export default function Composer() {
               </div>
             </div>
           </div>
+        ) : pending.kind === "schedule" ? (
+          <ScheduleCard
+            mode="plan"
+            plan={schedulePlans[pending.id] ?? null}
+            expiresAt={pending.expiresAt}
+            nowMs={nowMs}
+            readonly={readonly}
+            busy={busy}
+            onSubmit={(body) => void submitSchedule(body)}
+            onRegenerate={() => void regenerateSchedule()}
+          />
         ) : (
           <div data-testid="question-bar" data-id={pending.id} className="approval">
             <p data-testid="question-text" className="approval-desc">
