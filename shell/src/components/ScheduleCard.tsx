@@ -1,8 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EventRecord } from "../core/events";
+import { useAppStore } from "../stores/app";
+import { useScheduleStore } from "../stores/schedule";
 import {
+  actualTimeLabel,
   defaultRowStates,
   decisionBody,
+  planRowChanged,
   editPlanRowTime,
   formatCountdown,
   remainingMs,
@@ -36,7 +40,9 @@ export interface ScheduleCardProps {
   busy?: boolean;
   onSubmit: (body: ReturnType<typeof decisionBody>) => void;
   onRegenerate: () => void;
-  /** 计划态「调整时间」；「去日程」与「撤销」由壳的日程面板承接。 */
+  /** 计划态「调整时间」的回写（改计划行、凭证作废）；缺省只做本地计划行改写。 */
+  onAdjustPlanRow?: (rowId: string, time: { plainDate: string; startsAt: string; endsAt: string }) => void;
+  /** 计划态「去日程」与结果态「撤销」由壳的日程面板承接。 */
   onOpenItem?: (itemId: string) => void;
 }
 
@@ -125,9 +131,7 @@ function PlanRow({
       <span data-testid={`schedule-project-${row.row_id}`}>{row.display.projectId}</span>
       {row.result?.succeeded === true ? (
         <span data-testid={`schedule-result-actual-${row.row_id}`} className="text-11 text-fg-muted">
-          {row.result.actual?.plainDate === undefined
-            ? "已写入（已按冲突调整）"
-            : `已写入 ${String(row.result.actual.plainDate)}`}
+          {planRowChanged(row) ? "已写入（已按冲突调整）" : "已写入"} {actualTimeLabel(row)}
         </span>
       ) : null}
       {row.op === "delete" ? null : (
@@ -174,6 +178,7 @@ export default function ScheduleCard({
   busy = false,
   onSubmit,
   onRegenerate,
+  onAdjustPlanRow,
 }: ScheduleCardProps) {
   const rows = useMemo(() => plan?.rows ?? [], [plan]);
   const [rowStates, setRowStates] = useState<Record<string, PlanRowState>>(() => defaultRowStates(rows));
@@ -286,6 +291,7 @@ export default function ScheduleCard({
             const edited = editPlanRowTime(shownRows, states, row.row_id, time);
             setLocalRows(edited.rows);
             setRowStates(edited.states);
+            onAdjustPlanRow?.(row.row_id, time);
           }}
         />
       ))}
@@ -364,6 +370,179 @@ export function ScheduleResultRow({
         ) : null}
       </RowFrame>
     </CardShell>
+  );
+}
+
+/** 结果态卡片：执行后（或已整批否决）同一张 `kind:'schedule'` 卡片转为结果态，行内显示
+ *  实际写入参数与「已按冲突调整」，并提供 调整时间/去日程/**单行**撤销（没有整批撤销）。 */
+export function ScheduleResultCard({
+  plan,
+  rejected = false,
+  readonly = false,
+  busy = false,
+  onAdjustTime,
+  onUndoRow,
+  onRegenerate,
+  onOpenItem,
+}: {
+  plan: SchedulePlanView | null;
+  rejected?: boolean;
+  readonly?: boolean;
+  busy?: boolean;
+  onAdjustTime?: (rowId: string, time: { plainDate: string; startsAt: string; endsAt: string }) => void;
+  onUndoRow?: (rowId: string) => void;
+  onRegenerate?: () => void;
+  onOpenItem?: (itemId: string) => void;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ plainDate: "", startsAt: "", endsAt: "" });
+  if (plan === null) {
+    return (
+      <CardShell>
+        <p data-testid="schedule-result-note" className="approval-desc">
+          计划正文已不可用（进程结束或已过期）。
+        </p>
+      </CardShell>
+    );
+  }
+  const isRejected = rejected || plan.status === "rejected";
+  return (
+    <CardShell>
+      <span data-testid="schedule-badge" data-state={isRejected ? "rejected" : plan.status}>
+        {isRejected ? "已否决" : "已执行"}
+      </span>
+      {isRejected ? (
+        <p data-testid="schedule-rejected-note" className="approval-desc">
+          已整批否决，未执行任何改动；可引用这条消息回复修改意见，或直接重新生成新计划。
+        </p>
+      ) : null}
+      {plan.rows.map((row) => {
+        const res = row.result ?? null;
+        const written = res?.succeeded === true;
+        const itemId = row.target_id ?? (typeof res?.actual?.item_id === "string" ? res.actual.item_id : null);
+        return (
+          <RowFrame key={row.row_id} rowId={row.row_id} className="is-res">
+            <span
+              data-testid={`schedule-result-tag-${row.row_id}`}
+              data-status={written ? "written" : "skipped"}
+            >
+              {written ? "已写入" : "未执行"}
+            </span>
+            <span data-testid={`schedule-title-${row.row_id}`}>{row.display.title}</span>
+            <span data-testid={`schedule-time-${row.row_id}`}>
+              {written ? actualTimeLabel(row) : timeLabel(row.display.before ?? row.display.after ?? null)}
+            </span>
+            {written && planRowChanged(row) ? (
+              <span data-testid={`schedule-adjusted-${row.row_id}`}>已按冲突调整</span>
+            ) : null}
+            <button
+              type="button"
+              data-testid={`schedule-retime-${row.row_id}`}
+              disabled={readonly || busy || !written || row.op === "delete"}
+              onClick={() => {
+                if (editing === row.row_id) {
+                  onAdjustTime?.(row.row_id, draft);
+                  setEditing(null);
+                } else {
+                  const actual = row.result?.actual ?? {};
+                  setDraft({
+                    plainDate: typeof actual.plainDate === "string" ? actual.plainDate : "",
+                    startsAt: typeof actual.startsAt === "string" ? actual.startsAt : "",
+                    endsAt: typeof actual.endsAt === "string" ? actual.endsAt : "",
+                  });
+                  setEditing(row.row_id);
+                }
+              }}
+            >
+              {editing === row.row_id ? "保存时间" : "调整时间"}
+            </button>
+            <button
+              type="button"
+              data-testid={`schedule-view-${row.row_id}`}
+              disabled={readonly || itemId === null}
+              onClick={() => (itemId === null ? undefined : onOpenItem?.(itemId))}
+            >
+              去日程
+            </button>
+            {written ? (
+              <button
+                type="button"
+                data-testid={`schedule-undo-${row.row_id}`}
+                disabled={readonly || busy}
+                onClick={() => onUndoRow?.(row.row_id)}
+              >
+                撤销
+              </button>
+            ) : null}
+            {editing === row.row_id ? (
+              <span data-testid={`schedule-edit-${row.row_id}`}>
+                <input aria-label="日期" value={draft.plainDate} onChange={(event) => setDraft({ ...draft, plainDate: event.target.value })} />
+                <input aria-label="开始" value={draft.startsAt} onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })} />
+                <input aria-label="结束" value={draft.endsAt} onChange={(event) => setDraft({ ...draft, endsAt: event.target.value })} />
+              </span>
+            ) : null}
+          </RowFrame>
+        );
+      })}
+      {isRejected ? null : (
+        <div className="approval-actions">
+          <button type="button" data-testid="schedule-regen" disabled={readonly || busy} onClick={() => onRegenerate?.()}>
+            重新生成
+          </button>
+        </div>
+      )}
+    </CardShell>
+  );
+}
+
+/** 结果态卡片的会话流入口：按 `plan_id` 从宿主内存重取正文（结果回卡可见），绑定单行撤销。 */
+export function ScheduleResultView({
+  planId,
+  rejected,
+}: {
+  planId: string;
+  rejected: boolean;
+}) {
+  const plan = useAppStore((state) => state.schedulePlans[planId] ?? null);
+  const refreshSchedulePlan = useAppStore((state) => state.refreshSchedulePlan);
+  const adjustSchedulePlanRow = useAppStore((state) => state.adjustSchedulePlanRow);
+  const undoSchedulePlanRow = useAppStore((state) => state.undoSchedulePlanRow);
+  const recordCount = useAppStore((state) => state.projection.records.length);
+  const [busy, setBusy] = useState(false);
+  // 工具结果落盘后随记录数重取一次（结果回卡可见：实际写入参数）。
+  useEffect(() => {
+    void refreshSchedulePlan(planId);
+  }, [planId, recordCount, refreshSchedulePlan]);
+  useEffect(() => {
+    void refreshSchedulePlan(planId);
+  }, [planId, refreshSchedulePlan]);
+  return (
+    <ScheduleResultCard
+      plan={plan}
+      rejected={rejected}
+      busy={busy}
+      onUndoRow={(rowId) => {
+        setBusy(true);
+        void undoSchedulePlanRow(planId, rowId).finally(() => setBusy(false));
+      }}
+      onAdjustTime={(rowId, time) => {
+        const row = plan?.rows.find((item) => item.row_id === rowId);
+        const itemId =
+          row?.target_id ??
+          (typeof row?.result?.actual?.item_id === "string" ? row.result.actual.item_id : null);
+        if (itemId === null || itemId === undefined) {
+          void adjustSchedulePlanRow(planId, rowId, time);
+          return;
+        }
+        void useScheduleStore.getState().writeItem(itemId, {
+          plainDate: time.plainDate === "" ? null : time.plainDate,
+          startsAt: time.startsAt === "" ? null : time.startsAt,
+          endsAt: time.endsAt === "" ? null : time.endsAt,
+        });
+      }}
+      onRegenerate={() => void useAppStore.getState().sendMessage("重新生成日程写入计划")}
+      onOpenItem={(itemId) => useAppStore.getState().openScheduleItem(itemId)}
+    />
   );
 }
 

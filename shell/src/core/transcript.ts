@@ -45,7 +45,8 @@ export type TranscriptRow =
       summary: string | null;
       expandable: boolean;
     }
-  | { kind: "context-error"; seq: number; code: string; detail: string };
+  | { kind: "context-error"; seq: number; code: string; detail: string }
+  | { kind: "schedule-result"; planId: string; rejected: boolean; seq: number };
 
 interface ProvisionalRows {
   message?: Extract<TranscriptRow, { kind: "message" }>;
@@ -449,6 +450,19 @@ export function transcript(records: readonly EventRecord[]): TranscriptRow[] {
       }
       case "model/request": {
         if (open !== null) open.steps += 1;
+        break;
+      }
+      case "question/answered": {
+        // 确认卡决策落盘后，同一张卡片转为结果态（行内显示实际写入与单行撤销）。
+        if (record.payload.kind !== "schedule-plan") break;
+        const planId = record.payload.plan_id ?? record.payload.question_id;
+        if (typeof planId !== "string") break;
+        rows.push({
+          kind: "schedule-result",
+          planId,
+          rejected: record.payload.reject_all === true,
+          seq: record.seq,
+        });
         break;
       }
       case "compaction/summary": {
