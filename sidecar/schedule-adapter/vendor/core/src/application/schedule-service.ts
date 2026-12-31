@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { rm, unlink as unlinkRaw } from "node:fs/promises";
+import { cp, rm, unlink as unlinkRaw } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 
 import { z } from "zod";
@@ -47,6 +47,7 @@ import {
   readJsonIfExists,
   writeJsonAtomic as writeJsonRaw,
 } from "../storage/json-files.js";
+import { importWorkspace } from "./transfer.js";
 
 export interface PendingItem {
   proposalId: string;
@@ -869,6 +870,17 @@ async function replay(
   record: z.infer<typeof recordSchema>,
   side: "before" | "after",
 ): Promise<void> {
+  if (record.backupDir) {
+    if (side === "after") {
+      await importWorkspace(root, record.data, record.backupsRoot as string);
+      return;
+    }
+    for (const name of ["workspace.json", "projects", "items"]) {
+      await rm(join(root, name), { recursive: true, force: true });
+      await cp(join(record.backupDir, name), join(root, name), { recursive: true });
+    }
+    return;
+  }
   const changes = side === "before" ? [...record.changes].reverse() : record.changes;
   for (const change of changes) {
     const value = change[side];
@@ -885,6 +897,23 @@ const WRITES: Record<string, (root: string, args: any[]) => Promise<unknown>> = 
   delete_item: (root, [id]) => deleteItem(root, id),
   put_project: (root, [input]) => putProject(root, input),
   delete_project: (root, [id]) => deleteProject(root, id),
+  add_stage: (root, [input]) => addStage(root, input),
+  set_stage_wip_limit: (root, [id, wipLimit]) => setStageWipLimit(root, id, wipLimit),
+  rename_stage: (root, [id, title]) => renameStage(root, id, title),
+  recolor_stage: (root, [id, colorToken]) => recolorStage(root, id, colorToken),
+  move_stage: (root, [id, direction]) => moveStage(root, id, direction),
+  delete_stage: (root, [id]) => deleteStage(root, id),
+  set_daily_capacity_minutes: (root, [minutes]) => setDailyCapacityMinutes(root, minutes),
+  set_week_start: (root, [weekStart]) => setWeekStart(root, weekStart),
+  enable_team_dimension: (root, [name]) => enableTeamDimension(root, name),
+  add_member: (root, [input]) => addMember(root, input),
+  remove_member: (root, [id]) => removeMember(root, id),
+  set_members: (root, [members]) => setMembers(root, members),
+  start_timer: (root, [itemId, mode, now]) => startTimer(root, itemId, mode, now),
+  pause_timer: (root, [now]) => pauseTimer(root, now),
+  resume_timer: (root, [now]) => resumeTimer(root, now),
+  stop_timer: (root, [now]) => stopTimer(root, now),
+  import_workspace: (root, [data, backupsRoot]) => importWorkspace(root, data, backupsRoot),
 };
 
 export async function commitWrite(
@@ -903,16 +932,23 @@ export async function commitWrite(
     (change) => JSON.stringify(change.before) !== JSON.stringify(change.after),
   );
   pending = [];
-  if (changes.length === 0) {
+  const isImport = op === "import_workspace";
+  if (changes.length === 0 && !isImport) {
     return { result, committed: false };
   }
   const journal = await readJournal(root);
-  journal.undo.push({
-    op,
-    ids: changes.map((change) => basename(change.path, ".json")),
-    changes,
-    data: null,
-  });
+  journal.undo.push(
+    isImport
+      ? {
+          op,
+          ids: [],
+          changes: [],
+          backupDir: (result as { backupDir: string }).backupDir,
+          backupsRoot: args[1],
+          data: args[0],
+        }
+      : { op, ids: changes.map((change) => basename(change.path, ".json")), changes, data: null },
+  );
   if (journal.undo.length > undoDepth) {
     journal.undo.shift();
   }

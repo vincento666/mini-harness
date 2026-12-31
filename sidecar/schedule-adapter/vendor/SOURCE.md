@@ -50,3 +50,4 @@ P1–P7 逐条登记（补丁号 + 目标文件 + 说明）；漂移检查把已
 - 源仓复核：`git status --porcelain` 为空，HEAD 仍在 `main`（未切分支、未回写）。
 - 漂移检查实跑：`python3 scripts/check-vendored-core-drift.py` 退出码 0（15 项 OK / 0 漂移）。
 - PR-1（2026-12-31）：P1 落地；漂移检查退出码 0（PATCHED 1 / OK 14）。
+- PR-2a / 2b（2026-12-31）：P2 落地（表驱动覆盖 21 个写函数 + import 逆操作复用备份）；漂移检查退出码 0（PATCHED 3 / OK 12）；`tsc --noEmit` 退出码 0；`vitest run` 25/25。
