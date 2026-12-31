@@ -72,3 +72,10 @@
 - [x] B 拒绝撤销：壳 `undoSchedulePlanRow` 前像缺失／不完整 → 拒绝并明确提示（不写 null／默认值）；有前像则 update 按完整前像写回、delete 按前像重建；判据 `shell/tests/schedule-undo.test.ts`（create / update / delete / 前像缺失 / 前像不完整 / 未写入行）
 - [x] B 已撤销态：`POST /sessions/{session_id}/schedule-plans/{plan_id}/rows/{row_id}/undone`（`cli/host.py` `_post_schedule_plan_row_undone`、`schedule_plan.py` `mark_undone`，已撤销/未写入 409）；结果态卡片按钮禁用 + 「已撤销」、再次调用不发写请求；判据 `tests/test_schedule_confirm_card_http.py::test_host_plan_undone_endpoint_marks_once` 与 `shell/tests/schedule-undo.test.ts`
 - [x] 中等：计划卡行时间不显示「待定」——delete 行与只改时段的 update 行按 before+after 合并（`core/schedule-card.ts` `mergedTime`，`ScheduleCard.tsx` 行时间用它）；shell 测试 fixture 的 `after: null` 改成内核一致的 `after: {}` 并补只改时段行
+
+## 9. 第三轮独立复核返工（B1 create 行撤销 / B2 update 前像不完整 / 顺带）
+
+- [x] B1 create 行单行撤销只凭 `actual.item_id` 删除该条、**不要求 before**（`shell/src/stores/app.ts` `undoSchedulePlanRow`：before 校验移到 update/delete 分支）；测试夹具改真实形状（无 before）+ 真实凭证链（`approval="ask"`）判据 `tests/test_schedule_confirm_card_http.py::test_real_credential_chain_create_row_has_actual_id_without_before`（`result_of` 有 `actual.item_id`、无 before 键、undone=false；宿主 undone 200）
+- [x] B2 update 行写回前校验前像齐备（`core/schedule-card.ts` `updateBeforeMissing`：kind/title/projectId/status 非空 + 时间对成对）→ 不齐备拒绝并提示（不 PUT、不标 undone）；写回体只写 workbench PUT 白名单可写字段（`updateUndoPatch`：前像有值写回；前像无值但 `write ∪ actual` 写动过的字段显式 null 清空；没写动过的不带键）；判据 `shell/tests/schedule-undo.test.ts` 两条
+- [x] 顺带：`turn_loop._SCHEDULE_WRITE_KEEP_KEYS` 去掉 `reason`（写工具入参不含 reason；非法调用带 reason 也不落日志）；删未用常量 `_SCHEDULE_WRITE_BODY_KEYS`；判据 `tests/test_schedule_confirm_card.py::test_redact_plan_arguments_drops_reason_on_plan_write_path`
+- [x] 报告：提交数/行数/终末 HEAD 更正；只记录不修三条（撤销写回体与真实 workbench 字段严格性 / `approval="auto"` 边界 / 快照 GET 失败后该行不可撤销）
