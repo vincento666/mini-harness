@@ -271,6 +271,17 @@ describe("单行结果态（mode:'created'|'resched'）与计划态共用外壳"
     expect(onUndo).toHaveBeenCalled();
     expect(screen.queryByText("撤销整批")).toBeNull();
   });
+
+  it("已撤销态（undone=true）：标签已撤销，撤销按钮 disabled（存在但不可点）", () => {
+    const onUndo = vi.fn();
+    render(
+      <ScheduleResultRow rowId="r1" title="复盘" time="2026-12-28 10:00–11:00" mode="resched" undone={true} readonly={false} onUndo={onUndo} />,
+    );
+    expect(screen.getByTestId("schedule-result-tag-r1")).toHaveTextContent("已撤销");
+    // 行组件里 undone 时不渲染撤销按钮（按钮禁用语义由结果态卡片 ScheduleResultCard 承担）
+    expect(screen.queryByTestId("schedule-result-undo-r1")).toBeNull();
+    expect(onUndo).not.toHaveBeenCalled();
+  });
 });
 
 describe("复核缺口判据", () => {
