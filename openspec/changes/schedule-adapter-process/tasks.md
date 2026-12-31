@@ -28,7 +28,7 @@
 - [x] 3.1 `sidecar/schedule-adapter/package.json` + `pnpm-lock.yaml`（pnpm 10.28.2）+ `tsconfig.json`（PR-3a；lockfile 958 行体积豁免，用户 2026-12-31 09:46 裁）；`vitest.config.ts` 与 `.gitignore` 随 PR-6
 - [x] 3.2 `src/adapter.ts`：`node:http` 单文件路由表、错误信封、epoch/revision 头、actor 边界
 - [x] 3.3 只读面：`GET state` / `GET items/{id}` / `GET export`（判据 A5）
-- [ ] 3.4 `scripts/gate.sh`：`tsc --noEmit` + `vitest run` + 漂移检查（判据 A1–A3）
+- [x] 3.4 `scripts/gate.sh`：`tsc --noEmit` + `vitest run` + 漂移检查（判据 A1–A3；PR-6 落地，vitest 步骤钉住 1 条已知失败，见 6.3）
 
 ## PR-4a · items 写面
 
@@ -47,9 +47,15 @@
 
 ## PR-6 · tests/core 逐字节基线（体积豁免）
 
-- [ ] 6.1 17 文件 / 2,168 行逐字节纳入，sha256 与 `690eed0` 一致
-- [ ] 6.2 纳入 `SOURCE.md` 清单与漂移检查对账口径（判据 A1）
-- [ ] 6.3 门禁 `vitest run` 全绿：92 个基线用例 + 本轮契约测试（判据 A3）
+- [x] 6.1 17 文件 / 2,168 行逐字节纳入，sha256 与 `690eed0` 一致（OK 17 / BAD 0）
+- [x] 6.2 纳入 `SOURCE.md` 清单与漂移检查对账口径（判据 A1）：`共 32 项：OK 29 / PATCHED 3 / DRIFT 0 / MISSING 0 / EXTRA 0 / PATCH_UNKNOWN 0`
+- [x] 6.3 门禁 `vitest run`：128 passed / 1 failed（判据 A3，2026-12-31 人审裁）——92 条基线用例 91 通过，钉住 1 条 `stage-wip-limit.test.ts` 的「013.2 the delete / undo restore …」：它读冻结源 `web/app/prototype/workspace.tsx`，按 ADR-0082 §4 不在副本范围；`gate.sh` 只放行这一条，其余失败一律红。本轮契约测试 37 条全通过
+
+## 体积实测（2026-12-31 人审接受偏差）
+
+- 自写行数（`git diff --numstat 8c16a88c HEAD` + PR-6，剔除 lockfile 958、openspec 文档、逐字节副本 2,168）：**+1,075**（非测试 +667）。
+- 对照上一轮估算基线 1,000–1,400 与「减 50%」目标 500–700：含测试未达标（非测试 667 落在目标区间内）。人审 2026-12-31 裁「接受实测、不删功能、不削覆盖」。
+- 未达标主因：独立核对的 5 项补正净增约 88 行（undo 记录 ids 精度、`ScheduleError`、4 条断言）；契约测试覆盖 21 个 op + 8 条行为用例本身 408 行。
 
 ## 收尾
 

@@ -26,6 +26,23 @@
 | `sidecar/schedule-adapter/vendor/core/src/today.ts` | `packages/core/src/today.ts` | `00e90fbc81c245b43e465c1c98654bf74be681fd7f82637cb597516ebf7d5edd` |
 | `sidecar/schedule-adapter/vendor/core/src/wall-clock.ts` | `packages/core/src/wall-clock.ts` | `e9781b30bb440e22aaa6eb8f5cff095d245fdc6a0216e27ab3c9fcf6e8691e76` |
 | `sidecar/schedule-adapter/vendor/core/tsconfig.json` | `packages/core/tsconfig.json` | `3880dd26d3d29bb499bd3fac8328076b811b1839696b6a6a4d379d570cb61365` |
+| `sidecar/schedule-adapter/vendor/tests/core/delete-project.test.ts` | `tests/core/delete-project.test.ts` | `ef104b1b9de008885c7b6b1f11b8474dcef03036420a7b1ac35790722971a242` |
+| `sidecar/schedule-adapter/vendor/tests/core/item-actual-minutes.test.ts` | `tests/core/item-actual-minutes.test.ts` | `df72632cad97a30814ae7a7decefebd00f4fa83fb9235d4d06b3f3cacecf6c98` |
+| `sidecar/schedule-adapter/vendor/tests/core/item-ends-date.test.ts` | `tests/core/item-ends-date.test.ts` | `b33d318bd5f752bec9707725c545eb5aa00082f9959b28650c3d359246b25179` |
+| `sidecar/schedule-adapter/vendor/tests/core/item-estimated-minutes.test.ts` | `tests/core/item-estimated-minutes.test.ts` | `c321939ff8bd6ac2cf65970e3124ab712e8749b10cccba4cfa2955b79a022222` |
+| `sidecar/schedule-adapter/vendor/tests/core/item-time.test.ts` | `tests/core/item-time.test.ts` | `fd39fcd7052ac6c9cd071da91daf3a2090b6c56027a025a95026929132e2a55b` |
+| `sidecar/schedule-adapter/vendor/tests/core/package-smoke.test.ts` | `tests/core/package-smoke.test.ts` | `609e7d5868595905f5ebf81a21e3aef0d6719275dedf04483dae0720e36e72e2` |
+| `sidecar/schedule-adapter/vendor/tests/core/put-project.test.ts` | `tests/core/put-project.test.ts` | `d71df1b7f4666c58a57e25f864ea5ebf0b2cd669ab31bc74feaa17e4cf693452` |
+| `sidecar/schedule-adapter/vendor/tests/core/stage-wip-limit.test.ts` | `tests/core/stage-wip-limit.test.ts` | `9327e415ff6863812886eb5087bcaf8ac6f15fdce9faeaff3e7083128b4325a1` |
+| `sidecar/schedule-adapter/vendor/tests/core/stages.test.ts` | `tests/core/stages.test.ts` | `8ff96d8a63fe7267e8ad6554c9764fbfe24cfb27cad699af96b3b2e57a1404d7` |
+| `sidecar/schedule-adapter/vendor/tests/core/team-dimension.test.ts` | `tests/core/team-dimension.test.ts` | `a476422568942594fa3789b760a328129963c478357e1674f9790bdee75a1965` |
+| `sidecar/schedule-adapter/vendor/tests/core/timer.test.ts` | `tests/core/timer.test.ts` | `a059540135675feed7779bd6d1a73ca3ed9d7901505ea38acc4a05789aa39703` |
+| `sidecar/schedule-adapter/vendor/tests/core/today.test.ts` | `tests/core/today.test.ts` | `194126cc6aba68f6c2f8a6ef249a0ce2d37afeb832eb5da3e8e5609d703e81dd` |
+| `sidecar/schedule-adapter/vendor/tests/core/wall-clock.test.ts` | `tests/core/wall-clock.test.ts` | `164028ffd6ef9ecf9b342fce77676e493b50010c88d10a73ad742855bf268260` |
+| `sidecar/schedule-adapter/vendor/tests/core/workspace-capacity.test.ts` | `tests/core/workspace-capacity.test.ts` | `0b394571ff1a299c30496215cfe7fed6913357b053c0ce0d0494058fe90c8e3f` |
+| `sidecar/schedule-adapter/vendor/tests/core/workspace-stages-schema.test.ts` | `tests/core/workspace-stages-schema.test.ts` | `926ca5ded63e8a998032d05da10a6840e6d9b3d98379814b99a0e9e69f88d086` |
+| `sidecar/schedule-adapter/vendor/tests/core/workspace-timer-schema.test.ts` | `tests/core/workspace-timer-schema.test.ts` | `072ebcdf2e6a0b598387a33b4c05ffbe005fa86db45d70d78e8abf8cf468b93d` |
+| `sidecar/schedule-adapter/vendor/tests/core/workspace-week-start.test.ts` | `tests/core/workspace-week-start.test.ts` | `8bd1b6b422c2fa9d37042e650f6c976d675b9ad6607be05efa894d076165baf2` |
 
 ## 已声明补丁（有意偏差，P1–P7）
 

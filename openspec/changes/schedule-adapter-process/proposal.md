@@ -47,7 +47,7 @@
 | --- | --- | --- |
 | A1 | 补丁文件判 PATCHED、未改文件 sha256 不变 | `python3 scripts/check-vendored-core-drift.py` 退出码 0 |
 | A2 | TS 类型门 | `sidecar/schedule-adapter/scripts/gate.sh` 的 `tsc --noEmit` 退出码 0 |
-| A3 | 契约测试 + 冻结源基线测试 | 同一脚本的 `vitest run` 退出码 0 |
+| A3 | 契约测试 + 冻结源基线测试 | 同一脚本的 vitest 步骤：128 passed / 1 failed，失败只许是钉住的那 1 条（副本范围外读盘，2026-12-31 人审裁，见 `tasks.md` 6.3），其余失败即红 |
 | A4 | undo/redo 覆盖 21 个写函数、逆序回放、中途失败不自动回滚、栈深度 50、新写清 redo | 参数化用例（每 op：写 → undo 复原 → redo 复现） |
 | A5 | `GET /items/{id}` 404 `SCHEDULE_ITEM_NOT_FOUND`；错误信封同时带 `error` 与 `errorDetail` | 契约测试 |
 | A6 | epoch/revision：已提交写恰好 +1，校验失败 / 无写入不推进；SSE `ready`/`changed`/`resync` 与 `Last-Event-ID` 重放、跳号 `requiresResync` | 契约测试 |

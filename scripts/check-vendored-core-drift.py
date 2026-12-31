@@ -21,7 +21,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = ROOT / "sidecar" / "schedule-adapter" / "vendor" / "SOURCE.md"
-VENDOR_PREFIX = "sidecar/schedule-adapter/vendor/core/"
+VENDOR_PREFIXES = (
+    "sidecar/schedule-adapter/vendor/core/",
+    "sidecar/schedule-adapter/vendor/tests/core/",
+)
 
 MANIFEST_SECTION = "文件清单"
 PATCH_SECTION = "已声明补丁"
@@ -95,13 +98,13 @@ def parse_manifest(path: Path) -> tuple[list[Entry], list[Patch], list[str]]:
             if digest is None or len(tokens) < 2:
                 continue  # 表头或分隔行
             target, source = tokens[0], tokens[1]
-            if not target.startswith(VENDOR_PREFIX):
+            if not target.startswith(VENDOR_PREFIXES):
                 errors.append(f"{path}:{lineno} 目标越出副本目录：{target}")
                 continue
             entries.append(Entry(target=target, source=source, sha256=digest.group(0)))
             continue
 
-        targets = [token for token in tokens if token.startswith(VENDOR_PREFIX)]
+        targets = [token for token in tokens if token.startswith(VENDOR_PREFIXES)]
         if not targets:
             continue  # 表头或说明行
         patch_id = cells[0].strip("` ") if cells else "?"
@@ -120,19 +123,20 @@ def parse_manifest(path: Path) -> tuple[list[Entry], list[Patch], list[str]]:
 
 def collect_vendor_files(root: Path) -> tuple[list[str], list[str]]:
     """返回（参与判定的文件、未参与判定的构建/依赖产物），路径为相对仓库根的 posix。"""
-    vendor_root = root / VENDOR_PREFIX
     tracked: list[str] = []
     skipped: list[str] = []
-    if not vendor_root.is_dir():
-        return tracked, skipped
-    for path in sorted(vendor_root.rglob("*")):
-        if not path.is_file():
+    for prefix in VENDOR_PREFIXES:
+        vendor_root = root / prefix
+        if not vendor_root.is_dir():
             continue
-        rel = path.relative_to(root).as_posix()
-        if IGNORED_DIRS & set(path.relative_to(vendor_root).parts) or rel.endswith(IGNORED_SUFFIXES):
-            skipped.append(rel)
-            continue
-        tracked.append(rel)
+        for path in sorted(vendor_root.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            if IGNORED_DIRS & set(path.relative_to(vendor_root).parts) or rel.endswith(IGNORED_SUFFIXES):
+                skipped.append(rel)
+                continue
+            tracked.append(rel)
     return tracked, skipped
 
 
