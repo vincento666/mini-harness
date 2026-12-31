@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  actualTimeLabel,
   defaultRowStates,
+  planRowChanged,
   decisionBody,
   editPlanRowTime,
   setAllAdopt,
@@ -14,8 +16,9 @@ import {
   type SchedulePlanView,
 } from "../src/core/schedule-card";
 import type { EventRecord } from "../src/core/events";
+import { transcript } from "../src/core/transcript";
 import { pendingInteractions } from "../src/core/pending";
-import ScheduleCard, { ScheduleResultRow } from "../src/components/ScheduleCard";
+import ScheduleCard, { ScheduleResultCard, ScheduleResultRow } from "../src/components/ScheduleCard";
 
 afterEach(cleanup);
 
@@ -219,5 +222,87 @@ describe("单行结果态（mode:'created'|'resched'）与计划态共用外壳"
     fireEvent.click(screen.getByTestId("schedule-result-undo-r1"));
     expect(onUndo).toHaveBeenCalled();
     expect(screen.queryByText("撤销整批")).toBeNull();
+  });
+});
+
+describe("复核缺口判据", () => {
+  it("带 source:'plan_card' 的 approval/request 不变成待审批条", () => {
+    const records = [
+      event("approval/request", { tool_call_id: "c9", name: "schedule_create_item", arguments: { planId: "p", rowId: "r1" }, source: "plan_card", plan_id: "p", row_id: "r1" }),
+    ];
+    expect(pendingInteractions(records)).toEqual([]);
+    // 没有 source 的审批照常是待审批
+    const plain = pendingInteractions([event("approval/request", { tool_call_id: "c1", name: "bash", arguments: {} })]);
+    expect(plain).toHaveLength(1);
+  });
+
+  it("计划值 vs 实际值差异：只有时间真的变了才标「已按冲突调整」，并显示实际时间", () => {
+    const base = { ...rows[0]!, write: { plainDate: "2026-12-28", startsAt: "10:00", endsAt: "11:00" } };
+    const unchanged = { ...base, result: { attempts: 1, succeeded: true, actual: { plainDate: "2026-12-28", startsAt: "10:00", endsAt: "11:00" } } };
+    expect(planRowChanged(unchanged)).toBe(false);
+    const adjusted = { ...base, result: { attempts: 2, succeeded: true, actual: { plainDate: "2026-12-28", startsAt: "16:00", endsAt: "17:00" } } };
+    expect(planRowChanged(adjusted)).toBe(true);
+    expect(actualTimeLabel(adjusted)).toBe("2026-12-28 16:00–17:00");
+    // delete 行没有 plainDate 也不再误显示
+    const del = { ...rows[1]!, result: { attempts: 1, succeeded: true, actual: { id: "T2" } } };
+    expect(planRowChanged(del)).toBe(false);
+  });
+
+  it("结果态卡片：行内显示实际写入与「已按冲突调整」；只有单行撤销，没有撤销整批", () => {
+    const onUndoRow = vi.fn();
+    const resultPlan: SchedulePlanView = {
+      ...plan,
+      status: "answered",
+      rows: [
+        { ...rows[0]!, result: { attempts: 2, succeeded: true, actual: { plainDate: "2026-12-28", startsAt: "16:00", endsAt: "17:00" } } },
+        { ...rows[1]!, result: { attempts: 1, succeeded: true, actual: { id: "T2" } } },
+      ],
+    };
+    render(<ScheduleResultCard plan={resultPlan} onUndoRow={onUndoRow} />);
+    expect(screen.getByTestId("schedule-adjusted-r1")).toHaveTextContent("已按冲突调整");
+    expect(screen.getByTestId("schedule-time-r1")).toHaveTextContent("2026-12-28 16:00–17:00");
+    expect(screen.queryByTestId("schedule-adjusted-r2")).toBeNull();
+    fireEvent.click(screen.getByTestId("schedule-undo-r1"));
+    expect(onUndoRow).toHaveBeenCalledWith("r1");
+    expect(screen.queryByText("撤销整批")).toBeNull();
+    expect(screen.queryByTestId("schedule-undo-all")).toBeNull();
+  });
+
+  it("已整批否决：结果态显示已否决，无撤销", () => {
+    render(<ScheduleResultCard plan={{ ...plan, status: "rejected" }} rejected onUndoRow={() => {}} />);
+    expect(screen.getByTestId("schedule-rejected-note")).toHaveTextContent("已整批否决");
+    expect(screen.queryByTestId("schedule-undo-r1")).toBeNull();
+  });
+
+  it("计划按 plan_id 重挂 key：A→B 切计划后行状态不串（新计划默认采纳勾选、落 inbox 关）", () => {
+    const planA: SchedulePlanView = { ...plan, plan_id: "PA" };
+    const planB: SchedulePlanView = { ...plan, plan_id: "PB", rows: [{ ...rows[0]!, row_id: "r9", display: { ...rows[0]!.display, title: "B 计划行" } }] };
+    const { rerender } = render(
+      <ScheduleCard key={planA.plan_id} mode="plan" plan={planA} expiresAt={planA.expires_at} nowMs={0} onSubmit={() => {}} onRegenerate={() => {}} />,
+    );
+    // 在 A 上打开落 inbox（改状态）
+    fireEvent.click(screen.getByTestId("schedule-all-inbox"));
+    expect(screen.getByTestId("schedule-inbox-r1")).toHaveAttribute("aria-checked", "true");
+    // 切到 B（同一组件位置，key 不同 → 重新挂载，状态不继承）
+    rerender(
+      <ScheduleCard key={planB.plan_id} mode="plan" plan={planB} expiresAt={planB.expires_at} nowMs={0} onSubmit={() => {}} onRegenerate={() => {}} />,
+    );
+    expect(screen.getByTestId("schedule-title-r9")).toHaveTextContent("B 计划行");
+    expect(screen.getByTestId("schedule-inbox-r9")).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("schedule-adopt-r9")).toBeChecked();
+  });
+});
+
+describe("会话流里的结果态行", () => {
+  it("question/answered（schedule-plan）产出 schedule-result 行，供会话流渲染结果态卡片", () => {
+    const rowsOut = transcript([
+      event("question/asked", { question_id: "pl1", question: "日程写入计划：1 条待确认", options: [], kind: "schedule-plan", round: 1, max_rounds: 3, rows_count: 1 }, 0),
+      event("question/answered", { question_id: "pl1", plan_id: "pl1", kind: "schedule-plan", rows: [], reject_all: false, opinion: "" }, 1),
+    ]);
+    const hit = rowsOut.find((row) => row.kind === "schedule-result");
+    expect(hit).toMatchObject({ kind: "schedule-result", planId: "pl1", rejected: false });
+    // 普通 question/answered 不产出行
+    const plain = transcript([event("question/answered", { question_id: "q1", answer: "A" }, 0)]);
+    expect(plain.some((row) => row.kind === "schedule-result")).toBe(false);
   });
 });
