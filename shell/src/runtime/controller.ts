@@ -272,6 +272,18 @@ export function adjustSchedulePlanRow(
   );
 }
 
+/** 单行撤销完成后置「已撤销」（内存）：再次点撤销不再做重复补偿。 */
+export function markSchedulePlanRowUndone(
+  sessionId: string,
+  planId: string,
+  rowId: string,
+): Promise<{ undone: boolean }> {
+  return requestJson<{ undone: boolean }>(
+    `/sessions/${encodeURIComponent(sessionId)}/schedule-plans/${encodeURIComponent(planId)}/rows/${encodeURIComponent(rowId)}/undone`,
+    { method: "POST" },
+  );
+}
+
 /**
  * 第一段：`?snapshot=1` 只取首帧 snapshot，拿到即关闭连接。
  * 失败或无首帧返回 `null`，由调用方直接开第二段。

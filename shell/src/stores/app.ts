@@ -25,6 +25,7 @@ import { isProviderConfigured } from "../core/provider-presets";
 import type { SchedulePlanView } from "../core/schedule-card";
 import {
   adjustSchedulePlanRow as requestAdjustSchedulePlanRow,
+  markSchedulePlanRowUndone as requestMarkSchedulePlanRowUndone,
   connectLiveSession,
   fetchHistoryRecords,
   listCommands,
@@ -1361,34 +1362,56 @@ export const useAppStore = create<AppState>((set, get) => {
   async undoSchedulePlanRow(planId, rowId) {
     const plan = get().schedulePlans[planId] ?? null;
     const row = plan?.rows.find((item) => item.row_id === rowId);
-    if (row === undefined || row.result?.succeeded !== true) return "error";
+    if (row === undefined || row.result?.succeeded !== true || row.result.undone === true) {
+      return "error";
+    }
     const actual = row.result.actual ?? {};
-    const schedule = useScheduleStore.getState();
+    const before = row.result.before ?? null;
+    if (before === null || typeof before !== "object") {
+      // 前像缺失：拒绝撤销并明确提示——绝不对未知字段写 null 或默认值。
+      set({ interactionError: "缺少写前快照，无法安全撤销这一行（不写默认值）" });
+      return "error";
+    }
+    const sessionId = get().currentSessionId;
+    if (sessionId === null) return "error";
     try {
       if (row.op === "create") {
         const id = typeof actual.item_id === "string" ? actual.item_id : null;
-        if (id === null) return "error";
+        if (id === null) {
+          set({ interactionError: "缺少写入后的条目 id，无法撤销这一行" });
+          return "error";
+        }
         await deleteScheduleItem(id);
       } else if (row.op === "update") {
-        const id = typeof row.target_id === "string" ? row.target_id : typeof actual.id === "string" ? actual.id : null;
-        if (id === null) return "error";
-        const before = row.display.before ?? {};
-        await sceneUpdateItem(id, { plainDate: before.plainDate ?? null, endsDate: before.endsDate ?? null, startsAt: before.startsAt ?? null, endsAt: before.endsAt ?? null });
+        const id =
+          typeof row.target_id === "string"
+            ? row.target_id
+            : typeof actual.id === "string"
+              ? actual.id
+              : null;
+        if (id === null) {
+          set({ interactionError: "缺少目标条目 id，无法撤销这一行" });
+          return "error";
+        }
+        // 按完整前像写回：不写默认值、只回写前像里确实有的字段
+        await sceneUpdateItem(id, before as Parameters<typeof sceneUpdateItem>[1]);
       } else {
-        const before = row.display.before ?? {};
-        const kind = before.kind ?? "task";
+        const kind = typeof before.kind === "string" ? before.kind : null;
+        const title = typeof before.title === "string" ? before.title : null;
+        const projectId = typeof before.projectId === "string" ? before.projectId : null;
+        if (kind === null || title === null || projectId === null || typeof row.target_id !== "string") {
+          set({ interactionError: "前像不完整，无法重建被删条目" });
+          return "error";
+        }
         await sceneCreateItem({
-          id: row.target_id ?? undefined,
-          title: row.display.title,
+          ...(before as Partial<Parameters<typeof sceneCreateItem>[0]>),
+          id: row.target_id,
+          title,
           kind,
-          projectId: row.display.projectId,
-          plainDate: before.plainDate ?? null,
-          endsDate: before.endsDate ?? null,
-          startsAt: before.startsAt ?? null,
-          endsAt: before.endsAt ?? null,
+          projectId,
         } as Parameters<typeof sceneCreateItem>[0]);
       }
-      void schedule;
+      await requestMarkSchedulePlanRowUndone(sessionId, planId, rowId);
       await get().refreshSchedulePlan(planId);
       return "ok";
     } catch (error) {

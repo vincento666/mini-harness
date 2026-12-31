@@ -9,6 +9,7 @@ import {
   planRowChanged,
   editPlanRowTime,
   formatCountdown,
+  mergedTime,
   remainingMs,
   setAllAdopt,
   setAllInbox,
@@ -96,7 +97,7 @@ function PlanRow({
     startsAt: row.display.after?.startsAt ?? "",
     endsAt: row.display.after?.endsAt ?? "",
   });
-  const time = row.display.after ?? row.display.before ?? null;
+  const time = mergedTime(row.display);
   return (
     <RowFrame rowId={row.row_id}>
       {/* 两个独立控件：采纳（勾选，默认勾选）+ 落 inbox（开关，默认关） */}
@@ -419,18 +420,19 @@ export function ScheduleResultCard({
       {plan.rows.map((row) => {
         const res = row.result ?? null;
         const written = res?.succeeded === true;
+        const undone = res?.undone === true;
         const itemId = row.target_id ?? (typeof res?.actual?.item_id === "string" ? res.actual.item_id : null);
         return (
           <RowFrame key={row.row_id} rowId={row.row_id} className="is-res">
             <span
               data-testid={`schedule-result-tag-${row.row_id}`}
-              data-status={written ? "written" : "skipped"}
+              data-status={undone ? "undone" : written ? "written" : "skipped"}
             >
-              {written ? "已写入" : "未执行"}
+              {undone ? "已撤销" : written ? "已写入" : "未执行"}
             </span>
             <span data-testid={`schedule-title-${row.row_id}`}>{row.display.title}</span>
             <span data-testid={`schedule-time-${row.row_id}`}>
-              {written ? actualTimeLabel(row) : timeLabel(row.display.before ?? row.display.after ?? null)}
+              {written ? actualTimeLabel(row) : timeLabel(mergedTime(row.display))}
             </span>
             {written && planRowChanged(row) ? (
               <span data-testid={`schedule-adjusted-${row.row_id}`}>已按冲突调整</span>
@@ -468,10 +470,11 @@ export function ScheduleResultCard({
               <button
                 type="button"
                 data-testid={`schedule-undo-${row.row_id}`}
-                disabled={readonly || busy}
+                disabled={readonly || busy || undone}
+                title={undone ? "已撤销" : "撤销这一行"}
                 onClick={() => onUndoRow?.(row.row_id)}
               >
-                撤销
+                {undone ? "已撤销" : "撤销"}
               </button>
             ) : null}
             {editing === row.row_id ? (
