@@ -67,9 +67,11 @@ from mini_harness.skills import catalog_digest, render_catalog_message
 from mini_harness.tools.dispatch import ApprovalAsked, DispatchOutcome, dispatch_tool_call
 from mini_harness.tools.fences import (
     STDIN_APPROVAL_GATE,
+    UNAVAILABLE_PLAN_GATE,
     UNAVAILABLE_QUESTION_GATE,
     ApprovalGate,
     DispatchContext,
+    PlanGate,
     QuestionGate,
     reads_from_records,
 )
@@ -229,6 +231,8 @@ class SessionEnv:
     components: SessionComponents
     approval_gate: ApprovalGate = STDIN_APPROVAL_GATE
     question_gate: QuestionGate = UNAVAILABLE_QUESTION_GATE
+    # 确认卡应答门（`schedule_confirm_write_plan`）：缺省无人值守；宿主挂 HostPlanGate。
+    plan_gate: PlanGate = UNAVAILABLE_PLAN_GATE
     # 会话层统一增量流（session-stream）：正文、思考、工具参数三条 sink 都收敛到这里。
     # 为空时不装任何 sink，provider 走非流式路径，行为与加这个能力之前逐点相同。
     stream: SessionStream | None = None
@@ -410,6 +414,16 @@ def _approval_request_payload(
         payload["plan"] = call.arguments.get("plan", "")
     if brief:
         payload["brief"] = brief
+    plan_id, row_id = call.arguments.get("planId"), call.arguments.get("rowId")
+    if (
+        call.name in ("schedule_create_item", "schedule_update_item", "schedule_delete_item")
+        and isinstance(plan_id, str)
+        and isinstance(row_id, str)
+    ):
+        # 确认卡凭证消费留痕（ADR-0083 G4）：沿用 `approval/request`，带 source/plan_id/row_id。
+        payload["source"] = "plan_card"
+        payload["plan_id"] = plan_id
+        payload["row_id"] = row_id
     return payload
 
 
@@ -441,6 +455,7 @@ async def _dispatch_batch(
         session=session,
         plan_active=fold_plan_mode(prefix),
         question_gate=None if session is None else session.question_gate,
+        plan_gate=None if session is None else session.plan_gate,
         goal=fold_goal(prefix),
         todos=project(prefix, "todos")["value"],
         human_driven=opened_by_human(prefix),

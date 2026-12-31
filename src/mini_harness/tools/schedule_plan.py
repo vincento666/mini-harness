@@ -1,0 +1,173 @@
+"""日程写入计划确认卡的计划存储（进程内存、按 `plan_id` 索引、惰性过期、不落盘）。
+
+ADR-0083 §12 与 2026-12-31 18:3x 裁决：计划正文只存**进程内存**，不落盘、不进会话事件
+日志；过期判定**惰性**（读 / 应答 / 执行 / 渲染时比较绝对 deadline）；**不新增独立定时
+器**；进程结束即销毁、立刻过期。TTL 由本 change 定为 1800 秒。
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+PLAN_TTL_SECONDS = 1800.0
+MAX_PLAN_ROWS = 50
+MAX_ROUNDS = 3  # 同一会话连续整批否决最多 2 次，第 3 张卡是最后一轮（round = 1 + 连续链长）
+MAX_ATTEMPTS_PER_ROW = 3  # 每行单次计划内合计最多 3 次尝试（含首次；冲突调整重试共享）
+
+PlanStatus = Literal["plan", "expired", "rejected", "replaced"]
+PlanRow = dict[str, Any]
+
+
+@dataclass
+class Plan:
+    """一份已签发、仍可能在内存里的计划正文。"""
+
+    plan_id: str
+    session_id: str
+    round: int
+    status: PlanStatus
+    issued_at: float
+    expires_at: float
+    rows: list[PlanRow]
+    # 人提交的决策：row_id → {adopt: bool, to_inbox: bool}；未应答为空。
+    decisions: dict[str, dict[str, bool]] = field(default_factory=dict)
+    # 凭证消费：row_id → {attempts, succeeded}
+    consumed: dict[str, dict[str, Any]] = field(default_factory=dict)
+    rejected: bool = False
+    opinion: str = ""
+    replaced_by: str | None = None
+
+
+class PlanStore:
+    """进程内存计划表：`plan_id` → `Plan`。不落盘、不写日志、进程结束即销毁。"""
+
+    def __init__(self, ttl: float = PLAN_TTL_SECONDS) -> None:
+        self._ttl = ttl
+        self._plans: dict[str, Plan] = {}
+
+    def create(self, *, plan_id: str, session_id: str, round: int, rows: list[PlanRow]) -> Plan:
+        now = time.time()
+        plan = Plan(
+            plan_id=plan_id,
+            session_id=session_id,
+            round=round,
+            status="plan",
+            issued_at=now,
+            expires_at=now + self._ttl,
+            rows=rows,
+        )
+        self._plans[plan_id] = plan
+        return plan
+
+    def get(self, plan_id: str) -> Plan | None:
+        plan = self._plans.get(plan_id)
+        if plan is None:
+            return None
+        self._expire_if_needed(plan)
+        return plan
+
+    def _expire_if_needed(self, plan: Plan) -> None:
+        # 惰性判定：比较绝对 deadline，不靠独立定时器。
+        if plan.status == "plan" and time.time() >= plan.expires_at:
+            plan.status = "expired"
+
+    def clear(self) -> None:
+        """测试与进程收尾用；进程结束内存自然消失。"""
+        self._plans.clear()
+
+    def answer(
+        self,
+        plan_id: str,
+        *,
+        rows: list[dict[str, Any]],
+        reject_all: bool,
+        opinion: str = "",
+    ) -> tuple[str, Plan | None]:
+        """人提交决策。返回 ("ok" | "not_found" | "answered" | "expired", plan)。"""
+        plan = self._plans.get(plan_id)
+        if plan is None:
+            return "not_found", None
+        self._expire_if_needed(plan)
+        if plan.status == "expired":
+            return "expired", plan
+        if plan.decisions or plan.rejected or plan.status != "plan":
+            return "answered", plan
+        if reject_all:
+            plan.rejected = True
+            plan.status = "rejected"
+            plan.opinion = opinion
+        else:
+            plan.decisions = {
+                str(row.get("row_id")): {
+                    "adopt": bool(row.get("adopt")),
+                    "to_inbox": bool(row.get("to_inbox")),
+                }
+                for row in rows
+                if isinstance(row, dict) and isinstance(row.get("row_id"), str)
+            }
+        return "ok", plan
+
+    def credential(
+        self,
+        plan_id: str,
+        row_id: str,
+        *,
+        session_id: str,
+        op: str,
+        target_id: str | None,
+        to_inbox: bool,
+    ) -> dict[str, Any] | None:
+        """核验一条凭证；通过返回计划行（并记一次尝试），不通过返回 None（回落审批门）。"""
+        plan = self._plans.get(plan_id)
+        if plan is None:
+            return None
+        self._expire_if_needed(plan)
+        if plan.status != "plan" or plan.session_id != session_id:
+            return None
+        row = next((r for r in plan.rows if r.get("row_id") == row_id), None)
+        if row is None or row.get("op") != op or (row.get("target_id") or None) != target_id:
+            return None
+        decision = plan.decisions.get(row_id)
+        if decision is None or not decision.get("adopt"):
+            return None
+        if bool(decision.get("to_inbox")) != to_inbox:
+            return None
+        state = plan.consumed.setdefault(row_id, {"attempts": 0, "succeeded": False})
+        if state["succeeded"] or state["attempts"] >= MAX_ATTEMPTS_PER_ROW:
+            return None
+        state["attempts"] += 1
+        return row
+
+    def mark_succeeded(self, plan_id: str, row_id: str) -> None:
+        plan = self._plans.get(plan_id)
+        if plan is not None and row_id in plan.consumed:
+            plan.consumed[row_id]["succeeded"] = True
+
+    def snapshot(self, plan_id: str) -> Plan | None:
+        """读路径（`GET` 重放）用：惰性过期后返回。"""
+        return self.get(plan_id)
+
+
+PLAN_STORE = PlanStore()
+
+
+def plan_round(records: list[Any]) -> int:
+    """`round` = 1 + 会话日志里连续 `reject_all=true` 的应答链长度。
+
+    不按 `plan_id` 计：换计划内容不能绕过上限。中间出现一次成功提交（`reject_all=false`）
+    即把链清零，下一张卡片回到 round 1。
+    """
+    chain = 0
+    for record in reversed(records):
+        if getattr(record, "type", None) != "question/answered":
+            continue
+        payload = getattr(record, "payload", {}) or {}
+        if payload.get("kind") != "schedule-plan":
+            continue
+        if payload.get("reject_all") is True:
+            chain += 1
+            continue
+        break
+    return 1 + chain
