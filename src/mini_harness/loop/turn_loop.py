@@ -400,23 +400,9 @@ _PLAN_CONFIRM_TOOL = "schedule_confirm_write_plan"
 _PLAN_WRITE_TOOLS = frozenset(
     {"schedule_create_item", "schedule_update_item", "schedule_delete_item"}
 )
-# 写工具的排班正文（ADR-0083 §3.4：冲突调整重试的时间覆盖也在这里）：
-# 事件写入侧对确认卡写路径脱敏——只留标识与时长字段，title/日期/时间/reason 不进日志。
-_SCHEDULE_WRITE_BODY_KEYS = (
-    "title",
-    "plainDate",
-    "endsDate",
-    "startsAt",
-    "endsAt",
-    "estimatedMinutes",
-    "timelineRank",
-    "stageId",
-    "assigneeId",
-    "status",
-    "kind",
-    "projectId",
-)
-_SCHEDULE_WRITE_KEEP_KEYS = ("id", "planId", "rowId", "toInbox", "expectedVersion", "reason")
+# 事件写入侧对确认卡写路径脱敏——只留标识与控制键；排班正文（title/日期/时间）不进日志。
+# 写工具入参不含 `reason`（`extra="forbid"` → 是无效入参）；非法调用带的 `reason` 文本同样不落日志。
+_SCHEDULE_WRITE_KEEP_KEYS = ("id", "planId", "rowId", "toInbox", "expectedVersion")
 
 
 def _redact_plan_arguments(name: Any, arguments: Any) -> dict[str, Any]:
@@ -427,7 +413,7 @@ def _redact_plan_arguments(name: Any, arguments: Any) -> dict[str, Any]:
       `rows_count`，正文只在进程内存里。
     - 三个写工具（`schedule_create_item` / `_update_item` / `_delete_item`）：显式传入的排班字段
       （含冲突调整重试的时间覆盖与同值 body）→ 只留 `id` / `planId` / `rowId` / `toInbox` /
-      `expectedVersion` / `reason`，其余不落日志。
+      `expectedVersion`，其余不落日志（含非法调用带的 `reason` 文本）。
     别的工具原样返回。
     """
     raw = arguments if isinstance(arguments, dict) else {}
