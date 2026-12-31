@@ -22,7 +22,7 @@
 | U1 | `schedule-inbox-pop` 可见；`inbox-item-*` ≥ 1；「待确认」文案计数 0；`pending-*` 计数 0 | | |
 | U2 | 含 `/schedule/proposals` 的请求数 = 0 | | |
 | U3 | 回收后 `plainDate` 为空且 `inbox-item-<id>` 可见；收件箱按钮可开关 | | |
-| U4 | 事件前后 `items` 逐项相同；`GET /schedule/state` 请求数 0（该事件不触发重载） | | |
+| U4 | 事件前后 `items` 逐项相同；仅非跳号 proposal 事件不触发重载（该事件下 `GET /schedule/state` 请求数 0；跳号仍按既有规则整表重载） | | |
 | U5 | 撤销后标题等于写前值；`PUT` 请求体含 `expectedVersion` | | |
 | U6 | `git diff --name-only origin/main...HEAD -- src/ tests/` 输出为空 | | |
 
