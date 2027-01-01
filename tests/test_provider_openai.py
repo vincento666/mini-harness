@@ -8,12 +8,13 @@ import inspect
 import json
 import os
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from mini_harness.attachments import AttachmentStore
+from mini_harness.attachments import AttachmentStore, read_from_root
 from mini_harness.events.fold import Attachment, Message
 from mini_harness.loop.settings import ProviderEndpoint
 from mini_harness.provider.contract import AssistantTurn, ProviderFailure, ToolSpec
@@ -35,6 +36,12 @@ _OK_BODY: dict[str, Any] = {
     ],
     "usage": {"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16},
 }
+
+
+def _reader(root: Path) -> Callable[[str], bytes | None]:
+    """provider 只拿到「按附件 id 读字节」的能力（它不依赖 attachments）；判据仍读真实存储。"""
+    return partial(read_from_root, root)
+
 
 _READ_TOOL = ToolSpec(
     name="read",
@@ -1261,7 +1268,7 @@ def _attachment_provider(
         api_key=None,
         transport=httpx.MockTransport(record),
         vision=vision,
-        attachment_root=store.root if root is None else root,
+        read_attachment=_reader(store.root if root is None else root),
     )
     attachment = Attachment(id=stored.id, name=stored.name, mime=stored.mime, bytes=stored.bytes)
     return provider, seen, store.root, attachment
@@ -1313,6 +1320,34 @@ async def test_missing_bytes_only_changes_the_reason(tmp_path: Path) -> None:
     assert content == "看图\n\n[附件 shot.png（image/png, 24 字节）：附件字节不可读，未发送]"
 
 
+async def test_without_a_reader_the_bytes_are_simply_unreadable(tmp_path: Path) -> None:
+    """没有注入读取能力 = 读不到：出占位行，回合不失败（provider 不依赖附件存储）。"""
+    store = AttachmentStore(tmp_path / "attachments")
+    stored = store.save(_PNG_BYTES, name="shot.png", mime="image/png")
+    attachment = Attachment(id=stored.id, name=stored.name, mime=stored.mime, bytes=stored.bytes)
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_OK_BODY)
+
+    provider = OpenAICompatProvider(
+        base_url=_BASE_URL,
+        model="test-model",
+        api_key=None,
+        transport=httpx.MockTransport(record),
+        vision=True,
+    )
+
+    turn = await provider.generate(
+        [Message(role="user", content="看图", attachments=[attachment])], [], asyncio.Event()
+    )
+
+    assert isinstance(turn, AssistantTurn)
+    content = _body(seen[0])["messages"][0]["content"]
+    assert content == "看图\n\n[附件 shot.png（image/png, 24 字节）：附件字节不可读，未发送]"
+
+
 async def test_text_attachments_are_inlined_until_the_cap(tmp_path: Path) -> None:
     store = AttachmentStore(tmp_path / "attachments")
     small = store.save(b"a" * 1024, name="small.txt", mime="text/plain; charset=utf-8")
@@ -1328,7 +1363,7 @@ async def test_text_attachments_are_inlined_until_the_cap(tmp_path: Path) -> Non
         model="test-model",
         api_key=None,
         transport=httpx.MockTransport(record),
-        attachment_root=store.root,
+        read_attachment=_reader(store.root),
     )
     attachments = [
         Attachment(id=item.id, name=item.name, mime=item.mime, bytes=item.bytes)
@@ -1398,7 +1433,7 @@ def _vision_provider(
         api_key=None,
         transport=httpx.MockTransport(record),
         vision=True,
-        attachment_root=root,
+        read_attachment=_reader(root),
     )
     return provider, seen
 
@@ -1480,7 +1515,7 @@ async def test_image_rejection_retries_once_with_the_fallback_copy(tmp_path: Pat
         api_key=None,
         transport=httpx.MockTransport(handler),
         vision=True,
-        attachment_root=root,
+        read_attachment=_reader(root),
     )
 
     turn = await provider.generate(
@@ -1526,7 +1561,7 @@ async def test_later_turns_start_from_the_fallback_copy(tmp_path: Path) -> None:
         api_key=None,
         transport=httpx.MockTransport(handler),
         vision=True,
-        attachment_root=root,
+        read_attachment=_reader(root),
     )
     messages = [Message(role="user", content="看图", attachments=[attachment])]
 
@@ -1577,7 +1612,7 @@ async def test_stream_rejects_the_image_then_retries_with_the_fallback_copy(
         api_key=None,
         transport=httpx.MockTransport(handler),
         vision=True,
-        attachment_root=root,
+        read_attachment=_reader(root),
     )
 
     turn = await provider.generate(
@@ -1610,7 +1645,7 @@ async def test_cancelling_before_the_downgrade_sends_nothing_more(tmp_path: Path
         api_key=None,
         transport=httpx.MockTransport(handler),
         vision=True,
-        attachment_root=root,
+        read_attachment=_reader(root),
     )
 
     outcome = await provider.generate(
@@ -1639,7 +1674,7 @@ async def test_a_transport_error_during_the_downgrade_is_a_result(tmp_path: Path
         api_key=None,
         transport=httpx.MockTransport(handler),
         vision=True,
-        attachment_root=root,
+        read_attachment=_reader(root),
     )
 
     outcome = await provider.generate(
@@ -1685,7 +1720,7 @@ async def test_cancelling_before_a_stream_downgrade_sends_nothing_more(tmp_path:
         api_key=None,
         transport=httpx.MockTransport(handler),
         vision=True,
-        attachment_root=root,
+        read_attachment=_reader(root),
     )
 
     outcome = await provider.generate(

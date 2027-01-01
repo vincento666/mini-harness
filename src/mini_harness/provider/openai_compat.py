@@ -12,18 +12,11 @@ import base64
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Literal, get_args
 from urllib.parse import urlsplit
 
 import httpx
 
-from mini_harness.attachments import (
-    TEXT_INLINE_MAX_BYTES,
-    TEXT_INLINE_TOTAL_MAX_BYTES,
-    is_image,
-    read_from_root,
-)
 from mini_harness.events.fold import Attachment, Message
 from mini_harness.provider.contract import (
     AssistantTurn,
@@ -45,6 +38,14 @@ from mini_harness.provider.effort import wire as effort_wire
 
 # 决策 15：模型请求的超时是实现常量 120 秒，`minihns run` 没有改变它的开关。
 _TIMEOUT_S = 120.0
+
+# 文本附件内联的两个上限（provider 规格）：单文件与单消息合计。
+TEXT_INLINE_MAX_BYTES = 32 * 1024
+TEXT_INLINE_TOTAL_MAX_BYTES = 64 * 1024
+
+# 附件字节由调用方注入：provider 只认「按附件 id 读字节」的能力，不认存储布局
+# （依赖方向上 provider 只允许 events 与 contracts）。返回 `None` = 读不到。
+AttachmentReader = Callable[[str], bytes | None]
 
 # 上下文超限在 OpenAI 兼容协议里的错误码；它加下面那张短语表塌成 `PROVIDER_CONTEXT_OVERFLOW`。
 CONTEXT_OVERFLOW_ERROR_CODE = "context_length_exceeded"
@@ -76,6 +77,15 @@ def _placeholder(template: str, attachment: Attachment) -> str:
     return template.format(name=attachment.name, mime=attachment.mime, bytes=attachment.bytes)
 
 
+def _is_image(mime: str) -> bool:
+    return mime.startswith("image/")
+
+
+def _read_bytes(read_attachment: AttachmentReader | None, attachment_id: str) -> bytes | None:
+    """没有注入读取能力与读不到是同一件事：都按「附件字节不可读」出占位行。"""
+    return None if read_attachment is None else read_attachment(attachment_id)
+
+
 def _image_source(attachment: Attachment, fallback_ids: frozenset[str]) -> tuple[str, str]:
     """这一轮该发哪个字节：在降级集合里且带副本时用副本，否则用原图。"""
     if (
@@ -91,7 +101,7 @@ def _data_url(
     attachment_id: str,
     mime: str,
     *,
-    attachment_root: Path | None,
+    read_attachment: AttachmentReader | None,
     cache: dict[tuple[str, str], str],
 ) -> str | None:
     """data URL 只构造一次：缓存键是内容寻址的附件 id 加 mime，历史重发直接复用。
@@ -102,7 +112,7 @@ def _data_url(
     cached = cache.get(key)
     if cached is not None:
         return cached
-    data = read_from_root(attachment_root, attachment_id)
+    data = _read_bytes(read_attachment, attachment_id)
     if data is None:
         return None
     encoded = base64.b64encode(data).decode("ascii")
@@ -115,7 +125,7 @@ def _user_content(
     message: Message,
     *,
     vision: bool,
-    attachment_root: Path | None,
+    read_attachment: AttachmentReader | None,
     fallback_ids: frozenset[str],
     cache: dict[tuple[str, str], str],
 ) -> str | list[dict[str, Any]]:
@@ -126,18 +136,18 @@ def _user_content(
     images: list[dict[str, Any]] = []
     inline_budget = TEXT_INLINE_TOTAL_MAX_BYTES
     for attachment in message.attachments:
-        if is_image(attachment.mime):
+        if _is_image(attachment.mime):
             if not vision:
                 text_parts.append(_placeholder(VISION_OFF_TEMPLATE, attachment))
                 continue
             attachment_id, mime = _image_source(attachment, fallback_ids)
-            url = _data_url(attachment_id, mime, attachment_root=attachment_root, cache=cache)
+            url = _data_url(attachment_id, mime, read_attachment=read_attachment, cache=cache)
             if url is None:
                 text_parts.append(_placeholder(UNREADABLE_TEMPLATE, attachment))
                 continue
             images.append({"type": "image_url", "image_url": {"url": url}})
             continue
-        data = read_from_root(attachment_root, attachment.id)
+        data = _read_bytes(read_attachment, attachment.id)
         if data is None:
             text_parts.append(_placeholder(UNREADABLE_TEMPLATE, attachment))
             continue
@@ -165,7 +175,7 @@ def _wire_messages(
     messages: Sequence[Message],
     *,
     vision: bool = False,
-    attachment_root: Path | None = None,
+    read_attachment: AttachmentReader | None = None,
     fallback_ids: frozenset[str] = frozenset(),
     cache: dict[tuple[str, str], str] | None = None,
 ) -> list[dict[str, Any]]:
@@ -205,7 +215,7 @@ def _wire_messages(
             content = _user_content(
                 message,
                 vision=vision,
-                attachment_root=attachment_root,
+                read_attachment=read_attachment,
                 fallback_ids=fallback_ids,
                 cache=urls,
             )
@@ -631,7 +641,7 @@ class OpenAICompatProvider:
         proxy: str | None = None,
         timeout_s: float = _TIMEOUT_S,
         vision: bool = False,
-        attachment_root: Path | None = None,
+        read_attachment: AttachmentReader | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._model = model
@@ -645,9 +655,9 @@ class OpenAICompatProvider:
         # 给了 `transport`（测试注入）就以它为准，代理不参与。
         self._proxy = proxy
         self._timeout_s = timeout_s
-        # 该轮的视觉能力与附件存储根：决定图片进 parts 还是占位行（provider 规格）。
+        # 该轮的视觉能力与「按 id 读附件字节」的能力：决定图片进 parts 还是占位行（provider 规格）。
         self._vision = vision
-        self._attachment_root = attachment_root
+        self._read_attachment = read_attachment
         # data URL 会话内只编码一次：键是内容寻址的 (附件 id, mime)。
         self._data_urls: dict[tuple[str, str], str] = {}
         # 已经被模型拒绝过原格式的附件 id：后续轮次第一次请求就用降级副本。
@@ -664,7 +674,7 @@ class OpenAICompatProvider:
             "messages": _wire_messages(
                 messages,
                 vision=self._vision,
-                attachment_root=self._attachment_root,
+                read_attachment=self._read_attachment,
                 fallback_ids=fallback_ids,
                 cache=self._data_urls,
             ),
@@ -693,7 +703,7 @@ class OpenAICompatProvider:
             for message in messages
             if message.role == "user"
             for attachment in message.attachments
-            if is_image(attachment.mime)
+            if _is_image(attachment.mime)
         ]
         available = frozenset(
             attachment.id
@@ -736,7 +746,7 @@ class OpenAICompatProvider:
             proxy=self._proxy,
             timeout_s=self._timeout_s,
             vision=self._vision,
-            attachment_root=self._attachment_root,
+            read_attachment=self._read_attachment,
         )
 
     async def generate(
