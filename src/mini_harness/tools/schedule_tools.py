@@ -12,7 +12,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from mini_harness.tools.fences import DispatchContext
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolOutcome, ToolResult
@@ -81,8 +81,21 @@ def _http_error(tool: str, resp: httpx.Response, body: Any) -> ToolResult:
 class _Args(ToolArgs):
     model_config = ConfigDict(extra="forbid")
 class _WriteArgs(_Args):
-    # A-7：改动理由由 agent 给出，是审批内容四类信息之一；它只服务 mini 审批门，不进写入载荷。
-    reason: str = Field(min_length=1, max_length=500, description="本次改动的理由（进入审批门时展示）")
+    # A-7 已裁口径（2026-12-31 18:3x）：四类信息保留给非确认卡路径的逐条审批门；确认卡路径豁免展示、不带 reason。
+    # 改动理由由 agent 给出，只服务 mini 审批门，不进写入载荷；`planId` / `rowId` 两个确认卡引用入参
+    # 由确认卡分支（change/schedule-confirm-card）在同一处补齐，这里按属性是否存在判定两条路径。
+    reason: str | None = Field(default=None, min_length=1, max_length=500, description="非确认卡路径必填：本次改动的理由（进入审批门时展示）；确认卡路径豁免、不带 reason")
+
+    @model_validator(mode="after")
+    def _reason_matches_the_path(self) -> _WriteArgs:
+        on_confirm_card_path = (
+            getattr(self, "planId", None) is not None or getattr(self, "rowId", None) is not None
+        )
+        if on_confirm_card_path and self.reason is not None:
+            raise ValueError("确认卡路径不带 reason（A-7 豁免展示）")
+        if not on_confirm_card_path and self.reason is None:
+            raise ValueError("非确认卡路径须给 reason（A-7 改动理由）")
+        return self
 class GetStateArgs(_Args):
     includePending: bool = Field(default=False, description="是否附带待确认 proposal 列表")
 class ListItemsArgs(_Args):
@@ -272,6 +285,9 @@ def _written_fields(tool: str, args: Any) -> dict[str, Any]:
     return _write_payload(args, exclude_none=True) if tool == TOOL_CREATE_ITEM else _write_payload(args, exclude_unset=True)
 async def _approval_brief(client: _Schedule, tool: str, args: Any) -> str:
     """审批前现读一次日程状态，产出 A-7 的四类信息；读不到就如实标出来，不假装齐备。"""
+    if args.reason is None:
+        # 确认卡路径（带 planId/rowId）豁免展示 A-7、不带 reason：不读状态、不回简报（派发侧见空串不落 brief）。
+        return ""
     fields = _written_fields(tool, args)
     state: dict[str, Any] | None = None
     headers: httpx.Headers | None = None
@@ -337,8 +353,8 @@ def schedule_tool_definitions(*, transport: httpx.AsyncBaseTransport | None = No
     client = _Schedule(transport, base_url, token, timeout)
     specs: list[tuple[str, type[ToolArgs], bool, str]] = [
         (TOOL_GET_STATE, GetStateArgs, False, "读日程全量状态；includePending 附带待确认 proposal。"), (TOOL_LIST_ITEMS, ListItemsArgs, False, "按项目或日期区间列摘要项；必须给过滤条件。"),
-        (TOOL_GET_ITEM, GetItemArgs, False, "按 id 读单条日程项。"), (TOOL_CREATE_ITEM, CreateItemArgs, True, "新建日程项（须给 reason）；manual_each 下返回 pending。"),
-        (TOOL_UPDATE_ITEM, UpdateItemArgs, True, "部分更新（须给 reason）；显式 null 清空，可带 expectedVersion。"), (TOOL_DELETE_ITEM, DeleteItemArgs, True, "删除（须给 reason）；manual_each 下返回 SCHEDULE_APPROVAL_REQUIRED。"),
+        (TOOL_GET_ITEM, GetItemArgs, False, "按 id 读单条日程项。"), (TOOL_CREATE_ITEM, CreateItemArgs, True, "新建日程项（非确认卡路径须给 reason）；manual_each 下返回 pending。"),
+        (TOOL_UPDATE_ITEM, UpdateItemArgs, True, "部分更新（非确认卡路径须给 reason）；显式 null 清空，可带 expectedVersion。"), (TOOL_DELETE_ITEM, DeleteItemArgs, True, "删除（非确认卡路径须给 reason）；manual_each 下返回 SCHEDULE_APPROVAL_REQUIRED。"),
     ]
     return [ToolDefinition(name=name, description=desc, args_model=model, mutates=mutates, run=_runner(client, name), concurrency="exclusive" if mutates else "parallel", approval_brief=_brief_runner(client, name) if mutates else None) for name, model, mutates, desc in specs]
 # fmt: on
