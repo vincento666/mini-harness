@@ -256,6 +256,25 @@ def test_redact_plan_arguments_drops_reason_on_plan_write_path() -> None:
     # 非确认卡路径（无 planId/rowId）校验错误原样返回
     err_args = {"title": "x", "startsAt": "bad"}
     assert _redact_write_result("schedule_create_item", err_args, err_text) == err_text
+    # 带确认卡引用键（哪怕形状非法：planId=123 / 只带 planId）同样按确认卡路径脱敏
+    malformed = {"planId": 123, "rowId": "r1", "title": "机密标题", "reason": "机密理由"}
+    assert _redact_plan_arguments("schedule_create_item", malformed) == {
+        "planId": 123,
+        "rowId": "r1",
+    }
+    assert _redact_plan_arguments(
+        "schedule_create_item", {"planId": "p1", "title": "机密标题"}
+    ) == {"planId": "p1"}
+    assert _redact_write_result("schedule_create_item", malformed, err_text) == cleaned
+    # 非 JSON 但**不是校验错误**的文本（内核自产：审批被拒/取消/围栏拒绝/日志写失败）原样返回，
+    # 不得误改成「入参不合法」（M1）
+    for kernel_text in (
+        "没有获得批准：schedule_update_item",
+        "工具 schedule_update_item 的派发前被取消",
+        "read-only 档位不许可会改动的操作",
+        "工具 schedule_create_item 的审批记录写不进日志",
+    ):
+        assert _redact_write_result("schedule_create_item", raw, kernel_text) == kernel_text
 
 
 # ---- 工具入参校验与发卡 ----
@@ -739,3 +758,212 @@ async def test_real_turn_invalid_args_on_plan_path_do_not_echo_input_values(
     assert assembled
     assert magic_reason not in _session_text_without_clock(assembled)
     assert magic_bad_time not in _session_text_without_clock(assembled)
+
+
+# ---- 第五轮复核 M1：确认卡写路径的「非校验错误」纯文本结果保持原样（不被误标成入参不合法） ----
+
+
+async def test_real_turn_denied_approval_on_plan_path_keeps_real_reason(
+    tmp_path: Path,
+) -> None:
+    """确认卡写路径上审批被拒（凭证未消费回落审批门 → DENIED）时，`tool/result` 仍是
+    `DENIED_BY_APPROVAL` 与真实原因（「没有获得批准」），不是「入参不合法」，也不含入参值。
+
+    场景：计划行被整批采纳但该行 `adopt=false`（凭证不成立）→ 写调用带 `planId`+`rowId`
+    回落到逐条审批门 → 审批门 DENIED。`tool/result` 必须给模型真实原因。
+    """
+    import asyncio
+
+    from mini_harness.loop import ENTRY_RUN
+    from mini_harness.loop.turn_loop import run_session_env
+    from tool_harness import DONE, tool_call_entry
+
+    class _DenyGate:
+        def __init__(self) -> None:
+            self.asked: list[str] = []
+
+        async def request(self, *, tool_call_id: str, tool_name: str, detail: str) -> str:
+            self.asked.append(tool_name)
+            return "DENIED"
+
+    magic_title = "机密标题-审批拒-5151"
+    magic_reason = "机密理由-审批拒-5151"
+    plan_rows = [
+        {
+            "rowId": "r1",
+            "op": "create",
+            "write": {
+                "title": magic_title,
+                "kind": "task",
+                "projectId": "p1",
+                "plainDate": "2026-12-28",
+                "startsAt": "13:15",
+                "endsAt": "14:45",
+            },
+            "reason": magic_reason,
+        }
+    ]
+    # 人把这一行**不采纳** → 凭证核验不通过 → 回落逐条审批门（被拒）
+    gate = _Gate(
+        {
+            "rows": [{"row_id": "r1", "adopt": False, "to_inbox": False}],
+            "reject_all": False,
+            "opinion": "",
+        }
+    )
+    deny = _DenyGate()
+    transport = _transport()
+    registry = _registry(transport)
+    log, env = build_session_env(
+        tmp_path,
+        "s-turn-denied",
+        FixtureProvider(
+            entries=[
+                tool_call_entry("schedule_confirm_write_plan", "c-plan", rows=plan_rows),
+                # 写调用（确认卡路径的引用形状，但该行未采纳 → 凭证不成立）
+                tool_call_entry(
+                    "schedule_create_item",
+                    "c-denied",
+                    planId="c-plan",
+                    rowId="r1",
+                    title=magic_title,
+                    kind="task",
+                    projectId="p1",
+                    startsAt="15:05",
+                    endsAt="16:35",
+                ),
+                DONE,
+            ]
+        ),
+        registry=registry,
+        approval="ask",
+        approval_gate=deny,
+    )
+    env = replace(env, plan_gate=gate)
+    await run_session_env(prompt="排个计划", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+
+    records = read_events(log.path)
+    assert isinstance(records, list)
+    result = next(
+        r
+        for r in records
+        if r.type == "tool/result" and r.payload.get("tool_call_id") == "c-denied"
+    )
+    content = str(result.payload["content"])
+    # M1 回归：真实原因保持（不是「入参不合法」），且不含入参值
+    assert result.payload["outcome"] == "DENIED_BY_APPROVAL"
+    assert content.startswith("没有获得批准")
+    assert "入参不合法" not in content
+    assert "input_value" not in content
+    for secret in (magic_title, magic_reason, "13:15", "14:45", "15:05", "16:35"):
+        assert secret not in _session_text_without_clock(records), secret
+    # 回落审批门确实被问过（凭证不成立时照常问人）
+    assert deny.asked == ["schedule_create_item"]
+
+
+async def test_real_turn_malformed_plan_ref_on_write_still_redacts(
+    tmp_path: Path,
+) -> None:
+    """非法形状的确认卡引用（`planId=123`、只带 `planId` 不带 `rowId`）同样是确认卡写路径：
+
+    入参（`model/response`/`tool/call`/`approval/request`）与校验错误文本（`tool/result`）都不得
+    回显排班正文（按「带确认卡引用键」判定，不要求两键都是合法字符串）。
+    """
+    import asyncio
+
+    from mini_harness.loop import ENTRY_RUN
+    from mini_harness.loop.turn_loop import run_session_env
+    from tool_harness import DONE, tool_call_entry
+
+    magic_title = "机密标题-非法引用-8383"
+    magic_reason = "机密理由-非法引用-8383"
+    plan_rows = [
+        {
+            "rowId": "r1",
+            "op": "create",
+            "write": {
+                "title": magic_title,
+                "kind": "task",
+                "projectId": "p1",
+                "plainDate": "2026-12-28",
+                "startsAt": "13:15",
+                "endsAt": "14:45",
+            },
+            "reason": magic_reason,
+        }
+    ]
+    gate = _Gate(
+        {
+            "rows": [{"row_id": "r1", "adopt": True, "to_inbox": False}],
+            "reject_all": False,
+            "opinion": "",
+        }
+    )
+    transport = _transport()
+    registry = _registry(transport)
+    log, env = build_session_env(
+        tmp_path,
+        "s-turn-malformed-ref",
+        FixtureProvider(
+            entries=[
+                tool_call_entry("schedule_confirm_write_plan", "c-plan", rows=plan_rows),
+                # 非法形状 1：planId=123（非字符串）+ 同值 body
+                tool_call_entry(
+                    "schedule_create_item",
+                    "c-bad-planid",
+                    planId=123,
+                    rowId="r1",
+                    title=magic_title,
+                    kind="task",
+                    projectId="p1",
+                    startsAt="13:15",
+                    endsAt="14:45",
+                ),
+                # 非法形状 2：只带 planId，不带 rowId
+                tool_call_entry(
+                    "schedule_create_item",
+                    "c-only-planid",
+                    planId="c-plan",
+                    title=magic_title,
+                    kind="task",
+                    projectId="p1",
+                ),
+                DONE,
+            ]
+        ),
+        registry=registry,
+    )
+    env = replace(env, plan_gate=gate)
+    await run_session_env(prompt="排个计划", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+
+    records = read_events(log.path)
+    assert isinstance(records, list)
+    scanned = _session_text_without_clock(records)
+    assert magic_title not in scanned
+    assert magic_reason not in scanned
+    assert "13:15" not in scanned and "14:45" not in scanned
+    # 非法形状 1（planId=123）：Pydantic 校验失败 → TOOL_ARGS_INVALID，错误文本收敛为不含入参值
+    bad = next(
+        r
+        for r in records
+        if r.type == "tool/result" and r.payload.get("tool_call_id") == "c-bad-planid"
+    )
+    assert bad.payload["outcome"] == "TOOL_ARGS_INVALID"
+    bad_content = str(bad.payload["content"])
+    assert "input_value" not in bad_content and "机密" not in bad_content
+    assert "入参不合法" in bad_content
+    # 非法形状 2（只带 planId）：不触发校验错误，但同样按确认卡写路径脱敏（tool/call 参数已收敛）
+    only = next(
+        r
+        for r in records
+        if r.type == "tool/result" and r.payload.get("tool_call_id") == "c-only-planid"
+    )
+    assert only.payload["outcome"] in ("OK", "TOOL_ARGS_INVALID")
+    call = next(
+        r
+        for r in records
+        if r.type == "tool/call" and r.payload.get("tool_call_id") == "c-only-planid"
+    )
+    args = call.payload["arguments"]
+    assert set(args) <= {"id", "planId", "rowId", "toInbox", "expectedVersion"}
+    # 两条调用的结果与全局扫描都不含排班正文（上面已断言 scanned 无正文）
