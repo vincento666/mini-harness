@@ -11,7 +11,7 @@
 | U1 | 收件箱只有待排期区 | 壳已连宿主，日程里有一个 `plainDate` 为空的非里程碑条目 | 打开收件箱：只有待排期条目与「排今天 / 排明天」；没有「待确认」标题；没有 `pending-*` 锚点 |
 | U2 | 无 proposals 请求 | 同 U1，打开浏览器网络面板 | 打开收件箱、切换视图、写入条目、计时开始/停止，全程没有 `/api/schedule/proposals*` 请求 |
 | U3 | 收件箱入口保留 | 选中一个已排期条目 | 点「回收收件箱」后 `plainDate` 清空、收件箱自动打开并出现该条目；`SchedulePane` 的收件箱按钮仍可开关收件箱 |
-| U4 | 提案事件不再改动界面 | 用宿主 / 调试手段推一条 `entity === "proposal"` 的 `schedule/changed`（或直接调 store 的 `applyChanged`） | 条目列表不变；无整表重载；`revision` 前进 |
+| U4 | 提案事件不再改动界面 | 用宿主 / 调试手段推一条 `entity === "proposal"` 的 `schedule/changed`（或直接调 store 的 `applyChanged`） | 条目列表不变；`revision` 前进；仅非跳号 proposal 事件不触发重载，跳号仍按既有规则整表重载 |
 | U5 | undo 栈未受影响 | 在检查器改一个条目标题 | 点撤销仍发逆写 `PUT`，标题回到写前值；撤销后按钮禁用态与改动前一致 |
 | U6 | 范围取证 | 分支 `change/shell-inbox-narrow` | `git diff --name-only origin/main...HEAD -- src/ tests/` 为空；宿主侧 proposals 代码零改动 |
 

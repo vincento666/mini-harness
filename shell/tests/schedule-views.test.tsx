@@ -122,12 +122,12 @@ describe("schedule A2 views and writes", () => {
     render(<SchedulePane />); await waitFor(() => expect(screen.getByTestId("schedule-item-T1")).toBeInTheDocument());
     const before = useScheduleStore.getState(); expect(before.epoch).toBe("e1");
     const itemsBefore = before.items; const stateCalls = calls.filter((c) => c.url.endsWith("/api/schedule/state")).length;
-    before.applyChanged({ type: "schedule/changed", epoch: "e1", revision: before.revision + 1, entity: "proposal", action: "updated", id: "P1", proposal: { id: "P1", state: "pending", operations: [] } });
+    before.applyChanged({ type: "schedule/changed", epoch: "e1", revision: before.revision + 1, entity: "proposal", action: "updated", id: "P1" });
     const after = useScheduleStore.getState();
     expect(after.revision).toBe(before.revision + 1); expect(after.items).toEqual(itemsBefore);
     expect(calls.filter((c) => c.url.endsWith("/api/schedule/state")).length).toBe(stateCalls);
     expect((after as unknown as Record<string, unknown>).pendingProposals).toBeUndefined();
-    after.applyChanged({ type: "schedule/changed", epoch: "e1", revision: before.revision + 3, entity: "proposal", action: "updated", id: "P2", proposal: { id: "P2", state: "pending", operations: [] } });
+    after.applyChanged({ type: "schedule/changed", epoch: "e1", revision: before.revision + 3, entity: "proposal", action: "updated", id: "P2" });
     await waitFor(() => expect(calls.filter((c) => c.url.endsWith("/api/schedule/state")).length).toBeGreaterThan(stateCalls));
   });
 });
