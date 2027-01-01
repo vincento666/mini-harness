@@ -19,6 +19,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from mini_harness.events.writer import LogWriteFailure
 from mini_harness.tools.fences import DispatchContext
+from mini_harness.tools.log_policy import LogWritePolicy
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolOutcome, ToolResult
 from mini_harness.tools.schedule_plan import (
     MAX_ROUNDS,
@@ -36,6 +37,19 @@ TOOL_CONFIRM_WRITE_PLAN = "schedule_confirm_write_plan"
 SCHEDULE_TOOL_NAMES: tuple[str, ...] = (
     TOOL_GET_STATE, TOOL_LIST_ITEMS, TOOL_GET_ITEM, TOOL_CREATE_ITEM, TOOL_UPDATE_ITEM, TOOL_DELETE_ITEM,
     TOOL_CONFIRM_WRITE_PLAN)
+# 日志写入前策略（ADR-0084 方案 A）：确认卡计划正文不进会话事件日志（11 契约 §1 硬规则）。
+# `schedule_confirm_write_plan` 的 `rows[*]` 携带排班正文 → 只留每行 `rowId`/`op`/`targetId` 与
+# `rows_count`；三个写工具在确认卡路径（入参出现 `planId`/`rowId`）只留标识与控制键，
+# 结果里 `item` 只留 `id`、入参校验错误只收敛不带入参值的文案；读工具不声明（缺省原样）。
+_CONFIRM_PLAN_POLICY = LogWritePolicy(
+    arg_omit_keys=("rows",), arg_summarize=(("rows", ("rowId", "op", "targetId")),),
+    keep_arg_keys=("*",))
+_SCHEDULE_WRITE_POLICY = LogWritePolicy(
+    keep_arg_keys=("id", "planId", "rowId", "toInbox", "expectedVersion"),
+    only_when_arg_keys=("planId", "rowId"), result_json_item_keep=("id",),
+    result_text_redact_prefix="工具 {name} 的入参不合法",
+    result_text_redact_to="工具 {name} 的入参不合法（确认卡写路径，不回显入参值）",
+    approval_trace=("plan_card", (("plan_id", "planId"), ("row_id", "rowId"))))
 _LOCAL_TOKEN = secrets.token_urlsafe(32)  # 启动时生成；host 代理与工具同一进程共用
 _TIMEOUT = httpx.Timeout(connect=2.0, read=10.0, write=5.0, pool=2.0)
 # 读超时之外的三个位不随配置变（已裁 P-3：timeout 覆盖读超时，connect/write/pool 维持 2/5/2）。
@@ -498,7 +512,8 @@ def schedule_tool_definitions(*, transport: httpx.AsyncBaseTransport | None = No
         (TOOL_GET_ITEM, GetItemArgs, False, "按 id 读单条日程项。"), (TOOL_CREATE_ITEM, CreateItemArgs, True, "新建日程项（非确认卡路径须给 reason）；manual_each 下返回 pending。"),
         (TOOL_UPDATE_ITEM, UpdateItemArgs, True, "部分更新（非确认卡路径须给 reason）；显式 null 清空，可带 expectedVersion。"), (TOOL_DELETE_ITEM, DeleteItemArgs, True, "删除（非确认卡路径须给 reason）；manual_each 下返回 SCHEDULE_APPROVAL_REQUIRED。"),
     ]
-    definitions = [ToolDefinition(name=name, description=desc, args_model=model, mutates=mutates, run=_runner(client, name), concurrency="exclusive" if mutates else "parallel", approval_brief=_brief_runner(client, name) if mutates else None) for name, model, mutates, desc in specs]
-    definitions.append(ToolDefinition(name=TOOL_CONFIRM_WRITE_PLAN, description="发出日程写入计划确认卡：1-50 行待确认（采纳默认勾选、落 inbox 默认关），等人勾选后返回决策。", args_model=ConfirmWritePlanArgs, mutates=False, run=lambda args, context: _confirm_write_plan(client, args, context), concurrency="exclusive"))
+    # 并集：写工具同时带 A-7 审批简报钩子（#289）与日志写入前策略（#290）。
+    definitions = [ToolDefinition(name=name, description=desc, args_model=model, mutates=mutates, run=_runner(client, name), concurrency="exclusive" if mutates else "parallel", approval_brief=_brief_runner(client, name) if mutates else None, log_policy=_SCHEDULE_WRITE_POLICY if mutates else None) for name, model, mutates, desc in specs]
+    definitions.append(ToolDefinition(name=TOOL_CONFIRM_WRITE_PLAN, description="发出日程写入计划确认卡：1-50 行待确认（采纳默认勾选、落 inbox 默认关），等人勾选后返回决策。", args_model=ConfirmWritePlanArgs, mutates=False, run=lambda args, context: _confirm_write_plan(client, args, context), concurrency="exclusive", log_policy=_CONFIRM_PLAN_POLICY))
     return definitions
 # fmt: on

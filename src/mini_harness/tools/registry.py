@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from mini_harness.provider.contract import ToolSpec
 from mini_harness.tools.fences import DispatchContext
+from mini_harness.tools.log_policy import LogWritePolicy
 
 
 class ToolArgs(BaseModel):
@@ -123,6 +124,9 @@ class ToolDefinition:
     requires_network: bool = False
     # 审批简报钩子：给了就在提问前算一段审批内容，并进 `detail` 与 `approval/request` 载荷。
     approval_brief: ApprovalBrief | None = None
+    # 日志写入前策略：模块在工具定义旁声明；缺省按 `mutates` 推导（写 → 入参侧全擦、
+    # 结果侧原样；读 → 原样）。不进 `specs()`，对线上形状无影响。
+    log_policy: LogWritePolicy | None = None
 
     def __post_init__(self) -> None:
         """没显式声明时按 `mutates` 推导；显式声明优先。"""

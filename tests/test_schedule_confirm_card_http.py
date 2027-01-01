@@ -215,7 +215,9 @@ async def test_credential_consumption_and_fallback(tmp_path: Path) -> None:
     # approval/request 载荷带 source/plan_id/row_id（凭证消费留痕，沿用既有事件）
     from mini_harness.loop.turn_loop import _approval_request_payload
     from mini_harness.provider.contract import ToolCall
+    from mini_harness.tools.log_policy import policy_for
 
+    policy = policy_for(_registry(transport).lookup("schedule_create_item"))
     payload = _approval_request_payload(
         "st1",
         ToolCall(
@@ -223,6 +225,7 @@ async def test_credential_consumption_and_fallback(tmp_path: Path) -> None:
             name="schedule_create_item",
             arguments={**write, "planId": plan_id, "rowId": "r1"},
         ),
+        policy,
     )
     assert (
         payload["source"] == "plan_card"

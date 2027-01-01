@@ -230,3 +230,40 @@ bash 的结果 MUST NOT 走这条剪枝，它保留现有的「尾部 + spill」
 - **WHEN** 配置白名单写了 `present`，但会话以 `run` 入口启动
 - **THEN** 装配不因白名单报错，最终工具表按能力裁剪掉 `present`
 
+### Requirement: 日志写入前策略（ToolDefinition.log_policy）
+
+`ToolDefinition` SHALL 接受可选的 `log_policy`（日志写入前策略：入参侧 / 结果侧 / 流式片段侧）。
+内核 SHALL 在写 durable 日志之前调用该策略一次：`tool/call` 与 `approval/request` 的 `arguments`、
+`model/response` 的 `blocks` 与 `tool_calls[*].arguments`、`model/attempt.partial_blocks`、
+`tool/result.content`，以及流式 `assistant/chunk` 的 `tool-call-delta.fragment`。
+`log_policy` 是内核侧字段：MUST NOT 进入 `ToolRegistry.specs()`（provider 窄契约）或 `session/start.payload`。
+
+缺省 SHALL 按 `mutates` 推导、分侧面：未声明 `log_policy` 且 `mutates=True` 的工具，入参侧
+SHALL 整体擦除（空 dict，fail-closed，安全侧失败）、结果侧 SHALL 原样；`mutates=False` 的工具 SHALL 两侧原样。
+内置写工具（`bash`、`write`、`edit`、`memory`、`memory_write_topic`）SHALL 显式声明原样（PASSTHROUGH）。
+任何外部模块「只读却带正文」的工具（如 `schedule_confirm_write_plan`）SHALL 显式声明自己的策略。
+
+#### Scenario: 未声明的写工具 fail-closed
+
+- **WHEN** 一个 `mutates=True` 且未声明 `log_policy` 的工具被调用
+- **THEN** `tool/call.arguments` 为空 dict，`tool/result.content` 原样
+
+#### Scenario: 内置写工具原样落日志
+
+- **WHEN** `bash` / `write` / `edit` / `memory` / `memory_write_topic` 被调用
+- **THEN** `tool/call.arguments` 与 `tool/result.content` 原样，CLI 既有输出不变
+
+#### Scenario: 声明了策略的工具入参与结果按策略收
+
+- **WHEN** `schedule_confirm_write_plan` 携带 `rows`（排班正文）被调用
+- **THEN** `tool/call.arguments` 只留 `rows_count` 与每行 `rowId` / `op` / `targetId`，排班正文不进任何 durable 事件
+
+#### Scenario: 流式片段也过策略
+
+- **WHEN** 流式入口下 provider 的 `tool_deltas` 携带非原样档工具的参数字段
+- **THEN** durable `assistant/chunk` 的 `tool-call-delta.fragment` 为空串（块边界照发），不落正文
+
+#### Scenario: 策略不进 provider 窄契约
+
+- **WHEN** 工具声明了 `log_policy`
+- **THEN** `ToolRegistry.specs()` 的 `ToolSpec` 仍只有 name / description / parameters
