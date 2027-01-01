@@ -130,6 +130,22 @@ async def test_conflict_retry_same_intent_reuses_credential(tmp_path: Path) -> N
         )
         assert g.asked == [] and res.approval == "APPROVED"
         assert res.result.outcome == "TOOL_IO_FAILED"
+        # M1 回归护栏（第六轮补）：确认卡写路径上 workbench 409 的返回码与原因经脱敏后仍完整保留
+        body = json.loads(res.result.content)
+        assert body["error"]["code"] == "SCHEDULE_CONFLICT"
+        assert body["error"]["detail"] == "已有计划无法覆盖"
+        # 同形状再经 turn_loop 的 `_redact_write_result`（JSON 分支只收 item，不碰 error 信封）
+        from mini_harness.loop.turn_loop import _redact_write_result
+
+        redacted = json.loads(
+            _redact_write_result(
+                "schedule_update_item",
+                {"planId": plan_id, "rowId": "r2"},
+                res.result.content,
+            )
+        )
+        assert redacted["error"]["code"] == "SCHEDULE_CONFLICT"
+        assert redacted["error"]["detail"] == "已有计划无法覆盖"
     # 第 4 次（超上限 3 次）→ 回落审批门
     g4 = _AskGate()
     await _dispatch(
@@ -309,3 +325,77 @@ async def test_plan_driven_write_uses_row_content_and_overrides(tmp_path: Path) 
         {"planId": plan_id, "rowId": "r2"},
     )
     assert g2.asked == ["schedule_update_item"]
+
+
+def _conflict_plain_transport(kind: str) -> httpx.MockTransport:
+    """409 的另外两种形状：`plain`=纯文本响应体（code 走 `_CODES[409]` 映射），
+    `legacy`=`{"error": "…"}` 字符串（code 同样走 `_CODES[409]`，detail 取 legacy 文案）。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/state":
+            return httpx.Response(
+                200,
+                json={
+                    "items": [{"id": "T1", "title": "旧任务", "kind": "task", "projectId": "p1"}]
+                },
+                headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "1"},
+            )
+        if request.method == "GET" and request.url.path.startswith("/api/items/"):
+            return httpx.Response(
+                200,
+                json={
+                    "item": {
+                        "id": "T1",
+                        "title": "旧任务",
+                        "kind": "task",
+                        "projectId": "p1",
+                        "status": "planned",
+                        "plainDate": "2026-12-25",
+                        "version": 1,
+                    }
+                },
+                headers={"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "1"},
+            )
+        headers = {"X-Schedule-Epoch": "e1", "X-Schedule-Revision": "2"}
+        if kind == "plain":
+            return httpx.Response(409, text="已有计划无法覆盖", headers=headers)
+        return httpx.Response(409, json={"error": "已有计划无法覆盖"}, headers=headers)
+
+    return httpx.MockTransport(handler)
+
+
+async def test_conflict_409_shapes_keep_code_and_reason_on_plan_path(tmp_path: Path) -> None:
+    """确认卡写路径上 409 的码映射与原因在脱敏后仍完整保留（legacy 字符串 / 纯文本形状）。"""
+    from mini_harness.loop.turn_loop import _redact_write_result
+
+    for kind, want_code, want_detail in (
+        ("plain", "SCHEDULE_VERSION_CONFLICT", "HTTP 409"),
+        ("legacy", "SCHEDULE_VERSION_CONFLICT", "已有计划无法覆盖"),
+    ):
+        env, _t, plan_id = await _plan_env(
+            tmp_path / kind,
+            [_UPDATE_ROW],
+            [{"row_id": "r2", "adopt": True, "to_inbox": False}],
+        )
+        g = _AskGate()
+        res = await _dispatch(
+            tmp_path / kind,
+            env,
+            _conflict_plain_transport(kind),
+            g,
+            "schedule_update_item",
+            {"planId": plan_id, "rowId": "r2"},
+        )
+        assert g.asked == [] and res.approval == "APPROVED"
+        assert res.result.outcome == "TOOL_IO_FAILED"
+        body = json.loads(res.result.content)
+        assert body["error"]["code"] == want_code, kind
+        assert body["error"]["detail"] == want_detail, kind
+        # 脱敏后（确认卡写路径）错误信封一字不动
+        redacted = json.loads(
+            _redact_write_result(
+                "schedule_update_item", {"planId": plan_id, "rowId": "r2"}, res.result.content
+            )
+        )
+        assert redacted["error"]["code"] == want_code
+        assert redacted["error"]["detail"] == want_detail
