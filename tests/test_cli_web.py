@@ -666,6 +666,42 @@ def test_api_health_matches_direct_host(web_stack: tuple[int, int]) -> None:
     assert via.content == direct.content
 
 
+# 1.4 控制面的上游 httpx 客户端不读环境代理：环境里给一个打不通的 HTTP_PROXY，上游请求仍直连
+# （ADR-0006 第 2 条的同一口径；08 契约 TOOL-3）。NO_PROXY 必须显式清空，否则上游主机被豁免，
+# 环境代理本来就不会生效，这条判据就杀不死 `trust_env=True`。
+
+
+def test_web_client_ignores_environment_proxy(tmp_path: Path) -> None:
+    with _RecordingUpstream() as upstream:
+        web_port = _free_port()
+        proxy_env = {
+            "HTTP_PROXY": "http://127.0.0.1:1",
+            "http_proxy": "http://127.0.0.1:1",
+            "HTTPS_PROXY": "http://127.0.0.1:1",
+            "https_proxy": "http://127.0.0.1:1",
+            "NO_PROXY": "",
+            "no_proxy": "",
+        }
+        web = _start_web(
+            tmp_path,
+            web_port,
+            upstream.base_url,
+            env=_env(extra=proxy_env),
+        )
+        try:
+            _wait_for_port(web_port)
+            response = httpx.get(
+                f"http://127.0.0.1:{web_port}/api/health",
+                headers=_user_headers(),
+                trust_env=False,
+                timeout=5,
+            )
+            assert response.status_code == 200, response.text
+            assert len(upstream.requests) == 1
+        finally:
+            _stop(web)
+
+
 # 1.5 上游只收到服务端语义：Host / Authorization 被改写，浏览器语义与转发头不存在。
 
 
