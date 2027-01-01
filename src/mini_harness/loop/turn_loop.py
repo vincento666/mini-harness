@@ -428,27 +428,36 @@ def _redact_plan_arguments(name: Any, arguments: Any) -> dict[str, Any]:
                 if isinstance(row, dict)
             ]
         return out
-    if (
-        name in _PLAN_WRITE_TOOLS
-        and isinstance(raw.get("planId"), str)
-        and isinstance(raw.get("rowId"), str)
-    ):
-        # 只脱敏确认卡写路径（带 planId+rowId）；非确认卡写路径行为不变。
+    if name in _PLAN_WRITE_TOOLS and _on_plan_write_path(raw):
+        # 只脱敏确认卡写路径（入参里带确认卡引用键）；非确认卡写路径行为不变。
         return {key: value for key, value in raw.items() if key in _SCHEDULE_WRITE_KEEP_KEYS}
     return dict(raw)
+
+
+def _on_plan_write_path(raw: dict[str, Any]) -> bool:
+    """这次写工具调用是不是确认卡写路径：入参里出现确认卡引用键（`planId` 或 `rowId`）。
+
+    按「键出现」判定，不要求两键都是合法字符串：非法形状（`planId=123`、只带 `planId`）
+    同样是模型引用确认卡，其参数与校验错误文本也必须脱敏，否则非法调用反而漏正文。
+    """
+    return "planId" in raw or "rowId" in raw
 
 
 def _redact_write_result(name: str, arguments: Any, content: str) -> str:
     """确认卡写路径的 `tool/result` 不回显整条 item（排班正文不进 tool/result 与后续上下文）。"""
     raw = arguments if isinstance(arguments, dict) else {}
-    on_plan_path = isinstance(raw.get("planId"), str) and isinstance(raw.get("rowId"), str)
-    if name not in _PLAN_WRITE_TOOLS or not on_plan_path or not content:
+    if name not in _PLAN_WRITE_TOOLS or not _on_plan_write_path(raw) or not content:
         return content
     try:
         payload = json.loads(content)
     except ValueError:
-        # 非 JSON 内容（典型：入参校验失败 —— Pydantic 错误文本带 `input_value='…'`，
-        # 非法传入的 title / reason / 时间值会回显在此）→ 确认卡写路径收敛为不含入参值的文案。
+        # 非 JSON 内容里只有**入参校验错误**会带入参值：`dispatch` 在 `args_model.model_validate`
+        # 失败时产出的 `工具 {name} 的入参不合法：{ValidationError}`（Pydantic `input_value`）。
+        # 其余纯文本结果（审批被拒「没有获得批准：…」、取消、只读档位围栏拒绝、日志写失败等）
+        # 是内核自产、不含入参值 —— 保持原样，不得误改成「入参不合法」。
+        prefix = f"工具 {name} 的入参不合法"
+        if not content.startswith(prefix):
+            return content
         return f"工具 {name} 的入参不合法（确认卡写路径，不回显入参值）"
     if not isinstance(payload, dict):
         return content
