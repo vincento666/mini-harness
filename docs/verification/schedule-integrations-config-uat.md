@@ -1,7 +1,7 @@
 # schedule-integrations-config UAT 场次
 
-**状态**：**待独立代理执行与判决**（骨架在 propose 时立，ADR-0025 / ADR-0050）。执行者与判决者都不得是实现者。
-**实现状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@17a81158` 切出；已推 origin、PR #291 已开、未合入）；U1–U5 的判据已在实现分支落成自动化测试（`tests/test_cli_config.py` 6 条 seam ⑥ 黑盒、`tests/test_schedule_tools.py` 3 条 seam ②），**本文件仍未执行**，等独立代理跑场与判决。
+**状态**：**已执行并判决（2027-01-01；独立子代理执行与判决，非实现者；总判决 `PASS WITH FINDINGS`）**（骨架在 propose 时立，ADR-0025 / ADR-0050）。执行者与判决者都不得是实现者。
+**实现状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@17a81158` 切出；已推 origin、PR #291 已开、未合入）；U1–U5 的判据已在实现分支落成自动化测试（`tests/test_cli_config.py` 6 条 seam ⑥ 黑盒、`tests/test_schedule_tools.py` 3 条 seam ②），**本文件已于 2027-01-01 由独立子代理执行并判决**（见文末「执行记录」与「总判决」）。
 **判据来源**：`openspec/changes/schedule-integrations-config/specs/config-layering/spec.md`（MODIFIED 1 条 + ADDED 3 条，含把原 `[memory]` 规则拆成独立 Requirement）。
 **前置**：proposal 与 ADR-0082 人审通过；P-1..P-4 已于 2026-12-30 裁并写入 design §5。**本文件是 proposal 阶段的骨架，不是实现验收记录。**
 
@@ -45,9 +45,25 @@ TOML
 
 | 场次 | 原始证据（命令输出/日志片段） | 判决 |
 | --- | --- | --- |
-| U1 |  |  |
-| U2 |  |  |
-| U3 |  |  |
-| U4 |  |  |
-| U5 |  |  |
-| U6 |  |  |
+| U1 | 配置仅 `provider = "mock"`（不写 `[integrations.schedule]`）；命令 `uv run --frozen --project <repo> python -m mini_harness.cli.main run -p 任务 --provider mock --fixture tests/fixtures/scenarios/hello/turns.json --config /tmp/sched-cfg-uat/cases/U1/mini.config.toml --workspace /tmp/sched-cfg-uat/cases/U1/ws --session-dir /tmp/sched-cfg-uat/cases/U1/sessions --yes` → `EXIT=0`，stderr 仅 `工作区 /tmp/sched-cfg-uat/cases/U1/ws`。<br>session/start.payload.tools 含六个工具：`['schedule_get_state', 'schedule_list_items', 'schedule_get_item', 'schedule_create_item', 'schedule_update_item', 'schedule_delete_item']`；model/request.tools 同样含这六个。<br>缺省生效值（config 装配面，payload 未暴露 url/timeout）：`build_schedule_integration(None) = ScheduleIntegration(enabled=True, url=None, timeout=10.0)`；`schedule_base_url() = http://127.0.0.1:3210`（`url=None` 回落 `DEFAULT_SCHEDULE_URL`）。 | PASS |
+| U2 | 配置 `[integrations.schedule] enabled = false`，同命令（case U2）→ `EXIT=0`，stderr 仅 `工作区 /tmp/sched-cfg-uat/cases/U2/ws`。<br>session/start.payload.tools 的 schedule 项：`[]`；model/request.tools 的 schedule 项：`[]`（两处均只剩 16 个非 schedule 工具：`read ... memory_write_topic`）。<br>session 日志已建：`5e67c2615fea43a1acef761630311802.jsonl`。 | PASS |
+| U3 | 配置按跑前准备写三键合法值（`enabled = true`、`url = "http://127.0.0.1:3210"`、`timeout = 5`），同命令（case U3）→ `EXIT=0`，stderr `工作区 /tmp/sched-cfg-uat/cases/U3/ws`（无配置错误）；stdout session id `bcf028d235114d94892ea2d74ceb87e8`；session/start.payload.tools 含六个 `schedule_*`。 | PASS |
+| U4 | `[integrations.schedule] retries = 3` → `EXIT=2`；stderr `INVALID_ARGUMENT: [integrations.schedule] 里有未知的键：retries（CONFIG_UNKNOWN_KEY）`；sessions 目录无日志。<br>`[integrations.calendar] enabled = true` → `EXIT=2`；stderr `INVALID_ARGUMENT: [integrations] 里有未知的子段：calendar（CONFIG_UNKNOWN_KEY）`；sessions 目录无日志。<br>`integrations = true` → `EXIT=2`；stderr `INVALID_ARGUMENT: 键 integrations 的值类型不对：bool`；sessions 目录无日志；stderr 不含 `CONFIG_INVALID_VALUE` 字面量（经 `load_config` 观察内部 `ConfigFailure.code` 为 `CONFIG_INVALID_VALUE`）。<br>对照 `[integrations] schedule = 1` → `EXIT=2`；stderr `INVALID_ARGUMENT: [integrations.schedule] 必须是一张表（CONFIG_INVALID_VALUE）`；sessions 目录无日志。 | PASS WITH FINDINGS |
+| U5 | `url = "http://10.0.0.5:3210"` → `EXIT=2`；stderr `INVALID_ARGUMENT: [integrations.schedule] url 无效：日程服务地址只接受 loopback 的 scheme://host[:port]：http://10.0.0.5:3210（CONFIG_INVALID_VALUE）`；无日志。<br>`url = "http://127.0.0.1:3210/api"` → `EXIT=2`；stderr `INVALID_ARGUMENT: [integrations.schedule] url 无效：日程服务地址只接受 loopback 的 scheme://host[:port]：http://127.0.0.1:3210/api（CONFIG_INVALID_VALUE）`；无日志。<br>`timeout = true` / `timeout = 0` / `timeout = -1` → 三例均 `EXIT=2`；stderr 均为 `INVALID_ARGUMENT: [integrations.schedule] timeout 必须是正有限秒数（CONFIG_INVALID_VALUE）`；无日志。<br>`enabled = "yes"` → `EXIT=2`；stderr `INVALID_ARGUMENT: [integrations.schedule] enabled 必须是 true 或 false（CONFIG_INVALID_VALUE）`；无日志。 | PASS |
+| U6 | 配置 `[integrations.schedule] enabled = false` + `timeout = 0` → `EXIT=2`；stderr `INVALID_ARGUMENT: [integrations.schedule] timeout 必须是正有限秒数（CONFIG_INVALID_VALUE）`；sessions 目录无日志（不是静默忽略）。 | PASS |
+
+## 执行记录
+
+- **执行者与判决者**：本次独立子代理（Worker 会话 `mvs_59444ede256246949aaa3f662618ec0f`），非实现者；执行与判决由同一独立子代理完成。
+- **执行日期**：2027-01-01
+- **运行环境**：macOS 15.4.1（darwin 24.4.0 arm64），bash 3.2.57；`uv 0.12.1`。
+- **命令入口**：`uv run --frozen --project <工作树> python -m mini_harness.cli.main run ...`（`UV_CACHE_DIR=<工作树>/.tmp/uv-cache`；`MINIHNS_HOME=/tmp/sched-cfg-uat/home`；mock fixture 取 `tests/fixtures/scenarios/hello/turns.json`）。
+- **跑场方式**：先按「跑前准备」建 `/tmp/sched-cfg-uat`（含 `mini.config.toml`、`sessions/`、`ws/`）；各场次在 `/tmp/sched-cfg-uat/cases/<场次>/` 下各放自己的 `mini.config.toml`、`ws/`、`sessions/`，通过 `--config` / `--workspace` / `--session-dir` 显式指定。
+- **观察面说明**：U1 的 url/timeout 生效值在 `session/start.payload` 中无字段，改用 config 装配函数 `build_schedule_integration(None)` 与 `schedule_base_url()` 观察；工具面读自会话日志的 `session/start.payload.tools` 与 `model/request.payload.tools`。
+
+## 总判决
+
+配置形状校验、缺省工具面与关闭门控整体符合规格；**PASS WITH FINDINGS**。
+
+Findings：
+1. **U4（`integrations = true`）stderr 未含 `CONFIG_INVALID_VALUE` 字面量**：实际为 `INVALID_ARGUMENT: 键 integrations 的值类型不对：bool`。原因是顶层类型在 `config/load.py::validate_config` 就被拒，其 detail 不带码后缀（内部 `ConfigFailure.code` 实测为 `CONFIG_INVALID_VALUE`）；`build_schedule_integration` 的 detail 才带码后缀。退出码 2、`INVALID_ARGUMENT`、不建日志均符合，仅可判码性证据缺失。若要求 stderr 可判码，需给顶层类型错误补码后缀，或放宽观察表措辞。

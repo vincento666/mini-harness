@@ -813,6 +813,22 @@ def test_schedule_integration_bad_shapes_are_argument_errors(tmp_path: Path) -> 
             "url",
             "CONFIG_INVALID_VALUE",
         ),
+        # url 只接受 scheme://host[:port]：带 userinfo / query / fragment 一律拒（变异 M7 补判据）。
+        (
+            '[integrations.schedule]\nurl = "http://user:pw@127.0.0.1:3210"\n',
+            "url",
+            "CONFIG_INVALID_VALUE",
+        ),
+        (
+            '[integrations.schedule]\nurl = "http://127.0.0.1:3210?x=1"\n',
+            "url",
+            "CONFIG_INVALID_VALUE",
+        ),
+        (
+            '[integrations.schedule]\nurl = "http://127.0.0.1:3210#frag"\n',
+            "url",
+            "CONFIG_INVALID_VALUE",
+        ),
         ("[integrations.schedule]\ntimeout = true\n", "timeout", "CONFIG_INVALID_VALUE"),
         ("[integrations.schedule]\ntimeout = 0\n", "timeout", "CONFIG_INVALID_VALUE"),
         ("[integrations.schedule]\ntimeout = -1\n", "timeout", "CONFIG_INVALID_VALUE"),
