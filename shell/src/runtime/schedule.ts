@@ -3,9 +3,17 @@ import { ApiError, request, UnauthorizedError } from "./http";
 import { readSse } from "./sse";
 
 export type ScheduleKind = "milestone" | "task" | "time_block"; export type ScheduleStatus = "planned" | "in_progress" | "done"; export type ScheduleScope = "mine" | "team" | "all"; export type ScheduleView = "matrix" | "calendar" | "gantt" | "table" | "board"; export type ScheduleCalMode = "month" | "week" | "timeline";
+export type ProjectColorToken = "blue" | "green" | "purple" | "orange" | "pink" | "teal";
+export type StageColorToken = ProjectColorToken | "red" | "yellow";
+export type StageDirection = "up" | "down";
 export interface ScheduleItem { id: string; title: string; kind: ScheduleKind; projectId: string; plainDate?: string | null; endsDate?: string | null; startsAt?: string | null; endsAt?: string | null; stageId?: string | null; status: ScheduleStatus; estimatedMinutes?: number | null; actualMinutes?: number | null; timelineRank?: string | null; assigneeId?: string | null; refTaskId?: string | null; version?: number; schemaVersion?: number; }
 export interface ScheduleProject { id: string; title: string; color?: string | null; colorToken?: string | null; version?: number; }
-export interface ScheduleStage { id: string; title?: string; name?: string; version?: number; }
+export interface ScheduleStage { id: string; title?: string; name?: string; colorToken?: string | null; wipLimit?: number; version?: number; }
+export interface ScheduleProjectCreate { id?: string; title: string; colorToken?: ProjectColorToken; }
+export interface ScheduleStageCreate { id?: string; title: string; colorToken: StageColorToken; wipLimit?: number; }
+export type ScheduleWorkspacePatch = { dailyCapacityMinutes?: number; weekStart?: "monday" | "sunday"; enableTeam?: true; memberName?: string };
+export interface ScheduleWorkspaceExport { workspace: Record<string, unknown>; projects: ScheduleProject[]; items: ScheduleItem[]; }
+export interface ScheduleWorkspaceImport { ok?: boolean; backupDir?: string; }
 export interface ActiveTimer { itemId: string; mode?: string; startedAt?: string; elapsedBeforePauseSeconds?: number; paused?: boolean; }
 export type ScheduleItemPatch = Partial<Pick<ScheduleItem, "title" | "kind" | "status" | "plainDate" | "endsDate" | "startsAt" | "endsAt" | "estimatedMinutes" | "projectId" | "stageId" | "assigneeId" | "timelineRank">>;
 export interface ScheduleItemCreate { id?: string; title: string; kind: ScheduleKind; projectId: string; status?: ScheduleStatus; plainDate?: string | null; endsDate?: string | null; startsAt?: string | null; endsAt?: string | null; estimatedMinutes?: number | null; stageId?: string | null; assigneeId?: string | null; timelineRank?: string | null; refTaskId?: string | null; }
@@ -48,12 +56,87 @@ export async function createScheduleItem(body: ScheduleItemCreate): Promise<Sche
   const raw = (await response.json()) as { item?: ScheduleItem } & Partial<ScheduleItem>;
   return { item: (raw.item ?? raw) as ScheduleItem, ...metaOf(response) };
 }
-/** 删除一条日程项（单行撤销：新建行撤销时要删掉写出来的条目）。 */
+function jsonInit(method: string, body?: unknown): RequestInit {
+  return body === undefined
+    ? { method }
+    : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+async function jsonOrEmpty(response: Response): Promise<Record<string, unknown>> {
+  return ((await response.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
+}
+/** 删除一条日程项（`DELETE /schedule/items/{id}`，204 无正文；单行撤销新建行时用）。 */
 export async function deleteScheduleItem(id: string): Promise<ScheduleMeta & { deleted: boolean; id: string }> {
   const response = await request(`/schedule/items/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!response.ok) throw await failure(response);
-  const raw = (await response.json().catch(() => ({}))) as { deleted?: boolean; id?: string };
-  return { deleted: raw.deleted ?? true, id: raw.id ?? id, ...metaOf(response) };
+  const raw = await jsonOrEmpty(response);
+  return { deleted: raw.deleted === undefined ? true : Boolean(raw.deleted), id: typeof raw.id === "string" ? raw.id : id, ...metaOf(response) };
+}
+export async function createProject(body: ScheduleProjectCreate): Promise<ScheduleMeta & { project: ScheduleProject }> {
+  const response = await request("/schedule/projects", jsonInit("POST", body));
+  if (!response.ok) throw await failure(response);
+  return { project: (await response.json() as { project: ScheduleProject }).project, ...metaOf(response) };
+}
+export async function renameProject(id: string, title: string): Promise<ScheduleMeta & { project: ScheduleProject }> {
+  const response = await request(`/schedule/projects/${encodeURIComponent(id)}`, jsonInit("PUT", { title }));
+  if (!response.ok) throw await failure(response);
+  return { project: (await response.json() as { project: ScheduleProject }).project, ...metaOf(response) };
+}
+/** 删项目：冻结源会级联删该项目下全部 items（无正文 204）。 */
+export async function deleteProject(id: string): Promise<ScheduleMeta & { deleted: boolean; id: string }> {
+  const response = await request(`/schedule/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) throw await failure(response);
+  return { deleted: true, id, ...metaOf(response) };
+}
+export async function createStage(body: ScheduleStageCreate): Promise<ScheduleMeta & { stage: ScheduleStage }> {
+  const response = await request("/schedule/stages", jsonInit("POST", body));
+  if (!response.ok) throw await failure(response);
+  return { stage: (await response.json() as { stage: ScheduleStage }).stage, ...metaOf(response) };
+}
+export async function renameStage(id: string, title: string): Promise<ScheduleMeta & { stage: ScheduleStage }> {
+  const response = await request(`/schedule/stages/${encodeURIComponent(id)}`, jsonInit("PUT", { title }));
+  if (!response.ok) throw await failure(response);
+  return { stage: (await response.json() as { stage: ScheduleStage }).stage, ...metaOf(response) };
+}
+export async function recolorStage(id: string, colorToken: StageColorToken): Promise<ScheduleMeta & { stage: ScheduleStage }> {
+  const response = await request(`/schedule/stages/${encodeURIComponent(id)}`, jsonInit("PUT", { colorToken }));
+  if (!response.ok) throw await failure(response);
+  return { stage: (await response.json() as { stage: ScheduleStage }).stage, ...metaOf(response) };
+}
+/** 移动阶段：同一路由四种 body 形状之一，响应回 `{stages}`（整列重排结果）。 */
+export async function moveStage(id: string, direction: StageDirection): Promise<ScheduleMeta & { stages: ScheduleStage[] }> {
+  const response = await request(`/schedule/stages/${encodeURIComponent(id)}`, jsonInit("PUT", { direction }));
+  if (!response.ok) throw await failure(response);
+  return { stages: (await response.json() as { stages?: ScheduleStage[] }).stages ?? [], ...metaOf(response) };
+}
+/** 设/清阶段 WIP 上限：正整数设值，`null` 清除（字段移除，非置 null）。 */
+export async function changeStageWipLimit(id: string, wipLimit: number | null): Promise<ScheduleMeta & { stage: ScheduleStage }> {
+  const response = await request(`/schedule/stages/${encodeURIComponent(id)}`, jsonInit("PUT", { wipLimit }));
+  if (!response.ok) throw await failure(response);
+  return { stage: (await response.json() as { stage: ScheduleStage }).stage, ...metaOf(response) };
+}
+/** 删阶段：冻结源会先逐个清空 items 的 stageId 再删 stage（无正文 204）。 */
+export async function deleteStage(id: string): Promise<ScheduleMeta & { deleted: boolean; id: string }> {
+  const response = await request(`/schedule/stages/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!response.ok) throw await failure(response);
+  return { deleted: true, id, ...metaOf(response) };
+}
+export async function patchScheduleWorkspace(patch: ScheduleWorkspacePatch): Promise<ScheduleMeta & { workspace: Record<string, unknown> }> {
+  const response = await request("/schedule/workspace", jsonInit("PATCH", patch));
+  if (!response.ok) throw await failure(response);
+  return { workspace: (await response.json() as { workspace: Record<string, unknown> }).workspace, ...metaOf(response) };
+}
+export async function exportScheduleWorkspace(): Promise<ScheduleMeta & ScheduleWorkspaceExport> {
+  const response = await request("/schedule/export");
+  if (!response.ok) throw await failure(response);
+  const body = (await response.json()) as Partial<ScheduleWorkspaceExport>;
+  return { workspace: body.workspace ?? {}, projects: body.projects ?? [], items: body.items ?? [], ...metaOf(response) };
+}
+/** 导入：冻结源先校验再整目录备份到 `backups/<iso>`，响应 `{ok, backupDir}`。 */
+export async function importScheduleWorkspace(payload: ScheduleWorkspaceExport): Promise<ScheduleMeta & ScheduleWorkspaceImport> {
+  const response = await request("/schedule/import", jsonInit("POST", payload));
+  if (!response.ok) throw await failure(response);
+  const body = (await response.json()) as ScheduleWorkspaceImport;
+  return { ...body, ...metaOf(response) };
 }
 export async function timerAction(action: "start" | "pause" | "resume" | "stop", itemId?: string): Promise<ScheduleMeta & { activeTimer: ActiveTimer | null; item: ScheduleItem | null }> {
   const response = await request(`/schedule/timer/${action}`, action === "start" ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId, mode: "countdown" }) } : { method: "POST" });
