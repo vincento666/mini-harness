@@ -3,6 +3,7 @@
 **日期**：2026-12-28 · **状态**：契约草案 v0.1，待人审；本文只改文档，不含实现代码
 **基线**：mini-harness `origin/exp/agent-team-0.1.5` @ `defec11b`；schedule-workbench `main` @ `9d51e01`（实测）
 **输入**：R-UI-19 融合原型单文件 HTML · `01-roadmap.md` / `05-super-agent-confirmed-2026-12-26.md` / `06-step3-contract-cards-2026-12-27.md` · schedule-workbench `packages/core`（`schedule-service.ts`、`itemSchema`、`aiWritePolicy`、proposal/audit）与 `web/app/api` · #222 分支 `docs/agent-team-05-sync-ui-shell`（只读参考，不触碰）
+**同步记录（2027-01-01，只改文档）**：按 ADR-0083 §9.3 同步 §8 第 10 条与 §9 SHELL-7（确认卡路径不弹审批条、仍须 `approval/*` 落盘与凭证消费记录）；并按 2027-01-01 复核口径补 §3 错误表 `SCHEDULE_UNDO_FAILED` / `SCHEDULE_REDO_FAILED` 与 §3 `PATCH /api/workspace` 的 `aiWritePolicy` 不开放改写、缺省成员名 `"Member"` 注记。本契约整体状态与其余条款不变。
 **证据标注**：`measured` = 本次在仓库/源码/原型行段实测；`inferred` = 由实测推断；`待核` = 未核实，需人确认；行数为 `guess`（拆分估算）或标 `measured`（原型行段）。
 
 ## 0. 一句话结论与基线偏差
@@ -97,7 +98,7 @@
 | `POST/PUT/DELETE /api/projects...` | 项目 CRUD | 仅发 SSE + 响应头；JSON 不变 |
 | `POST/PUT/DELETE /api/stages...` | 阶段 CRUD | 同上 |
 | `POST /api/timer/{start,pause,resume,stop}` | 计时与回写 | 同上；停止时先发 item 更新事件再发 timer 事件 |
-| `PATCH /api/workspace` | `dailyCapacityMinutes`/`weekStart`/`enableTeam`/`memberName` | 允许 `aiWritePolicy: "manual_each" \| "auto_apply"`（调用既有 `setAiWritePolicy`）；仅发 SSE/响应头 |
+| `PATCH /api/workspace` | `dailyCapacityMinutes`/`weekStart`/`enableTeam`/`memberName` | 允许 `aiWritePolicy: "manual_each" \| "auto_apply"`（调用既有 `setAiWritePolicy`）；仅发 SSE/响应头。**适配层口径（11 契约 §2／§9.1、ADR-0082 P6 已裁）：`aiWritePolicy` 不开放改写**（带该字段即忽略；仅带 `aiWritePolicy` 回 400 `SCHEDULE_INVALID_INPUT` 且零写入）；**未传 `memberName` 且开启团队维度时给 `"Member"`**（不追随冻结源「我」，有意为之）；多字段按 `dailyCapacityMinutes → weekStart → enableTeam` 顺序各推进一次 revision（11 契约 §2.1／§9.1） |
 | `GET /api/export`、`POST /api/import` | 导出/导入 | 导入后发 `schedule/changed`（entity=workspace、reason=import、`requiresResync: true`） |
 
 **新增路由**
@@ -176,6 +177,8 @@
 | 409 | `SCHEDULE_OPERATION_NOT_PENDING` | false | 批准/拒绝非 pending 操作 |
 | 409 | `SCHEDULE_APPROVAL_REQUIRED` | false | AI 删除撞上 `manual_each` |
 | 409 | `SCHEDULE_PROJECT_DUPLICATE` | false | 既有项目重名/重 id（原 409 字符串保留） |
+| 409 | `SCHEDULE_UNDO_FAILED` | false | `POST /undo` 逆写中途失败（停在中间态，不自动回滚；11 契约 §4／§9.1 第 2 条） |
+| 409 | `SCHEDULE_REDO_FAILED` | false | `POST /redo` 逆写中途失败（同上） |
 | 503 | `SCHEDULE_UNAVAILABLE` | true | workbench 不可达/SSE 上游断开 |
 | 500 | `SCHEDULE_INTERNAL` | false | 未预期错误（不泄露路径） |
 
@@ -335,7 +338,7 @@
 | 7 | mini-harness workspace 与 workbench Project 的身份关联 | **v1 不建强关联、不加 `workspaceId`**。日程项目只展示 workbench `title/color`（personal 除外）；壳项目/项目总览按 `projectId` 过滤日程，不做双向同步 | 两个项目的名称/生命周期不自动同步；项目总览跳日程只能按 id 过滤；未来若需强关联要加字段 + 迁移/回填 |
 | 8 | 主区日程助手的承载形态 | **普通 mini-harness 会话 + `schedule_*` 工具**。首次从侧栏进入时用现有 `POST /api/sessions` 创建并 prefs 存 `assistantSessionId`；复用 `SessionCanvas/Composer/SessionTopBar`；不新增会话类型、协议、durable 事件，不移植 `runSchedAi` 本地规则 | 会多一个普通根会话（后续可命名/过滤以减轻列表噪声）；能力取决于默认工具集和模型；schedule 工具对所有会话可见；模型不调工具就没有日程动作；写工具可能触发既有审批门 |
 | 9 | 旧原型 v10.1/v10.2 的逐行差异 | **以 #222 只读 07 文档口径（v10.2/v10.3、R-UI-19/20）+ workbench/壳源码为基线**；不重建旧 HTML、不猜测精确行 diff；以后若提供旧 HTML 再单独补 diff | §1「基线列」保留 inferred/待核；无法证明相对 v10.2 零回归；用 C 的新截图/自检表补视觉证据；不触碰 #222 分支 |
-| 10 | `manual_each` 待确认 proposal 的批准/拒绝入口 | **日程收件箱弹层内最小「待确认」区，仅批准/拒绝两动作**；根会话工具审批继续复用既有 `approval-bar`；v1 不把 schedule pending 合并进通用审批卡 | 多一小块 UI 与两处审批入口（工具审批 vs 日程 proposal），用户心智略分裂；后续若统一需协议/adapter 适配与文案调整；不新增其他文案/控件 |
+| 10 | `manual_each` 待确认 proposal 的批准/拒绝入口 | **日程收件箱弹层内最小「待确认」区，仅批准/拒绝两动作**；根会话工具审批继续复用既有 `approval-bar`；v1 不把 schedule pending 合并进通用审批卡。**2026-12-31 补充（ADR-0083 §9.3）：确认卡路径（`mode:'plan'`）下不弹审批条，但仍须有 `approval/*` 落盘记录与凭证消费记录（人在卡上勾选＝批准，审批门凭确认卡凭证返回批准；审批门成立的前提＝人逐行可见待审条目本身 + G0–G2、G4–G5，G3 已取消）** | 同上；确认卡路径的审批留痕见 11 契约 §1／§7.1 与 ADR-0083 §3 |
 
 ## 9. 控件↔能力对照与增补清单
 
@@ -363,7 +366,7 @@
 | **SHELL-4 撤销** | A2 | 日程面板完成一次编辑/移动后撤销：逆写请求带当前 `expectedVersion`，界面字段回到写前值；模拟 409 `SCHEDULE_VERSION_CONFLICT` 时本地值不被覆盖且显示既有错误区 |
 | **SHELL-5 计时** | A2（C 真服务复核） | 点开始 → 请求 `/api/schedule/timer/start`、`activeTimer` 渲染；停止 → 请求 `/api/schedule/timer/stop`，收到 SSE 后 `activeTimer===null` 且 item `actualMinutes` 增大（精确值由 workbench 核心判据钉） |
 | **SHELL-6 模型热切（根）** | C（复用既有） | 日程助手会话点现有模型菜单 → 只调 `POST /sessions/{id}/model`，显示现有「待生效」，保存/刷新后恢复；DOM 无原型静态模型 chip；`shell/e2e/model-switch.spec.ts` 按原配置回归 |
-| **SHELL-7 审批卡（根）** | C | approval=ask 下 `schedule_create_item` 触发 `approval/request` 时显示现有 `approval-bar`；批准后 Schedule API 才收到 POST，拒绝后无写请求；无新审批组件/文案 |
+| **SHELL-7 审批卡（根）** | C | approval=ask 下 `schedule_create_item` 触发 `approval/request` 时显示现有 `approval-bar`；批准后 Schedule API 才收到 POST，拒绝后无写请求；无新审批组件/文案。**确认卡路径（`mode:'plan'`，2026-12-31 补充，ADR-0083 §9.3）：不弹审批条，但 `approval/*` 仍须落盘记录与凭证消费记录**（`approval/request` 载荷带 `source: "plan_card"` 等字段，`approval/response` 落盘且 `decision == "APPROVED"`）；确认卡本身按 ADR-0083 §7 呈现，不新增审批组件/文案 |
 | **SHELL-8 收件箱 429 提示** | W1 独立小 PR（非 A/B/C） | mock 成员 `POST /messages` 返回 429 `SESSION_BUSY`（detail 含「收件箱已满 64 条」）→ `composer-error` 含「收件箱已满」，draft 保留，不追加乐观消息 |
 
 ### 9.2 标待补清单（无内核能力支撑；不画死交互、不加多余文案）
