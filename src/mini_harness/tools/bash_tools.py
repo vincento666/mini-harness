@@ -14,6 +14,7 @@ from mini_harness.tools.command_runner import (
     default_command_runner,
 )
 from mini_harness.tools.fences import DispatchContext
+from mini_harness.tools.log_policy import PASSTHROUGH
 from mini_harness.tools.registry import ToolArgs, ToolDefinition, ToolResult
 
 DEFAULT_TIMEOUT_SECONDS = 30
@@ -131,5 +132,7 @@ def bash_tool_definitions(runner: CommandRunner | None = None) -> list[ToolDefin
             mutates=True,
             concurrency="exclusive",
             run=run,
+            # 内置写工具：入参与结果都原样落日志（不是外部模块，不适用 fail-closed 缺省）。
+            log_policy=PASSTHROUGH,
         )
     ]

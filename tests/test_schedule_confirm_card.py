@@ -215,8 +215,13 @@ def test_plan_store_snapshot_before_and_undone_guard() -> None:
 
 def test_redact_plan_arguments_drops_reason_on_plan_write_path() -> None:
     """写工具入参没有 `reason`（extra=forbid）；非法调用带的 reason 文本同样不落日志。"""
-    from mini_harness.loop.turn_loop import _redact_plan_arguments, _redact_write_result
+    from mini_harness.tools.log_policy import policy_for, redact_arguments, redact_result
 
+    policy = policy_for(
+        _registry(httpx.MockTransport(lambda request: httpx.Response(200))).lookup(
+            "schedule_create_item"
+        )
+    )
     raw = {
         "id": "T1",
         "planId": "p1",
@@ -228,7 +233,7 @@ def test_redact_plan_arguments_drops_reason_on_plan_write_path() -> None:
         "endsAt": "16:35",
         "reason": "机密理由-非法入参",
     }
-    out = _redact_plan_arguments("schedule_create_item", raw)
+    out = redact_arguments(policy, raw)
     assert out == {
         "id": "T1",
         "planId": "p1",
@@ -239,10 +244,10 @@ def test_redact_plan_arguments_drops_reason_on_plan_write_path() -> None:
     assert "reason" not in out and "title" not in out and "startsAt" not in out
     # 非确认卡路径（无 planId/rowId）原样返回
     plain = {"title": "x", "reason": "r"}
-    assert _redact_plan_arguments("schedule_create_item", plain) == plain
+    assert redact_arguments(policy, plain) == plain
     # 写结果里的 item 回显只留 id
     content = json.dumps({"ok": True, "item": {"id": "new-1", "title": "机密标题"}})
-    redacted = json.loads(_redact_write_result("schedule_create_item", raw, content))
+    redacted = json.loads(redact_result(policy, "schedule_create_item", raw, content))
     assert redacted["item"] == {"id": "new-1"}
     # 确认卡写路径的入参校验错误（非 JSON 文本，含 input_value='…'）→ 收敛为不含入参值的文案
     err_text = (
@@ -250,22 +255,17 @@ def test_redact_plan_arguments_drops_reason_on_plan_write_path() -> None:
         "reason\n  Extra inputs are not permitted [type=extra_forbidden, "
         "input_value='机密理由-非法入参', input_type=str]"
     )
-    cleaned = _redact_write_result("schedule_create_item", raw, err_text)
+    cleaned = redact_result(policy, "schedule_create_item", raw, err_text)
     assert "机密理由-非法入参" not in cleaned and "input_value" not in cleaned
     assert cleaned == "工具 schedule_create_item 的入参不合法（确认卡写路径，不回显入参值）"
     # 非确认卡路径（无 planId/rowId）校验错误原样返回
     err_args = {"title": "x", "startsAt": "bad"}
-    assert _redact_write_result("schedule_create_item", err_args, err_text) == err_text
+    assert redact_result(policy, "schedule_create_item", err_args, err_text) == err_text
     # 带确认卡引用键（哪怕形状非法：planId=123 / 只带 planId）同样按确认卡路径脱敏
     malformed = {"planId": 123, "rowId": "r1", "title": "机密标题", "reason": "机密理由"}
-    assert _redact_plan_arguments("schedule_create_item", malformed) == {
-        "planId": 123,
-        "rowId": "r1",
-    }
-    assert _redact_plan_arguments(
-        "schedule_create_item", {"planId": "p1", "title": "机密标题"}
-    ) == {"planId": "p1"}
-    assert _redact_write_result("schedule_create_item", malformed, err_text) == cleaned
+    assert redact_arguments(policy, malformed) == {"planId": 123, "rowId": "r1"}
+    assert redact_arguments(policy, {"planId": "p1", "title": "机密标题"}) == {"planId": "p1"}
+    assert redact_result(policy, "schedule_create_item", malformed, err_text) == cleaned
     # 非 JSON 但**不是校验错误**的文本（内核自产：审批被拒/取消/围栏拒绝/日志写失败）原样返回，
     # 不得误改成「入参不合法」（M1）
     for kernel_text in (
@@ -274,7 +274,7 @@ def test_redact_plan_arguments_drops_reason_on_plan_write_path() -> None:
         "read-only 档位不许可会改动的操作",
         "工具 schedule_create_item 的审批记录写不进日志",
     ):
-        assert _redact_write_result("schedule_create_item", raw, kernel_text) == kernel_text
+        assert redact_result(policy, "schedule_create_item", raw, kernel_text) == kernel_text
 
 
 # ---- 工具入参校验与发卡 ----
@@ -967,3 +967,103 @@ async def test_real_turn_malformed_plan_ref_on_write_still_redacts(
     args = call.payload["arguments"]
     assert set(args) <= {"id", "planId", "rowId", "toInbox", "expectedVersion"}
     # 两条调用的结果与全局扫描都不含排班正文（上面已断言 scanned 无正文）
+
+
+# ---- 流式入口：durable `assistant/chunk` 的 tool-call-delta.fragment 也不落排班正文 ----
+
+
+async def test_real_turn_streaming_chunk_log_has_no_plan_body(tmp_path: Path) -> None:
+    """流式入口下，确认卡的 rows 正文也不进 durable `assistant/chunk`（ADR-0084 流式收口）。
+
+    路径：provider 的 tool_deltas → `turn_loop._capture_sinks.tool` 过策略 → `producer.tool`
+    → `assistant/chunk` 落盘。片段是未解析的 JSON 文本，非原样档策略置空串（块边界照发），
+    正文只经 `model/response` / `tool/call` 的入参侧策略进日志。
+    """
+    import asyncio
+
+    from mini_harness.loop import ENTRY_RUN
+    from mini_harness.loop.turn_loop import run_session_env
+    from mini_harness.session.stream import SessionStream
+    from tool_harness import DONE, tool_call_entry
+
+    magic_title = "机密标题-流式-6061"
+    magic_reason = "机密理由-流式-6061"
+    plan_rows = [
+        {
+            "rowId": "r1",
+            "op": "create",
+            "write": {
+                "title": magic_title,
+                "kind": "task",
+                "projectId": "p1",
+                "plainDate": "2026-12-07",
+                "startsAt": "13:15",
+                "endsAt": "14:45",
+            },
+            "reason": magic_reason,
+        }
+    ]
+    gate = _Gate(
+        {
+            "rows": [{"row_id": "r1", "adopt": True, "to_inbox": False}],
+            "reject_all": False,
+            "opinion": "",
+        }
+    )
+    fragment = json.dumps({"rows": plan_rows}, ensure_ascii=False)
+    entry = tool_call_entry("schedule_confirm_write_plan", "c-plan", rows=plan_rows)
+    entry["tool_deltas"] = [{"index": 0, "arguments": fragment}]
+    stream = SessionStream()
+    log, env = build_session_env(
+        tmp_path,
+        "s-turn-stream-plan",
+        FixtureProvider(entries=[entry, DONE]),
+        registry=_registry(_transport()),
+        stream=stream,
+    )
+    stream.attach_durable(lambda chunk: log.append("assistant/chunk", chunk.payload()))
+    env = replace(env, plan_gate=gate)
+    await run_session_env(prompt="排个计划", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+
+    records = read_events(log.path)
+    assert isinstance(records, list)
+    chunks = [r for r in records if r.type == "assistant/chunk"]
+    deltas = [c for c in chunks if c.payload.get("type") == "tool-call-delta"]
+    assert deltas, "流式入口应当落 tool-call-delta 块（含空白片段保活）"
+    assert all(c.payload.get("fragment") == "" for c in deltas)
+    # 整份日志仍查不到计划行正文（含 assistant/chunk）
+    scanned = _session_text_without_clock(records)
+    assert magic_title not in scanned and magic_reason not in scanned
+    assert "13:15" not in scanned and "14:45" not in scanned
+
+
+async def test_real_turn_streaming_chunk_keeps_read_tool_fragment_verbatim(tmp_path: Path) -> None:
+    """读工具的流式片段照旧原样落 `assistant/chunk`（原样档策略，不改既有流式行为）。"""
+    import asyncio
+
+    from mini_harness.loop import ENTRY_RUN
+    from mini_harness.loop.turn_loop import run_session_env
+    from mini_harness.session.stream import SessionStream
+    from tool_harness import DONE, tool_call_entry
+
+    entry = tool_call_entry("schedule_list_items", "c-read", includePending=True)
+    entry["tool_deltas"] = [{"index": 0, "arguments": '{"includePending": true}'}]
+    stream = SessionStream()
+    log, env = build_session_env(
+        tmp_path,
+        "s-turn-stream-read",
+        FixtureProvider(entries=[entry, DONE]),
+        registry=_registry(_transport()),
+        stream=stream,
+    )
+    stream.attach_durable(lambda chunk: log.append("assistant/chunk", chunk.payload()))
+    await run_session_env(prompt="列一下", entry=ENTRY_RUN, env=env, cancel=asyncio.Event())
+
+    records = read_events(log.path)
+    assert isinstance(records, list)
+    deltas = [
+        r
+        for r in records
+        if r.type == "assistant/chunk" and r.payload.get("type") == "tool-call-delta"
+    ]
+    assert [d.payload["fragment"] for d in deltas] == ['{"includePending": true}']

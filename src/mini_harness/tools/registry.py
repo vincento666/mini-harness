@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from mini_harness.provider.contract import ToolSpec
 from mini_harness.tools.fences import DispatchContext
+from mini_harness.tools.log_policy import LogWritePolicy
 
 
 class ToolArgs(BaseModel):
@@ -118,6 +119,9 @@ class ToolDefinition:
     capability: Capability | None = None
     # 网络能力：会在执行期访问外网的工具有此标记，联网权限关闭时派发前即拒。
     requires_network: bool = False
+    # 日志写入前策略：模块在工具定义旁声明；缺省按 `mutates` 推导（写 → 入参侧全擦、
+    # 结果侧原样；读 → 原样）。不进 `specs()`，对线上形状无影响。
+    log_policy: LogWritePolicy | None = None
 
     def __post_init__(self) -> None:
         """没显式声明时按 `mutates` 推导；显式声明优先。"""

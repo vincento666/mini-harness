@@ -292,15 +292,18 @@ async def test_exit_plan_mode_denied_keeps_plan(tmp_path) -> None:
 def test_approval_payload_carries_plan_review() -> None:
     from mini_harness.loop.turn_loop import _approval_request_payload
     from mini_harness.provider.contract import ToolCall
+    from mini_harness.tools.log_policy import policy_for
 
     payload = _approval_request_payload(
-        "t1", ToolCall(id="c1", name="exit_plan_mode", arguments={"plan": "第一步"})
+        "t1",
+        ToolCall(id="c1", name="exit_plan_mode", arguments={"plan": "第一步"}),
+        policy_for(None),
     )
     assert payload["purpose"] == "plan-review"
     assert payload["plan"] == "第一步"
 
     plain = _approval_request_payload(
-        "t1", ToolCall(id="c2", name="write", arguments={"file_path": "a"})
+        "t1", ToolCall(id="c2", name="write", arguments={"file_path": "a"}), policy_for(None)
     )
     assert "purpose" not in plain
 
