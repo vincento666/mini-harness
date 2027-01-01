@@ -16,7 +16,12 @@ from mini_harness.events import EventLog, read_events
 from mini_harness.loop import RunOutcome
 from mini_harness.loop.settings import ApprovalMode
 from mini_harness.tools import ToolArgs, ToolRegistry, ToolResult
-from mini_harness.tools.fences import ApprovalDecision, DispatchContext, StdinApprovalGate
+from mini_harness.tools.fences import (
+    ApprovalDecision,
+    DispatchContext,
+    StdinApprovalGate,
+    path_key,
+)
 from mini_harness.tools.registry import ToolDefinition
 from tool_harness import DONE, call_ids, result_outcomes, run_fixture_session, tool_call, turn_entry
 
@@ -289,7 +294,9 @@ async def test_an_approval_brief_reaches_the_gate_and_the_request_record(tmp_pat
         "【状态】a.md version=1\n【schema】content（字符串）\n【上下文】无\n【改动理由】测试理由"
     )
     assert gate.details[0].endswith(request.payload["brief"])
-    assert gate.details[0].startswith(str(tmp_path))
+    # 期望值走围栏自己的 `path_key`：Windows 上 detail 经 `normcase` 折叠成小写，
+    # 拿 `str(tmp_path)` 的盘符大写去比会大小写不匹配。
+    assert gate.details[0].startswith(path_key(tmp_path, "."))
 
 
 async def test_a_tool_without_a_brief_keeps_the_request_payload_unchanged(tmp_path: Path) -> None:
@@ -301,7 +308,7 @@ async def test_a_tool_without_a_brief_keeps_the_request_payload_unchanged(tmp_pa
 
     request = next(record for record in read_events(log.path) if record.type == "approval/request")
     assert "brief" not in request.payload
-    assert gate.details == [str(tmp_path / "a.md")]
+    assert gate.details == [path_key(tmp_path, "a.md")]
 
 
 class _LogWatchingGate:
