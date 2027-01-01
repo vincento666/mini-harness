@@ -110,6 +110,8 @@
 | `POST /api/proposals/{proposalId}/operations/{operationId}/approve` | 无体 | `200 {proposalId, operationId, item: ScheduleItem, proposal: Proposal}` | 404/409，见错误表 |
 | `POST /api/proposals/{proposalId}/operations/{operationId}/reject` | 无体 | `200 {proposalId, operationId, item: null, proposal: Proposal}` | 404/409 |
 
+> **口径（2027-01-02 07:32 用户裁，F7）**：上表 proposals 三行在 workbench 与适配进程上**都不存在**（11 契约 §2「不启用」已裁）。适配进程不暴露它们，mini 侧工具也不再请求（`includePending` 已移除）。本表保留为 workbench 侧历史设计的记载，不得据此认为适配进程会暴露该路由。
+
 **AI 写路由响应（既有路由按头分支）**
 
 - `POST /api/items` + `X-Schedule-Actor: ai`：applied→`201 {status:"applied", item}`；pending→`202 {status:"pending", item, proposalId, operationId}`；人类无头仍 `201 {item}`。
@@ -197,17 +199,22 @@
 
 - 成功 `content`：
   - 写：`{"ok":true,"tool":"schedule_create_item","status":"applied"|"pending","epoch":"...","revision":N,"item":{...},"proposalId":"...","operationId":"..."}`（pending 时带后两项；pending **不是错误**）。
-  - 读：`{"ok":true,"tool":"schedule_get_state","epoch":"...","revision":N,"state":{...},"pendingProposals":[...]}`（`pendingProposals` 仅 `includePending:true` 时出现）/ `{"ok":true,"tool":"schedule_list_items","epoch":"...","revision":N,"items":[...]}` / `{"ok":true,"tool":"schedule_get_item","epoch":"...","revision":N,"item":{...}}`。
+  - 读：`{"ok":true,"tool":"schedule_get_state","epoch":"...","revision":N,"state":{...}}` / `{"ok":true,"tool":"schedule_list_items","epoch":"...","revision":N,"items":[...]}` / `{"ok":true,"tool":"schedule_get_item","epoch":"...","revision":N,"item":{...}}`。（`pendingProposals` 与 `includePending` 已移除，见下方 §4 `schedule_get_state`。）
 
 **六个工具（`schedule_get_state` / `schedule_list_items` / `schedule_get_item` / `schedule_create_item` / `schedule_update_item` / `schedule_delete_item`）**
 
 1. `schedule_get_state`
 
 ```json
-{"type":"object","properties":{"includePending":{"type":"boolean","default":false,"description":"是否附带待确认 proposal 列表"}},"additionalProperties":false}
+{"type":"object","properties":{},"additionalProperties":false}
 ```
 
-调用 canonical `GET /api/state`（必要时再 `GET /api/proposals?state=pending`；壳侧经代理映射为 `/api/schedule/state`、`/api/schedule/proposals`）。返回 `state` 即现有 state 体；`epoch/revision` 取自响应头。
+调用 canonical `GET /api/state`（壳侧经代理映射为 `/api/schedule/state`）。返回 `state` 即现有 state 体；`epoch/revision` 取自响应头。
+
+**口径（2027-01-02 07:32 用户裁，本轮实现落地）**：
+
+1. **canonical 上游路径 = `/api/*`**：本契约 §4 的工具调用路径（`/api/state`、`/api/items` …）就是上游服务应暴露的路径。适配进程**同时暴露 `/api/*` 与 `/schedule/*`**：两条前缀剥前缀后落同一张路由表（同一份实现），端点集合不随前缀变化；旧的 `/schedule/*` 不废弃、不回归。
+2. **`includePending` 已移除**：`/api/proposals` 这条路由在 workbench 与适配进程上都不存在，`schedule_get_state` 不再接受 `includePending` 入参，也不再请求 `/api/proposals`、不再回填 `pendingProposals`。协议面减法，工具契约描述同步改写。
 
 2. `schedule_list_items`（过滤在工具侧对 state 内存过滤，排序：`plainDate` 空值最后，然后 `plainDate`、`startsAt`、`id` 升序；`limit` 默认 100）
 

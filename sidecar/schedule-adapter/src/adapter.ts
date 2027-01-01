@@ -158,16 +158,16 @@ export function createAdapter(root: string) {
   }
 
   const routes: Record<string, (id: string | undefined, payload: any) => Promise<Reply>> = {
-    "GET /schedule/state": async () => ({ status: 200, body: await state() }),
-    "GET /schedule/items/:id": async (id) => {
+    "GET /state": async () => ({ status: 200, body: await state() }),
+    "GET /items/:id": async (id) => {
       const item = await getItem(root, id as string);
       if (!item) {
         throw new ScheduleError("SCHEDULE_ITEM_NOT_FOUND", "item not found");
       }
       return { status: 200, body: { item } };
     },
-    "GET /schedule/export": async () => ({ status: 200, body: await exportWorkspace(root) }),
-    "POST /schedule/items": async (_id, payload) => {
+    "GET /export": async () => ({ status: 200, body: await exportWorkspace(root) }),
+    "POST /items": async (_id, payload) => {
       const { expectedVersion: _ignored, inbox, ...rest } = payload;
       const input: Record<string, unknown> = { ...rest, id: rest.id ?? randomUUID() };
       if (inbox === true) {
@@ -182,7 +182,7 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "item", action: "created", id: String(input.id) } : undefined,
       };
     },
-    "PUT /schedule/items/:id": async (id, payload) => {
+    "PUT /items/:id": async (id, payload) => {
       const existing = await getItem(root, id as string);
       if (!existing) {
         throw new ScheduleError("SCHEDULE_ITEM_NOT_FOUND", "item not found");
@@ -212,14 +212,14 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "item", action: "updated", id: id as string } : undefined,
       };
     },
-    "DELETE /schedule/items/:id": async (id) => {
+    "DELETE /items/:id": async (id) => {
       const { result, committed } = await commitWrite(root, "delete_item", [id]);
       if (!result) {
         throw new ScheduleError("SCHEDULE_ITEM_NOT_FOUND", "item not found");
       }
       return { status: 204, changed: committed ? { entity: "item", action: "deleted", id: id as string } : undefined };
     },
-    "POST /schedule/projects": async (_id, payload) => {
+    "POST /projects": async (_id, payload) => {
       const { result, committed } = await commitWrite(root, "put_project", [payload]);
       return {
         status: 201,
@@ -227,7 +227,7 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "project", action: "created", id: (result as { id: string }).id } : undefined,
       };
     },
-    "PUT /schedule/projects/:id": async (id, payload) => {
+    "PUT /projects/:id": async (id, payload) => {
       const { result, committed } = await commitWrite(root, "put_project", [{ ...payload, id }]);
       return {
         status: 200,
@@ -235,14 +235,14 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "project", action: "updated", id: id as string } : undefined,
       };
     },
-    "DELETE /schedule/projects/:id": async (id) => {
+    "DELETE /projects/:id": async (id) => {
       const { result, committed } = await commitWrite(root, "delete_project", [id]);
       if (!result) {
         throw new ScheduleError("SCHEDULE_NOT_FOUND", "project not found");
       }
       return { status: 204, changed: committed ? { entity: "project", action: "deleted", id: id as string } : undefined };
     },
-    "POST /schedule/stages": async (_id, payload) => {
+    "POST /stages": async (_id, payload) => {
       const { result, committed } = await commitWrite(root, "add_stage", [payload]);
       return {
         status: 201,
@@ -250,7 +250,7 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "stage", action: "created", id: (result as { id: string }).id } : undefined,
       };
     },
-    "PUT /schedule/stages/:id": async (id, payload) => {
+    "PUT /stages/:id": async (id, payload) => {
       const op =
         payload.title !== undefined
           ? "rename_stage"
@@ -272,11 +272,11 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "stage", action: op, id: id as string } : undefined,
       };
     },
-    "DELETE /schedule/stages/:id": async (id) => {
+    "DELETE /stages/:id": async (id) => {
       const { committed } = await commitWrite(root, "delete_stage", [id]);
       return { status: 204, changed: committed ? { entity: "stage", action: "deleted", id: id as string } : undefined };
     },
-    "PATCH /schedule/workspace": async (_id, payload) => {
+    "PATCH /workspace": async (_id, payload) => {
       const { aiWritePolicy: _ignored, ...patch } = payload;
       // 冻结源 web/app/api/workspace/route.ts：三个可写字段先全部校验再写——被拒的 PATCH 不动工作区。
       const ops: [string, unknown[]][] = [];
@@ -316,7 +316,7 @@ export function createAdapter(root: string) {
       }
       return { status: 200, body: { workspace } };
     },
-    "POST /schedule/timer/start": async (_id, payload) => {
+    "POST /timer/start": async (_id, payload) => {
       const { result, committed } = await commitWrite(root, "start_timer", [payload.itemId, payload.mode, new Date()]);
       return {
         status: 200,
@@ -324,7 +324,7 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "timer", action: "started", id: String(payload.itemId) } : undefined,
       };
     },
-    "POST /schedule/timer/pause": async () => {
+    "POST /timer/pause": async () => {
       const { result, committed } = await commitWrite(root, "pause_timer", [new Date()]);
       return {
         status: 200,
@@ -332,7 +332,7 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "timer", action: "paused", id: "" } : undefined,
       };
     },
-    "POST /schedule/timer/resume": async () => {
+    "POST /timer/resume": async () => {
       const { result, committed } = await commitWrite(root, "resume_timer", [new Date()]);
       return {
         status: 200,
@@ -340,7 +340,7 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "timer", action: "resumed", id: "" } : undefined,
       };
     },
-    "POST /schedule/timer/stop": async () => {
+    "POST /timer/stop": async () => {
       const timer = await getActiveTimer(root);
       if (!timer) {
         throw new ScheduleError("SCHEDULE_CONFLICT", "no active timer");
@@ -352,7 +352,7 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "timer", action: "stopped", id: timer.itemId } : undefined,
       };
     },
-    "POST /schedule/import": async (_id, payload) => {
+    "POST /import": async (_id, payload) => {
       const { result, committed } = await commitWrite(root, "import_workspace", [payload, join(root, "..", "backups")]);
       return {
         status: 200,
@@ -360,11 +360,11 @@ export function createAdapter(root: string) {
         changed: committed ? { entity: "workspace", action: "imported", id: "workspace" } : undefined,
       };
     },
-    "POST /schedule/undo": async () => {
+    "POST /undo": async () => {
       const { op, ids } = await undo(root);
       return { status: 200, body: { op, ids }, changed: { entity: "undo", action: op, id: ids[0] ?? "" } };
     },
-    "POST /schedule/redo": async () => {
+    "POST /redo": async () => {
       const { op, ids } = await redo(root);
       return { status: 200, body: { op, ids }, changed: { entity: "redo", action: op, id: ids[0] ?? "" } };
     },
@@ -373,17 +373,23 @@ export function createAdapter(root: string) {
   return createServer((req, res) => {
     void (async () => {
       const path = (req.url ?? "/").split("?")[0] ?? "/";
-      if (path === "/schedule/events") {
+      const segments = path.split("/").filter(Boolean);
+      // canonical 上游路径是 /api/*；旧的 /schedule/* 兼容入口同时保留，两条前缀落到同一张路由表。
+      const prefix = segments[0];
+      if (prefix !== "api" && prefix !== "schedule") {
+        throw new ScheduleError("SCHEDULE_NOT_FOUND", `no route for ${req.method} ${path}`);
+      }
+      const tail = segments.slice(1);
+      if (tail.length === 1 && tail[0] === "events") {
         stream(req, res);
         return;
       }
-      const segments = path.split("/").filter(Boolean);
-      const key = `${req.method} /${segments.join("/")}`;
-      const route = routes[key] ?? routes[`${req.method} /${segments.slice(0, -1).join("/")}/:id`];
+      const key = `${req.method} /${tail.join("/")}`;
+      const route = routes[key] ?? routes[`${req.method} /${tail.slice(0, -1).join("/")}/:id`];
       if (!route) {
         throw new ScheduleError("SCHEDULE_NOT_FOUND", `no route for ${key}`);
       }
-      const reply = await route(routes[key] ? undefined : segments.at(-1), await readBody(req));
+      const reply = await route(routes[key] ? undefined : tail.at(-1), await readBody(req));
       if (reply.changed) {
         advance(reply.changed.entity, reply.changed.action, reply.changed.id);
       }

@@ -82,6 +82,49 @@ it("items/{id} 不存在回 404 SCHEDULE_ITEM_NOT_FOUND，错误信封双形状"
   }
 });
 
+it("canonical /api/* 与兼容 /schedule/* 命中同一实现：同响应体、同 revision、同一份数据", async () => {
+  const { url, close } = await serve();
+  try {
+    const viaApi = await fetch(`${url}/api/state`);
+    const viaSchedule = await fetch(`${url}/schedule/state`);
+    expect(viaApi.status).toBe(200);
+    expect(viaSchedule.status).toBe(200);
+    expect(viaApi.headers.get("x-schedule-epoch")).toBe(viaSchedule.headers.get("x-schedule-epoch"));
+    expect(viaApi.headers.get("x-schedule-revision")).toBe(viaSchedule.headers.get("x-schedule-revision"));
+    expect(await viaApi.json()).toEqual(await viaSchedule.json());
+    // 写面两条前缀同源：经 /api 建的条目，经 /schedule 读得到；反过来也一样。
+    const created = await fetch(`${url}/api/items`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ id: "dual1", projectId: "p1", title: "D", kind: "task" }),
+    });
+    expect(created.status).toBe(201);
+    const readBack = await fetch(`${url}/schedule/items/dual1`);
+    expect(readBack.status).toBe(200);
+    expect(((await readBack.json()) as { item: { id: string } }).item.id).toBe("dual1");
+    const updated = await fetch(`${url}/schedule/items/dual1`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ title: "D2" }),
+    });
+    expect(updated.status).toBe(200);
+    const viaApiAgain = await fetch(`${url}/api/items/dual1`);
+    expect(((await viaApiAgain.json()) as { item: { title: string } }).item.title).toBe("D2");
+    // SSE 两条前缀都开（读一帧就断开，避免挂住 close）。
+    for (const prefix of ["/api/events", "/schedule/events"]) {
+      const reader = (await fetch(`${url}${prefix}`)).body!.getReader();
+      await reader.read();
+      await reader.cancel();
+    }
+    // 两前缀都不得把契约面外端点放出来。
+    for (const path of ["/api/proposals", "/schedule/proposals", "/api/clear-workspace", "/schedule/clear-workspace"]) {
+      expect((await fetch(`${url}${path}`)).status).toBe(404);
+    }
+  } finally {
+    await close();
+  }
+});
+
 it("契约面外端点 404", async () => {
   const { url, close } = await serve();
   try {

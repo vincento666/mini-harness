@@ -23,6 +23,8 @@
 
 ## 2. mini 期望的 API 面
 
+**前缀口径（2027-01-02 07:32 用户裁，F1；本轮实现落地）**：**canonical 上游路径 = `/api/*`**（08 契约 §4 的工具调用路径）。适配进程**同时暴露 `/api/*` 与 `/schedule/*`**：两条前缀剥前缀后落同一张路由表（同一份实现），端点集合不随前缀变化；旧的 `/schedule/*` 不废弃、不回归。mini 侧工具的 `/api/*` 请求路径、`cli/host.py` 的转发目标、壳侧路径均**不改**。
+
 | 方法 + 路径（浏览器侧带 `/api` 前缀） | 请求 / 响应要点 | workbench 现状（measured） | 适配层动作 |
 | --- | --- | --- | --- |
 | `GET /schedule/state` | `{workspace,today,rangeStart,rangeEnd,projects,items,stages,activeTimer}` | 有（`web/app/api/state/route.ts`） | 透传 + 补 epoch/revision 头 |
@@ -37,6 +39,8 @@
 | `GET /schedule/events`（SSE） | `schedule/ready` / `changed` / `resync`；`Last-Event-ID: <epoch>:<revision>` | **无**（无任何 events 路由） | 适配层发事件（见 §2.1） |
 | `POST /schedule/undo` · `POST /schedule/redo` | 见 §4 | **无** | core 新增 + 适配层暴露 |
 | **不启用** | proposals 列表 / approve / reject / `X-Schedule-Actor: ai` / AI delete 409 | core 有 actor 分支与 approve | 走 human 语义；契约面不暴露 |
+
+**`includePending` 已移除（2027-01-02 07:32 用户裁，F7；本轮实现落地）**：`/api/proposals` 在 workbench 与适配进程上都不存在（见上表「不启用」行）。mini 侧 `schedule_get_state` 不再接受 `includePending` 入参，不再请求 `/api/proposals`，不再回填 `pendingProposals`；工具契约描述同步改写。协议面减法，端点集合不变。
 
 ### 2.1 错误信封、epoch/revision 与事件
 
