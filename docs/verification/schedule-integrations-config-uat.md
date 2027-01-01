@@ -1,7 +1,7 @@
 # schedule-integrations-config UAT 场次
 
 **状态**：**已执行并判决（2027-01-01；独立子代理执行与判决，非实现者；总判决 `PASS WITH FINDINGS`）**（骨架在 propose 时立，ADR-0025 / ADR-0050）。执行者与判决者都不得是实现者。
-**实现状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@17a81158` 切出；已推 origin、PR #291 已开、未合入）；U1–U5 的判据已在实现分支落成自动化测试（`tests/test_cli_config.py` 6 条 seam ⑥ 黑盒、`tests/test_schedule_tools.py` 3 条 seam ②），**本文件已于 2027-01-01 由独立子代理执行并判决**（见文末「执行记录」与「总判决」）。
+**实现状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@6917a46f` 切出；已推 origin、PR #291 已开、未合入）；U1–U5 的判据已在实现分支落成自动化测试（`tests/test_cli_config.py` 6 条 seam ⑥ 黑盒、`tests/test_schedule_tools.py` 3 条 seam ②），**本文件已于 2027-01-01 由独立子代理执行并判决**（见文末「执行记录」与「总判决」）。
 **判据来源**：`openspec/changes/schedule-integrations-config/specs/config-layering/spec.md`（MODIFIED 1 条 + ADDED 3 条，含把原 `[memory]` 规则拆成独立 Requirement）。
 **前置**：proposal 与 ADR-0082 人审通过；P-1..P-4 已于 2026-12-30 裁并写入 design §5。**本文件是 proposal 阶段的骨架，不是实现验收记录。**
 

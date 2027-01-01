@@ -1,13 +1,13 @@
 # schedule-integrations-config：tasks
 
-> **状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@17a81158` 切出，工作树 `.worktrees/feat-auto-20270101-1f0db625`；**已推 origin、PR #291 已开、未合入**）；收尾四项：**UAT（3.2）、变异（3.3）、Learning Gate（3.4）已做**（2027-01-01 / 2027-01-02），**真实端点（3.1）未做**（另起任务 `mvs_96fc07d6756a40efa8e7e7dac3a3aa8c`），**归档 sync（3.5）本轮不做**。
+> **状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@6917a46f` 切出，工作树 `.worktrees/feat-auto-20270101-1f0db625`；**已推 origin、PR #291 已开、未合入**）；收尾四项：**UAT（3.2）、变异（3.3）、Learning Gate（3.4）已做**（2027-01-01 / 2027-01-02），**真实端点（3.1）未做**（另起任务 `mvs_96fc07d6756a40efa8e7e7dac3a3aa8c`），**归档 sync（3.5）本轮不做**。
 > 每个任务是一个 red → green 单切片，括号里是它测的 seam；不新增 seam（11 §7：落既有 seam ② 工具契约与 ⑥ CLI 黑盒）。
 > P-1..P-4 已于 2026-12-30 裁并写回 `proposal.md` / `design.md` §5；判据按已裁口径写。
 
 ## 0. 开工前置
 
 - [x] 0.1 人审通过本 proposal 与 ADR-0082；P-1（`enabled` 默认 `true`）、P-2（同时门控 `/schedule/*` 代理）、P-3（秒、正有限浮点、缺省 10.0）、P-4（迁移窗口配置 url 优先、env 兜底，窗口结束移除 env）已于 2026-12-30 裁并写回 design §5
-- [x] 0.2 确认实现 change 的写域与分支（不触碰 `schedule-workbench`、不改内核）——写域＝工作树内 `src/mini_harness/{config,session,tools,loop,cli}` + `shell/src` + `tests/`；分支 `change/schedule-integrations-config-impl`（基线 `origin/main@17a81158`）
+- [x] 0.2 确认实现 change 的写域与分支（不触碰 `schedule-workbench`、不改内核）——写域＝工作树内 `src/mini_harness/{config,session,tools,loop,cli}` + `shell/src` + `tests/`；分支 `change/schedule-integrations-config-impl`（基线 `origin/main@6917a46f`）
 - [x] 0.3 对齐边界：本 change 保留 mini 审批门（写操作 `mutates=True`）；壳收件箱收窄归**独立壳 change**（2026-12-30 已裁：先做收件箱收窄，undo 改服务端等 A-2/A-6 与 P2 落地后再做），11 §7 方案 A（保留待排期区、只删待确认子区）保持不变（与 A-8 参数口径不冲突）；审批内容对齐（A-7 已采纳，11 §7.1 / 11 §8）要求审批内容 SHALL 齐备状态 / schema / 上下文 / 改动理由——**本轮已实现并落判据**，补法归属见下「A-7 补法归属（实现记录）」
 
 ## 1. 配置形状与校验（seam ⑥ CLI 黑盒 / 配置层）

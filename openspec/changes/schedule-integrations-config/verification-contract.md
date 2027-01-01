@@ -2,7 +2,7 @@
 
 **日期**：2026-12-30。proposal 阶段的人审页；通过后进入实现。**本契约不写实现代码。**
 
-**实现状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地于分支 `change/schedule-integrations-config-impl`（自 `origin/main@17a81158` 切出，工作树 `.worktrees/feat-auto-20270101-1f0db625`；**已推 origin、PR #291 已开、未合入**）。三条可观察行为的判据都已落测试：`tests/test_cli_config.py` 6 条 seam ⑥ 黑盒、`tests/test_schedule_tools.py` 3 条 seam ②（含 A-7 四类信息）。收尾四项：**UAT（3.2）、变异（3.3）、Learning Gate（3.4）已做**（2027-01-01 / 2027-01-02），**真实端点（3.1）未做**（另起任务 `mvs_96fc07d6756a40efa8e7e7dac3a3aa8c`），**归档 sync（3.5）本轮不做**，见 `tasks.md` §3。
+**实现状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地于分支 `change/schedule-integrations-config-impl`（自 `origin/main@6917a46f` 切出，工作树 `.worktrees/feat-auto-20270101-1f0db625`；**已推 origin、PR #291 已开、未合入**）。三条可观察行为的判据都已落测试：`tests/test_cli_config.py` 6 条 seam ⑥ 黑盒、`tests/test_schedule_tools.py` 3 条 seam ②（含 A-7 四类信息）。收尾四项：**UAT（3.2）、变异（3.3）、Learning Gate（3.4）已做**（2027-01-01 / 2027-01-02），**真实端点（3.1）未做**（另起任务 `mvs_96fc07d6756a40efa8e7e7dac3a3aa8c`），**归档 sync（3.5）本轮不做**，见 `tasks.md` §3。
 
 ## 目标
 
