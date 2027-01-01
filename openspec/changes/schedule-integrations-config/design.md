@@ -2,7 +2,7 @@
 
 > 本 design 只写配置形状、seam 边界与测试策略，**不写实现代码**；实现留给人审通过后的 apply change。
 >
-> **实现状态（2026-12-30）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@17a81158` 切出；**未 push、未开 PR、未合入**），实现与本文的形状/失败码口径一致（`config/assembly.py::build_schedule_integration` + `session/assembly.py` 装配期失败）。下文「待实现」等措辞是 propose 阶段的快照，现状以 `tasks.md` 为准。
+> **实现状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@17a81158` 切出；**已推 origin、PR #291 已开、未合入**），实现与本文的形状/失败码口径一致（`config/assembly.py::build_schedule_integration` + `session/assembly.py` 装配期失败）。下文「待实现」等措辞是 propose 阶段的快照，现状以 `tasks.md` 为准。
 
 ## 1. 目标与非目标
 

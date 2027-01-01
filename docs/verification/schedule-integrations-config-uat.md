@@ -1,7 +1,7 @@
 # schedule-integrations-config UAT 场次
 
 **状态**：**待独立代理执行与判决**（骨架在 propose 时立，ADR-0025 / ADR-0050）。执行者与判决者都不得是实现者。
-**实现状态（2026-12-30）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@17a81158` 切出；未 push／未开 PR／未合入）；U1–U5 的判据已在实现分支落成自动化测试（`tests/test_cli_config.py` 6 条 seam ⑥ 黑盒、`tests/test_schedule_tools.py` 3 条 seam ②），**本文件仍未执行**，等独立代理跑场与判决。
+**实现状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地（分支 `change/schedule-integrations-config-impl`，自 `origin/main@17a81158` 切出；已推 origin、PR #291 已开、未合入）；U1–U5 的判据已在实现分支落成自动化测试（`tests/test_cli_config.py` 6 条 seam ⑥ 黑盒、`tests/test_schedule_tools.py` 3 条 seam ②），**本文件仍未执行**，等独立代理跑场与判决。
 **判据来源**：`openspec/changes/schedule-integrations-config/specs/config-layering/spec.md`（MODIFIED 1 条 + ADDED 3 条，含把原 `[memory]` 规则拆成独立 Requirement）。
 **前置**：proposal 与 ADR-0082 人审通过；P-1..P-4 已于 2026-12-30 裁并写入 design §5。**本文件是 proposal 阶段的骨架，不是实现验收记录。**
 
@@ -13,7 +13,7 @@
 
 - **审批门内容对齐（A-7 已采纳）**：写操作仍 `mutates=True` 走 mini 既有审批门；`schedule_*` 写操作进入审批时，审批内容 SHALL 齐备状态 / schema / 上下文 / 改动理由（11 §7.1 / ADR-0082 §2.2）；现状缺口待实现阶段补齐，补法归属由实现 change 决定并记录、不作硬判据；本场次不改不验，不据此判通过或失败。（2026-12-30 更新：缺口已在本轮实现并落判据，见 `openspec/changes/schedule-integrations-config/tasks.md`「A-7 补法归属（实现记录）」；本场次范围不变。）
 - **proposals 不暴露与壳收件箱收窄**：契约面不暴露 proposals / approve / reject；壳按 11 §7 方案 A 保留 `Inbox.tsx:5-18` 待排期区、只删待确认子区及数据链路，归后续壳 change，不属本配置 UAT。
-- **工具侧对齐**：A-8 已裁（2026-12-30，23:16 补充决定）——确认入口是专属日程管理助手在会话里发出的消息卡片，形态同 mini 现有审批卡片，属于 mini 侧「选择类询问消息卡片」（询问人类并收集选择与意见的消息）；实质是一张表格，每条日程写入一行，行内两个互相独立的开关——「是否采纳」与「是否落 inbox」，默认两个都勾选；未采纳＝不执行（不写入）、采纳且落 inbox＝生成收件箱条目由人在 workbench 自带 inbox 挑落点、采纳但不落 inbox＝直接落盘写入；agent 按两个开关的结果调用写入 API（落 inbox 用可选「是否落收件箱」参数）；卡片支持「全盘否定」：填写意见后整批作废、一条都不执行（含已勾选），agent 依意见重新生成新的提案卡片并重新走勾选；契约面只要求「整批否决 + 填写意见 + 重新生成」，更细否决粒度、意见是否必填、重生成轮次上限由实现 change 定；卡片即 mini 审批门呈现，每条须展示 A-7 四类信息，A-7 现状缺口是前置；不新增独立面板页、不恢复壳待确认区（11 §7 不变）；承载方式由实现 change 定；归后续 change，不属本 UAT。
+- **工具侧对齐**：A-8 已裁（2026-12-30，23:16 补充决定）——确认入口是专属日程管理助手在会话里发出的消息卡片，形态同 mini 现有审批卡片，属于 mini 侧「选择类询问消息卡片」（询问人类并收集选择与意见的消息）；实质是一张表格，每条日程写入一行，行内两个互相独立的开关——「是否采纳」与「是否落 inbox」，默认两个都勾选；未采纳＝不执行（不写入）、采纳且落 inbox＝生成收件箱条目由人在 workbench 自带 inbox 挑落点、采纳但不落 inbox＝直接落盘写入；agent 按两个开关的结果调用写入 API（落 inbox 用可选「是否落收件箱」参数）；卡片支持「全盘否定」：填写意见后整批作废、一条都不执行（含已勾选），agent 依意见重新生成新的提案卡片并重新走勾选；契约面只要求「整批否决 + 填写意见 + 重新生成」，更细否决粒度、意见是否必填、重生成轮次上限由实现 change 定；卡片即 mini 审批门呈现；A-7 四类信息按 2026-12-31 18:3x 已裁口径保留给非确认卡路径的逐条 mini 审批门，确认卡路径豁免展示（A-7 缺口只对非确认卡路径成立，已在本轮实现补齐）；不新增独立面板页、不恢复壳待确认区（11 §7 不变）；承载方式由实现 change 定；归后续 change，不属本 UAT。
 
 ## 跑前准备
 
