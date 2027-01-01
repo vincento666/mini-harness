@@ -44,7 +44,7 @@
 
 - **blocker**：无（在本地实现与规格层；未 push/未开 PR）。复核提出的 5 项阻塞缺口已在本轮返工修复（见下表）。
 - **debt**：
-  1. 本分支**总改动 38 文件 / 6,009 insertions / 32 deletions**（`git diff --shortstat origin/main..HEAD` 实测，最终读数见「复核返工后的提交」段），超过仓库「单 PR ≤400 改动行且 ≤20 文件」；本分支按**每提交 ≤400 行**拆开（43 个本地提交，单提交最大 388 行），**若开 PR 需再拆或走人裁豁免**。
+  1. 本分支**总改动 38 文件 / 6,114 insertions / 32 deletions**（`git diff --shortstat origin/main..HEAD` 实测，最终读数见「复核返工后的提交」段），超过仓库「单 PR ≤400 改动行且 ≤20 文件」；本分支按**每提交 ≤400 行**拆开（45 个本地提交，单提交最大 388 行），**若开 PR 需再拆或走人裁豁免**。
   2. **服务端权威 undo 未落地**：结果态单行撤销在本 change 实现为壳对**单条已写入行**的补偿写（新建→删除该条、改动→写回执行前值、删除→重建）；11 §4 的 `POST /schedule/undo` / ADR-0082 §4 P2 的服务器权威 undo 由**适配层（schedule-adapter-process）后续 change** 承接并替换这层补偿写。已写进主 spec 的「实现注记」。
   3. **日程 / 任务 items 分离**：属 workbench 侧真相边界（08 §2），本 change 不涉及、未实现；由 workbench 迁移 line 承接。
   4. `toInbox` 的适配层映射（`inbox: true`）在 `origin/main` 上适配层未落地，只验了「不降级」判据。
@@ -74,7 +74,7 @@
 
 | 项 | 缺口 | 修复点（file:line） |
 | --- | --- | --- |
-| A（阻塞） | 写阶段仍把排班正文写进会话事件日志（含显式时间覆盖与 `tool/result` 的 item 回显） | `src/mini_harness/loop/turn_loop.py:400`（`_PLAN_WRITE_TOOLS`）· `:405`（`_SCHEDULE_WRITE_KEEP_KEYS` = `id/planId/rowId/toInbox/expectedVersion`——第三轮起不含 `reason`）· `:408`（`_redact_plan_arguments`：三个写工具在 `planId`+`rowId` 齐备的确认卡路径只留 keep 键，显式时间覆盖与同值 body 一律不落日志）· `:441`（`_redact_write_result`：确认卡写路径 `tool/result` 的 `item` 收敛为只留 `id`；第四轮起入参校验错误文本也收敛为不含入参值的通用文案 `:452`）· `:634`（`settle` 里 `content` 经 `_redact_write_result`）。非确认卡写路径与读工具原样返回。design §4 与工具描述同步（`openspec/changes/schedule-write-confirm-card/design.md` 第 56 行）。 |
+| A（阻塞） | 写阶段仍把排班正文写进会话事件日志（含显式时间覆盖与 `tool/result` 的 item 回显） | `src/mini_harness/loop/turn_loop.py:400`（`_PLAN_WRITE_TOOLS`）· `:405`（`_SCHEDULE_WRITE_KEEP_KEYS` = `id/planId/rowId/toInbox/expectedVersion`——第三轮起不含 `reason`）· `:408`（`_redact_plan_arguments`：三个写工具在 `planId`+`rowId` 齐备的确认卡路径只留 keep 键，显式时间覆盖与同值 body 一律不落日志）· `:446`（`_redact_write_result`：确认卡写路径 `tool/result` 的 `item` 收敛为只留 `id`；第四轮起入参校验错误文本也收敛为不含入参值的通用文案 `:461`）· `:643`（`settle` 里 `content` 经 `_redact_write_result`）。非确认卡写路径与读工具原样返回。design §4 与工具描述同步（`openspec/changes/schedule-write-confirm-card/design.md` 第 56 行）。 |
 | A 判据 | 带显式时间覆盖（冲突重试形状）的真实回合 | `tests/test_schedule_confirm_card.py::test_real_turn_explicit_time_override_log_has_no_schedule_body`：计划 id = `tool_call_id`（`c-plan`），写调用带 `planId`+`rowId` 与显式覆盖 `startsAt=15:05, endsAt=16:35`；扫描**全部事件**（`model/response` / `tool/call` / `approval/request` / `context/assembled` / `tool/result`）断言 jsonl 不含 `magic_title` / `magic_date` / `magic_reason` / `13:15` / `14:45` / `15:05` / `16:35`；断言 `tool/result` `outcome=="OK"` 且 `item` 只含 `id`；断言 mock 传输层收到的 `startsAt=="15:05"`（覆盖路径确实走过）。 |
 | B（阻塞） | 单行撤销前像不完整、会静默丢字段 | 内核：`src/mini_harness/tools/schedule_tools.py:197`（`_Schedule._snapshot_before`：写前只读 `GET /api/items/{id}` 取完整前像，不做冲突预检）· `:191`（delete 写前快照）· `:238`（update 写前快照）；`src/mini_harness/tools/schedule_plan.py:177`（`set_before`）· `:185`（`mark_succeeded(..., before=)`）· `:201`/`:215`/`:216`（`result_of` 带 `before` 与 `undone`）· `:219`（`mark_undone`）。壳：`shell/src/stores/app.ts:1362`（`undoSchedulePlanRow`：前像缺失 → `interactionError` 提示并拒绝，不写 null／默认值；update 按完整前像写回；delete 用前像的 `kind`/`title`/`projectId` + 全字段重建；成功后标 `undone` 再刷新）· `shell/src/runtime/controller.ts:276`（`markSchedulePlanRowUndone`）· `shell/src/runtime/schedule.ts:13`（`ScheduleItemCreate` 补 `id/status/assigneeId/timelineRank/refTaskId`）· `shell/src/core/schedule-card.ts:38`（`SchedulePlanRowResult` 增 `before`/`undone`）· `shell/src/components/ScheduleCard.tsx:423`/`:472`（已撤销态：tag「已撤销」、撤销按钮 disabled + 文案）。 |
 | B 已撤销态 | 撤销后进入已撤销态、按钮禁用、不可重复补偿 | 宿主端点 `src/mini_harness/cli/host.py:1720`（`_post_schedule_plan_row_undone`，`mark_undone` 成功 200，否则 409 `PLAN_ROW_NOT_UNDOABLE`）· 路由注册 `:603`；判据 `tests/test_schedule_confirm_card_http.py::test_host_plan_undone_endpoint_marks_once`（首次 200 → 二次 409 → GET 显示 `result.undone=true` → 未写入行 409）、`tests/test_schedule_confirm_card_http.py::test_snapshot_before_is_recorded_before_write_without_conflict_precheck`（update 先 GET 后 PUT、delete 先 GET 后 DELETE、create 不发 GET 不存前像）、`tests/test_schedule_confirm_card.py::test_plan_store_snapshot_before_and_undone_guard`。 |
@@ -100,8 +100,8 @@
 
 | 项 | 问题 | 修复点（file:line） |
 | --- | --- | --- |
-| 1（阻塞） | 真实回合脱敏判据对整份 jsonl 做 `"14:45" not in raw` 子串断言，而 `question/asked.expires_at = now + 1800s` 的 ISO 时间戳会撞串时间字面（22:15 CST 跑全量时 `expires_at` 恰含 `14:45` → 误报 2 failed）。 | `tests/test_schedule_confirm_card.py`：新增 `_event_text_without_clock` / `_session_text_without_clock` 辅助——按 `read_events` 解析后逐事件检查 payload 并剔除 `ts`／`expires_at`；`test_real_turn_log_has_no_plan_body` 与 `test_real_turn_explicit_time_override_log_has_no_schedule_body` 两处断言改用该辅助（不再对整份 raw 做子串匹配）。新增撞串回归判据 `test_real_turn_plan_body_assertion_survives_colliding_expires_at`（`tests/test_schedule_confirm_card.py:573`；固定时钟 14:15 UTC → `expires_at` = 14:45 UTC 含 `14:45`，断言旧断言会命中而新断言不命中、计划正文/时间均不在）。 |
-| 2（中等） | 确认卡写路径（`planId+rowId` 齐备）的非法入参，Pydantic 校验错误文本（带 `input_value='…'`）经 `tool/result` 回显，`context/assembled` 随之带入参值（非法 `reason`、非法 `startsAt` 取计划标题值）。 | `src/mini_harness/loop/turn_loop.py`：`_redact_write_result` 对确认卡写路径的非 JSON 内容（`:449-452`）返回通用文案 `工具 {name} 的入参不合法（确认卡写路径，不回显入参值）`——不含 `input_value`／入参值；`model/response`／`tool/call` 仍经 `_redact_plan_arguments` 脱敏。非确认卡路径 `tool/result` 保持既有行为（校验错误原样含 `input_value`）。判据：`tests/test_schedule_confirm_card.py::test_real_turn_invalid_args_on_plan_path_do_not_echo_input_values`（真实回合，非法 `reason` 与非法 `startsAt` 两条，断言 `tool/result` 与 `context/assembled` 均无入参值、`outcome==TOOL_ARGS_INVALID`、产出通用文案）+ 单测 `test_redact_plan_arguments_drops_reason_on_plan_write_path` 新增校验错误分支。 |
+| 1（阻塞） | 真实回合脱敏判据对整份 jsonl 做 `"14:45" not in raw` 子串断言，而 `question/asked.expires_at = now + 1800s` 的 ISO 时间戳会撞串时间字面（22:15 CST 跑全量时 `expires_at` 恰含 `14:45` → 误报 2 failed）。 | `tests/test_schedule_confirm_card.py`：新增 `_event_text_without_clock` / `_session_text_without_clock` 辅助——按 `read_events` 解析后逐事件检查 payload 并剔除 `ts`／`expires_at`；`test_real_turn_log_has_no_plan_body` 与 `test_real_turn_explicit_time_override_log_has_no_schedule_body` 两处断言改用该辅助（不再对整份 raw 做子串匹配）。新增撞串回归判据 `test_real_turn_plan_body_assertion_survives_colliding_expires_at`（`tests/test_schedule_confirm_card.py:578`；固定时钟 14:15 UTC → `expires_at` = 14:45 UTC 含 `14:45`，断言旧断言会命中而新断言不命中、计划正文/时间均不在）。 |
+| 2（中等） | 确认卡写路径（`planId+rowId` 齐备）的非法入参，Pydantic 校验错误文本（带 `input_value='…'`）经 `tool/result` 回显，`context/assembled` 随之带入参值（非法 `reason`、非法 `startsAt` 取计划标题值）。 | `src/mini_harness/loop/turn_loop.py`：`_redact_write_result` 对确认卡写路径的非 JSON 内容（`:458-461`）返回通用文案 `工具 {name} 的入参不合法（确认卡写路径，不回显入参值）`——不含 `input_value`／入参值；`model/response`／`tool/call` 仍经 `_redact_plan_arguments` 脱敏。非确认卡路径 `tool/result` 保持既有行为（校验错误原样含 `input_value`）。判据：`tests/test_schedule_confirm_card.py::test_real_turn_invalid_args_on_plan_path_do_not_echo_input_values`（真实回合，非法 `reason` 与非法 `startsAt` 两条，断言 `tool/result` 与 `context/assembled` 均无入参值、`outcome==TOOL_ARGS_INVALID`、产出通用文案）+ 单测 `test_redact_plan_arguments_drops_reason_on_plan_write_path` 新增校验错误分支。 |
 | 报告更正 | `CONCRETE_EVENT_TYPES` 写「27 个既有类型」（实测基线与当前均为 **28**）；「reason 同样不落日志」需与实测一致；全量/子集读数改为修后实测。 | 本文件：`CONCRETE_EVENT_TYPES` 改为 **28**（数量未变）；「顺带」行补 `_redact_write_result` 校验错误收敛（`model/response`/`tool/call` 由 `_redact_plan_arguments` 脱敏，`tool/result`/`context/assembled` 由 `_redact_write_result` 收敛）；门禁读数更新为第四轮实测值。 |
 | 顺手 ① | `succeeded=false` 的 create 行夹具带 `before`（真实形状没有）。 | `shell/tests/schedule-undo.test.ts`：去掉该夹具的 `before`。 |
 | 顺手 ② | 缺 `undone=true` 渲染断言。 | `shell/tests/schedule-card.test.tsx`：补「已撤销态：标签已撤销、行组件不渲染撤销按钮」断言。 |
@@ -114,9 +114,21 @@
 | 项 | 问题 | 修复点（file:line） |
 | --- | --- | --- |
 | M1（中等） | 第四轮引入的 `_redact_write_result` 非 JSON 分支把确认卡写路径上**所有**纯文本结果都改成「入参不合法」：审批被拒（`DENIED_BY_APPROVAL`，「没有获得批准：…」）、`ABORTED_BEFORE_DISPATCH`、`TOOL_CANCELLED`、只读档位 `DENIED_BY_FENCE`、日志写失败都被误标，模型拿错归因。 | `src/mini_harness/loop/turn_loop.py:446` `_redact_write_result`：非 JSON 分支只在内容以 `工具 {name} 的入参不合法` 开头（即 `dispatch.py:93` 的 Pydantic 校验错误文案）时收敛为 `工具 {name} 的入参不合法（确认卡写路径，不回显入参值）`；其余纯文本结果原样返回（内核自产、不含入参值）。真实回合判据 `tests/test_schedule_confirm_card.py::test_real_turn_denied_approval_on_plan_path_keeps_real_reason`：计划行 adopt=false → 凭证不成立回落审批门 → DENIED；断言 `tool/result` outcome=`DENIED_BY_APPROVAL`、content 以「没有获得批准」开头且无「入参不合法」/`input_value`/排班正文；修复前该用例红（实测旧代码返回「入参不合法」），修复后绿。单测同时断言 4 类内核文本原样返回。 |
-| 顺带 1 | 报告四处事实更正 | 提交号 `7ca2c17a` → `4c89a1fb`；撞串回归判据行号 → `tests/test_schedule_confirm_card.py:573`；「事件类型既有 14 种」→ **13 种**（与列名一致）；撞串叙述改为与实测一致（命中的是 `question/asked.expires_at` = 固定时钟 14:15 UTC + 1800s → `…T14:45:00+00:00`）。 |
+| 顺带 1 | 报告四处事实更正 | 提交号 `7ca2c17a` → `4c89a1fb`；撞串回归判据行号 → `tests/test_schedule_confirm_card.py:578`；「事件类型既有 14 种」→ **无新增类型**（见下方「事件类型」口径）；撞串叙述改为与实测一致（命中的是 `question/asked.expires_at` = 固定时钟 14:15 UTC + 1800s → `…T14:45:00+00:00`）。 |
 | 顺带 2 | 非法形状的确认卡引用（`planId=123`、只带 `planId` 不带 `rowId`）此前不走确认卡写路径脱敏 → `tool/result` 带 `input_value`、`tool/call.arguments` 含计划标题 | `src/mini_harness/loop/turn_loop.py:437` 新增 `_on_plan_write_path(raw)`：**带确认卡引用键**（`"planId" in raw or "rowId" in raw`，不要求两键都是合法字符串）即判定为确认卡写路径；`_redact_plan_arguments`（`:408`）与 `_redact_write_result`（`:446`）改用它。不新增协议面（只是内部判定条件放宽）。判据 `tests/test_schedule_confirm_card.py::test_real_turn_malformed_plan_ref_on_write_still_redacts`（`planId=123` 与只带 `planId` 两条：全事件无标题/时间正文，`planId=123` 的 `tool/result` 为 `TOOL_ARGS_INVALID` 收敛文案；只带 `planId` 的 `tool/call.arguments` 只剩 keep 键）+ 单测断言。 |
-| 备注 | 已知边界 | 若写调用**完全不带** `planId`/`rowId` 键，则属非确认卡写路径（既有行为不脱敏，2026-12-31 22:0x 澄清口径）；若要覆盖须改内核字段白名单声明机制（协议面加法，待裁）。 |
+| 备注 | 已知边界 | ① 若写调用**完全不带** `planId`/`rowId` 键，则属非确认卡写路径（既有行为不脱敏，2026-12-31 22:0x 澄清口径）；② `_on_plan_write_path` 按**键出现**判定——含 `planId` 或 `rowId` 键但值为 `null` 也算确认卡路径（实测 `tool/call` 只剩 `['planId','rowId']`、排班标题不写日志）；若要覆盖①须改内核字段白名单声明机制（协议面加法，待裁）。 |
+
+### 第六轮复核结案小修（记录层 / 判据，不改实现）
+
+第五轮后第六轮独立复核判 **PASS（无阻塞缺口），任务结案**；随后按复核列出的记录层遗留做了 5 项小修（只改报告 / tasks 措辞与补判据，不改实现行为、不改协议面）：
+
+| # | 遗留 | 处理 |
+| --- | --- | --- |
+| 1 | 报告撞串判据行号与历史轮次表格行号有偏差 | `tests/test_schedule_confirm_card.py:573` → `:578`（`:103`、`:117`）；同表 `:441`→`:446`、`:449-452`→`:458-461`、`:634`→`:643`（均为当前实测行号）。 |
+| 2 | `tasks.md:70`（第 8 节 A 项）写确认卡写路径保留 `reason`，与代码 `turn_loop.py:405`（不含 `reason`）、`design.md:56` 矛盾 | 按代码与 design 口径改 `tasks.md`（只留 `id/planId/rowId/toInbox/expectedVersion`，并注明「写工具入参本就不含 `reason`，非法调用带的 `reason` 文本同样不落日志」）；**未改代码、未改 design.md**（两者本就不含 `reason`，以它们为准）。 |
+| 3 | 缺冲突返回码保留的仓内判据（原 `test_schedule_confirm_credential.py:113` 只断言 outcome） | `tests/test_schedule_confirm_credential.py`：在 3 次冲突重试循环内补断言（`SCHEDULE_CONFLICT` / 「已有计划无法覆盖」，再过 `_redact_write_result` 后仍完整）；新增 `test_conflict_409_shapes_keep_code_and_reason_on_plan_path`（409 纯文本 → `SCHEDULE_VERSION_CONFLICT` / `HTTP 409`；legacy `{error:str}` → `SCHEDULE_VERSION_CONFLICT` / 「已有计划无法覆盖」；脱敏后一字不动）。已做坏改法验证：把 JSON 分支压成空信封时两条判据均红。 |
+| 4 | 报告「已知边界」只写了「完全不带两键」 | 补第 ② 条：`_on_plan_write_path` 按**键出现**判定，含 `planId` 或 `rowId` 键但值为 `null` 也算确认卡路径（实测 `tool/call` 只剩 `['planId','rowId']`、标题不写日志）。 |
+| 5 | 「事件类型仅既有 13 种」措辞 | 改为实质表述「**无新增类型**（全部为既有类型）」，并注明实测：干净确认卡回合（`approval=ask`，计划卡应答 + 凭证写）**15 种**、审批被拒回合 **16 种**（若回合无 `question/*` 或无 `error/fence` 则分别为 14／15 种）。 |
 
 ## 第四轮：排班专用 durable 日志核查（2026-12-31 22:0x 澄清口径）
 
@@ -128,7 +140,7 @@
 | --- | --- |
 | 事件词表 | `git diff origin/main..HEAD -- src/mini_harness/events/` 为空（`vocabulary.py` 零改动）；`CONCRETE_EVENT_TYPES` 仍为 **28** 个既有类型（基线与当前均为 28，数量未变），无 `schedule/*` 或任何新类型。 |
 | 新增事件类型 | 本分支 `src/` diff 中新增的事件类型字面量只有既有 `question/asked`、`question/answered`（确认卡借用提问卡事件，`src/mini_harness/tools/schedule_tools.py:326`、`:344`）；`approval/request` 沿用既有事件并复用 `source/plan_id/row_id` 字段（`turn_loop.py:479-500`）。 |
-| 落盘扫描 | `src/` diff 中无新增文件打开／写入（无 `open(` / `write_text` / `mkdir` / `.jsonl` / `.json` 后缀字面量）；`schedule_plan.py` 只 import `time/dataclasses/typing`，纯内存。真实回合 probe：session_dir 只产出既有 `<session_id>.jsonl` 一个文件，事件类型仅既有 13 种（`context/assembled` / `model/request` / `model/response` / `question/answered` / `question/asked` / `session/end` / `session/start` / `step/end` / `step/start` / `tool/call` / `tool/result` / `turn/end` / `turn/start`），jsonl 查不到排班正文。 |
+| 落盘扫描 | `src/` diff 中无新增文件打开／写入（无 `open(` / `write_text` / `mkdir` / `.jsonl` / `.json` 后缀字面量）；`schedule_plan.py` 只 import `time/dataclasses/typing`，纯内存。真实回合 probe：session_dir 只产出既有 `<session_id>.jsonl` 一个文件，**无新增类型**（全部为既有类型）——实测干净确认卡回合（`approval=ask`，计划卡应答 + 凭证写）**15 种**（既有 13 种 + `approval/request`、`approval/response`，凭证据留痕），审批被拒回合 **16 种**（再加 `error/fence`）——若回合里没有 `question/*` 或没有 `error/fence` 则分别为 14／15 种，**全部为既有类型、无新增类型**；jsonl 查不到排班正文。 |
 | 计划暂存 | `src/mini_harness/tools/schedule_plan.py`：`PlanStore` 为进程内存 dict，无持久化（无 `pathlib`/`json`/文件 IO import；TTL 1800s、惰性过期、进程结束即销毁）。 |
 | 宿主端点 | `src/mini_harness/cli/host.py` 新增 4 条 `schedule-plans` 路由（`:589-603`）全部读写进程内存 `PLAN_STORE` 与 `HostSession.plans` future；不写日志、不落盘（handler `:1644`／`:1691`／`:1720`／`:1735`）。`HostSession.plans` 是内存 dict（`session/host.py:1273`）。 |
 | 审批与凭证留痕 | 复用既有 `approval/request` / `approval/response` 与 `question/asked` / `question/answered`；`approval/request` 额外带 `source: "plan_card"`、`plan_id`、`row_id`（引用 id，非排班正文），`question/answered` 只带决策行 `{row_id, adopt, to_inbox}` 与 `opinion`。 |
@@ -163,6 +175,9 @@
 **第五轮复核提交**（M1 非 JSON 收敛过宽 / 非法形状引用 / 报告顺带）：
 `6704438e`（内核：`_redact_write_result` 非 JSON 分支只收敛真正校验错误（按「工具 {name} 的入参不合法」前缀），审批拒绝/取消/围栏/日志写失败原样；`_on_plan_write_path` 改为带引用键判定，非法形状引用同样脱敏，19/10 行）· `d0d12fda`（判据：真实回合审批被拒保留真实原因、非法形状引用脱敏、单测内核纯文本原样，228 行）· 本报告更正提交。
 
-**终末 HEAD**：本报告提交本身（`git log -1 --format=%h`；功能提交止于 `d0d12fda`（第五轮判据，前一内核修复 `6704438e`）；此前 `bd92938e` 为第四轮内核修复）。
+**第六轮复核结案小修提交**（记录层 / 判据，不改实现）：
+`576de92f`（判据：冲突返回码保留护栏——3 次冲突重试循环内断言 `SCHEDULE_CONFLICT`/「已有计划无法覆盖」经脱敏后完整；新增 409 纯文本与 legacy 字符串形状的码映射保留测试，90 行）· `e970c479`（记录：tasks.md 第 8 节 A 项对齐代码/design（不含 `reason`）、报告行号 `:578`/`:446`/`:458-461`/`:643`、无新增类型+实测 15/16 种、`_on_plan_write_path` 含 null 值边界、第六轮小修小节，并计 diff 统计）。
 
-总 diff：`git diff --shortstat origin/main..HEAD` 实测 **38 文件 / 6,009 insertions / 32 deletions**（含规格与报告）；每个本地提交 ≤400 行（最大 `d0b92527` 388 行）。
+**终末 HEAD**：本报告提交本身（`git log -1 --format=%h`；其前 `576de92f` 为第六轮判据提交；功能提交止于 `d0d12fda`（第五轮判据，前一内核修复 `6704438e`））。
+
+总 diff：`git diff --shortstat origin/main..HEAD` 实测 **38 文件 / 6,114 insertions / 32 deletions**（含规格与报告）；每个本地提交 ≤400 行（最大 `d0b92527` 388 行）。

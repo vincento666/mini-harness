@@ -67,7 +67,7 @@
 
 ## 8. 第二轮复核返工（A 写阶段日志脱敏 / B 写前完整前像与拒绝撤销）
 
-- [x] A 写阶段日志脱敏扩面：三个写工具在确认卡路径（`planId`+`rowId` 齐备）只留 `id/planId/rowId/toInbox/expectedVersion/reason`（显式时间覆盖与同值 body 一律不落日志）；`tool/result` 的 `item` 回显在该路径收敛为只留 `id`（`turn_loop.py` `_redact_write_result`）；带显式时间覆盖（冲突重试形状）的真实回合判据 `tests/test_schedule_confirm_card.py::test_real_turn_explicit_time_override_log_has_no_schedule_body`；读工具 `tool/result` 整份排班属 `origin/main` 既有行为，不改，记报告 debt
+- [x] A 写阶段日志脱敏扩面：三个写工具在确认卡路径（`planId`+`rowId` 齐备）只留 `id/planId/rowId/toInbox/expectedVersion`（不含 `reason`——写工具入参本就不含它，非法调用带的 `reason` 文本同样不落日志；显式时间覆盖与同值 body 一律不落日志）；`tool/result` 的 `item` 回显在该路径收敛为只留 `id`（`turn_loop.py` `_redact_write_result`）；带显式时间覆盖（冲突重试形状）的真实回合判据 `tests/test_schedule_confirm_card.py::test_real_turn_explicit_time_override_log_has_no_schedule_body`；读工具 `tool/result` 整份排班属 `origin/main` 既有行为，不改，记报告 debt
 - [x] B 写前完整前像：写工具在 update / delete 前做只读 `GET /api/items/{id}` 快照记入进程内存（`schedule_tools.py` `_Schedule._snapshot_before`、`schedule_plan.py` `set_before` / `result_of` 带 `before` / `undone`）；不做冲突预检；create 行无前像可存
 - [x] B 拒绝撤销：壳 `undoSchedulePlanRow` 前像缺失／不完整 → 拒绝并明确提示（不写 null／默认值）；有前像则 update 按完整前像写回、delete 按前像重建；判据 `shell/tests/schedule-undo.test.ts`（create / update / delete / 前像缺失 / 前像不完整 / 未写入行）
 - [x] B 已撤销态：`POST /sessions/{session_id}/schedule-plans/{plan_id}/rows/{row_id}/undone`（`cli/host.py` `_post_schedule_plan_row_undone`、`schedule_plan.py` `mark_undone`，已撤销/未写入 409）；结果态卡片按钮禁用 + 「已撤销」、再次调用不发写请求；判据 `tests/test_schedule_confirm_card_http.py::test_host_plan_undone_endpoint_marks_once` 与 `shell/tests/schedule-undo.test.ts`
