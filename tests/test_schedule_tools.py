@@ -156,6 +156,30 @@ async def test_schedule_write_approval_brief_carries_the_four_sections(tmp_path:
     failed = await _brief(_tools(refused), st.TOOL_UPDATE_ITEM, {"id": "T03", "title": "x", "reason": "试试"}, tmp_path)
     assert "读取失败" in failed and "SCHEDULE_UNAVAILABLE" in failed and "审批内容不完整" in failed and "上下文只取自本次入参" in failed
     assert failed.endswith("【改动理由】试试")
+def test_schedule_write_reason_is_required_off_the_confirm_card_and_waived_on_it() -> None:
+    """已裁口径（2026-12-31 18:3x）：A-7 四类信息保留给非确认卡路径；确认卡路径豁免展示、不带 reason。
+
+    本分支不带 `planId` / `rowId`（确认卡分支在同一处补）；对齐按属性是否存在判定，
+    这里用本地子类把两个属性补上，验证确认卡路径：不带 reason 且不回简报、带 reason 反而非法。
+    """
+    from pydantic import Field
+    for model, base in ((st.CreateItemArgs, {"title": "t", "kind": "task", "projectId": "p1"}), (st.UpdateItemArgs, {"id": "T1", "title": "t"}), (st.DeleteItemArgs, {"id": "T1"})):
+        with pytest.raises(ValidationError):
+            model.model_validate(base)  # 非确认卡路径：reason 必填
+        assert model.model_validate({**base, "reason": "r"}).reason == "r"
+    class _ConfirmDelete(st.DeleteItemArgs):
+        planId: str | None = Field(default=None)
+        rowId: str | None = Field(default=None)
+    assert _ConfirmDelete.model_validate({"id": "T1", "planId": "p1", "rowId": "r1"}).reason is None
+    with pytest.raises(ValidationError):
+        _ConfirmDelete.model_validate({"id": "T1", "planId": "p1", "rowId": "r1", "reason": "r"})
+    with pytest.raises(ValidationError):
+        _ConfirmDelete.model_validate({"id": "T1"})  # 无引用键仍是非确认卡路径
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"确认卡路径不回简报，不应读状态：{request.url.path}")
+    client = st._Schedule(httpx.MockTransport(unreachable), "http://127.0.0.1:9", "t")
+    brief = asyncio.run(st._approval_brief(client, st.TOOL_DELETE_ITEM, _ConfirmDelete.model_validate({"id": "T1", "planId": "p1", "rowId": "r1"})))
+    assert brief == ""
 def test_schedule_integration_section_shape() -> None:
     """seam ②：`[integrations.schedule]` 的形状与失败码（已裁 P-1..P-4）。"""
     assert build_schedule_integration(None) == ScheduleIntegration(enabled=True, url=None, timeout=10.0)
