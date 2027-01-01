@@ -1,14 +1,14 @@
 ---
-status: proposed
+status: accepted（已人审，2027-01-01）
 ---
 
 # schedule 适配层取 Node 适配进程 + workbench core 可改副本（双运行时）
 
 **日期**：2026-12-30 · **基线**：mini-harness `origin/main@17a81158`（`change/workbench-migration-s2c` 已推 origin、未合）；schedule-workbench 冻结源 `trial/agent-rd@690eed0`。**本地仓库基线注记**：11 契约记本地 `233705f`；本地 main 现为 `04b6e1e`（`233705f` 是 initial import），本轮实测 `690eed0` 与 `04b6e1e` 的 `packages/`、`web/`、`src/`、`tests/cli`、`tests/skill` 产品源码零差异（`git diff --stat 690eed0 main -- packages web src tests/cli tests/skill` 空输出，measured），与 `main@9d51e01` 亦零产品差异。
-**状态**：proposed，待人审；本文只确认形态与代价，不含实现代码。
-**实现进展（2026-12-30）**：`schedule-integrations-config` 的 apply 已在分支 `change/schedule-integrations-config-impl`（自 `origin/main@17a81158` 切出；未 push、未开 PR、未合入）落地两件事——① `[integrations.schedule]`（`enabled` / `url` / `timeout`）按 P-1..P-4 同时门控六个 `schedule_*` 工具与 `host.py` 的 `/schedule/*` 代理；② §2 第 2 条的 A-7 现状缺口已补齐，补法归属＝工具侧生成（写工具必填 `reason` + 提问前现读 `GET /api/state` 产出状态 / schema / 上下文 / 改动理由）+ 内核派发钩子（`ToolDefinition.approval_brief`，并入 `detail` 与 `approval/request` 载荷新字段 `brief`）+ 壳审批条渲染（记录见 `openspec/changes/schedule-integrations-config/tasks.md`「A-7 补法归属（实现记录）」）。**本 ADR 的形态决策（Node 适配进程 + vendored core 副本）仍未实施**，`status` 保持 `proposed`；适配层与副本属另起的 PR。
+**状态**：已人审（人审日期 2027-01-01）；本文只确认形态与代价，不含实现代码。
+**实现进展（2026-12-30）**：`schedule-integrations-config` 的 apply 已在分支 `change/schedule-integrations-config-impl`（自 `origin/main@17a81158` 切出；未 push、未开 PR、未合入）落地两件事——① `[integrations.schedule]`（`enabled` / `url` / `timeout`）按 P-1..P-4 同时门控六个 `schedule_*` 工具与 `host.py` 的 `/schedule/*` 代理；② §2 第 2 条的 A-7 现状缺口已补齐，补法归属＝工具侧生成（写工具必填 `reason` + 提问前现读 `GET /api/state` 产出状态 / schema / 上下文 / 改动理由）+ 内核派发钩子（`ToolDefinition.approval_brief`，并入 `detail` 与 `approval/request` 载荷新字段 `brief`）+ 壳审批条渲染（记录见 `openspec/changes/schedule-integrations-config/tasks.md`「A-7 补法归属（实现记录）」）。**本 ADR 的形态决策（Node 适配进程 + vendored core 副本）仍未实施**；适配层与副本属另起的 PR（ADR 本身已于 2027-01-01 人审通过，`status` 见 frontmatter）。
 **证据标注**：`measured` = 本轮在仓库或冻结源实测；`inferred` = 由实测推断；`待核` = 未核实，需人确认。
-**同步记录（2027-01-01，只改文档）**：按 `docs/adr/0083-confirm-card-consumes-approval-gate.md`（第三轮修订 `51ae613b`）§9.2 清单与 2026-12-31 用户裁决同步本文：§2 第 2 条（审批门消费确认卡结论指针）、A-7 子条（收窄）、§4 A-8 段（落 inbox 参数不是凭证、冲突调整不得改它）、§4 P2（单行撤销）、§4 P5（确认卡路径不做 mini 侧预检、冲突按 workbench 返回码）、§8 A-8 行、§9.1（缺省成员名）。**frontmatter `status: proposed` 不动（仍待人审）；§8 豁免行与 §3 第 6 条里误写的「§5.4」编号已改为「§5 编号列表第 4 项」。** 已裁与仍未裁逐项见 §8 各行与 §9.1。
+**同步记录（2027-01-01，只改文档）**：按 `docs/adr/0083-confirm-card-consumes-approval-gate.md`（第三轮修订 `51ae613b`）§9.2 清单与 2026-12-31 用户裁决同步本文：§2 第 2 条（审批门消费确认卡结论指针）、A-7 子条（收窄）、§4 A-8 段（落 inbox 参数不是凭证、冲突调整不得改它）、§4 P2（单行撤销）、§4 P5（确认卡路径不做 mini 侧预检、冲突按 workbench 返回码）、§8 A-8 行、§9.1（缺省成员名）。**frontmatter `status` 已按用户 2027-01-01 裁决升级为 `accepted`（已人审，人审日期 2027-01-01）；§8 豁免行与 §3 第 6 条里误写的「§5.4」编号已改为「§5 编号列表第 4 项」。** 已裁与未裁逐项见 §8 各行与 §9.1（§9.2）。
 
 ## 0. 一句话结论
 
@@ -28,9 +28,9 @@ status: proposed
 ## 2. 决策
 
 1. **A-1 形态**：Node 适配进程 + workbench core 可改副本（vendored，基线 `690eed0`），对外暴露 11 契约的 HTTP + SSE 面。宿主 `cli/host.py` 继续做同源代理（`/schedule/*`），`cli/web.py` 的 `/api/*` 泛化转发不变（measured：`host.py:674` `_schedule_proxy`；`web.py` 既有转发面无需按模块改）。
-2. **不动的边界**：mini 内核（`loop` / `events` / `provider` / `session` / `tools` 管线 / `mini_harness.schedule` cron 调度器）、会话事件日志、A–F 六条不变量不改；**不得为排班新立 durable 日志／事件类型**，确认卡计划正文不落盘、只在进程内存（按 `plan_id`），工具调用与返回按内核既有事件记录（2026-12-31 22:0x 澄清；与 11 §1 同步）；排班数据本身不进会话事件日志；写操作一律 `mutates=True` 走 mini 既有审批门——**经确认卡（`mode:'plan'`）批准的 item 写，审批门消费确认卡结论、不再逐条弹审批，其余写操作不变**（`docs/adr/0083-confirm-card-consumes-approval-gate.md` §2／§3；该判定为「对不变量 E 的解释」、ADR-0083 `status: proposed` 待人审确认）；**actor 由适配层在边界判定，不信转发来的头**（measured：`x-schedule-actor` 不在 `host.py:140-144` 的 `_SCHEDULE_STRIP`，也不在 `web.py:59-77` 的 `_FORWARD_STRIP`，浏览器请求可透传）。
+2. **不动的边界**：mini 内核（`loop` / `events` / `provider` / `session` / `tools` 管线 / `mini_harness.schedule` cron 调度器）、会话事件日志、A–F 六条不变量不改；**不得为排班新立 durable 日志／事件类型**，确认卡计划正文不落盘、只在进程内存（按 `plan_id`），工具调用与返回按内核既有事件记录（2026-12-31 22:0x 澄清；与 11 §1 同步）；排班数据本身不进会话事件日志；写操作一律 `mutates=True` 走 mini 既有审批门——**经确认卡（`mode:'plan'`）批准的 item 写，审批门消费确认卡结论、不再逐条弹审批，其余写操作不变**（`docs/adr/0083-confirm-card-consumes-approval-gate.md` §2／§3；该判定为「对不变量 E 的解释」、ADR-0083 已人审 2027-01-01）；**actor 由适配层在边界判定，不信转发来的头**（measured：`x-schedule-actor` 不在 `host.py:140-144` 的 `_SCHEDULE_STRIP`，也不在 `web.py:59-77` 的 `_FORWARD_STRIP`，浏览器请求可透传）。
    - **审批内容对齐（A-7 已采纳契约条款；详见 11 §7.1）**：保留审批门；`schedule_*` 写操作进入审批时，审批内容 SHALL 至少含 ①**状态**（目标 item 当前字段值与 `version`、是否已被他人改动/读取新鲜度）②**schema**（本次写入字段名/类型/必填约束、未知字段被 `z.object` 非 strict 静默丢弃的风险、是否级联影响 stage/project）③**上下文**（日期范围、项目/阶段、`refTaskId` 关联任务及摘要）④**改动理由**（agent 对本次改动的理由）。补法归属（工具侧 / 内核与壳 / 适配层如何组合）不在契约面定死，由实现 change 决定并记录。
-     - **收窄（2026-12-31 16:48 用户改口径；对 2026-12-30 20:46 A-7 裁决的部分推翻；ADR-0083 §9.2 第 2 项）**：四类信息要求**保留给非确认卡路径的逐条 mini 审批门**（审批条内容仍须齐备），**确认卡路径（`mode:'plan'`）豁免展示**；确认卡路径「审批门成立」的前提＝人**逐行可见待审条目本身**（时间／项目／操作／冲突）+ ADR-0083 §3.3 的 G0–G2、G4–G5 其余各条（G3 已于 16:53 取消）。**用户 2026-12-31 18:3x 已裁（O-6）：A-7 不整体去掉**——四类信息保留给非确认卡路径的逐条审批门、确认卡路径豁免展示；ADR-0083 本身仍 `proposed`、其 §10 表仍把 O-6 列为待人审。
+     - **收窄（2026-12-31 16:48 用户改口径；对 2026-12-30 20:46 A-7 裁决的部分推翻；ADR-0083 §9.2 第 2 项）**：四类信息要求**保留给非确认卡路径的逐条 mini 审批门**（审批条内容仍须齐备），**确认卡路径（`mode:'plan'`）豁免展示**；确认卡路径「审批门成立」的前提＝人**逐行可见待审条目本身**（时间／项目／操作／冲突）+ ADR-0083 §3.3 的 G0–G2、G4–G5 其余各条（G3 已于 16:53 取消）。**用户 2026-12-31 18:3x 已裁（O-6）：A-7 不整体去掉**——四类信息保留给非确认卡路径的逐条审批门、确认卡路径豁免展示；ADR-0083 已人审（2027-01-01），其 §10 O-6 行已按 2026-12-31 18:3x 裁决标为已裁。
    - **现状缺口（measured，实现阶段必须补齐，不因条款已采纳而视为已解决）**：审批载荷只有 `step_id`/`tool_call_id`/`name`/`arguments`（`turn_loop.py:394-405`；`HostApprovalGate` 不保留 `detail`，`session/host.py:1938-1955`）；schedule 工具无 `target_path`/`approval_detail` 覆写，审批 `question` 为空串（`schedule_tools.py:79-122`、`fences.py:412-415`、`dispatch.py:147-161`）；壳只渲染工具名与 `approvalTarget()`（仅识别 `command`/`file_path`/`path`/`task`，`Composer.tsx:352-360,447-499`），schedule 参数命中不到，不显示状态/schema/上下文/理由；`PendingApproval` 无 detail 字段（`core/pending.ts:32-39`），应答只回 `{decision}`（`stores/app.ts:1247-1276`、`runtime/controller.ts:201-214`）。
    - **补法归属（不在契约面定死，由实现 change 决定并记录）**：可能的落点包括工具侧（覆写 `approval_detail()`、加 `reason`、审批前预读目标 item）、内核/壳（载荷与渲染）及适配层（只读预检/校验）的组合；具体如何组合由实现 change 决定并记录，本 ADR 不预设固定方案。
 3. **不做**：生命周期 / 热更新、插件容器、第三方代码进内核或壳上下文、模块反向调内核；不回写 schedule-workbench（09 §8）。
@@ -121,14 +121,14 @@ status: proposed
 | # | 事项 | 本 ADR 状态 |
 | --- | --- | --- |
 | — | 确认卡与日程卡的关系 | **已裁（2026-12-31 11:0x）**：同一张卡——`kind:'schedule'` 一种卡片类型，内部加批量模式 `mode:'plan'`；行内两个独立控件（采纳默认勾选、落 inbox 默认关）；表头＝单个三态 inbox 开关 + 文字描述，不做长按拖动；不新增卡片内意见输入框（意见走引用回复）；卡片头不加批次摘要、`planId` 不渲染、计划级改动理由不展示 |
-| — | 审批门消费确认卡结论（对不变量 E 的解释） | **已裁（2026-12-31 18:3x 用户接受 ADR-0083 判「解释」不修订 E；ADR-0083 §2／§3）**：人在卡上勾选＝批准，审批门凭确认卡凭证返回批准、不再逐条弹审批；凭证 `(plan_id,row_id)` 由人的动作产生；护栏 G0–G2、G4–G5（G3 已取消）。**该「解释」判定本身仍待人审确认（ADR-0083 O-7，`status: proposed`）** |
+| — | 审批门消费确认卡结论（对不变量 E 的解释） | **已裁（2026-12-31 18:3x 用户接受 ADR-0083 判「解释」不修订 E；ADR-0083 §2／§3）**：人在卡上勾选＝批准，审批门凭确认卡凭证返回批准、不再逐条弹审批；凭证 `(plan_id,row_id)` 由人的动作产生；护栏 G0–G2、G4–G5（G3 已取消）。**该「解释」判定已人审确认（ADR-0083 O-7 已接受，ADR-0083 已人审 2027-01-01）** |
 | — | 撤销粒度 | **已裁（2026-12-31 16:53）**：不提供「撤销整批」入口，只做单行撤销（见 §4 P2）；不得引入批量 undo 语义 |
 | — | 冲突判定与调整重试 | **已裁（2026-12-31 16:53／16:55）**：确认卡路径不做 mini 侧预检（原 G3 取消）；冲突以 workbench 返回码为权威判定；同一 intent 内（同一目标条目 + 同一操作类型，仅时间／时长可调）调整重试覆盖、不回落逐条审批门、不整批中止；结果回卡可见；换目标／换操作类型／改落 inbox 参数必须重新勾选（见 §4 P5、§4 A-8 段） |
 | — | 确认卡过期与计时器 | **已裁（2026-12-31 16:53／18:3x）**：同提问卡机制但不持久化——进程结束即销毁、立刻过期；计划正文进程内存暂存（按 `plan_id`）、不落盘、不进会话事件日志；过期判定惰性、不新增独立定时器；过期后该 `plan_id` 全部凭证失效、只留「重新生成」。**TTL 值、重试上限、计划态改计划行后凭证是否作废、成员只读是否不持有凭证（ADR-0083 O-2…O-5）按建议口径由实现 change 定并写进 spec，契约面未钉具体值** |
 | — | 排班日志与事件口径 | **已裁（2026-12-31 22:0x 澄清）**：不得为排班新立 durable 日志／事件类型；确认卡计划正文不落盘、只在进程内存（按 `plan_id`）；工具调用与返回按内核既有事件记录（`tool/call` / `tool/result` 落 durable 属正常）；读工具回显整份排班、非确认卡写路径的参数与结果保持既有行为，不必脱敏 |
 | — | 适配层缺省成员名 | **已裁（2026-12-31 16:14）**：开启团队维度且未传 `memberName` 时给 `"Member"`（冻结源 `strings.settings.teamMemberDefaultName` 为「我」）——**差异有意为之、不追随冻结源**，见 §9.1 |
-| — | O-6 / O-7 / O-8 / O-9 | **用户 2026-12-31 18:3x 已裁**：**O-6** A-7 不整体去掉（四类信息保留给非确认卡路径的逐条审批门、确认卡路径豁免展示）；**O-7** 接受 ADR-0083 判「解释」不修订 E；**O-8** 惰性判定、不新增独立定时器；**O-9** 不得新造事件类型（确实必须新增才能留痕属协议变更，停下回报待人审）。**ADR-0083 文本仍 `proposed`、其 §10 表仍列待人审——与本行「已裁」不矛盾：已裁是用户裁决，ADR 状态待人审确认** |
-| — | O-2 / O-3 / O-4 / O-5 | **按建议口径由实现 change 定并写进 spec（18:3x ⑥）；契约面未钉具体值**（ADR-0083 §10 仍列待人裁）：**O-2** TTL 值、**O-3** 重试上限与已成功行不重跑、**O-4** 计划态调整时间后凭证作废、**O-5** 成员只读是否不持有凭证 |
+| — | O-6 / O-7 / O-8 / O-9 | **用户 2026-12-31 18:3x 已裁**：**O-6** A-7 不整体去掉（四类信息保留给非确认卡路径的逐条审批门、确认卡路径豁免展示）；**O-7** 接受 ADR-0083 判「解释」不修订 E；**O-8** 惰性判定、不新增独立定时器；**O-9** 不得新造事件类型（确实必须新增才能留痕属协议变更，停下回报待人审）。**ADR-0083 已人审（2027-01-01），其 §10 表已按 2026-12-31 18:3x 裁决回改：O-6/O-7/O-8/O-9 标为已裁** |
+| — | O-2 / O-3 / O-4 / O-5 | **按建议口径由实现 change 定并写进 spec（18:3x ⑥）；契约面未钉具体值**（ADR-0083 §10 已改为「按建议口径由实现 change 定并写进 spec」）：**O-2** TTL 值、**O-3** 重试上限与已成功行不重跑、**O-4** 计划态调整时间后凭证作废、**O-5** 成员只读是否不持有凭证 |
 
 ## 9. 适配层契约口径
 
