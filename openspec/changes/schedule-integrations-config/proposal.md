@@ -2,7 +2,7 @@
 
 > 基线 `origin/main@17a81158`（`change/workbench-migration-s2c` 已推 origin、未合）。**只写规格，不含实现代码**；不改 `src/`、`tests/`、`shell/`、`schedule-workbench`。配套 ADR-0082（schedule 适配层 = Node 适配进程 + workbench core 可改副本）。
 >
-> **实现状态（2026-12-30）**：apply 已落地于分支 `change/schedule-integrations-config-impl`（自 `origin/main@17a81158` 切出，工作树 `.worktrees/feat-auto-20261230-ad59d99b`；**未 push、未开 PR、未合入**）。本文仍是 propose 阶段的规格文本；任务勾选、判据与 A-7 补法归属见 `tasks.md` / `verification-contract.md`。
+> **实现状态（2026-12-30 立，2027-01-01 更新）**：apply 已落地于分支 `change/schedule-integrations-config-impl`（自 `origin/main@17a81158` 切出，工作树 `.worktrees/feat-auto-20270101-1f0db625`；**已推 origin、PR #291 已开、未合入**）。本文仍是 propose 阶段的规格文本；任务勾选、判据与 A-7 补法归属见 `tasks.md` / `verification-contract.md`。
 
 ## 术语
 
