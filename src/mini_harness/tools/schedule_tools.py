@@ -165,7 +165,6 @@ class CreateItemArgs(_ItemFields):
     startsAt: str | None = Field(default=None, pattern=_TIME)
     endsAt: str | None = Field(default=None, pattern=_END_TIME)
 class UpdateItemArgs(_ItemFields):
-<<<<<<< HEAD
     id: str | None = Field(default=None, pattern=_ID)
     expectedVersion: int | None = Field(default=None, ge=1, description="可选；带则服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT；不带即 LWW")
     title: str | None = Field(default=None, min_length=1, max_length=80)

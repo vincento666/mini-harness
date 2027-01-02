@@ -1,7 +1,7 @@
 # schedule-adapter-cas：tasks
 
 > 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。
-> **本轮状态（2027-01-02，apply 期）**：D-1…D-7 人审已回（2027-01-02 12:24 用户裁「全按推荐，继续走 apply 期」）；**§1–§4 已实现**（契约面 → core 副本 P8 → 适配层 → mini 侧），**§5 收尾四项（真实端点复验 / 独立代理 UAT / 变异 / Learning Gate）留给下一条任务**。分支 `change/schedule-adapter-cas`，**已 rebase 到 `origin/main@11b2a7b1`（#295／#296／#297／#291 已合入）**；**未 push、未开 PR、未合 main**。
+> **本轮状态（2027-01-02 18:xx，§5 收尾轮）**：D-1…D-7 人审已回（2026-01-02 12:24 用户裁「全按推荐，继续走 apply 期」）；**§1–§4 已实现**（契约面 → core 副本 P8 → 适配层 → mini 侧）；**§5 收尾四项已做**：§5.1 真实端点复验（三态 3/3 PASS，修前对照 0/3）、§5.2 独立代理 UAT、§5.3 变异 7/7 全杀、§5.4 Learning Gate（lessons.md 合并进 L-202／L-205／L-206，260/260 行、校验通过）。分支 `change/schedule-adapter-cas`，**已 rebase 到 `origin/main@abe7cd55`（#287／#288／#289／#290／#299 已合入）**；**未 push、未开 PR、未合 main**。
 
 ## 0. 开工前置（人审已回）
 
@@ -12,7 +12,7 @@
 - [x] 0.5 **D-5** 创建态 `POST /schedule/items` 带 `expectedVersion` → 400 `SCHEDULE_INVALID_INPUT`、零写入 —— 人审回「400」→ 已落 §3（适配层 + 规格 delta）
 - [x] 0.6 **D-6** 确认卡路径**不恢复**执行前预检（G3），只把 `SCHEDULE_VERSION_CONFLICT` 纳入冲突码集合 —— 人审回「不恢复」→ 已落 §1.8
 - [x] 0.7 **D-7** mini 侧审批简报文案随之改（去掉「适配层忽略 `expectedVersion`，不能假定 CAS」）—— 人审回「改」→ 契约侧已落 §1.2–§1.5／§7.1，工具侧见 §4.2 的**跨分支遗留**
-- [x] 0.8 **分支基准**：**#291 已于本轮末以 merge commit 合入 main**（`origin/main@11b2a7b1`），本分支已 **rebase 到 11b2a7b1**；rebase 冲突只有一处（`src/mini_harness/tools/schedule_tools.py`，#291 的 `reason`／审批简报代码 vs 本 change 的 CAS 文案），已按 D-7 逐条解：保留 #291 的 `_WriteArgs`／`reason` 结构与审批简报实现，把 `expectedVersion` 文案与工具描述改成 CAS 口径，并把审批简报里的「适配层忽略 expectedVersion，不能假定 CAS」改成「带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT」
+- [x] 0.8 **分支基准**：本分支已 **rebase 到 `origin/main@abe7cd55`**（#287／#288／#289／#290／#299 均已合入 main）。rebase 冲突只有一处（`src/mini_harness/tools/schedule_tools.py`），按**并集**解：保留 #289 的 `_ConfirmRef`／`_InboxField` 类层级与确认卡引用（`planId`/`rowId`）、保留 #290 的 `log_policy` 挂载与 #289 的确认卡工具 `schedule_confirm_write_plan`，同时叠加本 change 的 `expectedVersion` 字段与其 CAS 口径文案；`shell/src` 无冲突（#287／#288 的客户端改动原样保留，diff 为空）。另有一处变基残留（`UpdateItemArgs` 块里的 `<<<<<<< HEAD` 行）由变基提交带入，已在本轮单独提交清掉
 - [x] 0.9 UAT 场次骨架 `docs/verification/schedule-adapter-cas-uat.md` 已落（随提案），**实测值待 §5.2 独立代理填**
 - [ ] 0.10 **归档序硬前置**（未动，仍阻塞归档期 delta）：`schedule-adapter-process` 主规格尚未存在（该 change 未归档），本 change 的 `MODIFIED` delta 在归档期才生效 —— 归档序必须是 `schedule-adapter-process` 先归档 → 本 change 再 sync（design §8.1）
 
@@ -52,12 +52,12 @@
 - [x] 4.2 红→绿：审批简报文案改写 —— **已落**（#291 合入后一并改）：`schedule_tools.py` 的 `_FIELD_SCHEMA["expectedVersion"]`（「适配层可能忽略，不能假定 CAS」→「带则服务端做 CAS 判定，版本不符回 409 `SCHEDULE_VERSION_CONFLICT`；不带即 LWW」）、审批简报状态行（「适配层忽略 expectedVersion，不能假定 CAS」→「带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 `SCHEDULE_VERSION_CONFLICT」；未带则仍是 last-write-wins）、两个写工具的 `expectedVersion` 字段说明与工具描述；**并改掉 #291 留下的「简报里必须出现『不能假定 CAS』」那条断言**（改为断言出现 CAS 口径、且**不再**出现「不能假定 CAS」）；11 契约 §7.1 第 1 条同一句也已改
 - [x] 4.3 Python 四道门（pytest / ruff / ruff format / mypy --strict / 覆盖率）全绿 —— 判据：退出码 0
 
-## 5. 收尾（**下一条任务**，本轮未做）
+## 5. 收尾（本轮做，2027-01-02 18:xx）
 
-- [ ] 5.1 真实端点验收 —— `docs/verification/schedule-adapter-cas-real-endpoint.md`（起真进程复现 F8 场景：先无条件写推版本 → 带过期 `expectedVersion` 写 → 必须 409、文件字节不变、revision 不前进、不发 `changed`；含修前对照 0/N 与并发对照「恰好一成一冲突」）
-- [ ] 5.2 UAT 验收 —— `docs/verification/schedule-adapter-cas-uat.md` 填实测值；独立代理跑与判决，人专场次升级问人
-- [ ] 5.3 变异测试一轮 —— 至少 5 个单点变异（比较恒真 / 删 `details` / 409 也推进 revision / DELETE 不校验 / 错误码写错）要求全杀，每变异后按 sha256 还原
-- [ ] 5.4 Learning Gate —— 按 `docs/lessons.md` 现行容量消化（**注意该文件已贴线，本轮未动**）
+- [x] 5.1 真实端点验收 —— `docs/verification/schedule-adapter-cas-real-endpoint.md`：真适配进程（node 子进程、随机端口、临时数据根、真实落盘文件）复现 F8 场景。**CAS 三态 3/3 PASS**（带正确 `expectedVersion` 200／version+1／revision+1／一条 `changed` 帧；带过期 409 + `errorDetail.code=SCHEDULE_VERSION_CONFLICT` + `details={expectedVersion,actualVersion}` + 零写入 + revision 不前进 + 无 `changed` 帧；不带 `expectedVersion` 仍 LWW 200）；**修前对照（origin/main@abe7cd55 同请求）0/3——返回 200 且照写，version 1→2**，F8 症状原样复现
+- [x] 5.2 UAT 验收 —— `docs/verification/schedule-adapter-cas-uat.md`：**独立子代理执行**，九场 **9/9 PASS**（U1 409 拒绝零写入／U2 200 version+1／U3 省略即 LWW／U4 删除过期 409 item 仍在／U5 非法值 0/-1/1.5 → 400 `SCHEDULE_INVALID_INPUT` `field=expectedVersion`／U6 并发恰好一成一拒、version 只 +1（非 misses）／U7 mini 侧 `TOOL_IO_FAILED` + 原码 + `details` 透传／U8 审批简报 CAS 口径、旧短语全文检索为 False／**U9＝SHELL-3 成立**：壳收到 409 后 `writeItem` 返回 false、本地 item 未被覆盖、`undoStack` 未增、错误区显示 `SCHEDULE_VERSION_CONFLICT`）。局限 L2–L5 已如实记在手册里（U8 未走真机 UI 截图、U9 用 mock fetch、未测 `POST` 带 `expectedVersion`→400、未逐字节比对 `audit/`）
+- [x] 5.3 变异测试一轮 —— `docs/verification/schedule-adapter-cas-mutation.md`：**7 个单点变异全部被杀（7/7）**，覆盖任务点名的五类（比较方向 M1／适配层剥离 `expectedVersion` M2／409 改成 200 M3／错误码写错 M4／per-root 串行队列被绕过 M5）另加两项（省略即误报冲突 M6／DELETE 不校验 M7）；基线复核 149 passed / 1 已钉住失败、不降
+- [x] 5.4 Learning Gate —— 按 `docs/lessons.md` 现行容量消化：**不新增条目**（收件箱已 15/15 贴线），改为把本轮可复用教训并进现有三条：**L-202**（真实端点复验必须带修前对照、三态要一次跑齐）、**L-205**（并发控制的变异要覆盖「字段被剥离／比较方向反／队列被绕过」三类退化）、**L-206**（并发控制的契约要写三态与被拒请求零副作用；上游不认识该字段时不得静默剥离＝F8）。`scripts/check-lessons.py` 通过：全文 **260/260 行**、收件箱 15/15、规则表 18/20
 - [ ] 5.5 归档 —— sync delta 进主规格 `schedule-adapter-process`，`openspec validate --all --strict` 全绿；不在本任务书范围
 
 ## 实施记录（2027-01-02，apply 期）
@@ -88,8 +88,8 @@
 
 ### 遗留与阻塞（留给下一条任务／跨分支）
 
-1. **§5 收尾四项**（真实端点复验、独立代理 UAT、变异、Learning Gate）未做——本任务书明确划给另一条任务。
-2. **壳侧第一次会遇到 409**：壳检查器编辑带 `expectedVersion`（08 契约 SHELL-2），CAS 落地后人类并发编辑会真回 409；08 契约 SHELL-3 要求「壳收到 409 不覆盖本地状态」，这一条**只能在 §5 的独立代理 UAT 里验**，本轮未验。
+1. **§5 收尾四项已做完**（本轮 2027-01-02 18:xx）：真实端点复验（3/3，修前对照 0/3）、独立代理 UAT（9/9 PASS，含 SHELL-3）、变异 7/7 全杀、Learning Gate（lessons.md 并进 L-202／L-205／L-206，260/260 行）。
+2. **壳侧第一次会遇到 409**：CAS 落地后人类并发编辑会真回 409；08 契约 SHELL-3「壳收到 409 不覆盖本地状态」**已在 §5 的独立代理 UAT 里验过（U9 PASS）**——`writeItem` 收到 409 返回 false、本地 item 未被覆盖、`undoStack` 未增、错误区显示 `SCHEDULE_VERSION_CONFLICT`。局限：U9 用 mock fetch 验本地状态机，未做壳↔真实适配进程的端到端。
 3. **`schedule-integrations-config` change 目录里的历史措辞**（`openspec/changes/schedule-integrations-config/tasks.md` 记着「适配层忽略 expectedVersion，不能假定 CAS」）**未改**——那是另一条已合入 change 的历史实现记录，不在本 change 写域；口径以本 change 的 11／08 契约与 ADR-0082 P8 为准。
 4. **归档序**：`schedule-adapter-process` 必须先归档，本 change 的 `MODIFIED` delta 再 sync（0.10）。
-5. **收尾前须再确认 `origin/main` 是否变动**（本轮末已确认并 rebase 到 `11b2a7b1`）。
+5. **收尾前须再确认 `origin/main` 是否变动**（本轮末已确认并 rebase 到 `abe7cd55`）。
