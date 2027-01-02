@@ -380,7 +380,13 @@ async def test_to_inbox_parameter_and_no_degrade(tmp_path: Path) -> None:
         tmp_path,
         transport,
         "schedule_create_item",
-        {"title": "x", "kind": "task", "projectId": "p1", "toInbox": True},
+        {
+            "title": "x",
+            "kind": "task",
+            "projectId": "p1",
+            "toInbox": True,
+            "reason": "测试落 inbox",
+        },
     )
     assert ok.outcome == "OK"
     body = json.loads(transport.seen[-1].content)  # type: ignore[attr-defined]
@@ -397,6 +403,7 @@ async def test_to_inbox_parameter_and_no_degrade(tmp_path: Path) -> None:
             "projectId": "p1",
             "toInbox": True,
             "plainDate": "2026-12-28",
+            "reason": "测试落 inbox 不降级",
         },
     )
     assert (
@@ -405,7 +412,11 @@ async def test_to_inbox_parameter_and_no_degrade(tmp_path: Path) -> None:
     )
     # delete 不接受 toInbox
     denied = await _call(
-        env, tmp_path, transport, "schedule_delete_item", {"id": "T2", "toInbox": True}
+        env,
+        tmp_path,
+        transport,
+        "schedule_delete_item",
+        {"id": "T2", "toInbox": True, "reason": "测试 delete 不接受 toInbox"},
     )
     assert denied.outcome == "TOOL_ARGS_INVALID"
 

@@ -244,7 +244,10 @@ async def test_credential_consumption_and_fallback(tmp_path: Path) -> None:
     assert again.approval == "APPROVED"
 
     # 伪造引用 / 未带引用：照常提问
-    for args in ({**write, "planId": "nope", "rowId": "r1"}, write):
+    for args in (
+        {**write, "planId": "nope", "rowId": "r1"},
+        {**write, "reason": "非确认卡路径须给 reason"},
+    ):
         g = _AskGate()
         await _dispatch(tmp_path, env, transport, g, "schedule_create_item", args)
         assert g.asked == ["schedule_create_item"]
