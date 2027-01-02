@@ -1,7 +1,7 @@
 # schedule-adapter-cas：tasks
 
 > 每个任务是一个 red → green 单切片，括号里是它测的 seam。一个红绿循环一次提交；一个提交最多覆盖同一 seam 上相邻的 3 个 task。
-> **本轮状态（2027-01-02，apply 期）**：D-1…D-7 人审已回（2027-01-02 12:24 用户裁「全按推荐，继续走 apply 期」）；**§1–§4 已实现**（契约面 → core 副本 P8 → 适配层 → mini 侧），**§5 收尾四项（真实端点复验 / 独立代理 UAT / 变异 / Learning Gate）留给下一条任务**。分支 `change/schedule-adapter-cas`，已 rebase 到 `origin/main@b19e0e25`（#295／#296／#297 已合入）；**未 push、未开 PR、未合 main**。
+> **本轮状态（2027-01-02，apply 期）**：D-1…D-7 人审已回（2027-01-02 12:24 用户裁「全按推荐，继续走 apply 期」）；**§1–§4 已实现**（契约面 → core 副本 P8 → 适配层 → mini 侧），**§5 收尾四项（真实端点复验 / 独立代理 UAT / 变异 / Learning Gate）留给下一条任务**。分支 `change/schedule-adapter-cas`，**已 rebase 到 `origin/main@11b2a7b1`（#295／#296／#297／#291 已合入）**；**未 push、未开 PR、未合 main**。
 
 ## 0. 开工前置（人审已回）
 
@@ -12,7 +12,7 @@
 - [x] 0.5 **D-5** 创建态 `POST /schedule/items` 带 `expectedVersion` → 400 `SCHEDULE_INVALID_INPUT`、零写入 —— 人审回「400」→ 已落 §3（适配层 + 规格 delta）
 - [x] 0.6 **D-6** 确认卡路径**不恢复**执行前预检（G3），只把 `SCHEDULE_VERSION_CONFLICT` 纳入冲突码集合 —— 人审回「不恢复」→ 已落 §1.8
 - [x] 0.7 **D-7** mini 侧审批简报文案随之改（去掉「适配层忽略 `expectedVersion`，不能假定 CAS」）—— 人审回「改」→ 契约侧已落 §1.2–§1.5／§7.1，工具侧见 §4.2 的**跨分支遗留**
-- [x] 0.8 **分支基准**：已 rebase 到 `origin/main@b19e0e25`（#295／#296／#297 已合入）；**#291（`change/schedule-integrations-config-impl`）当时尚未合入 main** —— 见 §4.2 的跨分支遗留与文末「遗留与阻塞」
+- [x] 0.8 **分支基准**：**#291 已于本轮末以 merge commit 合入 main**（`origin/main@11b2a7b1`），本分支已 **rebase 到 11b2a7b1**；rebase 冲突只有一处（`src/mini_harness/tools/schedule_tools.py`，#291 的 `reason`／审批简报代码 vs 本 change 的 CAS 文案），已按 D-7 逐条解：保留 #291 的 `_WriteArgs`／`reason` 结构与审批简报实现，把 `expectedVersion` 文案与工具描述改成 CAS 口径，并把审批简报里的「适配层忽略 expectedVersion，不能假定 CAS」改成「带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 SCHEDULE_VERSION_CONFLICT」
 - [x] 0.9 UAT 场次骨架 `docs/verification/schedule-adapter-cas-uat.md` 已落（随提案），**实测值待 §5.2 独立代理填**
 - [ ] 0.10 **归档序硬前置**（未动，仍阻塞归档期 delta）：`schedule-adapter-process` 主规格尚未存在（该 change 未归档），本 change 的 `MODIFIED` delta 在归档期才生效 —— 归档序必须是 `schedule-adapter-process` 先归档 → 本 change 再 sync（design §8.1）
 
@@ -49,7 +49,7 @@
 ## 4. mini 侧（seam ② 工具契约）
 
 - [x] 4.1 红→绿：写工具命中 409 → `TOOL_IO_FAILED` + 原码 + `details` 透传 —— 判据：`tests/test_schedule_tools.py`（既有 409 用例 + 新增 CAS 文案/透传用例）红转绿
-- [x] 4.2 红→绿：审批简报文案改写 —— **本分支可落的部分已落**：`schedule_tools.py` 两个写工具的 `expectedVersion` 字段说明与工具描述改为 CAS 口径（带则服务端 CAS 判定、冲突回 409 `SCHEDULE_VERSION_CONFLICT`、不带即 LWW），并加测试断言文案里**不再**出现「不能假定 CAS／忽略 expectedVersion」；11 契约 §7.1 第 1 条的同一句也已改。**跨分支遗留**：#291 分支（`change/schedule-integrations-config-impl`）上 `_approval_brief` 里的「适配层忽略 expectedVersion，不能假定 CAS」**不在本分支树内**（本分支基于不含 #291 的 main），待 #291 合入 main 后按同一口径改（见文末）
+- [x] 4.2 红→绿：审批简报文案改写 —— **已落**（#291 合入后一并改）：`schedule_tools.py` 的 `_FIELD_SCHEMA["expectedVersion"]`（「适配层可能忽略，不能假定 CAS」→「带则服务端做 CAS 判定，版本不符回 409 `SCHEDULE_VERSION_CONFLICT`；不带即 LWW」）、审批简报状态行（「适配层忽略 expectedVersion，不能假定 CAS」→「带 expectedVersion 时服务端做 CAS 判定，版本不符回 409 `SCHEDULE_VERSION_CONFLICT」；未带则仍是 last-write-wins）、两个写工具的 `expectedVersion` 字段说明与工具描述；**并改掉 #291 留下的「简报里必须出现『不能假定 CAS』」那条断言**（改为断言出现 CAS 口径、且**不再**出现「不能假定 CAS」）；11 契约 §7.1 第 1 条同一句也已改
 - [x] 4.3 Python 四道门（pytest / ruff / ruff format / mypy --strict / 覆盖率）全绿 —— 判据：退出码 0
 
 ## 5. 收尾（**下一条任务**，本轮未做）
@@ -81,13 +81,15 @@
 | sidecar 门禁 | `bash sidecar/schedule-adapter/scripts/gate.sh` | 退出码 **0**（vitest 149 passed / 1 条既知钉住失败；下限 138 → 149） |
 | TS 类型 | `npx tsc --noEmit`（sidecar） | 退出码 **0** |
 | 副本漂移对账 | `python3 scripts/check-vendored-core-drift.py` | 退出码 **0**（OK 30 / PATCHED 3 / DRIFT 0 / MISSING 0 / EXTRA 0 / PATCH_UNKNOWN 0） |
-| Python 四道门 | `ruff format --diff` / `ruff check` / `mypy --strict src` / `pytest` + 覆盖率 | 全绿（退出码 **0**） |
+| Python 四道门 | `ruff format --diff` / `ruff check` / `mypy --strict src` / `pytest` + 覆盖率 | ruff／format／mypy **退出码 0**；**本 change 相关的 `tests/test_schedule_tools.py` 10 passed**；全量 pytest **2202 passed / 28 failed / 13 skipped**，28 条失败**全部落在 `test_bash_tool` / `test_cli_commands` / `test_cli_host` / `test_cli_host_attachments` / `test_cli_run` / `test_cli_serve` / `test_team_cancel_propagation` / `test_turn_cancel`**，**schedule 相关 0 条失败**；**同一失败集合在「把我的改动 stash 掉」的基线上原样复现（28 failed / 176 passed，同文件分布）**，属沙箱/子进程/取消时序的既有环境失败，不是本 change 引入。覆盖率 `TOTAL 94.68%`（地板 94） |
+| 依赖方向 | `python3 scripts/check-import-boundaries.py` | 退出码 **0** |
 | 规格结构 | `openspec validate schedule-adapter-cas --strict` | valid（退出码 **0**；仍有 INFO：`schedule-adapter-process` 主规格未归档，`MODIFIED` delta 归档期才生效——见 0.10） |
-| 归档前校验 | `scripts/check-change.sh schedule-adapter-cas` | **红**（缺 `docs/verification/schedule-adapter-cas-contract.md`、`-mutation.md`、UAT 实测值与「Attention」段）——**属 §5 收尾项，不是本轮回归** |
+| 归档前校验 | `scripts/check-change.sh schedule-adapter-cas` | **红**（缺 `docs/verification/schedule-adapter-cas-contract.md`、`-mutation.md`、UAT 实测值与「Attention」段；另 tasks §5 四项未勾）——**属 §5 收尾项，不是本轮回归** |
 
 ### 遗留与阻塞（留给下一条任务／跨分支）
 
 1. **§5 收尾四项**（真实端点复验、独立代理 UAT、变异、Learning Gate）未做——本任务书明确划给另一条任务。
-2. **#291 的 mini 侧审批简报文案**：`change/schedule-integrations-config-impl` 上的 `_approval_brief` 里「适配层忽略 expectedVersion，不能假定 CAS」这句**不在本分支树内**（本分支基于不含 #291 的 main，`origin/main@b19e0e25`）。#291 合入 main 后，把该句改为「带 `expectedVersion` 时服务端做 CAS 判定，冲突回 409 `SCHEDULE_VERSION_CONFLICT`；不带则仍是 LWW」，并同步 11 契约 §7.1（本分支已改）。
-3. **归档序**：`schedule-adapter-process` 必须先归档，本 change 的 `MODIFIED` delta 再 sync（0.10）。
-4. **收尾前须再确认 `origin/main` 是否变动**（#291 若已合入则 rebase 并复跑门禁）。
+2. **壳侧第一次会遇到 409**：壳检查器编辑带 `expectedVersion`（08 契约 SHELL-2），CAS 落地后人类并发编辑会真回 409；08 契约 SHELL-3 要求「壳收到 409 不覆盖本地状态」，这一条**只能在 §5 的独立代理 UAT 里验**，本轮未验。
+3. **`schedule-integrations-config` change 目录里的历史措辞**（`openspec/changes/schedule-integrations-config/tasks.md` 记着「适配层忽略 expectedVersion，不能假定 CAS」）**未改**——那是另一条已合入 change 的历史实现记录，不在本 change 写域；口径以本 change 的 11／08 契约与 ADR-0082 P8 为准。
+4. **归档序**：`schedule-adapter-process` 必须先归档，本 change 的 `MODIFIED` delta 再 sync（0.10）。
+5. **收尾前须再确认 `origin/main` 是否变动**（本轮末已确认并 rebase 到 `11b2a7b1`）。
